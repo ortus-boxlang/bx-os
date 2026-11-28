@@ -57,12 +57,20 @@ Without Noctalia the picture is taken with `grim` and `slurp`, copied with `wl-c
 
 ## Record
 
-Pick the area (the whole screen or a region you drag), the sound (none, what the speakers play, or the microphone) and a webcam corner, then **Start recording**. The panel closes and the recording runs. Open the panel again and it offers **Stop recording**.
+Pick the area (the whole screen or a region you drag), the sound (none, what the speakers play, or the microphone) and a webcam corner, then **Start recording**. The panel closes and the recording runs. Stop it from the timer in the bar, or open the panel again, where **Start** becomes **Stop recording**.
 
 ![The Capture panel while recording](../assets/screenshots/capture-panel-recording.webp)
 
 The options you chose are remembered until the shell restarts. It is `bxrig record start [--region] [--audio=desktop|mic] [--webcam=CORNER]` underneath, and `Super+Shift+R` still starts and stops a recording without the panel.
 
+## The recording timer in the bar
+
+While a screen recording runs, a red timer ("● 00:42") shows at the left of the bar's right side, on every bar layout. Click it to stop and save the recording. It disappears when the recording ends, however it was stopped.
+
+<video src="../assets/clips/recording-pill.webm" poster="../assets/screenshots/recording-pill.webp" autoplay loop muted playsinline width="100%"></video>
+
+`bxrig record status --json` gives the same facts to your own scripts: `recording`, and while it runs `since` (epoch seconds), `seconds`, `file`, `region`, `audio` and `webcam`.
+
 ## Notes
 
-The panel is the `bxrig/capture` Noctalia plugin. A fresh install enables it. On an existing install it appears once BxRig rewrites the Noctalia config (`bxrig appearance bar layout standard`, or run the setup again).
+The panel and the timer are the `bxrig/capture` Noctalia plugin, enabled by default.

@@ -13,7 +13,12 @@ run() { env HOME="$tmp/home" BXRIG_CONFIG_HOME="$tmp/cfg" PATH="$tmp/bin:$PATH" 
 
 # screenshots: Noctalia on Hyprland, Spectacle on Plasma, grim and slurp without Noctalia
 run "$binary" screenshot screen | true; grep -q 'noctalia msg screenshot-fullscreen' "$LOG" || fail "screen: $(cat "$LOG")"
-run "$binary" screenshot region --edit; grep -q 'noctalia msg screenshot-region --annotate' "$LOG" || fail 'region --edit'
+: > "$LOG"; run "$binary" screenshot region --edit; grep -q 'noctalia msg screenshot-region .*--annotate' "$LOG" && ! grep -q -- '--no-annotate' "$LOG" || fail 'region --edit'
+grep -q -- '--copy-to-clipboard --save-to-file --directory ' "$LOG" || fail 'screenshots copy and save by default'
+: > "$LOG"; run "$binary" screenshot region; grep -q -- '--no-annotate' "$LOG" || fail 'region without --edit says --no-annotate'
+run "$binary" screenshot settings --copy=off >/dev/null; : > "$LOG"; run "$binary" screenshot region; grep -q -- '--no-copy-to-clipboard --save-to-file' "$LOG" || fail 'copy off, save on'
+run "$binary" screenshot settings --save=off >/dev/null; [[ "$(code "$binary" screenshot region)" == 2 ]] || fail 'copy, save and edit all off exits 2'
+run "$binary" screenshot settings --copy=on --save=on >/dev/null
 run "$binary" screenshot window; grep -q 'noctalia msg screenshot-window' "$LOG" || fail 'window'
 : > "$LOG"; BXRIG_DESKTOP=KDE run "$binary" screenshot region; grep -q 'spectacle -r' "$LOG" || fail 'plasma uses spectacle'
 mv "$tmp/bin/noctalia" "$tmp/noctalia.off"; : > "$LOG"
