@@ -90,6 +90,7 @@ The shortcuts below are the Traditional style unless noted. Every key is a row o
 | Night shift | `bxrig nightshift on\|off\|toggle` | menu only |
 | Hide or show the bar, the dock | `bxrig appearance bar toggle`, `appearance dock toggle` | `Super+Ctrl+Alt+F`, `Super+Alt+D` |
 | Emoji | `bxrig emoji` | `Super+Ctrl+E` |
+| Media player (mini, volume, mute) | `bxrig media`; the panel is `noctalia msg panel-toggle bxrig/media:mini` | `Super+Ctrl+M` |
 | Force quit | `bxrig forcequit` | `Super+Alt+Escape` |
 | Overview | `bxrig overview` | `Super+Ctrl+Up` |
 | Minimize / restore | `bxrig window minimize\|restore` | `Super+H` / `Super+Shift+H` |

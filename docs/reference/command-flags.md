@@ -283,6 +283,7 @@ Type `value` is written `--flag=VALUE`, `bool` is written bare, and `any` was fo
 | `record` | `--audio` | value | `desktop` | Add sound: desktop (what plays) or mic (default microphone) |
 | `record` | `--webcam` | any | `top-left` | Show the webcam in a corner (default bottom-right, or name one) |
 | `record` | `--webcam-size` | value | `small` | Size of the webcam picture: small, medium (default) or large |
+| `media` | `--player` | value |  | Talk to this player (see players), not the active one |
 | `clipboard` | `--limit` | value |  | The most entries list returns (default 50) |
 | `emoji` | `--category` | value | `food` | On list: one category, a part of its name (food, flags) |
 | `emoji` | `--limit` | value | `20` | On list and recent: the most rows (default 200 and 30) |

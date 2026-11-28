@@ -1,0 +1,110 @@
+// bxrig media: argv, parsing, exit codes, the JSON data, mute with a remembered level and the system fallback, with a fake runner (nothing is started).
+// Run from src/: (cd src && matchbox ../tests/media_test.bxs)
+testkit = new lib.Check( "media" );
+cli = new bxrig.util.Cli( "0.0.0" );
+sep = chr( 31 );
+calls = [];
+answers = {};
+runner = function( argv, timeout ) {
+	line = argv.toList( " " );
+	calls.append( line );
+	for ( k in answers ) if ( find( k, line ) ) return { exitCode: answers[ k ].code, timeout: false, output: answers[ k ].out };
+	return { exitCode: 0, timeout: false, output: "" };
+};
+function said( cmd ) { for ( c in calls ) if ( find( cmd, c ) ) return true; return false; }
+meta = function( state, vol ) { return "spotify" & sep & state & sep & "Lofi Beats" & sep & "Chillhop" & sep & "Essentials" & sep & "file:///tmp/art%20x.jpg" & sep & "72000000" & sep & "188000000" & sep & vol; };
+answers = { "command -v": { code: 0, out: "" }, "metadata": { code: 0, out: meta( "Playing", "0.7" ) } };
+m = new bxrig.Media( cli, runner );
+
+d = m.read( "" );
+testkit.check( "status: fields are split, seconds come from microseconds, volume is a percent", d.state == "playing" && d.player == "spotify" && d.title == "Lofi Beats" && d.artist == "Chillhop" && d.album == "Essentials" && d.position == 72 && d.length == 188 && d.volume == 70 && !d.muted && d.volumeTarget == "player" );
+testkit.check( "status: a file:// art url is decoded and used in place", d.art == "/tmp/art x.jpg" );
+testkit.check( "status exits 0", m.run( [], "", true ) == 0 && m.run( [ "status" ], "", true ) == 0 );
+answers[ "metadata" ] = { code: 1, out: "No players found" };
+testkit.check( "status: no player is state none and exit 0", m.read( "" ).state == "none" && m.run( [], "", true ) == 0 );
+answers[ "metadata" ] = { code: 0, out: meta( "Playing", "0.7" ) };
+
+calls = [];
+m.run( [], "mpv", true );
+testkit.check( "--player becomes -p NAME", said( "playerctl -p mpv metadata" ) );
+testkit.check( "next, previous, play, pause and play-pause run playerctl", ( function() { for ( v in [ "next", "previous", "play", "pause", "play-pause" ] ) { calls = []; if ( m.run( [ v ], "", true ) != 0 || !said( "playerctl " & v ) ) return false; } return true; } )() );
+answers[ "playerctl next" ] = { code: 1, out: "No players found" };
+testkit.check( "a control action with no player exits 4", m.run( [ "next" ], "", true ) == 4 );
+answers[ "playerctl next" ] = { code: 1, out: "Something broke" };
+testkit.check( "a refused action exits 6", m.run( [ "next" ], "", true ) == 6 );
+structDelete( answers, "playerctl next" );
+
+calls = [];
+m.run( [ "seek", "90" ], "", true );
+testkit.check( "seek 90 is position 90", said( "playerctl position 90" ) );
+calls = [];
+m.run( [ "seek", "+10" ], "", true );
+m.run( [ "seek", "-5" ], "", true );
+testkit.check( "seek +10 and -5 are playerctl's 10+ and 5-", said( "playerctl position 10+" ) && said( "playerctl position 5-" ) );
+calls = [];
+m.run( [ "seek", "back", "15" ], "", true );
+m.run( [ "seek", "forward", "30" ], "", true );
+testkit.check( "seek back 15 and forward 30 are 15- and 30+", said( "playerctl position 15-" ) && said( "playerctl position 30+" ) );
+testkit.check( "seek rejects words and missing arguments with exit 2", m.run( [ "seek", "abc" ], "", true ) == 2 && m.run( [ "seek" ], "", true ) == 2 );
+
+calls = [];
+m.run( [ "volume", "40" ], "", true );
+testkit.check( "volume 40 sets 0.4", said( "playerctl volume 0.4" ) );
+calls = [];
+m.run( [ "volume", "+5" ], "", true );
+m.run( [ "volume", "-5" ], "", true );
+testkit.check( "volume +5 and -5 are 0.05+ and 0.05-", said( "playerctl volume 0.05+" ) && said( "playerctl volume 0.05-" ) );
+calls = [];
+m.run( [ "volume", "down" ], "", true );
+m.run( [ "volume", "up", "10" ], "", true );
+testkit.check( "volume down is 5 less, volume up 10 is 10 more", said( "playerctl volume 0.05-" ) && said( "playerctl volume 0.1+" ) );
+testkit.check( "volume rejects 101 and words with exit 2", m.run( [ "volume", "101" ], "", true ) == 2 && m.run( [ "volume", "loud" ], "", true ) == 2 );
+calls = [];
+testkit.check( "volume with no number only reads", m.run( [ "volume" ], "", true ) == 0 && !said( "playerctl volume 0" ) );
+
+// a player without a volume of its own uses the default output
+answers[ "metadata" ] = { code: 0, out: meta( "Playing", "" ) };
+answers[ "wpctl get-volume" ] = { code: 0, out: "Volume: 0.55" };
+s = m.read( "" );
+testkit.check( "no player volume: the default output is read and volumeTarget is system", s.volume == 55 && s.volumeTarget == "system" && !s.muted );
+answers[ "wpctl get-volume" ] = { code: 0, out: "Volume: 0.55 [MUTED]" };
+testkit.check( "the system mute flag is read", m.read( "" ).muted );
+calls = [];
+m.run( [ "mute", "off" ], "", true );
+testkit.check( "system unmute uses wpctl set-mute 0", said( "wpctl set-mute @DEFAULT_AUDIO_SINK@ 0" ) );
+answers[ "playerctl volume" ] = { code: 1, out: "does not support volume" };
+calls = [];
+m.run( [ "volume", "30" ], "", true );
+testkit.check( "a refused player volume falls back to wpctl set-volume", said( "wpctl set-volume @DEFAULT_AUDIO_SINK@ 30%" ) );
+structDelete( answers, "playerctl volume" );
+structDelete( answers, "wpctl get-volume" );
+
+// mute on a player: volume goes to 0 and the old level is remembered
+tmp = getTempDirectory() & "/bxrig-media-" & createUUID();
+directoryCreate( tmp );
+env = new bxrig.util.Env( { BXRIG_STATE_HOME: tmp } );
+m2 = new bxrig.Media( cli, runner );
+m2.setEnv( env );
+answers[ "metadata" ] = { code: 0, out: meta( "Playing", "0.7" ) };
+calls = [];
+rc = m2.run( [ "mute", "on" ], "", true );
+testkit.check( "mute on sets the player volume to 0 and exits 0", rc == 0 && said( "playerctl volume 0" ) );
+testkit.check( "the old level is stored", fileExists( tmp & "/bxrig/media.json" ) && deserializeJSON( fileRead( tmp & "/bxrig/media.json" ) ).spotify == 70 );
+answers[ "metadata" ] = { code: 0, out: meta( "Playing", "0" ) };
+testkit.check( "volume 0 with a stored level reads as muted", m2.read( "" ).muted );
+calls = [];
+m2.run( [ "mute", "off" ], "", true );
+testkit.check( "unmute restores the stored level", said( "playerctl volume 0.7" ) );
+testkit.check( "the stored level is forgotten", !structKeyExists( deserializeJSON( fileRead( tmp & "/bxrig/media.json" ) ), "spotify" ) );
+testkit.check( "mute rejects another word with exit 2", m2.run( [ "mute", "maybe" ], "", true ) == 2 );
+answers[ "metadata" ] = { code: 1, out: "No players found" };
+testkit.check( "mute with no player exits 4", m2.run( [ "mute" ], "", true ) == 4 );
+directoryDelete( tmp, true );
+
+// players, usage, playerctl missing
+answers[ "playerctl -l" ] = { code: 0, out: "spotify" & chr( 10 ) & "firefox.instance1" & chr( 10 ) };
+testkit.check( "players lists one per line", m.run( [ "players" ], "", true ) == 0 );
+testkit.check( "an unknown action or extra words exit 2", m.run( [ "dance" ], "", true ) == 2 && m.run( [ "next", "x" ], "", true ) == 2 );
+answers[ "command -v" ] = { code: 1, out: "" };
+testkit.check( "playerctl missing exits 4", m.run( [ "status" ], "", true ) == 4 );
+testkit.done( "media tests passed" );
