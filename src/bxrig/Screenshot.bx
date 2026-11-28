@@ -1,11 +1,13 @@
 // `bxrig screenshot screen|region|window|ocr|qr|color|menu [--edit]`, `bxrig screenshot settings [--copy=on|off] [--save=on|off]
-// [--edit[=on|off]] [--dir=PATH]` and `bxrig qr TEXT [--out=FILE]`.
+// [--edit[=on|off]] [--card=on|off] [--dir=PATH]` and `bxrig qr TEXT [--out=FILE]`.
 //   Hyprland + Noctalia  `noctalia msg screenshot-fullscreen|screenshot-region|screenshot-window` (Noctalia has its own capture and
 //                        annotation editor). Every capture says what to do after it, from the settings: copy to the clipboard
 //                        (default on), save to a folder (default ~/Pictures/Screenshots, on) and open the editor first (default off;
 //                        --edit forces it for one shot). Without Noctalia: grim + slurp, copied with wl-copy and saved with tee.
 //   Plasma               Spectacle (`spectacle -f|-r|-a`), copy only
-//   settings             shows or changes the three switches and the folder (kept in ~/.local/state/bxrig/screenshot.json)
+//   settings             shows or changes the switches (copy, save, edit, card) and the folder (kept in ~/.local/state/bxrig/screenshot.json)
+//   card                 after a saved screenshot (not one that opens the editor) a small card shows the picture in the corner with Edit,
+//                        Folder and Delete (the bxrig/capture:card panel). A watcher waits for the new file in the folder, then opens it.
 //   ocr                  you drag a region, its text goes to the clipboard (tesseract); qr: the QR code in a region is read (zbarimg) and copied
 //   color                the color picker (hyprpicker -a): click a pixel and its hex value is copied (Super+Print)
 //   menu                 the Cmd+Shift+5 style picker (Screen, Region, Window, OCR, QR, Record) in your menu program
@@ -47,13 +49,13 @@ class Screenshot {
 	/**
 	 * The capture settings, with a default for anything missing or wrong.
 	 *
-	 * @return A struct { copy, save, edit, dir }: three booleans (defaults true, true, false) and an absolute folder (~/Pictures/Screenshots).
+	 * @return A struct { copy, save, edit, card, dir }: four booleans (defaults true, true, false, true) and an absolute folder (~/Pictures/Screenshots).
 	 */
 	function readSettings() {
-		var s = { copy: true, save: true, edit: false, dir: variables.environ.home() & "/Pictures/Screenshots" };
+		var s = { copy: true, save: true, edit: false, card: true, dir: variables.environ.home() & "/Pictures/Screenshots" };
 		var j = variables.store.load( settingsFile(), {} );
 		if ( !isStruct( j ) ) return s;
-		for ( var k in [ "copy", "save", "edit" ] ) if ( structKeyExists( j, k ) && isBoolean( j[ k ] ) && !isNumeric( j[ k ] ) ) s[ k ] = j[ k ] ? true : false;
+		for ( var k in [ "copy", "save", "edit", "card" ] ) if ( structKeyExists( j, k ) && isBoolean( j[ k ] ) && !isNumeric( j[ k ] ) ) s[ k ] = j[ k ] ? true : false;
 		if ( structKeyExists( j, "dir" ) && isSimpleValue( j.dir ) && left( trim( j.dir ), 1 ) == "/" ) s.dir = trim( j.dir );
 		return s;
 	}
@@ -75,7 +77,7 @@ class Screenshot {
 	/**
 	 * `screenshot settings`: shows the capture settings, and changes the ones given.
 	 *
-	 * @param opts The options: copy and save (on or off), edit (bare, on or off) and dir (a folder, absolute or starting with ~/).
+	 * @param opts The options: copy, save and card (on or off), edit (bare, on or off) and dir (a folder, absolute or starting with ~/).
 	 * @param asJson True for JSON output.
 	 *
 	 * @return The exit code: 0, or 2 for a value that is not on, off or a folder.
@@ -84,7 +86,7 @@ class Screenshot {
 		var s = readSettings();
 		var cmd = "screenshot settings";
 		var changed = false;
-		for ( var k in [ "copy", "save", "edit" ] ) {
+		for ( var k in [ "copy", "save", "edit", "card" ] ) {
 			if ( !structKeyExists( arguments.opts, k ) ) continue;
 			var v = k == "edit" ? onOff( arguments.opts[ k ] ) : ( isBoolean( arguments.opts[ k ] ) ? "" : onOff( arguments.opts[ k ] ) );
 			if ( !len( v ) ) return variables.out.say( "usage", { error: "--" & k & " takes on or off" }, arguments.asJson, [ "error: --" & k & " takes on or off" ] );
@@ -106,7 +108,7 @@ class Screenshot {
 				return variables.out.say( "failed", { error: "could not write " & settingsFile() }, arguments.asJson, [ "error: could not write " & settingsFile() ] );
 			}
 		}
-		var lines = [ "Copy to the clipboard: " & ( s.copy ? "on" : "off" ), "Save to a file:        " & ( s.save ? "on" : "off" ), "Edit first:           " & ( s.edit ? "on" : "off" ), "Folder:               " & s.dir ];
+		var lines = [ "Copy to the clipboard: " & ( s.copy ? "on" : "off" ), "Save to a file:        " & ( s.save ? "on" : "off" ), "Edit first:           " & ( s.edit ? "on" : "off" ), "Preview card:        " & ( s.card ? "on" : "off" ), "Folder:               " & s.dir ];
 		return variables.out.say( "ok", s, arguments.asJson, lines );
 	}
 
@@ -118,6 +120,34 @@ class Screenshot {
 	function desktop() {
 		var d = new bxrig.util.Desktop().name();
 		return find( "kde", d ) || find( "plasma", d ) ? "plasma" : "hyprland";
+	}
+
+	/**
+	 * The time now in whole seconds since 1970.
+	 *
+	 * @return The epoch seconds, or 0 when `date` cannot say.
+	 */
+	function epoch() {
+		var r = variables.proc.exec( [ "date", "+%s" ], 10 );
+		var t = trim( r.output );
+		return r.exitCode == 0 && isNumeric( t ) ? int( t ) : 0;
+	}
+
+	/**
+	 * The command that waits for the screenshot just saved in dir and opens the preview card on it.
+	 *
+	 * Looks for a file newer than since every half second for a minute (a region takes a while to drag), then gives the file a moment to finish
+	 * and opens `bxrig/capture:card` with its path.
+	 *
+	 * @param dir The folder screenshots are saved in.
+	 * @param since Epoch seconds before the capture started.
+	 *
+	 * @return The argv of a shell that does the waiting.
+	 */
+	function cardWatcher( dir, since ) {
+		var script = 'i=0; while [ "$i" -lt 120 ]; do f=$(find "$1" -maxdepth 1 -type f -newermt "@$2" -printf ''%T@ %p\n'' 2>/dev/null | sort -n | tail -n 1 | cut -d" " -f2-); '
+		& 'if [ -n "$f" ]; then sleep 0.3; exec noctalia msg panel-open bxrig/capture:card "$f"; fi; i=$((i+1)); sleep 0.5; done';
+		return [ "sh", "-c", script, "bxrig-card", arguments.dir, toString( arguments.since ) ];
 	}
 
 	/**
@@ -178,8 +208,11 @@ class Screenshot {
 		if ( !s.copy && !s.save && !doEdit ) return variables.out.say( "usage", { error: "copy, save and edit are all off" }, arguments.asJson, [ "error: copy, save and edit are all off, so a screenshot would go nowhere.", "Turn one on: bxrig screenshot settings --copy=on" ] );
 		var c = capture( arguments.mode, doEdit, s.copy, s.save, s.dir );
 		if ( !c.argv.len() ) return variables.out.say( "precondition", { error: c.tool & " is not installed" }, arguments.asJson, [ "error: " & c.tool & " is not installed. Install it: bxrig install " & listFirst( c.tool, " " ) ] );
-		var data = { mode: arguments.mode, desktop: desktop(), argv: c.argv, copy: s.copy, save: s.save, edit: doEdit, dir: s.dir };
+		var showCard = s.card && s.save && !doEdit && c.tool == "noctalia";
+		var data = { mode: arguments.mode, desktop: desktop(), argv: c.argv, copy: s.copy, save: s.save, edit: doEdit, card: showCard, dir: s.dir };
 		if ( arguments.dryRun ) return variables.out.say( "ok", data, arguments.asJson, [ "Dry run: " & c.argv.toList( " " ), "Nothing was started." ] );
+		var started = showCard ? epoch() - 1 : 0;
+		if ( showCard ) variables.proc.detach( cardWatcher( s.dir, started ) );
 		var r = variables.proc.exec( c.argv, 600 );
 		if ( r.exitCode != 0 ) return variables.out.say( "failed", { error: "capture failed (exit " & r.exitCode & ")" }, arguments.asJson, [ "error: the capture failed (exit " & r.exitCode & ")" ] );
 		return variables.out.say( "ok", data, arguments.asJson, [] );

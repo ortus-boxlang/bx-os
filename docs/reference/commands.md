@@ -1780,7 +1780,7 @@ Screenshots: screen, region, window, OCR text, QR codes, a color picker, or a me
 
 ```text
 bxrig screenshot screen|region|window [--edit] | ocr | qr | color | menu [--dry-run] [--json]
-bxrig screenshot settings [--copy=on|off] [--save=on|off] [--edit[=on|off]] [--dir=PATH] [--json]
+bxrig screenshot settings [--copy=on|off] [--save=on|off] [--edit[=on|off]] [--card=on|off] [--dir=PATH] [--json]
 ```
 
 ```bash

@@ -57,6 +57,7 @@ local function loadSettings()
 		P.state.copy = data.copy == true
 		P.state.save = data.save == true
 		P.state.edit = data.edit == true
+		P.state.card = data.card == true
 		P.state.dir = str(data.dir)
 	end)
 end
@@ -196,6 +197,7 @@ local function view(self)
 			switchRow("sw-copy", "clipboard", "Copy to the clipboard", "Paste it anywhere right away", s.copy, "copy"),
 			switchRow("sw-save", "device-floppy", "Save a file", s.dir ~= "" and s.dir or "Pictures/Screenshots", s.save, "save"),
 			switchRow("sw-edit", "pencil", "Edit first", "Arrows, text, blur and more before it is copied", s.edit, "edit"),
+			switchRow("sw-card", "photo", "Preview card", "A small card with Edit, Folder and Delete after a saved shot", s.card, "card"),
 		}),
 	}))
 
@@ -254,6 +256,7 @@ P = framework.panel({
 			copy = true,
 			save = true,
 			edit = false,
+			card = true,
 			dir = "",
 			area = remembered("area", "screen"),
 			sound = remembered("sound", "none"),

@@ -279,6 +279,7 @@ Type `value` is written `--flag=VALUE`, `bool` is written bare, and `any` was fo
 | `screenshot` | `--edit` | any |  | Edit first in the annotation editor (Noctalia); on settings on|off |
 | `screenshot` | `--copy` | value | `on` | On settings: copy to the clipboard after a capture (on or off) |
 | `screenshot` | `--save` | value | `off` | On settings: save a file after a capture (on or off) |
+| `screenshot` | `--card` | value |  | On settings: show the preview card after a saved shot (on or off) |
 | `screenshot` | `--dir` | value |  | On settings: the folder for saved shots (~/Pictures/Screenshots) |
 | `qr` | `--out` | value | `wifi.png` | Write the QR code to this PNG file instead of the terminal |
 | `share` | `--to` | value |  | Name of the device to send to, skips the device picker |

@@ -25,6 +25,7 @@ Take a screenshot and it is on your clipboard and in a folder, with no clicks. T
 | Copy to the clipboard | paste the picture anywhere right away | on |
 | Save a file | writes a time-stamped PNG to `~/Pictures/Screenshots` | on |
 | Edit first | opens the annotation editor before the picture is copied or saved | off |
+| Preview card | a small card with Edit, Folder and Delete after a saved shot | on |
 
 The keys and `bxrig screenshot` use the same switches:
 
@@ -32,11 +33,20 @@ The keys and `bxrig screenshot` use the same switches:
 bxrig screenshot settings                       # show them
 bxrig screenshot settings --copy=on --save=off  # copy only
 bxrig screenshot settings --edit                # always edit first
+bxrig screenshot settings --card=off            # no preview card
 bxrig screenshot settings --dir=~/Shots         # another folder
 bxrig screenshot region --edit                  # edit just this one
 ```
 
 If copy, save and edit are all off, a screenshot would go nowhere, so the command says so and exits 2.
+
+### The preview card
+
+After a screenshot that was saved (and did not open the editor first), a small card appears in the bottom right corner with the picture, its file name and three buttons: **Edit** opens it in the annotation editor, the folder button shows it in your file manager, and the bin deletes it. It closes itself after a few seconds. It floats beside whatever you have open and never takes the keyboard.
+
+<video src="../assets/clips/preview-card.webm" poster="../assets/screenshots/preview-card.webp" autoplay loop muted playsinline width="100%"></video>
+
+Turn it off with the **Preview card** switch in the panel or `bxrig screenshot settings --card=off`. It needs Noctalia and **Save a file** to be on, because the card shows the saved file.
 
 ### The editor
 
