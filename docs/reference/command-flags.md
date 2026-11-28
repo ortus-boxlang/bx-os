@@ -276,7 +276,10 @@ Type `value` is written `--flag=VALUE`, `bool` is written bare, and `any` was fo
 | `ai` | `--window` | bool |  | On agents chat: open the chat in a new terminal window |
 | `mcp` | `--write` | bool |  | Allow tools that change things (the agent asks first each time) |
 | `skills` | `--tag` | value |  | On list: only show skills with this tag |
-| `screenshot` | `--edit` | bool |  | Open the capture in the annotation editor (Noctalia only) |
+| `screenshot` | `--edit` | any |  | Edit first in the annotation editor (Noctalia); on settings on|off |
+| `screenshot` | `--copy` | value | `on` | On settings: copy to the clipboard after a capture (on or off) |
+| `screenshot` | `--save` | value | `off` | On settings: save a file after a capture (on or off) |
+| `screenshot` | `--dir` | value |  | On settings: the folder for saved shots (~/Pictures/Screenshots) |
 | `qr` | `--out` | value | `wifi.png` | Write the QR code to this PNG file instead of the terminal |
 | `share` | `--to` | value |  | Name of the device to send to, skips the device picker |
 | `record` | `--region` | bool |  | Record an area you drag with the mouse, not the whole screen |
