@@ -30,7 +30,7 @@ run() { env HOME="$H" BXRIG_CONFIG_HOME="$H/.config/bxrig" BXRIG_DATA_HOME="$tmp
 mcp() { run "$binary" mcp "$@"; }
 
 # ---- the tools ----
-mcp tools --json | jq -e '.data.read_only == 17 and .data.changing == 19 and (.data.tools | length) == 36' >/dev/null || fail "tools: $(mcp tools --json)"
+mcp tools --json | jq -e '.data.read_only == 17 and .data.changing == 22 and (.data.tools | length) == 39' >/dev/null || fail "tools: $(mcp tools --json)"
 mcp tools | grep -q '^  theme_set' || fail 'tools text lists theme_set'
 
 # ---- status ----
@@ -77,7 +77,7 @@ out="$(printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize"}' '{"jsonrpc
 [[ "$(printf '%s\n' "$out" | wc -l)" == 2 ]] && ! grep -q 'INFO\|Method not found' <<<"$out" || fail "serve output: $out"
 grep -q "boxlang $tmp/data/mcp/serve.bxs write= self=/opt/bxrig (in $tmp/data/mcp)" "$LOG" || fail "serve start: $(grep boxlang "$LOG")"
 for f in serve.bxs BxRig.bx changing.json; do [[ -s "$tmp/data/mcp/$f" ]] || fail "serve writes $f"; done
-[[ "$(jq length "$tmp/data/mcp/changing.json")" == 19 ]] || fail 'changing.json'
+[[ "$(jq length "$tmp/data/mcp/changing.json")" == 22 ]] || fail 'changing.json'
 printf '' | run "$binary" mcp serve --write >/dev/null 2>&1; grep -q 'write=1' "$LOG" || fail 'serve --write'
 rm -rf "$BL/modules/bx-agents"
 err="$(printf '' | run "$binary" mcp serve 2>&1 >/dev/null || true)"; outn="$(printf '' | run "$binary" mcp serve 2>/dev/null || true)"
