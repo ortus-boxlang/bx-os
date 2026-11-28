@@ -74,32 +74,49 @@ local function loadRecording()
 	end, { channel = "record" })
 end
 
--- One big action button.
-local function tile(key, glyph, label, onClick, variant)
-	return ui.button({
+-- One big action tile: the icon over its label on a rounded card.
+local function tile(key, glyph, label, onClick)
+	return ui.column({
 		key = key,
-		glyph = glyph,
-		text = label,
-		variant = variant or "secondary",
-		contentAlign = "center",
 		flexGrow = 1,
+		align = "center",
+		gap = 8,
+		paddingH = 8,
+		paddingV = 14,
+		radius = 14,
+		fill = "surface_container",
 		onClick = onClick,
+	}, {
+		ui.glyph({ name = glyph, size = 28, color = "primary" }),
+		ui.label({ text = label, fontSize = 13, fontWeight = "semibold", textAlign = "center", maxLines = 1 }),
 	})
 end
 
-local function section(title)
-	return ui.row({ paddingH = 4 }, {
-		ui.label({ text = title, fontSize = 11, fontWeight = "bold", color = "on_surface_variant" }),
-	})
+-- A titled block: the small caps title, then its content with room around it.
+local function block(title, children)
+	local kids = {
+		ui.row({ paddingH = 4 }, {
+			ui.label({ text = title, fontSize = 11, fontWeight = "bold", color = "on_surface_variant" }),
+		}),
+	}
+	for _, c in ipairs(children) do
+		table.insert(kids, c)
+	end
+	return ui.column({ gap = 10 }, kids)
+end
+
+-- A rounded card around rows that belong together.
+local function card(children)
+	return ui.column({ gap = 14, paddingH = 16, paddingV = 14, radius = 14, fill = "surface_container" }, children)
 end
 
 -- A switch row: icon, title with a hint, toggle.
 local function switchRow(key, glyph, title, hint, checked, name)
-	return ui.row({ key = key, align = "center", gap = 10, paddingH = 4 }, {
-		ui.glyph({ name = glyph, size = 18, color = checked and "primary" or "on_surface_variant" }),
-		ui.column({ flexGrow = 1, gap = 1 }, {
-			ui.label({ text = title, fontSize = 13 }),
-			ui.label({ text = hint, fontSize = 10, color = "on_surface_variant", maxLines = 1 }),
+	return ui.row({ key = key, align = "center", gap = 12 }, {
+		ui.glyph({ name = glyph, size = 20, color = checked and "primary" or "on_surface_variant" }),
+		ui.column({ flexGrow = 1, gap = 2 }, {
+			ui.label({ text = title, fontSize = 13, fontWeight = "semibold" }),
+			ui.label({ text = hint, fontSize = 11, color = "on_surface_variant", maxLines = 1 }),
 		}),
 		ui.toggle({
 			checked = checked,
@@ -113,7 +130,7 @@ end
 -- One row of option chips for the record settings: a label, then the choices, the current one filled.
 local function chipRow(key, label, options, current, field)
 	local chips = {
-		ui.row({ width = 64, align = "center" }, {
+		ui.row({ width = 70, align = "center" }, {
 			ui.label({ text = label, fontSize = 12, color = "on_surface_variant" }),
 		}),
 	}
@@ -129,7 +146,7 @@ local function chipRow(key, label, options, current, field)
 			end,
 		}))
 	end
-	return ui.row({ align = "center", gap = 4, paddingH = 4 }, chips)
+	return ui.row({ align = "center", gap = 6 }, chips)
 end
 
 local function view(self)
@@ -137,64 +154,96 @@ local function view(self)
 	local body = {}
 
 	local header = {
-		ui.glyph({ name = "camera", size = 22, color = "primary" }),
-		ui.label({ text = "Capture", fontSize = 18, fontWeight = "bold", flexGrow = 1 }),
+		ui.glyph({ name = "camera", size = 24, color = "primary" }),
+		ui.label({ text = "Capture", fontSize = 19, fontWeight = "bold", flexGrow = 1 }),
 	}
 	for _, b in ipairs(bxrig.windowButtons({ plugin = "bxrig/capture", panel = "panel", tui = nil })) do
 		table.insert(header, b)
 	end
 	table.insert(header, ui.button({ glyph = "close", variant = "ghost", controlSize = "sm", onClick = "onCloseClicked" }))
-	table.insert(body, ui.row({ align = "center", gap = 8, paddingH = 4 }, header))
+	local headerRow = ui.row({ align = "center", gap = 10, paddingV = 2 }, header)
 
-	table.insert(body, section("SCREENSHOT"))
-	table.insert(body, ui.row({ gap = 8 }, {
-		tile("shot-screen", "device-desktop", "Screen", function()
-			capture({ "screenshot", "screen" })
-		end),
-		tile("shot-region", "crop", "Region", function()
-			capture({ "screenshot", "region" })
-		end),
-		tile("shot-window", "app-window", "Window", function()
-			capture({ "screenshot", "window" })
-		end),
+	table.insert(body, block("SCREENSHOT", {
+		ui.row({ gap = 10 }, {
+			tile("shot-screen", "device-desktop", "Screen", function()
+				capture({ "screenshot", "screen" })
+			end),
+			tile("shot-region", "crop", "Region", function()
+				capture({ "screenshot", "region" })
+			end),
+			tile("shot-window", "app-window", "Window", function()
+				capture({ "screenshot", "window" })
+			end),
+		}),
 	}))
 
-	table.insert(body, section("READ FROM THE SCREEN"))
-	table.insert(body, ui.row({ gap = 8 }, {
-		tile("read-text", "text-recognition", "Text", function()
-			capture({ "screenshot", "ocr" })
-		end),
-		tile("read-qr", "qrcode", "QR code", function()
-			capture({ "screenshot", "qr" })
-		end),
-		tile("read-color", "color-picker", "Color", function()
-			capture({ "screenshot", "color" })
-		end),
+	table.insert(body, block("READ FROM THE SCREEN", {
+		ui.row({ gap = 10 }, {
+			tile("read-text", "text-recognition", "Text", function()
+				capture({ "screenshot", "ocr" })
+			end),
+			tile("read-qr", "qrcode", "QR code", function()
+				capture({ "screenshot", "qr" })
+			end),
+			tile("read-color", "color-picker", "Color", function()
+				capture({ "screenshot", "color" })
+			end),
+		}),
 	}))
 
-	table.insert(body, section("AFTER A SCREENSHOT"))
-	table.insert(body, switchRow("sw-copy", "clipboard", "Copy to the clipboard", "Paste it anywhere right away", s.copy, "copy"))
-	table.insert(body, switchRow("sw-save", "device-floppy", "Save a file", s.dir ~= "" and s.dir or "Pictures/Screenshots", s.save, "save"))
-	table.insert(body, switchRow("sw-edit", "pencil", "Edit first", "Arrows, text, blur and more before it is copied", s.edit, "edit"))
+	table.insert(body, block("AFTER A SCREENSHOT", {
+		card({
+			switchRow("sw-copy", "clipboard", "Copy to the clipboard", "Paste it anywhere right away", s.copy, "copy"),
+			switchRow("sw-save", "device-floppy", "Save a file", s.dir ~= "" and s.dir or "Pictures/Screenshots", s.save, "save"),
+			switchRow("sw-edit", "pencil", "Edit first", "Arrows, text, blur and more before it is copied", s.edit, "edit"),
+		}),
+	}))
 
-	table.insert(body, section("RECORD"))
+	-- The record button stays under the scroll area, so it is always in reach.
+	local action
 	if s.recording then
-		table.insert(body, tile("rec-stop", "player-stop", "Stop recording", function()
-			capture({ "record", "stop" })
-		end, "primary"))
+		table.insert(body, block("RECORDING", {
+			ui.label({ text = "A recording is running. Stop it to save the video.", fontSize = 12, color = "on_surface_variant", maxLines = 2 }),
+		}))
+		action = ui.button({
+			key = "rec-stop",
+			glyph = "player-stop",
+			text = "Stop recording",
+			variant = "primary",
+			contentAlign = "center",
+			onClick = function()
+				capture({ "record", "stop" })
+			end,
+		})
 	else
-		table.insert(body, chipRow("area", "Area", AREAS, s.area, "area"))
-		table.insert(body, chipRow("sound", "Sound", SOUNDS, s.sound, "sound"))
-		table.insert(body, chipRow("cam", "Webcam", CAMS, s.cam, "cam"))
-		table.insert(body, tile("rec-start", "player-record", "Start recording", function()
-			capture(recordArgs(s))
-		end, "primary"))
+		table.insert(body, block("RECORD", {
+			card({
+				chipRow("area", "Area", AREAS, s.area, "area"),
+				chipRow("sound", "Sound", SOUNDS, s.sound, "sound"),
+				chipRow("cam", "Webcam", CAMS, s.cam, "cam"),
+			}),
+		}))
+		action = ui.button({
+			key = "rec-start",
+			glyph = "player-record",
+			text = "Start recording",
+			variant = "primary",
+			contentAlign = "center",
+			onClick = function()
+				capture(recordArgs(s))
+			end,
+		})
 	end
 
 	if s.error ~= nil then
 		table.insert(body, ui.label({ text = s.error, fontSize = 11, color = "error", maxLines = 3 }))
 	end
-	return ui.column({ flexGrow = 1, gap = 10, padding = 14 }, body)
+	-- The header stays; the rest scrolls when the screen is shorter than the panel.
+	return ui.column({ flexGrow = 1, gap = 14, padding = 20 }, {
+		headerRow,
+		ui.scroll({ flexGrow = 1, gap = 16 }, body),
+		action,
+	})
 end
 
 P = framework.panel({
