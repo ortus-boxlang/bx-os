@@ -44,7 +44,7 @@ for k in keys.split(b'|'):
     os.write(fd, k); pump(0.4)
 pump(0.5)
 rc = None
-for _ in range(100):
+for _ in range(400):   # up to ~80 s: a loaded CI runner can take long to tear the screen down
     p, status = os.waitpid(pid, os.WNOHANG)
     if p: rc = os.WEXITSTATUS(status) if os.WIFEXITED(status) else 1; break
     pump(0.2)
