@@ -25,11 +25,13 @@ case "$1 $2 $3" in
 	"accessibility reduce-motion status") say '{"reduce_motion":"off"}' ;;
 	"appearance battery-percent status") say '{"battery_found":true,"battery_percent":"off"}' ;;
 	"toggle stay-awake "*) say '{}' ;;
+	"display status "*) say '{"saved":{"mirror":{"on":false},"laptop":"on"}}' ;;
 	*) say '{}' ;;
 esac
 FAKE
 chmod +x "$tmp/self"
 # your own tile programs: on and off write a file, state exits 0 while it holds 1
+stub noctalia 'echo "noctalia $*" >> "$LOG"'
 stub myon 'echo myon >> "$LOG"; echo 1 > "$ST/my"'
 stub myoff 'echo myoff >> "$LOG"; echo 0 > "$ST/my"'
 stub mystate '[[ "$(cat "$ST/my" 2>/dev/null)" == 1 ]]'
@@ -61,6 +63,8 @@ J quick toggle dark | jq -e '.data.on == true' >/dev/null || fail 'dark: off (au
 [[ "$(code "$binary" quick toggle nonesuch)" == 4 ]] || fail 'an unknown tile is exit 4'
 [[ "$(code "$binary" quick toggle touchscreen)" == 4 ]] || fail 'a tile that does not apply here is exit 4'
 J quick toggle wifi-qr | jq -e '.ok == true' >/dev/null && grep -q '^bxrig wifi qr --yes$' "$LOG" || fail 'an action tile runs its command'
+: > "$LOG"; J quick toggle display | jq -e '.ok == true' >/dev/null && grep -qxF 'noctalia msg panel-open bxrig/display:panel' "$LOG" || fail "the Displays tile opens its panel: $(cat "$LOG")"
+J quick list | jq -e '[.data.available[].id] | (index("mirror") != null and index("caffeine") != null)' >/dev/null || fail 'Mirror and Caffeine can be added'
 # a tile that cannot report its state remembers what you set
 : > "$LOG"; J quick toggle caffeine | jq -e '.data.on == true' >/dev/null || fail 'caffeine remembers on'
 J quick toggle caffeine | jq -e '.data.on == false' >/dev/null && grep -q 'toggle stay-awake off --yes' "$LOG" || fail 'caffeine remembers off'

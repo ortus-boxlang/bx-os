@@ -51,7 +51,7 @@ Settings that only touch your own config (a theme, the bar, the font) act at onc
 
 **Desktop setup**: [`setup`](#bxrig-setup), [`session`](#bxrig-session), [`tiling`](#bxrig-tiling), [`plasma`](#bxrig-plasma), [`keys`](#bxrig-keys), [`runner`](#bxrig-runner), [`launcher`](#bxrig-launcher), [`default`](#bxrig-default), [`layout`](#bxrig-layout), [`assets`](#bxrig-assets), [`launchers`](#bxrig-launchers), [`config`](#bxrig-config)
 
-**Look and feel**: [`theme`](#bxrig-theme), [`appearance`](#bxrig-appearance), [`screensaver`](#bxrig-screensaver), [`hotcorners`](#bxrig-hotcorners), [`display`](#bxrig-display), [`power`](#bxrig-power), [`time`](#bxrig-time), [`calendar`](#bxrig-calendar), [`remind`](#bxrig-remind), [`accessibility`](#bxrig-accessibility), [`toggle`](#bxrig-toggle), [`nightshift`](#bxrig-nightshift), [`notify`](#bxrig-notify)
+**Look and feel**: [`theme`](#bxrig-theme), [`appearance`](#bxrig-appearance), [`screensaver`](#bxrig-screensaver), [`hotcorners`](#bxrig-hotcorners), [`display`](#bxrig-display), [`cast`](#bxrig-cast), [`power`](#bxrig-power), [`time`](#bxrig-time), [`calendar`](#bxrig-calendar), [`remind`](#bxrig-remind), [`accessibility`](#bxrig-accessibility), [`toggle`](#bxrig-toggle), [`nightshift`](#bxrig-nightshift), [`notify`](#bxrig-notify)
 
 **System and security**: [`system`](#bxrig-system), [`security`](#bxrig-security), [`dns`](#bxrig-dns), [`kernel`](#bxrig-kernel), [`ssh`](#bxrig-ssh), [`git`](#bxrig-git), [`secrets`](#bxrig-secrets), [`vpn`](#bxrig-vpn), [`quick`](#bxrig-quick), [`cloud`](#bxrig-cloud), [`settings`](#bxrig-settings), [`dotfiles`](#bxrig-dotfiles), [`nas`](#bxrig-nas), [`backup`](#bxrig-backup), [`timemachine`](#bxrig-timemachine), [`java`](#bxrig-java), [`sdk`](#bxrig-sdk), [`mail`](#bxrig-mail), [`tui`](#bxrig-tui), [`bxtimemachine`](#bxrig-bxtimemachine), [`privacy`](#bxrig-privacy)
 
@@ -922,8 +922,12 @@ bxrig display mode NAME preferred|WxH[@R]
 bxrig display position NAME auto|XxY
 bxrig display mirror on|off
 bxrig display laptop on|off
-bxrig display brightness up|down|set N
+bxrig display brightness [up|down|set N]
+bxrig display modes NAME [--json]
+bxrig display arrange NAME right-of|left-of|above|below OTHER
+bxrig display layout laptop|extend|mirror|external
 bxrig display apply | reset
+bxrig display revert
 ```
 
 ```bash
@@ -931,9 +935,34 @@ bxrig display list
 bxrig display scale DP-2 1.5
 bxrig display mirror on
 bxrig display brightness set 40
+bxrig display layout extend
+bxrig display arrange DP-2 right-of eDP-1
+bxrig display revert
 ```
 
-> On Hyprland it writes theme/monitors.lua and reloads; on Plasma it uses kscreen-doctor.
+> On Hyprland it writes theme/monitors.lua and reloads; on Plasma it uses kscreen-doctor. `arrange` works out the position from the sizes (pixels divided by the scale, turned for 90 and 270 degrees); `layout` is laptop only, laptop plus monitors, the laptop mirrored, or monitors only; `revert` goes back to what was saved before the last change (again: forward). `brightness` without an argument reads the laptop panel level. The panel is `bxrig/display` (Quick settings tile Display, `Super+Ctrl+D`).
+
+### `bxrig cast` {#bxrig-cast}
+
+Show your screen on a TV, play a file or page on a Chromecast or Apple TV, and let an iPhone, iPad or Mac show on this computer.
+
+```text
+bxrig cast [list] [--json]
+bxrig cast present [--dry-run]
+bxrig cast play [FILE|URL] --to=NAME [--dry-run] [--json]
+bxrig cast stop --to=NAME [--dry-run] [--json]
+bxrig cast receive on|off|status [--json]
+```
+
+```bash
+bxrig cast
+bxrig cast present
+bxrig cast play talk.mp4 --to="Living room TV"
+bxrig cast stop --to="Living room TV"
+bxrig cast receive on
+```
+
+> TVs are found with avahi (`avahi-browse`). `present` opens GNOME Network Displays, which finds the TV and sends the whole screen to a Chromecast or Miracast TV. `play` (without a FILE it opens the file chooser) and `stop` use catt for a Chromecast and pyatv (atvremote) for an Apple TV, which plays files and music but cannot be sent the screen from Linux. `receive` is `bxrig airplay` (UxPlay): your iPhone, iPad or Mac can show on this computer. Google Cast from a phone to this computer is not possible yet: no Linux program receives it. The programs and their arguments are data (`catalog/cast-backends.json`). None of this was tried on a real Chromecast or Apple TV yet.
 
 ### `bxrig power` {#bxrig-power}
 

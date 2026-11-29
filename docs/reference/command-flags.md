@@ -111,6 +111,7 @@ Type `value` is written `--flag=VALUE`, `bool` is written bare, and `any` was fo
 | `theme` | `--name` | value | `mine` | Name to save an installed or imported theme under |
 | `screensaver` | `--effect` | value |  | Run this one effect instead of letting the effects take turns |
 | `screensaver` | `--idle` | bool |  | Mark the start as coming from the idle watcher |
+| `cast` | `--to` | value |  | Name of the TV or Apple TV (see cast list) |
 | `time` | `--list` | bool |  | With zone, print every available time zone |
 | `calendar` | `--client-id` | value | `123.apps.googleusercontent.com` | Google OAuth client ID, needed to add a Google calendar |
 | `calendar` | `--client-secret-file` | value |  | File holding the Google OAuth client secret |

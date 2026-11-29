@@ -1,0 +1,79 @@
+// The BxRig Noctalia plugin bxrig/display (Displays: Screens and Cast tabs): manifest, files, translations, a structural check of the Luau and the
+// commands it runs. Run from src/: (cd src && matchbox ../tests/plugin_display_test.bxs)
+testkit = new lib.Check( "display plugin" );
+root = expandPath( "../templates/noctalia-plugins" );
+dir = root & "/display";
+function textOf( rel ) { return fileRead( root & "/" & rel ); }
+// Opens minus closes of Luau blocks, strings and comments ignored.
+function bare( text ) {
+	var out = "";
+	for ( var line in listToArray( text, chr( 10 ), true ) ) {
+		var i = 1;
+		var res = "";
+		var q = "";
+		while ( i <= len( line ) ) {
+			var ch = mid( line, i, 1 );
+			if ( len( q ) ) {
+				if ( compare( ch, "\" ) == 0 ) { i += 2; continue; }
+				if ( compare( ch, q ) == 0 ) q = "";
+			} else if ( compare( ch, '"' ) == 0 || compare( ch, "'" ) == 0 ) { q = ch; res &= '""'; }
+			else if ( compare( ch, "-" ) == 0 && compare( mid( line, i, 2 ), "--" ) == 0 ) break;
+			else res &= ch;
+			i++;
+		}
+		out &= res & chr( 10 );
+	}
+	return out;
+}
+function balance( text ) {
+	var words = listToArray( " " & reReplace( bare( text ), "[^A-Za-z_0-9]", " ", "all" ) & " ", " ", false );
+	var depth = 0;
+	var loopHead = 0;
+	for ( var w in words ) {
+		if ( compare( w, "function" ) == 0 || compare( w, "if" ) == 0 ) depth++;
+		else if ( compare( w, "for" ) == 0 || compare( w, "while" ) == 0 ) loopHead++;
+		else if ( compare( w, "do" ) == 0 ) { if ( loopHead > 0 ) loopHead--; depth++; }
+		else if ( compare( w, "end" ) == 0 ) depth--;
+	}
+	return depth;
+}
+
+testkit.check( "the folder exists", directoryExists( dir ) );
+manifest = textOf( "display/plugin.toml" );
+testkit.check( "id bxrig/display, plugin_api 43, the bxrig dependency, one floating panel in the middle that stays", find( 'id = "bxrig/display"', manifest ) > 0 && find( "plugin_api = 43", manifest ) > 0 && find( 'dependencies = ["bxrig"]', manifest ) > 0 && find( 'placement = "floating"', manifest ) > 0 && find( 'position = "center"', manifest ) > 0 && find( "dismiss_on_outside_click = false", manifest ) > 0 );
+ok = true;
+for ( line in listToArray( manifest, chr( 10 ) ) ) if ( reFind( '^entry = "', trim( line ) ) && !fileExists( dir & "/" & listFirst( listRest( trim( line ), '"' ), '"' ) ) ) ok = false;
+testkit.check( "every entry script of the manifest exists", ok );
+testkit.check( "bxrig.luau, kit.luau and framework.luau are the shared copies, byte for byte", textOf( "display/bxrig.luau" ) == textOf( "agents/bxrig.luau" ) && textOf( "display/kit.luau" ) == textOf( "agents/kit.luau" ) && textOf( "display/framework.luau" ) == textOf( "agents/framework.luau" ) );
+tr = jsonDeserialize( textOf( "display/translations/en.json" ) );
+testkit.check( "translations: the command setting texts and a title", structKeyExists( tr, "title" ) && structKeyExists( tr.settings, "command" ) );
+ok = true;
+for ( f in directoryList( dir, false, "name" ) ) if ( right( f, 5 ) == ".luau" ) {
+	t = textOf( "display/" & f );
+	if ( compare( left( t, 12 ), "--!nonstrict" ) != 0 ) { ok = false; println( "  no --!nonstrict in " & f ); }
+	if ( balance( t ) != 0 ) { ok = false; println( "  unbalanced blocks in " & f & " (" & balance( t ) & ")" ); }
+}
+testkit.check( "every script is nonstrict and its blocks balance", ok );
+ok = true;
+for ( f in directoryList( dir, true, "path" ) ) if ( !directoryExists( f ) && find( chr( 8212 ), fileRead( f ) ) ) { ok = false; println( "  em dash in " & f ); }
+testkit.check( "no em dash in any file", ok );
+
+pn = textOf( "display/panel.luau" );
+testkit.check( "panel: reads `display list` and `display brightness`, and `cast list`", find( '{ "display", "list", "--json" }', pn ) > 0 && find( '{ "display", "brightness", "--json" }', pn ) > 0 && find( '{ "cast", "list", "--json" }', pn ) > 0 );
+testkit.check( "panel: one click layouts, scale, resolution and refresh, rotation, brightness and the laptop panel run the display commands", find( '{ "layout", id }', pn ) > 0 && find( '{ "scale", name,', pn ) > 0 && find( '{ "mode", name,', pn ) > 0 && find( '{ "rotate", name,', pn ) > 0 && find( '{ "brightness", "set",', pn ) > 0 && find( '{ "laptop", v == "true" and "on" or "off" }', pn ) > 0 );
+testkit.check( "panel: dragging a screen onto a strip runs `display arrange NAME side OTHER` (dragSource and dropZone)", find( "ui.dragSource", pn ) > 0 && find( "ui.dropZone", pn ) > 0 && find( '"arrange", str(name), side, ref', pn ) > 0 && find( 'accepts = { "mon" }', pn ) > 0 );
+testkit.check( "panel: Keep these settings has a 15 second countdown, Keep, Revert, and closing or waiting runs `display revert`", find( "KEEP_MS = 15000", pn ) > 0 && find( '"Keep these display settings?', pn ) > 0 && find( '{ "display", "revert" }', pn ) > 0 && find( "function onClose()", pn ) > 0 && find( "function update()", pn ) > 0 );
+testkit.check( "panel: the Cast tab has Present, Play a file, Stop and the AirPlay receive switch", find( '{ "present" }', pn ) > 0 && find( '{ "play", "--to=" .. name }', pn ) > 0 && find( '{ "stop", "--to=" .. name }', pn ) > 0 && find( '{ "receive", v == "true" and "on" or "off" }', pn ) > 0 );
+testkit.check( "panel: says plainly what is not possible (Apple TV cannot mirror, Google Cast cannot be received) and how to install a missing tool", find( "cannot mirror the screen", pn ) > 0 && find( "no Linux program receives it", pn ) > 0 && find( "is not installed. Install", pn ) > 0 );
+testkit.check( "panel runs no shell and no sudo", find( "os.execute", pn ) == 0 && find( "sudo", bare( pn ) ) == 0 );
+// every verb the panel runs is in the CLI's usage text
+ud = new bxrig.CommandSpec().usage( "display" );
+uc = new bxrig.CommandSpec().usage( "cast" );
+ok = true;
+for ( verb in [ "modes NAME", "arrange NAME", "layout laptop", "brightness [up", "revert" ] ) if ( !find( verb, ud ) ) { ok = false; println( "  display usage lacks: " & verb ); }
+for ( verb in [ "present", "play", "stop", "receive on|off|status" ] ) if ( !find( verb, uc ) ) { ok = false; println( "  cast usage lacks: " & verb ); }
+testkit.check( "the CLI knows every display and cast verb the panel runs", ok );
+starter = new bxrig.Starter( true );
+targets = starter.entries().map( function( e ) { return e.target; } ).filter( function( t ) { return find( "/noctalia/plugins/display/", t ) > 0; } );
+testkit.check( "starter: the display plugin's seven files are installed beside the other plugins", targets.len() == 7 );
+testkit.done( "all passed" );
