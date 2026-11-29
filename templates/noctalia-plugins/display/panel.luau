@@ -206,12 +206,16 @@ local function label(text, size, color, weight)
 	return ui.label({ text = text, fontSize = size or 12, color = color, fontWeight = weight, maxLines = 1 })
 end
 
-local function section(title)
-	return ui.label({ text = string.upper(title), fontSize = 10, fontWeight = "bold", color = "on_surface_variant" })
+local function section(title, glyph)
+	local text = ui.label({ text = string.upper(title), fontSize = 10, fontWeight = "bold", color = "on_surface_variant" })
+	if glyph == nil then
+		return text
+	end
+	return ui.row({ align = "center", gap = 5 }, { ui.glyph({ name = glyph, size = 13, color = "on_surface_variant" }), text })
 end
 
-local function chip(key, text, on, enabled, onClick)
-	return ui.button({ key = key, text = text, variant = on and "primary" or "outline", selected = on, controlSize = "sm", enabled = enabled, onClick = onClick })
+local function chip(key, text, on, enabled, onClick, glyph)
+	return ui.button({ key = key, text = text, glyph = glyph, variant = on and "primary" or "outline", selected = on, controlSize = "sm", enabled = enabled, onClick = onClick })
 end
 
 local function resText(w, h)
@@ -379,7 +383,7 @@ local function canvas()
 		table.insert(pick, chip("pick-" .. str(m.name), m.internal == true and "Laptop" or str(m.name), str(m.name) == selected, true, function()
 			selected = str(m.name)
 			render()
-		end))
+		end, m.internal == true and "device-laptop" or "device-desktop"))
 	end
 	return ui.column({ gap = 8, paddingV = 10, paddingH = 6, align = "center", fill = "on_surface/0.04", radius = 14 }, {
 		ui.row({ gap = 3, align = "center", justify = "center" }, row),
@@ -437,7 +441,7 @@ local function detail()
 		end
 		local lw = math.floor(m.width / stops[cur] + 0.5)
 		local lh = math.floor(m.height / stops[cur] + 0.5)
-		table.insert(kids, section("Looks like"))
+		table.insert(kids, section("Looks like", "aspect-ratio"))
 		table.insert(kids, ui.column({ gap = 6, padding = 12, radius = 16, fill = "on_surface/0.07" }, {
 			ui.row({ gap = 8 }, {
 				ui.label({ text = "Larger text", fontSize = 10, color = "on_surface_variant", flexGrow = 1 }),
@@ -462,7 +466,7 @@ local function detail()
 			end
 		end
 		if #resolutions > 1 then
-			table.insert(kids, section("Resolution"))
+			table.insert(kids, section("Resolution", "device-desktop"))
 			local row = {}
 			for i, mode in ipairs(resolutions) do
 				if i <= 5 then
@@ -474,7 +478,7 @@ local function detail()
 			table.insert(kids, ui.row({ gap = 6 }, row))
 		end
 		if #rates > 1 then
-			table.insert(kids, section("Refresh rate"))
+			table.insert(kids, section("Refresh rate", "clock"))
 			local row = {}
 			for i, mode in ipairs(rates) do
 				if i <= 5 then
@@ -485,12 +489,12 @@ local function detail()
 			end
 			table.insert(kids, ui.row({ gap = 6 }, row))
 		end
-		table.insert(kids, section("Rotation"))
+		table.insert(kids, section("Rotation", "rotate-clockwise"))
 		local rot = {}
 		for _, deg in ipairs({ 0, 90, 180, 270 }) do
 			table.insert(rot, chip("rot-" .. deg, deg == 0 and "Standard" or tostring(deg) .. "°", (tonumber(m.rotation) or 0) == deg, busy == nil, function()
 				act("Rotation", { "rotate", name, tostring(deg) }, true)
-			end))
+			end, deg == 0 and "device-desktop" or (deg == 90 and "rotate-clockwise" or (deg == 270 and "rotate" or "rotate-2"))))
 		end
 		table.insert(kids, ui.row({ gap = 6 }, rot))
 	end
@@ -508,6 +512,7 @@ local function detail()
 			}))
 		end
 		table.insert(kids, ui.row({ gap = 10, align = "center", padding = 10, radius = 14, fill = "on_surface/0.07" }, {
+			ui.glyph({ name = "device-laptop", size = 16, color = "on_surface_variant" }),
 			ui.column({ flexGrow = 1, gap = 1 }, {
 				ui.label({ text = "Laptop panel", fontSize = 12, fontWeight = "semibold" }),
 				ui.label({ text = "Turn the built in screen off (an external screen must stay on)", fontSize = 10, color = "on_surface_variant", maxLines = 2 }),
@@ -530,8 +535,8 @@ local function keepBar()
 			ui.label({ text = tostring(left), fontSize = 14, fontWeight = "bold", color = "on_tertiary" }),
 		}),
 		ui.label({ text = "Keep these display settings? Going back in " .. tostring(left) .. " s", fontSize = 13, flexGrow = 1, maxLines = 2 }),
-		ui.button({ text = "Revert", variant = "outline", controlSize = "sm", onClick = revert }),
-		ui.button({ text = "Keep", variant = "primary", controlSize = "sm", onClick = function()
+		ui.button({ glyph = "arrow-back-up", text = "Revert", variant = "outline", controlSize = "sm", onClick = revert }),
+		ui.button({ glyph = "check", text = "Keep", variant = "primary", controlSize = "sm", onClick = function()
 			keepDeadline = nil
 			render()
 		end }),
@@ -594,14 +599,14 @@ local function castPage()
 	end
 	local kids = {}
 	local present = cast.tools ~= nil and cast.tools.present or nil
-	table.insert(kids, section("Show this screen on a TV"))
+	table.insert(kids, section("Show this screen on a TV", "screen-share"))
 	table.insert(kids, ui.row({ align = "center", gap = 10, padding = 12, radius = 16, fill = "on_surface/0.07" }, {
 		ui.glyph({ name = "cast", size = 22, color = "primary" }),
 		ui.column({ flexGrow = 1, gap = 1 }, {
 			ui.label({ text = "Present", fontSize = 13, fontWeight = "semibold" }),
 			ui.label({ text = "Opens GNOME Network Displays: pick your Chromecast or Miracast TV there", fontSize = 10, color = "on_surface_variant", maxLines = 2 }),
 		}),
-		ui.button({ text = "Present", variant = "primary", controlSize = "sm", enabled = busy == nil and (present == nil or present.installed == true), onClick = function()
+		ui.button({ glyph = "screen-share", text = "Present", variant = "primary", controlSize = "sm", enabled = busy == nil and (present == nil or present.installed == true), onClick = function()
 			castAct("Present", { "present" }, nil)
 		end }),
 	}))
@@ -609,7 +614,7 @@ local function castPage()
 	if note ~= nil then
 		table.insert(kids, note)
 	end
-	table.insert(kids, section("TVs and Apple TVs on this network"))
+	table.insert(kids, section("TVs and Apple TVs on this network", "device-tv"))
 	local devs = cast.devices or {}
 	if #devs == 0 then
 		local dis = cast.tools ~= nil and cast.tools.discover or nil
@@ -638,9 +643,10 @@ local function castPage()
 			table.insert(kids, n)
 		end
 	end
-	table.insert(kids, section("Show your iPhone, iPad or Mac on this computer"))
+	table.insert(kids, section("Show your iPhone, iPad or Mac on this computer", "brand-apple"))
 	local rec = cast.receive ~= nil and str(cast.receive.airplay) or "unknown"
 	table.insert(kids, ui.row({ align = "center", gap = 10, padding = 12, radius = 16, fill = "on_surface/0.07" }, {
+		ui.glyph({ name = "brand-apple", size = 22, color = "primary" }),
 		ui.column({ flexGrow = 1, gap = 1 }, {
 			ui.label({ text = "AirPlay receiver", fontSize = 13, fontWeight = "semibold" }),
 			ui.label({ text = "This computer shows as BxRig in Screen Mirroring on your Apple devices", fontSize = 10, color = "on_surface_variant", maxLines = 2 }),

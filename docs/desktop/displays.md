@@ -24,6 +24,8 @@ Commands behind it: `bxrig display modes|arrange|layout|revert|brightness|scale|
 
 ## Cast
 
+![The Cast tab](../assets/screenshots/displays-cast.webp)
+
 | What | How | Needs |
 |---|---|---|
 | Show your screen on a Chromecast or Miracast TV | **Present** (opens GNOME Network Displays) | `gnome-network-displays` |
