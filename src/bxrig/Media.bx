@@ -118,16 +118,17 @@ class Media {
 	 *
 	 * @param player The player name, or "" for the active one.
 	 *
-	 * @return { player, state, title, artist, album, art, position, length, volume, muted, volumeTarget }; state is "none" with empty fields when no player runs.
+	 * @return { player, state, title, artist, album, art, icon, position, length, volume, muted, volumeTarget }; state is "none" with empty fields when no player runs.
+	 *         art is a cover picture file (from the player, a download, a cover in the track's folder or one inside the file), icon the player's app icon file, "" when unknown.
 	 */
 	function read( player ) {
 		var sep = chr( 31 );
-		var none = { player: "", state: "none", title: "", artist: "", album: "", art: "", position: 0, length: 0, volume: 0, muted: false, volumeTarget: "player" };
-		var fmt = "{{playerName}}" & sep & "{{status}}" & sep & "{{title}}" & sep & "{{artist}}" & sep & "{{album}}" & sep & "{{mpris:artUrl}}" & sep & "{{position}}" & sep & "{{mpris:length}}" & sep & "{{volume}}";
+		var none = { player: "", state: "none", title: "", artist: "", album: "", art: "", icon: "", position: 0, length: 0, volume: 0, muted: false, volumeTarget: "player" };
+		var fmt = "{{playerName}}" & sep & "{{status}}" & sep & "{{title}}" & sep & "{{artist}}" & sep & "{{album}}" & sep & "{{mpris:artUrl}}" & sep & "{{position}}" & sep & "{{mpris:length}}" & sep & "{{volume}}" & sep & "{{xesam:url}}";
 		var r = variables.proc.exec( ctl( arguments.player, [ "metadata", "--format", fmt ] ), 10 );
 		if ( r.exitCode != 0 || !len( trim( r.output ) ) ) return none;
 		var f = listToArray( replace( trim( r.output ), sep, "|", "all" ), "|", true );
-		while ( f.len() < 9 ) f.append( "" );
+		while ( f.len() < 10 ) f.append( "" );
 		var state = lcase( f[ 2 ] );
 		if ( !arrayFind( [ "playing", "paused", "stopped" ], state ) ) state = "stopped";
 		var vol = isNumeric( f[ 9 ] ) ? round( f[ 9 ] * 100 ) : 0;
@@ -138,7 +139,7 @@ class Media {
 			if ( s.ok ) { vol = s.volume; target = "system"; sys = s.muted; }
 		}
 		var muted = target == "system" ? sys : ( vol == 0 && len( remembered( f[ 1 ] ) ) > 0 );
-		return { player: f[ 1 ], state: state, title: f[ 3 ], artist: f[ 4 ], album: f[ 5 ], art: artFile( f[ 6 ] ), position: seconds( f[ 7 ] ), length: seconds( f[ 8 ] ), volume: vol, muted: muted, volumeTarget: target };
+		return { player: f[ 1 ], state: state, title: f[ 3 ], artist: f[ 4 ], album: f[ 5 ], art: artFile( f[ 6 ], f[ 10 ] ), icon: iconFile( f[ 1 ] ), position: seconds( f[ 7 ] ), length: seconds( f[ 8 ] ), volume: vol, muted: muted, volumeTarget: target };
 	}
 
 	/**
@@ -164,22 +165,141 @@ class Media {
 	}
 
 	/**
-	 * The local file of the cover art: a file:// URL is used in place, an http(s) one is downloaded once into the cache.
+	 * The cover picture file for what is playing, from the first place that has one: the player's own art (a file:// path, a data: image or an
+	 * http(s) picture downloaded once into the cache), a cover next to the track (cover.jpg, folder.png, ...) or the picture inside the audio file.
 	 *
 	 * @param url The mpris:artUrl, may be empty.
+	 * @param track The xesam:url of what plays (a file:// path for local music), may be empty.
 	 *
-	 * @return A file path, or "" when there is no art or it could not be fetched.
+	 * @return A file path, or "" when no source has a cover.
 	 */
-	private function artFile( url ) {
+	private function artFile( url, track = "" ) {
 		var u = trim( arguments.url );
-		if ( !len( u ) ) return "";
-		if ( left( u, 7 ) == "file://" ) return unescape( mid( u, 8, len( u ) ) );
-		if ( left( u, 4 ) != "http" ) return "";
-		var file = variables.env.cache( "media/" & lcase( hash( u ) ) );
+		var found = "";
+		if ( left( u, 7 ) == "file://" ) found = unescape( mid( u, 8, len( u ) ) );
+		else if ( left( u, 5 ) == "data:" ) found = dataArt( u );
+		else if ( left( u, 4 ) == "http" ) found = download( u );
+		if ( len( found ) && fileExists( found ) ) return found;
+		var t = trim( arguments.track );
+		if ( left( t, 7 ) != "file://" ) return "";
+		var path = unescape( mid( t, 8, len( t ) ) );
+		var side = sidecarArt( path );
+		return len( side ) ? side : embeddedArt( path );
+	}
+
+	/**
+	 * Downloads a picture once into the cache (a failed download is remembered, so a dead URL is not tried again every poll).
+	 *
+	 * @param url An http(s) URL.
+	 *
+	 * @return The cached file, or "".
+	 */
+	private function download( url ) {
+		var file = variables.env.cache( "media/" & lcase( hash( arguments.url ) ) );
 		if ( fileExists( file ) ) return file;
+		if ( fileExists( file & ".none" ) ) return "";
 		directoryCreate( getDirectoryFromPath( file ), true, true );
-		var r = variables.proc.exec( [ "curl", "-fsSL", "--max-time", "8", "-o", file, u ], 12 );
-		return r.exitCode == 0 && fileExists( file ) ? file : "";
+		var r = variables.proc.exec( [ "curl", "-fsSL", "--max-time", "8", "-o", file, arguments.url ], 12 );
+		if ( r.exitCode == 0 && fileExists( file ) ) return file;
+		fileWrite( file & ".none", "" );
+		return "";
+	}
+
+	/**
+	 * Writes a data: image (base64) into the cache.
+	 *
+	 * @param uri A data:image/...;base64,... URI.
+	 *
+	 * @return The cached file, or "".
+	 */
+	private function dataArt( uri ) {
+		var comma = find( ",", arguments.uri );
+		if ( !comma || !find( ";base64", left( arguments.uri, comma ) ) ) return "";
+		var file = variables.env.cache( "media/" & lcase( hash( arguments.uri ) ) );
+		if ( fileExists( file ) ) return file;
+		try {
+			directoryCreate( getDirectoryFromPath( file ), true, true );
+			fileWrite( file, binaryDecode( mid( arguments.uri, comma + 1, len( arguments.uri ) ), "base64" ) );
+			return file;
+		} catch ( any e ) {
+			return "";
+		}
+	}
+
+	/**
+	 * A cover picture that lies in the same folder as a local track (cover, folder, front, album, in jpg, jpeg or png).
+	 *
+	 * @param track The track's file path.
+	 *
+	 * @return The picture's path, or "".
+	 */
+	private function sidecarArt( track ) {
+		var dir = getDirectoryFromPath( arguments.track );
+		for ( var n in [ "cover", "folder", "front", "album", "Cover", "Folder" ] ) {
+			for ( var e in [ "jpg", "jpeg", "png" ] ) {
+				if ( fileExists( dir & n & "." & e ) ) return dir & n & "." & e;
+			}
+		}
+		return "";
+	}
+
+	/**
+	 * The picture inside an audio or video file (ffmpeg copies it out once into the cache; a file without one is remembered).
+	 *
+	 * @param track The track's file path.
+	 *
+	 * @return The cached picture, or "".
+	 */
+	private function embeddedArt( track ) {
+		var file = variables.env.cache( "media/" & lcase( hash( arguments.track ) ) & ".jpg" );
+		if ( fileExists( file ) ) return file;
+		if ( fileExists( file & ".none" ) || !fileExists( arguments.track ) || !variables.proc.has( "ffmpeg" ) ) return "";
+		directoryCreate( getDirectoryFromPath( file ), true, true );
+		var r = variables.proc.exec( [ "ffmpeg", "-v", "quiet", "-y", "-i", arguments.track, "-an", "-frames:v", "1", file ], 20 );
+		if ( r.exitCode == 0 && fileExists( file ) ) return file;
+		fileWrite( file & ".none", "" );
+		return "";
+	}
+
+	/**
+	 * The app icon file of a player: its .desktop file's Icon= (an absolute path, or a name looked up in the icon theme folders and pixmaps).
+	 *
+	 * @param name The MPRIS player name, for example "spotify" or "firefox.instance_1_42".
+	 *
+	 * @return An icon file path (png or svg), or "" when none is found.
+	 */
+	private function iconFile( name ) {
+		var base = lcase( listFirst( arguments.name, "." ) );
+		if ( !len( base ) ) return "";
+		var home = variables.env.home();
+		var dirs = [ home & "/.local/share", "/usr/local/share", "/usr/share", "/var/lib/flatpak/exports/share", home & "/.local/share/flatpak/exports/share" ];
+		var iconName = "";
+		for ( var d in dirs ) {
+			for ( var f in [ base, "org." & base & "." & base, "com." & base & "." & base ] ) {
+				var df = d & "/applications/" & f & ".desktop";
+				if ( !fileExists( df ) ) continue;
+				for ( var line in listToArray( fileRead( df ), chr( 10 ) ) ) {
+					if ( left( line, 5 ) == "Icon=" ) { iconName = trim( mid( line, 6, len( line ) ) ); break; }
+				}
+				if ( len( iconName ) ) break;
+			}
+			if ( len( iconName ) ) break;
+		}
+		if ( !len( iconName ) ) iconName = base;
+		if ( left( iconName, 1 ) == "/" ) return fileExists( iconName ) ? iconName : "";
+		var sizes = [ "scalable", "512x512", "256x256", "128x128", "96x96", "64x64", "48x48", "32x32" ];
+		for ( var d in dirs ) {
+			for ( var sz in sizes ) {
+				for ( var e in [ "png", "svg" ] ) {
+					var cand = d & "/icons/hicolor/" & sz & "/apps/" & iconName & "." & e;
+					if ( fileExists( cand ) ) return cand;
+				}
+			}
+		}
+		for ( var e in [ "png", "svg" ] ) {
+			if ( fileExists( "/usr/share/pixmaps/" & iconName & "." & e ) ) return "/usr/share/pixmaps/" & iconName & "." & e;
+		}
+		return "";
 	}
 
 	/**

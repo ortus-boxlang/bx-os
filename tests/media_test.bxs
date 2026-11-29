@@ -13,6 +13,7 @@ runner = function( argv, timeout ) {
 };
 function said( cmd ) { for ( c in calls ) if ( find( cmd, c ) ) return true; return false; }
 meta = function( state, vol ) { return "spotify" & sep & state & sep & "Lofi Beats" & sep & "Chillhop" & sep & "Essentials" & sep & "file:///tmp/art%20x.jpg" & sep & "72000000" & sep & "188000000" & sep & vol; };
+fileWrite( "/tmp/art x.jpg", "x" );
 answers = { "command -v": { code: 0, out: "" }, "metadata": { code: 0, out: meta( "Playing", "0.7" ) } };
 m = new bxrig.Media( cli, runner );
 
@@ -101,10 +102,38 @@ answers[ "metadata" ] = { code: 1, out: "No players found" };
 testkit.check( "mute with no player exits 4", m2.run( [ "mute" ], "", true ) == 4 );
 directoryDelete( tmp, true );
 
+// cover art from every source, and the player's icon
+tmpA = getTempDirectory() & "/bxrig-media-art-" & createUUID();
+directoryCreate( tmpA & "/.local/share/applications", true, true );
+directoryCreate( tmpA & "/.local/share/icons/hicolor/256x256/apps", true, true );
+directoryCreate( tmpA & "/music", true, true );
+fileWrite( tmpA & "/.local/share/applications/spotify.desktop", "[Desktop Entry]" & chr( 10 ) & "Name=Spotify" & chr( 10 ) & "Icon=spotify-client" & chr( 10 ) );
+fileWrite( tmpA & "/.local/share/icons/hicolor/256x256/apps/spotify-client.png", "png" );
+fileWrite( tmpA & "/music/cover.jpg", "jpg" );
+envA = new bxrig.util.Env( { HOME: tmpA, XDG_CACHE_HOME: tmpA & "/cache" } );
+mA = new bxrig.Media( cli, runner );
+mA.setEnv( envA );
+fmtA = function( art, url ) { return "spotify" & sep & "Playing" & sep & "T" & sep & "A" & sep & "B" & sep & art & sep & "1000000" & sep & "60000000" & sep & "0.5" & sep & url; };
+answers[ "metadata" ] = { code: 0, out: fmtA( "", "" ) };
+dA = mA.read( "" );
+testkit.check( "icon: the player's .desktop Icon= is found in the icon theme", dA.icon == tmpA & "/.local/share/icons/hicolor/256x256/apps/spotify-client.png" );
+testkit.check( "art: no art and no track means an empty art", dA.art == "" );
+answers[ "metadata" ] = { code: 0, out: fmtA( "", "file://" & tmpA & "/music/song.mp3" ) };
+testkit.check( "art: a local track takes the cover.jpg next to it", mA.read( "" ).art == tmpA & "/music/cover.jpg" );
+png64 = toBase64( "fakepng" );
+answers[ "metadata" ] = { code: 0, out: fmtA( "data:image/png;base64," & png64, "" ) };
+dd = mA.read( "" );
+testkit.check( "art: a data: image is decoded into the cache", len( dd.art ) > 0 && fileExists( dd.art ) );
+answers[ "metadata" ] = { code: 0, out: fmtA( "blob:https://example.com/1234", "" ) };
+testkit.check( "art: a blob: URL cannot be read, so the art is empty and the icon is still there", mA.read( "" ).art == "" && mA.read( "" ).icon != "" );
+answers[ "metadata" ] = { code: 0, out: meta( "Playing", "0.7" ) };
+directoryDelete( tmpA, true );
+
 // players, usage, playerctl missing
 answers[ "playerctl -l" ] = { code: 0, out: "spotify" & chr( 10 ) & "firefox.instance1" & chr( 10 ) };
 testkit.check( "players lists one per line", m.run( [ "players" ], "", true ) == 0 );
 testkit.check( "an unknown action or extra words exit 2", m.run( [ "dance" ], "", true ) == 2 && m.run( [ "next", "x" ], "", true ) == 2 );
 answers[ "command -v" ] = { code: 1, out: "" };
 testkit.check( "playerctl missing exits 4", m.run( [ "status" ], "", true ) == 4 );
+fileDelete( "/tmp/art x.jpg" );
 testkit.done( "media tests passed" );
