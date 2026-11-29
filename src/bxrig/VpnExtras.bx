@@ -6,7 +6,7 @@
  *   vpn setting NAME KEY on|off [--dry-run]       change one switch at once
  *   vpn tailscale machines [--json]               the machines of the tailnet
  *   vpn tailscale exit-node [NAME|none] [--json]  list the exit nodes, or pick one (none clears it)
- *   vpn tailscale send FILE... --to=MACHINE       send files to a machine (Taildrop)
+ *   vpn tailscale send [FILE...] --to=MACHINE     send files to a machine (Taildrop); no FILE opens the file chooser
  *
  * The switches are data (the `settings` of catalog/vpn-providers.json). A switch is listed only when the app's own get command says on or off,
  * so a version that dropped it simply does not show it. Exit: 0 done, 2 bad usage, 4 the app is not installed, 6 a command failed.
@@ -155,7 +155,7 @@ class VpnExtras {
 		if ( !m.ok ) return o.precondition( "Tailscale is not running or not logged in" & ( len( m.text ) ? ": " & left( replace( m.text, chr( 10 ), " ", "all" ), 80 ) : "" ), arguments.asJson );
 		if ( compare( verb, "machines" ) == 0 && !rest.len() ) return machines( o, m.machines, arguments.asJson );
 		if ( compare( verb, "exit-node" ) == 0 && rest.len() <= 1 ) return exitNode( o, m.machines, rest.len() ? rest[ 1 ] : "", arguments.dry, arguments.asJson );
-		if ( compare( verb, "send" ) == 0 && rest.len() >= 1 ) return send( o, m.machines, rest, arguments.to, arguments.dry, arguments.asJson );
+		if ( compare( verb, "send" ) == 0 ) return send( o, m.machines, rest, arguments.to, arguments.dry, arguments.asJson );
 		return o.usage( usage, arguments.asJson );
 	}
 
@@ -219,7 +219,7 @@ class VpnExtras {
 	 *
 	 * @param o The Out.
 	 * @param list The machines.
-	 * @param files The paths to send.
+	 * @param files The paths to send ([] opens the file chooser).
 	 * @param to The machine name.
 	 * @param dry Whether to only show the command.
 	 * @param asJson Whether to answer as JSON.
@@ -227,18 +227,41 @@ class VpnExtras {
 	 * @return The exit code.
 	 */
 	function send( o, list, files, to, dry, asJson ) {
+		var files = arguments.files;
 		if ( !len( arguments.to ) ) return arguments.o.usage( "usage: bxrig vpn tailscale send FILE... --to=MACHINE", arguments.asJson );
 		var target = "";
 		for ( var x in arguments.list ) if ( compareNoCase( x.name, arguments.to ) == 0 ) target = x;
 		if ( !isStruct( target ) ) return arguments.o.usage( "unknown machine: " & arguments.to & " (bxrig vpn tailscale machines lists them)", arguments.asJson );
 		if ( target.self ) return arguments.o.usage( "that is this machine", arguments.asJson );
 		if ( !target.online ) return arguments.o.precondition( target.name & " is offline", arguments.asJson );
+		if ( !files.len() ) {
+			// no files given: the system file chooser (the panel's Send button)
+			var pick = choose();
+			if ( len( pick.error ) ) return arguments.o.precondition( pick.error, arguments.asJson );
+			if ( !pick.paths.len() ) return arguments.o.say( "ok", { machine: target.name, files: [], sent: false }, arguments.asJson, [ "No file was chosen" ] );
+			files = pick.paths;
+		}
 		var cmd = [ "tailscale", "file", "cp" ];
-		for ( var f in arguments.files ) {
+		for ( var f in files ) {
 			if ( !fileExists( f ) ) return arguments.o.usage( "no such file: " & f, arguments.asJson );
 			cmd.append( left( f, 1 ) == "/" ? f : expandPath( f ) );
 		}
 		cmd.append( target.name & ":" );
-		return new bxrig.util.Mutation( arguments.o, variables.proc ).run( "send " & arguments.files.len() & " file" & ( arguments.files.len() == 1 ? "" : "s" ) & " to " & target.name, [ cmd ], true, arguments.dry, arguments.asJson, { machine: target.name, files: arguments.files }, [], 600 );
+		return new bxrig.util.Mutation( arguments.o, variables.proc ).run( "send " & files.len() & " file" & ( files.len() == 1 ? "" : "s" ) & " to " & target.name, [ cmd ], true, arguments.dry, arguments.asJson, { machine: target.name, files: files }, [], 600 );
+	}
+
+	/**
+	 * Asks for files with the system file chooser (kdialog, else zenity).
+	 *
+	 * @return A struct { error, paths }: paths is [] when the chooser was cancelled, error says when no chooser is installed.
+	 */
+	function choose() {
+		var argv = [];
+		if ( variables.proc.has( "kdialog" ) ) argv = [ "kdialog", "--getopenfilename", ".", "--multiple", "--separate-output" ];
+		else if ( variables.proc.has( "zenity" ) ) argv = [ "zenity", "--file-selection", "--multiple", "--separator=" & chr( 10 ) ];
+		else return { error: "no file chooser: give the paths (bxrig vpn tailscale send FILE --to=MACHINE), or install zenity", paths: [] };
+		var r = variables.proc.exec( argv, 600 );
+		if ( r.exitCode != 0 ) return { error: "", paths: [] };
+		return { error: "", paths: listToArray( trim( r.output ), chr( 10 ) ).map( function( p ) { return trim( p ); } ).filter( function( p ) { return len( p ); } ) };
 	}
 }

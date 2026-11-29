@@ -1246,6 +1246,8 @@ VPNs in one list: saved NetworkManager profiles and the VPN apps (NordVPN, NordL
 ```text
 bxrig vpn list | status [NAME] | locations NAME [--json]
 bxrig vpn connect NAME [--location=PLACE] | disconnect [NAME] [--dry-run] [--json]
+bxrig vpn settings NAME [--json] | setting NAME KEY on|off [--dry-run]
+bxrig vpn tailscale machines | exit-node [NAME|none] | send [FILE...] --to=MACHINE [--dry-run] [--json]
 bxrig vpn set allow_several=true|false [--yes] [--dry-run] [--json]
 bxrig vpn nordvpn setup [--yes] [--json]
 ```
@@ -1255,11 +1257,15 @@ bxrig vpn list
 bxrig vpn connect tailscale
 bxrig vpn connect nordvpn --location=Germany
 bxrig vpn disconnect
+bxrig vpn settings nordvpn
+bxrig vpn setting nordvpn killswitch on
+bxrig vpn tailscale machines
+bxrig vpn tailscale send report.pdf --to=laptop
 bxrig vpn set allow_several=true --yes
 bxrig vpn nordvpn setup --yes
 ```
 
-> NAME is a provider from `vpn list` (nordvpn, nordlayer, tailscale, mullvad) or a saved profile as listed there (`nm:Home`). Choosing one disconnects the one that is connected first, unless `allow_several=true` (Tailscale next to another VPN; routes and DNS can clash). connect and disconnect act at once and take `--dry-run`; `set` and `nordvpn setup` need `--yes`. The providers are data (`catalog/vpn-providers.json`, extend with `~/.config/bxrig/vpn-providers.json`). `list` is empty when no VPN is installed; the other verbs exit 4 then. `--location` takes a value from `vpn locations NAME` (`default` connects as it is, `none` clears a Tailscale exit node). The top bar VPN icon (plugin `bxrig/vpn`) is the same list.
+> NAME is a provider from `vpn list` (nordvpn, nordlayer, tailscale, mullvad) or a saved profile as listed there (`nm:Home`). Choosing one disconnects the one that is connected first, unless `allow_several=true` (Tailscale next to another VPN; routes and DNS can clash). connect and disconnect act at once and take `--dry-run`; `set` and `nordvpn setup` need `--yes`. The providers are data (`catalog/vpn-providers.json`, extend with `~/.config/bxrig/vpn-providers.json`). `list` is empty when no VPN is installed; the other verbs exit 4 then. `--location` takes a value from `vpn locations NAME` (`default` connects as it is, `none` clears a Tailscale exit node). `settings` lists the switches an app reports (kill switch, auto-connect; a switch the installed version does not report is not listed) and `setting` changes one at once. `tailscale machines` lists the tailnet, `tailscale exit-node NAME|none` picks the exit node, `tailscale send` runs Taildrop (without FILE it opens the file chooser). The top bar VPN icon (plugin `bxrig/vpn`) is the same list.
 
 ### `bxrig cloud` {#bxrig-cloud}
 
