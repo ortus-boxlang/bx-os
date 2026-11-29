@@ -136,6 +136,7 @@ Type `value` is written `--flag=VALUE`, `bool` is written bare, and `any` was fo
 | `secrets` | `--strict` | bool |  | Stop with an error if a named secret is not set |
 | `secrets` | `--type` | value |  | Kind of secret: ai or other (lists only that kind with list) |
 | `vpn` | `--location` | value |  | Place to connect to (see vpn locations) |
+| `vpn` | `--to` | value | `laptop` | Machine to send files to (vpn tailscale send) |
 | `cloud` | `--path` | value |  | Folder to mount the remote at |
 | `dotfiles` | `--method` | value |  | Force the method: chezmoi, yadm, stow or links |
 | `dotfiles` | `--overwrite` | bool |  | Approve replacing files you already have |
