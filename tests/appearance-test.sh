@@ -144,7 +144,7 @@ nopower "$binary" appearance bar layout status --json | jq -e '.data.layout == "
 [[ ! -e "$cfgtoml" ]] || fail 'a dry run wrote config.toml'
 [[ ! -e "$tmp/home/.local/share/noctalia/plugins/vpn/plugin.toml" ]] || fail 'a dry run wrote plugin files'
 nopower "$binary" appearance bar layout minimal --json | jq -e '.ok and .data.config.state == "written" and .data.layout == "minimal"' >/dev/null || fail "layout minimal: $(nopower "$binary" appearance bar layout minimal)"
-[[ "$(tomlget bar.main.center)" == bxrig-clock && "$(tomlget bar.main.end)" == "tray network volume notifications bxrig-quick control-center" ]] || fail "minimal bar: $(grep -n '^center\|^end' "$cfgtoml")"
+[[ "$(tomlget bar.main.center)" == bxrig-clock && "$(tomlget bar.main.end)" == "bxrig-capture tray network volume notifications bxrig-quick control-center" ]] || fail "minimal bar: $(grep -n '^center\|^end' "$cfgtoml")"
 has 'noctalia msg config-reload' || fail 'a running Noctalia is told to reload'
 for p in system dev vpn quick power clock agents; do [[ -f "$tmp/home/.local/share/noctalia/plugins/$p/plugin.toml" ]] || fail "the $p plugin file was not installed by the bar layout"; done
 [[ -f "$tmp/home/.local/share/bxrig/plates/bxrig-menu.svg" && -f "$tmp/home/.local/share/bxrig/plates/bxrig-grid.svg" ]] || fail 'the plates were not written'
@@ -164,7 +164,7 @@ ls "$tmp/state/bxrig/backups/noctalia/"*.bak >/dev/null 2>&1 || fail 'a backup o
 # dock on|off|toggle|status: the grid button moves between the dock and the bar
 nopower "$binary" appearance dock status --json | jq -e '.data.dock == "on"' >/dev/null || fail 'dock status'
 : > "$LOG"; nopower "$binary" appearance dock off --yes --json | jq -e '.ok and .data.value == "off"' >/dev/null || fail 'dock off'
-[[ "$(tomlget dock.enabled)" == False && "$(tomlget bar.main.start)" == "bxrig-menu launcher workspaces active_window" ]] || fail 'dock off: the grid returns to the bar'
+[[ "$(tomlget dock.enabled)" == False && "$(tomlget bar.main.start)" == "bxrig-menu bxrig-apps workspaces active_window" ]] || fail 'dock off: the grid returns to the bar'
 has 'config-set dock.enabled false' || fail 'dock off keeps the Noctalia layer in step'
 nopower "$binary" appearance dock toggle --yes >/dev/null; [[ "$(tomlget dock.enabled)" == True && "$(tomlget bar.main.start)" == "bxrig-menu workspaces active_window" ]] || fail 'dock toggle turns it back on'
 nopower "$binary" appearance dock mode autohide >/dev/null; nopower "$binary" appearance dock on --yes >/dev/null; [[ "$(tomlget dock.auto_hide)" == True ]] || fail 'dock on keeps autohide'

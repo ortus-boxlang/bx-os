@@ -1,0 +1,85 @@
+// Screenshots: the settings (copy, save, edit, folder) and the capture command each one becomes (a recording runner, nothing is captured).
+// Run from src/: (cd src && BXRIG_DESKTOP=hyprland matchbox ../tests/screenshot_test.bxs)
+testkit = new lib.Check( "screenshot" );
+cli = new bxrig.util.Cli( "0.0.0" );
+home = getTempDirectory() & "/bxrig-shot-" & createUUID();
+env = new bxrig.util.Env( { HOME: home, XDG_STATE_HOME: home & "/state" } );
+calls = [];
+answers = {};
+runner = function( argv, timeout ) {
+	line = argv.toList( " " );
+	calls.append( line );
+	for ( k in answers ) if ( find( k, line ) ) return { exitCode: answers[ k ].code, timeout: false, output: answers[ k ].out };
+	return { exitCode: 0, timeout: false, output: "" };
+};
+function said( cmd ) { for ( c in calls ) if ( find( cmd, c ) ) return true; return false; }
+function last() { return calls[ calls.len() ]; }
+ss = new bxrig.Screenshot( cli, runner, env );
+
+// ---- settings ----
+d = ss.readSettings();
+testkit.check( "defaults: copy on, save on, edit off, ~/Pictures/Screenshots", d.copy && d.save && !d.edit && d.dir == home & "/Pictures/Screenshots" );
+testkit.check( "settings with no flags changes nothing and exits 0", ss.settings( {}, false ) == 0 && !fileExists( ss.settingsFile() ) );
+testkit.check( "settings --copy=off --save=off --edit=on are kept", ss.settings( { copy: "off", save: "off", edit: "on" }, false ) == 0 && !ss.readSettings().copy && !ss.readSettings().save && ss.readSettings().edit );
+testkit.check( "a bare --edit means on, --edit=off turns it off", ss.settings( { edit: "off" }, false ) == 0 && !ss.readSettings().edit && ss.settings( { edit: true }, false ) == 0 && ss.readSettings().edit );
+testkit.check( "a value that is not on or off exits 2", ss.settings( { copy: "maybe" }, false ) == 2 && ss.settings( { copy: true }, false ) == 2 );
+testkit.check( "--dir takes ~/ and absolute folders, not relative ones", ss.settings( { dir: "~/Shots" }, false ) == 0 && ss.readSettings().dir == home & "/Shots" && ss.settings( { dir: "/tmp/x" }, false ) == 0 && ss.readSettings().dir == "/tmp/x" && ss.settings( { dir: "rel" }, false ) == 2 );
+fileWrite( ss.settingsFile(), '{ "copy": "maybe", "save": false, "dir": "relative", "edit": 7 }' );
+r = ss.readSettings();
+testkit.check( "bad values in the file keep their defaults", r.copy && !r.save && !r.edit && r.dir == home & "/Pictures/Screenshots" );
+fileWrite( ss.settingsFile(), "not json" );
+testkit.check( "a broken file gives the defaults", ss.readSettings().copy );
+fileDelete( ss.settingsFile() );
+
+// ---- Noctalia: every switch is spelled out ----
+c = ss.capture( "region", false, true, true, "/p/shots" ).argv.toList( " " );
+testkit.check( "region: copy, save into the folder, no editor", c == "noctalia msg screenshot-region --copy-to-clipboard --save-to-file --directory /p/shots --no-annotate" );
+c = ss.capture( "screen", true, false, false, "/p" ).argv.toList( " " );
+testkit.check( "screen with the editor, no copy, no save", c == "noctalia msg screenshot-fullscreen --no-copy-to-clipboard --no-save-to-file --annotate" );
+testkit.check( "window is screenshot-window", ss.capture( "window", false, true, false, "/p" ).argv[ 3 ] == "screenshot-window" );
+
+// ---- shot() follows the settings ----
+calls = [];
+testkit.check( "shot runs the Noctalia command with the default settings", ss.shot( "region", false, false, false ) == 0 && said( "noctalia msg screenshot-region --copy-to-clipboard --save-to-file --directory " & home & "/Pictures/Screenshots --no-annotate" ) );
+calls = [];
+testkit.check( "--edit forces the editor for one shot only", ss.shot( "region", true, false, false ) == 0 && said( "--annotate" ) && !said( "--no-annotate" ) && !ss.readSettings().edit );
+calls = [];
+testkit.check( "dry run shows the command and starts nothing", ss.shot( "screen", false, true, false ) == 0 && !said( "screenshot-fullscreen" ) );
+ss.settings( { copy: "off", save: "off" }, false );
+calls = [];
+testkit.check( "copy, save and edit all off exits 2 and captures nothing", ss.shot( "region", false, false, false ) == 2 && !said( "noctalia" ) );
+testkit.check( "but --edit alone is enough", ss.shot( "region", true, false, false ) == 0 );
+fileDelete( ss.settingsFile() );
+
+// ---- no Noctalia: grim and slurp ----
+answers = { "noctalia": { code: 1, out: "" } };
+g = ss.capture( "region", false, true, true, "/p/shots" );
+testkit.check( "grim region: slurp, tee into a time-stamped file, wl-copy", g.tool == "grim" && g.argv[ 1 ] == "env" && g.argv[ 2 ] == "d=/p/shots" && find( 'grim -g "$(slurp)" - | tee "$f" | wl-copy', g.argv[ 5 ] ) && find( "screenshot-$(date +%Y-%m-%d_%H-%M-%S).png", g.argv[ 5 ] ) );
+g = ss.capture( "screen", false, true, false, "/p" );
+testkit.check( "grim screen, copy only: no tee, no file", g.argv.toList( " " ) == "sh -c grim - | wl-copy" );
+g = ss.capture( "screen", false, false, true, "/p/shots" );
+testkit.check( "grim save only: tee and no wl-copy", find( "tee", g.argv[ 5 ] ) && !find( "wl-copy", g.argv[ 5 ] ) );
+answers = { "noctalia": { code: 1, out: "" }, "grim": { code: 1, out: "" } };
+testkit.check( "no capture tool exits 4", ss.shot( "screen", false, false, false ) == 4 );
+
+
+// ---- the preview card ----
+answers = {};
+ss.settings( { copy: "on", save: "on", edit: "off", card: "on" }, false );
+calls = [];
+testkit.check( "a saved screenshot starts the card watcher before the capture", ss.shot( "region", false, false, false ) == 0 && said( "capture:card" ) && said( "find " ) );
+testkit.check( "the watcher looks in the screenshot folder", said( home & "/Pictures/Screenshots" ) );
+calls = [];
+testkit.check( "no card when the editor opens first", ss.shot( "region", true, false, false ) == 0 && !said( "capture:card" ) );
+ss.settings( { card: "off" }, false );
+calls = [];
+testkit.check( "no card when it is off", ss.shot( "region", false, false, false ) == 0 && !said( "capture:card" ) && !ss.readSettings().card );
+ss.settings( { card: "on", save: "off" }, false );
+calls = [];
+testkit.check( "no card when nothing is saved", ss.shot( "region", false, false, false ) == 0 && !said( "capture:card" ) );
+ss.settings( { save: "on" }, false );
+calls = [];
+testkit.check( "a dry run starts no watcher", ss.shot( "region", false, true, false ) == 0 && !said( "capture:card" ) );
+testkit.check( "--card takes on or off", ss.settings( { card: "maybe" }, false ) == 2 );
+
+testkit.done();
