@@ -373,9 +373,18 @@ local function canvas()
 			table.insert(row, strip("s-right-" .. gi, "right-of|" .. str(grp.items[#grp.items].name), false, 64))
 		end
 	end
-	return ui.column({ gap = 6, paddingV = 10, align = "center", fill = "on_surface/0.04", radius = 14 }, {
+	-- the screens are also chips: a click on a card does not reach the page (the card is a drag source), the chips always do
+	local pick = {}
+	for _, m in ipairs(ms) do
+		table.insert(pick, chip("pick-" .. str(m.name), m.internal == true and "Laptop" or str(m.name), str(m.name) == selected, true, function()
+			selected = str(m.name)
+			render()
+		end))
+	end
+	return ui.column({ gap = 8, paddingV = 10, paddingH = 6, align = "center", fill = "on_surface/0.04", radius = 14 }, {
 		ui.row({ gap = 3, align = "center", justify = "center" }, row),
-		ui.label({ text = #ms > 1 and "Drag a screen onto a strip to move it. Click a screen to change it." or "Click the screen to change it.", fontSize = 10, color = "on_surface_variant" }),
+		ui.row({ gap = 6, align = "center", justify = "center" }, pick),
+		ui.label({ text = #ms > 1 and "Drag a screen onto a strip to move it. Pick a screen above to change it." or "Pick the screen to change it.", fontSize = 10, color = "on_surface_variant" }),
 	})
 end
 
@@ -535,11 +544,13 @@ local function screensPage()
 		ui.column({ flexGrow = 1, gap = 8 }, { canvas() }),
 		ui.column({ width = 330, gap = 8 }, { right }),
 	})
-	local kids = { layoutRow(), body }
+	local kids = {}
 	local k = keepBar()
 	if k ~= nil then
 		table.insert(kids, k)
 	end
+	table.insert(kids, layoutRow())
+	table.insert(kids, body)
 	return kids
 end
 
