@@ -68,7 +68,7 @@ export T="$tmp"
 # the plan runs on the screen; at the end Enter leaves. One step fails, so the exit code is 7 (some done, some failed).
 rc=0; screen "$tmp/s1.out" 'WAITFORInstalling|WAIT0.5|v|WAIT1.0|v' 4 || rc=$?
 [[ "$rc" == 7 ]] || fail "the screen run exits 7 (some failed), got $rc"
-grep -q 'Summary' "$tmp/s1.out" || fail 'the end of the run says Summary'
+grep -q 'Summary' "$tmp/s1.out" || fail "the end of the run says Summary (titles drawn: $(grep -a -o -E 'Summary|Finished|Installing|Log|Password|sudo' "$tmp/s1.out" | sort | uniq -c | tr '\n' ' '); the end: $(tr -d '\r' < "$tmp/s1.out" | tail -c 700 | tr '\n' ' '))"
 grep -q 'of 3' "$tmp/s1.out" || fail 'the apps step shows its own progress (n of 3)'
 grep -q 'Log' "$tmp/s1.out" && grep -q 'installing alpha' "$tmp/s1.out" || fail 'v shows the live log with the lines'
 grep -q 'WHAT FAILED' "$tmp/s1.out" || fail 'the end shows what failed'
