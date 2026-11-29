@@ -1,0 +1,45 @@
+// `record`: the start time kept for the bar timer, status with seconds, and the state forgotten on stop (a recording runner, nothing is recorded).
+// Run from src/: (cd src && matchbox ../tests/record_test.bxs)
+testkit = new lib.Check( "record" );
+cli = new bxrig.util.Cli( "0.0.0" );
+home = getTempDirectory() & "/bxrig-rec-" & createUUID();
+env = new bxrig.util.Env( { HOME: home, XDG_STATE_HOME: home & "/state" } );
+calls = [];
+answers = {};
+runner = function( argv, timeout ) {
+	line = argv.toList( " " );
+	calls.append( line );
+	for ( k in answers ) if ( find( k, line ) ) return { exitCode: answers[ k ].code, timeout: false, output: answers[ k ].out };
+	return { exitCode: 0, timeout: false, output: "" };
+};
+function said( cmd ) { for ( c in calls ) if ( find( cmd, c ) ) return true; return false; }
+rc = new bxrig.Record( cli, runner, env );
+store = new bxrig.util.JsonStore();
+
+// ---- start remembers when ----
+answers = { "pgrep -x wf-recorder": { code: 1, out: "" }, "date +%s": { code: 0, out: "1000" & chr( 10 ) } };
+testkit.check( "nothing runs, so there is no state file yet", !fileExists( rc.stateFile() ) );
+testkit.check( "a dry run writes no state", rc.start( false, true, false, "desktop" ) == 0 && !fileExists( rc.stateFile() ) );
+answers = { "pgrep -x wf-recorder": { code: 1, out: "" }, "date +%s": { code: 0, out: "1000" & chr( 10 ) } };
+rc.start( false, false, false, "mic" );
+st = store.load( rc.stateFile(), {} );
+testkit.check( "the state has the start time and the options", st.since == 1000 && st.audio == "mic" && st.region == false && st.webcam == "" && len( st.file ) );
+
+// ---- status ----
+answers = { "pgrep -x wf-recorder": { code: 0, out: "42" }, "date +%s": { code: 0, out: "1065" & chr( 10 ) } };
+testkit.check( "status while recording exits 0", rc.status( false ) == 0 );
+calls = [];
+out = "";
+testkit.check( "seconds are now minus since", rc.status( true ) == 0 );
+answers = { "pgrep -x wf-recorder": { code: 0, out: "42" }, "date +%s": { code: 0, out: "1065" } };
+fileDelete( rc.stateFile() );
+testkit.check( "a recording bxrig did not start has no start time (0 seconds), and still exits 0", rc.status( false ) == 0 );
+
+// ---- stop forgets; a stale file is dropped ----
+store.write( "record-state", rc.stateFile(), { since: 1000, file: "x.mp4" } );
+answers = { "pgrep -x wf-recorder": { code: 0, out: "42" }, "pkill -INT": { code: 0, out: "" } };
+testkit.check( "stop exits 0 and removes the state file", rc.stop( false ) == 0 && !fileExists( rc.stateFile() ) );
+store.write( "record-state", rc.stateFile(), { since: 1000, file: "x.mp4" } );
+answers = { "pgrep -x wf-recorder": { code: 1, out: "" } };
+testkit.check( "status when nothing records drops a stale state file", rc.status( false ) == 0 && !fileExists( rc.stateFile() ) );
+testkit.done();

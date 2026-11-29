@@ -7,18 +7,83 @@
 //            both come from `pactl`. wf-recorder takes one audio source, so desktop and microphone together are not offered
 //   stop     ends the recording (SIGINT, so the file is finished properly)
 //   toggle   start when nothing is recording, stop when something is (the Hyprland shortcut uses this; it is the default action)
-//   status   recording or not
+//   status   recording or not; while it records also `since` (epoch seconds), `seconds` (how long) and the options (state file record.json)
 // Exit: 0 done, 2 an unknown --audio value, 4 precondition (wf-recorder, slurp or pactl missing), 6 could not start or stop.
+/**
+ * Screen recording with wf-recorder: `bxrig record start|stop|toggle|status`, with sound and a webcam bubble. Remembers when the current
+ * recording started (record.json in the XDG state folder), so the bar timer and the Capture panel can show how long it has run.
+ */
 class Record {
-	function init( cli, runner = "" ) {
+	/**
+	 * Sets up the helper with the command output, the process runner and the environment.
+	 *
+	 * @param cli The command helper.
+	 * @param runner Optional fake process runner for tests.
+	 * @param env Optional util.Env (tests give a temporary HOME); the real environment when empty.
+	 *
+	 * @return This object.
+	 */
+	function init( cli, runner = "", env = "" ) {
 		variables.text = new bxrig.util.Text();
 		variables.cli = arguments.cli;
 		variables.proc = new bxrig.util.Proc( arguments.runner );
+		variables.environ = isObject( arguments.env ) ? arguments.env : new bxrig.util.Env();
+		variables.store = new bxrig.util.JsonStore();
 		return this;
 	}
 
+	/**
+	 * Whether wf-recorder is running.
+	 *
+	 * @return True while a recording runs.
+	 */
 	function recording() { return variables.proc.exec( [ "pgrep", "-x", "wf-recorder" ], 10 ).exitCode == 0; }
-	function folder() { return new bxrig.util.Env().named( "videos", new bxrig.util.Env().named( "home", "" ) & "/Videos" ); }
+
+	/**
+	 * The folder recordings are saved in.
+	 *
+	 * @return The Videos folder, or ~/Videos.
+	 */
+	function folder() { return variables.environ.named( "videos", variables.environ.named( "home", "" ) & "/Videos" ); }
+
+	/**
+	 * Where the start time and options of the running recording are kept.
+	 *
+	 * @return The path of record.json in the XDG state folder.
+	 */
+	function stateFile() { return variables.environ.state( "record.json" ); }
+
+	/**
+	 * The time now in whole seconds since 1970.
+	 *
+	 * @return The epoch seconds, or 0 when `date` cannot say.
+	 */
+	function epoch() {
+		var r = variables.proc.exec( [ "date", "+%s" ], 10 );
+		var t = trim( r.output );
+		return r.exitCode == 0 && isNumeric( t ) ? int( t ) : 0;
+	}
+
+	/**
+	 * Writes down that a recording started now, with its options.
+	 *
+	 * @param data The options of the recording: { file, region, audio, webcam }.
+	 *
+	 * @return Nothing; a state file that cannot be written only means no timer.
+	 */
+	function remember( data ) {
+		try {
+			directoryCreate( getDirectoryFromPath( stateFile() ), true, true );
+			variables.store.write( "record-state", stateFile(), variables.text.merge( arguments.data, { since: epoch() } ) );
+		} catch ( any err ) {}
+	}
+
+	/**
+	 * Forgets the running recording's state file.
+	 *
+	 * @return Nothing.
+	 */
+	function forget() { if ( fileExists( stateFile() ) ) fileDelete( stateFile() ); }
 
 	function audioKinds() { return [ "desktop", "mic" ]; }
 
@@ -31,7 +96,12 @@ class Record {
 	}
 
 	// The webcam bubble: started before the recording when --webcam is given, ended with it (only when the recording started it).
-	function webcamMark() { return new bxrig.util.Env().state( "record-webcam" ); }
+	/**
+	 * Where the webcam bubble's corner and size are kept while a recording started it.
+	 *
+	 * @return The path of record-webcam in the XDG state folder.
+	 */
+	function webcamMark() { return variables.environ.state( "record-webcam" ); }
 
 	function startWebcam( corner, size ) {
 		var wc = new bxrig.Webcam( variables.cli );
@@ -76,6 +146,7 @@ class Record {
 		}
 		if ( len( arguments.webcam ) ) startWebcam( arguments.webcam, arguments.webcamSize );
 		variables.proc.detach( argv );
+		remember( { file: file, region: arguments.region, audio: arguments.audio, webcam: arguments.webcam } );
 		return variables.cli.say( cmd, "ok", variables.text.merge( data, { started: true } ), arguments.asJson, [ "Recording to " & file & ( len( arguments.audio ) ? " with " & arguments.audio & " audio" : "" ) & ( len( arguments.webcam ) ? ", the webcam " & arguments.webcam : "" ) & ". Stop: bxrig record stop" ] );
 	}
 
@@ -84,6 +155,7 @@ class Record {
 		if ( !recording() ) return variables.cli.say( cmd, "ok", { recording: false }, arguments.asJson, [ "Nothing is recording." ] );
 		var r = variables.proc.exec( [ "pkill", "-INT", "-x", "wf-recorder" ], 10 );
 		stopWebcam();
+		forget();
 		if ( r.exitCode != 0 ) return variables.cli.say( cmd, "failed", { error: "could not stop the recording" }, arguments.asJson, [ "error: could not stop the recording" ] );
 		return variables.cli.say( cmd, "ok", { recording: false, stopped: true }, arguments.asJson, [ "The recording was stopped and saved in " & folder() & "." ] );
 	}
@@ -92,8 +164,25 @@ class Record {
 		return recording() ? stop( arguments.asJson ) : start( arguments.region, arguments.dryRun, arguments.asJson, arguments.audio, arguments.webcam, arguments.webcamSize );
 	}
 
+	/**
+	 * `record status`: whether a recording runs and, while it does, since when.
+	 *
+	 * @param asJson True for JSON output.
+	 *
+	 * @return The exit code, 0. The data is { recording } and, while recording, { since, seconds, file, region, audio, webcam }; since and
+	 *         seconds are 0 when the recording was not started by bxrig.
+	 */
 	function status( asJson ) {
 		var on = recording();
-		return variables.cli.say( "record status", "ok", { recording: on }, arguments.asJson, [ on ? "Recording." : "Not recording." ] );
+		var data = { recording: on };
+		var line = "Not recording.";
+		if ( on ) {
+			var st = variables.store.load( stateFile(), {} );
+			if ( !isStruct( st ) || !structKeyExists( st, "since" ) || !isNumeric( st.since ) ) st = { since: 0 };
+			var secs = st.since > 0 ? max( 0, epoch() - st.since ) : 0;
+			data = variables.text.merge( st, { recording: true, seconds: secs } );
+			line = "Recording" & ( st.since > 0 ? " for " & secs & " s." : "." );
+		} else forget();
+		return variables.cli.say( "record status", "ok", data, arguments.asJson, [ line ] );
 	}
 }

@@ -77,7 +77,7 @@ The shortcuts below are the Traditional style unless noted. Every key is a row o
 | Control center | `bxrig menu` | `Super+Alt+Space` |
 | Launcher (apps, actions, themes, answers) | `bxrig runner launch` (the launcher you chose); `bxrig launcher search QUERY` is the same list as data; `bxrig apps` is the All apps window | `Super+Space` |
 | Hardware menu | `bxrig menu open hardware` | `Super+Ctrl+H` |
-| Screenshot | `bxrig screenshot screen\|region\|window` | `Print` (region); Mac style also `Super+Shift+3` / `4` / `5` (the `5` menu) |
+| Screenshot | `bxrig screenshot screen\|region\|window`, [settings](capture.md) | `Print` (region); Mac style also `Super+Shift+3` / `4` / `5` (the `5` Capture panel) |
 | Text from the screen | `bxrig screenshot ocr` | in the Capture menu |
 | QR codes | `bxrig screenshot qr`, `bxrig qr TEXT` | |
 | Color picker | `bxrig screenshot color` | `Super+Print` |
