@@ -5,6 +5,7 @@
 --   Reminders  a text input and a time (in 10 min, in 1 h, tonight 20:00, tomorrow 09:00, or at HH:MM), the reminders still to come with Done
 --              and Remove, and Clear all (asks twice). Add: `bxrig remind TEXT --in=1h|--at=20:00|--at="tomorrow 09:00"`.
 --
+-- The Clocks page ends (above the Calendar button) with the bar clock format (`time format status|FORMAT`, moved here from Quick settings).
 -- Data: `bxrig time world --json` every 30 s while open; `calendar agenda --days=2 --json`; `remind list --json`. Done, Remove and Clear all run
 -- `remind done|remove ID` and `remind clear --yes`. The Calendar button opens the Noctalia calendar (`noctalia msg panel-toggle control-center calendar`).
 -- Opened from the bar it is the attached popup (panel), or its window twin (panel-window). `noctalia msg panel-open bxrig/clock:panel reminders`
@@ -24,6 +25,14 @@ local CHOICES = {
 	{ id = "tonight", label = "Tonight", at = "20:00", say = "tonight at 20:00" },
 	{ id = "tomorrow", label = "Tomorrow", at = "tomorrow 09:00", say = "tomorrow at 09:00" },
 	{ id = "custom", label = "At…", custom = true },
+}
+
+-- The bar clock's formats (the Clock format picker; it used to live in Quick settings). `bxrig time format FORMAT --yes` writes it.
+local FORMATS = {
+	{ id = "short", label = "Date, time", format = "%b %-d - %H:%M" },
+	{ id = "time", label = "24 h", format = "%H:%M" },
+	{ id = "ampm", label = "AM/PM", format = "%I:%M %p" },
+	{ id = "iso", label = "ISO", format = "%Y-%m-%d %H:%M" },
 }
 
 local str = kit.str
@@ -396,6 +405,57 @@ local function remindersPage(s)
 	return rows
 end
 
+-- The bar clock format: four choices in one row, the current one filled (it sits above the Calendar button, outside the scrolling cards).
+local function formatCard(s)
+	local cells = {}
+	local row = {}
+	for _, f in ipairs(FORMATS) do
+		local on = s.format == f.format
+		table.insert(row, ui.button({
+			key = "fmt-" .. f.id,
+			text = f.label,
+			variant = on and "primary" or "outline",
+			selected = on,
+			controlSize = "sm",
+			flexGrow = 1,
+			enabled = s.formatBusy ~= true,
+			onClick = function()
+				if on then
+					return
+				end
+				P.state.formatBusy = true
+				bxrig.run({ "time", "format", f.format, "--yes" }, function(ok, msg)
+					P.state.formatBusy = false
+					if ok then
+						P.state.format = f.format
+					else
+						P.state.error = msg ~= "" and msg or "Could not change the format"
+					end
+					P:render()
+				end, 30000)
+				P:render()
+			end,
+		}))
+	end
+	table.insert(cells, ui.row({ gap = 4 }, row))
+	local kids = { ui.label({ text = "BAR CLOCK FORMAT", fontSize = 10, fontWeight = "bold", color = "on_surface_variant" }) }
+	for _, r in ipairs(cells) do
+		table.insert(kids, r)
+	end
+	if s.format ~= nil and s.format ~= "" then
+		local known = false
+		for _, f in ipairs(FORMATS) do
+			if f.format == s.format then
+				known = true
+			end
+		end
+		if not known then
+			table.insert(kids, ui.label({ text = "Custom format: " .. s.format .. "  (bxrig time format)", fontSize = 10, color = "on_surface_variant", maxLines = 2 }))
+		end
+	end
+	return ui.column({ gap = 6 }, kids)
+end
+
 local function clocksPage(s)
 	local zones = s.data and s.data.zones or nil
 	local cards = {}
@@ -493,6 +553,7 @@ local function view(self)
 		if s.error ~= nil and s.data ~= nil then
 			table.insert(sections, ui.label({ text = s.error, fontSize = 10, color = "error", maxLines = 2 }))
 		end
+		table.insert(sections, formatCard(s))
 		table.insert(sections, ui.button({ text = "Open calendar", glyph = "calendar", variant = "secondary", contentAlign = "center", onClick = "onCalendar" }))
 	end
 
@@ -506,6 +567,9 @@ local function loadAll()
 		P.state.agenda = data
 	end, { channel = "agenda", onError = function() P.state.agenda = nil end })
 	loadReminders()
+	P:fetch({ "time", "format", "status" }, function(data)
+		P.state.format = data.format
+	end, { channel = "format", onError = function() end })
 	P:fetch({ "time", "world" }, function(data)
 		P.state.data = data
 	end)
@@ -528,6 +592,8 @@ P = framework.panel({
 			addMsg = nil,
 			addErr = nil,
 			armedClear = false,
+			format = nil,
+			formatBusy = false,
 			lastFetchMs = 0,
 		}
 	end,
