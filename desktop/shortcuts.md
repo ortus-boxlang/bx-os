@@ -97,6 +97,7 @@ The keys you will use most, in the Traditional style unless noted:
 | `Super+Ctrl+R` | Reminders (add, list, clear) |
 | `Super+Ctrl+W` | Wallpaper picker (Noctalia panel; `theme wallpaper next` without it) |
 | `Super+Ctrl+E` | Emoji picker (a grid panel; rofimoji without Noctalia) |
+| `Super+Ctrl+M` | Media player (the mini player at the top right; volume, mute, seek) |
 | `Alt+Space` | Dictation on or off (the logical Alt key: with the Mac swap on a PC keyboard it is the Win key, where Option sits on a Mac) |
 | `Super+Alt+D` | Show or hide the dock |
 | `Super+Period` / `Super+Shift+Period` | Chat with your default agent (Boxy) in a terminal / its web page (see [BoxLang agents](../ai/boxlang-agents.md)) |
