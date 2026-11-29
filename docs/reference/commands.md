@@ -53,7 +53,7 @@ Settings that only touch your own config (a theme, the bar, the font) act at onc
 
 **Look and feel**: [`theme`](#bxrig-theme), [`appearance`](#bxrig-appearance), [`screensaver`](#bxrig-screensaver), [`hotcorners`](#bxrig-hotcorners), [`display`](#bxrig-display), [`power`](#bxrig-power), [`time`](#bxrig-time), [`calendar`](#bxrig-calendar), [`remind`](#bxrig-remind), [`accessibility`](#bxrig-accessibility), [`toggle`](#bxrig-toggle), [`nightshift`](#bxrig-nightshift), [`notify`](#bxrig-notify)
 
-**System and security**: [`system`](#bxrig-system), [`security`](#bxrig-security), [`dns`](#bxrig-dns), [`kernel`](#bxrig-kernel), [`ssh`](#bxrig-ssh), [`git`](#bxrig-git), [`secrets`](#bxrig-secrets), [`vpn`](#bxrig-vpn), [`cloud`](#bxrig-cloud), [`settings`](#bxrig-settings), [`dotfiles`](#bxrig-dotfiles), [`nas`](#bxrig-nas), [`backup`](#bxrig-backup), [`timemachine`](#bxrig-timemachine), [`java`](#bxrig-java), [`sdk`](#bxrig-sdk), [`mail`](#bxrig-mail), [`tui`](#bxrig-tui), [`bxtimemachine`](#bxrig-bxtimemachine), [`privacy`](#bxrig-privacy)
+**System and security**: [`system`](#bxrig-system), [`security`](#bxrig-security), [`dns`](#bxrig-dns), [`kernel`](#bxrig-kernel), [`ssh`](#bxrig-ssh), [`git`](#bxrig-git), [`secrets`](#bxrig-secrets), [`vpn`](#bxrig-vpn), [`quick`](#bxrig-quick), [`cloud`](#bxrig-cloud), [`settings`](#bxrig-settings), [`dotfiles`](#bxrig-dotfiles), [`nas`](#bxrig-nas), [`backup`](#bxrig-backup), [`timemachine`](#bxrig-timemachine), [`java`](#bxrig-java), [`sdk`](#bxrig-sdk), [`mail`](#bxrig-mail), [`tui`](#bxrig-tui), [`bxtimemachine`](#bxrig-bxtimemachine), [`privacy`](#bxrig-privacy)
 
 **Develop**: [`boxlang`](#bxrig-boxlang), [`editor`](#bxrig-editor), [`db`](#bxrig-db), [`containers`](#bxrig-containers), [`vm`](#bxrig-vm), [`android`](#bxrig-android), [`boxy`](#bxrig-boxy), [`ai`](#bxrig-ai), [`mcp`](#bxrig-mcp), [`skills`](#bxrig-skills)
 
@@ -1266,6 +1266,29 @@ bxrig vpn nordvpn setup --yes
 ```
 
 > NAME is a provider from `vpn list` (nordvpn, nordlayer, tailscale, mullvad) or a saved profile as listed there (`nm:Home`). Choosing one disconnects the one that is connected first, unless `allow_several=true` (Tailscale next to another VPN; routes and DNS can clash). connect and disconnect act at once and take `--dry-run`; `set` and `nordvpn setup` need `--yes`. The providers are data (`catalog/vpn-providers.json`, extend with `~/.config/bxrig/vpn-providers.json`). `list` is empty when no VPN is installed; the other verbs exit 4 then. `--location` takes a value from `vpn locations NAME` (`default` connects as it is, `none` clears a Tailscale exit node). `settings` lists the switches an app reports (kill switch, auto-connect; a switch the installed version does not report is not listed) and `setting` changes one at once. `tailscale machines` lists the tailnet, `tailscale exit-node NAME|none` picks the exit node, `tailscale send` runs Taildrop (without FILE it opens the file chooser). The top bar VPN icon (plugin `bxrig/vpn`) is the same list.
+
+### `bxrig quick` {#bxrig-quick}
+
+The tiles of the Quick settings panel: list them with their state, flip one, choose and order them, add your own.
+
+```text
+bxrig quick [list [ID]] [--json]
+bxrig quick toggle ID [--dry-run] [--json]
+bxrig quick tiles ID,ID,... [--yes] [--dry-run] [--json]
+bxrig quick custom add ID --label=TEXT --glyph=NAME --on="CMD" [--off="CMD"] [--state="CMD"] [--action] [--yes] [--dry-run] [--json]
+bxrig quick custom rm ID [--yes] [--dry-run] [--json]
+bxrig quick reset [--yes] [--dry-run] [--json]
+```
+
+```bash
+bxrig quick
+bxrig quick toggle dnd
+bxrig quick tiles dark,dnd,zoom,wifi-qr --yes
+bxrig quick custom add home-vpn --label="Home VPN" --glyph=shield --on="bxrig vpn connect nm:Home" --off="bxrig vpn disconnect" --yes
+bxrig quick reset --yes
+```
+
+> The tiles are data (`catalog/quick-tiles.json`) plus your own in `~/.config/bxrig/quick.json`. `toggle` acts at once (an action tile runs its command); `tiles`, `custom` and `reset` change the file and need `--yes` (without it a plan). A built-in tile runs BxRig commands; a tile of yours runs the program you name: the commands are words separated by spaces, with no quoting and no shell. `--state` exits 0 while the tile is on. Tiles that do not apply (no touchpad) are left out. The panel is the Quick settings popover of the bar (plugin `bxrig/quick`).
 
 ### `bxrig cloud` {#bxrig-cloud}
 
