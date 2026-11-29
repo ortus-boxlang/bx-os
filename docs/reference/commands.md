@@ -949,7 +949,7 @@ Show your screen on a TV, play a file or page on a Chromecast or Apple TV, and l
 ```text
 bxrig cast [list] [--json]
 bxrig cast present [--dry-run]
-bxrig cast play FILE|URL --to=NAME [--dry-run] [--json]
+bxrig cast play [FILE|URL] --to=NAME [--dry-run] [--json]
 bxrig cast stop --to=NAME [--dry-run] [--json]
 bxrig cast receive on|off|status [--json]
 ```
@@ -962,7 +962,7 @@ bxrig cast stop --to="Living room TV"
 bxrig cast receive on
 ```
 
-> TVs are found with avahi (`avahi-browse`). `present` opens GNOME Network Displays, which finds the TV and sends the whole screen to a Chromecast or Miracast TV. `play` and `stop` use catt for a Chromecast and pyatv (atvremote) for an Apple TV, which plays files and music but cannot be sent the screen from Linux. `receive` is `bxrig airplay` (UxPlay): your iPhone, iPad or Mac can show on this computer. Google Cast from a phone to this computer is not possible yet: no Linux program receives it. The programs and their arguments are data (`catalog/cast-backends.json`). None of this was tried on a real Chromecast or Apple TV yet.
+> TVs are found with avahi (`avahi-browse`). `present` opens GNOME Network Displays, which finds the TV and sends the whole screen to a Chromecast or Miracast TV. `play` (without a FILE it opens the file chooser) and `stop` use catt for a Chromecast and pyatv (atvremote) for an Apple TV, which plays files and music but cannot be sent the screen from Linux. `receive` is `bxrig airplay` (UxPlay): your iPhone, iPad or Mac can show on this computer. Google Cast from a phone to this computer is not possible yet: no Linux program receives it. The programs and their arguments are data (`catalog/cast-backends.json`). None of this was tried on a real Chromecast or Apple TV yet.
 
 ### `bxrig power` {#bxrig-power}
 

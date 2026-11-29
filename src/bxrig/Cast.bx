@@ -3,7 +3,7 @@
  *
  *   cast list [--json]                       the TVs and Apple TVs found on the network (avahi), what is installed, and whether this computer receives AirPlay
  *   cast present                             open GNOME Network Displays, which finds the TV and sends the whole screen (Chromecast and Miracast)
- *   cast play FILE|URL --to=NAME [--dry-run] play a file or a web address on a Chromecast (catt) or an Apple TV (pyatv)
+ *   cast play [FILE|URL] --to=NAME [--dry-run] play a file (no FILE opens the file chooser) or a web address on a Chromecast (catt) or an Apple TV (pyatv)
  *   cast stop --to=NAME [--dry-run]          stop what is playing there
  *   cast receive on|off|status               this computer as an AirPlay screen for iPhone, iPad and Mac (`bxrig airplay`, UxPlay)
  *
@@ -212,6 +212,13 @@ class Cast {
 	 */
 	function playOrStop( what, target, to, dry, asJson ) {
 		var o = variables.out.sub( "cast " & arguments.what );
+		if ( arguments.what == "play" && !len( arguments.target ) && len( arguments.to ) && !arguments.dry ) {
+			// no file given: the system file chooser (the panel's Play a file button)
+			var pick = choose();
+			if ( len( pick.error ) ) return o.precondition( pick.error, arguments.asJson );
+			if ( !len( pick.path ) ) return o.say( "ok", { played: false }, arguments.asJson, [ "No file was chosen" ] );
+			arguments.target = pick.path;
+		}
 		var usage = arguments.what == "play" ? "usage: bxrig cast play FILE|URL --to=NAME" : "usage: bxrig cast stop --to=NAME";
 		if ( !len( arguments.to ) || ( arguments.what == "play" && !len( arguments.target ) ) ) return o.usage( usage, arguments.asJson );
 		var isUrl = reFind( "^https?://", arguments.target ) > 0;
@@ -229,6 +236,20 @@ class Cast {
 		var r = variables.proc.exec( cmd, 120 );
 		if ( r.exitCode != 0 ) return o.say( "failed", { error: trim( r.output ), step: cmd.toList( " " ) }, arguments.asJson, [ "error: " & cmd.toList( " " ) & ": " & trim( r.output ) ] );
 		return o.say( "ok", { device: d.name, what: arguments.what }, arguments.asJson, [ ( arguments.what == "play" ? "Playing on " : "Stopped on " ) & d.name ] );
+	}
+
+	/**
+	 * Asks for one file with the system file chooser (kdialog, else zenity).
+	 *
+	 * @return { error, path }: path is "" when cancelled; error says when no chooser is installed.
+	 */
+	function choose() {
+		var argv = [];
+		if ( variables.proc.has( "kdialog" ) ) argv = [ "kdialog", "--getopenfilename", "." ];
+		else if ( variables.proc.has( "zenity" ) ) argv = [ "zenity", "--file-selection" ];
+		else return { error: "no file chooser: give the file (bxrig cast play FILE --to=NAME), or install zenity", path: "" };
+		var r = variables.proc.exec( argv, 600 );
+		return { error: "", path: r.exitCode == 0 ? trim( listFirst( r.output, chr( 10 ) ) ) : "" };
 	}
 
 	/**
@@ -265,7 +286,7 @@ class Cast {
 		var to = structKeyExists( arguments.options, "to" ) ? arguments.options.to & "" : "";
 		if ( compare( verb, "list" ) == 0 && !rest.len() ) return list( arguments.asJson );
 		if ( compare( verb, "present" ) == 0 && !rest.len() ) return present( dry, arguments.asJson );
-		if ( compare( verb, "play" ) == 0 && rest.len() == 1 ) return playOrStop( "play", rest[ 1 ], to, dry, arguments.asJson );
+		if ( compare( verb, "play" ) == 0 && rest.len() <= 1 ) return playOrStop( "play", rest.len() ? rest[ 1 ] : "", to, dry, arguments.asJson );
 		if ( compare( verb, "stop" ) == 0 && !rest.len() ) return playOrStop( "stop", "", to, dry, arguments.asJson );
 		if ( compare( verb, "receive" ) == 0 && rest.len() == 1 ) return receive( rest[ 1 ], arguments.asJson );
 		return variables.out.usage( "unknown cast command. " & new bxrig.CommandSpec().usage( "cast" ), arguments.asJson );

@@ -27,7 +27,7 @@ case "$1 $2" in
 esac
 FAKE
 chmod +x "$tmp/self"
-run() { env HOME="$tmp/home" BXRIG_CONFIG_HOME="$tmp/cfg" BXRIG_SELF="$tmp/self" PATH="$tmp/bin:$PATH" LOG="$LOG" GC="$tmp/gc.txt" AP="$tmp/ap.txt" AIRPLAY="$tmp/airplay" "$@"; }
+run() { env TMP_PICK="${TMP_PICK:-}" HOME="$tmp/home" BXRIG_CONFIG_HOME="$tmp/cfg" BXRIG_SELF="$tmp/self" PATH="$tmp/bin:$PATH" LOG="$LOG" GC="$tmp/gc.txt" AP="$tmp/ap.txt" AIRPLAY="$tmp/airplay" "$@"; }
 J() { run "$binary" "$@" --json; }
 
 # list: names from the TXT friendly name or the escaped service name, IPv4 only, one per name
@@ -56,6 +56,11 @@ grep -qxF "catt -d Living room TV cast $tmp/talk.mp4" "$LOG" || fail "catt gets 
 [[ "$(code "$binary" cast play "$tmp/talk.mp4")" == 2 && "$(code "$binary" cast play "$tmp/none.mp4" --to=Kitchen)" == 2 && "$(code "$binary" cast stop)" == 2 ]] || fail 'no --to, a missing file: exit 2'
 [[ "$(code "$binary" cast play "$tmp/talk.mp4" --to=Nowhere)" == 4 ]] || fail 'a TV that is not found is exit 4'
 mv "$tmp/bin/catt" "$tmp/catt.off"; [[ "$(code "$binary" cast play "$tmp/talk.mp4" --to=Kitchen)" == 4 ]] || fail 'catt missing is exit 4'; mv "$tmp/catt.off" "$tmp/bin/catt"
+
+# no file given: the system file chooser
+stub zenity 'echo "$TMP_PICK"'
+: > "$LOG"; TMP_PICK="$tmp/talk.mp4" J cast play --to=Kitchen | jq -e '.ok == true' >/dev/null && grep -qxF "catt -d Kitchen cast $tmp/talk.mp4" "$LOG" || fail "play with no file asks with the chooser: $(cat "$LOG")"
+: > "$LOG"; TMP_PICK="" J cast play --to=Kitchen | jq -e '.data.played == false' >/dev/null && ! grep -q '^catt' "$LOG" || fail 'a cancelled chooser plays nothing'
 
 # receive: AirPlay through bxrig airplay
 J cast receive on | jq -e '.data.airplay == "on"' >/dev/null && grep -q '^bxrig airplay on' "$LOG" || fail 'receive on'
