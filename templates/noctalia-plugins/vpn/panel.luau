@@ -15,6 +15,7 @@
 local bxrig = require("./bxrig.luau")
 local kit = require("./kit.luau")
 local vpn = require("./vpn.luau")
+local detail = require("./detail.luau")
 
 local REFRESH_MS = 10000
 
@@ -25,7 +26,9 @@ local lastFetchMs = -REFRESH_MS
 local closeButton = true
 local busyId = nil -- the id an action is running for ("*settings" for the switch at the bottom)
 local busyText = nil
-local page = "list" -- "list" or "places"
+local page = "list" -- "list", "detail" or "places"
+local detailItem = nil -- the app whose detail page is open
+local placesFrom = "list" -- the page the places page goes back to
 local placesItem = nil -- the item whose places are shown
 local places = nil -- the answer of `vpn locations`, nil while loading
 local placesError = nil
@@ -47,7 +50,7 @@ end
 
 -- ---- running actions ----
 
-local function perform(id, text, args)
+local function perform(id, text, args, after, timeoutMs)
 	if busyId ~= nil then
 		return
 	end
@@ -62,8 +65,11 @@ local function perform(id, text, args)
 			actionError = msg ~= "" and msg or "The command failed"
 		end
 		fetch()
+		if after ~= nil then
+			after()
+		end
 		render()
-	end, 120000)
+	end, timeoutMs or 120000)
 end
 
 local function connect(item, location)
@@ -92,6 +98,20 @@ local function openInstall(choice)
 	-- --yes: without it `bxrig install` only prints its plan and the terminal closes at once; the window waits for Enter so the result can be read (sudo asks for the password there)
 	noctalia.runInTerminal(shq(bxrig.command()) .. " install " .. shq(id) .. " --yes; echo; printf 'Done. Press Enter to close. '; read -r _")
 	panel.close()
+end
+
+local function copyText(text, what)
+	if noctalia.copyToClipboard(text, "text/plain") then
+		noctalia.notify("Copied", what)
+		return
+	end
+	if noctalia.commandExists("wl-copy") then
+		noctalia.runAsync({ "wl-copy", "--", text })
+		noctalia.notify("Copied", what)
+		return
+	end
+	actionError = "Could not reach the clipboard"
+	render()
 end
 
 -- ---- drawing helpers ----
@@ -126,6 +146,7 @@ local function openPlaces(item)
 	if busyId ~= nil then
 		return
 	end
+	placesFrom = page == "detail" and "detail" or "list"
 	page = "places"
 	placesItem = item
 	places = nil
@@ -142,6 +163,16 @@ local function openPlaces(item)
 	end, 60000)
 end
 
+local function openDetail(item)
+	page = "detail"
+	detailItem = item
+	actionError = nil
+	detail.open(item, function()
+		render()
+	end)
+	render()
+end
+
 -- One row: dot, name and state, the place button, the switch.
 local function providerRow(item, index)
 	local id = str(item.id)
@@ -156,6 +187,18 @@ local function providerRow(item, index)
 			ui.label({ text = sub, fontSize = 11, color = "on_surface_variant", maxLines = 2 }),
 		}),
 	}
+	if str(item.group) == "apps" then
+		table.insert(children, ui.button({
+			key = "detail-" .. index .. "-" .. id,
+			glyph = "adjustments-horizontal",
+			variant = "ghost",
+			controlSize = "sm",
+			tooltip = "Settings" .. (id == "tailscale" and " and machines" or ""),
+			onClick = function()
+				openDetail(item)
+			end,
+		}))
+	end
 	if item.can_pick == true then
 		table.insert(children, ui.button({
 			key = "pick-" .. index .. "-" .. id,
@@ -321,7 +364,7 @@ local function placeRows()
 				enabled = busyId == nil,
 				onClick = function()
 					local item = placesItem
-					page = "list"
+					page = placesFrom
 					connect(item, str(place.value))
 				end,
 			}))
@@ -355,7 +398,7 @@ local function placesPage()
 			controlSize = "sm",
 			tooltip = "Back",
 			onClick = function()
-				page = "list"
+				page = placesFrom
 				render()
 			end,
 		}),
@@ -387,8 +430,67 @@ table.insert(header, ui.button({ glyph = "close", variant = "ghost", controlSize
 	})
 end
 
+-- ---- the detail page of one app ----
+
+local function currentDetailItem()
+	for _, p in ipairs(data ~= nil and data.providers or {}) do
+		if str(p.id) == str(detailItem.id) then
+			return p
+		end
+	end
+	return detailItem
+end
+
+local function detailPage()
+	local item = currentDetailItem()
+	local header = {
+		ui.button({
+			glyph = "arrow-left",
+			variant = "ghost",
+			controlSize = "sm",
+			tooltip = "Back",
+			onClick = function()
+				page = "list"
+				detail.close()
+				render()
+			end,
+		}),
+		ui.column({ flexGrow = 1, gap = 1 }, {
+			ui.label({ text = str(item.name), fontSize = 16, fontWeight = "bold", maxLines = 1 }),
+			ui.label({ text = string.upper(busyId ~= nil and busyText or vpn.subtitle(item)), fontSize = 10, fontWeight = "semibold", color = "on_surface_variant", maxLines = 1 }),
+		}),
+	}
+	if closeButton then
+		for _, b in ipairs(bxrig.windowButtons({ plugin = "bxrig/vpn", panel = "panel", tui = nil })) do
+			table.insert(header, b)
+		end
+		table.insert(header, ui.button({ glyph = "close", variant = "ghost", controlSize = "sm", onClick = "onCloseClicked" }))
+	end
+	local sections = {
+		ui.row({ align = "center", gap = 10 }, header),
+		ui.separator({}),
+		detail.body(item, {
+			perform = perform,
+			render = render,
+			busyId = function()
+				return busyId
+			end,
+			openPlaces = openPlaces,
+			connect = connect,
+			disconnect = disconnect,
+			copy = copyText,
+		}),
+	}
+	if actionError ~= nil then
+		table.insert(sections, ui.label({ text = actionError, fontSize = 10, color = "error", maxLines = 3 }))
+	end
+	return ui.column({ flexGrow = 1, gap = 10, padding = 12 }, sections)
+end
+
 render = function()
-	if page == "places" and placesItem ~= nil then
+	if page == "detail" and detailItem ~= nil then
+		panel.render(detailPage())
+	elseif page == "places" and placesItem ~= nil then
 		panel.render(placesPage())
 	else
 		panel.render(listPage())
@@ -422,17 +524,23 @@ function onOpen(_context)
 	actionError = nil
 	page = "list"
 	placesItem = nil
+	detailItem = nil
+	detail.close()
 	panel.setWantsSecondTicks(true)
 	render()
 	fetch()
 end
 
 function onClose()
+	detail.close()
 	panel.setWantsSecondTicks(false)
 end
 
 function update()
-	if page == "list" and busyId == nil and noctalia.nowMs() - lastFetchMs >= REFRESH_MS then
+	if (page == "list" or page == "detail") and busyId == nil and noctalia.nowMs() - lastFetchMs >= REFRESH_MS then
 		fetch()
+		if page == "detail" then
+			detail.refresh()
+		end
 	end
 end
