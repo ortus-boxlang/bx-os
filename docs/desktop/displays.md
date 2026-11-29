@@ -15,7 +15,7 @@ summary: One Displays window for layouts, scale, resolution, rotation and bright
 ![The Displays window](../assets/screenshots/displays-screens.webp)
 
 - **Layouts in one click:** Laptop only, Extend, Mirror, External only.
-- **Your screens, drawn side by side.** Drag a screen onto the strip beside another one to move it. Pick a screen with the chips under the drawing to change it.
+- **Your screens, drawn side by side.** Drag a screen onto the strip beside another one to move it. Pick a screen with the chips under the drawing to change it. The same move works by clicks: pick a screen, then **Left**, **Right**, **Above** or **Below** (with a **Next to** choice when you have three or more screens).
 - **Looks like:** a bar from Larger text to More space. It only offers scales that leave at least 800 logical pixels of width.
 - **Resolution, refresh rate, rotation** (0, 90, 180, 270), **brightness**, and a switch for the laptop panel.
 - **Keep these settings?** After a change the window counts down 15 seconds. Keep makes it stay. Revert, waiting, or closing the window goes back to the previous layout (`bxrig display revert`).

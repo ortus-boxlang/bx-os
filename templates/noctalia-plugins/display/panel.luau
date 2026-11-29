@@ -23,6 +23,7 @@ local page = "screens"
 local D = nil -- the answer of `display list`
 local loadError = nil
 local selected = nil -- the selected screen's name
+local arrangeRef = nil -- the screen the buttons place the selected one next to (with more than two screens)
 local brightness = nil -- percent of the laptop panel, nil when there is none
 local cast = nil -- the answer of `cast list`
 local castError = nil
@@ -385,10 +386,48 @@ local function canvas()
 			render()
 		end, m.internal == true and "device-laptop" or "device-desktop"))
 	end
+	-- the same move by clicks, in case dragging does not work: the selected screen goes left of, right of, above or below the next one
+	local sides = {}
+	if #ms > 1 and selected ~= nil then
+		local others = {}
+		for _, m in ipairs(ms) do
+			if str(m.name) ~= selected then
+				table.insert(others, m)
+			end
+		end
+		local target = others[1]
+		for _, m in ipairs(others) do
+			if str(m.name) == arrangeRef then
+				target = m
+			end
+		end
+		if #others > 1 then
+			local refs = {}
+			for _, m in ipairs(others) do
+				table.insert(refs, chip("ref-" .. str(m.name), m.internal == true and "Laptop" or str(m.name), str(m.name) == str(target.name), true, function()
+					arrangeRef = str(m.name)
+					render()
+				end, m.internal == true and "device-laptop" or "device-desktop"))
+			end
+			table.insert(sides, ui.row({ gap = 6, align = "center", justify = "center" }, { label("Next to", 10, "on_surface_variant"), table.unpack(refs) }))
+		end
+		local function side(key, text, glyph, value)
+			return ui.button({ key = key, text = text, glyph = glyph, variant = "outline", controlSize = "sm", enabled = busy == nil, onClick = function()
+				dropped(selected, value .. "|" .. str(target.name))
+			end })
+		end
+		table.insert(sides, ui.row({ gap = 6, align = "center", justify = "center" }, {
+			side("mv-left", "Left", "arrow-left", "left-of"),
+			side("mv-right", "Right", "arrow-right", "right-of"),
+			side("mv-above", "Above", "arrow-up", "above"),
+			side("mv-below", "Below", "arrow-down", "below"),
+		}))
+	end
 	return ui.column({ gap = 8, paddingV = 10, paddingH = 6, align = "center", fill = "on_surface/0.04", radius = 14 }, {
 		ui.row({ gap = 3, align = "center", justify = "center" }, row),
 		ui.row({ gap = 6, align = "center", justify = "center" }, pick),
-		ui.label({ text = #ms > 1 and "Drag a screen onto a strip to move it. Pick a screen above to change it." or "Pick the screen to change it.", fontSize = 10, color = "on_surface_variant" }),
+		ui.column({ gap = 6, align = "center" }, sides),
+		ui.label({ text = #ms > 1 and "Drag a screen onto a strip, or pick one and use the buttons, to move it." or "Pick the screen to change it.", fontSize = 10, color = "on_surface_variant" }),
 	})
 end
 
