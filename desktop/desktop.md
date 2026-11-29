@@ -92,6 +92,7 @@ The shortcuts below are the Traditional style unless noted. Every key is a row o
 | Emoji | `bxrig emoji` | `Super+Ctrl+E` |
 | Media player (mini, volume, mute) | `bxrig media`; the panel is `noctalia msg panel-toggle bxrig/media:mini` | `Super+Ctrl+M` |
 | VPN panel (Tailscale, NordVPN, Mullvad, profiles) | `bxrig vpn`; the panel is `noctalia msg panel-toggle bxrig/vpn:panel` | the shield on the bar |
+| Quick settings tiles (choose, order, your own) | `bxrig quick`; the panel is `noctalia msg panel-toggle bxrig/quick:panel` | the sliders icon on the bar |
 | Force quit | `bxrig forcequit` | `Super+Alt+Escape` |
 | Overview | `bxrig overview` | `Super+Ctrl+Up` |
 | Minimize / restore | `bxrig window minimize\|restore` | `Super+H` / `Super+Shift+H` |

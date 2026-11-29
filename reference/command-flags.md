@@ -137,6 +137,12 @@ Type `value` is written `--flag=VALUE`, `bool` is written bare, and `any` was fo
 | `secrets` | `--type` | value |  | Kind of secret: ai or other (lists only that kind with list) |
 | `vpn` | `--location` | value |  | Place to connect to (see vpn locations) |
 | `vpn` | `--to` | value | `laptop` | Machine to send files to (vpn tailscale send) |
+| `quick` | `--label` | value |  | Text under the tile (custom add) |
+| `quick` | `--glyph` | value | `shield` | Tabler icon name (custom add) |
+| `quick` | `--on` | value |  | Command to turn it on, or the button command (custom add) |
+| `quick` | `--off` | value |  | Command that turns it off (custom add) |
+| `quick` | `--state` | value |  | Command that exits 0 while the tile is on (custom add) |
+| `quick` | `--action` | bool |  | A button that runs --on, not a switch (custom add) |
 | `cloud` | `--path` | value |  | Folder to mount the remote at |
 | `dotfiles` | `--method` | value |  | Force the method: chezmoi, yadm, stow or links |
 | `dotfiles` | `--overwrite` | bool |  | Approve replacing files you already have |
