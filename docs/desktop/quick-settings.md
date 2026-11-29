@@ -1,0 +1,56 @@
+---
+title: Quick settings
+order: 10
+summary: A grid of round tiles for the switches you reach for, that you choose, order and extend with your own commands.
+---
+
+# Quick settings
+
+The sliders icon on the bar opens a grid of round tiles. A tile is **filled while it is on**, so a color always means "on". Click one to flip it.
+
+<video src="../assets/clips/quick-settings.webm" poster="../assets/screenshots/quick-tiles.webp" autoplay loop muted playsinline width="100%"></video>
+
+![The tiles: Dark, Do not disturb, Night light, Window gaps, Dock, Screensaver, Zoom, Reduce motion, Share Wi-Fi](../assets/screenshots/quick-tiles.webp)
+
+![Dark and Window gaps flipped](../assets/screenshots/quick-tiles-on.webp)
+
+A short text under the label says more than on or off when it can: "Auto", "2.5 min" for the screensaver, "2x" for zoom. A tile that cannot work here is greyed, with the reason in its tooltip. Tiles that need hardware you do not have (touchpad, touch screen, battery) are left out.
+
+## The default tiles
+
+Dark, Do not disturb, Night light, Touchpad, Touch screen, Window gaps, Dock, Screensaver, Zoom, Reduce motion, Battery % and Share Wi-Fi (it shows the QR code of your network, right in the panel). Under the tiles are the pickers for the **top bar layout** and the **app grid**, and at the bottom Themes, Wallpaper and Control (the BxRig Control Center).
+
+Quick settings holds what Noctalia's own Control Center does not have. Wi-Fi, Bluetooth, volume, brightness and night light stay in the Control Center (the Control button opens BxRig's, and the grid button at the end of the bar opens Noctalia's). The power profile is in the Power panel (click the battery), player volume in the Media panel, updates and backups in System, VPN in VPN, and the clock format and calendar in the Clock panel.
+
+## Edit the tiles
+
+The pencil opens edit mode.
+
+![Edit mode: settings, up, down and hide for each tile, the tiles you can add, a tile of your own](../assets/screenshots/quick-edit.webp)
+
+- The gear opens the page that owns a setting (a Control Center page in a terminal, or a panel).
+- Up and down reorder, the eye hides a tile. **You can add** lists the tiles that are not shown, such as Caffeine and Top bar.
+- **A tile of your own** adds a tile that runs a program you name. Give it a name, an icon (a [Tabler](https://tabler.io/icons) name), the command that turns it on, one that turns it off, and optionally one that exits 0 while it is on. Or make it a button that runs once. The commands are words separated by spaces: no quotes and no shell, so for more, point it at a script.
+- **Back to the defaults** shows the default tiles again. Your own tiles stay, hidden, until you add them.
+
+## From the terminal
+
+```
+bxrig quick                                   the tiles with their state
+bxrig quick toggle dnd                        flip one (a keybind can run this)
+bxrig quick tiles dark,dnd,zoom,wifi-qr --yes choose and order them
+bxrig quick custom add home-vpn --label="Home VPN" --glyph=shield \
+      --on="bxrig vpn connect nm:Home" --off="bxrig vpn disconnect" --yes
+bxrig quick custom rm home-vpn --yes
+bxrig quick reset --yes
+```
+
+Everything the panel does is this command, so they never disagree. All take `--json`. Your choices are in `~/.config/bxrig/quick.json`. The built-in tiles are data in `catalog/quick-tiles.json`. See [the command reference](../reference/commands.md).
+
+## Notes
+
+- Caffeine cannot report its state (Noctalia only switches it), so its tile shows what you last set.
+- Noctalia's panel UI has no right click or long press on a tile (checked on v5.6), so the settings of a tile are one tap away in edit mode.
+- The clock format used to be here; it is now at the bottom of the Clock panel.
+
+![The clock format in the Clock panel](../assets/screenshots/clock-format.webp)

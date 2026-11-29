@@ -1,39 +1,20 @@
 --!nonstrict
--- BxRig Quick settings, page 1: switches and pickers. A popover from the bar widget.
+-- BxRig Quick settings: a grid of round tiles, the two pickers (top bar layout, app grid) and Themes, Wallpaper and Control Center at the bottom.
+-- A popover from the bar widget, with a window twin (Detach).
 --
--- Every control runs a bxrig command with --yes through noctalia.runAsync (argument array, no shell) and shows the command's first output
--- line as the result at the bottom. The current values are read on every open:
---   theme status --json                       data.mode (theme | dark | light | auto), data.name
---   notify dnd status --json                  data.output ("on" | "off")
---   appearance dock status --json             data.dock
---   appearance appgrid status --json          data.appgrid
---   appearance bar layout status --json       data.layout
---   appearance battery-percent status --json  data.battery_percent, data.battery_found (the row is shown on a laptop only)
---   time format status --json                 data.format
---   accessibility zoom status --json          data.zoom ("on" | "off")
--- Writes: toggle stay-awake on|off, notify dnd on|off, theme mode MODE, appearance dock on|off, appearance appgrid launchpad|terminal,
---   appearance bar layout minimal|standard|dense, appearance battery-percent on|off, time format FORMAT, accessibility zoom on|off.
--- Caffeine: Noctalia has IPC to switch it (`noctalia msg caffeine-enable|disable|toggle`, which `bxrig toggle stay-awake` runs) but no
--- command that reports its state, so the switch shows what this panel last set (kept in noctalia.state until the shell restarts).
--- Night light is not a command here: it lives in the control center Home tile, so a button opens that tab.
--- Colors are palette roles only, so the panel follows the active theme.
+-- The tiles come from `bxrig quick list --json` (catalog/quick-tiles.json plus your own, ~/.config/bxrig/quick.json): { tiles = { { id, label,
+-- glyph, kind (toggle | action), on, line, available, error, open, custom } }, available = { the tiles you could still add } }. A click flips a tile
+-- with `bxrig quick toggle ID --json` (the answer is the tile's new state); Share Wi-Fi shows the QR code here.
+-- The pencil opens edit mode: a list with settings (opens the page that owns the setting: open.kind panel is a Noctalia panel, tui a Control Center
+-- page in a terminal), up, down and hide, what you can still add, and a form for a tile of your own. Every change is saved at
+-- once with `bxrig quick tiles ID,ID,... --yes` and `bxrig quick custom add|rm ... --yes`.
+-- The pickers read `appearance bar layout status` and `appearance appgrid status` and write them with --yes.
+-- Colors are palette roles only: a tile is filled (primary) while it is on, so a color always means "on".
 
 local bxrig = require("./bxrig.luau")
 local kit = require("./kit.luau")
 
-local PRESETS = {
-	{ id = "short", label = "Nov 5 - 04:00", format = "%b %-d - %H:%M" },
-	{ id = "time", label = "04:00", format = "%H:%M" },
-	{ id = "ampm", label = "04:00 AM", format = "%I:%M %p" },
-	{ id = "iso", label = "ISO", format = "%Y-%m-%d %H:%M" },
-}
-
-local MODES = {
-	{ id = "theme", label = "Theme" },
-	{ id = "dark", label = "Dark" },
-	{ id = "light", label = "Light" },
-	{ id = "auto", label = "Auto" },
-}
+local COLS = 4
 
 local GRIDS = {
 	{ id = "launchpad", label = "Launchpad" },
@@ -46,173 +27,77 @@ local LAYOUTS = {
 	{ id = "dense", label = "Dense" },
 }
 
-local S = {} -- the values read from bxrig; nil means unknown (not read yet, or the read failed)
-local loaded = false
-local busy = nil -- label of the command that is running
-local status = nil -- { text, ok } of the last command or read
-
 local str = kit.str
 
-local function caffeineOn()
-	return noctalia.state.get("caffeine") == true
-end
-
-local function presetFor(format)
-	for _, p in ipairs(PRESETS) do
-		if p.format == format then
-			return p.id
-		end
-	end
-	return nil
-end
+local T = nil -- the answer of `quick list`; nil until it arrives
+local S = {} -- picker values (layout, appgrid)
+local loadError = nil
+local busyTile = nil -- id of the tile whose command is running
+local busyPicker = false
+local errorText = nil
+local editing = false
+local form = nil -- the form for a tile of your own, nil when closed
+local formKey = 0
+local closeButton = true
 
 local render
 
-local function fail(label, err)
-	status = { text = label .. ": " .. str(err), ok = false }
-end
+-- ---- reading ----
 
--- Reads one value: key into S through pick(data), then redraws.
-local function read(label, args, pick)
-	bxrig.json(args, function(data, err)
+local function fetchTiles()
+	bxrig.json({ "quick", "list", "--json" }, function(data, err)
 		if err ~= nil then
-			fail(label, err)
+			loadError = err
 		else
-			pick(data)
-		end
-		render()
-	end)
-end
-
-local function fetchAll()
-	read("Theme", { "theme", "status", "--json" }, function(d)
-		S.mode = d.mode
-		S.theme = d.name
-	end)
-	read("Do Not Disturb", { "notify", "dnd", "status", "--json" }, function(d)
-		S.dnd = str(d.output) == "on"
-	end)
-	read("Dock", { "appearance", "dock", "status", "--json" }, function(d)
-		S.dock = d.dock == "on"
-	end)
-	read("App grid", { "appearance", "appgrid", "status", "--json" }, function(d)
-		S.appgrid = d.appgrid
-	end)
-	read("Top bar layout", { "appearance", "bar", "layout", "status", "--json" }, function(d)
-		S.layout = d.layout
-	end)
-	read("Battery percentage", { "appearance", "battery-percent", "status", "--json" }, function(d)
-		S.percent = d.battery_percent == "on"
-		S.laptop = d.battery_found == true
-	end)
-	read("Clock format", { "time", "format", "status", "--json" }, function(d)
-		S.format = d.format
-	end)
-	read("Zoom", { "accessibility", "zoom", "status", "--json" }, function(d)
-		S.zoom = d.zoom == "on"
-	end)
-end
-
--- Runs `bxrig <args> --yes`; onOk() updates the local value when it worked. A failed command reads everything again, so the panel shows the truth.
-local function apply(label, args, onOk)
-	if busy ~= nil then
-		return
-	end
-	busy = label
-	status = nil
-	render()
-	local argv = {}
-	for _, a in ipairs(args) do
-		table.insert(argv, a)
-	end
-	table.insert(argv, "--yes")
-	bxrig.run(argv, function(ok, message)
-		busy = nil
-		if ok then
-			onOk()
-			status = { text = label .. ": " .. (message ~= "" and message or "done"), ok = true }
-		else
-			fail(label, message ~= "" and message or "failed")
-			fetchAll()
+			loadError = nil
+			T = data
 		end
 		render()
 	end, 60000)
 end
 
--- ---- drawing helpers ----
-
-local function section(title, children)
-	local kids = { ui.label({ text = string.upper(title), fontSize = 11, fontWeight = "bold", color = "on_surface_variant" }) }
-	for _, c in ipairs(children) do
-		table.insert(kids, c)
-	end
-	return ui.column({ gap = 6 }, kids)
-end
-
-local function titleBlock(title, sub)
-	return ui.column({ flexGrow = 1, gap = 1 }, {
-		ui.label({ text = title, fontSize = 13, fontWeight = "semibold", maxLines = 1 }),
-		ui.label({ text = sub, fontSize = 11, color = "on_surface_variant", maxLines = 2 }),
-	})
-end
-
-local function switchRow(key, glyph, title, sub, checked, onChange)
-	return ui.row({ key = key, align = "center", gap = 10 }, {
-		ui.glyph({ name = glyph, size = 20, color = checked == true and "primary" or "on_surface_variant" }),
-		titleBlock(title, sub),
-		ui.toggle({ checked = checked == true, enabled = loaded and busy == nil, onChange = onChange }),
-	})
-end
-
--- A row of buttons, one per option, the current one filled. perRow splits a long list over several rows.
-local function picker(key, options, current, perRow, onPick)
-	local rows = {}
-	local row = {}
-	local function flush()
-		if #row > 0 then
-			table.insert(rows, ui.row({ gap = 4 }, row))
-			row = {}
+local function fetchPickers()
+	bxrig.json({ "appearance", "bar", "layout", "status", "--json" }, function(d)
+		if d ~= nil then
+			S.layout = d.layout
 		end
-	end
-	for _, opt in ipairs(options) do
-		local on = current == opt.id
-		table.insert(row, ui.button({
-			key = key .. "-" .. opt.id,
-			text = opt.label,
-			variant = on and "primary" or "outline",
-			selected = on,
-			controlSize = "sm",
-			flexGrow = 1,
-			enabled = loaded and busy == nil,
-			onClick = function()
-				if not on then
-					onPick(opt)
-				end
-			end,
-		}))
-		if #row >= perRow then
-			flush()
+		render()
+	end)
+	bxrig.json({ "appearance", "appgrid", "status", "--json" }, function(d)
+		if d ~= nil then
+			S.appgrid = d.appgrid
 		end
+		render()
+	end)
+end
+
+-- ---- acting ----
+
+local function openOwner(t)
+	local o = t.open
+	if type(o) ~= "table" or str(o.kind) == "" then
+		return
 	end
-	flush()
-	return ui.column({ gap = 4 }, rows)
+	local target = str(o.target)
+	if str(o.kind) == "panel" then
+		local argv = { "noctalia", "msg", "panel-open" }
+		for w in target:gmatch("%S+") do
+			table.insert(argv, w)
+		end
+		noctalia.runAsync(argv)
+	elseif str(o.kind) == "tui" and target:match("^[%w_-]+$") ~= nil then
+		-- the executable may be a path, so it is quoted for the terminal's shell
+		noctalia.runInTerminal("'" .. bxrig.command():gsub("'", "'\\''") .. "' tui " .. target)
+		panel.close()
+	end
 end
 
-local function linkRow(key, glyph, title, sub, onClick)
-	return ui.row({ key = key, align = "center", gap = 10, paddingH = 8, paddingV = 8, radius = 8, fill = "on_surface/0.06", onClick = onClick }, {
-		ui.glyph({ name = glyph, size = 20, color = "tertiary" }),
-		titleBlock(title, sub),
-		ui.glyph({ name = "chevron-right", size = 16, color = "on_surface_variant" }),
-	})
-end
-
--- ---- Share Wi-Fi ----
+-- Share Wi-Fi: bxrig writes the QR code of the network you are on to a file in the cache; the panel shows it. Again hides it.
 local wifiQr = nil
 local wifiQrStamp = 0
 local wifiQrBusy = false
 local wifiQrError = nil
 
--- bxrig writes the QR code of the Wi-Fi you are on to a file in the cache (`bxrig wifi qr --out=FILE`); the panel shows it. Again hides it.
 local function shareWifi()
 	if wifiQr ~= nil then
 		wifiQr = nil
@@ -235,148 +120,460 @@ local function shareWifi()
 	render()
 end
 
-render = function()
-	local items = {}
-	-- on top: Share Wi-Fi (the QR code of the network you are on, shown here) and the BxRig Control Center (`bxrig tui` in a terminal)
-	table.insert(items, ui.row({ key = "top-actions", gap = 6 }, {
-		ui.button({ glyph = "qrcode", text = wifiQr ~= nil and "Hide code" or "Share Wi-Fi", variant = "primary", flexGrow = 1,
-			enabled = not wifiQrBusy, onClick = shareWifi }),
-		ui.button({ glyph = "layout-dashboard", text = "Control Center", variant = "outline", flexGrow = 1,
+local function toggleTile(t)
+	if busyTile ~= nil then
+		return
+	end
+	if str(t.id) == "wifi-qr" then
+		shareWifi()
+		return
+	end
+	busyTile = str(t.id)
+	errorText = nil
+	render()
+	bxrig.json({ "quick", "toggle", str(t.id), "--json" }, function(d, err)
+		busyTile = nil
+		if err ~= nil then
+			errorText = str(t.label) .. ": " .. err
+			fetchTiles()
+		else
+			t.on = d.on == true
+			t.line = str(d.line)
+		end
+		render()
+	end, 60000)
+	render()
+end
+
+local function pick(label, args, onOk)
+	if busyPicker then
+		return
+	end
+	busyPicker = true
+	local argv = {}
+	for _, a in ipairs(args) do
+		table.insert(argv, a)
+	end
+	table.insert(argv, "--yes")
+	bxrig.run(argv, function(ok, msg)
+		busyPicker = false
+		if ok then
+			onOk()
+		else
+			errorText = label .. ": " .. (msg ~= "" and msg or "failed")
+			fetchPickers()
+		end
+		render()
+	end, 60000)
+	render()
+end
+
+-- ---- edit mode ----
+
+local function saveTiles()
+	local ids = {}
+	for _, t in ipairs(T.tiles) do
+		table.insert(ids, str(t.id))
+	end
+	local argv = { "quick", "tiles" }
+	if #ids > 0 then
+		table.insert(argv, table.concat(ids, ","))
+	end
+	table.insert(argv, "--yes")
+	bxrig.run(argv, function(ok, msg)
+		if not ok then
+			errorText = msg ~= "" and msg or "Could not save the tiles"
+			fetchTiles()
+		end
+		render()
+	end, 30000)
+end
+
+local function moveTile(i, delta)
+	local j = i + delta
+	if j < 1 or j > #T.tiles then
+		return
+	end
+	T.tiles[i], T.tiles[j] = T.tiles[j], T.tiles[i]
+	saveTiles()
+	render()
+end
+
+local function hideTile(i)
+	local t = table.remove(T.tiles, i)
+	t.shown = false
+	table.insert(T.available, t)
+	saveTiles()
+	render()
+end
+
+local function showTile(i)
+	local t = table.remove(T.available, i)
+	t.shown = true
+	table.insert(T.tiles, t)
+	saveTiles()
+	render()
+end
+
+local function slug(text)
+	local s = string.lower(str(text)):gsub("[^%w]+", "-"):gsub("^%-+", ""):gsub("%-+$", "")
+	if s == "" or not s:match("^%a") then
+		s = "my-" .. s
+	end
+	return string.sub(s, 1, 30)
+end
+
+local function submitForm()
+	if form == nil or str(form.label) == "" or str(form.on) == "" then
+		errorText = "A tile needs a name and a command to run"
+		render()
+		return
+	end
+	local id = slug(form.label)
+	local argv = { "quick", "custom", "add", id, "--label=" .. str(form.label), "--glyph=" .. (str(form.glyph) ~= "" and str(form.glyph) or "star"), "--on=" .. str(form.on) }
+	if form.action then
+		table.insert(argv, "--action")
+	else
+		if str(form.off) ~= "" then
+			table.insert(argv, "--off=" .. str(form.off))
+		end
+		if str(form.state) ~= "" then
+			table.insert(argv, "--state=" .. str(form.state))
+		end
+	end
+	table.insert(argv, "--yes")
+	bxrig.run(argv, function(ok, msg)
+		if ok then
+			form = nil
+			errorText = nil
+			fetchTiles()
+		else
+			errorText = msg ~= "" and msg or "Could not add the tile"
+		end
+		render()
+	end, 30000)
+end
+
+local function removeCustom(t)
+	bxrig.run({ "quick", "custom", "rm", str(t.id), "--yes" }, function(ok, msg)
+		if not ok then
+			errorText = msg ~= "" and msg or "Could not remove the tile"
+		end
+		fetchTiles()
+	end, 30000)
+end
+
+-- ---- drawing ----
+
+local function tileView(t)
+	local on = t.on == true
+	local usable = t.available ~= false
+	local busy = busyTile == str(t.id)
+	local line = str(t.line)
+	local kids = {
+		ui.glyph({ name = str(t.glyph) ~= "" and str(t.glyph) or "star", size = 20, color = on and "on_primary" or "on_surface" }),
+		ui.label({ text = str(t.label), fontSize = 10, color = on and "on_primary" or "on_surface_variant", maxLines = 1, textAlign = "center" }),
+	}
+	-- the text under the label only when it says more than on or off ("Auto", "5 min", "2x")
+	if t.kind ~= "action" and line ~= "" and line ~= "On" and line ~= "Off" then
+		table.insert(kids, ui.label({ text = line, fontSize = 9, color = on and "on_primary/0.8" or "on_surface_variant/0.8", maxLines = 1, textAlign = "center" }))
+	end
+	local tip = str(t.label)
+	if not usable then
+		tip = tip .. ": " .. str(t.error)
+	end
+	return ui.column({
+		key = "tile-" .. str(t.id),
+		flexGrow = 1,
+		height = 74,
+		radius = 16,
+		fill = on and "primary" or "on_surface/0.08",
+		opacity = (not usable) and 0.45 or (busy and 0.7 or 1),
+		align = "center",
+		justify = "center",
+		gap = 3,
+		paddingH = 2,
+		tooltip = tip,
+		onClick = function()
+			toggleTile(t)
+		end,
+	}, kids)
+end
+
+local function grid()
+	if T == nil then
+		return ui.label({ text = loadError ~= nil and loadError or "Reading the tiles…", fontSize = 12, color = loadError ~= nil and "error" or "on_surface_variant", maxLines = 3 })
+	end
+	local rows = {}
+	local i = 1
+	while i <= #T.tiles do
+		local cells = {}
+		for c = 0, COLS - 1 do
+			local t = T.tiles[i + c]
+			if t ~= nil then
+				table.insert(cells, tileView(t))
+			else
+				table.insert(cells, ui.column({ flexGrow = 1 }, {}))
+			end
+		end
+		table.insert(rows, ui.row({ gap = 8 }, cells))
+		i = i + COLS
+	end
+	if #T.tiles == 0 then
+		table.insert(rows, ui.label({ text = "No tiles. Press the pencil to add some.", fontSize = 12, color = "on_surface_variant" }))
+	end
+	return ui.column({ gap = 8 }, rows)
+end
+
+local function segmented(key, title, options, current, onPick)
+	local cells = {}
+	for _, o in ipairs(options) do
+		local on = current == o.id
+		table.insert(cells, ui.column({
+			key = key .. "-" .. o.id,
+			flexGrow = 1,
+			height = 32,
+			radius = 10,
+			fill = on and "on_surface/0.14" or nil,
+			align = "center",
+			justify = "center",
 			onClick = function()
-				-- a shell string: the executable may be a path, so it is quoted
-				noctalia.runInTerminal("'" .. bxrig.command() .. "' tui")
-				panel.close()
-			end }),
-		ui.row({ gap = 2 }, bxrig.windowButtons({ plugin = "bxrig/quick", panel = "panel" })),
-	}))
+				if not on then
+					onPick(o)
+				end
+			end,
+		}, {
+			ui.label({ text = o.label, fontSize = 12, fontWeight = on and "semibold" or "normal", color = on and "on_surface" or "on_surface_variant" }),
+		}))
+	end
+	return ui.column({ gap = 5 }, {
+		ui.label({ text = string.upper(title), fontSize = 10, fontWeight = "bold", color = "on_surface_variant" }),
+		ui.row({ gap = 2, padding = 3, radius = 13, fill = "on_surface/0.06" }, cells),
+	})
+end
+
+local function footer()
+	local function b(key, glyph, text, onClick)
+		return ui.button({ key = key, glyph = glyph, text = text, variant = "ghost", controlSize = "sm", flexGrow = 1, onClick = onClick })
+	end
+	return ui.row({ gap = 6 }, {
+		b("f-themes", "palette", "Themes", function()
+			-- opening a panel replaces the open one, so there is no close first
+			noctalia.togglePanel("bxrig/quick:themes")
+		end),
+		b("f-wall", "photo", "Wallpaper", function()
+			noctalia.runAsync({ "noctalia", "msg", "panel-open", "wallpaper" })
+		end),
+		b("f-cc", "layout-dashboard", "Control", function()
+			-- the BxRig Control Center (`bxrig tui` in a terminal)
+			noctalia.runInTerminal("'" .. bxrig.command():gsub("'", "'\\''") .. "' tui")
+			panel.close()
+		end),
+	})
+end
+
+local function header(title, glyph)
+	local kids = {
+		ui.glyph({ name = glyph, size = 18, color = "on_surface_variant" }),
+		ui.label({ text = title, fontSize = 16, fontWeight = "bold", flexGrow = 1 }),
+	}
+	if not editing and form == nil then
+		table.insert(kids, ui.button({ key = "edit", glyph = "pencil", variant = "ghost", controlSize = "sm", tooltip = "Edit the tiles", onClick = function()
+			editing = true
+			render()
+		end }))
+	end
+	if closeButton then
+		for _, b in ipairs(bxrig.windowButtons({ plugin = "bxrig/quick", panel = "panel" })) do
+			table.insert(kids, b)
+		end
+		table.insert(kids, ui.button({ key = "close", glyph = "close", variant = "ghost", controlSize = "sm", onClick = "onCloseClicked" }))
+	end
+	return ui.row({ align = "center", gap = 8 }, kids)
+end
+
+local function errorLine()
+	if errorText == nil then
+		return nil
+	end
+	return ui.label({ text = errorText, fontSize = 11, color = "error", maxLines = 3 })
+end
+
+local function mainPage()
+	local items = { header("Quick settings", "adjustments-horizontal"), grid() }
 	if wifiQr ~= nil then
 		table.insert(items, ui.column({ key = "wifi-qr", align = "center", gap = 6, paddingV = 6 }, {
-			ui.image({ key = "qr-" .. wifiQrStamp, path = wifiQr, fit = "contain", radius = 10, height = 220 }),
+			ui.image({ key = "qr-" .. wifiQrStamp, path = wifiQr, fit = "contain", radius = 10, height = 200 }),
 			ui.label({ text = "Point a phone camera at the code to join", fontSize = 11, color = "on_surface_variant" }),
 		}))
 	end
 	if wifiQrError ~= nil then
 		table.insert(items, ui.label({ key = "wifi-qr-error", text = wifiQrError, fontSize = 11, color = "error", maxLines = 3 }))
 	end
-
-	-- Switches.
-	table.insert(items, switchRow("caffeine", "coffee", "Caffeine", "Keeps the screen awake. Noctalia cannot report it, so this shows what you last set here.", caffeineOn(), function(v)
-		local want = v == "true"
-		apply("Caffeine", { "toggle", "stay-awake", want and "on" or "off" }, function()
-			noctalia.state.set("caffeine", want)
+	table.insert(items, segmented("layout", "Top bar layout", LAYOUTS, S.layout, function(o)
+		pick("Top bar layout", { "appearance", "bar", "layout", o.id }, function()
+			S.layout = o.id
 		end)
 	end))
-	table.insert(items, switchRow("dnd", "bell-off", "Do Not Disturb", "Hides notification popups.", S.dnd, function(v)
-		local want = v == "true"
-		apply("Do Not Disturb", { "notify", "dnd", want and "on" or "off" }, function()
-			S.dnd = want
+	table.insert(items, segmented("grid", "App grid", GRIDS, S.appgrid, function(o)
+		pick("App grid style", { "appearance", "appgrid", o.id }, function()
+			S.appgrid = o.id
 		end)
 	end))
-	table.insert(items, switchRow("dock", "layout-bottombar", "Dock", "The dock holds your apps; the Launchpad grid is its first button.", S.dock, function(v)
-		local want = v == "true"
-		apply("Dock", { "appearance", "dock", want and "on" or "off" }, function()
-			S.dock = want
-		end)
-	end))
-	table.insert(items, switchRow("zoom", "zoom-in", "Zoom", "Option+Cmd+8 zooms in and out, Option+Cmd+= and - change how much.", S.zoom, function(v)
-		local want = v == "true"
-		apply("Zoom", { "accessibility", "zoom", want and "on" or "off" }, function()
-			S.zoom = want
-		end)
-	end))
-	if S.laptop == true then
-		table.insert(items, switchRow("percent", "battery-charging", "Battery percentage", "Shows the charge next to the battery icon.", S.percent, function(v)
-			local want = v == "true"
-			apply("Battery percentage", { "appearance", "battery-percent", want and "on" or "off" }, function()
-				S.percent = want
-			end)
-		end))
+	local e = errorLine()
+	if e ~= nil then
+		table.insert(items, e)
 	end
-
 	table.insert(items, ui.separator({}))
+	table.insert(items, footer())
+	return ui.column({ flexGrow = 1, gap = 12, padding = 12 }, items)
+end
 
-	-- Pickers.
-	table.insert(items, section("Dark or light", {
-		picker("mode", MODES, S.mode, 4, function(opt)
-			apply("Theme mode", { "theme", "mode", opt.id }, function()
-				S.mode = opt.id
-			end)
+local function smallButton(key, glyph, tip, enabled, onClick)
+	return ui.button({ key = key, glyph = glyph, variant = "ghost", controlSize = "sm", tooltip = tip, enabled = enabled, onClick = onClick })
+end
+
+local function editRow(i, t)
+	local kids = {
+		ui.glyph({ name = str(t.glyph) ~= "" and str(t.glyph) or "star", size = 18, color = "on_surface_variant" }),
+		ui.label({ text = str(t.label) .. (t.custom == true and "  ·  yours" or ""), fontSize = 13, flexGrow = 1, maxLines = 1 }),
+		smallButton("open-" .. i, "settings", "Open its settings", type(t.open) == "table" and str(t.open.kind) ~= "", function()
+			openOwner(t)
 		end),
-	}))
-	table.insert(items, section("Top bar layout", {
-		picker("layout", LAYOUTS, S.layout, 3, function(opt)
-			apply("Top bar layout", { "appearance", "bar", "layout", opt.id }, function()
-				S.layout = opt.id
-			end)
+		smallButton("up-" .. i, "chevron-up", "Move up", i > 1, function()
+			moveTile(i, -1)
 		end),
-	}))
-	table.insert(items, section("App grid style", {
-		picker("grid", GRIDS, S.appgrid, 2, function(opt)
-			apply("App grid style", { "appearance", "appgrid", opt.id }, function()
-				S.appgrid = opt.id
-			end)
+		smallButton("down-" .. i, "chevron-down", "Move down", i < #T.tiles, function()
+			moveTile(i, 1)
 		end),
-	}))
-	local clockChildren = {
-		picker("clock", PRESETS, S.format ~= nil and presetFor(S.format) or nil, 2, function(opt)
-			apply("Clock format", { "time", "format", opt.format }, function()
-				S.format = opt.format
-			end)
+		smallButton("hide-" .. i, "eye-off", "Hide this tile", true, function()
+			hideTile(i)
 		end),
 	}
-	if S.format ~= nil and presetFor(S.format) == nil then
-		table.insert(clockChildren, ui.label({ text = "Custom format: " .. S.format .. "  (bxrig time format)", fontSize = 11, color = "on_surface_variant", maxLines = 2 }))
-	end
-	table.insert(items, section("Clock format", clockChildren))
+	return ui.row({ key = "edit-" .. str(t.id), align = "center", gap = 4, paddingH = 10, paddingV = 2, radius = 12, fill = "on_surface/0.06" }, kids)
+end
 
-	table.insert(items, ui.separator({}))
+local function formField(key, placeholder, value, onChange)
+	return ui.row({ align = "center", paddingH = 10, paddingV = 2, radius = 10, fill = "on_surface/0.06" }, {
+		ui.input({ key = key .. "-" .. formKey, value = value or "", placeholder = placeholder, fontSize = 13, frameVisible = false, flexGrow = 1, onChange = onChange }),
+	})
+end
 
-	-- Night light, themes, control center.
-	table.insert(items, ui.row({ align = "center", gap = 10 }, {
-		ui.glyph({ name = "moon-stars", size = 20, color = "on_surface_variant" }),
-		titleBlock("Night light", "Lives in the control center Home tile."),
-		ui.button({
-			text = "Open",
-			variant = "outline",
-			controlSize = "sm",
-			onClick = function()
-				noctalia.runAsync({ "noctalia", "msg", "panel-toggle", "control-center", "home" })
-			end,
-		}),
-	}))
-	table.insert(items, linkRow("themes", "palette", "Themes", "Search, preview and apply" .. (S.theme ~= nil and S.theme ~= "" and (" (now " .. str(S.theme) .. ")") or ""), function()
-		-- opening a panel replaces the open one, so there is no close first
-		noctalia.togglePanel("bxrig/quick:themes")
-	end))
-	table.insert(items, linkRow("backgrounds", "photo", "Backgrounds", "Pick a wallpaper  ·  Super+Ctrl+W", function()
-		-- the Noctalia wallpaper panel; opening a panel replaces the open one
-		noctalia.runAsync({ "noctalia", "msg", "panel-open", "wallpaper" })
-	end))
-
-	-- Result line.
-	local line = ui.label({ text = "", fontSize = 11, maxLines = 1 })
-	if busy ~= nil then
-		line = ui.label({ text = "Working: " .. busy .. "...", fontSize = 11, color = "primary", maxLines = 1 })
-	elseif status ~= nil then
-		line = ui.label({ text = status.text, fontSize = 11, color = status.ok and "on_surface_variant" or "error", maxLines = 3 })
-	elseif not loaded then
-		line = ui.label({ text = "Reading the current settings...", fontSize = 11, color = "on_surface_variant", maxLines = 1 })
-	end
-
-	panel.render(ui.column({ gap = 8, padding = 12 }, {
+local function formPage()
+	local kids = {
 		ui.row({ align = "center", gap = 8 }, {
-			ui.glyph({ name = "adjustments-horizontal", size = 18, color = "tertiary" }),
-			ui.label({ text = "Quick settings", fontSize = 15, fontWeight = "bold", flexGrow = 1 }),
+			smallButton("form-back", "arrow-left", "Back", true, function()
+				form = nil
+				errorText = nil
+				render()
+			end),
+			ui.label({ text = "A tile of your own", fontSize = 16, fontWeight = "bold", flexGrow = 1 }),
 		}),
-		ui.scroll({ flexGrow = 1, gap = 10, padding = 2 }, items),
-		line,
+		ui.label({ text = "It runs a program you name, nothing else. Write the command as words with spaces (no quotes, no shell); for more, point it at a script.", fontSize = 11, color = "on_surface_variant", maxLines = 4 }),
+		formField("f-label", "Name (shown under the icon)", form.label, function(v)
+			form.label = str(v)
+		end),
+		formField("f-glyph", "Icon name, for example star, shield, bolt", form.glyph, function(v)
+			form.glyph = str(v)
+		end),
+		formField("f-on", form.action and "Command to run" or "Command that turns it on", form.on, function(v)
+			form.on = str(v)
+		end),
+	}
+	if not form.action then
+		table.insert(kids, formField("f-off", "Command that turns it off", form.off, function(v)
+			form.off = str(v)
+		end))
+		table.insert(kids, formField("f-state", "Command that exits 0 while it is on (optional)", form.state, function(v)
+			form.state = str(v)
+		end))
+	end
+	table.insert(kids, ui.row({ align = "center", gap = 10 }, {
+		ui.label({ text = "A button that runs once, not a switch", fontSize = 12, flexGrow = 1 }),
+		ui.toggle({ checked = form.action == true, onChange = function(v)
+			form.action = v == "true"
+			formKey = formKey + 1
+			render()
+		end }),
 	}))
+	local e = errorLine()
+	if e ~= nil then
+		table.insert(kids, e)
+	end
+	table.insert(kids, ui.button({ text = "Add tile", glyph = "plus", variant = "primary", contentAlign = "center", onClick = submitForm }))
+	return ui.column({ flexGrow = 1, gap = 10, padding = 12 }, kids)
+end
+
+local function editPage()
+	local kids = {
+		ui.row({ align = "center", gap = 8 }, {
+			ui.glyph({ name = "adjustments-horizontal", size = 18, color = "on_surface_variant" }),
+			ui.label({ text = "Edit the tiles", fontSize = 16, fontWeight = "bold", flexGrow = 1 }),
+			ui.button({ key = "done", glyph = "check", text = "Done", variant = "primary", controlSize = "sm", onClick = function()
+				editing = false
+				fetchTiles()
+				render()
+			end }),
+		}),
+		ui.label({ text = "SHOWN", fontSize = 10, fontWeight = "bold", color = "on_surface_variant" }),
+	}
+	for i, t in ipairs(T.tiles) do
+		table.insert(kids, editRow(i, t))
+	end
+	table.insert(kids, ui.label({ text = "YOU CAN ADD", fontSize = 10, fontWeight = "bold", color = "on_surface_variant" }))
+	local chips = {}
+	for i, t in ipairs(T.available) do
+		table.insert(chips, ui.button({ key = "add-" .. str(t.id), glyph = "plus", text = str(t.label), variant = "outline", controlSize = "sm", onClick = function()
+			showTile(i)
+		end }))
+		if t.custom == true then
+			table.insert(chips, ui.button({ key = "rm-" .. str(t.id), glyph = "trash", variant = "ghost", controlSize = "sm", tooltip = "Delete " .. str(t.label), onClick = function()
+				removeCustom(t)
+			end }))
+		end
+	end
+	if #chips > 0 then
+		table.insert(kids, ui.row({ gap = 6, wrap = true }, chips))
+	end
+	table.insert(kids, ui.button({ text = "A tile of your own", glyph = "terminal-2", variant = "secondary", contentAlign = "center", onClick = function()
+		form = { label = "", glyph = "star", on = "", off = "", state = "", action = false }
+		formKey = formKey + 1
+		errorText = nil
+		render()
+	end }))
+	table.insert(kids, ui.button({ text = "Back to the defaults", glyph = "restore", variant = "ghost", contentAlign = "center", onClick = function()
+		bxrig.run({ "quick", "reset", "--yes" }, function()
+			fetchTiles()
+		end, 30000)
+	end }))
+	local e = errorLine()
+	if e ~= nil then
+		table.insert(kids, e)
+	end
+	return ui.column({ flexGrow = 1, gap = 8, padding = 12 }, { ui.scroll({ flexGrow = 1, gap = 8 }, kids) })
+end
+
+render = function()
+	if form ~= nil then
+		panel.render(formPage())
+	elseif editing and T ~= nil then
+		panel.render(editPage())
+	else
+		panel.render(mainPage())
+	end
 end
 
 function onOpen(_context)
-	status = nil
-	busy = nil
-	loaded = true
+	closeButton = noctalia.getSetting("shell.show_close_buttons") ~= false
+	errorText = nil
+	editing = false
+	form = nil
+	busyTile = nil
 	render()
-	fetchAll()
+	fetchTiles()
+	fetchPickers()
+end
+
+function onCloseClicked()
+	panel.close()
 end
