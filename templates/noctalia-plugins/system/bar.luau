@@ -1,5 +1,5 @@
 --!nonstrict
--- BxRig System bar widget: a bare Tabler glyph (palette role secondary, no plate) with the number of waiting updates beside it.
+-- BxRig System bar widget: a bare Tabler glyph (the same color as every bar icon; tertiary only while a restart is needed, no plate) with the number of waiting updates beside it.
 -- The number is hidden when there are none, or when the count is not known yet or could not be read.
 --
 -- Data: `bxrig system updates --json` (data.total, data.needs_reboot), read at load and every 10 minutes in the background. The panel
@@ -20,7 +20,7 @@ local loading = false
 local taskFailures = 0
 
 local function draw()
-	local kids = { ui.glyph({ name = "device-desktop-cog", color = reboot and "tertiary" or "secondary" }) }
+	local kids = { ui.glyph({ name = "device-desktop-cog", color = reboot and "tertiary" or nil }) }
 	if taskFailures > 0 then
 		table.insert(kids, ui.box({ width = 7, height = 7, radius = 4, fill = "error" }))
 	end

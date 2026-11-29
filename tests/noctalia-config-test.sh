@@ -16,8 +16,8 @@ assert c['theme']['custom_palette'] == 'BxRig' and c['theme']['source'] == 'cust
 assert c['bar']['order'] == ['main'] and c['bar']['main']['position'] == 'top'
 m = c['bar']['main']
 # Standard: logo, workspaces, active window | clock, media | ... quick settings, control center (the grid button is in the dock)
-assert m['start'] == ['bxrig-menu', 'workspaces', 'active_window'] and m['center'] == ['bxrig-clock', 'media']
-assert m['end'][-2:] == ['bxrig-quick', 'control-center'] and 'battery' not in m['end'] and 'launcher' not in m['start']
+assert m['start'] == ['bxrig-menu', 'workspaces', 'active_window'] and m['center'] == ['bxrig-clock', 'bxrig-media']
+assert m['end'][-2:] == ['bxrig-quick', 'bxrig-control'] and 'battery' not in m['end'] and 'launcher' not in m['start']
 assert c['widget']['bxrig-clock']['type'] == 'bxrig/clock:bar' and c['plugin_settings']['bxrig/clock']['format'] == '%b %-d - %H:%M'
 assert c['widget']['bxrig-menu']['type'] == 'custom_button' and 'setsid bxrig menu' in c['widget']['bxrig-menu']['actions']['left']
 assert c['widget']['bxrig-menu']['custom_image'].endswith('/plates/bxrig-menu.svg')
@@ -27,7 +27,7 @@ assert c['shell']['setup_wizard_enabled'] is False and c['shell']['launcher']['a
 assert 'bxrig-agents' in m['end'] and 'bxrig-quick' in m['end'] and 'caffeine' not in m['end']
 assert m['end'].index('bxrig-dev') == m['end'].index('bxrig-system') + 1 and c['widget']['bxrig-dev']['type'] == 'bxrig/dev:bar'
 assert m['end'].index('bxrig-vpn') == m['end'].index('bxrig-dev') + 1 and m['end'].index('bxrig-vpn') < m['end'].index('tray') and c['widget']['bxrig-vpn']['type'] == 'bxrig/vpn:bar'
-assert c['plugins']['enabled'] == ['bxrig/clock', 'bxrig/agents', 'bxrig/system', 'bxrig/quick', 'bxrig/dev', 'bxrig/power', 'bxrig/vpn', 'bxrig/launcher', 'bxrig/capture']
+assert c['plugins']['enabled'] == ['bxrig/clock', 'bxrig/agents', 'bxrig/system', 'bxrig/quick', 'bxrig/dev', 'bxrig/power', 'bxrig/vpn', 'bxrig/launcher', 'bxrig/capture', 'bxrig/media']
 assert m['end'][0] == 'bxrig-capture' and c['widget']['bxrig-capture']['type'] == 'bxrig/capture:bar'
 assert c['widget']['bxrig-system']['type'] == 'bxrig/system:bar' and m['end'].index('screenshot') + 1 == m['end'].index('bxrig-system') and m['end'].index('bxrig-system') < m['end'].index('tray')
 assert c['notification']['group_by_app'] is True and c['notification']['border_color'] == 'primary'

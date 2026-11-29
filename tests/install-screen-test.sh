@@ -38,26 +38,37 @@ def pump(t):
                 if not d: return
                 buf += d
             except OSError: return
+import re
+def plain(): return re.sub(rb'\x1b\[[0-9;?]*[A-Za-z]|\x1b[()][0-9A-B]|\x1b[=>]', b'', buf)
 pump(1.8)   # (the screen animates all the time, so waiting for it to go quiet would never end)
 for k in keys.split(b'|'):
+    if k.startswith(b'WAITFOR'):   # wait (up to 2 min) until the screen has drawn this text: a slow runner must not decide when a key is sent
+        stop = time.time() + 120
+        while time.time() < stop and k[7:] not in plain(): pump(0.2)
+        continue
     if k.startswith(b'WAIT'): pump(float(k[4:])); continue
     os.write(fd, k); pump(0.4)
 pump(0.5)
 rc = None
-for _ in range(400):   # up to ~80 s: a loaded CI runner can take long to tear the screen down
+for i in range(400):   # up to ~80 s: a loaded CI runner can take long to finish the plan
     p, status = os.waitpid(pid, os.WNOHANG)
     if p: rc = os.WEXITSTATUS(status) if os.WIFEXITED(status) else 1; break
+    # Enter leaves the finished screen. It is sent only once the screen says "enter leave": an Enter typed while the plan still runs is kept
+    # and makes the screen leave the moment it finishes, before anyone saw the summary
+    if i % 10 == 9 and b'leave' in plain():
+        try: os.write(fd, b'\r')
+        except OSError: pass
     pump(0.2)
-import re
-open(out, 'wb').write(re.sub(rb'\x1b\[[0-9;?]*[A-Za-z]|\x1b[()][0-9A-B]|\x1b[=>]', b'', buf))
+pump(0.5)   # what the screen drew just before it exited
+open(out, 'wb').write(plain())
 sys.exit(rc if rc is not None else 99)
 PY
 }
 export T="$tmp"
 # the plan runs on the screen; at the end Enter leaves. One step fails, so the exit code is 7 (some done, some failed).
-rc=0; screen "$tmp/s1.out" 'WAIT0.3|v|WAIT1.0|v|WAIT9|\r' 4 || rc=$?
+rc=0; screen "$tmp/s1.out" 'WAITFORInstalling|WAIT0.5|v|WAITFORLog|WAITFORleave|WAIT0.5|v|WAITFORSummary' 4 || rc=$?
 [[ "$rc" == 7 ]] || fail "the screen run exits 7 (some failed), got $rc"
-grep -q 'Summary' "$tmp/s1.out" || fail 'the end of the run says Summary'
+grep -q 'Summary' "$tmp/s1.out" || fail "the end of the run says Summary (titles drawn: $(grep -a -o -E 'Summary|Finished|Installing|Log|Password|sudo' "$tmp/s1.out" | sort | uniq -c | tr '\n' ' '); the end: $(tr -d '\r' < "$tmp/s1.out" | tail -c 700 | tr '\n' ' '))"
 grep -q 'of 3' "$tmp/s1.out" || fail 'the apps step shows its own progress (n of 3)'
 grep -q 'Log' "$tmp/s1.out" && grep -q 'installing alpha' "$tmp/s1.out" || fail 'v shows the live log with the lines'
 grep -q 'WHAT FAILED' "$tmp/s1.out" || fail 'the end shows what failed'

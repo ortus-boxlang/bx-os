@@ -57,7 +57,7 @@ Settings that only touch your own config (a theme, the bar, the font) act at onc
 
 **Develop**: [`boxlang`](#bxrig-boxlang), [`editor`](#bxrig-editor), [`db`](#bxrig-db), [`containers`](#bxrig-containers), [`vm`](#bxrig-vm), [`android`](#bxrig-android), [`boxy`](#bxrig-boxy), [`ai`](#bxrig-ai), [`mcp`](#bxrig-mcp), [`skills`](#bxrig-skills)
 
-**Everyday tools**: [`screenshot`](#bxrig-screenshot), [`qr`](#bxrig-qr), [`share`](#bxrig-share), [`record`](#bxrig-record), [`browser`](#bxrig-browser), [`files`](#bxrig-files), [`webcam`](#bxrig-webcam), [`clipboard`](#bxrig-clipboard), [`emoji`](#bxrig-emoji), [`forcequit`](#bxrig-forcequit), [`window`](#bxrig-window), [`overview`](#bxrig-overview), [`quicklook`](#bxrig-quicklook), [`dolphin`](#bxrig-dolphin), [`dictation`](#bxrig-dictation), [`strata`](#bxrig-strata), [`gpu`](#bxrig-gpu), [`input`](#bxrig-input), [`audio`](#bxrig-audio), [`bluetooth`](#bxrig-bluetooth), [`wifi`](#bxrig-wifi), [`airplay`](#bxrig-airplay)
+**Everyday tools**: [`screenshot`](#bxrig-screenshot), [`qr`](#bxrig-qr), [`share`](#bxrig-share), [`record`](#bxrig-record), [`media`](#bxrig-media), [`browser`](#bxrig-browser), [`files`](#bxrig-files), [`webcam`](#bxrig-webcam), [`clipboard`](#bxrig-clipboard), [`emoji`](#bxrig-emoji), [`forcequit`](#bxrig-forcequit), [`window`](#bxrig-window), [`overview`](#bxrig-overview), [`quicklook`](#bxrig-quicklook), [`dolphin`](#bxrig-dolphin), [`dictation`](#bxrig-dictation), [`strata`](#bxrig-strata), [`gpu`](#bxrig-gpu), [`input`](#bxrig-input), [`audio`](#bxrig-audio), [`bluetooth`](#bxrig-bluetooth), [`wifi`](#bxrig-wifi), [`airplay`](#bxrig-airplay)
 
 ## Start here
 
@@ -1840,6 +1840,30 @@ bxrig record start --webcam=top-left --webcam-size=small --audio=mic
 ```
 
 > --audio=desktop adds what the speakers play, --audio=mic the default microphone (both through pactl). Desktop and microphone together are not offered: wf-recorder takes one audio source. Exit 2 for another audio value. --webcam puts your webcam in a corner while it records (bottom-right unless you name another), so it is in the video; it ends with the recording. Hyprland pins it (the BxRig module's rules); on Plasma it is a small window you can drag.
+
+### `bxrig media` {#bxrig-media}
+
+What is playing and its controls: play, pause, next, seek, volume, mute.
+
+```text
+bxrig media [status|play-pause|play|pause|next|previous|players] [--player=NAME] [--json]
+bxrig media seek SECONDS|+N|back N|forward N [--player=NAME]
+bxrig media volume [0-100|+N|up [N]|down [N]] [--player=NAME] [--json]
+bxrig media mute [on|off|toggle] [--player=NAME] [--json]
+```
+
+```bash
+bxrig media
+bxrig media play-pause
+bxrig media seek +10
+bxrig media seek back 10
+bxrig media volume 40
+bxrig media volume down 10
+bxrig media mute
+bxrig media status --json
+```
+
+> Works with any MPRIS player (Spotify, Firefox, mpv, ...) through playerctl. status is the default: state (playing, paused, stopped or none), title, artist, album, cover art file (from the player, a download, a cover next to the track or the picture inside it), the app icon file, position and length in seconds, volume, muted. No player running is not an error for status (state none). volume and mute use the player's own volume; a player without one is controlled through the default output (wpctl), and volumeTarget in the JSON says which. A muted player is set to 0 and its old level is restored on unmute. The command line reads -N as an option, so decreases are words: seek back N, volume down N. The media panel and the bar widget (Super+Ctrl+M) use this command. Exit 4 when playerctl is missing or a control action finds no player, 2 for a bad value, 6 when the player refuses.
 
 ### `bxrig browser` {#bxrig-browser}
 
