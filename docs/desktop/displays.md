@@ -20,6 +20,8 @@ summary: One Displays window for layouts, scale, resolution, rotation and bright
 - **Resolution, refresh rate, rotation** (0, 90, 180, 270), **brightness**, and a switch for the laptop panel.
 - **Keep these settings?** After a change the window counts down 15 seconds. Keep makes it stay. Revert, waiting, or closing the window goes back to the previous layout (`bxrig display revert`).
 
+If a moved screen lands on top of another, the other one is pushed aside in the direction of the move, so screens never overlap.
+
 Commands behind it: `bxrig display modes|arrange|layout|revert|brightness|scale|rotate`. They work on Hyprland (`hyprctl`, written to `~/.config/bxrig/theme/monitors.lua`) and on Plasma (`kscreen-doctor`).
 
 ## Cast

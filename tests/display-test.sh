@@ -67,6 +67,11 @@ hypr "$binary" display arrange DP-2 left-of eDP-1 --json | jq -e '.data.applied.
 hypr "$binary" display arrange DP-2 above eDP-1 --json | jq -e '.data.applied.position == "0x-2560"' >/dev/null || fail 'above is at minus its own height'
 hypr "$binary" display arrange DP-2 below eDP-1 --json | jq -e '.data.applied.position == "0x1200"' >/dev/null || fail 'below is at the laptop height'
 monhas 'position = "0x1200"' || fail 'arrange writes the position'
+# a screen placed on top of another pushes it away, in the direction of the move (a third screen sits right of DP-2 at 3360x0)
+jq '. + [(.[1] | .name = "HDMI-A-1" | .width = 1920 | .height = 1080 | .x = 3360 | .transform = 0)]' "$tmp/mons.json" > "$tmp/three.json"
+MONS="$tmp/three.json" hypr "$binary" display arrange eDP-1 right-of DP-2 --json | jq -e '.data.applied.position == "3360x0" and (.data.applied.moved == [{"name":"HDMI-A-1","position":"5280x0"}])' >/dev/null || fail 'arrange pushes the screen it covers out of the way'
+jq -e '.monitors["HDMI-A-1"].position == "5280x0"' "$tmp/cfg/bxrig/display.json" >/dev/null || fail 'the pushed position is remembered'
+MONS="$tmp/three.json" hypr "$binary" display arrange HDMI-A-1 right-of DP-2 --json | jq -e '.data.applied.moved == []' >/dev/null || fail 'nothing to push when nothing is covered'
 [[ "$(code "$binary" display arrange DP-2 beside eDP-1)" == 2 && "$(code "$binary" display arrange DP-2 above DP-2)" == 2 && "$(code "$binary" display arrange DP-2 above HDMI-9)" == 4 ]] || fail 'arrange: bad side or itself 2, unknown screen 4'
 
 # ---- revert: back to what was saved before the last change, and forward again ----

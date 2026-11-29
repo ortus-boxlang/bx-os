@@ -380,8 +380,57 @@ class Display {
 		else y = other.y + other.logical.height;
 		var s = readState();
 		entry( s, me.name ).position = x & "x" & y;
+		var pushed = clearOverlaps( s, monitors(), me, x, y, side );
 		if ( !arguments.dry ) writeState( s );
-		return result( "arrange", me.name & " " & side & " " & other.name, { position: x & "x" & y, desktop: applyAll( s, arguments.dry ) }, [], arguments.asJson, arguments.dry );
+		return result( "arrange", me.name & " " & side & " " & other.name, { position: x & "x" & y, moved: pushed, desktop: applyAll( s, arguments.dry ) }, [], arguments.asJson, arguments.dry );
+	}
+
+	/**
+	 * Moves the screens that the placed screen now covers out of its way, in the direction of the move, and repeats for the ones they cover in turn.
+	 * Writes the new positions into the saved state.
+	 *
+	 * @s The saved state (changed).
+	 * @ms All monitors as read.
+	 * @me The screen that was placed.
+	 * @x Its new x.
+	 * @y Its new y.
+	 * @side right-of, left-of, above or below.
+	 *
+	 * @return The screens that were moved: [ { name, position } ].
+	 */
+	private array function clearOverlaps( s, ms, me, x, y, side ) {
+		var boxes = [];
+		for ( var m in arguments.ms ) {
+			if ( m.disabled ) continue;
+			var mine = m.name == arguments.me.name;
+			boxes.append( { name: m.name, x: mine ? arguments.x : m.x, y: mine ? arguments.y : m.y, w: m.logical.width, h: m.logical.height, moved: false } );
+		}
+		var queue = [ arguments.me.name ];
+		var guard = 0;
+		while ( queue.len() && guard < 50 ) {
+			guard++;
+			var from = queue[ 1 ];
+			queue.deleteAt( 1 );
+			var a = {};
+			for ( var b in boxes ) if ( b.name == from ) a = b;
+			for ( var c in boxes ) {
+				if ( c.name == a.name || c.name == arguments.me.name ) continue;
+				if ( !( c.x < a.x + a.w && a.x < c.x + c.w && c.y < a.y + a.h && a.y < c.y + c.h ) ) continue;
+				if ( arguments.side == "right-of" ) c.x = a.x + a.w;
+				else if ( arguments.side == "left-of" ) c.x = a.x - c.w;
+				else if ( arguments.side == "above" ) c.y = a.y - c.h;
+				else c.y = a.y + a.h;
+				c.moved = true;
+				queue.append( c.name );
+			}
+		}
+		var out = [];
+		for ( var b in boxes ) {
+			if ( !b.moved ) continue;
+			entry( arguments.s, b.name ).position = b.x & "x" & b.y;
+			out.append( { name: b.name, position: b.x & "x" & b.y } );
+		}
+		return out;
 	}
 
 	/**
