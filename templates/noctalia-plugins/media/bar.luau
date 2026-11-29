@@ -21,7 +21,7 @@ end
 local function draw()
 	local container = barWidget.isVertical() and ui.column or ui.row
 	if data.state == "none" then
-		barWidget.render(ui.glyph({ name = "music", size = 16, color = "on_surface_variant" }))
+		barWidget.render(ui.glyph({ name = "music", size = 16 }))
 		barWidget.setTooltip("Media player: nothing is playing")
 		return
 	end
@@ -29,7 +29,7 @@ local function draw()
 	if data.artist ~= "" then
 		label = label .. " - " .. data.artist
 	end
-	local kids = { ui.glyph({ name = data.state == "playing" and "music" or "player-pause", size = 16, color = data.muted and "on_surface_variant" or "primary" }) }
+	local kids = { ui.glyph({ name = data.state == "playing" and "music" or "player-pause", size = 16, color = data.state == "playing" and not data.muted and "primary" or nil }) }
 	if not barWidget.isVertical() then
 		table.insert(kids, ui.label({ text = short(label), fontSize = 12, maxLines = 1 }))
 	end

@@ -12,7 +12,7 @@ See what is playing and control it without leaving what you are doing. The bar s
 
 ## The bar and the mini player
 
-The center of the bar shows a note and the title, "Lofi Beats to Study To - Chillhop". It shows only a dim note when nothing plays. **Click** it, or press `Super+Ctrl+M`, to open the mini player. **Scroll** over it to change the volume by 5.
+The center of the bar shows a note and the title (the note is green only while something plays), "Lofi Beats to Study To - Chillhop". It shows only a dim note when nothing plays. **Click** it, or press `Super+Ctrl+M`, to open the mini player. **Scroll** over it to change the volume by 5.
 
 ![The media widget on the bar](../assets/screenshots/media-bar.webp)
 
