@@ -38,13 +38,17 @@ def pump(t):
                 if not d: return
                 buf += d
             except OSError: return
+import re
+def plain(): return re.sub(rb'\x1b\[[0-9;?]*[A-Za-z]|\x1b[()][0-9A-B]|\x1b[=>]', b'', buf)
 pump(1.8)   # (the screen animates all the time, so waiting for it to go quiet would never end)
 for k in keys.split(b'|'):
+    if k.startswith(b'WAITFOR'):   # wait (up to 2 min) until the screen has drawn this text: a slow runner must not decide when a key is sent
+        stop = time.time() + 120
+        while time.time() < stop and k[7:] not in plain(): pump(0.2)
+        continue
     if k.startswith(b'WAIT'): pump(float(k[4:])); continue
     os.write(fd, k); pump(0.4)
 pump(0.5)
-import re
-def plain(): return re.sub(rb'\x1b\[[0-9;?]*[A-Za-z]|\x1b[()][0-9A-B]|\x1b[=>]', b'', buf)
 rc = None
 for i in range(400):   # up to ~80 s: a loaded CI runner can take long to finish the plan
     p, status = os.waitpid(pid, os.WNOHANG)
@@ -62,7 +66,7 @@ PY
 }
 export T="$tmp"
 # the plan runs on the screen; at the end Enter leaves. One step fails, so the exit code is 7 (some done, some failed).
-rc=0; screen "$tmp/s1.out" 'WAIT0.3|v|WAIT1.0|v' 4 || rc=$?
+rc=0; screen "$tmp/s1.out" 'WAITFORInstalling|WAIT0.5|v|WAIT1.0|v' 4 || rc=$?
 [[ "$rc" == 7 ]] || fail "the screen run exits 7 (some failed), got $rc"
 grep -q 'Summary' "$tmp/s1.out" || fail 'the end of the run says Summary'
 grep -q 'of 3' "$tmp/s1.out" || fail 'the apps step shows its own progress (n of 3)'
