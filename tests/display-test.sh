@@ -3,8 +3,8 @@
 . "$(dirname "$0")/lib/harness.sh"
 mkdir -p "$tmp/bin" "$tmp/home"; export LOG="$tmp/log"; : > "$LOG"
 cat > "$tmp/mons.json" <<'J'
-[{"name":"eDP-1","description":"Laptop","width":2880,"height":1800,"refreshRate":120.0,"x":0,"y":0,"scale":1.5,"transform":0,"focused":true,"disabled":false},
- {"name":"DP-2","description":"Dell","width":2560,"height":1440,"refreshRate":59.95,"x":1920,"y":0,"scale":1.0,"transform":1,"focused":false,"disabled":false}]
+[{"name":"eDP-1","description":"Laptop","width":2880,"height":1800,"refreshRate":120.0,"x":0,"y":0,"scale":1.5,"transform":0,"focused":true,"disabled":false,"availableModes":["2880x1800@120.00Hz","2880x1800@60.00Hz","1920x1200@120.00Hz"]},
+ {"name":"DP-2","description":"Dell","width":2560,"height":1440,"refreshRate":59.95,"x":1920,"y":0,"scale":1.0,"transform":1,"focused":false,"disabled":false,"availableModes":["2560x1440@59.95Hz","1920x1080@60.00Hz","1920x1080@59.94Hz"]}]
 J
 cat > "$tmp/bin/hyprctl" <<'F'
 #!/usr/bin/env bash
@@ -12,9 +12,11 @@ echo "hyprctl $*" >> "$LOG"
 [[ "$1" == monitors ]] && cat "$MONS"
 exit 0
 F
-for t in kscreen-doctor brightnessctl noctalia; do printf '#!/usr/bin/env bash\necho "%s $*" >> "$LOG"\n' "$t" > "$tmp/bin/$t"; done
+printf '#!/usr/bin/env bash\necho "kscreen-doctor $*" >> "$LOG"\n[[ "$1" == -j ]] && cat "${KSC:-/dev/null}"\nexit 0\n' > "$tmp/bin/kscreen-doctor"
+printf '#!/usr/bin/env bash\necho "brightnessctl $*" >> "$LOG"\n[[ "$1" == -m ]] && cat "${BRI:-/dev/null}"\nexit 0\n' > "$tmp/bin/brightnessctl"
+printf '#!/usr/bin/env bash\necho "noctalia $*" >> "$LOG"\n' > "$tmp/bin/noctalia"
 chmod +x "$tmp/bin"/*
-run() { env HOME="$tmp/home" BXRIG_CONFIG_HOME="$tmp/cfg" PATH="$tmp/bin:$PATH" LOG="$LOG" MONS="${MONS:-$tmp/mons.json}" "$@"; }
+run() { env HOME="$tmp/home" BXRIG_CONFIG_HOME="$tmp/cfg" PATH="$tmp/bin:$PATH" LOG="$LOG" MONS="${MONS:-$tmp/mons.json}" KSC="${KSC:-}" BRI="${BRI:-}" BXRIG_BACKLIGHT_DIR="${BXRIG_BACKLIGHT_DIR:-$tmp/nobacklight}" "$@"; }
 hypr() { run env HYPRLAND_INSTANCE_SIGNATURE=x "$@"; }
 plasma() { run env XDG_CURRENT_DESKTOP=KDE "$@"; }
 code() { set +e; hypr "$@" >/dev/null 2>&1; local c=$?; set -e; echo "$c"; }
@@ -52,6 +54,54 @@ set +e; MONS="$tmp/one.json" hypr "$binary" display laptop off >/dev/null 2>&1; 
 # ---- without Hyprland the file is written and nothing reloads ----
 : > "$LOG"; run "$binary" display scale DP-2 1.25 --json | jq -e '.data.applied.desktop == "written"' >/dev/null || fail 'written without Hyprland'
 ! has 'hyprctl reload' || fail 'reload without Hyprland'
+
+
+# ---- modes, size on the desktop ----
+hypr "$binary" display list --json | jq -e '(.data.monitors[0].logical == {"width":1920,"height":1200}) and (.data.monitors[1].logical == {"width":1440,"height":2560}) and .data.monitors[0].current == "2880x1800@120" and .data.monitors[1].current == "2560x1440@59.95"' >/dev/null || fail "list has the size on the desktop and the current mode: $(hypr "$binary" display list --json | jq -c '.data.monitors | map({logical,current})')"
+hypr "$binary" display modes DP-2 --json | jq -e '(.data.modes | map(.value)) == ["2560x1440@59.95","1920x1080@60","1920x1080@59.94"]' >/dev/null || fail 'modes lists what the screen offers'
+[[ "$(code "$binary" display modes HDMI-9)" == 4 && "$(code "$binary" display modes)" == 2 ]] || fail 'modes: unknown screen 4, no name 2'
+
+# ---- arrange: the position comes from the sizes (DP-2 is turned: 1440 wide, 2560 high on the desktop) ----
+hypr "$binary" display arrange DP-2 right-of eDP-1 --json | jq -e '.data.applied.position == "1920x0"' >/dev/null || fail 'right of the laptop is at its width'
+hypr "$binary" display arrange DP-2 left-of eDP-1 --json | jq -e '.data.applied.position == "-1440x0"' >/dev/null || fail 'left of the laptop is at minus its own width'
+hypr "$binary" display arrange DP-2 above eDP-1 --json | jq -e '.data.applied.position == "0x-2560"' >/dev/null || fail 'above is at minus its own height'
+hypr "$binary" display arrange DP-2 below eDP-1 --json | jq -e '.data.applied.position == "0x1200"' >/dev/null || fail 'below is at the laptop height'
+monhas 'position = "0x1200"' || fail 'arrange writes the position'
+[[ "$(code "$binary" display arrange DP-2 beside eDP-1)" == 2 && "$(code "$binary" display arrange DP-2 above DP-2)" == 2 && "$(code "$binary" display arrange DP-2 above HDMI-9)" == 4 ]] || fail 'arrange: bad side or itself 2, unknown screen 4'
+
+# ---- revert: back to what was saved before the last change, and forward again ----
+hypr "$binary" display reset >/dev/null; hypr "$binary" display arrange DP-2 right-of eDP-1 >/dev/null; hypr "$binary" display arrange DP-2 below eDP-1 >/dev/null
+jq -e '.monitors["DP-2"].position == "0x1200"' "$tmp/cfg/bxrig/display.json" >/dev/null || fail 'below saved'
+hypr "$binary" display revert >/dev/null; jq -e '.monitors["DP-2"].position == "1920x0"' "$tmp/cfg/bxrig/display.json" >/dev/null || fail 'revert goes back one change'
+hypr "$binary" display revert >/dev/null; jq -e '.monitors["DP-2"].position == "0x1200"' "$tmp/cfg/bxrig/display.json" >/dev/null || fail 'revert again goes forward'
+rm -f "$tmp/cfg/bxrig/display-prev.json"; [[ "$(code "$binary" display revert)" == 4 ]] || fail 'nothing to revert is exit 4'
+
+# ---- layout: laptop only, extend, mirror, external only ----
+hypr "$binary" display reset >/dev/null
+hypr "$binary" display layout laptop >/dev/null; monhas 'output = "DP-2", disabled = true' && ! monhas 'output = "eDP-1", disabled' || fail "laptop only turns the monitors off: $(cat "$mon")"
+hypr "$binary" display layout external >/dev/null; monhas 'output = "eDP-1", disabled = true' && ! monhas 'output = "DP-2", disabled' || fail "external only turns the laptop off: $(cat "$mon")"
+jq -e '.laptop == "off"' "$tmp/cfg/bxrig/display.json" >/dev/null || fail 'external only remembers the laptop is off'
+hypr "$binary" display layout extend >/dev/null; ! monhas 'disabled' && ! monhas 'mirror =' || fail "extend turns everything on: $(cat "$mon")"
+hypr "$binary" display layout mirror >/dev/null; monhas 'mirror = "eDP-1"' || fail 'mirror layout'
+hypr "$binary" display layout extend >/dev/null; ! monhas 'mirror =' || fail 'extend ends the mirror'
+[[ "$(code "$binary" display layout sideways)" == 2 ]] || fail 'a bad layout is exit 2'
+set +e; MONS="$tmp/one.json" hypr "$binary" display layout extend >/dev/null 2>&1; c1=$?; MONS="$tmp/one.json" hypr "$binary" display layout laptop >/dev/null 2>&1; c2=$?; set -e
+[[ $c1 == 4 && $c2 == 0 ]] || fail "with one screen extend is exit 4 ($c1) and laptop only is fine ($c2)"
+
+# ---- Plasma reads kscreen-doctor -j ----
+cat > "$tmp/ksc.json" <<'J'
+{"outputs":[{"name":"eDP-1","enabled":true,"priority":1,"scale":2.0,"rotation":1,"pos":{"x":0,"y":0},"currentModeId":"a","modes":[{"id":"a","size":{"width":2560,"height":1600},"refreshRate":120.0},{"id":"b","size":{"width":1920,"height":1200},"refreshRate":60.0}]},
+ {"name":"HDMI-A-1","enabled":true,"priority":2,"scale":1.0,"rotation":8,"pos":{"x":1280,"y":0},"currentModeId":"c","modes":[{"id":"c","size":{"width":1920,"height":1080},"refreshRate":59.94}]}]}
+J
+KSC="$tmp/ksc.json" plasma "$binary" display list --json | jq -e '(.data.monitors | length == 2) and (.data.monitors[0].logical == {"width":1280,"height":800}) and (.data.monitors[1].rotation == 270) and (.data.monitors[1].current == "1920x1080@59.94") and .data.monitors[0].internal' >/dev/null || fail "plasma list: $(KSC="$tmp/ksc.json" plasma "$binary" display list --json | head -c 400)"
+KSC="$tmp/ksc.json" plasma "$binary" display arrange HDMI-A-1 right-of eDP-1 --json | jq -e '.data.applied.position == "1280x0"' >/dev/null || fail 'plasma arrange'
+
+# ---- brightness: read the level ----
+mkdir -p "$tmp/bl/intel_backlight"; echo 12000 > "$tmp/bl/intel_backlight/brightness"; echo 24000 > "$tmp/bl/intel_backlight/max_brightness"
+BXRIG_BACKLIGHT_DIR="$tmp/bl" run "$binary" display brightness --json | jq -e '.data.percent == 50 and .data.via == "sysfs" and .data.device == "intel_backlight"' >/dev/null || fail 'brightness reads sysfs'
+printf 'intel_backlight,backlight,6000,25%%,24000\nplatform::kbd,leds,1,100%%,1\n' > "$tmp/bri.txt"
+BRI="$tmp/bri.txt" run "$binary" display brightness --json | jq -e '.data.percent == 25 and .data.via == "brightnessctl"' >/dev/null || fail 'brightness reads brightnessctl -m (a backlight, not a keyboard light)'
+[[ "$(code "$binary" display brightness)" == 4 ]] || fail 'no backlight is exit 4'
 
 # ---- Plasma: kscreen-doctor, no file ----
 rm -f "$mon"; : > "$LOG"
