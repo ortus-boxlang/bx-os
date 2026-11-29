@@ -1,6 +1,8 @@
 // The text of the VPN apps, read once (pure, no I/O): the parsers that catalog/vpn-providers.json names. Everything else about a provider is data.
 //   status( parser, text, exitCode )  { state, location, detail }   state: connected | connecting | disconnected | login | unavailable | unknown
 //   locations( parser, text )         [ { value, label } ]          value is what the connect command takes, label what people read
+// onoff( text, match )               "on", "off" or "" (unknown): a switch printed as enabled/disabled (settings of NordVPN, Mullvad)
+//   tailscaleMachines( text )          the machines of `tailscale status --json`: this one first, then the online ones, then by name
 // Parsers: nordvpn, nordlayer, tailscale, mullvad (status and locations), words (locations only). The wording of each tool's output is not
 // guaranteed by the vendors: an unknown line gives "unknown" or no entry, never an error.
 class VpnParsers {
@@ -209,6 +211,74 @@ class VpnParsers {
 			if ( listFindNoCase( "gateways,gateway,id,name,available,id:", id ) ) continue;
 			out.append( { value: id, label: len( rest ) ? rest & " (" & id & ")" : id } );
 		}
+		return out;
+	}
+
+	// ---- a switch printed as a word ----
+	/**
+	 * Reads one on/off switch from the text a vendor tool prints.
+	 *
+	 * With a match the first line that starts with it counts ("Kill Switch: disabled"; spaces and dashes in the label are ignored, any case);
+	 * without one the first non-empty line counts ("Block traffic when the VPN is disconnected: off").
+	 *
+	 * @param text The output of the get command.
+	 * @param match The label at the start of the line, or "" to read the first line.
+	 *
+	 * @return "on", "off", or "" when no line or no word says (the switch is then not supported by this version of the tool).
+	 */
+	function onoff( text, match = "" ) {
+		var want = reReplace( lcase( arguments.match ), "[^a-z0-9]", "", "all" );
+		var line = "";
+		for ( var l in lines( arguments.text ) ) {
+			var t = trim( reReplace( l, "[^[:print:]]", "", "all" ) );
+			if ( !len( t ) ) continue;
+			if ( len( want ) ) {
+				var head = listFirst( t, ":" );
+				if ( compare( reReplace( lcase( head ), "[^a-z0-9]", "", "all" ), want ) != 0 ) continue;
+				line = trim( mid( t, len( head ) + 2, len( t ) ) );
+			} else line = t;
+			break;
+		}
+		var low = lcase( line );
+		var last = len( low ) ? lcase( listLast( reReplace( low, "[^a-z]+", " ", "all" ), " " ) ) : "";
+		if ( listFind( "on,enabled,yes,true,block", last ) ) return "on";
+		if ( listFind( "off,disabled,no,false,allow", last ) ) return "off";
+		return "";
+	}
+
+	// ---- Tailscale machines ----
+	/**
+	 * The machines of a tailnet from `tailscale status --json`.
+	 *
+	 * @param text The JSON text.
+	 *
+	 * @return An array of { name, dns, ip, os, online, self, exit_node (in use now), exit_node_option (offers to be one), can_send }, this machine first,
+	 *         then online machines, then by name. [] when the text is not the status JSON.
+	 */
+	function tailscaleMachines( text ) {
+		var j = {};
+		try { j = jsonDeserialize( arguments.text ); } catch ( any e ) { j = {}; }
+		var out = [];
+		if ( !isStruct( j ) ) return out;
+		var all = [];
+		if ( structKeyExists( j, "Self" ) && isStruct( j.Self ) ) all.append( { peer: j.Self, self: true } );
+		if ( structKeyExists( j, "Peer" ) && isStruct( j.Peer ) ) for ( var k in j.Peer ) if ( isStruct( j.Peer[ k ] ) ) all.append( { peer: j.Peer[ k ], self: false } );
+		for ( var e in all ) {
+			var p = e.peer;
+			var name = peerName( p );
+			if ( !len( name ) ) continue;
+			var ips = structKeyExists( p, "TailscaleIPs" ) && isArray( p.TailscaleIPs ) ? p.TailscaleIPs : [];
+			var ip = "";
+			for ( var a in ips ) if ( !find( ":", a ) ) { ip = a; break; }
+			if ( !len( ip ) && ips.len() ) ip = ips[ 1 ];
+			var online = e.self || ( structKeyExists( p, "Online" ) && isBoolean( p.Online ) && p.Online );
+			out.append( { name: name, dns: structKeyExists( p, "DNSName" ) ? reReplace( p.DNSName & "", "\.$", "" ) : "", ip: ip, os: structKeyExists( p, "OS" ) ? p.OS & "" : "", online: online, self: e.self, exit_node: flag( p, "ExitNode" ), exit_node_option: flag( p, "ExitNodeOption" ), can_send: !e.self && online } );
+		}
+		arraySort( out, function( a, b ) {
+			if ( a.self != b.self ) return a.self ? -1 : 1;
+			if ( a.online != b.online ) return a.online ? -1 : 1;
+			return compareNoCase( a.name, b.name );
+		} );
 		return out;
 	}
 }

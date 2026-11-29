@@ -43,6 +43,16 @@ g = vp.locations( "nordlayer", "ID  NAME" & nl & "eu-office  Europe Office" & nl
 testkit.check( "nordlayer gateways: first word is the id, header and rules skipped", g.len() == 2 && g[ 1 ].value == "eu-office" && g[ 1 ].label == "Europe Office (eu-office)" && g[ 2 ].value == "us-east" );
 testkit.check( "an unknown parser gives unknown, not an error", vp.status( "nope", "x", 0 ).state == "unknown" && vp.locations( "nope", "x" ).len() == 0 );
 
+// ---- switches (settings) and Tailscale machines ----
+testkit.check( "onoff: a labelled line, any case, spaces and dashes ignored", vp.onoff( "Kill Switch: disabled" & nl & "Auto-connect: enabled", "kill switch" ) == "off" && vp.onoff( "Kill Switch: disabled" & nl & "Auto-connect: enabled", "autoconnect" ) == "on" );
+testkit.check( "onoff: a label is matched whole (Firewall is not Firewall Mark)", vp.onoff( "Firewall Mark: 0xe1f1" & nl & "Firewall: enabled", "Firewall" ) == "on" && vp.onoff( "Firewall Mark: 0xe1f1", "Firewall" ) == "" );
+testkit.check( "onoff: no label reads the first line; no word says unknown", vp.onoff( "Block traffic when the VPN is disconnected: off" ) == "off" && vp.onoff( "Autoconnect: on" ) == "on" && vp.onoff( "" ) == "" && vp.onoff( "Kill Switch: ???", "Kill Switch" ) == "" );
+tsFull = '{"BackendState":"Running","Self":{"HostName":"mine","DNSName":"mine.tail1.ts.net.","TailscaleIPs":["100.64.0.1","fd7a::1"],"OS":"linux","Online":true},"Peer":{"nodekey:a":{"HostName":"home","DNSName":"home.tail1.ts.net.","TailscaleIPs":["fd7a::2","100.64.0.2"],"OS":"linux","ExitNodeOption":true,"ExitNode":true,"Online":true},"nodekey:b":{"HostName":"zed","TailscaleIPs":["100.64.0.3"],"OS":"android","Online":false},"nodekey:c":{"HostName":"laptop","TailscaleIPs":["100.64.0.4"],"OS":"macOS","Online":true}}}';
+tm = vp.tailscaleMachines( tsFull );
+testkit.check( "machines: this one first, online next, then by name, offline last", tm.len() == 4 && tm[ 1 ].self && tm[ 2 ].name == "home" && tm[ 3 ].name == "laptop" && tm[ 4 ].name == "zed" );
+testkit.check( "machines: the IPv4 address is shown, the dot ending the DNS name is dropped, send only to others that are online", tm[ 2 ].ip == "100.64.0.2" && tm[ 2 ].dns == "home.tail1.ts.net" && tm[ 1 ].can_send == false && tm[ 3 ].can_send && !tm[ 4 ].can_send );
+testkit.check( "machines: exit node in use and option are read; not JSON gives none", tm[ 2 ].exit_node && tm[ 2 ].exit_node_option && !tm[ 3 ].exit_node_option && vp.tailscaleMachines( "no daemon" ).len() == 0 );
+
 // ---- adapters ----
 calls = [];
 answers = {};
@@ -119,5 +129,33 @@ testkit.check( "disconnect of something that is off is a no-op", ( function() { 
 testkit.check( "locations: tailscale has reserved entries; a profile has none (exit 0)", vpn.locations( "tailscale", true ) == 0 && vpn.locations( "nm:Work VPN", true ) == 0 && vpn.locations( "nonesuch", true ) == 2 );
 testkit.check( "run: an unknown verb and a bad set are exit 2", vpn.run( [ "frobnicate" ], {}, true ) == 2 && vpn.run( [ "set", "colour=red" ], { yes: true }, true ) == 2 && vpn.run( [ "set", "allow_several=maybe" ], { yes: true }, true ) == 2 && vpn.run( [ "set" ], {}, true ) == 2 );
 testkit.check( "set without --yes is a plan (exit 2) and with --dry-run exit 0", vpn.run( [ "set", "allow_several=true" ], {}, true ) == 2 && vpn.run( [ "set", "allow_several=true" ], { yes: true, "dry-run": true }, true ) == 0 );
+
+// ---- the commands: settings, setting, tailscale ----
+vpnS = setup( "nordvpn tailscale mullvad", {
+		"nordvpn settings": { code: 0, out: "Technology: NORDLYNX" & nl & "Kill Switch: disabled" & nl & "Auto-connect: enabled" & nl & "LAN Discovery: disabled" & nl },
+		"mullvad lockdown-mode get": { code: 0, out: "Block traffic when the VPN is disconnected: off" & nl },
+		"mullvad auto-connect get": { code: 1, out: "error" },
+		"tailscale status --json": { code: 0, out: tsFull }
+	} );
+testkit.check( "settings: only the switches the app reports (NordVPN here has no firewall line)", vpnS.extras().settings( "nordvpn", true ) == 0 && vpnS.extras().read( vpnS.adapters().find( "nordvpn" ) ).len() == 3 );
+mr = vpnS.extras().read( vpnS.adapters().find( "mullvad" ) );
+testkit.check( "settings: a get that fails or has no word is left out", mr.len() == 1 && mr[ 1 ].key == "lockdown-mode" && !mr[ 1 ].value );
+testkit.check( "settings of an app that has none, or is not installed, or is unknown", vpnS.extras().settings( "tailscale", true ) == 0 && vpnS.extras().settings( "nordlayer", true ) == 4 && vpnS.extras().settings( "nonesuch", true ) == 2 && vpnS.extras().settings( "", true ) == 2 );
+calls = [];
+testkit.check( "setting runs the app's own command with on/off", vpnS.run( [ "setting", "nordvpn", "killswitch", "on" ], {}, true ) == 0 && ran( "nordvpn set killswitch on" ) );
+calls = [];
+testkit.check( "setting --dry-run runs nothing", vpnS.run( [ "setting", "mullvad", "lockdown-mode", "off" ], { "dry-run": true }, true ) == 0 && !ran( "mullvad lockdown-mode set off" ) );
+testkit.check( "setting: an unknown key or value is exit 2", vpnS.run( [ "setting", "nordvpn", "nonesuch", "on" ], {}, true ) == 2 && vpnS.run( [ "setting", "nordvpn", "killswitch", "maybe" ], {}, true ) == 2 );
+testkit.check( "tailscale machines and exit-node list", vpnS.run( [ "tailscale", "machines" ], {}, true ) == 0 && vpnS.run( [ "tailscale", "exit-node" ], {}, true ) == 0 );
+calls = [];
+testkit.check( "exit-node NAME sets it, none clears it", vpnS.run( [ "tailscale", "exit-node", "home" ], {}, true ) == 0 && ran( "tailscale set --exit-node=home" ) && vpnS.run( [ "tailscale", "exit-node", "none" ], {}, true ) == 0 && ran( "tailscale set --exit-node=" ) );
+testkit.check( "exit-node: a machine that is no exit node is exit 2", vpnS.run( [ "tailscale", "exit-node", "laptop" ], {}, true ) == 2 );
+tmp2 = testkit.tmp();
+testkit.text( tmp2 & "/a.txt", "x" );
+calls = [];
+testkit.check( "send runs tailscale file cp with the file and machine:", vpnS.run( [ "tailscale", "send", tmp2 & "/a.txt" ], { to: "laptop" }, true ) == 0 && ran( "tailscale file cp " & tmp2 & "/a.txt laptop:" ) );
+testkit.check( "send: no --to, an unknown or own machine, a missing file are exit 2; an offline machine is exit 4", vpnS.run( [ "tailscale", "send", tmp2 & "/a.txt" ], {}, true ) == 2 && vpnS.run( [ "tailscale", "send", tmp2 & "/a.txt" ], { to: "nobody" }, true ) == 2 && vpnS.run( [ "tailscale", "send", tmp2 & "/a.txt" ], { to: "mine" }, true ) == 2 && vpnS.run( [ "tailscale", "send", tmp2 & "/missing" ], { to: "laptop" }, true ) == 2 && vpnS.run( [ "tailscale", "send", tmp2 & "/a.txt" ], { to: "zed" }, true ) == 4 );
+vpnN = setup( "nordvpn", {} );
+testkit.check( "tailscale verbs without Tailscale are exit 4; a bad verb is exit 2", vpnN.run( [ "tailscale", "machines" ], {}, true ) == 4 && vpnS.run( [ "tailscale", "frobnicate" ], {}, true ) == 2 );
 
 testkit.done( "vpn tests passed" );

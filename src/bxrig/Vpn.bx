@@ -4,6 +4,8 @@
 //   vpn connect NAME [--location=PLACE]    connect; the VPN that is connected now is disconnected first unless allow_several is on
 //   vpn disconnect [NAME]                  disconnect NAME, or everything that is connected
 //   vpn locations NAME [--json]            the places NAME can connect to (countries, exit nodes, gateways)
+//   vpn settings NAME [--json]             the switches of an app (kill switch, auto-connect) with their state; vpn setting NAME KEY on|off changes one
+//   vpn tailscale machines | exit-node [NAME|none] | send FILE... --to=MACHINE   the tailnet (see VpnExtras)
 //   vpn set allow_several=true|false --yes whether several VPNs may be connected at once (default false), saved in ~/.config/bxrig/vpn.json
 //   vpn nordvpn setup [--yes]              the steps NordVPN needs after its package is installed (below)
 // NAME is a provider id from `vpn list` (nordvpn, nordlayer, tailscale, mullvad) or a profile as it is listed there (nm:Home WireGuard).
@@ -25,10 +27,17 @@ class Vpn {
 		variables.proc = variables.inst.proc();
 		variables.adapters = new bxrig.VpnAdapters( arguments.runner, variables.environ.config( "vpn-providers.json" ) );
 		variables.out = new bxrig.util.Out( variables.cli, "vpn" );
+		variables.extras = new bxrig.VpnExtras( variables.adapters, variables.out, variables.proc );
 		return this;
 	}
 
 	// ---- settings (~/.config/bxrig/vpn.json, through the config service) ----
+	/** The VpnExtras helper (switches and Tailscale). @return The VpnExtras. */
+	function extras() { return variables.extras; }
+
+	/** The VpnAdapters this command reads its providers from. @return The VpnAdapters. */
+	function adapters() { return variables.adapters; }
+
 	function settingsFile() { return variables.environ.config( "vpn.json" ); }
 
 	function toBool( v ) {
@@ -258,6 +267,10 @@ class Vpn {
 		var yes = structKeyExists( arguments.options, "yes" );
 		var dry = structKeyExists( arguments.options, "dry-run" );
 		var location = structKeyExists( arguments.options, "location" ) ? arguments.options.location & "" : "";
+		var to = structKeyExists( arguments.options, "to" ) ? arguments.options.to & "" : "";
+		if ( compare( verb, "settings" ) == 0 && rest.len() == 1 ) return variables.extras.settings( rest[ 1 ], arguments.asJson );
+		if ( compare( verb, "setting" ) == 0 && rest.len() == 3 ) return variables.extras.setting( rest[ 1 ], rest[ 2 ], rest[ 3 ], dry, arguments.asJson );
+		if ( compare( verb, "tailscale" ) == 0 ) return variables.extras.tailscale( rest, to, dry, arguments.asJson );
 		if ( compare( verb, "nordvpn" ) == 0 && rest.len() == 1 && compare( rest[ 1 ], "setup" ) == 0 ) return nordvpn( yes, arguments.asJson );
 		if ( compare( verb, "list" ) == 0 && !rest.len() ) return list( arguments.asJson );
 		if ( compare( verb, "status" ) == 0 && rest.len() <= 1 ) return status( rest.len() ? rest[ 1 ] : "", arguments.asJson );

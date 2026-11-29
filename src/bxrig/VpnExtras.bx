@@ -1,0 +1,244 @@
+/**
+ * The parts of `bxrig vpn` that go beyond connect and disconnect: the switches of a VPN app (kill switch, auto-connect) and the Tailscale machine list,
+ * exit node and file sending. Vpn builds one and passes its adapters, output and process runner.
+ *
+ *   vpn settings NAME [--json]                    the switches this version of the app has, with their state
+ *   vpn setting NAME KEY on|off [--dry-run]       change one switch at once
+ *   vpn tailscale machines [--json]               the machines of the tailnet
+ *   vpn tailscale exit-node [NAME|none] [--json]  list the exit nodes, or pick one (none clears it)
+ *   vpn tailscale send FILE... --to=MACHINE       send files to a machine (Taildrop)
+ *
+ * The switches are data (the `settings` of catalog/vpn-providers.json). A switch is listed only when the app's own get command says on or off,
+ * so a version that dropped it simply does not show it. Exit: 0 done, 2 bad usage, 4 the app is not installed, 6 a command failed.
+ */
+class VpnExtras {
+	/**
+	 * Builds the helper.
+	 *
+	 * @param adapters The VpnAdapters the Vpn class reads its providers from.
+	 * @param out The Out bound to the vpn command.
+	 * @param proc The Proc that runs the programs.
+	 */
+	function init( adapters, out, proc ) {
+		variables.adapters = arguments.adapters;
+		variables.out = arguments.out;
+		variables.proc = arguments.proc;
+		variables.parsers = new bxrig.VpnParsers();
+		return this;
+	}
+
+	/**
+	 * The switches a provider has, as the data file lists them (a provider without the key has none).
+	 *
+	 * @param spec The provider spec.
+	 *
+	 * @return An array of switch specs ({ key, label, hint, get, set }).
+	 */
+	function specs( spec ) {
+		return variables.adapters.hasKey( arguments.spec, "settings" ) ? arguments.spec.settings : [];
+	}
+
+	/**
+	 * Reads the state of every switch of a provider; a switch whose get command does not say on or off is left out.
+	 *
+	 * @param spec The provider spec.
+	 *
+	 * @return An array of { key, label, hint, value (true when on) }.
+	 */
+	function read( spec ) {
+		var out = [];
+		var seen = {};
+		for ( var sw in specs( arguments.spec ) ) {
+			var cmd = sw.get.argv.toList( " " );
+			if ( !structKeyExists( seen, cmd ) ) {
+				var r = variables.proc.exec( sw.get.argv, 8 );
+				seen[ cmd ] = r.exitCode == 0 ? r.output : "";
+			}
+			var word = variables.parsers.onoff( seen[ cmd ], structKeyExists( sw.get, "match" ) ? sw.get.match : "" );
+			if ( !len( word ) ) continue;
+			out.append( { key: sw.key, label: sw.label, hint: structKeyExists( sw, "hint" ) ? sw.hint : "", value: compare( word, "on" ) == 0 } );
+		}
+		return out;
+	}
+
+	/**
+	 * A provider that is known and installed, or the reason it is not.
+	 *
+	 * @param name A provider id.
+	 * @param asJson Whether to answer as JSON.
+	 *
+	 * @return A struct { spec, code } where code is -1 when the spec is usable, else the exit code already printed.
+	 */
+	function provider( name, asJson ) {
+		var spec = variables.adapters.find( arguments.name );
+		if ( !structCount( spec ) ) return { spec: {}, code: variables.out.usage( "unknown VPN app: " & arguments.name & " (bxrig vpn list shows the names)", arguments.asJson ) };
+		if ( !variables.adapters.installed( spec ) ) return { spec: spec, code: variables.out.precondition( spec.name & " is not installed (bxrig install " & ( variables.adapters.hasKey( spec, "install" ) ? spec.install : spec.id ) & ")", arguments.asJson ) };
+		return { spec: spec, code: -1 };
+	}
+
+	/**
+	 * `vpn settings NAME`: the switches of the app and their state.
+	 *
+	 * @param name The provider id.
+	 * @param asJson Whether to answer as JSON.
+	 *
+	 * @return The exit code.
+	 */
+	function settings( name, asJson ) {
+		var o = variables.out.sub( "vpn settings" );
+		if ( !len( arguments.name ) ) return o.usage( "usage: bxrig vpn settings NAME", arguments.asJson );
+		var p = provider( arguments.name, arguments.asJson );
+		if ( p.code != -1 ) return p.code;
+		var list = read( p.spec );
+		var lines = [];
+		if ( !list.len() ) lines.append( p.spec.name & " has no switches that this version reports." );
+		for ( var s in list ) lines.append( "  " & new bxrig.util.Text().pad( s.key, 16 ) & " " & new bxrig.util.Text().pad( s.label, 18 ) & " " & ( s.value ? "on" : "off" ) );
+		return o.say( "ok", { provider: p.spec.id, settings: list }, arguments.asJson, lines );
+	}
+
+	/**
+	 * `vpn setting NAME KEY on|off`: changes one switch at once (a dry run shows the command only).
+	 *
+	 * @param name The provider id.
+	 * @param key The switch key from `vpn settings`.
+	 * @param value on or off (also true, false, yes, no).
+	 * @param dry Whether to only show the command.
+	 * @param asJson Whether to answer as JSON.
+	 *
+	 * @return The exit code.
+	 */
+	function setting( name, key, value, dry, asJson ) {
+		var o = variables.out.sub( "vpn setting" );
+		var usage = "usage: bxrig vpn setting NAME KEY on|off";
+		if ( !len( arguments.name ) || !len( arguments.key ) || !listFindNoCase( "on,off,true,false,yes,no", arguments.value ) ) return o.usage( usage, arguments.asJson );
+		var p = provider( arguments.name, arguments.asJson );
+		if ( p.code != -1 ) return p.code;
+		var sw = {};
+		for ( var s in specs( p.spec ) ) if ( compare( s.key, arguments.key ) == 0 ) sw = s;
+		if ( !structCount( sw ) ) return o.usage( p.spec.name & " has no switch " & arguments.key & ". " & usage, arguments.asJson );
+		var on = listFindNoCase( "on,true,yes", arguments.value ) > 0;
+		var cmd = variables.adapters.argv( sw.set, { value: on ? "on" : "off" } );
+		return new bxrig.util.Mutation( o, variables.proc ).run( p.spec.name & ": " & sw.label & " " & ( on ? "on" : "off" ), [ cmd ], true, arguments.dry, arguments.asJson, { provider: p.spec.id, key: sw.key, value: on }, [], 30 );
+	}
+
+	/**
+	 * The machines of the tailnet, or the reason there are none.
+	 *
+	 * @return A struct { ok, machines, text }: ok when the status JSON listed machines, text the raw output (the reason when it did not).
+	 */
+	function machineList() {
+		var r = variables.proc.exec( [ "tailscale", "status", "--json" ], 10 );
+		var list = variables.parsers.tailscaleMachines( r.output );
+		return { ok: list.len() > 0, machines: list, text: trim( r.output ) };
+	}
+
+	/**
+	 * `vpn tailscale ...`: machines, exit-node and send.
+	 *
+	 * @param words What follows `vpn tailscale`.
+	 * @param to The --to value (the machine to send to).
+	 * @param dry Whether to only show the command.
+	 * @param asJson Whether to answer as JSON.
+	 *
+	 * @return The exit code.
+	 */
+	function tailscale( words, to, dry, asJson ) {
+		var o = variables.out.sub( "vpn tailscale" );
+		var verb = arguments.words.len() ? arguments.words[ 1 ] : "";
+		var rest = [];
+		for ( var i = 2; i <= arguments.words.len(); i++ ) rest.append( arguments.words[ i ] );
+		var usage = "usage: bxrig vpn tailscale machines | exit-node [NAME|none] | send FILE... --to=MACHINE";
+		if ( !listFindNoCase( "machines,exit-node,send", verb ) ) return o.usage( usage, arguments.asJson );
+		var p = provider( "tailscale", arguments.asJson );
+		if ( p.code != -1 ) return p.code;
+		var m = machineList();
+		if ( !m.ok ) return o.precondition( "Tailscale is not running or not logged in" & ( len( m.text ) ? ": " & left( replace( m.text, chr( 10 ), " ", "all" ), 80 ) : "" ), arguments.asJson );
+		if ( compare( verb, "machines" ) == 0 && !rest.len() ) return machines( o, m.machines, arguments.asJson );
+		if ( compare( verb, "exit-node" ) == 0 && rest.len() <= 1 ) return exitNode( o, m.machines, rest.len() ? rest[ 1 ] : "", arguments.dry, arguments.asJson );
+		if ( compare( verb, "send" ) == 0 && rest.len() >= 1 ) return send( o, m.machines, rest, arguments.to, arguments.dry, arguments.asJson );
+		return o.usage( usage, arguments.asJson );
+	}
+
+	/**
+	 * Prints the machines.
+	 *
+	 * @param o The Out.
+	 * @param list The machines from tailscaleMachines.
+	 * @param asJson Whether to answer as JSON.
+	 *
+	 * @return The exit code.
+	 */
+	function machines( o, list, asJson ) {
+		var lines = [];
+		var self = "";
+		var node = "";
+		for ( var x in arguments.list ) {
+			if ( x.self ) self = x.name;
+			if ( x.exit_node ) node = x.name;
+			lines.append( "  " & new bxrig.util.Text().pad( x.name, 22 ) & " " & new bxrig.util.Text().pad( x.ip, 16 ) & " " & new bxrig.util.Text().pad( x.os, 8 ) & " " & ( x.self ? "this machine" : ( x.online ? "online" : "offline" ) ) & ( x.exit_node ? ", exit node in use" : ( x.exit_node_option ? ", can be an exit node" : "" ) ) );
+		}
+		return arguments.o.say( "ok", { self: self, exit_node: node, machines: arguments.list }, arguments.asJson, lines );
+	}
+
+	/**
+	 * Lists the exit nodes, or picks one.
+	 *
+	 * @param o The Out.
+	 * @param list The machines.
+	 * @param pick A machine name, "none" to clear, or "" to list.
+	 * @param dry Whether to only show the command.
+	 * @param asJson Whether to answer as JSON.
+	 *
+	 * @return The exit code.
+	 */
+	function exitNode( o, list, pick, dry, asJson ) {
+		var nodes = [];
+		var current = "";
+		for ( var x in arguments.list ) {
+			if ( x.exit_node ) current = x.name;
+			if ( x.exit_node_option ) nodes.append( x );
+		}
+		if ( !len( arguments.pick ) ) {
+			var lines = [ len( current ) ? "Exit node: " & current : "No exit node in use" ];
+			for ( var n in nodes ) lines.append( "  " & new bxrig.util.Text().pad( n.name, 22 ) & " " & ( n.online ? "online" : "offline" ) );
+			return arguments.o.say( "ok", { current: current, exit_nodes: nodes }, arguments.asJson, lines );
+		}
+		var target = "";
+		if ( compare( lcase( arguments.pick ), "none" ) != 0 ) {
+			for ( var c in nodes ) if ( compareNoCase( c.name, arguments.pick ) == 0 ) target = c;
+			if ( !isStruct( target ) ) return arguments.o.usage( arguments.pick & " is not an exit node (bxrig vpn tailscale exit-node lists them)", arguments.asJson );
+			if ( !target.online ) return arguments.o.precondition( target.name & " is offline", arguments.asJson );
+		}
+		var name = isStruct( target ) ? target.name : "";
+		var cmd = [ "tailscale", "set", "--exit-node=" & name ];
+		return new bxrig.util.Mutation( arguments.o, variables.proc ).run( len( name ) ? "use " & name & " as the exit node" : "stop using an exit node", [ cmd ], true, arguments.dry, arguments.asJson, { exit_node: name }, [], 60 );
+	}
+
+	/**
+	 * Sends files to a machine of the tailnet (Taildrop).
+	 *
+	 * @param o The Out.
+	 * @param list The machines.
+	 * @param files The paths to send.
+	 * @param to The machine name.
+	 * @param dry Whether to only show the command.
+	 * @param asJson Whether to answer as JSON.
+	 *
+	 * @return The exit code.
+	 */
+	function send( o, list, files, to, dry, asJson ) {
+		if ( !len( arguments.to ) ) return arguments.o.usage( "usage: bxrig vpn tailscale send FILE... --to=MACHINE", arguments.asJson );
+		var target = "";
+		for ( var x in arguments.list ) if ( compareNoCase( x.name, arguments.to ) == 0 ) target = x;
+		if ( !isStruct( target ) ) return arguments.o.usage( "unknown machine: " & arguments.to & " (bxrig vpn tailscale machines lists them)", arguments.asJson );
+		if ( target.self ) return arguments.o.usage( "that is this machine", arguments.asJson );
+		if ( !target.online ) return arguments.o.precondition( target.name & " is offline", arguments.asJson );
+		var cmd = [ "tailscale", "file", "cp" ];
+		for ( var f in arguments.files ) {
+			if ( !fileExists( f ) ) return arguments.o.usage( "no such file: " & f, arguments.asJson );
+			cmd.append( left( f, 1 ) == "/" ? f : expandPath( f ) );
+		}
+		cmd.append( target.name & ":" );
+		return new bxrig.util.Mutation( arguments.o, variables.proc ).run( "send " & arguments.files.len() & " file" & ( arguments.files.len() == 1 ? "" : "s" ) & " to " & target.name, [ cmd ], true, arguments.dry, arguments.asJson, { machine: target.name, files: arguments.files }, [], 600 );
+	}
+}
