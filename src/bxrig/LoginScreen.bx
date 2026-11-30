@@ -1,0 +1,117 @@
+// `bxrig login status|enable|disable|sync`: the BxRig login screen (an SDDM theme that follows the active BxRig theme).
+// status    what the machine has: SDDM, the installed sessions, the lockout rule from PAM faillock, and whether the root disk is encrypted.
+// enable    plan: install the theme, make it SDDM's theme, allow the one sync helper through sudo, preselect the BxRig session.
+// disable   plan: put SDDM's theme back and remove what enable added.
+// sync      copy the active theme's colours and wallpaper into the login theme (run by `bxrig theme set`).
+// A step runs only with --yes (plan exit 2, --dry-run exit 0). This file is the API and the plan output; the steps that write arrive with the theme.
+// The lockout line comes from the system (faillock.conf), never from a guess: deny, fail_interval and unlock_time, with the PAM defaults
+// (3 tries, 900 s window, 600 s lock) when the file leaves them out.
+// Test overrides: BXRIG_FAILLOCK_CONF, BXRIG_SDDM_CONF_DIR, BXRIG_LOGIN_THEME_DIR, BXRIG_SESSION_DIRS, BXRIG_SDDM_STATE.
+// Exit: 0 ok, 2 plan without --yes, 4 precondition (root, SDDM missing), 6 a step failed.
+class LoginScreen {
+	function init( cli, runner = "" ) {
+		variables.cli = arguments.cli;
+		variables.environ = new bxrig.util.Env();
+		variables.inst = new bxrig.Installer( arguments.runner );
+		variables.proc = variables.inst.proc();
+		variables.out = new bxrig.util.Out( variables.cli, "login" );
+		return this;
+	}
+
+	function themeDir() { return variables.environ.named( "loginThemeDir", "/usr/share/sddm/themes/bxrig" ); }
+	function sddmConfDir() { return variables.environ.named( "sddmConfDir", "/etc/sddm.conf.d" ); }
+	function faillockConf() { return variables.environ.named( "faillockConf", "/etc/security/faillock.conf" ); }
+	function dropIn() { return sddmConfDir() & "/10-bxrig.conf"; }
+
+	// The SDDM theme in use: the last Current= under [Theme] in /etc/sddm.conf and the drop-ins in sddm.conf.d ("" when none sets it).
+	function activeTheme() {
+		var ini = new bxrig.util.Ini();
+		var cur = "";
+		var files = [];
+		if ( directoryExists( sddmConfDir() ) ) for ( var f in directoryList( sddmConfDir(), false, "name" ) ) if ( reFind( "\.conf$", f ) ) files.append( sddmConfDir() & "/" & f );
+		files.sort( "text" );
+		for ( var file in files ) cur = ini.last( fileRead( file ), "Theme", "Current", cur );
+		return cur;
+	}
+
+	// The faillock rule, in seconds, from faillock.conf with the PAM defaults for what it does not set.
+	function lockout() {
+		var r = { deny: 3, fail_interval: 900, unlock_time: 600, source: "pam defaults" };
+		if ( !fileExists( faillockConf() ) ) return r;
+		r.source = faillockConf();
+		for ( var line in listToArray( fileRead( faillockConf() ), chr( 10 ) ) ) {
+			var l = trim( line );
+			if ( !len( l ) || left( l, 1 ) == "##" ) continue;
+			var m = reFind( "^(deny|fail_interval|unlock_time)[ \t]*=[ \t]*([0-9]+)", l, 1, true );
+			if ( m.pos[ 1 ] > 0 ) r[ mid( l, m.pos[ 2 ], m.len[ 2 ] ) ] = val( mid( l, m.pos[ 3 ], m.len[ 3 ] ) );
+		}
+		return r;
+	}
+
+	// Whether the root filesystem sits on a LUKS (crypt) device: true, false, or "" when it cannot be told.
+	function rootEncrypted() {
+		var src = variables.proc.exec( [ "findmnt", "-n", "-o", "SOURCE", "/" ], 10 );
+		if ( src.exitCode != 0 || !len( trim( src.output ) ) ) return { known: false, encrypted: false, source: "" };
+		var dev = trim( src.output );
+		dev = reReplace( dev, "\[.*\]$", "" );
+		var t = variables.proc.exec( [ "lsblk", "-s", "-n", "-o", "TYPE", dev ], 10 );
+		if ( t.exitCode != 0 ) return { known: false, encrypted: false, source: dev };
+		return { known: true, encrypted: arrayFind( listToArray( t.output, chr( 10 ) ).map( function( x ) { return trim( x ); } ), "crypt" ) > 0, source: dev };
+	}
+
+	function data() {
+		var sess = new bxrig.Session( variables.cli );
+		var root = rootEncrypted();
+		return {
+			sddm_installed: variables.proc.has( "sddm" ),
+			theme_installed: directoryExists( themeDir() ),
+			theme_active: activeTheme(),
+			sessions: sess.sessions(),
+			preselected: sess.current(),
+			lockout: lockout(),
+			root: root
+		};
+	}
+
+	function minutes( s ) { return s % 60 == 0 ? ( s / 60 ) & " min" : s & " s"; }
+
+	function status( asJson ) {
+		var d = data();
+		var l = d.lockout;
+		var lines = [
+			"SDDM: " & ( d.sddm_installed ? "installed" : "not installed" ),
+			"BxRig login theme: " & ( d.theme_installed ? "installed" : "not installed" ) & ( len( d.theme_active ) ? " (SDDM uses: " & d.theme_active & ")" : "" ),
+			"sessions: " & ( d.sessions.len() ? d.sessions.map( function( s ) { return s.name; } ).toList( ", " ) : "none found" ),
+			"lockout: " & l.deny & " wrong tries in " & minutes( l.fail_interval ) & " lock the account for " & minutes( l.unlock_time ) & " (" & l.source & ")",
+			"root disk: " & ( !d.root.known ? "could not tell" : ( d.root.encrypted ? "encrypted (" & d.root.source & ")" : "not encrypted" ) )
+		];
+		return variables.out.say( "ok", d, arguments.asJson, lines );
+	}
+
+	// The steps `enable` will take, each with the command it runs.
+	function enablePlan() {
+		var user = variables.environ.get( "USER", "" );
+		var steps = [
+			{ id: "theme", title: "put the BxRig login theme in " & themeDir(), commands: [ [ "sudo", "install", "-d", "-m", "755", themeDir() ] ] },
+			{ id: "config", title: "make it SDDM's theme (" & dropIn() & ")", commands: [ [ "sudo", "install", "-d", "-m", "755", sddmConfDir() ] ] },
+			{ id: "helper", title: "install the sync helper, owned by root (/usr/libexec/bxrig/login-sync)", commands: [ [ "sudo", "install", "-d", "-m", "755", "/usr/libexec/bxrig" ] ] },
+			{ id: "sudoers", title: "let " & ( len( user ) ? user : "your user" ) & " run only that helper without a password (/etc/sudoers.d/bxrig-login, checked with visudo)", commands: [ [ "sudo", "visudo", "-cf", "/etc/sudoers.d/bxrig-login" ] ] },
+			{ id: "session", title: "preselect the BxRig session", commands: [ [ "bxrig", "session", "set", "bxrig", "--yes" ] ] },
+			{ id: "sync", title: "copy the active theme's colours and wallpaper into the login theme", commands: [ [ "bxrig", "login", "sync" ] ] }
+		];
+		return steps;
+	}
+
+	function run( verb, yes, dry, asJson ) {
+		if ( arguments.verb == "status" ) return status( arguments.asJson );
+		if ( !arrayFind( [ "enable", "disable", "sync" ], arguments.verb ) ) return variables.out.usage( "usage: bxrig login status | enable | disable | sync [--yes] [--dry-run] [--json]", arguments.asJson );
+		if ( variables.proc.isRoot() ) return variables.out.precondition( "Run as a regular user; sudo is used for the steps that need it", arguments.asJson );
+		if ( !variables.proc.has( "sddm" ) ) return variables.out.precondition( "SDDM is not installed, so there is no login screen to theme here", arguments.asJson );
+		var steps = arguments.verb == "enable" ? enablePlan() : [];
+		var title = "login " & arguments.verb;
+		var shown = steps.map( function( s ) { return s.id & ": " & s.title; } );
+		var d = { steps: steps };
+		if ( arguments.dry || !arguments.yes ) return variables.out.plan( title, d, arguments.asJson, arguments.dry, shown );
+		return variables.out.failed( "login " & arguments.verb & " does not write yet: the theme arrives in the next step of this feature", arguments.asJson );
+	}
+}
