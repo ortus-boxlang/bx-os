@@ -144,6 +144,46 @@ Noctalia runs it as an idle behavior, and a video or **Stay awake** holds it off
 
 <video src="../assets/clips/boot-splash.webm" poster="../assets/screenshots/boot-splash.webp" autoplay loop muted playsinline width="100%"></video>
 
+### The disk unlock screen
+
+On an encrypted disk the password prompt gets its own screen: the BxRig logo top left, a locked disk, "Unlock your disk" and a rounded field with one dot per character. A wrong password turns the disk and the field red, shakes them and says so; the right one opens the padlock and the splash takes over. `bxrig login status` tells you whether your root disk is encrypted, and `bxrig setup boot` says in its plan whether you will see this screen. On a disk that is not encrypted there is no prompt, so there is nothing to show.
+
+![Waiting for the password](../assets/screenshots/boot-unlock.webp)
+
+![A wrong password](../assets/screenshots/boot-unlock-wrong.webp)
+
+![The padlock opens](../assets/screenshots/boot-unlock-open.webp)
+
+Plymouth's script plugin has no clock, battery or keyboard-layout information, so this screen has none of them (the login screen shows the layout). It also has no callback for a refused password: the screen treats a prompt that comes back with an emptied field straight after a longer entry as one. The images above are drawn from the same image files at the same positions as the real screen.
+
+
 Look and hardware have their own pages: [Appearance](../customize/appearance.md) for the bar, dock, windows and fonts, and [Displays, power and time](system.md) for monitors, laptop power and the time zone. The [menu](menu.md) has all of it as one menu.
 
 Next: [The menu](menu.md), [Shortcuts](shortcuts.md), [Appearance](../customize/appearance.md).
+
+## Login screen
+
+`bxrig login enable --yes` puts the BxRig login screen on SDDM. Your photo and name, a password field, the BxRig logo top left, the clock, the keyboard layout, a session selector (BxRig is preselected and the last one you used is remembered) and Power. A wrong password shakes the field, like a Mac, and the screen says how many tries are left. After too many it says the account is locked and for how long. Those numbers come from your system's PAM `faillock` settings (`/etc/security/faillock.conf`; 3 tries and 10 minutes when it sets nothing), never from a guess.
+
+![The BxRig login screen](../assets/screenshots/login-screen.webp)
+
+![After too many wrong passwords](../assets/screenshots/login-screen-locked.webp)
+
+The login screen follows your theme. `bxrig theme set` (and the theme switcher) copies the theme's colors, its wallpaper and the lockout rule into the login theme, so a light theme gives a light login screen with the dark "Rig" logo.
+
+![A light theme](../assets/screenshots/login-screen-light.webp)
+
+| Command | What it does |
+|---|---|
+| `bxrig login status` | SDDM, the sessions, the lockout rule and whether the root disk is encrypted |
+| `bxrig login enable --yes` | Installs the theme, makes it SDDM's theme, installs the sync helper and its sudoers rule, preselects the BxRig session |
+| `bxrig login sync` | Copies the active theme to the login screen (`theme set` runs it) |
+| `bxrig login disable --yes` | Removes it all; SDDM goes back to its own theme |
+| `bxrig login autologin on --yes` | Encrypted disks only: skip the SDDM password, because you just typed the disk password at boot |
+| `bxrig login autologin off --yes` | Brings the SDDM password prompt back |
+
+`enable` shows the plan first. Updating the login screen needs root, so it installs one small helper owned by root and a sudoers rule that lets your user run only that helper without a password. The helper checks every value it is given, reads no file of yours (the wallpaper comes in on its input) and writes only inside the theme folder. The login screen counts wrong tries itself, so the count starts again if SDDM restarts. It cannot show Wi-Fi or battery, because SDDM has no access to them.
+
+### Automatic login on an encrypted disk
+
+If your root disk is encrypted you already type a password at boot, and the login screen asks for another one right after it. `bxrig login autologin on --yes` removes the second one: it writes `/etc/sddm.conf.d/20-bxrig-autologin.conf` (your user, the BxRig session) and nothing else. It is refused on a disk that is not encrypted, because then the login password is the only lock. The plan says what changes: your keyring (GNOME Keyring or KWallet) is normally unlocked by your login password, so it will not unlock by itself and apps that need it ask for its password the first time. The lock screen stays on: the idle lock, the lock key and the hot corner still ask for your password. `bxrig login autologin off --yes` puts the prompt back, and `bxrig login status` shows which way it is.
