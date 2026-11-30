@@ -1,8 +1,10 @@
-// `bxrig init`: the wizard (or an answers file) in, ordinary commands out. The saved answers live in
-// ~/.config/bxrig/answers.json (mode 600, written atomically); a re-run starts from them.
-//
-// Exit codes: 0 done, 2 plan printed without --yes, 4 precondition (bad answers file, no terminal), 130 wizard cancelled,
-// 7 some steps done and some failed, otherwise the exit code of the first failed step when nothing was done.
+/**
+ * `bxrig init`: the wizard (or an answers file) in, ordinary commands out. The saved answers live in
+ * ~/.config/bxrig/answers.json (mode 600, written atomically); a re-run starts from them.
+ *
+ * Exit codes: 0 done, 2 plan printed without --yes, 4 precondition (bad answers file, no terminal), 130 wizard cancelled,
+ * 7 some steps done and some failed, otherwise the exit code of the first failed step when nothing was done.
+ */
 class Init {
 	function init( cli, runner = "" ) {
 		variables.cli = arguments.cli;
@@ -114,6 +116,20 @@ class Init {
 		return notes;
 	}
 
+	/**
+	 * Says why the install cannot start yet when the package database is stale, before any step runs.
+	 *
+	 * A stale database makes pacman fail with 404 on the first package step and every step after it is skipped. Only pacman is checked.
+	 *
+	 * @return The sentence to show ("... Run: sudo pacman -Syu, then run this again"), or "" when there is no problem or it is only a warning.
+	 */
+	function syncProblem() {
+		var pm = new bxrig.util.Packages().native( variables.inst.proc() );
+		if ( pm.tool() != "pacman" ) return "";
+		var s = pm.syncState();
+		return s.stale && !s.warnOnly ? s.reason & ". Run: " & s.fix & ", then run this again" : "";
+	}
+
 	// This program, to run the plan's own commands: BXRIG_SELF (tests, odd installs), else `bxrig` on PATH.
 	function selfPath() { return new bxrig.util.Env().named( "self", "bxrig" ); }
 
@@ -134,6 +150,9 @@ class Init {
 		// what the install step would add and what is already there (left alone)
 		data.apps = appsSplit( plan );
 		data.notes = planNotes( plan );
+		// a stale package database: shown as a note in a dry run, a precondition error when the plan would really run
+		var stale = syncProblem();
+		if ( len( stale ) ) { if ( arguments.yes && !arguments.dryRun ) plan.errors.append( stale ); else data.notes.append( stale ); }
 		if ( plan.errors.len() ) {
 			if ( arguments.asJson ) println( variables.cli.envelope( "init", 4, data ) );
 			else for ( var e in plan.errors ) println( "error: " & e );
@@ -213,6 +232,12 @@ class Init {
 			for ( var e in plan.errors ) println( "error: " & e );
 			return new bxrig.util.Exit().precondition();
 		}
+		var stale = syncProblem();
+		if ( len( stale ) ) {
+			println( "error: " & stale );
+			println( "Your answers are saved; run the install again with: bxrig init --rerun" );
+			return new bxrig.util.Exit().precondition();
+		}
 		var unknown = dropUnknown( plan );
 		// sudo's password: when sudo would ask, the screen asks (hidden, once) and the steps run with a helper that gives sudo the password; the
 		// screen owns the terminal, so a sudo prompt on it could neither be seen nor answered. Without a private runtime folder or setsid the
@@ -281,8 +306,20 @@ class Init {
 		return { ok: true, answers: data, ignored: ignored, error: "" };
 	}
 
-	// The wizard, then the plan. The review screen is the confirmation, so the steps run without a second prompt
-	// (unless --dry-run). Needs a terminal.
+	/**
+	 * Runs the wizard, then the plan.
+	 *
+	 * The review screen is the confirmation, so the steps run without a second prompt (unless --dry-run). Needs a terminal. When the
+	 * package database is stale the review page shows how to fix it; the install then stops with the same message.
+	 *
+	 * @param dryRun True prints the plan and exits 0.
+	 * @param asJson True prints the JSON envelope.
+	 * @param from An answers file to start from ("" for the saved answers).
+	 * @param mode "tune" (saved answers plus what the machine has), "rerun" (saved answers only) or "fresh" (the defaults).
+	 * @param plain True runs the plan as plain output instead of the install screen.
+	 *
+	 * @return The exit code: 0 done, 130 cancelled, 4 precondition, or the plan's code.
+	 */
 	function wizard( dryRun, asJson, from = "", mode = "tune", plain = false ) {
 		var spec = wizardSpec();
 		var result = "";
@@ -313,6 +350,9 @@ class Init {
 				if ( structIsEmpty( base ) ) opts.presets.saved = {};
 				start = opts.presets.new;
 			}
+			// a stale package database: said on the review page (the install check stops it too)
+			var staleText = syncProblem();
+			if ( len( staleText ) ) opts.warning = [ staleText ];
 			result = new bxrig.Wizard( spec, start, opts ).run();
 		} catch ( any e ) {
 			println( "bxrig init needs a terminal (" & e.message & "). Use --answers FILE to run without one." );

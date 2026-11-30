@@ -36,6 +36,19 @@ testkit.check( "hyprland: root, no pacman, other OS, other CPU and no sudo are r
 testkit.check( "hyprland: Arch is accepted like CachyOS", plan.hyprland( facts( { os: "arch", installed: {} } ), {} ).errors.len() == 0 );
 w = {}; w["noctalia-qs"] = true;
 testkit.check( "hyprland: the Quickshell variant installed gives a warning, not an error", plan.hyprland( facts( { installed: w } ), {} ).warnings.len() == 1 && plan.hyprland( facts( { installed: w } ), {} ).errors.len() == 0 );
+// ---- stale package database (facts.syncStale and friends; missing keys mean fine)
+stale = { syncStale: true, syncWarnOnly: false, syncReason: "The package database is 30 hours old and 12 updates are pending", syncFix: "sudo pacman -Syu" };
+p = plan.hyprland( facts( stale ), {} );
+testkit.check( "hyprland: a stale database stops with the command to run", p.errors.len() == 1 && find( "sudo pacman -Syu", p.errors[1] ) > 0 && find( "30 hours", p.errors[1] ) > 0 && p.steps.len() == 0 );
+testkit.check( "hyprland: a fresh or unknown database adds nothing", plan.hyprland( facts( { syncStale: false } ), {} ).errors.len() == 0 && plan.hyprland( facts(), {} ).errors.len() == 0 );
+w2 = {}; for ( k in stale ) w2[ k ] = stale[ k ]; w2.syncWarnOnly = true;
+p = plan.hyprland( facts( w2 ), {} );
+testkit.check( "hyprland: when only the age is known it is a warning, not an error", p.errors.len() == 0 && p.warnings.len() == 1 && find( "sudo pacman -Syu", p.warnings[1] ) > 0 );
+allHave = {}; for ( n in plan.hyprlandPackages() ) allHave[ n ] = true;
+testkit.check( "hyprland: nothing to install, a stale database does not matter", plan.hyprland( facts( { syncStale: true, installed: allHave } ), {} ).errors.len() == 0 );
+testkit.check( "shell and terminal stop on a stale database too", plan.shell( facts( stale ), {} ).errors.len() == 1 && plan.terminal( facts( stale ), {} ).errors.len() == 1 );
+testkit.check( "syncPreflight: not stale is empty", plan.syncPreflight( {} ).errors.len() == 0 && plan.syncPreflight( {} ).warnings.len() == 0 );
+
 added = [ "noctalia", "ghostty" ]; haveAdded = { noctalia: true, ghostty: true, hyprland: true };
 p = plan.undoHyprland( facts( { hyprlandAdded: added, installed: haveAdded } ) );
 testkit.check( "undo hyprland: removes only what setup installed", p.steps.len() == 1 && p.steps[1].commands[1].toList( " " ) == "sudo pacman -Rs --noconfirm noctalia ghostty" );
@@ -56,6 +69,11 @@ testkit.check( "xremap udev step writes one rule line and reloads udev", x.steps
 testkit.check( "xremap remembers what it added", x.added.package == "xremap-hypr-bin" && x.added.group && x.added.udev );
 x = plan.xremap( xfacts( { installed: { "xremap-hypr-bin": true }, udevRule: true, groups: [ "dev", "input" ] } ), {} );
 testkit.check( "xremap already set up: only config and service", ids( x ) == "config,service" && x.added.package == "" && !x.added.group && !x.added.udev );
+xs = { syncStale: true, syncWarnOnly: false, syncReason: "The package database is 30 hours old and 12 updates are pending", syncFix: "sudo pacman -Syu" };
+x = plan.xremap( xfacts( xs ), {} );
+testkit.check( "xremap: a stale database stops the install with the command to run", x.errors.len() == 1 && find( "sudo pacman -Syu", x.errors[ 1 ] ) > 0 && x.steps.len() == 0 );
+xs2 = {}; for ( k in xs ) xs2[ k ] = xs[ k ]; xs2.installed = { "xremap-hypr-bin": true }; xs2.udevRule = true; xs2.groups = [ "dev", "input" ];
+testkit.check( "xremap: the package is already there, a stale database does not matter", plan.xremap( xfacts( xs2 ), {} ).errors.len() == 0 );
 testkit.check( "xremap: no yay is an error when the package is missing", plan.xremap( xfacts( { hasYay: false } ), {} ).errors.len() == 1 );
 testkit.check( "xremap: root is an error", plan.xremap( xfacts( { isRoot: true } ), {} ).errors.len() == 1 );
 u = plan.undoXremap( xfacts( { installed: { "xremap-hypr-bin": true } } ), { package: "xremap-hypr-bin", group: true, udev: true } );

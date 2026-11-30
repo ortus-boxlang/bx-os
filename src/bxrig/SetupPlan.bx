@@ -61,6 +61,38 @@ class SetupPlan {
 		return "";
 	}
 
+	/**
+	 * The precondition for a plan that installs packages: the package database must not be stale.
+	 *
+	 * Pure: reads facts.syncStale, facts.syncWarnOnly, facts.syncReason and facts.syncFix (a missing key means "fine").
+	 * A stale database is an error (exit 4) because the install would 404; when only the age was known it is a warning.
+	 *
+	 * @param facts The machine facts (see the header); only the sync* keys are used.
+	 *
+	 * @return A struct { errors, warnings }, each an array of text (at most one entry in total).
+	 */
+	function syncPreflight( facts ) {
+		var out = { errors: [], warnings: [] };
+		if ( !( arguments.facts.syncStale ?: false ) ) return out;
+		var text = ( arguments.facts.syncReason ?: "The package database is out of date" ) & ". Run: " & ( arguments.facts.syncFix ?: "sudo pacman -Syu" ) & ", then run this again";
+		if ( arguments.facts.syncWarnOnly ?: false ) out.warnings.append( text ); else out.errors.append( text );
+		return out;
+	}
+
+	/**
+	 * Adds the stale-database error or warning of syncPreflight() to a plan.
+	 *
+	 * @param plan The plan struct being built; its errors and warnings arrays are appended to.
+	 * @param facts The machine facts (see syncPreflight).
+	 *
+	 * @return Nothing; the plan is changed in place.
+	 */
+	function applySync( plan, facts ) {
+		var s = syncPreflight( arguments.facts );
+		for ( var e in s.errors ) arguments.plan.errors.append( e );
+		for ( var w in s.warnings ) arguments.plan.warnings.append( w );
+	}
+
 	// The Bluetooth service the bar's Bluetooth panel and `bxrig bluetooth status` need: bluez ships it, it is not enabled by itself.
 	function bluetoothUnit() { return "bluetooth.service"; }
 
@@ -109,6 +141,7 @@ class SetupPlan {
 		var missing = missingOf( hyprlandPackages( term ), facts.installed );
 		var needBluetooth = !( structKeyExists( facts, "bluetoothEnabled" ) && facts.bluetoothEnabled );
 		if ( ( missing.len() || needBluetooth ) && !facts.hasSudo ) out.errors.append( "sudo is required to install packages but was not found" );
+		if ( missing.len() ) applySync( out, facts );
 		if ( out.errors.len() ) return out;
 		if ( missing.len() ) {
 			for ( var rs in repoSteps( missing, facts.workDir ) ) out.steps.append( rs );
@@ -139,6 +172,7 @@ class SetupPlan {
 		var loginPath = sc.shellPath( sh );
 		var needLogin = arguments.facts.loginShell != loginPath;
 		if ( ( missing.len() || needLogin ) && !arguments.facts.hasSudo ) out.errors.append( "sudo is required but was not found" );
+		if ( missing.len() ) applySync( out, arguments.facts );
 		if ( out.errors.len() ) return out;
 		if ( missing.len() ) {
 			out.steps.append( { id: "packages", title: "install " & missing.len() & " packages (" & variables.pacman.pkgs( missing ).toList( " " ) & ")", kind: "pacman", commands: installCommands( missing ) } );
@@ -186,6 +220,7 @@ class SetupPlan {
 		if ( out.errors.len() ) return out;
 		var missing = missingOf( chosen.map( function( c ) { return tc.find( c ).pkg; } ), facts.installed );
 		if ( missing.len() && !arguments.facts.hasSudo ) out.errors.append( "sudo is required to install packages but was not found" );
+		if ( missing.len() ) applySync( out, arguments.facts );
 		if ( out.errors.len() ) return out;
 		if ( missing.len() ) {
 			out.steps.append( { id: "packages", title: "install " & missing.len() & " packages (" & variables.pacman.pkgs( missing ).toList( " " ) & ")", kind: "pacman", commands: installCommands( missing ) } );
@@ -254,8 +289,16 @@ class SetupPlan {
 		return "hypr";
 	}
 
-	// The steps for `setup xremap`: AUR package, input-device access, the shared config and user service.
-	// facts used: isRoot hasSudo hasYay desktop installed user groups udevRule
+	/**
+	 * The steps for `setup xremap`: the AUR package, input-device access, the shared config and the user service.
+	 *
+	 * Stops with an error when the package database is stale and the package still has to be installed (yay resolves dependencies from it).
+	 *
+	 * @param facts The machine facts; used: isRoot, hasSudo, hasYay, desktop, installed, user, groups, udevRule and the sync* keys.
+	 * @param opts The command options (none are read today).
+	 *
+	 * @return A plan struct { target, errors, warnings, notes, steps, added: { package, group, udev } }.
+	 */
 	function xremap( facts, opts ) {
 		var out = { target: "xremap", errors: [], warnings: [], notes: [], steps: [], added: { package: "", group: false, udev: false } };
 		var build = xremapBuild( facts, opts );
@@ -265,6 +308,8 @@ class SetupPlan {
 		var havePkg = len( pkg ) && structKeyExists( facts.installed, pkg );
 		if ( len( pkg ) && !havePkg && new bxrig.util.Distro().family() != "arch" ) out.errors.append( "xremap comes from the AUR on Arch and CachyOS; on " & new bxrig.util.Distro().prettyName() & " install xremap yourself (github.com/xremap/xremap, the " & build & " build), then run this again" );
 		else if ( len( pkg ) && !havePkg && !facts.hasYay ) out.errors.append( "yay is required to install " & pkg & " from the AUR but was not found" );
+		// yay resolves the package's dependencies from the same pacman database, so a stale one fails here too
+		if ( len( pkg ) && !havePkg ) applySync( out, facts );
 		if ( out.errors.len() ) return out;
 		if ( !havePkg ) {
 			out.steps.append( { id: "package", title: "install " & pkg & " (AUR)", kind: "aur", commands: [ variables.aur.installArgv( [ pkg ] ) ] } );
