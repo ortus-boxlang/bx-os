@@ -89,4 +89,4 @@ t=time.time()
 while time.time()-t<0.4: app.processEvents()
 grab(out); print("saved", out)
 if os.environ.get("PREVIEW_DEBUG"):
-    print("wallpaper prop:", root.property("wallpaper"), "light:", root.property("lightTheme"))
+	print("wallpaper prop:", root.property("wallpaper"), "light:", root.property("lightTheme"))

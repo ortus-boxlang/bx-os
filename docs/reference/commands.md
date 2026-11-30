@@ -614,7 +614,7 @@ bxrig session show
 The BxRig login screen: an SDDM theme that follows your theme. Shows the lockout rule from the system.
 
 ```text
-bxrig login status | enable | disable | sync [--yes] [--dry-run] [--json]
+bxrig login status | enable | disable | sync | autologin on|off [--yes] [--dry-run] [--json]
 ```
 
 Changes the system: needs `--yes`. Without it you get the plan (exit 2); `--dry-run` shows it and exits 0.
@@ -622,6 +622,7 @@ Changes the system: needs `--yes`. Without it you get the plan (exit 2); `--dry-
 ```bash
 bxrig login status
 bxrig login enable --dry-run
+bxrig login autologin on --dry-run
 ```
 
 ### `bxrig keys` {#bxrig-keys}

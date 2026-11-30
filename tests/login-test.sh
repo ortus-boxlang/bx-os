@@ -99,4 +99,17 @@ out="$(erun "$binary" login sync 2>&1 || true)"; [[ "$out" == *"bxrig login enab
 erun "$binary" theme set catppuccin --json | jq -e '.data.login == false' >/dev/null || fail 'theme set stays ok and notes the login screen was not updated'
 # disable: the plan lists what goes
 out="$(erun "$binary" login disable --dry-run 2>&1)"; [[ "$out" == *"bxrig-login"* ]] || fail "disable plan names the sudoers rule: $out"
+# ---- automatic login: only on an encrypted root ----
+rm -f "$tmp/sddm.conf.d/20-bxrig-autologin.conf"
+out="$(erun "$binary" login autologin on --yes 2>&1 || true)"; [[ "$out" == *"not encrypted"* ]] || fail "autologin on, plain disk, is refused: $out"
+[[ "$(erun env FAKE_LUKS=0 bash -c "'$binary' login autologin on --yes >/dev/null 2>&1; echo \$?")" == 4 ]] || fail 'autologin on, plain disk, exits 4'
+[[ ! -e "$tmp/sddm.conf.d/20-bxrig-autologin.conf" ]] || fail 'a refused autologin wrote the file'
+[[ "$(code "$binary" login autologin maybe)" == 2 ]] || fail 'autologin with a bad state exits 2'
+out="$(FAKE_LUKS=1 erun env FAKE_LUKS=1 "$binary" login autologin on --dry-run 2>&1)"
+[[ "$out" == *"keyring"* && "$out" == *"lock screen stays on"* && "$out" == *"disk password"* ]] || fail "the autologin plan warns about the keyring and keeps the lock screen: $out"
+[[ ! -e "$tmp/sddm.conf.d/20-bxrig-autologin.conf" ]] || fail 'the autologin plan wrote the file'
+FAKE_LUKS=1 erun env FAKE_LUKS=1 "$binary" login autologin on --yes >/dev/null 2>&1 || fail 'autologin on --yes on an encrypted root'
+grep -qx 'User=dev' "$tmp/sddm.conf.d/20-bxrig-autologin.conf" && grep -qx 'Session=bxrig.desktop' "$tmp/sddm.conf.d/20-bxrig-autologin.conf" && grep -qx '\[Autologin\]' "$tmp/sddm.conf.d/20-bxrig-autologin.conf" || fail "autologin file: $(cat "$tmp/sddm.conf.d/20-bxrig-autologin.conf")"
+erun "$binary" login status --json | jq -e '.data.autologin.enabled and .data.autologin.user == "dev" and .data.autologin.ours' >/dev/null || fail 'status shows automatic login on'
+out="$(erun "$binary" login autologin off --dry-run 2>&1)"; [[ "$out" == *"20-bxrig-autologin.conf"* ]] || fail "autologin off plan names the file: $out"
 echo "login tests passed"

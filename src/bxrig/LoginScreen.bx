@@ -2,6 +2,7 @@
 // status    what the machine has: SDDM, the installed sessions, the lockout rule from PAM faillock, and whether the root disk is encrypted.
 // enable    plan: install the theme, make it SDDM's theme, allow the one sync helper through sudo, preselect the BxRig session.
 // disable   plan: put SDDM's theme back and remove what enable added.
+// autologin on|off   (encrypted root only) log in without the SDDM password, because the disk password was just typed at boot.
 // sync      copy the active theme's colours and wallpaper into the login theme (run by `bxrig theme set`).
 // A step runs only with --yes (plan exit 2, --dry-run exit 0).
 // The lockout line comes from the system (faillock.conf), never from a guess: deny, fail_interval and unlock_time, with the PAM defaults
@@ -69,6 +70,18 @@ class LoginScreen {
 		return { known: true, encrypted: arrayFind( listToArray( t.output, chr( 10 ) ).map( function( x ) { return trim( x ); } ), "crypt" ) > 0, source: dev };
 	}
 
+	function autologinFile() { return sddmConfDir() & "/20-bxrig-autologin.conf"; }
+	// SDDM's automatic login from /etc/sddm.conf.d (last value wins): { user, session, ours }.
+	function autologinInfo() {
+		var ini = new bxrig.util.Ini();
+		var u = ""; var ss = "";
+		var files = [];
+		if ( directoryExists( sddmConfDir() ) ) for ( var f in directoryList( sddmConfDir(), false, "name" ) ) if ( reFind( "\.conf$", f ) ) files.append( sddmConfDir() & "/" & f );
+		files.sort( "text" );
+		for ( var file in files ) { var t = fileRead( file ); u = ini.last( t, "Autologin", "User", u ); ss = ini.last( t, "Autologin", "Session", ss ); }
+		return { enabled: len( u ) > 0, user: u, session: ss, ours: fileExists( autologinFile() ) };
+	}
+
 	function data() {
 		var sess = new bxrig.Session( variables.cli );
 		var root = rootEncrypted();
@@ -79,6 +92,7 @@ class LoginScreen {
 			sessions: sess.sessions(),
 			preselected: sess.current(),
 			lockout: lockout(),
+			autologin: autologinInfo(),
 			root: root
 		};
 	}
@@ -93,6 +107,7 @@ class LoginScreen {
 			"BxRig login theme: " & ( d.theme_installed ? "installed" : "not installed" ) & ( len( d.theme_active ) ? " (SDDM uses: " & d.theme_active & ")" : "" ),
 			"sessions: " & ( d.sessions.len() ? d.sessions.map( function( s ) { return s.name; } ).toList( ", " ) : "none found" ),
 			"lockout: " & l.deny & " wrong tries in " & minutes( l.fail_interval ) & " lock the account for " & minutes( l.unlock_time ) & " (" & l.source & ")",
+			"automatic login: " & ( d.autologin.enabled ? "on for " & d.autologin.user & ( d.autologin.ours ? " (bxrig login autologin off turns it off)" : " (set outside BxRig)" ) : "off" ),
 			"root disk: " & ( !d.root.known ? "could not tell" : ( d.root.encrypted ? "encrypted (" & d.root.source & ")" : "not encrypted" ) )
 		];
 		return variables.out.say( "ok", d, arguments.asJson, lines );
@@ -159,6 +174,50 @@ class LoginScreen {
 		var d = { theme: v.theme, wallpaper: wall == "/dev/null" ? "" : wall, values: v.args };
 		if ( r.exitCode != 0 ) return variables.out.failed( "login sync failed (exit " & r.exitCode & "): " & variables.proc.why( r ) & ". If sudo asked for a password, run: bxrig login enable", arguments.asJson );
 		return variables.out.say( "ok", d, arguments.asJson, [ "Login screen now follows the " & v.theme & " theme" ] );
+	}
+
+	// `autologin on|off`. On is only offered when the root disk is encrypted: the disk password you type at boot is then the one lock, and the
+	// SDDM password prompt right after it adds nothing a person at the keyboard has not already passed.
+	function autologin( state, yes, dry, asJson ) {
+		if ( !arrayFind( [ "on", "off" ], arguments.state ) ) return variables.out.usage( "usage: bxrig login autologin on | off [--yes] [--dry-run] [--json]", arguments.asJson );
+		if ( variables.proc.isRoot() ) return variables.out.precondition( "Run as a regular user; sudo is used for the steps that need it", arguments.asJson );
+		if ( !variables.proc.has( "sddm" ) ) return variables.out.precondition( "SDDM is not installed, so there is no login screen to change here", arguments.asJson );
+		var info = autologinInfo();
+		var cmds = [];
+		var notes = [];
+		var stg = variables.environ.cache( "login-autologin" );
+		if ( arguments.state == "on" ) {
+			var root = rootEncrypted();
+			if ( !root.known ) return variables.out.precondition( "Could not tell whether the root disk is encrypted, so automatic login is not turned on", arguments.asJson );
+			if ( !root.encrypted ) return variables.out.precondition( "Your root disk is not encrypted. Automatic login would leave the machine open to anyone who turns it on, so it is only offered when the disk password is asked at boot. Keep the login screen: bxrig login enable", arguments.asJson );
+			if ( !len( user() ) ) return variables.out.precondition( "Could not tell which user to log in", arguments.asJson );
+			if ( info.enabled && !info.ours ) notes.append( "SDDM already has automatic login set outside BxRig (" & info.user & "); the last file in " & sddmConfDir() & " wins" );
+			cmds = [ [ "sudo", "install", "-d", "-m", "755", sddmConfDir() ], [ "sudo", "install", "-m", "644", stg & "/20-bxrig-autologin.conf", autologinFile() ] ];
+			notes.append( "The disk password you type at boot is the only password asked; you go straight to the desktop" );
+			notes.append( "Your keyring (GNOME Keyring or KWallet) is normally unlocked by your login password, so it will not unlock on its own: apps that need it ask for its password the first time" );
+			notes.append( "The lock screen stays on: idle lock, the lock key and the hot corner still ask for your password" );
+		} else {
+			if ( !info.ours ) return variables.out.say( "ok", { enabled: info.enabled, changed: false }, arguments.asJson, [ info.enabled ? "Automatic login is on, but not set by BxRig (" & info.user & "); BxRig leaves it alone" : "Automatic login is already off" ] );
+			cmds = [ [ "sudo", "rm", "-f", autologinFile() ] ];
+			notes.append( "The SDDM password prompt is back at the next login" );
+		}
+		var d = { state: arguments.state, user: user(), commands: cmds.map( function( c ) { return c.toList( " " ).replace( stg, "STAGE" ); } ), notes: notes };
+		var shown = [];
+		for ( var c in d.commands ) shown.append( c );
+		for ( var n in notes ) shown.append( "note: " & n );
+		if ( arguments.dry || !arguments.yes ) return variables.out.plan( "login autologin " & arguments.state, d, arguments.asJson, arguments.dry, shown );
+		if ( arguments.state == "on" ) {
+			directoryCreate( stg, true, true );
+			fileWrite( stg & "/20-bxrig-autologin.conf", "[Autologin]" & chr( 10 ) & "User=" & user() & chr( 10 ) & "Session=bxrig.desktop" & chr( 10 ) );
+		}
+		for ( var c in cmds ) {
+			var r = variables.proc.exec( c, 60 );
+			if ( r.timeout || r.exitCode != 0 ) return variables.out.failed( c.toList( " " ).replace( stg, "STAGE" ) & " failed: " & variables.proc.why( r ), arguments.asJson );
+		}
+		if ( directoryExists( stg ) ) { try { directoryDelete( stg, true ); } catch ( any e ) {} }
+		var out = [ arguments.state == "on" ? "Automatic login is on for " & user() & ". It starts at the next boot." : "Automatic login is off." ];
+		for ( var n in notes ) out.append( "note: " & n );
+		return variables.out.say( "ok", d, arguments.asJson, out );
 	}
 
 	function run( verb, yes, dry, asJson ) {

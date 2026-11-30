@@ -179,5 +179,11 @@ The login screen follows your theme. `bxrig theme set` (and the theme switcher) 
 | `bxrig login enable --yes` | Installs the theme, makes it SDDM's theme, installs the sync helper and its sudoers rule, preselects the BxRig session |
 | `bxrig login sync` | Copies the active theme to the login screen (`theme set` runs it) |
 | `bxrig login disable --yes` | Removes it all; SDDM goes back to its own theme |
+| `bxrig login autologin on --yes` | Encrypted disks only: skip the SDDM password, because you just typed the disk password at boot |
+| `bxrig login autologin off --yes` | Brings the SDDM password prompt back |
 
 `enable` shows the plan first. Updating the login screen needs root, so it installs one small helper owned by root and a sudoers rule that lets your user run only that helper without a password. The helper checks every value it is given, reads no file of yours (the wallpaper comes in on its input) and writes only inside the theme folder. The login screen counts wrong tries itself, so the count starts again if SDDM restarts. It cannot show Wi-Fi or battery, because SDDM has no access to them.
+
+### Automatic login on an encrypted disk
+
+If your root disk is encrypted you already type a password at boot, and the login screen asks for another one right after it. `bxrig login autologin on --yes` removes the second one: it writes `/etc/sddm.conf.d/20-bxrig-autologin.conf` (your user, the BxRig session) and nothing else. It is refused on a disk that is not encrypted, because then the login password is the only lock. The plan says what changes: your keyring (GNOME Keyring or KWallet) is normally unlocked by your login password, so it will not unlock by itself and apps that need it ask for its password the first time. The lock screen stays on: the idle lock, the lock key and the hot corner still ask for your password. `bxrig login autologin off --yes` puts the prompt back, and `bxrig login status` shows which way it is.
