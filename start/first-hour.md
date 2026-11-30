@@ -1,7 +1,7 @@
 ---
 title: Your first hour
 order: 4
-summary: A short tour of what you got and six things to try right after the wizard.
+summary: A short tour of what you got, six things to try right after the wizard, and a tour of every panel.
 ---
 
 # Your first hour
@@ -84,6 +84,37 @@ bxrig boxlang welcome
 ```
 
 Read more: [BoxLang](../build/boxlang.md).
+
+## A tour of the panels
+
+Every panel opens from the bar or a key, and has a window version (the Detach button in its header). Click a title for the full page.
+
+### On the bar
+
+| | |
+| --- | --- |
+| ![The clock panel with the weather of every zone](../assets/screenshots/clock-weather-clocks.webp)<br>**[Clock and weather](../desktop/clock.md)**: every zone you chose with its weather, the format, this computer's time zone and a day and night map. <kbd>Super</kbd>+<kbd>Alt</kbd>+<kbd>W</kbd> | ![The quick settings tiles](../assets/screenshots/quick-tiles.webp)<br>**[Quick settings](../desktop/quick-settings.md)**: round tiles for the switches you reach for. You choose, order and extend them. |
+| ![The agents panel](../assets/screenshots/panel-agents.webp)<br>**[Coding agents](../ai/index.md)**: the agents you have, with add and remove. | ![The Developer panel with the ports tab](../assets/screenshots/dev-ports.webp)<br>**[Developer: ports and processes](../desktop/ports-forcequit.md)**: what listens on a port, and what runs, with a stop button. |
+| ![Tailscale in the VPN panel](../assets/screenshots/vpn-tailscale.webp)<br>**[VPN](../desktop/vpn.md)**: Tailscale (exit node, Taildrop), NordVPN, NordLayer, Mullvad and your saved profiles. | ![The system panel as a window](../assets/screenshots/panel-window-system.webp)<br>**[System](../desktop/system.md)** and **power**: network, storage, battery and profiles. |
+
+### Windows and screens
+
+| | |
+| --- | --- |
+| ![Displays: arrange, scale and rotate your screens](../assets/screenshots/displays-screens.webp)<br>**[Displays](../desktop/displays.md)**: layouts, scale, resolution, rotation and brightness. | ![Cast: send your screen or a file to a TV](../assets/screenshots/displays-cast.webp)<br>**[Cast](../desktop/displays.md)**: present to a TV, play a file on a Chromecast, AirPlay to an Apple TV. |
+| ![The capture panel](../assets/screenshots/capture-panel.webp)<br>**[Capture](../desktop/capture.md)**: screenshots with an editor, OCR, QR codes, a color picker and screen recording. <kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>5</kbd> | ![The big media player](../assets/screenshots/media-big.webp)<br>**[Media player](../desktop/media.md)**: a mini and a big player for Spotify, browsers and mpv. <kbd>Super</kbd>+<kbd>Ctrl</kbd>+<kbd>M</kbd> |
+
+**[Force Quit](../desktop/ports-forcequit.md)** lists your open apps and closes the one you pick, like the Mac's <kbd>Option</kbd>+<kbd>Cmd</kbd>+<kbd>Esc</kbd> (<kbd>Super</kbd>+<kbd>Alt</kbd>+<kbd>Escape</kbd>).
+
+### Find and change things
+
+| | |
+| --- | --- |
+| ![The launcher](../assets/screenshots/launcher-search.webp)<br>**[Launcher](../desktop/launcher.md)**: apps, actions, a calculator, themes and the clipboard. <kbd>Super</kbd>+<kbd>Space</kbd> | ![The menu](../assets/screenshots/menu-panel-root.webp)<br>**[Menu](../desktop/menu.md)**: everything BxRig does, with search. <kbd>Super</kbd>+<kbd>Alt</kbd>+<kbd>Space</kbd> |
+| ![The app grid](../assets/screenshots/apps-grid-group.webp)<br>**App grid**: your apps by group, like a Launchpad. | ![The emoji picker](../assets/screenshots/emoji-picker.webp)<br>**Emoji picker**: search, categories and recents. |
+| ![The shortcut viewer](../assets/screenshots/keys-viewer-all.webp)<br>**[Shortcuts](../desktop/shortcuts.md)**: every key, filtered and rebindable. | ![The theme switcher](../assets/screenshots/panel-theme-switcher.webp)<br>**[Themes](../customize/themes.md)** and **wallpapers**: twenty-four themes, each with its own wallpaper. <kbd>Super</kbd>+<kbd>Ctrl</kbd>+<kbd>W</kbd> for wallpapers |
+
+Not yet tried on real hardware: dragging screens in Displays on several monitors, casting to a real Chromecast, Apple TV or iPhone, and Force Quit on a real session.
 
 ## If something is off
 
