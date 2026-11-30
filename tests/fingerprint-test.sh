@@ -75,7 +75,7 @@ rm -f "$tmp/home/.config/noctalia/config.toml"
 [[ "$(code "$binary" security fingerprint delete --yes)" == 2 ]] || fail 'delete needs --finger or --all'
 [[ "$(code "$binary" security fingerprint delete --all)" == 2 ]] || fail 'delete without --yes is a plan'
 : > "$LOG"; run "$binary" security fingerprint delete --all --yes >/dev/null; has 'fprintd-delete dev' || fail 'delete --all'
-: > "$LOG"; run "$binary" security fingerprint delete --finger=right-index-finger --yes >/dev/null; has 'fprintd-delete -f right-index-finger dev' || fail 'delete one finger'
+: > "$LOG"; run "$binary" security fingerprint delete --finger=right-index-finger --yes >/dev/null; has 'fprintd-delete dev -f right-index-finger' || fail 'delete one finger'
 : > "$LOG"; run "$binary" security fingerprint verify >/dev/null; has 'fprintd-verify dev' || fail 'verify runs at once'
 
 # ---- no reader: nothing to turn on, nothing to enroll ----
