@@ -114,6 +114,20 @@ class Init {
 		return notes;
 	}
 
+	/**
+	 * Says why the install cannot start yet when the package database is stale, before any step runs.
+	 *
+	 * A stale database makes pacman fail with 404 on the first package step and every step after it is skipped. Only pacman is checked.
+	 *
+	 * @return The sentence to show ("... Run: sudo pacman -Syu, then run this again"), or "" when there is no problem or it is only a warning.
+	 */
+	function syncProblem() {
+		var pm = new bxrig.util.Packages().native( variables.inst.proc() );
+		if ( pm.tool() != "pacman" ) return "";
+		var s = pm.syncState();
+		return s.stale && !s.warnOnly ? s.reason & ". Run: " & s.fix & ", then run this again" : "";
+	}
+
 	// This program, to run the plan's own commands: BXRIG_SELF (tests, odd installs), else `bxrig` on PATH.
 	function selfPath() { return new bxrig.util.Env().named( "self", "bxrig" ); }
 
@@ -134,6 +148,9 @@ class Init {
 		// what the install step would add and what is already there (left alone)
 		data.apps = appsSplit( plan );
 		data.notes = planNotes( plan );
+		// a stale package database: shown as a note in a dry run, a precondition error when the plan would really run
+		var stale = syncProblem();
+		if ( len( stale ) ) { if ( arguments.yes && !arguments.dryRun ) plan.errors.append( stale ); else data.notes.append( stale ); }
 		if ( plan.errors.len() ) {
 			if ( arguments.asJson ) println( variables.cli.envelope( "init", 4, data ) );
 			else for ( var e in plan.errors ) println( "error: " & e );
@@ -211,6 +228,12 @@ class Init {
 		var plan = new bxrig.InitPlan().plan( arguments.answers, { theme: new bxrig.Palette().activeName() } );
 		if ( plan.errors.len() ) {
 			for ( var e in plan.errors ) println( "error: " & e );
+			return new bxrig.util.Exit().precondition();
+		}
+		var stale = syncProblem();
+		if ( len( stale ) ) {
+			println( "error: " & stale );
+			println( "Your answers are saved; run the install again with: bxrig init --rerun" );
 			return new bxrig.util.Exit().precondition();
 		}
 		var unknown = dropUnknown( plan );

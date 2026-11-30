@@ -1,5 +1,9 @@
-// pacman: the one place that knows its arguments. Builders return argv arrays (plans show them, runners run them); queries run them through Proc.
-// The AUR is another tool and lives in Aur.bx. Never a shell string (COMMAND-CONTRACT rule 9).
+/**
+ * pacman: the one place that knows its arguments.
+ *
+ * Builders return argv arrays (plans show them, runners run them); queries run them through Proc. The AUR is another tool and lives in
+ * Aur.bx. Never a shell string (COMMAND-CONTRACT rule 9). syncState() tells setup and init when the package database is too old to install from.
+ */
 class Pacman {
 	function init( proc = "" ) {
 		variables.proc = isSimpleValue( arguments.proc ) ? new bxrig.util.Proc( arguments.proc ) : arguments.proc;
@@ -140,6 +144,79 @@ class Pacman {
 		if ( r.exitCode == 0 ) return { ok: true, rows: parseUpgrades( r.output ), error: "" };
 		if ( r.exitCode == 2 ) return { ok: true, rows: [], error: "" };
 		return { ok: false, rows: [], error: len( trim( variables.proc.why( r ) ) ) ? trim( variables.proc.why( r ) ) : "checkupdates failed (exit " & r.exitCode & ")" };
+	}
+
+	// ---- stale package database ----
+
+	/**
+	 * The age in hours after which the package database counts as stale.
+	 *
+	 * Arch mirrors drop an old build once a newer one lands, so a database older than this can name files that now return 404.
+	 *
+	 * @return Hours (12).
+	 */
+	function staleHours() { return 12; }
+
+	/**
+	 * The command that brings the package database and the system up to date.
+	 *
+	 * @return The command as text ("sudo pacman -Syu"). Never `-Sy` alone: a partial upgrade is unsupported on Arch.
+	 */
+	function fixLine() { return "sudo pacman -Syu"; }
+
+	/**
+	 * How old the package database is.
+	 *
+	 * Reads the newest change time of the sync databases (/var/lib/pacman/sync/*.db) with find, so no root is needed.
+	 *
+	 * @return Whole hours since the newest database changed, or -1 when it cannot be read.
+	 */
+	function dbAgeHours() {
+		var r = variables.proc.exec( [ "sh", "-c", 'now=$(date +%s); new=$(find "$1" -maxdepth 1 -name "*.db" -printf "%T@\n" 2>/dev/null | sort -n | tail -n 1); [ -n "$new" ] && echo $(( ( now - ${new%.*} ) / 3600 ))', "_", "/var/lib/pacman/sync" ], 15 );
+		var t = trim( r.output ?: "" );
+		return r.exitCode == 0 && isNumeric( t ) ? int( t ) : -1;
+	}
+
+	/**
+	 * Decides whether the package database is stale, from facts already read (pure, so it is unit tested).
+	 *
+	 * Stale means older than staleHours() and updates are pending. When the pending updates are unknown (checkupdates missing or failed),
+	 * age alone decides and the verdict is warnOnly. An unknown age is never stale.
+	 *
+	 * @param ageHours Whole hours since the database changed, -1 when unknown.
+	 * @param pending Number of repository packages that have a newer version (ignored when pendingKnown is false).
+	 * @param pendingKnown True when checkupdates ran and said how many.
+	 *
+	 * @return A struct { stale, warnOnly, reason, fix }: warnOnly true when only the age was known; reason "" when not stale.
+	 */
+	function verdict( ageHours, pending, pendingKnown ) {
+		var out = { stale: false, warnOnly: false, reason: "", fix: fixLine() };
+		if ( arguments.ageHours < staleHours() ) return out;
+		if ( arguments.pendingKnown && arguments.pending < 1 ) return out;
+		out.stale = true;
+		out.warnOnly = !arguments.pendingKnown;
+		out.reason = "The package database is " & arguments.ageHours & " hours old" & ( arguments.pendingKnown ? " and " & arguments.pending & " updates are pending" : "" ) & ", so the mirrors may no longer have the files it lists (404)";
+		return out;
+	}
+
+	/**
+	 * Tests whether the package database is stale, before anything is installed.
+	 *
+	 * Runs checkupdates (a few seconds) only when the database is already older than staleHours().
+	 *
+	 * @return A struct { stale, warnOnly, ageHours, pending, reason, fix } (see verdict()); pending is -1 when it was not checked or unknown.
+	 */
+	function syncState() {
+		var age = dbAgeHours();
+		var pendingCount = -1;
+		if ( age >= staleHours() && canCheckUpdates() ) {
+			var p = pendingUpdates();
+			if ( p.ok ) pendingCount = p.rows.len();
+		}
+		var v = verdict( age, pendingCount, pendingCount >= 0 );
+		v.ageHours = age;
+		v.pending = pendingCount;
+		return v;
 	}
 
 	// ---- inner ----
