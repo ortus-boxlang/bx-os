@@ -38,6 +38,16 @@ On a terminal narrower than 92 columns (no step list) the Theme page keeps the l
 
 The **Input** page also asks about your fingerprint reader, but only when one is found: it turns the fingerprint on for `sudo`, password prompts and the lock screen (never the login screen), and the summary tells you how to enroll a finger. The **Input** page asks about keyboard layouts, natural scrolling, and the shortcut style: "Mac-style Super keys" (on by default) and, when it is on, "Which keyboard do you type on?" (PC: Alt and Win are swapped so Alt acts as Cmd; Apple: no swap). When an Apple Magic or Logitech device is paired or plugged in (or the Mac-style keys are on) it also asks "Input devices" (default: detect); the answer becomes the optional step `bxrig input offer`, see [Mice, trackpads and keyboards](../desktop/input.md). Off keeps the Traditional keys (classic Super-key tiling keys). The answers become `bxrig keys style` and the xremap setup, which is installed either way because copy, paste, cut and select all are remaps in both styles. See [Shortcuts](../desktop/shortcuts.md).
 
+## An old package database
+
+On Arch and CachyOS, pacman installs from its local copy of the package lists. When that copy is more than 12 hours old and updates are pending, the mirrors may no longer have the files it names, and the install fails with `404`. After you press Enter on the review, BxRig checks this before the first step. If the database is stale it stops, keeps your answers and tells you to run:
+
+```bash
+sudo pacman -Syu
+```
+
+Then run `bxrig init --rerun`. `bxrig setup hyprland`, `setup shell` and `setup terminal` stop the same way. If `checkupdates` (from `pacman-contrib`) is missing, only the age is known and you get a warning instead.
+
 ## The install screen
 
 When you press Enter on the review, the wizard stays on screen and installs. It does not drop back to a scrolling terminal.
