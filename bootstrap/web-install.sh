@@ -196,7 +196,7 @@ fetch() { curl -fsSL --retry 3 --retry-delay 2 --max-time 600 -o "$2" "$1"; }
 
 verify_sha() {   # verify_sha FILE SHAFILE
 	local want got
-	want="$(awk '{print $1}' "$2")"; got="$(sha256sum "$1" | awk '{print $1}')"
+	want="$(cut -d' ' -f1 "$2")"; got="$(sha256sum "$1" | cut -d' ' -f1)"
 	[[ -n "$want" && "$want" == "$got" ]]
 }
 
@@ -221,6 +221,9 @@ preflight() {
 	[[ -n "$PM" ]] || die "BxRig needs CachyOS, Arch Linux, openSUSE Tumbleweed or Slowroll, Ubuntu 26.04 or Debian 13 (no pacman, zypper or apt-get was found)"
 	command -v curl >/dev/null 2>&1 || die "curl is required"
 	command -v sha256sum >/dev/null 2>&1 || die "sha256sum is required"
+	# a minimal image may lack these; say so before any download instead of failing in the middle
+	for t in tar gzip sed grep cut; do command -v "$t" >/dev/null 2>&1 || die "$t is required (install it with $PM first)"; done
+	[[ $SRC_KIND != github ]] || command -v awk >/dev/null 2>&1 || die "awk is required for a github source (install it with $PM first)"
 	[[ "$(uname -m)" == x86_64 ]] || die "only x86_64 is supported for now (found $(uname -m))"
 	command -v sudo >/dev/null 2>&1 || die "sudo is required"
 	info "$PM, normal user, x86_64"
@@ -379,14 +382,14 @@ main() {
 	run_task "its checksum" fetch "$BASE/$CHANNEL/bxrig-linux-x86_64.sha256" "$TMP/bxrig.sha256"
 	verify_sha "$TMP/bxrig" "$TMP/bxrig.sha256" || die "the bxrig download does not match its SHA-256; nothing was installed"
 	if [[ "$PUBKEY_B64" != "@@PUBKEY_B64@@" && -n "$PUBKEY_B64" ]]; then
-		[[ "$(prop "$TMP/version.properties" sha256)" == "$(sha256sum "$TMP/bxrig" | awk '{print $1}')" ]] || die "bxrig does not match the signed release information; nothing was installed"
+		[[ "$(prop "$TMP/version.properties" sha256)" == "$(sha256sum "$TMP/bxrig" | cut -d' ' -f1)" ]] || die "bxrig does not match the signed release information; nothing was installed"
 	fi
 	info "bxrig verified (SHA-256$( [[ "$PUBKEY_B64" != "@@PUBKEY_B64@@" && -n "$PUBKEY_B64" ]] && echo ' and signature'))"
 	run_task "the install bundle" fetch "$BASE/$CHANNEL/bootstrap.tar.gz" "$TMP/bootstrap.tar.gz"
 	run_task "its checksum" fetch "$BASE/$CHANNEL/bootstrap.tar.gz.sha256" "$TMP/bootstrap.sha256"
 	verify_sha "$TMP/bootstrap.tar.gz" "$TMP/bootstrap.sha256" || die "the install bundle does not match its SHA-256; nothing was installed"
 	if [[ "$PUBKEY_B64" != "@@PUBKEY_B64@@" && -n "$PUBKEY_B64" ]]; then
-		[[ "$(prop "$TMP/version.properties" bootstrap_sha256)" == "$(sha256sum "$TMP/bootstrap.tar.gz" | awk '{print $1}')" ]] || die "the install bundle does not match the signed release information; nothing was installed"
+		[[ "$(prop "$TMP/version.properties" bootstrap_sha256)" == "$(sha256sum "$TMP/bootstrap.tar.gz" | cut -d' ' -f1)" ]] || die "the install bundle does not match the signed release information; nothing was installed"
 	fi
 	info "install bundle verified (SHA-256$( [[ "$PUBKEY_B64" != "@@PUBKEY_B64@@" && -n "$PUBKEY_B64" ]] && echo ' and signature'))"
 	mkdir -p "$TMP/src" && tar -xzf "$TMP/bootstrap.tar.gz" -C "$TMP/src"

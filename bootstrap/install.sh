@@ -284,7 +284,7 @@ mb_cannot_compile_message() {  # the active MatchBox version
 # The commit REF points at in REPO, 40 characters, empty when it cannot be read (no network, a commit id instead of a branch or tag).
 mb_remote_head() {
 	[[ "${BXRIG_SKIP_NETWORK:-0}" != 1 ]] && command -v git >/dev/null 2>&1 || return 0
-	GIT_TERMINAL_PROMPT=0 git ls-remote "$MB_REPO_URL" "refs/heads/$MB_BRANCH" "refs/tags/$MB_BRANCH" 2>/dev/null | awk '{print $1; exit}' | grep -E '^[0-9a-f]{40}$' || true
+	GIT_TERMINAL_PROMPT=0 git ls-remote "$MB_REPO_URL" "refs/heads/$MB_BRANCH" "refs/tags/$MB_BRANCH" 2>/dev/null | head -n 1 | cut -f1 | grep -E '^[0-9a-f]{40}$' || true
 }
 # Whether the toolchains stage has to (re)install MatchBox. Stable: only when none is installed (re-running does not move it; use mvm update).
 # Snapshot: always asked of mvm, which skips an unchanged build. Branch: no build here, another repo or branch, or the branch head moved.
@@ -372,7 +372,7 @@ inspect() {
 	cpu="$(uname -m)"
 	if [[ "$(id -u)" == 0 ]]; then is_root=1; else is_root=0; fi
 	have_sudo=0; command -v sudo >/dev/null 2>&1 && have_sudo=1
-	free_gb="$(df -Pk "$HOME" 2>/dev/null | awk 'NR==2{printf "%d", $4/1048576}')"; free_gb="${free_gb:-0}"
+	free_kb="$(df -Pk "$HOME" 2>/dev/null | sed -n 2p | tr -s ' ' | cut -d' ' -f4)"; free_gb=$(( ${free_kb:-0} / 1048576 ))
 	if [[ "${BXRIG_SKIP_NETWORK:-0}" == 1 ]]; then net="skipped"
 	elif curl -fsSI -m 6 -o /dev/null https://downloads.ortussolutions.com/ >/dev/null 2>&1; then net="ok"; else net="unreachable"; fi
 	java_ver=""; if jb="$(tool_path java)"; then java_ver="$(PATH="$probe_path" "$jb" -version 2>&1 | grep -m1 -oE 'version "[0-9][0-9.]*' | grep -oE '[0-9][0-9.]*' || true)"; fi

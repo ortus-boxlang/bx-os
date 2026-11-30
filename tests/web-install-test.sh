@@ -183,12 +183,12 @@ grep -q 'gh-api/repos/acme/proj/commits/feat/x' "$tmp/curl.argv" || fail 'the AP
 stages() { grep '^stage' "$LOG" | cut -d' ' -f2- | tr '\n' '|'; }
 gstages() { : > "$LOG"; rm -f "$tmp/binhome/bxrig"; gcode --yes --no-wizard --source github:acme/proj@feat/x "$@" >/dev/null; stages; }
 sstages() { : > "$LOG"; rm -f "$tmp/binhome/bxrig"; run --yes --no-wizard "$@" >/dev/null 2>&1; stages; }
-[[ "$(gstages --matchbox-branch feature/x)" == 'packages --yes|toolchains --yes --matchbox-branch feature/x|binary --yes --force|core --yes|' ]] || fail "github with a branch: $(cat "$LOG")"
-[[ "$(gstages --matchbox-branch feature/x --matchbox-repo someone/fork)" == 'packages --yes|toolchains --yes --matchbox-branch feature/x --matchbox-repo someone/fork|binary --yes --force|core --yes|' ]] || fail "github with a branch and repo: $(cat "$LOG")"
-[[ "$(gstages --snapshot)" == 'packages --yes|toolchains --yes --snapshot|binary --yes --force|core --yes|' ]] || fail "github with --snapshot is not silently switched to a branch build: $(cat "$LOG")"
+[[ "$(gstages --matchbox-branch feature/x)" == 'packages --yes|toolchains --yes --matchbox-branch feature/x|binary --yes --force|path --yes|core --yes|' ]] || fail "github with a branch: $(cat "$LOG")"
+[[ "$(gstages --matchbox-branch feature/x --matchbox-repo someone/fork)" == 'packages --yes|toolchains --yes --matchbox-branch feature/x --matchbox-repo someone/fork|binary --yes --force|path --yes|core --yes|' ]] || fail "github with a branch and repo: $(cat "$LOG")"
+[[ "$(gstages --snapshot)" == 'packages --yes|toolchains --yes --snapshot|binary --yes --force|path --yes|core --yes|' ]] || fail "github with --snapshot is not silently switched to a branch build: $(cat "$LOG")"
 [[ "$(gstages --matchbox-from-source)" == 'packages --yes|toolchains --yes --matchbox-from-source|binary --yes --force|path --yes|core --yes|' ]] || fail "github with --matchbox-from-source: $(cat "$LOG")"
 # the stable path: the prebuilt bxrig only needs the MatchBox toolchain, so the default asks for nothing special
-[[ "$(sstages)" == 'packages --yes|toolchains --yes|binary --yes --binary '*' --force|core --yes|' ]] || fail "stable default stages: $(cat "$LOG")"
+[[ "$(sstages)" == 'packages --yes|toolchains --yes|binary --yes --binary '*' --force|path --yes|core --yes|' ]] || fail "stable default stages: $(cat "$LOG")"
 [[ "$(sstages --snapshot)" == *'|toolchains --yes --snapshot|'* ]] || fail "stable with --snapshot: $(cat "$LOG")"
 [[ "$(sstages --matchbox-branch feature/x --matchbox-repo someone/fork)" == *'|toolchains --yes --matchbox-branch feature/x --matchbox-repo someone/fork|'* ]] || fail "stable with a branch and repo: $(cat "$LOG")"
 [[ "$(sstages --matchbox-from-source)" == *'|toolchains --yes --matchbox-from-source|'* ]] || fail "stable with --matchbox-from-source: $(cat "$LOG")"
