@@ -54,14 +54,22 @@ bxrig time bar weather off|icon|temp|both --yes
 
 ![The bar clock with the weather](../assets/screenshots/clock-weather-bar.webp)
 
-The Dense bar layout also has Noctalia's own weather widget; this option is separate and does not need it.
+The Dense bar layout has Noctalia's own weather widget; when you turn this option on, that widget is left out, so there is one weather and not two.
 
 ## This computer's zone
 
 The Zone page shows the zone and has the automatic switch (`bxrig time auto on|off`) and a place search with three buttons: **Follow** (add to the world clock), **My place** (your weather place) and **Set zone** (this computer). Setting the machine zone and the automatic switch need `sudo`, so they open in a terminal.
 
+## The setup wizard
+
+On the Look page, after the world clock, the wizard asks **Weather**. If you say yes it asks for your city (typed in your language; leave it empty to find it from your IP address, which a location service sees), and whether the weather shows in the bar. The install then runs `bxrig weather place` and `bxrig time bar weather`. A failure (no network) does not stop the install: set it later with the commands above.
+
+## The map
+
+Click a dot to see the time zone nearest to it (`bxrig time near @LAT,LON`), with **Follow** (add it to the world clock) and **Set zone** (this computer, in a terminal).
+
 ## Limits
 
-- Typing in the panel's search field was not verified in the test desktop (the key presses did not reach it), so the search was checked through the command and the results card with a preset text.
-- The Map is a stylized dot picture. It marks your zones and shows day and night, but a click on it does nothing yet.
+- Typing in the panel's search field was not verified in the test desktop (the key presses did not reach it, and a stray dialog was holding the keyboard). The panels now ask for the keyboard on click (`keyboard_focus = "on_demand"`). The search itself is tested through the command, and the results card was seen with a preset text.
+- The Map is a stylized dot picture; a dot picks the nearest zone, not a city.
 - Not tried on a real laptop with a changing location or on Plasma.

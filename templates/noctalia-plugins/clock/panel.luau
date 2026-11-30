@@ -715,6 +715,18 @@ local function computerPage(s)
 end
 
 -- Map: the land as dots (a stylized picture), bright where it is day now, with the cities you follow marked.
+-- A click on a dot of the map: the zone nearest to that point (`time near LAT LON`).
+local function pickMap(lat, lon, row, col)
+	P.state.mapCell = row * 100 + col
+	P:fetch({ "time", "near", "@" .. tostring(lat) .. "," .. tostring(lon) }, function(data)
+		P.state.mapPick = data
+	end, { channel = "near", onError = function(err)
+		P.state.mapPick = nil
+		P.state.error = err
+	end })
+	P:render()
+end
+
 local function mapPage(s)
 	local sunLon, decl = sunNow()
 	local marks = {}
@@ -745,6 +757,9 @@ local function mapPage(s)
 			local lon = -177 + (c - 1) * 6
 			local fill = nil
 			local m = marks[r * 100 + c]
+			if s.mapCell == r * 100 + c then
+				m = "error"
+			end
 			if m ~= nil then
 				fill = m
 			elseif line:sub(c, c) == "#" then
@@ -757,7 +772,10 @@ local function mapPage(s)
 					table.insert(cells, ui.box({ width = sea * MAP_PITCH, height = MAP_CELL }))
 					sea = 0
 				end
-				table.insert(cells, ui.box({ width = MAP_CELL, height = MAP_CELL, radius = 2, fill = fill }))
+				local dotLat, dotLon, dotRow, dotCol = lat, lon, r, c
+				table.insert(cells, ui.box({ key = "dot-" .. r .. "-" .. c, width = MAP_CELL, height = MAP_CELL, radius = 2, fill = fill, onClick = function()
+					pickMap(dotLat, dotLon, dotRow, dotCol)
+				end }))
 				table.insert(cells, ui.box({ width = MAP_PITCH - MAP_CELL, height = MAP_CELL }))
 			end
 		end
@@ -774,6 +792,29 @@ local function mapPage(s)
 			ui.label({ text = "bright: day now · dim: night", fontSize = 10, color = "on_surface_variant" }),
 		}),
 	}
+	local pick = s.mapPick
+	if type(pick) == "table" and str(pick.zone) ~= "" then
+		table.insert(kids, ui.column({ gap = 6, paddingH = 12, paddingV = 10, radius = 12, fill = "surface_container" }, {
+			ui.label({ text = str(pick.city), fontSize = 14, fontWeight = "bold", maxLines = 1 }),
+			ui.label({ text = str(pick.zone) .. "  ·  " .. str(pick.time) .. "  ·  " .. str(pick.note), fontSize = 11, color = "on_surface_variant", maxLines = 2 }),
+			ui.row({ gap = 6 }, {
+				ui.button({ key = "map-follow", text = "Follow", glyph = "plus", variant = "outline", controlSize = "sm", flexGrow = 1, onClick = function()
+					change({ "time", "world", "add", str(pick.zone), "--yes" }, function()
+						P.state.note = str(pick.city) .. " is on your world clock"
+						loadAll()
+					end)
+				end }),
+				ui.button({ key = "map-zone", text = "Set zone", glyph = "device-laptop", variant = "outline", controlSize = "sm", flexGrow = 1, onClick = function()
+					inTerminal({ "time", "zone", str(pick.zone), "--yes" })
+				end }),
+			}),
+		}))
+	else
+		table.insert(kids, ui.label({ text = "Click a dot to see the time zone there.", fontSize = 10, color = "on_surface_variant", textAlign = "center" }))
+	end
+	if s.note ~= nil then
+		table.insert(kids, ui.label({ text = s.note, fontSize = 11, color = "primary", maxLines = 2 }))
+	end
 	for _, z in ipairs(zones) do
 		if type(z) == "table" then
 			table.insert(kids, ui.row({ gap = 8, align = "center", paddingH = 10, paddingV = 4, radius = 10, fill = "surface_container" }, {
@@ -977,6 +1018,8 @@ P = framework.panel({
 			placeText = "",
 			placeKey = 1,
 			note = nil,
+			mapPick = nil,
+			mapCell = 0,
 			lastFetchMs = 0,
 		}
 	end,

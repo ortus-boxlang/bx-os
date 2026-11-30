@@ -83,6 +83,11 @@ run "$binary" time world add Europe/Madrid --yes >/dev/null; jq -e '.zones | ind
 # ---- this computer's zone by place ----
 [[ "$(code "$binary" time zone Madrid)" == 2 ]] || fail 'time zone by place is a plan without --yes'
 run "$binary" time zone Madrid --yes >/dev/null; [[ "$(cat "$tmp/fake/zone")" == Europe/Madrid ]] || fail 'time zone Madrid sets Europe/Madrid'
+# ---- the zone nearest to a point of the map ----
+run "$binary" time near @40.4,-3.7 --json | jq -e '.data.zone == "Europe/Madrid" and (.data.time | test("^[0-9]{2}:[0-9]{2}$"))' >/dev/null || fail 'time near Madrid'
+run "$binary" time near @-33.9,151.2 --json | jq -e '.data.zone == "Australia/Sydney"' >/dev/null || fail 'time near Sydney'
+[[ "$(code "$binary" time near 40)" == 2 && "$(code "$binary" time near x,y)" == 2 ]] || fail 'time near needs two numbers'
+
 # ---- weather in the bar ----
 [[ "$(code "$binary" time bar weather sometimes)" == 2 ]] || fail 'bad bar weather exits 2'
 run "$binary" time bar weather both --yes >/dev/null; grep -q '^weather = "both"' "$tmp/cfg/noctalia/config.toml" || fail 'the bar weather setting is written into the Noctalia config for the Clock plugin'
