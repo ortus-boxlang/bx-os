@@ -1,13 +1,21 @@
 // BxRig boot splash (Plymouth script plugin). Written by `bxrig setup boot`.
-// The laptop fades in over a slowly breathing green-to-cyan glow; five dots pulse in turn below it; the one-liner sits underneath.
-// A password prompt (an encrypted disk) shows a rounded field with one dot per character.
+// Booting: the laptop fades in over a slowly breathing green-to-cyan glow; five dots pulse in turn below it; the one-liner sits underneath.
+// An encrypted disk asks for its password on its own screen: the BxRig logo top left, a locked disk, "Unlock your disk", a rounded field with
+// one dot per typed character. A wrong password turns the disk and the field red and shakes them (the field empties); the right one opens
+// the padlock and the screen goes back to the boot splash. The plugin has no clock, battery or keyboard-layout information, so there are none here.
+// Only calls the shipped themes use are used: Image, Image.Text, Sprite, SetPosition, SetOpacity, Math.Sin/Min/Max, the Plymouth.Set*Function callbacks.
+// Wrong password: Plymouth has no callback for it; the password callback runs again with 0 typed characters straight after a longer entry
+// (a backspace goes down by one), and that is what is treated as a refused password.
 
 Window.SetBackgroundTopColor(0.137, 0.149, 0.200);
 Window.SetBackgroundBottomColor(0.071, 0.078, 0.106);
 
-cx = Window.GetX() + Window.GetWidth() / 2;
-cy = Window.GetY() + Window.GetHeight() / 2 - 40;
+wx = Window.GetX();
+wy = Window.GetY();
+cx = wx + Window.GetWidth() / 2;
+cy = wy + Window.GetHeight() / 2 - 40;
 
+// ---- the boot splash ----
 glow.image = Image("glow.png");
 glow.sprite = Sprite(glow.image);
 glow.sprite.SetPosition(cx - glow.image.GetWidth() / 2, cy - glow.image.GetHeight() / 2, 1);
@@ -30,43 +38,181 @@ for (i = 0; i < 5; i++) {
 	dots[i].SetOpacity(0.15);
 }
 
+// ---- the disk password screen ----
+hl.image = Image("header-logo.png");
+hl.sprite = Sprite(hl.image);
+hl.sprite.SetPosition(wx + 48, wy + 36, 30);
+hl.sprite.SetOpacity(0);
+
+dkx = cx - 132;
+dky = cy - 215;
+dk[0] = Sprite(Image("disk-locked.png"));
+dk[1] = Sprite(Image("disk-wrong.png"));
+dk[2] = Sprite(Image("disk-open-1.png"));
+dk[3] = Sprite(Image("disk-open-2.png"));
+dk[4] = Sprite(Image("disk-open-3.png"));
+for (i = 0; i < 5; i++) {
+	dk[i].SetPosition(dkx, dky, 30);
+	dk[i].SetOpacity(0);
+}
+
+title.image = Image.Text("Unlock your disk", 0.91, 0.92, 0.96, 1, "Sans Bold 18");
+title.sprite = Sprite(title.image);
+title.sprite.SetPosition(cx - title.image.GetWidth() / 2, cy + 20, 30);
+title.sprite.SetOpacity(0);
+
+fx = cx - 260;
+fy = cy + 75;
+fld = Sprite(Image("field.png"));
+fld.SetPosition(fx, fy, 30);
+fld.SetOpacity(0);
+fle = Sprite(Image("field-err.png"));
+fle.SetPosition(fx, fy, 31);
+fle.SetOpacity(0);
+
+dotimg = Image("dot.png");
+for (i = 0; i < 24; i++) {
+	pd[i] = Sprite(dotimg);
+	pd[i].SetPosition(fx + 30 + i * 20, fy + 25, 32);
+	pd[i].SetOpacity(0);
+}
+
+hint.image = Image.Text("Type your disk password and press Enter", 0.65, 0.68, 0.80, 1, "Sans 11");
+hint.sprite = Sprite(hint.image);
+hint.sprite.SetPosition(cx - hint.image.GetWidth() / 2, fy + 90, 30);
+hint.sprite.SetOpacity(0);
+
+bad.image = Image.Text("Wrong password. Try again.", 0.97, 0.46, 0.56, 1, "Sans Bold 12");
+bad.sprite = Sprite(bad.image);
+bad.sprite.SetPosition(cx - bad.image.GetWidth() / 2, fy + 90, 31);
+bad.sprite.SetOpacity(0);
+
+// ---- state ----
 t = 0;
+scene = 0;          // 0 booting, 1 asking for the password, 2 the password was accepted (the padlock opens)
+boot_a = 0;         // opacity of the boot splash
+ask_a = 0;          // opacity of the password screen
+nbul = 0;           // characters typed now
+prev_bullets = 0;
+wrong_t = 0;        // counts down from 40 after a refused password
+open_t = 0;         // counts up while the padlock opens
+bad_on = 0;         // the "wrong password" line shows until typing starts again
+
+fun show_disk(which, a) {
+	for (i = 0; i < 5; i++) {
+		if (i == which) dk[i].SetOpacity(a);
+		else dk[i].SetOpacity(0);
+	}
+}
+
 fun refresh() {
 	t++;
 	fade = Math.Min(t / 45, 1);
-	logo.sprite.SetOpacity(fade);
-	tag.sprite.SetOpacity(Math.Min(Math.Max((t - 30) / 40, 0), 1) * 0.85);
-	glow.sprite.SetOpacity(fade * (0.55 + 0.35 * Math.Sin(t / 22)));
-	// a wave runs along the dots
+
+	// what is on screen follows the scene
+	if (scene == 1) {
+		ask_a = Math.Min(ask_a + 0.07, 1);
+		boot_a = Math.Max(boot_a - 0.12, 0);
+	}
+	if (scene == 2) {
+		open_t++;
+		if (open_t > 85) ask_a = Math.Max(ask_a - 0.06, 0);
+		if (open_t > 100) boot_a = Math.Min(boot_a + 0.05, 1);
+		if (ask_a <= 0) scene = 0;
+	}
+	if (scene == 0) {
+		ask_a = Math.Max(ask_a - 0.1, 0);
+		boot_a = Math.Min(boot_a + 0.08, 1);
+	}
+
+	// the boot splash
+	logo.sprite.SetOpacity(fade * boot_a);
+	tag.sprite.SetOpacity(Math.Min(Math.Max((t - 30) / 40, 0), 1) * 0.85 * boot_a);
+	glow.sprite.SetOpacity(fade * (0.55 + 0.35 * Math.Sin(t / 22)) * boot_a);
 	for (i = 0; i < 5; i++) {
 		p = Math.Sin(t / 9 - i * 0.9);
-		dots[i].SetOpacity(fade * (0.25 + 0.75 * Math.Max(p, 0)));
+		dots[i].SetOpacity(fade * boot_a * (0.25 + 0.75 * Math.Max(p, 0)));
+	}
+
+	// the password screen
+	hl.sprite.SetOpacity(ask_a);
+	title.sprite.SetOpacity(ask_a);
+	hint.sprite.SetOpacity(ask_a * (1 - bad_on));
+	bad.sprite.SetOpacity(ask_a * bad_on);
+
+	ox = 0;
+	if (wrong_t > 0) {
+		wrong_t--;
+		ox = Math.Sin(wrong_t * 0.9) * (wrong_t / 40) * 16;
+	}
+	if (wrong_t > 0) {
+		show_disk(1, ask_a);
+		fld.SetOpacity(0);
+		fle.SetOpacity(ask_a);
+	} else {
+		fld.SetOpacity(ask_a);
+		fle.SetOpacity(0);
+		if (scene == 2) {
+			// the padlock opens: shackle lifts in three steps, the last one in green
+			if (open_t < 30) show_disk(0, ask_a);
+			else if (open_t < 38) show_disk(2, ask_a);
+			else if (open_t < 46) show_disk(3, ask_a);
+			else show_disk(4, ask_a);
+		} else {
+			// breathing while it waits
+			show_disk(0, ask_a * (0.85 + 0.15 * Math.Sin(t / 14)));
+		}
+	}
+	for (i = 0; i < 5; i++) dk[i].SetPosition(dkx + ox, dky, 30);
+	fld.SetPosition(fx + ox, fy, 30);
+	fle.SetPosition(fx + ox, fy, 31);
+	for (i = 0; i < 24; i++) {
+		pd[i].SetPosition(fx + 30 + i * 20 + ox, fy + 25, 32);
+		if (i < nbul && scene == 1) pd[i].SetOpacity(ask_a);
+		else pd[i].SetOpacity(0);
 	}
 }
 Plymouth.SetRefreshFunction(refresh);
 
 // ---- password prompt ----
+// Plymouth may call the "normal" callback after every Enter, right or wrong. So an accepted password is only believed after half a second
+// (30 frames) without a new prompt; a prompt that comes back sooner, with the field emptied after a longer entry, is a refused password.
 fun show_password(prompt, bullets) {
-	box.image = Image.Text("  " + prompt + "  ", 0.78, 0.82, 0.96, 1, "Sans 12");
-	box.sprite = Sprite(box.image);
-	box.sprite.SetPosition(cx - box.image.GetWidth() / 2, cy + logo.image.GetHeight() / 2 + 130, 20);
-	stars = "";
-	for (i = 0; i < bullets && i < 32; i++) stars = stars + "• ";
-	field.image = Image.Text(stars, 0, 1, 0.47, 1, "Sans 14");
-	field.sprite = Sprite(field.image);
-	field.sprite.SetPosition(cx - field.image.GetWidth() / 2, cy + logo.image.GetHeight() / 2 + 160, 20);
+	if (scene == 2 && open_t >= 30) prev_bullets = 0;
+	if (bullets == 0 && prev_bullets >= 2) {
+		wrong_t = 40;
+		bad_on = 1;
+	}
+	if (scene != 1) {
+		scene = 1;
+		open_t = 0;
+	}
+	if (bullets > 0) bad_on = 0;
+	prev_bullets = bullets;
+	nbul = bullets;
 }
+// the prompt is over: probably accepted, so the padlock starts to open (called at boot too, when there is no prompt yet: then nothing happens)
 fun hide_password() {
-	box.sprite.SetOpacity(0);
-	field.sprite.SetOpacity(0);
+	if (scene == 1) {
+		scene = 2;
+		open_t = 0;
+		nbul = 0;
+		bad_on = 0;
+	}
 }
 Plymouth.SetDisplayPasswordFunction(show_password);
 Plymouth.SetDisplayNormalFunction(hide_password);
 
 // ---- messages (e.g. "checking the disk") ----
+msg_on = 0;
 fun show_message(text) {
 	msg.image = Image.Text(text, 0.65, 0.68, 0.80, 1, "Sans 11");
 	msg.sprite = Sprite(msg.image);
-	msg.sprite.SetPosition(cx - msg.image.GetWidth() / 2, Window.GetY() + Window.GetHeight() - 60, 20);
+	msg.sprite.SetPosition(cx - msg.image.GetWidth() / 2, wy + Window.GetHeight() - 60, 40);
+	msg_on = 1;
 }
-Plymouth.SetMessageFunction(show_message);
+fun hide_message(text) {
+	if (msg_on == 1) msg.sprite.SetOpacity(0);
+}
+Plymouth.SetDisplayMessageFunction(show_message);
+Plymouth.SetHideMessageFunction(hide_message);

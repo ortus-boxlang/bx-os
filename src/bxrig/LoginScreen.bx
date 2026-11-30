@@ -1,0 +1,264 @@
+// `bxrig login status|enable|disable|sync`: the BxRig login screen (an SDDM theme that follows the active BxRig theme).
+// status    what the machine has: SDDM, the installed sessions, the lockout rule from PAM faillock, and whether the root disk is encrypted.
+// enable    plan: install the theme, make it SDDM's theme, allow the one sync helper through sudo, preselect the BxRig session.
+// disable   plan: put SDDM's theme back and remove what enable added.
+// autologin on|off   (encrypted root only) log in without the SDDM password, because the disk password was just typed at boot.
+// sync      copy the active theme's colours and wallpaper into the login theme (run by `bxrig theme set`).
+// A step runs only with --yes (plan exit 2, --dry-run exit 0).
+// The lockout line comes from the system (faillock.conf), never from a guess: deny, fail_interval and unlock_time, with the PAM defaults
+// (3 tries, 900 s window, 600 s lock) when the file leaves them out.
+// Test overrides: BXRIG_FAILLOCK_CONF, BXRIG_SDDM_CONF_DIR, BXRIG_LOGIN_THEME_DIR, BXRIG_LOGIN_LIBEXEC, BXRIG_SUDOERS_DIR, BXRIG_SESSION_DIRS, BXRIG_SDDM_STATE.
+// Exit: 0 ok, 2 plan without --yes, 4 precondition (root, SDDM missing), 6 a step failed.
+class LoginScreen {
+	function init( cli, runner = "" ) {
+		variables.cli = arguments.cli;
+		variables.environ = new bxrig.util.Env();
+		variables.inst = new bxrig.Installer( arguments.runner );
+		variables.proc = variables.inst.proc();
+		variables.out = new bxrig.util.Out( variables.cli, "login" );
+		return this;
+	}
+
+	function themeDir() { return variables.environ.named( "loginThemeDir", "/usr/share/sddm/themes/bxrig" ); }
+	function sddmConfDir() { return variables.environ.named( "sddmConfDir", "/etc/sddm.conf.d" ); }
+	function faillockConf() { return variables.environ.named( "faillockConf", "/etc/security/faillock.conf" ); }
+	function dropIn() { return sddmConfDir() & "/10-bxrig.conf"; }
+	function libexec() { return variables.environ.named( "loginLibexec", "/usr/libexec/bxrig" ); }
+	function helper() { return libexec() & "/login-sync"; }
+	function sudoersFile() { return variables.environ.named( "sudoersDir", "/etc/sudoers.d" ) & "/bxrig-login"; }
+	function themeFiles() { return [ "Main.qml", "metadata.desktop", "theme.conf" ]; }
+	function user() {
+		var u = variables.environ.get( "USER", "" );
+		if ( len( u ) ) return u;
+		var r = variables.proc.exec( [ "id", "-un" ], 10 );
+		return r.exitCode == 0 ? trim( r.output ) : "";
+	}
+
+	// The SDDM theme in use: the last Current= under [Theme] in /etc/sddm.conf and the drop-ins in sddm.conf.d ("" when none sets it).
+	function activeTheme() {
+		var ini = new bxrig.util.Ini();
+		var cur = "";
+		var files = [];
+		if ( directoryExists( sddmConfDir() ) ) for ( var f in directoryList( sddmConfDir(), false, "name" ) ) if ( reFind( "\.conf$", f ) ) files.append( sddmConfDir() & "/" & f );
+		files.sort( "text" );
+		for ( var file in files ) cur = ini.last( fileRead( file ), "Theme", "Current", cur );
+		return cur;
+	}
+
+	// The faillock rule, in seconds, from faillock.conf with the PAM defaults for what it does not set.
+	function lockout() {
+		var r = { deny: 3, fail_interval: 900, unlock_time: 600, source: "pam defaults" };
+		if ( !fileExists( faillockConf() ) ) return r;
+		r.source = faillockConf();
+		for ( var line in listToArray( fileRead( faillockConf() ), chr( 10 ) ) ) {
+			var l = trim( line );
+			if ( !len( l ) || left( l, 1 ) == "##" ) continue;
+			var m = reFind( "^(deny|fail_interval|unlock_time)[ \t]*=[ \t]*([0-9]+)", l, 1, true );
+			if ( m.pos[ 1 ] > 0 ) r[ mid( l, m.pos[ 2 ], m.len[ 2 ] ) ] = val( mid( l, m.pos[ 3 ], m.len[ 3 ] ) );
+		}
+		return r;
+	}
+
+	// Whether the root filesystem sits on a LUKS (crypt) device: true, false, or "" when it cannot be told.
+	function rootEncrypted() {
+		var src = variables.proc.exec( [ "findmnt", "-n", "-o", "SOURCE", "/" ], 10 );
+		if ( src.exitCode != 0 || !len( trim( src.output ) ) ) return { known: false, encrypted: false, source: "" };
+		var dev = trim( src.output );
+		dev = reReplace( dev, "\[.*\]$", "" );
+		var t = variables.proc.exec( [ "lsblk", "-s", "-n", "-o", "TYPE", dev ], 10 );
+		if ( t.exitCode != 0 ) return { known: false, encrypted: false, source: dev };
+		return { known: true, encrypted: arrayFind( listToArray( t.output, chr( 10 ) ).map( function( x ) { return trim( x ); } ), "crypt" ) > 0, source: dev };
+	}
+
+	function autologinFile() { return sddmConfDir() & "/20-bxrig-autologin.conf"; }
+	// SDDM's automatic login from /etc/sddm.conf.d (last value wins): { user, session, ours }.
+	function autologinInfo() {
+		var ini = new bxrig.util.Ini();
+		var u = ""; var ss = "";
+		var files = [];
+		if ( directoryExists( sddmConfDir() ) ) for ( var f in directoryList( sddmConfDir(), false, "name" ) ) if ( reFind( "\.conf$", f ) ) files.append( sddmConfDir() & "/" & f );
+		files.sort( "text" );
+		for ( var file in files ) { var t = fileRead( file ); u = ini.last( t, "Autologin", "User", u ); ss = ini.last( t, "Autologin", "Session", ss ); }
+		return { enabled: len( u ) > 0, user: u, session: ss, ours: fileExists( autologinFile() ) };
+	}
+
+	function data() {
+		var sess = new bxrig.Session( variables.cli );
+		var root = rootEncrypted();
+		return {
+			sddm_installed: variables.proc.has( "sddm" ),
+			theme_installed: directoryExists( themeDir() ),
+			theme_active: activeTheme(),
+			sessions: sess.sessions(),
+			preselected: sess.current(),
+			lockout: lockout(),
+			autologin: autologinInfo(),
+			root: root
+		};
+	}
+
+	function minutes( s ) { return s % 60 == 0 ? ( s / 60 ) & " min" : s & " s"; }
+
+	function status( asJson ) {
+		var d = data();
+		var l = d.lockout;
+		var lines = [
+			"SDDM: " & ( d.sddm_installed ? "installed" : "not installed" ),
+			"BxRig login theme: " & ( d.theme_installed ? "installed" : "not installed" ) & ( len( d.theme_active ) ? " (SDDM uses: " & d.theme_active & ")" : "" ),
+			"sessions: " & ( d.sessions.len() ? d.sessions.map( function( s ) { return s.name; } ).toList( ", " ) : "none found" ),
+			"lockout: " & l.deny & " wrong tries in " & minutes( l.fail_interval ) & " lock the account for " & minutes( l.unlock_time ) & " (" & l.source & ")",
+			"automatic login: " & ( d.autologin.enabled ? "on for " & d.autologin.user & ( d.autologin.ours ? " (bxrig login autologin off turns it off)" : " (set outside BxRig)" ) : "off" ),
+			"root disk: " & ( !d.root.known ? "could not tell" : ( d.root.encrypted ? "encrypted (" & d.root.source & ")" : "not encrypted" ) )
+		];
+		return variables.out.say( "ok", d, arguments.asJson, lines );
+	}
+
+	// The files `enable` installs, written to a staging folder first (copied into place with sudo).
+	function stage( dir ) {
+		directoryCreate( arguments.dir, true, true );
+		var td = new bxrig.TemplateData();
+		for ( var f in themeFiles() ) fileWrite( arguments.dir & "/" & f, td.text( "sddm/" & f ) );
+		var assets = new bxrig.Assets( variables.cli, variables.inst.runner() );
+		for ( var img in [ "logo-for-dark.png", "logo-for-light.png" ] ) assets.decode( "login/" & img, arguments.dir & "/" & img );
+		fileWrite( arguments.dir & "/login-sync", td.text( "sddm/login-sync" ) );
+		fileWrite( arguments.dir & "/10-bxrig.conf", "[Theme]" & chr( 10 ) & "Current=bxrig" & chr( 10 ) );
+		fileWrite( arguments.dir & "/sudoers", "## Written by bxrig login enable. Lets " & user() & " run only the login-sync helper without a password." & chr( 10 ) & user() & " ALL=(root) NOPASSWD: " & helper() & chr( 10 ) );
+	}
+
+	// The steps `enable` takes, each with the commands it runs ("%STAGE%" is the staging folder).
+	function enablePlan( stg ) {
+		var themeCmds = [ [ "sudo", "install", "-d", "-m", "755", themeDir() ] ];
+		for ( var f in themeFiles().append( "logo-for-dark.png" ).append( "logo-for-light.png" ) ) themeCmds.append( [ "sudo", "install", "-m", "644", arguments.stg & "/" & f, themeDir() & "/" & f ] );
+		return [
+			{ id: "theme", title: "put the BxRig login theme in " & themeDir(), stage: true, commands: themeCmds },
+			{ id: "config", title: "make it SDDM's theme (" & dropIn() & ")", commands: [ [ "sudo", "install", "-d", "-m", "755", sddmConfDir() ], [ "sudo", "install", "-m", "644", arguments.stg & "/10-bxrig.conf", dropIn() ] ] },
+			{ id: "helper", title: "install the sync helper, owned by root (" & helper() & ")", commands: [ [ "sudo", "install", "-d", "-m", "755", libexec() ], [ "sudo", "install", "-m", "755", arguments.stg & "/login-sync", helper() ] ] },
+			{ id: "sudoers", title: "let " & ( len( user() ) ? user() : "your user" ) & " run only that helper without a password (" & sudoersFile() & ", checked with visudo)",
+				commands: [ [ "sudo", "visudo", "-cf", arguments.stg & "/sudoers" ], [ "sudo", "install", "-d", getDirectoryFromPath( sudoersFile() ) ], [ "sudo", "install", "-m", "440", arguments.stg & "/sudoers", sudoersFile() ] ] },
+			{ id: "session", title: "preselect the BxRig session", self: [ "session", "set", "bxrig", "--yes" ] },
+			{ id: "sync", title: "copy the active theme's colours and wallpaper into the login theme", self: [ "login", "sync" ] }
+		];
+	}
+
+	function disablePlan() {
+		return [ { id: "remove", title: "remove the login theme, the sync helper and the sudoers rule; SDDM goes back to its own theme",
+				commands: [ [ "sudo", "rm", "-f", dropIn(), sudoersFile(), helper() ], [ "sudo", "rm", "-rf", themeDir() ] ] } ];
+	}
+
+	// The seven theme values for the helper, from the active BxRig theme: { ok, args, wallpaper, theme } or { ok: false, error }.
+	function syncValues() {
+		var th = new bxrig.Theme( variables.cli );
+		var tc = new bxrig.ThemeColors();
+		var st = th.readState();
+		if ( !len( st.name ) ) return { ok: false, error: "no BxRig theme is set yet: run bxrig theme set NAME" };
+		var t = th.find( st.name );
+		if ( !t.found ) return { ok: false, error: "the active theme " & st.name & " was not found" };
+		var p = tc.parse( t.colorsText );
+		if ( !p.ok ) return { ok: false, error: st.name & " is not a valid theme" };
+		var c = p.colors;
+		var l = lockout();
+		var wall = th.wallpaperFor( t );
+		return { ok: true, theme: t.name, wallpaper: wall,
+			args: [ c.background, tc.mix( c.background, c.foreground, 0.12 ), c.foreground, c.accent, c.color1, tc.isLight( c ) ? "true" : "false", l.deny & "", ceiling( l.unlock_time / 60 ) & "" ] };
+	}
+
+	// `sync`: runs the helper through `sudo -n` (never asks for a password; without the rule it says so). The wallpaper goes in on stdin.
+	function sync( asJson ) {
+		if ( !directoryExists( themeDir() ) ) return variables.out.precondition( "the login theme is not installed: run bxrig login enable", arguments.asJson );
+		var v = syncValues();
+		if ( !v.ok ) return variables.out.precondition( v.error, arguments.asJson );
+		var wall = len( v.wallpaper ) && fileExists( v.wallpaper ) ? v.wallpaper : "/dev/null";
+		var argv = [ "sh", "-c", 'w=$1; shift; exec sudo -n "$@" < "$w"', "_", wall, helper() ];
+		for ( var a in v.args ) argv.append( a );
+		var r = variables.proc.exec( argv, 60 );
+		var d = { theme: v.theme, wallpaper: wall == "/dev/null" ? "" : wall, values: v.args };
+		if ( r.exitCode != 0 ) return variables.out.failed( "login sync failed (exit " & r.exitCode & "): " & variables.proc.why( r ) & ". If sudo asked for a password, run: bxrig login enable", arguments.asJson );
+		return variables.out.say( "ok", d, arguments.asJson, [ "Login screen now follows the " & v.theme & " theme" ] );
+	}
+
+	// `autologin on|off`. On is only offered when the root disk is encrypted: the disk password you type at boot is then the one lock, and the
+	// SDDM password prompt right after it adds nothing a person at the keyboard has not already passed.
+	function autologin( state, yes, dry, asJson ) {
+		if ( !arrayFind( [ "on", "off" ], arguments.state ) ) return variables.out.usage( "usage: bxrig login autologin on | off [--yes] [--dry-run] [--json]", arguments.asJson );
+		if ( variables.proc.isRoot() ) return variables.out.precondition( "Run as a regular user; sudo is used for the steps that need it", arguments.asJson );
+		if ( !variables.proc.has( "sddm" ) ) return variables.out.precondition( "SDDM is not installed, so there is no login screen to change here", arguments.asJson );
+		var info = autologinInfo();
+		var cmds = [];
+		var notes = [];
+		var stg = variables.environ.cache( "login-autologin" );
+		if ( arguments.state == "on" ) {
+			var root = rootEncrypted();
+			if ( !root.known ) return variables.out.precondition( "Could not tell whether the root disk is encrypted, so automatic login is not turned on", arguments.asJson );
+			if ( !root.encrypted ) return variables.out.precondition( "Your root disk is not encrypted. Automatic login would leave the machine open to anyone who turns it on, so it is only offered when the disk password is asked at boot. Keep the login screen: bxrig login enable", arguments.asJson );
+			if ( !len( user() ) ) return variables.out.precondition( "Could not tell which user to log in", arguments.asJson );
+			if ( info.enabled && !info.ours ) notes.append( "SDDM already has automatic login set outside BxRig (" & info.user & "); the last file in " & sddmConfDir() & " wins" );
+			cmds = [ [ "sudo", "install", "-d", "-m", "755", sddmConfDir() ], [ "sudo", "install", "-m", "644", stg & "/20-bxrig-autologin.conf", autologinFile() ] ];
+			notes.append( "The disk password you type at boot is the only password asked; you go straight to the desktop" );
+			notes.append( "Your keyring (GNOME Keyring or KWallet) is normally unlocked by your login password, so it will not unlock on its own: apps that need it ask for its password the first time" );
+			notes.append( "The lock screen stays on: idle lock, the lock key and the hot corner still ask for your password" );
+		} else {
+			if ( !info.ours ) return variables.out.say( "ok", { enabled: info.enabled, changed: false }, arguments.asJson, [ info.enabled ? "Automatic login is on, but not set by BxRig (" & info.user & "); BxRig leaves it alone" : "Automatic login is already off" ] );
+			cmds = [ [ "sudo", "rm", "-f", autologinFile() ] ];
+			notes.append( "The SDDM password prompt is back at the next login" );
+		}
+		var d = { state: arguments.state, user: user(), commands: cmds.map( function( c ) { return c.toList( " " ).replace( stg, "STAGE" ); } ), notes: notes };
+		var shown = [];
+		for ( var c in d.commands ) shown.append( c );
+		for ( var n in notes ) shown.append( "note: " & n );
+		if ( arguments.dry || !arguments.yes ) return variables.out.plan( "login autologin " & arguments.state, d, arguments.asJson, arguments.dry, shown );
+		if ( arguments.state == "on" ) {
+			directoryCreate( stg, true, true );
+			fileWrite( stg & "/20-bxrig-autologin.conf", "[Autologin]" & chr( 10 ) & "User=" & user() & chr( 10 ) & "Session=bxrig.desktop" & chr( 10 ) );
+		}
+		for ( var c in cmds ) {
+			var r = variables.proc.exec( c, 60 );
+			if ( r.timeout || r.exitCode != 0 ) return variables.out.failed( c.toList( " " ).replace( stg, "STAGE" ) & " failed: " & variables.proc.why( r ), arguments.asJson );
+		}
+		if ( directoryExists( stg ) ) { try { directoryDelete( stg, true ); } catch ( any e ) {} }
+		var out = [ arguments.state == "on" ? "Automatic login is on for " & user() & ". It starts at the next boot." : "Automatic login is off." ];
+		for ( var n in notes ) out.append( "note: " & n );
+		return variables.out.say( "ok", d, arguments.asJson, out );
+	}
+
+	function run( verb, yes, dry, asJson ) {
+		if ( arguments.verb == "status" ) return status( arguments.asJson );
+		if ( !arrayFind( [ "enable", "disable", "sync" ], arguments.verb ) ) return variables.out.usage( "usage: bxrig login status | enable | disable | sync [--yes] [--dry-run] [--json]", arguments.asJson );
+		if ( arguments.verb == "sync" ) {
+			if ( arguments.dry ) { var v = syncValues(); return v.ok ? variables.out.plan( "login sync", { theme: v.theme, wallpaper: v.wallpaper, values: v.args }, arguments.asJson, true, [ "theme: " & v.theme, "colours and lockout: " & v.args.toList( " " ), "wallpaper: " & ( len( v.wallpaper ) ? v.wallpaper : "none" ) ] ) : variables.out.precondition( v.error, arguments.asJson ); }
+			return sync( arguments.asJson );
+		}
+		if ( variables.proc.isRoot() ) return variables.out.precondition( "Run as a regular user; sudo is used for the steps that need it", arguments.asJson );
+		if ( !variables.proc.has( "sddm" ) ) return variables.out.precondition( "SDDM is not installed, so there is no login screen to theme here", arguments.asJson );
+		var staging = variables.environ.cache( "login-screen" );
+		var steps = arguments.verb == "enable" ? enablePlan( staging ) : disablePlan();
+		var shown = [];
+		for ( var s in steps ) {
+			shown.append( s.id & ": " & s.title );
+			for ( var c in ( s.commands ?: [] ) ) shown.append( "    " & c.toList( " " ).replace( staging, "STAGE" ) );
+			if ( structKeyExists( s, "self" ) ) shown.append( "    bxrig " & s.self.toList( " " ) );
+		}
+		var d = { steps: steps.map( function( s ) { return { id: s.id, title: s.title }; } ), done: [], failed: [] };
+		if ( arguments.dry || !arguments.yes ) return variables.out.plan( "login " & arguments.verb, d, arguments.asJson, arguments.dry, shown );
+		var code = "ok";
+		for ( var s in steps ) {
+			if ( s.stage ?: false ) { try { stage( staging ); } catch ( any e ) { d.failed.append( { id: s.id, error: e.message } ); code = "failed"; break; } }
+			var bad = "";
+			for ( var c in ( s.commands ?: [] ) ) {
+				var r = variables.proc.exec( c, 120 );
+				if ( r.timeout || r.exitCode != 0 ) { bad = "exit " & ( r.timeout ? 124 : r.exitCode ) & ": " & variables.proc.why( r ); break; }
+			}
+			if ( !len( bad ) && structKeyExists( s, "self" ) ) {
+				var sr = variables.proc.self( s.self, 120 );
+				if ( sr.exitCode != 0 ) bad = "exit " & sr.exitCode & ": " & variables.proc.why( sr );
+			}
+			if ( len( bad ) ) { d.failed.append( { id: s.id, error: bad } ); code = "failed"; break; }
+			d.done.append( s.id );
+		}
+		if ( directoryExists( staging ) ) { try { directoryDelete( staging, true ); } catch ( any e ) {} }
+		var out = [];
+		for ( var x in d.done ) out.append( "Done: " & x );
+		for ( var f in d.failed ) out.append( "Failed: " & f.id & " (" & f.error & ")" );
+		if ( code == "ok" && arguments.verb == "enable" ) out.append( "Log out to see it. From now on bxrig theme set updates the login screen too." );
+		return variables.out.say( code, d, arguments.asJson, out );
+	}
+}
