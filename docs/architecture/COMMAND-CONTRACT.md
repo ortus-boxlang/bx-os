@@ -1306,6 +1306,16 @@ The Quick settings popover of the bar (plugin `bxrig/quick`) is a grid of round 
 - Exit: 0 done, 2 bad usage or a plan without `--yes`, 4 unknown tile or it does not apply here, 6 a command failed.
 - Tests: `tests/quick_test.bxs` (fake runner), `tests/plugin_quick_test.bxs`.
 
+### 13.79 The disk unlock screen (Plymouth) (decided with the owner 2026-11-30)
+
+`setup boot` ships a script theme with a second scene for the disk password prompt: header logo top left (no clock, battery or layout: the script plugin has no access to them), a locked-disk image, "Unlock your disk", a field image with up to 24 dots, a hint line. Wrong password: the disk and field images swap to red variants and shake for 40 frames, the line says "Wrong password. Try again." Right password: the padlock opens in three frames, the screen fades and the boot splash comes back. No user or avatar (the disk asks before any user exists).
+
+- **Callbacks used (confirmed in Plymouth's script plugin source):** `SetRefreshFunction`, `SetDisplayPasswordFunction(prompt, bullets)`, `SetDisplayNormalFunction`, `SetDisplayMessageFunction`, `SetHideMessageFunction`. The old `SetMessageFunction` is not in the plugin's list and is gone from the theme.
+- **Wrong password has no callback.** The prompt callback running again with 0 characters straight after a longer entry (a backspace goes down by one) counts as refused. Plymouth may call the normal callback after every Enter, so an accepted password is only believed after 30 frames without a new prompt.
+- **Assets:** pre-rendered PNGs (`assets/plymouth/`: `header-logo`, `disk-locked`, `disk-wrong`, `disk-open-1..3`, `field`, `field-err`), only `Sprite`, `SetPosition` and `SetOpacity` animate them.
+- **The plan says** whether the root disk is on LUKS (`login status` shows it too): on an unencrypted disk there is no prompt, so the unlock screen never appears.
+- **Not verified:** a real Plymouth boot. The container has no framebuffer, so the theme was not run; the screenshots are composed from the same files at the script's positions.
+
 ### 13.78 `login`: the BxRig login screen (decided with the owner 2026-11-30)
 
 An SDDM theme (plain QtQuick, `templates/sddm/`) that follows the active BxRig theme. `login status [--json]` is read-only: SDDM installed, the BxRig theme installed and SDDM's current theme, the sessions and the preselected one, the faillock rule (`deny`, `fail_interval`, `unlock_time` from `faillock.conf`, PAM defaults 3, 900 s, 600 s) and whether the root filesystem is on a `crypt` device. `login enable|disable|sync` follow the plan rules (`--yes`, plan exit 2, `--dry-run` exit 0). Exit 4 for root or no SDDM.

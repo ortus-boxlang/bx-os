@@ -2,7 +2,7 @@
 // green-to-cyan glow, five dots pulse while the system starts, and an encrypted disk asks for its password on the same screen.
 // What `setup boot --yes` does, each step shown in the plan first:
 //   1. installs plymouth when missing (pacman)
-//   2. puts the theme in /usr/share/plymouth/themes/bxrig (bxrig.plymouth, bxrig.script, logo.png, glow.png, dot.png)
+//   2. puts the theme in /usr/share/plymouth/themes/bxrig (bxrig.plymouth, bxrig.script and the images)
 //   3. adds the plymouth hook to HOOKS in /etc/mkinitcpio.conf when it is not there (after systemd or udev; a backup first:
 //      /etc/mkinitcpio.conf.bxrig-backup)
 //   4. `plymouth-set-default-theme -R bxrig` (sets it and rebuilds the initramfs)
@@ -63,7 +63,7 @@ class BootSplash {
 		fileWrite( arguments.dir & "/bxrig.plymouth", td.text( "plymouth/bxrig.plymouth" ) );
 		fileWrite( arguments.dir & "/bxrig.script", td.text( "plymouth/bxrig.script" ) );
 		var assets = new bxrig.Assets( variables.cli, variables.inst.runner() );
-		for ( var img in [ "logo.png", "glow.png", "dot.png" ] ) assets.decode( "plymouth/" & img, arguments.dir & "/" & img );
+		for ( var img in [ "logo.png", "glow.png", "dot.png", "header-logo.png", "disk-locked.png", "disk-wrong.png", "disk-open-1.png", "disk-open-2.png", "disk-open-3.png", "field.png", "field-err.png" ] ) assets.decode( "plymouth/" & img, arguments.dir & "/" & img );
 	}
 
 	// sed: on the HOOKS= line without plymouth, put plymouth after systemd, else after udev (MatchBox literals drop backslashes: chr( 92 ))
@@ -87,6 +87,9 @@ class BootSplash {
 						[ "sudo", "sed", "-i", "-E", hookSed(), mkinitcpio() ] ] } );
 		}
 		p.steps.append( { id: "default", title: "make bxrig the boot theme and rebuild the initramfs", commands: [ [ "sudo", "plymouth-set-default-theme", "-R", "bxrig" ] ] } );
+		var enc = new bxrig.LoginScreen( variables.cli ).rootEncrypted();
+		if ( enc.known && enc.encrypted ) p.notes.append( "Your root disk is encrypted (" & enc.source & "): its password is asked on the BxRig unlock screen (locked disk, a shake on a wrong password, the padlock opens on the right one)" );
+		else if ( enc.known ) p.notes.append( "Your root disk is not encrypted, so the disk unlock screen will not appear; only the boot animation shows" );
 		if ( !hasSplash() ) p.notes.append( "The splash shows only with `splash` on the kernel command line. " & splashHint() & "." );
 		return p;
 	}

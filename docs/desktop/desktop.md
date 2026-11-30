@@ -144,6 +144,19 @@ Noctalia runs it as an idle behavior, and a video or **Stay awake** holds it off
 
 <video src="../assets/clips/boot-splash.webm" poster="../assets/screenshots/boot-splash.webp" autoplay loop muted playsinline width="100%"></video>
 
+### The disk unlock screen
+
+On an encrypted disk the password prompt gets its own screen: the BxRig logo top left, a locked disk, "Unlock your disk" and a rounded field with one dot per character. A wrong password turns the disk and the field red, shakes them and says so; the right one opens the padlock and the splash takes over. `bxrig login status` tells you whether your root disk is encrypted, and `bxrig setup boot` says in its plan whether you will see this screen. On a disk that is not encrypted there is no prompt, so there is nothing to show.
+
+![Waiting for the password](../assets/screenshots/boot-unlock.webp)
+
+![A wrong password](../assets/screenshots/boot-unlock-wrong.webp)
+
+![The padlock opens](../assets/screenshots/boot-unlock-open.webp)
+
+Plymouth's script plugin has no clock, battery or keyboard-layout information, so this screen has none of them (the login screen shows the layout). It also has no callback for a refused password: the screen treats a prompt that comes back with an emptied field straight after a longer entry as one. The images above are drawn from the same image files at the same positions as the real screen.
+
+
 Look and hardware have their own pages: [Appearance](../customize/appearance.md) for the bar, dock, windows and fonts, and [Displays, power and time](system.md) for monitors, laptop power and the time zone. The [menu](menu.md) has all of it as one menu.
 
 Next: [The menu](menu.md), [Shortcuts](shortcuts.md), [Appearance](../customize/appearance.md).
