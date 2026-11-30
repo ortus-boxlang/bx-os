@@ -5,7 +5,9 @@ out="$("$binary" keys show)"
 [[ "$out" == *"Super+C"* && "$out" == *"Super+Shift+Q"* ]] || fail 'show lists the shortcuts'
 "$binary" keys show --json | jq -e '.command == "keys show" and .ok and (.data.shortcuts | length) > 100' >/dev/null || fail 'show --json envelope'
 # one unbound row per Control Center page: no keys, not rendered, never a conflict
-"$binary" keys show --json | jq -e '[.data.shortcuts[] | select(.id | startswith("tui-"))] | length == 30 and all(.keys == "")' >/dev/null || fail 'tui rows are unbound'
+# every Control Center page has a tui-ID row and none of them is bound (the Fingerprint page is not in `tui list` without a reader, but keeps its row)
+tui_ids="$("$binary" tui list --json | jq -c '[.data.pages[].id]')"
+"$binary" keys show --json | jq -e --argjson ids "$tui_ids" '[.data.shortcuts[] | select(.id | startswith("tui-"))] as $t | ($t | all(.keys == "")) and ($ids | all(. as $i | ($t | map(.id) | index("tui-" + $i)) != null))' >/dev/null || fail 'tui rows are unbound'
 "$binary" keys render hyprland | grep -q 'tui databases' && fail 'an unbound row was rendered' || true
 "$binary" keys conflicts --json | jq -e '(.data.within | length) == 0' >/dev/null || fail 'unbound rows are not conflicts'
 "$binary" keys render xremap | grep -q 'Super-c: Ctrl-Shift-c' || fail 'xremap terminal rule'
