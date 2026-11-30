@@ -237,12 +237,12 @@
 		
 		
 		
-			<details class="bxsites-toc-mobile toc-mobile d-xl-none"><summary class="toc-mobile__summary"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4v16"/><path d="M6 8h6"/><path d="M6 14h9"/><path d="M6 20h4"/></svg> On this page</summary><ul class="list-unstyled"><li class="toc-level-2"><a href="#try-it">Try it</a></li><li class="toc-level-2"><a href="#what-is-verified">What is verified</a></li><li class="toc-level-2"><a href="#turn-on-a-fingerprint-or-security-key">Turn on a fingerprint or security key</a></li><li class="toc-level-2"><a href="#advanced">Advanced</a></li><li class="toc-level-3"><a href="#a-github-source-is-not-a-release">A GitHub source is not a release</a></li><li class="toc-level-3"><a href="#where-matchbox-comes-from">Where MatchBox comes from</a></li></ul></details>
+			<details class="bxsites-toc-mobile toc-mobile d-xl-none"><summary class="toc-mobile__summary"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4v16"/><path d="M6 8h6"/><path d="M6 14h9"/><path d="M6 20h4"/></svg> On this page</summary><ul class="list-unstyled"><li class="toc-level-2"><a href="#try-it">Try it</a></li><li class="toc-level-2"><a href="#what-is-verified">What is verified</a></li><li class="toc-level-2"><a href="#fingerprint">Fingerprint</a></li><li class="toc-level-2"><a href="#security-key-ssh-server-and-passwordless-sudo">Security key, SSH server and passwordless sudo</a></li><li class="toc-level-2"><a href="#advanced">Advanced</a></li><li class="toc-level-3"><a href="#a-github-source-is-not-a-release">A GitHub source is not a release</a></li><li class="toc-level-3"><a href="#where-matchbox-comes-from">Where MatchBox comes from</a></li></ul></details>
 		
 
 		
 		<h1 id="security"><a href="#security" id="security" name="security" class="anchor"></a>Security</h1>
-<p>Use this page to know what BxRig checks before it changes your machine, and how to turn on a fingerprint or security key for <code>sudo</code>.</p>
+<p>Use this page to know what BxRig checks before it changes your machine, and how to turn on a fingerprint or security key.</p>
 <h2 id="try-it"><a href="#try-it" id="try-it" name="try-it" class="anchor"></a>Try it</h2>
 <pre><code class="language-bash">bxrig security status
 bxrig security fingerprint on --dry-run   # prints the exact PAM line first
@@ -264,26 +264,45 @@ bxrig security fingerprint on --dry-run   # prints the exact PAM line first
 <li><strong>Secrets</strong> live in the desktop keyring (or a private file fallback), are typed hidden, and never appear in answers files, logs or shell history.</li>
 <li><strong>Skills</strong> from the hub are audited; one that failed its audit is refused.</li>
 </ul>
-<h2 id="turn-on-a-fingerprint-or-security-key"><a href="#turn-on-a-fingerprint-or-security-key" id="turn-on-a-fingerprint-or-security-key" name="turn-on-a-fingerprint-or-security-key" class="anchor"></a>Turn on a fingerprint or security key</h2>
-<p><code>bxrig security</code> can turn on a fingerprint or a security key for <code>sudo</code>, the SSH server and passwordless sudo. These touch PAM and sudoers, so they are guarded.</p>
+<h2 id="fingerprint"><a href="#fingerprint" id="fingerprint" name="fingerprint" class="anchor"></a>Fingerprint</h2>
+<p>If your laptop has a fingerprint reader, <code>bxrig security fingerprint</code> sets it up and manages it. The setup wizard asks about it only when a reader is found.</p>
+<pre><code class="language-bash">bxrig security fingerprint status          # the reader, your fingers, and where a finger is accepted
+bxrig security fingerprint enroll --yes    # press and lift the same finger each time the sensor lights up
+bxrig security fingerprint enroll --finger=left-thumb --yes
+bxrig security fingerprint list
+bxrig security fingerprint delete --finger=left-thumb --yes     # or --all
+bxrig security fingerprint verify          # touch the sensor to test
+bxrig security fingerprint on --dry-run    # prints the exact lines first
+bxrig security fingerprint on --yes        # sudo, graphical password prompts and the lock screen
+bxrig security fingerprint on sudo --yes   # or just one of: sudo, polkit, lock
+bxrig security fingerprint off --yes
+</code></pre>
+<ul>
+<li><strong>Where it works:</strong> <code>sudo</code>, graphical password prompts (polkit: app installs, mounting disks) and the lock screen. <strong>Never the login screen</strong>: login always asks for the password, so your keyring unlocks and nothing about the login changes.</li>
+<li><strong>Your password always works.</strong> The PAM lines are <code>auth sufficient</code>: if the reader is missing or does not recognise you, the password prompt follows.</li>
+<li><strong>sudo</strong> is <code>/etc/pam.d/sudo</code>. A fingerprint line another tool added (CachyOS's <code>chwd</code>) is recognised and left alone; <code>off</code> only removes lines BxRig added. The first time, the original is kept as <code>/etc/pam.d/sudo.bxrig-backup</code>.</li>
+<li><strong>Graphical prompts</strong> use <code>/etc/pam.d/polkit-1</code>. Your system's own file only includes <code>system-auth</code> (which login uses too), so BxRig copies it to <code>/etc/pam.d/polkit-1</code> with one line added; <code>off</code> puts the system's file back.</li>
+<li><strong>The lock screen</strong> asks the fingerprint service itself (not PAM). Noctalia offers it by default; <code>on</code> and <code>off</code> set <code>[lockscreen] fingerprint</code> in Noctalia's own settings layer.</li>
+<li><strong>In the bar:</strong> the <strong>System panel</strong> gets a sixth tab, <strong>Fingerprint</strong>, only when a reader is found. It shows the reader with Enroll a finger, your fingers with Delete, and a switch for sudo, graphical prompts and the lock screen (a place a system tool set up, such as sudo on CachyOS, is shown locked). The Control Center's Fingerprint page and the menu entry also appear only with a reader; <code>bxrig tui fingerprint</code> opens the page anyway.</li>
+<li><strong>Enrolling</strong> needs your finger, so the wizard turns the fingerprint on and the summary tells you to run <code>bxrig security fingerprint enroll --yes</code>.</li>
+<li><strong>A Goodix press sensor</strong> like the one in many laptops needs several presses of the same finger, not a swipe.</li>
+</ul>
+<h2 id="security-key-ssh-server-and-passwordless-sudo"><a href="#security-key-ssh-server-and-passwordless-sudo" id="security-key-ssh-server-and-passwordless-sudo" name="security-key-ssh-server-and-passwordless-sudo" class="anchor"></a>Security key, SSH server and passwordless sudo</h2>
 <pre><code class="language-bash">bxrig security status
-bxrig security fingerprint on --dry-run   # prints the exact PAM line first
-bxrig security fingerprint on --yes
-bxrig security fingerprint enroll --yes
 bxrig security fido2 register --yes       # touch the key; `fido2 on` refuses until one is registered
 bxrig security fido2 on --yes
 bxrig security ssh-server on --yes
 bxrig security passwordless-sudo on --yes
 </code></pre>
 <ul>
-<li><strong>Only <code>/etc/pam.d/sudo</code> is changed</strong>, never the login, the login screen or the lock screen. The line is <code>auth sufficient</code>, so your password still works when the reader or key is missing. The first time, the original is kept as <code>/etc/pam.d/sudo.bxrig-backup</code>; <code>off</code> removes exactly the line BxRig added.</li>
+<li><strong>The security key</strong> changes only <code>/etc/pam.d/sudo</code>, with an <code>auth sufficient</code> line and the same backup.</li>
 <li><strong>sudoers</strong> is checked with <code>visudo -cf</code> before the file is installed, so a mistake cannot lock sudo out.</li>
 </ul>
 <blockquote>
 <p><strong>Warning:</strong> Passwordless sudo means any program running as you gets root without a password. Use it only on a machine where you accept that.</p>
 </blockquote>
 <blockquote>
-<p><strong>Note:</strong> Keep a root terminal open the first time you try PAM changes. They have not been tried on a real reader or key yet.</p>
+<p><strong>Note:</strong> Keep a root terminal open the first time you try PAM changes. The fingerprint commands are tested against the real <code>fprintd-list</code> output of a Goodix reader, but not on a live reader.</p>
 </blockquote>
 <h2 id="advanced"><a href="#advanced" id="advanced" name="advanced" class="anchor"></a>Advanced</h2>
 <h3 id="a-github-source-is-not-a-release"><a href="#a-github-source-is-not-a-release" id="a-github-source-is-not-a-release" name="a-github-source-is-not-a-release" class="anchor"></a>A GitHub source is not a release</h3>
@@ -296,7 +315,7 @@ bxrig security passwordless-sudo on --yes
 
 	
 	
-		<div class="page-meta"><a href="https://github.com/ortus-boxlang/bxrig/edit/development/docs/maintain/security.md" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg> Edit this page</a><a href="/maintain/security.md" download><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="M8 15v-3l1.5 2 1.5-2v3"/><path d="M14.5 12v4M13 15.5l1.5 1.5 1.5-1.5"/></svg> Download Markdown</a><span class="page-meta__item"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg> Last updated Nov 30, 2026, 5&#x3a;31&#x3a;56 PM</span><a href="https://github.com/ortus-boxlang/bxrig/issues/new?title=Issue%20with%3A%20Security&amp;body=Found%20on%3A%20https%3A%2F%2Fbxrig.boxlang.io%2Fmaintain%2Fsecurity%2Findex.html" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg> Report an issue</a></div>
+		<div class="page-meta"><a href="https://github.com/ortus-boxlang/bxrig/edit/development/docs/maintain/security.md" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg> Edit this page</a><a href="/maintain/security.md" download><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="M8 15v-3l1.5 2 1.5-2v3"/><path d="M14.5 12v4M13 15.5l1.5 1.5 1.5-1.5"/></svg> Download Markdown</a><span class="page-meta__item"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg> Last updated Nov 30, 2026, 9&#x3a;18&#x3a;37 PM</span><a href="https://github.com/ortus-boxlang/bxrig/issues/new?title=Issue%20with%3A%20Security&amp;body=Found%20on%3A%20https%3A%2F%2Fbxrig.boxlang.io%2Fmaintain%2Fsecurity%2Findex.html" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg> Report an issue</a></div>
 	
 </article>
 
@@ -340,7 +359,7 @@ bxrig security passwordless-sudo on --yes
 			
 			
 				<aside class="col-xl-2 toc-sidebar d-none d-xl-block">
-					<nav class="toc bxsites-toc mb-4" aria-label="On this page"><div class="toc-title bxsites-toc__title"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4v16"/><path d="M6 8h6"/><path d="M6 14h9"/><path d="M6 20h4"/></svg> On this page</div><ul class="list-unstyled"><li class="toc-level-2"><a href="#try-it">Try it</a></li><li class="toc-level-2"><a href="#what-is-verified">What is verified</a></li><li class="toc-level-2"><a href="#turn-on-a-fingerprint-or-security-key">Turn on a fingerprint or security key</a></li><li class="toc-level-2"><a href="#advanced">Advanced</a></li><li class="toc-level-3"><a href="#a-github-source-is-not-a-release">A GitHub source is not a release</a></li><li class="toc-level-3"><a href="#where-matchbox-comes-from">Where MatchBox comes from</a></li></ul></nav>
+					<nav class="toc bxsites-toc mb-4" aria-label="On this page"><div class="toc-title bxsites-toc__title"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4v16"/><path d="M6 8h6"/><path d="M6 14h9"/><path d="M6 20h4"/></svg> On this page</div><ul class="list-unstyled"><li class="toc-level-2"><a href="#try-it">Try it</a></li><li class="toc-level-2"><a href="#what-is-verified">What is verified</a></li><li class="toc-level-2"><a href="#fingerprint">Fingerprint</a></li><li class="toc-level-2"><a href="#security-key-ssh-server-and-passwordless-sudo">Security key, SSH server and passwordless sudo</a></li><li class="toc-level-2"><a href="#advanced">Advanced</a></li><li class="toc-level-3"><a href="#a-github-source-is-not-a-release">A GitHub source is not a release</a></li><li class="toc-level-3"><a href="#where-matchbox-comes-from">Where MatchBox comes from</a></li></ul></nav>
 				</aside>
 			
 		</div>

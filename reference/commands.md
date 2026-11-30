@@ -1205,11 +1205,14 @@ bxrig system speedtest disk
 
 ### `bxrig security` {#bxrig-security}
 
-Fingerprint and security key for sudo, SSH server, passwordless sudo, with guards.
+Fingerprint (sudo, graphical prompts, lock screen) and security key for sudo, SSH server, passwordless sudo, with guards.
 
 ```text
 bxrig security status [--json]
-bxrig security fingerprint on|off|enroll [--yes]
+bxrig security fingerprint status | list | verify [--json]
+bxrig security fingerprint enroll [--finger=NAME] [--yes]
+bxrig security fingerprint delete --finger=NAME|--all [--yes]
+bxrig security fingerprint on|off [sudo|polkit|lock|all] [--yes] [--dry-run]
 bxrig security fido2 on|off|register [--yes]
 bxrig security ssh-server on|off [--yes]
 bxrig security passwordless-sudo on|off [--yes]
@@ -1219,11 +1222,13 @@ Changes the system: needs `--yes`. Without it you get the plan (exit 2); `--dry-
 
 ```bash
 bxrig security status
+bxrig security fingerprint status
 bxrig security fingerprint on --dry-run
+bxrig security fingerprint enroll --finger=right-index-finger --yes
 bxrig security passwordless-sudo on --yes
 ```
 
-> Only /etc/pam.d/sudo is ever changed, with a `sufficient` line and a backup; sudoers is checked with visudo first. `--dry-run` prints the exact line.
+> PAM changes are one `sufficient` line (sudo and polkit only, never login), with a backup; sudoers is checked with visudo first. `--dry-run` prints the exact line.
 
 ### `bxrig dns` {#bxrig-dns}
 

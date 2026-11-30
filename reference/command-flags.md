@@ -114,6 +114,8 @@ Type `value` is written `--flag=VALUE`, `bool` is written bare, and `any` was fo
 | `system` | `--repo` | bool |  | Update only the repository packages, not the AUR |
 | `system` | `--aur` | bool |  | Update only the AUR packages (needs yay or paru) |
 | `system` | `--all` | bool |  | Update repository and AUR packages (the default) |
+| `security` | `--finger` | value | `right-index-finger` | Which finger, for fingerprint enroll and delete (right-index-finger) |
+| `security` | `--all` | bool |  | With fingerprint delete: every enrolled finger |
 | `ssh` | `--email` | value | `me` | Email address used as the comment of the new key |
 | `git` | `--key` | value |  | Path of the SSH key used to sign commits |
 | `secrets` | `--from-file` | value |  | Read the secret value from this file instead of asking |
