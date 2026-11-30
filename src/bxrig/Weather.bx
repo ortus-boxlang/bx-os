@@ -1,0 +1,338 @@
+/**
+ * `bxrig weather`: the weather where you are or anywhere you name, typed in your own words.
+ *
+ *   weather [in] PLACE [--json]            now, feels like, today's high and low, wind. `weather in Mexico City`, `weather en Tokio`. No place: yours
+ *   weather place [PLACE|auto] [--yes]     show your place; set it by name; `auto` guesses it from your IP address (the location service sees the address)
+ *   weather units [auto|c|f] [--yes]       Celsius or Fahrenheit (auto follows the country of your locale: Fahrenheit for US, LR, MM, BS, BZ, KY, PW)
+ *   weather world [--json]                 your place and every zone of the world clock with its weather (what the Clock panel shows)
+ *
+ * The weather comes from Open-Meteo (no key; only the coordinates are sent). The place search takes the name in any language and answers in the language of
+ * your locale (LC_ALL, LC_MESSAGES, LANG). An answer is kept for 15 minutes in ~/.cache/bxrig/weather; with no network the last one is shown and marked
+ * stale. The words of a weather code ("Light rain") are English for now. Your place and units are in ~/.config/bxrig/weather.json.
+ * Exit: 0 done, 2 bad usage or a plan without --yes, 4 no such place or none set, 6 the service could not be reached.
+ */
+class Weather {
+	/**
+	 * Builds the command.
+	 *
+	 * @param cli The Cli.
+	 * @param runner A test runner (a function( argv, timeout )), or "" to run programs for real.
+	 */
+	function init( cli, runner = "" ) {
+		variables.environ = new bxrig.util.Env();
+		variables.cli = arguments.cli;
+		variables.out = new bxrig.util.Out( variables.cli, "weather" );
+		variables.proc = new bxrig.util.Proc( arguments.runner );
+		variables.http = new bxrig.util.Http( variables.proc );
+		variables.places = new bxrig.Places( variables.proc );
+		variables.store = new bxrig.util.JsonStore();
+		return this;
+	}
+
+	/**
+	 * The settings file.
+	 *
+	 * @return The path of weather.json.
+	 */
+	function file() { return variables.environ.config( "weather.json" ); }
+
+	/**
+	 * Your place and units.
+	 *
+	 * @return { place: {} or a place, units: auto|c|f }
+	 */
+	function settings() {
+		var s = variables.store.read( file(), { place: {}, units: "auto" } );
+		if ( !isStruct( s.place ) ) s.place = {};
+		if ( !arrayFind( [ "auto", "c", "f" ], s.units ) ) s.units = "auto";
+		return s;
+	}
+
+	/**
+	 * The unit in use: "c" or "f".
+	 *
+	 * @param s The settings.
+	 *
+	 * @return c or f.
+	 */
+	function unit( s ) {
+		if ( arguments.s.units != "auto" ) return arguments.s.units;
+		return arrayFind( variables.places.catalog().fahrenheit_regions, variables.places.region() ) ? "f" : "c";
+	}
+
+	/**
+	 * Seconds since 1970, from `date`.
+	 *
+	 * @return The epoch seconds.
+	 */
+	function now() { return int( val( trim( variables.proc.exec( [ "date", "+%s" ], 5 ).output ) ) ); }
+
+	/**
+	 * The cache file of one point.
+	 *
+	 * @param lat Latitude.
+	 * @param lon Longitude.
+	 *
+	 * @return The path.
+	 */
+	function cacheFile( lat, lon ) {
+		return variables.environ.cache( "weather/" & numberFormat( arguments.lat, "0.00" ) & "_" & numberFormat( arguments.lon, "0.00" ) & ".json" );
+	}
+
+	/**
+	 * The raw reading (metric) for a point: from the cache while it is younger than 15 minutes, else from Open-Meteo; the old one when there is no network.
+	 *
+	 * @param lat Latitude.
+	 * @param lon Longitude.
+	 *
+	 * @return { ok, raw, stale, error }
+	 */
+	function reading( lat, lon ) {
+		var f = cacheFile( arguments.lat, arguments.lon );
+		var old = variables.store.load( f, {} );
+		var t = now();
+		if ( isStruct( old ) && structKeyExists( old, "fetched" ) && t - old.fetched < 900 && structKeyExists( old, "now" ) ) return { ok: true, raw: old, stale: false, error: "" };
+		var base = variables.environ.get( "BXRIG_FORECAST_URL", variables.places.catalog().services.forecast );
+		var r = variables.http.getQuery( base, [ "latitude=" & arguments.lat, "longitude=" & arguments.lon, "current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m,relative_humidity_2m,is_day", "daily=temperature_2m_max,temperature_2m_min", "timezone=auto", "forecast_days=1" ], 15 );
+		var j = "";
+		if ( r.ok ) { try { j = jsonDeserialize( r.output ); } catch ( any e ) { j = ""; } }
+		if ( !isStruct( j ) || !structKeyExists( j, "current" ) ) {
+			if ( isStruct( old ) && structKeyExists( old, "now" ) ) return { ok: true, raw: old, stale: true, error: "" };
+			return { ok: false, raw: {}, stale: false, error: "could not read the weather (no network?)" };
+		}
+		var c = j.current;
+		var raw = { fetched: t, now: { temp: c.temperature_2m, feels: c.apparent_temperature, code: c.weather_code, wind: c.wind_speed_10m, humidity: structKeyExists( c, "relative_humidity_2m" ) ? c.relative_humidity_2m : 0, is_day: c.is_day == 1 }, high: j.daily.temperature_2m_max[ 1 ], low: j.daily.temperature_2m_min[ 1 ] };
+		directoryCreate( getDirectoryFromPath( f ), true, true );
+		fileWrite( f, jsonSerialize( raw ) );
+		return { ok: true, raw: raw, stale: false, error: "" };
+	}
+
+	/**
+	 * A reading in the units you use, with the words and the glyph.
+	 *
+	 * @param raw The metric reading.
+	 * @param u c or f.
+	 *
+	 * @return { temp, feels, high, low, unit, wind, wind_unit, humidity, code, text, glyph, is_day }
+	 */
+	function present( raw, u ) {
+		var f = arguments.u == "f";
+		var codes = variables.places.catalog().codes;
+		var k = toString( int( arguments.raw.now.code ) );
+		var w = structKeyExists( codes, k ) ? codes[ k ] : { text: "Unknown", day: "cloud", night: "cloud" };
+		var conv = function( c ) { return f ? round( c * 9 / 5 + 32 ) : round( c ); };
+		return {
+			temp: conv( arguments.raw.now.temp ), feels: conv( arguments.raw.now.feels ), high: conv( arguments.raw.high ), low: conv( arguments.raw.low ),
+			unit: f ? "F" : "C", wind: f ? round( arguments.raw.now.wind * 0.621371 ) : round( arguments.raw.now.wind ), wind_unit: f ? "mph" : "km/h",
+			humidity: arguments.raw.now.humidity, code: int( arguments.raw.now.code ), text: w.text, glyph: arguments.raw.now.is_day ? w.day : w.night, is_day: arguments.raw.now.is_day
+		};
+	}
+
+	/**
+	 * The weather of one place, ready to show.
+	 *
+	 * @param place A place ({ name, latitude, longitude, ... }).
+	 *
+	 * @return { ok, weather, stale, error }
+	 */
+	function forPlace( place ) {
+		var r = reading( arguments.place.latitude, arguments.place.longitude );
+		if ( !r.ok ) return { ok: false, weather: {}, stale: false, error: r.error };
+		return { ok: true, weather: present( r.raw, unit( settings() ) ), stale: r.stale, error: "" };
+	}
+
+	/**
+	 * The words after the verb as one place: a leading "in" or "en" (and the like) before more words is dropped.
+	 *
+	 * @param args The words.
+	 *
+	 * @return The place text, "" when there is none.
+	 */
+	function placeText( args ) {
+		var w = duplicate( arguments.args );
+		if ( w.len() > 1 && arrayFind( [ "in", "en", "at", "a", "à", "em", "nach", "para", "for" ], w[ 1 ] ) ) w.deleteAt( 1 );
+		return trim( w.toList( " " ) );
+	}
+
+	/**
+	 * Finds the place for typed words, or yours when there are none.
+	 *
+	 * @param text The typed place, or "".
+	 *
+	 * @return { ok, place, error, others }
+	 */
+	function resolve( text ) {
+		if ( len( arguments.text ) ) {
+			var s = variables.places.search( arguments.text, 5 );
+			if ( !s.ok ) return { ok: false, place: {}, error: s.error, others: [] };
+			return { ok: true, place: s.places[ 1 ], error: "", others: s.places };
+		}
+		var mine = settings().place;
+		if ( !structCount( mine ) ) return { ok: false, place: {}, error: "no place is set: bxrig weather place Madrid --yes (or `bxrig weather place auto --yes` to guess it)", others: [] };
+		return { ok: true, place: mine, error: "", others: [] };
+	}
+
+	/**
+	 * One line of text for a place and its weather.
+	 *
+	 * @param place The place.
+	 * @param w The presented weather.
+	 * @param stale Whether it is the last known reading.
+	 *
+	 * @return The line.
+	 */
+	function line( place, w, stale ) {
+		return variables.places.label( arguments.place ) & ": " & arguments.w.temp & "°" & arguments.w.unit & ", " & arguments.w.text & " (feels " & arguments.w.feels & "°), today " & arguments.w.low & "° to " & arguments.w.high & "°, wind " & arguments.w.wind & " " & arguments.w.wind_unit & ( arguments.stale ? "  [last known]" : "" );
+	}
+
+	/**
+	 * `weather [in] PLACE`.
+	 *
+	 * @param args The words.
+	 * @param asJson Whether to answer as JSON.
+	 *
+	 * @return The exit code.
+	 */
+	function showCmd( args, asJson ) {
+		var p = resolve( placeText( arguments.args ) );
+		if ( !p.ok ) return variables.out.fail( "precondition", p.error, arguments.asJson );
+		var w = forPlace( p.place );
+		if ( !w.ok ) return variables.out.fail( "failed", w.error, arguments.asJson );
+		var others = [];
+		for ( var o in p.others ) if ( o.name != p.place.name || o.admin1 != p.place.admin1 ) others.append( variables.places.label( o ) & ( len( o.admin1 ) ? " (" & o.admin1 & ")" : "" ) );
+		var lines = [ line( p.place, w.weather, w.stale ) ];
+		if ( others.len() ) lines.append( "also: " & others.toList( "; " ) );
+		return variables.out.say( "ok", { place: p.place, weather: w.weather, stale: w.stale, others: p.others }, arguments.asJson, lines );
+	}
+
+	/**
+	 * `weather place [PLACE|auto]`.
+	 *
+	 * @param args The words.
+	 * @param yes Whether --yes was given.
+	 * @param dry Whether to only show what would happen.
+	 * @param asJson Whether to answer as JSON.
+	 *
+	 * @return The exit code.
+	 */
+	function placeCmd( args, yes, dry, asJson ) {
+		var s = settings();
+		var text = placeText( arguments.args );
+		if ( !len( text ) ) {
+			var has = structCount( s.place ) > 0;
+			return variables.out.say( "ok", { place: s.place, units: s.units }, arguments.asJson, [ has ? "your place: " & variables.places.label( s.place ) & " (" & s.place.timezone & ")" : "no place is set: bxrig weather place Madrid --yes, or bxrig weather place auto --yes" ] );
+		}
+		var mut = new bxrig.util.Mutation( variables.out );
+		if ( text == "auto" ) {
+			var plan = "guess your place from your IP address (the location service ipwho.is sees the address, nothing else)";
+			if ( arguments.dry || !arguments.yes ) return mut.show( plan, { place: "auto" }, arguments.asJson, arguments.dry );
+			var h = variables.places.here();
+			if ( !h.ok ) return variables.out.fail( "failed", h.error, arguments.asJson );
+			s.place = h.place;
+		} else {
+			var found = variables.places.search( text, 1 );
+			if ( !found.ok ) return variables.out.fail( "precondition", found.error, arguments.asJson );
+			s.place = found.places[ 1 ];
+			if ( arguments.dry || !arguments.yes ) return mut.show( "set your place to " & variables.places.label( s.place ), { place: s.place }, arguments.asJson, arguments.dry );
+		}
+		var code = variables.store.write( "weather place", file(), { place: s.place, units: s.units } );
+		if ( code != 0 ) return variables.out.fail( "failed", "could not write " & file(), arguments.asJson );
+		return variables.out.say( "ok", { place: s.place }, arguments.asJson, [ "your place: " & variables.places.label( s.place ) & " (" & s.place.timezone & ")" ] );
+	}
+
+	/**
+	 * `weather units [auto|c|f]`.
+	 *
+	 * @param args The words.
+	 * @param yes Whether --yes was given.
+	 * @param dry Whether to only show what would happen.
+	 * @param asJson Whether to answer as JSON.
+	 *
+	 * @return The exit code.
+	 */
+	function unitsCmd( args, yes, dry, asJson ) {
+		var s = settings();
+		if ( !arguments.args.len() ) return variables.out.say( "ok", { units: s.units, in_use: unit( s ) }, arguments.asJson, [ "units: " & s.units & " (showing " & uCase( unit( s ) ) & ")" ] );
+		var v = lCase( arguments.args[ 1 ] );
+		if ( !arrayFind( [ "auto", "c", "f" ], v ) ) return variables.out.fail( "usage", "Usage: bxrig weather units auto|c|f", arguments.asJson );
+		if ( arguments.dry || !arguments.yes ) return new bxrig.util.Mutation( variables.out ).show( "show temperatures in " & v, { units: v }, arguments.asJson, arguments.dry );
+		s.units = v;
+		var code = variables.store.write( "weather units", file(), { place: s.place, units: s.units } );
+		if ( code != 0 ) return variables.out.fail( "failed", "could not write " & file(), arguments.asJson );
+		return variables.out.say( "ok", { units: v, in_use: unit( s ) }, arguments.asJson, [ "units: " & v ] );
+	}
+
+	/**
+	 * The place of a zone of the world clock: the one saved with it, else a search by the city of the zone (kept in the cache).
+	 *
+	 * @param zone The IANA zone.
+	 * @param saved The places saved in worldclock.json.
+	 *
+	 * @return A place, or {}.
+	 */
+	function zonePlace( zone, saved ) {
+		if ( structKeyExists( arguments.saved, arguments.zone ) ) return arguments.saved[ arguments.zone ];
+		var f = variables.environ.cache( "zone-places.json" );
+		var known = variables.store.load( f, {} );
+		if ( isStruct( known ) && structKeyExists( known, arguments.zone ) ) return known[ arguments.zone ];
+		var city = replace( listLast( arguments.zone, "/" ), "_", " ", "all" );
+		var s = variables.places.search( city, 5 );
+		if ( !s.ok ) return {};
+		var pick = s.places[ 1 ];
+		for ( var c in s.places ) if ( c.timezone == arguments.zone ) { pick = c; break; }
+		if ( !isStruct( known ) ) known = {};
+		known[ arguments.zone ] = pick;
+		directoryCreate( getDirectoryFromPath( f ), true, true );
+		fileWrite( f, jsonSerialize( known ) );
+		return pick;
+	}
+
+	/**
+	 * `weather world`.
+	 *
+	 * @param asJson Whether to answer as JSON.
+	 *
+	 * @return The exit code.
+	 */
+	function worldCmd( asJson ) {
+		var wf = variables.environ.config( "worldclock.json" );
+		var wc = variables.store.read( wf, { zones: [], places: {} } );
+		var s = settings();
+		var out = { units: uCase( unit( s ) ), here: {}, zones: [] };
+		var lines = [];
+		if ( structCount( s.place ) ) {
+			var h = forPlace( s.place );
+			out.here = { place: s.place, weather: h.ok ? h.weather : {}, stale: h.stale };
+			if ( h.ok ) lines.append( line( s.place, h.weather, h.stale ) );
+		}
+		for ( var z in wc.zones ) {
+			var p = zonePlace( z, isStruct( wc.places ) ? wc.places : {} );
+			if ( !structCount( p ) ) { out.zones.append( { tz: z, name: replace( listLast( z, "/" ), "_", " ", "all" ), weather: {} } ); continue; }
+			var w = forPlace( p );
+			out.zones.append( { tz: z, name: p.name, weather: w.ok ? w.weather : {}, stale: w.stale } );
+			if ( w.ok ) lines.append( line( p, w.weather, w.stale ) );
+		}
+		if ( !lines.len() ) lines.append( "no weather yet: set your place with bxrig weather place Madrid --yes" );
+		return variables.out.say( "ok", out, arguments.asJson, lines );
+	}
+
+	/**
+	 * Runs the command.
+	 *
+	 * @param words The words after `weather`.
+	 * @param dry Whether to only show what would happen.
+	 * @param yes Whether --yes was given.
+	 * @param asJson Whether to answer as JSON.
+	 *
+	 * @return The exit code.
+	 */
+	function run( words, dry = false, yes = false, asJson = false ) {
+		var verb = arguments.words.len() ? arguments.words[ 1 ] : "";
+		var rest = [];
+		for ( var i = 2; i <= arguments.words.len(); i++ ) rest.append( arguments.words[ i ] );
+		if ( verb == "place" ) return placeCmd( rest, arguments.yes, arguments.dry, arguments.asJson );
+		if ( verb == "units" ) return unitsCmd( rest, arguments.yes, arguments.dry, arguments.asJson );
+		if ( verb == "world" ) return worldCmd( arguments.asJson );
+		return showCmd( arguments.words, arguments.asJson );
+	}
+}

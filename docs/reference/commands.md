@@ -51,7 +51,7 @@ Settings that only touch your own config (a theme, the bar, the font) act at onc
 
 **Desktop setup**: [`setup`](#bxrig-setup), [`session`](#bxrig-session), [`tiling`](#bxrig-tiling), [`plasma`](#bxrig-plasma), [`keys`](#bxrig-keys), [`runner`](#bxrig-runner), [`launcher`](#bxrig-launcher), [`default`](#bxrig-default), [`layout`](#bxrig-layout), [`assets`](#bxrig-assets), [`launchers`](#bxrig-launchers), [`config`](#bxrig-config)
 
-**Look and feel**: [`theme`](#bxrig-theme), [`appearance`](#bxrig-appearance), [`screensaver`](#bxrig-screensaver), [`hotcorners`](#bxrig-hotcorners), [`display`](#bxrig-display), [`cast`](#bxrig-cast), [`power`](#bxrig-power), [`time`](#bxrig-time), [`calendar`](#bxrig-calendar), [`remind`](#bxrig-remind), [`accessibility`](#bxrig-accessibility), [`toggle`](#bxrig-toggle), [`nightshift`](#bxrig-nightshift), [`notify`](#bxrig-notify)
+**Look and feel**: [`theme`](#bxrig-theme), [`appearance`](#bxrig-appearance), [`screensaver`](#bxrig-screensaver), [`hotcorners`](#bxrig-hotcorners), [`display`](#bxrig-display), [`cast`](#bxrig-cast), [`power`](#bxrig-power), [`time`](#bxrig-time), [`weather`](#bxrig-weather), [`calendar`](#bxrig-calendar), [`remind`](#bxrig-remind), [`accessibility`](#bxrig-accessibility), [`toggle`](#bxrig-toggle), [`nightshift`](#bxrig-nightshift), [`notify`](#bxrig-notify)
 
 **System and security**: [`system`](#bxrig-system), [`security`](#bxrig-security), [`dns`](#bxrig-dns), [`kernel`](#bxrig-kernel), [`ssh`](#bxrig-ssh), [`git`](#bxrig-git), [`secrets`](#bxrig-secrets), [`vpn`](#bxrig-vpn), [`quick`](#bxrig-quick), [`cloud`](#bxrig-cloud), [`settings`](#bxrig-settings), [`dotfiles`](#bxrig-dotfiles), [`nas`](#bxrig-nas), [`backup`](#bxrig-backup), [`timemachine`](#bxrig-timemachine), [`java`](#bxrig-java), [`sdk`](#bxrig-sdk), [`mail`](#bxrig-mail), [`tui`](#bxrig-tui), [`bxtimemachine`](#bxrig-bxtimemachine), [`privacy`](#bxrig-privacy)
 
@@ -994,16 +994,17 @@ bxrig power doctor
 
 ### `bxrig time` {#bxrig-time}
 
-The time zone: show, set, set from your IP after travelling, follow your location, network time, the bar clock format, and the world clock.
+The time zone and the clock: show, set (by zone or by a place in your own words), follow your location, network time, the bar clock format, the world clock, and the time in any place.
 
 ```text
 bxrig time status [--json]
-bxrig time zone [--list | ZONE] [--yes]
+bxrig time in PLACE [--json]
+bxrig time zone [--list | ZONE | PLACE] [--yes]
 bxrig time sync [--yes]
 bxrig time auto on|off|status [--yes]
 bxrig time ntp on|off [--yes]
 bxrig time format [FORMAT | default]
-bxrig time world [status | set ZONE,ZONE... | add ZONE | remove ZONE | on | off] [--yes] [--json]
+bxrig time world [status | set NAME,NAME... | add NAME | remove NAME | on | off] [--yes] [--json]
 ```
 
 Changes the system: needs `--yes`. Without it you get the plan (exit 2); `--dry-run` shows it and exits 0.
@@ -1014,9 +1015,35 @@ bxrig time sync --yes
 bxrig time auto on --yes
 bxrig time world set Europe/Madrid,America/New_York --yes
 bxrig time format "%a %-I:%M %p"
+bxrig time in Sydney
+bxrig time zone Madrid --yes
+bxrig time world add "Ciudad de México" --yes
 ```
 
-> `time auto on` sends your Wi-Fi networks or IP address to a location web service; the plan says so first. `time format` sets the bar clock's text in Noctalia date format tokens (or MMM d - HH:mm patterns); it acts at once and rewrites the Noctalia config.
+> `time auto on` sends your Wi-Fi networks or IP address to a location web service; the plan says so first. `time format` sets the bar clock's text in Noctalia date format tokens (or MMM d - HH:mm patterns); it acts at once and rewrites the Noctalia config. A place is typed in your own language (`Tokio`, `Ciudad de México`): the place search (Open-Meteo) finds it, shows the first match and keeps its coordinates for the weather. `time world` keeps those places in `~/.config/bxrig/worldclock.json`.
+
+### `bxrig weather` {#bxrig-weather}
+
+The weather where you are or anywhere you name, typed in your own language; your place and units.
+
+```text
+bxrig weather [in] PLACE [--json]
+bxrig weather place [PLACE | auto] [--yes]
+bxrig weather units [auto|c|f] [--yes]
+bxrig weather world [--json]
+```
+
+Changes the system: needs `--yes`. Without it you get the plan (exit 2); `--dry-run` shows it and exits 0.
+
+```bash
+bxrig weather in Mexico City
+bxrig weather en Tokio
+bxrig weather place Madrid --yes
+bxrig weather place auto --yes
+bxrig weather units f --yes
+```
+
+> The weather comes from Open-Meteo (no key; only coordinates are sent). The place search takes the name in any language and answers in the language of your locale. A reading is kept 15 minutes in `~/.cache/bxrig/weather`; offline, the last one shows marked as stale. `place auto` guesses your place from your IP address with ipwho.is (it sees the address); it asks first (a plan without `--yes`). Units auto: Fahrenheit for US, LR, MM, BS, BZ, KY and PW locales, Celsius elsewhere. The words of a weather code are English for now. Your place and units are in `~/.config/bxrig/weather.json`.
 
 ### `bxrig calendar` {#bxrig-calendar}
 
