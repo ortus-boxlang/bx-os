@@ -75,7 +75,7 @@ def grab(path):
 QTimer.singleShot(300, lambda: None)
 import time
 t0=time.time()
-while time.time()-t0<0.5: app.processEvents()
+while time.time()-t0<2.5: app.processEvents()
 # actions: fail=N simulate N failures; session menu
 for a in actions:
 	if a.startswith("fail"):
@@ -88,3 +88,5 @@ for a in actions:
 t=time.time()
 while time.time()-t<0.4: app.processEvents()
 grab(out); print("saved", out)
+if os.environ.get("PREVIEW_DEBUG"):
+    print("wallpaper prop:", root.property("wallpaper"), "light:", root.property("lightTheme"))

@@ -41,6 +41,11 @@ Rectangle {
         visible: status === Image.Ready
         opacity: 0.55
     }
+    Rectangle {  // a scrim, so the text stays readable on a busy wallpaper
+        anchors.fill: parent
+        visible: root.wallpaper.length > 0
+        color: root.tint(root.bg1, 0.4)
+    }
     Rectangle {  // soft accent glow, bottom right
         anchors.fill: parent
         gradient: Gradient {
@@ -82,7 +87,7 @@ Rectangle {
         }
 
         Row {
-            id: status
+            id: statusRow
             anchors { right: parent.right; top: parent.top }
             spacing: 8
             Rectangle {  // keyboard layout: icon and code

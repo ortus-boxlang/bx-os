@@ -1306,6 +1306,17 @@ The Quick settings popover of the bar (plugin `bxrig/quick`) is a grid of round 
 - Exit: 0 done, 2 bad usage or a plan without `--yes`, 4 unknown tile or it does not apply here, 6 a command failed.
 - Tests: `tests/quick_test.bxs` (fake runner), `tests/plugin_quick_test.bxs`.
 
+### 13.78 `login`: the BxRig login screen (decided with the owner 2026-11-30)
+
+An SDDM theme (plain QtQuick, `templates/sddm/`) that follows the active BxRig theme. `login status [--json]` is read-only: SDDM installed, the BxRig theme installed and SDDM's current theme, the sessions and the preselected one, the faillock rule (`deny`, `fail_interval`, `unlock_time` from `faillock.conf`, PAM defaults 3, 900 s, 600 s) and whether the root filesystem is on a `crypt` device. `login enable|disable|sync` follow the plan rules (`--yes`, plan exit 2, `--dry-run` exit 0). Exit 4 for root or no SDDM.
+
+- **enable steps:** `theme`, `config` (`/etc/sddm.conf.d/10-bxrig.conf`, `Current=bxrig`), `helper` (`/usr/libexec/bxrig/login-sync`, root-owned), `sudoers` (`/etc/sudoers.d/bxrig-login`, checked with `visudo -cf`), `session` (`bxrig session set bxrig`), `sync`.
+- **The helper** is the only thing the sudoers rule allows. It takes eight checked arguments (three colors plus accent and error as `#rrggbb`, `light`, lock tries, lock minutes), reads the wallpaper from stdin (25 MB, JPEG or PNG only) and writes `theme.conf` and `background.*` inside the theme folder. It never reads a path it is given.
+- **`theme set` hook:** when the login theme folder exists, `theme set` runs `login sync` through the command; a failure is a note (`data.login` false), never an error. `sync` uses `sudo -n`, so it never prompts.
+- **Screen behavior:** logo top left, clock centered, keyboard chip top right, avatar and name, password field with a shake on `loginFailed`, "N tries left", then the lock message after the limit (the count is the screen's own and resets when SDDM restarts), session selector bottom left, Power bottom right. No Wi-Fi or battery (SDDM cannot read them). Light themes use the dark-Rig logo.
+- **Not in this change:** the encrypted-disk unlock screen and one-time autologin.
+- **Tests:** `tests/login-test.sh` (fake tools, the helper on its own with injection attempts, enable end to end, sync without the rule), `scripts/preview-login-theme.py` renders the theme offscreen (PySide6).
+
 ### 13.77 The BxRig shell: Plasma removed (decided with the owner 2026-11-30)
 
 BxRig is its own shell, built on Hyprland and Noctalia (credited as "Built on Hyprland and Noctalia" in the About page and the docs). KDE Plasma support is removed, not hidden, because nothing was shipped yet (no backward compatibility).
