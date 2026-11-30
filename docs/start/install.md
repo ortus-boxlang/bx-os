@@ -29,17 +29,21 @@ curl -fsSL {{ installUrl }} | bash
 flowchart LR
     A["Check the machine"] --> B["Download and verify the release"]
     B --> C["Install packages and toolchains"]
-    C --> D["Install the core apps"]
+    C --> P["Put BxRig on PATH"]
+    P --> D["Install the core apps"]
     D --> E["Setup wizard"]
     E --> F["Your rig"]
 ```
 
 1. **Check.** It looks at your distribution and shows you the plan, then asks once.
 2. **Download and verify.** The program and the install bundle for your [channel](../maintain/updates.md) are checked against a signature and a SHA-256 before anything is installed. See [Security](../maintain/security.md).
-3. **Install.** Packages, then the toolchains (Java 21, `bvm`, `mvm`, BoxLang, MatchBox, Rust) and the core apps.
-4. **Wizard.** The [setup wizard](wizard.md) asks for your choices and shows exactly what it will run before it does.
+3. **Install.** Packages, then the toolchains (Java 21, `bvm`, `mvm`, BoxLang, MatchBox, Rust) and the program itself. On plain Arch, where `yay` is not in the repositories, it builds `yay` from the AUR first.
+4. **PATH.** It puts `bxrig` and the toolchain folders on your `PATH` with one marked block in your shell files (`~/.bashrc`, `~/.zshrc`, fish's `conf.d`), so a new terminal finds them. Your files keep their content and a backup is kept. Then the core apps.
+5. **Wizard.** The [setup wizard](wizard.md) asks for your choices and shows exactly what it will run before it does.
 
 > **Tip:** The install log is `~/.cache/bxrig/install.log`. Send it when you ask for help.
+
+> **Note:** Until the first stable release the installer uses the **beta** channel, and `bxrig update` follows the channel you installed from. Beta builds are checked by SHA-256 only. Stable releases are signed. See [Install options](install-advanced.md) and [Security](../maintain/security.md).
 
 ## When it is done
 

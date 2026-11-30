@@ -49,10 +49,20 @@ out="$(run --dry-run --yes 2>&1)"
 [[ "$(code --bogus)" == 1 ]] || fail 'an unknown option is refused'
 # no human input: stages in order, then the wizard with the default answers
 out="$(run --yes 2>&1)" || fail "install: $out"
-[[ "$(grep -c '^stage' "$LOG")" == 4 ]] || fail "four stages: $(cat "$LOG")"
-[[ "$(grep '^stage' "$LOG" | cut -d' ' -f2 | tr '\n' ' ')" == "packages toolchains binary core " ]] || fail "stage order: $(cat "$LOG")"
+[[ "$(grep -c '^stage' "$LOG")" == 5 ]] || fail "five stages: $(cat "$LOG")"
+[[ "$(grep '^stage' "$LOG" | cut -d' ' -f2 | tr '\n' ' ')" == "packages toolchains binary path core " ]] || fail "stage order: $(cat "$LOG")"
 grep -q '^bxrig init --defaults --yes' "$LOG" || fail "the wizard runs with defaults: $(cat "$LOG")"
+# with no --channel the installer takes the beta channel (stable has no release yet) and tells bxrig update which one it was
+grep -q '^bxrig update channel beta' "$LOG" || fail "the install channel is recorded: $(cat "$LOG")"
 [[ -x "$tmp/binhome/bxrig" ]] || fail 'the binary was installed'
+# stable has no release yet (nothing under stable/): the installer says so and points at beta, instead of failing with a bare 404
+mv "$tmp/srv/stable" "$tmp/srv/stable.off"; : > "$LOG"
+if out="$(run --yes --channel stable 2>&1)"; then fail 'a missing stable release was accepted'; fi
+[[ "$out" == *'no stable release published yet'* && "$out" == *'--channel beta'* ]] || fail "the missing stable release is explained: $out"
+! grep -q '^stage' "$LOG" || fail 'a stage ran without a stable release'
+mv "$tmp/srv/stable.off" "$tmp/srv/stable"
+# asking for stable records stable for bxrig update
+: > "$LOG"; run --yes --channel stable --no-wizard >/dev/null 2>&1; grep -q '^bxrig update channel stable' "$LOG" || fail "the stable channel is recorded: $(cat "$LOG")"
 # answers file
 : > "$LOG"; echo '{"desktops":"hyprland"}' > "$tmp/answers.json"; run --yes --answers "$tmp/answers.json" >/dev/null 2>&1
 grep -q "^bxrig init --answers $tmp/answers.json --yes" "$LOG" || fail 'the wizard runs with your answers'
@@ -63,7 +73,7 @@ echo "beta-build" >> "$tmp/srv/beta/bxrig-linux-x86_64"; echo "$(sha256sum "$tmp
 : > "$LOG"; run --yes --channel beta --no-wizard >/dev/null 2>&1; grep -q beta-build "$tmp/binhome/bxrig" || fail 'the beta binary'
 # a tampered download stops before any stage
 echo "deadbeef  bxrig-linux-x86_64" > "$tmp/srv/stable/bxrig-linux-x86_64.sha256"
-: > "$LOG"; [[ "$(code --yes)" == 1 ]] || fail 'a checksum mismatch fails'
+: > "$LOG"; [[ "$(code --yes --channel stable)" == 1 ]] || fail 'a checksum mismatch fails'
 ! grep -q '^stage' "$LOG" || fail 'a stage ran after a checksum mismatch'
 # signed releases: with a public key the release information must verify, and both files must match it
 if command -v openssl >/dev/null; then
@@ -74,7 +84,7 @@ if command -v openssl >/dev/null; then
 	bsha="$(cut -d' ' -f1 "$tmp/srv/stable/bootstrap.tar.gz.sha256")"; asha="$(cut -d' ' -f1 "$tmp/srv/stable/bxrig-linux-x86_64.sha256")"
 	printf 'version=0.12.0\ncommit=abc\nsha256=%s\nbootstrap_sha256=%s\n' "$asha" "$bsha" > "$tmp/srv/stable/version-latest.properties"
 	sign() { openssl pkeyutl -sign -rawin -inkey "$tmp/k.pem" -in "$tmp/srv/stable/version-latest.properties" -out "$tmp/srv/stable/version-latest.properties.sig"; }
-	prun() { env HOME="$tmp/home" BXRIG_BIN_DIR="$tmp/binhome" BXRIG_BASE_URL=http://fake BXRIG_INSTALL_ALLOW_ROOT=1 BXRIG_PUBKEY_B64="${PUB:-$(base64 -w0 "$tmp/pub.pem")}" PATH="$tmp/bin:$PATH" LOG="$LOG" NO_COLOR=1 bash "$script" "$@"; }
+	prun() { env BXRIG_CHANNEL=stable HOME="$tmp/home" BXRIG_BIN_DIR="$tmp/binhome" BXRIG_BASE_URL=http://fake BXRIG_INSTALL_ALLOW_ROOT=1 BXRIG_PUBKEY_B64="${PUB:-$(base64 -w0 "$tmp/pub.pem")}" PATH="$tmp/bin:$PATH" LOG="$LOG" NO_COLOR=1 bash "$script" "$@"; }
 	pcode() { set +e; prun "$@" >/dev/null 2>&1; local c=$?; set -e; echo "$c"; }
 	: > "$LOG"; rm -f "$tmp/srv/stable/version-latest.properties.sig"; [[ "$(pcode --yes --no-wizard)" == 1 ]] || fail 'a missing signature fails'
 	! grep -q '^stage' "$LOG" || fail 'a stage ran without a signature'
@@ -144,7 +154,7 @@ echo yes > "$tmp/tty-yes"; [[ "$(TTYF="$tmp/tty-yes" gcode --source github:acme/
 # the typed word, with a token: the install runs the TREE'S stages, builds the binary from it (no --binary), logs the source
 echo unsigned > "$tmp/tty-ok"; : > "$LOG"; : > "$tmp/curl.argv"; : > "$tmp/curl.stdin"; rm -f "$tmp/binhome/bxrig" "$tmp/home/.local/share/bxrig/install-source"
 out="$(TTYF="$tmp/tty-ok" GHT=ghp_SECRETtoken123 grun bash "$script" --source github:acme/proj@feat/x 2>&1)" || fail "typed word: $out"
-[[ "$(grep '^stage' "$LOG" | cut -d' ' -f2- | tr '\n' '|')" == 'packages --yes|toolchains --yes --matchbox-from-source|binary --yes --force|core --yes|' ]] || fail "tree stages: $(cat "$LOG")"
+[[ "$(grep '^stage' "$LOG" | cut -d' ' -f2- | tr '\n' '|')" == 'packages --yes|toolchains --yes --matchbox-from-source|binary --yes --force|path --yes|core --yes|' ]] || fail "tree stages: $(cat "$LOG")"
 grep -q '^bxrig init' "$LOG" || fail 'the wizard runs from the freshly built binary'
 grep -q '^source: github:acme/proj@feat/x' "$tmp/home/.cache/bxrig/install.log" && grep -q "^commit: $SHA1" "$tmp/home/.cache/bxrig/install.log" && grep -q 'signed: no' "$tmp/home/.cache/bxrig/install.log" || fail 'the log records the source and the commit'
 grep -q "commit=$SHA1" "$tmp/home/.local/share/bxrig/install-source" || fail 'the install-source file'
@@ -176,7 +186,7 @@ sstages() { : > "$LOG"; rm -f "$tmp/binhome/bxrig"; run --yes --no-wizard "$@" >
 [[ "$(gstages --matchbox-branch feature/x)" == 'packages --yes|toolchains --yes --matchbox-branch feature/x|binary --yes --force|core --yes|' ]] || fail "github with a branch: $(cat "$LOG")"
 [[ "$(gstages --matchbox-branch feature/x --matchbox-repo someone/fork)" == 'packages --yes|toolchains --yes --matchbox-branch feature/x --matchbox-repo someone/fork|binary --yes --force|core --yes|' ]] || fail "github with a branch and repo: $(cat "$LOG")"
 [[ "$(gstages --snapshot)" == 'packages --yes|toolchains --yes --snapshot|binary --yes --force|core --yes|' ]] || fail "github with --snapshot is not silently switched to a branch build: $(cat "$LOG")"
-[[ "$(gstages --matchbox-from-source)" == 'packages --yes|toolchains --yes --matchbox-from-source|binary --yes --force|core --yes|' ]] || fail "github with --matchbox-from-source: $(cat "$LOG")"
+[[ "$(gstages --matchbox-from-source)" == 'packages --yes|toolchains --yes --matchbox-from-source|binary --yes --force|path --yes|core --yes|' ]] || fail "github with --matchbox-from-source: $(cat "$LOG")"
 # the stable path: the prebuilt bxrig only needs the MatchBox toolchain, so the default asks for nothing special
 [[ "$(sstages)" == 'packages --yes|toolchains --yes|binary --yes --binary '*' --force|core --yes|' ]] || fail "stable default stages: $(cat "$LOG")"
 [[ "$(sstages --snapshot)" == *'|toolchains --yes --snapshot|'* ]] || fail "stable with --snapshot: $(cat "$LOG")"

@@ -10,7 +10,7 @@ BxRig runs on:
 
 | Distribution | Package manager | Notes |
 | --- | --- | --- |
-| CachyOS, Arch Linux | pacman, AUR (yay) | The reference platform: every app and feature. |
+| CachyOS, Arch Linux | pacman, AUR (yay) | The reference platform: every app and feature. CachyOS has `yay` in its repository; on plain Arch the installer builds `yay-bin` from the AUR. |
 | openSUSE Tumbleweed, Slowroll | zypper | Flatpak for apps zypper lacks. |
 | Ubuntu 26.04 LTS | apt | Noctalia from its own apt repository. Flatpak for apps apt lacks. |
 | Debian 13 (trixie) | apt | Hyprland from trixie-backports, Noctalia from its own apt repository. kitty is the default terminal (Debian has no ghostty). |

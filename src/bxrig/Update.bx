@@ -30,8 +30,22 @@ class Update {
 
 	function file() { return variables.config.cfgHome() & "/bxrig/update.json"; }
 
+	/**
+	 * The channel used when none was chosen: beta, because the stable channel only exists once the first v* tag is published.
+	 *
+	 * Flip this to "stable" (and DEFAULT_CHANNEL in bootstrap/web-install.sh) with the first stable release.
+	 *
+	 * @return The channel name.
+	 */
+	function defaultChannel() { return "beta"; }
+
+	/**
+	 * The saved update settings (the channel and whether the daily notification is on); the defaults when nothing was saved.
+	 *
+	 * @return A struct { channel, notify }.
+	 */
 	function load() {
-		return new bxrig.util.JsonStore().read( file(), { channel: "stable", notify: false } );
+		return new bxrig.util.JsonStore().read( file(), { channel: defaultChannel(), notify: false } );
 	}
 
 	function save( d ) {
@@ -99,10 +113,20 @@ class Update {
 		}
 	}
 
+	/**
+	 * Prints why the release information of a channel could not be used, and returns the exit code.
+	 *
+	 * @param p The result of props(): { ok, error } with error one of signature, unsigned or unreachable.
+	 * @param chan The channel that was asked.
+	 * @param asJson True for the --json envelope.
+	 *
+	 * @return The exit code (3, the official source could not be used).
+	 */
 	function propsFailure( p, chan, asJson ) {
 		if ( arguments.p.error == "signature" ) return variables.out.say( "official", { error: "signature" }, arguments.asJson, [ "error: the release information for " & arguments.chan & " has an invalid signature. Nothing was changed." ] );
 		if ( arguments.p.error == "unsigned" ) return variables.out.say( "official", { error: "unsigned" }, arguments.asJson, [ "error: the release information for " & arguments.chan & " is not signed. Nothing was changed." ] );
-		return variables.out.say( "official", { error: "unreachable" }, arguments.asJson, [ "error: could not reach " & base() & "/" & arguments.chan & "/" ] );
+		var hint = arguments.chan == "stable" ? " If no stable release is published yet, use the beta channel: bxrig update channel beta" : "";
+		return variables.out.say( "official", { error: "unreachable" }, arguments.asJson, [ "error: could not reach " & base() & "/" & arguments.chan & "/." & hint ] );
 	}
 
 	function pendingSystem() {

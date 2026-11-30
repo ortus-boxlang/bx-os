@@ -92,7 +92,7 @@ printf '#!/usr/bin/env bash\necho v22.11.0\n' > "$home/.nvm/bin/node"; chmod +x 
 out="$(run bash "$repo/bootstrap/install.sh" check)"
 for s in 'installed: yay' 'java: 21.0.13' 'matchbox: 0.12.0' 'boxlang: 1.19.0' 'rust: 1.90.0' 'bxrig: 0.11.0' 'bin-dir: '; do need "$out" "$s"; done
 need "$out" 'not-on-PATH'; need "$out" '1 step(s) needed'   # only the PATH step remains
-plan="$(run bash "$repo/bootstrap/install.sh" --dry-run)"; need "$plan" 'add '; need "$plan" '/.local/bin to PATH'
+plan="$(run bash "$repo/bootstrap/install.sh" --dry-run)"; need "$plan" 'install.sh path --yes'; need "$plan" 'puts '; need "$plan" '/.local/bin and the toolchain folders on PATH'
 out="$(env -i HOME="$home" PATH="$home/.local/bin:$bin:$sys" BXRIG_SKIP_NETWORK=1 BXRIG_OS_RELEASE="$tmp/os-arch" MOCK_INSTALLED="$MOCK_INSTALLED" bash "$repo/bootstrap/install.sh" check)"
 need "$out" 'summary: ready'
 plan="$(env -i HOME="$home" PATH="$home/.local/bin:$bin:$sys" BXRIG_SKIP_NETWORK=1 BXRIG_OS_RELEASE="$tmp/os-arch" MOCK_INSTALLED="$MOCK_INSTALLED" bash "$repo/bootstrap/install.sh" --dry-run)"
@@ -217,7 +217,7 @@ install_mocks; fresh_home
 out="$(irun bash "$repo/bootstrap/install.sh" packages --yes 2>&1)"
 log="$(cat "$tmp/pacman.log")"
 need "$log" 'Syu --noconfirm --needed jdk21-openjdk git curl unzip rustup base-devel'; need "$log" 'S --noconfirm --needed yay'; need "$log" 'rustup default stable'
-need "$out" 'does not edit shell startup files'; need "$out" 'Next: install.sh toolchains --yes'
+refuse "$out" 'does not edit shell startup files'; need "$out" 'Next: install.sh toolchains --yes'
 before="$(wc -l < "$tmp/pacman.log")"
 out="$(irun bash "$repo/bootstrap/install.sh" packages --yes 2>&1)"
 need "$out" 'packages: all installed'; need "$out" 'yay: already installed'; need "$out" 'Nothing to do for packages, yay and Rust.'
@@ -233,9 +233,26 @@ install_mocks; fresh_home
 irun env BXRIG_INTERACTIVE=1 bash "$repo/bootstrap/install.sh" packages --yes >/dev/null 2>&1
 log="$(cat "$tmp/pacman.log")"; need "$log" 'Syu --needed jdk21-openjdk'; refuse "$log" '--noconfirm'
 
-# Failure paths: yay unavailable, root.
+# Plain Arch: yay is in no repository, so it is built from the AUR as the normal user (git and makepkg are faked).
 install_mocks; fresh_home
-if out="$(MOCK_YAY_FAIL=1 irun bash "$repo/bootstrap/install.sh" packages --yes 2>&1)"; then echo 'FAIL: missing yay ignored' >&2; exit 1; fi; need "$out" 'yay is not available'
+mock git 'echo "git $*" >> "$PLOG"; [[ "$1" == clone ]] && mkdir -p "${@: -1}"; exit 0'
+mock makepkg 'echo "makepkg $*" >> "$PLOG"; printf "#!/usr/bin/env bash\nexit 0\n" > "$BINDIR/yay"; chmod +x "$BINDIR/yay"; exit 0'
+out="$(MOCK_YAY_FAIL=1 irun bash "$repo/bootstrap/install.sh" packages --yes 2>&1)" || { echo "FAIL: the AUR yay bootstrap failed: $out" >&2; exit 1; }
+log="$(cat "$tmp/pacman.log")"
+need "$out" 'building yay-bin from the AUR'; need "$log" 'git clone --depth 1 https://aur.archlinux.org/yay-bin.git'; need "$log" 'makepkg -si --noconfirm'
+[[ -x "$bin/yay" ]] || { echo 'FAIL: yay was not installed by the AUR build' >&2; exit 1; }
+# at a terminal makepkg asks pacman itself: no --noconfirm
+install_mocks; fresh_home; mock git 'echo "git $*" >> "$PLOG"; [[ "$1" == clone ]] && mkdir -p "${@: -1}"; exit 0'
+mock makepkg 'echo "makepkg $*" >> "$PLOG"; printf "#!/usr/bin/env bash\nexit 0\n" > "$BINDIR/yay"; chmod +x "$BINDIR/yay"; exit 0'
+MOCK_YAY_FAIL=1 irun env BXRIG_INTERACTIVE=1 bash "$repo/bootstrap/install.sh" packages --yes >/dev/null 2>&1
+log="$(cat "$tmp/pacman.log")"; need "$log" 'makepkg -si'; refuse "$log" 'makepkg -si --noconfirm'
+# an AUR build that fails stops with the manual steps
+install_mocks; fresh_home
+mock git 'exit 1'
+if out="$(MOCK_YAY_FAIL=1 irun bash "$repo/bootstrap/install.sh" packages --yes 2>&1)"; then echo 'FAIL: a failed AUR build was ignored' >&2; exit 1; fi; need "$out" 'Could not build yay from the AUR'; need "$out" 'makepkg -si'
+# Failure paths: no git for the AUR build, root.
+install_mocks; fresh_home
+if out="$(MOCK_YAY_FAIL=1 irun bash "$repo/bootstrap/install.sh" packages --yes 2>&1)"; then echo 'FAIL: missing yay ignored' >&2; exit 1; fi; need "$out" 'git is required to fetch yay from the AUR'
 install_mocks; fresh_home
 if out="$(MOCK_UID=0 irun bash "$repo/bootstrap/install.sh" packages --yes 2>&1)"; then echo 'FAIL: --install ran as root' >&2; exit 1; fi; need "$out" 'regular user'
 [[ ! -s "$tmp/pacman.log" ]] || { echo 'FAIL: root run touched the system' >&2; exit 1; }
@@ -476,7 +493,7 @@ exit 0
 STAGE
 : > "$tmp/all/log"
 out="$(env PATH="$tmp/all/bin:$PATH" ALL_LOG="$tmp/all/log" BXRIG_ALL_SCRIPT="$tmp/all/stage.sh" bash "$root/bootstrap/install.sh" --yes 2>&1)"
-[[ "$(paste -sd'|' "$tmp/all/log")" == 'packages --yes|toolchains --yes|binary --yes|core --yes' ]] || { echo "FAIL: the whole install stage order or flags: $(paste -sd'|' "$tmp/all/log")" >&2; exit 1; }
+[[ "$(paste -sd'|' "$tmp/all/log")" == 'packages --yes|toolchains --yes|binary --yes|path --yes|core --yes' ]] || { echo "FAIL: the whole install stage order or flags: $(paste -sd'|' "$tmp/all/log")" >&2; exit 1; }
 : > "$tmp/all/log"
 if env PATH="$tmp/all/bin:$PATH" ALL_FAIL=toolchains ALL_LOG="$tmp/all/log" BXRIG_ALL_SCRIPT="$tmp/all/stage.sh" bash "$root/bootstrap/install.sh" --yes >/dev/null 2>&1; then echo 'FAIL: the whole install ignored a failing stage' >&2; exit 1; fi
 [[ "$(wc -l < "$tmp/all/log")" == 2 ]] || { echo 'FAIL: the whole install went on after a failing stage' >&2; exit 1; }
@@ -487,7 +504,7 @@ out="$(env PATH="$tmp/all/bin:$PATH" ALL_LOG="$tmp/all/log" BXRIG_ALL_SCRIPT="$t
 out="$(printf 'n\n' | env BXRIG_INTERACTIVE=1 PATH="$tmp/all/bin:$PATH" ALL_LOG="$tmp/all/log" BXRIG_ALL_SCRIPT="$tmp/all/stage.sh" bash "$root/bootstrap/install.sh" 2>&1)" && { echo 'FAIL: answering n went on' >&2; exit 1; }
 [[ ! -s "$tmp/all/log" ]] || { echo 'FAIL: a stage ran after answering n' >&2; exit 1; }
 printf 'y\n' | env BXRIG_INTERACTIVE=1 PATH="$tmp/all/bin:$PATH" ALL_LOG="$tmp/all/log" BXRIG_ALL_SCRIPT="$tmp/all/stage.sh" bash "$root/bootstrap/install.sh" >/dev/null 2>&1 || { echo 'FAIL: answering y did not run the install' >&2; exit 1; }
-[[ "$(paste -sd'|' "$tmp/all/log")" == 'packages --yes|toolchains --yes|binary --yes|core --yes|wizard' ]] || { echo "FAIL: stages after answering y (the wizard follows at a terminal): $(paste -sd'|' "$tmp/all/log")" >&2; exit 1; }
+[[ "$(paste -sd'|' "$tmp/all/log")" == 'packages --yes|toolchains --yes|binary --yes|path --yes|core --yes|wizard' ]] || { echo "FAIL: stages after answering y (the wizard follows at a terminal): $(paste -sd'|' "$tmp/all/log")" >&2; exit 1; }
 [[ "$out" != *'Everything is installed'* ]] || { echo 'FAIL: the old closing line is back' >&2; exit 1; }
 # the closing line says what is true: tools only, the desktop and apps come with bxrig init
 out="$(env PATH="$tmp/all/bin:$PATH" ALL_LOG="$tmp/all/log" BXRIG_ALL_SCRIPT="$tmp/all/stage.sh" bash "$root/bootstrap/install.sh" --yes </dev/null 2>&1)"
@@ -500,7 +517,7 @@ need "$out" 'need 8 GB for the whole install'; need "$out" 'Not enough free disk
 out="$(env PATH="$tmp/all/bin:$PATH" ALL_LOG="$tmp/all/log" BXRIG_ALL_SCRIPT="$tmp/all/stage.sh" bash "$root/bootstrap/install.sh" --dry-run 2>&1)" || { echo 'FAIL: --dry-run failed on low disk' >&2; exit 1; }; need "$out" 'not enough'
 dfmock 9
 env PATH="$tmp/all/bin:$PATH" ALL_LOG="$tmp/all/log" BXRIG_ALL_SCRIPT="$tmp/all/stage.sh" bash "$root/bootstrap/install.sh" --yes >/dev/null 2>&1 </dev/null || { echo 'FAIL: 9 GB free refused for the whole install' >&2; exit 1; }
-[[ "$(wc -l < "$tmp/all/log")" == 4 ]] || { echo 'FAIL: 9 GB did not run all stages' >&2; exit 1; }
+[[ "$(wc -l < "$tmp/all/log")" == 5 ]] || { echo 'FAIL: 9 GB did not run all stages' >&2; exit 1; }
 dfmock 6; need "$(env PATH="$tmp/all/bin:$PATH" bash "$root/bootstrap/install.sh" check 2>&1)" 'disk-free: 6 GB (need 8 for the whole install)'
 rm -f "$tmp/all/bin/df"
 echo 'bootstrap whole-install tests passed'
@@ -667,8 +684,8 @@ need "$(mbinst check)" 'compiles BxRig: yes'
 mkdir -p "$tmp/all2"; printf '#!/usr/bin/env bash\necho "$*" >> "$ALL_LOG"\n' > "$tmp/all2/stage.sh"
 all2() { : > "$tmp/all2/log"; mbrun env ALL_LOG="$tmp/all2/log" BXRIG_ALL_SCRIPT="$tmp/all2/stage.sh" bash "$mbrepo/bootstrap/install.sh" --yes "$@" >/dev/null 2>&1 || { echo "FAIL: full install with $*" >&2; exit 1; }; paste -sd'|' "$tmp/all2/log"; }
 mbfresh; mock df 'printf "Filesystem 1024-blocks Used Available Capacity Mounted\nx 100 50 20971520 5%% /\n"'
-[[ "$(all2)" == 'packages --yes|toolchains --yes|binary --yes|core --yes' ]] || { echo 'FAIL: the default full install passes no MatchBox option' >&2; exit 1; }
-[[ "$(all2 --snapshot)" == 'packages --yes|toolchains --yes --snapshot|binary --yes|core --yes' ]] || { echo 'FAIL: --snapshot is not passed on' >&2; exit 1; }
-[[ "$(all2 --matchbox-branch feature/x --matchbox-repo someone/fork)" == 'packages --yes|toolchains --yes --matchbox-branch feature/x --matchbox-repo someone/fork|binary --yes|core --yes' ]] || { echo 'FAIL: the branch options are not passed on' >&2; exit 1; }
-[[ "$(all2 --matchbox-from-source)" == 'packages --yes|toolchains --yes --matchbox-branch bxrig|binary --yes|core --yes' ]] || { echo 'FAIL: --matchbox-from-source is not --matchbox-branch bxrig' >&2; exit 1; }
+[[ "$(all2)" == 'packages --yes|toolchains --yes|binary --yes|path --yes|core --yes' ]] || { echo 'FAIL: the default full install passes no MatchBox option' >&2; exit 1; }
+[[ "$(all2 --snapshot)" == 'packages --yes|toolchains --yes --snapshot|binary --yes|path --yes|core --yes' ]] || { echo 'FAIL: --snapshot is not passed on' >&2; exit 1; }
+[[ "$(all2 --matchbox-branch feature/x --matchbox-repo someone/fork)" == 'packages --yes|toolchains --yes --matchbox-branch feature/x --matchbox-repo someone/fork|binary --yes|path --yes|core --yes' ]] || { echo 'FAIL: the branch options are not passed on' >&2; exit 1; }
+[[ "$(all2 --matchbox-from-source)" == 'packages --yes|toolchains --yes --matchbox-branch bxrig|binary --yes|path --yes|core --yes' ]] || { echo 'FAIL: --matchbox-from-source is not --matchbox-branch bxrig' >&2; exit 1; }
 echo 'bootstrap MatchBox tests passed'

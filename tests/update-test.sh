@@ -17,9 +17,10 @@ printf 'version=0.11.0\ncommit=1111111\nsha256=%s\nbuiltAt=2026-11-01T00:00:00Z\
 run() { env HOME="$tmp/home" BXRIG_PUBKEY_FILE=none BXRIG_CONFIG_HOME="$tmp/cfg" BXRIG_BASE_URL=http://fake BXRIG_SELF="$tmp/inst/bxrig" PATH="$tmp/bin:$PATH" LOG="$LOG" "$@"; }
 
 # channels
-run "$binary" update channel | grep -q 'channel: stable' || fail 'default channel is stable'
+run "$binary" update channel | grep -q 'channel: beta' || fail 'default channel is beta (stable has no release until the first v* tag)'
 [[ "$(code "$binary" update channel nightly)" == 4 ]] || fail 'unknown channel exits 4'
 # stable: the binary matches the published sha, so it is current (and two system updates are counted)
+run "$binary" update channel stable >/dev/null || fail 'set the stable channel'
 run "$binary" update check --json | jq -e '.data.update_available == false and .data.system_updates == 2 and .data.channel == "stable"' >/dev/null || fail "stable check: $(run "$binary" update check --json)"
 # beta: a different sha is an update (exit 10)
 run "$binary" update channel beta >/dev/null

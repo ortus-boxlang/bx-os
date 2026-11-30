@@ -16,9 +16,11 @@ bxrig update apply --yes        # download, verify, replace atomically
 bxrig system update --yes       # snapshot first, then the system packages
 ```
 
+The channel you installed from is remembered (`bxrig update channel` shows and changes it). Until the first stable release the default is **beta**; a stable build is signed, a beta build is checked by SHA-256.
+
 ```mermaid
 flowchart LR
-  A["Channel: stable or beta"] --> B["Signed version info"]
+  A["Channel: stable or beta"] --> B["Version info and checksums"]
   B --> C["bxrig update check"]
   C -->|"exit 10"| D["bxrig update apply"]
   D --> E["Verify signature and SHA-256"]
@@ -49,7 +51,7 @@ bxrig update check              # exit 10 means an update is available
 bxrig update apply --yes        # download, verify, replace atomically
 ```
 
-The release information is signed (Ed25519) and the binary's SHA-256 is checked against it; a bad signature or checksum changes nothing.
+On the stable channel the release information is signed (Ed25519) and the binary's SHA-256 is checked against it; a bad signature or checksum changes nothing. The beta channel is checked by SHA-256 only.
 
 `bxrig update` replaces only the `bxrig` program. MatchBox (the toolchain) is not touched; move it with `mvm update`, or run the installer again with `--snapshot` or `--matchbox-branch REF` (see [getting started](../start/install.md#which-matchbox)).
 
