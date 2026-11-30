@@ -53,6 +53,10 @@ class BarSettings {
 		var st = isStruct( arguments.s ) ? arguments.s : readState();
 		return !( structKeyExists( st.bar, "battery_percent" ) && compare( st.bar.battery_percent, "off" ) == 0 );
 	}
+	function clockWeather( s = "" ) {
+		var st = isStruct( arguments.s ) ? arguments.s : readState();
+		return structKeyExists( st.bar, "clock_weather" ) && arrayFind( [ "off", "icon", "temp", "both" ], st.bar.clock_weather ) ? st.bar.clock_weather : "off";
+	}
 	function timeFormat( s = "" ) {
 		var st = isStruct( arguments.s ) ? arguments.s : readState();
 		return structKeyExists( st.bar, "time_format" ) && len( st.bar.time_format ) ? st.bar.time_format : variables.nc.defaultTimeFormat();
@@ -70,6 +74,7 @@ class BarSettings {
 			battery: new bxrig.util.Battery().present(),
 			percent: percent( st ),
 			timeFormat: timeFormat( st ),
+			clockWeather: clockWeather( st ),
 			plateDir: assets.plateDir()
 		};
 	}
@@ -257,6 +262,18 @@ class BarSettings {
 	function sample( pattern ) {
 		var r = variables.proc.exec( [ "date", "+" & arguments.pattern ], 10 );
 		return r.exitCode == 0 ? trim( r.output ) : "";
+	}
+
+	// `time bar weather off|icon|temp|both`: the weather of your place before the clock in the bar (the Clock plugin's `weather` setting).
+	function timeBarCmd( args, dry, yes, asJson ) {
+		var out = scoped( "time bar" );
+		var s = readState();
+		if ( arguments.args.len() == 1 && arguments.args[ 1 ] == "status" || !arguments.args.len() ) return out.say( "ok", { weather: clockWeather( s ) }, arguments.asJson, [ "Weather in the bar: " & clockWeather( s ) & "   (bxrig time bar weather off|icon|temp|both)" ] );
+		if ( arguments.args.len() != 2 || arguments.args[ 1 ] != "weather" || !arrayFind( [ "off", "icon", "temp", "both" ], arguments.args[ 2 ] ) ) return out.fail( "usage", "usage: bxrig time bar weather off|icon|temp|both", arguments.asJson );
+		s.bar.clock_weather = arguments.args[ 2 ];
+		if ( !arguments.dry ) { if ( writeState( s ) != 0 ) return out.fail( "failed", "could not save " & stateFile(), arguments.asJson ); }
+		var notes = arguments.args[ 2 ] != "off" ? [ "set your place first if you have not: bxrig weather place auto --yes (or a city name)" ] : [];
+		return finish( out, "weather in the bar", arguments.args[ 2 ], s, arguments.dry, arguments.yes, arguments.asJson, notes, { weather: arguments.args[ 2 ] } );
 	}
 
 	function timeCmd( args, dry, yes, asJson ) {

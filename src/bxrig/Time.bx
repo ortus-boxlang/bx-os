@@ -89,9 +89,14 @@ class Time {
 	function zoneCmd( args, yes, dry, asJson ) {
 		if ( !arguments.args.len() ) return variables.out.say( "ok", { timezone: facts().timezone }, arguments.asJson, [ facts().timezone ] );
 		if ( arguments.args[ 1 ] == "--list" || arguments.args[ 1 ] == "list" ) { var z = zones(); return variables.out.say( "ok", { zones: z }, arguments.asJson, z ); }
-		if ( arguments.args.len() != 1 ) return variables.out.fail( "usage", new bxrig.CommandSpec().usage( "time" ), arguments.asJson );
-		var want = arguments.args[ 1 ];
+		var want = arguments.args.toList( " " );
 		var all = zones();
+		// a place typed in your language: "Madrid", "Ciudad de Mexico"
+		if ( ( arguments.args.len() > 1 || ( all.len() && !arrayFind( all, want ) ) ) && !zoneKnown( want ) ) {
+			var hit = new bxrig.Places( variables.inst.proc().runner() ).search( want, 1 );
+			if ( !hit.ok ) return variables.out.fail( "precondition", hit.error & " (or an IANA zone: bxrig time zone --list)", arguments.asJson );
+			want = hit.places[ 1 ].timezone;
+		}
 		if ( all.len() && !arrayFind( all, want ) ) return variables.out.fail( "precondition", want & " is not a time zone (bxrig time zone --list)", arguments.asJson );
 		if ( !all.len() && !reFind( "^[A-Za-z0-9_+/-]+$", want ) ) return variables.out.fail( "precondition", want & " is not a time zone", arguments.asJson );
 		return runPlan( "set the time zone to " & want, [ [ "sudo", "timedatectl", "set-timezone", want ] ], arguments.yes, arguments.dry, arguments.asJson, { timezone: want } );
@@ -159,16 +164,20 @@ class Time {
 	function worldDefaults() { return { enabled: true, zones: [ "America/Los_Angeles", "America/New_York", "Europe/London", "Europe/Madrid" ] }; }
 	function worldRead() {
 		var w = worldDefaults();
+		w.places = {};
 		if ( fileExists( worldFile() ) ) {
 			var j = new bxrig.util.Json().read( worldFile() );
 			if ( isStruct( j ) && structKeyExists( j, "enabled" ) ) w.enabled = j.enabled == true;
 			if ( isStruct( j ) && structKeyExists( j, "zones" ) && isArray( j.zones ) ) w.zones = j.zones;
+			if ( isStruct( j ) && structKeyExists( j, "places" ) && isStruct( j.places ) ) w.places = j.places;
 		}
 		return w;
 	}
 	function worldWrite( w ) {
 		directoryCreate( getDirectoryFromPath( worldFile() ), true, true );
-		fileWrite( worldFile(), jsonSerialize( { enabled: arguments.w.enabled, zones: arguments.w.zones } ) & chr( 10 ) );
+		var keep = {};
+		for ( var z in arguments.w.zones ) if ( structKeyExists( arguments.w.places, z ) ) keep[ z ] = arguments.w.places[ z ];
+		fileWrite( worldFile(), jsonSerialize( { enabled: arguments.w.enabled, zones: arguments.w.zones, places: keep } ) & chr( 10 ) );
 	}
 	// A zone is valid when the system has its zoneinfo file (BXRIG_ZONEINFO overrides /usr/share/zoneinfo for tests).
 	function zoneKnown( z ) {
@@ -211,11 +220,31 @@ class Time {
 			if ( !structKeyExists( c, z ) ) continue;
 			var x = c[ z ];
 			var rel = x.ymd == h.ymd ? "today" : ( x.ymd > h.ymd ? "tomorrow" : "yesterday" );
-			data.zones.append( { label: zoneCity( z ), tz: z, time: x.hm, date: x.date, relative_day: rel, abbrev: x.abbrev,
+			data.zones.append( { label: structKeyExists( w.places, z ) ? w.places[ z ].name : zoneCity( z ), tz: z, time: x.hm, date: x.date, relative_day: rel, abbrev: x.abbrev,
 					offset: offsetText( x.offsetMin - h.offsetMin ), day_fraction: round( x.minutes / 1440 * 1000 ) / 1000, is_day: x.minutes >= 420 && x.minutes < 1140 } );
 		}
 		return data;
 	}
+	// `time in PLACE`: the time there, how far from here, and its weather.
+	function inCmd( args, asJson ) {
+		var wx = new bxrig.Weather( variables.cli, variables.inst.proc().runner() );
+		var text = wx.placeText( arguments.args );
+		if ( !len( text ) ) return variables.out.fail( "usage", new bxrig.CommandSpec().usage( "time" ), arguments.asJson );
+		var p = wx.resolve( text );
+		if ( !p.ok ) return variables.out.fail( "precondition", p.error, arguments.asJson );
+		var here = facts().timezone;
+		if ( !len( here ) ) here = variables.environ.get( "TZ", "UTC" );
+		var c = clockAt( [ here, p.place.timezone ] );
+		if ( !structKeyExists( c, p.place.timezone ) || !structKeyExists( c, here ) ) return variables.out.fail( "failed", "could not read the time in " & p.place.timezone, arguments.asJson );
+		var x = c[ p.place.timezone ]; var h = c[ here ];
+		var rel = x.ymd == h.ymd ? "today" : ( x.ymd > h.ymd ? "tomorrow" : "yesterday" );
+		var w = wx.forPlace( p.place );
+		var data = { place: p.place, time: x.hm, date: x.date, relative_day: rel, abbrev: x.abbrev, offset: offsetText( x.offsetMin - h.offsetMin ), weather: w.ok ? w.weather : {} };
+		var lines = [ "It's " & x.hm & " in " & p.place.name & ", " & p.place.country & "  " & x.date & ( rel != "today" ? " · " & rel : "" ) & "  " & x.abbrev & " " & data.offset ];
+		if ( w.ok ) lines.append( wx.line( p.place, w.weather, w.stale ) );
+		return variables.out.say( "ok", data, arguments.asJson, lines );
+	}
+
 	function worldCmd( args, yes, dry, asJson ) {
 		var verb = arguments.args.len() ? arguments.args[ 1 ] : "";
 		if ( verb == "" || verb == "status" ) {
@@ -229,8 +258,29 @@ class Time {
 		if ( verb == "set" || verb == "add" || verb == "remove" ) {
 			if ( arguments.args.len() < 2 ) return variables.out.fail( "usage", new bxrig.CommandSpec().usage( "time world" ), arguments.asJson );
 			var given = [];
-			for ( var i = 2; i <= arguments.args.len(); i++ ) for ( var g in listToArray( arguments.args[ i ], "," ) ) given.append( trim( g ) );
-			if ( verb != "remove" ) for ( var g in given ) if ( !zoneKnown( g ) ) return variables.out.fail( "precondition", "Unknown time zone: " & g & " (an IANA name such as Europe/Madrid; bxrig time zone --list)", arguments.asJson );
+			// the words after the verb are one list separated by commas: `add Ciudad de Mexico`, `set Europe/Madrid,Tokyo`
+			// (zones given as separate words, `add Europe/Madrid Asia/Tokyo`, stay separate)
+			var plain = true;
+			for ( var i = 2; i <= arguments.args.len(); i++ ) for ( var g in listToArray( arguments.args[ i ], "," ) ) if ( !zoneKnown( trim( g ) ) ) plain = false;
+			var joined = [];
+			for ( var i = 2; i <= arguments.args.len(); i++ ) joined.append( arguments.args[ i ] );
+			var text = plain ? joined.toList( "," ) : joined.toList( " " );
+			for ( var g in listToArray( text, "," ) ) if ( len( trim( g ) ) ) given.append( trim( g ) );
+			// each name is a zone (Europe/Madrid) or a place in your language ("Ciudad de Mexico"): a place is looked up and remembered with its coordinates for the weather
+			var resolved = [];
+			for ( var g in given ) {
+				if ( zoneKnown( g ) ) { resolved.append( g ); continue; }
+				if ( verb == "remove" ) {
+					var saved = "";
+					for ( var sz in w.places ) if ( lCase( w.places[ sz ].name ) == lCase( g ) ) saved = sz;
+					if ( len( saved ) ) { resolved.append( saved ); continue; }
+				}
+				var hit = new bxrig.Places( variables.inst.proc().runner() ).search( g, 1 );
+				if ( !hit.ok || !zoneKnown( hit.places[ 1 ].timezone ) ) return variables.out.fail( "precondition", "Unknown place or time zone: " & g & ( hit.ok ? "" : " (" & hit.error & ")" ) & " (an IANA name such as Europe/Madrid, or a city: bxrig time world add Tokyo)", arguments.asJson );
+				resolved.append( hit.places[ 1 ].timezone );
+				if ( verb != "remove" ) w.places[ hit.places[ 1 ].timezone ] = hit.places[ 1 ];
+			}
+			given = resolved;
 			if ( verb == "set" ) want = given;
 			else if ( verb == "add" ) { want = duplicate( w.zones ); for ( var g in given ) if ( !arrayFind( want, g ) ) want.append( g ); }
 			else want = w.zones.filter( function( z ) { return !arrayFind( given, z ); } );
@@ -254,6 +304,8 @@ class Time {
 		if ( verb == "sync" ) return syncCmd( arguments.yes, arguments.dry, arguments.asJson );
 		if ( verb == "auto" ) return autoCmd( rest, arguments.yes, arguments.dry, arguments.asJson );
 		if ( verb == "ntp" ) return ntpCmd( rest, arguments.yes, arguments.dry, arguments.asJson );
+		if ( verb == "bar" ) return new bxrig.BarSettings( variables.cli ).timeBarCmd( rest, arguments.dry, arguments.yes, arguments.asJson );
+		if ( verb == "in" ) return inCmd( rest, arguments.asJson );
 		if ( verb == "world" ) return worldCmd( rest, arguments.yes, arguments.dry, arguments.asJson );
 		if ( verb == "format" ) return new bxrig.BarSettings( variables.cli ).timeCmd( rest, arguments.dry, arguments.yes, arguments.asJson );
 		return variables.out.fail( "usage", new bxrig.CommandSpec().usage( "time" ), arguments.asJson );
