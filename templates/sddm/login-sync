@@ -1,0 +1,47 @@
+#!/bin/sh
+# login-sync: copies the BxRig theme's colours, the lockout rule and (from stdin) the wallpaper into the BxRig login theme.
+# Installed by `bxrig login enable` as /usr/libexec/bxrig/login-sync, owned by root, and the only thing the sudoers rule
+# /etc/sudoers.d/bxrig-login lets your user run without a password. Because of that it trusts nothing it is given:
+#   * every argument is checked (colours are #rrggbb, light is true|false, the lockout numbers are digits)
+#   * it reads no file of yours: the wallpaper comes in on stdin, at most 25 MB, and only a JPEG or a PNG is kept
+#   * it writes only inside the theme folder, through a temporary file and a rename
+# Usage: login-sync BG1 BG2 FG ACCENT ERROR LIGHT LOCK_TRIES LOCK_MINUTES [< wallpaper]
+set -eu
+umask 022
+DIR=/usr/share/sddm/themes/bxrig
+die() { echo "login-sync: $*" >&2; exit "${2:-4}"; }
+[ -d "$DIR" ] || die "$DIR is missing; run: bxrig login enable"
+[ $# -eq 8 ] || die "usage: login-sync BG1 BG2 FG ACCENT ERROR LIGHT LOCK_TRIES LOCK_MINUTES [< wallpaper]" 2
+hex() { case "$1" in "#"[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]) ;; *) die "$2 must be #rrggbb, got: $1" 2 ;; esac; }
+num() { case "$1" in ""|*[!0-9]*) die "$2 must be a number, got: $1" 2 ;; esac; [ "${#1}" -le 4 ] || die "$2 is too long" 2; }
+hex "$1" bg1; hex "$2" bg2; hex "$3" fg; hex "$4" accent; hex "$5" error
+case "$6" in true|false) ;; *) die "light must be true or false, got: $6" 2 ;; esac
+num "$7" lock_tries; num "$8" lock_minutes
+
+tmp="$(mktemp -d "$DIR/.sync.XXXXXX")"
+trap 'rm -rf "$tmp"' EXIT
+bg=""
+if [ ! -t 0 ]; then
+	head -c 26214400 > "$tmp/wall" || true
+	if [ -s "$tmp/wall" ]; then
+		magic="$(od -An -tx1 -N4 "$tmp/wall" | tr -d ' \n')"
+		case "$magic" in
+			ffd8ff*) ext=jpg ;;
+			89504e47) ext=png ;;
+			*) die "the wallpaper is not a JPEG or a PNG" 2 ;;
+		esac
+		rm -f "$DIR"/background.jpg "$DIR"/background.png
+		mv "$tmp/wall" "$DIR/background.$ext"
+		bg="$DIR/background.$ext"
+	fi
+fi
+[ -n "$bg" ] || rm -f "$DIR"/background.jpg "$DIR"/background.png
+{
+	echo "[General]"
+	echo "# Written by bxrig login sync. Do not edit: the next theme change replaces it."
+	echo "background=$bg"
+	echo "bg1=$1"; echo "bg2=$2"; echo "fg=$3"; echo "accent=$4"; echo "error=$5"; echo "light=$6"
+	echo "lockTries=$7"; echo "lockMinutes=$8"
+} > "$tmp/theme.conf"
+mv "$tmp/theme.conf" "$DIR/theme.conf"
+chmod 644 "$DIR/theme.conf" "$DIR"/background.* 2>/dev/null || true

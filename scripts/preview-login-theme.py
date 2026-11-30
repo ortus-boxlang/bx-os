@@ -16,48 +16,48 @@ actions = [a for a in sys.argv[3:] if "=" not in a]
 app = QGuiApplication([])
 cp = configparser.ConfigParser(); cp.read(theme+"/theme.conf"); base = dict(cp["General"]); base.update(conf)
 class Cfg(QObject):
-    @Slot(result=list)
-    def keys(self): return [k for k,v in base.items() if v != ""]
-    @Slot(str, result=str)
-    def stringValue(self,k): return base.get(k,"")
+	@Slot(result=list)
+	def keys(self): return [k for k,v in base.items() if v != ""]
+	@Slot(str, result=str)
+	def stringValue(self,k): return base.get(k,"")
 class Sddm(QObject):
-    loginFailed = Signal(); loginSucceeded = Signal()
-    @Slot(str,str,int)
-    def login(self,u,p,i): 
-        QTimer.singleShot(10, self.loginFailed.emit)
-    @Slot()
-    def powerOff(self): pass
-    @Slot()
-    def reboot(self): pass
-    @Slot()
-    def suspend(self): pass
-    canPowerOff = Property(bool, lambda s: True, constant=True)
-    canReboot = Property(bool, lambda s: True, constant=True)
-    canSuspend = Property(bool, lambda s: True, constant=True)
+	loginFailed = Signal(); loginSucceeded = Signal()
+	@Slot(str,str,int)
+	def login(self,u,p,i):
+		QTimer.singleShot(10, self.loginFailed.emit)
+	@Slot()
+	def powerOff(self): pass
+	@Slot()
+	def reboot(self): pass
+	@Slot()
+	def suspend(self): pass
+	canPowerOff = Property(bool, lambda s: True, constant=True)
+	canReboot = Property(bool, lambda s: True, constant=True)
+	canSuspend = Property(bool, lambda s: True, constant=True)
 class Rows(QAbstractListModel):
-    def __init__(self, rows, roles, extra=None):
-        super().__init__(); self.rows=rows; self.r=roles; self.extra=extra or {}
-    def rowCount(self, p=QModelIndex()): return len(self.rows)
-    def roleNames(self): return {Qt.UserRole+1+i: n.encode() for i,n in enumerate(self.r)}
-    def data(self, idx, role):
-        return self.rows[idx.row()][role-Qt.UserRole-1]
+	def __init__(self, rows, roles, extra=None):
+		super().__init__(); self.rows=rows; self.r=roles; self.extra=extra or {}
+	def rowCount(self, p=QModelIndex()): return len(self.rows)
+	def roleNames(self): return {Qt.UserRole+1+i: n.encode() for i,n in enumerate(self.r)}
+	def data(self, idx, role):
+		return self.rows[idx.row()][role-Qt.UserRole-1]
 class Sessions(Rows):
-    lastIndexChanged = Signal()
-    lastIndex = Property(int, lambda s: 0, constant=True)
+	lastIndexChanged = Signal()
+	lastIndex = Property(int, lambda s: 0, constant=True)
 class Users(Rows):
-    lastUser = Property(str, lambda s: "Luis", constant=True)
+	lastUser = Property(str, lambda s: "Luis", constant=True)
 class Layout(QObject):
-    def __init__(s, n): super().__init__(); s.n=n
-    shortName = Property(str, lambda s: s.n, constant=True)
+	def __init__(s, n): super().__init__(); s.n=n
+	shortName = Property(str, lambda s: s.n, constant=True)
 class Kb(QObject):
-    cur = 0
-    layouts = Property("QVariantList", lambda s: [], constant=True)
-    currentLayout = Property(int, lambda s: 0, constant=True)
-kb = QObject(); 
+	cur = 0
+	layouts = Property("QVariantList", lambda s: [], constant=True)
+	currentLayout = Property(int, lambda s: 0, constant=True)
+kb = QObject();
 class Kb2(QObject):
-    @Property("QVariantList", constant=True)
-    def layouts(self): return [{"shortName":"us","longName":"English (US)"}]
-    currentLayout = Property(int, lambda s: 0, constant=True)
+	@Property("QVariantList", constant=True)
+	def layouts(self): return [{"shortName":"us","longName":"English (US)"}]
+	currentLayout = Property(int, lambda s: 0, constant=True)
 view = QQuickView(); view.setResizeMode(QQuickView.SizeRootObjectToView); view.resize(1280, 800)
 ctx = view.rootContext()
 cfg=Cfg(); sd=Sddm(); ss=Sessions([["BxRig"],["Hyprland"],["GNOME"]],["name"]); us=Users([["Luis","/nonexistent.png"]],["name","icon"]); k=Kb2()
@@ -69,22 +69,22 @@ for e in view.errors(): print("QML ERROR:", e.toString())
 view.show()
 root = view.rootObject()
 def step(n=0):
-    pass
+	pass
 def grab(path):
-    img = view.grabWindow(); img.save(path)
+	img = view.grabWindow(); img.save(path)
 QTimer.singleShot(300, lambda: None)
 import time
 t0=time.time()
 while time.time()-t0<0.5: app.processEvents()
 # actions: fail=N simulate N failures; session menu
 for a in actions:
-    if a.startswith("fail"):
-        for _ in range(int(a[4:] or 1)):
-            sd.loginFailed.emit(); t=time.time()
-            while time.time()-t<0.7: app.processEvents()
-    if a=="session":
-        root.findChild(QObject, "x")
-        sb=[c for c in root.findChildren(QObject)]
+	if a.startswith("fail"):
+		for _ in range(int(a[4:] or 1)):
+			sd.loginFailed.emit(); t=time.time()
+			while time.time()-t<0.7: app.processEvents()
+	if a=="session":
+		root.findChild(QObject, "x")
+		sb=[c for c in root.findChildren(QObject)]
 t=time.time()
 while time.time()-t<0.4: app.processEvents()
 grab(out); print("saved", out)
