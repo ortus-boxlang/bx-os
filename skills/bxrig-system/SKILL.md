@@ -13,7 +13,7 @@ Every command below follows the BxRig rules (plan without `--yes`, `--dry-run`, 
 
 ## Hardware
 
-- Monitors: `bxrig display list|scale NAME V|rotate NAME DEG|mode NAME M|position NAME XxY|mirror on|off|laptop on|off|brightness up|down|set N|apply|reset`. Hyprland writes `theme/monitors.lua`; Plasma uses `kscreen-doctor`. Turning the laptop panel off is refused when no other monitor would stay on.
+- Monitors: `bxrig display list|scale NAME V|rotate NAME DEG|mode NAME M|position NAME XxY|mirror on|off|laptop on|off|brightness up|down|set N|apply|reset`. It writes `theme/monitors.lua`. Turning the laptop panel off is refused when no other monitor would stay on.
 - Laptop power: `bxrig power status|profile performance|balanced|saver|lid suspend|lock|ignore --yes|setup --yes|doctor`. `setup` does nothing without a battery (add `--force` to override).
 - `bxrig toggle stay-awake [on|off]` (Noctalia). `bxrig dns [cloudflare|google|quad9|dhcp|custom IPS] --yes`.
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# `bxrig default browser|terminal|show` with fake xdg-settings and kwriteconfig6. Usage: default-test.sh BINARY
+# `bxrig default browser|terminal|show` with fake xdg-settings. Usage: default-test.sh BINARY
 . "$(dirname "$0")/lib/harness.sh"
 mkdir -p "$tmp/bin" "$tmp/home" "$tmp/apps" "$tmp/nobin"; export LOG="$tmp/log"; : > "$LOG"
 printf '#!/usr/bin/env bash\necho "xdg-settings $*" >> "$LOG"\ncase "$1" in get) echo "firefox.desktop" ;; esac\n' > "$tmp/bin/xdg-settings"
@@ -34,11 +34,6 @@ d terminal kitty --yes >/dev/null; [[ "$(cat "$tmp/cfg/xdg-terminals.list")" == 
 echo '# mine' > "$tmp/cfg/xdg-terminals.list"
 out="$(d terminal ghostty --yes)"; [[ "$out" == *'was changed by you, so it was kept'* && "$(cat "$tmp/cfg/xdg-terminals.list")" == '# mine' ]] || fail "an edited list is kept: $out"
 [[ "$(code "$binary" default terminal putty --yes)" == 4 ]] || fail 'an unknown terminal exits 4'
-# KDE's own setting when kwriteconfig6 is there
-printf '#!/usr/bin/env bash\necho "kwriteconfig6 $*" >> "$LOG"\n' > "$tmp/bin/kwriteconfig6"; chmod +x "$tmp/bin/kwriteconfig6"; rm -f "$tmp/cfg/xdg-terminals.list"; : > "$LOG"
-d terminal ghostty --yes >/dev/null
-grep -q 'kwriteconfig6 --file kdeglobals --group General --key TerminalApplication ghostty' "$LOG" && grep -q 'key TerminalService com.mitchellh.ghostty.desktop' "$LOG" || fail "KDE setting: $(cat "$LOG")"
-
 # show and usage
 d show | grep -q 'Default browser:  firefox.desktop' || fail 'show'
 [[ "$(code "$binary" default)" == 2 && "$(code "$binary" default bogus)" == 2 && "$(code "$binary" default browser)" == 2 ]] || fail 'usage exits 2'

@@ -12,8 +12,7 @@ fixture = {
 	apps: [
 		{ id: "git", tier: "default", source: "pacman", profiles: { dev: "default" } },
 		{ id: "jq", tier: "optional", source: "pacman", profiles: { dev: "optional" } },
-		{ id: "hyprsunset", tier: "default", source: "pacman", shells: [ "hyprland" ] },
-		{ id: "dolphin", tier: "default", source: "pacman", shells: [ "plasma" ] },
+		{ id: "hyprsunset", tier: "default", source: "pacman" },
 		{ id: "intellij", tier: "default", source: "unresolved", profiles: { dev: "default" } },
 		{ id: "btop", tier: "default", source: "pacman" },
 		{ id: "zed", tier: "optional", source: "pacman" }
@@ -21,23 +20,11 @@ fixture = {
 };
 // default set
 r = resolverClass.resolve( fixture, {} );
-testkit.check( "default: default-tier apps, no shell filter", idsOf( r ) == "git,hyprsunset,dolphin,btop" );
+testkit.check( "default: default-tier apps", idsOf( r ) == "git,hyprsunset,btop" );
 testkit.check( "default: optional is skipped with a reason", reasonOf( r, "zed" ) == "optional" );
 testkit.check( "default: unresolved is skipped", reasonOf( r, "intellij" ) == "unresolved" );
-r = resolverClass.resolve( fixture, { shell: "hyprland" } );
-testkit.check( "shell hyprland drops plasma-only apps", idsOf( r ) == "git,hyprsunset,btop" && reasonOf( r, "dolphin" ) == "wrong_shell" );
-r = resolverClass.resolve( fixture, { shell: "plasma" } );
-testkit.check( "shell plasma drops hyprland-only apps", idsOf( r ) == "git,dolphin,btop" && reasonOf( r, "hyprsunset" ) == "wrong_shell" );
-withWalker = jsonDeserialize( jsonSerialize( fixture ) );
-withWalker.apps.append( { id: "walker", tier: "optional", source: "pacman", shells: [ "hyprland" ] } );
-r = resolverClass.resolve( withWalker, { shell: "plasma" } );
-testkit.check( "wrong_shell is reported even for an optional app", reasonOf( r, "walker" ) == "wrong_shell" );
-r = resolverClass.resolve( withWalker, { shell: "hyprland" } );
-testkit.check( "optional app on its own shell is reported optional", reasonOf( r, "walker" ) == "optional" );
-r = resolverClass.resolve( fixture, { shell: "all" } );
-testkit.check( "shell all keeps both", idsOf( r ) == "git,hyprsunset,dolphin,btop" );
 r = resolverClass.resolve( fixture, { optional: true } );
-testkit.check( "--optional adds the optional tier", idsOf( r ) == "git,jq,hyprsunset,dolphin,btop,zed" );
+testkit.check( "--optional adds the optional tier", idsOf( r ) == "git,jq,hyprsunset,btop,zed" );
 r = resolverClass.resolve( fixture, { installed: function( a ) { return a.id == "git"; } } );
 testkit.check( "installed apps are skipped", reasonOf( r, "git" ) == "installed" && !find( "git", idsOf( r ) ) );
 // profile
@@ -49,8 +36,8 @@ testkit.check( "profile --optional adds optional members", idsOf( r ) == "git,jq
 r = resolverClass.resolve( fixture, { profile: "nope" } );
 testkit.check( "unknown profile is an error", r.errors.len() == 1 && r.selected.len() == 0 );
 // named apps
-r = resolverClass.resolve( fixture, { ids: [ "zed", "dolphin", "zed" ], shell: "hyprland" } );
-testkit.check( "named apps ignore tier and shell, order kept, duplicates dropped", r.mode == "ids" && idsOf( r ) == "zed,dolphin" );
+r = resolverClass.resolve( fixture, { ids: [ "zed", "btop", "zed" ] } );
+testkit.check( "named apps ignore tier, order kept, duplicates dropped", r.mode == "ids" && idsOf( r ) == "zed,btop" );
 r = resolverClass.resolve( fixture, { ids: [ "intellij" ] } );
 testkit.check( "named unresolved app fails", r.failed.len() == 1 && r.failed[1].id == "intellij" && r.selected.len() == 0 );
 r = resolverClass.resolve( fixture, { ids: [ "git" ], installed: function( a ) { return true; } } );
@@ -59,8 +46,6 @@ r = resolverClass.resolve( fixture, { ids: [ "nope", "git" ] } );
 testkit.check( "unknown app is an error and nothing is selected", r.errors.len() == 1 && r.selected.len() == 0 );
 r = resolverClass.resolve( fixture, { ids: [ "git" ], profile: "dev" } );
 testkit.check( "ids with a profile is an error", r.errors.len() == 1 );
-r = resolverClass.resolve( fixture, { shell: "gnome" } );
-testkit.check( "unknown shell is an error", r.errors.len() == 1 );
 // web apps pull in the browser
 webCat = { profiles: [], apps: [ { id: "brave", tier: "default", source: "pacman", targets: [ "brave-bin" ] }, { id: "gmail", tier: "default", source: "web", url: "https://x.test" }, { id: "git", tier: "default", source: "pacman" } ] };
 r = resolverClass.resolve( webCat, { ids: [ "gmail" ] } );
@@ -73,18 +58,12 @@ r = resolverClass.resolve( webCat, { ids: [ "brave", "gmail" ] } );
 testkit.check( "brave named too: not duplicated", idsOf( r ) == "brave,gmail" );
 r = resolverClass.resolve( webCat, { ids: [ "git" ] } );
 testkit.check( "no web app: no browser", idsOf( r ) == "git" );
-// shell detection
-testkit.check( "detect Hyprland", new bxrig.util.Desktop().shellOf( "Hyprland" ) == "hyprland" );
-testkit.check( "detect KDE", new bxrig.util.Desktop().shellOf( "KDE" ) == "plasma" );
-testkit.check( "detect unknown", new bxrig.util.Desktop().shellOf( "GNOME" ) == "" && new bxrig.util.Desktop().shellOf( "" ) == "" );
 // real catalog
 real = new bxrig.Catalog().load();
 r = resolverClass.resolve( real, { profile: "core" } );
 testkit.check( "real: core profile is git, curl, jq, unzip", listSort( idsOf( r ), "text", "asc" ) == "curl,git,jq,unzip" );
 r = resolverClass.resolve( real, { profile: "jvm" } );
 testkit.check( "real: jvm profile", listSort( idsOf( r ), "text", "asc" ) == "gradle,jdk21,maven" );
-r = resolverClass.resolve( real, { shell: "plasma" } );
-testkit.check( "real: no hyprland-only app is selected on plasma", r.selected.filter( function( a ) { return structKeyExists( a, "shells" ) && !arrayFind( a.shells, "plasma" ); } ).len() == 0 );
 // filesystem rule: an app that names filesystems is in the default set only on them
 fsFix = { profiles: [], apps: [ { id: "btop", tier: "default", source: "pacman" }, { id: "btrfs-assistant", tier: "default", source: "pacman", filesystems: [ "btrfs" ] } ] };
 r = resolverClass.resolve( fsFix, { rootFs: "btrfs" } );

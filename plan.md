@@ -2,6 +2,7 @@
 
 > Canonical project plan, maintained on `development`. Last updated 2026-11-15. Sections 1 to 18 are the original plan and its progress log (state of 2026-11-09 to 2026-11-10); the status block below and sections 19 and the contract (`docs/architecture/COMMAND-CONTRACT.md`) are current.
 > **Target changed 2026-11-09 (see section 19): BxRig builds an opinionated Hyprland + Noctalia desktop on CachyOS, in the spirit of Omarchy. KDE Plasma stays installed side by side and is never removed. Where sections 1 to 18 say "KDE-first" or describe KDE desktop work (M2, M5), section 19 supersedes them.**
+> **Update 2026-11-30:** KDE Plasma support is removed. BxRig is its own shell, built on Hyprland and Noctalia, with its own login session called BxRig. Wherever this plan describes Plasma, HyprKwin tiling or Plasma panels, that work no longer exists (see `COMMAND-CONTRACT.md` 13.77).
 > Status labels: **Implemented** means code exists in the repository; **CI-reported passing** means the user reported a passing run; **Verified on CachyOS** requires a recorded real-machine acceptance test; **Planned** means not implemented. Do not confuse these levels.
 > The repository's existing docs use “Milestone 1: native foundation,” while our working conversation has called the same foundational release “Milestone 0.” This plan normalizes it as **M0: Foundation**, followed by M1+ workstreams. No legacy feature-parity claim is implied.
 

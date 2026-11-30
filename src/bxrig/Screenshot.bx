@@ -4,7 +4,6 @@
 //                        annotation editor). Every capture says what to do after it, from the settings: copy to the clipboard
 //                        (default on), save to a folder (default ~/Pictures/Screenshots, on) and open the editor first (default off;
 //                        --edit forces it for one shot). Without Noctalia: grim + slurp, copied with wl-copy and saved with tee.
-//   Plasma               Spectacle (`spectacle -f|-r|-a`), copy only
 //   settings             shows or changes the switches (copy, save, edit, card) and the folder (kept in ~/.local/state/bxrig/screenshot.json)
 //   card                 after a saved screenshot (not one that opens the editor) a small card shows the picture in the corner with Edit,
 //                        Folder and Delete (the bxrig/capture:card panel). A watcher waits for the new file in the folder, then opens it.
@@ -15,7 +14,7 @@
 // The desktop is read from XDG_CURRENT_DESKTOP (BXRIG_DESKTOP overrides it). Exit: 0 done, 4 precondition (tool missing), 6 failed.
 /**
  * Screenshots, OCR, QR codes and the color picker: `bxrig screenshot`, `bxrig qr`. Knows what to do after a capture (copy, save, edit first)
- * and passes it to Noctalia's capture tool, grim and slurp, or Spectacle. Used by the Capture panel and the screenshot keys.
+ * and passes it to Noctalia's capture tool, or grim and slurp. Used by the Capture panel and the screenshot keys.
  */
 class Screenshot {
 	/**
@@ -113,16 +112,6 @@ class Screenshot {
 	}
 
 	/**
-	 * The desktop the capture runs on.
-	 *
-	 * @return "plasma" on KDE, otherwise "hyprland".
-	 */
-	function desktop() {
-		var d = new bxrig.util.Desktop().name();
-		return find( "kde", d ) || find( "plasma", d ) ? "plasma" : "hyprland";
-	}
-
-	/**
 	 * The time now in whole seconds since 1970.
 	 *
 	 * @return The epoch seconds, or 0 when `date` cannot say.
@@ -154,7 +143,7 @@ class Screenshot {
 	 * The capture command for a mode, from what to do after it.
 	 *
 	 * Noctalia gets every switch spelled out (copy, save and the folder, edit), so its own config cannot change the result. Without Noctalia
-	 * grim writes the picture to wl-copy and, when saving, to a time-stamped file in the folder through tee. Plasma's Spectacle copies only.
+	 * grim writes the picture to wl-copy and, when saving, to a time-stamped file in the folder through tee.
 	 *
 	 * @param mode "screen", "region" or "window".
 	 * @param edit True to open the annotation editor first (Noctalia only).
@@ -165,11 +154,6 @@ class Screenshot {
 	 * @return A struct { tool, argv }: the program that does it and the command, an empty array when no tool can.
 	 */
 	function capture( mode, edit, copy = true, save = false, dir = "" ) {
-		var plasma = desktop() == "plasma";
-		if ( plasma ) {
-			if ( !variables.proc.has( "spectacle" ) ) return { tool: "spectacle", argv: [] };
-			return { tool: "spectacle", argv: [ "spectacle", arguments.mode == "screen" ? "-f" : ( arguments.mode == "window" ? "-a" : "-r" ) ] };
-		}
 		if ( variables.proc.has( "noctalia" ) ) {
 			var words = { screen: "screenshot-fullscreen", region: "screenshot-region", window: "screenshot-window" };
 			var argv = [ "noctalia", "msg", words[ arguments.mode ] ];
@@ -209,7 +193,7 @@ class Screenshot {
 		var c = capture( arguments.mode, doEdit, s.copy, s.save, s.dir );
 		if ( !c.argv.len() ) return variables.out.say( "precondition", { error: c.tool & " is not installed" }, arguments.asJson, [ "error: " & c.tool & " is not installed. Install it: bxrig install " & listFirst( c.tool, " " ) ] );
 		var showCard = s.card && s.save && !doEdit && c.tool == "noctalia";
-		var data = { mode: arguments.mode, desktop: desktop(), argv: c.argv, copy: s.copy, save: s.save, edit: doEdit, card: showCard, dir: s.dir };
+		var data = { mode: arguments.mode, argv: c.argv, copy: s.copy, save: s.save, edit: doEdit, card: showCard, dir: s.dir };
 		if ( arguments.dryRun ) return variables.out.say( "ok", data, arguments.asJson, [ "Dry run: " & c.argv.toList( " " ), "Nothing was started." ] );
 		var started = showCard ? epoch() - 1 : 0;
 		if ( showCard ) variables.proc.detach( cardWatcher( s.dir, started ) );
@@ -218,12 +202,11 @@ class Screenshot {
 		return variables.out.say( "ok", data, arguments.asJson, [] );
 	}
 
-	// Drag a region into a temporary PNG, then run `post` on it (the post step reads "$f"). Hyprland uses grim and slurp, Plasma Spectacle.
+	// Drag a region into a temporary PNG, then run `post` on it (the post step reads "$f"). It uses grim and slurp.
 	function fromRegion( tool, post, dryRun, asJson ) {
-		var plasma = desktop() == "plasma";
-		var need = plasma ? [ "spectacle", arguments.tool, "wl-copy" ] : [ "grim", "slurp", arguments.tool, "wl-copy" ];
+		var need = [ "grim", "slurp", arguments.tool, "wl-copy" ];
 		for ( var n in need ) if ( !variables.proc.has( n ) ) return variables.out.say( "precondition", { error: n & " is not installed" }, arguments.asJson, [ "error: " & n & " is not installed. Install it: bxrig install " & ( n == "wl-copy" ? "wl-clipboard" : ( n == "zbarimg" ? "zbar" : n ) ) ] );
-		var grab = plasma ? 'spectacle -b -n -r -o "$f"' : 'grim -g "$(slurp)" "$f"';
+		var grab = 'grim -g "$(slurp)" "$f"';
 		var script = 'f="$(mktemp --suffix=.png)"; ' & grab & ' && ' & arguments.post & '; c=$?; rm -f "$f"; exit $c';
 		var argv = [ "sh", "-c", script ];
 		if ( arguments.dryRun ) return variables.out.say( "ok", { argv: argv }, arguments.asJson, [ "Dry run: " & script, "Nothing was started." ] );

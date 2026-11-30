@@ -29,7 +29,7 @@ flowchart LR
   B --> C["Noctalia palette"]
   B --> D["Terminals: ghostty kitty alacritty foot"]
   B --> E["btop, tmux, fzf, rofi, fuzzel, wofi"]
-  B --> F["GTK, Qt, Plasma colors"]
+  B --> F["GTK and Qt colors"]
   B --> G["Hyprland accent"]
   H["neovim.lua"] --> I["Neovim colorscheme"]
   J["NAME.jpg"] --> K["Wallpaper"]

@@ -69,7 +69,7 @@ bxrig appearance font-rendering smooth    # default, smooth, crisp, sharp
 Fonts are in three parts, also on the Look page of the Control Center (Fonts):
 
 - **Coding font**, one of fifteen Nerd Fonts (`appearance font list`). JetBrains Mono is the default. Geist Mono, Monaspace Neon, IBM Plex Mono, Commit Mono and Atkinson Hyperlegible Mono (made for low vision) are new. Changing it updates the terminal configs BxRig wrote, but never one you edited (it tells you which).
-- **Interface font** (`appearance ui-font list`): Inter, Noto Sans or IBM Plex Sans, for the bar, the panels and GTK apps. Inter is made for screens and is the closest to the Mac's system font. Until you pick one the shell uses the coding font. Plasma keeps its own font (System Settings > Text & Fonts).
+- **Interface font** (`appearance ui-font list`): Inter, Noto Sans or IBM Plex Sans, for the bar, the panels and GTK apps. Inter is made for screens and is the closest to the Mac's system font. Until you pick one the shell uses the coding font.
 - **Rendering**: `smooth` (no hinting, the Mac look, best on HiDPI), `crisp` (slight hinting, sharper on 1x screens), `sharp` (full hinting and subpixel, for low-resolution LCDs) or `default` (your distribution's). BxRig writes `~/.config/fontconfig/conf.d/60-bxrig-rendering.conf` and GTK's hinting settings; `default` removes the file unless you edited it. Open apps pick it up when they restart.
 
 ## Change the background
@@ -94,7 +94,7 @@ bxrig appearance icons bxrig --yes     # the default after `bxrig init` / setup:
 bxrig appearance icons papirus --yes   # Papirus-Dark alone; the BxRig launchers use the stock names again
 ```
 
-The icon set is not a question in the wizard: setup applies `bxrig`, and this command switches later. It installs `papirus-icon-theme` (Arch `extra`, in the default tier of the catalog) when Papirus-Dark is missing, writes the theme to `~/.local/share/icons/BxRig`, and sets GTK (gsettings, the settings.ini line when the file has one, xfconf on XFCE), Qt (`qt6ct.conf`, and Plasma's icon theme), and the runner (Rofi, Fuzzel and Wofi through `bxrig runner icon-theme`). The application-menu launchers (`bxrig launchers on`) are rewritten to follow it. It writes files, so without `--yes` it prints the plan (exit 2). The glyphs are [Phosphor Icons](https://phosphoricons.com) (MIT); the licence is installed with the theme.
+The icon set is not a question in the wizard: setup applies `bxrig`, and this command switches later. It installs `papirus-icon-theme` (Arch `extra`, in the default tier of the catalog) when Papirus-Dark is missing, writes the theme to `~/.local/share/icons/BxRig`, and sets GTK (gsettings, the settings.ini line when the file has one, xfconf on XFCE), Qt (`qt6ct.conf`), and the runner (Rofi, Fuzzel and Wofi through `bxrig runner icon-theme`). The application-menu launchers (`bxrig launchers on`) are rewritten to follow it. It writes files, so without `--yes` it prints the plan (exit 2). The glyphs are [Phosphor Icons](https://phosphoricons.com) (MIT); the licence is installed with the theme.
 
 A theme-less icon name never leaves a gap: with `papirus`, or when an older BxRig has no theme installed, the launchers and the runner menu use the stock Papirus names (`applications-development`, `system-run`) and the plain `bxrig` icon.
 

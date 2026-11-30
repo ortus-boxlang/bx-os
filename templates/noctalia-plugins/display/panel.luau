@@ -345,7 +345,7 @@ local function canvas()
 	if #ms == 0 then
 		return ui.column({ paddingV = 22, align = "center", gap = 6 }, {
 			ui.glyph({ name = "device-desktop-off", size = 24, color = "on_surface_variant" }),
-			ui.label({ text = loadError ~= nil and loadError or "No screens were read. This works from inside Hyprland or Plasma.", fontSize = 12, color = "on_surface_variant", textAlign = "center", maxLines = 3 }),
+			ui.label({ text = loadError ~= nil and loadError or "No screens were read. This works from inside the BxRig shell.", fontSize = 12, color = "on_surface_variant", textAlign = "center", maxLines = 3 }),
 		})
 	end
 	local widest = 1

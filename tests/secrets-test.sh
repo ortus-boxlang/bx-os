@@ -153,7 +153,6 @@ for c in sh grep cat; do ln -sf "$(command -v $c)" "$tmp/sbin/$c"; done
 su() { env XDG_CURRENT_DESKTOP="${DESK:-}" HOME="$tmp/home" BXRIG_CONFIG_HOME="$tmp/cfg3" BXRIG_DATA_HOME="$tmp/data3" PACLOG="$tmp/pacman.log" PATH="$tmp/sbin" "$@"; }
 { su "$binary" secrets setup --json || true; } | jq -e '.data.keyring_install == "gnome-keyring" and (.data.packages | index("libsecret")) and (.data.packages | index("age"))' >/dev/null || fail 'setup plan: gnome-keyring off Plasma'
 [[ ! -s "$tmp/pacman.log" ]] || fail 'the setup plan ran pacman'
-{ DESK=KDE su "$binary" secrets setup --json || true; } | jq -e '.data.keyring_install == "kwallet"' >/dev/null || fail 'setup plan: kwallet on Plasma'
 { su "$binary" secrets setup --keyring=none --json || true; } | jq -e '.data.file_backend == true and .data.keyring_install == ""' >/dev/null || fail 'setup --keyring=none'
 rc2=0; su "$binary" secrets setup >/dev/null 2>&1 || rc2=$?; [[ "$rc2" == 2 ]] || fail "setup without --yes exits 2 (got $rc2)"
 su "$binary" secrets setup --yes | grep -q 'Done' || fail 'setup --yes'

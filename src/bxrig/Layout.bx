@@ -2,9 +2,8 @@
 //   Hyprland  every window of the active workspace (from `hyprctl clients -j` and `hyprctl activeworkspace -j`) gets
 //             `hyprctl dispatch setfloating address:ADDR` or `settiled address:ADDR`. toggle floats everything when at least one window
 //             is tiled, and tiles everything when all are floating.
-//   Plasma    HyprKwin is a switch for the whole session, so toggle flips `bxrig tiling on|off` (float = off, tile = on).
 // The Hyprland dispatchers are the documented legacy ones and have not run on a real Hyprland 0.55+ (Lua) session here.
-// Exit: 0 done, 4 precondition (no Hyprland or Plasma session, hyprctl missing), 6 a dispatch failed.
+// Exit: 0 done, 4 precondition (no BxRig shell session, hyprctl missing), 6 a dispatch failed.
 class Layout {
 	function init( cli, runner = "" ) {
 		variables.text = new bxrig.util.Text();
@@ -15,7 +14,7 @@ class Layout {
 	}
 
 	function backend() {
-		return new bxrig.util.Desktop().shell();
+		return new bxrig.util.Desktop().inHyprland() ? "hyprland" : "";
 	}
 
 	// The windows of the active workspace: [ { address, floating } ].
@@ -40,24 +39,14 @@ class Layout {
 			var tiled = w.rows.filter( function( r ) { return !r.floating; } ).len();
 			return variables.cli.say( "layout status", "ok", { backend: be, workspace: w.id, windows: w.rows.len(), tiled: tiled, floating: w.rows.len() - tiled }, arguments.asJson, [ "Workspace " & w.id & ": " & w.rows.len() & " windows, " & tiled & " tiled, " & ( w.rows.len() - tiled ) & " floating" ] );
 		}
-		if ( be == "plasma" ) {
-			var t = new bxrig.Tiling( variables.cli, variables.inst.runner() ).state();
-			return variables.cli.say( "layout status", "ok", { backend: be, tiling: t.enabled }, arguments.asJson, [ "Plasma tiling (HyprKwin): " & ( t.enabled ? "on" : "off" ) ] );
-		}
-		return variables.cli.say( "layout status", "precondition", { error: "No backend" }, arguments.asJson, [ "error: a Hyprland session or KDE Plasma is needed" ] );
+		return variables.cli.say( "layout status", "precondition", { error: "No backend" }, arguments.asJson, [ "error: a BxRig shell session is needed" ] );
 	}
 
 	// `layout toggle|float|tile`
 	function apply( mode, dryRun, asJson ) {
 		var cmd = "layout " & arguments.mode;
 		var be = backend();
-		if ( be == "plasma" ) {
-			var tl = new bxrig.Tiling( variables.cli, variables.inst.runner() );
-			var on = arguments.mode == "tile" ? true : ( arguments.mode == "float" ? false : !tl.state().enabled );
-			if ( arguments.dryRun ) return variables.cli.say( cmd, "ok", { backend: be, tiling: on }, arguments.asJson, [ "Dry run: tiling " & ( on ? "on" : "off" ) ], true );
-			return tl.set( on, arguments.asJson );
-		}
-		if ( be != "hyprland" ) return variables.cli.say( cmd, "precondition", { error: "No backend" }, arguments.asJson, [ "error: a Hyprland session or KDE Plasma is needed" ] );
+		if ( be != "hyprland" ) return variables.cli.say( cmd, "precondition", { error: "No backend" }, arguments.asJson, [ "error: a BxRig shell session is needed" ] );
 		var w = windows();
 		if ( !w.ok ) return variables.cli.say( cmd, "precondition", { error: "hyprctl failed" }, arguments.asJson, [ "error: could not read the workspace from hyprctl" ] );
 		if ( !w.rows.len() ) return variables.cli.say( cmd, "ok", { backend: be, changed: 0 }, arguments.asJson, [ "No windows on this workspace." ] );

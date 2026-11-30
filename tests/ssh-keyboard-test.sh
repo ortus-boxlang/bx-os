@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# `bxrig ssh key` and `bxrig setup keyboard` with fake ssh-keygen and kwriteconfig6. Usage: ssh-keyboard-test.sh BINARY
+# `bxrig ssh key` with a fake ssh-keygen. Usage: ssh-keyboard-test.sh BINARY
 . "$(dirname "$0")/lib/harness.sh"
 mkdir -p "$tmp/bin" "$tmp/home"; export LOG="$tmp/log"; : > "$LOG"
 cat > "$tmp/bin/ssh-keygen" <<'SH'
@@ -25,17 +25,4 @@ run "$binary" ssh key --yes | grep -q 'already exists' || fail 'an existing key 
 rm -f "$tmp/home/.ssh/id_ed25519"; mkdir -p "$tmp/nobin"; ln -sf "$(command -v sh)" "$tmp/nobin/sh"
 set +e; env HOME="$tmp/home" PATH="$tmp/nobin" "$binary" ssh key --yes >/dev/null 2>&1; rc=$?; set -e; [[ "$rc" == 4 ]] || fail "no ssh-keygen exits 4 (got $rc)"
 
-# Plasma keyboard
-: > "$LOG"
-[[ "$(code "$binary" setup keyboard --layouts=us-intl,es)" == 2 ]] || fail 'keyboard without --yes exits 2'
-[[ ! -s "$LOG" ]] || fail 'the keyboard plan wrote something'
-run "$binary" setup keyboard --layouts=us-intl,es --dry-run --json | jq -e '.data.layout_list == "us,es" and .data.variant_list == "intl,"' >/dev/null || fail 'layout and variant lists'
-run "$binary" setup keyboard --layouts=us-intl,es --yes | grep -q 'Log out and in' || fail 'keyboard --yes'
-grep -q 'kwriteconfig6 --file kxkbrc --group Layout --key LayoutList us,es' "$LOG" || fail "LayoutList: $(cat "$LOG")"
-grep -q 'kwriteconfig6 --file kxkbrc --group Layout --key VariantList intl,' "$LOG" || fail 'VariantList'
-grep -q 'kwriteconfig6 --file kxkbrc --group Layout --key Options grp:alt_shift_toggle' "$LOG" || fail 'Alt+Shift switching with two layouts'
-grep -q -- '--key Use true' "$LOG" || fail 'Use=true'
-: > "$LOG"; run "$binary" setup keyboard --layouts=es --yes >/dev/null; grep -q -- '--key Options $' "$LOG" || grep -q -- '--key Options' "$LOG" || fail 'a single layout clears the switch option'
-[[ "$(code "$binary" setup keyboard --layouts=klingon --yes)" == 4 ]] || fail 'an unknown layout exits 4'
-set +e; env HOME="$tmp/home" PATH="$tmp/nobin" "$binary" setup keyboard --layouts=us --yes >/dev/null 2>&1; rc=$?; set -e; [[ "$rc" == 4 ]] || fail "no kwriteconfig6 exits 4 (got $rc)"
 echo "ssh-keyboard-test: ok"

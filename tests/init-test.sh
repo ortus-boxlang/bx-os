@@ -16,25 +16,24 @@ chmod +x "$tmp/self" "$tmp/bin/git"
 run() { env BXRIG_CONFIG_HOME="$tmp/cfg" BXRIG_STATE_HOME="$tmp/state" BXRIG_SELF="$tmp/self" HOME="$tmp/home" PATH="$tmp/bin:$PATH" LOG="$LOG" "$@"; }
 code() { set +e; run "$@" >/dev/null 2>&1; local c=$?; set -e; echo "$c"; }
 cat > "$tmp/a.json" <<'JSON'
-{"desktops":"both","login_session":"plasma","layout":"scrolling","terminal":"ghostty","terminals_extra":["kitty"],"shell":"zsh","mac_keys":true,
+{"layout":"scrolling","terminal":"ghostty","terminals_extra":["kitty"],"shell":"zsh","mac_keys":true,
  "ai_orchestrators":["pane"],"git_name":"Ada Lovelace","git_email":"ada@example.com","vpn":["tailscale","nordvpn"],"databases":["postgres"],"ssh_key":true,"toolchains":["python"]}
 JSON
 
 # no --yes: the plan, exit 2, nothing run
 [[ "$(code "$binary" init --answers="$tmp/a.json")" == 2 ]] || fail 'no --yes exits 2'
 [[ ! -s "$LOG" ]] || fail 'the plan ran something'
-run "$binary" init --answers="$tmp/a.json" --dry-run --json | jq -e '.ok and (.data.steps | map(.id) == ["key-style","hyprland","plasma","terminal","icons","shell","xremap","toolchain-python","toolchain-rust","java","apps","vpn-nordvpn","default-terminal","db-postgres","git-name","git-email","ssh-key","session"]) and (.data.pending == [])' >/dev/null || fail 'dry-run --json plan'
+run "$binary" init --answers="$tmp/a.json" --dry-run --json | jq -e '.ok and (.data.steps | map(.id) == ["key-style","hyprland","terminal","icons","shell","xremap","toolchain-python","toolchain-rust","java","apps","vpn-nordvpn","default-terminal","db-postgres","git-name","git-email","ssh-key","session"]) and (.data.pending == [])' >/dev/null || fail 'dry-run --json plan'
 [[ ! -s "$LOG" ]] || fail 'dry-run ran something'
 
 # --yes: every step runs in order; our own commands get --yes, git does not
-run "$binary" init --answers="$tmp/a.json" --yes --json | jq -e '.ok and (.data.done | length == 18) and (.data.failed | length == 0)' >/dev/null || fail 'init --yes --json'
+run "$binary" init --answers="$tmp/a.json" --yes --json | jq -e '.ok and (.data.done | length == 17) and (.data.failed | length == 0)' >/dev/null || fail 'init --yes --json'
 expected='bxrig keys style mac --keyboard=pc --yes
 bxrig setup hyprland --terminal=ghostty --layout=scrolling --yes
-bxrig setup plasma --yes
 bxrig setup terminal --default=ghostty --also=kitty --yes
 bxrig appearance icons bxrig --yes
 bxrig setup shell --shell=zsh --yes
-bxrig setup xremap --build=hypr --yes
+bxrig setup xremap --yes
 bxrig profile-install python --yes
 bxrig java setup --versions=25 --yes
 bxrig install pane tailscale nordvpn --yes
@@ -44,7 +43,7 @@ bxrig db start postgres --yes
 git config --global user.name Ada Lovelace
 git config --global user.email ada@example.com
 bxrig ssh key --email=ada@example.com --yes
-bxrig session set plasma --yes'
+bxrig session set bxrig --yes'
 [[ "$(cat "$LOG")" == "$expected" ]] || fail "commands run were: $(cat "$LOG")"
 
 # the wizard's answers: an older file with one VPN as a string still works, and Kilo and Pi are agents like the rest
@@ -69,7 +68,6 @@ grep -q '^Failed: shell (exit 3)' <<<"$txt" && grep -q '^  | boom' <<<"$txt" || 
 # bad input
 [[ "$(code "$binary" init --answers="$tmp/missing.json")" == 4 ]] || fail 'a missing answers file exits 4'
 echo '{' > "$tmp/bad.json"; [[ "$(code "$binary" init --answers="$tmp/bad.json")" == 4 ]] || fail 'a broken answers file exits 4'
-echo '{"desktops":"gnome"}' > "$tmp/gnome.json"; [[ "$(code "$binary" init --answers="$tmp/gnome.json" --yes)" == 4 ]] || fail 'an unknown desktop exits 4'
 [[ "$(code "$binary" init extra)" == 2 ]] || fail 'stray arguments exit 2'
 [[ "$(run "$binary" init --print-answers)" == '{}' ]] || fail 'no saved answers prints {}'
 rc=0; run "$binary" init </dev/null >/dev/null 2>&1 || rc=$?; [[ "$rc" == 4 ]] || fail "no terminal should exit 4, got $rc"
@@ -87,7 +85,7 @@ grep -q 'bxrig secrets setup' "$LOG" || fail 'the keyring check runs'
 # export the saved answers to take them to another machine
 rm -f "$tmp/cfg/bxrig/answers.json"
 [[ "$(code "$binary" init --export="$tmp/exported-answers.json")" == 4 ]] || fail 'export without saved answers exits 4'
-mkdir -p "$tmp/cfg/bxrig"; echo '{"desktops":"hyprland","shell":"zsh"}' > "$tmp/cfg/bxrig/answers.json"
+mkdir -p "$tmp/cfg/bxrig"; echo '{"shell":"zsh"}' > "$tmp/cfg/bxrig/answers.json"
 run "$binary" init --export="$tmp/exported-answers.json" | grep -q 'bxrig init --from=' || fail 'export tells how to use it'
 [[ "$(jq -r .shell "$tmp/exported-answers.json")" == zsh && "$(stat -c %a "$tmp/exported-answers.json")" == 600 ]] || fail 'the export is a mode 600 copy'
 [[ "$(code "$binary" init --export="$tmp/exported-answers.json")" == 4 ]] || fail 'export refuses to replace a file without --force'
@@ -97,7 +95,7 @@ rm -f "$tmp/cfg/bxrig/answers.json"
 # the start screen in a pty: Enter on the welcome, Down to "Import answers from a file", Enter, type the path of an answers file, Enter: the review
 # (with "Imported N answers") straight away, then Enter: the plan of the imported answers (--dry-run). Nothing is asked page by page.
 rm -f "$tmp/cfg/bxrig/answers.json"
-printf '{"desktops":"hyprland","terminal":"kitty","shell":"fish","ai_orchestrators":["pane"]}' > "$tmp/mine.json"
+printf '{"terminal":"kitty","shell":"fish","ai_orchestrators":["pane"]}' > "$tmp/mine.json"
 python3 - "$binary" "$tmp" > "$tmp/start.out" <<'PY'
 import os, pty, select, sys, time, struct, fcntl, termios, re
 binary, tmp = sys.argv[1:3]
@@ -128,7 +126,7 @@ sys.stdout.write(txt)
 sys.exit(os.WEXITSTATUS(status) if os.WIFEXITED(status) else 1)
 PY
 grep -q 'How do you want to start' "$tmp/start.out" || fail 'the start screen is shown'
-grep -q 'Imported 4 answers' "$tmp/start.out" || fail "the import goes to the review with its notice: $(tail -c 600 "$tmp/start.out")"
+grep -q 'Imported 3 answers' "$tmp/start.out" || fail "the import goes to the review with its notice: $(tail -c 600 "$tmp/start.out")"
 grep -q 'kitty' "$tmp/start.out" && grep -q 'init, ' "$tmp/start.out" || fail 'the imported answers reach the plan'
 [[ -f "$tmp/cfg/bxrig/answers.json" ]] && jq -e '.terminal == "kitty" and .shell == "fish"' "$tmp/cfg/bxrig/answers.json" >/dev/null || fail 'the imported answers were saved'
 
@@ -161,7 +159,7 @@ sys.exit(os.WEXITSTATUS(status) if os.WIFEXITED(status) else 1)
 PY
 [[ -f "$tmp/cfg/bxrig/answers.json" ]] || fail 'the wizard did not save the answers'
 [[ "$(stat -c %a "$tmp/cfg/bxrig/answers.json")" == 600 ]] || fail 'answers.json must be mode 600'
-run "$binary" init --print-answers | jq -e '.desktops == "hyprland" and .shell == "zsh" and .terminal == "ghostty" and (has("login_session") | not)' >/dev/null || fail "saved answers: $(run "$binary" init --print-answers)"
+run "$binary" init --print-answers | jq -e '.shell == "zsh" and .terminal == "ghostty" and (has("desktops") | not)' >/dev/null || fail "saved answers: $(run "$binary" init --print-answers)"
 # (the wizard reads what the desktop is set to with the read-only `appearance ... status --json`; nothing else may run)
 [[ -z "$(grep -v ' status --json$' "$LOG")" ]] || fail "--dry-run ran commands: $(cat "$LOG")"
 # the laptop power question: yes on a laptop, no on a desktop

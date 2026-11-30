@@ -24,9 +24,7 @@ jq -s '.[1].apps as $i | .[0] | .apps |= map(. + ($i[.id] // {}))' "$root/catalo
 # Profiles and shells (schema 3 additions).
 [[ "$(jq '.profiles|length' "$cat")" -ge 12 ]] || fail 'profiles missing'
 [[ "$(jq '[.profiles[].id] as $p | [.apps[]|select(.profiles)|.profiles|keys[]|select(. as $k|$p|index($k)|not)]|length' "$cat")" == 0 ]] || fail 'app in unknown profile'
-[[ "$(jq '[.apps[]|select(.shells)|.shells[]|select(.!="hyprland" and .!="plasma")]|length' "$cat")" == 0 ]] || fail 'unknown shell'
 [[ "$("$binary" catalog show git --json | jq -r '.data.profiles.core')" == default ]] || fail 'git is a default core app'
-[[ "$("$binary" catalog show hyprsunset --json | jq -r '.data.shells[0]')" == hyprland ]] || fail 'hyprsunset targets hyprland'
 # Negative cases for the check itself (needs a MatchBox to run the script).
 mb="${MATCHBOX:-$(command -v matchbox || true)}"
 if [[ -n "$mb" ]]; then

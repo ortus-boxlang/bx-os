@@ -4,10 +4,8 @@
 //   hotcorners off [--yes]                               every corner does nothing
 //   CORNER  top-left | top-right | bottom-left | bottom-right
 //   ACTION  none | overview | notifications | desktop | lock | launcher | agents | themes
-// Saved in ~/.config/bxrig/hotcorners.json and applied to every desktop found:
+// Saved in ~/.config/bxrig/hotcorners.json and applied to the BxRig shell:
 //   Hyprland  Noctalia's [hot_corners] (`noctalia msg config-set`), each corner a command
-//   Plasma    KWin screen edges (kwinrc [ElectricBorders], the Overview effect's BorderActivate); notifications, agents and themes
-//             have no Plasma edge action and are reported as not available there
 // Exit: 0 ok, 2 bad usage or a plan without --yes, 4 precondition (no desktop to apply to is not an error: the choice is saved).
 class HotCorners {
 	function init( cli, runner = "" ) {
@@ -79,50 +77,19 @@ class HotCorners {
 		return out;
 	}
 
-	// ---- Plasma (KWin screen edges) ----
-	// KWin's ElectricBorder numbers, used by the effects' BorderActivate lists.
-	function kwinEdge( corner ) { return { "top-left": 7, "top-right": 1, "bottom-right": 3, "bottom-left": 5 }[ arguments.corner ]; }
-	function kwinKey( corner ) { return { "top-left": "TopLeft", "top-right": "TopRight", "bottom-right": "BottomRight", "bottom-left": "BottomLeft" }[ arguments.corner ]; }
-	// The ElectricBorders value for an action; "" when Plasma has none for it (overview is an effect, handled apart).
-	function kwinAction( action ) {
-		var m = { none: "None", desktop: "ShowDesktop", lock: "LockScreen", launcher: "ApplicationLauncher", overview: "None" };
-		return structKeyExists( m, arguments.action ) ? m[ arguments.action ] : "";
-	}
-	// { commands: [ argv ], unsupported: [ corner ] }
-	function plasmaPlan( c ) {
-		var out = { commands: [], unsupported: [] };
-		var overviewEdges = [];
-		for ( var k in corners() ) {
-			var a = arguments.c[ k ];
-			var v = kwinAction( a );
-			if ( !len( v ) ) { out.unsupported.append( k & " (" & a & ")" ); v = "None"; }
-			out.commands.append( [ "kwriteconfig6", "--file", "kwinrc", "--group", "ElectricBorders", "--key", kwinKey( k ), v ] );
-			if ( a == "overview" ) overviewEdges.append( kwinEdge( k ) );
-		}
-		out.commands.append( [ "kwriteconfig6", "--file", "kwinrc", "--group", "Effect-overview", "--key", "BorderActivate", overviewEdges.len() ? overviewEdges.toList( "," ) : "9" ] );
-		out.commands.append( [ "qdbus6", "org.kde.KWin", "/KWin", "reconfigure" ] );
-		return out;
-	}
-
 	function desktops() {
-		return { noctalia: variables.proc.has( "noctalia" ), plasma: variables.proc.has( "kwriteconfig6" ) };
+		return { noctalia: variables.proc.has( "noctalia" ) };
 	}
 
-	// Applies the saved corners; returns { noctalia, plasma, notes }.
+	// Applies the saved corners; returns { noctalia, notes }.
 	function apply( c ) {
-		var res = { noctalia: "skipped", plasma: "skipped", notes: [] };
+		var res = { noctalia: "skipped", notes: [] };
 		var d = desktops();
 		if ( d.noctalia ) {
 			var bad = 0;
 			for ( var s in noctaliaSettings( arguments.c ) ) if ( variables.proc.exec( [ "noctalia", "msg", "config-set", s[ 1 ], s[ 2 ] ], 15 ).exitCode != 0 ) bad++;
 			res.noctalia = bad ? "not running" : "applied";
-			if ( bad ) res.notes.append( "Noctalia did not answer: run this again from your Hyprland session (a new Noctalia starter config already has these corners)" );
-		}
-		if ( d.plasma ) {
-			var p = plasmaPlan( arguments.c );
-			for ( var cmd in p.commands ) variables.proc.exec( cmd, 15 );
-			res.plasma = "applied";
-			if ( p.unsupported.len() ) res.notes.append( "Plasma has no screen-edge action for: " & p.unsupported.toList( ", " ) & " (those corners do nothing there)" );
+			if ( bad ) res.notes.append( "Noctalia did not answer: run this again from your BxRig session (a new Noctalia starter config already has these corners)" );
 		}
 		return res;
 	}
@@ -154,8 +121,8 @@ class HotCorners {
 		if ( arguments.dry || !arguments.yes ) return new bxrig.util.Mutation( variables.out ).show( "hot corners " & summary.toList( " " ), data, arguments.asJson, arguments.dry );
 		write( arguments.c );
 		var r = apply( arguments.c );
-		data.noctalia = r.noctalia; data.plasma = r.plasma; data.notes = r.notes;
-		var lines = [ "hot corners: " & summary.toList( " " ), "Noctalia: " & r.noctalia & "  Plasma: " & r.plasma ];
+		data.noctalia = r.noctalia; data.notes = r.notes;
+		var lines = [ "hot corners: " & summary.toList( " " ), "Noctalia: " & r.noctalia ];
 		for ( var n in r.notes ) lines.append( "note: " & n );
 		return variables.out.say( "ok", data, arguments.asJson, lines );
 	}

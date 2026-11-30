@@ -44,11 +44,11 @@ The same keys as on a Mac (Option is `Alt`, Cmd is `Super`):
 | `Super+Alt+Equal` | Zoom in, half a step each time (up to 10x) |
 | `Super+Alt+Minus` | Zoom out |
 
-While zoom is off the keys only say how to turn it on, so they never surprise you. On Hyprland the screen zooms around the pointer (`cursor:zoom_factor`). On Plasma BxRig loads KWin's Zoom effect and uses its shortcuts; Plasma's own keys, `Meta+=` and `Meta+-`, work too.
+While zoom is off the keys only say how to turn it on, so they never surprise you. On Hyprland the screen zooms around the pointer (`cursor:zoom_factor`).
 
 ## Reduce motion
 
-Turns off the animations of windows and workspaces (Hyprland), of the bar and panels (Noctalia), of GTK apps (`enable-animations`) and of Plasma (its animation speed). `bxrig accessibility reduce-motion off` brings them back.
+Turns off the animations of windows and workspaces (Hyprland), of the bar and panels (Noctalia), of GTK apps (`enable-animations`). `bxrig accessibility reduce-motion off` brings them back.
 
 ## Contrast themes
 

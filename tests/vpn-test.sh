@@ -53,7 +53,7 @@ run "$binary" vpn status | grep -q 'Connected: NordVPN (Berlin, Germany)' || fai
 run "$binary" vpn connect nordvpn | grep -q 'already connected' || fail 'connecting twice is a no-op'
 
 # choosing another disconnects the first one (default), a profile too
-: > "$LOG"; run "$binary" vpn connect tailscale --location=home --json | jq -e '.data.disconnected == ["nordvpn"] and .ok == true' >/dev/null || fail 'connect tailscale disconnects nordvpn'
+: > "$LOG"; run "$binary" vpn connect tailscale --location=home --json | jq -e '.data.disconnected == ["nordvpn"] and .ok == true' >/dev/null || fail "connect tailscale disconnects nordvpn: $(run "$binary" vpn connect tailscale --location=home --json 2>&1 | head -c 400)"
 [[ "$(grep -n . "$LOG" | grep -E 'nordvpn disconnect|tailscale up|tailscale set --exit-node=home' | sed 's/^[0-9]*://' | tr '\n' '|')" == 'nordvpn disconnect|tailscale up|tailscale set --exit-node=home|' ]] || fail "order of commands: $(cat "$LOG")"
 run "$binary" vpn status --json | jq -e '.data.connected == ["tailscale"]' >/dev/null || fail 'only tailscale is connected'
 : > "$LOG"; run "$binary" vpn connect "nm:Home WireGuard" >/dev/null || fail 'connect a profile'

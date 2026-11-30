@@ -1,7 +1,7 @@
 ---
 title: Shortcuts and Mac keys
 order: 4
-summary: One table drives xremap, Hyprland and Plasma, in two styles.
+summary: One table drives xremap and Hyprland, in two styles.
 ---
 
 # Shortcuts and Mac keys
@@ -37,7 +37,6 @@ flowchart LR
   A["Shortcut table"] --> B["Traditional or Mac style"]
   B --> C["xremap: Cmd keys"]
   B --> D["Hyprland: bxrig.lua"]
-  B --> E["Plasma"]
 ```
 
 The table is `src/bxrig/Shortcuts.bx`. Every key BxRig binds is a row, including the window, workspace, arrow, mouse, volume and brightness keys, and each row has a key for each style. xremap is always installed: copy, paste, cut and select all (`Super+C V X A`) are remaps in both styles. Press `Super+K` to see every shortcut in your menu program.
@@ -57,7 +56,7 @@ Your changes live in `~/.config/bxrig/shortcuts.json` and apply to both styles. 
 
 ## From the runner
 
-`Super+Alt+Space` opens the menu; its Shortcuts section lists every shortcut, searches them (`bxrig keys search TEXT`), rebinds one (it asks which one and for the new keys, then runs `keys set`), runs the command a shortcut stands for (`bxrig keys run ID`), writes the keys to Hyprland and Plasma, and switches the style. `Super+Escape`, `Super+Ctrl+C`, `Super+Ctrl+O`, `Super+Ctrl+H` and `Super+Shift+Ctrl+A` open the System, Capture, Toggle, Hardware and Agent menus on their own (`bxrig menu open system`).
+`Super+Alt+Space` opens the menu; its Shortcuts section lists every shortcut, searches them (`bxrig keys search TEXT`), rebinds one (it asks which one and for the new keys, then runs `keys set`), runs the command a shortcut stands for (`bxrig keys run ID`), writes the keys to the BxRig shell, and switches the style. `Super+Escape`, `Super+Ctrl+C`, `Super+Ctrl+O`, `Super+Ctrl+H` and `Super+Shift+Ctrl+A` open the System, Capture, Toggle, Hardware and Agent menus on their own (`bxrig menu open system`).
 
 ## Two styles
 

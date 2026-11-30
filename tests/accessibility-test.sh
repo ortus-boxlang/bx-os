@@ -27,7 +27,7 @@ run "$binary" accessibility zoom out --dry-run --json | jq -e '.dry_run and .dat
 [[ "$(code "$binary" accessibility zoom sideways)" == 2 ]] || fail 'bad action exits 2'
 [[ "$(code "$binary" accessibility zoom off)" == 0 ]] || fail 'zoom off'
 tail -n 1 "$LOG" | grep -q 'zoom_factor = 1.0' || fail 'zoom off zooms out'
-# no desktop: a key says it needs Hyprland or Plasma (exit 4) once zoom is on
+# no desktop: a key says it needs the BxRig shell (exit 4) once zoom is on
 run "$binary" accessibility zoom on >/dev/null
 [[ "$(HYPR= DESKTOP= code "$binary" accessibility zoom in)" == 4 ]] || fail 'no desktop exits 4'
 # reduce motion: the plan, then GTK through gsettings

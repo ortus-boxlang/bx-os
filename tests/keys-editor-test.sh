@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# `bxrig keys set|reset|conflicts`: validation, conflicts, overrides reaching the rendered Hyprland and Plasma text. Usage: keys-editor-test.sh BINARY
+# `bxrig keys set|reset|conflicts`: validation, conflicts, overrides reaching the rendered Hyprland text. Usage: keys-editor-test.sh BINARY
 . "$(dirname "$0")/lib/harness.sh"
 mkdir -p "$tmp/home" "$tmp/cfg/hypr"
 run() { env HOME="$tmp/home" BXRIG_CONFIG_HOME="$tmp/cfg" BXRIG_STATE_HOME="$tmp/state" "$@"; }
@@ -23,9 +23,7 @@ k set ai-shell Super+Alt+Y --yes | grep -q 'now Super+Alt+Y' || fail 'set --yes'
 k render hyprland | grep -q 'hl.bind(mainMod .. " + ALT + Y", hl.dsp.exec_cmd(\[\[sh -c .PATH="$HOME/.local/bin:$PATH"; bxrig ai shell' || fail "hyprland uses the new keys: $(k render hyprland | grep 'ai shell')"
 ! k render hyprland | grep -q '" + grave"' || fail 'the old binding is gone'
 k show --json | jq -e '(.data.shortcuts[] | select(.id=="ai-shell") | .keys == "Super+Alt+Y" and .custom == true) and (.data.shortcuts[] | select(.id=="logout") | .custom == false)' >/dev/null || fail 'show marks custom keys'
-# a Plasma-visible binding follows too (logout is in the kglobalshortcutsrc text)
 k set logout Ctrl+Alt+Q --yes >/dev/null
-k render plasma | grep -q '^Log Out=Ctrl+Alt+Q,Ctrl+Alt+Del,Log Out$' || fail "plasma text follows: $(k render plasma)"
 k render hyprland | grep -q 'hl.bind(mainMod .. "\|hl.bind("CTRL + ALT + Q", hl.dsp.exec_cmd("uwsm stop"))' || fail 'logout without Super'
 
 # reset

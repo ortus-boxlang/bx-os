@@ -1,18 +1,17 @@
 // Mac-style helpers: `emoji`, `forcequit`, `window minimize|restore|quake [send]|snap left|right|top|bottom`, `overview [setup]`, `nightshift ...`, `gpu doctor`, `input doctor|gestures`,
 // `airplay on|off|status`. Each is a thin wrapper over a tool whose command is documented:
 //   emoji        `rofimoji` (picks an emoji and types or copies it; Omarchy uses Walker's symbols mode on Super+Ctrl+E)
-//   forcequit    Hyprland `hyprctl kill` (click the window to kill); Plasma `org.kde.KWin /KWin killWindow` over D-Bus
+//   forcequit    Hyprland `hyprctl kill` (click the window to kill)
 //   window       Hyprland `hyprctl dispatch movetoworkspacesilent special:minimized` / `togglespecialworkspace minimized` (then the Lua form);
 //                snap left|right|top|bottom: floats the focused window onto half of its monitor (`hyprctl monitors -j`, then Lua dispatches);
 //                quake: `togglespecialworkspace qconsole` (the default terminal starts there the first time), quake send: `movetoworkspacesilent special:qconsole`
 //   overview     Hyprland `hyprctl dispatch hyprexpo:expo toggle` (the hyprexpo plugin, installed by `overview setup` with hyprpm);
-//                Plasma KWin Overview through `org.kde.kglobalaccel invokeShortcut Overview`
 //   nightshift   Hyprland: a user service running `wlsunset -l LAT -L LON` (sunrise and sunset computed from your time zone's
-//                coordinates in /usr/share/zoneinfo/zone1970.tab, offline); Plasma: kwinrc [NightColor] Active=true, Mode=Automatic
+//                coordinates in /usr/share/zoneinfo/zone1970.tab, offline)
 //   gpu doctor   detects the GPU vendor with lspci and reports the missing driver packages
 //   input        `input doctor` (kernel hid_magicmouse loaded or built in, bluetooth) and `input gestures` (libinput-gestures workspace swipes); the rest of `input` is bxrig.Input
 //   airplay      UxPlay as a user service (an AirPlay receiver; needs avahi-daemon)
-// Not verified on a real machine: hyprexpo with the Lua config era, KWin killWindow, kwinrc NightColor Mode, UxPlay flags. Exit: 0 done,
+// Not verified on a real machine: hyprexpo with the Lua config era, UxPlay flags. Exit: 0 done,
 // 4 a tool or precondition is missing, 6 a command failed.
 class MacExtras {
 	function init( cli, runner = "" ) {
@@ -24,13 +23,6 @@ class MacExtras {
 		variables.config = new bxrig.ConfigService().quiet( true );
 		return this;
 	}
-
-	function plasma() {
-		var d = new bxrig.util.Desktop().name();
-		return find( "kde", d ) > 0 || find( "plasma", d ) > 0;
-	}
-
-	function qdbus() { for ( var q in [ "qdbus6", "qdbus" ] ) if ( variables.proc.has( q ) ) return q; return ""; }
 
 	function need( command, tool, hint, asJson ) {
 		return variables.cli.say( arguments.command, "precondition", { error: arguments.tool & " was not found" }, arguments.asJson, [ "error: " & arguments.tool & " was not found. " & arguments.hint ] );
@@ -48,10 +40,6 @@ class MacExtras {
 	}
 
 	function forcequit( asJson ) {
-		if ( plasma() ) {
-			if ( qdbus() == "" ) return need( "forcequit", "qdbus6", "It comes with Qt 6 tools.", arguments.asJson );
-			return run( "forcequit", [ qdbus(), "org.kde.KWin", "/KWin", "org.kde.KWin.killWindow" ], "", arguments.asJson );
-		}
 		if ( !variables.proc.has( "hyprctl" ) ) return need( "forcequit", "hyprctl", "This needs Hyprland.", arguments.asJson );
 		return run( "forcequit", [ "hyprctl", "kill" ], "", arguments.asJson );
 	}
@@ -198,10 +186,6 @@ class MacExtras {
 	}
 
 	function overview( setup, asJson ) {
-		if ( plasma() ) {
-			if ( qdbus() == "" ) return need( "overview", "qdbus6", "It comes with Qt 6 tools.", arguments.asJson );
-			return run( "overview", [ qdbus(), "org.kde.kglobalaccel", "/component/kwin", "org.kde.kglobalaccel.Component.invokeShortcut", "Overview" ], "", arguments.asJson );
-		}
 		if ( !variables.proc.has( "hyprctl" ) ) return need( "overview", "hyprctl", "This needs Hyprland.", arguments.asJson );
 		if ( arguments.setup ) {
 			if ( !variables.proc.has( "hyprpm" ) ) return need( "overview", "hyprpm", "It ships with Hyprland.", arguments.asJson );
@@ -253,14 +237,6 @@ class MacExtras {
 
 	function nightshift( action, location, asJson ) {
 		var cmd = "nightshift";
-		if ( plasma() ) {
-			if ( !variables.proc.has( "kwriteconfig6" ) ) return need( cmd, "kwriteconfig6", "This needs KDE Plasma 6.", arguments.asJson );
-			var on = arguments.action != "off";
-			variables.proc.exec( [ "kwriteconfig6", "--file", "kwinrc", "--group", "NightColor", "--key", "Active", on ? "true" : "false" ], 20 );
-			if ( on ) variables.proc.exec( [ "kwriteconfig6", "--file", "kwinrc", "--group", "NightColor", "--key", "Mode", "Automatic" ], 20 );
-			if ( qdbus() != "" ) variables.proc.exec( [ qdbus(), "org.kde.KWin", "/KWin", "reconfigure" ], 20 );
-			return variables.cli.say( cmd, "ok", { plasma_night_light: on }, arguments.asJson, [ "Plasma Night Light " & ( on ? "on (automatic sunrise and sunset)" : "off" ) & "." ] );
-		}
 		if ( arguments.action == "status" ) {
 			var s = variables.systemd.state( "bxrig-wlsunset.service", true );
 			return variables.cli.say( cmd, "ok", { active: s == "active" }, arguments.asJson, [ "Night shift: " & s ] );

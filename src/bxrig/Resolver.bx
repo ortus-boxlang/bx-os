@@ -1,19 +1,14 @@
-// Turns a request (ids, profile, optional, shell) and the catalog into the apps an install acts on.
+// Turns a request (ids, profile, optional) and the catalog into the apps an install acts on.
 // Pure: no I/O. The caller passes `installed( app )` so tests can mock the system.
 //
-//   resolve( cat, { ids: [], profile: "", optional: false, shell: "hyprland", installed: function( app ) {...} } )
+//   resolve( cat, { ids: [], profile: "", optional: false, installed: function( app ) {...} } )
 //     -> { mode, errors: [ text ], selected: [ app ], failed: [ { id, error } ], skipped: [ { id, reason } ] }
 //
 // mode: "ids" (named apps), "profile" (members of a profile) or "default" (the default tier).
-// Web apps pull in `brave` (see withBrowser). Skip reasons: optional, wrong_shell, wrong_filesystem, unresolved, installed. Named apps ignore tier and shell rules;
+// Web apps pull in `brave` (see withBrowser). Skip reasons: optional, wrong_filesystem, unresolved, installed. Named apps ignore tier rules;
 // a named app that is `unresolved` is reported in `failed`. `errors` is non-empty on a usage problem
 // (unknown id or profile, ids together with a profile); nothing is selected then.
 class Resolver {
-	// The shells a request may name; "all" and "" turn the shell filter off.
-	function shells() {
-		return [ "hyprland", "plasma", "all" ];
-	}
-
 	// Web apps run in the catalog app `brave`. When a selected app is a web app and brave is neither selected nor
 	// installed, brave is put first in the selection, so a plan and an install always include it.
 	function withBrowser( out, byId, isInstalled ) {
@@ -33,10 +28,8 @@ class Resolver {
 		var ids = req.ids ?: [];
 		var profile = req.profile ?: "";
 		var wantOptional = req.optional ?: false;
-		var shell = req.shell ?: "";
 		var rootFs = req.rootFs ?: "";
 		var out = { mode: "default", errors: [], selected: [], failed: [], skipped: [] };
-		if ( shell != "" && !arrayFind( shells(), shell ) ) out.errors.append( "unknown shell " & shell );
 		if ( ids.len() && len( profile ) ) out.errors.append( "name apps or a profile, not both" );
 		var byId = {};
 		for ( var a in cat.apps ) byId[a.id] = a;
@@ -71,8 +64,6 @@ class Resolver {
 				if ( !structKeyExists( app, "profiles" ) || !structKeyExists( app.profiles, profile ) ) continue;
 				tier = app.profiles[profile];
 			}
-			// The shell is checked first so a Hyprland-only app is always reported as wrong_shell on Plasma.
-			if ( structKeyExists( app, "shells" ) && shell != "" && shell != "all" && !arrayFind( app.shells, shell ) ) { out.skipped.append( { id: app.id, reason: "wrong_shell" } ); continue; }
 			// an app that only makes sense on some filesystems (Btrfs Assistant) is left out of the default sets elsewhere; naming it still installs it
 			if ( structKeyExists( app, "filesystems" ) && !arrayFind( app.filesystems, rootFs ) ) { out.skipped.append( { id: app.id, reason: "wrong_filesystem" } ); continue; }
 			if ( tier == "optional" && !wantOptional ) { out.skipped.append( { id: app.id, reason: "optional" } ); continue; }

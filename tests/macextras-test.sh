@@ -15,7 +15,6 @@ nobin() { env HOME="$tmp/home" PATH="$tmp/nobin" "$@"; }
 
 run "$binary" emoji; grep -q '^rofimoji' "$LOG" || fail 'emoji'
 run "$binary" forcequit; grep -q '^hyprctl kill' "$LOG" || fail 'forcequit on Hyprland'
-BXRIG_DESKTOP=KDE run "$binary" forcequit; grep -q 'qdbus6 org.kde.KWin /KWin org.kde.KWin.killWindow' "$LOG" || fail 'forcequit on Plasma'
 run "$binary" window minimize; grep -q 'hyprctl dispatch movetoworkspacesilent special:minimized' "$LOG" || fail 'minimize'
 run "$binary" window restore; grep -q 'hyprctl dispatch togglespecialworkspace minimized' "$LOG" || fail 'restore'
 run "$binary" window quake send; grep -q 'hyprctl dispatch movetoworkspacesilent special:qconsole' "$LOG" || fail 'quake send'
@@ -38,7 +37,6 @@ grep -qF 'hyprctl dispatch hl.dsp.window.float({ action = "set" })' "$LOG" && gr
 : > "$LOG"; snap "$binary" window snap bottom --json | jq -e '.data.box.y == 746 and .data.box.h == 682' >/dev/null || fail 'snap bottom'
 [[ "$(code "$binary" window snap up)" == 2 ]] || fail 'window snap up exits 2'
 run "$binary" overview; grep -q 'hyprctl dispatch hyprexpo:expo toggle' "$LOG" || fail 'overview'
-BXRIG_DESKTOP=KDE run "$binary" overview; grep -q 'invokeShortcut Overview' "$LOG" || fail 'plasma overview'
 run "$binary" overview setup >/dev/null; grep -q 'hyprpm enable hyprexpo' "$LOG" || fail 'overview setup'
 rc=0; nobin "$binary" emoji >/dev/null 2>&1 || rc=$?; [[ "$rc" == 4 ]] || fail "no rofimoji exits 4 (got $rc)"
 
@@ -50,7 +48,6 @@ run "$binary" nightshift on --location=10,20 >/dev/null; grep -q 'ExecStart=wlsu
 echo '# mine' >> "$tmp/cfg/systemd/user/bxrig-wlsunset.service"; run "$binary" nightshift on --location=1,2 >/dev/null; grep -q '^# mine' "$tmp/cfg/systemd/user/bxrig-wlsunset.service" || fail 'an edited unit is kept'
 run "$binary" nightshift off >/dev/null; grep -q 'disable --now bxrig-wlsunset.service' "$LOG" || fail 'off'
 [[ "$(code "$binary" nightshift on --location=abc)" == 4 ]] || fail 'bad location exits 4'
-: > "$LOG"; BXRIG_DESKTOP=KDE run "$binary" nightshift on >/dev/null; grep -q 'kwriteconfig6 --file kwinrc --group NightColor --key Active true' "$LOG" && grep -q 'Mode Automatic' "$LOG" || fail 'plasma night light'
 
 # GPU: vendors and missing packages
 { run "$binary" gpu doctor --json || true; } | jq -e '(.data.vendors | index("nvidia") != null) and (.data.vendors | index("intel") != null) and (.data.missing | index("libva-nvidia-driver") != null)' >/dev/null || fail "gpu: $(run "$binary" gpu doctor --json)"
@@ -79,7 +76,7 @@ run "$binary" airplay off >/dev/null; grep -q 'disable --now bxrig-airplay.servi
 echo '{"desktops":"hyprland"}' > "$tmp/cfg/bxrig/answers.json"; echo '{"x":1}' > "$tmp/cfg/bxrig/shortcuts.json"; echo 'secret' > "$tmp/cfg/bxrig/secrets.env"; mkdir -p "$tmp/cfg/bxrig/backups"; echo b > "$tmp/cfg/bxrig/backups/old"
 run "$binary" settings export "$tmp/s.tgz" --json | jq -e '(.data.files | index("bxrig/answers.json") != null) and (.data.files | index("bxrig/shortcuts.json") != null) and (.data.files | map(select(test("secret|backup"))) | length) == 0' >/dev/null || fail "export: $(run "$binary" settings export "$tmp/s2.tgz" --json)"
 [[ "$(code "$binary" settings export "$tmp/s.tgz")" == 4 ]] || fail 'export will not overwrite'
-echo '{"desktops":"plasma"}' > "$tmp/cfg/bxrig/answers.json"
+echo '{"shell":"fish"}' > "$tmp/cfg/bxrig/answers.json"
 [[ "$(code "$binary" settings import "$tmp/s.tgz")" == 2 ]] || fail 'import without --yes exits 2'
 run "$binary" settings import "$tmp/s.tgz" --yes | grep -q 'Imported' || fail 'import'
 grep -q hyprland "$tmp/cfg/bxrig/answers.json" || fail 'the imported answers'

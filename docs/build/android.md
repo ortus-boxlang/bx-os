@@ -20,7 +20,7 @@ bxrig android setup --yes           # do it (Google Play); --vanilla for no Goog
 
 ## Check what you need
 
-- **A Wayland session.** Hyprland is one, and so is Plasma on Wayland. An X11 session does not work.
+- **A Wayland session.** The BxRig shell is one. An X11 session does not work.
 - **The kernel's binder driver.** The CachyOS kernels have it. On another kernel, install `binder_linux-dkms` from the AUR and restart; BxRig never changes your kernel itself, and `setup` tells you when it is missing.
 - **Arch, CachyOS, Debian or Ubuntu.** openSUSE has no Waydroid package, so BxRig does not offer Android there.
 - About 1.2 GB of download for the image, and your password for the install.

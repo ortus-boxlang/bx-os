@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# `bxrig display ...` with fake hyprctl, kscreen-doctor, brightnessctl and noctalia. Usage: display-test.sh BINARY
+# `bxrig display ...` with fake hyprctl, brightnessctl and noctalia. Usage: display-test.sh BINARY
 . "$(dirname "$0")/lib/harness.sh"
 mkdir -p "$tmp/bin" "$tmp/home"; export LOG="$tmp/log"; : > "$LOG"
 cat > "$tmp/mons.json" <<'J'
@@ -12,13 +12,11 @@ echo "hyprctl $*" >> "$LOG"
 [[ "$1" == monitors ]] && cat "$MONS"
 exit 0
 F
-printf '#!/usr/bin/env bash\necho "kscreen-doctor $*" >> "$LOG"\n[[ "$1" == -j ]] && cat "${KSC:-/dev/null}"\nexit 0\n' > "$tmp/bin/kscreen-doctor"
 printf '#!/usr/bin/env bash\necho "brightnessctl $*" >> "$LOG"\n[[ "$1" == -m ]] && cat "${BRI:-/dev/null}"\nexit 0\n' > "$tmp/bin/brightnessctl"
 printf '#!/usr/bin/env bash\necho "noctalia $*" >> "$LOG"\n' > "$tmp/bin/noctalia"
 chmod +x "$tmp/bin"/*
 run() { env HOME="$tmp/home" BXRIG_CONFIG_HOME="$tmp/cfg" PATH="$tmp/bin:$PATH" LOG="$LOG" MONS="${MONS:-$tmp/mons.json}" KSC="${KSC:-}" BRI="${BRI:-}" BXRIG_BACKLIGHT_DIR="${BXRIG_BACKLIGHT_DIR:-$tmp/nobacklight}" "$@"; }
 hypr() { run env HYPRLAND_INSTANCE_SIGNATURE=x "$@"; }
-plasma() { run env XDG_CURRENT_DESKTOP=KDE "$@"; }
 code() { set +e; hypr "$@" >/dev/null 2>&1; local c=$?; set -e; echo "$c"; }
 has() { grep -qF -- "$1" "$LOG"; }
 mon="$tmp/cfg/bxrig/theme/monitors.lua"
@@ -88,26 +86,12 @@ hypr "$binary" display layout extend >/dev/null; ! monhas 'mirror =' || fail 'ex
 set +e; MONS="$tmp/one.json" hypr "$binary" display layout extend >/dev/null 2>&1; c1=$?; MONS="$tmp/one.json" hypr "$binary" display layout laptop >/dev/null 2>&1; c2=$?; set -e
 [[ $c1 == 4 && $c2 == 0 ]] || fail "with one screen extend is exit 4 ($c1) and laptop only is fine ($c2)"
 
-# ---- Plasma reads kscreen-doctor -j ----
-cat > "$tmp/ksc.json" <<'J'
-{"outputs":[{"name":"eDP-1","enabled":true,"priority":1,"scale":2.0,"rotation":1,"pos":{"x":0,"y":0},"currentModeId":"a","modes":[{"id":"a","size":{"width":2560,"height":1600},"refreshRate":120.0},{"id":"b","size":{"width":1920,"height":1200},"refreshRate":60.0}]},
- {"name":"HDMI-A-1","enabled":true,"priority":2,"scale":1.0,"rotation":8,"pos":{"x":1280,"y":0},"currentModeId":"c","modes":[{"id":"c","size":{"width":1920,"height":1080},"refreshRate":59.94}]}]}
-J
-KSC="$tmp/ksc.json" plasma "$binary" display list --json | jq -e '(.data.monitors | length == 2) and (.data.monitors[0].logical == {"width":1280,"height":800}) and (.data.monitors[1].rotation == 270) and (.data.monitors[1].current == "1920x1080@59.94") and .data.monitors[0].internal' >/dev/null || fail "plasma list: $(KSC="$tmp/ksc.json" plasma "$binary" display list --json | head -c 400)"
-KSC="$tmp/ksc.json" plasma "$binary" display arrange HDMI-A-1 right-of eDP-1 --json | jq -e '.data.applied.position == "1280x0"' >/dev/null || fail 'plasma arrange'
-
 # ---- brightness: read the level ----
 mkdir -p "$tmp/bl/intel_backlight"; echo 12000 > "$tmp/bl/intel_backlight/brightness"; echo 24000 > "$tmp/bl/intel_backlight/max_brightness"
 BXRIG_BACKLIGHT_DIR="$tmp/bl" run "$binary" display brightness --json | jq -e '.data.percent == 50 and .data.via == "sysfs" and .data.device == "intel_backlight"' >/dev/null || fail 'brightness reads sysfs'
 printf 'intel_backlight,backlight,6000,25%%,24000\nplatform::kbd,leds,1,100%%,1\n' > "$tmp/bri.txt"
 BRI="$tmp/bri.txt" run "$binary" display brightness --json | jq -e '.data.percent == 25 and .data.via == "brightnessctl"' >/dev/null || fail 'brightness reads brightnessctl -m (a backlight, not a keyboard light)'
 [[ "$(code "$binary" display brightness)" == 4 ]] || fail 'no backlight is exit 4'
-
-# ---- Plasma: kscreen-doctor, no file ----
-rm -f "$mon"; : > "$LOG"
-plasma "$binary" display scale DP-2 1.5 >/dev/null; has 'kscreen-doctor output.DP-2.enable output.DP-2.scale.1.5' || fail "kscreen: $(cat "$LOG")"
-plasma "$binary" display rotate DP-2 90 >/dev/null; has 'output.DP-2.rotation.left' || fail 'plasma rotation'
-[[ ! -e "$mon" ]] || fail 'plasma wrote a Hyprland file'
 
 # ---- brightness ----
 : > "$LOG"; run "$binary" display brightness up >/dev/null; has 'noctalia msg brightness-up' || fail 'brightness up via Noctalia'

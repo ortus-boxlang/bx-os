@@ -4,15 +4,14 @@
 //                                              Option is Alt and Cmd is Super, as in BxRig's Mac key style). off: zoom out, keys do nothing
 //   accessibility zoom in|out|toggle          what the keys run. While zoom is off they only say how to turn it on
 //   accessibility reduce-motion on|off|status window, bar and app animations off (Hyprland and Noctalia through `appearance animations`,
-//                                              GTK apps with gsettings, Plasma's animation speed in kdeglobals)
+//                                              GTK apps with gsettings)
 //   accessibility contrast dark|light|colorblind|off|status
 //                                              the theme bxrig-contrast-dark, bxrig-contrast-light or bxrig-colorblind (`theme set`);
 //                                              off goes back to the theme you had before
 // Zoom on Hyprland sets cursor:zoom_factor with `hyprctl eval 'hl.config({ cursor = { zoom_factor = N } })'` (the factor follows the
-// pointer). On Plasma it loads KWin's Zoom effect and calls its shortcuts (view_zoom_in, view_zoom_out, view_actual_size) through
-// kglobalaccel; Plasma also keeps its own keys, Meta+= and Meta+-.
+// pointer).
 // State: ~/.config/bxrig/accessibility.json. They are settings: they act at once (no --yes); --dry-run shows the commands.
-// Exit: 0 done, 2 usage, 4 precondition (no Hyprland or Plasma for zoom), 6 a command failed.
+// Exit: 0 done, 2 usage, 4 precondition (no BxRig shell session for zoom), 6 a command failed.
 class Accessibility {
 	function init( cli, runner = "" ) {
 		variables.cli = arguments.cli;
@@ -62,38 +61,18 @@ class Accessibility {
 		return [ "hyprctl", "eval", "hl.config({ cursor = { zoom_factor = " & numberFormat( arguments.level, "0.0" ) & " } })" ];
 	}
 
-	// The KWin shortcut a key maps to on Plasma.
-	function plasmaShortcut( action, level ) {
-		if ( arguments.action == "in" ) return "view_zoom_in";
-		if ( arguments.action == "out" ) return "view_zoom_out";
-		return arguments.level > 1 ? "view_zoom_in" : "view_actual_size";
-	}
-
-	function qdbus() { return variables.proc.has( "qdbus6" ) ? "qdbus6" : "qdbus"; }
-
-	function plasmaShortcutArgv( name ) {
-		return [ qdbus(), "org.kde.kglobalaccel", "/component/kwin", "org.kde.kglobalaccel.Component.invokeShortcut", arguments.name ];
-	}
-
-	function plasmaEffectArgv( on ) {
-		return [ qdbus(), "org.kde.KWin", "/Effects", arguments.on ? "org.kde.kwin.Effects.loadEffect" : "org.kde.kwin.Effects.unloadEffect", "zoom" ];
-	}
-
-	// Where zoom runs: "hyprland", "plasma" or "".
+	// Where zoom runs: "hyprland" or "".
 	function desktop() {
 		var d = new bxrig.util.Desktop();
 		if ( d.inHyprland() && variables.proc.has( "hyprctl" ) ) return "hyprland";
-		if ( d.inPlasma() ) return "plasma";
 		return "";
 	}
 
 	// ---- reduce motion (pure parts) ----
-	// The commands besides `appearance animations`: GTK and Plasma.
+	// The commands besides `appearance animations`: GTK.
 	function motionArgvs( reduce ) {
 		var out = [];
 		if ( variables.proc.has( "gsettings" ) ) out.append( [ "gsettings", "set", "org.gnome.desktop.interface", "enable-animations", arguments.reduce ? "false" : "true" ] );
-		var kw = variables.proc.has( "kwriteconfig6" ) ? "kwriteconfig6" : ( variables.proc.has( "kwriteconfig5" ) ? "kwriteconfig5" : "" );
-		if ( len( kw ) ) out.append( [ kw, "--file", "kdeglobals", "--group", "KDE", "--key", "AnimationDurationFactor", arguments.reduce ? "0" : "1" ] );
 		return out;
 	}
 
@@ -139,16 +118,14 @@ class Accessibility {
 		var next = { level: s.zoomLevel, last: s.zoomLast };
 		if ( arguments.action == "on" ) {
 			s.zoom = "on";
-			if ( where == "plasma" ) cmds.append( plasmaEffectArgv( true ) );
 		} else if ( arguments.action == "off" ) {
 			s.zoom = "off";
 			next = { level: 1, last: s.zoomLast };
 			if ( where == "hyprland" ) cmds.append( hyprZoomArgv( 1 ) );
-			if ( where == "plasma" ) { cmds.append( plasmaShortcutArgv( "view_actual_size" ) ); cmds.append( plasmaEffectArgv( false ) ); }
 		} else {
-			if ( !len( where ) ) return variables.out.precondition( "zoom works in Hyprland or Plasma", arguments.asJson );
+			if ( !len( where ) ) return variables.out.precondition( "zoom needs the BxRig shell session", arguments.asJson );
 			next = zoomNext( s.zoomLevel, s.zoomLast, arguments.action );
-			cmds.append( where == "hyprland" ? hyprZoomArgv( next.level ) : plasmaShortcutArgv( plasmaShortcut( arguments.action, next.level ) ) );
+			cmds.append( hyprZoomArgv( next.level ) );
 		}
 		var data = { zoom: s.zoom, zoom_level: next.level, desktop: where, commands: cmds.map( function( c ) { return c.toList( " " ); } ) };
 		if ( arguments.dry ) return variables.out.say( "ok", data, arguments.asJson, join( "Dry run: zoom " & arguments.action, data.commands ), true );
@@ -163,7 +140,7 @@ class Accessibility {
 		if ( arguments.action == "on" ) lines.append( "Zoom is on: Option+Cmd+8 toggles, Option+Cmd+= zooms in, Option+Cmd+- zooms out." );
 		else if ( arguments.action == "off" ) lines.append( "Zoom is off." );
 		else lines.append( "Zoom " & numberFormat( next.level, "0.0" ) & "x." );
-		if ( arguments.action == "on" && !len( where ) ) lines.append( "note: no Hyprland or Plasma session here; the keys work once you log in to one." );
+		if ( arguments.action == "on" && !len( where ) ) lines.append( "note: no BxRig shell session here; the keys work once you log in to it." );
 		return variables.out.say( "ok", data, arguments.asJson, lines );
 	}
 
