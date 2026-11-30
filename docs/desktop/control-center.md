@@ -118,6 +118,7 @@ flowchart LR
 | Look | the top bar layout (Minimal, Standard, Dense) with a picture of the bar and the dock, battery percentage, clock format, the key that hides the bar, the app grid style (Launchpad or Terminal-style) and the dock. `-` and `+` (or Right, Space, Enter) pick the previous or next value, and the plan comes first. The color theme is a link to the Themes page |
 | Themes | the 24 themes with a palette and wallpaper preview; Enter shows the plan, y applies |
 | Accessibility | zoom, reduce motion and the three contrast themes, one row each; Enter (or Space) switches the row, with the plan first |
+| Fingerprint | your reader, your enrolled fingers, and where a finger is accepted (sudo, graphical password prompts, the lock screen; never login); Enter switches a place with the plan first, `e` enrolls a finger, `d` deletes the one under the cursor (see [Fingerprint](../maintain/security.md#fingerprint)) |
 | Logs | the journal of this boot; `p` changes the lowest priority shown |
 
 In a table, `/` filters the rows (or searches, on Packages), Enter keeps it and Escape clears it. Every key that changes something shows a plan first.
