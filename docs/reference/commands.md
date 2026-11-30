@@ -1032,6 +1032,7 @@ The weather where you are or anywhere you name, typed in your own language; your
 bxrig weather [in] PLACE [--json]
 bxrig weather place [PLACE | auto] [--yes]
 bxrig weather units [auto|c|f] [--yes]
+bxrig weather search PLACE [--json]
 bxrig weather world [--json]
 ```
 

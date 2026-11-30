@@ -93,6 +93,7 @@ The shortcuts below are the Traditional style unless noted. Every key is a row o
 | Media player (mini, volume, mute) | `bxrig media`; the panel is `noctalia msg panel-toggle bxrig/media:mini` | `Super+Ctrl+M` |
 | VPN panel (Tailscale, NordVPN, Mullvad, profiles) | `bxrig vpn`; the panel is `noctalia msg panel-toggle bxrig/vpn:panel` | the shield on the bar |
 | Displays and Cast (layouts, scale, brightness, TV) | `bxrig display`, `bxrig cast`; the panel is `noctalia msg panel-toggle bxrig/display:panel` | `Super+Ctrl+D`, the Display tile in Quick settings |
+| Clock, weather and time zones | `bxrig weather`, `bxrig time`; the panel is `noctalia msg panel-toggle bxrig/clock:panel` | click the clock, `Super+Alt+W` |
 | Quick settings tiles (choose, order, your own) | `bxrig quick`; the panel is `noctalia msg panel-toggle bxrig/quick:panel` | the sliders icon on the bar |
 | Force quit | `bxrig forcequit` | `Super+Alt+Escape` |
 | Overview | `bxrig overview` | `Super+Ctrl+Up` |
