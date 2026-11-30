@@ -113,6 +113,7 @@ Type `value` is written `--flag=VALUE`, `bool` is written bare, and `any` was fo
 | `screensaver` | `--idle` | bool |  | Mark the start as coming from the idle watcher |
 | `cast` | `--to` | value |  | Name of the TV or Apple TV (see cast list) |
 | `time` | `--list` | bool |  | With zone, print every available time zone |
+| `ports` | `--force` | bool |  | With free: kill what did not stop |
 | `calendar` | `--client-id` | value | `123.apps.googleusercontent.com` | Google OAuth client ID, needed to add a Google calendar |
 | `calendar` | `--client-secret-file` | value |  | File holding the Google OAuth client secret |
 | `calendar` | `--days` | value | `3` | How many days ahead the agenda shows (1 to 60, default 7) |
