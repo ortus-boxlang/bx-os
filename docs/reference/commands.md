@@ -1004,6 +1004,7 @@ bxrig time sync [--yes]
 bxrig time auto on|off|status [--yes]
 bxrig time ntp on|off [--yes]
 bxrig time format [FORMAT | default]
+bxrig time bar weather off|icon|temp|both
 bxrig time world [status | set NAME,NAME... | add NAME | remove NAME | on | off] [--yes] [--json]
 ```
 
@@ -1018,6 +1019,7 @@ bxrig time format "%a %-I:%M %p"
 bxrig time in Sydney
 bxrig time zone Madrid --yes
 bxrig time world add "Ciudad de México" --yes
+bxrig time bar weather both
 ```
 
 > `time auto on` sends your Wi-Fi networks or IP address to a location web service; the plan says so first. `time format` sets the bar clock's text in Noctalia date format tokens (or MMM d - HH:mm patterns); it acts at once and rewrites the Noctalia config. A place is typed in your own language (`Tokio`, `Ciudad de México`): the place search (Open-Meteo) finds it, shows the first match and keeps its coordinates for the weather. `time world` keeps those places in `~/.config/bxrig/worldclock.json`.
