@@ -1,5 +1,5 @@
 --!nonstrict
--- BxRig System panel: five tabs, Updates, Backups, Network, BoxLang and Tasks.
+-- BxRig System panel: five tabs, Updates, Backups, Network, BoxLang and Tasks, and a sixth, Fingerprint, only when a fingerprint reader is found.
 --
 -- Updates (`bxrig system updates --json`, every 60 s while open): the number waiting and the repo / AUR split, a banner when a restart is
 --   needed (a pending kernel, systemd or glibc update, or a kernel that was already replaced), a filter (All, Repo, AUR), the package list
@@ -18,6 +18,9 @@
 -- Tasks (`bxrig scheduler --json`, every 60 s while open): the scheduler (running or not, with Install when it is not), a card for
 --   each failing task (its last output, Run again, Show in a terminal, Pause), the next five runs, and Open the task manager
 --   (`bxrig tui tasks`). The number of failing tasks is published with noctalia.state (taskFailures) for the bar badge.
+-- Fingerprint (`bxrig security fingerprint status --json`, read when the panel opens, so the tab shows only with a reader): the reader with "Enroll a finger"
+--   (`security fingerprint enroll --yes`, the sensor does the asking), your fingers with Delete, and a switch for each place a finger works: sudo, graphical
+--   password prompts and the lock screen (`security fingerprint on|off PLACE --yes`; never login). A place a system tool set up (CachyOS chwd for sudo) is shown locked.
 -- The Updates count and the restart flag are published with noctalia.state for the bar widget.
 -- Colors are palette roles only, so the panel follows the active theme.
 
@@ -56,6 +59,10 @@ local blErr = nil
 local blLoading = false
 local BL_REFRESH_MS = 600000
 local blFetchedMs = -BL_REFRESH_MS
+
+local fp = { data = nil, err = nil, busy = nil } -- data of `security fingerprint status --json`
+local fpFetchedMs = -REFRESH_MS
+local FP_PLACES = { { id = "sudo", name = "sudo", sub = "terminal password prompts" }, { id = "polkit", name = "Graphical password prompts", sub = "app installs, mounting disks" }, { id = "lock", name = "Lock screen", sub = "" } }
 
 local TYPE_GLYPH = { config = "adjustments", system = "device-desktop", data = "folders" }
 
@@ -197,6 +204,38 @@ local function fetchTasks()
 	end, 30000)
 end
 
+local function fpPresent()
+	return fp.data ~= nil and type(fp.data.reader) == "table" and fp.data.reader.present == true
+end
+
+local function fetchFingerprint()
+	fpFetchedMs = noctalia.nowMs()
+	bxrig.json({ "security", "fingerprint", "status", "--json" }, function(data, err)
+		if err ~= nil then
+			fp.err = err
+			fp.data = nil
+		else
+			fp.data = data
+			fp.err = nil
+		end
+		render()
+	end, 20000)
+end
+
+-- Runs one `bxrig security fingerprint ...` change, then reads the state again. Enrolling waits for your finger, so it gets three minutes.
+local function fpRun(key, args)
+	fp.busy = key
+	fp.err = nil
+	bxrig.run(args, function(ok, msg)
+		fp.busy = nil
+		if not ok then
+			fp.err = msg
+		end
+		fetchFingerprint()
+	end, 180000)
+	render()
+end
+
 local function fetchCurrent()
 	if tab == "tasks" then
 		fetchTasks()
@@ -208,6 +247,8 @@ local function fetchCurrent()
 		fetchBackups()
 	elseif tab == "boxlang" then
 		fetchBoxlang()
+	elseif tab == "fingerprint" then
+		fetchFingerprint()
 	else
 		fetchNetwork()
 	end
@@ -223,6 +264,8 @@ local function fetchedFor(name)
 	elseif name == "boxlang" then
 		-- the BoxLang check asks ForgeBox, so it is refreshed every 10 minutes, not every minute
 		return blFetchedMs + BL_REFRESH_MS - REFRESH_MS
+	elseif name == "fingerprint" then
+		return fpFetchedMs
 	end
 	return netFetchedMs
 end
@@ -700,6 +743,88 @@ local function networkBody(items)
 		end }))
 end
 
+-- ---- the Fingerprint tab ----
+
+local function fingerprintBody(items)
+	if fp.data == nil then
+		if fp.err ~= nil then
+			table.insert(items, centered("alert-triangle", "error", fp.err, "fp-err"))
+		else
+			table.insert(items, centered("loader", "on_surface_variant", "Reading the fingerprint reader…", "fp-load"))
+		end
+		return
+	end
+	local rd = fp.data.reader or {}
+	local enrolling = fp.busy == "enroll"
+	table.insert(items, card("fp-reader", {
+		ui.row({ align = "center", gap = 10 }, {
+			ui.glyph({ name = "fingerprint", size = 22, color = "secondary" }),
+			ui.column({ flexGrow = 1, gap = 1 }, {
+				ui.label({ text = str(rd.name) ~= "" and str(rd.name) or "Fingerprint reader", fontSize = 13, fontWeight = "semibold", maxLines = 1 }),
+				ui.label({ text = enrolling and "Press and lift the same finger each time the sensor lights up…" or (str(rd.type) ~= "" and ("scan type: " .. str(rd.type)) or ""), fontSize = 11,
+					color = enrolling and "primary" or "on_surface_variant", maxLines = 2 }),
+			}),
+			ui.button({ text = enrolling and "Enrolling…" or "Enroll a finger", glyph = enrolling and "loader" or "fingerprint", variant = "primary", controlSize = "sm",
+				enabled = fp.busy == nil, onClick = function()
+					fpRun("enroll", { "security", "fingerprint", "enroll", "--yes" })
+				end }),
+		}),
+	}))
+
+	local rows = { ui.label({ text = "Enrolled fingers", fontSize = 13, fontWeight = "semibold" }) }
+	local fingers = list(fp.data.fingers)
+	if #fingers == 0 then
+		table.insert(rows, ui.label({ text = "No finger is enrolled yet.", fontSize = 11, color = "on_surface_variant" }))
+	end
+	for _, f in ipairs(fingers) do
+		local name = str(f):gsub("%-", " ")
+		table.insert(rows, ui.row({ key = "fp-f-" .. str(f), align = "center", gap = 8 }, {
+			ui.glyph({ name = "fingerprint", size = 16, color = "primary" }),
+			ui.label({ text = name, fontSize = 12, flexGrow = 1, maxLines = 1 }),
+			ui.button({ glyph = "trash", variant = "ghost", controlSize = "sm", tooltip = "Delete " .. name, enabled = fp.busy == nil,
+				onClick = function()
+					fpRun("del-" .. str(f), { "security", "fingerprint", "delete", "--finger=" .. str(f), "--yes" })
+				end }),
+		}))
+	end
+	table.insert(items, card("fp-fingers", rows))
+
+	local prow = { ui.label({ text = "Where a finger works", fontSize = 13, fontWeight = "semibold" }) }
+	local places = fp.data.places or {}
+	for _, pl in ipairs(FP_PLACES) do
+		local st = places[pl.id] or {}
+		local on = st.on == true
+		local by = str(st.by)
+		local system = by:sub(1, 6) == "system"
+		local sub = pl.sub
+		if system then
+			sub = "set by " .. by:sub(9) .. "; BxRig leaves it alone"
+		elseif pl.id == "lock" and by == "default" then
+			sub = "on by default"
+		end
+		table.insert(prow, ui.row({ key = "fp-p-" .. pl.id, align = "center", gap = 8 }, {
+			ui.column({ flexGrow = 1, gap = 1 }, {
+				ui.label({ text = pl.name, fontSize = 12, maxLines = 1 }),
+				ui.label({ text = sub, fontSize = 10, color = "on_surface_variant", maxLines = 2 }),
+			}),
+			ui.toggle({ checked = on, enabled = fp.busy == nil and not system, onChange = function(v)
+				fpRun("place-" .. pl.id, { "security", "fingerprint", v and "on" or "off", pl.id, "--yes" })
+			end }),
+		}))
+	end
+	table.insert(items, card("fp-places", prow))
+	table.insert(items, ui.label({ key = "fp-note", text = "Your password always works too. Login always asks for the password, so your keyring unlocks.", fontSize = 11,
+		color = "on_surface_variant", maxLines = 3 }))
+	if fp.err ~= nil then
+		table.insert(items, ui.label({ key = "fp-err", text = fp.err, fontSize = 11, color = "error", maxLines = 3 }))
+	end
+	table.insert(items, ui.button({ key = "fp-cc", text = "Open in Control Center", glyph = "terminal-2", variant = "ghost",
+		onClick = function()
+			noctalia.runInTerminal(shq(bxrig.command()) .. " tui fingerprint")
+			panel.close()
+		end }))
+end
+
 -- ---- the Tasks tab ----
 
 -- "2026-11-22T23:00:00" -> "23:00", or "Mon 09:00" when it is not today
@@ -975,6 +1100,19 @@ table.insert(header, ui.button({ glyph = "close", variant = "ghost", controlSize
 					selectTab("network")
 				end,
 			}),
+			-- the sixth tab, only when a fingerprint reader was found
+			fpPresent() and ui.button({
+				key = "tab-fingerprint",
+				text = "Fingerprint",
+				glyph = "fingerprint",
+				variant = tab == "fingerprint" and "primary" or "outline",
+				selected = tab == "fingerprint",
+				controlSize = "sm",
+				flexGrow = 1,
+				onClick = function()
+					selectTab("fingerprint")
+				end,
+			}) or nil,
 		}),
 		ui.separator({}),
 	}
@@ -988,6 +1126,8 @@ table.insert(header, ui.button({ glyph = "close", variant = "ghost", controlSize
 		boxlangBody(sections)
 	elseif tab == "tasks" then
 		tasksBody(sections)
+	elseif tab == "fingerprint" then
+		fingerprintBody(sections)
 	else
 		networkBody(sections)
 	end
@@ -1005,12 +1145,16 @@ end
 function onOpen(context)
 	closeButton = noctalia.getSetting("shell.show_close_buttons") ~= false
 	-- `noctalia msg panel-toggle bxrig/system:panel network` opens straight on a tab
-	if type(context) == "string" and (context == "updates" or context == "backups" or context == "network" or context == "boxlang" or context == "tasks") then
+	if type(context) == "string" and (context == "updates" or context == "backups" or context == "network" or context == "boxlang" or context == "tasks" or context == "fingerprint") then
 		tab = context
 	end
 	panel.setWantsSecondTicks(true)
 	render()
 	fetchCurrent()
+	-- the Fingerprint tab shows only with a reader, so ask once whether there is one (the current tab may be another one)
+	if tab ~= "fingerprint" and noctalia.nowMs() - fpFetchedMs >= REFRESH_MS then
+		fetchFingerprint()
+	end
 end
 
 function onClose()

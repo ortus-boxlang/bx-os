@@ -1,0 +1,275 @@
+// `bxrig security fingerprint ...`: the fingerprint reader, its fingers, and the places it unlocks.
+//   fingerprint status [--json]                      the reader, fprintd, the enrolled fingers, and where the finger is accepted
+//   fingerprint list                                 the enrolled fingers
+//   fingerprint enroll [--finger=NAME] [--yes]       fprintd-enroll (press and lift the same finger until it says done)
+//   fingerprint delete [--finger=NAME|--all] [--yes] fprintd-delete
+//   fingerprint verify                               fprintd-verify (touch the sensor to test a finger)
+//   fingerprint on|off [sudo|polkit|lock|all] [--yes]   default all: sudo, graphical password prompts (polkit) and the lock screen. Never login.
+// Where it is accepted:
+//   sudo    /etc/pam.d/sudo, one `auth sufficient pam_fprintd.so` line before the first auth line (a line CachyOS's chwd already added is
+//           recognised, left alone, and never removed by `off`)
+//   polkit  /etc/pam.d/polkit-1: the system's copy (/usr/lib/pam.d/polkit-1, which only includes system-auth) is copied there with the same one line
+//           above its auth lines; `off` puts the system's copy back by removing ours. system-auth itself is never touched, because login uses it
+//   lock    Noctalia's lock screen asks fprintd itself (not PAM): `[lockscreen] fingerprint` (default true) in Noctalia's config. on/off set it
+//           with `noctalia msg config-set lockscreen.fingerprint true|false`, which writes Noctalia's own layer (settings.toml, the one that wins)
+// All of it is `sufficient`: your password still works. A plan (exit 2) until --yes, --dry-run prints the exact lines.
+// Test overrides: BXRIG_PAM_DIR, BXRIG_PAM_VENDOR_DIR, BXRIG_XDG_*, plus fake fprintd tools on PATH.
+// Exit: 0 ok, 2 usage or a plan, 4 precondition (no reader, no auth line), 5 6 7 from installs and commands.
+class Fingerprint {
+	function init( cli, runner = "" ) {
+		variables.cli = arguments.cli;
+		variables.environ = new bxrig.util.Env();
+		variables.out = new bxrig.util.Out( variables.cli, "security" );
+		variables.proc = new bxrig.util.Proc( arguments.runner );
+		variables.pacman = new bxrig.util.Packages().native( variables.proc );
+		variables.ini = new bxrig.util.Ini();
+		return this;
+	}
+
+	function user() { return variables.environ.user(); }
+	function pamDir() { return variables.environ.named( "pamDir", "/etc/pam.d" ); }
+	function vendorDir() { return variables.environ.named( "pamVendorDir", "/usr/lib/pam.d" ); }
+	function places() { return [ "sudo", "polkit", "lock" ]; }
+	function fingerNames() {
+		return [ "left-thumb", "left-index-finger", "left-middle-finger", "left-ring-finger", "left-little-finger",
+			"right-thumb", "right-index-finger", "right-middle-finger", "right-ring-finger", "right-little-finger" ];
+	}
+	function marker() { return " # bxrig fingerprint"; }
+	function line() { return "auth sufficient pam_fprintd.so"; }
+
+	// ---- the reader (fprintd-list output, parsed: pure) ----
+	function parseList( text ) {
+		var d = { present: false, name: "", type: "", fingers: [] };
+		if ( reFindNoCase( "found [1-9][0-9]* device", arguments.text ) ) d.present = true;
+		var m = reFind( "Fingerprints for user [^ ]+ on (.+) \(([a-z]+)\):", arguments.text, 1, true );
+		if ( m.pos[ 1 ] > 0 ) { d.name = mid( arguments.text, m.pos[ 2 ], m.len[ 2 ] ); d.type = mid( arguments.text, m.pos[ 3 ], m.len[ 3 ] ); }
+		for ( var l in listToArray( arguments.text, chr( 10 ) ) ) {
+			var f = reFind( "^[ \t]*- #[0-9]+:[ \t]*([a-z-]+)", l, 1, true );
+			if ( f.pos[ 1 ] > 0 ) d.fingers.append( mid( l, f.pos[ 2 ], f.len[ 2 ] ) );
+		}
+		return d;
+	}
+
+	function reader() {
+		if ( !variables.proc.has( "fprintd-list" ) ) return { installed: false, present: false, name: "", type: "", fingers: [] };
+		var r = variables.proc.exec( [ "fprintd-list", user() ], 15 );
+		var d = parseList( r.output );
+		d.installed = true;
+		return d;
+	}
+
+	// ---- PAM text (pure) ----
+	function hasOurs( text ) { return find( marker(), arguments.text ) > 0; }
+	// A pam_fprintd line that is not ours (CachyOS's chwd adds one to sudo): { found, by } with the comment it carries.
+	function foreign( text ) {
+		for ( var l in listToArray( arguments.text, chr( 10 ), true ) ) {
+			if ( find( "pam_fprintd.so", l ) > 0 && left( trim( l ), 1 ) != "##" && find( marker(), l ) == 0 ) {
+				var c = find( "#", l );
+				return { found: true, by: c > 0 ? trim( mid( l, c + 1, len( l ) ) ) : "another tool" };
+			}
+		}
+		return { found: false, by: "" };
+	}
+	// Our line before the first auth line; "" when the file has no auth line.
+	function addLine( text ) {
+		if ( hasOurs( arguments.text ) ) return arguments.text;
+		var out = [];
+		var done = false;
+		for ( var l in listToArray( arguments.text, chr( 10 ), true ) ) {
+			if ( !done && reFind( "^auth[ \t]", l ) ) { out.append( line() & marker() ); done = true; }
+			out.append( l );
+		}
+		return done ? out.toList( chr( 10 ) ) : "";
+	}
+	function removeLine( text ) {
+		var out = [];
+		for ( var l in listToArray( arguments.text, chr( 10 ), true ) ) if ( find( marker(), l ) == 0 ) out.append( l );
+		return out.toList( chr( 10 ) );
+	}
+
+	function readFile( path ) { return fileExists( arguments.path ) ? fileRead( arguments.path ) : ""; }
+
+	// ---- where it is accepted ----
+	function sudoState() {
+		var f = pamDir() & "/sudo";
+		if ( !fileExists( f ) ) return { on: false, by: "", file: f, exists: false };
+		var t = fileRead( f );
+		if ( hasOurs( t ) ) return { on: true, by: "bxrig", file: f, exists: true };
+		var fr = foreign( t );
+		return { on: fr.found, by: fr.found ? "system: " & fr.by : "", file: f, exists: true };
+	}
+	function polkitState() {
+		var f = pamDir() & "/polkit-1";
+		var t = readFile( f );
+		if ( hasOurs( t ) ) return { on: true, by: "bxrig", file: f, exists: true };
+		if ( foreign( t ).found ) return { on: true, by: "system: " & foreign( t ).by, file: f, exists: true };
+		// polkit-1 only includes system-auth: a finger set up there reaches it too
+		if ( foreign( readFile( pamDir() & "/system-auth" ) ).found ) return { on: true, by: "system: system-auth", file: f, exists: fileExists( f ) };
+		return { on: false, by: "", file: f, exists: fileExists( f ) };
+	}
+	// Noctalia's lock screen: [lockscreen] fingerprint, default true; settings.toml (written by Settings and config-set) wins over your config.
+	function lockState() {
+		var v = "";
+		var src = "default";
+		var cfg = variables.environ.xdgConfig( "noctalia" );
+		if ( directoryExists( cfg ) ) {
+			var names = directoryList( cfg, false, "name" );
+			names.sort( "text" );
+			for ( var n in names ) if ( reFind( "\.toml$", n ) ) {
+				var x = variables.ini.last( fileRead( cfg & "/" & n ), "lockscreen", "fingerprint", "" );
+				if ( len( x ) ) { v = x; src = "config"; }
+			}
+		}
+		var st = variables.environ.xdgState( "noctalia/settings.toml" );
+		if ( fileExists( st ) ) {
+			var y = variables.ini.last( fileRead( st ), "lockscreen", "fingerprint", "" );
+			if ( len( y ) ) { v = y; src = "settings"; }
+		}
+		return { on: !len( v ) || trim( v ) == "true", by: src };
+	}
+
+	function summary() {
+		var r = reader();
+		return {
+			installed: r.installed, reader: { present: r.present, name: r.name, type: r.type }, fingers: r.fingers,
+			sudo: sudoState().on,
+			places: { sudo: sudoState(), polkit: polkitState(), lock: lockState() }
+		};
+	}
+
+	function status( asJson ) {
+		var d = summary();
+		var yn = function( p ) { return ( p.on ? "on" : "off" ) & ( len( p.by ) ? " (" & p.by & ")" : "" ); };
+		var lines = [
+			"reader: " & ( !d.installed ? "fprintd is not installed (bxrig security fingerprint on installs it)" : ( d.reader.present ? d.reader.name & ( len( d.reader.type ) ? " (" & d.reader.type & ")" : "" ) : "no fingerprint reader found" ) ),
+			"fingers: " & ( d.fingers.len() ? d.fingers.toList( ", " ) : "none enrolled" ),
+			"sudo: " & yn( d.places.sudo ), "graphical prompts (polkit): " & yn( d.places.polkit ), "lock screen: " & yn( d.places.lock )
+		];
+		return variables.out.say( "ok", d, arguments.asJson, lines );
+	}
+
+	// ---- the plans ----
+	function installFirst() { return variables.proc.has( "fprintd-enroll" ) ? [] : [ variables.pacman.installArgv( [ "fprintd" ] ) ]; }
+
+	// One place on or off: { cmds, shown, writes: [ { path, text } ], skip: "reason" }.
+	function placePlan( place, want ) {
+		var r = { cmds: [], shown: [], writes: [], skip: "", hard: false };
+		var sf = new bxrig.util.SystemFile();
+		if ( arguments.place == "lock" ) {
+			var ls = lockState();
+			if ( ls.on == arguments.want ) { r.skip = "the lock screen already " & ( want ? "offers" : "does not offer" ) & " a finger (" & ls.by & ")"; return r; }
+			if ( !variables.proc.has( "noctalia" ) ) { r.skip = "Noctalia is not installed, so there is no lock screen setting to change"; r.hard = true; return r; }
+			r.cmds.append( [ "noctalia", "msg", "config-set", "lockscreen.fingerprint", arguments.want ? "true" : "false" ] );
+			r.shown.append( "lock screen: [lockscreen] fingerprint = " & ( arguments.want ? "true" : "false" ) & " (Noctalia's own layer, hot reloaded)" );
+			return r;
+		}
+		var st = arguments.place == "sudo" ? sudoState() : polkitState();
+		var file = st.file;
+		if ( arguments.want ) {
+			if ( st.on ) { r.skip = arguments.place & " already accepts a finger (" & st.by & ")"; return r; }
+			var base = arguments.place == "polkit" && !st.exists ? readFile( vendorDir() & "/polkit-1" ) : readFile( file );
+			if ( !len( base ) ) { r.hard = true; r.skip = file & " was not found" & ( arguments.place == "polkit" ? ", and neither was the system's " & vendorDir() & "/polkit-1" : "" ); return r; }
+			var next = addLine( base );
+			if ( !len( next ) ) { r.skip = file & " has no auth line, so it was left alone"; r.hard = true; return r; }
+			var tmp = sf.tempPath( "pam-" & arguments.place );
+			if ( st.exists && !fileExists( file & ".bxrig-backup" ) ) r.cmds.append( [ "sudo", "cp", "-p", file, file & ".bxrig-backup" ] );
+			r.cmds.append( sf.installArgv( tmp, file ) );
+			r.writes.append( { path: tmp, text: next } );
+			r.shown.append( arguments.place & ": adds `" & line() & "` before the first auth line of " & file & ( arguments.place == "polkit" && !st.exists ? " (a copy of the system's " & vendorDir() & "/polkit-1)" : "" ) );
+			return r;
+		}
+		if ( !st.on ) { r.skip = arguments.place & " does not accept a finger"; return r; }
+		if ( st.by != "bxrig" ) { r.skip = arguments.place & " takes a finger from " & st.by & ", not from BxRig, so it is left alone"; return r; }
+		var cur = fileRead( file );
+		var prev = removeLine( cur );
+		var vend = arguments.place == "polkit" ? readFile( vendorDir() & "/polkit-1" ) : "";
+		if ( arguments.place == "polkit" && len( vend ) && trim( prev ) == trim( vend ) ) {
+			r.cmds.append( [ "sudo", "rm", "-f", file ] );
+			r.shown.append( "polkit: removes " & file & " (the system's " & vendorDir() & "/polkit-1 applies again)" );
+			return r;
+		}
+		var tmp2 = sf.tempPath( "pam-" & arguments.place );
+		r.cmds.append( sf.installArgv( tmp2, file ) );
+		r.writes.append( { path: tmp2, text: prev } );
+		r.shown.append( arguments.place & ": removes the bxrig fingerprint line from " & file );
+		return r;
+	}
+
+	function onOff( want, args, yes, dry, asJson ) {
+		var which = arguments.args.len() ? arguments.args[ 1 ] : "all";
+		if ( arguments.args.len() > 1 || !arrayFind( [ "all", "sudo", "polkit", "lock" ], which ) ) return variables.out.usage( "usage: bxrig security fingerprint " & ( arguments.want ? "on" : "off" ) & " [sudo|polkit|lock|all] [--yes] [--dry-run]", arguments.asJson );
+		var chosen = which == "all" ? places() : [ which ];
+		var cmds = [];
+		var shown = [];
+		var writes = [];
+		var skipped = [];
+		var soft = 0;
+		var hard = 0;
+		if ( arguments.want ) {
+			var rd = reader();
+			if ( rd.installed && !rd.present ) return variables.out.precondition( "No fingerprint reader was found (fprintd-list shows none), so there is nothing to turn on", arguments.asJson );
+			for ( var ic in installFirst() ) cmds.append( ic );
+		}
+		var installs = cmds.len();
+		for ( var pl in chosen ) {
+			var pp = placePlan( pl, arguments.want );
+			if ( len( pp.skip ) ) { skipped.append( pp.skip ); if ( pp.hard ) hard++; else soft++; continue; }
+			for ( var c in pp.cmds ) cmds.append( c );
+			for ( var s in pp.shown ) shown.append( s );
+			for ( var w in pp.writes ) writes.append( w );
+		}
+		for ( var sk in skipped ) shown.append( "skipped: " & sk );
+		var data = { want: arguments.want ? "on" : "off", places: chosen, skipped: skipped };
+		// nothing to do: fine when some place already is the way you asked; an error when what stopped it is a missing file or tool
+		if ( cmds.len() == installs ) {
+			var lines = skipped.len() ? skipped : [ "nothing to change" ];
+			return variables.out.say( hard > 0 && soft == 0 ? "precondition" : "ok", data, arguments.asJson, lines );
+		}
+		shown.append( "sufficient: your password still works if the reader is missing or does not recognise you. Login is never changed." );
+		if ( arguments.yes && !arguments.dry ) for ( var wr in writes ) fileWrite( wr.path, wr.text );
+		var code = new bxrig.util.Mutation( variables.out, variables.proc ).run( "turn the fingerprint " & ( arguments.want ? "on" : "off" ) & " for " & chosen.toList( ", " ), cmds, arguments.yes, arguments.dry, arguments.asJson, data, shown, 900 );
+		for ( var wr2 in writes ) { try { if ( fileExists( wr2.path ) ) fileDelete( wr2.path ); } catch ( any e ) {} }
+		if ( code == 0 && arguments.want && arguments.yes && !arguments.dry && !arguments.asJson && !reader().fingers.len() ) println( "Enroll a finger with: bxrig security fingerprint enroll --yes (press and lift the same finger when the sensor lights up)" );
+		return code;
+	}
+
+	function run( args, yes, dry, asJson, options = {} ) {
+		var v = arguments.args.len() ? arguments.args[ 1 ] : "status";
+		var rest = [];
+		for ( var i = 2; i <= arguments.args.len(); i++ ) rest.append( arguments.args[ i ] );
+		if ( v == "status" && !rest.len() ) return status( arguments.asJson );
+		if ( v == "list" && !rest.len() ) {
+			var r = reader();
+			return variables.out.say( "ok", { fingers: r.fingers }, arguments.asJson, r.fingers.len() ? r.fingers : [ "none enrolled" ] );
+		}
+		if ( v == "on" || v == "off" ) return onOff( v == "on", rest, arguments.yes, arguments.dry, arguments.asJson );
+		if ( v == "enroll" || v == "delete" || v == "verify" ) return act( v, rest, arguments.yes, arguments.dry, arguments.asJson, arguments.options );
+		return variables.out.usage( "usage: bxrig security fingerprint status | list | enroll | delete | verify | on | off", arguments.asJson );
+	}
+
+	function act( verb, rest, yes, dry, asJson, options ) {
+		if ( arguments.rest.len() ) return variables.out.usage( "usage: bxrig security fingerprint " & arguments.verb & ( arguments.verb == "verify" ? "" : " [--finger=NAME]" ) & " [--yes]", arguments.asJson );
+		if ( !variables.proc.has( "fprintd-enroll" ) ) return variables.out.precondition( "fprintd is not installed: run bxrig security fingerprint on --yes", arguments.asJson );
+		var rd = reader();
+		if ( !rd.present ) return variables.out.precondition( "No fingerprint reader was found (fprintd-list shows none)", arguments.asJson );
+		var finger = arguments.options.finger ?: "";
+		if ( len( finger ) && !arrayFind( fingerNames(), finger ) ) return variables.out.usage( "unknown finger " & finger & ". One of: " & fingerNames().toList( ", " ), arguments.asJson );
+		var u = user();
+		var cmd = [];
+		var title = "";
+		if ( arguments.verb == "enroll" ) {
+			var f = len( finger ) ? finger : "right-index-finger";
+			cmd = [ "fprintd-enroll", "-f", f, u ];
+			title = "enroll your " & replace( f, "-", " ", "all" ) & " (press and lift the same finger each time the sensor lights up, until it says done)";
+		} else if ( arguments.verb == "delete" ) {
+			var all = structKeyExists( arguments.options, "all" );
+			if ( !len( finger ) && !all ) return variables.out.usage( "say which: --finger=NAME or --all", arguments.asJson );
+			cmd = all ? [ "fprintd-delete", u ] : [ "fprintd-delete", u, "-f", finger ];
+			title = all ? "delete every enrolled finger of " & u : "delete the enrolled " & replace( finger, "-", " ", "all" );
+		} else {
+			cmd = [ "fprintd-verify", u ];
+			title = "verify a finger (touch the sensor)";
+		}
+		return new bxrig.util.Mutation( variables.out, variables.proc ).run( title, [ cmd ], arguments.verb == "verify" ? true : arguments.yes, arguments.dry, arguments.asJson, { verb: arguments.verb }, [], 120 );
+	}
+}

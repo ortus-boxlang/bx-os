@@ -6,7 +6,7 @@ summary: What the installer and updater verify, and where secrets live.
 
 # Security
 
-Use this page to know what BxRig checks before it changes your machine, and how to turn on a fingerprint or security key for `sudo`.
+Use this page to know what BxRig checks before it changes your machine, and how to turn on a fingerprint or security key.
 
 ## Try it
 
@@ -35,27 +35,48 @@ The diagram shows what happens at install and update time: nothing is applied un
 - **Secrets** live in the desktop keyring (or a private file fallback), are typed hidden, and never appear in answers files, logs or shell history.
 - **Skills** from the hub are audited; one that failed its audit is refused.
 
-## Turn on a fingerprint or security key
+## Fingerprint
 
-`bxrig security` can turn on a fingerprint or a security key for `sudo`, the SSH server and passwordless sudo. These touch PAM and sudoers, so they are guarded.
+If your laptop has a fingerprint reader, `bxrig security fingerprint` sets it up and manages it. The setup wizard asks about it only when a reader is found.
+
+```bash
+bxrig security fingerprint status          # the reader, your fingers, and where a finger is accepted
+bxrig security fingerprint enroll --yes    # press and lift the same finger each time the sensor lights up
+bxrig security fingerprint enroll --finger=left-thumb --yes
+bxrig security fingerprint list
+bxrig security fingerprint delete --finger=left-thumb --yes     # or --all
+bxrig security fingerprint verify          # touch the sensor to test
+bxrig security fingerprint on --dry-run    # prints the exact lines first
+bxrig security fingerprint on --yes        # sudo, graphical password prompts and the lock screen
+bxrig security fingerprint on sudo --yes   # or just one of: sudo, polkit, lock
+bxrig security fingerprint off --yes
+```
+
+- **Where it works:** `sudo`, graphical password prompts (polkit: app installs, mounting disks) and the lock screen. **Never the login screen**: login always asks for the password, so your keyring unlocks and nothing about the login changes.
+- **Your password always works.** The PAM lines are `auth sufficient`: if the reader is missing or does not recognise you, the password prompt follows.
+- **sudo** is `/etc/pam.d/sudo`. A fingerprint line another tool added (CachyOS's `chwd`) is recognised and left alone; `off` only removes lines BxRig added. The first time, the original is kept as `/etc/pam.d/sudo.bxrig-backup`.
+- **Graphical prompts** use `/etc/pam.d/polkit-1`. Your system's own file only includes `system-auth` (which login uses too), so BxRig copies it to `/etc/pam.d/polkit-1` with one line added; `off` puts the system's file back.
+- **The lock screen** asks the fingerprint service itself (not PAM). Noctalia offers it by default; `on` and `off` set `[lockscreen] fingerprint` in Noctalia's own settings layer.
+- **In the bar:** the **System panel** gets a sixth tab, **Fingerprint**, only when a reader is found. It shows the reader with Enroll a finger, your fingers with Delete, and a switch for sudo, graphical prompts and the lock screen (a place a system tool set up, such as sudo on CachyOS, is shown locked). The Control Center's Fingerprint page and the menu entry also appear only with a reader; `bxrig tui fingerprint` opens the page anyway.
+- **Enrolling** needs your finger, so the wizard turns the fingerprint on and the summary tells you to run `bxrig security fingerprint enroll --yes`.
+- **A Goodix press sensor** like the one in many laptops needs several presses of the same finger, not a swipe.
+
+## Security key, SSH server and passwordless sudo
 
 ```bash
 bxrig security status
-bxrig security fingerprint on --dry-run   # prints the exact PAM line first
-bxrig security fingerprint on --yes
-bxrig security fingerprint enroll --yes
 bxrig security fido2 register --yes       # touch the key; `fido2 on` refuses until one is registered
 bxrig security fido2 on --yes
 bxrig security ssh-server on --yes
 bxrig security passwordless-sudo on --yes
 ```
 
-- **Only `/etc/pam.d/sudo` is changed**, never the login, the login screen or the lock screen. The line is `auth sufficient`, so your password still works when the reader or key is missing. The first time, the original is kept as `/etc/pam.d/sudo.bxrig-backup`; `off` removes exactly the line BxRig added.
+- **The security key** changes only `/etc/pam.d/sudo`, with an `auth sufficient` line and the same backup.
 - **sudoers** is checked with `visudo -cf` before the file is installed, so a mistake cannot lock sudo out.
 
 > **Warning:** Passwordless sudo means any program running as you gets root without a password. Use it only on a machine where you accept that.
 
-> **Note:** Keep a root terminal open the first time you try PAM changes. They have not been tried on a real reader or key yet.
+> **Note:** Keep a root terminal open the first time you try PAM changes. The fingerprint commands are tested against the real `fprintd-list` output of a Goodix reader, but not on a live reader.
 
 ## Advanced
 
