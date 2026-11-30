@@ -57,6 +57,7 @@ bxrig security fingerprint off --yes
 - **sudo** is `/etc/pam.d/sudo`. A fingerprint line another tool added (CachyOS's `chwd`) is recognised and left alone; `off` only removes lines BxRig added. The first time, the original is kept as `/etc/pam.d/sudo.bxrig-backup`.
 - **Graphical prompts** use `/etc/pam.d/polkit-1`. Your system's own file only includes `system-auth` (which login uses too), so BxRig copies it to `/etc/pam.d/polkit-1` with one line added; `off` puts the system's file back.
 - **The lock screen** asks the fingerprint service itself (not PAM). Noctalia offers it by default; `on` and `off` set `[lockscreen] fingerprint` in Noctalia's own settings layer.
+- **In the bar:** the **System panel** gets a sixth tab, **Fingerprint**, only when a reader is found. It shows the reader with Enroll a finger, your fingers with Delete, and a switch for sudo, graphical prompts and the lock screen (a place a system tool set up, such as sudo on CachyOS, is shown locked). The Control Center's Fingerprint page and the menu entry also appear only with a reader; `bxrig tui fingerprint` opens the page anyway.
 - **Enrolling** needs your finger, so the wizard turns the fingerprint on and the summary tells you to run `bxrig security fingerprint enroll --yes`.
 - **A Goodix press sensor** like the one in many laptops needs several presses of the same finger, not a swipe.
 
