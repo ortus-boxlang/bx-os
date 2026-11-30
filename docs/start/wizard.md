@@ -46,7 +46,7 @@ On Arch and CachyOS, pacman installs from its local copy of the package lists. W
 sudo pacman -Syu
 ```
 
-Then run `bxrig init --rerun`. `bxrig setup hyprland`, `setup shell` and `setup terminal` stop the same way. If `checkupdates` (from `pacman-contrib`) is missing, only the age is known and you get a warning instead.
+Then run `bxrig init --rerun`. The review page shows the same message in yellow above your answers, so you can fix it before you press Enter; Enter still works, and the install stops with the same message if the database is still old. `bxrig setup hyprland`, `setup shell`, `setup terminal` and `setup xremap` stop the same way. If `checkupdates` (from `pacman-contrib`) is missing, only the age is known and you get a warning instead.
 
 ## The install screen
 
