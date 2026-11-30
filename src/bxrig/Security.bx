@@ -138,24 +138,25 @@ class Security {
 
 	function statusCmd( asJson ) {
 		var data = {
-			fingerprint: { installed: variables.proc.has( "fprintd-enroll" ), sudo: pamState( "fingerprint" ) },
+			fingerprint: new bxrig.Fingerprint( variables.cli ).summary(),
 			fido2: { installed: variables.proc.has( "pamu2fcfg" ), sudo: pamState( "fido2" ), key_registered: fileExists( u2fFile() ) },
 			ssh_server: variables.systemd.active( "sshd.service" ),
 			passwordless_sudo: fileExists( sudoersFile() )
 		};
 		var yn = function( b ) { return b ? "on" : "off"; };
-		var lines = [ "fingerprint for sudo: " & yn( data.fingerprint.sudo ) & ( data.fingerprint.installed ? "" : " (fprintd not installed)" ),
+		var lines = [ "fingerprint: sudo " & yn( data.fingerprint.sudo ) & ", polkit " & yn( data.fingerprint.places.polkit.on ) & ", lock screen " & yn( data.fingerprint.places.lock.on ) & ( data.fingerprint.installed ? "" : " (fprintd not installed)" ),
 			"security key for sudo: " & yn( data.fido2.sudo ) & ( data.fido2.key_registered ? ", key registered" : ", no key registered" ),
 			"ssh server: " & yn( data.ssh_server ), "passwordless sudo: " & yn( data.passwordless_sudo ) ];
 		return variables.out.say( "ok", data, arguments.asJson, lines );
 	}
 
-	function run( words, dry = false, yes = false, asJson = false ) {
+	function run( words, dry = false, yes = false, asJson = false, options = {} ) {
+		variables.options = arguments.options;
 		var verb = arguments.words.len() ? arguments.words[ 1 ] : "";
 		var rest = [];
 		for ( var i = 2; i <= arguments.words.len(); i++ ) rest.append( arguments.words[ i ] );
 		if ( verb == "" || verb == "status" ) return statusCmd( arguments.asJson );
-		if ( verb == "fingerprint" ) return pamCmd( "fingerprint", rest, arguments.yes, arguments.dry, arguments.asJson );
+		if ( verb == "fingerprint" ) return new bxrig.Fingerprint( variables.cli ).run( rest, arguments.yes, arguments.dry, arguments.asJson, variables.options );
 		if ( verb == "fido2" ) return pamCmd( "fido2", rest, arguments.yes, arguments.dry, arguments.asJson );
 		if ( verb == "ssh-server" ) return sshCmd( rest, arguments.yes, arguments.dry, arguments.asJson );
 		if ( verb == "passwordless-sudo" ) return sudoCmd( rest, arguments.yes, arguments.dry, arguments.asJson );

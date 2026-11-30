@@ -26,7 +26,7 @@ exec /usr/bin/install "${args[@]}"
 FAKE
 stub_id
 chmod +x "$tmp/bin"/* "$tmp"/*.real
-run() { env HOME="$tmp/home" USER="${SUSER:-dev}" BXRIG_PAM_DIR="$tmp/pam" BXRIG_SUDOERS_DIR="$tmp/sudoers" PATH="$tmp/bin:$PATH" LOG="$LOG" ACTIVE="${ACTIVE:-3}" "$@"; }
+run() { env HOME="$tmp/home" USER="${SUSER:-dev}" BXRIG_PAM_DIR="$tmp/pam" BXRIG_PAM_VENDOR_DIR="$tmp/vendor-none" BXRIG_SUDOERS_DIR="$tmp/sudoers" PATH="$tmp/bin:$PATH" LOG="$LOG" ACTIVE="${ACTIVE:-3}" "$@"; }
 has() { grep -qF -- "$1" "$LOG"; }
 
 run "$binary" security status --json | jq -e '(.data.fingerprint.sudo | not) and (.data.passwordless_sudo | not) and (.data.fido2.key_registered | not)' >/dev/null || fail 'status'
@@ -47,11 +47,13 @@ run "$binary" security fingerprint on --yes >/dev/null; [[ "$(grep -c 'pam_fprin
 run "$binary" security status --json | jq -e '.data.fingerprint.sudo' >/dev/null || fail 'status sees it'
 [[ ! -e "$tmp/pam/login" ]] || fail 'only sudo is touched'
 run "$binary" security fingerprint off --yes >/dev/null; cmp -s "$tmp/pam/sudo" "$tmp/sudo.original" || fail "off restores the file: $(cat "$tmp/pam/sudo")"
-cp "$tmp/fprintd-enroll.real" "$tmp/bin/fprintd-enroll"; : > "$LOG"; run "$binary" security fingerprint enroll --yes >/dev/null; has 'fprintd-enroll' || fail 'enroll'
+cp "$tmp/fprintd-enroll.real" "$tmp/bin/fprintd-enroll"
+printf '#!/usr/bin/env bash\necho "found 1 devices"\necho "Fingerprints for user dev on Goodix MOC Fingerprint Sensor (press):"\n' > "$tmp/bin/fprintd-list"; chmod +x "$tmp/bin/fprintd-list"
+: > "$LOG"; run "$binary" security fingerprint enroll --yes >/dev/null; has 'fprintd-enroll -f right-index-finger dev' || fail 'enroll'
 
 # ---- a PAM file without an auth line is left alone ----
 cp "$tmp/pam/sudo" "$tmp/pam/sudo.keep"; printf '#%%PAM-1.0\nsession include system-auth\n' > "$tmp/pam/sudo"
-[[ "$(code "$binary" security fingerprint on --yes)" == 4 ]] || fail 'no auth line exits 4'
+[[ "$(code "$binary" security fingerprint on sudo --yes)" == 4 ]] || fail 'no auth line exits 4'
 cp "$tmp/pam/sudo.keep" "$tmp/pam/sudo"
 
 # ---- fido2: refuses until a key is registered ----
