@@ -37,7 +37,7 @@ Magic Mouse and Magic Trackpad work through the Linux kernel; Logitech's Logi Op
 |---|---|---|
 | a Logitech device | `solaar` | Buttons, DPI, scroll and battery: what Logi Options+ does on a Mac. Its package installs a udev rule, so no root daemon is needed. |
 | a Logitech gaming mouse | `libratbag` and `piper` | Report rate, DPI and profiles of gaming mice. "Gaming mouse" is a **guess from the name** (G-series, G Pro, Superlight, Lightspeed, "Gaming"); the plan says so. |
-| a Magic Trackpad on Hyprland | `libinput-gestures` (AUR) | Three-finger swipes. A Magic Mouse has no touchpad gestures here. On Plasma use System Settings, Touchpad. |
+| a Magic Trackpad on Hyprland | `libinput-gestures` (AUR) | Three-finger swipes. A Magic Mouse has no touchpad gestures here. |
 | any of them | `upower` | Battery levels. |
 
 Choose by hand with `--for=apple`, `--for=logitech` or `--for=both` (`--for=detect` is the default). Use one tool per Logitech device: Solaar, libratbag and Piper can all talk to the same mouse and are not meant to run together. logiops is not offered.

@@ -1,17 +1,17 @@
 ---
 title: The desktop
 order: 1
-summary: Hyprland with Noctalia, KDE Plasma with tiling and panels, and the everyday tools around them.
+summary: The BxRig shell, its bar and panels, and the everyday tools around them.
 ---
 
 # The desktop
 
-BxRig sets up **Hyprland with Noctalia** as the main desktop. **KDE Plasma** stays installed and gets tiling and a status panel.
+BxRig is its own desktop shell: tiling windows, a bar with panels, a dock, a launcher and Mac-style keys, with its own login session called **BxRig**. It is built on Hyprland and Noctalia.
 
 ## Try it
 
 ```bash
-bxrig session set hyprland      # or plasma: what the login screen starts
+bxrig session set bxrig         # what the login screen starts
 bxrig menu                      # the control center menu (Super+Alt+Space)
 bxrig screenshot region         # Print
 ```
@@ -20,18 +20,16 @@ bxrig screenshot region         # Print
 
 ```mermaid
 flowchart LR
-  A["Login screen"] --> B["Hyprland and Noctalia"]
-  A --> C["KDE Plasma"]
+  A["Login screen"] --> B["BxRig session"]
   B --> D["bxrig.lua: shortcuts, generated"]
   B --> E["hyprland.lua: yours"]
-  C --> F["Tiling and panels"]
 ```
 
-## Pick your desktop
+## The BxRig session
 
-Choose either (or both) at the login screen, or run `bxrig session set hyprland|plasma`.
+`bxrig setup hyprland` adds a login session called **BxRig** (`/usr/share/wayland-sessions/bxrig.desktop`). Pick it at the login screen, or run `bxrig session set bxrig` to have the login screen preselect it.
 
-## Hyprland and Noctalia
+## The shell
 
 `bxrig setup hyprland` installs the packages one by one and writes the starter configuration once. `~/.config/hypr/hyprland.lua` is yours. BxRig owns `~/.config/hypr/bxrig.lua`, which it regenerates from the [shortcut table](shortcuts.md); never edit that file by hand. See [Your own config](../customize/your-own-config.md).
 
@@ -58,15 +56,6 @@ The window is a second entry of the same plugin (`panel-window`, `themes-window`
 ![The agents panel as a window, with the terminal button](../assets/screenshots/panel-window-agents.webp)
 
 ![The theme switcher as a window](../assets/screenshots/panel-window-themes.webp)
-
-## KDE Plasma
-
-- **Tiling:** `bxrig setup plasma` installs HyprKwin and turns on the Bluetooth service (`bluetooth.service`, if it is not on yet). Layouts: dwindle, master, monocle, scrolling, stage. `bxrig tiling on|off|status|layout NAME`.
-- **Panels:** `bxrig plasma panels apply` replaces your panels with a top status panel (launcher, workspace pager, active window, clock, weather, media, system vitals, tray, in rounded islands with Panel Colorizer) and a bottom dock. Your old layout is backed up first: `bxrig plasma panels undo --yes` restores it. From Hyprland it is applied at your next Plasma login.
-- **Virtual desktops:** `bxrig plasma desktops 4`.
-- **World clock:** the panel clock reads `Nov 15 - 22:16`; click it for every time zone you chose in the wizard (`bxrig time world`).
-
-![The Plasma panel clock with its time zones](../assets/screenshots/plasma-world-clock.webp)
 
 ## Everyday tools
 
@@ -99,13 +88,13 @@ The shortcuts below are the Traditional style unless noted. Every key is a row o
 | Force quit | `bxrig forcequit` | `Super+Alt+Escape` |
 | Overview | `bxrig overview` | `Super+Ctrl+Up` |
 | Minimize / restore | `bxrig window minimize\|restore` | `Super+H` / `Super+Shift+H` |
-| Maximize | (Hyprland binding) | `Super+M` |
+| Maximize | (key binding) | `Super+M` |
 | Snap to a half | `bxrig window snap left\|right\|top\|bottom` | `Super+Alt+` arrows |
-| Center a floating window | (Hyprland binding) | `Super+Alt+Shift+C` |
-| Last workspace | (Hyprland binding) | `Super+Ctrl+Tab` |
-| Window / workspace to another monitor | (Hyprland binding) | `Super+Ctrl+Shift+` / `Super+Alt+Shift+` arrows |
-| Next layout on this workspace | (Hyprland binding) | `Super+Shift+J` |
-| Narrower / wider column | (Hyprland binding) | `Super+Minus` / `Super+Equal` |
+| Center a floating window | (key binding) | `Super+Alt+Shift+C` |
+| Last workspace | (key binding) | `Super+Ctrl+Tab` |
+| Window / workspace to another monitor | (key binding) | `Super+Ctrl+Shift+` / `Super+Alt+Shift+` arrows |
+| Next layout on this workspace | (key binding) | `Super+Shift+J` |
+| Narrower / wider column | (key binding) | `Super+Minus` / `Super+Equal` |
 | Quake console | `bxrig window quake`, `window quake send` | `Super+Shift+Grave` / `Super+Ctrl+Grave` |
 | Private browser window | `bxrig browser private [URL]` | `Super+Alt+Shift+B` (Mac style `Super+Shift+N`) |
 | File manager in this folder | `bxrig files here [DIR]` | `Super+Alt+Shift+F` |
@@ -115,7 +104,7 @@ The shortcuts below are the Traditional style unless noted. Every key is a row o
 
 The quake console is the special workspace `qconsole`: the first press starts your default terminal on it. The private window uses the default browser (`bxrig default browser`). The webcam preview needs `mpv`, and recording with audio needs `pactl`.
 
-Night shift on Hyprland runs `wlsunset` with your time zone's sunrise and sunset (no network lookup); on Plasma it turns on Plasma's own Night Light.
+Night shift runs `wlsunset` with your time zone's sunrise and sunset (no network lookup).
 
 
 ## Trackpads and Apple devices
@@ -124,7 +113,7 @@ Night shift on Hyprland runs `wlsunset` with your time zone's sunrise and sunset
 
 ## Hot corners
 
-Rest the pointer in a screen corner to run an action. The defaults are Mac-like: top left the overview, top right the notifications, bottom left the desktop, bottom right the lock screen. Change any corner, on Hyprland (Noctalia) and Plasma (KWin screen edges) alike:
+Rest the pointer in a screen corner to run an action. The defaults are Mac-like: top left the overview, top right the notifications, bottom left the desktop, bottom right the lock screen. Change any corner (they are Noctalia's hot corners):
 
 ```bash
 bxrig hotcorners                                      # what each corner does
@@ -132,7 +121,7 @@ bxrig hotcorners set top-left=launcher bottom-right=lock --yes
 bxrig hotcorners off --yes
 ```
 
-Actions: `none`, `overview`, `notifications`, `desktop`, `lock`, `launcher`, `agents`, `themes`. Plasma has no corner action for notifications, agents and themes; those corners do nothing there and the command says so.
+Actions: `none`, `overview`, `notifications`, `desktop`, `lock`, `launcher`, `agents`, `themes`.
 
 ## Screensaver
 
@@ -147,7 +136,7 @@ bxrig screensaver logo text ACME --yes # or: logo image ~/Pictures/logo.png, log
 bxrig screensaver off --yes            # no screensaver; the lock stays
 ```
 
-On Hyprland, Noctalia runs it as an idle behavior. On Plasma, a small user service (swayidle) starts it and Plasma's own lock screen follows the `lock=` setting; `bxrig setup plasma` installs swayidle. On both, a video or **Stay awake** holds it off. It is also in the menu (*System > Screensaver*) and on the Control Center's Look page.
+Noctalia runs it as an idle behavior, and a video or **Stay awake** holds it off. It is also in the menu (*System > Screensaver*) and on the Control Center's Look page.
 
 ## Boot splash
 

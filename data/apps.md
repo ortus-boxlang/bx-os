@@ -104,7 +104,7 @@ The wizard sets Gwenview and Okular as the default apps for those file types aft
 
 ## Files and sharing
 
-The default file manager is **Strata**; Dolphin is the alternative (`bxrig dolphin doctor` checks it works outside Plasma). `bxrig strata integrations` adds LocalSend and KDE Connect to Strata's *Send to* menu. `bxrig quicklook PATH` previews a file with Kiview.
+The default file manager is **Strata**; Dolphin is the alternative. `bxrig strata integrations` adds LocalSend and KDE Connect to Strata's *Send to* menu. `bxrig quicklook PATH` previews a file with Kiview.
 
 ## More tools
 

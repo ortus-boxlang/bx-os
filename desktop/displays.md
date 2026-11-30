@@ -20,7 +20,7 @@ summary: One Displays window for layouts, scale, resolution, rotation and bright
 - **Resolution, refresh rate, rotation** (0, 90, 180, 270), **brightness**, and a switch for the laptop panel.
 - **Keep these settings?** After a change the window counts down 15 seconds. Keep makes it stay. Revert, waiting, or closing the window goes back to the previous layout (`bxrig display revert`).
 
-Commands behind it: `bxrig display modes|arrange|layout|revert|brightness|scale|rotate`. They work on Hyprland (`hyprctl`, written to `~/.config/bxrig/theme/monitors.lua`) and on Plasma (`kscreen-doctor`).
+Commands behind it: `bxrig display modes|arrange|layout|revert|brightness|scale|rotate`. They work through `hyprctl` and write `~/.config/bxrig/theme/monitors.lua`.
 
 ## Cast
 
@@ -42,4 +42,4 @@ What cannot be done, plainly:
 
 ## Not tested on real hardware
 
-Everything is tested with fake `hyprctl`, `kscreen-doctor`, `avahi-browse`, `catt` and `atvremote`. A real multi-monitor Hyprland session, dragging a screen in the window, a real Chromecast or Apple TV, and AirPlay from a real iPhone are not yet verified.
+Everything is tested with fake `hyprctl`, `avahi-browse`, `catt` and `atvremote`. A real multi-monitor Hyprland session, dragging a screen in the window, a real Chromecast or Apple TV, and AirPlay from a real iPhone are not yet verified.

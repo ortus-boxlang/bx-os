@@ -113,7 +113,6 @@ The starter Starship prompt shows your BoxLang version, like Java, in folders wi
 | btop | a generated theme file |
 | Hyprland window borders | the accent color, read by the managed `bxrig.lua` |
 | Neovim (LazyVim setup) | the matching colorscheme, applied live without a restart |
-| KDE Plasma | switches between Breeze Light and Breeze Dark |
 | GTK 3 and 4 apps | `~/.config/gtk-4.0/gtk.css` and `gtk-3.0/gtk.css` (libadwaita colors; adw-gtk3 for GTK 3), plus the dark or light preference through gsettings |
 | Qt apps | qt6ct and qt5ct color schemes (set the style to qt6ct in your environment) |
 | tmux, fzf | `theme/tmux.conf` and `theme/fzf.sh`, with a one-line hint to source them |

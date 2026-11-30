@@ -49,7 +49,7 @@ Settings that only touch your own config (a theme, the bar, the font) act at onc
 
 **Install and remove**: [`install`](#bxrig-install), [`remove`](#bxrig-remove), [`pkg`](#bxrig-pkg), [`catalog`](#bxrig-catalog), [`plan`](#bxrig-plan), [`install-plan`](#bxrig-install-plan), [`optional-plan`](#bxrig-optional-plan), [`profile-plan`](#bxrig-profile-plan), [`profile-install-plan`](#bxrig-profile-install-plan), [`profile-install`](#bxrig-profile-install), [`optional-install`](#bxrig-optional-install), [`profile-list`](#bxrig-profile-list), [`optional-list`](#bxrig-optional-list), [`desktop-list`](#bxrig-desktop-list), [`tui-list`](#bxrig-tui-list), [`web-list`](#bxrig-web-list), [`package-status`](#bxrig-package-status), [`package-source`](#bxrig-package-source), [`dev-plan`](#bxrig-dev-plan), [`prerequisites`](#bxrig-prerequisites), [`apps-doctor`](#bxrig-apps-doctor), [`web`](#bxrig-web), [`toolchain`](#bxrig-toolchain)
 
-**Desktop setup**: [`setup`](#bxrig-setup), [`session`](#bxrig-session), [`tiling`](#bxrig-tiling), [`plasma`](#bxrig-plasma), [`keys`](#bxrig-keys), [`runner`](#bxrig-runner), [`launcher`](#bxrig-launcher), [`default`](#bxrig-default), [`layout`](#bxrig-layout), [`assets`](#bxrig-assets), [`launchers`](#bxrig-launchers), [`config`](#bxrig-config)
+**Desktop setup**: [`setup`](#bxrig-setup), [`session`](#bxrig-session), [`keys`](#bxrig-keys), [`runner`](#bxrig-runner), [`launcher`](#bxrig-launcher), [`default`](#bxrig-default), [`layout`](#bxrig-layout), [`assets`](#bxrig-assets), [`launchers`](#bxrig-launchers), [`config`](#bxrig-config)
 
 **Look and feel**: [`theme`](#bxrig-theme), [`appearance`](#bxrig-appearance), [`screensaver`](#bxrig-screensaver), [`hotcorners`](#bxrig-hotcorners), [`display`](#bxrig-display), [`cast`](#bxrig-cast), [`power`](#bxrig-power), [`time`](#bxrig-time), [`weather`](#bxrig-weather), [`ports`](#bxrig-ports), [`calendar`](#bxrig-calendar), [`remind`](#bxrig-remind), [`accessibility`](#bxrig-accessibility), [`toggle`](#bxrig-toggle), [`nightshift`](#bxrig-nightshift), [`notify`](#bxrig-notify)
 
@@ -57,7 +57,7 @@ Settings that only touch your own config (a theme, the bar, the font) act at onc
 
 **Develop**: [`boxlang`](#bxrig-boxlang), [`editor`](#bxrig-editor), [`db`](#bxrig-db), [`containers`](#bxrig-containers), [`vm`](#bxrig-vm), [`android`](#bxrig-android), [`boxy`](#bxrig-boxy), [`ai`](#bxrig-ai), [`mcp`](#bxrig-mcp), [`skills`](#bxrig-skills)
 
-**Everyday tools**: [`screenshot`](#bxrig-screenshot), [`qr`](#bxrig-qr), [`share`](#bxrig-share), [`record`](#bxrig-record), [`media`](#bxrig-media), [`browser`](#bxrig-browser), [`files`](#bxrig-files), [`webcam`](#bxrig-webcam), [`clipboard`](#bxrig-clipboard), [`emoji`](#bxrig-emoji), [`forcequit`](#bxrig-forcequit), [`window`](#bxrig-window), [`overview`](#bxrig-overview), [`quicklook`](#bxrig-quicklook), [`dolphin`](#bxrig-dolphin), [`dictation`](#bxrig-dictation), [`strata`](#bxrig-strata), [`gpu`](#bxrig-gpu), [`input`](#bxrig-input), [`audio`](#bxrig-audio), [`bluetooth`](#bxrig-bluetooth), [`wifi`](#bxrig-wifi), [`airplay`](#bxrig-airplay)
+**Everyday tools**: [`screenshot`](#bxrig-screenshot), [`qr`](#bxrig-qr), [`share`](#bxrig-share), [`record`](#bxrig-record), [`media`](#bxrig-media), [`browser`](#bxrig-browser), [`files`](#bxrig-files), [`webcam`](#bxrig-webcam), [`clipboard`](#bxrig-clipboard), [`emoji`](#bxrig-emoji), [`forcequit`](#bxrig-forcequit), [`window`](#bxrig-window), [`overview`](#bxrig-overview), [`quicklook`](#bxrig-quicklook), [`dictation`](#bxrig-dictation), [`strata`](#bxrig-strata), [`gpu`](#bxrig-gpu), [`input`](#bxrig-input), [`audio`](#bxrig-audio), [`bluetooth`](#bxrig-bluetooth), [`wifi`](#bxrig-wifi), [`airplay`](#bxrig-airplay)
 
 ## Start here
 
@@ -286,7 +286,7 @@ bxrig menu file --yes
 bxrig menu level "Trigger > Capture" --json
 ```
 
-> Bind it to a key; the first entry, Search, lists every entry as one flat list. `menu open ROUTE` opens one submenu (system, capture, toggle, hardware, agent, shortcuts, trigger > capture); `menu open` lists the routes. A tick marks the current value (bar position, dock, window look, theme mode, power profile). Entries that do not apply here are hidden (laptop, touchpad, touchscreen, webcam, hybrid GPU, Hyprland, Plasma, installed apps); Install hides apps you have. Your own ~/.config/bxrig/menu.json adds entries (a program or a bxrig command under a submenu id), hides and renames entries by id: `menu ids` lists the ids, `menu file --yes` writes an example, `menu file` checks yours. level lists the entries at one level (the top level, or the submenu at PATH) with a glyph and colour role for each: the data the Noctalia menu panel draws.
+> Bind it to a key; the first entry, Search, lists every entry as one flat list. `menu open ROUTE` opens one submenu (system, capture, toggle, hardware, agent, shortcuts, trigger > capture); `menu open` lists the routes. A tick marks the current value (bar position, dock, window look, theme mode, power profile). Entries that do not apply here are hidden (laptop, touchpad, touchscreen, webcam, hybrid GPU, Hyprland, installed apps); Install hides apps you have. Your own ~/.config/bxrig/menu.json adds entries (a program or a bxrig command under a submenu id), hides and renames entries by id: `menu ids` lists the ids, `menu file --yes` writes an example, `menu file` checks yours. level lists the entries at one level (the top level, or the submenu at PATH) with a glyph and colour role for each: the data the Noctalia menu panel draws.
 
 ### `bxrig apps` {#bxrig-apps}
 
@@ -322,7 +322,7 @@ Apps from the catalog, any package from the repositories or the AUR, and the rev
 Install catalog apps by id (or a whole group or profile).
 
 ```text
-bxrig install [NAME] [--optional] [--shell=hyprland|plasma|all] [--json] [--yes] [--dry-run]
+bxrig install [NAME] [--optional] [--json] [--yes] [--dry-run]
 ```
 
 Changes the system: needs `--yes`. Without it you get the plan (exit 2); `--dry-run` shows it and exits 0.
@@ -388,12 +388,12 @@ bxrig catalog show lazygit
 Show what installing would do, without doing it.
 
 ```text
-bxrig plan [NAME] [--optional] [--shell=hyprland|plasma|all] [--json]
+bxrig plan [NAME] [--optional] [--json]
 ```
 
 ```bash
 bxrig plan
-bxrig plan --shell=hyprland --json
+bxrig plan --json
 ```
 
 ### `bxrig install-plan` {#bxrig-install-plan}
@@ -401,7 +401,7 @@ bxrig plan --shell=hyprland --json
 The install plan for the selection (same as plan).
 
 ```text
-bxrig install-plan [NAME] [--optional] [--shell=hyprland|plasma|all] [--json]
+bxrig install-plan [NAME] [--optional] [--json]
 ```
 
 ### `bxrig optional-plan` {#bxrig-optional-plan}
@@ -409,7 +409,7 @@ bxrig install-plan [NAME] [--optional] [--shell=hyprland|plasma|all] [--json]
 The plan for the optional apps.
 
 ```text
-bxrig optional-plan [--shell=hyprland|plasma|all] [--json]
+bxrig optional-plan [--json]
 ```
 
 ### `bxrig profile-plan` {#bxrig-profile-plan}
@@ -417,7 +417,7 @@ bxrig optional-plan [--shell=hyprland|plasma|all] [--json]
 The plan for one profile.
 
 ```text
-bxrig profile-plan NAME [--optional] [--shell=hyprland|plasma|all] [--json]
+bxrig profile-plan NAME [--optional] [--json]
 ```
 
 ```bash
@@ -429,7 +429,7 @@ bxrig profile-plan jvm
 The install steps for one profile.
 
 ```text
-bxrig profile-install-plan NAME [--optional] [--shell=hyprland|plasma|all] [--json]
+bxrig profile-install-plan NAME [--optional] [--json]
 ```
 
 ### `bxrig profile-install` {#bxrig-profile-install}
@@ -437,7 +437,7 @@ bxrig profile-install-plan NAME [--optional] [--shell=hyprland|plasma|all] [--js
 Install a profile (jvm, containers, terminal, editors, ...).
 
 ```text
-bxrig profile-install NAME [--optional] [--shell=hyprland|plasma|all] [--json] [--yes] [--dry-run]
+bxrig profile-install NAME [--optional] [--json] [--yes] [--dry-run]
 ```
 
 Changes the system: needs `--yes`. Without it you get the plan (exit 2); `--dry-run` shows it and exits 0.
@@ -451,7 +451,7 @@ bxrig profile-install terminal --yes
 Install the optional apps of the catalog.
 
 ```text
-bxrig optional-install [--shell=hyprland|plasma|all] [--json] [--yes] [--dry-run]
+bxrig optional-install [--json] [--yes] [--dry-run]
 ```
 
 Changes the system: needs `--yes`. Without it you get the plan (exit 2); `--dry-run` shows it and exits 0.
@@ -576,14 +576,14 @@ bxrig toolchain node --yes
 
 ## Desktop setup
 
-Hyprland with Noctalia, or KDE Plasma beside it: the session, the keys, the defaults.
+The BxRig shell: the session, the keys, the defaults.
 
 ### `bxrig setup` {#bxrig-setup}
 
-Set up a desktop: Hyprland with Noctalia, Plasma with HyprKwin tiling, terminals, keyboards, status.
+Set up the BxRig shell (Hyprland with Noctalia), terminals, keyboards, status.
 
 ```text
-bxrig setup plasma [--keys | --undo-keys] | hyprland [--terminal=ghostty|kitty|alacritty|foot|konsole] [--layout=dwindle|master|columns|scrolling|monocle|floating] [--workspaces=N] [--natural-scroll] [--layouts=us-intl,es] [--theme=dark|light|auto] [--wallpaper=box|grid|aurora|minimal] | terminal [--default=ghostty] [--also=a,b] | shell [--shell=zsh|fish|bash] | keyboard [--layouts=us-intl,es] | xremap [--build=hypr|kde] | undo plasma|hyprland|xremap | status [--yes] [--dry-run] [--json]
+bxrig setup hyprland [--terminal=ghostty|kitty|alacritty|foot|konsole] [--layout=dwindle|master|columns|scrolling|monocle|floating] [--workspaces=N] [--natural-scroll] [--layouts=us-intl,es] [--theme=dark|light|auto] [--wallpaper=box|grid|aurora|minimal] | terminal [--default=ghostty] [--also=a,b] | shell [--shell=zsh|fish|bash] | xremap | undo hyprland|xremap | status [--yes] [--dry-run] [--json]
 bxrig setup boot [status] | setup undo boot [--yes] [--dry-run] [--json]
 ```
 
@@ -597,10 +597,10 @@ bxrig setup boot --yes
 
 ### `bxrig session` {#bxrig-session}
 
-Which desktop SDDM starts: Hyprland or Plasma.
+Which session SDDM starts: BxRig.
 
 ```text
-bxrig session show | set hyprland|plasma [--yes] [--dry-run] [--json]
+bxrig session show | set bxrig [--yes] [--dry-run] [--json]
 ```
 
 Changes the system: needs `--yes`. Without it you get the plan (exit 2); `--dry-run` shows it and exits 0.
@@ -609,43 +609,12 @@ Changes the system: needs `--yes`. Without it you get the plan (exit 2); `--dry-
 bxrig session show
 ```
 
-### `bxrig tiling` {#bxrig-tiling}
-
-Tiling inside Plasma (HyprKwin): on, off, status, layouts.
-
-```text
-bxrig tiling on|off|status | layout [dwindle|master|monocle|scrolling|stage] [--json]
-```
-
-```bash
-bxrig tiling on
-bxrig tiling layout dwindle
-```
-
-### `bxrig plasma` {#bxrig-plasma}
-
-Plasma extras: panel layouts (apply, undo, status) and the islands preset.
-
-```text
-bxrig plasma panels apply [--agenda] [--without-weather] [--desktops=N] [--preset=NAME] [--yes] [--dry-run]
-bxrig plasma panels undo [--yes]
-bxrig plasma panels status [--json]
-bxrig plasma desktops N [--yes]
-```
-
-Changes the system: needs `--yes`. Without it you get the plan (exit 2); `--dry-run` shows it and exits 0.
-
-```bash
-bxrig plasma panels apply --preset=islands --yes
-bxrig plasma desktops 4 --yes
-```
-
 ### `bxrig keys` {#bxrig-keys}
 
-The shortcut table: show, search, run, rebind, check conflicts, apply to Hyprland and Plasma, Traditional or Mac style.
+The shortcut table: show, search, run, rebind, check conflicts, apply to the BxRig shell, Traditional or Mac style.
 
 ```text
-bxrig keys show | search TEXT | run ID | style [traditional|mac] [--keyboard=pc|apple] [--swap=on|off] [--yes] | mac [on|off|status] [--yes] | set ID KEYS [--yes] [--force] | reset ID [--yes] | conflicts | sheet | render xremap|hyprland|plasma | check | apply [--yes] [--dry-run] [--force] [--json]
+bxrig keys show | search TEXT | run ID | style [traditional|mac] [--keyboard=pc|apple] [--swap=on|off] [--yes] | mac [on|off|status] [--yes] | set ID KEYS [--yes] [--force] | reset ID [--yes] | conflicts | sheet | render xremap|hyprland | check | apply [--yes] [--dry-run] [--force] [--json]
 ```
 
 Changes the system: needs `--yes`. Without it you get the plan (exit 2); `--dry-run` shows it and exits 0.
@@ -808,7 +777,7 @@ bxrig theme mode auto
 bxrig theme vscode --yes
 ```
 
-> A theme colours the bar, terminals, btop, Neovim, GTK and Qt apps, tmux, fzf, launchers and (on Plasma) the colour scheme. VS Code is opt-in.
+> A theme colours the bar, terminals, btop, Neovim, GTK and Qt apps, tmux, fzf, launchers and more. VS Code is opt-in.
 
 ### `bxrig appearance` {#bxrig-appearance}
 
@@ -889,7 +858,7 @@ bxrig screensaver logo text ACME --yes
 bxrig screensaver off --yes
 ```
 
-> Effects: sweep, laptop, rain, clock, stars, logo; they take turns, a minute each. Defaults: the screensaver after 150 s idle, the lock after 300 s (0 for never), both counted from the start of idle. On Hyprland, Noctalia runs them as idle behaviors (bxrig screensaver start, with stop as the resume command). On Plasma, a user service runs swayidle with the same two commands (start --idle does nothing while Plasma's power manager says something holds the screen awake), a KWin script puts one full-screen window on each screen, and lock= sets Plasma's own lock timeout (whole minutes, rounded up). start opens a full-screen terminal per monitor; preview runs it in this terminal. Any key, click, scroll or mouse move closes it. Settings: ~/.config/bxrig/screensaver.json.
+> Effects: sweep, laptop, rain, clock, stars, logo; they take turns, a minute each. Defaults: the screensaver after 150 s idle, the lock after 300 s (0 for never), both counted from the start of idle. On Hyprland, Noctalia runs them as idle behaviors (bxrig screensaver start, with stop as the resume command). start opens a full-screen terminal per monitor; preview runs it in this terminal. Any key, click, scroll or mouse move closes it. Settings: ~/.config/bxrig/screensaver.json.
 
 ### `bxrig hotcorners` {#bxrig-hotcorners}
 
@@ -908,7 +877,7 @@ bxrig hotcorners set top-left=overview bottom-right=lock --yes
 bxrig hotcorners off --yes
 ```
 
-> CORNER is top-left, top-right, bottom-left or bottom-right. Hyprland uses Noctalia's hot corners; Plasma uses KWin screen edges (notifications, agents and themes have no Plasma edge action).
+> CORNER is top-left, top-right, bottom-left or bottom-right. Hyprland uses Noctalia's hot corners.
 
 ### `bxrig display` {#bxrig-display}
 
@@ -940,7 +909,7 @@ bxrig display arrange DP-2 right-of eDP-1
 bxrig display revert
 ```
 
-> On Hyprland it writes theme/monitors.lua and reloads; on Plasma it uses kscreen-doctor. `arrange` works out the position from the sizes (pixels divided by the scale, turned for 90 and 270 degrees); `layout` is laptop only, laptop plus monitors, the laptop mirrored, or monitors only; `revert` goes back to what was saved before the last change (again: forward). `brightness` without an argument reads the laptop panel level. The panel is `bxrig/display` (Quick settings tile Display, `Super+Ctrl+D`).
+> On Hyprland it writes theme/monitors.lua and reloads. `arrange` works out the position from the sizes (pixels divided by the scale, turned for 90 and 270 degrees); `layout` is laptop only, laptop plus monitors, the laptop mirrored, or monitors only; `revert` goes back to what was saved before the last change (again: forward). `brightness` without an argument reads the laptop panel level. The panel is `bxrig/display` (Quick settings tile Display, `Super+Ctrl+D`).
 
 ### `bxrig cast` {#bxrig-cast}
 
@@ -1141,7 +1110,7 @@ bxrig accessibility reduce-motion on
 bxrig accessibility contrast dark
 ```
 
-> zoom on makes the zoom keys work: Option+Cmd+8 toggles, Option+Cmd+= zooms in, Option+Cmd+- zooms out (Option is Alt, Cmd is Super). While zoom is off the keys only say how to turn it on. Hyprland zooms around the pointer (cursor:zoom_factor); Plasma uses KWin's Zoom effect. reduce-motion turns off window, bar and app animations. contrast picks bxrig-contrast-dark, bxrig-contrast-light or bxrig-colorblind (every text colour at least 7:1, WCAG AAA); off goes back to your theme. Settings act at once; --dry-run shows the commands.
+> zoom on makes the zoom keys work: Option+Cmd+8 toggles, Option+Cmd+= zooms in, Option+Cmd+- zooms out (Option is Alt, Cmd is Super). While zoom is off the keys only say how to turn it on. Hyprland zooms around the pointer (cursor:zoom_factor). reduce-motion turns off window, bar and app animations. contrast picks bxrig-contrast-dark, bxrig-contrast-light or bxrig-colorblind (every text colour at least 7:1, WCAG AAA); off goes back to your theme. Settings act at once; --dry-run shows the commands.
 
 ### `bxrig toggle` {#bxrig-toggle}
 
@@ -1216,7 +1185,7 @@ bxrig system firmware
 bxrig system speedtest disk
 ```
 
-> updates only reads: repository and AUR counts and the package list, and whether a restart is needed (exit 4 without checkupdates from pacman-contrib). update takes a snapshot first, then updates the repository (--repo), the AUR (--aur, exit 4 without yay or paru) or both (--all, the default). lock and suspend act at once; logout, reboot and shutdown need --yes (the menu asks first). restart shell stops and starts Noctalia (or restarts Plasma's plasmashell service); audio restarts PipeWire and WirePlumber; wifi and bluetooth unblock the radio and turn it on. password runs passwd on your terminal. firmware asks fwupd (LVFS: BIOS/UEFI, SSDs, docks) for updates; update installs them on your terminal. speedtest network runs speedtest-cli; disk writes and reads 1 GiB in ~/.cache with direct I/O; dns is dns bench; last shows the last result of each test (only the latest is kept, in ~/.local/state/bxrig/speedtest-last.json).
+> updates only reads: repository and AUR counts and the package list, and whether a restart is needed (exit 4 without checkupdates from pacman-contrib). update takes a snapshot first, then updates the repository (--repo), the AUR (--aur, exit 4 without yay or paru) or both (--all, the default). lock and suspend act at once; logout, reboot and shutdown need --yes (the menu asks first). restart shell stops and starts Noctalia; audio restarts PipeWire and WirePlumber; wifi and bluetooth unblock the radio and turn it on. password runs passwd on your terminal. firmware asks fwupd (LVFS: BIOS/UEFI, SSDs, docks) for updates; update installs them on your terminal. speedtest network runs speedtest-cli; disk writes and reads 1 GiB in ~/.cache with direct I/O; dns is dns bench; last shows the last result of each test (only the latest is kept, in ~/.local/state/bxrig/speedtest-last.json).
 
 ### `bxrig security` {#bxrig-security}
 
@@ -1932,7 +1901,7 @@ bxrig share clipboard
 bxrig share receive
 ```
 
-> Sending uses LocalSend's command line, localsend-cli (LocalSend 1.18 and later): without --to it lists the devices it finds and you pick one, on your terminal (the menu opens one). Without a path a file chooser asks (kdialog on Plasma, else zenity). clipboard sends what you copied as a text file. receive opens the LocalSend app. Exit 4 when localsend-cli or LocalSend is missing.
+> Sending uses LocalSend's command line, localsend-cli (LocalSend 1.18 and later): without --to it lists the devices it finds and you pick one, on your terminal (the menu opens one). Without a path a file chooser asks (kdialog when installed, else zenity). clipboard sends what you copied as a text file. receive opens the LocalSend app. Exit 4 when localsend-cli or LocalSend is missing.
 
 ### `bxrig record` {#bxrig-record}
 
@@ -1950,7 +1919,7 @@ bxrig record toggle --webcam
 bxrig record start --webcam=top-left --webcam-size=small --audio=mic
 ```
 
-> --audio=desktop adds what the speakers play, --audio=mic the default microphone (both through pactl). Desktop and microphone together are not offered: wf-recorder takes one audio source. Exit 2 for another audio value. --webcam puts your webcam in a corner while it records (bottom-right unless you name another), so it is in the video; it ends with the recording. Hyprland pins it (the BxRig module's rules); on Plasma it is a small window you can drag.
+> --audio=desktop adds what the speakers play, --audio=mic the default microphone (both through pactl). Desktop and microphone together are not offered: wf-recorder takes one audio source. Exit 2 for another audio value. --webcam puts your webcam in a corner while it records (bottom-right unless you name another), so it is in the video; it ends with the recording. Hyprland pins it (the BxRig module's rules).
 
 ### `bxrig media` {#bxrig-media}
 
@@ -2080,7 +2049,7 @@ bxrig forcequit quit slack --yes
 bxrig forcequit --pick
 ```
 
-> `forcequit` opens the Force Quit window (Super+Alt+Escape, the Noctalia panel `bxrig/forcequit`): the open apps, one per window class, with their memory, and Force Quit for the selected one. It asks the app to close (SIGTERM) and kills it (SIGKILL) if it is still there after 3 seconds. An app with a process in uninterruptible sleep, stopped or defunct shows as stuck: Hyprland does not tell the window ping, so a window that does not answer is not detected from the compositor. The list needs Hyprland; on Plasma, and for a window that is not in the list, `--pick` turns the pointer into a crosshair and you click the window (Hyprland `hyprctl kill`, Plasma KWin killWindow). `quit` without `--yes` shows the plan.
+> `forcequit` opens the Force Quit window (Super+Alt+Escape, the Noctalia panel `bxrig/forcequit`): the open apps, one per window class, with their memory, and Force Quit for the selected one. It asks the app to close (SIGTERM) and kills it (SIGKILL) if it is still there after 3 seconds. An app with a process in uninterruptible sleep, stopped or defunct shows as stuck: Hyprland does not tell the window ping, so a window that does not answer is not detected from the compositor. The list needs the BxRig shell; for a window that is not in the list, `--pick` turns the pointer into a crosshair and you click the window (Hyprland `hyprctl kill`). `quit` without `--yes` shows the plan.
 
 ### `bxrig window` {#bxrig-window}
 
@@ -2126,19 +2095,6 @@ bxrig quicklook [PATH] [--dry-run] [--json]
 
 ```bash
 bxrig quicklook photo.jpg
-```
-
-### `bxrig dolphin` {#bxrig-dolphin}
-
-Dolphin diagnostics: why it is slow or missing features.
-
-```text
-bxrig dolphin doctor [--fix] [--json]
-```
-
-```bash
-bxrig dolphin doctor
-bxrig dolphin doctor --fix
 ```
 
 ### `bxrig dictation` {#bxrig-dictation}

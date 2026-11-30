@@ -59,7 +59,7 @@ With Noctalia, **Edit first** opens its own inline editor on the frozen screen:
 - **Backdrop:** a gradient behind the shot with padding, rounded corners and a shadow, in presets or following your theme
 - **Finish:** Copy, Save or Done
 
-Without Noctalia the picture is taken with `grim` and `slurp`, copied with `wl-copy` and saved with `tee`; there is no editor. On Plasma, Spectacle takes the shot and copies it.
+Without Noctalia the picture is taken with `grim` and `slurp`, copied with `wl-copy` and saved with `tee`; there is no editor.
 
 ## Read from the screen
 

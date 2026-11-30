@@ -72,4 +72,4 @@ Click a dot to see the time zone nearest to it (`bxrig time near @LAT,LON`), wit
 
 - Typing in the panel's search field was not verified in the test desktop (the key presses did not reach it, and a stray dialog was holding the keyboard). The panels now ask for the keyboard on click (`keyboard_focus = "on_demand"`). The search itself is tested through the command, and the results card was seen with a preset text.
 - The Map is a stylized dot picture; a dot picks the nearest zone, not a city.
-- Not tried on a real laptop with a changing location or on Plasma.
+- Not tried on a real laptop with a changing location.

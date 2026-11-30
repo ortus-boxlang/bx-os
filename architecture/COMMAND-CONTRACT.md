@@ -222,35 +222,33 @@ Human output is the same lists, one app per line with its source.
 
 ## 13. Desktop setup (decided with the owner 2026-11-09 and 2026-11-10; all built)
 
+> **2026-11-30:** where the sections below mention KDE Plasma, HyprKwin, Yakuake, the `desktops` and `login_session` answers, the `shells` field of the catalog, `--shell`, `tiling`, `plasma panels`, `setup keyboard` or `dolphin doctor`, they describe what was **removed** (13.77). The decision log is kept as it was.
+
 Builds on sections 2 to 4 (mutation rules, exit codes, `--json`), the config service (section 6) and the `Installer` (argument arrays, `done` / `failed` / `skipped`). Hyprland with Noctalia is installed beside KDE Plasma; KDE is never removed or reconfigured except what `--keys` hands over, which is backed up first.
 
 ### 13.1 Commands
 
 ```
 bxrig setup hyprland [--yes] [--dry-run] [--json]    packages, images, starter configs, shortcut files
-bxrig setup plasma   [--yes] [--dry-run] [--json]    HyprKwin tiling on KDE Plasma
-bxrig setup plasma --keys | --undo-keys              hand Plasma's clashing keys over / back
 bxrig setup hyprland --terminal=ghostty|kitty|alacritty|foot|konsole   Super+Enter terminal (ghostty default)
 bxrig setup hyprland --layout=dwindle|master|scrolling|floating        default window layout in the starter hyprland.lua (dwindle default)
 bxrig setup hyprland --workspaces=N --natural-scroll --layouts=us-intl,es --theme=dark|light|auto --wallpaper=box|grid|aurora|minimal   starter choices (defaults: 2, off, us, dark, box); two or more keyboard layouts switch with Alt+Shift
 bxrig setup terminal [--default=ghostty] [--also=kitty,foot,...]       install terminals, starter configs with the Nerd Font
 bxrig setup shell [--shell=zsh|fish|bash]                              Starship + shell init, login shell (zsh default)
-bxrig setup xremap [--build=hypr|kde] [--yes]        Cmd-style keys: AUR package, input access, user service
-bxrig setup undo hyprland|plasma|xremap [--yes]      remove only what setup added
+bxrig setup xremap [--yes]                           Cmd-style keys: AUR package, input access, user service
+bxrig setup undo hyprland|xremap [--yes]      remove only what setup added
 bxrig setup status [--json]
-bxrig tiling on|off|status                           HyprKwin inside Plasma, no logout
-bxrig keys show | search TEXT | run ID | style [traditional|mac] | set ID KEYS | reset ID | conflicts | sheet | render xremap|hyprland|plasma | check | apply [--yes] [--dry-run] [--force]   (the full usage is in cli.json)
+bxrig keys show | search TEXT | run ID | style [traditional|mac] | set ID KEYS | reset ID | conflicts | sheet | render xremap|hyprland | check | apply [--yes] [--dry-run] [--force]   (the full usage is in cli.json)
 bxrig assets list | install [--yes] [--dry-run]
-bxrig session show | set hyprland|plasma [--yes] [--dry-run]
+bxrig session show | set bxrig [--yes] [--dry-run]
 bxrig runner list | show | doctor | launch | select JSON | set P | menu-set P | launcher-command P JSON | menu-command P JSON   the launcher abstraction (13.9)
 ```
 
 - Every target runs, re-runs and undoes on its own; a re-run changes nothing when everything is in place. No `--yes` prints the plan (exit 2); `--dry-run` exits 0. Results as `install`: `done` / `failed` / `skipped`, exits 0, 2, 4 (precondition: root, wrong OS or CPU, no sudo, no Plasma, unsupported Plasma, X11, nothing to undo, session not installed), 5 (the pacman step failed), 6 (another step failed with nothing done), 7 (a step failed after earlier ones were done; later steps are skipped), 8 (config drift or lock). Never run as root: sudo is used only for the steps shown in the plan. `--json` is always one envelope on stdout (the config service has a quiet mode for that). **A failed step says why** (2026-11-17): its `failed` entry carries `command` (the argv that failed) and `output` (the last five lines of what it printed, at most 800 characters), and the text report prints them under the `Failed:` line (`  command: ...`, `  | line`); `bxrig init` does the same for its steps. **systemd steps are skipped where systemd is not running** (no `/run/systemd/system`: a container or a chroot; `BXRIG_SYSTEMD_RUN_DIR` replaces the path in tests): the step is listed in `skipped` with the reason and the command to run on a real system, the plan carries a warning, and the run is not a failure.
-- **Exception to `--yes`:** `tiling on|off` acts at once (a reversible user setting meant to sit behind a shortcut). `status` exits 0 on, 1 off, 4 not installed.
 
-### 13.2 `setup plasma` (HyprKwin)
+### 13.2 (removed)
 
-HyprKwin (`DGBooth/HyprKwin`) is a KWin script with Hyprland-style layouts and keys. It needs Plasma 6.6 or 6.8 on Wayland (6.7 warns, older or X11 exit 4). It is fetched **pinned to a full commit** (v1.2.0, `31abb63`, same rule as PKGBUILDs) into a temp directory and installed with its own `tools/install.sh` as the normal user, which backs up every global shortcut first. Plasma's keys stay Plasma's unless `--keys` (runs `tools/hyprkwin-shortcuts.py apply`; `--undo-keys` restores). The animations effect needs one logout. `setup undo plasma` runs HyprKwin's uninstall. `tiling on|off` sets `hyprkwinEnabled` in `kwinrc` `[Plugins]` and asks KWin to reconfigure over D-Bus (`off` also unloads the script).
+`setup plasma` and HyprKwin were removed on 2026-11-30 (13.77). The number is kept so the sections after it keep theirs.
 
 ### 13.3 `setup hyprland`
 
@@ -602,14 +600,9 @@ The wizard asks the window layout once per desktop you set up: Hyprland (`layout
 - **`notify dnd on|off|toggle|status`, `notify snooze [30m|2h|90s|MINUTES|off]`, `notify clear [--history]`:** Do Not Disturb through Noctalia. Snooze turns Do Not Disturb on and starts a transient user timer (`systemd-run --user --unit=bxrig-snooze --on-active=Ns noctalia msg notification-dnd-set off`); `snooze off` stops the timer and turns it off; the default is 30 minutes. Noctalia has no command that opens its history panel, so there is none here. Shortcut `Super+Alt+N` toggles Do Not Disturb; the menu has a Notifications submenu and a Screenshot entry. Exit 0, 4 no noctalia or systemd-run or a bad duration, 6 failed.
 - Tests: `tests/capture-notify-test.sh` (fake tools), `shortcuts_test.bxs` (15 rows), `menu-test.sh`, `keys-test.sh`.
 
-### 13.27 Four workspaces and the Plasma panel layout (decided with the owner 2026-11-12)
+### 13.27 Four workspaces (decided with the owner 2026-11-12)
 
-- **Four workspaces by default:** the wizard's "Workspaces always shown" and the Hyprland starter default to 4 (was 2). On Plasma the same number is the virtual desktop count: `plasma desktops N [--yes]` writes `kwinrc [Desktops] Number=N, Rows=1` and asks KWin to reconfigure.
-- **`plasma panels apply|undo|status [--agenda] [--without-weather] [--desktops=N] [--preset=NAME] [--yes] [--dry-run] [--json]`:** replaces your Plasma panels with the BxRig layout through Plasma's scripting (`qdbus6 org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript`). Top panel, status only, left to right: Application Launcher (`org.kde.plasma.kickoff`), Virtual Desktop Pager (`org.kde.plasma.pager`), Active Window Title (`org.kde.windowtitle`), flexible spacer, Digital Clock (`org.kde.plasma.digitalclock`; with `--agenda` Event Calendar `org.kde.plasma.eventcalendar`), flexible spacer, Weather Report (`org.kde.plasma.weather`, off with `--without-weather`), Media Controller (`org.kde.plasma.mediacontroller`), KVitals (`org.kde.plasma.kvitals`), System Tray (`org.kde.plasma.systemtray`, notifications are inside it) and Panel Colorizer (`luisbocanegra.panel.colorizer`). Panel Colorizer's islands are switched on (`islandsEnabled`, `islandSeparatorWidget`) and its islands separator sits between Launcher + Pager, Window, Clock, Media + KVitals and Tray; the built-in preset (default Rounded Widgets) is applied with the Colorizer D-Bus signal `luisbocanegra.panel.colorizer.all.preset`. Bottom panel: a dock with the icons-only Task Manager (`org.kde.plasma.icontasks`). Plugin ids come from each widget's `metadata.json`.
-- **Backup and undo:** the first `apply` copies `plasma-org.kde.plasma.desktop-appletsrc` to `~/.config/bxrig/plasma-panels/backup/` and keeps that first copy; `undo --yes` puts it back (log out and in). Without a running Plasma session (for example from Hyprland) the script is saved and a one-time autostart entry applies it at the next Plasma login and is removed once applied. Exit 0, 2 plan without `--yes`, 4 precondition, 6 Plasma refused the script.
-- **Wizard (Plasma or Both):** `plasma_panels` (`bxrig` default, or `keep`), `plasma_weather` (default on), `plasma_agenda` (default off). The plan installs the widget apps (Plasma-only catalog entries `panel-colorizer`, `panel-colorizer-islands`, `window-title`, `kvitals`, `kdeplasma-addons`, `event-calendar`) and runs the optional step `plasma panels apply --desktops=<workspaces>` (or `plasma desktops N` when you keep your panels). `kvitals` is only packaged as a git build.
-- **Not verified on a real Plasma session:** the Panel property names (`location`, `height`, `lengthMode`), Panel Colorizer's config group and keys beyond what its `main.xml` declares, and that applying the preset by D-Bus reaches the new instance. The layout is reversible through the backup.
-- Tests: `tests/plasma-panels-test.sh` (fake qdbus6, kwriteconfig6, dbus-send), `init_plan_test.bxs`, `wizard_app_test.bxs`.
+- **Four workspaces by default:** the wizard's "Workspaces always shown" and the Hyprland starter default to 4 (was 2). The Plasma panel layout this section once described was removed on 2026-11-30 (13.77).
 
 ### 13.28 Web app bundles, databases, BoxLang ecosystem (decided with the owner 2026-11-13)
 
@@ -1312,3 +1305,14 @@ The Quick settings popover of the bar (plugin `bxrig/quick`) is a grid of round 
 - **Panel:** 4 columns, the pickers (top bar layout, app grid) under the tiles, Themes, Wallpaper and Control Center as icon buttons at the bottom. A click flips a tile. The pencil opens edit mode: reorder, hide, add from the list, a form for your own command, and a settings button that opens the page that owns the setting (`open`). Noctalia's panel UI has no right click or long press on a tile (its column ignores `onRightClick`; checked on v5.6).
 - Exit: 0 done, 2 bad usage or a plan without `--yes`, 4 unknown tile or it does not apply here, 6 a command failed.
 - Tests: `tests/quick_test.bxs` (fake runner), `tests/plugin_quick_test.bxs`.
+
+### 13.77 The BxRig shell: Plasma removed (decided with the owner 2026-11-30)
+
+BxRig is its own shell, built on Hyprland and Noctalia (credited as "Built on Hyprland and Noctalia" in the About page and the docs). KDE Plasma support is removed, not hidden, because nothing was shipped yet (no backward compatibility).
+
+- **Removed:** `setup plasma`, `setup undo plasma`, `setup keyboard`, `tiling`, `plasma panels|desktops`, `dolphin doctor`, `keys render plasma`, the Plasma branches of `display`, `forcequit`, `overview`, `nightshift`, `hotcorners`, `screensaver` (and its KWin script and swayidle service), `screenshot` (Spectacle), `theme` (the Plasma colour scheme), `accessibility`, `ai shell` (Yakuake), `appearance` and `appearance icons`. The `shells` field of the catalog, the `--shell` option of the install commands and the `wrong_shell` skip reason are gone; the Plasma-only catalog apps (`spectacle`, `panel-colorizer`, `panel-colorizer-islands`, `window-title`, `kvitals`, `event-calendar`, `kdeplasma-addons`, `yakuake`) too.
+- **Wizard:** the question `desktops` and everything behind it (`login_session`, `plasma_layout`, `plasma_panels`, `plasma_weather`, `plasma_agenda`) are gone. The questions that were shown for Hyprland only are always shown. `InitPlan.plan( answers, current )` always plans `setup hyprland`, `icons`, `xremap` and `session set bxrig`.
+- **Login session:** `setup hyprland` adds the step `session-file` (after `starter`, before `keys`): one `sudo` command that writes `/usr/share/wayland-sessions/bxrig.desktop` (`Name=BxRig`, `Exec=uwsm start -e -D Hyprland hyprland.desktop`, `DesktopNames=Hyprland`; `BXRIG_SESSION_INSTALL_DIR` moves it for tests). `session set bxrig` preselects it at the SDDM login screen (the only target; it exits 4 while `bxrig.desktop` is not installed).
+- **xremap:** one build, `xremap-hypr-bin` (no `--build`).
+- **Kept:** KDE apps that run anywhere (Dolphin, Gwenview, Okular, Konsole), KDE Connect, the KDE Linux desktop images of `vm`, and KWallet as a choice of `secrets setup --keyring=kwallet` (GNOME Keyring is the default).
+- **Tests:** the Plasma and Yakuake tests are deleted; `session-test.sh`, `hyprland-setup-test.sh`, `setup_plan_test.bxs`, `init_plan_test.bxs` and the wizard tests cover the new shape.

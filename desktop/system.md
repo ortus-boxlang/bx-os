@@ -21,7 +21,6 @@ What each command family changes on your machine.
 ```mermaid
 flowchart LR
   A["bxrig display"] --> B["monitors.lua on Hyprland"]
-  A --> C["kscreen-doctor on Plasma"]
   D["bxrig power"] --> E["profiles, lid, charge limit"]
   F["bxrig time"] --> G["zone, NTP, auto zone"]
 ```
@@ -42,7 +41,7 @@ bxrig display apply                   # push what is saved again
 
 The starter `hyprland.lua` that `bxrig setup hyprland` writes gives each connected screen a first scale from its resolution, so a high-density laptop panel does not start too big: it aims at the room of a 1200 pixel high screen (2880x1800 gets 1.5, 3840x2160 gets 2, 1920x1080 stays at 1) and only uses a scale that divides the resolution evenly; otherwise it leaves Hyprland's own `auto`. The file is yours after that. On a machine that already has a `hyprland.lua`, set it yourself: `bxrig display scale eDP-1 1.5 --yes` (`bxrig display list` shows the names).
 
-On Hyprland the settings are one generated file, `~/.config/bxrig/theme/monitors.lua`, loaded after your own `hyprland.lua`, and Hyprland reloads. On Plasma they go through `kscreen-doctor`.
+On Hyprland the settings are one generated file, `~/.config/bxrig/theme/monitors.lua`, loaded after your own `hyprland.lua`, and Hyprland reloads.
 
 ## Laptop power
 
@@ -93,7 +92,7 @@ bxrig toggle stay-awake                # keep the screen from idling (Noctalia)
 ## When something is stuck
 
 ```bash
-bxrig system restart shell        # Noctalia (or Plasma's shell)
+bxrig system restart shell        # Noctalia
 bxrig system restart audio        # PipeWire and WirePlumber
 bxrig system restart wifi         # unblock the radio, Wi-Fi on, rescan
 bxrig system restart bluetooth    # unblock the radio, adapter on
