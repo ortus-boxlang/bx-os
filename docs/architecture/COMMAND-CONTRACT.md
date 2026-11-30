@@ -1274,7 +1274,10 @@ The Clock panel (plugin `bxrig/clock`) shows weather per zone, a Format page, a 
 - `weather place [PLACE|auto] [--yes]` shows, sets by name, or with `auto` guesses from the IP address (`https://ipwho.is/`, no key, 1,000 requests a day per address; the plan without `--yes` makes no request). `weather units [auto|c|f] [--yes]`, `weather search PLACE` (the matches, for pickers), `weather world` (your place and each followed zone with its weather and coordinates).
 - `time in PLACE`: `{ place, time, date, relative_day, abbrev, offset, weather }`. `time world add|set|remove` accept places as well as zones (a place is looked up, saved with its coordinates under `places` in `worldclock.json`); `time zone PLACE` does the same for the machine. `time bar weather off|icon|temp|both` is the Clock plugin's `weather` setting (rendered into `config.toml`, state `bar.clock_weather` in `appearance.json`).
 - Exit: 0 done, 2 bad usage or a plan without `--yes`, 4 no such place or none set, 6 the service could not be reached.
-- Not decided here (later): translating text on request, and a wizard step that asks to find your place.
+- `time near @LAT,LON` (the zone of `zone1970.tab` nearest to a point; the `@` keeps a minus sign from looking like an option): `{ zone, city, note, distance_km, time, date, abbrev }`; the Map page uses it for a click.
+- **Wizard:** the Look page asks `weather` (confirm), `weather_place` (text, empty means guess from the IP address) and `weather_bar` (both, icon, temp, off); `InitPlan` adds `weather-place` (`weather place PLACE|auto --yes`) and, on Hyprland, `weather-bar` (`time bar weather X --yes`), both optional steps.
+- The Dense bar layout leaves out Noctalia's own weather widget when `time bar weather` is not `off`.
+- Not decided here (later): translating text on request.
 - Tests: `tests/weather-test.sh` (fake curl, timedatectl, sudo), `tests/plugin_clock_test.bxs`. **Not tested on real hardware:** typing in the panel's search field (the key presses did not reach the popup in the test desktop), Plasma, travel.
 
 ### 13.74 `display` (layouts, brightness) and `cast` (decided with the owner 2026-11-29)
