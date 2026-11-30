@@ -4,6 +4,7 @@
  *   weather [in] PLACE [--json]            now, feels like, today's high and low, wind. `weather in Mexico City`, `weather en Tokio`. No place: yours
  *   weather place [PLACE|auto] [--yes]     show your place; set it by name; `auto` guesses it from your IP address (the location service sees the address)
  *   weather units [auto|c|f] [--yes]       Celsius or Fahrenheit (auto follows the country of your locale: Fahrenheit for US, LR, MM, BS, BZ, KY, PW)
+ *   weather search PLACE [--json]          the places that match (a picker uses it)
  *   weather world [--json]                 your place and every zone of the world clock with its weather (what the Clock panel shows)
  *
  * The weather comes from Open-Meteo (no key; only the coordinates are sent). The place search takes the name in any language and answers in the language of
@@ -309,11 +310,29 @@ class Weather {
 			var p = zonePlace( z, isStruct( wc.places ) ? wc.places : {} );
 			if ( !structCount( p ) ) { out.zones.append( { tz: z, name: replace( listLast( z, "/" ), "_", " ", "all" ), weather: {} } ); continue; }
 			var w = forPlace( p );
-			out.zones.append( { tz: z, name: p.name, weather: w.ok ? w.weather : {}, stale: w.stale } );
+			out.zones.append( { tz: z, name: p.name, latitude: p.latitude, longitude: p.longitude, weather: w.ok ? w.weather : {}, stale: w.stale } );
 			if ( w.ok ) lines.append( line( p, w.weather, w.stale ) );
 		}
 		if ( !lines.len() ) lines.append( "no weather yet: set your place with bxrig weather place Madrid --yes" );
 		return variables.out.say( "ok", out, arguments.asJson, lines );
+	}
+
+	/**
+	 * `weather search PLACE`: the places that match, for a picker (the Clock panel's zone search).
+	 *
+	 * @param args The words.
+	 * @param asJson Whether to answer as JSON.
+	 *
+	 * @return The exit code.
+	 */
+	function searchCmd( args, asJson ) {
+		var text = placeText( arguments.args );
+		if ( !len( text ) ) return variables.out.fail( "usage", "Usage: bxrig weather search PLACE", arguments.asJson );
+		var s = variables.places.search( text, 8 );
+		if ( !s.ok ) return variables.out.fail( "precondition", s.error, arguments.asJson );
+		var lines = [];
+		for ( var p in s.places ) lines.append( variables.places.label( p ) & ( len( p.admin1 ) ? " (" & p.admin1 & ")" : "" ) & "  " & p.timezone );
+		return variables.out.say( "ok", { places: s.places }, arguments.asJson, lines );
 	}
 
 	/**
@@ -333,6 +352,7 @@ class Weather {
 		if ( verb == "place" ) return placeCmd( rest, arguments.yes, arguments.dry, arguments.asJson );
 		if ( verb == "units" ) return unitsCmd( rest, arguments.yes, arguments.dry, arguments.asJson );
 		if ( verb == "world" ) return worldCmd( arguments.asJson );
+		if ( verb == "search" ) return searchCmd( rest, arguments.asJson );
 		return showCmd( arguments.words, arguments.asJson );
 	}
 }

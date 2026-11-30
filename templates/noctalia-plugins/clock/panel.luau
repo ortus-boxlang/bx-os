@@ -18,6 +18,112 @@ local framework = require("./framework.luau")
 
 local REFRESH_MS = 30000
 
+-- ---- weather, format, this computer, map (the pages added to the Clocks and Reminders ones) ----
+
+-- One shell word, single quoted, and the shell text that runs `bxrig <args>` (a change of the machine time zone needs sudo, so it runs in a terminal).
+local function shq(t)
+	return "'" .. (string.gsub(t, "'", "'\\''")) .. "'"
+end
+
+local function bxLine(args)
+	local words = { shq(bxrig.command()) }
+	for _, a in ipairs(args) do
+		table.insert(words, shq(a))
+	end
+	return table.concat(words, " ")
+end
+
+local function inTerminal(args)
+	noctalia.runInTerminal(bxLine(args) .. "; echo; printf 'Done. Press Enter to close. '; read -r _")
+end
+
+-- the bar clock text is built from three choices: hours, seconds and the date style
+local DATE_STYLES = {
+	{ id = "mdy", label = "Nov 30", tok = "%b %-d" },
+	{ id = "dmy", label = "30 Nov", tok = "%-d %b" },
+	{ id = "day", label = "With day", tok = "%a %-d %b" },
+	{ id = "off", label = "None", tok = "" },
+}
+
+local function parseFormat(f)
+	f = f or ""
+	local hours = f:find("%%[Il]") ~= nil and 12 or 24
+	local seconds = f:find("%%S") ~= nil
+	local date = "off"
+	if f:find("%%a") then
+		date = "day"
+	elseif f:find("%%%-d %%b") then
+		date = "dmy"
+	elseif f:find("%%b %%%-d") then
+		date = "mdy"
+	end
+	return hours, seconds, date
+end
+
+local function composeFormat(hours, seconds, date)
+	local t = hours == 12 and "%-I:%M" or "%H:%M"
+	if seconds then
+		t = t .. ":%S"
+	end
+	if hours == 12 then
+		t = t .. " %p"
+	end
+	for _, d in ipairs(DATE_STYLES) do
+		if d.id == date and d.tok ~= "" then
+			return d.tok .. " - " .. t
+		end
+	end
+	return t
+end
+
+-- the land of the world on a 6 degree grid (# land, . sea), from 78 N down to 54 S, west to east from 177 W
+local MASK = {
+	"...................#######..................................",
+	"....................######..............###############.....",
+	"..###############...####.........###.#####################..",
+	"..##################............#########################...",
+	"........############...........########################.....",
+	".........###########..........#######################.......",
+	".........##########.........##.#####################........",
+	"..........########............##...################.........",
+	"...........######...........#######.##############..........",
+	"............#..............############.#########...........",
+	".............#.............###########....######............",
+	"...............#...........##########......#####............",
+	".................####.......##########......................",
+	".................#####..........######......................",
+	".................#######........#####.......................",
+	".................#######........#####...............##......",
+	".................#######........####..............#####.....",
+	"..................#####..........###.............######.....",
+	"..................####...........##..............######.....",
+	"..................###................................##.....",
+	"..................##........................................",
+	"..................##........................................",
+	"............................................................",
+}
+
+local MAP_COLS = 60
+local MAP_CELL = 4
+local MAP_PITCH = 6
+
+-- The sun's place now: the longitude under it and its declination (degrees), from the UTC time.
+local function sunNow()
+	local sec = noctalia.nowMs() / 1000
+	local ok, t = pcall(os.date, "!*t", math.floor(sec))
+	if not ok or type(t) ~= "table" then
+		return 0, 0
+	end
+	local hours = t.hour + t.min / 60
+	local decl = -23.44 * math.cos(math.rad(360 / 365 * (t.yday + 10)))
+	return (12 - hours) * 15, decl
+end
+
+local function isDay(lat, lon, sunLon, decl)
+	local la, lo, d = math.rad(lat), math.rad(lon - sunLon), math.rad(decl)
+	return math.sin(la) * math.sin(d) + math.cos(la) * math.cos(d) * math.cos(lo) > 0
+end
+
 -- The times a reminder can be set for. `at`/`delay` are what `bxrig remind` takes; `say` is what the confirmation shows.
 local CHOICES = {
 	{ id = "10m", label = "10 min", delay = "10m", say = "in 10 minutes" },
@@ -27,16 +133,9 @@ local CHOICES = {
 	{ id = "custom", label = "At…", custom = true },
 }
 
--- The bar clock's formats (the Clock format picker; it used to live in Quick settings). `bxrig time format FORMAT --yes` writes it.
-local FORMATS = {
-	{ id = "short", label = "Date, time", format = "%b %-d - %H:%M" },
-	{ id = "time", label = "24 h", format = "%H:%M" },
-	{ id = "ampm", label = "AM/PM", format = "%I:%M %p" },
-	{ id = "iso", label = "ISO", format = "%Y-%m-%d %H:%M" },
-}
-
 local str = kit.str
 local P
+local loadAll
 
 local function clamp01(x)
 	x = tonumber(x) or 0
@@ -81,6 +180,18 @@ local function dayBar(zone, key)
 	})
 end
 
+-- "☀ 11° Clear" under the date of a zone, when its weather is known
+local function weatherLine(zone)
+	local w = P ~= nil and P.state.wxByTz[str(zone.tz)] or nil
+	if type(w) ~= "table" then
+		return ui.spacer({ height = 0 })
+	end
+	return ui.row({ gap = 5, align = "center" }, {
+		ui.glyph({ name = str(w.glyph), size = 13, color = w.is_day and "primary" or "on_surface_variant" }),
+		ui.label({ text = `{w.temp}°{w.unit}  {w.text}  ·  {w.low}° / {w.high}°`, fontSize = 11, color = "on_surface_variant", maxLines = 1 }),
+	})
+end
+
 local function zoneCard(zone, index)
 	local sub = str(zone.abbrev)
 	local offset = str(zone.offset)
@@ -100,6 +211,7 @@ local function zoneCard(zone, index)
 			ui.column({ flexGrow = 1, gap = 3 }, {
 				ui.label({ text = str(zone.label ~= nil and zone.label or zone.tz), fontSize = 15, fontWeight = "bold", maxLines = 1 }),
 				ui.label({ text = dateLine(zone), fontSize = 11, color = "on_surface_variant", maxLines = 1 }),
+				weatherLine(zone),
 			}),
 			ui.column({ align = "end", gap = 2 }, {
 				ui.label({ text = str(zone.time), fontSize = 22, fontWeight = "bold", color = "on_surface" }),
@@ -405,55 +517,273 @@ local function remindersPage(s)
 	return rows
 end
 
--- The bar clock format: four choices in one row, the current one filled (it sits above the Calendar button, outside the scrolling cards).
-local function formatCard(s)
-	local cells = {}
+-- A row of choices, the current one filled.
+local function choiceRow(prefix, options, current, onPick, busy)
 	local row = {}
-	for _, f in ipairs(FORMATS) do
-		local on = s.format == f.format
+	for _, o in ipairs(options) do
+		local on = o.id == current
 		table.insert(row, ui.button({
-			key = "fmt-" .. f.id,
-			text = f.label,
+			key = prefix .. "-" .. o.id,
+			text = o.label,
 			variant = on and "primary" or "outline",
 			selected = on,
 			controlSize = "sm",
 			flexGrow = 1,
-			enabled = s.formatBusy ~= true,
+			enabled = busy ~= true,
 			onClick = function()
-				if on then
-					return
+				if not on then
+					onPick(o.id)
 				end
-				P.state.formatBusy = true
-				bxrig.run({ "time", "format", f.format, "--yes" }, function(ok, msg)
-					P.state.formatBusy = false
-					if ok then
-						P.state.format = f.format
-					else
-						P.state.error = msg ~= "" and msg or "Could not change the format"
-					end
-					P:render()
-				end, 30000)
-				P:render()
 			end,
 		}))
 	end
-	table.insert(cells, ui.row({ gap = 4 }, row))
-	local kids = { ui.label({ text = "BAR CLOCK FORMAT", fontSize = 10, fontWeight = "bold", color = "on_surface_variant" }) }
-	for _, r in ipairs(cells) do
-		table.insert(kids, r)
+	return ui.row({ gap = 4 }, row)
+end
+
+local function labeled(text, glyph, child)
+	return ui.column({ gap = 4 }, {
+		ui.row({ gap = 5, align = "center" }, {
+			ui.glyph({ name = glyph, size = 13, color = "on_surface_variant" }),
+			ui.label({ text = string.upper(text), fontSize = 10, fontWeight = "bold", color = "on_surface_variant" }),
+		}),
+		child,
+	})
+end
+
+-- Runs one setting command, then shows the result.
+local function change(args, apply)
+	P.state.formatBusy = true
+	bxrig.run(args, function(ok, msg)
+		P.state.formatBusy = false
+		if ok then
+			apply()
+		else
+			P.state.error = msg ~= "" and msg or "Could not change that"
+		end
+		P:render()
+	end, 30000)
+	P:render()
+end
+
+local function setClock(hours, seconds, date)
+	local f = composeFormat(hours, seconds, date)
+	change({ "time", "format", f, "--yes" }, function()
+		P.state.format = f
+	end)
+end
+
+-- Format: the bar clock text (hours, date, seconds), temperature units and weather in the bar.
+local function formatPage(s)
+	local hours, seconds, date = parseFormat(s.format)
+	local busy = s.formatBusy
+	local preview = noctalia.formatTime(s.format ~= nil and s.format ~= "" and s.format or "%b %-d - %H:%M")
+	local kids = {
+		ui.column({ align = "center", gap = 2, paddingV = 10, radius = 12, fill = "surface_container" }, {
+			ui.label({ text = preview, fontSize = 20, fontWeight = "bold" }),
+			ui.label({ text = "How the bar clock reads now", fontSize = 10, color = "on_surface_variant" }),
+		}),
+		labeled("Hours", "clock", choiceRow("hours", { { id = "24", label = "24 hour" }, { id = "12", label = "12 hour" } }, tostring(hours), function(id)
+			setClock(tonumber(id), seconds, date)
+		end, busy)),
+		labeled("Date", "calendar", choiceRow("date", DATE_STYLES, date, function(id)
+			setClock(hours, seconds, id)
+		end, busy)),
+		labeled("Seconds", "hourglass", choiceRow("secs", { { id = "off", label = "Hide" }, { id = "on", label = "Show" } }, seconds and "on" or "off", function(id)
+			setClock(hours, id == "on", date)
+		end, busy)),
+		labeled("Temperature", "temperature", choiceRow("units", { { id = "auto", label = "Auto" }, { id = "c", label = "°C" }, { id = "f", label = "°F" } }, s.units, function(id)
+			change({ "weather", "units", id, "--yes" }, function()
+				P.state.units = id
+				loadAll()
+			end)
+		end, busy)),
+		labeled("Weather in the bar", "cloud", choiceRow("barwx", { { id = "off", label = "Off" }, { id = "icon", label = "Icon" }, { id = "temp", label = "Degrees" }, { id = "both", label = "Both" } }, s.barWeather, function(id)
+			change({ "time", "bar", "weather", id, "--yes" }, function()
+				P.state.barWeather = id
+			end)
+		end, busy)),
+	}
+	if s.hereWx == nil then
+		table.insert(kids, ui.label({ text = "No place set yet, so no weather. On the This computer page, search your city and choose Weather here.", fontSize = 11, color = "on_surface_variant", maxLines = 3 }))
 	end
-	if s.format ~= nil and s.format ~= "" then
-		local known = false
-		for _, f in ipairs(FORMATS) do
-			if f.format == s.format then
-				known = true
+	return kids
+end
+
+local function searchPlace(text)
+	if str(text) == "" then
+		return
+	end
+	P.state.placeBusy = true
+	P.state.placeErr = nil
+	P.state.places = nil
+	P:fetch({ "weather", "search", text }, function(data)
+		P.state.placeBusy = false
+		P.state.places = data.places or {}
+	end, { channel = "search", onError = function(err)
+		P.state.placeBusy = false
+		P.state.placeErr = err
+	end })
+	P:render()
+end
+
+local function placeResult(pl)
+	local name = str(pl.name)
+	local where = str(pl.country)
+	if str(pl.admin1) ~= "" and str(pl.admin1) ~= name then
+		where = str(pl.admin1) .. ", " .. where
+	end
+	return ui.column({ gap = 6, paddingH = 12, paddingV = 10, radius = 12, fill = "surface_container" }, {
+		ui.label({ text = name, fontSize = 14, fontWeight = "bold", maxLines = 1 }),
+		ui.label({ text = where .. "  ·  " .. str(pl.timezone), fontSize = 11, color = "on_surface_variant", maxLines = 1 }),
+		ui.row({ gap = 6 }, {
+			ui.button({ key = "follow", text = "Follow", glyph = "plus", variant = "outline", controlSize = "sm", flexGrow = 1, onClick = function()
+				change({ "time", "world", "add", name, "--yes" }, function()
+					P.state.note = name .. " is on your world clock"
+					loadAll()
+				end)
+			end }),
+			ui.button({ key = "weather-here", text = "My place", glyph = "map-pin", variant = "outline", controlSize = "sm", flexGrow = 1, onClick = function()
+				change({ "weather", "place", name, "--yes" }, function()
+					P.state.note = "Your place is " .. name
+					loadAll()
+				end)
+			end }),
+			ui.button({ key = "zone-here", text = "Set zone", glyph = "device-laptop", variant = "outline", controlSize = "sm", flexGrow = 1, onClick = function()
+				inTerminal({ "time", "zone", str(pl.timezone), "--yes" })
+			end }),
+		}),
+	})
+end
+
+-- This computer: the machine's zone, the automatic zone, and a place search that follows a place, sets your weather place or the zone.
+local function computerPage(s)
+	local m = s.machine
+	local tz = type(m) == "table" and str(m.timezone) or ""
+	if tz == "" and s.data ~= nil and type(s.data.here) == "table" then
+		tz = str(s.data.here.tz)
+	end
+	local auto = type(m) == "table" and m.automatic_zone == true
+	local kids = {
+		ui.row({ align = "center", gap = 10, paddingH = 14, paddingV = 12, radius = 12, fill = "surface_container" }, {
+			ui.glyph({ name = "device-laptop", size = 22, color = "primary" }),
+			ui.column({ flexGrow = 1, gap = 2 }, {
+				ui.label({ text = tz ~= "" and tz or "Reading…", fontSize = 16, fontWeight = "bold", maxLines = 1 }),
+				ui.label({ text = auto and "Set automatically from your location" or "Set by hand", fontSize = 11, color = "on_surface_variant" }),
+			}),
+		}),
+		ui.row({ align = "center", gap = 10, paddingH = 12, paddingV = 8, radius = 12, fill = "surface_container" }, {
+			ui.column({ flexGrow = 1, gap = 1 }, {
+				ui.label({ text = "Set the zone automatically", fontSize = 12, fontWeight = "semibold" }),
+				ui.label({ text = "Follows you when you travel. A location service sees your Wi-Fi networks or IP address.", fontSize = 10, color = "on_surface_variant", maxLines = 3 }),
+			}),
+			ui.toggle({ key = "auto-zone", checked = auto, onChange = function(value)
+				inTerminal({ "time", "auto", value == "true" and "on" or "off", "--yes" })
+			end }),
+		}),
+		labeled("Find a place", "search", ui.input({
+			key = "place-" .. s.placeKey,
+			value = s.placeText,
+			placeholder = "A city in your language: Tokio, Ciudad de México…",
+			onChange = function(text)
+				P.state.placeText = str(text)
+			end,
+			onSubmit = function(text)
+				searchPlace(str(text))
+			end,
+		})),
+		ui.button({ text = s.placeBusy and "Searching…" or "Search", glyph = "search", variant = "secondary", controlSize = "sm", contentAlign = "center", enabled = not s.placeBusy, onClick = function()
+			searchPlace(P.state.placeText)
+		end }),
+	}
+	if s.placeErr ~= nil then
+		table.insert(kids, ui.label({ text = s.placeErr, fontSize = 11, color = "error", maxLines = 3 }))
+	end
+	if type(s.places) == "table" and #s.places > 0 then
+		table.insert(kids, placeResult(s.places[1]))
+		if #s.places > 1 then
+			local names = {}
+			for i = 2, math.min(#s.places, 5) do
+				table.insert(names, str(s.places[i].name) .. " (" .. str(s.places[i].country) .. ")")
+			end
+			table.insert(kids, ui.label({ text = "Also found: " .. table.concat(names, "; "), fontSize = 10, color = "on_surface_variant", maxLines = 3 }))
+		end
+	end
+	if s.note ~= nil then
+		table.insert(kids, ui.label({ text = s.note, fontSize = 11, color = "primary", maxLines = 2 }))
+	end
+	return kids
+end
+
+-- Map: the land as dots (a stylized picture), bright where it is day now, with the cities you follow marked.
+local function mapPage(s)
+	local sunLon, decl = sunNow()
+	local marks = {}
+	local function mark(lat, lon, role)
+		local row = math.floor((78 - lat) / 6 + 0.5) + 1
+		local col = math.floor((lon + 177) / 6 + 0.5) + 1
+		if row >= 1 and row <= #MASK and col >= 1 and col <= MAP_COLS then
+			marks[row * 100 + col] = role
+		end
+	end
+	local zones = s.data and s.data.zones or {}
+	for _, z in ipairs(zones) do
+		local p = type(z) == "table" and s.coords[str(z.tz)] or nil
+		if p ~= nil then
+			mark(p[1], p[2], "primary")
+		end
+	end
+	local here = s.data and s.data.here or nil
+	if type(here) == "table" and s.coords[str(here.tz)] ~= nil then
+		mark(s.coords[str(here.tz)][1], s.coords[str(here.tz)][2], "tertiary")
+	end
+	local rows = {}
+	for r, line in ipairs(MASK) do
+		local lat = 78 - (r - 1) * 6
+		local cells = {}
+		local sea = 0
+		for c = 1, MAP_COLS do
+			local lon = -177 + (c - 1) * 6
+			local fill = nil
+			local m = marks[r * 100 + c]
+			if m ~= nil then
+				fill = m
+			elseif line:sub(c, c) == "#" then
+				fill = isDay(lat, lon, sunLon, decl) and "on_surface_variant" or "on_surface_variant/0.3"
+			end
+			if fill == nil then
+				sea = sea + 1
+			else
+				if sea > 0 then
+					table.insert(cells, ui.box({ width = sea * MAP_PITCH, height = MAP_CELL }))
+					sea = 0
+				end
+				table.insert(cells, ui.box({ width = MAP_CELL, height = MAP_CELL, radius = 2, fill = fill }))
+				table.insert(cells, ui.box({ width = MAP_PITCH - MAP_CELL, height = MAP_CELL }))
 			end
 		end
-		if not known then
-			table.insert(kids, ui.label({ text = "Custom format: " .. s.format .. "  (bxrig time format)", fontSize = 10, color = "on_surface_variant", maxLines = 2 }))
+		if sea > 0 then
+			table.insert(cells, ui.box({ width = sea * MAP_PITCH, height = MAP_CELL }))
+		end
+		table.insert(rows, ui.row({ gap = 0 }, cells))
+	end
+	local kids = {
+		ui.column({ gap = MAP_PITCH - MAP_CELL, align = "center", paddingV = 10, radius = 12, fill = "surface_container" }, rows),
+		ui.row({ gap = 12, align = "center", justify = "center" }, {
+			ui.label({ text = "● you", fontSize = 10, color = "tertiary" }),
+			ui.label({ text = "● your zones", fontSize = 10, color = "primary" }),
+			ui.label({ text = "bright: day now · dim: night", fontSize = 10, color = "on_surface_variant" }),
+		}),
+	}
+	for _, z in ipairs(zones) do
+		if type(z) == "table" then
+			table.insert(kids, ui.row({ gap = 8, align = "center", paddingH = 10, paddingV = 4, radius = 10, fill = "surface_container" }, {
+				ui.glyph({ name = z.is_day and "sun" or "moon", size = 14, color = z.is_day and "primary" or "on_surface_variant" }),
+				ui.label({ text = str(z.label), fontSize = 12, flexGrow = 1, maxLines = 1 }),
+				ui.label({ text = str(z.time), fontSize = 12, fontWeight = "bold" }),
+			}))
 		end
 	end
-	return ui.column({ gap = 6 }, kids)
+	return kids
 end
 
 local function clocksPage(s)
@@ -495,6 +825,9 @@ local function view(self)
 	local hereText = ""
 	if type(here) == "table" and str(here.time) ~= "" then
 		hereText = str(here.city) ~= "" and `It's {here.time} here in {here.city}` or `It's {here.time} here`
+		if type(s.hereWx) == "table" then
+			hereText = hereText .. `  ·  {s.hereWx.temp}°{s.hereWx.unit} {s.hereWx.text}`
+		end
 	end
 	local buttons = {
 		ui.button({ glyph = "refresh", variant = "ghost", controlSize = "sm", tooltip = "Refresh", onClick = "onRefresh" }),
@@ -524,7 +857,10 @@ local function view(self)
 	table.insert(sections, kit.tabRow({
 		tabs = {
 			{ "clocks", "Clocks", "clock" },
-			{ "reminders", count > 0 and ("Reminders · " .. count) or "Reminders", "bell" },
+			{ "format", "Format", "adjustments-horizontal" },
+			{ "computer", "Zone", "device-laptop" },
+			{ "map", "Map", "world" },
+			{ "reminders", count > 0 and (count .. "") or "", "bell" },
 		},
 		current = s.page,
 		onSelect = gotoPage,
@@ -548,12 +884,20 @@ local function view(self)
 				}),
 			},
 		}))
+	elseif s.page == "format" then
+		table.insert(sections, ui.scroll({ flexGrow = 1, gap = 12 }, formatPage(s)))
+		if s.error ~= nil then
+			table.insert(sections, ui.label({ text = s.error, fontSize = 10, color = "error", maxLines = 2 }))
+		end
+	elseif s.page == "computer" then
+		table.insert(sections, ui.scroll({ flexGrow = 1, gap = 10 }, computerPage(s)))
+	elseif s.page == "map" then
+		table.insert(sections, ui.scroll({ flexGrow = 1, gap = 8 }, mapPage(s)))
 	else
 		table.insert(sections, ui.scroll({ flexGrow = 1, gap = 8 }, clocksPage(s)))
 		if s.error ~= nil and s.data ~= nil then
 			table.insert(sections, ui.label({ text = s.error, fontSize = 10, color = "error", maxLines = 2 }))
 		end
-		table.insert(sections, formatCard(s))
 		table.insert(sections, ui.button({ text = "Open calendar", glyph = "calendar", variant = "secondary", contentAlign = "center", onClick = "onCalendar" }))
 	end
 
@@ -561,7 +905,7 @@ local function view(self)
 end
 
 -- Everything the panel shows: the zones (main channel, drives loading and error), the agenda and the reminders (a failure leaves the section out).
-local function loadAll()
+function loadAll()
 	P.state.lastFetchMs = noctalia.nowMs()
 	P:fetch({ "calendar", "agenda", "--days=2" }, function(data)
 		P.state.agenda = data
@@ -570,6 +914,33 @@ local function loadAll()
 	P:fetch({ "time", "format", "status" }, function(data)
 		P.state.format = data.format
 	end, { channel = "format", onError = function() end })
+	P:fetch({ "weather", "world" }, function(data)
+		local by = {}
+		local coords = {}
+		for _, z in ipairs(data.zones or {}) do
+			if type(z) == "table" and type(z.weather) == "table" and z.weather.temp ~= nil then
+				by[str(z.tz)] = z.weather
+			end
+			if type(z) == "table" and z.latitude ~= nil then
+				coords[str(z.tz)] = { z.latitude, z.longitude }
+			end
+		end
+		if type(data.here) == "table" and type(data.here.place) == "table" and data.here.place.latitude ~= nil then
+			coords[str(data.here.place.timezone)] = { data.here.place.latitude, data.here.place.longitude }
+		end
+		P.state.coords = coords
+		P.state.wxByTz = by
+		P.state.hereWx = type(data.here) == "table" and type(data.here.weather) == "table" and data.here.weather.temp ~= nil and data.here.weather or nil
+	end, { channel = "weather", onError = function() end })
+	P:fetch({ "weather", "units" }, function(data)
+		P.state.units = str(data.units) ~= "" and str(data.units) or "auto"
+	end, { channel = "units", onError = function() end })
+	P:fetch({ "time", "bar" }, function(data)
+		P.state.barWeather = str(data.weather) ~= "" and str(data.weather) or "off"
+	end, { channel = "barweather", onError = function() end })
+	P:fetch({ "time", "status" }, function(data)
+		P.state.machine = data
+	end, { channel = "machine", onError = function() end })
 	P:fetch({ "time", "world" }, function(data)
 		P.state.data = data
 	end)
@@ -594,6 +965,18 @@ P = framework.panel({
 			armedClear = false,
 			format = nil,
 			formatBusy = false,
+			wxByTz = {},
+			coords = {},
+			hereWx = nil,
+			units = "auto",
+			barWeather = "off",
+			machine = nil,
+			places = nil,
+			placeErr = nil,
+			placeBusy = false,
+			placeText = "",
+			placeKey = 1,
+			note = nil,
 			lastFetchMs = 0,
 		}
 	end,
