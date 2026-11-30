@@ -269,8 +269,16 @@ class SetupPlan {
 		return "hypr";
 	}
 
-	// The steps for `setup xremap`: AUR package, input-device access, the shared config and user service.
-	// facts used: isRoot hasSudo hasYay desktop installed user groups udevRule
+	/**
+	 * The steps for `setup xremap`: the AUR package, input-device access, the shared config and the user service.
+	 *
+	 * Stops with an error when the package database is stale and the package still has to be installed (yay resolves dependencies from it).
+	 *
+	 * @param facts The machine facts; used: isRoot, hasSudo, hasYay, desktop, installed, user, groups, udevRule and the sync* keys.
+	 * @param opts The command options (none are read today).
+	 *
+	 * @return A plan struct { target, errors, warnings, notes, steps, added: { package, group, udev } }.
+	 */
 	function xremap( facts, opts ) {
 		var out = { target: "xremap", errors: [], warnings: [], notes: [], steps: [], added: { package: "", group: false, udev: false } };
 		var build = xremapBuild( facts, opts );
@@ -280,6 +288,8 @@ class SetupPlan {
 		var havePkg = len( pkg ) && structKeyExists( facts.installed, pkg );
 		if ( len( pkg ) && !havePkg && new bxrig.util.Distro().family() != "arch" ) out.errors.append( "xremap comes from the AUR on Arch and CachyOS; on " & new bxrig.util.Distro().prettyName() & " install xremap yourself (github.com/xremap/xremap, the " & build & " build), then run this again" );
 		else if ( len( pkg ) && !havePkg && !facts.hasYay ) out.errors.append( "yay is required to install " & pkg & " from the AUR but was not found" );
+		// yay resolves the package's dependencies from the same pacman database, so a stale one fails here too
+		if ( len( pkg ) && !havePkg ) applySync( out, facts );
 		if ( out.errors.len() ) return out;
 		if ( !havePkg ) {
 			out.steps.append( { id: "package", title: "install " & pkg & " (AUR)", kind: "aur", commands: [ variables.aur.installArgv( [ pkg ] ) ] } );

@@ -1,8 +1,10 @@
-// `bxrig init`: the wizard (or an answers file) in, ordinary commands out. The saved answers live in
-// ~/.config/bxrig/answers.json (mode 600, written atomically); a re-run starts from them.
-//
-// Exit codes: 0 done, 2 plan printed without --yes, 4 precondition (bad answers file, no terminal), 130 wizard cancelled,
-// 7 some steps done and some failed, otherwise the exit code of the first failed step when nothing was done.
+/**
+ * `bxrig init`: the wizard (or an answers file) in, ordinary commands out. The saved answers live in
+ * ~/.config/bxrig/answers.json (mode 600, written atomically); a re-run starts from them.
+ *
+ * Exit codes: 0 done, 2 plan printed without --yes, 4 precondition (bad answers file, no terminal), 130 wizard cancelled,
+ * 7 some steps done and some failed, otherwise the exit code of the first failed step when nothing was done.
+ */
 class Init {
 	function init( cli, runner = "" ) {
 		variables.cli = arguments.cli;
@@ -304,8 +306,20 @@ class Init {
 		return { ok: true, answers: data, ignored: ignored, error: "" };
 	}
 
-	// The wizard, then the plan. The review screen is the confirmation, so the steps run without a second prompt
-	// (unless --dry-run). Needs a terminal.
+	/**
+	 * Runs the wizard, then the plan.
+	 *
+	 * The review screen is the confirmation, so the steps run without a second prompt (unless --dry-run). Needs a terminal. When the
+	 * package database is stale the review page shows how to fix it; the install then stops with the same message.
+	 *
+	 * @param dryRun True prints the plan and exits 0.
+	 * @param asJson True prints the JSON envelope.
+	 * @param from An answers file to start from ("" for the saved answers).
+	 * @param mode "tune" (saved answers plus what the machine has), "rerun" (saved answers only) or "fresh" (the defaults).
+	 * @param plain True runs the plan as plain output instead of the install screen.
+	 *
+	 * @return The exit code: 0 done, 130 cancelled, 4 precondition, or the plan's code.
+	 */
 	function wizard( dryRun, asJson, from = "", mode = "tune", plain = false ) {
 		var spec = wizardSpec();
 		var result = "";
@@ -336,6 +350,9 @@ class Init {
 				if ( structIsEmpty( base ) ) opts.presets.saved = {};
 				start = opts.presets.new;
 			}
+			// a stale package database: said on the review page (the install check stops it too)
+			var staleText = syncProblem();
+			if ( len( staleText ) ) opts.warning = [ staleText ];
 			result = new bxrig.Wizard( spec, start, opts ).run();
 		} catch ( any e ) {
 			println( "bxrig init needs a terminal (" & e.message & "). Use --answers FILE to run without one." );
