@@ -14,7 +14,7 @@ The wizard is done. This page shows what you have and what to try first. Each st
 
 ```mermaid
 flowchart TD
-    R["BxRig"] --> D["Desktop: Hyprland and Noctalia, Plasma beside it"]
+    R["BxRig"] --> D["Desktop: the BxRig shell"]
     R --> T["Toolchains: Java, BoxLang, MatchBox, Rust"]
     R --> A["Your apps from the catalog"]
     R --> AI["AI agents and local models"]

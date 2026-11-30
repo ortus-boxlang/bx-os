@@ -47,4 +47,7 @@ grep -q "${esc}\[38;2;122;162;247m" "$cfg/bxrig/theme/fastfetch-logo.ans" || fai
 
 # the menu's About runs it
 run "$binary" menu items --json 2>/dev/null | jq -e '[.. | objects | select(.label? == "About")] | any(.argv == ["about"])' >/dev/null || fail 'the menu About runs bxrig about'
+# the one credit line of the BxRig shell
+[[ "$(run "$binary" about --plain)" == *"Built on Hyprland and Noctalia"* ]] || fail "about credits Hyprland and Noctalia"
+run "$binary" about --json | jq -e '.data.credit == "Built on Hyprland and Noctalia"' >/dev/null || fail '--json carries the credit'
 echo "about-test: ok"

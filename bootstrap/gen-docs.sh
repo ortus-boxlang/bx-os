@@ -90,7 +90,7 @@ F=['---','title: Command flags','order: 2','summary: The flags each command acce
 def default_of(c,name):
     for u in c['usage']+c['examples']:
         m=re.search(r'--'+re.escape(name)+r'=([a-z0-9._-]+)(?![A-Za-z|])',u)
-        if m and m.group(1) not in ('all','repo','aur','hyprland','plasma','linux','windows'): return m.group(1)
+        if m and m.group(1) not in ('all','repo','aur','hyprland','linux','windows'): return m.group(1)
     return ''
 for g in d['groups']:
     for c in g['commands']:

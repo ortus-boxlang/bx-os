@@ -57,20 +57,9 @@ jq -e '[.data.would_install[].id]|index("eza")' <<<"$out" >/dev/null || fail '--
 out="$(j plan --profile=terminal)"
 jq -e '[.data.would_install[].id]|index("eza")|not' <<<"$out" >/dev/null || fail 'eza is optional in terminal'
 
-# shells
-out="$(env -i HOME="$tmp/home" PATH="$tmp/bin:$PATH" BXRIG_DISTRO=arch XDG_CURRENT_DESKTOP=KDE "$binary" plan --json)"
-[[ "$(jq -r '.data.selection.shell' <<<"$out")" == plasma ]] || fail 'KDE detected as plasma'
-out="$(j plan --shell=plasma)"
-jq -e '[.data.skipped[]|select(.reason=="wrong_shell").id]|index("walker")' <<<"$out" >/dev/null || fail 'walker is wrong_shell on plasma'
-out="$(j plan --shell=hyprland --optional)"
-jq -e '[.data.skipped[]|select(.reason=="wrong_shell").id]|index("walker")|not' <<<"$out" >/dev/null || fail 'walker stays on hyprland'
-out="$(j plan --shell=plasma)"
-jq -e '[.data.skipped[]|select(.reason=="optional").id]|index("walker")|not' <<<"$out" >/dev/null || fail 'walker is not reported optional on plasma'
-[[ "$(rc run "$binary" plan --shell=gnome)" == 2 ]] || fail 'unknown shell exits 2'
-
 # named apps
-out="$(j plan hyprsunset --shell=plasma)"
-[[ "$(jq -r '.data.would_install[0].id' <<<"$out")" == hyprsunset ]] || fail 'named app ignores shell'
+out="$(j plan hyprsunset)"
+[[ "$(jq -r '.data.would_install[0].id' <<<"$out")" == hyprsunset ]] || fail 'a named app is planned'
 [[ "$(rc run "$binary" plan nope-app)" == 2 ]] || fail 'unknown app exits 2'
 [[ "$(rc run "$binary" plan neovim --profile=core)" == 2 ]] || fail 'ids with --profile exit 2'
 [[ "$(rc run "$binary" plan --profile)" == 2 ]] || fail '--profile needs a value'

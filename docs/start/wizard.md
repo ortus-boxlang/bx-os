@@ -30,8 +30,8 @@ flowchart LR
 
 After **Look** (dark, light or auto, the dock, where the bar sits, the world clock) come three pages that show what you are choosing:
 
-- **Top bar layout** (Hyprland and Both): Minimal, Standard (the default and the recommendation) or Dense. Each option draws its bar as a strip of text chips with the dock line below the list. Standard has the capture icon, Minimal does not, Dense adds brightness and weather. The arrow keys select as they move, so the strips and the description follow your cursor and Enter keeps what is highlighted. Later: `bxrig appearance bar layout minimal|standard|dense` or the Look page of the Control Center.
-- **App grid style** (Hyprland and Both): Launchpad (the default, big colored tiles on a rounded card) or Terminal-style (flat glyphs, key hints, square corners). Both grids are drawn side by side and the arrow keys switch. Later: `bxrig appearance appgrid launchpad|terminal`.
+- **Top bar layout**: Minimal, Standard (the default and the recommendation) or Dense. Each option draws its bar as a strip of text chips with the dock line below the list. Standard has the capture icon, Minimal does not, Dense adds brightness and weather. The arrow keys select as they move, so the strips and the description follow your cursor and Enter keeps what is highlighted. Later: `bxrig appearance bar layout minimal|standard|dense` or the Look page of the Control Center.
+- **App grid style**: Launchpad (the default, big colored tiles on a rounded card) or Terminal-style (flat glyphs, key hints, square corners). Both grids are drawn side by side and the arrow keys switch. Later: `bxrig appearance appgrid launchpad|terminal`.
 - **Theme** (every desktop): every theme in `themes/` on a row with a swatch, `BxRig` the default. A pane next to the list shows the palette of the highlighted theme, read from its `colors.toml`, and a sample terminal in those colors. The wizard itself is drawn in the highlighted theme, so what you see is what the desktop will get. The icon set is not asked: BxRig's own icons are used. Later: `bxrig theme set NAME` or the Themes page of the Control Center.
 
 On a terminal narrower than 92 columns (no step list) the Theme page keeps the list and the pane side by side; between 92 and 96 columns the pane is dropped and the rows keep their swatches.
@@ -74,7 +74,7 @@ Saved:
   The log       ~/.local/state/bxrig/logs/init-20261127-160037.log
 
 Next:
-  1. Log out and back in, and pick Hyprland at the login screen: ... Log out now with: bxrig system logout --yes
+  1. Log out and back in, and pick BxRig at the login screen: ... Log out now with: bxrig system logout --yes
   2. Open a new terminal to get the new shell and prompt.
   3. See what is set up on this machine: bxrig status        Change anything later: bxrig menu
 ```
@@ -127,7 +127,7 @@ Answers are saved in `~/.config/bxrig/answers.json` (mode 600). They never conta
 
 | Question | Default |
 |---|---|
-| Desktop | Hyprland + Noctalia |
+| Desktop | The BxRig shell |
 | Shortcut style | Mac-style Super keys on a PC keyboard (Alt and Win swapped) |
 | Top bar layout | Standard |
 | App grid style | Launchpad |

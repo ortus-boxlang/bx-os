@@ -10,7 +10,7 @@ BxRig turns a fresh Linux install into a polished developer rig: a themed deskto
 
 > **Your dev rig. Beautiful by default.**
 
-One command installs the toolchains, the desktop and your apps, then a setup wizard configures the rest. Hyprland with Noctalia is the default desktop and KDE Plasma stays installed beside it.
+One command installs the toolchains, the desktop and your apps, then a setup wizard configures the rest. The desktop is BxRig's own shell, built on Hyprland and Noctalia.
 
 BxRig is a [BoxLang](https://boxlang.io) program compiled to a native executable with [MatchBox](https://github.com/ortus-boxlang/matchbox).
 
@@ -52,7 +52,7 @@ Details: [getting started](docs/start/install.md).
 | Area | What |
 |---|---|
 | Toolchains | Java 21, bvm, mvm, BoxLang, MatchBox, Rust. Optional: PHP, Python, Go, JavaScript runtimes |
-| Desktop | Hyprland and Noctalia, KDE Plasma with HyprKwin tiling, one shortcut table in two styles (Traditional, classic Super-key tiling keys, or Mac, Cmd-style keys with the Alt and Win swap on a PC keyboard), xremap for the Cmd remaps, key cheat sheet |
+| Desktop | The BxRig shell (Hyprland and Noctalia), one shortcut table in two styles (Traditional, classic Super-key tiling keys, or Mac, Cmd-style keys with the Alt and Win swap on a PC keyboard), xremap for the Cmd remaps, key cheat sheet |
 | Control center | `bxrig menu` (`Super+Space`): every command as one searchable menu on your launcher (Rofi, Walker, Wofi, Fuzzel, Vicinae), with Shortcuts and Hardware sections; `bxrig menu open ROUTE` opens one section |
 | Appearance and hardware | Bar, dock, windows, fonts, backgrounds, monitors, laptop power, time zone and DNS, each one command (`appearance`, `display`, `power`, `time`, `dns`) |
 | Backups | BxRig setup snapshots, system snapshots (snapper), encrypted file backups (restic) to a NAS, a disk or the cloud, and **BxTimeMachine**, one screen for all of them (`bxrig timemachine`) |

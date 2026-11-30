@@ -52,7 +52,6 @@ rj "$binary" input status --json | jq -e '(.data.devices | map(.kind)) == ["appl
 rj "$binary" input status | grep -q 'apple-mouse .*Magic Mouse 2 (Bluetooth)  battery 83% (discharging)' || fail 'apple status text'
 rj "$binary" input status --json | jq -e '(.data.devices | map(.name) | index("Apple Internal Keyboard / Trackpad")) == null' >/dev/null || fail 'an Apple device without Magic in the name is not listed'
 rj "$binary" input offer --json | jq -e '.exit == 2 and .data.install == ["libinput-gestures","upower"] and (.data.guesses | length) == 0' >/dev/null || fail "apple offer: $(rj "$binary" input offer --json)"
-DESK=KDE rj "$binary" input offer --json | jq -e '.data.install == ["upower"]' >/dev/null || fail 'on Plasma the offer has no libinput-gestures'
 # --dry-run and a plan change nothing
 : > "$LOG"; [[ "$(code "$binary" input offer)" == 2 ]] || fail 'the offer is a plan (exit 2)'
 [[ "$(code "$binary" input offer --dry-run)" == 0 ]] || fail '--dry-run exits 0'

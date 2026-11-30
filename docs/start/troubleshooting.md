@@ -19,7 +19,6 @@ Start with `bxrig status` and the doctors; each prints a fix next to every faile
 | App launcher or menu | `bxrig runner doctor` |
 | Containers | `bxrig containers doctor` |
 | Shortcuts clash | `bxrig keys conflicts` |
-| Plasma panels look wrong | `bxrig plasma panels undo --yes` |
 
 ## Exit codes
 

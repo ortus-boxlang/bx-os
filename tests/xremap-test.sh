@@ -20,18 +20,18 @@ printf '#!/usr/bin/env bash\nif [[ "$1" == -u ]]; then echo "${MOCK_UID:-1000}";
 printf '#!/usr/bin/env bash\necho x86_64\n' > "$tmp/bin/uname"
 chmod +x "$tmp/bin/"*
 printf 'ID=cachyos\n' > "$tmp/os"
-run() { env BXRIG_OS_RELEASE="$tmp/os" BXRIG_STATE_HOME="$tmp/state" BXRIG_CONFIG_HOME="$tmp/cfg" HOME="$tmp/home" USER=dev PATH="$tmp/bin:$PATH" XDG_CURRENT_DESKTOP="${DESKTOP-Hyprland}" LOG="$LOG" "$@"; }
+mkdir -p "$tmp/sysd"
+run() { env BXRIG_SYSTEMD_RUN_DIR="$tmp/sysd" BXRIG_OS_RELEASE="$tmp/os" BXRIG_STATE_HOME="$tmp/state" BXRIG_CONFIG_HOME="$tmp/cfg" HOME="$tmp/home" USER=dev PATH="$tmp/bin:$PATH" XDG_CURRENT_DESKTOP="${DESKTOP-Hyprland}" LOG="$LOG" "$@"; }
 
 [[ "$(code "$binary" setup xremap)" == 2 ]] || fail 'no --yes exits 2'
 [[ "$(code "$binary" setup xremap --dry-run)" == 0 ]] || fail 'dry run exits 0'
 [[ ! -s "$LOG" ]] || fail "plan or dry run ran something: $(cat "$LOG")"
 [[ "$(MOCK_UID=0 code "$binary" setup xremap --yes)" == 4 ]] || fail 'root exits 4'
-[[ "$(DESKTOP= code "$binary" setup xremap --yes)" == 4 ]] || fail 'unknown desktop exits 4'
 [[ "$(code "$binary" setup xremap --yes)" == 0 ]] || fail 'setup xremap --yes exits 0'
 grep -q 'yay -S --needed --noconfirm xremap-hypr-bin' "$LOG" || fail 'AUR install'
 grep -q 'gpasswd -a dev input' "$LOG" || fail 'input group'
 grep -q 'udevadm control --reload-rules' "$LOG" || fail 'udev reload'
-grep -q 'systemctl --user enable xremap.service' "$LOG" || fail 'service enabled'
+grep -q 'systemctl --user enable xremap.service' "$LOG" || fail "service enabled: $(cat "$LOG")"
 grep -q 'Super-c: Ctrl-Shift-c' "$tmp/cfg/xremap/config.yml" || fail 'xremap config written'
 grep -q 'ExecStart=/usr/bin/xremap' "$tmp/cfg/systemd/user/xremap.service" || fail 'unit written'
 jq -e '.package == "xremap-hypr-bin" and .group and .udev' "$tmp/state/bxrig/setup-xremap.json" >/dev/null || fail 'state remembered'
@@ -44,8 +44,6 @@ grep -q 'pacman -Rs --noconfirm xremap-hypr-bin' "$LOG" || fail 'undo removes th
 grep -q 'gpasswd -d dev input' "$LOG" || fail 'undo removes the group it added'
 [[ ! -e "$tmp/state/bxrig/setup-xremap.json" ]] || fail 'state forgotten after undo'
 [[ "$(code "$binary" setup undo xremap --yes)" == 4 ]] || fail 'second undo exits 4'
-# --build=kde overrides the detected desktop (the form the CLI takes: --flag=value)
-run "$binary" setup xremap --build=kde --dry-run --json | jq -e '.data.steps[0].commands[0][4] == "xremap-kde-bin"' >/dev/null || fail '--build=kde picks the kde package'
 # --json stays one clean envelope even though the config files are written in the same run
 : > "$LOG"; rm -rf "$tmp/cfg" "$tmp/state" "$LOG.installed"
 run "$binary" setup xremap --yes --json | jq -e '.ok and (.data.done | map(.id) | index("config") != null)' >/dev/null || fail 'setup xremap --yes --json is not one clean envelope'

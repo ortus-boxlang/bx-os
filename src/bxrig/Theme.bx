@@ -11,7 +11,6 @@
 //   About logo        ~/.config/bxrig/theme/fastfetch-logo.ans (the laptop of `bxrig about` in the theme's colours)
 //   Hyprland accent   ~/.config/bxrig/theme/hypr.lua (read by the managed bxrig.lua), then `hyprctl reload`
 //   Neovim            ~/.local/state/bxrig/current/theme/neovim.lua (nvim's lua/plugins/theme.lua links to it)
-//   Plasma            `plasma-apply-colorscheme BreezeDark|BreezeLight`
 //   Vicinae           ~/.local/share/vicinae/themes/bxrig.toml (Vicinae watches the folder), then `vicinae theme set bxrig` when Vicinae is the launcher
 // Like `runner set` these are settings: they act at once (no --yes) and take --dry-run. User config files are never edited.
 // Exit: 0 done, 2 bad usage, 4 precondition (unknown or invalid theme), 6 a file could not be written.
@@ -120,7 +119,7 @@ class Theme {
 		new bxrig.util.JsonStore().write( "theme-state", stateFile(), { name: arguments.name, mode: arguments.mode } );
 	}
 
-	// The mode Noctalia and Plasma are set to: the theme's own unless pinned (or auto).
+	// The mode Noctalia is set to: the theme's own unless pinned (or auto).
 	function resolveMode( stateMode, c ) {
 		if ( arguments.stateMode == "theme" ) return variables.tc.isLight( arguments.c ) ? "light" : "dark";
 		return arguments.stateMode;
@@ -152,8 +151,6 @@ class Theme {
 		];
 		// Rofi reads config.rasi: a stub that imports the generated theme, written only when you have none.
 		out.append( { name: "theme-rofi-config", target: cfg() & "/rofi/config.rasi", mode: "644", content: '@theme "' & d & '/rofi.rasi"' & chr( 10 ) } );
-		// Plasma: the theme's own colour scheme (applied by notify with plasma-apply-colorscheme)
-		out.append( { name: "theme-kde", target: variables.environ.xdgData( "color-schemes/BxRig.colors" ), mode: "644", content: variables.tc.kdeColors( arguments.c, "BxRig" ) } );
 		// btop only reads a theme named in btop.conf: the file is created when missing, otherwise only its color_theme line changes.
 		out.append( { name: "theme-btop-config", target: cfg() & "/btop/btop.conf", mode: "644", content: btopConfig( cfg() & "/btop/btop.conf" ) } );
 		if ( len( arguments.neovimText ) ) out.append( { name: "theme-neovim", target: variables.config.stateDir() & "/current/theme/neovim.lua", mode: "644", content: arguments.neovimText } );
@@ -261,9 +258,9 @@ class Theme {
 		return out;
 	}
 
-	// Tells the running desktop. Returns { noctalia, plasma, hyprland, notes }.
+	// Tells the running desktop. Returns { noctalia, hyprland, notes }.
 	function notify( mode, wallpaper ) {
-		var out = { noctalia: "skipped", plasma: "skipped", hyprland: "skipped", gtk: "skipped", notes: [] };
+		var out = { noctalia: "skipped", hyprland: "skipped", gtk: "skipped", notes: [] };
 		if ( variables.proc.has( "noctalia" ) ) {
 			var a = variables.proc.exec( [ "noctalia", "msg", "color-scheme-set", "custom", "BxRigTheme" ], 30 );
 			var b = variables.proc.exec( [ "noctalia", "msg", "theme-mode-set", arguments.mode ], 30 );
@@ -276,19 +273,6 @@ class Theme {
 			} else {
 				out.noctalia = "not running";
 				out.notes.append( "Noctalia did not answer (" & trim( a.output & " " & b.output ) & "). The palette file is written; run `bxrig theme set` again from the session." );
-			}
-		}
-		if ( new bxrig.util.Desktop().inPlasma() && variables.proc.has( "plasma-apply-colorscheme" ) ) {
-			// the theme's own scheme (BxRig.colors); Plasma reloads a scheme only when the name changes, so it goes through Breeze first
-			variables.proc.exec( [ "plasma-apply-colorscheme", arguments.mode == "light" ? "BreezeLight" : "BreezeDark" ], 30 );
-			var kp = variables.proc.exec( [ "plasma-apply-colorscheme", "BxRig" ], 30 );
-			out.plasma = kp.exitCode == 0 ? "applied" : "failed";
-			// the desktop and the lock screen show the theme's wallpaper too
-			if ( len( arguments.wallpaper ) && fileExists( arguments.wallpaper ) ) {
-				if ( variables.proc.has( "plasma-apply-wallpaperimage" ) ) variables.proc.exec( [ "plasma-apply-wallpaperimage", arguments.wallpaper ], 30 );
-				if ( variables.proc.has( "kwriteconfig6" ) ) {
-					for ( var key in [ "Image", "PreviewImage" ] ) variables.proc.exec( [ "kwriteconfig6", "--file", "kscreenlockerrc", "--group", "Greeter", "--group", "Wallpaper", "--group", "org.kde.image", "--group", "General", "--key", key, "file://" & arguments.wallpaper ], 15 );
-				}
 			}
 		}
 		out.gtk = "skipped";
@@ -348,9 +332,9 @@ class Theme {
 		} else if ( !structIsEmpty( fnt ) ) {
 			n.notes.append( "font: " & fnt.family & " is not installed; run: bxrig appearance font install " & fnt.id & " --yes, then bxrig theme set " & t.name );
 		}
-		data.noctalia = n.noctalia; data.plasma = n.plasma; data.hyprland = n.hyprland; data.notes = n.notes;
+		data.noctalia = n.noctalia; data.hyprland = n.hyprland; data.notes = n.notes;
 		var lines = [ "Theme: " & t.name & " (" & t.origin & ", " & ( data.light ? "light" : "dark" ) & ", mode " & m & ")", "Files: " & data.written.len() & " written, " & data.unchanged.len() & " unchanged" ];
-		lines.append( "Noctalia: " & n.noctalia & "  Plasma: " & n.plasma & "  Hyprland: " & n.hyprland & "  GTK: " & n.gtk );
+		lines.append( "Noctalia: " & n.noctalia & "  Hyprland: " & n.hyprland & "  GTK: " & n.gtk );
 		for ( var note in n.notes ) lines.append( "note: " & note );
 		data.hints = hints();
 		for ( var h in data.hints ) lines.append( "hint: " & h );
@@ -408,7 +392,7 @@ class Theme {
 		if ( arguments.dry ) return variables.out.plan( "theme mode " & arguments.value & " (applies " & m & ")", { mode: arguments.value, applied_mode: m }, arguments.asJson, true );
 		writeState( st.name, arguments.value );
 		var n = notify( m, "" );
-		return variables.out.say( "ok", { mode: arguments.value, applied_mode: m, noctalia: n.noctalia, plasma: n.plasma }, arguments.asJson, [ "Theme mode: " & arguments.value & " (applies " & m & "). Noctalia: " & n.noctalia & "  Plasma: " & n.plasma ] );
+		return variables.out.say( "ok", { mode: arguments.value, applied_mode: m, noctalia: n.noctalia }, arguments.asJson, [ "Theme mode: " & arguments.value & " (applies " & m & "). Noctalia: " & n.noctalia ] );
 	}
 
 	function status( asJson ) {
@@ -522,7 +506,6 @@ class Theme {
 			var w = variables.proc.exec( [ "noctalia", "msg", "wallpaper-set", pick ], 30 );
 			if ( w.exitCode != 0 ) notes.append( "Noctalia did not change it: " & trim( w.output ) );
 		}
-		if ( new bxrig.util.Desktop().inPlasma() && variables.proc.has( "plasma-apply-wallpaperimage" ) ) variables.proc.exec( [ "plasma-apply-wallpaperimage", pick ], 30 );
 		directoryCreate( getDirectoryFromPath( memo ), true, true );
 		fileWrite( memo, pick );
 		var lines = [ "Wallpaper: " & pick ];

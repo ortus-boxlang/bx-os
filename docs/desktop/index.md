@@ -19,7 +19,7 @@ flowchart LR
 ```
 
 ::: card title="The desktop" href="desktop.md"
-Hyprland with Noctalia, KDE Plasma, the bar's panels and the everyday tools.
+The BxRig shell, the bar's panels and the everyday tools.
 :::
 
 ::: card title="The menu" href="menu.md"
@@ -31,7 +31,7 @@ One terminal screen for your whole machine. Run `bxrig tui`.
 :::
 
 ::: card title="Shortcuts and Mac keys" href="shortcuts.md"
-One table, two key styles, rendered for xremap, Hyprland and Plasma.
+One table, two key styles, rendered for xremap and Hyprland.
 :::
 
 ::: card title="Launcher" href="launcher.md"

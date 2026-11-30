@@ -1,12 +1,12 @@
 ---
 title: Add a shortcut
 order: 6
-summary: Add one row to the shortcut table and get the key in Hyprland, Plasma and xremap, in both key styles.
+summary: Add one row to the shortcut table and get the key in Hyprland and xremap, in both key styles.
 ---
 
 # Add a shortcut
 
-You will bind a key to a BxRig command by adding one row to one table. Hyprland, Plasma and xremap all read that table, so there is nothing else to wire up.
+You will bind a key to a BxRig command by adding one row to one table. Hyprland and xremap both read that table, so there is nothing else to wire up.
 
 ## Files you touch
 
@@ -26,7 +26,6 @@ flowchart LR
   T["Shortcuts.bx table: one row per action"] --> S["Style: Traditional or Mac"]
   S --> X["xremap: remap rows"]
   S --> H["Hyprland Lua: bind and hypr-bind rows"]
-  S --> P["Plasma kglobalshortcutsrc: bind rows"]
   T --> R["keys run ID, keys sheet, keys search"]
 ```
 
@@ -97,7 +96,7 @@ The runner test also checks that every `menu open ROUTE` key points at exactly o
 
 ## Advanced
 
-- Row kinds: `remap` (xremap rewrites the key, with `to` and `termTo` for terminals), `bind` (Hyprland and Plasma), `hypr-bind` (Hyprland only). `bx()` makes a `hypr-bind` that runs a `bxrig` command. Use `row()` directly for a Lua dispatch such as `hl.dsp.exec_cmd(terminal)`, with an options table like `{ release = true }` for key-up binds.
+- Row kinds: `remap` (xremap rewrites the key, with `to` and `termTo` for terminals), `hypr-bind` (Hyprland). `bx()` makes a `hypr-bind` that runs a `bxrig` command. Use `row()` directly for a Lua dispatch such as `hl.dsp.exec_cmd(terminal)`, with an options table like `{ release = true }` for key-up binds.
 - Users rebind with `bxrig keys set ID KEYS --yes`; overrides live in `~/.config/bxrig/shortcuts.json`. Only bindings can be changed, not remaps.
 - `bxrig keys style traditional|mac` picks the style. See [Shortcuts](../desktop/shortcuts.md) for the user view.
 - Next: [Tests](tests.md), [Code rules](code-rules.md).

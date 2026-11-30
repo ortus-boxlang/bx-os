@@ -11,28 +11,6 @@ class Setup {
 		return this;
 	}
 
-	// The version of the installed kwin package ("6.6.2"), or "" when it is not installed.
-	function kwinVersion() {
-		try {
-			var v = variables.pacman.version( "kwin" );
-			// an epoch ("4:6.3.6-1" on Debian) and the release are not part of the version
-			if ( find( ":", v ) ) v = listRest( v, ":" );
-			return len( v ) ? listFirst( v, "-" ) : "";
-		} catch ( any e ) {
-			return "";
-		}
-	}
-
-	// True when HyprKwin looks installed for this user (its data folder or a hyprkwin script package).
-	function hyprkwinInstalled() {
-		var home = new bxrig.util.Env().named( "home", "" );
-		if ( directoryExists( home & "/.local/share/hyprkwin" ) ) return true;
-		var scripts = home & "/.local/share/kwin/scripts";
-		if ( !directoryExists( scripts ) ) return false;
-		for ( var d in directoryList( scripts, false, "name" ) ) if ( left( lCase( d ), 8 ) == "hyprkwin" ) return true;
-		return false;
-	}
-
 	// The OS id from os-release (BXRIG_OS_RELEASE overrides the file for tests): "cachyos", "arch" or whatever the file says.
 	function osId() {
 		var file = new bxrig.util.Env().named( "osRelease", "/etc/os-release" );
@@ -60,17 +38,6 @@ class Setup {
 		}
 	}
 
-	// Where `setup plasma` remembers that it turned the Bluetooth service on (so `setup undo plasma` turns it off again).
-	function plasmaStateFile() {
-		return new bxrig.ConfigService().stateDir() & "/setup-plasma.json";
-	}
-
-	// True when a previous `setup plasma` turned bluetooth.service on.
-	function plasmaBluetooth() {
-		var data = new bxrig.util.JsonStore().load( plasmaStateFile() );
-		return structKeyExists( data, "bluetooth" ) && data.bluetooth == true;
-	}
-
 	// Node.js through nvm: nvm is a shell function, so it is probed by sourcing nvm.sh in a bash subshell ("" when none).
 	function nodeVersion( nvmDir ) {
 		if ( !fileExists( arguments.nvmDir & "/nvm.sh" ) ) return "";
@@ -95,22 +62,19 @@ class Setup {
 			arch: trim( variables.inst.proc().exec( [ "uname", "-m" ], 10 ).output ),
 			hasPacman: variables.pacman.available(),
 			hyprlandAdded: hyprlandAdded(),
-			plasmaBluetooth: plasmaBluetooth(),
 			bluetoothEnabled: new bxrig.util.Systemd( variables.inst.runner() ).enabled( new bxrig.SetupPlan().bluetoothUnit() ),
 			systemdRunning: new bxrig.util.Systemd( variables.inst.runner() ).running(),
 			isRoot: variables.inst.isRoot(),
 			hasSudo: variables.inst.hasCommand( "sudo" ),
-			kwinVersion: kwinVersion(),
 			desktop: new bxrig.util.Desktop().raw(),
 			sessionType: new bxrig.util.Desktop().session(),
 			installed: new bxrig.Packages( variables.cli, {} ).installedNames(),
-			hyprkwinInstalled: hyprkwinInstalled(),
 			user: new bxrig.util.Env().user(),
 			loginShell: new bxrig.util.Env().named( "shell", "" ),
 			hasYay: variables.aur.available(),
 			groups: listToArray( trim( variables.inst.proc().exec( [ "id", "-nG" ], 10 ).output ), " " ),
 			udevRule: fileExists( new bxrig.SetupPlan().udevRulePath() ),
-			workDir: reReplace( getTempDirectory(), "/+$", "" ) & "/bxrig-hyprkwin-" & left( createUUID(), 8 )
+			workDir: reReplace( getTempDirectory(), "/+$", "" ) & "/bxrig-setup-" & left( createUUID(), 8 )
 		};
 	}
 
@@ -131,25 +95,6 @@ class Setup {
 	function shell( opts, yes, dryRun, asJson ) {
 		var f = facts();
 		return execute( "setup shell", new bxrig.SetupPlan().shell( f, opts ), f, yes, dryRun, asJson );
-	}
-
-	// `setup plasma [--keys | --undo-keys]`
-	function plasma( opts, yes, dryRun, asJson ) {
-		var f = facts();
-		var plan = new bxrig.SetupPlan().plasma( f, opts );
-		var exit = execute( "setup plasma", plan, f, yes, dryRun, asJson );
-		if ( exit == 0 && yes && !dryRun && plan.steps.filter( function( st ) { return st.id == "bluetooth"; } ).len() ) {
-			new bxrig.ConfigService().writeAtomic( plasmaStateFile(), jsonSerialize( { bluetooth: true, time: now() & "" } ), "600" );
-		}
-		return exit;
-	}
-
-	// `setup undo plasma`
-	function undoPlasma( yes, dryRun, asJson ) {
-		var f = facts();
-		var exit = execute( "setup undo plasma", new bxrig.SetupPlan().undoPlasma( f ), f, yes, dryRun, asJson );
-		if ( exit == 0 && yes && !dryRun && fileExists( plasmaStateFile() ) ) fileDelete( plasmaStateFile() );
-		return exit;
 	}
 
 	// `setup hyprland`: the missing packages, then the list of what was installed is remembered for undo.
@@ -178,7 +123,7 @@ class Setup {
 		return new bxrig.ConfigService().stateDir() & "/setup-xremap.json";
 	}
 
-	// `setup xremap [--build=hypr|kde]`
+	// `setup xremap`
 	function xremap( opts, yes, dryRun, asJson ) {
 		var f = facts();
 		var plan = new bxrig.SetupPlan().xremap( f, opts );
@@ -208,12 +153,10 @@ class Setup {
 		var wanted = variables.pacman.pkgs( new bxrig.SetupPlan().hyprlandPackages() );
 		var have = new bxrig.Packages( variables.cli, {} ).installedNames();
 		var present = wanted.filter( function( p ) { return structKeyExists( have, p ); } );
-		var data = { plasma: { kwin: kwinVersion(), hyprkwin: hyprkwinInstalled() }, hyprland: { installed: present.len(), wanted: wanted.len(), complete: present.len() == wanted.len() } };
+		var data = { hyprland: { installed: present.len(), wanted: wanted.len(), complete: present.len() == wanted.len() } };
 		if ( asJson ) println( variables.cli.envelope( "setup status", 0, data ) );
 		else {
-			println( "plasma: kwin " & ( len( data.plasma.kwin ) ? data.plasma.kwin : "not installed" ) );
-			println( "plasma: HyprKwin " & ( data.plasma.hyprkwin ? "installed" : "not installed" ) );
-			println( "hyprland: " & data.hyprland.installed & " of " & data.hyprland.wanted & " packages installed" );
+			println( "BxRig shell: " & data.hyprland.installed & " of " & data.hyprland.wanted & " packages installed" );
 		}
 		return new bxrig.util.Exit().ok();
 	}

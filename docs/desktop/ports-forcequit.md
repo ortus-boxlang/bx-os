@@ -45,6 +45,6 @@ An app with a process in uninterruptible sleep, stopped or defunct is marked **N
 
 ## Limits
 
-- The app list needs Hyprland. On Plasma the shortcut and `bxrig forcequit` use the crosshair (`--pick`).
+- The app list needs the BxRig shell. Elsewhere `bxrig forcequit --pick` uses the crosshair.
 - The Force Quit window was seen in the test desktop with a fake window list, not on a real Hyprland session. The Ports tab was seen with real ports, but not with a conflict or a stubborn process (those are tested with fake `ss` and `kill`).
 - If your Noctalia settings were changed in its own settings window, `settings.toml` can hold its own plugin list and a new plugin like `bxrig/forcequit` has to be added to that list before its panel opens. BxRig writes the list into `config.toml` only; a plugins command that also fixes `settings.toml` is planned.

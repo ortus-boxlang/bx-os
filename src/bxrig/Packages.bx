@@ -1,5 +1,5 @@
 // Read-only package commands on the catalog: lists, profiles, plan, package-status, package-source.
-// Selection is the Resolver's job; this class gathers system facts (installed packages, running shell),
+// Selection is the Resolver's job; this class gathers system facts (installed packages),
 // prints human or --json output and returns the exit code. Nothing here changes the system.
 class Packages {
 	function init( cli, cat ) {
@@ -59,11 +59,6 @@ class Packages {
 		} catch ( any e ) { return ""; }
 	}
 
-	// The running shell ("hyprland", "plasma" or "" when unknown) from XDG_CURRENT_DESKTOP.
-	function defaultShell() {
-		return new bxrig.util.Desktop().shell();
-	}
-
 	// desktop-list, tui-list, web-list, optional-list: the catalog filtered by kind or tier.
 	function listApps( command, asJson ) {
 		var rows = variables.cat.apps.filter( function( a ) {
@@ -102,13 +97,12 @@ class Packages {
 		} else {
 			for ( var i = 2; i <= p.len(); i++ ) ids.append( p[i] );
 		}
-		var shell = structKeyExists( options, "shell" ) ? options.shell : defaultShell();
-		var bad = !isSimpleValue( profile ) || profile == true || !isSimpleValue( shell ) || shell == true
+		var bad = !isSimpleValue( profile ) || profile == true
 		|| ( profileCmd && p.len() != 2 )
 		|| ( arrayFind( [ "optional-plan", "optional-install" ], cmd ) && !ids.len() );
 		var what = profileCmd ? " NAME" : ( arrayFind( [ "optional-plan", "optional-install" ], cmd ) ? " ID [ID...]" : " [ID...] [--profile=NAME]" );
-		var usage = "Usage: bxrig " & cmd & what & " [--optional] [--shell=hyprland|plasma|all] [--json]" & ( findNoCase( "install", cmd ) && !findNoCase( "plan", cmd ) ? " [--yes] [--dry-run]" : "" );
-		return { bad: bad, usage: usage, req: { ids: ids, profile: profile, optional: structKeyExists( options, "optional" ), shell: shell } };
+		var usage = "Usage: bxrig " & cmd & what & " [--optional] [--json]" & ( findNoCase( "install", cmd ) && !findNoCase( "plan", cmd ) ? " [--yes] [--dry-run]" : "" );
+		return { bad: bad, usage: usage, req: { ids: ids, profile: profile, optional: structKeyExists( options, "optional" ) } };
 	}
 
 	// install and its aliases. Rules: no --yes prints the plan and exits 2; --dry-run prints it and exits 0; nothing
@@ -124,7 +118,7 @@ class Packages {
 			for ( var e in res.errors ) println( "error: " & e );
 			return new bxrig.util.Exit().usage();
 		}
-		var selection = { mode: res.mode, ids: req.ids, profile: req.profile, optional: req.optional, shell: req.shell };
+		var selection = { mode: res.mode, ids: req.ids, profile: req.profile, optional: req.optional };
 		if ( res.failed.len() ) {
 			for ( var f in res.failed ) println( "Failed: " & f.id & " (" & f.error & "). Nothing was changed." );
 			if ( asJson ) println( variables.cli.envelope( cmd, 3, { selection: selection, would_install: [], done: [], failed: res.failed, skipped: res.skipped } ) );
@@ -191,17 +185,17 @@ class Packages {
 			} );
 		var code = res.failed.len() ? 3 : 0;
 		if ( asJson ) {
-			var selection = { mode: res.mode, ids: req.ids, profile: req.profile, optional: req.optional, shell: req.shell };
+			var selection = { mode: res.mode, ids: req.ids, profile: req.profile, optional: req.optional };
 			println( variables.cli.envelope( command, code, { selection: selection, would_install: wouldInstall, done: [], failed: res.failed, skipped: res.skipped } ) );
 			return code;
 		}
 		var label = res.mode == "default" ? "default tier" : ( res.mode == "profile" ? "profile " & req.profile : "named apps" );
-		println( "Plan (" & label & ( len( req.shell ) ? ", shell " & req.shell : "" ) & "): " & wouldInstall.len() & " to install, " & res.skipped.len() & " skipped" );
+		println( "Plan (" & label & "): " & wouldInstall.len() & " to install, " & res.skipped.len() & " skipped" );
 		for ( var w in wouldInstall ) println( "  " & w.id & "  [" & w.source & "]" );
 		var counts = {};
 		for ( var s in res.skipped ) counts[s.reason] = ( structKeyExists( counts, s.reason ) ? counts[s.reason] : 0 ) + 1;
 		var parts = [];
-		for ( var reason in [ "optional", "wrong_shell", "unresolved", "installed" ] ) if ( structKeyExists( counts, reason ) ) parts.append( reason & " " & counts[reason] );
+		for ( var reason in [ "optional", "unresolved", "installed" ] ) if ( structKeyExists( counts, reason ) ) parts.append( reason & " " & counts[reason] );
 		if ( parts.len() ) println( "Skipped: " & parts.toList( ", " ) );
 		for ( var f in res.failed ) println( "Failed: " & f.id & " (" & f.error & ")" );
 		println( "Read-only plan; nothing was installed." );

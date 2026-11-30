@@ -1,11 +1,11 @@
 ---
 name: bxrig
-description: "Use this skill when the user asks about BxRig, the developer rig tool: an opinionated, beautiful desktop for developers, built for CachyOS and Arch today (Hyprland + Noctalia, KDE Plasma): its commands, conventions, config files, how to run it safely, or how to change something on a machine that BxRig set up."
+description: "Use this skill when the user asks about BxRig, the developer rig tool: an opinionated, beautiful desktop for developers, built for CachyOS and Arch today (its own shell, built on Hyprland and Noctalia): its commands, conventions, config files, how to run it safely, or how to change something on a machine that BxRig set up."
 ---
 
 # BxRig
 
-BxRig brings an opinionated, beautiful and efficient desktop to Linux, built for developers. Supported today: CachyOS and Arch Linux (Debian, Ubuntu and Fedora are the direction, not yet supported). It turns a CachyOS or Arch install into a finished developer rig: Hyprland with Noctalia (KDE Plasma stays installed beside it), BoxLang and MatchBox, apps, shell, AI agents. It is one native binary, `bxrig`, written in BoxLang and compiled with MatchBox. Docs: https://bxrig.boxlang.io
+BxRig brings an opinionated, beautiful and efficient desktop to Linux, built for developers. Supported today: CachyOS and Arch Linux (Debian, Ubuntu and Fedora are the direction, not yet supported). It turns a CachyOS or Arch install into a finished developer rig: its own desktop shell (built on Hyprland and Noctalia), BoxLang and MatchBox, apps, shell, AI agents. It is one native binary, `bxrig`, written in BoxLang and compiled with MatchBox. Docs: https://bxrig.boxlang.io
 
 ## Rules every command follows
 

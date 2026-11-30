@@ -3,7 +3,7 @@
 . "$(dirname "$0")/lib/harness.sh"
 mkdir -p "$tmp/bin" "$tmp/home" "$tmp/state"; export LOG="$tmp/log"; : > "$LOG"
 logger() { printf '#!/usr/bin/env bash\necho "%s $*" >> "$LOG"\n%s\n' "$1" "${2:-}" > "$tmp/bin/$1"; }
-for t in noctalia plasma-apply-colorscheme hyprctl; do logger $t; done
+for t in noctalia hyprctl; do logger $t; done
 chmod +x "$tmp/bin"/*
 run() { env HOME="$tmp/home" BXRIG_CONFIG_HOME="$tmp/cfg" BXRIG_STATE_HOME="$tmp/state" PATH="$tmp/bin:$PATH" LOG="$LOG" "$@"; }
 
@@ -16,7 +16,7 @@ run "$binary" theme show bxrig | grep -q 'accent #00ff78' || fail 'show'
 [[ "$(code "$binary" theme)" == 2 ]] || fail 'usage exits 2'
 
 # dry run changes nothing
-run "$binary" theme set catppuccin --dry-run --json | jq -e '.dry_run and (.data.files | length == 22)' >/dev/null || fail 'dry run plan'
+run "$binary" theme set catppuccin --dry-run --json | jq -e '.dry_run and (.data.files | length == 21)' >/dev/null || fail 'dry run plan'
 [[ ! -e "$tmp/cfg" ]] || fail 'dry run wrote files'
 
 # set a dark theme: files, then the desktop is told
@@ -27,15 +27,12 @@ jq -e '.version == 2 and .dark.primary == "#89b4fa" and .light.surface == "#1e1e
 grep -q 'background = #1e1e2e' "$tmp/cfg/bxrig/theme/ghostty" && grep -q '^palette = 15=#cdd6f4' "$tmp/cfg/bxrig/theme/ghostty" || fail 'ghostty content'
 grep -q 'rgba(89b4faee)' "$tmp/cfg/bxrig/theme/hypr.lua" || fail 'hypr accent'
 grep -q 'noctalia msg color-scheme-set custom BxRigTheme' "$LOG" && grep -q 'noctalia msg theme-mode-set dark' "$LOG" || fail "noctalia: $(cat "$LOG")"
-! grep -q 'plasma-apply-colorscheme' "$LOG" || fail 'plasma only on KDE'
 jq -e '.name == "catppuccin" and .mode == "theme"' "$tmp/cfg/bxrig/theme.json" >/dev/null || fail 'state file'
 
-# the same theme again: nothing rewritten; a light theme sets light; KDE gets Breeze; Hyprland reloads
-run "$binary" theme set catppuccin --json | jq -e '(.data.written | length == 0) and (.data.unchanged | length == 22)' >/dev/null || fail 'second set is a no-op'
-: > "$LOG"; XDG_CURRENT_DESKTOP=KDE HYPRLAND_INSTANCE_SIGNATURE=x run "$binary" theme set catppuccin-latte --json | jq -e '.data.applied_mode == "light" and .data.plasma == "applied" and .data.hyprland == "reloaded"' >/dev/null || fail 'light theme on KDE and Hyprland'
-grep -q 'noctalia msg theme-mode-set light' "$LOG" && grep -q 'plasma-apply-colorscheme BreezeLight' "$LOG" && grep -q 'hyprctl reload' "$LOG" || fail "light: $(cat "$LOG")"
-grep -q 'plasma-apply-colorscheme BxRig' "$LOG" || fail 'Plasma gets the theme scheme, not only Breeze'
-grep -q '^\[Colors:Window\]' "$tmp/home/.local/share/color-schemes/BxRig.colors" && grep -q '^BackgroundNormal=239,241,245' "$tmp/home/.local/share/color-schemes/BxRig.colors" || fail "KDE scheme: $(head -12 "$tmp/home/.local/share/color-schemes/BxRig.colors")"
+# the same theme again: nothing rewritten; a light theme sets light; Hyprland reloads
+run "$binary" theme set catppuccin --json | jq -e '(.data.written | length == 0) and (.data.unchanged | length == 21)' >/dev/null || fail 'second set is a no-op'
+: > "$LOG"; HYPRLAND_INSTANCE_SIGNATURE=x run "$binary" theme set catppuccin-latte --json | jq -e '.data.applied_mode == "light" and .data.hyprland == "reloaded"' >/dev/null || fail 'light theme and Hyprland'
+grep -q 'noctalia msg theme-mode-set light' "$LOG" && grep -q 'hyprctl reload' "$LOG" || fail "light: $(cat "$LOG")"
 
 # bundled BxRig themes bring a wallpaper (only when the file exists); --keep-wallpaper skips it
 mkdir -p "$tmp/home/Pictures/BxRig"; : > "$LOG"
@@ -56,7 +53,7 @@ run "$binary" theme mode theme >/dev/null; jq -e '.mode == "theme"' "$tmp/cfg/bx
 [[ "$(code "$binary" theme mode sideways)" == 2 ]] || fail 'bad mode value'
 
 # status, next, random
-run "$binary" theme status --json | jq -e '.data.name == "catppuccin" and (.data.files | map(select(.state == "clean")) | length == 22)' >/dev/null || fail 'status'
+run "$binary" theme status --json | jq -e '.data.name == "catppuccin" and (.data.files | map(select(.state == "clean")) | length == 21)' >/dev/null || fail 'status'
 run "$binary" theme next --json | jq -e '.ok and .data.theme != "catppuccin"' >/dev/null || fail 'next'
 before="$(jq -r .name "$tmp/cfg/bxrig/theme.json")"; run "$binary" theme random >/dev/null; [[ "$(jq -r .name "$tmp/cfg/bxrig/theme.json")" != "$before" ]] || fail 'random picks another theme'
 

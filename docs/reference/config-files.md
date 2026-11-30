@@ -39,7 +39,6 @@ summary: Where BxRig keeps things.
 | `/etc/pam.d/sudo` and `.bxrig-backup` | one marked line per `bxrig security fingerprint\|fido2 on`; the backup is the original |
 | `/etc/sudoers.d/50-bxrig-nopasswd` | passwordless sudo (`bxrig security passwordless-sudo on`) |
 | `/etc/systemd/system/automatic-timezoned.service`, `/etc/geoclue/conf.d/90-bxrig-timezone.conf` | the automatic time zone (`bxrig time auto on`) |
-| `~/.config/bxrig/plasma-panels/` | the Plasma panel layout and its backup |
 | `~/.config/bxrig/welcome.html` | the getting-started page |
 | `~/.config/bxrig/agents.json` | BoxLang agents: each project's port, the default agent, the projects folder when you changed it, projects added by path, the agents' skills you reviewed |
 | `~/.config/systemd/user/bxrig-agent-NAME.service` | one BoxLang agent running in the background (`bxrig ai agents start NAME`) |

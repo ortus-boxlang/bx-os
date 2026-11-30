@@ -4,14 +4,14 @@
 mkdir -p "$tmp/bin" "$tmp/home" "$tmp/nobin"; export LOG="$tmp/log"; : > "$LOG"
 logger() { printf '#!/usr/bin/env bash\necho "%s $*" >> "$LOG"\n%s\n' "$1" "${2:-}" > "$tmp/bin/$1"; }
 logger noctalia 'case "$2" in notification-dnd-status) echo "on" ;; esac'
-for t in spectacle grim slurp systemd-run systemctl wl-copy; do logger $t; done
+for t in grim slurp systemd-run systemctl wl-copy; do logger $t; done
 logger tesseract 'echo "some text"'
 logger zbarimg 'echo "https://example.com"'
 logger qrencode 'echo "QR"'
 chmod +x "$tmp/bin"/*
 run() { env HOME="$tmp/home" BXRIG_CONFIG_HOME="$tmp/cfg" PATH="$tmp/bin:$PATH" LOG="$LOG" "$@"; }
 
-# screenshots: Noctalia on Hyprland, Spectacle on Plasma, grim and slurp without Noctalia
+# screenshots: Noctalia on the BxRig shell, grim and slurp without Noctalia
 run "$binary" screenshot screen | true; grep -q 'noctalia msg screenshot-fullscreen' "$LOG" || fail "screen: $(cat "$LOG")"
 : > "$LOG"; run "$binary" screenshot region --edit; grep -q 'noctalia msg screenshot-region .*--annotate' "$LOG" && ! grep -q -- '--no-annotate' "$LOG" || fail 'region --edit'
 grep -q -- '--copy-to-clipboard --save-to-file --directory ' "$LOG" || fail 'screenshots copy and save by default'
@@ -20,7 +20,6 @@ run "$binary" screenshot settings --copy=off >/dev/null; : > "$LOG"; run "$binar
 run "$binary" screenshot settings --save=off >/dev/null; [[ "$(code "$binary" screenshot region)" == 2 ]] || fail 'copy, save and edit all off exits 2'
 run "$binary" screenshot settings --copy=on --save=on >/dev/null
 run "$binary" screenshot window; grep -q 'noctalia msg screenshot-window' "$LOG" || fail 'window'
-: > "$LOG"; BXRIG_DESKTOP=KDE run "$binary" screenshot region; grep -q 'spectacle -r' "$LOG" || fail 'plasma uses spectacle'
 mv "$tmp/bin/noctalia" "$tmp/noctalia.off"; : > "$LOG"
 run "$binary" screenshot region --dry-run | grep -q 'grim -g' || fail 'fallback is grim and slurp'
 mv "$tmp/noctalia.off" "$tmp/bin/noctalia"
@@ -30,7 +29,6 @@ mv "$tmp/noctalia.off" "$tmp/bin/noctalia"
 : > "$LOG"; run "$binary" screenshot ocr | grep -q 'Copied' || fail 'ocr'
 grep -q '^grim -g' "$LOG" && grep -q '^tesseract ' "$LOG" && grep -q '^wl-copy' "$LOG" || fail "ocr tools: $(cat "$LOG")"
 : > "$LOG"; run "$binary" screenshot qr | grep -q 'Copied' || fail 'qr scan'; grep -q '^zbarimg -q --raw' "$LOG" || fail 'zbarimg'
-: > "$LOG"; BXRIG_DESKTOP=KDE run "$binary" screenshot ocr --dry-run | grep -q 'spectacle -b -n -r -o' || fail 'plasma ocr uses spectacle'
 rc=0; env HOME="$tmp/home" BXRIG_CONFIG_HOME="$tmp/cfg" PATH="$tmp/nobin" "$binary" screenshot ocr >/dev/null 2>&1 || rc=$?; [[ "$rc" == 4 ]] || fail "ocr without tools exits 4 (got $rc)"
 
 # qr make

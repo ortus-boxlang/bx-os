@@ -5,7 +5,7 @@ description: "Use this skill when installing or choosing apps with BxRig: the ap
 
 # BxRig: apps
 
-- The catalog: `bxrig catalog list|show ID|groups|check`. Install: `bxrig install ID... [--yes]`, `bxrig profile-install NAME`, `bxrig install --shell=hyprland|plasma|all`. Sources: pacman, AUR (yay), Omarchy PKGBUILDs, vendor installer scripts, web apps.
+- The catalog: `bxrig catalog list|show ID|groups|check`. Install: `bxrig install ID... [--yes]`, `bxrig profile-install NAME`. Sources: pacman, AUR (yay), Omarchy PKGBUILDs, vendor installer scripts, web apps.
 - Web apps (frameless windows): `bxrig web add NAME URL --yes`, `web list`, `web rm NAME`, `web install google|microsoft|apple|boxlang|all --yes`.
 - Defaults: `bxrig default show|browser ID|terminal ID|filemanager ID --yes`.
 - Dictation: `bxrig dictation setup superwhisper|voxtype --yes`. Quick Look: `bxrig quicklook PATH`. Dolphin: `bxrig dolphin doctor [--fix]`. Strata Send-to providers: `bxrig strata integrations`.

@@ -131,7 +131,7 @@ else
 		step real-aur-xremap-hypr-exists    0               yay -Si xremap-hypr-bin
 		step real-aur-xremap-kde-exists     0               yay -Si xremap-kde-bin
 	fi
-	step real-keys-render-all             0               bash -c "for t in xremap hyprland plasma; do '$BIN' keys render \$t | grep -q . || exit 1; done"
+	step real-keys-render-all             0               bash -c "for t in xremap hyprland; do '$BIN' keys render \$t | grep -q . || exit 1; done"
 	step real-setup-hyprland              0               "$BIN" setup hyprland --yes
 	step real-hyprland-noctalia-installed 0               pacman -Q hyprland noctalia uwsm hyprlock
 	step real-starter-files-written       0               bash -c 'for f in .config/hypr/hyprland.lua .config/hypr/bxrig.lua .config/noctalia/config.toml .config/noctalia/palettes/BxRig.json .config/xremap/config.yml Pictures/BxRig/bxrig.jpg; do test -s "$HOME/$f" || { echo "missing $f"; exit 1; }; done'

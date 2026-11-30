@@ -1,19 +1,14 @@
 // Turns facts about the machine and a request into the ordered steps of `bxrig setup`. Pure: no I/O.
 //
-//   plasma( facts, opts )      -> { target, errors: [ text ], warnings: [ text ], notes: [ text ], steps: [ step ] }
-//   undoPlasma( facts )        -> same shape
-//   hyprland( facts, opts )    -> same shape (packages only for now; configs and keys are the next slices)
+//   hyprland( facts, opts )    -> { target, errors: [ text ], warnings: [ text ], notes: [ text ], steps: [ step ] } (the BxRig shell: packages, configs, keys, login session)
 //   undoHyprland( facts )      -> same shape
-//   step = { id, title, kind: "pacman"|"git"|"hyprkwin", commands: [ argv... ] }
+//   step = { id, title, kind: "pacman"|"git"|..., commands: [ argv... ] }
 //
-// facts: { isRoot, hasSudo, kwinVersion ("6.6.2" or ""), desktop (XDG_CURRENT_DESKTOP), sessionType (XDG_SESSION_TYPE),
-//          installed (set of pacman package names), hyprkwinInstalled, workDir (temp dir for the HyprKwin checkout),
+// facts: { isRoot, hasSudo, desktop (XDG_CURRENT_DESKTOP), sessionType (XDG_SESSION_TYPE), installed (set of pacman package names), workDir,
 //          os ("cachyos"/"arch"/...), arch ("x86_64"), hasPacman, hyprlandAdded (packages a previous `setup hyprland` installed),
-//          bluetoothEnabled (bluetooth.service is enabled; a missing key counts as not enabled),
-//          plasmaBluetooth (a previous `setup plasma` turned the Bluetooth service on; a missing key counts as no) }
-// opts:  { keys: bool, undoKeys: bool }
+//          bluetoothEnabled (bluetooth.service is enabled; a missing key counts as not enabled) }
 //
-// Errors are preconditions (exit 4): nothing runs when there is one. HyprKwin is taken from a pinned full commit.
+// Errors are preconditions (exit 4): nothing runs when there is one.
 class SetupPlan {
 	function init() {
 		variables.pacman = new bxrig.util.Packages().native();
@@ -23,95 +18,10 @@ class SetupPlan {
 		return this;
 	}
 
-	// The pinned HyprKwin release (v1.2.0). Re-pin by resolving a new tag and checking `tools/` still has the scripts used below.
-	function pins() {
-		return { hyprkwin: { repo: "https://github.com/DGBooth/HyprKwin.git", tag: "v1.2.0", commit: "31abb63939111a811d1e356c693cda5dbe54ed69" } };
-	}
-
-	// Packages HyprKwin's helper scripts need (python-dbus, qdbus6 from qt6-tools, PyGObject for hyprkwinctl), git for the checkout, and
-	// swayidle, which notices idle for the screensaver on Plasma.
-	function plasmaDeps() {
-		// kpackage: kpackagetool6, which installs the KWin script (part of Plasma on Arch, a package of its own on Debian and Ubuntu)
-		return [ "git", "kpackage", "python-dbus", "python-gobject", "qt6-tools", "swayidle" ];
-	}
-
-	// Plasma versions HyprKwin is tested on: 6.6 and 6.8; 6.7 should work but is untested.
-	function plasmaSupport( version ) {
-		var parts = listToArray( version, "." );
-		if ( parts.len() < 2 || parts[1] != "6" ) return "unsupported";
-		if ( parts[2] == "6" || parts[2] == "8" ) return "tested";
-		if ( parts[2] == "7" ) return "untested";
-		return "unsupported";
-	}
-
-	// The two commands that check out HyprKwin at the pinned commit into `dir`.
-	function fetchCommands( dir ) {
-		var pin = pins().hyprkwin;
-		return [
-			[ "git", "clone", "--quiet", pin.repo, dir ],
-			[ "git", "-C", dir, "checkout", "--quiet", pin.commit ]
-		];
-	}
-
-	// A command that runs a script of the HyprKwin checkout from its own directory, as the normal user.
-	function inCheckout( dir, script ) {
-		var argv = [ "env", "-C", dir ];
-		for ( var a in script ) argv.append( a );
-		return argv;
-	}
-
-	// Preconditions shared by every plasma request. Returns { errors, warnings }.
-	function plasmaPreflight( facts ) {
-		var out = { errors: [], warnings: [] };
-		if ( facts.isRoot ) out.errors.append( "Run as a regular user; sudo is used only for the pacman step shown in the plan" );
-		if ( !len( facts.kwinVersion ) ) out.errors.append( "KDE Plasma is not installed (kwin was not found)" );
-		else {
-			var support = plasmaSupport( facts.kwinVersion );
-			if ( support == "unsupported" ) out.errors.append( "HyprKwin supports Plasma 6.6 and 6.8; found " & facts.kwinVersion );
-			if ( support == "untested" ) out.warnings.append( "Plasma " & facts.kwinVersion & " should work but HyprKwin is no longer tested on 6.7" );
-		}
-		if ( findNoCase( "kde", facts.desktop ) > 0 && lCase( facts.sessionType ) == "x11" ) out.errors.append( "HyprKwin needs a Wayland session; this is an X11 session" );
-		return out;
-	}
-
-	// The steps for `setup plasma`, `setup plasma --keys` and `setup plasma --undo-keys`.
-	function plasma( facts, opts ) {
-		var out = { target: "plasma", errors: [], warnings: [], notes: [], steps: [] };
-		var pre = plasmaPreflight( facts );
-		out.errors = pre.errors; out.warnings = pre.warnings;
-		if ( ( opts.keys ?: false ) && ( opts.undoKeys ?: false ) ) out.errors.append( "Choose --keys or --undo-keys, not both" );
-		if ( ( opts.undoKeys ?: false ) && !facts.hyprkwinInstalled ) out.errors.append( "HyprKwin is not installed, so there are no keys to hand back" );
-		// The Bluetooth service on every setup path (Hyprland has its own step): skipped when it is already enabled; bluez comes with it when missing.
-		var needBluetooth = !( opts.undoKeys ?: false ) && !( structKeyExists( facts, "bluetoothEnabled" ) && facts.bluetoothEnabled );
-		var wanted = plasmaDeps();
-		if ( needBluetooth ) for ( var bp in bluetoothPackages() ) wanted.append( bp );
-		var missing = missingOf( wanted, facts.installed );
-		if ( ( missing.len() || needBluetooth ) && !facts.hasSudo ) out.errors.append( "sudo is required to install " & missing.toList( " " ) & " but was not found" );
-		if ( out.errors.len() ) return out;
-
-		if ( missing.len() ) {
-			out.steps.append( { id: "packages", title: "install " & variables.pacman.pkgs( missing ).toList( " " ), kind: "pacman", commands: installCommands( missing ) } );
-		}
-		if ( needBluetooth ) out.steps.append( bluetoothStep() );
-		out.steps.append( { id: "fetch", title: "check out HyprKwin " & pins().hyprkwin.tag & " (commit " & left( pins().hyprkwin.commit, 7 ) & ")", kind: "git", commands: fetchCommands( facts.workDir ) } );
-		if ( opts.undoKeys ?: false ) {
-			out.steps.append( { id: "keys-restore", title: "give Plasma's keys back to their old owners", kind: "hyprkwin", commands: [ inCheckout( facts.workDir, [ "python3", "tools/hyprkwin-shortcuts.py", "restore" ] ) ] } );
-			return out;
-		}
-		out.steps.append( { id: "install", title: facts.hyprkwinInstalled ? "update HyprKwin (backs up your shortcuts first, reloads the script)" : "install HyprKwin and its animations (backs up your shortcuts first)", kind: "hyprkwin", commands: [ inCheckout( facts.workDir, [ "tools/install.sh" ] ) ] } );
-		if ( opts.keys ?: false ) {
-			out.steps.append( { id: "keys-apply", title: "hand Plasma's clashing keys (Meta+Left, Meta+1...) to HyprKwin", kind: "hyprkwin", commands: [ inCheckout( facts.workDir, [ "python3", "tools/hyprkwin-shortcuts.py", "apply" ] ) ] } );
-		} else {
-			out.notes.append( "Plasma keeps its own shortcuts. Run `bxrig setup plasma --keys` to hand the clashing ones to HyprKwin (backed up; --undo-keys restores them)." );
-		}
-		if ( !facts.hyprkwinInstalled ) out.notes.append( "Log out and back in once so KWin picks up the animations effect." );
-		return out;
-	}
-
 	// The packages `setup hyprland` installs, one `pacman -S --needed` call. All are in the official Arch `extra` repo (and mirrored
 	// by CachyOS). Noctalia is the native `noctalia` package, the one CachyOS's own meta-package depends on. Not used: the Quickshell
 	// variant `noctalia-shell` + `noctalia-qs` (the fork conflicts with `quickshell`) and `cachyos-hypr-noctalia`, which provides
-	// and conflicts with `cachyos-desktop-settings` and could remove it from a KDE install.
+	// and conflicts with `cachyos-desktop-settings` and could remove it from another install.
 	function hyprlandPackages( terminal = "" ) {
 		if ( !len( arguments.terminal ) ) arguments.terminal = new bxrig.TerminalConfig().defaultTerminal();
 		var t = new bxrig.TerminalConfig().find( arguments.terminal );
@@ -208,8 +118,9 @@ class SetupPlan {
 		if ( needBluetooth ) out.steps.append( bluetoothStep() );
 		out.steps.append( { id: "images", title: "write the BxRig logo and wallpapers to ~/Pictures/BxRig (missing ones only)", kind: "assets", commands: [] } );
 		out.steps.append( { id: "starter", title: "write the starter Noctalia config and palette, and hyprland.lua (" & term & " on Super+Enter, " & lay & " layout) if you have none (existing files are kept)", kind: "starter", opts: parsed.value, commands: [] } );
-		out.steps.append( { id: "keys", title: "write the shared shortcut files (xremap config and service unit, Hyprland module, Plasma Log Out)", kind: "keys", commands: [] } );
-		out.notes.append( "Log out and pick Hyprland at the login screen. KDE Plasma is untouched. Run `bxrig setup xremap` for copy, paste, cut, select all and the Mac keys." );
+		out.steps.append( sessionInstallStep() );
+		out.steps.append( { id: "keys", title: "write the shared shortcut files (xremap config and service unit, Hyprland module)", kind: "keys", commands: [] } );
+		out.notes.append( "Log out and pick BxRig at the login screen. Run `bxrig setup xremap` for copy, paste, cut, select all and the Mac keys." );
 		return out;
 	}
 
@@ -299,21 +210,7 @@ class SetupPlan {
 		if ( out.errors.len() ) return out;
 		if ( arrayFind( still, "bluez" ) ) out.steps.append( { id: "bluetooth", title: "turn off the Bluetooth service (" & bluetoothUnit() & ") that setup turned on", kind: "systemd", commands: [ variables.systemd.disableArgv( [ bluetoothUnit() ], false, true ) ] } );
 		out.steps.append( { id: "remove", title: "remove " & still.len() & " packages that setup installed (" & still.toList( " " ) & ")", kind: "pacman", commands: [ variables.pacman.removeArgv( still, "-Rs" ) ] } );
-		out.notes.append( "pacman refuses to remove a package another package still needs; if that happens nothing is removed and its message is shown. KDE Plasma is untouched." );
-		return out;
-	}
-
-	// The steps for `setup undo plasma`: HyprKwin's own uninstall, which puts every global shortcut back.
-	function undoPlasma( facts ) {
-		var out = { target: "plasma", errors: [], warnings: [], notes: [], steps: [] };
-		if ( facts.isRoot ) out.errors.append( "Run as a regular user" );
-		if ( !facts.hyprkwinInstalled ) out.errors.append( "HyprKwin is not installed, nothing to undo" );
-		var undoBluetooth = structKeyExists( facts, "plasmaBluetooth" ) && facts.plasmaBluetooth && structKeyExists( facts, "bluetoothEnabled" ) && facts.bluetoothEnabled;
-		if ( undoBluetooth && !facts.hasSudo ) out.errors.append( "sudo is required to turn the Bluetooth service off but was not found" );
-		if ( out.errors.len() ) return out;
-		if ( undoBluetooth ) out.steps.append( { id: "bluetooth", title: "turn off the Bluetooth service (" & bluetoothUnit() & ") that setup turned on", kind: "systemd", commands: [ variables.systemd.disableArgv( [ bluetoothUnit() ], false, true ) ] } );
-		out.steps.append( { id: "fetch", title: "check out HyprKwin " & pins().hyprkwin.tag & " (for its uninstall script)", kind: "git", commands: fetchCommands( facts.workDir ) } );
-		out.steps.append( { id: "uninstall", title: "uninstall HyprKwin and put every global shortcut back", kind: "hyprkwin", commands: [ inCheckout( facts.workDir, [ "tools/uninstall.sh" ] ) ] } );
+		out.notes.append( "pacman refuses to remove a package another package still needs; if that happens nothing is removed and its message is shown." );
 		return out;
 	}
 
@@ -327,17 +224,14 @@ class SetupPlan {
 		return 'KERNEL=="uinput", GROUP="input", TAG+="uaccess"';
 	}
 
-	// The AUR package for a build: "hypr" or "kde".
+	// The AUR package for a build ("hypr").
 	function xremapPackage( build ) {
 		return "xremap-" & build & "-bin";
 	}
 
-	// Which xremap build suits the running session: "hypr", "kde", or "" when it cannot tell.
+	// The xremap build: always "hypr" (the BxRig shell is Hyprland).
 	function xremapBuild( facts, opts ) {
-		if ( len( opts.build ?: "" ) ) return opts.build;
-		if ( findNoCase( "hyprland", facts.desktop ) > 0 ) return "hypr";
-		if ( findNoCase( "kde", facts.desktop ) > 0 ) return "kde";
-		return "";
+		return "hypr";
 	}
 
 	// The steps for `setup xremap`: AUR package, input-device access, the shared config and user service.
@@ -346,7 +240,6 @@ class SetupPlan {
 		var out = { target: "xremap", errors: [], warnings: [], notes: [], steps: [], added: { package: "", group: false, udev: false } };
 		var build = xremapBuild( facts, opts );
 		if ( facts.isRoot ) out.errors.append( "Run as a regular user; sudo is used only for the steps shown in the plan" );
-		if ( !arrayFind( [ "hypr", "kde" ], build ) ) out.errors.append( "Cannot tell which xremap build to use (run inside Hyprland or Plasma, or pass --build=hypr|kde)" );
 		if ( !facts.hasSudo ) out.errors.append( "sudo is required (udev rule and input group) but was not found" );
 		var pkg = len( build ) ? xremapPackage( build ) : "";
 		var havePkg = len( pkg ) && structKeyExists( facts.installed, pkg );
@@ -367,7 +260,7 @@ class SetupPlan {
 			out.steps.append( { id: "group", title: "add " & facts.user & " to the input group", kind: "sudo", commands: [ [ "sudo", "gpasswd", "-a", facts.user, "input" ] ] } );
 			out.added.group = true;
 		}
-		out.steps.append( { id: "config", title: "write the shared shortcut files (xremap config, Hyprland binds, systemd user unit, Plasma Log Out)", kind: "keys", commands: [] } );
+		out.steps.append( { id: "config", title: "write the shared shortcut files (xremap config, Hyprland binds, systemd user unit)", kind: "keys", commands: [] } );
 		out.steps.append( { id: "service", title: "enable the xremap user service", kind: "systemd", commands: [ variables.systemd.reloadArgv( true ), variables.systemd.argv( "enable", "xremap.service", true ) ] } );
 		out.notes.append( "Log out and back in once: the input group and the service take effect at the next login." );
 		return out;
@@ -388,27 +281,34 @@ class SetupPlan {
 		return out;
 	}
 
-	// The session files that stand for each target, best first. Hyprland started through uwsm is preferred when it is installed.
-	function sessionCandidates( target ) {
-		if ( target == "hyprland" ) return [ "hyprland-uwsm.desktop", "hyprland.desktop" ];
-		if ( target == "plasma" ) return [ "plasma.desktop" ];
-		return [];
+	// The text of the BxRig login session (/usr/share/wayland-sessions/bxrig.desktop): Hyprland through uwsm with the BxRig config and Noctalia.
+	function sessionFile() {
+		return "[Desktop Entry]" & chr( 10 ) & "Name=BxRig" & chr( 10 ) & "Comment=The BxRig shell" & chr( 10 ) & "Exec=uwsm start -e -D Hyprland hyprland.desktop" & chr( 10 )
+		& "Type=Application" & chr( 10 ) & "DesktopNames=Hyprland" & chr( 10 );
 	}
 
-	// The steps for `session set hyprland|plasma`: makes that session the one the SDDM login screen preselects, by rewriting
+	// Where the BxRig login session is installed (BXRIG_SESSION_INSTALL_DIR overrides it in tests).
+	function sessionInstallPath() {
+		return new bxrig.util.Env().named( "sessionInstallDir", "/usr/share/wayland-sessions" ) & "/bxrig.desktop";
+	}
+
+	// The plan step that installs the BxRig login session.
+	function sessionInstallStep() {
+		return { id: "session-file", title: "add the BxRig login session (" & sessionInstallPath() & ")", kind: "sudo", commands: [ [ "sudo", "sh", "-c", 'mkdir -p "$(dirname "$0")" && printf %s "$1" > "$0"', sessionInstallPath(), sessionFile() ] ] };
+	}
+
+	// The steps for `session set bxrig`: makes the BxRig session the one the SDDM login screen preselects, by rewriting
 	// `Session=` under [Last] in SDDM's state file (the login screen still lets you pick). Pure: facts only.
 	// facts used: isRoot hasSudo sessions ([ { file, path } ]) stateFile stateLines (the current state file, one entry per line) autologin ("" or the Session= value)
 	function session( facts, target ) {
 		var out = { target: "session " & target, errors: [], warnings: [], notes: [], steps: [], chosen: "" };
-		if ( !arrayFind( [ "hyprland", "plasma" ], target ) ) out.errors.append( "Unknown session: " & target & " (hyprland or plasma)" );
+		if ( target != "bxrig" ) out.errors.append( "Unknown session: " & target & " (bxrig)" );
 		if ( facts.isRoot ) out.errors.append( "Run as a regular user; sudo is used only to write SDDM's state file" );
 		if ( !facts.hasSudo ) out.errors.append( "sudo is required to write SDDM's state file but was not found" );
 		if ( out.errors.len() ) return out;
-		var found = {};
-		for ( var s in facts.sessions ) found[s.file] = s.path;
-		for ( var c in sessionCandidates( target ) ) if ( !len( out.chosen ) && structKeyExists( found, c ) ) out.chosen = found[c];
+		for ( var s in facts.sessions ) if ( s.file == "bxrig.desktop" ) out.chosen = s.path;
 		if ( !len( out.chosen ) ) {
-			out.errors.append( "No " & target & " session is installed (looked for " & sessionCandidates( target ).toList( ", " ) & ")" );
+			out.errors.append( "The BxRig session is not installed (bxrig.desktop): run bxrig setup hyprland first" );
 			return out;
 		}
 		// keep every other line of the state file; replace or add Session= in [Last]

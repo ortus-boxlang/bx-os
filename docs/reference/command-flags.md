@@ -56,7 +56,6 @@ Type `value` is written `--flag=VALUE`, `bool` is written bare, and `any` was fo
 | `help` | `--h` | bool |  | Same as --help |
 | `install` | `--optional` | bool |  | Also include the optional apps of the selection |
 | `install` | `--profile` | any |  | Install the apps of this profile instead of the default set |
-| `install` | `--shell` | value |  | Pick apps for this shell: hyprland, plasma or all |
 | `pkg` | `--aur` | bool |  | Install from the AUR, not the repositories |
 | `pkg` | `--explicit` | bool |  | List only packages you asked for, not dependencies |
 | `pkg` | `--limit` | value |  | Show at most this many search results (default 40) |
@@ -70,36 +69,24 @@ Type `value` is written `--flag=VALUE`, `bool` is written bare, and `any` was fo
 | `catalog` | `--tier` | value | `default` | Only list apps in this tier: default or optional |
 | `plan` | `--optional` | bool |  | Also include the optional apps of the selection |
 | `plan` | `--profile` | any |  | Plan the apps of this profile instead of the default set |
-| `plan` | `--shell` | value |  | Pick apps for this shell: hyprland, plasma or all |
 | `install-plan` | `--optional` | bool |  | Also include the optional apps of the selection |
 | `install-plan` | `--profile` | any |  | Plan the apps of this profile instead of the default set |
-| `install-plan` | `--shell` | value |  | Pick apps for this shell: hyprland, plasma or all |
 | `optional-plan` | `--shell` | value |  | Shell name is checked, but named apps are chosen anyway |
 | `profile-plan` | `--optional` | bool |  | Also include the optional apps of the selection |
-| `profile-plan` | `--shell` | value |  | Pick apps for this shell: hyprland, plasma or all |
 | `profile-install-plan` | `--optional` | bool |  | Also include the optional apps of the selection |
-| `profile-install-plan` | `--shell` | value |  | Pick apps for this shell: hyprland, plasma or all |
 | `profile-install` | `--optional` | bool |  | Also include the optional apps of the selection |
-| `profile-install` | `--shell` | value |  | Pick apps for this shell: hyprland, plasma or all |
 | `optional-install` | `--shell` | value |  | Shell name is checked, but named apps are chosen anyway |
 | `web` | `--browser` | value |  | Browser that opens the web app: brave, chromium, edge, firefox... |
 | `setup` | `--also` | value | `a` | Extra terminals to install besides the default, comma separated |
-| `setup` | `--build` | value |  | Which xremap build to install: hypr or kde (default: by session) |
 | `setup` | `--default` | value | `ghostty` | Terminal to make the default (ghostty if not given) |
-| `setup` | `--keys` | bool |  | Hand Plasma's clashing keys to HyprKwin (backed up first) |
 | `setup` | `--layout` | value |  | Starting Hyprland window layout, such as dwindle or master |
 | `setup` | `--layouts` | value | `us-intl` | Keyboard layouts to set, comma separated, such as us-intl,es |
 | `setup` | `--natural-scroll` | bool |  | Use natural (reversed) touchpad scrolling in the Hyprland config |
 | `setup` | `--shell` | value |  | Shell to set up with Starship: zsh, fish or bash |
 | `setup` | `--terminal` | value |  | Terminal bound to Super+Enter in the new Hyprland config |
 | `setup` | `--theme` | value |  | Color mode of the starter config: dark, light or auto |
-| `setup` | `--undo-keys` | bool |  | Give the keys back to Plasma's old owners |
 | `setup` | `--wallpaper` | value |  | Starting wallpaper, named after a bundled theme |
 | `setup` | `--workspaces` | value |  | Number of workspaces always shown in the bar (1 to 10) |
-| `plasma` | `--agenda` | bool |  | Use the Event Calendar widget instead of the digital clock |
-| `plasma` | `--desktops` | value |  | Number of virtual desktops (default 4) |
-| `plasma` | `--preset` | value | `islands` | Panel Colorizer preset for the panel look (default Rounded Widgets) |
-| `plasma` | `--without-weather` | bool |  | Leave the weather widget out of the top panel |
 | `keys` | `--keyboard` | value | `pc` | Keyboard you type on: pc or apple |
 | `keys` | `--swap` | value |  | Swap Alt and Win keys in the Mac style: on or off |
 | `runner` | `--prompt` | value |  | Prompt text shown in the menu for select |
@@ -301,7 +288,6 @@ Type `value` is written `--flag=VALUE`, `bool` is written bare, and `any` was fo
 | `emoji` | `--category` | value | `food` | On list: one category, a part of its name (food, flags) |
 | `emoji` | `--limit` | value | `20` | On list and recent: the most rows (default 200 and 30) |
 | `forcequit` | `--pick` | bool |  | Click the window to kill (the crosshair) |
-| `dolphin` | `--fix` | bool |  | Rebuild KDE's service cache to repair an empty Open with menu |
 | `input` | `--for` | value |  | Devices to plan helpers for: detect, apple, logitech, both, none |
 | `input` | `--scroll-speed` | value | `0..63` | Set Magic Mouse and Trackpad scroll speed, 0 to 63 (default 32) |
 | `wifi` | `--out` | value | `wifi.png` | Write the Wi-Fi QR code to this PNG file instead of the terminal |
