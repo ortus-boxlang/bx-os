@@ -4,7 +4,7 @@
 mkdir -p "$tmp/bin" "$tmp/home"; export LOG="$tmp/log"; : > "$LOG"; export DEAD="$tmp/dead"; : > "$DEAD"
 cat > "$tmp/bin/ss" <<'F'
 #!/usr/bin/env bash
-for row in '3000 node 9921' '8080 java 4021' '8080 python3 4033' '631 cupsd 812' '5432 postgres 700'; do
+for row in '9090 hidden 0' '3000 node 9921' '8080 java 4021' '8080 python3 4033' '631 cupsd 812' '5432 postgres 700'; do
   set -- $row
   grep -qx "$3" "$DEAD" && continue
   [[ "$3" == 700 && -n "${STUBBORN:-}" ]] || true
@@ -28,7 +28,8 @@ chmod +x "$tmp/bin"/*
 run() { env HOME="$tmp/home" USER=dev BXRIG_CONFIG_HOME="$tmp/cfg" PATH="$tmp/bin:$PATH" LOG="$LOG" DEAD="$DEAD" "$@"; }
 has() { grep -qF -- "$1" "$LOG"; }
 
-run "$binary" ports list --json | jq -e '(.data.ports | length) == 5 and ([.data.ports[] | select(.port == 8080)] | all(.conflict)) and ([.data.ports[] | select(.port == 631)][0].system == true) and ([.data.ports[] | select(.port == 3000)][0].mine == true) and ([.data.ports[] | select(.port == 3000)][0].dev == true)' >/dev/null || fail 'list: rows, conflict on a shared port, system and mine flags'
+run "$binary" ports list --json | jq -e '(.data.ports | length) == 6 and ([.data.ports[] | select(.port == 8080)] | all(.conflict)) and ([.data.ports[] | select(.port == 631)][0].system == true) and ([.data.ports[] | select(.port == 3000)][0].mine == true) and ([.data.ports[] | select(.port == 3000)][0].dev == true)' >/dev/null || fail 'list: rows, conflict on a shared port, system and mine flags'
+run "$binary" ports list --json | jq -e '[.data.ports[] | select(.port == 9090)][0].stop_hint | test("^sudo ss")' >/dev/null || fail 'a port whose owner is hidden says to look with sudo ss, not sudo kill 0'
 run "$binary" ports | grep -q 'CONFLICT' || fail 'the text list marks a conflict'
 [[ "$(code "$binary" ports nonsense)" == 2 ]] || fail 'usage exits 2'
 

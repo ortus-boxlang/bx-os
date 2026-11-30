@@ -1,0 +1,72 @@
+// The BxRig Noctalia plugin bxrig/forcequit (the Force Quit window): manifest, files, a structural check of the Luau and the commands it runs.
+// Run from src/: (cd src && matchbox ../tests/plugin_forcequit_test.bxs)
+testkit = new lib.Check( "forcequit plugin" );
+root = expandPath( "../templates/noctalia-plugins" );
+dir = root & "/forcequit";
+function textOf( rel ) { return fileRead( root & "/" & rel ); }
+// Opens minus closes of Luau blocks, strings and comments ignored.
+function bare( text ) {
+	var out = "";
+	for ( var line in listToArray( text, chr( 10 ), true ) ) {
+		var i = 1;
+		var res = "";
+		var q = "";
+		while ( i <= len( line ) ) {
+			var ch = mid( line, i, 1 );
+			if ( len( q ) ) {
+				if ( compare( ch, "\" ) == 0 ) { i += 2; continue; }
+				if ( compare( ch, q ) == 0 ) q = "";
+			} else if ( compare( ch, '"' ) == 0 || compare( ch, "'" ) == 0 ) { q = ch; res &= '""'; }
+			else if ( compare( ch, "-" ) == 0 && compare( mid( line, i, 2 ), "--" ) == 0 ) break;
+			else res &= ch;
+			i++;
+		}
+		out &= res & chr( 10 );
+	}
+	return out;
+}
+function balance( text ) {
+	var words = listToArray( " " & reReplace( bare( text ), "[^A-Za-z_0-9]", " ", "all" ) & " ", " ", false );
+	var depth = 0;
+	var loopHead = 0;
+	for ( var w in words ) {
+		if ( compare( w, "function" ) == 0 || compare( w, "if" ) == 0 ) depth++;
+		else if ( compare( w, "for" ) == 0 || compare( w, "while" ) == 0 ) loopHead++;
+		else if ( compare( w, "do" ) == 0 ) { if ( loopHead > 0 ) loopHead--; depth++; }
+		else if ( compare( w, "end" ) == 0 ) depth--;
+	}
+	return depth;
+}
+
+testkit.check( "the folder exists", directoryExists( dir ) );
+manifest = textOf( "forcequit/plugin.toml" );
+testkit.check( "id bxrig/forcequit, plugin_api 43, the bxrig dependency, one floating panel in the middle that takes the keyboard", find( 'id = "bxrig/forcequit"', manifest ) > 0 && find( "plugin_api = 43", manifest ) > 0 && find( 'dependencies = ["bxrig"]', manifest ) > 0 && find( 'placement = "floating"', manifest ) > 0 && find( 'keyboard_focus = "exclusive"', manifest ) > 0 );
+ok = true;
+for ( line in listToArray( manifest, chr( 10 ) ) ) if ( reFind( '^entry = "', trim( line ) ) && !fileExists( dir & "/" & listFirst( listRest( trim( line ), '"' ), '"' ) ) ) ok = false;
+testkit.check( "every entry script of the manifest exists", ok );
+testkit.check( "bxrig.luau, kit.luau and framework.luau are the shared copies, byte for byte", textOf( "forcequit/bxrig.luau" ) == textOf( "agents/bxrig.luau" ) && textOf( "forcequit/kit.luau" ) == textOf( "agents/kit.luau" ) && textOf( "forcequit/framework.luau" ) == textOf( "agents/framework.luau" ) );
+tr = jsonDeserialize( textOf( "forcequit/translations/en.json" ) );
+testkit.check( "translations: the command setting texts and a title", structKeyExists( tr, "title" ) && structKeyExists( tr.settings, "command" ) );
+ok = true;
+for ( f in directoryList( dir, false, "name" ) ) if ( right( f, 5 ) == ".luau" ) {
+	t = textOf( "forcequit/" & f );
+	if ( compare( left( t, 12 ), "--!nonstrict" ) != 0 ) { ok = false; println( "  no --!nonstrict in " & f ); }
+	if ( balance( t ) != 0 ) { ok = false; println( "  unbalanced blocks in " & f & " (" & balance( t ) & ")" ); }
+}
+testkit.check( "every script is nonstrict and its blocks balance", ok );
+ok = true;
+for ( f in directoryList( dir, true, "path" ) ) if ( !directoryExists( f ) && find( chr( 8212 ), fileRead( f ) ) ) { ok = false; println( "  em dash in " & f ); }
+testkit.check( "no em dash in any file", ok );
+pn = textOf( "forcequit/panel.luau" );
+testkit.check( "panel: reads `forcequit list`, and Force Quit runs `forcequit quit APP --yes` after a confirm", find( '{ "forcequit", "list" }', pn ) > 0 && find( '{ "forcequit", "quit", str(app.id), "--yes" }', pn ) > 0 && find( 'Force Quit " .. str(app.name) .. "?', pn ) > 0 );
+testkit.check( "panel: Escape closes, Up and Down move, Enter asks and then confirms", find( 'Escape = "close"', pn ) > 0 && find( "self:move(", pn ) > 0 && find( "self.state.confirm", pn ) > 0 );
+testkit.check( "panel: a stuck app is marked, and there are icons on the buttons", find( "Not responding", pn ) > 0 && find( 'glyph = "skull"', pn ) > 0 && find( 'glyph = "refresh"', pn ) > 0 && find( 'glyph = "arrow-back-up"', pn ) > 0 );
+testkit.check( "panel runs no shell and no sudo", find( "os.execute", pn ) == 0 && find( "sudo", bare( pn ) ) == 0 );
+uf = new bxrig.CommandSpec().usage( "forcequit" );
+ok = true;
+for ( verb in [ "forcequit list", "forcequit quit APP|pid:N", "forcequit --pick" ] ) if ( !find( verb, uf ) ) { ok = false; println( "  forcequit usage lacks: " & verb ); }
+testkit.check( "the CLI knows every forcequit verb the panel runs", ok );
+starter = new bxrig.Starter( true );
+targets = starter.entries().map( function( e ) { return e.target; } ).filter( function( t ) { return find( "/noctalia/plugins/forcequit/", t ) > 0; } );
+testkit.check( "starter: the forcequit plugin's files are installed beside the other plugins", targets.len() == 6 );
+testkit.done( "all passed" );

@@ -4,7 +4,8 @@
 -- Stop and restart need a second click (the button turns into "Sure?" for 4 seconds).
 --
 -- BoxLang: the web apps of `bxrig boxlang servers` (MiniServer and CommandBox): start or stop, open in the browser, the folder, the log.
--- Ports: what listens on this machine, the system's own left out (`bxrig tui ports --json`): open a web port, the Ports page.
+-- Ports: what listens on this machine (`bxrig ports list --json`), the same rows as the Control Center Ports page: Open, Stop (a second click; then Kill -9
+-- if it did not stop), a conflict in red, and the sudo line to copy for a system service (`bxrig ports stop pid:N --yes`).
 -- Data: dev.luau (bxrig db list, containers list, vm list, boxlang servers list and tui ports, all --json), fetched on open and every 15 s.
 -- Actions: bxrig db start|stop, containers start|stop|restart, vm start|stop|open, run with runAsync (never through a shell).
 -- Logs and the Machines page open in a terminal with noctalia.runInTerminal (`bxrig containers logs NAME`, `bxrig tui machines`).
@@ -442,20 +443,69 @@ local function serverRow(item, i)
 	})
 end
 
+-- The processes whose Stop did not work: they get a Kill -9 button too.
+local stuck = {}
+
+-- Stops or kills the process of a row (`bxrig ports stop|kill pid:N --yes`); a stop that did not work shows Kill -9.
+local function stopPort(item, key, hard)
+	if busyKey ~= nil then
+		return
+	end
+	local pid = tostring(math.floor(tonumber(item.pid) or 0))
+	busyKey = key
+	actionError = nil
+	confirmKey = nil
+	render()
+	bxrig.run({ "ports", hard and "kill" or "stop", "pid:" .. pid, "--yes" }, function(ok, msg)
+		busyKey = nil
+		if ok then
+			stuck[pid] = nil
+		else
+			stuck[pid] = true
+			actionError = msg ~= "" and msg or "It did not stop"
+		end
+		fetch()
+		render()
+	end, 30000)
+end
+
+-- One listening port: a dot (green yours, red conflict, grey system), the process, what it is, and the buttons Open, Stop and Kill -9. A system service is
+-- never stopped from here: it shows the sudo line to copy.
 local function portRow(item, i)
 	local port = tonumber(item.port) or 0
 	local key = "port-" .. tostring(port) .. "-" .. i
+	local pid = tostring(math.floor(tonumber(item.pid) or 0))
+	local mine = item.mine == true
 	local buttons = {}
-	if item.dev == true then
+	if item.dev == true or (mine and port >= 1024) then
 		table.insert(buttons, iconButton({ key = key .. "-open", glyph = "external-link", tooltip = "Open http://localhost:" .. tostring(port), onClick = function()
 			openInBrowser("http://localhost:" .. tostring(port) .. "/")
+		end }))
+	end
+	local subtitle = str(item.user) .. " · up " .. str(item.up) .. " · " .. str(item.command)
+	if item.conflict == true then
+		subtitle = "Another process also listens on " .. tostring(port) .. ". Stop one of them."
+	end
+	if mine then
+		table.insert(buttons, confirmButton(key .. "-stop", "player-stop", "Stop " .. str(item.process) .. " (it can still save its work)", function()
+			stopPort(item, key, false)
+		end))
+		if stuck[pid] == true then
+			table.insert(buttons, confirmButton(key .. "-kill", "skull", "Kill -9: unsaved work in it is lost", function()
+				stopPort(item, key, true)
+			end))
+		end
+	else
+		subtitle = "System service of " .. str(item.user) .. ". Run it yourself: " .. str(item.stop_hint)
+		table.insert(buttons, iconButton({ key = key .. "-sudo", glyph = "copy", tooltip = "Copy " .. str(item.stop_hint), onClick = function()
+			copyText(str(item.stop_hint), "Copied: " .. str(item.stop_hint))
 		end }))
 	end
 	return machineRow({
 		key = key,
 		title = str(item.process) ~= "" and str(item.process) or "unknown",
-		subtitle = (item.conflict == true and "conflict · " or "") .. str(item.user) .. " · up " .. str(item.up) .. " · " .. str(item.command),
-		state = item.conflict == true and "missing" or "running",
+		subtitle = subtitle,
+		state = item.conflict == true and "missing" or (mine and "running" or "stopped"),
 		ports = portList(port),
 		buttons = buttons,
 	})
@@ -466,7 +516,7 @@ local TAB_EMPTY = {
 	containers = { "box", "No containers", "Containers made with podman or docker run show up here" },
 	vms = { "device-desktop-off", "No virtual machines yet", "Create one with: bxrig vm create linux NAME" },
 	servers = { "world-off", "No BoxLang apps yet", "Add one with: bxrig boxlang servers scan ~/code --yes" },
-	ports = { "plug-off", "Nothing of yours is listening", "Dev servers, databases and apps show up here with their port" },
+	ports = { "plug-off", "Nothing is listening", "Dev servers, databases and apps show up here with their port" },
 }
 
 local function tabBody()

@@ -2062,15 +2062,25 @@ bxrig emoji copy 🎉
 
 ### `bxrig forcequit` {#bxrig-forcequit}
 
-Pick a window or process and force quit it.
+The Force Quit window (open apps, quit one), the app list, and the click to kill.
 
 ```text
 bxrig forcequit
+bxrig forcequit list [--json]
+bxrig forcequit quit APP|pid:N [--yes] [--dry-run]
+bxrig forcequit --pick
 ```
+
+Changes the system: needs `--yes`. Without it you get the plan (exit 2); `--dry-run` shows it and exits 0.
 
 ```bash
 bxrig forcequit
+bxrig forcequit list
+bxrig forcequit quit slack --yes
+bxrig forcequit --pick
 ```
+
+> `forcequit` opens the Force Quit window (Super+Alt+Escape, the Noctalia panel `bxrig/forcequit`): the open apps, one per window class, with their memory, and Force Quit for the selected one. It asks the app to close (SIGTERM) and kills it (SIGKILL) if it is still there after 3 seconds. An app with a process in uninterruptible sleep, stopped or defunct shows as stuck: Hyprland does not tell the window ping, so a window that does not answer is not detected from the compositor. The list needs Hyprland; on Plasma, and for a window that is not in the list, `--pick` turns the pointer into a crosshair and you click the window (Hyprland `hyprctl kill`, Plasma KWin killWindow). `quit` without `--yes` shows the plan.
 
 ### `bxrig window` {#bxrig-window}
 

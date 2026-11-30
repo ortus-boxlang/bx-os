@@ -300,6 +300,7 @@ Type `value` is written `--flag=VALUE`, `bool` is written bare, and `any` was fo
 | `clipboard` | `--limit` | value |  | The most entries list returns (default 50) |
 | `emoji` | `--category` | value | `food` | On list: one category, a part of its name (food, flags) |
 | `emoji` | `--limit` | value | `20` | On list and recent: the most rows (default 200 and 30) |
+| `forcequit` | `--pick` | bool |  | Click the window to kill (the crosshair) |
 | `dolphin` | `--fix` | bool |  | Rebuild KDE's service cache to repair an empty Open with menu |
 | `input` | `--for` | value |  | Devices to plan helpers for: detect, apple, logitech, both, none |
 | `input` | `--scroll-speed` | value | `0..63` | Set Magic Mouse and Trackpad scroll speed, 0 to 63 (default 32) |
