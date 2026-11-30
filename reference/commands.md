@@ -999,6 +999,7 @@ The time zone and the clock: show, set (by zone or by a place in your own words)
 ```text
 bxrig time status [--json]
 bxrig time in PLACE [--json]
+bxrig time near @LAT,LON [--json]
 bxrig time zone [--list | ZONE | PLACE] [--yes]
 bxrig time sync [--yes]
 bxrig time auto on|off|status [--yes]
