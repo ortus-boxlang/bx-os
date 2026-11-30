@@ -113,6 +113,7 @@ Type `value` is written `--flag=VALUE`, `bool` is written bare, and `any` was fo
 | `screensaver` | `--idle` | bool |  | Mark the start as coming from the idle watcher |
 | `cast` | `--to` | value |  | Name of the TV or Apple TV (see cast list) |
 | `time` | `--list` | bool |  | With zone, print every available time zone |
+| `ports` | `--force` | bool |  | With free: kill what did not stop |
 | `calendar` | `--client-id` | value | `123.apps.googleusercontent.com` | Google OAuth client ID, needed to add a Google calendar |
 | `calendar` | `--client-secret-file` | value |  | File holding the Google OAuth client secret |
 | `calendar` | `--days` | value | `3` | How many days ahead the agenda shows (1 to 60, default 7) |
@@ -299,6 +300,7 @@ Type `value` is written `--flag=VALUE`, `bool` is written bare, and `any` was fo
 | `clipboard` | `--limit` | value |  | The most entries list returns (default 50) |
 | `emoji` | `--category` | value | `food` | On list: one category, a part of its name (food, flags) |
 | `emoji` | `--limit` | value | `20` | On list and recent: the most rows (default 200 and 30) |
+| `forcequit` | `--pick` | bool |  | Click the window to kill (the crosshair) |
 | `dolphin` | `--fix` | bool |  | Rebuild KDE's service cache to repair an empty Open with menu |
 | `input` | `--for` | value |  | Devices to plan helpers for: detect, apple, logitech, both, none |
 | `input` | `--scroll-speed` | value | `0..63` | Set Magic Mouse and Trackpad scroll speed, 0 to 63 (default 32) |

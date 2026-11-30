@@ -51,7 +51,7 @@ Settings that only touch your own config (a theme, the bar, the font) act at onc
 
 **Desktop setup**: [`setup`](#bxrig-setup), [`session`](#bxrig-session), [`tiling`](#bxrig-tiling), [`plasma`](#bxrig-plasma), [`keys`](#bxrig-keys), [`runner`](#bxrig-runner), [`launcher`](#bxrig-launcher), [`default`](#bxrig-default), [`layout`](#bxrig-layout), [`assets`](#bxrig-assets), [`launchers`](#bxrig-launchers), [`config`](#bxrig-config)
 
-**Look and feel**: [`theme`](#bxrig-theme), [`appearance`](#bxrig-appearance), [`screensaver`](#bxrig-screensaver), [`hotcorners`](#bxrig-hotcorners), [`display`](#bxrig-display), [`cast`](#bxrig-cast), [`power`](#bxrig-power), [`time`](#bxrig-time), [`weather`](#bxrig-weather), [`calendar`](#bxrig-calendar), [`remind`](#bxrig-remind), [`accessibility`](#bxrig-accessibility), [`toggle`](#bxrig-toggle), [`nightshift`](#bxrig-nightshift), [`notify`](#bxrig-notify)
+**Look and feel**: [`theme`](#bxrig-theme), [`appearance`](#bxrig-appearance), [`screensaver`](#bxrig-screensaver), [`hotcorners`](#bxrig-hotcorners), [`display`](#bxrig-display), [`cast`](#bxrig-cast), [`power`](#bxrig-power), [`time`](#bxrig-time), [`weather`](#bxrig-weather), [`ports`](#bxrig-ports), [`calendar`](#bxrig-calendar), [`remind`](#bxrig-remind), [`accessibility`](#bxrig-accessibility), [`toggle`](#bxrig-toggle), [`nightshift`](#bxrig-nightshift), [`notify`](#bxrig-notify)
 
 **System and security**: [`system`](#bxrig-system), [`security`](#bxrig-security), [`dns`](#bxrig-dns), [`kernel`](#bxrig-kernel), [`ssh`](#bxrig-ssh), [`git`](#bxrig-git), [`secrets`](#bxrig-secrets), [`vpn`](#bxrig-vpn), [`quick`](#bxrig-quick), [`cloud`](#bxrig-cloud), [`settings`](#bxrig-settings), [`dotfiles`](#bxrig-dotfiles), [`nas`](#bxrig-nas), [`backup`](#bxrig-backup), [`timemachine`](#bxrig-timemachine), [`java`](#bxrig-java), [`sdk`](#bxrig-sdk), [`mail`](#bxrig-mail), [`tui`](#bxrig-tui), [`bxtimemachine`](#bxrig-bxtimemachine), [`privacy`](#bxrig-privacy)
 
@@ -1049,6 +1049,28 @@ bxrig weather units f --yes
 
 > The weather comes from Open-Meteo (no key; only coordinates are sent). The place search takes the name in any language and answers in the language of your locale. A reading is kept 15 minutes in `~/.cache/bxrig/weather`; offline, the last one shows marked as stale. `place auto` guesses your place from your IP address with ipwho.is (it sees the address); it asks first (a plan without `--yes`). Units auto: Fahrenheit for US, LR, MM, BS, BZ, KY and PW locales, Celsius elsewhere. The words of a weather code are English for now. Your place and units are in `~/.config/bxrig/weather.json`.
 
+### `bxrig ports` {#bxrig-ports}
+
+What listens on which port, and stopping it.
+
+```text
+bxrig ports [list] [--json]
+bxrig ports stop TARGET [--yes] [--dry-run]
+bxrig ports kill TARGET [--yes] [--dry-run]
+bxrig ports free PORT [--yes] [--force] [--dry-run]
+```
+
+Changes the system: needs `--yes`. Without it you get the plan (exit 2); `--dry-run` shows it and exits 0.
+
+```bash
+bxrig ports
+bxrig ports stop 3000 --yes
+bxrig ports free 8080 --yes
+bxrig ports kill pid:4102 --yes
+```
+
+> TARGET is a port (`3000` or `:3000`) or a process (`pid:4102`). `stop` sends SIGTERM (the process can still save its work), `kill` sends SIGKILL, `free` stops everything of yours that holds the port, waits 3 seconds and says whether the port is free (`--force` then kills what is left). A process that is not yours, a system service, is never stopped from here: the answer carries the line to run yourself (`sudo kill PID`). Without `--yes` it shows the plan. The Control Center Ports page and the Developer panel Ports tab show the same rows.
+
 ### `bxrig calendar` {#bxrig-calendar}
 
 Your calendars on this machine (iCal addresses and Google Calendar), kept in sync by vdirsyncer, and the agenda read from them.
@@ -2040,15 +2062,25 @@ bxrig emoji copy 🎉
 
 ### `bxrig forcequit` {#bxrig-forcequit}
 
-Pick a window or process and force quit it.
+The Force Quit window (open apps, quit one), the app list, and the click to kill.
 
 ```text
 bxrig forcequit
+bxrig forcequit list [--json]
+bxrig forcequit quit APP|pid:N [--yes] [--dry-run]
+bxrig forcequit --pick
 ```
+
+Changes the system: needs `--yes`. Without it you get the plan (exit 2); `--dry-run` shows it and exits 0.
 
 ```bash
 bxrig forcequit
+bxrig forcequit list
+bxrig forcequit quit slack --yes
+bxrig forcequit --pick
 ```
+
+> `forcequit` opens the Force Quit window (Super+Alt+Escape, the Noctalia panel `bxrig/forcequit`): the open apps, one per window class, with their memory, and Force Quit for the selected one. It asks the app to close (SIGTERM) and kills it (SIGKILL) if it is still there after 3 seconds. An app with a process in uninterruptible sleep, stopped or defunct shows as stuck: Hyprland does not tell the window ping, so a window that does not answer is not detected from the compositor. The list needs Hyprland; on Plasma, and for a window that is not in the list, `--pick` turns the pointer into a crosshair and you click the window (Hyprland `hyprctl kill`, Plasma KWin killWindow). `quit` without `--yes` shows the plan.
 
 ### `bxrig window` {#bxrig-window}
 
