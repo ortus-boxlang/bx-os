@@ -30,6 +30,15 @@ echo '{"host":"x","os":"Test","kernel":"1","uptime":60,"cpu":0.1,"mem":{"used":1
 BXRIG_DASHBOARD_FILE="$tmp/d.json" "$binary" tui dashboard --json | jq -e '.data.data.host == "x" and (.data.attention | length == 0)' >/dev/null || fail 'forced data'
 
 # tui list: every page with its title and icon name, one registry for the menu, the launchers and the shortcuts
+# the Fingerprint page is left out when no reader is found, and still opens by name; fake fprintd-list tools decide
+mkdir -p "$tmp/fp-none" "$tmp/fp-yes"
+printf '#!/bin/sh\necho "No devices available"\n' > "$tmp/fp-none/fprintd-list"
+printf '#!/bin/sh\necho "found 1 devices"\necho "Fingerprints for user $1 on Goodix MOC Fingerprint Sensor (press):"\n' > "$tmp/fp-yes/fprintd-list"
+chmod +x "$tmp/fp-none/fprintd-list" "$tmp/fp-yes/fprintd-list"
+PATH="$tmp/fp-none:$PATH" "$binary" tui list --json | jq -e '.data.pages | length == 30 and (map(.id) | index("fingerprint") == null)' >/dev/null || fail 'no reader: the fingerprint page is left out'
+PATH="$tmp/fp-none:$PATH" "$binary" tui fingerprint --json | jq -e '.data.rows | length >= 1' >/dev/null || fail 'no reader: the page still opens by name'
+PATH="$tmp/fp-yes:$PATH" "$binary" tui list --json | jq -e '.data.pages | map(.id) | index("fingerprint") != null' >/dev/null || fail 'a reader: the fingerprint page is listed'
+export PATH="$tmp/fp-yes:$PATH"
 "$binary" tui list --json | jq -e '.ok and (.data.pages | length == 31) and .data.pages[0].id == "dashboard" and (.data.pages | map(select(.id == "databases")) | .[0].title == "Databases") and all(.data.pages[]; (.icon | length) > 0)' >/dev/null || fail 'tui list --json'
 "$binary" tui list | grep -q '^databases  Databases$' || fail 'tui list text'
 for pg in $("$binary" tui list --json | jq -r '.data.pages[].id'); do "$binary" tui "$pg" --demo --json >/dev/null || fail "tui $pg --json from the list"; done

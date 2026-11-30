@@ -21,7 +21,7 @@ class ControlCenter {
 
 	// `tui list`
 	function listPages( asJson ) {
-		var rows = new bxrig.ControlCenterPages().list();
+		var rows = new bxrig.ControlCenterPages().visible();
 		if ( arguments.asJson ) println( variables.cli.envelope( "tui list", 0, { pages: rows } ) );
 		else for ( var r in rows ) println( r.id & "  " & r.title );
 		return new bxrig.util.Exit().ok();
@@ -36,13 +36,16 @@ class ControlCenter {
 		var registry = new bxrig.ControlCenterPages();
 		var factory = new bxrig.PageFactory();
 		var out = [];
-		for ( var id in registry.ids() ) out.append( factory.make( id, arguments.demo, provider( arguments.demo ) ) );
+		for ( var pg in registry.visible( arguments.demo ) ) out.append( factory.make( pg.id, arguments.demo, provider( arguments.demo ) ) );
 		return out;
 	}
 
 	// Prints the data of a page without a terminal.
 	function dump( pageId, demo, asJson ) {
 		var pages = buildPages( arguments.demo );
+		// a page left out of the sidebar on this machine (no fingerprint reader) still opens by name
+		var want = arguments.pageId;
+		if ( arrayFind( pageIds(), want ) > 0 && !pages.filter( function( x ) { return x.id() == want; } ).len() ) pages.append( new bxrig.PageFactory().make( want, arguments.demo, provider( arguments.demo ) ) );
 		for ( var p in pages ) if ( p.id() == arguments.pageId ) {
 			p.load();
 			var st = p.state();
@@ -70,7 +73,11 @@ class ControlCenter {
 		var follow = !arguments.demo;   // the real Control Center draws in the active theme; --demo keeps the BxRig colours
 		var sb = arguments.sidebar;
 		while ( true ) {
-			var app = new bxrig.ControlCenterApp( buildPages( arguments.demo ), start, sb );
+			var all = buildPages( arguments.demo );
+			var startId = start;
+			// a page left out of the sidebar on this machine (no fingerprint reader) still opens by name
+			if ( len( startId ) && arrayFind( pageIds(), startId ) > 0 && !all.filter( function( x ) { return x.id() == startId; } ).len() ) all.append( new bxrig.PageFactory().make( startId, arguments.demo, provider( arguments.demo ) ) );
+			var app = new bxrig.ControlCenterApp( all, start, sb );
 			new bxrig.TuiRunner().run(
 				app,
 				function( tui ) { return new bxrig.ControlCenterView( tui ).setIcons( iconsOn ).followTheme( follow ); },
