@@ -1,6 +1,6 @@
 // WizardApp: state and key handling, no terminal. Run from src/: (cd src && matchbox ../tests/wizard_app_test.bxs)
 testkit = new lib.Check( "wizard app" );
-function mk( preset = {} ) { return new bxrig.WizardApp( jsonDeserialize( new bxrig.WizardData().demoPages() ), preset ); }
+function mk( preset = {} ) { return new bxrig.WizardApp( jsonDeserialize( new bxrig.WizardData().allPages() ), preset ); }
 function started() { var a = mk(); a.onKey( "Enter" ); return a; }
 
 a = mk();
@@ -79,7 +79,7 @@ testkit.check( "and asked once it is", a.finalAnswers().keyExists( "js_runtimes"
 testkit.check( "the toolchains page says BoxLang is always installed", find( "BoxLang", a.spec().pages[ 8 ].intro ) > 0 && a.spec().pages[ 8 ].questions[ 1 ].type == "info" );
 
 a = mk();
-testkit.check( "the launcher and the menu default to Vicinae; the launcher is always asked", a.answerString( "launcher" ) == "vicinae" && a.answerString( "menu" ) == "vicinae" && a.finalAnswers().keyExists( "launcher" ) );
+testkit.check( "the launcher and the menu are not questions: Vicinae is the BxRig runner", !a.finalAnswers().keyExists( "launcher" ) && !a.finalAnswers().keyExists( "menu" ) );
 
 a = mk();
 testkit.check( "no database is preselected", a.answerList( "databases" ).len() == 0 );
@@ -89,7 +89,7 @@ testkit.check( "the password question appears only once a database is picked", !
 
 // ---- pages that appear only for some answers ----
 function withPages() {
-	var spec = jsonDeserialize( new bxrig.WizardData().demoPages() );
+	var spec = jsonDeserialize( new bxrig.WizardData().allPages() );
 	var extra = { id: "extra", title: "Extra", intro: "", when: { id: "app_mode", equals: "custom" }, questions: [ { type: "multi", id: "extra_pick", label: "Pick", default: [ "a" ], options: [ { value: "a", label: "A", description: "" }, { value: "b", label: "B", description: "" } ] } ] };
 	var pages = [];
 	for ( var i = 1; i <= spec.pages.len(); i++ ) { pages.append( spec.pages[ i ] ); if ( i == 1 ) pages.append( extra ); }
@@ -116,7 +116,7 @@ a.onKey( "Enter" ); a.gotoPage( 1 ); a.nextPage();
 testkit.check( "next lands on it", a.pageIndex() == 2 && a.stepOf( 2 ) == 2 );
 
 a = mk();
-testkit.check( "the welcome version is the program version, not a number in the page file", a.spec().version == new bxrig.util.Version().current() && !jsonDeserialize( new bxrig.WizardData().demoPages() ).keyExists( "version" ) );
+testkit.check( "the welcome version is the program version, not a number in the page file", a.spec().version == new bxrig.util.Version().current() && !jsonDeserialize( new bxrig.WizardData().allPages() ).keyExists( "version" ) );
 
 // ---- the Look pages: top bar layout, app grid style and the theme chooser, each after Look, each its own page ----
 a = mk();
@@ -159,7 +159,7 @@ testkit.done( "all passed" );
 
 // ---- the start screen: new install, import a file, saved answers ----
 function startApp( withSaved = true ) {
-	var spec = jsonDeserialize( new bxrig.WizardData().demoPages() );
+	var spec = jsonDeserialize( new bxrig.WizardData().allPages() );
 	var importer = function( path ) {
 		if ( path == "/no/such.json" ) return { ok: false, answers: {}, ignored: [], error: "There is no file /no/such.json" };
 		if ( path == "/mine.json" ) return { ok: true, answers: { terminal: "kitty", vpn: "wireguard", not_a_question: 1 }, ignored: [ "not_a_question" ], error: "" };
@@ -202,10 +202,23 @@ sc = startApp(); sc.onKey( "Escape" );
 testkit.check( "start: Escape on the welcome still quits", sc.outcome() == "cancelled" );
 sd = startApp(); sd.onKey( "Enter" ); sd.onKey( "Escape" );
 testkit.check( "start: Escape on the start screen goes back to the welcome", sd.screen() == "welcome" );
-se = new bxrig.WizardApp( jsonDeserialize( new bxrig.WizardData().demoPages() ) ); se.onKey( "Enter" );
+se = new bxrig.WizardApp( jsonDeserialize( new bxrig.WizardData().allPages() ) ); se.onKey( "Enter" );
 testkit.check( "no start option (--fresh, --rerun, --from, scripts): Enter goes straight to the first page, as before", se.screen() == "page" );
 
 // ---- the warning lines for the review page (a stale package database)
-testkit.check( "no warning by default", new bxrig.WizardApp( jsonDeserialize( new bxrig.WizardData().demoPages() ) ).warning().len() == 0 );
-wa = new bxrig.WizardApp( jsonDeserialize( new bxrig.WizardData().demoPages() ), {}, { warning: [ "The package database is old. Run: sudo pacman -Syu" ] } );
+testkit.check( "no warning by default", new bxrig.WizardApp( jsonDeserialize( new bxrig.WizardData().allPages() ) ).warning().len() == 0 );
+wa = new bxrig.WizardApp( jsonDeserialize( new bxrig.WizardData().allPages() ), {}, { warning: [ "The package database is old. Run: sudo pacman -Syu" ] } );
 testkit.check( "the warning lines are kept as given", wa.warning().len() == 1 && find( "sudo pacman -Syu", wa.warning()[ 1 ] ) > 0 );
+
+// ---- onLeave: the welcome wizard applies a page when it is left going forward
+leftPages = [];
+la = new bxrig.WizardApp( jsonDeserialize( new bxrig.WizardData().allPages() ), {}, { onLeave: function( pageId, answers ) { leftPages.append( pageId & ":" & structCount( answers ) ); } } );
+la.onKey( "Enter" );
+firstId = la.spec().pages[ 1 ].id;
+la.nextPage();
+testkit.check( "onLeave runs with the page id and the answers when a page is left with Next", leftPages.len() == 1 && listFirst( leftPages[ 1 ], ":" ) == firstId && val( listLast( leftPages[ 1 ], ":" ) ) > 0 );
+la.prevPage();
+testkit.check( "going back does not call it", leftPages.len() == 1 );
+tr = new bxrig.WizardApp( jsonDeserialize( new bxrig.WizardData().allPages() ), {}, { onLeave: function( pageId, answers ) { throw( message = "boom" ); } } );
+tr.onKey( "Enter" ); tr.nextPage();
+testkit.check( "an error in onLeave never stops the wizard", tr.screen() == "page" && tr.pageIndex() == 2 );

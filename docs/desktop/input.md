@@ -79,4 +79,28 @@ Detection needs no root and no extra tool: it reads the kernel's `/sys/bus/hid/d
 
 Magic Trackpad 2, Magic Mouse 2 and an MX Master have not been tested here; the commands are tested against a fake sysfs and fake tools. Whether `upower` reports these batteries is unconfirmed (the kernel's own battery is read first), and whether `hid_magicmouse` is built in on CachyOS kernels is not known.
 
+## Scroll direction and keyboard layouts
+
+The welcome wizard's Desktop feel page sets these, and you can change them any time:
+
+```bash
+bxrig input natural-scroll on        # the macOS direction on the touchpad (off is the traditional one)
+bxrig input layouts us-intl,es       # keyboard layouts; Alt+Shift switches when there are several
+bxrig appearance workspaces 6        # the workspaces the bar always shows, 1 to 10
+```
+
+Layouts you can name: `us-intl`, `us`, `us-mac`, `es`, `latam`, `de`, `fr`. The three commands remember your choice in `~/.config/bxrig/desktop.json` and write `~/.config/bxrig/theme/desktop.lua`, which the BxRig Hyprland module loads after your own `hyprland.lua`, so these settings win. They apply at once when Hyprland is running (`hyprctl reload`) and otherwise at your next login. A setting you never changed is not written, so your `hyprland.lua` keeps deciding it. Add `--dry-run` to see what would be written.
+
+## A Bluetooth mouse that stops responding after suspend
+
+Some Bluetooth mice stop responding after the machine wakes up. Restarting `bluetooth.service` brings them back, so BxRig can install a small systemd sleep hook that does it for you:
+
+```bash
+bxrig bluetooth resume-fix            # is it installed?
+bxrig bluetooth resume-fix on --yes   # install it
+bxrig bluetooth resume-fix off --yes  # remove it
+```
+
+The hook is `/usr/lib/systemd/system-sleep/bluetooth-resume`. After a resume it waits 2 seconds, then restarts `bluetooth.service`, but only when the service is enabled, so a machine without Bluetooth is left alone. `bxrig setup hyprland` installs it along with the Bluetooth service, and `bxrig setup undo hyprland` removes it again if setup added it. BxRig never replaces or removes a file of that name that it did not write. The same file works on CachyOS and Arch, Debian, Ubuntu and openSUSE, because all of them use systemd and the same folder.
+
 Next: [Displays, power and time](system.md), [Shortcuts](shortcuts.md).

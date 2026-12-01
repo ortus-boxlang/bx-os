@@ -26,6 +26,17 @@ class Setup {
 		return new bxrig.ConfigService().stateDir() & "/setup-hyprland.json";
 	}
 
+	/**
+	 * Whether a previous `setup hyprland` installed the Bluetooth resume hook (so undo may remove it).
+	 *
+	 * @return True when the state file says so.
+	 */
+	function hyprlandResumeAdded() {
+		var file = hyprlandStateFile();
+		if ( !fileExists( file ) ) return false;
+		try { var text = fileRead( file ); return ( jsonDeserialize( text ).bluetoothResume ?: false ) == true; } catch ( any e ) { return false; }
+	}
+
 	// The packages a previous `setup hyprland` installed ([] when none).
 	function hyprlandAdded() {
 		var file = hyprlandStateFile();
@@ -78,6 +89,9 @@ class Setup {
 			arch: trim( variables.inst.proc().exec( [ "uname", "-m" ], 10 ).output ),
 			hasPacman: variables.pacman.available(),
 			hyprlandAdded: hyprlandAdded(),
+			hyprlandResumeAdded: hyprlandResumeAdded(),
+			bluetoothResume: new bxrig.BluetoothResume().state().current,
+			bluetoothResumeOurs: new bxrig.BluetoothResume().state().ours,
 			bluetoothEnabled: new bxrig.util.Systemd( variables.inst.runner() ).enabled( new bxrig.SetupPlan().bluetoothUnit() ),
 			systemdRunning: new bxrig.util.Systemd( variables.inst.runner() ).running(),
 			isRoot: variables.inst.isRoot(),
@@ -133,10 +147,10 @@ class Setup {
 		var f = facts();
 		var plan = new bxrig.SetupPlan().hyprland( f, opts );
 		var exit = execute( "setup hyprland", plan, f, yes, dryRun, asJson );
-		if ( exit == 0 && yes && !dryRun && plan.added.len() ) {
+		if ( exit == 0 && yes && !dryRun && ( plan.added.len() || plan.resumeAdded ) ) {
 			var merged = hyprlandAdded();
 			for ( var p in plan.added ) if ( !arrayFind( merged, p ) ) merged.append( p );
-			new bxrig.ConfigService().writeAtomic( hyprlandStateFile(), jsonSerialize( { packages: merged, time: now() & "" } ), "600" );
+			new bxrig.ConfigService().writeAtomic( hyprlandStateFile(), jsonSerialize( { packages: merged, bluetoothResume: plan.resumeAdded || hyprlandResumeAdded(), time: now() & "" } ), "600" );
 		}
 		return exit;
 	}

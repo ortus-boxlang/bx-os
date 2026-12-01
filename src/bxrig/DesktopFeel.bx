@@ -1,0 +1,194 @@
+/**
+ * Desktop feel: how many workspaces the bar always shows, which way the touchpad scrolls and which keyboard layouts there are.
+ *
+ * Three settings, changed on a running desktop:
+ *
+ *   bxrig appearance workspaces N                 always-visible workspaces, 1 to 10
+ *   bxrig input natural-scroll on|off|status      the macOS scroll direction on the touchpad
+ *   bxrig input layouts us,es | status            keyboard layouts (Alt+Shift switches when there are several)
+ *
+ * They are remembered in ~/.config/bxrig/desktop.json and written to ~/.config/bxrig/theme/desktop.lua, which the managed Hyprland module
+ * (hypr/bxrig.lua) loads after your hyprland.lua, so these settings win over the starter's values. Then `hyprctl reload` applies them at once
+ * when Hyprland is running ("written" otherwise: they apply at the next login). A setting you never changed is not written, so the starter's
+ * own value stays. `--dry-run` shows what would be written.
+ *
+ * The welcome wizard uses these commands (its Desktop feel page); `setup hyprland` still takes the same values as options for a first starter.
+ * Works with bxrig.StarterOptions (the keyboard table), bxrig.ConfigService (the safe file write) and bxrig.util.Desktop (is Hyprland running).
+ */
+class DesktopFeel {
+
+	/**
+	 * Makes the command.
+	 *
+	 * @param cli The shared output helper made in Main.bx (bxrig.util.Cli).
+	 * @param runner A function( argv, timeout ) that replaces the real processes in tests; "" runs for real.
+	 *
+	 * @return The command.
+	 */
+	function init( cli, runner = "" ) {
+		variables.cli = arguments.cli;
+		variables.proc = new bxrig.util.Proc( arguments.runner );
+		variables.config = new bxrig.ConfigService().quiet( true );
+		return this;
+	}
+
+	/**
+	 * Where the settings are remembered.
+	 *
+	 * @return The path of desktop.json.
+	 */
+	function stateFile() { return variables.config.cfgHome() & "/bxrig/desktop.json"; }
+
+	/**
+	 * The file the Hyprland module loads.
+	 *
+	 * @return The path of theme/desktop.lua.
+	 */
+	function luaFile() { return variables.config.cfgHome() & "/bxrig/theme/desktop.lua"; }
+
+	/**
+	 * What you changed so far.
+	 *
+	 * @return A struct with only the keys you set: workspaces (number), naturalScroll (boolean), layouts (array of keyboard ids).
+	 */
+	function readState() { return new bxrig.util.JsonStore().load( stateFile() ); }
+
+	/**
+	 * The keyboard values Hyprland needs for a list of layout ids.
+	 *
+	 * @param layouts An array of ids from the keyboard table (us, us-intl, es, ...).
+	 *
+	 * @return A struct { layout, variant, options }: "us,es", "intl," (empty when none has a variant) and the Alt+Shift switch when there are several.
+	 */
+	function keyboardValues( layouts ) {
+		var table = new bxrig.StarterOptions().keyboards();
+		var codes = [];
+		var variants = [];
+		var hasVariant = false;
+		for ( var k in arguments.layouts ) {
+			codes.append( table[ k ].layout );
+			variants.append( table[ k ].variant );
+			if ( len( table[ k ].variant ) ) hasVariant = true;
+		}
+		return { layout: codes.toList( "," ), variant: hasVariant ? variants.toList( "," ) : "", options: codes.len() > 1 ? "grp:alt_shift_toggle" : "" };
+	}
+
+	/**
+	 * The text of desktop.lua for these settings.
+	 *
+	 * Only what you set is in it. It returns a table the Hyprland module reads: input (applied with hl.config) and workspaces (the count of
+	 * persistent workspace rules).
+	 *
+	 * @param s The settings, as readState() returns them.
+	 *
+	 * @return The Lua file text.
+	 */
+	function luaText( s ) {
+		var input = [];
+		if ( structKeyExists( arguments.s, "layouts" ) && arguments.s.layouts.len() ) {
+			var kv = keyboardValues( arguments.s.layouts );
+			input.append( 'kb_layout = "' & kv.layout & '"' );
+			if ( len( kv.variant ) ) input.append( 'kb_variant = "' & kv.variant & '"' );
+			if ( len( kv.options ) ) input.append( 'kb_options = "' & kv.options & '"' );
+		}
+		if ( structKeyExists( arguments.s, "naturalScroll" ) ) input.append( "touchpad = { natural_scroll = " & ( arguments.s.naturalScroll == true ? "true" : "false" ) & " }" );
+		var lines = [ "-- Written by bxrig (appearance workspaces, input natural-scroll, input layouts). Change it with those commands, not by hand.", "return {" ];
+		if ( input.len() ) lines.append( "  input = { " & input.toList( ", " ) & " }," );
+		if ( structKeyExists( arguments.s, "workspaces" ) ) lines.append( "  workspaces = " & arguments.s.workspaces & "," );
+		lines.append( "}" );
+		return lines.toList( chr( 10 ) ) & chr( 10 );
+	}
+
+	/**
+	 * Remembers the settings, writes desktop.lua and reloads Hyprland.
+	 *
+	 * @param s The settings to keep.
+	 *
+	 * @return "reloaded" (Hyprland took them now), "written" (no Hyprland running: they apply at the next login) or "failed".
+	 */
+	function apply( s ) {
+		var e = { name: "desktop-feel", target: luaFile(), mode: "644", content: luaText( arguments.s ) };
+		if ( variables.config.configState( e ) != "clean" && variables.config.configWrite( e, e.content, "desktop", true, false ) != 0 ) return "failed";
+		new bxrig.ConfigService().writeAtomic( stateFile(), jsonSerialize( arguments.s ) & chr( 10 ), "644" );
+		if ( new bxrig.util.Desktop().inHyprland() && variables.proc.has( "hyprctl" ) ) return variables.proc.exec( [ "hyprctl", "reload" ], 20 ).exitCode == 0 ? "reloaded" : "failed";
+		return "written";
+	}
+
+	/**
+	 * Says what changed (or would change) and returns the exit code.
+	 *
+	 * @param out The Out helper of the command.
+	 * @param setting The setting name, for example "workspaces".
+	 * @param value The value as text.
+	 * @param applied What was done: "reloaded", "written", "failed", or "" for a dry run.
+	 * @param asJson True prints the JSON envelope.
+	 * @param dry True for a dry run.
+	 *
+	 * @return 0, or 6 when the write failed.
+	 */
+	function result( out, setting, value, applied, asJson, dry ) {
+		var data = { setting: arguments.setting, value: arguments.value, applied: arguments.applied, file: luaFile() };
+		if ( arguments.dry ) return arguments.out.say( "ok", data, arguments.asJson, [ arguments.setting & ": " & arguments.value, "  would write " & luaFile() & " and run hyprctl reload" ], true );
+		if ( arguments.applied == "failed" ) return arguments.out.failed( "could not write " & luaFile(), arguments.asJson );
+		var note = arguments.applied == "reloaded" ? "applied now" : "written; it applies at your next login (Hyprland is not running here)";
+		return arguments.out.say( "ok", data, arguments.asJson, [ arguments.setting & ": " & arguments.value, "  " & note ] );
+	}
+
+	/**
+	 * `appearance workspaces [N]`: the number of workspaces the bar always shows.
+	 *
+	 * @param args The words after `workspaces`: nothing (status) or N, a whole number from 1 to 10.
+	 * @param dry True shows what would change.
+	 * @param asJson True prints the JSON envelope.
+	 *
+	 * @return The exit code: 0 ok, 2 bad usage, 6 the write failed.
+	 */
+	function workspacesCmd( args, dry, asJson ) {
+		var out = new bxrig.util.Out( variables.cli, "appearance" );
+		var s = readState();
+		if ( !arguments.args.len() || ( arguments.args.len() == 1 && arguments.args[ 1 ] == "status" ) ) return out.say( "ok", { workspaces: s.workspaces ?: "" }, arguments.asJson, [ "workspaces: " & ( structKeyExists( s, "workspaces" ) ? s.workspaces : "not set here (your hyprland.lua decides)" ) ] );
+		if ( arguments.args.len() != 1 || !reFind( "^[0-9]+$", arguments.args[ 1 ] ) || arguments.args[ 1 ] + 0 < 1 || arguments.args[ 1 ] + 0 > 10 ) return out.usage( "workspaces takes a whole number from 1 to 10. Usage: appearance workspaces N", arguments.asJson );
+		s.workspaces = arguments.args[ 1 ] + 0;
+		return result( out, "workspaces", s.workspaces & "", arguments.dry ? "" : apply( s ), arguments.asJson, arguments.dry );
+	}
+
+	/**
+	 * `input natural-scroll [on|off|status]`: the touchpad scroll direction.
+	 *
+	 * @param args The words after `natural-scroll`: nothing or "status", "on" or "off".
+	 * @param dry True shows what would change.
+	 * @param asJson True prints the JSON envelope.
+	 *
+	 * @return The exit code: 0 ok, 2 bad usage, 6 the write failed.
+	 */
+	function naturalScrollCmd( args, dry, asJson ) {
+		var out = new bxrig.util.Out( variables.cli, "input" );
+		var s = readState();
+		if ( !arguments.args.len() || ( arguments.args.len() == 1 && arguments.args[ 1 ] == "status" ) ) return out.say( "ok", { naturalScroll: s.naturalScroll ?: "" }, arguments.asJson, [ "natural scroll: " & ( structKeyExists( s, "naturalScroll" ) ? ( s.naturalScroll ? "on" : "off" ) : "not set here (your hyprland.lua decides)" ) ] );
+		if ( arguments.args.len() != 1 || !arrayFind( [ "on", "off" ], arguments.args[ 1 ] ) ) return out.usage( "Usage: input natural-scroll on|off|status", arguments.asJson );
+		s.naturalScroll = arguments.args[ 1 ] == "on";
+		return result( out, "natural scroll", s.naturalScroll ? "on" : "off", arguments.dry ? "" : apply( s ), arguments.asJson, arguments.dry );
+	}
+
+	/**
+	 * `input layouts [LIST|status]`: the keyboard layouts.
+	 *
+	 * @param args The words after `layouts`: nothing or "status", or a comma separated list of ids from the keyboard table (us, us-intl, us-mac, es, latam, de, fr).
+	 * @param dry True shows what would change.
+	 * @param asJson True prints the JSON envelope.
+	 *
+	 * @return The exit code: 0 ok, 2 bad usage, 6 the write failed.
+	 */
+	function layoutsCmd( args, dry, asJson ) {
+		var out = new bxrig.util.Out( variables.cli, "input" );
+		var table = new bxrig.StarterOptions().keyboards();
+		var s = readState();
+		if ( !arguments.args.len() || ( arguments.args.len() == 1 && arguments.args[ 1 ] == "status" ) ) return out.say( "ok", { layouts: s.layouts ?: [], available: structKeyArray( table ) }, arguments.asJson, [ "keyboard layouts: " & ( structKeyExists( s, "layouts" ) ? s.layouts.toList( ", " ) : "not set here (your hyprland.lua decides)" ), "available: " & structKeyArray( table ).toList( ", " ) ] );
+		var list = [];
+		for ( var w in arguments.args ) for ( var id in listToArray( w, "," ) ) if ( len( trim( id ) ) ) list.append( trim( id ) );
+		var bad = list.filter( function( id ) { return !structKeyExists( table, id ); } );
+		if ( !list.len() || bad.len() ) return out.usage( ( bad.len() ? "unknown layout " & bad.toList( ", " ) & ". " : "" ) & "Usage: input layouts ID[,ID...] (" & structKeyArray( table ).toList( ", " ) & ")", arguments.asJson );
+		s.layouts = list;
+		return result( out, "keyboard layouts", list.toList( ", " ), arguments.dry ? "" : apply( s ), arguments.asJson, arguments.dry );
+	}
+}

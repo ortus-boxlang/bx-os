@@ -32,7 +32,7 @@ run "$binary" setup hyprland --dry-run --json | jq -e '.ok and (.data.steps | ma
 # a hyprland.lua the user already has is never overwritten: setup only adds the one load line to the end of it
 mkdir -p "$tmp/cfg/hypr"; echo '-- mine' > "$tmp/cfg/hypr/hyprland.lua"
 out="$(run "$binary" setup hyprland --yes --json)" || fail 'setup hyprland --yes --json failed'
-echo "$out" | jq -e '.ok and (.data.done | map(.id) == ["packages","bluetooth","images","starter","session-file","keys"])' >/dev/null || fail "stdout is not one clean JSON envelope with all six steps done: $out"
+echo "$out" | jq -e '.ok and (.data.done | map(.id) == ["packages","bluetooth","bluetooth-resume","images","starter","session-file","keys"])' >/dev/null || fail "stdout is not one clean JSON envelope with all seven steps done: $out"
 grep -q '^Name=BxRig$' "$tmp/sessions/bxrig.desktop" && grep -q '^Exec=uwsm start' "$tmp/sessions/bxrig.desktop" || fail 'the BxRig login session was written'
 grep -q '^systemctl enable --now bluetooth.service' "$LOG" || fail "the Bluetooth service is turned on: $(grep systemctl "$LOG")"
 [[ "$(head -n 1 "$tmp/cfg/hypr/hyprland.lua")" == '-- mine' && "$(grep -c '^require("bxrig")$' "$tmp/cfg/hypr/hyprland.lua")" == 1 ]] || fail 'existing hyprland.lua was overwritten, or the load line was not added once'

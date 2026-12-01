@@ -47,6 +47,7 @@ J quick list | jq -e '(.data.tiles | map(select(.id=="zoom"))[0] | .on == true a
 J quick list | jq -e '(.data.tiles | map(select(.id=="touchpad"))[0] | .on == true)' >/dev/null || fail 'touchpad: a JSON true is on'
 J quick list | jq -e '(.data.tiles | map(select(.id=="nightlight"))[0] | .available == false and (.error | length) > 0)' >/dev/null || fail 'a failing state command makes the tile unavailable with the reason'
 J quick list | jq -e '(.data.tiles | map(select(.id=="wifi-qr"))[0] | .kind == "action")' >/dev/null || fail 'Share Wi-Fi is an action tile'
+J quick list | jq -e '(.data.tiles | map(select(.id=="welcome"))[0] | .kind == "action" and .label == "Welcome setup")' >/dev/null || fail 'Welcome setup is an action tile in the default grid'
 J quick list | jq -e '[.data.available[].id] | index("caffeine") != null' >/dev/null || fail 'the list says what can still be added (caffeine)'
 run "$binary" quick list | grep -q 'Not shown:' || fail 'the text list names what is not shown'
 # no battery fact: that tile does not show
@@ -77,7 +78,7 @@ J quick list | jq -e '[.data.tiles[].id] == ["dnd","dark","caffeine"]' >/dev/nul
 [[ "$(code "$binary" quick tiles dnd,nonesuch --yes)" == 2 ]] || fail 'an unknown id in tiles is exit 2'
 [[ "$(code "$binary" quick reset)" == 2 ]] || fail 'reset without --yes is a plan'
 J quick reset --yes | jq -e '.ok == true' >/dev/null || fail 'reset'
-J quick list | jq -e '[.data.tiles[].id][0] == "dark" and (.data.tiles | length) == 11' >/dev/null || fail "reset brings back the default tiles that apply: $(J quick list | jq -c '[.data.tiles[].id]')"
+J quick list | jq -e '[.data.tiles[].id][0] == "dark" and (.data.tiles | length) == 12' >/dev/null || fail "reset brings back the default tiles that apply: $(J quick list | jq -c '[.data.tiles[].id]')"
 
 # your own tiles: validated, saved, flipped with their own programs
 [[ "$(code "$binary" quick custom add my --label=Mine --glyph=star --on=myon --off=myoff --state=mystate)" == 2 ]] || fail 'custom add without --yes is a plan'

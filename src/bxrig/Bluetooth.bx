@@ -58,9 +58,67 @@ class Bluetooth {
 		return variables.out.say( "ok", data, arguments.asJson, lines );
 	}
 
-	function run( words, asJson = false ) {
+	/**
+	 * `bluetooth resume-fix [on|off|status]`: the hook that restarts bluetooth.service after the machine wakes up.
+	 *
+	 * Some Bluetooth mice stop responding after a suspend; the hook (see bxrig.BluetoothResume) brings them back. `on` installs it, `off`
+	 * removes it (only a file BxRig wrote), `status` says which. A change shows its plan first and needs --yes; --dry-run shows it and exits 0.
+	 *
+	 * @param sub "on", "off" or "status" (the default).
+	 * @param yes True applies the change.
+	 * @param dryRun True prints the plan and exits 0.
+	 * @param asJson True prints the JSON envelope.
+	 *
+	 * @return The exit code: 0 done, plan shown or already so, 2 a plan without --yes or bad usage, 4 the file is not BxRig's, 6 a command failed.
+	 */
+	function resumeFix( sub = "status", yes = false, dryRun = false, asJson = false ) {
+		var br = new bxrig.BluetoothResume();
+		var st = br.state();
+		var data = { path: st.path, installed: st.present, current: st.current, ours: st.ours };
+		var mutation = new bxrig.util.Mutation( variables.out, variables.proc );
+		if ( arguments.sub == "status" ) {
+			var line = !st.present ? "Bluetooth resume fix: not installed (bxrig bluetooth resume-fix on --yes)" : ( st.current ? "Bluetooth resume fix: installed (" & st.path & ")" : ( st.ours ? "Bluetooth resume fix: installed, but an older version (bxrig bluetooth resume-fix on --yes updates it)" : "Bluetooth resume fix: " & st.path & " exists but BxRig did not write it" ) );
+			return variables.out.say( "ok", data, arguments.asJson, [ line ] );
+		}
+		if ( arguments.sub == "on" ) {
+			if ( st.present && !st.ours ) return variables.out.precondition( st.path & " exists and BxRig did not write it, so it is left alone", arguments.asJson );
+			if ( st.current ) return variables.out.say( "ok", data, arguments.asJson, [ "Bluetooth resume fix: already installed (" & st.path & ")" ] );
+			var asRoot = variables.proc.isRoot();
+			if ( !asRoot && !variables.proc.has( "sudo" ) ) return variables.out.precondition( "sudo is required to write " & st.path & " but was not found", arguments.asJson );
+			var src = reReplace( getTempDirectory(), "/+$", "" ) & "/bxrig-bluetooth-resume-" & left( createUUID(), 8 );
+			var shown = [ "writes " & st.path & ": after the machine wakes up, wait 2 seconds and restart bluetooth.service (only when the service is enabled)" ];
+			if ( arguments.yes && !arguments.dryRun ) {
+				try { fileWrite( src, br.script() ); } catch ( any e ) { return variables.out.say( "failed", { error: e.message }, arguments.asJson, [ "error: cannot prepare the hook: " & e.message ] ); }
+			}
+			var code = mutation.run( "install the Bluetooth resume fix", [ br.installArgv( src, asRoot ) ], arguments.yes, arguments.dryRun, arguments.asJson, data, shown );
+			if ( fileExists( src ) ) fileDelete( src );
+			return code;
+		}
+		// off
+		if ( !st.present ) return variables.out.say( "ok", data, arguments.asJson, [ "Bluetooth resume fix: not installed, nothing to remove" ] );
+		if ( !st.ours ) return variables.out.precondition( st.path & " exists and BxRig did not write it, so it is left alone", arguments.asJson );
+		var rootNow = variables.proc.isRoot();
+		if ( !rootNow && !variables.proc.has( "sudo" ) ) return variables.out.precondition( "sudo is required to remove " & st.path & " but was not found", arguments.asJson );
+		return mutation.run( "remove the Bluetooth resume fix", [ br.removeArgv( rootNow ) ], arguments.yes, arguments.dryRun, arguments.asJson, data, [ "removes " & st.path ] );
+	}
+
+	/**
+	 * Routes `bluetooth ...`.
+	 *
+	 * @param words What follows `bluetooth`: nothing or "status", or "resume-fix" with "on", "off" or "status".
+	 * @param asJson True prints the JSON envelope.
+	 * @param yes True applies a change (resume-fix on or off).
+	 * @param dryRun True prints the plan of a change and exits 0.
+	 *
+	 * @return The exit code.
+	 */
+	function run( words, asJson = false, yes = false, dryRun = false ) {
 		var verb = arguments.words.len() ? arguments.words[ 1 ] : "";
 		if ( ( verb == "" || verb == "status" ) && arguments.words.len() <= 1 ) return statusCmd( arguments.asJson );
-		return variables.out.usage( "unknown bluetooth command. Usage: bluetooth status [--json]", arguments.asJson );
+		if ( verb == "resume-fix" && arguments.words.len() <= 2 ) {
+			var sub = arguments.words.len() == 2 ? arguments.words[ 2 ] : "status";
+			if ( arrayFind( [ "on", "off", "status" ], sub ) ) return resumeFix( sub, arguments.yes, arguments.dryRun, arguments.asJson );
+		}
+		return variables.out.usage( "unknown bluetooth command. Usage: bluetooth status [--json] | bluetooth resume-fix [on|off|status] [--yes] [--dry-run] [--json]", arguments.asJson );
 	}
 }

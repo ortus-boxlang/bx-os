@@ -65,11 +65,29 @@ class SystemState {
 	}
 
 	// The answers the system implies for one question, or "" when it says nothing: { value, installed }.
+	/**
+	 * Whether llama.cpp (the engine BxRig manages for local AI) is on this machine.
+	 *
+	 * @return True when `bxrig ai` finds the llama program (the official installer's ~/.local/bin/llama, `llama` or `llama-server` on the PATH).
+	 */
+	function llamaInstalled() {
+		try {
+			return len( new bxrig.AiLocal( new bxrig.util.Cli( new bxrig.util.Version().current() ) ).engine().path ) > 0;
+		} catch ( any e ) {
+			return false;
+		}
+	}
+
 	function question( q ) {
 		var res = { value: "", installed: [] };
 		if ( !structKeyExists( arguments.q, "options" ) ) return res;
 		var cfgHome = new bxrig.ConfigService().quiet( true ).cfgHome() & "/bxrig";
 		for ( var o in arguments.q.options ) {
+			// llama.cpp is managed by BxRig, not a catalog app: it counts as installed when its program is there
+			if ( arguments.q.id == "ai_local" && o.value == "llamacpp" ) {
+				if ( llamaInstalled() ) res.installed.append( o.value );
+				continue;
+			}
 			var cid = catalogId( arguments.q.id, o.value );
 			if ( len( cid ) && appInstalled( cid ) ) res.installed.append( o.value );
 		}

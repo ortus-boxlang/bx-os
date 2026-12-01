@@ -51,6 +51,7 @@ bxrig appearance windows corners sharp    # theme, rounded, sharp
 bxrig appearance windows opacity glassy   # opaque, glassy
 bxrig appearance animations off
 bxrig appearance layout columns           # dwindle, master, columns, scrolling, monocle, floating
+bxrig appearance workspaces 6          # workspaces the bar always shows, 1 to 10
 bxrig appearance windows snap off         # floating windows stop snapping to edges (on by default)
 ```
 

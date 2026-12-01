@@ -14,7 +14,7 @@ echo "ok $1 $2"
 FAKE
 printf '#!/usr/bin/env bash\necho "git $*" >> "$LOG"\n' > "$tmp/bin/git"
 chmod +x "$tmp/self" "$tmp/bin/git"
-echo '{"terminal":"ghostty","shell":"zsh","ai_orchestrators":["pane"],"toolchains":["python"]}' > "$tmp/a.json"
+echo '{"terminal":"ghostty","shell":"zsh","vpn":["tailscale"],"toolchains":["python"]}' > "$tmp/a.json"
 screen() {  # OUT KEYS APPS_SLEEP: runs the screen in a pty, sends keys (python escapes, | between), writes everything drawn to OUT, returns the exit code
 	APPS_SLEEP="$3" python3 - "$binary" "$tmp/a.json" "$1" "$2" <<'PY'
 import os, pty, select, sys, time, struct, fcntl, termios
