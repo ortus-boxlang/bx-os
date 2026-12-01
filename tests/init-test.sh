@@ -36,7 +36,7 @@ bxrig setup shell --shell=zsh --yes
 bxrig setup xremap --yes
 bxrig profile-install python --yes
 bxrig java setup --versions=25 --yes
-bxrig install pane tailscale nordvpn --yes
+bxrig install tailscale nordvpn --yes
 bxrig vpn nordvpn setup --yes
 bxrig default terminal ghostty --yes
 bxrig db start postgres --yes
@@ -48,11 +48,13 @@ bxrig session set bxrig --yes'
 
 # the wizard's answers: an older file with one VPN as a string still works, and Kilo and Pi are agents like the rest
 printf '{"vpn":"tailscale","ai_agents":["kilo-cli"],"ai_default":"pi-agent"}' > "$tmp/old.json"
-run "$binary" init --answers="$tmp/old.json" --dry-run --json | jq -e '.ok and ([.data.steps[] | select(.id=="apps") | .title] | .[0] | test("tailscale") and test("kilo-cli") and test("pi-agent")) and ([.data.steps[].id] | index("vpn-nordvpn") == null)' >/dev/null || fail 'old string vpn and the new agents'
+run "$binary" init --answers="$tmp/old.json" --dry-run --json | jq -e '.ok and ([.data.steps[] | select(.id=="apps") | .title] | .[0] | test("tailscale")) and ([.data.steps[].id] | index("vpn-nordvpn") == null)' >/dev/null || fail 'old string vpn'
+# the agents are packages of the welcome stage
+run "$binary" welcome --answers="$tmp/old.json" --dry-run --json | jq -e '.ok and ([.data.steps[] | select(.id=="welcome-apps") | .title] | .[0] | test("kilo-cli") and test("pi-agent"))' >/dev/null || fail 'the new agents'
 
 # a name that is not in this system's catalog is taken out of the apps step and reported as skipped; the others still install
 printf '{"ai_orchestrators":["pane","not-an-app-xyz"]}' > "$tmp/unk.json"
-run "$binary" init --answers="$tmp/unk.json" --dry-run --json | jq -e '.ok and ([.data.steps[] | select(.id=="apps") | .argv | index("not-an-app-xyz")] | .[0] == null) and ([.data.steps[] | select(.id=="apps") | .argv | index("pane")] | .[0] != null) and (.data.skipped | map(.id) | index("not-an-app-xyz") != null)' >/dev/null || fail 'an unknown app is dropped from the install and reported as skipped'
+run "$binary" welcome --answers="$tmp/unk.json" --dry-run --json | jq -e '.ok and ([.data.steps[] | select(.id=="welcome-apps") | .argv | index("not-an-app-xyz")] | .[0] == null) and ([.data.steps[] | select(.id=="welcome-apps") | .argv | index("pane")] | .[0] != null) and (.data.skipped | map(.id) | index("not-an-app-xyz") != null)' >/dev/null || fail 'an unknown app is dropped from the install and reported as skipped'
 
 # a failing step is reported and the rest still run: exit 7 (some done, one failed), nothing skipped
 : > "$LOG"
@@ -77,9 +79,9 @@ rc=0; run "$binary" init </dev/null >/dev/null 2>&1 || rc=$?; [[ "$rc" == 4 ]] |
 cat > "$tmp/ai.json" <<'JSON'
 {"ai_agents":["claude-code","codex-cli"],"ai_default":"claude-code","ai_keys":"now","ai_global_keys":["ANTHROPIC_API_KEY"],"git_name":"Ada"}
 JSON
-FAIL_KEY=1 run "$binary" init --answers="$tmp/ai.json" --yes > "$tmp/ai.out" 2>&1 || fail "a skipped key must not fail the run: $(cat "$tmp/ai.out")"
+FAIL_KEY=1 run "$binary" welcome --answers="$tmp/ai.json" --yes > "$tmp/ai.out" 2>&1 || fail "a skipped key must not fail the run: $(cat "$tmp/ai.out")"
 grep -q 'Skipped: key-ANTHROPIC_API_KEY (could not run' "$tmp/ai.out" || fail "the skipped key is reported: $(cat "$tmp/ai.out")"
-grep -q 'bxrig ai default claude-code' "$LOG" && grep -q 'git config --global user.name Ada' "$LOG" || fail "steps after a skipped key still run: $(cat "$LOG")"
+grep -q 'bxrig ai default claude-code' "$LOG" || fail "steps after a skipped key still run: $(cat "$LOG")"
 grep -q 'bxrig secrets setup' "$LOG" || fail 'the keyring check runs'
 
 # export the saved answers to take them to another machine

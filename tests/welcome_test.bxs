@@ -1,0 +1,36 @@
+// Welcome: the pages, the live pages and the live apply, with a fake runner. Run from src/: (cd src && matchbox ../tests/welcome_test.bxs)
+testkit = new lib.Check( "welcome" );
+cli = new bxrig.util.Cli( "0" );
+ran = [];
+failing = false;
+runner = function( argv, timeout ) { ran.append( argv.toList( " " ) ); return { exitCode: failing ? 1 : 0, output: "", timeout: false }; };
+w = new bxrig.Welcome( cli, runner );
+
+// ---- the pages
+ids = w.wizardSpec().pages.map( function( pg ) { return pg.id; } ).toList( "," );
+testkit.check( "the welcome pages: look, bar, grid, theme, input extras, launcher, AI", ids == "look,top_bar,app_grid,theme_page,input_extras,launcher,ai" );
+inst = "," & jsonDeserialize( new bxrig.WizardData().demoPages() ).pages.map( function( pg ) { return pg.id; } ).toList( "," ) & ",";
+testkit.check( "none of those pages is in the install wizard", find( ",look,", inst ) == 0 && find( ",top_bar,", inst ) == 0 && find( ",theme_page,", inst ) == 0 && find( ",ai,", inst ) == 0 );
+function questionIds( spec ) { var out = []; for ( var pg in spec.pages ) for ( var q in pg.questions ) if ( len( q.id ?: "" ) ) out.append( q.id ); return out; }
+both = questionIds( w.wizardSpec() ); mine = questionIds( jsonDeserialize( new bxrig.WizardData().demoPages() ) );
+dup = both.filter( function( id ) { return arrayFind( mine, id ) > 0; } );
+testkit.check( "no question is asked in both wizards", dup.len() == 0 );
+
+// ---- which pages apply live
+testkit.check( "look, bar, grid and theme apply live", w.isLive( "look", "bar" ) && w.isLive( "look", "dock" ) && w.isLive( "top_bar", "bar-layout" ) && w.isLive( "app_grid", "appgrid" ) && w.isLive( "theme_page", "theme" ) && w.isLive( "theme_page", "wallpaper-pack-nature" ) );
+testkit.check( "what installs packages is not live: input extras, launcher, AI", !w.isLive( "input_extras", "night-shift" ) && !w.isLive( "launcher", "launcher" ) && !w.isLive( "ai", "ai-setup" ) && !w.isLive( "look", "theme" ) && !w.isLive( "nope", "bar" ) );
+
+// ---- applying a page
+applied = [];
+n = w.applyPage( "look", { bar_position: "top", dock: true, night_shift: true }, applied );
+testkit.check( "leaving Look runs its steps as commands (bar, dock), not the night shift", n == 2 && applied.len() == 2 && ran.len() == 2 && find( "appearance bar position top", ran[ 1 ] ) > 0 && find( "appearance dock on", ran[ 2 ] ) > 0 && find( "--yes", ran[ 1 ] ) > 0 );
+ran = [];
+testkit.check( "leaving it again with the same answers runs nothing", w.applyPage( "look", { bar_position: "top", dock: true }, applied ) == 0 && ran.len() == 0 );
+ran = [];
+testkit.check( "a changed answer runs its step again", w.applyPage( "look", { bar_position: "bottom", dock: true }, applied ) == 1 && find( "bar position bottom", ran[ 1 ] ) > 0 );
+failing = true; failed = []; ran = [];
+w.applyPage( "top_bar", { bar_layout: "dense" }, failed );
+testkit.check( "a step that fails is not marked applied, so the final run does it and reports it", ran.len() == 1 && failed.len() == 0 );
+
+// the marker and the status text read the environment: tests/welcome-test.sh checks them with the binary
+testkit.done( "all passed" );
