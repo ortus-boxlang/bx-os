@@ -74,7 +74,7 @@ Fonts are in three parts, also on the Look page of the Control Center (Fonts):
 
 ## Change the background
 
-Backgrounds are read from `~/Pictures/BxRig`, `~/Pictures` and the current theme's folder.
+Backgrounds are read recursively from `~/.local/share/bxrig/wallpapers`, `~/Pictures/BxRig`, `~/Pictures` and the current theme's folder. Bundled collections are not duplicated into `~/Pictures`.
 
 The menu has all of this under Appearance.
 

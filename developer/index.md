@@ -37,7 +37,7 @@ flowchart LR
 | I want to add | Go to | You mostly edit |
 |---|---|---|
 | A `bxrig` command | [Add a command](add-a-command.md) | `docs/reference/cli.json`, `src/Main.bx`, one class in `src/bxrig/` |
-| A color theme | [Add a theme](add-a-theme.md) | a folder in `themes/` |
+| A color theme | [Add a theme](add-a-theme.md) | a folder in `assets/themes/` |
 | An app in the catalog | [Add an app](add-an-app.md) | `catalog/apps.json` |
 | A keyboard shortcut | [Add a shortcut](add-a-shortcut.md) | one row in `src/bxrig/Shortcuts.bx` |
 | A page in the setup wizard | [Wizard pages](wizard-pages.md) | `assets/wizard/` (see the page) |
