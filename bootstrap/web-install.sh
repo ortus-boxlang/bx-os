@@ -3,7 +3,7 @@
 #   curl -fsSL https://downloads.ortussolutions.com/ortussolutions/bxrig/install.sh | bash
 # No human input:
 #   curl -fsSL .../install.sh | bash -s -- --yes [--answers answers.json] [--channel beta]
-# Options: --yes|-y (never ask), --answers FILE (the wizard answers to apply), --channel stable|beta, --no-wizard, --dry-run,
+# Options: --yes|-y (never ask), --answers FILE (the wizard answers to apply), --channel stable|beta (beta until the first stable release), --no-wizard, --dry-run,
 #          --base-url URL (default https://downloads.ortussolutions.com/ortussolutions/bxrig; BXRIG_BASE_URL), -h|--help.
 #          --source stable|beta|github:OWNER/REPO@REF (BXRIG_SOURCE; the github source is for testing a branch: UNSIGNED, needs --yes
 #          or the typed word "unsigned"; github:@REF and github:REF mean the default repository ortus-boxlang/BxRig),
@@ -11,12 +11,15 @@
 #          snapshot build; --matchbox-branch REF [--matchbox-repo OWNER/NAME] (BXRIG_MATCHBOX_BRANCH, BXRIG_MATCHBOX_REPO) builds that branch with cargo
 #          (see bootstrap/install.sh). A github source compiles bxrig, so it builds the manifest's MatchBox branch (bxrig) unless you name another.
 # It downloads the channel's bxrig binary and bootstrap bundle, verifies the Ed25519 signature of the release information and the SHA-256 of both files, runs the install stages (packages, toolchains,
-# binary, core apps) and then the wizard. Everything is logged to ~/.cache/bxrig/install.log. Needs CachyOS, Arch, openSUSE Tumbleweed or
+# binary, PATH in your shell files, core apps) and then the wizard. Everything is logged to ~/.cache/bxrig/install.log. Needs CachyOS, Arch, openSUSE Tumbleweed or
 # Slowroll, Ubuntu 26.04 or Debian 13, a normal user, sudo.
 set -Eeuo pipefail
 
 BASE="${BXRIG_BASE_URL:-https://downloads.ortussolutions.com/ortussolutions/bxrig}"
-CHANNEL="${BXRIG_CHANNEL:-stable}"
+# The channel when none is asked for. The stable channel only exists once a v* tag has been published, so until the first one it is beta;
+# flip this to stable (and the same default in src/bxrig/Update.bx) with the first release.
+DEFAULT_CHANNEL=beta
+CHANNEL="${BXRIG_CHANNEL:-$DEFAULT_CHANNEL}"
 YES=no; ANSWERS=""; WIZARD=yes; DRY=no; MB_REPO_FLAG=no; MB_SNAPSHOT_FLAG=no; MB_BRANCH_FLAG=no
 TOKEN=""; SOURCE="${BXRIG_SOURCE:-}"; CHANNEL_SET=no; SRC_KIND=channel; GH_OWNER=""; GH_REPO=""; GH_REF=""; GH_SHA=""; TREE=""
 MB_BRANCH_ARG="${BXRIG_MATCHBOX_BRANCH:-}"; MB_REPO_ARG="${BXRIG_MATCHBOX_REPO:-}"; MB_FROM_SOURCE=no; MB_SNAPSHOT=no
@@ -193,7 +196,7 @@ fetch() { curl -fsSL --retry 3 --retry-delay 2 --max-time 600 -o "$2" "$1"; }
 
 verify_sha() {   # verify_sha FILE SHAFILE
 	local want got
-	want="$(awk '{print $1}' "$2")"; got="$(sha256sum "$1" | awk '{print $1}')"
+	want="$(cut -d' ' -f1 "$2")"; got="$(sha256sum "$1" | cut -d' ' -f1)"
 	[[ -n "$want" && "$want" == "$got" ]]
 }
 
@@ -218,6 +221,9 @@ preflight() {
 	[[ -n "$PM" ]] || die "BxRig needs CachyOS, Arch Linux, openSUSE Tumbleweed or Slowroll, Ubuntu 26.04 or Debian 13 (no pacman, zypper or apt-get was found)"
 	command -v curl >/dev/null 2>&1 || die "curl is required"
 	command -v sha256sum >/dev/null 2>&1 || die "sha256sum is required"
+	# a minimal image may lack these; say so before any download instead of failing in the middle
+	for t in tar gzip sed grep cut; do command -v "$t" >/dev/null 2>&1 || die "$t is required (install it with $PM first)"; done
+	[[ $SRC_KIND != github ]] || command -v awk >/dev/null 2>&1 || die "awk is required for a github source (install it with $PM first)"
 	[[ "$(uname -m)" == x86_64 ]] || die "only x86_64 is supported for now (found $(uname -m))"
 	command -v sudo >/dev/null 2>&1 || die "sudo is required"
 	info "$PM, normal user, x86_64"
@@ -341,6 +347,7 @@ github_main() {
 	run_live "packages (${PM:-pacman})" bash "$inst" packages --yes
 	run_task "toolchains (Java, bvm, mvm, BoxLang, MatchBox, Rust)" bash "$inst" toolchains --yes ${MBARGS[@]+"${MBARGS[@]}"}
 	run_task "the bxrig program, built from this tree" bash "$inst" binary --yes --force
+	run_task "PATH in your shell files" bash "$inst" path --yes
 	run_live "the core apps" bash "$inst" core --yes
 	record_source
 	finish_install
@@ -363,6 +370,9 @@ main() {
 	confirm
 	TMP="$(mktemp -d)"
 	section "Downloading"
+	if [[ $CHANNEL == stable ]] && ! curl -fsSI "$BASE/stable/version-latest.properties" >/dev/null 2>&1; then
+		die "there is no stable release published yet. Install the beta channel instead: re-run with --channel beta"
+	fi
 	run_task "the $CHANNEL release information" fetch "$BASE/$CHANNEL/version-latest.properties" "$TMP/version.properties"
 	if [[ "$PUBKEY_B64" != "@@PUBKEY_B64@@" && -n "$PUBKEY_B64" ]]; then
 		run_task "its signature" fetch "$BASE/$CHANNEL/version-latest.properties.sig" "$TMP/version.properties.sig"
@@ -372,14 +382,14 @@ main() {
 	run_task "its checksum" fetch "$BASE/$CHANNEL/bxrig-linux-x86_64.sha256" "$TMP/bxrig.sha256"
 	verify_sha "$TMP/bxrig" "$TMP/bxrig.sha256" || die "the bxrig download does not match its SHA-256; nothing was installed"
 	if [[ "$PUBKEY_B64" != "@@PUBKEY_B64@@" && -n "$PUBKEY_B64" ]]; then
-		[[ "$(prop "$TMP/version.properties" sha256)" == "$(sha256sum "$TMP/bxrig" | awk '{print $1}')" ]] || die "bxrig does not match the signed release information; nothing was installed"
+		[[ "$(prop "$TMP/version.properties" sha256)" == "$(sha256sum "$TMP/bxrig" | cut -d' ' -f1)" ]] || die "bxrig does not match the signed release information; nothing was installed"
 	fi
 	info "bxrig verified (SHA-256$( [[ "$PUBKEY_B64" != "@@PUBKEY_B64@@" && -n "$PUBKEY_B64" ]] && echo ' and signature'))"
 	run_task "the install bundle" fetch "$BASE/$CHANNEL/bootstrap.tar.gz" "$TMP/bootstrap.tar.gz"
 	run_task "its checksum" fetch "$BASE/$CHANNEL/bootstrap.tar.gz.sha256" "$TMP/bootstrap.sha256"
 	verify_sha "$TMP/bootstrap.tar.gz" "$TMP/bootstrap.sha256" || die "the install bundle does not match its SHA-256; nothing was installed"
 	if [[ "$PUBKEY_B64" != "@@PUBKEY_B64@@" && -n "$PUBKEY_B64" ]]; then
-		[[ "$(prop "$TMP/version.properties" bootstrap_sha256)" == "$(sha256sum "$TMP/bootstrap.tar.gz" | awk '{print $1}')" ]] || die "the install bundle does not match the signed release information; nothing was installed"
+		[[ "$(prop "$TMP/version.properties" bootstrap_sha256)" == "$(sha256sum "$TMP/bootstrap.tar.gz" | cut -d' ' -f1)" ]] || die "the install bundle does not match the signed release information; nothing was installed"
 	fi
 	info "install bundle verified (SHA-256$( [[ "$PUBKEY_B64" != "@@PUBKEY_B64@@" && -n "$PUBKEY_B64" ]] && echo ' and signature'))"
 	mkdir -p "$TMP/src" && tar -xzf "$TMP/bootstrap.tar.gz" -C "$TMP/src"
@@ -391,6 +401,7 @@ main() {
 	run_live "packages (${PM:-pacman})" bash "$inst" packages --yes
 	run_task "toolchains (Java, bvm, mvm, BoxLang, MatchBox, Rust)" bash "$inst" toolchains --yes ${MBARGS[@]+"${MBARGS[@]}"}
 	run_task "the bxrig program" bash "$inst" binary --yes --binary "$TMP/bxrig" --force
+	run_task "PATH in your shell files" bash "$inst" path --yes
 	run_live "the core apps" bash "$inst" core --yes
 	finish_install
 }
@@ -399,6 +410,8 @@ main() {
 finish_install() {
 	local bx="${BXRIG_BIN_DIR:-$HOME/.local/bin}/bxrig"
 	[[ -x "$bx" ]] || die "bxrig was not installed at $bx"
+	# bxrig update follows the channel this was installed from (a github source has none: it is only a test build)
+	[[ $SRC_KIND != channel ]] || "$bx" update channel "$CHANNEL" >/dev/null 2>&1 || warn "could not record the $CHANNEL channel; run: bxrig update channel $CHANNEL"
 	if [[ $WIZARD == yes ]]; then
 		section "Setup wizard"
 		if [[ -n "$ANSWERS" ]]; then run_live "your answers" "$bx" init --answers "$ANSWERS" --yes
@@ -409,7 +422,7 @@ finish_install() {
 	section "Ready"
 	info "BxRig is installed: $bx"
 	[[ $SRC_KIND != github ]] || warn "this BxRig came from an unsigned source (github:$GH_OWNER/$GH_REPO@$GH_REF, ${GH_SHA:-unknown}); bxrig update apply would replace it with the $CHANNEL build"
-	note "Open a new terminal, then try: bxrig status, bxrig menu, bxrig update check"
+	note "Open a new terminal (your shell files now put BxRig on PATH), then try: bxrig status, bxrig menu, bxrig update check"
 	note "Log: $INSTALL_LOG"
 }
 

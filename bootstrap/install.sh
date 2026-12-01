@@ -19,9 +19,9 @@ BOXLANG_LATEST_URL="https://downloads.ortussolutions.com/ortussolutions/boxlang/
 usage() {
 	cat >&2 <<'USAGE'
 Usage: install.sh [--yes] [--dry-run] [--snapshot | --matchbox-branch REF [--matchbox-repo OWNER/NAME]]
-                                          install everything: packages, toolchains, the bxrig binary, the core apps
+                                          install everything: packages, toolchains, the bxrig binary, PATH in your shell files, the core apps
        install.sh check                   read-only report of what is installed
-       install.sh packages|toolchains|binary|core --yes [--binary PATH --force]   re-run one stage
+       install.sh packages|toolchains|binary|path|core --yes [--binary PATH --force]   re-run one stage
                                           (toolchains also takes --snapshot, --matchbox-branch REF and --matchbox-repo OWNER/NAME)
        MatchBox: stable by default; --snapshot = the mvm snapshot build; --matchbox-branch REF = built from that branch (default repo
        ortus-boxlang/matchbox). --matchbox-from-source is the same as --matchbox-branch bxrig.
@@ -41,6 +41,7 @@ case "${1:-}" in
 	toolchains) mode=--install-toolchains; shift ;;
 	binary) mode=--install-binary; shift ;;
 	core) mode=--core; shift ;;
+	path) mode=--path; shift ;;
 	wizard) mode=--wizard; shift ;;
 esac
 case "$mode" in
@@ -59,7 +60,7 @@ case "$mode" in
 			shift
 		done
 		[[ "$mode" == full || $yes -eq 1 ]] || usage ;;
-	--install|--core)
+	--install|--core|--path)
 		[[ $# -eq 1 && "$1" == --yes ]] || usage; yes=1 ;;
 	--install-binary)
 		while [[ $# -gt 0 ]]; do
@@ -283,7 +284,7 @@ mb_cannot_compile_message() {  # the active MatchBox version
 # The commit REF points at in REPO, 40 characters, empty when it cannot be read (no network, a commit id instead of a branch or tag).
 mb_remote_head() {
 	[[ "${BXRIG_SKIP_NETWORK:-0}" != 1 ]] && command -v git >/dev/null 2>&1 || return 0
-	GIT_TERMINAL_PROMPT=0 git ls-remote "$MB_REPO_URL" "refs/heads/$MB_BRANCH" "refs/tags/$MB_BRANCH" 2>/dev/null | awk '{print $1; exit}' | grep -E '^[0-9a-f]{40}$' || true
+	GIT_TERMINAL_PROMPT=0 git ls-remote "$MB_REPO_URL" "refs/heads/$MB_BRANCH" "refs/tags/$MB_BRANCH" 2>/dev/null | head -n 1 | cut -f1 | grep -E '^[0-9a-f]{40}$' || true
 }
 # Whether the toolchains stage has to (re)install MatchBox. Stable: only when none is installed (re-running does not move it; use mvm update).
 # Snapshot: always asked of mvm, which skips an unchanged build. Branch: no build here, another repo or branch, or the branch head moved.
@@ -371,7 +372,7 @@ inspect() {
 	cpu="$(uname -m)"
 	if [[ "$(id -u)" == 0 ]]; then is_root=1; else is_root=0; fi
 	have_sudo=0; command -v sudo >/dev/null 2>&1 && have_sudo=1
-	free_gb="$(df -Pk "$HOME" 2>/dev/null | awk 'NR==2{printf "%d", $4/1048576}')"; free_gb="${free_gb:-0}"
+	free_kb="$(df -Pk "$HOME" 2>/dev/null | sed -n 2p | tr -s ' ' | cut -d' ' -f4)"; free_gb=$(( ${free_kb:-0} / 1048576 ))
 	if [[ "${BXRIG_SKIP_NETWORK:-0}" == 1 ]]; then net="skipped"
 	elif curl -fsSI -m 6 -o /dev/null https://downloads.ortussolutions.com/ >/dev/null 2>&1; then net="ok"; else net="unreachable"; fi
 	java_ver=""; if jb="$(tool_path java)"; then java_ver="$(PATH="$probe_path" "$jb" -version 2>&1 | grep -m1 -oE 'version "[0-9][0-9.]*' | grep -oE '[0-9][0-9.]*' || true)"; fi
@@ -396,7 +397,7 @@ build_steps() {
     else steps+=("packages|$(pm_install_line "${missing_pkgs[@]}")|installs missing packages"); fi
   fi
   if (( ! have_yay )); then
-    steps+=("yay|sudo pacman -S --needed yay|AUR helper, found in the cachyos repository; only runs if yay is absent (part of the packages stage)")
+    steps+=("yay|sudo pacman -S --needed yay|AUR helper from your repositories (CachyOS has it), otherwise built from the AUR as yay-bin; only runs if yay is absent (part of the packages stage)")
   fi
   if (( ! have_mvm )); then
     steps+=("mvm|download and run $MVM_URL|external script, shown and run")
@@ -427,7 +428,7 @@ build_steps() {
     steps+=("binary|install.sh binary --yes|builds src/Main.bx with MatchBox (or use --binary PATH), verifies it, installs to $BIN_DIR/bxrig, no sudo")
   fi
   if (( have_bxrig && ! bin_on_path )); then
-    steps+=("path|add $BIN_DIR to PATH yourself|BxRig does not edit shell startup files; the commands are printed by the packages stage")
+    steps+=("path|install.sh path --yes|bxrig setup path: puts $BIN_DIR and the toolchain folders on PATH with a marked block in your shell rc files (backups kept)")
   fi
 }
 
@@ -522,10 +523,11 @@ if [[ "$mode" == full ]]; then
 		snapshot) mb_args+=(--snapshot) ;;
 		branch) mb_args+=(--matchbox-branch "$MB_BRANCH"); [[ -z "$MB_REPO_REQ" ]] || mb_args+=(--matchbox-repo "$MB_REPO_REQ") ;;
 	esac
-	echo "== 1/4 packages, yay and Rust =="; bash "$all_self" packages --yes || exit $?
-	echo "== 2/4 Java 21 check, mvm, MatchBox, bvm and BoxLang =="; bash "$all_self" toolchains --yes ${mb_args[@]+"${mb_args[@]}"} || exit $?
-	echo "== 3/4 the bxrig binary =="; bash "$all_self" binary --yes || exit $?
-	echo "== 4/4 the core apps =="; bash "$all_self" core --yes || exit $?
+	echo "== 1/5 packages, yay and Rust =="; bash "$all_self" packages --yes || exit $?
+	echo "== 2/5 Java 21 check, mvm, MatchBox, bvm and BoxLang =="; bash "$all_self" toolchains --yes ${mb_args[@]+"${mb_args[@]}"} || exit $?
+	echo "== 3/5 the bxrig binary =="; bash "$all_self" binary --yes || exit $?
+	echo "== 4/5 PATH in your shell files =="; bash "$all_self" path --yes || exit $?
+	echo "== 5/5 the core apps =="; bash "$all_self" core --yes || exit $?
 	if is_interactive; then
 		echo "Tools installed."
 		echo "== the setup wizard =="; bash "$all_self" wizard || exit $?
@@ -539,6 +541,13 @@ if [[ "$mode" == --wizard ]]; then
 	wiz_bin="$BIN_DIR/bxrig"
 	[[ -x "$wiz_bin" ]] || { echo "bxrig is not installed at $wiz_bin (run install.sh binary --yes first)" >&2; exit 1; }
 	exec "$wiz_bin" init
+fi
+if [[ "$mode" == --path ]]; then
+	# Puts the install folders on PATH for your shells: `bxrig setup path` (a managed init and one marked block per rc file, backups kept).
+	[[ "$(id -u)" != 0 ]] || { echo "Run as a regular user: PATH is set up for your own shell files" >&2; exit 1; }
+	path_bin="$BIN_DIR/bxrig"
+	[[ -x "$path_bin" ]] || { echo "bxrig is not installed at $path_bin (run install.sh binary --yes first)" >&2; exit 1; }
+	exec "$path_bin" setup path --yes
 fi
 if [[ "$mode" == --core ]]; then
 	# The core profile through the installed binary (it names the apps, installs them with pacman, and re-runs safely).
@@ -670,10 +679,21 @@ if [[ "$mode" == --install-binary ]]; then
   cp "$candidate" "$tmpdest"; chmod 755 "$tmpdest"; mv -f "$tmpdest" "$installed"
   final="$(check_binary "$installed")" || exit 1
   echo "Installed $installed ($final)"
-  case ":$PATH:" in *":$BIN_DIR:"*) ;; *) echo "Note: $BIN_DIR is not on your PATH (see the packages stage for the line to add)." ;; esac
+  case ":$PATH:" in *":$BIN_DIR:"*) ;; *) echo "Note: $BIN_DIR is not on your PATH yet: run install.sh path --yes (the full install does it for you)." ;; esac
   copy_wallpapers
   exit 0
 fi
+
+# build_yay_from_aur: clones yay-bin from the AUR into a scratch folder and installs it with makepkg (-s dependencies, -i install, through sudo pacman).
+# Needs git and base-devel, which the packages step installs first. pm_flags carries --noconfirm when nobody can answer pacman's prompt.
+build_yay_from_aur() {
+  command -v git >/dev/null 2>&1 || { echo "git is required to fetch yay from the AUR" >&2; return 1; }
+  local work ok=1
+  work="$(mktemp -d)" || return 1
+  if git clone --depth 1 "${BXRIG_YAY_AUR_URL:-https://aur.archlinux.org/yay-bin.git}" "$work/yay-bin" && ( cd "$work/yay-bin" && makepkg -si "${pm_flags[@]}" ); then ok=0; fi
+  rm -rf "$work"
+  return $ok
+}
 
 # ---- --install --yes: packages, yay (only if absent), Rust. Runs as the normal user; sudo only for pacman. ----
 [[ "$(id -u)" != 0 ]] || { echo "Run as a regular user; sudo is used only for pacman steps" >&2; exit 1; }
@@ -709,8 +729,10 @@ if [[ "$os_fam" != arch ]]; then
 elif ! tool_path yay >/dev/null; then
   echo "Installing yay (AUR helper) from your configured repositories"
   if ! sudo pacman -S "${pm_flags[@]}" --needed yay; then
-    echo "yay is not available in your configured repositories. On CachyOS it is in the cachyos repo; otherwise install it from the AUR by hand." >&2
-    exit 1
+    # Plain Arch has no yay in its repositories (CachyOS does): build yay-bin from the AUR, as the normal user (makepkg refuses root).
+    echo "yay is not in your repositories: building yay-bin from the AUR (makepkg asks pacman only for its dependencies and the install)"
+    build_yay_from_aur || { echo "Could not build yay from the AUR. Install it by hand (git clone https://aur.archlinux.org/yay-bin.git, then makepkg -si) and run this again." >&2; exit 1; }
+    tool_path yay >/dev/null || { echo "yay was built but is not on the PATH" >&2; exit 1; }
   fi
   changed=1
 else
@@ -725,10 +747,4 @@ else
   echo "rust: ${rust_ver:-rustup not available}"
 fi
 if (( ! changed )); then echo "Nothing to do for packages, yay and Rust."; fi
-case ":$PATH:" in
-  *":$BIN_DIR:"*) ;;
-  *) echo "Note: $BIN_DIR is not on your PATH. BxRig does not edit shell startup files. Add it yourself:"
-     echo "  bash/zsh: export PATH=\"$BIN_DIR:\$PATH\""
-     echo "  fish:     fish_add_path $BIN_DIR" ;;
-esac
 echo "Next: install.sh toolchains --yes (or run install.sh with no word to do every stage)"

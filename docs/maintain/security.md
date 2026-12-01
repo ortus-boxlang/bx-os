@@ -28,7 +28,8 @@ flowchart LR
 
 The diagram shows what happens at install and update time: nothing is applied unless the signature and checksums match.
 
-- **Releases are signed.** CI signs each channel's `version-latest.properties` and `install.sh` with an Ed25519 key. The public key is built into the program and into the published installer. The installer and `bxrig update` verify the signature and the SHA-256 of every file they download; any mismatch stops before anything changes.
+- **Stable releases are signed.** CI signs each channel's `version-latest.properties` and `install.sh` with an Ed25519 key. The public key is built into the program and into the published installer. The installer and `bxrig update` verify the signature and the SHA-256 of every file they download; any mismatch stops before anything changes.
+- **Beta is checked, not signed, until the signing key reaches CI.** The beta channel is published with SHA-256 checksums only, and the installer says "unsigned development copy". A stable release is never published without a signature: CI fails the publish when the key is missing.
 - **The first `curl | bash`** trusts the script it downloads (TLS and the bucket). For a stricter first install, download `install.sh` and `install.sh.sig` and check the signature yourself with `keys/release.pub`.
 - **Nothing runs without a plan.** Commands that change the system print a plan and need `--yes`.
 - **Your files are yours.** BxRig keeps a config you changed and only rewrites files it wrote; every write is atomic, backed up and journaled.
