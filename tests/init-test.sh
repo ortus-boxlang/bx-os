@@ -97,7 +97,7 @@ rm -f "$tmp/cfg/bxrig/answers.json"
 # the start screen in a pty: Enter on the welcome, Down to "Import answers from a file", Enter, type the path of an answers file, Enter: the review
 # (with "Imported N answers") straight away, then Enter: the plan of the imported answers (--dry-run). Nothing is asked page by page.
 rm -f "$tmp/cfg/bxrig/answers.json"
-printf '{"terminal":"kitty","shell":"fish","ai_orchestrators":["pane"]}' > "$tmp/mine.json"
+printf '{"terminal":"kitty","shell":"fish","git_name":"Ada"}' > "$tmp/mine.json"
 python3 - "$binary" "$tmp" > "$tmp/start.out" <<'PY'
 import os, pty, select, sys, time, struct, fcntl, termios, re
 binary, tmp = sys.argv[1:3]
