@@ -11,6 +11,7 @@ Start with `bxrig status` and the doctors; each prints a fix next to every faile
 | Problem | Run |
 |---|---|
 | Something is missing after setup | `bxrig status`, then `bxrig init` |
+| `bxrig: command not found` after the install | open a new terminal; if it is still missing run `bxrig setup path --yes` (it adds the folders to your shell files) |
 | Installer failed | read `~/.cache/bxrig/install.log`; a wizard install also has its own log, `~/.local/state/bxrig/logs/init-*.log` (send it when asking for help) |
 | GPU or drivers | `bxrig gpu doctor` |
 | Magic Mouse, Trackpad, Bluetooth | `bxrig input doctor`, `bxrig input apple` |

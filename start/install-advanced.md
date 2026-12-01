@@ -60,7 +60,7 @@ curl -fsSL https://downloads.ortussolutions.com/ortussolutions/bxrig/install.sh 
 
 | SPEC | Meaning |
 |---|---|
-| `stable` | The default: the signed release |
+| `stable` | The signed release. It exists once the first stable version is tagged; until then asking for it stops with a message that points at `beta` |
 | `beta` | The same as `--channel beta` |
 | `github:OWNER/REPO@REF` | A branch, tag or commit of a GitHub repository. `github:@REF` and `github:REF` mean `ortus-boxlang/BxRig` |
 

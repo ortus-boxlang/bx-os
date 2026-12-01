@@ -17,7 +17,11 @@ summary: Where BxRig keeps things.
 | `~/.config/xremap/config.yml` | generated xremap remaps (Cmd-style keys, and the Alt/Win swap in the Mac style on a PC keyboard); never edit |
 | `~/.config/systemd/user/xremap.service` | runs xremap with that file |
 | `~/.config/bxrig/runner.json` | launcher and menu program |
-| `~/.config/bxrig/update.json` | update channel and notification setting |
+| `~/.config/bxrig/update.json` | update channel (the one you installed from; beta until the first stable release) and notification setting |
+| `~/.config/bxrig/path.sh` | managed init that puts `~/.local/bin`, the `mvm`, `bvm`, Cargo and BoxLang folders on `PATH` (bash and zsh); `bxrig setup path` writes it, a changed copy is kept |
+| `~/.config/fish/conf.d/bxrig-path.fish` | the same for fish |
+| `~/.bashrc`, `~/.zshrc` | each gets one marked block (`>>> bxrig path >>>`) that loads `path.sh`; the file keeps everything else |
+| `~/.bash_profile` (or `~/.bash_login`, `~/.profile`) | when the file bash reads at login does not load `~/.bashrc`, one marked block (`>>> bxrig bashrc >>>`) makes it do so |
 | `~/.config/bxrig/skills.json` | the agent skills BxRig installed |
 | `~/.config/bxrig/appearance.json` | what you chose in `bxrig appearance` (bar layout, dock, app grid, battery percentage, clock format, windows, font) |
 | `~/.local/share/bxrig/plates/` | the logo-button and Launchpad-grid plates (SVG and PNG) the Noctalia bar and dock point at |
