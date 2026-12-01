@@ -162,18 +162,48 @@ class LoginScreen {
 			args: [ c.background, tc.mix( c.background, c.foreground, 0.12 ), c.foreground, c.accent, c.color1, tc.isLight( c ) ? "true" : "false", l.deny & "", ceiling( l.unlock_time / 60 ) & "" ] };
 	}
 
+	/**
+	 * The wallpaper as a JPEG or PNG, which is all the root helper accepts for the login screen.
+	 *
+	 * The wallpaper library is WebP, so a WebP is converted once to a JPEG in the cache (at most 3840 wide, quality 90) with ImageMagick
+	 * (magick or convert) or ffmpeg, and reused while the wallpaper has not changed. A JPEG or PNG is used as it is. Without a converter the
+	 * login screen keeps the theme's colours and gets no picture, and the note says how to add one.
+	 *
+	 * @param wall The wallpaper path from the active theme ("" or a missing file for none).
+	 *
+	 * @return A struct { file, note }: file is the path to hand to the helper ("" for none); note is a sentence for the user, or "".
+	 */
+	function loginWallpaper( wall ) {
+		if ( !len( arguments.wall ) || !fileExists( arguments.wall ) ) return { file: "", note: "" };
+		if ( lCase( listLast( arguments.wall, "." ) ) != "webp" ) return { file: arguments.wall, note: "" };
+		var dir = variables.environ.cache( "login" );
+		var target = dir & "/" & reReplace( listLast( arguments.wall, "/" ), "\.[^.]+$", "" ) & ".jpg";
+		if ( fileExists( target ) && getFileInfo( target ).lastModified >= getFileInfo( arguments.wall ).lastModified ) return { file: target, note: "" };
+		directoryCreate( dir, true, true );
+		var wide = "3840x2160>";
+		var cmds = [];
+		if ( variables.proc.has( "magick" ) ) cmds.append( [ "magick", arguments.wall, "-resize", wide, "-quality", "90", target ] );
+		else if ( variables.proc.has( "convert" ) ) cmds.append( [ "convert", arguments.wall, "-resize", wide, "-quality", "90", target ] );
+		if ( variables.proc.has( "ffmpeg" ) ) cmds.append( [ "ffmpeg", "-y", "-loglevel", "error", "-i", arguments.wall, "-vf", "scale=min(3840\,iw):-2", "-q:v", "3", target ] );
+		for ( var c in cmds ) if ( variables.proc.exec( c, 120 ).exitCode == 0 && fileExists( target ) ) return { file: target, note: "" };
+		return { file: "", note: "the login screen keeps the theme's colours but has no picture: its wallpaper is WebP and needs ImageMagick or ffmpeg to convert (bxrig install imagemagick)" };
+	}
+
 	// `sync`: runs the helper through `sudo -n` (never asks for a password; without the rule it says so). The wallpaper goes in on stdin.
 	function sync( asJson ) {
 		if ( !directoryExists( themeDir() ) ) return variables.out.precondition( "the login theme is not installed: run bxrig login enable", arguments.asJson );
 		var v = syncValues();
 		if ( !v.ok ) return variables.out.precondition( v.error, arguments.asJson );
-		var wall = len( v.wallpaper ) && fileExists( v.wallpaper ) ? v.wallpaper : "/dev/null";
+		var lw = loginWallpaper( v.wallpaper );
+		var wall = len( lw.file ) ? lw.file : "/dev/null";
 		var argv = [ "sh", "-c", 'w=$1; shift; exec sudo -n "$@" < "$w"', "_", wall, helper() ];
 		for ( var a in v.args ) argv.append( a );
 		var r = variables.proc.exec( argv, 60 );
 		var d = { theme: v.theme, wallpaper: wall == "/dev/null" ? "" : wall, values: v.args };
 		if ( r.exitCode != 0 ) return variables.out.failed( "login sync failed (exit " & r.exitCode & "): " & variables.proc.why( r ) & ". If sudo asked for a password, run: bxrig login enable", arguments.asJson );
-		return variables.out.say( "ok", d, arguments.asJson, [ "Login screen now follows the " & v.theme & " theme" ] );
+		var done = [ "Login screen now follows the " & v.theme & " theme" ];
+		if ( len( lw.note ) ) done.append( "note: " & lw.note );
+		return variables.out.say( "ok", d, arguments.asJson, done );
 	}
 
 	// `autologin on|off`. On is only offered when the root disk is encrypted: the disk password you type at boot is then the one lock, and the
