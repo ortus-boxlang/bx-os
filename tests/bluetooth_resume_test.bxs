@@ -1,0 +1,26 @@
+// BluetoothResume: the hook script and the state of the file on disk. Run from src/: (cd src && matchbox ../tests/bluetooth_resume_test.bxs)
+testkit = new lib.Check( "bluetooth resume" );
+dir = testkit.tmp();
+br = new bxrig.BluetoothResume( dir );
+
+// ---- the script
+sc = br.script();
+testkit.check( "the hook is a bash script that runs after the wake-up and restarts the service", left( sc, 12 ) == chr( 35 ) & "!/bin/bash" & chr( 10 ) && find( '"$1" = "post"', sc ) > 0 && find( "systemctl restart bluetooth.service", sc ) > 0 && find( "sleep 2", sc ) > 0 );
+testkit.check( "it only acts when the service is enabled, so a machine without Bluetooth is left alone", find( "systemctl is-enabled --quiet bluetooth.service", sc ) > 0 );
+testkit.check( "it carries the BxRig marker and ends with a newline", find( br.marker(), sc ) > 0 && right( sc, 1 ) == chr( 10 ) );
+
+// ---- the path and the commands (the folder is the same on every systemd distribution)
+testkit.check( "the hook is in the folder systemd runs on every sleep", br.hookPath() == dir & "/bluetooth-resume" && new bxrig.BluetoothResume( "/usr/lib/systemd/system-sleep" ).hookPath() == "/usr/lib/systemd/system-sleep/bluetooth-resume" );
+testkit.check( "install is sudo install -m 755 from the prepared copy", br.installArgv( "/tmp/x" ).toList( " " ) == "sudo install -m 755 /tmp/x " & br.hookPath() && br.installArgv( "/tmp/x", true )[ 1 ] == "install" );
+testkit.check( "remove is sudo rm -f of the hook", br.removeArgv().toList( " " ) == "sudo rm -f " & br.hookPath() && br.removeArgv( true ).toList( " " ) == "rm -f " & br.hookPath() );
+
+// ---- the state on disk
+testkit.check( "no file: not present", !br.state().present && !br.state().ours && !br.state().current );
+fileWrite( br.hookPath(), sc );
+testkit.check( "the script as written: present, ours and current", br.state().present && br.state().ours && br.state().current );
+fileWrite( br.hookPath(), sc & "# edited" & chr( 10 ) );
+testkit.check( "an edited copy of ours: present and ours, not current", br.state().present && br.state().ours && !br.state().current );
+fileWrite( br.hookPath(), "#!/bin/bash" & chr( 10 ) & "systemctl restart bluetooth.service" & chr( 10 ) );
+testkit.check( "someone else's file of the same name: present, not ours", br.state().present && !br.state().ours && !br.state().current );
+
+testkit.done( "all passed" );

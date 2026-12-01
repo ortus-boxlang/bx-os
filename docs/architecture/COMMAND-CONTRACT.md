@@ -975,6 +975,7 @@ BxRig builds no Bluetooth, audio or Wi-Fi pages of its own: the Noctalia bar alr
 |---|---|---|---|
 | `bxrig audio status` | `Audio` | `pactl --format=json info`, `list sinks`, `list sources` | `pactl` missing, or no sound server answers |
 | `bxrig bluetooth status` | `Bluetooth` | `bluetoothctl show`, `devices Paired`, `devices Connected`, `bluetooth.service` | `bluetoothctl` missing |
+| `bxrig bluetooth resume-fix [on\|off\|status]` | `Bluetooth`, `BluetoothResume` | `/usr/lib/systemd/system-sleep/bluetooth-resume` (`BXRIG_SLEEP_HOOK_DIR` in tests), `sudo install -m 755`, `sudo rm -f` | no `sudo` (4), a file of that name BxRig did not write (4) |
 | `bxrig wifi status` | `Wifi` | `nmcli -t` radio, device status, active access point | `nmcli` missing |
 
 No network status command existed (checked: only `dns` uses `nmcli`), so `wifi status` is new. `data` shapes: audio `{ server, default_sink, default_source, outputs: [ { name, description, volume, muted, default } ], inputs: [ ... ] }`; bluetooth `{ service, adapter, powered, discoverable, pairable, devices: [ { address, name, connected } ] }`; wifi `{ radio, devices: [ { device, state, connection } ], ssid, signal }`. They are `cli.json` entries (group Tools, after `input`), so `help`, `commands.md` and flag checks come from the registry. The Hardware menu shows them as `Audio status`, `Bluetooth status` and `Wi-Fi status`.

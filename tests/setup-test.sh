@@ -20,8 +20,9 @@ stub_id
 chmod +x "$tmp/bin/"*
 export SETUP_LOG="$tmp/setup.log"
 printf 'NAME="CachyOS Linux"\nID=cachyos\nID_LIKE=arch\n' > "$tmp/os-cachyos"; printf 'ID=fedora\n' > "$tmp/os-other"
+mkdir -p "$tmp/sleep"   # the Bluetooth resume hook goes here instead of /usr/lib/systemd/system-sleep
 mkdir -p "$tmp/sysd"   # systemd is "running" for the steps below (BXRIG_SYSTEMD_RUN_DIR names /run/systemd/system)
-run() { env BXRIG_SESSION_INSTALL_DIR="$tmp/sessions" BXRIG_SYSTEMD_RUN_DIR="${SYSD_DIR:-$tmp/sysd}" BXRIG_OS_RELEASE="${OS_FILE:-$tmp/os-cachyos}" BXRIG_STATE_HOME="$tmp/state-home" HOME="$tmp/home" PATH="$tmp/bin:$PATH" XDG_CURRENT_DESKTOP=KDE XDG_SESSION_TYPE=wayland SETUP_LOG="$SETUP_LOG" MOCK_INSTALL_FAIL="${MOCK_INSTALL_FAIL:-}" "$@"; }
+run() { env BXRIG_SLEEP_HOOK_DIR="$tmp/sleep" BXRIG_SESSION_INSTALL_DIR="$tmp/sessions" BXRIG_SYSTEMD_RUN_DIR="${SYSD_DIR:-$tmp/sysd}" BXRIG_OS_RELEASE="${OS_FILE:-$tmp/os-cachyos}" BXRIG_STATE_HOME="$tmp/state-home" HOME="$tmp/home" PATH="$tmp/bin:$PATH" XDG_CURRENT_DESKTOP=KDE XDG_SESSION_TYPE=wayland SETUP_LOG="$SETUP_LOG" MOCK_INSTALL_FAIL="${MOCK_INSTALL_FAIL:-}" "$@"; }
 reset() { : > "$SETUP_LOG"; rm -rf "$tmp/home/.local" "$tmp/state-home"; }
 reset
 
@@ -41,10 +42,18 @@ for p in $ALL; do grep -Fq " $p" <<<"$call" || fail "pacman call misses $p"; don
 for bad in cachyos-hypr-noctalia noctalia-shell noctalia-qs; do grep -Fq "$bad" <<<"$call" && fail "$bad must not be installed"; done
 [[ "$(jq -r '.packages|length' "$tmp/state-home/bxrig/setup-hyprland.json")" == "$(wc -w <<<"$ALL")" ]] || fail 'the added packages are remembered'
 [[ "$(stat -c %a "$tmp/state-home/bxrig/setup-hyprland.json")" == 600 ]] || fail 'the state file is private'
+# the Bluetooth resume hook: installed by sudo from a prepared copy (mode 755), and remembered so undo may remove it
+[[ -x "$tmp/sleep/bluetooth-resume" && "$(stat -c %a "$tmp/sleep/bluetooth-resume")" == 755 ]] || fail 'the Bluetooth resume hook is installed'
+grep -q 'systemctl restart bluetooth.service' "$tmp/sleep/bluetooth-resume" || fail 'the resume hook restarts the service'
+jq -e '.bluetoothResume == true' "$tmp/state-home/bxrig/setup-hyprland.json" >/dev/null || fail 'the resume hook is remembered'
 # bluetooth.service is enabled after the packages (it is not enabled by itself); an enabled one is left alone
 grep -Fxq 'systemctl enable --now bluetooth.service' "$SETUP_LOG" || fail 'the Bluetooth service is enabled'
 [[ "$(grep -n '^pacman -S' "$SETUP_LOG" | cut -d: -f1)" -lt "$(grep -n '^systemctl enable' "$SETUP_LOG" | cut -d: -f1)" ]] || fail 'the service is enabled after bluez is installed'
 run "$binary" setup hyprland --dry-run | grep -F 'sudo systemctl enable --now bluetooth.service' >/dev/null || fail 'the plan shows the exact systemctl command'
+rm -f "$tmp/sleep/bluetooth-resume"; run "$binary" setup hyprland --dry-run | grep -F 'sudo install -m 755' >/dev/null || fail 'the plan shows the resume hook install'
+[[ ! -e "$tmp/sleep/bluetooth-resume" ]] || fail 'a dry run wrote the hook'
+: > "$SETUP_LOG"; MOCK_BT_ENABLED=1 MOCK_INSTALLED="git $ALL" run "$binary" setup hyprland --yes >/dev/null 2>&1 || fail 'the hook alone is installed when everything else is there'
+[[ -x "$tmp/sleep/bluetooth-resume" ]] || fail 'the hook alone was not installed'
 : > "$SETUP_LOG"; MOCK_BT_ENABLED=1 run "$binary" setup hyprland --yes >/dev/null 2>&1 || fail 'hyprland with the service already on'
 grep -Fq 'systemctl enable' "$SETUP_LOG" && fail 'an enabled Bluetooth service is not enabled again'
 reset; run "$binary" setup hyprland --yes >/dev/null 2>&1
@@ -61,10 +70,11 @@ reset; [[ "$(MOCK_PACMAN_FAIL=1 code "$binary" setup hyprland --yes)" == 5 ]] ||
 [[ ! -e "$tmp/state-home" ]] || fail 'a failed install is not remembered'
 # undo removes only what setup installed
 reset; [[ "$(code "$binary" setup undo hyprland --yes)" == 4 ]] || fail 'undo without a record exits 4'
-run "$binary" setup hyprland --yes >/dev/null 2>&1; : > "$SETUP_LOG"
+rm -f "$tmp/sleep/bluetooth-resume"; run "$binary" setup hyprland --yes >/dev/null 2>&1; : > "$SETUP_LOG"
 MOCK_INSTALLED="git $ALL" run "$binary" setup undo hyprland --yes >/dev/null 2>&1 || fail 'undo hyprland'
 grep -Fq 'pacman -Rs --noconfirm hyprland noctalia' "$SETUP_LOG" || fail 'undo removes the remembered packages'
 grep -Fxq 'systemctl disable --now bluetooth.service' "$SETUP_LOG" || fail 'undo turns the Bluetooth service off first'
+[[ ! -e "$tmp/sleep/bluetooth-resume" ]] || fail 'undo removes the resume hook that setup added'
 [[ ! -e "$tmp/state-home/bxrig/setup-hyprland.json" ]] || fail 'undo forgets them'
 [[ "$(MOCK_INSTALLED=git run "$binary" setup status --json | jq -r '.data.hyprland.installed')" == 0 ]] || fail 'status counts the hyprland packages'
 echo 'setup tests passed'

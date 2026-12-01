@@ -2223,15 +2223,19 @@ bxrig audio status --json
 
 ### `bxrig bluetooth` {#bxrig-bluetooth}
 
-Bluetooth status: the service, the adapter and the paired devices.
+Bluetooth status (the service, the adapter and the paired devices) and the resume fix for mice that stop responding after suspend.
 
 ```text
-bxrig bluetooth status [--json]
+bxrig bluetooth status [--json] | bluetooth resume-fix [on|off|status] [--yes] [--dry-run] [--json]
 ```
+
+Changes the system: needs `--yes`. Without it you get the plan (exit 2); `--dry-run` shows it and exits 0.
 
 ```bash
 bxrig bluetooth status
 bxrig bluetooth status --json
+bxrig bluetooth resume-fix
+bxrig bluetooth resume-fix on --yes
 ```
 
 > Read only, through `bluetoothctl` and `systemctl`. Pairing is in the bar panel (Super+Ctrl+B) and in the terminal UI in the Hardware menu. Exit 4 when `bluetoothctl` is missing.

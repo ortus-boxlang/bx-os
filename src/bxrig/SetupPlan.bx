@@ -108,6 +108,21 @@ class SetupPlan {
 	// The packages that ship the Bluetooth service.
 	function bluetoothPackages() { return [ "bluez", "bluez-utils" ]; }
 
+	/**
+	 * The plan step that installs the Bluetooth resume fix (see bxrig.BluetoothResume): a hook that restarts the service after a wake-up.
+	 *
+	 * The script is written to the work folder first (writeFirst), then sudo installs it as the hook with mode 755.
+	 *
+	 * @param facts The machine facts; workDir is used.
+	 *
+	 * @return The step struct { id: "bluetooth-resume", title, kind: "sudo", writeFirst: { path, content }, commands }.
+	 */
+	function bluetoothResumeStep( facts ) {
+		var br = new bxrig.BluetoothResume();
+		var src = arguments.facts.workDir & "/bluetooth-resume";
+		return { id: "bluetooth-resume", title: "restart Bluetooth after the machine wakes up, so mice that stop responding come back (" & br.hookPath() & ")", kind: "sudo", writeFirst: { path: src, content: br.script() }, commands: [ br.installArgv( src ) ] };
+	}
+
 	// The plan step that turns the Bluetooth service on, now and at boot (the Systemd helper builds the argv).
 	function bluetoothStep() {
 		return { id: "bluetooth", title: "turn on the Bluetooth service (" & bluetoothUnit() & ", now and at boot)", kind: "systemd", commands: [ variables.systemd.enableArgv( [ bluetoothUnit() ], false, true ) ] };
@@ -131,7 +146,7 @@ class SetupPlan {
 
 	// The steps for `setup hyprland`: the missing packages in one sudo pacman call.
 	function hyprland( facts, opts ) {
-		var out = { target: "hyprland", errors: [], warnings: [], notes: [], steps: [], added: [] };
+		var out = { target: "hyprland", errors: [], warnings: [], notes: [], steps: [], added: [], resumeAdded: false };
 		var pre = hyprlandPreflight( facts );
 		out.errors = pre.errors; out.warnings = pre.warnings;
 		var parsed = new bxrig.StarterOptions().parse( arguments.opts );
@@ -140,7 +155,9 @@ class SetupPlan {
 		var lay = parsed.value.layout;
 		var missing = missingOf( hyprlandPackages( term ), facts.installed );
 		var needBluetooth = !( structKeyExists( facts, "bluetoothEnabled" ) && facts.bluetoothEnabled );
-		if ( ( missing.len() || needBluetooth ) && !facts.hasSudo ) out.errors.append( "sudo is required to install packages but was not found" );
+		// the resume hook: a missing fact counts as already there (older callers and tests); Setup always says
+		var needResume = structKeyExists( facts, "bluetoothResume" ) && !facts.bluetoothResume;
+		if ( ( missing.len() || needBluetooth || needResume ) && !facts.hasSudo ) out.errors.append( "sudo is required to install packages but was not found" );
 		if ( missing.len() ) applySync( out, facts );
 		if ( out.errors.len() ) return out;
 		if ( missing.len() ) {
@@ -149,6 +166,7 @@ class SetupPlan {
 			out.added = missing;
 		} else out.notes.append( "Hyprland and Noctalia are already installed." );
 		if ( needBluetooth ) out.steps.append( bluetoothStep() );
+		if ( needResume ) { out.steps.append( bluetoothResumeStep( facts ) ); out.resumeAdded = true; }
 		out.steps.append( { id: "images", title: "write the BxRig logo and wallpapers to ~/Pictures/BxRig (missing ones only)", kind: "assets", commands: [] } );
 		out.steps.append( { id: "starter", title: "write the starter Noctalia config and palette, and hyprland.lua (" & term & " on Super+Enter, " & lay & " layout) if you have none (existing files are kept)", kind: "starter", opts: parsed.value, commands: [] } );
 		out.steps.append( sessionInstallStep() );
@@ -259,10 +277,14 @@ class SetupPlan {
 		var out = { target: "hyprland", errors: [], warnings: [], notes: [], steps: [] };
 		if ( facts.isRoot ) out.errors.append( "Run as a regular user" );
 		var still = facts.hyprlandAdded.filter( function( p ) { var n = variables.pacman.pkgs( [ p ] ); return n.len() && structKeyExists( facts.installed, listFirst( n[ 1 ], "/" ) ); } );
-		if ( !facts.hyprlandAdded.len() ) out.errors.append( "setup hyprland has not installed anything on this machine, nothing to undo" );
-		else if ( !still.len() ) out.errors.append( "The packages setup installed are already gone" );
-		if ( still.len() && !facts.hasSudo ) out.errors.append( "sudo is required to remove packages but was not found" );
+		// the Bluetooth resume hook: removed only when setup added it and the file is still the one BxRig wrote
+		var resumeThere = ( facts.hyprlandResumeAdded ?: false ) && ( facts.bluetoothResumeOurs ?: false );
+		if ( !facts.hyprlandAdded.len() && !resumeThere ) out.errors.append( "setup hyprland has not installed anything on this machine, nothing to undo" );
+		else if ( facts.hyprlandAdded.len() && !still.len() && !resumeThere ) out.errors.append( "The packages setup installed are already gone" );
+		if ( ( still.len() || resumeThere ) && !facts.hasSudo ) out.errors.append( "sudo is required to remove packages but was not found" );
 		if ( out.errors.len() ) return out;
+		if ( resumeThere ) out.steps.append( { id: "bluetooth-resume", title: "remove the Bluetooth resume hook that setup added (" & new bxrig.BluetoothResume().hookPath() & ")", kind: "sudo", commands: [ new bxrig.BluetoothResume().removeArgv() ] } );
+		if ( !still.len() ) return out;
 		if ( arrayFind( still, "bluez" ) ) out.steps.append( { id: "bluetooth", title: "turn off the Bluetooth service (" & bluetoothUnit() & ") that setup turned on", kind: "systemd", commands: [ variables.systemd.disableArgv( [ bluetoothUnit() ], false, true ) ] } );
 		out.steps.append( { id: "remove", title: "remove " & still.len() & " packages that setup installed (" & still.toList( " " ) & ")", kind: "pacman", commands: [ variables.pacman.removeArgv( still, "-Rs" ) ] } );
 		out.notes.append( "pacman refuses to remove a package another package still needs; if that happens nothing is removed and its message is shown." );
