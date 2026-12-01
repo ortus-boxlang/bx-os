@@ -12,9 +12,9 @@ p = ip.plan( {} );
 testkit.check( "no answers: only the BxRig shell and the always-on toolchain steps (an unanswered page does nothing)", ids( p ) == "" && allIds( p ) == "hyprland,icons,xremap,session" && p.pending.len() == 0 && p.errors.len() == 0 );
 
 p = ip.plan( { layout: "master", terminal: "ghostty", shell: "zsh" } );
-testkit.check( "the shell setup: hyprland, terminal, shell, then the session", allIds( p ) == "hyprland,terminal,icons,shell,xremap,default-terminal,session" );
+testkit.check( "the shell setup: hyprland, terminal, shell, then the session", allIds( p ) == "hyprland,window-layout,terminal,icons,shell,xremap,default-terminal,session" );
 testkit.check( "the session is the BxRig session", cmd( p, "session" ) == "bxrig session set bxrig" );
-testkit.check( "hyprland step carries the terminal and the layout", cmd( p, "hyprland" ) == "bxrig setup hyprland --terminal=ghostty --layout=master" );
+testkit.check( "hyprland step carries the terminal only; the layout is a welcome-stage step", cmd( p, "hyprland" ) == "bxrig setup hyprland --terminal=ghostty" && cmd( p, "window-layout" ) == "bxrig appearance layout master" );
 
 
 testkit.check( "xremap has no build to pick", cmd( ip.plan( { mac_keys: true } ), "xremap" ) == "bxrig setup xremap" );
@@ -71,7 +71,7 @@ testkit.check( "an empty repo answer adds nothing", find( "dotfiles", ids( ip.pl
 testkit.check( "no databases picked: nothing starts (Podman needs no setting)", ids( ip.plan( { container_engine: "podman", databases: [] } ) ) == "containers" );
 testkit.check( "Docker without databases is still remembered", cmd( ip.plan( { container_engine: "docker", databases: [] } ), "db-engine" ) == "bxrig db engine docker" );
 p = ip.plan( { workspaces: 4, natural_scroll: true, layouts: [ "us-intl", "es" ], theme: "light", wallpaper: "nord" } );
-testkit.check( "the Hyprland starter takes workspaces, natural scroll, layouts, theme and wallpaper", cmd( p, "hyprland" ) == "bxrig setup hyprland --workspaces=4 --natural-scroll --layouts=us-intl,es --theme=light --wallpaper=nord" && p.pending.len() == 0 );
+testkit.check( "the Hyprland starter takes the theme and wallpaper; the feel of the desktop is welcome-stage steps", cmd( p, "hyprland" ) == "bxrig setup hyprland --theme=light --wallpaper=nord" && cmd( p, "workspaces" ) == "bxrig appearance workspaces 4" && cmd( p, "natural-scroll" ) == "bxrig input natural-scroll on" && cmd( p, "keyboard-layouts" ) == "bxrig input layouts us-intl,es" && p.pending.len() == 0 );
 p = ip.plan( { theme_name: "nord" } );
 testkit.check( "a colour theme other than the default is applied after the terminals", cmd( p, "theme" ) == "bxrig theme set nord" );
 testkit.check( "the default theme needs no step", find( "theme", ids( ip.plan( { theme_name: "bxrig" } ) ) ) == 0 || !reFind( "(^|,)theme(,|$)", ids( ip.plan( { theme_name: "bxrig" } ) ) ) );
@@ -256,3 +256,11 @@ mp = ip.plan( { ai_local: [ "llamacpp", "ollama", "jan" ] } );
 testkit.check( "llama.cpp with other tools: BxRig sets up llama.cpp, the others are packages", cmd( mp, "ai-setup" ) == "bxrig ai setup --yes" && cmd( mp, "welcome-apps" ) == "bxrig install ollama jan" );
 testkit.check( "other tools without llama.cpp: packages only", cmd( ip.plan( { ai_local: [ "ollama", "gpt4all" ] } ), "welcome-apps" ) == "bxrig install ollama gpt4all" && cmd( ip.plan( { ai_local: [ "ollama" ] } ), "ai-setup" ) == "" );
 testkit.check( "llamacpp is never passed to the package installer", find( "llamacpp", cmd( ip.plan( { ai_local: [ "llamacpp", "ollama" ] } ), "welcome-apps" ) ) == 0 );
+
+// ---- Desktop feel: the window layout, workspaces, scroll direction and keyboard layouts are applied live in the welcome stage
+fa = { layout: "scrolling", workspaces: 6, natural_scroll: false, layouts: [ "us", "es" ], terminal: "ghostty" };
+fi = ip.plan( fa, {}, "install" ); fw = ip.plan( fa, {}, "welcome" );
+testkit.check( "install stage: none of the four, and the starter step has no options for them", !hasId( fi, "window-layout" ) && !hasId( fi, "workspaces" ) && !hasId( fi, "natural-scroll" ) && !hasId( fi, "keyboard-layouts" ) && cmd( fi, "hyprland" ) == "bxrig setup hyprland --terminal=ghostty" );
+testkit.check( "welcome stage: the four steps, optional, as commands you could type", cmd( fw, "window-layout" ) == "bxrig appearance layout scrolling" && cmd( fw, "workspaces" ) == "bxrig appearance workspaces 6" && cmd( fw, "natural-scroll" ) == "bxrig input natural-scroll off" && cmd( fw, "keyboard-layouts" ) == "bxrig input layouts us,es" && fw.steps.filter( function( s ) { return listFind( "window-layout,workspaces,natural-scroll,keyboard-layouts", s.id ) > 0 && s.optional; } ).len() == 4 );
+testkit.check( "no answer for them, no step", !hasId( ip.plan( { terminal: "ghostty" }, {}, "welcome" ), "workspaces" ) && !hasId( ip.plan( {}, {}, "welcome" ), "keyboard-layouts" ) );
+testkit.check( "isWelcomeStep knows the four", ip.isWelcomeStep( "window-layout" ) && ip.isWelcomeStep( "workspaces" ) && ip.isWelcomeStep( "natural-scroll" ) && ip.isWelcomeStep( "keyboard-layouts" ) );

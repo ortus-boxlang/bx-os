@@ -837,6 +837,7 @@ bxrig appearance windows one-window-ratio on|off
 bxrig appearance windows snap on|off
 bxrig appearance animations on|off
 bxrig appearance layout dwindle|master|columns|scrolling|monocle|floating
+bxrig appearance workspaces [N|status]
 bxrig appearance font list
 bxrig appearance font ID
 bxrig appearance font install ID [--yes]
@@ -2191,6 +2192,8 @@ bxrig input logitech [--json]
 bxrig input undo [--yes] [--dry-run] [--json]
 bxrig input doctor | gestures [--yes] [--dry-run] [--json]
 bxrig input touchpad|touchscreen [on|off|toggle|status] [--json]
+bxrig input natural-scroll [on|off|status] [--dry-run] [--json]
+bxrig input layouts [ID,ID...|status] [--dry-run] [--json]
 ```
 
 Changes the system: needs `--yes`. Without it you get the plan (exit 2); `--dry-run` shows it and exits 0.

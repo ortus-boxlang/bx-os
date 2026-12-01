@@ -29,7 +29,7 @@ run "$binary" init --answers="$tmp/a.json" --dry-run --json | jq -e '.ok and (.d
 # --yes: every step runs in order; our own commands get --yes, git does not
 run "$binary" init --answers="$tmp/a.json" --yes --json | jq -e '.ok and (.data.done | length == 17) and (.data.failed | length == 0)' >/dev/null || fail 'init --yes --json'
 expected='bxrig keys style mac --keyboard=pc --yes
-bxrig setup hyprland --terminal=ghostty --layout=scrolling --yes
+bxrig setup hyprland --terminal=ghostty --yes
 bxrig setup terminal --default=ghostty --also=kitty --yes
 bxrig appearance icons bxrig --yes
 bxrig setup shell --shell=zsh --yes

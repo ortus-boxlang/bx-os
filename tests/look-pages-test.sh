@@ -54,7 +54,7 @@ tabs() { local s='' i; for ((i = 0; i < $1; i++)); do s+="|$TAB"; done; printf '
 # ---- the welcome wizard (first login): welcome, Look, then the three pages ----
 # Enter, Tab (Look), Tab (Top bar layout): Down picks Dense; Tab (App grid): Down picks Terminal-style; Tab (Theme): two Downs pick the third theme;
 # then Tab through Input extras, Launcher, Coding agents, Local AI, Boxy and the review, Enter
-WAIT="to begin" KEYS="$ENTER|$TAB|$DOWN|$TAB|$DOWN|$TAB|$DOWN|$DOWN$(tabs 6)|$ENTER" \
+WAIT="to begin" KEYS="$ENTER|$TAB|$DOWN|$TAB|$DOWN|$TAB|$DOWN|$DOWN$(tabs 7)|$ENTER" \
 	play "$tmp/wizard.out" "$binary" wizard --pages="$root/assets/wizard/pages-welcome.json" --out="$tmp/answers.json" || fail "the wizard did not finish"
 jq -e '.bar_layout == "dense" and .appgrid_style == "terminal" and .theme_name == "bxrig-cyan" and .theme == "dark" and (has("login_session") | not)' "$tmp/answers.json" >/dev/null || fail "wizard answers: $(cat "$tmp/answers.json")"
 grep -q 'Top bar layout' "$tmp/wizard.out" && grep -q 'App grid style' "$tmp/wizard.out" && grep -q 'Launchpad grid' "$tmp/wizard.out" || fail 'the new pages were not drawn'
@@ -63,7 +63,7 @@ grep -q 'Preview: BxRig Cyan' "$tmp/wizard.out" || fail 'the theme pane did not 
 grep -q "$(bg 303446)" "$tmp/wizard.out" || fail 'the default BxRig background is missing'
 grep -q "$(bg 24273a)" "$tmp/wizard.out" || fail 'the wizard did not take the highlighted theme colours'
 # Enter on the first screen of a choice page keeps the default (the page opens on the answer, not on the first option)
-WAIT="to begin" KEYS="$ENTER|$TAB|$ENTER|$ENTER|$ENTER$(tabs 5)|$ENTER" play "$tmp/w2.out" "$binary" wizard --pages="$root/assets/wizard/pages-welcome.json" --out="$tmp/a2.json" || fail "second wizard run"
+WAIT="to begin" KEYS="$ENTER|$TAB|$ENTER|$ENTER|$ENTER$(tabs 6)|$ENTER" play "$tmp/w2.out" "$binary" wizard --pages="$root/assets/wizard/pages-welcome.json" --out="$tmp/a2.json" || fail "second wizard run"
 jq -e '.bar_layout == "standard" and .appgrid_style == "launchpad" and .theme_name == "bxrig"' "$tmp/a2.json" >/dev/null || fail "defaults kept: $(cat "$tmp/a2.json")"
 # starting answers colour the wizard from the first frame
 echo '{"theme_name":"nord"}' > "$tmp/nord.json"
