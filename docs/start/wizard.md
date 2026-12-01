@@ -42,10 +42,12 @@ The **Input** page also asks about your fingerprint reader, but only when one is
 
 `bxrig init` sets up the system: packages, files and tools. It no longer asks about how the desktop looks. Those choices wait until you log in to BxRig for the first time, so you see each change on your real desktop.
 
-At your first login a terminal opens by itself with the welcome wizard. Its pages are Look (theme, dock, bar, clock, weather), Top bar layout, App grid style, Theme, Input extras (night shift, gestures, fingerprint, AirPlay, hot corners), Launcher and AI (agents, keys, local models, Boxy).
+At your first login a terminal opens by itself with the welcome wizard. Its pages are Look (theme, dock, bar, clock, weather), Top bar layout, App grid style, Theme, Input extras (night shift, gestures, fingerprint, AirPlay, hot corners), Launcher, then three AI pages: Coding agents (agents, default agent, orchestration, API keys, skills), Local AI and Boxy.
+
+The Local AI page is one list of tools, and you can tick more than one: llama.cpp (managed by BxRig, ticked by default), Ollama, LM Studio, Jan, KoboldCpp and GPT4All. llama.cpp is the one BxRig sets up and keeps for you (it picks models that fit your hardware); the model picks and tuning questions appear only while it is ticked. The other tools are installed as packages.
 
 - **Look, Top bar layout, App grid style and Theme apply live.** The moment you press Next or Enter on one of them, its choices are applied, so the bar, dock and colours change under the wizard.
-- **Input extras, Launcher and AI apply after the review.** They install packages first (and AI downloads several GB), so they run together on the progress screen.
+- **Input extras, Launcher, Coding agents, Local AI and Boxy apply after the review.** They install packages first (and AI downloads several GB), so they run together on the progress screen.
 - **It runs once.** When it finishes, or you skip it with Ctrl+C, BxRig remembers that in `~/.local/state/bxrig/welcome-done` and never opens it again by itself. Run it any time with `bxrig welcome --force`, or from the menu under Setup, Welcome setup.
 - **For scripts:** `bxrig welcome --answers=FILE --yes` runs the welcome steps from an answers file, and `bxrig init --answers=FILE` leaves them out and says how many wait for the first login.
 

@@ -158,11 +158,11 @@ p = ip.plan( { ai_agents: [ "claude-code" ], ai_keys: "now", ai_providers: [ "an
 testkit.check( "a key is asked once even when the agent and the providers both name it", ids( p ) == "welcome-apps,secrets-setup,key-ANTHROPIC_API_KEY,key-NOVITA_API_KEY" );
 testkit.check( "an unknown provider is an error", ip.plan( { ai_keys: "now", ai_providers: [ "nope" ] } ).errors.len() == 1 );
 testkit.check( "local model apps you tick are installed as they are", cmd( ip.plan( { ai_local: [ "ollama", "jan" ] } ), "welcome-apps" ) == "bxrig install ollama jan" );
-p = ip.plan( { ai_local_setup: "now" } );
-testkit.check( "local AI now: one optional ai setup step with the balanced pick", ids( p ) == "ai-setup" && cmd( p, "ai-setup" ) == "bxrig ai setup --yes" && first( p ).optional );
-testkit.check( "local AI: all three picks and the tune when asked", cmd( ip.plan( { ai_local_setup: "now", ai_local_picks: "all", ai_local_tune: true } ), "ai-setup" ) == "bxrig ai setup --yes --picks=all --tune" );
-testkit.check( "local AI later (the default): no step", find( "ai-setup", ids( ip.plan( { ai_local_setup: "later", ai_local_tune: true } ) ) ) == 0 && find( "ai-setup", ids( ip.plan( {} ) ) ) == 0 );
-bp = ip.plan( { ai_local_setup: "now", boxy: "now" } );
+p = ip.plan( { ai_local: [ "llamacpp" ] } );
+testkit.check( "llama.cpp ticked: one optional ai setup step with the balanced pick, and no package for it", ids( p ) == "ai-setup" && cmd( p, "ai-setup" ) == "bxrig ai setup --yes" && first( p ).optional && cmd( p, "welcome-apps" ) == "" );
+testkit.check( "local AI: all three picks and the tune when asked", cmd( ip.plan( { ai_local: [ "llamacpp" ], ai_local_picks: "all", ai_local_tune: true } ), "ai-setup" ) == "bxrig ai setup --yes --picks=all --tune" );
+testkit.check( "llama.cpp not ticked: no step", find( "ai-setup", ids( ip.plan( { ai_local: [ "ollama" ], ai_local_tune: true } ) ) ) == 0 && find( "ai-setup", ids( ip.plan( {} ) ) ) == 0 );
+bp = ip.plan( { ai_local: [ "llamacpp" ], boxy: "now" } );
 testkit.check( "Boxy now: bx-agents, then Boxy, both optional and after the local AI", cmd( bp, "bx-agents" ) == "bxrig ai agents install --yes" && cmd( bp, "boxy" ) == "bxrig ai agents setup --yes"
 	&& listFind( ids( bp ), "ai-setup" ) < listFind( ids( bp ), "bx-agents" ) && listFind( ids( bp ), "bx-agents" ) < listFind( ids( bp ), "boxy" ) );
 testkit.check( "Boxy later (the default): no step", find( "boxy", ids( ip.plan( { boxy: "later" } ) ) ) == 0 && find( "bx-agents", ids( ip.plan( {} ) ) ) == 0 );
@@ -239,7 +239,7 @@ p = ip.plan( { toolchains: [], ides: [ "vscode", "sublime-text" ], boxlang_vscod
 testkit.check( "VS Code ticked: the extension step follows", cmd( p, "apps" ) == "bxrig install vscode sublime-text" && cmd( p, "boxlang-vscode" ) == "bxrig boxlang vscode" );
 
 // ---- the two stages: install (system, packages, files) and welcome (what you see on your desktop, at first login)
-sa = { layout: "master", terminal: "ghostty", theme_name: "nord", bar_position: "top", dock: true, night_shift: true, launcher: "vicinae", ai_local_setup: "now", boxy: "now", ai_agents: [ "claude-code" ], app_mode: "defaults" };
+sa = { layout: "master", terminal: "ghostty", theme_name: "nord", bar_position: "top", dock: true, night_shift: true, launcher: "vicinae", ai_local: [ "llamacpp" ], boxy: "now", ai_agents: [ "claude-code" ], app_mode: "defaults" };
 pi = ip.plan( sa, {}, "install" ); pw = ip.plan( sa, {}, "welcome" ); pa = ip.plan( sa );
 function idList( p ) { return p.steps.map( function( s ) { return s.id; } ).toList( "," ); }
 function hasId( p, id ) { return arrayFind( p.steps.map( function( s ) { return s.id; } ), id ) > 0; }
@@ -250,3 +250,9 @@ testkit.check( "the two stages together are the whole plan", pi.steps.len() + pw
 testkit.check( "welcome-apps holds the welcome packages, the install apps step holds none of them", cmd( pw, "welcome-apps" ) == "bxrig install claude-code tmux wlsunset vicinae" && cmd( pi, "apps-basic" ) == "bxrig install" && cmd( pi, "welcome-apps" ) == "" );
 testkit.check( "isWelcomeStep: exact ids and prefixes", ip.isWelcomeStep( "theme" ) && ip.isWelcomeStep( "wallpaper-pack-nature" ) && ip.isWelcomeStep( "key-OPENAI_API_KEY" ) && !ip.isWelcomeStep( "hyprland" ) && !ip.isWelcomeStep( "apps" ) && !ip.isWelcomeStep( "keys" ) && !ip.isWelcomeStep( "key-style" ) );
 testkit.check( "only welcome answers: the install stage has nothing of its own to do", ip.plan( { theme_name: "nord" }, {}, "install" ).steps.filter( function( s ) { return !always( s.id ); } ).len() == 0 );
+
+// ---- Local AI: more than one tool can be installed; llama.cpp is the one BxRig manages
+mp = ip.plan( { ai_local: [ "llamacpp", "ollama", "jan" ] } );
+testkit.check( "llama.cpp with other tools: BxRig sets up llama.cpp, the others are packages", cmd( mp, "ai-setup" ) == "bxrig ai setup --yes" && cmd( mp, "welcome-apps" ) == "bxrig install ollama jan" );
+testkit.check( "other tools without llama.cpp: packages only", cmd( ip.plan( { ai_local: [ "ollama", "gpt4all" ] } ), "welcome-apps" ) == "bxrig install ollama gpt4all" && cmd( ip.plan( { ai_local: [ "ollama" ] } ), "ai-setup" ) == "" );
+testkit.check( "llamacpp is never passed to the package installer", find( "llamacpp", cmd( ip.plan( { ai_local: [ "llamacpp", "ollama" ] } ), "welcome-apps" ) ) == 0 );
