@@ -12,6 +12,11 @@ run welcome --answers="$tmp/a.json" --dry-run --json | jq -e '.data.steps[0].id 
 [[ ! -e "$marker" ]] || fail 'a dry run does not mark it done'
 # the install plan for the same answers leaves them out and says they wait for the first login
 run init --answers="$tmp/a.json" --dry-run --json | jq -e '([.data.steps[].id] | index("theme") == null and index("ai-setup") == null and index("welcome-apps") == null) and (.data.notes | map(test("first log in")) | any)' >/dev/null || fail 'install plan leaves the welcome steps out'
+# Vicinae is the BxRig runner: even an empty answers file sets it up, and a file may still name another one
+printf '{}' > "$tmp/empty.json"
+run welcome --answers="$tmp/empty.json" --dry-run --json | jq -e '([.data.steps[] | select(.id == "launcher-setup" or .id == "launcher" or .id == "menu") | .argv | join(" ")] | any(test("runner set vicinae")) and any(test("runner menu-set vicinae")) and any(test("launcher setup"))) and (.data.steps[0].argv | join(" ") | test("vicinae"))' >/dev/null || fail 'the welcome stage always sets up Vicinae'
+printf '{"launcher":"rofi"}' > "$tmp/rofi.json"
+run welcome --answers="$tmp/rofi.json" --dry-run --json | jq -e '[.data.steps[] | select(.id == "launcher") | .argv | join(" ")] | any(test("runner set rofi"))' >/dev/null || fail 'an answers file may still name another runner'
 # --window opens nothing once it is done
 mkdir -p "$(dirname "$marker")"; echo done > "$marker"
 run welcome status --json | jq -e '.data.done == true' >/dev/null || fail 'status: done after the marker'
