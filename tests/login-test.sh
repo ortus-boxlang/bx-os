@@ -73,14 +73,22 @@ exec "$@"'
 stub visudo 'echo "visudo $*" >> "$LOG"'
 export LOGIN_HELPER="$tmp/libexec/login-sync" tmp_helper="$tmp/helper-run"
 rm -rf "$tmp/theme"
-erun() { run env BXRIG_SELF="$binary" BXRIG_LOGIN_LIBEXEC="$tmp/libexec" BXRIG_SUDOERS_DIR="$tmp/sudoers.d" BXRIG_CONFIG_HOME="$tmp/cfg" BXRIG_STATE_HOME="$tmp/state" \
+erun() { run env BXRIG_SELF="$binary" BXRIG_LOGIN_LIBEXEC="$tmp/libexec" BXRIG_SUDOERS_DIR="$tmp/sudoers.d" BXRIG_CONFIG_HOME="$tmp/cfg" BXRIG_STATE_HOME="$tmp/state" BXRIG_CACHE_HOME="$tmp/cache" \
 	BXRIG_WALLPAPER_DIR="$root/assets/wallpapers" BXRIG_SESSION_INSTALL_DIR="$tmp/wl" "$@"; }
 mkdir -p "$tmp/state" "$tmp/cfg"; stub noctalia ''; stub hyprctl ''
+# the wallpaper library is WebP; the root helper takes only a JPEG or PNG, so the picture is converted first (a stand-in for ImageMagick: it writes a JPEG header to its last argument)
+stub magick 'printf "\xff\xd8\xff\xe0JFIF" > "${@: -1}"; echo "magick $*" >> "$LOG"'
 erun "$binary" theme set catppuccin >/dev/null
 out="$(erun "$binary" login sync 2>&1 || true)"; [[ "$out" == *"not installed"* ]] || fail "sync before enable says the theme is not installed: $out"
 out="$(erun "$binary" login enable --dry-run 2>&1)"; [[ "$out" == *"visudo -cf"* ]] || fail "enable plan shows the visudo check: $out"
 out="$(erun "$binary" login enable --yes 2>&1)" || fail "enable --yes: $out"
 for f in Main.qml metadata.desktop theme.conf logo-for-dark.png logo-for-light.png; do [[ -s "$tmp/theme/$f" ]] || fail "enable did not install $f"; done
+# the WebP wallpaper of the theme was converted to a JPEG (once, in the cache) and reached the login theme
+grep -q '^magick .*\.webp .*-resize' "$LOG" || fail "the WebP wallpaper was converted: $(grep magick "$LOG")"
+[[ -s "$tmp/theme/background.jpg" ]] && grep -q "^background=$tmp/theme/background.jpg" "$tmp/theme/theme.conf" || fail "the login theme has the wallpaper as background.jpg: $(cat "$tmp/theme/theme.conf")"
+ls "$tmp/cache/login"/*.jpg >/dev/null 2>&1 || fail 'the converted picture is kept in the cache'
+before="$(grep -c '^magick' "$LOG")"; erun "$binary" login sync >/dev/null 2>&1 || fail 'sync again'
+[[ "$(grep -c '^magick' "$LOG")" == "$before" ]] || fail 'the converted picture is reused, not converted again'
 grep -qx 'Current=bxrig' "$tmp/sddm.conf.d/10-bxrig.conf" || fail 'enable: SDDM theme drop-in'
 [[ -x "$tmp/libexec/login-sync" ]] || fail 'enable: helper installed'
 grep -q "dev ALL=(root) NOPASSWD: $tmp/libexec/login-sync" "$tmp/sudoers.d/bxrig-login" || fail "enable: sudoers rule: $(cat "$tmp/sudoers.d/bxrig-login")"
