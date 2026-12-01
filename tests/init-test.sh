@@ -23,11 +23,11 @@ JSON
 # no --yes: the plan, exit 2, nothing run
 [[ "$(code "$binary" init --answers="$tmp/a.json")" == 2 ]] || fail 'no --yes exits 2'
 [[ ! -s "$LOG" ]] || fail 'the plan ran something'
-run "$binary" init --answers="$tmp/a.json" --dry-run --json | jq -e '.ok and (.data.steps | map(.id) == ["key-style","hyprland","terminal","icons","shell","xremap","toolchain-python","toolchain-rust","java","apps","vpn-nordvpn","default-terminal","db-postgres","git-name","git-email","ssh-key","session"]) and (.data.pending == [])' >/dev/null || fail 'dry-run --json plan'
+run "$binary" init --answers="$tmp/a.json" --dry-run --json | jq -e '.ok and (.data.steps | map(.id) == ["key-style","hyprland","terminal","icons","shell","xremap","toolchain-python","toolchain-rust","java","apps","vpn-nordvpn","default-terminal","db-postgres","git-name","git-email","ssh-key","boot-splash","login-screen","session"]) and (.data.pending == [])' >/dev/null || fail 'dry-run --json plan'
 [[ ! -s "$LOG" ]] || fail 'dry-run ran something'
 
 # --yes: every step runs in order; our own commands get --yes, git does not
-run "$binary" init --answers="$tmp/a.json" --yes --json | jq -e '.ok and (.data.done | length == 17) and (.data.failed | length == 0)' >/dev/null || fail 'init --yes --json'
+run "$binary" init --answers="$tmp/a.json" --yes --json | jq -e '.ok and (.data.done | length == 19) and (.data.failed | length == 0)' >/dev/null || fail 'init --yes --json'
 expected='bxrig keys style mac --keyboard=pc --yes
 bxrig setup hyprland --terminal=ghostty --yes
 bxrig setup terminal --default=ghostty --also=kitty --yes
@@ -43,6 +43,8 @@ bxrig db start postgres --yes
 git config --global user.name Ada Lovelace
 git config --global user.email ada@example.com
 bxrig ssh key --email=ada@example.com --yes
+bxrig setup boot --yes
+bxrig login enable --yes
 bxrig session set bxrig --yes'
 [[ "$(cat "$LOG")" == "$expected" ]] || fail "commands run were: $(cat "$LOG")"
 

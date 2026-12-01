@@ -2,17 +2,18 @@
 testkit = new lib.Check( "init plan" );
 ip = new bxrig.InitPlan();
 // the always-present steps (java, rust and the BxRig shell: hyprland, icons, xremap, session) are left out here and tested on their own below
-function always( id ) { return arrayFind( [ "java", "toolchain-rust", "hyprland", "icons", "xremap", "session" ], id ) > 0; }
+function always( id ) { return arrayFind( [ "java", "toolchain-rust", "hyprland", "icons", "xremap", "boot-splash", "login-screen", "session" ], id ) > 0; }
 function first( p ) { return p.steps.filter( function( s ) { return !always( s.id ); } )[ 1 ]; }
 function ids( p ) { return p.steps.filter( function( s ) { return !always( s.id ); } ).map( function( s ) { return s.id; } ).toList( "," ); }
 function allIds( p ) { return p.steps.filter( function( s ) { return s.id != "java" && s.id != "toolchain-rust"; } ).map( function( s ) { return s.id; } ).toList( "," ); }
 function cmd( p, id ) { for ( var s in p.steps ) if ( s.id == id ) return s.argv.toList( " " ); return ""; }
 
 p = ip.plan( {} );
-testkit.check( "no answers: only the BxRig shell and the always-on toolchain steps (an unanswered page does nothing)", ids( p ) == "" && allIds( p ) == "hyprland,icons,xremap,session" && p.pending.len() == 0 && p.errors.len() == 0 );
+testkit.check( "no answers: only the BxRig shell and the always-on toolchain steps (an unanswered page does nothing)", ids( p ) == "" && allIds( p ) == "hyprland,icons,xremap,boot-splash,login-screen,session" && p.pending.len() == 0 && p.errors.len() == 0 );
 
 p = ip.plan( { layout: "master", terminal: "ghostty", shell: "zsh" } );
-testkit.check( "the shell setup: hyprland, terminal, shell, then the session", allIds( p ) == "hyprland,window-layout,terminal,icons,shell,xremap,default-terminal,session" );
+testkit.check( "the shell setup: hyprland, terminal, shell, then the session", allIds( p ) == "hyprland,window-layout,terminal,icons,shell,xremap,default-terminal,boot-splash,login-screen,session" );
+testkit.check( "the boot splash and the login screen are always set up (optional steps) and an answers file can turn them off", cmd( p, "boot-splash" ) == "bxrig setup boot" && cmd( p, "login-screen" ) == "bxrig login enable" && ( p.steps.filter( function( x ) { return x.id == "boot-splash"; } )[ 1 ].optional ?: false ) && find( "boot-splash", allIds( ip.plan( { boot_splash: false, login_screen: false } ) ) ) == 0 && find( "login-screen", allIds( ip.plan( { boot_splash: false, login_screen: false } ) ) ) == 0 );
 testkit.check( "the session is the BxRig session", cmd( p, "session" ) == "bxrig session set bxrig" );
 testkit.check( "hyprland step carries the terminal only; the layout is a welcome-stage step", cmd( p, "hyprland" ) == "bxrig setup hyprland --terminal=ghostty" && cmd( p, "window-layout" ) == "bxrig appearance layout master" );
 

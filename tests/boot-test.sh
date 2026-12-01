@@ -25,4 +25,26 @@ for pair in 'HOOKS=(base udev autodetect)|HOOKS=(base udev plymouth autodetect)'
 	echo "${pair%%|*}" > "$tmp/t.conf"; sed -i -E "$sedexpr" "$tmp/t.conf"
 	[[ "$(cat "$tmp/t.conf")" == "${pair##*|}" ]] || fail "hook edit: ${pair%%|*} -> $(cat "$tmp/t.conf")"
 done
+# the kernel command line: the loader is found, `quiet splash` is added once with a backup, and undo restores the file
+mkdir -p "$tmp/etcdef" "$tmp/boot"; rm -rf "$tmp/boot/loader"
+run2() { env HOME="$tmp/home" PATH="$tmp/bin:$PATH" BXRIG_MKINITCPIO="$tmp/mk.conf" BXRIG_CMDLINE="$tmp/cmdline" BXRIG_PLYMOUTH_DIR="$tmp/themes" BXRIG_BOOT_DIR="$tmp/boot" BXRIG_ETC_DEFAULT_DIR="$tmp/etcdef" "$@"; }
+echo 'root=x rw' > "$tmp/cmdline"
+printf 'ESP_PATH="/boot"\nKERNEL_CMDLINE[default]+="nowatchdog rw"\n' > "$tmp/etcdef/limine"
+run2 "$binary" setup boot --dry-run --json | jq -e '(.data.steps | map(.id) | index("cmdline") != null) and (.data.notes | map(select(test("kernel command line"))) | length == 0)' >/dev/null || fail 'limine: the plan has a cmdline step'
+sedexpr="$(run2 "$binary" setup boot --dry-run --json | jq -r '.data.steps[] | select(.id=="cmdline") | .commands[1][4]')"
+cp "$tmp/etcdef/limine" "$tmp/l.conf"; sed -i -E "$sedexpr" "$tmp/l.conf"; grep -q 'KERNEL_CMDLINE\[default\]+="nowatchdog rw splash quiet"' "$tmp/l.conf" || fail "limine edit: $(cat "$tmp/l.conf")"
+sed -i -E "$sedexpr" "$tmp/l.conf"; [[ "$(grep -o splash "$tmp/l.conf" | wc -l)" == 1 ]] || fail 'limine: splash added twice'
+rm "$tmp/etcdef/limine"; printf 'GRUB_TIMEOUT=5\nGRUB_CMDLINE_LINUX_DEFAULT="loglevel=3"\nGRUB_CMDLINE_LINUX=""\n' > "$tmp/etcdef/grub"
+sedexpr="$(run2 "$binary" setup boot --dry-run --json | jq -r '.data.steps[] | select(.id=="cmdline") | .commands[1][4]')"
+cp "$tmp/etcdef/grub" "$tmp/g.conf"; sed -i -E "$sedexpr" "$tmp/g.conf"; grep -q 'GRUB_CMDLINE_LINUX_DEFAULT="loglevel=3 splash quiet"' "$tmp/g.conf" && grep -q 'GRUB_CMDLINE_LINUX=""' "$tmp/g.conf" || fail "grub edit: $(cat "$tmp/g.conf")"
+run2 "$binary" setup boot --dry-run --json | jq -e '.data.steps[] | select(.id=="cmdline") | (.commands | map(join(" ")) | any(test("grub-mkconfig")))' >/dev/null || fail 'grub: the plan regenerates grub.cfg'
+rm "$tmp/etcdef/grub"; mkdir -p "$tmp/boot/loader/entries"; printf 'title Arch\noptions root=x rw\n' > "$tmp/boot/loader/entries/arch.conf"
+sedexpr="$(run2 "$binary" setup boot --dry-run --json | jq -r '.data.steps[] | select(.id=="cmdline") | .commands[1][4]')"
+cp "$tmp/boot/loader/entries/arch.conf" "$tmp/e.conf"; sed -i -E "$sedexpr" "$tmp/e.conf"; grep -q '^options root=x rw splash quiet$' "$tmp/e.conf" || fail "systemd-boot edit: $(cat "$tmp/e.conf")"
+rm -rf "$tmp/boot/loader"
+# an unknown loader is left alone: no step, the note says where to add it
+run2 "$binary" setup boot --dry-run --json | jq -e '(.data.steps | map(.id) | index("cmdline") == null) and (.data.notes | map(select(test("splash"))) | length == 1)' >/dev/null || fail 'unknown loader: a note, no step'
+# splash already there: nothing to add
+echo 'root=x quiet splash' > "$tmp/cmdline"; printf 'GRUB_CMDLINE_LINUX_DEFAULT="quiet splash"\n' > "$tmp/etcdef/grub"
+run2 "$binary" setup boot --dry-run --json | jq -e '.data.steps | map(.id) | index("cmdline") == null' >/dev/null || fail 'splash already on the command line: no cmdline step'
 echo "boot-test: ok"

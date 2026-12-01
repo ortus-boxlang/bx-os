@@ -140,7 +140,7 @@ Noctalia runs it as an idle behavior, and a video or **Stay awake** holds it off
 
 ## Boot splash
 
-`bxrig setup boot --yes` puts the BxRig splash on the boot screen (Plymouth): the laptop fades in over a soft glow while the dots pulse, and an encrypted disk asks for its password on the same screen. It shows the plan first, keeps a backup of `/etc/mkinitcpio.conf`, and tells you where to add `splash` for your boot loader. `bxrig setup undo boot --yes` puts the previous theme back.
+`bxrig setup boot --yes` puts the BxRig splash on the boot screen (Plymouth): the laptop fades in over a soft glow while the dots pulse, and an encrypted disk asks for its password on the same screen. It shows the plan first, keeps a backup of `/etc/mkinitcpio.conf`, and adds `quiet splash` to the kernel command line of Limine, GRUB or systemd-boot (a copy of each file it edits is kept as `FILE.bxrig-backup`; a loader it does not know is left alone and the plan says where to add the words). `bxrig setup undo boot --yes` puts the previous theme and those files back. The installer runs this for you.
 
 <video src="../assets/clips/boot-splash.webm" poster="../assets/screenshots/boot-splash.webp" autoplay loop muted playsinline width="100%"></video>
 
@@ -163,7 +163,7 @@ Next: [The menu](menu.md), [Shortcuts](shortcuts.md), [Appearance](../customize/
 
 ## Login screen
 
-`bxrig login enable --yes` puts the BxRig login screen on SDDM. Your photo and name, a password field, the BxRig logo top left, the clock, the keyboard layout, a session selector (BxRig is preselected and the last one you used is remembered) and Power. A wrong password shakes the field, like a Mac, and the screen says how many tries are left. After too many it says the account is locked and for how long. Those numbers come from your system's PAM `faillock` settings (`/etc/security/faillock.conf`; 3 tries and 10 minutes when it sets nothing), never from a guess.
+`bxrig login enable --yes` puts the BxRig login screen on SDDM (the installer runs it for you). Your photo and name, a password field, the BxRig logo top left, the clock, the keyboard layout, a session selector (BxRig is preselected and the last one you used is remembered) and Power. A wrong password shakes the field, like a Mac, and the screen says how many tries are left. After too many it says the account is locked and for how long. Those numbers come from your system's PAM `faillock` settings (`/etc/security/faillock.conf`; 3 tries and 10 minutes when it sets nothing), never from a guess.
 
 ![The BxRig login screen](../assets/screenshots/login-screen.webp)
 
