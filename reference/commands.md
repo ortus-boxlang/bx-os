@@ -45,7 +45,7 @@ Settings that only touch your own config (a theme, the bar, the font) act at onc
 
 ## All commands
 
-**Start here**: [`init`](#bxrig-init), [`refresh`](#bxrig-refresh), [`reinstall`](#bxrig-reinstall), [`wizard`](#bxrig-wizard), [`status`](#bxrig-status), [`doctor`](#bxrig-doctor), [`update`](#bxrig-update), [`scheduler`](#bxrig-scheduler), [`ascii`](#bxrig-ascii), [`about`](#bxrig-about), [`banner`](#bxrig-banner), [`version`](#bxrig-version), [`menu`](#bxrig-menu), [`apps`](#bxrig-apps), [`help`](#bxrig-help)
+**Start here**: [`init`](#bxrig-init), [`refresh`](#bxrig-refresh), [`reinstall`](#bxrig-reinstall), [`wizard`](#bxrig-wizard), [`welcome`](#bxrig-welcome), [`status`](#bxrig-status), [`doctor`](#bxrig-doctor), [`update`](#bxrig-update), [`scheduler`](#bxrig-scheduler), [`ascii`](#bxrig-ascii), [`about`](#bxrig-about), [`banner`](#bxrig-banner), [`version`](#bxrig-version), [`menu`](#bxrig-menu), [`apps`](#bxrig-apps), [`help`](#bxrig-help)
 
 **Install and remove**: [`install`](#bxrig-install), [`remove`](#bxrig-remove), [`pkg`](#bxrig-pkg), [`catalog`](#bxrig-catalog), [`plan`](#bxrig-plan), [`install-plan`](#bxrig-install-plan), [`optional-plan`](#bxrig-optional-plan), [`profile-plan`](#bxrig-profile-plan), [`profile-install-plan`](#bxrig-profile-install-plan), [`profile-install`](#bxrig-profile-install), [`optional-install`](#bxrig-optional-install), [`profile-list`](#bxrig-profile-list), [`optional-list`](#bxrig-optional-list), [`desktop-list`](#bxrig-desktop-list), [`tui-list`](#bxrig-tui-list), [`web-list`](#bxrig-web-list), [`package-status`](#bxrig-package-status), [`package-source`](#bxrig-package-source), [`dev-plan`](#bxrig-dev-plan), [`prerequisites`](#bxrig-prerequisites), [`apps-doctor`](#bxrig-apps-doctor), [`web`](#bxrig-web), [`toolchain`](#bxrig-toolchain)
 
@@ -123,6 +123,22 @@ bxrig wizard --demo [--out=FILE] | --pages=FILE [--out=FILE] [--answers=FILE]
 
 ```bash
 bxrig wizard --demo
+```
+
+### `bxrig welcome` {#bxrig-welcome}
+
+The welcome wizard for your first login: look, theme, bar and AI, applied on your real desktop.
+
+```text
+bxrig welcome [--plain] | welcome --window | welcome --answers=FILE [--yes] [--dry-run] [--json] | welcome status [--json]
+```
+
+Changes the system: needs `--yes`. Without it you get the plan (exit 2); `--dry-run` shows it and exits 0.
+
+```bash
+bxrig welcome
+bxrig welcome --answers=answers.json --yes
+bxrig welcome status
 ```
 
 ### `bxrig status` {#bxrig-status}
@@ -821,6 +837,7 @@ bxrig appearance windows one-window-ratio on|off
 bxrig appearance windows snap on|off
 bxrig appearance animations on|off
 bxrig appearance layout dwindle|master|columns|scrolling|monocle|floating
+bxrig appearance workspaces [N|status]
 bxrig appearance font list
 bxrig appearance font ID
 bxrig appearance font install ID [--yes]
@@ -2175,6 +2192,8 @@ bxrig input logitech [--json]
 bxrig input undo [--yes] [--dry-run] [--json]
 bxrig input doctor | gestures [--yes] [--dry-run] [--json]
 bxrig input touchpad|touchscreen [on|off|toggle|status] [--json]
+bxrig input natural-scroll [on|off|status] [--dry-run] [--json]
+bxrig input layouts [ID,ID...|status] [--dry-run] [--json]
 ```
 
 Changes the system: needs `--yes`. Without it you get the plan (exit 2); `--dry-run` shows it and exits 0.
@@ -2206,15 +2225,19 @@ bxrig audio status --json
 
 ### `bxrig bluetooth` {#bxrig-bluetooth}
 
-Bluetooth status: the service, the adapter and the paired devices.
+Bluetooth status (the service, the adapter and the paired devices) and the resume fix for mice that stop responding after suspend.
 
 ```text
-bxrig bluetooth status [--json]
+bxrig bluetooth status [--json] | bluetooth resume-fix [on|off|status] [--yes] [--dry-run] [--json]
 ```
+
+Changes the system: needs `--yes`. Without it you get the plan (exit 2); `--dry-run` shows it and exits 0.
 
 ```bash
 bxrig bluetooth status
 bxrig bluetooth status --json
+bxrig bluetooth resume-fix
+bxrig bluetooth resume-fix on --yes
 ```
 
 > Read only, through `bluetoothctl` and `systemctl`. Pairing is in the bar panel (Super+Ctrl+B) and in the terminal UI in the Hardware menu. Exit 4 when `bluetoothctl` is missing.

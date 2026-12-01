@@ -38,6 +38,20 @@ On a terminal narrower than 92 columns (no step list) the Theme page keeps the l
 
 The **Input** page also asks about your fingerprint reader, but only when one is found: it turns the fingerprint on for `sudo`, password prompts and the lock screen (never the login screen), and the summary tells you how to enroll a finger. The **Input** page asks about keyboard layouts, natural scrolling, and the shortcut style: "Mac-style Super keys" (on by default) and, when it is on, "Which keyboard do you type on?" (PC: Alt and Win are swapped so Alt acts as Cmd; Apple: no swap). When an Apple Magic or Logitech device is paired or plugged in (or the Mac-style keys are on) it also asks "Input devices" (default: detect); the answer becomes the optional step `bxrig input offer`, see [Mice, trackpads and keyboards](../desktop/input.md). Off keeps the Traditional keys (classic Super-key tiling keys). The answers become `bxrig keys style` and the xremap setup, which is installed either way because copy, paste, cut and select all are remaps in both styles. See [Shortcuts](../desktop/shortcuts.md).
 
+## The welcome wizard (first login)
+
+`bxrig init` sets up the system: packages, files and tools. It no longer asks about how the desktop looks. Those choices wait until you log in to BxRig for the first time, so you see each change on your real desktop.
+
+At your first login a terminal opens by itself with the welcome wizard. Its pages are Look (theme, dock, bar, clock, weather), Top bar layout, App grid style, Theme, Desktop feel (how windows tile, how many workspaces the bar shows, the touchpad scroll direction and your keyboard layouts), Input extras (night shift, gestures, fingerprint, AirPlay, hot corners), then three AI pages: Coding agents (agents, default agent, orchestration, API keys, skills), Local AI and Boxy.
+
+The Local AI page is one list of tools, and you can tick more than one: llama.cpp (managed by BxRig, ticked by default), Ollama, LM Studio, Jan, KoboldCpp and GPT4All. llama.cpp is the one BxRig sets up and keeps for you (it picks models that fit your hardware); the model picks and tuning questions appear only while it is ticked. The other tools are installed as packages.
+
+- **Look, Top bar layout, App grid style, Theme and Desktop feel apply live.** The moment you press Next or Enter on one of them, its choices are applied, so the bar, dock and colours change under the wizard.
+- **Input extras, Coding agents, Local AI and Boxy apply after the review.** They install packages first (and AI downloads several GB), so they run together on the progress screen.
+- **The launcher is not a question.** Vicinae is the BxRig launcher and menu, so the welcome stage always installs and sets it up (its theme, BxRig's actions and file search). `bxrig runner set NAME` still switches it later.
+- **The session opens it once.** When it finishes, or you skip it with Ctrl+C, BxRig remembers that in `~/.local/state/bxrig/welcome-done` and never opens it again by itself. Run it any time with plain `bxrig welcome`, from the menu under Setup, Welcome setup, or from the Welcome setup quick action.
+- **For scripts:** `bxrig welcome --answers=FILE --yes` runs the welcome steps from an answers file, and `bxrig init --answers=FILE` leaves them out and says how many wait for the first login.
+
 ## An old package database
 
 On Arch and CachyOS, pacman installs from its local copy of the package lists. When that copy is more than 12 hours old and updates are pending, the mirrors may no longer have the files it names, and the install fails with `404`. After you press Enter on the review, BxRig checks this before the first step. If the database is stale it stops, keeps your answers and tells you to run:
@@ -143,7 +157,6 @@ Answers are saved in `~/.config/bxrig/answers.json` (mode 600). They never conta
 | App grid style | Launchpad |
 | Color theme | BxRig |
 | Default browser | Brave |
-| Launcher, menu program | Vicinae, Vicinae |
 | Workspaces | 4 |
 | Shell | zsh with the Starship prompt (Catppuccin Powerline) |
 | Terminal | Ghostty |

@@ -18,7 +18,7 @@ A short text under the label says more than on or off when it can: "Auto", "2.5 
 
 ## The default tiles
 
-Dark, Do not disturb, Night light, Touchpad, Touch screen, Window gaps, Dock, Screensaver, Zoom, Reduce motion, Battery % and Share Wi-Fi (it shows the QR code of your network, right in the panel). Under the tiles are the pickers for the **top bar layout** and the **app grid**, and at the bottom Themes, Wallpaper and Control (the BxRig Control Center).
+Dark, Do not disturb, Night light, Touchpad, Touch screen, Window gaps, Dock, Screensaver, Zoom, Reduce motion, Battery % and Share Wi-Fi (it shows the QR code of your network, right in the panel). **Welcome setup** is a button that opens the welcome wizard again in a terminal (the same as running `bxrig welcome`), to redo the look, input extras and AI choices. Under the tiles are the pickers for the **top bar layout** and the **app grid**, and at the bottom Themes, Wallpaper and Control (the BxRig Control Center).
 
 Quick settings holds what Noctalia's own Control Center does not have. Wi-Fi, Bluetooth, volume, brightness and night light stay in the Control Center (the Control button opens BxRig's, and the grid button at the end of the bar opens Noctalia's). The power profile is in the Power panel (click the battery), player volume in the Media panel, updates and backups in System, VPN in VPN, and the clock format and calendar in the Clock panel.
 
