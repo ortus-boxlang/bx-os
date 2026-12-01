@@ -16,8 +16,8 @@ class InitPlan {
 	 */
 	function welcomeStepIds() {
 		return [ "welcome-apps", "window-layout", "workspaces", "natural-scroll", "keyboard-layouts", "theme", "bar", "dock", "bar-layout", "appgrid", "world-clock", "weather-place", "weather-bar", "screensaver", "hot-corners",
-			"wallpaper-pack-", "secrets-setup", "key-", "global-", "agent-skills", "ai-default", "ai-setup", "bx-agents", "boxy", "launcher-setup", "launcher", "menu",
-			"night-shift", "gestures", "fingerprint", "airplay" ];
+			"wallpaper-pack-", "secrets-setup", "key-", "global-", "agent-skills", "ai-default", "ai-setup", "bx-agents", "boxy",
+			"night-shift", "fingerprint", "airplay" ];
 	}
 
 	/**
@@ -253,7 +253,7 @@ class InitPlan {
 		// agent sessions that survive closing the terminal are tmux sessions
 		if ( agentIds.len() ) wApps.append( "tmux" );
 		if ( pick( a, "night_shift", false ) ) wApps.append( "wlsunset" );
-		if ( pick( a, "gestures", false ) ) { wApps.append( "libinput-gestures" ); wApps.append( "bluez" ); }
+		// trackpad gestures are part of the install (they need the input group, which a login picks up): the packages go with the runner's
 		if ( pick( a, "airplay", false ) ) wApps.append( "uxplay" );
 		// local model apps you ticked (BxRig's own local AI is the ai-setup step below)
 		for ( var id in pick( a, "ai_local", [] ) ) if ( id != "llamacpp" ) wApps.append( id );
@@ -271,12 +271,16 @@ class InitPlan {
 		var pm = pick( a, "password_manager" );
 		if ( len( pm ) && pm != "none" ) apps.append( pm );
 		if ( pick( a, "gaming" ) == "steam" ) apps.append( "steam" );
-		// launcher and menu providers: install the one that needs a package; the choice itself is recorded by `runner`
+		// the runner and the trackpad gestures belong to the install, so they work from the first second of the first login. Vicinae is the BxRig
+		// runner (an answers file may still name another one). The package of each provider is installed here; `runner` records the choice below.
 		var rn = new bxrig.Runner();
-		for ( var pv in [ pick( a, "launcher" ), pick( a, "menu" ) ] ) {
+		var runnerApps = [];
+		for ( var pv in [ pick( a, "launcher", "vicinae" ), pick( a, "menu", "vicinae" ) ] ) {
 			var rid = len( pv ) ? rn.catalogId( pv ) : "";
-			if ( len( rid ) && !arrayFind( wApps, rid ) ) wApps.append( rid );
+			if ( len( rid ) && !arrayFind( runnerApps, rid ) ) runnerApps.append( rid );
 		}
+		if ( pick( a, "gestures", true ) ) { runnerApps.append( "libinput-gestures" ); runnerApps.append( "bluez" ); }
+		if ( runnerApps.len() ) { var rargv = [ "bxrig", "install" ]; for ( var rid2 in runnerApps ) rargv.append( rid2 ); out.steps.append( { id: "runner-apps", title: "install " & runnerApps.toList( ", " ), argv: rargv } ); }
 		for ( var id in pick( a, "backups", [] ) ) { apps.append( id ); if ( id == "snapper" ) apps.append( "snap-pac" ); }
 		if ( arrayFind( pick( a, "backup_layers", [] ), "data" ) > 0 && !arrayFind( apps, "restic" ) ) apps.append( "restic" );
 		if ( apps.len() ) {
@@ -361,9 +365,11 @@ class InitPlan {
 		if ( pick( a, "android", "no" ) == "yes" ) out.steps.append( { id: "android", title: "set up Android apps with Waydroid (Google Play; downloads about 1.2 GB)", argv: [ "bxrig", "android", "setup", "--yes" ], optional: true } );
 		// Vicinae also gets its theme, BxRig's actions and file search, and its server. `launcher setup` makes Vicinae the launcher and the menu,
 		// so it runs first and the choices below are recorded after it (a mixed choice, such as Vicinae for menus only, keeps what you picked)
-		if ( pick( a, "launcher" ) == "vicinae" || pick( a, "menu" ) == "vicinae" ) out.steps.append( { id: "launcher-setup", title: "set up Vicinae: your theme, BxRig's actions and file search", argv: [ "bxrig", "launcher", "setup" ], optional: true } );
-		if ( len( pick( a, "launcher" ) ) ) out.steps.append( { id: "launcher", title: "use " & a.launcher & " as the app launcher (no shortcut is changed)", argv: [ "bxrig", "runner", "set", a.launcher ] } );
-		if ( len( pick( a, "menu" ) ) ) out.steps.append( { id: "menu", title: "use " & a.menu & " for BxRig menus", argv: [ "bxrig", "runner", "menu-set", a.menu ] } );
+		if ( pick( a, "launcher", "vicinae" ) == "vicinae" || pick( a, "menu", "vicinae" ) == "vicinae" ) out.steps.append( { id: "launcher-setup", title: "set up Vicinae: your theme, BxRig's actions and file search", argv: [ "bxrig", "launcher", "setup" ], optional: true } );
+		var launcherId = pick( a, "launcher", "vicinae" );
+		var menuId = pick( a, "menu", "vicinae" );
+		if ( len( launcherId ) ) out.steps.append( { id: "launcher", title: "use " & launcherId & " as the app launcher (no shortcut is changed)", argv: [ "bxrig", "runner", "set", launcherId ] } );
+		if ( len( menuId ) ) out.steps.append( { id: "menu", title: "use " & menuId & " for BxRig menus", argv: [ "bxrig", "runner", "menu-set", menuId ] } );
 		var gname = pick( a, "git_name" );
 		var gmail = pick( a, "git_email" );
 		if ( len( gname ) ) out.steps.append( { id: "git-name", title: "git user.name", argv: [ "git", "config", "--global", "user.name", gname ] } );
@@ -450,7 +456,7 @@ class InitPlan {
 		if ( arrayFind( [ "detect", "apple", "logitech", "both" ], inputChoice ) ) out.steps.append( { id: "input-devices", title: "install helpers for " & ( inputChoice == "detect" ? "the Apple and Logitech devices found (Solaar, upower, trackpad gestures)" : inputChoice == "both" ? "Apple and Logitech devices" : inputChoice & " devices" ), argv: [ "bxrig", "input", "offer", "--for=" & inputChoice ], optional: true } );
 		// the fingerprint reader: `security fingerprint on` (sudo, polkit, lock screen; installs fprintd). The question is only shown when a reader was found (the hidden detection answer is not kept in the final answers, so no detection means the question was answered); enrolling needs your finger, so it is a next step
 		if ( pick( a, "fingerprint", "none" ) == "all" && pick( a, "fingerprint_detected", "reader" ) != "none" ) out.steps.append( { id: "fingerprint", title: "turn the fingerprint on for sudo, password prompts and the lock screen" & ( pick( a, "fingerprint_detected", "none" ) == "reader" ? " (enroll a finger afterwards)" : "" ), argv: [ "bxrig", "security", "fingerprint", "on" ], optional: true } );
-		if ( pick( a, "gestures", false ) ) out.steps.append( { id: "gestures", title: "set up three-finger trackpad gestures", argv: [ "bxrig", "input", "gestures" ], optional: true } );
+		if ( pick( a, "gestures", true ) ) out.steps.append( { id: "gestures", title: "set up three-finger trackpad gestures", argv: [ "bxrig", "input", "gestures" ], optional: true } );
 		if ( pick( a, "airplay", false ) ) out.steps.append( { id: "airplay", title: "start the AirPlay receiver", argv: [ "bxrig", "airplay", "on" ], optional: true } );
 		// BxRig on the boot screen and the login screen (both default on; an answers file can turn them off). Optional: a machine without Plymouth or SDDM skips them.
 		if ( pick( a, "boot_splash", true ) ) out.steps.append( { id: "boot-splash", title: "put the BxRig boot splash on the boot screen (Plymouth theme, quiet splash on the kernel command line; backups kept)", argv: [ "bxrig", "setup", "boot" ], optional: true } );

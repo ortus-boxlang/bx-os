@@ -12,11 +12,12 @@ run welcome --answers="$tmp/a.json" --dry-run --json | jq -e '.data.steps[0].id 
 [[ ! -e "$marker" ]] || fail 'a dry run does not mark it done'
 # the install plan for the same answers leaves them out and says they wait for the first login
 run init --answers="$tmp/a.json" --dry-run --json | jq -e '([.data.steps[].id] | index("theme") == null and index("ai-setup") == null and index("welcome-apps") == null) and (.data.notes | map(test("first log in")) | any)' >/dev/null || fail 'install plan leaves the welcome steps out'
-# Vicinae is the BxRig runner: even an empty answers file sets it up, and a file may still name another one
+# Vicinae is the BxRig runner and part of the install: even an empty answers file sets it up (and the gestures), a file may still name another one, and the welcome stage has none of it
 printf '{}' > "$tmp/empty.json"
-run welcome --answers="$tmp/empty.json" --dry-run --json | jq -e '([.data.steps[] | select(.id == "launcher-setup" or .id == "launcher" or .id == "menu") | .argv | join(" ")] | any(test("runner set vicinae")) and any(test("runner menu-set vicinae")) and any(test("launcher setup"))) and (.data.steps[0].argv | join(" ") | test("vicinae"))' >/dev/null || fail 'the welcome stage always sets up Vicinae'
+run init --answers="$tmp/empty.json" --dry-run --json | jq -e '([.data.steps[] | select(.id == "launcher-setup" or .id == "launcher" or .id == "menu") | .argv | join(" ")] | any(test("runner set vicinae")) and any(test("runner menu-set vicinae")) and any(test("launcher setup"))) and ([.data.steps[] | select(.id == "runner-apps") | .argv | join(" ")] | any(test("vicinae"))) and ([.data.steps[].id] | index("gestures") != null)' >/dev/null || fail 'the install always sets up Vicinae and the gestures'
+run welcome --answers="$tmp/empty.json" --dry-run --json | jq -e '[.data.steps[].id] | (index("launcher") == null and index("launcher-setup") == null and index("gestures") == null)' >/dev/null || fail 'the welcome stage has no runner or gestures step'
 printf '{"launcher":"rofi"}' > "$tmp/rofi.json"
-run welcome --answers="$tmp/rofi.json" --dry-run --json | jq -e '[.data.steps[] | select(.id == "launcher") | .argv | join(" ")] | any(test("runner set rofi"))' >/dev/null || fail 'an answers file may still name another runner'
+run init --answers="$tmp/rofi.json" --dry-run --json | jq -e '[.data.steps[] | select(.id == "launcher") | .argv | join(" ")] | any(test("runner set rofi"))' >/dev/null || fail 'an answers file may still name another runner'
 # the session's launch (--window --first-login) opens nothing once it is done
 mkdir -p "$(dirname "$marker")"; echo done > "$marker"
 run welcome status --json | jq -e '.data.done == true' >/dev/null || fail 'status: done after the marker'
