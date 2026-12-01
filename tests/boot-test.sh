@@ -10,7 +10,7 @@ printf '#!/bin/sh\nif [ "$FAKE_LUKS" = 1 ]; then printf "part\\ncrypt\\ndisk\\n"
 chmod +x "$tmp/bin"/*
 echo 'HOOKS=(base udev autodetect block filesystems fsck)' > "$tmp/mk.conf"
 echo 'BOOT_IMAGE=/vmlinuz root=UUID=x rw' > "$tmp/cmdline"
-run() { env HOME="$tmp/home" PATH="$tmp/bin:$PATH" BXRIG_MKINITCPIO="$tmp/mk.conf" BXRIG_CMDLINE="$tmp/cmdline" BXRIG_PLYMOUTH_DIR="$tmp/themes" BXRIG_BOOT_DIR="$tmp/boot" "$@"; }
+run() { env HOME="$tmp/home" PATH="$tmp/bin:$PATH" BXRIG_MKINITCPIO="$tmp/mk.conf" BXRIG_CMDLINE="$tmp/cmdline" BXRIG_PLYMOUTH_DIR="$tmp/themes" BXRIG_BOOT_DIR="$tmp/boot" BXRIG_ETC_DEFAULT_DIR="$tmp/noetc" "$@"; }
 out="$(run "$binary" setup boot --dry-run --json)" || fail "dry run: $out"
 echo "$out" | jq -e '(.data.steps | map(.id) == ["package","theme","hook","default"]) and (.data.notes | map(select(test("splash"))) | length == 1)' >/dev/null || fail "plan: $out"
 # with the hook and splash already there: no hook step, no splash note
