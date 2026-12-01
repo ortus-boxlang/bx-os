@@ -51,7 +51,7 @@ On Hyprland the Themes row of the bar's quick settings popover (the sliders butt
 
 ## Pick a wallpaper
 
-A theme brings its own wallpaper, but you can pick another one any time. <kbd>Super</kbd>+<kbd>Ctrl</kbd>+<kbd>W</kbd> opens the wallpaper panel, and so does the **Backgrounds** button in the theme switcher footer and the **Backgrounds** row in quick settings. It is Noctalia's own panel: tabs for Built-In, Wallpaper, Community and Custom (our `~/Pictures/BxRig` collection is the BxRig folder), a filter, favourites, and Dark, Light or Auto. Without Noctalia the key runs `bxrig theme wallpaper next`.
+A theme brings its own wallpaper, but you can pick another one any time. <kbd>Super</kbd>+<kbd>Ctrl</kbd>+<kbd>W</kbd> opens the wallpaper panel, and so does the **Backgrounds** button in the theme switcher footer and the **Backgrounds** row in quick settings. It is Noctalia's own panel: tabs for Built-In, Wallpaper, Community and Custom (the bundled WebP collections live under `~/.local/share/bxrig/wallpapers`), a filter, favourites, and Dark, Light or Auto. Without Noctalia the key runs `bxrig theme wallpaper next`.
 
 <video src="../assets/clips/wallpaper-backgrounds.webm" poster="../assets/screenshots/wallpaper-panel.webp" autoplay loop muted playsinline width="100%"></video>
 
@@ -67,7 +67,7 @@ Setting a theme acts at once. `--dry-run` shows what would be written without ch
 
 BxRig ships 24 themes in the `colors.toml` format: fourteen of ours (six dark, five light, among them the neon 80s `bxrig-retro`, and three accessible ones: `bxrig-contrast-dark`, `bxrig-contrast-light` and `bxrig-colorblind`, see [Accessibility](accessibility.md)) and ten community themes.
 
-Ours: BxRig, BxRig Cyan, BxRig Forest, BxRig Midnight and BxRig Ember (dark), BxRig Light, BxRig Dawn, BxRig Paper, BxRig Mint and BxRig Sky (light). Community themes: catppuccin, catppuccin-latte, tokyo-night, gruvbox, nord, rose-pine, kanagawa, everforest, matte-black and flexoki-light (MIT, credited in `themes/NOTICE.md`). Each one below is shown with its wallpaper and `btop` in a themed terminal.
+Ours: BxRig, BxRig Cyan, BxRig Forest, BxRig Midnight and BxRig Ember (dark), BxRig Light, BxRig Dawn, BxRig Paper, BxRig Mint and BxRig Sky (light). Community themes: catppuccin, catppuccin-latte, tokyo-night, gruvbox, nord, rose-pine, kanagawa, everforest, matte-black and flexoki-light (MIT, credited in `assets/themes/NOTICE.md`). Each one below is shown with its wallpaper and `btop` in a themed terminal.
 
 | | |
 | --- | --- |
@@ -117,7 +117,7 @@ The starter Starship prompt shows your BoxLang version, like Java, in folders wi
 | Qt apps | qt6ct and qt5ct color schemes (set the style to qt6ct in your environment) |
 | tmux, fzf | `theme/tmux.conf` and `theme/fzf.sh`, with a one-line hint to source them |
 | rofi, fuzzel, wofi | a rofi theme (and a `config.rasi` stub when you have none), `fuzzel.ini`, wofi `style.css` |
-| Wallpaper | a theme brings its own wallpaper (3840x2400, drawn by code so it is sharp on a high-density screen); use `--keep-wallpaper` to skip it. BxRig also ships a collection of extra wallpapers in `~/Pictures/BxRig` (`bxrig-tron`, `bxrig-neon`, `bxrig-city`, `bxrig-aurora`, `bxrig-orbit`, `bxrig-circuit`, `bxrig-rain`, `bxrig-waves`) to pick by hand |
+| Wallpaper | a theme has a manifest-defined WebP default; use `--keep-wallpaper` to skip it. BxRig also ships full WebP collections under `~/.local/share/bxrig/wallpapers`; the optional Omarchy collection is installed separately |
 
 
 A theme can name a font with a `font = "ID"` line in its `colors.toml` (an id of `bxrig appearance font list`; other tools ignore the line). `bxrig-retro` names `sharetech`, Share Tech Mono Nerd (Arch package `ttf-sharetech-mono-nerd`): once it is installed (`bxrig appearance font install sharetech --yes`) `theme set` makes it the shell and terminal font, and until then the plan says so. Other themes leave your font alone.

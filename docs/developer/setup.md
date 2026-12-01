@@ -82,7 +82,7 @@ The `.bxs` unit tests and one-off tries run straight from `src/`, so they need n
 | `src/bxrig/` | One class per feature. |
 | `src/bxrig/util/` | Shared helpers: `Cli`, `Out`, `Exit`, `Mutation`, `Proc`, `Env`, `Text`, `Res`, ... |
 | `docs/reference/cli.json` | The command registry: summaries, usage, flags. |
-| `catalog/`, `templates/`, `themes/`, `skills/`, `assets/` | Data files packed into the binary. |
+| `catalog/`, `templates/`, `assets/`, `skills/` | Data files packed into the binary. |
 | `bootstrap/` | The installer and the `gen-*.sh` scripts. |
 | `scripts/` | Developer scripts (setup, build, format). |
 | `tests/` | `*-test.sh` with fake tools, `*_test.bxs` unit tests, `lib/` shared harness. |

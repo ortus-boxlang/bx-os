@@ -10,10 +10,10 @@ git -C "$repo" config user.email t@t; git -C "$repo" config user.name t
 mkdir -p "$repo/tokyo-night" "$repo/nord"
 echo a > "$repo/tokyo-night/1.png"; echo b > "$repo/tokyo-night/2.jpg"; echo c > "$repo/nord/1.webp"; echo n > "$repo/tokyo-night/notes.txt"
 echo "MIT test licence" > "$repo/LICENSE"
-git -C "$repo" add -A; git -C "$repo" commit -q -m pack; git -C "$repo" tag v2026.11.27
+git -C "$repo" add -A; git -c commit.gpgSign=false -C "$repo" commit -q -m pack; git -c tag.gpgSign=false -C "$repo" tag v2026.11.27
 commit="$(git -C "$repo" rev-parse HEAD)"
 run() { env HOME="$tmp/home" XDG_STATE_HOME="$tmp/state" PATH="$tmp/bin:$PATH" BXRIG_WALLPAPER_PACK_REPO="$repo" BXRIG_WALLPAPER_PACK_COMMIT="$commit" "$@"; }
-dest="$tmp/home/Pictures/BxRig/omarchy"
+dest="$tmp/home/.local/share/bxrig/wallpapers/omarchy"
 run "$binary" assets wallpapers | grep -q 'not installed' || fail 'list shows not installed'
 run "$binary" assets wallpapers --json | jq -e '.data.packs[0].id == "omarchy" and .data.packs[0].installed == false' >/dev/null || fail 'list --json'
 [[ "$(run "$binary" assets wallpapers install omarchy >/dev/null; echo $?)" == 2 ]] || fail 'install without --yes exits 2'

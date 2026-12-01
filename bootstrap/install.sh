@@ -627,15 +627,18 @@ if [[ "$mode" == --install-binary ]]; then
 	[[ "$(id -u)" != 0 ]] || { echo "Run as a regular user; no sudo is needed" >&2; exit 1; }
 	need_manifest
 	work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
-	# The theme wallpapers travel in this bundle (not in the binary): copied for bxrig to pick up (it checks each one's SHA-256).
+	# The wallpaper library travels in this bundle (not in the binary): copied with its manifest and collection folders.
 	copy_wallpapers() {
 		local src="$root/assets/wallpapers" dest="${XDG_DATA_HOME:-$HOME/.local/share}/bxrig/wallpapers"
-		compgen -G "$src/*.jpg" >/dev/null || return 0
+		[[ -d "$src" ]] || return 0
 		mkdir -p "$dest" || return 1
-		# only the missing or changed ones, so running the installer again leaves the folder untouched
-		local f
-		for f in "$src"/*.jpg; do cmp -s "$f" "$dest/${f##*/}" || cp -f "$f" "$dest/" || return 1; done
-		echo "Theme wallpapers ready in $dest"
+		local f rel target
+		while IFS= read -r -d '' f; do
+			rel="${f#$src/}"; target="$dest/$rel"
+			mkdir -p "$(dirname "$target")" || return 1
+			cmp -s "$f" "$target" 2>/dev/null || cp -f "$f" "$target" || return 1
+		done < <(find "$src" -type f -print0)
+		echo "Wallpaper library ready in $dest"
 	}
 	installed="$BIN_DIR/bxrig"
 	check_binary() {  # PATH -> prints its version line; fails unless it identifies itself as BxRig

@@ -25,7 +25,7 @@ phos = os.path.join(root, 'assets/icons/phosphor')
 SIZES = [16, 22, 24, 32, 48, 64, 128, 256]
 SMALL = [16, 22]   # drawn with the bold glyph, a darker tile and less glow
 
-# category: (top, bottom, glow); the palette of themes/bxrig/colors.toml and the owner's style A page
+# category: (top, bottom, glow); the palette of assets/themes/bxrig/colors.toml and the owner's style A page
 CATS = {
 	'develop': ('#22d67c', '#00833c', '#00ff78'),
 	'system': ('#1bbdea', '#0762c4', '#00dbff'),

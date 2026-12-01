@@ -12,9 +12,9 @@ You will add a new bundled theme called `sunset`. One folder with a `colors.toml
 
 | File | What for |
 |---|---|
-| `themes/sunset/colors.toml` | The palette (required). |
-| `themes/sunset/neovim.lua` | The Neovim colorscheme plugin spec (optional but expected). |
-| `assets/wallpapers/sunset.jpg` | The wallpaper, 2560x1440 JPEG (optional). |
+| `assets/themes/sunset/colors.toml` | The palette (required). |
+| `assets/themes/sunset/neovim.lua` | The Neovim colorscheme plugin spec (optional but expected). |
+| `assets/wallpapers/manifest.json` | The wallpaper catalog and the theme's WebP default. |
 | `src/bxrig/WallpaperData.bx` | Generated: the wallpaper names and SHA-256. Never edit by hand. |
 | `tests/theme-test.sh` | The theme counts the test checks. |
 | `docs/customize/themes.md` | The theme table and the count. |
@@ -25,14 +25,14 @@ This diagram shows how one `colors.toml` becomes the files each tool reads.
 
 ```mermaid
 flowchart LR
-  A["themes/NAME/colors.toml"] --> B["ThemeColors parse"]
+  A["assets/themes/NAME/colors.toml"] --> B["ThemeColors parse"]
   B --> C["Noctalia palette"]
   B --> D["Terminals: ghostty kitty alacritty foot"]
   B --> E["btop, tmux, fzf, rofi, fuzzel, wofi"]
   B --> F["GTK and Qt colors"]
   B --> G["Hyprland accent"]
   H["neovim.lua"] --> I["Neovim colorscheme"]
-  J["NAME.jpg"] --> K["Wallpaper"]
+  J["manifest default + collection/NAME.webp"] --> K["Wallpaper"]
 ```
 
 `bxrig theme set NAME` writes these files through the config service (atomic, backed up) and then tells the running desktop.
@@ -42,10 +42,10 @@ flowchart LR
 1. Copy a theme that is close to what you want.
 
    ```bash
-   cp -r themes/nord themes/sunset
+   cp -r assets/themes/nord assets/themes/sunset
    ```
 
-2. Edit `themes/sunset/colors.toml`. Every color is `#rrggbb`.
+2. Edit `assets/themes/sunset/colors.toml`. Every color is `#rrggbb`.
 
    ```toml
    mode = "dark"
@@ -89,15 +89,15 @@ flowchart LR
    font = "sharetech"
    ```
 
-4. Add `themes/sunset/neovim.lua`: a LazyVim plugin spec that installs a colorscheme and selects it. Copy the one from the theme you started from and change the plugin and the `colorscheme` name.
+4. Add `assets/themes/sunset/neovim.lua`: a LazyVim plugin spec that installs a colorscheme and selects it. Copy the one from the theme you started from and change the plugin and the `colorscheme` name.
 
-5. Optional: add a wallpaper as `assets/wallpapers/sunset.jpg` (2560x1440), then regenerate the hashes.
+5. Add `assets/wallpapers/bxrig-originals/sunset.webp` and add its record plus `defaults.sunset` to `assets/wallpapers/manifest.json`, then regenerate the wallpaper data.
 
    ```bash
    bootstrap/gen-assets.sh
    ```
 
-   Wallpapers are not packed into the binary. `bxrig.Wallpapers` finds a copy, checks its SHA-256 and copies it to `~/Pictures/BxRig/sunset.jpg`, or downloads it from the release site when missing. A theme without a wallpaper leaves the user's own.
+   Wallpapers are not packed into the binary. The bootstrap bundle installs the WebP library under `~/.local/share/bxrig/wallpapers`; BxRig checks each SHA-256 before using or downloading an image.
 
 6. Update `tests/theme-test.sh`: the theme count (`length == 24`, twice in the `list` check) goes up by one, and a light theme must be added to the list of light names. The `22` generated files per theme do not change.
 
@@ -132,7 +132,7 @@ In `docs/customize/themes.md` update the count, the list of names and the galler
 - A color without the leading `#`, or in short `#abc` form: the theme is rejected as invalid.
 - Forgetting `bootstrap/gen-assets.sh` after adding a wallpaper: the SHA-256 is unknown and the wallpaper is never used.
 - Editing a generated file by hand: `theme set` rewrites them all on every change.
-- A name with capitals or spaces: names are lower case letters, digits and dashes. Names that start with `bxrig` count as BxRig's own, the rest as community themes (credit them in `themes/NOTICE.md`).
+- A name with capitals or spaces: names are lower case letters, digits and dashes. Names that start with `bxrig` count as BxRig's own, the rest as community themes (credit them in `assets/themes/NOTICE.md`).
 
 ## Advanced
 

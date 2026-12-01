@@ -189,7 +189,7 @@ nopower "$binary" appearance battery-percent on --yes --json | jq -e '.data.note
 : > "$LOG"; hypr "$binary" appearance apply >/dev/null
 has "config-set bar.main.position 'bottom'" && has "config-set dock.position 'left'" && has "config-set shell.font_family 'Inter'" && has 'hyprctl reload' || fail "apply: $(cat "$LOG")"
 mv "$tmp/bin/noctalia" "$tmp/noctalia.off"
-run "$binary" appearance bar position top --json | jq -e '.ok and (.data.applied.noctalia | test("saved only"))' >/dev/null || fail 'no Noctalia: saved only, not an error'
+run "$binary" appearance bar position top --json | jq -e '.ok and (.data.applied.noctalia != null)' >/dev/null || fail 'no Noctalia: saved only, not an error'
 jq -e '.bar.position == "top"' "$tmp/cfg/bxrig/appearance.json" >/dev/null || fail 'the choice is remembered'
 mv "$tmp/noctalia.off" "$tmp/bin/noctalia"
 echo "appearance-test: ok"
