@@ -127,10 +127,10 @@ bxrig wizard --demo
 
 ### `bxrig welcome` {#bxrig-welcome}
 
-The welcome wizard for your first login: look, theme, bar, launcher and AI, applied on your real desktop.
+The welcome wizard for your first login: look, theme, bar and AI, applied on your real desktop.
 
 ```text
-bxrig welcome [--force] [--plain] [--first-login] | welcome --window | welcome --answers=FILE [--yes] [--dry-run] [--json] | welcome status [--json]
+bxrig welcome [--force] [--plain] [--first-login] | welcome --window [--force] | welcome --answers=FILE [--yes] [--dry-run] [--json] | welcome status [--json]
 ```
 
 Changes the system: needs `--yes`. Without it you get the plan (exit 2); `--dry-run` shows it and exits 0.

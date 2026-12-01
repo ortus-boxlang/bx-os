@@ -24,6 +24,13 @@ export LOG="$tmp/term.log"; : > "$LOG"
 stub ghostty 'echo "terminal started" >> "$LOG"'
 [[ "$(code welcome --window)" == 0 ]] || fail '--window exits 0 when done'
 sleep 1; [[ ! -s "$LOG" ]] || fail '--window opened a terminal although the welcome is done'
+# --window --force (the Welcome setup quick action) opens the wizard again even when it is done, with --force and not --first-login
+: > "$LOG"; stub ghostty 'echo "$*" >> "$LOG"'
+[[ "$(code welcome --window --force)" == 0 ]] || fail '--window --force exits 0'
+for _ in 1 2 3 4 5 6 7 8 9 10; do [[ -s "$LOG" ]] && break; sleep 0.3; done
+grep -q 'welcome --force' "$LOG" && ! grep -q -- '--first-login' "$LOG" || fail "the forced window runs welcome --force: $(cat "$LOG" 2>&1)"
+# the quick action: a default tile that runs it
+run quick list --json | jq -e '.data.tiles | map(select(.id == "welcome")) | .[0] | .kind == "action"' >/dev/null || fail 'Welcome setup is a quick action tile'
 # the session hook: the generated Hyprland module opens it once, only while the marker is missing
 out="$(run keys render hyprland)"
 grep -q 'bxrig welcome --window' <<<"$out" || fail 'the session starts the welcome wizard'

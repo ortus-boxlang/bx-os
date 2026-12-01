@@ -38,7 +38,7 @@ Type `value` is written `--flag=VALUE`, `bool` is written bare, and `any` was fo
 | `welcome` | `--answers` | value | `answers.json` | Run the welcome steps from this answers file, no wizard |
 | `welcome` | `--first-login` | bool |  | Started by the session at first login: a skip is remembered |
 | `welcome` | `--plain` | bool |  | After the wizard, print the steps as they run, no progress screen |
-| `welcome` | `--window` | bool |  | Open the wizard in its own terminal window, once (for the session) |
+| `welcome` | `--window` | bool |  | Open the wizard in its own terminal window (once, unless --force) |
 | `doctor` | `--dev` | bool |  | Also check the developer setup (git, SSH, signing, containers) |
 | `update` | `--notify` | bool |  | Show a desktop notice when an update is available |
 | `scheduler` | `--group` | value | `sync` | Only list tasks in this group, or the group of a new task |
