@@ -36,9 +36,9 @@ Type `value` is written `--flag=VALUE`, `bool` is written bare, and `any` was fo
 | `wizard` | `--out` | value |  | Write the final answers to this JSON file |
 | `wizard` | `--pages` | value |  | Show the pages defined in this JSON file |
 | `welcome` | `--answers` | value | `answers.json` | Run the welcome steps from this answers file, no wizard |
-| `welcome` | `--first-login` | bool |  | Started by the session at first login: a skip is remembered |
+| `welcome` | `--first-login` | bool |  | Started by the session: a skip is remembered (with --window, once) |
 | `welcome` | `--plain` | bool |  | After the wizard, print the steps as they run, no progress screen |
-| `welcome` | `--window` | bool |  | Open the wizard in its own terminal window (once, unless --force) |
+| `welcome` | `--window` | bool |  | Open the wizard in its own terminal window |
 | `doctor` | `--dev` | bool |  | Also check the developer setup (git, SSH, signing, containers) |
 | `update` | `--notify` | bool |  | Show a desktop notice when an update is available |
 | `scheduler` | `--group` | value | `sync` | Only list tasks in this group, or the group of a new task |

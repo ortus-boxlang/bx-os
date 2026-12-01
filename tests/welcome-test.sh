@@ -17,22 +17,28 @@ printf '{}' > "$tmp/empty.json"
 run welcome --answers="$tmp/empty.json" --dry-run --json | jq -e '([.data.steps[] | select(.id == "launcher-setup" or .id == "launcher" or .id == "menu") | .argv | join(" ")] | any(test("runner set vicinae")) and any(test("runner menu-set vicinae")) and any(test("launcher setup"))) and (.data.steps[0].argv | join(" ") | test("vicinae"))' >/dev/null || fail 'the welcome stage always sets up Vicinae'
 printf '{"launcher":"rofi"}' > "$tmp/rofi.json"
 run welcome --answers="$tmp/rofi.json" --dry-run --json | jq -e '[.data.steps[] | select(.id == "launcher") | .argv | join(" ")] | any(test("runner set rofi"))' >/dev/null || fail 'an answers file may still name another runner'
-# --window opens nothing once it is done
+# the session's launch (--window --first-login) opens nothing once it is done
 mkdir -p "$(dirname "$marker")"; echo done > "$marker"
 run welcome status --json | jq -e '.data.done == true' >/dev/null || fail 'status: done after the marker'
 export LOG="$tmp/term.log"; : > "$LOG"
 stub ghostty 'echo "terminal started" >> "$LOG"'
-[[ "$(code welcome --window)" == 0 ]] || fail '--window exits 0 when done'
-sleep 1; [[ ! -s "$LOG" ]] || fail '--window opened a terminal although the welcome is done'
-# --window --force (the Welcome setup quick action) opens the wizard again even when it is done, with --force and not --first-login
+[[ "$(code welcome --window --first-login)" == 0 ]] || fail '--window --first-login exits 0 when done'
+sleep 1; [[ ! -s "$LOG" ]] || fail '--window --first-login opened a terminal although the welcome is done'
+# --window alone (the Welcome setup quick action) opens the wizard even when it is done: plain `bxrig welcome`, no --first-login, no --force
 : > "$LOG"; stub ghostty 'echo "$*" >> "$LOG"'
-[[ "$(code welcome --window --force)" == 0 ]] || fail '--window --force exits 0'
+[[ "$(code welcome --window)" == 0 ]] || fail '--window exits 0'
 for _ in 1 2 3 4 5 6 7 8 9 10; do [[ -s "$LOG" ]] && break; sleep 0.3; done
-grep -q 'welcome --force' "$LOG" && ! grep -q -- '--first-login' "$LOG" || fail "the forced window runs welcome --force: $(cat "$LOG" 2>&1)"
+grep -q 'welcome$' "$LOG" && ! grep -q -- '--first-login\|--force' "$LOG" || fail "the window runs plain bxrig welcome: $(cat "$LOG" 2>&1)"
+# and the session's launch while it is not done runs it as the first login
+rm -f "$marker"; : > "$LOG"
+[[ "$(code welcome --window --first-login)" == 0 ]] || fail '--window --first-login exits 0'
+for _ in 1 2 3 4 5 6 7 8 9 10; do [[ -s "$LOG" ]] && break; sleep 0.3; done
+grep -q 'welcome --first-login' "$LOG" || fail "the first login runs welcome --first-login: $(cat "$LOG" 2>&1)"
+mkdir -p "$(dirname "$marker")"; echo done > "$marker"
 # the quick action: a default tile that runs it
 run quick list --json | jq -e '.data.tiles | map(select(.id == "welcome")) | .[0] | .kind == "action"' >/dev/null || fail 'Welcome setup is a quick action tile'
 # the session hook: the generated Hyprland module opens it once, only while the marker is missing
 out="$(run keys render hyprland)"
-grep -q 'bxrig welcome --window' <<<"$out" || fail 'the session starts the welcome wizard'
+grep -q 'bxrig welcome --window --first-login' <<<"$out" || fail 'the session starts the welcome wizard'
 grep -qF "test -e \"$marker\"" <<<"$out" || fail 'the hook checks the done marker first'
 echo "welcome tests passed"

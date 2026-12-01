@@ -130,14 +130,13 @@ bxrig wizard --demo
 The welcome wizard for your first login: look, theme, bar and AI, applied on your real desktop.
 
 ```text
-bxrig welcome [--force] [--plain] [--first-login] | welcome --window [--force] | welcome --answers=FILE [--yes] [--dry-run] [--json] | welcome status [--json]
+bxrig welcome [--plain] | welcome --window | welcome --answers=FILE [--yes] [--dry-run] [--json] | welcome status [--json]
 ```
 
 Changes the system: needs `--yes`. Without it you get the plan (exit 2); `--dry-run` shows it and exits 0.
 
 ```bash
 bxrig welcome
-bxrig welcome --force
 bxrig welcome --answers=answers.json --yes
 bxrig welcome status
 ```

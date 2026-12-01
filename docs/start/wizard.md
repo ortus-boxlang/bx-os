@@ -49,7 +49,7 @@ The Local AI page is one list of tools, and you can tick more than one: llama.cp
 - **Look, Top bar layout, App grid style and Theme apply live.** The moment you press Next or Enter on one of them, its choices are applied, so the bar, dock and colours change under the wizard.
 - **Input extras, Coding agents, Local AI and Boxy apply after the review.** They install packages first (and AI downloads several GB), so they run together on the progress screen.
 - **The launcher is not a question.** Vicinae is the BxRig launcher and menu, so the welcome stage always installs and sets it up (its theme, BxRig's actions and file search). `bxrig runner set NAME` still switches it later.
-- **It runs once.** When it finishes, or you skip it with Ctrl+C, BxRig remembers that in `~/.local/state/bxrig/welcome-done` and never opens it again by itself. Run it any time with `bxrig welcome --force`, or from the menu under Setup, Welcome setup.
+- **The session opens it once.** When it finishes, or you skip it with Ctrl+C, BxRig remembers that in `~/.local/state/bxrig/welcome-done` and never opens it again by itself. Run it any time with plain `bxrig welcome`, from the menu under Setup, Welcome setup, or from the Welcome setup quick action.
 - **For scripts:** `bxrig welcome --answers=FILE --yes` runs the welcome steps from an answers file, and `bxrig init --answers=FILE` leaves them out and says how many wait for the first login.
 
 ## An old package database
