@@ -1,9 +1,39 @@
-// `bxrig init`: turns the wizard's answers into an ordered list of ordinary commands. Pure (no files, no processes), so it
-// is unit tested. Every answer is optional: a missing answer adds no step, and nothing runs that the user did not choose.
-//
-// A step is { id, title, argv }. argv is an argument array; argv[1] "bxrig" means this program (the executor swaps in its own
-// path and adds --yes). Answers that no command applies yet are listed in `pending`, so nothing is silently dropped.
+/**
+ * `bxrig init`: turns the wizard's answers into an ordered list of ordinary commands. Pure (no files, no processes), so it
+ * is unit tested. Every answer is optional: a missing answer adds no step, and nothing runs that the user did not choose.
+ *
+ * A step is { id, title, argv }. argv is an argument array; argv[1] "bxrig" means this program (the executor swaps in its own
+ * path and adds --yes). Answers that no command applies yet are listed in `pending`, so nothing is silently dropped.
+ *
+ * Two stages: "install" (system, packages and files, run by `bxrig init` before the first login) and "welcome" (what you see and tune on
+ * your desktop, run by `bxrig welcome` the first time you log in). Stage "all" is both in one list (tests and old callers).
+ */
 class InitPlan {
+	/**
+	 * The ids of the steps that belong to the welcome stage (run on your desktop at first login).
+	 *
+	 * @return An array of step ids; ids that end in a dash (wallpaper-pack-, key-, global-) match every step that starts with them.
+	 */
+	function welcomeStepIds() {
+		return [ "welcome-apps", "theme", "icons", "bar", "dock", "bar-layout", "appgrid", "world-clock", "weather-place", "weather-bar", "screensaver", "hot-corners",
+			"wallpaper-pack-", "key-", "global-", "agent-skills", "ai-default", "ai-setup", "bx-agents", "boxy", "launcher-setup", "launcher", "menu",
+			"night-shift", "gestures", "fingerprint", "airplay" ];
+	}
+
+	/**
+	 * Whether a step id belongs to the welcome stage.
+	 *
+	 * @param id The step id, for example "theme" or "wallpaper-pack-nature".
+	 *
+	 * @return True for a welcome step.
+	 */
+	function isWelcomeStep( id ) {
+		for ( var w in welcomeStepIds() ) {
+			if ( right( w, 1 ) == "-" ? left( arguments.id, len( w ) ) == w : arguments.id == w ) return true;
+		}
+		return false;
+	}
+
 	// Answer keys that are saved but have no command behind them yet.
 	function pendingKeys() {
 		return [];
@@ -30,9 +60,20 @@ class InitPlan {
 	function barLayouts() { return new bxrig.BarLayouts().order(); }
 	function gridStyles() { return [ "launchpad", "terminal" ]; }
 
-	// The plan: { steps, pending, errors }. current (optional): what the machine has now, { theme }: the theme that is applied
-	// already, so choosing the default theme again (back from another) still runs `theme set`.
-	function plan( answers, current = {} ) {
+	/**
+	 * Turns the answers into the ordered steps of one stage.
+	 *
+	 * Every step is an ordinary command; a missing answer adds no step. In the welcome stage `welcome-apps` (the packages those answers need)
+	 * runs first, so the launcher, agents and the like exist before they are themed or set up.
+	 *
+	 * @param answers The wizard's answers, a struct id -> value.
+	 * @param current Optional, what the machine has now: { theme }, the theme that is applied already, so choosing the default theme again
+	 *        (back from another) still runs `theme set`.
+	 * @param stage "install" (system, packages and files), "welcome" (what you see on your desktop) or "all" (both, the default).
+	 *
+	 * @return A struct { steps: [ { id, title, argv, optional } ], pending: [ key ], errors: [ text ] }.
+	 */
+	function plan( answers, current = {}, stage = "all" ) {
 		var a = arguments.answers;
 		var out = { steps: [], pending: [], errors: [] };
 		var terminal = pick( a, "terminal" );
@@ -190,9 +231,11 @@ class InitPlan {
 		if ( len( browser ) && !arrayFind( chosenApps, browser ) ) chosenApps.append( browser );
 		// everything else that is one package each goes in a single install
 		var apps = [];
+		// the packages the welcome stage needs (agents, night shift, gestures, launcher...): their own step, run on your desktop at first login
+		var wApps = [];
 		for ( var ca in chosenApps ) apps.append( ca );
 		for ( var id in jsApps ) apps.append( id );
-		for ( var id in pick( a, "ai_orchestrators", [] ) ) apps.append( id );
+		for ( var id in pick( a, "ai_orchestrators", [] ) ) wApps.append( id );
 		// the coding agents: the ticked ones, plus the default agent if it was not ticked (it has to be there to be the default)
 		var agentLib = new bxrig.AiAgents();
 		var agentIds = [];
@@ -202,14 +245,14 @@ class InitPlan {
 			if ( structIsEmpty( agentLib.find( aiDefault ) ) ) out.errors.append( "ai_default: unknown agent " & aiDefault );
 			else if ( !arrayFind( agentIds, aiDefault ) ) agentIds.append( aiDefault );
 		}
-		for ( var id in agentIds ) apps.append( id );
+		for ( var id in agentIds ) wApps.append( id );
 		// agent sessions that survive closing the terminal are tmux sessions
-		if ( agentIds.len() ) apps.append( "tmux" );
-		if ( pick( a, "night_shift", false ) ) apps.append( "wlsunset" );
-		if ( pick( a, "gestures", false ) ) { apps.append( "libinput-gestures" ); apps.append( "bluez" ); }
-		if ( pick( a, "airplay", false ) ) apps.append( "uxplay" );
+		if ( agentIds.len() ) wApps.append( "tmux" );
+		if ( pick( a, "night_shift", false ) ) wApps.append( "wlsunset" );
+		if ( pick( a, "gestures", false ) ) { wApps.append( "libinput-gestures" ); wApps.append( "bluez" ); }
+		if ( pick( a, "airplay", false ) ) wApps.append( "uxplay" );
 		// local model apps you ticked (BxRig's own local AI is the ai-setup step below)
-		for ( var id in pick( a, "ai_local", [] ) ) apps.append( id );
+		for ( var id in pick( a, "ai_local", [] ) ) wApps.append( id );
 		// the IDEs you ticked
 		for ( var ide in pick( a, "ides", [] ) ) if ( !arrayFind( apps, ide ) ) apps.append( ide );
 		if ( pick( a, "cloud_storage", false ) == true ) { apps.append( "rclone" ); apps.append( "fuse3" ); }
@@ -228,7 +271,7 @@ class InitPlan {
 		var rn = new bxrig.Runner();
 		for ( var pv in [ pick( a, "launcher" ), pick( a, "menu" ) ] ) {
 			var rid = len( pv ) ? rn.catalogId( pv ) : "";
-			if ( len( rid ) && !arrayFind( apps, rid ) ) apps.append( rid );
+			if ( len( rid ) && !arrayFind( wApps, rid ) ) wApps.append( rid );
 		}
 		for ( var id in pick( a, "backups", [] ) ) { apps.append( id ); if ( id == "snapper" ) apps.append( "snap-pac" ); }
 		if ( arrayFind( pick( a, "backup_layers", [] ), "data" ) > 0 && !arrayFind( apps, "restic" ) ) apps.append( "restic" );
@@ -236,6 +279,13 @@ class InitPlan {
 			var iargv = [ "bxrig", "install" ];
 			for ( var id in apps ) iargv.append( id );
 			out.steps.append( { id: "apps", title: "install " & apps.toList( ", " ), argv: iargv } );
+		}
+		if ( wApps.len() ) {
+			var wargv = [ "bxrig", "install" ];
+			var wSeen = [];
+			for ( var id in wApps ) if ( !arrayFind( wSeen, id ) ) wSeen.append( id );
+			for ( var id in wSeen ) wargv.append( id );
+			out.steps.append( { id: "welcome-apps", title: "install " & wSeen.toList( ", " ), argv: wargv } );
 		}
 		if ( pick( a, "editor_starter" ) == "lazyvim" ) out.steps.append( { id: "editor-lazyvim", title: "install the LazyVim starter for Neovim with the BxRig layer and BoxLang syntax (an existing ~/.config/nvim is left alone)", argv: [ "bxrig", "editor", "lazyvim" ], optional: true } );
 		// NordVPN needs its service and your group after the install (sudo; optional so a missing password prompt never stops the plan)
@@ -403,6 +453,14 @@ class InitPlan {
 		if ( len( pick( a, "dotfiles_repo" ) ) ) out.steps.append( { id: "dotfiles", title: "apply your dotfiles from " & a.dotfiles_repo & " (method detected; you are asked before any existing file is replaced)", argv: [ "bxrig", "dotfiles", "apply", a.dotfiles_repo ] } );
 		for ( var key in pendingKeys() ) {
 			if ( structKeyExists( a, key ) && isSet( a[ key ] ) ) out.pending.append( key );
+		}
+		if ( arguments.stage != "all" ) {
+			var want = arguments.stage == "welcome";
+			var mine = [];
+			// welcome-apps first: what the other steps themselves use has to be installed before they run
+			for ( var st in out.steps ) if ( st.id == "welcome-apps" && want ) mine.append( st );
+			for ( var st2 in out.steps ) if ( isWelcomeStep( st2.id ) == want && !( st2.id == "welcome-apps" && want ) ) mine.append( st2 );
+			out.steps = mine;
 		}
 		return out;
 	}

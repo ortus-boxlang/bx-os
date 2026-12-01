@@ -62,12 +62,12 @@ class Init {
 		return new bxrig.AppPages().inject( jsonDeserialize( new bxrig.WizardData().demoPages() ), new bxrig.Catalog().load() );
 	}
 
-	// The apps named by the plan's `apps` install step, split into { new, installed } by what pacman already has.
+	// The apps named by the plan's `apps` and `welcome-apps` install steps, split into { new, installed } by what pacman already has.
 	function appsSplit( plan ) {
 		var out = { new: [], installed: [] };
 		var state = "";
 		for ( var st in arguments.plan.steps ) {
-			if ( st.id != "apps" ) continue;
+			if ( st.id != "apps" && st.id != "welcome-apps" ) continue;
 			if ( !isStruct( state ) ) state = new bxrig.SystemState();
 			for ( var i = 3; i <= st.argv.len(); i++ ) {
 				var id = st.argv[ i ];
@@ -86,7 +86,7 @@ class Init {
 		var unknown = [];
 		var keepSteps = [];
 		for ( var st in arguments.plan.steps ) {
-			if ( st.id != "apps" ) { keepSteps.append( st ); continue; }
+			if ( st.id != "apps" && st.id != "welcome-apps" ) { keepSteps.append( st ); continue; }
 			var argv = [ st.argv[ 1 ], st.argv[ 2 ] ];
 			var ids = [];
 			for ( var i = 3; i <= st.argv.len(); i++ ) {
@@ -141,15 +141,52 @@ class Init {
 		return argv;
 	}
 
-	// Runs the plan for these answers. yes/dryRun as every mutating command: no --yes prints it (exit 2), --dry-run exits 0.
-	function run( answers, yes, dryRun, asJson ) {
-		var plan = new bxrig.InitPlan().plan( arguments.answers, { theme: new bxrig.Palette().activeName() } );
+	/**
+	 * The plan of one stage for these answers, without the steps already done.
+	 *
+	 * @param answers The wizard's answers, a struct id -> value.
+	 * @param stage "install" (system, packages and files), "welcome" (what you see on your desktop) or "all".
+	 * @param skip Steps to leave out, each as its argv joined with spaces (what the welcome wizard already applied live).
+	 *
+	 * @return The InitPlan struct { steps, pending, errors }.
+	 */
+	function stagePlan( answers, stage = "install", skip = [] ) {
+		var plan = new bxrig.InitPlan().plan( arguments.answers, { theme: new bxrig.Palette().activeName() }, arguments.stage );
+		if ( arguments.skip.len() ) {
+			var keep = [];
+			for ( var st in plan.steps ) if ( !arrayFind( arguments.skip, st.argv.toList( " " ) ) ) keep.append( st );
+			plan.steps = keep;
+		}
+		return plan;
+	}
+
+	/**
+	 * Runs the plan of one stage for these answers.
+	 *
+	 * yes/dryRun as every mutating command: no --yes prints the plan (exit 2), --dry-run exits 0. A failed step is reported and the plan goes on.
+	 *
+	 * @param answers The wizard's answers, a struct id -> value.
+	 * @param yes True runs the steps; false prints them and exits 2.
+	 * @param dryRun True prints the plan and exits 0.
+	 * @param asJson True prints the JSON envelope.
+	 * @param stage "install" (default), "welcome" or "all".
+	 * @param skip Steps to leave out, each as its argv joined with spaces.
+	 *
+	 * @return The exit code: 0 done, 2 plan printed without --yes, 4 precondition, 7 some steps failed after others worked, else the first failed step's code.
+	 */
+	function run( answers, yes, dryRun, asJson, stage = "install", skip = [] ) {
+		var plan = stagePlan( arguments.answers, arguments.stage, arguments.skip );
 		var unknown = dropUnknown( plan );
 		var data = { steps: plan.steps, pending: plan.pending, errors: plan.errors, done: [], failed: [], skipped: [] };
 		for ( var un in unknown ) data.skipped.append( { id: un, reason: "not available on this system (no entry in its catalog)" } );
 		// what the install step would add and what is already there (left alone)
 		data.apps = appsSplit( plan );
 		data.notes = planNotes( plan );
+		// answers for the welcome stage (look, theme, bar, AI...) wait for the first login
+		if ( arguments.stage == "install" ) {
+			var later = new bxrig.InitPlan().plan( arguments.answers, {}, "welcome" ).steps.len();
+			if ( later ) data.notes.append( later & " steps (look, theme, bar, launcher and AI) run when you first log in to BxRig. Run them now with: bxrig welcome --answers=FILE --yes" );
+		}
 		// a stale package database: shown as a note in a dry run, a precondition error when the plan would really run
 		var stale = syncProblem();
 		if ( len( stale ) ) { if ( arguments.yes && !arguments.dryRun ) plan.errors.append( stale ); else data.notes.append( stale ); }
@@ -226,8 +263,8 @@ class Init {
 
 	// The install on the wizard's own screen: a progress bar and the step that runs now, `v` for the live log, and a log file kept for debugging.
 	// Same plan, same commands and same exit codes as run(); it is what the wizard calls (plain output stays for --answers and --json).
-	function runScreen( answers ) {
-		var plan = new bxrig.InitPlan().plan( arguments.answers, { theme: new bxrig.Palette().activeName() } );
+	function runScreen( answers, stage = "install", skip = [] ) {
+		var plan = stagePlan( arguments.answers, arguments.stage, arguments.skip );
 		if ( plan.errors.len() ) {
 			for ( var e in plan.errors ) println( "error: " & e );
 			return new bxrig.util.Exit().precondition();

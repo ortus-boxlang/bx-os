@@ -19,13 +19,16 @@ class WizardApp {
 	 * @param preset The starting answers, a struct id -> value; ids the spec does not ask are ignored.
 	 * @param opts Optional: start (true: a start screen follows the welcome), presets ({ new, saved }: the starting answers of each choice),
 	 *        importer (function( path ) -> { ok, answers, ignored, error }: reads an answers file), warning (an array of text lines the
-	 *        review page shows above the answers, for example a stale package database; it does not stop Enter).
+	 *        review page shows above the answers, for example a stale package database; it does not stop Enter),
+	 *        onLeave (function( pageId, answers ): called when a page is left with Next, Enter or Tab; the welcome wizard uses it to apply
+	 *        what a page picked on the real desktop, so the change is seen at once; it must not throw, and if it does the wizard goes on).
 	 *
 	 * @return The wizard.
 	 */
 	function init( spec, preset = {}, opts = {} ) {
 		variables.spec = arguments.spec;
 		variables.warning = arguments.opts.warning ?: [];
+		variables.onLeave = arguments.opts.onLeave ?: "";
 		variables.start = arguments.opts.start ?: false;
 		variables.presets = arguments.opts.presets ?: {};
 		variables.importer = arguments.opts.importer ?: "";
@@ -329,7 +332,25 @@ class WizardApp {
 		return this;
 	}
 
+	/**
+	 * Tells the owner of the wizard that a page was just left going forward, with the answers so far (see opts.onLeave).
+	 *
+	 * @param n The 1 based number of the page that was left.
+	 *
+	 * @return Nothing; an error in the callback is swallowed so the wizard always goes on.
+	 */
+	function leave( n ) {
+		if ( isSimpleValue( variables.onLeave ) ) return;
+		try { variables.onLeave( variables.spec.pages[ arguments.n ].id, duplicate( variables.answers ) ); } catch ( any e ) {}
+	}
+
+	/**
+	 * Goes to the next screen: the welcome splash to the first page, a page to the next visible page (or the review), the review to done.
+	 *
+	 * @return The wizard.
+	 */
 	function nextPage() {
+		if ( variables.screen == "page" ) leave( variables.page );
 		if ( variables.screen == "welcome" ) { if ( variables.start ) variables.screen = "start"; else gotoPage( nextVisible( 0 ) ); }
 		else if ( variables.screen == "page" ) { var nx = nextVisible( variables.page ); if ( nx ) gotoPage( nx ); else gotoReview(); }
 		else variables.outcome = "done";
