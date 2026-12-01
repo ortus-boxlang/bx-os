@@ -6,12 +6,17 @@
 //   3. adds the plymouth hook to HOOKS in /etc/mkinitcpio.conf when it is not there (after systemd or udev; a backup first:
 //      /etc/mkinitcpio.conf.bxrig-backup)
 //   4. `plymouth-set-default-theme -R bxrig` (sets it and rebuilds the initramfs)
-// The splash shows only when the kernel command line has `splash` (and usually `quiet`). BxRig does not edit boot loaders; the plan
-// says where to add it for the one it finds (Limine, GRUB, systemd-boot).
-// Undo sets the theme that was there before (saved in ~/.local/state/bxrig/setup-boot.json), rebuilds, removes the theme folder;
-// the hook stays (it is harmless and other themes need it).
-// Test overrides: BXRIG_PLYMOUTH_DIR, BXRIG_MKINITCPIO, BXRIG_CMDLINE, BXRIG_BOOT_DIR.
+//   5. adds `quiet splash` to the kernel command line of the boot loader it finds (Limine, GRUB or systemd-boot), because the splash shows
+//      only then. Each file it edits is copied first to FILE.bxrig-backup, and the loader's own regenerate command runs afterwards. A loader
+//      it does not know is left alone: the plan says where to add the words yourself.
+// Undo sets the theme that was there before (saved in ~/.local/state/bxrig/setup-boot.json), rebuilds, removes the theme folder and puts the
+// boot loader files back from their .bxrig-backup copies; the hook stays (it is harmless and other themes need it).
+// Test overrides: BXRIG_PLYMOUTH_DIR, BXRIG_MKINITCPIO, BXRIG_CMDLINE, BXRIG_BOOT_DIR, BXRIG_ETC_DEFAULT_DIR.
 // Exit: 0 done, 2 plan without --yes, 4 precondition (root, not Arch), 5 pacman, 6 a step failed.
+/**
+ * The BxRig boot splash (Plymouth) and the kernel command line it needs; run by `bxrig setup boot` and by the install wizard.
+ * Works with bxrig.LoginScreen (the encrypted-disk check) and bxrig.Installer (running the steps).
+ */
 class BootSplash {
 	function init( cli, runner = "" ) {
 		variables.cli = arguments.cli;
@@ -31,6 +36,8 @@ class BootSplash {
 		return fileExists( f ) ? trim( fileRead( f ) ) : "";
 	}
 	function bootDir() { return variables.environ.get( "BXRIG_BOOT_DIR", "/boot" ); }
+	/** Where the loader defaults live (/etc/default; BXRIG_ETC_DEFAULT_DIR in tests). @return The folder path. */
+	function etcDefaultDir() { return variables.environ.get( "BXRIG_ETC_DEFAULT_DIR", "/etc/default" ); }
 	function stateFile() { return new bxrig.ConfigService().stateDir() & "/setup-boot.json"; }
 
 	// The HOOKS line has plymouth.
@@ -56,6 +63,59 @@ class BootSplash {
 		return "add `quiet splash` to your kernel command line, then reboot";
 	}
 
+	// Which boot loader there is and the files `quiet splash` goes into.
+	// Returns a struct { name, files: [ path ], regen: [ argv ] }; name is "" when the loader is not one BxRig edits.
+	/**
+	 * Finds the boot loader and the files `quiet splash` goes into.
+	 *
+	 * @return A struct { name, files, regen }: "limine", "grub" or "systemd-boot" (empty when BxRig does not know the loader), the files to edit and the argv list that regenerates the loader's config.
+	 */
+	function loader() {
+		var b = bootDir();
+		var d = etcDefaultDir();
+		if ( fileExists( d & "/limine" ) ) return { name: "limine", files: [ d & "/limine" ], regen: variables.proc.has( "limine-update" ) ? [ [ "sudo", "limine-update" ] ] : [] };
+		if ( fileExists( d & "/grub" ) ) return { name: "grub", files: [ d & "/grub" ], regen: [ [ "sudo", "grub-mkconfig", "-o", "/boot/grub/grub.cfg" ] ] };
+		if ( directoryExists( b & "/loader/entries" ) ) {
+			var entries = directoryList( b & "/loader/entries", false, "path", "*.conf" );
+			if ( entries.len() ) return { name: "systemd-boot", files: entries, regen: [] };
+		}
+		return { name: "", files: [], regen: [] };
+	}
+
+	// sed that adds `splash` and `quiet` inside the quotes of the loader's command line variable, or to the options line of a systemd-boot entry,
+	// and does nothing to a line that has them (no backslashes: MatchBox literals drop them).
+	/**
+	 * Builds the sed expression that adds `splash` and `quiet` to a kernel command line.
+	 *
+	 * @param name The loader name from loader(): "limine", "grub" or "systemd-boot".
+	 *
+	 * @return The sed -E expression; it leaves a line that already has the words alone.
+	 */
+	function cmdlineSed( name ) {
+		if ( arguments.name == "systemd-boot" ) return "/^options/{/splash/!s/$/ splash/;/quiet/!s/$/ quiet/}";
+		var key = arguments.name == "limine" ? "^KERNEL_CMDLINE" : "^GRUB_CMDLINE_LINUX_DEFAULT=";
+		return "/" & key & "/{/splash/!s/" & chr( 34 ) & "$/ splash" & chr( 34 ) & "/;/quiet/!s/" & chr( 34 ) & "$/ quiet" & chr( 34 ) & "/}";
+	}
+
+	// The plan step that puts `quiet splash` on the kernel command line: a backup of each file, the edit, a check that `splash` is there, then the regenerate command.
+	/**
+	 * Builds the plan step that puts `quiet splash` on the kernel command line.
+	 *
+	 * @param ld The loader struct from loader().
+	 *
+	 * @return A plan step { id, title, commands }: backup, edit and check for each file, then the regenerate command.
+	 */
+	function cmdlineStep( ld ) {
+		var cmds = [];
+		for ( var f in arguments.ld.files ) {
+			cmds.append( [ "sudo", "cp", "-n", f, f & ".bxrig-backup" ] );
+			cmds.append( [ "sudo", "sed", "-i", "-E", cmdlineSed( arguments.ld.name ), f ] );
+			cmds.append( [ "grep", "-q", "splash", f ] );
+		}
+		for ( var r in arguments.ld.regen ) cmds.append( r );
+		return { id: "cmdline", title: "add `quiet splash` to the " & arguments.ld.name & " kernel command line (" & arguments.ld.files.toList( ", " ) & "; backup: FILE.bxrig-backup)", commands: cmds };
+	}
+
 	// The theme files written to a staging folder (copied into place with sudo by the plan).
 	function stage( dir ) {
 		directoryCreate( arguments.dir, true, true );
@@ -72,6 +132,13 @@ class BootSplash {
 		return "/^HOOKS=/{/plymouth/!{s/" & b & "b(systemd)" & b & "b/" & b & "1 plymouth/;t;s/" & b & "b(udev)" & b & "b/" & b & "1 plymouth/}}";
 	}
 
+	/**
+	 * Builds the plan for `setup boot`: package, theme, initramfs hook, default theme and the kernel command line.
+	 *
+	 * @param staging The folder the theme files are written to before sudo copies them in.
+	 *
+	 * @return A struct { steps, notes, errors }; errors is not empty when the setup cannot run here.
+	 */
 	function plan( staging ) {
 		var p = { steps: [], notes: [], errors: [] };
 		if ( variables.proc.isRoot() ) p.errors.append( "Run as a regular user; sudo is used for the steps that need it" );
@@ -90,7 +157,11 @@ class BootSplash {
 		var enc = new bxrig.LoginScreen( variables.cli ).rootEncrypted();
 		if ( enc.known && enc.encrypted ) p.notes.append( "Your root disk is encrypted (" & enc.source & "): its password is asked on the BxRig unlock screen (locked disk, a shake on a wrong password, the padlock opens on the right one)" );
 		else if ( enc.known ) p.notes.append( "Your root disk is not encrypted, so the disk unlock screen will not appear; only the boot animation shows" );
-		if ( !hasSplash() ) p.notes.append( "The splash shows only with `splash` on the kernel command line. " & splashHint() & "." );
+		if ( !hasSplash() ) {
+			var ld = loader();
+			if ( len( ld.name ) ) p.steps.append( cmdlineStep( ld ) );
+			else p.notes.append( "The splash shows only with `splash` on the kernel command line. " & splashHint() & "." );
+		}
 		return p;
 	}
 
@@ -140,6 +211,9 @@ class BootSplash {
 		var cmds = [];
 		cmds.append( len( prev ) ? [ "sudo", "plymouth-set-default-theme", "-R", prev ] : [ "sudo", "plymouth-set-default-theme", "-r", "-R" ] );
 		cmds.append( [ "sudo", "rm", "-rf", themeDir() ] );
+		var ld = loader();
+		for ( var f in ld.files ) if ( fileExists( f & ".bxrig-backup" ) ) cmds.append( [ "sudo", "cp", f & ".bxrig-backup", f ] );
+		if ( ld.files.len() ) for ( var r in ld.regen ) cmds.append( r );
 		var lines = [ "Plan: setup undo boot", "  " & ( len( prev ) ? "back to the " & prev & " theme" : "back to the default theme" ) & " and remove " & themeDir() ];
 		var data = { previous: prev, commands: cmds };
 		if ( arguments.dry || !arguments.yes ) { lines.append( new bxrig.util.Mutation().footer( arguments.dry ) ); return variables.out.say( arguments.dry ? "ok" : "plan", data, arguments.asJson, lines, arguments.dry ); }

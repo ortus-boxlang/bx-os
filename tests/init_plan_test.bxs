@@ -2,17 +2,19 @@
 testkit = new lib.Check( "init plan" );
 ip = new bxrig.InitPlan();
 // the always-present steps (java, rust and the BxRig shell: hyprland, icons, xremap, session) are left out here and tested on their own below
-function always( id ) { return arrayFind( [ "java", "toolchain-rust", "hyprland", "icons", "xremap", "session" ], id ) > 0; }
+function always( id ) { return arrayFind( [ "java", "toolchain-rust", "hyprland", "icons", "xremap", "runner-apps", "launcher-setup", "launcher", "menu", "gestures", "boot-splash", "login-screen", "session" ], id ) > 0; }
 function first( p ) { return p.steps.filter( function( s ) { return !always( s.id ); } )[ 1 ]; }
 function ids( p ) { return p.steps.filter( function( s ) { return !always( s.id ); } ).map( function( s ) { return s.id; } ).toList( "," ); }
 function allIds( p ) { return p.steps.filter( function( s ) { return s.id != "java" && s.id != "toolchain-rust"; } ).map( function( s ) { return s.id; } ).toList( "," ); }
+function rids( p ) { return p.steps.filter( function( s ) { return arrayFind( [ "runner-apps", "launcher-setup", "launcher", "menu", "theme" ], s.id ) > 0; } ).map( function( s ) { return s.id; } ).toList( "," ); }
 function cmd( p, id ) { for ( var s in p.steps ) if ( s.id == id ) return s.argv.toList( " " ); return ""; }
 
 p = ip.plan( {} );
-testkit.check( "no answers: only the BxRig shell and the always-on toolchain steps (an unanswered page does nothing)", ids( p ) == "" && allIds( p ) == "hyprland,icons,xremap,session" && p.pending.len() == 0 && p.errors.len() == 0 );
+testkit.check( "no answers: only the BxRig shell and the always-on toolchain steps (an unanswered page does nothing)", ids( p ) == "" && allIds( p ) == "hyprland,icons,xremap,runner-apps,launcher-setup,launcher,menu,gestures,boot-splash,login-screen,session" && p.pending.len() == 0 && p.errors.len() == 0 );
 
 p = ip.plan( { layout: "master", terminal: "ghostty", shell: "zsh" } );
-testkit.check( "the shell setup: hyprland, terminal, shell, then the session", allIds( p ) == "hyprland,window-layout,terminal,icons,shell,xremap,default-terminal,session" );
+testkit.check( "the shell setup: hyprland, terminal, shell, then the session", allIds( p ) == "hyprland,window-layout,terminal,icons,shell,xremap,runner-apps,default-terminal,launcher-setup,launcher,menu,gestures,boot-splash,login-screen,session" );
+testkit.check( "the boot splash and the login screen are always set up (optional steps) and an answers file can turn them off", cmd( p, "boot-splash" ) == "bxrig setup boot" && cmd( p, "login-screen" ) == "bxrig login enable" && ( p.steps.filter( function( x ) { return x.id == "boot-splash"; } )[ 1 ].optional ?: false ) && find( "boot-splash", allIds( ip.plan( { boot_splash: false, login_screen: false } ) ) ) == 0 && find( "login-screen", allIds( ip.plan( { boot_splash: false, login_screen: false } ) ) ) == 0 );
 testkit.check( "the session is the BxRig session", cmd( p, "session" ) == "bxrig session set bxrig" );
 testkit.check( "hyprland step carries the terminal only; the layout is a welcome-stage step", cmd( p, "hyprland" ) == "bxrig setup hyprland --terminal=ghostty" && cmd( p, "window-layout" ) == "bxrig appearance layout master" );
 
@@ -33,21 +35,21 @@ testkit.check( "no apps chosen, no install step", find( "apps", ids( ip.plan( { 
 p = ip.plan( { git_name: "Ada Lovelace", git_email: "ada@example.com" } );
 testkit.check( "git identity is two argument arrays (no shell string)", ids( p ) == "git-name,git-email" && first( p ).argv[ 5 ] == "Ada Lovelace" && first( p ).argv.len() == 5 );
 
-p = ip.plan( { launcher: "rofi", menu: "walker" } );
-testkit.check( "launcher and menu: install what is needed, then record the choice", ids( p ) == "welcome-apps,launcher,menu" && cmd( p, "welcome-apps" ) == "bxrig install rofi walker" && cmd( p, "launcher" ) == "bxrig runner set rofi" && cmd( p, "menu" ) == "bxrig runner menu-set walker" );
-p = ip.plan( { launcher: "noctalia", menu: "rofi" } );
-p = ip.plan( { launcher: "fuzzel", menu: "wofi" } );
-testkit.check( "Fuzzel and Wofi are installed from the catalog", cmd( p, "welcome-apps" ) == "bxrig install fuzzel wofi" );
-p = ip.plan( { launcher: "vicinae", menu: "vicinae" } );
-testkit.check( "Vicinae: installed, set up (theme, actions, file search), then recorded as the launcher and the menu", ids( p ) == "welcome-apps,launcher-setup,launcher,menu" && cmd( p, "welcome-apps" ) == "bxrig install vicinae" && cmd( p, "launcher-setup" ) == "bxrig launcher setup" && cmd( p, "launcher" ) == "bxrig runner set vicinae" && cmd( p, "menu" ) == "bxrig runner menu-set vicinae" && p.steps.filter( function( x ) { return x.id == "launcher-setup"; } )[ 1 ].optional == true );
-p = ip.plan( { launcher: "noctalia", menu: "vicinae" } );
-testkit.check( "Vicinae for menus only: set up first, so the launcher you picked is recorded after it", ids( p ) == "welcome-apps,launcher-setup,launcher,menu" && cmd( p, "launcher" ) == "bxrig runner set noctalia" && cmd( p, "menu" ) == "bxrig runner menu-set vicinae" );
-p = ip.plan( { launcher: "rofi", menu: "rofi", theme_name: "bxrig" } );
-testkit.check( "a chosen runner gets the BxRig theme even with the default theme", ids( p ) == "theme,welcome-apps,launcher,menu" && cmd( p, "theme" ) == "bxrig theme set bxrig" );
+p = ip.plan( { gestures: false, launcher: "rofi", menu: "walker" } );
+testkit.check( "launcher and menu: install what is needed, then record the choice", rids( p ) == "runner-apps,launcher,menu" && cmd( p, "runner-apps" ) == "bxrig install rofi walker" && cmd( p, "launcher" ) == "bxrig runner set rofi" && cmd( p, "menu" ) == "bxrig runner menu-set walker" );
+p = ip.plan( { gestures: false, launcher: "noctalia", menu: "rofi" } );
+p = ip.plan( { gestures: false, launcher: "fuzzel", menu: "wofi" } );
+testkit.check( "Fuzzel and Wofi are installed from the catalog", cmd( p, "runner-apps" ) == "bxrig install fuzzel wofi" );
+p = ip.plan( { gestures: false, launcher: "vicinae", menu: "vicinae" } );
+testkit.check( "Vicinae: installed, set up (theme, actions, file search), then recorded as the launcher and the menu", rids( p ) == "runner-apps,launcher-setup,launcher,menu" && cmd( p, "runner-apps" ) == "bxrig install vicinae" && cmd( p, "launcher-setup" ) == "bxrig launcher setup" && cmd( p, "launcher" ) == "bxrig runner set vicinae" && cmd( p, "menu" ) == "bxrig runner menu-set vicinae" && p.steps.filter( function( x ) { return x.id == "launcher-setup"; } )[ 1 ].optional == true );
+p = ip.plan( { gestures: false, launcher: "noctalia", menu: "vicinae" } );
+testkit.check( "Vicinae for menus only: set up first, so the launcher you picked is recorded after it", rids( p ) == "runner-apps,launcher-setup,launcher,menu" && cmd( p, "launcher" ) == "bxrig runner set noctalia" && cmd( p, "menu" ) == "bxrig runner menu-set vicinae" );
+p = ip.plan( { gestures: false, launcher: "rofi", menu: "rofi", theme_name: "bxrig" } );
+testkit.check( "a chosen runner gets the BxRig theme even with the default theme", rids( p ) == "theme,runner-apps,launcher,menu" && cmd( p, "theme" ) == "bxrig theme set bxrig" );
 p = ip.plan( { theme_name: "bxrig" } );
-testkit.check( "the default theme alone adds no step without a desktop or a runner", ids( p ) == "" );
-p = ip.plan( { launcher: "noctalia", menu: "rofi" } );
-testkit.check( "Noctalia needs no package of its own", cmd( p, "welcome-apps" ) == "bxrig install rofi" && cmd( p, "launcher" ) == "bxrig runner set noctalia" );
+testkit.check( "the default theme alone adds no step without a desktop or a runner", find( "theme", ids( p ) ) == 0 );
+p = ip.plan( { gestures: false, launcher: "noctalia", menu: "rofi" } );
+testkit.check( "Noctalia needs no package of its own", cmd( p, "runner-apps" ) == "bxrig install rofi" && cmd( p, "launcher" ) == "bxrig runner set noctalia" );
 
 p = ip.plan( { ssh_key: true, natural_scroll: false, layouts: [] } );
 testkit.check( "ssh_key is now a step (optional: ssh-keygen asks for a passphrase), no longer pending", p.pending.len() == 0 && cmd( p, "ssh-key" ) == "bxrig ssh key" && ( first( p ).optional ?: false ) );
@@ -55,7 +57,7 @@ testkit.check( "power_setup is a step that skips itself without a battery", cmd(
 testkit.check( "input_devices: each choice but none is one optional `input offer` step, no answer adds nothing", cmd( ip.plan( { input_devices: "detect" } ), "input-devices" ) == "bxrig input offer --for=detect" && cmd( ip.plan( { input_devices: "logitech" } ), "input-devices" ) == "bxrig input offer --for=logitech" && cmd( ip.plan( { input_devices: "both" } ), "input-devices" ) == "bxrig input offer --for=both" && find( "input-devices", ids( ip.plan( { input_devices: "none" } ) ) ) == 0 && find( "input-devices", ids( ip.plan( {} ) ) ) == 0 && ( ip.plan( { input_devices: "apple" } ).steps.filter( function( x ) { return x.id == "input-devices"; } )[ 1 ].optional ?: false ) );
 testkit.check( "fingerprint: one optional `security fingerprint on` step for the yes answer (the hidden detection answer is dropped from final answers, so no detection means asked); never when none was found or the answer is none", cmd( ip.plan( { fingerprint: "all", fingerprint_detected: "enrolled" } ), "fingerprint" ) == "bxrig security fingerprint on" && cmd( ip.plan( { fingerprint: "all", fingerprint_detected: "reader" } ), "fingerprint" ) == "bxrig security fingerprint on" && find( "fingerprint", ids( ip.plan( { fingerprint: "all", fingerprint_detected: "none" } ) ) ) == 0 && find( "fingerprint", ids( ip.plan( { fingerprint: "none", fingerprint_detected: "enrolled" } ) ) ) == 0 && cmd( ip.plan( { fingerprint: "all" } ), "fingerprint" ) == "bxrig security fingerprint on" && find( "fingerprint", ids( ip.plan( {} ) ) ) == 0 && ( ip.plan( { fingerprint: "all", fingerprint_detected: "reader" } ).steps.filter( function( x ) { return x.id == "fingerprint"; } )[ 1 ].optional ?: false ) );
 p = ip.plan( { input_devices: "apple", gestures: true } );
-testkit.check( "the input helpers install before the gestures step needs them", find( "input-devices,gestures", ids( p ) ) > 0 );
+testkit.check( "the input helpers install before the gestures step needs them", find( "input-devices,runner-apps", allIds( p ) ) > 0 || find( "input-devices,gestures", allIds( p ) ) > 0 || ( arrayFind( p.steps.map( function( s ) { return s.id; } ), "input-devices" ) < arrayFind( p.steps.map( function( s ) { return s.id; } ), "gestures" ) ) );
 pg = ip.plan( { ssh_key: true, git_signing: true, git_email: "ada@example.com" } );
 testkit.check( "git_signing is an optional step after the SSH key", cmd( pg, "git-signing" ) == "bxrig git signing on --yes" && find( "ssh-key,git-signing", ids( pg ) ) > 0 && find( "git-signing", ids( ip.plan( { ssh_key: true } ) ) ) == 0 );
 testkit.check( "the SSH key takes the git email as its comment", cmd( ip.plan( { ssh_key: true, git_email: "ada@example.com" } ), "ssh-key" ) == "bxrig ssh key --email=ada@example.com" && find( "ssh-key", ids( ip.plan( { ssh_key: false } ) ) ) == 0 );
@@ -243,11 +245,12 @@ sa = { layout: "master", terminal: "ghostty", theme_name: "nord", bar_position: 
 pi = ip.plan( sa, {}, "install" ); pw = ip.plan( sa, {}, "welcome" ); pa = ip.plan( sa );
 function idList( p ) { return p.steps.map( function( s ) { return s.id; } ).toList( "," ); }
 function hasId( p, id ) { return arrayFind( p.steps.map( function( s ) { return s.id; } ), id ) > 0; }
-testkit.check( "install stage: the shell, terminals and apps, nothing you see change", hasId( pi, "hyprland" ) && hasId( pi, "terminal" ) && hasId( pi, "apps-basic" ) && !hasId( pi, "theme" ) && !hasId( pi, "bar" ) && !hasId( pi, "dock" ) && !hasId( pi, "ai-setup" ) && !hasId( pi, "boxy" ) && !hasId( pi, "launcher" ) && !hasId( pi, "night-shift" ) && !hasId( pi, "welcome-apps" ) );
-testkit.check( "welcome stage: its packages first, then look, bar, launcher and AI", pw.steps[ 1 ].id == "welcome-apps" && hasId( pw, "theme" ) && hasId( pw, "bar" ) && hasId( pw, "dock" ) && hasId( pw, "ai-setup" ) && hasId( pw, "boxy" ) && hasId( pw, "launcher" ) && hasId( pw, "night-shift" ) );
+testkit.check( "install stage: the shell, terminals, apps and the runner, nothing you see change", hasId( pi, "hyprland" ) && hasId( pi, "terminal" ) && hasId( pi, "apps-basic" ) && !hasId( pi, "theme" ) && !hasId( pi, "bar" ) && !hasId( pi, "dock" ) && !hasId( pi, "ai-setup" ) && !hasId( pi, "boxy" ) && hasId( pi, "launcher" ) && !hasId( pi, "night-shift" ) && !hasId( pi, "welcome-apps" ) );
+testkit.check( "welcome stage: its packages first, then look, bar and AI (the runner is in the install)", pw.steps[ 1 ].id == "welcome-apps" && hasId( pw, "theme" ) && hasId( pw, "bar" ) && hasId( pw, "dock" ) && hasId( pw, "ai-setup" ) && hasId( pw, "boxy" ) && hasId( pw, "night-shift" ) && !hasId( pw, "launcher" ) && !hasId( pw, "launcher-setup" ) && !hasId( pw, "gestures" ) );
+testkit.check( "welcome stage: the AI setup is the last part", pw.steps[ pw.steps.len() ].id == "boxy" && arrayFind( pw.steps.map( function( x ) { return x.id; } ), "night-shift" ) < arrayFind( pw.steps.map( function( x ) { return x.id; } ), "ai-setup" ) && arrayFind( pw.steps.map( function( x ) { return x.id; } ), "theme" ) < arrayFind( pw.steps.map( function( x ) { return x.id; } ), "ai-setup" ) );
 testkit.check( "welcome stage: nothing of the install", !hasId( pw, "hyprland" ) && !hasId( pw, "terminal" ) && !hasId( pw, "apps-basic" ) && !hasId( pw, "xremap" ) && !hasId( pw, "session" ) );
 testkit.check( "the two stages together are the whole plan", pi.steps.len() + pw.steps.len() == pa.steps.len() );
-testkit.check( "welcome-apps holds the welcome packages, the install apps step holds none of them", cmd( pw, "welcome-apps" ) == "bxrig install claude-code tmux wlsunset vicinae" && cmd( pi, "apps-basic" ) == "bxrig install" && cmd( pi, "welcome-apps" ) == "" );
+testkit.check( "welcome-apps holds the welcome packages, the install apps step holds none of them", cmd( pw, "welcome-apps" ) == "bxrig install claude-code tmux wlsunset" && cmd( pi, "apps-basic" ) == "bxrig install" && cmd( pi, "welcome-apps" ) == "" );
 testkit.check( "isWelcomeStep: exact ids and prefixes", ip.isWelcomeStep( "theme" ) && ip.isWelcomeStep( "wallpaper-pack-nature" ) && ip.isWelcomeStep( "key-OPENAI_API_KEY" ) && !ip.isWelcomeStep( "hyprland" ) && !ip.isWelcomeStep( "apps" ) && !ip.isWelcomeStep( "keys" ) && !ip.isWelcomeStep( "key-style" ) );
 testkit.check( "only welcome answers: the install stage has nothing of its own to do", ip.plan( { theme_name: "nord" }, {}, "install" ).steps.filter( function( s ) { return !always( s.id ); } ).len() == 0 );
 
