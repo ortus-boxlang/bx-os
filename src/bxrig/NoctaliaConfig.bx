@@ -263,10 +263,22 @@ class NoctaliaConfig {
 		return out;
 	}
 
-	// config.toml. home is the user's home directory (wallpaper paths are absolute). opts: see barDefaults (the bar layout, dock, battery, clock).
+	/**
+	 * Renders Noctalia configuration with an XDG BxRig wallpaper library.
+	 * @param home The user's home directory fallback for XDG data.
+	 * @param theme The Noctalia colour mode.
+	 * @param wallpaper A theme ID or wallpaper ID.
+	 * @param opts Optional bar, dock, battery and clock settings.
+	 * @return Complete Noctalia config.toml text.
+	 */
 	function configToml( home, theme = "dark", wallpaper = "bxrig", opts = {} ) {
-		var wpFile = new bxrig.StarterOptions().wallpapers()[ arguments.wallpaper ];
-		var pics = arguments.home & "/Pictures/BxRig";
+		var walls = new bxrig.StarterOptions().wallpapers();
+		var wpId = structKeyExists( walls, arguments.wallpaper ) ? walls[ arguments.wallpaper ] : arguments.wallpaper;
+		var data = new bxrig.WallpaperData();
+		var xdg = new bxrig.util.Env().get( "XDG_DATA_HOME", arguments.home & "/.local/share" );
+		var bxrigData = new bxrig.util.Env().get( "BXRIG_DATA_HOME", xdg & "/bxrig" );
+		var pics = bxrigData & "/wallpapers";
+		var wpFile = data.path( wpId );
 		var o = barOptions( arguments.home, arguments.opts );
 		var lines = [
 			'# Written by bxrig (starter). Noctalia reloads this file when it changes; edit it freely, then `bxrig config diff noctalia`',
@@ -321,15 +333,29 @@ class NoctaliaConfig {
 		return lines.toList( chr( 10 ) );
 	}
 
-	// The theme mode and the wallpaper id an existing config.toml was written with (the defaults when it has none), so a bar change can
-	// rewrite the file and keep both.
+	/**
+	 * Reads the managed colour mode and wallpaper ID from Noctalia configuration.
+	 * @param text Existing config.toml text.
+	 * @return A struct { theme, wallpaper }.
+	 */
 	function detect( text ) {
 		var out = { theme: "dark", wallpaper: "bxrig" };
 		var t = arguments.text;
 		var m = reFind( 'mode = "(dark|light|auto)"', t, 1, true );
 		if ( m.pos[ 1 ] > 0 ) out.theme = mid( t, m.pos[ 2 ], m.len[ 2 ] );
-		var w = reFind( 'path = "[^"]*/([A-Za-z0-9_-]+)[.]jpg"', t, 1, true );
-		if ( w.pos[ 1 ] > 0 && structKeyExists( new bxrig.StarterOptions().wallpapers(), mid( t, w.pos[ 2 ], w.len[ 2 ] ) ) ) out.wallpaper = mid( t, w.pos[ 2 ], w.len[ 2 ] );
+		var w = reFind( 'path = "([^"]+)"', t, 1, true );
+		if ( w.pos[ 1 ] > 0 ) {
+			var full = mid( t, w.pos[ 2 ], w.len[ 2 ] );
+			var marker = find( "/wallpapers/", full );
+			var relative = marker > 0 ? mid( full, marker + 12, len( full ) ) : full;
+			var id = new bxrig.WallpaperData().idForPath( relative );
+			if ( len( id ) ) {
+				var defaults = new bxrig.StarterOptions().wallpapers();
+				var theme = "";
+				for ( var n in defaults ) if ( defaults[ n ] == id ) { theme = n; break; }
+				out.wallpaper = len( theme ) ? theme : id;
+			}
+		}
 		return out;
 	}
 

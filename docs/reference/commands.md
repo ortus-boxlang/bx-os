@@ -753,7 +753,7 @@ bxrig assets wallpapers
 bxrig assets wallpapers install omarchy --yes
 ```
 
-> A wallpaper pack is downloaded only when you ask (about 74 MB for omarchy: 101 backgrounds of the Omarchy themes, MIT licensed). It is fetched with git at a pinned release and checked against a known commit, then unpacked into ~/Pictures/BxRig/omarchy/THEME/ with a CREDITS.md. bxrig theme wallpaper next cycles the current theme's images.
+> A wallpaper pack is downloaded only when you ask (about 74 MB for omarchy: 101 backgrounds of the Omarchy themes, MIT licensed). It is fetched with git at a pinned release and checked against a known commit, then unpacked into ~/.local/share/bxrig/wallpapers/omarchy/THEME/ with a CREDITS.md. bxrig theme wallpaper next cycles the current theme's images.
 
 ### `bxrig launchers` {#bxrig-launchers}
 

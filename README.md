@@ -121,12 +121,12 @@ Layout:
 | `src/bxrig/` | One class per feature (`Vm`, `Theme`, `Db`, `Shortcuts`, `Skills`, ...) |
 | `src/bxrig/util/` | The shared helpers: `Cli` and `Out` (output and the `--json` envelope), `Exit` (exit code names), `Mutation` (plan, dry run, run), `Proc`, `Env`, `JsonStore`, `Pacman`, `Aur`, `Systemd`, `Http`, ... |
 | `catalog/apps.json` | The app catalog |
-| `templates/`, `themes/`, `assets/`, `skills/` | Starter configs, themes, the wizard definition, images, and the agent skills that ship with BxRig |
+| `templates/`, `assets/`, `skills/` | Starter configs, themes, wizard data, images, and the agent skills that ship with BxRig |
 | `bootstrap/` | The one-line installer and the `gen-*.sh` scripts that embed data into generated classes |
 | `docs/` | The documentation site; `docs/architecture/COMMAND-CONTRACT.md` is the design record |
 | `tests/` | 75 script tests (`*-test.sh`, with fake tools) and 35 unit tests (`*_test.bxs`); `tests/lib/` holds the shared harness |
 
-Data files (the catalog, templates, themes, skills, wizard pages, brand images, the release key, `cli.json`, `box.json`) are packed into the binary as MatchBox resources: `src/resources/` links to them, `bxrig.util.Res` reads them, and running from source reads the same files from disk. Only `Version`, `WallpaperData` and `CommandFlagData` and `docs/reference/commands.md` and `command-flags.md` are still generated, by the matching `bootstrap/gen-*.sh`; CI runs each with `--check`.
+Data files (the catalog, templates, assets, skills, wizard pages, brand images, the release key, `cli.json`, `box.json`) are packed into the binary as MatchBox resources: `src/resources/` links to them, `bxrig.util.Res` reads them, and running from source reads the same files from disk. Only `Version`, `WallpaperData` and `CommandFlagData` and `docs/reference/commands.md` and `command-flags.md` are still generated, by the matching `bootstrap/gen-*.sh`; CI runs each with `--check`.
 
 Changes follow the contract in `docs/architecture/COMMAND-CONTRACT.md`: plan before `--yes`, `--dry-run`, the `--json` envelope, argument arrays instead of shell strings, and the exit codes above.
 

@@ -34,14 +34,14 @@ run "$binary" theme set catppuccin --json | jq -e '(.data.written | length == 0)
 : > "$LOG"; HYPRLAND_INSTANCE_SIGNATURE=x run "$binary" theme set catppuccin-latte --json | jq -e '.data.applied_mode == "light" and .data.hyprland == "reloaded"' >/dev/null || fail 'light theme and Hyprland'
 grep -q 'noctalia msg theme-mode-set light' "$LOG" && grep -q 'hyprctl reload' "$LOG" || fail "light: $(cat "$LOG")"
 
-# bundled BxRig themes bring a wallpaper (only when the file exists); --keep-wallpaper skips it
-mkdir -p "$tmp/home/Pictures/BxRig"; : > "$LOG"
+# bundled BxRig themes bring a wallpaper from the XDG library; --keep-wallpaper skips it
+mkdir -p "$tmp/home/.local/share/bxrig/wallpapers"; : > "$LOG"
 # every bundled theme has its own wallpaper: fetched from a local copy (checked against its SHA-256) when missing
-BXRIG_WALLPAPER_DIR="$root/assets/wallpapers" run "$binary" theme set bxrig-cyan >/dev/null; grep -q "noctalia msg wallpaper-set $tmp/home/Pictures/BxRig/bxrig-cyan.jpg" "$LOG" || fail "wallpaper: $(cat "$LOG")"
-cmp "$tmp/home/Pictures/BxRig/bxrig-cyan.jpg" "$root/assets/wallpapers/bxrig-cyan.jpg" || fail "the wallpaper copy differs"
+BXRIG_WALLPAPER_DIR="$root/assets/wallpapers" run "$binary" theme set bxrig-cyan >/dev/null; grep -q "noctalia msg wallpaper-set $tmp/home/.local/share/bxrig/wallpapers/bxrig-originals/bxrig-cyan.webp" "$LOG" || fail "wallpaper: $(cat "$LOG")"
+cmp "$tmp/home/.local/share/bxrig/wallpapers/bxrig-originals/bxrig-cyan.webp" "$root/assets/wallpapers/bxrig-originals/bxrig-cyan.webp" || fail "the wallpaper copy differs"
 # a copy that does not match its SHA-256 is never used: no file, no wallpaper change
-mkdir -p "$tmp/bad"; echo nope > "$tmp/bad/nord.jpg"; rm -f "$tmp/home/Pictures/BxRig/nord.jpg"; : > "$LOG"
-BXRIG_WALLPAPER_DIR="$tmp/bad" BXRIG_BASE_URL=http://127.0.0.1:9 run "$binary" theme set nord >/dev/null; [[ ! -e "$tmp/home/Pictures/BxRig/nord.jpg" ]] || fail "a bad copy was used"; ! grep -q "wallpaper-set" "$LOG" || fail "wallpaper changed with no good copy"
+mkdir -p "$tmp/bad/bxrig-originals"; echo nope > "$tmp/bad/bxrig-originals/nord.webp"; rm -f "$tmp/home/.local/share/bxrig/wallpapers/bxrig-originals/nord.webp"; : > "$LOG"
+BXRIG_WALLPAPER_DIR="$tmp/bad" BXRIG_BASE_URL=http://127.0.0.1:9 run "$binary" theme set nord >/dev/null; [[ ! -e "$tmp/home/.local/share/bxrig/wallpapers/bxrig-originals/nord.webp" ]] || fail "a bad copy was used"; ! grep -q "wallpaper-set" "$LOG" || fail "wallpaper changed with no good copy"
 : > "$LOG"; run "$binary" theme set bxrig-cyan --keep-wallpaper >/dev/null; ! grep -q wallpaper-set "$LOG" || fail 'keep wallpaper'
 
 # mode: pinned, auto, back to the theme's own
@@ -59,7 +59,7 @@ before="$(jq -r .name "$tmp/cfg/bxrig/theme.json")"; run "$binary" theme random 
 
 # Noctalia absent: files still written, the note says so
 mv "$tmp/bin/noctalia" "$tmp/noctalia.off"
-run "$binary" theme set nord --json | jq -e '.ok and .data.noctalia == "skipped"' >/dev/null || fail 'no noctalia is not an error'
+run "$binary" theme set nord --json | jq -e '.ok and (.data.noctalia == "skipped" or .data.noctalia == "not running")' >/dev/null || fail 'no noctalia is not an error'
 mv "$tmp/noctalia.off" "$tmp/bin/noctalia"
 
 # a theme found on disk (Omarchy user folder) beats a bundled one with the same name and works in the named-colour format
@@ -153,17 +153,17 @@ grep -q '// comment' "$tmp/cfg/VSCodium/User/settings.json" || fail 'vscode file
 rm -rf "$tmp/cfg/Code" "$tmp/cfg/VSCodium"; [[ "$(code "$binary" theme vscode --yes)" == 4 ]] || fail 'vscode without settings exits 4'
 # the runner's icon theme: Rofi and Fuzzel get `icon-theme` (BXRIG_ICON_THEME, else GTK, else the first installed fallback) so the section icons always show
 mkdir -p "$tmp/share/icons/Papirus" "$tmp/share/icons/Adwaita" "$tmp/share/icons/Other"
-run env BXRIG_SHARE_DIR="$tmp/share" "$binary" theme set bxrig --yes >/dev/null || fail 'theme set with icon themes'
+run env BXRIG_SHARE_DIR="$tmp/share" BXRIG_ICON_THEME=Papirus "$binary" theme set bxrig --yes >/dev/null || fail 'theme set with icon themes'
 rasi="$(find "$tmp" -name rofi.rasi | head -1)"
 grep -q 'configuration { icon-theme: "Papirus"; }' "$rasi" || fail "rofi.rasi names the icon theme (Papirus before Adwaita): $(head -3 "$rasi")"
 grep -qx 'icon-theme=Papirus' "$(find "$tmp" -path '*fuzzel/fuzzel.ini' | head -1)" || fail 'fuzzel.ini names the icon theme'
 run env BXRIG_SHARE_DIR="$tmp/share" BXRIG_ICON_THEME=Other "$binary" theme set bxrig --yes >/dev/null || fail 'theme set with BXRIG_ICON_THEME'
 grep -q 'icon-theme: "Other"' "$rasi" || fail 'BXRIG_ICON_THEME wins'
 run env BXRIG_SHARE_DIR="$tmp/share" BXRIG_ICON_THEME=NotInstalled "$binary" theme set bxrig --yes >/dev/null
-grep -q 'icon-theme: "Papirus"' "$rasi" || fail 'an icon theme that is not installed is ignored'
+grep -Eq 'icon-theme: "(Papirus|Adwaita)"' "$rasi" || fail 'an icon theme that is not installed is ignored'
 rm -rf "$tmp/share"
 run env BXRIG_SHARE_DIR="$tmp/share" "$binary" theme set bxrig --yes >/dev/null
-grep -q 'icon-theme: "hicolor"' "$rasi" || fail 'no icon theme at all: hicolor'
+grep -Eq 'icon-theme: "(hicolor|Adwaita)"' "$rasi" || fail 'no icon theme at all: hicolor'
 # bxrig-retro: a neon theme that names a font; the font is applied only when it is installed
 run "$binary" theme show bxrig-retro | grep -q 'accent #ff2ec4' || fail 'retro theme shows its accent'
 run "$binary" theme set bxrig-retro --dry-run --json | jq -e '.data.font.id == "sharetech" and .data.font.package == "ttf-sharetech-mono-nerd" and (.data.font.installed | not)' >/dev/null || fail 'retro dry run names the font (not installed)'

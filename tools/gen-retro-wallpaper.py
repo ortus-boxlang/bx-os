@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""Draws the wallpaper of the bxrig-retro theme: assets/wallpapers/bxrig-retro.jpg, 2560x1440.
-A sliced sunset sun, neon mountains, a perspective grid, stars, scanlines and a vignette, in the palette of themes/bxrig-retro/colors.toml.
+"""Draws the bxrig-retro wallpaper into assets/wallpapers/bxrig-originals/bxrig-retro.webp at 2560x1440.
+A sliced sunset sun, neon mountains, a perspective grid, stars, scanlines and a vignette, in the palette of assets/themes/bxrig-retro/colors.toml.
 Nothing is random: the stars come from a fixed small generator, so the same Pillow draws the same pixels. Run when the design changes:
-    python3 tools/gen-retro-wallpaper.py [OUTPUT.jpg]       (needs Pillow; the picture is committed, building needs nothing extra)
+    python3 tools/gen-retro-wallpaper.py [OUTPUT.webp]       (needs Pillow; the picture is committed, building needs nothing extra)
 Original artwork made for BxRig (see assets/wallpapers/README.md)."""
 import os
 import sys
 from PIL import Image, ImageDraw, ImageFilter, ImageChops
 
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-out_path = sys.argv[1] if len(sys.argv) > 1 else os.path.join(root, 'assets/wallpapers/bxrig-retro.jpg')
+out_path = sys.argv[1] if len(sys.argv) > 1 else os.path.join(root, 'assets/wallpapers/bxrig-originals/bxrig-retro.webp')
 W, H = 2560, 1440
 SS = 2                      # supersampling: draw at twice the size, shrink at the end
 w, h = W * SS, H * SS
@@ -151,5 +151,5 @@ img = Image.composite(img, Image.blend(img, dark, .55), vig)
 
 img = img.resize((W, H), Image.LANCZOS)
 os.makedirs(os.path.dirname(out_path), exist_ok=True)
-img.save(out_path, 'JPEG', quality=84, optimize=False, progressive=False, subsampling=0)
+img.save(out_path, 'WEBP', quality=92, method=6)
 print('wrote %s (%d bytes)' % (out_path, os.path.getsize(out_path)))

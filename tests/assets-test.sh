@@ -12,9 +12,10 @@ run "$binary" assets list --json | jq -e '(.data.assets | length) == 13' >/dev/n
 [[ ! -e "$tmp/home/Pictures" ]] || fail 'plan or dry run wrote files'
 [[ "$(MOCK_UID=0 code "$binary" assets install --yes)" == 4 ]] || fail 'root exits 4'
 [[ "$(code "$binary" assets install --yes)" == 0 ]] || fail 'install --yes exits 0'
-for f in "$root"/assets/wallpapers/*.jpg; do f="wallpapers/$(basename "$f")"
-	cmp "$tmp/home/Pictures/BxRig/$(basename "$f")" "$root/assets/$f" || fail "$f differs from the source image"
-done
+[[ -f "$tmp/home/.local/share/bxrig/wallpapers/manifest.json" ]] || fail 'wallpaper manifest was installed'
+[[ "$(find "$tmp/home/.local/share/bxrig/wallpapers" -name '*.webp' | wc -l)" == 98 ]] || fail 'the full wallpaper library was installed'
+cmp "$tmp/home/.local/share/bxrig/wallpapers/bxrig-originals/bxrig-cyan.webp" "$root/assets/wallpapers/bxrig-originals/bxrig-cyan.webp" || fail 'the wallpaper differs from the source image'
+[[ ! -e "$tmp/home/Pictures/BxRig" ]] || fail 'wallpapers were not duplicated into Pictures'
 for sz in 16 24 32 48 64 128 256; do
 	cmp "$tmp/home/.local/share/icons/hicolor/${sz}x${sz}/apps/bxrig.png" "$root/assets/icons/$sz.png" || fail "icon $sz differs"
 done
@@ -25,9 +26,9 @@ for f in bxrig-menu.svg bxrig-menu.png bxrig-grid.svg bxrig-grid.png; do
 done
 [[ -z "$(find "$tmp/home/.local/share/icons" -name '*plate*' -o -name 'bxrig-menu*' -o -name 'bxrig-grid*')" ]] || fail 'a plate went into the icon theme'
 run "$binary" assets list | grep -q 'plates/bxrig-grid.svg' || fail 'list shows the grid plate'
-# a file the user replaced is kept
-echo mine > "$tmp/home/Pictures/BxRig/bxrig.jpg"
+# a file the user replaced in the managed library is kept
+echo mine > "$tmp/home/.local/share/bxrig/wallpapers/bxrig-originals/bxrig.webp"
 [[ "$(code "$binary" assets install --yes)" == 0 ]] || fail 're-run exits 0'
-[[ "$(cat "$tmp/home/Pictures/BxRig/bxrig.jpg")" == mine ]] || fail 'a changed wallpaper was overwritten'
-[[ -z "$(ls "$tmp/home/Pictures/BxRig" | grep '\.b64$' || true)" ]] || fail 'temp .b64 left behind'
+[[ "$(cat "$tmp/home/.local/share/bxrig/wallpapers/bxrig-originals/bxrig.webp")" == mine ]] || fail 'a changed wallpaper was overwritten'
+[[ -z "$(find "$tmp/home" -name '*.b64' -print)" ]] || fail 'temp .b64 left behind'
 echo "assets tests passed"

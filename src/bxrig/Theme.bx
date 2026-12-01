@@ -3,7 +3,7 @@
 //   ~/.config/bxrig/themes/NAME   installed or imported by the user
 //   ~/.config/omarchy/themes/NAME   Omarchy user themes found on disk
 //   ~/.local/share/omarchy/themes/NAME   Omarchy's own themes found on disk
-//   bundled in the binary           10 from Omarchy and 5 BxRig themes (themes/NOTICE.md)
+//   bundled in the binary           community and BxRig themes (assets/themes/NOTICE.md)
 // `set` rewrites these generated files (through the config service: atomic, backed up, journalled) and then tells the running desktop:
 //   Noctalia palette  ~/.config/noctalia/palettes/BxRigTheme.json, then `noctalia msg color-scheme-set custom BxRigTheme` and `theme-mode-set` (+ `wallpaper-set`)
 //   terminals         ~/.config/bxrig/theme/{ghostty,kitty.conf,alacritty.toml,foot.ini}, included from the terminal starter configs
@@ -59,16 +59,26 @@ class Theme {
 		return out;
 	}
 
-	// Every bundled theme has its own wallpaper: ~/Pictures/BxRig/NAME.jpg, fetched and checked by bxrig.Wallpapers when missing.
-	// "" when there is none (a theme without one, or offline with no local copy): then your wallpaper stays.
+	/**
+	 * Returns the path of a bundled theme's manifest-defined default wallpaper.
+	 * @param name A bundled theme ID.
+	 * @return The wallpaper path, or an empty string when no default exists.
+	 */
 	function bundledWallpaper( name ) {
 		var w = new bxrig.Wallpapers( variables.proc.runner() );
-		return w.known( arguments.name ) ? w.target( arguments.name ) : "";
+		var id = new bxrig.WallpaperData().defaultFor( arguments.name );
+		return len( id ) ? w.target( id ) : "";
 	}
-	// The wallpaper to switch to: a bundled theme's own is fetched (and checked) when missing; "" when there is none.
+
+	/**
+	 * Ensures the selected bundled theme's default wallpaper and returns its path.
+	 * @param t A discovered theme struct.
+	 * @return An absolute wallpaper path or the existing custom path.
+	 */
 	function wallpaperFor( t ) {
 		var w = new bxrig.Wallpapers( variables.proc.runner() );
-		if ( arguments.t.origin != "user" && len( arguments.t.wallpaper ) && arguments.t.wallpaper == w.target( arguments.t.name ) ) return w.ensure( arguments.t.name );
+		var id = new bxrig.WallpaperData().defaultFor( arguments.t.name );
+		if ( arguments.t.origin != "user" && len( id ) && arguments.t.wallpaper == w.target( id ) ) return w.ensure( id );
 		return arguments.t.wallpaper;
 	}
 	// The font a theme names ({} when it names none or an unknown one): { id, label, family, pkg, installed }.
@@ -224,7 +234,7 @@ class Theme {
 			var p = variables.tc.parse( t.colorsText );
 			var row = { name: n, label: label( n ), origin: t.origin, valid: p.ok, light: p.ok ? variables.tc.isLight( p.colors ) : false, current: n == cur, wallpaper: t.wallpaper, font: t.font };
 			// a screenshot of the theme, when one is there (the theme switcher shows the wallpaper otherwise)
-			var pv = variables.environ.data( "theme-previews/" & n & ".jpg" );
+			var pv = variables.environ.data( "theme-previews/" & n & ".webp" );
 			if ( fileExists( pv ) ) row.preview = pv;
 			rows.append( row );
 			lines.append( ( row.current ? "* " : "  " ) & n & "  (" & t.origin & ", " & ( !p.ok ? "invalid" : ( row.light ? "light" : "dark" ) ) & ")" );
@@ -494,10 +504,13 @@ class Theme {
 		var cur = readState().name;
 		if ( !len( cur ) ) cur = "bxrig";
 		var packs = new bxrig.WallpaperPacks( variables.cli, variables.proc.runner() );
+		var walls = new bxrig.Wallpapers( variables.proc.runner() );
 		var pool = [];
+		for ( var id in walls.forTheme( cur ) ) {
+			var path = walls.ensure( id );
+			if ( len( path ) ) pool.append( path );
+		}
 		for ( var pk in packs.catalog() ) for ( var im in packs.images( pk.id ) ) if ( im.theme == cur ) pool.append( im.path );
-		var own = bundledWallpaper( cur );
-		if ( len( own ) && fileExists( own ) ) pool.append( own );
 		if ( !pool.len() ) return variables.out.fail( "precondition", "no wallpapers for the theme " & cur & ". Install a pack: bxrig assets wallpapers install omarchy --yes", arguments.asJson );
 		var memo = variables.environ.xdgState( "bxrig/wallpaper.txt" );
 		var last = fileExists( memo ) ? trim( fileRead( memo ) ) : "";

@@ -109,8 +109,8 @@ def noise2(shape, rng, octaves=5, persistence=0.55, base=3):
 	return (out - out.min()) / (out.max() - out.min() + 1e-6)
 
 def palette(name):
-	"""The colours of a bundled theme (themes/<name>/colors.toml)."""
-	text = open(os.path.join(root, 'themes', name, 'colors.toml')).read()
+	"""The colours of a bundled theme (assets/themes/<name>/colors.toml)."""
+	text = open(os.path.join(root, 'assets', 'themes', name, 'colors.toml')).read()
 	def get(key, default=None):
 		m = re.search(r'^' + key + r'\s*=\s*"(#[0-9a-fA-F]{6})"', text, re.M)
 		return m.group(1) if m else default
@@ -623,11 +623,14 @@ def main():
 	out_dir = os.path.join(root, 'assets', 'wallpapers')
 	for name in names:
 		im = build(name)
-		path = os.path.join(out_dir, name + ('.jpg' if SCALE == 1 else '-preview.png'))
 		if SCALE == 1:
-			im.save(path, 'JPEG', quality=90, subsampling=0, optimize=True)
+			collection = 'bxrig-extras' if name in EXTRA else 'bxrig-originals'
+			path = os.path.join(out_dir, collection, name + '.webp')
+			os.makedirs(os.path.dirname(path), exist_ok=True)
+			im.save(path, 'WEBP', quality=92, method=6)
 			print(name, os.path.getsize(path) // 1024, 'KB')
 		else:
+			os.makedirs('/tmp/shots', exist_ok=True)
 			im.save('/tmp/shots/wp-' + name + '.png')
 			print('preview /tmp/shots/wp-' + name + '.png')
 

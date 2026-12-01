@@ -30,7 +30,7 @@ flowchart TD
 | Router | `src/Main.bx` | One `case` per command. Checks flags against `docs/reference/cli.json`, then hands the words to a class. |
 | Features | `src/bxrig/*.bx` | One class per feature (`Time`, `Theme`, `Db`, `Shortcuts`, ...). Holds the logic and returns an exit code. |
 | Helpers | `src/bxrig/util/*.bx` | The one home for each concern: output, processes, paths, file writes, parsing. |
-| Data | `catalog/`, `templates/`, `themes/`, `skills/`, `assets/`, `cli.json` | Packed into the binary as MatchBox resources and read through `bxrig.util.Res`. From source they are read from disk. |
+| Data | `catalog/`, `templates/`, `assets/`, `skills/`, `cli.json` | Packed into the binary as MatchBox resources and read through `bxrig.util.Res`. From source they are read from disk. |
 
 > **Tip:** Before you write a helper, search `src/bxrig/util/`. If it exists, use it. See [Code rules](code-rules.md).
 

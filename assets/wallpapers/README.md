@@ -1,38 +1,33 @@
-# Wallpapers
+# BxRig wallpapers
 
-One wallpaper per bundled theme, `<theme>.jpg`, and a collection of extra BxRig ones (`bxrig-tron`, `bxrig-neon`, `bxrig-city`, `bxrig-aurora`, `bxrig-orbit`, `bxrig-circuit`, `bxrig-rain`, `bxrig-waves`). All are 3840x2400 (16:10): a 16:9 screen crops a little off the top and bottom, a smaller one scales down sharply. `bxrig theme set NAME` switches to the wallpaper of the same name (`~/Pictures/BxRig/NAME.jpg`, written from the install bundle when missing); the extras sit in the same folder to pick by hand.
+`manifest.json` is the single source of truth for the wallpaper library. It describes collections, titles, theme associations, defaults, dimensions and SHA-256 hashes.
 
-They are **drawn by code**, so they are crisp at any size and reproducible: `python3 tools/gen-wallpapers.py` (numpy and Pillow, a developer tool; the product has no Python). `python3 tools/gen-wallpapers.py bxrig nord` draws only those; `WP_SCALE=0.25 python3 tools/gen-wallpapers.py bxrig` writes a quarter size preview to `/tmp/shots`. Then run `bootstrap/gen-assets.sh`.
+## Layout
 
-Each scene takes the colours of its theme (`themes/<name>/colors.toml`), or its own neon palette for the extras:
+- `bxrig-originals/` contains one default WebP for every bundled theme.
+- `bxrig-extras/` contains additional generated BxRig scenes.
+- The other directories are themed BxRig collections.
+- The bootstrap installer copies the manifest and all bundled WebP files to `~/.local/share/bxrig/wallpapers/`.
 
-| Scene | What it is |
-|---|---|
-| horizon | a neon grid in perspective running to a sun, mountains, light trails (Tron) |
-| city | a skyline in three layers with lit windows, a moon and fog |
-| aurora | ridges under curtains of light, a mirror lake |
-| orbit | a planet's limb with an atmosphere, stars, a nebula and a thin ring |
-| circuit | glowing traces and vias in three depths of focus |
-| rain | falling code in three depths |
-| waves | stacked ridge lines, one per row |
+Bundled wallpapers are not duplicated into `~/Pictures`. User wallpapers may still live in `~/Pictures` and are listed by the appearance commands.
 
-`bxrig` and `bxrig-light`, and the extras marked with the wordmark, carry the **BxRig** block letters in the DOS Rebel font, the same ones the terminal shows (`bxrig ascii BxRig`), with no tagline.
+The optional Omarchy collection is not part of the bootstrap download. Install it later with:
 
-| Theme | Scene |
-|---|---|
-| bxrig, bxrig-light | horizon with the wordmark |
-| bxrig-cyan, bxrig-sky | horizon |
-| bxrig-ember, bxrig-dawn, catppuccin-latte, tokyo-night | city |
-| bxrig-forest, everforest, nord | aurora |
-| bxrig-midnight | rain with the wordmark |
-| bxrig-mint, bxrig-paper, kanagawa, rose-pine | waves |
-| catppuccin | orbit |
-| flexoki-light, gruvbox, matte-black | circuit |
+```text
+bxrig assets wallpapers install omarchy --yes
+```
 
-## bxrig-retro
+## Generating wallpapers
 
-`bxrig-retro.jpg` (2560x1440) is original artwork drawn by `python3 tools/gen-retro-wallpaper.py` (Pillow): see that script.
+The generated BxRig scenes are drawn by code:
 
-## The accessible themes
+```bash
+python3 tools/gen-wallpapers.py
+python3 tools/gen-contrast-wallpapers.py
+python3 tools/gen-retro-wallpaper.py
+bash bootstrap/gen-assets.sh
+```
 
-`bxrig-contrast-dark.jpg`, `bxrig-contrast-light.jpg` and `bxrig-colorblind.jpg` (3840x2400) are drawn by `python3 tools/gen-contrast-wallpapers.py` (Pillow): the theme's background with one short accent line near the bottom, nothing that moves the eye. They stay plain on purpose.
+The generated scenes use the palettes in `assets/themes/`. The wallpaper files are WebP and remain outside the compiled binary. `bootstrap/gen-assets.sh` validates the manifest and regenerates the catalog metadata and hashes.
+
+To add a collection image, add the WebP file to its collection directory and add its complete record to `manifest.json`. Every shipped theme must have exactly one entry in the manifest's `defaults` map.
