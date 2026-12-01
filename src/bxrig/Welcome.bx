@@ -4,7 +4,7 @@
  * The install wizard (`bxrig init`) sets up the system: packages, files and tools. This one sets up what you see and tune on your
  * desktop (look, theme, bar, dock, windows and keyboard, input extras, AI), so each change shows on the real session. Pages that only
  * change how the desktop looks or feels (Look, Top bar layout, App grid style, Theme, Desktop feel) are applied the moment you leave them with Next or Enter. The rest
- * (input extras, AI, and the Vicinae runner BxRig always sets up) are applied together after the review, because they install packages first.
+ * (input extras and the AI setup) are applied together after the review, because they install packages first. The Vicinae runner and the trackpad gestures belong to the install, not to this wizard.
  *
  * The session opens it by itself once: when it finishes, or is skipped, `welcome-done` is written in the state folder and the session never opens it again. `bxrig welcome` always runs it, any time. The answers
  * share ~/.config/bxrig/answers.json with `bxrig init`, and the steps run through the same executor (bxrig.Init, stage "welcome").
@@ -56,9 +56,22 @@ class Welcome {
 	/**
 	 * The welcome wizard's pages.
 	 *
+	 * A question with `"fill": "ai_models"` gets this machine's model picks and download sizes as its help text (the fixed text stays when the
+	 * hardware check gives nothing).
+	 *
 	 * @return The spec struct { title, tagline, pages } (see assets/wizard/pages-welcome.json).
 	 */
-	function wizardSpec() { return jsonDeserialize( new bxrig.WizardData().welcomePages() ); }
+	function wizardSpec() {
+		var spec = jsonDeserialize( new bxrig.WizardData().welcomePages() );
+		// a question with "fill": "ai_models" shows this machine's model picks and their sizes instead of its fixed help text
+		for ( var pg in spec.pages ) for ( var q in pg.questions ) {
+			if ( ( q.fill ?: "" ) == "ai_models" ) {
+				var note = new bxrig.AiLocal( variables.cli ).modelsNote();
+				if ( len( note ) ) q.help = note;
+			}
+		}
+		return spec;
+	}
 
 	/**
 	 * The step ids that are applied live, by the page that asks for them.
