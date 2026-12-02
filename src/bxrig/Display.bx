@@ -277,6 +277,8 @@ class Display {
 
 	function brightnessCmd( args, dry, asJson ) {
 		var v = arguments.args.len() ? arguments.args[ 1 ] : "";
+		if ( v == "status" ) return ddcStatus( arguments.asJson );
+		if ( arguments.args.len() && known( v ) && !internal( v ) ) return ddcBrightness( arguments.args, arguments.dry, arguments.asJson );
 		if ( !arguments.args.len() ) {
 			var lv = brightnessLevel();
 			if ( !structCount( lv ) ) return variables.out.fail( "precondition", "no laptop backlight was found (an external monitor has its own buttons)", arguments.asJson );
@@ -293,6 +295,67 @@ class Display {
 		var r = variables.proc.exec( argv, 20 );
 		if ( r.exitCode != 0 ) return variables.out.say( "failed", { error: trim( r.output ) }, arguments.asJson, [ "error: " & trim( r.output ) ] );
 		return result( "brightness", v, { via: how }, [], arguments.asJson, false );
+	}
+
+	/**
+	 * Reads external monitors found through DDC/CI.
+	 *
+	 * @return An array of { id, name, connector } entries, or an empty array when ddcutil is unavailable.
+	 */
+	function ddcMonitors() {
+		if ( !variables.proc.has( "ddcutil" ) ) return [];
+		var r = variables.proc.exec( [ "ddcutil", "detect", "--brief" ], 20 );
+		var out = [];
+		var cur = {};
+		for ( var line in listToArray( r.output ?: "", chr( 10 ) ) ) {
+			var t = trim( line );
+			if ( reFind( "^Display [0-9]+$", t ) ) {
+				if ( structCount( cur ) && len( cur.connector ) && !internal( cur.connector ) ) out.append( cur );
+				cur = { id: int( val( listLast( t, " " ) ) ), name: "", connector: "" };
+			} else if ( left( t, 14 ) == "DRM connector:" ) cur.connector = reReplace( trim( mid( t, 15, len( t ) ) ), "^card[0-9]+-", "" );
+			else if ( left( t, 8 ) == "Monitor:" ) cur.name = trim( mid( t, 9, len( t ) ) );
+		}
+		if ( structCount( cur ) && len( cur.connector ) && !internal( cur.connector ) ) out.append( cur );
+		return out;
+	}
+
+	/**
+	 * Reads external DDC brightness levels.
+	 *
+	 * @param asJson Whether to print the standard JSON envelope.
+	 * @return The exit code with { monitors: [ { name, percent, id } ] }.
+	 */
+	function ddcStatus( asJson ) {
+		var rows = [];
+		for ( var d in ddcMonitors() ) {
+			var r = variables.proc.exec( [ "ddcutil", "getvcp", "10", "--display", d.id, "--terse" ], 20 );
+			var m = reFind( "([0-9]+)[^0-9]+([0-9]+)", r.output ?: "", 1, true );
+			if ( r.exitCode == 0 && m.pos[ 1 ] > 0 ) rows.append( { name: d.connector, label: d.name, id: d.id, percent: int( val( mid( r.output, m.pos[ 2 ], m.len[ 2 ] ) ) ) } );
+		}
+		return variables.out.say( "ok", { monitors: rows }, arguments.asJson, rows.len() ? rows.map( function( x ) { return x.name & ": " & x.percent & "%"; } ) : [ "No external DDC brightness controls found." ] );
+	}
+
+	/**
+	 * Reads or sets one external monitor's DDC brightness.
+	 *
+	 * @param args The monitor name followed by optional `status` or `set PERCENT`.
+	 * @param dry Whether to report the command without running it.
+	 * @param asJson Whether to print the standard JSON envelope.
+	 * @return The exit code.
+	 */
+	function ddcBrightness( args, dry, asJson ) {
+		var name = arguments.args[ 1 ];
+		var want = arguments.args.len() == 1 ? "status" : ( arguments.args[ 2 ] == "set" && arguments.args.len() == 3 ? arguments.args[ 3 ] : "");
+		if ( want != "status" && ( !isNumeric( want ) || val( want ) < 0 || val( want ) > 100 ) ) return variables.out.fail( "usage", "brightness NAME [set PERCENT]", arguments.asJson );
+		var hit = ddcMonitors().filter( function( x ) { return x.connector == arguments.name; } );
+		if ( !hit.len() ) return variables.out.fail( "precondition", "no DDC brightness control for " & arguments.name, arguments.asJson );
+		var d = hit[ 1 ];
+		if ( want == "status" ) return ddcStatus( arguments.asJson );
+		var argv = [ "ddcutil", "setvcp", "10", int( val( want ) ), "--display", d.id ];
+		if ( arguments.dry ) return result( "brightness", name & " " & want, { command: argv.toList( " " ) }, [], arguments.asJson, true );
+		var r = variables.proc.exec( argv, 20 );
+		if ( r.exitCode != 0 ) return variables.out.say( "failed", { error: trim( r.output ) }, arguments.asJson, [ "error: " & trim( r.output ) ] );
+		return result( "brightness", name & " " & want, { via: "ddcutil" }, [], arguments.asJson, false );
 	}
 
 	/**

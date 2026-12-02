@@ -25,6 +25,7 @@ local loadError = nil
 local selected = nil -- the selected screen's name
 local arrangeRef = nil -- the screen the buttons place the selected one next to (with more than two screens)
 local brightness = nil -- percent of the laptop panel, nil when there is none
+local externalBrightness = {} -- DDC brightness by external connector name
 local scaleDraft = nil -- the scale while the Looks like slider is being dragged
 local nightshift = nil -- true when the global night-light service is active
 local cast = nil -- the answer of `cast list`
@@ -66,8 +67,17 @@ local function fetch()
 		end
 		render()
 	end, 30000)
-	 bxrig.json({ "display", "brightness", "--json" }, function(data, err)
+	bxrig.json({ "display", "brightness", "--json" }, function(data, err)
 		brightness = (err == nil and type(data) == "table") and data.percent or nil
+		render()
+	end)
+	bxrig.json({ "display", "brightness", "status", "--json" }, function(data, err)
+		externalBrightness = {}
+		if err == nil and type(data) == "table" and type(data.monitors) == "table" then
+			for _, monitor in ipairs(data.monitors) do
+				externalBrightness[str(monitor.name)] = tonumber(monitor.percent)
+			end
+		end
 		render()
 	end)
 	bxrig.json({ "nightshift", "status", "--json" }, function(data, err)
@@ -352,7 +362,10 @@ local function card(m, k)
 	local h = math.max(44, math.floor(lh * k))
 	local on = str(m.name) == selected
 	local off = m.disabled == true
-	return ui.dragSource({ key = "drag-" .. str(m.name), payload = str(m.name), dragType = "mon" }, {
+	return ui.dragSource({ key = "drag-" .. str(m.name), payload = str(m.name), dragType = "mon", onClick = function()
+		selected = str(m.name)
+		render()
+	end }, {
 		ui.column({
 			key = "mon-" .. str(m.name),
 			width = w,
@@ -363,10 +376,6 @@ local function card(m, k)
 			align = "center",
 			justify = "center",
 			gap = 2,
-			onClick = function()
-				selected = str(m.name)
-				render()
-			end,
 		}, {
 			ui.label({ text = m.internal == true and "Laptop" or str(m.name), fontSize = 11, fontWeight = "semibold", color = on and "on_surface" or "on_surface_variant", maxLines = 1 }),
 			ui.label({ text = off and "off" or resText(m.width, m.height), fontSize = 9, color = "on_surface_variant", maxLines = 1 }),
@@ -412,14 +421,6 @@ local function canvas()
 			table.insert(row, strip("s-right-" .. gi, "right-of|" .. str(grp.items[#grp.items].name), false, 64))
 		end
 	end
-	-- the screens are also chips: a click on a card does not reach the page (the card is a drag source), the chips always do
-	local pick = {}
-	for _, m in ipairs(ms) do
-		table.insert(pick, chip("pick-" .. str(m.name), m.internal == true and "Laptop" or str(m.name), str(m.name) == selected, true, function()
-			selected = str(m.name)
-			render()
-		end, m.internal == true and "device-laptop" or "device-desktop"))
-	end
 	-- the same move by clicks, in case dragging does not work: the selected screen goes left of, right of, above or below the next one
 	local sides = {}
 	if #ms > 1 and selected ~= nil then
@@ -459,9 +460,8 @@ local function canvas()
 	end
 	return ui.column({ gap = 8, paddingV = 10, paddingH = 6, align = "center", fill = "on_surface/0.04", radius = 14 }, {
 		ui.row({ gap = 3, align = "center", justify = "center" }, row),
-		ui.row({ gap = 6, align = "center", justify = "center" }, pick),
 		ui.column({ gap = 6, align = "center" }, sides),
-		ui.label({ text = #ms > 1 and "Drag a screen onto a strip, or pick one and use the buttons, to move it." or "Pick the screen to change it.", fontSize = 10, color = "on_surface_variant" }),
+		ui.label({ text = #ms > 1 and "Click a screen to edit it, or drag it onto a strip to move it." or "Click the screen to edit it.", fontSize = 10, color = "on_surface_variant" }),
 	})
 end
 
@@ -474,6 +474,45 @@ local function nearestScale(m)
 		end
 	end
 	return best
+end
+
+local function brightnessControl(m, name)
+	if m.internal == true and brightness ~= nil then
+		return {
+			section("Brightness"),
+			ui.row({ gap = 10, align = "center", padding = 10, radius = 14, fill = "on_surface/0.07" }, {
+				ui.glyph({ name = "sun", size = 16, color = "on_surface_variant" }),
+				ui.column({ flexGrow = 1 }, {
+					ui.slider({ min = 0, max = 100, step = 1, value = brightness, enabled = busy == nil, onChange = function(value)
+						brightness = math.max(0, math.min(100, math.floor((tonumber(value) or brightness) + 0.5)))
+						render()
+					end, onDragEnd = function()
+						act("Brightness", { "brightness", "set", tostring(brightness) }, false)
+					end }),
+				}),
+				ui.label({ text = tostring(brightness) .. "%", fontSize = 11, color = "on_surface_variant" }),
+			}),
+		}
+	end
+	if m.internal ~= true and externalBrightness[name] ~= nil then
+		local external = externalBrightness[name]
+		return {
+			section("Brightness", "sun"),
+			ui.row({ gap = 10, align = "center", padding = 10, radius = 14, fill = "on_surface/0.07" }, {
+				ui.glyph({ name = "sun", size = 16, color = "on_surface_variant" }),
+				ui.column({ flexGrow = 1 }, {
+					ui.slider({ min = 0, max = 100, step = 1, value = external, enabled = busy == nil, onChange = function(value)
+						externalBrightness[name] = math.max(0, math.min(100, math.floor((tonumber(value) or external) + 0.5)))
+						render()
+					end, onDragEnd = function()
+						act("Brightness", { "brightness", name, "set", tostring(externalBrightness[name]) }, false)
+					end }),
+				}),
+				ui.label({ text = tostring(externalBrightness[name]) .. "%", fontSize = 11, color = "on_surface_variant" }),
+			}),
+		}
+	end
+	return nil
 end
 
 local function detail()
@@ -493,6 +532,12 @@ local function detail()
 			}),
 		}),
 	}
+	local brightness = brightnessControl(m, name)
+	if brightness ~= nil then
+		for _, item in ipairs(brightness) do
+			table.insert(kids, item)
+		end
+	end
 	if m.disabled == true then
 		table.insert(kids, ui.label({ text = "This screen is turned off.", fontSize = 12, color = "on_surface_variant" }))
 	else
@@ -587,49 +632,27 @@ local function detail()
 		end
 		table.insert(kids, ui.row({ gap = 6 }, rot))
 		table.insert(kids, section("Adaptive display", "adjustments-horizontal"))
-		table.insert(kids, ui.row({ gap = 8 }, {
-			ui.row({ flexGrow = 1, align = "center", gap = 8, padding = 10, radius = 12, fill = "on_surface/0.07" }, {
+		local vrrCard = ui.row({ flexGrow = 1, align = "center", gap = 8, padding = 10, radius = 12, fill = "on_surface/0.07" }, {
 				ui.glyph({ name = "refresh-dot", size = 16, color = "on_surface_variant" }),
 				ui.label({ text = "VRR", fontSize = 12, fontWeight = "semibold", flexGrow = 1 }),
 				ui.toggle({ checked = tonumber(m.vrr) == 1 or m.vrr == true, enabled = busy == nil, onChange = function(v)
 					local value = (v == true or v == "true") and "on" or "off"
 					act("VRR", { "vrr", name, value }, true)
 				end }),
-			}),
-			(m.supports_hdr == true) and ui.row({ flexGrow = 1, align = "center", gap = 8, padding = 10, radius = 12, fill = "on_surface/0.07" }, {
+		})
+		local hdrCard = (m.supports_hdr == true) and ui.row({ flexGrow = 1, align = "center", gap = 8, padding = 10, radius = 12, fill = "on_surface/0.07" }, {
 				ui.glyph({ name = "brightness-up", size = 16, color = "on_surface_variant" }),
 				ui.label({ text = "HDR", fontSize = 12, fontWeight = "semibold", flexGrow = 1 }),
 				ui.toggle({ checked = tonumber(m.hdr) == 1, enabled = busy == nil, onChange = function(v)
 					local value = (v == true or v == "true") and "on" or "off"
 					act("HDR", { "hdr", name, value }, true)
 				end }),
-			}) or ui.label({ text = "HDR not reported", fontSize = 10, color = "on_surface_variant", flexGrow = 1, textAlign = "center" }),
-		}))
+		}) or ui.row({ flexGrow = 1, align = "center", justify = "center", padding = 10, radius = 12, fill = "on_surface/0.07" }, {
+			ui.label({ text = "HDR not reported", fontSize = 10, color = "on_surface_variant" }),
+		})
+		table.insert(kids, ui.row({ gap = 8 }, { vrrCard, hdrCard }))
 	end
 	if m.internal == true then
-		if brightness ~= nil then
-			table.insert(kids, section("Brightness"))
-			table.insert(kids, ui.row({ gap = 10, align = "center", padding = 10, radius = 14, fill = "on_surface/0.07" }, {
-				ui.glyph({ name = "sun", size = 16, color = "on_surface_variant" }),
-				ui.column({ flexGrow = 1 }, {
-					ui.slider({
-						min = 0,
-						max = 100,
-						step = 1,
-						value = brightness,
-						enabled = busy == nil,
-						onChange = function(value)
-							brightness = math.max(0, math.min(100, math.floor((tonumber(value) or brightness) + 0.5)))
-							render()
-						end,
-						onDragEnd = function()
-							act("Brightness", { "brightness", "set", tostring(brightness) }, false)
-						end,
-					}),
-				}),
-				ui.label({ text = tostring(brightness) .. "%", fontSize = 11, color = "on_surface_variant" }),
-			}))
-		end
 		table.insert(kids, ui.row({ gap = 10, align = "center", padding = 10, radius = 14, fill = "on_surface/0.07" }, {
 			ui.glyph({ name = "device-laptop", size = 16, color = "on_surface_variant" }),
 			ui.column({ flexGrow = 1, gap = 1 }, {
@@ -675,9 +698,9 @@ end
 
 local function screensPage()
 	local right = detail()
-	local body = ui.row({ gap = 14 }, {
-		ui.column({ flexGrow = 1, gap = 8 }, { canvas() }),
-		ui.column({ width = 330, gap = 8 }, { right }),
+	local body = ui.column({ gap = 14 }, {
+		canvas(),
+		right,
 	})
 	local kids = {}
 	local k = keepBar()
