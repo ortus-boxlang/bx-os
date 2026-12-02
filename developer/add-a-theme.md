@@ -94,7 +94,7 @@ flowchart LR
 5. Add `assets/wallpapers/bxrig-themes/sunset.webp` and add its record plus `defaults.sunset` to `assets/wallpapers/manifest.json`, then regenerate the wallpaper data.
 
    ```bash
-   bootstrap/gen-assets.sh
+   box run-script wallpaper:reindex
    ```
 
    Wallpapers are not packed into the binary. The bootstrap bundle installs the WebP library under `~/.local/share/bxrig/wallpapers`; BxRig checks each SHA-256 before using or downloading an image.
@@ -130,7 +130,7 @@ In `docs/customize/themes.md` update the count, the list of names and the galler
 ## Common mistakes
 
 - A color without the leading `#`, or in short `#abc` form: the theme is rejected as invalid.
-- Forgetting `bootstrap/gen-assets.sh` after adding a wallpaper: the SHA-256 is unknown and the wallpaper is never used.
+- Forgetting `box run-script wallpaper:reindex` after changing wallpaper files: CI reindexes before native builds, but `box run-script wallpaper:check` catches the stale metadata locally.
 - Editing a generated file by hand: `theme set` rewrites them all on every change.
 - A name with capitals or spaces: names are lower case letters, digits and dashes. Names that start with `bxrig` count as BxRig's own, the rest as community themes (credit them in `assets/themes/NOTICE.md`).
 
