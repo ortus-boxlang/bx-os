@@ -125,9 +125,17 @@ def pump(t):
                 if not d: return
                 buf += d
             except OSError: return
-pump(2.5)
-for k in [b'\r', b'\x1b[B', b'\r', tmp.encode() + b'/mine.json', b'\r', b'\r']:
+def wait_for(text, limit):
+    # wait until the screen shows text (a slow CI runner draws late), at most limit seconds
+    end = time.time() + limit
+    while time.time() < end:
+        pump(0.2)
+        if text.encode() in re.sub(rb'\x1b\[[0-9;?]*[A-Za-z]|\x1b[()][0-9A-B]|\x1b[=>]', b'', buf): return
+pump(1.0)
+wait_for('How do you want to start', 20)
+for n, k in enumerate([b'\r', b'\x1b[B', b'\r', tmp.encode() + b'/mine.json', b'\r', b'\r']):
     os.write(fd, k); pump(0.6)
+    if n == 4: wait_for('Imported 3 answers', 20)
 pump(2.0)
 _, status = os.waitpid(pid, 0)
 txt = re.sub(rb'\x1b\[[0-9;?]*[A-Za-z]|\x1b[()][0-9A-B]|\x1b[=>]', b'', buf).decode('utf8', 'replace')

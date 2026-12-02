@@ -292,6 +292,50 @@ class AiLocal {
 		return variables.out.say( "ok", { active: st.active, models: rows }, arguments.asJson, lines );
 	}
 
+	/**
+	 * The sentence the welcome wizard shows about the models `ai setup` will download.
+	 *
+	 * Pure: it only formats what it is given. The default pick and the embedding model are what a plain `bxrig ai setup` downloads;
+	 * "all three picks" adds the others.
+	 *
+	 * @param picks The rows of recommend(): structs with label, size_mb and default.
+	 * @param embedding The embedding model struct (label, size_mb), as AiCatalog.embedding() returns it.
+	 *
+	 * @return The text, or "" when there are no picks (the page then keeps its own help text).
+	 */
+	string function modelsNoteText( required array picks, required struct embedding ) {
+		if ( !arguments.picks.len() ) return "";
+		var main = arguments.picks[ 1 ];
+		for ( var p in arguments.picks ) if ( p.default ?: false ) main = p;
+		var emb = arguments.embedding.size_mb ?: 0;
+		var embName = arguments.embedding.label ?: "an embedding model";
+		var total = main.size_mb + emb;
+		var allTotal = emb;
+		for ( var q in arguments.picks ) allTotal += q.size_mb;
+		var text = "BxRig will download " & main.label & " (" & mb( main.size_mb ) & ") and " & embName & " (" & mb( emb ) & "): about " & mb( total ) & " in all. This can take several minutes on a slow connection, and the downloads run in the background while you carry on.";
+		if ( arguments.picks.len() > 1 ) text &= " All three picks would be about " & mb( allTotal ) & ".";
+		return text & " Add or change models any time with `bxrig ai discover`.";
+	}
+
+	/**
+	 * Reads this machine's picks and builds the sentence for the welcome wizard.
+	 *
+	 * @return The text from modelsNoteText(), or "" when the hardware check fails or nothing fits.
+	 */
+	string function modelsNote() {
+		try {
+			var hw = hardware().detect( modelsDir() );
+			var me = this;
+			var rows = catalog().recommend( hw.budget_mb ).map( function( p ) {
+					var m = me.catalog().find( p.id );
+					return { id: p.id, label: m.label, size_mb: m.size_mb, default: p.default };
+				} );
+			return modelsNoteText( rows, catalog().embedding() );
+		} catch ( any e ) {
+			return "";
+		}
+	}
+
 	function recommend( all, asJson ) {
 		var hw = hardware().detect( modelsDir() );
 		var picks = catalog().recommend( hw.budget_mb );
