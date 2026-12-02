@@ -43,3 +43,8 @@ Status: shelved. The spike works (the BxRig Status command appears in Vicinae an
 - **Navigation:** the whole BxRig menu as a tree (needs `menu run`); favorites and recents; `vicinae://` deeplinks you can bind to a Hyprland hotkey.
 - **Display:** detail views with each entry's `does` text and glyph; quick actions such as copy command, open docs, show log.
 - Suggested first release: Control, the Menu mirror and Updates.
+
+## Single-key dictation (shelved with the rest)
+- One hotkey does the whole job: press to start recording, press again to stop and paste at the cursor. It replaces Vicinae's open launcher, search "dictate", press the green button flow.
+- How: bind the hotkey to `vicinae dictation toggle`, set Vicinae's `dictationAction` to `paste`, and download the whisper model into `~/.local/share/vicinae/models` (verify the file name first).
+- Optional second engine. BxRig's own Superwhisper dictation (free, offline, works anywhere) stays.
