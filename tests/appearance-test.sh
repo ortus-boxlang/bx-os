@@ -75,11 +75,18 @@ run "$binary" keys render hyprland | grep -q 'theme/look.lua' || fail 'bxrig.lua
 ! has 'hyprctl reload' || fail 'reload without Hyprland'
 run "$binary" appearance windows gaps off --dry-run --json | jq -e '.dry_run and (.data.applied.hyprland | test("would write"))' >/dev/null || fail 'windows dry run'
 
-# ---- layout ----
-hypr "$binary" appearance layout scrolling >/dev/null; lookhas 'layout = "scrolling"' || fail 'layout scrolling'
-: > "$LOG"; run "$binary" appearance layout floating >/dev/null; has 'self layout float' || fail 'layout floating runs `layout float`'
+# ---- layout: floating is a saved default for new windows too, not only a one-time workspace toggle ----
+hypr "$binary" appearance layout scrolling >/dev/null; lookhas 'layout = "scrolling"' && lookhas 'float = false' || fail 'layout scrolling'
+: > "$LOG"; run "$binary" appearance layout floating --dry-run --json | jq -e '.dry_run and .data.value == "floating" and (.data.applied.windows | test("layout float")) and (.data.applied.hyprland | test("would write"))' >/dev/null || fail 'floating dry run explains both changes'
+! has 'self layout float' || fail 'floating dry run floated windows'
+run "$binary" appearance status --json | jq -e '.data.layout == "scrolling"' >/dev/null || fail 'floating dry run changed the saved layout'
+: > "$LOG"; hypr "$binary" appearance layout floating --json | jq -e '.data.value == "floating" and .data.applied.windows == "floated" and .data.applied.hyprland == "reloaded"' >/dev/null || fail 'layout floating output'
+has 'self layout float' && has 'hyprctl reload' || fail 'layout floating floats current windows and reloads the default'
+lookhas 'name = "bxrig-floating"' && lookhas 'float = true' || fail 'floating writes the new-window rule'
+run "$binary" appearance status --json | jq -e '.data.layout == "floating"' >/dev/null || fail 'floating is remembered'
+hypr "$binary" appearance apply >/dev/null; lookhas 'float = true' || fail 'appearance apply keeps the floating default'
 [[ "$(code "$binary" appearance layout masonry)" == 2 ]] || fail 'bad layout'
-hypr "$binary" appearance layout columns >/dev/null; lookhas 'layout = "master"' && lookhas 'master = { orientation = "center", mfact = 0.34 }' || fail 'layout columns is the centred master'
+hypr "$binary" appearance layout columns >/dev/null; lookhas 'layout = "master"' && lookhas 'master = { orientation = "center", mfact = 0.34 }' && lookhas 'float = false' || fail 'layout columns is the centred master and turns off float-by-default'
 hypr "$binary" appearance layout master >/dev/null; lookhas 'layout = "master"' && ! lookhas 'orientation' || fail 'layout master drops the centring'
 hypr "$binary" appearance layout monocle >/dev/null; lookhas 'layout = "monocle"' || fail 'layout monocle'
 # ---- snapping: on by default (in the keys module), `windows snap off` writes it off ----

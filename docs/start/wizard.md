@@ -44,7 +44,9 @@ The **Input** page also asks about your fingerprint reader, but only when one is
 
 `bxrig init` sets up the system: packages, files and tools. It no longer asks about how the desktop looks. Those choices wait until you log in to BxRig for the first time, so you see each change on your real desktop.
 
-At your first login a terminal opens by itself with the welcome wizard. Its pages are Look (theme, dock, bar, clock, weather), Top bar layout, App grid style, Theme, Desktop feel (how windows tile, how many workspaces the bar shows, the touchpad scroll direction and your keyboard layouts), Input extras (night shift, fingerprint, AirPlay, hot corners), then three AI pages: Coding agents (agents, default agent, orchestration, API keys, skills), Local AI and Boxy.
+At your first login a terminal opens by itself with the welcome wizard. Its pages are Look (theme, dock, bar, clock, weather), Top bar layout, App grid style, Theme, Desktop feel (tiling or floating windows, how many workspaces the bar shows, the touchpad scroll direction and your keyboard layouts), Input extras (night shift, fingerprint, AirPlay, hot corners), then three AI pages: Coding agents (agents, default agent, orchestration, API keys, skills), Local AI and Boxy.
+
+On **Desktop feel**, choose **Floating windows** for a macOS-like desktop where new windows overlap and you move and resize them yourself. The choice floats the windows already on the current workspace and stays on for new windows and later logins. You can still tile one window with **Super+T** (**Super+Alt+T** with Mac-style keys), or choose a tiled layout later with `bxrig appearance layout dwindle`.
 
 The Local AI page is one list of tools, and you can tick more than one: llama.cpp (managed by BxRig, ticked by default), Ollama, LM Studio, Jan, KoboldCpp and GPT4All. llama.cpp is the one BxRig sets up and keeps for you (it picks models that fit your hardware); the model picks and tuning questions appear only while it is ticked. The other tools are installed as packages.
 

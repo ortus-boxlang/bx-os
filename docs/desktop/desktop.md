@@ -6,7 +6,7 @@ summary: The BxRig shell, its bar and panels, and the everyday tools around them
 
 # The desktop
 
-BxRig is its own desktop shell: tiling windows, a bar with panels, a dock, a launcher and Mac-style keys, with its own login session called **BxRig**. It is built on Hyprland and Noctalia.
+BxRig is its own desktop shell: tiling or floating windows, a bar with panels, a dock, a launcher and Mac-style keys, with its own login session called **BxRig**. It is built on Hyprland and Noctalia.
 
 ## Try it
 
@@ -32,6 +32,10 @@ flowchart LR
 ## The shell
 
 `bxrig setup hyprland` installs the packages one by one and writes the starter configuration once. `~/.config/hypr/hyprland.lua` is yours. BxRig owns `~/.config/hypr/bxrig.lua`, which it regenerates from the [shortcut table](shortcuts.md); never edit that file by hand. See [Your own config](../customize/your-own-config.md).
+
+### Tiling or floating windows
+
+The welcome wizard offers both window styles. Choose **Floating windows** there, or run `bxrig appearance layout floating`, for overlapping windows that you move and resize yourself. Floating is a persistent default, not a one-time toggle: new windows float on every workspace and after you log in again. **Super+T** (**Super+Alt+T** with Mac-style keys) tiles or floats one window, and `bxrig appearance layout dwindle` brings back automatic tiling as the default. The same choices are in the menu under **Appearance > Windows > Layout**.
 
 ### The bar's panels
 
