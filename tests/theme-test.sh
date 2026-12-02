@@ -37,11 +37,11 @@ grep -q 'noctalia msg theme-mode-set light' "$LOG" && grep -q 'hyprctl reload' "
 # bundled BxRig themes bring a wallpaper from the XDG library; --keep-wallpaper skips it
 mkdir -p "$tmp/home/.local/share/bxrig/wallpapers"; : > "$LOG"
 # every bundled theme has its own wallpaper: fetched from a local copy (checked against its SHA-256) when missing
-BXRIG_WALLPAPER_DIR="$root/assets/wallpapers" run "$binary" theme set bxrig-cyan >/dev/null; grep -q "noctalia msg wallpaper-set $tmp/home/.local/share/bxrig/wallpapers/bxrig-originals/bxrig-cyan.webp" "$LOG" || fail "wallpaper: $(cat "$LOG")"
-cmp "$tmp/home/.local/share/bxrig/wallpapers/bxrig-originals/bxrig-cyan.webp" "$root/assets/wallpapers/bxrig-originals/bxrig-cyan.webp" || fail "the wallpaper copy differs"
+BXRIG_WALLPAPER_DIR="$root/assets/wallpapers" run "$binary" theme set bxrig-cyan >/dev/null; grep -q "noctalia msg wallpaper-set $tmp/home/.local/share/bxrig/wallpapers/bxrig-themes/bxrig-cyan.webp" "$LOG" || fail "wallpaper: $(cat "$LOG")"
+cmp "$tmp/home/.local/share/bxrig/wallpapers/bxrig-themes/bxrig-cyan.webp" "$root/assets/wallpapers/bxrig-themes/bxrig-cyan.webp" || fail "the wallpaper copy differs"
 # a copy that does not match its SHA-256 is never used: no file, no wallpaper change
-mkdir -p "$tmp/bad/bxrig-originals"; echo nope > "$tmp/bad/bxrig-originals/nord.webp"; rm -f "$tmp/home/.local/share/bxrig/wallpapers/bxrig-originals/nord.webp"; : > "$LOG"
-BXRIG_WALLPAPER_DIR="$tmp/bad" BXRIG_BASE_URL=http://127.0.0.1:9 run "$binary" theme set nord >/dev/null; [[ ! -e "$tmp/home/.local/share/bxrig/wallpapers/bxrig-originals/nord.webp" ]] || fail "a bad copy was used"; ! grep -q "wallpaper-set" "$LOG" || fail "wallpaper changed with no good copy"
+mkdir -p "$tmp/bad/bxrig-themes"; echo nope > "$tmp/bad/bxrig-themes/nord.webp"; rm -f "$tmp/home/.local/share/bxrig/wallpapers/bxrig-themes/nord.webp"; : > "$LOG"
+BXRIG_WALLPAPER_DIR="$tmp/bad" BXRIG_BASE_URL=http://127.0.0.1:9 run "$binary" theme set nord >/dev/null; [[ ! -e "$tmp/home/.local/share/bxrig/wallpapers/bxrig-themes/nord.webp" ]] || fail "a bad copy was used"; ! grep -q "wallpaper-set" "$LOG" || fail "wallpaper changed with no good copy"
 : > "$LOG"; run "$binary" theme set bxrig-cyan --keep-wallpaper >/dev/null; ! grep -q wallpaper-set "$LOG" || fail 'keep wallpaper'
 
 # mode: pinned, auto, back to the theme's own

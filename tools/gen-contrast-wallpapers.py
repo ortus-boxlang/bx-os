@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Draws the wallpapers of the three accessible themes: a plain background with one thin accent line, nothing that moves the eye.
 
-    python3 tools/gen-contrast-wallpapers.py      writes assets/wallpapers/bxrig-originals/*.webp
+    python3 tools/gen-contrast-wallpapers.py      writes assets/wallpapers/bxrig-themes/*.webp
 
 Colours come from assets/themes/<name>/colors.toml (background and accent). 3840x2400, WebP quality 92. Then run bootstrap/gen-assets.sh."""
 import os, re
@@ -21,6 +21,6 @@ for name in ('bxrig-contrast-dark', 'bxrig-contrast-light', 'bxrig-colorblind'):
 	d = ImageDraw.Draw(im)
 	# one short accent line, low and centred: a quiet mark, far from where windows and text go
 	d.rounded_rectangle([W // 2 - 240, H - 180, W // 2 + 240, H - 168], radius=6, fill=accent)
-	out = os.path.join(root, 'assets', 'wallpapers', 'bxrig-originals', name + '.webp')
+	out = os.path.join(root, 'assets', 'wallpapers', 'bxrig-themes', name + '.webp')
 	im.save(out, 'WEBP', quality=92, method=6)
 	print('wrote', os.path.relpath(out, root))

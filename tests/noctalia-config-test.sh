@@ -34,7 +34,7 @@ assert m['end'][0] == 'bxrig-capture' and c['widget']['bxrig-capture']['type'] =
 assert c['widget']['bxrig-system']['type'] == 'bxrig/system:bar' and m['end'].index('screenshot') + 1 == m['end'].index('bxrig-system') and m['end'].index('bxrig-system') < m['end'].index('tray')
 assert c['notification']['group_by_app'] is True and c['notification']['border_color'] == 'primary'
 assert c['wallpaper']['directory'] == sys.argv[2] + '/.local/share/bxrig/wallpapers'
-assert c['wallpaper']['default']['path'].endswith('/bxrig-originals/bxrig.webp')
+assert c['wallpaper']['default']['path'].endswith('/bxrig-themes/bxrig.webp')
 PY
 jq -e '.version == 2 and (.dark | has("primary","surface","hover")) and (.light | has("primary")) and (.dark.terminal.normal | length) == 8' "$tmp/cfg/noctalia/palettes/BxRig.json" >/dev/null || fail 'palette is not valid or lacks keys'
 run "$binary" config list | grep -q '^noctalia: clean' || fail 'config list shows noctalia clean'

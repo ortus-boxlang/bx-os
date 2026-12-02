@@ -37,7 +37,7 @@ grep -q '^Name=BxRig$' "$tmp/sessions/bxrig.desktop" && grep -q '^Exec=uwsm star
 grep -q '^systemctl enable --now bluetooth.service' "$LOG" || fail "the Bluetooth service is turned on: $(grep systemctl "$LOG")"
 [[ "$(head -n 1 "$tmp/cfg/hypr/hyprland.lua")" == '-- mine' && "$(grep -c '^require("bxrig")$' "$tmp/cfg/hypr/hyprland.lua")" == 1 ]] || fail 'existing hyprland.lua was overwritten, or the load line was not added once'
 grep -q 'pacman -S --needed --noconfirm hyprland' "$LOG" || fail 'packages installed'
-cmp "$tmp/home/.local/share/bxrig/wallpapers/bxrig-originals/bxrig.webp" "$root/assets/wallpapers/bxrig-originals/bxrig.webp" || fail "wallpaper written"
+cmp "$tmp/home/.local/share/bxrig/wallpapers/bxrig-themes/bxrig.webp" "$root/assets/wallpapers/bxrig-themes/bxrig.webp" || fail "wallpaper written"
 grep -q 'custom_palette = "BxRig"' "$tmp/cfg/noctalia/config.toml" || fail 'noctalia config written'
 [[ -f "$tmp/cfg/noctalia/palettes/BxRig.json" ]] || fail 'palette written'
 [[ -f "$tmp/cfg/hypr/bxrig.lua" && -f "$tmp/cfg/xremap/config.yml" ]] || fail 'shortcut files written'

@@ -14,7 +14,7 @@ run "$binary" assets list --json | jq -e '(.data.assets | length) == 13' >/dev/n
 [[ "$(code "$binary" assets install --yes)" == 0 ]] || fail 'install --yes exits 0'
 [[ -f "$tmp/home/.local/share/bxrig/wallpapers/manifest.json" ]] || fail 'wallpaper manifest was installed'
 [[ "$(find "$tmp/home/.local/share/bxrig/wallpapers" -name '*.webp' | wc -l)" == 98 ]] || fail 'the full wallpaper library was installed'
-cmp "$tmp/home/.local/share/bxrig/wallpapers/bxrig-originals/bxrig-cyan.webp" "$root/assets/wallpapers/bxrig-originals/bxrig-cyan.webp" || fail 'the wallpaper differs from the source image'
+cmp "$tmp/home/.local/share/bxrig/wallpapers/bxrig-themes/bxrig-cyan.webp" "$root/assets/wallpapers/bxrig-themes/bxrig-cyan.webp" || fail 'the wallpaper differs from the source image'
 [[ ! -e "$tmp/home/Pictures/BxRig" ]] || fail 'wallpapers were not duplicated into Pictures'
 for sz in 16 24 32 48 64 128 256; do
 	cmp "$tmp/home/.local/share/icons/hicolor/${sz}x${sz}/apps/bxrig.png" "$root/assets/icons/$sz.png" || fail "icon $sz differs"
@@ -27,8 +27,8 @@ done
 [[ -z "$(find "$tmp/home/.local/share/icons" -name '*plate*' -o -name 'bxrig-menu*' -o -name 'bxrig-grid*')" ]] || fail 'a plate went into the icon theme'
 run "$binary" assets list | grep -q 'plates/bxrig-grid.svg' || fail 'list shows the grid plate'
 # a file the user replaced in the managed library is kept
-echo mine > "$tmp/home/.local/share/bxrig/wallpapers/bxrig-originals/bxrig.webp"
+echo mine > "$tmp/home/.local/share/bxrig/wallpapers/bxrig-themes/bxrig.webp"
 [[ "$(code "$binary" assets install --yes)" == 0 ]] || fail 're-run exits 0'
-[[ "$(cat "$tmp/home/.local/share/bxrig/wallpapers/bxrig-originals/bxrig.webp")" == mine ]] || fail 'a changed wallpaper was overwritten'
+[[ "$(cat "$tmp/home/.local/share/bxrig/wallpapers/bxrig-themes/bxrig.webp")" == mine ]] || fail 'a changed wallpaper was overwritten'
 [[ -z "$(find "$tmp/home" -name '*.b64' -print)" ]] || fail 'temp .b64 left behind'
 echo "assets tests passed"

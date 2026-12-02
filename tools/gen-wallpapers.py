@@ -624,7 +624,7 @@ def main():
 	for name in names:
 		im = build(name)
 		if SCALE == 1:
-			collection = 'bxrig-extras' if name in EXTRA else 'bxrig-originals'
+			collection = 'bxrig' if name in EXTRA else 'bxrig-themes'
 			path = os.path.join(out_dir, collection, name + '.webp')
 			os.makedirs(os.path.dirname(path), exist_ok=True)
 			im.save(path, 'WEBP', quality=92, method=6)

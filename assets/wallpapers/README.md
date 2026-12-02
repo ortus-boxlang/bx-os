@@ -4,8 +4,8 @@
 
 ## Layout
 
-- `bxrig-originals/` contains one default WebP for every bundled theme.
-- `bxrig-extras/` contains additional generated BxRig scenes.
+- `bxrig-themes/` contains one clearly named default WebP for every bundled theme.
+- `bxrig/` contains every other BxRig-owned wallpaper, including signature artwork and generated extras.
 - The other directories are themed BxRig collections.
 - The bootstrap installer copies the manifest and all bundled WebP files to `~/.local/share/bxrig/wallpapers/`.
 
