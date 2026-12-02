@@ -271,6 +271,7 @@ function onOpen(_context)
 	query = ""
 	inputKey += 1
 	errorText = nil
+	loading = true
 	selected = 1
 	render()
 	fetch()

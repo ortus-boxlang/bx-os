@@ -25,6 +25,7 @@ assert c['widget']['bxrig-menu']['type'] == 'custom_button' and c['widget']['bxr
 assert c['widget']['bxrig-minimized']['type'] == 'bxrig/minimized:bar' and c['plugin_settings']['bxrig/minimized']['command'] == sys.argv[2] + '/.local/bin/bxrig'
 assert c['widget']['bxrig-menu']['custom_image'].endswith('/plates/bxrig-menu.svg')
 assert m['capsule'] is False and 'capsule_border' not in m
+assert m['background_opacity'] == 1.0 and c['shell']['panel']['transparency_mode'] == 'solid'
 assert c['dock']['enabled'] is True and c['dock']['launcher_position'] == 'none' and c['dock']['pinned'] == ['bxrig-apps']
 assert c['shell']['setup_wizard_enabled'] is False and c['shell']['launcher']['app_grid'] is True
 assert 'bxrig-agents' in m['end'] and 'bxrig-quick' in m['end'] and 'caffeine' not in m['end']

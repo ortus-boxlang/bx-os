@@ -47,6 +47,51 @@ class Quick {
 	function stateFile() { return variables.env.state( "quick-state.json" ); }
 
 	/**
+	 * Returns the cached result of `quick list`.
+	 *
+	 * @return The JSON cache path, or a path that does not exist when no cache has been written.
+	 */
+	function listCacheFile() { return variables.env.cache( "quick.json" ); }
+
+	/**
+	 * Deletes the cached tile list after a tile or tile state changes.
+	 *
+	 * @return Nothing.
+	 */
+	function invalidateListCache() {
+		try { if ( fileExists( listCacheFile() ) ) fileDelete( listCacheFile() ); } catch ( any e ) {}
+	}
+
+	/**
+	 * Reads the cached `quick list` result until a tile change invalidates it.
+	 *
+	 * @param force True to bypass the cache.
+	 * @return The cached `{ tiles, available, default }` data, or {} when it is missing.
+	 */
+	function readListCache( force ) {
+		if ( arguments.force || !fileExists( listCacheFile() ) ) return {};
+		try {
+			var j = jsonDeserialize( fileRead( listCacheFile() ) );
+			if ( isStruct( j ) && isStruct( j.data ) ) return j.data;
+		} catch ( any e ) {}
+		return {};
+	}
+
+	/**
+	 * Writes a `quick list` result to the persistent cache.
+	 *
+	 * @param data The `{ tiles, available, default }` result to cache.
+	 * @return Nothing.
+	 */
+	function writeListCache( data ) {
+		try {
+			var f = listCacheFile();
+			directoryCreate( getDirectoryFromPath( f ), true, true );
+			fileWrite( f, serializeJSON( { epoch: new bxrig.util.Clock().nowEpoch(), data: arguments.data } ) & chr( 10 ) );
+		} catch ( any e ) {}
+	}
+
+	/**
 	 * The catalog of built-in tiles (packed with BxRig).
 	 *
 	 * @return The parsed catalog: { default, tiles }.
@@ -272,11 +317,20 @@ class Quick {
 	 *
 	 * @param asJson Whether to answer as JSON.
 	 * @param only A tile id to read alone ("" for all of them).
+	 * @param force True to bypass the persistent cache.
 	 *
 	 * @return The exit code.
 	 */
-	function list( asJson, only = "" ) {
+	function list( asJson, only = "", force = false ) {
 		var o = variables.out.sub( "quick list" );
+		var cached = !len( arguments.only ) ? readListCache( arguments.force ) : {};
+		if ( !structIsEmpty( cached ) ) {
+			var cachedLines = [];
+			var cachedText = new bxrig.util.Text();
+			for ( var cs in cached.tiles ) cachedLines.append( "  " & cachedText.pad( cs.id, 16 ) & " " & cachedText.pad( cs.label, 18 ) & " " & ( cs.kind == "action" ? "button" : ( cs.on ? "on" : "off" ) ) & ( len( cs.line ) && cs.kind != "action" ? "  (" & cs.line & ")" : "" ) );
+			if ( cached.available.len() ) cachedLines.append( "Not shown: " & cached.available.map( function( m ) { return m.id; } ).toList( ", " ) );
+			return o.say( "ok", cached, arguments.asJson, cachedLines );
+		}
 		var ids = shownIds();
 		var shown = [];
 		var more = [];
@@ -293,7 +347,9 @@ class Quick {
 		var tx = new bxrig.util.Text();
 		for ( var s in shown ) lines.append( "  " & tx.pad( s.id, 16 ) & " " & tx.pad( s.label, 18 ) & " " & ( s.kind == "action" ? "button" : ( s.on ? "on" : "off" ) ) & ( len( s.line ) && s.kind != "action" ? "  (" & s.line & ")" : "" ) );
 		if ( more.len() ) { lines.append( "Not shown: " & more.map( function( m ) { return m.id; } ).toList( ", " ) ); }
-		return o.say( "ok", { tiles: shown, available: more, default: catalog().default }, arguments.asJson, lines );
+		var data = { tiles: shown, available: more, default: catalog().default };
+		if ( !len( arguments.only ) ) writeListCache( data );
+		return o.say( "ok", data, arguments.asJson, lines );
 	}
 
 	/**
@@ -323,6 +379,7 @@ class Quick {
 		if ( arguments.dry ) return o.say( "ok", { id: t.id, commands: [ cmd.toList( " " ) ] }, arguments.asJson, [ "Dry run: " & title, "  " & cmd.toList( " " ), "Nothing was changed." ], true );
 		var r = variables.proc.exec( cmd, 60 );
 		if ( r.exitCode != 0 ) return o.say( "failed", { error: trim( r.output ), step: cmd.toList( " " ) }, arguments.asJson, [ "error: " & cmd.toList( " " ) & ": " & trim( r.output ) ] );
+		invalidateListCache();
 		if ( structKeyExists( t, "remember" ) && t.remember == true ) {
 			var mem = remembered();
 			mem[ t.id ] = !now.on;
@@ -380,6 +437,7 @@ class Quick {
 		var s = saved();
 		s.tiles = want;
 		if ( save( s ) != 0 ) return o.failed( "could not save " & file(), arguments.asJson );
+		invalidateListCache();
 		return o.say( "ok", { tiles: want }, arguments.asJson, [ "Shown: " & ( want.len() ? want.toList( ", " ) : "(none)" ) ] );
 	}
 
@@ -424,6 +482,7 @@ class Quick {
 		if ( !arrayFind( ids, i ) ) ids.append( i );
 		s.tiles = ids;
 		if ( save( s ) != 0 ) return o.failed( "could not save " & file(), arguments.asJson );
+		invalidateListCache();
 		return o.say( "ok", { tile: tile }, arguments.asJson, [ "Added " & label & " (" & i & "). It shows at the end of the tiles." ] );
 	}
 
@@ -448,6 +507,7 @@ class Quick {
 		s.custom = keep;
 		if ( isArray( s.tiles ) ) { var ids = []; for ( var x in s.tiles ) if ( compare( x, arguments.id ) != 0 ) ids.append( x ); s.tiles = ids; }
 		if ( save( s ) != 0 ) return o.failed( "could not save " & file(), arguments.asJson );
+		invalidateListCache();
 		return o.say( "ok", { removed: arguments.id }, arguments.asJson, [ "Removed " & arguments.id ] );
 	}
 
@@ -467,6 +527,7 @@ class Quick {
 		var s = saved();
 		s.tiles = "";
 		if ( save( s ) != 0 ) return o.failed( "could not save " & file(), arguments.asJson );
+		invalidateListCache();
 		return o.say( "ok", data, arguments.asJson, [ "The default tiles are back." ] );
 	}
 
@@ -484,9 +545,10 @@ class Quick {
 		var verb = w.len() ? w[ 1 ] : "list";
 		var rest = [];
 		for ( var i = 2; i <= w.len(); i++ ) rest.append( w[ i ] );
-		var yes = structKeyExists( arguments.options, "yes" );
-		var dry = structKeyExists( arguments.options, "dry-run" );
-		if ( compare( verb, "list" ) == 0 && rest.len() <= 1 ) return list( arguments.asJson, rest.len() ? rest[ 1 ] : "" );
+	var yes = structKeyExists( arguments.options, "yes" );
+	var dry = structKeyExists( arguments.options, "dry-run" );
+		var force = structKeyExists( arguments.options, "force" );
+		if ( compare( verb, "list" ) == 0 && rest.len() <= 1 ) return list( arguments.asJson, rest.len() ? rest[ 1 ] : "", force );
 		if ( compare( verb, "toggle" ) == 0 && rest.len() == 1 ) return toggle( rest[ 1 ], dry, arguments.asJson );
 		if ( compare( verb, "tiles" ) == 0 && rest.len() <= 1 ) return tiles( rest.len() ? listToArray( rest[ 1 ], "," ) : [], yes, dry, arguments.asJson );
 		if ( compare( verb, "reset" ) == 0 && !rest.len() ) return reset( yes, dry, arguments.asJson );

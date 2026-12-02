@@ -25,6 +25,7 @@ local loadError = nil
 local selected = nil -- the selected screen's name
 local arrangeRef = nil -- the screen the buttons place the selected one next to (with more than two screens)
 local brightness = nil -- percent of the laptop panel, nil when there is none
+local scaleDraft = nil -- the scale while the Looks like slider is being dragged
 local cast = nil -- the answer of `cast list`
 local castError = nil
 local busy = nil -- text of what is running
@@ -43,6 +44,7 @@ local function fetch()
 		else
 			loadError = nil
 			D = data
+			scaleDraft = nil
 			local found = false
 			for _, m in ipairs(D.monitors or {}) do
 				if str(m.name) == selected then
@@ -92,6 +94,15 @@ local function selectedMonitor()
 		end
 	end
 	return nil
+end
+
+local function externalScreenOn()
+	for _, screen in ipairs(monitors()) do
+		if screen.internal ~= true and screen.disabled ~= true then
+			return true
+		end
+	end
+	return false
 end
 
 -- the layout the screens are in now: laptop | extend | mirror | external
@@ -249,6 +260,9 @@ end
 local function layoutRow()
 	local cur = currentLayout()
 	local many = #monitors() > 1
+	if not many then
+		return nil
+	end
 	local function mode(id, glyph, text, enabled)
 		local on = cur == id
 		return ui.column({
@@ -462,7 +476,7 @@ local function detail()
 	if m.disabled == true then
 		table.insert(kids, ui.label({ text = "This screen is turned off.", fontSize = 12, color = "on_surface_variant" }))
 	else
-		-- Looks like: the scale stops that leave room (the screen's logical width at least 800)
+		-- Looks like: the scale range leaves room (the screen's logical width stays at least 800).
 		local stops = {}
 		for _, s in ipairs(SCALES) do
 			if m.width / s >= 800 then
@@ -478,19 +492,35 @@ local function detail()
 				cur = i
 			end
 		end
-		local lw = math.floor(m.width / stops[cur] + 0.5)
-		local lh = math.floor(m.height / stops[cur] + 0.5)
+		local minScale = stops[1]
+		local maxScale = stops[#stops]
+		local actualScale = scaleDraft or tonumber(m.scale) or stops[cur]
+		actualScale = math.max(minScale, math.min(maxScale, actualScale))
+		local lw = math.floor(m.width / actualScale + 0.5)
+		local lh = math.floor(m.height / actualScale + 0.5)
 		table.insert(kids, section("Looks like", "aspect-ratio"))
 		table.insert(kids, ui.column({ gap = 6, padding = 12, radius = 16, fill = "on_surface/0.07" }, {
 			ui.row({ gap = 8 }, {
 				ui.label({ text = "Larger text", fontSize = 10, color = "on_surface_variant", flexGrow = 1 }),
 				ui.label({ text = "More space", fontSize = 10, color = "on_surface_variant" }),
 			}),
-			cells("scale", #stops, #stops - cur + 1, function(i)
-				local pick = stops[#stops - i + 1]
-				act("Scale " .. pick, { "scale", name, tostring(pick) }, true)
-			end, busy == nil),
-			ui.label({ text = resText(lw, lh) .. "  ·  scale " .. tostring(math.floor(stops[cur] * 100 + 0.5)) .. "%", fontSize = 12, textAlign = "center" }),
+			ui.slider({
+				min = minScale,
+				max = maxScale,
+				step = 0.05,
+				value = minScale + maxScale - actualScale,
+				enabled = busy == nil,
+				onChange = function(value)
+					local sliderValue = tonumber(value) or minScale
+					scaleDraft = math.floor((minScale + maxScale - sliderValue) * 20 + 0.5) / 20
+					render()
+				end,
+				onDragEnd = function()
+					local pick = scaleDraft or actualScale
+					act("Scale " .. tostring(pick), { "scale", name, tostring(pick) }, true)
+				end,
+			}),
+			ui.label({ text = resText(lw, lh) .. "  ·  scale " .. tostring(math.floor(actualScale * 100 + 0.5)) .. "%", fontSize = 12, textAlign = "center" }),
 		}))
 		-- resolution and refresh rate from the modes the screen offers
 		local resolutions, rates, seen = {}, {}, {}
@@ -543,9 +573,20 @@ local function detail()
 			table.insert(kids, ui.row({ gap = 10, align = "center", padding = 10, radius = 14, fill = "on_surface/0.07" }, {
 				ui.glyph({ name = "sun", size = 16, color = "on_surface_variant" }),
 				ui.column({ flexGrow = 1 }, {
-					cells("bright", 10, math.floor(brightness / 10 + 0.5), function(i)
-						act("Brightness", { "brightness", "set", tostring(i * 10) }, false)
-					end, busy == nil),
+					ui.slider({
+						min = 0,
+						max = 100,
+						step = 1,
+						value = brightness,
+						enabled = busy == nil,
+						onChange = function(value)
+							brightness = math.max(0, math.min(100, math.floor((tonumber(value) or brightness) + 0.5)))
+							render()
+						end,
+						onDragEnd = function()
+							act("Brightness", { "brightness", "set", tostring(brightness) }, false)
+						end,
+					}),
 				}),
 				ui.label({ text = tostring(brightness) .. "%", fontSize = 11, color = "on_surface_variant" }),
 			}))
@@ -556,7 +597,7 @@ local function detail()
 				ui.label({ text = "Laptop panel", fontSize = 12, fontWeight = "semibold" }),
 				ui.label({ text = "Turn the built in screen off (an external screen must stay on)", fontSize = 10, color = "on_surface_variant", maxLines = 2 }),
 			}),
-			ui.toggle({ checked = m.disabled ~= true, enabled = busy == nil, onChange = function(v)
+			ui.toggle({ checked = m.disabled ~= true, enabled = busy == nil and (m.disabled == true or externalScreenOn()), tooltip = m.disabled == true or externalScreenOn() and "Turn off the laptop panel" or "Connect an external display before turning off the laptop panel", onChange = function(v)
 				act("Laptop panel", { "laptop", v == "true" and "on" or "off" }, true)
 			end }),
 		}))
@@ -593,7 +634,10 @@ local function screensPage()
 	if k ~= nil then
 		table.insert(kids, k)
 	end
-	table.insert(kids, layoutRow())
+	local layouts = layoutRow()
+	if layouts ~= nil then
+		table.insert(kids, layouts)
+	end
 	table.insert(kids, body)
 	return kids
 end

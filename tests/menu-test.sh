@@ -8,6 +8,7 @@ export FAKE="$tmp/fake"
 printf '#!/usr/bin/env bash\ncat > /dev/null\nn=$(( $(cat "$FAKE/n" 2>/dev/null || echo 0) + 1 )); echo $n > "$FAKE/n"\nsed -n "${n}p" "$FAKE/answers"\n' > "$tmp/bin/rofi"
 printf '#!/usr/bin/env bash\necho "terminal $*" >> "$FAKE/terminal.log"\n' > "$tmp/bin/ghostty"
 printf '#!/usr/bin/env bash\necho "xdg-open $*" >> "$FAKE/open.log"\n' > "$tmp/bin/xdg-open"
+printf '#!/usr/bin/env bash\necho "noctalia $*" >> "$FAKE/noctalia.log"\n' > "$tmp/bin/noctalia"
 # the fake bxrig: logs what it is asked, and answers the two listing commands the menu itself runs
 cat > "$tmp/self" <<'FAKE'
 #!/usr/bin/env bash
@@ -15,11 +16,11 @@ echo "bxrig $*" >> "$FAKE/spawn.log"
 if [[ "$1 $2" == "pkg installed" ]]; then echo '{"data":{"packages":[{"name":"htop","version":"3.4"},{"name":"nano","version":"8.0"}]}}'; fi
 if [[ "$1 $2" == "pkg search" ]]; then echo '{"data":{"results":[{"name":"ripgrep","version":"15","repo":"extra","source":"repo","installed":false,"description":"fast grep"},{"name":"fzf","version":"0.5","repo":"extra","source":"repo","installed":true,"description":"fuzzy"}]}}'; fi
 FAKE
-chmod +x "$tmp/bin/rofi" "$tmp/bin/ghostty" "$tmp/bin/xdg-open" "$tmp/self"
+chmod +x "$tmp/bin/rofi" "$tmp/bin/ghostty" "$tmp/bin/xdg-open" "$tmp/bin/noctalia" "$tmp/self"
 run() { env HOME="$tmp/home" BXRIG_CONFIG_HOME="$tmp/cfg" BXRIG_STATE_HOME="$tmp/state" BXRIG_SELF="$tmp/self" FAKE="$FAKE" PATH="$tmp/bin:$PATH" "$@"; }
 wait_for() { for _ in $(seq 1 30); do [[ -s "$1" ]] && return 0; sleep 0.2; done; return 1; }
 # play ANSWER...: one answer per line, fresh logs, then the menu
-play() { rm -f "$FAKE/n" "$FAKE/spawn.log" "$FAKE/terminal.log" "$FAKE/open.log"; : > "$FAKE/answers"; for a in "$@"; do printf '%s\n' "$a" >> "$FAKE/answers"; done; run "$binary" menu >/dev/null; }
+play() { rm -f "$FAKE/n" "$FAKE/spawn.log" "$FAKE/terminal.log" "$FAKE/open.log" "$FAKE/noctalia.log"; : > "$FAKE/answers"; for a in "$@"; do printf '%s\n' "$a" >> "$FAKE/answers"; done; run "$binary" menu >/dev/null; }
 # the position of a path ("Appearance > Next theme") in the flat search list
 flatidx() { run "$binary" menu items --json | jq -r --arg p "$1" 'def f($pre): if .kind == "sub" then (.label as $l | .children[] | f($pre + $l + " > ")) else $pre + .label end; [.data.menu[] | f("")] | index($p)'; }
 
@@ -35,7 +36,7 @@ run "$binary" menu items | grep -q '    Development   (lists the Development app
 run "$binary" menu search 'next theme' | grep -q 'Appearance > Next theme   (opens: bxrig theme next)' || fail 'menu search finds an entry and its command'
 run "$binary" menu search zzzznothing | grep -q 'No menu entry matches' || fail 'menu search without a match'
 run "$binary" menu search lock --json | jq -e '.data.results | map(.path) | index("System > Lock") != null' >/dev/null || fail 'menu search json'
-for q in 'Setup > Time > Set the time zone' 'Setup > DNS > Cloudflare' 'Setup > Kernel > Installed and available' 'Setup > Security > Passwordless sudo > Turn on' 'Setup > Power > Profile > Balanced' 'Setup > Display > Monitors' 'Trigger > Toggle > Stay awake' 'Agent > Open an agent' 'Appearance > Bar > Position > Top' 'Setup > Backup > BxTimeMachine: every backup on one timeline' 'Setup > NAS > Find NAS boxes on the network' 'Setup > Backup > My files > Schedule > Every day'; do
+for q in 'Setup > Time > Set the time zone' 'Setup > DNS > Cloudflare' 'Setup > Kernel > Installed and available' 'Setup > Security > Passwordless sudo > Turn on' 'Setup > Power > Profile > Balanced' 'Setup > Display > Displays' 'Trigger > Toggle > Stay awake' 'Agent > Open an agent' 'Appearance > Bar > Position > Top' 'Setup > Backup > BxTimeMachine: every backup on one timeline' 'Setup > NAS > Find NAS boxes on the network' 'Setup > Backup > My files > Schedule > Every day'; do
 	run "$binary" menu search "${q##* > }" --json | jq -e --arg p "$q" '.data.results | map(.path) | index($p) != null' >/dev/null || fail "the menu has no entry: $q"
 done
 # every spawn and run entry names a real command (the first word must be a known route)
@@ -69,9 +70,8 @@ i="$(flatidx 'Appearance > Next theme')"; [[ "$i" =~ ^[0-9]+$ ]] || fail 'flatid
 play 0 "$i" "$EXIT"; wait_for "$FAKE/spawn.log"; grep -q 'bxrig theme next' "$FAKE/spawn.log" || fail "search runs the chosen entry: $(cat "$FAKE/spawn.log" 2>/dev/null)"
 j="$(flatidx 'Learn > BxRig docs')"; play 0 "$j" "$EXIT"; wait_for "$FAKE/open.log"; grep -q 'xdg-open https://bxrig.boxlang.io/' "$FAKE/open.log" || fail 'an open entry runs xdg-open'
 
-# ---- pick: Appearance (4) -> Theme (0) -> the first theme in the list (0) ----
-play 5 0 0 7 "$EXIT"; wait_for "$FAKE/spawn.log"; grep -q '^bxrig theme set bxrig$' "$FAKE/spawn.log" || fail "theme picker: $(cat "$FAKE/spawn.log" 2>/dev/null)"
-play 5 0 '' 7 "$EXIT"; sleep 0.3; ! grep -q 'theme set' "$FAKE/spawn.log" 2>/dev/null || fail 'cancelling the picker ran something'
+# ---- Appearance (4) -> Theme (0) opens the Noctalia theme viewer ----
+play 5 0 "$EXIT"; wait_for "$FAKE/noctalia.log"; grep -q '^noctalia msg panel-toggle bxrig/quick:themes$' "$FAKE/noctalia.log" || fail "theme viewer: $(cat "$FAKE/noctalia.log" 2>/dev/null)"
 
 # ---- confirm: System (12) -> Reboot (3): Cancel (0) runs nothing, Yes (1) runs it ----
 play "$SYSTEM" 3 0 5 "$EXIT"; sleep 0.3; ! grep -q 'system reboot' "$FAKE/spawn.log" 2>/dev/null || fail 'Cancel at the confirmation rebooted'
