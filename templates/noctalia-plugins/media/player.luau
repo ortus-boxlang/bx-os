@@ -4,7 +4,7 @@
 --
 -- Data: `bxrig media status --json` every 2 s (and right after an action); between answers the position counts on its own, so the seek bar
 -- moves every second. Actions: `bxrig media play-pause|next|previous|seek N|volume N|mute`. Cover art is the file the CLI cached.
--- The seek and volume bars are thin bars made of touching clickable cells (a click picks the spot), so they work with a mouse and need no drag.
+-- The seek and volume controls are smooth sliders with drag-end media commands.
 
 local bxrig = require("./bxrig.luau")
 local kit = require("./kit.luau")
@@ -14,8 +14,6 @@ local str = kit.str
 local M = {}
 
 local POLL_TICKS = 2
-local SEEK_SEGMENTS = 48
-local VOLUME_SEGMENTS = 24
 
 local NONE = { player = "", state = "none", title = "", artist = "", album = "", art = "", icon = "", position = 0, length = 0, volume = 0, muted = false, volumeTarget = "player" }
 
@@ -44,29 +42,6 @@ local function circle(key, glyph, size, kind, onClick)
 	}, {
 		ui.glyph({ name = glyph, size = math.floor(size * 0.5), color = color }),
 	})
-end
-
--- A thin continuous bar of `count` touching cells, the first `filled` lit; a click on cell i calls onPick(i). The cells touch, so a click
--- anywhere on the bar picks a spot (a gap between clickable cells would swallow clicks); the two ends are rounded.
-local function bar(prefix, count, filled, onPick, enabled)
-	local kids = {}
-	for i = 1, count do
-		local round = (i == 1 or i == count) and 4 or 0
-		table.insert(
-			kids,
-			ui.column({
-				key = prefix .. i,
-				flexGrow = 1,
-				height = 8,
-				radius = round,
-				fill = i <= filled and "primary" or "on_surface/0.14",
-				onClick = enabled and function()
-					onPick(i)
-				end or nil,
-			}, {})
-		)
-	end
-	return ui.row({ height = 8, align = "center", flexGrow = 1 }, kids)
 end
 
 -- The source of the sound: the app's icon (or a glyph that stands for it) and its name, quiet, for the top left.
@@ -163,20 +138,20 @@ function M.make(mode)
 		act(args("play-pause"))
 	end
 
-	local function seekTo(i)
+	local function seekTo(seconds)
 		local d = P.state.d
 		if d.length <= 0 then
 			return
 		end
-		local to = math.floor(d.length * i / SEEK_SEGMENTS)
+		local to = math.max(0, math.min(d.length, math.floor(tonumber(seconds) or 0)))
 		d.position = to
 		P.state.since = noctalia.nowMs()
 		P:render()
 		act(args("seek", tostring(to)))
 	end
 
-	local function setVolume(i)
-		local pct = math.floor(100 * i / VOLUME_SEGMENTS)
+	local function setVolume(value)
+		local pct = math.max(0, math.min(100, math.floor(tonumber(value) or 0)))
 		P.state.d.volume = pct
 		P.state.d.muted = false
 		P:render()
@@ -190,11 +165,13 @@ function M.make(mode)
 	end
 
 	local function expand()
+		noctalia.state.set("media.size", "big")
 		panel.close()
 		noctalia.runAsync({ "sh", "-c", "sleep 0.3; exec noctalia msg panel-open bxrig/media:panel" })
 	end
 
 	local function shrink()
+		noctalia.state.set("media.size", "mini")
 		noctalia.runAsync({ "noctalia", "msg", "panel-open", "bxrig/media:mini" })
 		panel.close()
 	end
@@ -226,12 +203,16 @@ function M.make(mode)
 		})
 	end
 
-	local function volumeRow(d, barWidth)
-		local filled = math.floor(d.muted and 0 or (d.volume * VOLUME_SEGMENTS / 100 + 0.5))
+	local function volumeRow(d)
 		local level = d.muted and "volume-3" or (d.volume < 34 and "volume-2" or "volume")
-		return ui.row({ gap = 8, align = "center" }, {
+		return ui.row({ gap = 8, align = "center", flexGrow = 1 }, {
 			circle("mute", level, 32, d.muted and "soft" or "ghost", mute),
-			ui.row({ width = barWidth, align = "center" }, { bar("vol", VOLUME_SEGMENTS, filled, setVolume, true) }),
+			ui.slider({ flexGrow = 1, min = 0, max = 100, step = 1, value = d.muted and 0 or d.volume, onChange = function(value)
+				setVolume(value)
+				P:render()
+			end, onDragEnd = function()
+				act(args("volume", tostring(d.volume)))
+			end }),
 			ui.row({ width = 36, justify = "end" }, {
 				ui.label({ text = (d.muted and "0" or str(d.volume)) .. "%", fontSize = 11, color = "on_surface_variant" }),
 			}),
@@ -320,9 +301,12 @@ function M.make(mode)
 			})
 		end
 		local pos = position(s)
-		local filled = d.length > 0 and math.floor(pos * SEEK_SEGMENTS / d.length + 0.5) or 0
 		local source = sourceName(d.player)
-		local seek = bar("seek", SEEK_SEGMENTS, filled, seekTo, d.length > 0)
+		local seek = ui.slider({ min = 0, max = math.max(1, d.length), step = 1, value = pos, enabled = d.length > 0, onChange = function(value)
+			seekTo(value)
+		end, onDragEnd = function()
+			act(args("seek", tostring(P.state.d.position)))
+		end })
 		if big then
 			local body = {
 				header(d),
@@ -331,7 +315,7 @@ function M.make(mode)
 				seek,
 				times(pos, d),
 				ui.row({ align = "center", justify = "center" }, { controls(d) }),
-				volumeRow(d, 300),
+				volumeRow(d),
 			}
 			local pl = playersRow(s)
 			if pl ~= nil then
@@ -351,7 +335,7 @@ function M.make(mode)
 			}),
 			seek,
 			times(pos, d),
-			volumeRow(d, 220),
+			volumeRow(d),
 		})
 	end
 

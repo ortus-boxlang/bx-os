@@ -10,7 +10,7 @@
 --   bar       whether the battery percentage is shown next to the battery icon on the bar (`appearance battery-percent on|off`)
 -- The lid and charge limit commands write root files through sudo, which cannot ask for a password here, so they run in a terminal window
 -- (the password is asked there) and the panel looks again every 3 s for a minute. Everything else runs directly.
--- "Open Power page" opens the control center Power tab (`noctalia msg panel-toggle control-center power`).
+-- Power is the authoritative BxRig panel; the duplicate Noctalia Control Center Power tab is hidden.
 -- Colors are palette roles only, so the panel follows the active theme.
 
 local bxrig = require("./bxrig.luau")
@@ -43,7 +43,11 @@ local busy = nil -- label of the command that is running
 local status = nil -- { text, ok } of the last action
 local confirm = nil -- "suspend" or "hibernate" while the panel asks first
 local limitDraft = nil -- the slider value while it is dragged
+local startDraft = nil -- charge-start threshold while it is dragged
 local closeButton = true
+local tab = "overview"
+local history = {}
+local automation = nil
 
 local render
 
@@ -115,6 +119,24 @@ local function fetch()
 	end)
 end
 
+local function fetchHistory()
+	bxrig.json({ "power", "history", "sample", "--json" }, function(result, err)
+		if err == nil and result ~= nil then
+			history = type(result.samples) == "table" and result.samples or {}
+		end
+		render()
+	end)
+end
+
+local function fetchAutomation()
+	bxrig.json({ "power", "automation", "status", "--json" }, function(result, err)
+		if err == nil then
+			automation = result
+		end
+		render()
+	end)
+end
+
 local function fetchBatteryPercent()
 	bxrig.json({ "appearance", "battery-percent", "status", "--json" }, function(result, err)
 		if err == nil and result ~= nil then
@@ -155,6 +177,8 @@ local function apply(label, args, onOk)
 		end
 		render()
 		fetch()
+		fetchHistory()
+		fetchAutomation()
 	end, 60000)
 end
 
@@ -387,7 +411,7 @@ end
 local function limitSection(b)
 	local limit = limitDraft or tonumber(b.charge_limit) or 100
 	local label = limit >= 100 and "No limit (charge to 100%)" or string.format("Stop charging at %d%%", limit)
-	return section("Charge limit", {
+	local kids = {
 		ui.label({ text = label, fontSize = 13, fontWeight = "semibold" }),
 		ui.slider({
 			min = 40,
@@ -409,7 +433,108 @@ local function limitSection(b)
 			end,
 		}),
 		ui.label({ text = "Keeps the battery healthier. Applying it asks for your password in a terminal.", fontSize = 11, color = "on_surface_variant", maxLines = 3 }),
-	})
+	}
+	if (tonumber(b.charge_start) or -1) >= 0 then
+		table.insert(kids, ui.label({ text = "Start charging at " .. b.charge_start .. "%", fontSize = 13, fontWeight = "semibold" }))
+		table.insert(kids, ui.slider({ min = 40, max = 100, step = 5, value = tonumber(b.charge_start), enabled = busy == nil, onChange = function(v)
+			startDraft = math.floor((tonumber(v) or b.charge_start) + 0.5)
+		end, onDragEnd = function()
+			inTerminal("Charge start", { "power", "charge-start", startDraft or b.charge_start, "--yes" })
+		end }))
+	end
+	return section("Charge limits", kids)
+end
+
+local function detailsPage()
+	local items = {}
+	local ac = data ~= nil and data.ac or {}
+	local acKids = { ui.label({ text = data ~= nil and (data.on_ac and "AC connected" or "Running on battery") or "Unknown", fontSize = 13, fontWeight = "semibold" }) }
+	if #ac == 0 then
+		table.insert(acKids, ui.label({ text = "No online charger reported", fontSize = 11, color = "on_surface_variant" }))
+	else
+		for _, source in ipairs(ac) do
+			table.insert(acKids, ui.row({ gap = 8 }, {
+				ui.glyph({ name = "plug-connected", size = 16, color = source.online and "primary" or "on_surface_variant" }),
+				ui.label({ text = str(source.name) .. "  ·  " .. str(source.type), fontSize = 12, flexGrow = 1 }),
+				ui.label({ text = (tonumber(source.watts) or -1) >= 0 and string.format("%.1f W", source.watts) or "power unavailable", fontSize = 11, color = "on_surface_variant" }),
+			}))
+		end
+	end
+	table.insert(items, section("AC status", acKids))
+	local bats = data ~= nil and data.battery or {}
+	local health = {}
+	for _, b in ipairs(bats) do
+		table.insert(health, ui.column({ gap = 3, padding = 10, radius = 10, fill = "surface_container" }, {
+			ui.row({ gap = 8 }, {
+				ui.glyph({ name = "battery", size = 18, color = "primary" }),
+				ui.label({ text = str(b.name), fontSize = 13, fontWeight = "semibold", flexGrow = 1 }),
+				ui.label({ text = (tonumber(b.health_percent) or -1) >= 0 and (b.health_percent .. "% health") or "health unavailable", fontSize = 11, color = "on_surface_variant" }),
+			}),
+			ui.label({ text = "Cycles: " .. ((tonumber(b.cycles) or -1) >= 0 and b.cycles or "unknown") .. "  ·  Charge limit: " .. ((tonumber(b.charge_limit) or -1) >= 0 and (b.charge_limit .. "%") or "unsupported"), fontSize = 11, color = "on_surface_variant" }),
+			ui.label({ text = (tonumber(b.charge_start) or -1) >= 0 and ("Start threshold: " .. b.charge_start .. "%") or "Start threshold: unsupported by this battery", fontSize = 11, color = "on_surface_variant" }),
+		}))
+	end
+	if #health == 0 then table.insert(health, ui.label({ text = "No battery health data available.", fontSize = 12, color = "on_surface_variant" })) end
+	table.insert(items, section("Battery health", health))
+	return items
+end
+
+local function historyPage()
+	local samples = history or {}
+	local recent = {}
+	for i = math.max(1, #samples - 23), #samples do table.insert(recent, samples[i]) end
+	local maxWatts = 1
+	for _, s in ipairs(recent) do maxWatts = math.max(maxWatts, tonumber(s.watts) or 0) end
+	local graph = {}
+	for _, s in ipairs(recent) do
+		table.insert(graph, ui.row({ align = "center", gap = 8 }, {
+			ui.label({ text = string.format("%3d%%", tonumber(s.percent) or 0), fontSize = 10, width = 42, color = "on_surface_variant" }),
+			ui.progress({ progress = math.max(0, math.min(1, (tonumber(s.watts) or 0) / maxWatts)), flexGrow = 1, height = 7, radius = 3, fill = s.on_ac and "secondary" or "primary", track = "on_surface/0.12" }),
+			ui.label({ text = (tonumber(s.watts) or -1) >= 0 and string.format("%.1fW", s.watts) or "–", fontSize = 10, width = 45, color = "on_surface_variant" }),
+		}))
+	end
+	if #graph == 0 then table.insert(graph, ui.label({ text = "History starts collecting while this panel or automation is active.", fontSize = 12, color = "on_surface_variant", maxLines = 3 })) end
+	return {
+		section("Power usage history", {
+			ui.label({ text = "Recent samples · blue = battery, cyan = AC", fontSize = 11, color = "on_surface_variant" }),
+			ui.column({ gap = 4, padding = 10, radius = 10, fill = "surface_container" }, graph),
+			ui.row({ gap = 6 }, {
+				ui.button({ text = "Export CSV", glyph = "file-type-csv", variant = "outline", flexGrow = 1, onClick = function()
+					bxrig.run({ "power", "history", "export", "csv" }, function() end, 30000)
+				end }),
+				ui.button({ text = "Export JSON", glyph = "file-code", variant = "outline", flexGrow = 1, onClick = function()
+					bxrig.run({ "power", "history", "export", "json" }, function() end, 30000)
+				end }),
+			}),
+			ui.button({ text = "Clear history", glyph = "trash", variant = "ghost", onClick = function()
+				bxrig.run({ "power", "history", "clear", "--yes" }, function() history = {}; render() end, 30000)
+			end }),
+		}),
+	}
+end
+
+local function automationPage()
+	local a = automation or { enabled = false, low_percent = 30, critical_percent = 10, profile = "saver", critical_action = "notify" }
+	local function setAutomation(key, value)
+		bxrig.run({ "power", "automation", "set", key, tostring(value), "--yes" }, function() fetchAutomation() end, 30000)
+	end
+	return {
+		section("Low-battery automation", {
+			ui.row({ align = "center", gap = 10 }, {
+				ui.column({ flexGrow = 1, gap = 2 }, {
+					ui.label({ text = "Automatic battery protection", fontSize = 13, fontWeight = "semibold" }),
+					ui.label({ text = "Apply a profile and critical action while on battery", fontSize = 11, color = "on_surface_variant", maxLines = 2 }),
+				}),
+				ui.toggle({ checked = a.enabled == true, onChange = function(v) bxrig.run({ "power", "automation", v and "on" or "off", "--yes" }, function() fetchAutomation() end, 30000) end }),
+			}),
+			ui.label({ text = "Saver below " .. a.low_percent .. "%", fontSize = 12 }),
+			ui.slider({ min = 5, max = 80, step = 5, value = tonumber(a.low_percent) or 30, enabled = a.enabled == true, onChange = function(v) setAutomation("low_percent", math.floor(tonumber(v) or 30)) end }),
+			ui.label({ text = "Critical action below " .. a.critical_percent .. "%", fontSize = 12 }),
+			ui.slider({ min = 5, max = 40, step = 5, value = tonumber(a.critical_percent) or 10, enabled = a.enabled == true, onChange = function(v) setAutomation("critical_percent", math.floor(tonumber(v) or 10)) end }),
+			picker("automation-profile", PROFILES, a.profile, function(opt) setAutomation("profile", opt.id) end, 3),
+			picker("automation-action", { { id = "notify", label = "Notify" }, { id = "suspend", label = "Suspend" }, { id = "hibernate", label = "Hibernate" } }, a.critical_action, function(opt) setAutomation("critical_action", opt.id) end, 3),
+		}),
+	}
 end
 
 render = function()
@@ -429,7 +554,13 @@ table.insert(header, ui.button({ glyph = "close", variant = "ghost", controlSize
 	end
 
 	local items = {}
-	if data == nil then
+	if tab == "details" then
+		items = detailsPage()
+	elseif tab == "history" then
+		items = historyPage()
+	elseif tab == "automation" then
+		items = automationPage()
+	elseif data == nil then
 		table.insert(items, ui.column({ paddingV = 16, align = "center", gap = 6 }, {
 			ui.glyph({ name = errorText ~= nil and "alert-triangle" or "loader", size = 20, color = errorText ~= nil and "error" or "on_surface_variant" }),
 			ui.label({ text = errorText or "Loading…", fontSize = 12, color = "on_surface_variant", textAlign = "center", maxLines = 4 }),
@@ -471,18 +602,23 @@ table.insert(header, ui.button({ glyph = "close", variant = "ghost", controlSize
 		line = ui.label({ text = status.text, fontSize = 11, color = status.ok and "on_surface_variant" or "error", maxLines = 3 })
 	end
 
+	local tabs = kit.tabRow({
+		tabs = { { "overview", "Overview", "battery" }, { "details", "Details", "info-circle" }, { "history", "History", "chart-line" }, { "automation", "Automation", "settings-automation" } },
+		current = tab,
+		onSelect = function(id)
+			tab = id
+			if id == "history" then fetchHistory() end
+			if id == "automation" then fetchAutomation() end
+			render()
+		end,
+		gap = 4,
+	})
 	panel.render(ui.column({ gap = 8, padding = 12 }, {
 		ui.row({ align = "center", gap = 10 }, header),
+		tabs,
 		ui.separator({}),
 		ui.scroll({ flexGrow = 1, gap = 10, padding = 2 }, items),
 		line,
-		ui.button({
-			glyph = "battery-charging-2",
-			text = "Open Power page",
-			variant = "ghost",
-			controlSize = "sm",
-			onClick = "onOpenPage",
-		}),
 	}))
 end
 
@@ -494,21 +630,21 @@ function onCloseClicked()
 	panel.close()
 end
 
-function onOpenPage()
-	noctalia.runAsync({ "noctalia", "msg", "panel-toggle", "control-center", "power" })
-end
-
 function onOpen(_context)
 	confirm = nil
+	tab = "overview"
 	status = nil
 	busy = nil
 	limitDraft = nil
+	startDraft = nil
 	closeButton = noctalia.getSetting("shell.show_close_buttons") ~= false
 	panel.setWantsSecondTicks(true)
 	render()
 	fetch()
 	fetchBatteryPercent()
 	checkHibernate()
+	fetchHistory()
+	fetchAutomation()
 end
 
 function onClose()
@@ -518,8 +654,9 @@ end
 function update()
 	local now = noctalia.nowMs()
 	local every = now < fastUntilMs and FAST_MS or REFRESH_MS
-	if now - lastFetchMs >= every and limitDraft == nil then
+	if now - lastFetchMs >= every and limitDraft == nil and startDraft == nil then
 		fetch()
 		fetchBatteryPercent()
+		fetchHistory()
 	end
 end

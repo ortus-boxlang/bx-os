@@ -64,7 +64,8 @@ function update()
 end
 
 function onClick()
-	noctalia.togglePanel("bxrig/media:mini")
+	local size = noctalia.state.get("media.size") == "big" and "panel" or "mini"
+	noctalia.togglePanel("bxrig/media:" .. size)
 end
 
 -- The host passes the axis ("vertical") and the direction: 1 for a wheel step down, -1 for up. Up raises the volume by 5.
