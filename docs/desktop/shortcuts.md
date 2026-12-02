@@ -106,7 +106,7 @@ The keys you will use most, in the Traditional style unless noted:
 | `Super+Ctrl+Alt+T` / `B` / `W` | Show the time / battery / weather |
 | `Super+Ctrl+L` | Lock |
 | `Super+Q` | Close window |
-| `Super+H` / `Super+Shift+H` | Minimize / show minimized |
+| `Super+H` / `Super+Shift+H` | Minimize / show and restore the focused minimized window |
 | `Super+M` | Maximize or restore the window (the bar stays) |
 | `Super+Alt+Left` / `Right` / `Up` / `Down` | Snap the window to the left / right / top / bottom half of the screen |
 | `Super+Alt+Shift+C` | Center the floating window |

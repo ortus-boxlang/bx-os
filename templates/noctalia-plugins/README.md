@@ -182,6 +182,7 @@ The plugins read the envelope `{"ok": true, "data": {...}}`. When `ok` is false,
   - `data.on_ac`, `data.profile` (`power-saver`, `balanced`, `performance`), `data.lid_battery` and `data.lid_ac` (`suspend`, `hibernate`, `lock`, `ignore`, `default` for the systemd default), `data.charge_limit_supported`.
   - The panel greys Hibernate out with the reason when `bxrig power hibernate --dry-run --json` fails (exit 4, `data.error`). The lid and charge limit commands need sudo, so the panel runs them in a terminal window, where the password is asked.
 - `bxrig appearance battery-percent status --json` (the Power panel's bar setting): `data.battery_percent` is `on` or `off`, and `data.battery_found` says whether the laptop battery exists. The panel writes `bxrig appearance battery-percent on|off`.
+- `bxrig window status --json` (the minimized-window badge): `data.count` is the number of windows in `special:minimized`, and `data.windows[]` has each window's `address`, `class`, `title` and `pid`. Alt-Tab uses `noctalia msg window-switcher hold all` so the same windows can be selected there.
 - `bxrig theme list --json`:
   - `data.current`: the active theme's name.
   - `data.themes[]`: `{name, label, light, preview?, wallpaper?}`.

@@ -10,8 +10,69 @@ class Apps {
 	function init( cli, runner = "" ) {
 		variables.cli = arguments.cli;
 		variables.desk = new bxrig.util.DesktopEntry();
+		variables.environ = new bxrig.util.Env();
 		variables.inst = new bxrig.Installer( arguments.runner );
 		return this;
+	}
+
+	/**
+	 * Returns the persistent app-grid cache path.
+	 *
+	 * @return The JSON cache path under the user's BxRig cache directory.
+	 */
+	function cacheFile() {
+		var xdg = variables.environ.named( "xdgCacheHome", "" );
+		var base = variables.environ.named( "cacheHome", len( xdg ) ? xdg & "/bxrig" : variables.environ.home() & "/.cache/bxrig" );
+		return base & "/apps/list.json";
+	}
+
+	/**
+	 * Computes a fingerprint of the installed desktop-entry files.
+	 *
+	 * File names, sizes and modification times make installation, removal and desktop-entry updates invalidate the app cache.
+	 *
+	 * @return A stable fingerprint for the current desktop-entry set.
+	 */
+	function desktopSignature() {
+		var paths = [];
+		for ( var d in variables.desk.dirs() ) if ( directoryExists( d ) ) for ( var f in directoryList( d, false, "path", "*.desktop" ) ) {
+			var i = getFileInfo( f );
+			paths.append( f & ":" & i.size & ":" & i.lastModified );
+		}
+		arraySort( paths, "textnocase" );
+		return hash( paths.toList( "|" ) );
+	}
+
+	/**
+	 * Reads a valid app-list cache when its fingerprint and age still match.
+	 *
+	 * @param signature The current desktop-entry fingerprint.
+	 * @param force True to bypass the cache and rescan immediately.
+	 * @return A struct { hit, apps } where apps is the cached app array.
+	 */
+	function cached( signature, force ) {
+		if ( arguments.force || !fileExists( cacheFile() ) ) return { hit: false, apps: [] };
+		try {
+			var j = jsonDeserialize( fileRead( cacheFile() ) );
+			var age = new bxrig.util.Clock().nowEpoch() - ( j.epoch ?: 0 );
+			if ( isStruct( j ) && j.signature == arguments.signature && age >= 0 && age <= 3600 && isArray( j.apps ) ) return { hit: true, apps: j.apps };
+		} catch ( any e ) {}
+		return { hit: false, apps: [] };
+	}
+
+	/**
+	 * Stores the app list and its desktop-entry fingerprint in the user cache.
+	 *
+	 * @param signature The desktop-entry fingerprint for the stored list.
+	 * @param apps The complete app rows, including resolved icon paths.
+	 * @return Nothing.
+	 */
+	function saveCache( signature, apps ) {
+		try {
+			var f = cacheFile();
+			directoryCreate( getDirectoryFromPath( f ), true, true );
+			fileWrite( f, serializeJSON( { epoch: new bxrig.util.Clock().nowEpoch(), signature: arguments.signature, apps: arguments.apps } ) & chr( 10 ) );
+		} catch ( any e ) {}
 	}
 
 	// [ { id, name, exec, icon } ] sorted by name (BxRig's own page launchers are included: you can start a BxRig screen from the grid).
@@ -27,14 +88,25 @@ class Apps {
 		return rows.sort( function( a, b ) { return compareNoCase( a.name, b.name ); } );
 	}
 
-	// `apps list`: every field of all(), plus iconPath (the app's picture from the icon theme, or "") and uses (how often the launcher started it).
-	function list( asJson ) {
-		var rows = all();
-		var icons = new bxrig.AppIcons();
-		var used = new bxrig.util.JsonStore().load( new bxrig.util.Env().xdgState( "bxrig/launcher.json" ), {} );
+	/**
+	 * Returns the installed apps for the launcher, using a one-hour cache invalidated by desktop-entry changes.
+	 *
+	 * @param asJson True to print the standard JSON envelope.
+	 * @param force True to bypass the cache and rescan desktop files and icons.
+	 * @return The command exit code: 0 when the app list is returned.
+	 */
+	function list( asJson, force = false ) {
+		var sig = desktopSignature();
+		var hit = cached( sig, arguments.force );
+		var rows = hit.hit ? hit.apps : all();
+		if ( !hit.hit ) {
+			var icons = new bxrig.AppIcons();
+			for ( var r0 in rows ) r0.iconPath = icons.themed( r0.icon );
+			saveCache( sig, rows );
+		}
+		var used = new bxrig.util.JsonStore().load( variables.environ.xdgState( "bxrig/launcher.json" ), {} );
 		if ( !isStruct( used ) ) used = {};
 		for ( var r in rows ) {
-			r.iconPath = icons.themed( r.icon );
 			r.uses = structKeyExists( used, "app:" & r.id ) ? used[ "app:" & r.id ].count : 0;
 		}
 		return variables.cli.say( "apps list", "ok", { apps: rows }, arguments.asJson, rows.map( function( r ) { return r.name & "  (" & r.id & ")"; } ) );

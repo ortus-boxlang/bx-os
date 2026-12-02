@@ -8,6 +8,7 @@
 -- "Icons" button work by click.
 -- Data: `bxrig apps list --json` on open (id, name, comment, group, glyph, tone, iconPath, uses). Start: `bxrig launcher run app:ID`, which also
 -- counts the use, so the "Recent" tab (apps you started, most used first) fills as you go; then the panel closes.
+-- The CLI caches the app list for an hour, invalidating it when desktop-entry files change; F5 forces a rescan.
 -- Colors are palette roles only, so the panel follows the active theme.
 
 local bxrig = require("./bxrig.luau")
@@ -193,18 +194,21 @@ function render()
 	end
 	local rows = kit.grid({ items = cells, columns = COLUMNS })
 	if loading and #apps == 0 then
-		table.insert(rows, ui.label({ text = "Loading applications…", fontSize = 13, color = "on_surface_variant" }))
+		table.insert(rows, ui.column({ gap = 10, padding = 18, align = "center" }, {
+			ui.label({ text = "Loading applications…", fontSize = 13, color = "on_surface_variant" }),
+			ui.progress({ progress = 0.5, flexGrow = 1, height = 6, radius = 3, fill = "primary", track = "on_surface/0.12" }),
+		}))
 	elseif errorText ~= nil then
 		table.insert(rows, ui.label({ text = errorText, fontSize = 12, color = "error", maxLines = 6 }))
 	elseif #visible == 0 then
 		table.insert(rows, ui.label({ text = "No application matches", fontSize = 13, color = "on_surface_variant" }))
 	end
 	local sel = selectedApp()
-	local grid = ui.column({ height = GRID_H }, {
+	local grid = ui.column({ flexGrow = 1 }, {
 		ui.scroll({ flexGrow = 1, gap = 4, padding = 8, revealKey = sel and ("cell-" .. str(sel.id)) or nil }, rows),
 	})
 
-	local hint = "Arrows move, Enter starts, Tab changes group"
+	local hint = "Arrows move, Enter starts, Tab changes group, F5 rescans"
 	if sel ~= nil then
 		hint = str(sel.name)
 		local comment = str(sel.comment)
@@ -215,6 +219,13 @@ function render()
 	local footer = kit.footer({
 		hint = hint,
 		buttons = {
+			ui.button({
+				text = "Refresh  F5",
+				glyph = "refresh",
+				variant = "ghost",
+				controlSize = "sm",
+				onClick = "onRefresh",
+			}),
 			ui.button({
 				text = iconStyle == "app" and "Icons: App  F2" or "Icons: Theme  F2",
 				glyph = "palette",
@@ -230,9 +241,13 @@ function render()
 	panel.render(ui.column({ flexGrow = 1, gap = 6, padding = 6 }, { search, tabs, ui.separator({}), grid, footer }))
 end
 
-local function fetch()
-	loading = true
-	bxrig.json({ "apps", "list", "--json" }, function(result, err)
+local function fetch(force)
+    local argv = { "apps", "list", "--json" }
+    if force then
+        table.insert(argv, "--force")
+    end
+    loading = true
+    bxrig.json(argv, function(result, err)
 		loading = false
 		if err ~= nil then
 			errorText = err
@@ -275,6 +290,10 @@ function onToggleStyle()
 	render()
 end
 
+function onRefresh()
+	fetch(true)
+end
+
 function onSubmit()
 	-- Enter can reach us both through the input's onSubmit and onKey("Return").
 	if not submitOnce() then
@@ -312,6 +331,8 @@ function onKey(chord, pressed)
 		nextGroup()
 	elseif chord == "F2" then
 		onToggleStyle()
+	elseif chord == "F5" then
+		fetch(true)
 	elseif chord == "F3" then
 		kit.swap(PLUGIN, "apps")
 	elseif chord == "Return" or chord == "KP_Enter" then
@@ -331,5 +352,5 @@ function onOpen(_context)
 	errorText = nil
 	selected = 1
 	render()
-	fetch()
+	fetch(false)
 end
