@@ -403,7 +403,7 @@ local function mainPage()
 	local items = { header("Quick settings", "adjustments-horizontal"), grid() }
 	if wifiQr ~= nil then
 		table.insert(items, ui.column({ key = "wifi-qr", align = "center", gap = 6, paddingV = 6 }, {
-			ui.image({ key = "qr-" .. wifiQrStamp, path = wifiQr, fit = "contain", radius = 10, height = 200 }),
+			ui.image({ key = "qr-" .. wifiQrStamp, path = wifiQr, fit = "contain", radius = 10, width = 200, height = 200 }),
 			ui.label({ text = "Point a phone camera at the code to join", fontSize = 11, color = "on_surface_variant" }),
 		}))
 	end

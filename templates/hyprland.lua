@@ -19,7 +19,7 @@ hl.monitor({
 ---------------------
 local terminal    = "kitty"
 local browser     = "brave"
-local fileManager = "dolphin"
+local fileManager = "strata"
 
 -------------------
 ---- AUTOSTART ----
