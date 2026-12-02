@@ -44,7 +44,10 @@ local render
 
 -- ---- reading ----
 
-local function fetchTiles()
+local function fetchTiles(force)
+	if T ~= nil and force ~= true then
+		return
+	end
 	bxrig.json({ "quick", "list", "--json" }, function(data, err)
 		if err ~= nil then
 			loadError = err
@@ -56,7 +59,10 @@ local function fetchTiles()
 	end, 60000)
 end
 
-local function fetchPickers()
+local function fetchPickers(force)
+	if S.layout ~= nil and S.appgrid ~= nil and force ~= true then
+		return
+	end
 	bxrig.json({ "appearance", "bar", "layout", "status", "--json" }, function(d)
 		if d ~= nil then
 			S.layout = d.layout
@@ -98,9 +104,22 @@ local wifiQrStamp = 0
 local wifiQrBusy = false
 local wifiQrError = nil
 
+local function setWifiTile(on)
+	if T == nil then
+		return
+	end
+	for _, t in ipairs(T.tiles) do
+		if str(t.id) == "wifi-qr" then
+			t.on = on
+			break
+		end
+	end
+end
+
 local function shareWifi()
 	if wifiQr ~= nil then
 		wifiQr = nil
+		setWifiTile(false)
 		render()
 		return
 	end
@@ -112,7 +131,9 @@ local function shareWifi()
 		if ok then
 			wifiQr = path
 			wifiQrStamp = noctalia.nowMs()
+			setWifiTile(true)
 		else
+			setWifiTile(false)
 			wifiQrError = msg ~= "" and msg or "Could not make the code"
 		end
 		render()
@@ -135,7 +156,7 @@ local function toggleTile(t)
 		busyTile = nil
 		if err ~= nil then
 			errorText = str(t.label) .. ": " .. err
-			fetchTiles()
+			fetchTiles(true)
 		else
 			t.on = d.on == true
 			t.line = str(d.line)
@@ -161,7 +182,7 @@ local function pick(label, args, onOk)
 			onOk()
 		else
 			errorText = label .. ": " .. (msg ~= "" and msg or "failed")
-			fetchPickers()
+			fetchPickers(true)
 		end
 		render()
 	end, 60000)
@@ -183,7 +204,7 @@ local function saveTiles()
 	bxrig.run(argv, function(ok, msg)
 		if not ok then
 			errorText = msg ~= "" and msg or "Could not save the tiles"
-			fetchTiles()
+			fetchTiles(true)
 		end
 		render()
 	end, 30000)
@@ -246,7 +267,7 @@ local function submitForm()
 		if ok then
 			form = nil
 			errorText = nil
-			fetchTiles()
+			fetchTiles(true)
 		else
 			errorText = msg ~= "" and msg or "Could not add the tile"
 		end
@@ -259,7 +280,7 @@ local function removeCustom(t)
 		if not ok then
 			errorText = msg ~= "" and msg or "Could not remove the tile"
 		end
-		fetchTiles()
+		fetchTiles(true)
 	end, 30000)
 end
 
@@ -400,10 +421,12 @@ local function errorLine()
 end
 
 local function mainPage()
-	local items = { header("Quick settings", "adjustments-horizontal"), grid() }
+	local items = { header("Quick settings", "bolt"), grid() }
 	if wifiQr ~= nil then
 		table.insert(items, ui.column({ key = "wifi-qr", align = "center", gap = 6, paddingV = 6 }, {
-			ui.image({ key = "qr-" .. wifiQrStamp, path = wifiQr, fit = "contain", radius = 10, width = 200, height = 200 }),
+			ui.column({ key = "wifi-qr-image", onClick = shareWifi, tooltip = "Hide Wi-Fi QR code" }, {
+				ui.image({ key = "qr-" .. wifiQrStamp, path = wifiQr, fit = "contain", radius = 10, width = 200, height = 200 }),
+			}),
 			ui.label({ text = "Point a phone camera at the code to join", fontSize = 11, color = "on_surface_variant" }),
 		}))
 	end
@@ -507,11 +530,11 @@ end
 local function editPage()
 	local kids = {
 		ui.row({ align = "center", gap = 8 }, {
-			ui.glyph({ name = "adjustments-horizontal", size = 18, color = "on_surface_variant" }),
+			ui.glyph({ name = "bolt", size = 18, color = "on_surface_variant" }),
 			ui.label({ text = "Edit the tiles", fontSize = 16, fontWeight = "bold", flexGrow = 1 }),
 			ui.button({ key = "done", glyph = "check", text = "Done", variant = "primary", controlSize = "sm", onClick = function()
 				editing = false
-				fetchTiles()
+				fetchTiles(true)
 				render()
 			end }),
 		}),
@@ -543,7 +566,7 @@ local function editPage()
 	end }))
 	table.insert(kids, ui.button({ text = "Back to the defaults", glyph = "restore", variant = "ghost", contentAlign = "center", onClick = function()
 		bxrig.run({ "quick", "reset", "--yes" }, function()
-			fetchTiles()
+			fetchTiles(true)
 		end, 30000)
 	end }))
 	local e = errorLine()
@@ -570,8 +593,8 @@ function onOpen(_context)
 	form = nil
 	busyTile = nil
 	render()
-	fetchTiles()
-	fetchPickers()
+	fetchTiles(false)
+	fetchPickers(false)
 end
 
 function onCloseClicked()

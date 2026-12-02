@@ -711,6 +711,11 @@ local function view()
 		end }),
 	}
 	if closeButton then
+		for _, b in ipairs(bxrig.windowButtons({ plugin = "bxrig/display", panel = "panel" })) do
+			table.insert(head, b)
+		end
+	end
+	if closeButton then
 		table.insert(head, ui.button({ glyph = "close", variant = "ghost", controlSize = "sm", onClick = "onCloseClicked" }))
 	end
 	local kids = {
