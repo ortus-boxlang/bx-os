@@ -53,6 +53,7 @@ grep -q '^Skipped: bluetooth (systemd is not running here' <<<"$txt" || fail "th
 rm -rf "$tmp/cfg" "$tmp/home/Pictures" "$tmp/state"
 [[ "$(code "$binary" setup hyprland --yes)" == 0 ]] || fail 'fresh setup exits 0'
 grep -q 'require("bxrig")' "$tmp/cfg/hypr/hyprland.lua" || fail 'starter hyprland.lua loads the bxrig module'
+grep -q 'systemctl --user start vicinae.service' "$tmp/cfg/hypr/hyprland.lua" || fail 'Vicinae user service starts with the desktop'
 grep -q 'hl.dsp.window.close()' "$tmp/cfg/hypr/bxrig.lua" || fail 'the module has Super+Q close (the starter keeps no binds)'
 ! grep -q 'hl.bind(' "$tmp/cfg/hypr/hyprland.lua" || fail 'the starter file holds no hand-written bind'
 grep -q 'workspace = "2", persistent = true' "$tmp/cfg/hypr/hyprland.lua" || fail 'two persistent workspaces'

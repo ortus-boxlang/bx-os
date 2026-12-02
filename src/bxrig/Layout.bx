@@ -42,7 +42,19 @@ class Layout {
 		return variables.cli.say( "layout status", "precondition", { error: "No backend" }, arguments.asJson, [ "error: a BxRig shell session is needed" ] );
 	}
 
-	// `layout toggle|float|tile`
+	/**
+	 * Changes every mapped window on the active workspace between tiled and floating.
+	 *
+	 * Hyprland 0.55+ sessions can parse the legacy dispatcher as Lua, so a failed legacy
+	 * dispatch is retried with the native Lua window dispatcher targeted by address.
+	 *
+	 * @param mode The requested mode: toggle, float or tile.
+	 * @param dryRun True to report the changes without dispatching them.
+	 * @param asJson True to print the standard JSON envelope.
+	 *
+	 * @return The command exit code: 0 when all windows are handled, 4 without a Hyprland backend,
+	 * or 6 when a window dispatch fails.
+	 */
 	function apply( mode, dryRun, asJson ) {
 		var cmd = "layout " & arguments.mode;
 		var be = backend();
@@ -57,8 +69,15 @@ class Layout {
 		var cmds = todo.map( function( r ) { return [ "hyprctl", "dispatch", verb, "address:" & r.address ]; } );
 		var data = { backend: be, workspace: w.id, to: makeFloat ? "floating" : "tiled", changed: todo.len(), commands: cmds };
 		if ( arguments.dryRun ) return variables.cli.say( cmd, "ok", data, arguments.asJson, [ "Dry run: " & todo.len() & " window(s) become " & data.to ], true );
-		for ( var c in cmds ) {
+		for ( var row in todo ) {
+			var c = [ "hyprctl", "dispatch", verb, "address:" & row.address ];
 			var r = variables.proc.exec( c, 10 );
+			if ( r.exitCode != 0 ) {
+				// Hyprland's Lua session keeps the legacy command shape for compatibility in the dry-run data,
+				// but needs the native dispatcher form when it executes the command.
+				var action = makeFloat ? "set" : "unset";
+				r = variables.proc.exec( [ "hyprctl", "dispatch", 'hl.dsp.window.float({ action = "' & action & '", window = "address:' & row.address & '" })' ], 10 );
+			}
 			if ( r.exitCode != 0 ) return variables.cli.say( cmd, "failed", variables.text.merge( data, { error: trim( r.output ) } ), arguments.asJson, [ "error: " & c.toList( " " ) & ": " & trim( r.output ) ] );
 		}
 		return variables.cli.say( cmd, "ok", data, arguments.asJson, [ todo.len() & " window(s) on workspace " & w.id & " are now " & data.to & "." ] );

@@ -26,7 +26,8 @@ local fileManager = "dolphin"
 -------------------
 hl.on("hyprland.start", function()
 	hl.exec_cmd("systemctl --user start hyprpolkitagent")
-	hl.exec_cmd("vicinae")
+	-- Vicinae's bare command only prints help; its packaged user service owns the server process.
+	hl.exec_cmd("systemctl --user start vicinae.service")
 end)
 
 -------------------------------
