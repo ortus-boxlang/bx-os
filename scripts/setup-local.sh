@@ -181,6 +181,7 @@ setup_machine() {
 	# The branch, snapshot or stable MatchBox chosen above is installed the way the installer's summary suggests.
 	stage "toolchains (with the MatchBox chosen above)" env BXRIG_MATCHBOX_FILE="$mb" bash "$inst" toolchains --yes || return $?
 	stage "the bxrig binary from dist/bxrig" bash "$inst" binary --yes --force --binary "$bin" || return $?
+	stage "PATH in your shell files" bash "$inst" path --yes || return $?
 	stage "the core apps" bash "$inst" core --yes || return $?
 	if (( wizard )); then
 		echo
