@@ -55,6 +55,8 @@ bxrig appearance workspaces 6          # workspaces the bar always shows, 1 to 1
 bxrig appearance windows snap off         # floating windows stop snapping to edges (on by default)
 ```
 
+Choose **floating** for a floating-first desktop: existing windows on the current workspace float immediately, and new windows float on every workspace and after later logins. Move and resize them like a traditional desktop; snapping stays available. **Super+T** (**Super+Alt+T** with Mac-style keys) toggles one window between floating and tiling. Choosing any tiled layout turns off the floating default for new windows; existing floating windows stay as they are until you tile them.
+
 ## Change the fonts
 
 <video src="../assets/clips/fonts-look.webm" poster="../assets/screenshots/look-fonts.webp" autoplay loop muted playsinline width="100%"></video>

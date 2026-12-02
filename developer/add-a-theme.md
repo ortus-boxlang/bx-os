@@ -91,7 +91,7 @@ flowchart LR
 
 4. Add `assets/themes/sunset/neovim.lua`: a LazyVim plugin spec that installs a colorscheme and selects it. Copy the one from the theme you started from and change the plugin and the `colorscheme` name.
 
-5. Add `assets/wallpapers/bxrig-originals/sunset.webp` and add its record plus `defaults.sunset` to `assets/wallpapers/manifest.json`, then regenerate the wallpaper data.
+5. Add `assets/wallpapers/bxrig-themes/sunset.webp` and add its record plus `defaults.sunset` to `assets/wallpapers/manifest.json`, then regenerate the wallpaper data.
 
    ```bash
    bootstrap/gen-assets.sh
