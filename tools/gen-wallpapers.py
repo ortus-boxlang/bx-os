@@ -619,7 +619,13 @@ def build(name):
 	return fn(name, p, rng, **kw)
 
 def main():
-	names = sys.argv[1:] or sorted(list(THEME_SCENE) + list(EXTRA))
+	# The manifest controls which generated scenes remain in the catalog; deleting a record prevents regeneration.
+	names = sys.argv[1:]
+	if not names:
+		import json
+		manifest = json.load(open(os.path.join(root, 'assets', 'wallpapers', 'manifest.json')))
+		names = sorted(e['file'][:-5] for c in manifest['collections'] if c['id'] in ('bxrig-themes', 'bxrig')
+			for e in c['wallpapers'] if e['file'][:-5] in THEME_SCENE or e['file'][:-5] in EXTRA)
 	out_dir = os.path.join(root, 'assets', 'wallpapers')
 	for name in names:
 		im = build(name)

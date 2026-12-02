@@ -1,0 +1,462 @@
+/**
+ * Manages the repository's WebP wallpaper manifest, image files and generated metadata.
+ *
+ * IDs are collection-relative paths such as bxrig-themes/nord.webp. The manifest is the source of
+ * truth; mutations update it and regenerate src/bxrig/WallpaperData.bx atomically from one service.
+ */
+class WallpaperCatalog {
+
+	/**
+	 * Creates a catalog service rooted at a BxRig checkout.
+	 *
+	 * @param root The repository root directory.
+	 * @return This catalog service.
+	 */
+	function init( root ) {
+		variables.root = reReplace( arguments.root, "[\\/]$", "" );
+		variables.wallpapers = variables.root & "/assets/wallpapers";
+		variables.themes = variables.root & "/assets/themes";
+		variables.writer = new lib.WallpaperDataWriter( variables.root );
+		variables.imageInfo = {};
+		return this;
+	}
+
+	/**
+	 * Returns the manifest file path.
+	 *
+	 * @return The absolute manifest path.
+	 */
+	function manifestPath() { return variables.wallpapers & "/manifest.json"; }
+
+	/**
+	 * Loads the canonical manifest.
+	 *
+	 * @return The manifest struct.
+	 */
+	function load() { return jsonDeserialize( fileRead( manifestPath() ) ); }
+
+	/**
+	 * Saves a manifest using deterministic pretty JSON and an atomic replacement.
+	 *
+	 * @param manifest The manifest struct to save.
+	 * @return The manifest path.
+	 */
+	function save( manifest ) {
+		var tmp = manifestPath() & ".tmp";
+		fileWrite( tmp, jsonPrettify( jsonSerialize( arguments.manifest ) ) & char( 10 ) );
+		fileMove( tmp, manifestPath() );
+		return manifestPath();
+	}
+
+	/**
+	 * Returns all theme IDs shipped in assets/themes.
+	 *
+	 * @return Sorted array of theme directory names.
+	 */
+	function themeIds() {
+		var out = directoryList( variables.themes, false, "name" ).filter( function( n ) { return directoryExists( variables.themes & "/" & n ); } );
+		arraySort( out, "textnocase" );
+		return out;
+	}
+
+	/**
+	 * Finds a collection by ID.
+	 *
+	 * @param manifest The loaded manifest.
+	 * @param id The collection ID.
+	 * @return The collection struct, or an empty struct when not found.
+	 */
+	function findCollection( manifest, id ) {
+		for ( var c in arguments.manifest.collections ) if ( c.id == arguments.id ) return c;
+		return {};
+	}
+
+	/**
+	 * Finds a wallpaper record and its collection by ID.
+	 *
+	 * @param manifest The loaded manifest.
+	 * @param id A collection-relative wallpaper ID.
+	 * @return A struct { collection, wallpaper }, with wallpaper empty when not found.
+	 */
+	function findWallpaper( manifest, id ) {
+		for ( var c in arguments.manifest.collections ) {
+			for ( var r in c.wallpapers ) if ( r.id == arguments.id ) return { collection: c, wallpaper: r };
+		}
+		return { collection: {}, wallpaper: {} };
+	}
+
+	/**
+	 * Returns a flattened catalog record list for generated metadata.
+	 *
+	 * @param manifest The loaded manifest.
+	 * @return Array of records with collection metadata attached.
+	 */
+	function records( manifest ) { return variables.writer.records( arguments.manifest ); }
+
+	/**
+	 * Computes a file's SHA-256 using the platform checksum tool, with a BoxLang fallback.
+	 *
+	 * @param path The file to hash.
+	 * @return The lowercase SHA-256 digest.
+	 */
+	function fileSha( path ) {
+		try {
+			var result = systemExecute( "sha256sum", [ arguments.path ], 30, true );
+			if ( result.exitCode == 0 ) return listFirst( trim( result.output ), " " );
+		} catch ( any e ) {}
+		return lCase( hash( fileReadBinary( arguments.path ), "SHA-256" ) );
+	}
+
+	/**
+	 * Returns an unsigned byte from a one-based binary array position.
+	 *
+	 * @param bytes The binary image data.
+	 * @param index The one-based byte position.
+	 * @return The byte value from 0 to 255.
+	 */
+	function byte( bytes, index ) { return bitAnd( arguments.bytes[ arguments.index ], 255 ); }
+
+	/**
+	 * Reads an unsigned 24-bit little-endian value.
+	 *
+	 * @param bytes The binary image data.
+	 * @param index The first byte position.
+	 * @return The unsigned integer value.
+	 */
+	function uint24( bytes, index ) { return byte( arguments.bytes, arguments.index ) + byte( arguments.bytes, arguments.index + 1 ) * 256 + byte( arguments.bytes, arguments.index + 2 ) * 65536; }
+
+	/**
+	 * Reads an unsigned 32-bit little-endian value.
+	 *
+	 * @param bytes The binary image data.
+	 * @param index The first byte position.
+	 * @return The unsigned integer value.
+	 */
+	function uint32( bytes, index ) { return uint24( arguments.bytes, arguments.index ) + byte( arguments.bytes, arguments.index + 3 ) * 16777216; }
+
+	/**
+	 * Reads the dimensions and hash of a WebP file without external tools.
+	 *
+	 * Supports VP8, VP8L and VP8X chunks. The RIFF and WEBP signatures are validated before parsing.
+	 *
+	 * @param path The WebP file path.
+	 * @return A struct { width, height, sha256 }; dimensions are zero for an unsupported or invalid file.
+	 */
+	function inspect( path ) {
+		if ( structKeyExists( variables.imageInfo, arguments.path ) ) return variables.imageInfo[ arguments.path ];
+		var stream = createObject( "java", "java.io.FileInputStream" ).init( arguments.path );
+		var raw = stream.readNBytes( 4096 );
+		stream.close();
+		var out = { width: 0, height: 0, sha256: fileSha( arguments.path ) };
+		variables.imageInfo[ arguments.path ] = out;
+		if ( len( raw ) < 30 ) return out;
+		if ( byte( raw, 1 ) != 82 || byte( raw, 2 ) != 73 || byte( raw, 3 ) != 70 || byte( raw, 4 ) != 70 ) return out;
+		if ( byte( raw, 9 ) != 87 || byte( raw, 10 ) != 69 || byte( raw, 11 ) != 66 || byte( raw, 12 ) != 80 ) return out;
+		var pos = 13;
+		while ( pos + 7 <= len( raw ) ) {
+			var kind = char( byte( raw, pos ) ) & char( byte( raw, pos + 1 ) ) & char( byte( raw, pos + 2 ) ) & char( byte( raw, pos + 3 ) );
+			var data = pos + 8;
+			var size = uint32( raw, pos + 4 );
+			if ( kind == "VP8X" && data + 9 <= len( raw ) ) {
+				out.width = uint24( raw, data + 4 ) + 1;
+				out.height = uint24( raw, data + 7 ) + 1;
+				return out;
+			}
+			if ( kind == "VP8 " && data + 9 <= len( raw ) ) {
+				if ( byte( raw, data + 3 ) == 157 && byte( raw, data + 4 ) == 1 && byte( raw, data + 5 ) == 42 ) {
+					out.width = uint24( raw, data + 6 ) mod 16384;
+					out.height = uint24( raw, data + 8 ) mod 16384;
+					return out;
+				}
+			}
+			if ( kind == "VP8L" && data + 4 <= len( raw ) && byte( raw, data ) == 47 ) {
+				out.width = 1 + byte( raw, data + 1 ) + bitAnd( byte( raw, data + 2 ), 63 ) * 256;
+				out.height = 1 + int( byte( raw, data + 2 ) / 64 ) + byte( raw, data + 3 ) * 4 + bitAnd( byte( raw, data + 4 ), 15 ) * 1024;
+				return out;
+			}
+			pos = data + size + ( size mod 2 );
+		}
+		return out;
+	}
+
+	/**
+	 * Converts a filename into a readable default title.
+	 *
+	 * @param file A WebP filename.
+	 * @return A title derived from the filename without its extension.
+	 */
+	function titleFromFile( file ) {
+		var words = listToArray( getFileFromPath( arguments.file ).reReplace( "[.]webp$", "" ).replace( "-", " ", "all" ), " " );
+		for ( var i = 1; i <= words.len(); i++ ) if ( len( words[ i ] ) ) words[ i ] = uCase( left( words[ i ], 1 ) ) & mid( words[ i ], 2, len( words[ i ] ) );
+		return words.toList( " " );
+	}
+
+	/**
+	 * Validates a collection-relative wallpaper ID and prevents path traversal.
+	 *
+	 * @param id The candidate wallpaper ID.
+	 * @return True for a collection/file.webp ID with safe path components.
+	 */
+	function validId( id ) {
+		return reFind( "^[a-z0-9][a-z0-9-]*/[A-Za-z0-9][A-Za-z0-9._-]*[.]webp$", arguments.id ) > 0 && !find( "..", arguments.id );
+	}
+
+	/**
+	 * Validates a manifest and every referenced image.
+	 *
+	 * @param manifest The manifest to validate.
+	 * @return Array of human-readable validation errors; an empty array means valid.
+	 */
+	function validate( manifest, deep = true ) {
+		var errors = [];
+		if ( arguments.manifest.version != 1 ) errors.append( "manifest version must be 1" );
+		if ( arguments.manifest.format != "webp" ) errors.append( "manifest format must be webp" );
+		var seenCollections = {};
+		var seenVolumes = {};
+		var seenIds = {};
+		var themes = themeIds();
+		for ( var c in arguments.manifest.collections ) {
+			if ( structKeyExists( seenCollections, c.id ) ) errors.append( "duplicate collection id: " & c.id );
+			seenCollections[ c.id ] = true;
+			if ( structKeyExists( seenVolumes, toString( c.volume ) ) ) errors.append( "duplicate collection volume: " & c.volume );
+			seenVolumes[ toString( c.volume ) ] = true;
+			if ( !reFind( "^[a-z0-9][a-z0-9-]*$", c.id ) ) errors.append( "invalid collection id: " & c.id );
+			var dir = variables.wallpapers & "/" & c.directory;
+			if ( !directoryExists( dir ) ) errors.append( "collection directory missing: " & c.directory );
+			var files = directoryExists( dir ) ? directoryList( dir, false, "name" ) : [];
+			var actual = {};
+			for ( var f in files ) if ( reFindNoCase( "[.]webp$", f ) ) actual[ f ] = true;
+			for ( var r in c.wallpapers ) {
+				if ( !validId( r.id ) ) errors.append( "invalid wallpaper id: " & r.id );
+				if ( structKeyExists( seenIds, r.id ) ) errors.append( "duplicate wallpaper id: " & r.id );
+				seenIds[ r.id ] = true;
+				if ( r.id != c.id & "/" & r.file ) errors.append( "wallpaper id does not match its collection: " & r.id );
+				if ( structKeyExists( actual, r.file ) ) actual.delete( r.file );
+				var path = dir & "/" & r.file;
+				if ( !fileExists( path ) ) { errors.append( "wallpaper file missing: " & r.id ); continue; }
+				if ( arguments.deep ) {
+					var info = inspect( path );
+					if ( !info.width || !info.height ) { errors.append( "invalid WebP image: " & r.id ); continue; }
+					if ( r.sha256 != info.sha256 ) errors.append( "stale hash: " & r.id );
+					if ( r.width != info.width || r.height != info.height ) errors.append( "stale dimensions: " & r.id );
+				}
+				for ( var theme in r.themes ) if ( !arrayFind( themes, theme ) ) errors.append( "unknown theme " & theme & " on " & r.id );
+			}
+			for ( var left in actual ) errors.append( "unlisted WebP file: " & c.id & "/" & left );
+		}
+		var defaults = arguments.manifest.defaults;
+		for ( var theme in themes ) {
+			if ( !structKeyExists( defaults, theme ) ) errors.append( "theme has no default: " & theme );
+			else if ( !structKeyExists( seenIds, defaults[ theme ] ) ) errors.append( "default for " & theme & " is not a wallpaper id: " & defaults[ theme ] );
+			var matches = 0;
+			for ( var c in arguments.manifest.collections ) for ( var r in c.wallpapers ) if ( structKeyExists( r, "default" ) && r.default && arrayFind( r.themes, theme ) ) matches++;
+			if ( matches != 1 ) errors.append( "theme " & theme & " must have exactly one default entry" );
+			else if ( defaults[ theme ] != findDefault( arguments.manifest, theme ) ) errors.append( "default map disagrees with entry for " & theme );
+		}
+		for ( var theme in defaults ) if ( !arrayFind( themes, theme ) ) errors.append( "default references unknown theme: " & theme );
+		return errors;
+	}
+
+	/**
+	 * Finds the wallpaper ID marked as the default for a theme.
+	 *
+	 * @param manifest The loaded manifest.
+	 * @param theme A theme ID.
+	 * @return The default wallpaper ID, or an empty string.
+	 */
+	function findDefault( manifest, theme ) {
+		for ( var c in arguments.manifest.collections ) for ( var r in c.wallpapers ) if ( structKeyExists( r, "default" ) && r.default && arrayFind( r.themes, arguments.theme ) ) return r.id;
+		return "";
+	}
+
+	/**
+	 * Reconciles manifest records with WebP files on disk and regenerates metadata.
+	 *
+	 * Unlisted files are added, missing non-default records are removed, and metadata is refreshed.
+	 * A missing default aborts before any file is written.
+	 *
+	 * @param write True writes the manifest and generated class; false performs a dry reconciliation.
+	 * @return A struct { added, removed, updated, changed, manifest, rows }.
+	 */
+	function reindex( write = true ) {
+		var original = load();
+		var manifest = duplicate( original );
+		var added = 0;
+		var removed = 0;
+		var updated = 0;
+		for ( var c in manifest.collections ) {
+			var dir = variables.wallpapers & "/" & c.directory;
+			if ( !directoryExists( dir ) ) throw( type = "WallpaperCatalog", message = "collection directory missing: " & c.directory );
+			var next = [];
+			var known = {};
+			for ( var r in c.wallpapers ) {
+				var path = dir & "/" & r.file;
+				if ( !fileExists( path ) ) {
+					if ( structKeyExists( r, "default" ) && r.default ) throw( type = "WallpaperCatalog", message = "default wallpaper is missing: " & r.id & "; assign a replacement first" );
+					removed++;
+					continue;
+				}
+				var info = inspect( path );
+				if ( !info.width || !info.height ) throw( type = "WallpaperCatalog", message = "invalid WebP image: " & r.id );
+				if ( !structKeyExists( r, "sha256" ) || !structKeyExists( r, "width" ) || !structKeyExists( r, "height" ) || r.sha256 != info.sha256 || r.width != info.width || r.height != info.height ) updated++;
+				r.sha256 = info.sha256;
+				r.width = info.width;
+				r.height = info.height;
+				known[ r.file ] = true;
+				next.append( r );
+			}
+			var files = directoryList( dir, false, "name" );
+			arraySort( files, "textnocase" );
+			for ( var file in files ) {
+				if ( !reFindNoCase( "[.]webp$", file ) || structKeyExists( known, file ) ) continue;
+				var info = inspect( dir & "/" & file );
+				if ( !info.width || !info.height ) throw( type = "WallpaperCatalog", message = "invalid WebP image: " & c.id & "/" & file );
+				next.append( { id: c.id & "/" & file, file: file, title: titleFromFile( file ), themes: [], width: info.width, height: info.height, sha256: info.sha256 } );
+				added++;
+			}
+			c.wallpapers = next;
+		}
+		var errors = validate( manifest, false );
+		if ( errors.len() ) throw( type = "WallpaperCatalog", message = errors.toList( "; " ) );
+		var result = { added: added, removed: removed, updated: updated, changed: added + removed + updated, manifest: manifest, rows: records( manifest ) };
+		if ( arguments.write ) {
+			if ( jsonSerialize( original ) != jsonSerialize( manifest ) ) save( manifest );
+			variables.writer.write( manifest, result.rows );
+		}
+		return result;
+	}
+
+	/**
+	 * Performs read-only catalog and generated-data validation.
+	 *
+	 * @return Array of validation errors; an empty array means everything is current.
+	 */
+	function check() {
+		var manifest = load();
+		var errors = validate( manifest );
+		if ( !variables.writer.current( manifest, records( manifest ) ) ) errors.append( "src/bxrig/WallpaperData.bx is out of date" );
+		return errors;
+	}
+
+	/**
+	 * Adds a WebP image to a collection and regenerates the catalog.
+	 *
+	 * @param file The source WebP path.
+	 * @param collection The destination collection ID.
+	 * @param title Optional display title; derived from the filename when omitted.
+	 * @param themes Optional comma-separated shipped theme IDs.
+	 * @param defaultTheme Optional theme ID whose default should become this image.
+	 * @return The added wallpaper ID.
+	 */
+	function add( file, collection, title = "", themes = "", defaultTheme = "" ) {
+		if ( !fileExists( arguments.file ) ) throw( type = "WallpaperCatalog", message = "source image does not exist: " & arguments.file );
+		var manifest = load();
+		var c = findCollection( manifest, arguments.collection );
+		if ( structIsEmpty( c ) ) throw( type = "WallpaperCatalog", message = "unknown collection: " & arguments.collection );
+		var filename = getFileFromPath( arguments.file );
+		if ( !reFind( "^[A-Za-z0-9][A-Za-z0-9._-]*[.]webp$", filename ) ) throw( type = "WallpaperCatalog", message = "the source filename must be a simple .webp filename" );
+		var dest = variables.wallpapers & "/" & c.directory & "/" & filename;
+		if ( fileExists( dest ) ) throw( type = "WallpaperCatalog", message = "destination already exists: " & c.id & "/" & filename );
+		fileCopy( arguments.file, dest );
+		var info = inspect( dest );
+		if ( !info.width || !info.height ) throw( type = "WallpaperCatalog", message = "source is not a supported WebP image" );
+		var id = c.id & "/" & filename;
+		var record = { id: id, file: filename, title: len( arguments.title ) ? arguments.title : titleFromFile( filename ), themes: [], width: info.width, height: info.height, sha256: info.sha256 };
+		for ( var theme in listToArray( arguments.themes, "," ) ) if ( len( trim( theme ) ) ) record.themes.append( trim( theme ) );
+		c.wallpapers.append( record );
+		save( manifest );
+		if ( len( arguments.defaultTheme ) ) setDefault( arguments.defaultTheme, id );
+		reindex();
+		return id;
+	}
+
+	/**
+	 * Moves or renames a wallpaper while preserving its metadata and default references.
+	 *
+	 * @param id The existing wallpaper ID.
+	 * @param to The destination collection-relative wallpaper ID.
+	 * @return The destination wallpaper ID.
+	 */
+	function move( id, to ) {
+		if ( !validId( arguments.to ) ) throw( type = "WallpaperCatalog", message = "invalid destination wallpaper ID: " & arguments.to );
+		var manifest = load();
+		var found = findWallpaper( manifest, arguments.id );
+		if ( structIsEmpty( found.wallpaper ) ) throw( type = "WallpaperCatalog", message = "unknown wallpaper: " & arguments.id );
+		if ( structKeyExists( findWallpaper( manifest, arguments.to ).wallpaper, "id" ) ) throw( type = "WallpaperCatalog", message = "destination already exists: " & arguments.to );
+		var targetCollection = findCollection( manifest, listFirst( arguments.to, "/" ) );
+		if ( structIsEmpty( targetCollection ) ) throw( type = "WallpaperCatalog", message = "unknown destination collection" );
+		var oldPath = variables.wallpapers & "/" & found.collection.directory & "/" & found.wallpaper.file;
+		var newFile = listLast( arguments.to, "/" );
+		var newPath = variables.wallpapers & "/" & targetCollection.directory & "/" & newFile;
+		if ( fileExists( newPath ) ) throw( type = "WallpaperCatalog", message = "destination file already exists: " & arguments.to );
+		directoryCreate( getDirectoryFromPath( newPath ), true, true );
+		fileMove( oldPath, newPath );
+		var r = found.wallpaper;
+		if ( found.collection.id != targetCollection.id ) {
+			for ( var i = 1; i <= found.collection.wallpapers.len(); i++ ) if ( found.collection.wallpapers[ i ].id == arguments.id ) { found.collection.wallpapers.deleteAt( i ); break; }
+			targetCollection.wallpapers.append( r );
+		}
+		r.id = arguments.to;
+		r.file = newFile;
+		for ( var theme in manifest.defaults ) if ( manifest.defaults[ theme ] == arguments.id ) manifest.defaults[ theme ] = arguments.to;
+		reindex();
+		return arguments.to;
+	}
+
+	/**
+	 * Assigns a wallpaper as the single default for a shipped theme.
+	 *
+	 * @param theme The shipped theme ID.
+	 * @param id The wallpaper ID to select.
+	 * @return The selected wallpaper ID.
+	 */
+	function setDefault( theme, id ) {
+		if ( !arrayFind( themeIds(), arguments.theme ) ) throw( type = "WallpaperCatalog", message = "unknown theme: " & arguments.theme );
+		var manifest = load();
+		var found = findWallpaper( manifest, arguments.id );
+		if ( structIsEmpty( found.wallpaper ) ) throw( type = "WallpaperCatalog", message = "unknown wallpaper: " & arguments.id );
+		for ( var c in manifest.collections ) for ( var r in c.wallpapers ) if ( structKeyExists( r, "default" ) && arrayFind( r.themes, arguments.theme ) ) structDelete( r, "default" );
+		if ( !arrayFind( found.wallpaper.themes, arguments.theme ) ) found.wallpaper.themes.append( arguments.theme );
+		found.wallpaper.default = true;
+		manifest.defaults[ arguments.theme ] = arguments.id;
+		save( manifest );
+		reindex();
+		return arguments.id;
+	}
+
+	/**
+	 * Removes a wallpaper from the repository and optionally from the installed XDG library.
+	 *
+	 * @param id The wallpaper ID to remove.
+	 * @param replace Optional replacement default ID, required when removing a theme default.
+	 * @param installed True also removes the corresponding installed file.
+	 * @return The removed wallpaper ID.
+	 */
+	function remove( id, replace = "", installed = false ) {
+		var manifest = load();
+		var found = findWallpaper( manifest, arguments.id );
+		if ( structIsEmpty( found.wallpaper ) ) throw( type = "WallpaperCatalog", message = "unknown wallpaper: " & arguments.id );
+		var isDefault = structKeyExists( found.wallpaper, "default" ) && found.wallpaper.default;
+		var theme = "";
+		for ( var candidate in manifest.defaults ) if ( manifest.defaults[ candidate ] == arguments.id ) { theme = candidate; isDefault = true; }
+		if ( isDefault && !len( theme ) && found.wallpaper.themes.len() ) theme = found.wallpaper.themes[ 1 ];
+		if ( isDefault && !len( arguments.replace ) ) throw( type = "WallpaperCatalog", message = "a default cannot be removed without replace=<other-wallpaper-id>" );
+		if ( len( arguments.replace ) && arguments.replace == arguments.id ) throw( type = "WallpaperCatalog", message = "replacement must be a different wallpaper" );
+		if ( isDefault ) setDefault( theme, arguments.replace );
+		var path = variables.wallpapers & "/" & found.collection.directory & "/" & found.wallpaper.file;
+		if ( fileExists( path ) ) fileDelete( path );
+		manifest = load();
+		found = findWallpaper( manifest, arguments.id );
+		for ( var i = 1; i <= found.collection.wallpapers.len(); i++ ) if ( found.collection.wallpapers[ i ].id == arguments.id ) { found.collection.wallpapers.deleteAt( i ); break; }
+		save( manifest );
+		if ( arguments.installed ) {
+			var home = getSystemSetting( "HOME", "" );
+			var xdg = getSystemSetting( "XDG_DATA_HOME", home & "/.local/share" );
+			var data = getSystemSetting( "BXRIG_DATA_HOME", xdg & "/bxrig" );
+			var installedPath = data & "/wallpapers/" & arguments.id;
+			if ( fileExists( installedPath ) ) fileDelete( installedPath );
+		}
+		reindex();
+		return arguments.id;
+	}
+}

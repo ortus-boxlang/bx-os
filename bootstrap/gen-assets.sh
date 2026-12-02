@@ -3,10 +3,11 @@
 # It also writes IconThemeData.bx for the embedded BxRig icon theme.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
+command -v boxlang >/dev/null 2>&1 || { echo 'BoxLang is required to reindex the wallpaper catalog (install it with bvm)' >&2; exit 1; }
 if [[ "${1:-}" == --check ]]; then
-	python3 "$root/tools/gen-wallpaper-data.py" --check
+	boxlang "$root/scripts/wallpapers.bxs" validate
 else
-	python3 "$root/tools/gen-wallpaper-data.py"
+	boxlang "$root/scripts/wallpapers.bxs" reindex
 fi
 
 # the icon theme: every file under assets/icons/theme/BxRig, as a resource name

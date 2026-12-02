@@ -1,0 +1,77 @@
+/**
+ * Repository wallpaper catalog maintenance commands exposed through box.json scripts.
+ *
+ * Run directly with `boxlang scripts/wallpapers.bxs reindex`, or through CommandBox with
+ * `box run-script wallpaper:reindex`. Add, move, remove and default accept named parameters.
+ */
+root = getSystemSetting( "BXRIG_WALLPAPER_ROOT", getDirectoryFromPath( getCurrentTemplatePath() ) & "../" );
+catalog = new lib.WallpaperCatalog( root );
+args = CLIGetArgs();
+positionals = args.positionals;
+operation = positionals.len() ? positionals[ 1 ] : "help";
+if ( reFindNoCase( "[.]bxs$", operation ) ) operation = positionals.len() >= 2 ? positionals[ 2 ] : "help";
+
+/**
+ * Reads a command parameter from CLI options or CommandBox's named-script environment variables.
+ *
+ * @param name The parameter name.
+ * @param fallback The value to use when the parameter is absent.
+ * @return The supplied or fallback value.
+ */
+function parameter( name, fallback = "" ) {
+	if ( structKeyExists( args.options, arguments.name ) ) return args.options[ arguments.name ];
+	var value = getSystemSetting( arguments.name, "" );
+	return len( value ) ? value : arguments.fallback;
+}
+
+/**
+ * Reports a catalog failure and exits with a nonzero status.
+ *
+ * @param error The error message to print.
+ * @return Nothing; exits the script.
+ */
+function fail( error ) {
+	println( "error: " & arguments.error );
+	CLIExit( 1 );
+}
+
+try {
+	switch ( operation ) {
+		case "reindex":
+			result = catalog.reindex( true );
+			println( "wallpapers: " & result.rows.len() & " images; added " & result.added & ", removed " & result.removed & ", refreshed " & result.updated );
+			break;
+		case "validate":
+			errors = catalog.check();
+			if ( errors.len() ) fail( errors.toList( "; " ) );
+			println( "wallpaper catalog is current" );
+			break;
+		case "add":
+			id = catalog.add( parameter( "file" ), parameter( "collection" ), parameter( "title" ), parameter( "themes", parameter( "theme" ) ), parameter( "default" ) );
+			println( "added " & id );
+			break;
+		case "move":
+			id = catalog.move( parameter( "id" ), parameter( "to" ) );
+			println( "moved to " & id );
+			break;
+		case "remove":
+			id = catalog.remove( parameter( "id" ), parameter( "replace" ), parameter( "installed", "false" ) == "true" || parameter( "installed", "false" ) == true );
+			println( "removed " & id );
+			break;
+		case "default":
+			id = catalog.setDefault( parameter( "theme" ), parameter( "id" ) );
+			println( "default for " & parameter( "theme" ) & " is " & id );
+			break;
+		case "help":
+			println( "Usage: box run-script wallpaper:reindex|check" );
+			println( "       box run-script scriptName=wallpaper:add file=PATH collection=ID [title=TEXT] [theme=ID] [default=ID]" );
+			println( "       box run-script scriptName=wallpaper:move id=ID to=COLLECTION/FILE.webp" );
+			println( "       box run-script scriptName=wallpaper:remove id=ID [replace=ID] [installed=true]" );
+			println( "       box run-script scriptName=wallpaper:default theme=ID id=ID" );
+			break;
+		default:
+			fail( "unknown operation: " & operation );
+	}
+} catch ( any e ) {
+	fail( e.message );
+}
