@@ -7,6 +7,7 @@
 --   session   Suspend (`system suspend`) and Hibernate (`power hibernate --yes`); each asks first. Hibernate is greyed out with the reason when
 --             `power hibernate --dry-run` says it is not ready (disk swap, resume=, kernel)
 --   limit     a slider for the charge limit, only when the battery has the kernel attribute (`power charge-limit N|off --yes`)
+--   bar       whether the battery percentage is shown next to the battery icon on the bar (`appearance battery-percent on|off`)
 -- The lid and charge limit commands write root files through sudo, which cannot ask for a password here, so they run in a terminal window
 -- (the password is asked there) and the panel looks again every 3 s for a minute. Everything else runs directly.
 -- "Open Power page" opens the control center Power tab (`noctalia msg panel-toggle control-center power`).
@@ -32,6 +33,7 @@ local LID = {
 }
 
 local data = nil -- `power status --json` data
+local batteryPercent = nil -- "on" or "off" from `appearance battery-percent status`
 local errorText = nil
 local hibernateKnown = false
 local hibernateWhy = nil -- nil when ready (or not known yet), else why hibernation is not ready
@@ -113,6 +115,15 @@ local function fetch()
 	end)
 end
 
+local function fetchBatteryPercent()
+	bxrig.json({ "appearance", "battery-percent", "status", "--json" }, function(result, err)
+		if err == nil and result ~= nil then
+			batteryPercent = str(result.battery_percent)
+		end
+		render()
+	end)
+end
+
 -- Hibernation is ready when the dry run exits 0; otherwise the error says what is missing.
 local function checkHibernate()
 	bxrig.json({ "power", "hibernate", "--dry-run", "--json" }, function(_result, err)
@@ -171,6 +182,29 @@ local function section(title, children)
 		table.insert(kids, c)
 	end
 	return ui.column({ gap = 6 }, kids)
+end
+
+local function batteryPercentSection()
+	local checked = batteryPercent == "on"
+	return section("Battery on the bar", {
+		ui.row({ align = "center", gap = 12 }, {
+			ui.glyph({ name = "battery-3", size = 20, color = checked and "primary" or "on_surface_variant" }),
+			ui.column({ flexGrow = 1, gap = 2 }, {
+				ui.label({ text = "Show battery percentage", fontSize = 13, fontWeight = "semibold" }),
+				ui.label({ text = "Show the percentage next to the bar battery icon", fontSize = 11, color = "on_surface_variant", maxLines = 2 }),
+			}),
+			ui.toggle({
+				checked = checked,
+				enabled = busy == nil and batteryPercent ~= nil,
+				onChange = function(value)
+					local want = (value == true or value == "true") and "on" or "off"
+					apply("Battery percentage", { "appearance", "battery-percent", want }, function()
+						batteryPercent = want
+					end)
+				end,
+			}),
+		}),
+	})
 end
 
 local function stat(value, caption)
@@ -403,6 +437,7 @@ table.insert(header, ui.button({ glyph = "close", variant = "ghost", controlSize
 	else
 		if b ~= nil then
 			table.insert(items, batteryCard(b))
+			table.insert(items, batteryPercentSection())
 		else
 			table.insert(items, ui.row({ align = "center", gap = 10, padding = 12, radius = 12, fill = "surface_container" }, {
 				ui.glyph({ name = "plug", size = 22, color = "on_surface_variant" }),
@@ -472,6 +507,7 @@ function onOpen(_context)
 	panel.setWantsSecondTicks(true)
 	render()
 	fetch()
+	fetchBatteryPercent()
 	checkHibernate()
 end
 
@@ -484,5 +520,6 @@ function update()
 	local every = now < fastUntilMs and FAST_MS or REFRESH_MS
 	if now - lastFetchMs >= every and limitDraft == nil then
 		fetch()
+		fetchBatteryPercent()
 	end
 end
