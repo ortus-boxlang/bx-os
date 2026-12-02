@@ -6,7 +6,9 @@
  * your rc files that loads it. The rc files keep everything else you wrote and a block is added only once. Every write goes through
  * the config service (backup, journal). A bash login shell does not read ~/.bashrc, so the file bash does read at login
  * (~/.bash_profile, ~/.bash_login or ~/.profile, the first one that exists) gets a second marked block that loads ~/.bashrc, unless
- * it already does. Works with `bxrig.ConfigService` and the templates path.sh and path.fish.
+ * it already does. It also writes ~/.config/environment.d/60-bxrig-path.conf for the systemd user session so GUI apps (Noctalia,
+ * Vicinae, etc.) see the same PATH; after writing, `systemctl --user set-environment` is called so running processes pick it up
+ * without logging out. Works with `bxrig.ConfigService` and the templates path.sh and path.fish.
  */
 class PathSetup {
 
@@ -120,10 +122,11 @@ class PathSetup {
 	 * @param hasFish True when fish is installed or ~/.config/fish exists, so its conf.d file is written.
 	 * @param hasZsh True when zsh is installed or ~/.zshrc exists, so its rc file gets the block.
 	 * @param login The absolute path of the bash login file (see loginFile).
+	 * @param sessionPath The current systemd user session PATH (read by apply, defaults to "").
 	 *
 	 * @return An array of entry structs.
 	 */
-	function entries( cfgHome, home, rc = {}, hasFish = false, hasZsh = false, login = "" ) {
+	function entries( cfgHome, home, rc = {}, hasFish = false, hasZsh = false, login = "", sessionPath = "" ) {
 		var td = new bxrig.TemplateData();
 		var initFile = arguments.cfgHome & "/bxrig/path.sh";
 		var texts = { bashrc: "", login: "", zshrc: "" };
@@ -135,11 +138,19 @@ class PathSetup {
 		// a login shell only needs the extra block when its file does not already load ~/.bashrc
 		if ( !find( ".bashrc", texts.login ) ) out.append( { name: "rc-bash-login", target: loginTarget, mode: "644", content: withBlock( texts.login, loginMarkStart(), loginMarkEnd(), loginBody() ), current: texts.login, once: false, rc: true } );
 		if ( arguments.hasZsh ) out.append( { name: "rc-zsh", target: arguments.home & "/.zshrc", mode: "644", content: withBlock( texts.zshrc, pathMarkStart(), pathMarkEnd(), loadBody( initFile ) ), current: texts.zshrc, once: false, rc: true } );
+		// environment.d entry for systemd user session (applies to GUI apps like Noctalia, Vicinae)
+		if ( len( sessionPath ) ) {
+			var absFolders = folders().map( function( f ) { return replace( f, "~", home, "all" ); } );
+			var newPath = absFolders.toList( ":" ) & ":" & sessionPath;
+			var envDPath = arguments.cfgHome & "/environment.d/60-bxrig-path.conf";
+			out.append( { name: "environment-d", target: envDPath, mode: "644", content: "PATH=" & newPath, once: false } );
+		}
 		return out;
 	}
 
 	/**
 	 * Writes the files. The managed init is rewritten when it is clean and kept when you changed it; an rc file gets its block once.
+	 * After writing, it also applies the environment.d entry to the live systemd user session so running GUI processes pick up the new PATH.
 	 *
 	 * @return A struct { written, kept, failed } with entry names.
 	 */
@@ -155,13 +166,25 @@ class PathSetup {
 		};
 		var hasFish = directoryExists( cfg & "/fish" ) || proc.has( "fish" );
 		var hasZsh = fileExists( home & "/.zshrc" ) || proc.has( "zsh" );
+		// Read the current systemd user session PATH so the environment.d entry can be built from it (env.d cannot append to $PATH, it replaces it)
+		var sessionPath = "";
+		var envOutput = proc.exec( [ "systemctl", "--user", "show-environment" ], 5 ).output;
+		for ( var line in listToArray( envOutput, chr( 10 ) ) ) {
+			if ( left( trim( line ), 5 ) == "PATH=" ) { sessionPath = mid( line, 6 ); break; }
+		}
 		var out = { written: [], kept: [], failed: [] };
-		for ( var e in entries( cfg, home, rc, hasFish, hasZsh, login ) ) {
+		for ( var e in entries( cfg, home, rc, hasFish, hasZsh, login, sessionPath ) ) {
 			var st = variables.config.configState( e );
 			// compare(), never ==: strings compare case-insensitively on MatchBox
 			if ( structKeyExists( e, "rc" ) && compare( e.current, e.content ) == 0 ) { out.kept.append( e.name ); continue; }
 			if ( !structKeyExists( e, "rc" ) && ( st == "drifted" || st == "blocked" ) ) { out.kept.append( e.name ); continue; }
 			if ( variables.config.configWrite( e, e.content, "apply", true, false ) == 0 ) out.written.append( e.name ); else out.failed.append( e.name );
+		}
+		// Apply the new PATH to the live systemd user session so GUI apps see it without logging out
+		if ( len( sessionPath ) ) {
+			var absFolders = folders().map( function( f ) { return replace( f, "~", home, "all" ); } );
+			var newPath = absFolders.toList( ":" ) & ":" & sessionPath;
+			proc.exec( [ "systemctl", "--user", "set-environment", "PATH=" & newPath ], 5 );
 		}
 		return out;
 	}
