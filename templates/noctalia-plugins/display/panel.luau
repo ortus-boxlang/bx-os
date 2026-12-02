@@ -26,6 +26,7 @@ local selected = nil -- the selected screen's name
 local arrangeRef = nil -- the screen the buttons place the selected one next to (with more than two screens)
 local brightness = nil -- percent of the laptop panel, nil when there is none
 local scaleDraft = nil -- the scale while the Looks like slider is being dragged
+local nightshift = nil -- true when the global night-light service is active
 local cast = nil -- the answer of `cast list`
 local castError = nil
 local busy = nil -- text of what is running
@@ -65,8 +66,12 @@ local function fetch()
 		end
 		render()
 	end, 30000)
-	bxrig.json({ "display", "brightness", "--json" }, function(data, err)
+	 bxrig.json({ "display", "brightness", "--json" }, function(data, err)
 		brightness = (err == nil and type(data) == "table") and data.percent or nil
+		render()
+	end)
+	bxrig.json({ "nightshift", "status", "--json" }, function(data, err)
+		nightshift = err == nil and data.active == true or nil
 		render()
 	end)
 end
@@ -174,6 +179,21 @@ local function act(label, args, keep)
 			end
 		else
 			errorText = label .. ": " .. (msg ~= "" and msg or "failed")
+		end
+		fetch()
+	end, 60000)
+end
+
+local function nightshiftAct(value)
+	if busy ~= nil or nightshift == nil then
+		return
+	end
+	busy = "Night Light"
+	render()
+	bxrig.run({ "nightshift", value and "on" or "off" }, function(ok, msg)
+		busy = nil
+		if not ok then
+			errorText = msg ~= "" and msg or "Night Light failed"
 		end
 		fetch()
 	end, 60000)
@@ -566,6 +586,25 @@ local function detail()
 			end, deg == 0 and "device-desktop" or (deg == 90 and "rotate-clockwise" or (deg == 270 and "rotate" or "rotate-2"))))
 		end
 		table.insert(kids, ui.row({ gap = 6 }, rot))
+		table.insert(kids, section("Adaptive display", "adjustments-horizontal"))
+		table.insert(kids, ui.row({ gap = 8 }, {
+			ui.row({ flexGrow = 1, align = "center", gap = 8, padding = 10, radius = 12, fill = "on_surface/0.07" }, {
+				ui.glyph({ name = "refresh-dot", size = 16, color = "on_surface_variant" }),
+				ui.label({ text = "VRR", fontSize = 12, fontWeight = "semibold", flexGrow = 1 }),
+				ui.toggle({ checked = tonumber(m.vrr) == 1 or m.vrr == true, enabled = busy == nil, onChange = function(v)
+					local value = (v == true or v == "true") and "on" or "off"
+					act("VRR", { "vrr", name, value }, true)
+				end }),
+			}),
+			(m.supports_hdr == true) and ui.row({ flexGrow = 1, align = "center", gap = 8, padding = 10, radius = 12, fill = "on_surface/0.07" }, {
+				ui.glyph({ name = "brightness-up", size = 16, color = "on_surface_variant" }),
+				ui.label({ text = "HDR", fontSize = 12, fontWeight = "semibold", flexGrow = 1 }),
+				ui.toggle({ checked = tonumber(m.hdr) == 1, enabled = busy == nil, onChange = function(v)
+					local value = (v == true or v == "true") and "on" or "off"
+					act("HDR", { "hdr", name, value }, true)
+				end }),
+			}) or ui.label({ text = "HDR not reported", fontSize = 10, color = "on_surface_variant", flexGrow = 1, textAlign = "center" }),
+		}))
 	end
 	if m.internal == true then
 		if brightness ~= nil then
@@ -602,6 +641,17 @@ local function detail()
 			end }),
 		}))
 	end
+	table.insert(kids, section("Color & comfort", "moon-stars"))
+	table.insert(kids, ui.row({ gap = 10, align = "center", padding = 10, radius = 14, fill = "on_surface/0.07" }, {
+		ui.glyph({ name = "moon-stars", size = 16, color = "on_surface_variant" }),
+		ui.column({ flexGrow = 1, gap = 1 }, {
+			ui.label({ text = "Night Light", fontSize = 12, fontWeight = "semibold" }),
+			ui.label({ text = "Warmer colors after sunset", fontSize = 10, color = "on_surface_variant", maxLines = 2 }),
+		}),
+		ui.toggle({ checked = nightshift == true, enabled = busy == nil and nightshift ~= nil, onChange = function(v)
+			nightshiftAct(v == true or v == "true")
+		end }),
+	}))
 	return ui.column({ gap = 8 }, kids)
 end
 
