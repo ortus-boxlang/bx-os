@@ -18,6 +18,8 @@ m = c['bar']['main']
 # Standard: logo, workspaces, active window | clock, media | ... quick settings, control center (the grid button is in the dock)
 assert m['start'] == ['bxrig-menu', 'workspaces', 'active_window'] and m['center'] == ['bxrig-clock', 'bxrig-media']
 assert m['end'][-2:] == ['bxrig-quick', 'bxrig-control'] and 'battery' not in m['end'] and 'launcher' not in m['start']
+assert 'keyboard_layout' in m['end'] and c['widget']['keyboard_layout']['hide_when_single_layout'] is True
+assert 'bxrig-keyboard' not in m['end'] and 'bxrig/keyboard' not in c['plugins']['enabled']
 assert c['widget']['bxrig-clock']['type'] == 'bxrig/clock:bar' and c['plugin_settings']['bxrig/clock']['format'] == '%b %-d - %H:%M'
 assert c['widget']['bxrig-menu']['type'] == 'custom_button' and 'setsid bxrig menu' in c['widget']['bxrig-menu']['actions']['left']
 assert c['widget']['bxrig-menu']['custom_image'].endswith('/plates/bxrig-menu.svg')
