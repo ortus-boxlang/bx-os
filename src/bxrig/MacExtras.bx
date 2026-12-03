@@ -54,6 +54,7 @@ class MacExtras {
 	function window( action, asJson ) {
 		if ( !variables.proc.has( "hyprctl" ) ) return need( "window", "hyprctl", "This needs Hyprland.", arguments.asJson );
 		if ( arguments.action == "status" ) return minimizedStatus( arguments.asJson );
+		if ( arguments.action == "active" ) return activeWindow( arguments.asJson );
 		if ( arguments.action == "minimize" ) return dispatch( "window", [ "movetoworkspacesilent", "special:minimized" ], 'hl.dsp.window.move({ workspace = "special:minimized", follow = false })', arguments.asJson );
 		if ( left( arguments.action, 8 ) == "restore:" ) return restoreAddress( mid( arguments.action, 9, len( arguments.action ) ) , arguments.asJson );
 		if ( arguments.action == "restore" ) return dispatch( "window", [ "movetoworkspace", "previous" ], 'hl.dsp.window.move({ workspace = "previous", follow = true })', arguments.asJson );
@@ -90,6 +91,26 @@ class MacExtras {
 		var aw = variables.proc.exec( [ "hyprctl", "activeworkspace", "-j" ], 10 );
 		if ( aw.exitCode == 0 ) try { active = jsonDeserialize( aw.output ).name == "special:minimized"; } catch ( any ignored ) {}
 		return variables.cli.say( "window status", "ok", { count: rows.len(), active: active, windows: rows }, arguments.asJson, [ rows.len() ? rows.len() & " minimized window(s)" : "No minimized windows." ] );
+	}
+
+	/**
+	 * Reports the focused window's application name and class for the active-app bar widget.
+	 *
+	 * @param asJson Whether to print the standard JSON envelope.
+	 * @return The exit code: 0 with { name, class, title }, or 4 when no window is focused.
+	 */
+	function activeWindow( asJson ) {
+		var r = variables.proc.exec( [ "hyprctl", "activewindow", "-j" ], 10 );
+		if ( r.exitCode != 0 ) return variables.cli.say( "window active", "precondition", { error: "no active window" }, arguments.asJson, [ "No active window." ] );
+		try {
+			var w = jsonDeserialize( r.output );
+			var c = w.class ?: "";
+			var n = len( c ) ? listLast( reReplace( c, "^(.+)[.]", "" ), "." ) : "";
+			if ( len( n ) ) n = uCase( left( n, 1 ) ) & mid( n, 2, len( n ) );
+			return variables.cli.say( "window active", "ok", { name: n, class: c, title: w.title ?: "", workspace: w.workspace ?: {} }, arguments.asJson, [ len( n ) ? n : "Active window" ] );
+		} catch ( any e ) {
+			return variables.cli.say( "window active", "precondition", { error: "active window returned invalid JSON" }, arguments.asJson, [ "No active window." ] );
+		}
 	}
 
 	/**

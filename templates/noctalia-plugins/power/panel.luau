@@ -576,6 +576,7 @@ table.insert(header, ui.button({ glyph = "close", variant = "ghost", controlSize
 			}))
 		end
 		table.insert(items, section("Power profile", { profileCards() }))
+		table.insert(items, section("Session", { sessionButtons() }))
 		if b ~= nil then
 			table.insert(items, section("When the lid closes", {
 				ui.label({ text = "On battery", fontSize = 11, color = "on_surface_variant" }),
@@ -589,7 +590,6 @@ table.insert(header, ui.button({ glyph = "close", variant = "ghost", controlSize
 				ui.label({ text = "Applies from the next login. Asks for your password in a terminal.", fontSize = 11, color = "on_surface_variant", maxLines = 2 }),
 			}))
 		end
-		table.insert(items, section("Session", { sessionButtons() }))
 		if b ~= nil and data.charge_limit_supported == true and (tonumber(b.charge_limit) or -1) >= 0 then
 			table.insert(items, limitSection(b))
 		end

@@ -107,6 +107,8 @@ The keys you will use most, in the Traditional style unless noted:
 | `Super+Ctrl+L` | Lock |
 | `Super+Q` | Close window |
 | `Super+H` / `Super+Shift+H` | Minimize / show and restore the focused minimized window |
+| `Super+F7/F8/F9` | Previous track / play-pause / next track |
+| `Super+F10/F11/F12` | Mute / system volume down / system volume up |
 | `Super+M` | Maximize or restore the window (the bar stays) |
 | `Super+Alt+Left` / `Right` / `Up` / `Down` | Snap the window to the left / right / top / bottom half of the screen |
 | `Super+Alt+Shift+C` | Center the floating window |

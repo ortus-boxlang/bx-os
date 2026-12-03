@@ -232,7 +232,7 @@ Builds on sections 2 to 4 (mutation rules, exit codes, `--json`), the config ser
 bxrig setup hyprland [--yes] [--dry-run] [--json]    packages, images, starter configs, shortcut files
 bxrig setup hyprland --terminal=ghostty|kitty|alacritty|foot|konsole   Super+Enter terminal (ghostty default)
 bxrig setup hyprland --layout=dwindle|master|scrolling|floating        default window layout in the starter hyprland.lua (dwindle default)
-bxrig setup hyprland --workspaces=N --natural-scroll --layouts=us-intl,es --theme=dark|light|auto --wallpaper=box|grid|aurora|minimal   starter choices (defaults: 2, off, us, dark, box); two or more keyboard layouts switch with Alt+Shift
+bxrig setup hyprland --workspaces=N --natural-scroll --layouts=us-intl,es --theme=dark|light|auto --wallpaper=box|grid|aurora|minimal   starter choices (defaults: 2, off, us, dark, box); two or more keyboard layouts switch with the BxRig input shortcut
 bxrig setup terminal [--default=ghostty] [--also=kitty,foot,...]       install terminals, starter configs with the Nerd Font
 bxrig setup shell [--shell=zsh|fish|bash]                              Starship + shell init, login shell (zsh default)
 bxrig setup xremap [--yes]                           Cmd-style keys: AUR package, input access, user service

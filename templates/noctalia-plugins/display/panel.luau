@@ -34,6 +34,7 @@ local busy = nil -- text of what is running
 local errorText = nil
 local keepDeadline = nil -- when "Keep these settings?" ends, in ms
 local closeButton = true
+local brightnessLabel = nil
 
 local render
 
@@ -697,6 +698,9 @@ local function keepBar()
 end
 
 local function screensPage()
+	if brightnessLabel == nil then
+		brightnessLabel = noctalia.getSetting("widget.brightness.show_label") ~= false
+	end
 	local right = detail()
 	local body = ui.column({ gap = 14 }, {
 		canvas(),
@@ -712,6 +716,18 @@ local function screensPage()
 		table.insert(kids, layouts)
 	end
 	table.insert(kids, body)
+	table.insert(kids, ui.column({ gap = 8, padding = 12, radius = 12, fill = "surface_container" }, {
+		ui.label({ text = "BAR LABELS", fontSize = 10, fontWeight = "bold", color = "on_surface_variant" }),
+		ui.row({ align = "center", gap = 10 }, {
+			ui.glyph({ name = "brightness", size = 18, color = "on_surface_variant" }),
+			ui.label({ text = "Brightness percentage", fontSize = 12, flexGrow = 1 }),
+			ui.toggle({ checked = brightnessLabel, onChange = function(v)
+				brightnessLabel = v == true or v == "true"
+				noctalia.runAsync({ "noctalia", "msg", "config-set", "widget.brightness.show_label", brightnessLabel and "true" or "false" })
+				render()
+			end }),
+		}),
+	}))
 	return kids
 end
 

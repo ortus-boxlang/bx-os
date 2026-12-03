@@ -923,6 +923,8 @@ bxrig display scale NAME auto|0.5..4
 bxrig display rotate NAME 0|90|180|270
 bxrig display mode NAME preferred|WxH[@R]
 bxrig display position NAME auto|XxY
+bxrig display vrr NAME on|off
+bxrig display hdr NAME auto|on|off
 bxrig display mirror on|off
 bxrig display laptop on|off
 bxrig display brightness [up|down|set N]
@@ -943,7 +945,7 @@ bxrig display arrange DP-2 right-of eDP-1
 bxrig display revert
 ```
 
-> On Hyprland it writes theme/monitors.lua and reloads. `arrange` works out the position from the sizes (pixels divided by the scale, turned for 90 and 270 degrees); `layout` is laptop only, laptop plus monitors, the laptop mirrored, or monitors only; `revert` goes back to what was saved before the last change (again: forward). `brightness` without an argument reads the laptop panel level. The panel is `bxrig/display` (Quick settings tile Display, `Super+Ctrl+D`).
+> On Hyprland it writes theme/monitors.lua and reloads. `vrr` writes the per-monitor VRR policy; `hdr` writes the per-monitor HDR capability policy (auto, on or off). `arrange` works out the position from the sizes (pixels divided by the scale, turned for 90 and 270 degrees); `layout` is laptop only, laptop plus monitors, the laptop mirrored, or monitors only; `revert` goes back to what was saved before the last change (again: forward). `brightness` without an argument reads the laptop panel level. The panel is `bxrig/display` (Quick settings tile Display, `Super+Ctrl+D`).
 
 ### `bxrig cast` {#bxrig-cast}
 
@@ -2095,13 +2097,14 @@ bxrig forcequit --pick
 Minimize, restore and snap windows, and the quake console.
 
 ```text
-bxrig window minimize|restore|quake [--json]
+bxrig window status|minimize|restore [ADDRESS]|quake [--json]
 bxrig window quake send [--json]
 bxrig window snap left|right|top|bottom [--json]
 bxrig window close-all | tiled-fullscreen [--json]
 ```
 
 ```bash
+bxrig window status
 bxrig window minimize
 bxrig window restore
 bxrig window quake
@@ -2110,7 +2113,7 @@ bxrig window snap left
 bxrig window tiled-fullscreen
 ```
 
-> quake shows or hides the special workspace qconsole (the default terminal starts there the first time); quake send moves the focused window onto it. snap left|right|top|bottom floats the focused window onto that half of its monitor. Hyprland only. close-all asks every window to close (apps with unsaved work still ask), then goes to workspace 1; tiled-fullscreen makes the app full screen inside its tile (again to undo).
+> status lists the windows in special:minimized for the minimized drawer and bar badge. quake shows or hides the special workspace qconsole (the default terminal starts there the first time); quake send moves the focused window onto it. snap left|right|top|bottom floats the focused window onto that half of its monitor. Hyprland only. close-all asks every window to close (apps with unsaved work still ask), then goes to workspace 1; tiled-fullscreen makes the app full screen inside its tile (again to undo).
 
 ### `bxrig overview` {#bxrig-overview}
 
@@ -2194,6 +2197,7 @@ bxrig input doctor | gestures [--yes] [--dry-run] [--json]
 bxrig input touchpad|touchscreen [on|off|toggle|status] [--json]
 bxrig input natural-scroll [on|off|status] [--dry-run] [--json]
 bxrig input layouts [ID,ID...|status] [--dry-run] [--json]
+bxrig input layouts menu
 ```
 
 Changes the system: needs `--yes`. Without it you get the plan (exit 2); `--dry-run` shows it and exits 0.
@@ -2204,9 +2208,10 @@ bxrig input offer --dry-run
 bxrig input apple --scroll-speed=48 --yes
 bxrig input logitech
 bxrig input touchpad off
+bxrig input layouts menu
 ```
 
-> touchpad and touchscreen switch the device off and on in a Hyprland session (hyprctl eval hl.device); a login turns it back on.
+> touchpad and touchscreen switch the device off and on in a Hyprland session (hyprctl eval hl.device); a login turns it back on. The layouts menu selects any layout or variant listed by the system XKB rules.
 
 ### `bxrig audio` {#bxrig-audio}
 

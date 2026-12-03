@@ -33,7 +33,7 @@ local function draw()
 	if not barWidget.isVertical() then
 		table.insert(kids, ui.label({ text = short(label), fontSize = 12, maxLines = 1 }))
 	end
-	barWidget.render(container({ gap = 6, align = "center" }, kids))
+	barWidget.render(container({ gap = 6, align = "center", paddingH = 8 }, kids))
 	barWidget.setTooltip(label .. (data.muted and " (muted)" or "  " .. tostring(data.volume) .. "%") .. "\nClick: player  Scroll: volume")
 end
 

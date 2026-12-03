@@ -32,6 +32,19 @@ local function pattern()
 	return f
 end
 
+local function titleCaseMonth(text, p)
+	local token = p:find("%%B") ~= nil and "%B" or (p:find("%%b") ~= nil and "%b" or nil)
+	if token == nil then
+		return text
+	end
+	local month = noctalia.formatTime(token)
+	if month == nil or month == "" then
+		return text
+	end
+	local title = month:sub(1, 1):upper() .. month:sub(2)
+	return text:gsub(month, title, 1)
+end
+
 -- seconds are on screen when the pattern has one of the second-resolution tokens
 local function showsSeconds(p)
 	return p:find("%%[STsrcX]") ~= nil
@@ -75,7 +88,7 @@ end
 function draw()
 	local p = pattern()
 	local mode = weatherMode()
-	local text = noctalia.formatTime(p)
+	local text = titleCaseMonth(noctalia.formatTime(p), p)
 	local key = text .. "|" .. mode .. "|" .. (weather ~= nil and (tostring(weather.glyph) .. tostring(weather.temp)) or "")
 	if key ~= lastText then
 		lastText = key

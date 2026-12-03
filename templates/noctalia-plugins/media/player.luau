@@ -72,6 +72,10 @@ end
 function M.make(mode)
 	local big = mode == "big"
 	local P
+	local rememberedPlayer = noctalia.state.get("media.player")
+	if type(rememberedPlayer) ~= "string" then
+		rememberedPlayer = ""
+	end
 
 	-- The position now: what the CLI said, plus the time since, while it plays.
 	local function position(s)
@@ -122,6 +126,13 @@ function M.make(mode)
 				P.state.players = data.players or {}
 			end, { channel = "players" })
 		end
+		noctalia.runAsync({ "wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@" }, function(result)
+			local raw = tostring(result.stdout or "")
+			local value = tonumber(raw:match("Volume:%s*([%d.]+)"))
+			P.state.systemVolume = value ~= nil and math.floor(math.max(0, math.min(1, value)) * 100 + 0.5) or 0
+			P.state.systemMuted = raw:find("MUTED", 1, true) ~= nil
+			P:render()
+		end)
 	end
 
 	-- Runs an action, then asks again so the panel shows what really happened.
@@ -219,6 +230,27 @@ function M.make(mode)
 		})
 	end
 
+	local function systemVolumeRow(s)
+		local level = s.systemMuted and "volume-3" or (s.systemVolume < 34 and "volume-2" or "volume")
+		return ui.row({ gap = 8, align = "center", flexGrow = 1 }, {
+			circle("system-mute", level, 32, s.systemMuted and "soft" or "ghost", function()
+				noctalia.runAsync({ "wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle" }, function()
+					refresh()
+				end)
+			end),
+			ui.slider({ flexGrow = 1, min = 0, max = 100, step = 1, value = s.systemMuted and 0 or s.systemVolume, onChange = function(value)
+				s.systemVolume = math.max(0, math.min(100, math.floor((tonumber(value) or s.systemVolume) + 0.5)))
+				s.systemMuted = false
+				P:render()
+			end, onDragEnd = function()
+				noctalia.runAsync({ "wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", tostring(s.systemVolume) .. "%" }, function()
+					refresh()
+				end)
+			end }),
+			ui.label({ text = tostring(s.systemMuted and 0 or s.systemVolume) .. "%", fontSize = 11, color = "on_surface_variant" }),
+		})
+	end
+
 	-- one quiet pill per running player; the one in control is tinted
 	local function playersRow(s)
 		local list = s.players or {}
@@ -240,6 +272,7 @@ function M.make(mode)
 					fill = on and "primary/0.18" or "on_surface/0.07",
 					onClick = function()
 						P.state.player = name
+						noctalia.state.set("media.player", name)
 						refresh()
 					end,
 				}, {
@@ -315,7 +348,10 @@ function M.make(mode)
 				seek,
 				times(pos, d),
 				ui.row({ align = "center", justify = "center" }, { controls(d) }),
+				ui.label({ text = "Player volume", fontSize = 11, color = "on_surface_variant" }),
 				volumeRow(d),
+				ui.label({ text = "System volume", fontSize = 11, color = "on_surface_variant" }),
+				systemVolumeRow(s),
 			}
 			local pl = playersRow(s)
 			if pl ~= nil then
@@ -335,7 +371,10 @@ function M.make(mode)
 			}),
 			seek,
 			times(pos, d),
+			ui.label({ text = "Player volume", fontSize = 11, color = "on_surface_variant" }),
 			volumeRow(d),
+			ui.label({ text = "System volume", fontSize = 11, color = "on_surface_variant" }),
+			systemVolumeRow(s),
 		})
 	end
 
@@ -344,7 +383,7 @@ function M.make(mode)
 		id = big and "panel" or "mini",
 		swappable = false,
 		state = function()
-			return { d = NONE, since = 0, ticks = 0, player = "", players = {} }
+			return { d = NONE, since = 0, ticks = 0, player = rememberedPlayer, players = {}, systemVolume = 0, systemMuted = false }
 		end,
 		open = function(self)
 			refresh()
