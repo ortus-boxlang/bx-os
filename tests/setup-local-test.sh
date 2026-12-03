@@ -125,7 +125,7 @@ run() {
 	rc=$?
 	set -e
 }
-extra_env=(HOME="$tmp/home")
+extra_env=(HOME="$tmp/home" BXRIG_BIN_DIR="$tmp/home/.local/bin")
 mbdir() { echo "$r/.cache/matchbox-src/$1"; }
 # the dev.env of the case as variables
 devenv() { ( . "$r/.cache/dev.env"; printf '%s|%s|%s|%s\n' "$MATCHBOX" "$MATCHBOX_REPO" "$MATCHBOX_REF" "$MATCHBOX_COMMIT" ); }
@@ -140,13 +140,13 @@ for kind in stable snapshot; do
 	[[ "$(devenv)" == "$tmp/home/.mvm/bin/matchbox|mvm ($kind)|$what|feedbee" ]] || fail "$kind dev.env: $(devenv)"
 	has "$w/out" "MatchBox in use: repo mvm ($kind), ref $what, commit feedbee, path $tmp/home/.mvm/bin/matchbox" "$kind: summary"
 	# a MatchBox without the terminal UI cannot compile bxrig: stop, say so, record nothing, switch to nothing
-	fresh; with_mvm=1; extra_env=(HOME="$tmp/home" FAKE_TUI=0); run setup-local.sh --matchbox "$kind" --no-build; extra_env=(HOME="$tmp/home")
+	fresh; with_mvm=1; extra_env=(HOME="$tmp/home" BXRIG_BIN_DIR="$tmp/home/.local/bin" FAKE_TUI=0); run setup-local.sh --matchbox "$kind" --no-build; extra_env=(HOME="$tmp/home" BXRIG_BIN_DIR="$tmp/home/.local/bin")
 	[[ $rc == 1 ]] || fail "$kind without the terminal UI: exit $rc: $(cat "$w/out")"
 	has "$w/out" "cannot compile BxRig" "$kind: the capability message"; has "$w/out" "--matchbox branch --matchbox-branch bxrig" "$kind: names the way out"
 	[[ ! -e "$r/.cache/dev.env" ]] || fail "$kind: a MatchBox that cannot compile bxrig was recorded"
 	lacks "$log" "cargo" "$kind: never switches to a branch build by itself"
 	# a snapshot-like MatchBox with bif-tui but without class sharing must be refused too (the real trap: it starts compiling and eats 50 GB)
-	fresh; with_mvm=1; extra_env=(HOME="$tmp/home" FAKE_SHARE=0); run setup-local.sh --matchbox "$kind" --no-build; extra_env=(HOME="$tmp/home")
+	fresh; with_mvm=1; extra_env=(HOME="$tmp/home" BXRIG_BIN_DIR="$tmp/home/.local/bin" FAKE_SHARE=0); run setup-local.sh --matchbox "$kind" --no-build; extra_env=(HOME="$tmp/home" BXRIG_BIN_DIR="$tmp/home/.local/bin")
 	[[ $rc == 1 ]] || fail "$kind without class sharing: exit $rc: $(cat "$w/out")"
 	has "$w/out" "cannot compile BxRig efficiently" "$kind: the class-sharing message"; has "$w/out" "e7812e6" "$kind: names the fix"
 	[[ ! -e "$r/.cache/dev.env" ]] || fail "$kind: a MatchBox that cannot compile bxrig was recorded"
@@ -171,9 +171,9 @@ fresh; run setup-local.sh --matchbox branch --release --no-build
 has "$log" "cargo build --release --features bif-tui (in $(mbdir ortus-boxlang-matchbox-bxrig))" "--release"
 has "$r/.cache/dev.env" "MATCHBOX=$(mbdir ortus-boxlang-matchbox-bxrig)/target/release/matchbox" "--release path in dev.env"
 # a branch that cannot compile bxrig (a build without bif-tui) is refused the same way
-fresh; extra_env=(HOME="$tmp/home" FAKE_TUI=0); run setup-local.sh --matchbox branch --no-build; extra_env=(HOME="$tmp/home")
+fresh; extra_env=(HOME="$tmp/home" BXRIG_BIN_DIR="$tmp/home/.local/bin" FAKE_TUI=0); run setup-local.sh --matchbox branch --no-build; extra_env=(HOME="$tmp/home" BXRIG_BIN_DIR="$tmp/home/.local/bin")
 [[ $rc == 1 ]] || fail "branch without the terminal UI: exit $rc"; has "$w/out" "cannot compile BxRig" "branch: the capability message"; [[ ! -e "$r/.cache/dev.env" ]] || fail "branch: recorded"
-fresh; extra_env=(HOME="$tmp/home" FAKE_SHARE=0); run setup-local.sh --matchbox branch --no-build; extra_env=(HOME="$tmp/home")
+fresh; extra_env=(HOME="$tmp/home" BXRIG_BIN_DIR="$tmp/home/.local/bin" FAKE_SHARE=0); run setup-local.sh --matchbox branch --no-build; extra_env=(HOME="$tmp/home" BXRIG_BIN_DIR="$tmp/home/.local/bin")
 [[ $rc == 1 ]] || fail "branch without class sharing: exit $rc"; has "$w/out" "cannot compile BxRig efficiently" "branch: the class-sharing message"; [[ ! -e "$r/.cache/dev.env" ]] || fail "branch: recorded"
 
 # no terminal and no option: the branch build, said out loud
@@ -215,7 +215,7 @@ fresh; run setup-local.sh --matchbox-repo=https://github.com/someone/matchbox-fo
 has "$log" "--branch topic https://github.com/someone/matchbox-fork.git $(mbdir someone-matchbox-fork-topic)" "a full URL is kept, .git is not in the dir name"
 fresh; run setup-local.sh --matchbox-repo https://git.example.org/team/mb --no-build
 has "$log" "--branch bxrig https://git.example.org/team/mb $(mbdir git.example.org-team-mb-bxrig)" "repo alone: another host, manifest ref"
-env_run() { set +e; env PATH="$tmp/bin:$base_path" FAKE_LOG="$log" MB_VERSION="$manifest_version" FAKE_MB_TEMPLATE="$tmp/mb-template" HOME="$tmp/home" "$@" bash "$r/scripts/setup-local.sh" --no-build </dev/null > "$w/out" 2>&1; rc=$?; set -e; }
+env_run() { set +e; env PATH="$tmp/bin:$base_path" FAKE_LOG="$log" MB_VERSION="$manifest_version" FAKE_MB_TEMPLATE="$tmp/mb-template" HOME="$tmp/home" BXRIG_BIN_DIR="$tmp/home/.local/bin" "$@" bash "$r/scripts/setup-local.sh" --no-build </dev/null > "$w/out" 2>&1; rc=$?; set -e; }
 fresh; env_run BXRIG_MATCHBOX_BRANCH=develop BXRIG_MATCHBOX_REPO=someone/fork
 has "$log" "--branch develop https://github.com/someone/fork $(mbdir someone-fork-develop)" "env vars"
 fresh; env_run BXRIG_MATCHBOX_BRANCH=develop
@@ -301,7 +301,7 @@ fi
 # get-matchbox.sh: default behaviour first
 published() { printf '#!/usr/bin/env bash\necho "matchbox version %s"\n' "$1" > "$w/published"; chmod +x "$w/published"; }
 fresh; published "$manifest_version"
-extra_env=(HOME="$tmp/home" FAKE_PUBLISHED="$w/published"); run get-matchbox.sh "$w/out-mb"; extra_env=(HOME="$tmp/home")
+extra_env=(HOME="$tmp/home" BXRIG_BIN_DIR="$tmp/home/.local/bin" FAKE_PUBLISHED="$w/published"); run get-matchbox.sh "$w/out-mb"; extra_env=(HOME="$tmp/home" BXRIG_BIN_DIR="$tmp/home/.local/bin")
 [[ $rc == 0 ]] || fail "get-matchbox default: $rc: $(cat "$w/out")"
 lacks "$log" "cargo" "the default path takes the published build"
 has "$w/out-mb.info" "version=$manifest_version" "default .info"
@@ -312,17 +312,17 @@ has "$log" "git clone --quiet --depth 1 --branch bxrig $manifest_repo" "--from-s
 has "$log" "cargo build --release --locked --features bif-tui" "--from-source keeps --locked"
 # the check is not weakened: a published build with another version is refused, and so is a source build of it
 fresh; published 0.99.0
-extra_env=(HOME="$tmp/home" FAKE_PUBLISHED="$w/published" FAKE_MB_VERSION=0.99.0); run get-matchbox.sh "$w/out-mb"; extra_env=(HOME="$tmp/home")
+extra_env=(HOME="$tmp/home" BXRIG_BIN_DIR="$tmp/home/.local/bin" FAKE_PUBLISHED="$w/published" FAKE_MB_VERSION=0.99.0); run get-matchbox.sh "$w/out-mb"; extra_env=(HOME="$tmp/home" BXRIG_BIN_DIR="$tmp/home/.local/bin")
 [[ $rc != 0 ]] || fail "a wrong published version was accepted"; has "$w/out" "box.json wants $manifest_version" "published version mismatch is an error"
 [[ ! -e "$w/out-mb" ]] || fail "a refused MatchBox was installed"
-fresh; extra_env=(HOME="$tmp/home" FAKE_MB_VERSION=0.99.0); run get-matchbox.sh "$w/out-mb" --from-source; extra_env=(HOME="$tmp/home")
+fresh; extra_env=(HOME="$tmp/home" BXRIG_BIN_DIR="$tmp/home/.local/bin" FAKE_MB_VERSION=0.99.0); run get-matchbox.sh "$w/out-mb" --from-source; extra_env=(HOME="$tmp/home" BXRIG_BIN_DIR="$tmp/home/.local/bin")
 [[ $rc != 0 ]] || fail "a wrong source build was accepted by default"
 # the same --ref/--repo as box.json is the default path
 fresh; run get-matchbox.sh "$w/out-mb" --ref bxrig --repo ortus-boxlang/matchbox --from-source
 has "$log" "cargo build --release --locked" "the manifest ref and repo keep the default path"
 
 # --ref / --repo: built from source, a version difference is a warning
-fresh; extra_env=(HOME="$tmp/home" FAKE_MB_VERSION=0.99.0); run get-matchbox.sh "$w/out-mb" --ref develop; extra_env=(HOME="$tmp/home")
+fresh; extra_env=(HOME="$tmp/home" BXRIG_BIN_DIR="$tmp/home/.local/bin" FAKE_MB_VERSION=0.99.0); run get-matchbox.sh "$w/out-mb" --ref develop; extra_env=(HOME="$tmp/home" BXRIG_BIN_DIR="$tmp/home/.local/bin")
 [[ $rc == 0 ]] || fail "get-matchbox --ref: $rc: $(cat "$w/out")"
 has "$log" "git clone --quiet --depth 1 --branch develop $manifest_repo" "--ref clones that ref"
 has "$log" "cargo build --release --features bif-tui" "--ref builds in release mode"
@@ -363,14 +363,14 @@ esac
 while (( $# )); do [[ "$1" == --output ]] && { echo built > "$2"; }; shift; done
 MB
 chmod +x "$w/mb"
-extra_env=(HOME="$tmp/home" MATCHBOX="$w/mb"); run dev-build.sh; extra_env=(HOME="$tmp/home")
+extra_env=(HOME="$tmp/home" BXRIG_BIN_DIR="$tmp/home/.local/bin" MATCHBOX="$w/mb"); run dev-build.sh; extra_env=(HOME="$tmp/home" BXRIG_BIN_DIR="$tmp/home/.local/bin")
 [[ $rc == 0 && -f "$r/dist/bxrig" ]] || fail "dev-build with a capable MatchBox (any version is fine): $rc: $(cat "$w/out")"
 rm -f "$r/dist/bxrig"
-extra_env=(HOME="$tmp/home" MATCHBOX="$w/mb" FAKE_TUI=0); run dev-build.sh; extra_env=(HOME="$tmp/home")
+extra_env=(HOME="$tmp/home" BXRIG_BIN_DIR="$tmp/home/.local/bin" MATCHBOX="$w/mb" FAKE_TUI=0); run dev-build.sh; extra_env=(HOME="$tmp/home" BXRIG_BIN_DIR="$tmp/home/.local/bin")
 [[ $rc == 1 ]] || fail "dev-build with a MatchBox without the terminal UI: exit $rc"
 has "$w/out" "cannot compile BxRig" "dev-build: the capability message"; has "$w/out" "0.99.0" "dev-build names the MatchBox version"; [[ ! -e "$r/dist/bxrig" ]] || fail "dev-build built with a MatchBox that cannot compile bxrig"
 rm -f "$r/dist/bxrig"
-extra_env=(HOME="$tmp/home" MATCHBOX="$w/mb" FAKE_SHARE=0); run dev-build.sh; extra_env=(HOME="$tmp/home")
+extra_env=(HOME="$tmp/home" BXRIG_BIN_DIR="$tmp/home/.local/bin" MATCHBOX="$w/mb" FAKE_SHARE=0); run dev-build.sh; extra_env=(HOME="$tmp/home" BXRIG_BIN_DIR="$tmp/home/.local/bin")
 [[ $rc == 1 ]] || fail "dev-build with a MatchBox without class sharing: exit $rc"
 has "$w/out" "cannot compile BxRig efficiently" "dev-build: the class-sharing message"; [[ ! -e "$r/dist/bxrig" ]] || fail "dev-build built with a MatchBox that cannot compile bxrig"
 
@@ -403,7 +403,7 @@ fresh; run setup-local.sh --matchbox branch --no-setup
 lacks "$log" "installer " "--no-setup: no installer stage ran"
 has "$w/out" "Machine setup skipped (--no-setup)" "--no-setup: says so"
 
-fresh; extra_env=(HOME="$tmp/home" FAKE_INSTALLER_FAIL=core); run setup-local.sh --matchbox branch; extra_env=(HOME="$tmp/home")
+fresh; extra_env=(HOME="$tmp/home" BXRIG_BIN_DIR="$tmp/home/.local/bin" FAKE_INSTALLER_FAIL=core); run setup-local.sh --matchbox branch; extra_env=(HOME="$tmp/home" BXRIG_BIN_DIR="$tmp/home/.local/bin")
 [[ $rc != 0 ]] || fail "a failed installer stage must fail setup-local"
 has "$w/out" "Machine setup failed at the core apps" "setup: failure names the stage"
 has "$w/out" "dist/bxrig is still ready" "setup: failure keeps the build"
