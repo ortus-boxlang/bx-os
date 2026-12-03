@@ -20,7 +20,7 @@ local loading = false
 local taskFailures = 0
 
 local function draw()
-	local kids = { ui.glyph({ name = "device-desktop-cog", color = reboot and "tertiary" or nil }) }
+	local kids = { ui.glyph({ name = "refresh", color = reboot and "tertiary" or nil }) }
 	if taskFailures > 0 then
 		table.insert(kids, ui.box({ width = 7, height = 7, radius = 4, fill = "error" }))
 	end

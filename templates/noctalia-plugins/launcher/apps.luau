@@ -242,12 +242,12 @@ function render()
 end
 
 local function fetch(force)
-    local argv = { "apps", "list", "--json" }
-    if force then
-        table.insert(argv, "--force")
-    end
-    loading = true
-    bxrig.json(argv, function(result, err)
+	local argv = { "apps", "list", "--json" }
+	if force then
+		table.insert(argv, "--force")
+	end
+	loading = true
+	bxrig.json(argv, function(result, err)
 		loading = false
 		if err ~= nil then
 			errorText = err

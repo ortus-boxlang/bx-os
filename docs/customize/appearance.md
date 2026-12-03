@@ -42,8 +42,8 @@ bxrig appearance background random        # or: list, set NAME, next
 | Layout | Start | Center | End |
 |---|---|---|---|
 | Minimal | logo, workspaces, active window | clock | tray, network, volume, battery*, notifications, quick settings, control center |
-| Standard | logo, workspaces, active window | clock, media | agents, capture, system, developer, VPN, tray, clipboard history, network, Bluetooth, volume, battery*, notifications, quick settings, control center |
-| Dense | as Standard | clock, weather, media | as Standard, plus brightness |
+| Standard | logo, workspaces, active window | clock | Boxy, agents, capture, system, developer, VPN, tray, clipboard history, network, Bluetooth, keyboard layout (only with two or more layouts), media, volume, display, battery*, notifications, quick settings, control center |
+| Dense | as Standard | clock, weather | as Standard |
 
 \* The battery widget is written only when a battery is found (a laptop). The Power panel controls whether it shows the percentage; the command-line equivalent is `appearance battery-percent on|off`.
 
@@ -230,3 +230,5 @@ bxrig about --json     # version, theme and links as data
 - Without fastfetch, `bxrig about` shows the laptop, the version and a hint to install it.
 
 Next: [Accessibility](accessibility.md), [Boxy's look and voice](boxy-look.md), [Shortcuts](../desktop/shortcuts.md).
+
+The display icon is one monitor with one screen and two small monitors when more than one is connected; it opens the Displays window. Only the clock sits in the middle, and the media title sits at the right, next to the volume.
