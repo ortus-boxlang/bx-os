@@ -19,14 +19,15 @@ hl.monitor({
 ---------------------
 local terminal    = "kitty"
 local browser     = "brave"
-local fileManager = "dolphin"
+local fileManager = "strata"
 
 -------------------
 ---- AUTOSTART ----
 -------------------
 hl.on("hyprland.start", function()
 	hl.exec_cmd("systemctl --user start hyprpolkitagent")
-	hl.exec_cmd("vicinae")
+	-- Vicinae's bare command only prints help; its packaged user service owns the server process.
+	hl.exec_cmd("systemctl --user start vicinae.service")
 end)
 
 -------------------------------
@@ -34,7 +35,7 @@ end)
 -------------------------------
 hl.env("XCURSOR_SIZE", "24")
 hl.env("HYPRCURSOR_SIZE", "24")
-hl.env("QT_QPA_PLATFORMTHEME", "qt6ct")
+hl.env("QT_QPA_PLATFORMTHEME", "kde")
 
 -----------------------
 ---- LOOK AND FEEL ----

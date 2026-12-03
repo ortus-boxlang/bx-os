@@ -82,10 +82,23 @@ class NoctaliaConfig {
 	//   timeFormat  the clock text, Noctalia date format tokens (docs.noctalia.dev/noctalia/configuration/date-format-tokens)
 	//   clockWeather off | icon | temp | both: the weather of your place before the clock (bxrig time bar weather)
 	//   plateDir    folder of the bar plate images (assets/icons/plates, written by `assets install` and by the bar commands)
+	/**
+	 * Returns the default values used when rendering the Noctalia bar configuration.
+	 *
+	 * The system-wide BxRig binary is preferred; a per-user binary is only a fallback, and BXRIG_BIN overrides both locations.
+	 * The Boxy button uses a separate white antenna-bot SVG so the bar stays legible on a dark background.
+	 *
+	 * @param home The user's home directory used for absolute asset and executable paths.
+	 * @return A struct containing the default bar layout, dock, battery, clock, plate directory, Boxy icon and BxRig command.
+	 */
 	function barDefaults( home ) {
+		var systemBin = "/usr/local/bin/bxrig";
+		var userBin = arguments.home & "/.local/bin/bxrig";
+		var configured = new bxrig.util.Env().get( "BXRIG_BIN", "" );
 		return { layout: "standard", dock: true, dockAuto: false, dockPos: "bottom", battery: false, percent: true,
 			timeFormat: defaultTimeFormat(), clockWeather: "off", plateDir: arguments.home & "/.local/share/bxrig/plates",
-			bxrigCommand: arguments.home & "/.local/bin/bxrig" };
+			boxyIcon: arguments.home & "/.local/share/icons/BxRig/scalable/apps/bxrig-boxy-bar.svg",
+			bxrigCommand: len( configured ) ? configured : ( fileExists( systemBin ) ? systemBin : ( fileExists( userBin ) ? userBin : systemBin ) ) };
 	}
 
 	function barOptions( home, opts = {} ) {
@@ -110,6 +123,7 @@ class NoctaliaConfig {
 		var o = barOptions( "", arguments.opts );
 		var start = [ "bxrig-menu" ];
 		if ( !o.dock ) start.append( "bxrig-apps" );
+		start.append( "bxrig-minimized" );
 		start.append( "workspaces" );
 		start.append( "active_window" );
 		var center = [ "bxrig-clock" ];
@@ -121,7 +135,7 @@ class NoctaliaConfig {
 			// Noctalia's own weather widget joins Dense, unless the clock already shows the weather (bxrig time bar weather): one is enough
 			if ( compare( l, "dense" ) == 0 && ( !structKeyExists( o, "clockWeather" ) || o.clockWeather == "off" ) ) center.append( "weather" );
 			center.append( "bxrig-media" );
-			end = [ "bxrig-capture", "bxrig-agents", "screenshot", "bxrig-system", "bxrig-dev", "bxrig-vpn", "tray", "clipboard", "network", "bluetooth", "keyboard_layout", "volume" ];
+			end = [ "bxrig-capture", "bxrig-boxy", "bxrig-agents", "screenshot", "bxrig-system", "bxrig-dev", "bxrig-vpn", "tray", "clipboard", "network", "bluetooth", "keyboard_layout", "volume" ];
 			if ( compare( l, "dense" ) == 0 ) end.append( "brightness" );
 		}
 		if ( o.battery ) end.append( "battery" );
@@ -140,9 +154,15 @@ class NoctaliaConfig {
 		return "[" & arguments.items.map( function( i ) { return '"' & i & '"'; } ).toList( ", " ) & "]";
 	}
 
-	// What the logo button runs: the BxRig menu, detached (setsid), with ~/.local/bin on the PATH the way the key binds do.
+	/**
+	 * Returns the Noctalia action used by the bar logo to open the BxRig menu panel.
+	 *
+	 * This is the same panel opened by the Super+Alt+Space shortcut, so the logo and shortcut show one menu provider.
+	 *
+	 * @return The Noctalia IPC command for the BxRig menu panel.
+	 */
 	function menuAction() {
-		return 'exec PATH="$HOME/.local/bin:$PATH" setsid bxrig menu >/dev/null 2>&1 &';
+		return "panel-toggle bxrig/launcher:menu";
 	}
 
 	// The bar, the widgets the layout needs, the dock and the launcher, as lines of config.toml.
@@ -164,21 +184,41 @@ class NoctaliaConfig {
 			'',
 			'[bar.main]',
 			'position = "top"',
-			'thickness = 38',
-			'background_opacity = 0.85',
+			'thickness = 42',
+			'background_opacity = 1.0',
 			'compositor_blur = true',
 			'radius = 14',
-			'margin_ends = 12',
-			'margin_edge = 8',
+			'margin_ends = 4',
+			'margin_edge = 4',
 			'padding = 12',
 			'widget_spacing = 8',
+			'scale = 1.15',
 			'capsule = false',
 			'color = "on_surface"',
 			'start = ' & tomlList( z.start ),
 			'center = ' & tomlList( z.center ),
 			'end = ' & tomlList( z.end ),
 			'',
-			'# The logo button opens the BxRig menu. Its plate carries its own outline, so it stays visible on dark and Retro bars.',
+			'# The brightness bar widget opens BxRig Displays instead of the Noctalia monitor panel.',
+			'[widget.brightness]',
+			'show_glyph = true',
+			'show_label = false',
+			'',
+			'[widget.brightness.actions]',
+			'left = "panel-toggle bxrig/display:panel"',
+			'',
+			'[widget.volume]',
+			'show_glyph = true',
+			'show_label = false',
+			'',
+			'[widget.volume.actions]',
+			'left = "panel-toggle control-center audio"',
+			'',
+			'# The screenshot icon opens BxRig Capture; the screenshot result itself uses the separate compact preview card.',
+			'[widget.screenshot.actions]',
+			'left = "panel-toggle bxrig/capture:panel"',
+			'',
+			'# The logo button opens the same BxRig menu panel as Super+Alt+Space. Its plate carries its own outline, so it stays visible on dark and Retro bars.',
 			'[widget.bxrig-menu]',
 			'type = "custom_button"',
 			'custom_image = ' & tomlString( plateDir & "/bxrig-menu.svg" ),
@@ -188,6 +228,20 @@ class NoctaliaConfig {
 			'',
 			'[widget.bxrig-menu.actions]',
 			'left = ' & tomlString( menuAction() ),
+			'',
+			'# The minimized-window drawer sits between the logo and workspaces, and is hidden when it is empty.',
+			'[widget.bxrig-minimized]',
+			'type = "bxrig/minimized:bar"',
+			'',
+			'[plugin_settings."bxrig/minimized"]',
+			'command = ' & tomlString( o.bxrigCommand ),
+			'',
+			'# The active window widget shows the application name, not the document title.',
+			'[widget.active_window]',
+			'type = "bxrig/active:bar"',
+			'',
+			'[plugin_settings."bxrig/active"]',
+			'command = ' & tomlString( o.bxrigCommand ),
 			'',
 			'# The clock is one widget (a BxRig plugin): the time as text, a popover with local time, other zones and a Calendar button; right click opens',
 			'# the calendar. The text follows the format below (bxrig time format; Noctalia date format tokens).',
@@ -203,6 +257,16 @@ class NoctaliaConfig {
 			'# ~/.local/share/noctalia/plugins',
 			'[widget.bxrig-agents]',
 			'type = "bxrig/agents:bar"',
+			'',
+			'[widget.bxrig-boxy]',
+			'type = "custom_button"',
+			'custom_image = ' & tomlString( o.boxyIcon ),
+			'custom_image_colorize = false',
+			'tooltip = "Boxy"',
+			'scale = 1.15',
+			'',
+			'[widget.bxrig-boxy.actions]',
+			'left = "panel-toggle bxrig/launcher:boxy boxy"',
 			'',
 			'[plugin_settings."bxrig/agents"]',
 			'command = ' & tomlString( o.bxrigCommand ),
@@ -238,6 +302,22 @@ class NoctaliaConfig {
 			'[plugin_settings."bxrig/vpn"]',
 			'command = ' & tomlString( o.bxrigCommand ),
 			'',
+			'# Power is a panel-only plugin: the battery widget opens it, so it still needs the absolute BxRig command.',
+			'[plugin_settings."bxrig/power"]',
+			'command = ' & tomlString( o.bxrigCommand ),
+			'',
+			'[plugin_settings."bxrig/launcher"]',
+			'command = ' & tomlString( o.bxrigCommand ),
+			'',
+			'[plugin_settings."bxrig/display"]',
+			'command = ' & tomlString( o.bxrigCommand ),
+			'',
+			'[plugin_settings."bxrig/forcequit"]',
+			'command = ' & tomlString( o.bxrigCommand ),
+			'',
+			'[plugin_settings."bxrig/audio"]',
+			'command = ' & tomlString( o.bxrigCommand ),
+			'',
 			'# Network: icon only (the network name belongs to the panel, not the bar)',
 			'[widget.network]',
 			'show_label = false',
@@ -266,10 +346,10 @@ class NoctaliaConfig {
 			'',
 			'# The Noctalia Monitor tab (name, size, brightness) is hidden: the BxRig Displays window (bxrig/display) does all of that and more.',
 			'[control_center]',
-			'hidden_tabs = ["monitor"]',
+			'hidden_tabs = ["monitor", "power"]',
 			'',
 			'[plugins]',
-			'enabled = ["bxrig/clock", "bxrig/agents", "bxrig/system", "bxrig/quick", "bxrig/dev", "bxrig/power", "bxrig/vpn", "bxrig/launcher", "bxrig/capture", "bxrig/media", "bxrig/display", "bxrig/forcequit"]',
+			'enabled = ["bxrig/clock", "bxrig/agents", "bxrig/system", "bxrig/quick", "bxrig/dev", "bxrig/power", "bxrig/minimized", "bxrig/active", "bxrig/vpn", "bxrig/launcher", "bxrig/capture", "bxrig/media", "bxrig/display", "bxrig/forcequit", "bxrig/audio"]',
 			''
 		];
 		if ( o.battery ) {
@@ -315,6 +395,15 @@ class NoctaliaConfig {
 		out.append( '# Noctalia has its own first-run wizard; it would cover the screen, because BxRig sets the shell up itself.' );
 		out.append( 'setup_wizard_enabled = false' );
 		out.append( '' );
+		out.append( '[accessibility]' );
+		out.append( 'ui_scale = 1.2' );
+		out.append( '' );
+		out.append( '[shell.panel]' );
+		out.append( 'transparency_mode = "solid"' );
+		out.append( '' );
+		out.append( '[osd]' );
+		out.append( 'follow_focused_output = true' );
+		out.append( '' );
 		out.append( '[shell.launcher]' );
 		out.append( 'app_grid = true' );
 		out.append( '' );
@@ -354,6 +443,7 @@ class NoctaliaConfig {
 			'# Notifications stack by app, newest at the screen edge, follow the theme (the bell in the bar toggles Do Not Disturb).',
 			'# Super+Alt+Comma acts on the newest one, Super+Shift+Comma shows them all.',
 			'[notification]',
+			'filter_order = ["screenshot_saved"]',
 			'position = "top_right"',
 			'group_by_app = true',
 			'newest_on_edge = true',
@@ -365,6 +455,13 @@ class NoctaliaConfig {
 			'colorize_icons = false',
 			'show_actions = true',
 			'show_app_name = true',
+			'',
+			'# The BxRig preview card is the only screenshot completion surface; suppress the duplicate Noctalia toast.',
+			'[notification.filter.screenshot_saved]',
+			'enabled = true',
+			'match_content = "^Screenshot saved$"',
+			'show_toast = false',
+			'play_sound = false',
 			'',
 			'# Hot corners (bxrig hotcorners set top-left=overview ...): the pointer resting in a corner runs its action',
 			new bxrig.HotCorners( "" ).noctaliaToml().toList( chr( 10 ) ),
@@ -417,7 +514,17 @@ class NoctaliaConfig {
 		return out;
 	}
 
-	// The files bxrig manages for Noctalia, in the config service entry shape (name, target, mode, content).
+	/**
+	 * Returns the managed Noctalia configuration and palette entries.
+	 *
+	 * @param cfgHome The XDG configuration directory.
+	 * @param home The user's home directory used by generated paths.
+	 * @param theme The starter theme mode, dark or light.
+	 * @param wallpaper The starter wallpaper name.
+	 * @param opts Bar and desktop options passed to the TOML renderer.
+	 *
+	 * @return An array of config-service entries for config.toml and the BxRig palette.
+	 */
 	function entries( cfgHome, home, theme = "dark", wallpaper = "bxrig", opts = {} ) {
 		return [
 			{ name: "noctalia", target: arguments.cfgHome & "/noctalia/config.toml", mode: "644", content: configToml( arguments.home, arguments.theme, arguments.wallpaper, arguments.opts ) },

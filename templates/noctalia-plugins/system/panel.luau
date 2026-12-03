@@ -666,7 +666,9 @@ local function networkBody(items)
 	}))
 	if net.qr ~= nil then
 		table.insert(items, ui.column({ key = "qr", align = "center", gap = 6, paddingV = 8 }, {
-			ui.image({ key = "qr-" .. net.qrStamp, path = net.qr, fit = "contain", radius = 10, height = 240 }),
+			ui.column({ key = "qr-image", onClick = shareWifi, tooltip = "Hide Wi-Fi QR code" }, {
+				ui.image({ key = "qr-" .. net.qrStamp, path = net.qr, fit = "contain", radius = 10, width = 240, height = 240 }),
+			}),
 			ui.label({ text = "Point a phone camera at the code to join " .. ssid, fontSize = 11, color = "on_surface_variant" }),
 		}))
 	end

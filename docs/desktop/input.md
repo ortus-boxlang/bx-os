@@ -89,7 +89,9 @@ bxrig input layouts us-intl,es       # keyboard layouts; Alt+Shift switches when
 bxrig appearance workspaces 6        # the workspaces the bar always shows, 1 to 10
 ```
 
-Layouts you can name: `us-intl`, `us`, `us-mac`, `es`, `latam`, `de`, `fr`. The three commands remember your choice in `~/.config/bxrig/desktop.json` and write `~/.config/bxrig/theme/desktop.lua`, which the BxRig Hyprland module loads after your own `hyprland.lua`, so these settings win. They apply at once when Hyprland is running (`hyprctl reload`) and otherwise at your next login. A setting you never changed is not written, so your `hyprland.lua` keeps deciding it. Add `--dry-run` to see what would be written.
+Layouts and variants come from the system XKB catalog; common ids include `us-intl`, `us`, `us-mac`, `es`, `latam`, `de` and `fr`. The three commands remember your choice in `~/.config/bxrig/desktop.json` and write `~/.config/bxrig/theme/desktop.lua`, which the BxRig Hyprland module loads after your own `hyprland.lua`, so these settings win. They apply at once when Hyprland is running (`hyprctl reload`) and otherwise at your next login. A setting you never changed is not written, so your `hyprland.lua` keeps deciding it. Add `--dry-run` to see what would be written.
+
+For any layout or variant listed by the system's XKB rules, open **Setup > Keyboard > Keyboard layouts** in the BxRig menu. The picker keeps the selected layouts checked, lets you toggle several choices, preserves their order, and applies them when you choose **Done**. The command behind that menu is also available as `bxrig input layouts menu`; it reads `evdev.lst` or `base.lst`, so Portuguese, Dvorak, Colemak and other installed XKB choices do not need a BxRig release to be added.
 
 ## A Bluetooth mouse that stops responding after suspend
 

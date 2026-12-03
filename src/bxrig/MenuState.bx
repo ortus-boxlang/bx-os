@@ -95,7 +95,11 @@ class MenuState {
 	}
 
 	// ---- current values ----
-	// { "command words without the value": current value }, from the saved settings (nothing is asked of a running desktop).
+	/**
+	 * Reads saved values used to mark menu choices as current.
+	 *
+	 * @return A struct keyed by menu command prefix, including the active Mac-style key state.
+	 */
 	function current() {
 		var out = {};
 		try {
@@ -125,6 +129,10 @@ class MenuState {
 			out[ "accessibility reduce-motion" ] = ax.reduceMotion;
 			out[ "accessibility contrast" ] = ax.contrast;
 		} catch ( any e ) {}
+		try {
+			var ks = new bxrig.KeyStyle().read();
+			out[ "keys mac" ] = ks.style == "mac" ? "on" : "off";
+		} catch ( any e ) {}
 		if ( variables.proc.has( "powerprofilesctl" ) ) {
 			var r = variables.proc.exec( [ "powerprofilesctl", "get" ], 10 );
 			if ( r.exitCode == 0 && len( trim( r.output ) ) ) out[ "power profile" ] = trim( r.output );
@@ -132,10 +140,18 @@ class MenuState {
 		return out;
 	}
 
-	// True when the entry sets the value that is saved now.
+	/**
+	 * Says whether a menu entry sets a value currently saved by BxRig.
+	 *
+	 * @param e The menu entry to inspect.
+	 * @param cur The values returned by current().
+	 *
+	 * @return True when the entry is the active choice.
+	 */
 	function isCurrent( e, cur ) {
 		if ( !arrayFind( [ "spawn", "run" ], arguments.e.kind ) || ( arguments.e.argv ?: [] ).len() < 2 ) return false;
 		var argv = arguments.e.argv;
+		if ( argv.len() >= 4 && argv[ 1 ] == "keys" && argv[ 2 ] == "mac" ) return structKeyExists( arguments.cur, "keys mac" ) && arguments.cur[ "keys mac" ] == argv[ 3 ];
 		var key = [];
 		for ( var i = 1; i < argv.len(); i++ ) key.append( argv[ i ] );
 		var k = key.toList( " " );

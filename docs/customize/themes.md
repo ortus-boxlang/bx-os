@@ -114,7 +114,7 @@ The starter Starship prompt shows your BoxLang version, like Java, in folders wi
 | Hyprland window borders | the accent color, read by the managed `bxrig.lua` |
 | Neovim (LazyVim setup) | the matching colorscheme, applied live without a restart |
 | GTK 3 and 4 apps | `~/.config/gtk-4.0/gtk.css` and `gtk-3.0/gtk.css` (libadwaita colors; adw-gtk3 for GTK 3), plus the dark or light preference through gsettings |
-| Qt apps | qt6ct and qt5ct color schemes (set the style to qt6ct in your environment) |
+| Qt apps | KDE platform theme with generated `kdeglobals` colors, plus qt6ct/qt5ct schemes for non-KDE Qt apps |
 | tmux, fzf | `theme/tmux.conf` and `theme/fzf.sh`, with a one-line hint to source them |
 | rofi, fuzzel, wofi | a rofi theme (and a `config.rasi` stub when you have none), `fuzzel.ini`, wofi `style.css` |
 | Wallpaper | a theme has a manifest-defined WebP default; use `--keep-wallpaper` to skip it. BxRig also ships full WebP collections under `~/.local/share/bxrig/wallpapers`; the optional Omarchy collection is installed separately |

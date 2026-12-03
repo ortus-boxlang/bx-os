@@ -4,8 +4,9 @@
 //   power lid [battery|ac] suspend|hibernate|lock|ignore [--yes]
 //                                                  what closing the lid does: on battery, on AC power, or (no scope) both. A logind drop-in; needs sudo, so it asks for --yes
 //   power hibernate [--yes]                        save memory to disk and power off. Exit 4 unless swap, resume and the kernel are ready (the same checks as doctor)
-//   power charge-limit [PERCENT|off|status] [--yes]  stop charging at PERCENT (40 to 100) through the kernel attribute charge_control_end_threshold, kept across
-//                                                  reboots by a small systemd unit; exit 4 on a laptop whose battery has no such attribute
+	//   power charge-limit [PERCENT|off|status] [--yes]  stop charging at PERCENT (40 to 100) through the kernel attribute charge_control_end_threshold, kept across
+	//                                                  reboots by a small systemd unit; exit 4 on a laptop whose battery has no such attribute
+	//   power charge-start [PERCENT|status] [--yes]    start charging at PERCENT when the kernel exposes charge_control_start_threshold
 //   power setup [--yes] [--force]                  install and enable power-profiles-daemon and upower; on a machine without a battery it does nothing unless --force
 //   power doctor [--json]                          checks: battery, daemons, lid setting, swap, resume and kernel for hibernation, zram
 // Battery and brightness display belong to Noctalia; this adds the profile, the lid, the limit and the checks.
@@ -21,6 +22,7 @@ class Power {
 		variables.proc = new bxrig.util.Proc( arguments.runner );
 		variables.pacman = new bxrig.util.Packages().native( variables.proc );
 		variables.systemd = new bxrig.util.Systemd( variables.proc );
+		variables.store = new bxrig.util.JsonStore();
 		return this;
 	}
 
@@ -30,6 +32,12 @@ class Power {
 	function powerDir() { return variables.environ.named( "powerDir", "/sys/class/power_supply" ); }
 	function unitFile() { return variables.environ.named( "systemdDir", "/etc/systemd/system" ) & "/bxrig-charge-limit.service"; }
 	function unitName() { return "bxrig-charge-limit.service"; }
+	function historyFile() { return variables.environ.state( "power-history.json" ); }
+	function automationFile() { return variables.environ.config( "power-automation.json" ); }
+	function automationStateFile() { return variables.environ.state( "power-automation-state.json" ); }
+	function automationUnitDir() { return variables.environ.xdgConfig( "systemd/user" ); }
+	function automationUnit() { return automationUnitDir() & "/bxrig-power-automation.service"; }
+	function automationTimer() { return automationUnitDir() & "/bxrig-power-automation.timer"; }
 
 	// A number from a sysfs file: -1 when the file is missing or does not hold a number.
 	function num( path ) {
@@ -53,6 +61,19 @@ class Power {
 		return out;
 	}
 
+	/**
+	 * Returns the kernel charge-start threshold files for installed batteries.
+	 *
+	 * @return An array of writable charge_control_start_threshold paths.
+	 */
+	function chargeStartFiles() {
+		var out = [];
+		var dir = powerDir();
+		if ( !directoryExists( dir ) ) return out;
+		for ( var d in directoryList( dir, false, "name" ) ) if ( reFind( "^BAT", d ) && fileExists( dir & "/" & d & "/charge_control_start_threshold" ) ) out.append( dir & "/" & d & "/charge_control_start_threshold" );
+		return out;
+	}
+
 	// True when a charger is plugged in: a Mains or USB-C power supply that is online.
 	function onAc() {
 		var dir = powerDir();
@@ -65,6 +86,33 @@ class Power {
 		return false;
 	}
 
+	/**
+	 * Reads online AC and USB power sources with their current input wattage when the kernel reports it.
+	 *
+	 * @return An array of { name, type, online, watts } source structs.
+	 */
+	function acSources() {
+		var out = [];
+		var dir = powerDir();
+		if ( !directoryExists( dir ) ) return out;
+		for ( var d in directoryList( dir, false, "name" ) ) {
+			if ( reFind( "^BAT", d ) ) continue;
+			var p = dir & "/" & d & "/";
+			var kind = text( p & "type" );
+			var online = num( p & "online" ) == 1;
+			if ( ( kind == "Mains" || left( kind, 4 ) == "USB_" ) && ( online || fileExists( p & "online" ) ) ) {
+				var watts = num( p & "power_now" );
+				if ( watts < 0 ) {
+					var current = num( p & "current_now" );
+					var voltage = num( p & "voltage_now" );
+					if ( current >= 0 && voltage >= 0 ) watts = current * voltage / 1000000;
+				}
+				out.append( { name: d, type: kind, online: online, watts: watts >= 0 ? round( watts / 100000 ) / 10 : -1 } );
+			}
+		}
+		return out;
+	}
+
 	// [ { name, percent, status, state, watts, time_remaining_minutes, health_percent, cycles, charge_limit, charge_limit_supported } ] for each BAT* under the
 	// power supply directory. Numbers the battery does not report are -1. state is the status in one word: charging, discharging, full, not_charging, unknown.
 	// Energy files (energy_now, power_now in micro-Wh and micro-W) or charge files (charge_now, current_now in micro-Ah and micro-A) are both read.
@@ -75,7 +123,7 @@ class Power {
 		for ( var d in directoryList( dir, false, "name" ) ) {
 			if ( !reFind( "^BAT", d ) ) continue;
 			var p = dir & "/" & d & "/";
-			var b = { name: d, percent: -1, status: "", state: "unknown", watts: -1, time_remaining_minutes: -1, health_percent: -1, cycles: -1, charge_limit: -1, charge_limit_supported: false };
+			var b = { name: d, percent: -1, status: "", state: "unknown", watts: -1, time_remaining_minutes: -1, health_percent: -1, cycles: -1, charge_limit: -1, charge_start: -1, charge_limit_supported: false };
 			if ( fileExists( p & "capacity" ) ) b.percent = int( val( trim( fileRead( p & "capacity" ) ) ) );
 			b.status = text( p & "status" );
 			var st = lCase( replace( b.status, " ", "_", "all" ) );
@@ -97,9 +145,10 @@ class Power {
 				if ( b.state == "discharging" ) b.time_remaining_minutes = round( now / rate * 60 );
 				else if ( b.state == "charging" && full >= now ) b.time_remaining_minutes = round( ( full - now ) / rate * 60 );
 			}
-			if ( full > 0 && design > 0 ) b.health_percent = round( full * 100 / design );
+			if ( full > 0 && design > 0 ) b.health_percent = min( 100, max( 0, round( full * 100 / design ) ) );
 			b.cycles = num( p & "cycle_count" );
 			if ( fileExists( p & "charge_control_end_threshold" ) ) { b.charge_limit_supported = true; b.charge_limit = int( num( p & "charge_control_end_threshold" ) ); }
+			if ( fileExists( p & "charge_control_start_threshold" ) && num( p & "charge_control_start_threshold" ) >= 1 ) b.charge_start = int( num( p & "charge_control_start_threshold" ) );
 			out.append( b );
 		}
 		return out;
@@ -222,6 +271,182 @@ class Power {
 		return checks;
 	}
 
+	/**
+	 * Reads the persisted power samples.
+	 *
+	 * @return An array of samples with epoch, battery, AC, profile and power fields.
+	 */
+	function readHistory() {
+		var h = variables.store.load( historyFile(), [] );
+		return isArray( h ) ? h : [];
+	}
+
+	/**
+	 * Stores power samples while retaining the last seven days and 10000 records.
+	 *
+	 * @param rows The sample array to write.
+	 * @return Nothing.
+	 */
+	function writeHistory( rows ) {
+		var now = new bxrig.util.Clock().nowEpoch();
+		var keep = arguments.rows.filter( function( r ) { return ( r.epoch ?: 0 ) >= now - 604800; } );
+		if ( keep.len() > 10000 ) keep = keep.slice( keep.len() - 9999 );
+		variables.store.write( "power-history", historyFile(), keep );
+	}
+
+	/**
+	 * Adds one current power sample and returns the retained history.
+	 *
+	 * @return The retained sample array.
+	 */
+	function sampleHistory() {
+		var bats = batteries();
+		var b = bats.len() ? bats[ 1 ] : {};
+		var rows = readHistory();
+		rows.append( { epoch: new bxrig.util.Clock().nowEpoch(), percent: b.percent ?: -1, watts: b.watts ?: -1, state: b.state ?: "unknown", on_ac: onAc(), profile: currentProfile(), battery: bats.len() } );
+		writeHistory( rows );
+		return readHistory();
+	}
+
+	/**
+	 * Exports retained power history as JSON or CSV.
+	 *
+	 * @param format The export format: json or csv.
+	 * @param outFile Optional destination; defaults to Downloads/bxrig-power-history.FORMAT.
+	 * @param asJson True to print the standard JSON envelope.
+	 * @return The command exit code.
+	 */
+	function exportHistory( format, outFile, asJson ) {
+		var f = arguments.outFile;
+		if ( !len( f ) ) f = variables.environ.home() & "/Downloads/bxrig-power-history." & arguments.format;
+		var rows = readHistory();
+		var text = "";
+		if ( compareNoCase( arguments.format, "json" ) == 0 ) text = serializeJSON( rows ) & chr( 10 );
+		else {
+			text = "epoch,percent,watts,state,on_ac,profile,battery" & chr( 10 );
+			for ( var r in rows ) text &= ( r.epoch ?: 0 ) & "," & ( r.percent ?: -1 ) & "," & ( r.watts ?: -1 ) & "," & ( r.state ?: "" ) & "," & ( r.on_ac ? "true" : "false" ) & "," & ( r.profile ?: "" ) & "," & ( r.battery ?: 0 ) & chr( 10 );
+		}
+		if ( !arguments.asJson ) directoryCreate( getDirectoryFromPath( f ), true, true );
+		if ( !arguments.asJson ) fileWrite( f, text );
+		return variables.out.say( "ok", { file: f, format: arguments.format, samples: rows.len() }, arguments.asJson, [ arguments.asJson ? "" : "Exported " & rows.len() & " samples to " & f ] );
+	}
+
+	/**
+	 * Reads, samples, clears or exports power history.
+	 *
+	 * @param args The action: status, sample, clear or export FORMAT [PATH].
+	 * @param yes True to clear history.
+	 * @param dry True to show a clear plan without changing history.
+	 * @param asJson True to print JSON.
+	 * @return The command exit code.
+	 */
+	function historyCmd( args, yes, dry, asJson ) {
+		var v = arguments.args.len() ? arguments.args[ 1 ] : "sample";
+		if ( v == "sample" || v == "status" ) return variables.out.say( "ok", { samples: sampleHistory() }, arguments.asJson, [ "Power history: " & readHistory().len() & " samples" ] );
+		if ( v == "clear" ) {
+			if ( !arguments.yes || arguments.dry ) return variables.out.plan( "clear power history", {}, arguments.asJson, arguments.dry, [ "Delete " & historyFile(), "Pass --yes to clear it." ] );
+			try { if ( fileExists( historyFile() ) ) fileDelete( historyFile() ); } catch ( any e ) { return variables.out.fail( "failed", "could not clear " & historyFile(), arguments.asJson ); }
+			return variables.out.say( "ok", { samples: 0 }, arguments.asJson, [ "Power history cleared." ] );
+		}
+		if ( v == "export" && arguments.args.len() >= 2 ) return exportHistory( arguments.args[ 2 ], arguments.args.len() >= 3 ? arguments.args[ 3 ] : "", arguments.asJson );
+		return variables.out.fail( "usage", "history status|sample|clear|export json|csv [PATH]", arguments.asJson );
+	}
+
+	/**
+	 * Reads the low-battery automation settings.
+	 *
+	 * @return The settings with enabled, low_percent, critical_percent, profile and critical_action keys.
+	 */
+	function automationSettings() {
+		return variables.store.read( automationFile(), { enabled: false, low_percent: 30, critical_percent: 10, profile: "saver", critical_action: "notify" } );
+	}
+
+	/**
+	 * Writes the low-battery automation settings.
+	 *
+	 * @param settings The automation settings struct.
+	 * @return The write exit code.
+	 */
+	function saveAutomation( settings ) {
+		return variables.store.write( "power-automation", automationFile(), arguments.settings );
+	}
+
+	/**
+	 * Returns the user service and timer used for low-battery automation.
+	 *
+	 * @return A struct containing service and timer unit text.
+	 */
+	function automationUnits() {
+		var self = variables.environ.self();
+		return {
+			service: "[Unit]" & chr( 10 ) & "Description=BxRig low battery automation" & chr( 10 ) & chr( 10 ) & "[Service]" & chr( 10 ) & "Type=oneshot" & chr( 10 ) & "ExecStart=" & self & " power automation run" & chr( 10 ),
+			timer: "[Unit]" & chr( 10 ) & "Description=BxRig low battery automation timer" & chr( 10 ) & chr( 10 ) & "[Timer]" & chr( 10 ) & "OnBootSec=2min" & chr( 10 ) & "OnUnitActiveSec=1min" & chr( 10 ) & "Unit=bxrig-power-automation.service" & chr( 10 ) & chr( 10 ) & "[Install]" & chr( 10 ) & "WantedBy=timers.target" & chr( 10 )
+		};
+	}
+
+	/**
+	 * Runs the configured low-battery automation once.
+	 *
+	 * @return The command exit code.
+	 */
+	function automationRun() {
+		var s = automationSettings();
+		sampleHistory();
+		if ( !s.enabled || !batteries().len() || onAc() ) return variables.out.say( "ok", { ran: false, reason: "disabled, AC or no battery" }, false, [ "No low-battery action needed." ] );
+		var b = batteries()[ 1 ];
+		var state = variables.store.read( automationStateFile(), { low: 0, critical: 0 } );
+		var now = new bxrig.util.Clock().nowEpoch();
+		var lines = [];
+		if ( b.percent <= s.low_percent && ( state.low ?: 0 ) < now - 3600 ) {
+			variables.proc.exec( [ "powerprofilesctl", "set", profiles()[ s.profile ] ?: "power-saver" ], 15 );
+			variables.proc.exec( [ "notify-send", "BxRig power", "Battery is " & b.percent & "%. Power saver enabled." ], 15 );
+			state.low = now;
+			lines.append( "low-battery profile applied" );
+		}
+		if ( b.percent <= s.critical_percent && ( state.critical ?: 0 ) < now - 3600 ) {
+			state.critical = now;
+			if ( s.critical_action == "suspend" ) variables.proc.exec( [ "systemctl", "suspend" ], 30 );
+			else if ( s.critical_action == "hibernate" ) variables.proc.exec( [ "systemctl", "hibernate" ], 30 );
+			else variables.proc.exec( [ "notify-send", "BxRig power", "Battery is critically low: " & b.percent & "%" ], 15 );
+			lines.append( "critical-battery action applied" );
+		}
+		variables.store.write( "power-automation-state", automationStateFile(), state );
+		return variables.out.say( "ok", { ran: lines.len() > 0, battery: b.percent }, false, lines.len() ? lines : [ "No low-battery action needed." ] );
+	}
+
+	/**
+	 * Reads, changes or runs low-battery automation.
+	 *
+	 * @param args The action: status, on, off, set KEY VALUE or run.
+	 * @param yes True to persist changes.
+	 * @param asJson True to print JSON.
+	 * @return The command exit code.
+	 */
+	function automationCmd( args, yes, asJson ) {
+		var s = automationSettings();
+		var v = arguments.args.len() ? arguments.args[ 1 ] : "status";
+		if ( v == "run" ) return automationRun();
+		if ( v == "status" ) return variables.out.say( "ok", s, arguments.asJson, [ "Low-battery automation: " & ( s.enabled ? "on" : "off" ), "low " & s.low_percent & "%, critical " & s.critical_percent & "%, profile " & s.profile & ", action " & s.critical_action ] );
+		if ( v == "on" || v == "off" ) { s.enabled = v == "on"; if ( !arguments.yes ) return variables.out.plan( "turn low-battery automation " & v, s, arguments.asJson, false, [ "Pass --yes to save it." ] ); }
+		else if ( v == "set" && arguments.args.len() == 3 ) {
+			var k = arguments.args[ 2 ]; var val = arguments.args[ 3 ];
+			if ( !arrayFind( [ "low_percent", "critical_percent", "profile", "critical_action" ], k ) ) return variables.out.fail( "usage", "automation set low_percent|critical_percent|profile|critical_action VALUE", arguments.asJson );
+			if ( arrayFind( [ "low_percent", "critical_percent" ], k ) && ( !isNumeric( val ) || val < 1 || val > 100 ) ) return variables.out.fail( "usage", "automation percentages must be 1 to 100", arguments.asJson );
+			if ( k == "profile" && !structKeyExists( profiles(), val ) ) return variables.out.fail( "usage", "automation profile is saver, balanced or performance", arguments.asJson );
+			if ( k == "critical_action" && !arrayFind( [ "notify", "suspend", "hibernate" ], val ) ) return variables.out.fail( "usage", "automation action is notify, suspend or hibernate", arguments.asJson );
+			s[ k ] = arrayFind( [ "low_percent", "critical_percent" ], k ) ? int( val ) : val;
+			if ( !arguments.yes ) return variables.out.plan( "set low-battery automation " & k, s, arguments.asJson, false, [ "Pass --yes to save it." ] );
+		} else return variables.out.fail( "usage", "automation status|on|off|set KEY VALUE|run", arguments.asJson );
+		if ( saveAutomation( s ) != 0 ) return variables.out.fail( "failed", "could not save " & automationFile(), arguments.asJson );
+		if ( fileExists( automationUnit() ) || s.enabled ) {
+			var u = automationUnits();
+			directoryCreate( automationUnitDir(), true, true ); fileWrite( automationUnit(), u.service ); fileWrite( automationTimer(), u.timer );
+			variables.proc.exec( [ "systemctl", "--user", "daemon-reload" ], 15 );
+			variables.proc.exec( [ "systemctl", "--user", s.enabled ? "enable" : "disable", "--now", "bxrig-power-automation.timer" ], 15 );
+		}
+		return variables.out.say( "ok", s, arguments.asJson, [ "Low-battery automation: " & ( s.enabled ? "on" : "off" ) ] );
+	}
+
 	// ---- commands ----
 	function minutesText( m ) {
 		if ( arguments.m < 0 ) return "";
@@ -230,8 +455,9 @@ class Power {
 
 	function statusCmd( asJson ) {
 		var bats = batteries();
+		var ac = acSources();
 		var limitOn = chargeFiles().len() > 0;
-		var data = { battery: bats, on_ac: onAc(), profile: currentProfile(), lid: lidAction(), lid_battery: lidBattery(), lid_ac: lidAc(), charge_limit_supported: limitOn,
+		var data = { battery: bats, ac: ac, on_ac: onAc(), profile: currentProfile(), lid: lidAction(), lid_battery: lidBattery(), lid_ac: lidAc(), charge_limit_supported: limitOn,
 			power_profiles_daemon: active( "power-profiles-daemon.service" ), upower: active( "upower.service" ) };
 		var lines = [];
 		if ( bats.len() ) for ( var b in bats ) {
@@ -385,6 +611,29 @@ class Power {
 		return code;
 	}
 
+	/**
+	 * Reads or sets the battery charge-start threshold.
+	 *
+	 * @param args The value 40-100 or status.
+	 * @param yes True to write the kernel threshold.
+	 * @param dry True to show the write plan.
+	 * @param asJson True to print JSON.
+	 * @return The command exit code.
+	 */
+	function chargeStartCmd( args, yes, dry, asJson ) {
+		var files = chargeStartFiles();
+		if ( !files.len() ) return variables.out.fail( "precondition", "this battery has no charge_control_start_threshold", arguments.asJson );
+		var v = arguments.args.len() ? arguments.args[ 1 ] : "status";
+		var current = num( files[ 1 ] );
+		if ( v == "status" ) return variables.out.say( "ok", { supported: true, start: current, files: files }, arguments.asJson, [ "charge start: " & current & "%" ] );
+		if ( arguments.args.len() != 1 || !reFind( "^[0-9]+$", v ) || int( val( v ) ) < 40 || int( val( v ) ) > 100 ) return variables.out.fail( "usage", "usage: bxrig power charge-start PERCENT|status [--yes]", arguments.asJson );
+		var want = int( val( v ) );
+		var cmd = [ "sudo", "sh", "-c", 'for f in /sys/class/power_supply/BAT*/charge_control_start_threshold; do [ -w "$f" ] && echo "$1" > "$f"; done', "_", want ];
+		if ( !arguments.yes || arguments.dry ) return variables.out.plan( "start charging at " & want & "%", { start: want, files: files }, arguments.asJson, arguments.dry, [ "  " & cmd.toList( " " ) ] );
+		var r = variables.proc.exec( cmd, 30 );
+		return r.exitCode == 0 ? variables.out.say( "ok", { start: want, files: files }, arguments.asJson, [ "charge start: " & want & "%" ] ) : variables.out.say( "failed", { error: trim( r.output ) }, arguments.asJson, [ "error: " & trim( r.output ) ] );
+	}
+
 	function setupCmd( yes, dry, force, asJson ) {
 		if ( !batteries().len() && !arguments.force ) return variables.out.say( "ok", { skipped: "no battery" }, arguments.asJson, [ "No battery found: this is a desktop, so there is nothing to set up. (--force installs the tools anyway.)" ] );
 		var steps = [ variables.pacman.installArgv( [ "power-profiles-daemon", "upower" ] ), variables.systemd.enableArgv( [ "power-profiles-daemon.service", "upower.service" ], false, true ) ];
@@ -431,6 +680,9 @@ class Power {
 		if ( verb == "lid" ) return lidCmd( rest, arguments.yes, arguments.dry, arguments.asJson );
 		if ( verb == "hibernate" && !rest.len() ) return hibernateCmd( arguments.yes, arguments.dry, arguments.asJson );
 		if ( verb == "charge-limit" ) return chargeLimitCmd( rest, arguments.yes, arguments.dry, arguments.asJson );
+		if ( verb == "charge-start" ) return chargeStartCmd( rest, arguments.yes, arguments.dry, arguments.asJson );
+		if ( verb == "history" ) return historyCmd( rest, arguments.yes, arguments.dry, arguments.asJson );
+		if ( verb == "automation" ) return automationCmd( rest, arguments.yes, arguments.asJson );
 		if ( verb == "setup" ) return setupCmd( arguments.yes, arguments.dry, arguments.force, arguments.asJson );
 		if ( verb == "doctor" ) return doctorCmd( arguments.asJson );
 		return variables.out.fail( "usage", new bxrig.CommandSpec().usage( "power" ), arguments.asJson );

@@ -16,7 +16,7 @@ nobin() { env HOME="$tmp/home" PATH="$tmp/nobin" "$@"; }
 run "$binary" emoji; grep -q '^rofimoji' "$LOG" || fail 'emoji'
 run "$binary" forcequit; grep -q '^hyprctl kill' "$LOG" || fail 'forcequit on Hyprland'
 run "$binary" window minimize; grep -q 'hyprctl dispatch movetoworkspacesilent special:minimized' "$LOG" || fail 'minimize'
-run "$binary" window restore; grep -q 'hyprctl dispatch togglespecialworkspace minimized' "$LOG" || fail 'restore'
+run "$binary" window restore; grep -q 'hyprctl dispatch movetoworkspace previous' "$LOG" || fail 'restore'
 run "$binary" window quake send; grep -q 'hyprctl dispatch movetoworkspacesilent special:qconsole' "$LOG" || fail 'quake send'
 [[ "$(code "$binary" window quake nope)" == 2 ]] || fail 'window quake with an unknown word exits 2'
 # snap: a 2560x1440 monitor with a 40 px bar on top; the window floats onto a half, 12 px gaps (Lua dispatches)

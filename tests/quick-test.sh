@@ -23,7 +23,6 @@ case "$1 $2 $3" in
 	"screensaver status "*) say '{"enabled":true,"screensaver":300}' ;;
 	"accessibility zoom status") say '{"zoom":"on","zoom_level":2}' ;;
 	"accessibility reduce-motion status") say '{"reduce_motion":"off"}' ;;
-	"appearance battery-percent status") say '{"battery_found":true,"battery_percent":"off"}' ;;
 	"toggle stay-awake "*) say '{}' ;;
 	"display status "*) say '{"saved":{"mirror":{"on":false},"laptop":"on"}}' ;;
 	*) say '{}' ;;
@@ -50,8 +49,10 @@ J quick list | jq -e '(.data.tiles | map(select(.id=="wifi-qr"))[0] | .kind == "
 J quick list | jq -e '(.data.tiles | map(select(.id=="welcome"))[0] | .kind == "action" and .label == "Welcome setup")' >/dev/null || fail 'Welcome setup is an action tile in the default grid'
 J quick list | jq -e '[.data.available[].id] | index("caffeine") != null' >/dev/null || fail 'the list says what can still be added (caffeine)'
 run "$binary" quick list | grep -q 'Not shown:' || fail 'the text list names what is not shown'
-# no battery fact: that tile does not show
-env HOME="$tmp/home" BXRIG_SELF="$tmp/self" BXRIG_MENU_FACTS="" "$binary" quick list --json | jq -e '([.data.tiles[].id] | index("battery-percent")) == null and ([.data.tiles[].id] | index("touchpad")) == null' >/dev/null || fail 'without the hardware facts the laptop and touchpad tiles are left out'
+# power settings belong to the Power panel, not Quick Settings
+J quick list | jq -e '([.data.tiles[].id] | index("battery-percent")) == null' >/dev/null || fail 'battery percentage is not a Quick Settings tile'
+# no battery fact: laptop-only tiles still do not show
+env HOME="$tmp/home" BXRIG_SELF="$tmp/self" BXRIG_MENU_FACTS="laptop" "$binary" quick list --json | jq -e '([.data.tiles[].id] | index("touchpad")) == null' >/dev/null || fail 'without a touchpad fact the touchpad tile is left out'
 # list ID reads only that tile
 : > "$LOG"; J quick list dnd >/dev/null; [[ "$(grep -c . "$LOG")" == 1 ]] && grep -q 'notify dnd status' "$LOG" || fail "list ID reads one tile: $(cat "$LOG")"
 
@@ -78,7 +79,7 @@ J quick list | jq -e '[.data.tiles[].id] == ["dnd","dark","caffeine"]' >/dev/nul
 [[ "$(code "$binary" quick tiles dnd,nonesuch --yes)" == 2 ]] || fail 'an unknown id in tiles is exit 2'
 [[ "$(code "$binary" quick reset)" == 2 ]] || fail 'reset without --yes is a plan'
 J quick reset --yes | jq -e '.ok == true' >/dev/null || fail 'reset'
-J quick list | jq -e '[.data.tiles[].id][0] == "dark" and (.data.tiles | length) == 12' >/dev/null || fail "reset brings back the default tiles that apply: $(J quick list | jq -c '[.data.tiles[].id]')"
+J quick list | jq -e '[.data.tiles[].id][0] == "dark" and (.data.tiles | length) == 11' >/dev/null || fail "reset brings back the default tiles that apply: $(J quick list | jq -c '[.data.tiles[].id]')"
 
 # your own tiles: validated, saved, flipped with their own programs
 [[ "$(code "$binary" quick custom add my --label=Mine --glyph=star --on=myon --off=myoff --state=mystate)" == 2 ]] || fail 'custom add without --yes is a plan'

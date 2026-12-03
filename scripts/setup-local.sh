@@ -168,7 +168,7 @@ summary() {
 # Provision this machine from the local checkout, with the exact binary and MatchBox just built. These are the same stages the
 # web installer runs through bootstrap/install.sh; only the download/signature part is skipped (there is nothing to download).
 setup_machine() {
-	local inst="$root/bootstrap/install.sh" bin="$root/dist/bxrig" installed="${BXRIG_BIN_DIR:-$HOME/.local/bin}/bxrig"
+	local inst="$root/bootstrap/install.sh" bin="$root/dist/bxrig" installed="${BXRIG_BIN_DIR:-/usr/local/bin}/bxrig"
 	[[ -f "$inst" ]] || { echo "No installer at $inst" >&2; return 4; }
 	[[ -x "$bin" ]] || { echo "No built binary at $bin" >&2; return 4; }
 	stage() { # LABEL CMD...

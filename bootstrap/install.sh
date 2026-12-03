@@ -194,7 +194,7 @@ need_manifest() {  # for modes that cannot work without it
 }
 
 # ---- Read-only inspection (used by --check and --plan; never changes the system) ----
-BIN_DIR="${BXRIG_BIN_DIR:-$HOME/.local/bin}"
+BIN_DIR="${BXRIG_BIN_DIR:-/usr/local/bin}"
 BVM_HOME="${BVM_HOME:-$HOME/.bvm}"
 MVM_HOME="${MVM_HOME:-$HOME/.mvm}"
 probe_path="$BVM_HOME/bin:$BVM_HOME/current/bin:$MVM_HOME/bin:$HOME/.cargo/bin:$BIN_DIR:$PATH"
@@ -425,7 +425,7 @@ build_steps() {
     steps+=("rust|rustup default $RUST_CHANNEL|activates Rust and Cargo for your user (part of the packages stage)")
   fi
   if (( ! have_bxrig )); then
-    steps+=("binary|install.sh binary --yes|builds src/Main.bx with MatchBox (or use --binary PATH), verifies it, installs to $BIN_DIR/bxrig, no sudo")
+    steps+=("binary|install.sh binary --yes|builds src/Main.bx with MatchBox (or use --binary PATH), verifies it, installs to $BIN_DIR/bxrig")
   fi
   if (( have_bxrig && ! bin_on_path )); then
     steps+=("path|install.sh path --yes|bxrig setup path: puts $BIN_DIR and the toolchain folders on PATH with a marked block in your shell rc files (backups kept)")
@@ -626,6 +626,10 @@ if [[ "$mode" == --install-binary ]]; then
 	# Build (or accept) the bxrig binary, verify it BEFORE touching the installed copy, then replace atomically.
 	[[ "$(id -u)" != 0 ]] || { echo "Run as a regular user; no sudo is needed" >&2; exit 1; }
 	need_manifest
+	if [[ ! -w "$BIN_DIR" && ! -w "$(dirname "$BIN_DIR")" ]]; then
+		if (( yes == 1 )); then sudo -n true 2>/dev/null || { echo "--yes needs passwordless sudo to install $BIN_DIR/bxrig (or run sudo -v first)" >&2; exit 1; }
+		else sudo -v || exit 1; fi
+	fi
 	work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
 	# The wallpaper library travels in this bundle (not in the binary): copied with its manifest and collection folders.
 	copy_wallpapers() {
@@ -677,9 +681,14 @@ if [[ "$mode" == --install-binary ]]; then
     [[ -f "$candidate" && -x "$candidate" ]] || { echo "Build produced no executable; the installed copy was not touched" >&2; tail -n 20 "$work/build.log" >&2; exit 1; }
     new_version="$(check_binary "$candidate")" || { echo "The built binary failed its self-check; the installed copy was not touched" >&2; exit 1; }
   fi
-  mkdir -p "$BIN_DIR"
-  tmpdest="$(mktemp "$BIN_DIR/.bxrig.XXXXXX")"
-  cp "$candidate" "$tmpdest"; chmod 755 "$tmpdest"; mv -f "$tmpdest" "$installed"
+  if [[ -w "$BIN_DIR" ]]; then
+    mkdir -p "$BIN_DIR"
+    tmpdest="$(mktemp "$BIN_DIR/.bxrig.XXXXXX")"
+    cp "$candidate" "$tmpdest"; chmod 755 "$tmpdest"; mv -f "$tmpdest" "$installed"
+  else
+    sudo install -d -m 755 "$BIN_DIR"
+    sudo install -m 755 "$candidate" "$installed"
+  fi
   final="$(check_binary "$installed")" || exit 1
   echo "Installed $installed ($final)"
   case ":$PATH:" in *":$BIN_DIR:"*) ;; *) echo "Note: $BIN_DIR is not on your PATH yet: run install.sh path --yes (the full install does it for you)." ;; esac

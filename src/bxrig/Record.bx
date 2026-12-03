@@ -65,6 +65,23 @@ class Record {
 	}
 
 	/**
+	 * Returns the focused Hyprland output for wf-recorder, or an empty string when it cannot be read.
+	 *
+	 * @return The focused monitor name, such as eDP-1, or "" when Hyprland does not answer.
+	 */
+	function focusedOutput() {
+		if ( !variables.proc.has( "hyprctl" ) ) return "";
+		var r = variables.proc.exec( [ "hyprctl", "monitors", "-j" ], 10 );
+		if ( r.exitCode != 0 ) return "";
+		try {
+			var monitors = jsonDeserialize( r.output );
+			if ( !isArray( monitors ) ) return "";
+			for ( var m in monitors ) if ( ( m.focused ?: false ) == true ) return trim( m.name ?: "" );
+		} catch ( any e ) {}
+		return "";
+	}
+
+	/**
 	 * Writes down that a recording started now, with its options.
 	 *
 	 * @param data The options of the recording: { file, region, audio, webcam }.
@@ -119,6 +136,18 @@ class Record {
 		fileDelete( webcamMark() );
 	}
 
+	/**
+	 * Starts wf-recorder on the focused output and remembers the resulting video state.
+	 *
+	 * @param region True to ask slurp for a selected region.
+	 * @param dryRun True to print the command without starting a recording.
+	 * @param asJson True for JSON output.
+	 * @param audio Empty, desktop, or mic audio.
+	 * @param webcam Empty or a webcam corner.
+	 * @param webcamSize The webcam bubble size: small, medium, or large.
+	 *
+	 * @return The exit code: 0 when started or dry-run, 2 for invalid options, 4 for missing tools, and 6 on failure.
+	 */
 	function start( region, dryRun, asJson, audio = "", webcam = "", webcamSize = "medium" ) {
 		var cmd = "record start";
 		var wc = new bxrig.Webcam( variables.cli );
@@ -133,9 +162,12 @@ class Record {
 		if ( recording() ) return variables.cli.say( cmd, "ok", { recording: true, started: false }, arguments.asJson, [ "A recording is already running. Stop it: bxrig record stop" ] );
 		var stamp = trim( variables.proc.exec( [ "date", "+%Y%m%d-%H%M%S" ], 10 ).output );
 		var file = folder() & "/bxrig-" & stamp & ".mp4";
-		var wf = len( arguments.audio ) ? 'exec wf-recorder -a"$3"' : "exec wf-recorder";
+		var output = focusedOutput();
+		var audioArg = len( output ) ? '$4' : '$3';
+		var wf = "exec wf-recorder" & ( len( output ) ? ' -o "$3"' : "" ) & ( len( arguments.audio ) ? ' -a"' & audioArg & '"' : "" );
 		var script = 'mkdir -p "$1" && ' & wf & ( arguments.region ? ' -g "$(slurp)"' : "" ) & ' -f "$2"';
 		var argv = [ "sh", "-c", script, "_", folder(), file ];
+		if ( len( output ) ) argv.append( output );
 		if ( len( arguments.audio ) ) argv.append( audioSource( arguments.audio ) );
 		var data = { file: file, region: arguments.region, audio: arguments.audio, webcam: arguments.webcam, webcamSize: len( arguments.webcam ) ? arguments.webcamSize : "", command: argv };
 		if ( len( arguments.webcam ) ) data.webcamCommand = wc.overlayArgv( arguments.webcam, arguments.webcamSize );
@@ -150,16 +182,55 @@ class Record {
 		return variables.cli.say( cmd, "ok", variables.text.merge( data, { started: true } ), arguments.asJson, [ "Recording to " & file & ( len( arguments.audio ) ? " with " & arguments.audio & " audio" : "" ) & ( len( arguments.webcam ) ? ", the webcam " & arguments.webcam : "" ) & ". Stop: bxrig record stop" ] );
 	}
 
+	/**
+	 * Stops the active recording and reports the saved video path.
+	 *
+	 * @param asJson True for JSON output.
+	 *
+	 * @return The exit code: 0 when stopped or already idle, and 6 when wf-recorder could not be stopped.
+	 */
 	function stop( asJson ) {
 		var cmd = "record stop";
 		if ( !recording() ) return variables.cli.say( cmd, "ok", { recording: false }, arguments.asJson, [ "Nothing is recording." ] );
+		var saved = variables.store.load( stateFile(), {} );
+		var savedFile = isStruct( saved ) && structKeyExists( saved, "file" ) ? toString( saved.file ) : "";
 		var r = variables.proc.exec( [ "pkill", "-INT", "-x", "wf-recorder" ], 10 );
 		stopWebcam();
 		forget();
 		if ( r.exitCode != 0 ) return variables.cli.say( cmd, "failed", { error: "could not stop the recording" }, arguments.asJson, [ "error: could not stop the recording" ] );
-		return variables.cli.say( cmd, "ok", { recording: false, stopped: true }, arguments.asJson, [ "The recording was stopped and saved in " & folder() & "." ] );
+		showSaved( savedFile );
+		return variables.cli.say( cmd, "ok", { recording: false, stopped: true, file: savedFile }, arguments.asJson, [ "The recording was stopped and saved in " & ( len( savedFile ) ? savedFile : folder() ) & "." ] );
 	}
 
+	/**
+	 * Shows a saved-recording card after wf-recorder has had a moment to finish its output file.
+	 *
+	 * This runs in the CLI layer, not a plugin callback, so it works when recording is stopped from the panel, bar, key, or terminal.
+	 *
+	 * @param file The absolute path remembered when the recording started, or "" when BxRig did not start it.
+	 *
+	 * @return Nothing; a notification failure does not change whether the recording stopped.
+	 */
+	function showSaved( file ) {
+		if ( variables.proc.has( "noctalia" ) && len( arguments.file ) ) {
+			variables.proc.detach( [ "sh", "-c", 'sleep 0.5; exec noctalia msg panel-open bxrig/capture:record-card "$1"', "bxrig-record-saved", arguments.file ] );
+		} else if ( variables.proc.has( "notify-send" ) ) {
+			variables.proc.exec( [ "notify-send", "--app-name=bxrig", "Recording saved", len( arguments.file ) ? arguments.file : folder() ], 15 );
+		}
+	}
+
+	/**
+	 * Starts a recording when idle or stops the active one.
+	 *
+	 * @param region True to select a recording region on start.
+	 * @param dryRun True to print the command without starting.
+	 * @param asJson True for JSON output.
+	 * @param audio Empty, desktop, or mic audio.
+	 * @param webcam Empty or a webcam corner.
+	 * @param webcamSize The webcam bubble size.
+	 *
+	 * @return The start or stop exit code, including the saved-file card when stopping.
+	 */
 	function toggle( region, dryRun, asJson, audio = "", webcam = "", webcamSize = "medium" ) {
 		return recording() ? stop( arguments.asJson ) : start( arguments.region, arguments.dryRun, arguments.asJson, arguments.audio, arguments.webcam, arguments.webcamSize );
 	}

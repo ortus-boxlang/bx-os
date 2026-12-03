@@ -21,8 +21,35 @@ class Ai {
 		try { return jsonDeserialize( fileRead( file() ) ).default ?: ""; } catch ( any e ) { return ""; }
 	}
 
+	/**
+	 * Resolves an AI executable from PATH or a standard per-user installation directory.
+	 *
+	 * @param command The executable name from the AI agent catalog.
+	 *
+	 * @return The executable path, or an empty string when it cannot be found.
+	 */
+	function executable( command ) {
+		try {
+			var r = variables.inst.proc().exec( [ "sh", "-c", 'command -v "$1"', "_", arguments.command ], 10 );
+			if ( r.exitCode == 0 && len( trim( r.output ) ) ) return trim( listFirst( r.output, chr( 10 ) ) );
+		} catch ( any e ) {}
+		var home = new bxrig.util.Env().home();
+		for ( var dir in [ home & "/.opencode/bin", home & "/.local/bin", home & "/.cargo/bin" ] ) {
+			var path = dir & "/" & arguments.command;
+			if ( fileExists( path ) ) return path;
+		}
+		return "";
+	}
+
+	/**
+	 * Says whether an AI executable is available to BxRig.
+	 *
+	 * @param command The executable name from the AI agent catalog.
+	 *
+	 * @return True when executable() resolves a runnable path.
+	 */
 	function installed( command ) {
-		try { return variables.inst.proc().exec( [ "sh", "-c", 'command -v "$1"', "_", arguments.command ], 10 ).exitCode == 0; } catch ( any e ) { return false; }
+		return len( executable( arguments.command ) ) > 0;
 	}
 
 	// `ai list`
@@ -70,11 +97,18 @@ class Ai {
 	}
 
 	// The argv that runs an agent with only the keys it accepts: bxrig secrets run KEYS... -- COMMAND.
+	/**
+	 * Builds the secrets-wrapped command for an AI agent.
+	 *
+	 * @param agent The AI agent catalog struct, including its command and accepted key names.
+	 *
+	 * @return An argv array for `bxrig secrets run ... -- AGENT`.
+	 */
 	function agentCommand( agent ) {
 		var out = [ new bxrig.util.Env().named( "self", "bxrig" ), "secrets", "run" ];
 		for ( var k in variables.agents.keys( arguments.agent ) ) out.append( k );
 		out.append( "--" );
-		out.append( arguments.agent.command );
+		out.append( executable( arguments.agent.command ) ?: arguments.agent.command );
 		return out;
 	}
 

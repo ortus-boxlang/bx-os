@@ -27,6 +27,21 @@ local AREAS = { { "screen", "Screen" }, { "region", "Region" } }
 local SOUNDS = { { "none", "No sound" }, { "desktop", "Desktop" }, { "mic", "Mic" } }
 local CAMS = { { "off", "Off" }, { "bottom-right", "Bottom right" }, { "top-left", "Top left" } }
 
+local function shellQuote(value)
+	return "'" .. tostring(value):gsub("'", "'\\''") .. "'"
+end
+
+local function reportRecording(action, res)
+	if res.exitCode ~= 0 or res.timedOut then
+		local message = noctalia.string.trim(res.stderr or res.stdout or "")
+		noctalia.notifyError("Recording", message ~= "" and message or "Could not " .. action .. " recording")
+	elseif action == "start" then
+		noctalia.notify("Recording started", "The red timer is now in the bar")
+	end
+	-- Stop shows the saved-file card from bxrig itself. A plugin callback is
+	-- intentionally not used here because the panel may already be closed.
+end
+
 -- The `bxrig record` arguments for the chosen options.
 local function recordArgs(s)
 	local args = { "record", "start" }
@@ -49,7 +64,18 @@ local function capture(args)
 		table.insert(argv, a)
 	end
 	panel.close()
-	noctalia.runAsync(argv)
+	local kind = args[2]
+	if kind == "color" then
+		noctalia.runStream("sleep 0.5; exec " .. shellQuote(bxrig.command()) .. " screenshot color", function() end)
+	elseif kind == "ocr" or kind == "qr" then
+		noctalia.runAsync({ "noctalia", "msg", "panel-open", "bxrig/capture:progress", kind })
+	elseif args[1] == "record" then
+		noctalia.runAsync(argv, function(res)
+			reportRecording(kind, res)
+		end)
+	else
+		noctalia.runAsync(argv)
+	end
 end
 
 local function loadSettings()
@@ -76,9 +102,10 @@ local function loadRecording()
 end
 
 -- One big action tile: the icon over its label on a rounded card.
-local function tile(key, glyph, label, onClick)
+local function tile(key, glyph, label, onClick, tooltip)
 	return ui.column({
 		key = key,
+		tooltip = tooltip,
 		flexGrow = 1,
 		align = "center",
 		gap = 8,
@@ -180,15 +207,15 @@ local function view(self)
 
 	table.insert(body, block("READ FROM THE SCREEN", {
 		ui.row({ gap = 10 }, {
-			tile("read-text", "text-recognition", "Text", function()
+			tile("read-text", "text-recognition", "Text / OCR", function()
 				capture({ "screenshot", "ocr" })
-			end),
-			tile("read-qr", "qrcode", "QR code", function()
+			end, "Drag over text; copy the recognized words"),
+			tile("read-qr", "qrcode", "Scan QR", function()
 				capture({ "screenshot", "qr" })
-			end),
+			end, "Drag over a QR code; copy its decoded value"),
 			tile("read-color", "color-picker", "Color", function()
 				capture({ "screenshot", "color" })
-			end),
+			end, "Click a color; copy its hex value"),
 		}),
 	}))
 

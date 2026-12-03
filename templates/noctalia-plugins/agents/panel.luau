@@ -111,7 +111,7 @@ local function accountBlock(account, key)
 	end
 	table.insert(title, ui.spacer({ flexGrow = 1 }))
 	if account.active == true then
-		table.insert(title, ui.label({ text = "ACTIVE", fontSize = 10, fontWeight = "bold", color = "primary" }))
+		table.insert(title, ui.label({ text = "ACTIVE ACCOUNT", fontSize = 10, fontWeight = "bold", color = "primary" }))
 	end
 	table.insert(children, ui.row({ align = "center", gap = 6 }, title))
 
@@ -136,6 +136,9 @@ local function agentBlock(agent, index)
 		ui.glyph({ name = AGENT_GLYPHS[id] or "robot", size = 16, color = installed and "primary" or "on_surface_variant" }),
 		ui.label({ text = str(agent.name ~= nil and agent.name or id), fontSize = 14, fontWeight = "bold", maxLines = 1 }),
 	}
+	if agent.default == true then
+		table.insert(header, ui.label({ text = "DEFAULT", fontSize = 10, fontWeight = "bold", color = "primary" }))
+	end
 	if not installed then
 		table.insert(header, ui.label({ text = "not installed", fontSize = 11, color = "on_surface_variant" }))
 	end
@@ -223,12 +226,12 @@ end
 
 local function tabBar()
 	local buttons = {}
-	for _, t in ipairs({ { id = "agents", label = "Agents", glyph = "robot" }, { id = "boxy", label = "Boxy", glyph = "sparkles" }, { id = "local", label = "Local", glyph = "cpu" }, { id = "boxlang", label = "BoxLang", glyph = "message-chatbot" } }) do
+	for _, t in ipairs({ { id = "agents", label = "Agents", glyph = "robot" }, { id = "boxy", label = "Boxy", glyph = "sparkles" }, { id = "local", label = "Local AI", glyph = "cpu" }, { id = "boxlang", label = "BxAgents", glyph = "message-chatbot" } }) do
 		table.insert(buttons, ui.button({
 			key = "tab-" .. t.id,
 			text = t.label,
 			glyph = t.glyph,
-			variant = tab == t.id and "secondary" or "ghost",
+			variant = tab == t.id and "primary" or "ghost",
 			selected = tab == t.id,
 			controlSize = "sm",
 			flexGrow = 1,
@@ -253,7 +256,7 @@ local function footer()
 	if tab == "local" then
 		return ui.row({ align = "center", gap = 8 }, {
 			ui.spacer({ flexGrow = 1 }),
-			ui.button({ text = "AI page", glyph = "external-link", variant = "ghost", controlSize = "sm", onClick = function()
+			ui.button({ text = "Open the AI Control Center", glyph = "external-link", variant = "ghost", controlSize = "sm", onClick = function()
 				localAi.openPage()
 			end }),
 		})
@@ -261,7 +264,7 @@ local function footer()
 	if tab == "boxy" then
 		return ui.row({ align = "center", gap = 8 }, {
 			ui.spacer({ flexGrow = 1 }),
-			ui.button({ text = "BoxLang agents page", glyph = "external-link", variant = "ghost", controlSize = "sm", onClick = function()
+			ui.button({ text = "Open the Agents Control Center", glyph = "external-link", variant = "ghost", controlSize = "sm", onClick = function()
 				boxy.openPage()
 			end }),
 		})
@@ -269,7 +272,7 @@ local function footer()
 	if tab == "boxlang" then
 		return ui.row({ align = "center", gap = 8 }, {
 			ui.spacer({ flexGrow = 1 }),
-			ui.button({ text = "BoxLang agents page", glyph = "external-link", variant = "ghost", controlSize = "sm", onClick = function()
+			ui.button({ text = "BxAgents Control Center", glyph = "external-link", variant = "ghost", controlSize = "sm", onClick = function()
 				boxlang.openPage()
 			end }),
 		})
@@ -292,7 +295,7 @@ local function footer()
 end
 
 function render()
-	local titleColumn = { ui.label({ text = "Agents", fontSize = 16, fontWeight = "bold" }) }
+	local titleColumn = { ui.label({ text = "AI Center", fontSize = 16, fontWeight = "bold" }) }
 	local tokens = data and compact(data.tokens_today) or nil
 	if tokens ~= nil then
 		table.insert(titleColumn, ui.label({ text = string.upper(tokens .. " tokens today"), fontSize = 10, fontWeight = "semibold", color = "on_surface_variant" }))

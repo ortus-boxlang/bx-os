@@ -55,7 +55,7 @@ local function agentRow(a, render)
 				ui.label({ text = str(a.name), fontSize = 13, fontWeight = "semibold", maxLines = 1 }),
 				a.default == true and ui.label({ text = "DEFAULT", fontSize = 10, fontWeight = "bold", color = "primary" }) or ui.spacer({}),
 			}),
-			ui.label({ text = sub, fontSize = 10, color = "on_surface_variant", maxLines = 1 }),
+			ui.label({ text = sub, fontSize = 12, color = "on_surface_variant", maxLines = 1 }),
 		}),
 		ui.button({ key = "chat-" .. str(a.name), glyph = "message-chatbot", variant = "ghost", controlSize = "sm", tooltip = "Chat in a terminal", onClick = function()
 			noctalia.runInTerminal(shq(bxrig.command()) .. " ai agents " .. shq(a.name) .. " chat")
@@ -106,7 +106,7 @@ function M.view(render)
 	if #agents == 0 then
 		table.insert(children, ui.label({ text = "No BoxLang agents yet. In a terminal: bxrig ai agents new Boxy", fontSize = 11, color = "on_surface_variant", maxLines = 3 }))
 	end
-	table.insert(children, ui.label({ text = "Projects in " .. str(data.root), fontSize = 10, color = "on_surface_variant", maxLines = 1 }))
+	table.insert(children, ui.label({ text = "Projects in " .. str(data.root), fontSize = 12, color = "on_surface_variant", maxLines = 1 }))
 	if errorText ~= nil then
 		table.insert(children, ui.label({ text = errorText, fontSize = 10, color = "error", maxLines = 2 }))
 	end

@@ -10,7 +10,7 @@ summary: Where BxRig keeps things.
 
 | Path | What |
 |---|---|
-| `~/.local/bin/bxrig` | the program |
+| `/usr/local/bin/bxrig` | the system-wide program installed by the web and local installers |
 | `~/.config/bxrig/answers.json` | your wizard answers (mode 600, no secrets) |
 | `~/.config/bxrig/shortcuts.json` | your shortcut changes (`keys set`) |
 | `~/.config/bxrig/keystyle.json` | the shortcut style (`traditional` or `mac`), the keyboard (`pc` or `apple`) and the Alt/Win swap |

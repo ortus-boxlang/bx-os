@@ -572,6 +572,24 @@ local function setClock(hours, seconds, date)
 	end)
 end
 
+local LOCALES = {
+	{ id = "auto", label = "System" },
+	{ id = "en_US.UTF-8", label = "English" },
+	{ id = "es_ES.UTF-8", label = "Español" },
+}
+
+local function shellLocale()
+	local value = noctalia.getConfig("shell.lang")
+	return type(value) == "string" and value ~= "" and value or "auto"
+end
+
+local function setLocale(id)
+	local value = id == "auto" and "''" or ("'" .. id .. "'")
+	noctalia.runAsync({ "noctalia", "msg", "config-set", "shell.lang", value })
+	P.state.locale = id
+	P:render()
+end
+
 -- Format: the bar clock text (hours, date, seconds), temperature units and weather in the bar.
 local function formatPage(s)
 	local hours, seconds, date = parseFormat(s.format)
@@ -590,6 +608,9 @@ local function formatPage(s)
 		end, busy)),
 		labeled("Seconds", "hourglass", choiceRow("secs", { { id = "off", label = "Hide" }, { id = "on", label = "Show" } }, seconds and "on" or "off", function(id)
 			setClock(hours, id == "on", date)
+		end, busy)),
+		labeled("Locale", "language", choiceRow("locale", LOCALES, s.locale or shellLocale(), function(id)
+			setLocale(id)
 		end, busy)),
 		labeled("Temperature", "temperature", choiceRow("units", { { id = "auto", label = "Auto" }, { id = "c", label = "°C" }, { id = "f", label = "°F" } }, s.units, function(id)
 			change({ "weather", "units", id, "--yes" }, function()
@@ -1005,6 +1026,7 @@ P = framework.panel({
 			addErr = nil,
 			armedClear = false,
 			format = nil,
+			locale = "auto",
 			formatBusy = false,
 			wxByTz = {},
 			coords = {},

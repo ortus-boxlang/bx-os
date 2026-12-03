@@ -5,7 +5,7 @@
  *
  *   bxrig appearance workspaces N                 always-visible workspaces, 1 to 10
  *   bxrig input natural-scroll on|off|status      the macOS scroll direction on the touchpad
- *   bxrig input layouts us,es | status            keyboard layouts (Alt+Shift switches when there are several)
+	 *   bxrig input layouts us,es | status            keyboard layouts (Alt+Shift switches when there are several)
  *
  * They are remembered in ~/.config/bxrig/desktop.json and written to ~/.config/bxrig/theme/desktop.lua, which the managed Hyprland module
  * (hypr/bxrig.lua) loads after your hyprland.lua, so these settings win over the starter's values. Then `hyprctl reload` applies them at once
@@ -171,6 +171,46 @@ class DesktopFeel {
 	}
 
 	/**
+	 * Lets the menu toggle XKB layouts and applies the final selection to Hyprland.
+	 *
+	 * The first layout is the default, at least one layout must remain, and the menu reads every layout and variant from the system XKB catalog.
+	 *
+	 * @return The exit code: 0 when applied or cancelled, 6 when the settings could not be written or reloaded.
+	 */
+	function layoutsMenu() {
+		var out = new bxrig.util.Out( variables.cli, "input layouts" );
+		var table = new bxrig.StarterOptions().keyboards();
+		var saved = readState();
+		var selected = structKeyExists( saved, "layouts" ) && isArray( saved.layouts ) ? saved.layouts.copy() : [ "us" ];
+		selected = selected.filter( function( id ) { return structKeyExists( table, id ); } );
+		if ( !selected.len() ) selected = [ "us" ];
+		var ids = structKeyArray( table );
+		arraySort( ids, function( a, b ) { return compareNoCase( table[ a ].label, table[ b ].label ); } );
+		var runner = new bxrig.Runner( variables.cli, variables.runnerArg );
+		var changed = false;
+		while ( true ) {
+			var labels = [];
+			for ( var id in ids ) labels.append( ( arrayFind( selected, id ) ? "✓ " : "  " ) & table[ id ].label );
+			labels.append( "Done" );
+			var pick = runner.select( "Keyboard layouts (toggle, then Done)", labels );
+			if ( !pick || pick == labels.len() ) break;
+			var chosen = ids[ pick ];
+			var at = arrayFind( selected, chosen );
+			if ( at ) {
+				if ( selected.len() == 1 ) {
+					runner.select( "At least one keyboard layout is required", [ "OK" ] );
+					continue;
+				}
+				selected.deleteAt( at );
+			} else selected.append( chosen );
+			changed = true;
+		}
+		if ( !changed ) return out.say( "ok", { cancelled: true, layouts: selected }, false, [ "Keyboard layouts unchanged: " & selected.toList( ", " ) ] );
+		saved.layouts = selected;
+		return result( out, "keyboard layouts", selected.toList( ", " ), apply( saved ), false, false );
+	}
+
+	/**
 	 * `input layouts [LIST|status]`: the keyboard layouts.
 	 *
 	 * @param args The words after `layouts`: nothing or "status", or a comma separated list of ids from the keyboard table (us, us-intl, us-mac, es, latam, de, fr).
@@ -183,7 +223,9 @@ class DesktopFeel {
 		var out = new bxrig.util.Out( variables.cli, "input" );
 		var table = new bxrig.StarterOptions().keyboards();
 		var s = readState();
-		if ( !arguments.args.len() || ( arguments.args.len() == 1 && arguments.args[ 1 ] == "status" ) ) return out.say( "ok", { layouts: s.layouts ?: [], available: structKeyArray( table ) }, arguments.asJson, [ "keyboard layouts: " & ( structKeyExists( s, "layouts" ) ? s.layouts.toList( ", " ) : "not set here (your hyprland.lua decides)" ), "available: " & structKeyArray( table ).toList( ", " ) ] );
+		var catalog = [];
+		for ( var cid in structKeyArray( table ) ) catalog.append( { id: cid, label: table[ cid ].label, layout: table[ cid ].layout, variant: table[ cid ].variant } );
+		if ( !arguments.args.len() || ( arguments.args.len() == 1 && arguments.args[ 1 ] == "status" ) ) return out.say( "ok", { layouts: s.layouts ?: [], available: structKeyArray( table ), catalog: catalog }, arguments.asJson, [ "keyboard layouts: " & ( structKeyExists( s, "layouts" ) ? s.layouts.toList( ", " ) : "not set here (your hyprland.lua decides)" ), "available: " & structKeyArray( table ).toList( ", " ) ] );
 		var list = [];
 		for ( var w in arguments.args ) for ( var id in listToArray( w, "," ) ) if ( len( trim( id ) ) ) list.append( trim( id ) );
 		var bad = list.filter( function( id ) { return !structKeyExists( table, id ); } );

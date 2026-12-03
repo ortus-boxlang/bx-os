@@ -24,3 +24,20 @@ function split( reason ) {
 - Tests (`*.bxs`) and generated classes are exempt; helper closures need no block.
 
 The existing code is being brought up to this rule in one pass of its own (a docs PR). Until then, do not leave a function you add or change without its block.
+
+## Repository custom skills
+
+Read the relevant skill before working in these areas:
+
+- `.agents/custom-skills/bxrig-development-workflow/SKILL.md` for build, install, generated-file, test, and safety workflow.
+- `.agents/custom-skills/bxrig-noctalia-development/SKILL.md` for Noctalia plugin manifests, panels, widgets, installation, and IPC.
+- `.agents/custom-skills/bxrig-ui-debugging/SKILL.md` for effective settings layers, stale panels, caches, and runtime diagnostics.
+- `.agents/custom-skills/bxrig-keyboard-menu/SKILL.md` for keyboard layouts, XKB catalog discovery, the Setup > Keyboard menu, Mac-style shortcuts, xremap, and shortcut debugging.
+
+### BxRig-specific reminders
+
+- Keep **Installer Wizard** (`bxrig init`) distinct from **Welcome setup** (`bxrig welcome`). The installer belongs under the Setup menu but is not the focused desktop-settings picker.
+- A menu action that should remain in Noctalia must open a valid enabled panel; do not implement it as a terminal command merely because the CLI already has a picker.
+- For keyboard layouts, use the system XKB catalog and preserve layout variants. Do not add one hard-coded language at a time.
+- Before changing a shortcut, compare `bxrig keys show`, the generated `~/.config/hypr/bxrig.lua`, `hyprctl binds -j`, and `~/.config/xremap/config.yml`. Do not assume a displayed key is the key Hyprland receives.
+- Do not overwrite drifted Noctalia or user config files without checking `bxrig config diff` and preserving intentional user changes.
