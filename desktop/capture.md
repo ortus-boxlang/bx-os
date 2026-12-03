@@ -42,7 +42,7 @@ If copy, save and edit are all off, a screenshot would go nowhere, so the comman
 
 ### The preview card
 
-After a screenshot that was saved (and did not open the editor first), a small card appears in the bottom right corner with the picture, its file name and three buttons: **Edit** opens it in the annotation editor, the folder button shows it in your file manager, and the bin deletes it. It closes itself after a few seconds. It floats beside whatever you have open and never takes the keyboard.
+After a screenshot that was saved (and did not open the editor first), a small BxRig preview card appears at the top right with the picture, its file name and three buttons: **Edit** opens it in the annotation editor, the folder button shows it in your file manager, and the bin deletes it. It is separate from the full Capture panel, and Noctalia's screenshot notification is not shown.
 
 <video src="../assets/clips/preview-card.webm" poster="../assets/screenshots/preview-card.webp" autoplay loop muted playsinline width="100%"></video>
 
@@ -50,7 +50,7 @@ Turn it off with the **Preview card** switch in the panel or `bxrig screenshot s
 
 ### The editor
 
-With Noctalia, **Edit first** opens its own inline editor on the frozen screen:
+With Noctalia, **Edit first** opens its own inline editor on the frozen screen. Normal saved shots use `grim` so the BxRig preview card remains the only post-capture UI:
 
 - **Draw:** arrow, line, rectangle, circle, brush, highlighter, text and numbered markers
 - **Fix:** blur, crop, eraser, move, undo and redo
