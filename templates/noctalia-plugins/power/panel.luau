@@ -165,7 +165,18 @@ local function apply(label, args, onOk)
 	busy = label
 	status = nil
 	render()
-	bxrig.run(args, function(ok, message)
+	local argv = {}
+	local hasYes = false
+	for _, a in ipairs(args) do
+		table.insert(argv, a)
+		if a == "--yes" then
+			hasYes = true
+		end
+	end
+	if not hasYes then
+		table.insert(argv, "--yes")
+	end
+	bxrig.run(argv, function(ok, message)
 		busy = nil
 		if ok then
 			if onOk ~= nil then

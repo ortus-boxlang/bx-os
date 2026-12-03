@@ -4,22 +4,22 @@
 mkdir -p "$tmp/bin" "$tmp/home" "$tmp/nobin"; export LOG="$tmp/log"; : > "$LOG"
 logger() { printf '#!/usr/bin/env bash\necho "%s $*" >> "$LOG"\n%s\n' "$1" "${2:-}" > "$tmp/bin/$1"; }
 logger noctalia 'case "$2" in notification-dnd-status) echo "on" ;; esac'
-for t in grim slurp systemd-run systemctl wl-copy; do logger $t; done
+for t in grim slurp hyprctl jq systemd-run systemctl wl-copy; do logger $t; done
 logger tesseract 'echo "some text"'
 logger zbarimg 'echo "https://example.com"'
 logger qrencode 'echo "QR"'
 chmod +x "$tmp/bin"/*
 run() { env HOME="$tmp/home" BXRIG_CONFIG_HOME="$tmp/cfg" PATH="$tmp/bin:$PATH" LOG="$LOG" "$@"; }
 
-# screenshots: Noctalia on the BxRig shell, grim and slurp without Noctalia
-run "$binary" screenshot screen | true; grep -q 'noctalia msg screenshot-fullscreen' "$LOG" || fail "screen: $(cat "$LOG")"
+# screenshots: normal captures use BxRig's grim/preview path; --edit uses Noctalia's editor
+run "$binary" screenshot screen | true; grep -q '^grim ' "$LOG" || fail "screen: $(cat "$LOG")"
 : > "$LOG"; run "$binary" screenshot region --edit; grep -q 'noctalia msg screenshot-region .*--annotate' "$LOG" && ! grep -q -- '--no-annotate' "$LOG" || fail 'region --edit'
 grep -q -- '--copy-to-clipboard --save-to-file --directory ' "$LOG" || fail 'screenshots copy and save by default'
-: > "$LOG"; run "$binary" screenshot region; grep -q -- '--no-annotate' "$LOG" || fail 'region without --edit says --no-annotate'
-run "$binary" screenshot settings --copy=off >/dev/null; : > "$LOG"; run "$binary" screenshot region; grep -q -- '--no-copy-to-clipboard --save-to-file' "$LOG" || fail 'copy off, save on'
+: > "$LOG"; run "$binary" screenshot region; grep -q '^grim ' "$LOG" && ! grep -q 'noctalia msg screenshot-region' "$LOG" || fail 'region without --edit uses BxRig capture'
+run "$binary" screenshot settings --copy=off >/dev/null; : > "$LOG"; run "$binary" screenshot region; grep -q '^grim ' "$LOG" && ! grep -q '^wl-copy' "$LOG" || fail 'copy off, save on'
 run "$binary" screenshot settings --save=off >/dev/null; [[ "$(code "$binary" screenshot region)" == 2 ]] || fail 'copy, save and edit all off exits 2'
 run "$binary" screenshot settings --copy=on --save=on >/dev/null
-run "$binary" screenshot window; grep -q 'noctalia msg screenshot-window' "$LOG" || fail 'window'
+run "$binary" screenshot window; grep -q '^grim ' "$LOG" || fail 'window'
 mv "$tmp/bin/noctalia" "$tmp/noctalia.off"; : > "$LOG"
 run "$binary" screenshot region --dry-run | grep -q 'grim -g' || fail 'fallback is grim and slurp'
 mv "$tmp/noctalia.off" "$tmp/bin/noctalia"

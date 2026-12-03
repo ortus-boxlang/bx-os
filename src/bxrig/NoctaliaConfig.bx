@@ -82,10 +82,21 @@ class NoctaliaConfig {
 	//   timeFormat  the clock text, Noctalia date format tokens (docs.noctalia.dev/noctalia/configuration/date-format-tokens)
 	//   clockWeather off | icon | temp | both: the weather of your place before the clock (bxrig time bar weather)
 	//   plateDir    folder of the bar plate images (assets/icons/plates, written by `assets install` and by the bar commands)
+	/**
+	 * Returns the default values used when rendering the Noctalia bar configuration.
+	 *
+	 * The system-wide BxRig binary is preferred; a per-user binary is only a fallback, and BXRIG_BIN overrides both locations.
+	 *
+	 * @param home The user's home directory used for absolute asset and executable paths.
+	 * @return A struct containing the default bar layout, dock, battery, clock, plate directory and BxRig command.
+	 */
 	function barDefaults( home ) {
+		var systemBin = "/usr/local/bin/bxrig";
+		var userBin = arguments.home & "/.local/bin/bxrig";
+		var configured = new bxrig.util.Env().get( "BXRIG_BIN", "" );
 		return { layout: "standard", dock: true, dockAuto: false, dockPos: "bottom", battery: false, percent: true,
 			timeFormat: defaultTimeFormat(), clockWeather: "off", plateDir: arguments.home & "/.local/share/bxrig/plates",
-			bxrigCommand: new bxrig.util.Env().get( "BXRIG_BIN", "/usr/local/bin/bxrig" ) };
+			bxrigCommand: len( configured ) ? configured : ( fileExists( systemBin ) ? systemBin : ( fileExists( userBin ) ? userBin : systemBin ) ) };
 	}
 
 	function barOptions( home, opts = {} ) {
@@ -122,7 +133,7 @@ class NoctaliaConfig {
 			// Noctalia's own weather widget joins Dense, unless the clock already shows the weather (bxrig time bar weather): one is enough
 			if ( compare( l, "dense" ) == 0 && ( !structKeyExists( o, "clockWeather" ) || o.clockWeather == "off" ) ) center.append( "weather" );
 			center.append( "bxrig-media" );
-			end = [ "bxrig-capture", "bxrig-agents", "screenshot", "bxrig-system", "bxrig-dev", "bxrig-vpn", "tray", "clipboard", "network", "bluetooth", "keyboard_layout", "volume" ];
+			end = [ "bxrig-capture", "bxrig-agents", "bxrig-boxy", "screenshot", "bxrig-system", "bxrig-dev", "bxrig-vpn", "tray", "clipboard", "network", "bluetooth", "keyboard_layout", "volume" ];
 			if ( compare( l, "dense" ) == 0 ) end.append( "brightness" );
 		}
 		if ( o.battery ) end.append( "battery" );
@@ -201,6 +212,10 @@ class NoctaliaConfig {
 			'[widget.volume.actions]',
 			'left = "panel-toggle control-center audio"',
 			'',
+			'# The screenshot icon opens BxRig Capture; the screenshot result itself uses the separate compact preview card.',
+			'[widget.screenshot.actions]',
+			'left = "panel-toggle bxrig/capture:panel"',
+			'',
 			'# The logo button opens the same BxRig menu panel as Super+Alt+Space. Its plate carries its own outline, so it stays visible on dark and Retro bars.',
 			'[widget.bxrig-menu]',
 			'type = "custom_button"',
@@ -240,6 +255,9 @@ class NoctaliaConfig {
 			'# ~/.local/share/noctalia/plugins',
 			'[widget.bxrig-agents]',
 			'type = "bxrig/agents:bar"',
+			'',
+			'[widget.bxrig-boxy]',
+			'type = "bxrig/agents:boxy"',
 			'',
 			'[plugin_settings."bxrig/agents"]',
 			'command = ' & tomlString( o.bxrigCommand ),
@@ -479,7 +497,17 @@ class NoctaliaConfig {
 		return out;
 	}
 
-	// The files bxrig manages for Noctalia, in the config service entry shape (name, target, mode, content).
+	/**
+	 * Returns the managed Noctalia configuration and palette entries.
+	 *
+	 * @param cfgHome The XDG configuration directory.
+	 * @param home The user's home directory used by generated paths.
+	 * @param theme The starter theme mode, dark or light.
+	 * @param wallpaper The starter wallpaper name.
+	 * @param opts Bar and desktop options passed to the TOML renderer.
+	 *
+	 * @return An array of config-service entries for config.toml and the BxRig palette.
+	 */
 	function entries( cfgHome, home, theme = "dark", wallpaper = "bxrig", opts = {} ) {
 		return [
 			{ name: "noctalia", target: arguments.cfgHome & "/noctalia/config.toml", mode: "644", content: configToml( arguments.home, arguments.theme, arguments.wallpaper, arguments.opts ) },

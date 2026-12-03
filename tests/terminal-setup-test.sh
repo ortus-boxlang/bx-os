@@ -33,6 +33,7 @@ mkdir -p "$tmp/cfg/kitty"; echo 'mine' > "$tmp/cfg/kitty/kitty.conf"
 run "$binary" setup terminal --also=kitty,foot,konsole --yes --json | jq -e '.ok and (.data.done | map(.id) == ["packages","config"])' >/dev/null || fail 'setup terminal --yes'
 grep -q 'pacman -S --needed --noconfirm ghostty kitty foot konsole' "$LOG" || fail 'all four packages in one call'
 grep -q 'font-family = JetBrainsMono Nerd Font' "$tmp/cfg/ghostty/config" || fail 'ghostty font written'
+grep -q 'keybind = ctrl+shift+c=copy_to_clipboard:mixed' "$tmp/cfg/ghostty/config" || fail 'ghostty terminal copy binding written'
 grep -q 'font=JetBrainsMono Nerd Font' "$tmp/cfg/foot/foot.ini" || fail 'foot font written'
 [[ "$(cat "$tmp/cfg/kitty/kitty.conf")" == mine ]] || fail 'existing kitty.conf was overwritten'
 grep -q "config-file = ?$tmp/cfg/bxrig/theme/ghostty" "$tmp/cfg/ghostty/config" || fail 'ghostty includes the theme file'

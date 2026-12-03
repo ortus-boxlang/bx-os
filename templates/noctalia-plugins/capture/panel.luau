@@ -27,6 +27,17 @@ local AREAS = { { "screen", "Screen" }, { "region", "Region" } }
 local SOUNDS = { { "none", "No sound" }, { "desktop", "Desktop" }, { "mic", "Mic" } }
 local CAMS = { { "off", "Off" }, { "bottom-right", "Bottom right" }, { "top-left", "Top left" } }
 
+local function reportResult(kind, res)
+	if res.exitCode ~= 0 or res.timedOut then
+		local message = noctalia.string.trim(res.stderr or res.stdout or "")
+		noctalia.notifyError("Capture", message ~= "" and message or "The capture was cancelled")
+		return
+	end
+	local output = noctalia.string.trim(res.stdout or "")
+	local title = kind == "color" and "Color copied" or (kind == "qr" and "QR code copied" or "Text copied")
+	noctalia.notify(title, output ~= "" and output or "Copied to the clipboard")
+end
+
 -- The `bxrig record` arguments for the chosen options.
 local function recordArgs(s)
 	local args = { "record", "start" }
@@ -49,7 +60,14 @@ local function capture(args)
 		table.insert(argv, a)
 	end
 	panel.close()
-	noctalia.runAsync(argv)
+	local kind = args[2]
+	if kind == "ocr" or kind == "qr" or kind == "color" then
+		noctalia.runAsync(argv, function(res)
+			reportResult(kind, res)
+		end)
+	else
+		noctalia.runAsync(argv)
+	end
 end
 
 local function loadSettings()

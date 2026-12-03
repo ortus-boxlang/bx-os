@@ -99,6 +99,11 @@ local function shellQuote(s)
 	return "'" .. tostring(s):gsub("'", "'\\''") .. "'"
 end
 
+local function centerName(plugin)
+	local names = { ["bxrig/active"] = "Active", ["bxrig/agents"] = "AI", ["bxrig/capture"] = "Capture", ["bxrig/clock"] = "Clock", ["bxrig/dev"] = "Developer", ["bxrig/display"] = "Displays", ["bxrig/forcequit"] = "Force Quit", ["bxrig/launcher"] = "Launcher", ["bxrig/media"] = "Media", ["bxrig/minimized"] = "Minimized", ["bxrig/power"] = "Power", ["bxrig/quick"] = "Quick", ["bxrig/system"] = "System", ["bxrig/vpn"] = "VPN" }
+	return names[plugin] or "Control"
+end
+
 -- Swaps the popup and its window: closes this panel and opens the other one.
 -- plugin: "bxrig/clock", panel: the popup's entry id ("panel").
 function M.swapWindow(plugin, panelId)
@@ -118,7 +123,7 @@ function M.windowButtons(opts)
 			glyph = "terminal-2",
 			variant = "ghost",
 			controlSize = "sm",
-			tooltip = "Open this page in a terminal",
+			tooltip = "Open " .. centerName(opts.plugin) .. " Center",
 			onClick = function()
 				noctalia.runInTerminal(shellQuote(M.command()) .. " tui " .. shellQuote(opts.tui))
 			end,

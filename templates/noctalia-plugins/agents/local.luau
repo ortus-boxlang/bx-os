@@ -1,5 +1,5 @@
 --!nonstrict
--- The Local tab of the Agents panel: BxRig's local AI on llama.cpp.
+-- The Local AI tab of the Agents panel: BxRig's local AI on llama.cpp.
 --   the server (running or not, where its OpenAI API is) with Start or Stop: `bxrig ai serve start|stop`
 --   the models on this machine, the active one marked, Use on the others: `bxrig ai models use ID`
 --   Try it: a question to the active model, the answer below: `bxrig ai ask TEXT --json`
@@ -99,8 +99,8 @@ local function modelRows(render)
 		local row = {
 			ui.glyph({ name = chat and "message-chatbot" or "vector", size = 16, color = active and "primary" or "on_surface_variant" }),
 			ui.column({ flexGrow = 1, gap = 1 }, {
-				ui.label({ text = id, fontSize = 12, fontWeight = active and "bold" or "normal", maxLines = 1 }),
-				ui.label({ text = info, fontSize = 10, color = "on_surface_variant", maxLines = 1 }),
+			ui.label({ text = id, fontSize = 13, fontWeight = active and "bold" or "normal", maxLines = 1 }),
+				ui.label({ text = info, fontSize = 11, color = "on_surface_variant", maxLines = 1 }),
 			}),
 		}
 		if active then
@@ -199,7 +199,7 @@ function M.view(render)
 	end
 	local hw = type(status.hardware) == "table" and status.hardware or {}
 	local children = {
-		ui.label({ text = str(hw.summary), fontSize = 10, color = "on_surface_variant", maxLines = 2 }),
+		-- Hardware details belong in the System panel, not the Local AI model picker.
 		serverRow(render),
 		ui.separator({}),
 		modelRows(render),

@@ -422,6 +422,12 @@ function onOpenChat()
 	panel.close()
 end
 
+function onOpenWeb()
+	bxrig.run({ "ai", "agents", "open" }, function()
+		panel.close()
+	end, 10000)
+end
+
 function onStartBoxy()
 	local name = boxyError and boxyError:match("ai agents start (%S+)") or nil
 	if name == nil then
@@ -459,6 +465,7 @@ local function enterBoxy(firstMessage)
 	inputKey += 1
 	render()
 	loadLook()
+	loadModel()
 	if firstMessage ~= nil and noctalia.string.trim(firstMessage) ~= "" then
 		sendBoxy(firstMessage)
 	end

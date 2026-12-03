@@ -161,7 +161,7 @@ local function revert()
 	keepDeadline = nil
 	busy = "Going back…"
 	render()
-	bxrig.run({ "display", "revert" }, function(ok, msg)
+	bxrig.run({ "display", "revert", "--yes" }, function(ok, msg)
 		busy = nil
 		if not ok then
 			errorText = msg ~= "" and msg or "Could not go back"
@@ -182,6 +182,7 @@ local function act(label, args, keep)
 	for _, a in ipairs(args) do
 		table.insert(argv, a)
 	end
+	table.insert(argv, "--yes")
 	bxrig.run(argv, function(ok, msg)
 		busy = nil
 		if ok then

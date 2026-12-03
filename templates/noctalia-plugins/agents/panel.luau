@@ -226,20 +226,21 @@ end
 
 local function tabBar()
 	local buttons = {}
-	for _, t in ipairs({ { id = "agents", label = "Agents", glyph = "robot" }, { id = "boxy", label = "Boxy", glyph = "sparkles" }, { id = "local", label = "Local", glyph = "cpu" }, { id = "boxlang", label = "BxAgents", glyph = "message-chatbot" } }) do
-		local iconPath = t.id == "boxlang" and noctalia.appIconPath("bxrig-agents", 18) or nil
+	for _, t in ipairs({ { id = "agents", label = "Agents", glyph = "robot" }, { id = "boxy", label = "Boxy", glyph = "sparkles" }, { id = "local", label = "Local AI", glyph = "cpu" }, { id = "boxlang", label = "BxAgents", glyph = "message-chatbot" } }) do
+		local logoPath = "/home/lmajano/Projects/ortus-artwork/boxy/bxagents-logo-gradient.svg"
+		local iconPath = t.id == "boxlang" and (noctalia.fileExists(logoPath) and logoPath or noctalia.appIconPath("bxagents", 18)) or nil
 		local content = {}
 		if iconPath ~= nil then
 			table.insert(content, ui.image({ key = "tab-icon-" .. t.id, path = iconPath, fit = "contain", width = 18, height = 18, radius = 4 }))
 		else
-			table.insert(content, ui.glyph({ name = t.glyph, size = 16, color = "on_surface_variant" }))
+			table.insert(content, ui.glyph({ name = t.glyph, size = 16, color = tab == t.id and "on_primary" or "on_surface_variant" }))
 		end
-		table.insert(content, ui.label({ text = t.label, fontSize = 13, maxLines = 1 }))
+		table.insert(content, ui.label({ text = t.label, fontSize = 13, color = tab == t.id and "on_primary" or "on_surface", maxLines = 1 }))
 		table.insert(buttons, ui.column({
 			key = "tab-" .. t.id,
 			variant = tab == t.id and "secondary" or "ghost",
 			selected = tab == t.id,
-			fill = tab == t.id and "secondary" or nil,
+			fill = tab == t.id and "primary" or "on_surface/0.04",
 			radius = 8,
 			controlSize = "sm",
 			flexGrow = 1,
@@ -268,7 +269,7 @@ local function footer()
 	if tab == "local" then
 		return ui.row({ align = "center", gap = 8 }, {
 			ui.spacer({ flexGrow = 1 }),
-			ui.button({ text = "AI page", glyph = "external-link", variant = "ghost", controlSize = "sm", onClick = function()
+			ui.button({ text = "Open the AI Control Center", glyph = "external-link", variant = "ghost", controlSize = "sm", onClick = function()
 				localAi.openPage()
 			end }),
 		})
@@ -317,18 +318,6 @@ function render()
 		ui.column({ flexGrow = 1, gap = 1 }, titleColumn),
 		ui.button({ glyph = "refresh", variant = "ghost", controlSize = "sm", tooltip = "Refresh", onClick = "onRefresh" }),
 	}
-	local boxyIcon = noctalia.appIconPath("bxrig-boxy", 20)
-	if boxyIcon ~= nil then
-		table.insert(header, ui.column({ width = 32, height = 32, radius = 8, fill = "on_surface/0.08", align = "center", justify = "center", tooltip = "Open Boxy", onClick = function()
-			noctalia.runAsync({ "noctalia", "msg", "panel-open", "bxrig/launcher:panel", "boxy" })
-			panel.close()
-		end }, { ui.image({ key = "boxy-header-icon", path = boxyIcon, fit = "contain", width = 20, height = 20 }) }))
-	else
-		table.insert(header, ui.button({ glyph = "sparkles", variant = "ghost", controlSize = "sm", tooltip = "Open Boxy", onClick = function()
-			noctalia.runAsync({ "noctalia", "msg", "panel-open", "bxrig/launcher:panel", "boxy" })
-			panel.close()
-		end }))
-	end
 	if closeButton then
 		for _, b in ipairs(bxrig.windowButtons({ plugin = "bxrig/agents", panel = "panel", tui = "ai-agents" })) do
 			table.insert(header, b)
