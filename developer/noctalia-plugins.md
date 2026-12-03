@@ -217,7 +217,7 @@ tests/noctalia-config-test.sh dist/bxrig
 ## Advanced
 
 - Plugin-level settings are read with `noctalia.getConfig("key")`, and set under `[plugin_settings."bxrig/NAME"]` in `config.toml`.
-- Pin the executable with `command = "~/.local/bin/bxrig"` when Noctalia starts without `~/.local/bin` on its PATH.
+- Pin the executable with `command = "/usr/local/bin/bxrig"` when Noctalia starts with a minimal service PATH.
 - Panels declare `width`, `height`, `placement` and `position` in `plugin.toml`. Use `panel.render`, `onOpen` and `update` for live data, and keep polling to while the panel is open.
 - Secrets never go on a command line: copy through `noctalia.copyToClipboard`.
 - The JSON contract of each BxRig command a plugin reads is in `templates/noctalia-plugins/README.md`.
