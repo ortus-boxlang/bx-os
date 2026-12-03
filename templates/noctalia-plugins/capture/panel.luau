@@ -27,6 +27,10 @@ local AREAS = { { "screen", "Screen" }, { "region", "Region" } }
 local SOUNDS = { { "none", "No sound" }, { "desktop", "Desktop" }, { "mic", "Mic" } }
 local CAMS = { { "off", "Off" }, { "bottom-right", "Bottom right" }, { "top-left", "Top left" } }
 
+local function shellQuote(value)
+	return "'" .. tostring(value):gsub("'", "'\\''") .. "'"
+end
+
 local function reportRecording(action, res)
 	if res.exitCode ~= 0 or res.timedOut then
 		local message = noctalia.string.trim(res.stderr or res.stdout or "")
@@ -62,7 +66,7 @@ local function capture(args)
 	panel.close()
 	local kind = args[2]
 	if kind == "color" then
-		noctalia.runStream("sleep 0.5; exec " .. bxrig.command() .. " screenshot color", function() end)
+		noctalia.runStream("sleep 0.5; exec " .. shellQuote(bxrig.command()) .. " screenshot color", function() end)
 	elseif kind == "ocr" or kind == "qr" then
 		noctalia.runAsync({ "noctalia", "msg", "panel-open", "bxrig/capture:progress", kind })
 	elseif args[1] == "record" then
