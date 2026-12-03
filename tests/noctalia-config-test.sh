@@ -20,9 +20,9 @@ assert m['start'] == ['bxrig-menu', 'bxrig-minimized', 'workspaces', 'active_win
 assert 'keyboard_layout' in m['end'] and c['widget']['keyboard_layout']['hide_when_single_layout'] is True
 assert 'bxrig-keyboard' not in m['end'] and 'bxrig/keyboard' not in c['plugins']['enabled']
 assert c['widget']['bxrig-clock']['type'] == 'bxrig/clock:bar' and c['plugin_settings']['bxrig/clock']['format'] == '%b %-d - %H:%M'
-assert c['plugin_settings']['bxrig/power']['command'] == sys.argv[2] + '/.local/bin/bxrig'
+assert c['plugin_settings']['bxrig/power']['command'] == '/usr/local/bin/bxrig'
 assert c['widget']['bxrig-menu']['type'] == 'custom_button' and c['widget']['bxrig-menu']['actions']['left'] == 'panel-toggle bxrig/launcher:menu'
-assert c['widget']['bxrig-minimized']['type'] == 'bxrig/minimized:bar' and c['plugin_settings']['bxrig/minimized']['command'] == sys.argv[2] + '/.local/bin/bxrig'
+assert c['widget']['bxrig-minimized']['type'] == 'bxrig/minimized:bar' and c['plugin_settings']['bxrig/minimized']['command'] == '/usr/local/bin/bxrig'
 assert c['widget']['bxrig-menu']['custom_image'].endswith('/plates/bxrig-menu.svg')
 assert m['capsule'] is False and 'capsule_border' not in m
 assert m['background_opacity'] == 1.0 and c['shell']['panel']['transparency_mode'] == 'solid'

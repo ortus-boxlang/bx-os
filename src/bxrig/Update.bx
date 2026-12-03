@@ -164,14 +164,16 @@ class Update {
 		var data = { channel: d.channel, target: target, latest: p.version ?: "" };
 		if ( structKeyExists( p, "sha256" ) && sha( target ) == p.sha256 ) return variables.out.say( "ok", variables.text.merge( data, { updated: false } ), arguments.asJson, [ "Already on the latest " & d.channel & " build." ] );
 		if ( !arguments.yes ) return variables.out.plan( "replace " & target & " with the " & d.channel & " build " & ( p.version ?: "" ), data, arguments.asJson );
-		var tmp = target & ".new-" & left( createUUID(), 8 );
+		var tmp = reReplace( getTempDirectory(), "/+$", "" ) & "/bxrig-update-" & left( createUUID(), 8 );
 		var dl = variables.http.download( base() & "/" & d.channel & "/bxrig-linux-x86_64", tmp, 600 );
 		var sum = variables.http.get( base() & "/" & d.channel & "/bxrig-linux-x86_64.sha256", 30 );
 		if ( !dl.ok || !sum.ok ) { if ( fileExists( tmp ) ) fileDelete( tmp ); return variables.out.say( "official", { error: "download failed" }, arguments.asJson, [ "error: the download failed" ] ); }
 		var got = sha( tmp );
 		if ( listFirst( trim( sum.output ), " " ) != got || ( structKeyExists( p, "sha256" ) && p.sha256 != got ) ) { fileDelete( tmp ); return variables.out.say( "official", { error: "checksum mismatch" }, arguments.asJson, [ "error: the SHA-256 does not match; nothing was replaced" ] ); }
 		variables.proc.exec( [ "chmod", "755", tmp ], 10 );
-		var mv = variables.proc.exec( [ "mv", "-f", tmp, target ], 30 );
+		var parent = getDirectoryFromPath( target );
+		var moveArgv = variables.proc.exec( [ "test", "-w", parent ], 5 ).exitCode == 0 ? [ "mv", "-f", tmp, target ] : [ "sudo", "mv", "-f", tmp, target ];
+		var mv = variables.proc.exec( moveArgv, 30 );
 		if ( mv.exitCode != 0 ) { if ( fileExists( tmp ) ) fileDelete( tmp ); return variables.out.say( "failed", { error: trim( mv.output ) }, arguments.asJson, [ "error: could not replace " & target ] ); }
 		return variables.out.say( "ok", variables.text.merge( data, { updated: true } ), arguments.asJson, [ "Updated " & target & " to the " & d.channel & " build " & ( p.version ?: "" ) & "." ] );
 	}

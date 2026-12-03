@@ -18,7 +18,20 @@ class AiPanel {
 		return this;
 	}
 
-	function installed( command ) { return variables.proc.has( arguments.command ); }
+	/**
+	 * Determines whether an agent command is available to the panel process.
+	 *
+	 * PATH is checked first, followed by common per-user executable directories so a GUI-launched Noctalia process can see tools installed outside its login shell PATH.
+	 *
+	 * @param command The executable name from the AI agent catalog.
+	*
+	 * @return True when the command is on PATH or exists in a supported per-user bin directory.
+	 */
+	function installed( command ) {
+		if ( variables.proc.has( arguments.command ) ) return true;
+		for ( var dir in [ variables.environ.home() & "/.opencode/bin", variables.environ.home() & "/.local/bin", variables.environ.home() & "/.cargo/bin" ] ) if ( fileExists( dir & "/" & arguments.command ) ) return true;
+		return false;
+	}
 
 	// ---- which agents the panel shows ----
 	function choiceFile() { return variables.environ.config( "agents-panel.json" ); }
@@ -149,12 +162,18 @@ class AiPanel {
 		return out;
 	}
 
+	/**
+	 * Builds the installed coding-agent data consumed by the Agents panel.
+	 *
+	 * @return A struct with agents, each containing id, name, installed, default and accounts, plus optional token usage.
+	 */
 	function data() {
 		var agents = [];
 		var tokens = 0;
 		var picked = choices();
+		var def = new bxrig.Ai( variables.cli ).defaultId();
 		for ( var a in new bxrig.AiAgents().all() ) {
-			var row = { id: a.id, name: a.name, installed: installed( a.command ), accounts: [] };
+			var row = { id: a.id, name: a.name, installed: installed( a.command ), default: a.id == def, accounts: [] };
 			if ( !shown( a.id, row.installed, picked ) ) continue;
 			// an agent that is installed has at least its default account; one that is not shows only its name
 			if ( row.installed ) row.accounts = [ { name: "Default", plan: "", active: true, meters: [] } ];

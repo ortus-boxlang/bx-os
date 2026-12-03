@@ -37,6 +37,7 @@ local boxyError = nil
 local boxyAgent = "Boxy"
 local draft = ""
 local look = nil -- `bxrig boxy --json`
+local boxyModel = ""
 
 local KIND_LABEL = {
 	app = "Application",
@@ -292,9 +293,10 @@ local function renderBoxy()
 	end
 
 	local footer = kit.footer({
-		hint = "Tab goes back to the launcher",
+		hint = boxyModel ~= "" and ("Model: " .. boxyModel .. " · Tab goes back to the launcher") or "Tab goes back to the launcher",
 		buttons = {
 			ui.button({ text = "New chat", variant = "ghost", controlSize = "sm", onClick = "onNewChat" }),
+			ui.button({ text = "Open web", glyph = "world", variant = "ghost", controlSize = "sm", onClick = "onOpenWeb" }),
 			ui.button({ text = "Open full chat", variant = "ghost", controlSize = "sm", onClick = "onOpenChat" }),
 			ui.button({ text = busy and "…" or "Send  ↵", variant = "primary", controlSize = "sm", enabled = not busy, onClick = "onSubmit" }),
 		},
@@ -304,20 +306,32 @@ local function renderBoxy()
 		search,
 		ui.separator({}),
 		ui.row({ align = "center", gap = 10, paddingH = 14, paddingV = 4 }, header),
-		ui.column({ height = 330 }, {
+		ui.column({ flexGrow = 1 }, {
 			ui.scroll({ flexGrow = 1, gap = 8, padding = 10, revealKey = #messages > 0 and ("msg-" .. #messages) or nil }, body),
 		}),
+		ui.spacer({ flexGrow = 1 }),
 		footer,
 	}))
 end
 
 local function loadLook()
-	bxrig.json({ "boxy", "--json" }, function(result, err)
+	 bxrig.json({ "boxy", "--json" }, function(result, err)
 		if err == nil and type(result) == "table" then
 			look = result
 			if mode == "boxy" then
 				render()
 			end
+		end
+	end, 30000)
+end
+
+local function loadModel()
+	bxrig.json({ "ai", "status", "--json" }, function(result, err)
+		if err == nil and type(result) == "table" then
+			boxyModel = str(result.active)
+		end
+		if mode == "boxy" then
+			render()
 		end
 	end, 30000)
 end

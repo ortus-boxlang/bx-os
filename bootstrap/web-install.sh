@@ -408,7 +408,8 @@ main() {
 
 # After the core apps: the check that the binary is there, the wizard, the closing lines (the stable and the github paths share it).
 finish_install() {
-	local bx="${BXRIG_BIN_DIR:-$HOME/.local/bin}/bxrig"
+	local dir="${BXRIG_BIN_DIR:-/usr/local/bin}"
+	local bx="$dir/bxrig"
 	[[ -x "$bx" ]] || die "bxrig was not installed at $bx"
 	# bxrig update follows the channel this was installed from (a github source has none: it is only a test build)
 	[[ $SRC_KIND != channel ]] || "$bx" update channel "$CHANNEL" >/dev/null 2>&1 || warn "could not record the $CHANNEL channel; run: bxrig update channel $CHANNEL"

@@ -64,3 +64,5 @@ cat ~/.config/bxrig/theme/desktop.lua
 ```
 
 `hyprctl binds -j` proves what Hyprland actually loaded; `bxrig keys show` only proves the configured/displayed shortcut. In Mac mode, inspect xremap separately because it can rewrite Super-based application shortcuts before Hyprland sees them.
+
+GUI-launched Noctalia processes can have a smaller `PATH` than an interactive terminal. When an AI tool is installed under a user directory such as `~/.opencode/bin`, compare `command -v TOOL` in the shell with the panel's BxRig JSON result. Detection should check supported per-user executable directories as well as `PATH`, and the panel must be reopened or refreshed after updating the backend.

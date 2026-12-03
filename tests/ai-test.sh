@@ -40,6 +40,9 @@ rm "$tmp/cfg/bxrig/ai.json"
 
 # panel: only installed agents (claude), then add and remove by hand, reset back
 ai panel --json | jq -e '[.data.agents[].id] == ["claude-code"]' >/dev/null || fail "panel shows only installed agents: $(ai panel --json)"
+mkdir -p "$tmp/home/.opencode/bin"; printf '#!/usr/bin/env bash\n' > "$tmp/home/.opencode/bin/opencode"; chmod +x "$tmp/home/.opencode/bin/opencode"
+ai panel list --json | jq -e '.data.agents[] | select(.id == "opencode-cli") | .installed == true' >/dev/null || fail 'panel detects an agent in ~/.opencode/bin'
+rm -rf "$tmp/home/.opencode"
 [[ "$(code "$binary" ai panel add nope --yes)" == 2 ]] || fail 'an unknown agent id exits 2'
 [[ "$(code "$binary" ai panel add codex-cli)" == 2 ]] || fail 'add without --yes exits 2'
 [[ ! -e "$tmp/cfg/bxrig/agents-panel.json" ]] || fail 'the plan wrote the choice'
