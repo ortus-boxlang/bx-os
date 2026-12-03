@@ -125,6 +125,7 @@ The keys you will use most, in the Traditional style unless noted:
 | `Ctrl+Alt+Tab` / `Ctrl+Alt+Shift+Tab` | Focus the next / previous monitor |
 | `Super+Alt+C` | Noctalia control center panel |
 | `Super+Ctrl+Comma` | Noctalia settings |
+| `Super+Shift+B` | Noctalia Bar settings: reorder and group bar widgets |
 | `Super+Grave` | Pull-down AI shell |
 | `Super+Shift+Grave` / `Super+Ctrl+Grave` | Quake console: show or hide / send the focused window there |
 | `Super+Alt+Shift+B` (Mac: `Super+Shift+N`) | Private window of your default browser |

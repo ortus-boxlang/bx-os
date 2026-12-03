@@ -30,8 +30,8 @@ assert c['dock']['enabled'] is True and c['dock']['launcher_position'] == 'none'
 assert c['shell']['setup_wizard_enabled'] is False and c['shell']['launcher']['app_grid'] is True
 assert 'bxrig-agents' in m['end'] and 'bxrig-quick' in m['end'] and 'caffeine' not in m['end']
 assert 'bxrig-boxy' in m['end'] and m['end'].index('bxrig-boxy') + 1 == m['end'].index('bxrig-agents') and c['widget']['bxrig-boxy']['type'] == 'custom_button' and c['widget']['bxrig-boxy']['actions']['left'] == 'panel-toggle bxrig/launcher:boxy boxy'
-assert c['widget']['bxrig-boxy']['scale'] == 1.5 and c['widget']['bxrig-boxy']['custom_image_colorize'] is False
-assert c['widget']['bxrig-boxy']['custom_image'].endswith('/bxrig-boxy-white.svg')
+assert c['widget']['bxrig-boxy']['scale'] == 1.15 and c['widget']['bxrig-boxy']['custom_image_colorize'] is False
+assert c['widget']['bxrig-boxy']['custom_image'].endswith('/bxrig-boxy-bar.svg')
 assert c['notification']['filter_order'] == ['screenshot_saved'] and c['notification']['filter']['screenshot_saved']['show_toast'] is False
 assert m['end'].index('bxrig-dev') == m['end'].index('bxrig-system') + 1 and c['widget']['bxrig-dev']['type'] == 'bxrig/dev:bar'
 assert m['end'].index('bxrig-vpn') == m['end'].index('bxrig-dev') + 1 and m['end'].index('bxrig-vpn') < m['end'].index('tray') and c['widget']['bxrig-vpn']['type'] == 'bxrig/vpn:bar'

@@ -371,12 +371,14 @@ local function sendBoxy(text)
 	bxrig.json(args, function(res, err)
 		busy = false
 		if err ~= nil then
-			boxyError = err
+			boxyError = err == "bxrig timed out"
+				and (boxyAgent .. " did not answer within two minutes. The local model may still be loading; try again, or use Local AI.")
+				or err
 		else
 			applyAnswer(res)
 		end
 		render()
-	end, 600000)
+	end, 120000)
 end
 
 local function decide(decision)

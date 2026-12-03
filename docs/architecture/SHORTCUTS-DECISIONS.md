@@ -78,6 +78,10 @@ Two styles: **Traditional** (classic Super-key tiling keys) and **Mac** (Cmd-sty
 
 `Super+Shift+Space` shows or hides the top bar in both styles. It runs `bxrig appearance bar toggle`, the same command as `Super+Ctrl+Alt+F` (r31, "full screen desktop"), so the bar now has two keys. Row id `bar-toggle`, group Window; in the runner under Trigger > Toggle > "Top bar: show or hide". The key is free: `Super+Space` is the runner (r1), `Super+Alt+Space` launches apps (r2), `Super+Ctrl+Shift+Space` is the theme switcher, and `keys conflicts` is clean in both styles.
 
+## Bar widget settings (2026-12-03)
+
+`Super+Shift+B` opens Noctalia's Bar settings directly in both styles with `noctalia msg settings-open bar`, where widgets can be reordered and grouped. Row id `bar-widget-settings`, group Notifications and panels. The general Noctalia settings shortcut remains `Super+Ctrl+Comma`. The new key does not collide with Browser (`Super+B` in Traditional), Bold (`Super+B` in Mac), Ask Boxy (`Super+Alt+B`), or Bluetooth (`Super+Ctrl+B`), and `keys conflicts` is clean in both styles.
+
 ## Second round: the shortcuts that were missing (owner request, 2026-11-15)
 
 | Action | Traditional | Mac | Command | Choice |
