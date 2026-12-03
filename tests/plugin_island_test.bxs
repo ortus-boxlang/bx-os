@@ -1,0 +1,67 @@
+// The BxRig Noctalia plugin bxrig/island (the pill in the middle of the bar): manifest, files, translations, a structural check of the Luau and the
+// commands it runs. Run from src/: (cd src && matchbox ../tests/plugin_island_test.bxs)
+testkit = new lib.Check( "island plugin" );
+root = expandPath( "../templates/noctalia-plugins" );
+dir = root & "/island";
+function textOf( rel ) { return fileRead( root & "/" & rel ); }
+// Opens minus closes of Luau blocks, strings and comments ignored.
+function bare( text ) {
+	var out = "";
+	for ( var line in listToArray( text, chr( 10 ), true ) ) {
+		var i = 1;
+		var res = "";
+		var q = "";
+		while ( i <= len( line ) ) {
+			var ch = mid( line, i, 1 );
+			if ( len( q ) ) {
+				if ( compare( ch, "\" ) == 0 ) { i += 2; continue; }
+				if ( compare( ch, q ) == 0 ) q = "";
+			} else if ( compare( ch, '"' ) == 0 || compare( ch, "'" ) == 0 ) { q = ch; res &= '""'; }
+			else if ( compare( ch, "-" ) == 0 && compare( mid( line, i, 2 ), "--" ) == 0 ) break;
+			else res &= ch;
+			i++;
+		}
+		out &= res & chr( 10 );
+	}
+	return out;
+}
+function balance( text ) {
+	var words = listToArray( " " & reReplace( bare( text ), "[^A-Za-z_0-9]", " ", "all" ) & " ", " ", false );
+	var depth = 0;
+	var loopHead = 0;
+	for ( var w in words ) {
+		if ( compare( w, "function" ) == 0 || compare( w, "if" ) == 0 ) depth++;
+		else if ( compare( w, "for" ) == 0 || compare( w, "while" ) == 0 ) loopHead++;
+		else if ( compare( w, "do" ) == 0 ) { if ( loopHead > 0 ) loopHead--; depth++; }
+		else if ( compare( w, "end" ) == 0 ) depth--;
+	}
+	return depth;
+}
+
+testkit.check( "the folder exists", directoryExists( dir ) );
+
+testkit.check( "the folder exists", directoryExists( dir ) );
+manifest = textOf( "island/plugin.toml" );
+testkit.check( "id bxrig/island, plugin_api 43, depends on bxrig, one bar widget", find( 'id = "bxrig/island"', manifest ) > 0 && find( "plugin_api = 43", manifest ) > 0 && find( 'dependencies = ["bxrig"]', manifest ) > 0 && find( 'entry = "bar.luau"', manifest ) > 0 );
+testkit.check( "bxrig.luau is the shared copy, byte for byte", textOf( "island/bxrig.luau" ) == textOf( "media/bxrig.luau" ) );
+tr = jsonDeserialize( textOf( "island/translations/en.json" ) );
+testkit.check( "translations: the command setting texts and a title", structKeyExists( tr, "title" ) && structKeyExists( tr.settings, "command" ) );
+bar = textOf( "island/bar.luau" );
+testkit.check( "sources: recording first, then media", find( 'id = "recording"', bar ) > 0 && find( 'id = "media"', bar ) > find( 'id = "recording"', bar ) );
+testkit.check( "recording: pgrep wf-recorder when idle, record status and record stop", find( '"pgrep", "-x", "wf-recorder"', bar ) > 0 && find( '"record", "status", "--json"', bar ) > 0 && find( '"record", "stop"', bar ) > 0 );
+testkit.check( "media: media status, the mini player and volume on scroll", find( '"media", "status", "--json"', bar ) > 0 && find( 'bxrig/media:', bar ) > 0 && find( '"media", "volume"', bar ) > 0 );
+testkit.check( "idle: the widget hides itself; a right click moves to the next source", find( "barWidget.setVisible(false)", bar ) > 0 && find( "function onRightClick()", bar ) > 0 );
+ok = true;
+for ( f in directoryList( dir, false, "name" ) ) if ( right( f, 5 ) == ".luau" ) {
+	t = textOf( "island/" & f );
+	if ( compare( left( t, 12 ), "--!nonstrict" ) != 0 ) { ok = false; println( "  no --!nonstrict in " & f ); }
+	if ( balance( t ) != 0 ) { ok = false; println( "  unbalanced blocks in " & f & " (" & balance( t ) & ")" ); }
+}
+testkit.check( "every script is nonstrict and its blocks balance", ok );
+ok = true;
+for ( f in directoryList( dir, true, "path" ) ) if ( !directoryExists( f ) && find( chr( 8212 ), fileRead( f ) ) ) { ok = false; println( "  em dash in " & f ); }
+testkit.check( "no em dash in any file", ok );
+starter = new bxrig.Starter( true );
+targets = starter.entries().map( function( e ) { return e.target; } ).filter( function( t ) { return find( "/noctalia/plugins/island/", t ) > 0; } );
+testkit.check( "starter: the island plugin's four files are installed beside the other plugins", targets.len() == 4 );
+testkit.done( "all passed" );

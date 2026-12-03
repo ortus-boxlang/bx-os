@@ -94,7 +94,7 @@ class NoctaliaConfig {
 	 * @return A struct keyed by widget ID with each widget's human-readable name.
 	 */
 	function widgetWords() {
-		return { "bxrig-menu": "logo", workspaces: "workspaces", active_window: "active window", "bxrig-apps": "apps grid", "bxrig-clock": "clock", weather: "weather", "bxrig-media": "media",
+		return { "bxrig-menu": "logo", workspaces: "workspaces", active_window: "active window", "bxrig-apps": "apps grid", "bxrig-clock": "clock", weather: "weather", "bxrig-media": "media", "bxrig-island": "island (recording, media)",
 			"bxrig-minimized": "minimized windows", "bxrig-boxy": "Boxy", "bxrig-agents": "agents", screenshot: "capture", "bxrig-system": "system", "bxrig-dev": "developer", "bxrig-vpn": "VPN", "bxrig-capture": "recording", tray: "tray", clipboard: "clipboard",
 			network: "network", bluetooth: "bluetooth", keyboard_layout: "keyboard layout", volume: "volume", "bxrig-display": "display", battery: "battery", notifications: "notifications",
 			"bxrig-quick": "quick settings", "bxrig-control": "control center" };
@@ -103,7 +103,7 @@ class NoctaliaConfig {
 	// The one-line description of each layout (the wizard preview and `appearance bar layout status` show it), written from zones() so it cannot drift from the config.
 	function describe( layout ) {
 		if ( !validLayout( arguments.layout ) ) return "";
-		if ( compare( arguments.layout, "dense" ) == 0 ) return "Standard plus weather and brightness (caffeine is a switch in quick settings, not an icon)";
+		if ( compare( arguments.layout, "dense" ) == 0 ) return "Standard plus weather after the clock (caffeine is a switch in quick settings, not an icon)";
 		var z = zones( arguments.layout, { dock: true, battery: true } );
 		var w = widgetWords();
 		var parts = [];
@@ -176,19 +176,18 @@ class NoctaliaConfig {
 		if ( !o.dock ) start.append( "bxrig-apps" );
 		start.append( "bxrig-minimized" );
 		start.append( "workspaces" );
-		start.append( "active_window" );
-		// The middle is for things that come and go (a recording, what plays), like a dynamic island: both widgets hide themselves when idle.
-		// The clock leads the right group.
-		var center = [ "bxrig-capture" ];
-		var end = [];
+		// The clock follows the workspaces; the active window name comes after it.
+		start.append( "bxrig-clock" );
 		var l = arguments.layout;
+		// Noctalia's own weather widget joins Dense, unless the clock already shows the weather (bxrig time bar weather): one is enough
+		if ( compare( l, "dense" ) == 0 && ( !structKeyExists( o, "clockWeather" ) || o.clockWeather == "off" ) ) start.append( "weather" );
+		start.append( "active_window" );
+		// The middle is one pill (the island) for things that come and go: a recording, what plays. It is empty when idle.
+		var center = [ "bxrig-island" ];
+		var end = [];
 		if ( compare( l, "minimal" ) == 0 ) {
-			end = [ "bxrig-clock", "tray", "network", "volume" ];
+			end = [ "tray", "network", "volume" ];
 		} else {
-			center.append( "bxrig-media" );
-			// Noctalia's own weather widget joins Dense, unless the clock already shows the weather (bxrig time bar weather): one is enough
-			if ( compare( l, "dense" ) == 0 && ( !structKeyExists( o, "clockWeather" ) || o.clockWeather == "off" ) ) end.append( "weather" );
-			end.append( "bxrig-clock" );
 			for ( var w in [ "bxrig-boxy", "bxrig-agents", "screenshot", "bxrig-system", "bxrig-dev", "bxrig-vpn", "tray", "clipboard", "network", "bluetooth", "keyboard_layout", "volume", "bxrig-display" ] ) end.append( w );
 		}
 		if ( o.battery ) end.append( "battery" );
@@ -380,7 +379,15 @@ class NoctaliaConfig {
 			'show_label = true',
 			'display = "short"',
 			'',
-			'# Media: the title of what plays (a note when nothing does); a click opens the mini player (Super+Ctrl+M), scrolling changes the volume',
+			'# The island: one pill in the middle of the bar for things that come and go. Sources: a recording (a click stops and saves it) and what plays',
+			'# (a click opens the mini player, Super+Ctrl+M; scrolling changes the volume). More than one shows "1/2": a right click moves on. Idle, it is empty.',
+			'[widget.bxrig-island]',
+			'type = "bxrig/island:bar"',
+			'',
+			'[plugin_settings."bxrig/island"]',
+			'command = ' & tomlString( o.bxrigCommand ),
+			'',
+			'# Media (also usable on its own as bxrig/media:bar): the title of what plays; a click opens the mini player, scrolling changes the volume',
 			'[widget.bxrig-media]',
 			'type = "bxrig/media:bar"',
 			'',
@@ -399,7 +406,7 @@ class NoctaliaConfig {
 			'hidden_tabs = ["monitor", "power"]',
 			'',
 			'[plugins]',
-			'enabled = ["bxrig/clock", "bxrig/agents", "bxrig/system", "bxrig/quick", "bxrig/dev", "bxrig/power", "bxrig/minimized", "bxrig/active", "bxrig/vpn", "bxrig/launcher", "bxrig/capture", "bxrig/media", "bxrig/display", "bxrig/forcequit", "bxrig/audio"]',
+			'enabled = ["bxrig/clock", "bxrig/agents", "bxrig/system", "bxrig/quick", "bxrig/dev", "bxrig/power", "bxrig/minimized", "bxrig/active", "bxrig/vpn", "bxrig/launcher", "bxrig/capture", "bxrig/media", "bxrig/island", "bxrig/display", "bxrig/forcequit", "bxrig/audio"]',
 			''
 		];
 		if ( o.battery ) {

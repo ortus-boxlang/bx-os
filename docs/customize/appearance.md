@@ -41,13 +41,13 @@ bxrig appearance background random        # or: list, set NAME, next
 
 | Layout | Start | Center | End |
 |---|---|---|---|
-| Minimal | logo, workspaces, active window | recording | clock, tray, network, volume, battery*, notifications, quick settings, control center |
-| Standard | logo, workspaces, active window | recording, media | clock, Boxy, agents, capture, system, developer, VPN, tray, clipboard history, network, Bluetooth, keyboard layout (only with two or more layouts), volume, display, battery*, notifications, quick settings, control center |
-| Dense | as Standard | as Standard | weather, then as Standard |
+| Minimal | logo, workspaces, clock, active window | island | tray, network, volume, battery*, notifications, quick settings, control center |
+| Standard | logo, workspaces, clock, active window | island | Boxy, AI Center, capture, system, developer, VPN, tray, clipboard history, network, Bluetooth, keyboard layout (only with two or more layouts), volume, display, battery*, notifications, quick settings, control center |
+| Dense | as Standard, plus weather after the clock | island | as Standard |
 
 \* The battery widget is written only when a battery is found (a laptop). The Power panel controls whether it shows the percentage; the command-line equivalent is `appearance battery-percent on|off`.
 
-The display icon is one monitor with one screen; it opens the Displays window. The middle is for things that come and go, like a dynamic island: a recording timer and what is playing show there only while they are active, and the bar is empty in the middle otherwise. The clock leads the right group. With more than one screen the display icon is a monitor with a plus.
+The display icon is one monitor with one screen; it opens the Displays window. The middle is the island: one pill for things that come and go, empty when nothing is going on. It shows a screen recording (a red timer; a click stops and saves it) and what plays (a click opens the mini player, scrolling changes the volume). With more than one active it shows the first with a count such as `1/2`, and a right click moves to the next. The clock follows the workspaces. With more than one screen the display icon is a monitor with a plus.
 
 What each layout holds, in short:
 
@@ -55,7 +55,7 @@ What each layout holds, in short:
 flowchart LR
   A["Minimal"] --> B["Logo, workspaces, clock, tray, status icons"]
   C["Standard"] --> D["Minimal plus media, agents, capture, system, developer, VPN, clipboard, Bluetooth"]
-  E["Dense"] --> F["Standard plus weather and brightness"]
+  E["Dense"] --> F["Standard plus weather after the clock"]
 ```
 
 ## Change the dock, windows and layout

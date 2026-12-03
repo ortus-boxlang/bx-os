@@ -10,7 +10,7 @@ local failure = nil
 local loading = false
 
 local function draw()
-	barWidget.render(ui.glyph({ name = "sparkles", size = 16 }))
+	barWidget.render(ui.glyph({ name = "brain" }))
 	local tip = "AI Center"
 	if defaultName ~= "" then
 		tip = tip .. " · Default: " .. defaultName
