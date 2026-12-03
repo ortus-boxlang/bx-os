@@ -12,6 +12,7 @@ Change how the shell and the windows look, one setting at a time. Each change ac
 
 ```bash
 bxrig appearance bar layout minimal       # minimal, standard (the default), dense, status
+bxrig appearance bar size large           # small, medium, large (the default), xlarge, status
 bxrig appearance dock off                 # on, off, toggle
 bxrig appearance font cascadia            # the coding font
 bxrig appearance background random        # or: list, set NAME, next
@@ -20,6 +21,19 @@ bxrig appearance background random        # or: list, set NAME, next
 ![The coding fonts and Inter](../assets/screenshots/font-specimen.webp)
 
 `bxrig appearance status` shows what you have chosen, and `bxrig appearance apply` pushes it all again. The menu has all of this under Appearance.
+
+## Pick a bar size
+
+`bxrig appearance bar size` sets how tall the bar is and how big its icons and text are. Large is the default and has the proportions of Omarchy's bar. Every size applies at once to a running Noctalia.
+
+| Size | Bar height | Icons and text | Gap between widgets |
+|---|---|---|---|
+| small | 42 px | x1.15 | 8 px |
+| medium | 48 px | x1.30 | 12 px |
+| large (default) | 48 px | x1.50 | 14 px |
+| xlarge | 52 px | x1.65 | 16 px |
+
+`bxrig appearance bar size status` shows the current size and its numbers. Like the other bar settings it writes `config.toml` through the config service (backup, journal) and takes `--dry-run`; if the file has changes of your own it shows a plan and `--yes` replaces it.
 
 ## Pick a bar
 

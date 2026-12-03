@@ -47,6 +47,48 @@ class NoctaliaConfig {
 	function validLayout( name ) { return arrayFind( layouts(), arguments.name ) > 0; }
 
 	/**
+	 * Lists the bar size presets, smallest first.
+	 *
+	 * @return An array of preset names: small, medium, large, xlarge.
+	 */
+	function sizes() { return [ "small", "medium", "large", "xlarge" ]; }
+
+	/**
+	 * Names the bar size a machine gets when none was chosen.
+	 *
+	 * @return The default preset name, large (the proportions of Omarchy's bar).
+	 */
+	function defaultSize() { return "large"; }
+
+	/**
+	 * Says whether a name is one of the bar size presets.
+	 *
+	 * @param name The name to check.
+	 *
+	 * @return True when the name is a preset (the check is case sensitive).
+	 */
+	function validSize( name ) { return arrayFind( sizes(), arguments.name ) > 0; }
+
+	/**
+	 * Gives the Noctalia bar settings behind a size preset.
+	 *
+	 * Tried in a real Noctalia session: thickness is the bar height in pixels, scale grows the icons and text inside it, spacing is the gap between widgets and padding the room at the ends.
+	 *
+	 * @param name A preset name; an unknown name gives the default preset.
+	 *
+	 * @return A struct { thickness, scale, spacing, padding }.
+	 */
+	function sizeSpec( name ) {
+		var all = {
+			small: { thickness: 42, scale: 1.15, spacing: 8, padding: 12 },
+			medium: { thickness: 48, scale: 1.30, spacing: 12, padding: 14 },
+			large: { thickness: 48, scale: 1.50, spacing: 14, padding: 16 },
+			xlarge: { thickness: 52, scale: 1.65, spacing: 16, padding: 18 }
+		};
+		return structKeyExists( all, arguments.name ) ? all[ arguments.name ] : all[ defaultSize() ];
+	}
+
+	/**
 	 * Maps bar widget IDs to the words used in layout descriptions.
 	 *
 	 * @return A struct keyed by widget ID with each widget's human-readable name.
@@ -95,16 +137,25 @@ class NoctaliaConfig {
 		var systemBin = "/usr/local/bin/bxrig";
 		var userBin = arguments.home & "/.local/bin/bxrig";
 		var configured = new bxrig.util.Env().get( "BXRIG_BIN", "" );
-		return { layout: "standard", dock: true, dockAuto: false, dockPos: "bottom", battery: false, percent: true,
+		return { layout: "standard", size: defaultSize(), dock: true, dockAuto: false, dockPos: "bottom", battery: false, percent: true,
 			timeFormat: defaultTimeFormat(), clockWeather: "off", plateDir: arguments.home & "/.local/share/bxrig/plates",
 			boxyIcon: arguments.home & "/.local/share/icons/BxRig/scalable/apps/bxrig-boxy-bar.svg",
 			bxrigCommand: len( configured ) ? configured : ( fileExists( systemBin ) ? systemBin : ( fileExists( userBin ) ? userBin : systemBin ) ) };
 	}
 
+	/**
+	 * Merges the caller's bar settings over the defaults and drops values that are not valid.
+	 *
+	 * @param home The home folder the default asset paths are built from.
+	 * @param opts Bar settings that replace the defaults (layout, size, dock, battery and so on); unknown keys are ignored.
+	 *
+	 * @return The complete options struct; a bad layout or size falls back to its default.
+	 */
 	function barOptions( home, opts = {} ) {
 		var o = barDefaults( arguments.home );
 		for ( var k in arguments.opts ) if ( structKeyExists( o, k ) ) o[ k ] = arguments.opts[ k ];
 		if ( !validLayout( o.layout ) ) o.layout = defaultLayout();
+		if ( !validSize( o.size ) ) o.size = defaultSize();
 		return o;
 	}
 
@@ -176,6 +227,7 @@ class NoctaliaConfig {
 		var o = arguments.opts;
 		var z = zones( o.layout, o );
 		var plateDir = o.plateDir;
+		var sz = sizeSpec( o.size );
 		var out = [
 			'# Bar layout: ' & o.layout & ' (bxrig appearance bar layout minimal|standard|dense). ' & describe( o.layout ) & '.',
 			'# Hybrid icon style: the status widgets are bare glyphs in one common color, and a color means state (a count, a running job, a failure, a connected VPN, something playing); only the logo button and the Launchpad grid carry a plate.',
@@ -184,15 +236,15 @@ class NoctaliaConfig {
 			'',
 			'[bar.main]',
 			'position = "top"',
-			'thickness = 42',
+			'thickness = ' & sz.thickness,
 			'background_opacity = 1.0',
 			'compositor_blur = true',
 			'radius = 14',
 			'margin_ends = 4',
 			'margin_edge = 4',
-			'padding = 12',
-			'widget_spacing = 8',
-			'scale = 1.15',
+			'padding = ' & sz.padding,
+			'widget_spacing = ' & sz.spacing,
+			'scale = ' & sz.scale,
 			'capsule = false',
 			'color = "on_surface"',
 			'start = ' & tomlList( z.start ),
