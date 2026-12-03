@@ -47,6 +47,8 @@ bxrig appearance background random        # or: list, set NAME, next
 
 \* The battery widget is written only when a battery is found (a laptop). The Power panel controls whether it shows the percentage; the command-line equivalent is `appearance battery-percent on|off`.
 
+The display icon is one monitor with one screen and two small monitors when more than one is connected; it opens the Displays window. Only the clock sits in the middle, and the media title sits at the right, next to the volume.
+
 What each layout holds, in short:
 
 ```mermaid
@@ -230,5 +232,3 @@ bxrig about --json     # version, theme and links as data
 - Without fastfetch, `bxrig about` shows the laptop, the version and a hint to install it.
 
 Next: [Accessibility](accessibility.md), [Boxy's look and voice](boxy-look.md), [Shortcuts](../desktop/shortcuts.md).
-
-The display icon is one monitor with one screen and two small monitors when more than one is connected; it opens the Displays window. Only the clock sits in the middle, and the media title sits at the right, next to the volume.
