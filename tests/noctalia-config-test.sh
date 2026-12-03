@@ -29,6 +29,9 @@ assert m['background_opacity'] == 1.0 and c['shell']['panel']['transparency_mode
 assert c['dock']['enabled'] is True and c['dock']['launcher_position'] == 'none' and c['dock']['pinned'] == ['bxrig-apps']
 assert c['shell']['setup_wizard_enabled'] is False and c['shell']['launcher']['app_grid'] is True
 assert 'bxrig-agents' in m['end'] and 'bxrig-quick' in m['end'] and 'caffeine' not in m['end']
+assert 'bxrig-boxy' in m['end'] and c['widget']['bxrig-boxy']['type'] == 'custom_button' and c['widget']['bxrig-boxy']['actions']['left'] == 'panel-toggle bxrig/launcher:boxy boxy'
+assert c['widget']['bxrig-boxy']['scale'] == 1.15 and c['widget']['bxrig-boxy']['custom_image_colorize'] is True
+assert c['notification']['filter_order'] == ['screenshot_saved'] and c['notification']['filter']['screenshot_saved']['show_toast'] is False
 assert m['end'].index('bxrig-dev') == m['end'].index('bxrig-system') + 1 and c['widget']['bxrig-dev']['type'] == 'bxrig/dev:bar'
 assert m['end'].index('bxrig-vpn') == m['end'].index('bxrig-dev') + 1 and m['end'].index('bxrig-vpn') < m['end'].index('tray') and c['widget']['bxrig-vpn']['type'] == 'bxrig/vpn:bar'
 assert c['plugins']['enabled'] == ['bxrig/clock', 'bxrig/agents', 'bxrig/system', 'bxrig/quick', 'bxrig/dev', 'bxrig/power', 'bxrig/minimized', 'bxrig/vpn', 'bxrig/launcher', 'bxrig/capture', 'bxrig/media', 'bxrig/display', 'bxrig/forcequit']

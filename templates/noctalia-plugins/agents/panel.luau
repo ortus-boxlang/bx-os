@@ -227,27 +227,14 @@ end
 local function tabBar()
 	local buttons = {}
 	for _, t in ipairs({ { id = "agents", label = "Agents", glyph = "robot" }, { id = "boxy", label = "Boxy", glyph = "sparkles" }, { id = "local", label = "Local AI", glyph = "cpu" }, { id = "boxlang", label = "BxAgents", glyph = "message-chatbot" } }) do
-		local logoPath = "/home/lmajano/Projects/ortus-artwork/boxy/bxagents-logo-gradient.svg"
-		local iconPath = t.id == "boxlang" and (noctalia.fileExists(logoPath) and logoPath or noctalia.appIconPath("bxagents", 18)) or nil
-		local content = {}
-		if iconPath ~= nil then
-			table.insert(content, ui.image({ key = "tab-icon-" .. t.id, path = iconPath, fit = "contain", width = 18, height = 18, radius = 4 }))
-		else
-			table.insert(content, ui.glyph({ name = t.glyph, size = 16, color = tab == t.id and "on_primary" or "on_surface_variant" }))
-		end
-		table.insert(content, ui.label({ text = t.label, fontSize = 13, color = tab == t.id and "on_primary" or "on_surface", maxLines = 1 }))
-		table.insert(buttons, ui.column({
+		table.insert(buttons, ui.button({
 			key = "tab-" .. t.id,
-			variant = tab == t.id and "secondary" or "ghost",
+			text = t.label,
+			glyph = t.glyph,
+			variant = tab == t.id and "primary" or "ghost",
 			selected = tab == t.id,
-			fill = tab == t.id and "primary" or "on_surface/0.04",
-			radius = 8,
 			controlSize = "sm",
 			flexGrow = 1,
-			align = "center",
-			justify = "center",
-			paddingH = 10,
-			paddingV = 8,
 			onClick = function()
 				tab = t.id
 				editing = false
@@ -260,7 +247,7 @@ local function tabBar()
 				end
 				render()
 			end,
-		}, content))
+		}))
 	end
 	return ui.row({ align = "center", gap = 4 }, buttons)
 end

@@ -1,6 +1,8 @@
 --!nonstrict
 -- BxRig AI Center bar widget: left click opens the panel, right click launches the default coding agent.
 
+local bxrig = require("./bxrig.luau")
+
 local REFRESH_MS = 3000
 local count = 0
 local defaultName = ""
@@ -8,15 +10,7 @@ local failure = nil
 local loading = false
 
 local function draw()
-	local kids = {}
-	table.insert(kids, ui.button({ key = "ai-center", glyph = "robot", variant = "ghost", controlSize = "sm", tooltip = "AI Center", onClick = function()
-		noctalia.togglePanel("bxrig/agents:panel")
-	end }))
-	if count > 0 then
-		table.insert(kids, ui.label({ text = tostring(count), fontWeight = "bold", color = "primary" }))
-	end
-	local container = barWidget.isVertical() and ui.column or ui.row
-	barWidget.render(container({ gap = 2, align = "center" }, kids))
+	barWidget.render(ui.glyph({ name = "robot", size = 18 }))
 	local tip = "AI Center"
 	if defaultName ~= "" then
 		tip = tip .. " · Default: " .. defaultName

@@ -241,6 +241,7 @@ local function renderBoxy()
 			onSubmit = "onSubmit",
 		}),
 		ui.label({ text = "Boxy", fontSize = 11, color = "tertiary" }),
+		ui.button({ glyph = "close", variant = "ghost", controlSize = "sm", tooltip = "Close Boxy", onClick = "onCloseBoxy" }),
 	})
 
 	local pic = boxyPicture()
@@ -293,11 +294,11 @@ local function renderBoxy()
 	end
 
 	local footer = kit.footer({
-		hint = boxyModel ~= "" and ("Model: " .. boxyModel .. " · Tab goes back to the launcher") or "Tab goes back to the launcher",
+		hint = boxyModel ~= "" and ("Model: " .. boxyModel) or "",
 		buttons = {
-			ui.button({ text = "New chat", variant = "ghost", controlSize = "sm", onClick = "onNewChat" }),
-			ui.button({ text = "Open web", glyph = "world", variant = "ghost", controlSize = "sm", onClick = "onOpenWeb" }),
-			ui.button({ text = "Open full chat", variant = "ghost", controlSize = "sm", onClick = "onOpenChat" }),
+			ui.button({ text = "New chat", glyph = "plus", variant = "ghost", controlSize = "sm", onClick = "onNewChat" }),
+			ui.button({ text = "Open Web", glyph = "world", variant = "ghost", controlSize = "sm", onClick = "onOpenWeb" }),
+			ui.button({ text = "Open TUI", glyph = "terminal", variant = "ghost", controlSize = "sm", onClick = "onOpenChat" }),
 			ui.button({ text = busy and "…" or "Send  ↵", variant = "primary", controlSize = "sm", enabled = not busy, onClick = "onSubmit" }),
 		},
 	})
@@ -426,6 +427,10 @@ function onOpenWeb()
 	bxrig.run({ "ai", "agents", "open" }, function()
 		panel.close()
 	end, 10000)
+end
+
+function onCloseBoxy()
+	panel.close()
 end
 
 function onStartBoxy()
@@ -676,6 +681,10 @@ function onKey(chord, pressed)
 	if not pressed then
 		return
 	end
+	if (chord == "Ctrl+Q" or chord == "CTRL+Q" or chord == "Escape" or chord == "Esc") and mode == "boxy" then
+		panel.close()
+		return
+	end
 	if chord == "Tab" then
 		if mode == "boxy" then
 			enterLauncher()
@@ -706,7 +715,7 @@ function onKey(chord, pressed)
 	end
 end
 
--- `noctalia msg panel-open bxrig/launcher:panel boxy` opens straight in Boxy mode; any other context (or none) is the launcher.
+-- `noctalia msg panel-open bxrig/launcher:boxy boxy` opens persistent Boxy mode; any other context (or none) is the launcher.
 local function wantsBoxy(context)
 	if context == nil then
 		return false

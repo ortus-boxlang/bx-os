@@ -8,6 +8,7 @@
 //   Noctalia palette  ~/.config/noctalia/palettes/BxRigTheme.json, then `noctalia msg color-scheme-set custom BxRigTheme` and `theme-mode-set` (+ `wallpaper-set`)
 //   terminals         ~/.config/bxrig/theme/{ghostty,kitty.conf,alacritty.toml,foot.ini}, included from the terminal starter configs
 //   btop              ~/.config/btop/themes/bxrig.theme
+//   KDE/Qt apps       ~/.config/kdeglobals (KDE platform theme colours)
 //   About logo        ~/.config/bxrig/theme/fastfetch-logo.ans (the laptop of `bxrig about` in the theme's colours)
 //   Hyprland accent   ~/.config/bxrig/theme/hypr.lua (read by the managed bxrig.lua), then `hyprctl reload`
 //   Neovim            ~/.local/state/bxrig/current/theme/neovim.lua (nvim's lua/plugins/theme.lua links to it)
@@ -135,6 +136,37 @@ class Theme {
 		return arguments.stateMode;
 	}
 
+	/**
+	 * Updates KDE's colour groups with the active BxRig theme while preserving other kdeglobals settings.
+	 *
+	 * @param c The parsed theme colours, including background, foreground, accent and ANSI status colours.
+	 * @return The complete kdeglobals text with BxRig's colour values applied.
+	 */
+	function kdeGlobals( c ) {
+		var path = cfg() & "/kdeglobals";
+		var lines = listToArray( fileExists( path ) ? replace( fileRead( path ), chr( 13 ), "", "all" ) : "", chr( 10 ), true );
+		var ini = new bxrig.util.Ini();
+		var rgb = function( h ) { return variables.tc.toRgb( arguments.h ).toList( "," ); };
+		var bg = arguments.c.background;
+		var fg = arguments.c.foreground;
+		var muted = variables.tc.mix( fg, bg, 0.45 );
+		var alt = variables.tc.mix( bg, fg, 0.08 );
+		var border = variables.tc.mix( bg, fg, 0.25 );
+		var values = [
+			[ "Colors:Window", "BackgroundNormal", bg ], [ "Colors:Window", "BackgroundAlternate", alt ], [ "Colors:Window", "ForegroundNormal", fg ],
+			[ "Colors:Window", "ForegroundActive", arguments.c.accent ], [ "Colors:Window", "ForegroundInactive", muted ], [ "Colors:Window", "DecorationFocus", arguments.c.accent ], [ "Colors:Window", "DecorationHover", arguments.c.accent ],
+			[ "Colors:View", "BackgroundNormal", bg ], [ "Colors:View", "BackgroundAlternate", alt ], [ "Colors:View", "ForegroundNormal", fg ],
+			[ "Colors:View", "ForegroundActive", arguments.c.accent ], [ "Colors:View", "ForegroundInactive", muted ], [ "Colors:View", "DecorationFocus", arguments.c.accent ], [ "Colors:View", "DecorationHover", arguments.c.accent ],
+			[ "Colors:Button", "BackgroundNormal", alt ], [ "Colors:Button", "BackgroundAlternate", border ], [ "Colors:Button", "ForegroundNormal", fg ],
+			[ "Colors:Button", "ForegroundActive", arguments.c.accent ], [ "Colors:Button", "ForegroundInactive", muted ], [ "Colors:Button", "DecorationFocus", arguments.c.accent ], [ "Colors:Button", "DecorationHover", arguments.c.accent ],
+			[ "Colors:Selection", "BackgroundNormal", arguments.c.selection_background ], [ "Colors:Selection", "BackgroundAlternate", arguments.c.selection_background ], [ "Colors:Selection", "ForegroundNormal", arguments.c.selection_foreground ],
+			[ "Colors:Selection", "ForegroundActive", arguments.c.selection_foreground ], [ "Colors:Selection", "DecorationFocus", arguments.c.accent ], [ "Colors:Selection", "DecorationHover", arguments.c.accent ]
+		];
+		for ( var v in values ) lines = ini.set( lines, v[ 1 ], v[ 2 ], rgb( v[ 3 ] ) );
+		while ( lines.len() && !len( trim( lines[ lines.len() ] ) ) ) lines.deleteAt( lines.len() );
+		return lines.toList( chr( 10 ) ) & chr( 10 );
+	}
+
 	// The generated files for a parsed theme, in the config service entry shape.
 	function files( c, neovimText ) {
 		var d = outDir();
@@ -153,6 +185,7 @@ class Theme {
 			{ name: "theme-rofi", target: d & "/rofi.rasi", mode: "644", content: variables.tc.rofi( arguments.c, icons ) },
 			{ name: "theme-gtk4", target: cfg() & "/gtk-4.0/gtk.css", mode: "644", content: variables.tc.gtk( arguments.c ) },
 			{ name: "theme-gtk3", target: cfg() & "/gtk-3.0/gtk.css", mode: "644", content: variables.tc.gtk( arguments.c ) },
+			{ name: "theme-kdeglobals", target: cfg() & "/kdeglobals", mode: "644", content: kdeGlobals( arguments.c ) },
 			{ name: "theme-qt6ct", target: cfg() & "/qt6ct/colors/bxrig.conf", mode: "644", content: variables.tc.qtct( arguments.c ) },
 			{ name: "theme-qt5ct", target: cfg() & "/qt5ct/colors/bxrig.conf", mode: "644", content: variables.tc.qtct( arguments.c ) },
 			{ name: "theme-fuzzel", target: cfg() & "/fuzzel/fuzzel.ini", mode: "644", content: variables.tc.fuzzel( arguments.c, icons ) },

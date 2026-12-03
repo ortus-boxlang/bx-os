@@ -23,15 +23,17 @@ end
 local function view(self)
 	local s = self.state
 	local actions = {
-		ui.button({ key = "edit", glyph = "pencil", text = "Edit", variant = "primary", controlSize = "sm", flexGrow = 1, contentAlign = "center", onClick = "onEdit" }),
 		ui.button({ key = "folder", glyph = "folder", text = "Folder", variant = "ghost", controlSize = "sm", tooltip = "Show in the folder", onClick = "onFolder" }),
 		ui.button({ key = "delete", glyph = "trash", text = "Delete", variant = "ghost", controlSize = "sm", onClick = "onDelete" }),
 		ui.button({ key = "close", glyph = "close", text = "Close", variant = "ghost", controlSize = "sm", onClick = "onCloseClicked" }),
 	}
-	return ui.column({ flexGrow = 1, gap = 10, padding = 12 }, {
-		ui.image({ key = "shot-" .. str(s.path), path = s.path, fit = "contain", radius = 10, width = 316, height = 150 }),
+	return ui.column({ flexGrow = 1, gap = 12, padding = 16 }, {
+		ui.image({ key = "shot-" .. str(s.path), path = s.path, fit = "contain", radius = 10, width = 308, height = 140 }),
 		ui.label({ text = s.note, fontSize = 12, color = "on_surface_variant", maxLines = 1 }),
-		ui.row({ gap = 6, align = "center" }, actions),
+		ui.button({ key = "edit", glyph = "pencil", text = "Edit", variant = "primary", controlSize = "sm", contentAlign = "center", onClick = "onEdit" }),
+		ui.column({ gap = 0, paddingV = 10 }, {
+			ui.row({ gap = 10, align = "center", justify = "center", paddingH = 8, paddingV = 8 }, actions),
+		}),
 	})
 end
 

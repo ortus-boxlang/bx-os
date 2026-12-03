@@ -224,7 +224,34 @@ class Screenshot {
 		return variables.out.say( "ok", data, arguments.asJson, [] );
 	}
 
-	// Drag a region into a temporary PNG, then run `post` on it (the post step reads "$f"). It uses grim and slurp.
+	/**
+	 * Shows an informational capture notice through Noctalia, falling back to the desktop notification command.
+	 *
+	 * The notice is emitted by this CLI process rather than the panel, so closing or reloading a plugin cannot lose it.
+	 *
+	 * @param title The short heading, such as Text copied.
+	 * @param body The result or recovery action shown underneath.
+	 *
+	 * @return Nothing; failure to display a notice does not invalidate a completed capture.
+	 */
+	function notice( title, body ) {
+		if ( variables.proc.has( "noctalia" ) && variables.proc.exec( [ "noctalia", "msg", "notification-show", arguments.title, arguments.body ], 15 ).exitCode == 0 ) return;
+		if ( variables.proc.has( "notify-send" ) ) variables.proc.exec( [ "notify-send", "--app-name=bxrig", arguments.title, arguments.body ], 15 );
+	}
+
+	/**
+	 * Captures text from an explicitly selected region and copies it to the clipboard.
+	 *
+	 * The called tool reads tesseract or zbarimg output into v, copies that exact value with wl-copy, and prints it so a success notification
+	 * can include it. Selection is cancelled rather than reporting an empty successful capture.
+	 *
+	 * @param tool The external reader: tesseract or zbarimg.
+	 * @param post The shell pipeline which assigns v and copies it.
+	 * @param dryRun True to print the selection/capture command without running it.
+	 * @param asJson True for JSON output.
+	 *
+	 * @return Exit 0 after a successful copy, 2 for invalid usage, 4 for missing tools, or 6 for cancellation/no result.
+	 */
 	function fromRegion( tool, post, dryRun, asJson ) {
 		var need = [ "grim", "slurp", arguments.tool, "wl-copy" ];
 		for ( var n in need ) if ( !variables.proc.has( n ) ) return variables.out.say( "precondition", { error: n & " is not installed" }, arguments.asJson, [ "error: " & n & " is not installed. Install it: bxrig install " & ( n == "wl-copy" ? "wl-clipboard" : ( n == "zbarimg" ? "zbar" : n ) ) ] );
@@ -232,22 +259,50 @@ class Screenshot {
 		var script = 'f="$(mktemp --suffix=.png)"; ' & grab & ' && ' & arguments.post & '; c=$?; rm -f "$f"; exit $c';
 		var argv = [ "sh", "-c", script ];
 		if ( arguments.dryRun ) return variables.out.say( "ok", { argv: argv }, arguments.asJson, [ "Dry run: " & script, "Nothing was started." ] );
-		var r = variables.proc.exec( argv, 600 );
+		var r = variables.proc.exec( argv, 0 );
 		if ( r.exitCode != 0 ) return variables.out.say( "failed", { error: "no text found or the capture was cancelled" }, arguments.asJson, [ "Nothing was copied (the capture was cancelled or nothing was found)." ] );
+		notice( arguments.tool == "tesseract" ? "Text copied" : "QR code copied", "The result is on your clipboard." );
 		return variables.out.say( "ok", { copied: true }, arguments.asJson, [ "Copied to the clipboard." ] );
 	}
 
-	function ocr( dryRun, asJson ) { return fromRegion( "tesseract", 'tesseract "$f" stdout 2>/dev/null | wl-copy', arguments.dryRun, arguments.asJson ); }
-	function qrScan( dryRun, asJson ) { return fromRegion( "zbarimg", 'zbarimg -q --raw "$f" | wl-copy', arguments.dryRun, arguments.asJson ); }
+	/**
+	 * Recognizes words inside the dragged region with tesseract and puts them on the clipboard.
+	 *
+	 * @param dryRun True to print the commands without opening the selector.
+	 * @param asJson True for JSON output.
+	 *
+	 * @return The region-capture exit code, with a Text copied notification on success.
+	 */
+	function ocr( dryRun, asJson ) { return fromRegion( "tesseract", 'v=$(tesseract "$f" stdout 2>/dev/null) && [ -n "$v" ] && printf "%s" "$v" | wl-copy && printf "%s" "$v"', arguments.dryRun, arguments.asJson ); }
 
-	// The color picker: hyprpicker copies the color you click to the clipboard.
+	/**
+	 * Decodes the QR code inside the dragged region with zbarimg and copies its value.
+	 *
+	 * @param dryRun True to print the commands without opening the selector.
+	 * @param asJson True for JSON output.
+	 *
+	 * @return The region-capture exit code, with a QR code copied notification on success.
+	 */
+	function qrScan( dryRun, asJson ) { return fromRegion( "zbarimg", 'v=$(zbarimg -q --raw "$f") && [ -n "$v" ] && printf "%s" "$v" | wl-copy && printf "%s" "$v"', arguments.dryRun, arguments.asJson ); }
+
+	/**
+	 * Waits for a pixel to be clicked, copies its hex color, and shows a notification with the value.
+	 *
+	 * @param dryRun True to print the hyprpicker command without opening it.
+	 * @param asJson True for JSON output.
+	 *
+	 * @return Exit 0 after copying, 4 when no picker exists, or 6 after cancellation/failure. No time limit is imposed.
+	 */
 	function color( dryRun, asJson ) {
-		var argv = [ "hyprpicker", "-a" ];
+		// -b keeps the hex output plain; -q suppresses logs so the notification contains only the picked value.
+		var argv = [ "hyprpicker", "-a", "-q", "-b" ];
 		if ( !variables.proc.has( "hyprpicker" ) ) return variables.out.say( "precondition", { error: "hyprpicker is not installed" }, arguments.asJson, [ "error: hyprpicker is not installed. Install it: bxrig install hyprpicker --yes" ] );
 		if ( arguments.dryRun ) return variables.out.say( "ok", { argv: argv }, arguments.asJson, [ "Dry run: " & argv.toList( " " ), "Nothing was started." ] );
-		var r = variables.proc.exec( argv, 600 );
+		var r = variables.proc.exec( argv, 0 );
 		if ( r.exitCode != 0 ) return variables.out.say( "failed", { error: "the picker was cancelled or failed (exit " & r.exitCode & ")" }, arguments.asJson, [ "Nothing was copied (the picker was cancelled)." ] );
-		return variables.out.say( "ok", { copied: true, color: trim( r.output ) }, arguments.asJson, [ "Copied " & trim( r.output ) ] );
+		var value = trim( r.output );
+		notice( "Color copied", len( value ) ? value : "The color is on your clipboard." );
+		return variables.out.say( "ok", { copied: true, color: value }, arguments.asJson, [ "Copied " & value ] );
 	}
 
 	// `qr TEXT [--out=FILE]`
