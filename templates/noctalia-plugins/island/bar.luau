@@ -33,13 +33,13 @@ local state = {
 	downloads = { active = {}, recent = {} },
 	drives = nil, -- drive paths seen at the last look; nil until the first one (so a drive that is already in is not news)
 	seenDone = nil, -- names of the finished downloads seen so far
-	sessions = nil, -- number of running AI sessions at the last look; nil until the first one
+	ai = nil, -- running AI sessions per agent at the last look; an agent is nil until its first count
 }
 local peeks = {}
 local ticks = 0
 local shown = 1 -- index into the active sources the user moved to
 -- The settings (`bxrig appearance island`), read again every 30 s; these are the defaults until the first answer.
-local cfg = { at_rest = "last", sources = { "recording", "timer", "downloads", "media" }, peeks = { "usb", "downloads", "timer", "ai" }, peek_seconds = 5, click = "card", scroll = "auto", busy = false }
+local cfg = { at_rest = "last", sources = { "recording", "timer", "downloads", "media" }, peeks = { "usb", "downloads", "timer", "ai" }, peek_seconds = 5, click = "card", scroll = "auto", ai_agents = { "claude", "codex", "bxrig" }, news_click = "open", busy = false }
 local busy = { ai = false, record = false, media = false, timer = false, downloads = false, drives = false }
 
 local function clock(total)
@@ -74,7 +74,9 @@ local function peek(kind, glyph, text, page)
 	if not listHas(cfg.peeks, kind) then
 		return
 	end
-	local ms = math.max(1, tonumber(cfg.peek_seconds) or 5) * 1000
+	-- 0 seconds: the news stays until it is clicked
+	local seconds = tonumber(cfg.peek_seconds) or 5
+	local ms = seconds <= 0 and 86400000 or seconds * 1000
 	table.insert(peeks, 1, { glyph = glyph, text = text, page = page, untilMs = noctalia.nowMs() + ms })
 end
 
@@ -386,22 +388,53 @@ local function pollDownloads()
 	end, 8000)
 end
 
--- A finished AI session is news; the details stay in the AI Center.
+-- A finished AI session is news; the details stay in the AI Center. Claude Code and Codex are counted by their process (any terminal), BxRig's
+-- own sessions by `ai session list`. A count that drops for an agent the settings watch is a finished session.
+local AI_NAMES = { claude = "Claude Code", codex = "Codex", bxrig = "AI session" }
+local AI_PROCESS = { claude = "claude", codex = "codex" }
+
+local function aiCount(id, n)
+	state.ai = state.ai or {}
+	local before = state.ai[id]
+	state.ai[id] = n
+	if before ~= nil and n < before then
+		peek("ai", "brain", AI_NAMES[id] .. " finished", "agents")
+	end
+end
+
 local function pollAi()
 	if busy.ai then
 		return
 	end
 	busy.ai = true
-	bxrig.json({ "ai", "session", "list", "--json" }, function(d)
-		busy.ai = false
-		if d ~= nil then
-			local n = #(d.sessions or {})
-			if state.sessions ~= nil and n < state.sessions then
-				peek("ai", "brain", "AI session finished", "agents")
-			end
-			state.sessions = n
+	local left = 0
+	local function done()
+		left = left - 1
+		if left <= 0 then
+			busy.ai = false
 		end
-	end, 8000)
+	end
+	for _, id in ipairs(cfg.ai_agents) do
+		left = left + 1
+		if id == "bxrig" then
+			bxrig.json({ "ai", "session", "list", "--json" }, function(d)
+				if d ~= nil then
+					aiCount(id, #(d.sessions or {}))
+				end
+				done()
+			end, 8000)
+		elseif AI_PROCESS[id] ~= nil then
+			noctalia.runAsync({ "pgrep", "-cx", AI_PROCESS[id] }, function(res)
+				aiCount(id, tonumber(noctalia.string.trim(res.stdout or "")) or 0)
+				done()
+			end)
+		else
+			done()
+		end
+	end
+	if left == 0 then
+		busy.ai = false
+	end
 end
 
 local function pollDrives()
@@ -440,6 +473,8 @@ local function loadConfig()
 			cfg.peek_seconds = tonumber(d.peek_seconds) or 5
 			cfg.click = tostring(d.click or "card")
 			cfg.scroll = tostring(d.scroll or "auto")
+			cfg.ai_agents = type(d.ai_agents) == "table" and d.ai_agents or cfg.ai_agents
+			cfg.news_click = tostring(d.news_click or "open")
 		end
 		draw()
 	end, 8000)
@@ -472,6 +507,17 @@ end
 function onClick()
 	local list = activeList()
 	local source = list[shown]
+	-- News is read by clicking it: it goes away, and (news-click "open") the card opens on its page
+	if source ~= nil and source.id == "peek" then
+		local page = source.open()
+		table.remove(peeks, 1)
+		draw()
+		if cfg.news_click == "dismiss" then
+			return
+		end
+		openCard(page)
+		return
+	end
 	local page = "controls"
 	if cfg.click == "last" and noctalia.state.get("page") ~= nil then
 		page = noctalia.state.get("page")
