@@ -9,6 +9,8 @@
 -- page in a terminal), up, down and hide, what you can still add, and a form for a tile of your own. Every change is saved at
 -- once with `bxrig quick tiles ID,ID,... --yes` and `bxrig quick custom add|rm ... --yes`.
 -- The pickers read `appearance bar layout status` and `appearance appgrid status` and write them with --yes.
+-- On top, like the Apple control panel, are horizontal sliders: the volume of the default output (`audio status`, set with pactl) and one brightness
+-- slider per connected monitor (`display brightness --json` for the built-in panel, `display brightness status --json` for monitors that answer DDC/CI).
 -- Colors are palette roles only: a tile is filled (primary) while it is on, so a color always means "on".
 
 local bxrig = require("./bxrig.luau")
@@ -42,7 +44,47 @@ local closeButton = true
 
 local render
 
+local V = { volume = nil, muted = false, monitors = {}, lastSet = 0 } -- the sliders on top
+
 -- ---- reading ----
+
+-- Sliders fire on every pixel of a drag; send a value to the system at most every 120 ms.
+local function slow()
+	local now = noctalia.nowMs()
+	if now - V.lastSet < 120 then
+		return false
+	end
+	V.lastSet = now
+	return true
+end
+
+local function fetchLevels()
+	bxrig.json({ "audio", "status", "--json" }, function(d)
+		V.volume = nil
+		for _, o in ipairs(d ~= nil and d.outputs or {}) do
+			if o.default then
+				V.volume = math.floor((tonumber(o.volume) or 0) + 0.5)
+				V.muted = o.muted == true
+			end
+		end
+		render()
+	end)
+	local list = {}
+	bxrig.json({ "display", "brightness", "--json" }, function(d)
+		if d ~= nil and d.percent ~= nil then
+			table.insert(list, { name = "Built-in display", percent = math.floor(tonumber(d.percent) + 0.5), internal = true })
+		end
+		bxrig.json({ "display", "brightness", "status", "--json" }, function(e)
+			for _, m in ipairs(e ~= nil and e.monitors or {}) do
+				if m.percent ~= nil then
+					table.insert(list, { name = str(m.name), percent = math.floor(tonumber(m.percent) + 0.5), internal = false })
+				end
+			end
+			V.monitors = list
+			render()
+		end)
+	end)
+end
 
 local function fetchTiles(force)
 	if T ~= nil and force ~= true then
@@ -420,8 +462,48 @@ local function errorLine()
 	return ui.label({ text = errorText, fontSize = 11, color = "error", maxLines = 3 })
 end
 
+-- One horizontal slider row: a glyph, the name, the slider and the value.
+local function levelRow(key, glyph, label, value, onChange)
+	return ui.row({ key = key, gap = 10, align = "center", paddingH = 12, paddingV = 8, radius = 16, fill = "surface_container" }, {
+		ui.glyph({ name = glyph, size = 18 }),
+		ui.column({ flexGrow = 1, gap = 2 }, {
+			ui.label({ text = label, fontSize = 11, color = "on_surface_variant", maxLines = 1 }),
+			ui.slider({ key = key .. "-slider", min = 0, max = 100, step = 1, value = value, onChange = onChange }),
+		}),
+		ui.label({ text = tostring(value) .. "%", fontSize = 12 }),
+	})
+end
+
+local function levels()
+	local rows = {}
+	if V.volume ~= nil then
+		table.insert(rows, levelRow("lv-volume", V.muted and "volume-off" or "volume", "Volume", V.volume, function(v)
+			V.volume = math.floor(v + 0.5)
+			if slow() then
+				noctalia.runAsync({ "pactl", "set-sink-volume", "@DEFAULT_SINK@", tostring(V.volume) .. "%" })
+			end
+			render()
+		end))
+	end
+	for i, m in ipairs(V.monitors) do
+		table.insert(rows, levelRow("lv-br-" .. i, m.internal and "device-laptop" or "device-desktop", m.name, m.percent, function(v)
+			V.monitors[i].percent = math.floor(v + 0.5)
+			if slow() then
+				local pct = tostring(V.monitors[i].percent)
+				bxrig.run(m.internal and { "display", "brightness", "set", tostring(math.max(1, V.monitors[i].percent)) } or { "display", "brightness", m.name, "set", pct })
+			end
+			render()
+		end))
+	end
+	return rows
+end
+
 local function mainPage()
-	local items = { header("Quick settings", "bolt"), grid() }
+	local items = { header("Quick settings", "bolt") }
+	for _, row in ipairs(levels()) do
+		table.insert(items, row)
+	end
+	table.insert(items, grid())
 	if wifiQr ~= nil then
 		table.insert(items, ui.column({ key = "wifi-qr", align = "center", gap = 6, paddingV = 6 }, {
 			ui.column({ key = "wifi-qr-image", onClick = shareWifi, tooltip = "Hide Wi-Fi QR code" }, {
@@ -595,6 +677,7 @@ function onOpen(_context)
 	render()
 	fetchTiles(false)
 	fetchPickers(false)
+	fetchLevels()
 end
 
 function onCloseClicked()
