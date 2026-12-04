@@ -41,13 +41,13 @@ bxrig appearance background random        # or: list, set NAME, next
 
 | Layout | Start | Center | End |
 |---|---|---|---|
-| Minimal | logo, workspaces, clock, active window | island | tray, network, volume, battery*, notifications, quick settings, control center |
-| Standard | logo, workspaces, clock, active window | island | Boxy, AI Center, capture, system, developer, VPN, tray, clipboard history, network, Bluetooth, keyboard layout (only with two or more layouts), volume, display, battery*, notifications, quick settings, control center |
-| Dense | as Standard, plus weather after the clock | island | as Standard |
+| Minimal | logo, clock, workspaces, active window | island | tray, network, volume, battery*, notifications, quick settings, control center |
+| Standard | logo, clock, workspaces, active window | island | Boxy, AI Center, capture, system, developer, VPN, tray, clipboard history, network, Bluetooth, keyboard layout (only with two or more layouts), volume, display, battery*, notifications, quick settings, control center |
+| Dense | as Standard | island, Noctalia's weather | as Standard |
 
 \* The battery widget is written only when a battery is found (a laptop). The Power panel controls whether it shows the percentage; the command-line equivalent is `appearance battery-percent on|off`.
 
-The display icon is one monitor with one screen; it opens the Displays window. The middle is the island: one pill for what is going on. It shows a short piece of news (a drive plugged in, a finished download or timer), a screen recording (a red timer), the timer, Pomodoro or stopwatch, downloads in progress, and what plays. Nothing active: it shows the page you had last. A click opens the card, which has the pages Controls (volume, a brightness slider for each monitor, airplane mode, keep awake, dictation, do not disturb), Now Playing, Timer, Capture, Files (downloads and drives you can eject), AI (running sessions and a button to the AI Center) and Calendar. With more than one source active the pill shows the first with a count such as `1/2`, and a right click moves to the next. Change what it shows, the order, how long news stays and what a click and the wheel do with `bxrig appearance island` or Appearance > Island in the menu. The clock follows the workspaces. With more than one screen the display icon is a monitor with a plus.
+The display icon is one monitor with one screen; it opens the Displays window. The middle is the island: one pill for what is going on. It shows a short piece of news (a drive plugged in, a finished download or timer), a screen recording (a red timer), the timer, Pomodoro or stopwatch, downloads in progress, and what plays. Nothing active: it shows the page you had last. A click opens the card, which has the pages Controls (volume, a brightness slider for each monitor, airplane mode, keep awake, dictation, do not disturb), Now Playing, Timer, Capture, Files (downloads and drives you can eject), AI (running sessions and a button to the AI Center) and Calendar. With more than one source active the pill shows the first with a count such as `1/2`, and a right click moves to the next. Change what it shows, the order, how long news stays and what a click and the wheel do with `bxrig appearance island` or Appearance > Island in the menu. The clock sits immediately right of the logo menu. With more than one screen the display icon is a monitor with a plus.
 
 What each layout holds, in short:
 
@@ -55,7 +55,7 @@ What each layout holds, in short:
 flowchart LR
   A["Minimal"] --> B["Logo, workspaces, clock, tray, status icons"]
   C["Standard"] --> D["Minimal plus media, agents, capture, system, developer, VPN, clipboard, Bluetooth"]
-  E["Dense"] --> F["Standard plus weather after the clock"]
+  E["Dense"] --> F["Standard plus Noctalia's weather in the middle"]
 ```
 
 ## Change the dock, windows and layout
