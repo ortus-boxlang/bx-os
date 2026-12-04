@@ -57,7 +57,7 @@ Settings that only touch your own config (a theme, the bar, the font) act at onc
 
 **Develop**: [`boxlang`](#bxrig-boxlang), [`editor`](#bxrig-editor), [`db`](#bxrig-db), [`containers`](#bxrig-containers), [`vm`](#bxrig-vm), [`android`](#bxrig-android), [`boxy`](#bxrig-boxy), [`ai`](#bxrig-ai), [`mcp`](#bxrig-mcp), [`skills`](#bxrig-skills)
 
-**Everyday tools**: [`screenshot`](#bxrig-screenshot), [`qr`](#bxrig-qr), [`share`](#bxrig-share), [`record`](#bxrig-record), [`media`](#bxrig-media), [`browser`](#bxrig-browser), [`files`](#bxrig-files), [`webcam`](#bxrig-webcam), [`clipboard`](#bxrig-clipboard), [`emoji`](#bxrig-emoji), [`forcequit`](#bxrig-forcequit), [`window`](#bxrig-window), [`overview`](#bxrig-overview), [`quicklook`](#bxrig-quicklook), [`dictation`](#bxrig-dictation), [`strata`](#bxrig-strata), [`gpu`](#bxrig-gpu), [`input`](#bxrig-input), [`audio`](#bxrig-audio), [`bluetooth`](#bxrig-bluetooth), [`wifi`](#bxrig-wifi), [`airplay`](#bxrig-airplay)
+**Everyday tools**: [`screenshot`](#bxrig-screenshot), [`qr`](#bxrig-qr), [`share`](#bxrig-share), [`record`](#bxrig-record), [`media`](#bxrig-media), [`browser`](#bxrig-browser), [`files`](#bxrig-files), [`webcam`](#bxrig-webcam), [`clipboard`](#bxrig-clipboard), [`emoji`](#bxrig-emoji), [`forcequit`](#bxrig-forcequit), [`window`](#bxrig-window), [`overview`](#bxrig-overview), [`quicklook`](#bxrig-quicklook), [`dictation`](#bxrig-dictation), [`timer`](#bxrig-timer), [`airplane`](#bxrig-airplane), [`usb`](#bxrig-usb), [`downloads`](#bxrig-downloads), [`strata`](#bxrig-strata), [`gpu`](#bxrig-gpu), [`input`](#bxrig-input), [`audio`](#bxrig-audio), [`bluetooth`](#bxrig-bluetooth), [`wifi`](#bxrig-wifi), [`airplay`](#bxrig-airplay)
 
 ## Start here
 
@@ -2154,6 +2154,75 @@ bxrig dictation setup voxtype --yes
 bxrig dictation status
 bxrig dictation toggle
 ```
+
+### `bxrig timer` {#bxrig-timer}
+
+A countdown, a Pomodoro cycle or a stopwatch for the island and the keyboard.
+
+```text
+bxrig timer start [DURATION] [--label=TEXT] [--dry-run] [--json]
+bxrig timer pomodoro [--work=D] [--rest=D] [--label=TEXT] [--dry-run] [--json]
+bxrig timer stopwatch [--label=TEXT] [--json]
+bxrig timer pause | resume | lap | stop | status [--json]
+```
+
+Changes the system: needs `--yes`. Without it you get the plan (exit 2); `--dry-run` shows it and exits 0.
+
+```bash
+bxrig timer start 25m --label=Tea
+bxrig timer pomodoro --work=50m --rest=10m
+bxrig timer status --json
+```
+
+> One timer at a time; starting another replaces it. The state is one file with the start time, so nothing runs in the background. DURATION is 25m, 1h30m, 90s, 1:30 (minutes and seconds) or a bare number of minutes. A countdown that ends sends one notice the next time something asks for the status (the island does).
+
+### `bxrig airplane` {#bxrig-airplane}
+
+Airplane mode: block or unblock every radio (Wi-Fi, Bluetooth, mobile).
+
+```text
+bxrig airplane [status|on|off|toggle] [--yes] [--dry-run] [--json]
+```
+
+Changes the system: needs `--yes`. Without it you get the plan (exit 2); `--dry-run` shows it and exits 0.
+
+```bash
+bxrig airplane status
+bxrig airplane toggle --yes
+```
+
+> Uses rfkill. A radio blocked by a hardware switch stays blocked after off; status says how many.
+
+### `bxrig usb` {#bxrig-usb}
+
+Removable drives: what is plugged in, and eject one safely.
+
+```text
+bxrig usb [status|eject DEVICE] [--yes] [--dry-run] [--json]
+```
+
+Changes the system: needs `--yes`. Without it you get the plan (exit 2); `--dry-run` shows it and exits 0.
+
+```bash
+bxrig usb status
+bxrig usb eject sdb --yes
+```
+
+> Eject unmounts every partition and powers the drive off (udisksctl).
+
+### `bxrig downloads` {#bxrig-downloads}
+
+What is downloading and what just finished in your Downloads folder.
+
+```text
+bxrig downloads [status] [--dir=DIR] [--json]
+```
+
+```bash
+bxrig downloads status --json
+```
+
+> Looks at file names, sizes and times only: .part, .crdownload, .download, .aria2 and .tmp files are downloads in progress.
 
 ### `bxrig strata` {#bxrig-strata}
 

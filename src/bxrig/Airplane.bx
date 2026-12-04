@@ -1,0 +1,107 @@
+// `bxrig airplane [status|on|off|toggle] [--yes] [--dry-run]`: airplane mode for every radio (Wi-Fi, Bluetooth, WWAN) with rfkill.
+//   status   whether every radio is blocked (on), none (off) or some are (partial), and the radios found
+//   on       `rfkill block all`; off   `rfkill unblock all`; toggle   on when any radio is free, off when all are blocked
+// Hardware switches win: a radio blocked by a switch stays blocked after `off`, and status says so (hard). Exit: 0 done, 2 plan without
+// --yes, 4 rfkill missing, 6 rfkill failed.
+/**
+ * Airplane mode through rfkill: `bxrig airplane status|on|off|toggle`. The quick settings tile and the island read `airplane status --json`.
+ */
+class Airplane {
+	/**
+	 * Sets up the helper.
+	 *
+	 * @param cli The command helper.
+	 * @param runner Optional fake process runner for tests.
+	 *
+	 * @return This object.
+	 */
+	function init( cli, runner = "" ) {
+		variables.cli = arguments.cli;
+		variables.out = new bxrig.util.Out( variables.cli, "airplane" );
+		variables.proc = new bxrig.util.Proc( arguments.runner );
+		return this;
+	}
+
+	/**
+	 * Reads the radios from `rfkill --json`.
+	 *
+	 * @param text The JSON text rfkill printed.
+	 *
+	 * @return An array of { type, device, soft, hard } structs (soft and hard are "blocked" or "unblocked"); [] when unreadable.
+	 */
+	function radios( text ) {
+		var rows = [];
+		if ( !isJSON( arguments.text ) ) return rows;
+		var j = deserializeJSON( arguments.text );
+		if ( !isStruct( j ) ) return rows;
+		for ( var k in j ) {
+			if ( !isArray( j[ k ] ) ) continue;
+			for ( var r in j[ k ] ) rows.append( { type: r.type ?: "", device: r.device ?: "", soft: r.soft ?: "unblocked", hard: r.hard ?: "unblocked" } );
+		}
+		return rows;
+	}
+
+	/**
+	 * Summarises the radios.
+	 *
+	 * @param rows The radios from `radios`.
+	 *
+	 * @return A struct { state, radios, hard }: state is "on" (all blocked), "off" (none) or "partial"; hard counts radios a switch blocks.
+	 */
+	function summary( rows ) {
+		var blocked = 0;
+		var hard = 0;
+		for ( var r in arguments.rows ) {
+			if ( r.soft == "blocked" || r.hard == "blocked" ) blocked++;
+			if ( r.hard == "blocked" ) hard++;
+		}
+		var state = !arguments.rows.len() || blocked == 0 ? "off" : ( blocked == arguments.rows.len() ? "on" : "partial" );
+		return { state: state, radios: arguments.rows, hard: hard };
+	}
+
+	/**
+	 * Reads the current state from rfkill.
+	 *
+	 * @return The struct of `summary`, plus `ok`: false when rfkill could not be run.
+	 */
+	function read() {
+		var r = variables.proc.exec( [ "rfkill", "--json" ], 10 );
+		if ( r.exitCode != 0 ) return { ok: false, state: "off", radios: [], hard: 0 };
+		var s = summary( radios( r.output ) );
+		s.ok = true;
+		return s;
+	}
+
+	/**
+	 * Shows the state.
+	 *
+	 * @param asJson True for the JSON envelope.
+	 *
+	 * @return The exit code: 0, or 4 when rfkill is missing.
+	 */
+	function status( asJson ) {
+		if ( !variables.proc.has( "rfkill" ) ) return variables.out.precondition( "rfkill was not found (install util-linux)", arguments.asJson );
+		var s = read();
+		var names = s.radios.map( function( r ) { return r.type & ( r.soft == "blocked" || r.hard == "blocked" ? " (blocked)" : "" ); } );
+		return variables.out.say( "ok", s, arguments.asJson, [ "Airplane mode: " & s.state & ( names.len() ? "  |  " & names.toList( ", " ) : "" ) ] );
+	}
+
+	/**
+	 * Turns airplane mode on, off or the other way round.
+	 *
+	 * @param action "on", "off" or "toggle".
+	 * @param yes True to apply; without it the command only shows its plan.
+	 * @param dryRun True to show what would run and run nothing.
+	 * @param asJson True for the JSON envelope.
+	 *
+	 * @return The exit code: 0 done, 2 plan, 4 rfkill missing, 6 rfkill failed.
+	 */
+	function set( action, yes, dryRun, asJson ) {
+		if ( !variables.proc.has( "rfkill" ) ) return variables.out.precondition( "rfkill was not found (install util-linux)", arguments.asJson );
+		var want = arguments.action;
+		if ( want == "toggle" ) want = read().state == "on" ? "off" : "on";
+		var argv = [ "rfkill", want == "on" ? "block" : "unblock", "all" ];
+		var title = want == "on" ? "turn airplane mode on (block every radio)" : "turn airplane mode off (unblock every radio)";
+		return new bxrig.util.Mutation( variables.out, variables.proc ).run( title, [ argv ], arguments.yes, arguments.dryRun, arguments.asJson, { airplane: want }, [], 30 );
+	}
+}

@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# `bxrig timer`, `airplane`, `usb` and `downloads` with fake tools and a fake clock. Usage: island-tools-test.sh BINARY
+. "$(dirname "$0")/lib/harness.sh"
+mkdir -p "$tmp/home/Downloads" "$tmp/bin"
+export LOG="$tmp/log"; : > "$LOG"
+# the clock: `date +%s` answers the number in $tmp/now
+echo 1000000 > "$tmp/now"
+stub date 'if [[ "$1" == "+%s" ]]; then cat "'"$tmp"'/now"; else /usr/bin/date "$@"; fi'
+stub notify-send 'echo "notify $*" >> "$LOG"'
+run() { env HOME="$tmp/home" BXRIG_STATE_HOME="$tmp/state" BXRIG_DOWNLOADS="$tmp/home/Downloads" PATH="$tmp/bin:$PATH" LOG="$LOG" "$@"; }
+tm() { run "$binary" timer "$@"; }
+at() { echo "$1" > "$tmp/now"; }
+
+# ---- timer ----
+tm status --json | jq -e '.data.active == false' >/dev/null || fail 'no timer at the start'
+[[ "$(code "$binary" timer start abc)" == 2 ]] || fail 'a bad duration exits 2'
+tm start 90s --label=Tea --json | jq -e '.data.remaining == 90 and .data.label == "Tea" and .data.mode == "timer"' >/dev/null || fail 'start 90s'
+at 1000030; tm status --json | jq -e '.data.remaining == 60 and .data.running' >/dev/null || fail 'remaining after 30 s'
+tm pause >/dev/null; at 1000100; tm status --json | jq -e '.data.remaining == 60 and .data.paused and (.data.running | not)' >/dev/null || fail 'paused time does not run'
+tm resume >/dev/null; at 1000130; tm status --json | jq -e '.data.remaining == 30' >/dev/null || fail 'resume'
+at 1000200; tm status --json | jq -e '.data.finished and .data.remaining == 0' >/dev/null || fail 'finished'
+grep -q 'notify .*Timer done' "$LOG" || fail 'the finished countdown sends a notice'
+tm status >/dev/null; [[ "$(grep -c 'Timer done' "$LOG")" == 1 ]] || fail 'the notice is sent once'
+tm start 1:30 --json | jq -e '.data.duration == 90' >/dev/null || fail 'mm:ss'
+tm start 2h --json | jq -e '.data.duration == 7200' >/dev/null || fail '2h'
+tm start 25 --json | jq -e '.data.duration == 1500' >/dev/null || fail 'bare minutes'
+tm start 1h30m --json | jq -e '.data.duration == 5400' >/dev/null || fail '1h30m'
+tm start 5m --dry-run --json | jq -e '.dry_run == true' >/dev/null || fail 'dry run'
+
+# ---- pomodoro: the next turn starts by itself ----
+at 2000000; tm pomodoro --work=1:00 --rest=30s >/dev/null
+at 2000070; tm status --json | jq -e '.data.phase == "rest" and .data.remaining == 20 and .data.cycle == 1' >/dev/null || fail "rest turn: $(tm status --json | jq -c .data)"
+at 2000100; tm status --json | jq -e '.data.phase == "work" and .data.cycle == 2 and .data.remaining == 50' >/dev/null || fail 'back to work, cycle 2'
+
+# ---- stopwatch ----
+at 3000000; tm stopwatch >/dev/null
+at 3000045; tm lap --json | jq -e '.data.laps == [45]' >/dev/null || fail 'lap'
+tm status --json | jq -e '.data.mode == "stopwatch" and .data.elapsed == 45' >/dev/null || fail 'stopwatch elapsed'
+tm stop --json | jq -e '.data.stopped == true' >/dev/null || fail 'stop'
+tm status --json | jq -e '.data.active == false' >/dev/null || fail 'cleared'
+[[ "$(code "$binary" timer lap)" == 4 ]] || fail 'lap without a stopwatch exits 4'
+
+# ---- airplane ----
+stub rfkill 'if [[ "$1" == "--json" ]]; then cat "'"$tmp"'/rfkill.json"; else echo "rfkill $*" >> "$LOG"; fi'
+echo '{"rfkilldev":[{"id":0,"type":"wlan","device":"phy0","soft":"unblocked","hard":"unblocked"},{"id":1,"type":"bluetooth","device":"hci0","soft":"blocked","hard":"unblocked"}]}' > "$tmp/rfkill.json"
+run "$binary" airplane status --json | jq -e '.data.state == "partial" and (.data.radios | length) == 2' >/dev/null || fail 'partial'
+[[ "$(code "$binary" airplane on)" == 2 ]] || fail 'on without --yes is a plan'
+: > "$LOG"; run "$binary" airplane toggle --yes >/dev/null; grep -q 'rfkill block all' "$LOG" || fail "toggle from partial blocks all: $(cat "$LOG")"
+echo '{"rfkilldev":[{"id":0,"type":"wlan","device":"phy0","soft":"blocked","hard":"unblocked"}]}' > "$tmp/rfkill.json"
+run "$binary" airplane status --json | jq -e '.data.state == "on"' >/dev/null || fail 'on'
+: > "$LOG"; run "$binary" airplane toggle --yes >/dev/null; grep -q 'rfkill unblock all' "$LOG" || fail 'toggle from on unblocks'
+run "$binary" airplane off --dry-run | grep -q 'rfkill unblock all' || fail 'dry run shows the command'
+
+# ---- usb ----
+stub lsblk 'cat "'"$tmp"'/lsblk.json"'
+stub udisksctl 'echo "udisksctl $*" >> "$LOG"'
+cat > "$tmp/lsblk.json" <<'JSON'
+{"blockdevices":[{"name":"nvme0n1","path":"/dev/nvme0n1","size":"500G","type":"disk","rm":false,"hotplug":false,"children":[{"name":"nvme0n1p1","path":"/dev/nvme0n1p1","type":"part","mountpoint":"/"}]},
+{"name":"sdb","path":"/dev/sdb","size":"14.8G","type":"disk","rm":true,"hotplug":true,"model":"Cruzer","children":[{"name":"sdb1","path":"/dev/sdb1","size":"14.8G","type":"part","label":"STICK","mountpoint":"/run/media/u/STICK"}]}]}
+JSON
+run "$binary" usb status --json | jq -e '.data.count == 1 and .data.drives[0].path == "/dev/sdb" and .data.drives[0].mounted and .data.drives[0].parts[0].label == "STICK"' >/dev/null || fail 'usb status'
+[[ "$(code "$binary" usb eject sdb)" == 2 ]] || fail 'eject without --yes is a plan'
+[[ "$(code "$binary" usb eject nvme0n1 --yes)" == 4 ]] || fail 'a fixed disk is refused'
+: > "$LOG"; run "$binary" usb eject sdb --yes >/dev/null
+grep -q 'udisksctl unmount -b /dev/sdb1' "$LOG" && grep -q 'udisksctl power-off -b /dev/sdb' "$LOG" || fail "eject steps: $(cat "$LOG")"
+
+# ---- downloads ----
+D="$tmp/home/Downloads"; at 4000000
+: > "$D/movie.mkv.part"; : > "$D/old.crdownload"; : > "$D/report.pdf"; : > "$D/ancient.zip"
+touch -d @3999990 "$D/movie.mkv.part"; touch -d @3990000 "$D/old.crdownload"; touch -d @3999900 "$D/report.pdf"; touch -d @3000000 "$D/ancient.zip"
+run "$binary" downloads status --json | jq -e '(.data.active | map(.name)) == ["movie.mkv.part"] and (.data.recent | map(.name)) == ["report.pdf"]' >/dev/null || fail "downloads: $(run "$binary" downloads status --json | jq -c .data)"
+echo "island-tools-test ok"

@@ -294,6 +294,10 @@ Type `value` is written `--flag=VALUE`, `bool` is written bare, and `any` was fo
 | `emoji` | `--category` | value | `food` | On list: one category, a part of its name (food, flags) |
 | `emoji` | `--limit` | value | `20` | On list and recent: the most rows (default 200 and 30) |
 | `forcequit` | `--pick` | bool |  | Click the window to kill (the crosshair) |
+| `timer` | `--label` | value |  | A name shown with the timer |
+| `timer` | `--work` | value | `50m` | Pomodoro work turn (default 25m) |
+| `timer` | `--rest` | value | `10m` | Pomodoro rest turn (default 5m) |
+| `downloads` | `--dir` | value |  | Folder to watch (default: your Downloads folder) |
 | `input` | `--for` | value |  | Devices to plan helpers for: detect, apple, logitech, both, none |
 | `input` | `--scroll-speed` | value | `0..63` | Set Magic Mouse and Trackpad scroll speed, 0 to 63 (default 32) |
 | `wifi` | `--out` | value | `wifi.png` | Write the Wi-Fi QR code to this PNG file instead of the terminal |
