@@ -35,7 +35,7 @@ class {
 		variables.busy = createObject( "java", "java.util.concurrent.ConcurrentHashMap" ).init();
 		variables.counts = createObject( "java", "java.util.concurrent.ConcurrentHashMap" ).init();
 		variables.hooks = [];
-		variables.settings = { sources: { hyprland: true, udev: true, files: true, dbus: true }, watch: [] };
+		variables.settings = { sources: { hyprland: true, udev: true, files: true, dbus: true }, watch: [], reactions: true };
 		variables.lowBattery = false;
 		variables.startedAt = epoch();
 		return this;
@@ -178,6 +178,7 @@ class {
 		if ( isStruct( s ) ) {
 			if ( isStruct( s.sources ?: "" ) ) for ( var k in s.sources ) variables.settings.sources[ k ] = !!s.sources[ k ];
 			if ( isArray( s.watch ?: "" ) ) variables.settings.watch = s.watch;
+			if ( isBoolean( s.reactions ?: "" ) ) variables.settings.reactions = s.reactions;
 		}
 		var h = readJson( variables.paths.config & "/hooks.json", {} );
 		variables.hooks = isStruct( h ) && isArray( h.hooks ?: "" ) ? h.hooks : [];
@@ -189,7 +190,9 @@ class {
 	 * @param e The event.
 	 */
 	function runHooks( e ) {
-		for ( var h in variables.hooks ) {
+		var all = reactions();
+		for ( var own in variables.hooks ) all.append( own );
+		for ( var h in all ) {
 			if ( !( h.enabled ?: true ) || !matches( h.kind ?: "", arguments.e.kind ) || !len( h.command ?: "" ) ) continue;
 			var id = toString( h.id ?: h.command );
 			if ( variables.busy.putIfAbsent( id, true ) != javaCast( "null", 0 ) ) continue;
@@ -197,6 +200,23 @@ class {
 				attributes.bus.runHook( attributes.hook, attributes.event, attributes.hookId );
 			}
 		}
+	}
+
+	/**
+	 * Lists BxRig's own reactions, which run like hooks without being in hooks.json.
+	 *
+	 * Today one: when a screen is added or removed (or the display changes) the bar is written again 3 seconds later, so a bar size that is auto
+	 * follows the screens (`bxrig appearance bar refresh`; never replaces a config.toml with changes of the user's own). `reactions: false` in events.json turns them off.
+	 *
+	 * @return An array of hook structs { id, kind, command }.
+	 */
+	function reactions() {
+		if ( !variables.settings.reactions || !len( variables.paths.bin ?: "" ) ) return [];
+		var q = char( 39 );
+		var cmd = "sleep 3; " & q & replace( variables.paths.bin, q, q & char( 92 ) & q & q, "all" ) & q & " appearance bar refresh";
+		var out = [];
+		for ( var k in [ "monitor.added", "monitor.removed", "display.changed" ] ) out.append( { id: "bxrig:bar-refresh", kind: k, command: cmd, enabled: true } );
+		return out;
 	}
 
 	/**
