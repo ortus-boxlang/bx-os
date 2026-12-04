@@ -155,8 +155,11 @@ print(c if not isinstance(c, list) else ' '.join(c))
 PY
 }
 mkdir -p "$tmp/nopower" "$tmp/power/BAT0"; echo 78 > "$tmp/power/BAT0/capacity"; echo Discharging > "$tmp/power/BAT0/status"
-nopower() { run env BXRIG_CONFIG_HOME="$tmp/cfg2" BXRIG_POWER_DIR="$tmp/nopower" "$@"; }
-withpower() { run env BXRIG_CONFIG_HOME="$tmp/cfg2" BXRIG_POWER_DIR="$tmp/power" "$@"; }
+# Two fake screens (EDID header, width and height in cm at bytes 21 and 22): eDP-1 is 31x17 cm (13.9 in), DP-1 is 60x34 cm (27.1 in).
+edid() { local d="$tmp/drm/card1-$1"; mkdir -p "$d"; { printf '\x00\xff\xff\xff\xff\xff\xff\x00'; head -c 13 /dev/zero; printf "\\x$(printf %02x "$2")\\x$(printf %02x "$3")"; head -c 40 /dev/zero; } >"$d/edid"; }
+edid eDP-1 31 17; edid DP-1 60 34
+nopower() { run env BXRIG_CONFIG_HOME="$tmp/cfg2" BXRIG_POWER_DIR="$tmp/nopower" BXRIG_DRM_DIR="$tmp/drm" "$@"; }
+withpower() { run env BXRIG_CONFIG_HOME="$tmp/cfg2" BXRIG_POWER_DIR="$tmp/power" BXRIG_DRM_DIR="$tmp/drm" "$@"; }
 nopower "$binary" appearance bar layout status --json | jq -e '.data.layout == "standard" and .data.dock == true and .data.battery == false and (.data.zones.end | last) == "bxrig-control"' >/dev/null || fail 'layout status: Standard by default'
 [[ "$(code "$binary" appearance bar layout)" == 2 && "$(code "$binary" appearance bar layout huge)" == 2 ]] || fail 'bad layout exits 2'
 : > "$LOG"; rm -rf "$tmp/home/.local/share/noctalia/plugins"; nopower "$binary" appearance bar layout minimal --dry-run --json | jq -e '.dry_run and .data.config.state == "would-write" and .data.layout == "minimal"' >/dev/null || fail 'layout dry run'
@@ -170,15 +173,31 @@ for p in system dev vpn quick power clock agents; do [[ -f "$tmp/home/.local/sha
 nopower "$binary" appearance bar layout status --json | jq -e '.data.layout == "minimal"' >/dev/null || fail 'the layout is remembered'
 withpower "$binary" appearance bar layout dense --json | jq -e '.ok' >/dev/null || fail 'layout dense'
 [[ "$(tomlget bar.main.center)" == "bxrig-island weather" ]] && [[ "$(tomlget bar.main.start)" == "bxrig-menu bxrig-clock bxrig-minimized workspaces active_window" ]] && tomlget bar.main.end | grep -q 'bxrig-display battery notifications bxrig-quick bxrig-control' || fail 'dense bar on a laptop'
-nopower "$binary" appearance bar size status --json | jq -e '.data.size == "large" and .data.spec.thickness == 48 and (.data.sizes | length) == 4' >/dev/null || fail 'size status: large by default'
+nopower "$binary" appearance bar size status --json | jq -e '.data.size == "auto" and .data.resolved == "large" and .data.spec.thickness == 48 and (.data.sizes | length) == 4' >/dev/null || fail 'size status: auto by default'
 [[ "$(code "$binary" appearance bar size)" == 2 && "$(code "$binary" appearance bar size huge)" == 2 ]] || fail 'bad size exits 2'
 nopower "$binary" appearance bar size small --dry-run --json | jq -e '.dry_run and .data.size == "small"' >/dev/null || fail 'size dry run'
-nopower "$binary" appearance bar size status --json | jq -e '.data.size == "large"' >/dev/null || fail 'a dry run saved the size'
+nopower "$binary" appearance bar size status --json | jq -e '.data.size == "auto"' >/dev/null || fail 'a dry run saved the size'
 nopower "$binary" appearance bar size small --json | jq -e '.ok and .data.size == "small"' >/dev/null || fail "size small: $(nopower "$binary" appearance bar size small)"
 [[ "$(tomlget bar.main.thickness)" == 42 && "$(tomlget bar.main.scale)" == 1.15 && "$(tomlget bar.main.widget_spacing)" == 8 ]] || fail "small bar: $(grep -n '^thickness\|^scale\|^widget_spacing' "$cfgtoml")"
 nopower "$binary" appearance bar size xlarge --json | jq -e '.ok' >/dev/null || fail 'size xlarge'
 [[ "$(tomlget bar.main.thickness)" == 52 && "$(tomlget bar.main.scale)" == 1.65 && "$(tomlget bar.main.padding)" == 18 ]] || fail "xlarge bar: $(grep -n '^thickness\|^scale\|^padding' "$cfgtoml")"
 withpower "$binary" appearance bar size large --json | jq -e '.ok' >/dev/null || fail 'size large'
+# auto: the 13.9 in laptop panel gets medium, the 27 in monitor stays large; pins win; a size for all screens clears the pins
+nopower "$binary" appearance bar size auto --json | jq -e '.ok and .data.size == "auto"' >/dev/null || fail 'size auto'
+[[ "$(tomlget bar.main.thickness)" == 48 && "$(tomlget bar.main.scale)" == 1.5 ]] || fail 'auto keeps large as the base'
+[[ "$(tomlget bar.main.monitor.eDP-1.scale)" == 1.3 && "$(tomlget bar.main.monitor.eDP-1.match)" == eDP-1 && "$(tomlget bar.main.monitor.eDP-1.padding)" == 14 ]] || fail "auto: the small laptop panel gets medium: $(grep -n 'monitor' "$cfgtoml")"
+! grep -q 'monitor."DP-1"' "$cfgtoml" || fail 'auto: the big monitor needs no block'
+nopower "$binary" appearance bar size status --json | jq -e '([.data.screens[] | select(.name == "eDP-1")][0] | .size == "medium" and .source == "auto" and .inches == 13.9) and ([.data.screens[] | select(.name == "DP-1")][0].size == "large")' >/dev/null || fail "size status lists the screens: $(nopower "$binary" appearance bar size status)"
+nopower "$binary" appearance bar size small DP-1 --json | jq -e '.ok' >/dev/null || fail 'pin DP-1'
+[[ "$(tomlget bar.main.monitor.DP-1.thickness)" == 42 && "$(tomlget bar.main.monitor.eDP-1.scale)" == 1.3 ]] || fail 'a pin on one screen, auto on the other'
+nopower "$binary" appearance bar size medium eDP-1 --json | jq -e '.ok' >/dev/null || fail 'pin eDP-1'
+nopower "$binary" appearance bar size auto DP-1 --json | jq -e '.ok' >/dev/null || fail 'clear the DP-1 pin'
+! grep -q 'monitor."DP-1"' "$cfgtoml" || fail 'a cleared pin leaves auto (large, no block)'
+nopower "$binary" appearance bar size small --json | jq -e '.ok and .data.size == "small"' >/dev/null || fail 'size small for all'
+nopower "$binary" appearance bar size status --json | jq -e '.data.pins == {}' >/dev/null || fail 'a size for all screens clears the pins'
+! grep -q '^\[bar.main.monitor' "$cfgtoml" || fail 'an explicit size for all screens writes no screen blocks'
+[[ "$(code "$binary" appearance bar size large a b)" == 2 ]] || fail 'too many words exit 2'
+withpower "$binary" appearance bar size large >/dev/null
 [[ "$(tomlget widget.battery.show_label)" == True && "$(tomlget widget.battery.label_content)" == percent ]] || fail 'the laptop battery shows the percentage'
 [[ "$(tomlget widget.battery.actions.left)" == "panel-toggle bxrig/power:panel" && "$(tomlget widget.battery.actions.right)" == "panel-toggle control-center power" ]] || fail 'the laptop battery opens the power panel (right click: the control center Power tab)'
 nopower "$binary" appearance bar layout standard >/dev/null; ! grep -q '^\[widget.battery\]' "$cfgtoml" || fail 'a desktop has no battery widget'

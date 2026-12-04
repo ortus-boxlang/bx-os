@@ -45,11 +45,62 @@ class BarSettings {
 	 *
 	 * @param s The appearance state already read, or "" to read the file.
 	 *
-	 * @return A preset name from NoctaliaConfig.sizes(); the default when none was saved or the saved one is not valid.
+	 * @return A preset name from NoctaliaConfig.sizes(), or "auto" (the default: each screen gets a size from its diagonal).
 	 */
 	function size( s = "" ) {
 		var st = isStruct( arguments.s ) ? arguments.s : readState();
-		return structKeyExists( st.bar, "size" ) && variables.nc.validSize( st.bar.size ) ? st.bar.size : variables.nc.defaultSize();
+		return structKeyExists( st.bar, "size" ) && ( st.bar.size == "auto" || variables.nc.validSize( st.bar.size ) ) ? st.bar.size : "auto";
+	}
+
+	/**
+	 * Reads the bar sizes the user pinned to single screens.
+	 *
+	 * @param s The appearance state already read, or "" to read the file.
+	 *
+	 * @return A struct of connector name (DP-1) to preset name; invalid entries are left out.
+	 */
+	function pins( s = "" ) {
+		var st = isStruct( arguments.s ) ? arguments.s : readState();
+		var out = {};
+		if ( isStruct( st.bar.monitors ?: "" ) ) for ( var k in st.bar.monitors ) if ( variables.nc.validSize( st.bar.monitors[ k ] ) ) out[ k ] = st.bar.monitors[ k ];
+		return out;
+	}
+
+	/**
+	 * Gives the size the bar has where no screen block applies (the base [bar.main]).
+	 *
+	 * @param s The appearance state already read, or "" to read the file.
+	 *
+	 * @return The saved preset, or the default preset (large) while the size is auto.
+	 */
+	function baseSize( s = "" ) {
+		var sz = size( arguments.s );
+		return sz == "auto" ? variables.nc.defaultSize() : sz;
+	}
+
+	/**
+	 * Works out the bar size of every connected screen and every pinned one.
+	 *
+	 * A pin wins; else an explicit size for all screens; else (auto) the size from the screen's diagonal.
+	 *
+	 * @param s The appearance state already read, or "" to read the file.
+	 *
+	 * @return An array of structs { name, inches, size, source, connected }: source is pinned, set or auto; inches is 0 when unknown or not connected.
+	 */
+	function screens( s = "" ) {
+		var st = isStruct( arguments.s ) ? arguments.s : readState();
+		var pin = pins( st );
+		var all = size( st );
+		var out = [];
+		var seen = {};
+		var shown = function( name, inches, connected ) {
+			var src = structKeyExists( pin, name ) ? "pinned" : ( all == "auto" ? "auto" : "set" );
+			seen[ name ] = true;
+			out.append( { name: name, inches: inches, connected: connected, source: src, size: src == "pinned" ? pin[ name ] : ( src == "set" ? all : variables.nc.autoSize( inches ) ) } );
+		};
+		for ( var m in new bxrig.util.Monitors().list() ) shown( m.name, m.inches, true );
+		for ( var k in pin ) if ( !structKeyExists( seen, k ) ) shown( k, 0, false );
+		return out;
 	}
 	// The dock is on unless dock.mode is off.
 	function dockOn( s = "" ) {
@@ -106,7 +157,8 @@ class BarSettings {
 		var assets = new bxrig.Assets( variables.cli );
 		return {
 			layout: layout( st ),
-			size: size( st ),
+			size: baseSize( st ),
+			monitors: screens( st ).filter( function( m ) { return m.size != baseSize( st ); } ).map( function( m ) { return { name: m.name, size: m.size }; } ),
 			dock: dockOn( st ),
 			dockAuto: !( structKeyExists( st.dock, "mode" ) && compare( st.dock.mode, "always" ) == 0 ),
 			dockPos: structKeyExists( st.dock, "position" ) && arrayFind( [ "top", "bottom", "left", "right" ], st.dock.position ) ? st.dock.position : "bottom",
@@ -206,13 +258,15 @@ class BarSettings {
 		return finish( out, "bar layout", v, s, arguments.dry, arguments.yes, arguments.asJson, [ variables.nc.describe( v ) ], { layout: v, zones: variables.nc.zones( v, options( s ) ) } );
 	}
 
-	// ---- appearance bar size small|medium|large|xlarge|status ----
+	// ---- appearance bar size auto|small|medium|large|xlarge|status [SCREEN] ----
 	/**
-	 * Runs `appearance bar size`: shows or sets how big the top bar and its icons are.
+	 * Runs `appearance bar size`: shows or sets how big the top bar and its icons are, for all screens or for one.
 	 *
-	 * The size is saved in appearance.json and config.toml is rendered again (backup, journal), then a running Noctalia reloads it at once.
+	 * `auto` (the default) gives each screen a size from its diagonal: 15 inches or more is large, smaller is medium. A size for all screens, or for one
+	 * screen (`bar size medium DP-1`), replaces auto; `bar size auto DP-1` clears the pin of one screen. The size is saved in appearance.json and
+	 * config.toml is rendered again (backup, journal), then a running Noctalia reloads it at once.
 	 *
-	 * @param args The words after `bar size`: one of small, medium, large, xlarge or status.
+	 * @param args The words after `bar size`: status, or auto|small|medium|large|xlarge and optionally a screen name such as DP-1 or eDP-1.
 	 * @param dry True to show what would change without writing.
 	 * @param yes True to replace a config.toml that has changes of the user's own.
 	 * @param asJson True to print the JSON envelope.
@@ -221,17 +275,31 @@ class BarSettings {
 	 */
 	function sizeCmd( args, dry, yes, asJson ) {
 		var out = scoped( "appearance bar size" );
-		var v = arguments.args.len() == 1 ? arguments.args[ 1 ] : "";
+		var a = arguments.args;
+		var v = a.len() >= 1 ? a[ 1 ] : "";
 		var s = readState();
-		if ( v == "status" ) {
-			var spec = variables.nc.sizeSpec( size( s ) );
-			return out.say( "ok", { size: size( s ), sizes: variables.nc.sizes(), spec: spec }, arguments.asJson,
-				[ "Bar size: " & size( s ) & "   (" & spec.thickness & " px high, icons and text x" & spec.scale & ", " & spec.spacing & " px between widgets)", "  small | medium | large | xlarge   (bxrig appearance bar size large)" ] );
+		var usage = "usage: bxrig appearance bar size " & variables.nc.sizes().toList( "|" ) & "|auto|status [SCREEN]";
+		if ( v == "status" && a.len() == 1 ) {
+			var base = baseSize( s );
+			var spec = variables.nc.sizeSpec( base );
+			var scr = screens( s );
+			var lines = [ "Bar size: " & size( s ) & ( size( s ) == "auto" ? " (15 in and up large, smaller medium)" : "" ) & "   (" & spec.thickness & " px high, icons and text x" & spec.scale & ", " & spec.spacing & " px between widgets)" ];
+			for ( var m in scr ) lines.append( "  " & left( m.name & repeatString( " ", 10 ), 10 ) & ( m.connected ? ( m.inches > 0 ? numberFormat( m.inches, "0.0" ) & " in" : "size unknown" ) : "not connected" ) & "  " & m.size & " (" & m.source & ")" );
+			lines.append( "  auto | small | medium | large | xlarge [SCREEN]   (bxrig appearance bar size medium DP-1)" );
+			return out.say( "ok", { size: size( s ), resolved: base, sizes: variables.nc.sizes(), spec: spec, screens: scr, pins: pins( s ) }, arguments.asJson, lines );
 		}
-		if ( !variables.nc.validSize( v ) ) return out.fail( "usage", "usage: bxrig appearance bar size " & variables.nc.sizes().toList( "|" ) & "|status", arguments.asJson );
-		s.bar.size = v;
+		if ( ( v != "auto" && !variables.nc.validSize( v ) ) || a.len() > 2 ) return out.fail( "usage", usage, arguments.asJson );
+		var screen = a.len() == 2 ? a[ 2 ] : "";
+		if ( !isStruct( s.bar.monitors ?: "" ) ) s.bar.monitors = {};
+		if ( len( screen ) ) {
+			if ( v == "auto" ) structDelete( s.bar.monitors, screen ); else s.bar.monitors[ screen ] = v;
+		} else {
+			s.bar.size = v;
+			s.bar.monitors = {};
+		}
 		if ( !arguments.dry ) { if ( writeState( s ) != 0 ) return out.fail( "failed", "could not save " & stateFile(), arguments.asJson ); }
-		return finish( out, "bar size", v, s, arguments.dry, arguments.yes, arguments.asJson, [], { size: v, spec: variables.nc.sizeSpec( v ) } );
+		var shownSize = len( screen ) && v != "auto" ? v : baseSize( s );
+		return finish( out, "bar size", v & ( len( screen ) ? " " & screen : "" ), s, arguments.dry, arguments.yes, arguments.asJson, [], { size: size( s ), screen: screen, resolved: baseSize( s ), screens: screens( s ), spec: variables.nc.sizeSpec( shownSize ) } );
 	}
 
 	// ---- appearance dock on|off|toggle|status ----
