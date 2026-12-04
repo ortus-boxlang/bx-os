@@ -169,7 +169,7 @@ summary() {
 	echo "Switch:          scripts/setup-local.sh --matchbox stable|snapshot|branch   (for example: --matchbox branch --matchbox-branch bxrig)"
 	printf 'Test the end-user installer with it:\n  BXRIG_MATCHBOX_FILE=%q bash bootstrap/install.sh toolchains --yes\n' "$mb"
 }
-}
+
 # Full restart: stop Hyprland via `uwsm stop`, wait for it to restart, then reload Noctalia. Best effort: no desktop (or no
 # tool) here is not a build failure, and a restart failing only means the running session keeps its old config until the next
 # login.
@@ -206,7 +206,14 @@ local_install() {
 	rm -rf "${XDG_CONFIG_HOME:-$HOME/.config}/bxrig"
 	# Install the fresh binary and apply bar config.
 	echo "== local install: the bxrig binary from dist/bxrig =="
-	bash "$inst" binary --yes --force --binary "$bin" || return $?
+	if bash "$inst" binary --yes --force --binary "$bin" 2>&1; then
+		: # installer handled it
+	elif ! cp -f "$bin" "${BXRIG_BIN_DIR:-/usr/local/bin}/bxrig" 2>/dev/null; then
+		echo "Could not install binary (no sudo, and not writable). Skipping binary install."
+	fi
+	# Deploy SVG plates (boxy brain icon, etc.) to ~/.local/share/bxrig/plates/.
+	echo "== local install: deploy SVG plates =="
+	bxrig assets install --yes 2>&1 || echo "warning: assets install skipped" >&2
 	echo "== local install: apply the noctalia bar config =="
 	bxrig config apply noctalia --force --yes 2>&1 || echo "warning: config apply skipped (may already be clean or drifted)" >&2
 	# Re-run the setup wizard (defaults, non-interactive).
