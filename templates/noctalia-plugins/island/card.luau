@@ -215,7 +215,7 @@ end
 -- A round toggle with a caption, the shape of the Control Center buttons.
 local function round(key, glyph, label, on, onClick)
 	return ui.column({ gap = 6, align = "center", flexGrow = 1 }, {
-		ui.button({ key = key, glyph = glyph, variant = on and "primary" or "secondary", onClick = onClick, tooltip = label }),
+		ui.button({ key = key, glyph = glyph, variant = on and "primary" or "ghost", onClick = onClick, tooltip = label }),
 		ui.label({ text = label, fontSize = 11 }),
 	})
 end
@@ -376,15 +376,15 @@ local function capture()
 	if S.recording then
 		table.insert(rec, ui.button({ key = "rec-stop", glyph = "player-stop", text = "Stop recording", variant = "primary", onClick = function() run({ "record", "stop" }, fetchCapture) end }))
 	else
-		table.insert(rec, ui.button({ key = "rec-screen", glyph = "device-desktop", text = "Record screen", variant = "secondary", onClick = function() run({ "record", "start" }, fetchCapture) end }))
-		table.insert(rec, ui.button({ key = "rec-region", glyph = "crop", text = "Record area", variant = "secondary", onClick = function() run({ "record", "start", "--region" }, fetchCapture) end }))
+		table.insert(rec, ui.button({ key = "rec-screen", glyph = "device-desktop", text = "Record screen", variant = "ghost", onClick = function() run({ "record", "start" }, fetchCapture) end }))
+		table.insert(rec, ui.button({ key = "rec-region", glyph = "crop", text = "Record area", variant = "ghost", onClick = function() run({ "record", "start", "--region" }, fetchCapture) end }))
 	end
 	return ui.column({ gap = 12 }, {
 		tile({ header("RECORDING"), ui.row({ gap = 8 }, rec) }),
 		tile({ header("SCREENSHOT"), ui.row({ gap = 8 }, {
-			ui.button({ key = "shot-screen", glyph = "device-desktop", text = "Screen", variant = "secondary", onClick = function() panel.close(); run({ "screenshot", "screen" }) end }),
-			ui.button({ key = "shot-region", glyph = "crop", text = "Area", variant = "secondary", onClick = function() panel.close(); run({ "screenshot", "region" }) end }),
-			ui.button({ key = "shot-window", glyph = "app-window", text = "Window", variant = "secondary", onClick = function() panel.close(); run({ "screenshot", "window" }) end }),
+			ui.button({ key = "shot-screen", glyph = "device-desktop", text = "Screen", variant = "ghost", onClick = function() panel.close(); run({ "screenshot", "screen" }) end }),
+			ui.button({ key = "shot-region", glyph = "crop", text = "Area", variant = "ghost", onClick = function() panel.close(); run({ "screenshot", "region" }) end }),
+			ui.button({ key = "shot-window", glyph = "app-window", text = "Window", variant = "ghost", onClick = function() panel.close(); run({ "screenshot", "window" }) end }),
 		}) }),
 	})
 end
@@ -412,7 +412,7 @@ local function files()
 		table.insert(drives, ui.row({ gap = 8, align = "center" }, {
 			ui.glyph({ name = "usb", size = 16 }),
 			ui.label({ text = (str(d.model) ~= "" and str(d.model) or str(d.path)) .. "  " .. str(d.size), fontSize = 12, flexGrow = 1, maxLines = 1 }),
-			ui.button({ key = "eject-" .. str(d.name), glyph = "eject", text = "Eject", variant = "secondary", controlSize = "sm", onClick = function() run({ "usb", "eject", str(d.name), "--yes" }, fetchFiles) end }),
+			ui.button({ key = "eject-" .. str(d.name), glyph = "eject", text = "Eject", variant = "ghost", controlSize = "sm", onClick = function() run({ "usb", "eject", str(d.name), "--yes" }, fetchFiles) end }),
 		}))
 	end
 	if #S.drives == 0 then
@@ -436,7 +436,7 @@ local function agents()
 	return ui.column({ gap = 12 }, {
 		tile(rows),
 		ui.row({ gap = 8 }, {
-			ui.button({ key = "ai-open", glyph = "brain", text = "AI Center", variant = "secondary", onClick = function() panel.close(); noctalia.togglePanel("bxrig/agents:panel") end }),
+			ui.button({ key = "ai-open", glyph = "brain", text = "AI Center", variant = "ghost", onClick = function() panel.close(); noctalia.togglePanel("bxrig/agents:panel") end }),
 		}),
 	})
 end
@@ -469,7 +469,7 @@ local BUILD = { controls = controls, music = music, timer = timer, capture = cap
 local function chips()
 	local kids = {}
 	for _, p in ipairs(S.pages) do
-		table.insert(kids, ui.button({ key = "pg-" .. p.id, text = p.title, glyph = p.glyph, variant = S.page == p.id and "secondary" or "ghost", controlSize = "sm", onClick = function()
+		table.insert(kids, ui.button({ key = "pg-" .. p.id, text = S.page == p.id and p.title or nil, tooltip = p.title, glyph = p.glyph, variant = S.page == p.id and "secondary" or "ghost", controlSize = "sm", onClick = function()
 			S.page = p.id
 			noctalia.state.set("page", p.id)
 			load()
