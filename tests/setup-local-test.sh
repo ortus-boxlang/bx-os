@@ -82,6 +82,23 @@ case "$url" in
 	*) [[ "$out" == /dev/null ]] || echo ok > "$out" ;;
 esac
 FAKE
+# The desktop tools are faked too, so --local can be tested without a running session. FAKE_NOCTALIA=1 makes the
+# pgrep fake report a live shell; HYPRLAND_INSTANCE_SIGNATURE=x makes the script try hyprctl.
+cat > "$tmp/bin/hyprctl" <<'FAKE'
+#!/usr/bin/env bash
+printf 'hyprctl %s\n' "$*" >> "${FAKE_LOG:-/dev/null}"
+exit 0
+FAKE
+cat > "$tmp/bin/noctalia" <<'FAKE'
+#!/usr/bin/env bash
+printf 'noctalia %s\n' "$*" >> "${FAKE_LOG:-/dev/null}"
+exit 0
+FAKE
+cat > "$tmp/bin/pgrep" <<'FAKE'
+#!/usr/bin/env bash
+printf 'pgrep %s\n' "$*" >> "${FAKE_LOG:-/dev/null}"
+[[ "${FAKE_NOCTALIA:-0}" == 1 && " $* " == *" -x noctalia "* ]]
+FAKE
 chmod +x "$tmp/bin/"* "$tmp/mvmbin/"*
 
 n=0
@@ -120,7 +137,7 @@ run() {
 	local s="$1" p="$tmp/bin"; shift
 	(( ! with_mvm )) || p="$p:$tmp/mvmbin"
 	set +e
-	env -u BXRIG_MATCHBOX_BRANCH -u BXRIG_MATCHBOX_REPO -u MVM_HOME "${extra_env[@]}" PATH="$p:$base_path" FAKE_LOG="$log" MB_VERSION="$manifest_version" FAKE_MB_TEMPLATE="$tmp/mb-template" \
+	env -u BXRIG_MATCHBOX_BRANCH -u BXRIG_MATCHBOX_REPO -u MVM_HOME -u HYPRLAND_INSTANCE_SIGNATURE "${extra_env[@]}" PATH="$p:$base_path" FAKE_LOG="$log" MB_VERSION="$manifest_version" FAKE_MB_TEMPLATE="$tmp/mb-template" \
 		bash "$r/scripts/$s" "$@" </dev/null > "$w/out" 2>&1
 	rc=$?
 	set -e
@@ -402,6 +419,31 @@ fresh; run setup-local.sh --matchbox branch --no-setup
 [[ $rc == 0 ]] || fail "--no-setup: exit $rc: $(cat "$w/out")"
 lacks "$log" "installer " "--no-setup: no installer stage ran"
 has "$w/out" "Machine setup skipped (--no-setup)" "--no-setup: says so"
+
+# --local: only the binary stage, then tell a running desktop to reload. No packages, toolchains, PATH, core apps or wizard.
+fresh; extra_env=(HOME="$tmp/home" BXRIG_BIN_DIR="$tmp/home/.local/bin" HYPRLAND_INSTANCE_SIGNATURE=x FAKE_NOCTALIA=1); run setup-local.sh --matchbox branch --local; extra_env=(HOME="$tmp/home" BXRIG_BIN_DIR="$tmp/home/.local/bin")
+[[ $rc == 0 ]] || fail "--local: exit $rc: $(cat "$w/out")"
+has "$log" "installer binary --yes --force --binary $r/dist/bxrig [mb=none]" "--local: installs the binary just built"
+lacks "$log" "installer packages" "--local: no packages"; lacks "$log" "installer toolchains" "--local: no toolchains"
+lacks "$log" "installer path" "--local: no PATH stage"; lacks "$log" "installer core" "--local: no core apps"
+lacks "$log" "fakebin init" "--local: no wizard"
+has "$log" "hyprctl reload" "--local: reloads Hyprland"; has "$log" "noctalia msg config-reload" "--local: reloads Noctalia"
+[[ -x "$tmp/home/.local/bin/bxrig" ]] || fail "--local: the binary stage did not install bxrig"
+has "$w/out" "== local install: the bxrig binary from dist/bxrig ==" "--local: names the stage"
+# without a running desktop the reloads are skipped, not an error
+fresh; run setup-local.sh --matchbox branch --local
+[[ $rc == 0 ]] || fail "--local without a desktop: exit $rc: $(cat "$w/out")"
+lacks "$log" "hyprctl reload" "--local: no Hyprland here"; lacks "$log" "noctalia msg config-reload" "--local: no Noctalia here"
+has "$w/out" "Desktop is not running here; changes apply at your next login." "--local: says reloads were skipped"
+# --no-setup wins over --local: no machine changes at all
+fresh; run setup-local.sh --matchbox branch --local --no-setup
+[[ $rc == 0 ]] || fail "--local --no-setup: exit $rc: $(cat "$w/out")"
+lacks "$log" "installer " "--local --no-setup: no installer stage ran"
+# a failed local install must not reload the old desktop
+fresh; extra_env=(HOME="$tmp/home" BXRIG_BIN_DIR="$tmp/home/.local/bin" HYPRLAND_INSTANCE_SIGNATURE=x FAKE_NOCTALIA=1 FAKE_INSTALLER_FAIL=binary); run setup-local.sh --matchbox branch --local; extra_env=(HOME="$tmp/home" BXRIG_BIN_DIR="$tmp/home/.local/bin")
+[[ $rc != 0 ]] || fail "--local: a failed install must fail setup-local"
+lacks "$log" "hyprctl reload" "--local: no reload after a failed install"
+lacks "$log" "noctalia msg config-reload" "--local: no reload after a failed install"
 
 fresh; extra_env=(HOME="$tmp/home" BXRIG_BIN_DIR="$tmp/home/.local/bin" FAKE_INSTALLER_FAIL=core); run setup-local.sh --matchbox branch; extra_env=(HOME="$tmp/home" BXRIG_BIN_DIR="$tmp/home/.local/bin")
 [[ $rc != 0 ]] || fail "a failed installer stage must fail setup-local"

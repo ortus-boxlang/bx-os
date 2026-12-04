@@ -14,6 +14,8 @@ scripts/dev-build.sh
 bash bootstrap/install.sh binary --yes --force --binary "$PWD/dist/bxrig"
 ```
 
+`scripts/setup-local.sh --local` does those two steps together (build, install to the system-wide destination, then best-effort `hyprctl reload` and `noctalia msg config-reload` when the desktop is running) without the packages/toolchains/PATH/core/wizard provisioning stages.
+
 Use the development MatchBox configured in `.cache/dev.env`. If the build reports that MatchBox is missing, run the local setup workflow rather than silently using an incompatible compiler.
 
 ## Apply generated/plugin changes

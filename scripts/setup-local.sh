@@ -2,7 +2,7 @@
 # Sets up a local BxRig development environment: picks a MatchBox, records it in .cache/dev.env
 # (read by scripts/dev-build.sh and tests/run-all.sh), builds dist/bxrig and runs a smoke test.
 #   scripts/setup-local.sh [--matchbox stable|snapshot|branch] [--matchbox-branch REF] [--matchbox-repo REPO] [--release] [--no-build]
-#                          [--no-setup] [--no-wizard] [--defaults]
+#                          [--no-setup] [--local] [--no-wizard] [--defaults]
 #     stable    the released MatchBox, installed with mvm (`mvm install latest`, `mvm use latest`)
 #     snapshot  the snapshot MatchBox from mvm (`mvm install snapshot`, `mvm use snapshot`)
 #     branch    a branch of a MatchBox repository, shallow clone in .cache/matchbox-src/<repo>-<ref> built with cargo
@@ -18,12 +18,15 @@
 # After a successful build it provisions this machine with the same stages as bootstrap/install.sh (packages, toolchains, the
 # fresh dist/bxrig, core apps), then starts the setup wizard at a terminal. --defaults runs the wizard with its defaults when
 # there is no terminal. --no-setup only builds; --no-wizard skips just the wizard.
+# --local skips those provisioning stages: it installs the fresh binary where the system-wide installer puts it (BXRIG_BIN_DIR if
+# set, else /usr/local/bin) and reloads a running desktop with `hyprctl reload` and `noctalia msg config-reload`. It never restarts
+# Hyprland itself (that would end the session). --no-setup skips the local install too.
 # .cache/dev.env records the MatchBox path, repo, ref and commit. Switch: scripts/setup-local.sh --matchbox branch --matchbox-branch bxrig
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 . "$root/scripts/lib/matchbox-ref.sh"
 envfile="$root/.cache/dev.env"
-choice=""; build=1; release=0; setup=1; wizard=1; wizard_defaults=0
+choice=""; build=1; release=0; setup=1; wizard=1; wizard_defaults=0; local_mode=0
 branch="${BXRIG_MATCHBOX_BRANCH:-}"; branch_set=0; [[ -z "$branch" ]] || branch_set=1
 repo_in="${BXRIG_MATCHBOX_REPO:-}"; repo_set=0; [[ -z "$repo_in" ]] || repo_set=1
 branch_from="BXRIG_MATCHBOX_BRANCH"; repo_from="BXRIG_MATCHBOX_REPO"
@@ -40,6 +43,7 @@ while (( $# )); do
 		--no-build) build=0; shift ;;
 		--setup) setup=1; shift ;;
 		--no-setup) setup=0; shift ;;
+		--local) local_mode=1; shift ;;
 		--no-wizard) wizard=0; shift ;;
 		--defaults) wizard_defaults=1; shift ;;
 		-h|--help) awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"; exit 0 ;;
@@ -165,6 +169,39 @@ summary() {
 	echo "Switch:          scripts/setup-local.sh --matchbox stable|snapshot|branch   (for example: --matchbox branch --matchbox-branch bxrig)"
 	printf 'Test the end-user installer with it:\n  BXRIG_MATCHBOX_FILE=%q bash bootstrap/install.sh toolchains --yes\n' "$mb"
 }
+# Ask a running desktop to read its config again. Both steps are best effort: no desktop (or no tool) here is not a build failure,
+# and a reload failing only means the running session keeps its old config until the next login.
+reload_desktop() {
+	local reloaded=0
+	if [[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]] && command -v hyprctl >/dev/null 2>&1; then
+		echo
+		echo "== reload Hyprland =="
+		hyprctl reload || echo "warning: hyprctl reload failed" >&2
+		reloaded=1
+	else
+		echo "Hyprland is not running here (or hyprctl is missing): skipped hyprctl reload"
+	fi
+	if command -v noctalia >/dev/null 2>&1 && pgrep -x noctalia >/dev/null 2>&1; then
+		echo
+		echo "== reload Noctalia =="
+		noctalia msg config-reload || echo "warning: noctalia msg config-reload failed" >&2
+		reloaded=1
+	else
+		echo "Noctalia is not running here (or noctalia is missing): skipped config-reload"
+	fi
+	(( reloaded )) || echo "Desktop is not running here; changes apply at your next login."
+}
+# Local mode: only the binary stage of bootstrap/install.sh, no packages, toolchains, PATH, core apps or wizard. Leave
+# BXRIG_BIN_DIR alone so the destination is the same one the system-wide installer uses.
+local_install() {
+	local inst="$root/bootstrap/install.sh" bin="$root/dist/bxrig"
+	[[ -f "$inst" ]] || { echo "No installer at $inst" >&2; return 4; }
+	[[ -x "$bin" ]] || { echo "No built binary at $bin" >&2; return 4; }
+	echo
+	echo "== local install: the bxrig binary from dist/bxrig =="
+	bash "$inst" binary --yes --force --binary "$bin" || return $?
+	reload_desktop
+}
 # Provision this machine from the local checkout, with the exact binary and MatchBox just built. These are the same stages the
 # web installer runs through bootstrap/install.sh; only the download/signature part is skipped (there is nothing to download).
 setup_machine() {
@@ -203,7 +240,11 @@ echo "Running smoke test ..."
 "$root/dist/bxrig" version
 if (cd "$root/src" && "$mb" ../tests/init_plan_test.bxs >/dev/null); then echo "smoke test passed"; else echo "Smoke test failed; this machine was not set up" >&2; exit 1; fi
 if (( setup )); then
-	setup_machine || exit $?
+	if (( local_mode )); then
+		local_install || exit $?
+	else
+		setup_machine || exit $?
+	fi
 else
 	echo
 	echo "Machine setup skipped (--no-setup); dist/bxrig is ready."

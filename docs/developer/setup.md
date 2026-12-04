@@ -104,12 +104,13 @@ scripts/setup-local.sh --matchbox-branch v0.14.0 --release
 
 ### Build without touching the machine
 
-After the build, `setup-local.sh` also installs packages and toolchains and starts `bxrig init`, like the web installer does.
+After the build, `setup-local.sh` also installs packages and toolchains and starts `bxrig init`, like the web installer does. On a machine that is already set up, `scripts/setup-local.sh --local` rebuilds, installs only the binary, and asks a running desktop to reload its config instead — it never restarts Hyprland itself (that would end your session).
 
 | Flag | Effect |
 |---|---|
 | `--no-build` | Only probe and save the choice. |
 | `--no-setup` | Build, but do not provision the machine. |
+| `--local` | Skip provisioning: install the fresh binary where the system-wide installer puts it (`BXRIG_BIN_DIR` if set, else `/usr/local/bin`), then reload a running desktop with `hyprctl reload` and `noctalia msg config-reload`. No packages, toolchains, PATH, core apps or wizard. |
 | `--no-wizard` | Provision, but skip `bxrig init`. |
 | `--defaults` | Run `bxrig init --defaults --yes` when there is no terminal. |
 
