@@ -13,12 +13,13 @@ local TABS = { { "layout", "Layout" }, { "content", "Content" }, { "activity", "
 local TITLES = {
 	recording = "Recording timer", timer = "Timer", downloads = "Downloads", media = "Now playing",
 	controls = "Controls", music = "Now Playing", capture = "Capture", files = "Files", agents = "AI", calendar = "Calendar",
-	usb = "A drive is plugged in", ai = "An AI session finished",
+	usb = "A drive is plugged in", ai = "An AI session finished", claude = "Claude Code", codex = "Codex", bxrig = "BxRig AI sessions",
 }
 local ALL = {
 	sources = { "recording", "timer", "downloads", "media" },
 	pages = { "controls", "music", "timer", "capture", "files", "agents", "calendar" },
 	peeks = { "usb", "downloads", "timer", "ai" },
+	ai_agents = { "claude", "codex", "bxrig" },
 }
 
 local D = nil -- the answer of `appearance island --json`
@@ -143,10 +144,11 @@ local function activityTab()
 	local seconds = tonumber(D.peek_seconds) or 5
 	return {
 		section("NEWS", "Short notices the pill announces for a few seconds.", listEditor("peeks", "peeks")),
-		section("NEWS STAYS", nil, {
+		section("AI AGENTS", "Which agents announce a finished session.", listEditor("ai-agents", "ai_agents")),
+		section("NEWS STAYS", "0 keeps news on the pill until you click it.", {
 			ui.row({ gap = 10, align = "center" }, {
-				ui.button({ key = "sec-less", glyph = "minus", variant = "secondary", controlSize = "sm", enabled = seconds > 1, onClick = function() save("peek-seconds", tostring(seconds - 1)) end }),
-				ui.label({ text = tostring(seconds) .. " seconds", fontSize = 14, flexGrow = 1 }),
+				ui.button({ key = "sec-less", glyph = "minus", variant = "secondary", controlSize = "sm", enabled = seconds > 0, onClick = function() save("peek-seconds", tostring(seconds - 1)) end }),
+				ui.label({ text = seconds == 0 and "until clicked" or (tostring(seconds) .. " seconds"), fontSize = 14, flexGrow = 1 }),
 				ui.button({ key = "sec-more", glyph = "plus", variant = "secondary", controlSize = "sm", enabled = seconds < 30, onClick = function() save("peek-seconds", tostring(seconds + 1)) end }),
 			}),
 		}),
@@ -157,6 +159,9 @@ local function behaviorTab()
 	return {
 		section("CLICK", "A click opens the card.", {
 			segmented("click", "click", { { "card", "Page of what shows" }, { "last", "Page you left" } }),
+		}),
+		section("NEWS", "A click on a piece of news on the pill.", {
+			segmented("news-click", "news_click", { { "open", "Open its page" }, { "dismiss", "Only dismiss" } }),
 		}),
 		section("MOUSE WHEEL", "What scrolling on the pill does.", {
 			segmented("scroll", "scroll", { { "auto", "Automatic" }, { "volume", "Volume" }, { "cycle", "Next source" }, { "none", "Nothing" } }),
