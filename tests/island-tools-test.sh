@@ -70,7 +70,7 @@ D="$tmp/home/Downloads"; at 4000000
 touch -d @3999990 "$D/movie.mkv.part"; touch -d @3990000 "$D/old.crdownload"; touch -d @3999900 "$D/report.pdf"; touch -d @3000000 "$D/ancient.zip"
 run "$binary" downloads status --json | jq -e '(.data.active | map(.name)) == ["movie.mkv.part"] and (.data.recent | map(.name)) == ["report.pdf"]' >/dev/null || fail "downloads: $(run "$binary" downloads status --json | jq -c .data)"
 # ---- island settings ----
-run "$binary" appearance island --json | jq -e '.data.at_rest == "last" and .data.peek_seconds == 5 and (.data.sources | length) == 4 and (.data.settings | length) == 9 and (.data.ai_agents | length) == 0 and (.data.peeks | length) == 10 and .data.news_click == "open"' >/dev/null || fail 'island defaults'
+run "$binary" appearance island --json | jq -e '.data.at_rest == "weather" and .data.rest_weather == "full" and .data.peek_seconds == 5 and (.data.sources | length) == 4 and (.data.settings | length) == 10 and (.data.ai_agents | length) == 0 and (.data.peeks | length) == 10 and .data.news_click == "open"' >/dev/null || fail 'island defaults'
 run "$binary" appearance island set peek-seconds 9 >/dev/null; run "$binary" appearance island --json | jq -e '.data.peek_seconds == 9' >/dev/null || fail 'peek-seconds saved'
 run "$binary" appearance island set sources media,timer >/dev/null; run "$binary" appearance island --json | jq -e '.data.sources == ["media","timer"]' >/dev/null || fail 'sources saved in order'
 run "$binary" appearance island set peek-seconds 0 >/dev/null; run "$binary" appearance island --json | jq -e '.data.peek_seconds == 0' >/dev/null || fail 'peek-seconds 0 means until clicked'
@@ -78,6 +78,10 @@ run "$binary" appearance island set ai-agents claude-code >/dev/null; run "$bina
 run "$binary" appearance island set news-click dismiss >/dev/null; run "$binary" appearance island --json | jq -e '.data.news_click == "dismiss"' >/dev/null || fail 'news-click saved'
 [[ "$(code "$binary" appearance island set peek-seconds 99)" == 2 ]] || fail 'a number out of range exits 2'
 [[ "$(code "$binary" appearance island set at-rest nope)" == 2 ]] || fail 'an unknown choice exits 2'
+for v in weather clock last glyph hidden; do run "$binary" appearance island set at-rest $v --json | jq -e --arg v $v '.ok and .data.value == $v' >/dev/null || fail "at-rest $v"; done
+for v in icon temp icon-temp full; do run "$binary" appearance island set rest-weather $v --json | jq -e --arg v $v '.ok and .data.value == $v' >/dev/null || fail "rest-weather $v"; done
+[[ "$(code "$binary" appearance island set rest-weather words)" == 2 ]] || fail 'an unknown rest-weather exits 2'
+run "$binary" appearance island reset >/dev/null
 [[ "$(code "$binary" appearance island set nope 1)" == 2 ]] || fail 'an unknown key exits 2'
 [[ "$(code "$binary" appearance island set sources media,nope)" == 2 ]] || fail 'an unknown list entry exits 2'
 run "$binary" appearance island set click last --dry-run >/dev/null; run "$binary" appearance island --json | jq -e '.data.click == "card"' >/dev/null || fail 'dry run writes nothing'
