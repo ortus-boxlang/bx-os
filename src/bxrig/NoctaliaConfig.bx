@@ -103,7 +103,7 @@ class NoctaliaConfig {
 	// The one-line description of each layout (the wizard preview and `appearance bar layout status` show it), written from zones() so it cannot drift from the config.
 	function describe( layout ) {
 		if ( !validLayout( arguments.layout ) ) return "";
-		if ( compare( arguments.layout, "dense" ) == 0 ) return "Standard plus weather after the clock (caffeine is a switch in quick settings, not an icon)";
+		if ( compare( arguments.layout, "dense" ) == 0 ) return "Standard plus Noctalia's weather in the middle (caffeine is a switch in quick settings, not an icon)";
 		var z = zones( arguments.layout, { dock: true, battery: true } );
 		var w = widgetWords();
 		var parts = [];
@@ -122,13 +122,12 @@ class NoctaliaConfig {
 	//   battery     true on a laptop: the battery widget is written only then (on a desktop `device = auto` would show a gamepad)
 	//   percent     the battery shows its percentage
 	//   timeFormat  the clock text, Noctalia date format tokens (docs.noctalia.dev/noctalia/configuration/date-format-tokens)
-	//   clockWeather off | icon | temp | both: the weather of your place before the clock (bxrig time bar weather)
 	//   plateDir    folder of the bar plate images (assets/icons/plates, written by `assets install` and by the bar commands)
 	/**
 	 * Returns the default values used when rendering the Noctalia bar configuration.
 	 *
 	 * The system-wide BxRig binary is preferred; a per-user binary is only a fallback, and BXRIG_BIN overrides both locations.
-	 * The Boxy button uses a separate white antenna-bot SVG so the bar stays legible on a dark background.
+	 * The Boxy button uses the Boxy bar plate: a dark face with the BoxLang gradient rim, so it stays legible on light and dark bars.
 	 *
 	 * @param home The user's home directory used for absolute asset and executable paths.
 	 * @return A struct containing the default bar layout, dock, battery, clock, plate directory, Boxy icon and BxRig command.
@@ -138,7 +137,7 @@ class NoctaliaConfig {
 		var userBin = arguments.home & "/.local/bin/bxrig";
 		var configured = new bxrig.util.Env().get( "BXRIG_BIN", "" );
 		return { layout: "standard", size: defaultSize(), dock: true, dockAuto: false, dockPos: "bottom", battery: false, percent: true,
-			timeFormat: defaultTimeFormat(), clockWeather: "off", trayDrawer: true, trayPinned: [], plateDir: arguments.home & "/.local/share/bxrig/plates",
+			timeFormat: defaultTimeFormat(), trayDrawer: true, trayPinned: [], plateDir: arguments.home & "/.local/share/bxrig/plates",
 			boxyIcon: arguments.home & "/.local/share/bxrig/plates/bxrig-boxy.svg",
 			bxrigCommand: len( configured ) ? configured : ( fileExists( systemBin ) ? systemBin : ( fileExists( userBin ) ? userBin : systemBin ) ) };
 	}
@@ -172,19 +171,18 @@ class NoctaliaConfig {
 	 */
 	function zones( layout, opts = {} ) {
 		var o = barOptions( "", arguments.opts );
-		var start = [ "bxrig-menu" ];
+		// The clock sits right of the logo; the grid follows it when the dock is off.
+		var start = [ "bxrig-menu", "bxrig-clock" ];
 		if ( !o.dock ) start.append( "bxrig-apps" );
 		start.append( "bxrig-minimized" );
 		start.append( "workspaces" );
-		// The clock follows the workspaces; the active window name comes after it.
-		start.append( "bxrig-clock" );
-		var l = arguments.layout;
-		// Noctalia's own weather widget joins Dense, unless the clock already shows the weather (bxrig time bar weather): one is enough
-		if ( compare( l, "dense" ) == 0 && ( !structKeyExists( o, "clockWeather" ) || o.clockWeather == "off" ) ) start.append( "weather" );
 		start.append( "active_window" );
 		// The middle is one pill (the island) for things that come and go: a recording, what plays. It is empty when idle.
 		var center = [ "bxrig-island" ];
+		// Noctalia's own weather widget joins the middle in Dense; BxRig's clock shows only the time.
+		if ( compare( arguments.layout, "dense" ) == 0 ) center.append( "weather" );
 		var end = [];
+		var l = arguments.layout;
 		if ( compare( l, "minimal" ) == 0 ) {
 			end = [ "tray", "network", "volume" ];
 		} else {
@@ -298,13 +296,13 @@ class NoctaliaConfig {
 			'command = ' & tomlString( o.bxrigCommand ),
 			'',
 			'# The clock is one widget (a BxRig plugin): the time as text, a popover with local time, other zones and a Calendar button; right click opens',
-			'# the calendar. The text follows the format below (bxrig time format; Noctalia date format tokens).',
+			'# the calendar. The text follows the format below (bxrig time format; Noctalia date format tokens). Weather stays in the Clock panel',
+			"# and, in Dense, in Noctalia's own middle-of-the-bar weather widget.",
 			'[widget.bxrig-clock]',
 			'type = "bxrig/clock:bar"',
 			'',
 			'[plugin_settings."bxrig/clock"]',
 			'format = ' & tomlString( o.timeFormat ),
-			'weather = ' & tomlString( structKeyExists( o, "clockWeather" ) ? o.clockWeather : "off" ),
 			'command = ' & tomlString( o.bxrigCommand ),
 			'',
 			'# Your coding agents and their limits, and quick settings (switches and pickers; the theme switcher is its second page): BxRig plugins in',
