@@ -57,7 +57,7 @@ Settings that only touch your own config (a theme, the bar, the font) act at onc
 
 **Develop**: [`boxlang`](#bxrig-boxlang), [`editor`](#bxrig-editor), [`db`](#bxrig-db), [`containers`](#bxrig-containers), [`vm`](#bxrig-vm), [`android`](#bxrig-android), [`boxy`](#bxrig-boxy), [`ai`](#bxrig-ai), [`mcp`](#bxrig-mcp), [`skills`](#bxrig-skills)
 
-**Everyday tools**: [`screenshot`](#bxrig-screenshot), [`qr`](#bxrig-qr), [`share`](#bxrig-share), [`record`](#bxrig-record), [`media`](#bxrig-media), [`browser`](#bxrig-browser), [`files`](#bxrig-files), [`webcam`](#bxrig-webcam), [`clipboard`](#bxrig-clipboard), [`emoji`](#bxrig-emoji), [`forcequit`](#bxrig-forcequit), [`window`](#bxrig-window), [`overview`](#bxrig-overview), [`quicklook`](#bxrig-quicklook), [`dictation`](#bxrig-dictation), [`announce`](#bxrig-announce), [`timer`](#bxrig-timer), [`airplane`](#bxrig-airplane), [`usb`](#bxrig-usb), [`downloads`](#bxrig-downloads), [`strata`](#bxrig-strata), [`gpu`](#bxrig-gpu), [`input`](#bxrig-input), [`audio`](#bxrig-audio), [`bluetooth`](#bxrig-bluetooth), [`wifi`](#bxrig-wifi), [`airplay`](#bxrig-airplay)
+**Everyday tools**: [`screenshot`](#bxrig-screenshot), [`qr`](#bxrig-qr), [`share`](#bxrig-share), [`record`](#bxrig-record), [`media`](#bxrig-media), [`browser`](#bxrig-browser), [`files`](#bxrig-files), [`webcam`](#bxrig-webcam), [`clipboard`](#bxrig-clipboard), [`emoji`](#bxrig-emoji), [`forcequit`](#bxrig-forcequit), [`window`](#bxrig-window), [`overview`](#bxrig-overview), [`quicklook`](#bxrig-quicklook), [`dictation`](#bxrig-dictation), [`announce`](#bxrig-announce), [`events`](#bxrig-events), [`timer`](#bxrig-timer), [`airplane`](#bxrig-airplane), [`usb`](#bxrig-usb), [`downloads`](#bxrig-downloads), [`strata`](#bxrig-strata), [`gpu`](#bxrig-gpu), [`input`](#bxrig-input), [`audio`](#bxrig-audio), [`bluetooth`](#bxrig-bluetooth), [`wifi`](#bxrig-wifi), [`airplay`](#bxrig-airplay)
 
 ## Start here
 
@@ -2175,6 +2175,31 @@ bxrig announce send "Backup done" --kind=custom --seconds=8
 bxrig announce pull --since=12 --json
 bxrig announce kinds
 ```
+
+### `bxrig events` {#bxrig-events}
+
+The event bus of the running system: what the OS reports, kept in memory and handed to your hooks.
+
+```text
+bxrig events [status] [--json]
+bxrig events tail [--kind=K] [--since=ID] [--count=N] [--wait=SECONDS] [--json]
+bxrig events last KIND [--json]
+bxrig events emit KIND [TEXT] [--data=JSON] [--json]
+bxrig events hook add KIND COMMAND [--yes] [--dry-run] | hook list | hook remove ID [--json]
+bxrig events source list | enable NAME | disable NAME | reload [--json]
+```
+
+Changes the system: needs `--yes`. Without it you get the plan (exit 2); `--dry-run` shows it and exits 0.
+
+```bash
+bxrig events
+bxrig events tail --kind=usb.*
+bxrig events last window.open --json
+bxrig events hook add usb.added 'notify-send Drive' --yes
+bxrig events source disable dbus
+```
+
+> The bus runs inside the BoxLang scheduler service (bxrig scheduler install --yes), so there is no extra service. It listens to Hyprland (window, workspace, monitor), udev (usb, disk, power, battery, display), files (new files in Downloads, Pictures, Videos) and D-Bus (sleep, wake, network), and every announcement. Events are kept in memory only: the newest of each kind and the last 200. A hook runs COMMAND as you with the event JSON on stdin and in $BXRIG_EVENT; adding one is a plan until --yes. The socket is $XDG_RUNTIME_DIR/bxrig/events.sock (mode 0600).
 
 ### `bxrig timer` {#bxrig-timer}
 
