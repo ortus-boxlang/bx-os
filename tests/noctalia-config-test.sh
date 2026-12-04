@@ -26,7 +26,7 @@ assert c['widget']['bxrig-minimized']['type'] == 'bxrig/minimized:bar' and c['pl
 assert c['widget']['bxrig-menu']['custom_image'].endswith('/plates/bxrig-menu.svg')
 assert m['capsule'] is False and 'capsule_border' not in m
 assert m['background_opacity'] == 1.0 and c['shell']['panel']['transparency_mode'] == 'solid'
-assert c['dock']['enabled'] is True and c['dock']['launcher_position'] == 'none' and c['dock']['pinned'] == ['bxrig-apps']
+assert c['dock']['enabled'] is True and c['dock']['auto_hide'] is True and c['dock']['reserve_space'] is False and c['dock']['show_dots'] is True and c['dock']['auto_hide_reveal_delay_ms'] == 50 and c['dock']['launcher_position'] == 'none' and c['dock']['pinned'] == ['bxrig-apps']
 assert c['shell']['setup_wizard_enabled'] is False and c['shell']['launcher']['app_grid'] is True
 assert 'bxrig-agents' in m['end'] and 'bxrig-quick' in m['end'] and 'caffeine' not in m['end']
 assert 'bxrig-boxy' in m['end'] and m['end'].index('bxrig-boxy') + 1 == m['end'].index('bxrig-agents') and c['widget']['bxrig-boxy']['type'] == 'custom_button' and c['widget']['bxrig-boxy']['actions']['left'] == 'panel-toggle bxrig/launcher:boxy boxy'

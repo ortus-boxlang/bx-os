@@ -94,7 +94,7 @@ class NoctaliaConfig {
 	 * @return A struct keyed by widget ID with each widget's human-readable name.
 	 */
 	function widgetWords() {
-		return { "bxrig-menu": "logo", workspaces: "workspaces", active_window: "active window", "bxrig-apps": "apps grid", "bxrig-clock": "clock", weather: "weather", "bxrig-media": "media", "bxrig-island": "island (recording, media)",
+		return { "bxrig-menu": "logo", workspaces: "workspaces", active_window: "active window", "bxrig-clock": "clock", weather: "weather", "bxrig-media": "media", "bxrig-island": "island (recording, media)",
 			"bxrig-minimized": "minimized windows", "bxrig-boxy": "Boxy", "bxrig-agents": "agents", screenshot: "capture", "bxrig-system": "system", "bxrig-dev": "developer", "bxrig-vpn": "VPN", "bxrig-capture": "recording", tray: "tray", clipboard: "clipboard",
 			network: "network", bluetooth: "bluetooth", keyboard_layout: "keyboard layout", volume: "volume", "bxrig-display": "display", battery: "battery", notifications: "notifications",
 			"bxrig-quick": "quick settings", "bxrig-control": "control center" };
@@ -116,8 +116,8 @@ class NoctaliaConfig {
 
 	// The defaults of every bar option (opts overrides any of them):
 	//   layout      minimal | standard | dense
-	//   dock        true: the dock is on and the Launchpad grid button lives in it; false: the grid button is the widget right after the logo
-	//   dockAuto    true: the dock hides itself when the pointer leaves
+	//   dock        true: the dock is on; false: it autohides. The Apps button lives only in the dock, never in the bar
+	//   dockAuto    true: the dock hides when the pointer leaves and reveals on hover (the default)
 	//   dockPos     top | bottom | left | right
 	//   battery     true on a laptop: the battery widget is written only then (on a desktop `device = auto` would show a gamepad)
 	//   percent     the battery shows its percentage
@@ -136,7 +136,7 @@ class NoctaliaConfig {
 		var systemBin = "/usr/local/bin/bxrig";
 		var userBin = arguments.home & "/.local/bin/bxrig";
 		var configured = new bxrig.util.Env().get( "BXRIG_BIN", "" );
-		return { layout: "standard", size: defaultSize(), dock: true, dockAuto: false, dockPos: "bottom", battery: false, percent: true,
+		return { layout: "standard", size: defaultSize(), dock: true, dockAuto: true, dockPos: "bottom", battery: false, percent: true,
 			timeFormat: defaultTimeFormat(), trayDrawer: true, trayPinned: [], plateDir: arguments.home & "/.local/share/bxrig/plates",
 			boxyIcon: arguments.home & "/.local/share/bxrig/plates/bxrig-boxy.svg",
 			bxrigCommand: len( configured ) ? configured : ( fileExists( systemBin ) ? systemBin : ( fileExists( userBin ) ? userBin : systemBin ) ) };
@@ -171,9 +171,8 @@ class NoctaliaConfig {
 	 */
 	function zones( layout, opts = {} ) {
 		var o = barOptions( "", arguments.opts );
-		// The clock sits right of the logo; the grid follows it when the dock is off.
+		// The clock sits right of the logo; the Apps button is only in the dock, never in the bar.
 		var start = [ "bxrig-menu", "bxrig-clock" ];
-		if ( !o.dock ) start.append( "bxrig-apps" );
 		start.append( "bxrig-minimized" );
 		start.append( "workspaces" );
 		start.append( "active_window" );
@@ -427,28 +426,18 @@ class NoctaliaConfig {
 			out.append( 'right = "panel-toggle control-center power"' );
 			out.append( '' );
 		}
-		if ( o.dock ) {
-			out.append( '# The dock is on. Its first icon is the Apps entry (bxrig-apps.desktop, pinned): it opens the BxRig app grid. The built-in launcher button is off.' );
-			out.append( '[dock]' );
-			out.append( 'enabled = true' );
-			out.append( 'position = ' & tomlString( o.dockPos ) );
-			out.append( 'auto_hide = ' & ( o.dockAuto ? "true" : "false" ) );
-			out.append( 'launcher_position = "none"' );
-			out.append( 'pinned = [ "bxrig-apps" ]' );
-		} else {
-			out.append( '# The dock is off: the Apps grid button sits right after the logo and opens the BxRig app grid.' );
-			out.append( '[widget.bxrig-apps]' );
-			out.append( 'type = "custom_button"' );
-			out.append( 'custom_image = ' & tomlString( plateDir & "/bxrig-grid.svg" ) );
-			out.append( 'custom_image_colorize = false' );
-			out.append( 'tooltip = "Apps"' );
-			out.append( '' );
-			out.append( '[widget.bxrig-apps.actions]' );
-			out.append( 'left = "panel-toggle bxrig/launcher:apps"' );
-			out.append( '' );
-			out.append( '[dock]' );
-			out.append( 'enabled = false' );
-		}
+		// Hiding the dock never disables it: hover reveals it again. Dots mark running apps while it is hidden.
+		out.append( '# The dock is always enabled. "Off" means autohide: no reserved space, dots for running apps, revealed after 50 ms of hover.' );
+		out.append( '# The Apps button lives only in the dock (the teal bxrig-grid icon); the bar never carries a second one.' );
+		out.append( '[dock]' );
+		out.append( 'enabled = true' );
+		out.append( 'position = ' & tomlString( o.dockPos ) );
+		out.append( 'auto_hide = ' & ( ( !o.dock || o.dockAuto ) ? "true" : "false" ) );
+		out.append( 'auto_hide_reveal_delay_ms = 50' );
+		out.append( 'reserve_space = false' );
+		out.append( 'show_dots = true' );
+		out.append( 'launcher_position = "none"' );
+		out.append( 'pinned = [ "bxrig-apps" ]' );
 		out.append( '' );
 		out.append( '# The launcher opens as a grid (Launchpad). The Terminal-style grid is only remembered (bxrig appearance appgrid) until something draws it.' );
 		out.append( '[shell]' );

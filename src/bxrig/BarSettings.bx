@@ -92,7 +92,15 @@ class BarSettings {
 		return structKeyExists( st.bar, "time_format" ) && len( st.bar.time_format ) ? st.bar.time_format : variables.nc.defaultTimeFormat();
 	}
 
-	// The options NoctaliaConfig renders from: the saved state, the laptop battery detection and where the plate images are.
+	/**
+	 * Collects the saved bar settings NoctaliaConfig renders, plus battery detection and the plate directory.
+	 *
+	 * The dock is autohide unless its mode is explicitly "always"; hiding it never disables it.
+	 *
+	 * @param s The appearance state already read, or "" to read the file.
+	 *
+	 * @return A struct of options for NoctaliaConfig.barOptions().
+	 */
 	function options( s = "" ) {
 		var st = isStruct( arguments.s ) ? arguments.s : readState();
 		var assets = new bxrig.Assets( variables.cli );
@@ -100,7 +108,7 @@ class BarSettings {
 			layout: layout( st ),
 			size: size( st ),
 			dock: dockOn( st ),
-			dockAuto: structKeyExists( st.dock, "mode" ) && compare( st.dock.mode, "autohide" ) == 0,
+			dockAuto: !( structKeyExists( st.dock, "mode" ) && compare( st.dock.mode, "always" ) == 0 ),
 			dockPos: structKeyExists( st.dock, "position" ) && arrayFind( [ "top", "bottom", "left", "right" ], st.dock.position ) ? st.dock.position : "bottom",
 			battery: new bxrig.util.Battery().present(),
 			percent: percent( st ),
@@ -171,6 +179,16 @@ class BarSettings {
 	function scoped( name ) { return variables.cli.scoped( arguments.name ); }
 
 	// ---- appearance bar layout ----
+	/**
+	 * Shows or sets the bar layout and prints the widgets in its three zones.
+	 *
+	 * @param args The words after `layout`: minimal, standard, dense or status.
+	 * @param dry True to show what would change without writing.
+	 * @param yes True to replace a config.toml that has changes of the user's own.
+	 * @param asJson True to print the JSON envelope.
+	 *
+	 * @return The exit code: 0 done, 2 usage or a plan that needs --yes, 6 a failed write, 8 the file is a link or special.
+	 */
 	function layoutCmd( args, dry, yes, asJson ) {
 		var out = scoped( "appearance bar layout" );
 		var v = arguments.args.len() == 1 ? arguments.args[ 1 ] : "";
@@ -179,7 +197,7 @@ class BarSettings {
 			var o = options( s );
 			var z = variables.nc.zones( o.layout, o );
 			var lines = [ "Bar layout: " & o.layout & "   " & variables.nc.describe( o.layout ), "  start:  " & z.start.toList( ", " ), "  center: " & z.center.toList( ", " ), "  end:    " & z.end.toList( ", " ),
-				"  dock: " & ( o.dock ? "on (the grid button is the dock's first button)" : "off (the grid button follows the logo)" ) & ", battery: " & ( o.battery ? "laptop" : "none found (the widget is left out)" ) ];
+				"  dock: " & ( o.dock ? "on" : "off (autohide: hover to reveal)" ) & ", battery: " & ( o.battery ? "laptop" : "none found (the widget is left out)" ) ];
 			return out.say( "ok", { layout: o.layout, layouts: variables.nc.layouts(), description: variables.nc.describe( o.layout ), zones: z, dock: o.dock, battery: o.battery }, arguments.asJson, lines );
 		}
 		if ( !variables.nc.validLayout( v ) ) return out.fail( "usage", "usage: bxrig appearance bar layout minimal|standard|dense|status", arguments.asJson );
@@ -217,25 +235,43 @@ class BarSettings {
 	}
 
 	// ---- appearance dock on|off|toggle|status ----
+	/**
+	 * Shows or hides the dock without disabling it: "off" means autohide, revealed by hovering the edge.
+	 *
+	 * The choice is saved in appearance.json, config.toml is rendered again, and Noctalia's own settings layer is updated too.
+	 *
+	 * @param args The words after `dock`: on, off, toggle or status.
+	 * @param dry True to show what would change without writing.
+	 * @param yes True to replace a config.toml that has changes of the user's own.
+	 * @param asJson True to print the JSON envelope.
+	 *
+	 * @return The exit code: 0 done, 2 usage or a plan that needs --yes, 6 a failed write, 8 the file is a link or special.
+	 */
 	function dockCmd( args, dry, yes, asJson ) {
 		var out = scoped( "appearance dock" );
 		var v = arguments.args.len() == 1 ? arguments.args[ 1 ] : "";
 		var s = readState();
 		if ( v == "status" ) {
 			var on = dockOn( s );
-			var mode = structKeyExists( s.dock, "mode" ) ? s.dock.mode : "always";
+			var mode = structKeyExists( s.dock, "mode" ) ? s.dock.mode : "autohide";
 			return out.say( "ok", { dock: on ? "on" : "off", mode: mode, position: options( s ).dockPos }, arguments.asJson, [ "Dock: " & ( on ? "on" : "off" ) & " (mode " & mode & ", position " & options( s ).dockPos & ")" ] );
 		}
 		if ( !arrayFind( [ "on", "off", "toggle" ], v ) ) return out.fail( "usage", "usage: bxrig appearance dock on|off|toggle|status", arguments.asJson );
 		var want = v == "toggle" ? !dockOn( s ) : v == "on";
-		// the dock mode is shared with `dock mode always|autohide|off`: on keeps autohide when it was set, else always
-		if ( want ) s.dock.mode = structKeyExists( s.dock, "mode" ) && compare( s.dock.mode, "autohide" ) == 0 ? "autohide" : "always";
+		// the dock mode is shared with `dock mode always|autohide|off`: on shows it, off/autohide hides it until hover
+		if ( want ) s.dock.mode = "always";
 		else s.dock.mode = "off";
 		if ( !arguments.dry ) { if ( writeState( s ) != 0 ) return out.fail( "failed", "could not save " & stateFile(), arguments.asJson ); }
-		var notes = [ want ? "the Launchpad grid button is now the first button of the dock" : "the Launchpad grid button is back in the bar, right after the logo" ];
+		var notes = [ want ? "the dock shows its Apps button again" : "the dock autohides: hover the edge to reveal it" ];
 		var res = finish( out, "dock", want ? "on" : "off", s, arguments.dry, arguments.yes, arguments.asJson, notes );
 		// keep Noctalia's own layer (settings.toml, what `appearance dock mode` writes) in step, or it would win over config.toml
-		if ( res == 0 && !arguments.dry && variables.proc.has( "noctalia" ) ) variables.proc.exec( [ "noctalia", "msg", "config-set", "dock.enabled", want ? "true" : "false" ], 30 );
+		if ( res == 0 && !arguments.dry && variables.proc.has( "noctalia" ) ) {
+			variables.proc.exec( [ "noctalia", "msg", "config-set", "dock.enabled", "true" ], 30 );
+			variables.proc.exec( [ "noctalia", "msg", "config-set", "dock.auto_hide", ( !want || compare( s.dock.mode, "autohide" ) == 0 ) ? "true" : "false" ], 30 );
+			variables.proc.exec( [ "noctalia", "msg", "config-set", "dock.reserve_space", "false" ], 30 );
+			variables.proc.exec( [ "noctalia", "msg", "config-set", "dock.show_dots", "true" ], 30 );
+			variables.proc.exec( [ "noctalia", "msg", "config-set", "dock.auto_hide_reveal_delay_ms", "50" ], 30 );
+		}
 		return res;
 	}
 

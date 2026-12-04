@@ -200,6 +200,18 @@ class Appearance {
 		return variables.out.fail( "usage", new bxrig.CommandSpec().usage( "appearance" ), arguments.asJson );
 	}
 
+	/**
+	 * Handles `appearance dock`: the saved on/off/toggle, the runtime show/hide, the mode and the position.
+	 *
+	 * A hidden dock is autohide, not disabled: hover reveals it, no space is reserved and dots mark running apps.
+	 *
+	 * @param args The words after `dock`.
+	 * @param dry True to print the commands without running them.
+	 * @param asJson True to print the JSON envelope.
+	 * @param yes True to replace a config.toml with changes of the user's own (used by the saved on/off path).
+	 *
+	 * @return The command's exit code.
+	 */
 	function dockCmd( args, dry, asJson, yes = false ) {
 		var v = arguments.args.len() ? arguments.args[ 1 ] : "";
 		if ( arrayFind( [ "on", "off", "toggle", "status" ], v ) ) return new bxrig.BarSettings( variables.cli ).dockCmd( arguments.args, arguments.dry, arguments.yes, arguments.asJson );
@@ -211,7 +223,7 @@ class Appearance {
 		if ( v == "mode" && arguments.args.len() == 2 && arrayFind( [ "autohide", "always", "off" ], arguments.args[ 2 ] ) ) {
 			var m = arguments.args[ 2 ];
 			s.dock.mode = m;
-			var sets = m == "off" ? [ [ "dock.enabled", "false" ] ] : [ [ "dock.enabled", "true" ], [ "dock.auto_hide", m == "autohide" ? "true" : "false" ] ];
+			var sets = [ [ "dock.enabled", "true" ], [ "dock.auto_hide", m == "always" ? "false" : "true" ], [ "dock.reserve_space", "false" ], [ "dock.show_dots", "true" ], [ "dock.auto_hide_reveal_delay_ms", "50" ] ];
 			var a = pushSet( sets, arguments.dry );
 			if ( !arguments.dry ) writeState( s );
 			return result( "dock mode", m, { noctalia: a }, [], arguments.asJson, arguments.dry );
@@ -488,7 +500,16 @@ class Appearance {
 		return variables.out.say( "ok", s, arguments.asJson, lines );
 	}
 
-	// `apply`: pushes everything remembered in appearance.json to Noctalia and Hyprland again (after a fresh Noctalia state, or a first login).
+	/**
+	 * Pushes everything remembered in appearance.json to Noctalia and Hyprland again (after a fresh state or a first login).
+	 *
+	 * A remembered "off" dock is reapplied as autohide, never as a disabled dock.
+	 *
+	 * @param dry True to print the commands without running them.
+	 * @param asJson True to print the JSON envelope.
+	 *
+	 * @return The command's exit code.
+	 */
 	function applyAll( dry, asJson ) {
 		var s = readState();
 		var sets = [];
@@ -496,7 +517,7 @@ class Appearance {
 		if ( structKeyExists( s.bar, "style" ) && structKeyExists( styles(), s.bar.style ) ) { sets.append( [ "bar." & bar() & ".background_opacity", styles()[ s.bar.style ].opacity ] ); sets.append( [ "bar." & bar() & ".compositor_blur", styles()[ s.bar.style ].blur ] ); }
 		if ( structKeyExists( s.bar, "clock" ) ) for ( var c in clocks() ) if ( c.id == s.bar.clock ) sets.append( [ "widget.clock.format", q( c.format ) ] );
 		if ( structKeyExists( s.bar, "battery_percent" ) ) { if ( s.bar.battery_percent == "on" ) { sets.append( [ "widget.battery.show_label", "true" ] ); sets.append( [ "widget.battery.label_content", q( "percent" ) ] ); } else sets.append( [ "widget.battery.show_label", "false" ] ); }
-		if ( structKeyExists( s.dock, "mode" ) ) { if ( s.dock.mode == "off" ) sets.append( [ "dock.enabled", "false" ] ); else { sets.append( [ "dock.enabled", "true" ] ); sets.append( [ "dock.auto_hide", s.dock.mode == "autohide" ? "true" : "false" ] ); } }
+		if ( structKeyExists( s.dock, "mode" ) ) { sets.append( [ "dock.enabled", "true" ] ); sets.append( [ "dock.auto_hide", s.dock.mode == "always" ? "false" : "true" ] ); sets.append( [ "dock.reserve_space", "false" ] ); sets.append( [ "dock.show_dots", "true" ] ); sets.append( [ "dock.auto_hide_reveal_delay_ms", "50" ] ); }
 		if ( structKeyExists( s.dock, "position" ) ) sets.append( [ "dock.position", q( s.dock.position ) ] );
 		if ( len( s.ui_font ?: "" ) ) sets.append( [ "shell.font_family", q( s.ui_font ) ] );
 		else if ( len( s.font ) ) sets.append( [ "shell.font_family", q( s.font ) ] );

@@ -60,9 +60,9 @@ run "$binary" appearance bar toggle >/dev/null; has 'noctalia msg bar-toggle' ||
 run "$binary" appearance bar clock iso --dry-run --json | jq -e '.dry_run and (.data.applied.noctalia | test("config-set widget.clock.format"))' >/dev/null || fail 'dry run'
 
 # ---- the dock ----
-: > "$LOG"; run "$binary" appearance dock mode autohide >/dev/null; has 'config-set dock.enabled true' && has 'config-set dock.auto_hide true' || fail 'dock autohide'
+: > "$LOG"; run "$binary" appearance dock mode autohide >/dev/null; has 'config-set dock.enabled true' && has 'config-set dock.auto_hide true' && has 'config-set dock.show_dots true' && has 'config-set dock.reserve_space false' && has 'config-set dock.auto_hide_reveal_delay_ms 50' || fail 'dock autohide'
 run "$binary" appearance dock mode always >/dev/null; has 'config-set dock.auto_hide false' || fail 'dock always'
-run "$binary" appearance dock mode off >/dev/null; has 'config-set dock.enabled false' || fail 'dock off'
+run "$binary" appearance dock mode off >/dev/null; has 'config-set dock.enabled true' && has 'config-set dock.auto_hide true' || fail 'dock off is autohide, not disabled'
 run "$binary" appearance dock position left >/dev/null; has "config-set dock.position 'left'" || fail 'dock position'
 run "$binary" appearance dock show >/dev/null; has 'noctalia msg dock-show' || fail 'dock show'
 
@@ -189,13 +189,13 @@ echo '# mine' >> "$cfgtoml"
 nopower "$binary" appearance bar layout dense --yes >/dev/null || fail 'layout dense --yes'
 [[ "$(tomlget theme.mode)" == light ]] || fail 'the theme mode was lost'
 ls "$tmp/state/bxrig/backups/noctalia/"*.bak >/dev/null 2>&1 || fail 'a backup of config.toml was kept'
-# dock on|off|toggle|status: the grid button moves between the dock and the bar
+# dock on|off|toggle|status: off autohides the dock; its Apps button stays in the dock
 nopower "$binary" appearance dock status --json | jq -e '.data.dock == "on"' >/dev/null || fail 'dock status'
 : > "$LOG"; nopower "$binary" appearance dock off --yes --json | jq -e '.ok and .data.value == "off"' >/dev/null || fail 'dock off'
-[[ "$(tomlget dock.enabled)" == False && "$(tomlget bar.main.start)" == "bxrig-menu bxrig-clock bxrig-apps bxrig-minimized workspaces active_window" ]] || fail "dock off: $(grep -n "^start\|^dock\|^enabled = false" "$cfgtoml" | head -4)"
-has 'config-set dock.enabled false' || fail 'dock off keeps the Noctalia layer in step'
+[[ "$(tomlget dock.enabled)" == True && "$(tomlget dock.auto_hide)" == True && "$(tomlget dock.reserve_space)" == False && "$(tomlget dock.show_dots)" == True && "$(tomlget bar.main.start)" == "bxrig-menu bxrig-clock bxrig-minimized workspaces active_window" ]] || fail "dock off is autohide: $(grep -n "^start\|^dock\|^enabled\|^auto_hide" "$cfgtoml" | head -8)"
+has 'config-set dock.enabled true' && has 'config-set dock.auto_hide true' || fail 'dock off keeps the Noctalia layer in step'
 nopower "$binary" appearance dock toggle --yes >/dev/null; [[ "$(tomlget dock.enabled)" == True && "$(tomlget bar.main.start)" == "bxrig-menu bxrig-clock bxrig-minimized workspaces active_window" ]] || fail 'dock toggle turns it back on'
-nopower "$binary" appearance dock mode autohide >/dev/null; nopower "$binary" appearance dock on --yes >/dev/null; [[ "$(tomlget dock.auto_hide)" == True ]] || fail 'dock on keeps autohide'
+nopower "$binary" appearance dock mode autohide >/dev/null; nopower "$binary" appearance dock on --yes >/dev/null; [[ "$(tomlget dock.auto_hide)" == False ]] || fail 'dock on shows it instead of autohiding'
 [[ "$(code "$binary" appearance dock sideways)" == 2 ]] || fail 'bad dock word'
 # app grid
 nopower "$binary" appearance appgrid status --json | jq -e '.data.appgrid == "launchpad"' >/dev/null || fail 'appgrid status'

@@ -81,7 +81,7 @@ The shortcuts below are the Traditional style unless noted. Every key is a row o
 | Do Not Disturb | `bxrig notify dnd toggle`, `notify snooze 30m` | `Super+Ctrl+Alt+Comma` |
 | Time, battery, weather | `bxrig notify time\|battery\|weather` | `Super+Ctrl+Alt+T` / `B` / `W` |
 | Night shift | `bxrig nightshift on\|off\|toggle` | menu only |
-| Hide or show the bar, the dock | `bxrig appearance bar toggle`, `appearance dock toggle` | `Super+Ctrl+Alt+F`, `Super+Alt+D` |
+| Hide or show the bar; autohide or show the dock | `bxrig appearance bar toggle`, `appearance dock toggle` | `Super+Ctrl+Alt+F`, `Super+Alt+D` |
 | Emoji | `bxrig emoji` | `Super+Ctrl+E` |
 | Media player (mini, volume, mute) | `bxrig media`; the panel is `noctalia msg panel-toggle bxrig/media:mini` | `Super+Ctrl+M` |
 | VPN panel (Tailscale, NordVPN, Mullvad, profiles) | `bxrig vpn`; the panel is `noctalia msg panel-toggle bxrig/vpn:panel` | the shield on the bar |

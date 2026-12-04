@@ -61,7 +61,7 @@ flowchart LR
 ## Change the dock, windows and layout
 
 ```bash
-bxrig appearance dock mode autohide       # always, autohide, off
+bxrig appearance dock mode autohide       # always, autohide (default), off = autohide; no Apps button in the bar
 bxrig appearance windows gaps off         # no gaps and no borders
 bxrig appearance windows corners sharp    # theme, rounded, sharp
 bxrig appearance windows opacity glassy   # opaque, glassy
@@ -144,11 +144,11 @@ bxrig appearance bar style glassy         # opaque, glassy, clear
 bxrig appearance bar clock iso            # ten clock formats (time-24h, sunday-12h, date-24h, iso ...)
 bxrig appearance bar battery on           # the percentage next to the battery
 bxrig appearance bar layout minimal       # minimal, standard (the default), dense, status
-bxrig appearance dock off                 # on, off, toggle, status: the grid button moves between the dock and the bar
+bxrig appearance dock off                 # on, off, toggle, status: off autohides the dock (the Apps button stays in it)
 bxrig appearance appgrid launchpad        # launchpad, terminal, status
 bxrig appearance battery-percent on       # laptops only
 bxrig time format "%a %-I:%M %p"          # the bar clock's text; default "%b %-d - %H:%M" reads Nov 5 - 04:00
-bxrig appearance dock mode autohide       # always, autohide, off
+bxrig appearance dock mode autohide       # always, autohide (default), off = autohide; no Apps button in the bar
 bxrig appearance windows gaps off         # no gaps and no borders
 bxrig appearance windows corners sharp    # theme, rounded, sharp
 bxrig appearance windows opacity glassy   # opaque, glassy
@@ -169,7 +169,7 @@ bxrig appearance icons papirus --yes      # the icon set: bxrig (default), papir
 
 - **Logo** opens the BxRig menu (`bxrig menu`). **Clock** is one widget: the time as text, a popover with your local time, the other zones you follow (`bxrig time world`) and a Calendar button; right click opens the Noctalia calendar.
 - **Developer** (a code glyph, Standard and Dense) shows how many databases, containers and VMs are running. Its popover has three tabs: Databases (`bxrig db`), Containers (`bxrig containers`, over Podman or the engine `db engine` chose) and VMs (`bxrig vm`). Each row has a state dot, the host ports, start and stop (stop asks for a second click), a copy button for the connection string or address, and a logs button that opens `bxrig containers logs NAME` in a terminal; the footer opens the Machines page of `bxrig tui`. It refreshes every 15 seconds while open and every 2 minutes for the number.
-- **Dock** is on by default. The Launchpad grid is its first button, so the grid is not in the bar; with `dock off` the grid button returns to the bar, right after the logo.
+- **Dock** is on by default and autohides: hover the edge to reveal it after 50 ms, it reserves no space, and dots show which apps are running. Its first button is the Apps grid with the teal `bxrig-grid` icon. The top bar never carries an Apps button, whether the dock is on or off.
 - **Quick settings** (`bxrig/quick`, the sliders icon) is a grid of round tiles you choose, order and extend with your own commands (`bxrig quick`): Dark, Do not disturb, Night light, Touchpad, Touch screen, Window gaps, Dock, Screensaver, Zoom, Reduce motion and Share Wi-Fi by default, plus the top bar layout and app grid pickers, and Themes, Wallpaper and Control (the BxRig Control Center) at the bottom. Battery percentage is in the Power panel. A tile is filled while it is on. See [Quick settings](../desktop/quick-settings.md). The bar clock format is at the bottom of the Clock panel.
 - **Battery and power are one panel.** The battery is Noctalia's built-in widget (laptops only). A left click opens the BxRig **Power** panel (`bxrig/power`, a panel without a bar widget of its own); a right click opens the control center Power tab. The panel shows the charge, state, time remaining, watts, health and cycles, the power profile (Saver, Balanced, Performance), what closing the lid does on battery and on AC, Suspend and Hibernate (each asks first; Hibernate is greyed out with the reason until swap and resume are ready), and a charge limit slider when the battery supports it. It refreshes every 15 seconds while open. The lid and charge limit changes need sudo, so the panel runs them in a terminal window where the password is asked. The separate power profile widget is not on the bar.
 - **System** (`bxrig/system`, a monitor glyph) shows the number of waiting updates beside it, hidden when there are none. Its popover has two tabs. **Updates** lists the repository and AUR packages (`bxrig system updates`), warns when a restart is needed (a kernel, systemd or glibc update, or a kernel that was already replaced), and **Update all** opens a terminal that runs `bxrig system update --yes`, so you see the snapshot that comes first and the progress. **Backups** shows a row for config snapshots, system snapshots and your files with the last run, the next run, the size and a health mark (`bxrig backup status`); **Back up now** and **Open Time Machine** run in a terminal too. The count is read every 10 minutes in the background and every minute while the popover is open.
