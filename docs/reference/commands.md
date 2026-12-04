@@ -832,6 +832,7 @@ bxrig appearance dock mode always|autohide|off
 bxrig appearance dock position bottom|left|right
 bxrig appearance appgrid launchpad|terminal|status [--yes]
 bxrig appearance battery-percent on|off|status [--yes]
+bxrig appearance tray [status|list] | pin NAME... | unpin NAME... | drawer on|off | reset [--yes]
 bxrig appearance windows gaps on|off
 bxrig appearance windows corners theme|rounded|sharp
 bxrig appearance windows opacity opaque|glassy
