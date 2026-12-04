@@ -30,7 +30,7 @@ ai launch --dry-run --json | jq -e '.data.terminal == "ghostty" and (.data.comma
 [[ ! -s "$LOG" ]] || fail 'dry-run started the terminal'
 ai launch | grep -q 'Opened Claude Code in ghostty' || fail 'launch'
 for _ in 1 2 3 4 5 6 7 8 9 10; do [[ -s "$LOG" ]] && break; sleep 0.3; done
-grep -q '^ghostty -e bxrig secrets run ANTHROPIC_API_KEY -- claude$' "$LOG" || fail "terminal was started with: $(cat "$LOG")"
+grep -q '^ghostty -e bxrig secrets run ANTHROPIC_API_KEY -- /.*/claude$' "$LOG" || fail "terminal was started with: $(cat "$LOG")"
 printf 'kitty.desktop\n' > "$tmp/cfg/xdg-terminals.list"
 ai launch --dry-run --json | jq -e '.data.terminal == "kitty" and .data.command[0] == "kitty" and .data.command[1] == "bxrig"' >/dev/null || fail 'kitty takes the command directly'
 rm "$tmp/cfg/xdg-terminals.list"; rm "$tmp/bin/kitty"
