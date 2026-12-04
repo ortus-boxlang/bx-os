@@ -1,0 +1,651 @@
+/**
+ * The BxRig event bus: the part of the BoxLang scheduler service that listens to the system.
+ *
+ * It runs inside `bxrig-scheduler.service` (the runner `bxrig scheduler` writes starts it) and does four things:
+ *   1. keeps events in an in-memory CacheBox cache (a ConcurrentStore, no expiry and no idle timeouts; the newest event of each kind plus a ring of the
+ *      newest 200); nothing is written to disk, it is the state of the running system;
+ *   2. listens on a Unix socket (events.sock in $XDG_RUNTIME_DIR/bxrig, mode 0600). A client sends one JSON line and reads the answer:
+ *        {"op":"emit","event":{kind,text,source,data}}   adds an event, answers {ok,id}
+ *        {"op":"last","kind":K}                          the newest event of a kind
+ *        {"op":"since","id":N,"kind":K}                  the events after id N (kind optional, may end in .*)
+ *        {"op":"tail","since":N,"kind":K}                keeps the connection open and writes each new event as one JSON line
+ *        {"op":"status"}  {"op":"reload"}                the state of the sources and hooks; re-read events.json and hooks.json
+ *   3. watches the system, one thread per source, each restarting itself after a failure: hyprland (window, workspace and monitor events from the
+ *      compositor socket), udev (USB, disks, power, displays), files (new files in the watched folders) and dbus (sleep, wake, network);
+ *   4. runs the hooks (hooks.json): when an event matches a hook's kind the command runs with the event as JSON on stdin and in BXRIG_EVENT.
+ * Works with: bxrig.Scheduler (writes and starts it), bxrig.Events (the `bxrig events` command), bxrig.Announce (sends its events here too).
+ */
+class {
+
+	/**
+	 * Creates the bus (nothing runs until start()).
+	 *
+	 * @param paths A struct: socket, config (the BxRig config folder), home, runtime (the XDG runtime folder), and optionally hyprland (a socket path, for tests), udev, dbus (program names) and watch (folders).
+	 *
+	 * @return The bus.
+	 */
+	function init( paths ) {
+		variables.paths = arguments.paths;
+		variables.ring = 200;
+		variables.seq = createObject( "java", "java.util.concurrent.atomic.AtomicLong" ).init( 0 );
+		variables.subs = createObject( "java", "java.util.concurrent.CopyOnWriteArrayList" ).init();
+		variables.sourceState = createObject( "java", "java.util.concurrent.ConcurrentHashMap" ).init();
+		variables.stops = createObject( "java", "java.util.concurrent.ConcurrentHashMap" ).init();
+		variables.resources = createObject( "java", "java.util.concurrent.ConcurrentHashMap" ).init();
+		variables.busy = createObject( "java", "java.util.concurrent.ConcurrentHashMap" ).init();
+		variables.counts = createObject( "java", "java.util.concurrent.ConcurrentHashMap" ).init();
+		variables.hooks = [];
+		variables.settings = { sources: { hyprland: true, udev: true, files: true, dbus: true }, watch: [] };
+		variables.lowBattery = false;
+		variables.startedAt = epoch();
+		return this;
+	}
+
+	// ---- small helpers ----
+
+	/**
+	 * The current time.
+	 *
+	 * @return Epoch seconds.
+	 */
+	function epoch() {
+		return int( createObject( "java", "java.lang.System" ).currentTimeMillis() / 1000 );
+	}
+
+	/**
+	 * Reads a JSON file into a struct.
+	 *
+	 * @param file The path.
+	 * @param fallback What to return when the file is missing or is not JSON.
+	 *
+	 * @return The parsed value, or the fallback.
+	 */
+	function readJson( file, fallback ) {
+		try {
+			if ( fileExists( arguments.file ) && isJSON( fileRead( arguments.file ) ) ) return jsonDeserialize( fileRead( arguments.file ) );
+		} catch ( any e ) {}
+		return arguments.fallback;
+	}
+
+	/**
+	 * Writes one line to a Java output stream and flushes it.
+	 *
+	 * @param out The stream.
+	 * @param text The text (a newline is added).
+	 */
+	function writeLine( out, text ) {
+		arguments.out.write( ( arguments.text & char( 10 ) ).getBytes( "UTF-8" ) );
+		arguments.out.flush();
+	}
+
+	// ---- the cache ----
+
+	/**
+	 * Creates the cache: a ConcurrentStore where nothing expires and nothing is idle-reaped.
+	 *
+	 * @return The cache.
+	 */
+	function makeCache() {
+		var c = cacheService().createDefaultCache( "bxrig-events" );
+		c.getConfig().processProperties( { objectStore: "ConcurrentStore", defaultTimeout: 0, defaultLastAccessTimeout: 0, useLastAccessTimeouts: false, maxObjects: 1000, reapFrequency: 600 } );
+		return c;
+	}
+
+	// ---- events ----
+
+	/**
+	 * Reads one object from the cache.
+	 *
+	 * @param key The cache key.
+	 *
+	 * @return The event struct, or an empty struct when the key is not there.
+	 */
+	function fetch( key ) {
+		var o = variables.cache.get( arguments.key );
+		return o.isPresent() ? o.get() : {};
+	}
+
+	/**
+	 * Adds an event: numbers it, keeps it in the cache, tells the open tails and runs the matching hooks.
+	 *
+	 * @param ev A struct with kind (required) and optional text, source and data.
+	 *
+	 * @return The stored event { id, at, source, kind, text, data }.
+	 */
+	function emit( ev ) {
+		var e = {
+			id: variables.seq.incrementAndGet(),
+			at: epoch(),
+			source: arguments.ev.source ?: "api",
+			kind: lCase( arguments.ev.kind ),
+			text: left( arguments.ev.text ?: "", 200 ),
+			data: arguments.ev.data ?: {}
+		};
+		variables.cache.set( "ev:" & e.id, e, 0, 0 );
+		variables.cache.set( "last:" & e.kind, e, 0, 0 );
+		if ( e.id > variables.ring ) variables.cache.clear( "ev:" & ( e.id - variables.ring ) );
+		var n = variables.counts.getOrDefault( e.source, 0 );
+		variables.counts.put( e.source, n + 1 );
+		var line = jsonSerialize( e );
+		for ( var s in variables.subs ) {
+			if ( !matches( s.kind, e.kind ) ) continue;
+			try { writeLine( s.out, line ); } catch ( any err ) { variables.subs.remove( s ); }
+		}
+		runHooks( e );
+		return e;
+	}
+
+	/**
+	 * Says whether an event kind matches a pattern.
+	 *
+	 * @param pattern A kind, a prefix ending in .* (usb.*), * for everything, or empty for everything.
+	 * @param kind The event's kind.
+	 *
+	 * @return True when it matches.
+	 */
+	function matches( pattern, kind ) {
+		var p = lCase( arguments.pattern ?: "" );
+		if ( !len( p ) || p == "*" ) return true;
+		if ( right( p, 2 ) == ".*" ) return left( arguments.kind, len( p ) - 1 ) == left( p, len( p ) - 1 );
+		return arguments.kind == p;
+	}
+
+	/**
+	 * The events after an id, oldest first.
+	 *
+	 * @param id The last id the caller saw.
+	 * @param kind A kind pattern, or empty for all.
+	 *
+	 * @return An array of events still in the ring.
+	 */
+	function since( id, kind = "" ) {
+		var out = [];
+		var top = variables.seq.get();
+		for ( var i = max( int( arguments.id ) + 1, top - variables.ring + 1 ); i <= top; i++ ) {
+			var e = fetch( "ev:" & i );
+			if ( !structIsEmpty( e ) && matches( arguments.kind, e.kind ) ) out.append( e );
+		}
+		return out;
+	}
+
+	// ---- hooks ----
+
+	/**
+	 * Reads events.json (which sources are on, which folders to watch) and hooks.json.
+	 */
+	function loadSettings() {
+		var s = readJson( variables.paths.config & "/events.json", {} );
+		if ( isStruct( s ) ) {
+			if ( isStruct( s.sources ?: "" ) ) for ( var k in s.sources ) variables.settings.sources[ k ] = !!s.sources[ k ];
+			if ( isArray( s.watch ?: "" ) ) variables.settings.watch = s.watch;
+		}
+		var h = readJson( variables.paths.config & "/hooks.json", {} );
+		variables.hooks = isStruct( h ) && isArray( h.hooks ?: "" ) ? h.hooks : [];
+	}
+
+	/**
+	 * Runs the hooks that match an event, each in its own thread, never two runs of the same hook at once.
+	 *
+	 * @param e The event.
+	 */
+	function runHooks( e ) {
+		for ( var h in variables.hooks ) {
+			if ( !( h.enabled ?: true ) || !matches( h.kind ?: "", arguments.e.kind ) || !len( h.command ?: "" ) ) continue;
+			var id = toString( h.id ?: h.command );
+			if ( variables.busy.putIfAbsent( id, true ) != javaCast( "null", 0 ) ) continue;
+			thread name="bxrig-hook-#id#-#arguments.e.id#" bus=this hook=h event=arguments.e hookId=id {
+				attributes.bus.runHook( attributes.hook, attributes.event, attributes.hookId );
+			}
+		}
+	}
+
+	/**
+	 * Runs one hook command: `sh -c COMMAND` with the event as JSON on stdin and in BXRIG_EVENT, killed after 30 seconds.
+	 *
+	 * @param hook The hook { id, kind, command }.
+	 * @param e The event.
+	 * @param id The hook's busy key.
+	 */
+	function runHook( hook, e, id ) {
+		try {
+			var json = jsonSerialize( arguments.e );
+			var pb = createObject( "java", "java.lang.ProcessBuilder" ).init( [ "sh", "-c", arguments.hook.command ] );
+			var env = pb.environment();
+			env.put( "BXRIG_EVENT", json );
+			env.put( "BXRIG_EVENT_KIND", arguments.e.kind );
+			env.put( "BXRIG_EVENT_TEXT", arguments.e.text );
+			env.put( "BXRIG_IN_HOOK", "1" );
+			pb.redirectErrorStream( true );
+			pb.redirectOutput( createObject( "java", "java.lang.ProcessBuilder$Redirect" ).DISCARD );
+			var p = pb.start();
+			var os = p.getOutputStream();
+			try { os.write( ( json & char( 10 ) ).getBytes( "UTF-8" ) ); os.close(); } catch ( any io ) {}
+			if ( !p.waitFor( 30, createObject( "java", "java.util.concurrent.TimeUnit" ).SECONDS ) ) p.destroyForcibly();
+		} catch ( any err ) {
+		} finally {
+			variables.busy.remove( arguments.id );
+		}
+	}
+
+	// ---- the socket ----
+
+	/**
+	 * Binds the Unix socket (0600 in a 0700 folder) and starts the accept loop.
+	 */
+	function listen() {
+		var Files = createObject( "java", "java.nio.file.Files" );
+		var Paths = createObject( "java", "java.nio.file.Paths" );
+		var PFP = createObject( "java", "java.nio.file.attribute.PosixFilePermissions" );
+		var dir = getDirectoryFromPath( variables.paths.socket );
+		directoryCreate( dir, true, true );
+		try { Files.setPosixFilePermissions( Paths.get( dir ), PFP.fromString( "rwx------" ) ); } catch ( any e ) {}
+		if ( fileExists( variables.paths.socket ) ) fileDelete( variables.paths.socket );
+		var chan = createObject( "java", "java.nio.channels.ServerSocketChannel" ).open( createObject( "java", "java.net.StandardProtocolFamily" ).UNIX );
+		chan.bind( createObject( "java", "java.net.UnixDomainSocketAddress" ).of( variables.paths.socket ) );
+		try { Files.setPosixFilePermissions( Paths.get( variables.paths.socket ), PFP.fromString( "rw-------" ) ); } catch ( any e2 ) {}
+		variables.listener = chan;
+		thread name="bxrig-events-accept" bus=this chan=chan {
+			while ( attributes.chan.isOpen() ) {
+				try {
+					var ch = attributes.chan.accept();
+					thread name="bxrig-events-client-#createUUID()#" bus=attributes.bus ch=ch {
+						attributes.bus.serve( attributes.ch );
+					}
+				} catch ( any err ) {
+					if ( !attributes.chan.isOpen() ) break;
+				}
+			}
+		}
+	}
+
+	/**
+	 * Answers one client: reads its request line and writes the reply (a tail keeps the connection).
+	 *
+	 * @param ch The client's socket channel.
+	 */
+	function serve( ch ) {
+		var keep = false;
+		try {
+			var Channels = createObject( "java", "java.nio.channels.Channels" );
+			var reader = createObject( "java", "java.io.BufferedReader" ).init( createObject( "java", "java.io.InputStreamReader" ).init( Channels.newInputStream( arguments.ch ), "UTF-8" ) );
+			var out = Channels.newOutputStream( arguments.ch );
+			var line = reader.readLine();
+			if ( isNull( line ) || !isJSON( line ) ) {
+				writeLine( out, jsonSerialize( { ok: false, error: "send one JSON line" } ) );
+			} else {
+				var req = jsonDeserialize( line );
+				var op = req.op ?: "";
+				if ( op == "tail" ) {
+					var sub = { out: out, kind: req.kind ?: "" };
+					for ( var e in since( val( req.since ?: variables.seq.get() ), req.kind ?: "" ) ) writeLine( out, jsonSerialize( e ) );
+					variables.subs.add( sub );
+					keep = true;
+					// the client stays until it hangs up: read until the end of the stream
+					while ( reader.readLine() != javaCast( "null", 0 ) ) {}
+					variables.subs.remove( sub );
+				} else {
+					writeLine( out, jsonSerialize( answer( op, req ) ) );
+				}
+			}
+		} catch ( any err ) {
+		} finally {
+			try { arguments.ch.close(); } catch ( any e3 ) {}
+		}
+	}
+
+	/**
+	 * The reply to one request.
+	 *
+	 * @param op The operation name.
+	 * @param req The request struct.
+	 *
+	 * @return The reply struct (always has ok).
+	 */
+	function answer( op, req ) {
+		if ( arguments.op == "emit" ) {
+			var ev = arguments.req.event ?: {};
+			if ( !isStruct( ev ) || !len( ev.kind ?: "" ) ) return { ok: false, error: "an event needs a kind" };
+			var e = emit( ev );
+			return { ok: true, id: e.id };
+		}
+		if ( arguments.op == "last" ) {
+			var l = fetch( "last:" & lCase( arguments.req.kind ?: "" ) );
+			return { ok: true, event: structIsEmpty( l ) ? javaCast( "null", 0 ) : l };
+		}
+		if ( arguments.op == "since" ) return { ok: true, events: since( val( arguments.req.id ?: 0 ), arguments.req.kind ?: "" ), last: variables.seq.get() };
+		if ( arguments.op == "status" ) return status();
+		if ( arguments.op == "reload" ) { reload(); return { ok: true }; }
+		return { ok: false, error: "unknown op " & arguments.op };
+	}
+
+	/**
+	 * The state of the bus.
+	 *
+	 * @return A struct: ok, pid, uptime, events (the last id), cached (objects in the cache), tails, sources (state and count per source), hooks.
+	 */
+	function status() {
+		var src = {};
+		for ( var name in [ "hyprland", "udev", "files", "dbus" ] ) {
+			src[ name ] = {
+				enabled: !!variables.settings.sources[ name ],
+				state: variables.sourceState.getOrDefault( name, "off" ),
+				events: variables.counts.getOrDefault( name, 0 )
+			};
+		}
+		return {
+			ok: true, running: true, uptime: epoch() - variables.startedAt, events: variables.seq.get(), cached: variables.cache.getSize(),
+			tails: variables.subs.size(), sources: src, announce: variables.counts.getOrDefault( "announce", 0 ), hooks: variables.hooks.len()
+		};
+	}
+
+	// ---- starting and stopping ----
+
+	/**
+	 * Starts the bus: the cache, the socket, the sources. Never throws, so a problem here cannot stop the scheduler.
+	 *
+	 * @return The bus.
+	 */
+	function start() {
+		try {
+			variables.cache = makeCache();
+			loadSettings();
+			listen();
+			applySources();
+		} catch ( any e ) {
+			try { writeOutput( "bxrig events: could not start: " & e.message & char( 10 ) ); } catch ( any e2 ) {}
+		}
+		return this;
+	}
+
+	/**
+	 * Re-reads events.json and hooks.json and starts or stops the sources to match.
+	 */
+	function reload() {
+		loadSettings();
+		applySources();
+	}
+
+	/**
+	 * Starts the sources that are on and stops the ones that were turned off.
+	 */
+	function applySources() {
+		for ( var name in [ "hyprland", "udev", "files", "dbus" ] ) {
+			var on = !!variables.settings.sources[ name ];
+			var flag = variables.stops.get( name );
+			var running = !isNull( flag ) && !flag.get();
+			if ( on && !running ) {
+				flag = createObject( "java", "java.util.concurrent.atomic.AtomicBoolean" ).init( false );
+				variables.stops.put( name, flag );
+				variables.sourceState.put( name, "starting" );
+				thread name="bxrig-source-#name#" bus=this source=name flag=flag {
+					attributes.bus.supervise( attributes.source, attributes.flag );
+				}
+			} else if ( !on && running ) {
+				flag.set( true );
+				variables.sourceState.put( name, "off" );
+				var res = variables.resources.get( name );
+				if ( !isNull( res ) ) try { res.close(); } catch ( any e ) { try { res.destroy(); } catch ( any e2 ) {} }
+			}
+		}
+	}
+
+	/**
+	 * Keeps one source alive: runs it, and when it ends or fails waits 30 seconds and runs it again, until it is turned off.
+	 *
+	 * @param name The source name.
+	 * @param flag The AtomicBoolean that says stop.
+	 */
+	function supervise( name, flag ) {
+		while ( !arguments.flag.get() ) {
+			try {
+				variables.sourceState.put( arguments.name, "running" );
+				invoke( this, "run" & uCase( left( arguments.name, 1 ) ) & mid( arguments.name, 2, 20 ), [ arguments.flag ] );
+				if ( !arguments.flag.get() ) variables.sourceState.put( arguments.name, "ended, restarting" );
+			} catch ( any err ) {
+				variables.sourceState.put( arguments.name, "unavailable: " & left( err.message, 120 ) );
+			}
+			for ( var i = 1; i <= 30 && !arguments.flag.get(); i++ ) sleep( 1000 );
+		}
+	}
+
+	// ---- source: hyprland ----
+
+	/**
+	 * Finds the newest Hyprland event socket (.socket2.sock).
+	 *
+	 * @return The path, or an empty string when Hyprland is not running.
+	 */
+	function hyprlandSocket() {
+		if ( len( variables.paths.hyprland ?: "" ) ) return variables.paths.hyprland;
+		var sig = createObject( "java", "java.lang.System" ).getenv( "HYPRLAND_INSTANCE_SIGNATURE" );
+		var base = variables.paths.runtime & "/hypr";
+		if ( !isNull( sig ) && fileExists( base & "/" & sig & "/.socket2.sock" ) ) return base & "/" & sig & "/.socket2.sock";
+		var best = "";
+		var bestAt = 0;
+		if ( directoryExists( base ) ) for ( var d in directoryList( base, false, "path" ) ) {
+			var s = d & "/.socket2.sock";
+			if ( fileExists( s ) && getFileInfo( s ).lastModified > bestAt ) { best = s; bestAt = getFileInfo( s ).lastModified; }
+		}
+		return best;
+	}
+
+	/**
+	 * Turns one line of the Hyprland event socket (`name>>data`) into an event.
+	 *
+	 * @param line The line.
+	 *
+	 * @return An event struct { kind, text, data }, or an empty struct for lines nobody needs.
+	 */
+	function parseHyprland( line ) {
+		var at = find( ">>", arguments.line );
+		if ( !at ) return {};
+		var name = left( arguments.line, at - 1 );
+		var data = mid( arguments.line, at + 2, len( arguments.line ) );
+		var f = listToArray( data, ",", true );
+		if ( name == "openwindow" && f.len() >= 4 ) return { kind: "window.open", text: f[ 3 ], data: { address: f[ 1 ], workspace: f[ 2 ], class: f[ 3 ], title: f[ 4 ] } };
+		if ( name == "closewindow" ) return { kind: "window.close", text: "", data: { address: data } };
+		if ( name == "workspace" ) return { kind: "workspace", text: data, data: { name: data } };
+		if ( name == "monitoradded" ) return { kind: "monitor.added", text: data, data: { name: data } };
+		if ( name == "monitorremoved" ) return { kind: "monitor.removed", text: data, data: { name: data } };
+		if ( name == "urgent" ) return { kind: "window.urgent", text: "", data: { address: data } };
+		if ( name == "fullscreen" ) return { kind: "window.fullscreen", text: data == "1" ? "on" : "off", data: { on: data == "1" } };
+		return {};
+	}
+
+	/**
+	 * Reads the Hyprland socket until it closes.
+	 *
+	 * @param flag The stop flag.
+	 */
+	function runHyprland( flag ) {
+		var path = hyprlandSocket();
+		if ( !len( path ) ) throw( message = "Hyprland is not running" );
+		var ch = createObject( "java", "java.nio.channels.SocketChannel" ).open( createObject( "java", "java.net.StandardProtocolFamily" ).UNIX );
+		ch.connect( createObject( "java", "java.net.UnixDomainSocketAddress" ).of( path ) );
+		variables.resources.put( "hyprland", ch );
+		var reader = createObject( "java", "java.io.BufferedReader" ).init( createObject( "java", "java.io.InputStreamReader" ).init( createObject( "java", "java.nio.channels.Channels" ).newInputStream( ch ), "UTF-8" ) );
+		try {
+			var line = reader.readLine();
+			while ( !isNull( line ) && !arguments.flag.get() ) {
+				var ev = parseHyprland( line );
+				if ( !structIsEmpty( ev ) ) { ev.source = "hyprland"; emit( ev ); }
+				line = reader.readLine();
+			}
+		} finally {
+			try { ch.close(); } catch ( any e ) {}
+		}
+	}
+
+	// ---- source: a program that prints lines (udev, dbus) ----
+
+	/**
+	 * Runs a program and calls a handler for each line of its output until it ends.
+	 *
+	 * @param name The source name (for the stop handle).
+	 * @param argv The program and its arguments.
+	 * @param flag The stop flag.
+	 * @param handler A function( line ) called for each output line.
+	 */
+	function readProgram( name, argv, flag, handler ) {
+		var pb = createObject( "java", "java.lang.ProcessBuilder" ).init( arguments.argv );
+		pb.redirectErrorStream( true );
+		var p = pb.start();
+		variables.resources.put( arguments.name, p );
+		try {
+			var reader = createObject( "java", "java.io.BufferedReader" ).init( createObject( "java", "java.io.InputStreamReader" ).init( p.getInputStream(), "UTF-8" ) );
+			var line = reader.readLine();
+			while ( !isNull( line ) && !arguments.flag.get() ) {
+				arguments.handler( line );
+				line = reader.readLine();
+			}
+		} finally {
+			p.destroy();
+		}
+		if ( !arguments.flag.get() ) throw( message = arguments.argv[ 1 ] & " ended" );
+	}
+
+	// ---- source: udev ----
+
+	/**
+	 * Turns one udev block (the KEY=VALUE lines of one `udevadm monitor --property` record) into an event.
+	 *
+	 * @param p The block as a struct of properties (ACTION, SUBSYSTEM, DEVTYPE, ID_MODEL...).
+	 *
+	 * @return An event struct { kind, text, data }, or an empty struct when the record is not one we report.
+	 */
+	function parseUdev( p ) {
+		var b = arguments.p;
+		var act = lCase( b.ACTION ?: "" );
+		var sub = b.SUBSYSTEM ?: "";
+		var name = trim( replace( ( b.ID_VENDOR_FROM_DATABASE ?: b.ID_VENDOR ?: "" ) & " " & ( b.ID_MODEL_FROM_DATABASE ?: b.ID_MODEL ?: "" ), "_", " ", "all" ) );
+		if ( sub == "usb" && ( b.DEVTYPE ?: "" ) == "usb_device" && ( act == "add" || act == "remove" ) ) {
+			return { kind: act == "add" ? "usb.added" : "usb.removed", text: len( name ) ? name : "USB device", data: { name: name, product: b.PRODUCT ?: "", devpath: b.DEVPATH ?: "" } };
+		}
+		if ( sub == "block" && ( b.DEVTYPE ?: "" ) == "disk" && ( act == "add" || act == "remove" ) && !reFind( "^/dev/(loop|ram|zram|dm-)", b.DEVNAME ?: "" ) ) {
+			var label = b.ID_FS_LABEL ?: name;
+			return { kind: act == "add" ? "disk.added" : "disk.removed", text: len( label ) ? label : "Disk", data: { device: b.DEVNAME ?: "", label: label } };
+		}
+		if ( sub == "drm" && act == "change" ) return { kind: "display.changed", text: "Display changed", data: {} };
+		if ( sub == "power_supply" && act == "change" ) {
+			if ( ( b.POWER_SUPPLY_TYPE ?: "" ) == "Mains" ) {
+				var on = ( b.POWER_SUPPLY_ONLINE ?: "0" ) == "1";
+				return { kind: on ? "power.plugged" : "power.unplugged", text: on ? "Charger connected" : "Charger removed", data: { online: on } };
+			}
+			if ( ( b.POWER_SUPPLY_TYPE ?: "" ) == "Battery" && isNumeric( b.POWER_SUPPLY_CAPACITY ?: "" ) ) {
+				var cap = int( b.POWER_SUPPLY_CAPACITY );
+				var low = cap <= 15 && lCase( b.POWER_SUPPLY_STATUS ?: "" ) == "discharging";
+				// battery.low once per drop below 15%, not on every report
+				if ( low && !variables.lowBattery ) { variables.lowBattery = true; return { kind: "battery.low", text: "Battery " & cap & "%", data: { capacity: cap } }; }
+				if ( !low ) variables.lowBattery = false;
+				return { kind: "battery", text: "Battery " & cap & "%", data: { capacity: cap, status: b.POWER_SUPPLY_STATUS ?: "" } };
+			}
+		}
+		return {};
+	}
+
+	/**
+	 * Reads `udevadm monitor --udev --property` and reports USB, disk, power and display changes.
+	 *
+	 * @param flag The stop flag.
+	 */
+	function runUdev( flag ) {
+		var block = {};
+		var prog = variables.paths.udev ?: "udevadm";
+		var self = this;
+		readProgram( "udev", [ prog, "monitor", "--udev", "--property", "--subsystem-match=usb", "--subsystem-match=block", "--subsystem-match=drm", "--subsystem-match=power_supply" ], arguments.flag, function( line ) {
+				if ( !len( trim( line ) ) ) {
+					var ev = self.parseUdev( block );
+					if ( !structIsEmpty( ev ) ) { ev.source = "udev"; self.emit( ev ); }
+					block = {};
+				} else if ( find( "=", line ) && !reFind( "^(UDEV|KERNEL)\s", line ) ) {
+					block[ listFirst( line, "=" ) ] = mid( line, find( "=", line ) + 1, len( line ) );
+				}
+			} );
+	}
+
+	// ---- source: dbus ----
+
+	/**
+	 * Reads `dbus-monitor --system` for sleep, wake and network changes.
+	 *
+	 * @param flag The stop flag.
+	 */
+	function runDbus( flag ) {
+		var member = "";
+		var prog = variables.paths.dbus ?: "dbus-monitor";
+		var self = this;
+		readProgram( "dbus", [ prog, "--system", "type='signal',interface='org.freedesktop.login1.Manager',member='PrepareForSleep'", "type='signal',interface='org.freedesktop.NetworkManager',member='StateChanged'" ], arguments.flag, function( line ) {
+				if ( left( line, 7 ) == "signal " ) {
+					member = reFind( "member=(\w+)", line ) ? reMatch( "member=(\w+)", line )[ 1 ].replace( "member=", "" ) : "";
+					return;
+				}
+				var t = trim( line );
+				var ev = {};
+				if ( member == "PrepareForSleep" && left( t, 8 ) == "boolean " ) ev = { kind: right( t, 4 ) == "true" ? "sleep" : "wake", text: right( t, 4 ) == "true" ? "Going to sleep" : "Woke up", data: {} };
+				if ( member == "StateChanged" && left( t, 7 ) == "uint32 " ) {
+					var st = int( val( mid( t, 8, 10 ) ) );
+					if ( st == 70 ) ev = { kind: "network.connected", text: "Network connected", data: { state: st } };
+					if ( st == 20 ) ev = { kind: "network.disconnected", text: "Network disconnected", data: { state: st } };
+				}
+				if ( !structIsEmpty( ev ) ) { ev.source = "dbus"; self.emit( ev ); }
+				member = "";
+			} );
+	}
+
+	// ---- source: files ----
+
+	/**
+	 * Says whether a new file name is worth reporting (not a hidden or half-written download).
+	 *
+	 * @param name The file name.
+	 *
+	 * @return True to report it.
+	 */
+	function reportable( name ) {
+		return len( arguments.name ) && left( arguments.name, 1 ) != "." && !reFindNoCase( "\.(part|crdownload|tmp|swp|download)$", arguments.name ) && right( arguments.name, 1 ) != "~";
+	}
+
+	/**
+	 * Watches the folders in `watch` (default Downloads, Pictures, Videos in the home folder) for new files.
+	 *
+	 * @param flag The stop flag.
+	 */
+	function runFiles( flag ) {
+		var ws = createObject( "java", "java.nio.file.FileSystems" ).getDefault().newWatchService();
+		variables.resources.put( "files", ws );
+		var create = createObject( "java", "java.nio.file.StandardWatchEventKinds" ).ENTRY_CREATE;
+		var dirs = arrayLen( variables.settings.watch ) ? variables.settings.watch : ( variables.paths.watch ?: [ variables.paths.home & "/Downloads", variables.paths.home & "/Pictures", variables.paths.home & "/Videos" ] );
+		var keys = {};
+		var Paths = createObject( "java", "java.nio.file.Paths" );
+		for ( var d in dirs ) {
+			if ( !directoryExists( d ) ) continue;
+			var key = Paths.get( d ).register( ws, [ create ] );
+			keys[ key.toString() ] = d;
+		}
+		if ( structIsEmpty( keys ) ) throw( message = "none of the watched folders exist" );
+		try {
+			while ( !arguments.flag.get() ) {
+				var key2 = ws.poll( 1, createObject( "java", "java.util.concurrent.TimeUnit" ).SECONDS );
+				if ( isNull( key2 ) ) continue;
+				var dir = key2.watchable().toString();
+				for ( var we in key2.pollEvents() ) {
+					var nm = we.context().toString();
+					if ( !reportable( nm ) ) continue;
+					emit( { source: "files", kind: "file.created", text: nm, data: { path: dir & "/" & nm, dir: dir, name: nm } } );
+				}
+				key2.reset();
+			}
+		} finally {
+			try { ws.close(); } catch ( any e ) {}
+		}
+	}
+
+	/**
+	 * Stops the bus: closes the socket and the sources.
+	 */
+	function stop() {
+		for ( var name in variables.stops.keySet().toArray() ) variables.stops.get( name ).set( true );
+		try { variables.listener.close(); } catch ( any e ) {}
+		if ( fileExists( variables.paths.socket ) ) try { fileDelete( variables.paths.socket ); } catch ( any e2 ) {}
+	}
+}

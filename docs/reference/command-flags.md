@@ -301,6 +301,11 @@ Type `value` is written `--flag=VALUE`, `bool` is written bare, and `any` was fo
 | `announce` | `--open` | value |  | A file or folder a click opens |
 | `announce` | `--run` | value |  | A command a click runs |
 | `announce` | `--since` | value | `12` | The last event id you saw (announce pull) |
+| `events` | `--kind` | value | `usb.` | Only this kind; a prefix like usb.* works |
+| `events` | `--since` | value |  | Start after this event id |
+| `events` | `--count` | value |  | Stop after this many events |
+| `events` | `--wait` | value |  | Stop after this many seconds |
+| `events` | `--data` | value |  | A JSON object kept with the event |
 | `timer` | `--label` | value |  | A name shown with the timer |
 | `timer` | `--work` | value | `50m` | Pomodoro work turn (default 25m) |
 | `timer` | `--rest` | value | `10m` | Pomodoro rest turn (default 5m) |

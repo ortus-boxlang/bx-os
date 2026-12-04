@@ -1373,3 +1373,24 @@ BxRig is its own shell, built on Hyprland and Noctalia (credited as "Built on Hy
 - **Not built yet:** the JVM scheduler as a listener (a Unix socket in `$XDG_RUNTIME_DIR` and a CacheBox cache, so the system can react to events too) and hooks (`announce hook add KIND COMMAND`); the queue file is what they will read.
 - **The island listens.** The bar polls `announce pull --since=ID` and `ai running --json` every few seconds (the first poll only remembers the newest id). A peek shows for `peek-seconds` (or the event's `seconds`); a click does the event's own action (`open` with `xdg-open`, `run` with `sh -c`, an AI finish opens `bxrig/agents:panel`, else the card page) unless `news-click` is `dismiss`. Peek kinds `screenshot`, `recording`, `color`, `ocr`, `qr`, `custom` join the `peeks` setting; the island hard-codes no agent names.
 - Tests: `tests/island-tools-test.sh` (announce, ai running) and `tests/capture-notify-test.sh` (screenshot announcements).
+
+### 13.81 The event bus: `bxrig events` (decided with the owner 2026-12-04)
+
+- **One bus, inside the scheduler.** The BoxLang JVM that runs `bxrig-scheduler.service` also runs the event bus, so there is no second service and no second runtime. `bxrig scheduler` writes `EventBus.bx` (from `templates/events/`) beside the runner and the runner starts it; a failure of the bus never stops the scheduled tasks. Apply it with `bxrig scheduler reload`.
+- **Memory only.** Events live in a CacheBox cache `bxrig-events`: a `ConcurrentStore` (no soft references) with no expiry and no idle timeouts (`defaultTimeout` 0, `useLastAccessTimeouts` false, and 0 on every object). It holds the newest event of each kind (`last:KIND`) and a ring of the newest 200 (`ev:ID`). A restart starts empty, on purpose: it is the state of the running system.
+- **The socket.** `$XDG_RUNTIME_DIR/bxrig/events.sock` (the folder 0700, the socket 0600; `/tmp/bxrig-USER` without a runtime folder). A client sends one JSON line and reads one JSON line: `emit`, `last`, `since`, `status`, `reload`; `tail` keeps the connection and streams events. The CLI uses `nc -U`.
+- **Event shape.** `{ id, at, source, kind, text, data }`. Kinds are lower case words joined by dots.
+- **Sources** (each a thread that restarts itself 30 s after a failure; `events source enable|disable NAME`):
+
+  | Source | Kinds | From |
+  |---|---|---|
+  | `hyprland` | `window.open`, `window.close`, `window.urgent`, `window.fullscreen`, `workspace`, `monitor.added`, `monitor.removed` | the compositor's `.socket2.sock` (found by the newest instance when `HYPRLAND_INSTANCE_SIGNATURE` is not set) |
+  | `udev` | `usb.added`, `usb.removed`, `disk.added`, `disk.removed`, `display.changed`, `power.plugged`, `power.unplugged`, `battery`, `battery.low` (once per drop under 15 % while discharging) | `udevadm monitor --udev --property` |
+  | `files` | `file.created` (not hidden, `.part`, `.crdownload`, `.tmp` files) | Java `WatchService` on `~/Downloads`, `~/Pictures`, `~/Videos`, or `watch` in `events.json` |
+  | `dbus` | `sleep`, `wake`, `network.connected`, `network.disconnected` | `dbus-monitor --system` (logind `PrepareForSleep`, NetworkManager `StateChanged`) |
+  | `announce` | the announce kinds | every `announce send`, source `announce` (see 13.80) |
+
+- **Hooks.** `events hook add KIND COMMAND` (a plan until `--yes`, because it runs a command by itself) stores `{ id, kind, command, enabled }` in `~/.config/bxrig/hooks.json`. KIND is exact, `prefix.*` or `*`. The command runs as the user with `sh -c`, the event JSON on stdin and in `BXRIG_EVENT`, plus `BXRIG_EVENT_KIND`, `BXRIG_EVENT_TEXT` and `BXRIG_IN_HOOK=1`; never two runs of one hook at once; killed after 30 s. Inside a hook `announce send` and `events emit` do not reach the bus, so a hook cannot start itself.
+- **Commands.** `events [status]` (exit 0 even when the bus is down: `running: false`), `tail [--kind --since --count --wait]` (polls once a second), `last KIND`, `emit KIND [TEXT] [--data=JSON]`, `hook add|list|remove`, `source list|enable|disable`, `reload`. Exit 4 when a command needs the bus and it is not running.
+- **Not built yet:** the island reading the bus instead of polling `announce pull`; battery level polling (only what udev reports); hooks per source or per time of day.
+- Tests: `tests/events-test.sh` runs the real runner under `boxlang schedule` with a fake Hyprland socket, fake `udevadm` and `dbus-monitor`, and a watched folder.

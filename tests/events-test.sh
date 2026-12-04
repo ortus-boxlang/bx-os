@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# `bxrig events`: the event bus in the BoxLang scheduler service, run for real (boxlang schedule on the runner BxRig writes) with a fake Hyprland
+# socket, fake udevadm and dbus-monitor, and a watched folder. Needs boxlang, nc and python3; skipped without them. Usage: events-test.sh BINARY
+. "$(dirname "$0")/lib/harness.sh"
+for need in boxlang nc python3 jq; do command -v "$need" >/dev/null || { echo "events-test skipped (needs $need)"; exit 0; }; done
+mkdir -p "$tmp/bin" "$tmp/home/Downloads" "$tmp/run/hypr/sig1" "$tmp/cfg"
+# the sources: a udev block and a dbus signal, both printed once, then the program waits like the real one
+stub udevadm 'printf "UDEV  [1.0] add /devices/x/usb1/1-2 (usb)\nACTION=add\nSUBSYSTEM=usb\nDEVTYPE=usb_device\nID_VENDOR=SanDisk\nID_MODEL=Ultra_Fit\nPRODUCT=781/5581/100\n\nUDEV  [2.0] change /devices/x/BAT0 (power_supply)\nACTION=change\nSUBSYSTEM=power_supply\nPOWER_SUPPLY_TYPE=Battery\nPOWER_SUPPLY_CAPACITY=12\nPOWER_SUPPLY_STATUS=Discharging\n\n"; sleep 120'
+stub dbus-monitor 'printf "signal time=1 sender=:1.1 -> destination=(null destination) serial=2 path=/org/freedesktop/login1; interface=org.freedesktop.login1.Manager; member=PrepareForSleep\n   boolean true\nsignal time=2 sender=:1.1 -> destination=(null destination) serial=3 path=/org/freedesktop/NetworkManager; interface=org.freedesktop.NetworkManager; member=StateChanged\n   uint32 70\n"; sleep 120'
+cat > "$tmp/fakehypr.py" <<'P'
+import os, socket, sys, time
+p = sys.argv[1]
+if os.path.exists(p): os.unlink(p)
+s = socket.socket(socket.AF_UNIX); s.bind(p); s.listen(1)
+c, _ = s.accept()
+time.sleep(2)
+c.sendall(b"openwindow>>80a,2,kitty,~/bx\nworkspace>>3\nmonitoradded>>DP-1\nactivewindow>>x,y\n")
+time.sleep(120)
+P
+run() { env HOME="$tmp/home" BXRIG_CONFIG_HOME="$tmp/cfg" BXRIG_STATE_HOME="$tmp/state" BXRIG_DATA_HOME="$tmp/data" BXRIG_SELF="$binary" XDG_RUNTIME_DIR="$tmp/run" PATH="$tmp/bin:$PATH" "$@"; }
+pids=""
+cleanup() { for p in $pids; do kill "$p" 2>/dev/null || true; done; pkill -f "$tmp/data/scheduler" 2>/dev/null || true; rm -rf "${tmp:?}"; }
+trap cleanup EXIT
+
+# before the bus runs
+run "$binary" events --json | jq -e '.ok and .data.running == false and .data.sources.hyprland == true' >/dev/null || fail 'status without a bus'
+[[ "$(code "$binary" events last usb.added)" == 4 ]] || fail 'last without a bus exits 4'
+[[ "$(code "$binary" events emit usb.added)" == 4 ]] || fail 'emit without a bus exits 4'
+[[ "$(code "$binary" events emit "Bad Kind")" == 2 ]] || fail 'a bad kind exits 2'
+
+# hooks and sources are files the bus reads
+[[ "$(code "$binary" events hook add usb.added "cat > $tmp/hook-out.txt")" == 2 ]] || fail 'a hook is a plan until --yes'
+[[ ! -e "$tmp/cfg/bxrig/hooks.json" ]] || fail 'the plan wrote nothing'
+run "$binary" events hook add 'usb.*' "cat > $tmp/hook-out.txt" --yes --json | jq -e '.ok and .data.hook.id == "h1"' >/dev/null || fail 'hook add'
+run "$binary" events hook list --json | jq -e '(.data.hooks | length) == 1 and .data.hooks[0].kind == "usb.*"' >/dev/null || fail 'hook list'
+[[ "$(code "$binary" events hook add 'Bad Kind' true --yes)" == 2 ]] || fail 'a bad hook kind exits 2'
+run "$binary" events source disable udev --json | jq -e '.data.enabled == false' >/dev/null || fail 'source disable'
+run "$binary" events source enable udev >/dev/null || fail 'source enable'
+[[ "$(code "$binary" events source enable nonsense)" == 2 ]] || fail 'an unknown source exits 2'
+
+# the runner: a task makes the scheduler write it, and the event bus class beside it
+run "$binary" scheduler add keep --when="every 59 minutes" -- true >/dev/null || fail 'scheduler add'
+[[ -f "$tmp/data/scheduler/EventBus.bx" ]] || fail 'EventBus.bx is written beside the runner'
+grep -q 'new EventBus(' "$tmp/data/scheduler/Scheduler.bx" || fail 'the runner starts the bus'
+python3 "$tmp/fakehypr.py" "$tmp/run/hypr/sig1/.socket2.sock" & pids="$pids $!"
+run boxlang schedule "$tmp/data/scheduler/Scheduler.bx" >"$tmp/boxlang.log" 2>&1 & pids="$pids $!"
+for _ in $(seq 1 60); do [[ -S "$tmp/run/bxrig/events.sock" ]] && break; sleep 0.5; done
+[[ -S "$tmp/run/bxrig/events.sock" ]] || fail "the bus socket never appeared: $(grep -v 'Picked up' "$tmp/boxlang.log" | head -5)"
+[[ "$(stat -c %a "$tmp/run/bxrig/events.sock")" == 600 ]] || fail 'the socket is 0600'
+[[ "$(stat -c %a "$tmp/run/bxrig")" == 700 ]] || fail 'the socket folder is 0700'
+
+# the sources report: hyprland (after 2 s), udev, dbus, and a new file (the half-written .part file is not news)
+touch "$tmp/home/Downloads/a.iso" "$tmp/home/Downloads/b.part"
+for _ in $(seq 1 40); do
+	n="$(run "$binary" events --json | jq -r '.data.events // 0')"; [[ "$n" -ge 8 ]] && break; sleep 0.5
+done
+run "$binary" events --json | jq -e '.data.running == true and .data.sources.hyprland.events == 3 and .data.sources.udev.events == 2 and .data.sources.dbus.events == 2 and .data.sources.files.events == 1' >/dev/null || fail "source counts: $(run "$binary" events --json)"
+run "$binary" events last usb.added --json | jq -e '.data.event.text == "SanDisk Ultra Fit" and .data.event.source == "udev"' >/dev/null || fail 'udev: a usb device with its name'
+run "$binary" events last battery.low --json | jq -e '.data.event.data.capacity == 12' >/dev/null || fail 'udev: battery.low at 12 percent'
+run "$binary" events last window.open --json | jq -e '.data.event.data.class == "kitty" and .data.event.data.workspace == "2"' >/dev/null || fail 'hyprland: openwindow'
+run "$binary" events last workspace --json | jq -e '.data.event.text == "3"' >/dev/null || fail 'hyprland: workspace'
+run "$binary" events last monitor.added --json | jq -e '.data.event.text == "DP-1"' >/dev/null || fail 'hyprland: monitoradded'
+run "$binary" events last sleep --json | jq -e '.data.event.kind == "sleep"' >/dev/null || fail 'dbus: sleep'
+run "$binary" events last network.connected --json | jq -e '.data.event.data.state == 70' >/dev/null || fail 'dbus: network'
+run "$binary" events last file.created --json | jq -e '.data.event.text == "a.iso" and (.data.event.data.path | endswith("/Downloads/a.iso"))' >/dev/null || fail 'files: a new file'
+run "$binary" events last window.close --json | jq -e '.ok and .data.found == false' >/dev/null || fail 'a kind that never happened is not found'
+
+# the hook ran for the usb event, with the event JSON on stdin
+for _ in $(seq 1 20); do [[ -s "$tmp/hook-out.txt" ]] && break; sleep 0.25; done
+jq -e '.kind == "usb.added" and .text == "SanDisk Ultra Fit"' "$tmp/hook-out.txt" >/dev/null || fail "the hook got the event on stdin: $(cat "$tmp/hook-out.txt" 2>/dev/null)"
+
+# emit, tail (with a kind filter) and announce reaching the bus
+run "$binary" events emit custom.test "hello bus" --data='{"n":1}' --json | jq -e '.ok and .data.id > 0' >/dev/null || fail 'emit'
+run "$binary" events last custom.test --json | jq -e '.data.event.text == "hello bus" and .data.event.data.n == 1 and .data.event.source == "cli"' >/dev/null || fail 'emit: stored with its data'
+run "$binary" events tail --since=0 --kind='usb.*' --count=1 --json | jq -e '.kind == "usb.added"' >/dev/null || fail 'tail --since=0 with a kind'
+( sleep 1; run "$binary" announce send "Backup done" --kind=custom >/dev/null ) &
+run "$binary" events tail --kind=custom --count=1 --wait=10 --json | jq -e '.source == "announce" and .text == "Backup done"' >/dev/null || fail 'an announcement reaches the bus'
+# a hook that announces cannot loop: BXRIG_IN_HOOK stops the announce bridge
+BXRIG_IN_HOOK=1 run "$binary" announce send "Quiet" --kind=custom >/dev/null
+run "$binary" events last custom --json | jq -e '.data.event.text == "Backup done"' >/dev/null || fail 'inside a hook an announcement is not given to the bus'
+
+# a source turned off stops; turned on starts again
+run "$binary" events source disable dbus >/dev/null
+for _ in $(seq 1 20); do run "$binary" events source list --json | jq -e '.data.running == true' >/dev/null && break; sleep 0.25; done
+run "$binary" events --json | jq -e '.data.sources.dbus.enabled == false and .data.sources.dbus.state == "off"' >/dev/null || fail 'dbus is off after disable'
+run "$binary" events source enable dbus >/dev/null
+run "$binary" events hook remove h1 >/dev/null || fail 'hook remove'
+run "$binary" events --json | jq -e '.data.hooks == 0 and .data.sources.dbus.enabled == true' >/dev/null || fail 'reload: hooks gone, dbus on'
+echo "events-test ok"
