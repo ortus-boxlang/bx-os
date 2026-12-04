@@ -82,4 +82,29 @@ run "$binary" appearance island set news-click dismiss >/dev/null; run "$binary"
 [[ "$(code "$binary" appearance island set sources media,nope)" == 2 ]] || fail 'an unknown list entry exits 2'
 run "$binary" appearance island set click last --dry-run >/dev/null; run "$binary" appearance island --json | jq -e '.data.click == "card"' >/dev/null || fail 'dry run writes nothing'
 run "$binary" appearance island reset >/dev/null; run "$binary" appearance island --json | jq -e '.data.peek_seconds == 5' >/dev/null || fail 'reset'
+
+# ---- announce: the global queue the pill listens to ----
+an() { run "$binary" announce "$@"; }
+an pull --json | jq -e '.data.events == [] and .data.last == 0' >/dev/null || fail 'an empty queue'
+an send "Backup done" --kind=custom --seconds=8 --json | jq -e '.data.event.id == 1 and .data.event.kind == "custom" and .data.event.glyph == "bell" and .data.event.seconds == 8 and .data.event.at == 4000000' >/dev/null || fail "send: $(an pull --json)"
+an send "Shot" --kind=screenshot --open=/tmp/shots --json | jq -e '.data.event.id == 2 and .data.event.glyph == "camera" and .data.event.open == "/tmp/shots"' >/dev/null || fail 'send a kind, its glyph and open'
+an pull --json | jq -e '(.data.events | length) == 2 and .data.last == 2' >/dev/null || fail 'pull lists everything'
+an pull --since=1 --json | jq -e '(.data.events | map(.text)) == ["Shot"] and .data.last == 2' >/dev/null || fail 'pull --since lists only the newer events'
+an pull --since=2 --json | jq -e '.data.events == [] and .data.last == 2' >/dev/null || fail 'nothing newer'
+[[ "$(code "$binary" announce send)" == 2 ]] || fail 'send needs a text'
+[[ "$(code "$binary" announce send hi --kind=nope)" == 2 ]] || fail 'an unknown kind exits 2'
+[[ "$(code "$binary" announce send hi --seconds=99)" == 2 ]] || fail '--seconds out of range exits 2'
+[[ "$(code "$binary" announce pull --since=x)" == 2 ]] || fail 'a bad --since exits 2'
+an send "dry" --dry-run >/dev/null; an pull --json | jq -e '.data.last == 2' >/dev/null || fail 'a dry run stores nothing'
+for i in $(seq 1 55); do an send "n$i" >/dev/null; done
+an pull --json | jq -e '(.data.events | length) == 50 and .data.last == 57 and .data.events[0].text == "n6"' >/dev/null || fail "the queue keeps the newest 50: $(an pull --json | jq -c '[.data.last, (.data.events|length)]')"
+an kinds --json | jq -e '.data.kinds.color == "color-picker" and .data.kinds.qr == "qrcode"' >/dev/null || fail 'kinds'
+an clear >/dev/null; an pull --json | jq -e '.data.last == 0' >/dev/null || fail 'clear'
+
+# ---- ai running: the installed agents of the catalog, counted by process name ----
+stub claude 'true'; stub codex 'true'
+stub pgrep 'if [[ "$2" == "claude" ]]; then echo 2; elif [[ "$2" == "codex" ]]; then echo 1; else echo 0; fi'
+stub tmux 'if [[ "$1" == "list-sessions" ]]; then printf "bxrig-ai-a\nbxrig-ai-b\nother\n"; else exit 1; fi'
+run "$binary" ai running --json | jq -e '(.data.agents | map(select(.id == "claude-code")) | .[0].running) == 2 and (.data.agents | map(select(.id == "codex-cli")) | .[0].running) == 1 and (.data.agents | map(.id) | index("gemini-cli")) == null' >/dev/null || fail "ai running: $(run "$binary" ai running --json | jq -c .data)"
+run "$binary" ai running --json | jq -e '.data.total >= 3 and (.data.agents | last | .id) == "bxrig"' >/dev/null || fail 'ai running adds the BxRig sessions row last'
 echo "island-tools-test ok"

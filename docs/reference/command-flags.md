@@ -294,6 +294,13 @@ Type `value` is written `--flag=VALUE`, `bool` is written bare, and `any` was fo
 | `emoji` | `--category` | value | `food` | On list: one category, a part of its name (food, flags) |
 | `emoji` | `--limit` | value | `20` | On list and recent: the most rows (default 200 and 30) |
 | `forcequit` | `--pick` | bool |  | Click the window to kill (the crosshair) |
+| `announce` | `--kind` | value | `custom` | screenshot, recording, color, ocr, qr, ai or custom |
+| `announce` | `--glyph` | value |  | A Tabler glyph name; the kind has a default |
+| `announce` | `--page` | value |  | The island card page a click opens |
+| `announce` | `--seconds` | value | `8` | Seconds the pill shows it, 0 to 30 (0 = until clicked) |
+| `announce` | `--open` | value |  | A file or folder a click opens |
+| `announce` | `--run` | value |  | A command a click runs |
+| `announce` | `--since` | value | `12` | The last event id you saw (announce pull) |
 | `timer` | `--label` | value |  | A name shown with the timer |
 | `timer` | `--work` | value | `50m` | Pomodoro work turn (default 25m) |
 | `timer` | `--rest` | value | `10m` | Pomodoro rest turn (default 5m) |

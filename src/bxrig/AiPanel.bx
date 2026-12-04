@@ -9,6 +9,7 @@
 //   ai panel add ID... [--yes]        show it even when it is not installed
 //   ai panel remove ID... [--yes]     hide it even when it is installed
 //   ai panel reset [--yes]            back to the installed ones only
+//   ai running [--json]               how many sessions of each agent run now (the island pill and the AI Center both read it)
 class AiPanel {
 	function init( cli, runner = "" ) {
 		variables.cli = arguments.cli;
@@ -191,6 +192,45 @@ class AiPanel {
 		// tokens_today only when an agent reports it (the panel hides the line otherwise)
 		if ( tokens > 0 ) d[ "tokens_today" ] = tokens;
 		return d;
+	}
+
+	/**
+	 * Counts how many processes of each installed coding agent are running now.
+	 *
+	 * Every agent comes from the AI catalog (AiAgents), so a new agent shows up here without another list to edit. BxRig's own tmux
+	 * sessions (bxrig ai session) are counted as one more agent, "bxrig".
+	 *
+	 * @return An array of structs { id, name, running } for the installed agents, then the BxRig sessions row; running is a count (0 when idle).
+	 */
+	function runningRows() {
+		var rows = [];
+		var have = variables.proc.has( "pgrep" );
+		for ( var a in new bxrig.AiAgents().all() ) {
+			if ( !installed( a.command ) ) continue;
+			var n = 0;
+			if ( have ) {
+				var r = variables.proc.exec( [ "pgrep", "-cx", a.command ], 10 );
+				n = isNumeric( trim( r.output ) ) ? int( trim( r.output ) ) : 0;
+			}
+			rows.append( { id: a.id, name: a.name, running: n } );
+		}
+		rows.append( { id: "bxrig", name: "BxRig AI", running: new bxrig.AiSession( variables.cli ).names().len() } );
+		return rows;
+	}
+
+	/**
+	 * Runs `ai running`: shows which coding agents run now.
+	 *
+	 * @param asJson True for the JSON envelope { agents: [ { id, name, running } ], total }.
+	 *
+	 * @return Exit 0.
+	 */
+	function runningCmd( asJson ) {
+		var rows = runningRows();
+		var total = 0;
+		for ( var r in rows ) total += r.running;
+		var lines = rows.filter( function( r ) { return r.running > 0; } ).map( function( r ) { return r.name & ": " & r.running & " running"; } );
+		return variables.out.say( "ok", { agents: rows, total: total }, arguments.asJson, lines.len() ? lines : [ "No agent is running." ] );
 	}
 
 	function run( asJson ) {
