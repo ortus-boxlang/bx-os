@@ -21,8 +21,8 @@ end
 local function draw()
 	local container = barWidget.isVertical() and ui.column or ui.row
 	if data.state == "none" then
-		barWidget.render(ui.glyph({ name = "music", size = 16 }))
-		barWidget.setTooltip("Media player: nothing is playing")
+		-- nothing plays: the widget is not on the bar at all (the middle of the bar is for things that come and go)
+		barWidget.setVisible(false)
 		return
 	end
 	local label = data.title

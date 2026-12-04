@@ -39,6 +39,17 @@ class BarSettings {
 		var st = isStruct( arguments.s ) ? arguments.s : readState();
 		return structKeyExists( st.bar, "layout" ) && variables.nc.validLayout( st.bar.layout ) ? st.bar.layout : variables.nc.defaultLayout();
 	}
+	/**
+	 * Reads the saved bar size.
+	 *
+	 * @param s The appearance state already read, or "" to read the file.
+	 *
+	 * @return A preset name from NoctaliaConfig.sizes(); the default when none was saved or the saved one is not valid.
+	 */
+	function size( s = "" ) {
+		var st = isStruct( arguments.s ) ? arguments.s : readState();
+		return structKeyExists( st.bar, "size" ) && variables.nc.validSize( st.bar.size ) ? st.bar.size : variables.nc.defaultSize();
+	}
 	// The dock is on unless dock.mode is off.
 	function dockOn( s = "" ) {
 		var st = isStruct( arguments.s ) ? arguments.s : readState();
@@ -68,6 +79,7 @@ class BarSettings {
 		var assets = new bxrig.Assets( variables.cli );
 		return {
 			layout: layout( st ),
+			size: size( st ),
 			dock: dockOn( st ),
 			dockAuto: structKeyExists( st.dock, "mode" ) && compare( st.dock.mode, "autohide" ) == 0,
 			dockPos: structKeyExists( st.dock, "position" ) && arrayFind( [ "top", "bottom", "left", "right" ], st.dock.position ) ? st.dock.position : "bottom",
@@ -154,6 +166,34 @@ class BarSettings {
 		s.bar.layout = v;
 		if ( !arguments.dry ) { if ( writeState( s ) != 0 ) return out.fail( "failed", "could not save " & stateFile(), arguments.asJson ); }
 		return finish( out, "bar layout", v, s, arguments.dry, arguments.yes, arguments.asJson, [ variables.nc.describe( v ) ], { layout: v, zones: variables.nc.zones( v, options( s ) ) } );
+	}
+
+	// ---- appearance bar size small|medium|large|xlarge|status ----
+	/**
+	 * Runs `appearance bar size`: shows or sets how big the top bar and its icons are.
+	 *
+	 * The size is saved in appearance.json and config.toml is rendered again (backup, journal), then a running Noctalia reloads it at once.
+	 *
+	 * @param args The words after `bar size`: one of small, medium, large, xlarge or status.
+	 * @param dry True to show what would change without writing.
+	 * @param yes True to replace a config.toml that has changes of the user's own.
+	 * @param asJson True to print the JSON envelope.
+	 *
+	 * @return The exit code: 0 done, 2 usage or a plan that needs --yes, 6 a failed write, 8 the file is a link or special.
+	 */
+	function sizeCmd( args, dry, yes, asJson ) {
+		var out = scoped( "appearance bar size" );
+		var v = arguments.args.len() == 1 ? arguments.args[ 1 ] : "";
+		var s = readState();
+		if ( v == "status" ) {
+			var spec = variables.nc.sizeSpec( size( s ) );
+			return out.say( "ok", { size: size( s ), sizes: variables.nc.sizes(), spec: spec }, arguments.asJson,
+				[ "Bar size: " & size( s ) & "   (" & spec.thickness & " px high, icons and text x" & spec.scale & ", " & spec.spacing & " px between widgets)", "  small | medium | large | xlarge   (bxrig appearance bar size large)" ] );
+		}
+		if ( !variables.nc.validSize( v ) ) return out.fail( "usage", "usage: bxrig appearance bar size " & variables.nc.sizes().toList( "|" ) & "|status", arguments.asJson );
+		s.bar.size = v;
+		if ( !arguments.dry ) { if ( writeState( s ) != 0 ) return out.fail( "failed", "could not save " & stateFile(), arguments.asJson ); }
+		return finish( out, "bar size", v, s, arguments.dry, arguments.yes, arguments.asJson, [], { size: v, spec: variables.nc.sizeSpec( v ) } );
 	}
 
 	// ---- appearance dock on|off|toggle|status ----
