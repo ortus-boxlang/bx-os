@@ -15,15 +15,16 @@ Status: **decided** means the owner chose it; **planned** means it is agreed and
 |---|---|---|
 | Top bar layout (wizard) | Asks Minimal, Standard (default, recommended) or Dense, with a preview in the TUI | decided |
 | Minimal layout | Keeps workspaces, active window and quick settings | decided |
-| Dock | ON by default; its first icon is the pinned Apps entry (`bxrig-apps.desktop`), which opens the BxRig app grid (`bxrig/launcher:apps`); the built-in launcher button is off; with the dock off, the same Apps button sits in the bar after the logo | decided |
-| Clock | One widget showing `Nov 5 - 04:00` (format is user-configurable); its popover shows other zones and a route to the calendar; clock and world clock are merged | decided |
+| Dock | ON by default; its first icon is the pinned Apps entry (`bxrig-apps.desktop`), which opens the BxRig app grid (`bxrig/launcher:apps`); the built-in launcher button is off; with the dock off, the same Apps button sits in the bar after the clock | decided |
+| Clock | One widget showing `Nov 5 - 04:00` (format is user-configurable), second in the bar right after the logo; its popover shows other zones with their weather and a route to the calendar; clock and world clock are merged. No weather icon in the clock | decided |
 | Battery | Shows the percentage, and only on laptops | decided |
 | Clipboard history | Top right of the bar | decided |
 | Last two icons | Quick settings, then control center (control center is last) | decided |
 | Caffeine | A switch inside quick settings | decided |
 | Quick settings | The `bxrig/quick` plugin (evolved from the theme switcher): a popover of switches and pickers (Caffeine, Do Not Disturb, Dark/Light/Auto, Dock, Battery percentage, App grid style, Top bar layout, Clock format, Night light note, Control Center button), with the theme list and preview as its second page (Themes row) | decided |
 | Battery and power | One panel: the built-in battery widget stays; left click opens the `bxrig/power` panel (profile, lid on battery and AC, Suspend, Hibernate, charge limit when supported), right click the control center Power tab; the `power_profile` widget stays off the bar | decided |
-| Brightness, weather | Noctalia built-ins, not on the bar | decided |
+| Brightness | Noctalia built-in, not on the bar | decided |
+| Weather | Noctalia's built-in weather widget sits in the middle of the Dense bar, next to the island; BxRig's Clock panel shows weather for the followed cities | decided |
 | VPN | Its own bar icon; NordVPN, NordLayer, Tailscale, Mullvad and NetworkManager profiles in one pick-one list with data-driven adapters; an allow-several toggle (built: `bxrig vpn`, plugin `bxrig/vpn`; the look is checked on screen later) | decided |
 | System popover | Updates and Backups (`bxrig/system`: bar glyph with the waiting-update count, tabs Updates and Backups; built, visual check pending) | decided |
 | Developer panel | Separate from System: databases, containers, VMs (plugin `bxrig/dev`, `bxrig containers list\|start\|stop\|restart\|logs`) | decided |

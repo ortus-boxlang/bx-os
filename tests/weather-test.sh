@@ -88,9 +88,7 @@ run "$binary" time near @40.4,-3.7 --json | jq -e '.data.zone == "Europe/Madrid"
 run "$binary" time near @-33.9,151.2 --json | jq -e '.data.zone == "Australia/Sydney"' >/dev/null || fail 'time near Sydney'
 [[ "$(code "$binary" time near 40)" == 2 && "$(code "$binary" time near x,y)" == 2 ]] || fail 'time near needs two numbers'
 
-# ---- weather in the bar ----
-[[ "$(code "$binary" time bar weather sometimes)" == 2 ]] || fail 'bad bar weather exits 2'
-run "$binary" time bar weather both --yes >/dev/null; grep -q '^weather = "both"' "$tmp/cfg/noctalia/config.toml" || fail 'the bar weather setting is written into the Noctalia config for the Clock plugin'
-run "$binary" time bar status --json | jq -e '.data.weather == "both"' >/dev/null || fail 'time bar status reads it back'
-run "$binary" time bar weather off --yes >/dev/null; grep -q '^weather = "off"' "$tmp/cfg/noctalia/config.toml" || fail 'off'
+# ---- the bar clock has no weather setting (weather stays in the cities and Dense's Noctalia widget) ----
+run "$binary" appearance bar layout standard >/dev/null; grep -q '^\[plugin_settings."bxrig/clock"\]' "$tmp/cfg/noctalia/config.toml" || fail 'the Clock plugin settings were not rendered'
+! grep -q '^weather = ' "$tmp/cfg/noctalia/config.toml" || fail 'the Clock plugin has no weather-in-bar setting'
 echo "weather-test ok"

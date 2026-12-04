@@ -590,7 +590,7 @@ local function setLocale(id)
 	P:render()
 end
 
--- Format: the bar clock text (hours, date, seconds), temperature units and weather in the bar.
+-- Format: the bar clock text (hours, date, seconds), the locale and temperature units for the cities below.
 local function formatPage(s)
 	local hours, seconds, date = parseFormat(s.format)
 	local busy = s.formatBusy
@@ -616,11 +616,6 @@ local function formatPage(s)
 			change({ "weather", "units", id, "--yes" }, function()
 				P.state.units = id
 				loadAll()
-			end)
-		end, busy)),
-		labeled("Weather in the bar", "cloud", choiceRow("barwx", { { id = "off", label = "Off" }, { id = "icon", label = "Icon" }, { id = "temp", label = "Degrees" }, { id = "both", label = "Both" } }, s.barWeather, function(id)
-			change({ "time", "bar", "weather", id, "--yes" }, function()
-				P.state.barWeather = id
 			end)
 		end, busy)),
 	}
@@ -997,9 +992,6 @@ function loadAll()
 	P:fetch({ "weather", "units" }, function(data)
 		P.state.units = str(data.units) ~= "" and str(data.units) or "auto"
 	end, { channel = "units", onError = function() end })
-	P:fetch({ "time", "bar" }, function(data)
-		P.state.barWeather = str(data.weather) ~= "" and str(data.weather) or "off"
-	end, { channel = "barweather", onError = function() end })
 	P:fetch({ "time", "status" }, function(data)
 		P.state.machine = data
 	end, { channel = "machine", onError = function() end })
@@ -1032,7 +1024,6 @@ P = framework.panel({
 			coords = {},
 			hereWx = nil,
 			units = "auto",
-			barWeather = "off",
 			machine = nil,
 			places = nil,
 			placeErr = nil,

@@ -15,11 +15,11 @@ c = tomllib.load(open(sys.argv[1], 'rb'))
 assert c['theme']['custom_palette'] == 'BxRig' and c['theme']['source'] == 'custom'
 assert c['bar']['order'] == ['main'] and c['bar']['main']['position'] == 'top'
 m = c['bar']['main']
-# Standard: logo, minimized drawer, workspaces, active window | clock, media | ... quick settings, control center (the grid button is in the dock)
-assert m['start'] == ['bxrig-menu', 'bxrig-minimized', 'workspaces', 'bxrig-clock', 'active_window'] and m['center'] == ['bxrig-island'] and m['end'][-2:] == ['bxrig-quick', 'bxrig-control'] and 'battery' not in m['end'] and 'launcher' not in m['start']
+# Standard: logo, clock, minimized drawer, workspaces, active window | island | ... quick settings, control center (the grid button is in the dock)
+assert m['start'] == ['bxrig-menu', 'bxrig-clock', 'bxrig-minimized', 'workspaces', 'active_window'] and m['center'] == ['bxrig-island'] and m['end'][-2:] == ['bxrig-quick', 'bxrig-control'] and 'battery' not in m['end'] and 'launcher' not in m['start']
 assert 'keyboard_layout' in m['end'] and c['widget']['keyboard_layout']['hide_when_single_layout'] is True
 assert 'bxrig-keyboard' not in m['end'] and 'bxrig/keyboard' not in c['plugins']['enabled']
-assert c['widget']['bxrig-clock']['type'] == 'bxrig/clock:bar' and c['plugin_settings']['bxrig/clock']['format'] == '%b %-d - %H:%M'
+assert c['widget']['bxrig-clock']['type'] == 'bxrig/clock:bar' and c['plugin_settings']['bxrig/clock']['format'] == '%b %-d - %H:%M' and 'weather' not in c['plugin_settings']['bxrig/clock']
 assert c['plugin_settings']['bxrig/power']['command'] == '/usr/local/bin/bxrig'
 assert c['widget']['bxrig-menu']['type'] == 'custom_button' and c['widget']['bxrig-menu']['actions']['left'] == 'panel-toggle bxrig/launcher:menu'
 assert c['widget']['bxrig-minimized']['type'] == 'bxrig/minimized:bar' and c['plugin_settings']['bxrig/minimized']['command'] == '/usr/local/bin/bxrig'

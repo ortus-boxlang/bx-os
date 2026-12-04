@@ -18,9 +18,10 @@
 # After a successful build it provisions this machine with the same stages as bootstrap/install.sh (packages, toolchains, the
 # fresh dist/bxrig, core apps), then starts the setup wizard at a terminal. --defaults runs the wizard with its defaults when
 # there is no terminal. --no-setup only builds; --no-wizard skips just the wizard.
-# --local skips those provisioning stages: it wipes your noctalia and bxrig config directories, reinstalls the fresh binary,
-# applies (forces) the generated noctalia bar config, re-runs the setup wizard, then fully restarts Hyprland. --no-setup skips
-# the local install too.
+# --local skips those provisioning stages: it wipes your bxrig and noctalia config, Noctalia's live state (settings.toml) and
+# caches, and the installed plates and icon theme, reinstalls the fresh binary, applies (forces) the generated noctalia bar
+# config, re-runs the setup wizard, then fully restarts Hyprland. Use it to see changed SVGs, layouts and settings on this
+# machine. --no-setup skips the local install too.
 # .cache/dev.env records the MatchBox path, repo, ref and commit. Switch: scripts/setup-local.sh --matchbox branch --matchbox-branch bxrig
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -174,6 +175,10 @@ summary() {
 # tool) here is not a build failure, and a restart failing only means the running session keeps its old config until the next
 # login.
 restart_desktop() {
+	if [[ -z "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]]; then
+		echo "Desktop is not running here; changes apply at your next login."
+		return 0
+	fi
 	if command -v uwsm >/dev/null 2>&1; then
 		echo
 		echo "== restart Hyprland (uwsm stop) =="
@@ -194,33 +199,52 @@ restart_desktop() {
 	fi
 	echo "uwsm is not available; cannot restart Hyprland."
 }
-# Wipe config, reinstall the binary, re-run the wizard, then fully restart the desktop.  Leave BXRIG_BIN_DIR alone so the
-# destination is the same one the system-wide installer uses.
+# Wipe BxRig config plus Noctalia's config, live state and caches, refresh the installed plates and icon theme, reinstall the
+# binary, re-run the wizard, then fully restart the desktop. Noctalia's settings.toml and in-memory image cache survive a plain
+# config-reload, so a local build with changed SVGs would otherwise keep showing the old picture. Leave BXRIG_BIN_DIR alone so
+# the destination is the same one the system-wide installer uses.
 local_install() {
 	local inst="$root/bootstrap/install.sh" bin="$root/dist/bxrig"
+	local cfg="${XDG_CONFIG_HOME:-$HOME/.config}"
+	local bxrig_cfg="${BXRIG_CONFIG_HOME:-$cfg}"
+	local state="${XDG_STATE_HOME:-$HOME/.local/state}"
+	local cache="${XDG_CACHE_HOME:-$HOME/.cache}"
+	local data="${XDG_DATA_HOME:-$HOME/.local/share}"
 	[[ -f "$inst" ]] || { echo "No installer at $inst" >&2; return 4; }
 	[[ -x "$bin" ]] || { echo "No built binary at $bin" >&2; return 4; }
-	# Wipe existing config so the wizard starts fresh.
-	echo "== local install: wiping config directories =="
-	rm -rf "${XDG_CONFIG_HOME:-$HOME/.config}/noctalia"
-	rm -rf "${XDG_CONFIG_HOME:-$HOME/.config}/bxrig"
-	# Install the fresh binary and apply bar config.
+	# Install the fresh binary first: if it cannot be installed, stop before wiping anything.
 	echo "== local install: the bxrig binary from dist/bxrig =="
-	if bash "$inst" binary --yes --force --binary "$bin" 2>&1; then
-		: # installer handled it
-	elif ! cp -f "$bin" "${BXRIG_BIN_DIR:-/usr/local/bin}/bxrig" 2>/dev/null; then
-		echo "Could not install binary (no sudo, and not writable). Skipping binary install."
+	if ! bash "$inst" binary --yes --force --binary "$bin" 2>&1; then
+		# no sudo (or the installer stage failed): copy it where the installer would have
+		if ! { mkdir -p "${BXRIG_BIN_DIR:-/usr/local/bin}" && cp -f "$bin" "${BXRIG_BIN_DIR:-/usr/local/bin}/bxrig"; } 2>/dev/null; then
+			echo "Could not install the binary (no sudo, and ${BXRIG_BIN_DIR:-/usr/local/bin} is not writable); nothing was changed." >&2
+			return 1
+		fi
 	fi
-	# Deploy SVG plates (boxy brain icon, etc.) to ~/.local/share/bxrig/plates/.
-	echo "== local install: deploy SVG plates =="
-	bxrig assets install --yes 2>&1 || echo "warning: assets install skipped" >&2
-	echo "== local install: apply the noctalia bar config =="
-	bxrig config apply noctalia --force --yes 2>&1 || echo "warning: config apply skipped (may already be clean or drifted)" >&2
-	# Re-run the setup wizard (defaults, non-interactive).
-	echo "== local install: re-running the setup wizard =="
 	local installed="${BXRIG_BIN_DIR:-/usr/local/bin}/bxrig"
+	[[ -x "$installed" ]] || installed="$(command -v bxrig || true)"
+	[[ -n "$installed" ]] || { echo "No bxrig binary to run after the install" >&2; return 1; }
+	# Wipe config and Noctalia's live state and caches: the wizard starts fresh, settings.toml cannot keep pointing at an old
+	# icon, and the thumbnails and community caches do not survive.
+	echo "== local install: wiping config and Noctalia state/caches =="
+	rm -rf "$cfg/noctalia" "$bxrig_cfg/bxrig"
+	rm -rf "$state/noctalia" "$cache/noctalia"
+	# `assets install` keeps files that already exist and the icon theme is rewritten only when its marker is stale, so remove
+	# the plates, the app icons and the icon-theme marker this checkout owns. The stages below write the new SVGs.
+	echo "== local install: refreshing the installed plates and icons =="
+	rm -rf "$data/bxrig/plates"
+	rm -f "$data/icons/BxRig/.bxrig-icons"
+	rm -f "$data/icons/hicolor/scalable/apps/bxrig.svg" "$data/icons/hicolor/scalable/apps/bxrig-apps.svg"
+	rm -f "$data"/icons/hicolor/*/apps/bxrig.png
+	# Deploy the SVG plates (the Boxy bar icon, the menu and grid) to ~/.local/share/bxrig/plates/.
+	echo "== local install: deploy SVG plates =="
+	"$installed" assets install --yes 2>&1 || echo "warning: assets install skipped" >&2
+	echo "== local install: apply the noctalia bar config =="
+	"$installed" config apply noctalia --force --yes 2>&1 || echo "warning: config apply skipped (may already be clean or drifted)" >&2
+	# Re-run the setup wizard (defaults, non-interactive); it also rewrites the BxRig icon theme whose marker was removed.
+	echo "== local install: re-running the setup wizard =="
 	"$installed" init --defaults --yes 2>&1 || echo "warning: wizard skipped (binary may not be on PATH yet)" >&2
-	# Full restart.
+	# Full restart so Noctalia drops its in-memory image cache.
 	restart_desktop
 }
 # Provision this machine from the local checkout, with the exact binary and MatchBox just built. These are the same stages the

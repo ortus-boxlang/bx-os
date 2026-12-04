@@ -14,7 +14,7 @@ scripts/dev-build.sh
 bash bootstrap/install.sh binary --yes --force --binary "$PWD/dist/bxrig"
 ```
 
-`scripts/setup-local.sh --local` does those two steps together (build, install to the system-wide destination, apply (force) the generated noctalia bar config so layout and widget changes are picked up, then best-effort `hyprctl reload` and `noctalia msg config-reload` when the desktop is running) without the packages/toolchains/PATH/core/wizard provisioning stages.
+`scripts/setup-local.sh --local` builds, installs the binary, wipes the BxRig and Noctalia config, Noctalia's live state (`settings.toml`) and caches, refreshes the installed plates and icon theme, applies (forces) the generated noctalia bar config, re-runs the wizard and restarts the desktop. Use it to see changed SVGs, layouts and settings on this machine; it does not run the packages/toolchains/PATH/core provisioning stages.
 
 Use the development MatchBox configured in `.cache/dev.env`. If the build reports that MatchBox is missing, run the local setup workflow rather than silently using an incompatible compiler.
 

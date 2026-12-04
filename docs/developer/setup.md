@@ -104,7 +104,7 @@ scripts/setup-local.sh --matchbox-branch v0.14.0 --release
 
 ### Build without touching the machine
 
-After the build, `setup-local.sh` also installs packages and toolchains and starts `bxrig init`, like the web installer does. On a machine that is already set up, `scripts/setup-local.sh --local` rebuilds, installs only the binary, and asks a running desktop to reload its config instead — it never restarts Hyprland itself (that would end your session).
+After the build, `setup-local.sh` also installs packages and toolchains and starts `bxrig init`, like the web installer does. On a machine that is already set up, `scripts/setup-local.sh --local` rebuilds, installs the binary, wipes the BxRig and Noctalia config plus Noctalia's live state and caches, refreshes the installed plates and icon theme, re-runs the wizard and restarts the desktop. It is the way to see changed SVGs, layouts and settings locally.
 
 | Flag | Effect |
 |---|---|

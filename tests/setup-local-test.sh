@@ -83,7 +83,13 @@ case "$url" in
 esac
 FAKE
 # The desktop tools are faked too, so --local can be tested without a running session. FAKE_NOCTALIA=1 makes the
-# pgrep fake report a live shell; HYPRLAND_INSTANCE_SIGNATURE=x makes the script try hyprctl.
+# pgrep fake report a live shell; HYPRLAND_INSTANCE_SIGNATURE=x makes the script try to restart the desktop. uwsm is
+# faked first so the test can never stop the real session.
+cat > "$tmp/bin/uwsm" <<'FAKE'
+#!/usr/bin/env bash
+printf 'uwsm %s\n' "$*" >> "${FAKE_LOG:-/dev/null}"
+exit 0
+FAKE
 cat > "$tmp/bin/hyprctl" <<'FAKE'
 #!/usr/bin/env bash
 printf 'hyprctl %s\n' "$*" >> "${FAKE_LOG:-/dev/null}"
@@ -106,6 +112,8 @@ printf 'bxrig %s\n' "$*" >> "${FAKE_LOG:-/dev/null}"
 exit 0
 FAKE
 chmod +x "$tmp/bin/"* "$tmp/mvmbin/"*
+# Safety: every script under test runs with $tmp/bin first, so uwsm must resolve to the fake and never to the real one.
+[[ "$(PATH="$tmp/bin:$base_path" command -v uwsm)" == "$tmp/bin/uwsm" ]] || fail "uwsm is not faked on the test PATH"
 
 n=0
 # fresh: a scratch repo with the scripts under test (root = $w/repo, so .cache is $w/repo/.cache); a clean HOME without mvm
@@ -137,13 +145,18 @@ FAKE
 	: > "$log"
 }
 # run SCRIPT ARGS...: output in $w/out, exit code in $rc; env: BXRIG_MATCHBOX_* are cleared unless the case sets them.
+# Every XDG/BXRIG directory is pointed at the case HOME, so a script can never touch the real config, state, cache or data.
 # mvm is only on the PATH when the case sets with_mvm=1.
 with_mvm=0
 run() {
 	local s="$1" p="$tmp/bin"; shift
 	(( ! with_mvm )) || p="$p:$tmp/mvmbin"
 	set +e
-	env -u BXRIG_MATCHBOX_BRANCH -u BXRIG_MATCHBOX_REPO -u MVM_HOME -u HYPRLAND_INSTANCE_SIGNATURE "${extra_env[@]}" PATH="$p:$base_path" FAKE_LOG="$log" MB_VERSION="$manifest_version" FAKE_MB_TEMPLATE="$tmp/mb-template" \
+	env -u BXRIG_MATCHBOX_BRANCH -u BXRIG_MATCHBOX_REPO -u MVM_HOME -u HYPRLAND_INSTANCE_SIGNATURE \
+		-u BXRIG_CONFIG_HOME -u BXRIG_STATE_HOME -u BXRIG_DATA_HOME -u BXRIG_CACHE_HOME \
+		XDG_CONFIG_HOME="$tmp/home/.config" XDG_STATE_HOME="$tmp/home/.local/state" \
+		XDG_CACHE_HOME="$tmp/home/.cache" XDG_DATA_HOME="$tmp/home/.local/share" \
+		"${extra_env[@]}" PATH="$p:$base_path" FAKE_LOG="$log" MB_VERSION="$manifest_version" FAKE_MB_TEMPLATE="$tmp/mb-template" \
 		bash "$r/scripts/$s" "$@" </dev/null > "$w/out" 2>&1
 	rc=$?
 	set -e
@@ -238,7 +251,7 @@ fresh; run setup-local.sh --matchbox-repo=https://github.com/someone/matchbox-fo
 has "$log" "--branch topic https://github.com/someone/matchbox-fork.git $(mbdir someone-matchbox-fork-topic)" "a full URL is kept, .git is not in the dir name"
 fresh; run setup-local.sh --matchbox-repo https://git.example.org/team/mb --no-build
 has "$log" "--branch bxrig https://git.example.org/team/mb $(mbdir git.example.org-team-mb-bxrig)" "repo alone: another host, manifest ref"
-env_run() { set +e; env PATH="$tmp/bin:$base_path" FAKE_LOG="$log" MB_VERSION="$manifest_version" FAKE_MB_TEMPLATE="$tmp/mb-template" HOME="$tmp/home" BXRIG_BIN_DIR="$tmp/home/.local/bin" "$@" bash "$r/scripts/setup-local.sh" --no-build </dev/null > "$w/out" 2>&1; rc=$?; set -e; }
+env_run() { set +e; env -u BXRIG_CONFIG_HOME -u BXRIG_STATE_HOME -u BXRIG_DATA_HOME -u BXRIG_CACHE_HOME XDG_CONFIG_HOME="$tmp/home/.config" XDG_STATE_HOME="$tmp/home/.local/state" XDG_CACHE_HOME="$tmp/home/.cache" XDG_DATA_HOME="$tmp/home/.local/share" PATH="$tmp/bin:$base_path" FAKE_LOG="$log" MB_VERSION="$manifest_version" FAKE_MB_TEMPLATE="$tmp/mb-template" HOME="$tmp/home" BXRIG_BIN_DIR="$tmp/home/.local/bin" "$@" bash "$r/scripts/setup-local.sh" --no-build </dev/null > "$w/out" 2>&1; rc=$?; set -e; }
 fresh; env_run BXRIG_MATCHBOX_BRANCH=develop BXRIG_MATCHBOX_REPO=someone/fork
 has "$log" "--branch develop https://github.com/someone/fork $(mbdir someone-fork-develop)" "env vars"
 fresh; env_run BXRIG_MATCHBOX_BRANCH=develop
@@ -426,30 +439,55 @@ fresh; run setup-local.sh --matchbox branch --no-setup
 lacks "$log" "installer " "--no-setup: no installer stage ran"
 has "$w/out" "Machine setup skipped (--no-setup)" "--no-setup: says so"
 
-# --local: only the binary stage, then tell a running desktop to reload. No packages, toolchains, PATH, core apps or wizard.
-fresh; extra_env=(HOME="$tmp/home" BXRIG_BIN_DIR="$tmp/home/.local/bin" HYPRLAND_INSTANCE_SIGNATURE=x FAKE_NOCTALIA=1); run setup-local.sh --matchbox branch --local; extra_env=(HOME="$tmp/home" BXRIG_BIN_DIR="$tmp/home/.local/bin")
+# --local: wipe config, Noctalia's live state and caches, and the stale plates/icon marker; install only the binary; refresh
+# the assets; re-run the wizard; restart the desktop. No packages, toolchains, PATH or core apps.
+fresh
+mkdir -p "$tmp/home/.config/noctalia" "$tmp/home/.config/bxrig" \
+         "$tmp/home/.local/state/noctalia" "$tmp/home/.cache/noctalia" \
+         "$tmp/home/.local/share/bxrig/plates" "$tmp/home/.local/share/icons/BxRig" \
+         "$tmp/home/.local/share/icons/hicolor/scalable/apps"
+touch "$tmp/home/.config/noctalia/config.toml" "$tmp/home/.config/bxrig/appearance.json" \
+      "$tmp/home/.local/state/noctalia/settings.toml" "$tmp/home/.cache/noctalia/thumb.webp" \
+      "$tmp/home/.local/share/bxrig/plates/bxrig-boxy.svg" "$tmp/home/.local/share/icons/BxRig/.bxrig-icons" \
+      "$tmp/home/.local/share/icons/hicolor/scalable/apps/bxrig.svg"
+extra_env=(HOME="$tmp/home" BXRIG_BIN_DIR="$tmp/home/.local/bin" HYPRLAND_INSTANCE_SIGNATURE=x FAKE_NOCTALIA=1)
+run setup-local.sh --matchbox branch --local
+extra_env=(HOME="$tmp/home" BXRIG_BIN_DIR="$tmp/home/.local/bin")
 [[ $rc == 0 ]] || fail "--local: exit $rc: $(cat "$w/out")"
 has "$log" "installer binary --yes --force --binary $r/dist/bxrig [mb=none]" "--local: installs the binary just built"
 lacks "$log" "installer packages" "--local: no packages"; lacks "$log" "installer toolchains" "--local: no toolchains"
 lacks "$log" "installer path" "--local: no PATH stage"; lacks "$log" "installer core" "--local: no core apps"
-lacks "$log" "fakebin init" "--local: no wizard"
-has "$log" "hyprctl reload" "--local: reloads Hyprland"; has "$log" "noctalia msg config-reload" "--local: reloads Noctalia"
+has "$log" "fakebin assets install --yes" "--local: deploys the assets"
+has "$log" "fakebin config apply noctalia --force --yes" "--local: applies the bar config"
+has "$log" "fakebin init --defaults --yes" "--local: re-runs the wizard"
+has "$log" "uwsm stop" "--local: restarts the desktop"
+has "$log" "noctalia msg config-reload" "--local: reloads Noctalia"
 [[ -x "$tmp/home/.local/bin/bxrig" ]] || fail "--local: the binary stage did not install bxrig"
 has "$w/out" "== local install: the bxrig binary from dist/bxrig ==" "--local: names the stage"
-# without a running desktop the reloads are skipped, not an error
+for p in .config/noctalia .config/bxrig .local/state/noctalia .cache/noctalia .local/share/bxrig/plates; do
+	[[ ! -e "$tmp/home/$p" ]] || fail "--local: $p was not cleared"
+done
+[[ ! -e "$tmp/home/.local/share/icons/BxRig/.bxrig-icons" ]] || fail "--local: the icon-theme marker was not cleared"
+[[ ! -e "$tmp/home/.local/share/icons/hicolor/scalable/apps/bxrig.svg" ]] || fail "--local: the app icon was not cleared"
+# without a running desktop the restart is skipped, not an error
 fresh; run setup-local.sh --matchbox branch --local
 [[ $rc == 0 ]] || fail "--local without a desktop: exit $rc: $(cat "$w/out")"
-lacks "$log" "hyprctl reload" "--local: no Hyprland here"; lacks "$log" "noctalia msg config-reload" "--local: no Noctalia here"
+lacks "$log" "uwsm stop" "--local: no desktop restart"; lacks "$log" "noctalia msg config-reload" "--local: no Noctalia here"
 has "$w/out" "Desktop is not running here; changes apply at your next login." "--local: says reloads were skipped"
 # --no-setup wins over --local: no machine changes at all
 fresh; run setup-local.sh --matchbox branch --local --no-setup
 [[ $rc == 0 ]] || fail "--local --no-setup: exit $rc: $(cat "$w/out")"
 lacks "$log" "installer " "--local --no-setup: no installer stage ran"
-# a failed local install must not reload the old desktop
+# a failed binary stage falls back to copying the built binary, then the rest of the local install runs
 fresh; extra_env=(HOME="$tmp/home" BXRIG_BIN_DIR="$tmp/home/.local/bin" HYPRLAND_INSTANCE_SIGNATURE=x FAKE_NOCTALIA=1 FAKE_INSTALLER_FAIL=binary); run setup-local.sh --matchbox branch --local; extra_env=(HOME="$tmp/home" BXRIG_BIN_DIR="$tmp/home/.local/bin")
-[[ $rc != 0 ]] || fail "--local: a failed install must fail setup-local"
-lacks "$log" "hyprctl reload" "--local: no reload after a failed install"
-lacks "$log" "noctalia msg config-reload" "--local: no reload after a failed install"
+[[ $rc == 0 ]] || fail "--local: the binary fallback should still succeed: exit $rc: $(cat "$w/out")"
+[[ -x "$tmp/home/.local/bin/bxrig" ]] || fail "--local: the fallback did not install the binary"
+has "$log" "uwsm stop" "--local: the fallback still restarts the desktop"
+# when the binary cannot be installed at all, nothing else is wiped or restarted
+fresh; touch "$tmp/home/not-a-directory"; extra_env=(HOME="$tmp/home" BXRIG_BIN_DIR="$tmp/home/not-a-directory" HYPRLAND_INSTANCE_SIGNATURE=x FAKE_NOCTALIA=1 FAKE_INSTALLER_FAIL=binary); run setup-local.sh --matchbox branch --local; extra_env=(HOME="$tmp/home" BXRIG_BIN_DIR="$tmp/home/.local/bin")
+[[ $rc != 0 ]] || fail "--local: an uninstallable binary must fail setup-local"
+lacks "$log" "uwsm stop" "--local: no restart when the binary could not be installed"
+lacks "$log" "fakebin assets install" "--local: no assets stage when the binary could not be installed"
 
 fresh; extra_env=(HOME="$tmp/home" BXRIG_BIN_DIR="$tmp/home/.local/bin" FAKE_INSTALLER_FAIL=core); run setup-local.sh --matchbox branch; extra_env=(HOME="$tmp/home" BXRIG_BIN_DIR="$tmp/home/.local/bin")
 [[ $rc != 0 ]] || fail "a failed installer stage must fail setup-local"

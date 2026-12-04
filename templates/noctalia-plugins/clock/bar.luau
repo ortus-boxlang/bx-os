@@ -3,26 +3,11 @@
 --
 -- The text is drawn with barWidget.render (a ui tree), so the widget shows no glyph. The format is the plugin setting `format`
 -- (Noctalia date format tokens, `bxrig time format` writes it). update() runs on the minute boundary, or every second when the format shows seconds.
-
-local bxrig = require("./bxrig.luau")
+-- Weather is not drawn here: it stays in the Clock panel's cities and, in the Dense layout, in Noctalia's own weather widget.
 
 local FALLBACK = "%b %-d - %H:%M"
-local WEATHER_MS = 900000
 
 local lastText = nil
-local weather = nil -- { glyph, temp, unit, text, ... } of your place (`bxrig weather --json`), nil until read or when there is none
-local weatherPlace = nil
-local weatherAt = 0
-local weatherLoading = false
-
--- the plugin setting `weather` (`bxrig time bar weather off|icon|temp|both`): off, icon, temp or both
-local function weatherMode()
-	local m = noctalia.getConfig("weather")
-	if m == "icon" or m == "temp" or m == "both" then
-		return m
-	end
-	return "off"
-end
 
 local function pattern()
 	local f = noctalia.getConfig("format")
@@ -60,58 +45,15 @@ local function schedule(p)
 	end
 end
 
-local draw
-
--- reads the weather of your place at most every 15 minutes, in the background
-local function loadWeather()
-	if weatherMode() == "off" or weatherLoading then
-		return
-	end
-	if weather ~= nil and noctalia.nowMs() - weatherAt < WEATHER_MS then
-		return
-	end
-	weatherLoading = true
-	bxrig.json({ "weather", "--json" }, function(answer, err)
-		weatherLoading = false
-		weatherAt = noctalia.nowMs()
-		if err == nil and type(answer) == "table" and type(answer.weather) == "table" then
-			weather = answer.weather
-			weatherPlace = answer.place
-		else
-			weather = nil
-		end
-		lastText = nil
-		draw()
-	end, 30000)
-end
-
 function draw()
 	local p = pattern()
-	local mode = weatherMode()
 	local text = titleCaseMonth(noctalia.formatTime(p), p)
-	local key = text .. "|" .. mode .. "|" .. (weather ~= nil and (tostring(weather.glyph) .. tostring(weather.temp)) or "")
-	if key ~= lastText then
-		lastText = key
-		local tip = noctalia.formatTime("%A, %B %-d, %Y")
-		if mode ~= "off" and weather ~= nil then
-			local kids = {}
-			if mode == "icon" or mode == "both" then
-				table.insert(kids, ui.glyph({ name = tostring(weather.glyph), size = 15 }))
-			end
-			if mode == "temp" or mode == "both" then
-				table.insert(kids, ui.label({ text = tostring(weather.temp) .. "°" }))
-			end
-			table.insert(kids, ui.label({ text = text }))
-			barWidget.render(ui.row({ gap = 6, align = "center" }, kids))
-			local place = type(weatherPlace) == "table" and tostring(weatherPlace.name) or ""
-			tip = tip .. "\n" .. place .. ": " .. tostring(weather.text) .. ", " .. tostring(weather.temp) .. "°" .. tostring(weather.unit) .. " (feels " .. tostring(weather.feels) .. "°)"
-		else
-			barWidget.render(ui.label({ text = text }))
-		end
-		barWidget.setTooltip(tip)
+	if text ~= lastText then
+		lastText = text
+		barWidget.render(ui.label({ text = text }))
+		barWidget.setTooltip(noctalia.formatTime("%A, %B %-d, %Y"))
 	end
 	schedule(p)
-	loadWeather()
 end
 
 function update()

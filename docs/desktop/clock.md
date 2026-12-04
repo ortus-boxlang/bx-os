@@ -1,7 +1,7 @@
 ---
 title: Clock, weather and time zones
 order: 11
-summary: The Clock panel with weather per zone, the clock format, this computer's time zone, a day and night map, and the weather next to the bar clock. Every place is typed in your own language.
+summary: The Clock panel with weather per zone, the clock format, this computer's time zone, and a day and night map. Every place is typed in your own language.
 ---
 
 # Clock, weather and time zones
@@ -11,7 +11,7 @@ Click the clock in the bar (or press <kbd>Super</kbd>+<kbd>Alt</kbd>+<kbd>W</kbd
 | Page | What it does |
 |---|---|
 | **Clocks** | Every zone you follow: date, time, offset from you, a day bar, and its weather. |
-| **Format** | Hours (24 or 12), date style, seconds, temperature units and weather in the bar. |
+| **Format** | Hours (24 or 12), date style, seconds, locale and temperature units for the cities. |
 | **Zone** | This computer's time zone, the automatic zone switch, and a place search. |
 | **Map** | A dot map of the world with day and night, and your zones marked. |
 | **Reminders** | The reminders page, unchanged. |
@@ -44,17 +44,9 @@ bxrig weather place auto --yes       # guess it from your IP address (ipwho.is s
 bxrig weather units auto|c|f --yes   # auto: Fahrenheit for US, LR, MM, BS, BZ, KY and PW locales
 ```
 
-## Weather in the bar
+## Weather on the bar
 
-Off by default. Turn it on in the Format page or with the command:
-
-```bash
-bxrig time bar weather off|icon|temp|both --yes
-```
-
-![The bar clock with the weather](../assets/screenshots/clock-weather-bar.webp)
-
-The Dense bar layout has Noctalia's own weather widget; when you turn this option on, that widget is left out, so there is one weather and not two.
+The bar clock shows only the date and time. Weather stays in the cities on the Clocks page; the temperature units above control how those readings are shown. The Dense bar layout also has Noctalia's own weather widget in the middle of the bar, next to the island, with its panel in the control center.
 
 ## This computer's zone
 
@@ -62,7 +54,7 @@ The Zone page shows the zone and has the automatic switch (`bxrig time auto on|o
 
 ## The setup wizard
 
-On the Look page, after the world clock, the wizard asks **Weather**. If you say yes it asks for your city (typed in your language; leave it empty to find it from your IP address, which a location service sees), and whether the weather shows in the bar. The install then runs `bxrig weather place` and `bxrig time bar weather`. A failure (no network) does not stop the install: set it later with the commands above.
+On the Look page, after the world clock, the wizard asks **Weather**. If you say yes it asks for your city (typed in your language; leave it empty to find it from your IP address, which a location service sees). The install then runs `bxrig weather place`. A failure (no network) does not stop the install: set it later with the commands above.
 
 ## The map
 
