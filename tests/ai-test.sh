@@ -26,11 +26,11 @@ ai list --json | jq -e '.data.default == "claude-code" and .data.agents[0].defau
 # launch: the default agent opens in the terminal named first in xdg-terminals.list, wrapped in `secrets run` for its own key
 [[ "$(code "$binary" ai launch codex-cli)" == 4 ]] || fail 'launching an agent that is not installed exits 4'
 printf 'com.mitchellh.ghostty.desktop\n' > "$tmp/cfg/xdg-terminals.list"
-ai launch --dry-run --json | jq -e '.data.terminal == "ghostty" and .data.command == ["ghostty","-e","bxrig","secrets","run","ANTHROPIC_API_KEY","--","claude"]' >/dev/null || fail "dry-run: $(ai launch --dry-run --json)"
+ai launch --dry-run --json | jq -e '.data.terminal == "ghostty" and (.data.command[0:7] == ["ghostty","-e","bxrig","secrets","run","ANTHROPIC_API_KEY","--"]) and (.data.command[7] | endswith("claude"))' >/dev/null || fail "dry-run: $(ai launch --dry-run --json)"
 [[ ! -s "$LOG" ]] || fail 'dry-run started the terminal'
 ai launch | grep -q 'Opened Claude Code in ghostty' || fail 'launch'
 for _ in 1 2 3 4 5 6 7 8 9 10; do [[ -s "$LOG" ]] && break; sleep 0.3; done
-grep -q '^ghostty -e bxrig secrets run ANTHROPIC_API_KEY -- claude$' "$LOG" || fail "terminal was started with: $(cat "$LOG")"
+grep -q '^ghostty -e bxrig secrets run ANTHROPIC_API_KEY -- /.*/claude$' "$LOG" || fail "terminal was started with: $(cat "$LOG")"
 printf 'kitty.desktop\n' > "$tmp/cfg/xdg-terminals.list"
 ai launch --dry-run --json | jq -e '.data.terminal == "kitty" and .data.command[0] == "kitty" and .data.command[1] == "bxrig"' >/dev/null || fail 'kitty takes the command directly'
 rm "$tmp/cfg/xdg-terminals.list"; rm "$tmp/bin/kitty"

@@ -81,12 +81,12 @@ if [[ $NET == 1 ]]; then
 	step bootstrap-nvm-not-required 0 bash -c "! bash bootstrap/install.sh check | grep -E '^(nvm|node):'"
 	# B5: build the real binary with MatchBox and install it for the user.
 	step_grep bootstrap-install-binary       0 'Installed '      bash bootstrap/install.sh binary --yes
-	step_grep bootstrap-binary-runs          0 'BxRig 0.'      "$HOME/.local/bin/bxrig" version
+	step_grep bootstrap-binary-runs          0 'BxRig 0.'      "${BXRIG_BIN_DIR:-/usr/local/bin}/bxrig" version
 	step_grep bootstrap-install-binary-rerun 0 'Nothing to do'   bash bootstrap/install.sh binary --yes
 	step_grep bootstrap-check-binary         0 'bxrig: 0.'     bash bootstrap/install.sh check
 	step bootstrap-binary-rejects-impostor   1 bash -c 'printf "#!/bin/sh\necho nope\n" > /tmp/impostor; chmod 755 /tmp/impostor; bash bootstrap/install.sh binary --yes --binary /tmp/impostor'
 	# B7: the whole path on this clean machine is finished, and running it all again changes nothing.
-	step_grep bootstrap-fullpath-ready 0 'summary: ready' env PATH="$HOME/.local/bin:$PATH" bash bootstrap/install.sh check
+	step_grep bootstrap-fullpath-ready 0 'summary: ready' env PATH="${BXRIG_BIN_DIR:-/usr/local/bin}:$PATH" bash bootstrap/install.sh check
 	snaplist > "$OUT/snap-before.txt"
 	step bootstrap-fullpath-rerun 0 bash -c 'bash bootstrap/install.sh packages --yes </dev/null && bash bootstrap/install.sh toolchains --yes $MBOPT </dev/null && bash bootstrap/install.sh binary --yes </dev/null'
 	snaplist > "$OUT/snap-after.txt"

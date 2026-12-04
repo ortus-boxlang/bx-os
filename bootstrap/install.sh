@@ -570,8 +570,11 @@ if [[ "$mode" == --install-toolchains ]]; then
 
 	# Download an external installer, show what it is (url, saved copy, sha256), and run it as the normal user.
 	# There is no confirmation gate: installing the toolchain is what the command is for (owner decision 2026-11-10).
-	run_external() {  # NAME URL [VAR=VALUE ...]  (extra assignments are passed to the script)
+	run_external() {  # NAME URL [VAR=VALUE ...] [-- ARG ...]  (assignments go to the script's environment, arguments to the script)
 		local name="$1" url="$2" file hash lines; shift 2
+		local -a envs=() args=()
+		while (( $# )) && [[ "$1" != -- ]]; do envs+=("$1"); shift; done
+		(( ! $# )) || { shift; args=("$@"); }
 		mkdir -p "$cache_dir"; chmod 700 "$cache_dir"
 		file="$(mktemp "$cache_dir/$name.XXXXXX.sh")"
 		if ! curl -fsSL --retry 3 --retry-delay 2 "$url" -o "$file"; then echo "Download failed: $url" >&2; rm -f "$file"; exit 1; fi
@@ -579,7 +582,7 @@ if [[ "$mode" == --install-toolchains ]]; then
 		chmod 600 "$file"
 		hash="$(sha256sum "$file" | cut -d' ' -f1)"; lines="$(wc -l < "$file")"
 		printf 'External script: %s\n  url:    %s\n  saved:  %s (%s lines)\n  sha256: %s\n' "$name" "$url" "$file" "$lines" "$hash"
-		if ! env "$@" bash "$file"; then echo "$name installer failed (script kept at $file)" >&2; exit 1; fi
+		if ! env ${envs[@]+"${envs[@]}"} bash "$file" ${args[@]+"${args[@]}"}; then echo "$name installer failed (script kept at $file)" >&2; exit 1; fi
 	}
 
 	done_any=0
@@ -603,7 +606,7 @@ if [[ "$mode" == --install-toolchains ]]; then
 		else echo "Note: this MatchBox cannot compile BxRig well enough (it needs bif-tui and the class-file sharing fix). That is fine for the prebuilt bxrig; to compile it here use --matchbox-branch $MATCHBOX_REF."; fi
 	fi
 	if (( ! have_bvm )); then
-		run_external bvm "$BVM_URL"; done_any=1
+		run_external bvm "$BVM_URL" -- --non-interactive --without-java --without-runtime; done_any=1
 		tool_path bvm >/dev/null || { echo "BVM installation failed: bvm not found afterwards" >&2; exit 1; }
 		echo "Note: the BVM installer may add BVM to your shell startup files; open a new shell to pick that up."
 	fi
@@ -699,12 +702,12 @@ fi
 # build_yay_from_aur: clones yay-bin from the AUR into a scratch folder and installs it with makepkg (-s dependencies, -i install, through sudo pacman).
 # Needs git and base-devel, which the packages step installs first. pm_flags carries --noconfirm when nobody can answer pacman's prompt.
 build_yay_from_aur() {
-  command -v git >/dev/null 2>&1 || { echo "git is required to fetch yay from the AUR" >&2; return 1; }
-  local work ok=1
-  work="$(mktemp -d)" || return 1
-  if git clone --depth 1 "${BXRIG_YAY_AUR_URL:-https://aur.archlinux.org/yay-bin.git}" "$work/yay-bin" && ( cd "$work/yay-bin" && makepkg -si "${pm_flags[@]}" ); then ok=0; fi
-  rm -rf "$work"
-  return $ok
+	command -v git >/dev/null 2>&1 || { echo "git is required to fetch yay from the AUR" >&2; return 1; }
+	local work ok=1
+	work="$(mktemp -d)" || return 1
+	if git clone --depth 1 "${BXRIG_YAY_AUR_URL:-https://aur.archlinux.org/yay-bin.git}" "$work/yay-bin" && ( cd "$work/yay-bin" && makepkg -si "${pm_flags[@]}" ); then ok=0; fi
+	rm -rf "$work"
+	return $ok
 }
 
 # ---- --install --yes: packages, yay (only if absent), Rust. Runs as the normal user; sudo only for pacman. ----
@@ -716,47 +719,47 @@ zy_flags=(); is_interactive || zy_flags=(--non-interactive)
 apt_flags=(); is_interactive || apt_flags=(-y)
 # box.json needs jq to be read, so jq comes first.
 if (( ! manifest_ok )) && ! command -v jq >/dev/null 2>&1; then
-  command -v sudo >/dev/null 2>&1 || { echo "sudo is required to install packages but was not found" >&2; exit 1; }
-  echo "Installing jq first (needed to read box.json)"
-  if [[ "$os_fam" == arch ]]; then sudo pacman -S "${pm_flags[@]}" --needed jq || { echo "Could not install jq; nothing else was changed" >&2; exit 1; }
-  else pm_install jq || { echo "Could not install jq; nothing else was changed" >&2; exit 1; }; fi
-  if load_manifest; then manifest_ok=1; else manifest_ok=0; fi
+	command -v sudo >/dev/null 2>&1 || { echo "sudo is required to install packages but was not found" >&2; exit 1; }
+	echo "Installing jq first (needed to read box.json)"
+	if [[ "$os_fam" == arch ]]; then sudo pacman -S "${pm_flags[@]}" --needed jq || { echo "Could not install jq; nothing else was changed" >&2; exit 1; }
+	else pm_install jq || { echo "Could not install jq; nothing else was changed" >&2; exit 1; }; fi
+	if load_manifest; then manifest_ok=1; else manifest_ok=0; fi
 fi
 need_manifest
 inspect
 preflight_common
 if (( ${#missing_pkgs[@]} )) || { [[ "$os_fam" == arch ]] && ! tool_path yay >/dev/null; }; then
-  (( have_sudo )) || { echo "sudo is required to install packages but was not found" >&2; exit 1; }
+	(( have_sudo )) || { echo "sudo is required to install packages but was not found" >&2; exit 1; }
 fi
 changed=0
 if (( ${#missing_pkgs[@]} )); then
-  if [[ "$os_fam" == arch ]]; then echo "Installing missing packages (this also upgrades the system): ${missing_pkgs[*]}"; else echo "Installing missing packages: ${missing_pkgs[*]}"; fi
-  pm_install "${missing_pkgs[@]}" || { echo "$pm failed; nothing else was changed" >&2; exit 1; }
-  changed=1
+	if [[ "$os_fam" == arch ]]; then echo "Installing missing packages (this also upgrades the system): ${missing_pkgs[*]}"; else echo "Installing missing packages: ${missing_pkgs[*]}"; fi
+	pm_install "${missing_pkgs[@]}" || { echo "$pm failed; nothing else was changed" >&2; exit 1; }
+	changed=1
 else
-  echo "packages: all installed"
+	echo "packages: all installed"
 fi
 if [[ "$os_fam" != arch ]]; then
-  :  # no AUR off Arch
+	:  # no AUR off Arch
 elif ! tool_path yay >/dev/null; then
-  echo "Installing yay (AUR helper) from your configured repositories"
-  if ! sudo pacman -S "${pm_flags[@]}" --needed yay; then
-    # Plain Arch has no yay in its repositories (CachyOS does): build yay-bin from the AUR, as the normal user (makepkg refuses root).
-    echo "yay is not in your repositories: building yay-bin from the AUR (makepkg asks pacman only for its dependencies and the install)"
-    build_yay_from_aur || { echo "Could not build yay from the AUR. Install it by hand (git clone https://aur.archlinux.org/yay-bin.git, then makepkg -si) and run this again." >&2; exit 1; }
-    tool_path yay >/dev/null || { echo "yay was built but is not on the PATH" >&2; exit 1; }
-  fi
-  changed=1
+	echo "Installing yay (AUR helper) from your configured repositories"
+	if ! sudo pacman -S "${pm_flags[@]}" --needed yay; then
+		# Plain Arch has no yay in its repositories (CachyOS does): build yay-bin from the AUR, as the normal user (makepkg refuses root).
+		echo "yay is not in your repositories: building yay-bin from the AUR (makepkg asks pacman only for its dependencies and the install)"
+		build_yay_from_aur || { echo "Could not build yay from the AUR. Install it by hand (git clone https://aur.archlinux.org/yay-bin.git, then makepkg -si) and run this again." >&2; exit 1; }
+		tool_path yay >/dev/null || { echo "yay was built but is not on the PATH" >&2; exit 1; }
+	fi
+	changed=1
 else
-  echo "yay: already installed"
+	echo "yay: already installed"
 fi
 if tool_path rustup >/dev/null && [[ -z "$(tool_version rustc)" ]]; then
-  echo "Activating the stable Rust toolchain for your user"
-  rustup default "$RUST_CHANNEL" || { echo "rustup could not install the stable toolchain" >&2; exit 1; }
-  [[ -n "$(tool_version rustc)" ]] || { echo "Rust is still not available after rustup default $RUST_CHANNEL" >&2; exit 1; }
-  changed=1
+	echo "Activating the stable Rust toolchain for your user"
+	rustup default "$RUST_CHANNEL" || { echo "rustup could not install the stable toolchain" >&2; exit 1; }
+	[[ -n "$(tool_version rustc)" ]] || { echo "Rust is still not available after rustup default $RUST_CHANNEL" >&2; exit 1; }
+	changed=1
 else
-  echo "rust: ${rust_ver:-rustup not available}"
+	echo "rust: ${rust_ver:-rustup not available}"
 fi
 if (( ! changed )); then echo "Nothing to do for packages, yay and Rust."; fi
 echo "Next: install.sh toolchains --yes (or run install.sh with no word to do every stage)"

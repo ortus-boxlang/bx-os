@@ -25,7 +25,7 @@ run "$binary" ai session list | grep -q 'No agent sessions are running' || fail 
 run "$binary" ai session start --dry-run --json | jq -e ".data.session == \"bxrig-claude-code\" and .data.dir == \"$tmp/work\" and .data.command[0:6] == [\"tmux\",\"new-session\",\"-d\",\"-s\",\"bxrig-claude-code\",\"-c\"]" >/dev/null || fail "dry-run: $(run "$binary" ai session start --dry-run --json)"
 [[ ! -s "$LOG" || "$(grep -vc 'list-sessions' "$LOG")" == 0 ]] || fail 'dry-run created a session'
 run "$binary" ai session start | grep -q 'Started bxrig-claude-code' || fail 'start'
-grep -q "tmux new-session -d -s bxrig-claude-code -c $tmp/work 'bxrig' 'secrets' 'run' 'ANTHROPIC_API_KEY' '--' 'claude'" "$LOG" || fail "tmux command: $(grep new-session "$LOG")"
+grep -q "tmux new-session -d -s bxrig-claude-code -c $tmp/work 'bxrig' 'secrets' 'run' 'ANTHROPIC_API_KEY' '--' '/[^']*/claude'" "$LOG" || fail "tmux command: $(grep new-session "$LOG")"
 run "$binary" ai session start | grep -q 'already running' || fail 'start is idempotent'
 [[ "$(grep -c new-session "$LOG")" == 1 ]] || fail 'a second session was created'
 run "$binary" ai session start claude-code --name=api --dir="$tmp" --json | jq -e '.data.session == "bxrig-claude-code-api" and .data.dir == "'"$tmp"'"' >/dev/null || fail 'named session in another folder'

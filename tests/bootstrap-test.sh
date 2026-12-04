@@ -59,7 +59,7 @@ reset_mocks() { rm -f "$bin"/*;
 	mock sudo 'echo "sudo must not run in read-only modes" >&2; exit 9'
 	mock id '[[ "$1" == -u ]] && echo "${MOCK_UID:-1000}" || /usr/bin/id "$@"'
 }
-run() { env -i HOME="$home" PATH="$bin:$sys" BXRIG_SKIP_NETWORK=1 BXRIG_OS_RELEASE="${OSREL:-$tmp/os-arch}" MOCK_INSTALLED="${MOCK_INSTALLED:-}" MOCK_UID="${MOCK_UID:-1000}" "$@"; }
+run() { env -i HOME="$home" BXRIG_BIN_DIR="$home/.local/bin" PATH="$bin:$sys" BXRIG_SKIP_NETWORK=1 BXRIG_OS_RELEASE="${OSREL:-$tmp/os-arch}" MOCK_INSTALLED="${MOCK_INSTALLED:-}" MOCK_UID="${MOCK_UID:-1000}" "$@"; }
 printf 'ID=cachyos\nID_LIKE=arch\n' > "$tmp/os-arch"
 printf 'ID=fedora\nID_LIKE="rhel centos"\n' > "$tmp/os-other"
 need() { grep -Fq -- "$2" <<<"$1" || { echo "FAIL: expected '$2' in output:" >&2; echo "$1" >&2; exit 1; }; }
@@ -93,17 +93,17 @@ out="$(run bash "$repo/bootstrap/install.sh" check)"
 for s in 'installed: yay' 'java: 21.0.13' 'matchbox: 0.12.0' 'boxlang: 1.19.0' 'rust: 1.90.0' 'bxrig: 0.11.0' 'bin-dir: '; do need "$out" "$s"; done
 need "$out" 'not-on-PATH'; need "$out" '1 step(s) needed'   # only the PATH step remains
 plan="$(run bash "$repo/bootstrap/install.sh" --dry-run)"; need "$plan" 'install.sh path --yes'; need "$plan" 'puts '; need "$plan" '/.local/bin and the toolchain folders on PATH'
-out="$(env -i HOME="$home" PATH="$home/.local/bin:$bin:$sys" BXRIG_SKIP_NETWORK=1 BXRIG_OS_RELEASE="$tmp/os-arch" MOCK_INSTALLED="$MOCK_INSTALLED" bash "$repo/bootstrap/install.sh" check)"
+out="$(env -i HOME="$home" BXRIG_BIN_DIR="$home/.local/bin" PATH="$home/.local/bin:$bin:$sys" BXRIG_SKIP_NETWORK=1 BXRIG_OS_RELEASE="$tmp/os-arch" MOCK_INSTALLED="$MOCK_INSTALLED" bash "$repo/bootstrap/install.sh" check)"
 need "$out" 'summary: ready'
-plan="$(env -i HOME="$home" PATH="$home/.local/bin:$bin:$sys" BXRIG_SKIP_NETWORK=1 BXRIG_OS_RELEASE="$tmp/os-arch" MOCK_INSTALLED="$MOCK_INSTALLED" bash "$repo/bootstrap/install.sh" --dry-run)"
+plan="$(env -i HOME="$home" BXRIG_BIN_DIR="$home/.local/bin" PATH="$home/.local/bin:$bin:$sys" BXRIG_SKIP_NETWORK=1 BXRIG_OS_RELEASE="$tmp/os-arch" MOCK_INSTALLED="$MOCK_INSTALLED" bash "$repo/bootstrap/install.sh" --dry-run)"
 need "$plan" 'Nothing to do'
 
 # 3. Wrong versions are planned for replacement, right ones are left alone.
 mock boxlang 'echo "Ortus BoxLang v1.18.0+10"'; mock matchbox 'echo "MatchBox 0.11.0"'
 mock curl 'printf "version=1.19.0+67\nbuildDate=x\n"'
-plan="$(env -i HOME="$home" PATH="$home/.local/bin:$bin:$sys" BXRIG_SKIP_NETWORK=1 BXRIG_OS_RELEASE="$tmp/os-arch" MOCK_INSTALLED="$MOCK_INSTALLED" bash "$repo/bootstrap/install.sh" --dry-run)"
+plan="$(env -i HOME="$home" BXRIG_BIN_DIR="$home/.local/bin" PATH="$home/.local/bin:$bin:$sys" BXRIG_SKIP_NETWORK=1 BXRIG_OS_RELEASE="$tmp/os-arch" MOCK_INSTALLED="$MOCK_INSTALLED" bash "$repo/bootstrap/install.sh" --dry-run)"
 need "$plan" 'update BoxLang 1.18.0 to 1.19.0'; need "$plan" 'bvm install latest'; refuse "$plan" 'mvm install'; refuse "$plan" 'download and run'; refuse "$plan" 'sudo pacman'   # an installed MatchBox is left alone (any version)
-plan="$(env -i HOME="$home" PATH="$home/.local/bin:$bin:$sys" BXRIG_SKIP_NETWORK=1 BXRIG_OS_RELEASE="$tmp/os-arch" MOCK_INSTALLED="$MOCK_INSTALLED" bash "$repo/bootstrap/install.sh" --dry-run --snapshot)"
+plan="$(env -i HOME="$home" BXRIG_BIN_DIR="$home/.local/bin" PATH="$home/.local/bin:$bin:$sys" BXRIG_SKIP_NETWORK=1 BXRIG_OS_RELEASE="$tmp/os-arch" MOCK_INSTALLED="$MOCK_INSTALLED" bash "$repo/bootstrap/install.sh" --dry-run --snapshot)"
 need "$plan" 'mvm install snapshot && mvm use snapshot'; need "$plan" 'MatchBox: snapshot'
 
 # 4. Root, unsupported OS, wrong arguments.
@@ -125,7 +125,8 @@ esac
 M
 chmod +x "$HOME/.mvm/bin/mvm"
 echo "MARK-MVM-RAN" >> "$HOME/ran.log"'
-BVM_FAKE='mkdir -p "$HOME/.bvm/bin"
+BVM_FAKE='echo "bvm-installer-args: $*" >> "$HOME/ran.log"
+mkdir -p "$HOME/.bvm/bin"
 cat > "$HOME/.bvm/bin/bvm" <<"M"
 #!/usr/bin/env bash
 case "$1" in
@@ -164,13 +165,14 @@ case "$url" in
   *version-latest.properties*) printf "version=%s+1\nbuildDate=x\n" "${MOCK_LATEST:-1.19.0}" ;;
   *) exit 22 ;;
 esac'
-trun() { env -i HOME="$home" MOCK_LATEST="${MOCK_LATEST:-1.19.0}" PATH="$bin:$sys" BXRIG_SKIP_NETWORK=1 BXRIG_OS_RELEASE="$tmp/os-arch" MOCK_INSTALLED="$MOCK_INSTALLED" CURL_LOG="$tmp/curl.log" MVM_FAKE="$MVM_FAKE" BVM_FAKE="$BVM_FAKE" NVM_FAKE="$NVM_FAKE" "$@"; }
+trun() { env -i HOME="$home" BXRIG_BIN_DIR="$home/.local/bin" MOCK_LATEST="${MOCK_LATEST:-1.19.0}" PATH="$bin:$sys" BXRIG_SKIP_NETWORK=1 BXRIG_OS_RELEASE="$tmp/os-arch" MOCK_INSTALLED="$MOCK_INSTALLED" CURL_LOG="$tmp/curl.log" MVM_FAKE="$MVM_FAKE" BVM_FAKE="$BVM_FAKE" NVM_FAKE="$NVM_FAKE" "$@"; }
 
 # 1. Runs unattended; end state is at the pins; each script shows its url and sha256.
 fresh_home
 out="$(trun bash "$repo/bootstrap/install.sh" toolchains --yes </dev/null 2>&1)"
 for x in 'External script: mvm' 'External script: bvm' 'sha256: ' 'MatchBox 0.13.2 (stable) installed and verified.' 'BoxLang 1.19.0 installed and verified.'; do need "$out" "$x"; done
 need "$(cat "$home/mvm.log")" 'mvm install latest'; need "$(cat "$home/mvm.log")" 'mvm use latest'
+need "$(cat "$home/ran.log")" 'bvm-installer-args: --non-interactive --without-java --without-runtime'
 chk="$(trun env PATH="$home/.local/bin:$bin:$sys" bash "$repo/bootstrap/install.sh" check)"; need "$chk" 'matchbox: 0.13.2'; need "$chk" 'boxlang: 1.19.0'
 [[ "$(stat -c %a "$home/.cache/bxrig/external")" == 700 ]] || { echo 'FAIL: cache dir not private' >&2; exit 1; }
 
@@ -211,7 +213,7 @@ esac'
 	mock rustup '[[ "${MOCK_RUSTUP_FAIL:-0}" == 1 ]] && exit 1; if [[ "$1 $2" == "default stable" ]]; then echo "rustup $*" >> "$PLOG"; printf "#!/usr/bin/env bash\necho \"rustc 1.90.0\"\n" > "$BINDIR/rustc"; chmod +x "$BINDIR/rustc"; fi'
 	mock java 'echo "openjdk version \"21.0.13\" 2026-04-21" >&2'
 }
-irun() { env -i HOME="$home" PATH="$bin:$sys" BXRIG_SKIP_NETWORK=1 BXRIG_OS_RELEASE="$tmp/os-arch" STATE="$tmp/state" PLOG="$tmp/pacman.log" BINDIR="$bin" REALJQ="$REALJQ" SYSDIR="$sys" MOCK_UID="${MOCK_UID:-1000}" MOCK_YAY_FAIL="${MOCK_YAY_FAIL:-0}" MOCK_SYU_FAIL="${MOCK_SYU_FAIL:-0}" MOCK_RUSTUP_FAIL="${MOCK_RUSTUP_FAIL:-0}" "$@"; }
+irun() { env -i HOME="$home" BXRIG_BIN_DIR="$home/.local/bin" PATH="$bin:$sys" BXRIG_SKIP_NETWORK=1 BXRIG_OS_RELEASE="$tmp/os-arch" STATE="$tmp/state" PLOG="$tmp/pacman.log" BINDIR="$bin" REALJQ="$REALJQ" SYSDIR="$sys" MOCK_UID="${MOCK_UID:-1000}" MOCK_YAY_FAIL="${MOCK_YAY_FAIL:-0}" MOCK_SYU_FAIL="${MOCK_SYU_FAIL:-0}" MOCK_RUSTUP_FAIL="${MOCK_RUSTUP_FAIL:-0}" "$@"; }
 
 install_mocks; fresh_home
 out="$(irun bash "$repo/bootstrap/install.sh" packages --yes 2>&1)"
@@ -273,7 +275,7 @@ out=bxrig; while [[ $# -gt 0 ]]; do [[ "$1" == --output ]] && { out="$2"; break;
 cp "$FAKE" "$out"; chmod 755 "$out"'
   : > "$tmp/build.log"; fake_bin "$SRCVER" > "$tmp/fake_built"
 }
-brun() { env -i HOME="$home" PATH="$bin:$sys" BXRIG_SKIP_NETWORK=1 BXRIG_OS_RELEASE="$tmp/os-arch" BLOG="$tmp/build.log" FAKE="$tmp/fake_built" MOCK_UID="${MOCK_UID:-1000}" MOCK_MB="${MOCK_MB:-0.12.0}" MOCK_TUI="${MOCK_TUI:-1}" MOCK_SHARE="${MOCK_SHARE:-1}" MOCK_BUILD_FAIL="${MOCK_BUILD_FAIL:-0}" "$@"; }
+brun() { env -i HOME="$home" BXRIG_BIN_DIR="$home/.local/bin" PATH="$bin:$sys" BXRIG_SKIP_NETWORK=1 BXRIG_OS_RELEASE="$tmp/os-arch" BLOG="$tmp/build.log" FAKE="$tmp/fake_built" MOCK_UID="${MOCK_UID:-1000}" MOCK_MB="${MOCK_MB:-0.12.0}" MOCK_TUI="${MOCK_TUI:-1}" MOCK_SHARE="${MOCK_SHARE:-1}" MOCK_BUILD_FAIL="${MOCK_BUILD_FAIL:-0}" "$@"; }
 dest="$home/.local/bin/bxrig"
 
 # 1. Build from source and install.
@@ -332,12 +334,12 @@ echo 'bootstrap binary tests passed'
 # ---- B6: failure paths. Every one must say why, and leave the system as it was ----
 # Network unreachable is reported, not fatal, for the read-only report.
 reset_mocks; mock curl 'exit 22'
-out="$(env -i HOME="$home" PATH="$bin:$sys" BXRIG_OS_RELEASE="$tmp/os-arch" MOCK_INSTALLED="" bash "$repo/bootstrap/install.sh" check 2>&1)"; need "$out" 'network: unreachable'
+out="$(env -i HOME="$home" BXRIG_BIN_DIR="$home/.local/bin" PATH="$bin:$sys" BXRIG_OS_RELEASE="$tmp/os-arch" MOCK_INSTALLED="" bash "$repo/bootstrap/install.sh" check 2>&1)"; need "$out" 'network: unreachable'
 
 # Unsupported OS and too little disk stop every installing mode before anything runs.
 install_mocks; fresh_home; mock curl 'exit 22'
 for m in "packages --yes" "toolchains --yes"; do
-	if out="$(OSREL="$tmp/os-other" env -i HOME="$home" PATH="$bin:$sys" BXRIG_SKIP_NETWORK=1 BXRIG_OS_RELEASE="$tmp/os-other" STATE="$tmp/state" PLOG="$tmp/pacman.log" BINDIR="$bin" bash "$repo/bootstrap/install.sh" $m 2>&1 </dev/null)"; then echo "FAIL: '$m' ran on an unsupported OS" >&2; exit 1; fi
+	if out="$(OSREL="$tmp/os-other" env -i HOME="$home" BXRIG_BIN_DIR="$home/.local/bin" PATH="$bin:$sys" BXRIG_SKIP_NETWORK=1 BXRIG_OS_RELEASE="$tmp/os-other" STATE="$tmp/state" PLOG="$tmp/pacman.log" BINDIR="$bin" bash "$repo/bootstrap/install.sh" $m 2>&1 </dev/null)"; then echo "FAIL: '$m' ran on an unsupported OS" >&2; exit 1; fi
 	need "$out" 'Unsupported OS: fedora'
 done
 [[ ! -s "$tmp/pacman.log" ]] || { echo 'FAIL: unsupported OS touched the system' >&2; exit 1; }
@@ -528,7 +530,7 @@ mock java 'echo "openjdk version \"21.0.13\" 2026-04-21" >&2'; mock mvm 'echo "M
 mock bvm 'echo "bvm 1.40.0"'; mock boxlang 'echo "Ortus BoxLang v1.19.0+67"'; mock rustc 'echo "rustc 1.90.0"'; mock rustup 'exit 0'; mock yay 'exit 0'
 mock bxrig '[[ "$1" == version ]] && echo "BxRig 0.11.0-dev"'
 rm -rf "$home"; mkdir -p "$home/.local/bin"; cp "$bin/bxrig" "$home/.local/bin/bxrig"; rm "$bin/bxrig"
-nplan() { env -i HOME="$home" PATH="$home/.local/bin:$bin:$sys" BXRIG_SKIP_NETWORK=1 BXRIG_OS_RELEASE="$tmp/os-arch" MOCK_INSTALLED="$MOCK_INSTALLED" bash "$repo/bootstrap/install.sh" "$@"; }
+nplan() { env -i HOME="$home" BXRIG_BIN_DIR="$home/.local/bin" PATH="$home/.local/bin:$bin:$sys" BXRIG_SKIP_NETWORK=1 BXRIG_OS_RELEASE="$tmp/os-arch" MOCK_INSTALLED="$MOCK_INSTALLED" bash "$repo/bootstrap/install.sh" "$@"; }
 plan="$(nplan --dry-run)"
 refuse "$plan" 'nvm'; refuse "$plan" 'Node.js'; refuse "$(nplan check)" 'nvm:'; refuse "$(nplan check)" 'node:'
 echo 'bootstrap required-toolchain tests passed'
@@ -573,7 +575,7 @@ case "$1" in
 esac'
 	mock cargo 'echo "cargo $*" >> "$MB_LOG"; [[ "${MOCK_CARGO_FAIL:-0}" == 1 ]] && { echo "error: could not compile" >&2; exit 101; }; mkdir -p target/release; cp "$MB_TPL/mb-branch" target/release/matchbox'
 }
-mbrun() { env -i HOME="$home" PATH="$bin:$sys" BXRIG_OS_RELEASE="$tmp/os-arch" MOCK_INSTALLED="$MOCK_INSTALLED" MOCK_UID="${MOCK_UID:-1000}" MB_LOG="$tmp/mb.log" MB_TPL="$MBD" HEADFULL="$HEADFULL" \
+mbrun() { env -i HOME="$home" BXRIG_BIN_DIR="$home/.local/bin" PATH="$bin:$sys" BXRIG_OS_RELEASE="$tmp/os-arch" MOCK_INSTALLED="$MOCK_INSTALLED" MOCK_UID="${MOCK_UID:-1000}" MB_LOG="$tmp/mb.log" MB_TPL="$MBD" HEADFULL="$HEADFULL" \
 	MOCK_HEAD="${MOCK_HEAD-$HEADFULL}" MOCK_GIT_FAIL="${MOCK_GIT_FAIL:-0}" MOCK_CARGO_FAIL="${MOCK_CARGO_FAIL:-0}" FAKE="${FAKE:-}" BXRIG_RETRY_WAITS=0 "$@"; }
 mbinst() { mbrun bash "$mbrepo/bootstrap/install.sh" "$@"; }
 mbhome="$home/.local/share/bxrig/matchbox"

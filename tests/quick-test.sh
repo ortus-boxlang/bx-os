@@ -53,6 +53,7 @@ run "$binary" quick list | grep -q 'Not shown:' || fail 'the text list names wha
 # power settings belong to the Power panel, not Quick Settings
 J quick list | jq -e '([.data.tiles[].id] | index("battery-percent")) == null' >/dev/null || fail 'battery percentage is not a Quick Settings tile'
 # no battery fact: laptop-only tiles still do not show
+rm -f "$tmp/home/.cache/bxrig/quick.json"  # the list is cached; the facts changed
 env HOME="$tmp/home" BXRIG_SELF="$tmp/self" BXRIG_MENU_FACTS="laptop" "$binary" quick list --json | jq -e '([.data.tiles[].id] | index("touchpad")) == null' >/dev/null || fail 'without a touchpad fact the touchpad tile is left out'
 # list ID reads only that tile
 : > "$LOG"; J quick list dnd >/dev/null; [[ "$(grep -c . "$LOG")" == 1 ]] && grep -q 'notify dnd status' "$LOG" || fail "list ID reads one tile: $(cat "$LOG")"
@@ -80,7 +81,7 @@ J quick list | jq -e '[.data.tiles[].id] == ["dnd","dark","caffeine"]' >/dev/nul
 [[ "$(code "$binary" quick tiles dnd,nonesuch --yes)" == 2 ]] || fail 'an unknown id in tiles is exit 2'
 [[ "$(code "$binary" quick reset)" == 2 ]] || fail 'reset without --yes is a plan'
 J quick reset --yes | jq -e '.ok == true' >/dev/null || fail 'reset'
-J quick list | jq -e '[.data.tiles[].id][0] == "dark" and (.data.tiles | length) == 11' >/dev/null || fail "reset brings back the default tiles that apply: $(J quick list | jq -c '[.data.tiles[].id]')"
+J quick list | jq -e '[.data.tiles[].id][0] == "dark" and (.data.tiles | length) == 12' >/dev/null || fail "reset brings back the default tiles that apply: $(J quick list | jq -c '[.data.tiles[].id]')"
 
 # your own tiles: validated, saved, flipped with their own programs
 [[ "$(code "$binary" quick custom add my --label=Mine --glyph=star --on=myon --off=myoff --state=mystate)" == 2 ]] || fail 'custom add without --yes is a plan'
