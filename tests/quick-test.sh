@@ -81,7 +81,7 @@ J quick list | jq -e '[.data.tiles[].id] == ["dnd","dark","caffeine"]' >/dev/nul
 [[ "$(code "$binary" quick tiles dnd,nonesuch --yes)" == 2 ]] || fail 'an unknown id in tiles is exit 2'
 [[ "$(code "$binary" quick reset)" == 2 ]] || fail 'reset without --yes is a plan'
 J quick reset --yes | jq -e '.ok == true' >/dev/null || fail 'reset'
-J quick list | jq -e '[.data.tiles[].id][0] == "dark" and (.data.tiles | length) == 10' >/dev/null || fail "reset brings back the default tiles that apply: $(J quick list | jq -c '[.data.tiles[].id]')"
+J quick list | jq -e '[.data.tiles[].id][0] == "dark" and (.data.tiles | length) == 12' >/dev/null || fail "reset brings back the default tiles that apply: $(J quick list | jq -c '[.data.tiles[].id]')"
 
 # your own tiles: validated, saved, flipped with their own programs
 [[ "$(code "$binary" quick custom add my --label=Mine --glyph=star --on=myon --off=myoff --state=mystate)" == 2 ]] || fail 'custom add without --yes is a plan'
