@@ -27,8 +27,9 @@ noctalia msg config-reload
 
 ## Panel conventions
 
-- Use an attached drawer for a bar action, centered under the bar like the Control Center:
-  `placement = "attached"`, `position = "top_center"` (no `open_near_click`). Noctalia draws the slide-down and the frame; round only your own content inside it.
+- Use an attached drawer for a bar action. It opens near the clicked widget:
+  `placement = "attached"`, `position = "auto"`, `open_near_click = true`. The middle island keeps its attached cards centered under the bar:
+  `placement = "attached"`, `position = "top_center"`. Noctalia draws the slide-down and the frame; round only your own content inside it.
 - Add a separate `panel-window` entry for detach/window mode. The same script can detect window mode with `bxrig.isWindow()`.
 - Add `bxrig.windowButtons({ plugin = "bxrig/name", panel = "panel" })` to headers so users can detach and dock.
 - Use `noctalia.getSetting("...")` for effective Noctalia configuration. `noctalia.getConfig("...")` reads only declared plugin settings.
