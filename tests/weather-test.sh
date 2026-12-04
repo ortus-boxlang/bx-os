@@ -71,6 +71,10 @@ run "$binary" weather units f --yes >/dev/null; run "$binary" weather --json | j
 run "$binary" time in Sydney --json | jq -e '.data.place.timezone == "Australia/Sydney" and (.data.time | test("^[0-9]{2}:[0-9]{2}$")) and (.data.offset | test("h$")) and .data.weather.text == "Light rain"' >/dev/null || fail 'time in a place: zone, time, offset, weather'
 [[ "$(code "$binary" time in)" == 2 ]] || fail 'time in without a place exits 2'
 
+# ---- no worldclock.json yet: the weather uses the same default zones as time world ----
+rm -f "$tmp/cfg/bxrig/worldclock.json"
+run "$binary" weather world --json | jq -e '(.data.zones | length) == 4' >/dev/null || fail 'weather world falls back to the default world clock zones'
+
 # ---- the world clock by place ----
 run "$binary" time world add Ciudad de Mexico --yes >/dev/null
 jq -e '(.zones | index("America/Mexico_City")) != null and .places["America/Mexico_City"].name == "Ciudad de México"' "$tmp/cfg/bxrig/worldclock.json" >/dev/null || fail 'a place added to the world clock is saved with its zone and coordinates'
