@@ -37,6 +37,8 @@ local state = {
 local peeks = {}
 local ticks = 0
 local shown = 1 -- index into the active sources the user moved to
+-- The settings (`bxrig appearance island`), read again every 30 s; these are the defaults until the first answer.
+local cfg = { at_rest = "last", sources = { "recording", "timer", "downloads", "media" }, peeks = { "usb", "downloads", "timer" }, peek_seconds = 5, click = "card", scroll = "auto", busy = false }
 local busy = { record = false, media = false, timer = false, downloads = false, drives = false }
 
 local function clock(total)
@@ -57,14 +59,22 @@ local function short(text)
 	return string.sub(text, 1, MAX_CHARS - 1) .. "…"
 end
 
-local function peekMs()
-	local seconds = tonumber(noctalia.getConfig("peekSeconds")) or 5
-	return math.max(1, seconds) * 1000
+local function listHas(list, item)
+	for _, v in ipairs(list) do
+		if v == item then
+			return true
+		end
+	end
+	return false
 end
 
--- Adds a short-lived entry to the pill; the newest shows first.
-local function peek(glyph, text, page)
-	table.insert(peeks, 1, { glyph = glyph, text = text, page = page, untilMs = noctalia.nowMs() + peekMs() })
+-- Adds a short-lived entry to the pill; the newest shows first. kind is one of the settings' `peeks` (usb, downloads, timer).
+local function peek(kind, glyph, text, page)
+	if not listHas(cfg.peeks, kind) then
+		return
+	end
+	local ms = math.max(1, tonumber(cfg.peek_seconds) or 5) * 1000
+	table.insert(peeks, 1, { glyph = glyph, text = text, page = page, untilMs = noctalia.nowMs() + ms })
 end
 
 local function livePeek()
@@ -206,11 +216,19 @@ local sources = {
 	},
 }
 
+-- The active sources in the order the settings give; the peek source is always first and is gated by `peeks`.
 local function activeList()
 	local out = {}
 	for _, s in ipairs(sources) do
-		if s.active() then
+		if s.id == "peek" and s.active() then
 			table.insert(out, s)
+		end
+	end
+	for _, id in ipairs(cfg.sources) do
+		for _, s in ipairs(sources) do
+			if s.id == id and s.active() then
+				table.insert(out, s)
+			end
 		end
 	end
 	return out
@@ -226,7 +244,7 @@ local PAGE_GLYPH = { controls = "adjustments-horizontal", music = "music", timer
 
 -- The pill at rest: the glyph of the page you had last, quiet.
 local function restView()
-	local last = noctalia.state.get("last")
+	local last = cfg.at_rest == "glyph" and "controls" or noctalia.state.get("last")
 	return { glyph = PAGE_GLYPH[last] or "adjustments-horizontal", text = "", fill = "surface_variant", color = "on_surface_variant" }
 end
 
@@ -234,6 +252,10 @@ local function draw()
 	local list = activeList()
 	local v
 	local source = nil
+	if #list == 0 and cfg.at_rest == "hidden" then
+		barWidget.setVisible(false)
+		return
+	end
 	if #list == 0 then
 		v = restView()
 	else
@@ -330,9 +352,9 @@ local function pollTimer()
 				ms = noctalia.nowMs(),
 			}
 			if state.timer.finished and not was.finished then
-				peek("bell-ringing", "Timer done" .. (state.timer.label ~= "" and (": " .. state.timer.label) or ""), "timer")
+				peek("timer", "bell-ringing", "Timer done" .. (state.timer.label ~= "" and (": " .. state.timer.label) or ""), "timer")
 			elseif was.active and was.mode == "pomodoro" and was.phase ~= state.timer.phase then
-				peek("flame", state.timer.phase == "rest" and "Time to rest" or "Back to work", "timer")
+				peek("timer", "flame", state.timer.phase == "rest" and "Time to rest" or "Back to work", "timer")
 			end
 		else
 			state.timer = { active = false, mode = "", label = "", phase = "", paused = false, finished = false, remaining = 0, elapsed = 0, ms = 0 }
@@ -354,7 +376,7 @@ local function pollDownloads()
 			for _, r in ipairs(state.downloads.recent) do
 				names[r.name] = true
 				if state.seenDone ~= nil and not state.seenDone[r.name] then
-					peek("circle-check", short(r.name) .. " is done", "files")
+					peek("downloads", "circle-check", short(r.name) .. " is done", "files")
 				end
 			end
 			state.seenDone = names
@@ -375,7 +397,7 @@ local function pollDrives()
 			for _, drive in ipairs(d.drives or {}) do
 				now[drive.path] = true
 				if state.drives ~= nil and not state.drives[drive.path] then
-					peek("usb", (drive.model ~= "" and drive.model or "Drive") .. " connected", "files")
+					peek("usb", "usb", (drive.model ~= "" and drive.model or "Drive") .. " connected", "files")
 				end
 			end
 			state.drives = now
@@ -384,8 +406,31 @@ local function pollDrives()
 	end, 8000)
 end
 
+-- Reads the island settings; a failed read keeps the last good ones.
+local function loadConfig()
+	if cfg.busy then
+		return
+	end
+	cfg.busy = true
+	bxrig.json({ "appearance", "island", "--json" }, function(d)
+		cfg.busy = false
+		if d ~= nil then
+			cfg.at_rest = tostring(d.at_rest or "last")
+			cfg.sources = type(d.sources) == "table" and d.sources or cfg.sources
+			cfg.peeks = type(d.peeks) == "table" and d.peeks or cfg.peeks
+			cfg.peek_seconds = tonumber(d.peek_seconds) or 5
+			cfg.click = tostring(d.click or "card")
+			cfg.scroll = tostring(d.scroll or "auto")
+		end
+		draw()
+	end, 8000)
+end
+
 function update()
 	ticks = ticks + 1
+	if ticks == 1 or ticks % 30 == 0 then
+		loadConfig()
+	end
 	if state.recording then
 		if ticks % RECHECK_EVERY == 0 then
 			syncRecording()
@@ -408,7 +453,9 @@ function onClick()
 	local list = activeList()
 	local source = list[shown]
 	local page = "controls"
-	if source ~= nil then
+	if cfg.click == "last" and noctalia.state.get("page") ~= nil then
+		page = noctalia.state.get("page")
+	elseif source ~= nil then
 		page = source.open and source.open() or source.page
 	else
 		page = noctalia.state.get("last") or "controls"
@@ -429,7 +476,12 @@ function onScroll(axis, direction)
 		return
 	end
 	local source = activeList()[shown]
-	if source ~= nil and source.scroll ~= nil then
+	if cfg.scroll == "none" then
+		return
+	end
+	if cfg.scroll == "volume" then
+		noctalia.runAsync({ "pactl", "set-sink-volume", "@DEFAULT_SINK@", step < 0 and "+5%" or "-5%" })
+	elseif cfg.scroll == "auto" and source ~= nil and source.scroll ~= nil then
 		source.scroll(step)
 	else
 		shown = shown + 1

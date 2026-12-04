@@ -7,7 +7,7 @@ export LOG="$tmp/log"; : > "$LOG"
 echo 1000000 > "$tmp/now"
 stub date 'if [[ "$1" == "+%s" ]]; then cat "'"$tmp"'/now"; else /usr/bin/date "$@"; fi'
 stub notify-send 'echo "notify $*" >> "$LOG"'
-run() { env HOME="$tmp/home" BXRIG_STATE_HOME="$tmp/state" BXRIG_DOWNLOADS="$tmp/home/Downloads" PATH="$tmp/bin:$PATH" LOG="$LOG" "$@"; }
+run() { env HOME="$tmp/home" BXRIG_STATE_HOME="$tmp/state" BXRIG_CONFIG_HOME="$tmp/cfg" BXRIG_DOWNLOADS="$tmp/home/Downloads" PATH="$tmp/bin:$PATH" LOG="$LOG" "$@"; }
 tm() { run "$binary" timer "$@"; }
 at() { echo "$1" > "$tmp/now"; }
 
@@ -69,4 +69,14 @@ D="$tmp/home/Downloads"; at 4000000
 : > "$D/movie.mkv.part"; : > "$D/old.crdownload"; : > "$D/report.pdf"; : > "$D/ancient.zip"
 touch -d @3999990 "$D/movie.mkv.part"; touch -d @3990000 "$D/old.crdownload"; touch -d @3999900 "$D/report.pdf"; touch -d @3000000 "$D/ancient.zip"
 run "$binary" downloads status --json | jq -e '(.data.active | map(.name)) == ["movie.mkv.part"] and (.data.recent | map(.name)) == ["report.pdf"]' >/dev/null || fail "downloads: $(run "$binary" downloads status --json | jq -c .data)"
+# ---- island settings ----
+run "$binary" appearance island --json | jq -e '.data.at_rest == "last" and .data.peek_seconds == 5 and (.data.sources | length) == 4 and (.data.settings | length) == 7' >/dev/null || fail 'island defaults'
+run "$binary" appearance island set peek-seconds 9 >/dev/null; run "$binary" appearance island --json | jq -e '.data.peek_seconds == 9' >/dev/null || fail 'peek-seconds saved'
+run "$binary" appearance island set sources media,timer >/dev/null; run "$binary" appearance island --json | jq -e '.data.sources == ["media","timer"]' >/dev/null || fail 'sources saved in order'
+[[ "$(code "$binary" appearance island set peek-seconds 99)" == 2 ]] || fail 'a number out of range exits 2'
+[[ "$(code "$binary" appearance island set at-rest nope)" == 2 ]] || fail 'an unknown choice exits 2'
+[[ "$(code "$binary" appearance island set nope 1)" == 2 ]] || fail 'an unknown key exits 2'
+[[ "$(code "$binary" appearance island set sources media,nope)" == 2 ]] || fail 'an unknown list entry exits 2'
+run "$binary" appearance island set click last --dry-run >/dev/null; run "$binary" appearance island --json | jq -e '.data.click == "card"' >/dev/null || fail 'dry run writes nothing'
+run "$binary" appearance island reset >/dev/null; run "$binary" appearance island --json | jq -e '.data.peek_seconds == 5' >/dev/null || fail 'reset'
 echo "island-tools-test ok"

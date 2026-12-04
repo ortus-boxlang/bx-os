@@ -39,6 +39,7 @@ local S = {
 	sessions = {},
 	events = {},
 	lastSet = 0,
+	pages = PAGES, -- the pages the island settings turn on
 }
 
 local function str(v)
@@ -165,6 +166,22 @@ local function fetchCalendar()
 end
 
 local FETCH = { controls = fetchControls, music = fetchMusic, timer = fetchTimer, capture = fetchCapture, files = fetchFiles, agents = fetchAgents, calendar = fetchCalendar }
+
+-- The pages the settings turn on, in their order.
+local function enabledPages(order)
+	local out = {}
+	for _, id in ipairs(order) do
+		for _, p in ipairs(PAGES) do
+			if p.id == id then
+				table.insert(out, p)
+			end
+		end
+	end
+	if #out == 0 then
+		return PAGES
+	end
+	return out
+end
 
 local function load()
 	if FETCH[S.page] ~= nil then
@@ -451,7 +468,7 @@ local BUILD = { controls = controls, music = music, timer = timer, capture = cap
 
 local function chips()
 	local kids = {}
-	for _, p in ipairs(PAGES) do
+	for _, p in ipairs(S.pages) do
 		table.insert(kids, ui.button({ key = "pg-" .. p.id, text = p.title, glyph = p.glyph, variant = S.page == p.id and "secondary" or "ghost", controlSize = "sm", onClick = function()
 			S.page = p.id
 			noctalia.state.set("page", p.id)
@@ -471,6 +488,12 @@ function onOpen()
 	S.page = noctalia.state.get("page") or "controls"
 	load()
 	render()
+	bxrig.json({ "appearance", "island", "--json" }, function(d)
+		if d ~= nil and type(d.pages) == "table" then
+			S.pages = enabledPages(d.pages)
+			render()
+		end
+	end)
 end
 
 -- The timer counts on the local clock between CLI answers; a slow tick keeps it moving while the card is open.

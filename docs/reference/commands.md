@@ -824,6 +824,7 @@ bxrig appearance bar style opaque|glassy|clear
 bxrig appearance bar clock ID
 bxrig appearance bar battery on|off
 bxrig appearance bar layout minimal|standard|dense|status [--yes]
+bxrig appearance island [status] | set KEY VALUE | reset [--dry-run] [--json]
 bxrig appearance bar size small|medium|large|xlarge|status [--yes]
 bxrig appearance dock show|hide
 bxrig appearance dock on|off|toggle|status [--yes]
