@@ -1,33 +1,46 @@
 --!nonstrict
--- BxRig Island bar widget: one pill in the middle of the bar for things that come and go, empty (not on the bar) when nothing is going on.
+-- BxRig Island bar widget: the dynamic pill in the middle of the bar. A click opens the card (card.luau) on the page of what the pill shows.
 --
--- Sources are the entries of the `sources` table, most important first. A source says when it is active, what the pill looks like for it and
--- what a click does; to add one, add an entry (and, if it needs data, a poll function that sets a field of `state`).
---   recording  a red timer ("● 00:42"); a click stops and saves the recording.
---   media      a note and the title of what plays; a click opens the mini player, scrolling changes the volume.
+-- A SOURCE is one entry of the `sources` table, most important first. Its shape:
+--   id        short name, also the key of the pill's last-shown memory
+--   page      the card page a click opens (see PAGES in card.luau)
+--   active()  true while the source has something to show
+--   view()    the compact look: { glyph, text, fill, color } (palette roles only, so the pill follows the theme)
+--   tip()     the tooltip
+--   scroll(direction)  optional: what the wheel does while this source is shown (1 down, -1 up); without it the wheel moves to the next source
+-- Short-lived news (a drive plugged in, a download finished, a timer that ended) is a PEEK: peek(...) puts an entry in `peeks` that the "peek"
+-- source shows for `peekSeconds` and then drops, with the pill falling back to the next source.
+--   recording  a red timer; timer  the countdown, Pomodoro turn or stopwatch; downloads  files being fetched; media  what plays.
 -- With more than one active source the pill shows the first and a "1/2" count; a right click moves to the next one.
+-- At rest (nothing active) the pill stays and shows what you had last, so it is always one click from the card.
 --
--- Cost: one 1 s tick. Idle it does a process lookup and one `bxrig media status` every 3 s; during a recording it counts seconds itself and
--- asks `bxrig record status` every 5 s. Colors are palette roles only, so the pill follows the theme.
+-- Cost: one 1 s tick. Each CLI is asked every 3 s while idle (media, timer, downloads, drives, a process lookup for recording); a running timer or
+-- recording is counted locally and re-synced every 5 s.
 
 local bxrig = require("./bxrig.luau")
 
 local TICK_MS = 1000
 local SLOW_EVERY = 3 -- ticks between the idle checks
-local RECHECK_EVERY = 5 -- ticks between `record status` calls while recording
+local RECHECK_EVERY = 5 -- ticks between status calls while something runs
 local MAX_CHARS = 28
 
 local state = {
 	recording = false,
-	baseSeconds = 0, -- seconds the recording had run when the CLI last told us
-	baseMs = 0, -- noctalia.nowMs() at that moment
+	recBase = 0, -- seconds the recording had run when the CLI last told us
+	recMs = 0, -- noctalia.nowMs() at that moment
 	media = { state = "none", title = "", artist = "", volume = 0, muted = false },
+	timer = { active = false, mode = "", label = "", phase = "", paused = false, finished = false, remaining = 0, elapsed = 0, ms = 0 },
+	downloads = { active = {}, recent = {} },
+	drives = nil, -- drive paths seen at the last look; nil until the first one (so a drive that is already in is not news)
+	seenDone = nil, -- names of the finished downloads seen so far
 }
+local peeks = {}
 local ticks = 0
 local shown = 1 -- index into the active sources the user moved to
-local busy = { record = false, media = false }
+local busy = { record = false, media = false, timer = false, downloads = false, drives = false }
 
 local function clock(total)
+	total = math.max(0, math.floor(total))
 	local h = math.floor(total / 3600)
 	local m = math.floor((total % 3600) / 60)
 	local s = total % 60
@@ -44,8 +57,40 @@ local function short(text)
 	return string.sub(text, 1, MAX_CHARS - 1) .. "…"
 end
 
-local function elapsed()
-	return state.baseSeconds + math.floor((noctalia.nowMs() - state.baseMs) / 1000)
+local function peekMs()
+	local seconds = tonumber(noctalia.getConfig("peekSeconds")) or 5
+	return math.max(1, seconds) * 1000
+end
+
+-- Adds a short-lived entry to the pill; the newest shows first.
+local function peek(glyph, text, page)
+	table.insert(peeks, 1, { glyph = glyph, text = text, page = page, untilMs = noctalia.nowMs() + peekMs() })
+end
+
+local function livePeek()
+	local now = noctalia.nowMs()
+	local keep = {}
+	for _, p in ipairs(peeks) do
+		if p.untilMs > now then
+			table.insert(keep, p)
+		end
+	end
+	peeks = keep
+	return peeks[1]
+end
+
+local function recElapsed()
+	return state.recBase + math.floor((noctalia.nowMs() - state.recMs) / 1000)
+end
+
+-- What the countdown or stopwatch shows now: the CLI's number, moved on by the local clock while it runs.
+local function timerSeconds()
+	local t = state.timer
+	local run = t.paused and 0 or math.floor((noctalia.nowMs() - t.ms) / 1000)
+	if t.mode == "stopwatch" then
+		return t.elapsed + run
+	end
+	return math.max(0, t.remaining - run)
 end
 
 local function mediaLabel()
@@ -56,26 +101,90 @@ local function mediaLabel()
 	return label
 end
 
+-- Opens the card on a page; the card reads the page from the plugin state when it opens.
+local function openCard(page)
+	noctalia.state.set("page", page)
+	noctalia.togglePanel("bxrig/island:card")
+end
+
 -- The sources, most important first.
 local sources = {
 	{
+		id = "peek",
+		page = "controls",
+		active = function()
+			return livePeek() ~= nil
+		end,
+		view = function()
+			local p = livePeek()
+			return { glyph = p.glyph, text = short(p.text), fill = "primary", color = "on_primary" }
+		end,
+		tip = function()
+			local p = livePeek()
+			return p.text
+		end,
+		open = function()
+			local p = livePeek()
+			return p and p.page or "controls"
+		end,
+	},
+	{
 		id = "recording",
+		page = "capture",
 		active = function()
 			return state.recording
 		end,
 		view = function()
-			return { glyph = "player-record", text = clock(elapsed()), fill = "error", color = "on_error" }
+			return { glyph = "player-record", text = clock(recElapsed()), fill = "error", color = "on_error" }
 		end,
 		tip = function()
-			return "Recording " .. clock(elapsed()) .. ". Click to stop and save."
+			return "Recording " .. clock(recElapsed()) .. ". Click for the capture controls."
 		end,
-		click = function()
-			noctalia.runAsync({ bxrig.command(), "record", "stop" })
-			state.recording = false
+	},
+	{
+		id = "timer",
+		page = "timer",
+		active = function()
+			return state.timer.active
+		end,
+		view = function()
+			local t = state.timer
+			local glyph = t.mode == "stopwatch" and "stopwatch" or (t.mode == "pomodoro" and "flame" or "hourglass")
+			if t.finished then
+				return { glyph = "bell-ringing", text = "Time is up", fill = "warning", color = "on_warning" }
+			end
+			local text = clock(timerSeconds())
+			if t.paused then
+				text = text .. " ⏸"
+			end
+			local fill = (t.mode == "pomodoro" and t.phase == "rest") and "tertiary" or "surface_variant"
+			return { glyph = glyph, text = text, fill = fill, color = fill == "tertiary" and "on_tertiary" or "warning" }
+		end,
+		tip = function()
+			local t = state.timer
+			local name = t.mode == "pomodoro" and ("Pomodoro, " .. t.phase) or (t.mode == "stopwatch" and "Stopwatch" or "Timer")
+			return name .. (t.label ~= "" and (" (" .. t.label .. ")") or "") .. "\nClick for the timer."
+		end,
+	},
+	{
+		id = "downloads",
+		page = "files",
+		active = function()
+			return #state.downloads.active > 0
+		end,
+		view = function()
+			local n = #state.downloads.active
+			local first = state.downloads.active[1]
+			local text = n == 1 and short((first.name:gsub("%.[%w]+$", ""))) or (tostring(n) .. " downloads")
+			return { glyph = "download", text = text, fill = "surface_variant", color = "primary" }
+		end,
+		tip = function()
+			return tostring(#state.downloads.active) .. " download(s) in progress\nClick for the list."
 		end,
 	},
 	{
 		id = "media",
+		page = "music",
 		active = function()
 			return state.media.state ~= "none"
 		end,
@@ -90,10 +199,6 @@ local sources = {
 		end,
 		tip = function()
 			return mediaLabel() .. (state.media.muted and " (muted)" or "  " .. tostring(state.media.volume) .. "%") .. "\nClick: player  Scroll: volume"
-		end,
-		click = function()
-			local size = noctalia.state.get("media.size") == "big" and "panel" or "mini"
-			noctalia.togglePanel("bxrig/media:" .. size)
 		end,
 		scroll = function(direction)
 			noctalia.runAsync({ bxrig.command(), "media", "volume", direction < 0 and "up" or "down", "5" })
@@ -111,19 +216,36 @@ local function activeList()
 	return out
 end
 
+local function remember(source)
+	if source.id ~= "peek" and noctalia.state.get("last") ~= source.page then
+		noctalia.state.set("last", source.page)
+	end
+end
+
+local PAGE_GLYPH = { controls = "adjustments-horizontal", music = "music", timer = "hourglass", capture = "player-record", files = "download", agents = "brain" }
+
+-- The pill at rest: the glyph of the page you had last, quiet.
+local function restView()
+	local last = noctalia.state.get("last")
+	return { glyph = PAGE_GLYPH[last] or "adjustments-horizontal", text = "", fill = "surface_variant", color = "on_surface_variant" }
+end
+
 local function draw()
 	local list = activeList()
+	local v
+	local source = nil
 	if #list == 0 then
-		barWidget.setVisible(false)
-		return
+		v = restView()
+	else
+		if shown > #list then
+			shown = 1
+		end
+		source = list[shown]
+		v = source.view()
+		remember(source)
 	end
-	if shown > #list then
-		shown = 1
-	end
-	local source = list[shown]
-	local v = source.view()
 	local kids = { ui.glyph({ name = v.glyph, size = 14, color = v.color }) }
-	if not barWidget.isVertical() then
+	if not barWidget.isVertical() and v.text ~= "" then
 		table.insert(kids, ui.label({ text = v.text, fontSize = 12, fontWeight = "bold", color = v.color, maxLines = 1 }))
 		if #list > 1 then
 			table.insert(kids, ui.label({ text = tostring(shown) .. "/" .. tostring(#list), fontSize = 10, color = v.color }))
@@ -131,8 +253,8 @@ local function draw()
 	end
 	local container = barWidget.isVertical() and ui.column or ui.row
 	barWidget.setVisible(true)
-	barWidget.render(container({ gap = 6, align = "center", paddingH = 12, paddingV = 3, radius = 14, fill = v.fill }, kids))
-	barWidget.setTooltip(source.tip())
+	barWidget.render(container({ gap = 6, align = "center", paddingH = v.text == "" and 10 or 12, paddingV = 3, radius = 14, fill = v.fill }, kids))
+	barWidget.setTooltip(source and source.tip() or "Island: click for the controls")
 end
 
 -- ---- reading ----
@@ -147,8 +269,8 @@ local function syncRecording()
 		busy.record = false
 		if data ~= nil and data.recording == true then
 			state.recording = true
-			state.baseSeconds = tonumber(data.seconds) or elapsed()
-			state.baseMs = noctalia.nowMs()
+			state.recBase = tonumber(data.seconds) or recElapsed()
+			state.recMs = noctalia.nowMs()
 		else
 			state.recording = false
 		end
@@ -187,6 +309,81 @@ local function pollMedia()
 	end, 8000)
 end
 
+local function pollTimer()
+	if busy.timer then
+		return
+	end
+	busy.timer = true
+	bxrig.json({ "timer", "status", "--json" }, function(d)
+		busy.timer = false
+		local was = state.timer
+		if d ~= nil and d.active == true then
+			state.timer = {
+				active = true,
+				mode = tostring(d.mode or ""),
+				label = tostring(d.label or ""),
+				phase = tostring(d.phase or ""),
+				paused = d.paused == true,
+				finished = d.finished == true,
+				remaining = tonumber(d.remaining) or 0,
+				elapsed = tonumber(d.elapsed) or 0,
+				ms = noctalia.nowMs(),
+			}
+			if state.timer.finished and not was.finished then
+				peek("bell-ringing", "Timer done" .. (state.timer.label ~= "" and (": " .. state.timer.label) or ""), "timer")
+			elseif was.active and was.mode == "pomodoro" and was.phase ~= state.timer.phase then
+				peek("flame", state.timer.phase == "rest" and "Time to rest" or "Back to work", "timer")
+			end
+		else
+			state.timer = { active = false, mode = "", label = "", phase = "", paused = false, finished = false, remaining = 0, elapsed = 0, ms = 0 }
+		end
+		draw()
+	end, 8000)
+end
+
+local function pollDownloads()
+	if busy.downloads then
+		return
+	end
+	busy.downloads = true
+	bxrig.json({ "downloads", "status", "--json" }, function(d)
+		busy.downloads = false
+		if d ~= nil then
+			state.downloads = { active = d.active or {}, recent = d.recent or {} }
+			local names = {}
+			for _, r in ipairs(state.downloads.recent) do
+				names[r.name] = true
+				if state.seenDone ~= nil and not state.seenDone[r.name] then
+					peek("circle-check", short(r.name) .. " is done", "files")
+				end
+			end
+			state.seenDone = names
+		end
+		draw()
+	end, 8000)
+end
+
+local function pollDrives()
+	if busy.drives then
+		return
+	end
+	busy.drives = true
+	bxrig.json({ "usb", "status", "--json" }, function(d)
+		busy.drives = false
+		if d ~= nil then
+			local now = {}
+			for _, drive in ipairs(d.drives or {}) do
+				now[drive.path] = true
+				if state.drives ~= nil and not state.drives[drive.path] then
+					peek("usb", (drive.model ~= "" and drive.model or "Drive") .. " connected", "files")
+				end
+			end
+			state.drives = now
+		end
+		draw()
+	end, 8000)
+end
+
 function update()
 	ticks = ticks + 1
 	if state.recording then
@@ -198,16 +395,25 @@ function update()
 	end
 	if ticks % SLOW_EVERY == 0 then
 		pollMedia()
+		pollDownloads()
+		pollDrives()
+	end
+	if ticks % (state.timer.active and RECHECK_EVERY or SLOW_EVERY) == 0 then
+		pollTimer()
 	end
 	draw()
 end
 
 function onClick()
-	local source = activeList()[shown]
+	local list = activeList()
+	local source = list[shown]
+	local page = "controls"
 	if source ~= nil then
-		source.click()
-		draw()
+		page = source.open and source.open() or source.page
+	else
+		page = noctalia.state.get("last") or "controls"
 	end
+	openCard(page)
 end
 
 function onRightClick()
@@ -232,4 +438,4 @@ function onScroll(axis, direction)
 end
 
 noctalia.setUpdateInterval(TICK_MS)
-barWidget.setVisible(false)
+draw()
