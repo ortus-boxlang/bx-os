@@ -39,8 +39,8 @@ local peeks = {}
 local ticks = 0
 local shown = 1 -- index into the active sources the user moved to
 -- The settings (`bxrig appearance island`), read again every 30 s; these are the defaults until the first answer.
-local cfg = { at_rest = "last", sources = { "recording", "timer", "downloads", "media" }, peeks = { "usb", "downloads", "timer", "ai" }, peek_seconds = 5, click = "card", scroll = "auto", ai_agents = { "claude", "codex", "bxrig" }, news_click = "open", busy = false }
-local busy = { ai = false, record = false, media = false, timer = false, downloads = false, drives = false }
+local cfg = { at_rest = "last", sources = { "recording", "timer", "downloads", "media" }, peeks = { "usb", "downloads", "timer", "ai", "screenshot", "recording", "color", "ocr", "qr", "custom" }, peek_seconds = 5, click = "card", scroll = "auto", ai_agents = {}, news_click = "open", busy = false }
+local busy = { ai = false, announce = false, record = false, media = false, timer = false, downloads = false, drives = false }
 
 local function clock(total)
 	total = math.max(0, math.floor(total))
@@ -69,15 +69,21 @@ local function listHas(list, item)
 	return false
 end
 
--- Adds a short-lived entry to the pill; the newest shows first. kind is one of the settings' `peeks` (usb, downloads, timer, ai).
-local function peek(kind, glyph, text, page)
+-- Adds a short-lived entry to the pill; the newest shows first. kind is one of the settings' `peeks` (usb, downloads, timer, ai, screenshot,
+-- recording, color, ocr, qr, custom). extra may hold what a click does: open (a file or folder), run (a shell command), panel (a panel id);
+-- extra.seconds overrides the display time (0 = until clicked).
+local function peek(kind, glyph, text, page, extra)
 	if not listHas(cfg.peeks, kind) then
 		return
 	end
+	extra = extra or {}
 	-- 0 seconds: the news stays until it is clicked
-	local seconds = tonumber(cfg.peek_seconds) or 5
+	local seconds = tonumber(extra.seconds)
+	if seconds == nil then
+		seconds = tonumber(cfg.peek_seconds) or 5
+	end
 	local ms = seconds <= 0 and 86400000 or seconds * 1000
-	table.insert(peeks, 1, { glyph = glyph, text = text, page = page, untilMs = noctalia.nowMs() + ms })
+	table.insert(peeks, 1, { glyph = glyph, text = text, page = page, open = extra.open, run = extra.run, panel = extra.panel, untilMs = noctalia.nowMs() + ms })
 end
 
 local function livePeek()
@@ -388,53 +394,57 @@ local function pollDownloads()
 	end, 8000)
 end
 
--- A finished AI session is news; the details stay in the AI Center. Claude Code and Codex are counted by their process (any terminal), BxRig's
--- own sessions by `ai session list`. A count that drops for an agent the settings watch is a finished session.
-local AI_NAMES = { claude = "Claude Code", codex = "Codex", bxrig = "AI session" }
-local AI_PROCESS = { claude = "claude", codex = "codex" }
-
-local function aiCount(id, n)
-	state.ai = state.ai or {}
-	local before = state.ai[id]
-	state.ai[id] = n
-	if before ~= nil and n < before then
-		peek("ai", "brain", AI_NAMES[id] .. " finished", "agents")
-	end
-end
-
+-- A finished AI session is news; the details stay in the AI Center. `bxrig ai running --json` (the AI layer, same catalog as the AI Center)
+-- says how many sessions each agent has; a count that drops for an agent the settings watch (empty = all of them) is a finished session.
 local function pollAi()
 	if busy.ai then
 		return
 	end
 	busy.ai = true
-	local left = 0
-	local function done()
-		left = left - 1
-		if left <= 0 then
-			busy.ai = false
-		end
-	end
-	for _, id in ipairs(cfg.ai_agents) do
-		left = left + 1
-		if id == "bxrig" then
-			bxrig.json({ "ai", "session", "list", "--json" }, function(d)
-				if d ~= nil then
-					aiCount(id, #(d.sessions or {}))
-				end
-				done()
-			end, 8000)
-		elseif AI_PROCESS[id] ~= nil then
-			noctalia.runAsync({ "pgrep", "-cx", AI_PROCESS[id] }, function(res)
-				aiCount(id, tonumber(noctalia.string.trim(res.stdout or "")) or 0)
-				done()
-			end)
-		else
-			done()
-		end
-	end
-	if left == 0 then
+	bxrig.json({ "ai", "running", "--json" }, function(d)
 		busy.ai = false
+		if d == nil then
+			return
+		end
+		state.ai = state.ai or {}
+		for _, row in ipairs(d.agents or {}) do
+			local n = tonumber(row.running) or 0
+			local before = state.ai[row.id]
+			state.ai[row.id] = n
+			local watched = #cfg.ai_agents == 0 or listHas(cfg.ai_agents, row.id)
+			if watched and before ~= nil and n < before then
+				peek("ai", "sparkles", tostring(row.name) .. " finished", "agents", { panel = "bxrig/agents:panel" })
+			end
+		end
+	end, 8000)
+end
+
+-- Announcements from any BxRig command (`bxrig announce send`): a screenshot saved, a recording saved, a colour copied... The first look only
+-- remembers the newest id, so old events do not show again when the bar starts.
+local function pollAnnounce()
+	if busy.announce then
+		return
 	end
+	busy.announce = true
+	local since = state.announce
+	local args = { "announce", "pull", "--json" }
+	if since ~= nil then
+		args = { "announce", "pull", "--since=" .. tostring(since), "--json" }
+	end
+	bxrig.json(args, function(d)
+		busy.announce = false
+		if d == nil then
+			return
+		end
+		local first = state.announce == nil
+		state.announce = tonumber(d.last) or state.announce or 0
+		if first then
+			return
+		end
+		for _, e in ipairs(d.events or {}) do
+			peek(tostring(e.kind or "custom"), tostring(e.glyph or "bell"), tostring(e.text or ""), tostring(e.page or "capture"), { open = e.open, run = e.run, seconds = e.seconds })
+		end
+	end, 8000)
 end
 
 local function pollDrives()
@@ -497,6 +507,7 @@ function update()
 		pollDownloads()
 		pollDrives()
 		pollAi()
+		pollAnnounce()
 	end
 	if ticks % (state.timer.active and RECHECK_EVERY or SLOW_EVERY) == 0 then
 		pollTimer()
@@ -510,12 +521,22 @@ function onClick()
 	-- News is read by clicking it: it goes away, and (news-click "open") the card opens on its page
 	if source ~= nil and source.id == "peek" then
 		local page = source.open()
+		local news = peeks[1]
 		table.remove(peeks, 1)
 		draw()
 		if cfg.news_click == "dismiss" then
 			return
 		end
-		openCard(page)
+		-- The news does its own thing first: open the file or folder, run its command, or open its panel; otherwise the card opens on its page
+		if news ~= nil and news.open ~= nil then
+			noctalia.runAsync({ "xdg-open", news.open }, function() end)
+		elseif news ~= nil and news.run ~= nil then
+			noctalia.runAsync({ "sh", "-c", news.run }, function() end)
+		elseif news ~= nil and news.panel ~= nil then
+			noctalia.togglePanel(news.panel)
+		else
+			openCard(page)
+		end
 		return
 	end
 	local page = "controls"

@@ -13,13 +13,14 @@ local TABS = { { "layout", "Layout" }, { "content", "Content" }, { "activity", "
 local TITLES = {
 	recording = "Recording timer", timer = "Timer", downloads = "Downloads", media = "Now playing",
 	controls = "Controls", music = "Now Playing", capture = "Capture", files = "Files", agents = "AI", calendar = "Calendar",
-	usb = "A drive is plugged in", ai = "An AI session finished", claude = "Claude Code", codex = "Codex", bxrig = "BxRig AI sessions",
+	usb = "A drive is plugged in", ai = "An AI session finished", bxrig = "BxRig AI sessions",
+	screenshot = "A screenshot is saved", recording = "A recording is saved", color = "A colour is copied", ocr = "Text is copied (OCR)", qr = "A QR code is copied", custom = "Other announcements",
 }
 local ALL = {
 	sources = { "recording", "timer", "downloads", "media" },
 	pages = { "controls", "music", "timer", "capture", "files", "agents", "calendar" },
-	peeks = { "usb", "downloads", "timer", "ai" },
-	ai_agents = { "claude", "codex", "bxrig" },
+	peeks = { "usb", "downloads", "timer", "ai", "screenshot", "recording", "color", "ocr", "qr", "custom" },
+	ai_agents = {}, -- filled from the AI catalog in the answer of `appearance island --json`
 }
 
 local D = nil -- the answer of `appearance island --json`
@@ -43,6 +44,11 @@ local function fetch()
 	bxrig.json({ "appearance", "island", "--json" }, function(d, err)
 		D = d
 		errorText = err
+		for _, row in ipairs(d and d.settings or {}) do
+			if row.key == "ai-agents" then
+				ALL.ai_agents = row.choices or {}
+			end
+		end
 		render()
 	end)
 end
