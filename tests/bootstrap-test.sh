@@ -125,7 +125,8 @@ esac
 M
 chmod +x "$HOME/.mvm/bin/mvm"
 echo "MARK-MVM-RAN" >> "$HOME/ran.log"'
-BVM_FAKE='mkdir -p "$HOME/.bvm/bin"
+BVM_FAKE='echo "bvm-installer-args: $*" >> "$HOME/ran.log"
+mkdir -p "$HOME/.bvm/bin"
 cat > "$HOME/.bvm/bin/bvm" <<"M"
 #!/usr/bin/env bash
 case "$1" in
@@ -171,6 +172,7 @@ fresh_home
 out="$(trun bash "$repo/bootstrap/install.sh" toolchains --yes </dev/null 2>&1)"
 for x in 'External script: mvm' 'External script: bvm' 'sha256: ' 'MatchBox 0.13.2 (stable) installed and verified.' 'BoxLang 1.19.0 installed and verified.'; do need "$out" "$x"; done
 need "$(cat "$home/mvm.log")" 'mvm install latest'; need "$(cat "$home/mvm.log")" 'mvm use latest'
+need "$(cat "$home/ran.log")" 'bvm-installer-args: --non-interactive --without-java --without-runtime'
 chk="$(trun env PATH="$home/.local/bin:$bin:$sys" bash "$repo/bootstrap/install.sh" check)"; need "$chk" 'matchbox: 0.13.2'; need "$chk" 'boxlang: 1.19.0'
 [[ "$(stat -c %a "$home/.cache/bxrig/external")" == 700 ]] || { echo 'FAIL: cache dir not private' >&2; exit 1; }
 

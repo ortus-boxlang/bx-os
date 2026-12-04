@@ -570,8 +570,11 @@ if [[ "$mode" == --install-toolchains ]]; then
 
 	# Download an external installer, show what it is (url, saved copy, sha256), and run it as the normal user.
 	# There is no confirmation gate: installing the toolchain is what the command is for (owner decision 2026-11-10).
-	run_external() {  # NAME URL [VAR=VALUE ...]  (extra assignments are passed to the script)
+	run_external() {  # NAME URL [VAR=VALUE ...] [-- ARG ...]  (assignments go to the script's environment, arguments to the script)
 		local name="$1" url="$2" file hash lines; shift 2
+		local -a envs=() args=()
+		while (( $# )) && [[ "$1" != -- ]]; do envs+=("$1"); shift; done
+		(( ! $# )) || { shift; args=("$@"); }
 		mkdir -p "$cache_dir"; chmod 700 "$cache_dir"
 		file="$(mktemp "$cache_dir/$name.XXXXXX.sh")"
 		if ! curl -fsSL --retry 3 --retry-delay 2 "$url" -o "$file"; then echo "Download failed: $url" >&2; rm -f "$file"; exit 1; fi
@@ -579,7 +582,7 @@ if [[ "$mode" == --install-toolchains ]]; then
 		chmod 600 "$file"
 		hash="$(sha256sum "$file" | cut -d' ' -f1)"; lines="$(wc -l < "$file")"
 		printf 'External script: %s\n  url:    %s\n  saved:  %s (%s lines)\n  sha256: %s\n' "$name" "$url" "$file" "$lines" "$hash"
-		if ! env "$@" bash "$file"; then echo "$name installer failed (script kept at $file)" >&2; exit 1; fi
+		if ! env ${envs[@]+"${envs[@]}"} bash "$file" ${args[@]+"${args[@]}"}; then echo "$name installer failed (script kept at $file)" >&2; exit 1; fi
 	}
 
 	done_any=0
@@ -603,7 +606,7 @@ if [[ "$mode" == --install-toolchains ]]; then
 		else echo "Note: this MatchBox cannot compile BxRig well enough (it needs bif-tui and the class-file sharing fix). That is fine for the prebuilt bxrig; to compile it here use --matchbox-branch $MATCHBOX_REF."; fi
 	fi
 	if (( ! have_bvm )); then
-		run_external bvm "$BVM_URL"; done_any=1
+		run_external bvm "$BVM_URL" -- --non-interactive --without-java --without-runtime; done_any=1
 		tool_path bvm >/dev/null || { echo "BVM installation failed: bvm not found afterwards" >&2; exit 1; }
 		echo "Note: the BVM installer may add BVM to your shell startup files; open a new shell to pick that up."
 	fi
