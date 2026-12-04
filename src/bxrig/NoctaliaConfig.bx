@@ -61,6 +61,17 @@ class NoctaliaConfig {
 	function defaultSize() { return "large"; }
 
 	/**
+	 * Picks the bar size for a screen from its diagonal.
+	 *
+	 * 15 inches or more (desktops and 15 inch laptops) is large; anything smaller is medium; an unknown size (0) is large.
+	 *
+	 * @param inches The screen diagonal in inches, 0 when it is not known.
+	 *
+	 * @return The preset name, large or medium.
+	 */
+	function autoSize( inches ) { return arguments.inches > 0 && arguments.inches < 14.95 ? "medium" : "large"; }
+
+	/**
 	 * Says whether a name is one of the bar size presets.
 	 *
 	 * @param name The name to check.
@@ -136,7 +147,7 @@ class NoctaliaConfig {
 		var systemBin = "/usr/local/bin/bxrig";
 		var userBin = arguments.home & "/.local/bin/bxrig";
 		var configured = new bxrig.util.Env().get( "BXRIG_BIN", "" );
-		return { layout: "standard", size: defaultSize(), dock: true, dockAuto: true, dockPos: "bottom", battery: false, percent: true,
+		return { layout: "standard", size: defaultSize(), monitors: [], dock: true, dockAuto: true, dockPos: "bottom", battery: false, percent: true,
 			timeFormat: defaultTimeFormat(), trayDrawer: true, trayPinned: [], plateDir: arguments.home & "/.local/share/bxrig/plates",
 			boxyIcon: arguments.home & "/.local/share/bxrig/plates/bxrig-boxy.svg",
 			bxrigCommand: len( configured ) ? configured : ( fileExists( systemBin ) ? systemBin : ( fileExists( userBin ) ? userBin : systemBin ) ) };
@@ -247,7 +258,20 @@ class NoctaliaConfig {
 			'color = "on_surface"',
 			'start = ' & tomlList( z.start ),
 			'center = ' & tomlList( z.center ),
-			'end = ' & tomlList( z.end ),
+			'end = ' & tomlList( z.end )
+		];
+		// One block per screen whose size differs from the bar's (first match wins; only these four fields change, the rest comes from [bar.main]).
+		for ( var m in o.monitors ) {
+			var ms = sizeSpec( m.size );
+			out.append( "" );
+			out.append( '[bar.main.monitor."' & m.name & '"]' );
+			out.append( 'match = "' & m.name & '"' );
+			out.append( 'thickness = ' & ms.thickness );
+			out.append( 'scale = ' & ms.scale );
+			out.append( 'padding = ' & ms.padding );
+			out.append( 'widget_spacing = ' & ms.spacing );
+		}
+		var rest = [
 			'',
 			'# The display icon (one screen, or two when more are connected) opens BxRig Displays instead of the Noctalia monitor panel.',
 			'[widget.bxrig-display]',
@@ -411,6 +435,7 @@ class NoctaliaConfig {
 			'enabled = ["bxrig/clock", "bxrig/agents", "bxrig/system", "bxrig/quick", "bxrig/dev", "bxrig/power", "bxrig/minimized", "bxrig/active", "bxrig/vpn", "bxrig/launcher", "bxrig/capture", "bxrig/media", "bxrig/island", "bxrig/display", "bxrig/forcequit", "bxrig/audio"]',
 			''
 		];
+		for ( var line in rest ) out.append( line );
 		if ( o.battery ) {
 			out.append( '# Battery (written only on a laptop): the charge as a percentage next to the icon. Battery and power are one panel: a left click opens' );
 			out.append( '# the BxRig power panel (bxrig/power, no bar widget of its own), a right click the control center Power tab. The separate power_profile' );

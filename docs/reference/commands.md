@@ -825,7 +825,7 @@ bxrig appearance bar clock ID
 bxrig appearance bar battery on|off
 bxrig appearance bar layout minimal|standard|dense|status [--yes]
 bxrig appearance island [status] | set KEY VALUE | reset [--dry-run] [--json]
-bxrig appearance bar size small|medium|large|xlarge|status [--yes]
+bxrig appearance bar size auto|small|medium|large|xlarge|status [SCREEN] [--yes]
 bxrig appearance dock show|hide
 bxrig appearance dock on|off|toggle|status [--yes]
 bxrig appearance dock mode always|autohide|off
@@ -858,6 +858,8 @@ bxrig appearance icons bxrig|papirus|status [--yes]
 ```bash
 bxrig appearance bar position bottom
 bxrig appearance bar layout minimal --yes
+bxrig appearance bar size auto
+bxrig appearance bar size medium DP-1
 bxrig appearance bar size large --yes
 bxrig appearance dock off --yes
 bxrig appearance windows gaps off

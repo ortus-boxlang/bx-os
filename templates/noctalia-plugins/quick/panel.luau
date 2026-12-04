@@ -131,7 +131,7 @@ local function fetchPickers(force)
 	end)
 	bxrig.json({ "appearance", "bar", "size", "status", "--json" }, function(d)
 		if d ~= nil then
-			S.size = d.size
+			S.size = d.resolved or d.size
 		end
 		render()
 	end)
