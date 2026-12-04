@@ -29,10 +29,19 @@ local LAYOUTS = {
 	{ id = "dense", label = "Dense" },
 }
 
+-- The four bar size presets: thickness and icon/text scale move together (bxrig appearance bar size).
+local SIZES = {
+	{ id = "small", label = "Small" },
+	{ id = "medium", label = "Medium" },
+	{ id = "large", label = "Large" },
+	{ id = "xlarge", label = "Extra large" },
+}
+
 local str = kit.str
 
 local T = nil -- the answer of `quick list`; nil until it arrives
-local S = {} -- picker values (layout, appgrid)
+local S = {} -- picker values (layout, appgrid, size)
+local sizeDraft = nil -- the bar size index while the slider is dragged
 local loadError = nil
 local busyTile = nil -- id of the tile whose command is running
 local busyPicker = false
@@ -102,7 +111,10 @@ local function fetchTiles(force)
 end
 
 local function fetchPickers(force)
-	if S.layout ~= nil and S.appgrid ~= nil and force ~= true then
+	if force == true then
+		sizeDraft = nil
+	end
+	if S.layout ~= nil and S.appgrid ~= nil and S.size ~= nil and force ~= true then
 		return
 	end
 	bxrig.json({ "appearance", "bar", "layout", "status", "--json" }, function(d)
@@ -114,6 +126,12 @@ local function fetchPickers(force)
 	bxrig.json({ "appearance", "appgrid", "status", "--json" }, function(d)
 		if d ~= nil then
 			S.appgrid = d.appgrid
+		end
+		render()
+	end)
+	bxrig.json({ "appearance", "bar", "size", "status", "--json" }, function(d)
+		if d ~= nil then
+			S.size = d.size
 		end
 		render()
 	end)
@@ -498,6 +516,55 @@ local function levels()
 	return rows
 end
 
+local function sizeIndexOf(id)
+	for i, o in ipairs(SIZES) do
+		if o.id == id then
+			return i
+		end
+	end
+	return 3
+end
+
+-- The bar size slider: four stops, applied once when the drag ends so a drag does not rewrite the config at every pixel.
+local function barSizeSlider()
+	local idx = sizeDraft or sizeIndexOf(S.size)
+	local label = SIZES[idx] ~= nil and SIZES[idx].label or "Large"
+	return ui.column({ gap = 5 }, {
+		ui.row({ gap = 8, align = "center" }, {
+			ui.label({ text = "BAR SIZE", fontSize = 10, fontWeight = "bold", color = "on_surface_variant", flexGrow = 1 }),
+			ui.label({ text = label, fontSize = 11, color = "on_surface_variant" }),
+		}),
+		ui.slider({
+			key = "bar-size",
+			min = 1,
+			max = #SIZES,
+			step = 1,
+			value = idx,
+			enabled = S.size ~= nil and not busyPicker,
+			onChange = function(v)
+				sizeDraft = math.floor((tonumber(v) or idx) + 0.5)
+				render()
+			end,
+			onDragEnd = function()
+				local want = SIZES[sizeDraft or idx]
+				if want ~= nil and want.id ~= S.size then
+					pick("Bar size", { "appearance", "bar", "size", want.id }, function()
+						S.size = want.id
+						sizeDraft = nil
+					end)
+				else
+					sizeDraft = nil
+					render()
+				end
+			end,
+		}),
+		ui.row({ gap = 8, align = "center" }, {
+			ui.label({ text = "Small", fontSize = 9, color = "on_surface_variant", flexGrow = 1 }),
+			ui.label({ text = "Extra large", fontSize = 9, color = "on_surface_variant" }),
+		}),
+	})
+end
+
 local function mainPage()
 	local items = { header("Quick settings", "bolt") }
 	for _, row in ipairs(levels()) do
@@ -515,6 +582,7 @@ local function mainPage()
 	if wifiQrError ~= nil then
 		table.insert(items, ui.label({ key = "wifi-qr-error", text = wifiQrError, fontSize = 11, color = "error", maxLines = 3 }))
 	end
+	table.insert(items, barSizeSlider())
 	table.insert(items, segmented("layout", "Top bar layout", LAYOUTS, S.layout, function(o)
 		pick("Top bar layout", { "appearance", "bar", "layout", o.id }, function()
 			S.layout = o.id
