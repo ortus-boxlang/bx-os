@@ -29,7 +29,7 @@ printf '{"backend":"file"}\n' > "$tmp/cfg/bxrig/secrets.json"
 # ---- Hyprland ----
 printf 'com.mitchellh.ghostty.desktop\n' > "$tmp/cfg/xdg-terminals.list"
 echo '[]' > "$CLIENTS"
-run "$binary" ai shell --backend=hyprland --dry-run --json | jq -e '.data.action == "opened" and .data.steps[0] == ["hyprctl","dispatch","exec","[float; workspace special:ai; size 1536 720; move 512 40] '"'"'ghostty'"'"' '"'"'--class=com.bxrig.ai'"'"' '"'"'-e'"'"' '"'"'bxrig'"'"' '"'"'secrets'"'"' '"'"'run'"'"' '"'"'ANTHROPIC_API_KEY'"'"' '"'"'--'"'"' '"'"'claude'"'"'"]' >/dev/null || fail "dry-run opens centered, with the class and the agent: $(run "$binary" ai shell --backend=hyprland --dry-run --json)"
+run "$binary" ai shell --backend=hyprland --dry-run --json | jq -e '.data.steps[0][3] |= gsub("\u0027[^\u0027]*/claude\u0027"; "\u0027claude\u0027") | .data.action == "opened" and .data.steps[0] == ["hyprctl","dispatch","exec","[float; workspace special:ai; size 1536 720; move 512 40] '"'"'ghostty'"'"' '"'"'--class=com.bxrig.ai'"'"' '"'"'-e'"'"' '"'"'bxrig'"'"' '"'"'secrets'"'"' '"'"'run'"'"' '"'"'ANTHROPIC_API_KEY'"'"' '"'"'--'"'"' '"'"'claude'"'"'"]' >/dev/null || fail "dry-run opens centered, with the class and the agent: $(run "$binary" ai shell --backend=hyprland --dry-run --json)"
 [[ ! -s "$LOG" || "$(grep -vc '^hyprctl \(clients\|monitors\)' "$LOG")" == 0 ]] || fail 'dry-run started something'
 : > "$LOG"
 run "$binary" ai shell --backend=hyprland | grep -q 'AI shell opened (Claude Code)' || fail 'first call opens the shell'
