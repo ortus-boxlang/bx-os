@@ -171,9 +171,9 @@ ls "$tmp/state/bxrig/backups/noctalia/"*.bak >/dev/null 2>&1 || fail 'a backup o
 # dock on|off|toggle|status: the grid button moves between the dock and the bar
 nopower "$binary" appearance dock status --json | jq -e '.data.dock == "on"' >/dev/null || fail 'dock status'
 : > "$LOG"; nopower "$binary" appearance dock off --yes --json | jq -e '.ok and .data.value == "off"' >/dev/null || fail 'dock off'
-[[ "$(tomlget dock.enabled)" == False && "$(tomlget bar.main.start)" == "bxrig-menu bxrig-apps workspaces active_window" ]] || fail 'dock off: the grid returns to the bar'
+[[ "$(tomlget dock.enabled)" == False && "$(tomlget bar.main.start)" == "bxrig-menu bxrig-apps bxrig-minimized workspaces active_window" ]] || fail 'dock off: the grid returns to the bar'
 has 'config-set dock.enabled false' || fail 'dock off keeps the Noctalia layer in step'
-nopower "$binary" appearance dock toggle --yes >/dev/null; [[ "$(tomlget dock.enabled)" == True && "$(tomlget bar.main.start)" == "bxrig-menu workspaces active_window" ]] || fail 'dock toggle turns it back on'
+nopower "$binary" appearance dock toggle --yes >/dev/null; [[ "$(tomlget dock.enabled)" == True && "$(tomlget bar.main.start)" == "bxrig-menu bxrig-minimized workspaces active_window" ]] || fail 'dock toggle turns it back on'
 nopower "$binary" appearance dock mode autohide >/dev/null; nopower "$binary" appearance dock on --yes >/dev/null; [[ "$(tomlget dock.auto_hide)" == True ]] || fail 'dock on keeps autohide'
 [[ "$(code "$binary" appearance dock sideways)" == 2 ]] || fail 'bad dock word'
 # app grid
