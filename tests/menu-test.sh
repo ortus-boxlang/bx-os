@@ -72,7 +72,7 @@ play 0 "$i" "$EXIT"; wait_for "$FAKE/spawn.log"; grep -q 'bxrig theme next' "$FA
 j="$(flatidx 'Learn > BxRig docs')"; play 0 "$j" "$EXIT"; wait_for "$FAKE/open.log"; grep -q 'xdg-open https://bxrig.boxlang.io/' "$FAKE/open.log" || fail 'an open entry runs xdg-open'
 
 # ---- Appearance (4) -> Theme (0) opens the Noctalia theme viewer ----
-play 5 0 "$EXIT"; wait_for "$FAKE/noctalia.log"; grep -q '^noctalia msg panel-toggle bxrig/quick:themes$' "$FAKE/noctalia.log" || fail "theme viewer: $(cat "$FAKE/noctalia.log" 2>/dev/null)"
+play 4 0 "$EXIT"; wait_for "$FAKE/noctalia.log"; grep -q '^noctalia msg panel-toggle bxrig/quick:themes$' "$FAKE/noctalia.log" || fail "theme viewer: $(cat "$FAKE/noctalia.log" 2>/dev/null)"
 
 # ---- confirm: System (12) -> Reboot (3): Cancel (0) runs nothing, Yes (1) runs it ----
 play "$SYSTEM" 3 0 5 "$EXIT"; sleep 0.3; ! grep -q 'system reboot' "$FAKE/spawn.log" 2>/dev/null || fail 'Cancel at the confirmation rebooted'
@@ -80,28 +80,28 @@ play "$SYSTEM" 3 1 5 "$EXIT"; wait_for "$FAKE/spawn.log"; grep -q '^bxrig system
 play "$SYSTEM" 0 5 "$EXIT"; wait_for "$FAKE/spawn.log"; grep -q '^bxrig system lock$' "$FAKE/spawn.log" || fail 'lock acts at once, without a confirmation'
 
 # ---- Remove (3) -> Package (0): the explicit packages, confirm, a terminal runs the removal ----
-play 4 0 0 1 6 "$EXIT"; wait_for "$FAKE/terminal.log"; grep -q "$tmp/self pkg remove htop --yes" "$FAKE/terminal.log" || fail "remove a package: $(cat "$FAKE/terminal.log" 2>/dev/null)"
-play 4 0 0 0 6 "$EXIT"; sleep 0.3; [[ ! -s "$FAKE/terminal.log" ]] || fail 'Cancel at the confirmation removed the package'
+play 3 0 0 1 6 "$EXIT"; wait_for "$FAKE/terminal.log"; grep -q "$tmp/self pkg remove htop --yes" "$FAKE/terminal.log" || fail "remove a package: $(cat "$FAKE/terminal.log" 2>/dev/null)"
+play 3 0 0 0 6 "$EXIT"; sleep 0.3; [[ ! -s "$FAKE/terminal.log" ]] || fail 'Cancel at the confirmation removed the package'
 
 # ---- Install (2) -> Package (0): type a name, pick a result, confirm; an installed result is only noted ----
-play 3 0 ripgrep 0 1 9 "$EXIT"; wait_for "$FAKE/terminal.log"; grep -q "$tmp/self pkg install ripgrep --yes" "$FAKE/terminal.log" || fail "install from the package search: $(cat "$FAKE/terminal.log" 2>/dev/null)"
+play 2 0 ripgrep 0 1 9 "$EXIT"; wait_for "$FAKE/terminal.log"; grep -q "$tmp/self pkg install ripgrep --yes" "$FAKE/terminal.log" || fail "install from the package search: $(cat "$FAKE/terminal.log" 2>/dev/null)"
 grep -q 'pkg search ripgrep --source=all' "$FAKE/spawn.log" || fail 'the menu searched through bxrig pkg search'
-play 3 0 ripgrep 1 0 9 "$EXIT"; sleep 0.3; [[ ! -s "$FAKE/terminal.log" ]] || fail 'an installed package was installed again'
+play 2 0 ripgrep 1 0 9 "$EXIT"; sleep 0.3; [[ ! -s "$FAKE/terminal.log" ]] || fail 'an installed package was installed again'
 # ask: Install (2) -> Virtual machine (4) -> Linux desktop (1): type a name
-play 3 4 1 dev 4 9 "$EXIT"; wait_for "$FAKE/terminal.log"; grep -q "$tmp/self vm create linux dev --yes" "$FAKE/terminal.log" || fail "ask entry: $(cat "$FAKE/terminal.log" 2>/dev/null)"
+play 2 4 1 dev 4 9 "$EXIT"; wait_for "$FAKE/terminal.log"; grep -q "$tmp/self vm create linux dev --yes" "$FAKE/terminal.log" || fail "ask entry: $(cat "$FAKE/terminal.log" 2>/dev/null)"
 # catalog: Install (2) -> Catalog (2) -> Development (0) -> the first app (0), confirm (1)
 first="$(jq -r '[.apps[] | select(.group == "development")] | sort_by(.name | ascii_downcase) | .[0].id' "$root/catalog/apps.json")"
-play 3 2 0 0 1 0 9 "$EXIT"; wait_for "$FAKE/terminal.log"; grep -q "$tmp/self install $first --yes" "$FAKE/terminal.log" || fail "catalog install of $first: $(cat "$FAKE/terminal.log" 2>/dev/null)"
+play 2 2 0 0 1 0 9 "$EXIT"; wait_for "$FAKE/terminal.log"; grep -q "$tmp/self install $first --yes" "$FAKE/terminal.log" || fail "catalog install of $first: $(cat "$FAKE/terminal.log" 2>/dev/null)"
 
 # ---- web apps: create (Install > Web app > Create), typed name and URL, then `web add NAME URL --yes` ----
-play 3 3 0 Notion https://notion.so 5 9 "$EXIT"; wait_for "$FAKE/spawn.log"
+play 2 3 0 Notion https://notion.so 5 9 "$EXIT"; wait_for "$FAKE/spawn.log"
 grep -q '^bxrig web add Notion https://notion.so --yes$' "$FAKE/spawn.log" || fail "web add from the menu: $(cat "$FAKE/spawn.log" 2>/dev/null)"
-play 3 3 0 '' 5 9 "$EXIT"; sleep 0.3; ! grep -q 'web add' "$FAKE/spawn.log" 2>/dev/null || fail 'an empty name added something'
+play 2 3 0 '' 5 9 "$EXIT"; sleep 0.3; ! grep -q 'web add' "$FAKE/spawn.log" 2>/dev/null || fail 'an empty name added something'
 # remove (Remove > Web app): pick, confirm
 mkdir -p "$tmp/data/applications"; printf '[Desktop Entry]\nType=Application\nName=Notion\nExec=brave --app=https://notion.so\nX-BxRig-Web=https://notion.so\n' > "$tmp/data/applications/bxrig-web-Notion.desktop"
-rm -f "$FAKE/n" "$FAKE/spawn.log"; printf '4\n2\n0\n1\n6\n15\n' > "$FAKE/answers"; run env XDG_DATA_HOME="$tmp/data" "$binary" menu >/dev/null
+rm -f "$FAKE/n" "$FAKE/spawn.log"; printf '3\n2\n0\n1\n6\n%s\n' "$EXIT" > "$FAKE/answers"; run env XDG_DATA_HOME="$tmp/data" "$binary" menu >/dev/null
 grep -q '^bxrig web rm Notion --yes$' "$FAKE/spawn.log" || fail "remove a web app from the menu: $(cat "$FAKE/spawn.log" 2>/dev/null)"
-rm -f "$FAKE/n" "$FAKE/spawn.log"; printf '4\n2\n0\n0\n6\n15\n' > "$FAKE/answers"; run env XDG_DATA_HOME="$tmp/data" "$binary" menu >/dev/null; [[ ! -s "$FAKE/spawn.log" ]] || fail 'Cancel at the confirmation removed the web app'
+rm -f "$FAKE/n" "$FAKE/spawn.log"; printf '3\n2\n0\n0\n6\n%s\n' "$EXIT" > "$FAKE/answers"; run env XDG_DATA_HOME="$tmp/data" "$binary" menu >/dev/null; [[ ! -s "$FAKE/spawn.log" ]] || fail 'Cancel at the confirmation removed the web app'
 
 # ---- Control Center (13): entry 0 opens the whole thing, entry 12 is Databases solo; both open in a terminal, detached ----
 play "$CC" 0 "$EXIT"; wait_for "$FAKE/terminal.log" || fail 'the Control Center entry did not open a terminal'
