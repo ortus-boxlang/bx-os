@@ -18,10 +18,9 @@
 # After a successful build it provisions this machine with the same stages as bootstrap/install.sh (packages, toolchains, the
 # fresh dist/bxrig, core apps), then starts the setup wizard at a terminal. --defaults runs the wizard with its defaults when
 # there is no terminal. --no-setup only builds; --no-wizard skips just the wizard.
-# --local skips those provisioning stages: it installs the fresh binary where the system-wide installer puts it (BXRIG_BIN_DIR if
-# set, else /usr/local/bin), applies (forces) the generated noctalia bar config so layout/widget changes are picked up, and
-# reloads a running desktop with `hyprctl reload` and `noctalia msg config-reload`. It never restarts Hyprland itself (that
-# would end the session). --no-setup skips the local install too.
+# --local skips those provisioning stages: it wipes your noctalia and bxrig config directories, reinstalls the fresh binary,
+# applies (forces) the generated noctalia bar config, re-runs the setup wizard, then fully restarts Hyprland. --no-setup skips
+# the local install too.
 # .cache/dev.env records the MatchBox path, repo, ref and commit. Switch: scripts/setup-local.sh --matchbox branch --matchbox-branch bxrig
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -170,42 +169,52 @@ summary() {
 	echo "Switch:          scripts/setup-local.sh --matchbox stable|snapshot|branch   (for example: --matchbox branch --matchbox-branch bxrig)"
 	printf 'Test the end-user installer with it:\n  BXRIG_MATCHBOX_FILE=%q bash bootstrap/install.sh toolchains --yes\n' "$mb"
 }
-# Ask a running desktop to read its config again. Both steps are best effort: no desktop (or no tool) here is not a build failure,
-# and a reload failing only means the running session keeps its old config until the next login.
-reload_desktop() {
-	local reloaded=0
-	if [[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]] && command -v hyprctl >/dev/null 2>&1; then
-		echo
-		echo "== reload Hyprland =="
-		hyprctl reload || echo "warning: hyprctl reload failed" >&2
-		reloaded=1
-	else
-		echo "Hyprland is not running here (or hyprctl is missing): skipped hyprctl reload"
-	fi
-	if command -v noctalia >/dev/null 2>&1 && pgrep -x noctalia >/dev/null 2>&1; then
-		echo
-		echo "== reload Noctalia =="
-		noctalia msg config-reload || echo "warning: noctalia msg config-reload failed" >&2
-		reloaded=1
-	else
-		echo "Noctalia is not running here (or noctalia is missing): skipped config-reload"
-	fi
-	(( reloaded )) || echo "Desktop is not running here; changes apply at your next login."
 }
-# Local mode: only the binary stage of bootstrap/install.sh, no packages, toolchains, PATH, core apps or wizard. Leave
-# BXRIG_BIN_DIR alone so the destination is the same one the system-wide installer uses.  Also applies (forces) the
-# generated noctalia config so the bar picks up any layout/widget changes, then reloads.
+# Full restart: stop Hyprland via `uwsm stop`, wait for it to restart, then reload Noctalia. Best effort: no desktop (or no
+# tool) here is not a build failure, and a restart failing only means the running session keeps its old config until the next
+# login.
+restart_desktop() {
+	if command -v uwsm >/dev/null 2>&1; then
+		echo
+		echo "== restart Hyprland (uwsm stop) =="
+		uwsm stop || echo "warning: uwsm stop failed" >&2
+		# Wait for Hyprland to come back up (up to 30 seconds).
+		local waited=0
+		while (( waited < 30 )); do
+			if [[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]]; then break; fi
+			sleep 1; (( waited++ ))
+		done
+		[[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]] || echo "Hyprland did not restart within 30 seconds" >&2
+		# Reload Noctalia once Hyprland is back.
+		if command -v noctalia >/dev/null 2>&1 && pgrep -x noctalia >/dev/null 2>&1; then
+			echo "== reload Noctalia =="
+			noctalia msg config-reload || echo "warning: noctalia msg config-reload failed" >&2
+		fi
+		return 0
+	fi
+	echo "uwsm is not available; cannot restart Hyprland."
+}
+# Wipe config, reinstall the binary, re-run the wizard, then fully restart the desktop.  Leave BXRIG_BIN_DIR alone so the
+# destination is the same one the system-wide installer uses.
 local_install() {
 	local inst="$root/bootstrap/install.sh" bin="$root/dist/bxrig"
 	[[ -f "$inst" ]] || { echo "No installer at $inst" >&2; return 4; }
 	[[ -x "$bin" ]] || { echo "No built binary at $bin" >&2; return 4; }
-	echo
+	# Wipe existing config so the wizard starts fresh.
+	echo "== local install: wiping config directories =="
+	rm -rf "${XDG_CONFIG_HOME:-$HOME/.config}/noctalia"
+	rm -rf "${XDG_CONFIG_HOME:-$HOME/.config}/bxrig"
+	# Install the fresh binary and apply bar config.
 	echo "== local install: the bxrig binary from dist/bxrig =="
 	bash "$inst" binary --yes --force --binary "$bin" || return $?
-	echo
 	echo "== local install: apply the noctalia bar config =="
 	bxrig config apply noctalia --force --yes 2>&1 || echo "warning: config apply skipped (may already be clean or drifted)" >&2
-	reload_desktop
+	# Re-run the setup wizard (defaults, non-interactive).
+	echo "== local install: re-running the setup wizard =="
+	local installed="${BXRIG_BIN_DIR:-/usr/local/bin}/bxrig"
+	"$installed" init --defaults --yes 2>&1 || echo "warning: wizard skipped (binary may not be on PATH yet)" >&2
+	# Full restart.
+	restart_desktop
 }
 # Provision this machine from the local checkout, with the exact binary and MatchBox just built. These are the same stages the
 # web installer runs through bootstrap/install.sh; only the download/signature part is skipped (there is nothing to download).
