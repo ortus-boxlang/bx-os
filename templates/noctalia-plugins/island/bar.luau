@@ -33,13 +33,14 @@ local state = {
 	downloads = { active = {}, recent = {} },
 	drives = nil, -- drive paths seen at the last look; nil until the first one (so a drive that is already in is not news)
 	seenDone = nil, -- names of the finished downloads seen so far
+	sessions = nil, -- number of running AI sessions at the last look; nil until the first one
 }
 local peeks = {}
 local ticks = 0
 local shown = 1 -- index into the active sources the user moved to
 -- The settings (`bxrig appearance island`), read again every 30 s; these are the defaults until the first answer.
-local cfg = { at_rest = "last", sources = { "recording", "timer", "downloads", "media" }, peeks = { "usb", "downloads", "timer" }, peek_seconds = 5, click = "card", scroll = "auto", busy = false }
-local busy = { record = false, media = false, timer = false, downloads = false, drives = false }
+local cfg = { at_rest = "last", sources = { "recording", "timer", "downloads", "media" }, peeks = { "usb", "downloads", "timer", "ai" }, peek_seconds = 5, click = "card", scroll = "auto", busy = false }
+local busy = { ai = false, record = false, media = false, timer = false, downloads = false, drives = false }
 
 local function clock(total)
 	total = math.max(0, math.floor(total))
@@ -68,7 +69,7 @@ local function listHas(list, item)
 	return false
 end
 
--- Adds a short-lived entry to the pill; the newest shows first. kind is one of the settings' `peeks` (usb, downloads, timer).
+-- Adds a short-lived entry to the pill; the newest shows first. kind is one of the settings' `peeks` (usb, downloads, timer, ai).
 local function peek(kind, glyph, text, page)
 	if not listHas(cfg.peeks, kind) then
 		return
@@ -385,6 +386,24 @@ local function pollDownloads()
 	end, 8000)
 end
 
+-- A finished AI session is news; the details stay in the AI Center.
+local function pollAi()
+	if busy.ai then
+		return
+	end
+	busy.ai = true
+	bxrig.json({ "ai", "session", "list", "--json" }, function(d)
+		busy.ai = false
+		if d ~= nil then
+			local n = #(d.sessions or {})
+			if state.sessions ~= nil and n < state.sessions then
+				peek("ai", "brain", "AI session finished", "agents")
+			end
+			state.sessions = n
+		end
+	end, 8000)
+end
+
 local function pollDrives()
 	if busy.drives then
 		return
@@ -442,6 +461,7 @@ function update()
 		pollMedia()
 		pollDownloads()
 		pollDrives()
+		pollAi()
 	end
 	if ticks % (state.timer.active and RECHECK_EVERY or SLOW_EVERY) == 0 then
 		pollTimer()

@@ -8,7 +8,7 @@
 --   timer     timer, Pomodoro, stopwatch (bxrig timer)
 --   capture   screen recording and screenshots
 --   files     downloads in progress and drives that can be ejected
---   agents    the coding agents on this machine and the running AI sessions
+--   agents    only the running AI sessions and a button to the AI Center (usage and details live there, not here)
 --   calendar  what is next (bxrig calendar agenda)
 
 local bxrig = require("./bxrig.luau")
@@ -19,7 +19,7 @@ local PAGES = {
 	{ id = "timer", title = "Timer", glyph = "hourglass" },
 	{ id = "capture", title = "Capture", glyph = "player-record" },
 	{ id = "files", title = "Files", glyph = "download" },
-	{ id = "agents", title = "AI Agents", glyph = "brain" },
+	{ id = "agents", title = "AI", glyph = "brain" },
 	{ id = "calendar", title = "Calendar", glyph = "calendar" },
 }
 

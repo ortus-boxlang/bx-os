@@ -12,13 +12,13 @@ local bxrig = require("./bxrig.luau")
 local TABS = { { "layout", "Layout" }, { "content", "Content" }, { "activity", "Activity" }, { "behavior", "Behavior" } }
 local TITLES = {
 	recording = "Recording timer", timer = "Timer", downloads = "Downloads", media = "Now playing",
-	controls = "Controls", music = "Now Playing", capture = "Capture", files = "Files", agents = "AI Agents", calendar = "Calendar",
-	usb = "A drive is plugged in",
+	controls = "Controls", music = "Now Playing", capture = "Capture", files = "Files", agents = "AI", calendar = "Calendar",
+	usb = "A drive is plugged in", ai = "An AI session finished",
 }
 local ALL = {
 	sources = { "recording", "timer", "downloads", "media" },
 	pages = { "controls", "music", "timer", "capture", "files", "agents", "calendar" },
-	peeks = { "usb", "downloads", "timer" },
+	peeks = { "usb", "downloads", "timer", "ai" },
 }
 
 local D = nil -- the answer of `appearance island --json`
