@@ -151,13 +151,22 @@ nopower "$binary" appearance bar layout status --json | jq -e '.data.layout == "
 [[ ! -e "$cfgtoml" ]] || fail 'a dry run wrote config.toml'
 [[ ! -e "$tmp/home/.local/share/noctalia/plugins/vpn/plugin.toml" ]] || fail 'a dry run wrote plugin files'
 nopower "$binary" appearance bar layout minimal --json | jq -e '.ok and .data.config.state == "written" and .data.layout == "minimal"' >/dev/null || fail "layout minimal: $(nopower "$binary" appearance bar layout minimal)"
-[[ "$(tomlget bar.main.center)" == bxrig-clock && "$(tomlget bar.main.end)" == "bxrig-capture tray network volume notifications bxrig-quick bxrig-control" ]] || fail "minimal bar: $(grep -n '^center\|^end' "$cfgtoml")"
+[[ "$(tomlget bar.main.center)" == bxrig-island && "$(tomlget bar.main.end)" == "tray network volume notifications bxrig-quick bxrig-control" ]] || fail "minimal bar: $(grep -n '^center\|^end' "$cfgtoml")"
 has 'noctalia msg config-reload' || fail 'a running Noctalia is told to reload'
 for p in system dev vpn quick power clock agents; do [[ -f "$tmp/home/.local/share/noctalia/plugins/$p/plugin.toml" ]] || fail "the $p plugin file was not installed by the bar layout"; done
 [[ -f "$tmp/home/.local/share/bxrig/plates/bxrig-menu.svg" && -f "$tmp/home/.local/share/bxrig/plates/bxrig-grid.svg" ]] || fail 'the plates were not written'
 nopower "$binary" appearance bar layout status --json | jq -e '.data.layout == "minimal"' >/dev/null || fail 'the layout is remembered'
 withpower "$binary" appearance bar layout dense --json | jq -e '.ok' >/dev/null || fail 'layout dense'
-[[ "$(tomlget bar.main.center)" == "bxrig-clock weather bxrig-media" ]] && tomlget bar.main.end | grep -q 'brightness battery notifications bxrig-quick bxrig-control' || fail 'dense bar on a laptop'
+[[ "$(tomlget bar.main.center)" == bxrig-island ]] && [[ "$(tomlget bar.main.start)" == "bxrig-menu bxrig-minimized workspaces bxrig-clock weather active_window" ]] && tomlget bar.main.end | grep -q 'bxrig-display battery notifications bxrig-quick bxrig-control' || fail 'dense bar on a laptop'
+nopower "$binary" appearance bar size status --json | jq -e '.data.size == "large" and .data.spec.thickness == 48 and (.data.sizes | length) == 4' >/dev/null || fail 'size status: large by default'
+[[ "$(code "$binary" appearance bar size)" == 2 && "$(code "$binary" appearance bar size huge)" == 2 ]] || fail 'bad size exits 2'
+nopower "$binary" appearance bar size small --dry-run --json | jq -e '.dry_run and .data.size == "small"' >/dev/null || fail 'size dry run'
+nopower "$binary" appearance bar size status --json | jq -e '.data.size == "large"' >/dev/null || fail 'a dry run saved the size'
+nopower "$binary" appearance bar size small --json | jq -e '.ok and .data.size == "small"' >/dev/null || fail "size small: $(nopower "$binary" appearance bar size small)"
+[[ "$(tomlget bar.main.thickness)" == 42 && "$(tomlget bar.main.scale)" == 1.15 && "$(tomlget bar.main.widget_spacing)" == 8 ]] || fail "small bar: $(grep -n '^thickness\|^scale\|^widget_spacing' "$cfgtoml")"
+nopower "$binary" appearance bar size xlarge --json | jq -e '.ok' >/dev/null || fail 'size xlarge'
+[[ "$(tomlget bar.main.thickness)" == 52 && "$(tomlget bar.main.scale)" == 1.65 && "$(tomlget bar.main.padding)" == 18 ]] || fail "xlarge bar: $(grep -n '^thickness\|^scale\|^padding' "$cfgtoml")"
+withpower "$binary" appearance bar size large --json | jq -e '.ok' >/dev/null || fail 'size large'
 [[ "$(tomlget widget.battery.show_label)" == True && "$(tomlget widget.battery.label_content)" == percent ]] || fail 'the laptop battery shows the percentage'
 [[ "$(tomlget widget.battery.actions.left)" == "panel-toggle bxrig/power:panel" && "$(tomlget widget.battery.actions.right)" == "panel-toggle control-center power" ]] || fail 'the laptop battery opens the power panel (right click: the control center Power tab)'
 nopower "$binary" appearance bar layout standard >/dev/null; ! grep -q '^\[widget.battery\]' "$cfgtoml" || fail 'a desktop has no battery widget'
@@ -171,9 +180,9 @@ ls "$tmp/state/bxrig/backups/noctalia/"*.bak >/dev/null 2>&1 || fail 'a backup o
 # dock on|off|toggle|status: the grid button moves between the dock and the bar
 nopower "$binary" appearance dock status --json | jq -e '.data.dock == "on"' >/dev/null || fail 'dock status'
 : > "$LOG"; nopower "$binary" appearance dock off --yes --json | jq -e '.ok and .data.value == "off"' >/dev/null || fail 'dock off'
-[[ "$(tomlget dock.enabled)" == False && "$(tomlget bar.main.start)" == "bxrig-menu bxrig-apps bxrig-minimized workspaces active_window" ]] || fail 'dock off: the grid returns to the bar'
+[[ "$(tomlget dock.enabled)" == False && "$(tomlget bar.main.start)" == "bxrig-menu bxrig-apps bxrig-minimized workspaces bxrig-clock weather active_window" ]] || fail "dock off: $(grep -n "^start\|^dock\|^enabled = false" "$cfgtoml" | head -4)"
 has 'config-set dock.enabled false' || fail 'dock off keeps the Noctalia layer in step'
-nopower "$binary" appearance dock toggle --yes >/dev/null; [[ "$(tomlget dock.enabled)" == True && "$(tomlget bar.main.start)" == "bxrig-menu bxrig-minimized workspaces active_window" ]] || fail 'dock toggle turns it back on'
+nopower "$binary" appearance dock toggle --yes >/dev/null; [[ "$(tomlget dock.enabled)" == True && "$(tomlget bar.main.start)" == "bxrig-menu bxrig-minimized workspaces bxrig-clock weather active_window" ]] || fail 'dock toggle turns it back on'
 nopower "$binary" appearance dock mode autohide >/dev/null; nopower "$binary" appearance dock on --yes >/dev/null; [[ "$(tomlget dock.auto_hide)" == True ]] || fail 'dock on keeps autohide'
 [[ "$(code "$binary" appearance dock sideways)" == 2 ]] || fail 'bad dock word'
 # app grid

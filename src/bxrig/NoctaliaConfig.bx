@@ -47,21 +47,63 @@ class NoctaliaConfig {
 	function validLayout( name ) { return arrayFind( layouts(), arguments.name ) > 0; }
 
 	/**
+	 * Lists the bar size presets, smallest first.
+	 *
+	 * @return An array of preset names: small, medium, large, xlarge.
+	 */
+	function sizes() { return [ "small", "medium", "large", "xlarge" ]; }
+
+	/**
+	 * Names the bar size a machine gets when none was chosen.
+	 *
+	 * @return The default preset name, large (the proportions of Omarchy's bar).
+	 */
+	function defaultSize() { return "large"; }
+
+	/**
+	 * Says whether a name is one of the bar size presets.
+	 *
+	 * @param name The name to check.
+	 *
+	 * @return True when the name is a preset (the check is case sensitive).
+	 */
+	function validSize( name ) { return arrayFind( sizes(), arguments.name ) > 0; }
+
+	/**
+	 * Gives the Noctalia bar settings behind a size preset.
+	 *
+	 * Tried in a real Noctalia session: thickness is the bar height in pixels, scale grows the icons and text inside it, spacing is the gap between widgets and padding the room at the ends.
+	 *
+	 * @param name A preset name; an unknown name gives the default preset.
+	 *
+	 * @return A struct { thickness, scale, spacing, padding }.
+	 */
+	function sizeSpec( name ) {
+		var all = {
+			small: { thickness: 42, scale: 1.15, spacing: 8, padding: 12 },
+			medium: { thickness: 48, scale: 1.30, spacing: 12, padding: 14 },
+			large: { thickness: 48, scale: 1.50, spacing: 14, padding: 16 },
+			xlarge: { thickness: 52, scale: 1.65, spacing: 16, padding: 18 }
+		};
+		return structKeyExists( all, arguments.name ) ? all[ arguments.name ] : all[ defaultSize() ];
+	}
+
+	/**
 	 * Maps bar widget IDs to the words used in layout descriptions.
 	 *
 	 * @return A struct keyed by widget ID with each widget's human-readable name.
 	 */
 	function widgetWords() {
-		return { "bxrig-menu": "logo", workspaces: "workspaces", active_window: "active window", "bxrig-apps": "apps grid", "bxrig-clock": "clock", weather: "weather", "bxrig-media": "media",
-			"bxrig-agents": "agents", screenshot: "capture", "bxrig-system": "system", "bxrig-dev": "developer", "bxrig-vpn": "VPN", "bxrig-capture": "recording", tray: "tray", clipboard: "clipboard",
-			network: "network", bluetooth: "bluetooth", keyboard_layout: "keyboard layout", volume: "volume", brightness: "brightness", battery: "battery", notifications: "notifications",
+		return { "bxrig-menu": "logo", workspaces: "workspaces", active_window: "active window", "bxrig-apps": "apps grid", "bxrig-clock": "clock", weather: "weather", "bxrig-media": "media", "bxrig-island": "island (recording, media)",
+			"bxrig-minimized": "minimized windows", "bxrig-boxy": "Boxy", "bxrig-agents": "agents", screenshot: "capture", "bxrig-system": "system", "bxrig-dev": "developer", "bxrig-vpn": "VPN", "bxrig-capture": "recording", tray: "tray", clipboard: "clipboard",
+			network: "network", bluetooth: "bluetooth", keyboard_layout: "keyboard layout", volume: "volume", "bxrig-display": "display", battery: "battery", notifications: "notifications",
 			"bxrig-quick": "quick settings", "bxrig-control": "control center" };
 	}
 
 	// The one-line description of each layout (the wizard preview and `appearance bar layout status` show it), written from zones() so it cannot drift from the config.
 	function describe( layout ) {
 		if ( !validLayout( arguments.layout ) ) return "";
-		if ( compare( arguments.layout, "dense" ) == 0 ) return "Standard plus weather and brightness (caffeine is a switch in quick settings, not an icon)";
+		if ( compare( arguments.layout, "dense" ) == 0 ) return "Standard plus weather after the clock (caffeine is a switch in quick settings, not an icon)";
 		var z = zones( arguments.layout, { dock: true, battery: true } );
 		var w = widgetWords();
 		var parts = [];
@@ -95,16 +137,25 @@ class NoctaliaConfig {
 		var systemBin = "/usr/local/bin/bxrig";
 		var userBin = arguments.home & "/.local/bin/bxrig";
 		var configured = new bxrig.util.Env().get( "BXRIG_BIN", "" );
-		return { layout: "standard", dock: true, dockAuto: false, dockPos: "bottom", battery: false, percent: true,
+		return { layout: "standard", size: defaultSize(), dock: true, dockAuto: false, dockPos: "bottom", battery: false, percent: true,
 			timeFormat: defaultTimeFormat(), clockWeather: "off", plateDir: arguments.home & "/.local/share/bxrig/plates",
-			boxyIcon: arguments.home & "/.local/share/icons/BxRig/scalable/apps/bxrig-boxy-bar.svg",
+			boxyIcon: arguments.home & "/.local/share/bxrig/plates/bxrig-boxy.svg",
 			bxrigCommand: len( configured ) ? configured : ( fileExists( systemBin ) ? systemBin : ( fileExists( userBin ) ? userBin : systemBin ) ) };
 	}
 
+	/**
+	 * Merges the caller's bar settings over the defaults and drops values that are not valid.
+	 *
+	 * @param home The home folder the default asset paths are built from.
+	 * @param opts Bar settings that replace the defaults (layout, size, dock, battery and so on); unknown keys are ignored.
+	 *
+	 * @return The complete options struct; a bad layout or size falls back to its default.
+	 */
 	function barOptions( home, opts = {} ) {
 		var o = barDefaults( arguments.home );
 		for ( var k in arguments.opts ) if ( structKeyExists( o, k ) ) o[ k ] = arguments.opts[ k ];
 		if ( !validLayout( o.layout ) ) o.layout = defaultLayout();
+		if ( !validSize( o.size ) ) o.size = defaultSize();
 		return o;
 	}
 
@@ -125,18 +176,19 @@ class NoctaliaConfig {
 		if ( !o.dock ) start.append( "bxrig-apps" );
 		start.append( "bxrig-minimized" );
 		start.append( "workspaces" );
-		start.append( "active_window" );
-		var center = [ "bxrig-clock" ];
-		var end = [];
+		// The clock follows the workspaces; the active window name comes after it.
+		start.append( "bxrig-clock" );
 		var l = arguments.layout;
+		// Noctalia's own weather widget joins Dense, unless the clock already shows the weather (bxrig time bar weather): one is enough
+		if ( compare( l, "dense" ) == 0 && ( !structKeyExists( o, "clockWeather" ) || o.clockWeather == "off" ) ) start.append( "weather" );
+		start.append( "active_window" );
+		// The middle is one pill (the island) for things that come and go: a recording, what plays. It is empty when idle.
+		var center = [ "bxrig-island" ];
+		var end = [];
 		if ( compare( l, "minimal" ) == 0 ) {
-			end = [ "bxrig-capture", "tray", "network", "volume" ];
+			end = [ "tray", "network", "volume" ];
 		} else {
-			// Noctalia's own weather widget joins Dense, unless the clock already shows the weather (bxrig time bar weather): one is enough
-			if ( compare( l, "dense" ) == 0 && ( !structKeyExists( o, "clockWeather" ) || o.clockWeather == "off" ) ) center.append( "weather" );
-			center.append( "bxrig-media" );
-			end = [ "bxrig-capture", "bxrig-boxy", "bxrig-agents", "screenshot", "bxrig-system", "bxrig-dev", "bxrig-vpn", "tray", "clipboard", "network", "bluetooth", "keyboard_layout", "volume" ];
-			if ( compare( l, "dense" ) == 0 ) end.append( "brightness" );
+			for ( var w in [ "bxrig-boxy", "bxrig-agents", "screenshot", "bxrig-system", "bxrig-dev", "bxrig-vpn", "tray", "clipboard", "network", "bluetooth", "keyboard_layout", "volume", "bxrig-display" ] ) end.append( w );
 		}
 		if ( o.battery ) end.append( "battery" );
 		end.append( "notifications" );
@@ -176,6 +228,7 @@ class NoctaliaConfig {
 		var o = arguments.opts;
 		var z = zones( o.layout, o );
 		var plateDir = o.plateDir;
+		var sz = sizeSpec( o.size );
 		var out = [
 			'# Bar layout: ' & o.layout & ' (bxrig appearance bar layout minimal|standard|dense). ' & describe( o.layout ) & '.',
 			'# Hybrid icon style: the status widgets are bare glyphs in one common color, and a color means state (a count, a running job, a failure, a connected VPN, something playing); only the logo button and the Launchpad grid carry a plate.',
@@ -184,28 +237,24 @@ class NoctaliaConfig {
 			'',
 			'[bar.main]',
 			'position = "top"',
-			'thickness = 42',
+			'thickness = ' & sz.thickness,
 			'background_opacity = 1.0',
 			'compositor_blur = true',
 			'radius = 14',
 			'margin_ends = 4',
 			'margin_edge = 4',
-			'padding = 12',
-			'widget_spacing = 8',
-			'scale = 1.15',
+			'padding = ' & sz.padding,
+			'widget_spacing = ' & sz.spacing,
+			'scale = ' & sz.scale,
 			'capsule = false',
 			'color = "on_surface"',
 			'start = ' & tomlList( z.start ),
 			'center = ' & tomlList( z.center ),
 			'end = ' & tomlList( z.end ),
 			'',
-			'# The brightness bar widget opens BxRig Displays instead of the Noctalia monitor panel.',
-			'[widget.brightness]',
-			'show_glyph = true',
-			'show_label = false',
-			'',
-			'[widget.brightness.actions]',
-			'left = "panel-toggle bxrig/display:panel"',
+			'# The display icon (one screen, or two when more are connected) opens BxRig Displays instead of the Noctalia monitor panel.',
+			'[widget.bxrig-display]',
+			'type = "bxrig/display:bar"',
 			'',
 			'[widget.volume]',
 			'show_glyph = true',
@@ -330,7 +379,15 @@ class NoctaliaConfig {
 			'show_label = true',
 			'display = "short"',
 			'',
-			'# Media: the title of what plays (a note when nothing does); a click opens the mini player (Super+Ctrl+M), scrolling changes the volume',
+			'# The island: one pill in the middle of the bar for things that come and go. Sources: a recording (a click stops and saves it) and what plays',
+			'# (a click opens the mini player, Super+Ctrl+M; scrolling changes the volume). More than one shows "1/2": a right click moves on. Idle, it is empty.',
+			'[widget.bxrig-island]',
+			'type = "bxrig/island:bar"',
+			'',
+			'[plugin_settings."bxrig/island"]',
+			'command = ' & tomlString( o.bxrigCommand ),
+			'',
+			'# Media (also usable on its own as bxrig/media:bar): the title of what plays; a click opens the mini player, scrolling changes the volume',
 			'[widget.bxrig-media]',
 			'type = "bxrig/media:bar"',
 			'',
@@ -349,7 +406,7 @@ class NoctaliaConfig {
 			'hidden_tabs = ["monitor", "power"]',
 			'',
 			'[plugins]',
-			'enabled = ["bxrig/clock", "bxrig/agents", "bxrig/system", "bxrig/quick", "bxrig/dev", "bxrig/power", "bxrig/minimized", "bxrig/active", "bxrig/vpn", "bxrig/launcher", "bxrig/capture", "bxrig/media", "bxrig/display", "bxrig/forcequit", "bxrig/audio"]',
+			'enabled = ["bxrig/clock", "bxrig/agents", "bxrig/system", "bxrig/quick", "bxrig/dev", "bxrig/power", "bxrig/minimized", "bxrig/active", "bxrig/vpn", "bxrig/launcher", "bxrig/capture", "bxrig/media", "bxrig/island", "bxrig/display", "bxrig/forcequit", "bxrig/audio"]',
 			''
 		];
 		if ( o.battery ) {

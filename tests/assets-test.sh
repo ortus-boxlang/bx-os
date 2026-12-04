@@ -6,7 +6,7 @@ mkdir -p "$tmp/bin" "$tmp/home"
 stub_id
 run() { env HOME="$tmp/home" PATH="$tmp/bin:$PATH" "$@"; }
 run "$binary" assets list | grep -q 'logo.png -> ' || fail 'list shows the targets'
-run "$binary" assets list --json | jq -e '(.data.assets | length) == 13' >/dev/null || fail 'list --json'
+run "$binary" assets list --json | jq -e '(.data.assets | length) == 14' >/dev/null || fail 'list --json'
 [[ "$(code "$binary" assets install)" == 2 ]] || fail 'install without --yes exits 2'
 [[ "$(code "$binary" assets install --dry-run)" == 0 ]] || fail 'dry run exits 0'
 [[ ! -e "$tmp/home/Pictures" ]] || fail 'plan or dry run wrote files'
@@ -21,7 +21,7 @@ for sz in 16 24 32 48 64 128 256; do
 done
 cmp "$tmp/home/.local/share/icons/hicolor/scalable/apps/bxrig.svg" "$root/assets/icons/bxrig.svg" || fail 'scalable icon differs'
 # the bar plates (logo button and Launchpad grid) land in ~/.local/share/bxrig/plates, not in the icon theme
-for f in bxrig-menu.svg bxrig-menu.png bxrig-grid.svg bxrig-grid.png; do
+for f in bxrig-menu.svg bxrig-menu.png bxrig-grid.svg bxrig-grid.png bxrig-boxy.svg; do
 	cmp "$tmp/home/.local/share/bxrig/plates/$f" "$root/assets/icons/plates/$f" || fail "plate $f differs"
 done
 [[ -z "$(find "$tmp/home/.local/share/icons" -name '*plate*' -o -name 'bxrig-menu*' -o -name 'bxrig-grid*')" ]] || fail 'a plate went into the icon theme'

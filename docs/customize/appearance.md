@@ -12,6 +12,7 @@ Change how the shell and the windows look, one setting at a time. Each change ac
 
 ```bash
 bxrig appearance bar layout minimal       # minimal, standard (the default), dense, status
+bxrig appearance bar size large           # small, medium, large (the default), xlarge, status
 bxrig appearance dock off                 # on, off, toggle
 bxrig appearance font cascadia            # the coding font
 bxrig appearance background random        # or: list, set NAME, next
@@ -21,17 +22,32 @@ bxrig appearance background random        # or: list, set NAME, next
 
 `bxrig appearance status` shows what you have chosen, and `bxrig appearance apply` pushes it all again. The menu has all of this under Appearance.
 
+## Pick a bar size
+
+`bxrig appearance bar size` sets how tall the bar is and how big its icons and text are. Large is the default and has the proportions of Omarchy's bar. Every size applies at once to a running Noctalia.
+
+| Size | Bar height | Icons and text | Gap between widgets |
+|---|---|---|---|
+| small | 42 px | x1.15 | 8 px |
+| medium | 48 px | x1.30 | 12 px |
+| large (default) | 48 px | x1.50 | 14 px |
+| xlarge | 52 px | x1.65 | 16 px |
+
+`bxrig appearance bar size status` shows the current size and its numbers. Like the other bar settings it writes `config.toml` through the config service (backup, journal) and takes `--dry-run`; if the file has changes of your own it shows a plan and `--yes` replaces it.
+
 ## Pick a bar
 
 `bxrig appearance bar layout` picks one of three bars. Standard is the default. They all end with quick settings and then the control center, and they use bare icons coloured by the theme: only the logo button and the Launchpad grid carry a plate (a tile with an outline, so it stays visible on dark and Retro bars).
 
 | Layout | Start | Center | End |
 |---|---|---|---|
-| Minimal | logo, workspaces, active window | clock | tray, network, volume, battery*, notifications, quick settings, control center |
-| Standard | logo, workspaces, active window | clock, media | agents, capture, system, developer, VPN, tray, clipboard history, network, Bluetooth, volume, battery*, notifications, quick settings, control center |
-| Dense | as Standard | clock, weather, media | as Standard, plus brightness |
+| Minimal | logo, workspaces, clock, active window | island | tray, network, volume, battery*, notifications, quick settings, control center |
+| Standard | logo, workspaces, clock, active window | island | Boxy, AI Center, capture, system, developer, VPN, tray, clipboard history, network, Bluetooth, keyboard layout (only with two or more layouts), volume, display, battery*, notifications, quick settings, control center |
+| Dense | as Standard, plus weather after the clock | island | as Standard |
 
 \* The battery widget is written only when a battery is found (a laptop). The Power panel controls whether it shows the percentage; the command-line equivalent is `appearance battery-percent on|off`.
+
+The display icon is one monitor with one screen; it opens the Displays window. The middle is the island: one pill for what is going on. It shows a short piece of news (a drive plugged in, a finished download or timer), a screen recording (a red timer), the timer, Pomodoro or stopwatch, downloads in progress, and what plays. Nothing active: it shows the page you had last. A click opens the card, which has the pages Controls (volume, a brightness slider for each monitor, airplane mode, keep awake, dictation, do not disturb), Now Playing, Timer, Capture, Files (downloads and drives you can eject), AI (running sessions and a button to the AI Center) and Calendar. With more than one source active the pill shows the first with a count such as `1/2`, and a right click moves to the next. Change what it shows, the order, how long news stays and what a click and the wheel do with `bxrig appearance island` or Appearance > Island in the menu. The clock follows the workspaces. With more than one screen the display icon is a monitor with a plus.
 
 What each layout holds, in short:
 
@@ -39,7 +55,7 @@ What each layout holds, in short:
 flowchart LR
   A["Minimal"] --> B["Logo, workspaces, clock, tray, status icons"]
   C["Standard"] --> D["Minimal plus media, agents, capture, system, developer, VPN, clipboard, Bluetooth"]
-  E["Dense"] --> F["Standard plus weather and brightness"]
+  E["Dense"] --> F["Standard plus weather after the clock"]
 ```
 
 ## Change the dock, windows and layout

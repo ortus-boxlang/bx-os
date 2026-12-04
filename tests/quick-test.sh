@@ -47,6 +47,7 @@ J quick list | jq -e '(.data.tiles | map(select(.id=="touchpad"))[0] | .on == tr
 J quick list | jq -e '(.data.tiles | map(select(.id=="nightlight"))[0] | .available == false and (.error | length) > 0)' >/dev/null || fail 'a failing state command makes the tile unavailable with the reason'
 J quick list | jq -e '(.data.tiles | map(select(.id=="wifi-qr"))[0] | .kind == "action")' >/dev/null || fail 'Share Wi-Fi is an action tile'
 J quick list | jq -e '(.data.tiles | map(select(.id=="welcome"))[0] | .kind == "action" and .label == "Welcome setup")' >/dev/null || fail 'Welcome setup is an action tile in the default grid'
+J quick list | jq -e '(.data.tiles | map(select(.id=="airplane"))[0] | .kind == "toggle") and (.data.tiles | map(select(.id=="dictation"))[0] | .kind == "action")' >/dev/null || fail 'Airplane mode (toggle) and Dictation (action) are in the default grid'
 J quick list | jq -e '[.data.available[].id] | index("caffeine") != null' >/dev/null || fail 'the list says what can still be added (caffeine)'
 run "$binary" quick list | grep -q 'Not shown:' || fail 'the text list names what is not shown'
 # power settings belong to the Power panel, not Quick Settings
