@@ -26,7 +26,7 @@ echo "[INFO ] [MCP] STDIO transport stopped"'
 BL="$H/.boxlang"; mkdir -p "$BL/modules/bx-agents"; : > "$BL/modules/bx-agents/ModuleConfig.bx"; echo '{"version":"1.0.0"}' > "$BL/modules/bx-agents/box.json"
 printf '{\n  // my settings\n  "theme": "One Dark"\n}\n' > "$H/.config/zed/settings.json"; cp "$H/.config/zed/settings.json" "$tmp/zed.orig"
 printf 'extensions:\n  developer:\n    enabled: true\n' > "$H/.config/goose/config.yaml"; cp "$H/.config/goose/config.yaml" "$tmp/goose.orig"
-run() { env HOME="$H" BXRIG_CONFIG_HOME="$H/.config/bxrig" BXRIG_DATA_HOME="$tmp/data" BXRIG_SELF=/opt/bxrig BXRIG_BOXLANG="$tmp/bin/boxlang" STATE="$tmp/state" LOG="$LOG" PATH="$tmp/bin:$PATH" "$@"; }
+run() { env HOME="$H" BOXLANG_HOME="$H/.boxlang" BXRIG_CONFIG_HOME="$H/.config/bxrig" BXRIG_DATA_HOME="$tmp/data" BXRIG_SELF=/opt/bxrig BXRIG_BOXLANG="$tmp/bin/boxlang" STATE="$tmp/state" LOG="$LOG" PATH="$tmp/bin:$PATH" "$@"; }
 mcp() { run "$binary" mcp "$@"; }
 
 # ---- the tools ----
