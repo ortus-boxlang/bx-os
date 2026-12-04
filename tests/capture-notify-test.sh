@@ -31,6 +31,11 @@ grep -q '^grim -g' "$LOG" && grep -q '^tesseract ' "$LOG" && grep -q '^wl-copy' 
 : > "$LOG"; run "$binary" screenshot qr | grep -q 'Copied' || fail 'qr scan'; grep -q '^zbarimg -q --raw' "$LOG" || fail 'zbarimg'
 rc=0; env HOME="$tmp/home" BXRIG_CONFIG_HOME="$tmp/cfg" PATH="$tmp/nobin" "$binary" screenshot ocr >/dev/null 2>&1 || rc=$?; [[ "$rc" == 4 ]] || fail "ocr without tools exits 4 (got $rc)"
 
+# the pill is told (announce.jsonl), without the copied value
+ann="$tmp/home/.local/state/bxrig/announce.jsonl"
+jq -s -e 'map(.kind) | (index("ocr") != null) and (index("qr") != null)' "$ann" >/dev/null || fail "ocr and qr announce: $(cat "$ann" 2>/dev/null)"
+jq -s -e 'map(.text) | (index("Text copied") != null) and (index("QR copied") != null) and (map(test("example.com|some text")) | any | not)' "$ann" >/dev/null || fail 'announce texts hold no copied value'
+
 # qr make
 run "$binary" qr "hello" | grep -q 'QR' || fail 'qr make'; grep -q 'qrencode -t ANSIUTF8 hello' "$LOG" || fail 'qr argv'
 run "$binary" qr hello --out="$tmp/h.png" >/dev/null; grep -q "qrencode -o $tmp/h.png hello" "$LOG" || fail 'qr --out'

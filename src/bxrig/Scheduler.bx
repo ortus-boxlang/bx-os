@@ -29,6 +29,12 @@ class Scheduler {
 	function historyFile( name ) { return stateDir() & "/history/" & arguments.name & ".jsonl"; }
 	function statsFile( name ) { return stateDir() & "/stats/" & arguments.name & ".json"; }
 	function runnerFile() { return variables.env.data( "scheduler/Scheduler.bx" ); }
+	/**
+	 * The path of the event bus class, written beside the runner.
+	 *
+	 * @return The path of EventBus.bx in the scheduler data folder.
+	 */
+	function busFile() { return getDirectoryFromPath( runnerFile() ) & "EventBus.bx"; }
 	function unitName() { return "bxrig-scheduler.service"; }
 	function unitFile() { return variables.env.xdgConfig( "systemd/user/" & unitName() ); }
 
@@ -156,7 +162,11 @@ class Scheduler {
 		compile( arguments.tasks );
 	}
 
-	// The enabled tasks as the runner needs them, written to tasks.json (for people and tools) and into the runner itself.
+	/**
+	 * Writes what the service runs: tasks.json, the runner (a BoxLang scheduler class) and EventBus.bx beside it.
+	 *
+	 * @param tasks The tasks of schedule.json; only the enabled ones with a readable WHEN are compiled.
+	 */
 	function compile( tasks ) {
 		directoryCreate( stateDir(), true, true );
 		var rows = [];
@@ -164,6 +174,8 @@ class Scheduler {
 		fileWrite( compiledFile(), serializeJSON( { tasks: rows } ) );
 		directoryCreate( getDirectoryFromPath( runnerFile() ), true, true );
 		fileWrite( runnerFile(), runnerText( rows ) );
+		// the event bus (bxrig events) is a class beside the runner, packed with BxRig
+		fileWrite( busFile(), new bxrig.util.Res().text( "templates/events/EventBus.bx" ) );
 	}
 
 	function findTask( name ) {
@@ -390,6 +402,13 @@ class Scheduler {
 	// The runner: a BoxLang scheduler class with one task per enabled task. Each runs `bxrig scheduler exec NAME` (which runs the command,
 	// records the run and sends the notices) and then writes its getStats() to stats/NAME.json; onStartup writes every task's next run.
 	// It is written again on every change, and the service is restarted.
+	/**
+	 * The text of the runner: one scheduled task per row, the stats writer, and the start of the event bus (bxrig events).
+	 *
+	 * @param rows The compiled tasks: name, group, call (the fluent schedule call), timeout, when.
+	 *
+	 * @return The runner's BoxLang source.
+	 */
 	function runnerText( rows ) {
 		var nl = chr( 10 ); var tb = chr( 9 );
 		var q = function( s ) { return '"' & replace( s, '"', '""', "all" ) & '"'; };
@@ -410,6 +429,10 @@ class Scheduler {
 			out.append( tb & tb & tb & ".after( ( task, results ) => writeStats( task ) )" );
 			out.append( tb & tb & tb & r.call & "; // " & r.when );
 		}
+		// the event bus (bxrig events): a socket and the OS sources, in this same JVM; a problem there never stops the tasks
+		out.append( tb & tb & "try {" );
+		out.append( tb & tb & tb & "variables.bus = new EventBus( { socket: " & q( variables.env.runtime( "events.sock" ) ) & ", config: " & q( variables.env.config() ) & ", home: " & q( variables.env.home() ) & ", runtime: " & q( variables.env.get( "XDG_RUNTIME_DIR", "" ) ) & " } ).start();" );
+		out.append( tb & tb & "} catch ( any e ) {}" );
 		out.append( tb & "}" );
 		out.append( "" );
 		out.append( tb & "function writeStats( task ) {" );
