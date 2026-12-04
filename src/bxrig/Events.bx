@@ -2,6 +2,7 @@
 // newest events in memory and runs your hooks. This command talks to it over the Unix socket $XDG_RUNTIME_DIR/bxrig/events.sock.
 //   status                                  is the bus running, and what each source has seen
 //   tail [--kind=K] [--since=ID] [--count=N] [--wait=SECONDS]    follow new events (K may end in .*, like usb.*)
+//   pull [--since=ID] [--kind=K]            what is new since ID, once, and the newest id (no --since: only the newest id); the island's way in
 //   last KIND                               the newest event of a kind
 //   emit KIND [TEXT] [--data=JSON]          tell the bus something happened (scripts, other commands)
 //   hook add KIND COMMAND [--yes] | list | remove ID     run COMMAND (event JSON on stdin and in $BXRIG_EVENT) when KIND happens; add is a plan until --yes
@@ -194,6 +195,25 @@ class Events {
 		}
 	}
 
+	/**
+	 * Runs `events pull`: asks the bus once what is new since an id.
+	 *
+	 * Without --since it answers with the newest id and no events, so a caller can start from "now".
+	 *
+	 * @param opts The flags: since, kind.
+	 * @param asJson True for JSON output.
+	 *
+	 * @return Exit 0 with { last, events }, 2 for a bad --since, 4 when the bus is not running.
+	 */
+	function pullCmd( opts, asJson ) {
+		var o = arguments.opts;
+		if ( len( o.since ?: "" ) && !isNumeric( o.since ) ) return variables.out.usage( "--since is the id of the last event you saw", arguments.asJson );
+		var r = request( { op: "since", id: len( o.since ?: "" ) ? int( o.since ) : 999999999, kind: o.kind ?: "" } );
+		if ( !r.up ) return notRunning( arguments.asJson );
+		var fresh = r.reply.events ?: [];
+		return variables.out.say( "ok", { events: fresh, last: r.reply.last ?: 0 }, arguments.asJson, fresh.len() ? fresh.map( function( e ) { return line( e ); } ) : [ "Nothing new." ] );
+	}
+
 	// ---- hooks and sources: files the bus reads ----
 
 	/**
@@ -333,6 +353,7 @@ class Events {
 		var sub = w.len() ? w[ 1 ] : "status";
 		if ( sub == "status" && w.len() <= 1 ) return statusCmd( arguments.asJson );
 		if ( sub == "tail" && w.len() == 1 ) return tailCmd( o, arguments.asJson );
+		if ( sub == "pull" && w.len() == 1 ) return pullCmd( o, arguments.asJson );
 		if ( sub == "last" && w.len() == 2 ) return lastCmd( lCase( w[ 2 ] ), arguments.asJson );
 		if ( sub == "emit" && w.len() >= 2 ) return emitCmd( lCase( w[ 2 ] ), w.slice( 3 ).toList( " " ), o.data ?: "", arguments.asJson );
 		if ( sub == "reload" && w.len() == 1 ) return reloadCmd( arguments.asJson );

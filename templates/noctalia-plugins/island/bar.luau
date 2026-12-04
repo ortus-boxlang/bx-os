@@ -488,36 +488,62 @@ local function pollAi()
 	end, 8000)
 end
 
--- Announcements from any BxRig command (`bxrig announce send`): a screenshot saved, a recording saved, a colour copied... The first look only
--- remembers the newest id, so old events do not show again when the bar starts.
-local function pollAnnounce()
+-- One look at the event bus (`bxrig events pull`, the listener in the scheduler service): announcements from any BxRig command (a screenshot
+-- saved, a recording saved, a colour copied...) and what the OS reports (a disk plugged in). The first look only remembers the newest id, so old
+-- events do not show again when the bar starts. When the bus is not running (exit 4) the island falls back to the announce queue and the drive look.
+local function peekBusEvent(e)
+	local data = type(e.data) == "table" and e.data or {}
+	if e.source == "announce" then
+		peek(tostring(e.kind or "custom"), tostring(data.glyph or "bell"), tostring(e.text or ""), tostring(data.page or "capture"), { open = data.open, run = data.run, seconds = data.seconds })
+	elseif e.kind == "disk.added" then
+		peek("usb", "usb", (tostring(e.text or "") ~= "" and tostring(e.text) or "Drive") .. " connected", "files")
+	end
+end
+
+local function pollBus()
 	if busy.announce then
 		return
 	end
 	busy.announce = true
-	local since = state.announce
-	local args = { "announce", "pull", "--json" }
-	if since ~= nil then
-		args = { "announce", "pull", "--since=" .. tostring(since), "--json" }
+	local args = { "events", "pull", "--json" }
+	if state.bus ~= nil then
+		args = { "events", "pull", "--since=" .. tostring(state.bus), "--json" }
 	end
 	bxrig.json(args, function(d)
-		busy.announce = false
-		if d == nil then
+		if type(d) ~= "table" or d.last == nil then
+			-- no bus: the announce queue keeps working the old way
+			state.busUp = false
+			bxrig.json(state.announce ~= nil and { "announce", "pull", "--since=" .. tostring(state.announce), "--json" } or { "announce", "pull", "--json" }, function(a)
+				busy.announce = false
+				if a == nil then
+					return
+				end
+				local first = state.announce == nil
+				state.announce = tonumber(a.last) or state.announce or 0
+				if first then
+					return
+				end
+				for _, e in ipairs(a.events or {}) do
+					peek(tostring(e.kind or "custom"), tostring(e.glyph or "bell"), tostring(e.text or ""), tostring(e.page or "capture"), { open = e.open, run = e.run, seconds = e.seconds })
+				end
+			end, 8000)
 			return
 		end
-		local first = state.announce == nil
-		state.announce = tonumber(d.last) or state.announce or 0
+		busy.announce = false
+		state.busUp = true
+		local first = state.bus == nil
+		state.bus = tonumber(d.last) or state.bus or 0
 		if first then
 			return
 		end
 		for _, e in ipairs(d.events or {}) do
-			peek(tostring(e.kind or "custom"), tostring(e.glyph or "bell"), tostring(e.text or ""), tostring(e.page or "capture"), { open = e.open, run = e.run, seconds = e.seconds })
+			peekBusEvent(e)
 		end
 	end, 8000)
 end
 
 local function pollDrives()
-	if busy.drives then
+	if busy.drives or state.busUp then
 		return
 	end
 	busy.drives = true
@@ -577,7 +603,7 @@ function update()
 		pollDownloads()
 		pollDrives()
 		pollAi()
-		pollAnnounce()
+		pollBus()
 		pollWeather()
 	end
 	if ticks % (state.timer.active and RECHECK_EVERY or SLOW_EVERY) == 0 then

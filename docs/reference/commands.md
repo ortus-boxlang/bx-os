@@ -2181,6 +2181,7 @@ The event bus of the running system: what the OS reports, kept in memory and han
 ```text
 bxrig events [status] [--json]
 bxrig events tail [--kind=K] [--since=ID] [--count=N] [--wait=SECONDS] [--json]
+bxrig events pull [--since=ID] [--kind=K] [--json]
 bxrig events last KIND [--json]
 bxrig events emit KIND [TEXT] [--data=JSON] [--json]
 bxrig events hook add KIND COMMAND [--yes] [--dry-run] | hook list | hook remove ID [--json]

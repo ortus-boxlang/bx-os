@@ -25,6 +25,7 @@ trap cleanup EXIT
 # before the bus runs
 run "$binary" events --json | jq -e '.ok and .data.running == false and .data.sources.hyprland == true' >/dev/null || fail 'status without a bus'
 [[ "$(code "$binary" events last usb.added)" == 4 ]] || fail 'last without a bus exits 4'
+[[ "$(code "$binary" events pull)" == 4 ]] || fail 'pull without a bus exits 4'
 [[ "$(code "$binary" events emit usb.added)" == 4 ]] || fail 'emit without a bus exits 4'
 [[ "$(code "$binary" events emit "Bad Kind")" == 2 ]] || fail 'a bad kind exits 2'
 
@@ -54,6 +55,8 @@ touch "$tmp/home/Downloads/a.iso" "$tmp/home/Downloads/b.part"
 for _ in $(seq 1 40); do
 	n="$(run "$binary" events --json | jq -r '.data.events // 0')"; [[ "$n" -ge 8 ]] && break; sleep 0.5
 done
+run "$binary" events pull --json | jq -e '.data.events == [] and .data.last >= 8' >/dev/null || fail 'pull without --since gives only the newest id'
+run "$binary" events pull --since=0 --kind='usb.*' --json | jq -e '(.data.events | length) >= 1 and all(.data.events[]; .kind | startswith("usb."))' >/dev/null || fail 'pull --since with a kind prefix'
 run "$binary" events --json | jq -e '.data.running == true and .data.sources.hyprland.events == 3 and .data.sources.udev.events == 2 and .data.sources.dbus.events == 2 and .data.sources.files.events == 1' >/dev/null || fail "source counts: $(run "$binary" events --json)"
 run "$binary" events last usb.added --json | jq -e '.data.event.text == "SanDisk Ultra Fit" and .data.event.source == "udev"' >/dev/null || fail 'udev: a usb device with its name'
 run "$binary" events last battery.low --json | jq -e '.data.event.data.capacity == 12' >/dev/null || fail 'udev: battery.low at 12 percent'
