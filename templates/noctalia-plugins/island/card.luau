@@ -192,7 +192,7 @@ end
 -- ---- pieces ----
 
 local function tile(children, extra)
-	local o = { gap = 10, paddingH = 16, paddingV = 14, radius = 24, fill = "surface_variant" }
+	local o = { gap = 10, paddingH = 16, paddingV = 14, radius = 28, fill = "surface_variant" }
 	if extra then
 		for k, v in pairs(extra) do
 			o[k] = v
@@ -481,7 +481,7 @@ end
 
 function render()
 	local build = BUILD[S.page] or controls
-	panel.render(ui.column({ gap = 12, paddingH = 18, paddingV = 18, radius = 32 }, { chips(), build() }))
+	panel.render(ui.column({ gap = 12, paddingH = 18, paddingV = 18, radius = 36 }, { chips(), build() }))
 end
 
 function onOpen()

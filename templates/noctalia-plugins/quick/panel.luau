@@ -464,7 +464,7 @@ end
 
 -- One horizontal slider row: a glyph, the name, the slider and the value.
 local function levelRow(key, glyph, label, value, onChange)
-	return ui.row({ key = key, gap = 10, align = "center", paddingH = 12, paddingV = 8, radius = 16, fill = "surface_container" }, {
+	return ui.row({ key = key, gap = 10, align = "center", paddingH = 12, paddingV = 8, radius = 20, fill = "surface_container" }, {
 		ui.glyph({ name = glyph, size = 18 }),
 		ui.column({ flexGrow = 1, gap = 2 }, {
 			ui.label({ text = label, fontSize = 11, color = "on_surface_variant", maxLines = 1 }),

@@ -76,7 +76,7 @@ local function section(text, hint, body)
 	for _, b in ipairs(body) do
 		table.insert(kids, b)
 	end
-	return ui.column({ gap = 8, paddingH = 14, paddingV = 12, radius = 18, fill = "surface_container" }, kids)
+	return ui.column({ gap = 8, paddingH = 14, paddingV = 12, radius = 22, fill = "surface_container" }, kids)
 end
 
 -- A list you can switch on and off and put in order: the enabled entries first (with up and down), then the ones that are off.
