@@ -57,10 +57,9 @@ grep -q 'bxrig ai launch' "$FAKE/spawn.log" || fail "spawn: $(cat "$FAKE/spawn.l
 play "$AGENT" 5 9 "$EXIT"; wait_for "$FAKE/terminal.log" || fail 'the run entry did not open a terminal'
 grep -q "terminal -e sh -c .* _ $tmp/self ai models list" "$FAKE/terminal.log" || fail "run entry: $(cat "$FAKE/terminal.log")"
 # Apps (1) starts the app grid
-play 2 "$EXIT"; wait_for "$FAKE/terminal.log" || fail 'the wizard entry did not open a terminal'
-grep -q "terminal -e $tmp/self init$" "$FAKE/terminal.log" || fail "wizard entry: $(cat "$FAKE/terminal.log")"
-run "$binary" menu items --json | jq -e '.data.menu[1] | .kind == "term" and .argv == ["init"] and .themeIcon == "bxrig-wizard"' >/dev/null || fail 'the wizard entry is the second section'
-run "$binary" menu items --json | jq -e '.data.menu as $m | ($m | map(select(.themeIcon == null)) | length) == 0 and ($m | map(.themeIcon) | unique | length) == 16' >/dev/null || fail 'every top-level section has its own icon'
+# the installer wizard lives under Setup and opens in a terminal
+run "$binary" menu items --json | jq -e '.data.menu[] | select(.label == "Setup") | [.. | objects | select(.kind? == "term" and .argv? == ["init"])] | length == 1' >/dev/null || fail 'the installer wizard entry is under Setup'
+run "$binary" menu items --json | jq -e '.data.menu as $m | ($m | map(select(.themeIcon == null)) | length) == 0 and ($m | map(.themeIcon) | unique | length) == 15' >/dev/null || fail 'every top-level section has its own icon'
 play 1 "$EXIT"; wait_for "$FAKE/spawn.log"; grep -q 'bxrig apps' "$FAKE/spawn.log" || fail "apps: $(cat "$FAKE/spawn.log")"
 # cancelling at the top leaves without running anything
 rm -f "$FAKE/n" "$FAKE/spawn.log" "$FAKE/terminal.log"; : > "$FAKE/answers"; run "$binary" menu || fail 'cancel exits 0'; sleep 0.3
