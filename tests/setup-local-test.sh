@@ -443,13 +443,13 @@ has "$w/out" "Machine setup skipped (--no-setup)" "--no-setup: says so"
 # the assets; re-run the wizard; restart the desktop. No packages, toolchains, PATH or core apps.
 fresh
 mkdir -p "$tmp/home/.config/noctalia" "$tmp/home/.config/bxrig" \
-         "$tmp/home/.local/state/noctalia" "$tmp/home/.cache/noctalia" \
-         "$tmp/home/.local/share/bxrig/plates" "$tmp/home/.local/share/icons/BxRig" \
-         "$tmp/home/.local/share/icons/hicolor/scalable/apps"
+									"$tmp/home/.local/state/noctalia" "$tmp/home/.cache/noctalia" \
+									"$tmp/home/.local/share/bxrig/plates" "$tmp/home/.local/share/icons/BxRig" \
+									"$tmp/home/.local/share/icons/hicolor/scalable/apps"
 touch "$tmp/home/.config/noctalia/config.toml" "$tmp/home/.config/bxrig/appearance.json" \
-      "$tmp/home/.local/state/noctalia/settings.toml" "$tmp/home/.cache/noctalia/thumb.webp" \
-      "$tmp/home/.local/share/bxrig/plates/bxrig-boxy.svg" "$tmp/home/.local/share/icons/BxRig/.bxrig-icons" \
-      "$tmp/home/.local/share/icons/hicolor/scalable/apps/bxrig.svg"
+						"$tmp/home/.local/state/noctalia/settings.toml" "$tmp/home/.cache/noctalia/thumb.webp" \
+						"$tmp/home/.local/share/bxrig/plates/bxrig-boxy.svg" "$tmp/home/.local/share/icons/BxRig/.bxrig-icons" \
+						"$tmp/home/.local/share/icons/hicolor/scalable/apps/bxrig.svg"
 extra_env=(HOME="$tmp/home" BXRIG_BIN_DIR="$tmp/home/.local/bin" HYPRLAND_INSTANCE_SIGNATURE=x FAKE_NOCTALIA=1)
 run setup-local.sh --matchbox branch --local
 extra_env=(HOME="$tmp/home" BXRIG_BIN_DIR="$tmp/home/.local/bin")
