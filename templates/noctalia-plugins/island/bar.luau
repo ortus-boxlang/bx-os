@@ -39,8 +39,8 @@ local peeks = {}
 local ticks = 0
 local shown = 1 -- index into the active sources the user moved to
 -- The settings (`bxrig appearance island`), read again every 30 s; these are the defaults until the first answer.
-local cfg = { at_rest = "last", sources = { "recording", "timer", "downloads", "media" }, peeks = { "usb", "downloads", "timer", "ai", "screenshot", "recording", "color", "ocr", "qr", "custom" }, peek_seconds = 5, click = "card", scroll = "auto", ai_agents = {}, news_click = "open", busy = false }
-local busy = { ai = false, announce = false, record = false, media = false, timer = false, downloads = false, drives = false }
+local cfg = { at_rest = "weather", rest_weather = "full", sources = { "recording", "timer", "downloads", "media" }, peeks = { "usb", "downloads", "timer", "ai", "screenshot", "recording", "color", "ocr", "qr", "custom" }, peek_seconds = 5, click = "card", scroll = "auto", ai_agents = {}, news_click = "open", busy = false }
+local busy = { weather = false, ai = false, announce = false, record = false, media = false, timer = false, downloads = false, drives = false }
 
 local function clock(total)
 	total = math.max(0, math.floor(total))
@@ -251,17 +251,60 @@ end
 
 local PAGE_GLYPH = { controls = "adjustments-horizontal", music = "music", timer = "hourglass", capture = "player-record", files = "download", agents = "brain" }
 
--- The pill at rest: the glyph of the page you had last, quiet.
+local WEATHER_MS = 15 * 60 * 1000
+
+-- What the pill rests on: weather and clock follow the setting, the others show the page you had last. No place set (no weather) falls back to last.
+local function restMode()
+	if cfg.at_rest == "weather" and state.weather == nil then
+		return "last"
+	end
+	return cfg.at_rest
+end
+
+local function weatherLook()
+	local w = state.weather
+	local temp = tostring(w.temp) .. "\194\176" .. tostring(w.unit)
+	local mode = cfg.rest_weather
+	if mode == "icon" then
+		return { glyph = tostring(w.glyph), text = "" }
+	elseif mode == "temp" then
+		return { glyph = "", text = temp }
+	elseif mode == "icon-temp" then
+		return { glyph = tostring(w.glyph), text = temp }
+	end
+	return { glyph = tostring(w.glyph), text = temp .. " " .. tostring(w.text) }
+end
+
+-- The pill at rest: the weather, the clock, or the glyph of the page you had last, quiet.
 local function restView()
-	local last = cfg.at_rest == "glyph" and "controls" or noctalia.state.get("last")
+	local mode = restMode()
+	if mode == "weather" then
+		local look = weatherLook()
+		look.fill, look.color = "surface_variant", "on_surface_variant"
+		return look
+	elseif mode == "clock" then
+		return { glyph = "", text = noctalia.formatTime("%H:%M"), fill = "surface_variant", color = "on_surface_variant" }
+	end
+	local last = mode == "glyph" and "controls" or noctalia.state.get("last")
 	return { glyph = PAGE_GLYPH[last] or "adjustments-horizontal", text = "", fill = "surface_variant", color = "on_surface_variant" }
+end
+
+local function restTip()
+	if restMode() == "weather" then
+		local w = state.weather
+		local where = (state.weatherPlace or "") ~= "" and (state.weatherPlace .. ": ") or ""
+		return where .. tostring(w.temp) .. "\194\176" .. tostring(w.unit) .. ", " .. tostring(w.text) .. " (click for the forecast)"
+	elseif restMode() == "clock" then
+		return noctalia.formatTime("%A, %B %-d, %Y")
+	end
+	return "Island: click for the controls"
 end
 
 local function draw()
 	local list = activeList()
 	local v
 	local source = nil
-	if #list == 0 and cfg.at_rest == "hidden" then
+	if #list == 0 and restMode() == "hidden" then
 		barWidget.setVisible(false)
 		return
 	end
@@ -275,7 +318,11 @@ local function draw()
 		v = source.view()
 		remember(source)
 	end
-	local kids = { ui.glyph({ name = v.glyph, size = 14, color = v.color }) }
+	-- a look with no glyph (the temperature or the time alone) still shows one in a vertical bar, which has no room for text
+	local kids = {}
+	if v.glyph ~= "" or barWidget.isVertical() then
+		table.insert(kids, ui.glyph({ name = v.glyph ~= "" and v.glyph or "clock", size = 14, color = v.color }))
+	end
 	if not barWidget.isVertical() and v.text ~= "" then
 		table.insert(kids, ui.label({ text = v.text, fontSize = 12, fontWeight = "bold", color = v.color, maxLines = 1 }))
 		if #list > 1 then
@@ -285,7 +332,7 @@ local function draw()
 	local container = barWidget.isVertical() and ui.column or ui.row
 	barWidget.setVisible(true)
 	barWidget.render(container({ gap = 6, align = "center", paddingH = v.text == "" and 10 or 12, paddingV = 3, radius = 14, fill = v.fill }, kids))
-	barWidget.setTooltip(source and source.tip() or "Island: click for the controls")
+	barWidget.setTooltip(source and source.tip() or restTip())
 end
 
 -- ---- reading ----
@@ -394,6 +441,28 @@ local function pollDownloads()
 	end, 8000)
 end
 
+-- The weather of your place (`bxrig weather --json`), read at most every 15 minutes while the pill rests on it; nil until read or when no place is set.
+local function pollWeather()
+	if cfg.at_rest ~= "weather" or busy.weather then
+		return
+	end
+	if state.weather ~= nil and noctalia.nowMs() - (state.weatherAt or 0) < WEATHER_MS then
+		return
+	end
+	busy.weather = true
+	bxrig.json({ "weather", "--json" }, function(d)
+		busy.weather = false
+		state.weatherAt = noctalia.nowMs()
+		if type(d) == "table" and type(d.weather) == "table" then
+			state.weather = d.weather
+			state.weatherPlace = type(d.place) == "table" and tostring(d.place.name or "") or ""
+		else
+			state.weather = nil
+		end
+		draw()
+	end, 30000)
+end
+
 -- A finished AI session is news; the details stay in the AI Center. `bxrig ai running --json` (the AI layer, same catalog as the AI Center)
 -- says how many sessions each agent has; a count that drops for an agent the settings watch (empty = all of them) is a finished session.
 local function pollAi()
@@ -477,7 +546,8 @@ local function loadConfig()
 	bxrig.json({ "appearance", "island", "--json" }, function(d)
 		cfg.busy = false
 		if d ~= nil then
-			cfg.at_rest = tostring(d.at_rest or "last")
+			cfg.at_rest = tostring(d.at_rest or "weather")
+			cfg.rest_weather = tostring(d.rest_weather or "full")
 			cfg.sources = type(d.sources) == "table" and d.sources or cfg.sources
 			cfg.peeks = type(d.peeks) == "table" and d.peeks or cfg.peeks
 			cfg.peek_seconds = tonumber(d.peek_seconds) or 5
@@ -508,6 +578,7 @@ function update()
 		pollDrives()
 		pollAi()
 		pollAnnounce()
+		pollWeather()
 	end
 	if ticks % (state.timer.active and RECHECK_EVERY or SLOW_EVERY) == 0 then
 		pollTimer()
@@ -537,6 +608,14 @@ function onClick()
 		else
 			openCard(page)
 		end
+		return
+	end
+	-- At rest on the weather or the clock a click opens Noctalia's own panel for it, not the island card
+	if source == nil and restMode() == "weather" then
+		noctalia.runAsync({ "noctalia", "msg", "panel-toggle", "control-center", "weather" }, function() end)
+		return
+	elseif source == nil and restMode() == "clock" then
+		noctalia.runAsync({ "noctalia", "msg", "panel-toggle", "control-center", "calendar" }, function() end)
 		return
 	end
 	local page = "controls"

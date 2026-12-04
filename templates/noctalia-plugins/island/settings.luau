@@ -134,7 +134,10 @@ end
 local function layoutTab()
 	return {
 		section("AT REST", "What the pill shows while nothing is going on.", {
-			segmented("at-rest", "at_rest", { { "last", "Last page" }, { "glyph", "Fixed icon" }, { "hidden", "Hidden" } }),
+			segmented("at-rest", "at_rest", { { "weather", "Weather" }, { "clock", "Clock" }, { "last", "Last page" }, { "glyph", "Fixed icon" }, { "hidden", "Hidden" } }),
+		}),
+		section("WEATHER", "How much of the weather of your place the pill shows (set the place with bxrig weather place).", {
+			segmented("rest-weather", "rest_weather", { { "icon", "Icon" }, { "temp", "Temperature" }, { "icon-temp", "Icon and temperature" }, { "full", "Full" } }),
 		}),
 	}
 end
