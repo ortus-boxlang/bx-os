@@ -19,8 +19,9 @@
 # fresh dist/bxrig, core apps), then starts the setup wizard at a terminal. --defaults runs the wizard with its defaults when
 # there is no terminal. --no-setup only builds; --no-wizard skips just the wizard.
 # --local skips those provisioning stages: it installs the fresh binary where the system-wide installer puts it (BXRIG_BIN_DIR if
-# set, else /usr/local/bin) and reloads a running desktop with `hyprctl reload` and `noctalia msg config-reload`. It never restarts
-# Hyprland itself (that would end the session). --no-setup skips the local install too.
+# set, else /usr/local/bin), applies (forces) the generated noctalia bar config so layout/widget changes are picked up, and
+# reloads a running desktop with `hyprctl reload` and `noctalia msg config-reload`. It never restarts Hyprland itself (that
+# would end the session). --no-setup skips the local install too.
 # .cache/dev.env records the MatchBox path, repo, ref and commit. Switch: scripts/setup-local.sh --matchbox branch --matchbox-branch bxrig
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -192,7 +193,8 @@ reload_desktop() {
 	(( reloaded )) || echo "Desktop is not running here; changes apply at your next login."
 }
 # Local mode: only the binary stage of bootstrap/install.sh, no packages, toolchains, PATH, core apps or wizard. Leave
-# BXRIG_BIN_DIR alone so the destination is the same one the system-wide installer uses.
+# BXRIG_BIN_DIR alone so the destination is the same one the system-wide installer uses.  Also applies (forces) the
+# generated noctalia config so the bar picks up any layout/widget changes, then reloads.
 local_install() {
 	local inst="$root/bootstrap/install.sh" bin="$root/dist/bxrig"
 	[[ -f "$inst" ]] || { echo "No installer at $inst" >&2; return 4; }
@@ -200,6 +202,9 @@ local_install() {
 	echo
 	echo "== local install: the bxrig binary from dist/bxrig =="
 	bash "$inst" binary --yes --force --binary "$bin" || return $?
+	echo
+	echo "== local install: apply the noctalia bar config =="
+	bxrig config apply noctalia --force --yes 2>&1 || echo "warning: config apply skipped (may already be clean or drifted)" >&2
 	reload_desktop
 }
 # Provision this machine from the local checkout, with the exact binary and MatchBox just built. These are the same stages the

@@ -99,6 +99,12 @@ cat > "$tmp/bin/pgrep" <<'FAKE'
 printf 'pgrep %s\n' "$*" >> "${FAKE_LOG:-/dev/null}"
 [[ "${FAKE_NOCTALIA:-0}" == 1 && " $* " == *" -x noctalia "* ]]
 FAKE
+# bxrig is faked so config apply does not reach the real binary.
+cat > "$tmp/bin/bxrig" <<'FAKE'
+#!/usr/bin/env bash
+printf 'bxrig %s\n' "$*" >> "${FAKE_LOG:-/dev/null}"
+exit 0
+FAKE
 chmod +x "$tmp/bin/"* "$tmp/mvmbin/"*
 
 n=0
