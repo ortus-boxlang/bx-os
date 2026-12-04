@@ -12,7 +12,7 @@ logger code 'case "$1" in --list-extensions) echo ortus-solutions.vscode-boxlang
 logger xdg-open
 printf '#!/usr/bin/env bash\necho "curl $*" >> "$LOG"\necho '"'"'{"data":{"results":[{"slug":"bx-ai","title":"BoxLang AI","summary":"AI integration","latestVersion":{"version":"3.7.0"}},{"slug":"bx-sites","title":"Sites","summary":"Static sites","latestVersion":{"version":"1.0.0"}}]}}'"'"'\n' > "$tmp/bin/curl"
 chmod +x "$tmp/bin"/*
-run() { env HOME="$tmp/home" BXRIG_CONFIG_HOME="$tmp/cfg" PATH="$tmp/bin:$PATH" LOG="$LOG" "$@"; }
+run() { env -u BOXLANG_HOME HOME="$tmp/home" BXRIG_CONFIG_HOME="$tmp/cfg" PATH="$tmp/bin:$PATH" LOG="$LOG" "$@"; }
 
 run "$binary" boxlang status --json | jq -e '.data.boxlang == "BoxLang 1.19.0" and .data.bvm == "1.19.0" and .data.mvm and .data.bx_module and .data.vscode_extension' >/dev/null || fail "status: $(run "$binary" boxlang status --json)"
 # use: bvm and mvm, installing a missing version first
