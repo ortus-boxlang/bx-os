@@ -7,6 +7,18 @@ for t in noctalia hyprctl; do printf '#!/usr/bin/env bash\necho "%s $*" >> "$LOG
 printf '#!/usr/bin/env bash\necho "self $*" >> "$LOG"\n' > "$tmp/self"
 printf '#!/usr/bin/env bash\ncat "$FAKE/fonts" 2>/dev/null\n' > "$tmp/bin/fc-list"
 stub_sudo_log
+# a session bus with two tray items (busctl answers the watcher list, then each item's Id and Title)
+cat > "$tmp/bin/busctl" <<'FAKE'
+#!/usr/bin/env bash
+case "$*" in
+  *RegisteredStatusNotifierItems*) echo 'as 2 ":1.5/StatusNotifierItem" "org.kde.StatusNotifierItem-7-1/StatusNotifierItem"' ;;
+  *:1.5*Id) echo 's "fake-steam"' ;;
+  *:1.5*Title) echo 's "Steam"' ;;
+  *-7-1*Id) echo 's "fake-dropbox"' ;;
+  *-7-1*Title) echo 's "Dropbox"' ;;
+  *) exit 1 ;;
+esac
+FAKE
 cat > "$tmp/bin/pacman" <<'FAKE'
 #!/usr/bin/env bash
 echo "pacman $*" >> "$LOG"
@@ -200,6 +212,18 @@ has 'config-set widget.battery.show_label false' || fail 'battery-percent keeps 
 withpower "$binary" appearance battery-percent on --yes >/dev/null; [[ "$(tomlget widget.battery.show_label)" == True ]] || fail 'battery-percent on'
 nopower "$binary" appearance battery-percent on --yes --json | jq -e '.data.notes | any(test("no battery"))' >/dev/null || fail 'battery-percent on a desktop says there is no battery'
 [[ "$(code "$binary" appearance battery-percent maybe)" == 2 ]] || fail 'bad battery-percent word'
+
+# the chevron tray: the drawer is on by default, pinned icons stay in the bar
+[[ "$(tomlget widget.tray.drawer)" == True ]] || fail 'the tray drawer is on by default'
+nopower "$binary" appearance tray list --json | jq -e '.data.drawer and (.data.items | map(.id) == ["fake-steam","fake-dropbox"])' >/dev/null || fail 'tray list reads the items from the session bus'
+: > "$LOG"; nopower "$binary" appearance tray pin fake-steam --yes --json | jq -e '.ok and .data.pinned == ["fake-steam"]' >/dev/null || fail 'tray pin'
+[[ "$(tomlget widget.tray.pinned)" == "fake-steam" ]] || fail "tray pin is written: $(tomlget widget.tray.pinned)"
+has "config-set widget.tray.pinned" || fail 'tray pin tells a running Noctalia'
+nopower "$binary" appearance tray list --json | jq -e '.data.items | map(select(.pinned)) | map(.id) == ["fake-steam"]' >/dev/null || fail 'tray list marks the pinned item'
+nopower "$binary" appearance tray unpin fake-steam --yes --json | jq -e '.data.pinned == []' >/dev/null || fail 'tray unpin'
+nopower "$binary" appearance tray drawer off --yes >/dev/null; [[ "$(tomlget widget.tray.drawer)" == False ]] || fail 'tray drawer off'
+nopower "$binary" appearance tray reset --yes >/dev/null; [[ "$(tomlget widget.tray.drawer)" == True ]] || fail 'tray reset'
+[[ "$(code "$binary" appearance tray pin)" == 2 && "$(code "$binary" appearance tray drawer maybe)" == 2 ]] || fail 'bad tray words'
 
 # ---- apply pushes what is remembered; no Noctalia is saved-only ----
 : > "$LOG"; hypr "$binary" appearance apply >/dev/null

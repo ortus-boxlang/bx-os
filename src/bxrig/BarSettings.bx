@@ -5,6 +5,7 @@
 //   appearance dock on|off|toggle|status                     the dock is on by default; its first button is the Launchpad grid, which leaves the bar
 //   appearance appgrid launchpad|terminal|status             the launcher's grid style; `terminal` is only stored (nothing draws it yet)
 //   appearance battery-percent on|off|status                 the percentage next to the battery icon (laptops only: the widget is not written elsewhere)
+//   appearance tray [status|list] | pin NAME... | unpin NAME... | drawer on|off | reset     the chevron tray: which icons stay in the bar
 //   time format [FORMAT|default]                             the clock text; default `%b %-d - %H:%M` reads "Nov 5 - 04:00"
 // Like the other `appearance` settings these act at once (no --yes) and take --dry-run. The one exception: when config.toml has changes of your
 // own, a plan is shown (exit 2) and --yes replaces the file (a backup is kept). Exit: 0 done, 2 usage or a plan, 8 the file is a link or special,
@@ -68,6 +69,28 @@ class BarSettings {
 		var st = isStruct( arguments.s ) ? arguments.s : readState();
 		return structKeyExists( st.bar, "clock_weather" ) && arrayFind( [ "off", "icon", "temp", "both" ], st.bar.clock_weather ) ? st.bar.clock_weather : "off";
 	}
+	/**
+	 * Says whether the tray icons sit behind a chevron drawer.
+	 *
+	 * @param s The appearance state already read, or "" to read the file.
+	 *
+	 * @return True unless the drawer was switched off (it is on by default).
+	 */
+	function trayDrawer( s = "" ) {
+		var st = isStruct( arguments.s ) ? arguments.s : readState();
+		return !( isStruct( st.bar.tray ?: "" ) && structKeyExists( st.bar.tray, "drawer" ) && st.bar.tray.drawer == false );
+	}
+	/**
+	 * Reads the tray icons that stay in the bar instead of the drawer.
+	 *
+	 * @param s The appearance state already read, or "" to read the file.
+	 *
+	 * @return An array of tray item names (the StatusNotifier Id); empty when nothing is pinned.
+	 */
+	function trayPinned( s = "" ) {
+		var st = isStruct( arguments.s ) ? arguments.s : readState();
+		return isStruct( st.bar.tray ?: "" ) && isArray( st.bar.tray.pinned ?: "" ) ? st.bar.tray.pinned : [];
+	}
 	function timeFormat( s = "" ) {
 		var st = isStruct( arguments.s ) ? arguments.s : readState();
 		return structKeyExists( st.bar, "time_format" ) && len( st.bar.time_format ) ? st.bar.time_format : variables.nc.defaultTimeFormat();
@@ -87,6 +110,8 @@ class BarSettings {
 			percent: percent( st ),
 			timeFormat: timeFormat( st ),
 			clockWeather: clockWeather( st ),
+			trayDrawer: trayDrawer( st ),
+			trayPinned: trayPinned( st ),
 			plateDir: assets.plateDir()
 		};
 	}
@@ -247,6 +272,93 @@ class BarSettings {
 		var res = finish( out, "battery percentage", v, s, arguments.dry, arguments.yes, arguments.asJson, notes, { battery_found: laptop } );
 		// the same live path `appearance bar battery` uses, so Noctalia's own layer agrees
 		if ( res == 0 && !arguments.dry && laptop && variables.proc.has( "noctalia" ) ) variables.proc.exec( [ "noctalia", "msg", "config-set", "widget.battery.show_label", v == "on" ? "true" : "false" ], 30 );
+		return res;
+	}
+
+	// ---- appearance tray ----
+	/**
+	 * Turns the text of a busctl property read into the quoted words in it.
+	 *
+	 * @param text The output of `busctl get-property`, for example: as 2 ":1.5/StatusNotifierItem" "org.kde.x/StatusNotifierItem".
+	 *
+	 * @return An array of the strings, without their quotes.
+	 */
+	function quoted( text ) {
+		return reMatch( '"[^"]*"', arguments.text ).map( function( q ) { return mid( q, 2, len( q ) - 2 ); } );
+	}
+
+	/**
+	 * Lists the tray items running now, read from the StatusNotifierWatcher on the session bus.
+	 *
+	 * Noctalia has no command for this, so each registered item is asked for its Id (the name `pinned` matches).
+	 *
+	 * @return An array of structs { id, title }; empty when no watcher or no item exists.
+	 */
+	function trayItems() {
+		if ( !variables.proc.has( "busctl" ) ) return [];
+		var w = "org.kde.StatusNotifierWatcher";
+		var r = variables.proc.exec( [ "busctl", "--user", "get-property", w, "/StatusNotifierWatcher", w, "RegisteredStatusNotifierItems" ], 10 );
+		if ( r.exitCode != 0 ) return [];
+		var items = [];
+		for ( var reg in quoted( r.output ) ) {
+			var at = find( "/", reg );
+			var svc = at ? left( reg, at - 1 ) : reg;
+			var path = at ? mid( reg, at, len( reg ) ) : "/StatusNotifierItem";
+			var row = { id: "", title: "" };
+			for ( var prop in [ "Id", "Title" ] ) {
+				var g = variables.proc.exec( [ "busctl", "--user", "get-property", svc, path, "org.kde.StatusNotifierItem", prop ], 10 );
+				if ( g.exitCode == 0 && quoted( g.output ).len() ) row[ lCase( prop ) ] = quoted( g.output )[ 1 ];
+			}
+			if ( len( row.id ) ) items.append( row );
+		}
+		return items;
+	}
+
+	/**
+	 * Runs `appearance tray`: shows or changes which tray icons stay in the bar and which sit behind the chevron.
+	 *
+	 * The choice is saved in appearance.json, config.toml is rendered again and a running Noctalia is told at once (`widget.tray.pinned`).
+	 *
+	 * @param args The words after `tray`: status, list, pin NAME..., unpin NAME..., drawer on|off or reset.
+	 * @param dry True to show what would change without writing.
+	 * @param yes True to replace a config.toml that has changes of the user's own.
+	 * @param asJson True to print the JSON envelope.
+	 *
+	 * @return The exit code: 0 done, 2 usage or a plan that needs --yes, 6 a failed write, 8 the file is a link or special.
+	 */
+	function trayCmd( args, dry, yes, asJson ) {
+		var out = scoped( "appearance tray" );
+		var a = arguments.args;
+		var verb = a.len() ? a[ 1 ] : "status";
+		var s = readState();
+		var pinned = trayPinned( s );
+		if ( arrayFind( [ "status", "list" ], verb ) && a.len() <= 1 ) {
+			var items = trayItems();
+			for ( var it in items ) it.pinned = arrayFindNoCase( pinned, it.id ) > 0;
+			var lines = [ "Tray drawer (chevron): " & ( trayDrawer( s ) ? "on" : "off" ), "Pinned in the bar: " & ( pinned.len() ? pinned.toList( ", " ) : "(none)" ) ];
+			if ( items.len() ) { lines.append( "Tray items now:" ); for ( var it in items ) lines.append( "  " & left( it.id & repeatString( " ", 24 ), 24 ) & ( it.pinned ? "pinned (stays in the bar)" : ( trayDrawer( s ) ? "in the drawer" : "in the bar" ) ) & ( len( it.title ) && it.title != it.id ? "   " & it.title : "" ) ); }
+			else lines.append( "No tray items are running now (or the session bus has no StatusNotifierWatcher)." );
+			lines.append( "Keep one in the bar: bxrig appearance tray pin NAME   Move it into the drawer: bxrig appearance tray unpin NAME" );
+			return out.say( "ok", { drawer: trayDrawer( s ), pinned: pinned, items: items }, arguments.asJson, lines );
+		}
+		var names = a.len() > 1 ? a.slice( 2 ) : [];
+		var bad = false;
+		if ( verb == "pin" && names.len() ) { for ( var n in names ) if ( arrayFindNoCase( pinned, n ) == 0 ) pinned.append( n ); }
+		else if ( verb == "unpin" && names.len() ) pinned = pinned.filter( function( p ) { return arrayFindNoCase( names, p ) == 0; } );
+		else if ( verb == "reset" && a.len() == 1 ) { pinned = []; s.bar.tray = { drawer: true, pinned: [] }; }
+		else if ( verb == "drawer" && a.len() == 2 && arrayFind( [ "on", "off" ], a[ 2 ] ) ) s.bar.tray = { drawer: a[ 2 ] == "on", pinned: pinned };
+		else bad = true;
+		if ( bad ) return out.fail( "usage", "usage: bxrig appearance tray [status|list] | pin NAME... | unpin NAME... | drawer on|off | reset", arguments.asJson );
+		if ( !isStruct( s.bar.tray ?: "" ) ) s.bar.tray = { drawer: trayDrawer( s ), pinned: pinned };
+		s.bar.tray.pinned = pinned;
+		if ( !arguments.dry ) { if ( writeState( s ) != 0 ) return out.fail( "failed", "could not save " & stateFile(), arguments.asJson ); }
+		var label = "tray " & verb;
+		var res = finish( out, label, pinned.len() ? "pinned: " & pinned.toList( ", " ) : "nothing pinned", s, arguments.dry, arguments.yes, arguments.asJson, [], { drawer: trayDrawer( s ), pinned: pinned } );
+		// Noctalia's own layer (settings.toml) wins over config.toml, so the live values go there too
+		if ( res == 0 && !arguments.dry && variables.proc.has( "noctalia" ) ) {
+			variables.proc.exec( [ "noctalia", "msg", "config-set", "widget.tray.pinned", variables.nc.tomlList( pinned ) ], 30 );
+			variables.proc.exec( [ "noctalia", "msg", "config-set", "widget.tray.drawer", trayDrawer( s ) ? "true" : "false" ], 30 );
+		}
 		return res;
 	}
 
