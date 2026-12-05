@@ -986,6 +986,7 @@ bxrig power profile [performance|balanced|saver]
 bxrig power lid [battery|ac] suspend|hibernate|lock|ignore [--yes]
 bxrig power hibernate [--yes]
 bxrig power charge-limit [PERCENT|off|status] [--yes]
+bxrig power charge-once [on|off|status] [--yes] [--dry-run] [--json]
 bxrig power setup [--yes] [--force]
 bxrig power doctor [--json]
 ```

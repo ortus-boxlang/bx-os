@@ -145,4 +145,19 @@ echo 80 > "$tmp/sys/BAT0/charge_control_end_threshold"
 [[ ! -e "$u" ]] || fail 'off removes the unit'
 has 'sudo systemctl disable --now bxrig-charge-limit.service' || fail "off disables the unit: $(cat "$LOG")"
 : > "$LOG"; run "$binary" power charge-limit 100 --yes >/dev/null; ! has 'disable --now' || fail '100 with no unit does not call disable'
+# ---- battery details and AC input, and charge to Full once ----
+echo 12400000 > "$tmp/sys/BAT0/voltage_now"; echo 340 > "$tmp/sys/BAT0/temp"; echo Li-ion > "$tmp/sys/BAT0/technology"; echo SMP > "$tmp/sys/BAT0/manufacturer"; echo X1 > "$tmp/sys/BAT0/model_name"
+echo 20000000 > "$tmp/sys/AC/voltage_now"; echo 3000000 > "$tmp/sys/AC/current_now"; echo 1 > "$tmp/sys/AC/online"
+run "$binary" power status --json | jq -e '.data.battery[0] | (.voltage_v == 12.4 and .energy_wh == 40 and .full_wh == 50 and .design_wh == 53.2 and .temp_c == 34 and .technology == "Li-ion" and .manufacturer == "SMP" and .model == "X1")' >/dev/null || fail "battery detail fields: $(run "$binary" power status --json)"
+run "$binary" power status --json | jq -e '.data.ac[0] | (.volts == 20 and .amps == 3)' >/dev/null || fail 'AC input volts and amps'
+echo 80 > "$tmp/sys/BAT0/charge_control_end_threshold"
+run "$binary" power charge-once status --json | jq -e '.data.active == false' >/dev/null || fail 'charge-once status starts off'
+[[ "$(code "$binary" power charge-once on)" == 2 ]] || fail 'charge-once on without --yes is a plan'
+[[ "$(cat "$tmp/sys/BAT0/charge_control_end_threshold")" == 80 ]] || fail 'a plan writes nothing'
+run "$binary" power charge-once on --yes --json | jq -e '.data.active == true and .data.restore == 80' >/dev/null || fail 'charge-once on'
+[[ "$(cat "$tmp/sys/BAT0/charge_control_end_threshold")" == 100 ]] || fail 'charge-once on writes 100'
+run "$binary" power status --json | jq -e '.data.charge_once == true' >/dev/null || fail 'status shows charge_once'
+echo 0 > "$tmp/sys/AC/online"; run "$binary" power automation run >/dev/null
+[[ "$(cat "$tmp/sys/BAT0/charge_control_end_threshold")" == 80 ]] || fail 'unplugging goes back to the limit'
+run "$binary" power charge-once status --json | jq -e '.data.active == false' >/dev/null || fail 'charge-once is off after the restore'
 echo "power-test: ok"

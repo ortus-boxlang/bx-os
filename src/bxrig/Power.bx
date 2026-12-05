@@ -107,7 +107,9 @@ class Power {
 					var voltage = num( p & "voltage_now" );
 					if ( current >= 0 && voltage >= 0 ) watts = current * voltage / 1000000;
 				}
-				out.append( { name: d, type: kind, online: online, watts: watts >= 0 ? round( watts / 100000 ) / 10 : -1 } );
+				var uv = num( p & "voltage_now" );
+				var ua = num( p & "current_now" );
+				out.append( { name: d, type: kind, online: online, watts: watts >= 0 ? round( watts / 100000 ) / 10 : -1, volts: uv >= 0 ? round( uv / 100000 ) / 10 : -1, amps: ua >= 0 ? round( ua / 100000 ) / 10 : -1 } );
 			}
 		}
 		return out;
@@ -123,7 +125,7 @@ class Power {
 		for ( var d in directoryList( dir, false, "name" ) ) {
 			if ( !reFind( "^BAT", d ) ) continue;
 			var p = dir & "/" & d & "/";
-			var b = { name: d, percent: -1, status: "", state: "unknown", watts: -1, time_remaining_minutes: -1, health_percent: -1, cycles: -1, charge_limit: -1, charge_start: -1, charge_limit_supported: false };
+			var b = { name: d, percent: -1, status: "", state: "unknown", watts: -1, time_remaining_minutes: -1, health_percent: -1, cycles: -1, charge_limit: -1, charge_start: -1, charge_limit_supported: false, voltage_v: -1, energy_wh: -1, full_wh: -1, design_wh: -1, temp_c: -1, technology: "", manufacturer: "", model: "" };
 			if ( fileExists( p & "capacity" ) ) b.percent = int( val( trim( fileRead( p & "capacity" ) ) ) );
 			b.status = text( p & "status" );
 			var st = lCase( replace( b.status, " ", "_", "all" ) );
@@ -145,6 +147,17 @@ class Power {
 				if ( b.state == "discharging" ) b.time_remaining_minutes = round( now / rate * 60 );
 				else if ( b.state == "charging" && full >= now ) b.time_remaining_minutes = round( ( full - now ) / rate * 60 );
 			}
+			var uvolt = num( p & "voltage_now" );
+			if ( uvolt >= 0 ) b.voltage_v = round( uvolt / 100000 ) / 10;
+			if ( useEnergy ) {
+				if ( now >= 0 ) b.energy_wh = round( now / 100000 ) / 10;
+				if ( full >= 0 ) b.full_wh = round( full / 100000 ) / 10;
+				if ( design >= 0 ) b.design_wh = round( design / 100000 ) / 10;
+			}
+			if ( num( p & "temp" ) >= 0 ) b.temp_c = round( num( p & "temp" ) ) / 10;
+			b.technology = text( p & "technology" );
+			b.manufacturer = text( p & "manufacturer" );
+			b.model = text( p & "model_name" );
 			if ( full > 0 && design > 0 ) b.health_percent = min( 100, max( 0, round( full * 100 / design ) ) );
 			b.cycles = num( p & "cycle_count" );
 			if ( fileExists( p & "charge_control_end_threshold" ) ) { b.charge_limit_supported = true; b.charge_limit = int( num( p & "charge_control_end_threshold" ) ); }
@@ -400,6 +413,11 @@ class Power {
 	function automationRun() {
 		var s = automationSettings();
 		sampleHistory();
+		var once = variables.store.read( variables.environ.state( "power-once.json" ), { active: false } );
+		if ( once.active == true && !onAc() ) {
+			var back = chargeOnceCmd( [ "off" ], true, false, false );
+			if ( back != 0 ) variables.proc.exec( [ "notify-send", "BxRig power", "Could not go back to the charge limit. Run: bxrig power charge-once off --yes" ], 15 );
+		}
 		if ( !s.enabled || !batteries().len() || onAc() ) return variables.out.say( "ok", { ran: false, reason: "disabled, AC or no battery" }, false, [ "No low-battery action needed." ] );
 		var b = batteries()[ 1 ];
 		var state = variables.store.read( automationStateFile(), { low: 0, critical: 0 } );
@@ -465,7 +483,7 @@ class Power {
 		var bats = batteries();
 		var ac = acSources();
 		var limitOn = chargeFiles().len() > 0;
-		var data = { battery: bats, ac: ac, on_ac: onAc(), profile: currentProfile(), lid: lidAction(), lid_battery: lidBattery(), lid_ac: lidAc(), charge_limit_supported: limitOn,
+		var data = { battery: bats, ac: ac, on_ac: onAc(), profile: currentProfile(), lid: lidAction(), lid_battery: lidBattery(), lid_ac: lidAc(), charge_limit_supported: limitOn, charge_once: variables.store.read( variables.environ.state( "power-once.json" ), { active: false } ).active == true,
 			power_profiles_daemon: active( "power-profiles-daemon.service" ), upower: active( "upower.service" ) };
 		var lines = [];
 		if ( bats.len() ) for ( var b in bats ) {
@@ -642,6 +660,38 @@ class Power {
 		return r.exitCode == 0 ? variables.out.say( "ok", { start: want, files: files }, arguments.asJson, [ "charge start: " & want & "%" ] ) : variables.out.say( "failed", { error: trim( r.output ) }, arguments.asJson, [ "error: " & trim( r.output ) ] );
 	}
 
+	/**
+	 * Charges to 100 percent once: writes 100 to the kernel threshold now and remembers the limit to go back to when the charger is unplugged.
+	 *
+	 * @param args "on", "off" or "status" (default status).
+	 * @param yes True to write the threshold.
+	 * @param dry True to show the plan only.
+	 * @param asJson True to print JSON.
+	 *
+	 * @return The exit code: 4 when no battery has a charge limit, 2 for a plan without --yes or bad usage.
+	 */
+	function chargeOnceCmd( args, yes, dry, asJson ) {
+		var v = arguments.args.len() ? arguments.args[ 1 ] : "status";
+		var file = variables.environ.state( "power-once.json" );
+		var st = variables.store.read( file, { active: false, restore: 80 } );
+		if ( arguments.args.len() > 1 || !arrayFind( [ "on", "off", "status" ], v ) ) return variables.out.fail( "usage", new bxrig.CommandSpec().usage( "power charge-once" ), arguments.asJson );
+		if ( v == "status" ) return variables.out.say( "ok", { active: st.active == true, restore: st.restore, on_ac: onAc() }, arguments.asJson, [ "charge to Full once: " & ( st.active ? "on, back to " & st.restore & "% after unplug" : "off" ) ] );
+		var files = chargeFiles();
+		if ( !files.len() ) return variables.out.fail( "precondition", "this laptop has no charge limit, so there is nothing to lift once", arguments.asJson );
+		var bats = batteries().filter( function( b ) { return b.charge_limit_supported; } );
+		var back = st.active == true ? st.restore : ( bats.len() && bats[ 1 ].charge_limit > 0 ? bats[ 1 ].charge_limit : 80 );
+		var want = v == "on" ? 100 : back;
+		var cmd = [ "sudo", "sh", "-c", 'for f in "$@"; do echo ' & want & ' > "$f"; done', "_" ];
+		for ( var f in files ) cmd.append( f );
+		var data = { active: v == "on", restore: back, percent: want };
+		var title = v == "on" ? "charge to Full once (back to " & back & "% after you unplug)" : "go back to charging up to " & back & "%";
+		if ( !arguments.yes || arguments.dry ) return variables.out.plan( title, data, arguments.asJson, arguments.dry, [ "  " & cmd.toList( " " ) ] );
+		var r = variables.proc.exec( cmd, 30 );
+		if ( r.exitCode != 0 ) return variables.out.fail( "failed", "could not write the charge threshold: " & trim( r.output ), arguments.asJson );
+		variables.store.write( "power-once", file, { active: v == "on", restore: back } );
+		return variables.out.say( "ok", data, arguments.asJson, [ title ] );
+	}
+
 	function setupCmd( yes, dry, force, asJson ) {
 		if ( !batteries().len() && !arguments.force ) return variables.out.say( "ok", { skipped: "no battery" }, arguments.asJson, [ "No battery found: this is a desktop, so there is nothing to set up. (--force installs the tools anyway.)" ] );
 		var steps = [ variables.pacman.installArgv( [ "power-profiles-daemon", "upower" ] ), variables.systemd.enableArgv( [ "power-profiles-daemon.service", "upower.service" ], false, true ) ];
@@ -688,6 +738,7 @@ class Power {
 		if ( verb == "lid" ) return lidCmd( rest, arguments.yes, arguments.dry, arguments.asJson );
 		if ( verb == "hibernate" && !rest.len() ) return hibernateCmd( arguments.yes, arguments.dry, arguments.asJson );
 		if ( verb == "charge-limit" ) return chargeLimitCmd( rest, arguments.yes, arguments.dry, arguments.asJson );
+		if ( verb == "charge-once" ) return chargeOnceCmd( rest, arguments.yes, arguments.dry, arguments.asJson );
 		if ( verb == "charge-start" ) return chargeStartCmd( rest, arguments.yes, arguments.dry, arguments.asJson );
 		if ( verb == "history" ) return historyCmd( rest, arguments.yes, arguments.dry, arguments.asJson );
 		if ( verb == "automation" ) return automationCmd( rest, arguments.yes, arguments.asJson );
