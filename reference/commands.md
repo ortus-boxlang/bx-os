@@ -826,6 +826,7 @@ bxrig appearance bar battery on|off
 bxrig appearance bar layout minimal|standard|dense|status [--yes]
 bxrig appearance island [status] | set KEY VALUE | reset [--dry-run] [--json]
 bxrig appearance bar size auto|small|medium|large|xlarge|status [SCREEN] [--yes]
+bxrig appearance bar refresh [--yes]
 bxrig appearance dock show|hide
 bxrig appearance dock on|off|toggle|status [--yes]
 bxrig appearance dock mode always|autohide|off
