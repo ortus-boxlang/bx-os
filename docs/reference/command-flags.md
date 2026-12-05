@@ -309,6 +309,8 @@ Type `value` is written `--flag=VALUE`, `bool` is written bare, and `any` was fo
 | `timer` | `--label` | value |  | A name shown with the timer |
 | `timer` | `--work` | value | `50m` | Pomodoro work turn (default 25m) |
 | `timer` | `--rest` | value | `10m` | Pomodoro rest turn (default 5m) |
+| `admin` | `--password-file` | value |  | File with the administrator password (deleted after use) |
+| `admin` | `--do` | value |  | The bxrig command to run as administrator |
 | `network` | `--password-file` | value |  | A file whose first line is the password |
 | `network` | `--hidden` | bool |  | The network does not announce its name |
 | `network` | `--rescan` | bool |  | Ask the radio for a fresh scan first (takes a few seconds) |
