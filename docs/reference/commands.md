@@ -57,7 +57,7 @@ Settings that only touch your own config (a theme, the bar, the font) act at onc
 
 **Develop**: [`boxlang`](#bxrig-boxlang), [`editor`](#bxrig-editor), [`db`](#bxrig-db), [`containers`](#bxrig-containers), [`vm`](#bxrig-vm), [`android`](#bxrig-android), [`boxy`](#bxrig-boxy), [`ai`](#bxrig-ai), [`mcp`](#bxrig-mcp), [`skills`](#bxrig-skills)
 
-**Everyday tools**: [`screenshot`](#bxrig-screenshot), [`qr`](#bxrig-qr), [`share`](#bxrig-share), [`record`](#bxrig-record), [`media`](#bxrig-media), [`browser`](#bxrig-browser), [`files`](#bxrig-files), [`webcam`](#bxrig-webcam), [`clipboard`](#bxrig-clipboard), [`emoji`](#bxrig-emoji), [`forcequit`](#bxrig-forcequit), [`window`](#bxrig-window), [`overview`](#bxrig-overview), [`quicklook`](#bxrig-quicklook), [`dictation`](#bxrig-dictation), [`announce`](#bxrig-announce), [`events`](#bxrig-events), [`timer`](#bxrig-timer), [`airplane`](#bxrig-airplane), [`usb`](#bxrig-usb), [`downloads`](#bxrig-downloads), [`strata`](#bxrig-strata), [`gpu`](#bxrig-gpu), [`input`](#bxrig-input), [`audio`](#bxrig-audio), [`bluetooth`](#bxrig-bluetooth), [`wifi`](#bxrig-wifi), [`airplay`](#bxrig-airplay)
+**Everyday tools**: [`screenshot`](#bxrig-screenshot), [`qr`](#bxrig-qr), [`share`](#bxrig-share), [`record`](#bxrig-record), [`media`](#bxrig-media), [`browser`](#bxrig-browser), [`files`](#bxrig-files), [`webcam`](#bxrig-webcam), [`clipboard`](#bxrig-clipboard), [`emoji`](#bxrig-emoji), [`forcequit`](#bxrig-forcequit), [`window`](#bxrig-window), [`overview`](#bxrig-overview), [`quicklook`](#bxrig-quicklook), [`dictation`](#bxrig-dictation), [`announce`](#bxrig-announce), [`events`](#bxrig-events), [`timer`](#bxrig-timer), [`network`](#bxrig-network), [`airplane`](#bxrig-airplane), [`usb`](#bxrig-usb), [`downloads`](#bxrig-downloads), [`strata`](#bxrig-strata), [`gpu`](#bxrig-gpu), [`input`](#bxrig-input), [`audio`](#bxrig-audio), [`bluetooth`](#bxrig-bluetooth), [`wifi`](#bxrig-wifi), [`airplay`](#bxrig-airplay)
 
 ## Start here
 
@@ -2225,6 +2225,32 @@ bxrig timer status --json
 ```
 
 > One timer at a time; starting another replaces it. The state is one file with the start time, so nothing runs in the background. DURATION is 25m, 1h30m, 90s, 1:30 (minutes and seconds) or a bare number of minutes. A countdown that ends sends one notice the next time something asks for the status (the island does).
+
+### `bxrig network` {#bxrig-network}
+
+Wi-Fi, Ethernet, hotspot and speed through NetworkManager, for the Network panel and the bar buttons.
+
+```text
+bxrig network [status] [--json]
+bxrig network list [--rescan] [--json]
+bxrig network speed [--json]
+bxrig network join SSID [--password-file=FILE] [--hidden] [--yes] [--dry-run] [--json]
+bxrig network forget SSID [--yes] [--dry-run] [--json]
+bxrig network auto SSID on|off [--yes] [--dry-run] [--json]
+bxrig network metered SSID on|off [--yes] [--dry-run] [--json]
+bxrig network radio on|off [--yes] [--dry-run] [--json]
+bxrig network hotspot on|off|status [--ssid=NAME] [--password-file=FILE] [--yes] [--dry-run] [--json]
+```
+
+Changes the system: needs `--yes`. Without it you get the plan (exit 2); `--dry-run` shows it and exits 0.
+
+```bash
+bxrig network status --json
+bxrig network list --rescan
+bxrig network join Home-5G --password-file=~/.secrets/wifi --yes
+```
+
+> Read commands change nothing. join, forget, auto, metered, radio and hotspot on or off show their plan and need --yes. Status carries the band, address, gateway, DNS, the VPN in use, whether a sign-in page is waiting (captive), the Ethernet link and the hotspot. speed shows the last result of `bxrig system speedtest network`.
 
 ### `bxrig airplane` {#bxrig-airplane}
 
