@@ -2380,7 +2380,12 @@ bxrig audio status --json
 Bluetooth status (the service, the adapter and the paired devices) and the resume fix for mice that stop responding after suspend.
 
 ```text
-bxrig bluetooth status [--json] | bluetooth resume-fix [on|off|status] [--yes] [--dry-run] [--json]
+bxrig bluetooth status [--json]
+bxrig bluetooth list [--json]
+bxrig bluetooth connect|disconnect|forget|pair|trust|untrust ADDRESS [--yes] [--dry-run] [--json]
+bxrig bluetooth rename ADDRESS NAME [--yes] [--dry-run] [--json]
+bxrig bluetooth power|scan on|off [--yes] [--dry-run] [--json]
+bxrig bluetooth resume-fix [on|off|status] [--yes] [--dry-run] [--json]
 ```
 
 Changes the system: needs `--yes`. Without it you get the plan (exit 2); `--dry-run` shows it and exits 0.
@@ -2392,7 +2397,7 @@ bxrig bluetooth resume-fix
 bxrig bluetooth resume-fix on --yes
 ```
 
-> Read only, through `bluetoothctl` and `systemctl`. Pairing is in the bar panel (Super+Ctrl+B) and in the terminal UI in the Hardware menu. Exit 4 when `bluetoothctl` is missing.
+> status and list read only, through `bluetoothctl` and `systemctl`; list adds each device's kind, trust and battery. The changes (connect, disconnect, forget, pair, trust, rename, power, scan) show their plan and need --yes; rename sets the device alias through busctl. The Bluetooth panel and the bar button use these. Exit 4 when `bluetoothctl` is missing.
 
 ### `bxrig wifi` {#bxrig-wifi}
 
