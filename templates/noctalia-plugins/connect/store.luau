@@ -116,6 +116,73 @@ function M.refreshSpeed(done)
 	M.fetch("d_speed", { "network", "speed", "--json" }, done)
 end
 
+-- The last `bxrig audio devices` data: { sinks, sources, apps }.
+function M.audio()
+	return M.data("d_audio", { sinks = {}, sources = {}, apps = {} })
+end
+
+-- The last `bxrig audio eq` data: { on, preset, bands, preamp, freqs, presets }.
+function M.eq()
+	return M.data("d_eq", { on = false, preset = "flat", bands = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }, preamp = 0, freqs = { 31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000 }, presets = { "flat" } })
+end
+
+-- The last `bxrig audio advanced` data: { boost, balance, rate, latency, echo }.
+function M.adv()
+	return M.data("d_adv", { boost = false, balance = 0, rate = 48000, latency = "balanced", echo = false })
+end
+
+function M.refreshAudio(done)
+	M.fetch("d_audio", { "audio", "devices", "--json" }, done)
+end
+
+function M.refreshEq(done)
+	M.fetch("d_eq", { "audio", "eq", "status", "--json" }, done)
+end
+
+function M.refreshAdv(done)
+	M.fetch("d_adv", { "audio", "advanced", "get", "--json" }, done)
+end
+
+-- The default device of a list (sinks or sources), or nil.
+function M.defaultOf(list)
+	for _, d in ipairs(list or {}) do
+		if d.default == true then
+			return d
+		end
+	end
+	return list and list[1] or nil
+end
+
+local running = {}
+local queued = {}
+
+-- Runs start(done) now, or after the one in flight for `key` finishes; only the newest waiting call is kept (a dragged slider sends one
+-- command at a time and always ends on the last value).
+function M.coalesce(key, start)
+	if running[key] then
+		queued[key] = start
+		return
+	end
+	running[key] = true
+	start(function()
+		running[key] = nil
+		local nxt = queued[key]
+		queued[key] = nil
+		if nxt then
+			M.coalesce(key, nxt)
+		end
+	end)
+end
+
+-- Sets a volume without a toast: `audio volume sink|source PERCENT --yes`, coalesced, then refreshes the audio data.
+function M.setVolume(target, percent)
+	M.coalesce("vol-" .. target, function(done)
+		bxrig.run({ "audio", "volume", target, tostring(percent), "--yes" }, function(_, _)
+			M.refreshAudio(done)
+		end, 15000)
+	end)
+end
+
 -- A toast through the island/announce bridge.
 function M.toast(text, glyph, seconds)
 	noctalia.runAsync({ bxrig.command(), "announce", "send", text, "--glyph=" .. (glyph or "info-circle"), "--seconds=" .. tostring(seconds or 5) }, function(_) end)
