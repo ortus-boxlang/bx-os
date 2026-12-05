@@ -19,6 +19,8 @@ case "$1 $2 $3" in
 	"input touchpad on") echo true > "$ST/tp"; say '{}' ;;
 	"input touchpad off") echo false > "$ST/tp"; say '{}' ;;
 	"appearance status "*) say '{"windows":{}}' ;;
+	"boxy icon status") say "{\"shown\":true,\"icon\":\"$(get boxy on)\"}" ;;
+	"boxy icon show"|"boxy icon hide") [[ "$3" == show ]] && echo on > "$ST/boxy" || echo hidden > "$ST/boxy"; say '{}' ;;
 	"appearance dock status") say '{"dock":"on","mode":"always"}' ;;
 	"screensaver status "*) say '{"enabled":true,"screensaver":300}' ;;
 	"accessibility zoom status") say '{"zoom":"on","zoom_level":2}' ;;
@@ -82,6 +84,15 @@ J quick list | jq -e '[.data.tiles[].id] == ["dnd","dark","caffeine"]' >/dev/nul
 [[ "$(code "$binary" quick reset)" == 2 ]] || fail 'reset without --yes is a plan'
 J quick reset --yes | jq -e '.ok == true' >/dev/null || fail 'reset'
 J quick list | jq -e '[.data.tiles[].id][0] == "dark" and (.data.tiles | length) == 12' >/dev/null || fail "reset brings back the default tiles that apply: $(J quick list | jq -c '[.data.tiles[].id]')"
+
+# the Boxy icon: its tile is in the grid only while the icon is hidden (the way back), and flips it
+J quick list | jq -e '([.data.tiles[].id] | index("boxy-icon")) == null' >/dev/null || fail 'no Boxy icon tile while the icon shows'
+J boxy icon hide >/dev/null; echo hidden > "$ST/boxy"
+J quick list | jq -e '([.data.tiles[].id] | index("boxy-icon")) != null and (.data.tiles | map(select(.id=="boxy-icon"))[0] | .on == false and .line == "Hidden")' >/dev/null || fail "the Boxy icon tile shows while hidden: $(J quick list | jq -c '[.data.tiles[] | {id,on,line}]')"
+J quick toggle boxy-icon | jq -e '.ok == true' >/dev/null || fail 'the tile shows the icon again'
+grep -q '^bxrig boxy icon show --yes' "$LOG" || fail "the tile runs boxy icon show: $(tail -3 "$LOG")"
+J boxy icon show >/dev/null
+J quick list | jq -e '([.data.tiles[].id] | index("boxy-icon")) == null' >/dev/null || fail 'the tile goes away once the icon shows'
 
 # your own tiles: validated, saved, flipped with their own programs
 [[ "$(code "$binary" quick custom add my --label=Mine --glyph=star --on=myon --off=myoff --state=mystate)" == 2 ]] || fail 'custom add without --yes is a plan'

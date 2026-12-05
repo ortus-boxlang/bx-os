@@ -255,8 +255,9 @@ local WEATHER_MS = 15 * 60 * 1000
 
 -- What the pill rests on: weather and clock follow the setting, the others show the page you had last. No place set (no weather) falls back to last.
 local function restMode()
+	-- no weather yet (no place set, no network, the first read is pending): the pill is simply not there until there is news or weather
 	if cfg.at_rest == "weather" and state.weather == nil then
-		return "last"
+		return "hidden"
 	end
 	return cfg.at_rest
 end

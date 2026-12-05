@@ -144,6 +144,34 @@ class BarSettings {
 	}
 
 	/**
+	 * Reads whether the Boxy icon is on the bar.
+	 *
+	 * @param s The appearance state already read, or "" to read the file.
+	 *
+	 * @return True unless the person hid it (appearance.json: bar.boxy_icon is "off").
+	 */
+	function boxyShown( s = "" ) {
+		var st = isStruct( arguments.s ) ? arguments.s : readState();
+		return !( structKeyExists( st.bar, "boxy_icon" ) && compare( st.bar.boxy_icon, "off" ) == 0 );
+	}
+
+	/**
+	 * Tells whether Boxy's speech is set up but switched off, which is when the bar icon shows the muted plate.
+	 *
+	 * Speech that was never set up is not "muted": the icon stays plain and the menu offers to set it up.
+	 *
+	 * @return True when a voice is configured and `boxy voice off` is in effect.
+	 */
+	function speechMuted() {
+		var f = variables.environ.config( "boxy.json" );
+		if ( !fileExists( f ) ) return false;
+		var c = new bxrig.util.JsonStore().read( f, {} );
+		if ( !isStruct( c ) || !structKeyExists( c, "voice" ) || !isStruct( c.voice ) ) return false;
+		var ready = ( c.voice.engine ?: "" ) == "bx-audio" || len( c.voice.url ?: "" ) > 0;
+		return ready && !( c.voice.enabled ?: false );
+	}
+
+	/**
 	 * Collects the saved bar settings NoctaliaConfig renders, plus battery detection and the plate directory.
 	 *
 	 * The dock is autohide unless its mode is explicitly "always"; hiding it never disables it.
@@ -167,6 +195,8 @@ class BarSettings {
 			timeFormat: timeFormat( st ),
 			trayDrawer: trayDrawer( st ),
 			trayPinned: trayPinned( st ),
+			boxy: boxyShown( st ),
+			boxyMuted: speechMuted(),
 			plateDir: assets.plateDir()
 		};
 	}
@@ -320,6 +350,53 @@ class BarSettings {
 		var s = readState();
 		if ( !fileExists( configFile() ) ) return out.say( "ok", { refreshed: false, config: { file: configFile(), state: "absent" } }, arguments.asJson, [ "Nothing to refresh: " & configFile() & " does not exist yet." ] );
 		return finish( out, "bar refresh", "from the saved settings", s, arguments.dry, arguments.yes, arguments.asJson, [], { refreshed: true, size: size( s ), screens: screens( s ) } );
+	}
+
+	// ---- boxy icon show|hide|status ----
+	/**
+	 * Runs `boxy icon`: shows or hides the Boxy icon on the bar. The choice is saved in appearance.json (bar.boxy_icon), so a backup keeps it.
+	 *
+	 * The Quick settings tile "Boxy icon" and the icon's own right click menu (Hide) run this; showing it again is only possible from here or
+	 * from that tile. config.toml is rendered again and Noctalia reloads it.
+	 *
+	 * @param args The words after `icon`: show, hide, toggle or status.
+	 * @param dry True to show what would change without writing.
+	 * @param yes True to replace a config.toml that has changes of the user's own.
+	 * @param asJson True to print the JSON envelope.
+	 *
+	 * @return The exit code: 0 done, 2 usage or a plan that needs --yes, 6 a failed write, 8 the file is a link or special.
+	 */
+	function boxyIconCmd( args, dry, yes, asJson ) {
+		var out = scoped( "boxy icon" );
+		var v = arguments.args.len() == 1 ? arguments.args[ 1 ] : "status";
+		var s = readState();
+		var shown = boxyShown( s );
+		if ( v == "status" ) return out.say( "ok", { shown: shown, icon: shown ? "on" : "hidden", muted: speechMuted() }, arguments.asJson, [ "The Boxy icon is " & ( shown ? "on the bar" : "hidden" ) & ( shown ? "" : ". Show it: bxrig boxy icon show, or the Boxy icon tile in Quick settings" ) ] );
+		if ( v == "toggle" ) v = shown ? "hide" : "show";
+		if ( !arrayFind( [ "show", "hide" ], v ) ) return out.fail( "usage", "usage: bxrig boxy icon show|hide|toggle|status", arguments.asJson );
+		s.bar.boxy_icon = v == "show" ? "on" : "off";
+		if ( !arguments.dry ) {
+			if ( writeState( s ) != 0 ) return out.fail( "failed", "could not save " & stateFile(), arguments.asJson );
+			// the Quick settings list is cached, and its Boxy icon tile appears only while the icon is hidden
+			// (Quick.bx reads BarSettings, so the file is removed here, not through that class)
+			try { if ( fileExists( variables.environ.cache( "quick.json" ) ) ) fileDelete( variables.environ.cache( "quick.json" ) ); } catch ( any e ) {}
+		}
+		var notes = v == "hide" ? [ "bring it back with: bxrig boxy icon show, or the Boxy icon tile in Quick settings" ] : [];
+		return finish( out, "Boxy icon", v == "show" ? "on the bar" : "hidden", s, arguments.dry, arguments.yes, arguments.asJson, notes, { shown: v == "show" } );
+	}
+
+	/**
+	 * Writes config.toml again after something outside the bar changed what it shows (Boxy's speech was switched), quietly.
+	 *
+	 * Nothing is written without a config.toml, and a config.toml with changes of the user's own is left alone (never replaced without --yes).
+	 *
+	 * @return "reloaded", "unchanged", "skipped" (no config.toml, or it has changes of the user's own) or "failed".
+	 */
+	function refreshQuiet() {
+		if ( !fileExists( configFile() ) ) return "skipped";
+		var r = render( false, false, readState() );
+		if ( r.state == "written" ) { reload(); return "reloaded"; }
+		return r.state == "unchanged" ? "unchanged" : ( r.state == "needs-yes" ? "skipped" : "failed" );
 	}
 
 	// ---- appearance dock on|off|toggle|status ----

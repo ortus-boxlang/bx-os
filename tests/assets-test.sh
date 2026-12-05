@@ -6,7 +6,7 @@ mkdir -p "$tmp/bin" "$tmp/home"
 stub_id
 run() { env HOME="$tmp/home" PATH="$tmp/bin:$PATH" "$@"; }
 run "$binary" assets list | grep -q 'logo.png -> ' || fail 'list shows the targets'
-run "$binary" assets list --json | jq -e '(.data.assets | length) == 14' >/dev/null || fail 'list --json'
+run "$binary" assets list --json | jq -e '(.data.assets | length) == 15' >/dev/null || fail 'list --json'
 [[ "$(code "$binary" assets install)" == 2 ]] || fail 'install without --yes exits 2'
 [[ "$(code "$binary" assets install --dry-run)" == 0 ]] || fail 'dry run exits 0'
 [[ ! -e "$tmp/home/Pictures" ]] || fail 'plan or dry run wrote files'
