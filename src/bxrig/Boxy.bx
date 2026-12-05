@@ -474,6 +474,7 @@ class Boxy {
 		c.voice = v;
 		var w = saveConfig( c, arguments.asJson );
 		if ( w != 0 ) return w;
+		refreshBar();
 		return variables.out.say( "ok", data, arguments.asJson, steps );
 	}
 
@@ -504,6 +505,33 @@ class Boxy {
 		var r = speak( arguments.text );
 		if ( !r.ok ) return variables.out.precondition( r.error, arguments.asJson );
 		return variables.out.say( "ok", { spoke: true }, arguments.asJson, [ "Spoken." ] );
+	}
+
+	/**
+	 * Writes the bar's config.toml again so the Boxy icon matches the speech setting (muted plate or plain). Quiet: a bar BxRig does not manage
+	 * is left alone.
+	 *
+	 * @return Nothing.
+	 */
+	function refreshBar() {
+		try { new bxrig.BarSettings( variables.cli, variables.runner ).refreshQuiet(); } catch ( any e ) {}
+	}
+
+	/**
+	 * Runs `boxy config`: makes sure Boxy's settings file exists (written with the defaults when it does not) and says where it is, so a menu can open it.
+	 *
+	 * @param asJson True to print the JSON envelope.
+	 *
+	 * @return The exit code: 0 done, 6 the file could not be written.
+	 */
+	function configCmd( asJson ) {
+		var created = false;
+		if ( !fileExists( configFile() ) ) {
+			var w = saveConfig( config(), arguments.asJson );
+			if ( w != 0 ) return w;
+			created = true;
+		}
+		return variables.out.say( "ok", { file: configFile(), created: created }, arguments.asJson, [ configFile() & ( created ? " (written with the defaults)" : "" ) ] );
 	}
 
 	function voiceCmd( words, o, asJson ) {
@@ -540,6 +568,8 @@ class Boxy {
 			c.voice.enabled = false;
 			if ( variables.store.write( "boxy", configFile(), c ) != 0 ) return variables.out.failed( "could not write " & configFile(), arguments.asJson );
 		} else if ( len( sub ) ) return variables.out.usage( "bxrig boxy voice [on|off|set --url=URL --model=M --voice=V --key=NAME --format=wav | local [--lang=auto|en|es] [--voice=NAME] [--accent=latam|castilian] [--speed=N] [--hear=auto|en|es] | list [--lang=en|es] | test [--lang=en|es]]", arguments.asJson );
+		// the bar icon shows a muted Boxy while speech is set up and off: render it again when this changed it
+		if ( arrayFind( [ "on", "off", "set" ], sub ) ) refreshBar();
 		var v = c.voice;
 		var where = voiceWhere( v );
 		var local = v.engine == "bx-audio";

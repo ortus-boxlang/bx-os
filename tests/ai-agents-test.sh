@@ -15,6 +15,7 @@ stub bxAgents 'echo "bxAgents $* (in $PWD)" >> "$LOG"
 if [[ "$1" == new ]]; then mkdir -p "$2"; printf "name: %s\nmodel: openai-compatible/x\n" "$2" > "$2/Agent.yml"; echo "Created $2"; fi
 exit 0'
 stub boxlang-miniserver 'exit 0'
+stub notify-send 'echo "notify-send $*" >> "$LOG"; exit 0'
 stub systemctl 'echo "systemctl $*" >> "$LOG"
 unit=""; for a in "$@"; do case "$a" in *.service) unit="$a";; esac; done
 case "$*" in
@@ -87,6 +88,14 @@ run ai agents open Boxy >/dev/null; grep -q 'xdg-open http://127.0.0.1:8790/' "$
 run ai agents default Boxy >/dev/null; run ai agents | grep -q '^● Boxy .*running' || fail 'the default and running mark'
 run ai agents stop Boxy >/dev/null; grep -q 'systemctl --user disable --now bxrig-agent-boxy.service' "$LOG" || fail 'stop'
 [[ "$(code ai agents open Boxy)" == 4 ]] || fail 'open while stopped'
+# restart is a stop and a start again (the default agent without a name); every start, stop and restart sends a desktop notice
+: > "$LOG"; run ai agents restart >/dev/null
+[[ "$(grep -n 'disable --now bxrig-agent-boxy' "$LOG" | head -1 | cut -d: -f1)" -lt "$(grep -n 'enable --now bxrig-agent-boxy' "$LOG" | head -1 | cut -d: -f1)" ]] || fail 'restart stops, then starts'
+grep -q 'notify-send --app-name=Boxy Boxy Restarted Boxy' "$LOG" || fail "restart notice: $(grep notify "$LOG")"
+run ai agents status Boxy | grep -q 'Boxy is running' || fail 'running after a restart'
+run ai agents restart Boxy --json | jq -e '.data.restarted == true' >/dev/null || fail 'restart json'
+: > "$LOG"; run ai agents stop Boxy >/dev/null; grep -q 'notify-send --app-name=Boxy Boxy Stopped Boxy' "$LOG" || fail 'stop notice'
+: > "$LOG"; [[ "$(code ai agents restart Nobody)" == 4 ]] || fail 'restart of an unknown agent'; grep -q 'notify-send.*Boxy agents' "$LOG" || fail 'a failed restart says so'
 
 # add a project from elsewhere, refuse a second one with the same name, forget it
 mkdir -p "$tmp/work/helper" "$tmp/work/other"; printf 'name: Helper\n' > "$tmp/work/helper/Agent.yml"; printf 'name: Boxy\n' > "$tmp/work/other/Agent.yml"

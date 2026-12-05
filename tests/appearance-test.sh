@@ -247,6 +247,31 @@ nopower "$binary" appearance tray drawer off --yes >/dev/null; [[ "$(tomlget wid
 nopower "$binary" appearance tray reset --yes >/dev/null; [[ "$(tomlget widget.tray.drawer)" == True ]] || fail 'tray reset'
 [[ "$(code "$binary" appearance tray pin)" == 2 && "$(code "$binary" appearance tray drawer maybe)" == 2 ]] || fail 'bad tray words'
 
+# ---- the Boxy icon: hide and show are saved (a backup keeps them); a muted plate follows the speech setting; a right click opens the menu ----
+nopower "$binary" boxy icon status --json | jq -e '.ok and .data.shown == true and .data.muted == false' >/dev/null || fail 'the Boxy icon starts shown, not muted'
+tomlget bar.main.end | grep -q 'tray bxrig-boxy bxrig-agents' || fail 'the Boxy icon is on the bar'
+grep -q 'right = "panel-toggle bxrig/launcher:boxymenu"' "$cfgtoml" || fail 'a right click opens the Boxy menu'
+nopower "$binary" boxy icon hide --dry-run --json | jq -e '.dry_run and .data.shown == false' >/dev/null || fail 'icon hide dry run'
+nopower "$binary" boxy icon status --json | jq -e '.data.shown == true' >/dev/null || fail 'a dry run saved the icon'
+nopower "$binary" boxy icon hide --json | jq -e '.ok and .data.shown == false' >/dev/null || fail 'icon hide'
+! tomlget bar.main.end | grep -q 'bxrig-boxy' || fail 'a hidden Boxy icon is off the bar'
+jq -e '.bar.boxy_icon == "off"' "$tmp/cfg2/bxrig/appearance.json" >/dev/null || fail 'the hidden icon is saved in appearance.json'
+nopower "$binary" appearance bar layout dense --json >/dev/null; ! tomlget bar.main.end | grep -q 'bxrig-boxy' || fail 'a layout change keeps the icon hidden'
+nopower "$binary" boxy icon toggle --json | jq -e '.data.shown == true' >/dev/null || fail 'icon toggle shows it again'
+tomlget bar.main.end | grep -q 'bxrig-boxy' || fail 'a shown Boxy icon is back on the bar'
+[[ "$(code "$binary" boxy icon sideways)" == 2 ]] || fail 'a bad icon word exits 2'
+grep -q 'bxrig-boxy-muted' "$cfgtoml" && fail 'no muted plate before speech is set up'
+mkdir -p "$tmp/cfg2/bxrig"
+nopower "$binary" boxy voice set --url=https://tts.test/v1/audio/speech --model=m --voice=v >/dev/null
+nopower "$binary" boxy icon status --json | jq -e '.data.muted == true' >/dev/null || fail 'speech set up and off is muted'
+grep -q 'bxrig-boxy-muted.svg' "$cfgtoml" || fail 'a voice that is set up but off draws the muted plate'
+nopower "$binary" boxy voice on >/dev/null
+! grep -q 'bxrig-boxy-muted' "$cfgtoml" || fail 'speech on draws the plain plate again'
+nopower "$binary" boxy voice off >/dev/null
+grep -q 'bxrig-boxy-muted.svg' "$cfgtoml" || fail 'speech off draws the muted plate'
+[[ -f "$tmp/home/.local/share/bxrig/plates/bxrig-boxy-muted.svg" ]] || fail 'the muted plate was written'
+nopower "$binary" appearance bar size large --json >/dev/null
+
 # ---- apply pushes what is remembered; no Noctalia is saved-only ----
 : > "$LOG"; hypr "$binary" appearance apply >/dev/null
 has "config-set bar.main.position 'bottom'" && has "config-set dock.position 'left'" && has "config-set shell.font_family 'Inter'" && has 'hyprctl reload' || fail "apply: $(cat "$LOG")"

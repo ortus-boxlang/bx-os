@@ -1778,7 +1778,8 @@ Boxy's character and voice: name, colour, seasonal outfits, hold-to-talk with Vo
 
 ```text
 bxrig boxy [--json] | look [--name=N] [--color=theme|#RRGGBB] [--outfit=auto|none|ID] [--holidays=LIST|none] [--birthday=MM-DD]
-bxrig boxy export [--dir=DIR] | state | listen start|stop|toggle | say TEXT
+bxrig boxy export [--dir=DIR] | state | listen start|stop|toggle | say TEXT | config
+bxrig boxy icon show|hide|toggle|status [--dry-run] [--yes] [--json]
 bxrig boxy voice [on|off|set] [--url=URL] [--model=M] [--voice=V] [--key=SECRET_NAME] [--format=wav|mp3|opus|flac] [--json]
 bxrig boxy voice local [--lang=auto|en|es] [--voice=NAME] [--accent=latam|castilian] [--speed=N] [--hear=auto|en|es] [--yes] | list [--lang=en|es] | test [--lang=en|es]
 ```
@@ -1826,6 +1827,7 @@ bxrig ai agents install|update [--snapshot|--stable] [--yes] [--dry-run]
 bxrig ai agents new NAME [bxAgents new flags]
 bxrig ai agents NAME VERB [bxAgents flags]
 bxrig ai agents start|stop|status NAME [--json]
+bxrig ai agents restart [NAME] [--json]
 bxrig ai agents open [NAME]
 bxrig ai agents chat [NAME] [--window]
 bxrig ai agents ask TEXT [--agent=NAME] [--thread=ID] [--json]

@@ -116,7 +116,7 @@ class AiAgentHub {
 	}
 
 	// Words that are commands here, so they can not be agent names on the command line.
-	array function reserved() { return [ "list", "install", "update", "dir", "add", "forget", "new", "start", "stop", "status", "open", "default", "profile", "setup", "chat", "skills", "ask", "approve", "reject" ]; }
+	array function reserved() { return [ "list", "install", "update", "dir", "add", "forget", "new", "start", "stop", "restart", "status", "open", "default", "profile", "setup", "chat", "skills", "ask", "approve", "reject" ]; }
 
 	// The project for NAME, or the default agent's when NAME is "" ({} when there is none).
 	struct function pick( required array list, required string name, required struct state ) {
@@ -302,24 +302,64 @@ class AiAgentHub {
 		return variables.out.say( "ok", r, arguments.asJson, [ "profile bxrig: " & r.model & " at " & r.url, "An agent uses it with `profile: bxrig` in its Agent.yml." ] );
 	}
 
+	/**
+	 * Starts, stops, restarts or reports an agent's service (the user unit bxrig-agent-NAME.service).
+	 *
+	 * A start, stop or restart also sends a desktop notice when it is not run from a terminal (the bar menu, a shortcut, a script), so a click
+	 * on "Restart" is never silent: the notice says what happened, or why it did not.
+	 *
+	 * @param verb start, stop, restart or status.
+	 * @param name The agent. For restart an empty name means the default agent.
+	 * @param asJson True for the JSON envelope.
+	 *
+	 * @return The exit code: 0 done, 4 no such agent or bx-agents missing, 6 systemctl failed.
+	 */
 	function serviceCmd( verb, name, asJson ) {
 		var st = load();
-		var p = byName( projects( st ), arguments.name );
+		var p = arguments.verb == "restart" ? pick( projects( st ), arguments.name, st ) : byName( projects( st ), arguments.name );
 		save( st );
-		if ( structIsEmpty( p ) ) return variables.out.precondition( "no agent " & arguments.name & " (see: bxrig ai agents)", arguments.asJson );
+		if ( structIsEmpty( p ) ) {
+			var none = arguments.verb == "restart" ? noAgent( arguments.name ) : "no agent " & arguments.name & " (see: bxrig ai agents)";
+			if ( arguments.verb != "status" ) announce( "Boxy agents", none );
+			return variables.out.precondition( none, arguments.asJson );
+		}
 		if ( arguments.verb == "status" ) {
 			var up = running( p );
 			return variables.out.say( "ok", { name: p.name, running: up, port: p.port, url: webUrl( p ), unit: p.unit, path: p.path }, arguments.asJson, [ p.name & ( up ? " is running at " & webUrl( p ) : " is stopped (port " & p.port & ")" ) ] );
 		}
-		if ( arguments.verb == "start" ) {
-			if ( !installed().installed ) return variables.out.precondition( "bx-agents is not installed: bxrig ai agents install --yes", arguments.asJson );
+		if ( arguments.verb == "start" || arguments.verb == "restart" ) {
+			var word = arguments.verb == "restart" ? "restart" : "start";
+			if ( !installed().installed ) {
+				announce( p.name, "Could not " & word & ": bx-agents is not installed (bxrig ai agents install --yes)" );
+				return variables.out.precondition( "bx-agents is not installed: bxrig ai agents install --yes", arguments.asJson );
+			}
 			if ( find( " ", miniserver() ) ) return variables.out.precondition( "the path of boxlang-miniserver has a space (" & miniserver() & "); set BXRIG_MINISERVER to one without", arguments.asJson );
+			// a restart is a stop and a start again: the same two steps as the commands, so a unit that was stopped (or never ran) just starts
+			if ( arguments.verb == "restart" ) variables.systemd.disable( p.unit, true );
 			var started = serviceCmdData( p.name );
-			if ( !started.ok ) return variables.out.say( "failed", { error: "systemctl start failed", output: started.error }, arguments.asJson, [ "error: could not start " & p.unit, started.error ] );
-			return variables.out.say( "ok", { name: p.name, url: webUrl( p ), unit: p.unit }, arguments.asJson, [ "Started " & p.name & ": it builds, then answers at " & webUrl( p ), "Its log: journalctl --user -u " & p.unit ] );
+			if ( !started.ok ) {
+				announce( p.name, "Could not " & word & " " & p.name & ": " & left( started.error, 200 ) );
+				return variables.out.say( "failed", { error: "systemctl start failed", output: started.error }, arguments.asJson, [ "error: could not start " & p.unit, started.error ] );
+			}
+			announce( p.name, ( arguments.verb == "restart" ? "Restarted" : "Started" ) & " " & p.name & ": it builds, then answers at " & webUrl( p ) );
+			return variables.out.say( "ok", { name: p.name, url: webUrl( p ), unit: p.unit, restarted: arguments.verb == "restart" }, arguments.asJson, [ ( arguments.verb == "restart" ? "Restarted " : "Started " ) & p.name & ": it builds, then answers at " & webUrl( p ), "Its log: journalctl --user -u " & p.unit ] );
 		}
 		var r = variables.systemd.disable( p.unit, true );
+		announce( p.name, r.exitCode == 0 ? "Stopped " & p.name : "Could not stop " & p.name );
 		return variables.out.say( r.exitCode == 0 ? "ok" : "failed", { name: p.name, unit: p.unit }, arguments.asJson, [ r.exitCode == 0 ? "Stopped " & p.name : "error: could not stop " & p.unit ] );
+	}
+
+	/**
+	 * Sends a desktop notice about an agent action, unless the person is looking at a terminal (the command line already says it).
+	 *
+	 * @param title The notice title, the agent's name.
+	 * @param body What happened.
+	 *
+	 * @return Nothing; no notify-send only means no notice.
+	 */
+	function announce( title, body ) {
+		if ( CLIIsTerminal() || !variables.proc.has( "notify-send" ) ) return;
+		variables.proc.exec( [ "notify-send", "--app-name=Boxy", arguments.title, left( arguments.body, 400 ) ], 10 );
 	}
 
 	function openCmd( name, asJson ) {
@@ -667,6 +707,7 @@ class AiAgentHub {
 		if ( sub == "forget" && w.len() == 2 ) return forget( w[ 2 ], yes, arguments.asJson );
 		if ( sub == "profile" && w.len() == 1 ) return profileCmd( structKeyExists( o, "off" ), arguments.asJson );
 		if ( arrayFind( [ "start", "stop", "status" ], sub ) && w.len() == 2 ) return serviceCmd( sub, w[ 2 ], arguments.asJson );
+		if ( sub == "restart" && w.len() <= 2 ) return serviceCmd( sub, w.len() == 2 ? w[ 2 ] : "", arguments.asJson );
 		if ( sub == "status" && w.len() == 1 ) return list( arguments.asJson );
 		if ( sub == "open" && w.len() <= 2 ) return openCmd( w.len() == 2 ? w[ 2 ] : "", arguments.asJson );
 		if ( sub == "chat" && w.len() <= 2 ) return chatCmd( w.len() == 2 ? w[ 2 ] : "", structKeyExists( o, "window" ), arguments.asJson );
