@@ -225,31 +225,22 @@ local function editSection()
 end
 
 local function tabBar()
-	local buttons = {}
-	for _, t in ipairs({ { id = "agents", label = "Agents", glyph = "robot" }, { id = "boxy", label = "Boxy", glyph = "sparkles" }, { id = "local", label = "Local AI", glyph = "cpu" }, { id = "boxlang", label = "BxAgents", glyph = "message-chatbot" } }) do
-		table.insert(buttons, ui.button({
-			key = "tab-" .. t.id,
-			text = t.label,
-			glyph = t.glyph,
-			variant = tab == t.id and "primary" or "ghost",
-			selected = tab == t.id,
-			controlSize = "sm",
-			flexGrow = 1,
-			onClick = function()
-				tab = t.id
-				editing = false
-				if tab == "local" then
-					localAi.fetch(render)
-				elseif tab == "boxlang" then
-					boxlang.fetch(render)
-				elseif tab == "boxy" then
-					boxy.fetch(render)
-				end
-				render()
-			end,
-		}))
-	end
-	return ui.row({ align = "center", gap = 4 }, buttons)
+	return kit.tabRow({
+		tabs = { { "agents", "Agents", "robot" }, { "boxy", "Boxy", "sparkles" }, { "local", "Local AI", "cpu" }, { "boxlang", "BxAgents", "message-chatbot" } },
+		current = tab,
+		onSelect = function(id)
+			tab = id
+			editing = false
+			if tab == "local" then
+				localAi.fetch(render)
+			elseif tab == "boxlang" then
+				boxlang.fetch(render)
+			elseif tab == "boxy" then
+				boxy.fetch(render)
+			end
+			render()
+		end,
+	})
 end
 
 local function footer()

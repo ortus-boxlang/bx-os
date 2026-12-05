@@ -329,21 +329,20 @@ function render()
 		ui.label({ text = tostring(#visible) .. " shortcuts", fontSize = 11, color = "on_surface_variant" }),
 	})
 
-	local chips = {}
+	local tabIds = {}
 	for _, g in ipairs(groups) do
-		table.insert(chips, ui.button({
-			key = "tab-" .. g,
-			text = TAB_LABEL[g] or g,
-			variant = g == group and "secondary" or "ghost",
-			controlSize = "sm",
-			onClick = function()
-				group = g
-				refilter()
-				render()
-			end,
-		}))
+		table.insert(tabIds, { g, TAB_LABEL[g] or g })
 	end
-	local tabs = ui.row({ gap = 4, paddingH = 8, paddingV = 2 }, chips)
+	local tabs = kit.tabRow({
+		tabs = tabIds,
+		current = group,
+		onSelect = function(g)
+			group = g
+			refilter()
+			render()
+		end,
+		paddingH = 8,
+	})
 
 	local list = {}
 	if loading and #rows == 0 then

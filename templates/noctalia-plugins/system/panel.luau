@@ -1039,82 +1039,23 @@ table.insert(header, ui.button({ glyph = "close", variant = "ghost", controlSize
 	if upd ~= nil and num(upd.total) > 0 then
 		updatesLabel = "Updates " .. num(upd.total)
 	end
+	local sysTabs = {
+		{ "updates", updatesLabel, "package" },
+		{ "backups", "Backups", badge or "device-floppy" },
+		{ "tasks", (tk ~= nil and num(tk.failing) > 0) and ("Tasks " .. num(tk.failing) .. " ✗") or "Tasks", "list-check" },
+		{ "boxlang", (bl ~= nil and (bl.boxlang or {}).update == true or num((bl or {}).outdated) > 0) and "BoxLang •" or "BoxLang", "brand-java" },
+		{ "network", "Network", "wifi" },
+	}
+	-- the sixth tab, only when a fingerprint reader was found
+	if fpPresent() then
+		table.insert(sysTabs, { "fingerprint", "Fingerprint", "fingerprint" })
+	end
 	local sections = {
 		ui.row({ align = "center", gap = 10 }, header),
-		ui.row({ gap = 4 }, {
-			ui.button({
-				key = "tab-updates",
-				text = updatesLabel,
-				glyph = "package",
-				variant = tab == "updates" and "primary" or "outline",
-				selected = tab == "updates",
-				controlSize = "sm",
-				flexGrow = 1,
-				onClick = function()
-					selectTab("updates")
-				end,
-			}),
-			ui.button({
-				key = "tab-backups",
-				text = "Backups",
-				glyph = badge or "device-floppy",
-				variant = tab == "backups" and "primary" or "outline",
-				selected = tab == "backups",
-				controlSize = "sm",
-				flexGrow = 1,
-				onClick = function()
-					selectTab("backups")
-				end,
-			}),
-			ui.button({
-				key = "tab-tasks",
-				text = (tk ~= nil and num(tk.failing) > 0) and ("Tasks " .. num(tk.failing) .. " ✗") or "Tasks",
-				glyph = "list-check",
-				variant = tab == "tasks" and "primary" or "outline",
-				selected = tab == "tasks",
-				controlSize = "sm",
-				flexGrow = 1,
-				onClick = function()
-					selectTab("tasks")
-				end,
-			}),
-			ui.button({
-				key = "tab-boxlang",
-				text = (bl ~= nil and (bl.boxlang or {}).update == true or num((bl or {}).outdated) > 0) and "BoxLang •" or "BoxLang",
-				glyph = "brand-java",
-				variant = tab == "boxlang" and "primary" or "outline",
-				selected = tab == "boxlang",
-				controlSize = "sm",
-				flexGrow = 1,
-				onClick = function()
-					selectTab("boxlang")
-				end,
-			}),
-			ui.button({
-				key = "tab-network",
-				text = "Network",
-				glyph = "wifi",
-				variant = tab == "network" and "primary" or "outline",
-				selected = tab == "network",
-				controlSize = "sm",
-				flexGrow = 1,
-				onClick = function()
-					selectTab("network")
-				end,
-			}),
-			-- the sixth tab, only when a fingerprint reader was found
-			fpPresent() and ui.button({
-				key = "tab-fingerprint",
-				text = "Fingerprint",
-				glyph = "fingerprint",
-				variant = tab == "fingerprint" and "primary" or "outline",
-				selected = tab == "fingerprint",
-				controlSize = "sm",
-				flexGrow = 1,
-				onClick = function()
-					selectTab("fingerprint")
-				end,
-			}) or nil,
+		kit.tabRow({
+			tabs = sysTabs,
+			current = tab,
+			onSelect = selectTab,
 		}),
 		ui.separator({}),
 	}

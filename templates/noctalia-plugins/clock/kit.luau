@@ -9,7 +9,7 @@
 --   kit.once(ms)                     a guard function: true the first time, then false until ms have passed (Enter reaches a panel twice)
 --   kit.clamp(index, delta, count)   a selection moved by delta and kept inside 1..count (stays 1 when count is 0)
 --   kit.searchRow(opts)              { glyph, key, value, placeholder, count, fontSize, glyphSize, paddingH, paddingV, radius, fill, focus (default true), onChange, onSubmit } -> the search row
---   kit.tabRow(opts)                 { tabs = {id | {id, label, glyph}}, current, onSelect(id), keyPrefix, gap, paddingH, paddingV } -> a row of chips
+--   kit.tabRow(opts)                 { tabs = {id | {id, label, glyph}}, current, onSelect(id), keyPrefix, gap, paddingH, paddingV } -> a centered capsule of tab pills
 --   kit.footer(opts)                 { hint, hintColor, hintSize, leading = {nodes}, buttons = {nodes} } -> the bar at the bottom of a panel
 --   kit.grid(opts)                   { items = {nodes}, columns, gap, justify } -> a list of rows to put in a scroll
 --   kit.screenSize()                 the focused output's logical width and height (a window-mode panel lays itself out from it)
@@ -95,9 +95,11 @@ function M.searchRow(opts)
 	}, children)
 end
 
--- A row of tab chips. A tab is an id or { id, label }; the current one is highlighted (nil highlights none); a click calls onSelect(id).
+-- A row of tab pills, centered in a soft capsule. A tab is an id or { id, label, glyph }; the current one is a filled pill with its icon and
+-- label, the others show the icon alone (or the label when a tab has no icon) with the label as the tooltip. The current one is highlighted
+-- (nil highlights none); a click calls onSelect(id).
 function M.tabRow(opts)
-	local chips = {}
+	local pills = {}
 	for _, tab in ipairs(opts.tabs) do
 		local id = tab
 		local label = tab
@@ -107,18 +109,33 @@ function M.tabRow(opts)
 			label = tab[2] or tab[1]
 			glyph = tab[3]
 		end
-		table.insert(chips, ui.button({
+		local on = id ~= nil and id == opts.current
+		local color = on and "on_primary" or "on_surface_variant"
+		local inner = {}
+		if glyph ~= nil then
+			table.insert(inner, ui.glyph({ name = glyph, size = 16, color = color }))
+		end
+		if on or glyph == nil then
+			table.insert(inner, ui.label({ text = M.str(label), fontSize = 13, fontWeight = on and "bold" or "normal", color = color }))
+		end
+		table.insert(pills, ui.row({
 			key = (opts.keyPrefix or "tab-") .. M.str(id),
-			text = M.str(label),
-			glyph = glyph,
-			variant = id == opts.current and "secondary" or "ghost",
-			controlSize = "sm",
+			gap = 6,
+			align = "center",
+			justify = "center",
+			paddingH = (on or glyph == nil) and 14 or 11,
+			paddingV = 7,
+			radius = 18,
+			fill = on and "primary" or "on_surface/0.0",
+			tooltip = M.str(label),
 			onClick = function()
 				opts.onSelect(id)
 			end,
-		}))
+		}, inner))
 	end
-	return ui.row({ gap = opts.gap or 4, paddingH = opts.paddingH or 10, paddingV = opts.paddingV or 2 }, chips)
+	return ui.row({ justify = "center", paddingH = opts.paddingH or 10, paddingV = opts.paddingV or 2 }, {
+		ui.row({ gap = opts.gap or 4, align = "center", paddingH = 5, paddingV = 5, radius = 24, fill = "on_surface/0.07" }, pills),
+	})
 end
 
 -- The footer bar: a hint that grows, then the buttons.
