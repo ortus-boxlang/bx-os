@@ -71,24 +71,36 @@ local function captiveBanner(net)
 	})
 end
 
--- Writes the password to a private temp file for `network join --password-file`, runs the join, removes the file.
+-- Hands the password to `network join` through a private file in the runtime folder (written by Noctalia with mode 600, removed once
+-- the join finishes), never on a command line.
 local function joinWith(ssid, password, hidden)
 	local args = { "network", "join", ssid }
-	local file = nil
-	if password ~= "" then
-		file = os.getenv("XDG_RUNTIME_DIR") or "/tmp"
-		file = file .. "/bxrig-wifi-" .. tostring(noctalia.nowMs()) .. ".pw"
-		noctalia.runAsync({ "sh", "-c", "umask 077; printf '%s\\n' \"$1\" > \"$2\"", "sh", password, file }, function(_)
-			table.insert(args, "--password-file=" .. file)
-			if hidden then table.insert(args, "--hidden") end
-			store.act(args, { ok = "Joined " .. ssid, glyph = "wifi", fail = "Could not join " .. ssid, refresh = afterChange, after = function()
-				noctalia.runAsync({ "rm", "-f", file })
-			end })
-		end)
+	if hidden then table.insert(args, "--hidden") end
+	local function run(extra, file)
+		local full = {}
+		for _, a in ipairs(args) do table.insert(full, a) end
+		if extra then table.insert(full, extra) end
+		store.act(full, { ok = "Joined " .. ssid, glyph = "wifi", fail = "Could not join " .. ssid, refresh = afterChange, after = function()
+			if file then noctalia.runAsync({ "rm", "-f", file }, function(_) end) end
+		end })
+	end
+	if password == "" then
+		run(nil, nil)
 		return
 	end
-	if hidden then table.insert(args, "--hidden") end
-	store.act(args, { ok = "Joined " .. ssid, glyph = "wifi", fail = "Could not join " .. ssid, refresh = afterChange })
+	bxrig.json({ "admin", "status", "--json" }, function(info, _)
+		local dir = info ~= nil and info.dir or ""
+		if dir == "" then
+			store.toast("No private folder for the password", "alert-circle", 8)
+			return
+		end
+		local file = dir .. "/bxrig-wifi-" .. tostring(noctalia.nowMs()) .. ".pw"
+		if not noctalia.writeFile(file, password .. "\n") then
+			store.toast("Could not hand the password over safely", "alert-circle", 8)
+			return
+		end
+		run("--password-file=" .. file, file)
+	end)
 end
 
 local function netRow(n)

@@ -14,7 +14,7 @@ run() { env HOME="$tmp/home" XDG_RUNTIME_DIR="$tmp/run" BXRIG_SELF="$tmp/bin/fak
 stub fakebx 'echo "fakebx $*" >> "$LOG"; echo "ran $* askpass=${SUDO_ASKPASS:+yes}"'
 ad() { run "$binary" admin "$@"; }
 
-ad status --json | jq -e '.data.needed == true and .data.available == true' >/dev/null || fail 'status: a password is needed'
+ad status --json | jq -e --arg d "$tmp/run" '.data.needed == true and .data.available == true and .data.dir == $d' >/dev/null || fail 'status: a password is needed'
 NOPW=1 ad status --json | jq -e '.data.needed == false' >/dev/null || fail 'status: no password needed with NOPASSWD'
 # no password file and sudo wants one: exit 4, nothing ran
 [[ "$(code "$binary" admin run --do="power charge-limit 80 --yes")" == 4 ]] || fail 'run without a password when one is needed exits 4'

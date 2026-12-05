@@ -25,6 +25,11 @@ function M.quiet(k, v)
 	noctalia.state.set(k, v)
 end
 
+-- The bxrig command this plugin runs (the "command" setting).
+function M.cmd()
+	return bxrig.command()
+end
+
 function M.str(v, fallback)
 	if v == nil or v == "" then
 		return fallback or ""
@@ -181,6 +186,65 @@ function M.setVolume(target, percent)
 			M.refreshAudio(done)
 		end, 15000)
 	end)
+end
+
+-- Runs a bxrig command that needs administrator rights. args: the words after bxrig, for example { "power", "charge-limit", "80", "--yes" }.
+-- opts: { label = "what is being changed" (shown in the prompt), ok = "toast text", glyph, refresh = function }.
+-- When sudo needs no password the command runs now. Otherwise the admin prompt opens (panel bxrig/connect:admin), which collects the password and runs
+-- `bxrig admin run`. The prompt and this function share the request through plugin state; nothing secret is kept there.
+function M.admin(args, opts)
+	opts = opts or {}
+	bxrig.json({ "admin", "status", "--json" }, function(info, err)
+		if info == nil then
+			M.toast("Could not check administrator access: " .. M.str(err, "failed"), "alert-circle", 8)
+			return
+		end
+		local line = table.concat(args, " ")
+		if info.needed ~= true then
+			bxrig.json({ "admin", "run", "--do=" .. line, "--json" }, function(_, why)
+				if why ~= nil then
+					M.toast((opts.fail or "That did not work") .. ": " .. why, "alert-circle", 8)
+				elseif opts.ok then
+					M.toast(opts.ok, opts.glyph or "lock-open")
+				end
+				M.set("admin_done", noctalia.nowMs())
+				if opts.refresh then opts.refresh() end
+			end, 120000)
+			return
+		end
+		M.quiet("admin_pending", noctalia.json.encode({ cmd = line, label = opts.label or "BxRig needs permission", ok = opts.ok or "", glyph = opts.glyph or "lock-open", user = info.user or "", dir = info.dir or "" }))
+		M.quiet("admin_err", "")
+		noctalia.togglePanel("bxrig/connect:admin")
+	end)
+end
+
+-- The last `bxrig power status` data (an empty shape before the first answer).
+function M.power()
+	return M.data("d_power", { battery = {}, ac = {}, on_ac = false, profile = "", lid_battery = "", lid_ac = "", charge_limit_supported = false, charge_once = false })
+end
+
+-- The first battery of the last power status, or nil on a desktop.
+function M.battery()
+	local p = M.power()
+	return p.battery and p.battery[1] or nil
+end
+
+function M.powerHistory()
+	local d = M.data("d_phist", { samples = {} })
+	return d.samples or {}
+end
+
+function M.powerAuto()
+	return M.data("d_pauto", { enabled = false, low_percent = 30, critical_percent = 10, profile = "saver", critical_action = "notify" })
+end
+
+function M.refreshPower(done)
+	M.fetch("d_power", { "power", "status", "--json" }, done)
+end
+
+function M.refreshPowerExtras()
+	M.fetch("d_phist", { "power", "history", "status", "--json" })
+	M.fetch("d_pauto", { "power", "automation", "status", "--json" })
 end
 
 -- A toast through the island/announce bridge.
