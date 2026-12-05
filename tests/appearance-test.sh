@@ -197,6 +197,9 @@ nopower "$binary" appearance bar size small --json | jq -e '.ok and .data.size =
 nopower "$binary" appearance bar size status --json | jq -e '.data.pins == {}' >/dev/null || fail 'a size for all screens clears the pins'
 ! grep -q '^\[bar.main.monitor' "$cfgtoml" || fail 'an explicit size for all screens writes no screen blocks'
 [[ "$(code "$binary" appearance bar size large a b)" == 2 ]] || fail 'too many words exit 2'
+# refresh: writes config.toml again from the saved settings, saves nothing, never creates one
+nopower "$binary" appearance bar refresh --json | jq -e '.ok and .data.refreshed == true' >/dev/null || fail 'bar refresh'
+[[ "$(code "$binary" appearance bar refresh now)" == 2 ]] || fail 'refresh takes no words'
 withpower "$binary" appearance bar size large >/dev/null
 [[ "$(tomlget widget.battery.show_label)" == True && "$(tomlget widget.battery.label_content)" == percent ]] || fail 'the laptop battery shows the percentage'
 [[ "$(tomlget widget.battery.actions.left)" == "panel-toggle bxrig/power:panel" && "$(tomlget widget.battery.actions.right)" == "panel-toggle control-center power" ]] || fail 'the laptop battery opens the power panel (right click: the control center Power tab)'

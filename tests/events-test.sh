@@ -39,6 +39,12 @@ run "$binary" events source disable udev --json | jq -e '.data.enabled == false'
 run "$binary" events source enable udev >/dev/null || fail 'source enable'
 [[ "$(code "$binary" events source enable nonsense)" == 2 ]] || fail 'an unknown source exits 2'
 
+# a bar config the reaction can refresh: written as small, then the saved size changes behind its back (so a refresh has something to write)
+run "$binary" appearance bar size small >/dev/null || fail 'bar size small'
+jq '.bar.size = "xlarge"' "$tmp/cfg/bxrig/appearance.json" > "$tmp/appearance.new" && cp "$tmp/appearance.new" "$tmp/cfg/bxrig/appearance.json"
+grep -q '^thickness = 42' "$tmp/cfg/noctalia/config.toml" || fail 'the bar starts small'
+[[ "$(code "$binary" appearance bar refresh --dry-run)" == 0 ]] || fail 'refresh dry run'
+grep -q '^thickness = 42' "$tmp/cfg/noctalia/config.toml" || fail 'a dry run writes nothing'
 # the runner: a task makes the scheduler write it, and the event bus class beside it
 run "$binary" scheduler add keep --when="every 59 minutes" -- true >/dev/null || fail 'scheduler add'
 [[ -f "$tmp/data/scheduler/EventBus.bx" ]] || fail 'EventBus.bx is written beside the runner'
@@ -60,6 +66,9 @@ run "$binary" events pull --since=0 --kind='usb.*' --json | jq -e '(.data.events
 run "$binary" events --json | jq -e '.data.running == true and .data.sources.hyprland.events == 3 and .data.sources.udev.events == 2 and .data.sources.dbus.events == 2 and .data.sources.files.events == 1' >/dev/null || fail "source counts: $(run "$binary" events --json)"
 run "$binary" events last usb.added --json | jq -e '.data.event.text == "SanDisk Ultra Fit" and .data.event.source == "udev"' >/dev/null || fail 'udev: a usb device with its name'
 run "$binary" events last battery.low --json | jq -e '.data.event.data.capacity == 12' >/dev/null || fail 'udev: battery.low at 12 percent'
+# the built-in reaction: a screen added writes the bar config again (it never creates a config for a user without a BxRig bar)
+for _ in $(seq 1 40); do grep -q '^thickness = 52' "$tmp/cfg/noctalia/config.toml" 2>/dev/null && break; sleep 0.5; done
+grep -q '^thickness = 52' "$tmp/cfg/noctalia/config.toml" || fail 'monitor.added: the bar config was not refreshed'
 run "$binary" events last window.open --json | jq -e '.data.event.data.class == "kitty" and .data.event.data.workspace == "2"' >/dev/null || fail 'hyprland: openwindow'
 run "$binary" events last workspace --json | jq -e '.data.event.text == "3"' >/dev/null || fail 'hyprland: workspace'
 run "$binary" events last monitor.added --json | jq -e '.data.event.text == "DP-1"' >/dev/null || fail 'hyprland: monitoradded'
