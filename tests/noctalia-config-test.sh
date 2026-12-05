@@ -35,7 +35,7 @@ assert c['widget']['bxrig-boxy']['custom_image'].endswith('/bxrig-boxy.svg')
 assert c['notification']['filter_order'] == ['screenshot_saved'] and c['notification']['filter']['screenshot_saved']['show_toast'] is False
 assert m['end'].index('bxrig-dev') == m['end'].index('bxrig-system') + 1 and c['widget']['bxrig-dev']['type'] == 'bxrig/dev:bar'
 assert m['end'].index('bxrig-vpn') == m['end'].index('bxrig-dev') + 1 and m['end'][0] == 'tray' and c['widget']['bxrig-vpn']['type'] == 'bxrig/vpn:bar'
-assert c['plugins']['enabled'] == ['bxrig/clock', 'bxrig/agents', 'bxrig/system', 'bxrig/quick', 'bxrig/dev', 'bxrig/power', 'bxrig/minimized', 'bxrig/active', 'bxrig/vpn', 'bxrig/launcher', 'bxrig/capture', 'bxrig/media', 'bxrig/island', 'bxrig/display', 'bxrig/forcequit', 'bxrig/audio']
+assert c['plugins']['enabled'] == ['bxrig/clock', 'bxrig/agents', 'bxrig/system', 'bxrig/quick', 'bxrig/dev', 'bxrig/power', 'bxrig/minimized', 'bxrig/active', 'bxrig/vpn', 'bxrig/launcher', 'bxrig/capture', 'bxrig/media', 'bxrig/island', 'bxrig/display', 'bxrig/forcequit', 'bxrig/audio', 'bxrig/connect']
 assert m['center'][0] == 'bxrig-island' and c['widget']['bxrig-island']['type'] == 'bxrig/island:bar' and c['widget']['bxrig-capture']['type'] == 'bxrig/capture:bar'
 assert c['widget']['bxrig-system']['type'] == 'bxrig/system:bar' and m['end'].index('screenshot') + 1 == m['end'].index('bxrig-system') and m['end'][0] == 'tray'
 assert c['notification']['group_by_app'] is True and c['notification']['border_color'] == 'primary'
