@@ -2362,18 +2362,35 @@ bxrig input layouts menu
 
 ### `bxrig audio` {#bxrig-audio}
 
-Sound server status: outputs, inputs, volumes and the defaults.
+Sound: outputs, inputs, volumes, per-app mixing, the equalizer and the quality settings.
 
 ```text
 bxrig audio status [--json]
+bxrig audio devices|apps [--json]
+bxrig audio default sink|source NAME [--yes] [--dry-run] [--json]
+bxrig audio volume [sink|source] PERCENT [--yes] [--dry-run] [--json]
+bxrig audio mute [sink|source] [on|off|toggle] [--yes] [--dry-run] [--json]
+bxrig audio app ID volume PERCENT [--yes] [--dry-run] [--json]
+bxrig audio app ID mute [on|off|toggle] [--yes] [--dry-run] [--json]
+bxrig audio app ID route SINK [--yes] [--dry-run] [--json]
+bxrig audio eq [status]|on|off|preset NAME [--yes] [--dry-run] [--json]
+bxrig audio eq band N DB|preamp DB [--value=DB] [--yes] [--dry-run] [--json]
+bxrig audio advanced [get] [--json]
+bxrig audio advanced set boost|echo on|off [--yes] [--dry-run] [--json]
+bxrig audio advanced set balance N|rate HZ|latency low|balanced|smooth [--value=N] [--yes] [--dry-run] [--json]
 ```
+
+Changes the system: needs `--yes`. Without it you get the plan (exit 2); `--dry-run` shows it and exits 0.
 
 ```bash
 bxrig audio status
-bxrig audio status --json
+bxrig audio devices --json
+bxrig audio default sink alsa_output.pci-0000_00_1f.3.analog-stereo --yes
+bxrig audio mute toggle --yes
+bxrig audio eq preset bass --yes
 ```
 
-> Read only, through `pactl`. Volume and mixing are in the bar panel (Super+Ctrl+A) and in the terminal mixer in the Hardware menu. Exit 4 when `pactl` is missing or no sound server answers.
+> Read commands change nothing, through `pactl`. Every change shows its plan and needs --yes. PERCENT is 0 to 150. The equalizer and the quality settings are saved in ~/.config/bxrig/audio.json and written as PipeWire drop-ins in ~/.config/pipewire/pipewire.conf.d (bxrig-eq.conf, bxrig-quality.conf, bxrig-echo.conf); applying one restarts PipeWire. Presets: flat, bass, vocal, treble, movie. The Volume panel and the bar volume button use these. Exit 4 when `pactl` is missing or no sound server answers.
 
 ### `bxrig bluetooth` {#bxrig-bluetooth}
 

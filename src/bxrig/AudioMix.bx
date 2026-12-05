@@ -1,0 +1,264 @@
+// `bxrig audio devices|default|volume|mute|apps|app`: pick the output and the microphone, set volume and mute, and mix each app. Through `pactl`
+// (PipeWire answers it through pipewire-pulse). Read commands change nothing; changes need --yes. Every command takes --json.
+// Data of devices: { sinks: [ { name, description, volume, muted, default, kind, bus } ], sources: [ ... ], apps: [ { id, name, binary, icon, volume, muted, sink } ] }
+// Exit: 0 ok, 2 bad usage or a plan without --yes, 4 precondition (pactl missing, nothing answers, unknown device), 6 pactl failed.
+/**
+ * The audio mixer commands behind the Volume panel: output and input devices, master volume and mute, and one slider per playing app.
+ * Works with `bxrig audio status` (the read-only summary) and `bxrig audio eq|advanced` (the equalizer and the quality settings).
+ */
+class AudioMix {
+	/**
+	 * Sets up the helper.
+	 *
+	 * @param cli The command helper.
+	 * @param runner Optional fake process runner for tests.
+	 *
+	 * @return This object.
+	 */
+	function init( cli, runner = "" ) {
+		variables.cli = arguments.cli;
+		variables.out = new bxrig.util.Out( variables.cli, "audio" );
+		variables.proc = new bxrig.util.Proc( arguments.runner );
+		variables.audio = new bxrig.Audio( variables.cli, arguments.runner );
+		return this;
+	}
+
+	/**
+	 * Names what a sound device is from pulse properties.
+	 *
+	 * @param name The device name (for example "bluez_output.AA_BB.1").
+	 * @param props The device properties struct.
+	 *
+	 * @return One of bluetooth, hdmi, usb, speakers, headphones, microphone, analog.
+	 */
+	function kindOf( name, props ) {
+		var bus = variables.audio.str( arguments.props, "device.bus" );
+		var form = variables.audio.str( arguments.props, "device.form_factor" );
+		if ( left( arguments.name, 5 ) == "bluez" || bus == "bluetooth" ) return "bluetooth";
+		if ( findNoCase( "hdmi", arguments.name ) || findNoCase( "hdmi", variables.audio.str( arguments.props, "device.profile.name" ) ) ) return "hdmi";
+		if ( bus == "usb" ) return "usb";
+		if ( form == "headphone" || form == "headset" ) return "headphones";
+		if ( form == "microphone" ) return "microphone";
+		if ( form == "speaker" || form == "internal" ) return "speakers";
+		return "analog";
+	}
+
+	/**
+	 * Turns `pactl list sinks|sources` JSON into device rows.
+	 *
+	 * @param rows The parsed JSON array.
+	 * @param defaultName The default device name.
+	 * @param skipMonitors True to leave out the `.monitor` sources.
+	 *
+	 * @return An array of { name, description, volume, muted, default, kind, bus }.
+	 */
+	function devices( rows, defaultName, skipMonitors = false ) {
+		var out = [];
+		if ( !isArray( arguments.rows ) ) return out;
+		for ( var r in arguments.rows ) {
+			if ( !isStruct( r ) ) continue;
+			var name = variables.audio.str( r, "name" );
+			if ( arguments.skipMonitors && right( name, 8 ) == ".monitor" ) continue;
+			var props = structKeyExists( r, "properties" ) && isStruct( r.properties ) ? r.properties : {};
+			out.append( {
+					name: name,
+					description: variables.audio.str( r, "description" ),
+					volume: variables.audio.percent( structKeyExists( r, "volume" ) ? r.volume : "" ),
+					muted: structKeyExists( r, "mute" ) && r.mute == true,
+					default: compare( name, arguments.defaultName ) == 0,
+					kind: kindOf( name, props ),
+					bus: variables.audio.str( props, "device.bus" )
+				} );
+		}
+		return out;
+	}
+
+	/**
+	 * Turns `pactl list sink-inputs` JSON into the playing apps.
+	 *
+	 * @param rows The parsed JSON array.
+	 * @param sinkNames A struct from sink index to sink name.
+	 *
+	 * @return An array of { id, name, binary, icon, volume, muted, sink }.
+	 */
+	function apps( rows, sinkNames = {} ) {
+		var out = [];
+		if ( !isArray( arguments.rows ) ) return out;
+		for ( var r in arguments.rows ) {
+			if ( !isStruct( r ) ) continue;
+			var props = structKeyExists( r, "properties" ) && isStruct( r.properties ) ? r.properties : {};
+			var sink = structKeyExists( r, "sink" ) ? toString( r.sink ) : "";
+			out.append( {
+					id: structKeyExists( r, "index" ) ? int( r.index ) : 0,
+					name: len( variables.audio.str( props, "application.name" ) ) ? variables.audio.str( props, "application.name" ) : variables.audio.str( props, "media.name" ),
+					binary: variables.audio.str( props, "application.process.binary" ),
+					icon: variables.audio.str( props, "application.icon_name" ),
+					volume: variables.audio.percent( structKeyExists( r, "volume" ) ? r.volume : "" ),
+					muted: structKeyExists( r, "mute" ) && r.mute == true,
+					sink: structKeyExists( arguments.sinkNames, sink ) ? arguments.sinkNames[ sink ] : sink
+				} );
+		}
+		return out;
+	}
+
+	/**
+	 * Reads everything the Volume panel shows.
+	 *
+	 * @return A struct { ok, sinks, sources, apps }; ok is false when no sound server answered.
+	 */
+	function read() {
+		var info = variables.audio.pactlJson( [ "info" ] );
+		if ( !isStruct( info ) ) return { ok: false, sinks: [], sources: [], apps: [] };
+		var sinkRows = variables.audio.pactlJson( [ "list", "sinks" ] );
+		var names = {};
+		if ( isArray( sinkRows ) ) for ( var s in sinkRows ) if ( isStruct( s ) && structKeyExists( s, "index" ) ) names[ toString( s.index ) ] = variables.audio.str( s, "name" );
+		return {
+			ok: true,
+			sinks: devices( sinkRows, variables.audio.str( info, "default_sink_name" ) ),
+			sources: devices( variables.audio.pactlJson( [ "list", "sources" ] ), variables.audio.str( info, "default_source_name" ), true ),
+			apps: apps( variables.audio.pactlJson( [ "list", "sink-inputs" ] ), names )
+		};
+	}
+
+	/**
+	 * Shows the devices and the playing apps.
+	 *
+	 * @param asJson True for the JSON envelope.
+	 *
+	 * @return The exit code: 0, or 4 when pactl is missing or no sound server answers.
+	 */
+	function devicesCmd( asJson ) {
+		if ( !variables.proc.has( "pactl" ) ) return variables.out.precondition( "pactl is not installed (bxrig install pipewire)", arguments.asJson );
+		var d = read();
+		if ( !d.ok ) return variables.out.precondition( "no sound server answered (is pipewire-pulse running?)", arguments.asJson );
+		var lines = [];
+		for ( var o in d.sinks ) lines.append( "output: " & o.description & "  " & o.volume & "%" & ( o.muted ? " (muted)" : "" ) & ( o.default ? "  [default]" : "" ) );
+		for ( var i in d.sources ) lines.append( "input: " & i.description & "  " & i.volume & "%" & ( i.muted ? " (muted)" : "" ) & ( i.default ? "  [default]" : "" ) );
+		for ( var a in d.apps ) lines.append( "app: " & a.name & "  " & a.volume & "%" & ( a.muted ? " (muted)" : "" ) );
+		var data = duplicate( d );
+		structDelete( data, "ok" );
+		return variables.out.say( "ok", data, arguments.asJson, lines );
+	}
+
+	/**
+	 * Runs one pactl change after the --yes gate.
+	 *
+	 * @param title What the change does.
+	 * @param words The pactl arguments.
+	 * @param data The result data.
+	 * @param yes True to run.
+	 * @param dryRun True to show the plan only.
+	 * @param asJson True for the JSON envelope.
+	 *
+	 * @return The exit code: 0 done, 2 plan, 4 pactl missing, 6 failed.
+	 */
+	function change( title, words, data, yes, dryRun, asJson ) {
+		if ( !variables.proc.has( "pactl" ) ) return variables.out.precondition( "pactl is not installed (bxrig install pipewire)", arguments.asJson );
+		if ( arguments.dryRun || !arguments.yes ) return variables.out.plan( arguments.title, arguments.data, arguments.asJson, arguments.dryRun );
+		var argv = [ "pactl" ];
+		for ( var w in arguments.words ) argv.append( w );
+		var r = variables.proc.exec( argv, 15 );
+		if ( r.exitCode != 0 ) return variables.out.failed( arguments.title & ": " & variables.proc.why( r ), arguments.asJson );
+		return variables.out.say( "ok", arguments.data, arguments.asJson, [ "Done: " & arguments.title ] );
+	}
+
+	/**
+	 * Picks the default output or input.
+	 *
+	 * @param kind "sink" (output) or "source" (input).
+	 * @param name The device name from `audio devices`.
+	 * @param yes True to apply.
+	 * @param dryRun True to plan only.
+	 * @param asJson True for the JSON envelope.
+	 *
+	 * @return The exit code: 4 when no such device exists.
+	 */
+	function setDefault( kind, name, yes, dryRun, asJson ) {
+		if ( !variables.proc.has( "pactl" ) ) return variables.out.precondition( "pactl is not installed (bxrig install pipewire)", arguments.asJson );
+		var d = read();
+		var known = false;
+		for ( var x in arguments.kind == "sink" ? d.sinks : d.sources ) if ( x.name == arguments.name ) known = true;
+		if ( d.ok && !known ) return variables.out.precondition( "no such " & ( arguments.kind == "sink" ? "output" : "input" ) & ": " & arguments.name, arguments.asJson );
+		return change( "use " & arguments.name & " as the default " & ( arguments.kind == "sink" ? "output" : "input" ), [ "set-default-" & arguments.kind, arguments.name ], { kind: arguments.kind, name: arguments.name }, arguments.yes, arguments.dryRun, arguments.asJson );
+	}
+
+	/**
+	 * Sets the volume of the default output or input, or of one app.
+	 *
+	 * @param target "sink", "source" or "app".
+	 * @param id The app id for "app" ("" otherwise).
+	 * @param percent The new volume, 0 to 150.
+	 * @param yes True to apply.
+	 * @param dryRun True to plan only.
+	 * @param asJson True for the JSON envelope.
+	 *
+	 * @return The exit code: 2 when the percent is not a number from 0 to 150.
+	 */
+	function setVolume( target, id, percent, yes, dryRun, asJson ) {
+		if ( !isNumeric( arguments.percent ) || arguments.percent < 0 || arguments.percent > 150 ) return variables.out.usage( "the volume is a number from 0 to 150", arguments.asJson );
+		var p = int( arguments.percent ) & "%";
+		var words = arguments.target == "app" ? [ "set-sink-input-volume", arguments.id, p ] : [ "set-" & arguments.target & "-volume", "@DEFAULT_" & ( arguments.target == "sink" ? "SINK" : "SOURCE" ) & "@", p ];
+		return change( "volume " & p, words, { target: arguments.target, id: arguments.id, volume: int( arguments.percent ) }, arguments.yes, arguments.dryRun, arguments.asJson );
+	}
+
+	/**
+	 * Mutes, unmutes or toggles the default output or input, or one app.
+	 *
+	 * @param target "sink", "source" or "app".
+	 * @param id The app id for "app" ("" otherwise).
+	 * @param state "on" (muted), "off" (unmuted) or "toggle".
+	 * @param yes True to apply.
+	 * @param dryRun True to plan only.
+	 * @param asJson True for the JSON envelope.
+	 *
+	 * @return The exit code: 2 when the state is not on, off or toggle.
+	 */
+	function setMute( target, id, state, yes, dryRun, asJson ) {
+		if ( !listFindNoCase( "on,off,toggle", arguments.state ) ) return variables.out.usage( "mute takes on, off or toggle", arguments.asJson );
+		var v = arguments.state == "on" ? "1" : ( arguments.state == "off" ? "0" : "toggle" );
+		var words = arguments.target == "app" ? [ "set-sink-input-mute", arguments.id, v ] : [ "set-" & arguments.target & "-mute", "@DEFAULT_" & ( arguments.target == "sink" ? "SINK" : "SOURCE" ) & "@", v ];
+		return change( "mute " & arguments.state, words, { target: arguments.target, id: arguments.id, mute: arguments.state }, arguments.yes, arguments.dryRun, arguments.asJson );
+	}
+
+	/**
+	 * Moves an app's sound to another output.
+	 *
+	 * @param id The app id from `audio apps`.
+	 * @param sink The output name.
+	 * @param yes True to apply.
+	 * @param dryRun True to plan only.
+	 * @param asJson True for the JSON envelope.
+	 *
+	 * @return The exit code.
+	 */
+	function route( id, sink, yes, dryRun, asJson ) {
+		return change( "send app " & arguments.id & " to " & arguments.sink, [ "move-sink-input", arguments.id, arguments.sink ], { id: arguments.id, sink: arguments.sink }, arguments.yes, arguments.dryRun, arguments.asJson );
+	}
+
+	/**
+	 * Runs one of the mixer commands.
+	 *
+	 * @param words The words after `audio`: devices, apps, default sink|source NAME, volume [sink|source] N, mute [sink|source] [on|off|toggle], app ID volume N|mute [S]|route SINK.
+	 * @param yes True to apply changes.
+	 * @param dryRun True to plan only.
+	 * @param asJson True for the JSON envelope.
+	 *
+	 * @return The exit code, or -1 when the words are not a mixer command (the caller then tries the others).
+	 */
+	function run( words, yes, dryRun, asJson ) {
+		var w = arguments.words;
+		var verb = w.len() ? w[ 1 ] : "";
+		if ( ( verb == "devices" || verb == "apps" ) && w.len() == 1 ) return devicesCmd( arguments.asJson );
+		if ( verb == "default" && w.len() == 3 && listFind( "sink,source", w[ 2 ] ) ) return setDefault( w[ 2 ], w[ 3 ], arguments.yes, arguments.dryRun, arguments.asJson );
+		if ( verb == "volume" && w.len() == 2 ) return setVolume( "sink", "", w[ 2 ], arguments.yes, arguments.dryRun, arguments.asJson );
+		if ( verb == "volume" && w.len() == 3 && listFind( "sink,source", w[ 2 ] ) ) return setVolume( w[ 2 ], "", w[ 3 ], arguments.yes, arguments.dryRun, arguments.asJson );
+		if ( verb == "mute" && w.len() <= 2 && !( w.len() == 2 && listFind( "sink,source", w[ 2 ] ) ) ) return setMute( "sink", "", w.len() == 2 ? w[ 2 ] : "toggle", arguments.yes, arguments.dryRun, arguments.asJson );
+		if ( verb == "mute" && w.len() <= 3 && w.len() >= 2 && listFind( "sink,source", w[ 2 ] ) ) return setMute( w[ 2 ], "", w.len() == 3 ? w[ 3 ] : "toggle", arguments.yes, arguments.dryRun, arguments.asJson );
+		if ( verb == "app" && w.len() >= 3 && isNumeric( w[ 2 ] ) ) {
+			if ( w[ 3 ] == "volume" && w.len() == 4 ) return setVolume( "app", w[ 2 ], w[ 4 ], arguments.yes, arguments.dryRun, arguments.asJson );
+			if ( w[ 3 ] == "mute" && w.len() <= 4 ) return setMute( "app", w[ 2 ], w.len() == 4 ? w[ 4 ] : "toggle", arguments.yes, arguments.dryRun, arguments.asJson );
+			if ( w[ 3 ] == "route" && w.len() == 4 ) return route( w[ 2 ], w[ 4 ], arguments.yes, arguments.dryRun, arguments.asJson );
+		}
+		return -1;
+	}
+}

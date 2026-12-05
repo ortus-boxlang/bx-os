@@ -1,0 +1,241 @@
+// `bxrig audio eq ...` and `bxrig audio advanced ...`: the ten band equalizer and the sound quality settings of the Volume panel.
+// The settings live in ~/.config/bxrig/audio.json; turning a setting on writes a PipeWire drop-in under ~/.config/pipewire/pipewire.conf.d and (with
+// --yes) restarts the sound server so it takes effect. Every command takes --json. Changes need --yes.
+// Data of eq: { on, preset, bands: [10 dB values], preamp, freqs: [10 Hz values], presets: [names] }
+// Data of advanced: { boost, balance, rate, latency, echo }
+// Exit: 0 ok, 2 bad usage or a plan without --yes, 4 precondition, 6 a write or the restart failed.
+/**
+ * The equalizer and the quality settings behind the Volume panel's Equalizer and Advanced tabs.
+ * Works with `bxrig audio` (devices and the mixer) and the PipeWire config folder.
+ */
+class AudioEq {
+	/**
+	 * Sets up the helper.
+	 *
+	 * @param cli The command helper.
+	 * @param runner Optional fake process runner for tests.
+	 * @param env Optional Env for tests (where the files live).
+	 *
+	 * @return This object.
+	 */
+	function init( cli, runner = "", env = "" ) {
+		variables.cli = arguments.cli;
+		variables.out = new bxrig.util.Out( variables.cli, "audio" );
+		variables.proc = new bxrig.util.Proc( arguments.runner );
+		variables.env = isSimpleValue( arguments.env ) ? new bxrig.util.Env() : arguments.env;
+		variables.store = new bxrig.util.JsonStore();
+		variables.freqs = [ 31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000 ];
+		variables.presets = {
+			flat: [ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 ],
+			bass: [ 6, 5, 4, 2, 0, 0, 0, 0, 0, 0 ],
+			vocal: [ -2, -1, 0, 2, 4, 4, 3, 1, 0, -1 ],
+			treble: [ 0, 0, 0, 0, 0, 1, 3, 5, 6, 6 ],
+			movie: [ 4, 3, 1, 0, 1, 2, 2, 3, 3, 2 ]
+		};
+		return this;
+	}
+
+	/**
+	 * The file that holds the saved settings.
+	 *
+	 * @return The path of audio.json in the BxRig config folder.
+	 */
+	function stateFile() {
+		return variables.env.config( "audio.json" );
+	}
+
+	/**
+	 * Reads the saved settings with the defaults filled in.
+	 *
+	 * @return A struct { eq: { on, preset, bands, preamp }, advanced: { boost, balance, rate, latency, echo } }.
+	 */
+	function load() {
+		var d = { eq: { on: false, preset: "flat", bands: duplicate( variables.presets.flat ), preamp: 0 }, advanced: { boost: false, balance: 0, rate: 48000, latency: "balanced", echo: false } };
+		var s = variables.store.read( stateFile(), {} );
+		if ( structKeyExists( s, "eq" ) && isStruct( s.eq ) ) for ( var k in s.eq ) d.eq[ k ] = s.eq[ k ];
+		if ( structKeyExists( s, "advanced" ) && isStruct( s.advanced ) ) for ( var a in s.advanced ) d.advanced[ a ] = s.advanced[ a ];
+		return d;
+	}
+
+	/**
+	 * Builds the PipeWire filter-chain drop-in for the equalizer.
+	 *
+	 * @param bands The ten gains in dB.
+	 * @param preamp The preamp in dB.
+	 *
+	 * @return The text of the drop-in: a virtual output "BxRig Equalizer" made of ten peaking filters and a gain stage.
+	 */
+	function eqConf( bands, preamp ) {
+		var nl = chr( 10 );
+		var nodes = "";
+		var links = "";
+		nodes &= "          { type = builtin name = pre label = linear control = { ""Mult"" = " & numberFormat( 10 ^ ( arguments.preamp / 20 ), "0.0000" ) & " ""Add"" = 0.0 } }" & nl;
+		for ( var i = 1; i <= 10; i++ ) {
+			nodes &= "          { type = builtin name = band" & i & " label = bq_peaking control = { ""Freq"" = " & variables.freqs[ i ] & " ""Q"" = 1.0 ""Gain"" = " & numberFormat( arguments.bands[ i ], "0.0" ) & " } }" & nl;
+			links &= "          { output = """ & ( i == 1 ? "pre" : "band" & ( i - 1 ) ) & ":Out"" input = ""band" & i & ":In"" }" & nl;
+		}
+		return "# Written by bxrig (audio eq). Edit with: bxrig audio eq ..." & nl &
+		"context.modules = [" & nl &
+		"  { name = libpipewire-module-filter-chain" & nl &
+		"    args = {" & nl &
+		"      node.description = ""BxRig Equalizer""" & nl &
+		"      media.name = ""BxRig Equalizer""" & nl &
+		"      filter.graph = {" & nl &
+		"        nodes = [" & nl & nodes & "        ]" & nl &
+		"        links = [" & nl & links & "        ]" & nl &
+		"        inputs = [ ""pre:In"" ]" & nl &
+		"        outputs = [ ""band10:Out"" ]" & nl &
+		"      }" & nl &
+		"      audio.channels = 1" & nl &
+		"      audio.position = [ MONO ]" & nl &
+		"      capture.props = { node.name = ""effect_input.bxrig_eq"" media.class = Audio/Sink }" & nl &
+		"      playback.props = { node.name = ""effect_output.bxrig_eq"" node.passive = true }" & nl &
+		"    }" & nl &
+		"  }" & nl &
+		"]" & nl;
+	}
+
+	/**
+	 * Builds the PipeWire drop-in for the sample rate and the buffer size.
+	 *
+	 * @param rate The sample rate in Hz (44100, 48000 or 96000).
+	 * @param latency "low", "balanced" or "smooth" (buffer of 256, 1024 or 2048 samples).
+	 *
+	 * @return The text of the drop-in.
+	 */
+	function qualityConf( rate, latency ) {
+		var q = arguments.latency == "low" ? 256 : ( arguments.latency == "smooth" ? 2048 : 1024 );
+		var nl = chr( 10 );
+		return "# Written by bxrig (audio advanced)." & nl & "context.properties = {" & nl & "  default.clock.rate = " & arguments.rate & nl & "  default.clock.quantum = " & q & nl & "  default.clock.min-quantum = " & ( q > 256 ? 256 : 32 ) & nl & "}" & nl;
+	}
+
+	/**
+	 * The PipeWire drop-in that turns echo cancellation on.
+	 *
+	 * @return The text of the drop-in.
+	 */
+	function echoConf() {
+		return "# Written by bxrig (audio advanced)." & chr( 10 ) & "context.modules = [" & chr( 10 ) & "  { name = libpipewire-module-echo-cancel args = { } }" & chr( 10 ) & "]" & chr( 10 );
+	}
+
+	/**
+	 * Saves the settings, writes or removes the drop-ins, and restarts the sound server.
+	 *
+	 * @param s The settings struct from `load`.
+	 * @param title What changed, for the result line.
+	 * @param data The data of the result.
+	 * @param yes True to apply; without it only the plan shows.
+	 * @param dryRun True to plan only.
+	 * @param asJson True for the JSON envelope.
+	 *
+	 * @return The exit code: 0 done, 2 plan, 6 failed.
+	 */
+	function apply( s, title, data, yes, dryRun, asJson ) {
+		if ( arguments.dryRun || !arguments.yes ) return variables.out.plan( arguments.title, arguments.data, arguments.asJson, arguments.dryRun );
+		var dir = variables.env.xdgConfig( "pipewire/pipewire.conf.d" );
+		var cs = new bxrig.ConfigService();
+		cs.quiet( true );
+		var code = variables.store.write( "bxrig-audio", stateFile(), arguments.s );
+		var files = { "bxrig-eq.conf": arguments.s.eq.on ? eqConf( arguments.s.eq.bands, arguments.s.eq.preamp ) : "", "bxrig-echo.conf": arguments.s.advanced.echo ? echoConf() : "", "bxrig-quality.conf": qualityConf( arguments.s.advanced.rate, arguments.s.advanced.latency ) };
+		for ( var f in files ) {
+			if ( len( files[ f ] ) ) code = max( code, cs.writeText( "bxrig-audio-" & f, dir & "/" & f, files[ f ], "644" ) );
+			else if ( fileExists( dir & "/" & f ) ) fileDelete( dir & "/" & f );
+		}
+		if ( code != 0 ) return variables.out.failed( "could not write the audio settings", arguments.asJson );
+		if ( variables.proc.has( "systemctl" ) ) variables.proc.exec( [ "systemctl", "--user", "restart", "pipewire", "pipewire-pulse", "wireplumber" ], 30 );
+		return variables.out.say( "ok", arguments.data, arguments.asJson, [ "Done: " & arguments.title ] );
+	}
+
+	/**
+	 * Shows the equalizer.
+	 *
+	 * @param asJson True for the JSON envelope.
+	 *
+	 * @return The exit code: 0.
+	 */
+	function eqStatus( asJson ) {
+		var e = load().eq;
+		var d = { on: e.on, preset: e.preset, bands: e.bands, preamp: e.preamp, freqs: variables.freqs, presets: structKeyArray( variables.presets ) };
+		return variables.out.say( "ok", d, arguments.asJson, [ "equalizer: " & ( e.on ? "on" : "off" ) & ", preset " & e.preset & ", preamp " & e.preamp & " dB", "bands: " & e.bands.toList( " " ) ] );
+	}
+
+	/**
+	 * Changes the equalizer: on, off, preset NAME, band N DB, preamp DB.
+	 *
+	 * @param words The words after `eq`.
+	 * @param options The parsed options (`value` carries a negative number).
+	 * @param yes True to apply.
+	 * @param dryRun True to plan only.
+	 * @param asJson True for the JSON envelope.
+	 *
+	 * @return The exit code: 2 when the words are not an eq command.
+	 */
+	function eqChange( words, options, yes, dryRun, asJson ) {
+		var w = arguments.words;
+		// a negative number is written --value=-4 (a bare -4 reads as an option)
+		if ( structKeyExists( arguments.options, "value" ) ) w.append( arguments.options.value );
+		var s = load();
+		var verb = w.len() ? w[ 1 ] : "";
+		if ( ( verb == "on" || verb == "off" ) && w.len() == 1 ) s.eq.on = verb == "on";
+		else if ( verb == "preset" && w.len() == 2 && structKeyExists( variables.presets, w[ 2 ] ) ) { s.eq.preset = w[ 2 ]; s.eq.bands = duplicate( variables.presets[ w[ 2 ] ] ); s.eq.on = true; }
+		else if ( verb == "band" && w.len() == 3 && isNumeric( w[ 2 ] ) && w[ 2 ] >= 1 && w[ 2 ] <= 10 && isNumeric( w[ 3 ] ) && abs( w[ 3 ] ) <= 12 ) { s.eq.bands[ int( w[ 2 ] ) ] = w[ 3 ] + 0; s.eq.preset = "custom"; s.eq.on = true; }
+		else if ( verb == "preamp" && w.len() == 2 && isNumeric( w[ 2 ] ) && abs( w[ 2 ] ) <= 12 ) s.eq.preamp = w[ 2 ] + 0;
+		else return variables.out.usage( "usage: audio eq [status]|on|off|preset flat|bass|vocal|treble|movie|band 1-10 DB|preamp DB (-12 to 12; a negative DB as --value=-4) [--yes] [--json]", arguments.asJson );
+		return apply( s, "equalizer " & arguments.words.toList( " " ), { on: s.eq.on, preset: s.eq.preset, bands: s.eq.bands, preamp: s.eq.preamp }, arguments.yes, arguments.dryRun, arguments.asJson );
+	}
+
+	/**
+	 * Shows or changes the quality settings.
+	 *
+	 * @param words The words after `advanced`: get, or set KEY VALUE (boost on|off, balance -50..50, rate 44100|48000|96000, latency low|balanced|smooth, echo on|off).
+	 * @param options The parsed options (`value` carries a negative number).
+	 * @param yes True to apply.
+	 * @param dryRun True to plan only.
+	 * @param asJson True for the JSON envelope.
+	 *
+	 * @return The exit code.
+	 */
+	function advanced( words, options, yes, dryRun, asJson ) {
+		var w = arguments.words;
+		if ( structKeyExists( arguments.options, "value" ) ) w.append( arguments.options.value );
+		var s = load();
+		if ( !w.len() || ( w[ 1 ] == "get" && w.len() == 1 ) ) return variables.out.say( "ok", s.advanced, arguments.asJson, [ "boost " & ( s.advanced.boost ? "on" : "off" ) & ", balance " & s.advanced.balance & ", rate " & s.advanced.rate & ", latency " & s.advanced.latency & ", echo cancellation " & ( s.advanced.echo ? "on" : "off" ) ] );
+		var bad = variables.out.usage( "usage: audio advanced get|set boost|echo on|off|balance N (-50 to 50; --value=-20)|rate HZ|latency low|balanced|smooth [--yes] [--json]", arguments.asJson );
+		if ( w[ 1 ] != "set" || w.len() != 3 ) return bad;
+		var key = w[ 2 ];
+		var val = w[ 3 ];
+		if ( ( key == "boost" || key == "echo" ) && listFind( "on,off", val ) ) s.advanced[ key ] = val == "on";
+		else if ( key == "balance" && isNumeric( val ) && abs( val ) <= 50 ) s.advanced.balance = int( val );
+		else if ( key == "rate" && listFind( "44100,48000,96000", val ) ) s.advanced.rate = int( val );
+		else if ( key == "latency" && listFind( "low,balanced,smooth", val ) ) s.advanced.latency = val;
+		else return bad;
+		if ( key == "balance" && arguments.yes && !arguments.dryRun && variables.proc.has( "pactl" ) ) {
+			// balance leans the left and right channels of the default output around the current level
+			var left = 100 - max( 0, s.advanced.balance ) * 2;
+			var right = 100 + min( 0, s.advanced.balance ) * 2;
+			variables.proc.exec( [ "pactl", "set-sink-volume", "@DEFAULT_SINK@", left & "%", right & "%" ], 15 );
+		}
+		return apply( s, "audio " & key & " " & val, duplicate( s.advanced ), arguments.yes, arguments.dryRun, arguments.asJson );
+	}
+
+	/**
+	 * Runs `audio eq ...` or `audio advanced ...`.
+	 *
+	 * @param words The words after `audio`.
+	 * @param options The parsed options.
+	 * @param yes True to apply changes.
+	 * @param dryRun True to plan only.
+	 * @param asJson True for the JSON envelope.
+	 *
+	 * @return The exit code, or -1 when the words are not an eq or advanced command.
+	 */
+	function run( words, options, yes, dryRun, asJson ) {
+		var w = arguments.words;
+		if ( !w.len() ) return -1;
+		var rest = [];
+		for ( var i = 2; i <= w.len(); i++ ) rest.append( w[ i ] );
+		if ( w[ 1 ] == "eq" ) return !rest.len() || rest[ 1 ] == "status" ? eqStatus( arguments.asJson ) : eqChange( rest, arguments.options, arguments.yes, arguments.dryRun, arguments.asJson );
+		if ( w[ 1 ] == "advanced" ) return advanced( rest, arguments.options, arguments.yes, arguments.dryRun, arguments.asJson );
+		return -1;
+	}
+}

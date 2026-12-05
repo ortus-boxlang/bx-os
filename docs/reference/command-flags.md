@@ -316,4 +316,5 @@ Type `value` is written `--flag=VALUE`, `bool` is written bare, and `any` was fo
 | `downloads` | `--dir` | value |  | Folder to watch (default: your Downloads folder) |
 | `input` | `--for` | value |  | Devices to plan helpers for: detect, apple, logitech, both, none |
 | `input` | `--scroll-speed` | value | `0..63` | Set Magic Mouse and Trackpad scroll speed, 0 to 63 (default 32) |
+| `audio` | `--value` | value |  | A number, for a negative one (a bare -4 reads as an option) |
 | `wifi` | `--out` | value | `wifi.png` | Write the Wi-Fi QR code to this PNG file instead of the terminal |
