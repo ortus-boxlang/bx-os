@@ -799,13 +799,15 @@ Themes, fonts, bar, dock, windows, monitors and power.
 Themes: 15 bundled (10 community themes, 5 BxRig), set one, light or dark, install from git.
 
 ```text
-bxrig theme list | show NAME | set NAME [--mode=theme|dark|light|auto] [--keep-wallpaper] | random | next | wallpaper next|random | wallpapers | mode theme|dark|light|auto | install GIT_URL [--name=N] [--force] | import PATH [--name=N] [--force] | remove NAME | vscode [--yes] [--dry-run] | status [--dry-run] [--json]
+bxrig theme list | show NAME | set NAME [--mode=theme|dark|light|auto] [--keep-wallpaper] [--keep-look] | look NAME | random | next | wallpaper next|random | wallpapers | mode theme|dark|light|auto | install GIT_URL [--name=N] [--force] | import PATH [--name=N] [--force] | remove NAME | vscode [--yes] [--dry-run] | status [--dry-run] [--json]
 ```
 
 ```bash
 bxrig theme list
 bxrig theme set tokyo-night --mode=dark
 bxrig theme install https://github.com/user/theme --name=mine
+bxrig theme look nord
+bxrig theme set nord --keep-look
 bxrig theme mode auto
 bxrig theme vscode --yes
 ```

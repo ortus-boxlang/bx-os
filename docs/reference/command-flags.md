@@ -98,6 +98,7 @@ Type `value` is written `--flag=VALUE`, `bool` is written bare, and `any` was fo
 | `launcher` | `--dry-run` | bool |  | Show what would change without changing anything |
 | `launcher` | `--limit` | value |  | The most rows search returns (default 20) |
 | `theme` | `--keep-wallpaper` | bool |  | Apply the theme but leave the current wallpaper as it is |
+| `theme` | `--keep-look` | bool |  | Leave the bar, dock and island settings as they are |
 | `theme` | `--mode` | value | `dark` | Light or dark choice for this set: theme, dark, light or auto |
 | `theme` | `--name` | value | `mine` | Name to save an installed or imported theme under |
 | `screensaver` | `--effect` | value |  | Run this one effect instead of letting the effects take turns |
