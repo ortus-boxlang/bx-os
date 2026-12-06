@@ -58,6 +58,20 @@ flowchart LR
   E["Dense"] --> F["Standard plus Noctalia's weather in the middle"]
 ```
 
+## A see-through bar and legible icons
+
+The bar is fully transparent by default (`bxrig appearance bar style clear`): bare icons, no border, no shadow. A dark theme over a light wallpaper (or the reverse) would hide them, so BxRig keeps a rule:
+
+```bash
+bxrig appearance bar legibility auto      # default: soft pills behind the icons only when the wallpaper clashes with the theme
+bxrig appearance bar legibility always    # pills on
+bxrig appearance bar legibility off       # a pure see-through bar
+```
+
+`auto` measures the top strip of the wallpaper (ImageMagick, else ffmpeg) and the theme mode, then turns Noctalia's widget capsules on or off. It re-checks after a theme or wallpaper change, on `appearance apply`, and about once a minute while the bar runs. While the pills are on, the widget spacing is tightened so the icons fit, and your value comes back when they go off. A solid or glass bar needs none of this.
+
+Right click on empty bar space opens the Appearance panel (Bar, Island, Dock, Themes). Panels never follow the bar's transparency: they always draw a solid surface so you can read them over any wallpaper.
+
 ## Change the dock, windows and layout
 
 ```bash
