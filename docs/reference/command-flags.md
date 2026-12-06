@@ -324,6 +324,7 @@ Type `value` is written `--flag=VALUE`, `bool` is written bare, and `any` was fo
 | `network` | `--rescan` | bool |  | Ask the radio for a fresh scan first (takes a few seconds) |
 | `network` | `--ssid` | value |  | The hotspot name |
 | `downloads` | `--dir` | value |  | Folder to watch (default: your Downloads folder) |
+| `cache` | `--refresh` | bool |  | Build the cache again even when it is fresh |
 | `input` | `--for` | value |  | Devices to plan helpers for: detect, apple, logitech, both, none |
 | `input` | `--scroll-speed` | value | `0..63` | Set Magic Mouse and Trackpad scroll speed, 0 to 63 (default 32) |
 | `audio` | `--value` | value |  | A number, for a negative one (a bare -4 reads as an option) |

@@ -57,7 +57,7 @@ Settings that only touch your own config (a theme, the bar, the font) act at onc
 
 **Develop**: [`boxlang`](#bxrig-boxlang), [`editor`](#bxrig-editor), [`db`](#bxrig-db), [`containers`](#bxrig-containers), [`vm`](#bxrig-vm), [`android`](#bxrig-android), [`boxy`](#bxrig-boxy), [`ai`](#bxrig-ai), [`mcp`](#bxrig-mcp), [`skills`](#bxrig-skills)
 
-**Everyday tools**: [`screenshot`](#bxrig-screenshot), [`qr`](#bxrig-qr), [`share`](#bxrig-share), [`record`](#bxrig-record), [`media`](#bxrig-media), [`browser`](#bxrig-browser), [`files`](#bxrig-files), [`webcam`](#bxrig-webcam), [`clipboard`](#bxrig-clipboard), [`emoji`](#bxrig-emoji), [`forcequit`](#bxrig-forcequit), [`window`](#bxrig-window), [`overview`](#bxrig-overview), [`quicklook`](#bxrig-quicklook), [`dictation`](#bxrig-dictation), [`announce`](#bxrig-announce), [`events`](#bxrig-events), [`timer`](#bxrig-timer), [`admin`](#bxrig-admin), [`network`](#bxrig-network), [`airplane`](#bxrig-airplane), [`usb`](#bxrig-usb), [`downloads`](#bxrig-downloads), [`strata`](#bxrig-strata), [`gpu`](#bxrig-gpu), [`input`](#bxrig-input), [`audio`](#bxrig-audio), [`bluetooth`](#bxrig-bluetooth), [`wifi`](#bxrig-wifi), [`airplay`](#bxrig-airplay)
+**Everyday tools**: [`screenshot`](#bxrig-screenshot), [`qr`](#bxrig-qr), [`share`](#bxrig-share), [`record`](#bxrig-record), [`media`](#bxrig-media), [`browser`](#bxrig-browser), [`files`](#bxrig-files), [`webcam`](#bxrig-webcam), [`clipboard`](#bxrig-clipboard), [`emoji`](#bxrig-emoji), [`forcequit`](#bxrig-forcequit), [`window`](#bxrig-window), [`overview`](#bxrig-overview), [`quicklook`](#bxrig-quicklook), [`dictation`](#bxrig-dictation), [`announce`](#bxrig-announce), [`events`](#bxrig-events), [`timer`](#bxrig-timer), [`admin`](#bxrig-admin), [`network`](#bxrig-network), [`airplane`](#bxrig-airplane), [`usb`](#bxrig-usb), [`downloads`](#bxrig-downloads), [`cache`](#bxrig-cache), [`strata`](#bxrig-strata), [`gpu`](#bxrig-gpu), [`input`](#bxrig-input), [`audio`](#bxrig-audio), [`bluetooth`](#bxrig-bluetooth), [`wifi`](#bxrig-wifi), [`airplay`](#bxrig-airplay)
 
 ## Start here
 
@@ -2353,6 +2353,28 @@ bxrig downloads status --json
 ```
 
 > Looks at file names, sizes and times only: .part, .crdownload, .download, .aria2 and .tmp files are downloads in progress.
+
+### `bxrig cache` {#bxrig-cache}
+
+The cache of slow lists (apps, menu, settings, themes, layouts) that panels ask for again and again.
+
+```text
+bxrig cache [status] [--json]
+bxrig cache get NAME [--refresh] [--json]
+bxrig cache warm [NAME...] [--json]
+bxrig cache clear [NAME...] [--json]
+bxrig cache invalidate NAME [--json]
+bxrig cache verify [--json]
+```
+
+```bash
+bxrig cache status
+bxrig cache get apps
+bxrig cache warm
+bxrig events hook add file.created "bxrig cache invalidate apps" --yes
+```
+
+> A cache keeps what a BxRig command printed, with a fingerprint of the files it comes from, so installing an app, changing a setting or adding a theme makes the next read rebuild it. The agenda and the weather expire after 5 and 15 minutes instead. Wallpapers and downloaded images are not part of it and clear never touches them. Files are in ~/.cache/bxrig/store.
 
 ### `bxrig strata` {#bxrig-strata}
 
