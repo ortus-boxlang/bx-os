@@ -9,6 +9,7 @@
 --   kit.once(ms)                     a guard function: true the first time, then false until ms have passed (Enter reaches a panel twice)
 --   kit.clamp(index, delta, count)   a selection moved by delta and kept inside 1..count (stays 1 when count is 0)
 --   kit.searchRow(opts)              { glyph, key, value, placeholder, count, fontSize, glyphSize, paddingH, paddingV, radius, fill, focus (default true), onChange, onSubmit } -> the search row
+--   kit.dropdown(opts)               { key, label, value, options = {{id, text}}, open, onToggle(open), onSelect(id) } -> a choice that opens a pick list under it (the caller keeps `open`)
 --   kit.tabRow(opts)                 { tabs = {id | {id, label, glyph}}, current, onSelect(id), keyPrefix, gap, paddingH, paddingV } -> a centered capsule of tab pills
 --   kit.footer(opts)                 { hint, hintColor, hintSize, leading = {nodes}, buttons = {nodes} } -> the bar at the bottom of a panel
 --   kit.grid(opts)                   { items = {nodes}, columns, gap, justify } -> a list of rows to put in a scroll
@@ -236,6 +237,42 @@ function M.pill(key, glyph, text, onClick, style)
 		table.insert(kids, ui.label({ text = text, fontSize = 12, fontWeight = style == "primary" and "bold" or "normal", color = color }))
 	end
 	return ui.row({ key = key, gap = 6, align = "center", justify = "center", paddingH = 14, paddingV = 8, radius = 18, fill = fill, onClick = onClick }, kids)
+end
+
+-- A dropdown: a row showing the current choice that opens a list of choices under it. The caller keeps whether it is open (a store key) and
+-- redraws on onToggle, so the kit holds no state. opts { key, label, value, options = { { id, text } }, open, onToggle(open), onSelect(id) }.
+function M.dropdown(opts)
+	local current = tostring(opts.value)
+	local shown = current
+	for _, o in ipairs(opts.options or {}) do
+		if tostring(o[1]) == current then
+			shown = o[2]
+		end
+	end
+	local head = ui.row({ key = opts.key, gap = 8, align = "center", paddingH = 14, paddingV = 9, radius = 14, fill = "on_surface/0.10", onClick = function() opts.onToggle(not opts.open) end }, {
+		ui.label({ text = shown, fontSize = 13, flexGrow = 1, maxLines = 1 }),
+		ui.glyph({ name = opts.open and "chevron-up" or "chevron-down", size = 16, color = "on_surface_variant" }),
+	})
+	local kids = {}
+	if opts.label and opts.label ~= "" then
+		table.insert(kids, ui.label({ text = opts.label, fontSize = 11, fontWeight = "bold", color = "on_surface_variant" }))
+	end
+	table.insert(kids, head)
+	if opts.open then
+		local rows = {}
+		for _, o in ipairs(opts.options or {}) do
+			local on = tostring(o[1]) == current
+			table.insert(rows, ui.row({ key = opts.key .. "-" .. tostring(o[1]), gap = 8, align = "center", paddingH = 14, paddingV = 8, radius = 10, fill = on and "primary/0.14" or "on_surface/0.04", onClick = function()
+				opts.onToggle(false)
+				opts.onSelect(o[1])
+			end }, {
+				ui.label({ text = o[2], fontSize = 12, fontWeight = on and "bold" or "normal", flexGrow = 1, maxLines = 1 }),
+				on and ui.glyph({ name = "check", size = 14, color = "primary" }) or ui.spacer({}),
+			}))
+		end
+		table.insert(kids, ui.column({ gap = 3 }, rows))
+	end
+	return ui.column({ gap = 5 }, kids)
 end
 
 -- A small rounded label: a band ("5 GHz"), a state ("Saved"), a VPN name. tone: "primary" | "warning" | "error" | nil (neutral).

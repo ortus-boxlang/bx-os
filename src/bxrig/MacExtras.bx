@@ -303,11 +303,71 @@ class MacExtras {
 
 	function unitFile() { return variables.config.cfgHome() & "/systemd/user/bxrig-wlsunset.service"; }
 
+	/**
+	 * The night light settings the user chose: when it runs and how warm.
+	 *
+	 * @return A struct { schedule, from, to, temperature }: schedule is sun (sunset to sunrise), custom (from to, as HH:MM) or always; temperature is in kelvin.
+	 */
+	function nightSettings() {
+		var d = new bxrig.util.JsonStore().read( variables.config.cfgHome() & "/bxrig/nightshift.json", {} );
+		return { schedule: d.schedule ?: "sun", from: d.from ?: "20:00", to: d.to ?: "07:00", temperature: int( val( d.temperature ?: 3500 ) ) };
+	}
+
+	/**
+	 * The wlsunset command line for the saved night light settings.
+	 *
+	 * @param ll The coordinates [ latitude, longitude ], used for the sunset to sunrise schedule.
+	 *
+	 * @return The command line text (without ExecStart=).
+	 */
+	function nightExec( ll ) {
+		var st = nightSettings();
+		if ( st.schedule == "custom" ) return "wlsunset -s " & st.from & " -S " & st.to & " -t " & st.temperature & " -T 6500";
+		if ( st.schedule == "always" ) return "wlsunset -l " & arguments.ll[ 1 ] & " -L " & arguments.ll[ 2 ] & " -t " & st.temperature & " -T " & st.temperature;
+		return "wlsunset -l " & arguments.ll[ 1 ] & " -L " & arguments.ll[ 2 ] & " -t " & st.temperature & " -T 6500";
+	}
+
+	/**
+	 * `nightshift schedule sun|always|HH:MM-HH:MM` and `nightshift temp KELVIN`: saves the choice and, when the night light is on, applies it at once.
+	 *
+	 * @param what schedule or temp.
+	 * @param value sun, always or HH:MM-HH:MM for a schedule; 2500 to 6500 for temp.
+	 * @param asJson Whether to answer as JSON.
+	 *
+	 * @return The exit code (2 for a value that does not parse).
+	 */
+	function nightshiftSet( what, value, asJson ) {
+		var cmd = "nightshift";
+		var st = nightSettings();
+		if ( arguments.what == "temp" ) {
+			if ( !isNumeric( arguments.value ) || int( arguments.value ) < 2500 || int( arguments.value ) > 6500 ) return variables.cli.say( cmd, "usage", { error: "temperature must be 2500 to 6500" }, arguments.asJson, [ "error: temp takes a number from 2500 to 6500 (kelvin)" ] );
+			st.temperature = int( arguments.value );
+		} else if ( arguments.value == "sun" || arguments.value == "always" ) {
+			st.schedule = arguments.value;
+		} else if ( reFind( "^[0-2][0-9]:[0-5][0-9]-[0-2][0-9]:[0-5][0-9]$", arguments.value ) ) {
+			st.schedule = "custom";
+			st.from = left( arguments.value, 5 );
+			st.to = right( arguments.value, 5 );
+		} else {
+			return variables.cli.say( cmd, "usage", { error: "schedule is sun, always or HH:MM-HH:MM" }, arguments.asJson, [ "error: schedule takes sun, always or HH:MM-HH:MM, for example 20:00-07:00" ] );
+		}
+		new bxrig.util.JsonStore().write( "nightshift", variables.config.cfgHome() & "/bxrig/nightshift.json", st );
+		var wasOn = variables.systemd.isActive( "bxrig-wlsunset.service", true );
+		if ( wasOn ) {
+			// the unit is ours until the user edits it; rewrite it from the new settings and restart the service
+			var unit = unitFile();
+			if ( fileExists( unit ) ) fileDelete( unit );
+			return nightshift( "on", "", arguments.asJson );
+		}
+		return variables.cli.say( cmd, "ok", { active: false, schedule: st.schedule, from: st.from, to: st.to, temperature: st.temperature }, arguments.asJson, [ "Saved. It applies the next time the night light is turned on." ] );
+	}
+
 	function nightshift( action, location, asJson ) {
 		var cmd = "nightshift";
 		if ( arguments.action == "status" ) {
 			var s = variables.systemd.state( "bxrig-wlsunset.service", true );
-			return variables.cli.say( cmd, "ok", { active: s == "active" }, arguments.asJson, [ "Night shift: " & s ] );
+			var st = nightSettings();
+			return variables.cli.say( cmd, "ok", { active: s == "active", schedule: st.schedule, from: st.from, to: st.to, temperature: st.temperature }, arguments.asJson, [ "Night shift: " & s, "schedule: " & st.schedule & ( st.schedule == "custom" ? " " & st.from & "-" & st.to : "" ) & ", " & st.temperature & " K" ] );
 		}
 		if ( arguments.action == "off" ) {
 			variables.systemd.disable( "bxrig-wlsunset.service", true );
@@ -324,7 +384,7 @@ class MacExtras {
 			ll = [ parts[ 1 ], parts[ 2 ] ];
 		} else ll = zoneCoords( tz() );
 		if ( ll.len() != 2 ) return variables.cli.say( cmd, "precondition", { error: "no coordinates for your time zone" }, arguments.asJson, [ "error: no coordinates found for your time zone; pass --location=LAT,LON" ] );
-		var entry = { name: "wlsunset-unit", target: unitFile(), mode: "644", content: new bxrig.util.SystemdUnit().render( [ { name: "Unit", lines: [ "Description=BxRig night shift (wlsunset)", "After=graphical-session.target" ] }, { name: "Service", lines: [ "ExecStart=wlsunset -l " & ll[ 1 ] & " -L " & ll[ 2 ] & " -t 3500 -T 6500", "Restart=on-failure" ] }, { name: "Install", lines: [ "WantedBy=graphical-session.target" ] } ] ) };
+		var entry = { name: "wlsunset-unit", target: unitFile(), mode: "644", content: new bxrig.util.SystemdUnit().render( [ { name: "Unit", lines: [ "Description=BxRig night shift (wlsunset)", "After=graphical-session.target" ] }, { name: "Service", lines: [ "ExecStart=" & nightExec( ll ), "Restart=on-failure" ] }, { name: "Install", lines: [ "WantedBy=graphical-session.target" ] } ] ) };
 		var st = variables.config.configState( entry );
 		if ( st != "drifted" && st != "blocked" ) variables.config.configWrite( entry, entry.content, "apply", true, false );
 		variables.systemd.reload( true );

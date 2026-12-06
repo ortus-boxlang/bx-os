@@ -8,6 +8,7 @@
 //   display modes NAME [--json]    the resolutions and refresh rates a screen offers
 //   display arrange NAME right-of|left-of|above|below OTHER    put NAME beside OTHER (the position is worked out from their sizes)
 //   display layout laptop|extend|mirror|external    one click layouts: laptop only, laptop plus monitors, the laptop mirrored, monitors only
+//   display identify [SECONDS]     name each screen on that screen for a moment (default 2 s each): its number, name and size
 //   display revert                 go back to what was saved before the last change (again: forward)
 //   display brightness             the level of the laptop panel (percent), without an argument
 // Where each one lands:
@@ -487,6 +488,38 @@ class Display {
 		return {};
 	}
 
+	/**
+	 * `display identify [SECONDS]`: shows each screen's number, name and size on that screen for a moment.
+	 *
+	 * Hyprland draws its notifications on the focused screen, so the focus moves to each screen in turn and goes back to where it was.
+	 *
+	 * @param rest The words after `identify`: optional seconds per screen (1 to 10, default 2).
+	 * @param dry Whether to only show what would happen.
+	 * @param asJson Whether to answer as JSON.
+	 *
+	 * @return The exit code (4 when Hyprland is not running).
+	 */
+	function identifyCmd( rest, dry, asJson ) {
+		var secs = arguments.rest.len() && isNumeric( arguments.rest[ 1 ] ) ? min( 10, max( 1, int( arguments.rest[ 1 ] ) ) ) : 2;
+		var ms = monitors();
+		if ( !ms.len() ) return variables.out.fail( "precondition", "no screens were read (Display needs Hyprland)", arguments.asJson );
+		var back = "";
+		for ( var m in ms ) if ( m.focused ?: false ) back = m.name;
+		var shown = [];
+		var n = 0;
+		for ( var m in ms ) {
+			if ( m.disabled ?: false ) continue;
+			n++;
+			shown.append( m.name );
+			if ( arguments.dry ) continue;
+			variables.proc.exec( [ "hyprctl", "dispatch", "focusmonitor", m.name ], 10 );
+			variables.proc.exec( [ "hyprctl", "notify", "1", secs * 1000, "rgb(88c0d0)", "Screen " & n & "   " & m.name & "   " & m.width & "x" & m.height ], 10 );
+			variables.proc.exec( [ "sleep", secs ], secs + 5 );
+		}
+		if ( !arguments.dry && len( back ) ) variables.proc.exec( [ "hyprctl", "dispatch", "focusmonitor", back ], 10 );
+		return variables.out.say( "ok", { screens: shown, seconds: secs }, arguments.asJson, [ "named " & shown.len() & " screens for " & secs & " s each" ], arguments.dry );
+	}
+
 	function status( asJson ) { return listCmd( arguments.asJson ); }
 
 	function run( words, dry = false, yes = false, asJson = false ) {
@@ -501,6 +534,7 @@ class Display {
 		if ( verb == "modes" ) return modesCmd( rest, arguments.asJson );
 		if ( verb == "arrange" ) return arrangeCmd( rest, arguments.dry, arguments.asJson );
 		if ( verb == "layout" ) return layoutCmd( rest, arguments.dry, arguments.asJson );
+		if ( verb == "identify" ) return identifyCmd( rest, arguments.dry, arguments.asJson );
 		if ( verb == "revert" ) return revertCmd( arguments.dry, arguments.asJson );
 		if ( verb == "apply" ) return result( "apply", "saved display settings", { desktop: applyAll( readState(), arguments.dry ) }, [], arguments.asJson, arguments.dry );
 		if ( verb == "reset" ) {

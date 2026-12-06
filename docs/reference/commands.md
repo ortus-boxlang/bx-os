@@ -933,6 +933,7 @@ Monitors: scale, rotation, mode, position, mirroring the laptop panel, turning i
 bxrig display list|status [--json]
 bxrig display scale NAME auto|0.5..4
 bxrig display rotate NAME 0|90|180|270
+bxrig display identify [SECONDS]
 bxrig display mode NAME preferred|WxH[@R]
 bxrig display position NAME auto|XxY
 bxrig display vrr NAME on|off
@@ -1184,6 +1185,7 @@ Night light: on, off, toggle, status (sunset to sunrise from your time zone).
 
 ```text
 bxrig nightshift [on|off|toggle|status] [--location=LAT,LON] [--json]
+bxrig nightshift schedule sun|always|HH:MM-HH:MM | temp KELVIN
 ```
 
 ```bash

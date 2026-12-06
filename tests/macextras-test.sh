@@ -48,6 +48,13 @@ run "$binary" nightshift on --location=10,20 >/dev/null; grep -q 'ExecStart=wlsu
 echo '# mine' >> "$tmp/cfg/systemd/user/bxrig-wlsunset.service"; run "$binary" nightshift on --location=1,2 >/dev/null; grep -q '^# mine' "$tmp/cfg/systemd/user/bxrig-wlsunset.service" || fail 'an edited unit is kept'
 run "$binary" nightshift off >/dev/null; grep -q 'disable --now bxrig-wlsunset.service' "$LOG" || fail 'off'
 [[ "$(code "$binary" nightshift on --location=abc)" == 4 ]] || fail 'bad location exits 4'
+# schedule and warmth are saved and written into the unit
+rm -f "$tmp/cfg/systemd/user/bxrig-wlsunset.service"
+run "$binary" nightshift schedule 21:00-06:30 >/dev/null; run "$binary" nightshift temp 3000 >/dev/null
+run "$binary" nightshift status --json | jq -e '.data.schedule == "custom" and .data.from == "21:00" and .data.to == "06:30" and .data.temperature == 3000' >/dev/null || fail "nightshift status settings: $(run "$binary" nightshift status --json)"
+run "$binary" nightshift on --location=10,20 >/dev/null; grep -q 'ExecStart=wlsunset -s 21:00 -S 06:30 -t 3000 -T 6500' "$tmp/cfg/systemd/user/bxrig-wlsunset.service" || fail "custom hours unit: $(grep ExecStart "$tmp/cfg/systemd/user/bxrig-wlsunset.service")"
+[[ "$(code "$binary" nightshift schedule noon)" != 0 ]] || fail 'a bad schedule fails'
+[[ "$(code "$binary" nightshift temp 99)" != 0 ]] || fail 'a bad temperature fails'
 
 # GPU: vendors and missing packages
 { run "$binary" gpu doctor --json || true; } | jq -e '(.data.vendors | index("nvidia") != null) and (.data.vendors | index("intel") != null) and (.data.missing | index("libva-nvidia-driver") != null)' >/dev/null || fail "gpu: $(run "$binary" gpu doctor --json)"
