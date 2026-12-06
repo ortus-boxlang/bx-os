@@ -1,11 +1,12 @@
 --!nonstrict
--- The Notifications panel, two tabs: Notifications (Do Not Disturb, pause, clear) and Settings (where and how they show, basic on top, the rest under a
--- collapsed "More options"). Everything runs `bxrig notify ...` (dnd, snooze, clear, settings); the panel holds no notification logic of its own.
+-- The Notifications panel, three tabs: Notifications (Do Not Disturb, pause, the recent ones as a stack per app, urgent ones on top, pin, open, mute), Pinned and Settings (where and how they show, basic on top, the rest under a
+-- collapsed "More options"). Everything runs `bxrig notify ...` (dnd, snooze, clear, settings, list, dismiss, pin, mute, open); the panel holds no notification logic of its own.
 local kit = require("./kit.luau")
 local store = require("./store.luau")
 
 local lastRev = nil
 local BASIC = { position = true, max_visible = true, width = true, group_by_app = true }
+local COLLAPSE_AFTER = 5 -- stacks start closed once there are more notifications than this
 
 local function title(key)
 	local t = string.gsub(key, "[-_]", " ")
@@ -53,44 +54,117 @@ local function ago(t)
 	return math.floor(d / 86400) .. " d ago"
 end
 
--- One notification: title, a line of body, when, and a dismiss button.
-local function item(n)
-	return ui.row({ key = "ni-" .. tostring(n.id), gap = 10, align = "center", paddingH = 10, paddingV = 8, radius = 12, fill = "on_surface/0.06" }, {
-		ui.column({ gap = 2, flexGrow = 1 }, {
-			ui.label({ text = n.summary ~= "" and n.summary or "(no title)", fontSize = 13, fontWeight = tonumber(n.urgency) == 2 and "bold" or "semibold", color = tonumber(n.urgency) == 2 and "error" or nil, maxLines = 1 }),
-			ui.label({ text = n.body or "", fontSize = 11, color = "on_surface_variant", maxLines = 2 }),
-		}),
-		ui.column({ gap = 4, align = "end" }, {
-			ui.label({ text = ago(n.time), fontSize = 10, color = "on_surface_variant" }),
-			ui.row({ key = "nx-" .. tostring(n.id), paddingH = 6, paddingV = 2, radius = 8, onClick = function() act("dismiss", { "notify", "dismiss", tostring(n.id) }) end }, {
-				ui.glyph({ name = "x", size = 14, color = "on_surface_variant" }),
+-- The picture of a notification: the app icon when there is a file, else a bell.
+local function iconNode(n, size)
+	if n.icon and n.icon ~= "" then
+		return ui.image({ key = "nic-" .. tostring(n.id), path = n.icon, fit = "contain", radius = 6, width = size, height = size })
+	end
+	return ui.glyph({ name = "bell", size = size - 6, color = "on_surface_variant" })
+end
+
+-- A small round button: a glyph that runs an action.
+local function tiny(key, glyph, onClick)
+	return ui.row({ key = key, paddingH = 5, paddingV = 3, radius = 8, onClick = onClick }, { ui.glyph({ name = glyph, size = 14, color = "on_surface_variant" }) })
+end
+
+-- One notification: icon, title, a line of body (a click opens it), when, a pin button and a dismiss button.
+local function item(n, pinnedTab)
+	local critical = n.urgency == "critical"
+	local open = function() act("open", { "notify", "open", tostring(n.id) }) end
+	local pinBtn = n.pinned == true and tiny("npn-" .. tostring(n.id), "pinned-off", function() act("unpin", { "notify", "unpin", tostring(n.id) }) end) or tiny("npn-" .. tostring(n.id), "pin", function() act("pin", { "notify", "pin", tostring(n.id) }) end)
+	return ui.row({ key = "ni-" .. tostring(n.id), gap = 8, align = "center", paddingH = 10, paddingV = 8, radius = 12, fill = critical and "error/0.12" or "on_surface/0.06" }, {
+		ui.row({ key = "no-" .. tostring(n.id), gap = 10, align = "center", flexGrow = 1, onClick = open }, {
+			iconNode(n, 28),
+			ui.column({ gap = 2, flexGrow = 1 }, {
+				ui.label({ text = n.summary ~= "" and n.summary or "(no title)", fontSize = 13, fontWeight = critical and "bold" or "semibold", color = critical and "error" or nil, maxLines = 1 }),
+				ui.label({ text = (pinnedTab and n.app .. ": " or "") .. (n.body or ""), fontSize = 11, color = "on_surface_variant", maxLines = 2 }),
 			}),
+		}),
+		ui.column({ gap = 2, align = "end" }, {
+			ui.label({ text = ago(n.time), fontSize = 10, color = "on_surface_variant" }),
+			ui.row({ gap = 2 }, { pinBtn, tiny("nx-" .. tostring(n.id), "x", function() act("dismiss", { "notify", "dismiss", tostring(n.id) }) end) }),
 		}),
 	})
 end
 
--- The recent notifications, one group per app (newest group first), each with a "Clear app".
+local function emptyState(text, hint)
+	return ui.column({ gap = 6, align = "center", paddingV = 24 }, {
+		ui.glyph({ name = "bell-check", size = 28, color = "on_surface_variant" }),
+		ui.label({ text = text, fontSize = 13, color = "on_surface_variant" }),
+		ui.label({ text = hint, fontSize = 10, color = "on_surface_variant" }),
+	})
+end
+
+-- Is this app's stack open? The choice is remembered per app; with no choice, stacks are open while there are at most five notifications.
+local function isOpen(app, total)
+	local v = store.get("nt_x_" .. app)
+	if v == "1" then return true end
+	if v == "0" then return false end
+	return total <= COLLAPSE_AFTER
+end
+
+-- One app's stack: a header (icon, name, count, chevron; "Clear app" and "Mute app"), then the newest notification and "+N more", or all of them when open.
+local function stack(g, total)
+	local open = isOpen(g.app, total)
+	local out = {}
+	local first = (g.items or {})[1]
+	table.insert(out, ui.row({ gap = 8, align = "center", paddingV = 2 }, {
+		ui.row({ key = "nsh-" .. g.app, gap = 8, align = "center", flexGrow = 1, onClick = function() store.set("nt_x_" .. g.app, open and "0" or "1") end }, {
+			first and iconNode(first, 18) or ui.spacer({}),
+			ui.label({ text = string.upper(g.app), fontSize = 10, fontWeight = "bold", color = "on_surface_variant" }),
+			ui.label({ text = tostring(g.count), fontSize = 10, color = "on_surface_variant" }),
+			ui.glyph({ name = open and "chevron-up" or "chevron-down", size = 14, color = "on_surface_variant" }),
+		}),
+		ui.row({ key = "nma-" .. g.app, paddingH = 6, paddingV = 2, radius = 8, onClick = function() act("mute", { "notify", "mute", g.app }) end }, {
+			ui.label({ text = "Mute app", fontSize = 10, color = "on_surface_variant" }),
+		}),
+		ui.row({ key = "nca-" .. g.app, paddingH = 6, paddingV = 2, radius = 8, onClick = function() act("dismiss", { "notify", "dismiss", "--app=" .. g.app }) end }, {
+			ui.label({ text = "Clear app", fontSize = 10, color = "primary" }),
+		}),
+	}))
+	if open then
+		for _, n in ipairs(g.items or {}) do
+			table.insert(out, item(n, false))
+		end
+	elseif first then
+		table.insert(out, item(first, false))
+		if (tonumber(g.count) or 1) > 1 then
+			table.insert(out, ui.row({ key = "nmore-" .. g.app, gap = 6, align = "center", justify = "center", paddingV = 4, radius = 10, fill = "on_surface/0.04", onClick = function() store.set("nt_x_" .. g.app, "1") end }, {
+				ui.label({ text = "+" .. tostring(g.count - 1) .. " more", fontSize = 11, color = "on_surface_variant" }),
+			}))
+		end
+	end
+	return out
+end
+
+-- The recent notifications: the urgent ones first, then one stack per app (newest stack first).
 local function groups()
 	local list = store.notifyList()
 	local out = {}
 	if (tonumber(list.total) or 0) == 0 then
-		table.insert(out, ui.column({ gap = 6, align = "center", paddingV = 24 }, {
-			ui.glyph({ name = "bell-check", size = 28, color = "on_surface_variant" }),
-			ui.label({ text = "You are all caught up", fontSize = 13, color = "on_surface_variant" }),
-			ui.label({ text = "New notifications show up here", fontSize = 10, color = "on_surface_variant" }),
-		}))
+		table.insert(out, emptyState("You are all caught up", "New notifications show up here"))
 		return out
 	end
+	local total = tonumber(list.total) or 0
+	local urgent, rest = {}, {}
 	for _, g in ipairs(list.groups or {}) do
-		table.insert(out, ui.row({ gap = 8, align = "center", paddingV = 2 }, {
-			ui.label({ text = string.upper(g.app), fontSize = 10, fontWeight = "bold", color = "on_surface_variant" }),
-			ui.label({ text = tostring(g.count), fontSize = 10, color = "on_surface_variant", flexGrow = 1 }),
-			ui.row({ key = "nca-" .. g.app, paddingH = 8, paddingV = 2, radius = 8, onClick = function() act("dismiss", { "notify", "dismiss", "--app=" .. g.app }) end }, {
-				ui.label({ text = "Clear app", fontSize = 10, color = "primary" }),
-			}),
-		}))
+		local keep = {}
 		for _, n in ipairs(g.items or {}) do
-			table.insert(out, item(n))
+			table.insert(n.urgency == "critical" and urgent or keep, n)
+		end
+		if #keep > 0 then
+			table.insert(rest, { app = g.app, count = #keep, items = keep })
+		end
+	end
+	if #urgent > 0 then
+		table.insert(out, kit.section("Urgent"))
+		for _, n in ipairs(urgent) do
+			table.insert(out, item(n, false))
+		end
+	end
+	for _, g in ipairs(rest) do
+		for _, n in ipairs(stack(g, total)) do
+			table.insert(out, n)
 		end
 	end
 	return out
@@ -109,6 +183,20 @@ local function mainTab(on)
 	}
 	for _, n in ipairs(groups()) do
 		table.insert(body, n)
+	end
+	return body
+end
+
+-- The Pinned tab: the notifications you pinned stay until you unpin them (a click opens one).
+local function pinnedTab()
+	local list = store.notifyList()
+	local body = { kit.section("Pinned") }
+	if #(list.pinned or {}) == 0 then
+		table.insert(body, emptyState("Nothing pinned", "Pin a notification to keep it here"))
+		return body
+	end
+	for _, n in ipairs(list.pinned) do
+		table.insert(body, item(n, true))
 	end
 	return body
 end
@@ -136,6 +224,17 @@ local function settingsTab(d)
 			end
 		end
 	end
+	table.insert(body, kit.section("Muted apps"))
+	local muted = store.notifyList().muted or {}
+	if #muted == 0 then
+		table.insert(body, ui.label({ text = "None. Use Mute app on a group in Notifications. Muting hides an app from this list; the pop-up still shows.", fontSize = 11, color = "on_surface_variant", maxLines = 3 }))
+	end
+	for _, app in ipairs(muted) do
+		table.insert(body, ui.row({ gap = 8, align = "center", paddingH = 10, paddingV = 6, radius = 12, fill = "on_surface/0.06" }, {
+			ui.label({ text = app, fontSize = 13, flexGrow = 1, maxLines = 1 }),
+			kit.pill("num-" .. app, "bell", "Unmute", function() act("unmute", { "notify", "unmute", app }) end),
+		}))
+	end
 	return body
 end
 
@@ -143,8 +242,8 @@ function render()
 	local d, dnd = store.notifications()
 	local on = dnd == "on"
 	local tab = store.str(store.get("nt_tab"), "main")
-	local body = tab == "settings" and settingsTab(d) or mainTab(on)
-	local bar = kit.tabRow({ tabs = { { "main", "Notifications", "bell" }, { "settings", "Settings", "settings" } }, current = tab, onSelect = function(id) store.set("nt_tab", id) end })
+	local body = tab == "settings" and settingsTab(d) or (tab == "pinned" and pinnedTab() or mainTab(on))
+	local bar = kit.tabRow({ tabs = { { "main", "Notifications", "bell" }, { "pinned", "Pinned", "pinned" }, { "settings", "Settings", "settings" } }, current = tab, onSelect = function(id) store.set("nt_tab", id) end })
 	panel.render(ui.column({ gap = 14, paddingH = 20, paddingV = 16, flexGrow = 1, fill = "surface", radius = 20 }, { bar, ui.scroll({ flexGrow = 1, gap = 12 }, body) }))
 end
 

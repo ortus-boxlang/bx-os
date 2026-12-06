@@ -8,8 +8,12 @@
 //   watch    keeps a log of new notifications (Noctalia has no command that lists them): `watch --start` runs it as a user service
 //            (bxrig-notify-watch), `watch --stop` ends it, `watch --once --seconds=N` listens for N seconds in the foreground
 //   list     the recent notifications that were not dismissed, newest first and grouped by app (the Notifications panel reads this)
-//   dismiss  ID | --app APP | --all: marks them dismissed in the log (--all also clears the ones Noctalia still shows)
-// The log is ~/.local/state/bxrig/notifications.json, the last 50. It holds only what arrived while the watcher ran. Exit: 0 done, 4 precondition
+//   dismiss  ID | --app APP | --all: marks them dismissed in the log (--all also clears the ones Noctalia still shows); pinned ones stay unless named by id
+//   pin, unpin  ID: a pinned notification stays in the list (the Pinned tab) through dismiss --all, dismiss --app and the 50 item cap
+//   mute, unmute  APP: a muted app is not logged and its notifications are dismissed from the list. This hides them from the BxRig list only;
+//            Noctalia still shows the popup (its own `[notification.filter.NAME]` rules in config.toml, with match_content and show_toast = false, do that)
+//   open     ID: opens the first link in the notification, else focuses the app's window (hyprctl), else starts the app; exit 4 when none works
+// The log is ~/.local/state/bxrig/notifications.json, the last 50 (pinned ones do not count); muted apps are in notifications-muted.json. It holds only what arrived while the watcher ran. Exit: 0 done, 4 precondition
 // (no noctalia, no systemd-run for snooze, bad duration), 6 the command failed.
 class Notify {
 	function init( cli, runner = "" ) {
@@ -33,7 +37,7 @@ class Notify {
 	/**
 	 * Reads the log.
 	 *
-	 * @return An array of structs { id, app, summary, body, urgency, time, dismissed }, oldest first; [] when there is no log.
+	 * @return An array of structs { id, app, summary, body, urgency, icon, time, dismissed, pinned }, oldest first; [] when there is no log.
 	 */
 	function readLog() {
 		var l = variables.store.load( logFile(), [] );
@@ -47,7 +51,7 @@ class Notify {
 	 *
 	 * @param text The output of `dbus-monitor "interface='org.freedesktop.Notifications',member='Notify'"`.
 	 *
-	 * @return An array of structs { app, summary, body, urgency (0 low, 1 normal, 2 critical) }, in the order they arrived.
+	 * @return An array of structs { app, summary, body, urgency (0 low, 1 normal, 2 critical), icon (the icon name or path the sender gave, or "") }, in the order they arrived.
 	 */
 	function parseCapture( text ) {
 		var out = [];
@@ -67,13 +71,13 @@ class Notify {
 			var urgency = 1;
 			var u = reFind( "string ""urgency""\s+variant\s+byte ([0-9])", chunks[ i ], 1, true );
 			if ( u.pos[ 1 ] > 0 ) urgency = int( val( mid( chunks[ i ], u.pos[ 2 ], 1 ) ) );
-			out.append( { app: str( args[ 1 ] ), summary: str( args[ 4 ] ), body: bodyText, urgency: urgency } );
+			out.append( { app: str( args[ 1 ] ), summary: str( args[ 4 ] ), body: bodyText, urgency: urgency, icon: str( args[ 3 ] ) } );
 		}
 		return out;
 	}
 
 	/**
-	 * Adds new notifications to the log and keeps the last 50.
+	 * Adds new notifications to the log and keeps the last 50 that are not pinned. Notifications of muted apps are left out.
 	 *
 	 * @param items Notifications as parseCapture returns them.
 	 *
@@ -81,15 +85,44 @@ class Notify {
 	 */
 	function record( items ) {
 		if ( !arguments.items.len() ) return 0;
+		var muted = mutedApps();
 		var log = readLog();
 		var next = log.len() ? log[ log.len() ].id + 1 : 1;
+		var added = 0;
 		for ( var n in arguments.items ) {
-			log.append( { id: next, app: len( n.app ) ? n.app : "Other", summary: n.summary, body: n.body, urgency: n.urgency, time: epochNow(), dismissed: false } );
+			var app = len( n.app ) ? n.app : "Other";
+			if ( arrayFindNoCase( muted, app ) ) continue;
+			log.append( { id: next, app: app, summary: n.summary, body: n.body, urgency: n.urgency, icon: n.icon ?: "", time: epochNow(), dismissed: false, pinned: false } );
 			next++;
+			added++;
 		}
-		while ( log.len() > 50 ) log.deleteAt( 1 );
+		// the oldest ones that are not pinned go first
+		var over = log.filter( function( x ) { return x.pinned != true; } ).len() - 50;
+		var i = 1;
+		while ( i <= log.len() && over > 0 ) {
+			if ( log[ i ].pinned == true ) { i++; continue; }
+			log.deleteAt( i );
+			over--;
+		}
 		variables.store.write( "notifications", logFile(), log );
-		return arguments.items.len();
+		return added;
+	}
+
+	/**
+	 * The file that holds the apps whose notifications are not logged.
+	 *
+	 * @return The path of notifications-muted.json in the BxRig state folder.
+	 */
+	function mutedFile() { return variables.environ.state( "notifications-muted.json" ); }
+
+	/**
+	 * The apps that are muted.
+	 *
+	 * @return An array of app names; [] when none.
+	 */
+	function mutedApps() {
+		var l = variables.store.load( mutedFile(), [] );
+		return isArray( l ) ? l : [];
 	}
 
 	/**
@@ -146,28 +179,54 @@ class Notify {
 	}
 
 	/**
-	 * `notify list`: the recent notifications that were not dismissed, grouped by app.
+	 * The picture for a notification: the icon the sender named when it is a file, else the app's icon, else "".
 	 *
-	 * @param asJson True to print the JSON envelope.
+	 * @param n A log entry.
+	 * @param cache A struct that remembers the answers for this run (keyed by icon name or app).
 	 *
-	 * @return The exit code. Data: { total, groups: [ { app, count, items: [ { id, summary, body, urgency, time } ] } ] }, groups ordered by their newest item, items newest first.
+	 * @return An absolute path of a picture, or "" (the panel draws a bell then).
 	 */
-	function list( asJson ) {
-		var live = readLog().filter( function( n ) { return n.dismissed != true; } );
-		var byApp = {};
-		var order = [];
-		for ( var i = live.len(); i >= 1; i-- ) {
-			var n = live[ i ];
-			if ( !structKeyExists( byApp, n.app ) ) { byApp[ n.app ] = []; order.append( n.app ); }
-			byApp[ n.app ].append( { id: n.id, summary: n.summary, body: n.body, urgency: n.urgency, time: n.time } );
-		}
-		var groups = order.map( function( a ) { return { app: a, count: byApp[ a ].len(), items: byApp[ a ] }; } );
-		var lines = groups.len() ? groups.map( function( g ) { return g.app & " (" & g.count & ")" & chr( 10 ) & g.items.map( function( x ) { return "  " & x.id & "  " & x.summary; } ).toList( chr( 10 ) ); } ) : [ "No recent notifications." ];
-		return variables.out.say( "ok", { total: live.len(), groups: groups }, arguments.asJson, lines );
+	function iconOf( n, cache ) {
+		var raw = arguments.n.icon ?: "";
+		if ( left( raw, 1 ) == "/" && fileExists( raw ) ) return raw;
+		var key = lCase( len( raw ) ? raw : arguments.n.app );
+		if ( !structKeyExists( arguments.cache, key ) ) arguments.cache[ key ] = new bxrig.AppIcons().iconFor( key, "dark" );
+		return arguments.cache[ key ];
 	}
 
 	/**
-	 * `notify dismiss`: marks notifications dismissed in the log.
+	 * `notify list`: the recent notifications that were not dismissed, grouped by app, with the pinned ones apart.
+	 *
+	 * @param asJson True to print the JSON envelope.
+	 *
+	 * @return The exit code. Data: { total, groups: [ { app, count, items } ], pinned: [ item ], muted: [ app ] } where an item is { id, app, summary, body, urgency ("low", "normal" or "critical"), icon (a path or ""), pinned, time }. Groups are ordered by their newest item, items newest first; pinned ones are not in the groups; muted apps are not listed.
+	 */
+	function list( asJson ) {
+		var muted = mutedApps();
+		var live = readLog().filter( function( n ) { return n.dismissed != true && !arrayFindNoCase( muted, n.app ); } );
+		var icons = {};
+		var names = [ "low", "normal", "critical" ];
+		var byApp = {};
+		var order = [];
+		var pinned = [];
+		var total = 0;
+		for ( var i = live.len(); i >= 1; i-- ) {
+			var n = live[ i ];
+			var item = { id: n.id, app: n.app, summary: n.summary, body: n.body, urgency: names[ max( 0, min( 2, int( val( n.urgency ?: 1 ) ) ) ) + 1 ], icon: iconOf( n, icons ), pinned: n.pinned == true, time: n.time };
+			if ( item.pinned ) { pinned.append( item ); continue; }
+			if ( !structKeyExists( byApp, n.app ) ) { byApp[ n.app ] = []; order.append( n.app ); }
+			byApp[ n.app ].append( item );
+			total++;
+		}
+		var groups = order.map( function( a ) { return { app: a, count: byApp[ a ].len(), items: byApp[ a ] }; } );
+		var lines = groups.map( function( g ) { return g.app & " (" & g.count & ")" & chr( 10 ) & g.items.map( function( x ) { return "  " & x.id & "  " & x.summary; } ).toList( chr( 10 ) ); } );
+		if ( pinned.len() ) lines.prepend( "Pinned" & chr( 10 ) & pinned.map( function( x ) { return "  " & x.id & "  " & x.summary; } ).toList( chr( 10 ) ) );
+		if ( !lines.len() ) lines = [ "No recent notifications." ];
+		return variables.out.say( "ok", { total: total, groups: groups, pinned: pinned, muted: muted }, arguments.asJson, lines );
+	}
+
+	/**
+	 * `notify dismiss`: marks notifications dismissed in the log. Pinned ones are kept unless one is named by its id.
 	 *
 	 * @param id One notification id, or 0 when dismissing by app or all.
 	 * @param app An app name to dismiss every notification of, or "".
@@ -182,11 +241,95 @@ class Notify {
 		var count = 0;
 		for ( var n in log ) {
 			if ( n.dismissed == true ) continue;
-			if ( arguments.all || n.id == arguments.id || ( len( arguments.app ) && n.app == arguments.app ) ) { n.dismissed = true; count++; }
+			if ( n.id == arguments.id ) { n.dismissed = true; n.pinned = false; count++; continue; }
+			if ( n.pinned == true ) continue;
+			if ( arguments.all || ( len( arguments.app ) && n.app == arguments.app ) ) { n.dismissed = true; count++; }
 		}
 		variables.store.write( "notifications", logFile(), log );
 		if ( arguments.all && variables.proc.has( "noctalia" ) ) msg( [ "notification-clear-active" ] );
 		return variables.out.say( "ok", { dismissed: count }, arguments.asJson, [ "Dismissed " & count & "." ] );
+	}
+
+	/**
+	 * `notify pin` and `notify unpin`: keeps a notification in the list until it is unpinned.
+	 *
+	 * @param id The notification id.
+	 * @param on True to pin, false to unpin.
+	 * @param asJson True to print the JSON envelope.
+	 *
+	 * @return The exit code; 4 when there is no such notification.
+	 */
+	function pin( id, on, asJson ) {
+		var log = readLog();
+		var hit = false;
+		for ( var n in log ) if ( n.id == arguments.id && n.dismissed != true ) { n.pinned = arguments.on; hit = true; }
+		if ( !hit ) return variables.out.say( "precondition", { error: "no notification " & arguments.id }, arguments.asJson, [ "error: no notification " & arguments.id & " (bxrig notify list)" ] );
+		variables.store.write( "notifications", logFile(), log );
+		return variables.out.say( "ok", { id: arguments.id, pinned: arguments.on }, arguments.asJson, [ ( arguments.on ? "Pinned " : "Unpinned " ) & arguments.id & "." ] );
+	}
+
+	/**
+	 * `notify mute` and `notify unmute`: stops logging an app's notifications (they leave the BxRig list; Noctalia still shows its popups).
+	 *
+	 * @param app The app name as the list shows it.
+	 * @param on True to mute, false to unmute.
+	 * @param asJson True to print the JSON envelope.
+	 *
+	 * @return The exit code; 4 when no app is named.
+	 */
+	function mute( app, on, asJson ) {
+		if ( !len( trim( arguments.app ) ) ) return variables.out.say( "precondition", { error: "name an app" }, arguments.asJson, [ "error: name an app, for example: bxrig notify mute Slack" ] );
+		var target = lCase( arguments.app );
+		var muted = mutedApps().filter( function( a ) { return lCase( a ) != target; } );
+		if ( arguments.on ) {
+			muted.append( arguments.app );
+			var log = readLog();
+			for ( var n in log ) if ( n.app == arguments.app && n.pinned != true ) n.dismissed = true;
+			variables.store.write( "notifications", logFile(), log );
+		}
+		variables.store.write( "notifications-muted", mutedFile(), muted );
+		return variables.out.say( "ok", { app: arguments.app, muted: arguments.on }, arguments.asJson, [ ( arguments.on ? "Muted " : "Unmuted " ) & arguments.app & "." ] );
+	}
+
+	/**
+	 * `notify open`: acts on a notification, like clicking it: opens its link, else focuses the app's window, else starts the app.
+	 *
+	 * @param id The notification id (dismissed ones can still be opened).
+	 * @param asJson True to print the JSON envelope.
+	 *
+	 * @return The exit code; 4 when there is no such notification or nothing could be opened.
+	 */
+	function open( id, asJson ) {
+		var want = arguments.id;
+		var hit = readLog().filter( function( x ) { return x.id == want; } );
+		if ( !hit.len() ) return variables.out.say( "precondition", { error: "no notification " & arguments.id }, arguments.asJson, [ "error: no notification " & arguments.id & " (bxrig notify list)" ] );
+		var n = hit[ 1 ];
+		var text = n.summary & " " & n.body;
+		var u = reFind( "https?://[^\s]+", text, 1, true );
+		if ( u.pos[ 1 ] > 0 ) {
+			var url = reReplace( mid( text, u.pos[ 1 ], u.len[ 1 ] ), "[.,;:)>""']+$", "" );
+			var o = variables.proc.exec( [ "xdg-open", url ], 30 );
+			if ( o.exitCode == 0 ) return variables.out.say( "ok", { opened: "link", target: url }, arguments.asJson, [ "Opened " & url ] );
+		}
+		var app = lCase( n.app );
+		if ( variables.proc.has( "hyprctl" ) ) {
+			var c = variables.proc.exec( [ "hyprctl", "clients", "-j" ], 20 );
+			var txt = trim( c.output );
+			if ( c.exitCode == 0 && left( txt, 1 ) == "[" ) {
+				for ( var w in jsonDeserialize( txt ) ) {
+					var cls = lCase( w.class ?: "" );
+					if ( ( len( cls ) && find( app, cls ) > 0 ) || ( len( cls ) && find( cls, app ) > 0 ) || find( app, lCase( w.title ?: "" ) ) > 0 ) {
+						variables.proc.exec( [ "hyprctl", "dispatch", "focuswindow", "address:" & w.address ], 20 );
+						return variables.out.say( "ok", { opened: "window", target: w.address }, arguments.asJson, [ "Focused " & n.app & "." ] );
+					}
+				}
+			}
+		}
+		if ( variables.proc.has( "gtk-launch" ) ) {
+			var g = variables.proc.exec( [ "gtk-launch", app ], 30 );
+			if ( g.exitCode == 0 ) return variables.out.say( "ok", { opened: "app", target: app }, arguments.asJson, [ "Started " & n.app & "." ] );
+		}
+		return variables.out.say( "precondition", { error: "nothing to open for " & n.app }, arguments.asJson, [ "error: no link, window or app found for " & n.app ] );
 	}
 
 	function msg( words ) {
