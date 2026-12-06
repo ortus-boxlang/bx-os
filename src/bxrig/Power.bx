@@ -115,9 +115,15 @@ class Power {
 		return out;
 	}
 
-	// [ { name, percent, status, state, watts, time_remaining_minutes, health_percent, cycles, charge_limit, charge_limit_supported } ] for each BAT* under the
-	// power supply directory. Numbers the battery does not report are -1. state is the status in one word: charging, discharging, full, not_charging, unknown.
-	// Energy files (energy_now, power_now in micro-Wh and micro-W) or charge files (charge_now, current_now in micro-Ah and micro-A) are both read.
+	/**
+	 * Every battery (each BAT* under the power supply directory).
+	 *
+	 * Numbers the battery does not report are -1. Energy files (energy_now, power_now in micro-Wh and micro-W) or charge files (charge_now,
+	 * current_now in micro-Ah and micro-A) are both read.
+	 *
+	 * @return Array of { name, percent, status, state, watts, time_remaining_minutes, health_percent, cycles, charge_limit, charge_limit_supported };
+	 *         state is the status in one word: charging, discharging, full, not_charging or unknown.
+	 */
 	function batteries() {
 		var out = [];
 		var dir = powerDir();
@@ -474,11 +480,25 @@ class Power {
 	}
 
 	// ---- commands ----
+	/**
+	 * Minutes as people say them.
+	 *
+	 * @param m Minutes; negative when unknown.
+	 *
+	 * @return "" when unknown, "45 min", or "2 h 5 min".
+	 */
 	function minutesText( m ) {
 		if ( arguments.m < 0 ) return "";
 		return arguments.m >= 60 ? int( arguments.m / 60 ) & " h " & ( arguments.m mod 60 ) & " min" : arguments.m & " min";
 	}
 
+	/**
+	 * The `power status` command: batteries, power sources, the profile, charge limit and the time left or to full.
+	 *
+	 * @param asJson True to print the JSON envelope.
+	 *
+	 * @return The command's exit code.
+	 */
 	function statusCmd( asJson ) {
 		var bats = batteries();
 		var ac = acSources();
@@ -704,6 +724,13 @@ class Power {
 		return variables.out.say( "ok", data, arguments.asJson, [ "power-profiles-daemon and upower are installed and running.", "Choose a profile: bxrig power profile balanced" ] );
 	}
 
+	/**
+	 * The `power doctor` command: checks that power-profiles-daemon and upower are installed and running.
+	 *
+	 * @param asJson True to print the JSON envelope.
+	 *
+	 * @return The command's exit code (0 when everything is fine, 4 when a check failed).
+	 */
 	function doctorCmd( asJson ) {
 		var checks = [];
 		var add = function( id, ok, note ) { checks.append( { id: id, ok: ok, note: note } ); };
@@ -729,6 +756,17 @@ class Power {
 		return variables.out.say( "ok", { checks: checks, problems: bad.len() }, arguments.asJson, lines );
 	}
 
+	/**
+	 * The entry point of `bxrig power VERB ...`.
+	 *
+	 * @param words The words after `power`.
+	 * @param dry True to show the plan without changing anything.
+	 * @param yes True when the person confirmed a change that needs it.
+	 * @param asJson True to print the JSON envelope.
+	 * @param force True to skip the checks a verb makes before it changes something.
+	 *
+	 * @return The command's exit code (0 done, 2 bad usage, 4 a precondition failed, 6 a command failed).
+	 */
 	function run( words, dry = false, yes = false, asJson = false, force = false ) {
 		var verb = arguments.words.len() ? arguments.words[ 1 ] : "";
 		var rest = [];
