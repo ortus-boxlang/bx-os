@@ -57,6 +57,7 @@ local S = {
 	rem = {},
 	remText = "",
 	remWhen = "30m",
+	remKey = 0, -- a new key empties the input after an add
 	ai = { agents = {}, total = 0 },
 	sessions = {},
 	downloads = { active = {} },
@@ -100,6 +101,29 @@ end
 local function touch()
 	noctalia.state.set("rev", (tonumber(noctalia.state.get("rev")) or 0) + 1)
 	render()
+end
+
+-- Reads queue up: the host runs only a few commands at once, and Home asks for about ten answers when it opens.
+local queue = {}
+local inFlight = 0
+local MAX_FLIGHT = 3
+
+local function pump()
+	while inFlight < MAX_FLIGHT and #queue > 0 do
+		local job = table.remove(queue, 1)
+		inFlight += 1
+		bxrig.json(job.args, function(d, err)
+			inFlight -= 1
+			job.done(d, err)
+			pump()
+		end, job.timeout)
+	end
+end
+
+-- bxrig.json, one of at most three at a time: done(data, err) as there.
+local function ask(args, done, timeout)
+	table.insert(queue, { args = args, done = done, timeout = timeout })
+	pump()
 end
 
 -- A message for people when a command did not work.
@@ -171,7 +195,7 @@ end
 -- ---- data ----
 
 local function fetchMedia()
-	bxrig.json({ "media", "status", "--json" }, function(d)
+	ask({ "media", "status", "--json" }, function(d)
 		if d ~= nil then
 			S.media = { state = str(d.state), title = str(d.title), artist = str(d.artist), position = tonumber(d.position) or 0, length = tonumber(d.length) or 0 }
 		else
@@ -182,7 +206,7 @@ local function fetchMedia()
 end
 
 local function fetchTimer()
-	bxrig.json({ "timer", "status", "--json" }, function(d)
+	ask({ "timer", "status", "--json" }, function(d)
 		S.timer = d ~= nil and d or { active = false }
 		S.timer.ms = noctalia.nowMs()
 		touch()
@@ -190,7 +214,7 @@ local function fetchTimer()
 end
 
 local function fetchSound()
-	bxrig.json({ "audio", "status", "--json" }, function(d)
+	ask({ "audio", "status", "--json" }, function(d)
 		S.vol = nil
 		if d ~= nil then
 			for _, o in ipairs(d.outputs or {}) do
@@ -202,11 +226,11 @@ local function fetchSound()
 		touch()
 	end)
 	local list = {}
-	bxrig.json({ "display", "brightness", "--json" }, function(d)
+	ask({ "display", "brightness", "--json" }, function(d)
 		if d ~= nil and d.percent ~= nil then
 			table.insert(list, { name = "Built-in display", percent = pct(d.percent), internal = true })
 		end
-		bxrig.json({ "display", "brightness", "status", "--json" }, function(e)
+		ask({ "display", "brightness", "status", "--json" }, function(e)
 			for _, m in ipairs(e ~= nil and e.monitors or {}) do
 				if m.percent ~= nil then
 					table.insert(list, { name = str(m.name), percent = pct(m.percent), internal = false })
@@ -219,7 +243,7 @@ local function fetchSound()
 end
 
 local function fetchWeather()
-	bxrig.json({ "weather", "--json" }, function(d, err)
+	ask({ "weather", "--json" }, function(d, err)
 		S.wx = d
 		S.wxErr = d == nil and str(err) or ""
 		touch()
@@ -227,18 +251,18 @@ local function fetchWeather()
 end
 
 local function fetchWeatherSettings()
-	bxrig.json({ "weather", "place", "list", "--json" }, function(d)
+	ask({ "weather", "place", "list", "--json" }, function(d)
 		S.wxPlaces = d ~= nil and { place = d.place or {}, saved = d.saved or {} } or { place = {}, saved = {} }
 		touch()
 	end)
-	bxrig.json({ "weather", "units", "--json" }, function(d)
+	ask({ "weather", "units", "--json" }, function(d)
 		S.wxUnits = d
 		touch()
 	end)
 end
 
 local function fetchAgenda()
-	bxrig.json({ "calendar", "agenda", "--days=2", "--json" }, function(d)
+	ask({ "calendar", "agenda", "--days=2", "--json" }, function(d)
 		S.events = d ~= nil and d.events or {}
 		S.today = d ~= nil and str(d.today) or ""
 		touch()
@@ -246,43 +270,43 @@ local function fetchAgenda()
 end
 
 local function fetchReminders()
-	bxrig.json({ "remind", "list", "--json" }, function(d)
+	ask({ "remind", "list", "--json" }, function(d)
 		S.rem = d ~= nil and d.reminders or {}
 		touch()
 	end)
 end
 
 local function fetchAgents()
-	bxrig.json({ "ai", "running", "--json" }, function(d)
+	ask({ "ai", "running", "--json" }, function(d)
 		S.ai = d ~= nil and { agents = d.agents or {}, total = tonumber(d.total) or 0 } or { agents = {}, total = 0 }
 		touch()
 	end)
-	bxrig.json({ "ai", "session", "list", "--json" }, function(d)
+	ask({ "ai", "session", "list", "--json" }, function(d)
 		S.sessions = d ~= nil and d.sessions or {}
 		touch()
 	end)
 end
 
 local function fetchFiles()
-	bxrig.json({ "downloads", "status", "--json" }, function(d)
+	ask({ "downloads", "status", "--json" }, function(d)
 		S.downloads = d ~= nil and { active = d.active or {} } or { active = {} }
 		touch()
 	end)
-	bxrig.json({ "usb", "status", "--json" }, function(d)
+	ask({ "usb", "status", "--json" }, function(d)
 		S.drives = d ~= nil and d.drives or {}
 		touch()
 	end)
 end
 
 local function fetchPower()
-	bxrig.json({ "power", "status", "--json" }, function(d)
+	ask({ "power", "status", "--json" }, function(d)
 		S.power = d
 		touch()
 	end)
 end
 
 local function fetchRecordStatus()
-	bxrig.json({ "record", "status", "--json" }, function(d)
+	ask({ "record", "status", "--json" }, function(d)
 		S.rec = d ~= nil and d or { recording = false }
 		S.rec.ms = noctalia.nowMs()
 		touch()
@@ -291,14 +315,14 @@ end
 
 local function fetchRecords()
 	fetchRecordStatus()
-	bxrig.json({ "record", "list", "--json" }, function(d)
+	ask({ "record", "list", "--json" }, function(d)
 		S.recs = d ~= nil and d.items or {}
 		touch()
 	end)
 end
 
 local function fetchSettings()
-	bxrig.json({ "appearance", "island", "--json" }, function(d)
+	ask({ "appearance", "island", "--json" }, function(d)
 		S.cfg = d ~= nil and d.settings or nil
 		touch()
 	end)
@@ -328,7 +352,7 @@ local LOAD = {
 	settings = fetchSettings,
 }
 
-local function load()
+local function loadTab()
 	if LOAD[S.tab] ~= nil then
 		LOAD[S.tab]()
 	end
@@ -340,7 +364,7 @@ local function setTab(id)
 	S.openedAt = noctalia.nowMs()
 	noctalia.state.set("page", id)
 	noctalia.state.set("isl_tab", id)
-	load()
+	loadTab()
 	touch()
 end
 
@@ -352,6 +376,13 @@ end
 
 local function smallCaps(text, color)
 	return ui.label({ text = caps(text), fontSize = 9, fontWeight = "bold", color = color or "on_surface_variant", maxLines = 1 })
+end
+
+-- A round icon button. A glyph on its own takes no click, so the click sits on the box around it. onClick nil draws it dimmed.
+local function iconBtn(key, glyph, onClick, size, color)
+	return ui.row({ key = key, width = 30, height = 30, radius = 15, align = "center", justify = "center", onClick = onClick }, {
+		ui.glyph({ name = glyph, size = size or 18, color = onClick ~= nil and (color or "on_surface") or "on_surface/0.25" }),
+	})
 end
 
 local function line(glyph, title, sub, trailing, onClick, key)
@@ -420,11 +451,11 @@ local function mediaCard()
 				ui.label({ text = m.artist, fontSize = 11, color = "on_surface_variant", maxLines = 1 }),
 			}),
 			ui.row({ gap = 6, align = "center" }, {
-				ui.glyph({ name = "player-skip-back", size = 18, onClick = function() act({ "media", "previous" }, fetchMedia) end }),
+				iconBtn("m-prev", "player-skip-back", function() act({ "media", "previous" }, fetchMedia) end),
 				ui.column({ width = 38, height = 38, radius = 19, fill = "primary", align = "center", justify = "center", onClick = function() act({ "media", "play-pause" }, fetchMedia) end }, {
 					ui.glyph({ name = playing and "player-pause" or "player-play", size = 18, color = "on_primary" }),
 				}),
-				ui.glyph({ name = "player-skip-forward", size = 18, onClick = function() act({ "media", "next" }, fetchMedia) end }),
+				iconBtn("m-next", "player-skip-forward", function() act({ "media", "next" }, fetchMedia) end),
 			}),
 		}),
 		visualizer(playing),
@@ -432,24 +463,31 @@ local function mediaCard()
 	}, { gap = 10 })
 end
 
+-- One slider line: a glyph, the slider and its value (compact, so Home stays short).
+local function slim(key, glyph, tip, value, onChange)
+	return ui.row({ gap = 10, align = "center" }, {
+		ui.glyph({ name = glyph, size = 17, color = "on_surface_variant", tooltip = tip }),
+		ui.slider({ key = key, flexGrow = 1, min = 0, max = 100, step = 1, value = value, onChange = onChange }),
+		ui.label({ text = tostring(value) .. "%", fontSize = 12, fontWeight = "bold", width = 38, align = "end" }),
+	})
+end
+
 local function soundCard()
 	local rows = {}
 	if S.vol ~= nil then
-		table.insert(rows, kit.sliderRow({ key = "vol", glyph = S.vol.muted and "volume-off" or "volume", label = "Volume", value = S.vol.percent, suffix = "%", onChange = function(v)
+		table.insert(rows, slim("vol", S.vol.muted and "volume-off" or "volume", "Volume", S.vol.percent, function(v)
 			S.vol.percent = pct(v)
 			send("vol", function()
 				bxrig.run({ "audio", "volume", "sink", tostring(S.vol.percent), "--yes" })
 			end)
 			render()
-		end }))
+		end))
 	end
-	for i, m in ipairs(S.mons) do
-		if i > 2 then
-			break
-		end
-		table.insert(rows, kit.sliderRow({ key = "br" .. i, glyph = m.internal and "sun" or "device-desktop", label = m.internal and "Brightness" or m.name, value = m.percent, suffix = "%", onChange = function(v)
-			S.mons[i].percent = pct(v)
-			send("br" .. i, function()
+	local m = S.mons[1]
+	if m ~= nil then
+		table.insert(rows, slim("br", m.internal and "sun" or "device-desktop", m.internal and "Brightness" or ("Brightness of " .. m.name), m.percent, function(v)
+			m.percent = pct(v)
+			send("br", function()
 				if m.internal then
 					bxrig.run({ "display", "brightness", "set", tostring(math.max(1, pct(v))) })
 				else
@@ -457,12 +495,12 @@ local function soundCard()
 				end
 			end)
 			render()
-		end }))
+		end))
 	end
 	if #rows == 0 then
 		return nil
 	end
-	return kit.card(rows, { gap = 10 })
+	return kit.card(rows, { gap = 6 })
 end
 
 local function timerSeconds()
@@ -732,9 +770,9 @@ local function locationView(withBack)
 			title = placeLabel(p),
 			sub = str(p.timezone),
 			active = current,
-			trailing = current and kit.badge("Showing", "primary") or ui.glyph({ name = "trash", size = 16, color = "on_surface_variant", onClick = function()
+			trailing = current and kit.badge("Showing", "primary") or iconBtn("pl-rm" .. i, "trash", function()
 				act({ "weather", "place", "remove", str(p.name), "--yes" }, fetchWeatherSettings)
-			end }),
+			end, 16, "on_surface_variant"),
 			onClick = function()
 				act({ "weather", "place", "use", str(p.name), "--yes" }, function()
 					fetchWeatherSettings()
@@ -784,7 +822,7 @@ local function locationView(withBack)
 				if S.wxQuery == "" then
 					return
 				end
-				bxrig.json({ "weather", "search", S.wxQuery, "--json" }, function(d)
+				ask({ "weather", "search", S.wxQuery, "--json" }, function(d)
 					S.wxFound = d ~= nil and d.places or {}
 					touch()
 				end)
@@ -835,9 +873,9 @@ local function forecastRows(w)
 		table.insert(rows, ui.row({ key = "fc" .. i, gap = 10, align = "center", paddingH = 12, paddingV = 6, radius = 12, fill = "on_surface/0.04" }, {
 			ui.label({ text = str(d.day), fontSize = 12, width = 44, maxLines = 1 }),
 			ui.glyph({ name = str(d.glyph) ~= "" and str(d.glyph) or "cloud", size = 17, color = "primary" }),
-			ui.label({ text = (tonumber(d.rain) or 0) > 0 and (str(d.rain) .. "%") or "", fontSize = 10, color = "on_surface_variant", width = 30 }),
+			ui.row({ width = 30 }, { ui.label({ text = (tonumber(d.rain) or 0) > 0 and (str(d.rain) .. "%") or "", fontSize = 10, color = "on_surface_variant" }) }),
 			ui.label({ text = str(d.low) .. "°", fontSize = 12, color = "on_surface_variant", width = 30, align = "end" }),
-			ui.row({ flexGrow = 1, height = 6, radius = 3, fill = "on_surface/0.10", paddingLeft = math.floor(from * 150) }, { ui.box({ width = math.max(8, math.floor(width * 150)), height = 6, radius = 3, fill = "primary" }) }),
+			ui.row({ flexGrow = 1, height = 6, radius = 3, fill = "on_surface/0.10", gap = 0 }, { ui.box({ width = math.floor(from * 150), height = 6 }), ui.box({ width = math.max(8, math.floor(width * 150)), height = 6, radius = 3, fill = "primary" }) }),
 			ui.label({ text = str(d.high) .. "°", fontSize = 12, fontWeight = "bold", width = 30 }),
 		}))
 	end
@@ -938,6 +976,7 @@ local function addReminder()
 		table.insert(args, "--at=" .. S.remWhen)
 	end
 	S.remText = ""
+	S.remKey = S.remKey + 1
 	act(args, fetchReminders)
 end
 
@@ -949,14 +988,14 @@ local function reminderItem(r)
 			ui.label({ text = str(r.text), fontSize = 13, maxLines = 1 }),
 			ui.label({ text = whenText(r.at), fontSize = 10, color = overdue and "error" or "on_surface_variant" }),
 		}),
-		ui.glyph({ name = "trash", size = 15, color = "on_surface_variant", onClick = function() act({ "remind", "remove", str(r.id) }, fetchReminders) end }),
+		iconBtn("rem-rm" .. str(r.id), "trash", function() act({ "remind", "remove", str(r.id) }, fetchReminders) end, 15, "on_surface_variant"),
 	})
 end
 
 local function remindersTab()
 	local kids = {
 		ui.row({ gap = 8, align = "center" }, {
-			ui.input({ key = "newrem", placeholder = "Remind me to...", controlSize = "sm", flexGrow = 1, value = S.remText, onChange = function(t) S.remText = t or "" end, onSubmit = function(t)
+			ui.input({ key = "newrem" .. S.remKey, placeholder = "Remind me to...", controlSize = "sm", flexGrow = 1, value = S.remText, onChange = function(t) S.remText = t or "" end, onSubmit = function(t)
 				S.remText = t or S.remText
 				addReminder()
 			end }),
@@ -1135,7 +1174,15 @@ local function agentsTab()
 					panel.close()
 					noctalia.runInTerminal(bxrig.command() .. " ai session attach " .. str(name))
 				end),
-				kit.pill("sx-" .. str(name), "x", "", function() act({ "ai", "session", "stop", str(name), "--yes" }, fetchAgents) end, "danger"),
+				kit.pill("sx-" .. str(name), "x", S.armed == str(name) and "Stop?" or "", function()
+					if S.armed ~= str(name) then
+						S.armed = str(name)
+						touch()
+						return
+					end
+					S.armed = ""
+					act({ "ai", "session", "stop", str(name), "--yes" }, fetchAgents)
+				end, "danger"),
 			}),
 		}))
 	end
@@ -1225,15 +1272,15 @@ local function sourcesBlock()
 	local rows = {}
 	for i, id in ipairs(order) do
 		local enabled = listHas(on, id)
-		local meta = MODULE_NAMES[id] or { id, "circle" }
+		local meta = MODULE_NAMES[id] or { id, "player-record" }
 		local kids = {
 			ui.glyph({ name = meta[2], size = 17, color = "on_surface_variant" }),
 			ui.label({ text = meta[1], fontSize = 13, flexGrow = 1 }),
 		}
 		if enabled then
 			table.insert(kids, ui.label({ text = tostring(i), fontSize = 11, color = "on_surface_variant" }))
-			table.insert(kids, ui.glyph({ name = "chevron-up", size = 16, color = i > 1 and "on_surface" or "on_surface/0.25", onClick = i > 1 and function() moveSource(on, i, -1) end or nil }))
-			table.insert(kids, ui.glyph({ name = "chevron-down", size = 16, color = i < #on and "on_surface" or "on_surface/0.25", onClick = i < #on and function() moveSource(on, i, 1) end or nil }))
+			table.insert(kids, iconBtn("up-" .. id, "chevron-up", i > 1 and function() moveSource(on, i, -1) end or nil, 16))
+			table.insert(kids, iconBtn("dn-" .. id, "chevron-down", i < #on and function() moveSource(on, i, 1) end or nil, 16))
 		end
 		table.insert(kids, ui.toggle({ checked = enabled, onChange = function(v)
 			local next = {}
@@ -1482,7 +1529,7 @@ function onOpen()
 	S.armed = ""
 	panel.setWantsSecondTicks(true)
 	panel.setNeedsFrameTick(true)
-	load()
+	loadTab()
 	fetchPower()
 	render()
 end

@@ -8,19 +8,26 @@ function M.boxy(size, mood)
 	local hop = mood == "alarm" and 9 or 3
 	local lift = math.floor(math.abs(math.sin(t * (mood == "alarm" and 7 or 2.2))) * hop)
 	local blink = (t % 6) > 5.7
+	local shift = math.ceil(size * 0.07)
 	local look = math.floor(math.sin(t * 0.9) * size * 0.07)
 	local eye = math.floor(size * 0.16)
 	local eyeH = blink and 2 or eye
 	local mouthW = mood == "alarm" and math.floor(size * 0.18) or math.floor(size * (0.30 + 0.08 * math.sin(t * 2.2)))
 	local mouthH = mood == "alarm" and math.floor(size * 0.18) or math.max(3, math.floor(size * 0.08))
 	local body = ui.column({ width = size, height = size, radius = math.floor(size * 0.3), fill = "primary", align = "center", justify = "center", gap = math.floor(size * 0.12) }, {
-		ui.row({ gap = math.floor(size * 0.2), paddingLeft = math.max(0, look), paddingRight = math.max(0, -look) }, {
-			ui.box({ width = eye, height = eyeH, radius = 3, fill = "on_primary" }),
-			ui.box({ width = eye, height = eyeH, radius = 3, fill = "on_primary" }),
+		-- the eyes slide sideways with spacer boxes (rows have no padding on one side)
+		ui.row({ gap = 0, align = "center" }, {
+			ui.box({ width = shift + look, height = 1 }),
+			ui.row({ gap = math.floor(size * 0.2) }, {
+				ui.box({ width = eye, height = eyeH, radius = 3, fill = "on_primary" }),
+				ui.box({ width = eye, height = eyeH, radius = 3, fill = "on_primary" }),
+			}),
+			ui.box({ width = shift - look, height = 1 }),
 		}),
 		ui.box({ width = mouthW, height = mouthH, radius = mouthH // 2 + 1, fill = "on_primary" }),
 	})
-	return ui.column({ width = size, height = size + 10, justify = "end" }, { ui.column({ paddingTop = 10 - lift }, { body }) })
+	-- a spacer under the body lifts it by `lift` pixels
+	return ui.column({ width = size, height = size + 10, justify = "end" }, { ui.column({ gap = 0 }, { body, ui.box({ width = 1, height = lift }) }) })
 end
 
 -- A cloud: two bumps over a rounded base, w wide, tinted by role/alpha.
@@ -28,9 +35,11 @@ local function cloud(w, fill, dx)
 	local base = math.floor(w * 0.34)
 	local b1 = math.floor(w * 0.34)
 	local b2 = math.floor(w * 0.46)
-	return ui.column({ paddingLeft = math.max(0, dx), width = w + 24 }, {
+	return ui.row({ gap = 0, width = w + 24 }, {
+		ui.box({ width = math.max(0, dx), height = 1 }),
 		ui.column({ gap = 0 }, {
-			ui.row({ align = "end", paddingLeft = math.floor(w * 0.14), gap = 0 }, {
+			ui.row({ align = "end", gap = 0 }, {
+				ui.box({ width = math.floor(w * 0.14), height = 1 }),
 				ui.box({ width = b1, height = b1, radius = b1 // 2, fill = fill }),
 				ui.box({ width = b2, height = b2, radius = b2 // 2, fill = fill }),
 			}),
@@ -65,7 +74,7 @@ function M.scene(cond, w, h, open)
 	elseif cond == "partly" then
 		sky = ui.row({ width = w, height = skyH, align = "center", justify = "center", gap = 0 }, {
 			cloud(math.floor(w * 0.46 * (0.5 + 0.5 * e)), "on_surface/0.85", drift + 8),
-			ui.column({ paddingBottom = math.floor(skyH * 0.35) }, { sun(math.floor(skyH * 0.26), "primary", t) }),
+			ui.column({ gap = 0 }, { sun(math.floor(skyH * 0.26), "primary", t), ui.box({ width = 1, height = math.floor(skyH * 0.35) }) }),
 		})
 	else
 		sky = ui.column({ width = w, height = skyH, align = "center", justify = "end" }, { cloud(math.floor(w * 0.5 * (0.5 + 0.5 * e)), cond == "storm" and "on_surface/0.5" or "on_surface/0.85", drift) })
@@ -80,7 +89,7 @@ function M.scene(cond, w, h, open)
 			local top = math.floor(phase * (stripH - 10))
 			local sway = cond == "snow" and math.floor(math.sin(t * 2 + i) * 4) or 0
 			local node = cond == "snow" and ui.box({ width = 5, height = 5, radius = 3, fill = "on_surface" }) or ui.box({ width = 2, height = 10, radius = 1, fill = "primary" })
-			table.insert(cols, ui.column({ flexGrow = 1, height = stripH, paddingTop = top, paddingLeft = 6 + sway }, { node }))
+			table.insert(cols, ui.column({ flexGrow = 1, height = stripH, gap = 0 }, { ui.box({ width = 1, height = top }), ui.row({ gap = 0 }, { ui.box({ width = math.max(0, 6 + sway), height = 1 }), node }) }))
 		end
 		table.insert(rows, ui.row({ width = w, height = stripH, paddingH = 10 }, cols))
 	end
