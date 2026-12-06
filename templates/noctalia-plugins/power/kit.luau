@@ -302,8 +302,13 @@ function M.listRow(opts)
 	if opts.sub and opts.sub ~= "" then
 		table.insert(mid, ui.label({ text = opts.sub, fontSize = 10, color = "on_surface_variant", maxLines = 1 }))
 	end
+	local lead = ui.glyph({ name = opts.glyph, size = 18, color = opts.active and "primary" or "on_surface" })
+	if opts.thumb and opts.thumb ~= "" then
+		-- A small picture (a theme's wallpaper) in place of the glyph.
+		lead = ui.image({ key = (opts.key or "li") .. "-img", path = opts.thumb, fit = "cover", radius = 8, width = 64, height = 38 })
+	end
 	local kids = {
-		ui.glyph({ name = opts.glyph, size = 18, color = opts.active and "primary" or "on_surface" }),
+		lead,
 		ui.column({ gap = 1, flexGrow = 1 }, mid),
 	}
 	for _, b in ipairs(opts.badges or {}) do

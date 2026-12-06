@@ -269,10 +269,33 @@ class Theme {
 			// a screenshot of the theme, when one is there (the theme switcher shows the wallpaper otherwise)
 			var pv = variables.environ.data( "theme-previews/" & n & ".webp" );
 			if ( fileExists( pv ) ) row.preview = pv;
+			// the picture the panel shows: the screenshot, else the wallpaper when it is already downloaded, else nothing
+			row.thumb = fileExists( pv ) ? pv : ( len( t.wallpaper ) && fileExists( t.wallpaper ) ? t.wallpaper : "" );
 			rows.append( row );
 			lines.append( ( row.current ? "* " : "  " ) & n & "  (" & t.origin & ", " & ( !p.ok ? "invalid" : ( row.light ? "light" : "dark" ) ) & ")" );
 		}
 		return variables.out.say( "ok", { themes: rows, current: cur }, arguments.asJson, lines );
+	}
+
+	/**
+	 * Downloads the default wallpaper of every bundled theme that does not have one on disk yet, so the theme list can show a picture for each.
+	 *
+	 * @param asJson True to print the result as JSON.
+	 *
+	 * @return The exit code (0 when done, also when some downloads failed, which are listed in the data).
+	 */
+	function wallpapers( asJson ) {
+		var w = new bxrig.Wallpapers( variables.proc.runner() );
+		var got = [];
+		var failed = [];
+		for ( var n in names() ) {
+			var t = find( n );
+			if ( t.origin == "user" ) continue;
+			var id = new bxrig.WallpaperData().defaultFor( n );
+			if ( !len( id ) || fileExists( w.target( id ) ) ) continue;
+			if ( len( w.ensure( id ) ) ) got.append( n ); else failed.append( n );
+		}
+		return variables.out.say( "ok", { fetched: got, failed: failed }, arguments.asJson, [ "fetched " & got.len() & " theme wallpapers" & ( failed.len() ? ", failed: " & failed.toList( ", " ) : "" ) ] );
 	}
 
 	function show( name, asJson ) {

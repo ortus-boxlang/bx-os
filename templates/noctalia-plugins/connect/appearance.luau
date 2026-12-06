@@ -4,6 +4,7 @@
 -- `bxrig appearance ... set` (or `theme set|mode`). The panel holds no look logic of its own.
 local kit = require("./kit.luau")
 local store = require("./store.luau")
+local bxrig = require("./bxrig.luau")
 
 local lastRev = nil
 
@@ -219,6 +220,7 @@ local function themesTab()
 			glyph = t.light == true and "sun" or "moon",
 			title = t.label or t.name,
 			sub = t.origin or "",
+			thumb = t.thumb,
 			active = on,
 			trailing = on and ui.glyph({ name = "check", size = 16, color = "primary" }) or nil,
 			onClick = function() store.apply("theme.set", { "theme", "set", t.name }, function(done) store.refreshThemes(done) end) end,
@@ -249,6 +251,11 @@ function onOpen(_context)
 	store.refreshAppearance("dock")
 	store.refreshAppearance("island")
 	store.refreshThemes()
+	if not store.get("th_wp") then
+		-- The wallpapers download on demand, so ask for the missing ones once and redraw the list.
+		store.set("th_wp", true)
+		bxrig.run({ "theme", "wallpapers" }, function() store.refreshThemes() end, 120000)
+	end
 end
 
 function onClose()
