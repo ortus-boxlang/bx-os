@@ -3,13 +3,15 @@
  *
  *   weather [in] PLACE [--json]            now, feels like, today's high and low, wind. `weather in Mexico City`, `weather en Tokio`. No place: yours
  *   weather place [PLACE|auto] [--yes]     show your place; set it by name; `auto` guesses it from your IP address (the location service sees the address)
+ *   weather place list|add PLACE|use NAME|remove NAME [--yes]   the places you saved (up to 10): list them, add one by name, make one the current place, drop one
  *   weather units [auto|c|f] [--yes]       Celsius or Fahrenheit (auto follows the country of your locale: Fahrenheit for US, LR, MM, BS, BZ, KY, PW)
+ *   weather units wind auto|kmh|mph|ms|kn [--yes]   and weather units pressure hpa|inhg|mmhg [--yes]: the wind and pressure units (wind auto follows the temperature unit)
  *   weather search PLACE [--json]          the places that match (a picker uses it)
  *   weather world [--json]                 your place and every zone of the world clock with its weather (what the Clock panel shows)
  *
  * The weather comes from Open-Meteo (no key; only the coordinates are sent). The place search takes the name in any language and answers in the language of
  * your locale (LC_ALL, LC_MESSAGES, LANG). An answer is kept for 15 minutes in ~/.cache/bxrig/weather; with no network the last one is shown and marked
- * stale. The words of a weather code ("Light rain") are English for now. Your place and units are in ~/.config/bxrig/weather.json.
+ * stale. The words of a weather code ("Light rain") are English for now. Your place, saved places and units are in ~/.config/bxrig/weather.json.
  * Exit: 0 done, 2 bad usage or a plan without --yes, 4 no such place or none set, 6 the service could not be reached.
  */
 class Weather {
@@ -38,16 +40,45 @@ class Weather {
 	function file() { return variables.environ.config( "weather.json" ); }
 
 	/**
-	 * Your place and units.
+	 * Your place, saved places and units.
 	 *
-	 * @return { place: {} or a place, units: auto|c|f }
+	 * @return { place: {} or a place, units: auto|c|f, wind: auto|kmh|mph|ms|kn, pressure: hpa|inhg|mmhg, saved: [ place ] }
 	 */
 	function settings() {
-		var s = variables.store.read( file(), { place: {}, units: "auto" } );
+		var s = variables.store.read( file(), { place: {}, units: "auto", wind: "auto", pressure: "hpa", saved: [] } );
 		if ( !isStruct( s.place ) ) s.place = {};
 		if ( !arrayFind( [ "auto", "c", "f" ], s.units ) ) s.units = "auto";
+		if ( !structKeyExists( s, "wind" ) || !arrayFind( windUnits(), s.wind ) ) s.wind = "auto";
+		if ( !structKeyExists( s, "pressure" ) || !arrayFind( pressureUnits(), s.pressure ) ) s.pressure = "hpa";
+		if ( !structKeyExists( s, "saved" ) || !isArray( s.saved ) ) s.saved = [];
 		return s;
 	}
+
+	/**
+	 * Writes the settings back, keeping every field.
+	 *
+	 * @what A word for the error message.
+	 * @s The settings struct from settings().
+	 *
+	 * @return 0 when written, else the write error code.
+	 */
+	function save( what, s ) {
+		return variables.store.write( arguments.what, file(), { place: arguments.s.place, units: arguments.s.units, wind: arguments.s.wind, pressure: arguments.s.pressure, saved: arguments.s.saved } );
+	}
+
+	/**
+	 * The wind units that can be chosen.
+	 *
+	 * @return Array: auto, kmh, mph, ms, kn.
+	 */
+	function windUnits() { return [ "auto", "kmh", "mph", "ms", "kn" ]; }
+
+	/**
+	 * The pressure units that can be chosen.
+	 *
+	 * @return Array: hpa, inhg, mmhg.
+	 */
+	function pressureUnits() { return [ "hpa", "inhg", "mmhg" ]; }
 
 	/**
 	 * The unit in use: "c" or "f".
@@ -94,7 +125,7 @@ class Weather {
 		var t = now();
 		if ( isStruct( old ) && structKeyExists( old, "fetched" ) && t - old.fetched < 900 && structKeyExists( old, "now" ) ) return { ok: true, raw: old, stale: false, error: "" };
 		var base = variables.environ.get( "BXRIG_FORECAST_URL", variables.places.catalog().services.forecast );
-		var r = variables.http.getQuery( base, [ "latitude=" & arguments.lat, "longitude=" & arguments.lon, "current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m,relative_humidity_2m,is_day", "daily=temperature_2m_max,temperature_2m_min", "timezone=auto", "forecast_days=1" ], 15 );
+		var r = variables.http.getQuery( base, [ "latitude=" & arguments.lat, "longitude=" & arguments.lon, "current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m,relative_humidity_2m,surface_pressure,is_day", "daily=temperature_2m_max,temperature_2m_min", "timezone=auto", "forecast_days=1" ], 15 );
 		var j = "";
 		if ( r.ok ) { try { j = jsonDeserialize( r.output ); } catch ( any e ) { j = ""; } }
 		if ( !isStruct( j ) || !structKeyExists( j, "current" ) ) {
@@ -102,7 +133,7 @@ class Weather {
 			return { ok: false, raw: {}, stale: false, error: "could not read the weather (no network?)" };
 		}
 		var c = j.current;
-		var raw = { fetched: t, now: { temp: c.temperature_2m, feels: c.apparent_temperature, code: c.weather_code, wind: c.wind_speed_10m, humidity: structKeyExists( c, "relative_humidity_2m" ) ? c.relative_humidity_2m : 0, is_day: c.is_day == 1 }, high: j.daily.temperature_2m_max[ 1 ], low: j.daily.temperature_2m_min[ 1 ] };
+		var raw = { fetched: t, now: { temp: c.temperature_2m, feels: c.apparent_temperature, code: c.weather_code, wind: c.wind_speed_10m, humidity: structKeyExists( c, "relative_humidity_2m" ) ? c.relative_humidity_2m : 0, pressure: structKeyExists( c, "surface_pressure" ) ? c.surface_pressure : 0, is_day: c.is_day == 1 }, high: j.daily.temperature_2m_max[ 1 ], low: j.daily.temperature_2m_min[ 1 ] };
 		directoryCreate( getDirectoryFromPath( f ), true, true );
 		fileWrite( f, jsonSerialize( raw ) );
 		return { ok: true, raw: raw, stale: false, error: "" };
@@ -111,20 +142,28 @@ class Weather {
 	/**
 	 * A reading in the units you use, with the words and the glyph.
 	 *
-	 * @param raw The metric reading.
-	 * @param u c or f.
+	 * @raw The metric reading.
+	 * @u c or f.
+	 * @wind The wind unit: kmh, mph, ms or kn ("" follows u: mph for f, km/h for c).
+	 * @pressure The pressure unit: hpa, inhg or mmhg.
 	 *
-	 * @return { temp, feels, high, low, unit, wind, wind_unit, humidity, code, text, glyph, is_day }
+	 * @return { temp, feels, high, low, unit, wind, wind_unit, pressure, pressure_unit, humidity, code, text, glyph, is_day }
 	 */
-	function present( raw, u ) {
+	function present( raw, u, wind = "", pressure = "hpa" ) {
 		var f = arguments.u == "f";
 		var codes = variables.places.catalog().codes;
 		var k = toString( int( arguments.raw.now.code ) );
 		var w = structKeyExists( codes, k ) ? codes[ k ] : { text: "Unknown", day: "cloud", night: "cloud" };
 		var conv = function( c ) { return f ? round( c * 9 / 5 + 32 ) : round( c ); };
+		var wu = len( arguments.wind ) && arguments.wind != "auto" ? arguments.wind : ( f ? "mph" : "kmh" );
+		var wf = { kmh: 1, mph: 0.621371, ms: 0.277778, kn: 0.539957 };
+		var wl = { kmh: "km/h", mph: "mph", ms: "m/s", kn: "kn" };
+		var hp = structKeyExists( arguments.raw.now, "pressure" ) ? arguments.raw.now.pressure : 0;
+		var pv = arguments.pressure == "inhg" ? round( hp * 0.02953 * 100 ) / 100 : ( arguments.pressure == "mmhg" ? round( hp * 0.750062 ) : round( hp ) );
+		var pl = { hpa: "hPa", inhg: "inHg", mmhg: "mmHg" };
 		return {
 			temp: conv( arguments.raw.now.temp ), feels: conv( arguments.raw.now.feels ), high: conv( arguments.raw.high ), low: conv( arguments.raw.low ),
-			unit: f ? "F" : "C", wind: f ? round( arguments.raw.now.wind * 0.621371 ) : round( arguments.raw.now.wind ), wind_unit: f ? "mph" : "km/h",
+			unit: f ? "F" : "C", wind: round( arguments.raw.now.wind * wf[ wu ] ), wind_unit: wl[ wu ], pressure: pv, pressure_unit: pl[ arguments.pressure ],
 			humidity: arguments.raw.now.humidity, code: int( arguments.raw.now.code ), text: w.text, glyph: arguments.raw.now.is_day ? w.day : w.night, is_day: arguments.raw.now.is_day
 		};
 	}
@@ -139,7 +178,7 @@ class Weather {
 	function forPlace( place ) {
 		var r = reading( arguments.place.latitude, arguments.place.longitude );
 		if ( !r.ok ) return { ok: false, weather: {}, stale: false, error: r.error };
-		return { ok: true, weather: present( r.raw, unit( settings() ) ), stale: r.stale, error: "" };
+		return { ok: true, weather: present( r.raw, unit( settings() ), settings().wind, settings().pressure ), stale: r.stale, error: "" };
 	}
 
 	/**
@@ -218,10 +257,11 @@ class Weather {
 	 */
 	function placeCmd( args, yes, dry, asJson ) {
 		var s = settings();
+		if ( arguments.args.len() && arrayFind( [ "list", "add", "use", "remove" ], arguments.args[ 1 ] ) ) return savedCmd( arguments.args, arguments.yes, arguments.dry, arguments.asJson );
 		var text = placeText( arguments.args );
 		if ( !len( text ) ) {
 			var has = structCount( s.place ) > 0;
-			return variables.out.say( "ok", { place: s.place, units: s.units }, arguments.asJson, [ has ? "your place: " & variables.places.label( s.place ) & " (" & s.place.timezone & ")" : "no place is set: bxrig weather place Madrid --yes, or bxrig weather place auto --yes" ] );
+			return variables.out.say( "ok", { place: s.place, units: s.units, saved: s.saved }, arguments.asJson, [ has ? "your place: " & variables.places.label( s.place ) & " (" & s.place.timezone & ")" : "no place is set: bxrig weather place Madrid --yes, or bxrig weather place auto --yes" ] );
 		}
 		var mut = new bxrig.util.Mutation( variables.out );
 		if ( text == "auto" ) {
@@ -236,9 +276,73 @@ class Weather {
 			s.place = found.places[ 1 ];
 			if ( arguments.dry || !arguments.yes ) return mut.show( "set your place to " & variables.places.label( s.place ), { place: s.place }, arguments.asJson, arguments.dry );
 		}
-		var code = variables.store.write( "weather place", file(), { place: s.place, units: s.units } );
+		var code = save( "weather place", s );
 		if ( code != 0 ) return variables.out.fail( "failed", "could not write " & file(), arguments.asJson );
 		return variables.out.say( "ok", { place: s.place }, arguments.asJson, [ "your place: " & variables.places.label( s.place ) & " (" & s.place.timezone & ")" ] );
+	}
+
+	/**
+	 * Finds a saved place by its number in the list or by part of its label.
+	 *
+	 * @s The settings.
+	 * @text A number (1 is the first) or words from the place's label.
+	 *
+	 * @return The index in s.saved, or 0 when there is no match.
+	 */
+	function savedIndex( s, text ) {
+		var t = lCase( trim( arguments.text ) );
+		if ( isNumeric( t ) && int( t ) >= 1 && int( t ) <= arguments.s.saved.len() ) return int( t );
+		for ( var i = 1; i <= arguments.s.saved.len(); i++ ) if ( find( t, lCase( variables.places.label( arguments.s.saved[ i ] ) ) ) > 0 || lCase( arguments.s.saved[ i ].name ) == t ) return i;
+		return 0;
+	}
+
+	/**
+	 * `weather place list|add|use|remove`: the places you keep for the weather picker.
+	 *
+	 * @args The words, the first is the verb.
+	 * @yes Whether --yes was given.
+	 * @dry Whether to only show what would happen.
+	 * @asJson Whether to answer as JSON.
+	 *
+	 * @return The exit code: 0 done, 2 usage or a plan, 4 no such place, 6 the file could not be written.
+	 */
+	function savedCmd( args, yes, dry, asJson ) {
+		var s = settings();
+		var verb = arguments.args[ 1 ];
+		var text = arguments.args.len() > 1 ? trim( arguments.args.slice( 2 ).toList( " " ) ) : "";
+		if ( verb == "list" ) {
+			var lines = s.saved.map( function( p, i ) { return i & "  " & variables.places.label( p ) & ( structKeyExists( s.place, "latitude" ) && p.latitude == s.place.latitude && p.longitude == s.place.longitude ? "  (current)" : "" ); } );
+			if ( !s.saved.len() ) lines.append( "No saved places. Add one: bxrig weather place add Madrid --yes" );
+			return variables.out.say( "ok", { place: s.place, saved: s.saved }, arguments.asJson, lines );
+		}
+		if ( !len( text ) ) return variables.out.fail( "usage", new bxrig.CommandSpec().usage( "weather" ), arguments.asJson );
+		var mut = new bxrig.util.Mutation( variables.out );
+		if ( verb == "add" ) {
+			var found = variables.places.search( text, 1 );
+			if ( !found.ok ) return variables.out.fail( "precondition", found.error, arguments.asJson );
+			var np = found.places[ 1 ];
+			if ( arguments.dry || !arguments.yes ) return mut.show( "save " & variables.places.label( np ) & " in your places", { place: np }, arguments.asJson, arguments.dry );
+			var dup = s.saved.filter( function( p ) { return abs( p.latitude - np.latitude ) < 0.01 && abs( p.longitude - np.longitude ) < 0.01; } );
+			if ( !dup.len() ) {
+				if ( s.saved.len() >= 10 ) return variables.out.fail( "precondition", "you can keep 10 places; remove one first: bxrig weather place remove NAME --yes", arguments.asJson );
+				s.saved.append( np );
+			}
+			if ( save( "weather places", s ) != 0 ) return variables.out.fail( "failed", "could not write " & file(), arguments.asJson );
+			return variables.out.say( "ok", { place: np, saved: s.saved }, arguments.asJson, [ "saved " & variables.places.label( np ) ] );
+		}
+		var at = savedIndex( s, text );
+		if ( !at ) return variables.out.fail( "precondition", "no saved place matches " & text & ": bxrig weather place list", arguments.asJson );
+		var pick = s.saved[ at ];
+		if ( verb == "use" ) {
+			if ( arguments.dry || !arguments.yes ) return mut.show( "set your place to " & variables.places.label( pick ), { place: pick }, arguments.asJson, arguments.dry );
+			s.place = pick;
+			if ( save( "weather places", s ) != 0 ) return variables.out.fail( "failed", "could not write " & file(), arguments.asJson );
+			return variables.out.say( "ok", { place: pick, saved: s.saved }, arguments.asJson, [ "your place: " & variables.places.label( pick ) ] );
+		}
+		if ( arguments.dry || !arguments.yes ) return mut.show( "remove " & variables.places.label( pick ) & " from your places", { place: pick }, arguments.asJson, arguments.dry );
+		s.saved.deleteAt( at );
+		if ( save( "weather places", s ) != 0 ) return variables.out.fail( "failed", "could not write " & file(), arguments.asJson );
+		return variables.out.say( "ok", { removed: pick, saved: s.saved }, arguments.asJson, [ "removed " & variables.places.label( pick ) ] );
 	}
 
 	/**
@@ -253,12 +357,25 @@ class Weather {
 	 */
 	function unitsCmd( args, yes, dry, asJson ) {
 		var s = settings();
-		if ( !arguments.args.len() ) return variables.out.say( "ok", { units: s.units, in_use: unit( s ) }, arguments.asJson, [ "units: " & s.units & " (showing " & uCase( unit( s ) ) & ")" ] );
+		var wl = { kmh: "km/h", mph: "mph", ms: "m/s", kn: "kn" };
+		var inUse = function( s ) { return s.wind != "auto" ? s.wind : ( unit( s ) == "f" ? "mph" : "kmh" ); };
+		if ( !arguments.args.len() ) return variables.out.say( "ok", { units: s.units, in_use: unit( s ), wind: s.wind, wind_in_use: inUse( s ), pressure: s.pressure }, arguments.asJson, [ "units: " & s.units & " (showing " & uCase( unit( s ) ) & "), wind " & wl[ inUse( s ) ] & ", pressure " & s.pressure ] );
+		if ( arrayFind( [ "wind", "pressure" ], arguments.args[ 1 ] ) ) {
+			var what = arguments.args[ 1 ];
+			var want = arguments.args.len() == 2 ? lCase( arguments.args[ 2 ] ) : "";
+			if ( !arrayFind( what == "wind" ? windUnits() : pressureUnits(), want ) ) return variables.out.fail( "usage", new bxrig.CommandSpec().usage( "weather" ), arguments.asJson );
+			var planData = {};
+			planData[ what ] = want;
+			if ( arguments.dry || !arguments.yes ) return new bxrig.util.Mutation( variables.out ).show( "show the " & what & " in " & want, planData, arguments.asJson, arguments.dry );
+			s[ what ] = want;
+			if ( save( "weather units", s ) != 0 ) return variables.out.fail( "failed", "could not write " & file(), arguments.asJson );
+			return variables.out.say( "ok", { wind: s.wind, wind_in_use: inUse( s ), pressure: s.pressure }, arguments.asJson, [ what & ": " & want ] );
+		}
 		var v = lCase( arguments.args[ 1 ] );
 		if ( !arrayFind( [ "auto", "c", "f" ], v ) ) return variables.out.fail( "usage", new bxrig.CommandSpec().usage( "weather" ), arguments.asJson );
 		if ( arguments.dry || !arguments.yes ) return new bxrig.util.Mutation( variables.out ).show( "show temperatures in " & v, { units: v }, arguments.asJson, arguments.dry );
 		s.units = v;
-		var code = variables.store.write( "weather units", file(), { place: s.place, units: s.units } );
+		var code = save( "weather units", s );
 		if ( code != 0 ) return variables.out.fail( "failed", "could not write " & file(), arguments.asJson );
 		return variables.out.say( "ok", { units: v, in_use: unit( s ) }, arguments.asJson, [ "units: " & v ] );
 	}

@@ -19,7 +19,7 @@ case "$url" in
       *) echo '{"generationtime_ms":0.3}' ;;
     esac ;;
   *api.open-meteo.com*)
-    echo '{"current":{"temperature_2m":6.3,"apparent_temperature":4.8,"weather_code":61,"wind_speed_10m":10.0,"relative_humidity_2m":71,"is_day":1},"daily":{"temperature_2m_max":[18.8],"temperature_2m_min":[5.9]}}' ;;
+    echo '{"current":{"temperature_2m":6.3,"apparent_temperature":4.8,"weather_code":61,"wind_speed_10m":10.0,"relative_humidity_2m":71,"surface_pressure":1013.0,"is_day":1},"daily":{"temperature_2m_max":[18.8],"temperature_2m_min":[5.9]}}' ;;
   *ipwho.is*)
     echo '{"success":true,"city":"Madrid","region":"Madrid","country":"Spain","country_code":"ES","latitude":40.41,"longitude":-3.7,"timezone":{"id":"Europe/Madrid"}}' ;;
   *) exit 22 ;;
@@ -95,4 +95,21 @@ run "$binary" time near @-33.9,151.2 --json | jq -e '.data.zone == "Australia/Sy
 # ---- the bar clock has no weather setting (weather stays in the cities and Dense's Noctalia widget) ----
 run "$binary" appearance bar layout standard >/dev/null; grep -q '^\[plugin_settings."bxrig/clock"\]' "$tmp/cfg/noctalia/config.toml" || fail 'the Clock plugin settings were not rendered'
 ! grep -q '^weather = ' "$tmp/cfg/noctalia/config.toml" || fail 'the Clock plugin has no weather-in-bar setting'
+
+# ---- saved places, wind and pressure units ----
+run "$binary" weather place list --json | jq -e '.data.saved == []' >/dev/null || fail 'no saved places at first'
+[[ "$(code "$binary" weather place add Sydney)" == 2 ]] || fail 'add without --yes is a plan'
+run "$binary" weather place add Sydney --yes >/dev/null; run "$binary" weather place add Sydney --yes >/dev/null; run "$binary" weather place add Madrid --yes >/dev/null
+run "$binary" weather place list --json | jq -e '(.data.saved | length) == 2 and .data.saved[0].country_code == "AU"' >/dev/null || fail 'two places saved, a duplicate is not added twice'
+jq -e '.place.name == "Madrid" and (.saved | length) == 2' "$tmp/cfg/bxrig/weather.json" >/dev/null || fail 'saving a place keeps your current place'
+run "$binary" weather place use sydney --yes --json | jq -e '.data.place.country_code == "AU"' >/dev/null || fail 'use sets the current place by part of its name'
+run "$binary" weather place use 2 --yes --json | jq -e '.data.place.name == "Madrid"' >/dev/null || fail 'use takes a number from the list'
+[[ "$(code "$binary" weather place use Atlantis --yes)" == 4 ]] || fail 'an unknown saved place exits 4'
+run "$binary" weather place remove 1 --yes --json | jq -e '(.data.saved | length) == 1 and .data.removed.country_code == "AU"' >/dev/null || fail 'remove drops it'
+run "$binary" weather units wind ms --yes >/dev/null; run "$binary" weather units pressure inhg --yes >/dev/null
+run "$binary" weather --json | jq -e '.data.weather.wind_unit == "m/s" and .data.weather.wind == 3 and .data.weather.pressure_unit == "inHg" and .data.weather.pressure == 29.91' >/dev/null || fail 'wind 10 km/h is 3 m/s, 1013 hPa is 29.91 inHg'
+run "$binary" weather units --json | jq -e '.data.wind == "ms" and .data.pressure == "inhg"' >/dev/null || fail 'units shows wind and pressure'
+[[ "$(code "$binary" weather units wind furlongs --yes)" == 2 ]] || fail 'a bad wind unit exits 2'
+run "$binary" weather units pressure mmhg --yes >/dev/null; run "$binary" weather --json | jq -e '.data.weather.pressure == 760' >/dev/null || fail 'mmHg'
+jq -e '.place.name == "Madrid" and (.saved | length) == 1' "$tmp/cfg/bxrig/weather.json" >/dev/null || fail 'changing units keeps the places'
 echo "weather-test ok"

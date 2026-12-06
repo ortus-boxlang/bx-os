@@ -1046,7 +1046,11 @@ The weather where you are or anywhere you name, typed in your own language; your
 ```text
 bxrig weather [in] PLACE [--json]
 bxrig weather place [PLACE | auto] [--yes]
+bxrig weather place list [--json]
+bxrig weather place add PLACE | use NAME | remove NAME [--yes] [--json]
 bxrig weather units [auto|c|f] [--yes]
+bxrig weather units wind auto|kmh|mph|ms|kn [--yes]
+bxrig weather units pressure hpa|inhg|mmhg [--yes]
 bxrig weather search PLACE [--json]
 bxrig weather world [--json]
 ```
@@ -1061,7 +1065,7 @@ bxrig weather place auto --yes
 bxrig weather units f --yes
 ```
 
-> The weather comes from Open-Meteo (no key; only coordinates are sent). The place search takes the name in any language and answers in the language of your locale. A reading is kept 15 minutes in `~/.cache/bxrig/weather`; offline, the last one shows marked as stale. `place auto` guesses your place from your IP address with ipwho.is (it sees the address); it asks first (a plan without `--yes`). Units auto: Fahrenheit for US, LR, MM, BS, BZ, KY and PW locales, Celsius elsewhere. The words of a weather code are English for now. Your place and units are in `~/.config/bxrig/weather.json`.
+> The weather comes from Open-Meteo (no key; only coordinates are sent). The place search takes the name in any language and answers in the language of your locale. A reading is kept 15 minutes in `~/.cache/bxrig/weather`; offline, the last one shows marked as stale. `place auto` guesses your place from your IP address with ipwho.is (it sees the address); it asks first (a plan without `--yes`). Units auto: Fahrenheit for US, LR, MM, BS, BZ, KY and PW locales, Celsius elsewhere. The words of a weather code are English for now. Your place, the places you saved (up to 10: `place add`, `place use`, `place remove`) and your units are in `~/.config/bxrig/weather.json`. Wind follows the temperature unit (mph for Fahrenheit) until you pick one with `units wind`; pressure shows in hPa unless you pick inHg or mmHg.
 
 ### `bxrig ports` {#bxrig-ports}
 
