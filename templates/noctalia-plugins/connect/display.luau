@@ -49,7 +49,10 @@ local function keepBar()
 	local left = math.max(0, math.ceil((keepDeadline - noctalia.nowMs()) / 1000))
 	return ui.row({ gap = 10, align = "center", paddingH = 14, paddingV = 10, radius = 14, fill = "primary/0.16" }, {
 		ui.glyph({ name = "clock", size = 18, color = "primary" }),
-		ui.label({ text = "Keep these settings? Going back in " .. tostring(left) .. " s", fontSize = 13, flexGrow = 1, maxLines = 1 }),
+		ui.column({ gap = 1, flexGrow = 1 }, {
+			ui.label({ text = "Keep these settings?", fontSize = 13, fontWeight = "bold", maxLines = 1 }),
+			ui.label({ text = "Going back in " .. tostring(left) .. " s", fontSize = 11, color = "on_surface_variant", maxLines = 1 }),
+		}),
 		kit.pill("dkeep", "check", "Keep", function() endKeep(false) end, "primary"),
 		kit.pill("dkrev", "arrow-back-up", "Revert", function() endKeep(true) end),
 	})
