@@ -43,5 +43,5 @@ function onOpen(_context)
 		row("d", "stethoscope", "Bluetooth diagnostics", function() openPanel("diag") end),
 		row("s", "settings", "Bluetooth settings", function() openPanel() end),
 	}
-	panel.render(ui.column({ gap = 2, paddingH = 8, paddingV = 8 }, items))
+	panel.render(ui.column({ gap = 2, paddingH = 8, paddingV = 8, fill = "surface", radius = 20 }, items))
 end

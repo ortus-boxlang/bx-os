@@ -50,5 +50,5 @@ function onOpen(_context)
 	table.insert(items, row("s", "gauge", "Speed test", function() open("speed") end))
 	table.insert(items, row("d", "stethoscope", "Network diagnostics", function() open("wifi", "diag") end))
 	table.insert(items, row("n", "settings", "Network settings", function() open("wifi") end))
-	panel.render(ui.column({ gap = 2, paddingH = 8, paddingV = 8 }, items))
+	panel.render(ui.column({ gap = 2, paddingH = 8, paddingV = 8, fill = "surface", radius = 20 }, items))
 end

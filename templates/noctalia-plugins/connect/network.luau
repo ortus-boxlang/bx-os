@@ -379,7 +379,7 @@ function render()
 		store.set("net_tab", id)
 		store.set("net_extra", "")
 	end })
-	panel.render(ui.column({ gap = 14, paddingH = 20, paddingV = 16, flexGrow = 1 }, { tabBar, ui.scroll({ flexGrow = 1, gap = 16 }, body), ui.separator({}), footer }))
+	panel.render(ui.column({ gap = 14, paddingH = 20, paddingV = 16, flexGrow = 1, fill = "surface", radius = 20 }, { tabBar, ui.scroll({ flexGrow = 1, gap = 16 }, body), ui.separator({}), footer }))
 end
 
 function update()

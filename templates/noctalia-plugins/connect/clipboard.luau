@@ -175,7 +175,7 @@ function render()
 		query = t or ""
 		refreshList()
 	end })
-	panel.render(ui.column({ gap = 12, paddingH = 20, paddingV = 16, flexGrow = 1 }, {
+	panel.render(ui.column({ gap = 12, paddingH = 20, paddingV = 16, flexGrow = 1, fill = "surface", radius = 20 }, {
 		head,
 		ui.row({ gap = 8, align = "center" }, { search }),
 		ui.row({ gap = 6 }, pills),

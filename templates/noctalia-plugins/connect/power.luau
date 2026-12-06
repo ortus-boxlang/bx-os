@@ -262,7 +262,7 @@ function render()
 	local tab = store.str(store.get("pw_tab"), "overview")
 	local body = tab == "details" and details() or (tab == "history" and history() or (tab == "automation" and automation() or (tab == "charging" and charging() or overview())))
 	local bar = kit.tabRow({ tabs = { { "overview", "Overview", "battery-3" }, { "charging", "Charging", "plug" }, { "history", "History", "chart-bar" }, { "automation", "Automation", "robot" }, { "details", "Details", "heart-rate-monitor" } }, current = tab, onSelect = function(id) store.set("pw_tab", id) end })
-	panel.render(ui.column({ gap = 14, paddingH = 20, paddingV = 16, flexGrow = 1 }, { bar, ui.scroll({ flexGrow = 1, gap = 16 }, body) }))
+	panel.render(ui.column({ gap = 14, paddingH = 20, paddingV = 16, flexGrow = 1, fill = "surface", radius = 20 }, { bar, ui.scroll({ flexGrow = 1, gap = 16 }, body) }))
 end
 
 function update()

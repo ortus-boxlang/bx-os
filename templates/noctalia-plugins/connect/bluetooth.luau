@@ -160,7 +160,7 @@ function render()
 		kit.pill("rescan", "refresh", "Rescan", startScan),
 		kit.pill("diag", "stethoscope", "Diagnostics", function() store.set("bt_extra", store.get("bt_extra") == "diag" and "" or "diag") end, store.get("bt_extra") == "diag" and "primary" or nil),
 	})
-	panel.render(ui.column({ gap = 10, paddingH = 18, paddingV = 14, flexGrow = 1 }, { ui.scroll({ flexGrow = 1, gap = 10 }, items), ui.separator({}), footer }))
+	panel.render(ui.column({ gap = 10, paddingH = 18, paddingV = 14, flexGrow = 1, fill = "surface", radius = 20 }, { ui.scroll({ flexGrow = 1, gap = 10 }, items), ui.separator({}), footer }))
 end
 
 function update()

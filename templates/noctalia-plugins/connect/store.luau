@@ -247,6 +247,46 @@ function M.refreshPowerExtras()
 	M.fetch("d_pauto", { "power", "automation", "status", "--json" })
 end
 
+-- The last `bxrig appearance bar|dock get` or island status data for `group` ("bar", "dock", "island"), or an empty list.
+function M.appearance(group)
+	return M.data("d_ap_" .. group, { keys = {}, settings = {} })
+end
+
+function M.refreshAppearance(group, done)
+	if group == "island" then
+		M.fetch("d_ap_island", { "appearance", "island", "status", "--json" }, done)
+	else
+		M.fetch("d_ap_" .. group, { "appearance", group, "get", "--json" }, done)
+	end
+end
+
+-- The bundled and installed themes, and the one in use.
+function M.themes()
+	return M.data("d_themes", { themes = {}, current = "" }), M.data("d_theme", { name = "", mode = "theme" })
+end
+
+function M.refreshThemes(done)
+	M.fetch("d_themes", { "theme", "list", "--json" })
+	M.fetch("d_theme", { "theme", "status", "--json" }, done)
+end
+
+-- Changes a look setting without a toast: runs `bxrig ARGS...`, coalesced per `key` (a dragged slider ends on its last value), then refreshes.
+-- A failure shows a toast with the CLI's reason.
+function M.apply(key, args, refresh)
+	M.coalesce("ap-" .. key, function(done)
+		bxrig.run(args, function(ok, msg)
+			if not ok then
+				M.toast("That did not work" .. (msg ~= "" and (": " .. msg) or ""), "alert-circle", 8)
+			end
+			if refresh then
+				refresh(done)
+			else
+				done()
+			end
+		end, 30000)
+	end)
+end
+
 -- A toast through the island/announce bridge.
 function M.toast(text, glyph, seconds)
 	noctalia.runAsync({ bxrig.command(), "announce", "send", text, "--glyph=" .. (glyph or "info-circle"), "--seconds=" .. tostring(seconds or 5) }, function(_) end)

@@ -234,7 +234,7 @@ function render()
 	local bar = kit.tabRow({ tabs = { { "out", "Output", "volume" }, { "in", "Input", "microphone" }, { "apps", "Apps", "adjustments-horizontal" }, { "eq", "Equalizer", "chart-bar" }, { "adv", "Advanced", "settings" } }, current = tab, onSelect = function(id)
 		store.set("vol_tab", id)
 	end })
-	panel.render(ui.column({ gap = 14, paddingH = 20, paddingV = 16, flexGrow = 1 }, { bar, ui.scroll({ flexGrow = 1, gap = 16 }, body) }))
+	panel.render(ui.column({ gap = 14, paddingH = 20, paddingV = 16, flexGrow = 1, fill = "surface", radius = 20 }, { bar, ui.scroll({ flexGrow = 1, gap = 16 }, body) }))
 end
 
 function update()
