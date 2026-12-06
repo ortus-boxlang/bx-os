@@ -133,8 +133,8 @@ p = ip.plan( { toolchains: [ "java" ], java_versions: [ "25", "17" ] } );
 testkit.check( "Java versions picked in the wizard go to java setup", cmd( p, "java" ) == "bxrig java setup --versions=25,17" );
 testkit.check( "an empty Java versions answer is just 21", cmd( ip.plan( { toolchains: [], java_versions: [] } ), "java" ) == "bxrig java setup" );
 testkit.check( "no BoxLang step when nothing needs it", arrayFind( ip.plan( { app_mode: "defaults" } ).steps.map( function( s ) { return s.id; } ), "boxlang" ) == 0 );
-p = ip.plan( { app_mode: "defaults", agent_skills: [ "bxrig", "boxlang" ] } );
-testkit.check( "agent skills are one optional step", cmd( p, "agent-skills" ) == "bxrig skills install bxrig boxlang" );
+p = ip.plan( { app_mode: "defaults", ai_agents: [] } );
+testkit.check( "agent skills are always one optional step, never asked", cmd( p, "agent-skills" ) == "bxrig skills install bxrig boxlang matchbox" );
 p = ip.plan( { app_mode: "defaults", dictation: "none" } );
 testkit.check( "dictation none adds nothing", ids( p ) == "apps-basic,default-images,default-pdf" );
 p = ip.plan( { app_mode: "defaults" } );
@@ -144,21 +144,19 @@ testkit.check( "in Basic mode a different default browser is added to the instal
 testkit.check( "the default terminal follows the terminal answer", cmd( ip.plan( { terminal: "kitty" } ), "default-terminal" ) == "bxrig default terminal kitty" );
 
 // ---- AI: agents, keys, default ----
-p = ip.plan( { ai_agents: [ "claude-code", "codex-cli" ], ai_default: "codex-cli", ai_keys: "later" } );
+p = ip.plan( { ai_agents: [ "claude-code", "codex-cli" ], ai_default: "codex-cli" } );
 testkit.check( "agents are installed, a keyring is checked, and the default is set", cmd( p, "welcome-apps" ) == "bxrig install claude-code codex-cli tmux" && cmd( p, "secrets-setup" ) == "bxrig secrets setup" && cmd( p, "ai-default" ) == "bxrig ai default codex-cli" );
-testkit.check( "keys 'later' asks for nothing", find( "key-", ids( p ) ) == 0 );
-testkit.check( "the keyring check comes after the install and before the default", ids( p ) == "welcome-apps,secrets-setup,ai-default" );
-p = ip.plan( { ai_agents: [ "claude-code", "gemini-cli" ], ai_keys: "now", ai_global_keys: [ "GEMINI_API_KEY", "OPENAI_API_KEY" ] } );
-testkit.check( "keys 'now' types one key per chosen agent, as optional steps", cmd( p, "key-ANTHROPIC_API_KEY" ) == "bxrig secrets set ANTHROPIC_API_KEY" && cmd( p, "key-GEMINI_API_KEY" ) == "bxrig secrets set GEMINI_API_KEY" && find( "key-OPENAI_API_KEY", ids( p ) ) == 0 );
-optional = true; for ( s in p.steps ) if ( left( s.id, 4 ) == "key-" && !( s.optional ?: false ) ) optional = false;
-testkit.check( "key steps are optional (skipping never stops the plan)", optional );
-testkit.check( "a global export is planned only for a key of a chosen agent", cmd( p, "global-GEMINI_API_KEY" ) == "bxrig secrets global on GEMINI_API_KEY" && find( "global-OPENAI_API_KEY", ids( p ) ) == 0 );
-p = ip.plan( { ai_agents: [ "opencode-cli" ], ai_keys: "now", ai_providers: [ "novita", "openrouter", "anthropic" ], ai_global_keys: [ "NOVITA_API_KEY", "GROQ_API_KEY" ] } );
-testkit.check( "a many-provider agent implies no key; the ticked providers are asked", cmd( p, "key-NOVITA_API_KEY" ) == "bxrig secrets set NOVITA_API_KEY" && cmd( p, "key-OPENROUTER_API_KEY" ) == "bxrig secrets set OPENROUTER_API_KEY" && cmd( p, "key-ANTHROPIC_API_KEY" ) == "bxrig secrets set ANTHROPIC_API_KEY" && find( "key-OPENAI_API_KEY", ids( p ) ) == 0 );
-testkit.check( "global export only for keys that are being typed", cmd( p, "global-NOVITA_API_KEY" ) == "bxrig secrets global on NOVITA_API_KEY" && find( "global-GROQ_API_KEY", ids( p ) ) == 0 );
-p = ip.plan( { ai_agents: [ "claude-code" ], ai_keys: "now", ai_providers: [ "anthropic", "novita" ] } );
-testkit.check( "a key is asked once even when the agent and the providers both name it", ids( p ) == "welcome-apps,secrets-setup,key-ANTHROPIC_API_KEY,key-NOVITA_API_KEY" );
-testkit.check( "an unknown provider is an error", ip.plan( { ai_keys: "now", ai_providers: [ "nope" ] } ).errors.len() == 1 );
+testkit.check( "no step asks for a key: keys are typed on the AI page and stored there", find( "key-", ids( p ) ) == 0 );
+testkit.check( "the keyring check comes after the install and before the default", ids( p ) == "agent-skills,welcome-apps,secrets-setup,ai-default" );
+p = ip.plan( { ai_agents: [ "claude-code", "gemini-cli" ], key_ANTHROPIC_API_KEY: "stored", ai_global_keys: [ "ANTHROPIC_API_KEY", "GEMINI_API_KEY" ] } );
+testkit.check( "a global export is planned only for a key that was stored", cmd( p, "global-ANTHROPIC_API_KEY" ) == "bxrig secrets global on ANTHROPIC_API_KEY" && find( "global-GEMINI_API_KEY", ids( p ) ) == 0 );
+p = ip.plan( { ai_agents: [ "pi-agent" ], boxy_key_OPENROUTER_API_KEY: "stored", ai_global_keys: [ "OPENROUTER_API_KEY" ] } );
+testkit.check( "a key stored on the Boxy page can be exported too", cmd( p, "global-OPENROUTER_API_KEY" ) == "bxrig secrets global on OPENROUTER_API_KEY" );
+p = ip.plan( { boxy: "now", boxy_model: "cloud", boxy_provider: "openrouter" } );
+testkit.check( "a cloud Boxy gets its model step after Boxy is made", cmd( p, "boxy-model" ) == "bxrig boxy model cloud openrouter" && arrayFind( p.steps.map( function( s ) { return s.id; } ), "boxy" ) > 0 );
+testkit.check( "a local Boxy has no model step", find( "boxy-model", ids( ip.plan( { boxy: "now", boxy_model: "local" } ) ) ) == 0 );
+testkit.check( "Local AI later downloads nothing", find( "ai-setup", ids( ip.plan( { ai_local_when: "later", ai_local: [ "llamacpp", "ollama" ] } ) ) ) == 0 && find( "ollama", ids( ip.plan( { ai_local_when: "later", ai_local: [ "ollama" ] } ) ) ) == 0 );
+testkit.check( "Local AI now keeps the setup step", find( "ai-setup", ids( ip.plan( { ai_local_when: "now", ai_local: [ "llamacpp" ] } ) ) ) > 0 );
 testkit.check( "local model apps you tick are installed as they are", cmd( ip.plan( { ai_local: [ "ollama", "jan" ] } ), "welcome-apps" ) == "bxrig install ollama jan" );
 p = ip.plan( { ai_local: [ "llamacpp" ] } );
 testkit.check( "llama.cpp ticked: one optional ai setup step with the balanced pick, and no package for it", ids( p ) == "ai-setup" && cmd( p, "ai-setup" ) == "bxrig ai setup --yes" && first( p ).optional && cmd( p, "welcome-apps" ) == "" );
@@ -185,7 +183,7 @@ testkit.check( "no keys step without an answer", find( "key-", ids( ip.plan( { a
 p = ip.plan( { ai_agents: [ "claude-code" ], ai_default: "gemini-cli" } );
 testkit.check( "a default agent that was not ticked is installed too", cmd( p, "welcome-apps" ) == "bxrig install claude-code gemini-cli tmux" );
 testkit.check( "an unknown default agent is an error", ip.plan( { ai_default: "bogus" } ).errors.len() == 1 );
-testkit.check( "no agents, no keyring step", ids( ip.plan( { ai_agents: [], ai_keys: "later" } ) ) == "" );
+testkit.check( "no agents, no keyring step (the skills still go in)", ids( ip.plan( { ai_agents: [], ai_keys: "later" } ) ) == "agent-skills" );
 
 
 // NAS, remote backups and the backup layers

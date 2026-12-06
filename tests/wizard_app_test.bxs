@@ -223,3 +223,32 @@ testkit.check( "going back does not call it", leftPages.len() == 1 );
 tr = new bxrig.WizardApp( jsonDeserialize( new bxrig.WizardData().allPages() ), {}, { onLeave: function( pageId, answers ) { throw( message = "boom" ); } } );
 tr.onKey( "Enter" ); tr.nextPage();
 testkit.check( "an error in onLeave never stops the wizard", tr.screen() == "page" && tr.pageIndex() == 2 );
+
+// ---- secret questions: the key goes to the sink, never into the answers ----
+sspec = { title: "t", tagline: "", pages: [ { id: "ai", title: "AI", intro: "", questions: [
+				{ type: "multi", id: "ai_agents", label: "Agents", default: [ "claude-code" ], options: [ { value: "claude-code", label: "Claude Code" }, { value: "codex-cli", label: "Codex" } ] },
+				{ type: "secret", id: "key_ANTHROPIC_API_KEY", env: "ANTHROPIC_API_KEY", label: "Anthropic API key", when: { id: "ai_agents", has: "claude-code" } },
+				{ type: "secret", id: "key_OPENAI_API_KEY", env: "OPENAI_API_KEY", label: "OpenAI API key", when: { id: "ai_agents", has: "codex-cli" } },
+				{ type: "choice", id: "x", label: "X", default: "a", options: [ { value: "a", label: "A" }, { value: "b", label: "B" } ], when: { all: [ { id: "ai_agents", has: "claude-code" }, { id: "ai_agents", has: "codex-cli" } ] } }
+			] } ] };
+stored = [];
+sa = new bxrig.WizardApp( sspec, {}, { secretSink: function( env, value ) { stored.append( env & "=" & value ); return ""; } } );
+sa.onKey( "Enter" );
+testkit.check( "a secret only shows when its condition holds", sa.rows().filter( function( r ) { return r.kind == "field"; } ).len() == 1 && sa.rows().filter( function( r ) { return r.kind == "opt" && r.q == 3; } ).len() == 0 );
+sa.onKey( "Down" ); sa.onKey( "Down" );
+fieldRow = 0; rs = sa.rows(); for ( i = 1; i <= rs.len(); i++ ) if ( rs[ i ].kind == "field" ) { fieldRow = i; break; }
+sa.act( { kind: "focus", n: fieldRow } );
+for ( c in [ "s", "k", "-", "1" ] ) sa.onKey( c );
+testkit.check( "typing fills a hidden buffer, not the answer", sa.secretLength( "key_ANTHROPIC_API_KEY" ) == 4 && sa.answerString( "key_ANTHROPIC_API_KEY" ) == "" );
+sa.onKey( "Backspace" );
+testkit.check( "backspace works on a secret", sa.secretLength( "key_ANTHROPIC_API_KEY" ) == 3 );
+sa.onKey( "1" ); sa.onKey( "Enter" );
+testkit.check( "Enter stores the key through the sink and keeps only 'stored'", stored.len() == 1 && stored[ 1 ] == "ANTHROPIC_API_KEY=sk-1" && sa.answerString( "key_ANTHROPIC_API_KEY" ) == "stored" && sa.secretLength( "key_ANTHROPIC_API_KEY" ) == 0 );
+testkit.check( "the final answers never hold the key", find( "sk-1", jsonSerialize( sa.finalAnswers() ) ) == 0 );
+sa2 = new bxrig.WizardApp( sspec, {}, { secretSink: function( env, value ) { return "no keyring"; } } );
+sa2.onKey( "Enter" ); rs = sa2.rows(); for ( i = 1; i <= rs.len(); i++ ) if ( rs[ i ].kind == "field" ) { sa2.act( { kind: "focus", n: i } ); break; }
+sa2.onKey( "a" ); sa2.onKey( "Enter" );
+testkit.check( "a failed store keeps the key typed and leaves the answer empty", sa2.answerString( "key_ANTHROPIC_API_KEY" ) == "" && sa2.secretLength( "key_ANTHROPIC_API_KEY" ) == 1 );
+sa3 = new bxrig.WizardApp( sspec, { ai_agents: [ "claude-code", "codex-cli" ] }, { secretSink: function( env, value ) { return ""; } } );
+sa3.onKey( "Enter" );
+testkit.check( "an `all` condition needs every part", sa3.rows().filter( function( r ) { return r.kind == "opt" && r.q == 4; } ).len() == 2 );

@@ -16,8 +16,8 @@ class InitPlan {
 	 */
 	function welcomeStepIds() {
 		return [ "welcome-apps", "window-layout", "workspaces", "natural-scroll", "keyboard-layouts", "theme", "bar", "dock", "bar-layout", "appgrid", "world-clock", "weather-place", "screensaver", "hot-corners",
-			"wallpaper-pack-", "secrets-setup", "key-", "global-", "agent-skills", "ai-default", "ai-setup", "bx-agents", "boxy",
-			"night-shift", "fingerprint", "airplay" ];
+			"wallpaper-pack-", "secrets-setup", "key-", "global-", "agent-skills", "ai-default", "ai-setup", "bx-agents", "boxy", "boxy-model",
+			"night-shift", "fingerprint" ];
 	}
 
 	/**
@@ -210,13 +210,9 @@ class InitPlan {
 		if ( pick( a, "boxlang_vscode", false ) == true || pick( a, "scheduler", false ) == true ) {
 			out.steps.append( { id: "boxlang", title: "install BoxLang (the steps after this one use it)", argv: [ "sh", "-c", "command -v boxlang >/dev/null 2>&1 && exit 0; command -v bvm >/dev/null 2>&1 || curl -fsSL " & new bxrig.util.Urls().bvm() & " | bash; bvm install latest && bvm use latest" ], optional: true } );
 		}
-		// agent skills (optional: needs the skills hub for boxlang and matchbox; a failure is skipped)
-		var skillPick = pick( a, "agent_skills", [] );
-		if ( skillPick.len() ) {
-			var skArgv = [ "bxrig", "skills", "install" ];
-			for ( var sk in skillPick ) skArgv.append( sk );
-			out.steps.append( { id: "agent-skills", title: "give your coding agents skills (" & skillPick.toList( ", " ) & ")", argv: skArgv, optional: true } );
-		}
+		// agent skills: always installed, the wizard does not ask (optional: the skills hub may be unreachable; a failure is skipped)
+		// (only once the AI page was answered, like every page: a plan without it does nothing here)
+		if ( structKeyExists( a, "ai_agents" ) ) out.steps.append( { id: "agent-skills", title: "give your coding agents skills (bxrig, boxlang, matchbox)", argv: [ "bxrig", "skills", "install", "bxrig", "boxlang", "matchbox" ], optional: true } );
 		// wallpaper packs the user ticked: a download, optional so a failed one does not stop the plan
 		for ( var wpk in pick( a, "wallpaper_packs", [] ) ) out.steps.append( { id: "wallpaper-pack-" & wpk, title: "download the " & wpk & " wallpaper pack", argv: [ "bxrig", "assets", "wallpapers", "install", wpk ], optional: true } );
 		// the BoxLang extension for VS Code (optional: a failure is skipped, the plan goes on)
@@ -269,10 +265,8 @@ class InitPlan {
 		// agent sessions that survive closing the terminal are tmux sessions
 		if ( agentIds.len() ) wApps.append( "tmux" );
 		if ( pick( a, "night_shift", false ) ) wApps.append( "wlsunset" );
-		// trackpad gestures are part of the install (they need the input group, which a login picks up): the packages go with the runner's
-		if ( pick( a, "airplay", false ) ) wApps.append( "uxplay" );
 		// local model apps you ticked (BxRig's own local AI is the ai-setup step below)
-		for ( var id in pick( a, "ai_local", [] ) ) if ( id != "llamacpp" ) wApps.append( id );
+		if ( pick( a, "ai_local_when", "now" ) == "now" ) for ( var id in pick( a, "ai_local", [] ) ) if ( id != "llamacpp" ) wApps.append( id );
 		// the IDEs you ticked
 		for ( var ide in pick( a, "ides", [] ) ) if ( !arrayFind( apps, ide ) ) apps.append( ide );
 		if ( pick( a, "cloud_storage", false ) == true ) { apps.append( "rclone" ); apps.append( "fuse3" ); }
@@ -343,29 +337,17 @@ class InitPlan {
 		// AI: a keyring for the API keys, the keys you chose to type now (optional steps: skipping one never stops the plan), the
 		// keys you chose to export to every shell, and the default agent
 		if ( agentIds.len() ) out.steps.append( { id: "secrets-setup", title: "check for a keyring for your API keys (installs one, with libsecret and age, only if none is found)", argv: [ "bxrig", "secrets", "setup" ] } );
-		// keys to type: the key of every single-provider agent you chose, plus the providers you ticked (OpenCode and others take many)
-		var keyEnvs = [];
-		if ( pick( a, "ai_keys" ) == "now" ) {
-			var provLib = new bxrig.AiProviders();
-			for ( var id in agentIds ) {
-				var ag = agentLib.find( id );
-				if ( !structIsEmpty( ag ) && ag.providers.len() == 1 ) { var env1 = provLib.find( ag.providers[ 1 ] ).env; if ( !arrayFind( keyEnvs, env1 ) ) keyEnvs.append( env1 ); }
-			}
-			for ( var pid in pick( a, "ai_providers", [] ) ) {
-				var pv = provLib.find( pid );
-				if ( structIsEmpty( pv ) ) out.errors.append( "ai_providers: unknown provider " & pid );
-				else if ( !arrayFind( keyEnvs, pv.env ) ) keyEnvs.append( pv.env );
-			}
-			for ( var env in keyEnvs ) out.steps.append( { id: "key-" & env, title: "store your " & provLib.byEnv( env ).name & " API key (typed hidden; you can skip it)", argv: [ "bxrig", "secrets", "set", env ], optional: true } );
-			for ( var gk in pick( a, "ai_global_keys", [] ) ) {
-				if ( arrayFind( keyEnvs, gk ) ) out.steps.append( { id: "global-" & gk, title: "export " & gk & " to every shell (you chose this; every program can read it)", argv: [ "bxrig", "secrets", "global", "on", gk ], optional: true } );
-			}
+		// API keys are typed on the AI and Boxy pages and stored in the keyring there (the answers hold only "stored"), so no step asks for them.
+		// A key you chose to export to every shell is the one step left:
+		for ( var gk in pick( a, "ai_global_keys", [] ) ) {
+			if ( pick( a, "key_" & gk ) == "stored" || pick( a, "boxy_key_" & gk ) == "stored" ) out.steps.append( { id: "global-" & gk, title: "export " & gk & " to every shell (you chose this; every program can read it)", argv: [ "bxrig", "secrets", "global", "on", gk ], optional: true } );
 		}
 		if ( isSet( aiDefault ) && !structIsEmpty( agentLib.find( aiDefault ) ) ) out.steps.append( { id: "ai-default", title: "make " & aiDefault & " your default coding agent", argv: [ "bxrig", "ai", "default", aiDefault ] } );
 		// Local AI on llama.cpp: now (the engine, the picked models, the server, the answer check, the tune if asked) or later with
 		// bxrig ai setup. Optional: a failed download never stops the plan.
 		// (llama.cpp is one of the Local AI tools you can tick; the others are packages in welcome-apps)
-		if ( arrayFind( pick( a, "ai_local", [] ), "llamacpp" ) > 0 ) {
+		// (a "later" answer on the Local AI page downloads nothing; it can be done any time from the bxrig menu)
+		if ( pick( a, "ai_local_when", "now" ) == "now" && arrayFind( pick( a, "ai_local", [] ), "llamacpp" ) > 0 ) {
 			var aiArgv = [ "bxrig", "ai", "setup", "--yes" ];
 			if ( pick( a, "ai_local_picks", "balanced" ) == "all" ) aiArgv.append( "--picks=all" );
 			if ( pick( a, "ai_local_tune", false ) == true ) aiArgv.append( "--tune" );
@@ -375,6 +357,8 @@ class InitPlan {
 		if ( pick( a, "boxy", "later" ) == "now" ) {
 			out.steps.append( { id: "bx-agents", title: "install bx-agents for BoxLang (the agent framework Boxy is built with)", argv: [ "bxrig", "ai", "agents", "install", "--yes" ], optional: true } );
 			out.steps.append( { id: "boxy", title: "make Boxy, your desktop assistant, in ~/Agents/Boxy and start it (Super+Period opens its chat)", argv: [ "bxrig", "ai", "agents", "setup", "--yes" ], optional: true } );
+			// a cloud model for Boxy (the default is the local one); the provider's key was stored on the Boxy page
+			if ( pick( a, "boxy_model", "local" ) == "cloud" && len( pick( a, "boxy_provider" ) ) ) out.steps.append( { id: "boxy-model", title: "give Boxy a cloud model (" & pick( a, "boxy_provider" ) & ")", argv: [ "bxrig", "boxy", "model", "cloud", pick( a, "boxy_provider" ) ], optional: true } );
 		}
 		// Android apps with Waydroid: only when asked for (the wizard's answer defaults to no). Optional: a kernel without binder or an X11
 		// session stops it with a reason, and never stops the plan.
@@ -465,7 +449,7 @@ class InitPlan {
 		// update channel and the daily update notification
 		if ( len( pick( a, "update_channel" ) ) ) out.steps.append( { id: "update-channel", title: "use the " & a.update_channel & " update channel", argv: [ "bxrig", "update", "channel", a.update_channel ] } );
 		if ( pick( a, "update_notifications", false ) ) out.steps.append( { id: "update-notifications", title: "check for updates daily and notify", argv: [ "bxrig", "update", "notifications", "on" ], optional: true } );
-		// night shift, trackpad gestures and the AirPlay receiver (optional: a failure is skipped)
+		// night shift and trackpad gestures (optional: a failure is skipped)
 		if ( pick( a, "night_shift", false ) ) out.steps.append( { id: "night-shift", title: "turn on night shift (sunset and sunrise from your time zone)", argv: [ "bxrig", "nightshift", "on" ], optional: true } );
 		// Apple Magic and Logitech helpers (solaar, upower, libinput-gestures): `input offer` does nothing when `detect` finds no device; no answer means none
 		var inputChoice = pick( a, "input_devices", "none" );
@@ -473,7 +457,6 @@ class InitPlan {
 		// the fingerprint reader: `security fingerprint on` (sudo, polkit, lock screen; installs fprintd). The question is only shown when a reader was found (the hidden detection answer is not kept in the final answers, so no detection means the question was answered); enrolling needs your finger, so it is a next step
 		if ( pick( a, "fingerprint", "none" ) == "all" && pick( a, "fingerprint_detected", "reader" ) != "none" ) out.steps.append( { id: "fingerprint", title: "turn the fingerprint on for sudo, password prompts and the lock screen" & ( pick( a, "fingerprint_detected", "none" ) == "reader" ? " (enroll a finger afterwards)" : "" ), argv: [ "bxrig", "security", "fingerprint", "on" ], optional: true } );
 		if ( pick( a, "gestures", true ) ) out.steps.append( { id: "gestures", title: "set up three-finger trackpad gestures", argv: [ "bxrig", "input", "gestures" ], optional: true } );
-		if ( pick( a, "airplay", false ) ) out.steps.append( { id: "airplay", title: "start the AirPlay receiver", argv: [ "bxrig", "airplay", "on" ], optional: true } );
 		// BxRig on the boot screen and the login screen (both default on; an answers file can turn them off). Optional: a machine without Plymouth or SDDM skips them.
 		if ( pick( a, "boot_splash", true ) ) out.steps.append( { id: "boot-splash", title: "put the BxRig boot splash on the boot screen (Plymouth theme, quiet splash on the kernel command line; backups kept)", argv: [ "bxrig", "setup", "boot" ], optional: true } );
 		if ( pick( a, "login_screen", true ) ) out.steps.append( { id: "login-screen", title: "put the BxRig login screen on SDDM", argv: [ "bxrig", "login", "enable" ], optional: true } );
