@@ -1,0 +1,191 @@
+--!nonstrict
+-- The Display panel: pick a screen, then brightness, scale, refresh rate, night light; the rare settings sit under a collapsed More.
+-- Data: `bxrig display status --json` (screens with modes, scale, rotation, VRR, HDR), `display brightness [status] --json`, `nightshift status --json`.
+-- Changes: `display scale|mode|rotate|vrr|hdr NAME ...`, `display brightness [NAME] set N`, `display layout extend|mirror`, `nightshift on|off`.
+-- Each change applies at once; Hyprland keeps the result (`display revert` goes back).
+local kit = require("./kit.luau")
+local store = require("./store.luau")
+
+local lastRev = nil
+
+local function status() return store.data("d_disp", { monitors = {} }) end
+local function brightness() return store.data("d_bri", {}) end
+local function extBrightness() return store.data("d_ebri", { monitors = {} }) end
+local function night() return store.data("d_night", { active = false }) end
+
+local function refreshAll(done)
+	store.fetch("d_disp", { "display", "status", "--json" }, done)
+	store.fetch("d_bri", { "display", "brightness", "--json" })
+	store.fetch("d_ebri", { "display", "brightness", "status", "--json" })
+	store.fetch("d_night", { "nightshift", "status", "--json" })
+end
+
+local function after() return function(done) refreshAll(done) end end
+
+-- The screen shown: the one picked, else the focused one, else the first.
+local function selected()
+	local ms = status().monitors or {}
+	local want = store.get("dp_mon")
+	local pick = nil
+	for _, m in ipairs(ms) do
+		if m.name == want then pick = m end
+		if pick == nil and m.focused == true and want == nil then pick = m end
+	end
+	return pick or ms[1], ms
+end
+
+local function glyphFor(m) return m.internal == true and "device-laptop" or "device-desktop" end
+
+local function arrangement(sel, ms)
+	local boxes = {}
+	for i, m in ipairs(ms) do
+		local on = sel ~= nil and sel.name == m.name
+		local w = (m.logical and m.logical.width) or m.width or 1920
+		table.insert(boxes, ui.column({ key = "mon-" .. m.name, flexGrow = math.max(1, math.floor(w / 1280)), height = 46, radius = 8, align = "center", justify = "center", gap = 2,
+			fill = on and "primary" or "on_surface/0.12", onClick = function() store.set("dp_mon", m.name) end }, {
+			ui.glyph({ name = glyphFor(m), size = 16, color = on and "on_primary" or "on_surface" }),
+			ui.label({ text = tostring(i), fontSize = 10, fontWeight = "bold", color = on and "on_primary" or "on_surface" }),
+		}))
+	end
+	return ui.row({ gap = 6, align = "end", paddingV = 8, paddingH = 10, radius = 16, fill = "on_surface/0.05" }, boxes)
+end
+
+local function pickRow(label, prefix, options, current, onPick)
+	local pills = {}
+	for _, o in ipairs(options) do
+		table.insert(pills, kit.pill(prefix .. o[1], nil, o[2], function() onPick(o[1]) end, tostring(current) == tostring(o[1]) and "primary" or nil))
+	end
+	return ui.column({ gap = 6 }, { ui.label({ text = string.upper(label), fontSize = 10, fontWeight = "bold", color = "on_surface_variant" }), ui.row({ gap = 6 }, pills) })
+end
+
+local function fmt(n)
+	local v = math.floor((tonumber(n) or 0) * 100 + 0.5) / 100
+	return (v == math.floor(v)) and tostring(math.floor(v)) or tostring(v)
+end
+
+-- The refresh rates the screen offers at its current resolution (at most 4, highest last).
+local function refreshOptions(m)
+	local seen, out = {}, {}
+	for _, md in ipairs(m.modes or {}) do
+		if md.width == m.width and md.height == m.height and not seen[md.refresh] then
+			seen[md.refresh] = true
+			table.insert(out, md)
+		end
+	end
+	table.sort(out, function(a, b) return a.refresh < b.refresh end)
+	while #out > 4 do table.remove(out, 1) end
+	return out
+end
+
+local function resolutionOptions(m)
+	local seen, out = {}, {}
+	for _, md in ipairs(m.modes or {}) do
+		local key = md.width .. "x" .. md.height
+		if not seen[key] then
+			seen[key] = md
+			table.insert(out, md)
+		end
+	end
+	table.sort(out, function(a, b) return a.width * a.height > b.width * b.height end)
+	while #out > 4 do table.remove(out) end
+	return out
+end
+
+local function set(key, args) store.apply("disp." .. key, args, after()) end
+
+-- The brightness of a screen in percent: the laptop panel's, or the external screen's DDC value; nil when it has none.
+local function currentBrightness(m)
+	if m.internal == true then return tonumber(brightness().percent) end
+	for _, e in ipairs(extBrightness().monitors or {}) do
+		if e.name == m.name then return tonumber(e.percent) end
+	end
+	return nil
+end
+
+local function brightnessRow(m)
+	local value, args = nil, nil
+	if m.internal == true then
+		value = tonumber(brightness().percent)
+		args = function(v) return { "display", "brightness", "set", tostring(v) } end
+	else
+		for _, e in ipairs(extBrightness().monitors or {}) do
+			if e.name == m.name then value = tonumber(e.percent) end
+		end
+		args = function(v) return { "display", "brightness", m.name, "set", tostring(v) } end
+	end
+	if value == nil then
+		return ui.label({ text = "This screen has no brightness control here. Use its own buttons.", fontSize = 11, color = "on_surface_variant" })
+	end
+	return kit.sliderRow({ key = "bri-" .. m.name, glyph = "sun", label = "Brightness", value = value, min = 0, max = 100, step = 1, suffix = "%", onChange = function(v) set("bri" .. m.name, args(math.floor(v + 0.5))) end })
+end
+
+local function moreSection(m)
+	local open = store.get("dp_more") == "1"
+	local head = kit.section("More", kit.pill("dpmore", open and "chevron-up" or "chevron-down", open and "Hide" or "Show", function() store.set("dp_more", open and "0" or "1") end))
+	if not open then return { head } end
+	local res = {}
+	for _, md in ipairs(resolutionOptions(m)) do table.insert(res, { md.value, md.width .. "x" .. md.height }) end
+	local out = { head }
+	table.insert(out, pickRow("Resolution", "dres", res, m.current, function(v)
+		local base = string.match(tostring(v), "^[0-9]+x[0-9]+")
+		set("mode" .. m.name, { "display", "mode", m.name, base })
+	end))
+	table.insert(out, pickRow("Rotation", "drot", { { 0, "Normal" }, { 90, "90" }, { 180, "180" }, { 270, "270" } }, m.rotation or 0, function(v) set("rot" .. m.name, { "display", "rotate", m.name, tostring(v) }) end))
+	table.insert(out, kit.toggleRow({ label = "Variable refresh rate", checked = m.vrr == true, onChange = function(v) set("vrr" .. m.name, { "display", "vrr", m.name, v and "on" or "off" }) end }))
+	if m.supports_hdr == true then
+		table.insert(out, kit.toggleRow({ label = "HDR", hint = "Automatic follows the content", checked = m.hdr == true, onChange = function(v) set("hdr" .. m.name, { "display", "hdr", m.name, v and "on" or "off" }) end }))
+	end
+	return out
+end
+
+function render()
+	local m, ms = selected()
+	if m == nil then
+		panel.render(ui.column({ gap = 14, paddingH = 20, paddingV = 16, flexGrow = 1, fill = "surface", radius = 20 }, {
+			ui.label({ text = "No screens found. Display settings need Hyprland.", fontSize = 13, color = "on_surface_variant", maxLines = 3 }),
+		}))
+		return
+	end
+	local on = night().active == true
+	local body = {
+		kit.header({ glyph = glyphFor(m), title = m.description ~= "" and m.description or m.name, caption = m.name .. "  " .. m.width .. "x" .. m.height .. " at " .. fmt(m.refresh) .. " Hz", stat = currentBrightness(m) or "", statLabel = currentBrightness(m) and "brightness" or "" }),
+	}
+	if #ms > 1 then table.insert(body, arrangement(m, ms)) end
+	table.insert(body, brightnessRow(m))
+	local scales = {}
+	for _, s in ipairs({ 1, 1.25, 1.5, 2 }) do table.insert(scales, { s, fmt(s * 100) .. "%" }) end
+	table.insert(body, pickRow("Scale", "dsc", scales, m.scale, function(v) set("scale" .. m.name, { "display", "scale", m.name, tostring(v) }) end))
+	local hz = {}
+	for _, md in ipairs(refreshOptions(m)) do table.insert(hz, { md.value, fmt(md.refresh) .. " Hz" }) end
+	if #hz > 1 then
+		table.insert(body, pickRow("Refresh", "dhz", hz, m.current, function(v) set("hz" .. m.name, { "display", "mode", m.name, tostring(v) }) end))
+	end
+	table.insert(body, kit.section("Night light", ui.toggle({ checked = on, onChange = function(v) store.apply("disp.night", { "nightshift", v and "on" or "off" }, after()) end })))
+	table.insert(body, kit.kv("Schedule", on and "On now, warm until sunrise" or "Sunset to sunrise"))
+	for _, n in ipairs(moreSection(m)) do table.insert(body, n) end
+	local foot = {}
+	if #ms > 1 then
+		table.insert(foot, kit.pill("dmir", "copy", "Mirror", function() set("layout", { "display", "layout", "mirror" }) end))
+		table.insert(foot, kit.pill("dext", "arrows-maximize", "Extend", function() set("layout", { "display", "layout", "extend" }) end, "primary"))
+	end
+	table.insert(foot, kit.pill("drev", "arrow-back-up", "Revert", function() set("revert", { "display", "revert" }) end))
+	panel.render(ui.column({ gap = 14, paddingH = 20, paddingV = 16, flexGrow = 1, fill = "surface", radius = 20 }, { ui.scroll({ flexGrow = 1, gap = 16 }, body), ui.separator({}), ui.row({ gap = 8, justify = "center" }, foot) }))
+end
+
+function update()
+	local r = store.get("rev")
+	if r ~= lastRev then
+		lastRev = r
+		render()
+	end
+end
+
+function onOpen(_context)
+	panel.setWantsSecondTicks(true)
+	render()
+	refreshAll()
+end
+
+function onClose()
+	panel.setWantsSecondTicks(false)
+end
