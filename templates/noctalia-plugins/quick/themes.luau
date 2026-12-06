@@ -75,6 +75,8 @@ local function selectedTheme()
 end
 
 -- Preview image, else the theme's wallpaper, else nil (placeholder).
+local wallpapersAsked = false
+
 local function previewPath(theme)
 	if theme == nil then
 		return nil
@@ -304,4 +306,9 @@ function onOpen(_context)
 	refilter()
 	render()
 	fetch()
+	if not wallpapersAsked then
+		-- The wallpapers download on demand, so ask for the missing ones once and read the list again.
+		wallpapersAsked = true
+		bxrig.run({ "theme", "wallpapers" }, function() fetch() end, 120000)
+	end
 end
