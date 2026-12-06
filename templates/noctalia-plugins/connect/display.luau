@@ -259,55 +259,22 @@ local function brightnessRow(m)
 	return kit.sliderRow({ key = "bri-" .. m.name, glyph = "sun", label = "Brightness", value = value, min = 0, max = 100, step = 1, suffix = "%", onChange = function(v) set("bri" .. m.name, args(math.floor(v + 0.5))) end })
 end
 
--- Scale: three designs to choose from (A stepper, B slider, C presets with a custom step); dp_sd picks the one shown while we decide.
+-- Scale: a stepper, 25 percent a step (50 to 300).
 local function scaleSet(m, pct)
 	pct = math.max(50, math.min(300, pct))
 	setKeep("scale" .. m.name, { "display", "scale", m.name, fmt(pct / 100) })
 end
 
 local function scaleRow(m)
-	local design = store.str(store.get("dp_sd"), "a")
 	local pct = math.floor((tonumber(m.scale) or 1) * 100 + 0.5)
-	local label = ui.label({ text = string.upper("Scale"), fontSize = 10, fontWeight = "bold", color = "on_surface_variant" })
-	local out
-	if design == "b" then
-		out = kit.sliderRow({ key = "dscs-" .. m.name, glyph = "zoom-in", label = "Scale", value = pct, min = 50, max = 300, step = 25, suffix = "%", onChange = function(v) scaleSet(m, math.floor(v + 0.5)) end })
-	elseif design == "c" then
-		local presets = {}
-		for _, s in ipairs({ 100, 125, 150, 200 }) do
-			table.insert(presets, kit.pill("dsc" .. s, nil, tostring(s) .. "%", function() scaleSet(m, s) end, pct == s and "primary" or nil))
-		end
-		local custom = store.get("dp_scustom") == "1"
-		table.insert(presets, kit.pill("dscc", "adjustments", "Custom", function() store.set("dp_scustom", custom and "0" or "1") end, custom and "primary" or nil))
-		local kids = { label, ui.row({ gap = 6 }, presets) }
-		if custom then
-			table.insert(kids, ui.row({ gap = 10, align = "center", justify = "center" }, {
-				kit.pill("dscm", "minus", "", function() scaleSet(m, pct - 5) end),
-				ui.label({ text = tostring(pct) .. "%", fontSize = 18, fontWeight = "bold" }),
-				kit.pill("dscp", "plus", "", function() scaleSet(m, pct + 5) end),
-			}))
-		end
-		out = ui.column({ gap = 6 }, kids)
-	else
-		out = ui.column({ gap = 6 }, {
-			label,
-			ui.row({ gap = 10, align = "center", justify = "center", paddingV = 6, radius = 14, fill = "on_surface/0.05" }, {
-				kit.pill("dscm", "minus", "", function() scaleSet(m, pct - 25) end),
-				ui.label({ text = tostring(pct) .. "%", fontSize = 20, fontWeight = "bold" }),
-				kit.pill("dscp", "plus", "", function() scaleSet(m, pct + 25) end),
-			}),
-		})
-	end
-	return out
-end
-
-local function designPicker()
-	local cur = store.str(store.get("dp_sd"), "a")
-	local pills = {}
-	for _, d in ipairs({ { "a", "A Stepper" }, { "b", "B Slider" }, { "c", "C Presets" } }) do
-		table.insert(pills, kit.pill("dsd" .. d[1], nil, d[2], function() store.set("dp_sd", d[1]) end, cur == d[1] and "primary" or nil))
-	end
-	return ui.row({ gap = 6 }, pills)
+	return ui.column({ gap = 6 }, {
+		ui.label({ text = string.upper("Scale"), fontSize = 10, fontWeight = "bold", color = "on_surface_variant" }),
+		ui.row({ gap = 10, align = "center", justify = "center", paddingV = 6, radius = 14, fill = "on_surface/0.05" }, {
+			kit.pill("dscm", "minus", "", function() scaleSet(m, pct - 25) end),
+			ui.label({ text = tostring(pct) .. "%", fontSize = 20, fontWeight = "bold" }),
+			kit.pill("dscp", "plus", "", function() scaleSet(m, pct + 25) end),
+		}),
+	})
 end
 
 -- Every resolution the screen offers (one row per size, biggest first).
@@ -405,7 +372,6 @@ function render()
 		table.insert(body, brightnessRow(m))
 		table.insert(body, resolutionRow(m))
 		table.insert(body, pickRow("Rotation", "drot", { { 0, "Normal" }, { 90, "90" }, { 180, "180" }, { 270, "270" } }, m.rotation or 0, function(v) setKeep("rot" .. m.name, { "display", "rotate", m.name, tostring(v) }) end))
-		table.insert(body, designPicker())
 		table.insert(body, scaleRow(m))
 		local hz = {}
 		for _, md in ipairs(refreshOptions(m)) do table.insert(hz, { md.value, fmt(md.refresh) .. " Hz" }) end
