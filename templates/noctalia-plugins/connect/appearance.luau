@@ -92,6 +92,12 @@ local function barTab()
 			kit.pill("bst-glassy", "blur", "Glass", function() store.apply("bar.style", { "appearance", "bar", "style", "glassy" }, refresher("bar")) end),
 			kit.pill("bst-opaque", "square-filled", "Solid", function() store.apply("bar.style", { "appearance", "bar", "style", "opaque" }, refresher("bar")) end),
 		}),
+		kit.section("Icon legibility"),
+		pills("bkl-", { "auto", "always", "off" }, store.str(store.get("ap_legibility"), "auto"), function(v)
+			store.quiet("ap_legibility", v)
+			store.apply("bar.legibility", { "appearance", "bar", "legibility", v }, refresher("bar"))
+		end),
+		ui.label({ text = "Auto puts a soft pill behind the icons when the wallpaper and the theme clash. Always keeps it. Off is a pure see-through bar.", fontSize = 10, color = "on_surface_variant", maxLines = 3 }),
 		kit.section("Visibility"),
 		pills("bkm-", { "always", "autohide", "smart" }, hideMode("bar"), function(v) store.apply("bar.mode", { "appearance", "bar", "mode", v }, refresher("bar")) end),
 		kit.section("Basics"),

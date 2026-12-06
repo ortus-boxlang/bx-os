@@ -822,6 +822,7 @@ bxrig appearance bar show|hide|toggle
 bxrig appearance bar position top|bottom|left|right
 bxrig appearance bar style opaque|glassy|clear
 bxrig appearance bar mode always|autohide|smart
+bxrig appearance bar legibility auto|always|off|status|refresh
 bxrig appearance bar clock ID
 bxrig appearance bar battery on|off
 bxrig appearance bar layout minimal|standard|dense|status [--yes]

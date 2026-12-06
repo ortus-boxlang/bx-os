@@ -305,4 +305,23 @@ has 'config-set dock.background_opacity 0.0' && has 'config-set dock.compositor_
 [[ "$(code "$binary" appearance dock background frosted)" == 2 ]] || fail 'an unknown dock background exits 2'
 : > "$LOG"; run "$binary" appearance apply >/dev/null
 has 'config-set bar.main.thickness 52' && has 'config-set dock.icon_size 44' && has 'config-set dock.background_opacity 0.0' || fail "apply pushes the remembered settings again: $(cat "$LOG")"
+# bar legibility: capsules appear only when the wallpaper clashes with the theme mode (a smarter noctalia and a magick that prints a fixed brightness)
+mkdir -p "$tmp/leg"; : > "$tmp/wall.png"
+cat > "$tmp/leg/noctalia" <<'FAKE'
+#!/usr/bin/env bash
+echo "noctalia $*" >> "$LOG"
+case "$2" in
+  config-get) case "$3" in bar.main.background_opacity) echo 0.0 ;; bar.main.capsule) echo "${FAKE_CAPSULE:-false}" ;; esac ;;
+  theme-mode-get) echo "${FAKE_MODE:-dark}" ;;
+  wallpaper-get) echo "$FAKE_WALL" ;;
+esac
+FAKE
+printf '#!/usr/bin/env bash\necho "${FAKE_LUM:-0.2}"\n' > "$tmp/leg/magick"; chmod +x "$tmp/leg"/*
+leg() { run env PATH="$tmp/leg:$tmp/bin:$PATH" FAKE_WALL="$tmp/wall.png" "$@"; }
+: > "$LOG"; FAKE_LUM=0.9 FAKE_MODE=dark leg "$binary" appearance bar legibility auto >/dev/null; has 'config-set bar.main.capsule true' || fail "a light wallpaper under a dark theme turns the capsules on: $(cat "$LOG")"
+: > "$LOG"; FAKE_LUM=0.2 FAKE_MODE=dark FAKE_CAPSULE=true leg "$binary" appearance bar legibility refresh >/dev/null; has 'config-set bar.main.capsule false' || fail "a dark wallpaper under a dark theme turns them off: $(cat "$LOG")"
+: > "$LOG"; FAKE_LUM=0.2 FAKE_MODE=light leg "$binary" appearance bar legibility refresh >/dev/null; has 'config-set bar.main.capsule true' || fail 'a dark wallpaper under a light theme turns them on'
+: > "$LOG"; FAKE_LUM=0.2 FAKE_MODE=dark leg "$binary" appearance bar legibility always >/dev/null; has 'config-set bar.main.capsule true' || fail 'always keeps the capsules on'
+: > "$LOG"; FAKE_LUM=0.9 FAKE_MODE=dark leg "$binary" appearance bar legibility off >/dev/null; ! has 'capsule true' || fail 'off never turns them on'
+[[ "$(code "$binary" appearance bar legibility sometimes)" == 2 ]] || fail 'a bad legibility value exits 2'
 echo "appearance-test: ok"

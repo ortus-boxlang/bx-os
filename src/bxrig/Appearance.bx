@@ -4,6 +4,7 @@
 //   appearance dock show|hide | on|off|toggle|status | mode always|autohide|smart | position top|bottom|left|right
 //   appearance bar|dock get [KEY]       every setting of the bar or dock with its value, kind, limits and tab (AppearanceKeys); one when KEY is given
 //   appearance bar|dock set KEY VALUE   change one (checked against its limits; Noctalia's config-set), remembered and reapplied by `apply`
+//   appearance bar legibility auto|always|off|status|refresh   capsules behind a see-through bar's icons (BarLegibility)
 //   appearance dock background clear|glass|solid   how see-through the dock is (its opacity, blur and shadow together)
 //   appearance appgrid launchpad|terminal|status      appearance battery-percent on|off|status      (BarSettings: they render config.toml)
 //   appearance windows gaps on|off | corners theme|sharp|rounded | opacity opaque|transparent|glassy | one-window-ratio on|off | snap on|off
@@ -161,6 +162,7 @@ class Appearance {
 		if ( arrayFind( [ "get", "set" ], v ) ) return keysCmd( "bar", arguments.args, arguments.dry, arguments.asJson );
 		if ( v == "layout" ) return new bxrig.BarSettings( variables.cli ).layoutCmd( arguments.args.slice( 2 ), arguments.dry, arguments.yes, arguments.asJson );
 		if ( v == "size" ) return new bxrig.BarSettings( variables.cli ).sizeCmd( arguments.args.slice( 2 ), arguments.dry, arguments.yes, arguments.asJson );
+		if ( v == "legibility" ) return new bxrig.BarLegibility( variables.cli, variables.proc.runner() ).run( arguments.args.slice( 2 ), arguments.dry, arguments.asJson );
 		if ( v == "refresh" && arguments.args.len() == 1 ) return new bxrig.BarSettings( variables.cli ).refreshCmd( arguments.dry, arguments.yes, arguments.asJson );
 		var s = readState();
 		if ( arrayFind( [ "show", "hide", "toggle" ], v ) && arguments.args.len() == 1 ) {
@@ -592,6 +594,7 @@ class Appearance {
 		}
 		if ( v == "next" || v == "random" ) {
 			var r = arguments.dry ? { exitCode: 0, output: "" } : noctalia( [ "wallpaper-" & v ] );
+			if ( !arguments.dry && r.exitCode == 0 ) new bxrig.BarLegibility( variables.cli, variables.proc.runner() ).refresh();
 			return result( "background", v, { noctalia: r.exitCode == 0 ? ( arguments.dry ? "noctalia msg wallpaper-" & v : "applied" ) : "failed: " & trim( r.output ) }, [], arguments.asJson, arguments.dry );
 		}
 		if ( v == "set" && arguments.args.len() == 2 ) {
@@ -601,6 +604,7 @@ class Appearance {
 			else for ( var i in images() ) if ( i.name == want ) { path = i.path; break; }
 			if ( !len( path ) ) return variables.out.fail( "precondition", "no image " & want & " (bxrig appearance background list)", arguments.asJson );
 			var w = arguments.dry ? { exitCode: 0, output: "" } : noctalia( [ "wallpaper-set", path ] );
+			if ( !arguments.dry && w.exitCode == 0 ) new bxrig.BarLegibility( variables.cli, variables.proc.runner() ).refresh();
 			return result( "background", path, { noctalia: w.exitCode == 0 ? ( arguments.dry ? "noctalia msg wallpaper-set " & path : "applied" ) : "failed: " & trim( w.output ) }, [], arguments.asJson, arguments.dry );
 		}
 		return variables.out.fail( "usage", new bxrig.CommandSpec().usage( "appearance" ), arguments.asJson );
@@ -647,6 +651,7 @@ class Appearance {
 		var applied = { noctalia: sets.len() ? pushSet( sets, arguments.dry ) : "nothing saved" };
 		if ( arguments.dry ) { applied.hyprland = "would write " & lookFile() & " and run hyprctl reload"; return result( "apply", sets.len() & " Noctalia settings", applied, [], arguments.asJson, true ); }
 		applied.hyprland = applyLook( s );
+		applied.legibility = new bxrig.BarLegibility( variables.cli, variables.proc.runner() ).refresh().reason;
 		return result( "apply", sets.len() & " Noctalia settings", applied, [], arguments.asJson, false );
 	}
 

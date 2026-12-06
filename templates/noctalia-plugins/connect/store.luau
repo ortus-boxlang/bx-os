@@ -372,6 +372,11 @@ function M.tick(seconds)
 	noctalia.state.set("tick_at", now)
 	M.refreshNet()
 	M.refreshBt()
+	-- the see-through bar's icon legibility follows the wallpaper and the theme: re-check once a minute (a no-op when nothing changed)
+	if now - (tonumber(noctalia.state.get("leg_at")) or 0) > 60000 then
+		noctalia.state.set("leg_at", now)
+		bxrig.run({ "appearance", "bar", "legibility", "refresh" }, function() end, 30000)
+	end
 end
 
 -- The last `bxrig notify settings --json` data and the Do Not Disturb state ("on" or "off").
