@@ -1810,6 +1810,7 @@ bxrig boxy export [--dir=DIR] | state | listen start|stop|toggle | say TEXT | co
 bxrig boxy icon show|hide|toggle|status [--dry-run] [--yes] [--json]
 bxrig boxy voice [on|off|set] [--url=URL] [--model=M] [--voice=V] [--key=SECRET_NAME] [--format=wav|mp3|opus|flac] [--json]
 bxrig boxy voice local [--lang=auto|en|es] [--voice=NAME] [--accent=latam|castilian] [--speed=N] [--hear=auto|en|es] [--yes] | list [--lang=en|es] | test [--lang=en|es]
+bxrig boxy model [status] | local | cloud PROVIDER [--model=ID] [--url=URL] [--yes] [--dry-run] [--json]
 ```
 
 Changes the system: needs `--yes`. Without it you get the plan (exit 2); `--dry-run` shows it and exits 0.
@@ -1821,6 +1822,7 @@ bxrig boxy voice set --url=https://api.openai.com/v1/audio/speech --model=tts-1 
 bxrig boxy voice local --lang=auto --accent=latam --hear=auto --yes
 bxrig boxy voice test --lang=es
 bxrig boxy listen toggle
+bxrig boxy model cloud openrouter --yes
 ```
 
 ### `bxrig ai` {#bxrig-ai}

@@ -25,11 +25,14 @@ class AiAgentProfile {
 	}
 
 	// The file with the profile: { text }, or { error, lines } when the file has a `profiles:` of its own (one YAML file can not have two).
-	struct function add( required string text, required string baseUrl, required string model ) {
+	struct function add( required string text, required string baseUrl, required string model, array extra = [] ) {
 		var nl = chr( 10 );
-		var body = [ "  bxrig:", "    description: BxRig local AI (llama.cpp on this machine)", "    provider: openai-compatible", "    model: " & arguments.model, "    options:", "      baseURL: """ & arguments.baseUrl & """",
+		var body = [];
+		if ( len( arguments.model ) ) body = [ "  bxrig:", "    description: BxRig local AI (llama.cpp on this machine)", "    provider: openai-compatible", "    model: " & arguments.model, "    options:", "      baseURL: """ & arguments.baseUrl & """",
 			// a local model on a CPU can take minutes with a long tool list (measured: over 90 s, bx-ai's default)
 			"      timeout: 300" ];
+		// more profiles in the same block (Boxy's cloud model, from `bxrig boxy model cloud`)
+		for ( var l in arguments.extra ) body.append( l );
 		var keep = remove( arguments.text );
 		if ( reFind( "(^|\n)profiles\s*:", keep ) ) return { error: "your " & file() & " has a profiles: section of its own; add BxRig's profile to it by hand", lines: body };
 		var block = begin() & nl & "profiles:" & nl & body.toList( nl ) & nl & end() & nl;
@@ -40,9 +43,10 @@ class AiAgentProfile {
 
 	// Writes the profile for `model` at `baseUrl`: { ok, model, url, note }.
 	struct function write( required string model, required string baseUrl ) {
-		if ( !len( arguments.model ) ) return { ok: false, model: "", url: "", note: "no local model yet (bxrig ai setup); the bxrig profile is added once there is one" };
+		var extra = new bxrig.BoxyModel().profileLines();
+		if ( !len( arguments.model ) && !extra.len() ) return { ok: false, model: "", url: "", note: "no local model yet (bxrig ai setup); the bxrig profile is added once there is one" };
 		var f = file();
-		var r = add( fileExists( f ) ? fileRead( f ) : "", arguments.baseUrl, arguments.model );
+		var r = add( fileExists( f ) ? fileRead( f ) : "", arguments.baseUrl, arguments.model, extra );
 		if ( structKeyExists( r, "error" ) ) return { ok: false, model: arguments.model, url: arguments.baseUrl, note: r.error & ":" & chr( 10 ) & "profiles:" & chr( 10 ) & r.lines.toList( chr( 10 ) ) };
 		directoryCreate( getDirectoryFromPath( f ), true, true );
 		var code = new bxrig.ConfigService().writeText( "bx-agents user settings", f, r.text );
