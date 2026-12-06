@@ -128,7 +128,8 @@ class NoctaliaConfig {
 	// The defaults of every bar option (opts overrides any of them):
 	//   layout      minimal | standard | dense
 	//   dock        true: the dock is on; false: it autohides. The Apps button lives only in the dock, never in the bar
-	//   dockAuto    true: the dock hides when the pointer leaves and reveals on hover (the default)
+	//   dockMode    smart (default: hidden while the active workspace has windows) | autohide (the pointer reveals it) | always
+	//   dockAuto    legacy: true is autohide, false is always (used only when dockMode is not given)
 	//   dockPos     top | bottom | left | right
 	//   battery     true on a laptop: the battery widget is written only then (on a desktop `device = auto` would show a gamepad)
 	//   percent     the battery shows its percentage
@@ -147,7 +148,7 @@ class NoctaliaConfig {
 		var systemBin = "/usr/local/bin/bxrig";
 		var userBin = arguments.home & "/.local/bin/bxrig";
 		var configured = new bxrig.util.Env().get( "BXRIG_BIN", "" );
-		return { layout: "standard", size: defaultSize(), monitors: [], dock: true, dockAuto: true, dockPos: "bottom", battery: false, percent: true,
+		return { layout: "standard", size: defaultSize(), monitors: [], dock: true, dockPos: "bottom", battery: false, percent: true,
 			timeFormat: defaultTimeFormat(), trayDrawer: true, trayPinned: [], boxy: true, boxyMuted: false, plateDir: arguments.home & "/.local/share/bxrig/plates",
 			boxyIcon: arguments.home & "/.local/share/bxrig/plates/bxrig-boxy.svg",
 			bxrigCommand: len( configured ) ? configured : ( fileExists( systemBin ) ? systemBin : ( fileExists( userBin ) ? userBin : systemBin ) ) };
@@ -251,8 +252,11 @@ class NoctaliaConfig {
 			'[bar.main]',
 			'position = "top"',
 			'thickness = ' & sz.thickness,
-			'background_opacity = 1.0',
-			'compositor_blur = true',
+			'# Fully transparent by default (bxrig appearance bar style opaque|glassy|clear). Widgets stay bare glyphs; panels draw their own surface.',
+			'background_opacity = 0.0',
+			'compositor_blur = false',
+			'shadow = false',
+			'border_width = 0.0',
 			'radius = 14',
 			'margin_ends = 4',
 			'margin_edge = 4',
@@ -463,8 +467,15 @@ class NoctaliaConfig {
 		out.append( '[dock]' );
 		out.append( 'enabled = true' );
 		out.append( 'position = ' & tomlString( o.dockPos ) );
-		out.append( 'auto_hide = ' & ( ( !o.dock || o.dockAuto ) ? "true" : "false" ) );
+		// Smart (hidden while the active workspace has windows) is the default; dockAuto true or false is still honored when it is the only choice given
+		var dm = !o.dock ? "autohide" : ( structKeyExists( o, "dockMode" ) ? o.dockMode : ( structKeyExists( o, "dockAuto" ) ? ( o.dockAuto ? "autohide" : "always" ) : "smart" ) );
+		out.append( 'auto_hide = ' & ( dm == "autohide" ? "true" : "false" ) );
+		out.append( 'smart_auto_hide = ' & ( dm == "smart" ? "true" : "false" ) );
 		out.append( 'auto_hide_reveal_delay_ms = 50' );
+		// Transparent by default, like the bar
+		out.append( 'background_opacity = 0.0' );
+		out.append( 'compositor_blur = false' );
+		out.append( 'shadow = false' );
 		out.append( 'reserve_space = false' );
 		out.append( 'show_dots = true' );
 		out.append( 'launcher_position = "none"' );
