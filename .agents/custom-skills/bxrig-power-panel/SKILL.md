@@ -19,7 +19,7 @@ description: Work on BxRig power status, battery health, charging thresholds, hi
 - Report AC/USB sources separately, including online state and wattage when available.
 - Clamp health percentages to 0–100. Treat unsupported or zero threshold values as unavailable.
 - Keep charge-start and charge-end threshold support capability-dependent; never show a misleading control when the kernel attribute is absent.
-- Root-required operations such as lid policy and charge thresholds run in a terminal so sudo can prompt safely.
+- Root-required operations such as lid policy and charge thresholds go through `store.admin` (the centered administrator prompt, `bxrig admin run`), never a terminal. See `bxrig-connect-plugin`. The power panel now lives in `templates/noctalia-plugins/connect/power.luau`.
 
 ## Panel structure
 

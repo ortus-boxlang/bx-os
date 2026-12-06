@@ -50,3 +50,7 @@ noctalia msg config-reload
 ## Validation
 
 Run the plugin-specific MatchBox test from `src/` when one exists. Structural tests may pass before later test code reaches an unrelated MatchBox resource error such as missing `resourceRead`; report that separately from the changed plugin behavior.
+
+## Read the current Noctalia docs
+
+Check https://docs.noctalia.dev/noctalia/ (bar, dock, ipc/surfaces, configuration) before claiming a setting or command does not exist, and compare the installed version with the docs version. Related skills: `bxrig-connect-plugin`, `bxrig-appearance-settings`, `bxrig-boxlang-gotchas`, `bxrig-rig-testing`.
