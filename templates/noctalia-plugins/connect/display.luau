@@ -1,5 +1,5 @@
 --!nonstrict
--- The Display panel: pick a screen, then brightness, scale, refresh rate, night light; the rare settings sit under a collapsed More.
+-- The Display panel, two tabs: Screens (pick a screen, then brightness, scale, refresh rate, night light; the rare settings sit under a collapsed More) and Arrangement (drag the screens to place them).
 -- Data: `bxrig display status --json` (screens with modes, scale, rotation, VRR, HDR), `display brightness [status] --json`, `nightshift status --json`.
 -- Changes: `display scale|mode|rotate|vrr|hdr NAME ...`, `display brightness [NAME] set N`, `display layout extend|mirror`, `nightshift on|off`.
 -- Each change applies at once; Hyprland keeps the result (`display revert` goes back).
@@ -48,6 +48,115 @@ local function arrangement(sel, ms)
 		}))
 	end
 	return ui.row({ gap = 6, align = "end", paddingV = 8, paddingH = 10, radius = 16, fill = "on_surface/0.05" }, boxes)
+end
+
+-- ---- the Arrangement tab: screens as boxes to drag onto strips beside, above or below another one (`display arrange NAME right-of|left-of|above|below OTHER`) ----
+
+local function act(key, args) store.apply("disp." .. key, args, after()) end
+local function nm(m) return m.internal == true and "Laptop" or tostring(m.name) end
+local function lw(m) return (m.logical and m.logical.width) or m.width or 1920 end
+local function lh(m) return (m.logical and m.logical.height) or m.height or 1080 end
+
+-- Screens sorted left to right, grouped in columns (screens stacked above each other share a column).
+local function columns(ms)
+	local list = {}
+	for _, m in ipairs(ms) do table.insert(list, m) end
+	table.sort(list, function(a, b)
+		if (a.x or 0) == (b.x or 0) then return (a.y or 0) < (b.y or 0) end
+		return (a.x or 0) < (b.x or 0)
+	end)
+	local out = {}
+	for _, m in ipairs(list) do
+		local g = out[#out]
+		if g ~= nil and math.abs(g.x - (m.x or 0)) < lw(m) * 0.25 then
+			table.insert(g.items, m)
+		else
+			table.insert(out, { x = m.x or 0, items = { m } })
+		end
+	end
+	return out
+end
+
+local function move(name, value)
+	local side, ref = tostring(value):match("^([%a-]+)|(.+)$")
+	if side == nil or ref == nil or tostring(name) == ref then return end
+	store.quiet("dp_mon", tostring(name))
+	act("arr" .. tostring(name), { "display", "arrange", tostring(name), side, ref })
+end
+
+local function strip(key, value, horizontal, size)
+	return ui.dropZone({ key = key, value = value, accepts = { "mon" }, onDrop = function(payload, v) move(payload, v) end }, {
+		ui.column({ width = horizontal and size or 14, height = horizontal and 14 or size, radius = 6, fill = "primary/0.14" }, {}),
+	})
+end
+
+local function monCard(m, sel, k)
+	local on = sel ~= nil and sel.name == m.name
+	local off = m.disabled == true
+	return ui.dragSource({ key = "drag-" .. m.name, payload = tostring(m.name), dragType = "mon", onClick = function() store.set("dp_mon", m.name) end }, {
+		ui.column({ key = "mon-" .. m.name, width = math.max(80, math.floor(lw(m) * k)), height = math.max(52, math.floor(lh(m) * k)), radius = 8, align = "center", justify = "center", gap = 2,
+			fill = on and "primary" or "on_surface/0.14", opacity = off and 0.45 or 1 }, {
+			ui.glyph({ name = glyphFor(m), size = 16, color = on and "on_primary" or "on_surface" }),
+			ui.label({ text = nm(m), fontSize = 11, fontWeight = "semibold", color = on and "on_primary" or "on_surface", maxLines = 1 }),
+			ui.label({ text = off and "off" or (m.width .. "x" .. m.height), fontSize = 9, color = on and "on_primary" or "on_surface_variant", maxLines = 1 }),
+		}),
+	})
+end
+
+local function arrangeTab(sel, ms)
+	local widest = 1
+	for _, m in ipairs(ms) do widest = math.max(widest, lw(m)) end
+	local k = 150 / widest
+	local cols = columns(ms)
+	local row = {}
+	local many = #ms > 1
+	if many then table.insert(row, strip("s-left", "left-of|" .. tostring(cols[1].items[1].name), false, 70)) end
+	for gi, g in ipairs(cols) do
+		local col = {}
+		for mi, m in ipairs(g.items) do
+			-- one strip between two stacked screens is enough: it is the first one's "below"
+			if many and mi == 1 then table.insert(col, strip("s-above-" .. m.name, "above|" .. tostring(m.name), true, 80)) end
+			table.insert(col, monCard(m, sel, k))
+			if many then table.insert(col, strip("s-below-" .. m.name, "below|" .. tostring(m.name), true, 80)) end
+		end
+		table.insert(row, ui.column({ gap = 3, align = "center", justify = "center" }, col))
+		if many then table.insert(row, strip("s-right-" .. gi, "right-of|" .. tostring(g.items[#g.items].name), false, 70)) end
+	end
+	local body = {
+		ui.column({ gap = 8, paddingV = 14, paddingH = 8, align = "center", fill = "on_surface/0.05", radius = 16 }, {
+			ui.row({ gap = 4, align = "center", justify = "center" }, row),
+			ui.label({ text = many and "Drag a screen onto a highlighted strip to place it there." or "Only one screen is connected.", fontSize = 10, color = "on_surface_variant" }),
+		}),
+	}
+	if many and sel ~= nil then
+		-- the same move by clicks, for a screen that is picked: left of, right of, above or below the next one
+		local refName = store.get("dp_ref")
+		local target = nil
+		for _, m in ipairs(ms) do
+			if m.name ~= sel.name and (target == nil or m.name == refName) then target = m end
+		end
+		table.insert(body, kit.section("Place " .. nm(sel)))
+		if #ms > 2 then
+			local refs = {}
+			for _, m in ipairs(ms) do
+				if m.name ~= sel.name then
+					table.insert(refs, kit.pill("ref-" .. m.name, glyphFor(m), nm(m), function() store.set("dp_ref", m.name) end, m.name == target.name and "primary" or nil))
+				end
+			end
+			table.insert(body, ui.row({ gap = 6 }, refs))
+		end
+		local function side(id, text, glyph, v) return kit.pill(id, glyph, text, function() move(sel.name, v .. "|" .. target.name) end) end
+		table.insert(body, ui.row({ gap = 6 }, {
+			side("mv-left", "Left", "arrow-left", "left-of"), side("mv-right", "Right", "arrow-right", "right-of"),
+			side("mv-above", "Above", "arrow-up", "above"), side("mv-below", "Below", "arrow-down", "below"),
+		}))
+		table.insert(body, ui.row({ gap = 6 }, {
+			kit.pill("dmir", "copy", "Mirror", function() act("layout", { "display", "layout", "mirror" }) end),
+			kit.pill("dext", "arrows-maximize", "Extend", function() act("layout", { "display", "layout", "extend" }) end),
+			kit.pill("drev", "arrow-back-up", "Revert", function() act("revert", { "display", "revert" }) end),
+		}))
+	end
+	return body
 end
 
 local function pickRow(label, prefix, options, current, onPick)
@@ -146,6 +255,12 @@ function render()
 		}))
 		return
 	end
+	local tab = store.str(store.get("dp_tab"), "screens")
+	local tabs = kit.tabRow({ tabs = { { "screens", "Screens", "device-desktop" }, { "arrange", "Arrangement", "layout-grid" } }, current = tab, onSelect = function(id) store.set("dp_tab", id) end })
+	if tab == "arrange" then
+		panel.render(ui.column({ gap = 14, paddingH = 20, paddingV = 16, flexGrow = 1, fill = "surface", radius = 20 }, { tabs, ui.scroll({ flexGrow = 1, gap = 14 }, arrangeTab(m, ms)) }))
+		return
+	end
 	local on = night().active == true
 	local body = {
 		kit.header({ glyph = glyphFor(m), title = m.description ~= "" and m.description or m.name, caption = m.name .. "  " .. m.width .. "x" .. m.height .. " at " .. fmt(m.refresh) .. " Hz", stat = currentBrightness(m) or "", statLabel = currentBrightness(m) and "brightness" or "" }),
@@ -169,7 +284,7 @@ function render()
 		table.insert(foot, kit.pill("dext", "arrows-maximize", "Extend", function() set("layout", { "display", "layout", "extend" }) end, "primary"))
 	end
 	table.insert(foot, kit.pill("drev", "arrow-back-up", "Revert", function() set("revert", { "display", "revert" }) end))
-	panel.render(ui.column({ gap = 14, paddingH = 20, paddingV = 16, flexGrow = 1, fill = "surface", radius = 20 }, { ui.scroll({ flexGrow = 1, gap = 16 }, body), ui.separator({}), ui.row({ gap = 8, justify = "center" }, foot) }))
+	panel.render(ui.column({ gap = 14, paddingH = 20, paddingV = 16, flexGrow = 1, fill = "surface", radius = 20 }, { tabs, ui.scroll({ flexGrow = 1, gap = 16 }, body), ui.separator({}), ui.row({ gap = 8, justify = "center" }, foot) }))
 end
 
 function update()
