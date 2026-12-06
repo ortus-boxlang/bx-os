@@ -83,9 +83,36 @@ local function hideMode(group)
 	return on["smart-auto-hide"] and "smart" or (on["auto-hide"] and "autohide" or "always")
 end
 
+-- The value of one bar or dock setting, or `fallback`.
+local function keyValue(group, key, fallback)
+	for _, def in ipairs(store.appearance(group).keys or {}) do
+		if def.key == key and def.value ~= nil and def.value ~= "" then return def.value end
+	end
+	return fallback
+end
+
+-- A small picture of the bar as set now: its height, corner radius and how solid it is, over a sample wallpaper strip, with the capsule setting.
+local function barPreview()
+	local opacity = tonumber(keyValue("bar", "background-opacity", 0)) or 0
+	local thick = math.max(20, math.min(44, math.floor((tonumber(keyValue("bar", "thickness", 36)) or 36) * 0.7)))
+	local radius = math.min(thick / 2, (tonumber(keyValue("bar", "radius", 14)) or 14) * 0.7)
+	local capsule = keyValue("bar", "capsule", false) == true
+	local function dot(w) return ui.box({ width = w, height = 6, radius = 3, fill = "on_surface" }) end
+	local function item(w)
+		return ui.row({ paddingH = capsule and 8 or 0, paddingV = capsule and 5 or 0, radius = 10, fill = capsule and "on_surface/0.14" or nil }, { dot(w) })
+	end
+	return ui.column({ radius = 14, fill = "tertiary/0.35", paddingV = 12, paddingH = 12, gap = 6 }, {
+		ui.row({ gap = 8, align = "center", height = thick, paddingH = 12, radius = radius, fill = "surface/" .. string.format("%.2f", opacity) }, {
+			dot(14), ui.spacer({ flexGrow = 1 }), item(10), item(10), item(10), item(26),
+		}),
+		ui.label({ text = opacity < 0.05 and "See-through bar: icons only" or ("Bar " .. math.floor(opacity * 100) .. "% solid"), fontSize = 10, color = "on_surface_variant" }),
+	})
+end
+
 local function barTab()
 	local basic, more = groupBody("bar")
 	local out = {
+		barPreview(),
 		kit.section("Look"),
 		ui.row({ gap = 6 }, {
 			kit.pill("bst-clear", "ghost-2", "Transparent", function() store.apply("bar.style", { "appearance", "bar", "style", "clear" }, refresher("bar")) end),
