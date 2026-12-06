@@ -3,7 +3,7 @@
 # socket, fake udevadm and dbus-monitor, and a watched folder. Needs boxlang, nc and python3; skipped without them. Usage: events-test.sh BINARY
 . "$(dirname "$0")/lib/harness.sh"
 for need in boxlang nc python3 jq; do command -v "$need" >/dev/null || { echo "events-test skipped (needs $need)"; exit 0; }; done
-mkdir -p "$tmp/bin" "$tmp/home/Downloads" "$tmp/run/hypr/sig1" "$tmp/cfg"
+mkdir -p "$tmp/home/.local/share/applications" "$tmp/bin" "$tmp/home/Downloads" "$tmp/run/hypr/sig1" "$tmp/cfg"
 # the sources: a udev block and a dbus signal, both printed once, then the program waits like the real one
 stub udevadm 'printf "UDEV  [1.0] add /devices/x/usb1/1-2 (usb)\nACTION=add\nSUBSYSTEM=usb\nDEVTYPE=usb_device\nID_VENDOR=SanDisk\nID_MODEL=Ultra_Fit\nPRODUCT=781/5581/100\n\nUDEV  [2.0] change /devices/x/BAT0 (power_supply)\nACTION=change\nSUBSYSTEM=power_supply\nPOWER_SUPPLY_TYPE=Battery\nPOWER_SUPPLY_CAPACITY=12\nPOWER_SUPPLY_STATUS=Discharging\n\n"; sleep 120'
 stub dbus-monitor 'printf "signal time=1 sender=:1.1 -> destination=(null destination) serial=2 path=/org/freedesktop/login1; interface=org.freedesktop.login1.Manager; member=PrepareForSleep\n   boolean true\nsignal time=2 sender=:1.1 -> destination=(null destination) serial=3 path=/org/freedesktop/NetworkManager; interface=org.freedesktop.NetworkManager; member=StateChanged\n   uint32 70\n"; sleep 120'
@@ -64,6 +64,13 @@ done
 run "$binary" events pull --json | jq -e '.data.events == [] and .data.last >= 8' >/dev/null || fail 'pull without --since gives only the newest id'
 run "$binary" events pull --since=0 --kind='usb.*' --json | jq -e '(.data.events | length) >= 1 and all(.data.events[]; .kind | startswith("usb."))' >/dev/null || fail 'pull --since with a kind prefix'
 run "$binary" events --json | jq -e '.data.running == true and .data.sources.hyprland.events == 3 and .data.sources.udev.events == 2 and .data.sources.dbus.events == 2 and .data.sources.files.events == 1' >/dev/null || fail "source counts: $(run "$binary" events --json)"
+# the cache source: a new .desktop file is noticed, `cache.changed` is announced once things are quiet and the built-in reaction runs `bxrig cache warm`
+run "$binary" events --json | jq -e '.data.sources.cache.enabled == true' >/dev/null || fail 'the cache source is listed'
+printf '[Desktop Entry]\nType=Application\nName=Bus Probe\nExec=true\n' > "$tmp/home/.local/share/applications/bus-probe.desktop"
+for _ in $(seq 1 40); do run "$binary" events last cache.changed --json 2>/dev/null | jq -e '.data.event.kind == "cache.changed"' >/dev/null && break; sleep 0.5; done
+run "$binary" events last cache.changed --json | jq -e '.data.event.source == "cache" and (.data.event.data.dirs | map(endswith("/applications")) | any)' >/dev/null || fail "cache.changed after a new app: $(run "$binary" events --json) / $(run "$binary" events last cache.changed --json)"
+for _ in $(seq 1 40); do [[ -s "$tmp/home/.cache/bxrig/store/apps.json" ]] && break; sleep 0.5; done
+jq -e '.data.apps | map(.name) | index("Bus Probe") != null' "$tmp/home/.cache/bxrig/store/apps.json" >/dev/null || fail 'the reaction warmed the apps cache with the new app'
 run "$binary" events last usb.added --json | jq -e '.data.event.text == "SanDisk Ultra Fit" and .data.event.source == "udev"' >/dev/null || fail 'udev: a usb device with its name'
 run "$binary" events last battery.low --json | jq -e '.data.event.data.capacity == 12' >/dev/null || fail 'udev: battery.low at 12 percent'
 # the built-in reaction: a screen added writes the bar config again (it never creates a config for a user without a BxRig bar)

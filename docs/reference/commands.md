@@ -2356,7 +2356,7 @@ bxrig downloads status --json
 
 ### `bxrig cache` {#bxrig-cache}
 
-The cache of slow lists (apps, menu, settings, themes, layouts) that panels ask for again and again.
+The cache of slow lists (apps, menu, settings, themes, layouts) that panels ask for.
 
 ```text
 bxrig cache [status] [--json]
@@ -2365,16 +2365,17 @@ bxrig cache warm [NAME...] [--json]
 bxrig cache clear [NAME...] [--json]
 bxrig cache invalidate NAME [--json]
 bxrig cache verify [--json]
+bxrig cache paths [--json]
 ```
 
 ```bash
 bxrig cache status
 bxrig cache get apps
 bxrig cache warm
-bxrig events hook add file.created "bxrig cache invalidate apps" --yes
+bxrig cache paths --json
 ```
 
-> A cache keeps what a BxRig command printed, with a fingerprint of the files it comes from, so installing an app, changing a setting or adding a theme makes the next read rebuild it. The agenda and the weather expire after 5 and 15 minutes instead. Wallpapers and downloaded images are not part of it and clear never touches them. Files are in ~/.cache/bxrig/store.
+> A cache keeps what a BxRig command printed, with a fingerprint of the files it comes from, so installing an app, changing a setting or adding a theme makes the next read rebuild it. The agenda and the weather expire after 5 and 15 minutes instead. The event bus (`cache` source) watches the source folders and runs `cache warm` two seconds after a change. `get` prints the data exactly as the building command does. Wallpapers and downloaded images are not part of it and clear never touches them. Files are in ~/.cache/bxrig/store.
 
 ### `bxrig strata` {#bxrig-strata}
 

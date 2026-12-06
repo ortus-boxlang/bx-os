@@ -222,7 +222,7 @@ end
 
 local function fetch()
 	loading = true
-	bxrig.json({ "theme", "list", "--json" }, function(result, err)
+	bxrig.json({ "cache", "get", "themes", "--json" }, function(result, err)
 		loading = false
 		if err ~= nil then
 			errorText = err

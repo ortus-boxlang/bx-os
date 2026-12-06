@@ -35,7 +35,7 @@ class {
 		variables.busy = createObject( "java", "java.util.concurrent.ConcurrentHashMap" ).init();
 		variables.counts = createObject( "java", "java.util.concurrent.ConcurrentHashMap" ).init();
 		variables.hooks = [];
-		variables.settings = { sources: { hyprland: true, udev: true, files: true, dbus: true }, watch: [], reactions: true };
+		variables.settings = { sources: { hyprland: true, udev: true, files: true, dbus: true, cache: true }, watch: [], reactions: true };
 		variables.lowBattery = false;
 		variables.startedAt = epoch();
 		return this;
@@ -205,8 +205,8 @@ class {
 	/**
 	 * Lists BxRig's own reactions, which run like hooks without being in hooks.json.
 	 *
-	 * Today one: when a screen is added or removed (or the display changes) the bar is written again 3 seconds later, so a bar size that is auto
-	 * follows the screens (`bxrig appearance bar refresh`; never replaces a config.toml with changes of the user's own). `reactions: false` in events.json turns them off.
+	 * Two. The first: when a screen is added or removed (or the display changes) the bar is written again 3 seconds later, so a bar size that is auto
+	 * follows the screens (`bxrig appearance bar refresh`; never replaces a config.toml with changes of the user's own). The second: when the `cache` source reports a change, `bxrig cache warm` rebuilds the caches that went stale. `reactions: false` in events.json turns them off.
 	 *
 	 * @return An array of hook structs { id, kind, command }.
 	 */
@@ -216,6 +216,8 @@ class {
 		var cmd = "sleep 3; " & q & replace( variables.paths.bin, q, q & char( 92 ) & q & q, "all" ) & q & " appearance bar refresh";
 		var out = [];
 		for ( var k in [ "monitor.added", "monitor.removed", "display.changed" ] ) out.append( { id: "bxrig:bar-refresh", kind: k, command: cmd, enabled: true } );
+		// a watched file of a cache changed: build the caches that are no longer fresh now, so the next panel finds them ready (`bxrig cache warm` leaves fresh ones alone)
+		out.append( { id: "bxrig:cache-warm", kind: "cache.changed", command: q & replace( variables.paths.bin, q, q & char( 92 ) & q & q, "all" ) & q & " cache warm", enabled: true } );
 		return out;
 	}
 
@@ -345,7 +347,7 @@ class {
 	 */
 	function status() {
 		var src = {};
-		for ( var name in [ "hyprland", "udev", "files", "dbus" ] ) {
+		for ( var name in [ "hyprland", "udev", "files", "dbus", "cache" ] ) {
 			src[ name ] = {
 				enabled: !!variables.settings.sources[ name ],
 				state: variables.sourceState.getOrDefault( name, "off" ),
@@ -389,7 +391,7 @@ class {
 	 * Starts the sources that are on and stops the ones that were turned off.
 	 */
 	function applySources() {
-		for ( var name in [ "hyprland", "udev", "files", "dbus" ] ) {
+		for ( var name in [ "hyprland", "udev", "files", "dbus", "cache" ] ) {
 			var on = !!variables.settings.sources[ name ];
 			var flag = variables.stops.get( name );
 			var running = !isNull( flag ) && !flag.get();
@@ -654,6 +656,89 @@ class {
 					emit( { source: "files", kind: "file.created", text: nm, data: { path: dir & "/" & nm, dir: dir, name: nm } } );
 				}
 				key2.reset();
+			}
+		} finally {
+			try { ws.close(); } catch ( any e ) {}
+		}
+	}
+
+	// ---- source: cache ----
+
+	/**
+	 * Asks BxRig which folders its caches come from (`bxrig cache paths --json`).
+	 *
+	 * @return An array of { dir, names, caches } (empty when the command fails).
+	 */
+	function cacheWatchList() {
+		var pb = createObject( "java", "java.lang.ProcessBuilder" ).init( [ variables.paths.bin, "cache", "paths", "--json" ] );
+		pb.redirectErrorStream( true );
+		var proc = pb.start();
+		var rd = createObject( "java", "java.io.BufferedReader" ).init( createObject( "java", "java.io.InputStreamReader" ).init( proc.getInputStream() ) );
+		var text = "";
+		var ln = rd.readLine();
+		while ( !isNull( ln ) ) { text &= ln & char( 10 ); ln = rd.readLine(); }
+		proc.waitFor( 20, createObject( "java", "java.util.concurrent.TimeUnit" ).SECONDS );
+		var j = {};
+		try { j = jsonDeserialize( trim( text ) ); } catch ( any e ) { return []; }
+		return isStruct( j ) && isStruct( j.data ?: "" ) && isArray( j.data.watch ?: "" ) ? j.data.watch : [];
+	}
+
+	/**
+	 * Says whether a changed file name is one a watched entry cares about.
+	 *
+	 * @param names The entry's names: "*" for any, "*.ext" for a suffix, or an exact file name.
+	 * @param name The changed file's name.
+	 *
+	 * @return True when it matches.
+	 */
+	function cacheNameMatches( names, name ) {
+		for ( var n in arguments.names ) {
+			if ( n == "*" || n == arguments.name ) return true;
+			if ( left( n, 2 ) == "*." && right( arguments.name, len( n ) - 1 ) == mid( n, 2, len( n ) ) ) return true;
+		}
+		return false;
+	}
+
+	/**
+	 * Watches the folders the caches come from and says `cache.changed` once things have been quiet for two seconds.
+	 *
+	 * The event carries the folders that changed. A reaction (`bxrig cache warm`) rebuilds the caches whose fingerprint no longer matches, so
+	 * installing an app or saving a setting leaves the next panel with a fresh answer. Only the files a cache lists are looked at, so the
+	 * constant writes elsewhere in the same folder (state, logs) do not start anything.
+	 *
+	 * @param flag The stop flag.
+	 */
+	function runCache( flag ) {
+		if ( !len( variables.paths.bin ?: "" ) ) throw( message = "the bxrig program is not known" );
+		var watch = cacheWatchList();
+		var kinds = createObject( "java", "java.nio.file.StandardWatchEventKinds" );
+		var ws = createObject( "java", "java.nio.file.FileSystems" ).getDefault().newWatchService();
+		variables.resources.put( "cache", ws );
+		var Paths = createObject( "java", "java.nio.file.Paths" );
+		var byKey = {};
+		for ( var w in watch ) {
+			if ( !directoryExists( w.dir ) ) continue;
+			var key = Paths.get( w.dir ).register( ws, [ kinds.ENTRY_CREATE, kinds.ENTRY_DELETE, kinds.ENTRY_MODIFY ] );
+			byKey[ key.watchable().toString() ] = w;
+		}
+		if ( structIsEmpty( byKey ) ) throw( message = "none of the cache folders exist" );
+		var changed = {};
+		var last = 0;
+		try {
+			while ( !arguments.flag.get() ) {
+				var key2 = ws.poll( 1, createObject( "java", "java.util.concurrent.TimeUnit" ).SECONDS );
+				if ( !isNull( key2 ) ) {
+					var entry = byKey[ key2.watchable().toString() ] ?: "";
+					for ( var we in key2.pollEvents() ) {
+						if ( isStruct( entry ) && cacheNameMatches( entry.names, we.context().toString() ) ) { changed[ entry.dir ] = true; last = getTickCount(); }
+					}
+					key2.reset();
+				}
+				if ( last > 0 && getTickCount() - last >= 2000 ) {
+					emit( { source: "cache", kind: "cache.changed", text: "", data: { dirs: structKeyArray( changed ) } } );
+					changed = {};
+					last = 0;
+				}
 			}
 		} finally {
 			try { ws.close(); } catch ( any e ) {}

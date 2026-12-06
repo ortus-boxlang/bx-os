@@ -26,7 +26,6 @@ bxrig cache clear         # drop everything (wallpapers are never touched)
 | settings | Bar, dock and island settings | Any of those files, or the Noctalia config, changes |
 | themes | Themes with colors and previews | A theme is added or removed, or the theme changes |
 | layouts | Keyboard layouts from the system XKB catalog | The XKB catalog or your input settings change |
-| quick | Quick settings tiles | Your tiles change |
 | agenda | Your calendar agenda | After 5 minutes |
 | weather | The weather of your place | After 15 minutes |
 
@@ -35,7 +34,10 @@ A cache has no expiry of its own. It remembers a fingerprint of the files it com
 ## When it is built
 
 - At login Hyprland runs `bxrig cache verify` (drop what changed while you were away) and `bxrig cache warm`, so the first panel opens ready.
-- A read that finds a stale cache rebuilds it first.
-- To follow an event as well, add a hook: `bxrig events hook add file.created "bxrig cache invalidate apps" --yes`.
+- While you work, the event bus watches the folders the caches come from (`bxrig cache paths` lists them). Two seconds after a change it runs `bxrig cache warm`, which rebuilds only what went stale, so the next panel finds a fresh answer. Install an app, save a setting or add a theme and the cache is ready before you open the panel.
+- A read that finds a stale cache rebuilds it first, so a missed event is never a wrong answer.
+- Turn the watching off with `bxrig events source disable cache`; reads still rebuild on demand.
+
+The app grid, the quick theme switcher and the Appearance themes tab read through the cache (`bxrig cache get apps --json` gives what `apps list --json` gives).
 
 Wallpapers and downloaded pictures are not part of the cache. The files are in `~/.cache/bxrig/store`, and deleting that folder is always safe.
