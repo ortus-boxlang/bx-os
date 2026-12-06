@@ -8,7 +8,7 @@ cat > "$tmp/self" <<'FAKE'
 #!/usr/bin/env bash
 echo "bxrig $*" >> "$LOG"
 [[ -n "${FAIL_SHELL:-}" && "$1 $2" == "setup shell" ]] && { echo "boom"; exit 3; }
-[[ -n "${FAIL_KEY:-}" && "$1 $2" == "secrets set" ]] && exit 4
+[[ -n "${FAIL_KEY:-}" && "$1 $2" == "boxy model" ]] && exit 4
 echo "ok $1 $2"
 FAKE
 printf '#!/usr/bin/env bash\necho "git $*" >> "$LOG"\n' > "$tmp/bin/git"
@@ -81,15 +81,14 @@ echo '{' > "$tmp/bad.json"; [[ "$(code "$binary" init --answers="$tmp/bad.json")
 [[ "$(run "$binary" init --print-answers)" == '{}' ]] || fail 'no saved answers prints {}'
 rc=0; run "$binary" init </dev/null >/dev/null 2>&1 || rc=$?; [[ "$rc" == 4 ]] || fail "no terminal should exit 4, got $rc"
 
-# an optional step (typing an API key) that cannot run is reported and the plan goes on
+# an optional step (Boxy's cloud model) that cannot run is reported and the plan goes on
 : > "$LOG"
 cat > "$tmp/ai.json" <<'JSON'
-{"ai_agents":["claude-code","codex-cli"],"ai_default":"claude-code","ai_keys":"now","ai_global_keys":["ANTHROPIC_API_KEY"],"git_name":"Ada"}
+{"ai_agents":["claude-code","codex-cli"],"ai_default":"claude-code","boxy":"now","boxy_model":"cloud","boxy_provider":"openrouter","git_name":"Ada"}
 JSON
 FAIL_KEY=1 run "$binary" welcome --answers="$tmp/ai.json" --yes > "$tmp/ai.out" 2>&1 || fail "a skipped key must not fail the run: $(cat "$tmp/ai.out")"
-grep -q 'Skipped: key-ANTHROPIC_API_KEY (could not run' "$tmp/ai.out" || fail "the skipped key is reported: $(cat "$tmp/ai.out")"
+grep -q 'Skipped: boxy-model (could not run' "$tmp/ai.out" || fail "the skipped key is reported: $(cat "$tmp/ai.out")"
 grep -q 'bxrig ai default claude-code' "$LOG" || fail "steps after a skipped key still run: $(cat "$LOG")"
-grep -q 'bxrig secrets setup' "$LOG" || fail 'the keyring check runs'
 
 # export the saved answers to take them to another machine
 rm -f "$tmp/cfg/bxrig/answers.json"
