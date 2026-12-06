@@ -624,7 +624,7 @@ table.insert(header, ui.button({ glyph = "close", variant = "ghost", controlSize
 		end,
 		gap = 4,
 	})
-	panel.render(ui.column({ gap = 8, padding = 12 }, {
+	panel.render(ui.column({ fill = "surface", gap = 8, padding = 12 }, {
 		ui.row({ align = "center", gap = 10 }, header),
 		tabs,
 		ui.separator({}),

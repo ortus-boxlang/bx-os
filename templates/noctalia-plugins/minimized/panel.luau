@@ -88,7 +88,7 @@ render = function()
 		end
 	end
 	table.insert(items, ui.label({ text = "Alt-Tab also includes minimized windows.", fontSize = 11, color = "on_surface_variant", maxLines = 2 }))
-panel.render(ui.column({ gap = 8, padding = 12 }, items))
+panel.render(ui.column({ fill = "surface", gap = 8, padding = 12 }, items))
 end
 
 function onRefresh()

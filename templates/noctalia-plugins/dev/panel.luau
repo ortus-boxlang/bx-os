@@ -629,7 +629,7 @@ table.insert(header, ui.button({ glyph = "close", variant = "ghost", controlSize
 			panel.close()
 		end }),
 	}))
-	panel.render(ui.column({ flexGrow = 1, gap = 10, padding = 12 }, sections))
+	panel.render(ui.column({ fill = "surface", flexGrow = 1, gap = 10, padding = 12 }, sections))
 end
 
 fetch = function()

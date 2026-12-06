@@ -238,7 +238,7 @@ function render()
 		},
 	})
 
-	panel.render(ui.column({ flexGrow = 1, gap = 6, padding = 6 }, { search, tabs, ui.separator({}), grid, footer }))
+	panel.render(ui.column({ fill = "surface", flexGrow = 1, gap = 6, padding = 6 }, { search, tabs, ui.separator({}), grid, footer }))
 end
 
 local function fetch(force)

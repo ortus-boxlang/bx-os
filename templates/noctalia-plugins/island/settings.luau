@@ -208,7 +208,7 @@ function render()
 		ui.label({ text = "Island", fontSize = 17, fontWeight = "bold", flexGrow = 1 }),
 		ui.button({ key = "close", glyph = "close", variant = "ghost", controlSize = "sm", onClick = function() panel.close() end }),
 	})
-	panel.render(ui.column({ gap = 12, padding = 16 }, { head, ui.row({ gap = 4 }, tabs), ui.column({ gap = 10 }, body) }))
+	panel.render(ui.column({ fill = "surface", gap = 12, padding = 16 }, { head, ui.row({ gap = 4 }, tabs), ui.column({ gap = 10 }, body) }))
 end
 
 function onOpen()

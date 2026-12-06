@@ -206,7 +206,7 @@ local function render()
 		},
 	})
 
-	panel.render(ui.column({ flexGrow = 1, gap = 6, padding = 6 }, {
+	panel.render(ui.column({ fill = "surface", flexGrow = 1, gap = 6, padding = 6 }, {
 		search,
 		ui.separator({}),
 		ui.row({ height = bxrig.isWindow() and 540 or 420, gap = 0, align = "start" }, {

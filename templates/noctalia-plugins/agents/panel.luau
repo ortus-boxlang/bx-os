@@ -347,7 +347,7 @@ table.insert(header, ui.button({ glyph = "close", variant = "ghost", controlSize
 	end
 	table.insert(sections, ui.separator({}))
 	table.insert(sections, footer())
-	panel.render(ui.column({ flexGrow = 1, gap = 10, padding = 12 }, sections))
+	panel.render(ui.column({ fill = "surface", flexGrow = 1, gap = 10, padding = 12 }, sections))
 end
 
 function fetchChoices()

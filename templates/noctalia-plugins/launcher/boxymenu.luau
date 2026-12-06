@@ -51,7 +51,7 @@ end
 
 local function render()
 	local haveAgent = agent ~= nil
-	panel.render(ui.column({ gap = 2, paddingH = 6, paddingV = 6 }, {
+	panel.render(ui.column({ fill = "surface", gap = 2, paddingH = 6, paddingV = 6 }, {
 		voiceRow(),
 		row("restart", "refresh", "Restart", function()
 			act({ "ai", "agents", "restart" }, 180000)

@@ -61,7 +61,7 @@ function render()
 			end }),
 		}),
 	}))
-	panel.render(ui.column({ gap = 10, padding = 14 }, { ui.scroll({ flexGrow = 1, gap = 8 }, items) }))
+	panel.render(ui.column({ fill = "surface", gap = 10, padding = 14 }, { ui.scroll({ flexGrow = 1, gap = 8 }, items) }))
 end
 
 function onRefresh()
