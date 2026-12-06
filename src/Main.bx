@@ -1,7 +1,17 @@
 // BxRig: your dev rig, beautiful by default. Entry point class: `bxrig <command> ...`
 // runs main( args ) (BoxLang class entry, MatchBox PR #152). Application.bx adds the lifecycle.
+/**
+ * The command-line entry point: reads the arguments and routes `bxrig COMMAND ...` to the class that runs it.
+ */
 class {
 
+	/**
+	 * Runs one command.
+	 *
+	 * @param rawArgs The raw arguments (the real ones come from CLIGetArgs).
+	 *
+	 * @return The process exit code.
+	 */
 	function main( rawArgs = [] ) {
 		var args = CLIGetArgs();
 		var p = args.positionals;
@@ -236,6 +246,9 @@ class {
 				if ( cbSub == "list" ) CLIExit( cb.list( p.slice( 3 ).toList( " " ), isNumeric( args.options.limit ?: "" ) ? int( args.options.limit ) : 50, asJson ) );
 				if ( cbSub == "show" && p.len() == 3 ) CLIExit( cb.show( p[ 3 ], asJson ) );
 				if ( cbSub == "copy" && p.len() == 3 ) CLIExit( cb.copy( p[ 3 ], asJson ) );
+				if ( cbSub == "pin" && p.len() >= 3 && p.len() <= 4 ) CLIExit( cb.pin( p[ 3 ], p.len() == 4 ? p[ 4 ] : "", asJson ) );
+				if ( cbSub == "delete" && p.len() == 3 ) CLIExit( cb.delete( p[ 3 ], structKeyExists( args.options, "yes" ), asJson ) );
+				if ( cbSub == "save" && p.len() >= 3 && p.len() <= 4 ) CLIExit( cb.save( p[ 3 ], p.len() == 4 ? p[ 4 ] : "", asJson ) );
 				if ( cbSub == "clear" && p.len() == 2 ) CLIExit( cb.clear( structKeyExists( args.options, "yes" ), asJson ) );
 				if ( cbSub == "status" && p.len() == 2 ) CLIExit( cb.status( asJson ) );
 				println( new bxrig.CommandSpec().usage( "clipboard" ) );
@@ -251,9 +264,15 @@ class {
 				rcCam = structKeyExists( args.options, "webcam" ) ? ( isBoolean( args.options.webcam ) || !len( args.options.webcam ) ? "bottom-right" : args.options.webcam ) : "";
 				rcCamSize = args.options[ "webcam-size" ] ?: "medium";
 				if ( rcSub == "toggle" && p.len() <= 2 ) CLIExit( rc.toggle( rcRegion, structKeyExists( args.options, "dry-run" ), asJson, rcAudio, rcCam, rcCamSize ) );
-				if ( rcSub == "start" && p.len() == 2 ) CLIExit( rc.start( rcRegion, structKeyExists( args.options, "dry-run" ), asJson, rcAudio, rcCam, rcCamSize ) );
+				if ( rcSub == "start" && p.len() == 3 && ( p[ 3 ] == "audio" || p[ 3 ] == "camera" ) ) CLIExit( rc.startMemo( p[ 3 ], structKeyExists( args.options, "dry-run" ), asJson, rcAudio ) );
+				if ( rcSub == "start" && p.len() == 3 && p[ 3 ] != "screen" ) { println( "error: record start takes audio, screen or camera, not " & p[ 3 ] ); CLIExit( xit.usage() ); }
+				if ( rcSub == "start" && p.len() <= 3 ) CLIExit( rc.start( rcRegion, structKeyExists( args.options, "dry-run" ), asJson, rcAudio, rcCam, rcCamSize ) );
 				if ( rcSub == "stop" && p.len() == 2 ) CLIExit( rc.stop( asJson ) );
 				if ( rcSub == "status" && p.len() == 2 ) CLIExit( rc.status( asJson ) );
+				if ( rcSub == "list" && p.len() == 2 ) CLIExit( rc.list( asJson ) );
+				if ( rcSub == "play" && p.len() == 3 ) CLIExit( rc.play( p[ 3 ], asJson ) );
+				if ( rcSub == "rename" && p.len() >= 4 ) CLIExit( rc.rename( p[ 3 ], p.slice( 4 ).toList( " " ), asJson ) );
+				if ( rcSub == "delete" && p.len() == 3 ) CLIExit( rc.delete( p[ 3 ], structKeyExists( args.options, "yes" ), asJson ) );
 				println( new bxrig.CommandSpec().usage( "record" ) );
 				CLIExit( xit.usage() );
 				break;
@@ -367,6 +386,7 @@ class {
 				println( new bxrig.CommandSpec().usage( "window" ) ); CLIExit( xit.usage() ); break;
 				case "overview": CLIExit( new bxrig.MacExtras( cli ).overview( p.len() == 2 && p[2] == "setup", asJson ) ); break;
 			case "nightshift":
+				if ( p.len() == 3 && arrayFind( [ "schedule", "temp" ], p[2] ) ) CLIExit( new bxrig.MacExtras( cli ).nightshiftSet( p[2], p[3], asJson ) );
 				if ( p.len() <= 2 && arrayFind( [ "on", "off", "toggle", "status" ], p.len() == 2 ? p[2] : "on" ) ) CLIExit( new bxrig.MacExtras( cli ).nightshift( p.len() == 2 ? p[2] : "on", args.options.location ?: "", asJson ) );
 				println( new bxrig.CommandSpec().usage( "nightshift" ) ); CLIExit( xit.usage() ); break;
 			case "gpu":
@@ -393,6 +413,14 @@ class {
 				if ( p[ 1 ] == "wifi" && hwWords.len() == 1 && hwWords[ 1 ] == "qr" ) CLIExit( new bxrig.Wifi( cli ).run( hwWords, asJson, args.options.out ?: "" ) );
 				// bluetooth also has `resume-fix [on|off|status]` (the hook that restarts the service after a wake-up)
 				if ( p[ 1 ] == "bluetooth" && hwWords.len() >= 1 && hwWords[ 1 ] == "resume-fix" ) CLIExit( new bxrig.Bluetooth( cli ).run( hwWords, asJson, structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ) ) );
+				// bluetooth also lists devices and changes them (connect, disconnect, forget, pair, trust, rename, power, scan)
+				if ( p[ 1 ] == "bluetooth" && hwWords.len() >= 1 && hwWords[ 1 ] != "status" ) CLIExit( new bxrig.Bluetooth( cli ).run( hwWords, asJson, structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ) ) );
+				// audio also mixes (devices, default, volume, mute, apps, app), equalizes (eq) and sets quality (advanced)
+				if ( p[ 1 ] == "audio" && hwWords.len() >= 1 && hwWords[ 1 ] != "status" ) {
+				audioCode = new bxrig.AudioMix( cli ).run( hwWords, structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), asJson );
+				if ( audioCode == -1 ) audioCode = new bxrig.AudioEq( cli ).run( hwWords, args.options, structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), asJson );
+				if ( audioCode != -1 ) CLIExit( audioCode );
+			}
 				if ( hwWords.len() > 1 || ( hwWords.len() == 1 && hwWords[ 1 ] != "status" ) ) { println( new bxrig.CommandSpec().usage( p[ 1 ] ) ); CLIExit( xit.usage() ); }
 				if ( p[ 1 ] == "audio" ) CLIExit( new bxrig.Audio( cli ).run( hwWords, asJson ) );
 				if ( p[ 1 ] == "bluetooth" ) CLIExit( new bxrig.Bluetooth( cli ).run( hwWords, asJson ) );
@@ -686,6 +714,7 @@ class {
 				if ( thSub == "set" && p.len() == 3 ) CLIExit( th.set( p[3], args.options.mode ?: "", structKeyExists( args.options, "keep-wallpaper" ), thDry, asJson ) );
 				if ( ( thSub == "random" || thSub == "next" ) && p.len() == 2 ) CLIExit( th.set( th.pick( thSub ), args.options.mode ?: "", structKeyExists( args.options, "keep-wallpaper" ), thDry, asJson ) );
 				if ( thSub == "wallpaper" && p.len() == 3 && arrayFind( [ "next", "random" ], p[3] ) ) CLIExit( th.wallpaper( p[3], thDry, asJson ) );
+				if ( thSub == "wallpapers" && p.len() == 2 ) CLIExit( th.wallpapers( asJson ) );
 				if ( thSub == "mode" && p.len() == 3 ) CLIExit( th.mode( p[3], thDry, asJson ) );
 				if ( thSub == "vscode" && p.len() == 2 ) CLIExit( th.vscode( structKeyExists( args.options, "yes" ), thDry, asJson ) );
 				if ( thSub == "install" && p.len() == 3 ) CLIExit( th.install( p[3], args.options.name ?: "", structKeyExists( args.options, "force" ), asJson ) );
@@ -701,7 +730,14 @@ class {
 				if ( ntSub == "dnd" && p.len() == 3 && arrayFind( [ "on", "off", "toggle", "status" ], p[3] ) ) CLIExit( nt.dnd( p[3], asJson ) );
 				if ( ntSub == "snooze" && p.len() <= 3 ) CLIExit( nt.snooze( p.len() == 3 ? p[3] : "", asJson ) );
 				if ( arrayFind( [ "time", "battery", "weather" ], ntSub ) && p.len() == 2 ) CLIExit( nt.show( ntSub, asJson ) );
+				if ( ntSub == "settings" && p.len() <= 4 ) CLIExit( nt.settings( p.len() >= 3 ? p[3] : "", p.len() == 4 ? p[4] : "", asJson ) );
 				if ( ntSub == "clear" && p.len() == 2 ) CLIExit( nt.clear( structKeyExists( args.options, "history" ), asJson ) );
+				if ( ntSub == "list" && p.len() == 2 ) CLIExit( nt.list( asJson ) );
+				if ( ntSub == "dismiss" && p.len() <= 3 ) CLIExit( nt.dismiss( p.len() == 3 && isNumeric( p[3] ) ? int( p[3] ) : 0, args.options.app ?: "", structKeyExists( args.options, "all" ), asJson ) );
+				if ( ( ntSub == "pin" || ntSub == "unpin" ) && p.len() == 3 && isNumeric( p[3] ) ) CLIExit( nt.pin( int( p[3] ), ntSub == "pin", asJson ) );
+				if ( ( ntSub == "mute" || ntSub == "unmute" ) && p.len() <= 3 ) CLIExit( nt.mute( p.len() == 3 ? p[3] : "", ntSub == "mute", asJson ) );
+				if ( ntSub == "open" && p.len() == 3 && isNumeric( p[3] ) ) CLIExit( nt.open( int( p[3] ), asJson ) );
+				if ( ntSub == "watch" && p.len() == 2 ) CLIExit( nt.watch( structKeyExists( args.options, "stop" ) ? "stop" : ( structKeyExists( args.options, "start" ) ? "start" : ( structKeyExists( args.options, "loop" ) ? "loop" : ( structKeyExists( args.options, "once" ) ? "once" : "status" ) ) ), isNumeric( args.options.seconds ?: "" ) ? int( args.options.seconds ) : 10, asJson ) );
 				println( new bxrig.CommandSpec().usage( "notify" ) );
 				CLIExit( xit.usage() );
 				break;
@@ -752,6 +788,18 @@ class {
 			case "events":
 				// The event bus in the scheduler service: status, tail, last, emit, hooks and sources. See bxrig.Events and COMMAND-CONTRACT.md 13.81.
 				CLIExit( new bxrig.Events( cli ).run( p.slice( 2 ), args.options, asJson ) );
+				break;
+			case "admin":
+				// The administrator door for panels: status and run. See COMMAND-CONTRACT.md 13.84.
+				adWords = [];
+				for ( adi = 2; adi <= p.len(); adi++ ) adWords.append( p[ adi ] );
+				CLIExit( new bxrig.Admin( cli ).dispatch( adWords, args.options, asJson ) );
+				break;
+			case "network":
+				// Wi-Fi, Ethernet, hotspot and speed through NetworkManager, for the Network panel. See COMMAND-CONTRACT.md 13.80.
+				nwWords = [];
+				for ( nwi = 2; nwi <= p.len(); nwi++ ) nwWords.append( p[ nwi ] );
+				CLIExit( new bxrig.Network( cli ).run( nwWords, args.options, structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), asJson ) );
 				break;
 			case "airplane":
 				// Airplane mode for every radio (rfkill). See COMMAND-CONTRACT.md 13.79.

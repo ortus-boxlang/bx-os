@@ -61,7 +61,7 @@ function update()
 end
 
 function onClick()
-	noctalia.togglePanel("bxrig/clock:panel")
+	noctalia.togglePanel("bxrig/connect:datetime")
 end
 
 draw()

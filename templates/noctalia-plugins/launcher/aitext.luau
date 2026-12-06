@@ -166,7 +166,7 @@ function render()
 		},
 	})
 
-	panel.render(ui.column({ flexGrow = 1, gap = 6, padding = 6 }, {
+	panel.render(ui.column({ fill = "surface", flexGrow = 1, gap = 6, padding = 6 }, {
 		ui.row({ gap = 0, align = "start" }, { left, ui.separator({ orientation = "vertical" }), right }),
 		footer,
 	}))

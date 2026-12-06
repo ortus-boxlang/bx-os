@@ -599,7 +599,7 @@ local function mainPage()
 	end
 	table.insert(items, ui.separator({}))
 	table.insert(items, footer())
-	return ui.column({ flexGrow = 1, gap = 12, padding = 12 }, items)
+	return ui.column({ flexGrow = 1, gap = 12, padding = 12, fill = "surface" }, items)
 end
 
 local function smallButton(key, glyph, tip, enabled, onClick)
@@ -674,7 +674,7 @@ local function formPage()
 		table.insert(kids, e)
 	end
 	table.insert(kids, ui.button({ text = "Add tile", glyph = "plus", variant = "primary", contentAlign = "center", onClick = submitForm }))
-	return ui.column({ flexGrow = 1, gap = 10, padding = 12 }, kids)
+	return ui.column({ flexGrow = 1, gap = 10, padding = 12, fill = "surface" }, kids)
 end
 
 local function editPage()
@@ -723,7 +723,7 @@ local function editPage()
 	if e ~= nil then
 		table.insert(kids, e)
 	end
-	return ui.column({ flexGrow = 1, gap = 8, padding = 12 }, { ui.scroll({ flexGrow = 1, gap = 8 }, kids) })
+	return ui.column({ flexGrow = 1, gap = 8, padding = 12, fill = "surface" }, { ui.scroll({ flexGrow = 1, gap = 8 }, kids) })
 end
 
 render = function()

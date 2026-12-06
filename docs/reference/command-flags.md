@@ -115,6 +115,13 @@ Type `value` is written `--flag=VALUE`, `bool` is written bare, and `any` was fo
 | `remind` | `--done` | bool |  | On clear: only the finished reminders |
 | `nightshift` | `--location` | value | `40.4` | Latitude and longitude as LAT,LON, instead of the time zone guess |
 | `notify` | `--history` | bool |  | Also empty the notification history, not just visible ones |
+| `notify` | `--app` | value |  | dismiss: the app whose notifications to dismiss |
+| `notify` | `--all` | bool |  | dismiss: every notification, and the ones Noctalia still shows |
+| `notify` | `--start` | bool |  | watch: run the watcher in the background (a user service) |
+| `notify` | `--stop` | bool |  | watch: stop the background watcher |
+| `notify` | `--once` | bool |  | watch: listen in the foreground for --seconds and log what arrives |
+| `notify` | `--loop` | bool |  | watch: listen round after round until stopped (what the service runs) |
+| `notify` | `--seconds` | value |  | watch --once: how long to listen, default 10 |
 | `system` | `--repo` | bool |  | Update only the repository packages, not the AUR |
 | `system` | `--aur` | bool |  | Update only the AUR packages (needs yay or paru) |
 | `system` | `--all` | bool |  | Update repository and AUR packages (the default) |
@@ -286,7 +293,7 @@ Type `value` is written `--flag=VALUE`, `bool` is written bare, and `any` was fo
 | `qr` | `--out` | value | `wifi.png` | Write the QR code to this PNG file instead of the terminal |
 | `share` | `--to` | value |  | Name of the device to send to, skips the device picker |
 | `record` | `--region` | bool |  | Record an area you drag with the mouse, not the whole screen |
-| `record` | `--audio` | value | `desktop` | Add sound: desktop (what plays) or mic (default microphone) |
+| `record` | `--audio` | value | `mic` | Add sound: desktop (what plays) or mic (default microphone) |
 | `record` | `--webcam` | any | `top-left` | Show the webcam in a corner (default bottom-right, or name one) |
 | `record` | `--webcam-size` | value | `small` | Size of the webcam picture: small, medium (default) or large |
 | `media` | `--player` | value |  | Talk to this player (see players), not the active one |
@@ -309,7 +316,14 @@ Type `value` is written `--flag=VALUE`, `bool` is written bare, and `any` was fo
 | `timer` | `--label` | value |  | A name shown with the timer |
 | `timer` | `--work` | value | `50m` | Pomodoro work turn (default 25m) |
 | `timer` | `--rest` | value | `10m` | Pomodoro rest turn (default 5m) |
+| `admin` | `--password-file` | value |  | File with the administrator password (deleted after use) |
+| `admin` | `--do` | value |  | The bxrig command to run as administrator |
+| `network` | `--password-file` | value |  | A file whose first line is the password |
+| `network` | `--hidden` | bool |  | The network does not announce its name |
+| `network` | `--rescan` | bool |  | Ask the radio for a fresh scan first (takes a few seconds) |
+| `network` | `--ssid` | value |  | The hotspot name |
 | `downloads` | `--dir` | value |  | Folder to watch (default: your Downloads folder) |
 | `input` | `--for` | value |  | Devices to plan helpers for: detect, apple, logitech, both, none |
 | `input` | `--scroll-speed` | value | `0..63` | Set Magic Mouse and Trackpad scroll speed, 0 to 63 (default 32) |
+| `audio` | `--value` | value |  | A number, for a negative one (a bare -4 reads as an option) |
 | `wifi` | `--out` | value | `wifi.png` | Write the Wi-Fi QR code to this PNG file instead of the terminal |

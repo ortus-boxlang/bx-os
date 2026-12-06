@@ -59,6 +59,12 @@ hypr "$binary" display list --json | jq -e '(.data.monitors[0].logical == {"widt
 hypr "$binary" display modes DP-2 --json | jq -e '(.data.modes | map(.value)) == ["2560x1440@59.95","1920x1080@60","1920x1080@59.94"]' >/dev/null || fail 'modes lists what the screen offers'
 [[ "$(code "$binary" display modes HDMI-9)" == 4 && "$(code "$binary" display modes)" == 2 ]] || fail 'modes: unknown screen 4, no name 2'
 
+# ---- identify: each screen is named on that screen, then the focus goes back ----
+: > "$LOG"; hypr "$binary" display identify 1 --json | jq -e '.data.screens == ["eDP-1","DP-2"] and .data.seconds == 1' >/dev/null || fail 'identify lists the screens'
+has 'hyprctl dispatch focusmonitor DP-2' && has 'hyprctl notify 1 1000' && has 'Screen 2   DP-2' || fail "identify names each screen: $(cat "$LOG")"
+[[ "$(grep -c 'focusmonitor eDP-1' "$LOG")" == 2 ]] || fail 'identify puts the focus back on the focused screen'
+[[ "$(code "$binary" display identify)" == 0 ]] || fail 'identify with the default seconds'
+
 # ---- arrange: the position comes from the sizes (DP-2 is turned: 1440 wide, 2560 high on the desktop) ----
 hypr "$binary" display arrange DP-2 right-of eDP-1 --json | jq -e '.data.applied.position == "1920x0"' >/dev/null || fail 'right of the laptop is at its width'
 hypr "$binary" display arrange DP-2 left-of eDP-1 --json | jq -e '.data.applied.position == "-1440x0"' >/dev/null || fail 'left of the laptop is at minus its own width'

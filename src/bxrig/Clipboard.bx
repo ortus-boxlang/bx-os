@@ -1,27 +1,57 @@
 // `bxrig clipboard`: clipboard history on Wayland, with cliphist and wl-clipboard.
 //   pick            shows the history with your menu provider (`runner menu-set`), copies the chosen entry back to the clipboard
 //   clear [--yes]   wipes the history (`cliphist wipe`; plan without --yes)
-//   list [QUERY] [--limit=N]   the history as rows { id, kind, preview, chars } (text and images), newest first, for the launcher panel
+//   list [QUERY] [--limit=N]   the history as rows { id, kind, preview, chars, size, pinned, thumb }, pinned first then newest, for the launcher panel and the clipboard panel
+//   pin ID [on|off] keeps an entry at the top of list (no value flips it); the ids live in the state file clipboard-pins.json
+//   delete ID [--yes]   removes one entry from the history (plan without --yes)
+//   save ID [FILE]  writes one entry to a file (text as is, an image as its original bytes); without FILE it goes to the Downloads folder as clipboard-ID.txt or .png
 //   show ID         one entry in full (text up to 4000 characters, or the image's details)
 //   copy ID         puts one entry back on the clipboard (text or image)
 //   status          whether cliphist and wl-clipboard are installed and how many entries there are
 // The history is filled by the Hyprland module: `wl-paste --type text --watch cliphist store` runs at login (written by `keys apply`).
-// Text entries only: image entries are listed by cliphist but are not offered here. Exit: 0 done or cancelled, 2 plan without --yes,
+// kind is text, link, code or image; size is characters for text and bytes for an image; thumb is the file path of an image's cached copy in the cache folder clip ('' for text). Exit: 0 done or cancelled, 2 plan without --yes,
 // 4 precondition (a tool is missing, no menu program), 6 a command failed.
+/**
+ * The clipboard history commands: list, show, copy, pin, delete, save, clear and status, on top of cliphist and wl-clipboard.
+ * Works with `bxrig clipboard ...`, the Clipboard panel and the launcher.
+ */
 class Clipboard {
+	/**
+	 * Creates the helper.
+	 *
+	 * @cli The CLI output object (say, scoped).
+	 * @runner Optional command runner, used by tests.
+	 *
+	 * @return This object.
+	 */
 	function init( cli, runner = "" ) {
 		variables.cli = arguments.cli;
 		variables.inst = new bxrig.Installer( arguments.runner );
 		variables.proc = variables.inst.proc();
+		variables.environ = new bxrig.util.Env();
+		variables.store = new bxrig.util.JsonStore();
 		return this;
 	}
 
+	/**
+	 * The raw cliphist lines that are not images.
+	 *
+	 * @return Array of "ID<TAB>text" lines, newest first.
+	 */
 	function entries() {
 		var r = variables.proc.exec( [ "cliphist", "list" ], 30 );
 		if ( r.exitCode != 0 ) return [];
 		return listToArray( r.output, chr( 10 ) ).filter( function( l ) { return len( trim( l ) ) > 0 && find( "binary data", l ) == 0; } );
 	}
 
+	/**
+	 * Checks that cliphist and wl-copy are installed.
+	 *
+	 * @cmd The command name for the message.
+	 * @asJson True for JSON output.
+	 *
+	 * @return 0 when both are there, else the precondition exit code (4).
+	 */
 	function missing( cmd, asJson ) {
 		var lacking = [];
 		for ( var t in [ "cliphist", "wl-copy" ] ) if ( !variables.proc.has( t ) ) lacking.append( t == "wl-copy" ? "wl-clipboard" : t );
@@ -53,16 +83,73 @@ class Clipboard {
 	}
 
 	/**
-	 * The history as rows, newest first. cliphist lines are "ID<TAB>preview"; an image has the preview "[[ binary data SIZE FORMAT WxH ]]".
+	 * The kind of a text entry from its first characters: link, code or text.
+	 *
+	 * @pv The entry's preview text.
+	 *
+	 * @return "link" for a single web address, "code" for text that looks like source code, else "text".
+	 */
+	function textKind( pv ) {
+		var t = trim( arguments.pv );
+		if ( reFindNoCase( "^(https?|ftp)://\S+$", t ) > 0 ) return "link";
+		if ( reFind( "[{};]\s*$|^\s*(function|class|import|const|let|def|git|sudo|cd|ls|npm|docker)\b|=>|\)\s*\{", t ) > 0 ) return "code";
+		return "text";
+	}
+
+	/**
+	 * The size in bytes from a cliphist image preview such as "[[ binary data 12 KiB png 800x600 ]]".
+	 *
+	 * @pv The preview line of an image entry.
+	 *
+	 * @return Bytes, or 0 when the preview has no size.
+	 */
+	function imageBytes( pv ) {
+		var m = reFind( "binary data ([0-9.]+) ?(B|KiB|MiB|GiB)", arguments.pv, 1, true );
+		if ( !isArray( m.match ) || m.match.len() < 3 ) return 0;
+		var mult = { "B": 1, "KiB": 1024, "MiB": 1048576, "GiB": 1073741824 };
+		return int( val( m.match[ 2 ] ) * mult[ m.match[ 3 ] ] );
+	}
+
+	/**
+	 * The ids of the pinned entries.
+	 *
+	 * @return Array of id strings from the state file clipboard-pins.json.
+	 */
+	function pinned() {
+		return variables.store.read( variables.environ.state( "clipboard-pins.json" ), { ids: [] } ).ids;
+	}
+
+	/**
+	 * The cached file of an image entry, written on first use.
+	 *
+	 * @id The entry id.
+	 *
+	 * @return The file path, or "" when the image could not be decoded.
+	 */
+	function thumbOf( id ) {
+		var file = variables.environ.cache( "clip/" & arguments.id & ".img" );
+		if ( fileExists( file ) ) return file;
+		directoryCreate( getDirectoryFromPath( file ), true, true );
+		var r = variables.proc.exec( [ "sh", "-c", 'printf %s "$1" | cliphist decode > "$2"', "_", arguments.id, file ], 30 );
+		return r.exitCode == 0 && fileExists( file ) ? file : "";
+	}
+
+	/**
+	 * The history as rows, pinned first, then newest first. cliphist lines are "ID<TAB>preview"; an image has the preview "[[ binary data SIZE FORMAT WxH ]]".
+	 *
 	 * @query Optional words: every word must appear in the preview (images match only an empty query or the word image).
 	 * @limit The most rows.
-	 * @return Array of { id, kind, preview, chars }.
+	 *
+	 * @return Array of { id, kind, preview, chars, size, pinned, thumb }.
 	 */
 	function rows( query = "", limit = 50 ) {
 		var r = variables.proc.exec( [ "cliphist", "list" ], 30 );
 		if ( r.exitCode != 0 ) return [];
 		var words = listToArray( lCase( trim( arguments.query ) ), " " );
-		var out = [];
+		var pins = pinned();
+		var top = [];
+		var rest = [];
+		var images = 0;
 		for ( var l in listToArray( r.output, chr( 10 ) ) ) {
 			var t = find( chr( 9 ), l );
 			if ( t == 0 || !isNumeric( left( l, t - 1 ) ) ) continue;
@@ -72,10 +159,15 @@ class Clipboard {
 			var ok = true;
 			for ( var w in words ) if ( find( w, hay ) == 0 ) { ok = false; break; }
 			if ( !ok ) continue;
-			out.append( { id: left( l, t - 1 ), kind: img ? "image" : "text", preview: left( trim( pv ), 160 ), chars: len( pv ) } );
-			if ( out.len() >= arguments.limit ) break;
+			var id = left( l, t - 1 );
+			var isPin = arrayFind( pins, id ) > 0;
+			var row = { id: id, kind: img ? "image" : textKind( pv ), preview: left( trim( pv ), 160 ), chars: len( pv ), size: img ? imageBytes( pv ) : len( pv ), pinned: isPin, thumb: "" };
+			// a copy of the picture is cached for the first few images only, so a long history stays cheap
+			if ( img && images < 8 ) { row.thumb = thumbOf( id ); images++; }
+			if ( isPin ) top.append( row ); else rest.append( row );
 		}
-		return out;
+		for ( var x in rest ) top.append( x );
+		return top.slice( 1, min( arguments.limit, top.len() ) );
 	}
 
 	/**
@@ -126,6 +218,77 @@ class Clipboard {
 		var sh = variables.proc.exec( [ "sh", "-c", 'printf %s "$1" | cliphist decode | wl-copy', "_", arguments.id ], 30 );
 		if ( sh.exitCode != 0 ) return variables.cli.say( cmd, "failed", { error: "could not copy entry " & arguments.id }, arguments.asJson, [ "error: could not copy entry " & arguments.id ] );
 		return variables.cli.say( cmd, "ok", { copied: true, id: arguments.id }, arguments.asJson, [ "Copied." ] );
+	}
+
+	/**
+	 * `clipboard pin ID [on|off]`: keeps an entry at the top of the list.
+	 *
+	 * @id The entry id from list.
+	 * @value "on", "off", or "" to flip the current state.
+	 * @asJson True for JSON output.
+	 *
+	 * @return Exit code: 0 done, 2 usage, 4 no such entry.
+	 */
+	function pin( id, value, asJson ) {
+		var cmd = "clipboard pin";
+		if ( !isNumeric( arguments.id ) || !arrayFind( [ "", "on", "off" ], arguments.value ) ) return variables.cli.say( cmd, "usage", { error: "usage: clipboard pin ID [on|off]" }, arguments.asJson, [ "error: usage: clipboard pin ID [on|off]" ] );
+		if ( !variables.proc.has( "cliphist" ) ) return variables.cli.say( cmd, "precondition", { error: "cliphist is not installed" }, arguments.asJson, [ "error: cliphist is not installed. Install: bxrig install cliphist" ] );
+		if ( !rows( "", 5000 ).filter( function( r ) { return r.id == id; } ).len() ) return variables.cli.say( cmd, "precondition", { error: "no clipboard entry " & arguments.id }, arguments.asJson, [ "error: no clipboard entry " & arguments.id ] );
+		var ids = pinned().filter( function( i ) { return i != id; } );
+		var was = arrayFind( pinned(), arguments.id ) > 0;
+		var want = arguments.value == "" ? !was : arguments.value == "on";
+		if ( want ) ids.append( arguments.id );
+		variables.store.write( "clipboard pins", variables.environ.state( "clipboard-pins.json" ), { ids: ids } );
+		return variables.cli.say( cmd, "ok", { id: arguments.id, pinned: want }, arguments.asJson, [ want ? "Pinned." : "Unpinned." ] );
+	}
+
+	/**
+	 * `clipboard delete ID [--yes]`: removes one entry from the history.
+	 *
+	 * @id The entry id from list.
+	 * @yes True to do it, false to show the plan.
+	 * @asJson True for JSON output.
+	 *
+	 * @return Exit code: 0 done, 2 plan or usage, 4 no such entry, 6 cliphist failed.
+	 */
+	function delete( id, yes, asJson ) {
+		var cmd = "clipboard delete";
+		if ( !isNumeric( arguments.id ) ) return variables.cli.say( cmd, "usage", { error: "ID is the number from clipboard list" }, arguments.asJson, [ "error: ID is the number from clipboard list" ] );
+		if ( !variables.proc.has( "cliphist" ) ) return variables.cli.say( cmd, "precondition", { error: "cliphist is not installed" }, arguments.asJson, [ "error: cliphist is not installed. Install: bxrig install cliphist" ] );
+		if ( !rows( "", 5000 ).filter( function( r ) { return r.id == id; } ).len() ) return variables.cli.say( cmd, "precondition", { error: "no clipboard entry " & arguments.id }, arguments.asJson, [ "error: no clipboard entry " & arguments.id ] );
+		if ( !arguments.yes ) return variables.cli.scoped( cmd ).plan( "remove clipboard entry " & arguments.id & " (cliphist delete).", { id: arguments.id }, arguments.asJson );
+		// cliphist delete takes the entry's own list line on stdin
+		var r = variables.proc.exec( [ "sh", "-c", 'cliphist list | grep -P "^$1\\t" | cliphist delete', "_", arguments.id ], 30 );
+		if ( r.exitCode != 0 ) return variables.cli.say( cmd, "failed", { error: "cliphist delete failed" }, arguments.asJson, [ "error: cliphist delete failed" ] );
+		variables.store.write( "clipboard pins", variables.environ.state( "clipboard-pins.json" ), { ids: pinned().filter( function( i ) { return i != id; } ) } );
+		return variables.cli.say( cmd, "ok", { id: arguments.id, deleted: true }, arguments.asJson, [ "Removed." ] );
+	}
+
+	/**
+	 * `clipboard save ID [FILE]`: writes one entry to a file.
+	 *
+	 * @id The entry id from list.
+	 * @file Where to write; the folder must exist. Empty means the Downloads folder, as clipboard-ID.txt or clipboard-ID with the image's format.
+	 * @asJson True for JSON output.
+	 *
+	 * @return Exit code: 0 done, 2 usage, 4 no such entry or folder, 6 the write failed.
+	 */
+	function save( id, file, asJson ) {
+		var cmd = "clipboard save";
+		if ( !isNumeric( arguments.id ) ) return variables.cli.say( cmd, "usage", { error: "usage: clipboard save ID [FILE]" }, arguments.asJson, [ "error: usage: clipboard save ID [FILE]" ] );
+		if ( !variables.proc.has( "cliphist" ) ) return variables.cli.say( cmd, "precondition", { error: "cliphist is not installed" }, arguments.asJson, [ "error: cliphist is not installed. Install: bxrig install cliphist" ] );
+		if ( !rows( "", 5000 ).filter( function( r ) { return r.id == id; } ).len() ) return variables.cli.say( cmd, "precondition", { error: "no clipboard entry " & arguments.id }, arguments.asJson, [ "error: no clipboard entry " & arguments.id ] );
+		var picked = rows( "", 5000 ).filter( function( r ) { return r.id == id; } )[ 1 ];
+		if ( !len( arguments.file ) ) {
+			var fmt = reFind( "binary data [0-9.]+ ?[A-Za-z]+ ([a-z]+)", picked.preview, 1, true );
+			var ext = picked.kind == "image" ? ( isArray( fmt.match ) && fmt.match.len() >= 2 ? fmt.match[ 2 ] : "png" ) : "txt";
+			arguments.file = variables.environ.named( "downloads", variables.environ.named( "home", "" ) & "/Downloads" ) & "/clipboard-" & arguments.id & "." & ext;
+			directoryCreate( getDirectoryFromPath( arguments.file ), true, true );
+		}
+		if ( !directoryExists( getDirectoryFromPath( left( arguments.file, 1 ) == "/" ? arguments.file : expandPath( arguments.file ) ) ) ) return variables.cli.say( cmd, "precondition", { error: "the folder for " & arguments.file & " does not exist" }, arguments.asJson, [ "error: the folder for " & arguments.file & " does not exist" ] );
+		var r = variables.proc.exec( [ "sh", "-c", 'printf %s "$1" | cliphist decode > "$2"', "_", arguments.id, arguments.file ], 30 );
+		if ( r.exitCode != 0 ) return variables.cli.say( cmd, "failed", { error: "could not write " & arguments.file }, arguments.asJson, [ "error: could not write " & arguments.file ] );
+		return variables.cli.say( cmd, "ok", { id: arguments.id, file: arguments.file }, arguments.asJson, [ "Saved to " & arguments.file ] );
 	}
 
 	// `clipboard clear [--yes]`

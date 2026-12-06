@@ -1,7 +1,7 @@
 --!nonstrict
 -- BxRig Island settings: the panel for `bxrig appearance island`, in four tabs like the island itself is built.
 --   Layout    what the pill shows when nothing is going on
---   Content   which sources the pill shows and which pages the card has, each in the order you set
+--   Content   which sources the pill shows, in the order you set
 --   Activity  which short news the pill announces and for how many seconds
 --   Behavior  what a click opens and what the mouse wheel does
 -- It reads `appearance island --json` and writes one setting at a time with `appearance island set KEY VALUE`; the pill and the card pick the change
@@ -18,7 +18,6 @@ local TITLES = {
 }
 local ALL = {
 	sources = { "recording", "timer", "downloads", "media" },
-	pages = { "controls", "music", "timer", "capture", "files", "agents", "calendar" },
 	peeks = { "usb", "downloads", "timer", "ai", "screenshot", "recording", "color", "ocr", "qr", "custom" },
 	ai_agents = {}, -- filled from the AI catalog in the answer of `appearance island --json`
 }
@@ -145,7 +144,6 @@ end
 local function contentTab()
 	return {
 		section("PILL SOURCES", "What the pill can show, most important first.", listEditor("sources", "sources")),
-		section("CARD PAGES", "The pages of the expanded card.", listEditor("pages", "pages")),
 	}
 end
 
@@ -208,7 +206,7 @@ function render()
 		ui.label({ text = "Island", fontSize = 17, fontWeight = "bold", flexGrow = 1 }),
 		ui.button({ key = "close", glyph = "close", variant = "ghost", controlSize = "sm", onClick = function() panel.close() end }),
 	})
-	panel.render(ui.column({ gap = 12, padding = 16 }, { head, ui.row({ gap = 4 }, tabs), ui.column({ gap = 10 }, body) }))
+	panel.render(ui.column({ fill = "surface", gap = 12, padding = 16 }, { head, ui.row({ gap = 4 }, tabs), ui.column({ gap = 10 }, body) }))
 end
 
 function onOpen()

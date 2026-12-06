@@ -75,6 +75,8 @@ local function selectedTheme()
 end
 
 -- Preview image, else the theme's wallpaper, else nil (placeholder).
+local wallpapersAsked = false
+
 local function previewPath(theme)
 	if theme == nil then
 		return nil
@@ -206,7 +208,7 @@ local function render()
 		},
 	})
 
-	panel.render(ui.column({ flexGrow = 1, gap = 6, padding = 6 }, {
+	panel.render(ui.column({ fill = "surface", flexGrow = 1, gap = 6, padding = 6 }, {
 		search,
 		ui.separator({}),
 		ui.row({ height = bxrig.isWindow() and 540 or 420, gap = 0, align = "start" }, {
@@ -304,4 +306,9 @@ function onOpen(_context)
 	refilter()
 	render()
 	fetch()
+	if not wallpapersAsked then
+		-- The wallpapers download on demand, so ask for the missing ones once and read the list again.
+		wallpapersAsked = true
+		bxrig.run({ "theme", "wallpapers" }, function() fetch() end, 120000)
+	end
 end

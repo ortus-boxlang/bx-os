@@ -958,7 +958,7 @@ local function view(self)
 		table.insert(sections, ui.button({ text = "Open calendar", glyph = "calendar", variant = "secondary", contentAlign = "center", onClick = "onCalendar" }))
 	end
 
-	return ui.column({ flexGrow = 1, gap = 14, padding = 14 }, sections)
+	return ui.column({ flexGrow = 1, gap = 14, padding = 14, fill = "surface" }, sections)
 end
 
 -- Everything the panel shows: the zones (main channel, drives loading and error), the agenda and the reminders (a failure leaves the section out).

@@ -153,7 +153,7 @@ function render()
 		},
 	})
 
-	panel.render(ui.column({ flexGrow = 1, gap = 6, padding = 6 }, { header, filter, ui.separator({}), list, footer }))
+	panel.render(ui.column({ fill = "surface", flexGrow = 1, gap = 6, padding = 6 }, { header, filter, ui.separator({}), list, footer }))
 end
 
 local function fetch()

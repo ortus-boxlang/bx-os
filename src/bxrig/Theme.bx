@@ -269,10 +269,33 @@ class Theme {
 			// a screenshot of the theme, when one is there (the theme switcher shows the wallpaper otherwise)
 			var pv = variables.environ.data( "theme-previews/" & n & ".webp" );
 			if ( fileExists( pv ) ) row.preview = pv;
+			// the picture the panel shows: the screenshot, else the wallpaper when it is already downloaded, else nothing
+			row.thumb = fileExists( pv ) ? pv : ( len( t.wallpaper ) && fileExists( t.wallpaper ) ? t.wallpaper : "" );
 			rows.append( row );
 			lines.append( ( row.current ? "* " : "  " ) & n & "  (" & t.origin & ", " & ( !p.ok ? "invalid" : ( row.light ? "light" : "dark" ) ) & ")" );
 		}
 		return variables.out.say( "ok", { themes: rows, current: cur }, arguments.asJson, lines );
+	}
+
+	/**
+	 * Downloads the default wallpaper of every bundled theme that does not have one on disk yet, so the theme list can show a picture for each.
+	 *
+	 * @param asJson True to print the result as JSON.
+	 *
+	 * @return The exit code (0 when done, also when some downloads failed, which are listed in the data).
+	 */
+	function wallpapers( asJson ) {
+		var w = new bxrig.Wallpapers( variables.proc.runner() );
+		var got = [];
+		var failed = [];
+		for ( var n in names() ) {
+			var t = find( n );
+			if ( t.origin == "user" ) continue;
+			var id = new bxrig.WallpaperData().defaultFor( n );
+			if ( !len( id ) || fileExists( w.target( id ) ) ) continue;
+			if ( len( w.ensure( id ) ) ) got.append( n ); else failed.append( n );
+		}
+		return variables.out.say( "ok", { fetched: got, failed: failed }, arguments.asJson, [ "fetched " & got.len() & " theme wallpapers" & ( failed.len() ? ", failed: " & failed.toList( ", " ) : "" ) ] );
 	}
 
 	function show( name, asJson ) {
@@ -301,7 +324,14 @@ class Theme {
 		return out;
 	}
 
-	// Tells the running desktop. Returns { noctalia, hyprland, notes }.
+	/**
+	 * Tells the running desktop about a theme: Noctalia's palette, mode and wallpaper (then the bar's icon legibility is re-checked), Hyprland and GTK.
+	 *
+	 * @param mode "dark" or "light", the resolved mode.
+	 * @param wallpaper The wallpaper file to set; empty to keep the current one.
+	 *
+	 * @return A struct { noctalia, hyprland, gtk, notes } with what happened to each.
+	 */
 	function notify( mode, wallpaper ) {
 		var out = { noctalia: "skipped", hyprland: "skipped", gtk: "skipped", notes: [] };
 		if ( variables.proc.has( "noctalia" ) ) {
@@ -313,6 +343,7 @@ class Theme {
 					var w = variables.proc.exec( [ "noctalia", "msg", "wallpaper-set", arguments.wallpaper ], 30 );
 					if ( w.exitCode != 0 ) out.notes.append( "wallpaper not changed: " & trim( w.output ) );
 				}
+				new bxrig.BarLegibility( variables.cli, variables.proc.runner() ).refresh();
 			} else {
 				out.noctalia = "not running";
 				out.notes.append( "Noctalia did not answer (" & trim( a.output & " " & b.output ) & "). The palette file is written; run `bxrig theme set` again from the session." );

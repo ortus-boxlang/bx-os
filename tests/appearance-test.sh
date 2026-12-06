@@ -63,6 +63,10 @@ run "$binary" appearance bar clock iso --dry-run --json | jq -e '.dry_run and (.
 : > "$LOG"; run "$binary" appearance dock mode autohide >/dev/null; has 'config-set dock.enabled true' && has 'config-set dock.auto_hide true' && has 'config-set dock.show_dots true' && has 'config-set dock.reserve_space false' && has 'config-set dock.auto_hide_reveal_delay_ms 50' || fail 'dock autohide'
 run "$binary" appearance dock mode always >/dev/null; has 'config-set dock.auto_hide false' || fail 'dock always'
 run "$binary" appearance dock mode off >/dev/null; has 'config-set dock.enabled true' && has 'config-set dock.auto_hide true' || fail 'dock off is autohide, not disabled'
+: > "$LOG"; run "$binary" appearance dock mode smart >/dev/null; has 'config-set dock.smart_auto_hide true' && has 'config-set dock.auto_hide false' || fail 'dock smart hides when a window is on the workspace'
+: > "$LOG"; run "$binary" appearance bar mode smart >/dev/null; has 'config-set bar.main.smart_auto_hide true' && has 'config-set bar.main.auto_hide false' || fail 'bar smart'
+: > "$LOG"; run "$binary" appearance bar mode autohide >/dev/null; has 'config-set bar.main.auto_hide true' && has 'config-set bar.main.smart_auto_hide false' || fail 'bar autohide'
+[[ "$(code "$binary" appearance bar mode sometimes)" == 2 ]] || fail 'a bad bar mode exits 2'
 run "$binary" appearance dock position left >/dev/null; has "config-set dock.position 'left'" || fail 'dock position'
 run "$binary" appearance dock show >/dev/null; has 'noctalia msg dock-show' || fail 'dock show'
 
@@ -160,19 +164,19 @@ edid() { local d="$tmp/drm/card1-$1"; mkdir -p "$d"; { printf '\x00\xff\xff\xff\
 edid eDP-1 31 17; edid DP-1 60 34
 nopower() { run env BXRIG_CONFIG_HOME="$tmp/cfg2" BXRIG_POWER_DIR="$tmp/nopower" BXRIG_DRM_DIR="$tmp/drm" "$@"; }
 withpower() { run env BXRIG_CONFIG_HOME="$tmp/cfg2" BXRIG_POWER_DIR="$tmp/power" BXRIG_DRM_DIR="$tmp/drm" "$@"; }
-nopower "$binary" appearance bar layout status --json | jq -e '.data.layout == "standard" and .data.dock == true and .data.battery == false and (.data.zones.end | last) == "bxrig-control"' >/dev/null || fail 'layout status: Standard by default'
+nopower "$binary" appearance bar layout status --json | jq -e '.data.layout == "standard" and .data.dock == true and .data.battery == false and (.data.zones.end | last) == "bxrig-quick"' >/dev/null || fail 'layout status: Standard by default'
 [[ "$(code "$binary" appearance bar layout)" == 2 && "$(code "$binary" appearance bar layout huge)" == 2 ]] || fail 'bad layout exits 2'
 : > "$LOG"; rm -rf "$tmp/home/.local/share/noctalia/plugins"; nopower "$binary" appearance bar layout minimal --dry-run --json | jq -e '.dry_run and .data.config.state == "would-write" and .data.layout == "minimal"' >/dev/null || fail 'layout dry run'
 [[ ! -e "$cfgtoml" ]] || fail 'a dry run wrote config.toml'
 [[ ! -e "$tmp/home/.local/share/noctalia/plugins/vpn/plugin.toml" ]] || fail 'a dry run wrote plugin files'
 nopower "$binary" appearance bar layout minimal --json | jq -e '.ok and .data.config.state == "written" and .data.layout == "minimal"' >/dev/null || fail "layout minimal: $(nopower "$binary" appearance bar layout minimal)"
-[[ "$(tomlget bar.main.center)" == bxrig-island && "$(tomlget bar.main.end)" == "tray network volume notifications bxrig-quick bxrig-control" ]] || fail "minimal bar: $(grep -n '^center\|^end' "$cfgtoml")"
+[[ "$(tomlget bar.main.center)" == bxrig-island && "$(tomlget bar.main.end)" == "tray bxrig-net bxrig-vol notifications bxrig-quick" ]] || fail "minimal bar: $(grep -n '^center\|^end' "$cfgtoml")"
 has 'noctalia msg config-reload' || fail 'a running Noctalia is told to reload'
 for p in system dev vpn quick power clock agents; do [[ -f "$tmp/home/.local/share/noctalia/plugins/$p/plugin.toml" ]] || fail "the $p plugin file was not installed by the bar layout"; done
 [[ -f "$tmp/home/.local/share/bxrig/plates/bxrig-menu.svg" && -f "$tmp/home/.local/share/bxrig/plates/bxrig-grid.svg" ]] || fail 'the plates were not written'
 nopower "$binary" appearance bar layout status --json | jq -e '.data.layout == "minimal"' >/dev/null || fail 'the layout is remembered'
 withpower "$binary" appearance bar layout dense --json | jq -e '.ok' >/dev/null || fail 'layout dense'
-[[ "$(tomlget bar.main.center)" == "bxrig-island weather" ]] && [[ "$(tomlget bar.main.start)" == "bxrig-menu bxrig-clock bxrig-minimized workspaces active_window" ]] && tomlget bar.main.end | grep -q 'bxrig-display battery notifications bxrig-quick bxrig-control' || fail 'dense bar on a laptop'
+[[ "$(tomlget bar.main.center)" == "bxrig-island weather" ]] && [[ "$(tomlget bar.main.start)" == "bxrig-menu bxrig-clock bxrig-minimized workspaces active_window" ]] && tomlget bar.main.end | grep -q 'bxrig-display battery notifications bxrig-quick' || fail 'dense bar on a laptop'
 nopower "$binary" appearance bar size status --json | jq -e '.data.size == "auto" and .data.resolved == "large" and .data.spec.thickness == 48 and (.data.sizes | length) == 4' >/dev/null || fail 'size status: auto by default'
 [[ "$(code "$binary" appearance bar size)" == 2 && "$(code "$binary" appearance bar size huge)" == 2 ]] || fail 'bad size exits 2'
 nopower "$binary" appearance bar size small --dry-run --json | jq -e '.dry_run and .data.size == "small"' >/dev/null || fail 'size dry run'
@@ -202,7 +206,7 @@ nopower "$binary" appearance bar refresh --json | jq -e '.ok and .data.refreshed
 [[ "$(code "$binary" appearance bar refresh now)" == 2 ]] || fail 'refresh takes no words'
 withpower "$binary" appearance bar size large >/dev/null
 [[ "$(tomlget widget.battery.show_label)" == True && "$(tomlget widget.battery.label_content)" == percent ]] || fail 'the laptop battery shows the percentage'
-[[ "$(tomlget widget.battery.actions.left)" == "panel-toggle bxrig/power:panel" && "$(tomlget widget.battery.actions.right)" == "panel-toggle control-center power" ]] || fail 'the laptop battery opens the power panel (right click: the control center Power tab)'
+[[ "$(tomlget widget.battery.actions.left)" == "panel-toggle bxrig/power:panel" && "$(tomlget widget.battery.actions.right)" == "panel-toggle bxrig/power:panel" ]] || fail 'the laptop battery opens the power panel (right click: the same)'
 nopower "$binary" appearance bar layout standard >/dev/null; ! grep -q '^\[widget.battery\]' "$cfgtoml" || fail 'a desktop has no battery widget'
 # the theme and wallpaper of the file survive a bar change
 sed -i 's/^mode = "dark"/mode = "light"/' "$cfgtoml"
@@ -279,4 +283,45 @@ mv "$tmp/bin/noctalia" "$tmp/noctalia.off"
 run "$binary" appearance bar position top --json | jq -e '.ok and (.data.applied.noctalia != null)' >/dev/null || fail 'no Noctalia: saved only, not an error'
 jq -e '.bar.position == "top"' "$tmp/cfg/bxrig/appearance.json" >/dev/null || fail 'the choice is remembered'
 mv "$tmp/noctalia.off" "$tmp/bin/noctalia"
+
+# ---- generic bar and dock settings: get, set, background ----
+: > "$LOG"
+run "$binary" appearance bar get --json | jq -e '(.data.keys | length) > 10 and (.data.keys | map(select(.key=="thickness"))[0] | .kind == "number" and .min == 28 and .tab == "basic")' >/dev/null || fail 'bar get lists the settings with kind, limits and tab'
+run "$binary" appearance bar set thickness 52 >/dev/null; has 'noctalia msg config-set bar.main.thickness 52' || fail "bar set number: $(cat "$LOG")"
+run "$binary" appearance bar set background-opacity 0.3 >/dev/null; has 'noctalia msg config-set bar.main.background_opacity 0.3' || fail 'bar set decimal'
+run "$binary" appearance bar set capsule on >/dev/null; has 'noctalia msg config-set bar.main.capsule true' || fail 'bar set bool'
+run "$binary" appearance bar get thickness --json | jq -e '.data.keys[0].value == 52' >/dev/null || fail 'get shows what was set (remembered)'
+[[ "$(code "$binary" appearance bar set thickness 500)" == 2 ]] || fail 'a number over its limit exits 2'
+[[ "$(code "$binary" appearance bar set thickness wide)" == 2 ]] || fail 'a word for a number exits 2'
+[[ "$(code "$binary" appearance bar set nonsense 1)" == 4 ]] || fail 'an unknown key exits 4'
+[[ "$(code "$binary" appearance bar set capsule maybe)" == 2 ]] || fail 'a bad bool exits 2'
+: > "$LOG"; run "$binary" appearance bar set thickness 60 --dry-run --json | jq -e '.dry_run == true' >/dev/null || fail 'set --dry-run'
+! grep -qF 'config-set bar.main.thickness 60' "$LOG" || fail 'dry run must not run it'
+: > "$LOG"; run "$binary" appearance dock set icon-size 44 >/dev/null; has 'noctalia msg config-set dock.icon_size 44' || fail 'dock set'
+: > "$LOG"; run "$binary" appearance dock set auto-hide-reveal-delay-ms 200 >/dev/null; has 'noctalia msg config-set dock.auto_hide_reveal_delay_ms 200' || fail 'dock set underscore path'
+: > "$LOG"; run "$binary" appearance dock set position left >/dev/null; has "noctalia msg config-set dock.position 'left'" || fail 'dock position goes through the position verb'
+: > "$LOG"; run "$binary" appearance dock background clear >/dev/null
+has 'config-set dock.background_opacity 0.0' && has 'config-set dock.compositor_blur false' && has 'config-set dock.shadow false' || fail "dock background clear: $(cat "$LOG")"
+[[ "$(code "$binary" appearance dock background frosted)" == 2 ]] || fail 'an unknown dock background exits 2'
+: > "$LOG"; run "$binary" appearance apply >/dev/null
+has 'config-set bar.main.thickness 52' && has 'config-set dock.icon_size 44' && has 'config-set dock.background_opacity 0.0' || fail "apply pushes the remembered settings again: $(cat "$LOG")"
+# bar legibility: capsules appear only when the wallpaper clashes with the theme mode (a smarter noctalia and a magick that prints a fixed brightness)
+mkdir -p "$tmp/leg"; : > "$tmp/wall.png"
+cat > "$tmp/leg/noctalia" <<'FAKE'
+#!/usr/bin/env bash
+echo "noctalia $*" >> "$LOG"
+case "$2" in
+  config-get) case "$3" in bar.main.background_opacity) echo 0.0 ;; bar.main.capsule) echo "${FAKE_CAPSULE:-false}" ;; esac ;;
+  theme-mode-get) echo "${FAKE_MODE:-dark}" ;;
+  wallpaper-get) echo "$FAKE_WALL" ;;
+esac
+FAKE
+printf '#!/usr/bin/env bash\necho "${FAKE_LUM:-0.2}"\n' > "$tmp/leg/magick"; chmod +x "$tmp/leg"/*
+leg() { run env PATH="$tmp/leg:$tmp/bin:$PATH" FAKE_WALL="$tmp/wall.png" "$@"; }
+: > "$LOG"; FAKE_LUM=0.9 FAKE_MODE=dark leg "$binary" appearance bar legibility auto >/dev/null; has 'config-set bar.main.capsule true' || fail "a light wallpaper under a dark theme turns the capsules on: $(cat "$LOG")"
+: > "$LOG"; FAKE_LUM=0.2 FAKE_MODE=dark FAKE_CAPSULE=true leg "$binary" appearance bar legibility refresh >/dev/null; has 'config-set bar.main.capsule false' || fail "a dark wallpaper under a dark theme turns them off: $(cat "$LOG")"
+: > "$LOG"; FAKE_LUM=0.2 FAKE_MODE=light leg "$binary" appearance bar legibility refresh >/dev/null; has 'config-set bar.main.capsule true' || fail 'a dark wallpaper under a light theme turns them on'
+: > "$LOG"; FAKE_LUM=0.2 FAKE_MODE=dark leg "$binary" appearance bar legibility always >/dev/null; has 'config-set bar.main.capsule true' || fail 'always keeps the capsules on'
+: > "$LOG"; FAKE_LUM=0.9 FAKE_MODE=dark leg "$binary" appearance bar legibility off >/dev/null; ! has 'capsule true' || fail 'off never turns them on'
+[[ "$(code "$binary" appearance bar legibility sometimes)" == 2 ]] || fail 'a bad legibility value exits 2'
 echo "appearance-test: ok"

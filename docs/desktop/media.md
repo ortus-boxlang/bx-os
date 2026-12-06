@@ -83,4 +83,4 @@ bxrig media status --json      the same as data
 
 - Hyprland binding: `Super+Ctrl+M` runs `noctalia msg panel-toggle bxrig/media:mini`, and `bxrig media` when Noctalia is not running.
 - The mini player needs Noctalia's persistent panels (plugin API 43).
-- The last icon on the bar is BxRig's own control center button (a themed dashboard glyph) in place of Noctalia's owl; it opens the same control center.
+- The bar has no Noctalia control center icon: quick settings (a toggle glyph) is the last icon, and every panel the control center had is a BxRig panel (Volume, Network, Bluetooth, Power, Notifications, Date and time, Display).

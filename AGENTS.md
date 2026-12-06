@@ -33,6 +33,11 @@ Read the relevant skill before working in these areas:
 - `.agents/custom-skills/bxrig-noctalia-development/SKILL.md` for Noctalia plugin manifests, panels, widgets, installation, and IPC.
 - `.agents/custom-skills/bxrig-ui-debugging/SKILL.md` for effective settings layers, stale panels, caches, and runtime diagnostics.
 - `.agents/custom-skills/bxrig-keyboard-menu/SKILL.md` for keyboard layouts, XKB catalog discovery, the Setup > Keyboard menu, Mac-style shortcuts, xremap, and shortcut debugging.
+- `.agents/custom-skills/bxrig-connect-plugin/SKILL.md` for the connect plugin (panels, store, admin prompt, bar widgets).
+- `.agents/custom-skills/bxrig-appearance-settings/SKILL.md` for bar, dock, island and theme settings and Noctalia config keys.
+- `.agents/custom-skills/bxrig-boxlang-gotchas/SKILL.md` for BoxLang pitfalls and the command, docs and test conventions.
+- `.agents/custom-skills/bxrig-rig-testing/SKILL.md` for checking panels in a real Noctalia session.
+- `.agents/custom-skills/bxrig-power-panel/SKILL.md` for power, battery and charging.
 
 ### BxRig-specific reminders
 

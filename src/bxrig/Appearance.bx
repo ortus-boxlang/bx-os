@@ -1,7 +1,11 @@
 // `bxrig appearance ...`: the look of the shell and the windows, one setting at a time (Omarchy's Appearance menu).
 //   appearance status [--json]
 //   appearance bar show|hide|toggle | position top|bottom|left|right | style opaque|glassy|clear | clock ID | battery on|off | layout minimal|standard|dense|status
-//   appearance dock show|hide | on|off|toggle|status | mode autohide|always|off | position top|bottom|left|right
+//   appearance dock show|hide | on|off|toggle|status | mode always|autohide|smart | position top|bottom|left|right
+//   appearance bar|dock get [KEY]       every setting of the bar or dock with its value, kind, limits and tab (AppearanceKeys); one when KEY is given
+//   appearance bar|dock set KEY VALUE   change one (checked against its limits; Noctalia's config-set), remembered and reapplied by `apply`
+//   appearance bar legibility auto|always|off|status|refresh   capsules behind a see-through bar's icons (BarLegibility)
+//   appearance dock background clear|glass|solid   how see-through the dock is (its opacity, blur and shadow together)
 //   appearance appgrid launchpad|terminal|status      appearance battery-percent on|off|status      (BarSettings: they render config.toml)
 //   appearance windows gaps on|off | corners theme|sharp|rounded | opacity opaque|transparent|glassy | one-window-ratio on|off | snap on|off
 //   appearance animations on|off
@@ -153,10 +157,22 @@ class Appearance {
 		return arguments.dry ? res.toList( "; " ) : "applied";
 	}
 
+	/**
+	 * The `appearance bar ...` verbs: show, hide, toggle, position, mode, style, clock, battery, layout, size, legibility, get and set.
+	 *
+	 * @param args The words after `bar`.
+	 * @param dry True to show the Noctalia commands without running them.
+	 * @param asJson True to print the JSON envelope.
+	 * @param yes True when the person confirmed a change that writes the bar layout.
+	 *
+	 * @return The command's exit code (0 done, 2 bad usage, 6 a command failed).
+	 */
 	function barCmd( args, dry, asJson, yes = false ) {
 		var v = arguments.args.len() ? arguments.args[ 1 ] : "";
+		if ( arrayFind( [ "get", "set" ], v ) ) return keysCmd( "bar", arguments.args, arguments.dry, arguments.asJson );
 		if ( v == "layout" ) return new bxrig.BarSettings( variables.cli ).layoutCmd( arguments.args.slice( 2 ), arguments.dry, arguments.yes, arguments.asJson );
 		if ( v == "size" ) return new bxrig.BarSettings( variables.cli ).sizeCmd( arguments.args.slice( 2 ), arguments.dry, arguments.yes, arguments.asJson );
+		if ( v == "legibility" ) return new bxrig.BarLegibility( variables.cli, variables.proc.runner() ).run( arguments.args.slice( 2 ), arguments.dry, arguments.asJson );
 		if ( v == "refresh" && arguments.args.len() == 1 ) return new bxrig.BarSettings( variables.cli ).refreshCmd( arguments.dry, arguments.yes, arguments.asJson );
 		var s = readState();
 		if ( arrayFind( [ "show", "hide", "toggle" ], v ) && arguments.args.len() == 1 ) {
@@ -168,6 +184,12 @@ class Appearance {
 			var a = pushSet( [ [ "bar." & bar() & ".position", q( arguments.args[ 2 ] ) ] ], arguments.dry );
 			if ( !arguments.dry ) writeState( s );
 			return result( "bar position", arguments.args[ 2 ], { noctalia: a }, [], arguments.asJson, arguments.dry );
+		}
+		if ( v == "mode" && arguments.args.len() == 2 && arrayFind( [ "always", "autohide", "smart" ], arguments.args[ 2 ] ) ) {
+			s.bar.mode = arguments.args[ 2 ];
+			var hm = pushSet( hideSets( "bar." & bar() & ".", arguments.args[ 2 ] ), arguments.dry );
+			if ( !arguments.dry ) writeState( s );
+			return result( "bar mode", arguments.args[ 2 ], { noctalia: hm }, [ "smart hides the bar while the active workspace has windows" ], arguments.asJson, arguments.dry );
 		}
 		if ( v == "style" && arguments.args.len() == 2 && structKeyExists( styles(), arguments.args[ 2 ] ) ) {
 			var st = styles()[ arguments.args[ 2 ] ];
@@ -202,6 +224,109 @@ class Appearance {
 	}
 
 	/**
+	 * The current value of one bar or dock setting: Noctalia's live value, else what bxrig remembered, else "".
+	 *
+	 * @def One entry of AppearanceKeys.list().
+	 * @group "bar" or "dock".
+	 * @s The saved appearance state.
+	 *
+	 * @return A boolean, a number or text, or "" when nothing knows it.
+	 */
+	function keyValue( def, group, s ) {
+		var keys = new bxrig.AppearanceKeys();
+		if ( variables.proc.has( "noctalia" ) ) {
+			var r = variables.proc.exec( [ "noctalia", "msg", "config-get", arguments.def.path ], 10 );
+			if ( r.exitCode == 0 && len( trim( r.output ) ) ) return keys.shown( arguments.def, r.output );
+		}
+		var custom = arguments.s[ arguments.group ].custom ?: {};
+		if ( structKeyExists( custom, arguments.def.path ) ) return keys.shown( arguments.def, custom[ arguments.def.path ] );
+		return "";
+	}
+
+	/**
+	 * `appearance bar|dock get [KEY]` and `set KEY VALUE`: the generic settings of the bar and the dock.
+	 *
+	 * Position is changed through the existing position verbs so their remembered state stays one. Every other change is remembered under
+	 * the group's custom settings in appearance.json and pushed with `noctalia msg config-set`, so `appearance apply` restores it.
+	 *
+	 * @group "bar" or "dock".
+	 * @args The words after the group: get [KEY] or set KEY VALUE.
+	 * @dry True to show the commands without running them.
+	 * @asJson True for JSON output.
+	 *
+	 * @return The exit code: 0 done, 2 usage or a value outside its limits, 4 no such setting.
+	 */
+	function keysCmd( group, args, dry, asJson ) {
+		var cmd = arguments.group;
+		var keys = new bxrig.AppearanceKeys();
+		var defs = keys.list( arguments.group );
+		var verb = arguments.args[ 1 ];
+		var named = arguments.args.len() >= 2 ? defs.filter( function( d ) { return d.key == args[ 2 ]; } ) : [];
+		var s = readState();
+		if ( verb == "get" ) {
+			if ( arguments.args.len() > 2 ) return variables.out.fail( "usage", new bxrig.CommandSpec().usage( "appearance" ), arguments.asJson );
+			if ( arguments.args.len() == 2 && !named.len() ) return variables.out.fail( "precondition", "no " & arguments.group & " setting " & arguments.args[ 2 ] & ". See: bxrig appearance " & arguments.group & " get", arguments.asJson );
+			var pick = named.len() ? named : defs;
+			var rows = pick.map( function( d ) { return { key: d.key, value: keyValue( d, group, s ), kind: d.kind, choices: d.choices, min: d.min, max: d.max, step: d.step, tab: d.tab, text: d.text }; } );
+			return variables.out.say( "ok", { group: arguments.group, keys: rows }, arguments.asJson, rows.map( function( r ) { return r.key & " = " & r.value & "  (" & r.text & ")"; } ) );
+		}
+		if ( arguments.args.len() != 3 ) return variables.out.fail( "usage", new bxrig.CommandSpec().usage( "appearance" ), arguments.asJson );
+		if ( !named.len() ) return variables.out.fail( "precondition", "no " & arguments.group & " setting " & arguments.args[ 2 ] & ". See: bxrig appearance " & arguments.group & " get", arguments.asJson );
+		var def = named[ 1 ];
+		var parsed = keys.parse( def, arguments.args[ 3 ] );
+		if ( !parsed.ok ) return variables.out.fail( "usage", parsed.error, arguments.asJson );
+		if ( def.key == "position" ) return arguments.group == "bar" ? barCmd( [ "position", arguments.args[ 3 ] ], arguments.dry, arguments.asJson ) : dockCmd( [ "position", arguments.args[ 3 ] ], arguments.dry, arguments.asJson );
+		var a = pushSet( [ [ def.path, parsed.toml ] ], arguments.dry );
+		if ( !arguments.dry ) {
+			if ( !structKeyExists( s[ arguments.group ], "custom" ) ) s[ arguments.group ].custom = {};
+			s[ arguments.group ].custom[ def.path ] = parsed.toml;
+			writeState( s );
+		}
+		return result( arguments.group & " " & def.key, parsed.shown, { noctalia: a }, [], arguments.asJson, arguments.dry );
+	}
+
+	/**
+	 * `appearance dock background clear|glass|solid`: the dock's see-through look in one step.
+	 *
+	 * @args The words after `dock`: background and the preset.
+	 * @dry True to show the commands without running them.
+	 * @asJson True for JSON output.
+	 *
+	 * @return The exit code: 0 done, 2 an unknown preset.
+	 */
+	function dockBackgroundCmd( args, dry, asJson ) {
+		var presets = new bxrig.AppearanceKeys().dockBackgrounds();
+		if ( arguments.args.len() != 2 || !structKeyExists( presets, arguments.args[ 2 ] ) ) return variables.out.fail( "usage", new bxrig.CommandSpec().usage( "appearance" ), arguments.asJson );
+		var preset = presets[ arguments.args[ 2 ] ];
+		var sets = [];
+		for ( var f in preset ) sets.append( [ "dock." & f, preset[ f ] ] );
+		var a = pushSet( sets, arguments.dry );
+		if ( !arguments.dry ) {
+			var s = readState();
+			if ( !structKeyExists( s.dock, "custom" ) ) s.dock.custom = {};
+			for ( var one in sets ) s.dock.custom[ one[ 1 ] ] = one[ 2 ];
+			s.dock.background = arguments.args[ 2 ];
+			writeState( s );
+		}
+		return result( "dock background", arguments.args[ 2 ], { noctalia: a }, [ "clear is see-through with no shadow, glass is half see-through with blur, solid is opaque" ], arguments.asJson, arguments.dry );
+	}
+
+	/**
+	 * The Noctalia settings for a hide mode of the bar or the dock.
+	 *
+	 * Noctalia has two switches: auto_hide (the pointer reveals it) and smart_auto_hide (it hides while the active workspace has windows).
+	 * They exclude each other, and smart wins when both are set, so each mode sets both.
+	 *
+	 * @param prefix The setting path up to the key, for example "dock." or "bar.main.".
+	 * @param mode always (never hides), autohide (pointer reveals it) or smart (hides when a window is on the workspace).
+	 *
+	 * @return An array of [ path, TOML value ] pairs.
+	 */
+	function hideSets( prefix, mode ) {
+		return [ [ arguments.prefix & "auto_hide", arguments.mode == "autohide" ? "true" : "false" ], [ arguments.prefix & "smart_auto_hide", arguments.mode == "smart" ? "true" : "false" ] ];
+	}
+
+	/**
 	 * Handles `appearance dock`: the saved on/off/toggle, the runtime show/hide, the mode and the position.
 	 *
 	 * A hidden dock is autohide, not disabled: hover reveals it, no space is reserved and dots mark running apps.
@@ -216,15 +341,20 @@ class Appearance {
 	function dockCmd( args, dry, asJson, yes = false ) {
 		var v = arguments.args.len() ? arguments.args[ 1 ] : "";
 		if ( arrayFind( [ "on", "off", "toggle", "status" ], v ) ) return new bxrig.BarSettings( variables.cli ).dockCmd( arguments.args, arguments.dry, arguments.yes, arguments.asJson );
+		if ( arrayFind( [ "get", "set" ], v ) ) return keysCmd( "dock", arguments.args, arguments.dry, arguments.asJson );
+		if ( v == "background" ) return dockBackgroundCmd( arguments.args, arguments.dry, arguments.asJson );
 		var s = readState();
 		if ( arrayFind( [ "show", "hide" ], v ) && arguments.args.len() == 1 ) {
 			var r = arguments.dry ? { exitCode: 0, output: "" } : noctalia( [ "dock-" & v ] );
 			return result( "dock", v, { noctalia: r.exitCode == 0 ? ( arguments.dry ? "noctalia msg dock-" & v : "applied" ) : "failed: " & trim( r.output ) }, [], arguments.asJson, arguments.dry );
 		}
-		if ( v == "mode" && arguments.args.len() == 2 && arrayFind( [ "autohide", "always", "off" ], arguments.args[ 2 ] ) ) {
-			var m = arguments.args[ 2 ];
+		if ( v == "mode" && arguments.args.len() == 2 && arrayFind( [ "autohide", "always", "smart", "off" ], arguments.args[ 2 ] ) ) {
+			// "off" stays an alias of autohide: a hidden dock is never a disabled one
+			var m = arguments.args[ 2 ] == "off" ? "autohide" : arguments.args[ 2 ];
 			s.dock.mode = m;
-			var sets = [ [ "dock.enabled", "true" ], [ "dock.auto_hide", m == "always" ? "false" : "true" ], [ "dock.reserve_space", "false" ], [ "dock.show_dots", "true" ], [ "dock.auto_hide_reveal_delay_ms", "50" ] ];
+			var sets = [ [ "dock.enabled", "true" ] ];
+			for ( var hs in hideSets( "dock.", m ) ) sets.append( hs );
+			for ( var ex in [ [ "dock.reserve_space", "false" ], [ "dock.show_dots", "true" ], [ "dock.auto_hide_reveal_delay_ms", "50" ] ] ) sets.append( ex );
 			var a = pushSet( sets, arguments.dry );
 			if ( !arguments.dry ) writeState( s );
 			return result( "dock mode", m, { noctalia: a }, [], arguments.asJson, arguments.dry );
@@ -466,6 +596,15 @@ class Appearance {
 		return out;
 	}
 
+	/**
+	 * The `appearance background ...` verbs: list, set NAME_OR_PATH, next and random. A change re-checks the bar's icon legibility.
+	 *
+	 * @param args The words after `background`.
+	 * @param dry True to show the Noctalia command without running it.
+	 * @param asJson True to print the JSON envelope.
+	 *
+	 * @return The command's exit code (0 done, 2 bad usage, 4 no such image).
+	 */
 	function backgroundCmd( args, dry, asJson ) {
 		var v = arguments.args.len() ? arguments.args[ 1 ] : "list";
 		if ( v == "list" ) {
@@ -474,6 +613,7 @@ class Appearance {
 		}
 		if ( v == "next" || v == "random" ) {
 			var r = arguments.dry ? { exitCode: 0, output: "" } : noctalia( [ "wallpaper-" & v ] );
+			if ( !arguments.dry && r.exitCode == 0 ) new bxrig.BarLegibility( variables.cli, variables.proc.runner() ).refresh();
 			return result( "background", v, { noctalia: r.exitCode == 0 ? ( arguments.dry ? "noctalia msg wallpaper-" & v : "applied" ) : "failed: " & trim( r.output ) }, [], arguments.asJson, arguments.dry );
 		}
 		if ( v == "set" && arguments.args.len() == 2 ) {
@@ -483,11 +623,19 @@ class Appearance {
 			else for ( var i in images() ) if ( i.name == want ) { path = i.path; break; }
 			if ( !len( path ) ) return variables.out.fail( "precondition", "no image " & want & " (bxrig appearance background list)", arguments.asJson );
 			var w = arguments.dry ? { exitCode: 0, output: "" } : noctalia( [ "wallpaper-set", path ] );
+			if ( !arguments.dry && w.exitCode == 0 ) new bxrig.BarLegibility( variables.cli, variables.proc.runner() ).refresh();
 			return result( "background", path, { noctalia: w.exitCode == 0 ? ( arguments.dry ? "noctalia msg wallpaper-set " & path : "applied" ) : "failed: " & trim( w.output ) }, [], arguments.asJson, arguments.dry );
 		}
 		return variables.out.fail( "usage", new bxrig.CommandSpec().usage( "appearance" ), arguments.asJson );
 	}
 
+	/**
+	 * The `appearance status` command: the remembered font, bar, dock, windows, animations and layout.
+	 *
+	 * @param asJson True to print the JSON envelope.
+	 *
+	 * @return The command's exit code.
+	 */
 	function status( asJson ) {
 		var s = readState();
 		var lines = [ "Font:       " & ( len( s.font ) ? s.font : "(default)" ),
@@ -518,8 +666,10 @@ class Appearance {
 		if ( structKeyExists( s.bar, "style" ) && structKeyExists( styles(), s.bar.style ) ) { sets.append( [ "bar." & bar() & ".background_opacity", styles()[ s.bar.style ].opacity ] ); sets.append( [ "bar." & bar() & ".compositor_blur", styles()[ s.bar.style ].blur ] ); }
 		if ( structKeyExists( s.bar, "clock" ) ) for ( var c in clocks() ) if ( c.id == s.bar.clock ) sets.append( [ "widget.clock.format", q( c.format ) ] );
 		if ( structKeyExists( s.bar, "battery_percent" ) ) { if ( s.bar.battery_percent == "on" ) { sets.append( [ "widget.battery.show_label", "true" ] ); sets.append( [ "widget.battery.label_content", q( "percent" ) ] ); } else sets.append( [ "widget.battery.show_label", "false" ] ); }
-		if ( structKeyExists( s.dock, "mode" ) ) { sets.append( [ "dock.enabled", "true" ] ); sets.append( [ "dock.auto_hide", s.dock.mode == "always" ? "false" : "true" ] ); sets.append( [ "dock.reserve_space", "false" ] ); sets.append( [ "dock.show_dots", "true" ] ); sets.append( [ "dock.auto_hide_reveal_delay_ms", "50" ] ); }
+		if ( structKeyExists( s.dock, "mode" ) ) { sets.append( [ "dock.enabled", "true" ] ); for ( var hs in hideSets( "dock.", s.dock.mode == "off" ? "autohide" : s.dock.mode ) ) sets.append( hs ); sets.append( [ "dock.reserve_space", "false" ] ); sets.append( [ "dock.show_dots", "true" ] ); sets.append( [ "dock.auto_hide_reveal_delay_ms", "50" ] ); }
+		if ( structKeyExists( s.bar, "mode" ) ) for ( var bh in hideSets( "bar." & bar() & ".", s.bar.mode ) ) sets.append( bh );
 		if ( structKeyExists( s.dock, "position" ) ) sets.append( [ "dock.position", q( s.dock.position ) ] );
+		for ( var grp in [ "bar", "dock" ] ) if ( structKeyExists( s[ grp ], "custom" ) ) for ( var path in s[ grp ].custom ) sets.append( [ path, s[ grp ].custom[ path ] ] );
 		if ( len( s.ui_font ?: "" ) ) sets.append( [ "shell.font_family", q( s.ui_font ) ] );
 		else if ( len( s.font ) ) sets.append( [ "shell.font_family", q( s.font ) ] );
 		if ( structKeyExists( s.windows, "corners" ) && s.windows.corners != "theme" ) sets.append( [ "shell.corner_radius_scale", s.windows.corners == "sharp" ? "0" : "1" ] );
@@ -527,6 +677,7 @@ class Appearance {
 		var applied = { noctalia: sets.len() ? pushSet( sets, arguments.dry ) : "nothing saved" };
 		if ( arguments.dry ) { applied.hyprland = "would write " & lookFile() & " and run hyprctl reload"; return result( "apply", sets.len() & " Noctalia settings", applied, [], arguments.asJson, true ); }
 		applied.hyprland = applyLook( s );
+		applied.legibility = new bxrig.BarLegibility( variables.cli, variables.proc.runner() ).refresh().reason;
 		return result( "apply", sets.len() & " Noctalia settings", applied, [], arguments.asJson, false );
 	}
 

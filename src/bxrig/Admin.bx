@@ -1,0 +1,116 @@
+// `bxrig admin ...`: the one door a screen uses to do something that needs the administrator password (root).
+//   admin status [--json]                          { needed, available, user, dir }: would sudo ask for a password now; dir is where the password file goes
+//   admin run [--password-file=FILE] --do="CMD"    runs `bxrig CMD` (any bxrig command except admin itself) with the password FILE feeding sudo
+// The password never sits on a command line or in the environment: a screen writes it to a private file (mode 600, in $XDG_RUNTIME_DIR), names that file
+// here, and this command reads it, checks it with `sudo -S -v`, hands it to the inner sudo through a SUDO_ASKPASS helper that lives in a private
+// folder for the length of the run, and deletes the file and the helper before it exits. Only bxrig commands run (not arbitrary programs).
+// Exit: 0 ok, 2 bad usage, 4 precondition (wrong password, no sudo, no private folder), or the exit code of the command it ran.
+/**
+ * The administrator door for panels: checks whether a password is needed and runs one bxrig command as the person who typed it.
+ * Works with `bxrig.util.Sudo` (the askpass helper) and the Noctalia admin prompt panel (bxrig/connect:admin).
+ */
+class Admin {
+	/**
+	 * Sets up the helper.
+	 *
+	 * @param cli The command helper.
+	 * @param runner Optional fake process runner for tests.
+	 * @param env Optional Env for tests.
+	 *
+	 * @return This object.
+	 */
+	function init( cli, runner = "", env = "" ) {
+		variables.cli = arguments.cli;
+		variables.out = new bxrig.util.Out( variables.cli, "admin" );
+		variables.proc = new bxrig.util.Proc( arguments.runner );
+		variables.env = isSimpleValue( arguments.env ) ? new bxrig.util.Env() : arguments.env;
+		variables.sudo = new bxrig.util.Sudo( variables.proc, variables.env );
+		return this;
+	}
+
+	/**
+	 * Reports whether sudo would ask for a password right now.
+	 *
+	 * @param asJson True for the JSON envelope.
+	 *
+	 * @return The exit code: always 0. Data: { needed, available, user, dir } (dir is the private runtime folder a screen writes the password file in).
+	 */
+	function status( asJson ) {
+		var d = { needed: variables.sudo.needed(), available: variables.sudo.available(), user: variables.sudo.user(), dir: variables.sudo.runtimeDir() };
+		return variables.out.say( "ok", d, arguments.asJson, [ d.needed ? "A password is needed for administrator actions." : "No password is needed right now." ] );
+	}
+
+	/**
+	 * Reads the first line of the password file and deletes the file.
+	 *
+	 * @param file The password file a screen wrote, or "".
+	 *
+	 * @return The password ("" when there is no file).
+	 */
+	function takePassword( file ) {
+		if ( !len( arguments.file ) || !fileExists( arguments.file ) ) return "";
+		var pw = listFirst( fileRead( arguments.file ), chr( 10 ) & chr( 13 ) );
+		try { fileDelete( arguments.file ); } catch ( any e ) {}
+		return pw;
+	}
+
+	/**
+	 * Runs one bxrig command with the administrator password available to its sudo calls.
+	 *
+	 * @param doText The command words after `bxrig`, for example "power charge-limit 80 --yes".
+	 * @param passwordFile The file holding the password ("" when sudo needs none).
+	 * @param asJson True for the JSON envelope.
+	 *
+	 * @return The exit code of the command, 2 for bad usage, 4 for a wrong password or when no password can be handled here.
+	 */
+	function run( doText, passwordFile, asJson ) {
+		var words = listToArray( trim( arguments.doText ), " ", false );
+		if ( !words.len() || words[ 1 ] == "admin" ) return variables.out.usage( "admin run --do=""COMMAND"": a bxrig command such as ""power charge-limit 80 --yes"" (not admin)", arguments.asJson );
+		var pw = takePassword( arguments.passwordFile );
+		var argv = [ variables.env.self() ];
+		for ( var w in words ) argv.append( w );
+		if ( !len( pw ) ) {
+			if ( variables.sudo.needed() ) return variables.out.precondition( "a password is needed (--password-file=FILE)", arguments.asJson );
+			var direct = variables.proc.exec( argv, 600 );
+			return finish( direct, arguments.asJson );
+		}
+		var v = variables.sudo.verify( pw );
+		if ( !v.ok ) return variables.out.precondition( v.error, arguments.asJson );
+		var wrapped = [ "sh", "-c", 'export SUDO_ASKPASS="$1"; shift; exec setsid -w "$@"', "_", v.askpass ];
+		for ( var a in argv ) wrapped.append( a );
+		var r = variables.proc.exec( wrapped, 600 );
+		variables.sudo.cleanup();
+		return finish( r, arguments.asJson );
+	}
+
+	/**
+	 * Turns a finished process into the command result.
+	 *
+	 * @param r The process result { exitCode, output }.
+	 * @param asJson True for the JSON envelope.
+	 *
+	 * @return The exit code of the process.
+	 */
+	function finish( r, asJson ) {
+		var text = new bxrig.util.Text().tail( arguments.r.output & "" );
+		if ( arguments.r.exitCode == 0 ) return variables.out.say( "ok", { exit: 0, output: text }, arguments.asJson, [ text ] );
+		variables.out.say( "failed", { exit: arguments.r.exitCode, output: text }, arguments.asJson, [ text ] );
+		return arguments.r.exitCode;
+	}
+
+	/**
+	 * Runs one `admin` command.
+	 *
+	 * @param words The words after `admin`.
+	 * @param options The parsed options (`password-file`, `do`).
+	 * @param asJson True for the JSON envelope.
+	 *
+	 * @return The exit code.
+	 */
+	function dispatch( words, options, asJson ) {
+		var verb = arguments.words.len() ? arguments.words[ 1 ] : "status";
+		if ( verb == "status" && arguments.words.len() <= 1 ) return status( arguments.asJson );
+		if ( verb == "run" && arguments.words.len() == 1 ) return run( arguments.options[ "do" ] ?: "", arguments.options[ "password-file" ] ?: "", arguments.asJson );
+		return variables.out.usage( new bxrig.CommandSpec().usage( "admin" ), arguments.asJson );
+	}
+}

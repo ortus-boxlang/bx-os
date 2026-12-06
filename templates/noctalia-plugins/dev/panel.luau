@@ -567,29 +567,25 @@ local function runningIn(list)
 end
 
 local function tabBar()
-	local buttons = {}
+	local tabs = {}
 	for _, t in ipairs(TABS) do
 		local label = t.label
 		local n = data ~= nil and runningIn(data[t.id]) or 0
 		if n > 0 then
 			label = label .. " · " .. tostring(n)
 		end
-		table.insert(buttons, ui.button({
-			key = "tab-" .. t.id,
-			text = label,
-			variant = tab == t.id and "secondary" or "ghost",
-			selected = tab == t.id,
-			controlSize = "sm",
-			flexGrow = 1,
-			onClick = function()
-				tab = t.id
-				actionError = nil
-				confirmKey = nil
-				render()
-			end,
-		}))
+		table.insert(tabs, { t.id, label })
 	end
-	return ui.row({ align = "center", gap = 4 }, buttons)
+	return kit.tabRow({
+		tabs = tabs,
+		current = tab,
+		onSelect = function(id)
+			tab = id
+			actionError = nil
+			confirmKey = nil
+			render()
+		end,
+	})
 end
 
 render = function()
@@ -633,7 +629,7 @@ table.insert(header, ui.button({ glyph = "close", variant = "ghost", controlSize
 			panel.close()
 		end }),
 	}))
-	panel.render(ui.column({ flexGrow = 1, gap = 10, padding = 12 }, sections))
+	panel.render(ui.column({ fill = "surface", flexGrow = 1, gap = 10, padding = 12 }, sections))
 end
 
 fetch = function()

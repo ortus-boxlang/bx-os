@@ -107,8 +107,8 @@ class NoctaliaConfig {
 	function widgetWords() {
 		return { "bxrig-menu": "logo", workspaces: "workspaces", active_window: "active window", "bxrig-clock": "clock", weather: "weather", "bxrig-media": "media", "bxrig-island": "island (recording, media)",
 			"bxrig-minimized": "minimized windows", "bxrig-boxy": "Boxy", "bxrig-agents": "agents", screenshot: "capture", "bxrig-system": "system", "bxrig-dev": "developer", "bxrig-vpn": "VPN", "bxrig-capture": "recording", tray: "tray", clipboard: "clipboard",
-			network: "network", bluetooth: "bluetooth", keyboard_layout: "keyboard layout", volume: "volume", "bxrig-display": "display", battery: "battery", notifications: "notifications",
-			"bxrig-quick": "quick settings", "bxrig-control": "control center" };
+			network: "network", bluetooth: "bluetooth", "bxrig-net": "Wi-Fi", "bxrig-eth": "Ethernet", "bxrig-bt": "bluetooth", "bxrig-vol": "volume", "bxrig-upd": "updates", keyboard_layout: "keyboard layout", volume: "volume", "bxrig-display": "display", battery: "battery", notifications: "notifications",
+			"bxrig-quick": "quick settings" };
 	}
 
 	// The one-line description of each layout (the wizard preview and `appearance bar layout status` show it), written from zones() so it cannot drift from the config.
@@ -122,13 +122,18 @@ class NoctaliaConfig {
 		return parts.toList( " | " );
 	}
 
-	// The clock reads "Nov 5 - 04:00".
+	/**
+	 * The default text of the bar clock, in Noctalia date format tokens: it reads "Nov 5 - 04:00".
+	 *
+	 * @return The format string.
+	 */
 	function defaultTimeFormat() { return "%b %-d - %H:%M"; }
 
 	// The defaults of every bar option (opts overrides any of them):
 	//   layout      minimal | standard | dense
 	//   dock        true: the dock is on; false: it autohides. The Apps button lives only in the dock, never in the bar
-	//   dockAuto    true: the dock hides when the pointer leaves and reveals on hover (the default)
+	//   dockMode    smart (default: hidden while the active workspace has windows) | autohide (the pointer reveals it) | always
+	//   dockAuto    legacy: true is autohide, false is always (used only when dockMode is not given)
 	//   dockPos     top | bottom | left | right
 	//   battery     true on a laptop: the battery widget is written only then (on a desktop `device = auto` would show a gamepad)
 	//   percent     the battery shows its percentage
@@ -147,7 +152,7 @@ class NoctaliaConfig {
 		var systemBin = "/usr/local/bin/bxrig";
 		var userBin = arguments.home & "/.local/bin/bxrig";
 		var configured = new bxrig.util.Env().get( "BXRIG_BIN", "" );
-		return { layout: "standard", size: defaultSize(), monitors: [], dock: true, dockAuto: true, dockPos: "bottom", battery: false, percent: true,
+		return { layout: "standard", size: defaultSize(), monitors: [], dock: true, dockPos: "bottom", islandLeft: false, battery: false, percent: true,
 			timeFormat: defaultTimeFormat(), trayDrawer: true, trayPinned: [], boxy: true, boxyMuted: false, plateDir: arguments.home & "/.local/share/bxrig/plates",
 			boxyIcon: arguments.home & "/.local/share/bxrig/plates/bxrig-boxy.svg",
 			bxrigCommand: len( configured ) ? configured : ( fileExists( systemBin ) ? systemBin : ( fileExists( userBin ) ? userBin : systemBin ) ) };
@@ -169,7 +174,7 @@ class NoctaliaConfig {
 		return o;
 	}
 
-	// The three bar sections of a layout, as widget names. Control center is always last and quick settings right before it.
+	// The three bar sections of a layout, as widget names. Quick settings is always last.
 	// Only widgets that exist are listed. Planned (they join the layouts when they are built, see the layout v3 mock-up): nothing is planned now. Quick settings is the
 	// bxrig-quick plugin (switches and pickers, the theme switcher as its second page). The battery is the built-in widget; its left click opens
 	// the bxrig/power panel (a plugin panel without a bar widget), see barLines.
@@ -189,15 +194,20 @@ class NoctaliaConfig {
 		start.append( "active_window" );
 		// The middle is one pill (the island) for things that come and go: a recording, what plays. It is empty when idle.
 		var center = [ "bxrig-island" ];
+		// A small screen has no room in the middle: the island is the last item of the left group.
+		if ( o.islandLeft ) {
+			start.append( "bxrig-island" );
+			center = [];
+		}
 		// Noctalia's own weather widget joins the middle in Dense; BxRig's clock shows only the time.
 		if ( compare( arguments.layout, "dense" ) == 0 ) center.append( "weather" );
 		// The tray chevron is the first item of the right-hand group (the icons it hides fold behind it, so it leads that group).
 		var end = [];
 		var l = arguments.layout;
 		if ( compare( l, "minimal" ) == 0 ) {
-			end = [ "tray", "network", "volume" ];
+			end = [ "tray", "bxrig-net", "bxrig-vol" ];
 		} else {
-			for ( var w in [ "tray", "bxrig-boxy", "bxrig-agents", "screenshot", "bxrig-system", "bxrig-dev", "bxrig-vpn", "clipboard", "network", "bluetooth", "keyboard_layout", "volume", "bxrig-display" ] ) {
+			for ( var w in [ "tray", "bxrig-boxy", "bxrig-agents", "screenshot", "bxrig-system", "bxrig-dev", "bxrig-vpn", "clipboard", "bxrig-upd", "bxrig-eth", "bxrig-net", "bxrig-bt", "keyboard_layout", "bxrig-vol", "bxrig-display" ] ) {
 				// the person can hide the Boxy icon (bxrig boxy icon hide)
 				if ( w == "bxrig-boxy" && !o.boxy ) continue;
 				end.append( w );
@@ -206,7 +216,6 @@ class NoctaliaConfig {
 		if ( o.battery ) end.append( "battery" );
 		end.append( "notifications" );
 		end.append( "bxrig-quick" );
-		end.append( "bxrig-control" );
 		return { start: start, center: center, end: end };
 	}
 
@@ -251,8 +260,11 @@ class NoctaliaConfig {
 			'[bar.main]',
 			'position = "top"',
 			'thickness = ' & sz.thickness,
-			'background_opacity = 1.0',
-			'compositor_blur = true',
+			'# Fully transparent by default (bxrig appearance bar style opaque|glassy|clear). Widgets stay bare glyphs; panels draw their own surface.',
+			'background_opacity = 0.0',
+			'compositor_blur = false',
+			'shadow = false',
+			'border_width = 0.0',
 			'radius = 14',
 			'margin_ends = 4',
 			'margin_edge = 4',
@@ -282,12 +294,32 @@ class NoctaliaConfig {
 			'[widget.bxrig-display]',
 			'type = "bxrig/display:bar"',
 			'',
+			'# The connect plugin draws the network, Bluetooth, volume and updates icons (drawn Wi-Fi bars, mute on right click, a dot for updates).',
+			'[widget.bxrig-net]',
+			'type = "bxrig/connect:net"',
+			'',
+			'[widget.bxrig-eth]',
+			'type = "bxrig/connect:eth"',
+			'',
+			'[widget.bxrig-bt]',
+			'type = "bxrig/connect:bt"',
+			'',
+			'[widget.bxrig-vol]',
+			'type = "bxrig/connect:vol"',
+			'',
+			'[widget.bxrig-upd]',
+			'type = "bxrig/connect:upd"',
+			'',
 			'[widget.volume]',
 			'show_glyph = true',
 			'show_label = false',
 			'',
 			'[widget.volume.actions]',
-			'left = "panel-toggle control-center audio"',
+			'left = "panel-toggle bxrig/connect:volume"',
+			'',
+			'# Right click on empty bar space opens the Appearance panel (bar, island, dock, themes) instead of the stock Noctalia panels.',
+			'[bar.main.dead_zone.actions]',
+			'right = "panel-toggle bxrig/connect:appearance"',
 			'',
 			'# The tray: with the drawer on, one chevron holds every tray icon except the pinned ones (bxrig appearance tray pin|unpin NAME).',
 			'[widget.tray]',
@@ -365,10 +397,6 @@ class NoctaliaConfig {
 			'[plugin_settings."bxrig/quick"]',
 			'command = ' & tomlString( o.bxrigCommand ),
 			'',
-			'# The control center button: a themed glyph that opens the Noctalia control center (instead of the Noctalia owl button).',
-			'[widget.bxrig-control]',
-			'type = "bxrig/quick:control"',
-			'',
 			'# Developer: databases, containers and virtual machines (a code glyph with the number running)',
 			'[widget.bxrig-dev]',
 			'type = "bxrig/dev:bar"',
@@ -394,9 +422,6 @@ class NoctaliaConfig {
 			'command = ' & tomlString( o.bxrigCommand ),
 			'',
 			'[plugin_settings."bxrig/forcequit"]',
-			'command = ' & tomlString( o.bxrigCommand ),
-			'',
-			'[plugin_settings."bxrig/audio"]',
 			'command = ' & tomlString( o.bxrigCommand ),
 			'',
 			'# Network: icon only (the network name belongs to the panel, not the bar)',
@@ -438,13 +463,13 @@ class NoctaliaConfig {
 			'hidden_tabs = ["monitor", "power"]',
 			'',
 			'[plugins]',
-			'enabled = ["bxrig/clock", "bxrig/agents", "bxrig/system", "bxrig/quick", "bxrig/dev", "bxrig/power", "bxrig/minimized", "bxrig/active", "bxrig/vpn", "bxrig/launcher", "bxrig/capture", "bxrig/media", "bxrig/island", "bxrig/display", "bxrig/forcequit", "bxrig/audio"]',
+			'enabled = ["bxrig/clock", "bxrig/agents", "bxrig/system", "bxrig/quick", "bxrig/dev", "bxrig/power", "bxrig/minimized", "bxrig/active", "bxrig/vpn", "bxrig/launcher", "bxrig/capture", "bxrig/media", "bxrig/island", "bxrig/display", "bxrig/forcequit", "bxrig/connect"]',
 			''
 		];
 		for ( var line in rest ) out.append( line );
 		if ( o.battery ) {
 			out.append( '# Battery (written only on a laptop): the charge as a percentage next to the icon. Battery and power are one panel: a left click opens' );
-			out.append( '# the BxRig power panel (bxrig/power, no bar widget of its own), a right click the control center Power tab. The separate power_profile' );
+			out.append( '# the BxRig power panel (bxrig/power, no bar widget of its own), a right click the same. The separate power_profile' );
 			out.append( '# widget is not on the bar.' );
 			out.append( '[widget.battery]' );
 			out.append( 'type = "battery"' );
@@ -454,7 +479,7 @@ class NoctaliaConfig {
 			out.append( '' );
 			out.append( '[widget.battery.actions]' );
 			out.append( 'left = "panel-toggle bxrig/power:panel"' );
-			out.append( 'right = "panel-toggle control-center power"' );
+			out.append( 'right = "panel-toggle bxrig/power:panel"' );
 			out.append( '' );
 		}
 		// Hiding the dock never disables it: hover reveals it again. Dots mark running apps while it is hidden.
@@ -463,8 +488,16 @@ class NoctaliaConfig {
 		out.append( '[dock]' );
 		out.append( 'enabled = true' );
 		out.append( 'position = ' & tomlString( o.dockPos ) );
-		out.append( 'auto_hide = ' & ( ( !o.dock || o.dockAuto ) ? "true" : "false" ) );
+		// Smart (hidden while the active workspace has windows) is the default; dockAuto true or false is still honored when it is the only choice given
+		var dm = !o.dock ? "autohide" : ( structKeyExists( o, "dockMode" ) ? o.dockMode : ( structKeyExists( o, "dockAuto" ) ? ( o.dockAuto ? "autohide" : "always" ) : "smart" ) );
+		out.append( 'auto_hide = ' & ( dm == "autohide" ? "true" : "false" ) );
+		out.append( 'smart_auto_hide = ' & ( dm == "smart" ? "true" : "false" ) );
 		out.append( 'auto_hide_reveal_delay_ms = 50' );
+		// Transparent by default, like the bar
+		out.append( 'background_opacity = 0.0' );
+		out.append( 'compositor_blur = false' );
+		out.append( 'shadow = false' );
+		out.append( 'border_width = 0.0' );
 		out.append( 'reserve_space = false' );
 		out.append( 'show_dots = true' );
 		out.append( 'launcher_position = "none"' );

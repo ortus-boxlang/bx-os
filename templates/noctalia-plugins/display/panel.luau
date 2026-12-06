@@ -876,7 +876,7 @@ local function view()
 		table.insert(items, ui.label({ text = errorText, fontSize = 11, color = "error", maxLines = 3 }))
 	end
 	table.insert(kids, ui.scroll({ flexGrow = 1, gap = 12 }, items))
-	return ui.column({ flexGrow = 1, gap = 12, padding = 16 }, kids)
+	return ui.column({ flexGrow = 1, gap = 12, padding = 16, fill = "surface" }, kids)
 end
 
 render = function()

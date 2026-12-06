@@ -1,0 +1,200 @@
+// `bxrig appearance bar legibility auto|always|off|status|refresh`: keeps the icons of a see-through bar readable on any wallpaper.
+// A clear bar draws nothing behind its icons, so a dark theme over a light wallpaper (or the reverse) loses them. The fix is Noctalia's own
+// widget capsules: a soft pill in the theme's surface color behind each group of icons, so the icon color (the theme's) always contrasts.
+//   auto    (default) capsules only when the top strip of the wallpaper clashes with the theme mode (a light wallpaper under a dark theme, a dark one under a light theme)
+//   always  capsules on         off  capsules off (a pure see-through bar)
+// The wallpaper's brightness is measured with ImageMagick (magick or convert), else ffmpeg, on the top 8 percent of the picture. Without it `auto` leaves the bar alone and says so.
+// Only acts while the bar is see-through (background_opacity under 0.3); a solid or glass bar never needs it.
+/**
+ * Decides and applies the bar capsules that keep a transparent bar legible, and remembers the choice in appearance.json.
+ * Works with bxrig.Appearance (the `bar legibility` command, `apply`, background changes) and bxrig.Theme (after a theme or mode change).
+ */
+class BarLegibility {
+	/**
+	 * @param cli The command-line context shared by the commands.
+	 * @param runner Optional test runner for the shell (see bxrig.util.Proc).
+	 *
+	 * @return This object.
+	 */
+	function init( cli, runner = "" ) {
+		variables.cli = arguments.cli;
+		variables.out = new bxrig.util.Out( variables.cli, "appearance" );
+		variables.proc = new bxrig.util.Proc( arguments.runner );
+		variables.environ = new bxrig.util.Env();
+		return this;
+	}
+
+	/**
+	 * The modes the command accepts.
+	 *
+	 * @return Array of "auto", "always", "off".
+	 */
+	function modes() { return [ "auto", "always", "off" ]; }
+
+	/**
+	 * Runs `noctalia msg WORDS` and returns what it printed.
+	 *
+	 * @param words Array of words after `noctalia msg`.
+	 *
+	 * @return A struct { exitCode, output }; exitCode 127 when Noctalia is not installed.
+	 */
+	function noctalia( words ) {
+		if ( !variables.proc.has( "noctalia" ) ) return { exitCode: 127, output: "noctalia was not found" };
+		var argv = [ "noctalia", "msg" ];
+		for ( var w in arguments.words ) argv.append( w );
+		return variables.proc.exec( argv, 30 );
+	}
+
+	/**
+	 * How bright the top strip of a picture is.
+	 *
+	 * @param path The image file.
+	 *
+	 * @return A number from 0 (black) to 1 (white), or -1 when neither ImageMagick nor ffmpeg is there or the file cannot be read.
+	 */
+	function brightness( path ) {
+		if ( !fileExists( arguments.path ) ) return -1;
+		if ( variables.proc.has( "magick" ) || variables.proc.has( "convert" ) ) {
+			var tool = variables.proc.has( "magick" ) ? "magick" : "convert";
+			var r = variables.proc.exec( [ tool, arguments.path & "[0]", "-gravity", "north", "-crop", "100%x8%+0+0", "+repage", "-resize", "1x1!", "-colorspace", "Gray", "-format", "%[fx:mean]", "info:" ], 20 );
+			var t = trim( r.output );
+			if ( r.exitCode == 0 && isNumeric( t ) ) return val( t );
+		}
+		if ( variables.proc.has( "ffmpeg" ) ) {
+			// ffmpeg's signalstats prints the mean luma (0 to 255) of the top strip as text
+			var f = variables.proc.exec( [ "ffmpeg", "-v", "error", "-i", arguments.path, "-frames:v", "1", "-vf", "crop=iw:ih*0.08:0:0,signalstats,metadata=print:file=-", "-f", "null", "-" ], 20 );
+			var m = reFindNoCase( "YAVG=([0-9.]+)", f.output, 1, true );
+			if ( f.exitCode == 0 && m.pos[ 1 ] > 0 && m.len.len() > 1 ) return val( mid( f.output, m.pos[ 2 ], m.len[ 2 ] ) ) / 255;
+		}
+		return -1;
+	}
+
+	/**
+	 * Whether the wallpaper and the theme mode clash, so icons would be hard to read.
+	 *
+	 * @param mode "dark" or "light", the resolved theme mode.
+	 * @param brightness 0 to 1, from brightness().
+	 *
+	 * @return True when a dark theme sits over a bright wallpaper (above 0.45) or a light theme over a dark one (below 0.55).
+	 */
+	function clashes( mode, brightness ) {
+		return arguments.mode == "light" ? arguments.brightness < 0.55 : arguments.brightness > 0.45;
+	}
+
+	/**
+	 * Works out whether the capsules should be on now.
+	 *
+	 * @param choice "auto", "always" or "off".
+	 *
+	 * @return A struct { change, on, reason, brightness, mode, transparent }; change is false when nothing should be touched, else on says whether the capsules go on.
+	 */
+	function decide( choice ) {
+		var d = { change: false, on: false, reason: "", brightness: -1, mode: "", transparent: true };
+		var op = noctalia( [ "config-get", "bar.main.background_opacity" ] );
+		if ( op.exitCode == 0 && isNumeric( trim( op.output ) ) && val( trim( op.output ) ) >= 0.3 ) { d.transparent = false; d.reason = "the bar is not see-through, so it needs no help"; return d; }
+		if ( arguments.choice == "always" ) { d.change = true; d.on = true; d.reason = "always"; return d; }
+		if ( arguments.choice == "off" ) { d.change = true; d.on = false; d.reason = "off"; return d; }
+		var m = noctalia( [ "theme-mode-get" ] );
+		d.mode = findNoCase( "light", m.output ) ? "light" : "dark";
+		var w = noctalia( [ "wallpaper-get" ] );
+		d.brightness = w.exitCode == 0 ? brightness( trim( w.output ) ) : -1;
+		if ( d.brightness < 0 ) { d.reason = "the wallpaper's brightness could not be measured (install ImageMagick or ffmpeg)"; return d; }
+		d.change = true;
+		d.on = clashes( d.mode, d.brightness );
+		d.reason = "wallpaper " & numberFormat( d.brightness, "0.00" ) & " under a " & d.mode & " theme" & ( d.on ? ": clash, capsules on" : ": reads fine, capsules off" );
+		return d;
+	}
+
+	/**
+	 * Applies the saved choice (auto when none) to Noctalia; does nothing when the bar is solid or the wallpaper cannot be measured.
+	 *
+	 * @param choice Optional "auto", "always" or "off"; the saved one when empty.
+	 *
+	 * @return The decide() struct plus applied (true when Noctalia was changed).
+	 */
+	function refresh( choice = "" ) {
+		var c = len( arguments.choice ) ? arguments.choice : saved();
+		var d = decide( c );
+		d.choice = c;
+		d.applied = false;
+		if ( d.change ) {
+			var cur = noctalia( [ "config-get", "bar.main.capsule" ] );
+			var now = trim( cur.output ) == "true";
+			if ( cur.exitCode != 0 || now != d.on ) {
+				noctalia( [ "config-set", "bar.main.capsule", d.on ? "true" : "false" ] );
+				if ( d.on ) noctalia( [ "config-set", "bar.main.capsule_opacity", "0.85" ] );
+				spacing( d.on );
+				d.applied = true;
+			}
+		}
+		return d;
+	}
+
+	/**
+	 * Tightens the widget spacing and bar padding while the capsules are on (each capsule is wider, so the icons would run under the centre of a narrow bar),
+	 * and puts the person's value back when they go off. The value to restore is kept in appearance.json (bar.before_capsules).
+	 *
+	 * @param on True when the capsules just went on.
+	 *
+	 * @return Nothing.
+	 */
+	function spacing( on ) {
+		var store = new bxrig.util.JsonStore();
+		var file = variables.environ.xdgConfig() & "/bxrig/appearance.json";
+		var s = store.read( file, { bar: {} } );
+		if ( !structKeyExists( s, "bar" ) ) s.bar = {};
+		var tight = { widget_spacing: 2, padding: 4 };
+		if ( arguments.on ) {
+			if ( structKeyExists( s.bar, "before_capsules" ) ) return;
+			var before = {};
+			for ( var k in tight ) {
+				var cur = trim( noctalia( [ "config-get", "bar.main." & k ] ).output );
+				if ( isNumeric( cur ) && val( cur ) > tight[ k ] ) { before[ k ] = cur; noctalia( [ "config-set", "bar.main." & k, tight[ k ] ] ); }
+			}
+			s.bar.before_capsules = before;
+		} else if ( structKeyExists( s.bar, "before_capsules" ) ) {
+			for ( var k2 in s.bar.before_capsules ) noctalia( [ "config-set", "bar.main." & k2, s.bar.before_capsules[ k2 ] ] );
+			structDelete( s.bar, "before_capsules" );
+		} else return;
+		store.write( "appearance-state", file, s );
+	}
+
+	/**
+	 * The saved choice.
+	 *
+	 * @return "auto", "always" or "off".
+	 */
+	function saved() {
+		var s = new bxrig.util.JsonStore().read( variables.environ.xdgConfig() & "/bxrig/appearance.json", { bar: {} } );
+		var v = s.bar.legibility ?: "auto";
+		return arrayFind( modes(), v ) ? v : "auto";
+	}
+
+	/**
+	 * The command: legibility [auto|always|off|status|refresh].
+	 *
+	 * @param args The words after `legibility`.
+	 * @param dry True to show what would happen without changing anything.
+	 * @param asJson True to print the JSON envelope.
+	 *
+	 * @return The command's exit code.
+	 */
+	function run( args, dry, asJson ) {
+		var v = arguments.args.len() ? arguments.args[ 1 ] : "status";
+		if ( arrayFind( modes(), v ) ) {
+			if ( !arguments.dry ) {
+				var store = new bxrig.util.JsonStore();
+				var file = variables.environ.xdgConfig() & "/bxrig/appearance.json";
+				var s = store.read( file, { bar: {} } );
+				if ( !structKeyExists( s, "bar" ) ) s.bar = {};
+				s.bar.legibility = v;
+				store.write( "appearance-state", file, s );
+			}
+		} else if ( !arrayFind( [ "status", "refresh" ], v ) ) {
+			return variables.out.fail( "usage", "bar legibility auto|always|off|status|refresh", arguments.asJson );
+		}
+		var d = arguments.dry ? { choice: v, change: false, on: false, reason: "dry run", applied: false, brightness: -1, mode: "", transparent: true } : refresh( arrayFind( modes(), v ) ? v : "" );
+		var data = { setting: "bar legibility", value: d.choice, capsules: !d.change ? "unchanged" : ( d.on ? "on" : "off" ), reason: d.reason, brightness: d.brightness, mode: d.mode };
+		return variables.out.say( "ok", data, arguments.asJson, [ "bar legibility: " & d.choice, "  capsules: " & data.capsules, "  " & d.reason ], arguments.dry );
+	}
+}

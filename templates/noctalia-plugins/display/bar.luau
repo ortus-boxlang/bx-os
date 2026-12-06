@@ -29,7 +29,7 @@ function update()
 end
 
 function onClick()
-	noctalia.togglePanel("bxrig/display:panel")
+	noctalia.togglePanel("bxrig/connect:display")
 end
 
 noctalia.setUpdateInterval(REFRESH_MS)

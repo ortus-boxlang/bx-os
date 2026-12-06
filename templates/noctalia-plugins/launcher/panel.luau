@@ -303,7 +303,7 @@ local function renderBoxy()
 		},
 	})
 
-	panel.render(ui.column({ flexGrow = 1, gap = 6, padding = 6 }, {
+	panel.render(ui.column({ fill = "surface", flexGrow = 1, gap = 6, padding = 6 }, {
 		search,
 		ui.separator({}),
 		ui.row({ align = "center", gap = 10, paddingH = 14, paddingV = 4 }, header),
@@ -561,7 +561,7 @@ function render()
 		table.insert(children, list)
 	end
 	table.insert(children, footer)
-	panel.render(ui.column({ flexGrow = 1, gap = 6, padding = 6 }, children))
+	panel.render(ui.column({ fill = "surface", flexGrow = 1, gap = 6, padding = 6 }, children))
 end
 
 -- The "Ask Boxy" row goes in front of the web searches.

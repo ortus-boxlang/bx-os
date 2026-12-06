@@ -340,7 +340,7 @@ table.insert(header, ui.button({ glyph = "close", variant = "ghost", controlSize
 	elseif data ~= nil and data.error ~= nil and #data.providers > 0 then
 		table.insert(sections, ui.label({ text = "Could not refresh: " .. data.error, fontSize = 10, color = "error", maxLines = 3 }))
 	end
-	return ui.column({ flexGrow = 1, gap = 10, padding = 12 }, sections)
+	return ui.column({ flexGrow = 1, gap = 10, padding = 12, fill = "surface" }, sections)
 end
 
 -- ---- the places page ----
@@ -413,7 +413,7 @@ local function placesPage()
 		end
 table.insert(header, ui.button({ glyph = "close", variant = "ghost", controlSize = "sm", onClick = "onCloseClicked" }))
 	end
-	return ui.column({ flexGrow = 1, gap = 10, padding = 12 }, {
+	return ui.column({ flexGrow = 1, gap = 10, padding = 12, fill = "surface" }, {
 		ui.row({ align = "center", gap = 10 }, header),
 		ui.input({
 			key = "places-filter",
@@ -484,7 +484,7 @@ local function detailPage()
 	if actionError ~= nil then
 		table.insert(sections, ui.label({ text = actionError, fontSize = 10, color = "error", maxLines = 3 }))
 	end
-	return ui.column({ flexGrow = 1, gap = 10, padding = 12 }, sections)
+	return ui.column({ flexGrow = 1, gap = 10, padding = 12, fill = "surface" }, sections)
 end
 
 render = function()

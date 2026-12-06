@@ -29,7 +29,7 @@ local function draw()
 		and (isQr and "Decoding the selected region..." or "Recognizing the selected text...")
 		or (isQr and "Drag a rectangle around a QR code." or "Drag a rectangle around the text.")
 	local pulse = (noctalia.nowMs() - startedAt) % 1600 / 1600
-	panel.render(ui.column({ flexGrow = 1, gap = 12, padding = 16 }, {
+	panel.render(ui.column({ fill = "surface", flexGrow = 1, gap = 12, padding = 16 }, {
 		ui.row({ gap = 10, align = "center" }, {
 			ui.glyph({ name = isQr and "qrcode" or "text-recognition", size = 24, color = "primary" }),
 			ui.column({ flexGrow = 1, gap = 2 }, {

@@ -637,12 +637,12 @@ function onClick()
 		end
 		return
 	end
-	-- At rest on the weather or the clock a click opens Noctalia's own panel for it, not the island card
+	-- At rest on the weather a click opens the island card on its Weather tab; on the clock it opens the Date and time panel
 	if source == nil and restMode() == "weather" then
-		noctalia.runAsync({ "noctalia", "msg", "panel-toggle", "control-center", "weather" }, function() end)
+		openCard("weather")
 		return
 	elseif source == nil and restMode() == "clock" then
-		noctalia.runAsync({ "noctalia", "msg", "panel-toggle", "control-center", "calendar" }, function() end)
+		noctalia.togglePanel("bxrig/connect:datetime")
 		return
 	end
 	local page = "controls"
