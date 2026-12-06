@@ -2064,7 +2064,7 @@ bxrig clipboard list [QUERY] [--limit=N] [--json]
 bxrig clipboard show ID | copy ID [--json]
 bxrig clipboard pin ID [on or off] [--json]
 bxrig clipboard delete ID [--yes] [--json]
-bxrig clipboard save ID FILE [--json]
+bxrig clipboard save ID [FILE] [--json]
 bxrig clipboard clear [--yes]
 ```
 
@@ -2074,7 +2074,7 @@ bxrig clipboard list token --json
 bxrig clipboard copy 42
 ```
 
-> list gives the history, pinned first then newest, as rows { id, kind (text, link, code, image), preview, chars, size, pinned, thumb } (an image has a cached file in thumb). show prints one entry in full (text up to 4000 characters). copy puts an entry back on the clipboard. pin keeps an entry at the top, delete removes one entry (needs --yes), save writes one to a file. The launcher and clipboard panels use these.
+> list gives the history, pinned first then newest, as rows { id, kind (text, link, code, image), preview, chars, size, pinned, thumb } (an image has a cached file in thumb). show prints one entry in full (text up to 4000 characters). copy puts an entry back on the clipboard. pin keeps an entry at the top, delete removes one entry (needs --yes), save writes one to a file (the Downloads folder when you give none). The launcher and clipboard panels use these.
 
 ### `bxrig emoji` {#bxrig-emoji}
 

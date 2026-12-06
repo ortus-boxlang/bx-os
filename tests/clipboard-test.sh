@@ -41,4 +41,7 @@ c list | jq -e '.data.entries | length == 2 and all(.id != "12")' >/dev/null || 
 c save 10 "$tmp/out.txt" | jq -e '.data.file != null' >/dev/null || fail 'save'
 grep -q 'https://example.com/docs' "$tmp/out.txt" || fail 'save wrote the entry'
 [[ "$(run "$binary" clipboard save 10 "$tmp/nodir/x" >/dev/null 2>&1; echo $?)" == 4 ]] || fail 'save into a missing folder exits 4'
+c save 10 | jq -e '.data.file | endswith("Downloads/clipboard-10.txt")' >/dev/null || fail 'save without a file goes to Downloads'
+[[ -f "$tmp/home/Downloads/clipboard-10.txt" ]] || fail 'the Downloads file exists'
+c save 11 | jq -e '.data.file | endswith("Downloads/clipboard-11.png")' >/dev/null || fail 'an image keeps its format as the extension'
 echo "clipboard tests passed"

@@ -4,7 +4,7 @@
 //   list [QUERY] [--limit=N]   the history as rows { id, kind, preview, chars, size, pinned, thumb }, pinned first then newest, for the launcher panel and the clipboard panel
 //   pin ID [on|off] keeps an entry at the top of list (no value flips it); the ids live in the state file clipboard-pins.json
 //   delete ID [--yes]   removes one entry from the history (plan without --yes)
-//   save ID FILE    writes one entry to a file (text as is, an image as its original bytes)
+//   save ID [FILE]  writes one entry to a file (text as is, an image as its original bytes); without FILE it goes to the Downloads folder as clipboard-ID.txt or .png
 //   show ID         one entry in full (text up to 4000 characters, or the image's details)
 //   copy ID         puts one entry back on the clipboard (text or image)
 //   status          whether cliphist and wl-clipboard are installed and how many entries there are
@@ -265,19 +265,26 @@ class Clipboard {
 	}
 
 	/**
-	 * `clipboard save ID FILE`: writes one entry to a file.
+	 * `clipboard save ID [FILE]`: writes one entry to a file.
 	 *
 	 * @id The entry id from list.
-	 * @file Where to write; the folder must exist.
+	 * @file Where to write; the folder must exist. Empty means the Downloads folder, as clipboard-ID.txt or clipboard-ID with the image's format.
 	 * @asJson True for JSON output.
 	 *
 	 * @return Exit code: 0 done, 2 usage, 4 no such entry or folder, 6 the write failed.
 	 */
 	function save( id, file, asJson ) {
 		var cmd = "clipboard save";
-		if ( !isNumeric( arguments.id ) || !len( arguments.file ) ) return variables.cli.say( cmd, "usage", { error: "usage: clipboard save ID FILE" }, arguments.asJson, [ "error: usage: clipboard save ID FILE" ] );
+		if ( !isNumeric( arguments.id ) ) return variables.cli.say( cmd, "usage", { error: "usage: clipboard save ID [FILE]" }, arguments.asJson, [ "error: usage: clipboard save ID [FILE]" ] );
 		if ( !variables.proc.has( "cliphist" ) ) return variables.cli.say( cmd, "precondition", { error: "cliphist is not installed" }, arguments.asJson, [ "error: cliphist is not installed. Install: bxrig install cliphist" ] );
 		if ( !rows( "", 5000 ).filter( function( r ) { return r.id == id; } ).len() ) return variables.cli.say( cmd, "precondition", { error: "no clipboard entry " & arguments.id }, arguments.asJson, [ "error: no clipboard entry " & arguments.id ] );
+		var picked = rows( "", 5000 ).filter( function( r ) { return r.id == id; } )[ 1 ];
+		if ( !len( arguments.file ) ) {
+			var fmt = reFind( "binary data [0-9.]+ ?[A-Za-z]+ ([a-z]+)", picked.preview, 1, true );
+			var ext = picked.kind == "image" ? ( isArray( fmt.match ) && fmt.match.len() >= 2 ? fmt.match[ 2 ] : "png" ) : "txt";
+			arguments.file = variables.environ.named( "downloads", variables.environ.named( "home", "" ) & "/Downloads" ) & "/clipboard-" & arguments.id & "." & ext;
+			directoryCreate( getDirectoryFromPath( arguments.file ), true, true );
+		}
 		if ( !directoryExists( getDirectoryFromPath( left( arguments.file, 1 ) == "/" ? arguments.file : expandPath( arguments.file ) ) ) ) return variables.cli.say( cmd, "precondition", { error: "the folder for " & arguments.file & " does not exist" }, arguments.asJson, [ "error: the folder for " & arguments.file & " does not exist" ] );
 		var r = variables.proc.exec( [ "sh", "-c", 'printf %s "$1" | cliphist decode > "$2"', "_", arguments.id, arguments.file ], 30 );
 		if ( r.exitCode != 0 ) return variables.cli.say( cmd, "failed", { error: "could not write " & arguments.file }, arguments.asJson, [ "error: could not write " & arguments.file ] );
