@@ -34,9 +34,39 @@ local function pills(prefix, options, current, onPick)
 	return ui.column({ gap = 6 }, rows)
 end
 
+-- Where the popups appear, drawn as a small screen split in six squares; a click on a square picks that place.
+local function positionPicker(def, set)
+	local cell = {}
+	for _, o in ipairs(def.choices or {}) do
+		local v = tostring(o)
+		local r = string.find(v, "bottom", 1, true) and 2 or 1
+		local c = string.find(v, "left", 1, true) and 1 or (string.find(v, "right", 1, true) and 3 or 2)
+		cell[r * 10 + c] = v
+	end
+	local rows = {}
+	for r = 1, 2 do
+		local cols = {}
+		for c = 1, 3 do
+			local v = cell[r * 10 + c]
+			local on = v ~= nil and tostring(def.value) == v
+			table.insert(cols, ui.column({ key = "ntpos-" .. r .. c, flexGrow = 1, height = 52, radius = 8, align = "center", justify = "center", fill = on and "primary" or "on_surface/0.10", onClick = function() if v then set(v) end end }, {
+				on and ui.glyph({ name = "bell", size = 18, color = "on_primary" }) or ui.spacer({}),
+			}))
+		end
+		table.insert(rows, ui.row({ gap = 6 }, cols))
+	end
+	return ui.column({ gap = 6 }, {
+		ui.label({ text = "Where notifications appear", fontSize = 12 }),
+		ui.column({ gap = 6, padding = 8, radius = 14, fill = "on_surface/0.05" }, rows),
+	})
+end
+
 -- One setting as a toggle, a slider or a row of choices.
 local function control(def)
 	local set = function(v) act(def.key, { "notify", "settings", def.key, tostring(v) }) end
+	if def.key == "position" and def.kind ~= "bool" and def.kind ~= "number" then
+		return positionPicker(def, set)
+	end
 	if def.kind == "bool" then
 		return kit.toggleRow({ label = title(def.key), hint = def.text, checked = def.value == true, onChange = function(v) set(v and "on" or "off") end })
 	elseif def.kind == "number" then
