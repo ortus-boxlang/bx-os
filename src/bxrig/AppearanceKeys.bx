@@ -1,0 +1,123 @@
+// The settings of the bar and the dock that `bxrig appearance bar|dock get|set` can read and change.
+// Every key was checked against Noctalia with `noctalia msg config-set` (it refuses an unknown setting), so a key listed here is accepted.
+//   bar  keys live under bar.main (Noctalia's [bar.main] table)      dock keys live under dock
+// Each entry: key (the name in the command), path (the Noctalia setting), kind (choice, bool, number), choices or min/max/step, tab (basic or more:
+// the panel shows "more" under a collapsed section) and text (one line for people).
+/**
+ * The table of bar and dock settings for the Appearance panel and `bxrig appearance bar|dock get|set`.
+ * Works with bxrig.Appearance, which reads the current values (`noctalia msg config-get`) and applies a change (`config-set`).
+ */
+class AppearanceKeys {
+	/**
+	 * The settings of one group.
+	 *
+	 * @group "bar" or "dock".
+	 *
+	 * @return Array of { key, path, kind, choices, min, max, step, tab, text }, in the order a panel shows them.
+	 */
+	function list( group ) {
+		var p = arguments.group == "bar" ? "bar.main." : "dock.";
+		var k = function( key, kind, tab, text, extra = {} ) {
+			var e = { key: key, path: p & replace( key, "-", "_", "all" ), kind: kind, choices: [], min: 0, max: 0, step: 1, tab: tab, text: text };
+			for ( var f in extra ) e[ f ] = extra[ f ];
+			return e;
+		};
+		if ( arguments.group == "bar" ) return [
+			k( "position", "choice", "basic", "Which screen edge the bar sits on", { choices: [ "top", "bottom", "left", "right" ] } ),
+			k( "thickness", "number", "basic", "How tall the bar is, in pixels", { min: 28, max: 96, step: 2 } ),
+			k( "background-opacity", "number", "basic", "How solid the bar is: 0 is clear, 1 is solid", { min: 0, max: 1, step: 0.05 } ),
+			k( "compositor-blur", "bool", "basic", "Blur what is behind the bar" ),
+			k( "shadow", "bool", "basic", "A shadow under the bar" ),
+			k( "radius", "number", "more", "How round the bar's corners are", { min: 0, max: 40, step: 2 } ),
+			k( "margin-ends", "number", "more", "Space at the two ends of the bar", { min: 0, max: 32, step: 1 } ),
+			k( "margin-edge", "number", "more", "Space between the bar and the screen edge", { min: 0, max: 32, step: 1 } ),
+			k( "padding", "number", "more", "Space inside the bar, around the widgets", { min: 0, max: 32, step: 1 } ),
+			k( "widget-spacing", "number", "more", "Space between widgets", { min: 0, max: 32, step: 1 } ),
+			k( "scale", "number", "more", "Size of everything on the bar", { min: 0.8, max: 2, step: 0.05 } ),
+			k( "font-scale", "number", "more", "Size of the bar's text", { min: 0.7, max: 1.6, step: 0.05 } ),
+			k( "capsule", "bool", "more", "Group the widgets in one capsule" ),
+			k( "border-width", "number", "more", "Width of the bar's outline (0 for none)", { min: 0, max: 4, step: 1 } ),
+			k( "contact-shadow", "bool", "more", "A thin shadow where the bar meets the screen" ),
+			k( "hover-highlight", "bool", "more", "Light up a widget under the pointer" ),
+			k( "show-tooltip", "bool", "more", "Show a tooltip when the pointer rests on a widget" )
+		];
+		return [
+			k( "position", "choice", "basic", "Which screen edge the dock sits on", { choices: [ "bottom", "left", "right" ] } ),
+			k( "auto-hide", "bool", "basic", "Hide the dock until the pointer reaches the edge" ),
+			k( "icon-size", "number", "basic", "Size of the app icons, in pixels", { min: 24, max: 96, step: 2 } ),
+			k( "background-opacity", "number", "basic", "How solid the dock is: 0 is clear, 1 is solid", { min: 0, max: 1, step: 0.05 } ),
+			k( "compositor-blur", "bool", "basic", "Blur what is behind the dock" ),
+			k( "auto-hide-reveal-delay-ms", "number", "more", "How long the pointer waits at the edge before the dock shows, in ms", { min: 0, max: 2000, step: 50 } ),
+			k( "reserve-space", "bool", "more", "Keep windows out from under the dock" ),
+			k( "show-dots", "bool", "more", "A dot under apps that are running" ),
+			k( "show-running", "bool", "more", "Show running apps that are not pinned" ),
+			k( "show-instance-count", "bool", "more", "Show how many windows an app has" ),
+			k( "item-spacing", "number", "more", "Space between icons", { min: 0, max: 24, step: 1 } ),
+			k( "margin-edge", "number", "more", "Space between the dock and the screen edge", { min: 0, max: 32, step: 1 } ),
+			k( "shadow", "bool", "more", "A shadow under the dock" ),
+			k( "border-width", "number", "more", "Width of the dock's outline (0 for none)", { min: 0, max: 4, step: 1 } ),
+			k( "magnification", "bool", "more", "Grow the icon under the pointer" ),
+			k( "magnification-scale", "number", "more", "How much the icon under the pointer grows", { min: 1, max: 2, step: 0.1 } ),
+			k( "icon-saturation", "number", "more", "How colourful the icons are: 0 is grey, 1 is normal", { min: 0, max: 2, step: 0.1 } ),
+			k( "active-monitor-only", "bool", "more", "Show the dock on the screen you are using only" )
+		];
+	}
+
+	/**
+	 * The dock's background presets: how see-through the dock is.
+	 *
+	 * @return A struct clear / glass / solid, each { background_opacity, compositor_blur, shadow } as TOML text.
+	 */
+	function dockBackgrounds() {
+		return {
+			clear: { background_opacity: "0.0", compositor_blur: "false", shadow: "false" },
+			glass: { background_opacity: "0.55", compositor_blur: "true", shadow: "true" },
+			solid: { background_opacity: "1.0", compositor_blur: "false", shadow: "true" }
+		};
+	}
+
+	/**
+	 * Checks a typed value against a setting and turns it into TOML text.
+	 *
+	 * @def One entry of list().
+	 * @value What the person typed.
+	 *
+	 * @return { ok, toml, shown, error }: toml is what `config-set` takes, shown is the plain value for people and JSON.
+	 */
+	function parse( def, value ) {
+		var v = trim( arguments.value );
+		if ( arguments.def.kind == "bool" ) {
+			var on = arrayFindNoCase( [ "on", "true", "yes", "1" ], v ) > 0;
+			var off = arrayFindNoCase( [ "off", "false", "no", "0" ], v ) > 0;
+			if ( !on && !off ) return { ok: false, toml: "", shown: "", error: arguments.def.key & " is on or off, not " & v };
+			return { ok: true, toml: on ? "true" : "false", shown: on, error: "" };
+		}
+		if ( arguments.def.kind == "number" ) {
+			if ( !isNumeric( v ) ) return { ok: false, toml: "", shown: "", error: arguments.def.key & " is a number from " & arguments.def.min & " to " & arguments.def.max & ", not " & v };
+			var n = val( v );
+			if ( n < arguments.def.min || n > arguments.def.max ) return { ok: false, toml: "", shown: "", error: arguments.def.key & " is a number from " & arguments.def.min & " to " & arguments.def.max & ", not " & v };
+			// a whole-number setting is sent whole, a decimal one with its decimals (Noctalia wants 1.0 for a float)
+			var whole = arguments.def.step >= 1;
+			return { ok: true, toml: whole ? toString( int( n ) ) : ( find( ".", toString( n ) ) ? toString( n ) : n & ".0" ), shown: whole ? int( n ) : n, error: "" };
+		}
+		if ( !arrayFind( arguments.def.choices, v ) ) return { ok: false, toml: "", shown: "", error: arguments.def.key & " is " & arguments.def.choices.toList( ", " ) & ", not " & v };
+		return { ok: true, toml: "'" & v & "'", shown: v, error: "" };
+	}
+
+	/**
+	 * Turns what `noctalia msg config-get` printed into a plain value.
+	 *
+	 * @def One entry of list().
+	 * @text The printed value, such as 1.0, true or "top".
+	 *
+	 * @return A boolean for bool, a number for number, else the text without quotes; "" when Noctalia printed nothing.
+	 */
+	function shown( def, text ) {
+		var t = trim( arguments.text );
+		if ( !len( t ) ) return "";
+		t = reReplace( t, "^['""]|['""]$", "", "all" );
+		if ( arguments.def.kind == "bool" ) return t == "true";
+		if ( arguments.def.kind == "number" && isNumeric( t ) ) return val( t );
+		return t;
+	}
+}

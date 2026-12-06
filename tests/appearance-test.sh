@@ -279,4 +279,26 @@ mv "$tmp/bin/noctalia" "$tmp/noctalia.off"
 run "$binary" appearance bar position top --json | jq -e '.ok and (.data.applied.noctalia != null)' >/dev/null || fail 'no Noctalia: saved only, not an error'
 jq -e '.bar.position == "top"' "$tmp/cfg/bxrig/appearance.json" >/dev/null || fail 'the choice is remembered'
 mv "$tmp/noctalia.off" "$tmp/bin/noctalia"
+
+# ---- generic bar and dock settings: get, set, background ----
+: > "$LOG"
+run "$binary" appearance bar get --json | jq -e '(.data.keys | length) > 10 and (.data.keys | map(select(.key=="thickness"))[0] | .kind == "number" and .min == 28 and .tab == "basic")' >/dev/null || fail 'bar get lists the settings with kind, limits and tab'
+run "$binary" appearance bar set thickness 52 >/dev/null; has 'noctalia msg config-set bar.main.thickness 52' || fail "bar set number: $(cat "$LOG")"
+run "$binary" appearance bar set background-opacity 0.3 >/dev/null; has 'noctalia msg config-set bar.main.background_opacity 0.3' || fail 'bar set decimal'
+run "$binary" appearance bar set capsule on >/dev/null; has 'noctalia msg config-set bar.main.capsule true' || fail 'bar set bool'
+run "$binary" appearance bar get thickness --json | jq -e '.data.keys[0].value == 52' >/dev/null || fail 'get shows what was set (remembered)'
+[[ "$(code "$binary" appearance bar set thickness 500)" == 2 ]] || fail 'a number over its limit exits 2'
+[[ "$(code "$binary" appearance bar set thickness wide)" == 2 ]] || fail 'a word for a number exits 2'
+[[ "$(code "$binary" appearance bar set nonsense 1)" == 4 ]] || fail 'an unknown key exits 4'
+[[ "$(code "$binary" appearance bar set capsule maybe)" == 2 ]] || fail 'a bad bool exits 2'
+: > "$LOG"; run "$binary" appearance bar set thickness 60 --dry-run --json | jq -e '.dry_run == true' >/dev/null || fail 'set --dry-run'
+! grep -qF 'config-set bar.main.thickness 60' "$LOG" || fail 'dry run must not run it'
+: > "$LOG"; run "$binary" appearance dock set icon-size 44 >/dev/null; has 'noctalia msg config-set dock.icon_size 44' || fail 'dock set'
+: > "$LOG"; run "$binary" appearance dock set auto-hide-reveal-delay-ms 200 >/dev/null; has 'noctalia msg config-set dock.auto_hide_reveal_delay_ms 200' || fail 'dock set underscore path'
+: > "$LOG"; run "$binary" appearance dock set position left >/dev/null; has "noctalia msg config-set dock.position 'left'" || fail 'dock position goes through the position verb'
+: > "$LOG"; run "$binary" appearance dock background clear >/dev/null
+has 'config-set dock.background_opacity 0.0' && has 'config-set dock.compositor_blur false' && has 'config-set dock.shadow false' || fail "dock background clear: $(cat "$LOG")"
+[[ "$(code "$binary" appearance dock background frosted)" == 2 ]] || fail 'an unknown dock background exits 2'
+: > "$LOG"; run "$binary" appearance apply >/dev/null
+has 'config-set bar.main.thickness 52' && has 'config-set dock.icon_size 44' && has 'config-set dock.background_opacity 0.0' || fail "apply pushes the remembered settings again: $(cat "$LOG")"
 echo "appearance-test: ok"
