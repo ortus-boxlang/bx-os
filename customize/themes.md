@@ -49,9 +49,32 @@ On Hyprland the Themes row of the bar's quick settings popover (the sliders butt
 
 ![The theme switcher, filtered to Kanagawa](../assets/screenshots/panel-theme-search.webp)
 
+## The look of the bar, dock and island
+
+A theme also brings a look: where the bar and dock sit, how see-through they are, the bar layout and how the island pill rests. It lives in `look.toml` next to the theme's `colors.toml`:
+
+```toml
+[bar]
+position = "top"
+style = "clear"      # opaque | glassy | clear
+mode = "always"      # always | autohide | smart
+layout = "minimal"   # minimal | standard | dense
+
+[dock]
+position = "bottom"
+background = "clear" # clear | glass | solid
+mode = "smart"
+
+[island]
+at-rest = "weather"
+rest-weather = "full"
+```
+
+`bxrig theme set NAME` applies it through the same `bxrig appearance` commands you would type, so it replaces the settings you changed by hand until you change them again. `bxrig theme set NAME --keep-look` leaves them alone, and `bxrig theme look NAME` shows what a theme would set. A theme without a `look.toml` leaves them as they are. If your Noctalia `config.toml` has changes of your own, the bar layout is not rewritten; the command prints the line to run with `--yes`.
+
 ## Pick a wallpaper
 
-A theme brings its own wallpaper, but you can pick another one any time. <kbd>Super</kbd>+<kbd>Ctrl</kbd>+<kbd>W</kbd> opens the wallpaper panel, and so does the **Backgrounds** button in the theme switcher footer and the **Backgrounds** row in quick settings. It is Noctalia's own panel: tabs for Built-In, Wallpaper, Community and Custom (the bundled WebP collections live under `~/.local/share/bxrig/wallpapers`), a filter, favourites, and Dark, Light or Auto. Without Noctalia the key runs `bxrig theme wallpaper next`.
+A theme brings its own wallpaper, but you can pick another one any time. <kbd>Super</kbd>+<kbd>Ctrl</kbd>+<kbd>W</kbd> opens the wallpaper panel, and so does the **Backgrounds** button in the theme switcher footer and the **Backgrounds** row in quick settings. It is Noctalia's own panel: tabs for Built-In, Wallpaper, Community and Custom (the bundled WebP collections live under `~/.local/share/bxrig/wallpapers`), a filter, favourites, and Dark, Light or Auto. Without Noctalia the key runs `bxrig theme wallpaper next`, which, like `random`, steps through the five or six images picked for the current theme.
 
 <video src="../assets/clips/wallpaper-backgrounds.webm" poster="../assets/screenshots/wallpaper-panel.webp" autoplay loop muted playsinline width="100%"></video>
 

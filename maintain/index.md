@@ -30,3 +30,7 @@ What the installer and updater verify, where secrets live, fingerprint and secur
 ::: card title="Pictures in the terminal" href="images.md"
 How icons and screenshots are fetched, cached and kept from breaking a screen.
 :::
+
+::: card title="Caches" href="cache.md"
+The app list, menu, settings, themes and layouts, kept ready and rebuilt when they change.
+:::
