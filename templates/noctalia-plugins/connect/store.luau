@@ -386,7 +386,7 @@ end
 
 -- The recent notifications from `bxrig notify list --json`: { total, groups = { { app, count, items = { { id, summary, body, urgency, time } } } } }.
 function M.notifyList()
-	return M.data("d_nlist", { total = 0, groups = {} })
+	return M.data("d_nlist", { total = 0, groups = {}, pinned = {}, muted = {} })
 end
 
 -- The last `bxrig notify settings --json` data and the Do Not Disturb state ("on" or "off").

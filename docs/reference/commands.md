@@ -1201,6 +1201,7 @@ Notifications through Noctalia: do not disturb, snooze, clear, and notices for t
 bxrig notify dnd on|off|toggle|status | snooze [30m|2h|90s|off] | clear [--history] | time | battery | weather [--json]
 bxrig notify settings [KEY [VALUE]] [--json]
 bxrig notify list [--json] | dismiss ID | dismiss --app=APP | dismiss --all [--json]
+bxrig notify pin ID | unpin ID | mute APP | unmute APP | open ID [--json]
 bxrig notify watch [--start | --stop | --once [--seconds=N]] [--json]
 ```
 
@@ -1212,6 +1213,9 @@ bxrig notify battery
 bxrig notify settings position bottom_right
 bxrig notify list --json
 bxrig notify dismiss --app=Slack
+bxrig notify pin 12
+bxrig notify mute Slack
+bxrig notify open 12
 bxrig notify watch --start
 ```
 
