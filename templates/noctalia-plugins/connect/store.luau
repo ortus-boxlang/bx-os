@@ -372,11 +372,21 @@ function M.tick(seconds)
 	noctalia.state.set("tick_at", now)
 	M.refreshNet()
 	M.refreshBt()
+	-- the notification watcher keeps the log the Notifications panel lists; starting it again is a no-op while it runs
+	if now - (tonumber(noctalia.state.get("nw_at")) or 0) > 60000 then
+		noctalia.state.set("nw_at", now)
+		bxrig.run({ "notify", "watch", "--start" }, function() end, 30000)
+	end
 	-- the see-through bar's icon legibility follows the wallpaper and the theme: re-check once a minute (a no-op when nothing changed)
 	if now - (tonumber(noctalia.state.get("leg_at")) or 0) > 60000 then
 		noctalia.state.set("leg_at", now)
 		bxrig.run({ "appearance", "bar", "legibility", "refresh" }, function() end, 30000)
 	end
+end
+
+-- The recent notifications from `bxrig notify list --json`: { total, groups = { { app, count, items = { { id, summary, body, urgency, time } } } } }.
+function M.notifyList()
+	return M.data("d_nlist", { total = 0, groups = {} })
 end
 
 -- The last `bxrig notify settings --json` data and the Do Not Disturb state ("on" or "off").
@@ -390,6 +400,7 @@ function M.refreshNotifications(done)
 		if d ~= nil then
 			M.quiet("notify_dnd", M.str(d.output, "off"))
 		end
+		M.fetch("d_nlist", { "notify", "list", "--json" })
 		M.fetch("d_notify", { "notify", "settings", "--json" }, done)
 	end)
 end

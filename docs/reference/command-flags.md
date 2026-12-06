@@ -115,6 +115,13 @@ Type `value` is written `--flag=VALUE`, `bool` is written bare, and `any` was fo
 | `remind` | `--done` | bool |  | On clear: only the finished reminders |
 | `nightshift` | `--location` | value | `40.4` | Latitude and longitude as LAT,LON, instead of the time zone guess |
 | `notify` | `--history` | bool |  | Also empty the notification history, not just visible ones |
+| `notify` | `--app` | value |  | dismiss: the app whose notifications to dismiss |
+| `notify` | `--all` | bool |  | dismiss: every notification, and the ones Noctalia still shows |
+| `notify` | `--start` | bool |  | watch: run the watcher in the background (a user service) |
+| `notify` | `--stop` | bool |  | watch: stop the background watcher |
+| `notify` | `--once` | bool |  | watch: listen in the foreground for --seconds and log what arrives |
+| `notify` | `--loop` | bool |  | watch: listen round after round until stopped (what the service runs) |
+| `notify` | `--seconds` | value |  | watch --once: how long to listen, default 10 |
 | `system` | `--repo` | bool |  | Update only the repository packages, not the AUR |
 | `system` | `--aur` | bool |  | Update only the AUR packages (needs yay or paru) |
 | `system` | `--all` | bool |  | Update repository and AUR packages (the default) |

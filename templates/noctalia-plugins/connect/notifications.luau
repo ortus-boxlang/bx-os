@@ -44,30 +44,73 @@ local function control(def)
 	return ui.column({ gap = 4 }, { ui.label({ text = def.text or title(def.key), fontSize = 12 }), pills("ntc-" .. def.key .. "-", def.choices or {}, def.value, set) })
 end
 
--- The first tab: do not disturb, snooze and clearing.
-local function mainTab(on)
-	return {
-		ui.row({ gap = 12, align = "center", paddingV = 4 }, {
-			ui.row({ width = 44, height = 44, radius = 22, fill = on and "primary/0.18" or "on_surface/0.08", align = "center", justify = "center" }, { ui.glyph({ name = on and "bell-off" or "bell", size = 22, color = on and "primary" or "on_surface" }) }),
-			ui.column({ gap = 2, flexGrow = 1 }, {
-				ui.label({ text = on and "Do not disturb is on" or "Notifications are on", fontSize = 15, fontWeight = "bold" }),
-				ui.label({ text = on and "New notifications are held back" or "New notifications show as usual", fontSize = 11, color = "on_surface_variant" }),
+-- "5 min ago" style text for a time in seconds since 1970.
+local function ago(t)
+	local d = math.max(0, math.floor(noctalia.nowMs() / 1000) - (tonumber(t) or 0))
+	if d < 60 then return "now" end
+	if d < 3600 then return math.floor(d / 60) .. " min ago" end
+	if d < 86400 then return math.floor(d / 3600) .. " h ago" end
+	return math.floor(d / 86400) .. " d ago"
+end
+
+-- One notification: title, a line of body, when, and a dismiss button.
+local function item(n)
+	return ui.row({ key = "ni-" .. tostring(n.id), gap = 10, align = "center", paddingH = 10, paddingV = 8, radius = 12, fill = "on_surface/0.06" }, {
+		ui.column({ gap = 2, flexGrow = 1 }, {
+			ui.label({ text = n.summary ~= "" and n.summary or "(no title)", fontSize = 13, fontWeight = tonumber(n.urgency) == 2 and "bold" or "semibold", color = tonumber(n.urgency) == 2 and "error" or nil, maxLines = 1 }),
+			ui.label({ text = n.body or "", fontSize = 11, color = "on_surface_variant", maxLines = 2 }),
+		}),
+		ui.column({ gap = 4, align = "end" }, {
+			ui.label({ text = ago(n.time), fontSize = 10, color = "on_surface_variant" }),
+			ui.row({ key = "nx-" .. tostring(n.id), paddingH = 6, paddingV = 2, radius = 8, onClick = function() act("dismiss", { "notify", "dismiss", tostring(n.id) }) end }, {
+				ui.glyph({ name = "x", size = 14, color = "on_surface_variant" }),
 			}),
 		}),
-		kit.toggleRow({ label = "Do not disturb", hint = "Hold notifications back", checked = on, onChange = function(v) act("dnd", { "notify", "dnd", v and "on" or "off" }) end }),
-		kit.section("Pause for a while"),
+	})
+end
+
+-- The recent notifications, one group per app (newest group first), each with a "Clear app".
+local function groups()
+	local list = store.notifyList()
+	local out = {}
+	if (tonumber(list.total) or 0) == 0 then
+		table.insert(out, ui.column({ gap = 6, align = "center", paddingV = 24 }, {
+			ui.glyph({ name = "bell-check", size = 28, color = "on_surface_variant" }),
+			ui.label({ text = "You are all caught up", fontSize = 13, color = "on_surface_variant" }),
+			ui.label({ text = "New notifications show up here", fontSize = 10, color = "on_surface_variant" }),
+		}))
+		return out
+	end
+	for _, g in ipairs(list.groups or {}) do
+		table.insert(out, ui.row({ gap = 8, align = "center", paddingV = 2 }, {
+			ui.label({ text = string.upper(g.app), fontSize = 10, fontWeight = "bold", color = "on_surface_variant" }),
+			ui.label({ text = tostring(g.count), fontSize = 10, color = "on_surface_variant", flexGrow = 1 }),
+			ui.row({ key = "nca-" .. g.app, paddingH = 8, paddingV = 2, radius = 8, onClick = function() act("dismiss", { "notify", "dismiss", "--app=" .. g.app }) end }, {
+				ui.label({ text = "Clear app", fontSize = 10, color = "primary" }),
+			}),
+		}))
+		for _, n in ipairs(g.items or {}) do
+			table.insert(out, item(n))
+		end
+	end
+	return out
+end
+
+-- The first tab: Do not disturb, the recent notifications by app, and clearing.
+local function mainTab(on)
+	local body = {
+		kit.toggleRow({ label = "Do not disturb", hint = on and "Notifications are held back" or "Notifications show as usual", checked = on, onChange = function(v) act("dnd", { "notify", "dnd", v and "on" or "off" }) end }),
 		ui.row({ gap = 6 }, {
 			kit.pill("ns30", "clock", "30 min", function() act("snooze", { "notify", "snooze", "30m" }) end),
 			kit.pill("ns60", "clock", "1 hour", function() act("snooze", { "notify", "snooze", "1h" }) end),
-			kit.pill("ns120", "clock", "2 hours", function() act("snooze", { "notify", "snooze", "2h" }) end),
+			kit.pill("nsoff", "bell", "Cancel pause", function() act("snooze", { "notify", "snooze", "off" }) end),
 		}),
-		ui.row({ gap = 6 }, { kit.pill("nsoff", "bell", "Cancel pause", function() act("snooze", { "notify", "snooze", "off" }) end) }),
-		kit.section("Clear"),
-		ui.row({ gap = 6 }, {
-			kit.pill("ncl", "bell-off", "Dismiss shown", function() act("clear", { "notify", "clear" }) end),
-			kit.pill("nclh", "trash", "Clear all and history", function() act("clear", { "notify", "clear", "--history" }) end),
-		}),
+		kit.section("Recent", kit.pill("nclall", "trash", "Clear all", function() act("dismiss", { "notify", "dismiss", "--all" }) end)),
 	}
+	for _, n in ipairs(groups()) do
+		table.insert(body, n)
+	end
+	return body
 end
 
 -- The second tab: where and how notifications show, with a collapsed "More options".

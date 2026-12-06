@@ -5,7 +5,11 @@
 //   clear    dismisses the visible notifications (`notification-clear-active`); --history also empties the history
 //   time, battery, weather   show one notice (`notify-send`, which Noctalia displays): the date and time, the battery level and state, and the
 //            weather from wttr.in (a network request; it guesses your place from your address). Keys: Super+Ctrl+Alt+T, B, W.
-// Noctalia has no command that opens its history panel, so there is none here: open the control center. Exit: 0 done, 4 precondition
+//   watch    keeps a log of new notifications (Noctalia has no command that lists them): `watch --start` runs it as a user service
+//            (bxrig-notify-watch), `watch --stop` ends it, `watch --once --seconds=N` listens for N seconds in the foreground
+//   list     the recent notifications that were not dismissed, newest first and grouped by app (the Notifications panel reads this)
+//   dismiss  ID | --app APP | --all: marks them dismissed in the log (--all also clears the ones Noctalia still shows)
+// The log is ~/.local/state/bxrig/notifications.json, the last 50. It holds only what arrived while the watcher ran. Exit: 0 done, 4 precondition
 // (no noctalia, no systemd-run for snooze, bad duration), 6 the command failed.
 class Notify {
 	function init( cli, runner = "" ) {
@@ -13,7 +17,176 @@ class Notify {
 		variables.out = new bxrig.util.Out( variables.cli, "notify" );
 		variables.proc = new bxrig.util.Proc( arguments.runner );
 		variables.systemd = new bxrig.util.Systemd( variables.proc );
+		variables.environ = new bxrig.util.Env();
+		variables.store = new bxrig.util.JsonStore();
 		return this;
+	}
+
+	// ---- the log of recent notifications ----
+	/**
+	 * The file that holds the log of recent notifications.
+	 *
+	 * @return The path of notifications.json in the BxRig state folder.
+	 */
+	function logFile() { return variables.environ.state( "notifications.json" ); }
+
+	/**
+	 * Reads the log.
+	 *
+	 * @return An array of structs { id, app, summary, body, urgency, time, dismissed }, oldest first; [] when there is no log.
+	 */
+	function readLog() {
+		var l = variables.store.load( logFile(), [] );
+		return isArray( l ) ? l : [];
+	}
+
+	/**
+	 * Turns the text `dbus-monitor` printed for Notify calls into notifications.
+	 *
+	 * Each call prints the app name, the id it replaces, the icon, the summary and the body as string lines, then an array of actions and a dict of hints (urgency is a byte there).
+	 *
+	 * @param text The output of `dbus-monitor "interface='org.freedesktop.Notifications',member='Notify'"`.
+	 *
+	 * @return An array of structs { app, summary, body, urgency (0 low, 1 normal, 2 critical) }, in the order they arrived.
+	 */
+	function parseCapture( text ) {
+		var out = [];
+		var chunks = listToArray( replace( arguments.text, "member=Notify", chr( 1 ), "all" ), chr( 1 ), true );
+		for ( var i = 2; i <= chunks.len(); i++ ) {
+			var lines = listToArray( chunks[ i ], chr( 10 ), true );
+			// the first line is the rest of the header; the arguments follow it
+			var args = [];
+			var j = 2;
+			while ( j <= lines.len() && !reFind( "^\s*array \[", lines[ j ] ) ) { args.append( lines[ j ] ); j++; }
+			if ( args.len() < 5 ) continue;
+			var str = function( l ) { var t = trim( l ); return reFind( "^string """, t ) ? reReplace( mid( t, 9, len( t ) ), """$", "" ) : ""; };
+			var body = [];
+			for ( var k = 5; k <= args.len(); k++ ) body.append( k == 5 ? str( args[ k ] ) : args[ k ] );
+			var bodyText = body.toList( chr( 10 ) );
+			if ( args.len() > 5 ) bodyText = reReplace( bodyText, """\s*$", "" );
+			var urgency = 1;
+			var u = reFind( "string ""urgency""\s+variant\s+byte ([0-9])", chunks[ i ], 1, true );
+			if ( u.pos[ 1 ] > 0 ) urgency = int( val( mid( chunks[ i ], u.pos[ 2 ], 1 ) ) );
+			out.append( { app: str( args[ 1 ] ), summary: str( args[ 4 ] ), body: bodyText, urgency: urgency } );
+		}
+		return out;
+	}
+
+	/**
+	 * Adds new notifications to the log and keeps the last 50.
+	 *
+	 * @param items Notifications as parseCapture returns them.
+	 *
+	 * @return The number added.
+	 */
+	function record( items ) {
+		if ( !arguments.items.len() ) return 0;
+		var log = readLog();
+		var next = log.len() ? log[ log.len() ].id + 1 : 1;
+		for ( var n in arguments.items ) {
+			log.append( { id: next, app: len( n.app ) ? n.app : "Other", summary: n.summary, body: n.body, urgency: n.urgency, time: epochNow(), dismissed: false } );
+			next++;
+		}
+		while ( log.len() > 50 ) log.deleteAt( 1 );
+		variables.store.write( "notifications", logFile(), log );
+		return arguments.items.len();
+	}
+
+	/**
+	 * The time now in seconds since 1970.
+	 *
+	 * @return Epoch seconds.
+	 */
+	function epochNow() { return int( dateDiff( "s", createDateTime( 1970, 1, 1, 0, 0, 0 ), now( "UTC" ) ) ); }
+
+	/**
+	 * Listens for new notifications for a while and logs them.
+	 *
+	 * @param seconds How long to listen (1 to 3600).
+	 *
+	 * @return The number of notifications logged; -1 when dbus-monitor is missing.
+	 */
+	function capture( seconds ) {
+		if ( !variables.proc.has( "dbus-monitor" ) ) return -1;
+		var r = variables.proc.exec( [ "timeout", toString( arguments.seconds ), "dbus-monitor", "interface='org.freedesktop.Notifications',member='Notify'" ], arguments.seconds + 10 );
+		return record( parseCapture( r.output ) );
+	}
+
+	/**
+	 * `notify watch`: starts or stops the background watcher, or listens in the foreground.
+	 *
+	 * @param mode "start" (a user service that keeps listening), "stop", "status" or "once".
+	 * @param seconds For "once": how long to listen; the service listens in short rounds of 3 seconds.
+	 * @param asJson True to print the JSON envelope.
+	 *
+	 * @return The exit code.
+	 */
+	function watch( mode, seconds, asJson ) {
+		if ( arguments.mode == "once" ) {
+			var n = capture( max( 1, min( 3600, arguments.seconds ) ) );
+			if ( n < 0 ) return variables.out.say( "precondition", { error: "dbus-monitor was not found" }, arguments.asJson, [ "error: dbus-monitor was not found (install dbus)" ] );
+			return variables.out.say( "ok", { logged: n }, arguments.asJson, [ "Logged " & n & " notification" & ( n == 1 ? "" : "s" ) & "." ] );
+		}
+		if ( arguments.mode == "loop" ) {
+			// the service: round after round, until it is stopped
+			while ( true ) capture( 3 );
+		}
+		var up = variables.systemd.isActive( "bxrig-notify-watch.service", true );
+		if ( arguments.mode == "status" ) return variables.out.say( "ok", { running: up }, arguments.asJson, [ "Notification watcher: " & ( up ? "running" : "not running" ) ] );
+		if ( arguments.mode == "stop" ) {
+			variables.systemd.stop( "bxrig-notify-watch.service", true );
+			return variables.out.say( "ok", { running: false }, arguments.asJson, [ "Notification watcher stopped." ] );
+		}
+		if ( up ) return variables.out.say( "ok", { running: true, started: false }, arguments.asJson, [ "Notification watcher is already running." ] );
+		if ( !variables.proc.has( "systemd-run" ) ) return variables.out.say( "precondition", { error: "systemd-run was not found" }, arguments.asJson, [ "error: systemd-run was not found (the watcher needs a systemd user session)" ] );
+		var self = variables.environ.get( "BXRIG_SELF", "bxrig" );
+		var t = variables.proc.exec( [ "systemd-run", "--user", "--quiet", "--unit=bxrig-notify-watch", "--property=Restart=always", self, "notify", "watch", "--loop" ], 30 );
+		if ( t.exitCode != 0 ) return variables.out.say( "failed", { error: trim( t.output ) }, arguments.asJson, [ "error: could not start the watcher: " & trim( t.output ) ] );
+		return variables.out.say( "ok", { running: true, started: true }, arguments.asJson, [ "Notification watcher started." ] );
+	}
+
+	/**
+	 * `notify list`: the recent notifications that were not dismissed, grouped by app.
+	 *
+	 * @param asJson True to print the JSON envelope.
+	 *
+	 * @return The exit code. Data: { total, groups: [ { app, count, items: [ { id, summary, body, urgency, time } ] } ] }, groups ordered by their newest item, items newest first.
+	 */
+	function list( asJson ) {
+		var live = readLog().filter( function( n ) { return n.dismissed != true; } );
+		var byApp = {};
+		var order = [];
+		for ( var i = live.len(); i >= 1; i-- ) {
+			var n = live[ i ];
+			if ( !structKeyExists( byApp, n.app ) ) { byApp[ n.app ] = []; order.append( n.app ); }
+			byApp[ n.app ].append( { id: n.id, summary: n.summary, body: n.body, urgency: n.urgency, time: n.time } );
+		}
+		var groups = order.map( function( a ) { return { app: a, count: byApp[ a ].len(), items: byApp[ a ] }; } );
+		var lines = groups.len() ? groups.map( function( g ) { return g.app & " (" & g.count & ")" & chr( 10 ) & g.items.map( function( x ) { return "  " & x.id & "  " & x.summary; } ).toList( chr( 10 ) ); } ) : [ "No recent notifications." ];
+		return variables.out.say( "ok", { total: live.len(), groups: groups }, arguments.asJson, lines );
+	}
+
+	/**
+	 * `notify dismiss`: marks notifications dismissed in the log.
+	 *
+	 * @param id One notification id, or 0 when dismissing by app or all.
+	 * @param app An app name to dismiss every notification of, or "".
+	 * @param all True to dismiss every notification and clear the ones Noctalia still shows.
+	 * @param asJson True to print the JSON envelope.
+	 *
+	 * @return The exit code; 4 when nothing was named.
+	 */
+	function dismiss( id, app, all, asJson ) {
+		if ( arguments.id < 1 && !len( arguments.app ) && !arguments.all ) return variables.out.say( "precondition", { error: "name an id, --app or --all" }, arguments.asJson, [ "error: name an id, --app APP or --all" ] );
+		var log = readLog();
+		var count = 0;
+		for ( var n in log ) {
+			if ( n.dismissed == true ) continue;
+			if ( arguments.all || n.id == arguments.id || ( len( arguments.app ) && n.app == arguments.app ) ) { n.dismissed = true; count++; }
+		}
+		variables.store.write( "notifications", logFile(), log );
+		if ( arguments.all && variables.proc.has( "noctalia" ) ) msg( [ "notification-clear-active" ] );
+		return variables.out.say( "ok", { dismissed: count }, arguments.asJson, [ "Dismissed " & count & "." ] );
 	}
 
 	function msg( words ) {
