@@ -63,6 +63,10 @@ run "$binary" appearance bar clock iso --dry-run --json | jq -e '.dry_run and (.
 : > "$LOG"; run "$binary" appearance dock mode autohide >/dev/null; has 'config-set dock.enabled true' && has 'config-set dock.auto_hide true' && has 'config-set dock.show_dots true' && has 'config-set dock.reserve_space false' && has 'config-set dock.auto_hide_reveal_delay_ms 50' || fail 'dock autohide'
 run "$binary" appearance dock mode always >/dev/null; has 'config-set dock.auto_hide false' || fail 'dock always'
 run "$binary" appearance dock mode off >/dev/null; has 'config-set dock.enabled true' && has 'config-set dock.auto_hide true' || fail 'dock off is autohide, not disabled'
+: > "$LOG"; run "$binary" appearance dock mode smart >/dev/null; has 'config-set dock.smart_auto_hide true' && has 'config-set dock.auto_hide false' || fail 'dock smart hides when a window is on the workspace'
+: > "$LOG"; run "$binary" appearance bar mode smart >/dev/null; has 'config-set bar.main.smart_auto_hide true' && has 'config-set bar.main.auto_hide false' || fail 'bar smart'
+: > "$LOG"; run "$binary" appearance bar mode autohide >/dev/null; has 'config-set bar.main.auto_hide true' && has 'config-set bar.main.smart_auto_hide false' || fail 'bar autohide'
+[[ "$(code "$binary" appearance bar mode sometimes)" == 2 ]] || fail 'a bad bar mode exits 2'
 run "$binary" appearance dock position left >/dev/null; has "config-set dock.position 'left'" || fail 'dock position'
 run "$binary" appearance dock show >/dev/null; has 'noctalia msg dock-show' || fail 'dock show'
 

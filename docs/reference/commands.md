@@ -821,6 +821,7 @@ bxrig appearance status|apply [--json]
 bxrig appearance bar show|hide|toggle
 bxrig appearance bar position top|bottom|left|right
 bxrig appearance bar style opaque|glassy|clear
+bxrig appearance bar mode always|autohide|smart
 bxrig appearance bar clock ID
 bxrig appearance bar battery on|off
 bxrig appearance bar layout minimal|standard|dense|status [--yes]
@@ -829,7 +830,7 @@ bxrig appearance bar size auto|small|medium|large|xlarge|status [SCREEN] [--yes]
 bxrig appearance bar refresh [--yes]
 bxrig appearance dock show|hide
 bxrig appearance dock on|off|toggle|status [--yes]
-bxrig appearance dock mode always|autohide|off
+bxrig appearance dock mode always|autohide|smart
 bxrig appearance dock position bottom|left|right
 bxrig appearance bar get [KEY] | set KEY VALUE [--dry-run] [--json]
 bxrig appearance dock get [KEY] | set KEY VALUE [--dry-run] [--json]

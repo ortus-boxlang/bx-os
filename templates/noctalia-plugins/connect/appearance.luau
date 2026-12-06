@@ -74,6 +74,15 @@ local function addAll(into, nodes)
 	end
 end
 
+-- The hide mode now in force: smart wins over autohide, as it does in Noctalia.
+local function hideMode(group)
+	local on = {}
+	for _, def in ipairs(store.appearance(group).keys or {}) do
+		on[def.key] = def.value == true
+	end
+	return on["smart-auto-hide"] and "smart" or (on["auto-hide"] and "autohide" or "always")
+end
+
 local function barTab()
 	local basic, more = groupBody("bar")
 	local out = {
@@ -83,6 +92,8 @@ local function barTab()
 			kit.pill("bst-glassy", "blur", "Glass", function() store.apply("bar.style", { "appearance", "bar", "style", "glassy" }, refresher("bar")) end),
 			kit.pill("bst-opaque", "square-filled", "Solid", function() store.apply("bar.style", { "appearance", "bar", "style", "opaque" }, refresher("bar")) end),
 		}),
+		kit.section("Visibility"),
+		pills("bkm-", { "always", "autohide", "smart" }, hideMode("bar"), function(v) store.apply("bar.mode", { "appearance", "bar", "mode", v }, refresher("bar")) end),
 		kit.section("Basics"),
 	}
 	addAll(out, basic)
@@ -94,7 +105,7 @@ local function dockTab()
 	local basic, more = groupBody("dock")
 	local out = {
 		kit.section("Visibility"),
-		pills("dkm-", { "always", "autohide", "off" }, "", function(v) store.apply("dock.mode", { "appearance", "dock", "mode", v }, refresher("dock")) end),
+		pills("dkm-", { "always", "autohide", "smart" }, hideMode("dock"), function(v) store.apply("dock.mode", { "appearance", "dock", "mode", v }, refresher("dock")) end),
 		kit.section("Background"),
 		ui.row({ gap = 6 }, {
 			kit.pill("dkb-clear", "ghost-2", "Clear", function() store.apply("dock.bg", { "appearance", "dock", "background", "clear" }, refresher("dock")) end),
