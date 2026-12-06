@@ -100,7 +100,7 @@ P = framework.panel({
 		return { catalog = {}, selected = {}, busy = false, note = "" }
 	end,
 	open = function(self)
-		self:fetch({ "input", "layouts", "status" }, function(data)
+		self:fetch({ "cache", "get", "layouts", "--json" }, function(data)
 			self:set({ catalog = data.catalog or {}, selected = selectedMap(data.layouts or {}), note = "" })
 		end, { timeout = 30000 })
 	end,

@@ -32,5 +32,5 @@ How icons and screenshots are fetched, cached and kept from breaking a screen.
 :::
 
 ::: card title="Caches" href="cache.md"
-The app list, menu, settings, themes and layouts, kept ready and rebuilt when they change.
+The app list, themes and keyboard layouts, kept ready and rebuilt when they change.
 :::
