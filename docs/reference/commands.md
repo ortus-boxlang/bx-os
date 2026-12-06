@@ -2409,7 +2409,7 @@ bxrig gpu mode integrated --yes
 
 ### `bxrig input` {#bxrig-input}
 
-Input devices: Apple Magic Mouse and Trackpad, Logitech, the helpers for them, the older doctor and trackpad gestures.
+Input devices (Apple Magic Mouse and Trackpad, Logitech), keyboard layouts, and the system language and formats.
 
 ```text
 bxrig input status [--json]
@@ -2422,6 +2422,8 @@ bxrig input touchpad|touchscreen [on|off|toggle|status] [--json]
 bxrig input natural-scroll [on|off|status] [--dry-run] [--json]
 bxrig input layouts [ID,ID...|status] [--dry-run] [--json]
 bxrig input layouts menu
+bxrig input language [status | list | ID] [--yes] [--dry-run] [--json]
+bxrig input locale [status | list | ID | auto] [--yes] [--dry-run] [--json]
 ```
 
 Changes the system: needs `--yes`. Without it you get the plan (exit 2); `--dry-run` shows it and exits 0.
@@ -2433,9 +2435,13 @@ bxrig input apple --scroll-speed=48 --yes
 bxrig input logitech
 bxrig input touchpad off
 bxrig input layouts menu
+bxrig input language list
+bxrig input language es_ES --yes
+bxrig input locale en_GB --yes
+bxrig input locale auto --yes
 ```
 
-> touchpad and touchscreen switch the device off and on in a Hyprland session (hyprctl eval hl.device); a login turns it back on. The layouts menu selects any layout or variant listed by the system XKB rules.
+> touchpad and touchscreen switch the device off and on in a Hyprland session (hyprctl eval hl.device); a login turns it back on. The layouts menu selects any layout or variant listed by the system XKB rules. `language` sets the system language (LANG: menus, messages) and `locale` sets the formats (dates, numbers, currency, paper size, units) apart from it; `locale auto` makes the formats follow the language. Both come from the locales glibc ships (/usr/share/i18n/SUPPORTED), enable and generate the one you pick, set it with localectl, need your admin password and apply at your next login. A plan prints the commands first.
 
 ### `bxrig audio` {#bxrig-audio}
 
