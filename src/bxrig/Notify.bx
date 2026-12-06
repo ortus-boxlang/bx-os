@@ -67,6 +67,65 @@ class Notify {
 		return variables.out.say( "ok", { cleared: arguments.history ? "active and history" : "active" }, arguments.asJson, [ "Cleared " & ( arguments.history ? "the visible notifications and the history." : "the visible notifications." ) ] );
 	}
 
+	// ---- settings ----
+	/**
+	 * The notification settings BxRig exposes, in the order a panel shows them.
+	 *
+	 * @return An array of structs { key, kind (choice|bool|number), choices, min, max, step, text }.
+	 */
+	function settingDefs() {
+		return [
+			{ key: "position", kind: "choice", choices: [ "top_right", "top_left", "top_center", "bottom_right", "bottom_left", "bottom_center" ], text: "Where notifications appear" },
+			{ key: "max_visible", kind: "number", min: 1, max: 8, step: 1, text: "How many show at once" },
+			{ key: "width", kind: "number", min: 280, max: 560, step: 10, text: "Width of a notification in pixels" },
+			{ key: "group_by_app", kind: "bool", text: "Stack notifications from the same app" },
+			{ key: "newest_on_edge", kind: "bool", text: "Put the newest notification at the screen edge" },
+			{ key: "show_app_name", kind: "bool", text: "Show the app name" },
+			{ key: "show_actions", kind: "bool", text: "Show action buttons" },
+			{ key: "border", kind: "bool", text: "Draw a border" },
+			{ key: "colorize_icons", kind: "bool", text: "Tint icons with the theme color" }
+		];
+	}
+
+	/**
+	 * Reads or changes one notification setting through Noctalia (`config-get` and `config-set` on notification.KEY).
+	 *
+	 * With no key it returns every setting with its current value. With a key and no value it returns that one. With a value it sets it
+	 * after checking it against the allowed choices or range.
+	 *
+	 * @param key The setting name, or "" for all of them.
+	 * @param value The new value, or "" to only read.
+	 * @param asJson True prints the JSON envelope.
+	 *
+	 * @return The exit code: 0 done, 2 unknown key or bad value, 4 noctalia missing, 6 Noctalia refused the change.
+	 */
+	function settings( key = "", value = "", asJson = false ) {
+		var cmd = "notify settings";
+		if ( !variables.proc.has( "noctalia" ) ) return variables.out.sub( cmd ).say( "precondition", { error: "noctalia was not found" }, arguments.asJson, [ "error: noctalia was not found (this needs the Hyprland + Noctalia desktop)" ] );
+		var defs = settingDefs();
+		var rows = [];
+		var lines = [];
+		for ( var d in defs ) {
+			if ( len( arguments.key ) && d.key != arguments.key ) continue;
+			var row = duplicate( d );
+			if ( len( arguments.value ) ) {
+				var v = lCase( arguments.value );
+				var okv = d.kind == "choice" ? arrayFind( d.choices, v ) > 0 : ( d.kind == "bool" ? arrayFind( [ "on", "off", "true", "false" ], v ) > 0 : ( isNumeric( v ) && val( v ) >= d.min && val( v ) <= d.max ) );
+				if ( !okv ) return variables.out.sub( cmd ).say( "usage", { error: "bad value for " & d.key }, arguments.asJson, [ "error: bad value " & arguments.value & " for " & d.key ] );
+				var send = d.kind == "bool" ? ( arrayFind( [ "on", "true" ], v ) ? "true" : "false" ) : v;
+				var w = msg( [ "config-set", "notification." & d.key, send ] );
+				if ( w.exitCode != 0 ) return variables.out.sub( cmd ).say( "failed", { error: trim( w.output ) }, arguments.asJson, [ "error: " & trim( w.output ) ] );
+			}
+			var r = msg( [ "config-get", "notification." & d.key ] );
+			var raw = reReplace( trim( r.output ), "^'|'$", "", "all" );
+			row.value = d.kind == "bool" ? ( raw == "true" ) : ( d.kind == "number" && isNumeric( raw ) ? val( raw ) : raw );
+			rows.append( row );
+			lines.append( d.key & ": " & raw );
+		}
+		if ( !rows.len() ) return variables.out.sub( cmd ).say( "usage", { error: "unknown setting " & arguments.key }, arguments.asJson, [ "error: unknown setting " & arguments.key ] );
+		return variables.out.sub( cmd ).say( "ok", { settings: rows }, arguments.asJson, lines );
+	}
+
 	// ---- notices ----
 	// [ { name, percent, state } ] for each battery under dir (default /sys/class/power_supply).
 	function batteries( dir = "/sys/class/power_supply" ) {

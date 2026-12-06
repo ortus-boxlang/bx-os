@@ -363,4 +363,19 @@ function M.tick(seconds)
 	M.refreshBt()
 end
 
+-- The last `bxrig notify settings --json` data and the Do Not Disturb state ("on" or "off").
+function M.notifications()
+	return M.data("d_notify", { settings = {} }), M.str(M.get("notify_dnd"), "off")
+end
+
+-- Reads the notification settings and the Do Not Disturb state.
+function M.refreshNotifications(done)
+	bxrig.json({ "notify", "dnd", "status", "--json" }, function(d)
+		if d ~= nil then
+			M.quiet("notify_dnd", M.str(d.output, "off"))
+		end
+		M.fetch("d_notify", { "notify", "settings", "--json" }, done)
+	end)
+end
+
 return M

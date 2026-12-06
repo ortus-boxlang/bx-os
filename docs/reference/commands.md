@@ -1195,6 +1195,7 @@ Notifications through Noctalia: do not disturb, snooze, clear, and notices for t
 
 ```text
 bxrig notify dnd on|off|toggle|status | snooze [30m|2h|90s|off] | clear [--history] | time | battery | weather [--json]
+bxrig notify settings [KEY [VALUE]] [--json]
 ```
 
 ```bash
@@ -1202,6 +1203,7 @@ bxrig notify dnd toggle
 bxrig notify snooze 2h
 bxrig notify clear --history
 bxrig notify battery
+bxrig notify settings position bottom_right
 ```
 
 > time, battery and weather show one notice through notify-send. weather asks wttr.in over the network.
