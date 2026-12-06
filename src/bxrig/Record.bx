@@ -8,6 +8,9 @@
 //   stop     ends the recording (SIGINT, so the file is finished properly)
 //   toggle   start when nothing is recording, stop when something is (the Hyprland shortcut uses this; it is the default action)
 //   status   recording or not; while it records also `since` (epoch seconds), `seconds` (how long) and the options (state file record.json)
+//   start audio|camera   a voice memo (pw-record, a .wav) or a camera video (ffmpeg, an .mp4; --audio=mic adds the microphone); screen is the default
+//   list     every bxrig recording in the folder as { id, name, kind (audio, screen, camera), seconds, size, at, file }, newest first
+//   play ID | rename ID NAME | delete ID [--yes]   open one, give it a name (the file keeps its name), or remove the file
 // Exit: 0 done, 2 an unknown --audio value, 4 precondition (wf-recorder, slurp or pactl missing), 6 could not start or stop.
 /**
  * Screen recording with wf-recorder: `bxrig record start|stop|toggle|status`, with sound and a webcam bubble. Remembers when the current
@@ -33,11 +36,25 @@ class Record {
 	}
 
 	/**
-	 * Whether wf-recorder is running.
+	 * Whether a recording is running: wf-recorder, or a voice memo or camera recording.
 	 *
 	 * @return True while a recording runs.
 	 */
-	function recording() { return variables.proc.exec( [ "pgrep", "-x", "wf-recorder" ], 10 ).exitCode == 0; }
+	function recording() {
+		return variables.proc.exec( [ "pgrep", "-x", "wf-recorder" ], 10 ).exitCode == 0 || memoRunning();
+	}
+
+	/**
+	 * Whether a voice memo or camera recording started by bxrig is running.
+	 *
+	 * @return True when the state file names an audio or camera file that a process still has open.
+	 */
+	function memoRunning() {
+		if ( !fileExists( stateFile() ) ) return false;
+		var st = variables.store.load( stateFile(), {} );
+		if ( !isStruct( st ) || !structKeyExists( st, "mode" ) || st.mode == "screen" || !structKeyExists( st, "file" ) ) return false;
+		return variables.proc.exec( [ "pgrep", "-f", "--", st.file ], 10 ).exitCode == 0;
+	}
 
 	/**
 	 * The folder recordings are saved in.
@@ -178,7 +195,8 @@ class Record {
 		}
 		if ( len( arguments.webcam ) ) startWebcam( arguments.webcam, arguments.webcamSize );
 		variables.proc.detach( argv );
-		remember( { file: file, region: arguments.region, audio: arguments.audio, webcam: arguments.webcam } );
+		remember( { file: file, mode: "screen", region: arguments.region, audio: arguments.audio, webcam: arguments.webcam } );
+		indexSet( file, { kind: "screen" } );
 		return variables.cli.say( cmd, "ok", variables.text.merge( data, { started: true } ), arguments.asJson, [ "Recording to " & file & ( len( arguments.audio ) ? " with " & arguments.audio & " audio" : "" ) & ( len( arguments.webcam ) ? ", the webcam " & arguments.webcam : "" ) & ". Stop: bxrig record stop" ] );
 	}
 
@@ -194,12 +212,202 @@ class Record {
 		if ( !recording() ) return variables.cli.say( cmd, "ok", { recording: false }, arguments.asJson, [ "Nothing is recording." ] );
 		var saved = variables.store.load( stateFile(), {} );
 		var savedFile = isStruct( saved ) && structKeyExists( saved, "file" ) ? toString( saved.file ) : "";
-		var r = variables.proc.exec( [ "pkill", "-INT", "-x", "wf-recorder" ], 10 );
+		var memo = isStruct( saved ) && structKeyExists( saved, "mode" ) && saved.mode != "screen" && len( savedFile );
+		var r = memo ? variables.proc.exec( [ "pkill", "-INT", "-f", "--", savedFile ], 10 ) : variables.proc.exec( [ "pkill", "-INT", "-x", "wf-recorder" ], 10 );
 		stopWebcam();
 		forget();
 		if ( r.exitCode != 0 ) return variables.cli.say( cmd, "failed", { error: "could not stop the recording" }, arguments.asJson, [ "error: could not stop the recording" ] );
 		showSaved( savedFile );
 		return variables.cli.say( cmd, "ok", { recording: false, stopped: true, file: savedFile }, arguments.asJson, [ "The recording was stopped and saved in " & ( len( savedFile ) ? savedFile : folder() ) & "." ] );
+	}
+
+	/**
+	 * Where the kind and chosen name of each recording are kept.
+	 *
+	 * @return The path of record-index.json in the XDG state folder.
+	 */
+	function indexFile() { return variables.environ.state( "record-index.json" ); }
+
+	/**
+	 * The recording id of a file: its name without the folder and the extension.
+	 *
+	 * @file A recording's path or file name.
+	 *
+	 * @return For example "bxrig-20261205-235500".
+	 */
+	function idOf( file ) { return reReplace( listLast( arguments.file, "/" ), "\.[A-Za-z0-9]+$", "" ); }
+
+	/**
+	 * Remembers the kind and name of one recording.
+	 *
+	 * @file The recording's path.
+	 * @info A struct with { kind } and optionally { name }; merged into what is already known.
+	 *
+	 * @return Nothing; an index that cannot be written only loses the custom name.
+	 */
+	function indexSet( file, info ) {
+		try {
+			var idx = variables.store.load( indexFile(), {} );
+			if ( !isStruct( idx ) ) idx = {};
+			var id = idOf( arguments.file );
+			var cur = structKeyExists( idx, id ) && isStruct( idx[ id ] ) ? idx[ id ] : {};
+			idx[ id ] = variables.text.merge( cur, arguments.info );
+			directoryCreate( getDirectoryFromPath( indexFile() ), true, true );
+			variables.store.write( "record-index", indexFile(), idx );
+		} catch ( any err ) {}
+	}
+
+	/**
+	 * Starts a voice memo or a camera recording.
+	 *
+	 * Audio uses pw-record to a .wav; camera uses ffmpeg on /dev/video0 to an .mp4, with the default microphone when audio is "mic".
+	 *
+	 * @mode "audio" or "camera".
+	 * @dryRun True to print the command without starting.
+	 * @asJson True for JSON output.
+	 * @audio For camera: "mic" to record the microphone too; empty for none. Audio memos always use the microphone.
+	 *
+	 * @return The exit code: 0 started or dry run, 2 bad option, 4 a tool or the camera is missing, 6 on failure.
+	 */
+	function startMemo( mode, dryRun, asJson, audio = "" ) {
+		var cmd = "record start";
+		var audioMemo = arguments.mode == "audio";
+		var tool = audioMemo ? "pw-record" : "ffmpeg";
+		if ( len( arguments.audio ) && arguments.audio != "mic" ) return variables.cli.say( cmd, "usage", { error: "unknown audio " & arguments.audio }, arguments.asJson, [ "error: --audio is mic for a " & arguments.mode & " recording, not " & arguments.audio ] );
+		if ( !variables.proc.has( tool ) ) return variables.cli.say( cmd, "precondition", { error: tool & " is not installed" }, arguments.asJson, [ "error: " & tool & " is not installed. Install: bxrig install " & ( audioMemo ? "pipewire" : "ffmpeg" ) ] );
+		if ( !audioMemo && !fileExists( "/dev/video0" ) ) return variables.cli.say( cmd, "precondition", { error: "no webcam" }, arguments.asJson, [ "error: no webcam found at /dev/video0" ] );
+		if ( !audioMemo && arguments.audio == "mic" && !variables.proc.has( "pactl" ) ) return variables.cli.say( cmd, "precondition", { error: "pactl is not installed" }, arguments.asJson, [ "error: pactl is not installed (it comes with PipeWire's pulse support: bxrig install pipewire-pulse)" ] );
+		if ( recording() ) return variables.cli.say( cmd, "ok", { recording: true, started: false }, arguments.asJson, [ "A recording is already running. Stop it: bxrig record stop" ] );
+		var stamp = trim( variables.proc.exec( [ "date", "+%Y%m%d-%H%M%S" ], 10 ).output );
+		var file = folder() & "/bxrig-" & stamp & ( audioMemo ? ".wav" : ".mp4" );
+		var mic = audioMemo || arguments.audio == "mic" ? audioSource( "mic" ) : "";
+		var script = audioMemo
+		? 'mkdir -p "$1" && exec pw-record' & ( len( mic ) ? ' --target "$3"' : "" ) & ' "$2"'
+		: 'mkdir -p "$1" && exec ffmpeg -loglevel error -y -f v4l2 -i /dev/video0' & ( len( mic ) ? ' -f pulse -i "$3"' : "" ) & ' -c:v libx264 -preset ultrafast -pix_fmt yuv420p "$2"';
+		var argv = [ "sh", "-c", script, "_", folder(), file ];
+		if ( len( mic ) ) argv.append( mic );
+		var data = { file: file, mode: arguments.mode, audio: len( mic ) ? "mic" : "", command: argv };
+		if ( arguments.dryRun ) return variables.cli.say( cmd, "ok", data, arguments.asJson, [ "Dry run: " & argv.toList( " " ) ] );
+		variables.proc.detach( argv );
+		remember( { file: file, mode: arguments.mode, region: false, audio: data.audio, webcam: "" } );
+		indexSet( file, { kind: arguments.mode } );
+		return variables.cli.say( cmd, "ok", variables.text.merge( data, { started: true } ), arguments.asJson, [ "Recording a " & ( audioMemo ? "voice memo" : "camera video" ) & " to " & file & ". Stop: bxrig record stop" ] );
+	}
+
+	/**
+	 * Every bxrig recording in the folder.
+	 *
+	 * @return Array of { id, name, kind, seconds, size, at, file }, newest first. kind is audio, screen or camera; seconds is 0 when ffprobe is not installed.
+	 */
+	function items() {
+		var out = [];
+		var dir = folder();
+		if ( !directoryExists( dir ) ) return out;
+		var idx = variables.store.load( indexFile(), {} );
+		if ( !isStruct( idx ) ) idx = {};
+		var files = directoryList( dir, false, "name" ).filter( function( f ) { return reFind( "^bxrig-[0-9]{8}-[0-9]{6}\.(mp4|mkv|webm|wav|flac|m4a)$", f ) > 0; } );
+		files.sort( "textnocase", "desc" );
+		var probe = variables.proc.has( "ffprobe" );
+		for ( var f in files ) {
+			var id = idOf( f );
+			var info = structKeyExists( idx, id ) && isStruct( idx[ id ] ) ? idx[ id ] : {};
+			var ext = listLast( f, "." );
+			var kind = structKeyExists( info, "kind" ) ? info.kind : ( arrayFind( [ "wav", "flac", "m4a" ], ext ) ? "audio" : "screen" );
+			var secs = 0;
+			if ( probe ) {
+				var pr = variables.proc.exec( [ "ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", dir & "/" & f ], 15 );
+				if ( pr.exitCode == 0 && isNumeric( trim( pr.output ) ) ) secs = int( val( trim( pr.output ) ) );
+			}
+			var d = reFind( "([0-9]{4})([0-9]{2})([0-9]{2})-([0-9]{2})([0-9]{2})([0-9]{2})", f, 1, true );
+			var at = d.match.len() == 7 ? d.match[ 2 ] & "-" & d.match[ 3 ] & "-" & d.match[ 4 ] & "T" & d.match[ 5 ] & ":" & d.match[ 6 ] & ":" & d.match[ 7 ] : "";
+			var size = 0;
+			try { size = getFileInfo( dir & "/" & f ).size; } catch ( any e ) {}
+			out.append( { id: id, name: structKeyExists( info, "name" ) && len( info.name ) ? info.name : id, kind: kind, seconds: secs, size: size, at: at, file: dir & "/" & f } );
+		}
+		return out;
+	}
+
+	/**
+	 * `record list`: the recordings in the folder.
+	 *
+	 * @asJson True for JSON output.
+	 *
+	 * @return The exit code, 0. The data is { items }.
+	 */
+	function list( asJson ) {
+		var all = items();
+		var lines = all.map( function( i ) { return i.id & "  " & i.kind & "  " & i.name; } );
+		if ( !all.len() ) lines.append( "No recordings yet." );
+		return variables.cli.say( "record list", "ok", { items: all }, arguments.asJson, lines );
+	}
+
+	/**
+	 * Finds one recording by id.
+	 *
+	 * @id The id from list.
+	 *
+	 * @return The item struct, or an empty struct when there is none.
+	 */
+	function byId( id ) {
+		var hit = items().filter( function( i ) { return i.id == id; } );
+		return hit.len() ? hit[ 1 ] : {};
+	}
+
+	/**
+	 * `record play ID`: opens a recording in the default player.
+	 *
+	 * @id The id from list.
+	 * @asJson True for JSON output.
+	 *
+	 * @return The exit code: 0 opened, 4 no such recording or no player.
+	 */
+	function play( id, asJson ) {
+		var cmd = "record play";
+		var it = byId( arguments.id );
+		if ( structIsEmpty( it ) ) return variables.cli.say( cmd, "precondition", { error: "no recording " & arguments.id }, arguments.asJson, [ "error: no recording " & arguments.id ] );
+		var player = variables.proc.has( "xdg-open" ) ? "xdg-open" : ( variables.proc.has( "mpv" ) ? "mpv" : "" );
+		if ( !len( player ) ) return variables.cli.say( cmd, "precondition", { error: "no player" }, arguments.asJson, [ "error: neither xdg-open nor mpv is installed" ] );
+		variables.proc.detach( [ player, it.file ] );
+		return variables.cli.say( cmd, "ok", { id: it.id, file: it.file }, arguments.asJson, [ "Opened " & it.file ] );
+	}
+
+	/**
+	 * `record rename ID NAME`: gives a recording a name. The file keeps its own name.
+	 *
+	 * @id The id from list.
+	 * @name The new name; empty clears it.
+	 * @asJson True for JSON output.
+	 *
+	 * @return The exit code: 0 done, 4 no such recording.
+	 */
+	function rename( id, name, asJson ) {
+		var cmd = "record rename";
+		var it = byId( arguments.id );
+		if ( structIsEmpty( it ) ) return variables.cli.say( cmd, "precondition", { error: "no recording " & arguments.id }, arguments.asJson, [ "error: no recording " & arguments.id ] );
+		indexSet( it.file, { name: trim( arguments.name ) } );
+		return variables.cli.say( cmd, "ok", { id: it.id, name: trim( arguments.name ) }, arguments.asJson, [ "Renamed." ] );
+	}
+
+	/**
+	 * `record delete ID [--yes]`: removes a recording's file.
+	 *
+	 * @id The id from list.
+	 * @yes True to delete, false to show the plan.
+	 * @asJson True for JSON output.
+	 *
+	 * @return The exit code: 0 deleted, 2 plan, 4 no such recording or it is still recording.
+	 */
+	function delete( id, yes, asJson ) {
+		var cmd = "record delete";
+		var it = byId( arguments.id );
+		if ( structIsEmpty( it ) ) return variables.cli.say( cmd, "precondition", { error: "no recording " & arguments.id }, arguments.asJson, [ "error: no recording " & arguments.id ] );
+		var st = variables.store.load( stateFile(), {} );
+		if ( isStruct( st ) && ( st.file ?: "" ) == it.file && recording() ) return variables.cli.say( cmd, "precondition", { error: "still recording" }, arguments.asJson, [ "error: that recording is still running. Stop it first: bxrig record stop" ] );
+		if ( !arguments.yes ) return variables.cli.scoped( cmd ).plan( "delete " & it.file & ".", { id: it.id, file: it.file }, arguments.asJson );
+		fileDelete( it.file );
+		var idx = variables.store.load( indexFile(), {} );
+		if ( isStruct( idx ) && structKeyExists( idx, it.id ) ) { structDelete( idx, it.id ); variables.store.write( "record-index", indexFile(), idx ); }
+		return variables.cli.say( cmd, "ok", { id: it.id, deleted: true }, arguments.asJson, [ "Deleted." ] );
 	}
 
 	/**

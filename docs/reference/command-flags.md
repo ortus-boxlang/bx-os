@@ -286,7 +286,7 @@ Type `value` is written `--flag=VALUE`, `bool` is written bare, and `any` was fo
 | `qr` | `--out` | value | `wifi.png` | Write the QR code to this PNG file instead of the terminal |
 | `share` | `--to` | value |  | Name of the device to send to, skips the device picker |
 | `record` | `--region` | bool |  | Record an area you drag with the mouse, not the whole screen |
-| `record` | `--audio` | value | `desktop` | Add sound: desktop (what plays) or mic (default microphone) |
+| `record` | `--audio` | value | `mic` | Add sound: desktop (what plays) or mic (default microphone) |
 | `record` | `--webcam` | any | `top-left` | Show the webcam in a corner (default bottom-right, or name one) |
 | `record` | `--webcam-size` | value | `small` | Size of the webcam picture: small, medium (default) or large |
 | `media` | `--player` | value |  | Talk to this player (see players), not the active one |

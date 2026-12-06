@@ -1958,10 +1958,14 @@ bxrig share receive
 
 ### `bxrig record` {#bxrig-record}
 
-Screen recording: start, stop, toggle, with desktop or microphone audio if you like.
+Recording: screen, voice memos and camera videos (start, stop, list, play, rename, delete).
 
 ```text
 bxrig record [toggle|start|stop|status] [--region] [--audio=desktop|mic] [--webcam[=bottom-right|bottom-left|top-right|top-left]] [--webcam-size=small|medium|large] [--dry-run] [--json]
+bxrig record start audio|screen|camera [--audio=mic] [--dry-run] [--json]
+bxrig record list [--json]
+bxrig record play ID | rename ID NAME [--json]
+bxrig record delete ID [--yes] [--json]
 ```
 
 ```bash
@@ -1972,7 +1976,7 @@ bxrig record toggle --webcam
 bxrig record start --webcam=top-left --webcam-size=small --audio=mic
 ```
 
-> --audio=desktop adds what the speakers play, --audio=mic the default microphone (both through pactl). Desktop and microphone together are not offered: wf-recorder takes one audio source. Exit 2 for another audio value. --webcam puts your webcam in a corner while it records (bottom-right unless you name another), so it is in the video; it ends with the recording. Hyprland pins it (the BxRig module's rules).
+> --audio=desktop adds what the speakers play, --audio=mic the default microphone (both through pactl). Desktop and microphone together are not offered: wf-recorder takes one audio source. Exit 2 for another audio value. --webcam puts your webcam in a corner while it records (bottom-right unless you name another), so it is in the video; it ends with the recording. Hyprland pins it (the BxRig module's rules). start audio records a voice memo (pw-record, a .wav); start camera records the webcam with ffmpeg (an .mp4, add --audio=mic for sound); both need nothing else running. list gives every bxrig recording as { id, name, kind (audio, screen, camera), seconds, size, at, file }, newest first; rename only sets a display name, the file keeps its name; delete needs --yes.
 
 ### `bxrig media` {#bxrig-media}
 

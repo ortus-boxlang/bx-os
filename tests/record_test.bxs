@@ -42,4 +42,33 @@ testkit.check( "stop exits 0, removes the state file, and shows the saved video 
 store.write( "record-state", rc.stateFile(), { since: 1000, file: "x.mp4" } );
 answers = { "pgrep -x wf-recorder": { code: 1, out: "" } };
 testkit.check( "status when nothing records drops a stale state file", rc.status( false ) == 0 && !fileExists( rc.stateFile() ) );
+// ---- voice memos, camera videos and the list ----
+calls = [];
+answers = { "pgrep -x wf-recorder": { code: 1, out: "" }, "date +%Y%m%d": { code: 0, out: "20261205-235500" & chr( 10 ) }, "date +%s": { code: 0, out: "2000" & chr( 10 ) }, "pactl get-default-source": { code: 0, out: "mic0" & chr( 10 ) } };
+testkit.check( "a memo dry run exits 0 and writes no state", rc.startMemo( "audio", true, false ) == 0 && !fileExists( rc.stateFile() ) );
+testkit.check( "camera takes --audio=mic only", rc.startMemo( "camera", true, false, "desktop" ) == 2 );
+if ( fileExists( rc.stateFile() ) ) fileDelete( rc.stateFile() );
+testkit.check( "a voice memo starts and is remembered with its mode", rc.startMemo( "audio", false, false ) == 0 && store.load( rc.stateFile(), {} ).mode == "audio" );
+answers[ "pgrep -f" ] = { code: 0, out: "77" };
+testkit.check( "a running memo counts as recording", rc.recording() );
+answers[ "pkill -INT" ] = { code: 0, out: "" };
+calls = [];
+testkit.check( "stop ends a memo by its file, not wf-recorder", rc.stop( false ) == 0 && said( "pkill -INT -f -- " ) && !said( "pkill -INT -x wf-recorder" ) );
+answers = { "pgrep -x wf-recorder": { code: 1, out: "" } };
+
+vids = home & "/Videos";
+directoryCreate( vids, true, true );
+fileWrite( vids & "/bxrig-20261205-235500.wav", "a" );
+fileWrite( vids & "/bxrig-20261204-100000.mp4", "bb" );
+fileWrite( vids & "/other.mp4", "c" );
+all = rc.items();
+testkit.check( "list shows bxrig files only, newest first", all.len() == 2 && all[ 1 ].id == "bxrig-20261205-235500" && all[ 2 ].id == "bxrig-20261204-100000" );
+testkit.check( "kinds come from the index, else the extension", all[ 1 ].kind == "audio" && all[ 2 ].kind == "screen" && all[ 1 ].at == "2026-12-05T23:55:00" );
+testkit.check( "rename sets a display name and keeps the file", rc.rename( "bxrig-20261204-100000", "Standup", false ) == 0 && rc.items()[ 2 ].name == "Standup" && fileExists( vids & "/bxrig-20261204-100000.mp4" ) );
+testkit.check( "rename of an unknown id exits 4", rc.rename( "nope", "x", false ) == 4 );
+testkit.check( "delete without --yes only plans", rc.delete( "bxrig-20261204-100000", false, false ) == 2 && fileExists( vids & "/bxrig-20261204-100000.mp4" ) );
+testkit.check( "delete --yes removes the file and its name", rc.delete( "bxrig-20261204-100000", true, false ) == 0 && !fileExists( vids & "/bxrig-20261204-100000.mp4" ) && rc.items().len() == 1 );
+calls = [];
+testkit.check( "play opens the file in the default player", rc.play( "bxrig-20261205-235500", false ) == 0 );
+testkit.check( "play of an unknown id exits 4", rc.play( "nope", false ) == 4 );
 testkit.done();
