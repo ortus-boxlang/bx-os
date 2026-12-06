@@ -158,8 +158,6 @@ local function agenda(events)
 	return ui.column({ gap = 6, flexGrow = 1 }, rows)
 end
 
-local function openCalendar() noctalia.runAsync({ "noctalia", "msg", "panel-toggle", "control-center", "calendar" }) end
-
 local function overview()
 	local events = todayEvents()
 	local hide = store.get("dt_noagenda") == "1"
@@ -169,7 +167,7 @@ local function overview()
 	else
 		mid = ui.row({ gap = 16 }, { monthGrid(false), agenda(events) })
 	end
-	local pills = { kit.pill("cal", "calendar", "Open calendar", openCalendar) }
+	local pills = {}
 	if #events > 0 then
 		table.insert(pills, 1, kit.pill("na", "calendar-off", hide and "Show agenda" or "Hide agenda", function() store.set("dt_noagenda", hide and "0" or "1") end))
 	end

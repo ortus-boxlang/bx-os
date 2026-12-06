@@ -1435,6 +1435,10 @@ local function powerFooter()
 		if rest ~= "" then
 			detail = detail .. "  " .. rest .. (str(b.state) == "charging" and " to full" or " left")
 		end
+		local up = str(S.power.uptime ~= nil and S.power.uptime.text or "")
+		if up ~= "" then
+			detail = detail .. "  up " .. up
+		end
 		left = ui.row({ gap = 8, align = "center", flexGrow = 1 }, {
 			ui.glyph({ name = batteryGlyph(b), size = 20, color = (tonumber(b.percent) or 100) < 15 and str(b.state) ~= "charging" and "error" or "primary" }),
 			ui.column({ gap = 0, flexGrow = 1 }, {
@@ -1445,7 +1449,10 @@ local function powerFooter()
 	else
 		left = ui.row({ gap = 8, align = "center", flexGrow = 1 }, {
 			ui.glyph({ name = "plug", size = 20, color = "primary" }),
-			ui.label({ text = S.power ~= nil and "Plugged in" or "Power", fontSize = 13, fontWeight = "bold" }),
+			ui.column({ gap = 0, flexGrow = 1 }, {
+				ui.label({ text = S.power ~= nil and "Plugged in" or "Power", fontSize = 13, fontWeight = "bold" }),
+				ui.label({ text = S.power ~= nil and S.power.uptime ~= nil and S.power.uptime.text ~= "" and ("up " .. S.power.uptime.text) or "", fontSize = 10, color = "on_surface_variant", maxLines = 1 }),
+			}),
 		})
 	end
 	return ui.row({ gap = 10, align = "center" }, {

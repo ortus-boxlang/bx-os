@@ -160,4 +160,6 @@ run "$binary" power status --json | jq -e '.data.charge_once == true' >/dev/null
 echo 0 > "$tmp/sys/AC/online"; run "$binary" power automation run >/dev/null
 [[ "$(cat "$tmp/sys/BAT0/charge_control_end_threshold")" == 80 ]] || fail 'unplugging goes back to the limit'
 run "$binary" power charge-once status --json | jq -e '.data.active == false' >/dev/null || fail 'charge-once is off after the restore'
+echo "270000.5 1" > "$tmp/uptime"
+BXRIG_PROC_UPTIME="$tmp/uptime" run "$binary" power status --json | jq -e '.data.uptime.seconds == 270000 and .data.uptime.text == "3 d 3 h"' >/dev/null || fail 'status shows the uptime'
 echo "power-test: ok"

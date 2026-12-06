@@ -481,6 +481,22 @@ class Power {
 
 	// ---- commands ----
 	/**
+	 * How long the computer has been on.
+	 *
+	 * @return A struct { seconds, text }: seconds from /proc/uptime (0 when it cannot be read) and text such as "3 d 4 h", "5 h 20 min" or "12 min" ("" when unknown).
+	 */
+	function uptime() {
+		var s = 0;
+		var f = variables.environ.named( "procUptime", "/proc/uptime" );
+		if ( fileExists( f ) ) s = int( val( listFirst( trim( fileRead( f ) ), " " ) ) );
+		if ( s <= 0 ) return { seconds: 0, text: "" };
+		var d = int( s / 86400 );
+		var h = int( ( s mod 86400 ) / 3600 );
+		var m = int( ( s mod 3600 ) / 60 );
+		return { seconds: s, text: d > 0 ? d & " d " & h & " h" : ( h > 0 ? h & " h " & m & " min" : m & " min" ) };
+	}
+
+	/**
 	 * Minutes as people say them.
 	 *
 	 * @param m Minutes; negative when unknown.
@@ -504,7 +520,7 @@ class Power {
 		var ac = acSources();
 		var limitOn = chargeFiles().len() > 0;
 		var data = { battery: bats, ac: ac, on_ac: onAc(), profile: currentProfile(), lid: lidAction(), lid_battery: lidBattery(), lid_ac: lidAc(), charge_limit_supported: limitOn, charge_once: variables.store.read( variables.environ.state( "power-once.json" ), { active: false } ).active == true,
-			power_profiles_daemon: active( "power-profiles-daemon.service" ), upower: active( "upower.service" ) };
+			power_profiles_daemon: active( "power-profiles-daemon.service" ), upower: active( "upower.service" ), uptime: uptime() };
 		var lines = [];
 		if ( bats.len() ) for ( var b in bats ) {
 			var l = "battery " & b.name & ": " & b.percent & "% " & lCase( b.status );
@@ -521,6 +537,7 @@ class Power {
 		if ( bats.len() ) lines.append( "power: " & ( data.on_ac ? "AC connected" : "on battery" ) );
 		lines.append( "profile: " & ( len( data.profile ) ? data.profile : "unknown (power-profiles-daemon not available)" ) );
 		lines.append( "lid: " & data.lid & ( data.lid == "mixed" ? " (on battery " & data.lid_battery & ", on AC " & data.lid_ac & ")" : "" ) );
+		if ( len( data.uptime.text ) ) lines.append( "uptime: " & data.uptime.text );
 		lines.append( "services: power-profiles-daemon " & ( data.power_profiles_daemon ? "on" : "off" ) & ", upower " & ( data.upower ? "on" : "off" ) );
 		return variables.out.say( "ok", data, arguments.asJson, lines );
 	}

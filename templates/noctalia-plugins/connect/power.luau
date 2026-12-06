@@ -197,7 +197,7 @@ local function details()
 		table.insert(kids, kit.header({ glyph = "heart-rate-monitor", title = "Battery", caption = "Health is not reported", tone = "muted" }))
 	end
 	table.insert(kids, kit.section("Now"))
-	table.insert(kids, ui.column({ gap = 8 }, { kit.kv("Energy", num(b.energy_wh, " Wh")), kit.kv("Voltage", num(b.voltage_v, " V")), kit.kv("Draw", num(b.watts, " W")), kit.kv("Temperature", num(b.temp_c, " C")) }))
+	table.insert(kids, ui.column({ gap = 8 }, { kit.kv("Uptime", store.str((store.power().uptime or {}).text, "-")), kit.kv("Energy", num(b.energy_wh, " Wh")), kit.kv("Voltage", num(b.voltage_v, " V")), kit.kv("Draw", num(b.watts, " W")), kit.kv("Temperature", num(b.temp_c, " C")) }))
 	table.insert(kids, kit.section("Hardware"))
 	table.insert(kids, ui.column({ gap = 8 }, { kit.kv("Technology", store.str(b.technology, "-")), kit.kv("Vendor", store.str(b.manufacturer, "-")), kit.kv("Model", store.str(b.model, "-")), kit.kv("Charge limit", (tonumber(b.charge_limit) or -1) > 0 and (b.charge_limit .. "%") or "-"), kit.kv("Start threshold", (tonumber(b.charge_start) or -1) > 0 and (b.charge_start .. "%") or "-") }))
 	return kids
