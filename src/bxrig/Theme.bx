@@ -102,10 +102,11 @@ class Theme {
 		var all = discover();
 		if ( !structKeyExists( all, arguments.name ) ) return { found: false };
 		var t = all[ arguments.name ];
-		var out = { found: true, name: t.name, origin: t.origin, colorsText: "", neovimText: "", wallpaper: "", font: "" };
+		var out = { found: true, name: t.name, origin: t.origin, colorsText: "", neovimText: "", lookText: "", wallpaper: "", font: "" };
 		if ( len( t.dir ) ) {
 			out.colorsText = fileRead( t.dir & "/colors.toml" );
 			if ( fileExists( t.dir & "/neovim.lua" ) ) out.neovimText = fileRead( t.dir & "/neovim.lua" );
+			if ( fileExists( t.dir & "/look.toml" ) ) out.lookText = fileRead( t.dir & "/look.toml" );
 			if ( directoryExists( t.dir & "/backgrounds" ) ) {
 				var pics = directoryList( t.dir & "/backgrounds", false, "name" );
 				arraySort( pics, "textnocase" );
@@ -114,6 +115,7 @@ class Theme {
 		} else {
 			out.colorsText = variables.td.colors( t.name );
 			out.neovimText = variables.td.neovim( t.name );
+			out.lookText = variables.td.look( t.name );
 			out.wallpaper = bundledWallpaper( t.name );
 		}
 		out.font = variables.tc.fontId( out.colorsText );
@@ -370,7 +372,38 @@ class Theme {
 		try { return new bxrig.Runner( variables.cli ).load().provider == "vicinae"; } catch ( any e ) { return false; }
 	}
 
-	function set( name, mode = "", keepWallpaper = false, dry = false, asJson = false ) {
+	/**
+	 * Shows the bar, dock and island look a theme comes with.
+	 *
+	 * @param name The theme name.
+	 * @param asJson True for the JSON envelope.
+	 *
+	 * @return The exit code: 0 done, 4 unknown theme.
+	 */
+	function look( name, asJson = false ) {
+		var t = find( arguments.name );
+		if ( !t.found ) return variables.out.say( "precondition", { error: "unknown theme " & arguments.name }, arguments.asJson, [ "error: unknown theme " & arguments.name & " (bxrig theme list)" ] );
+		var tl = new bxrig.ThemeLook();
+		var lk = tl.parse( t.lookText );
+		var lines = [];
+		for ( var sec in [ "bar", "dock", "island" ] ) for ( var k in structKeyArray( lk[ sec ] ) ) lines.append( sec & "  " & k & " = " & lk[ sec ][ k ] );
+		if ( !lines.len() ) lines.append( "this theme has no look.toml, so it leaves the bar, dock and island as they are" );
+		return variables.out.say( "ok", { theme: t.name, look: lk }, arguments.asJson, lines );
+	}
+
+	/**
+	 * Applies a theme: its colors, terminals, wallpaper, font and (unless asked not to) its bar, dock and island look.
+	 *
+	 * @param name The theme name (bxrig theme list).
+	 * @param mode theme, dark, light or auto; empty keeps the saved mode.
+	 * @param keepWallpaper True to leave the wallpaper as it is.
+	 * @param dry True to show the plan and change nothing.
+	 * @param asJson True for the JSON envelope.
+	 * @param keepLook True to leave the bar, dock and island settings as they are.
+	 *
+	 * @return The exit code: 0 done, 2 bad usage, 4 unknown or invalid theme, 6 a file could not be written.
+	 */
+	function set( name, mode = "", keepWallpaper = false, dry = false, asJson = false, keepLook = false ) {
 		var t = find( arguments.name );
 		if ( !t.found ) return variables.out.say( "precondition", { error: "unknown theme " & arguments.name }, arguments.asJson, [ "error: unknown theme " & arguments.name & " (bxrig theme list)" ] );
 		var p = variables.tc.parse( t.colorsText );
@@ -382,11 +415,13 @@ class Theme {
 		var wall = arguments.keepWallpaper ? "" : wallpaperFor( t );
 		var entries = files( p.colors, t.neovimText );
 		var data = { theme: t.name, origin: t.origin, light: variables.tc.isLight( p.colors ), mode: stateMode, applied_mode: m, wallpaper: wall, files: entries.map( function( e ) { return e.target; } ) };
+		var lookSteps = arguments.keepLook ? [] : new bxrig.ThemeLook().steps( new bxrig.ThemeLook().parse( t.lookText ) );
 		var fnt = fontPlan( t );
 		if ( !structIsEmpty( fnt ) ) data.font = { id: fnt.id, family: fnt.family, package: fnt.pkg, installed: fnt.installed };
 		if ( arguments.dry ) {
 			var plan = [ "Files: " & entries.map( function( e ) { return e.target; } ).toList( ", " ) ];
 			if ( !structIsEmpty( fnt ) ) plan.append( fnt.installed ? "Font: " & fnt.family & " (installed) becomes the shell and terminal font" : "Font: " & fnt.family & " is not installed, so the font stays as it is until you run: bxrig appearance font install " & fnt.id & " --yes (then bxrig theme set " & t.name & ")" );
+			if ( lookSteps.len() ) { data.look = lookSteps.map( function( x ) { return x.title; } ); plan.append( "Look: " & data.look.toList( ", " ) ); }
 			return variables.out.plan( "theme " & t.name & " (" & ( data.light ? "light" : "dark" ) & ", mode " & m & ")", data, arguments.asJson, true, plan );
 		}
 		data.written = []; data.unchanged = []; data.failed = [];
@@ -406,6 +441,15 @@ class Theme {
 		} else if ( !structIsEmpty( fnt ) ) {
 			n.notes.append( "font: " & fnt.family & " is not installed; run: bxrig appearance font install " & fnt.id & " --yes, then bxrig theme set " & t.name );
 		}
+		// the bar, dock and island look goes through the appearance commands (like the font), so saved state and checks are the same as by hand; a refusal is a note
+		if ( lookSteps.len() ) {
+			data.look = { applied: [], notes: [] };
+			for ( var ls in lookSteps ) {
+				var lr = variables.proc.self( ls.argv, 60 );
+				if ( lr.exitCode == 0 ) data.look.applied.append( ls.title ); else data.look.notes.append( ls.title & ": " & variables.proc.why( lr ) & "; to do it later: bxrig " & ls.argv.toList( " " ) & ( ls.argv[ 3 ] == "layout" ? " --yes" : "" ) );
+			}
+			for ( var ln in data.look.notes ) n.notes.append( "look: " & ln );
+		}
 		// the login screen follows the theme when it is installed (through the command, like the font); a failure is a note, never an error
 		if ( directoryExists( variables.environ.named( "loginThemeDir", "/usr/share/sddm/themes/bxrig" ) ) ) {
 			var lg = variables.proc.self( [ "login", "sync" ], 90 );
@@ -415,6 +459,7 @@ class Theme {
 		data.noctalia = n.noctalia; data.hyprland = n.hyprland; data.notes = n.notes;
 		var lines = [ "Theme: " & t.name & " (" & t.origin & ", " & ( data.light ? "light" : "dark" ) & ", mode " & m & ")", "Files: " & data.written.len() & " written, " & data.unchanged.len() & " unchanged" ];
 		lines.append( "Noctalia: " & n.noctalia & "  Hyprland: " & n.hyprland & "  GTK: " & n.gtk );
+		if ( structKeyExists( data, "look" ) ) lines.append( "Look: " & data.look.applied.len() & " bar, dock and island settings applied" );
 		for ( var note in n.notes ) lines.append( "note: " & note );
 		data.hints = hints();
 		for ( var h in data.hints ) lines.append( "hint: " & h );

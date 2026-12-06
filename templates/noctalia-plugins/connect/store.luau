@@ -277,7 +277,7 @@ function M.themes()
 end
 
 function M.refreshThemes(done)
-	M.fetch("d_themes", { "theme", "list", "--json" })
+	M.fetch("d_themes", { "cache", "get", "themes", "--json" })
 	M.fetch("d_theme", { "theme", "status", "--json" }, done)
 end
 

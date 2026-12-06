@@ -33,9 +33,9 @@ run default --theme=nord --id=bxrig/moved-scene.webp >/dev/null
 jq -e '.defaults.nord == "bxrig/moved-scene.webp"' "$manifest" >/dev/null || fail 'default was not assigned'
 run validate >/dev/null
 
-run remove --id=bxrig/moved-scene.webp --replace=bxrig/bxrig-aurora.webp >/dev/null
+run remove --id=bxrig/moved-scene.webp --replace=masters-of-the-sky/05-phantom-x.webp >/dev/null
 [[ ! -e "$fixture/assets/wallpapers/bxrig/moved-scene.webp" ]] || fail 'default image was not removed'
-jq -e '.defaults.nord == "bxrig/bxrig-aurora.webp"' "$manifest" >/dev/null || fail 'default replacement was not retained'
+jq -e '.defaults.nord == "masters-of-the-sky/05-phantom-x.webp"' "$manifest" >/dev/null || fail 'default replacement was not retained'
 run validate >/dev/null
 
 run remove --id=bxrig-themes/nord.webp >/dev/null

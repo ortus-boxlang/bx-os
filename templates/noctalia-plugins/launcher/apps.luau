@@ -242,9 +242,10 @@ function render()
 end
 
 local function fetch(force)
-	local argv = { "apps", "list", "--json" }
+	-- through the cache: a fresh answer at once, rebuilt when an app was installed or removed
+	local argv = { "cache", "get", "apps", "--json" }
 	if force then
-		table.insert(argv, "--force")
+		table.insert(argv, "--refresh")
 	end
 	loading = true
 	bxrig.json(argv, function(result, err)

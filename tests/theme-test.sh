@@ -176,4 +176,15 @@ rm -f "$tmp/bin/fc-list"
 # banner: five rows, plain in a pipe, the three theme colours in json
 [[ "$(run "$binary" banner | wc -l)" == 5 ]] && ! run "$binary" banner | grep -q $'\033' || fail 'banner is five plain lines in a pipe'
 run "$binary" banner --json | jq -e '.data.height == 5 and (.data.colors == ["#ff2ec4","#ff2ec4","#19e6ff"])' >/dev/null || fail "banner colours follow the current theme: $(run "$binary" banner --json)"
+# the look: every bundled theme carries a look.toml; `theme set` applies it through the appearance commands, --keep-look leaves your settings alone
+run "$binary" theme look nord --json | jq -e '.data.look.bar.style == "clear" and .data.look.dock.mode == "smart" and (.data.look.island | has("at-rest"))' >/dev/null || fail 'theme look'
+[[ "$(code "$binary" theme look nope)" == 4 ]] || fail 'look of an unknown theme exits 4'
+for n in $(run "$binary" theme list --json | jq -r '.data.themes[] | select(.origin == "bundled") | .name'); do run "$binary" theme look "$n" --json | jq -e '.data.look.bar.position and .data.look.dock.background and .data.look.island["at-rest"]' >/dev/null || fail "look of $n"; done
+rm -rf "$tmp/cfg/bxrig/appearance.json" "$tmp/cfg/bxrig/island.json"
+BXRIG_SELF="$binary" run "$binary" theme set gruvbox --json | jq -e '(.data.look.applied | length == 9) and (.data.look.notes | length == 0)' >/dev/null || fail 'look applied'
+jq -e '.bar.style == "clear" and .bar.layout == "standard" and .dock.mode == "smart"' "$tmp/cfg/bxrig/appearance.json" >/dev/null || fail 'look saved in the appearance state'
+jq -e '.rest_weather == "icon-temp"' "$tmp/cfg/bxrig/island.json" >/dev/null || fail 'look saved in the island settings'
+BXRIG_SELF="$binary" run "$binary" appearance bar style glassy >/dev/null; BXRIG_SELF="$binary" run "$binary" theme set gruvbox --keep-look >/dev/null
+jq -e '.bar.style == "glassy"' "$tmp/cfg/bxrig/appearance.json" >/dev/null || fail '--keep-look left the bar style alone'
+
 echo "theme tests passed"
