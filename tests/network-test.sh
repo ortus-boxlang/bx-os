@@ -14,9 +14,13 @@ case "$args" in
 	"-t -g connection.metered connection show Home-5G") echo no;;
 	"-t -g CAPABILITIES.SPEED device show eth0") echo "1000 Mb/s";;
 	"-t -g CONNECTIVITY general") echo "${CONNECTIVITY:-full}";;
-	"-t -f NAME,TYPE connection show --active") printf "Home-5G:802-11-wireless\nWired:802-3-ethernet\nwork:vpn\n";;
+	"-t -f NAME,TYPE connection show --active") printf "Home-5G:802-11-wireless\nWired:802-3-ethernet\nwork:vpn\n"; [[ -z "${HOTSPOT:-}" ]] || echo "Hotspot:802-11-wireless";;
+	"-t -g 802-11-wireless.ssid connection show Hotspot") echo "My;Hot";;
+	"-t -s -g 802-11-wireless-security.psk connection show Hotspot") echo "pa:ss";;
 	*) echo "nmcli $*" >> "$LOG";;
 esac'
+stub ip 'printf "10.42.0.23 lladdr AA:BB:CC:DD:EE:01 REACHABLE\n10.42.0.40 lladdr aa:bb:cc:dd:ee:02 STALE\n10.42.0.99  FAILED\n"'
+stub qrencode 'echo "QR:$6"'
 run() { env HOME="$tmp/home" BXRIG_STATE_HOME="$tmp/state" BXRIG_CONFIG_HOME="$tmp/cfg" PATH="$tmp/bin:$PATH" LOG="$LOG" "$@"; }
 nw() { run "$binary" network "$@"; }
 
@@ -49,6 +53,9 @@ nw metered Home-5G off --yes >/dev/null; grep -q 'nmcli connection modify Home-5
 nw radio off --yes >/dev/null; grep -q 'nmcli radio wifi off' "$LOG" || fail 'radio off'
 nw hotspot on --ssid=MyHot --yes >/dev/null; grep -q 'nmcli device wifi hotspot ifname wlan0 ssid MyHot' "$LOG" || fail 'hotspot on'
 nw hotspot off --yes >/dev/null; grep -q 'nmcli connection down Hotspot' "$LOG" || fail 'hotspot off'
+nw hotspot clients --json | jq -e '(.data.clients | length) == 2 and .data.clients[0].ip == "10.42.0.23" and .data.clients[0].mac == "aa:bb:cc:dd:ee:01" and .data.clients[1].state == "stale"' >/dev/null || fail 'hotspot clients lists who is connected and skips failed entries'
+[[ "$(code "$binary" network hotspot qr)" == 4 ]] || fail 'hotspot qr with the hotspot off exits 4'
+HOTSPOT=1 nw hotspot qr --json | jq -e '.data.payload == "WIFI:T:WPA;S:My\\;Hot;P:pa\\:ss;;" and (.data.text | startswith("QR:"))' >/dev/null || fail "hotspot qr payload: $(HOTSPOT=1 nw hotspot qr --json)"
 nw hotspot status --json | jq -e '.data.on == false' >/dev/null || fail 'hotspot status'
 
 # speed: the last network result

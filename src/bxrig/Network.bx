@@ -311,9 +311,69 @@ class Network {
 	}
 
 	/**
+	 * Escapes the characters that have a meaning in a Wi-Fi QR payload (backslash, semicolon, comma, colon and double quote).
+	 *
+	 * @param text A network name or password.
+	 *
+	 * @return The text with a backslash in front of each of those characters.
+	 */
+	function qrEscape( text ) {
+		var out = "";
+		for ( var i = 1; i <= len( arguments.text ); i++ ) {
+			var c = mid( arguments.text, i, 1 );
+			out &= ( c == chr( 92 ) || c == ";" || c == "," || c == ":" || c == chr( 34 ) ) ? chr( 92 ) & c : c;
+		}
+		return out;
+	}
+
+	/**
+	 * Lists the devices connected to the hotspot, read from the neighbour table of the Wi-Fi interface.
+	 *
+	 * @param asJson True for the JSON envelope.
+	 *
+	 * @return The exit code. Data: { clients: [ { ip, mac, state } ] }.
+	 */
+	function hotspotClients( asJson ) {
+		var w = deviceOf( "wifi" );
+		if ( !len( w.device ) ) return variables.out.precondition( "no Wi-Fi device found", arguments.asJson );
+		var r = variables.proc.exec( [ "ip", "neigh", "show", "dev", w.device ], 15 );
+		var clients = [];
+		for ( var line in listToArray( r.exitCode == 0 ? r.output : "", chr( 10 ) ) ) {
+			var m = reFind( "^([0-9a-fA-F.:]+) lladdr ([0-9a-fA-F:]+) ([A-Z]+)", trim( line ), 1, true );
+			if ( !m.pos[ 1 ] ) continue;
+			var st = mid( trim( line ), m.pos[ 4 ], m.len[ 4 ] );
+			if ( listFind( "FAILED,INCOMPLETE", st ) ) continue;
+			clients.append( { ip: mid( trim( line ), m.pos[ 2 ], m.len[ 2 ] ), mac: lCase( mid( trim( line ), m.pos[ 3 ], m.len[ 3 ] ) ), state: lCase( st ) } );
+		}
+		return variables.out.say( "ok", { clients: clients }, arguments.asJson, clients.len() ? clients.map( function( c ) { return c.ip & "  " & c.mac & "  " & c.state; } ) : [ "No devices are connected" ] );
+	}
+
+	/**
+	 * Makes the QR code that joins the running hotspot.
+	 *
+	 * The payload is the standard WIFI:T:WPA;S:name;P:password;; text. The picture needs `qrencode`; without it the payload is still returned.
+	 *
+	 * @param asJson True for the JSON envelope.
+	 *
+	 * @return The exit code. Data: { ssid, payload, text } where text is the code drawn in terminal blocks ("" without qrencode).
+	 */
+	function hotspotQr( asJson ) {
+		var h = readStatus().hotspot;
+		if ( !h.on ) return variables.out.precondition( "the hotspot is off (bxrig network hotspot on --yes)", arguments.asJson );
+		var pw = trim( nm( [ "-s", "-g", "802-11-wireless-security.psk", "connection", "show", "Hotspot" ] ) );
+		var payload = "WIFI:T:" & ( len( pw ) ? "WPA" : "nopass" ) & ";S:" & qrEscape( h.ssid ) & ";" & ( len( pw ) ? "P:" & qrEscape( pw ) & ";" : "" ) & ";";
+		var art = "";
+		if ( variables.proc.has( "qrencode" ) ) {
+			var q = variables.proc.exec( [ "qrencode", "-t", "UTF8", "-m", "1", "-o", "-", payload ], 15 );
+			if ( q.exitCode == 0 ) art = q.output;
+		}
+		return variables.out.say( "ok", { ssid: h.ssid, payload: payload, text: art }, arguments.asJson, len( art ) ? [ art ] : [ payload, "(install qrencode to draw the code)" ] );
+	}
+
+	/**
 	 * Starts, stops or reports the hotspot.
 	 *
-	 * @param action "on", "off" or "status".
+	 * @param action "on", "off", "status", "clients" (who is connected) or "qr" (a code that joins it).
 	 * @param ssid The hotspot name for `on` ("" keeps NetworkManager's default).
 	 * @param passwordFile A file with the hotspot password for `on` ("" keeps the default).
 	 * @param yes True to apply.
@@ -328,8 +388,10 @@ class Network {
 			var h = readStatus().hotspot;
 			return variables.out.say( "ok", h, arguments.asJson, [ h.on ? "Hotspot on: " & h.ssid : "Hotspot off" ] );
 		}
+		if ( arguments.action == "clients" ) return hotspotClients( arguments.asJson );
+		if ( arguments.action == "qr" ) return hotspotQr( arguments.asJson );
 		if ( arguments.action == "off" ) return change( "hotspot off", [ "nmcli", "connection", "down", "Hotspot" ], { on: false }, arguments.yes, arguments.dryRun, arguments.asJson );
-		if ( arguments.action != "on" ) return variables.out.usage( "hotspot takes on, off or status", arguments.asJson );
+		if ( arguments.action != "on" ) return variables.out.usage( "hotspot takes on, off, status, clients or qr", arguments.asJson );
 		var w = deviceOf( "wifi" );
 		if ( !len( w.device ) ) return variables.out.precondition( "no Wi-Fi device found", arguments.asJson );
 		var argv = [ "nmcli", "device", "wifi", "hotspot", "ifname", w.device ];
@@ -377,6 +439,6 @@ class Network {
 		if ( verb == "metered" && w.len() == 3 ) return setFlag( w[ 2 ], "connection.metered", w[ 3 ], "metered", arguments.yes, arguments.dryRun, arguments.asJson );
 		if ( verb == "radio" && w.len() == 2 ) return radio( w[ 2 ], arguments.yes, arguments.dryRun, arguments.asJson );
 		if ( verb == "hotspot" && w.len() == 2 ) return hotspot( w[ 2 ], o.ssid ?: "", o[ "password-file" ] ?: "", arguments.yes, arguments.dryRun, arguments.asJson );
-		return variables.out.usage( "unknown network command. Usage: network status|list [--rescan]|speed|join SSID [--password-file=F] [--hidden]|forget SSID|disconnect SSID|ethernet|auto SSID on|off|metered SSID on|off|radio on|off|hotspot on|off|status [--ssid=S --password-file=F] [--yes] [--dry-run] [--json]", arguments.asJson );
+		return variables.out.usage( "unknown network command. Usage: network status|list [--rescan]|speed|join SSID [--password-file=F] [--hidden]|forget SSID|disconnect SSID|ethernet|auto SSID on|off|metered SSID on|off|radio on|off|hotspot on|off|status|clients|qr [--ssid=S --password-file=F] [--yes] [--dry-run] [--json]", arguments.asJson );
 	}
 }

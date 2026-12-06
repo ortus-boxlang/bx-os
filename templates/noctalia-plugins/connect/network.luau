@@ -27,11 +27,16 @@ local function refreshAll(rescan)
 	store.refreshNet()
 	store.refreshNets(rescan)
 	store.refreshSpeed()
+	if store.net().hotspot.on == true then
+		store.refreshHotspot()
+	end
 end
 
 local function afterChange()
 	store.refreshNet()
 	store.refreshNets(false)
+	-- the hotspot lists are read once it is on (a turn off leaves them stale, and the tab hides them)
+	store.refreshHotspot()
 end
 
 local function vpnBadge()
@@ -292,6 +297,23 @@ local function hotspotTab()
 			ui.glyph({ name = "info-circle", size = 14, color = "warning" }),
 			ui.label({ text = "Wi-Fi cannot share itself. Plug in Ethernet to share it.", fontSize = 11, color = "on_surface_variant", flexGrow = 1 }),
 		}))
+	end
+	if on then
+		local clients, qr = store.hotspotExtras()
+		table.insert(body, kit.section("Connected devices"))
+		if #(clients.clients or {}) == 0 then
+			table.insert(body, ui.label({ text = "No devices yet", fontSize = 11, color = "on_surface_variant" }))
+		end
+		for i, c in ipairs(clients.clients or {}) do
+			table.insert(body, kit.listRow({ key = "hsc" .. i, glyph = "device-mobile", title = c.ip, sub = c.mac }))
+		end
+		table.insert(body, kit.section("Share with a phone"))
+		if (qr.text or "") ~= "" then
+			-- the code is drawn in block characters
+			table.insert(body, ui.label({ text = qr.text, fontSize = 9, color = "on_surface" }))
+		else
+			table.insert(body, ui.label({ text = "Install qrencode to show a code that joins this hotspot.", fontSize = 11, color = "on_surface_variant", maxLines = 2 }))
+		end
 	end
 	if not on then
 		table.insert(body, kit.section("Name"))

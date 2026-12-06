@@ -2279,7 +2279,7 @@ bxrig network disconnect SSID|ethernet [--yes] [--dry-run] [--json]
 bxrig network auto SSID on|off [--yes] [--dry-run] [--json]
 bxrig network metered SSID on|off [--yes] [--dry-run] [--json]
 bxrig network radio on|off [--yes] [--dry-run] [--json]
-bxrig network hotspot on|off|status [--ssid=NAME] [--password-file=FILE] [--yes] [--dry-run] [--json]
+bxrig network hotspot on|off|status|clients|qr [--ssid=NAME] [--password-file=FILE] [--yes] [--dry-run] [--json]
 ```
 
 Changes the system: needs `--yes`. Without it you get the plan (exit 2); `--dry-run` shows it and exits 0.
@@ -2416,7 +2416,7 @@ bxrig audio app ID route SINK [--yes] [--dry-run] [--json]
 bxrig audio eq [status]|on|off|preset NAME [--yes] [--dry-run] [--json]
 bxrig audio eq band N DB|preamp DB [--value=DB] [--yes] [--dry-run] [--json]
 bxrig audio advanced [get] [--json]
-bxrig audio advanced set boost|echo on|off [--yes] [--dry-run] [--json]
+bxrig audio advanced set boost|echo|mono|noise|normalize on|off [--yes] [--dry-run] [--json]
 bxrig audio advanced set balance N|rate HZ|latency low|balanced|smooth [--value=N] [--yes] [--dry-run] [--json]
 ```
 

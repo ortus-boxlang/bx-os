@@ -105,6 +105,17 @@ function M.refreshNet(done)
 	M.fetch("d_net", { "network", "status", "--json" }, done)
 end
 
+-- The devices connected to the hotspot (`network hotspot clients`) and the QR code that joins it (`network hotspot qr`).
+function M.hotspotExtras()
+	return M.data("d_hs_clients", { clients = {} }), M.data("d_hs_qr", { text = "", payload = "" })
+end
+
+function M.refreshHotspot(done)
+	M.fetch("d_hs_clients", { "network", "hotspot", "clients", "--json" }, function()
+		M.fetch("d_hs_qr", { "network", "hotspot", "qr", "--json" }, done)
+	end)
+end
+
 function M.refreshNets(rescan, done)
 	local args = { "network", "list", "--json" }
 	if rescan then
@@ -131,9 +142,9 @@ function M.eq()
 	return M.data("d_eq", { on = false, preset = "flat", bands = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }, preamp = 0, freqs = { 31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000 }, presets = { "flat" } })
 end
 
--- The last `bxrig audio advanced` data: { boost, balance, rate, latency, echo }.
+-- The last `bxrig audio advanced` data: { boost, balance, rate, latency, echo, mono, noise, normalize }.
 function M.adv()
-	return M.data("d_adv", { boost = false, balance = 0, rate = 48000, latency = "balanced", echo = false })
+	return M.data("d_adv", { boost = false, balance = 0, rate = 48000, latency = "balanced", echo = false, mono = false, noise = false, normalize = false })
 end
 
 function M.refreshAudio(done)

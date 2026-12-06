@@ -70,7 +70,17 @@ au advanced set echo on --yes >/dev/null; grep -q 'libpipewire-module-echo-cance
 au advanced set balance --value=-20 --yes >/dev/null; grep -q 'pactl set-sink-volume @DEFAULT_SINK@ 100% 60%' "$LOG" || fail 'balance leans to the left'
 au advanced set boost on --yes >/dev/null; au advanced get --json | jq -e '.data.boost == true and .data.balance == -20 and .data.rate == 96000' >/dev/null || fail 'advanced settings are saved'
 [[ "$(code "$binary" audio advanced set rate 12345 --yes)" == 2 ]] || fail 'a bad rate exits 2'
-[[ "$(code "$binary" audio advanced set mono on --yes)" == 2 ]] || fail 'an unknown key exits 2'
+[[ "$(code "$binary" audio advanced set nonsense on --yes)" == 2 ]] || fail 'an unknown key exits 2'
+# mono is a PipeWire-Pulse sink; noise and normalize need a LADSPA plugin
+au advanced set mono on --yes >/dev/null; grep -q 'module-remap-sink sink_name=bxrig_mono' "$tmp/cfg/pipewire/pipewire-pulse.conf.d/bxrig-mono.conf" || fail 'mono drop-in'
+au advanced set mono off --yes >/dev/null; [[ ! -e "$tmp/cfg/pipewire/pipewire-pulse.conf.d/bxrig-mono.conf" ]] || fail 'mono off removes the drop-in'
+export BXRIG_LADSPA_DIR="$tmp/ladspa"; mkdir -p "$tmp/ladspa"
+[[ "$(code "$binary" audio advanced set noise on --yes)" == 4 ]] || fail 'noise without the plugin exits 4'
+au advanced get --json | jq -e '.data.noise == false' >/dev/null || fail 'a refused noise setting changes nothing'
+touch "$tmp/ladspa/librnnoise_ladspa.so" "$tmp/ladspa/fast_lookahead_limiter_1913.so"
+au advanced set noise on --yes >/dev/null; grep -q 'noise_suppressor_mono' "$tmp/cfg/pipewire/pipewire.conf.d/bxrig-noise.conf" || fail 'noise drop-in'
+au advanced set normalize on --yes >/dev/null; grep -q 'fast_lookahead_limiter_1913' "$tmp/cfg/pipewire/pipewire.conf.d/bxrig-loudness.conf" || fail 'loudness drop-in'
+au advanced set noise off --yes >/dev/null; [[ ! -e "$tmp/cfg/pipewire/pipewire.conf.d/bxrig-noise.conf" ]] || fail 'noise off removes the drop-in'
 
 rm "$tmp/bin/pactl"
 [[ "$(code env PATH="/usr/bin:/bin" "$binary" audio devices)" == 4 ]] || fail 'no pactl exits 4'

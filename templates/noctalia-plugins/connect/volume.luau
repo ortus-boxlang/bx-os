@@ -211,12 +211,21 @@ local function advancedTab()
 				bxrig.run({ "audio", "advanced", "set", "balance", "--value=" .. tostring(n), "--yes" }, function(_, _) store.refreshAdv(done) end, 15000)
 			end)
 		end }),
+		kit.toggleRow({ label = "Mono", hint = "Play the same sound in both ears", checked = a.mono == true, onChange = function(v)
+			store.act({ "audio", "advanced", "set", "mono", v and "on" or "off" }, { refresh = store.refreshAdv })
+		end }),
+		kit.toggleRow({ label = "Even loudness", hint = "Lift quiet sound and stop loud peaks. Needs swh-plugins.", checked = a.normalize == true, onChange = function(v)
+			store.act({ "audio", "advanced", "set", "normalize", v and "on" or "off" }, { refresh = store.refreshAdv, fail = "Could not change loudness" })
+		end }),
 		kit.section("Quality"),
 		choice("SAMPLE RATE", { { 44100, "44.1 kHz" }, { 48000, "48 kHz" }, { 96000, "96 kHz" } }, a.rate, "rate"),
 		choice("LATENCY", { { "low", "Low" }, { "balanced", "Balanced" }, { "smooth", "Smooth" } }, a.latency, "latency"),
 		kit.section("Microphone"),
 		kit.toggleRow({ label = "Echo cancellation", checked = a.echo == true, onChange = function(v)
 			store.act({ "audio", "advanced", "set", "echo", v and "on" or "off" }, { refresh = store.refreshAdv })
+		end }),
+		kit.toggleRow({ label = "Noise suppression", hint = "Remove background noise from the microphone. Needs noise-suppression-for-voice.", checked = a.noise == true, onChange = function(v)
+			store.act({ "audio", "advanced", "set", "noise", v and "on" or "off" }, { refresh = store.refreshAdv, fail = "Could not change noise suppression" })
 		end }),
 		kit.section("Tools"),
 		ui.row({ gap = 8, justify = "center" }, {

@@ -10,7 +10,6 @@ description: BoxLang and MatchBox pitfalls hit while writing BxRig CLI classes, 
 - `getAbsolutePath` does not exist. Use `expandPath`.
 - A class method named `find` shadows the builtin. Name it `byId` or similar.
 - Build structs by assignment. Avoid `{ "#key#": v }`.
-- A `function` argument named `arguments.x` must be read as `arguments.x` inside closures: closures do not see the outer `arguments`.
 - The Luau structural test counts the word `do` (even as a field name) as a block opener. Do not use it as a field name in `.luau`.
 - Indent with tabs. `scripts/format.sh` rewrites and `--check` enforces tabs and trailing newlines.
 

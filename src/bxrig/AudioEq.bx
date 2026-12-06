@@ -2,7 +2,7 @@
 // The settings live in ~/.config/bxrig/audio.json; turning a setting on writes a PipeWire drop-in under ~/.config/pipewire/pipewire.conf.d and (with
 // --yes) restarts the sound server so it takes effect. Every command takes --json. Changes need --yes.
 // Data of eq: { on, preset, bands: [10 dB values], preamp, freqs: [10 Hz values], presets: [names] }
-// Data of advanced: { boost, balance, rate, latency, echo }
+// Data of advanced: { boost, balance, rate, latency, echo, mono, noise, normalize }
 // Exit: 0 ok, 2 bad usage or a plan without --yes, 4 precondition, 6 a write or the restart failed.
 /**
  * The equalizer and the quality settings behind the Volume panel's Equalizer and Advanced tabs.
@@ -47,10 +47,10 @@ class AudioEq {
 	/**
 	 * Reads the saved settings with the defaults filled in.
 	 *
-	 * @return A struct { eq: { on, preset, bands, preamp }, advanced: { boost, balance, rate, latency, echo } }.
+	 * @return A struct { eq: { on, preset, bands, preamp }, advanced: { boost, balance, rate, latency, echo, mono, noise, normalize } }.
 	 */
 	function load() {
-		var d = { eq: { on: false, preset: "flat", bands: duplicate( variables.presets.flat ), preamp: 0 }, advanced: { boost: false, balance: 0, rate: 48000, latency: "balanced", echo: false } };
+		var d = { eq: { on: false, preset: "flat", bands: duplicate( variables.presets.flat ), preamp: 0 }, advanced: { boost: false, balance: 0, rate: 48000, latency: "balanced", echo: false, mono: false, noise: false, normalize: false } };
 		var s = variables.store.read( stateFile(), {} );
 		if ( structKeyExists( s, "eq" ) && isStruct( s.eq ) ) for ( var k in s.eq ) d.eq[ k ] = s.eq[ k ];
 		if ( structKeyExists( s, "advanced" ) && isStruct( s.advanced ) ) for ( var a in s.advanced ) d.advanced[ a ] = s.advanced[ a ];
@@ -119,6 +119,49 @@ class AudioEq {
 	}
 
 	/**
+	 * Where the LADSPA plugin for a filter lives, and the package that ships it.
+	 *
+	 * @param key "noise" (RNNoise, from noise-suppression-for-voice) or "normalize" (a limiter, from swh-plugins).
+	 *
+	 * @return A struct { file, package }.
+	 */
+	function ladspaFor( key ) {
+		// BXRIG_LADSPA_DIR is a seam for tests and for systems that keep LADSPA plugins elsewhere
+		var dir = variables.env.get( "BXRIG_LADSPA_DIR", "/usr/lib/ladspa" );
+		return arguments.key == "noise" ? { file: dir & "/librnnoise_ladspa.so", package: "noise-suppression-for-voice" } : { file: dir & "/fast_lookahead_limiter_1913.so", package: "swh-plugins" };
+	}
+
+	/**
+	 * The PipeWire-Pulse drop-in that loads a mono sink (both ears get the same sound) on top of the default output.
+	 *
+	 * @return The text of the drop-in.
+	 */
+	function monoConf() {
+		var nl = chr( 10 );
+		return "# Written by bxrig (audio advanced)." & nl & "pulse.cmd = [" & nl & "  { cmd = ""load-module"" args = ""module-remap-sink sink_name=bxrig_mono sink_properties=device.description=BxRig-Mono master=@DEFAULT_SINK@ channels=2 channel_map=mono,mono remix=yes"" flags = [ ] }" & nl & "]" & nl;
+	}
+
+	/**
+	 * The PipeWire drop-in for a microphone that removes background noise (a filter chain around RNNoise).
+	 *
+	 * @return The text of the drop-in.
+	 */
+	function noiseConf() {
+		var nl = chr( 10 );
+		return "# Written by bxrig (audio advanced)." & nl & "context.modules = [" & nl & "  { name = libpipewire-module-filter-chain" & nl & "    args = {" & nl & "      node.description = ""BxRig noise free microphone""" & nl & "      media.name = ""BxRig noise free microphone""" & nl & "      filter.graph = { nodes = [ { type = ladspa name = rnnoise plugin = " & ladspaFor( "noise" ).file & " label = noise_suppressor_mono control = { ""VAD Threshold (%)"" = 50.0 } } ] }" & nl & "      capture.props = { node.passive = true audio.rate = 48000 }" & nl & "      playback.props = { media.class = Audio/Source }" & nl & "    }" & nl & "  }" & nl & "]" & nl;
+	}
+
+	/**
+	 * The PipeWire drop-in for an output that evens out loudness (a limiter that lifts quiet sound and stops loud peaks).
+	 *
+	 * @return The text of the drop-in.
+	 */
+	function normalizeConf() {
+		var nl = chr( 10 );
+		return "# Written by bxrig (audio advanced)." & nl & "context.modules = [" & nl & "  { name = libpipewire-module-filter-chain" & nl & "    args = {" & nl & "      node.description = ""BxRig even loudness""" & nl & "      media.name = ""BxRig even loudness""" & nl & "      filter.graph = { nodes = [ { type = ladspa name = limiter plugin = " & ladspaFor( "normalize" ).file & " label = fast_lookahead_limiter_1913 control = { ""Input gain (dB)"" = 8.0 ""Limit (dB)"" = -2.0 ""Release time (s)"" = 0.8 } } ] }" & nl & "      capture.props = { node.name = bxrig_even_loudness media.class = Audio/Sink audio.channels = 2 audio.position = [ FL FR ] }" & nl & "      playback.props = { node.passive = true audio.channels = 2 audio.position = [ FL FR ] }" & nl & "    }" & nl & "  }" & nl & "]" & nl;
+	}
+
+	/**
 	 * Saves the settings, writes or removes the drop-ins, and restarts the sound server.
 	 *
 	 * @param s The settings struct from `load`.
@@ -136,11 +179,16 @@ class AudioEq {
 		var cs = new bxrig.ConfigService();
 		cs.quiet( true );
 		var code = variables.store.write( "bxrig-audio", stateFile(), arguments.s );
-		var files = { "bxrig-eq.conf": arguments.s.eq.on ? eqConf( arguments.s.eq.bands, arguments.s.eq.preamp ) : "", "bxrig-echo.conf": arguments.s.advanced.echo ? echoConf() : "", "bxrig-quality.conf": qualityConf( arguments.s.advanced.rate, arguments.s.advanced.latency ) };
+		var adv = arguments.s.advanced;
+		var files = { "bxrig-eq.conf": arguments.s.eq.on ? eqConf( arguments.s.eq.bands, arguments.s.eq.preamp ) : "", "bxrig-echo.conf": adv.echo ? echoConf() : "", "bxrig-quality.conf": qualityConf( adv.rate, adv.latency ), "bxrig-noise.conf": ( adv.noise ?: false ) ? noiseConf() : "", "bxrig-loudness.conf": ( adv.normalize ?: false ) ? normalizeConf() : "" };
 		for ( var f in files ) {
 			if ( len( files[ f ] ) ) code = max( code, cs.writeText( "bxrig-audio-" & f, dir & "/" & f, files[ f ], "644" ) );
 			else if ( fileExists( dir & "/" & f ) ) fileDelete( dir & "/" & f );
 		}
+		// the mono sink is a PipeWire-Pulse command, so it has its own drop-in folder
+		var pdir = variables.env.xdgConfig( "pipewire/pipewire-pulse.conf.d" );
+		if ( adv.mono ?: false ) code = max( code, cs.writeText( "bxrig-audio-bxrig-mono.conf", pdir & "/bxrig-mono.conf", monoConf(), "644" ) );
+		else if ( fileExists( pdir & "/bxrig-mono.conf" ) ) fileDelete( pdir & "/bxrig-mono.conf" );
 		if ( code != 0 ) return variables.out.failed( "could not write the audio settings", arguments.asJson );
 		if ( variables.proc.has( "systemctl" ) ) variables.proc.exec( [ "systemctl", "--user", "restart", "pipewire", "pipewire-pulse", "wireplumber" ], 30 );
 		return variables.out.say( "ok", arguments.data, arguments.asJson, [ "Done: " & arguments.title ] );
@@ -187,7 +235,7 @@ class AudioEq {
 	/**
 	 * Shows or changes the quality settings.
 	 *
-	 * @param words The words after `advanced`: get, or set KEY VALUE (boost on|off, balance -50..50, rate 44100|48000|96000, latency low|balanced|smooth, echo on|off).
+	 * @param words The words after `advanced`: get, or set KEY VALUE (boost, echo, mono, noise or normalize on|off, balance -50..50, rate 44100|48000|96000, latency low|balanced|smooth).
 	 * @param options The parsed options (`value` carries a negative number).
 	 * @param yes True to apply.
 	 * @param dryRun True to plan only.
@@ -199,12 +247,16 @@ class AudioEq {
 		var w = arguments.words;
 		if ( structKeyExists( arguments.options, "value" ) ) w.append( arguments.options.value );
 		var s = load();
-		if ( !w.len() || ( w[ 1 ] == "get" && w.len() == 1 ) ) return variables.out.say( "ok", s.advanced, arguments.asJson, [ "boost " & ( s.advanced.boost ? "on" : "off" ) & ", balance " & s.advanced.balance & ", rate " & s.advanced.rate & ", latency " & s.advanced.latency & ", echo cancellation " & ( s.advanced.echo ? "on" : "off" ) ] );
-		var bad = variables.out.usage( "usage: audio advanced get|set boost|echo on|off|balance N (-50 to 50; --value=-20)|rate HZ|latency low|balanced|smooth [--yes] [--json]", arguments.asJson );
+		if ( !w.len() || ( w[ 1 ] == "get" && w.len() == 1 ) ) return variables.out.say( "ok", s.advanced, arguments.asJson, [ "boost " & ( s.advanced.boost ? "on" : "off" ) & ", balance " & s.advanced.balance & ", rate " & s.advanced.rate & ", latency " & s.advanced.latency & ", echo cancellation " & ( s.advanced.echo ? "on" : "off" ) & ", mono " & ( s.advanced.mono ? "on" : "off" ) & ", noise suppression " & ( s.advanced.noise ? "on" : "off" ) & ", even loudness " & ( s.advanced.normalize ? "on" : "off" ) ] );
+		var bad = variables.out.usage( "usage: audio advanced get|set boost|echo|mono|noise|normalize on|off|balance N (-50 to 50; --value=-20)|rate HZ|latency low|balanced|smooth [--yes] [--json]", arguments.asJson );
 		if ( w[ 1 ] != "set" || w.len() != 3 ) return bad;
 		var key = w[ 2 ];
 		var val = w[ 3 ];
-		if ( ( key == "boost" || key == "echo" ) && listFind( "on,off", val ) ) s.advanced[ key ] = val == "on";
+		if ( listFind( "boost,echo,mono,noise,normalize", key ) && listFind( "on,off", val ) ) {
+			// noise and normalize need a LADSPA plugin that the system may not have: say which package, change nothing
+			if ( val == "on" && listFind( "noise,normalize", key ) && !fileExists( ladspaFor( key ).file ) ) return variables.out.precondition( key & " needs " & ladspaFor( key ).package & " (" & ladspaFor( key ).file & " was not found)", arguments.asJson );
+			s.advanced[ key ] = val == "on";
+		}
 		else if ( key == "balance" && isNumeric( val ) && abs( val ) <= 50 ) s.advanced.balance = int( val );
 		else if ( key == "rate" && listFind( "44100,48000,96000", val ) ) s.advanced.rate = int( val );
 		else if ( key == "latency" && listFind( "low,balanced,smooth", val ) ) s.advanced.latency = val;
