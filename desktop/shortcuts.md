@@ -101,7 +101,7 @@ The keys you will use most, in the Traditional style unless noted:
 | `Super+Alt+D` | Show or autohide the dock (hover the edge to reveal it) |
 | `Super+Period` / `Super+Shift+Period` | Chat with your default agent (Boxy) in a terminal / its web page (see [BoxLang agents](../ai/boxlang-agents.md)) |
 | `Super+Ctrl+Alt+F`, `Super+Shift+Space` | Hide or show the bar (Toggle top bar) |
-| `Super+Ctrl+A` `B` `N` `P` `D` | The control center panel |
+| `Super+Ctrl+A` `B` `N` `P` `D` | The BxRig Volume, Bluetooth, Network, Power and Display panels |
 | `Super+Ctrl+Alt+Comma` | Do Not Disturb |
 | `Super+Ctrl+Alt+T` / `B` / `W` | Show the time / battery / weather |
 | `Super+Ctrl+L` | Lock |
@@ -123,7 +123,7 @@ The keys you will use most, in the Traditional style unless noted:
 | `Super+Ctrl+Shift+` arrows | Move the window to the monitor in that direction |
 | `Super+Alt+Shift+` arrows | Move the whole workspace to the monitor in that direction |
 | `Ctrl+Alt+Tab` / `Ctrl+Alt+Shift+Tab` | Focus the next / previous monitor |
-| `Super+Alt+C` | Noctalia control center panel |
+| `Super+Alt+C` | Quick settings panel |
 | `Super+Ctrl+Comma` | Noctalia settings |
 | `Super+Shift+B` | Noctalia Bar settings: reorder and group bar widgets |
 | `Super+Grave` | Pull-down AI shell |

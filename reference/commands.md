@@ -57,7 +57,7 @@ Settings that only touch your own config (a theme, the bar, the font) act at onc
 
 **Develop**: [`boxlang`](#bxrig-boxlang), [`editor`](#bxrig-editor), [`db`](#bxrig-db), [`containers`](#bxrig-containers), [`vm`](#bxrig-vm), [`android`](#bxrig-android), [`boxy`](#bxrig-boxy), [`ai`](#bxrig-ai), [`mcp`](#bxrig-mcp), [`skills`](#bxrig-skills)
 
-**Everyday tools**: [`screenshot`](#bxrig-screenshot), [`qr`](#bxrig-qr), [`share`](#bxrig-share), [`record`](#bxrig-record), [`media`](#bxrig-media), [`browser`](#bxrig-browser), [`files`](#bxrig-files), [`webcam`](#bxrig-webcam), [`clipboard`](#bxrig-clipboard), [`emoji`](#bxrig-emoji), [`forcequit`](#bxrig-forcequit), [`window`](#bxrig-window), [`overview`](#bxrig-overview), [`quicklook`](#bxrig-quicklook), [`dictation`](#bxrig-dictation), [`announce`](#bxrig-announce), [`events`](#bxrig-events), [`timer`](#bxrig-timer), [`airplane`](#bxrig-airplane), [`usb`](#bxrig-usb), [`downloads`](#bxrig-downloads), [`strata`](#bxrig-strata), [`gpu`](#bxrig-gpu), [`input`](#bxrig-input), [`audio`](#bxrig-audio), [`bluetooth`](#bxrig-bluetooth), [`wifi`](#bxrig-wifi), [`airplay`](#bxrig-airplay)
+**Everyday tools**: [`screenshot`](#bxrig-screenshot), [`qr`](#bxrig-qr), [`share`](#bxrig-share), [`record`](#bxrig-record), [`media`](#bxrig-media), [`browser`](#bxrig-browser), [`files`](#bxrig-files), [`webcam`](#bxrig-webcam), [`clipboard`](#bxrig-clipboard), [`emoji`](#bxrig-emoji), [`forcequit`](#bxrig-forcequit), [`window`](#bxrig-window), [`overview`](#bxrig-overview), [`quicklook`](#bxrig-quicklook), [`dictation`](#bxrig-dictation), [`announce`](#bxrig-announce), [`events`](#bxrig-events), [`timer`](#bxrig-timer), [`admin`](#bxrig-admin), [`network`](#bxrig-network), [`airplane`](#bxrig-airplane), [`usb`](#bxrig-usb), [`downloads`](#bxrig-downloads), [`strata`](#bxrig-strata), [`gpu`](#bxrig-gpu), [`input`](#bxrig-input), [`audio`](#bxrig-audio), [`bluetooth`](#bxrig-bluetooth), [`wifi`](#bxrig-wifi), [`airplay`](#bxrig-airplay)
 
 ## Start here
 
@@ -799,7 +799,7 @@ Themes, fonts, bar, dock, windows, monitors and power.
 Themes: 15 bundled (10 community themes, 5 BxRig), set one, light or dark, install from git.
 
 ```text
-bxrig theme list | show NAME | set NAME [--mode=theme|dark|light|auto] [--keep-wallpaper] | random | next | wallpaper next|random | mode theme|dark|light|auto | install GIT_URL [--name=N] [--force] | import PATH [--name=N] [--force] | remove NAME | vscode [--yes] [--dry-run] | status [--dry-run] [--json]
+bxrig theme list | show NAME | set NAME [--mode=theme|dark|light|auto] [--keep-wallpaper] | random | next | wallpaper next|random | wallpapers | mode theme|dark|light|auto | install GIT_URL [--name=N] [--force] | import PATH [--name=N] [--force] | remove NAME | vscode [--yes] [--dry-run] | status [--dry-run] [--json]
 ```
 
 ```bash
@@ -821,6 +821,8 @@ bxrig appearance status|apply [--json]
 bxrig appearance bar show|hide|toggle
 bxrig appearance bar position top|bottom|left|right
 bxrig appearance bar style opaque|glassy|clear
+bxrig appearance bar mode always|autohide|smart
+bxrig appearance bar legibility auto|always|off|status|refresh
 bxrig appearance bar clock ID
 bxrig appearance bar battery on|off
 bxrig appearance bar layout minimal|standard|dense|status [--yes]
@@ -829,8 +831,11 @@ bxrig appearance bar size auto|small|medium|large|xlarge|status [SCREEN] [--yes]
 bxrig appearance bar refresh [--yes]
 bxrig appearance dock show|hide
 bxrig appearance dock on|off|toggle|status [--yes]
-bxrig appearance dock mode always|autohide|off
+bxrig appearance dock mode always|autohide|smart
 bxrig appearance dock position bottom|left|right
+bxrig appearance bar get [KEY] | set KEY VALUE [--dry-run] [--json]
+bxrig appearance dock get [KEY] | set KEY VALUE [--dry-run] [--json]
+bxrig appearance dock background clear|glass|solid [--dry-run]
 bxrig appearance appgrid launchpad|terminal|status [--yes]
 bxrig appearance battery-percent on|off|status [--yes]
 bxrig appearance tray [status|list] | pin NAME... | unpin NAME... | drawer on|off | reset [--yes]
@@ -872,7 +877,7 @@ bxrig appearance background random
 bxrig appearance icons papirus --yes
 ```
 
-> Settings act at once (no --yes); --dry-run shows the commands. What you choose is remembered, and `appearance apply` pushes it again. `bar layout`, `dock on|off|toggle`, `appgrid` and `battery-percent` rewrite ~/.config/noctalia/config.toml (backup kept; a file with changes of your own needs --yes). The `terminal` app grid style is only stored for now: nothing draws it yet. `icons` is the exception to "act at once": it installs papirus-icon-theme and writes the BxRig icon theme and settings files, so it prints a plan (exit 2) until --yes; `bxrig` (the default after setup) is the BxRig icons over Papirus-Dark, `papirus` is Papirus-Dark alone. `font` is the coding font (terminals, and the shell until an interface font is set); `ui-font` is the font of the bar, panels and GTK apps; `font-rendering` writes ~/.config/fontconfig/conf.d/60-bxrig-rendering.conf (`default` removes it unless you edited it).
+> Settings act at once (no --yes); --dry-run shows the commands. `bar get` and `dock get` list every setting with its value, limits and tab (basic or more); `set KEY VALUE` changes one inside its limits (exit 2 outside them, 4 for an unknown key); `dock background clear|glass|solid` sets the dock opacity, blur and shadow together. What you choose is remembered, and `appearance apply` pushes it again. `bar layout`, `dock on|off|toggle`, `appgrid` and `battery-percent` rewrite ~/.config/noctalia/config.toml (backup kept; a file with changes of your own needs --yes). The `terminal` app grid style is only stored for now: nothing draws it yet. `icons` is the exception to "act at once": it installs papirus-icon-theme and writes the BxRig icon theme and settings files, so it prints a plan (exit 2) until --yes; `bxrig` (the default after setup) is the BxRig icons over Papirus-Dark, `papirus` is Papirus-Dark alone. `font` is the coding font (terminals, and the shell until an interface font is set); `ui-font` is the font of the bar, panels and GTK apps; `font-rendering` writes ~/.config/fontconfig/conf.d/60-bxrig-rendering.conf (`default` removes it unless you edited it).
 
 ### `bxrig screensaver` {#bxrig-screensaver}
 
@@ -928,6 +933,7 @@ Monitors: scale, rotation, mode, position, mirroring the laptop panel, turning i
 bxrig display list|status [--json]
 bxrig display scale NAME auto|0.5..4
 bxrig display rotate NAME 0|90|180|270
+bxrig display identify [SECONDS]
 bxrig display mode NAME preferred|WxH[@R]
 bxrig display position NAME auto|XxY
 bxrig display vrr NAME on|off
@@ -986,6 +992,10 @@ bxrig power profile [performance|balanced|saver]
 bxrig power lid [battery|ac] suspend|hibernate|lock|ignore [--yes]
 bxrig power hibernate [--yes]
 bxrig power charge-limit [PERCENT|off|status] [--yes]
+bxrig power charge-start [PERCENT|status] [--yes] [--dry-run] [--json]
+bxrig power charge-once [on|off|status] [--yes] [--dry-run] [--json]
+bxrig power history [status|sample|clear|export json|csv] [--yes] [--json]
+bxrig power automation [status|on|off|run|set KEY VALUE] [--yes] [--json]
 bxrig power setup [--yes] [--force]
 bxrig power doctor [--json]
 ```
@@ -1042,7 +1052,11 @@ The weather where you are or anywhere you name, typed in your own language; your
 ```text
 bxrig weather [in] PLACE [--json]
 bxrig weather place [PLACE | auto] [--yes]
+bxrig weather place list [--json]
+bxrig weather place add PLACE | use NAME | remove NAME [--yes] [--json]
 bxrig weather units [auto|c|f] [--yes]
+bxrig weather units wind auto|kmh|mph|ms|kn [--yes]
+bxrig weather units pressure hpa|inhg|mmhg [--yes]
 bxrig weather search PLACE [--json]
 bxrig weather world [--json]
 ```
@@ -1057,7 +1071,7 @@ bxrig weather place auto --yes
 bxrig weather units f --yes
 ```
 
-> The weather comes from Open-Meteo (no key; only coordinates are sent). The place search takes the name in any language and answers in the language of your locale. A reading is kept 15 minutes in `~/.cache/bxrig/weather`; offline, the last one shows marked as stale. `place auto` guesses your place from your IP address with ipwho.is (it sees the address); it asks first (a plan without `--yes`). Units auto: Fahrenheit for US, LR, MM, BS, BZ, KY and PW locales, Celsius elsewhere. The words of a weather code are English for now. Your place and units are in `~/.config/bxrig/weather.json`.
+> The weather comes from Open-Meteo (no key; only coordinates are sent). The place search takes the name in any language and answers in the language of your locale. A reading is kept 15 minutes in `~/.cache/bxrig/weather`; offline, the last one shows marked as stale. `place auto` guesses your place from your IP address with ipwho.is (it sees the address); it asks first (a plan without `--yes`). Units auto: Fahrenheit for US, LR, MM, BS, BZ, KY and PW locales, Celsius elsewhere. The words of a weather code are English for now. Your place, the places you saved (up to 10: `place add`, `place use`, `place remove`) and your units are in `~/.config/bxrig/weather.json`. Wind follows the temperature unit (mph for Fahrenheit) until you pick one with `units wind`; pressure shows in hPa unless you pick inHg or mmHg.
 
 ### `bxrig ports` {#bxrig-ports}
 
@@ -1171,6 +1185,7 @@ Night light: on, off, toggle, status (sunset to sunrise from your time zone).
 
 ```text
 bxrig nightshift [on|off|toggle|status] [--location=LAT,LON] [--json]
+bxrig nightshift schedule sun|always|HH:MM-HH:MM | temp KELVIN
 ```
 
 ```bash
@@ -1184,6 +1199,10 @@ Notifications through Noctalia: do not disturb, snooze, clear, and notices for t
 
 ```text
 bxrig notify dnd on|off|toggle|status | snooze [30m|2h|90s|off] | clear [--history] | time | battery | weather [--json]
+bxrig notify settings [KEY [VALUE]] [--json]
+bxrig notify list [--json] | dismiss ID | dismiss --app=APP | dismiss --all [--json]
+bxrig notify pin ID | unpin ID | mute APP | unmute APP | open ID [--json]
+bxrig notify watch [--start | --stop | --once [--seconds=N]] [--json]
 ```
 
 ```bash
@@ -1191,9 +1210,16 @@ bxrig notify dnd toggle
 bxrig notify snooze 2h
 bxrig notify clear --history
 bxrig notify battery
+bxrig notify settings position bottom_right
+bxrig notify list --json
+bxrig notify dismiss --app=Slack
+bxrig notify pin 12
+bxrig notify mute Slack
+bxrig notify open 12
+bxrig notify watch --start
 ```
 
-> time, battery and weather show one notice through notify-send. weather asks wttr.in over the network.
+> time, battery and weather show one notice through notify-send. weather asks wttr.in over the network. list shows the recent notifications grouped by app; they come from a log the watcher keeps (the last 50), so it holds only what arrived while the watcher ran.
 
 ## System and security
 
@@ -1954,10 +1980,14 @@ bxrig share receive
 
 ### `bxrig record` {#bxrig-record}
 
-Screen recording: start, stop, toggle, with desktop or microphone audio if you like.
+Recording: screen, voice memos and camera videos (start, stop, list, play, rename, delete).
 
 ```text
 bxrig record [toggle|start|stop|status] [--region] [--audio=desktop|mic] [--webcam[=bottom-right|bottom-left|top-right|top-left]] [--webcam-size=small|medium|large] [--dry-run] [--json]
+bxrig record start audio|screen|camera [--audio=mic] [--dry-run] [--json]
+bxrig record list [--json]
+bxrig record play ID | rename ID NAME [--json]
+bxrig record delete ID [--yes] [--json]
 ```
 
 ```bash
@@ -1968,7 +1998,7 @@ bxrig record toggle --webcam
 bxrig record start --webcam=top-left --webcam-size=small --audio=mic
 ```
 
-> --audio=desktop adds what the speakers play, --audio=mic the default microphone (both through pactl). Desktop and microphone together are not offered: wf-recorder takes one audio source. Exit 2 for another audio value. --webcam puts your webcam in a corner while it records (bottom-right unless you name another), so it is in the video; it ends with the recording. Hyprland pins it (the BxRig module's rules).
+> --audio=desktop adds what the speakers play, --audio=mic the default microphone (both through pactl). Desktop and microphone together are not offered: wf-recorder takes one audio source. Exit 2 for another audio value. --webcam puts your webcam in a corner while it records (bottom-right unless you name another), so it is in the video; it ends with the recording. Hyprland pins it (the BxRig module's rules). start audio records a voice memo (pw-record, a .wav); start camera records the webcam with ffmpeg (an .mp4, add --audio=mic for sound); both need nothing else running. list gives every bxrig recording as { id, name, kind (audio, screen, camera), seconds, size, at, file }, newest first; rename only sets a display name, the file keeps its name; delete needs --yes.
 
 ### `bxrig media` {#bxrig-media}
 
@@ -2041,12 +2071,15 @@ bxrig webcam status
 
 ### `bxrig clipboard` {#bxrig-clipboard}
 
-Clipboard history (cliphist): pick, list, show, copy, clear, status.
+Clipboard history (cliphist): pick, list, show, copy, pin, delete, save, clear, status.
 
 ```text
 bxrig clipboard pick | status [--json]
 bxrig clipboard list [QUERY] [--limit=N] [--json]
 bxrig clipboard show ID | copy ID [--json]
+bxrig clipboard pin ID [on or off] [--json]
+bxrig clipboard delete ID [--yes] [--json]
+bxrig clipboard save ID [FILE] [--json]
 bxrig clipboard clear [--yes]
 ```
 
@@ -2056,7 +2089,7 @@ bxrig clipboard list token --json
 bxrig clipboard copy 42
 ```
 
-> list gives the history newest first as rows { id, kind, preview, chars } (text and images). show prints one entry in full (text up to 4000 characters). copy puts an entry back on the clipboard. The launcher panel uses these three.
+> list gives the history, pinned first then newest, as rows { id, kind (text, link, code, image), preview, chars, size, pinned, thumb } (an image has a cached file in thumb). show prints one entry in full (text up to 4000 characters). copy puts an entry back on the clipboard. pin keeps an entry at the top, delete removes one entry (needs --yes), save writes one to a file (the Downloads folder when you give none). The launcher and clipboard panels use these.
 
 ### `bxrig emoji` {#bxrig-emoji}
 
@@ -2226,6 +2259,51 @@ bxrig timer status --json
 
 > One timer at a time; starting another replaces it. The state is one file with the start time, so nothing runs in the background. DURATION is 25m, 1h30m, 90s, 1:30 (minutes and seconds) or a bare number of minutes. A countdown that ends sends one notice the next time something asks for the status (the island does).
 
+### `bxrig admin` {#bxrig-admin}
+
+The one door for administrator actions: whether a password is needed, and running a bxrig command with the password a screen collected.
+
+```text
+bxrig admin [status] [--json]
+bxrig admin run [--password-file=FILE] --do=COMMAND [--json]
+```
+
+Changes the system: needs `--yes`. Without it you get the plan (exit 2); `--dry-run` shows it and exits 0.
+
+```bash
+bxrig admin status --json
+bxrig admin run --password-file=$XDG_RUNTIME_DIR/pw --do="power charge-limit 80 --yes"
+```
+
+> `admin run` runs `bxrig COMMAND` (never `admin` itself, never another program). The password is read from the first line of the file, checked with sudo, passed to the command's own sudo calls through a helper that is deleted when it ends, and the file is deleted at once. Without --password-file it runs the command directly and exits 4 when sudo would ask for a password. Exit 4 for a wrong password.
+
+### `bxrig network` {#bxrig-network}
+
+Wi-Fi, Ethernet, hotspot and speed through NetworkManager, for the Network panel and the bar buttons.
+
+```text
+bxrig network [status] [--json]
+bxrig network list [--rescan] [--json]
+bxrig network speed [--json]
+bxrig network join SSID [--password-file=FILE] [--hidden] [--yes] [--dry-run] [--json]
+bxrig network forget SSID [--yes] [--dry-run] [--json]
+bxrig network disconnect SSID|ethernet [--yes] [--dry-run] [--json]
+bxrig network auto SSID on|off [--yes] [--dry-run] [--json]
+bxrig network metered SSID on|off [--yes] [--dry-run] [--json]
+bxrig network radio on|off [--yes] [--dry-run] [--json]
+bxrig network hotspot on|off|status|clients|qr [--ssid=NAME] [--password-file=FILE] [--yes] [--dry-run] [--json]
+```
+
+Changes the system: needs `--yes`. Without it you get the plan (exit 2); `--dry-run` shows it and exits 0.
+
+```bash
+bxrig network status --json
+bxrig network list --rescan
+bxrig network join Home-5G --password-file=~/.secrets/wifi --yes
+```
+
+> Read commands change nothing. join, forget, auto, metered, radio and hotspot on or off show their plan and need --yes. Status carries the band, address, gateway, DNS, the VPN in use, whether a sign-in page is waiting (captive), the Ethernet link and the hotspot. speed shows the last result of `bxrig system speedtest network`.
+
 ### `bxrig airplane` {#bxrig-airplane}
 
 Airplane mode: block or unblock every radio (Wi-Fi, Bluetooth, mobile).
@@ -2336,25 +2414,47 @@ bxrig input layouts menu
 
 ### `bxrig audio` {#bxrig-audio}
 
-Sound server status: outputs, inputs, volumes and the defaults.
+Sound: outputs, inputs, volumes, per-app mixing, the equalizer and the quality settings.
 
 ```text
 bxrig audio status [--json]
+bxrig audio devices|apps [--json]
+bxrig audio default sink|source NAME [--yes] [--dry-run] [--json]
+bxrig audio volume [sink|source] PERCENT [--yes] [--dry-run] [--json]
+bxrig audio mute [sink|source] [on|off|toggle] [--yes] [--dry-run] [--json]
+bxrig audio app ID volume PERCENT [--yes] [--dry-run] [--json]
+bxrig audio app ID mute [on|off|toggle] [--yes] [--dry-run] [--json]
+bxrig audio app ID route SINK [--yes] [--dry-run] [--json]
+bxrig audio eq [status]|on|off|preset NAME [--yes] [--dry-run] [--json]
+bxrig audio eq band N DB|preamp DB [--value=DB] [--yes] [--dry-run] [--json]
+bxrig audio advanced [get] [--json]
+bxrig audio advanced set boost|echo|mono|noise|normalize on|off [--yes] [--dry-run] [--json]
+bxrig audio advanced set balance N|rate HZ|latency low|balanced|smooth [--value=N] [--yes] [--dry-run] [--json]
 ```
+
+Changes the system: needs `--yes`. Without it you get the plan (exit 2); `--dry-run` shows it and exits 0.
 
 ```bash
 bxrig audio status
-bxrig audio status --json
+bxrig audio devices --json
+bxrig audio default sink alsa_output.pci-0000_00_1f.3.analog-stereo --yes
+bxrig audio mute toggle --yes
+bxrig audio eq preset bass --yes
 ```
 
-> Read only, through `pactl`. Volume and mixing are in the bar panel (Super+Ctrl+A) and in the terminal mixer in the Hardware menu. Exit 4 when `pactl` is missing or no sound server answers.
+> Read commands change nothing, through `pactl`. Every change shows its plan and needs --yes. PERCENT is 0 to 150. The equalizer and the quality settings are saved in ~/.config/bxrig/audio.json and written as PipeWire drop-ins in ~/.config/pipewire/pipewire.conf.d (bxrig-eq.conf, bxrig-quality.conf, bxrig-echo.conf); applying one restarts PipeWire. Presets: flat, bass, vocal, treble, movie. The Volume panel and the bar volume button use these. Exit 4 when `pactl` is missing or no sound server answers.
 
 ### `bxrig bluetooth` {#bxrig-bluetooth}
 
 Bluetooth status (the service, the adapter and the paired devices) and the resume fix for mice that stop responding after suspend.
 
 ```text
-bxrig bluetooth status [--json] | bluetooth resume-fix [on|off|status] [--yes] [--dry-run] [--json]
+bxrig bluetooth status [--json]
+bxrig bluetooth list [--json]
+bxrig bluetooth connect|disconnect|forget|pair|trust|untrust ADDRESS [--yes] [--dry-run] [--json]
+bxrig bluetooth rename ADDRESS NAME [--yes] [--dry-run] [--json]
+bxrig bluetooth power|scan on|off [--yes] [--dry-run] [--json]
+bxrig bluetooth resume-fix [on|off|status] [--yes] [--dry-run] [--json]
 ```
 
 Changes the system: needs `--yes`. Without it you get the plan (exit 2); `--dry-run` shows it and exits 0.
@@ -2366,7 +2466,7 @@ bxrig bluetooth resume-fix
 bxrig bluetooth resume-fix on --yes
 ```
 
-> Read only, through `bluetoothctl` and `systemctl`. Pairing is in the bar panel (Super+Ctrl+B) and in the terminal UI in the Hardware menu. Exit 4 when `bluetoothctl` is missing.
+> status and list read only, through `bluetoothctl` and `systemctl`; list adds each device's kind, trust and battery. The changes (connect, disconnect, forget, pair, trust, rename, power, scan) show their plan and need --yes; rename sets the device alias through busctl. The Bluetooth panel and the bar button use these. Exit 4 when `bluetoothctl` is missing.
 
 ### `bxrig wifi` {#bxrig-wifi}
 
