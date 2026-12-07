@@ -31,8 +31,13 @@ Type `value` is written `--flag=VALUE`, `bool` is written bare, and `any` was fo
 | `reinstall` | `--from-system` | any |  | With --print-answers, read answers from what this machine has |
 | `reinstall` | `--print-answers` | any |  | Print your saved answers and exit |
 | `reinstall` | `--rerun` | any |  | Always on for reinstall (starts from your saved answers) |
-| `wizard` | `--answers` | value |  | Start the pages from the answers in this JSON file |
+| `wizard` | `--answers` | value | `answers.json` | Start the pages from the answers in this JSON file |
+| `wizard` | `--dry-run` | bool |  | On apply: print the steps and change nothing |
 | `wizard` | `--demo` | bool |  | Show the built-in demo pages |
+| `wizard` | `--live-done` | bool |  | On apply: leave out the steps the welcome pages already applied live |
+| `wizard` | `--page` | value | `theme_page` | On apply: run only the live steps of this welcome page |
+| `wizard` | `--yes` | bool |  | On apply: run the steps (without it, print the plan and exit 2) |
+| `wizard` | `--stage` | value |  | On spec and apply: welcome (default) or install |
 | `wizard` | `--out` | value |  | Write the final answers to this JSON file |
 | `wizard` | `--pages` | value |  | Show the pages defined in this JSON file |
 | `welcome` | `--answers` | value | `answers.json` | Run the welcome steps from this answers file, no wizard |

@@ -1,0 +1,135 @@
+/**
+ * `bxrig wizard spec` and `bxrig wizard apply`: the setup wizard as data and as a runner, for the Noctalia setup panel.
+ *
+ * `wizard spec [--stage=welcome|install] [--json]` prints the wizard's pages (the same JSON the terminal wizards read) and, next to
+ * them, the answers this machine already gives (what is installed and set now), so the panel opens on the real desktop state.
+ * `wizard apply --answers=FILE [--stage=...] [--page=ID | --live-done] [--yes] [--dry-run] [--json]` turns the answers into the
+ * stage's steps (bxrig.InitPlan) and runs them through the same executor as `init` and `welcome` (bxrig.Init); every step is an
+ * ordinary bxrig command. Nothing is saved: the answers are input for this run only, and a secret answer holds just "stored" (the
+ * panel put the key in the keyring itself with `secrets set`).
+ * With --json each step prints one JSON line when it starts and when it ends, then the usual envelope as the last line.
+ * `--page=ID` runs only the steps the welcome wizard applies live when that page is left (Welcome.livePages); `--live-done` runs
+ * the rest, leaving those out.
+ * Exit: 0 done, 2 plan printed without --yes, 4 precondition (bad answers file, unknown stage or page), 7 some steps failed.
+ * Works with bxrig.Init, bxrig.InitPlan, bxrig.Welcome and bxrig.SystemState.
+ */
+class WizardApi {
+
+	/**
+	 * Makes the command.
+	 *
+	 * @param cli The shared output helper made in Main.bx (bxrig.util.Cli).
+	 * @param runner A function( argv, timeout ) that replaces the real processes in tests; "" runs for real.
+	 *
+	 * @return The command.
+	 */
+	function init( cli, runner = "" ) {
+		variables.cli = arguments.cli;
+		variables.out = new bxrig.util.Out( arguments.cli, "wizard" );
+		variables.initCmd = new bxrig.Init( arguments.cli, arguments.runner );
+		variables.welcome = new bxrig.Welcome( arguments.cli, arguments.runner );
+		return this;
+	}
+
+	/**
+	 * The pages of a stage.
+	 *
+	 * @param stage "welcome" (what you see on your desktop) or "install" (the system).
+	 *
+	 * @return The spec struct { title, tagline, pages }, or an empty struct for an unknown stage.
+	 */
+	function pagesOf( stage ) {
+		if ( arguments.stage == "welcome" ) return variables.welcome.wizardSpec();
+		if ( arguments.stage == "install" ) return variables.initCmd.wizardSpec();
+		return {};
+	}
+
+	/**
+	 * Prints a stage's pages and the answers the machine already gives.
+	 *
+	 * @param stage "welcome" (default) or "install".
+	 * @param asJson True prints the JSON envelope with { stage, title, tagline, pages, answers }.
+	 *
+	 * @return The exit code: 0, or 2 for an unknown stage.
+	 */
+	function spec( stage = "welcome", asJson = false ) {
+		var sp = pagesOf( arguments.stage );
+		if ( structIsEmpty( sp ) ) return variables.out.usage( "the stage is welcome or install", arguments.asJson );
+		var current = {};
+		try { current = new bxrig.SystemState().scan( sp ).answers; } catch ( any e ) { current = {}; }
+		var data = { stage: arguments.stage, title: sp.title ?: "", tagline: sp.tagline ?: "", pages: sp.pages, answers: current };
+		var lines = [];
+		for ( var pg in sp.pages ) lines.append( pg.id & "  " & ( pg.title ?: "" ) & "  (" & pg.questions.len() & " questions)" );
+		return variables.out.say( "ok", data, arguments.asJson, lines );
+	}
+
+	/**
+	 * Which of a plan's steps a run leaves out.
+	 *
+	 * @param plan The InitPlan struct { steps }.
+	 * @param page A page id: leave out everything but the steps that page applies live; "" for no page.
+	 * @param liveDone True leaves out the steps some page applies live.
+	 *
+	 * @return An array of steps as their argv joined with spaces (what Init.run takes as skip).
+	 */
+	function skipList( plan, page, liveDone ) {
+		var skip = [];
+		for ( var st in arguments.plan.steps ) {
+			var live = false;
+			var onPage = false;
+			for ( var pid in variables.welcome.livePages() ) {
+				if ( !variables.welcome.isLive( pid, st.id ) ) continue;
+				live = true;
+				if ( pid == arguments.page ) onPage = true;
+			}
+			if ( ( len( arguments.page ) && !onPage ) || ( arguments.liveDone && live ) ) skip.append( st.argv.toList( " " ) );
+		}
+		return skip;
+	}
+
+	/**
+	 * Runs the steps for a set of answers.
+	 *
+	 * @param file The answers file (JSON, a struct id -> value).
+	 * @param stage "welcome" (default) or "install".
+	 * @param page A welcome page id to run only its live steps, or "".
+	 * @param liveDone True leaves out the steps the pages apply live.
+	 * @param yes True runs the steps; false prints them and exits 2.
+	 * @param dry True prints the plan and exits 0.
+	 * @param asJson True prints a JSON line per step, then the envelope.
+	 *
+	 * @return The executor's exit code, or 4 / 2 for bad input.
+	 */
+	function apply( file, stage = "welcome", page = "", liveDone = false, yes = false, dry = false, asJson = false ) {
+		if ( !arrayFind( [ "welcome", "install" ], arguments.stage ) ) return variables.out.usage( "the stage is welcome or install", arguments.asJson );
+		if ( len( arguments.page ) && ( arguments.stage != "welcome" || !structKeyExists( variables.welcome.livePages(), arguments.page ) ) ) return variables.out.precondition( arguments.page & " is not a page that applies live (" & structKeyList( variables.welcome.livePages() ) & ")", arguments.asJson );
+		if ( !len( arguments.file ) ) return variables.out.usage( "wizard apply needs --answers=FILE", arguments.asJson );
+		var answers = {};
+		try {
+			answers = jsonDeserialize( fileRead( arguments.file ) );
+			if ( !isStruct( answers ) ) throw( message = "the answers are not a JSON object" );
+		} catch ( any e ) {
+			return variables.out.precondition( "cannot read the answers file: " & e.message, arguments.asJson );
+		}
+		var skip = skipList( variables.initCmd.stagePlan( answers, arguments.stage ), arguments.page, arguments.liveDone );
+		var code = variables.initCmd.run( answers, arguments.yes, arguments.dry, arguments.asJson, arguments.stage, skip, true );
+		// finishing the whole welcome run (not one page) counts as having done it
+		if ( code == 0 && arguments.yes && !arguments.dry && arguments.stage == "welcome" && !len( arguments.page ) ) variables.welcome.markDone();
+		return code;
+	}
+
+	/**
+	 * Runs `wizard spec|apply`.
+	 *
+	 * @param words The words after `wizard`: [ "spec" ] or [ "apply" ].
+	 * @param opts The command options (stage, answers, page, live-done, yes, dry-run).
+	 * @param asJson True prints JSON.
+	 *
+	 * @return The exit code.
+	 */
+	function run( words, opts, asJson ) {
+		var stage = opts.stage ?: "welcome";
+		if ( arguments.words[ 1 ] == "spec" ) return spec( stage, arguments.asJson );
+		return apply( opts.answers ?: "", stage, opts.page ?: "", structKeyExists( opts, "live-done" ), structKeyExists( opts, "yes" ), structKeyExists( opts, "dry-run" ), arguments.asJson );
+	}
+}

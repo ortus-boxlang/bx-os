@@ -115,14 +115,20 @@ bxrig reinstall
 
 ### `bxrig wizard` {#bxrig-wizard}
 
-Wizard pieces for scripts: render the demo screens or a pages file.
+The setup wizard for scripts and the setup panel: its pages and live answers (spec), a run of its steps (apply), the demo screens.
 
 ```text
 bxrig wizard --demo [--out=FILE] | --pages=FILE [--out=FILE] [--answers=FILE]
+bxrig wizard spec [--stage=welcome|install] [--json]
+bxrig wizard apply --answers=FILE [--stage=welcome|install] [--page=ID | --live-done] [--yes] [--dry-run] [--json]
 ```
+
+Changes the system: needs `--yes`. Without it you get the plan (exit 2); `--dry-run` shows it and exits 0.
 
 ```bash
 bxrig wizard --demo
+bxrig wizard spec --json
+bxrig wizard apply --answers=answers.json --page=theme_page --yes --json
 ```
 
 ### `bxrig welcome` {#bxrig-welcome}

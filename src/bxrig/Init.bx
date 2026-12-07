@@ -182,10 +182,11 @@ class Init {
 	 * @param asJson True prints the JSON envelope.
 	 * @param stage "install" (default), "welcome" or "all".
 	 * @param skip Steps to leave out, each as its argv joined with spaces.
+	 * @param stream True (with asJson) prints one JSON line per step as it starts and ends ({ event: "step", id, title, status: start|done|failed|skipped, ... }) before the closing envelope; the Noctalia setup panel reads them.
 	 *
 	 * @return The exit code: 0 done, 2 plan printed without --yes, 4 precondition, 7 some steps failed after others worked, else the first failed step's code.
 	 */
-	function run( answers, yes, dryRun, asJson, stage = "install", skip = [] ) {
+	function run( answers, yes, dryRun, asJson, stage = "install", skip = [], stream = false ) {
 		var plan = stagePlan( arguments.answers, arguments.stage, arguments.skip );
 		var unknown = dropUnknown( plan );
 		var data = { steps: plan.steps, pending: plan.pending, errors: plan.errors, done: [], failed: [], skipped: [] };
@@ -230,6 +231,7 @@ class Init {
 			log.line( "==> step " & step.id & ": " & step.title );
 			log.line( "    command: " & argv.toList( " " ) );
 			var t0 = getTickCount();
+			if ( arguments.stream && arguments.asJson ) println( jsonSerialize( { event: "step", id: step.id, title: step.title, status: "start" } ) );
 			var r = variables.inst.proc().exec( argv, 3600 );
 			if ( len( r.output ?: "" ) ) log.output( step.id, r.output );
 			log.line( "    exit " & ( r.timeout ? "124 (timed out)" : r.exitCode ) & " after " & int( ( getTickCount() - t0 ) / 1000 ) & " s" );
@@ -238,6 +240,7 @@ class Init {
 				// an optional step (typing a key) that could not run is reported, and the plan goes on
 				var why = new bxrig.util.Text().reason( variables.inst.proc().why( r ) );
 				data.skipped.append( { id: step.id, reason: "could not run (exit " & ( r.timeout ? 124 : r.exitCode ) & ")" & ( len( why ) ? ": " & why : "" ) & "; do it later: " & commandFor( step ).toList( " " ) } );
+				if ( arguments.stream && arguments.asJson ) println( jsonSerialize( { event: "step", id: step.id, title: step.title, status: "skipped", reason: data.skipped[ data.skipped.len() ].reason } ) );
 			} else if ( r.timeout || r.exitCode != 0 ) {
 				// the real error text (the last lines of what the step printed), not only its exit code
 				var bad = { id: step.id, exit: r.timeout ? 124 : r.exitCode, command: argv.toList( " " ) };
@@ -246,7 +249,11 @@ class Init {
 				else if ( r.timeout ) bad.output = "timed out";
 				data.failed.append( bad );
 				if ( !firstCode ) firstCode = r.timeout ? 124 : r.exitCode;
-			} else data.done.append( { id: step.id } );
+				if ( arguments.stream && arguments.asJson ) println( jsonSerialize( { event: "step", id: step.id, title: step.title, status: "failed", exit: bad.exit, output: bad.output ?: "" } ) );
+			} else {
+				data.done.append( { id: step.id } );
+				if ( arguments.stream && arguments.asJson ) println( jsonSerialize( { event: "step", id: step.id, title: step.title, status: "done" } ) );
+			}
 		}
 		var exit = !data.failed.len() ? 0 : ( data.done.len() ? 7 : firstCode );
 		if ( arguments.asJson ) { println( variables.cli.envelope( "init", exit, data ) ); return exit; }
