@@ -6,6 +6,9 @@ mkdir -p "$HOME" "$XDG_STATE_HOME" "$XDG_CONFIG_HOME"
 run() { PATH="$tmp/bin:$PATH" "$binary" "$@"; }
 marker="$XDG_STATE_HOME/bxrig/welcome-done"
 run welcome status --json | jq -e '.data.done == false' >/dev/null || fail 'status: not done at first'
+run welcome skip --json | jq -e '.ok' >/dev/null && [[ -e "$marker" ]] || fail 'skip marks the welcome done'
+run welcome status --json | jq -e '.data.done == true' >/dev/null || fail 'status after skip'
+rm -f "$marker"
 printf '%s\n' '{"theme_name":"nord","bar_position":"top","dock":true,"night_shift":true,"launcher":"vicinae","ai_local":["llamacpp","ollama"],"ai_agents":["claude-code"]}' > "$tmp/a.json"
 # the welcome plan: its packages first, then what you see; nothing of the install
 run welcome --answers="$tmp/a.json" --dry-run --json | jq -e '.data.steps[0].id == "welcome-apps" and ([.data.steps[].id] | index("theme") != null and index("bar") != null and index("ai-setup") != null and index("hyprland") == null)' >/dev/null || fail 'welcome plan'

@@ -1,0 +1,81 @@
+// The BxRig Noctalia plugin bxrig/setup (the setup wizard window): manifest, files, translations, a structural check of the Luau and the
+// commands it runs. Run from src/: (cd src && matchbox ../tests/plugin_setup_test.bxs)
+testkit = new lib.Check( "setup plugin" );
+root = expandPath( "../templates/noctalia-plugins" );
+dir = root & "/setup";
+function textOf( rel ) { return fileRead( root & "/" & rel ); }
+// Opens minus closes of Luau blocks, strings and comments ignored.
+function bare( text ) {
+	var out = "";
+	for ( var line in listToArray( text, chr( 10 ), true ) ) {
+		var i = 1;
+		var res = "";
+		var q = "";
+		while ( i <= len( line ) ) {
+			var ch = mid( line, i, 1 );
+			if ( len( q ) ) {
+				if ( compare( ch, "\" ) == 0 ) { i += 2; continue; }
+				if ( compare( ch, q ) == 0 ) q = "";
+			} else if ( compare( ch, '"' ) == 0 || compare( ch, "'" ) == 0 ) { q = ch; res &= '""'; }
+			else if ( compare( ch, "-" ) == 0 && compare( mid( line, i, 2 ), "--" ) == 0 ) break;
+			else res &= ch;
+			i++;
+		}
+		out &= res & chr( 10 );
+	}
+	return out;
+}
+function balance( text ) {
+	var words = listToArray( " " & reReplace( bare( text ), "[^A-Za-z_0-9]", " ", "all" ) & " ", " ", false );
+	var depth = 0;
+	var loopHead = 0;
+	for ( var w in words ) {
+		if ( compare( w, "function" ) == 0 || compare( w, "if" ) == 0 ) depth++;
+		else if ( compare( w, "for" ) == 0 || compare( w, "while" ) == 0 ) loopHead++;
+		else if ( compare( w, "do" ) == 0 ) { if ( loopHead > 0 ) loopHead--; depth++; }
+		else if ( compare( w, "end" ) == 0 ) depth--;
+	}
+	return depth;
+}
+
+testkit.check( "the folder exists", directoryExists( dir ) );
+manifest = textOf( "setup/plugin.toml" );
+testkit.check( "id bxrig/setup, plugin_api 43, one floating window in the middle that an outside click does not dismiss", find( 'id = "bxrig/setup"', manifest ) > 0 && find( "plugin_api = 43", manifest ) > 0 && find( 'dependencies = ["bxrig"]', manifest ) > 0 && find( 'id = "panel"', manifest ) > 0 && find( 'placement = "floating"', manifest ) > 0 && find( 'position = "center"', manifest ) > 0 && find( 'dismiss_on_outside_click = false', manifest ) > 0 );
+ok = true;
+for ( line in listToArray( manifest, chr( 10 ) ) ) if ( reFind( '^entry = "', trim( line ) ) && !fileExists( dir & "/" & listFirst( listRest( trim( line ), '"' ), '"' ) ) ) ok = false;
+testkit.check( "every entry script of the manifest exists", ok );
+testkit.check( "bxrig.luau, kit.luau and framework.luau are the shared copies, byte for byte", textOf( "setup/bxrig.luau" ) == textOf( "agents/bxrig.luau" ) && textOf( "setup/kit.luau" ) == textOf( "agents/kit.luau" ) && textOf( "setup/framework.luau" ) == textOf( "agents/framework.luau" ) );
+tr = jsonDeserialize( textOf( "setup/translations/en.json" ) );
+testkit.check( "translations: the command setting texts and a title", structKeyExists( tr, "title" ) && structKeyExists( tr.settings, "command" ) );
+ok = true;
+for ( f in directoryList( dir, false, "name" ) ) if ( right( f, 5 ) == ".luau" ) {
+	t = textOf( "setup/" & f );
+	if ( compare( left( t, 12 ), "--!nonstrict" ) != 0 ) { ok = false; println( "  no --!nonstrict in " & f ); }
+	if ( balance( t ) != 0 ) { ok = false; println( "  unbalanced blocks in " & f & " (" & balance( t ) & ")" ); }
+}
+testkit.check( "every script is nonstrict and its blocks balance", ok );
+ok = true;
+for ( f in directoryList( dir, true, "path" ) ) if ( !directoryExists( f ) && find( chr( 8212 ), fileRead( f ) ) ) { ok = false; println( "  em dash in " & f ); }
+testkit.check( "no em dash in any file", ok );
+
+pn = textOf( "setup/panel.luau" );
+testkit.check( "panel: pages come from `wizard state` and a change recomputes them", find( '"wizard", "state", "--stage=welcome", "--json"', pn ) > 0 && find( '"--answers="', pn ) > 0 && find( "local function setAnswer", pn ) > 0 );
+testkit.check( "panel: a live page is applied on Next with `wizard apply --page=ID`, the rest streamed with --live-done", find( '"--page=" .. page.id', pn ) > 0 && find( "--live-done --yes --json", pn ) > 0 && find( "noctalia.runStream", pn ) > 0 );
+testkit.check( "panel: Skip runs `welcome skip`", find( '{ "welcome", "skip", "--json" }', pn ) > 0 );
+testkit.check( "panel: every question type has a control (choice, multi, confirm, number, text, secret, info)", find( 'q.type == "choice"', pn ) > 0 && find( 'q.type == "multi"', pn ) > 0 && find( 'q.type == "confirm"', pn ) > 0 && find( 'q.type == "number"', pn ) > 0 && find( 'q.type == "text"', pn ) > 0 && find( 'q.type == "secret"', pn ) > 0 && find( 'q.type == "info"', pn ) > 0 );
+testkit.check( "panel: a typed key goes to a private file, `secrets set NAME --from-file`, is removed at once and never reaches the answers", find( '"secrets", "set", q.env, "--from-file=" .. file', pn ) > 0 && find( "noctalia.removeFile(file)", pn ) > 0 && find( 'answers[q.id] = "stored"', pn ) > 0 && find( "password = true", pn ) > 0 );
+testkit.check( "panel: answers file is removed when it closes", find( 'noctalia.removeFile(dataFile("answers.json"))', pn ) > 0 && find( "function onClose()", pn ) > 0 && find( "function onOpen(", pn ) > 0 );
+testkit.check( "panel runs no shell of its own beyond the quoted bxrig stream and no sudo", find( "os.execute", pn ) == 0 && find( "sudo", bare( pn ) ) == 0 );
+// every verb the panel runs is in the CLI's usage text
+uw = new bxrig.CommandSpec().usage( "wizard" );
+uc = new bxrig.CommandSpec().usage( "welcome" );
+ok = true;
+for ( verb in [ "state", "apply", "--page", "--live-done" ] ) if ( !find( verb, uw ) ) { ok = false; println( "  wizard usage lacks: " & verb ); }
+if ( !find( "skip", uc ) ) { ok = false; println( "  welcome usage lacks skip" ); }
+testkit.check( "the CLI knows every wizard and welcome verb the panel runs", ok );
+cfg = fileRead( expandPath( "../src/bxrig/NoctaliaConfig.bx" ) );
+testkit.check( "the setup plugin is in the enabled list", find( '"bxrig/setup"', cfg ) > 0 );
+starter = new bxrig.Starter( true );
+targets = starter.entries().map( function( e ) { return e.target; } ).filter( function( t ) { return find( "/noctalia/plugins/setup/", t ) > 0; } );
+testkit.check( "starter: the setup plugin's six files are installed beside the other plugins", targets.len() == 6 );
+testkit.done( "all passed" );

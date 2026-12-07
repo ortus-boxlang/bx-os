@@ -3,6 +3,9 @@
  *
  * `wizard spec [--stage=welcome|install] [--json]` prints the wizard's pages (the same JSON the terminal wizards read) and, next to
  * them, the answers this machine already gives (what is installed and set now), so the panel opens on the real desktop state.
+ * `wizard state [--stage=...] [--answers=FILE] [--json]` is the same pages with the answers filled in and every question marked
+ * shown or hidden by its `when`, so a panel needs no condition logic of its own: it writes its answers to a file, asks for the state
+ * and draws what comes back.
  * `wizard apply --answers=FILE [--stage=...] [--page=ID | --live-done] [--yes] [--dry-run] [--json]` turns the answers into the
  * stage's steps (bxrig.InitPlan) and runs them through the same executor as `init` and `welcome` (bxrig.Init); every step is an
  * ordinary bxrig command. Nothing is saved: the answers are input for this run only, and a secret answer holds just "stored" (the
@@ -64,6 +67,48 @@ class WizardApi {
 	}
 
 	/**
+	 * The pages with the answers filled in and each page and question marked shown or hidden.
+	 *
+	 * The answers file may be partial (or missing: then only the defaults and this machine's current answers apply). A question without
+	 * an answer has its default. Secret questions never carry a value (only "stored" once the panel saved the key in the keyring).
+	 *
+	 * @param stage "welcome" (default) or "install".
+	 * @param file The answers file the panel keeps, or "" for none.
+	 * @param asJson True prints the JSON envelope with { stage, steps, pages, answers }; a page has `live` when `wizard apply --page=ID` applies its steps at once.
+	 *
+	 * @return The exit code: 0, 2 for an unknown stage, 4 for an unreadable answers file.
+	 */
+	function state( stage = "welcome", file = "", asJson = false ) {
+		var sp = pagesOf( arguments.stage );
+		if ( structIsEmpty( sp ) ) return variables.out.usage( "the stage is welcome or install", arguments.asJson );
+		var preset = {};
+		if ( len( arguments.file ) ) {
+			preset = new bxrig.util.JsonStore().load( arguments.file, "" );
+			if ( !isStruct( preset ) ) return variables.out.precondition( "cannot read the answers file " & arguments.file & " (missing, or not a JSON object)", arguments.asJson );
+		}
+		// this machine's own answers first, the panel's on top
+		var base = {};
+		try { base = new bxrig.SystemState().scan( sp ).answers; } catch ( any e ) { base = {}; }
+		for ( var k in preset ) base[ k ] = preset[ k ];
+		var app = new bxrig.WizardApp( sp, base );
+		var pages = [];
+		var n = 0;
+		for ( var pg in sp.pages ) {
+			n++;
+			var entry = { id: pg.id, title: pg.title ?: "", intro: pg.intro ?: "", visible: app.pageVisible( n ), step: app.stepOf( n ), live: arguments.stage == "welcome" && structKeyExists( variables.welcome.livePages(), pg.id ), questions: [] };
+			for ( var q in pg.questions ) {
+				var item = duplicate( q );
+				item.visible = app.isVisible( q );
+				if ( q.type != "info" ) item.value = q.type == "secret" ? ( ( preset[ q.id ] ?: "" ) == "stored" ? "stored" : "" ) : app.answers()[ q.id ];
+				entry.questions.append( item );
+			}
+			pages.append( entry );
+		}
+		var data = { stage: arguments.stage, steps: app.stepCount(), pages: pages, answers: app.finalAnswers() };
+		return variables.out.say( "ok", data, arguments.asJson, [ pages.len() & " pages, " & app.visiblePages().len() & " shown" ] );
+	}
+
+	/**
 	 * Which of a plan's steps a run leaves out.
 	 *
 	 * @param plan The InitPlan struct { steps }.
@@ -116,7 +161,7 @@ class WizardApi {
 	/**
 	 * Runs `wizard spec|apply`.
 	 *
-	 * @param words The words after `wizard`: [ "spec" ] or [ "apply" ].
+	 * @param words The words after `wizard`: [ "spec" ], [ "state" ] or [ "apply" ].
 	 * @param opts The command options (stage, answers, page, live-done, yes, dry-run).
 	 * @param asJson True prints JSON.
 	 *
@@ -125,6 +170,7 @@ class WizardApi {
 	function run( words, opts, asJson ) {
 		var stage = opts.stage ?: "welcome";
 		if ( arguments.words[ 1 ] == "spec" ) return spec( stage, arguments.asJson );
+		if ( arguments.words[ 1 ] == "state" ) return state( stage, opts.answers ?: "", arguments.asJson );
 		return apply( opts.answers ?: "", stage, opts.page ?: "", structKeyExists( opts, "live-done" ), structKeyExists( opts, "yes" ), structKeyExists( opts, "dry-run" ), arguments.asJson );
 	}
 }

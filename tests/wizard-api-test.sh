@@ -19,6 +19,13 @@ run "$binary" wizard spec --stage=install --json | jq -e '.data.stage == "instal
 run "$binary" wizard spec | grep -q '^theme_page  Theme' || fail 'spec text lists the pages'
 [[ "$(code "$binary" wizard spec --stage=nope)" == 2 ]] || fail 'an unknown stage exits 2'
 
+# state: the pages with answers filled in, each question marked shown or hidden by its `when`
+printf '{"weather":false}' > "$tmp/s1.json"; printf '{"weather":true,"weather_place":"Lima"}' > "$tmp/s2.json"
+shown() { run "$binary" wizard state --answers="$1" --json | jq -r '[.data.pages[].questions[] | select(.id == "weather_place")] | .[0].visible'; }
+[[ "$(shown "$tmp/s1.json")" == false && "$(shown "$tmp/s2.json")" == true ]] || fail 'state: a when condition shows and hides a question'
+run "$binary" wizard state --answers="$tmp/s2.json" --json | jq -e '.data.answers.weather_place == "Lima" and .data.steps > 5 and ([.data.pages[] | select(.visible)] | length) > 5 and (.data.pages[0].questions[0] | has("visible"))' >/dev/null || fail 'state: answers, steps and pages'
+run "$binary" wizard state --json | jq -e '.ok and (.data.pages | length) > 5' >/dev/null || fail 'state without an answers file'
+[[ "$(code "$binary" wizard state --answers="$tmp/missing.json")" == 4 ]] || fail 'state: a missing answers file exits 4'
 printf '{"theme_name":"nord","bar_position":"top"}' > "$tmp/a.json"
 # the plan, a dry run, nothing run
 : > "$LOG"

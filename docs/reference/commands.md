@@ -120,6 +120,7 @@ The setup wizard for scripts and the setup panel: its pages and live answers (sp
 ```text
 bxrig wizard --demo [--out=FILE] | --pages=FILE [--out=FILE] [--answers=FILE]
 bxrig wizard spec [--stage=welcome|install] [--json]
+bxrig wizard state [--stage=welcome|install] [--answers=FILE] [--json]
 bxrig wizard apply --answers=FILE [--stage=welcome|install] [--page=ID | --live-done] [--yes] [--dry-run] [--json]
 ```
 
@@ -128,6 +129,7 @@ Changes the system: needs `--yes`. Without it you get the plan (exit 2); `--dry-
 ```bash
 bxrig wizard --demo
 bxrig wizard spec --json
+bxrig wizard state --answers=answers.json --json
 bxrig wizard apply --answers=answers.json --page=theme_page --yes --json
 ```
 
@@ -136,7 +138,7 @@ bxrig wizard apply --answers=answers.json --page=theme_page --yes --json
 The welcome wizard for your first login: look, theme, bar and AI, applied on your real desktop.
 
 ```text
-bxrig welcome [--plain] | welcome --window | welcome --answers=FILE [--yes] [--dry-run] [--json] | welcome status [--json]
+bxrig welcome [--plain] | welcome --window | welcome --answers=FILE [--yes] [--dry-run] [--json] | welcome status [--json] | welcome skip [--json]
 ```
 
 Changes the system: needs `--yes`. Without it you get the plan (exit 2); `--dry-run` shows it and exits 0.
