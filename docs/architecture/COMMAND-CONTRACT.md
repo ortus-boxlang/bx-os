@@ -1286,7 +1286,7 @@ The Clock panel (plugin `bxrig/clock`) shows weather per zone, a Format page, a 
 - `time in PLACE`: `{ place, time, date, relative_day, abbrev, offset, weather }`. `time world add|set|remove` accept places as well as zones (a place is looked up, saved with its coordinates under `places` in `worldclock.json`); `time zone PLACE` does the same for the machine. The bar clock shows only the date and time; there is no `time bar weather` setting.
 - Exit: 0 done, 2 bad usage or a plan without `--yes`, 4 no such place or none set, 6 the service could not be reached.
 - `time near @LAT,LON` (the zone of `zone1970.tab` nearest to a point; the `@` keeps a minus sign from looking like an option): `{ zone, city, note, distance_km, time, date, abbrev }`; the Map page uses it for a click.
-- **Wizard:** the Look page asks `weather` (confirm) and `weather_place` (text, empty means guess from the IP address); `InitPlan` adds `weather-place` (`weather place PLACE|auto --yes`), an optional step.
+- **Wizard:** the wizard no longer asks for the weather place (its `weather` and `weather_place` questions are gone); set it with `weather place PLACE|auto --yes` or in the island Weather tab.
 - The Dense bar layout puts Noctalia's own weather widget in the middle of the bar, next to the island. Temperature units apply to the cities in the Clock panel.
 - Not decided here (later): translating text on request.
 - Tests: `tests/weather-test.sh` (fake curl, timedatectl, sudo), `tests/plugin_clock_test.bxs`. **Not tested on real hardware:** typing in the panel's search field (the key presses did not reach the popup in the test desktop), Plasma, travel.
