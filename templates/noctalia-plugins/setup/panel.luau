@@ -12,8 +12,9 @@ local ICONS = {
 	input_extras = "keyboard", ai = "sparkles", local_ai = "cpu", boxy_page = "robot", voice = "microphone",
 }
 local AGENT_GLYPHS = {
-	["claude-code"] = "asterisk", ["codex"] = "brand-openai", ["opencode"] = "code", ["cursor"] = "cube", ["gemini"] = "sparkles",
-	["copilot"] = "brand-github-copilot", ["github-copilot"] = "brand-github-copilot", ["pi-agent"] = "terminal-2",
+	["claude-code"] = "asterisk", ["codex"] = "brand-openai", ["codex-cli"] = "brand-openai", ["opencode"] = "code", ["opencode-cli"] = "code",
+	["cursor"] = "cube", ["gemini"] = "sparkles", ["gemini-cli"] = "sparkles", ["copilot"] = "brand-github-copilot",
+	["copilot-cli"] = "brand-github-copilot", ["github-copilot"] = "brand-github-copilot", ["pi-agent"] = "terminal-2",
 }
 
 local state = nil -- the last `wizard state` answer: { pages, answers, steps }
@@ -41,6 +42,13 @@ local function dataFile(name)
 	local dir = noctalia.pluginDataDir()
 	noctalia.mkdirAll(dir)
 	return dir .. "/" .. name
+end
+
+-- Removes what this run left in the plugin data folder (answers, progress, the final run's lines); keys were never in it.
+local function cleanup()
+	for _, f in ipairs({ "answers.json", "progress.json", "apply.jsonl" }) do
+		noctalia.removeFile(dataFile(f))
+	end
 end
 
 -- Writes the answers where `bxrig wizard` can read them; the marker key keeps an empty table an object in JSON.
@@ -149,6 +157,10 @@ local function choiceControl(q)
 			end
 			table.insert(cards, ui.column({ key = "c-" .. q.id .. "-" .. tostring(o.value), gap = 2, flexGrow = 1, paddingH = 12, paddingV = 9, radius = 14, fill = on and "primary/0.14" or "on_surface/0.06", onClick = function() setAnswer(q.id, o.value) end }, kids))
 		end
+		-- up to three cards sit side by side (rows do not wrap), four stack
+		if #opts <= 3 then
+			return ui.row({ gap = 8 }, cards)
+		end
 		return ui.column({ gap = 6 }, cards)
 	end
 	local list = {}
@@ -167,7 +179,7 @@ local function multiControl(q)
 	local chosen = type(answers[q.id]) == "table" and answers[q.id] or {}
 	for _, o in ipairs(optionList(q)) do
 		local on = contains(chosen, o.value)
-		local glyph = AGENT_GLYPHS[tostring(o.icon or o.value)] or o.icon
+		local glyph = AGENT_GLYPHS[tostring(o.icon or o.value)] or (o.icon ~= nil and "terminal-2" or nil)
 		table.insert(chips, ui.row({ key = "m-" .. q.id .. "-" .. tostring(o.value), gap = 6, align = "center", paddingH = 12, paddingV = 7, radius = 16, fill = on and "primary/0.18" or "on_surface/0.06", onClick = function()
 			local next = {}
 			for _, v in ipairs(chosen) do
@@ -229,8 +241,13 @@ local function questionBlock(q)
 		return control(q)
 	end
 	local kids = { ui.label({ text = str(q.label), fontSize = 13, fontWeight = "bold" }), control(q) }
-	if q.help ~= nil and q.help ~= "" then
-		table.insert(kids, ui.label({ text = str(q.help), fontSize = 10, color = "on_surface_variant", maxLines = 3 }))
+	local help = q.help
+	if q.type == "secret" then
+		-- the wizard's own text says "as you press Enter"; here the key is saved when you leave the page
+		help = "Typed hidden and saved to your keyring when you press Next. Never written to a file. Leave it empty to add it later: `bxrig secrets set " .. str(q.env) .. "`."
+	end
+	if help ~= nil and help ~= "" then
+		table.insert(kids, ui.label({ text = str(help), fontSize = 10, color = "on_surface_variant", maxLines = 3 }))
 	end
 	return ui.column({ gap = 6 }, kids)
 end
@@ -281,37 +298,72 @@ local function goTo(delta)
 	render()
 end
 
--- Runs the whole rest of the wizard and shows each step as it ends.
+-- A reload of Noctalia's config (a theme, the bar, the dock) closes every panel. So the work runs in a shell that outlives the panel and ends with
+-- `panel-open`; a small progress file tells the panel that opens again where it was (answers.json holds the answers, never a key).
+local OPEN = "noctalia msg panel-open bxrig/setup:panel"
+
+local function progressFile()
+	return dataFile("progress.json")
+end
+
+local function writeProgress(fields)
+	fields.at = noctalia.nowMs()
+	noctalia.writeFile(progressFile(), noctalia.json.encode(fields))
+end
+
+-- The progress left by a panel that was closed by a reload, once: nil when there is none or it is old.
+local function takeProgress()
+	if not noctalia.fileExists(progressFile()) then
+		return nil
+	end
+	local d = noctalia.json.decode(noctalia.readFile(progressFile()) or "")
+	noctalia.removeFile(progressFile())
+	if type(d) ~= "table" or noctalia.nowMs() - (d.at or 0) > 180000 then
+		return nil
+	end
+	return d
+end
+
+-- Reads the step lines the final run wrote; fills `steps` and, once the closing line is there, `result` and the done phase.
+local function readLines()
+	local text = noctalia.fileExists(dataFile("apply.jsonl")) and noctalia.readFile(dataFile("apply.jsonl")) or ""
+	local list = {}
+	for line in string.gmatch(text or "", "[^\n]+") do
+		local d = noctalia.json.decode(line)
+		if type(d) == "table" then
+			if d.event == "step" then
+				local found = false
+				for i, s in ipairs(list) do
+					if s.id == d.id then
+						list[i] = d
+						found = true
+					end
+				end
+				if not found then
+					table.insert(list, d)
+				end
+			elseif d.ok ~= nil then
+				result = type(d.data) == "table" and d.data or {}
+				result.ok = d.ok
+				phase = "done"
+			end
+		end
+	end
+	steps = list
+end
+
+-- Runs the whole rest of the wizard; the steps show as the file fills, and the panel comes back if a reload closed it.
 local function applyAll()
 	phase = "applying"
 	steps = {}
 	result = nil
+	noctalia.removeFile(dataFile("apply.jsonl"))
+	writeProgress({ phase = "applying" })
+	panel.setWantsSecondTicks(true)
 	render()
 	local file = saveAnswers()
-	local cmd = shellQuote(bxrig.command()) .. " wizard apply --answers=" .. shellQuote(file) .. " --live-done --yes --json 2>&1"
-	noctalia.runStream(cmd, function(line)
-		local d = noctalia.json.decode(line)
-		if type(d) ~= "table" then
-			return
-		end
-		if d.event == "step" then
-			local found = false
-			for i, s in ipairs(steps) do
-				if s.id == d.id then
-					steps[i] = d
-					found = true
-				end
-			end
-			if not found then
-				table.insert(steps, d)
-			end
-		elseif d.ok ~= nil then
-			result = type(d.data) == "table" and d.data or {}
-			result.ok = d.ok
-			phase = "done"
-		end
-		render()
-	end)
+	local cmd = shellQuote(bxrig.command()) .. " wizard apply --answers=" .. shellQuote(file) .. " --live-done --yes --json > " .. shellQuote(dataFile("apply.jsonl")) .. " 2>&1; " .. OPEN
+	noctalia.runAsync({ "sh", "-c", cmd })
 end
 
 -- Next: store keys, apply the page now when it is a live one, then move on (or finish on the last page).
@@ -335,9 +387,17 @@ local function nextPage()
 		if page.live == true then
 			pageNote = "Applying " .. str(page.title) .. "..."
 			render()
-			bxrig.run({ "wizard", "apply", "--answers=" .. dataFile("answers.json"), "--page=" .. page.id, "--yes", "--json" }, function(ok, why)
-				if not ok then
-					pageNote = str(page.title) .. " could not be applied: " .. str(why)
+			local from = current
+			writeProgress({ phase = "pages", next = current + 1, last = last })
+			local cmd = shellQuote(bxrig.command()) .. " wizard apply --answers=" .. shellQuote(dataFile("answers.json")) .. " --page=" .. page.id .. " --yes --json > /dev/null 2>&1; rc=$?; " .. OPEN .. " >/dev/null 2>&1; exit $rc"
+			noctalia.runAsync({ "sh", "-c", cmd }, function(res)
+				-- still the same panel (nothing reloaded): go on here, unless it was already reopened and moved
+				noctalia.removeFile(progressFile())
+				if current ~= from then
+					return
+				end
+				if res.exitCode ~= 0 then
+					pageNote = str(page.title) .. " could not be applied (exit " .. tostring(res.exitCode) .. ")"
 					render()
 					return
 				end
@@ -350,7 +410,10 @@ local function nextPage()
 end
 
 local function skipAll()
-	bxrig.run({ "welcome", "skip", "--json" }, function() panel.close() end)
+	bxrig.run({ "welcome", "skip", "--json" }, function()
+		cleanup()
+		panel.close()
+	end)
 end
 
 -- ---------------------------------------------------------------------------------------------------------------------------------------
@@ -406,13 +469,20 @@ local function progressView()
 		table.insert(rows, stepRow(s))
 	end
 	local title = phase == "done" and (result ~= nil and result.ok and "Your desktop is ready" or "Done, with a few things to look at") or "Setting up your desktop"
+	local hint = "This can take a few minutes."
+	if phase == "done" then
+		local function count(list)
+			return type(list) == "table" and #list or 0
+		end
+		hint = tostring(count(result and result.done)) .. " done, " .. tostring(count(result and result.skipped)) .. " skipped, " .. tostring(count(result and result.failed)) .. " failed. Fix the red ones later with the command shown."
+	end
 	local footer = kit.footer({
-		hint = phase == "done" and "Everything above ran on this machine." or "This can take a few minutes.",
-		buttons = phase == "done" and { kit.pill("finish", "check", "Finish", function() panel.close() end, "primary") } or {},
+		hint = hint,
+		buttons = phase == "done" and { kit.pill("finish", "check", "Finish", function() cleanup() panel.close() end, "primary") } or {},
 	})
 	panel.render(ui.column({ gap = 14, paddingH = 24, paddingV = 20, flexGrow = 1, fill = "surface", radius = 20 }, {
 		kit.header({ glyph = phase == "done" and "confetti" or "loader", title = title, caption = "Setup" }),
-		ui.scroll({ flexGrow = 1, gap = 4 }, rows),
+		ui.row({ flexGrow = 1 }, { ui.scroll({ flexGrow = 1, gap = 4 }, rows) }),
 		footer,
 	}))
 end
@@ -448,25 +518,59 @@ function render()
 		kit.header({ glyph = ICONS[page.id] or "wand", title = str(page.title), caption = "Welcome to BxRig" }),
 		ui.row({ gap = 18, flexGrow = 1 }, {
 			sidebar(pages),
-			ui.scroll({ flexGrow = 1, gap = 14 }, pageBody(page)),
+			ui.scroll({ key = "pg-" .. tostring(page.id), flexGrow = 1, gap = 14 }, pageBody(page)),
 		}),
 		footer,
 	}))
 end
 
 function onOpen(_context)
-	current = 1
 	openKey = nil
 	pageNote = ""
 	secrets = {}
 	steps = {}
 	result = nil
+	local back = takeProgress()
+	if back ~= nil then
+		-- reopened after a reload: carry on where the wizard was
+		local saved = noctalia.json.decode(noctalia.readFile(dataFile("answers.json")) or "")
+		answers = type(saved) == "table" and saved or {}
+		if back.phase == "applying" then
+			phase = "applying"
+			panel.setWantsSecondTicks(true)
+			readLines()
+			render()
+			return
+		end
+		phase = "loading"
+		render()
+		reload(true, function()
+			phase = "pages"
+			if back.last then
+				applyAll()
+				return
+			end
+			current = back.next or 1
+		end)
+		return
+	end
+	current = 1
 	phase = "loading"
 	render()
 	reload(false)
 end
 
+-- Once a second while the final run is going: show the steps it has written.
+function update()
+	if phase == "applying" then
+		readLines()
+		if phase == "done" then
+			panel.setWantsSecondTicks(false)
+		end
+		render()
+	end
+end
+
 function onClose()
 	secrets = {}
-	noctalia.removeFile(dataFile("answers.json"))
 end
