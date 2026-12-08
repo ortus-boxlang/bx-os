@@ -13,7 +13,7 @@ Status: **decided** means the owner chose it; **planned** means it is agreed and
 
 | Decision | Choice | Status |
 |---|---|---|
-| Top bar layout (wizard) | Asks Minimal, Standard (default, recommended) or Dense, with a preview in the TUI | decided |
+| Top bar layout | Minimal, Standard (default, recommended) or Dense; set in the Appearance panel or with `bxrig appearance bar layout`, previewed on the Control Center's Look page (the wizard no longer asks) | decided |
 | Minimal layout | Keeps workspaces, active window and quick settings | decided |
 | Dock | ON by default; its first icon is the pinned Apps entry (`bxrig-apps.desktop`), which opens the BxRig app grid (`bxrig/launcher:apps`); the built-in launcher button is off; the dock is never disabled: "off" means autohide (50 ms reveal, no reserved space, dots for running apps); its Apps button uses the teal `bxrig-grid` icon and there is no Apps button in the bar | decided |
 | Clock | One widget showing `Nov 5 - 04:00` (format is user-configurable), second in the bar right after the logo; its popover shows other zones with their weather and a route to the calendar; clock and world clock are merged. No weather icon in the clock | decided |
