@@ -115,22 +115,30 @@ bxrig reinstall
 
 ### `bxrig wizard` {#bxrig-wizard}
 
-Wizard pieces for scripts: render the demo screens or a pages file.
+The setup wizard for scripts and the setup panel: its pages and live answers (spec), a run of its steps (apply), the demo screens.
 
 ```text
 bxrig wizard --demo [--out=FILE] | --pages=FILE [--out=FILE] [--answers=FILE]
+bxrig wizard spec [--stage=welcome|install] [--json]
+bxrig wizard state [--stage=welcome|install] [--answers=FILE] [--json]
+bxrig wizard apply --answers=FILE [--stage=welcome|install] [--page=ID | --live-done] [--yes] [--dry-run] [--json]
 ```
+
+Changes the system: needs `--yes`. Without it you get the plan (exit 2); `--dry-run` shows it and exits 0.
 
 ```bash
 bxrig wizard --demo
+bxrig wizard spec --json
+bxrig wizard state --answers=answers.json --json
+bxrig wizard apply --answers=answers.json --page=theme_page --yes --json
 ```
 
 ### `bxrig welcome` {#bxrig-welcome}
 
-The welcome wizard for your first login: look, theme, bar and AI, applied on your real desktop.
+The Welcome setup for your first login, the Noctalia panel bxrig/setup: theme, windows, keyboard and AI, applied on your real desktop.
 
 ```text
-bxrig welcome [--plain] | welcome --window | welcome --answers=FILE [--yes] [--dry-run] [--json] | welcome status [--json]
+bxrig welcome [--first-login] | welcome --answers=FILE [--yes] [--dry-run] [--json] | welcome status [--json] | welcome skip [--json]
 ```
 
 Changes the system: needs `--yes`. Without it you get the plan (exit 2); `--dry-run` shows it and exits 0.
@@ -1810,6 +1818,7 @@ bxrig boxy export [--dir=DIR] | state | listen start|stop|toggle | say TEXT | co
 bxrig boxy icon show|hide|toggle|status [--dry-run] [--yes] [--json]
 bxrig boxy voice [on|off|set] [--url=URL] [--model=M] [--voice=V] [--key=SECRET_NAME] [--format=wav|mp3|opus|flac] [--json]
 bxrig boxy voice local [--lang=auto|en|es] [--voice=NAME] [--accent=latam|castilian] [--speed=N] [--hear=auto|en|es] [--yes] | list [--lang=en|es] | test [--lang=en|es]
+bxrig boxy model [status] | local | cloud PROVIDER [--model=ID] [--url=URL] [--yes] [--dry-run] [--json]
 ```
 
 Changes the system: needs `--yes`. Without it you get the plan (exit 2); `--dry-run` shows it and exits 0.
@@ -1821,6 +1830,7 @@ bxrig boxy voice set --url=https://api.openai.com/v1/audio/speech --model=tts-1 
 bxrig boxy voice local --lang=auto --accent=latam --hear=auto --yes
 bxrig boxy voice test --lang=es
 bxrig boxy listen toggle
+bxrig boxy model cloud openrouter --yes
 ```
 
 ### `bxrig ai` {#bxrig-ai}
@@ -2356,7 +2366,7 @@ bxrig downloads status --json
 
 ### `bxrig cache` {#bxrig-cache}
 
-The cache of slow lists (apps, menu, settings, themes, layouts) that panels ask for.
+The cache of slow lists (apps, themes, keyboard layouts) that panels ask for.
 
 ```text
 bxrig cache [status] [--json]
@@ -2375,7 +2385,7 @@ bxrig cache warm
 bxrig cache paths --json
 ```
 
-> A cache keeps what a BxRig command printed, with a fingerprint of the files it comes from, so installing an app, changing a setting or adding a theme makes the next read rebuild it. The agenda and the weather expire after 5 and 15 minutes instead. The event bus (`cache` source) watches the source folders and runs `cache warm` two seconds after a change. `get` prints the data exactly as the building command does. Wallpapers and downloaded images are not part of it and clear never touches them. Files are in ~/.cache/bxrig/store.
+> A cache keeps what a BxRig command printed, with a fingerprint of the files it comes from, so installing an app, choosing keyboard layouts or adding a theme makes the next read rebuild it. The event bus (`cache` source) watches the source folders and runs `cache warm` two seconds after a change. `get` prints the data exactly as the building command does. Wallpapers and downloaded images are not part of it and clear never touches them. Files are in ~/.cache/bxrig/store.
 
 ### `bxrig strata` {#bxrig-strata}
 
@@ -2409,7 +2419,7 @@ bxrig gpu mode integrated --yes
 
 ### `bxrig input` {#bxrig-input}
 
-Input devices: Apple Magic Mouse and Trackpad, Logitech, the helpers for them, the older doctor and trackpad gestures.
+Input devices (Apple Magic Mouse and Trackpad, Logitech), keyboard layouts, and the system language and formats.
 
 ```text
 bxrig input status [--json]
@@ -2422,6 +2432,8 @@ bxrig input touchpad|touchscreen [on|off|toggle|status] [--json]
 bxrig input natural-scroll [on|off|status] [--dry-run] [--json]
 bxrig input layouts [ID,ID...|status] [--dry-run] [--json]
 bxrig input layouts menu
+bxrig input language [status | list | ID] [--yes] [--dry-run] [--json]
+bxrig input locale [status | list | ID | auto] [--yes] [--dry-run] [--json]
 ```
 
 Changes the system: needs `--yes`. Without it you get the plan (exit 2); `--dry-run` shows it and exits 0.
@@ -2433,9 +2445,13 @@ bxrig input apple --scroll-speed=48 --yes
 bxrig input logitech
 bxrig input touchpad off
 bxrig input layouts menu
+bxrig input language list
+bxrig input language es_ES --yes
+bxrig input locale en_GB --yes
+bxrig input locale auto --yes
 ```
 
-> touchpad and touchscreen switch the device off and on in a Hyprland session (hyprctl eval hl.device); a login turns it back on. The layouts menu selects any layout or variant listed by the system XKB rules.
+> touchpad and touchscreen switch the device off and on in a Hyprland session (hyprctl eval hl.device); a login turns it back on. The layouts menu selects any layout or variant listed by the system XKB rules. `language` sets the system language (LANG: menus, messages) and `locale` sets the formats (dates, numbers, currency, paper size, units) apart from it; `locale auto` makes the formats follow the language. Both come from the locales glibc ships (/usr/share/i18n/SUPPORTED), enable and generate the one you pick, set it with localectl, need your admin password and apply at your next login. A plan prints the commands first.
 
 ### `bxrig audio` {#bxrig-audio}
 
