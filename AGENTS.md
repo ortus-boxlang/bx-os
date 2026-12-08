@@ -36,7 +36,7 @@ Read the relevant skill before working in these areas:
 - `.agents/custom-skills/bxos-connect-plugin/SKILL.md` for the connect plugin (panels, store, admin prompt, bar widgets).
 - `.agents/custom-skills/bxos-appearance-settings/SKILL.md` for bar, dock, island and theme settings and Noctalia config keys.
 - `.agents/custom-skills/bxos-boxlang-gotchas/SKILL.md` for BoxLang pitfalls and the command, docs and test conventions.
-- `.agents/custom-skills/bxos-rig-testing/SKILL.md` for checking panels in a real Noctalia session.
+- `.agents/custom-skills/bxos-session-testing/SKILL.md` for checking panels in a real Noctalia session.
 - `.agents/custom-skills/bxos-power-panel/SKILL.md` for power, battery and charging.
 
 ### BxOS-specific reminders

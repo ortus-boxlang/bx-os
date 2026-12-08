@@ -21,7 +21,7 @@ Read the current docs before adding or rejecting a key: https://docs.noctalia.de
 - `shell.panel.transparency_mode` takes only `solid` or `glass`.
 - Bar keys live under `bar.main.*`, dock keys under `dock.*`. Names differ between bar and dock (the dock has `radius`, not `corner_radius`; `edge_margin` is `margin_edge`).
 - Never `sed` config.toml blindly: a pattern can hit a `[plugin_settings."..."]` header.
-- Do not leave probe values in a rig's state layer. Deleting `settings.toml` also drops enabled plugins, so check `bxos config diff` first.
+- Do not leave probe values in a test session's state layer. Deleting `settings.toml` also drops enabled plugins, so check `bxos config diff` first.
 
 ## Defaults
 

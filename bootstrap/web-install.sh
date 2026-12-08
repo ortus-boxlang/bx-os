@@ -152,7 +152,7 @@ banner() {
 			printf '  %s\n' "${rows[i]}"
 		fi
 	done
-	printf '\n  %sYour dev rig. Beautiful by default.%s\n' "$C_BOLD" "$C_RESET"
+	printf '\n  %sYour dev OS. Beautiful by default.%s\n' "$C_BOLD" "$C_RESET"
 	printf '  %sPowered by BoxLang · www.boxlang.io%s\n' "$C_DIM" "$C_RESET"
 }
 

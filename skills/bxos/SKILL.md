@@ -1,11 +1,11 @@
 ---
 name: bxos
-description: "Use this skill when the user asks about BxOS, the developer rig tool: an opinionated, beautiful desktop for developers, built for CachyOS and Arch today (its own shell, built on Hyprland and Noctalia): its commands, conventions, config files, how to run it safely, or how to change something on a machine that BxOS set up."
+description: "Use this skill when the user asks about BxOS, the developer OS: an opinionated, beautiful desktop for developers, built for CachyOS and Arch today (its own shell, built on Hyprland and Noctalia): its commands, conventions, config files, how to run it safely, or how to change something on a machine that BxOS set up."
 ---
 
 # BxOS
 
-BxOS brings an opinionated, beautiful and efficient desktop to Linux, built for developers. Supported today: CachyOS and Arch Linux (Debian, Ubuntu and Fedora are the direction, not yet supported). It turns a CachyOS or Arch install into a finished developer rig: its own desktop shell (built on Hyprland and Noctalia), BoxLang and MatchBox, apps, shell, AI agents. It is one native binary, `bxos`, written in BoxLang and compiled with MatchBox. Docs: https://bxos.boxlang.io
+BxOS brings an opinionated, beautiful and efficient desktop to Linux, built for developers. Supported today: CachyOS and Arch Linux (Debian, Ubuntu and Fedora are the direction, not yet supported). It turns a CachyOS or Arch install into a finished developer OS: its own desktop shell (built on Hyprland and Noctalia), BoxLang and MatchBox, apps, shell, AI agents. It is one native binary, `bxos`, written in BoxLang and compiled with MatchBox. Docs: https://bxos.boxlang.io
 
 ## Rules every command follows
 

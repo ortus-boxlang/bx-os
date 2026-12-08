@@ -53,4 +53,4 @@ Run the plugin-specific MatchBox test from `src/` when one exists. Structural te
 
 ## Read the current Noctalia docs
 
-Check https://docs.noctalia.dev/noctalia/ (bar, dock, ipc/surfaces, configuration) before claiming a setting or command does not exist, and compare the installed version with the docs version. Related skills: `bxos-connect-plugin`, `bxos-appearance-settings`, `bxos-boxlang-gotchas`, `bxos-rig-testing`.
+Check https://docs.noctalia.dev/noctalia/ (bar, dock, ipc/surfaces, configuration) before claiming a setting or command does not exist, and compare the installed version with the docs version. Related skills: `bxos-connect-plugin`, `bxos-appearance-settings`, `bxos-boxlang-gotchas`, `bxos-session-testing`.

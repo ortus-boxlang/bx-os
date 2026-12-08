@@ -6,7 +6,7 @@ summary: One command installs BxOS and starts the setup wizard.
 
 # Install
 
-One command turns a fresh Linux install into your dev rig. It takes a few minutes and asks once.
+One command turns a fresh Linux install into your dev OS. It takes a few minutes and asks once.
 
 ```bash
 curl -fsSL {{ installUrl }} | bash
@@ -32,7 +32,7 @@ flowchart LR
     C --> P["Put BxOS on PATH"]
     P --> D["Install the core apps"]
     D --> E["Setup wizard"]
-    E --> F["Your rig"]
+    E --> F["Your desktop"]
 ```
 
 1. **Check.** It looks at your distribution and shows you the plan, then asks once.

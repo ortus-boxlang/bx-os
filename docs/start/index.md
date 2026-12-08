@@ -1,12 +1,12 @@
 ---
 title: Start here
 order: 10
-summary: From a fresh Linux install to a working rig in four steps.
+summary: From a fresh Linux install to a working desktop in four steps.
 ---
 
 # Start here
 
-Four steps take you from a fresh install to a rig you can work in.
+Four steps take you from a fresh install to a desktop you can work in.
 
 ```mermaid
 flowchart LR

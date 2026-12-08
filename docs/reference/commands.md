@@ -249,7 +249,7 @@ bxos ascii image photo.jpg --style=ascii --width=80
 
 ### `bxos about` {#bxos-about}
 
-About this rig: the BxOS laptop logo beside the hardware, your dev stack and the look (fastfetch).
+About this machine: the BxOS laptop logo beside the hardware, your dev stack and the look (fastfetch).
 
 ```text
 bxos about [--wait] [--plain] [--json]

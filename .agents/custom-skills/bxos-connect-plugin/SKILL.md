@@ -27,4 +27,4 @@ Anything that needs root calls `store.admin({ "time", "ntp", "on", "--yes" }, { 
 
 ## Checks
 
-`scripts/format.sh --check`, `bootstrap/gen-docs.sh --check`, `git diff --check`, the plugin test, then the real panel in the rig (see `bxos-rig-testing`).
+`scripts/format.sh --check`, `bootstrap/gen-docs.sh --check`, `git diff --check`, the plugin test, then the real panel in a real session (see `bxos-session-testing`).

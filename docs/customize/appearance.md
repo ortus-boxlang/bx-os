@@ -225,11 +225,11 @@ bxos ascii image photo.jpg --style=ascii          # characters from a brightness
 - **`--width`:** 4 to 300 columns; the height follows the picture's shape. Transparent pixels stay blank.
 - Colour follows the same rules as text: on in a terminal, off in a pipe, with `--plain` or with `NO_COLOR`. `--json` returns the lines without colour.
 
-### About this rig
+### About this machine
 
 `bxos about` shows the BxOS laptop, with BX in DOS Rebel on its screen, beside three panels drawn by [fastfetch](https://github.com/fastfetch-cli/fastfetch):
 
-- **rig:** host, CPU, GPU, memory, disk and display
+- **sys:** host, CPU, GPU, memory, disk and display
 - **stack:** BoxLang and MatchBox, Java, Node and pnpm, Git and gh, your editor
 - **look:** OS, desktop, theme, shell and terminal
 
