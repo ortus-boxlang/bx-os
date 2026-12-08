@@ -6,20 +6,20 @@ summary: One table drives xremap and Hyprland, in two styles.
 
 # Shortcuts and Mac keys
 
-One shortcut table drives every key BxRig binds, in two styles: Traditional (classic Super-key tiling) or Mac (Cmd-style keys).
+One shortcut table drives every key BxOS binds, in two styles: Traditional (classic Super-key tiling) or Mac (Cmd-style keys).
 
 ## Try it
 
 ```bash
-bxrig keys sheet                   # the shortcuts browser (Super+K)
-bxrig tui shortcuts                # the same page in the Control Center
-bxrig keys search screenshot       # find a shortcut by words, keys or id
-bxrig keys style mac --yes         # switch to the Mac style
+bxos keys sheet                   # the shortcuts browser (Super+K)
+bxos tui shortcuts                # the same page in the Control Center
+bxos keys search screenshot       # find a shortcut by words, keys or id
+bxos keys style mac --yes         # switch to the Mac style
 ```
 
 ## The shortcuts browser
 
-`Super+K` (or `bxrig keys sheet`) opens the Shortcuts page: every shortcut grouped under tabs (Editing, Apps, Windows and so on), the keys drawn as keycaps, and a detail pane that says how the shortcut is bound.
+`Super+K` (or `bxos keys sheet`) opens the Shortcuts page: every shortcut grouped under tabs (Editing, Apps, Windows and so on), the keys drawn as keycaps, and a detail pane that says how the shortcut is bound.
 
 | Key | What it does |
 | --- | --- |
@@ -36,27 +36,27 @@ From a key binding it opens in its own terminal window. Without a terminal progr
 flowchart LR
   A["Shortcut table"] --> B["Traditional or Mac style"]
   B --> C["xremap: Cmd keys"]
-  B --> D["Hyprland: bxrig.lua"]
+  B --> D["Hyprland: bxos.lua"]
 ```
 
-The table is `src/bxrig/Shortcuts.bx`. Every key BxRig binds is a row, including the window, workspace, arrow, mouse, volume and brightness keys, and each row has a key for each style. xremap is always installed: copy, paste, cut and select all (`Super+C V X A`) are remaps in both styles. Press `Super+K` to see every shortcut in your menu program.
+The table is `src/bxos/Shortcuts.bx`. Every key BxOS binds is a row, including the window, workspace, arrow, mouse, volume and brightness keys, and each row has a key for each style. xremap is always installed: copy, paste, cut and select all (`Super+C V X A`) are remaps in both styles. Press `Super+K` to see every shortcut in your menu program.
 
 ## Change a shortcut
 
 ```bash
-bxrig keys show                         # the table, in the style that is on
-bxrig keys search screenshot           # find a shortcut by words, keys or id
-bxrig keys run color-picker             # run the command a shortcut stands for
-bxrig keys set ai-shell Super+Alt+Y --yes
-bxrig keys reset ai-shell --yes
-bxrig keys conflicts                    # the table, the remaps of the style that is on, and your own hl.bind lines
+bxos keys show                         # the table, in the style that is on
+bxos keys search screenshot           # find a shortcut by words, keys or id
+bxos keys run color-picker             # run the command a shortcut stands for
+bxos keys set ai-shell Super+Alt+Y --yes
+bxos keys reset ai-shell --yes
+bxos keys conflicts                    # the table, the remaps of the style that is on, and your own hl.bind lines
 ```
 
-Your changes live in `~/.config/bxrig/shortcuts.json` and apply to both styles. Remaps (the Cmd keys) are xremap's and cannot be changed this way. `keys set` refuses a key another binding uses or xremap rewrites.
+Your changes live in `~/.config/bxos/shortcuts.json` and apply to both styles. Remaps (the Cmd keys) are xremap's and cannot be changed this way. `keys set` refuses a key another binding uses or xremap rewrites.
 
 ## From the runner
 
-`Super+Alt+Space` opens the menu; its Shortcuts section lists every shortcut, searches them (`bxrig keys search TEXT`), rebinds one (it asks which one and for the new keys, then runs `keys set`), runs the command a shortcut stands for (`bxrig keys run ID`), writes the keys to the BxRig shell, and switches the style. `Super+Escape`, `Super+Ctrl+C`, `Super+Ctrl+O`, `Super+Ctrl+H` and `Super+Shift+Ctrl+A` open the System, Capture, Toggle, Hardware and Agent menus on their own (`bxrig menu open system`).
+`Super+Alt+Space` opens the menu; its Shortcuts section lists every shortcut, searches them (`bxos keys search TEXT`), rebinds one (it asks which one and for the new keys, then runs `keys set`), runs the command a shortcut stands for (`bxos keys run ID`), writes the keys to the BxOS shell, and switches the style. `Super+Escape`, `Super+Ctrl+C`, `Super+Ctrl+O`, `Super+Ctrl+H` and `Super+Shift+Ctrl+A` open the System, Capture, Toggle, Hardware and Agent menus on their own (`bxos menu open system`).
 
 ## Two styles
 
@@ -82,7 +82,7 @@ The keys you will use most, in the Traditional style unless noted:
 | Keys | Does |
 |---|---|
 | `Super+Space` | Launcher: search apps, menu actions, themes and answers |
-| `Super+Alt+Space` | BxRig menu (browse by section) |
+| `Super+Alt+Space` | BxOS menu (browse by section) |
 | `Super+Alt+A` | All apps: the app grid |
 | `Super+Alt+B` | Ask Boxy: the launcher in chat mode |
 | `Super+K` | Shortcut viewer (filter, change keys) |
@@ -101,7 +101,7 @@ The keys you will use most, in the Traditional style unless noted:
 | `Super+Alt+D` | Show or autohide the dock (hover the edge to reveal it) |
 | `Super+Period` / `Super+Shift+Period` | Chat with your default agent (Boxy) in a terminal / its web page (see [BoxLang agents](../ai/boxlang-agents.md)) |
 | `Super+Ctrl+Alt+F`, `Super+Shift+Space` | Hide or show the bar (Toggle top bar) |
-| `Super+Ctrl+A` `B` `N` `P` `D` | The BxRig Volume, Bluetooth, Network, Power and Display panels |
+| `Super+Ctrl+A` `B` `N` `P` `D` | The BxOS Volume, Bluetooth, Network, Power and Display panels |
 | `Super+Ctrl+Alt+Comma` | Do Not Disturb |
 | `Super+Ctrl+Alt+T` / `B` / `W` | Show the time / battery / weather |
 | `Super+Ctrl+L` | Lock |
@@ -113,7 +113,7 @@ The keys you will use most, in the Traditional style unless noted:
 | `Super+Alt+Left` / `Right` / `Up` / `Down` | Snap the window to the left / right / top / bottom half of the screen |
 | `Super+Alt+Shift+C` | Center the floating window |
 | `Super+Ctrl+Up` | Overview of all windows (Mission Control) |
-| `Super+Alt+Escape` | Force Quit: the open apps, quit one (`bxrig forcequit --pick` clicks a window) |
+| `Super+Alt+Escape` | Force Quit: the open apps, quit one (`bxos forcequit --pick` clicks a window) |
 | `Super+Alt+E` | AI on the selected text: a panel to summarize, rewrite, fix, explain, translate or draft a reply (see [Local AI](../ai/local-ai.md#ai-on-the-selected-text)) |
 | `Super+Shift+J` | Next layout on this workspace: dwindle, master, columns, scrolling, monocle |
 | `Super+Minus` / `Super+Equal` | Narrower / wider: the split (dwindle), the main column (master, columns), or the column through 1/3, 1/2, 2/3 and full (scrolling) |
@@ -135,7 +135,7 @@ The keys you will use most, in the Traditional style unless noted:
 | `Super+G` / `Super+Alt+G` | Group windows into tabs / take the window out of its group |
 | `Super+Alt+Tab` / `Super+Alt+Shift+Tab` | Next / previous window in the group |
 | `Super+Ctrl+S` / `Super+Ctrl+Alt+S` | Scratchpad: show or hide / send the window there |
-| `Super+Alt+8` / `Super+Alt+Equal` / `Super+Alt+Minus` | Zoom on or off / in / out, as Option+Cmd+8, = and - on a Mac. Off until `bxrig accessibility zoom on` |
+| `Super+Alt+8` / `Super+Alt+Equal` / `Super+Alt+Minus` | Zoom on or off / in / out, as Option+Cmd+8, = and - on a Mac. Off until `bxos accessibility zoom on` |
 | `Ctrl+Alt+Delete` | Close every window |
 | `Super+Ctrl+Shift+Comma` | Dismiss all notifications |
 | Play, Pause, Next, Previous keys | Media control (playerctl) |
@@ -143,14 +143,14 @@ The keys you will use most, in the Traditional style unless noted:
 
 ## Advanced
 
-On a PC keyboard the Mac style swaps Alt and Win (Alt acts as Cmd, Win as Option; the left keys only, Right Alt stays AltGr). An Apple keyboard never swaps. The choice is saved in `~/.config/bxrig/keystyle.json` (`bxrig keys style mac --keyboard=pc|apple --swap=on|off --yes`; the wizard asks the same). Keys in the table are what Hyprland sees after the swap, so with the swap on a PC keyboard `Super+Alt+D` is the Win and Alt keys in the places where Option and Cmd sit on a Mac. See `docs/architecture/SHORTCUTS-DECISIONS.md` for every decision.
+On a PC keyboard the Mac style swaps Alt and Win (Alt acts as Cmd, Win as Option; the left keys only, Right Alt stays AltGr). An Apple keyboard never swaps. The choice is saved in `~/.config/bxos/keystyle.json` (`bxos keys style mac --keyboard=pc|apple --swap=on|off --yes`; the wizard asks the same). Keys in the table are what Hyprland sees after the swap, so with the swap on a PC keyboard `Super+Alt+D` is the Win and Alt keys in the places where Option and Cmd sit on a Mac. See `docs/architecture/SHORTCUTS-DECISIONS.md` for every decision.
 
 
 Next: [The desktop](desktop.md), [The menu](menu.md), [Your own config](../customize/your-own-config.md).
 
 ## The shortcut viewer
 
-`Super+K` opens every shortcut in a panel (the terminal page `bxrig tui shortcuts` is the fallback when Noctalia is not running). Tabs by group and **Yours** (the ones you changed), a filter that matches the name or the keys as you type, and the keys drawn as keycaps. Select a shortcut and press **Enter** (or the **Change** button): type the new keys, for example `Super+Alt+K`, and Save. BxRig runs `bxrig keys set ID KEYS --yes` and then `keys apply --yes`, and refuses a combo that is already used, saying which shortcut has it. **Back to default** undoes a change. Cmd-style remaps of the Mac style (xremap) show a lock: they cannot be changed here.
+`Super+K` opens every shortcut in a panel (the terminal page `bxos tui shortcuts` is the fallback when Noctalia is not running). Tabs by group and **Yours** (the ones you changed), a filter that matches the name or the keys as you type, and the keys drawn as keycaps. Select a shortcut and press **Enter** (or the **Change** button): type the new keys, for example `Super+Alt+K`, and Save. BxOS runs `bxos keys set ID KEYS --yes` and then `keys apply --yes`, and refuses a combo that is already used, saying which shortcut has it. **Back to default** undoes a change. Cmd-style remaps of the Mac style (xremap) show a lock: they cannot be changed here.
 
 ![The shortcut viewer](../assets/screenshots/keys-viewer-all.webp)
 

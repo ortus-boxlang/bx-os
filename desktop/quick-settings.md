@@ -18,9 +18,9 @@ A short text under the label says more than on or off when it can: "Auto", "2.5 
 
 ## The default tiles
 
-Dark, Do not disturb, Night light, Touchpad, Touch screen, Window gaps, Dock, Screensaver, Zoom, Reduce motion and Share Wi-Fi (it shows the QR code of your network, right in the panel). **Welcome setup** is a button that opens the Welcome setup panel again (the same as running `bxrig welcome`), to redo the theme, desktop feel, input extras and AI choices. Under the tiles are a **bar size** slider (Small to Extra large) and the pickers for the **top bar layout** and the **app grid**, and at the bottom Themes, Wallpaper and Control (the BxRig Control Center). Battery percentage is in the BxRig Power panel with the other battery settings.
+Dark, Do not disturb, Night light, Touchpad, Touch screen, Window gaps, Dock, Screensaver, Zoom, Reduce motion and Share Wi-Fi (it shows the QR code of your network, right in the panel). **Welcome setup** is a button that opens the Welcome setup panel again (the same as running `bxos welcome`), to redo the theme, desktop feel, input extras and AI choices. Under the tiles are a **bar size** slider (Small to Extra large) and the pickers for the **top bar layout** and the **app grid**, and at the bottom Themes, Wallpaper and Control (the BxOS Control Center). Battery percentage is in the BxOS Power panel with the other battery settings.
 
-Quick settings holds what Noctalia's own Control Center does not have. Wi-Fi, Bluetooth, volume, brightness and night light stay in the Control Center (the Control button opens BxRig's, and the grid button at the end of the bar opens Noctalia's). Battery percentage, the power profile and the other battery controls are in the Power panel (click the battery), player volume in the Media panel, updates and backups in System, VPN in VPN, and the clock format and calendar in the Clock panel.
+Quick settings holds what Noctalia's own Control Center does not have. Wi-Fi, Bluetooth, volume, brightness and night light stay in the Control Center (the Control button opens BxOS's, and the grid button at the end of the bar opens Noctalia's). Battery percentage, the power profile and the other battery controls are in the Power panel (click the battery), player volume in the Media panel, updates and backups in System, VPN in VPN, and the clock format and calendar in the Clock panel.
 
 ## Edit the tiles
 
@@ -36,16 +36,16 @@ The pencil opens edit mode.
 ## From the terminal
 
 ```
-bxrig quick                                   the tiles with their state
-bxrig quick toggle dnd                        flip one (a keybind can run this)
-bxrig quick tiles dark,dnd,zoom,wifi-qr --yes choose and order them
-bxrig quick custom add home-vpn --label="Home VPN" --glyph=shield \
-      --on="bxrig vpn connect nm:Home" --off="bxrig vpn disconnect" --yes
-bxrig quick custom rm home-vpn --yes
-bxrig quick reset --yes
+bxos quick                                   the tiles with their state
+bxos quick toggle dnd                        flip one (a keybind can run this)
+bxos quick tiles dark,dnd,zoom,wifi-qr --yes choose and order them
+bxos quick custom add home-vpn --label="Home VPN" --glyph=shield \
+      --on="bxos vpn connect nm:Home" --off="bxos vpn disconnect" --yes
+bxos quick custom rm home-vpn --yes
+bxos quick reset --yes
 ```
 
-Everything the panel does is this command, so they never disagree. All take `--json`. Your choices are in `~/.config/bxrig/quick.json`. The built-in tiles are data in `catalog/quick-tiles.json`. See [the command reference](../reference/commands.md).
+Everything the panel does is this command, so they never disagree. All take `--json`. Your choices are in `~/.config/bxos/quick.json`. The built-in tiles are data in `catalog/quick-tiles.json`. See [the command reference](../reference/commands.md).
 
 ## Notes
 

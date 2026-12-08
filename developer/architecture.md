@@ -6,17 +6,17 @@ summary: The shape of the code, and what every command that changes your machine
 
 # How it fits together
 
-BxRig is one BoxLang program compiled with MatchBox into a single binary. This page is the map. The full rules are in the [command contract](../architecture/COMMAND-CONTRACT.md).
+BxOS is one BoxLang program compiled with MatchBox into a single binary. This page is the map. The full rules are in the [command contract](../architecture/COMMAND-CONTRACT.md).
 
 ## The shape of the code
 
-`bxrig time zone Europe/Madrid --yes` travels through three layers. The diagram shows who calls whom.
+`bxos time zone Europe/Madrid --yes` travels through three layers. The diagram shows who calls whom.
 
 ```mermaid
 flowchart TD
-  U["bxrig command line"] --> M["src/Main.bx: checks flags, routes by name"]
-  M --> F["src/bxrig: one class per feature, for example Time"]
-  F --> H["src/bxrig/util: shared helpers"]
+  U["bxos command line"] --> M["src/Main.bx: checks flags, routes by name"]
+  M --> F["src/bxos: one class per feature, for example Time"]
+  F --> H["src/bxos/util: shared helpers"]
   H --> H1["Cli and Out: output and --json"]
   H --> H2["Mutation: plan, dry run, run"]
   H --> H3["Proc: starts programs"]
@@ -28,11 +28,11 @@ flowchart TD
 | Layer | Where | Job |
 |---|---|---|
 | Router | `src/Main.bx` | One `case` per command. Checks flags against `docs/reference/cli.json`, then hands the words to a class. |
-| Features | `src/bxrig/*.bx` | One class per feature (`Time`, `Theme`, `Db`, `Shortcuts`, ...). Holds the logic and returns an exit code. |
-| Helpers | `src/bxrig/util/*.bx` | The one home for each concern: output, processes, paths, file writes, parsing. |
-| Data | `catalog/`, `templates/`, `assets/`, `skills/`, `cli.json` | Packed into the binary as MatchBox resources and read through `bxrig.util.Res`. From source they are read from disk. |
+| Features | `src/bxos/*.bx` | One class per feature (`Time`, `Theme`, `Db`, `Shortcuts`, ...). Holds the logic and returns an exit code. |
+| Helpers | `src/bxos/util/*.bx` | The one home for each concern: output, processes, paths, file writes, parsing. |
+| Data | `catalog/`, `templates/`, `assets/`, `skills/`, `cli.json` | Packed into the binary as MatchBox resources and read through `bxos.util.Res`. From source they are read from disk. |
 
-> **Tip:** Before you write a helper, search `src/bxrig/util/`. If it exists, use it. See [Code rules](code-rules.md).
+> **Tip:** Before you write a helper, search `src/bxos/util/`. If it exists, use it. See [Code rules](code-rules.md).
 
 ## The rules every changing command follows
 
@@ -51,7 +51,7 @@ The diagram follows one run from the command line to the exit code.
 
 ```mermaid
 flowchart TD
-  A["bxrig NAME ARGS"] --> B{"Valid input and tools present?"}
+  A["bxos NAME ARGS"] --> B{"Valid input and tools present?"}
   B -- "no" --> E1["Exit 2 usage or 4 precondition"]
   B -- "yes" --> C{"Was --yes given?"}
   C -- "no" --> P["Print Plan, change nothing, exit 2"]
@@ -79,7 +79,7 @@ All of this comes from two helpers, so a command never writes it by hand:
 | 8 | `conflict` | A file you edited, or another run is active. |
 | 9 | `internal` | A bug. `Application.bx` prints it and exits 9. |
 
-The full list (1, 3, 5, 10 too) is in `src/bxrig/util/Exit.bx` and the [contract](../architecture/COMMAND-CONTRACT.md). Use the name, never the number: `out.precondition( ... )`, `xit.usage()`.
+The full list (1, 3, 5, 10 too) is in `src/bxos/util/Exit.bx` and the [contract](../architecture/COMMAND-CONTRACT.md). Use the name, never the number: `out.precondition( ... )`, `xit.usage()`.
 
 ### The `--json` envelope
 
@@ -103,7 +103,7 @@ Every result has the same outer shape, built by `Cli.envelope`. Only `data` diff
 ## Advanced
 
 - **MatchBox quirks** (no base classes, no postfix operators on indexes, case-insensitive string compare) are listed in [Code rules](code-rules.md).
-- **Auto snapshot.** Before `refresh`, `reinstall`, `init` and system updates run with `--yes`, `Main.bx` takes a quiet config snapshot (`bxrig backup config auto off` turns it off).
-- **Internal errors.** An uncaught exception reaches `onError` in `src/Application.bx`: it prints `bxrig: internal error: ...` and exits 9.
-- **Logging.** `Cli.say` writes one line per result to MatchBox's `bxrig` log (`~/.matchbox/logs/bxrig.log`). Exit 0 is information, 2 and 10 debug, 1, 3 and 4 warning, anything else error.
-- **Where files live.** State, journal and backups are under `~/.local/state/bxrig/`, config under `~/.config/bxrig/`, always asked from `Env`. See [config files](../reference/config-files.md).
+- **Auto snapshot.** Before `refresh`, `reinstall`, `init` and system updates run with `--yes`, `Main.bx` takes a quiet config snapshot (`bxos backup config auto off` turns it off).
+- **Internal errors.** An uncaught exception reaches `onError` in `src/Application.bx`: it prints `bxos: internal error: ...` and exits 9.
+- **Logging.** `Cli.say` writes one line per result to MatchBox's `bxos` log (`~/.matchbox/logs/bxos.log`). Exit 0 is information, 2 and 10 debug, 1, 3 and 4 warning, anything else error.
+- **Where files live.** State, journal and backups are under `~/.local/state/bxos/`, config under `~/.config/bxos/`, always asked from `Env`. See [config files](../reference/config-files.md).

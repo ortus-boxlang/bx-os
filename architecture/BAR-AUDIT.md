@@ -7,7 +7,7 @@ summary: Every bar widget, where it sits, what a click does and what the sizes s
 
 # Bar audit (2026-12-05)
 
-Read from `src/bxrig/NoctaliaConfig.bx`, then checked in a real Noctalia 5.6.0 under headless Sway in an Arch webtop (1280x720, no EDID, so `large`). The screenshots in the owner's thread are from that session; they show the order and spacing, not a real GPU or a real monitor.
+Read from `src/bxos/NoctaliaConfig.bx`, then checked in a real Noctalia 5.6.0 under headless Sway in an Arch webtop (1280x720, no EDID, so `large`). The screenshots in the owner's thread are from that session; they show the order and spacing, not a real GPU or a real monitor.
 
 ## What the size presets set
 
@@ -20,7 +20,7 @@ Read from `src/bxrig/NoctaliaConfig.bx`, then checked in a real Noctalia 5.6.0 u
 
 - `auto` gives 15 inch screens and up `large`, 14 inch and below `medium` (13.82).
 - `medium` and `large` have the same thickness: they differ only in icon scale, gap and padding. The bar is 48 px high on both, so the height of a click target is never the problem; the width is.
-- Only two widgets set their own `scale`: the logo `bxrig-menu` (1.5) and `bxrig-boxy` (1.15). A widget's `scale` multiplies the bar's `scale`, so both already follow the preset.
+- Only two widgets set their own `scale`: the logo `bxos-menu` (1.5) and `bxos-boxy` (1.15). A widget's `scale` multiplies the bar's `scale`, so both already follow the preset.
 
 ## Widgets by zone
 
@@ -28,38 +28,38 @@ Standard layout. Minimal keeps only `tray`, `network`, `volume` at the end; Dens
 
 | Zone | Widget | Kind | Left click | Notes |
 |---|---|---|---|---|
-| start | `bxrig-menu` | custom_button (plate image) | BxRig menu panel | scale 1.5 |
-| start | `bxrig-clock` | BxRig plugin | popover (zones, calendar) | right click opens the calendar |
-| start | `bxrig-minimized` | BxRig plugin | drawer | hidden when empty |
+| start | `bxos-menu` | custom_button (plate image) | BxOS menu panel | scale 1.5 |
+| start | `bxos-clock` | BxOS plugin | popover (zones, calendar) | right click opens the calendar |
+| start | `bxos-minimized` | BxOS plugin | drawer | hidden when empty |
 | start | `workspaces` | Noctalia | switch workspace | |
-| start | `active_window` | BxRig plugin | none | application name |
-| middle | `bxrig-island` | BxRig plugin | card or news action | the weather at rest |
+| start | `active_window` | BxOS plugin | none | application name |
+| middle | `bxos-island` | BxOS plugin | card or news action | the weather at rest |
 | middle | `weather` | Noctalia | Noctalia default | Dense only |
 | end | `tray` | Noctalia | Noctalia default | chevron drawer, first of the right-hand group |
-| end | `bxrig-boxy` | custom_button | Boxy panel | scale 1.15 |
-| end | `bxrig-agents` | BxRig plugin | agents panel | |
+| end | `bxos-boxy` | custom_button | Boxy panel | scale 1.15 |
+| end | `bxos-agents` | BxOS plugin | agents panel | |
 | end | `screenshot` | Noctalia | Capture panel | |
-| end | `bxrig-system` | BxRig plugin | system panel | |
-| end | `bxrig-dev` | BxRig plugin | developer panel | |
-| end | `bxrig-vpn` | BxRig plugin | VPN panel | |
+| end | `bxos-system` | BxOS plugin | system panel | |
+| end | `bxos-dev` | BxOS plugin | developer panel | |
+| end | `bxos-vpn` | BxOS plugin | VPN panel | |
 | end | `clipboard` | Noctalia | Noctalia default | |
 | end | `network` | Noctalia | Noctalia default | |
 | end | `bluetooth` | Noctalia | Noctalia default | |
 | end | `keyboard_layout` | Noctalia | Noctalia default | |
 | end | `volume` | Noctalia | control center, audio tab | |
-| end | `bxrig-display` | BxRig plugin | BxRig Displays | |
+| end | `bxos-display` | BxOS plugin | BxOS Displays | |
 | end | `battery` (laptops) | Noctalia | power panel | right click: control center, power tab |
 | end | `notifications` | Noctalia | Noctalia default | |
-| end | `bxrig-quick` | BxRig plugin | quick settings | |
-| end | `bxrig-control` | BxRig plugin | control center | always last |
+| end | `bxos-quick` | BxOS plugin | quick settings | |
+| end | `bxos-control` | BxOS plugin | control center | always last |
 
 ## Findings from the code
 
-1. **Three kinds of icon.** Noctalia's own glyphs, BxRig plugin glyphs (Luau) and two image plates (`bxrig-menu`, `bxrig-boxy`). Only the plates carry a colour of their own; the rest is one colour with state colours. Mixed weight between Noctalia and plugin glyphs is the likeliest "inconsistent icons" cause. Measure.
+1. **Three kinds of icon.** Noctalia's own glyphs, BxOS plugin glyphs (Luau) and two image plates (`bxos-menu`, `bxos-boxy`). Only the plates carry a colour of their own; the rest is one colour with state colours. Mixed weight between Noctalia and plugin glyphs is the likeliest "inconsistent icons" cause. Measure.
 2. **Two hand-set multipliers.** The logo (1.5) and Boxy (1.15) multiply the preset's scale, so they follow it (at `medium` the logo is 1.3 x 1.5, at `large` 1.5 x 1.5).
 3. **One gap for all widgets.** `widget_spacing` is one value for the whole bar, so the clock and the tray icons sit as far apart as the group of status icons. There is no extra gap between zones' groups.
 4. **Click width is unknown.** Height is the bar (48 px). Width is the glyph at scale plus padding; the narrowest icons (the tray chevron, the keyboard layout label) are the ones to measure.
-5. **Noctalia default clicks** (`tray`, `clipboard`, `network`, `bluetooth`, `keyboard_layout`, `notifications`, `weather`) are not set by BxRig, so their targets follow Noctalia's own widget code.
+5. **Noctalia default clicks** (`tray`, `clipboard`, `network`, `bluetooth`, `keyboard_layout`, `notifications`, `weather`) are not set by BxOS, so their targets follow Noctalia's own widget code.
 
 ## Checked in the webtop (Noctalia 5.6.0, 2026-12-05)
 
@@ -67,7 +67,7 @@ Standard layout. Minimal keeps only `tray`, `network`, `volume` at the end; Dens
 - With a tray icon registered the chevron shows, directly before the Boxy icon, so it leads the right-hand group.
 - **Per-widget capsule keys do nothing.** `capsule = true`, `capsule_opacity`, `capsule_border` and `capsule_padding` written into `[widget.tray]`, `[widget.keyboard_layout]`, `[widget.notifications]` and `[widget.clipboard]` changed nothing on screen, even with a fully visible capsule. So extra click padding for single narrow widgets cannot be done this way.
 - The bar-level `capsule = true` draws a capsule around every widget but, in this session, four icons of the right-hand group (chevron, Boxy, agents, capture) disappeared. It is not a route to bigger targets without more work.
-- The icons of the Noctalia widgets and the BxRig plugins look alike in weight and colour in this session; no mismatch was visible at this size.
+- The icons of the Noctalia widgets and the BxOS plugins look alike in weight and colour in this session; no mismatch was visible at this size.
 
 ## What is left
 

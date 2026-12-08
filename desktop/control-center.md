@@ -1,19 +1,19 @@
 ---
 title: Control Center
 order: 3
-summary: One terminal for your whole machine, with a page for each job. Run bxrig tui.
+summary: One terminal for your whole machine, with a page for each job. Run bxos tui.
 ---
 
 # Control Center
 
-`bxrig tui` opens one terminal screen with a list of pages on the left and the open page on the right.
+`bxos tui` opens one terminal screen with a list of pages on the left and the open page on the right.
 
 ## Try it
 
 ```bash
-bxrig tui                   # opens on the Dashboard, sidebar open
-bxrig tui databases         # one page on its own, sidebar collapsed
-bxrig tui list              # every page id and title (--json for scripts)
+bxos tui                   # opens on the Dashboard, sidebar open
+bxos tui databases         # one page on its own, sidebar collapsed
+bxos tui list              # every page id and title (--json for scripts)
 ```
 
 ![The Control Center dashboard](../assets/screenshots/control-center-dashboard.webp)
@@ -39,15 +39,15 @@ Each part is read on its own. If one cannot be read, the rest still shows.
 
 ## One page at a time
 
-`bxrig tui PAGE` opens that page alone, with the page list collapsed, so it feels like an app of its own: `bxrig tui databases`, `bxrig tui ports`, `bxrig tui mail`. An unknown page prints the list and exits 2. The top row shows where you are, `BXRIG › Databases`.
+`bxos tui PAGE` opens that page alone, with the page list collapsed, so it feels like an app of its own: `bxos tui databases`, `bxos tui ports`, `bxos tui mail`. An unknown page prints the list and exits 2. The top row shows where you are, `BXOS › Databases`.
 
-Open and close the page list with the backslash key or `Ctrl+b` (while a page is taking text, such as a filter, only `Ctrl+b` works). You can also click the thin strip at the left edge or the breadcrumb row, or press `Left`. Tab and Shift+Tab still change page. `--sidebar` and `--no-sidebar` force it either way. On a terminal narrower than 90 columns it starts collapsed so the page gets the room. BxRig does not remember the state: the next `bxrig tui` starts open again.
+Open and close the page list with the backslash key or `Ctrl+b` (while a page is taking text, such as a filter, only `Ctrl+b` works). You can also click the thin strip at the left edge or the breadcrumb row, or press `Left`. Tab and Shift+Tab still change page. `--sidebar` and `--no-sidebar` force it either way. On a terminal narrower than 90 columns it starts collapsed so the page gets the room. BxOS does not remember the state: the next `bxos tui` starts open again.
 
 You can open any page without a terminal open first:
 
-- **Menu:** `bxrig menu` has a Control Center section at the end. The first entry opens everything, then one entry per page. Each opens in your default terminal.
-- **Application menu (optional):** `bxrig launchers on --yes` adds a "BxRig" submenu to your application menu: the Setup Wizard, the Runner Menu and the Control Center at the top, then Apps and Dashboard, then folders with their own icon (Develop, System, Look) holding one entry per page (menus without folders, like rofi, list them flat). `bxrig launchers status` shows them and `bxrig launchers off --yes` (or `bxrig remove launchers --yes`) takes them away. Entries you edited are kept. Nothing is added unless you ask.
-- **Shortcuts:** every page has an unbound shortcut (`tui-databases`, ...). Give it keys with `bxrig keys set tui-databases Super+Alt+B --yes`, then `bxrig keys apply --yes`.
+- **Menu:** `bxos menu` has a Control Center section at the end. The first entry opens everything, then one entry per page. Each opens in your default terminal.
+- **Application menu (optional):** `bxos launchers on --yes` adds a "BxOS" submenu to your application menu: the Setup Wizard, the Runner Menu and the Control Center at the top, then Apps and Dashboard, then folders with their own icon (Develop, System, Look) holding one entry per page (menus without folders, like rofi, list them flat). `bxos launchers status` shows them and `bxos launchers off --yes` (or `bxos remove launchers --yes`) takes them away. Entries you edited are kept. Nothing is added unless you ask.
+- **Shortcuts:** every page has an unbound shortcut (`tui-databases`, ...). Give it keys with `bxos keys set tui-databases Super+Alt+B --yes`, then `bxos keys apply --yes`.
 
 ## Keys
 
@@ -63,15 +63,15 @@ The key bar at the bottom shows the keys of the page you are on.
 
 ## Look and Themes
 
-`bxrig tui look` shows the bar you have in a Preview box (the same text-chip pictures the wizard draws) and the settings below it in three groups: **Bar** (top bar layout, battery percentage, clock format, the bar toggle key), **Colors** (a link to the Themes page) and **Apps** (app grid style, dock). The values come from the read-only status commands (`bxrig appearance bar layout status`, `appearance appgrid status`, `appearance battery-percent status`, `time format`). A change is an ordinary command: the plan box shows it with `--dry-run`, and `y` runs it.
+`bxos tui look` shows the bar you have in a Preview box (the same text-chip pictures the wizard draws) and the settings below it in three groups: **Bar** (top bar layout, battery percentage, clock format, the bar toggle key), **Colors** (a link to the Themes page) and **Apps** (app grid style, dock). The values come from the read-only status commands (`bxos appearance bar layout status`, `appearance appgrid status`, `appearance battery-percent status`, `time format`). A change is an ordinary command: the plan box shows it with `--dry-run`, and `y` runs it.
 
-`bxrig tui themes` is the bigger selector: every theme, with `Enter` to apply it. The sidebar lists Look and Themes as two pages; the Look page has no theme list of its own.
+`bxos tui themes` is the bigger selector: every theme, with `Enter` to apply it. The sidebar lists Look and Themes as two pages; the Look page has no theme list of its own.
 
-The whole Control Center is drawn in the colors of the theme you applied last (`~/.config/bxrig/theme.json`), at start and again within a second of applying another one from the Themes page. `--demo` keeps the BxRig colors.
+The whole Control Center is drawn in the colors of the theme you applied last (`~/.config/bxos/theme.json`), at start and again within a second of applying another one from the Themes page. `--demo` keeps the BxOS colors.
 
 ## Back into the wizard
 
-The setup wizard is one entry away from anywhere: "Setup wizard (re-run, prefilled)" in the runner menu (second row, after Apps), "BxRig Setup Wizard" in the application menu, `w` on the Control Center Dashboard, or `bxrig init`. It starts from your saved answers merged with what this machine already has, shows the review, and changes nothing until you confirm.
+The setup wizard is one entry away from anywhere: "Setup wizard (re-run, prefilled)" in the runner menu (second row, after Apps), "BxOS Setup Wizard" in the application menu, `w` on the Control Center Dashboard, or `bxos init`. It starts from your saved answers merged with what this machine already has, shows the review, and changes nothing until you confirm.
 
 ## Advanced
 
@@ -79,7 +79,7 @@ How a page works: every key that changes something shows a plan first, and `y` r
 
 ```mermaid
 flowchart LR
-  A["Menu, application menu or shortcut"] --> B["bxrig tui PAGE"]
+  A["Menu, application menu or shortcut"] --> B["bxos tui PAGE"]
   B --> C["Page"]
   C --> D["Plan box"]
   D --> E["y runs the command"]
@@ -92,15 +92,15 @@ flowchart LR
 | Dashboard | what needs attention, meters, what runs, backups |
 | Apps | install, remove and update software: Installed, Discover and Updates tabs, a search box that is always there, icons and screenshots (see [Apps](../data/apps.md#the-apps-manager)) |
 | AI | your local models on llama.cpp: Enter makes one active or downloads a pick, `p` asks a question, `t` tests, `u` tunes, `b` runs the bench, `h` opens it on Hugging Face, `x` removes it, `s` sets everything up (see [Local AI](../ai/local-ai.md)) |
-| Discover | models for this machine: BxRig's staff picks, then GGUF models on Hugging Face (`/` searches). Enter queues a download, `c` cancels one, `x` clears finished ones, `h` opens Hugging Face |
+| Discover | models for this machine: BxOS's staff picks, then GGUF models on Hugging Face (`/` searches). Enter queues a download, `c` cancels one, `x` clears finished ones, `h` opens Hugging Face |
 | Agents | your coding agents: the default one, which use the local model, their tmux sessions. Enter starts a session, `d` makes one the default, `l` points it at the local model or back, `s` lists the sessions |
 | BoxLang agents | your bx-agents agents: Enter opens the chat in a terminal, `o` the web page, `s` starts or stops it, `d` the default one, `l` its log, `i` installs or updates bx-agents (see [BoxLang agents](../ai/boxlang-agents.md)) |
 | BoxLang | BoxLang versions through `bvm`: use, install, remove |
 | Modules | BoxLang modules from ForgeBox: installed and latest versions, `i` install, `u` update, `x` remove |
 | Servers | your BoxLang and CFML web apps: `s` start or stop, `r` restart, `o` open, `f` the folder, `l` the log, `a` add one, `x` forget it |
 | Tasks | the scheduler: every timed job, when it runs next and how its recent runs went. Enter shows one, `r` runs it now, `p` pauses it, `g` its group, `a` adds one, `x` removes it |
-| Java | your Java versions (jenv): global, remove, and `a` to browse every JDK SDKMAN offers and install one (see `bxrig java`) |
-| Maven | every Maven version SDKMAN offers, installed ones marked: install, default, remove (see `bxrig sdk`) |
+| Java | your Java versions (jenv): global, remove, and `a` to browse every JDK SDKMAN offers and install one (see `bxos java`) |
+| Maven | every Maven version SDKMAN offers, installed ones marked: install, default, remove (see `bxos sdk`) |
 | Gradle | the same for Gradle |
 | Versions | BoxLang, MatchBox, Java and Node in one table; Enter opens the deep page |
 | Ports | what listens on which port and who owns it; stop or kill it, with a plan first. A port with two owners is red |
@@ -108,8 +108,8 @@ flowchart LR
 | Packages | search the repos and the AUR with `/`, then install or remove |
 | Shortcuts | every shortcut; rebind (it asks for the keys), reset, conflicts |
 | Machines | your VMs (Windows and Linux desktops in containers): start, stop, info, new |
-| Databases | the databases BxRig runs: start, stop, info, new |
-| Mail | the mail your apps send to the catcher (`bxrig mail`): headers and text of the highlighted message, delete, clear, open it in the browser, send a test; it refreshes by itself every 3 seconds |
+| Databases | the databases BxOS runs: start, stop, info, new |
+| Mail | the mail your apps send to the catcher (`bxos mail`): headers and text of the highlighted message, delete, clear, open it in the browser, send a test; it refreshes by itself every 3 seconds |
 | Storage | this computer's disk first (space used and the last disk speed; `t` tests it), then NAS shares and cloud remotes: mount, unmount, test |
 | Secrets | names only; `v` shows one value for one look |
 | Boxy | Boxy's look and voice: its sprite, the speech setting (`v`) and the outfits (Enter puts one on, `e` writes the pictures); see [Boxy's look and voice](../customize/boxy-look.md) |
@@ -125,13 +125,13 @@ In a table, `/` filters the rows (or searches, on Packages), Enter keeps it and 
 
 ### Icons
 
-The page list and page headers carry Nerd Font icons when your terminal has the font (the BxRig wizard installs one for Starship). They are on when a Nerd Font is found, and you can force them: `bxrig tui --icons=on` or `--icons=off`, or set `BXRIG_ICONS`. Without the font they would show as boxes, so BxRig leaves them off. Emoji are not used, because terminals draw them two cells wide and the tables would not line up.
+The page list and page headers carry Nerd Font icons when your terminal has the font (the BxOS wizard installs one for Starship). They are on when a Nerd Font is found, and you can force them: `bxos tui --icons=on` or `--icons=off`, or set `BXOS_ICONS`. Without the font they would show as boxes, so BxOS leaves them off. Emoji are not used, because terminals draw them two cells wide and the tables would not line up.
 
 ### How the pages fit together
 
 Every screen shares one kit for lists, tabs, plan boxes and meters, so they look and behave the same. A page is a small class, which is also how new pages are added. A page can send you to a full screen such as BxTimeMachine and bring you back.
 
 
-`bxrig tui --demo` shows made-up data and runs nothing; `bxrig tui dashboard --json` prints the page's data, no terminal needed.
+`bxos tui --demo` shows made-up data and runs nothing; `bxos tui dashboard --json` prints the page's data, no terminal needed.
 
 Next: [The menu](menu.md), [Themes](../customize/themes.md), [Apps](../data/apps.md).

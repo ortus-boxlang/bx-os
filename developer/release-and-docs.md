@@ -8,7 +8,7 @@ summary: How these docs are written, built, versioned and translated, and how re
 
 This page covers the docs site and the release flow. For code rules see [Code rules](code-rules.md).
 
-The docs are built with [bxSites](https://bxsites.io) from `docs/` and `bxsites.yaml`, and published to GitHub Pages at <https://bxrig.boxlang.io> by `.github/workflows/docs.yml` on every push to `development`. A pull request builds and audits the site without publishing it.
+The docs are built with [bxSites](https://bxsites.io) from `docs/` and `bxsites.yaml`, and published to GitHub Pages at <https://bxos.boxlang.io> by `.github/workflows/docs.yml` on every push to `development`. A pull request builds and audits the site without publishing it.
 
 ## Preview the docs
 
@@ -118,10 +118,10 @@ List it under `i18n.locales` in `bxsites.yaml`. `boxlang bxSites i18n:status` re
 | Push to `development` | The `beta` channel. |
 | Push a tag that starts with `v` | The `stable` channel. |
 
-CI builds, signs and publishes the binary and the one-line installer. Users pick a channel with `bxrig update channel`. See [Updates and channels](../maintain/updates.md) and [Security](../maintain/security.md).
+CI builds, signs and publishes the binary and the one-line installer. Users pick a channel with `bxos update channel`. See [Updates and channels](../maintain/updates.md) and [Security](../maintain/security.md).
 
 ## Advanced
 
 - **Who builds what.** `.github/workflows/ci.yml` runs the tests and the S3 publish job (a `v*` tag publishes under `releases/VERSION`, a `development` push under `snapshots/`). `docs.yml` builds the docs and first runs `bootstrap/gen-docs.sh --check`, so a stale command reference fails the docs build.
-- **MatchBox builds.** `scripts/get-matchbox.sh` and `.github/workflows/matchbox.yml` build and publish the MatchBox that BxRig is compiled with.
+- **MatchBox builds.** BxOS does not build or publish MatchBox. `scripts/get-matchbox.sh` downloads the official snapshot (MatchBox CI builds it from the `develop` branch on every push) and checks its SHA-256 from `version.json`; with `--from-source`, `--ref` or `--repo` it builds a branch instead. `box.json` `toolchain.matchbox` names the version, branch and channel.
 - **Release signing.** The release key is generated with `scripts/gen-signing-key.sh`; the update flow verifies an Ed25519 signature and the SHA-256 of the binary.

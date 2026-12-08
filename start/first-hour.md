@@ -8,21 +8,21 @@ summary: A short tour of what you got, six things to try right after the wizard,
 
 The wizard is done. This page shows what you have and what to try first. Each step takes a minute.
 
-![BxRig: the default theme with its wallpaper, the bar and a themed terminal](../assets/screenshots/themes/bxrig.webp)
+![BxOS: the default theme with its wallpaper, the bar and a themed terminal](../assets/screenshots/themes/bxos.webp)
 
 ## What you got
 
 ```mermaid
 flowchart TD
-    R["BxRig"] --> D["Desktop: the BxRig shell"]
+    R["BxOS"] --> D["Desktop: the BxOS shell"]
     R --> T["Toolchains: Java, BoxLang, MatchBox, Rust"]
     R --> A["Your apps from the catalog"]
     R --> AI["AI agents and local models"]
     R --> S["Safety: plans, backups, journal"]
-    R --> C["One CLI: bxrig"]
+    R --> C["One CLI: bxos"]
 ```
 
-Everything is also a command. `bxrig help` lists them all and every command takes `--json`.
+Everything is also a command. `bxos help` lists them all and every command takes `--json`.
 
 ## Try these
 
@@ -39,7 +39,7 @@ Read more: [Control center and menu](../desktop/menu.md).
 Press `Super+K` for the cheat sheet, or search by words:
 
 ```bash
-bxrig keys search screenshot
+bxos keys search screenshot
 ```
 
 Read more: [Shortcuts](../desktop/shortcuts.md).
@@ -47,7 +47,7 @@ Read more: [Shortcuts](../desktop/shortcuts.md).
 ### 3. Change the look
 
 ```bash
-bxrig theme set tokyo-night
+bxos theme set tokyo-night
 ```
 
 It changes at once: the bar, terminals, window borders and Neovim follow.
@@ -59,8 +59,8 @@ Read more: [Themes](../customize/themes.md), then [Appearance](../customize/appe
 ### 4. Look at your machine
 
 ```bash
-bxrig status
-bxrig tui
+bxos status
+bxos tui
 ```
 
 The terminal control center shows what needs attention and what is running.
@@ -72,7 +72,7 @@ Read more: [Control Center](../desktop/control-center.md).
 ### 5. Install an app
 
 ```bash
-bxrig tui apps
+bxos tui apps
 ```
 
 A catalog of about 290 apps by category. Read more: [Apps](../data/apps.md).
@@ -80,7 +80,7 @@ A catalog of about 290 apps by category. Read more: [Apps](../data/apps.md).
 ### 6. Start a BoxLang project
 
 ```bash
-bxrig boxlang welcome
+bxos boxlang welcome
 ```
 
 Read more: [BoxLang](../build/boxlang.md).
@@ -110,7 +110,7 @@ Every panel opens from the bar or a key, and has a window version (the Detach bu
 
 | | |
 | --- | --- |
-| ![The launcher](../assets/screenshots/launcher-search.webp)<br>**[Launcher](../desktop/launcher.md)**: apps, actions, a calculator, themes and the clipboard. <kbd>Super</kbd>+<kbd>Space</kbd> | ![The menu](../assets/screenshots/menu-panel-root.webp)<br>**[Menu](../desktop/menu.md)**: everything BxRig does, with search. <kbd>Super</kbd>+<kbd>Alt</kbd>+<kbd>Space</kbd> |
+| ![The launcher](../assets/screenshots/launcher-search.webp)<br>**[Launcher](../desktop/launcher.md)**: apps, actions, a calculator, themes and the clipboard. <kbd>Super</kbd>+<kbd>Space</kbd> | ![The menu](../assets/screenshots/menu-panel-root.webp)<br>**[Menu](../desktop/menu.md)**: everything BxOS does, with search. <kbd>Super</kbd>+<kbd>Alt</kbd>+<kbd>Space</kbd> |
 | ![The app grid](../assets/screenshots/apps-grid-group.webp)<br>**App grid**: your apps by group, like a Launchpad. | ![The emoji picker](../assets/screenshots/emoji-picker.webp)<br>**Emoji picker**: search, categories and recents. |
 | ![The shortcut viewer](../assets/screenshots/keys-viewer-all.webp)<br>**[Shortcuts](../desktop/shortcuts.md)**: every key, filtered and rebindable. | ![The theme switcher](../assets/screenshots/panel-theme-switcher.webp)<br>**[Themes](../customize/themes.md)** and **wallpapers**: twenty-four themes, each with its own wallpaper. <kbd>Super</kbd>+<kbd>Ctrl</kbd>+<kbd>W</kbd> for wallpapers |
 
@@ -118,7 +118,7 @@ Not yet tried on real hardware: dragging screens in Displays on several monitors
 
 ## If something is off
 
-`bxrig status` shows what is missing, and each doctor prints a fix. See [Troubleshooting](troubleshooting.md).
+`bxos status` shows what is missing, and each doctor prints a fix. See [Troubleshooting](troubleshooting.md).
 
 ## Where next
 

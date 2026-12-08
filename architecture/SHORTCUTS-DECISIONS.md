@@ -1,19 +1,19 @@
 # Shortcut decisions (owner, merged 2026-11-15)
 
-Source: the owner's "Shortcut styles" page (BxRig Traditional vs BxRig Mac), `decisions` collection, 19 rows set by the owner (r1 to r53). Rows the owner did not touch follow the proposal on that page. Ids below (r1, x1, ...) are the page's row ids.
+Source: the owner's "Shortcut styles" page (BxOS Traditional vs BxOS Mac), `decisions` collection, 19 rows set by the owner (r1 to r53). Rows the owner did not touch follow the proposal on that page. Ids below (r1, x1, ...) are the page's row ids.
 Two styles: **Traditional** (classic Super-key tiling keys) and **Mac** (Cmd-style keys for apps; on a PC keyboard the Alt key acts as Cmd and the Win key as Option, an Apple keyboard is exempt). Same key assignments in both styles unless a row says otherwise. Keys in this file are what Hyprland sees after the optional Alt/Win swap.
 
 ## Set by the owner
 
 | Row | Action | Traditional | Mac | Note |
 |---|---|---|---|---|
-| r1 | Open the BxRig menu (browse by section) | `Super+Alt+Space` | `Super+Alt+Space` | Moves from `Super+Space` when the launcher took that key |
-| r2 | Launcher (apps, actions, themes, answers, clipboard) | `Super+Space` | `Super+Space` | The BxRig launcher panel; the separate all-apps key goes away |
+| r1 | Open the BxOS menu (browse by section) | `Super+Alt+Space` | `Super+Alt+Space` | Moves from `Super+Space` when the launcher took that key |
+| r2 | Launcher (apps, actions, themes, answers, clipboard) | `Super+Space` | `Super+Space` | The BxOS launcher panel; the separate all-apps key goes away |
 | r8 | Clipboard manager | `Super+Ctrl+V` | `Super+Ctrl+V` | `Super+Shift+V` is dropped |
 | r9 | Copy, paste, cut, select all | `Super+C/V/X/A` | `Super+C/V/X/A` | Terminal aware |
 | r10 | Screenshot | `Print` | `Print` and `Super+Shift+3/4/5` | Custom text "keep Mac plus Print"; owner answer 2026-11-15 |
 | r13 | Color picker | `Super+Print` | `Super+Print` | Custom with empty text: read as the page proposal. New: hyprpicker |
-| r17 | Time, battery, weather notices | `Super+Ctrl+Alt+T/B/W` | same | New `bxrig notify time\|battery\|weather` |
+| r17 | Time, battery, weather notices | `Super+Ctrl+Alt+T/B/W` | same | New `bxos notify time\|battery\|weather` |
 | r22 | Agent picker | `Super+Shift+Ctrl+A` | same | The pull-down AI shell stays on `Super+Grave` |
 | r23 | Dictation toggle | `Alt+Space` | same | Replaces `Super+Ctrl+X` |
 | r25 | Input language switch | `Super+I`, `Super+Shift+I` | `Super+Alt+I`, `Super+Alt+Shift+I` | `Super+I` is Italic in Mac mode |
@@ -54,7 +54,7 @@ Two styles: **Traditional** (classic Super-key tiling keys) and **Mac** (Cmd-sty
 
 ## Consequences
 
-- Every hand-written bind (starter `hyprland.lua` and `bxrig.lua`) moves into the one shortcut table, which has a key set per style.
+- Every hand-written bind (starter `hyprland.lua` and `bxos.lua`) moves into the one shortcut table, which has a key set per style.
 - Mac mode also swaps Alt and Win on PC keyboards (asked in the wizard; Apple keyboard: no swap).
 - New runner entries: region record, dictation toggle, color picker, time, battery and weather notices, a Shortcuts section (list, search, rebind, run); second round: recording with audio, quake console, private browser window, file manager here, webcam, and a top-level Hardware section.
 
@@ -72,11 +72,11 @@ Two styles: **Traditional** (classic Super-key tiling keys) and **Mac** (Cmd-sty
 
 ## Owner request: toggle the dock (2026-11-15)
 
-`Super+Alt+D` shows or hides the dock in both styles (macOS Cmd+Option+D; with the Alt/Win swap on a PC keyboard it lands on the same physical keys). It runs `bxrig appearance dock toggle`, which is Noctalia's `dock-toggle` IPC command. `keys conflicts` is clean. It is also in the runner under Trigger > Toggle. macOS's "focus the dock" key (Ctrl+F3) is not possible: Noctalia has no IPC command to focus its dock.
+`Super+Alt+D` shows or hides the dock in both styles (macOS Cmd+Option+D; with the Alt/Win swap on a PC keyboard it lands on the same physical keys). It runs `bxos appearance dock toggle`, which is Noctalia's `dock-toggle` IPC command. `keys conflicts` is clean. It is also in the runner under Trigger > Toggle. macOS's "focus the dock" key (Ctrl+F3) is not possible: Noctalia has no IPC command to focus its dock.
 
 ## Toggle top bar (2026-11-17)
 
-`Super+Shift+Space` shows or hides the top bar in both styles. It runs `bxrig appearance bar toggle`, the same command as `Super+Ctrl+Alt+F` (r31, "full screen desktop"), so the bar now has two keys. Row id `bar-toggle`, group Window; in the runner under Trigger > Toggle > "Top bar: show or hide". The key is free: `Super+Space` is the runner (r1), `Super+Alt+Space` launches apps (r2), `Super+Ctrl+Shift+Space` is the theme switcher, and `keys conflicts` is clean in both styles.
+`Super+Shift+Space` shows or hides the top bar in both styles. It runs `bxos appearance bar toggle`, the same command as `Super+Ctrl+Alt+F` (r31, "full screen desktop"), so the bar now has two keys. Row id `bar-toggle`, group Window; in the runner under Trigger > Toggle > "Top bar: show or hide". The key is free: `Super+Space` is the runner (r1), `Super+Alt+Space` launches apps (r2), `Super+Ctrl+Shift+Space` is the theme switcher, and `keys conflicts` is clean in both styles.
 
 ## Bar widget settings (2026-12-03)
 
@@ -99,29 +99,29 @@ Decisions made while building:
 - The private browser is the default web browser (`xdg-settings get default-web-browser`, which `default browser` and the wizard set) started with its private flag: Firefox `--private-window`, Chromium, Brave and Chrome `--incognito`, Edge `--inprivate`. Another browser exits 4 with the list of known ones.
 - "Current directory" is the working directory of the focused window's deepest child process (`hyprctl activewindow -j` for the pid, `pgrep -P` down the tree, `/proc/PID/cwd`), else the home folder. The folder opens with `xdg-open`, so the default file manager (`default filemanager`) is used.
 - The quake console is the special workspace `qconsole`. `window quake` toggles it, and starts the default terminal there the first time. `window quake send` moves the focused window onto it, silently.
-- The webcam preview is `mpv` on `/dev/video0` in its own window class `bxrig-webcam`, which a Hyprland window rule floats at a small size. `webcam toggle` starts it, or ends it when it runs.
+- The webcam preview is `mpv` on `/dev/video0` in its own window class `bxos-webcam`, which a Hyprland window rule floats at a small size. `webcam toggle` starts it, or ends it when it runs.
 - Recording audio: `--audio=desktop` records the monitor of the default sink, `--audio=mic` the default input, both with `wf-recorder -a`. Recording both at once is not built: `wf-recorder` takes one audio source.
-- The Hardware section is new and top level. It holds what `Setup > Hardware` held (GPU check, input devices, AirPlay), plus the laptop panel, mirror, brightness, a monitor list and the webcam. There is no BxRig command for audio or bluetooth, so the section has no entry for them (the panels stay on `Super+Ctrl+A` and `Super+Ctrl+B`).
+- The Hardware section is new and top level. It holds what `Setup > Hardware` held (GPU check, input devices, AirPlay), plus the laptop panel, mirror, brightness, a monitor list and the webcam. There is no BxOS command for audio or bluetooth, so the section has no entry for them (the panels stay on `Super+Ctrl+A` and `Super+Ctrl+B`).
 
 ## Class API (written before the code)
 
 One table, two styles, renderers that only read the table. Quirks respected: `compare()` for exact-case strings, `var me = this` before a closure, no closure calls a class method, no `extends`.
 
 ```
-KeyStyle                        // ~/.config/bxrig/keystyle.json: { style: traditional|mac, keyboard: pc|apple, swap: bool }
+KeyStyle                        // ~/.config/bxos/keystyle.json: { style: traditional|mac, keyboard: pc|apple, swap: bool }
   read() -> { style, keyboard, swap }     // no file: mac when the xremap unit exists, else traditional; swap defaults to true on a PC keyboard
   swapActive() -> bool                    // style mac AND keyboard pc AND swap on (an Apple keyboard never swaps)
   write( data ) -> exit code              // through JsonStore (config service: backup, journal)
 
 LuaModule                       // the Lua text both the module and the starter need
-  optional( file, var, apply ) -> [lines] // the "load ~/.config/bxrig/theme/FILE.lua if present" block, written once
+  optional( file, var, apply ) -> [lines] // the "load ~/.config/bxos/theme/FILE.lua if present" block, written once
 
 Shortcuts( overrides = "", style = "" )   // style: "traditional" | "mac" | a KeyStyle struct; default KeyStyle.read()
   table() -> rows of { id, group, action, kind, keys, keysBy: { traditional, mac }, dispatch, words, opts }
              kind: remap (xremap) | bind (Hyprland and Plasma) | hypr-bind (Hyprland only); keys "" = no key in this style
   conflicts() -> { within, remapShadows, user }       // table + remaps active in this style + hl.bind lines of your own files
   render( "xremap" | "hyprland" | "plasma" )          // read only the table
-  argvOf( id ) -> the bxrig argv a row runs (for `keys run ID`), [] for a pure Lua dispatch
+  argvOf( id ) -> the bxos argv a row runs (for `keys run ID`), [] for a pure Lua dispatch
 
 CLI additions (cli.json): keys style [traditional|mac] [--keyboard=pc|apple] [--swap=on|off] [--yes] | keys search TEXT | keys run ID
                           notify time|battery|weather | screenshot color | dictation toggle | menu open ROUTE

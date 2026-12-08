@@ -1,20 +1,20 @@
 ---
 title: Mice, trackpads and keyboards
 order: 6
-summary: Apple Magic Mouse and Trackpad and Logitech devices on Linux, with the helpers BxRig can install for them.
+summary: Apple Magic Mouse and Trackpad and Logitech devices on Linux, with the helpers BxOS can install for them.
 ---
 
 # Mice, trackpads and keyboards
 
-Get Apple Magic Mouse, Magic Trackpad and Logitech devices working well on Linux. BxRig finds them and offers the helpers around them.
+Get Apple Magic Mouse, Magic Trackpad and Logitech devices working well on Linux. BxOS finds them and offers the helpers around them.
 
 ## Try it
 
 ```bash
-bxrig input status          # devices, drivers, helpers, what is missing
-bxrig input offer           # the plan: what to install for the devices found
-bxrig input offer --yes     # install it
-bxrig input undo --yes      # remove only what offer installed
+bxos input status          # devices, drivers, helpers, what is missing
+bxos input offer           # the plan: what to install for the devices found
+bxos input offer --yes     # install it
+bxos input undo --yes      # remove only what offer installed
 ```
 
 The flow from finding a device to installing and removing its helpers.
@@ -46,26 +46,26 @@ Choose by hand with `--for=apple`, `--for=logitech` or `--for=both` (`--for=dete
 
 ## In the wizard
 
-The **Input** page asks "Input devices" (Detect and offer helpers, None, Apple, Logitech, Apple and Logitech). It appears when a device is detected or the Mac-style keys are on; the default is Detect. The choice becomes one optional step, `bxrig input offer --for=CHOICE --yes`, that does nothing when nothing is found.
+The **Input** page asks "Input devices" (Detect and offer helpers, None, Apple, Logitech, Apple and Logitech). It appears when a device is detected or the Mac-style keys are on; the default is Detect. The choice becomes one optional step, `bxos input offer --for=CHOICE --yes`, that does nothing when nothing is found.
 
 ## Apple Magic
 
-`bxrig input apple` checks the driver (`hid_magicmouse`), the Bluetooth service, the battery and the driver's module options: `scroll_speed`, `scroll_acceleration`, `emulate_scroll_wheel` and `emulate_3button`. It exits 4 when the kernel has no `hid_magicmouse`.
+`bxos input apple` checks the driver (`hid_magicmouse`), the Bluetooth service, the battery and the driver's module options: `scroll_speed`, `scroll_acceleration`, `emulate_scroll_wheel` and `emulate_3button`. It exits 4 when the kernel has no `hid_magicmouse`.
 
 Scroll speed is a kernel module option, from 0 to 63 (default 32):
 
 ```bash
-bxrig input apple --scroll-speed=48          # the plan
-bxrig input apple --scroll-speed=48 --yes    # writes /etc/modprobe.d/bxrig-magicmouse.conf with sudo
+bxos input apple --scroll-speed=48          # the plan
+bxos input apple --scroll-speed=48 --yes    # writes /etc/modprobe.d/bxos-magicmouse.conf with sudo
 ```
 
-It applies the next time the module loads: reconnect the mouse or reboot. If the driver is **built into** your kernel, modprobe options are not read; the command says so and you add `hid_magicmouse.scroll_speed=48` to the kernel command line instead. `bxrig input undo` removes the file.
+It applies the next time the module loads: reconnect the mouse or reboot. If the driver is **built into** your kernel, modprobe options are not read; the command says so and you add `hid_magicmouse.scroll_speed=48` to the kernel command line instead. `bxos input undo` removes the file.
 
-**Gestures** stay with `libinput-gestures` (`bxrig input gestures --yes`, Hyprland): BxRig does not write Hyprland's own gesture configuration, because its syntax changed between versions and is not verified here. To pair a device use `bluetoothctl` (or the Bluetooth panel): `scan on`, `pair`, `trust`, `connect`.
+**Gestures** stay with `libinput-gestures` (`bxos input gestures --yes`, Hyprland): BxOS does not write Hyprland's own gesture configuration, because its syntax changed between versions and is not verified here. To pair a device use `bluetoothctl` (or the Bluetooth panel): `scan on`, `pair`, `trust`, `connect`.
 
 ## Logitech
 
-`bxrig input logitech` shows the receivers (Unifying, Bolt, Lightspeed) and devices with their battery, the `hid_logitech_dj` and `hid_logitech_hidpp` drivers, whether Solaar's udev rule (`42-logitech-unify-permissions.rules`) is installed, and, when Solaar is installed, what `solaar show` lists. Firmware updates are not part of Solaar: use `fwupdmgr`.
+`bxos input logitech` shows the receivers (Unifying, Bolt, Lightspeed) and devices with their battery, the `hid_logitech_dj` and `hid_logitech_hidpp` drivers, whether Solaar's udev rule (`42-logitech-unify-permissions.rules`) is installed, and, when Solaar is installed, what `solaar show` lists. Firmware updates are not part of Solaar: use `fwupdmgr`.
 
 ## Advanced
 
@@ -84,25 +84,25 @@ Magic Trackpad 2, Magic Mouse 2 and an MX Master have not been tested here; the 
 The welcome wizard's Desktop feel page sets these, and you can change them any time:
 
 ```bash
-bxrig input natural-scroll on        # the macOS direction on the touchpad (off is the traditional one)
-bxrig input layouts us-intl,es       # keyboard layouts; Alt+Shift switches when there are several
-bxrig appearance workspaces 6        # the workspaces the bar always shows, 1 to 10
+bxos input natural-scroll on        # the macOS direction on the touchpad (off is the traditional one)
+bxos input layouts us-intl,es       # keyboard layouts; Alt+Shift switches when there are several
+bxos appearance workspaces 6        # the workspaces the bar always shows, 1 to 10
 ```
 
-Layouts and variants come from the system XKB catalog; common ids include `us-intl`, `us`, `us-mac`, `es`, `latam`, `de` and `fr`. The three commands remember your choice in `~/.config/bxrig/desktop.json` and write `~/.config/bxrig/theme/desktop.lua`, which the BxRig Hyprland module loads after your own `hyprland.lua`, so these settings win. They apply at once when Hyprland is running (`hyprctl reload`) and otherwise at your next login. A setting you never changed is not written, so your `hyprland.lua` keeps deciding it. Add `--dry-run` to see what would be written.
+Layouts and variants come from the system XKB catalog; common ids include `us-intl`, `us`, `us-mac`, `es`, `latam`, `de` and `fr`. The three commands remember your choice in `~/.config/bxos/desktop.json` and write `~/.config/bxos/theme/desktop.lua`, which the BxOS Hyprland module loads after your own `hyprland.lua`, so these settings win. They apply at once when Hyprland is running (`hyprctl reload`) and otherwise at your next login. A setting you never changed is not written, so your `hyprland.lua` keeps deciding it. Add `--dry-run` to see what would be written.
 
-For any layout or variant listed by the system's XKB rules, open **Setup > Keyboard > Keyboard layouts** in the BxRig menu. The picker keeps the selected layouts checked, lets you toggle several choices, preserves their order, and applies them when you choose **Done**. The command behind that menu is also available as `bxrig input layouts menu`; it reads `evdev.lst` or `base.lst`, so Portuguese, Dvorak, Colemak and other installed XKB choices do not need a BxRig release to be added.
+For any layout or variant listed by the system's XKB rules, open **Setup > Keyboard > Keyboard layouts** in the BxOS menu. The picker keeps the selected layouts checked, lets you toggle several choices, preserves their order, and applies them when you choose **Done**. The command behind that menu is also available as `bxos input layouts menu`; it reads `evdev.lst` or `base.lst`, so Portuguese, Dvorak, Colemak and other installed XKB choices do not need a BxOS release to be added.
 
 ## A Bluetooth mouse that stops responding after suspend
 
-Some Bluetooth mice stop responding after the machine wakes up. Restarting `bluetooth.service` brings them back, so BxRig can install a small systemd sleep hook that does it for you:
+Some Bluetooth mice stop responding after the machine wakes up. Restarting `bluetooth.service` brings them back, so BxOS can install a small systemd sleep hook that does it for you:
 
 ```bash
-bxrig bluetooth resume-fix            # is it installed?
-bxrig bluetooth resume-fix on --yes   # install it
-bxrig bluetooth resume-fix off --yes  # remove it
+bxos bluetooth resume-fix            # is it installed?
+bxos bluetooth resume-fix on --yes   # install it
+bxos bluetooth resume-fix off --yes  # remove it
 ```
 
-The hook is `/usr/lib/systemd/system-sleep/bluetooth-resume`. After a resume it waits 2 seconds, then restarts `bluetooth.service`, but only when the service is enabled, so a machine without Bluetooth is left alone. `bxrig setup hyprland` installs it along with the Bluetooth service, and `bxrig setup undo hyprland` removes it again if setup added it. BxRig never replaces or removes a file of that name that it did not write. The same file works on CachyOS and Arch, Debian, Ubuntu and openSUSE, because all of them use systemd and the same folder.
+The hook is `/usr/lib/systemd/system-sleep/bluetooth-resume`. After a resume it waits 2 seconds, then restarts `bluetooth.service`, but only when the service is enabled, so a machine without Bluetooth is left alone. `bxos setup hyprland` installs it along with the Bluetooth service, and `bxos setup undo hyprland` removes it again if setup added it. BxOS never replaces or removes a file of that name that it did not write. The same file works on CachyOS and Arch, Debian, Ubuntu and openSUSE, because all of them use systemd and the same folder.
 
 Next: [Displays, power and time](system.md), [Shortcuts](shortcuts.md).

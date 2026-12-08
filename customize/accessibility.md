@@ -10,13 +10,13 @@ Zoom, reduce motion and three high-contrast themes, all off until you turn them 
 
 ## Try it
 
-Turn them on from the Control Center (`bxrig tui accessibility`), the menu (Appearance > Accessibility), the Quick panel (Zoom) or the command line.
+Turn them on from the Control Center (`bxos tui accessibility`), the menu (Appearance > Accessibility), the Quick panel (Zoom) or the command line.
 
 ```bash
-bxrig accessibility                       # what is on
-bxrig accessibility zoom on               # the zoom keys start working
-bxrig accessibility reduce-motion on      # no window, bar or app animations
-bxrig accessibility contrast dark         # dark, light, colorblind, or off to go back to your theme
+bxos accessibility                       # what is on
+bxos accessibility zoom on               # the zoom keys start working
+bxos accessibility reduce-motion on      # no window, bar or app animations
+bxos accessibility contrast dark         # dark, light, colorblind, or off to go back to your theme
 ```
 
 They are settings: they act at once, and `--dry-run` shows the commands first.
@@ -25,7 +25,7 @@ The three settings and what they switch:
 
 ```mermaid
 flowchart LR
-  A["bxrig accessibility"] --> B["Zoom keys"]
+  A["bxos accessibility"] --> B["Zoom keys"]
   A --> C["Reduce motion"]
   A --> D["Contrast theme"]
 ```
@@ -48,20 +48,20 @@ While zoom is off the keys only say how to turn it on, so they never surprise yo
 
 ## Reduce motion
 
-Turns off the animations of windows and workspaces (Hyprland), of the bar and panels (Noctalia), of GTK apps (`enable-animations`). `bxrig accessibility reduce-motion off` brings them back.
+Turns off the animations of windows and workspaces (Hyprland), of the bar and panels (Noctalia), of GTK apps (`enable-animations`). `bxos accessibility reduce-motion off` brings them back.
 
 ## Contrast themes
 
 | Theme | Look |
 |---|---|
-| `bxrig-contrast-dark` | white on black, a yellow accent |
-| `bxrig-contrast-light` | black on white, a blue accent |
-| `bxrig-colorblind` | blue and orange instead of red and green (Okabe-Ito hues), on a dark slate |
+| `bxos-contrast-dark` | white on black, a yellow accent |
+| `bxos-contrast-light` | black on white, a blue accent |
+| `bxos-colorblind` | blue and orange instead of red and green (Okabe-Ito hues), on a dark slate |
 
-![BxRig Contrast Dark in the Themes page](../assets/screenshots/theme-contrast-dark.webp)
+![BxOS Contrast Dark in the Themes page](../assets/screenshots/theme-contrast-dark.webp)
 
-![BxRig Colorblind in the Themes page](../assets/screenshots/theme-colorblind.webp)
+![BxOS Colorblind in the Themes page](../assets/screenshots/theme-colorblind.webp)
 
-Every text colour in them is at least 7:1 against the background (WCAG AAA); a test checks it. Their wallpapers are plain, and Neovim gets the matching high-contrast or colour-blind GitHub colorscheme. `bxrig accessibility contrast off` goes back to the theme you had before. They are ordinary themes too: `bxrig theme set bxrig-colorblind` works.
+Every text colour in them is at least 7:1 against the background (WCAG AAA); a test checks it. Their wallpapers are plain, and Neovim gets the matching high-contrast or colour-blind GitHub colorscheme. `bxos accessibility contrast off` goes back to the theme you had before. They are ordinary themes too: `bxos theme set bxos-colorblind` works.
 
 Next: [Themes](themes.md), [Shortcuts](../desktop/shortcuts.md), [Boxy's look and voice](boxy-look.md).
