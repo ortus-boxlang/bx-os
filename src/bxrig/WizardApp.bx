@@ -149,29 +149,67 @@ class WizardApp {
 		return this;
 	}
 
-	// Whether a question (or a page) is shown: no `when`, or the answer to when.id is one of when.in, equals when.equals, or (a list answer) contains when.has; `when.any` is a list of such conditions (one is enough) and a question with `hidden: true` is never shown.
-	// Hidden questions have no rows, are left out of the review and out of finalAnswers().
+	/**
+	 * Whether a question (or a page) is shown.
+	 *
+	 * Shown means: no `when`, or the answer to when.id is one of when.in, equals when.equals, or (a list answer) contains when.has. `when.any` is a
+	 * list of such conditions (one is enough), `when.all` needs every one, and a question with `hidden: true` is never shown. The question a
+	 * condition reads must itself be shown. Hidden questions have no rows and are left out of the review and out of finalAnswers().
+	 *
+	 * @param q The question or page struct.
+	 *
+	 * @return True when it is shown.
+	 */
 	function isVisible( q ) {
 		// `hidden: true` holds a value the wizard never asks for (what the system detected) that other questions' `when` can read
 		if ( structKeyExists( arguments.q, "hidden" ) && arguments.q.hidden ) return false;
+		return whenHolds( arguments.q );
+	}
+
+	/**
+	 * Whether a question's `when` condition holds, with the questions it reads counting only when they are themselves shown.
+	 *
+	 * A question that is hidden by its own `when` keeps its default answer; without this check a question that reads it (a key field that reads
+	 * the chosen provider) would show although the provider list is not. A `hidden: true` question is a held value, not a hidden one: it still counts.
+	 *
+	 * @param q A question or a `{ when: ... }` wrapper around one condition.
+	 *
+	 * @return True when there is no condition or it holds.
+	 */
+	function whenHolds( q ) {
 		if ( !structKeyExists( arguments.q, "when" ) ) return true;
 		var w = arguments.q.when;
 		// `any`: a list of conditions, shown when one of them holds
 		if ( structKeyExists( w, "any" ) ) {
-			for ( var c in w.any ) if ( isVisible( { when: c } ) ) return true;
+			for ( var c in w.any ) if ( whenHolds( { when: c } ) ) return true;
 			return false;
 		}
 		// `all`: a list of conditions, shown when every one holds
 		if ( structKeyExists( w, "all" ) ) {
-			for ( var c2 in w.all ) if ( !isVisible( { when: c2 } ) ) return false;
+			for ( var c2 in w.all ) if ( !whenHolds( { when: c2 } ) ) return false;
 			return true;
 		}
+		// the question the condition reads must itself be shown
+		var src = findQuestion( w.id );
+		if ( !structIsEmpty( src ) && !whenHolds( src ) ) return false;
 		var current = answerString( w.id );
 		if ( structKeyExists( w, "nonempty" ) ) return answerList( w.id ).len() > 0;
 		if ( structKeyExists( w, "has" ) ) return arrayFind( answerList( w.id ), w.has ) > 0;
 		if ( structKeyExists( w, "in" ) ) return arrayFind( w.in, current ) > 0;
 		if ( structKeyExists( w, "equals" ) ) return current == w.equals;
 		return true;
+	}
+
+	/**
+	 * Finds a question by id in any page.
+	 *
+	 * @param id The question id.
+	 *
+	 * @return The question struct, or an empty struct when no page has it.
+	 */
+	function findQuestion( id ) {
+		for ( var pg in variables.spec.pages ) for ( var q in pg.questions ) if ( q.id == arguments.id ) return q;
+		return {};
 	}
 
 	// The answers of the questions that are shown (what the caller acts on).
