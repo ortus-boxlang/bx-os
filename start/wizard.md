@@ -17,7 +17,7 @@ flowchart LR
     D --> F["Summary and saved answers"]
 ```
 
-`bxrig init` opens a full-screen form with these pages: **Desktop**, **Look**, **Top bar layout**, **App grid style**, **Theme**, **Input**, **Developer**, **Toolchains**, **Containers**, **NAS**, **Backups** (with the copy somewhere else), **Apps**, **AI**, **Extras** and **Import**, then a review screen that lists exactly the commands it will run. With the Customize choice on the Apps page there is one more page per catalog group. Nothing runs until you confirm.
+`bxrig init` opens a full-screen form with these pages: **Language**, **Input**, **Developer**, **Toolchains**, **Containers**, **NAS**, **Backups** (with the copy somewhere else), **Apps**, **Extras** and **Import**, then a review screen that lists exactly the commands it will run. With the Customize choice on the Apps page there is one more page per catalog group. Nothing runs until you confirm.
 
 <video src="../assets/clips/wizard.webm" poster="../assets/screenshots/wizard-welcome.webp" autoplay loop muted playsinline width="100%"></video>
 
@@ -27,9 +27,7 @@ flowchart LR
 
 ## The theme page
 
-The **Theme** page (in the Welcome setup): every theme in `assets/themes/` on a row with a swatch, `BxRig` the default. A pane next to the list shows the palette of the highlighted theme, read from its `colors.toml`, and a sample terminal in those colors. The wizard itself is drawn in the highlighted theme, so what you see is what the desktop will get. The icon set is not asked: BxRig's own icons are used. Later: `bxrig theme set NAME` or the Themes page of the Control Center.
-
-On a terminal narrower than 92 columns (no step list) the Theme page keeps the list and the pane side by side; between 92 and 96 columns the pane is dropped and the rows keep their swatches.
+The **Theme** page (in the Welcome setup) lists every theme in `assets/themes/`, `BxRig` the default, and the wallpaper packs to download. It applies the moment you leave the page, so the colors change under the panel. The icon set is not asked: BxRig's own icons are used. Later: `bxrig theme set NAME` or the Appearance panel.
 
 The installer also puts the BxRig boot splash and login screen in place without asking (`bxrig setup boot` and `bxrig login enable`; each step is skipped on a machine without Plymouth or SDDM). To leave them out, set `boot_splash` or `login_screen` to `false` in an answers file.
 
