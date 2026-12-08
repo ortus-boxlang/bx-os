@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Provides the MatchBox that compiles BxOS (box.json toolchain.matchbox): the build of the MatchBox
-# `develop` branch that CI publishes to S3, or, when it is not published yet or --from-source is given, a
-# release build of that branch made here.
+# Provides the MatchBox that compiles BxOS (box.json toolchain.matchbox): the official snapshot build of the MatchBox
+# `develop` branch (downloads.ortussolutions.com/ortussolutions/matchbox/snapshot), or, when that is not reachable or
+# --from-source is given, a release build of that branch made here.
 #   get-matchbox.sh DEST_FILE [--from-source] [--ref REF] [--repo REPO]
 # Writes DEST_FILE (executable) and DEST_FILE.info (version, ref, commit, source) and prints one summary line.
 # --ref REF / --repo REPO build another branch, tag or full commit id of the MatchBox repo (owner/name on GitHub or an https URL) from
-# source instead: only builds of the box.json branch are published. Such a build may report another version than box.json: that is a
+# source instead: only the box.json branch has a published build. Such a build may report another version than box.json: that is a
 # warning, not an error (the default path still insists on box.json's version).
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -31,6 +31,7 @@ want="$(jq -r .toolchain.matchbox.version "$manifest")"
 repo="$(jq -r '.toolchain.matchbox.repo // empty' "$manifest")"
 ref="$(jq -r '.toolchain.matchbox.ref // empty' "$manifest")"
 base="$(jq -r '.toolchain.matchbox.downloads // empty' "$manifest")"
+channel="$(jq -r '.toolchain.matchbox.channel // empty' "$manifest")"
 # another branch or repo than the manifest's is never published: it is built from source and its version is only warned about
 override=0
 if (( ref_set )) && [[ "$ref_arg" != "$ref" ]]; then override=1; fi
@@ -59,34 +60,22 @@ finish() {  # FILE SOURCE COMMIT
 	echo "MatchBox $want ($2${3:+, $3}) -> $dest"
 }
 
-# The evergreen files can be served stale by the CDN (version-latest.properties too, for about a day), so the build is taken
-# from its immutable folder (<version>-<commit>/): the one for the commit the branch is on now (git ls-remote). When the branch head is
-# known but that build is not published yet, nothing is returned: an older published build (version-latest.properties, or the evergreen
-# file) is behind the branch and can lack what BxOS and its modules need (a stale 0.14.0 build lacked matchbox.types.v1, so bx-image did
-# not load), so the caller builds the head from source. Only when the head cannot be read (no git, no network to the repo) the build named
-# in version-latest.properties, or else the evergreen folder, is used.
-build_base() {
-	local props v c head
-	if [[ -n "$repo" && -n "$ref" ]] && command -v git >/dev/null; then
-		head="$(git ls-remote "$repo" "refs/heads/$ref" 2>/dev/null | awk '{print substr($1, 1, 7); exit}')" || head=""
-		if [[ -n "$head" ]] && curl -fsSL -m 30 -o /dev/null "$base/$want-$head/version.properties" 2>/dev/null; then echo "$base/$want-$head"; return; fi
-		[[ -z "$head" ]] || return 1
-	fi
-	props="$(curl -fsSL -m 30 "$base/version-latest.properties" 2>/dev/null)" || { echo "$base"; return; }
-	v="$(sed -n 's/^version=//p' <<<"$props" | head -n1)"; c="$(sed -n 's/^commit=//p' <<<"$props" | head -n1)"
-	if [[ -n "$v" && -n "$c" ]]; then echo "$base/$v-$c"; else echo "$base"; fi
-}
-
-if (( ! from_source )) && [[ -n "$base" ]]; then
-	if dl="$(build_base)" && curl -fsSL -m 300 -o "$work/matchbox" "$dl/matchbox-linux-x86_64" \
-		 && curl -fsSL -m 30 -o "$work/matchbox.sha256" "$dl/matchbox-linux-x86_64.sha256"; then
-		expected="$(awk '{print $1; exit}' "$work/matchbox.sha256")"
+# The official MatchBox downloads: <base>/<channel>/matchbox-linux-x64 and <base>/<channel>/version.json, which lists the SHA-256 of
+# every file. The snapshot channel is built by MatchBox's own CI on every push to its develop branch, so it is the develop branch
+# without building it here. When the channel cannot be reached or its build is not the version box.json wants, the branch is built
+# from source below.
+if (( ! from_source )) && [[ -n "$base" && -n "$channel" ]]; then
+	file="matchbox-linux-x64"
+	if curl -fsSL -m 30 -o "$work/version.json" "$base/$channel/version.json" \
+		 && curl -fsSL -m 300 -o "$work/matchbox" "$base/$channel/$file"; then
+		expected="$(jq -r --arg f "$file" '.artifacts[]? | select(.file == $f) | .sha256' "$work/version.json" | head -n1)"
 		actual="$(sha256sum "$work/matchbox" | awk '{print $1}')"
-		[[ -n "$expected" && "$expected" == "$actual" ]] || { echo "Checksum mismatch for the published MatchBox" >&2; exit 1; }
-		finish "$work/matchbox" "published" "" && exit 0
-		echo "The published MatchBox does not match box.json; building from source instead" >&2
+		[[ -n "$expected" && "$expected" == "$actual" ]] || { echo "Checksum mismatch for the downloaded MatchBox" >&2; exit 1; }
+		build="$(jq -r '.build_version // empty' "$work/version.json")"; rev="$(jq -r '.revision // empty' "$work/version.json")"
+		finish "$work/matchbox" "official $channel ${build:-build}" "${rev:0:7}" && exit 0
+		echo "The downloaded MatchBox does not match box.json; building from source instead" >&2
 	else
-		echo "No published MatchBox at $base for the $ref branch head; building from source" >&2
+		echo "No MatchBox $channel build at $base; building from source" >&2
 	fi
 fi
 

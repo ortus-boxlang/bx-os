@@ -12,8 +12,8 @@
 #   --release               build the branch MatchBox in release mode
 #   BXOS_MATCHBOX_BRANCH and BXOS_MATCHBOX_REPO set the two options (the flags win).
 # Without --matchbox it asks (1 stable, 2 snapshot, 3 branch); with no terminal it builds the branch develop and says so.
-# BxOS is always built with the MatchBox chosen. It needs both the terminal UI (bif-tui) and the class-file sharing fix (MatchBox
-# commit e7812e6, on the develop branch but not on develop/snapshots). The script probes both and stops with the reason before saving
+# BxOS is always built with the MatchBox chosen. It needs both the terminal UI (bif-tui) and the class-file sharing fix (in the
+# develop branch and its snapshots, not in the 0.13 release). The script probes both and stops with the reason before saving
 # anything or building; it never switches to another MatchBox by itself.
 # After a successful build it provisions this machine with the same stages as bootstrap/install.sh (packages, toolchains, the
 # fresh dist/bxos, core apps), then starts the setup wizard at a terminal. --defaults runs the wizard with its defaults when
@@ -82,8 +82,8 @@ if [[ -z "$choice" ]] && (( branch_set || repo_set )); then choice=branch; fi
 if [[ -z "$choice" ]]; then
 	if [[ -t 0 ]]; then
 		echo "Which MatchBox should BxOS use?"
-		echo "  1) stable    the released MatchBox from mvm (no bif-tui: cannot compile BxOS)"
-		echo "  2) snapshot  the snapshot MatchBox from mvm (no class-sharing fix: compiles BxOS in minutes with >50 GB)"
+		echo "  1) stable    the released MatchBox from mvm (no bif-tui yet: cannot compile BxOS)"
+		echo "  2) snapshot  the official snapshot MatchBox from mvm (built from develop, has everything BxOS needs)"
 		echo "  3) branch    build a branch of a MatchBox repository (default $manifest_ref of ortus-boxlang/matchbox; needs git and Rust)"
 		while [[ -z "$choice" ]]; do
 			read -rp "Choose 1, 2 or 3: " a || die "No answer; nothing was changed"

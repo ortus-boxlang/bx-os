@@ -123,5 +123,5 @@ CI builds, signs and publishes the binary and the one-line installer. Users pick
 ## Advanced
 
 - **Who builds what.** `.github/workflows/ci.yml` runs the tests and the S3 publish job (a `v*` tag publishes under `releases/VERSION`, a `development` push under `snapshots/`). `docs.yml` builds the docs and first runs `bootstrap/gen-docs.sh --check`, so a stale command reference fails the docs build.
-- **MatchBox builds.** `scripts/get-matchbox.sh` and `.github/workflows/matchbox.yml` build and publish the MatchBox that BxOS is compiled with.
+- **MatchBox builds.** BxOS does not build or publish MatchBox. `scripts/get-matchbox.sh` downloads the official snapshot (MatchBox CI builds it from the `develop` branch on every push) and checks its SHA-256 from `version.json`; with `--from-source`, `--ref` or `--repo` it builds a branch instead. `box.json` `toolchain.matchbox` names the version, branch and channel.
 - **Release signing.** The release key is generated with `scripts/gen-signing-key.sh`; the update flow verifies an Ed25519 signature and the SHA-256 of the binary.

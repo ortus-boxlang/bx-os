@@ -77,8 +77,8 @@ echo "curl $*" >> "$FAKE_LOG"
 out=""; url=""
 while (( $# )); do case "$1" in -o) out="$2"; shift 2 ;; -*) shift ;; *) url="$1"; shift ;; esac; done
 case "$url" in
-	*matchbox-linux-x86_64.sha256) sha256sum "$FAKE_PUBLISHED" | sed 's/ .*/  matchbox-linux-x86_64/' > "$out" ;;
-	*matchbox-linux-x86_64) cp "$FAKE_PUBLISHED" "$out" ;;
+	*/snapshot/version.json) printf '{"build_version":"0.14.0-snapshot+1","revision":"abc1234def","artifacts":[{"file":"matchbox-linux-x64","sha256":"%s"}]}\n' "$(sha256sum "$FAKE_PUBLISHED" | awk '{print $1}')" > "$out" ;;
+	*/snapshot/matchbox-linux-x64) cp "$FAKE_PUBLISHED" "$out" ;;
 	*) [[ "$out" == /dev/null ]] || echo ok > "$out" ;;
 esac
 FAKE
@@ -339,7 +339,7 @@ published() { printf '#!/usr/bin/env bash\necho "matchbox version %s"\n' "$1" > 
 fresh; published "$manifest_version"
 extra_env=(HOME="$tmp/home" BXOS_BIN_DIR="$tmp/home/.local/bin" FAKE_PUBLISHED="$w/published"); run get-matchbox.sh "$w/out-mb"; extra_env=(HOME="$tmp/home" BXOS_BIN_DIR="$tmp/home/.local/bin")
 [[ $rc == 0 ]] || fail "get-matchbox default: $rc: $(cat "$w/out")"
-lacks "$log" "cargo" "the default path takes the published build"
+lacks "$log" "cargo" "the default path takes the official snapshot build"
 has "$w/out-mb.info" "version=$manifest_version" "default .info"
 lacks "$w/out-mb.info" "repo=" "the default .info has no repo line"
 fresh; run get-matchbox.sh "$w/out-mb" --from-source
@@ -363,7 +363,7 @@ fresh; extra_env=(HOME="$tmp/home" BXOS_BIN_DIR="$tmp/home/.local/bin" FAKE_MB_V
 has "$log" "git clone --quiet --depth 1 --branch master $manifest_repo" "--ref clones that ref"
 has "$log" "cargo build --release --features bif-tui" "--ref builds in release mode"
 lacks "$log" "--locked" "--ref does not insist on the lock file"
-lacks "$log" "matchbox-linux-x86_64" "--ref never downloads the published build"
+lacks "$log" "matchbox-linux-x64" "--ref never downloads the published build"
 has "$w/out" "warning:" "--ref version mismatch warns"; has "$w/out" "$manifest_version" "--ref warning names box.json's version"
 [[ -x "$w/out-mb" ]] || fail "--ref left no executable"
 has "$w/out-mb.info" "ref=master" ".info ref"; has "$w/out-mb.info" "repo=$manifest_repo" ".info repo"; has "$w/out-mb.info" "commit=abc1234" ".info commit"
