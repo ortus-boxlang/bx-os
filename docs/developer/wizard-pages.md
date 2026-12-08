@@ -13,14 +13,14 @@ You will add one yes/no question to the setup wizard and make it run a command. 
 | File | What for |
 |---|---|
 | `assets/wizard/pages-demo.json` | The install wizard's pages and questions (JSON): system, packages and files. |
-| `assets/wizard/pages-welcome.json` | The welcome wizard's pages (first login): what you see and tune on your desktop. |
+| `assets/wizard/pages-welcome.json` | The pages of the Welcome setup panel (`bxrig/setup`, first login): what you see and tune on your desktop. |
 | `src/bxrig/InitPlan.bx` | Turns an answer into a step: the command to run. |
 | `tests/init_plan_test.bxs` | Checks the step for your answer. |
 | `tests/wizard_app_test.bxs`, `tests/wizard_view_test.bxs` | Wizard logic and screens, run when you change page behaviour. |
 
 ## Install wizard or welcome wizard?
 
-`bxrig init` runs before the first login, so it can only do what needs no running desktop. Put a question in `pages-demo.json` when its step installs, writes files or sets up a tool. Put it in `pages-welcome.json` when the user should see the result on the desktop (look, bar, theme, launcher) or when the step needs Noctalia or Hyprland to be running. A question id must be in only one of the two files.
+`bxrig init` runs before the first login, so it can only do what needs no running desktop. Put a question in `pages-demo.json` when its step installs, writes files or sets up a tool. Put it in `pages-welcome.json` when the user should see the result on the desktop (theme, desktop feel, input extras, AI) or when the step needs Noctalia or Hyprland to be running. A question id must be in only one of the two files.
 
 Then tell `InitPlan` which stage the step belongs to: add its id to `welcomeStepIds()` (an id that ends in a dash, like `wallpaper-pack-`, matches every step that starts with it). `InitPlan.plan( answers, current, stage )` returns the `"install"` steps, the `"welcome"` steps, or `"all"`. Packages a welcome answer needs go in the `welcome-apps` step, which runs first in the welcome stage. A page that only changes how the desktop looks can be applied the moment it is left: add its step ids to `livePages()` in `Welcome.bx`.
 

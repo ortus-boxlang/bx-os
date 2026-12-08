@@ -54,7 +54,7 @@ The Zone page shows the zone and has the automatic switch (`bxrig time auto on|o
 
 ## The setup wizard
 
-On the Look page, after the world clock, the wizard asks **Weather**. If you say yes it asks for your city (typed in your language; leave it empty to find it from your IP address, which a location service sees). The install then runs `bxrig weather place`. A failure (no network) does not stop the install: set it later with the commands above.
+The setup wizards no longer ask for the world clock or the weather. Set your city (typed in your language, or `auto` to find it from your IP address, which a location service sees) with `bxrig weather place`, and the zones with `bxrig time world`, as above.
 
 ## The map
 

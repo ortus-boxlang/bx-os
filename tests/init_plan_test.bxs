@@ -22,8 +22,6 @@ testkit.check( "hyprland step carries the terminal only; the layout is a welcome
 testkit.check( "xremap has no build to pick", cmd( ip.plan( { mac_keys: true } ), "xremap" ) == "bxrig setup xremap" );
 testkit.check( "the Mac key style is set first, with the keyboard (a PC swaps Alt and Win, an Apple keyboard does not)", cmd( ip.plan( { mac_keys: true } ), "key-style" ) == "bxrig keys style mac --keyboard=pc" && cmd( ip.plan( { mac_keys: true, keyboard_type: "apple" } ), "key-style" ) == "bxrig keys style mac --keyboard=apple" && allIds( ip.plan( { mac_keys: true } ) ).startsWith( "key-style," ) );
 testkit.check( "xremap is always set up, with or without Mac keys (copy and paste are remaps in both styles)", find( "xremap", allIds( ip.plan( { mac_keys: false } ) ) ) > 0 && find( "key-style", allIds( ip.plan( { mac_keys: false } ) ) ) == 0 );
-testkit.check( "the screensaver: an unknown time is an error", ip.plan( { screensaver: "7" } ).errors.toList().find( "screensaver" ) > 0 );
-testkit.check( "weather: a typed city is the place; there is no bar-weather step", cmd( ip.plan( { weather: "true", weather_place: "Ciudad de México" } ), "weather-place" ) == "bxrig weather place Ciudad de México --yes" && cmd( ip.plan( { weather: "true" } ), "weather-bar" ) == "" && find( "weather-bar", ids( ip.plan( { weather: "true", weather_bar: "both" } ) ) ) == 0 );
 
 p = ip.plan( { terminal: "ghostty", terminals_extra: [ "kitty", "foot" ] } );
 testkit.check( "terminals: default plus extras in one step", cmd( p, "terminal" ) == "bxrig setup terminal --default=ghostty --also=kitty,foot" );
@@ -133,8 +131,8 @@ p = ip.plan( { toolchains: [ "java" ], java_versions: [ "25", "17" ] } );
 testkit.check( "Java versions picked in the wizard go to java setup", cmd( p, "java" ) == "bxrig java setup --versions=25,17" );
 testkit.check( "an empty Java versions answer is just 21", cmd( ip.plan( { toolchains: [], java_versions: [] } ), "java" ) == "bxrig java setup" );
 testkit.check( "no BoxLang step when nothing needs it", arrayFind( ip.plan( { app_mode: "defaults" } ).steps.map( function( s ) { return s.id; } ), "boxlang" ) == 0 );
-p = ip.plan( { app_mode: "defaults", agent_skills: [ "bxrig", "boxlang" ] } );
-testkit.check( "agent skills are one optional step", cmd( p, "agent-skills" ) == "bxrig skills install bxrig boxlang" );
+p = ip.plan( { app_mode: "defaults", ai_agents: [] } );
+testkit.check( "agent skills are always one optional step, never asked", cmd( p, "agent-skills" ) == "bxrig skills install bxrig boxlang matchbox" );
 p = ip.plan( { app_mode: "defaults", dictation: "none" } );
 testkit.check( "dictation none adds nothing", ids( p ) == "apps-basic,default-images,default-pdf" );
 p = ip.plan( { app_mode: "defaults" } );
@@ -144,21 +142,19 @@ testkit.check( "in Basic mode a different default browser is added to the instal
 testkit.check( "the default terminal follows the terminal answer", cmd( ip.plan( { terminal: "kitty" } ), "default-terminal" ) == "bxrig default terminal kitty" );
 
 // ---- AI: agents, keys, default ----
-p = ip.plan( { ai_agents: [ "claude-code", "codex-cli" ], ai_default: "codex-cli", ai_keys: "later" } );
+p = ip.plan( { ai_agents: [ "claude-code", "codex-cli" ], ai_default: "codex-cli" } );
 testkit.check( "agents are installed, a keyring is checked, and the default is set", cmd( p, "welcome-apps" ) == "bxrig install claude-code codex-cli tmux" && cmd( p, "secrets-setup" ) == "bxrig secrets setup" && cmd( p, "ai-default" ) == "bxrig ai default codex-cli" );
-testkit.check( "keys 'later' asks for nothing", find( "key-", ids( p ) ) == 0 );
-testkit.check( "the keyring check comes after the install and before the default", ids( p ) == "welcome-apps,secrets-setup,ai-default" );
-p = ip.plan( { ai_agents: [ "claude-code", "gemini-cli" ], ai_keys: "now", ai_global_keys: [ "GEMINI_API_KEY", "OPENAI_API_KEY" ] } );
-testkit.check( "keys 'now' types one key per chosen agent, as optional steps", cmd( p, "key-ANTHROPIC_API_KEY" ) == "bxrig secrets set ANTHROPIC_API_KEY" && cmd( p, "key-GEMINI_API_KEY" ) == "bxrig secrets set GEMINI_API_KEY" && find( "key-OPENAI_API_KEY", ids( p ) ) == 0 );
-optional = true; for ( s in p.steps ) if ( left( s.id, 4 ) == "key-" && !( s.optional ?: false ) ) optional = false;
-testkit.check( "key steps are optional (skipping never stops the plan)", optional );
-testkit.check( "a global export is planned only for a key of a chosen agent", cmd( p, "global-GEMINI_API_KEY" ) == "bxrig secrets global on GEMINI_API_KEY" && find( "global-OPENAI_API_KEY", ids( p ) ) == 0 );
-p = ip.plan( { ai_agents: [ "opencode-cli" ], ai_keys: "now", ai_providers: [ "novita", "openrouter", "anthropic" ], ai_global_keys: [ "NOVITA_API_KEY", "GROQ_API_KEY" ] } );
-testkit.check( "a many-provider agent implies no key; the ticked providers are asked", cmd( p, "key-NOVITA_API_KEY" ) == "bxrig secrets set NOVITA_API_KEY" && cmd( p, "key-OPENROUTER_API_KEY" ) == "bxrig secrets set OPENROUTER_API_KEY" && cmd( p, "key-ANTHROPIC_API_KEY" ) == "bxrig secrets set ANTHROPIC_API_KEY" && find( "key-OPENAI_API_KEY", ids( p ) ) == 0 );
-testkit.check( "global export only for keys that are being typed", cmd( p, "global-NOVITA_API_KEY" ) == "bxrig secrets global on NOVITA_API_KEY" && find( "global-GROQ_API_KEY", ids( p ) ) == 0 );
-p = ip.plan( { ai_agents: [ "claude-code" ], ai_keys: "now", ai_providers: [ "anthropic", "novita" ] } );
-testkit.check( "a key is asked once even when the agent and the providers both name it", ids( p ) == "welcome-apps,secrets-setup,key-ANTHROPIC_API_KEY,key-NOVITA_API_KEY" );
-testkit.check( "an unknown provider is an error", ip.plan( { ai_keys: "now", ai_providers: [ "nope" ] } ).errors.len() == 1 );
+testkit.check( "no step asks for a key: keys are typed on the AI page and stored there", find( "key-", ids( p ) ) == 0 );
+testkit.check( "the keyring check comes after the install and before the default", ids( p ) == "agent-skills,welcome-apps,secrets-setup,ai-default" );
+p = ip.plan( { ai_agents: [ "claude-code", "gemini-cli" ], key_ANTHROPIC_API_KEY: "stored", ai_global_keys: [ "ANTHROPIC_API_KEY", "GEMINI_API_KEY" ] } );
+testkit.check( "a global export is planned only for a key that was stored", cmd( p, "global-ANTHROPIC_API_KEY" ) == "bxrig secrets global on ANTHROPIC_API_KEY" && find( "global-GEMINI_API_KEY", ids( p ) ) == 0 );
+p = ip.plan( { ai_agents: [ "pi-agent" ], boxy_key_OPENROUTER_API_KEY: "stored", ai_global_keys: [ "OPENROUTER_API_KEY" ] } );
+testkit.check( "a key stored on the Boxy page can be exported too", cmd( p, "global-OPENROUTER_API_KEY" ) == "bxrig secrets global on OPENROUTER_API_KEY" );
+p = ip.plan( { boxy: "now", boxy_model: "cloud", boxy_provider: "openrouter" } );
+testkit.check( "a cloud Boxy gets its model step after Boxy is made", cmd( p, "boxy-model" ) == "bxrig boxy model cloud openrouter" && arrayFind( p.steps.map( function( s ) { return s.id; } ), "boxy" ) > 0 );
+testkit.check( "a local Boxy has no model step", find( "boxy-model", ids( ip.plan( { boxy: "now", boxy_model: "local" } ) ) ) == 0 );
+testkit.check( "Local AI later downloads nothing", find( "ai-setup", ids( ip.plan( { ai_local_when: "later", ai_local: [ "llamacpp", "ollama" ] } ) ) ) == 0 && find( "ollama", ids( ip.plan( { ai_local_when: "later", ai_local: [ "ollama" ] } ) ) ) == 0 );
+testkit.check( "Local AI now keeps the setup step", find( "ai-setup", ids( ip.plan( { ai_local_when: "now", ai_local: [ "llamacpp" ] } ) ) ) > 0 );
 testkit.check( "local model apps you tick are installed as they are", cmd( ip.plan( { ai_local: [ "ollama", "jan" ] } ), "welcome-apps" ) == "bxrig install ollama jan" );
 p = ip.plan( { ai_local: [ "llamacpp" ] } );
 testkit.check( "llama.cpp ticked: one optional ai setup step with the balanced pick, and no package for it", ids( p ) == "ai-setup" && cmd( p, "ai-setup" ) == "bxrig ai setup --yes" && first( p ).optional && cmd( p, "welcome-apps" ) == "" );
@@ -185,7 +181,7 @@ testkit.check( "no keys step without an answer", find( "key-", ids( ip.plan( { a
 p = ip.plan( { ai_agents: [ "claude-code" ], ai_default: "gemini-cli" } );
 testkit.check( "a default agent that was not ticked is installed too", cmd( p, "welcome-apps" ) == "bxrig install claude-code gemini-cli tmux" );
 testkit.check( "an unknown default agent is an error", ip.plan( { ai_default: "bogus" } ).errors.len() == 1 );
-testkit.check( "no agents, no keyring step", ids( ip.plan( { ai_agents: [], ai_keys: "later" } ) ) == "" );
+testkit.check( "no agents, no keyring step (the skills still go in)", ids( ip.plan( { ai_agents: [], ai_keys: "later" } ) ) == "agent-skills" );
 
 
 // NAS, remote backups and the backup layers
@@ -222,13 +218,13 @@ allCatalog = true;
 for ( v in pmValues ) { app = cat.find( cat.load(), v ); if ( !structKeyExists( app, "category" ) || compare( app.category, "Security" ) != 0 ) allCatalog = false; }
 testkit.check( "every password manager option is a Security app of the catalog", allCatalog );
 for ( v in [ "proton-pass", "enpass", "nordpass", "keeper", "bitwarden-cli", "pass", "gopass" ] ) testkit.check( "password manager " & v & " installs by its catalog id", cmd( ip.plan( { password_manager: v } ), "apps" ) == "bxrig install " & v );
-// ---- the top bar layout, app grid style and theme pages ----
-p = ip.plan( { bar_layout: "dense", appgrid_style: "terminal", theme_name: "nord", bar_position: "top", dock: true } );
-testkit.check( "bar layout and app grid steps run `appearance` after the desktop setup, theme, bar and dock", reFind( "^hyprland,theme,icons,bar,dock,bar-layout,appgrid", allIds( p ) ) > 0 );
-testkit.check( "the commands are `bxrig appearance bar layout X` and `appearance appgrid X`, optional (Noctalia may not run during the install)", cmd( p, "bar-layout" ) == "bxrig appearance bar layout dense" && cmd( p, "appgrid" ) == "bxrig appearance appgrid terminal" && p.steps.filter( function( s ) { return ( s.id == "bar-layout" || s.id == "appgrid" ) && ( s.optional ?: false ); } ).len() == 2 );
+// ---- the theme step (the bar, dock, bar layout, app grid, world clock, weather and screensaver steps left the wizard) ----
+p = ip.plan( { theme_name: "nord" } );
 testkit.check( "the theme step is `theme set X`", cmd( p, "theme" ) == "bxrig theme set nord" );
-testkit.check( "the dock answer is the persistent `appearance dock on|off`, not the runtime show and hide", cmd( p, "dock" ) == "bxrig appearance dock on" && cmd( ip.plan( { dock: false } ), "dock" ) == "bxrig appearance dock off" );
-testkit.check( "an unknown layout or grid is an error, not a command", ip.plan( { bar_layout: "huge" } ).errors.len() == 1 && ip.plan( { appgrid_style: "list" } ).errors.len() == 1 );
+gone = ip.plan( { bar_layout: "dense", appgrid_style: "terminal", bar_position: "top", dock: true, world_clock: true, world_clock_zones: [ "UTC" ], weather: "true", screensaver: "300" } );
+removedIds = [ "bar", "dock", "bar-layout", "appgrid", "world-clock", "weather-place", "screensaver" ];
+leftover = gone.steps.filter( function( s ) { return arrayFind( removedIds, s.id ) > 0; } );
+testkit.check( "the removed answers (bar, dock, bar layout, app grid, world clock, weather, screensaver) add no step and no error", gone.errors.len() == 0 && leftover.len() == 0 );
 // going back to the default theme from another one still runs `theme set`: the planner is told what is applied now
 testkit.check( "bxrig chosen again while nord is applied runs theme set bxrig", cmd( ip.plan( { theme_name: "bxrig" }, { theme: "nord" } ), "theme" ) == "bxrig theme set bxrig" && find( "theme", ids( ip.plan( { theme_name: "bxrig" }, { theme: "bxrig" } ) ) ) == 0 );
 
@@ -241,12 +237,12 @@ p = ip.plan( { toolchains: [], ides: [ "vscode", "sublime-text" ], boxlang_vscod
 testkit.check( "VS Code ticked: the extension step follows", cmd( p, "apps" ) == "bxrig install vscode sublime-text" && cmd( p, "boxlang-vscode" ) == "bxrig boxlang vscode" );
 
 // ---- the two stages: install (system, packages, files) and welcome (what you see on your desktop, at first login)
-sa = { layout: "master", terminal: "ghostty", theme_name: "nord", bar_position: "top", dock: true, night_shift: true, launcher: "vicinae", ai_local: [ "llamacpp" ], boxy: "now", ai_agents: [ "claude-code" ], app_mode: "defaults" };
+sa = { layout: "master", terminal: "ghostty", theme_name: "nord", night_shift: true, launcher: "vicinae", ai_local: [ "llamacpp" ], boxy: "now", ai_agents: [ "claude-code" ], app_mode: "defaults" };
 pi = ip.plan( sa, {}, "install" ); pw = ip.plan( sa, {}, "welcome" ); pa = ip.plan( sa );
 function idList( p ) { return p.steps.map( function( s ) { return s.id; } ).toList( "," ); }
 function hasId( p, id ) { return arrayFind( p.steps.map( function( s ) { return s.id; } ), id ) > 0; }
 testkit.check( "install stage: the shell, terminals, apps and the runner, nothing you see change", hasId( pi, "hyprland" ) && hasId( pi, "terminal" ) && hasId( pi, "apps-basic" ) && !hasId( pi, "theme" ) && !hasId( pi, "bar" ) && !hasId( pi, "dock" ) && !hasId( pi, "ai-setup" ) && !hasId( pi, "boxy" ) && hasId( pi, "launcher" ) && !hasId( pi, "night-shift" ) && !hasId( pi, "welcome-apps" ) );
-testkit.check( "welcome stage: its packages first, then look, bar and AI (the runner is in the install)", pw.steps[ 1 ].id == "welcome-apps" && hasId( pw, "theme" ) && hasId( pw, "bar" ) && hasId( pw, "dock" ) && hasId( pw, "ai-setup" ) && hasId( pw, "boxy" ) && hasId( pw, "night-shift" ) && !hasId( pw, "launcher" ) && !hasId( pw, "launcher-setup" ) && !hasId( pw, "gestures" ) );
+testkit.check( "welcome stage: its packages first, then the theme and AI (the runner is in the install)", pw.steps[ 1 ].id == "welcome-apps" && hasId( pw, "theme" ) && hasId( pw, "ai-setup" ) && hasId( pw, "boxy" ) && hasId( pw, "night-shift" ) && !hasId( pw, "launcher" ) && !hasId( pw, "launcher-setup" ) && !hasId( pw, "gestures" ) );
 testkit.check( "welcome stage: the AI setup is the last part", pw.steps[ pw.steps.len() ].id == "boxy" && arrayFind( pw.steps.map( function( x ) { return x.id; } ), "night-shift" ) < arrayFind( pw.steps.map( function( x ) { return x.id; } ), "ai-setup" ) && arrayFind( pw.steps.map( function( x ) { return x.id; } ), "theme" ) < arrayFind( pw.steps.map( function( x ) { return x.id; } ), "ai-setup" ) );
 testkit.check( "welcome stage: nothing of the install", !hasId( pw, "hyprland" ) && !hasId( pw, "terminal" ) && !hasId( pw, "apps-basic" ) && !hasId( pw, "xremap" ) && !hasId( pw, "session" ) );
 testkit.check( "the two stages together are the whole plan", pi.steps.len() + pw.steps.len() == pa.steps.len() );

@@ -5,7 +5,7 @@ mkdir -p "$tmp/home/.local/share/applications"
 export BXRIG_SELF="$binary"
 run() { env HOME="$tmp/home" BXRIG_CONFIG_HOME="$tmp/cfg" BXRIG_STATE_HOME="$tmp/state" BXRIG_CACHE_HOME="$tmp/cache" "$@"; }
 
-run "$binary" cache --json | jq -e '.ok and (.data.caches | length == 7) and (.data.caches | all(.state == "missing"))' >/dev/null || fail 'nothing is cached at first'
+run "$binary" cache --json | jq -e '.ok and (.data.caches | map(.name) == ["apps","themes","layouts"]) and (.data.caches | all(.state == "missing"))' >/dev/null || fail 'nothing is cached at first'
 [[ "$(code "$binary" cache get nope)" == 4 ]] || fail 'unknown cache exits 4'
 [[ "$(code "$binary" cache get)" == 2 ]] || fail 'get needs a name'
 
@@ -22,19 +22,22 @@ printf '[Desktop Entry]\nType=Application\nName=Cache Probe\nExec=true\n' > "$tm
 run "$binary" cache --json | jq -e '.data.caches[] | select(.name == "apps") | .state == "stale"' >/dev/null || fail 'a new app makes the apps cache stale'
 run "$binary" cache get apps --json | jq -e '[.data.apps[].name] | index("Cache Probe") != null' >/dev/null || fail 'the rebuilt cache has the new app'
 
-# a settings change shows too
-run "$binary" cache get settings --json >/dev/null
-run "$binary" appearance island set peek-seconds 9 >/dev/null
-run "$binary" cache --json | jq -e '.data.caches[] | select(.name == "settings") | .state == "stale"' >/dev/null || fail 'a changed settings file makes settings stale'
+# a chosen keyboard layout changes the layouts cache; a theme change changes the themes cache
+run "$binary" cache get layouts --json | jq -e '(.data.catalog | length > 10) and (.data.layouts | type == "array")' >/dev/null || fail 'layouts: the catalog and the chosen layouts'
+run "$binary" input layouts us,es >/dev/null
+run "$binary" cache --json | jq -e '.data.caches[] | select(.name == "layouts") | .state == "stale"' >/dev/null || fail 'choosing layouts makes the layouts cache stale'
+run "$binary" cache get layouts --json | jq -e '.data.layouts == ["us","es"]' >/dev/null || fail 'the rebuilt layouts cache has the choice'
+run "$binary" cache get themes --json >/dev/null
+run "$binary" theme set nord >/dev/null
+run "$binary" cache --json | jq -e '.data.caches[] | select(.name == "themes") | .state == "stale"' >/dev/null || fail 'a theme change makes the themes cache stale'
 
-# warm builds the rest and keeps the fresh ones; weather has no place here and says so
-run "$binary" cache warm --json > "$tmp/w.json" || true
-jq -e '(.data.fresh | index("apps") != null) and (.data.built | index("themes") != null) and (.data.failed | map(.name) == ["weather"])' "$tmp/w.json" >/dev/null || fail "warm: $(cat "$tmp/w.json")"
-[[ "$(code "$binary" cache warm)" == 6 ]] || fail 'warm exits 6 when a cache could not be built'
+# warm builds what is stale and keeps the fresh ones
+run "$binary" cache warm --json > "$tmp/w.json"
+jq -e '(.data.fresh | index("layouts") != null) and (.data.built | index("themes") != null) and (.data.failed == [])' "$tmp/w.json" >/dev/null || fail "warm: $(cat "$tmp/w.json")"
 run "$binary" cache warm themes layouts --json | jq -e '.ok' >/dev/null || fail 'warm by name'
 
-# the folders the event bus watches: the .desktop folders, and the settings files through their folder
-run "$binary" cache paths --json | jq -e '(.data.watch | map(select(.names | index("*.desktop"))) | length >= 1) and (.data.watch | map(select(.names | index("island.json"))) | length == 1)' >/dev/null || fail 'cache paths'
+# the folders the event bus watches: the .desktop folders, and the chosen-layouts file through its folder
+run "$binary" cache paths --json | jq -e '(.data.watch | map(select(.names | index("*.desktop"))) | length >= 1) and (.data.watch | map(select(.names | index("desktop.json"))) | length == 1)' >/dev/null || fail 'cache paths'
 
 # verify drops what no longer matches; clear and invalidate drop on request and never touch wallpapers
 rm "$tmp/home/.local/share/applications/cache-probe.desktop"

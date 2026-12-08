@@ -23,16 +23,11 @@ flowchart LR
 
 | | |
 | --- | --- |
-| ![The welcome screen](../assets/screenshots/wizard-welcome.webp)<br>**Welcome** | ![The Look page: dark or light, dock and bar position](../assets/screenshots/wizard-look.webp)<br>**Look:** dark or light, dock, bar position |
-| ![The Look page: the world clock and its time zones](../assets/screenshots/wizard-world-clock.webp)<br>**Look:** the world clock and its time zones | ![The Input page: keyboard layouts, scrolling, the Mac-style keys](../assets/screenshots/wizard-input.webp)<br>**Input:** layouts, scrolling, shortcut style |
+| ![The welcome screen](../assets/screenshots/wizard-welcome.webp)<br>**Welcome** | ![The Input page: keyboard layouts, scrolling, the Mac-style keys](../assets/screenshots/wizard-input.webp)<br>**Input:** layouts, scrolling, shortcut style |
 
-## The look pages
+## The theme page
 
-After **Look** (dark, light or auto, the dock, where the bar sits, the world clock) come three pages that show what you are choosing:
-
-- **Top bar layout**: Minimal, Standard (the default and the recommendation) or Dense. Each option draws its bar as a strip of text chips with the dock line below the list. Standard has the capture icon, Minimal does not, Dense adds weather. The arrow keys select as they move, so the strips and the description follow your cursor and Enter keeps what is highlighted. Later: `bxrig appearance bar layout minimal|standard|dense` or the Look page of the Control Center.
-- **App grid style**: Launchpad (the default, big colored tiles on a rounded card) or Terminal-style (flat glyphs, key hints, square corners). Both grids are drawn side by side and the arrow keys switch. Later: `bxrig appearance appgrid launchpad|terminal`.
-- **Theme** (every desktop): every theme in `assets/themes/` on a row with a swatch, `BxRig` the default. A pane next to the list shows the palette of the highlighted theme, read from its `colors.toml`, and a sample terminal in those colors. The wizard itself is drawn in the highlighted theme, so what you see is what the desktop will get. The icon set is not asked: BxRig's own icons are used. Later: `bxrig theme set NAME` or the Themes page of the Control Center.
+The **Theme** page (in the Welcome setup): every theme in `assets/themes/` on a row with a swatch, `BxRig` the default. A pane next to the list shows the palette of the highlighted theme, read from its `colors.toml`, and a sample terminal in those colors. The wizard itself is drawn in the highlighted theme, so what you see is what the desktop will get. The icon set is not asked: BxRig's own icons are used. Later: `bxrig theme set NAME` or the Themes page of the Control Center.
 
 On a terminal narrower than 92 columns (no step list) the Theme page keeps the list and the pane side by side; between 92 and 96 columns the pane is dropped and the rows keep their swatches.
 
@@ -44,16 +39,16 @@ The **Input** page also asks about your fingerprint reader, but only when one is
 
 `bxrig init` sets up the system: packages, files and tools. It no longer asks about how the desktop looks. Those choices wait until you log in to BxRig for the first time, so you see each change on your real desktop.
 
-At your first login a terminal opens by itself with the welcome wizard. Its pages are Look (theme, dock, bar, clock, weather), Top bar layout, App grid style, Theme, Desktop feel (tiling or floating windows, how many workspaces the bar shows, the touchpad scroll direction and your keyboard layouts), Input extras (night shift, fingerprint, AirPlay, hot corners), then three AI pages: Coding agents (agents, default agent, orchestration, API keys, skills), Local AI and Boxy.
+At your first login the Welcome setup opens by itself, once Noctalia is up. It is the Noctalia panel `bxrig/setup` (opened with `noctalia msg panel-toggle bxrig/setup:panel`, the same as `bxrig welcome`), backed by `bxrig wizard spec|state|apply`. Its pages are Theme, Desktop feel (tiling or floating windows, how many workspaces the bar shows, the touchpad scroll direction and your keyboard layouts), Input extras (night shift, fingerprint, AirPlay, hot corners), then three AI pages: Coding agents (agents, default agent, orchestration, API keys, skills), Local AI and Boxy.
 
 On **Desktop feel**, choose **Floating windows** for a macOS-like desktop where new windows overlap and you move and resize them yourself. The choice floats the windows already on the current workspace and stays on for new windows and later logins. You can still tile one window with **Super+T** (**Super+Alt+T** with Mac-style keys), or choose a tiled layout later with `bxrig appearance layout dwindle`.
 
 The Local AI page is one list of tools, and you can tick more than one: llama.cpp (managed by BxRig, ticked by default), Ollama, LM Studio, Jan, KoboldCpp and GPT4All. llama.cpp is the one BxRig sets up and keeps for you (it picks models that fit your hardware); the model picks and tuning questions appear only while it is ticked. The other tools are installed as packages.
 
-- **Look, Top bar layout, App grid style, Theme and Desktop feel apply live.** The moment you press Next or Enter on one of them, its choices are applied, so the bar, dock and colours change under the wizard.
+- **Theme and Desktop feel apply live.** The moment you leave one of them, its choices are applied, so the colours, windows and keyboard change under the panel. The bar, dock, app grid, clock, weather and screensaver are not asked here any more: change them with `bxrig appearance ...`, `bxrig time world`, `bxrig weather` and `bxrig screensaver`, or in the Control Center.
 - **Input extras, Coding agents, Local AI and Boxy apply after the review.** They install packages first (and AI downloads several GB), so they run together on the progress screen.
 - **The launcher is not a question.** Vicinae is the BxRig launcher and menu, so the install always installs and sets it up (its theme, BxRig's actions and file search), before you first log in. Three-finger trackpad gestures are set up in the install too (they need your `input` group, which a login picks up); an answers file can set `gestures` to `false`. `bxrig runner set NAME` still switches it later.
-- **The session opens it once.** When it finishes, or you skip it with Ctrl+C, BxRig remembers that in `~/.local/state/bxrig/welcome-done` and never opens it again by itself. Run it any time with plain `bxrig welcome`, from the menu under Setup, Welcome setup, or from the Welcome setup quick action.
+- **The session opens it once.** When it finishes, or you skip it, BxRig remembers that in `~/.local/state/bxrig/welcome-done` and never opens it again by itself. Run it any time with plain `bxrig welcome` (it opens the panel), from the menu under Setup, Welcome setup, or from the Welcome setup quick action.
 - **For scripts:** `bxrig welcome --answers=FILE --yes` runs the welcome steps from an answers file, and `bxrig init --answers=FILE` leaves them out and says how many wait for the first login.
 
 ## An old package database

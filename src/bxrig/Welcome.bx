@@ -1,16 +1,18 @@
 /**
- * `bxrig welcome`: the welcome wizard that runs the first time you log in to BxRig.
+ * `bxrig welcome`: the Welcome setup that opens the first time you log in to BxRig.
  *
- * The install wizard (`bxrig init`) sets up the system: packages, files and tools. This one sets up what you see and tune on your
- * desktop (look, theme, bar, dock, windows and keyboard, input extras, AI), so each change shows on the real session. Pages that only
- * change how the desktop looks or feels (Look, Top bar layout, App grid style, Theme, Desktop feel) are applied the moment you leave them with Next or Enter. The rest
- * (input extras and the AI setup) are applied together after the review, because they install packages first. The Vicinae runner and the trackpad gestures belong to the install, not to this wizard.
+ * The install wizard (`bxrig init`) sets up the system: packages, files and tools. The Welcome setup sets up what you see and tune on your
+ * desktop (theme, windows and keyboard, input extras, AI). It is the Noctalia panel `bxrig/setup` (templates/noctalia-plugins/setup), opened with
+ * `noctalia msg panel-toggle bxrig/setup:panel` and backed by `bxrig wizard spec|state|apply` (bxrig.WizardApi). Pages that only change how the
+ * desktop looks or feels (Theme, Desktop feel) are applied the moment you leave them; the rest (input extras and the AI setup) are applied together
+ * at the end, because they install packages first. The Vicinae runner and the trackpad gestures belong to the install, not to this setup.
  *
- * The session opens it by itself once: when it finishes, or is skipped, `welcome-done` is written in the state folder and the session never opens it again. `bxrig welcome` always runs it, any time. The answers
- * share ~/.config/bxrig/answers.json with `bxrig init`, and the steps run through the same executor (bxrig.Init, stage "welcome").
+ * The session opens the panel by itself once: when it finishes, or is skipped, `welcome-done` is written in the state folder and the session never
+ * opens it again. `bxrig welcome` always opens it, any time. The answers share ~/.config/bxrig/answers.json with `bxrig init`, and the steps run
+ * through the same executor (bxrig.Init, stage "welcome").
  *
- * Works with bxrig.Init (answers, plan, executor), bxrig.InitPlan (the welcome steps), bxrig.Wizard and bxrig.WizardData (the pages).
- * Exit codes: 0 done or skipped, 130 cancelled, 4 precondition, otherwise the executor's code (see bxrig.Init).
+ * Works with bxrig.Init (answers, plan, executor), bxrig.InitPlan (the welcome steps), bxrig.WizardApi and bxrig.WizardData (the pages).
+ * Exit codes: 0 done, skipped or opened, 4 precondition (no Noctalia, or an unreadable answers file), otherwise the executor's code (see bxrig.Init).
  */
 class Welcome {
 
@@ -83,10 +85,7 @@ class Welcome {
 	 */
 	function livePages() {
 		return {
-			look: [ "bar", "dock", "world-clock", "weather-place", "screensaver" ],
 			desktop_feel: [ "window-layout", "workspaces", "natural-scroll", "keyboard-layouts" ],
-			top_bar: [ "bar-layout" ],
-			app_grid: [ "appgrid" ],
 			theme_page: [ "theme", "wallpaper-pack-" ]
 		};
 	}
@@ -109,113 +108,35 @@ class Welcome {
 	}
 
 	/**
-	 * Applies what one page picked, on the real desktop, right now.
+	 * Opens the Welcome setup panel (the Noctalia plugin bxrig/setup).
 	 *
-	 * Called when a page is left going forward. Each live step is an ordinary command; one that fails is left out of `applied`, so the
-	 * final run tries it again and reports it.
+	 * For the Setup menu, the Welcome setup quick tile and the session at login. The session passes firstLogin so it opens the panel only while the
+	 * done marker is missing; without it the panel always opens. Runs `noctalia msg panel-toggle bxrig/setup:panel`.
 	 *
-	 * @param page The page id that was left.
-	 * @param answers The answers so far.
-	 * @param applied An array that collects each applied step as its argv joined with spaces (changed in place).
-	 *
-	 * @return The number of steps that ran.
-	 */
-	function applyPage( page, answers, applied ) {
-		var ran = 0;
-		var plan = variables.initCmd.stagePlan( arguments.answers, "welcome" );
-		for ( var st in plan.steps ) {
-			if ( !isLive( arguments.page, st.id ) ) continue;
-			var key = st.argv.toList( " " );
-			if ( arrayFind( arguments.applied, key ) ) continue;
-			var r = variables.proc.exec( variables.initCmd.commandFor( st ), 120 );
-			ran++;
-			if ( r.exitCode == 0 && !r.timeout ) arguments.applied.append( key );
-		}
-		return ran;
-	}
-
-	/**
-	 * Runs the welcome wizard, then applies what is left.
-	 *
-	 * Always runs when you ask for it (`bxrig welcome`); only the session's automatic launch checks the done marker (see openWindow). Needs a
-	 * terminal. Leaving the wizard with Ctrl+C is a skip: at first login it marks the welcome as done (it never nags), and it says how to
-	 * run it later.
-	 *
-	 * @param dryRun True prints the steps that are left and exits 0 (nothing is applied or marked).
-	 * @param asJson True prints the JSON envelope.
-	 * @param firstLogin True when the session started it: a skip is remembered.
-	 * @param plain True prints the steps as they run, with no progress screen.
-	 *
-	 * @return The exit code (see the class comment).
-	 */
-	function wizard( dryRun = false, asJson = false, firstLogin = false, plain = false ) {
-		var spec = wizardSpec();
-		var result = "";
-		var applied = [];
-		try {
-			var base = variables.initCmd.loadSaved();
-			var sys = new bxrig.SystemState();
-			var found = sys.scan( spec );
-			sys.annotate( spec, found.installed );
-			var start = sys.startingAnswers( base, found.answers, "tune" );
-			var self = this;
-			var opts = {};
-			// a dry run changes nothing: the pages are not applied live either (the plan at the end only prints)
-			if ( !arguments.dryRun ) opts.onLeave = function( page, answers ) { self.applyPage( page, answers, applied ); };
-			var staleText = variables.initCmd.syncProblem();
-			if ( len( staleText ) ) opts.warning = [ staleText ];
-			result = new bxrig.Wizard( spec, start, opts ).run();
-		} catch ( any e ) {
-			println( "bxrig welcome needs a terminal (" & e.message & "). Use --answers FILE to run without one." );
-			return new bxrig.util.Exit().precondition();
-		}
-		if ( result.outcome != "done" ) {
-			if ( arguments.firstLogin && !arguments.dryRun ) markDone();
-			println( "Skipped. Set these up any time with: bxrig welcome" );
-			return 130;
-		}
-		var merged = variables.initCmd.loadSaved();
-		for ( var k in structKeyArray( result.answers ) ) merged[ k ] = result.answers[ k ];
-		variables.initCmd.save( merged );
-		println( "Saved your answers to " & variables.initCmd.answersFile() );
-		var code = 0;
-		if ( arguments.dryRun || arguments.asJson || arguments.plain ) code = variables.initCmd.run( merged, true, arguments.dryRun, arguments.asJson, "welcome", applied );
-		else code = variables.initCmd.runScreen( merged, "welcome", applied );
-		if ( !arguments.dryRun ) markDone();
-		return code;
-	}
-
-	/**
-	 * Opens the welcome wizard in its own terminal window.
-	 *
-	 * For callers that have no terminal of their own: the Welcome setup quick action (always opens it) and the session at login, which passes
-	 * firstLogin so it opens only while the done marker is missing. It starts your terminal running `bxrig welcome` (with --first-login
-	 * when firstLogin).
-	 *
-	 * @param asJson True prints a JSON envelope.
+	 * @param asJson True prints a JSON envelope with { opened: true }.
 	 * @param firstLogin True when the session asks: do nothing when the welcome has been done or skipped.
 	 *
-	 * @return 0 opened or nothing to do, 4 when no terminal is installed.
+	 * @return 0 opened or nothing to do, 4 when Noctalia is not available or does not take the command.
 	 */
-	function openWindow( asJson, firstLogin = false ) {
+	function openPanel( asJson, firstLogin = false ) {
 		if ( arguments.firstLogin && done() ) return 0;
-		var term = new bxrig.Ai( variables.cli ).terminal();
-		if ( structIsEmpty( term ) ) {
-			println( "bxrig welcome: no terminal is installed (ghostty, kitty, alacritty, foot, konsole)" );
+		if ( !variables.proc.has( "noctalia" ) ) {
+			println( "bxrig welcome: Noctalia is not available, so the Welcome setup panel cannot open" );
 			return new bxrig.util.Exit().precondition();
 		}
-		var argv = duplicate( term.argv );
-		for ( var x in [ variables.proc.selfPath(), "welcome" ] ) argv.append( x );
-		if ( arguments.firstLogin ) argv.append( "--first-login" );
-		variables.proc.detach( argv );
-		if ( arguments.asJson ) println( variables.cli.envelope( "welcome", 0, { opened: true, terminal: term.id } ) );
+		var r = variables.proc.exec( [ "noctalia", "msg", "panel-toggle", "bxrig/setup:panel" ], 10 );
+		if ( r.exitCode != 0 ) {
+			println( "bxrig welcome: Noctalia could not open the Welcome setup panel (exit " & r.exitCode & ")" );
+			return new bxrig.util.Exit().precondition();
+		}
+		if ( arguments.asJson ) println( variables.cli.envelope( "welcome", 0, { opened: true } ) );
 		return 0;
 	}
 
 	/**
 	 * Runs the welcome steps from an answers file, with no wizard.
 	 *
-	 * For scripts and tests: the answers for the welcome pages (theme_name, bar_position, ai_local...). yes/dryRun as every mutating command.
+	 * For scripts and tests: the answers for the welcome pages (theme_name, ai_local...). yes/dryRun as every mutating command.
 	 *
 	 * @param file The answers file (JSON, a struct id -> value).
 	 * @param yes True runs the steps; false prints them and exits 2.
@@ -236,6 +157,20 @@ class Welcome {
 		var code = variables.initCmd.run( answers, arguments.yes, arguments.dryRun, arguments.asJson, "welcome" );
 		if ( code == 0 && arguments.yes && !arguments.dryRun ) markDone();
 		return code;
+	}
+
+	/**
+	 * Marks the welcome wizard as skipped, so the session does not open it at the next login (the setup panel's Skip).
+	 *
+	 * @param asJson True prints a JSON envelope with { done, marker }.
+	 *
+	 * @return 0.
+	 */
+	function skip( asJson ) {
+		markDone();
+		if ( arguments.asJson ) println( variables.cli.envelope( "welcome", 0, { done: true, marker: markerFile() } ) );
+		else println( "The welcome setup is skipped. Run it any time with: bxrig welcome" );
+		return 0;
 	}
 
 	/**

@@ -142,6 +142,21 @@ class AiAgentHub {
 
 	// ---- the service ----
 
+	/**
+	 * Restarts an agent's service when it is running, without printing (a stopped agent stays stopped).
+	 *
+	 * @param name The agent's name, for example "Boxy".
+	 *
+	 * @return True when it was running and started again.
+	 */
+	boolean function restartIfRunning( required string name ) {
+		var st = load();
+		var p = byName( projects( st ), arguments.name );
+		if ( structIsEmpty( p ) || !running( p ) ) return false;
+		variables.systemd.disable( p.unit, true );
+		return serviceCmdData( p.name ).ok;
+	}
+
 	function unitFile( required string unit ) { return variables.env.xdgConfig( "systemd/user/" & arguments.unit ); }
 
 	// BxRig itself, by its full path: an agent's tools run it, and a user service's PATH may not have ~/.local/bin.
@@ -174,14 +189,38 @@ class AiAgentHub {
 						"ExecStartPre=" & q( launcher() ) & " build " & q( "--projectRoot=" & path ) & " --no-banner",
 						// the paths in miniserver.json are relative to .build, which only exists once the build ran (WorkingDirectory is checked first)
 						// the build's own BoxLang home for the server only: the build step before it needs the one bx-agents is installed in
-						"ExecStart=/bin/sh -c " & q( "cd .build && BOXLANG_HOME=" & path & "/.build/runtime exec " & miniserver() & " --port " & arguments.project.port & " --host 127.0.0.1" ),
+						"ExecStart=/bin/sh -c " & q( "cd .build && BOXLANG_HOME=" & path & "/.build/runtime exec " & keyWrap( arguments.project ) & miniserver() & " --port " & arguments.project.port & " --host 127.0.0.1" ),
 						"Restart=on-failure", "RestartSec=5" ] },
 				{ name: "Install", lines: [ "WantedBy=default.target" ] }
 			], "Written by bxrig ai agents start" );
 	}
 
+	/**
+	 * The `bxrig secrets run KEY --` prefix that puts Boxy's cloud API key in its environment, or "" for any other agent or a local model.
+	 *
+	 * @param project The agent project struct.
+	 *
+	 * @return The prefix with a trailing space, or "".
+	 */
+	string function keyWrap( required struct project ) {
+		if ( arguments.project.name != "Boxy" ) return "";
+		var keys = new bxrig.BoxyModel().keyEnvs();
+		return keys.len() ? bxrigPath() & " secrets run " & keys.toList( " " ) & " -- " : "";
+	}
+
 	boolean function running( required struct project ) { return variables.systemd.isActive( arguments.project.unit, true ); }
 	string function webUrl( required struct project ) { return "http://127.0.0.1:" & arguments.project.port & "/"; }
+
+	/**
+	 * The page a person opens for an agent: its web chat (gateways/chat.bx) when it has one, else the server root.
+	 *
+	 * @param project The agent project struct.
+	 *
+	 * @return The http URL on this machine.
+	 */
+	string function pageUrl( required struct project ) {
+		return fileExists( arguments.project.path & "/gateways/chat.bx" ) ? reReplace( webUrl( arguments.project ), "/$", "" ) & "/chat" : webUrl( arguments.project );
+	}
 
 	// ---- commands ----
 
@@ -197,7 +236,7 @@ class AiAgentHub {
 			var up = running( p );
 			var fresh = skills( p, st ).filter( function( k ) { return !k.reviewed; } ).len();
 			rows.append( { name: p.name, path: p.path, port: p.port, running: up, default: p.default, added: p.added, unit: p.unit, url: webUrl( p ), unreviewed: fresh } );
-			lines.append( ( p.default ? "● " : "  " ) & p.name & repeatString( " ", max( 1, 16 - len( p.name ) ) ) & ( up ? "running  " & webUrl( p ) : "stopped  :" & p.port ) & "  " & p.path & ( fresh ? "  (" & fresh & " new skill" & ( fresh == 1 ? "" : "s" ) & " to review)" : "" ) );
+			lines.append( ( p.default ? "● " : "  " ) & p.name & repeatString( " ", max( 1, 16 - len( p.name ) ) ) & ( up ? "running  " & pageUrl( p ) : "stopped  :" & p.port ) & "  " & p.path & ( fresh ? "  (" & fresh & " new skill" & ( fresh == 1 ? "" : "s" ) & " to review)" : "" ) );
 		}
 		if ( !all.len() ) lines.append( "No agents in " & projectsDir( st ) & ". Make Boxy, BxRig's assistant: bxrig ai agents setup --yes" );
 		return variables.out.say( "ok", { root: projectsDir( st ), installed: inst.installed, version: inst.version, default: st.default, agents: rows }, arguments.asJson, lines );
@@ -325,7 +364,7 @@ class AiAgentHub {
 		}
 		if ( arguments.verb == "status" ) {
 			var up = running( p );
-			return variables.out.say( "ok", { name: p.name, running: up, port: p.port, url: webUrl( p ), unit: p.unit, path: p.path }, arguments.asJson, [ p.name & ( up ? " is running at " & webUrl( p ) : " is stopped (port " & p.port & ")" ) ] );
+			return variables.out.say( "ok", { name: p.name, running: up, port: p.port, url: pageUrl( p ), unit: p.unit, path: p.path }, arguments.asJson, [ p.name & ( up ? " is running at " & pageUrl( p ) : " is stopped (port " & p.port & ")" ) ] );
 		}
 		if ( arguments.verb == "start" || arguments.verb == "restart" ) {
 			var word = arguments.verb == "restart" ? "restart" : "start";
@@ -341,8 +380,8 @@ class AiAgentHub {
 				announce( p.name, "Could not " & word & " " & p.name & ": " & left( started.error, 200 ) );
 				return variables.out.say( "failed", { error: "systemctl start failed", output: started.error }, arguments.asJson, [ "error: could not start " & p.unit, started.error ] );
 			}
-			announce( p.name, ( arguments.verb == "restart" ? "Restarted" : "Started" ) & " " & p.name & ": it builds, then answers at " & webUrl( p ) );
-			return variables.out.say( "ok", { name: p.name, url: webUrl( p ), unit: p.unit, restarted: arguments.verb == "restart" }, arguments.asJson, [ ( arguments.verb == "restart" ? "Restarted " : "Started " ) & p.name & ": it builds, then answers at " & webUrl( p ), "Its log: journalctl --user -u " & p.unit ] );
+			announce( p.name, ( arguments.verb == "restart" ? "Restarted" : "Started" ) & " " & p.name & ": it builds, then answers at " & pageUrl( p ) );
+			return variables.out.say( "ok", { name: p.name, url: pageUrl( p ), unit: p.unit, restarted: arguments.verb == "restart" }, arguments.asJson, [ ( arguments.verb == "restart" ? "Restarted " : "Started " ) & p.name & ": it builds, then answers at " & pageUrl( p ), "Its log: journalctl --user -u " & p.unit ] );
 		}
 		var r = variables.systemd.disable( p.unit, true );
 		announce( p.name, r.exitCode == 0 ? "Stopped " & p.name : "Could not stop " & p.name );
@@ -367,8 +406,8 @@ class AiAgentHub {
 		var p = pick( projects( st ), arguments.name, st );
 		if ( structIsEmpty( p ) ) return variables.out.precondition( noAgent( arguments.name ), arguments.asJson );
 		if ( !running( p ) ) return variables.out.precondition( p.name & " is not running. Start it: bxrig ai agents start " & p.name, arguments.asJson );
-		variables.proc.detach( [ "xdg-open", webUrl( p ) ] );
-		return variables.out.say( "ok", { name: p.name, url: webUrl( p ) }, arguments.asJson, [ "Opened " & webUrl( p ) ] );
+		variables.proc.detach( [ "xdg-open", pageUrl( p ) ] );
+		return variables.out.say( "ok", { name: p.name, url: pageUrl( p ) }, arguments.asJson, [ "Opened " & pageUrl( p ) ] );
 	}
 
 	function defaultCmd( name, asJson ) {
@@ -553,7 +592,7 @@ class AiAgentHub {
 		fileWrite( unitFile( p.unit ), unitText( p ) );
 		variables.systemd.reload( true );
 		var r = variables.systemd.enable( p.unit, true, 120 );
-		return { ok: r.exitCode == 0, url: webUrl( p ), error: r.exitCode == 0 ? "" : variables.proc.why( r ) };
+		return { ok: r.exitCode == 0, url: pageUrl( p ), error: r.exitCode == 0 ? "" : variables.proc.why( r ) };
 	}
 
 	// ---- the skills an agent saved for itself ----

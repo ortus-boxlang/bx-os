@@ -122,7 +122,7 @@ run ai agents stop Boxy >/dev/null; run ai agents forget Boxy --yes >/dev/null; 
 out="$(run ai agents setup || true)"; [[ "$out" == *"Make Boxy"* && "$out" == *"Add --yes"* ]] || fail "the Boxy plan: $out"
 [[ ! -e "$H/Agents/Boxy" ]] || fail 'the plan made files'
 run ai agents setup --yes --no-start >/dev/null
-for f in Agent.bx instructions.md tools/BxRig.bx; do cmp -s "$root/templates/agents/boxy/$f" "$H/Agents/Boxy/$f" || fail "boxy: $f is the template's"; done
+for f in Agent.bx instructions.md tools/BxRig.bx gateways/chat.bx; do cmp -s "$root/templates/agents/boxy/$f" "$H/Agents/Boxy/$f" || fail "boxy: $f is the template's"; done
 run ai agents --json | jq -e '.data.default == "Boxy" and ([.data.agents[] | select(.name == "Boxy")] | length) == 1' >/dev/null || fail 'Boxy is the default agent'
 [[ "$(code ai agents setup --yes)" == 4 ]] || fail 'a second Boxy'
 
@@ -155,4 +155,24 @@ run ai agents skills approve --all >/dev/null; run ai agents skills --json | jq 
 { run ai agents skills Boxy remove morning-check || true; } | grep -q 'Add --yes' || fail 'remove shows its plan'
 run ai agents skills Boxy remove morning-check --yes >/dev/null; [[ ! -e "$sk" ]] || fail 'remove deletes it'
 [[ "$(code ai agents skills Boxy show nope)" == 4 ]] || fail 'an unknown skill'
+# ---- Boxy's model: local or a cloud provider ----
+agentbx="$H/Agents/Boxy/Agent.bx"; run ai agents start Boxy >/dev/null
+run boxy model --json | jq -e '.data.mode == "local" and .data.boxy_made and .data.agent_profile == "bxrig"' >/dev/null || fail 'model status starts local'
+[[ "$(code boxy model cloud nope --yes)" == 4 ]] || fail 'an unknown provider'
+[[ "$(code boxy model cloud custom --yes)" == 2 ]] || fail 'custom needs --model and --url'
+[[ "$(code boxy model cloud openrouter)" == 2 ]] || fail 'a change without --yes is a plan'
+grep -q 'profile : "bxrig"' "$agentbx" || fail 'the plan left Agent.bx alone'
+[[ ! -e "$H/.config/bxrig/boxy-model.json" ]] || fail 'the plan saved the choice'
+run boxy model cloud openrouter --dry-run --json | jq -e '.dry_run and .data.profile == "boxy-cloud" and .data.model == "anthropic/claude-sonnet-5.5"' >/dev/null || fail 'dry run'
+: > "$LOG"; run boxy model cloud openrouter --yes >/dev/null
+grep -q 'profile : "boxy-cloud"' "$agentbx" || fail "Agent.bx points at boxy-cloud: $(grep profile "$agentbx")"
+grep -q '^  boxy-cloud:$' "$yml" && grep -q 'provider: openrouter' "$yml" && grep -q 'apiKeyEnv: OPENROUTER_API_KEY' "$yml" && grep -q '^  bxrig:$' "$yml" || fail "the cloud profile sits beside the local one: $(cat "$yml")"
+grep -q 'systemctl --user disable --now bxrig-agent-boxy.service' "$LOG" && grep -q 'systemctl --user enable --now bxrig-agent-boxy.service' "$LOG" || fail "a running Boxy was restarted: $(grep -n systemctl "$LOG" | tail -5)"
+grep -q "secrets run OPENROUTER_API_KEY -- " "$H/.config/systemd/user/bxrig-agent-boxy.service" || fail 'the unit gives Boxy its key only'
+run boxy model --json | jq -e '.data.mode == "cloud" and .data.provider == "openrouter" and .data.key == "OPENROUTER_API_KEY" and (.data.key_stored | not)' >/dev/null || fail 'cloud status'
+run boxy model cloud custom --model=m1 --url=http://10.0.0.5:8000/v1 --yes >/dev/null
+grep -q 'baseURL: "http://10.0.0.5:8000/v1"' "$yml" && ! grep -q apiKeyEnv "$yml" || fail 'custom server: base URL, no key'
+run boxy model local --yes >/dev/null
+grep -q 'profile : "bxrig"' "$agentbx" && ! grep -q boxy-cloud "$yml" && grep -q '^  bxrig:$' "$yml" || fail 'back to local'
+! grep -q "secrets run" "$H/.config/systemd/user/bxrig-agent-boxy.service" || fail 'the unit drops the key wrapper'
 echo "ai-agents-test: ok"
