@@ -22,8 +22,6 @@ testkit.check( "hyprland step carries the terminal only; the layout is a welcome
 testkit.check( "xremap has no build to pick", cmd( ip.plan( { mac_keys: true } ), "xremap" ) == "bxrig setup xremap" );
 testkit.check( "the Mac key style is set first, with the keyboard (a PC swaps Alt and Win, an Apple keyboard does not)", cmd( ip.plan( { mac_keys: true } ), "key-style" ) == "bxrig keys style mac --keyboard=pc" && cmd( ip.plan( { mac_keys: true, keyboard_type: "apple" } ), "key-style" ) == "bxrig keys style mac --keyboard=apple" && allIds( ip.plan( { mac_keys: true } ) ).startsWith( "key-style," ) );
 testkit.check( "xremap is always set up, with or without Mac keys (copy and paste are remaps in both styles)", find( "xremap", allIds( ip.plan( { mac_keys: false } ) ) ) > 0 && find( "key-style", allIds( ip.plan( { mac_keys: false } ) ) ) == 0 );
-testkit.check( "the screensaver: an unknown time is an error", ip.plan( { screensaver: "7" } ).errors.toList().find( "screensaver" ) > 0 );
-testkit.check( "weather: a typed city is the place; there is no bar-weather step", cmd( ip.plan( { weather: "true", weather_place: "Ciudad de México" } ), "weather-place" ) == "bxrig weather place Ciudad de México --yes" && cmd( ip.plan( { weather: "true" } ), "weather-bar" ) == "" && find( "weather-bar", ids( ip.plan( { weather: "true", weather_bar: "both" } ) ) ) == 0 );
 
 p = ip.plan( { terminal: "ghostty", terminals_extra: [ "kitty", "foot" ] } );
 testkit.check( "terminals: default plus extras in one step", cmd( p, "terminal" ) == "bxrig setup terminal --default=ghostty --also=kitty,foot" );
@@ -220,13 +218,13 @@ allCatalog = true;
 for ( v in pmValues ) { app = cat.find( cat.load(), v ); if ( !structKeyExists( app, "category" ) || compare( app.category, "Security" ) != 0 ) allCatalog = false; }
 testkit.check( "every password manager option is a Security app of the catalog", allCatalog );
 for ( v in [ "proton-pass", "enpass", "nordpass", "keeper", "bitwarden-cli", "pass", "gopass" ] ) testkit.check( "password manager " & v & " installs by its catalog id", cmd( ip.plan( { password_manager: v } ), "apps" ) == "bxrig install " & v );
-// ---- the top bar layout, app grid style and theme pages ----
-p = ip.plan( { bar_layout: "dense", appgrid_style: "terminal", theme_name: "nord", bar_position: "top", dock: true } );
-testkit.check( "bar layout and app grid steps run `appearance` after the desktop setup, theme, bar and dock", reFind( "^hyprland,theme,icons,bar,dock,bar-layout,appgrid", allIds( p ) ) > 0 );
-testkit.check( "the commands are `bxrig appearance bar layout X` and `appearance appgrid X`, optional (Noctalia may not run during the install)", cmd( p, "bar-layout" ) == "bxrig appearance bar layout dense" && cmd( p, "appgrid" ) == "bxrig appearance appgrid terminal" && p.steps.filter( function( s ) { return ( s.id == "bar-layout" || s.id == "appgrid" ) && ( s.optional ?: false ); } ).len() == 2 );
+// ---- the theme step (the bar, dock, bar layout, app grid, world clock, weather and screensaver steps left the wizard) ----
+p = ip.plan( { theme_name: "nord" } );
 testkit.check( "the theme step is `theme set X`", cmd( p, "theme" ) == "bxrig theme set nord" );
-testkit.check( "the dock answer is the persistent `appearance dock on|off`, not the runtime show and hide", cmd( p, "dock" ) == "bxrig appearance dock on" && cmd( ip.plan( { dock: false } ), "dock" ) == "bxrig appearance dock off" );
-testkit.check( "an unknown layout or grid is an error, not a command", ip.plan( { bar_layout: "huge" } ).errors.len() == 1 && ip.plan( { appgrid_style: "list" } ).errors.len() == 1 );
+gone = ip.plan( { bar_layout: "dense", appgrid_style: "terminal", bar_position: "top", dock: true, world_clock: true, world_clock_zones: [ "UTC" ], weather: "true", screensaver: "300" } );
+removedIds = [ "bar", "dock", "bar-layout", "appgrid", "world-clock", "weather-place", "screensaver" ];
+leftover = gone.steps.filter( function( s ) { return arrayFind( removedIds, s.id ) > 0; } );
+testkit.check( "the removed answers (bar, dock, bar layout, app grid, world clock, weather, screensaver) add no step and no error", gone.errors.len() == 0 && leftover.len() == 0 );
 // going back to the default theme from another one still runs `theme set`: the planner is told what is applied now
 testkit.check( "bxrig chosen again while nord is applied runs theme set bxrig", cmd( ip.plan( { theme_name: "bxrig" }, { theme: "nord" } ), "theme" ) == "bxrig theme set bxrig" && find( "theme", ids( ip.plan( { theme_name: "bxrig" }, { theme: "bxrig" } ) ) ) == 0 );
 
@@ -239,12 +237,12 @@ p = ip.plan( { toolchains: [], ides: [ "vscode", "sublime-text" ], boxlang_vscod
 testkit.check( "VS Code ticked: the extension step follows", cmd( p, "apps" ) == "bxrig install vscode sublime-text" && cmd( p, "boxlang-vscode" ) == "bxrig boxlang vscode" );
 
 // ---- the two stages: install (system, packages, files) and welcome (what you see on your desktop, at first login)
-sa = { layout: "master", terminal: "ghostty", theme_name: "nord", bar_position: "top", dock: true, night_shift: true, launcher: "vicinae", ai_local: [ "llamacpp" ], boxy: "now", ai_agents: [ "claude-code" ], app_mode: "defaults" };
+sa = { layout: "master", terminal: "ghostty", theme_name: "nord", night_shift: true, launcher: "vicinae", ai_local: [ "llamacpp" ], boxy: "now", ai_agents: [ "claude-code" ], app_mode: "defaults" };
 pi = ip.plan( sa, {}, "install" ); pw = ip.plan( sa, {}, "welcome" ); pa = ip.plan( sa );
 function idList( p ) { return p.steps.map( function( s ) { return s.id; } ).toList( "," ); }
 function hasId( p, id ) { return arrayFind( p.steps.map( function( s ) { return s.id; } ), id ) > 0; }
 testkit.check( "install stage: the shell, terminals, apps and the runner, nothing you see change", hasId( pi, "hyprland" ) && hasId( pi, "terminal" ) && hasId( pi, "apps-basic" ) && !hasId( pi, "theme" ) && !hasId( pi, "bar" ) && !hasId( pi, "dock" ) && !hasId( pi, "ai-setup" ) && !hasId( pi, "boxy" ) && hasId( pi, "launcher" ) && !hasId( pi, "night-shift" ) && !hasId( pi, "welcome-apps" ) );
-testkit.check( "welcome stage: its packages first, then look, bar and AI (the runner is in the install)", pw.steps[ 1 ].id == "welcome-apps" && hasId( pw, "theme" ) && hasId( pw, "bar" ) && hasId( pw, "dock" ) && hasId( pw, "ai-setup" ) && hasId( pw, "boxy" ) && hasId( pw, "night-shift" ) && !hasId( pw, "launcher" ) && !hasId( pw, "launcher-setup" ) && !hasId( pw, "gestures" ) );
+testkit.check( "welcome stage: its packages first, then the theme and AI (the runner is in the install)", pw.steps[ 1 ].id == "welcome-apps" && hasId( pw, "theme" ) && hasId( pw, "ai-setup" ) && hasId( pw, "boxy" ) && hasId( pw, "night-shift" ) && !hasId( pw, "launcher" ) && !hasId( pw, "launcher-setup" ) && !hasId( pw, "gestures" ) );
 testkit.check( "welcome stage: the AI setup is the last part", pw.steps[ pw.steps.len() ].id == "boxy" && arrayFind( pw.steps.map( function( x ) { return x.id; } ), "night-shift" ) < arrayFind( pw.steps.map( function( x ) { return x.id; } ), "ai-setup" ) && arrayFind( pw.steps.map( function( x ) { return x.id; } ), "theme" ) < arrayFind( pw.steps.map( function( x ) { return x.id; } ), "ai-setup" ) );
 testkit.check( "welcome stage: nothing of the install", !hasId( pw, "hyprland" ) && !hasId( pw, "terminal" ) && !hasId( pw, "apps-basic" ) && !hasId( pw, "xremap" ) && !hasId( pw, "session" ) );
 testkit.check( "the two stages together are the whole plan", pi.steps.len() + pw.steps.len() == pa.steps.len() );

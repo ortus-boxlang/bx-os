@@ -135,10 +135,10 @@ bxrig wizard apply --answers=answers.json --page=theme_page --yes --json
 
 ### `bxrig welcome` {#bxrig-welcome}
 
-The welcome wizard for your first login: look, theme, bar and AI, applied on your real desktop.
+The Welcome setup for your first login, the Noctalia panel bxrig/setup: theme, windows, keyboard and AI, applied on your real desktop.
 
 ```text
-bxrig welcome [--plain] | welcome --window | welcome --answers=FILE [--yes] [--dry-run] [--json] | welcome status [--json] | welcome skip [--json]
+bxrig welcome [--first-login] | welcome --answers=FILE [--yes] [--dry-run] [--json] | welcome status [--json] | welcome skip [--json]
 ```
 
 Changes the system: needs `--yes`. Without it you get the plan (exit 2); `--dry-run` shows it and exits 0.
