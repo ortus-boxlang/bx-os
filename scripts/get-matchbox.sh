@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Provides the MatchBox that compiles BxRig (box.json toolchain.matchbox): the build of the MatchBox
-# `bxrig` branch that CI publishes to S3, or, when it is not published yet or --from-source is given, a
+# Provides the MatchBox that compiles BxOS (box.json toolchain.matchbox): the build of the MatchBox
+# `develop` branch that CI publishes to S3, or, when it is not published yet or --from-source is given, a
 # release build of that branch made here.
 #   get-matchbox.sh DEST_FILE [--from-source] [--ref REF] [--repo REPO]
 # Writes DEST_FILE (executable) and DEST_FILE.info (version, ref, commit, source) and prints one summary line.
@@ -26,7 +26,7 @@ done
 if (( ref_set )); then mb_valid_ref "$ref_arg" || { printf 'invalid --ref: %q (letters, digits and . _ / @ + - only, no leading dash)\n' "$ref_arg" >&2; exit 2; }; fi
 if (( repo_set )); then mb_valid_repo "$repo_arg" || { printf 'invalid --repo: %q (https://host/owner/name or owner/name)\n' "$repo_arg" >&2; exit 2; }; fi
 command -v jq >/dev/null || { echo "jq is required" >&2; exit 4; }
-manifest="${BXRIG_MANIFEST:-$root/box.json}"
+manifest="${BXOS_MANIFEST:-$root/box.json}"
 want="$(jq -r .toolchain.matchbox.version "$manifest")"
 repo="$(jq -r '.toolchain.matchbox.repo // empty' "$manifest")"
 ref="$(jq -r '.toolchain.matchbox.ref // empty' "$manifest")"
@@ -62,7 +62,7 @@ finish() {  # FILE SOURCE COMMIT
 # The evergreen files can be served stale by the CDN (version-latest.properties too, for about a day), so the build is taken
 # from its immutable folder (<version>-<commit>/): the one for the commit the branch is on now (git ls-remote). When the branch head is
 # known but that build is not published yet, nothing is returned: an older published build (version-latest.properties, or the evergreen
-# file) is behind the branch and can lack what BxRig and its modules need (a stale 0.14.0 build lacked matchbox.types.v1, so bx-image did
+# file) is behind the branch and can lack what BxOS and its modules need (a stale 0.14.0 build lacked matchbox.types.v1, so bx-image did
 # not load), so the caller builds the head from source. Only when the head cannot be read (no git, no network to the repo) the build named
 # in version-latest.properties, or else the evergreen folder, is used.
 build_base() {

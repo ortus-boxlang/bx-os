@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# `bxrig appearance ...` with fake noctalia, hyprctl, fc-list, pacman and sudo. Usage: appearance-test.sh BINARY
+# `bxos appearance ...` with fake noctalia, hyprctl, fc-list, pacman and sudo. Usage: appearance-test.sh BINARY
 . "$(dirname "$0")/lib/harness.sh"
-export BXRIG_WALLPAPER_DIR="$root/assets/wallpapers" BXRIG_BASE_URL=http://127.0.0.1:9   # the theme wallpapers come from the checkout, never the network
-mkdir -p "$tmp/bin" "$tmp/home/Pictures/BxRig" "$tmp/fake/installed"; export LOG="$tmp/log"; : > "$LOG"
+export BXOS_WALLPAPER_DIR="$root/assets/wallpapers" BXOS_BASE_URL=http://127.0.0.1:9   # the theme wallpapers come from the checkout, never the network
+mkdir -p "$tmp/bin" "$tmp/home/Pictures/BxOS" "$tmp/fake/installed"; export LOG="$tmp/log"; : > "$LOG"
 for t in noctalia hyprctl; do printf '#!/usr/bin/env bash\necho "%s $*" >> "$LOG"\n' "$t" > "$tmp/bin/$t"; done
 printf '#!/usr/bin/env bash\necho "self $*" >> "$LOG"\n' > "$tmp/self"
 printf '#!/usr/bin/env bash\ncat "$FAKE/fonts" 2>/dev/null\n' > "$tmp/bin/fc-list"
@@ -34,10 +34,10 @@ stub_id
 printf '#!/usr/bin/env bash\necho x86_64\n' > "$tmp/bin/uname"; printf 'ID=cachyos\n' > "$tmp/os"
 chmod +x "$tmp/bin"/* "$tmp/self"
 printf 'CaskaydiaMono Nerd Font,CaskaydiaMono NF\nJetBrainsMono Nerd Font,JetBrainsMono NF\nIosevka Nerd Font,Iosevka NF\n' > "$tmp/fake/fonts"
-run() { env HOME="$tmp/home" USER=dev BXRIG_OS_RELEASE="$tmp/os" BXRIG_STATE_HOME="$tmp/state" BXRIG_CONFIG_HOME="$tmp/cfg" BXRIG_SELF="$tmp/self" PATH="$tmp/bin:$PATH" LOG="$LOG" FAKE="$tmp/fake" "$@"; }
+run() { env HOME="$tmp/home" USER=dev BXOS_OS_RELEASE="$tmp/os" BXOS_STATE_HOME="$tmp/state" BXOS_CONFIG_HOME="$tmp/cfg" BXOS_SELF="$tmp/self" PATH="$tmp/bin:$PATH" LOG="$LOG" FAKE="$tmp/fake" "$@"; }
 hypr() { run env HYPRLAND_INSTANCE_SIGNATURE=x "$@"; }
 has() { grep -qF -- "$1" "$LOG"; }
-look="$tmp/cfg/bxrig/theme/look.lua"
+look="$tmp/cfg/bxos/theme/look.lua"
 lookhas() { grep -qF -- "$1" "$look"; }
 
 run "$binary" appearance status --json | jq -e '.ok and .data.layout == ""' >/dev/null || fail 'status on a fresh machine'
@@ -85,7 +85,7 @@ hypr "$binary" appearance animations off >/dev/null; lookhas 'animations = { ena
 hypr "$binary" appearance animations on >/dev/null; ! lookhas 'animations' || fail 'animations on'
 [[ "$(code "$binary" appearance windows gaps maybe)" == 2 && "$(code "$binary" appearance animations sometimes)" == 2 ]] || fail 'bad window values exit 2'
 # the file is the one the managed Hyprland module loads
-run "$binary" keys render hyprland | grep -q 'theme/look.lua' || fail 'bxrig.lua loads look.lua'
+run "$binary" keys render hyprland | grep -q 'theme/look.lua' || fail 'bxos.lua loads look.lua'
 # without Hyprland the file is written and nothing is reloaded
 : > "$LOG"; run "$binary" appearance windows gaps off --json | jq -e '.data.applied.hyprland == "written"' >/dev/null || fail 'no Hyprland: written'
 ! has 'hyprctl reload' || fail 'reload without Hyprland'
@@ -98,7 +98,7 @@ hypr "$binary" appearance layout scrolling >/dev/null; lookhas 'layout = "scroll
 run "$binary" appearance status --json | jq -e '.data.layout == "scrolling"' >/dev/null || fail 'floating dry run changed the saved layout'
 : > "$LOG"; hypr "$binary" appearance layout floating --json | jq -e '.data.value == "floating" and .data.applied.windows == "floated" and .data.applied.hyprland == "reloaded"' >/dev/null || fail 'layout floating output'
 has 'self layout float' && has 'hyprctl reload' || fail 'layout floating floats current windows and reloads the default'
-lookhas 'name = "bxrig-floating"' && lookhas 'float = true' || fail 'floating writes the new-window rule'
+lookhas 'name = "bxos-floating"' && lookhas 'float = true' || fail 'floating writes the new-window rule'
 run "$binary" appearance status --json | jq -e '.data.layout == "floating"' >/dev/null || fail 'floating is remembered'
 hypr "$binary" appearance apply >/dev/null; lookhas 'float = true' || fail 'appearance apply keeps the floating default'
 [[ "$(code "$binary" appearance layout masonry)" == 2 ]] || fail 'bad layout'
@@ -132,19 +132,19 @@ run "$binary" appearance ui-font list --json | jq -e '(.data.fonts | map(select(
 : > "$LOG"; run "$binary" appearance font cascadia --json | jq -e '.data.applied.noctalia | test("kept")' >/dev/null || fail 'the coding font keeps the interface font in the shell'
 ! has 'shell.font_family' || fail 'the coding font changed the shell font while an interface font is set'
 run "$binary" appearance status --json | jq -e '.data.ui_font == "Inter" and .data.font == "CaskaydiaMono Nerd Font"' >/dev/null || fail 'status has both fonts'
-rc="$tmp/cfg/fontconfig/conf.d/60-bxrig-rendering.conf"
+rc="$tmp/cfg/fontconfig/conf.d/60-bxos-rendering.conf"
 run "$binary" appearance font-rendering crisp --dry-run >/dev/null; [[ ! -e "$rc" ]] || fail 'font-rendering --dry-run wrote a file'
 run "$binary" appearance font-rendering crisp >/dev/null; grep -q '<const>hintslight</const>' "$rc" || fail 'font-rendering crisp writes the fontconfig file'
 run "$binary" appearance font-rendering status --json | jq -e '.data.rendering == "crisp"' >/dev/null || fail 'font-rendering status'
-run "$binary" appearance font-rendering default >/dev/null; [[ ! -e "$rc" ]] || fail 'font-rendering default removes the file BxRig wrote'
+run "$binary" appearance font-rendering default >/dev/null; [[ ! -e "$rc" ]] || fail 'font-rendering default removes the file BxOS wrote'
 run "$binary" appearance font-rendering sharp >/dev/null; echo '<!-- mine -->' >> "$rc"
 run "$binary" appearance font-rendering default >/dev/null; [[ -e "$rc" ]] || fail 'a rendering file you edited is kept'
 [[ "$(code "$binary" appearance font-rendering blurry)" == 2 ]] || fail 'bad rendering exits 2'
 
 # ---- backgrounds ----
-: > "$tmp/home/Pictures/BxRig/nord.jpg"; : > "$tmp/home/Pictures/BxRig/notes.txt"
+: > "$tmp/home/Pictures/BxOS/nord.jpg"; : > "$tmp/home/Pictures/BxOS/notes.txt"
 run "$binary" appearance background list --json | jq -e '.data.images | map(.name) | (index("nord.jpg") != null) and (index("notes.txt") == null)' >/dev/null || fail 'background list'
-: > "$LOG"; run "$binary" appearance background set nord.jpg >/dev/null; has "noctalia msg wallpaper-set $tmp/home/Pictures/BxRig/nord.jpg" || fail "background set: $(cat "$LOG")"
+: > "$LOG"; run "$binary" appearance background set nord.jpg >/dev/null; has "noctalia msg wallpaper-set $tmp/home/Pictures/BxOS/nord.jpg" || fail "background set: $(cat "$LOG")"
 run "$binary" appearance background next >/dev/null; has 'noctalia msg wallpaper-next' || fail 'next'
 run "$binary" appearance background random >/dev/null; has 'noctalia msg wallpaper-random' || fail 'random'
 [[ "$(code "$binary" appearance background set nothing.png)" == 4 ]] || fail 'unknown image exits 4'
@@ -162,21 +162,21 @@ mkdir -p "$tmp/nopower" "$tmp/power/BAT0"; echo 78 > "$tmp/power/BAT0/capacity";
 # Two fake screens (EDID header, width and height in cm at bytes 21 and 22): eDP-1 is 31x17 cm (13.9 in), DP-1 is 60x34 cm (27.1 in).
 edid() { local d="$tmp/drm/card1-$1"; mkdir -p "$d"; { printf '\x00\xff\xff\xff\xff\xff\xff\x00'; head -c 13 /dev/zero; printf "\\x$(printf %02x "$2")\\x$(printf %02x "$3")"; head -c 40 /dev/zero; } >"$d/edid"; }
 edid eDP-1 31 17; edid DP-1 60 34
-nopower() { run env BXRIG_CONFIG_HOME="$tmp/cfg2" BXRIG_POWER_DIR="$tmp/nopower" BXRIG_DRM_DIR="$tmp/drm" "$@"; }
-withpower() { run env BXRIG_CONFIG_HOME="$tmp/cfg2" BXRIG_POWER_DIR="$tmp/power" BXRIG_DRM_DIR="$tmp/drm" "$@"; }
-nopower "$binary" appearance bar layout status --json | jq -e '.data.layout == "standard" and .data.dock == true and .data.battery == false and (.data.zones.end | last) == "bxrig-quick"' >/dev/null || fail 'layout status: Standard by default'
+nopower() { run env BXOS_CONFIG_HOME="$tmp/cfg2" BXOS_POWER_DIR="$tmp/nopower" BXOS_DRM_DIR="$tmp/drm" "$@"; }
+withpower() { run env BXOS_CONFIG_HOME="$tmp/cfg2" BXOS_POWER_DIR="$tmp/power" BXOS_DRM_DIR="$tmp/drm" "$@"; }
+nopower "$binary" appearance bar layout status --json | jq -e '.data.layout == "standard" and .data.dock == true and .data.battery == false and (.data.zones.end | last) == "bxos-quick"' >/dev/null || fail 'layout status: Standard by default'
 [[ "$(code "$binary" appearance bar layout)" == 2 && "$(code "$binary" appearance bar layout huge)" == 2 ]] || fail 'bad layout exits 2'
 : > "$LOG"; rm -rf "$tmp/home/.local/share/noctalia/plugins"; nopower "$binary" appearance bar layout minimal --dry-run --json | jq -e '.dry_run and .data.config.state == "would-write" and .data.layout == "minimal"' >/dev/null || fail 'layout dry run'
 [[ ! -e "$cfgtoml" ]] || fail 'a dry run wrote config.toml'
 [[ ! -e "$tmp/home/.local/share/noctalia/plugins/vpn/plugin.toml" ]] || fail 'a dry run wrote plugin files'
 nopower "$binary" appearance bar layout minimal --json | jq -e '.ok and .data.config.state == "written" and .data.layout == "minimal"' >/dev/null || fail "layout minimal: $(nopower "$binary" appearance bar layout minimal)"
-[[ "$(tomlget bar.main.center)" == bxrig-island && "$(tomlget bar.main.end)" == "tray bxrig-net bxrig-vol notifications bxrig-quick" ]] || fail "minimal bar: $(grep -n '^center\|^end' "$cfgtoml")"
+[[ "$(tomlget bar.main.center)" == bxos-island && "$(tomlget bar.main.end)" == "tray bxos-net bxos-vol notifications bxos-quick" ]] || fail "minimal bar: $(grep -n '^center\|^end' "$cfgtoml")"
 has 'noctalia msg config-reload' || fail 'a running Noctalia is told to reload'
 for p in system dev vpn quick power clock agents; do [[ -f "$tmp/home/.local/share/noctalia/plugins/$p/plugin.toml" ]] || fail "the $p plugin file was not installed by the bar layout"; done
-[[ -f "$tmp/home/.local/share/bxrig/plates/bxrig-menu.svg" && -f "$tmp/home/.local/share/bxrig/plates/bxrig-grid.svg" ]] || fail 'the plates were not written'
+[[ -f "$tmp/home/.local/share/bxos/plates/bxos-menu.svg" && -f "$tmp/home/.local/share/bxos/plates/bxos-grid.svg" ]] || fail 'the plates were not written'
 nopower "$binary" appearance bar layout status --json | jq -e '.data.layout == "minimal"' >/dev/null || fail 'the layout is remembered'
 withpower "$binary" appearance bar layout dense --json | jq -e '.ok' >/dev/null || fail 'layout dense'
-[[ "$(tomlget bar.main.center)" == "bxrig-island weather" ]] && [[ "$(tomlget bar.main.start)" == "bxrig-menu bxrig-clock bxrig-minimized workspaces active_window" ]] && tomlget bar.main.end | grep -q 'bxrig-display battery notifications bxrig-quick' || fail 'dense bar on a laptop'
+[[ "$(tomlget bar.main.center)" == "bxos-island weather" ]] && [[ "$(tomlget bar.main.start)" == "bxos-menu bxos-clock bxos-minimized workspaces active_window" ]] && tomlget bar.main.end | grep -q 'bxos-display battery notifications bxos-quick' || fail 'dense bar on a laptop'
 nopower "$binary" appearance bar size status --json | jq -e '.data.size == "auto" and .data.resolved == "large" and .data.spec.thickness == 48 and (.data.sizes | length) == 4' >/dev/null || fail 'size status: auto by default'
 [[ "$(code "$binary" appearance bar size)" == 2 && "$(code "$binary" appearance bar size huge)" == 2 ]] || fail 'bad size exits 2'
 nopower "$binary" appearance bar size small --dry-run --json | jq -e '.dry_run and .data.size == "small"' >/dev/null || fail 'size dry run'
@@ -206,7 +206,7 @@ nopower "$binary" appearance bar refresh --json | jq -e '.ok and .data.refreshed
 [[ "$(code "$binary" appearance bar refresh now)" == 2 ]] || fail 'refresh takes no words'
 withpower "$binary" appearance bar size large >/dev/null
 [[ "$(tomlget widget.battery.show_label)" == True && "$(tomlget widget.battery.label_content)" == percent ]] || fail 'the laptop battery shows the percentage'
-[[ "$(tomlget widget.battery.actions.left)" == "panel-toggle bxrig/power:panel" && "$(tomlget widget.battery.actions.right)" == "panel-toggle bxrig/power:panel" ]] || fail 'the laptop battery opens the power panel (right click: the same)'
+[[ "$(tomlget widget.battery.actions.left)" == "panel-toggle bxos/power:panel" && "$(tomlget widget.battery.actions.right)" == "panel-toggle bxos/power:panel" ]] || fail 'the laptop battery opens the power panel (right click: the same)'
 nopower "$binary" appearance bar layout standard >/dev/null; ! grep -q '^\[widget.battery\]' "$cfgtoml" || fail 'a desktop has no battery widget'
 # the theme and wallpaper of the file survive a bar change
 sed -i 's/^mode = "dark"/mode = "light"/' "$cfgtoml"
@@ -214,13 +214,13 @@ echo '# mine' >> "$cfgtoml"
 [[ "$(nopower "$binary" appearance bar layout dense >/dev/null; echo $?)" == 2 ]] || fail 'a config.toml with your changes needs --yes'
 nopower "$binary" appearance bar layout dense --yes >/dev/null || fail 'layout dense --yes'
 [[ "$(tomlget theme.mode)" == light ]] || fail 'the theme mode was lost'
-ls "$tmp/state/bxrig/backups/noctalia/"*.bak >/dev/null 2>&1 || fail 'a backup of config.toml was kept'
+ls "$tmp/state/bxos/backups/noctalia/"*.bak >/dev/null 2>&1 || fail 'a backup of config.toml was kept'
 # dock on|off|toggle|status: off autohides the dock; its Apps button stays in the dock
 nopower "$binary" appearance dock status --json | jq -e '.data.dock == "on"' >/dev/null || fail 'dock status'
 : > "$LOG"; nopower "$binary" appearance dock off --yes --json | jq -e '.ok and .data.value == "off"' >/dev/null || fail 'dock off'
-[[ "$(tomlget dock.enabled)" == True && "$(tomlget dock.auto_hide)" == True && "$(tomlget dock.reserve_space)" == False && "$(tomlget dock.show_dots)" == True && "$(tomlget bar.main.start)" == "bxrig-menu bxrig-clock bxrig-minimized workspaces active_window" ]] || fail "dock off is autohide: $(grep -n "^start\|^dock\|^enabled\|^auto_hide" "$cfgtoml" | head -8)"
+[[ "$(tomlget dock.enabled)" == True && "$(tomlget dock.auto_hide)" == True && "$(tomlget dock.reserve_space)" == False && "$(tomlget dock.show_dots)" == True && "$(tomlget bar.main.start)" == "bxos-menu bxos-clock bxos-minimized workspaces active_window" ]] || fail "dock off is autohide: $(grep -n "^start\|^dock\|^enabled\|^auto_hide" "$cfgtoml" | head -8)"
 has 'config-set dock.enabled true' && has 'config-set dock.auto_hide true' || fail 'dock off keeps the Noctalia layer in step'
-nopower "$binary" appearance dock toggle --yes >/dev/null; [[ "$(tomlget dock.enabled)" == True && "$(tomlget bar.main.start)" == "bxrig-menu bxrig-clock bxrig-minimized workspaces active_window" ]] || fail 'dock toggle turns it back on'
+nopower "$binary" appearance dock toggle --yes >/dev/null; [[ "$(tomlget dock.enabled)" == True && "$(tomlget bar.main.start)" == "bxos-menu bxos-clock bxos-minimized workspaces active_window" ]] || fail 'dock toggle turns it back on'
 nopower "$binary" appearance dock mode autohide >/dev/null; nopower "$binary" appearance dock on --yes >/dev/null; [[ "$(tomlget dock.auto_hide)" == False ]] || fail 'dock on shows it instead of autohiding'
 [[ "$(code "$binary" appearance dock sideways)" == 2 ]] || fail 'bad dock word'
 # app grid
@@ -253,27 +253,27 @@ nopower "$binary" appearance tray reset --yes >/dev/null; [[ "$(tomlget widget.t
 
 # ---- the Boxy icon: hide and show are saved (a backup keeps them); a muted plate follows the speech setting; a right click opens the menu ----
 nopower "$binary" boxy icon status --json | jq -e '.ok and .data.shown == true and .data.muted == false' >/dev/null || fail 'the Boxy icon starts shown, not muted'
-tomlget bar.main.end | grep -q 'tray bxrig-boxy bxrig-agents' || fail 'the Boxy icon is on the bar'
-grep -q 'right = "panel-toggle bxrig/launcher:boxymenu"' "$cfgtoml" || fail 'a right click opens the Boxy menu'
+tomlget bar.main.end | grep -q 'tray bxos-boxy bxos-agents' || fail 'the Boxy icon is on the bar'
+grep -q 'right = "panel-toggle bxos/launcher:boxymenu"' "$cfgtoml" || fail 'a right click opens the Boxy menu'
 nopower "$binary" boxy icon hide --dry-run --json | jq -e '.dry_run and .data.shown == false' >/dev/null || fail 'icon hide dry run'
 nopower "$binary" boxy icon status --json | jq -e '.data.shown == true' >/dev/null || fail 'a dry run saved the icon'
 nopower "$binary" boxy icon hide --json | jq -e '.ok and .data.shown == false' >/dev/null || fail 'icon hide'
-! tomlget bar.main.end | grep -q 'bxrig-boxy' || fail 'a hidden Boxy icon is off the bar'
-jq -e '.bar.boxy_icon == "off"' "$tmp/cfg2/bxrig/appearance.json" >/dev/null || fail 'the hidden icon is saved in appearance.json'
-nopower "$binary" appearance bar layout dense --json >/dev/null; ! tomlget bar.main.end | grep -q 'bxrig-boxy' || fail 'a layout change keeps the icon hidden'
+! tomlget bar.main.end | grep -q 'bxos-boxy' || fail 'a hidden Boxy icon is off the bar'
+jq -e '.bar.boxy_icon == "off"' "$tmp/cfg2/bxos/appearance.json" >/dev/null || fail 'the hidden icon is saved in appearance.json'
+nopower "$binary" appearance bar layout dense --json >/dev/null; ! tomlget bar.main.end | grep -q 'bxos-boxy' || fail 'a layout change keeps the icon hidden'
 nopower "$binary" boxy icon toggle --json | jq -e '.data.shown == true' >/dev/null || fail 'icon toggle shows it again'
-tomlget bar.main.end | grep -q 'bxrig-boxy' || fail 'a shown Boxy icon is back on the bar'
+tomlget bar.main.end | grep -q 'bxos-boxy' || fail 'a shown Boxy icon is back on the bar'
 [[ "$(code "$binary" boxy icon sideways)" == 2 ]] || fail 'a bad icon word exits 2'
-grep -q 'bxrig-boxy-muted' "$cfgtoml" && fail 'no muted plate before speech is set up'
-mkdir -p "$tmp/cfg2/bxrig"
+grep -q 'bxos-boxy-muted' "$cfgtoml" && fail 'no muted plate before speech is set up'
+mkdir -p "$tmp/cfg2/bxos"
 nopower "$binary" boxy voice set --url=https://tts.test/v1/audio/speech --model=m --voice=v >/dev/null
 nopower "$binary" boxy icon status --json | jq -e '.data.muted == true' >/dev/null || fail 'speech set up and off is muted'
-grep -q 'bxrig-boxy-muted.svg' "$cfgtoml" || fail 'a voice that is set up but off draws the muted plate'
+grep -q 'bxos-boxy-muted.svg' "$cfgtoml" || fail 'a voice that is set up but off draws the muted plate'
 nopower "$binary" boxy voice on >/dev/null
-! grep -q 'bxrig-boxy-muted' "$cfgtoml" || fail 'speech on draws the plain plate again'
+! grep -q 'bxos-boxy-muted' "$cfgtoml" || fail 'speech on draws the plain plate again'
 nopower "$binary" boxy voice off >/dev/null
-grep -q 'bxrig-boxy-muted.svg' "$cfgtoml" || fail 'speech off draws the muted plate'
-[[ -f "$tmp/home/.local/share/bxrig/plates/bxrig-boxy-muted.svg" ]] || fail 'the muted plate was written'
+grep -q 'bxos-boxy-muted.svg' "$cfgtoml" || fail 'speech off draws the muted plate'
+[[ -f "$tmp/home/.local/share/bxos/plates/bxos-boxy-muted.svg" ]] || fail 'the muted plate was written'
 nopower "$binary" appearance bar size large --json >/dev/null
 
 # ---- apply pushes what is remembered; no Noctalia is saved-only ----
@@ -281,7 +281,7 @@ nopower "$binary" appearance bar size large --json >/dev/null
 has "config-set bar.main.position 'bottom'" && has "config-set dock.position 'left'" && has "config-set shell.font_family 'Inter'" && has 'hyprctl reload' || fail "apply: $(cat "$LOG")"
 mv "$tmp/bin/noctalia" "$tmp/noctalia.off"
 run "$binary" appearance bar position top --json | jq -e '.ok and (.data.applied.noctalia != null)' >/dev/null || fail 'no Noctalia: saved only, not an error'
-jq -e '.bar.position == "top"' "$tmp/cfg/bxrig/appearance.json" >/dev/null || fail 'the choice is remembered'
+jq -e '.bar.position == "top"' "$tmp/cfg/bxos/appearance.json" >/dev/null || fail 'the choice is remembered'
 mv "$tmp/noctalia.off" "$tmp/bin/noctalia"
 
 # ---- generic bar and dock settings: get, set, background ----

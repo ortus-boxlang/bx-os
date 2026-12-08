@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# `bxrig ai agents` with fakes: bx-module (installs a fake bx-agents into BOXLANG_HOME), bxAgents (records what it is given and where; `new`
+# `bxos ai agents` with fakes: bx-module (installs a fake bx-agents into BOXLANG_HOME), bxAgents (records what it is given and where; `new`
 # makes a project), systemctl (records, answers is-active from a file), curl (ForgeBox) and xdg-open. Usage: ai-agents-test.sh BINARY
 . "$(dirname "$0")/lib/harness.sh"
 export LOG="$tmp/log"; : > "$LOG"
-H="$tmp/home"; BL="$H/.boxlang"; mkdir -p "$H/.config/bxrig" "$tmp/state"
-cat > "$H/.config/bxrig/ai.json" <<'JSON'
+H="$tmp/home"; BL="$H/.boxlang"; mkdir -p "$H/.config/bxos" "$tmp/state"
+cat > "$H/.config/bxos/ai.json" <<'JSON'
 { "active": "tiny-a", "models": { "tiny-a": { "kind": "chat" } }, "serve": { "listen": "127.0.0.1", "port": 8089 } }
 JSON
 stub bx-module 'echo "bx-module $*" >> "$LOG"
@@ -33,8 +33,8 @@ case "$*" in
 esac'
 stub foot 'echo "foot $*" >> "$LOG"'
 stub xdg-open 'echo "xdg-open $*" >> "$LOG"'
-run() { env HOME="$H" BXRIG_SELF="$binary" BOXLANG_HOME="$BL" STATE="$tmp/state" PATH="$tmp/bin:$PATH" BXRIG_BXAGENTS="$tmp/bin/bxAgents" BXRIG_MINISERVER="$tmp/bin/boxlang-miniserver" \
-	BXRIG_BOXLANG_JARS="$tmp/jars" BXRIG_FORGEBOX_API="http://forgebox.test/api/v1" BXAGENTS_USER_CONFIG="$H/.bxagents/Agent.yml" "$binary" "$@"; }
+run() { env HOME="$H" BXOS_SELF="$binary" BOXLANG_HOME="$BL" STATE="$tmp/state" PATH="$tmp/bin:$PATH" BXOS_BXAGENTS="$tmp/bin/bxAgents" BXOS_MINISERVER="$tmp/bin/boxlang-miniserver" \
+	BXOS_BOXLANG_JARS="$tmp/jars" BXOS_FORGEBOX_API="http://forgebox.test/api/v1" BXAGENTS_USER_CONFIG="$H/.bxagents/Agent.yml" "$binary" "$@"; }
 yml="$H/.bxagents/Agent.yml"
 
 # nothing yet
@@ -46,10 +46,10 @@ run ai agents --json | jq -e '.data.installed == false and .data.root == "'"$H/A
 out="$(run ai agents install || true)"; [[ "$out" == *"bx-module install bx-agents@snapshot"* && "$out" == *"Add --yes"* ]] || fail "the install plan: $out"
 ! grep -q bx-module "$LOG" || fail 'the plan ran bx-module'
 mkdir -p "$tmp/jars"; : > "$tmp/jars/old.jar"
-out="$(run ai agents install --yes)"; [[ "$out" == *"bx-agents 1.0.0-snapshot installed"* && "$out" == *"profile bxrig (tiny-a at http://127.0.0.1:8089/v1)"* ]] || fail "install: $out"
+out="$(run ai agents install --yes)"; [[ "$out" == *"bx-agents 1.0.0-snapshot installed"* && "$out" == *"profile bxos (tiny-a at http://127.0.0.1:8089/v1)"* ]] || fail "install: $out"
 grep -q 'bx-module install bx-agents@snapshot' "$LOG" || fail 'install ran bx-module with the snapshot'
 [[ ! -e "$tmp/jars" ]] || fail 'the jar cache was cleared'
-grep -q '^  bxrig:$' "$yml" && grep -q 'baseURL: "http://127.0.0.1:8089/v1"' "$yml" && grep -q 'model: tiny-a' "$yml" || fail 'the bxrig profile was written'
+grep -q '^  bxos:$' "$yml" && grep -q 'baseURL: "http://127.0.0.1:8089/v1"' "$yml" && grep -q 'model: tiny-a' "$yml" || fail 'the bxos profile was written'
 
 # --stable: refused while ForgeBox has no stable release, then the newest stable one
 [[ "$(code ai agents install --stable --yes)" == 4 ]] || fail '--stable without a stable release'
@@ -58,7 +58,7 @@ grep -q 'bx-module install bx-agents@1.0.0' "$LOG" || fail '--stable installs th
 
 # the profile follows the active model, and keeps the person's own settings
 printf 'chat:\n  shell: true\n' > "$tmp/mine"; cat "$yml" >> "$tmp/mine"; mv "$tmp/mine" "$yml"
-sed -i 's/"active": "tiny-a"/"active": "tiny-b"/' "$H/.config/bxrig/ai.json"
+sed -i 's/"active": "tiny-a"/"active": "tiny-b"/' "$H/.config/bxos/ai.json"
 run ai agents profile >/dev/null
 grep -q 'model: tiny-b' "$yml" && head -1 "$yml" | grep -q '^chat:' || fail 'the profile again: the new model, the rest kept'
 run ai agents profile --off >/dev/null; [[ "$(cat "$yml")" == $'chat:\n  shell: true' ]] || fail "profile --off: $(cat "$yml")"
@@ -77,20 +77,20 @@ grep -q "bxAgents routines --projectRoot=$H/Agents/Boxy list --name=Morning news
 
 # start, status, open, default, stop
 run ai agents start Boxy >/dev/null
-u="$H/.config/systemd/user/bxrig-agent-boxy.service"
+u="$H/.config/systemd/user/bxos-agent-boxy.service"
 grep -q "^ExecStartPre=$tmp/bin/bxAgents build --projectRoot=$H/Agents/Boxy --no-banner$" "$u" || fail 'the unit builds first'
 grep -q "^ExecStart=/bin/sh -c \"cd .build && BOXLANG_HOME=$H/Agents/Boxy/.build/runtime exec $tmp/bin/boxlang-miniserver --port 8790 --host 127.0.0.1\"$" "$u" || fail "the unit runs the miniserver: $(grep ExecStart= "$u")"
 ! grep -q '^Environment=BOXLANG_HOME' "$u" || fail 'BOXLANG_HOME only for the server, not the build step'
-grep -q "^Environment=BXRIG_SELF=$binary$" "$u" || fail 'the unit gives the tools the path of bxrig'
-grep -q 'systemctl --user enable --now bxrig-agent-boxy.service' "$LOG" || fail 'start enables the unit'
+grep -q "^Environment=BXOS_SELF=$binary$" "$u" || fail 'the unit gives the tools the path of bxos'
+grep -q 'systemctl --user enable --now bxos-agent-boxy.service' "$LOG" || fail 'start enables the unit'
 run ai agents status Boxy | grep -q 'Boxy is running at http://127.0.0.1:8790/' || fail 'status while running'
 run ai agents open Boxy >/dev/null; grep -q 'xdg-open http://127.0.0.1:8790/' "$LOG" || fail 'open'
 run ai agents default Boxy >/dev/null; run ai agents | grep -q '^● Boxy .*running' || fail 'the default and running mark'
-run ai agents stop Boxy >/dev/null; grep -q 'systemctl --user disable --now bxrig-agent-boxy.service' "$LOG" || fail 'stop'
+run ai agents stop Boxy >/dev/null; grep -q 'systemctl --user disable --now bxos-agent-boxy.service' "$LOG" || fail 'stop'
 [[ "$(code ai agents open Boxy)" == 4 ]] || fail 'open while stopped'
 # restart is a stop and a start again (the default agent without a name); every start, stop and restart sends a desktop notice
 : > "$LOG"; run ai agents restart >/dev/null
-[[ "$(grep -n 'disable --now bxrig-agent-boxy' "$LOG" | head -1 | cut -d: -f1)" -lt "$(grep -n 'enable --now bxrig-agent-boxy' "$LOG" | head -1 | cut -d: -f1)" ]] || fail 'restart stops, then starts'
+[[ "$(grep -n 'disable --now bxos-agent-boxy' "$LOG" | head -1 | cut -d: -f1)" -lt "$(grep -n 'enable --now bxos-agent-boxy' "$LOG" | head -1 | cut -d: -f1)" ]] || fail 'restart stops, then starts'
 grep -q 'notify-send --app-name=Boxy Boxy Restarted Boxy' "$LOG" || fail "restart notice: $(grep notify "$LOG")"
 run ai agents status Boxy | grep -q 'Boxy is running' || fail 'running after a restart'
 run ai agents restart Boxy --json | jq -e '.data.restarted == true' >/dev/null || fail 'restart json'
@@ -113,7 +113,7 @@ run ai agents dir "$tmp/work" >/dev/null; run ai agents --json | jq -e '.data.ro
 # update restarts the agents that run
 run ai agents dir "$H/Agents" >/dev/null; run ai agents start Boxy >/dev/null; : > "$LOG"
 run ai agents update --yes | grep -q 'Restarted Boxy' || fail 'update restarts'
-grep -q 'systemctl --user restart bxrig-agent-boxy.service' "$LOG" || fail 'update restarts the running unit'
+grep -q 'systemctl --user restart bxos-agent-boxy.service' "$LOG" || fail 'update restarts the running unit'
 
 # the Control Center page
 run tui ai-boxlang --json | jq -e '.data.items[0].name == "Boxy" and .data.items[0].state == "running"' >/dev/null || fail 'the BoxLang agents page'
@@ -122,7 +122,7 @@ run ai agents stop Boxy >/dev/null; run ai agents forget Boxy --yes >/dev/null; 
 out="$(run ai agents setup || true)"; [[ "$out" == *"Make Boxy"* && "$out" == *"Add --yes"* ]] || fail "the Boxy plan: $out"
 [[ ! -e "$H/Agents/Boxy" ]] || fail 'the plan made files'
 run ai agents setup --yes --no-start >/dev/null
-for f in Agent.bx instructions.md tools/BxRig.bx gateways/chat.bx; do cmp -s "$root/templates/agents/boxy/$f" "$H/Agents/Boxy/$f" || fail "boxy: $f is the template's"; done
+for f in Agent.bx instructions.md tools/BxOS.bx gateways/chat.bx; do cmp -s "$root/templates/agents/boxy/$f" "$H/Agents/Boxy/$f" || fail "boxy: $f is the template's"; done
 run ai agents --json | jq -e '.data.default == "Boxy" and ([.data.agents[] | select(.name == "Boxy")] | length) == 1' >/dev/null || fail 'Boxy is the default agent'
 [[ "$(code ai agents setup --yes)" == 4 ]] || fail 'a second Boxy'
 
@@ -136,7 +136,7 @@ grep -q "foot $binary ai agents chat Boxy" "$LOG" || fail "chat --window opens a
 
 # ask, then answer what it waits for
 run ai agents ask how is my battery | grep -q 'Your battery is at 80 percent.' || fail 'ask: an answer'
-out="$(run ai agents ask please lock the screen --thread=t1)"; [[ "$out" == *"Boxy wants to run screen_lock"* && "$out" == *"bxrig ai agents approve t1"* ]] || fail "ask: what it waits for: $out"
+out="$(run ai agents ask please lock the screen --thread=t1)"; [[ "$out" == *"Boxy wants to run screen_lock"* && "$out" == *"bxos ai agents approve t1"* ]] || fail "ask: what it waits for: $out"
 grep -q '"threadId":"t1"' "$LOG" && grep -q '"input":"please lock the screen"' "$LOG" || fail 'ask sends the question as input, and the thread'
 run ai agents approve t1 --json | jq -e '.data.ran == ["screen_lock"] and .data.answer == "Locked."' >/dev/null || fail 'approve'
 grep -q '"decision":"approve"' "$LOG" || fail 'approve sends approve'
@@ -157,22 +157,22 @@ run ai agents skills Boxy remove morning-check --yes >/dev/null; [[ ! -e "$sk" ]
 [[ "$(code ai agents skills Boxy show nope)" == 4 ]] || fail 'an unknown skill'
 # ---- Boxy's model: local or a cloud provider ----
 agentbx="$H/Agents/Boxy/Agent.bx"; run ai agents start Boxy >/dev/null
-run boxy model --json | jq -e '.data.mode == "local" and .data.boxy_made and .data.agent_profile == "bxrig"' >/dev/null || fail 'model status starts local'
+run boxy model --json | jq -e '.data.mode == "local" and .data.boxy_made and .data.agent_profile == "bxos"' >/dev/null || fail 'model status starts local'
 [[ "$(code boxy model cloud nope --yes)" == 4 ]] || fail 'an unknown provider'
 [[ "$(code boxy model cloud custom --yes)" == 2 ]] || fail 'custom needs --model and --url'
 [[ "$(code boxy model cloud openrouter)" == 2 ]] || fail 'a change without --yes is a plan'
-grep -q 'profile : "bxrig"' "$agentbx" || fail 'the plan left Agent.bx alone'
-[[ ! -e "$H/.config/bxrig/boxy-model.json" ]] || fail 'the plan saved the choice'
+grep -q 'profile : "bxos"' "$agentbx" || fail 'the plan left Agent.bx alone'
+[[ ! -e "$H/.config/bxos/boxy-model.json" ]] || fail 'the plan saved the choice'
 run boxy model cloud openrouter --dry-run --json | jq -e '.dry_run and .data.profile == "boxy-cloud" and .data.model == "anthropic/claude-sonnet-5.5"' >/dev/null || fail 'dry run'
 : > "$LOG"; run boxy model cloud openrouter --yes >/dev/null
 grep -q 'profile : "boxy-cloud"' "$agentbx" || fail "Agent.bx points at boxy-cloud: $(grep profile "$agentbx")"
-grep -q '^  boxy-cloud:$' "$yml" && grep -q 'provider: openrouter' "$yml" && grep -q 'apiKeyEnv: OPENROUTER_API_KEY' "$yml" && grep -q '^  bxrig:$' "$yml" || fail "the cloud profile sits beside the local one: $(cat "$yml")"
-grep -q 'systemctl --user disable --now bxrig-agent-boxy.service' "$LOG" && grep -q 'systemctl --user enable --now bxrig-agent-boxy.service' "$LOG" || fail "a running Boxy was restarted: $(grep -n systemctl "$LOG" | tail -5)"
-grep -q "secrets run OPENROUTER_API_KEY -- " "$H/.config/systemd/user/bxrig-agent-boxy.service" || fail 'the unit gives Boxy its key only'
+grep -q '^  boxy-cloud:$' "$yml" && grep -q 'provider: openrouter' "$yml" && grep -q 'apiKeyEnv: OPENROUTER_API_KEY' "$yml" && grep -q '^  bxos:$' "$yml" || fail "the cloud profile sits beside the local one: $(cat "$yml")"
+grep -q 'systemctl --user disable --now bxos-agent-boxy.service' "$LOG" && grep -q 'systemctl --user enable --now bxos-agent-boxy.service' "$LOG" || fail "a running Boxy was restarted: $(grep -n systemctl "$LOG" | tail -5)"
+grep -q "secrets run OPENROUTER_API_KEY -- " "$H/.config/systemd/user/bxos-agent-boxy.service" || fail 'the unit gives Boxy its key only'
 run boxy model --json | jq -e '.data.mode == "cloud" and .data.provider == "openrouter" and .data.key == "OPENROUTER_API_KEY" and (.data.key_stored | not)' >/dev/null || fail 'cloud status'
 run boxy model cloud custom --model=m1 --url=http://10.0.0.5:8000/v1 --yes >/dev/null
 grep -q 'baseURL: "http://10.0.0.5:8000/v1"' "$yml" && ! grep -q apiKeyEnv "$yml" || fail 'custom server: base URL, no key'
 run boxy model local --yes >/dev/null
-grep -q 'profile : "bxrig"' "$agentbx" && ! grep -q boxy-cloud "$yml" && grep -q '^  bxrig:$' "$yml" || fail 'back to local'
-! grep -q "secrets run" "$H/.config/systemd/user/bxrig-agent-boxy.service" || fail 'the unit drops the key wrapper'
+grep -q 'profile : "bxos"' "$agentbx" && ! grep -q boxy-cloud "$yml" && grep -q '^  bxos:$' "$yml" || fail 'back to local'
+! grep -q "secrets run" "$H/.config/systemd/user/bxos-agent-boxy.service" || fail 'the unit drops the key wrapper'
 echo "ai-agents-test: ok"

@@ -1,7 +1,7 @@
 --!nonstrict
--- BxRig AI Center bar widget: left click opens the panel, right click launches the default coding agent.
+-- BxOS AI Center bar widget: left click opens the panel, right click launches the default coding agent.
 
-local bxrig = require("./bxrig.luau")
+local bxos = require("./bxos.luau")
 
 local REFRESH_MS = 3000
 local count = 0
@@ -29,7 +29,7 @@ local function fetch()
 		return
 	end
 	loading = true
-	bxrig.json({ "ai", "panel", "--json" }, function(data, err)
+	bxos.json({ "ai", "panel", "--json" }, function(data, err)
 		if err ~= nil then
 			failure = err
 		else
@@ -38,7 +38,7 @@ local function fetch()
 		end
 		draw()
 	end, 30000)
-	bxrig.json({ "ai", "list", "--json" }, function(data, err)
+	bxos.json({ "ai", "list", "--json" }, function(data, err)
 		loading = false
 		if err == nil then
 			defaultName = ""
@@ -54,11 +54,11 @@ local function fetch()
 end
 
 function onClick()
-	noctalia.togglePanel("bxrig/agents:panel")
+	noctalia.togglePanel("bxos/agents:panel")
 end
 
 function onRightClick()
-	bxrig.run({ "ai", "launch" }, function(ok, message)
+	bxos.run({ "ai", "launch" }, function(ok, message)
 		if not ok then
 			failure = message
 			draw()

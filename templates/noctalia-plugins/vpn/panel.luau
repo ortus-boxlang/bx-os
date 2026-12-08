@@ -1,5 +1,5 @@
 --!nonstrict
--- BxRig VPN panel: one pick-one list in two groups, "Network profiles" (saved NetworkManager vpn and wireguard connections) and
+-- BxOS VPN panel: one pick-one list in two groups, "Network profiles" (saved NetworkManager vpn and wireguard connections) and
 -- "VPN apps" (NordVPN, NordLayer, Tailscale, Mullvad, whatever is installed). A row has a state dot, the name, one line of state
 -- ("Connected · Berlin, Germany", "Off", "Log in first"), a place button where the provider can pick one (country, exit node,
 -- gateway) and a switch. Switching one on disconnects the VPN that is connected first, unless "Allow more than one at the same time"
@@ -7,12 +7,12 @@
 -- The place button opens a second page: a search box and the places of that provider; a click connects there.
 -- When nothing is installed the panel says so and offers the install commands (it can be opened from a keybind, the shield hides itself).
 --
--- Data: `bxrig vpn list --json` (vpn.luau), fetched on open and every 10 s while open; places: `bxrig vpn locations NAME --json`.
--- Actions (runAsync with an argument list, never a shell): `bxrig vpn connect NAME [--location=VALUE]`, `bxrig vpn disconnect NAME`,
--- `bxrig vpn set allow_several=true|false --yes`. The install buttons open a terminal with `bxrig install NAME --yes`.
+-- Data: `bxos vpn list --json` (vpn.luau), fetched on open and every 10 s while open; places: `bxos vpn locations NAME --json`.
+-- Actions (runAsync with an argument list, never a shell): `bxos vpn connect NAME [--location=VALUE]`, `bxos vpn disconnect NAME`,
+-- `bxos vpn set allow_several=true|false --yes`. The install buttons open a terminal with `bxos install NAME --yes`.
 -- Colors are palette roles only, so the panel follows the active theme (there is no success role: primary, the brand green, is "connected").
 
-local bxrig = require("./bxrig.luau")
+local bxos = require("./bxos.luau")
 local kit = require("./kit.luau")
 local vpn = require("./vpn.luau")
 local detail = require("./detail.luau")
@@ -58,7 +58,7 @@ local function perform(id, text, args, after, timeoutMs)
 	busyText = text
 	actionError = nil
 	render()
-	bxrig.run(args, function(ok, msg)
+	bxos.run(args, function(ok, msg)
 		busyId = nil
 		busyText = nil
 		if not ok then
@@ -95,8 +95,8 @@ local function openInstall(choice)
 		render()
 		return
 	end
-	-- --yes: without it `bxrig install` only prints its plan and the terminal closes at once; the window waits for Enter so the result can be read (sudo asks for the password there)
-	noctalia.runInTerminal(shq(bxrig.command()) .. " install " .. shq(id) .. " --yes; echo; printf 'Done. Press Enter to close. '; read -r _")
+	-- --yes: without it `bxos install` only prints its plan and the terminal closes at once; the window waits for Enter so the result can be read (sudo asks for the password there)
+	noctalia.runInTerminal(shq(bxos.command()) .. " install " .. shq(id) .. " --yes; echo; printf 'Done. Press Enter to close. '; read -r _")
 	panel.close()
 end
 
@@ -153,7 +153,7 @@ local function openPlaces(item)
 	placesError = nil
 	filter = ""
 	render()
-	bxrig.json({ "vpn", "locations", str(item.id), "--json" }, function(answer, err)
+	bxos.json({ "vpn", "locations", str(item.id), "--json" }, function(answer, err)
 		if err ~= nil then
 			placesError = err
 		else
@@ -318,7 +318,7 @@ local function listPage()
 		ui.button({ glyph = "refresh", variant = "ghost", controlSize = "sm", tooltip = "Refresh", onClick = "onRefresh" }),
 	}
 	if closeButton then
-		for _, b in ipairs(bxrig.windowButtons({ plugin = "bxrig/vpn", panel = "panel", tui = nil })) do
+		for _, b in ipairs(bxos.windowButtons({ plugin = "bxos/vpn", panel = "panel", tui = nil })) do
 			table.insert(header, b)
 		end
 table.insert(header, ui.button({ glyph = "close", variant = "ghost", controlSize = "sm", onClick = "onCloseClicked" }))
@@ -408,7 +408,7 @@ local function placesPage()
 		}),
 	}
 	if closeButton then
-		for _, b in ipairs(bxrig.windowButtons({ plugin = "bxrig/vpn", panel = "panel", tui = nil })) do
+		for _, b in ipairs(bxos.windowButtons({ plugin = "bxos/vpn", panel = "panel", tui = nil })) do
 			table.insert(header, b)
 		end
 table.insert(header, ui.button({ glyph = "close", variant = "ghost", controlSize = "sm", onClick = "onCloseClicked" }))
@@ -461,7 +461,7 @@ local function detailPage()
 		}),
 	}
 	if closeButton then
-		for _, b in ipairs(bxrig.windowButtons({ plugin = "bxrig/vpn", panel = "panel", tui = nil })) do
+		for _, b in ipairs(bxos.windowButtons({ plugin = "bxos/vpn", panel = "panel", tui = nil })) do
 			table.insert(header, b)
 		end
 		table.insert(header, ui.button({ glyph = "close", variant = "ghost", controlSize = "sm", onClick = "onCloseClicked" }))

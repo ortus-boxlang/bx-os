@@ -19,15 +19,15 @@ flowchart LR
 ```
 
 ::: card title="The desktop" href="desktop.md"
-The BxRig shell, the bar's panels and the everyday tools.
+The BxOS shell, the bar's panels and the everyday tools.
 :::
 
 ::: card title="The menu" href="menu.md"
-One menu for everything BxRig does, on your launcher, with search.
+One menu for everything BxOS does, on your launcher, with search.
 :::
 
 ::: card title="Control Center" href="control-center.md"
-One terminal screen for your whole machine. Run `bxrig tui`.
+One terminal screen for your whole machine. Run `bxos tui`.
 :::
 
 ::: card title="Shortcuts and Mac keys" href="shortcuts.md"
@@ -35,11 +35,11 @@ One table, two key styles, rendered for xremap and Hyprland.
 :::
 
 ::: card title="Launcher" href="launcher.md"
-Vicinae in your theme's colours, with BxRig's actions and file search.
+Vicinae in your theme's colours, with BxOS's actions and file search.
 :::
 
 ::: card title="Mice, trackpads and keyboards" href="input.md"
-Apple Magic and Logitech devices, and the helpers BxRig installs for them.
+Apple Magic and Logitech devices, and the helpers BxOS installs for them.
 :::
 
 ::: card title="Displays, power and time" href="system.md"

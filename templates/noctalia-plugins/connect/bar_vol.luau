@@ -1,7 +1,7 @@
 --!nonstrict
 -- The volume bar button. Click opens the Volume panel; right click mutes or unmutes (no menu).
 local store = require("./store.luau")
-local bxrig = require("./bxrig.luau")
+local bxos = require("./bxos.luau")
 
 local function draw()
 	local d = store.defaultOf(store.audio().sinks)
@@ -25,13 +25,13 @@ function update()
 end
 
 function onClick()
-	noctalia.togglePanel("bxrig/connect:volume")
+	noctalia.togglePanel("bxos/connect:volume")
 end
 
 function onRightClick()
 	local d = store.defaultOf(store.audio().sinks)
 	local muted = d ~= nil and d.muted == true
-	bxrig.run({ "audio", "mute", "sink", "toggle", "--yes" }, function(_, _)
+	bxos.run({ "audio", "mute", "sink", "toggle", "--yes" }, function(_, _)
 		store.toast(muted and "Unmuted" or "Muted", muted and "volume" or "volume-off", 3)
 		store.refreshAudio()
 	end)

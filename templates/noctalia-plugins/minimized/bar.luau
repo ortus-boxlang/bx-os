@@ -1,8 +1,8 @@
 --!nonstrict
--- BxRig Minimized: a hidden badge between the logo and workspaces while windows
+-- BxOS Minimized: a hidden badge between the logo and workspaces while windows
 -- live in special:minimized. Click it to open Noctalia's all-windows switcher.
 
-local bxrig = require("./bxrig.luau")
+local bxos = require("./bxos.luau")
 
 local count = nil
 local active = false
@@ -24,7 +24,7 @@ local function draw()
 end
 
 local function fetch()
-	bxrig.json({ "window", "status", "--json" }, function(data, err)
+	bxos.json({ "window", "status", "--json" }, function(data, err)
 		if err ~= nil then
 			errorText = err
 			count = nil
@@ -43,7 +43,7 @@ function update()
 end
 
 function onClick()
-	noctalia.togglePanel("bxrig/minimized:panel")
+	noctalia.togglePanel("bxos/minimized:panel")
 end
 
 noctalia.setUpdateInterval(3000)

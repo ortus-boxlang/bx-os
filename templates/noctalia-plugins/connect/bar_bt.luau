@@ -18,11 +18,11 @@ function update()
 end
 
 function onClick()
-	noctalia.togglePanel("bxrig/connect:bluetooth")
+	noctalia.togglePanel("bxos/connect:bluetooth")
 end
 
 function onRightClick()
-	noctalia.togglePanel("bxrig/connect:btmenu")
+	noctalia.togglePanel("bxos/connect:btmenu")
 end
 
 noctalia.setUpdateInterval(1000)

@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
-# The BoxLang modules embedded in bxrig (box.json toolchain.modules), unpacked into OUTDIR, one folder per module. Prints the folders, one per line,
+# The BoxLang modules embedded in bxos (box.json toolchain.modules), unpacked into OUTDIR, one folder per module. Prints the folders, one per line,
 # for `matchbox --module`. Usage: get-modules.sh OUTDIR
 # Each module's release zip is downloaded once (cached in OUTDIR/.zips) and checked against its sha256. When the module has a MatchBox native plugin
 # that cannot load on this machine (a prebuilt library linked against a newer glibc), the plugin is rebuilt from the module's tag with cargo and its
 # path and sha256 in the module's box.json are updated, so the binary built here runs here.
 #   MATCHBOX=/path/to/matchbox   the compiler used to check that a module loads (default: matchbox on PATH)
-#   BXRIG_PLUGIN_IMAGE=rust:1-bookworm   always rebuild the plugin, with cargo inside this docker image, so it links against that older glibc
+#   BXOS_PLUGIN_IMAGE=rust:1-bookworm   always rebuild the plugin, with cargo inside this docker image, so it links against that older glibc
 #                                (CI uses it: a plugin built on the runner needs the runner's glibc, newer than Debian 13's)
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 out="${1:?usage: get-modules.sh OUTDIR}"
 mb="${MATCHBOX:-matchbox}"
-image="${BXRIG_PLUGIN_IMAGE:-}"
+image="${BXOS_PLUGIN_IMAGE:-}"
 for tool in jq curl unzip sha256sum; do command -v "$tool" >/dev/null || { echo "get-modules: $tool is required" >&2; exit 4; }; done
 mkdir -p "$out/.zips"
 count="$(jq '.toolchain.modules // [] | length' "$root/box.json")"
@@ -35,18 +35,18 @@ for ((i = 0; i < count; i++)); do
 		echo "$sum  $zip.part" | sha256sum -c --quiet - || { echo "get-modules: $slug $version does not match its sha256" >&2; rm -f "$zip.part"; exit 5; }
 		mv "$zip.part" "$zip"
 	fi
-	stamp="$dir/.bxrig-module"
+	stamp="$dir/.bxos-module"
 	if [[ ! -f "$stamp" || "$(cat "$stamp")" != "$version $sum" ]]; then
 		rm -rf "$dir"; mkdir -p "$dir"
 		unzip -q "$zip" -d "$dir"
 		echo "$version $sum" > "$stamp"
 	fi
-	built="$(cat "$dir/.bxrig-plugin-image" 2>/dev/null || true)"
+	built="$(cat "$dir/.bxos-plugin-image" 2>/dev/null || true)"
 	if { [[ -n "$image" && "$built" != "$image" ]]; } || ! loads "$dir"; then
 		target="x86_64-unknown-linux-gnu"
 		artifact="$(jq -r --arg t "$target" '.matchbox.artifacts[$t].path // empty' "$dir/box.json")"
 		[[ -n "$artifact" ]] || { echo "get-modules: $slug does not load and has no $target plugin to rebuild" >&2; exit 4; }
-		if [[ -n "$image" ]]; then command -v docker >/dev/null || { echo "get-modules: BXRIG_PLUGIN_IMAGE is set and docker is needed to rebuild in it" >&2; exit 4; }
+		if [[ -n "$image" ]]; then command -v docker >/dev/null || { echo "get-modules: BXOS_PLUGIN_IMAGE is set and docker is needed to rebuild in it" >&2; exit 4; }
 		else command -v cargo >/dev/null || { echo "get-modules: $slug's plugin does not load here and cargo is needed to rebuild it" >&2; exit 4; }; fi
 		echo "get-modules: rebuilding the $slug plugin from $(jq -r .tag <<<"$mod") ${image:+in $image }for this machine" >&2
 		src="$(mktemp -d)"
@@ -60,7 +60,7 @@ for ((i = 0; i < count; i++)); do
 		jq --arg t "$target" --arg s "$(sha256sum "$dir/$artifact" | awk '{print $1}')" '.matchbox.artifacts[$t].sha256 = $s' "$dir/box.json" > "$dir/box.json.new"
 		mv "$dir/box.json.new" "$dir/box.json"
 		rm -rf "$src"
-		[[ -n "$image" ]] && echo "$image" > "$dir/.bxrig-plugin-image"
+		[[ -n "$image" ]] && echo "$image" > "$dir/.bxos-plugin-image"
 		loads "$dir" || { echo "get-modules: $slug still does not load after the rebuild" >&2; exit 4; }
 	fi
 	echo "$dir"

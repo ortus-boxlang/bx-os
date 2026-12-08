@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# `bxrig wizard` end to end in a real pseudo-terminal: pages in, keys typed, answers out (and cancel writes nothing).
-# Needs the native bxrig built with MatchBox's TUI. Usage: wizard-test.sh BXRIG_BINARY
+# `bxos wizard` end to end in a real pseudo-terminal: pages in, keys typed, answers out (and cancel writes nothing).
+# Needs the native bxos built with MatchBox's TUI. Usage: wizard-test.sh BXOS_BINARY
 . "$(dirname "$0")/lib/harness.sh"
 cat > "$tmp/pages.json" <<'JSON'
 {"title":"T","pages":[
@@ -13,7 +13,7 @@ JSON
 run_keys() {  # OUT KEYS... : runs the wizard in a pty and sends the keys (python escapes), returns its exit code
 	python3 - "$binary" "$tmp/pages.json" "$1" "$2" <<'PY'
 import os, pty, select, sys, time, struct, fcntl, termios
-sys.path.insert(0, os.environ['BXRIG_TEST_LIB'])
+sys.path.insert(0, os.environ['BXOS_TEST_LIB'])
 from pty_ready import ready
 bin, pages, out, keys = sys.argv[1:5]
 keys = keys.encode().decode('unicode_escape').encode('latin-1')

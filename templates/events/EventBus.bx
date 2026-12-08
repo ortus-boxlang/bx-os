@@ -1,10 +1,10 @@
 /**
- * The BxRig event bus: the part of the BoxLang scheduler service that listens to the system.
+ * The BxOS event bus: the part of the BoxLang scheduler service that listens to the system.
  *
- * It runs inside `bxrig-scheduler.service` (the runner `bxrig scheduler` writes starts it) and does four things:
+ * It runs inside `bxos-scheduler.service` (the runner `bxos scheduler` writes starts it) and does four things:
  *   1. keeps events in an in-memory CacheBox cache (a ConcurrentStore, no expiry and no idle timeouts; the newest event of each kind plus a ring of the
  *      newest 200); nothing is written to disk, it is the state of the running system;
- *   2. listens on a Unix socket (events.sock in $XDG_RUNTIME_DIR/bxrig, mode 0600). A client sends one JSON line and reads the answer:
+ *   2. listens on a Unix socket (events.sock in $XDG_RUNTIME_DIR/bxos, mode 0600). A client sends one JSON line and reads the answer:
  *        {"op":"emit","event":{kind,text,source,data}}   adds an event, answers {ok,id}
  *        {"op":"last","kind":K}                          the newest event of a kind
  *        {"op":"since","id":N,"kind":K}                  the events after id N (kind optional, may end in .*)
@@ -12,15 +12,15 @@
  *        {"op":"status"}  {"op":"reload"}                the state of the sources and hooks; re-read events.json and hooks.json
  *   3. watches the system, one thread per source, each restarting itself after a failure: hyprland (window, workspace and monitor events from the
  *      compositor socket), udev (USB, disks, power, displays), files (new files in the watched folders) and dbus (sleep, wake, network);
- *   4. runs the hooks (hooks.json): when an event matches a hook's kind the command runs with the event as JSON on stdin and in BXRIG_EVENT.
- * Works with: bxrig.Scheduler (writes and starts it), bxrig.Events (the `bxrig events` command), bxrig.Announce (sends its events here too).
+ *   4. runs the hooks (hooks.json): when an event matches a hook's kind the command runs with the event as JSON on stdin and in BXOS_EVENT.
+ * Works with: bxos.Scheduler (writes and starts it), bxos.Events (the `bxos events` command), bxos.Announce (sends its events here too).
  */
 class {
 
 	/**
 	 * Creates the bus (nothing runs until start()).
 	 *
-	 * @param paths A struct: socket, config (the BxRig config folder), home, runtime (the XDG runtime folder), and optionally hyprland (a socket path, for tests), udev, dbus (program names) and watch (folders).
+	 * @param paths A struct: socket, config (the BxOS config folder), home, runtime (the XDG runtime folder), and optionally hyprland (a socket path, for tests), udev, dbus (program names) and watch (folders).
 	 *
 	 * @return The bus.
 	 */
@@ -86,7 +86,7 @@ class {
 	 * @return The cache.
 	 */
 	function makeCache() {
-		var c = cacheService().createDefaultCache( "bxrig-events" );
+		var c = cacheService().createDefaultCache( "bxos-events" );
 		c.getConfig().processProperties( { objectStore: "ConcurrentStore", defaultTimeout: 0, defaultLastAccessTimeout: 0, useLastAccessTimeouts: false, maxObjects: 1000, reapFrequency: 600 } );
 		return c;
 	}
@@ -196,17 +196,17 @@ class {
 			if ( !( h.enabled ?: true ) || !matches( h.kind ?: "", arguments.e.kind ) || !len( h.command ?: "" ) ) continue;
 			var id = toString( h.id ?: h.command );
 			if ( variables.busy.putIfAbsent( id, true ) != javaCast( "null", 0 ) ) continue;
-			thread name="bxrig-hook-#id#-#arguments.e.id#" bus=this hook=h event=arguments.e hookId=id {
+			thread name="bxos-hook-#id#-#arguments.e.id#" bus=this hook=h event=arguments.e hookId=id {
 				attributes.bus.runHook( attributes.hook, attributes.event, attributes.hookId );
 			}
 		}
 	}
 
 	/**
-	 * Lists BxRig's own reactions, which run like hooks without being in hooks.json.
+	 * Lists BxOS's own reactions, which run like hooks without being in hooks.json.
 	 *
 	 * Two. The first: when a screen is added or removed (or the display changes) the bar is written again 3 seconds later, so a bar size that is auto
-	 * follows the screens (`bxrig appearance bar refresh`; never replaces a config.toml with changes of the user's own). The second: when the `cache` source reports a change, `bxrig cache warm` rebuilds the caches that went stale. `reactions: false` in events.json turns them off.
+	 * follows the screens (`bxos appearance bar refresh`; never replaces a config.toml with changes of the user's own). The second: when the `cache` source reports a change, `bxos cache warm` rebuilds the caches that went stale. `reactions: false` in events.json turns them off.
 	 *
 	 * @return An array of hook structs { id, kind, command }.
 	 */
@@ -215,14 +215,14 @@ class {
 		var q = char( 39 );
 		var cmd = "sleep 3; " & q & replace( variables.paths.bin, q, q & char( 92 ) & q & q, "all" ) & q & " appearance bar refresh";
 		var out = [];
-		for ( var k in [ "monitor.added", "monitor.removed", "display.changed" ] ) out.append( { id: "bxrig:bar-refresh", kind: k, command: cmd, enabled: true } );
-		// a watched file of a cache changed: build the caches that are no longer fresh now, so the next panel finds them ready (`bxrig cache warm` leaves fresh ones alone)
-		out.append( { id: "bxrig:cache-warm", kind: "cache.changed", command: q & replace( variables.paths.bin, q, q & char( 92 ) & q & q, "all" ) & q & " cache warm", enabled: true } );
+		for ( var k in [ "monitor.added", "monitor.removed", "display.changed" ] ) out.append( { id: "bxos:bar-refresh", kind: k, command: cmd, enabled: true } );
+		// a watched file of a cache changed: build the caches that are no longer fresh now, so the next panel finds them ready (`bxos cache warm` leaves fresh ones alone)
+		out.append( { id: "bxos:cache-warm", kind: "cache.changed", command: q & replace( variables.paths.bin, q, q & char( 92 ) & q & q, "all" ) & q & " cache warm", enabled: true } );
 		return out;
 	}
 
 	/**
-	 * Runs one hook command: `sh -c COMMAND` with the event as JSON on stdin and in BXRIG_EVENT, killed after 30 seconds.
+	 * Runs one hook command: `sh -c COMMAND` with the event as JSON on stdin and in BXOS_EVENT, killed after 30 seconds.
 	 *
 	 * @param hook The hook { id, kind, command }.
 	 * @param e The event.
@@ -233,10 +233,10 @@ class {
 			var json = jsonSerialize( arguments.e );
 			var pb = createObject( "java", "java.lang.ProcessBuilder" ).init( [ "sh", "-c", arguments.hook.command ] );
 			var env = pb.environment();
-			env.put( "BXRIG_EVENT", json );
-			env.put( "BXRIG_EVENT_KIND", arguments.e.kind );
-			env.put( "BXRIG_EVENT_TEXT", arguments.e.text );
-			env.put( "BXRIG_IN_HOOK", "1" );
+			env.put( "BXOS_EVENT", json );
+			env.put( "BXOS_EVENT_KIND", arguments.e.kind );
+			env.put( "BXOS_EVENT_TEXT", arguments.e.text );
+			env.put( "BXOS_IN_HOOK", "1" );
 			pb.redirectErrorStream( true );
 			pb.redirectOutput( createObject( "java", "java.lang.ProcessBuilder$Redirect" ).DISCARD );
 			var p = pb.start();
@@ -266,11 +266,11 @@ class {
 		chan.bind( createObject( "java", "java.net.UnixDomainSocketAddress" ).of( variables.paths.socket ) );
 		try { Files.setPosixFilePermissions( Paths.get( variables.paths.socket ), PFP.fromString( "rw-------" ) ); } catch ( any e2 ) {}
 		variables.listener = chan;
-		thread name="bxrig-events-accept" bus=this chan=chan {
+		thread name="bxos-events-accept" bus=this chan=chan {
 			while ( attributes.chan.isOpen() ) {
 				try {
 					var ch = attributes.chan.accept();
-					thread name="bxrig-events-client-#createUUID()#" bus=attributes.bus ch=ch {
+					thread name="bxos-events-client-#createUUID()#" bus=attributes.bus ch=ch {
 						attributes.bus.serve( attributes.ch );
 					}
 				} catch ( any err ) {
@@ -374,7 +374,7 @@ class {
 			listen();
 			applySources();
 		} catch ( any e ) {
-			try { writeOutput( "bxrig events: could not start: " & e.message & char( 10 ) ); } catch ( any e2 ) {}
+			try { writeOutput( "bxos events: could not start: " & e.message & char( 10 ) ); } catch ( any e2 ) {}
 		}
 		return this;
 	}
@@ -399,7 +399,7 @@ class {
 				flag = createObject( "java", "java.util.concurrent.atomic.AtomicBoolean" ).init( false );
 				variables.stops.put( name, flag );
 				variables.sourceState.put( name, "starting" );
-				thread name="bxrig-source-#name#" bus=this source=name flag=flag {
+				thread name="bxos-source-#name#" bus=this source=name flag=flag {
 					attributes.bus.supervise( attributes.source, attributes.flag );
 				}
 			} else if ( !on && running ) {
@@ -665,7 +665,7 @@ class {
 	// ---- source: cache ----
 
 	/**
-	 * Asks BxRig which folders its caches come from (`bxrig cache paths --json`).
+	 * Asks BxOS which folders its caches come from (`bxos cache paths --json`).
 	 *
 	 * @return An array of { dir, names, caches } (empty when the command fails).
 	 */
@@ -702,14 +702,14 @@ class {
 	/**
 	 * Watches the folders the caches come from and says `cache.changed` once things have been quiet for two seconds.
 	 *
-	 * The event carries the folders that changed. A reaction (`bxrig cache warm`) rebuilds the caches whose fingerprint no longer matches, so
+	 * The event carries the folders that changed. A reaction (`bxos cache warm`) rebuilds the caches whose fingerprint no longer matches, so
 	 * installing an app or saving a setting leaves the next panel with a fresh answer. Only the files a cache lists are looked at, so the
 	 * constant writes elsewhere in the same folder (state, logs) do not start anything.
 	 *
 	 * @param flag The stop flag.
 	 */
 	function runCache( flag ) {
-		if ( !len( variables.paths.bin ?: "" ) ) throw( message = "the bxrig program is not known" );
+		if ( !len( variables.paths.bin ?: "" ) ) throw( message = "the bxos program is not known" );
 		var watch = cacheWatchList();
 		var kinds = createObject( "java", "java.nio.file.StandardWatchEventKinds" );
 		var ws = createObject( "java", "java.nio.file.FileSystems" ).getDefault().newWatchService();

@@ -1,0 +1,494 @@
+// `bxos notify dnd on|off|toggle|status | snooze [DURATION|off] | clear [--history] | time | battery | weather`: Noctalia's notifications from the command line.
+//   dnd      Do Not Disturb: `noctalia msg notification-dnd-set on|off`, `notification-dnd-toggle`, `notification-dnd-status` (Noctalia docs, v5.4)
+//   snooze   Do Not Disturb now, off again after DURATION (30m, 2h, 90s, or minutes; default 30m): a transient user timer runs
+//            `noctalia msg notification-dnd-set off`; `snooze off` cancels it and turns Do Not Disturb off
+//   clear    dismisses the visible notifications (`notification-clear-active`); --history also empties the history
+//   time, battery, weather   show one notice (`notify-send`, which Noctalia displays): the date and time, the battery level and state, and the
+//            weather from wttr.in (a network request; it guesses your place from your address). Keys: Super+Ctrl+Alt+T, B, W.
+//   watch    keeps a log of new notifications (Noctalia has no command that lists them): `watch --start` runs it as a user service
+//            (bxos-notify-watch), `watch --stop` ends it, `watch --once --seconds=N` listens for N seconds in the foreground
+//   list     the recent notifications that were not dismissed, newest first and grouped by app (the Notifications panel reads this)
+//   dismiss  ID | --app APP | --all: marks them dismissed in the log (--all also clears the ones Noctalia still shows); pinned ones stay unless named by id
+//   pin, unpin  ID: a pinned notification stays in the list (the Pinned tab) through dismiss --all, dismiss --app and the 50 item cap
+//   mute, unmute  APP: a muted app is not logged and its notifications are dismissed from the list. This hides them from the BxOS list only;
+//            Noctalia still shows the popup (its own `[notification.filter.NAME]` rules in config.toml, with match_content and show_toast = false, do that)
+//   open     ID: opens the first link in the notification, else focuses the app's window (hyprctl), else starts the app; exit 4 when none works
+// The log is ~/.local/state/bxos/notifications.json, the last 50 (pinned ones do not count); muted apps are in notifications-muted.json. It holds only what arrived while the watcher ran. Exit: 0 done, 4 precondition
+// (no noctalia, no systemd-run for snooze, bad duration), 6 the command failed.
+class Notify {
+	function init( cli, runner = "" ) {
+		variables.cli = arguments.cli;
+		variables.out = new bxos.util.Out( variables.cli, "notify" );
+		variables.proc = new bxos.util.Proc( arguments.runner );
+		variables.systemd = new bxos.util.Systemd( variables.proc );
+		variables.environ = new bxos.util.Env();
+		variables.store = new bxos.util.JsonStore();
+		return this;
+	}
+
+	// ---- the log of recent notifications ----
+	/**
+	 * The file that holds the log of recent notifications.
+	 *
+	 * @return The path of notifications.json in the BxOS state folder.
+	 */
+	function logFile() { return variables.environ.state( "notifications.json" ); }
+
+	/**
+	 * Reads the log.
+	 *
+	 * @return An array of structs { id, app, summary, body, urgency, icon, time, dismissed, pinned }, oldest first; [] when there is no log.
+	 */
+	function readLog() {
+		var l = variables.store.load( logFile(), [] );
+		return isArray( l ) ? l : [];
+	}
+
+	/**
+	 * Turns the text `dbus-monitor` printed for Notify calls into notifications.
+	 *
+	 * Each call prints the app name, the id it replaces, the icon, the summary and the body as string lines, then an array of actions and a dict of hints (urgency is a byte there).
+	 *
+	 * @param text The output of `dbus-monitor "interface='org.freedesktop.Notifications',member='Notify'"`.
+	 *
+	 * @return An array of structs { app, summary, body, urgency (0 low, 1 normal, 2 critical), icon (the icon name or path the sender gave, or "") }, in the order they arrived.
+	 */
+	function parseCapture( text ) {
+		var out = [];
+		var chunks = listToArray( replace( arguments.text, "member=Notify", chr( 1 ), "all" ), chr( 1 ), true );
+		for ( var i = 2; i <= chunks.len(); i++ ) {
+			var lines = listToArray( chunks[ i ], chr( 10 ), true );
+			// the first line is the rest of the header; the arguments follow it
+			var args = [];
+			var j = 2;
+			while ( j <= lines.len() && !reFind( "^\s*array \[", lines[ j ] ) ) { args.append( lines[ j ] ); j++; }
+			if ( args.len() < 5 ) continue;
+			var str = function( l ) { var t = trim( l ); return reFind( "^string """, t ) ? reReplace( mid( t, 9, len( t ) ), """$", "" ) : ""; };
+			var body = [];
+			for ( var k = 5; k <= args.len(); k++ ) body.append( k == 5 ? str( args[ k ] ) : args[ k ] );
+			var bodyText = body.toList( chr( 10 ) );
+			if ( args.len() > 5 ) bodyText = reReplace( bodyText, """\s*$", "" );
+			var urgency = 1;
+			var u = reFind( "string ""urgency""\s+variant\s+byte ([0-9])", chunks[ i ], 1, true );
+			if ( u.pos[ 1 ] > 0 ) urgency = int( val( mid( chunks[ i ], u.pos[ 2 ], 1 ) ) );
+			out.append( { app: str( args[ 1 ] ), summary: str( args[ 4 ] ), body: bodyText, urgency: urgency, icon: str( args[ 3 ] ) } );
+		}
+		return out;
+	}
+
+	/**
+	 * Adds new notifications to the log and keeps the last 50 that are not pinned. Notifications of muted apps are left out.
+	 *
+	 * @param items Notifications as parseCapture returns them.
+	 *
+	 * @return The number added.
+	 */
+	function record( items ) {
+		if ( !arguments.items.len() ) return 0;
+		var muted = mutedApps();
+		var log = readLog();
+		var next = log.len() ? log[ log.len() ].id + 1 : 1;
+		var added = 0;
+		for ( var n in arguments.items ) {
+			var app = len( n.app ) ? n.app : "Other";
+			if ( arrayFindNoCase( muted, app ) ) continue;
+			log.append( { id: next, app: app, summary: n.summary, body: n.body, urgency: n.urgency, icon: n.icon ?: "", time: epochNow(), dismissed: false, pinned: false } );
+			next++;
+			added++;
+		}
+		// the oldest ones that are not pinned go first
+		var over = log.filter( function( x ) { return x.pinned != true; } ).len() - 50;
+		var i = 1;
+		while ( i <= log.len() && over > 0 ) {
+			if ( log[ i ].pinned == true ) { i++; continue; }
+			log.deleteAt( i );
+			over--;
+		}
+		variables.store.write( "notifications", logFile(), log );
+		return added;
+	}
+
+	/**
+	 * The file that holds the apps whose notifications are not logged.
+	 *
+	 * @return The path of notifications-muted.json in the BxOS state folder.
+	 */
+	function mutedFile() { return variables.environ.state( "notifications-muted.json" ); }
+
+	/**
+	 * The apps that are muted.
+	 *
+	 * @return An array of app names; [] when none.
+	 */
+	function mutedApps() {
+		var l = variables.store.load( mutedFile(), [] );
+		return isArray( l ) ? l : [];
+	}
+
+	/**
+	 * The time now in seconds since 1970.
+	 *
+	 * @return Epoch seconds.
+	 */
+	function epochNow() { return int( dateDiff( "s", createDateTime( 1970, 1, 1, 0, 0, 0 ), now( "UTC" ) ) ); }
+
+	/**
+	 * Listens for new notifications for a while and logs them.
+	 *
+	 * @param seconds How long to listen (1 to 3600).
+	 *
+	 * @return The number of notifications logged; -1 when dbus-monitor is missing.
+	 */
+	function capture( seconds ) {
+		if ( !variables.proc.has( "dbus-monitor" ) ) return -1;
+		var r = variables.proc.exec( [ "timeout", toString( arguments.seconds ), "dbus-monitor", "interface='org.freedesktop.Notifications',member='Notify'" ], arguments.seconds + 10 );
+		return record( parseCapture( r.output ) );
+	}
+
+	/**
+	 * `notify watch`: starts or stops the background watcher, or listens in the foreground.
+	 *
+	 * @param mode "start" (a user service that keeps listening), "stop", "status" or "once".
+	 * @param seconds For "once": how long to listen; the service listens in short rounds of 3 seconds.
+	 * @param asJson True to print the JSON envelope.
+	 *
+	 * @return The exit code.
+	 */
+	function watch( mode, seconds, asJson ) {
+		if ( arguments.mode == "once" ) {
+			var n = capture( max( 1, min( 3600, arguments.seconds ) ) );
+			if ( n < 0 ) return variables.out.say( "precondition", { error: "dbus-monitor was not found" }, arguments.asJson, [ "error: dbus-monitor was not found (install dbus)" ] );
+			return variables.out.say( "ok", { logged: n }, arguments.asJson, [ "Logged " & n & " notification" & ( n == 1 ? "" : "s" ) & "." ] );
+		}
+		if ( arguments.mode == "loop" ) {
+			// the service: round after round, until it is stopped
+			while ( true ) capture( 3 );
+		}
+		var up = variables.systemd.isActive( "bxos-notify-watch.service", true );
+		if ( arguments.mode == "status" ) return variables.out.say( "ok", { running: up }, arguments.asJson, [ "Notification watcher: " & ( up ? "running" : "not running" ) ] );
+		if ( arguments.mode == "stop" ) {
+			variables.systemd.stop( "bxos-notify-watch.service", true );
+			return variables.out.say( "ok", { running: false }, arguments.asJson, [ "Notification watcher stopped." ] );
+		}
+		if ( up ) return variables.out.say( "ok", { running: true, started: false }, arguments.asJson, [ "Notification watcher is already running." ] );
+		if ( !variables.proc.has( "systemd-run" ) ) return variables.out.say( "precondition", { error: "systemd-run was not found" }, arguments.asJson, [ "error: systemd-run was not found (the watcher needs a systemd user session)" ] );
+		var self = variables.environ.get( "BXOS_SELF", "bxos" );
+		var t = variables.proc.exec( [ "systemd-run", "--user", "--quiet", "--unit=bxos-notify-watch", "--property=Restart=always", self, "notify", "watch", "--loop" ], 30 );
+		if ( t.exitCode != 0 ) return variables.out.say( "failed", { error: trim( t.output ) }, arguments.asJson, [ "error: could not start the watcher: " & trim( t.output ) ] );
+		return variables.out.say( "ok", { running: true, started: true }, arguments.asJson, [ "Notification watcher started." ] );
+	}
+
+	/**
+	 * The picture for a notification: the icon the sender named when it is a file, else the app's icon, else "".
+	 *
+	 * @param n A log entry.
+	 * @param cache A struct that remembers the answers for this run (keyed by icon name or app).
+	 *
+	 * @return An absolute path of a picture, or "" (the panel draws a bell then).
+	 */
+	function iconOf( n, cache ) {
+		var raw = arguments.n.icon ?: "";
+		if ( left( raw, 1 ) == "/" && fileExists( raw ) ) return raw;
+		var key = lCase( len( raw ) ? raw : arguments.n.app );
+		if ( !structKeyExists( arguments.cache, key ) ) arguments.cache[ key ] = new bxos.AppIcons().iconFor( key, "dark" );
+		return arguments.cache[ key ];
+	}
+
+	/**
+	 * `notify list`: the recent notifications that were not dismissed, grouped by app, with the pinned ones apart.
+	 *
+	 * @param asJson True to print the JSON envelope.
+	 *
+	 * @return The exit code. Data: { total, groups: [ { app, count, items } ], pinned: [ item ], muted: [ app ] } where an item is { id, app, summary, body, urgency ("low", "normal" or "critical"), icon (a path or ""), pinned, time }. Groups are ordered by their newest item, items newest first; pinned ones are not in the groups; muted apps are not listed.
+	 */
+	function list( asJson ) {
+		var muted = mutedApps();
+		var live = readLog().filter( function( n ) { return n.dismissed != true && !arrayFindNoCase( muted, n.app ); } );
+		var icons = {};
+		var names = [ "low", "normal", "critical" ];
+		var byApp = {};
+		var order = [];
+		var pinned = [];
+		var total = 0;
+		for ( var i = live.len(); i >= 1; i-- ) {
+			var n = live[ i ];
+			var item = { id: n.id, app: n.app, summary: n.summary, body: n.body, urgency: names[ max( 0, min( 2, int( val( n.urgency ?: 1 ) ) ) ) + 1 ], icon: iconOf( n, icons ), pinned: n.pinned == true, time: n.time };
+			if ( item.pinned ) { pinned.append( item ); continue; }
+			if ( !structKeyExists( byApp, n.app ) ) { byApp[ n.app ] = []; order.append( n.app ); }
+			byApp[ n.app ].append( item );
+			total++;
+		}
+		var groups = order.map( function( a ) { return { app: a, count: byApp[ a ].len(), items: byApp[ a ] }; } );
+		var lines = groups.map( function( g ) { return g.app & " (" & g.count & ")" & chr( 10 ) & g.items.map( function( x ) { return "  " & x.id & "  " & x.summary; } ).toList( chr( 10 ) ); } );
+		if ( pinned.len() ) lines.prepend( "Pinned" & chr( 10 ) & pinned.map( function( x ) { return "  " & x.id & "  " & x.summary; } ).toList( chr( 10 ) ) );
+		if ( !lines.len() ) lines = [ "No recent notifications." ];
+		return variables.out.say( "ok", { total: total, groups: groups, pinned: pinned, muted: muted }, arguments.asJson, lines );
+	}
+
+	/**
+	 * `notify dismiss`: marks notifications dismissed in the log. Pinned ones are kept unless one is named by its id.
+	 *
+	 * @param id One notification id, or 0 when dismissing by app or all.
+	 * @param app An app name to dismiss every notification of, or "".
+	 * @param all True to dismiss every notification and clear the ones Noctalia still shows.
+	 * @param asJson True to print the JSON envelope.
+	 *
+	 * @return The exit code; 4 when nothing was named.
+	 */
+	function dismiss( id, app, all, asJson ) {
+		if ( arguments.id < 1 && !len( arguments.app ) && !arguments.all ) return variables.out.say( "precondition", { error: "name an id, --app or --all" }, arguments.asJson, [ "error: name an id, --app APP or --all" ] );
+		var log = readLog();
+		var count = 0;
+		for ( var n in log ) {
+			if ( n.dismissed == true ) continue;
+			if ( n.id == arguments.id ) { n.dismissed = true; n.pinned = false; count++; continue; }
+			if ( n.pinned == true ) continue;
+			if ( arguments.all || ( len( arguments.app ) && n.app == arguments.app ) ) { n.dismissed = true; count++; }
+		}
+		variables.store.write( "notifications", logFile(), log );
+		if ( arguments.all && variables.proc.has( "noctalia" ) ) msg( [ "notification-clear-active" ] );
+		return variables.out.say( "ok", { dismissed: count }, arguments.asJson, [ "Dismissed " & count & "." ] );
+	}
+
+	/**
+	 * `notify pin` and `notify unpin`: keeps a notification in the list until it is unpinned.
+	 *
+	 * @param id The notification id.
+	 * @param on True to pin, false to unpin.
+	 * @param asJson True to print the JSON envelope.
+	 *
+	 * @return The exit code; 4 when there is no such notification.
+	 */
+	function pin( id, on, asJson ) {
+		var log = readLog();
+		var hit = false;
+		for ( var n in log ) if ( n.id == arguments.id && n.dismissed != true ) { n.pinned = arguments.on; hit = true; }
+		if ( !hit ) return variables.out.say( "precondition", { error: "no notification " & arguments.id }, arguments.asJson, [ "error: no notification " & arguments.id & " (bxos notify list)" ] );
+		variables.store.write( "notifications", logFile(), log );
+		return variables.out.say( "ok", { id: arguments.id, pinned: arguments.on }, arguments.asJson, [ ( arguments.on ? "Pinned " : "Unpinned " ) & arguments.id & "." ] );
+	}
+
+	/**
+	 * `notify mute` and `notify unmute`: stops logging an app's notifications (they leave the BxOS list; Noctalia still shows its popups).
+	 *
+	 * @param app The app name as the list shows it.
+	 * @param on True to mute, false to unmute.
+	 * @param asJson True to print the JSON envelope.
+	 *
+	 * @return The exit code; 4 when no app is named.
+	 */
+	function mute( app, on, asJson ) {
+		if ( !len( trim( arguments.app ) ) ) return variables.out.say( "precondition", { error: "name an app" }, arguments.asJson, [ "error: name an app, for example: bxos notify mute Slack" ] );
+		var target = lCase( arguments.app );
+		var muted = mutedApps().filter( function( a ) { return lCase( a ) != target; } );
+		if ( arguments.on ) {
+			muted.append( arguments.app );
+			var log = readLog();
+			for ( var n in log ) if ( n.app == arguments.app && n.pinned != true ) n.dismissed = true;
+			variables.store.write( "notifications", logFile(), log );
+		}
+		variables.store.write( "notifications-muted", mutedFile(), muted );
+		return variables.out.say( "ok", { app: arguments.app, muted: arguments.on }, arguments.asJson, [ ( arguments.on ? "Muted " : "Unmuted " ) & arguments.app & "." ] );
+	}
+
+	/**
+	 * `notify open`: acts on a notification, like clicking it: opens its link, else focuses the app's window, else starts the app.
+	 *
+	 * @param id The notification id (dismissed ones can still be opened).
+	 * @param asJson True to print the JSON envelope.
+	 *
+	 * @return The exit code; 4 when there is no such notification or nothing could be opened.
+	 */
+	function open( id, asJson ) {
+		var want = arguments.id;
+		var hit = readLog().filter( function( x ) { return x.id == want; } );
+		if ( !hit.len() ) return variables.out.say( "precondition", { error: "no notification " & arguments.id }, arguments.asJson, [ "error: no notification " & arguments.id & " (bxos notify list)" ] );
+		var n = hit[ 1 ];
+		var text = n.summary & " " & n.body;
+		var u = reFind( "https?://[^\s]+", text, 1, true );
+		if ( u.pos[ 1 ] > 0 ) {
+			var url = reReplace( mid( text, u.pos[ 1 ], u.len[ 1 ] ), "[.,;:)>""']+$", "" );
+			var o = variables.proc.exec( [ "xdg-open", url ], 30 );
+			if ( o.exitCode == 0 ) return variables.out.say( "ok", { opened: "link", target: url }, arguments.asJson, [ "Opened " & url ] );
+		}
+		var app = lCase( n.app );
+		if ( variables.proc.has( "hyprctl" ) ) {
+			var c = variables.proc.exec( [ "hyprctl", "clients", "-j" ], 20 );
+			var txt = trim( c.output );
+			if ( c.exitCode == 0 && left( txt, 1 ) == "[" ) {
+				for ( var w in jsonDeserialize( txt ) ) {
+					var cls = lCase( w.class ?: "" );
+					if ( ( len( cls ) && find( app, cls ) > 0 ) || ( len( cls ) && find( cls, app ) > 0 ) || find( app, lCase( w.title ?: "" ) ) > 0 ) {
+						variables.proc.exec( [ "hyprctl", "dispatch", "focuswindow", "address:" & w.address ], 20 );
+						return variables.out.say( "ok", { opened: "window", target: w.address }, arguments.asJson, [ "Focused " & n.app & "." ] );
+					}
+				}
+			}
+		}
+		if ( variables.proc.has( "gtk-launch" ) ) {
+			var g = variables.proc.exec( [ "gtk-launch", app ], 30 );
+			if ( g.exitCode == 0 ) return variables.out.say( "ok", { opened: "app", target: app }, arguments.asJson, [ "Started " & n.app & "." ] );
+		}
+		return variables.out.say( "precondition", { error: "nothing to open for " & n.app }, arguments.asJson, [ "error: no link, window or app found for " & n.app ] );
+	}
+
+	function msg( words ) {
+		var argv = [ "noctalia", "msg" ];
+		for ( var w in arguments.words ) argv.append( w );
+		return variables.proc.exec( argv, 30 );
+	}
+
+	// "30m", "2h", "90s" or "45" (minutes) to seconds; 0 when it is not a duration.
+	function seconds( text ) {
+		var t = lCase( trim( arguments.text ) );
+		if ( !len( t ) ) return 1800;
+		var m = reFind( "^([0-9]+)([smh]?)$", t, 1, true );
+		if ( !m.pos[ 1 ] ) return 0;
+		var n = val( mid( t, m.pos[ 2 ], m.len[ 2 ] ) );
+		var unit = m.len[ 3 ] ? mid( t, m.pos[ 3 ], m.len[ 3 ] ) : "m";
+		return n * ( unit == "h" ? 3600 : ( unit == "s" ? 1 : 60 ) );
+	}
+
+	function dnd( action, asJson ) {
+		if ( !variables.proc.has( "noctalia" ) ) return variables.out.say( "precondition", { error: "noctalia was not found" }, arguments.asJson, [ "error: noctalia was not found (this needs the Hyprland + Noctalia desktop)" ] );
+		var words = arguments.action == "status" ? [ "notification-dnd-status" ] : ( arguments.action == "toggle" ? [ "notification-dnd-toggle" ] : [ "notification-dnd-set", arguments.action ] );
+		var r = msg( words );
+		if ( r.exitCode != 0 ) return variables.out.say( "failed", { error: trim( r.output ) }, arguments.asJson, [ "error: " & trim( r.output ) ] );
+		var out = trim( r.output );
+		return variables.out.say( "ok", { action: arguments.action, output: out }, arguments.asJson, [ arguments.action == "status" ? "Do Not Disturb: " & out : "Do Not Disturb: " & arguments.action ] );
+	}
+
+	function snooze( duration, asJson ) {
+		if ( !variables.proc.has( "noctalia" ) ) return variables.out.say( "precondition", { error: "noctalia was not found" }, arguments.asJson, [ "error: noctalia was not found" ] );
+		if ( lCase( arguments.duration ) == "off" ) {
+			variables.systemd.stop( "bxos-snooze.timer", true );
+			return dnd( "off", arguments.asJson );
+		}
+		var secs = seconds( arguments.duration );
+		if ( secs < 1 ) return variables.out.say( "precondition", { error: "bad duration " & arguments.duration }, arguments.asJson, [ "error: bad duration " & arguments.duration & " (use 30m, 2h, 90s or minutes)" ] );
+		if ( !variables.proc.has( "systemd-run" ) ) return variables.out.say( "precondition", { error: "systemd-run was not found" }, arguments.asJson, [ "error: systemd-run was not found (snooze needs a systemd user session)" ] );
+		variables.systemd.stop( "bxos-snooze.timer", true );
+		var on = msg( [ "notification-dnd-set", "on" ] );
+		if ( on.exitCode != 0 ) return variables.out.say( "failed", { error: trim( on.output ) }, arguments.asJson, [ "error: " & trim( on.output ) ] );
+		var t = variables.proc.exec( [ "systemd-run", "--user", "--quiet", "--unit=bxos-snooze", "--on-active=" & secs & "s", "noctalia", "msg", "notification-dnd-set", "off" ], 30 );
+		if ( t.exitCode != 0 ) return variables.out.say( "failed", { error: "could not start the timer: " & trim( t.output ) }, arguments.asJson, [ "error: could not start the timer: " & trim( t.output ) ] );
+		return variables.out.say( "ok", { snooze_seconds: secs }, arguments.asJson, [ "Do Not Disturb for " & secs & " seconds. Cancel: bxos notify snooze off" ] );
+	}
+
+	function clear( history, asJson ) {
+		if ( !variables.proc.has( "noctalia" ) ) return variables.out.say( "precondition", { error: "noctalia was not found" }, arguments.asJson, [ "error: noctalia was not found" ] );
+		var r = msg( [ "notification-clear-active" ] );
+		if ( r.exitCode == 0 && arguments.history ) r = msg( [ "notification-clear-history" ] );
+		if ( r.exitCode != 0 ) return variables.out.say( "failed", { error: trim( r.output ) }, arguments.asJson, [ "error: " & trim( r.output ) ] );
+		return variables.out.say( "ok", { cleared: arguments.history ? "active and history" : "active" }, arguments.asJson, [ "Cleared " & ( arguments.history ? "the visible notifications and the history." : "the visible notifications." ) ] );
+	}
+
+	// ---- settings ----
+	/**
+	 * The notification settings BxOS exposes, in the order a panel shows them.
+	 *
+	 * @return An array of structs { key, kind (choice|bool|number), choices, min, max, step, text }.
+	 */
+	function settingDefs() {
+		return [
+			{ key: "position", kind: "choice", choices: [ "top_right", "top_left", "top_center", "bottom_right", "bottom_left", "bottom_center" ], text: "Where notifications appear" },
+			{ key: "max_visible", kind: "number", min: 1, max: 8, step: 1, text: "How many show at once" },
+			{ key: "width", kind: "number", min: 280, max: 560, step: 10, text: "Width of a notification in pixels" },
+			{ key: "group_by_app", kind: "bool", text: "Stack notifications from the same app" },
+			{ key: "newest_on_edge", kind: "bool", text: "Put the newest notification at the screen edge" },
+			{ key: "show_app_name", kind: "bool", text: "Show the app name" },
+			{ key: "show_actions", kind: "bool", text: "Show action buttons" },
+			{ key: "border", kind: "bool", text: "Draw a border" },
+			{ key: "colorize_icons", kind: "bool", text: "Tint icons with the theme color" }
+		];
+	}
+
+	/**
+	 * Reads or changes one notification setting through Noctalia (`config-get` and `config-set` on notification.KEY).
+	 *
+	 * With no key it returns every setting with its current value. With a key and no value it returns that one. With a value it sets it
+	 * after checking it against the allowed choices or range.
+	 *
+	 * @param key The setting name, or "" for all of them.
+	 * @param value The new value, or "" to only read.
+	 * @param asJson True prints the JSON envelope.
+	 *
+	 * @return The exit code: 0 done, 2 unknown key or bad value, 4 noctalia missing, 6 Noctalia refused the change.
+	 */
+	function settings( key = "", value = "", asJson = false ) {
+		var cmd = "notify settings";
+		if ( !variables.proc.has( "noctalia" ) ) return variables.out.sub( cmd ).say( "precondition", { error: "noctalia was not found" }, arguments.asJson, [ "error: noctalia was not found (this needs the Hyprland + Noctalia desktop)" ] );
+		var defs = settingDefs();
+		var rows = [];
+		var lines = [];
+		for ( var d in defs ) {
+			if ( len( arguments.key ) && d.key != arguments.key ) continue;
+			var row = duplicate( d );
+			if ( len( arguments.value ) ) {
+				var v = lCase( arguments.value );
+				var okv = d.kind == "choice" ? arrayFind( d.choices, v ) > 0 : ( d.kind == "bool" ? arrayFind( [ "on", "off", "true", "false" ], v ) > 0 : ( isNumeric( v ) && val( v ) >= d.min && val( v ) <= d.max ) );
+				if ( !okv ) return variables.out.sub( cmd ).say( "usage", { error: "bad value for " & d.key }, arguments.asJson, [ "error: bad value " & arguments.value & " for " & d.key ] );
+				var send = d.kind == "bool" ? ( arrayFind( [ "on", "true" ], v ) ? "true" : "false" ) : v;
+				var w = msg( [ "config-set", "notification." & d.key, send ] );
+				if ( w.exitCode != 0 ) return variables.out.sub( cmd ).say( "failed", { error: trim( w.output ) }, arguments.asJson, [ "error: " & trim( w.output ) ] );
+			}
+			var r = msg( [ "config-get", "notification." & d.key ] );
+			var raw = reReplace( trim( r.output ), "^'|'$", "", "all" );
+			row.value = d.kind == "bool" ? ( raw == "true" ) : ( d.kind == "number" && isNumeric( raw ) ? val( raw ) : raw );
+			rows.append( row );
+			lines.append( d.key & ": " & raw );
+		}
+		if ( !rows.len() ) return variables.out.sub( cmd ).say( "usage", { error: "unknown setting " & arguments.key }, arguments.asJson, [ "error: unknown setting " & arguments.key ] );
+		return variables.out.sub( cmd ).say( "ok", { settings: rows }, arguments.asJson, lines );
+	}
+
+	// ---- notices ----
+	// [ { name, percent, state } ] for each battery under dir (default /sys/class/power_supply).
+	function batteries( dir = "/sys/class/power_supply" ) {
+		var out = [];
+		if ( !directoryExists( arguments.dir ) ) return out;
+		for ( var n in directoryList( arguments.dir, false, "name" ) ) {
+			if ( left( n, 3 ) != "BAT" ) continue;
+			var cap = arguments.dir & "/" & n & "/capacity";
+			if ( !fileExists( cap ) ) continue;
+			var st = arguments.dir & "/" & n & "/status";
+			out.append( { name: n, percent: int( val( trim( fileRead( cap ) ) ) ), state: fileExists( st ) ? trim( fileRead( st ) ) : "Unknown" } );
+		}
+		return out;
+	}
+
+	// The text of the battery notice, or "" when there is no battery.
+	function batteryText( dir = "/sys/class/power_supply" ) {
+		var rows = batteries( arguments.dir ).map( function( b ) { return b.percent & "% (" & lCase( b.state ) & ")"; } );
+		return rows.toList( ", " );
+	}
+
+	function notice( title, body ) {
+		return variables.proc.exec( [ "notify-send", "--app-name=bxos", arguments.title, arguments.body ], 15 );
+	}
+
+	// `notify time|battery|weather`
+	function show( what, asJson ) {
+		var cmd = "notify " & arguments.what;
+		if ( !variables.proc.has( "notify-send" ) ) return variables.out.sub( cmd ).say( "precondition", { error: "notify-send was not found" }, arguments.asJson, [ "error: notify-send was not found (install libnotify)" ] );
+		var title = "";
+		var body = "";
+		if ( arguments.what == "time" ) {
+			var t = variables.proc.exec( [ "date", "+%A %d %B%n%H:%M" ], 10 );
+			title = "Time";
+			body = trim( t.output );
+		} else if ( arguments.what == "battery" ) {
+			body = batteryText();
+			if ( !len( body ) ) return variables.out.sub( cmd ).say( "precondition", { error: "no battery found" }, arguments.asJson, [ "error: no battery found (this is not a laptop)" ] );
+			title = "Battery";
+		} else if ( arguments.what == "weather" ) {
+			var w = new bxos.util.Http( variables.proc ).get( "https://wttr.in/?format=3", 15 );
+			if ( !w.ok || !len( trim( w.output ) ) ) return variables.out.sub( cmd ).say( "failed", { error: "could not read the weather" }, arguments.asJson, [ "error: could not read the weather (no network?)" ] );
+			title = "Weather";
+			body = trim( w.output );
+		} else return variables.out.sub( cmd ).say( "usage", { error: "unknown notice" }, arguments.asJson, [ "error: notify time|battery|weather" ] );
+		var r = notice( title, body );
+		if ( r.exitCode != 0 ) return variables.out.sub( cmd ).say( "failed", { error: trim( r.output ) }, arguments.asJson, [ "error: " & trim( r.output ) ] );
+		return variables.out.sub( cmd ).say( "ok", { title: title, text: body }, arguments.asJson, [ title & ": " & body ] );
+	}
+}

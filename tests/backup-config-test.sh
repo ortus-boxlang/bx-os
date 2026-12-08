@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# `bxrig backup config ...` with a temp home, fake pacman, sudo and a fake bxrig. Usage: backup-config-test.sh BINARY
+# `bxos backup config ...` with a temp home, fake pacman, sudo and a fake bxos. Usage: backup-config-test.sh BINARY
 . "$(dirname "$0")/lib/harness.sh"
-H="$tmp/home"; mkdir -p "$tmp/bin" "$H/.config/hypr" "$H/.config/bxrig" "$H/.config/nvim/.git" "$H/.ssh" "$H/.config/zed"; export LOG="$tmp/log"; : > "$LOG"
-echo 'hl config' > "$H/.config/hypr/hyprland.lua"; echo '{"a":1}' > "$H/.config/bxrig/answers.json"; echo 'export A=1' > "$H/.zshrc"
+H="$tmp/home"; mkdir -p "$tmp/bin" "$H/.config/hypr" "$H/.config/bxos" "$H/.config/nvim/.git" "$H/.ssh" "$H/.config/zed"; export LOG="$tmp/log"; : > "$LOG"
+echo 'hl config' > "$H/.config/hypr/hyprland.lua"; echo '{"a":1}' > "$H/.config/bxos/answers.json"; echo 'export A=1' > "$H/.zshrc"
 echo 'init' > "$H/.config/nvim/init.lua"; echo 'gitstuff' > "$H/.config/nvim/.git/HEAD"
 echo 'Host x' > "$H/.ssh/config"; echo 'PRIVATE KEY' > "$H/.ssh/id_ed25519"; echo 'zed' > "$H/.config/zed/settings.json"
 cat > "$tmp/bin/pacman" <<'F'
@@ -19,7 +19,7 @@ printf '#!/usr/bin/env bash\n[[ "$1" == --version ]] && { echo "Sudo version 1.9
 printf '#!/usr/bin/env bash\necho "self $*" >> "$LOG"\nif [[ "$2" == export ]]; then echo "encrypted" > "$3"; fi\n' > "$tmp/self"
 stub_id
 chmod +x "$tmp/bin"/* "$tmp/self"
-run() { env HOME="$H" BXRIG_CONFIG_HOME="$H/.config" BXRIG_DATA_HOME="$tmp/data" BXRIG_SELF="$tmp/self" PATH="$tmp/bin:$PATH" LOG="$LOG" "$@"; }
+run() { env HOME="$H" BXOS_CONFIG_HOME="$H/.config" BXOS_DATA_HOME="$tmp/data" BXOS_SELF="$tmp/self" PATH="$tmp/bin:$PATH" LOG="$LOG" "$@"; }
 has() { grep -qF -- "$1" "$LOG"; }
 
 run "$binary" backup config list --json | jq -e '.data.snapshots == []' >/dev/null || fail 'starts empty'

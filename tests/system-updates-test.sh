@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# `bxrig system updates` and `bxrig system update --repo|--aur|--all` with fake checkupdates, yay, paru, snapper, pacman and uname. Usage: system-updates-test.sh BINARY
+# `bxos system updates` and `bxos system update --repo|--aur|--all` with fake checkupdates, yay, paru, snapper, pacman and uname. Usage: system-updates-test.sh BINARY
 . "$(dirname "$0")/lib/harness.sh"
 H="$tmp/home"; mkdir -p "$tmp/bin" "$H" "$tmp/modules/6.17.8-1-cachyos"; export LOG="$tmp/log"; : > "$LOG"
 cat > "$tmp/pacman.log" <<'F'
@@ -20,7 +20,7 @@ printf 'nordvpn-bin 4.1.1-1 -> 4.2.0-1\n' > "$FAKE/aur"
 # a PATH with the fakes first and only the basic tools after them (no real yay, paru, snapper, timeshift or checkupdates of the machine)
 basic="$tmp/basic"; mkdir -p "$basic"; for t in sh bash env cat grep sed tr head tail sort id dirname readlink sha256sum rm mkdir cp mv chmod date; do p="$(command -v "$t" || true)"; [[ -n "$p" ]] && ln -sf "$p" "$basic/$t"; done
 mkdir -p "$tmp/only"; for t in sh bash env cat grep id; do ln -sf "$(command -v $t)" "$tmp/only/$t"; done
-run() { env HOME="$H" USER=dev BXRIG_CONFIG_HOME="$H/.config" BXRIG_DATA_HOME="$tmp/data" BXRIG_MODULES_DIR="$tmp/modules" BXRIG_PACMAN_LOG="$tmp/pacman.log" BXRIG_NOW_EPOCH=1794861730 PATH="$tmp/bin:$basic" LOG="$LOG" FAKE="$FAKE" FAKE_KERNEL="${FAKE_KERNEL:-}" "$@"; }
+run() { env HOME="$H" USER=dev BXOS_CONFIG_HOME="$H/.config" BXOS_DATA_HOME="$tmp/data" BXOS_MODULES_DIR="$tmp/modules" BXOS_PACMAN_LOG="$tmp/pacman.log" BXOS_NOW_EPOCH=1794861730 PATH="$tmp/bin:$basic" LOG="$LOG" FAKE="$FAKE" FAKE_KERNEL="${FAKE_KERNEL:-}" "$@"; }
 
 # ---- system updates ----
 run "$binary" system updates --json | jq -e '

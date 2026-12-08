@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# `bxrig timer`, `airplane`, `usb` and `downloads` with fake tools and a fake clock. Usage: island-tools-test.sh BINARY
+# `bxos timer`, `airplane`, `usb` and `downloads` with fake tools and a fake clock. Usage: island-tools-test.sh BINARY
 . "$(dirname "$0")/lib/harness.sh"
 mkdir -p "$tmp/home/Downloads" "$tmp/bin"
 export LOG="$tmp/log"; : > "$LOG"
@@ -7,7 +7,7 @@ export LOG="$tmp/log"; : > "$LOG"
 echo 1000000 > "$tmp/now"
 stub date 'if [[ "$1" == "+%s" ]]; then cat "'"$tmp"'/now"; else /usr/bin/date "$@"; fi'
 stub notify-send 'echo "notify $*" >> "$LOG"'
-run() { env HOME="$tmp/home" BXRIG_STATE_HOME="$tmp/state" BXRIG_CONFIG_HOME="$tmp/cfg" BXRIG_DOWNLOADS="$tmp/home/Downloads" PATH="$tmp/bin:$PATH" LOG="$LOG" "$@"; }
+run() { env HOME="$tmp/home" BXOS_STATE_HOME="$tmp/state" BXOS_CONFIG_HOME="$tmp/cfg" BXOS_DOWNLOADS="$tmp/home/Downloads" PATH="$tmp/bin:$PATH" LOG="$LOG" "$@"; }
 tm() { run "$binary" timer "$@"; }
 at() { echo "$1" > "$tmp/now"; }
 
@@ -108,7 +108,7 @@ an clear >/dev/null; an pull --json | jq -e '.data.last == 0' >/dev/null || fail
 # ---- ai running: the installed agents of the catalog, counted by process name ----
 stub claude 'true'; stub codex 'true'
 stub pgrep 'if [[ "$2" == "claude" ]]; then echo 2; elif [[ "$2" == "codex" ]]; then echo 1; else echo 0; fi'
-stub tmux 'if [[ "$1" == "list-sessions" ]]; then printf "bxrig-ai-a\nbxrig-ai-b\nother\n"; else exit 1; fi'
+stub tmux 'if [[ "$1" == "list-sessions" ]]; then printf "bxos-ai-a\nbxos-ai-b\nother\n"; else exit 1; fi'
 run "$binary" ai running --json | jq -e '(.data.agents | map(select(.id == "claude-code")) | .[0].running) == 2 and (.data.agents | map(select(.id == "codex-cli")) | .[0].running) == 1 and (.data.agents | map(.id) | index("gemini-cli")) == null' >/dev/null || fail "ai running: $(run "$binary" ai running --json | jq -c .data)"
-run "$binary" ai running --json | jq -e '.data.total >= 3 and (.data.agents | last | .id) == "bxrig"' >/dev/null || fail 'ai running adds the BxRig sessions row last'
+run "$binary" ai running --json | jq -e '.data.total >= 3 and (.data.agents | last | .id) == "bxos"' >/dev/null || fail 'ai running adds the BxOS sessions row last'
 echo "island-tools-test ok"

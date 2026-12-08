@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
-# The Control Center's Look and Themes pages in a real pseudo-terminal (keys in, colours and text on the wire). Needs the native bxrig built with MatchBox's TUI. Usage: look-pages-test.sh BXRIG_BINARY
+# The Control Center's Look and Themes pages in a real pseudo-terminal (keys in, colours and text on the wire). Needs the native bxos built with MatchBox's TUI. Usage: look-pages-test.sh BXOS_BINARY
 . "$(dirname "$0")/lib/harness.sh"
-mkdir -p "$tmp/home" "$tmp/cfg/bxrig"
+mkdir -p "$tmp/home" "$tmp/cfg/bxos"
 # play OUT_CAPTURE CMD... : runs CMD in a pty (120 x 40), waits until WAIT is on screen, sends the keys in $KEYS ('|' between keys, python escapes), keeps everything drawn
 play() {   # WAIT=text of the first screen, KEYS=keys
 	local cap="$1"; shift
 	python3 - "$cap" "$@" <<'PY'
 import os, pty, select, sys, time, struct, fcntl, termios
-sys.path.insert(0, os.environ['BXRIG_TEST_LIB'])
+sys.path.insert(0, os.environ['BXOS_TEST_LIB'])
 cap, argv = sys.argv[1], sys.argv[2:]
 keys = os.environ.get('KEYS', '').encode().decode('unicode_escape').encode('latin-1')
-env = dict(os.environ, HOME=os.environ['TMPHOME'], BXRIG_CONFIG_HOME=os.environ['TMPCFG'], BXRIG_STATE_HOME=os.environ['TMPHOME'] + '/state', BXRIG_ICONS='off', BXRIG_IMAGES='off', TERM='xterm-256color', COLORTERM='truecolor')
+env = dict(os.environ, HOME=os.environ['TMPHOME'], BXOS_CONFIG_HOME=os.environ['TMPCFG'], BXOS_STATE_HOME=os.environ['TMPHOME'] + '/state', BXOS_ICONS='off', BXOS_IMAGES='off', TERM='xterm-256color', COLORTERM='truecolor')
 pid, fd = pty.fork()
 if pid == 0:
     os.execve(argv[0], argv, env)
@@ -51,17 +51,17 @@ ENTER='\r'; TAB='\t'; DOWN='\x1b[B'; UP='\x1b[A'
 tabs() { local s='' i; for ((i = 0; i < $1; i++)); do s+="|$TAB"; done; printf '%s' "$s"; }   # N Tab keys
 
 # ---- the Control Center: Look page, and the Themes page by name ----
-echo '{"name":"nord","mode":"theme"}' > "$tmp/cfg/bxrig/theme.json"
+echo '{"name":"nord","mode":"theme"}' > "$tmp/cfg/bxos/theme.json"
 printf '#!/usr/bin/env bash\ncase "$*" in\n "appearance bar layout status --json") echo "{\\"ok\\":true,\\"data\\":{\\"layout\\":\\"dense\\",\\"dock\\":false}}";;\n "appearance appgrid status --json") echo "{\\"ok\\":true,\\"data\\":{\\"appgrid\\":\\"terminal\\"}}";;\n *) echo "{}";;\nesac\n' > "$tmp/self"; chmod +x "$tmp/self"
-export BXRIG_SELF="$tmp/self"
+export BXOS_SELF="$tmp/self"
 WAIT="quit" KEYS="q" play "$tmp/cc.out" "$binary" tui look || fail "tui look did not exit on q"
 grep -q 'Top bar layout' "$tmp/cc.out" && grep -q 'Dense' "$tmp/cc.out" && grep -q 'Terminal-style grid' "$tmp/cc.out" || fail 'the Look page did not show the status values'
 grep -q 'dock off' "$tmp/cc.out" || fail 'a dock that is off is said in the preview'
 grep -q "$(bg 2e3440)" "$tmp/cc.out" || fail 'the Control Center should be drawn in the active theme (Nord)'
-! grep -q "$(bg 303446)" "$tmp/cc.out" || fail 'no BxRig background left once a theme is active'
-# demo keeps the BxRig colours
+! grep -q "$(bg 303446)" "$tmp/cc.out" || fail 'no BxOS background left once a theme is active'
+# demo keeps the BxOS colours
 WAIT="quit" KEYS="q" play "$tmp/ccd.out" "$binary" tui look --demo || fail "tui look --demo"
-grep -q "$(bg 303446)" "$tmp/ccd.out" && ! grep -q "$(bg 2e3440)" "$tmp/ccd.out" || fail '--demo keeps the BxRig colours'
+grep -q "$(bg 303446)" "$tmp/ccd.out" && ! grep -q "$(bg 2e3440)" "$tmp/ccd.out" || fail '--demo keeps the BxOS colours'
 # a change shows its plan first: Right on the layout (dense -> minimal) asks, n drops it
 WAIT="quit" KEYS="$DOWN|$UP|+|n|q" play "$tmp/cc2.out" "$binary" tui look || fail "tui look keys"
 grep -q 'appearance bar layout' "$tmp/cc2.out" || fail 'the plan box for the layout change'

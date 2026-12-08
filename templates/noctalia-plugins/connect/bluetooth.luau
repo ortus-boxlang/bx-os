@@ -1,9 +1,9 @@
 --!nonstrict
 -- The Bluetooth panel. Same shape as Network: header, caps sections, rows that expand, pill footer.
--- Reads `bxrig bluetooth list`; every change is a `bxrig bluetooth ...` command through store.act.
+-- Reads `bxos bluetooth list`; every change is a `bxos bluetooth ...` command through store.act.
 local kit = require("./kit.luau")
 local store = require("./store.luau")
-local bxrig = require("./bxrig.luau")
+local bxos = require("./bxos.luau")
 
 local renameText = ""
 local lastRev = nil
@@ -149,7 +149,7 @@ function render()
 		table.insert(items, kit.section("Audio output"))
 		table.insert(items, ui.row({ gap = 6, justify = "center" }, { kit.pill("vol", "volume", "Choose sound output", function()
 			panel.close()
-			noctalia.togglePanel("bxrig/connect:volume")
+			noctalia.togglePanel("bxos/connect:volume")
 		end) }))
 	else
 		table.insert(items, ui.row({ align = "center", gap = 8 }, { ui.label({ text = "Bluetooth", fontSize = 13, fontWeight = "bold", flexGrow = 1 }), power }))
@@ -184,5 +184,5 @@ end
 function onClose()
 	panel.setWantsSecondTicks(false)
 	store.quiet("bt_scan_until", 0)
-	noctalia.runAsync({ bxrig.command(), "bluetooth", "scan", "off", "--yes" }, function(_) end)
+	noctalia.runAsync({ bxos.command(), "bluetooth", "scan", "off", "--yes" }, function(_) end)
 end

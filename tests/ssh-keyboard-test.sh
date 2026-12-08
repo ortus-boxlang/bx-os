@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# `bxrig ssh key` with a fake ssh-keygen. Usage: ssh-keyboard-test.sh BINARY
+# `bxos ssh key` with a fake ssh-keygen. Usage: ssh-keyboard-test.sh BINARY
 . "$(dirname "$0")/lib/harness.sh"
 mkdir -p "$tmp/bin" "$tmp/home"; export LOG="$tmp/log"; : > "$LOG"
 cat > "$tmp/bin/ssh-keygen" <<'SH'

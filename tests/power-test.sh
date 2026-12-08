@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# `bxrig power ...` with fake powerprofilesctl, systemctl, sudo and a fake /sys and /proc. Usage: power-test.sh BINARY
+# `bxos power ...` with fake powerprofilesctl, systemctl, sudo and a fake /sys and /proc. Usage: power-test.sh BINARY
 . "$(dirname "$0")/lib/harness.sh"
 mkdir -p "$tmp/bin" "$tmp/home" "$tmp/sys/BAT0" "$tmp/sys/AC" "$tmp/logind"; export LOG="$tmp/log"; : > "$LOG"
 echo 82 > "$tmp/sys/BAT0/capacity"; echo Discharging > "$tmp/sys/BAT0/status"
@@ -23,8 +23,8 @@ printf '#!/usr/bin/env bash\necho "systemctl $*" >> "$LOG"\n[[ "$1" == is-active
 printf '#!/usr/bin/env bash\necho "sudo $*" >> "$LOG"\nexec "$@"\n' > "$tmp/bin/sudo"
 printf '#!/usr/bin/env bash\necho "pacman $*" >> "$LOG"\n' > "$tmp/bin/pacman"
 chmod +x "$tmp/bin"/*
-run() { env HOME="$tmp/home" BXRIG_POWER_DIR="${POWER_DIR:-$tmp/sys}" BXRIG_LOGIND_DIR="$tmp/logind" BXRIG_MEMINFO="$tmp/meminfo" BXRIG_SWAPS="$tmp/swaps" BXRIG_CMDLINE="$tmp/cmdline" \
-	BXRIG_SYS_POWER="$tmp/syspower" BXRIG_LOCKDOWN="$tmp/lockdown" BXRIG_SYSTEMD_DIR="$tmp/systemd" PATH="$tmp/bin:$PATH" LOG="$LOG" ACTIVE="${ACTIVE:-0}" "$@"; }
+run() { env HOME="$tmp/home" BXOS_POWER_DIR="${POWER_DIR:-$tmp/sys}" BXOS_LOGIND_DIR="$tmp/logind" BXOS_MEMINFO="$tmp/meminfo" BXOS_SWAPS="$tmp/swaps" BXOS_CMDLINE="$tmp/cmdline" \
+	BXOS_SYS_POWER="$tmp/syspower" BXOS_LOCKDOWN="$tmp/lockdown" BXOS_SYSTEMD_DIR="$tmp/systemd" PATH="$tmp/bin:$PATH" LOG="$LOG" ACTIVE="${ACTIVE:-0}" "$@"; }
 has() { grep -qF -- "$1" "$LOG"; }
 
 run "$binary" power status --json | jq -e '(.data.battery[0].percent == 82) and .data.profile == "balanced" and .data.lid == "default"' >/dev/null || fail 'status'
@@ -52,10 +52,10 @@ run "$binary" power profile saver --dry-run --json | jq -e '.dry_run and (.data.
 
 # ---- lid: a logind drop-in, only with --yes ----
 [[ "$(code "$binary" power lid lock)" == 2 ]] || fail 'lid without --yes exits 2'
-[[ ! -e "$tmp/logind/50-bxrig-lid.conf" ]] || fail 'lid wrote without --yes'
-run "$binary" power lid lock --dry-run >/dev/null; [[ ! -e "$tmp/logind/50-bxrig-lid.conf" ]] || fail 'dry run wrote'
+[[ ! -e "$tmp/logind/50-bxos-lid.conf" ]] || fail 'lid wrote without --yes'
+run "$binary" power lid lock --dry-run >/dev/null; [[ ! -e "$tmp/logind/50-bxos-lid.conf" ]] || fail 'dry run wrote'
 run "$binary" power lid lock --yes >/dev/null
-grep -q '^HandleLidSwitch=lock$' "$tmp/logind/50-bxrig-lid.conf" && grep -q '^HandleLidSwitchExternalPower=lock$' "$tmp/logind/50-bxrig-lid.conf" && grep -q '^HandleLidSwitchDocked=ignore$' "$tmp/logind/50-bxrig-lid.conf" || fail "lid file: $(cat "$tmp/logind/50-bxrig-lid.conf")"
+grep -q '^HandleLidSwitch=lock$' "$tmp/logind/50-bxos-lid.conf" && grep -q '^HandleLidSwitchExternalPower=lock$' "$tmp/logind/50-bxos-lid.conf" && grep -q '^HandleLidSwitchDocked=ignore$' "$tmp/logind/50-bxos-lid.conf" || fail "lid file: $(cat "$tmp/logind/50-bxos-lid.conf")"
 has 'sudo install -Dm644' || fail 'the file is written with sudo install'
 run "$binary" power status --json | jq -e '.data.lid == "lock"' >/dev/null || fail 'status reads the lid action back'
 [[ "$(code "$binary" power lid sideways --yes)" == 2 ]] || fail 'bad lid action'
@@ -81,16 +81,16 @@ POWER_DIR="$tmp/none" run "$binary" power doctor --json | jq -e '(.data.checks |
 # ---- lid on battery and on AC power ----
 # (the earlier `lid lock` wrote both sides as lock)
 run "$binary" power lid battery hibernate --yes >/dev/null
-grep -q '^HandleLidSwitch=hibernate$' "$tmp/logind/50-bxrig-lid.conf" && grep -q '^HandleLidSwitchExternalPower=lock$' "$tmp/logind/50-bxrig-lid.conf" || fail "lid battery: $(cat "$tmp/logind/50-bxrig-lid.conf")"
+grep -q '^HandleLidSwitch=hibernate$' "$tmp/logind/50-bxos-lid.conf" && grep -q '^HandleLidSwitchExternalPower=lock$' "$tmp/logind/50-bxos-lid.conf" || fail "lid battery: $(cat "$tmp/logind/50-bxos-lid.conf")"
 run "$binary" power status --json | jq -e '.data.lid_battery == "hibernate" and .data.lid_ac == "lock" and .data.lid == "mixed"' >/dev/null || fail 'status reads both lid actions'
 run "$binary" power lid ac ignore --yes >/dev/null
-grep -q '^HandleLidSwitch=hibernate$' "$tmp/logind/50-bxrig-lid.conf" && grep -q '^HandleLidSwitchExternalPower=ignore$' "$tmp/logind/50-bxrig-lid.conf" || fail 'lid ac keeps the battery side'
+grep -q '^HandleLidSwitch=hibernate$' "$tmp/logind/50-bxos-lid.conf" && grep -q '^HandleLidSwitchExternalPower=ignore$' "$tmp/logind/50-bxos-lid.conf" || fail 'lid ac keeps the battery side'
 [[ "$(code "$binary" power lid ac lock)" == 2 ]] || fail 'lid ac without --yes is a plan'
 run "$binary" power lid ac lock --dry-run --json | jq -e '.dry_run and .data.scope == "ac" and .data.battery == "hibernate" and .data.ac == "lock"' >/dev/null || fail 'lid ac plan data'
 [[ "$(code "$binary" power lid ac)" == 2 && "$(code "$binary" power lid ac sideways --yes)" == 2 && "$(code "$binary" power lid sideways ac --yes)" == 2 && "$(code "$binary" power lid battery lock extra --yes)" == 2 ]] || fail 'bad lid usage exits 2'
-rm -f "$tmp/logind/50-bxrig-lid.conf"
+rm -f "$tmp/logind/50-bxos-lid.conf"
 run "$binary" power lid ac lock --yes >/dev/null
-grep -q '^HandleLidSwitch=suspend$' "$tmp/logind/50-bxrig-lid.conf" && grep -q '^HandleLidSwitchExternalPower=lock$' "$tmp/logind/50-bxrig-lid.conf" || fail 'with no drop-in the other side is written as suspend (the systemd default)'
+grep -q '^HandleLidSwitch=suspend$' "$tmp/logind/50-bxos-lid.conf" && grep -q '^HandleLidSwitchExternalPower=lock$' "$tmp/logind/50-bxos-lid.conf" || fail 'with no drop-in the other side is written as suspend (the systemd default)'
 run "$binary" power lid suspend --yes >/dev/null
 run "$binary" power status --json | jq -e '.data.lid == "suspend"' >/dev/null || fail 'lid ACTION sets both again'
 
@@ -130,20 +130,20 @@ echo 100 > "$tmp/sys/BAT0/charge_control_end_threshold"
 run "$binary" power status --json | jq -e '.data.charge_limit_supported and .data.battery[0].charge_limit == 100 and .data.battery[0].charge_limit_supported' >/dev/null || fail 'status shows the charge limit'
 run "$binary" power charge-limit status --json | jq -e '.data.supported and .data.limit == 100 and (.data.persisted | not)' >/dev/null || fail 'charge-limit status'
 [[ "$(code "$binary" power charge-limit 80)" == 2 ]] || fail 'charge-limit without --yes is a plan (2)'
-[[ ! -e "$tmp/systemd/bxrig-charge-limit.service" ]] || fail 'a plan wrote the unit'
-run "$binary" power charge-limit 80 --dry-run | grep -q 'bxrig-charge-limit.service' || fail 'the plan names the unit'
+[[ ! -e "$tmp/systemd/bxos-charge-limit.service" ]] || fail 'a plan wrote the unit'
+run "$binary" power charge-limit 80 --dry-run | grep -q 'bxos-charge-limit.service' || fail 'the plan names the unit'
 for bad in 39 101 abc -5 80%; do [[ "$(code "$binary" power charge-limit $bad --yes)" == 2 ]] || fail "charge-limit '$bad' exits 2"; done
 [[ "$(code "$binary" power charge-limit 80 90 --yes)" == 2 ]] || fail 'too many arguments exit 2'
 : > "$LOG"; run "$binary" power charge-limit 80 --yes >/dev/null
-u="$tmp/systemd/bxrig-charge-limit.service"
+u="$tmp/systemd/bxos-charge-limit.service"
 grep -q 'echo 80 >' "$u" && grep -q 'charge_control_end_threshold' "$u" && grep -q '^Type=oneshot$' "$u" && grep -q '^WantedBy=multi-user.target suspend.target hibernate.target' "$u" && grep -q '\$\$f' "$u" || fail "unit: $(cat "$u")"
-has 'sudo install -Dm644' && has 'sudo systemctl daemon-reload' && has 'sudo systemctl enable --now bxrig-charge-limit.service' || fail "persisting: $(cat "$LOG")"
+has 'sudo install -Dm644' && has 'sudo systemctl daemon-reload' && has 'sudo systemctl enable --now bxos-charge-limit.service' || fail "persisting: $(cat "$LOG")"
 run "$binary" power charge-limit status --json | jq -e '.data.persisted and .data.persisted_percent == 80' >/dev/null || fail 'status reads the unit back'
 echo 80 > "$tmp/sys/BAT0/charge_control_end_threshold"
 : > "$LOG"; run "$binary" power charge-limit off --yes >/dev/null
 [[ "$(cat "$tmp/sys/BAT0/charge_control_end_threshold")" == 100 ]] || fail 'off writes 100 to the attribute'
 [[ ! -e "$u" ]] || fail 'off removes the unit'
-has 'sudo systemctl disable --now bxrig-charge-limit.service' || fail "off disables the unit: $(cat "$LOG")"
+has 'sudo systemctl disable --now bxos-charge-limit.service' || fail "off disables the unit: $(cat "$LOG")"
 : > "$LOG"; run "$binary" power charge-limit 100 --yes >/dev/null; ! has 'disable --now' || fail '100 with no unit does not call disable'
 # ---- battery details and AC input, and charge to Full once ----
 echo 12400000 > "$tmp/sys/BAT0/voltage_now"; echo 340 > "$tmp/sys/BAT0/temp"; echo Li-ion > "$tmp/sys/BAT0/technology"; echo SMP > "$tmp/sys/BAT0/manufacturer"; echo X1 > "$tmp/sys/BAT0/model_name"
@@ -161,5 +161,5 @@ echo 0 > "$tmp/sys/AC/online"; run "$binary" power automation run >/dev/null
 [[ "$(cat "$tmp/sys/BAT0/charge_control_end_threshold")" == 80 ]] || fail 'unplugging goes back to the limit'
 run "$binary" power charge-once status --json | jq -e '.data.active == false' >/dev/null || fail 'charge-once is off after the restore'
 echo "270000.5 1" > "$tmp/uptime"
-BXRIG_PROC_UPTIME="$tmp/uptime" run "$binary" power status --json | jq -e '.data.uptime.seconds == 270000 and .data.uptime.text == "3 d 3 h"' >/dev/null || fail 'status shows the uptime'
+BXOS_PROC_UPTIME="$tmp/uptime" run "$binary" power status --json | jq -e '.data.uptime.seconds == 270000 and .data.uptime.text == "3 d 3 h"' >/dev/null || fail 'status shows the uptime'
 echo "power-test: ok"

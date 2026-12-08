@@ -1,7 +1,7 @@
 --!nonstrict
--- The updates bar button: a small package icon with a subtle dot when updates are waiting (no count). Reads `bxrig system updates --json` about every
+-- The updates bar button: a small package icon with a subtle dot when updates are waiting (no count). Reads `bxos system updates --json` about every
 -- ten minutes. Click runs the update in a terminal (the update asks before it changes anything); right click checks again now.
-local bxrig = require("./bxrig.luau")
+local bxos = require("./bxos.luau")
 
 local total = 0
 local reboot = false
@@ -26,7 +26,7 @@ end
 
 local function check()
 	lastCheck = noctalia.nowMs()
-	bxrig.json({ "system", "updates", "--json" }, function(d)
+	bxos.json({ "system", "updates", "--json" }, function(d)
 		if d ~= nil then
 			total = tonumber(d.total) or 0
 			reboot = d.needs_reboot == true and d.reboot_pending == true
@@ -42,7 +42,7 @@ function update()
 end
 
 function onClick()
-	noctalia.runInTerminal(bxrig.command() .. " system update --yes; echo; printf 'Done. Press Enter to close. '; read -r _")
+	noctalia.runInTerminal(bxos.command() .. " system update --yes; echo; printf 'Done. Press Enter to close. '; read -r _")
 end
 
 function onRightClick()

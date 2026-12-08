@@ -1,7 +1,7 @@
 ---
 title: Code rules
 order: 12
-summary: The fifteen rules that keep BxRig code DRY, grouped so you can scan them before a change.
+summary: The fifteen rules that keep BxOS code DRY, grouped so you can scan them before a change.
 ---
 
 # Code rules
@@ -25,18 +25,18 @@ Why: each already has one home. Use `Cli`/`Out` for output, `Proc` for processes
 **5. Parse each format once.**
 Why: parsers drift apart. `.desktop` files go through `DesktopEntry` (parse, folders, entries, render).
 
-The shared helpers are in `src/bxrig/util/`: `Cli`, `Out`, `Exit`, `Mutation`, `Proc`, `Env`, `Text`, `Fmt`, `Names`, `JsonStore`, `SystemFile`, `SystemdUnit`, `Systemd`, `Pacman`, `Aur`, `Http`, `Urls`, `Desktop`, `DesktopEntry`, `Ini`, `Props`, `Lua`, `Version`. The terminal UI helpers are `Modal`, `KeyMap` and `IntentRunner`. Copy what they do, not the old copies.
+The shared helpers are in `src/bxos/util/`: `Cli`, `Out`, `Exit`, `Mutation`, `Proc`, `Env`, `Text`, `Fmt`, `Names`, `JsonStore`, `SystemFile`, `SystemdUnit`, `Systemd`, `Pacman`, `Aur`, `Http`, `Urls`, `Desktop`, `DesktopEntry`, `Ini`, `Props`, `Lua`, `Version`. The terminal UI helpers are `Modal`, `KeyMap` and `IntentRunner`. Copy what they do, not the old copies.
 
 ## Paths, processes and files
 
-**3. Never read `HOME`, `XDG_*` or `BXRIG_*_HOME` directly. Ask `Env`.**
-Why: one precedence everywhere: `BXRIG_*_HOME`, then `XDG_*_HOME`, then the default under `$HOME`. A new test override is added to `Env` and listed in [config files](../reference/config-files.md).
+**3. Never read `HOME`, `XDG_*` or `BXOS_*_HOME` directly. Ask `Env`.**
+Why: one precedence everywhere: `BXOS_*_HOME`, then `XDG_*_HOME`, then the default under `$HOME`. A new test override is added to `Env` and listed in [config files](../reference/config-files.md).
 
 ```boxlang
 // yes
-path = new bxrig.util.Env().config( "worldclock.json" );
+path = new bxos.util.Env().config( "worldclock.json" );
 // no
-path = getSystemSetting( "HOME" ) & "/.config/bxrig/worldclock.json";
+path = getSystemSetting( "HOME" ) & "/.config/bxos/worldclock.json";
 ```
 
 **4. Run programs only through `Proc`, with an argv array.**
@@ -45,7 +45,7 @@ Why: no shell string means no injection and one place to fake in tests. "Is it i
 **15. Start a program in the background with `Proc.detach`**, not another `setsid` string.
 Why: one tested way to detach.
 
-**7. Every file BxRig writes goes through `ConfigService`.**
+**7. Every file BxOS writes goes through `ConfigService`.**
 Why: it gives backup, atomic replace and a journal, so `config restore` works. The config folder comes from `Env`.
 
 ## Commands and output
@@ -54,13 +54,13 @@ Why: it gives backup, atomic replace and a journal, so `config restore` works. T
 Why: a typo must not become a wrong exit code. Use `out.usage` (2), `out.precondition` (4), `out.failed` (6). Do not invent new codes: the table in the [command contract](../architecture/COMMAND-CONTRACT.md) is the only list. An unknown command or flag exits 2.
 
 **12. A new command is an entry in `docs/reference/cli.json` and a `case` in `src/Main.bx`.**
-Why: `gen-docs.sh` fails when the two disagree. Usage text is `new bxrig.CommandSpec().usage( "name" )`, never a string. See [Add a command](add-a-command.md).
+Why: `gen-docs.sh` fails when the two disagree. Usage text is `new bxos.CommandSpec().usage( "name" )`, never a string. See [Add a command](add-a-command.md).
 
 **13. Plans and dry runs are `Out.plan` (`util/Mutation`) (ratchet).**
 Why: the wording and exit code are part of the contract. Write "Nothing was changed" nowhere else. A command that changes none of your files and only starts a program or flips your own setting acts at once and documents it.
 
 **14. A key is a row of the one table in `Shortcuts.bx`**, with a Traditional and a Mac key.
-Why: both styles must stay in sync. Run `keys conflicts` in both styles (`tests/shortcuts_test.bxs` does). A key that runs a command is `bx( ... )` with the words after `bxrig`, so `keys run ID` and the runner can run it, and the command gets a runner entry in `MenuTree`. See [Add a shortcut](add-a-shortcut.md).
+Why: both styles must stay in sync. Run `keys conflicts` in both styles (`tests/shortcuts_test.bxs` does). A key that runs a command is `bx( ... )` with the words after `bxos`, so `keys run ID` and the runner can run it, and the command gets a runner entry in `MenuTree`. See [Add a shortcut](add-a-shortcut.md).
 
 ## Data and generated files
 

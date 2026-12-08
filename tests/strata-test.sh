@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# `bxrig strata integrations` with a fake curl. Usage: strata-test.sh BINARY
+# `bxos strata integrations` with a fake curl. Usage: strata-test.sh BINARY
 . "$(dirname "$0")/lib/harness.sh"
 mkdir -p "$tmp/bin" "$tmp/home"
 printf '#!/usr/bin/env bash\nall="$*"\necho "curl $all" >> "$LOG"\nwhile [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift ;; esac; shift; done\ncase "$all" in *"${FAILURL:-@@none@@}"*) exit 22 ;; esac\necho "fake" > "$out"\n' > "$tmp/bin/curl"

@@ -1,19 +1,19 @@
 --!nonstrict
--- BxRig Developer panel: five tabs (Databases, Containers, VMs, BoxLang, Ports). Every row has a state dot, its name, the host ports as chips and
+-- BxOS Developer panel: five tabs (Databases, Containers, VMs, BoxLang, Ports). Every row has a state dot, its name, the host ports as chips and
 -- buttons: start or stop, copy the connection string (databases and VMs), restart (containers), logs, open (VMs).
 -- Stop and restart need a second click (the button turns into "Sure?" for 4 seconds).
 --
--- BoxLang: the web apps of `bxrig boxlang servers` (MiniServer and CommandBox): start or stop, open in the browser, the folder, the log.
--- Ports: what listens on this machine (`bxrig ports list --json`), the same rows as the Control Center Ports page: Open, Stop (a second click; then Kill -9
--- if it did not stop), a conflict in red, and the sudo line to copy for a system service (`bxrig ports stop pid:N --yes`).
--- Data: dev.luau (bxrig db list, containers list, vm list, boxlang servers list and tui ports, all --json), fetched on open and every 15 s.
--- Actions: bxrig db start|stop, containers start|stop|restart, vm start|stop|open, run with runAsync (never through a shell).
--- Logs and the Machines page open in a terminal with noctalia.runInTerminal (`bxrig containers logs NAME`, `bxrig tui machines`).
--- Copy: the connection string comes from `bxrig db info ENGINE --show-password --json` and goes to the clipboard through the shell
+-- BoxLang: the web apps of `bxos boxlang servers` (MiniServer and CommandBox): start or stop, open in the browser, the folder, the log.
+-- Ports: what listens on this machine (`bxos ports list --json`), the same rows as the Control Center Ports page: Open, Stop (a second click; then Kill -9
+-- if it did not stop), a conflict in red, and the sudo line to copy for a system service (`bxos ports stop pid:N --yes`).
+-- Data: dev.luau (bxos db list, containers list, vm list, boxlang servers list and tui ports, all --json), fetched on open and every 15 s.
+-- Actions: bxos db start|stop, containers start|stop|restart, vm start|stop|open, run with runAsync (never through a shell).
+-- Logs and the Machines page open in a terminal with noctalia.runInTerminal (`bxos containers logs NAME`, `bxos tui machines`).
+-- Copy: the connection string comes from `bxos db info ENGINE --show-password --json` and goes to the clipboard through the shell
 -- (noctalia.copyToClipboard, so the password is on no command line); wl-copy is the fallback when the shell cannot.
 -- Colors are palette roles only, so the panel follows the active theme.
 
-local bxrig = require("./bxrig.luau")
+local bxos = require("./bxos.luau")
 local kit = require("./kit.luau")
 local dev = require("./dev.luau")
 
@@ -91,7 +91,7 @@ local function perform(key, args)
 	actionError = nil
 	confirmKey = nil
 	render()
-	bxrig.run(args, function(ok, msg)
+	bxos.run(args, function(ok, msg)
 		busyKey = nil
 		if not ok then
 			actionError = msg ~= "" and msg or "The command failed"
@@ -132,7 +132,7 @@ local function copyDatabaseUrl(item, title)
 	if busyKey ~= nil then
 		return
 	end
-	bxrig.json({ "db", "info", item.engine, "--name=" .. str(item.name), "--show-password", "--json" }, function(info, err)
+	bxos.json({ "db", "info", item.engine, "--name=" .. str(item.name), "--show-password", "--json" }, function(info, err)
 		if err ~= nil then
 			actionError = err
 			render()
@@ -154,7 +154,7 @@ local function openLogs(container)
 		render()
 		return
 	end
-	local cmd = shq(bxrig.command()) .. " containers logs " .. shq(container) .. " --lines=500"
+	local cmd = shq(bxos.command()) .. " containers logs " .. shq(container) .. " --lines=500"
 	-- the pager keeps the terminal open; without less the output is followed by a prompt (read from the tty: stdin is the pipe, already at its end)
 	noctalia.runInTerminal(cmd .. " | { command -v less >/dev/null 2>&1 && less -R +G || { cat; printf '\\nPress Enter to close '; read -r _ </dev/tty; }; }")
 	panel.close()
@@ -167,7 +167,7 @@ local function openServerLog(name)
 		render()
 		return
 	end
-	noctalia.runInTerminal(shq(bxrig.command()) .. " boxlang servers log " .. shq(name) .. " --follow")
+	noctalia.runInTerminal(shq(bxos.command()) .. " boxlang servers log " .. shq(name) .. " --follow")
 	panel.close()
 end
 
@@ -178,7 +178,7 @@ local function openInBrowser(url)
 end
 
 local function openMachines()
-	noctalia.runInTerminal(shq(bxrig.command()) .. " tui machines")
+	noctalia.runInTerminal(shq(bxos.command()) .. " tui machines")
 	panel.close()
 end
 
@@ -369,7 +369,7 @@ local function vmRow(v, index)
 			glyph = "external-link",
 			tooltip = "Open in the browser",
 			onClick = function()
-				bxrig.run({ "vm", "open", name, "--web" })
+				bxos.run({ "vm", "open", name, "--web" })
 			end,
 		}))
 	end
@@ -378,7 +378,7 @@ local function vmRow(v, index)
 		glyph = "file-text",
 		tooltip = "Open logs",
 		onClick = function()
-			openLogs("bxrig-vm-" .. name)
+			openLogs("bxos-vm-" .. name)
 		end,
 	}))
 	return machineRow({
@@ -405,7 +405,7 @@ local function messageBlock(glyph, color, title, hint)
 end
 
 local function noEngineBlock()
-	return messageBlock("alert-triangle", "on_surface_variant", "No container engine installed", "Install Podman with: bxrig profile-install containers")
+	return messageBlock("alert-triangle", "on_surface_variant", "No container engine installed", "Install Podman with: bxos profile-install containers")
 end
 
 local function serverRow(item, i)
@@ -446,7 +446,7 @@ end
 -- The processes whose Stop did not work: they get a Kill -9 button too.
 local stuck = {}
 
--- Stops or kills the process of a row (`bxrig ports stop|kill pid:N --yes`); a stop that did not work shows Kill -9.
+-- Stops or kills the process of a row (`bxos ports stop|kill pid:N --yes`); a stop that did not work shows Kill -9.
 local function stopPort(item, key, hard)
 	if busyKey ~= nil then
 		return
@@ -456,7 +456,7 @@ local function stopPort(item, key, hard)
 	actionError = nil
 	confirmKey = nil
 	render()
-	bxrig.run({ "ports", hard and "kill" or "stop", "pid:" .. pid, "--yes" }, function(ok, msg)
+	bxos.run({ "ports", hard and "kill" or "stop", "pid:" .. pid, "--yes" }, function(ok, msg)
 		busyKey = nil
 		if ok then
 			stuck[pid] = nil
@@ -512,10 +512,10 @@ local function portRow(item, i)
 end
 
 local TAB_EMPTY = {
-	databases = { "database-off", "No databases yet", "Start one with: bxrig db start postgres --yes" },
+	databases = { "database-off", "No databases yet", "Start one with: bxos db start postgres --yes" },
 	containers = { "box", "No containers", "Containers made with podman or docker run show up here" },
-	vms = { "device-desktop-off", "No virtual machines yet", "Create one with: bxrig vm create linux NAME" },
-	servers = { "world-off", "No BoxLang apps yet", "Add one with: bxrig boxlang servers scan ~/code --yes" },
+	vms = { "device-desktop-off", "No virtual machines yet", "Create one with: bxos vm create linux NAME" },
+	servers = { "world-off", "No BoxLang apps yet", "Add one with: bxos boxlang servers scan ~/code --yes" },
 	ports = { "plug-off", "Nothing is listening", "Dev servers, databases and apps show up here with their port" },
 }
 
@@ -603,7 +603,7 @@ render = function()
 		ui.button({ glyph = "refresh", variant = "ghost", controlSize = "sm", tooltip = "Refresh", onClick = "onRefresh" }),
 	}
 	if closeButton then
-		for _, b in ipairs(bxrig.windowButtons({ plugin = "bxrig/dev", panel = "panel", tui = nil })) do
+		for _, b in ipairs(bxos.windowButtons({ plugin = "bxos/dev", panel = "panel", tui = nil })) do
 			table.insert(header, b)
 		end
 table.insert(header, ui.button({ glyph = "close", variant = "ghost", controlSize = "sm", onClick = "onCloseClicked" }))
@@ -625,7 +625,7 @@ table.insert(header, ui.button({ glyph = "close", variant = "ghost", controlSize
 	table.insert(sections, ui.row({ align = "center", gap = 8 }, {
 		ui.spacer({ flexGrow = 1 }),
 		ui.button({ text = tab == "servers" and "Open Servers page" or (tab == "ports" and "Open Ports page" or "Open Machines page"), glyph = "terminal-2", variant = "ghost", controlSize = "sm", onClick = function()
-			noctalia.runInTerminal(shq(bxrig.command()) .. " tui " .. (tab == "servers" and "servers" or (tab == "ports" and "ports" or "machines")))
+			noctalia.runInTerminal(shq(bxos.command()) .. " tui " .. (tab == "servers" and "servers" or (tab == "ports" and "ports" or "machines")))
 			panel.close()
 		end }),
 	}))

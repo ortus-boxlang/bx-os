@@ -1,5 +1,5 @@
 --!nonstrict
--- BxRig Developer bar widget: a code glyph with the number of databases, containers and VMs running. Click opens the panel.
+-- BxOS Developer bar widget: a code glyph with the number of databases, containers and VMs running. Click opens the panel.
 --
 -- The number is refreshed every 2 minutes in the background; while the panel is open it refreshes every 15 s and shares the number
 -- through noctalia.state, so the badge follows it. The glyph is colored by one palette role: primary while something runs.
@@ -47,7 +47,7 @@ function update()
 end
 
 function onClick()
-	noctalia.togglePanel("bxrig/dev:panel")
+	noctalia.togglePanel("bxos/dev:panel")
 end
 
 noctalia.state.watch("running", function(value)

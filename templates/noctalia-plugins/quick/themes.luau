@@ -1,6 +1,6 @@
 --!nonstrict
--- BxRig Quick settings, page 2: the theme switcher (Omarchy-style). It is the panel `themes` of bxrig/quick, opened by the "Themes" row of
--- the first page (panel.luau) or with `noctalia msg panel-toggle bxrig/quick:themes`. "Search themes…" box, theme list on the
+-- BxOS Quick settings, page 2: the theme switcher (Omarchy-style). It is the panel `themes` of bxos/quick, opened by the "Themes" row of
+-- the first page (panel.luau) or with `noctalia msg panel-toggle bxos/quick:themes`. "Search themes…" box, theme list on the
 -- left with the current one marked "✓ Current", the highlighted theme's
 -- preview and an Information section on the right, "Apply Theme ↵" footer.
 --
@@ -8,14 +8,14 @@
 -- Mouse: click a theme to highlight it, click it again (or the footer button)
 -- to apply.
 --
--- Data: `bxrig theme list --json` on every open.
--- Apply: `bxrig theme set <name> --yes`, then the panel closes.
+-- Data: `bxos theme list --json` on every open.
+-- Apply: `bxos theme set <name> --yes`, then the panel closes.
 -- Colors are palette roles only, so the panel follows the active theme.
 
-local bxrig = require("./bxrig.luau")
+local bxos = require("./bxos.luau")
 local kit = require("./kit.luau")
 
-local themes = {} -- all themes from bxrig
+local themes = {} -- all themes from bxos
 local current = nil -- name of the active theme
 local visible = {} -- filtered view: indexes into `themes`
 local selected = 1 -- index into `visible`
@@ -197,7 +197,7 @@ local function render()
 		hintColor = statusColor,
 		buttons = {
 			ui.button({ glyph = "photo", text = "Backgrounds", variant = "ghost", controlSize = "sm", onClick = "onBackgrounds" }),
-			ui.row({ gap = 2 }, bxrig.windowButtons({ plugin = "bxrig/quick", panel = "themes", tui = "themes" })),
+			ui.row({ gap = 2 }, bxos.windowButtons({ plugin = "bxos/quick", panel = "themes", tui = "themes" })),
 			ui.button({
 				text = "Apply Theme  ↵",
 				variant = "primary",
@@ -211,7 +211,7 @@ local function render()
 	panel.render(ui.column({ fill = "surface", flexGrow = 1, gap = 6, padding = 6 }, {
 		search,
 		ui.separator({}),
-		ui.row({ height = bxrig.isWindow() and 540 or 420, gap = 0, align = "start" }, {
+		ui.row({ height = bxos.isWindow() and 540 or 420, gap = 0, align = "start" }, {
 			list,
 			ui.separator({ orientation = "vertical" }),
 			right,
@@ -222,7 +222,7 @@ end
 
 local function fetch()
 	loading = true
-	bxrig.json({ "cache", "get", "themes", "--json" }, function(result, err)
+	bxos.json({ "cache", "get", "themes", "--json" }, function(result, err)
 		loading = false
 		if err ~= nil then
 			errorText = err
@@ -262,7 +262,7 @@ function onSubmit()
 	local name = str(theme.name)
 	applying = displayName(theme)
 	render()
-	bxrig.run({ "theme", "set", name, "--yes" }, function(ok, message)
+	bxos.run({ "theme", "set", name, "--yes" }, function(ok, message)
 		applying = nil
 		if not ok then
 			noctalia.notifyError("Theme", message ~= "" and message or ("Could not apply " .. name))
@@ -273,7 +273,7 @@ end
 
 -- Back to page 1. Opening a panel replaces the open one (the shell keeps one panel in its slot), so this does not close first.
 function onBack()
-	noctalia.togglePanel("bxrig/quick:panel")
+	noctalia.togglePanel("bxos/quick:panel")
 end
 
 -- The Noctalia wallpaper panel (a built-in panel, so a message, not togglePanel).
@@ -309,6 +309,6 @@ function onOpen(_context)
 	if not wallpapersAsked then
 		-- The wallpapers download on demand, so ask for the missing ones once and read the list again.
 		wallpapersAsked = true
-		bxrig.run({ "theme", "wallpapers" }, function() fetch() end, 120000)
+		bxos.run({ "theme", "wallpapers" }, function() fetch() end, 120000)
 	end
 end

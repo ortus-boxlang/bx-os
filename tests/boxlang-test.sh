@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# `bxrig boxlang` with fake bvm, mvm, bx-module, code and curl (a canned ForgeBox answer). Usage: boxlang-test.sh BINARY
+# `bxos boxlang` with fake bvm, mvm, bx-module, code and curl (a canned ForgeBox answer). Usage: boxlang-test.sh BINARY
 . "$(dirname "$0")/lib/harness.sh"
 mkdir -p "$tmp/bin" "$tmp/home" "$tmp/nobin"; export LOG="$tmp/log"; : > "$LOG"
 logger() { printf '#!/usr/bin/env bash\necho "%s $*" >> "$LOG"\n%s\n' "$1" "${2:-}" > "$tmp/bin/$1"; }
@@ -12,7 +12,7 @@ logger code 'case "$1" in --list-extensions) echo ortus-solutions.vscode-boxlang
 logger xdg-open
 printf '#!/usr/bin/env bash\necho "curl $*" >> "$LOG"\necho '"'"'{"data":{"results":[{"slug":"bx-ai","title":"BoxLang AI","summary":"AI integration","latestVersion":{"version":"3.7.0"}},{"slug":"bx-sites","title":"Sites","summary":"Static sites","latestVersion":{"version":"1.0.0"}}]}}'"'"'\n' > "$tmp/bin/curl"
 chmod +x "$tmp/bin"/*
-run() { env -u BOXLANG_HOME HOME="$tmp/home" BXRIG_CONFIG_HOME="$tmp/cfg" PATH="$tmp/bin:$PATH" LOG="$LOG" "$@"; }
+run() { env -u BOXLANG_HOME HOME="$tmp/home" BXOS_CONFIG_HOME="$tmp/cfg" PATH="$tmp/bin:$PATH" LOG="$LOG" "$@"; }
 
 run "$binary" boxlang status --json | jq -e '.data.boxlang == "BoxLang 1.19.0" and .data.bvm == "1.19.0" and .data.mvm and .data.bx_module and .data.vscode_extension' >/dev/null || fail "status: $(run "$binary" boxlang status --json)"
 # use: bvm and mvm, installing a missing version first
@@ -24,7 +24,7 @@ grep -q '^bvm use 1.19.0' "$LOG" && ! grep -q '^bvm install 1.19.0' "$LOG" || fa
 # matchbox: the home, config, .env files and logs (HOME is $tmp/home; MatchBox creates the home on its first run)
 unset MATCHBOX_HOME  # a developer's own MatchBox home must not leak into the test
 mb="$tmp/home/.matchbox"; mkdir -p "$tmp/proj"
-run_in() { local d="$1"; shift; (cd "$d" && env HOME="$tmp/home" BXRIG_CONFIG_HOME="$tmp/cfg" PATH="$tmp/bin:$PATH" LOG="$LOG" PWD="$d" "$@"); }
+run_in() { local d="$1"; shift; (cd "$d" && env HOME="$tmp/home" BXOS_CONFIG_HOME="$tmp/cfg" PATH="$tmp/bin:$PATH" LOG="$LOG" PWD="$d" "$@"); }
 # A MatchBox with a runtime home creates it when this very command starts, an older one does not: status must agree with the disk either way.
 st="$(run_in "$tmp/proj" "$binary" boxlang matchbox status --json | jq -c .data)"
 want_home=false; [[ -d "$mb" ]] && want_home=true
@@ -59,22 +59,22 @@ run "$binary" boxlang matchbox env unset TOKEN --yes >/dev/null; [[ "$(cat "$f")
 [[ "$(code "$binary" boxlang matchbox env set K "it's \"x\"" --yes)" == 4 ]] || fail 'a value with both quote characters exits 4'
 [[ "$(code "$binary" boxlang matchbox env set K $'a\nb' --yes)" == 4 ]] || fail 'a value with a line break exits 4'
 [[ "$(code "$binary" boxlang matchbox nope)" == 2 ]] || fail 'an unknown matchbox action exits 2'
-# logging: every command's exit is written to MatchBox's `bxrig` log (`[bxrig] boxlang exit 4`). MatchBox keeps WARN and above by default, so a
-# precondition shows and a normal run does not until `logging.loggers.bxrig.level` is INFO. A MatchBox without a runtime home (an older build)
+# logging: every command's exit is written to MatchBox's `bxos` log (`[bxos] boxlang exit 4`). MatchBox keeps WARN and above by default, so a
+# precondition shows and a normal run does not until `logging.loggers.bxos.level` is INFO. A MatchBox without a runtime home (an older build)
 # ignores writeLog, so the checks run only when this binary's MatchBox made a home.
 LH="$tmp/loghome"; mkdir -p "$LH"
-run_home() { env HOME="$LH" BXRIG_CONFIG_HOME="$tmp/cfg" PATH="$tmp/bin:$PATH" LOG="$LOG" "$@"; }
+run_home() { env HOME="$LH" BXOS_CONFIG_HOME="$tmp/cfg" PATH="$tmp/bin:$PATH" LOG="$LOG" "$@"; }
 run_home "$binary" boxlang status >/dev/null
 run_home "$binary" boxlang use 'a;b' >/dev/null 2>&1 || true
 if [[ -d "$LH/.matchbox/modules" ]]; then
-	blog="$LH/.matchbox/logs/bxrig.log"
-	grep -q '\[WARN\] \[bxrig\] boxlang exit 4' "$blog" || fail "a precondition is a warning in the bxrig log: $(cat "$blog" 2>&1)"
+	blog="$LH/.matchbox/logs/bxos.log"
+	grep -q '\[WARN\] \[bxos\] boxlang exit 4' "$blog" || fail "a precondition is a warning in the bxos log: $(cat "$blog" 2>&1)"
 	! grep -q 'boxlang exit 0' "$blog" || fail "a normal run is below the default level: $(cat "$blog")"
-	printf '{ "logging": { "loggers": { "bxrig": { "level": "INFO" } } } }\n' > "$LH/.matchbox/config/boxlang.json"
+	printf '{ "logging": { "loggers": { "bxos": { "level": "INFO" } } } }\n' > "$LH/.matchbox/config/boxlang.json"
 	run_home "$binary" boxlang status >/dev/null
-	grep -q '\[INFO\] \[bxrig\] boxlang exit 0' "$blog" || fail "logging.loggers.bxrig.level INFO logs every command: $(cat "$blog")"
+	grep -q '\[INFO\] \[bxos\] boxlang exit 0' "$blog" || fail "logging.loggers.bxos.level INFO logs every command: $(cat "$blog")"
 else
-	echo "note: this MatchBox has no runtime home; the bxrig log check is skipped"
+	echo "note: this MatchBox has no runtime home; the bxos log check is skipped"
 fi
 # modules: the live ForgeBox list, then bx-module
 run "$binary" boxlang modules list | grep -q 'bx-ai  3.7.0  AI integration' || fail 'forgebox list'
@@ -90,7 +90,7 @@ grep -q '^code --install-extension ortus-solutions.vscode-boxlang --force' "$LOG
 rc=0; env HOME="$tmp/home" PATH="$tmp/nobin" "$binary" boxlang vscode >/dev/null 2>&1 || rc=$?; [[ "$rc" == 4 ]] || fail "no code exits 4 (got $rc)"
 # links and the welcome page
 run "$binary" boxlang links --json | jq -e '(.data.links | map(.url) | index("https://try.boxlang.io") != null) and (.data.links | length) >= 10' >/dev/null || fail 'links'
-run "$binary" boxlang welcome >/dev/null; f="$tmp/cfg/bxrig/welcome.html"
+run "$binary" boxlang welcome >/dev/null; f="$tmp/cfg/bxos/welcome.html"
 grep -q 'Try BoxLang' "$f" && grep -q 'matchbox.boxlang.io' "$f" && grep -q 'xdg-open' "$LOG" || fail 'welcome page'
 [[ "$(code "$binary" boxlang nope)" == 2 ]] || fail 'usage exits 2'
 
@@ -115,7 +115,7 @@ run "$binary" boxlang modules remove bx-ftp --yes >/dev/null; grep -q '^bx-modul
 [[ "$(code "$binary" boxlang update)" == 2 ]] || fail 'update without --yes is a plan'
 : > "$LOG"; run "$binary" boxlang update --yes >/dev/null; grep -q '^bvm install latest' "$LOG" && grep -q '^bvm use latest' "$LOG" || fail "update with bvm: $(cat "$LOG")"
 # (only the fakes and the system folders on the PATH, so a real bvm in /usr/local/bin does not count)
-lean() { env HOME="$tmp/home" BXRIG_CONFIG_HOME="$tmp/cfg" PATH="$tmp/bin:/usr/bin:/bin" LOG="$LOG" "$@"; }
+lean() { env HOME="$tmp/home" BXOS_CONFIG_HOME="$tmp/cfg" PATH="$tmp/bin:/usr/bin:/bin" LOG="$LOG" "$@"; }
 rm "$tmp/bin/bvm"; logger install-boxlang; chmod +x "$tmp/bin/install-boxlang"
 : > "$LOG"; lean "$binary" boxlang update --yes >/dev/null; grep -q '^install-boxlang latest --non-interactive' "$LOG" || fail "update with the quick installer: $(cat "$LOG")"
 rm "$tmp/bin/install-boxlang"; rc=0; lean "$binary" boxlang update --yes >/dev/null 2>&1 || rc=$?; [[ "$rc" == 4 ]] || fail "update with neither exits 4, not $rc"

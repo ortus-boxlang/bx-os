@@ -1,0 +1,189 @@
+/**
+ * `bxos welcome`: the Welcome setup that opens the first time you log in to BxOS.
+ *
+ * The install wizard (`bxos init`) sets up the system: packages, files and tools. The Welcome setup sets up what you see and tune on your
+ * desktop (theme, windows and keyboard, input extras, AI). It is the Noctalia panel `bxos/setup` (templates/noctalia-plugins/setup), opened with
+ * `noctalia msg panel-toggle bxos/setup:panel` and backed by `bxos wizard spec|state|apply` (bxos.WizardApi). Pages that only change how the
+ * desktop looks or feels (Theme, Desktop feel) are applied the moment you leave them; the rest (input extras and the AI setup) are applied together
+ * at the end, because they install packages first. The Vicinae runner and the trackpad gestures belong to the install, not to this setup.
+ *
+ * The session opens the panel by itself once: when it finishes, or is skipped, `welcome-done` is written in the state folder and the session never
+ * opens it again. `bxos welcome` always opens it, any time. The answers share ~/.config/bxos/answers.json with `bxos init`, and the steps run
+ * through the same executor (bxos.Init, stage "welcome").
+ *
+ * Works with bxos.Init (answers, plan, executor), bxos.InitPlan (the welcome steps), bxos.WizardApi and bxos.WizardData (the pages).
+ * Exit codes: 0 done, skipped or opened, 4 precondition (no Noctalia, or an unreadable answers file), otherwise the executor's code (see bxos.Init).
+ */
+class Welcome {
+
+	/**
+	 * Makes the command.
+	 *
+	 * @param cli The shared output helper made in Main.bx (bxos.util.Cli).
+	 * @param runner A function( argv, timeout ) that replaces the real processes in tests; "" runs for real.
+	 *
+	 * @return The command.
+	 */
+	function init( cli, runner = "" ) {
+		variables.cli = arguments.cli;
+		variables.initCmd = new bxos.Init( arguments.cli, arguments.runner );
+		variables.proc = new bxos.Installer( arguments.runner ).proc();
+		variables.config = new bxos.ConfigService();
+		return this;
+	}
+
+	/**
+	 * Where "the welcome wizard has been done" is remembered.
+	 *
+	 * @return The path of the marker file in the state folder.
+	 */
+	function markerFile() { return variables.config.stateDir() & "/welcome-done"; }
+
+	/**
+	 * Whether the welcome wizard has already been done or skipped.
+	 *
+	 * @return True when the marker file exists.
+	 */
+	function done() { return fileExists( markerFile() ); }
+
+	/**
+	 * Remembers that the welcome wizard has been done or skipped, so it does not appear at the next login.
+	 *
+	 * @return Nothing.
+	 */
+	function markDone() {
+		variables.config.writeAtomic( markerFile(), dateTimeFormat( now(), "yyyy-mm-dd HH:nn:ss" ) & chr( 10 ), "600" );
+	}
+
+	/**
+	 * The welcome wizard's pages.
+	 *
+	 * A question with `"fill": "ai_models"` gets this machine's model picks and download sizes as its help text (the fixed text stays when the
+	 * hardware check gives nothing).
+	 *
+	 * @return The spec struct { title, tagline, pages } (see assets/wizard/pages-welcome.json).
+	 */
+	function wizardSpec() {
+		var spec = jsonDeserialize( new bxos.WizardData().welcomePages() );
+		// a question with "fill": "ai_models" shows this machine's model picks and their sizes instead of its fixed help text
+		for ( var pg in spec.pages ) for ( var q in pg.questions ) {
+			if ( ( q.fill ?: "" ) == "ai_models" ) {
+				var note = new bxos.AiLocal( variables.cli ).modelsNote();
+				if ( len( note ) ) q.help = note;
+			}
+		}
+		return spec;
+	}
+
+	/**
+	 * The step ids that are applied live, by the page that asks for them.
+	 *
+	 * Only steps that change how the desktop looks and need no package of their own. An id that ends in a dash matches every step that
+	 * starts with it.
+	 *
+	 * @return A struct page id -> array of step ids.
+	 */
+	function livePages() {
+		return {
+			desktop_feel: [ "window-layout", "workspaces", "natural-scroll", "keyboard-layouts" ],
+			theme_page: [ "theme", "wallpaper-pack-" ]
+		};
+	}
+
+	/**
+	 * Whether a step id is applied live by a page.
+	 *
+	 * @param page The page id (a key of livePages()).
+	 * @param id The step id.
+	 *
+	 * @return True when the page applies it live.
+	 */
+	function isLive( page, id ) {
+		var live = livePages();
+		if ( !structKeyExists( live, arguments.page ) ) return false;
+		for ( var w in live[ arguments.page ] ) {
+			if ( right( w, 1 ) == "-" ? left( arguments.id, len( w ) ) == w : arguments.id == w ) return true;
+		}
+		return false;
+	}
+
+	/**
+	 * Opens the Welcome setup panel (the Noctalia plugin bxos/setup).
+	 *
+	 * For the Setup menu, the Welcome setup quick tile and the session at login. The session passes firstLogin so it opens the panel only while the
+	 * done marker is missing; without it the panel always opens. Runs `noctalia msg panel-toggle bxos/setup:panel`.
+	 *
+	 * @param asJson True prints a JSON envelope with { opened: true }.
+	 * @param firstLogin True when the session asks: do nothing when the welcome has been done or skipped.
+	 *
+	 * @return 0 opened or nothing to do, 4 when Noctalia is not available or does not take the command.
+	 */
+	function openPanel( asJson, firstLogin = false ) {
+		if ( arguments.firstLogin && done() ) return 0;
+		if ( !variables.proc.has( "noctalia" ) ) {
+			println( "bxos welcome: Noctalia is not available, so the Welcome setup panel cannot open" );
+			return new bxos.util.Exit().precondition();
+		}
+		var r = variables.proc.exec( [ "noctalia", "msg", "panel-toggle", "bxos/setup:panel" ], 10 );
+		if ( r.exitCode != 0 ) {
+			println( "bxos welcome: Noctalia could not open the Welcome setup panel (exit " & r.exitCode & ")" );
+			return new bxos.util.Exit().precondition();
+		}
+		if ( arguments.asJson ) println( variables.cli.envelope( "welcome", 0, { opened: true } ) );
+		return 0;
+	}
+
+	/**
+	 * Runs the welcome steps from an answers file, with no wizard.
+	 *
+	 * For scripts and tests: the answers for the welcome pages (theme_name, ai_local...). yes/dryRun as every mutating command.
+	 *
+	 * @param file The answers file (JSON, a struct id -> value).
+	 * @param yes True runs the steps; false prints them and exits 2.
+	 * @param dryRun True prints the plan and exits 0.
+	 * @param asJson True prints the JSON envelope.
+	 *
+	 * @return The exit code of the executor, or 4 when the file cannot be read.
+	 */
+	function runAnswers( file, yes, dryRun, asJson ) {
+		var answers = "";
+		try {
+			var text = fileRead( arguments.file );
+			answers = jsonDeserialize( text );
+		} catch ( any e ) {
+			println( "bxos welcome: cannot read the answers file: " & e.message );
+			return new bxos.util.Exit().precondition();
+		}
+		var code = variables.initCmd.run( answers, arguments.yes, arguments.dryRun, arguments.asJson, "welcome" );
+		if ( code == 0 && arguments.yes && !arguments.dryRun ) markDone();
+		return code;
+	}
+
+	/**
+	 * Marks the welcome wizard as skipped, so the session does not open it at the next login (the setup panel's Skip).
+	 *
+	 * @param asJson True prints a JSON envelope with { done, marker }.
+	 *
+	 * @return 0.
+	 */
+	function skip( asJson ) {
+		markDone();
+		if ( arguments.asJson ) println( variables.cli.envelope( "welcome", 0, { done: true, marker: markerFile() } ) );
+		else println( "The welcome setup is skipped. Run it any time with: bxos welcome" );
+		return 0;
+	}
+
+	/**
+	 * Tells whether the welcome wizard has been done.
+	 *
+	 * @param asJson True prints a JSON envelope with { done, marker }.
+	 *
+	 * @return 0.
+	 */
+	function status( asJson ) {
+		var isDone = done();
+		if ( arguments.asJson ) println( variables.cli.envelope( "welcome", 0, { done: isDone, marker: markerFile() } ) );
+		else println( isDone ? "The welcome setup is done (" & markerFile() & "). Run it any time with: bxos welcome" : "The welcome setup has not run yet. Start it with: bxos welcome" );
+		return 0;
+	}
+}

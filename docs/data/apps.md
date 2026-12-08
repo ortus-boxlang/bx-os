@@ -11,9 +11,9 @@ Use this page to find, install, remove and update software without knowing what 
 ## Try it
 
 ```bash
-bxrig tui apps                  # the Apps manager
-bxrig install vlc heidisql --yes
-bxrig web install google --yes  # Docs, Drive, Gmail, Calendar... as app windows
+bxos tui apps                  # the Apps manager
+bxos install vlc heidisql --yes
+bxos web install google --yes  # Docs, Drive, Gmail, Calendar... as app windows
 ```
 
 ![The Apps page of the Control Center](../assets/screenshots/control-center-apps.webp)
@@ -30,7 +30,7 @@ The diagram shows that every change in the Apps manager shows its plan first and
 
 ## Use the Apps manager
 
-`bxrig tui apps` (or the **Apps** page, second in the Control Center, or `bxrig launchers on` for a menu entry) is where you find, install, remove and update software.
+`bxos tui apps` (or the **Apps** page, second in the Control Center, or `bxos launchers on` for a menu entry) is where you find, install, remove and update software.
 
 ```
  Installed (24)   Discover   Updates (3)
@@ -47,7 +47,7 @@ The diagram shows that every change in the Apps manager shows its plan first and
 
 - **Installed** lists the apps that have a launcher, one row per package, with where each came from in plain words (a repository like `extra`, `AUR` for community build scripts, `Flatpak`, or `built here` for anything installed from outside the repositories), its size, and the date. `s` sorts by name, size or source, `f` filters by source.
 - **Discover** shows the catalog by category when the search box is empty (`Enter` opens a category, `Escape` goes back). Type to search: catalog apps show at once (so `email` finds Thunderbird, Gmail, HEY and friends, also by what an app does), then the repositories and the AUR follow in the background after you pause typing. A check mark shows what you already have.
-- **Updates** counts what is waiting (from `checkupdates`, plus `yay` or `paru` for the AUR) and has one button, **Update all**, which runs `bxrig system update`. Arch is updated all together on purpose; updating one package alone can break the others.
+- **Updates** counts what is waiting (from `checkupdates`, plus `yay` or `paru` for the AUR) and has one button, **Update all**, which runs `bxos system update`. Arch is updated all together on purpose; updating one package alone can break the others.
 
 **The search box is always there.** Typing searches, so there is nothing to learn. `Down` or `Enter` moves into the list, where the keys are actions: `i` install, `x` remove, `o` open, `n` info, `u` update all, `/` or `Escape` back to the search box, `q` quit. A click works everywhere.
 
@@ -55,13 +55,13 @@ The diagram shows that every change in the Apps manager shows its plan first and
 
 ## Install from the catalog
 
-BxRig knows about 290 apps and web apps in groups (development, terminal, AI, infrastructure, network, system, desktop, everyday, web apps, media, gaming). Each is **default** (installed by the wizard's Basic mode) or **optional**. Sources: official packages first (`pacman`), then the AUR (`yay`), PKGBUILDs pinned to a commit, vendor installers and web apps.
+BxOS knows about 290 apps and web apps in groups (development, terminal, AI, infrastructure, network, system, desktop, everyday, web apps, media, gaming). Each is **default** (installed by the wizard's Basic mode) or **optional**. Sources: official packages first (`pacman`), then the AUR (`yay`), PKGBUILDs pinned to a commit, vendor installers and web apps.
 
 ```bash
-bxrig catalog list --group media
-bxrig catalog show strata
-bxrig install vlc heidisql --yes
-bxrig profile-install jvm --yes        # a ready-made set
+bxos catalog list --group media
+bxos catalog show strata
+bxos install vlc heidisql --yes
+bxos profile-install jvm --yes        # a ready-made set
 ```
 
 In the wizard, **Basic** installs the recommended set; **Customize** lets you tick apps per category. Some entries only apply to one desktop (they say so).
@@ -71,11 +71,11 @@ In the wizard, **Basic** installs the recommended set; **Customize** lets you ti
 A web app is a frameless window with its own launcher entry.
 
 ```bash
-bxrig web add Notion https://notion.so --yes
-bxrig web list
-bxrig web install google --yes         # Docs, Drive, Gmail, Calendar, Maps, Photos, YouTube...
-bxrig web install microsoft --yes      # Word, Excel, PowerPoint, Outlook, Teams, OneDrive
-bxrig web install apple --yes          # iCloud, Pages, Numbers, Keynote, Apple Music, Apple TV
+bxos web add Notion https://notion.so --yes
+bxos web list
+bxos web install google --yes         # Docs, Drive, Gmail, Calendar, Maps, Photos, YouTube...
+bxos web install microsoft --yes      # Word, Excel, PowerPoint, Outlook, Teams, OneDrive
+bxos web install apple --yes          # iCloud, Pages, Numbers, Keynote, Apple Music, Apple TV
 ```
 
 The same three are in the wizard (Apps page) and the control center (Web apps).
@@ -83,10 +83,10 @@ The same three are in the wizard (Apps page) and the control center (Web apps).
 ## Set your defaults
 
 ```bash
-bxrig default show
-bxrig default browser brave --yes
-bxrig default terminal ghostty --yes
-bxrig default filemanager strata --yes
+bxos default show
+bxos default browser brave --yes
+bxos default terminal ghostty --yes
+bxos default filemanager strata --yes
 ```
 
 ## View images and PDFs
@@ -104,19 +104,19 @@ The wizard sets Gwenview and Okular as the default apps for those file types aft
 
 ## Files and sharing
 
-The default file manager is **Strata**; Dolphin is the alternative. `bxrig strata integrations` adds LocalSend and KDE Connect to Strata's *Send to* menu. `bxrig quicklook PATH` previews a file with Kiview.
+The default file manager is **Strata**; Dolphin is the alternative. `bxos strata integrations` adds LocalSend and KDE Connect to Strata's *Send to* menu. `bxos quicklook PATH` previews a file with Kiview.
 
 ## More tools
 
 | Area | Command |
 |---|---|
-| Dictation | `bxrig dictation setup superwhisper\|voxtype --yes` |
-| Databases | `bxrig db list\|start ENGINE\|stop\|status\|logs` (see [Databases and virtual machines](../build/databases-and-vms.md); HeidiSQL and DBeaver are in the catalog) |
-| Cloud storage as folders | `bxrig cloud remotes\|configure\|mount NAME\|status` (rclone 1.74 and later has its own web GUI: `rclone gui`) |
-| VPN | `bxrig vpn list\|connect NAME\|disconnect\|locations NAME` (one list: saved network profiles, NordVPN, NordLayer, Tailscale, Mullvad), `bxrig vpn nordvpn setup` |
-| Containers | `bxrig containers doctor\|socket enable\|docker-compat\|list\|start\|stop\|restart\|logs` |
-| Editor | `bxrig editor lazyvim` |
-| GPU drivers | `bxrig gpu doctor` |
+| Dictation | `bxos dictation setup superwhisper\|voxtype --yes` |
+| Databases | `bxos db list\|start ENGINE\|stop\|status\|logs` (see [Databases and virtual machines](../build/databases-and-vms.md); HeidiSQL and DBeaver are in the catalog) |
+| Cloud storage as folders | `bxos cloud remotes\|configure\|mount NAME\|status` (rclone 1.74 and later has its own web GUI: `rclone gui`) |
+| VPN | `bxos vpn list\|connect NAME\|disconnect\|locations NAME` (one list: saved network profiles, NordVPN, NordLayer, Tailscale, Mullvad), `bxos vpn nordvpn setup` |
+| Containers | `bxos containers doctor\|socket enable\|docker-compat\|list\|start\|stop\|restart\|logs` |
+| Editor | `bxos editor lazyvim` |
+| GPU drivers | `bxos gpu doctor` |
 
 ## Advanced
 
@@ -143,10 +143,10 @@ The text you typed stays when you move between Installed and Discover; Updates h
 **On a small terminal** (80 columns by 24 rows) the preview moves under the list. Below about 90 columns the Control Center also collapses its sidebar by itself.
 
 ```bash
-bxrig tui apps --demo           # made-up data, nothing is read or run
-bxrig tui apps --json           # the installed list and the update count, no terminal needed
+bxos tui apps --demo           # made-up data, nothing is read or run
+bxos tui apps --json           # the installed list and the update count, no terminal needed
 ```
 
-Settings for tests and unusual machines: `BXRIG_DESKTOP_DIRS` (folders with `.desktop` files, colon separated, instead of `/usr/share/applications` and your own) and `BXRIG_CACHE_HOME`. Every outside command is optional: no `pacman`, `checkupdates` or `flatpak` gives an empty list and a sentence on screen, never an error.
+Settings for tests and unusual machines: `BXOS_DESKTOP_DIRS` (folders with `.desktop` files, colon separated, instead of `/usr/share/applications` and your own) and `BXOS_CACHE_HOME`. Every outside command is optional: no `pacman`, `checkupdates` or `flatpak` gives an empty list and a sentence on screen, never an error.
 
 Next: [Updates and channels](../maintain/updates.md) · [Backups](backups.md) · [Export and import](export-import.md)

@@ -1,12 +1,12 @@
--- BxRig starter Hyprland config (Hyprland 0.55+, Lua). Written once by `bxrig setup hyprland`; from here on it is yours.
+-- BxOS starter Hyprland config (Hyprland 0.55+, Lua). Written once by `bxos setup hyprland`; from here on it is yours.
 -- Based on Hyprland's own example config. Reference: https://wiki.hypr.land/configuring/
--- The managed part (Noctalia autostart, every key binding) lives in bxrig.lua, loaded at the bottom.
+-- The managed part (Noctalia autostart, every key binding) lives in bxos.lua, loaded at the bottom.
 
 ------------------
 ---- MONITORS ----
 ------------------
--- BXRIG-MONITORS
--- Any other screen. Change a scale with: bxrig display scale NAME 1.5 --yes   (1 to 2; list screens with: bxrig display list)
+-- BXOS-MONITORS
+-- Any other screen. Change a scale with: bxos display scale NAME 1.5 --yes   (1 to 2; list screens with: bxos display list)
 hl.monitor({
 	output   = "",
 	mode     = "preferred",
@@ -106,7 +106,7 @@ hl.animation({ leaf = "workspacesIn",  enabled = true,  speed = 1.21, bezier = "
 hl.animation({ leaf = "workspacesOut", enabled = true,  speed = 1.94, bezier = "almostLinear", style = "fade" })
 hl.animation({ leaf = "zoomFactor",    enabled = true,  speed = 7,    bezier = "quick" })
 
--- BXRIG-WORKSPACES
+-- BXOS-WORKSPACES
 
 hl.config({ dwindle   = { preserve_split = true } })
 hl.config({ master    = { new_status = "master" } })
@@ -149,14 +149,14 @@ hl.gesture({
 ---------------------
 ---- KEYBINDINGS ----
 ---------------------
--- Every key (windows, workspaces, arrows, mouse, volume, screenshots, the menu) is a row of the BxRig shortcut table, in bxrig.lua below.
--- See them with `bxrig keys show`, change one with `bxrig keys set ID KEYS --yes`, check clashes with `bxrig keys conflicts`.
--- Keys you add here are yours; `bxrig keys conflicts` tells you when one is also used by the table.
+-- Every key (windows, workspaces, arrows, mouse, volume, screenshots, the menu) is a row of the BxOS shortcut table, in bxos.lua below.
+-- See them with `bxos keys show`, change one with `bxos keys set ID KEYS --yes`, check clashes with `bxos keys conflicts`.
+-- Keys you add here are yours; `bxos keys conflicts` tells you when one is also used by the table.
 
 --------------------------------
 ---- WINDOWS AND WORKSPACES ----
 --------------------------------
--- BXRIG-FLOATING-RULE
+-- BXOS-FLOATING-RULE
 hl.window_rule({
 	name  = "suppress-maximize-events",
 	match = { class = ".*" },
@@ -170,8 +170,8 @@ hl.window_rule({
 })
 
 ------------------------
----- BXRIG MODULE ----
+---- BXOS MODULE ----
 ------------------------
--- Noctalia autostart and every key binding. Managed by `bxrig keys apply`. It reads the programs chosen above.
-BXRIG_PROGRAMS = { terminal = terminal, browser = browser, fileManager = fileManager }
-require("bxrig")
+-- Noctalia autostart and every key binding. Managed by `bxos keys apply`. It reads the programs chosen above.
+BXOS_PROGRAMS = { terminal = terminal, browser = browser, fileManager = fileManager }
+require("bxos")

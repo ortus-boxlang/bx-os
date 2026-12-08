@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# `bxrig sdk` and Java through SDKMAN, with a fake SDKMAN and a local copy of its version API. Usage: sdk-test.sh BINARY
+# `bxos sdk` and Java through SDKMAN, with a fake SDKMAN and a local copy of its version API. Usage: sdk-test.sh BINARY
 . "$(dirname "$0")/lib/harness.sh"
 srv=""; trap '[[ -n "$srv" ]] && kill "$srv" 2>/dev/null; rm -rf "${tmp:?}"' EXIT
-export HOME="$tmp/home" BXRIG_CONFIG_HOME="$tmp/cfg" BXRIG_STATE_HOME="$tmp/state" BXRIG_SDKMAN_DIR="$tmp/sdkman" BXRIG_JAVA_DIR="$tmp/data/java" BXRIG_JAVA_SYSTEM_DIR="$tmp/jvm" LOG="$tmp/log"
+export HOME="$tmp/home" BXOS_CONFIG_HOME="$tmp/cfg" BXOS_STATE_HOME="$tmp/state" BXOS_SDKMAN_DIR="$tmp/sdkman" BXOS_JAVA_DIR="$tmp/data/java" BXOS_JAVA_SYSTEM_DIR="$tmp/jvm" LOG="$tmp/log"
 mkdir -p "$HOME"; : > "$LOG"
 code() { set +e; "$@" >/dev/null 2>&1; echo $?; set -e; }
 
@@ -40,7 +40,7 @@ for _ in $(seq 1 50); do port="$(grep -o 'port [0-9]*' "$tmp/srv.log" 2>/dev/nul
 [[ -n "${port:-}" ]] || { # older python prints "Serving HTTP on 127.0.0.1 port N"; wait a little more
 	sleep 1; port="$(grep -o 'port [0-9]*' "$tmp/srv.log" | head -1 | grep -o '[0-9]*' || true)"; }
 [[ -n "${port:-}" ]] || fail "the local version API did not start: $(cat "$tmp/srv.log")"
-export BXRIG_SDKMAN_API="http://127.0.0.1:$port"
+export BXOS_SDKMAN_API="http://127.0.0.1:$port"
 
 # a fake installer that creates a fake SDKMAN with a `sdk` function
 cat > "$tmp/installer.sh" <<'F'
@@ -59,7 +59,7 @@ sdk() {
 }
 G
 F
-export BXRIG_SDKMAN_INSTALLER="file://$tmp/installer.sh"
+export BXOS_SDKMAN_INSTALLER="file://$tmp/installer.sh"
 
 # status and setup
 "$binary" sdk status --json | jq -e '.data.installed == false and (.data.candidates.maven.versions | length == 0)' >/dev/null || fail 'status before setup'
@@ -69,8 +69,8 @@ export BXRIG_SDKMAN_INSTALLER="file://$tmp/installer.sh"
 "$binary" sdk setup --dry-run --json | jq -e '.dry_run' >/dev/null || fail 'setup dry run'
 "$binary" sdk setup --yes >/dev/null
 [[ -f "$tmp/sdkman/bin/sdkman-init.sh" ]] || fail 'setup installed SDKMAN'
-grep -q 'MAVEN_HOME' "$tmp/cfg/bxrig/sdk.sh" && grep -q 'fish_add_path' "$tmp/cfg/bxrig/sdk.fish" || fail 'shell env files'
-! grep -q 'JAVA_HOME' "$tmp/cfg/bxrig/sdk.sh" || fail 'Java stays with bxrig java (jenv)'
+grep -q 'MAVEN_HOME' "$tmp/cfg/bxos/sdk.sh" && grep -q 'fish_add_path' "$tmp/cfg/bxos/sdk.fish" || fail 'shell env files'
+! grep -q 'JAVA_HOME' "$tmp/cfg/bxos/sdk.sh" || fail 'Java stays with bxos java (jenv)'
 "$binary" sdk setup --yes --json | jq -e '.data.already == true' >/dev/null || fail 'setup twice is a no-op'
 
 # what SDKMAN offers

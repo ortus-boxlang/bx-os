@@ -1,0 +1,191 @@
+/**
+ * Puts BxOS's folders on PATH for the shells you use, so `bxos`, `mvm`, `bvm`, `boxlang` and Cargo are found in a new terminal.
+ *
+ * It is what `bxos setup path` does, and the installer runs that command as its last step. It writes one managed file per shell
+ * family (~/.config/bxos/path.sh for bash and zsh, ~/.config/fish/conf.d/bxos-path.fish for fish) and appends one marked block to
+ * your rc files that loads it. The rc files keep everything else you wrote and a block is added only once. Every write goes through
+ * the config service (backup, journal). A bash login shell does not read ~/.bashrc, so the file bash does read at login
+ * (~/.bash_profile, ~/.bash_login or ~/.profile, the first one that exists) gets a second marked block that loads ~/.bashrc, unless
+ * it already does. It also writes ~/.config/environment.d/60-bxos-path.conf for the systemd user session so GUI apps (Noctalia,
+ * Vicinae, etc.) see the same PATH; after writing, `systemctl --user set-environment` is called so running processes pick it up
+ * without logging out. Works with `bxos.ConfigService` and the templates path.sh and path.fish.
+ */
+class PathSetup {
+
+	/**
+	 * Creates the setup.
+	 *
+	 * @param quiet True to keep the config service silent (for --json output).
+	 *
+	 * @return This object.
+	 */
+	function init( quiet = false ) {
+		variables.config = new bxos.ConfigService().quiet( arguments.quiet );
+		return this;
+	}
+
+	/**
+	 * The folders the managed init puts on PATH, as people write them, in the order they are tried.
+	 *
+	 * @return An array of folder names such as "~/.local/bin".
+	 */
+	function folders() {
+		return [ "~/.local/bin", "~/.mvm/bin", "~/.bvm/bin", "~/.bvm/current/bin", "~/.cargo/bin", "~/.boxlang/bin" ];
+	}
+
+	/**
+	 * The line that opens the block that loads the PATH init.
+	 *
+	 * @return The marker line.
+	 */
+	function pathMarkStart() { return "## >>> bxos path >>>"; }
+
+	/**
+	 * The line that closes the block that loads the PATH init.
+	 *
+	 * @return The marker line.
+	 */
+	function pathMarkEnd() { return "## <<< bxos path <<<"; }
+
+	/**
+	 * The line that opens the block that makes a bash login shell read ~/.bashrc.
+	 *
+	 * @return The marker line.
+	 */
+	function loginMarkStart() { return "## >>> bxos bashrc >>>"; }
+
+	/**
+	 * The line that closes the block that makes a bash login shell read ~/.bashrc.
+	 *
+	 * @return The marker line.
+	 */
+	function loginMarkEnd() { return "## <<< bxos bashrc <<<"; }
+
+	/**
+	 * The body of the block that loads the managed PATH init from an rc file.
+	 *
+	 * @param initFile The absolute path of the managed init (path.sh).
+	 *
+	 * @return One shell line that sources the file when it is readable.
+	 */
+	function loadBody( initFile ) {
+		return '[ -r "' & arguments.initFile & '" ] && . "' & arguments.initFile & '"';
+	}
+
+	/**
+	 * The body of the block that makes a bash login shell read ~/.bashrc.
+	 *
+	 * @return One shell line that sources ~/.bashrc when bash is running and the file is readable.
+	 */
+	function loginBody() {
+		return '[ -n "$BASH_VERSION" ] && [ -r "$HOME/.bashrc" ] && . "$HOME/.bashrc"';
+	}
+
+	/**
+	 * The text with a marked block appended, when the block is not there yet.
+	 *
+	 * @param text The current text of the rc file ("" when there is none).
+	 * @param start The block's opening marker line.
+	 * @param end The block's closing marker line.
+	 * @param body The line or lines between the markers.
+	 *
+	 * @return The same text when the opening marker is already in it, otherwise the text with the block on its own lines at the end.
+	 */
+	function withBlock( text, start, end, body ) {
+		if ( find( arguments.start, arguments.text ) ) return arguments.text;
+		var base = arguments.text;
+		if ( len( base ) && right( base, 1 ) != chr( 10 ) ) base &= chr( 10 );
+		return base & ( len( base ) ? chr( 10 ) : "" ) & arguments.start & chr( 10 ) & arguments.body & chr( 10 ) & arguments.end & chr( 10 );
+	}
+
+	/**
+	 * The file a bash login shell reads: the first of ~/.bash_profile, ~/.bash_login and ~/.profile that exists, else ~/.bash_profile.
+	 *
+	 * @param home The user's home folder.
+	 *
+	 * @return The absolute path of that file.
+	 */
+	function loginFile( home ) {
+		for ( var n in [ ".bash_profile", ".bash_login", ".profile" ] ) if ( fileExists( arguments.home & "/" & n ) ) return arguments.home & "/" & n;
+		return arguments.home & "/.bash_profile";
+	}
+
+	/**
+	 * The files `setup path` writes, in the config service entry shape (name, target, mode, content, once).
+	 *
+	 * Pure: it only builds text from what it is given, so it is unit tested. The rc entries carry `rc: true` and `current`, the text the
+	 * file has now, so a file that already has its block is recognised and left alone.
+	 *
+	 * @param cfgHome The config folder (~/.config).
+	 * @param home The user's home folder.
+	 * @param rc A struct with the current text of the files: bashrc, login (the bash login file) and zshrc ("" for a file that is missing).
+	 * @param hasFish True when fish is installed or ~/.config/fish exists, so its conf.d file is written.
+	 * @param hasZsh True when zsh is installed or ~/.zshrc exists, so its rc file gets the block.
+	 * @param login The absolute path of the bash login file (see loginFile).
+	 * @param sessionPath The current systemd user session PATH (read by apply, defaults to "").
+	 *
+	 * @return An array of entry structs.
+	 */
+	function entries( cfgHome, home, rc = {}, hasFish = false, hasZsh = false, login = "", sessionPath = "" ) {
+		var td = new bxos.TemplateData();
+		var initFile = arguments.cfgHome & "/bxos/path.sh";
+		var texts = { bashrc: "", login: "", zshrc: "" };
+		for ( var k in texts ) if ( structKeyExists( arguments.rc, k ) ) texts[ k ] = arguments.rc[ k ];
+		var out = [ { name: "path-sh", target: initFile, mode: "644", content: td.text( "path.sh" ), once: false } ];
+		if ( arguments.hasFish ) out.append( { name: "path-fish", target: arguments.cfgHome & "/fish/conf.d/bxos-path.fish", mode: "644", content: td.text( "path.fish" ), once: false } );
+		out.append( { name: "rc-bash", target: arguments.home & "/.bashrc", mode: "644", content: withBlock( texts.bashrc, pathMarkStart(), pathMarkEnd(), loadBody( initFile ) ), current: texts.bashrc, once: false, rc: true } );
+		var loginTarget = len( arguments.login ) ? arguments.login : arguments.home & "/.bash_profile";
+		// a login shell only needs the extra block when its file does not already load ~/.bashrc
+		if ( !find( ".bashrc", texts.login ) ) out.append( { name: "rc-bash-login", target: loginTarget, mode: "644", content: withBlock( texts.login, loginMarkStart(), loginMarkEnd(), loginBody() ), current: texts.login, once: false, rc: true } );
+		if ( arguments.hasZsh ) out.append( { name: "rc-zsh", target: arguments.home & "/.zshrc", mode: "644", content: withBlock( texts.zshrc, pathMarkStart(), pathMarkEnd(), loadBody( initFile ) ), current: texts.zshrc, once: false, rc: true } );
+		// environment.d entry for systemd user session (applies to GUI apps like Noctalia, Vicinae)
+		if ( len( sessionPath ) ) {
+			var absFolders = folders().map( function( f ) { return replace( f, "~", home, "all" ); } );
+			var newPath = absFolders.toList( ":" ) & ":" & sessionPath;
+			var envDPath = arguments.cfgHome & "/environment.d/60-bxos-path.conf";
+			out.append( { name: "environment-d", target: envDPath, mode: "644", content: "PATH=" & newPath, once: false } );
+		}
+		return out;
+	}
+
+	/**
+	 * Writes the files. The managed init is rewritten when it is clean and kept when you changed it; an rc file gets its block once.
+	 * After writing, it also applies the environment.d entry to the live systemd user session so running GUI processes pick up the new PATH.
+	 *
+	 * @return A struct { written, kept, failed } with entry names.
+	 */
+	function apply() {
+		var cfg = variables.config.cfgHome();
+		var home = new bxos.util.Env().named( "home", "" );
+		var proc = new bxos.util.Proc();
+		var login = loginFile( home );
+		var rc = {
+			bashrc: fileExists( home & "/.bashrc" ) ? fileRead( home & "/.bashrc" ) : "",
+			login: fileExists( login ) ? fileRead( login ) : "",
+			zshrc: fileExists( home & "/.zshrc" ) ? fileRead( home & "/.zshrc" ) : ""
+		};
+		var hasFish = directoryExists( cfg & "/fish" ) || proc.has( "fish" );
+		var hasZsh = fileExists( home & "/.zshrc" ) || proc.has( "zsh" );
+		// Read the current systemd user session PATH so the environment.d entry can be built from it (env.d cannot append to $PATH, it replaces it)
+		var sessionPath = "";
+		var envOutput = proc.exec( [ "systemctl", "--user", "show-environment" ], 5 ).output;
+		for ( var line in listToArray( envOutput, chr( 10 ) ) ) {
+			if ( left( trim( line ), 5 ) == "PATH=" ) { sessionPath = mid( line, 6 ); break; }
+		}
+		var out = { written: [], kept: [], failed: [] };
+		for ( var e in entries( cfg, home, rc, hasFish, hasZsh, login, sessionPath ) ) {
+			var st = variables.config.configState( e );
+			// compare(), never ==: strings compare case-insensitively on MatchBox
+			if ( structKeyExists( e, "rc" ) && compare( e.current, e.content ) == 0 ) { out.kept.append( e.name ); continue; }
+			if ( !structKeyExists( e, "rc" ) && ( st == "drifted" || st == "blocked" ) ) { out.kept.append( e.name ); continue; }
+			if ( variables.config.configWrite( e, e.content, "apply", true, false ) == 0 ) out.written.append( e.name ); else out.failed.append( e.name );
+		}
+		// Apply the new PATH to the live systemd user session so GUI apps see it without logging out
+		if ( len( sessionPath ) ) {
+			var absFolders = folders().map( function( f ) { return replace( f, "~", home, "all" ); } );
+			var newPath = absFolders.toList( ":" ) & ":" & sessionPath;
+			proc.exec( [ "systemctl", "--user", "set-environment", "PATH=" & newPath ], 5 );
+		}
+		return out;
+	}
+}

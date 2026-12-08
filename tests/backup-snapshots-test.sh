@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# `bxrig backup snapshots ...` with fake snapper, timeshift, findmnt, systemctl, pacman and sudo. Usage: backup-snapshots-test.sh BINARY
+# `bxos backup snapshots ...` with fake snapper, timeshift, findmnt, systemctl, pacman and sudo. Usage: backup-snapshots-test.sh BINARY
 . "$(dirname "$0")/lib/harness.sh"
 mkdir -p "$tmp/bin" "$tmp/home"; export LOG="$tmp/log"; : > "$LOG"
 cat > "$tmp/snapper.real" <<'F'
@@ -18,7 +18,7 @@ printf '#!/usr/bin/env bash\necho "pacman $*" >> "$LOG"\n' > "$tmp/bin/pacman"
 printf '#!/usr/bin/env bash\n[[ "$1" == --version ]] && { echo "Sudo version 1.9"; exit 0; }\nexec "$@"\n' > "$tmp/bin/sudo"
 chmod +x "$tmp/bin"/* "$tmp/snapper.real" "$tmp/timeshift.real"
 mkdir -p "$tmp/fake"; export FAKEDIR="$tmp/fake"
-run() { env HOME="$tmp/home" BXRIG_CONFIG_HOME="$tmp/cfg" FAKEDIR="$tmp/fake" PATH="$tmp/bin:$PATH" LOG="$LOG" BXRIG_ROOT_FS="${FS:-btrfs}" BXRIG_BOOTLOADER="${BL:-limine}" "$@"; }
+run() { env HOME="$tmp/home" BXOS_CONFIG_HOME="$tmp/cfg" FAKEDIR="$tmp/fake" PATH="$tmp/bin:$PATH" LOG="$LOG" BXOS_ROOT_FS="${FS:-btrfs}" BXOS_BOOTLOADER="${BL:-limine}" "$@"; }
 has() { grep -qF -- "$1" "$LOG"; }
 
 [[ "$(code "$binary" backup snapshots nonsense)" == 2 ]] || fail 'usage exits 2'

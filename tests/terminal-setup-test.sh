@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# `bxrig setup terminal` and the default terminal in `setup hyprland`, with fake pacman, sudo, id. Usage: terminal-setup-test.sh [binary]
+# `bxos setup terminal` and the default terminal in `setup hyprland`, with fake pacman, sudo, id. Usage: terminal-setup-test.sh [binary]
 . "$(dirname "$0")/lib/harness.sh"
-export BXRIG_WALLPAPER_DIR="$root/assets/wallpapers" BXRIG_BASE_URL=http://127.0.0.1:9   # the theme wallpapers come from the checkout, never the network
+export BXOS_WALLPAPER_DIR="$root/assets/wallpapers" BXOS_BASE_URL=http://127.0.0.1:9   # the theme wallpapers come from the checkout, never the network
 mkdir -p "$tmp/bin" "$tmp/home"
 export LOG="$tmp/log"; : > "$LOG"
 cat > "$tmp/bin/pacman" <<'MOCK'
@@ -21,7 +21,7 @@ stub systemctl '[[ " $* " == *" is-enabled "* ]] && exit 1; exit 0'
 printf '#!/usr/bin/env bash\necho x86_64\n' > "$tmp/bin/uname"
 chmod +x "$tmp/bin/"*
 printf 'ID=cachyos\n' > "$tmp/os"
-run() { env BXRIG_OS_RELEASE="$tmp/os" BXRIG_STATE_HOME="$tmp/state" BXRIG_CONFIG_HOME="$tmp/cfg" HOME="$tmp/home" USER=dev PATH="$tmp/bin:$PATH" XDG_CURRENT_DESKTOP=Hyprland LOG="$LOG" "$@"; }
+run() { env BXOS_OS_RELEASE="$tmp/os" BXOS_STATE_HOME="$tmp/state" BXOS_CONFIG_HOME="$tmp/cfg" HOME="$tmp/home" USER=dev PATH="$tmp/bin:$PATH" XDG_CURRENT_DESKTOP=Hyprland LOG="$LOG" "$@"; }
 
 [[ "$(code "$binary" setup terminal)" == 2 ]] || fail 'no --yes exits 2'
 run "$binary" setup terminal --dry-run --json | jq -e '.ok and (.data.steps[0].commands[0] | join(" ") | test("ghostty$"))' >/dev/null || fail 'ghostty is the default terminal'
@@ -36,9 +36,9 @@ grep -q 'font-family = JetBrainsMono Nerd Font' "$tmp/cfg/ghostty/config" || fai
 grep -q 'keybind = ctrl+shift+c=copy_to_clipboard:mixed' "$tmp/cfg/ghostty/config" || fail 'ghostty terminal copy binding written'
 grep -q 'font=JetBrainsMono Nerd Font' "$tmp/cfg/foot/foot.ini" || fail 'foot font written'
 [[ "$(cat "$tmp/cfg/kitty/kitty.conf")" == mine ]] || fail 'existing kitty.conf was overwritten'
-grep -q "config-file = ?$tmp/cfg/bxrig/theme/ghostty" "$tmp/cfg/ghostty/config" || fail 'ghostty includes the theme file'
-grep -q "include=$tmp/cfg/bxrig/theme/foot.ini" "$tmp/cfg/foot/foot.ini" || fail 'foot includes the theme file'
-[[ -s "$tmp/cfg/bxrig/theme/ghostty" && -s "$tmp/cfg/bxrig/theme/foot.ini" && -s "$tmp/cfg/bxrig/theme/kitty.conf" ]] || fail 'the default theme files exist so the includes never point at nothing'
+grep -q "config-file = ?$tmp/cfg/bxos/theme/ghostty" "$tmp/cfg/ghostty/config" || fail 'ghostty includes the theme file'
+grep -q "include=$tmp/cfg/bxos/theme/foot.ini" "$tmp/cfg/foot/foot.ini" || fail 'foot includes the theme file'
+[[ -s "$tmp/cfg/bxos/theme/ghostty" && -s "$tmp/cfg/bxos/theme/foot.ini" && -s "$tmp/cfg/bxos/theme/kitty.conf" ]] || fail 'the default theme files exist so the includes never point at nothing'
 [[ ! -e "$tmp/cfg/konsole" ]] || fail 'konsole has no starter config'
 
 # hyprland uses the chosen terminal on Super+Enter and installs it instead of the default
@@ -51,21 +51,21 @@ grep -q 'local terminal    = "ghostty"' "$tmp/cfg/hypr/hyprland.lua" || fail 'gh
 [[ "$(code "$binary" setup hyprland --terminal=putty --yes)" == 4 ]] || fail 'an unknown terminal exits 4'
 # window layout in the starter hyprland.lua
 lua() { rm -rf "$tmp/cfg"; run "$binary" setup hyprland "$@" --yes >/dev/null || fail "setup hyprland $*"; cat "$tmp/cfg/hypr/hyprland.lua"; }
-l="$(lua)"; grep -q 'layout           = "dwindle"' <<<"$l" || fail 'dwindle is the default layout'; ! grep -q '^hl.window_rule({ name = "bxrig-floating"' <<<"$l" || fail 'tiling must not float windows'
+l="$(lua)"; grep -q 'layout           = "dwindle"' <<<"$l" || fail 'dwindle is the default layout'; ! grep -q '^hl.window_rule({ name = "bxos-floating"' <<<"$l" || fail 'tiling must not float windows'
 l="$(lua --layout=master)"; grep -q 'layout           = "master"' <<<"$l" || fail 'master layout'
 l="$(lua --layout=scrolling)"; grep -q 'layout           = "scrolling"' <<<"$l" || fail 'scrolling layout'
 l="$(lua --layout=columns)"; grep -q 'layout           = "master"' <<<"$l" && grep -qF 'hl.config({ master    = { new_status = "master", orientation = "center", mfact = 0.34 } })' <<<"$l" || fail 'columns is the centred master'
 l="$(lua --layout=monocle)"; grep -q 'layout           = "monocle"' <<<"$l" || fail 'monocle layout'
-l="$(lua --layout=floating)"; grep -q 'layout           = "dwindle"' <<<"$l" && grep -q '^hl.window_rule({ name = "bxrig-floating", match = { class = ".\*" }, float = true })' <<<"$l" || fail 'floating keeps dwindle underneath and floats new windows'
+l="$(lua --layout=floating)"; grep -q 'layout           = "dwindle"' <<<"$l" && grep -q '^hl.window_rule({ name = "bxos-floating", match = { class = ".\*" }, float = true })' <<<"$l" || fail 'floating keeps dwindle underneath and floats new windows'
 [[ "$(code "$binary" setup hyprland --layout=carousel --yes)" == 4 ]] || fail 'an unknown layout exits 4'
 # the other starter choices: workspaces, natural scroll, keyboard layouts, theme, wallpaper
 l="$(lua)"; grep -q 'workspace = "4", persistent' <<<"$l" && ! grep -q 'workspace = "5", persistent' <<<"$l" || fail 'four workspaces by default'
 grep -q 'natural_scroll = false' <<<"$l" && grep -q 'kb_layout    = "us",' <<<"$l" && ! grep -q 'kb_options' <<<"$l" || fail 'defaults: traditional scroll, one US layout'
-grep -q 'mode = "dark"' "$tmp/cfg/noctalia/config.toml" && grep -q 'path = ".*/bxrig-themes/bxrig.webp"' "$tmp/cfg/noctalia/config.toml" || fail 'defaults: dark theme, the bxrig wallpaper'
+grep -q 'mode = "dark"' "$tmp/cfg/noctalia/config.toml" && grep -q 'path = ".*/bxos-themes/bxos.webp"' "$tmp/cfg/noctalia/config.toml" || fail 'defaults: dark theme, the bxos wallpaper'
 l="$(lua --workspaces=4 --natural-scroll --layouts=us-intl,es --theme=light --wallpaper=nord)"
 grep -q 'workspace = "4", persistent' <<<"$l" && ! grep -q 'workspace = "5", persistent' <<<"$l" || fail '4 workspaces'
 grep -q 'natural_scroll = true' <<<"$l" || fail 'natural scroll on'
 grep -q 'kb_layout    = "us,es",' <<<"$l" && grep -q 'kb_variant   = "intl,",' <<<"$l" && grep -q 'kb_options   = "grp:alt_shift_toggle",' <<<"$l" || fail 'US international and Spanish layouts with Alt+Shift'
-grep -q 'mode = "light"' "$tmp/cfg/noctalia/config.toml" && grep -q 'path = ".*/bxrig-themes/nord.webp"' "$tmp/cfg/noctalia/config.toml" || fail 'light theme, the nord wallpaper'
+grep -q 'mode = "light"' "$tmp/cfg/noctalia/config.toml" && grep -q 'path = ".*/bxos-themes/nord.webp"' "$tmp/cfg/noctalia/config.toml" || fail 'light theme, the nord wallpaper'
 for bad in --workspaces=0 --workspaces=11 --layouts=xx --theme=pink --wallpaper=none; do [[ "$(code "$binary" setup hyprland "$bad" --yes)" == 4 ]] || fail "$bad should exit 4"; done
 echo "terminal setup tests passed"

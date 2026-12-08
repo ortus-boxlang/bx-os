@@ -1,12 +1,12 @@
 --!nonstrict
--- BxRig Media player: the one panel behind both the mini player and the big one. `M.make("mini")` or `M.make("big")` returns the panel object;
+-- BxOS Media player: the one panel behind both the mini player and the big one. `M.make("mini")` or `M.make("big")` returns the panel object;
 -- the entry scripts bind the host's globals to it (see mini.luau and panel.luau).
 --
--- Data: `bxrig media status --json` every 2 s (and right after an action); between answers the position counts on its own, so the seek bar
--- moves every second. Actions: `bxrig media play-pause|next|previous|seek N|volume N|mute`. Cover art is the file the CLI cached.
+-- Data: `bxos media status --json` every 2 s (and right after an action); between answers the position counts on its own, so the seek bar
+-- moves every second. Actions: `bxos media play-pause|next|previous|seek N|volume N|mute`. Cover art is the file the CLI cached.
 -- The seek and volume controls are smooth sliders with drag-end media commands.
 
-local bxrig = require("./bxrig.luau")
+local bxos = require("./bxos.luau")
 local kit = require("./kit.luau")
 local framework = require("./framework.luau")
 
@@ -178,12 +178,12 @@ function M.make(mode)
 	local function expand()
 		noctalia.state.set("media.size", "big")
 		panel.close()
-		noctalia.runAsync({ "sh", "-c", "sleep 0.3; exec noctalia msg panel-open bxrig/media:panel" })
+		noctalia.runAsync({ "sh", "-c", "sleep 0.3; exec noctalia msg panel-open bxos/media:panel" })
 	end
 
 	local function shrink()
 		noctalia.state.set("media.size", "mini")
-		noctalia.runAsync({ "noctalia", "msg", "panel-open", "bxrig/media:mini" })
+		noctalia.runAsync({ "noctalia", "msg", "panel-open", "bxos/media:mini" })
 		panel.close()
 	end
 
@@ -379,7 +379,7 @@ function M.make(mode)
 	end
 
 	P = framework.panel({
-		plugin = "bxrig/media",
+		plugin = "bxos/media",
 		id = big and "panel" or "mini",
 		swappable = false,
 		state = function()

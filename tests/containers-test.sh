@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# `bxrig containers` and `bxrig editor lazyvim` with fake podman, docker, pacman, sudo, systemctl and git. Usage: containers-test.sh BINARY
+# `bxos containers` and `bxos editor lazyvim` with fake podman, docker, pacman, sudo, systemctl and git. Usage: containers-test.sh BINARY
 . "$(dirname "$0")/lib/harness.sh"
 mkdir -p "$tmp/bin" "$tmp/home" "$tmp/etc" "$tmp/installed"; export LOG="$tmp/log"; : > "$LOG"
 cat > "$tmp/bin/podman" <<'SH'
@@ -8,11 +8,11 @@ echo "podman $*" >> "$LOG"
 [[ "$1" == info ]] && echo "${ROOTLESS:-true}"
 if [[ "$1" == ps ]]; then
 	printf 'web|docker.io/library/nginx:1.27|running|0.0.0.0:8080->80/tcp, [::]:8080->80/tcp|2026-11-10 09:00:00 +0000 UTC\n'
-	printf 'bxrig-db-postgres-default|docker.io/library/postgres:17|exited||2026-11-09 10:00:00 +0000 UTC\n'
-	printf 'bxrig-vm-lab|lscr.io/linuxserver/webtop:ubuntu-xfce|running|127.0.0.1:3001->3001/tcp|2026-11-08 10:00:00 +0000 UTC\n'
+	printf 'bxos-db-postgres-default|docker.io/library/postgres:17|exited||2026-11-09 10:00:00 +0000 UTC\n'
+	printf 'bxos-vm-lab|lscr.io/linuxserver/webtop:ubuntu-xfce|running|127.0.0.1:3001->3001/tcp|2026-11-08 10:00:00 +0000 UTC\n'
 fi
 if [[ "$1" == container && "$2" == inspect ]]; then
-	case "$5" in web|bxrig-vm-lab) echo running ;; stopped|broken) echo exited ;; *) exit 1 ;; esac
+	case "$5" in web|bxos-vm-lab) echo running ;; stopped|broken) echo exited ;; *) exit 1 ;; esac
 fi
 [[ "$1" == logs && "$4" == web ]] && printf 'line one\nline two\n'
 [[ "$1" == start && "$2" == broken ]] && { echo "boom" >&2; exit 1; }
@@ -29,12 +29,12 @@ if [[ "$1" == -S ]]; then for a in "$@"; do [[ "$a" != -* ]] && touch "$INSTALLE
 SH
 printf '#!/usr/bin/env bash\necho "git $*" >> "$LOG"\nif [[ "$1" == clone ]]; then mkdir -p "$3/.git" "$3/lua"; echo init > "$3/init.lua"; fi\n' > "$tmp/bin/git"
 chmod +x "$tmp/bin"/*
-run() { env HOME="$tmp/home" USER=ada BXRIG_ETC="$tmp/etc" XDG_RUNTIME_DIR=/run/user/1000 XDG_CONFIG_HOME="$tmp/home/.config" INSTALLED="$tmp/installed" LOG="$LOG" ROOTLESS="${ROOTLESS:-true}" SOCK="${SOCK:-}" PATH="$tmp/bin:$PATH" "$@"; }
+run() { env HOME="$tmp/home" USER=ada BXOS_ETC="$tmp/etc" XDG_RUNTIME_DIR=/run/user/1000 XDG_CONFIG_HOME="$tmp/home/.config" INSTALLED="$tmp/installed" LOG="$LOG" ROOTLESS="${ROOTLESS:-true}" SOCK="${SOCK:-}" PATH="$tmp/bin:$PATH" "$@"; }
 
 # doctor: everything missing it can fix is reported with the command that fixes it
 echo "ada:100000:65536" > "$tmp/etc/subuid"; echo "ada:100000:65536" > "$tmp/etc/subgid"
 out="$(run "$binary" containers doctor)" && fail 'doctor must exit 4 while something needs fixing' || true
-[[ "$out" == *'FIX   compose'* && "$out" == *'bxrig containers docker-compat'* && "$out" == *'FIX   socket'* && "$out" == *'ok    docker-shim'* && "$out" == *'ok    subuid'* && "$out" == *'ok    rootless'* ]] || fail "doctor report: $out"
+[[ "$out" == *'FIX   compose'* && "$out" == *'bxos containers docker-compat'* && "$out" == *'FIX   socket'* && "$out" == *'ok    docker-shim'* && "$out" == *'ok    subuid'* && "$out" == *'ok    rootless'* ]] || fail "doctor report: $out"
 touch "$tmp/installed/x"; ln -sf "$tmp/bin/podman" "$tmp/bin/podman-compose"
 SOCK=active run "$binary" containers doctor --json | jq -e '.ok == true and (.data.checks | length) == 6' >/dev/null || fail "doctor when all is well: $(SOCK=active run "$binary" containers doctor --json)"
 { ROOTLESS=false SOCK=active run "$binary" containers doctor --json || true; } | jq -e '.data.checks[] | select(.id=="rootless") | .ok == false' >/dev/null || fail 'doctor rootless'
@@ -71,10 +71,10 @@ run "$binary" containers logs web --json | jq -e '.data.name == "web" and .data.
 [[ "$(code "$binary" containers logs web --lines=abc)" == 2 ]] || fail '--lines=abc exits 2'
 [[ "$(code "$binary" containers logs nosuch)" == 4 ]] || fail 'logs on a missing container exits 4'
 # the chosen engine is used (docker here: the fake `docker` only answers --version)
-mkdir -p "$tmp/home/.config/bxrig"; echo '{"engine":"docker"}' > "$tmp/home/.config/bxrig/db.json"
+mkdir -p "$tmp/home/.config/bxos"; echo '{"engine":"docker"}' > "$tmp/home/.config/bxos/db.json"
 printf '#!/usr/bin/env bash\necho "docker $*" >> "$LOG"\n[[ "$1" == ps ]] && echo "api|img|exited||2026-11-10"\nexit 0\n' > "$tmp/bin/docker"; chmod +x "$tmp/bin/docker"
 : > "$LOG"; run "$binary" containers list --json | jq -e '.data.engine == "docker" and .data.containers[0].name == "api" and .data.containers[0].state == "exited"' >/dev/null || fail 'list on docker'
-rm "$tmp/home/.config/bxrig/db.json"
+rm "$tmp/home/.config/bxos/db.json"
 printf '#!/usr/bin/env bash\necho "podman version 6.2.0"\n' > "$tmp/bin/docker"
 # no engine: exit 4 with a hint
 set +e; env HOME="$tmp/home" PATH="$tmp/nobin" "$binary" containers list >/dev/null 2>&1; rc=$?; set -e

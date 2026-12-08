@@ -1,6 +1,6 @@
 --!nonstrict
 -- The Clipboard panel: a wide panel with the history on the left and a preview of the chosen entry on the right (text in full, images as
--- pictures). Reads `bxrig clipboard list|show`; Copy, Pin, Save and Delete run the same CLI verbs. Nothing about the history lives here.
+-- pictures). Reads `bxos clipboard list|show`; Copy, Pin, Save and Delete run the same CLI verbs. Nothing about the history lives here.
 local kit = require("./kit.luau")
 local store = require("./store.luau")
 

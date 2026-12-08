@@ -10,7 +10,7 @@ summary: Developer reference. Where the same logic exists more than once, where 
 Read-only review of the tree on 2026-11-14 (HEAD `5beb9a1`, `development`). Nothing was changed except this file.
 Numbers come from `grep` and `wc` over `src/`, `tests/`, `docs/`, `bootstrap/` and `.github/`; each can be re-run (appendix A).
 
-Scope when it was written (2026-11-14): `src/Main.bx` (1018 lines), `src/bxrig/*.bx` (137 classes, about 24,600 lines, of which about 3,850 are generated `*Data.bx`), 74 shell tests, 20 `.bxs` tests, 8 generators. On 2026-11-15 the tree has `src/Main.bx` (908 lines), 152 classes in `src/bxrig/` and 23 in `src/bxrig/util/` (about 25,800 lines, 4,980 of them generated `*Data.bx`), 75 shell tests, 35 `.bxs` tests and 9 generators. The numbers in the findings below are the 2026-11-14 ones.
+Scope when it was written (2026-11-14): `src/Main.bx` (1018 lines), `src/bxos/*.bx` (137 classes, about 24,600 lines, of which about 3,850 are generated `*Data.bx`), 74 shell tests, 20 `.bxs` tests, 8 generators. On 2026-11-15 the tree has `src/Main.bx` (908 lines), 152 classes in `src/bxos/` and 23 in `src/bxos/util/` (about 25,800 lines, 4,980 of them generated `*Data.bx`), 75 shell tests, 35 `.bxs` tests and 9 generators. The numbers in the findings below are the 2026-11-14 ones.
 
 ## Status of the refactor (updated 2026-11-15)
 
@@ -29,35 +29,35 @@ Phases 0 to 5 are done and pushed to `development` (commits `a106a30` for phases
 | F09 `Pacman` and `Aur` | **done** (CR3 phase 2): `util/Pacman.bx` builds the argv (`installArgv`, `removeArgv`, `upgradeArgv`, `installLine`) and answers the queries (`installed`, `installedNames`, `explicit`, `foreign`, `isInstalled`, `known`, `info`, `search`, `searchNames`, `version`, `versions`); `util/Aur.bx` is the AUR helper (`installArgv`, `upgradeArgv`, `available`, `rpc`). 27 classes use them; the 70 spelled `pacman` and `yay` argv lists are gone. | `util/Pacman.bx`, `util/Aur.bx`, `util_tools_test.bxs` |
 | F10 `Systemd` | **done** (CR3 phase 2): `util/Systemd.bx` (`enableArgv`, `disableArgv`, `stopArgv`, `reloadArgv`, `powerArgv`, `active` for `is-active --quiet`, `state` and `isActive` for the printed text, `enable`, `disable`, `stop`, `reload`). 16 classes use it. | `util/Systemd.bx`, `util_tools_test.bxs` |
 | F11 `Http` | **done** (CR3 phase 2): `util/Http.bx` (`get`, `download`, `request` for a local service with its status code, `getArgv`, `downloadArgv`, `installerArgv` for vendor scripts). Mail, Skills, Update, Boxlang, Java, Sdk, Strata, Pkg (AUR RPC), Installer, SetupPlan use it. Two shell-script downloads stay on purpose: `ImageCache` (a detached background script with size and protocol limits). | `util/Http.bx`, `util_tools_test.bxs` |
-| F12 desktop and engine detection | **done** (CR3 phase 3): `util/Desktop.bx` (`raw`, `name`, `session`, `inHyprland`, `inPlasma`, `shell`, `shellOf`) is the only reader of `XDG_CURRENT_DESKTOP`, `HYPRLAND_INSTANCE_SIGNATURE` and `XDG_SESSION_TYPE`; `BXRIG_DESKTOP` now steers every class (it steered two). `Resolver.detectShell` is gone. The container engine is asked of `Db` (`engineSetting`, `engineCli`); `Vm` and `SystemState` no longer read `db.json`. Ratchet in `dry-test.sh`. | `util/Desktop.bx`, `Db.bx` |
-| F13 `CommandSpec` and `Options` | **done** (`cec1e56`): `cli.json` is the registry (96 commands, 249 flags with types on 2026-11-15). `CommandSpec` answers flags and usage; `Main.bx` checks every run's flags per command (unknown flag: exit 2, the usage line printed; `secrets run` passes through; the check only runs when there are flags) and the 122-entry global whitelist is gone. `gen-docs.sh` also writes `docs/reference/command-flags.md` for review and the small `CommandFlagData.bx` that the check reads, and fails when a usage line names a flag the command does not list. 117 of the 135 hand-written `"Usage: bxrig"` strings in `src/` now come from the registry (`new bxrig.CommandSpec().usage( "pkg remove" )`); 18 stay because they are built with `&` or carry an explanation in brackets. The nested usage lines of `backup`, `appearance`, `plasma` and `ai` were rewritten one variant per line so each carries its full prefix. | `CommandSpec.bx`, `CommandFlagData.bx`, `command_spec_test.bxs`, `command-spec-test.sh`, `tools/infer-command-flags.py`, `tools/use-command-spec-usage.py` |
+| F12 desktop and engine detection | **done** (CR3 phase 3): `util/Desktop.bx` (`raw`, `name`, `session`, `inHyprland`, `inPlasma`, `shell`, `shellOf`) is the only reader of `XDG_CURRENT_DESKTOP`, `HYPRLAND_INSTANCE_SIGNATURE` and `XDG_SESSION_TYPE`; `BXOS_DESKTOP` now steers every class (it steered two). `Resolver.detectShell` is gone. The container engine is asked of `Db` (`engineSetting`, `engineCli`); `Vm` and `SystemState` no longer read `db.json`. Ratchet in `dry-test.sh`. | `util/Desktop.bx`, `Db.bx` |
+| F13 `CommandSpec` and `Options` | **done** (`cec1e56`): `cli.json` is the registry (96 commands, 249 flags with types on 2026-11-15). `CommandSpec` answers flags and usage; `Main.bx` checks every run's flags per command (unknown flag: exit 2, the usage line printed; `secrets run` passes through; the check only runs when there are flags) and the 122-entry global whitelist is gone. `gen-docs.sh` also writes `docs/reference/command-flags.md` for review and the small `CommandFlagData.bx` that the check reads, and fails when a usage line names a flag the command does not list. 117 of the 135 hand-written `"Usage: bxos"` strings in `src/` now come from the registry (`new bxos.CommandSpec().usage( "pkg remove" )`); 18 stay because they are built with `&` or carry an explanation in brackets. The nested usage lines of `backup`, `appearance`, `plasma` and `ai` were rewritten one variant per line so each carries its full prefix. | `CommandSpec.bx`, `CommandFlagData.bx`, `command_spec_test.bxs`, `command-spec-test.sh`, `tools/infer-command-flags.py`, `tools/use-command-spec-usage.py` |
 | F14 Main logic | **done for the cases named** (CR3 phases 3 and 6): the `catalog` case moved to `CatalogCmd`, the `config` case to `ConfigCmd` (with `diff` through `Proc`), the `wizard` case to `WizardCmd`; the `version` case is `Brand.show( cli, version, asJson, terminal )` (logo, tagline, the JSON envelope) and `runner show` is `Runner.show( asJson )`. Not moved: `config list` still shows only what `Managed` lists; the rest of the `runner` case (list, doctor, select, set) is still in `Main`. | `CatalogCmd.bx`, `ConfigCmd.bx`, `WizardCmd.bx`, `Brand.bx`, `Runner.bx` |
 | F15 version single source | **done** (CR3 phase 3): `bootstrap/gen-version.sh` writes `util/Version.bx` from `box.json` (`--check` in CI, run by `dev-build.sh`); `Main`, `SystemState` and `Cli.version()` use it; `native-smoke.sh` reads `box.json`. `bootstrap-test.sh` keeps its own fixture strings on purpose. | `util/Version.bx`, `bootstrap/gen-version.sh` |
 | F16 page registry, `ProviderSpec` | **done** (CR3 phase 5): `ControlCenterPages.make( id, demo, dashboard )` builds the page of an id and `ControlCenter.buildPages` is a loop over the registry; `ProviderSpec` gives `live`, `refreshSeconds` and `detailLines` their defaults, so the 39 boilerplate lines are gone from the 14 providers (only `Packages` and `Mail` override). The old `return 0;`, `return 2;` of those lines had been turned into `Exit().ok()` and `usage()` by the F25 script: they are counts, not exit codes, and are plain numbers again. `TuiSys` was already gone (F27); `Launchers.folders` still names pages by string. | `ControlCenterPages.bx`, `ProviderSpec.bx`, `tui_helpers_test.bxs` |
-| F17 `DesktopEntry` | **done**: 3 parsers to 1, 5 writers to `render`, one folder list (`BXRIG_APPS_DIRS`, older `BXRIG_DESKTOP_DIRS` still read); exact-case keys; the Apps page hides BxRig's launchers, the `apps` grid keeps them. | `util/DesktopEntry.bx`, `desktop_entry_test.bxs` |
+| F17 `DesktopEntry` | **done**: 3 parsers to 1, 5 writers to `render`, one folder list (`BXOS_APPS_DIRS`, older `BXOS_DESKTOP_DIRS` still read); exact-case keys; the Apps page hides BxOS's launchers, the `apps` grid keeps them. | `util/DesktopEntry.bx`, `desktop_entry_test.bxs` |
 | F18 `Props`, `Ini`, `Lua` | **done** (CR3 phase 6): `util/Props.bx` (`pairs`, `parse`, `unquote`, and `exports` for shell `export NAME='value'` text and .env files: `export ` dropped, `'\''` read as the shell does) replaces `Secrets.parseEnv` (Secrets only checks the names with `Names`). `util/Ini.bx` is the one reader of `[section]` files (`sections`, `values`, `get`, `last`, with `exact` for case-sensitive keys) and the one line editor (`set( lines, section, key, value )`): `Session.current` and `autologin`, the SDDM state-file rewrite in `SetupPlan` and `DesktopEntry.parse` use it (the three section walkers are gone). `util/Lua.bx` (`binds( text )`) is the scan of `hl.bind( ... )` lines that `KeysEditor.userBinds` had inline. Ini and Props now trim a key (`Name = x` reads as `Name`). | `util/Props.bx`, `util/Ini.bx`, `util/Lua.bx`, `util_misc_test.bxs` |
-| F19 shortcut table completeness | **done** (2026-11-15, after the owner's Traditional and Mac decisions): every bind, the starter file's and the hand-written ones of `bxrig.lua`, is a row of the one table (131 rows, one key per style); the starter `hyprland.lua` holds no bind. `Shortcuts.conflicts()` returns `within`, `remapShadows` and `user` (your own `hl.bind` lines) and is clean in both styles, so the five Mac collisions are gone. `KeysEditor`, `KeySheet`, `keys search` and `keys run` read the table. | `Shortcuts.bx`, `shortcuts_test.bxs`, `shortcuts_runner_test.bxs` |
+| F19 shortcut table completeness | **done** (2026-11-15, after the owner's Traditional and Mac decisions): every bind, the starter file's and the hand-written ones of `bxos.lua`, is a row of the one table (131 rows, one key per style); the starter `hyprland.lua` holds no bind. `Shortcuts.conflicts()` returns `within`, `remapShadows` and `user` (your own `hl.bind` lines) and is clean in both styles, so the five Mac collisions are gone. `KeysEditor`, `KeySheet`, `keys search` and `keys run` read the table. | `Shortcuts.bx`, `shortcuts_test.bxs`, `shortcuts_runner_test.bxs` |
 | F20 Shortcuts split | **partly done**: `LuaModule.optional` replaces the three pasted theme, look and monitor blocks; `KeyStyle` owns `keystyle.json` (style, keyboard, swap); the one Alt/Win swap and the xremap source keys come from `parseKeys`, not from string surgery. Not split: the combo parser and the three renderers still live in `Shortcuts` (436 lines), which stays the facade; a `KeyCombo` class was not needed. | `LuaModule.bx`, `KeyStyle.bx`, `keystyle_test.bxs` |
 | F21 `Modal`, `KeyMap`, `IntentRunner` | **done** (CR3 phases 5 and 6): `Modal` holds the box itself (kind confirm, result or ask, title, lines, the intent a confirm runs, the typed text) and the key rules (`key( k )` answers yes, no, ok, submit or cancel, with the intent confirmed or the typed value; `answer` and `typed` stay as helpers); `ControlCenterApp` and `TimeMachineApp` each hold one and their `mode()`, `modal()` and `ask()` read it (their own modes are only the screens behind it). `KeyMap` is one table of keys per screen: `bind( cap, keys, label, action, scope )`, `match( key, scopes )` (exact case, scopes "any", "free", "page" for the Control Center) and `hints()` for the footer; `DashboardPage`, `ListPage` (hints and dispatch) and the Control Center's own keys (tab, backslash, brackets, Left, q; `ControlCenterApp.keyMap()` feeds the footer too) use it. `IntentRunner` holds what the Control Center does with an intent (`handle`, `runCli`, `withFlag`); `TimeMachine.runCli` uses it. Not done: the Wizard and Time Machine apps keep their own key if-chains (their screens have more modes than the table models). | `Modal.bx`, `KeyMap.bx`, `IntentRunner.bx`, `tui_helpers_test.bxs` |
 | F22 view forwarders | **done** (CR3 phases 5 and 6): `TuiKit.starPositions` is the one star generator (Wizard 46 stars, Time Machine 40) and both views read the palette from `TuiKit.color`. The one-line forwarders of `WizardView` (`mix brand shimmer c put fillRect gtext wrap panel`) and `TimeMachineView` (`mix brand shimmer put fillRect gtext trunc hit size`) are gone: the 170 call sites use `variables.kit` directly (a ratchet forbids new ones). `hitAt` stays on the views because the run loop calls it. | `TuiKit.bx`, `WizardView.bx`, `TimeMachineView.bx`, `dry-test.sh` |
-| F23 test harness | **done for the plain shape** (`7f387fb`): 70 of 75 shell tests source `tests/lib/harness.sh` (header, `fail`, `code`, `tmp` with its trap, the `BXRIG_TEST_LIB` path); `fail() { echo "FAIL` went from 67 copies to 4 (the harness, `native-package-integration.sh`, `web-install-test.sh` and the ratchet line). Not migrated: `bootstrap-test.sh`, `config-test.sh`, `package-manager-test.sh`, `web-install-test.sh` take no binary, and `dry-test.sh` is not a binary test. The three pty tests (`wizard`, `init`) wait for the first screen with `tests/lib/pty_ready.py` instead of a fixed sleep: native start is now 1.6 to 2.2 s, and the old 1.2 and 1.5 s waits made them fail. CR3 leftovers: `stub_id`, `stub_sudo` and `stub_sudo_log` in the harness replace 28 copies of the `id` and `sudo` fakes; the `pacman` fakes differ per test and stay. | `tests/lib/harness.sh`, `tests/lib/pty_ready.py`, `tools/migrate-test-to-harness.py` |
+| F23 test harness | **done for the plain shape** (`7f387fb`): 70 of 75 shell tests source `tests/lib/harness.sh` (header, `fail`, `code`, `tmp` with its trap, the `BXOS_TEST_LIB` path); `fail() { echo "FAIL` went from 67 copies to 4 (the harness, `native-package-integration.sh`, `web-install-test.sh` and the ratchet line). Not migrated: `bootstrap-test.sh`, `config-test.sh`, `package-manager-test.sh`, `web-install-test.sh` take no binary, and `dry-test.sh` is not a binary test. The three pty tests (`wizard`, `init`) wait for the first screen with `tests/lib/pty_ready.py` instead of a fixed sleep: native start is now 1.6 to 2.2 s, and the old 1.2 and 1.5 s waits made them fail. CR3 leftovers: `stub_id`, `stub_sudo` and `stub_sudo_log` in the harness replace 28 copies of the `id` and `sudo` fakes; the `pacman` fakes differ per test and stay. | `tests/lib/harness.sh`, `tests/lib/pty_ready.py`, `tools/migrate-test-to-harness.py` |
 | F24 test discovery | **done** (`9ee26b8`): running and checking by discovery was already done; `tests/lib/Check.bx` is now the one kit of the 27 `.bxs` tests (`check`, `done`, `tmp`, `sh`, `text`, `touch`, `read`, `frame`), found as `new lib.Check()` from the script's folder. The variable that holds it is `testkit`: a variable named `T` collided with a test's own `t` (names are case-insensitive). A ratchet limits `function check( label, ok )` in tests. | `tests/lib/Check.bx`, `tests/dry-test.sh` |
-| F25 named exit codes | **done** (`3950e71`, CR3 phase 6): `util/Exit.bx` holds the table (`ok negative usage plan timeout precondition official failed partial conflict internal update`). `Cli.say`, `Cli.fail`, `Out.say` and `Out.fail` take a name or a number (an unknown name throws); 859 `say`/`fail` call sites and 79 `CLIExit( N )` calls in `Main.bx` use names, plus 66 `return N;` in functions that return exit codes (`return new bxrig.Exit().usage();`). The numbers on the wire are unchanged. CR3 leftovers: the 25 `return 2;`, `3;`, `4;` that print and return an exit code now use the names (and a ratchet forbids new ones); CR3 phase 6 named the last ones that are exit codes: the 28 `return 0;` of `Menu` (every flow returns the exit code of the command it started), `Db.menu`, `Apps`, `Assets`, `Status`, `Setup.status`, `Packages.listApps`, `ControlCenter`, `TimeMachine.run`, `Dolphin` (failed) and the `return 8;`/`return 0;` of `ConfigService.configWrite` (conflict, ok). What remains are not exit codes: "no pick" and counts (`Runner.select`, `WizardApp` step helpers, `Power.meminfo`, `Vm.duKb`, `Notify`, `BackupTimeline`, `MailProvider.refreshSeconds`), and `130` (Ctrl+C); a ratchet in `dry-test.sh` fails on any new bare number as the code argument of `say`/`fail` and on `CLIExit( N )` (130 allowed). | `util/Exit.bx`, `util/Cli.bx`, `util/Out.bx`, `tools/name-exit-codes.py` |
-| F26 `Urls`, `Env` names, icon names | **done** (CR3 phase 6): `util/Urls.bx` holds the first-party hosts (phase 3). `util/Env.bx` now lists every environment variable BxRig reads by a short name (`names()`; `named( "powerDir", fallback )`, an unknown short name throws): the 79 `getSystemSetting` calls and the `environ.get( "BXRIG_..." )` literals of 53 classes use it, and a ratchet allows `getSystemSetting` only in `Env`. Page icon names are `ControlCenterPages` (`icon( id )`); the 16 providers and pages ask it instead of spelling "cube", "coffee", ... (a ratchet forbids `function icon() { return "..."; }`). An empty variable now means the fallback everywhere (it used to mean "" for the direct reads). | `util/Env.bx`, `ControlCenterPages.bx`, `dry-test.sh` |
+| F25 named exit codes | **done** (`3950e71`, CR3 phase 6): `util/Exit.bx` holds the table (`ok negative usage plan timeout precondition official failed partial conflict internal update`). `Cli.say`, `Cli.fail`, `Out.say` and `Out.fail` take a name or a number (an unknown name throws); 859 `say`/`fail` call sites and 79 `CLIExit( N )` calls in `Main.bx` use names, plus 66 `return N;` in functions that return exit codes (`return new bxos.Exit().usage();`). The numbers on the wire are unchanged. CR3 leftovers: the 25 `return 2;`, `3;`, `4;` that print and return an exit code now use the names (and a ratchet forbids new ones); CR3 phase 6 named the last ones that are exit codes: the 28 `return 0;` of `Menu` (every flow returns the exit code of the command it started), `Db.menu`, `Apps`, `Assets`, `Status`, `Setup.status`, `Packages.listApps`, `ControlCenter`, `TimeMachine.run`, `Dolphin` (failed) and the `return 8;`/`return 0;` of `ConfigService.configWrite` (conflict, ok). What remains are not exit codes: "no pick" and counts (`Runner.select`, `WizardApp` step helpers, `Power.meminfo`, `Vm.duKb`, `Notify`, `BackupTimeline`, `MailProvider.refreshSeconds`), and `130` (Ctrl+C); a ratchet in `dry-test.sh` fails on any new bare number as the code argument of `say`/`fail` and on `CLIExit( N )` (130 allowed). | `util/Exit.bx`, `util/Cli.bx`, `util/Out.bx`, `tools/name-exit-codes.py` |
+| F26 `Urls`, `Env` names, icon names | **done** (CR3 phase 6): `util/Urls.bx` holds the first-party hosts (phase 3). `util/Env.bx` now lists every environment variable BxOS reads by a short name (`names()`; `named( "powerDir", fallback )`, an unknown short name throws): the 79 `getSystemSetting` calls and the `environ.get( "BXOS_..." )` literals of 53 classes use it, and a ratchet allows `getSystemSetting` only in `Env`. Page icon names are `ControlCenterPages` (`icon( id )`); the 16 providers and pages ask it instead of spelling "cube", "coffee", ... (a ratchet forbids `function icon() { return "..."; }`). An empty variable now means the fallback everywhere (it used to mean "" for the direct reads). | `util/Env.bx`, `ControlCenterPages.bx`, `dry-test.sh` |
 | F27 encapsulation leaks | **done** (`aee4e82`, item 7 in CR3 phase 5): 1. `Shortcuts` asks `Env` for its file. 2. `ConfigService.entry` and `writeText` replace the entry structs built in `KeysEditor`, `Ai` and `Secrets` (4 sites). 3. `TuiSys` is removed: `Proc.run` and `Proc.selfData`, `Fmt.span`; `AppsData` and the 12 providers use them. 4. `Managed.entries` owns the managed-file list that `Main.bx` built, and (CR3 phase 6) `Managed.components()` and `Managed.entriesFor( component, opts )` own the grouping of files by refresh component (starter configs, terminal starters, shell files): `Refresh` only turns those entries and its own commands into units. 5. 28 classes that used `Installer` only to get a `Proc` create a `Proc`; the 12 that used `Installer.exec` (which threw) now call `inst.proc().exec` (CR3 leftovers: 74 call sites, `Installer.exec` removed, `Installer.run` no longer crashes on a missing program). 6. `variables.cfgSvc` and `variables.cfg` are `variables.config` (8 classes). 7. `ControlCenter.handle` mutating the app and running processes is now `IntentRunner.handle` (CR3 phase 5). | `Managed.bx`, `ConfigService.bx`, `util/Proc.bx`, `util/Fmt.bx` |
 
 ### The util package (CR3 phase 1)
 
-Shared helpers live in `src/bxrig/util/` and are reached as `bxrig.util.NAME`: `Cli`, `Out`, `Exit`, `Proc`, `Env`, `Text`, `Fmt`, `DesktopEntry`. A command class (`bxrig.Pkg`, `bxrig.Time`, ...) never holds a helper's job; a helper never holds a command's job. Every new shared helper (`Pacman`, `Aur`, `Systemd`, `Http`, `Names`, `JsonStore`, `Mutation`, ...) goes into this folder. The move changed no behaviour: only the class path (`new bxrig.util.Proc()`); nested packages build and load under MatchBox (checked before the move).
+Shared helpers live in `src/bxos/util/` and are reached as `bxos.util.NAME`: `Cli`, `Out`, `Exit`, `Proc`, `Env`, `Text`, `Fmt`, `DesktopEntry`. A command class (`bxos.Pkg`, `bxos.Time`, ...) never holds a helper's job; a helper never holds a command's job. Every new shared helper (`Pacman`, `Aur`, `Systemd`, `Http`, `Names`, `JsonStore`, `Mutation`, ...) goes into this folder. The move changed no behaviour: only the class path (`new bxos.util.Proc()`); nested packages build and load under MatchBox (checked before the move).
 
-Phase 2 (external tools) also adds a ratchet in `tests/dry-test.sh`: no argv list that starts `pacman`, `yay`, `curl` or `systemctl` outside `src/bxrig/util`.
+Phase 2 (external tools) also adds a ratchet in `tests/dry-test.sh`: no argv list that starts `pacman`, `yay`, `curl` or `systemctl` outside `src/bxos/util`.
 
 ### Behaviour changes made on purpose
 
 - An unknown command exits 2 (it exited 0).
 - `Installer.hasCommand` and every `has` mean `command -v`; a tool that has no `--version` is now found, and the tool is never run to find out.
 - `XDG_CONFIG_HOME` is honoured everywhere (the config service, journal-free files, menus, nvim, strata, the generated Lua); `XDG_STATE_HOME` too. With neither set nothing moves.
-- The Apps page (`bxrig tui apps`) reads `/usr/local/share/applications` as well as the other folders; `.desktop` type and keys are compared exact-case.
+- The Apps page (`bxos tui apps`) reads `/usr/local/share/applications` as well as the other folders; `.desktop` type and keys are compared exact-case.
 - `tests/capture-notify-test.sh` expected 38 lines in the key sheet; the sheet has 55 (17 unbound page rows are listed on purpose), so the expectation was fixed. It was already failing before this work.
 
 ### Test results
@@ -68,18 +68,18 @@ Earlier full run: Full run of `tests/run-all.sh` on the final build: 97 of 99 pa
 
 ### Startup of the native binary (CR3 phase 6)
 
-Measured on the binary in `dist/bxrig` (built from the tree before phase 4), in a sandbox that is about 1.15 times slower than the 2.3 to 2.5 s machine: `--help` 2.4 to 2.8 s (user 1.2, sys 1.4), `version` 3.0 to 3.5 s, a hello-world native binary 0.02 s. The binary is 214,541,772 bytes (the runtime stub is 8.8 MB, so about 206 MB are the program), it reads that at start (0.22 s), then spends about 3.8 s in user and kernel time with no system call except `brk` (13,492 of them), peaks at 2.0 GB resident with 568,000 page faults, and frees it for 0.5 s at exit.
+Measured on the binary in `dist/bxos` (built from the tree before phase 4), in a sandbox that is about 1.15 times slower than the 2.3 to 2.5 s machine: `--help` 2.4 to 2.8 s (user 1.2, sys 1.4), `version` 3.0 to 3.5 s, a hello-world native binary 0.02 s. The binary is 214,541,772 bytes (the runtime stub is 8.8 MB, so about 206 MB are the program), it reads that at start (0.22 s), then spends about 3.8 s in user and kernel time with no system call except `brk` (13,492 of them), peaks at 2.0 GB resident with 568,000 page faults, and frees it for 0.5 s at exit.
 
-What it is not: the number of classes (40 extra empty classes add 6 KB to the binary and no start time), the `util` package (a class costs what its source costs), the `cli.json` parse (`version` and `--help` never read it: `CommandSpec` is only built when there are flags) and the registry check (not run for these commands). What it is: the size of the compiled program that MatchBox embeds and loads whole at start (`--help` pays 2.4 s for it before it does anything; `version` is 0.4 to 0.7 s more, probably the classes it creates). The size grows much faster than the source: 2.6 MB of source become 206 MB, and the compiler itself needs more than 14 GB for it (a build of `Main.bx` or of one class that reaches everything is killed at the 14.3 GB limit of this sandbox, with the debug build and with the published release 0.14.0; the stale binary above was built elsewhere). Reachability is the multiplier: a class that only needs the page list pulled in every page and provider, because `ControlCenterPages.make` built them (`new bxrig.X()` anywhere makes the compiler embed X and everything X creates). The compiled size of one class and what it reaches, before and after `make` moved to `PageFactory` (F26 commit): `KeysService` 15.1 to 9.0 MB, `Managed` 16.0 to 11.7, `ConfigCmd` 16.1 to 11.9, `Launchers` 18.7 to 13.5, `Layout` 49.7 to 45.8, `ControlCenter` 41.6 to 35.2 (each includes the 8.8 MB stub). `Shortcuts`, `Launchers` and `MenuTree` reach the page list now without reaching the pages.
+What it is not: the number of classes (40 extra empty classes add 6 KB to the binary and no start time), the `util` package (a class costs what its source costs), the `cli.json` parse (`version` and `--help` never read it: `CommandSpec` is only built when there are flags) and the registry check (not run for these commands). What it is: the size of the compiled program that MatchBox embeds and loads whole at start (`--help` pays 2.4 s for it before it does anything; `version` is 0.4 to 0.7 s more, probably the classes it creates). The size grows much faster than the source: 2.6 MB of source become 206 MB, and the compiler itself needs more than 14 GB for it (a build of `Main.bx` or of one class that reaches everything is killed at the 14.3 GB limit of this sandbox, with the debug build and with the published release 0.14.0; the stale binary above was built elsewhere). Reachability is the multiplier: a class that only needs the page list pulled in every page and provider, because `ControlCenterPages.make` built them (`new bxos.X()` anywhere makes the compiler embed X and everything X creates). The compiled size of one class and what it reaches, before and after `make` moved to `PageFactory` (F26 commit): `KeysService` 15.1 to 9.0 MB, `Managed` 16.0 to 11.7, `ConfigCmd` 16.1 to 11.9, `Launchers` 18.7 to 13.5, `Layout` 49.7 to 45.8, `ControlCenter` 41.6 to 35.2 (each includes the 8.8 MB stub). `Shortcuts`, `Launchers` and `MenuTree` reach the page list now without reaching the pages.
 
-Not measurable here: the whole-app start time after the change (no native build fits the sandbox memory), so there is no after number for `bxrig version` or `--help`; the first thing to do on a machine that can build is `scripts/dev-build.sh` and the three runs above. Where to look next (not cheap, not done): `Main.bx` creates every command class in one `switch` (each `case` makes the compiler embed that command and what it reaches), but a script that only creates every class, without `Main`, already needs more than 14 GB to compile, so the cost is in the classes and what they create, not only in the `switch`. A measurement per class on a machine with the memory (compiled size of `new bxrig.X()` alone, as done above for six classes) would show which classes carry it.
+Not measurable here: the whole-app start time after the change (no native build fits the sandbox memory), so there is no after number for `bxos version` or `--help`; the first thing to do on a machine that can build is `scripts/dev-build.sh` and the three runs above. Where to look next (not cheap, not done): `Main.bx` creates every command class in one `switch` (each `case` makes the compiler embed that command and what it reaches), but a script that only creates every class, without `Main`, already needs more than 14 GB to compile, so the cost is in the classes and what they create, not only in the `switch`. A measurement per class on a machine with the memory (compiled size of `new bxos.X()` alone, as done above for six classes) would show which classes carry it.
 
 ### Verified (the three "verify" items of this review)
 
 - The `default:` branch of `Main.bx` exited 0: **true**, fixed.
 - Struct keys are case-insensitive on MatchBox: **true** (`s.A` and `s.a` are one key; `Foo` and `foo` are one key).
-- A `.bxs` test resolves a helper class from its own folder (`new lib.Check()` next to the script works from any working directory): **true**. Classes under `src/` are reached as `bxrig.X` when the test runs from `src/` (the CI does).
-- New quirks found: a class that `new`s its own class (`Out.sub` calling `new bxrig.Out`) overflows the stack when another class loads it; and a variable named like a function of the same class (`info = getFileInfo( path )` next to `function info()`) hides the function.
+- A `.bxs` test resolves a helper class from its own folder (`new lib.Check()` next to the script works from any working directory): **true**. Classes under `src/` are reached as `bxos.X` when the test runs from `src/` (the CI does).
+- New quirks found: a class that `new`s its own class (`Out.sub` calling `new bxos.Out`) overflows the stack when another class loads it; and a variable named like a function of the same class (`info = getFileInfo( path )` next to `function info()`) hides the function.
 - The dead Hyprland binds under xremap were not run on a real machine (still unverified).
 
 
@@ -104,7 +104,7 @@ BoxLang on MatchBox has quirks recorded in this repo (`COMMAND-CONTRACT.md` 13.x
 | No postfix operators on indexes (`a[ i ]++`) | Counters are written `a[ i ] = a[ i ] + 1`. Relevant to `Options` (flag counting) and `Keys`. |
 | Big struct literals are built stepwise | `CommandSpec` and `ProviderSpec` are assembled with `s = {}; s.yes = ...`, not one 60-key literal. The generator writes it that way (it already does for `HelpData`). |
 | `extends` is used 0 times in `src/`; mixins do not exist | **No base class design.** Shared behaviour comes from small collaborator classes held in `variables.*` plus one-line delegates, the pattern `KeysService.say` and `BackupMove.fail` already use. |
-| No static members | Utilities are tiny classes instantiated where used (`new bxrig.Text()`), as `new bxrig.Shortcuts()` and `new bxrig.Brand()` are today. |
+| No static members | Utilities are tiny classes instantiated where used (`new bxos.Text()`), as `new bxos.Shortcuts()` and `new bxos.Brand()` are today. |
 | `var` declared in one `case` is not visible in another (#159) | A registry refactor of Main must give each route its own function or scope, not rely on the un-`var`ed globals Main uses today (`pk`, `cat`, `st` leak between cases). |
 | A missing key of a parsed JSON struct inside `try` in a nested function panicked the native runner | `JsonStore.read` checks `structKeyExists` before every access and never reads a missing key inside its `try`. |
 | `arguments.x` prefix is used everywhere | New classes keep the convention, so a sed-based migration stays mechanical. |
@@ -164,7 +164,7 @@ Risk: low, output is covered by about 300 `--json | jq` assertions (`grep -c "\-
 
 #### F02 (High, effort M): process execution, `tryExec`, `has`, `isRoot`, run-myself, 33 + 28 files
 
-What: "run an argv, never throw, give `{ exitCode, output }`" is written 33 times; "is this command installed" 28 times; "run `bxrig` itself" 5 ways. The class that really owns process execution is called `Installer`, so 57 files `new bxrig.Installer( runner )` just to call `.exec`.
+What: "run an argv, never throw, give `{ exitCode, output }`" is written 33 times; "is this command installed" 28 times; "run `bxos` itself" 5 ways. The class that really owns process execution is called `Installer`, so 57 files `new bxos.Installer( runner )` just to call `.exec`.
 
 Where:
 - `tryExec`: 33 files, 5 different default timeouts (20, 30, 60, 120, 600), 2 shapes (`Pkg.bx:30` adds `timeout: false`, the others do not, so `r.timeout` is undefined in 32 classes). 42 `exitCode: 127` fallbacks in 39 files.
@@ -172,7 +172,7 @@ Where:
 - **BUG (semantics)**: `Installer.hasCommand` runs `name --version` (30 call sites in 12 files: `Pkg`, `Packages`, `Setup` x4, `Assets`, `Time`, `Tiling`, `KeysService`, `Session`). `has` uses `command -v`. A tool with no `--version` is "missing" in one and present in the other, and the first one **executes the tool**. Test stubs are shaped by it (`time-test.sh` sudo stub answers `--version`).
 - **BUG (contract 2.9)**: `TuiSys.bx:23` builds a shell string: `run( "sh", [ "-c", "command -v " & arguments.cmd ], 5 )`. Command name is concatenated unquoted; the 25 other copies pass it as `$1`.
 - Run-myself: `ControlCenter.bx:58 runCli`, `TimeMachine.bx:18 runCli` (identical), `TuiSys.bx:6 bx`, `DashboardData.bx:79,90` direct `systemExecute( self(), ... )`, `ControlCenter.bx:70 runArgv`. Five paths, three different timeouts (1800, 120, 40).
-- `self()`: 9 identical copies (`getSystemSetting( "BXRIG_SELF", "bxrig" )`).
+- `self()`: 9 identical copies (`getSystemSetting( "BXOS_SELF", "bxos" )`).
 
 Single home: `util/Proc.bx`. `Installer` keeps only `steps()` / `run()` and receives a `Proc`.
 
@@ -183,8 +183,8 @@ class Proc {
     function has( name )                               // `command -v` through argv, never a shell string
     function works( name )                             // `name --version` exit 0, only where that is the actual question
     function isRoot()
-    function self( args, timeout = 1800 )              // runs bxrig itself (BXRIG_SELF)
-    function selfData( args )                          // `bxrig ARGS --json` -> data struct or {}  (TuiSys.bx today)
+    function self( args, timeout = 1800 )              // runs bxos itself (BXOS_SELF)
+    function selfData( args )                          // `bxos ARGS --json` -> data struct or {}  (TuiSys.bx today)
 }
 ```
 
@@ -202,24 +202,24 @@ What: the "where do my files live" question is answered 40 times in 6 flavours, 
 
 Where:
 - `home()` 17 files (14 identical), `env( name, fallback )` 11 files, `dataHome()` 8 files, `cfg()`/`cfgHome()` 8, `appsDir()` 2, `cacheDir()` 2.
-- **BUG, `dataHome()` means two things**: `Db.bx:21`, `Vm.bx:21`, `Dotfiles.bx:24`, `BackupConfig.bx:26`, `Secrets.bx:44` return `$BXRIG_DATA_HOME or ~/.local/share/bxrig`; `Launchers.bx:24` returns `$XDG_DATA_HOME or ~/.local/share` (no `bxrig`). Same name, different directory, so a reader or a sed can swap them silently.
-- **BUG, split brain on config home**: `ConfigService.bx:16` = `$BXRIG_CONFIG_HOME or ~/.config` (ignores `XDG_CONFIG_HOME`). `Launchers.bx:31`, `Editor.bx:37`, `Strata.bx:20`, `IconTheme.bx:21` honour `XDG_CONFIG_HOME` and ignore `BXRIG_CONFIG_HOME`. A user with `XDG_CONFIG_HOME=~/cfg` gets `bxrig.lua` in `~/.config/hypr` and the Neovim starter in `~/cfg/nvim`. Tests never set `XDG_CONFIG_HOME`, so no test sees it.
-- Cache: `AppsData.bx:42` and `ImageCache.bx:31` each spell the `BXRIG_CACHE_HOME`, `XDG_CACHE_HOME`, `~/.cache/bxrig` chain.
-- Path literals: `/bxrig/*.json` appears in 17 classes; 97 hits for `.config` or `/bxrig/` strings.
-- State home exists only in `ConfigService.stateDir` (`BXRIG_STATE_HOME`, `XDG_STATE_HOME` ignored).
+- **BUG, `dataHome()` means two things**: `Db.bx:21`, `Vm.bx:21`, `Dotfiles.bx:24`, `BackupConfig.bx:26`, `Secrets.bx:44` return `$BXOS_DATA_HOME or ~/.local/share/bxos`; `Launchers.bx:24` returns `$XDG_DATA_HOME or ~/.local/share` (no `bxos`). Same name, different directory, so a reader or a sed can swap them silently.
+- **BUG, split brain on config home**: `ConfigService.bx:16` = `$BXOS_CONFIG_HOME or ~/.config` (ignores `XDG_CONFIG_HOME`). `Launchers.bx:31`, `Editor.bx:37`, `Strata.bx:20`, `IconTheme.bx:21` honour `XDG_CONFIG_HOME` and ignore `BXOS_CONFIG_HOME`. A user with `XDG_CONFIG_HOME=~/cfg` gets `bxos.lua` in `~/.config/hypr` and the Neovim starter in `~/cfg/nvim`. Tests never set `XDG_CONFIG_HOME`, so no test sees it.
+- Cache: `AppsData.bx:42` and `ImageCache.bx:31` each spell the `BXOS_CACHE_HOME`, `XDG_CACHE_HOME`, `~/.cache/bxos` chain.
+- Path literals: `/bxos/*.json` appears in 17 classes; 97 hits for `.config` or `/bxos/` strings.
+- State home exists only in `ConfigService.stateDir` (`BXOS_STATE_HOME`, `XDG_STATE_HOME` ignored).
 
-Single home: `util/Env.bx`, one precedence rule for everything: `BXRIG_*_HOME` override, then `XDG_*_HOME`, then `$HOME` default.
+Single home: `util/Env.bx`, one precedence rule for everything: `BXOS_*_HOME` override, then `XDG_*_HOME`, then `$HOME` default.
 
 ```
 class Env {
     function init( home = "" )                         // test override, replaces the `variables.opts.home` hack in IconTheme
     function get( name, fallback = "" )                // getSystemSetting with empty -> fallback (the 11 `env` copies)
     function home()
-    function config( sub = "" )                        // ~/.config[/bxrig/sub]  : BXRIG_CONFIG_HOME > XDG_CONFIG_HOME > ~/.config
-    function data( sub = "" )                          // ~/.local/share/bxrig[/sub]
+    function config( sub = "" )                        // ~/.config[/bxos/sub]  : BXOS_CONFIG_HOME > XDG_CONFIG_HOME > ~/.config
+    function data( sub = "" )                          // ~/.local/share/bxos[/sub]
     function xdgData( sub = "" )                       // ~/.local/share[/sub]   (desktop entries, icons; Launchers, Web, Installer)
     function cache( sub = "" )  function state( sub = "" )
-    function self()                                    // BXRIG_SELF
+    function self()                                    // BXOS_SELF
 }
 ```
 
@@ -267,7 +267,7 @@ Where:
 - **BUG (contract 2.6)**: "Every config file touched goes through the config service (backup, atomic replace, journal). No direct writes." The 8 writers above bypass it (no backup, no journal, no atomic move, no `config history`). `Ai.bx:57`, `Secrets.bx:98`, `KeysEditor.bx:86` do it right.
 - 34 `fileWrite(` in 20 files in total; 47 `directoryCreate(` in 24 files.
 
-Single home: `JsonStore.bx`, the only class that reads and writes a BxRig settings JSON.
+Single home: `JsonStore.bx`, the only class that reads and writes a BxOS settings JSON.
 
 ```
 class JsonStore {
@@ -278,11 +278,11 @@ class JsonStore {
 }
 ```
 
-Replaces: 37 read sites, 8 direct writers, the `settingsFile()`/`stateFile()` helpers (7 files, each concatenating `cfg() & "/bxrig/NAME.json"`).
+Replaces: 37 read sites, 8 direct writers, the `settingsFile()`/`stateFile()` helpers (7 files, each concatenating `cfg() & "/bxos/NAME.json"`).
 
 Quirk limits: no key read inside `try` for a missing key; `read()` validates with `isStruct`. Keys are lower-case by convention, so struct case-insensitivity is harmless here.
 
-Risk: medium, because writes now create journal entries and backups (new files under the state dir). Tests that count files in `$tmp/cfg/bxrig/` may need an update. Guards: `appearance-test.sh`, `display-test.sh`, `theme-test.sh`, `nas-test.sh`, `backup-data-test.sh`, `skills-test.sh`, `update-test.sh`.
+Risk: medium, because writes now create journal entries and backups (new files under the state dir). Tests that count files in `$tmp/cfg/bxos/` may need an update. Guards: `appearance-test.sh`, `display-test.sh`, `theme-test.sh`, `nas-test.sh`, `backup-data-test.sh`, `skills-test.sh`, `update-test.sh`.
 
 #### F06 (Medium, effort M): config entries built by hand; root-owned files bypass the service
 
@@ -389,7 +389,7 @@ Where:
 - "enable now": `daemon-reload` then `enable --now UNIT`: `Cloud.bx:86-87`, `MacExtras.bx:160-161,252-253`, `Update.bx:180-181`, `BackupData.bx:385`, `SetupPlan.bx:304`, `Nas.bx:312-313`, `Time.bx:151`: 8 times.
 - "is active" two idioms: output equals `"active"` (`Cloud.bx:123`, `Containers.bx:45`, `MacExtras.bx:138,146,240`, `MacKeys.bx:23`, `AiModels.bx:67`) versus `--quiet` exit code (`BackupSnapshots.bx:54`, `Power.bx:70`, `Time.bx:79`, `Security.bx:169`). Local wrapper names: `active`, `autoActive`, `serviceActive`.
 - `--user` and system variants mixed; `sudo systemctl` 9 times in `Nas`, `Security`, `Power`, `BackupSnapshots`.
-- Unit names are string literals scattered (`bxrig-update-check.timer`, `bxrig-wlsunset.service`, `bxrig-airplay.service`, `bxrig-snooze.timer`, `bxrig-backup.timer`, `automatic-timezoned.service`, `xremap.service`): 28 occurrences, no list.
+- Unit names are string literals scattered (`bxos-update-check.timer`, `bxos-wlsunset.service`, `bxos-airplay.service`, `bxos-snooze.timer`, `bxos-backup.timer`, `automatic-timezoned.service`, `xremap.service`): 28 occurrences, no list.
 
 Single home: `Systemd.bx`.
 
@@ -428,13 +428,13 @@ class Http {
 }
 ```
 
-One place sets `-fsSL`, `--max-time`, `--connect-timeout`, a `User-Agent: bxrig/VERSION`, and derives the process timeout as `timeout + 10`.
+One place sets `-fsSL`, `--max-time`, `--connect-timeout`, a `User-Agent: bxos/VERSION`, and derives the process timeout as `timeout + 10`.
 
 Risk: low. Tests fake `curl` on `PATH` (3 test files) and match argument text; keep `-fsSL --max-time N` as the argv spelling.
 
 #### F12 (Medium, effort S): desktop detection and container-engine choice
 
-- Desktop: `Resolver.detectShell( text )` exists, yet 12 files read `XDG_CURRENT_DESKTOP` themselves (`AiShell.bx:30`, `Display.bx:32`, `Layout.bx:27`, `MacExtras.bx:36`, `Screenshot.bx:30`, `Secrets.bx:487`, `Runner.bx:41,98`, `Packages.bx:49`, ...) with `findNoCase( "KDE", ... )`, `lCase( ... ) == "hyprland"` and similar. Only `MacExtras` and `Screenshot` honour the `BXRIG_DESKTOP` override, so tests cannot steer the other 10. Home: `Env.desktop()` returning `"hyprland" | "plasma" | ""`, implemented on `Resolver.detectShell`.
+- Desktop: `Resolver.detectShell( text )` exists, yet 12 files read `XDG_CURRENT_DESKTOP` themselves (`AiShell.bx:30`, `Display.bx:32`, `Layout.bx:27`, `MacExtras.bx:36`, `Screenshot.bx:30`, `Secrets.bx:487`, `Runner.bx:41,98`, `Packages.bx:49`, ...) with `findNoCase( "KDE", ... )`, `lCase( ... ) == "hyprland"` and similar. Only `MacExtras` and `Screenshot` honour the `BXOS_DESKTOP` override, so tests cannot steer the other 10. Home: `Env.desktop()` returning `"hyprland" | "plasma" | ""`, implemented on `Resolver.detectShell`.
 - Container engine: `Db.bx:26`, `Vm.bx:34` (reads `db.json` again), `SystemState.bx:85` each decide podman or docker from the same file and defaults. Home: `Db.engine()`; `Vm` and `SystemState` ask `Db`.
 
 Risk: low.
@@ -447,16 +447,16 @@ What: a command's facts are spelled in 7 places that nothing forces to agree.
 
 | Where the name or flag list lives | What it holds | Checked against the others? |
 |---|---|---|
-| `Main.bx` `case "x":` (93 cases) | routing, arity (`p.len() == N`, 149 times), usage text (56 `"Usage: bxrig ..."` strings) | gen-docs checks names |
+| `Main.bx` `case "x":` (93 cases) | routing, arity (`p.len() == N`, 149 times), usage text (56 `"Usage: bxos ..."` strings) | gen-docs checks names |
 | `Main.bx:18` flag whitelist | 130 entries, 122 distinct, 8 duplicated (`overwrite`, `default`, `out`, `type`, `region`, `from`, `tag`, `mode`) | no |
 | `Main.bx` catalog case (~line 118) | a second, local whitelist | no |
 | `docs/reference/cli.json` | summary, `usage[]`, `examples[]`, group | `gen-docs.sh` checks names, first word of usage and example commands only; usage text is **not** compared with Main's `"Usage:"` string |
-| `src/bxrig/HelpData.bx` | generated copy of cli.json | `gen-docs.sh --check` |
-| `MenuTree.bx`, `Launchers.bx`, `Shortcuts.bx` (`execBxrig( "record toggle" )`) | argv strings that must name real commands | `menu-test.sh` partly |
+| `src/bxos/HelpData.bx` | generated copy of cli.json | `gen-docs.sh --check` |
+| `MenuTree.bx`, `Launchers.bx`, `Shortcuts.bx` (`execBxos( "record toggle" )`) | argv strings that must name real commands | `menu-test.sh` partly |
 | `tests/help-test.sh`, `cli-contract-test.sh`, `native-smoke.sh` | expected lists | self |
 
 Problems that follow:
-- **BUG (looseness)**: the whitelist is global. `bxrig version --ram=4` passes the flag check, because `ram` is valid for `vm`. Every command accepts every flag of every other command. Only `catalog` re-checks. The contract says "unknown flags are usage errors".
+- **BUG (looseness)**: the whitelist is global. `bxos version --ram=4` passes the flag check, because `ram` is valid for `vm`. Every command accepts every flag of every other command. Only `catalog` re-checks. The contract says "unknown flags are usage errors".
 - **BUG (contract 1)**: the `default:` branch (`Main.bx:1013`) prints "Unsupported command" and falls out of `main` with no `CLIExit( 2 )`; it exits 0 (verify), while `help nonsense` exits 2.
 - `structKeyExists( args.options, "yes" )` 66 times, `"dry-run"` 53, 129 option reads in total, 26 `args.options.x ?: ""`.
 - Usage text duplicated: when a flag is added, Main's string, cli.json and the whitelist must all be edited by hand (3 edits, no test ties the first to the other two).
@@ -481,7 +481,7 @@ Staging (each stage shippable):
 1. Put `flags` into `cli.json`; `gen-docs.sh` emits `CommandSpec`; Main's global whitelist is replaced by `CommandSpec.flagsFor( cmd )`. New test: `tests/flags-test.sh` walks every command and asserts a foreign flag exits 2.
 2. Replace the 56 `"Usage:..."` literals by `CommandSpec.usage( cmd )`, remove them from Main; `gen-docs.sh` already guarantees usage text exists.
 3. Replace `structKeyExists( args.options, "yes" )` (129 sites) by `opts.yes()` etc.
-4. Optional: each command class gets `run( words, opts, asJson )`; Main case becomes one line (`CLIExit( new bxrig.Time( cli ).run( p, opts, asJson ) )`). Arity moves from `p.len() == 3` conditions into the class, or into `subs`. Full dispatch by name would need `invoke()`; the plain `switch` stays until that is verified.
+4. Optional: each command class gets `run( words, opts, asJson )`; Main case becomes one line (`CLIExit( new bxos.Time( cli ).run( p, opts, asJson ) )`). Arity moves from `p.len() == 3` conditions into the class, or into `subs`. Full dispatch by name would need `invoke()`; the plain `switch` stays until that is verified.
 
 Quirk limits: the generated class is a stepwise literal (quirk), `switch` cases keep their own scope (#159), no closures call methods.
 
@@ -489,7 +489,7 @@ Risk: stage 1 is the only one that can break users (a script that passes a stray
 
 #### F14 (Medium, effort M): Main.bx holds domain logic
 
-- `config` case (`Main.bx:174-230`): builds the list of managed files itself: an inline `bxrig.json` literal (line 184), `Shortcuts.entries` (185), `Starter.entries` (186). `Refresh.bx:39` has a second list of "what is owned by whom". `config diff` writes a temp file and shells out to `diff` (`Main.bx:213-215`). Home: `ManagedConfigs.all( config )` in `ConfigService`'s neighbourhood, and `ConfigService.diff( entry )`. Any new managed file (Theme, Appearance, Display, Editor, Terminal, Shell entries are `configWrite`d but NOT in `config list`) is invisible to `bxrig config list` until someone edits Main. 8 classes write entries that `config list` does not know.
+- `config` case (`Main.bx:174-230`): builds the list of managed files itself: an inline `bxos.json` literal (line 184), `Shortcuts.entries` (185), `Starter.entries` (186). `Refresh.bx:39` has a second list of "what is owned by whom". `config diff` writes a temp file and shells out to `diff` (`Main.bx:213-215`). Home: `ManagedConfigs.all( config )` in `ConfigService`'s neighbourhood, and `ConfigService.diff( entry )`. Any new managed file (Theme, Appearance, Display, Editor, Terminal, Shell entries are `configWrite`d but NOT in `config list`) is invisible to `bxos config list` until someone edits Main. 8 classes write entries that `config list` does not know.
 - `catalog` case (about 70 lines, `Main.bx:97-170`): list filtering, grouping and printing; belongs to `Catalog`.
 - `version` case prints the logo and tagline (`Main.bx:31-37`); `wizard` case (`Main.bx:908-934`) reads answers, writes `--out`.
 - `runner show` prints `rnCfg` itself.
@@ -498,7 +498,7 @@ Single home: each belongs to its domain class; `Main` only routes. Effort M beca
 
 #### F15 (Low, effort S): the version string, 6 places
 
-`Main.bx:5`, `:11`, `:35`, `box.json:4`, `tests/native-smoke.sh:5`, `tests/bootstrap-test.sh:43,84,533`, and `SystemState.bx:56` builds `new bxrig.Cli( "0" )` (a version that is a lie). `Update` cannot ask `Cli` for the running version because `Cli.version` has no getter.
+`Main.bx:5`, `:11`, `:35`, `box.json:4`, `tests/native-smoke.sh:5`, `tests/bootstrap-test.sh:43,84,533`, and `SystemState.bx:56` builds `new bxos.Cli( "0" )` (a version that is a lie). `Update` cannot ask `Cli` for the running version because `Cli.version` has no getter.
 
 Home: `Cli.version()`, set once from a generated `Version.bx` (`gen-version.sh` reads `box.json`, same `--check` pattern as the other 8 generators). Tests read `box.json` with `jq`.
 
@@ -506,12 +506,12 @@ Home: `Cli.version()`, set once from a generated `Version.bx` (`gen-version.sh` 
 
 - Page identity is spelled in `ControlCenterPages.list()` (`id`, `title`, `icon`, 17 rows), in each provider (`id()`, `title()`, `icon()` in 14 providers), in `ControlCenter.buildPages()` (order must match), in `Launchers.folders()` (page-id lists as strings, `Launchers.bx:41`). `control_center_test.bxs` checks they agree; the shape is still four sources of truth.
 - 13 of 14 providers define the identical constants `refreshSeconds() { return 0; }`, `live() { return false; }`, `detailLines() { return 2; }` (39 lines), and each carries a `variables.demo` branch (28 refs) with inline fixtures. `DashboardDemo` and `TimeMachineDemo` already show the better shape (fixtures in a `*Demo` class); the 14 providers do not follow it.
-- Every provider does `variables.sys = new bxrig.TuiSys()` (13 times).
+- Every provider does `variables.sys = new bxos.TuiSys()` (13 times).
 
 Home: `ControlCenterPages` becomes the one registry with a `make( id, demo )` factory (a `switch` on id, quirk-safe) and `ListPage` reads missing provider methods from a defaults struct:
 
 ```
-class ListPage { function init( provider ) { variables.spec = new bxrig.ProviderSpec( arguments.provider ); } }   // spec.live(), spec.detailLines(): provider value or default
+class ListPage { function init( provider ) { variables.spec = new bxos.ProviderSpec( arguments.provider ); } }   // spec.live(), spec.detailLines(): provider value or default
 class ControlCenterPages { function list()  function make( id, demo = false )  function folderOf( id ) }
 ```
 
@@ -526,8 +526,8 @@ What: three classes parse `[Desktop Entry]` differently, and five classes write 
 Where:
 - `Apps.bx:27-45 parse` compares with `==` (`key == "Name"`): **case-insensitive** (`name=` or `NAME=` would match; localized keys such as `Name[de]` are skipped only because the full key text differs). `AppsData.bx:55-78 parseDesktop` uses `compare( key, "Name" ) == 0`: case-sensitive and correct. `AppIcons.bx:53-60` is a third, reading only `Icon=`.
 - Same 20 lines of loop body (`inEntry`, `find( "=", line )`, `left`/`mid`) in all three.
-- **Behaviour divergence**: `AppsData` hides `X-BxRig-Launcher` entries (commit `d6a0678` fixed it there); `Apps.bx:46-50` does not, so `bxrig apps` / `apps list` can list BxRig's own launchers. `AppsData` keeps entries with an empty `Exec`; `Apps.bx` drops them. `AppsData` reads `Comment` and `Categories`; `Apps.bx` does not.
-- Two directory lists and two env overrides: `Apps.bx:21 dirs()` = `/usr/share/applications`, `~/.local/share/applications`, `/var/lib/flatpak/exports/share/applications`, override `BXRIG_APPS_DIRS`; `AppsData.bx:46 desktopDirs()` = `/usr/share/applications`, `/usr/local/share/applications`, `~/.local/share/applications` (no flatpak exports), override `BXRIG_DESKTOP_DIRS`. The same screen can show different app sets depending on which command asked.
+- **Behaviour divergence**: `AppsData` hides `X-BxOS-Launcher` entries (commit `d6a0678` fixed it there); `Apps.bx:46-50` does not, so `bxos apps` / `apps list` can list BxOS's own launchers. `AppsData` keeps entries with an empty `Exec`; `Apps.bx` drops them. `AppsData` reads `Comment` and `Categories`; `Apps.bx` does not.
+- Two directory lists and two env overrides: `Apps.bx:21 dirs()` = `/usr/share/applications`, `~/.local/share/applications`, `/var/lib/flatpak/exports/share/applications`, override `BXOS_APPS_DIRS`; `AppsData.bx:46 desktopDirs()` = `/usr/share/applications`, `/usr/local/share/applications`, `~/.local/share/applications` (no flatpak exports), override `BXOS_DESKTOP_DIRS`. The same screen can show different app sets depending on which command asked.
 - `cleanExec`: byte-identical in `Apps.bx:48` and `AppsData.bx:33`.
 - Writers: `Installer.bx:53 launcherFile`, `Launchers.bx:85,95`, `Web.bx:59`, `Vm.bx:412`, `PlasmaPanels.bx:143` all concatenate `"[Desktop Entry]" & chr( 10 ) & "Type=Application" ...`. Five spellings of the same file, with `Terminal=false`, `Categories=`, comments in different orders.
 
@@ -537,8 +537,8 @@ Single home: `util/DesktopEntry.bx`.
 class DesktopEntry {
     function parse( text )                          // -> { name, exec, icon, type, hidden, comment, categories, keys: [ { key, value } ] }; compare() on keys
     function read( file )                           // fileRead + parse; never throws
-    function dirs()                                 // one list, one env override BXRIG_DESKTOP_DIRS (BXRIG_APPS_DIRS kept as alias for tests)
-    function all()                                  // visible applications, later folder wins, X-BxRig-Launcher hidden unless asked
+    function dirs()                                 // one list, one env override BXOS_DESKTOP_DIRS (BXOS_APPS_DIRS kept as alias for tests)
+    function all()                                  // visible applications, later folder wins, X-BxOS-Launcher hidden unless asked
     function cleanExec( exec )
     function render( entry )                        // text for [ { key, value } ] in a fixed order; Terminal, Categories optional
 }
@@ -548,7 +548,7 @@ Replaces: `Apps.parse/cleanExec/dirs/all`, `AppsData.parseDesktop/cleanExec/desk
 
 Quirk limits: `compare()` for keys (the only reason `AppsData` is right and `Apps` is wrong); entries returned as arrays of pairs when exact key case matters, with named fields filled for the known keys.
 
-Risk: medium (the app list shown by `apps` changes: flatpak apps appear in the Control Center page, BxRig launchers disappear from `apps`). Guards: `apps-test.sh`, `apps-manager-test.sh`, `apps_manager_test.bxs`, `app_icons_test.bxs`, `launchers-test.sh`, `web-vpn-test.sh`, `vm-test.sh`, `plasma-panels-test.sh`; add `desktop_entry_test.bxs` with `name=` lower-case, `Name[de]`, `NoDisplay`, `X-BxRig-Launcher`.
+Risk: medium (the app list shown by `apps` changes: flatpak apps appear in the Control Center page, BxOS launchers disappear from `apps`). Guards: `apps-test.sh`, `apps-manager-test.sh`, `apps_manager_test.bxs`, `app_icons_test.bxs`, `launchers-test.sh`, `web-vpn-test.sh`, `vm-test.sh`, `plasma-panels-test.sh`; add `desktop_entry_test.bxs` with `name=` lower-case, `Name[de]`, `NoDisplay`, `X-BxOS-Launcher`.
 
 #### F18 (Medium, effort S): other small parsers
 
@@ -588,7 +588,7 @@ Risk: low for the table; the conflict rule may report existing real clashes (tha
 What: one 278-line class holds key-combo parsing (`parseKeys`, `normalize`, `hyprExpr`, `qtKeys`), the data table, three renderers (xremap YAML, Hyprland Lua, Plasma ini) and the managed-file entries.
 
 Where:
-- `Shortcuts.bx:210-235`: the same Lua block (`local cfgdir = os.getenv( "BXRIG_CONFIG_HOME" ) or ...; local ok, X = pcall( dofile, cfgdir .. "/bxrig/theme/NAME.lua" )`) is pasted 3 times for `hypr.lua`, `look.lua`, `monitors.lua`. The producers of those files are in three other classes (`Theme.bx:134`, `Appearance.bx:30 lookFile`, `Display.bx:24 monitorsFile`); the file names exist as string literals on both sides (6 places) and in `Refresh.bx:39,67-68`.
+- `Shortcuts.bx:210-235`: the same Lua block (`local cfgdir = os.getenv( "BXOS_CONFIG_HOME" ) or ...; local ok, X = pcall( dofile, cfgdir .. "/bxos/theme/NAME.lua" )`) is pasted 3 times for `hypr.lua`, `look.lua`, `monitors.lua`. The producers of those files are in three other classes (`Theme.bx:134`, `Appearance.bx:30 lookFile`, `Display.bx:24 monitorsFile`); the file names exist as string literals on both sides (6 places) and in `Refresh.bx:39,67-68`.
 - `xremap()` rebuilds the source key as `"Super-" & lcase( listLast( r.keys, "+" ) )`: it assumes every remap starts with `Super+`, ignoring the `parseKeys` it already has. The Plasma value is `qtKeys( r.keys ) & "," & r.plasmaTail` computed inside `table()` as a side effect on the row.
 - `table()` is rebuilt (and `ControlCenterPages().list()` re-instantiated) on every call; `setKeys` calls it 3 times and normalises every row each time.
 
@@ -655,7 +655,7 @@ Risk: low, covered by `tui_kit_test.bxs`, `wizard_view_test.bxs`, `time_machine_
 Counts over `tests/*.sh` (74 files, 5,876 lines):
 - `fail() { echo "FAIL: $*" >&2; exit 1; }` in **70**, byte-identical.
 - `code() { set +e; run "$@" >/dev/null 2>&1; local c=$?; set -e; echo "$c"; }` in 53 (four more spellings in 11 files).
-- `run() { env HOME=... BXRIG_CONFIG_HOME=... PATH="$tmp/bin:$PATH" LOG=... "$@"; }` in 61, with at least 8 different environment sets (the 5 most common appear 2 to 3 times each, the rest once).
+- `run() { env HOME=... BXOS_CONFIG_HOME=... PATH="$tmp/bin:$PATH" LOG=... "$@"; }` in 61, with at least 8 different environment sets (the 5 most common appear 2 to 3 times each, the rest once).
 - `tmp="$(mktemp -d)"; trap 'rm -rf "${tmp:?}"' EXIT` in 69; `binary="$(realpath "${1:?native executable required}")"` in 65.
 - 58 `cat > "$tmp/bin/NAME"` fake-binary heredocs: `pacman` 13 times in 23 files, `sudo` stub in 21, `id` stub in 22, `systemctl` in 10, `curl` x3, `git` x3, `hyprctl` x3, `restic` x3.
 - `grep -q ... "$LOG" || fail ...` 145 times; `jq -e` 351 times, 322 of them on the same envelope fields (`.ok`, `.exit`, `.schema == 1`, `.data...`).
@@ -667,7 +667,7 @@ Single home: `tests/lib/harness.sh`, sourced by every test.
 # tests/lib/harness.sh
 fail() { ...; }                       # one definition
 bx_init BINARY_ARG                    # binary, tmp, trap, home, cfg, data, state, LOG; exports the standard env list
-bx_run ARGS...                        # env HOME BXRIG_CONFIG_HOME ... PATH="$tmp/bin:$PATH" LOG ... "$@"
+bx_run ARGS...                        # env HOME BXOS_CONFIG_HOME ... PATH="$tmp/bin:$PATH" LOG ... "$@"
 bx_code ARGS...                       # exit code only
 bx_stub NAME 'BODY'                   # writes $tmp/bin/NAME logging "NAME $*" to $LOG, exit 0; bx_stub_sudo, bx_stub_id, bx_stub_pacman, bx_stub_systemctl
 bx_log_has 'text'  bx_log_lacks 'text'
@@ -702,13 +702,13 @@ Risk: low. Gain: a new test cannot be forgotten.
 
 404 literals: `say( ..., 4, ...)` 156, `0` 135, `6` 63, `2` 51; `CLIExit( 2 )` 78 in Main; `return N;` 162. The contract table (section 3) is the only definition; a typo (`5` for `6`, or the `Installer.exitCode` 5/6/7 logic) is invisible. F07 shows the symptom: the same condition (bad name) exits 2 in 3 classes and 4 in 5.
 
-Home: name by intent, not by number, in the `Out` of F01 (`out.usage`, `out.precondition`, `out.failed`, `out.partial`, `out.drift`), because BoxLang has no constants and a `new bxrig.Exit().USAGE()` call is noisier than the number it replaces. Keep a single `Exit` class with `describe( code )` for help and the contract test (the table in `COMMAND-CONTRACT.md` section 3 is generated from it).
+Home: name by intent, not by number, in the `Out` of F01 (`out.usage`, `out.precondition`, `out.failed`, `out.partial`, `out.drift`), because BoxLang has no constants and a `new bxos.Exit().USAGE()` call is noisier than the number it replaces. Keep a single `Exit` class with `describe( code )` for help and the contract test (the table in `COMMAND-CONTRACT.md` section 3 is generated from it).
 
 #### F26 (Low, effort S): strings that should be named once
 
-- `BXRIG_*` environment names: 63 distinct, 143 references; `BXRIG_SELF` 16 times, `BXRIG_TTY_IN` 11, `BXRIG_POWER_DIR` 6. A typo returns the fallback silently. Home: names are method names on `Env` (`Env.configHome()`), listed in `docs/reference/config-files.md` by a check that greps `util/Env.bx`.
+- `BXOS_*` environment names: 63 distinct, 143 references; `BXOS_SELF` 16 times, `BXOS_TTY_IN` 11, `BXOS_POWER_DIR` 6. A typo returns the fallback silently. Home: names are method names on `Env` (`Env.configHome()`), listed in `docs/reference/config-files.md` by a check that greps `util/Env.bx`.
 - Unit names (28 refs, F10), theme module file names (6, F20), page ids (F16), icon names (`ControlCenterPages` 17, provider `icon()` 14, `Launchers.folders` freedesktop names, `MenuTree.themeIcon` 4, `TuiKit.glyphs` 24), URLs (`https://github.com` 118 refs, `www.icloud.com` 16, `downloads.ortussolutions.com`, `skills.boxlang.io`, `try.boxlang.io` repeated in `Update`, `Skills`, `Boxlang`, `MenuTree`, `Boxlang.welcomeHtml`). Home: `Urls.bx` for first-party hosts; page and icon names through the registry of F16.
-- Path literals `/.local/share/applications`, `~/.config/bxrig/*.json`: through `Env` (F03).
+- Path literals `/.local/share/applications`, `~/.config/bxos/*.json`: through `Env` (F03).
 
 #### F27 (Low, effort S): encapsulation leaks, short list
 
@@ -752,7 +752,7 @@ This review ran no tests. Every phase below names its guards (section 10) and ad
 | `.desktop` parsers / writers | 3 / 5 | 1 / 1 |
 | `jsonDeserialize( fileRead(` | 37 | 1 |
 | direct `fileWrite` of settings JSON | 8 | 0 |
-| `"Usage: bxrig` literals in Main | 56 | 0 |
+| `"Usage: bxos` literals in Main | 56 | 0 |
 | flag whitelist entries (duplicates) | 130 (8) | per command |
 | `structKeyExists( args.options, "yes" )` | 66 | 0 |
 | `fail()` in shell tests | 70 | 1 |
@@ -772,13 +772,13 @@ This review ran no tests. Every phase below names its guards (section 10) and ad
 
 ```
 # tests/dry-test.sh   (each line: pattern, allowed maximum; maximum goes down to the target in section 6)
-count 'function say('            src/bxrig  0
-count 'function tryExec('        src/bxrig  0
-count 'function validName('      src/bxrig  1
-count '"Usage: bxrig'            src/Main.bx 0
+count 'function say('            src/bxos  0
+count 'function tryExec('        src/bxos  0
+count 'function validName('      src/bxos  1
+count '"Usage: bxos'            src/Main.bx 0
 count 'fail() {'                 tests      1
-count 'jsonDeserialize( fileRead(' src/bxrig 1
-count 'getSystemSetting( "HOME"' src/bxrig  1
+count 'jsonDeserialize( fileRead(' src/bxos 1
+count 'getSystemSetting( "HOME"' src/bxos  1
 ```
 
 ## 9. Ranked top 15 by payoff
@@ -790,7 +790,7 @@ Payoff weighs: defects it removes now, breadth (files touched), how much it unbl
 | 1 | F01 `Cli.say` / `Out` | 57 files, 788 call sites, unlocks F04, F25; low risk | M | low |
 | 2 | F02 `Proc` (exec, has, isRoot, run-myself) | 33+28 files; fixes a contract-2.9 shell string and the two meanings of `has` (BUG) | M | med |
 | 3 | F03 `Env` paths | BUG: `dataHome` ambiguity and `XDG_CONFIG_HOME` split; tiny first step | S | low |
-| 4 | F17 `DesktopEntry` | BUG: `==` parser, two dir lists, BxRig launchers leak into `apps` | M | med |
+| 4 | F17 `DesktopEntry` | BUG: `==` parser, two dir lists, BxOS launchers leak into `apps` | M | med |
 | 5 | F13 `CommandSpec` + `Options` | BUG: any flag accepted anywhere; removes the 3-way edit per flag | L | med |
 | 6 | F19 shortcut table completeness and remap-shadow scan | BUG-class: likely dead binds, invisible to every tool | M | low |
 | 7 | F23 shell test harness | 70 copies; makes every other phase cheaper to test | M | low |
@@ -824,8 +824,8 @@ Each phase is one pull request (or a short series), shippable alone, leaves `dev
 - Guards: the test of each batch's classes (each batch lists them); `dry-test.sh` counts must fall.
 
 **Phase 3: the two path bugs (S, 1 day)**
-- Launchers, Editor, Strata, IconTheme use `Env.config()` and `Env.xdgData()`; `ConfigService.cfgHome` honours `XDG_CONFIG_HOME` after `BXRIG_CONFIG_HOME`. Document in `config-files.md`.
-- Guards: `config-test.sh`, `launchers-test.sh`, `editor-test.sh`, `strata-test.sh`, `icon_theme_test.bxs`, `refresh-test.sh`. New: `paths-test.sh` (run with `XDG_CONFIG_HOME` and `BXRIG_CONFIG_HOME` set, assert every managed file lands under the same root).
+- Launchers, Editor, Strata, IconTheme use `Env.config()` and `Env.xdgData()`; `ConfigService.cfgHome` honours `XDG_CONFIG_HOME` after `BXOS_CONFIG_HOME`. Document in `config-files.md`.
+- Guards: `config-test.sh`, `launchers-test.sh`, `editor-test.sh`, `strata-test.sh`, `icon_theme_test.bxs`, `refresh-test.sh`. New: `paths-test.sh` (run with `XDG_CONFIG_HOME` and `BXOS_CONFIG_HOME` set, assert every managed file lands under the same root).
 
 **Phase 4: `has` meaning and run-myself (S, 1 day)**
 - Decide `has` = `command -v`; switch the 30 `hasCommand` sites; keep `works()` for version checks; fix `TuiSys.has`; merge the 5 run-myself paths into `Proc.self`.
@@ -870,11 +870,11 @@ Order rationale: phases 0 to 4 are small, low-risk and make every later phase ch
 
 1. **One home per concept.** Before writing a helper, `grep -rn "function NAME" src/`. If it exists anywhere, use or move it; never paste it.
 2. **A command class never defines `say`, `fail`, `tryExec`, `has`, `env`, `home`, `self`, `merge` or `validName`.** Use `Cli`/`Out`, `Proc`, `Env`, `Text`, `Names`. `tests/dry-test.sh` enforces it.
-3. **Never read `HOME`, `XDG_*` or `BXRIG_*_HOME` directly.** Ask `Env`. New environment overrides for tests are added to `Env` and listed in `docs/reference/config-files.md`.
+3. **Never read `HOME`, `XDG_*` or `BXOS_*_HOME` directly.** Ask `Env`. New environment overrides for tests are added to `Env` and listed in `docs/reference/config-files.md`.
 4. **Run programs only through `Proc`**, with an argv array, never `sh -c` plus concatenation. A command is "present" if `Proc.has` says so; `Proc.works` is for version checks only.
 5. **External tools have one wrapper each**: `Pacman` for pacman, yay and flatpak, `Systemd` for systemctl and units, `Http` for curl. No new literal `"pacman", "-S"` or `"curl"` outside them.
 6. **Every mutating verb is a `Mutation`.** No `--yes` prints the plan and exits 2; `--dry-run` prints it and exits 0; the first failed step exits 6. Do not write the sentences again.
-7. **Every file BxRig writes goes through `ConfigService`** (user files) or `SystemFile` (root files): backup, atomic replace, journal. Settings JSON goes through `JsonStore`. No bare `fileWrite` outside those classes.
+7. **Every file BxOS writes goes through `ConfigService`** (user files) or `SystemFile` (root files): backup, atomic replace, journal. Settings JSON goes through `JsonStore`. No bare `fileWrite` outside those classes.
 8. **A new command is one edit in `docs/reference/cli.json`** (name, flags, usage, examples) plus its class. Main routes, validates flags and prints usage from the generated spec; do not add a flag to a whitelist or a `"Usage:"` string in Main.
 9. **Name exit codes by intent** (`out.usage`, `out.precondition`, `out.failed`), never a bare number, and do not invent new codes; the table in the contract is the only list.
 10. **Shortcuts, pages, units, theme module files, icon names and URLs are declared once** (`Shortcuts.table`, `ControlCenterPages`, `UnitNames`, `ThemeFiles`, `Urls`) and generated into every other place. A hand-written bind, page list or unit name outside them needs a reason in the PR.
@@ -890,11 +890,11 @@ Order rationale: phases 0 to 4 are small, low-risk and make every later phase ch
 Run from `/home/user/bxcachy`:
 
 ```
-grep -h "function say" src/bxrig/*.bx | sed 's/^ *//' | sort | uniq -c | sort -rn      # say variants
-grep -c "function has(" src/bxrig/*.bx | awk -F: '$2>0'                                  # has copies
-grep -n "function dataHome\|function cfgHome\|function home()" src/bxrig/*.bx           # path helpers
-grep -c "jsonDeserialize( fileRead(" src/bxrig/*.bx                                      # settings reads
-grep -n '"pacman", "-S", "--needed", "--noconfirm"' src/bxrig/*.bx                      # install literal
+grep -h "function say" src/bxos/*.bx | sed 's/^ *//' | sort | uniq -c | sort -rn      # say variants
+grep -c "function has(" src/bxos/*.bx | awk -F: '$2>0'                                  # has copies
+grep -n "function dataHome\|function cfgHome\|function home()" src/bxos/*.bx           # path helpers
+grep -c "jsonDeserialize( fileRead(" src/bxos/*.bx                                      # settings reads
+grep -n '"pacman", "-S", "--needed", "--noconfirm"' src/bxos/*.bx                      # install literal
 grep -c "^fail()" tests/*.sh | awk -F: '$2>0' | wc -l                                    # test harness copies
 python3 -c "import re;s=open('src/Main.bx').read();..."                                  # flag whitelist: 130 entries, 122 distinct
 ```

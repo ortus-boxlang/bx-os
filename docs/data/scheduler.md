@@ -6,14 +6,14 @@ summary: One scheduler on the BoxLang JVM for the update check, backups, BoxLang
 
 # Scheduler
 
-Use this page to see what runs on a timer and to add your own tasks. BxRig runs its timed work on one scheduler: a BoxLang scheduler class on the BoxLang JVM, kept running by a user service. It runs the daily update check, your file backups, the BoxLang and module checks, and any task you add. Every run is recorded, so you can see what ran, how long it took and what failed.
+Use this page to see what runs on a timer and to add your own tasks. BxOS runs its timed work on one scheduler: a BoxLang scheduler class on the BoxLang JVM, kept running by a user service. It runs the daily update check, your file backups, the BoxLang and module checks, and any task you add. Every run is recorded, so you can see what ran, how long it took and what failed.
 
 ## Try it
 
 ```bash
-bxrig scheduler install --yes        # once: the service, the built-in tasks, and the old timers turned off
-bxrig scheduler                      # every task: group, schedule, next run, how the last run went
-bxrig scheduler run backup-data      # run it now (recorded like a scheduled run)
+bxos scheduler install --yes        # once: the service, the built-in tasks, and the old timers turned off
+bxos scheduler                      # every task: group, schedule, next run, how the last run went
+bxos scheduler run backup-data      # run it now (recorded like a scheduled run)
 ```
 
 <video src="../assets/clips/scheduler-cli.webm" poster="../assets/screenshots/scheduler-show.webp" autoplay loop muted playsinline width="100%"></video>
@@ -21,8 +21,8 @@ bxrig scheduler run backup-data      # run it now (recorded like a scheduled run
 ```mermaid
 flowchart LR
   A["schedule.json"] --> B["Scheduler.bx runner"]
-  B --> C["bxrig-scheduler.service"]
-  C -->|"on time"| D["bxrig scheduler exec NAME"]
+  B --> C["bxos-scheduler.service"]
+  C -->|"on time"| D["bxos scheduler exec NAME"]
   D --> E["Your command"]
   D --> F["History and stats"]
   D --> G["Notice if it failed"]
@@ -33,12 +33,12 @@ The diagram shows how a task goes from the list to a recorded run.
 ## Look at a task
 
 ```bash
-bxrig scheduler show backup-data     # its command, stats (runs, failures, success rate, average time) and recent runs
+bxos scheduler show backup-data     # its command, stats (runs, failures, success rate, average time) and recent runs
 ```
 
 ## Use the task manager
 
-`bxrig tui tasks` (or Control Center > Tasks, or System > Scheduler > Task manager in the menu) lists every task with how its last run went, when it runs next and a sparkline of its recent runs.
+`bxos tui tasks` (or Control Center > Tasks, or System > Scheduler > Task manager in the menu) lists every task with how its last run went, when it runs next and a sparkline of its recent runs.
 
 <video src="../assets/clips/tasks-page.webm" poster="../assets/screenshots/tasks-detail.webp" autoplay loop muted playsinline width="100%"></video>
 
@@ -54,17 +54,17 @@ bxrig scheduler show backup-data     # its command, stats (runs, failures, succe
 
 The **System panel** has a Tasks tab: whether the scheduler runs (with Install when it does not), a card for each failing task with its last output, Run again, Show and Pause, and the next runs. While a task is failing, the System icon in the bar has a red dot.
 
-`bxrig doctor --dev` has a scheduler row, and the setup wizard offers to install the scheduler.
+`bxos doctor --dev` has a scheduler row, and the setup wizard offers to install the scheduler.
 
 ## Add your own tasks
 
 ```bash
-bxrig scheduler add photos-to-nas --when="daily 23:00" --group=sync -- rsync -a ~/Pictures/ nas:/photos/
-bxrig scheduler add tidy-downloads --when="weekly sun 10:00" -- bxrig files tidy
-bxrig scheduler pause sync           # every task in a group
-bxrig scheduler resume sync
-bxrig scheduler disable tidy-downloads
-bxrig scheduler remove tidy-downloads
+bxos scheduler add photos-to-nas --when="daily 23:00" --group=sync -- rsync -a ~/Pictures/ nas:/photos/
+bxos scheduler add tidy-downloads --when="weekly sun 10:00" -- bxos files tidy
+bxos scheduler pause sync           # every task in a group
+bxos scheduler resume sync
+bxos scheduler disable tidy-downloads
+bxos scheduler remove tidy-downloads
 ```
 
 | `--when` | Runs |
@@ -76,27 +76,27 @@ bxrig scheduler remove tidy-downloads
 | `weekly mon 09:00` | every Monday at 09:00 |
 | `cron 0 2 * * *` | a 5-field cron (needs BoxLang 1.20 or newer) |
 
-A command after `--` that starts with `bxrig` runs with your BxRig; anything else runs as it is. `--notify` is `failure` (the default: a notice when a run fails or times out), `attention` (also when it exits 10, "something needs you"), `always` or `never`. `--timeout` is in seconds (one hour by default).
+A command after `--` that starts with `bxos` runs with your BxOS; anything else runs as it is. `--notify` is `failure` (the default: a notice when a run fails or times out), `attention` (also when it exits 10, "something needs you"), `always` or `never`. `--timeout` is in seconds (one hour by default).
 
 ## See what it replaces
 
 | Before | Now |
 |---|---|
-| `bxrig-update-check.timer` | the task `update-check` (daily, group `system`) |
-| `bxrig-backup.timer` | the task `backup-data` (hourly or daily 02:30, group `backups`) |
+| `bxos-update-check.timer` | the task `update-check` (daily, group `system`) |
+| `bxos-backup.timer` | the task `backup-data` (hourly or daily 02:30, group `backups`) |
 | nothing | the task `boxlang-check` (daily, group `boxlang`): a notice when BoxLang or a module has an update |
 
-Once the scheduler is installed, `bxrig update notifications on|off` and `bxrig backup data schedule hourly|daily|off` change those tasks instead of writing timers.
+Once the scheduler is installed, `bxos update notifications on|off` and `bxos backup data schedule hourly|daily|off` change those tasks instead of writing timers.
 
 ## Advanced
 
 ### How it works
 
-- `~/.config/bxrig/schedule.json` holds the tasks. Change them with `bxrig scheduler`, not by hand.
-- `~/.local/share/bxrig/scheduler/Scheduler.bx` is the runner, written by BxRig: one BoxLang scheduled task per enabled task. It is written again on every change and the service restarts.
-- `bxrig-scheduler.service` runs `boxlang schedule` on it and restarts it if it stops.
-- Each run calls `bxrig scheduler exec NAME`, which runs the command, adds a line to `~/.local/state/bxrig/scheduler/history/NAME.jsonl` (the last 500 runs) and sends the notice. After each run the runner writes the task's BoxLang `getStats()` (next run, last run, totals) to `stats/NAME.json`.
+- `~/.config/bxos/schedule.json` holds the tasks. Change them with `bxos scheduler`, not by hand.
+- `~/.local/share/bxos/scheduler/Scheduler.bx` is the runner, written by BxOS: one BoxLang scheduled task per enabled task. It is written again on every change and the service restarts.
+- `bxos-scheduler.service` runs `boxlang schedule` on it and restarts it if it stops.
+- Each run calls `bxos scheduler exec NAME`, which runs the command, adds a line to `~/.local/state/bxos/scheduler/history/NAME.jsonl` (the last 500 runs) and sends the notice. After each run the runner writes the task's BoxLang `getStats()` (next run, last run, totals) to `stats/NAME.json`.
 
-`bxrig scheduler uninstall --yes` stops the service and keeps your tasks and their history.
+`bxos scheduler uninstall --yes` stops the service and keeps your tasks and their history.
 
 Next: [Backups](backups.md) · [Updates and channels](../maintain/updates.md) · [Calendar and reminders](calendar.md)

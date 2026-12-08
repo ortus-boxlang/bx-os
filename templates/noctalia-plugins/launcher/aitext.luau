@@ -1,15 +1,15 @@
 --!nonstrict
--- BxRig AI on the selection: the text you selected (or copied) on the left, six actions on the right (summarize, rewrite, fix spelling and
--- grammar, explain, translate, draft a reply), and the result below them with a Copy button. The model is the local one (`bxrig ai`); nothing
+-- BxOS AI on the selection: the text you selected (or copied) on the left, six actions on the right (summarize, rewrite, fix spelling and
+-- grammar, explain, translate, draft a reply), and the result below them with a Copy button. The model is the local one (`bxos ai`); nothing
 -- leaves the machine.
 --
 -- Keys: Up/Down choose an action, Left/Right change the language of Translate, Enter runs it, F2 copies the result, F4 switches the text
 -- between the selection and the clipboard, Esc closes. Mouse: click an action to run it; the Copy and source buttons work by click.
--- Data: `bxrig ai text source [--from=clipboard] --json` on open (text, from, chars, truncated, actions); an action runs
--- `bxrig ai text ID --text=TEXT [--lang=L] --to=stdout --json` (result). One run at a time; the result stays until you run another.
+-- Data: `bxos ai text source [--from=clipboard] --json` on open (text, from, chars, truncated, actions); an action runs
+-- `bxos ai text ID --text=TEXT [--lang=L] --to=stdout --json` (result). One run at a time; the result stays until you run another.
 -- Colors are palette roles only, so the panel follows the active theme.
 
-local bxrig = require("./bxrig.luau")
+local bxos = require("./bxos.luau")
 local kit = require("./kit.luau")
 
 local LANGUAGES = { "English", "Spanish", "French", "German", "Portuguese", "Italian", "Japanese", "Chinese" }
@@ -178,7 +178,7 @@ local function fetch()
 	if sourceKind == "clipboard" then
 		table.insert(args, "--from=clipboard")
 	end
-	bxrig.json(args, function(result, err)
+	bxos.json(args, function(result, err)
 		loading = false
 		if err ~= nil then
 			errorText = err
@@ -238,7 +238,7 @@ function onSubmit()
 	running = id
 	errorText = nil
 	render()
-	bxrig.json(args, function(result, err)
+	bxos.json(args, function(result, err)
 		running = nil
 		if err ~= nil then
 			errorText = err

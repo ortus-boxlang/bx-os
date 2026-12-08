@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# `bxrig notify watch --once | list | dismiss | pin | mute | open` with a fake dbus-monitor and noctalia. Usage: notify-log-test.sh BINARY
+# `bxos notify watch --once | list | dismiss | pin | mute | open` with a fake dbus-monitor and noctalia. Usage: notify-log-test.sh BINARY
 . "$(dirname "$0")/lib/harness.sh"
 mkdir -p "$tmp/home" "$tmp/bin" "$tmp/state"
 export LOG="$tmp/log"; : > "$LOG"
@@ -45,7 +45,7 @@ method call time=3 sender=:1.725 -> destination=:1.2 serial=9 path=/org/freedesk
 TXT
 stub dbus-monitor 'cat "$CAPTURE"'
 stub noctalia 'echo "noctalia $*" >> "$LOG"'
-run() { env HOME="$tmp/home" BXRIG_STATE_HOME="$tmp/state" PATH="$tmp/bin:$PATH" LOG="$LOG" CAPTURE="$tmp/capture.txt" "$@"; }
+run() { env HOME="$tmp/home" BXOS_STATE_HOME="$tmp/state" PATH="$tmp/bin:$PATH" LOG="$LOG" CAPTURE="$tmp/capture.txt" "$@"; }
 n() { run "$binary" notify "$@"; }
 
 n list --json | jq -e '.data.total == 0 and (.data.groups | length) == 0' >/dev/null || fail 'an empty log lists nothing'

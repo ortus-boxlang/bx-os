@@ -1,0 +1,16 @@
+---
+name: bxos-apps
+description: "Use this skill when installing or choosing apps with BxOS: the app catalog and profiles, web apps and the Google, Microsoft and Apple bundles, default browser, terminal and file manager, dictation, Quick Look, databases, cloud storage and the BoxLang developer tools."
+---
+
+# BxOS: apps
+
+- The catalog: `bxos catalog list|show ID|groups|check`. Install: `bxos install ID... [--yes]`, `bxos profile-install NAME`. Sources: pacman, AUR (yay), Omarchy PKGBUILDs, vendor installer scripts, web apps.
+- Web apps (frameless windows): `bxos web add NAME URL --yes`, `web list`, `web rm NAME`, `web install google|microsoft|apple|boxlang|all --yes`.
+- Defaults: `bxos default show|browser ID|terminal ID|filemanager ID --yes`.
+- Dictation: `bxos dictation setup superwhisper|voxtype --yes`. Quick Look: `bxos quicklook PATH`. Dolphin: `bxos dolphin doctor [--fix]`. Strata Send-to providers: `bxos strata integrations`.
+- Databases (Podman first): `bxos db list|start ENGINE|stop|status|logs|remove|info`. Cloud storage as folders: `bxos cloud remotes|configure|mount NAME|unmount NAME|status`.
+- BoxLang tools: `bxos boxlang status|use VERSION|matchbox use VERSION|modules list|search|install|update|vscode|links|welcome`. `use` wraps bvm and mvm; modules come from ForgeBox and install with `bx-module`.
+- Android apps (Waydroid), off until set up: `bxos android` (state), `bxos android setup [--vanilla] --yes` (Google Play by default; needs Wayland and the kernel's binder; not on openSUSE), `start|stop|apps|open [APP]|install FILE.apk --yes|register [--open]|remove [--data] --yes`.
+- Virtual machines: `bxos vm doctor|list|status|size|info|versions|create windows|create linux NAME|open|start|stop|logs|remove`. Windows (dockur) and Linux desktops (webtop) in Podman containers, any number, ports on 127.0.0.1, data in `~/.local/share/bxos/vms/NAME`, password in the keyring; Windows needs KVM and your own license; `create` is a plan until `--yes`.
+- VPN, remote desktop, containers: `bxos vpn nordvpn setup`, `bxos containers doctor|socket enable|docker-compat`, `bxos editor lazyvim|boxlang|status|refresh` (LazyVim with the BxOS layer and BoxLang syntax).

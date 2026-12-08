@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
-# `bxrig login status|enable|disable|sync` with fake sddm, findmnt, lsblk, sudo and id, and a fake faillock.conf. Usage: login-test.sh [binary]
+# `bxos login status|enable|disable|sync` with fake sddm, findmnt, lsblk, sudo and id, and a fake faillock.conf. Usage: login-test.sh [binary]
 . "$(dirname "$0")/lib/harness.sh"
 mkdir -p "$tmp/bin" "$tmp/sessions" "$tmp/home" "$tmp/sddm.conf.d"
-printf '[Desktop Entry]\nName=BxRig\nExec=uwsm start -e -D Hyprland hyprland.desktop\n' > "$tmp/sessions/bxrig.desktop"
+printf '[Desktop Entry]\nName=BxOS\nExec=uwsm start -e -D Hyprland hyprland.desktop\n' > "$tmp/sessions/bxos.desktop"
 printf '[Desktop Entry]\nName=GNOME\nExec=gnome-session\n' > "$tmp/sessions/gnome.desktop"
-printf '[Last]\nSession=%s/bxrig.desktop\n' "$tmp/sessions" > "$tmp/state.conf"
+printf '[Last]\nSession=%s/bxos.desktop\n' "$tmp/sessions" > "$tmp/state.conf"
 stub_sudo
 stub_id
 printf '#!/bin/sh\nexit 0\n' > "$tmp/bin/sddm"
 printf '#!/bin/sh\necho "${FAKE_ROOT_SRC:-/dev/nvme0n1p2}"\n' > "$tmp/bin/findmnt"
 printf '#!/bin/sh\nif [ "$FAKE_LUKS" = 1 ]; then printf "part\\ncrypt\\ndisk\\n"; else printf "part\\ndisk\\n"; fi\n' > "$tmp/bin/lsblk"
 chmod +x "$tmp/bin/"*
-run() { env HOME="$tmp/home" USER=dev PATH="$tmp/bin:$PATH" BXRIG_SESSION_DIRS="$tmp/sessions" BXRIG_SDDM_STATE="$tmp/state.conf" \
-	BXRIG_FAILLOCK_CONF="$tmp/faillock.conf" BXRIG_SDDM_CONF_DIR="$tmp/sddm.conf.d" BXRIG_LOGIN_THEME_DIR="$tmp/theme" "$@"; }
+run() { env HOME="$tmp/home" USER=dev PATH="$tmp/bin:$PATH" BXOS_SESSION_DIRS="$tmp/sessions" BXOS_SDDM_STATE="$tmp/state.conf" \
+	BXOS_FAILLOCK_CONF="$tmp/faillock.conf" BXOS_SDDM_CONF_DIR="$tmp/sddm.conf.d" BXOS_LOGIN_THEME_DIR="$tmp/theme" "$@"; }
 
 # lockout: the PAM defaults without a file, the file's numbers with one
 run "$binary" login status --json | jq -e '.data.lockout.deny == 3 and .data.lockout.fail_interval == 900 and .data.lockout.unlock_time == 600' >/dev/null || fail 'status: PAM defaults'
@@ -23,11 +23,11 @@ run "$binary" login status | grep -q 'lockout: 5 wrong tries in 15 min lock the 
 run "$binary" login status --json | jq -e '.data.root.known and (.data.root.encrypted | not)' >/dev/null || fail 'plain root'
 FAKE_LUKS=1 run "$binary" login status --json | jq -e '.data.root.encrypted' >/dev/null || fail 'crypt in the chain means encrypted'
 # sessions and the preselected one
-run "$binary" login status --json | jq -e '(.data.sessions | length) == 2 and (.data.preselected | endswith("bxrig.desktop"))' >/dev/null || fail 'sessions'
+run "$binary" login status --json | jq -e '(.data.sessions | length) == 2 and (.data.preselected | endswith("bxos.desktop"))' >/dev/null || fail 'sessions'
 # the SDDM theme in use comes from the last Current=
 printf '[Theme]\nCurrent=breeze\n' > "$tmp/sddm.conf.d/00-a.conf"
-printf '[Theme]\nCurrent=bxrig\n' > "$tmp/sddm.conf.d/10-bxrig.conf"
-run "$binary" login status --json | jq -e '.data.theme_active == "bxrig"' >/dev/null || fail 'last drop-in wins'
+printf '[Theme]\nCurrent=bxos\n' > "$tmp/sddm.conf.d/10-bxos.conf"
+run "$binary" login status --json | jq -e '.data.theme_active == "bxos"' >/dev/null || fail 'last drop-in wins'
 # enable: a plan changes nothing, root and a missing SDDM are preconditions
 [[ "$(code "$binary" login enable)" == 2 ]] || fail 'enable without --yes exits 2'
 [[ "$(code "$binary" login enable --dry-run)" == 0 ]] || fail 'dry run exits 0'
@@ -42,7 +42,7 @@ rm "$tmp/bin/sddm"
 
 # ---- the root helper, on its own (its theme folder swapped for a scratch one) ----
 mkdir -p "$tmp/theme"
-sed "s#/usr/share/sddm/themes/bxrig#$tmp/theme#" "$root/templates/sddm/login-sync" > "$tmp/helper"; chmod +x "$tmp/helper"
+sed "s#/usr/share/sddm/themes/bxos#$tmp/theme#" "$root/templates/sddm/login-sync" > "$tmp/helper"; chmod +x "$tmp/helper"
 good=('#12141c' '#1f2440' '#e8eaf6' '#7aa2f7' '#f7768e' false 3 10)
 "$tmp/helper" "${good[@]}" < /dev/null || fail 'helper: good arguments, no wallpaper'
 grep -qx 'bg1=#12141c' "$tmp/theme/theme.conf" && grep -qx 'lockMinutes=10' "$tmp/theme/theme.conf" && grep -qx 'background=' "$tmp/theme/theme.conf" || fail "helper: theme.conf: $(cat "$tmp/theme/theme.conf")"
@@ -73,8 +73,8 @@ exec "$@"'
 stub visudo 'echo "visudo $*" >> "$LOG"'
 export LOGIN_HELPER="$tmp/libexec/login-sync" tmp_helper="$tmp/helper-run"
 rm -rf "$tmp/theme"
-erun() { run env BXRIG_SELF="$binary" BXRIG_LOGIN_LIBEXEC="$tmp/libexec" BXRIG_SUDOERS_DIR="$tmp/sudoers.d" BXRIG_CONFIG_HOME="$tmp/cfg" BXRIG_STATE_HOME="$tmp/state" BXRIG_CACHE_HOME="$tmp/cache" \
-	BXRIG_WALLPAPER_DIR="$root/assets/wallpapers" BXRIG_SESSION_INSTALL_DIR="$tmp/wl" "$@"; }
+erun() { run env BXOS_SELF="$binary" BXOS_LOGIN_LIBEXEC="$tmp/libexec" BXOS_SUDOERS_DIR="$tmp/sudoers.d" BXOS_CONFIG_HOME="$tmp/cfg" BXOS_STATE_HOME="$tmp/state" BXOS_CACHE_HOME="$tmp/cache" \
+	BXOS_WALLPAPER_DIR="$root/assets/wallpapers" BXOS_SESSION_INSTALL_DIR="$tmp/wl" "$@"; }
 mkdir -p "$tmp/state" "$tmp/cfg"; stub noctalia ''; stub hyprctl ''
 # the wallpaper library is WebP; the root helper takes only a JPEG or PNG, so the picture is converted first (a stand-in for ImageMagick: it writes a JPEG header to its last argument)
 stub magick 'printf "\xff\xd8\xff\xe0JFIF" > "${@: -1}"; echo "magick $*" >> "$LOG"'
@@ -89,13 +89,13 @@ grep -q '^magick .*\.webp .*-resize' "$LOG" || fail "the WebP wallpaper was conv
 ls "$tmp/cache/login"/*.jpg >/dev/null 2>&1 || fail 'the converted picture is kept in the cache'
 before="$(grep -c '^magick' "$LOG")"; erun "$binary" login sync >/dev/null 2>&1 || fail 'sync again'
 [[ "$(grep -c '^magick' "$LOG")" == "$before" ]] || fail 'the converted picture is reused, not converted again'
-grep -qx 'Current=bxrig' "$tmp/sddm.conf.d/10-bxrig.conf" || fail 'enable: SDDM theme drop-in'
+grep -qx 'Current=bxos' "$tmp/sddm.conf.d/10-bxos.conf" || fail 'enable: SDDM theme drop-in'
 [[ -x "$tmp/libexec/login-sync" ]] || fail 'enable: helper installed'
-grep -q "dev ALL=(root) NOPASSWD: $tmp/libexec/login-sync" "$tmp/sudoers.d/bxrig-login" || fail "enable: sudoers rule: $(cat "$tmp/sudoers.d/bxrig-login")"
+grep -q "dev ALL=(root) NOPASSWD: $tmp/libexec/login-sync" "$tmp/sudoers.d/bxos-login" || fail "enable: sudoers rule: $(cat "$tmp/sudoers.d/bxos-login")"
 grep -q 'visudo -cf' "$LOG" || fail 'enable: the sudoers file was checked with visudo'
 grep -qx 'light=false' "$tmp/theme/theme.conf" && grep -q '^accent=#' "$tmp/theme/theme.conf" || fail "enable: theme.conf from the active theme: $(cat "$tmp/theme/theme.conf")"
 grep -qx 'lockTries=5' "$tmp/theme/theme.conf" || fail 'the lockout rule (faillock.conf deny=5) reaches theme.conf'
-grep -q "Session=$tmp/wl\|bxrig.desktop" "$tmp/state.conf" || fail 'enable: the session was preselected'
+grep -q "Session=$tmp/wl\|bxos.desktop" "$tmp/state.conf" || fail 'enable: the session was preselected'
 # a theme change updates the login screen (a light theme flips light=true)
 erun "$binary" theme set catppuccin-latte --json | jq -e '.data.login == true' >/dev/null || fail 'theme set reports the login screen updated'
 grep -qx 'light=true' "$tmp/theme/theme.conf" || fail 'theme set: the login theme became light'
@@ -103,21 +103,21 @@ grep -qx 'light=true' "$tmp/theme/theme.conf" || fail 'theme set: the login them
 stub sudo '[[ "$1" == --version ]] && { echo "Sudo version 1.9"; exit 0; }
 [[ "$1" == -n ]] && { echo "sudo: a password is required" >&2; exit 1; }
 exec "$@"'
-out="$(erun "$binary" login sync 2>&1 || true)"; [[ "$out" == *"bxrig login enable"* ]] || fail "sync without the rule points at login enable: $out"
+out="$(erun "$binary" login sync 2>&1 || true)"; [[ "$out" == *"bxos login enable"* ]] || fail "sync without the rule points at login enable: $out"
 erun "$binary" theme set catppuccin --json | jq -e '.data.login == false' >/dev/null || fail 'theme set stays ok and notes the login screen was not updated'
 # disable: the plan lists what goes
-out="$(erun "$binary" login disable --dry-run 2>&1)"; [[ "$out" == *"bxrig-login"* ]] || fail "disable plan names the sudoers rule: $out"
+out="$(erun "$binary" login disable --dry-run 2>&1)"; [[ "$out" == *"bxos-login"* ]] || fail "disable plan names the sudoers rule: $out"
 # ---- automatic login: only on an encrypted root ----
-rm -f "$tmp/sddm.conf.d/20-bxrig-autologin.conf"
+rm -f "$tmp/sddm.conf.d/20-bxos-autologin.conf"
 out="$(erun "$binary" login autologin on --yes 2>&1 || true)"; [[ "$out" == *"not encrypted"* ]] || fail "autologin on, plain disk, is refused: $out"
 [[ "$(erun env FAKE_LUKS=0 bash -c "'$binary' login autologin on --yes >/dev/null 2>&1; echo \$?")" == 4 ]] || fail 'autologin on, plain disk, exits 4'
-[[ ! -e "$tmp/sddm.conf.d/20-bxrig-autologin.conf" ]] || fail 'a refused autologin wrote the file'
+[[ ! -e "$tmp/sddm.conf.d/20-bxos-autologin.conf" ]] || fail 'a refused autologin wrote the file'
 [[ "$(code "$binary" login autologin maybe)" == 2 ]] || fail 'autologin with a bad state exits 2'
 out="$(FAKE_LUKS=1 erun env FAKE_LUKS=1 "$binary" login autologin on --dry-run 2>&1)"
 [[ "$out" == *"keyring"* && "$out" == *"lock screen stays on"* && "$out" == *"disk password"* ]] || fail "the autologin plan warns about the keyring and keeps the lock screen: $out"
-[[ ! -e "$tmp/sddm.conf.d/20-bxrig-autologin.conf" ]] || fail 'the autologin plan wrote the file'
+[[ ! -e "$tmp/sddm.conf.d/20-bxos-autologin.conf" ]] || fail 'the autologin plan wrote the file'
 FAKE_LUKS=1 erun env FAKE_LUKS=1 "$binary" login autologin on --yes >/dev/null 2>&1 || fail 'autologin on --yes on an encrypted root'
-grep -qx 'User=dev' "$tmp/sddm.conf.d/20-bxrig-autologin.conf" && grep -qx 'Session=bxrig.desktop' "$tmp/sddm.conf.d/20-bxrig-autologin.conf" && grep -qx '\[Autologin\]' "$tmp/sddm.conf.d/20-bxrig-autologin.conf" || fail "autologin file: $(cat "$tmp/sddm.conf.d/20-bxrig-autologin.conf")"
+grep -qx 'User=dev' "$tmp/sddm.conf.d/20-bxos-autologin.conf" && grep -qx 'Session=bxos.desktop' "$tmp/sddm.conf.d/20-bxos-autologin.conf" && grep -qx '\[Autologin\]' "$tmp/sddm.conf.d/20-bxos-autologin.conf" || fail "autologin file: $(cat "$tmp/sddm.conf.d/20-bxos-autologin.conf")"
 erun "$binary" login status --json | jq -e '.data.autologin.enabled and .data.autologin.user == "dev" and .data.autologin.ours' >/dev/null || fail 'status shows automatic login on'
-out="$(erun "$binary" login autologin off --dry-run 2>&1)"; [[ "$out" == *"20-bxrig-autologin.conf"* ]] || fail "autologin off plan names the file: $out"
+out="$(erun "$binary" login autologin off --dry-run 2>&1)"; [[ "$out" == *"20-bxos-autologin.conf"* ]] || fail "autologin off plan names the file: $out"
 echo "login tests passed"

@@ -1,7 +1,7 @@
-// bxrig media: argv, parsing, exit codes, the JSON data, mute with a remembered level and the system fallback, with a fake runner (nothing is started).
+// bxos media: argv, parsing, exit codes, the JSON data, mute with a remembered level and the system fallback, with a fake runner (nothing is started).
 // Run from src/: (cd src && matchbox ../tests/media_test.bxs)
 testkit = new lib.Check( "media" );
-cli = new bxrig.util.Cli( "0.0.0" );
+cli = new bxos.util.Cli( "0.0.0" );
 sep = chr( 31 );
 calls = [];
 answers = {};
@@ -15,7 +15,7 @@ function said( cmd ) { for ( c in calls ) if ( find( cmd, c ) ) return true; ret
 meta = function( state, vol ) { return "spotify" & sep & state & sep & "Lofi Beats" & sep & "Chillhop" & sep & "Essentials" & sep & "file:///tmp/art%20x.jpg" & sep & "72000000" & sep & "188000000" & sep & vol; };
 fileWrite( "/tmp/art x.jpg", "x" );
 answers = { "command -v": { code: 0, out: "" }, "metadata": { code: 0, out: meta( "Playing", "0.7" ) } };
-m = new bxrig.Media( cli, runner );
+m = new bxos.Media( cli, runner );
 
 d = m.read( "" );
 testkit.check( "status: fields are split, seconds come from microseconds, volume is a percent", d.state == "playing" && d.player == "spotify" && d.title == "Lofi Beats" && d.artist == "Chillhop" && d.album == "Essentials" && d.position == 72 && d.length == 188 && d.volume == 70 && !d.muted && d.volumeTarget == "player" );
@@ -81,37 +81,37 @@ structDelete( answers, "playerctl volume" );
 structDelete( answers, "wpctl get-volume" );
 
 // mute on a player: volume goes to 0 and the old level is remembered
-tmp = getTempDirectory() & "/bxrig-media-" & createUUID();
+tmp = getTempDirectory() & "/bxos-media-" & createUUID();
 directoryCreate( tmp );
-env = new bxrig.util.Env( { BXRIG_STATE_HOME: tmp } );
-m2 = new bxrig.Media( cli, runner );
+env = new bxos.util.Env( { BXOS_STATE_HOME: tmp } );
+m2 = new bxos.Media( cli, runner );
 m2.setEnv( env );
 answers[ "metadata" ] = { code: 0, out: meta( "Playing", "0.7" ) };
 calls = [];
 rc = m2.run( [ "mute", "on" ], "", true );
 testkit.check( "mute on sets the player volume to 0 and exits 0", rc == 0 && said( "playerctl volume 0" ) );
-testkit.check( "the old level is stored", fileExists( tmp & "/bxrig/media.json" ) && deserializeJSON( fileRead( tmp & "/bxrig/media.json" ) ).spotify == 70 );
+testkit.check( "the old level is stored", fileExists( tmp & "/bxos/media.json" ) && deserializeJSON( fileRead( tmp & "/bxos/media.json" ) ).spotify == 70 );
 answers[ "metadata" ] = { code: 0, out: meta( "Playing", "0" ) };
 testkit.check( "volume 0 with a stored level reads as muted", m2.read( "" ).muted );
 calls = [];
 m2.run( [ "mute", "off" ], "", true );
 testkit.check( "unmute restores the stored level", said( "playerctl volume 0.7" ) );
-testkit.check( "the stored level is forgotten", !structKeyExists( deserializeJSON( fileRead( tmp & "/bxrig/media.json" ) ), "spotify" ) );
+testkit.check( "the stored level is forgotten", !structKeyExists( deserializeJSON( fileRead( tmp & "/bxos/media.json" ) ), "spotify" ) );
 testkit.check( "mute rejects another word with exit 2", m2.run( [ "mute", "maybe" ], "", true ) == 2 );
 answers[ "metadata" ] = { code: 1, out: "No players found" };
 testkit.check( "mute with no player exits 4", m2.run( [ "mute" ], "", true ) == 4 );
 directoryDelete( tmp, true );
 
 // cover art from every source, and the player's icon
-tmpA = getTempDirectory() & "/bxrig-media-art-" & createUUID();
+tmpA = getTempDirectory() & "/bxos-media-art-" & createUUID();
 directoryCreate( tmpA & "/.local/share/applications", true, true );
 directoryCreate( tmpA & "/.local/share/icons/hicolor/256x256/apps", true, true );
 directoryCreate( tmpA & "/music", true, true );
 fileWrite( tmpA & "/.local/share/applications/spotify.desktop", "[Desktop Entry]" & chr( 10 ) & "Name=Spotify" & chr( 10 ) & "Icon=spotify-client" & chr( 10 ) );
 fileWrite( tmpA & "/.local/share/icons/hicolor/256x256/apps/spotify-client.png", "png" );
 fileWrite( tmpA & "/music/cover.jpg", "jpg" );
-envA = new bxrig.util.Env( { HOME: tmpA, XDG_CACHE_HOME: tmpA & "/cache" } );
-mA = new bxrig.Media( cli, runner );
+envA = new bxos.util.Env( { HOME: tmpA, XDG_CACHE_HOME: tmpA & "/cache" } );
+mA = new bxos.Media( cli, runner );
 mA.setEnv( envA );
 fmtA = function( art, url ) { return "spotify" & sep & "Playing" & sep & "T" & sep & "A" & sep & "B" & sep & art & sep & "1000000" & sep & "60000000" & sep & "0.5" & sep & url; };
 answers[ "metadata" ] = { code: 0, out: fmtA( "", "" ) };

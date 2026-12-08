@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Records any terminal command (a Control Center page, a few bxrig commands) for docs and pull requests: runs it in a pseudo-terminal,
+"""Records any terminal command (a Control Center page, a few bxos commands) for docs and pull requests: runs it in a pseudo-terminal,
 plays a scripted list of keystrokes, emulates the screen with pyte, draws every frame with Pillow and encodes a video and a GIF with ffmpeg.
-A dev tool, not part of BxRig. Same renderer as record-controlcenter.py.
-Usage: python3 tools/record-term.py --name NAME --cmd 'bxrig tui look --demo' --script steps.json [--out DIR] [--cols 120] [--rows 38]
+A dev tool, not part of BxOS. Same renderer as record-controlcenter.py.
+Usage: python3 tools/record-term.py --name NAME --cmd 'bxos tui look --demo' --script steps.json [--out DIR] [--cols 120] [--rows 38]
 steps.json: [[seconds to wait after, action, optional screenshot name], ...]; action is a key name (enter, down, up, left, right, space,
 tab, esc, backtab, bs), "wait", "redraw" (a resize, so a full-screen program paints again), "text:..." typed one character at a time, or "line:..." typed and then Enter."""
 import argparse, codecs, os, pty, select, struct, fcntl, termios, time, subprocess, sys, shutil, json

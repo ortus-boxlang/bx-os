@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# `bxrig audio devices|default|volume|mute|apps|app|eq|advanced` with a fake pactl and systemctl. Usage: audio-mix-test.sh BINARY
+# `bxos audio devices|default|volume|mute|apps|app|eq|advanced` with a fake pactl and systemctl. Usage: audio-mix-test.sh BINARY
 . "$(dirname "$0")/lib/harness.sh"
 mkdir -p "$tmp/home" "$tmp/bin"
 export LOG="$tmp/log"; : > "$LOG"
@@ -26,7 +26,7 @@ case "$*" in
 	*) echo "pactl $*" >> "$LOG";;
 esac'
 stub systemctl 'echo "systemctl $*" >> "$LOG"'
-run() { env HOME="$tmp/home" BXRIG_CONFIG_HOME="$tmp/cfg" PATH="$tmp/bin:$PATH" LOG="$LOG" "$@"; }
+run() { env HOME="$tmp/home" BXOS_CONFIG_HOME="$tmp/cfg" PATH="$tmp/bin:$PATH" LOG="$LOG" "$@"; }
 au() { run "$binary" audio "$@"; }
 
 au devices --json | jq -e '(.data.sinks | length) == 3 and .data.sinks[0].default == true and .data.sinks[0].kind == "bluetooth" and .data.sinks[0].volume == 60 and .data.sinks[1].muted == true and .data.sinks[1].kind == "speakers" and .data.sinks[2].kind == "hdmi" and (.data.sources | length) == 1 and .data.sources[0].name == "alsa_input.pci.analog" and .data.sources[0].kind == "microphone"' >/dev/null || fail 'devices: sinks, kinds, default, no monitors in sources'
@@ -50,10 +50,10 @@ au app 41 route alsa_output.hdmi-stereo --yes >/dev/null; grep -q 'pactl move-si
 # the equalizer
 au eq status --json | jq -e '.data.on == false and .data.preset == "flat" and (.data.bands | length) == 10 and (.data.freqs | length) == 10 and (.data.presets | length) == 5' >/dev/null || fail 'eq status defaults'
 [[ "$(code "$binary" audio eq preset bass)" == 2 ]] || fail 'eq preset without --yes is a plan'
-[[ ! -e "$tmp/cfg/bxrig/audio.json" ]] || fail 'a plan writes nothing'
+[[ ! -e "$tmp/cfg/bxos/audio.json" ]] || fail 'a plan writes nothing'
 au eq preset bass --yes >/dev/null
 au eq status --json | jq -e '.data.on == true and .data.preset == "bass" and .data.bands[0] == 6' >/dev/null || fail 'eq preset bass saved'
-conf="$tmp/cfg/pipewire/pipewire.conf.d/bxrig-eq.conf"
+conf="$tmp/cfg/pipewire/pipewire.conf.d/bxos-eq.conf"
 grep -q 'libpipewire-module-filter-chain' "$conf" && grep -q '"Freq" = 31 "Q" = 1.0 "Gain" = 6.0' "$conf" || fail 'eq drop-in has the filter chain and the gains'
 grep -q 'systemctl --user restart pipewire pipewire-pulse wireplumber' "$LOG" || fail 'applying restarts the sound server'
 au eq band 3 --value=-4 --yes >/dev/null; au eq status --json | jq -e '.data.bands[2] == -4 and .data.preset == "custom"' >/dev/null || fail 'eq band'
@@ -64,23 +64,23 @@ au eq off --yes >/dev/null; [[ ! -e "$conf" ]] || fail 'eq off removes the drop-
 
 # advanced
 au advanced get --json | jq -e '.data.rate == 48000 and .data.latency == "balanced" and .data.echo == false and .data.boost == false' >/dev/null || fail 'advanced defaults'
-au advanced set rate 96000 --yes >/dev/null; grep -q 'default.clock.rate = 96000' "$tmp/cfg/pipewire/pipewire.conf.d/bxrig-quality.conf" || fail 'rate drop-in'
-au advanced set latency low --yes >/dev/null; grep -q 'default.clock.quantum = 256' "$tmp/cfg/pipewire/pipewire.conf.d/bxrig-quality.conf" || fail 'latency low is a 256 sample buffer'
-au advanced set echo on --yes >/dev/null; grep -q 'libpipewire-module-echo-cancel' "$tmp/cfg/pipewire/pipewire.conf.d/bxrig-echo.conf" || fail 'echo cancellation drop-in'
+au advanced set rate 96000 --yes >/dev/null; grep -q 'default.clock.rate = 96000' "$tmp/cfg/pipewire/pipewire.conf.d/bxos-quality.conf" || fail 'rate drop-in'
+au advanced set latency low --yes >/dev/null; grep -q 'default.clock.quantum = 256' "$tmp/cfg/pipewire/pipewire.conf.d/bxos-quality.conf" || fail 'latency low is a 256 sample buffer'
+au advanced set echo on --yes >/dev/null; grep -q 'libpipewire-module-echo-cancel' "$tmp/cfg/pipewire/pipewire.conf.d/bxos-echo.conf" || fail 'echo cancellation drop-in'
 au advanced set balance --value=-20 --yes >/dev/null; grep -q 'pactl set-sink-volume @DEFAULT_SINK@ 100% 60%' "$LOG" || fail 'balance leans to the left'
 au advanced set boost on --yes >/dev/null; au advanced get --json | jq -e '.data.boost == true and .data.balance == -20 and .data.rate == 96000' >/dev/null || fail 'advanced settings are saved'
 [[ "$(code "$binary" audio advanced set rate 12345 --yes)" == 2 ]] || fail 'a bad rate exits 2'
 [[ "$(code "$binary" audio advanced set nonsense on --yes)" == 2 ]] || fail 'an unknown key exits 2'
 # mono is a PipeWire-Pulse sink; noise and normalize need a LADSPA plugin
-au advanced set mono on --yes >/dev/null; grep -q 'module-remap-sink sink_name=bxrig_mono' "$tmp/cfg/pipewire/pipewire-pulse.conf.d/bxrig-mono.conf" || fail 'mono drop-in'
-au advanced set mono off --yes >/dev/null; [[ ! -e "$tmp/cfg/pipewire/pipewire-pulse.conf.d/bxrig-mono.conf" ]] || fail 'mono off removes the drop-in'
-export BXRIG_LADSPA_DIR="$tmp/ladspa"; mkdir -p "$tmp/ladspa"
+au advanced set mono on --yes >/dev/null; grep -q 'module-remap-sink sink_name=bxos_mono' "$tmp/cfg/pipewire/pipewire-pulse.conf.d/bxos-mono.conf" || fail 'mono drop-in'
+au advanced set mono off --yes >/dev/null; [[ ! -e "$tmp/cfg/pipewire/pipewire-pulse.conf.d/bxos-mono.conf" ]] || fail 'mono off removes the drop-in'
+export BXOS_LADSPA_DIR="$tmp/ladspa"; mkdir -p "$tmp/ladspa"
 [[ "$(code "$binary" audio advanced set noise on --yes)" == 4 ]] || fail 'noise without the plugin exits 4'
 au advanced get --json | jq -e '.data.noise == false' >/dev/null || fail 'a refused noise setting changes nothing'
 touch "$tmp/ladspa/librnnoise_ladspa.so" "$tmp/ladspa/fast_lookahead_limiter_1913.so"
-au advanced set noise on --yes >/dev/null; grep -q 'noise_suppressor_mono' "$tmp/cfg/pipewire/pipewire.conf.d/bxrig-noise.conf" || fail 'noise drop-in'
-au advanced set normalize on --yes >/dev/null; grep -q 'fast_lookahead_limiter_1913' "$tmp/cfg/pipewire/pipewire.conf.d/bxrig-loudness.conf" || fail 'loudness drop-in'
-au advanced set noise off --yes >/dev/null; [[ ! -e "$tmp/cfg/pipewire/pipewire.conf.d/bxrig-noise.conf" ]] || fail 'noise off removes the drop-in'
+au advanced set noise on --yes >/dev/null; grep -q 'noise_suppressor_mono' "$tmp/cfg/pipewire/pipewire.conf.d/bxos-noise.conf" || fail 'noise drop-in'
+au advanced set normalize on --yes >/dev/null; grep -q 'fast_lookahead_limiter_1913' "$tmp/cfg/pipewire/pipewire.conf.d/bxos-loudness.conf" || fail 'loudness drop-in'
+au advanced set noise off --yes >/dev/null; [[ ! -e "$tmp/cfg/pipewire/pipewire.conf.d/bxos-noise.conf" ]] || fail 'noise off removes the drop-in'
 
 rm "$tmp/bin/pactl"
 [[ "$(code env PATH="/usr/bin:/bin" "$binary" audio devices)" == 4 ]] || fail 'no pactl exits 4'

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# `bxrig ai` local AI with fakes: curl (the Hugging Face downloads and the llama.cpp server's API), llama (version, bench, update) and
-# systemctl, and a small catalog (BXRIG_AI_CATALOG) whose checksums match the fake files. Usage: ai-local-test.sh BINARY
+# `bxos ai` local AI with fakes: curl (the Hugging Face downloads and the llama.cpp server's API), llama (version, bench, update) and
+# systemctl, and a small catalog (BXOS_AI_CATALOG) whose checksums match the fake files. Usage: ai-local-test.sh BINARY
 . "$(dirname "$0")/lib/harness.sh"
 mkdir -p "$tmp/home/.local/bin" "$tmp/srv"
 export LOG="$tmp/log"; : > "$LOG"
@@ -61,15 +61,15 @@ stub systemctl 'echo "systemctl $*" >> "$LOG"
 case "$*" in *is-active*) [[ -e "$SRV/up" ]] && echo active || echo inactive ;; *enable*|*restart*) : > "$SRV/up" ;; *disable*) rm -f "$SRV/up" ;; esac; exit 0'
 stub nproc 'echo 2'
 export HUBSUM="$(sum Hub-Chat-Q4_K_M)"
-run() { env HOME="$tmp/home" BXRIG_AI_CATALOG="$tmp/catalog.json" BXRIG_HF_URL=http://hf.test HUBSUM="$HUBSUM" REFS="$tmp" SRV="$SRV" LOG="$LOG" BXRIG_SELF="$binary" PATH="$tmp/bin:$PATH" "$@"; }
+run() { env HOME="$tmp/home" BXOS_AI_CATALOG="$tmp/catalog.json" BXOS_HF_URL=http://hf.test HUBSUM="$HUBSUM" REFS="$tmp" SRV="$SRV" LOG="$LOG" BXOS_SELF="$binary" PATH="$tmp/bin:$PATH" "$@"; }
 plan() { run "$@" || true; }   # a plan exits 2; its output is what is checked
-cfg="$tmp/home/.config/bxrig"; models="$tmp/home/.local/share/bxrig/models"
+cfg="$tmp/home/.config/bxos"; models="$tmp/home/.local/share/bxos/models"
 
 # ---- hardware and picks ----
 run "$binary" ai hardware --json | jq -e '.data.budget_mb > 0 and (.data.class | IN("tiny","medium","high")) and (.data.backends | index("cpu")) != null' >/dev/null || fail "hardware: $(run "$binary" ai hardware --json)"
 run "$binary" ai models recommend --json | jq -e '[.data.picks[].id] | index("tiny-b") != null and (index("bad-sum") == null)' >/dev/null || fail "recommend: $(run "$binary" ai models recommend --json)"
 run "$binary" ai models recommend --json | jq -e '.data.embedding == "emb-a" and ([.data.picks[] | select(.default)] | length) == 1' >/dev/null || fail 'recommend: one default and the embedding model'
-run "$binary" ai models recommend --all | grep -q 'not tested by BxRig' || fail 'recommend --all marks untested models'
+run "$binary" ai models recommend --all | grep -q 'not tested by BxOS' || fail 'recommend --all marks untested models'
 
 # ---- engine ----
 run "$binary" ai engine --json | jq -e '.data.installed and .data.source == "official" and .data.version == "b12627"' >/dev/null || fail "engine status: $(run "$binary" ai engine --json)"
@@ -99,9 +99,9 @@ jq -e '.models | has("bad-sum") | not' "$cfg/ai.json" >/dev/null || fail 'a bad 
 run "$binary" ai serve status | grep -q 'not running' || fail 'serve status when stopped'
 [[ "$(code "$binary" ai models test)" == 4 ]] || fail 'test with the server down exits 4'
 run "$binary" ai serve start | grep -q 'starting' || fail 'serve start'
-unit="$tmp/home/.config/systemd/user/bxrig-ai.service"
+unit="$tmp/home/.config/systemd/user/bxos-ai.service"
 grep -q "^ExecStart=$tmp/home/.local/bin/llama serve --models-preset $cfg/ai-models.ini --models-max [23] --host 127.0.0.1 --port 8089 --no-webui$" "$unit" || fail "unit: $(cat "$unit")"
-grep -q 'systemctl --user enable --now bxrig-ai.service' "$LOG" || fail 'the unit is enabled'
+grep -q 'systemctl --user enable --now bxos-ai.service' "$LOG" || fail 'the unit is enabled'
 run "$binary" ai serve status --json | jq -e '.data.running and .data.base_url == "http://127.0.0.1:8089/v1" and .data.models["tiny-a"] == "loaded"' >/dev/null || fail "serve status: $(run "$binary" ai serve status --json)"
 
 # ---- test, use, ask ----
@@ -122,7 +122,7 @@ run "$binary" ai models tune tiny-a --yes | grep -q '2 threads, batch 256, flash
 grep -q "llama bench -m $models/tiny-a.gguf" "$LOG" || fail 'tune runs llama bench'
 awk '/^\[tiny-a\]/{f=1;next} /^\[/{f=0} f' "$cfg/ai-models.ini" | grep -q '^threads = 2$' || fail "tuned preset: $(cat "$cfg/ai-models.ini")"
 grep -q '^flash-attn = on$' "$cfg/ai-models.ini" && grep -q '^ubatch-size = 256$' "$cfg/ai-models.ini" || fail 'tuned preset keys'
-grep -q 'systemctl --user restart bxrig-ai.service' "$LOG" || fail 'a running server restarts after a change'
+grep -q 'systemctl --user restart bxos-ai.service' "$LOG" || fail 'a running server restarts after a change'
 
 # ---- listen on the network: an API key ----
 [[ "$(code "$binary" ai serve --listen=0.0.0.0)" == 2 ]] || fail 'listen without --yes is a plan'
@@ -138,7 +138,7 @@ run "$binary" ai serve --listen=127.0.0.1 --port=8089 --yes >/dev/null
 # ---- discover and Hugging Face pulls ----
 run "$binary" ai discover --json | jq -e '(.data.staff | length) >= 1 and ([.data.results[].repo] == ["org/Hub-Chat-GGUF","org/Huge-GGUF"]) and .data.results[0].quant == "Q4_K_M" and .data.results[0].fits and (.data.results[1].fits | not) and (.data.results[0].verified | not)' >/dev/null || fail "discover: $(run "$binary" ai discover --json)"
 run "$binary" ai discover --fits --json | jq -e '[.data.results[].repo] == ["org/Hub-Chat-GGUF"]' >/dev/null || fail 'discover --fits'
-plan "$binary" ai models pull hf:org/Hub-Chat-GGUF | grep -q 'not tested by BxRig' || fail 'an hf pull says it is not tested'
+plan "$binary" ai models pull hf:org/Hub-Chat-GGUF | grep -q 'not tested by BxOS' || fail 'an hf pull says it is not tested'
 [[ "$(code "$binary" ai models pull hf:org/Song-GGUF --yes)" == 4 ]] || fail 'a repository without GGUF files exits 4'
 [[ "$(code "$binary" ai models pull hf:org/Hub-Chat-GGUF/nope.gguf --yes)" == 4 ]] || fail 'a missing file exits 4'
 run "$binary" ai models pull hf:org/Hub-Chat-GGUF --yes --no-test > "$tmp/hf.out" 2>&1 || true; grep -q 'Hub-Chat Q4_K_M downloaded and checked' "$tmp/hf.out" || fail "hf pull: $(cat "$tmp/hf.out")"
@@ -171,11 +171,11 @@ grep -q '"tools"' "$SRV/requests" || fail 'bench sends the tools'
 mkdir -p "$tmp/home/.config/opencode"; printf '{"theme":"x"}\n' > "$tmp/home/.config/opencode/opencode.json"
 [[ "$(code "$binary" ai link opencode)" == 2 ]] || fail 'link without --yes is a plan'
 run "$binary" ai link opencode --default --yes >/dev/null
-jq -e --arg active "$(jq -r .active "$cfg/ai.json")" '.theme == "x" and .providers.bxrig.settings.baseURL == "http://127.0.0.1:8089/v1" and .model == ("bxrig/" + $active) and (.providers.bxrig.models | has("tiny-a") and (has("emb-a") | not))' "$tmp/home/.config/opencode/opencode.json" >/dev/null || fail "opencode config: $(cat "$tmp/home/.config/opencode/opencode.json")"
-[[ -e "$tmp/home/.config/opencode/opencode.json.bxrig-backup" ]] || fail 'the old config is kept'
+jq -e --arg active "$(jq -r .active "$cfg/ai.json")" '.theme == "x" and .providers.bxos.settings.baseURL == "http://127.0.0.1:8089/v1" and .model == ("bxos/" + $active) and (.providers.bxos.models | has("tiny-a") and (has("emb-a") | not))' "$tmp/home/.config/opencode/opencode.json" >/dev/null || fail "opencode config: $(cat "$tmp/home/.config/opencode/opencode.json")"
+[[ -e "$tmp/home/.config/opencode/opencode.json.bxos-backup" ]] || fail 'the old config is kept'
 run "$binary" ai link crush --yes >/dev/null; grep -q -- '--type llamacpp --base-url "http://127.0.0.1:8089"' "$tmp/home/.config/crush/crushrc" || fail 'crushrc'
 run "$binary" ai link --json | jq -e '[.data.agents[] | select(.linked)] | length == 2' >/dev/null || fail 'link shows both linked'
-run "$binary" ai link crush --off --yes >/dev/null; ! grep -q 'provider add bxrig' "$tmp/home/.config/crush/crushrc" || fail 'crush --off'
+run "$binary" ai link crush --off --yes >/dev/null; ! grep -q 'provider add bxos' "$tmp/home/.config/crush/crushrc" || fail 'crush --off'
 run "$binary" ai serve --listen=0.0.0.0 --yes >/dev/null; [[ "$(code "$binary" ai link crush --yes)" == 4 ]] || fail 'no link while the server needs a key'; run "$binary" ai serve --listen=127.0.0.1 --yes >/dev/null
 run "$binary" tui ai-discover --json | jq -e '[.data.items[].kind] | index("staff") != null' >/dev/null || fail 'the Discover page'
 run "$binary" tui ai-agents --json | jq -e '.data.items | length > 0' >/dev/null || fail 'the Agents page'
@@ -187,7 +187,7 @@ stub notify-send 'echo "notify $*" >> "$LOG"'
 SEL="the selected words" run "$binary" ai text summarize --json > "$tmp/text.json" || fail "text: $(cat "$tmp/text.json")"
 jq -e '.data.from == "selection" and .data.copied and .data.result == "I am a tiny model."' "$tmp/text.json" >/dev/null || fail "text result: $(cat "$tmp/text.json")"
 [[ "$(cat "$SRV/copied")" == "I am a tiny model." ]] || fail 'the result is copied'
-grep -q 'notify --app-name=bxrig Summarize · copied' "$LOG" || fail 'a notification shows it'
+grep -q 'notify --app-name=bxos Summarize · copied' "$LOG" || fail 'a notification shows it'
 tail -1 "$SRV/requests" | grep -q 'the selected words' || fail 'the selection is sent'
 run "$binary" ai text translate --lang=German --json | jq -e '.data.from == "clipboard"' >/dev/null || fail 'no selection: the clipboard'
 tail -1 "$SRV/requests" | grep -q 'into German' || fail 'translate names the language'
@@ -208,7 +208,7 @@ run "$binary" ai models remove tiny-b --yes | grep -q 'Removed tiny-b' || fail '
 run "$binary" ai status --json | jq -e '.data.engine.installed and .data.server.running and .data.active == "tiny-a" and (.data.models | keys) == ["emb-a","hub-chat","tiny-a"]' >/dev/null || fail "status: $(run "$binary" ai status --json)"
 run "$binary" tui ai --json | jq -e '[.data.items[].kind] | .[0:3] == ["hardware","engine","server"] and (index("model") != null)' >/dev/null || fail "the Control Center page: $(run "$binary" tui ai --json | head -c 400)"
 run "$binary" ai serve stop | grep -q 'stopped' || fail 'serve stop'
-grep -q 'systemctl --user disable --now bxrig-ai.service' "$LOG" || fail 'stop disables the unit'
+grep -q 'systemctl --user disable --now bxos-ai.service' "$LOG" || fail 'stop disables the unit'
 
 # ---- setup: plan only (the full run is the commands above) ----
 [[ "$(code "$binary" ai setup)" == 2 ]] || fail 'setup without --yes is a plan'

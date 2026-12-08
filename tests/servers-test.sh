@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# `bxrig boxlang servers` with fake ss, boxlang-miniserver, box and xdg-open. Usage: servers-test.sh BINARY
+# `bxos boxlang servers` with fake ss, boxlang-miniserver, box and xdg-open. Usage: servers-test.sh BINARY
 . "$(dirname "$0")/lib/harness.sh"
 mkdir -p "$tmp/bin" "$tmp/home" "$tmp/code/shop" "$tmp/code/legacy/www" "$tmp/code/deep/a/b/c/d/app" "$tmp/code/node_modules/x" "$tmp/plain"
 export LOG="$tmp/log" LISTEN="$tmp/listen"; : > "$LOG"; : > "$LISTEN"
@@ -14,8 +14,8 @@ printf '{ "port": 8099, "host": "127.0.0.1" }\n' > "$tmp/code/shop/miniserver.js
 printf '{ "name": "Legacy App", "web": { "http": { "port": 8500 }, "webroot": "www" } }\n' > "$tmp/code/legacy/server.json"
 printf '{ "port": 9000 }\n' > "$tmp/code/deep/a/b/c/d/app/miniserver.json"
 printf '{ "name": "dep" }\n' > "$tmp/code/node_modules/x/server.json"
-run() { env HOME="$tmp/home" BXRIG_CONFIG_HOME="$tmp/cfg" BXRIG_STATE_HOME="$tmp/state" PATH="$tmp/bin:$PATH" LOG="$LOG" LISTEN="$LISTEN" "$@"; }
-reg="$tmp/cfg/bxrig/servers.json"
+run() { env HOME="$tmp/home" BXOS_CONFIG_HOME="$tmp/cfg" BXOS_STATE_HOME="$tmp/state" PATH="$tmp/bin:$PATH" LOG="$LOG" LISTEN="$LISTEN" "$@"; }
+reg="$tmp/cfg/bxos/servers.json"
 
 run "$binary" boxlang servers --json | jq -e '.ok and (.data.servers | length) == 0' >/dev/null || fail 'an empty list'
 run "$binary" boxlang servers | grep -q 'No apps registered' || fail 'the empty list says how to add one'
@@ -43,8 +43,8 @@ run "$binary" boxlang servers --json | jq -e '(.data.servers[] | select(.name ==
 [[ "$(code "$binary" boxlang servers start shop --dry-run)" == 0 ]] && ! grep -q '^boxlang-miniserver' "$LOG" || fail 'start --dry-run starts nothing'
 run "$binary" boxlang servers start shop >/dev/null; sleep 1
 grep -q '^boxlang-miniserver miniserver.json' "$LOG" || fail "start: $(cat "$LOG")"
-grep -q 'MiniServer started' "$tmp/state/bxrig/servers/shop.log" || fail 'the output goes to the log'
-[[ -s "$tmp/state/bxrig/servers/shop.pid" ]] || fail 'the pid is kept'
+grep -q 'MiniServer started' "$tmp/state/bxos/servers/shop.log" || fail 'the output goes to the log'
+[[ -s "$tmp/state/bxos/servers/shop.pid" ]] || fail 'the pid is kept'
 run "$binary" boxlang servers status shop --json | jq -e '.data.state == "running" and .data.url == "http://127.0.0.1:8099/"' >/dev/null || fail 'running after start'
 run "$binary" boxlang servers start shop | grep -q 'already running' || fail 'start twice'
 run "$binary" boxlang servers log shop --json | jq -e '.data.lines | index("MiniServer started") != null' >/dev/null || fail 'log'

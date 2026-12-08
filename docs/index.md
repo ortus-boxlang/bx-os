@@ -1,18 +1,18 @@
 ---
 title: Home
 order: 1
-summary: BxRig brings an opinionated, beautiful and efficient desktop to Linux, built for developers.
+summary: BxOS brings an opinionated, beautiful and efficient desktop to Linux, built for developers.
 ---
 
-# BxRig
+# BxOS
 
-**BxRig** brings an opinionated, beautiful and efficient desktop to Linux, built for developers. It turns a fresh CachyOS or Arch install into a finished developer rig: its own desktop shell (built on Hyprland and Noctalia), BoxLang and MatchBox, your apps, your shell, your AI agents, all chosen in one guided setup. It is a single native program written in [BoxLang](https://boxlang.io) and compiled with [MatchBox](https://matchbox.boxlang.io).
+**BxOS** brings an opinionated, beautiful and efficient desktop to Linux, built for developers. It turns a fresh CachyOS or Arch install into a finished developer rig: its own desktop shell (built on Hyprland and Noctalia), BoxLang and MatchBox, your apps, your shell, your AI agents, all chosen in one guided setup. It is a single native program written in [BoxLang](https://boxlang.io) and compiled with [MatchBox](https://matchbox.boxlang.io).
 
 **Supported: CachyOS, Arch Linux, openSUSE Tumbleweed and Slowroll, Ubuntu 26.04 LTS and Debian 13.** See [Distributions](start/distributions.md) for what each one offers.
 
 *This is the documentation for version {{ version }}.*
 
-![BxRig: the BxRig theme with its wallpaper, the bar and a themed terminal](assets/screenshots/themes/bxrig.webp)
+![BxOS: the BxOS theme with its wallpaper, the bar and a themed terminal](assets/screenshots/themes/bxos.webp)
 
 <video src="assets/clips/theme-switcher.webm" poster="assets/screenshots/panel-theme-switcher.webp" autoplay loop muted playsinline width="100%"></video>
 
@@ -26,7 +26,7 @@ flowchart LR
     B --> C["Daily desktop"]
     C --> D["Customize"]
     D --> E["Build, AI, data, maintain"]
-    E --> F["Developer: extend BxRig"]
+    E --> F["Developer: extend BxOS"]
 ```
 
 ::: card title="I am new" href="start/index.md"
@@ -41,7 +41,7 @@ Themes, bar, fonts, shortcuts and your own config files, from the first tweak to
 The control center, shortcuts, launcher and system settings.
 :::
 
-::: card title="Extend BxRig" href="developer/index.md"
+::: card title="Extend BxOS" href="developer/index.md"
 Add a command, a theme, an app, a shortcut, a wizard page, a bar plugin or an agent skill.
 :::
 
@@ -70,5 +70,5 @@ It checks your machine, downloads and verifies the release, installs everything,
 ## How it behaves
 
 - Nothing changes until you say so: every command prints a plan and needs `--yes`.
-- Files you edit are kept. BxRig only rewrites files it wrote itself.
+- Files you edit are kept. BxOS only rewrites files it wrote itself.
 - Everything is also a command, with `--json` output, so you can script it.

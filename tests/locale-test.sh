@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# `bxrig input language|locale` with a fake i18n catalog, locale.conf, sudo, sed. Usage: locale-test.sh BINARY
+# `bxos input language|locale` with a fake i18n catalog, locale.conf, sudo, sed. Usage: locale-test.sh BINARY
 . "$(dirname "$0")/lib/harness.sh"
 mkdir -p "$tmp/bin" "$tmp/home" "$tmp/i18n/locales" "$tmp/etc"; export LOG="$tmp/log"; : > "$LOG"
 printf 'en_US.UTF-8 UTF-8\nes_ES.UTF-8 UTF-8\nes_ES ISO-8859-1\nca_ES@valencia UTF-8\n' > "$tmp/i18n/SUPPORTED"
@@ -11,7 +11,7 @@ printf '#!/usr/bin/env bash\necho "locale-gen" >> "$LOG"\n' > "$tmp/bin/locale-g
 printf '#!/usr/bin/env bash\necho "localectl $*" >> "$LOG"\n' > "$tmp/bin/localectl"
 printf '#es_ES.UTF-8 UTF-8\n' > "$tmp/etc/locale.gen"
 chmod +x "$tmp/bin"/*
-run() { env HOME="$tmp/home" USER=dev BXRIG_STATE_HOME="$tmp/state" BXRIG_CONFIG_HOME="$tmp/cfg" BXRIG_I18N="$tmp/i18n" BXRIG_ETC="$tmp/etc" PATH="$tmp/bin:$PATH" LOG="$LOG" "$@"; }
+run() { env HOME="$tmp/home" USER=dev BXOS_STATE_HOME="$tmp/state" BXOS_CONFIG_HOME="$tmp/cfg" BXOS_I18N="$tmp/i18n" BXOS_ETC="$tmp/etc" PATH="$tmp/bin:$PATH" LOG="$LOG" "$@"; }
 has() { grep -qF -- "$1" "$LOG"; }
 
 run "$binary" input language status --json | jq -e '.data.language == "en_US" and .data.follows_language' >/dev/null || fail 'status'

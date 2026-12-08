@@ -1,6 +1,6 @@
 // SetupPlan: facts and request to steps. Run from src/: (cd src && matchbox ../tests/setup_plan_test.bxs)
 testkit = new lib.Check( "setup plan" );
-plan = new bxrig.SetupPlan();
+plan = new bxos.SetupPlan();
 function facts( over = {} ) {
 	f = { isRoot: false, hasSudo: true, desktop: "Hyprland", sessionType: "wayland", installed: {}, workDir: "/tmp/hk", os: "cachyos", arch: "x86_64", hasPacman: true, hyprlandAdded: [], bluetoothEnabled: true };
 	for ( k in over ) f[k] = over[k];
@@ -57,7 +57,7 @@ testkit.check( "hyprland: the resume hook is installed with sudo from a prepared
 testkit.check( "hyprland: it comes after the Bluetooth service step", ids( plan.hyprland( facts( { installed: have2, bluetoothEnabled: false, bluetoothResume: false } ), {} ) ) contains "bluetooth,bluetooth-resume" );
 testkit.check( "hyprland: already there, or no fact (older callers): no step", plan.hyprland( facts( { installed: have2, bluetoothResume: true } ), {} ).steps.filter( function( s ) { return s.id == "bluetooth-resume"; } ).len() == 0 && plan.hyprland( facts( { installed: have2 } ), {} ).steps.filter( function( s ) { return s.id == "bluetooth-resume"; } ).len() == 0 && !plan.hyprland( facts( { installed: have2, bluetoothResume: true } ), {} ).resumeAdded );
 testkit.check( "hyprland: the hook alone needs sudo", plan.hyprland( facts( { installed: have2, hasSudo: false, bluetoothResume: false } ), {} ).errors.len() == 1 );
-// undo: only a hook that setup added and that is still BxRig's own
+// undo: only a hook that setup added and that is still BxOS's own
 u = plan.undoHyprland( facts( { hyprlandAdded: [], hyprlandResumeAdded: true, bluetoothResumeOurs: true } ) );
 testkit.check( "undo hyprland: a hook that setup added is removed, even when no package was added", u.errors.len() == 0 && ids( u ) == "bluetooth-resume" && u.steps[ 1 ].commands[ 1 ].toList( " " ) == "sudo rm -f /usr/lib/systemd/system-sleep/bluetooth-resume" );
 testkit.check( "undo hyprland: not added by setup, or not ours any more: left alone", plan.undoHyprland( facts( { hyprlandAdded: [], hyprlandResumeAdded: false, bluetoothResumeOurs: true } ) ).errors.len() == 1 && plan.undoHyprland( facts( { hyprlandAdded: [], hyprlandResumeAdded: true, bluetoothResumeOurs: false } ) ).errors.len() == 1 );
@@ -79,7 +79,7 @@ function xfacts( over = {} ) {
 }
 x = plan.xremap( xfacts(), {} );
 testkit.check( "xremap: package, udev, group, config, service", ids( x ) == "package,udev,group,config,service" && x.steps[1].commands[1][5] == "xremap-hypr-bin" );
-testkit.check( "xremap udev step writes one rule line and reloads udev", x.steps[2].commands.len() == 2 && x.steps[2].commands[2][4] contains "reload-rules" && x.steps[2].commands[2][4] contains "|| echo" && find( 'KERNEL=="uinput"', x.steps[2].commands[1][4] ) > 0 && x.steps[2].commands[1][4] contains "99-bxrig-input.rules" );
+testkit.check( "xremap udev step writes one rule line and reloads udev", x.steps[2].commands.len() == 2 && x.steps[2].commands[2][4] contains "reload-rules" && x.steps[2].commands[2][4] contains "|| echo" && find( 'KERNEL=="uinput"', x.steps[2].commands[1][4] ) > 0 && x.steps[2].commands[1][4] contains "99-bxos-input.rules" );
 testkit.check( "xremap remembers what it added", x.added.package == "xremap-hypr-bin" && x.added.group && x.added.udev );
 x = plan.xremap( xfacts( { installed: { "xremap-hypr-bin": true }, udevRule: true, groups: [ "dev", "input" ] } ), {} );
 testkit.check( "xremap already set up: only config and service", ids( x ) == "config,service" && x.added.package == "" && !x.added.group && !x.added.udev );
@@ -96,26 +96,26 @@ u = plan.undoXremap( xfacts( { installed: { "xremap-hypr-bin": true } } ), { pac
 testkit.check( "undo xremap leaves a group and rule it did not add", ids( u ) == "service,package" );
 testkit.check( "undo xremap: nothing recorded is an error", plan.undoXremap( xfacts(), {} ).errors.len() == 1 );
 
-// session set: the BxRig session
+// session set: the BxOS session
 function sfacts( over = {} ) {
-	f = { isRoot: false, hasSudo: true, sessions: [ { file: "hyprland.desktop", path: "/usr/share/wayland-sessions/hyprland.desktop" }, { file: "bxrig.desktop", path: "/usr/share/wayland-sessions/bxrig.desktop" }, { file: "gnome.desktop", path: "/usr/share/wayland-sessions/gnome.desktop" } ], stateFile: "/var/lib/sddm/state.conf", stateLines: [ "[Last]", "Session=/usr/share/wayland-sessions/gnome.desktop", "User=dev" ], autologin: "", workDir: "" };
+	f = { isRoot: false, hasSudo: true, sessions: [ { file: "hyprland.desktop", path: "/usr/share/wayland-sessions/hyprland.desktop" }, { file: "bxos.desktop", path: "/usr/share/wayland-sessions/bxos.desktop" }, { file: "gnome.desktop", path: "/usr/share/wayland-sessions/gnome.desktop" } ], stateFile: "/var/lib/sddm/state.conf", stateLines: [ "[Last]", "Session=/usr/share/wayland-sessions/gnome.desktop", "User=dev" ], autologin: "", workDir: "" };
 	for ( k in over ) f[k] = over[k];
 	return f;
 }
-se = plan.session( sfacts(), "bxrig" );
-testkit.check( "session bxrig picks bxrig.desktop", se.errors.len() == 0 && se.chosen == "/usr/share/wayland-sessions/bxrig.desktop" && ids( se ) == "backup,write" );
+se = plan.session( sfacts(), "bxos" );
+testkit.check( "session bxos picks bxos.desktop", se.errors.len() == 0 && se.chosen == "/usr/share/wayland-sessions/bxos.desktop" && ids( se ) == "backup,write" );
 w = se.steps[2].commands[1];
-testkit.check( "session write replaces Session= and keeps the other lines", w[1] == "sudo" && w[2] == "sh" && w[5] == "/var/lib/sddm/state.conf" && w[6] == "[Last]" & chr( 10 ) && w[7] == "Session=/usr/share/wayland-sessions/bxrig.desktop" & chr( 10 ) && w[8] == "User=dev" & chr( 10 ) );
-se = plan.session( sfacts( { stateLines: [] } ), "bxrig" );
-testkit.check( "session on a missing state file adds [Last]", se.steps[2].commands[1][6] == "[Last]" & chr( 10 ) && se.steps[2].commands[1][7] == "Session=/usr/share/wayland-sessions/bxrig.desktop" & chr( 10 ) );
-se = plan.session( sfacts( { stateLines: [ "[Last]", "User=dev" ] } ), "bxrig" );
-testkit.check( "session without a Session= line gets one inside [Last]", se.steps[2].commands[1].len() == 8 && se.steps[2].commands[1][8] == "Session=/usr/share/wayland-sessions/bxrig.desktop" & chr( 10 ) );
-testkit.check( "session: unknown target, no BxRig session installed, root, no sudo are refused", plan.session( sfacts(), "gnome" ).errors.len() == 1 && plan.session( sfacts( { sessions: [] } ), "bxrig" ).errors.len() == 1 && plan.session( sfacts( { isRoot: true } ), "bxrig" ).errors.len() == 1 && plan.session( sfacts( { hasSudo: false } ), "bxrig" ).errors.len() == 1 );
-testkit.check( "session: automatic login is a warning", plan.session( sfacts( { autologin: "gnome" } ), "bxrig" ).warnings.len() == 1 );
+testkit.check( "session write replaces Session= and keeps the other lines", w[1] == "sudo" && w[2] == "sh" && w[5] == "/var/lib/sddm/state.conf" && w[6] == "[Last]" & chr( 10 ) && w[7] == "Session=/usr/share/wayland-sessions/bxos.desktop" & chr( 10 ) && w[8] == "User=dev" & chr( 10 ) );
+se = plan.session( sfacts( { stateLines: [] } ), "bxos" );
+testkit.check( "session on a missing state file adds [Last]", se.steps[2].commands[1][6] == "[Last]" & chr( 10 ) && se.steps[2].commands[1][7] == "Session=/usr/share/wayland-sessions/bxos.desktop" & chr( 10 ) );
+se = plan.session( sfacts( { stateLines: [ "[Last]", "User=dev" ] } ), "bxos" );
+testkit.check( "session without a Session= line gets one inside [Last]", se.steps[2].commands[1].len() == 8 && se.steps[2].commands[1][8] == "Session=/usr/share/wayland-sessions/bxos.desktop" & chr( 10 ) );
+testkit.check( "session: unknown target, no BxOS session installed, root, no sudo are refused", plan.session( sfacts(), "gnome" ).errors.len() == 1 && plan.session( sfacts( { sessions: [] } ), "bxos" ).errors.len() == 1 && plan.session( sfacts( { isRoot: true } ), "bxos" ).errors.len() == 1 && plan.session( sfacts( { hasSudo: false } ), "bxos" ).errors.len() == 1 );
+testkit.check( "session: automatic login is a warning", plan.session( sfacts( { autologin: "gnome" } ), "bxos" ).warnings.len() == 1 );
 // the login session file that `setup hyprland` installs
 sf = plan.sessionFile();
-testkit.check( "the BxRig session starts Hyprland through uwsm", find( "Name=BxRig", sf ) > 0 && find( "Exec=uwsm start -e -D Hyprland hyprland.desktop", sf ) > 0 && find( "DesktopNames=Hyprland", sf ) > 0 );
+testkit.check( "the BxOS session starts Hyprland through uwsm", find( "Name=BxOS", sf ) > 0 && find( "Exec=uwsm start -e -D Hyprland hyprland.desktop", sf ) > 0 && find( "DesktopNames=Hyprland", sf ) > 0 );
 st = plan.sessionInstallStep();
-testkit.check( "the session file step is one sudo command that writes bxrig.desktop", st.id == "session-file" && st.kind == "sudo" && st.commands.len() == 1 && st.commands[ 1 ][ 1 ] == "sudo" && st.commands[ 1 ][ 5 ] == plan.sessionInstallPath() && right( plan.sessionInstallPath(), 13 ) == "bxrig.desktop" );
+testkit.check( "the session file step is one sudo command that writes bxos.desktop", st.id == "session-file" && st.kind == "sudo" && st.commands.len() == 1 && st.commands[ 1 ][ 1 ] == "sudo" && st.commands[ 1 ][ 5 ] == plan.sessionInstallPath() && right( plan.sessionInstallPath(), 13 ) == "bxos.desktop" );
 
 testkit.done( "setup plan tests passed" );

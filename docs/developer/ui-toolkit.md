@@ -4,7 +4,7 @@ order: 10
 summary: Build tables, panels, badges and progress bars for command output with one small BoxLang toolkit.
 ---
 
-# The terminal UI toolkit (`bxrig.ui`)
+# The terminal UI toolkit (`bxos.ui`)
 
 New to it? When your command prints something for people, do not join strings by hand. Ask the toolkit for a table, a panel or a status line and print the result. It handles color, width and plain output for you, and the same call gives data for `--json`.
 
@@ -12,17 +12,17 @@ This diagram shows the path from your data to the screen or to a pipe.
 
 ```mermaid
 flowchart LR
-  D["Your rows or values"] --> U["bxrig.ui helper"]
+  D["Your rows or values"] --> U["bxos.ui helper"]
   U --> T{"Terminal?"}
   T -->|"yes"| C["Color, unicode, width"]
   T -->|"piped or NO_COLOR"| P["Plain text"]
   D --> O["Out: --json data"]
 ```
 
-Commands that print (not the full-screen TUI) build their output with `bxrig.ui`. One call gives tables, panels, badges, key-value lists, trees, columns, status lines, progress bars, sparklines, bar charts, step checklists, gradients and hyperlinks. Every helper returns text or an array of lines; nothing prints until you call `print`.
+Commands that print (not the full-screen TUI) build their output with `bxos.ui`. One call gives tables, panels, badges, key-value lists, trees, columns, status lines, progress bars, sparklines, bar charts, step checklists, gradients and hyperlinks. Every helper returns text or an array of lines; nothing prints until you call `print`.
 
 ```boxlang
-ui = new bxrig.ui.Ui();
+ui = new bxos.ui.Ui();
 ui.print( ui.table(
     [ { key: "id", title: "Major", align: "right" }, { key: "name", title: "Name" }, "vendor" ],
     rows, { title: "Java" } ) );
@@ -31,7 +31,7 @@ ui.print( ui.panel( "Saved the keys.", { title: "Done", border: "ok" } ) );
 
 ## Terminal rules
 
-`Term` decides once: colour only on a terminal, never with `NO_COLOR`, `TERM=dumb` or `plain`; truecolor from `COLORTERM`, else the nearest of 256 colours; unicode from the locale (ASCII borders and glyphs otherwise); width from `COLUMNS` or `stty`, else 80, never below 20. With colour off every style call returns the plain text, so piped output is clean. Tests force all of it: `new bxrig.ui.Ui( { color: true, truecolor: true, width: 60, unicode: true } )`.
+`Term` decides once: colour only on a terminal, never with `NO_COLOR`, `TERM=dumb` or `plain`; truecolor from `COLORTERM`, else the nearest of 256 colours; unicode from the locale (ASCII borders and glyphs otherwise); width from `COLUMNS` or `stty`, else 80, never below 20. With colour off every style call returns the plain text, so piped output is clean. Tests force all of it: `new bxos.ui.Ui( { color: true, truecolor: true, width: 60, unicode: true } )`.
 
 Widths are measured as the screen shows them: escapes take no room, wide characters (日本語, 😀) two columns, combining marks none.
 
@@ -142,4 +142,4 @@ Tests: `tests/ui_test.bxs` (golden output, widths 40, 80 and 120, plain and colo
 
 ## Help pages
 
-`bxrig help`, `bxrig --help` and `bxrig COMMAND --help` are drawn with this toolkit (`bxrig.Help`): the DOS Rebel wordmark in the brand gradient and a version badge on a terminal, an UPPERCASE coloured title per group, a bold command name and one dim line each (the `brief` of the command in `docs/reference/cli.json`, at most 60 characters, checked by `bootstrap/gen-docs.sh`). A command page has USAGE (one form per line, narrowed by the words after the command: `bxrig ai models --help`), FLAGS, EXAMPLES and NOTES. A usage error prints the forms one per line too (`CommandSpec.usage`). Piped output has no colour and no wordmark.
+`bxos help`, `bxos --help` and `bxos COMMAND --help` are drawn with this toolkit (`bxos.Help`): the DOS Rebel wordmark in the brand gradient and a version badge on a terminal, an UPPERCASE coloured title per group, a bold command name and one dim line each (the `brief` of the command in `docs/reference/cli.json`, at most 60 characters, checked by `bootstrap/gen-docs.sh`). A command page has USAGE (one form per line, narrowed by the words after the command: `bxos ai models --help`), FLAGS, EXAMPLES and NOTES. A usage error prints the forms one per line too (`CommandSpec.usage`). Piped output has no colour and no wordmark.

@@ -2,7 +2,7 @@
 # The command registry (docs/reference/cli.json) as Main.bx uses it: every command rejects a flag it does not list with exit 2 and a usage line,
 # takes the global flags, and `secrets run` hands its flags on. Usage: command-spec-test.sh BINARY
 . "$(dirname "$0")/lib/harness.sh"
-run() { env HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/cfg" BXRIG_STATE_HOME="$tmp/state" "$@"; }
+run() { env HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/cfg" BXOS_STATE_HOME="$tmp/state" "$@"; }
 mkdir -p "$tmp/home"
 cmds="$(python3 -c "import json;print(' '.join(c['name'] for g in json.load(open('$root/docs/reference/cli.json'))['groups'] for c in g['commands']))")"
 [[ -n "$cmds" ]] || fail "no commands read from cli.json"

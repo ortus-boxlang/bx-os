@@ -6,15 +6,15 @@ summary: Your calendars on this machine, an agenda in the terminal and in the Cl
 
 # Calendar and reminders
 
-Use this page to see what is coming up without opening a browser, and to set reminders. BxRig keeps a copy of your calendars on this machine with [vdirsyncer](https://github.com/pimutils/vdirsyncer), shows what is coming up in the terminal and in the Clock panel, and pops up reminders you set.
+Use this page to see what is coming up without opening a browser, and to set reminders. BxOS keeps a copy of your calendars on this machine with [vdirsyncer](https://github.com/pimutils/vdirsyncer), shows what is coming up in the terminal and in the Clock panel, and pops up reminders you set.
 
 ## Try it
 
 ```bash
-bxrig pkg install vdirsyncer
-bxrig calendar add ical holidays webcal://example.org/holidays.ics
-bxrig calendar sync
-bxrig calendar agenda --days=3
+bxos pkg install vdirsyncer
+bxos calendar add ical holidays webcal://example.org/holidays.ics
+bxos calendar sync
+bxos calendar agenda --days=3
 ```
 
 <video src="../assets/clips/calendar-cli.webm" poster="../assets/screenshots/calendar-agenda.webp" autoplay loop muted playsinline width="100%"></video>
@@ -23,7 +23,7 @@ bxrig calendar agenda --days=3
 flowchart LR
   A["Google or iCal calendar"] --> B["vdirsyncer sync"]
   B --> C["Local .ics files"]
-  C --> D["bxrig calendar agenda"]
+  C --> D["bxos calendar agenda"]
   C --> E["Clock panel"]
   S["Scheduler: calendar-sync"] --> B
 ```
@@ -34,32 +34,32 @@ The diagram shows how calendars are copied to your machine and where you read th
 
 | Kind | Add it with | Notes |
 |---|---|---|
-| An iCal address | `bxrig calendar add ical NAME URL` | Any published `.ics` or `webcal://` address. Read only. |
-| Google Calendar | `bxrig calendar add google NAME --client-id=ID --client-secret-file=FILE` | Every calendar of the account. The first `bxrig calendar sync`, in a terminal, opens Google's sign-in. |
+| An iCal address | `bxos calendar add ical NAME URL` | Any published `.ics` or `webcal://` address. Read only. |
+| Google Calendar | `bxos calendar add google NAME --client-id=ID --client-secret-file=FILE` | Every calendar of the account. The first `bxos calendar sync`, in a terminal, opens Google's sign-in. |
 
 For Google, create a project in the Google Cloud console, turn on the **CalDAV API**, and create an **OAuth client** of type **Desktop app**. Pass its client ID, and save its client secret in a file for `--client-secret-file`.
 
-`bxrig calendar` lists the calendars and how many events each has. `bxrig calendar remove NAME --yes` forgets one and deletes its local copy; the calendar itself stays where it is.
+`bxos calendar` lists the calendars and how many events each has. `bxos calendar remove NAME --yes` forgets one and deletes its local copy; the calendar itself stays where it is.
 
 ## Set reminders
 
 ```bash
-bxrig remind "Call Ana" --in=30m
-bxrig remind "Stand up" --at=09:25              # today, or tomorrow when 09:25 has passed
-bxrig remind "Renew the domain" --at="2026-12-01 10:00"
-bxrig remind list
-bxrig remind "Stand up" --at="tomorrow 09:00"
-bxrig remind done 3                              # mark it finished, it stays in the list as done
-bxrig remind remove 3                            # forget it
-bxrig remind clear --done --yes                  # forget the finished ones
-bxrig remind clear --yes                         # forget all of them
+bxos remind "Call Ana" --in=30m
+bxos remind "Stand up" --at=09:25              # today, or tomorrow when 09:25 has passed
+bxos remind "Renew the domain" --at="2026-12-01 10:00"
+bxos remind list
+bxos remind "Stand up" --at="tomorrow 09:00"
+bxos remind done 3                              # mark it finished, it stays in the list as done
+bxos remind remove 3                            # forget it
+bxos remind clear --done --yes                  # forget the finished ones
+bxos remind clear --yes                         # forget all of them
 ```
 
 `remind clear` without `--yes` only shows what it would forget (exit code 2).
 
 `--in` takes minutes, hours and days: `45`, `30m`, `2h`, `1d`, `1h30m`.
 
-![bxrig remind list](../assets/screenshots/remind-list.webp)
+![bxos remind list](../assets/screenshots/remind-list.webp)
 
 ## See it in the Clock panel
 
@@ -83,6 +83,6 @@ With the [scheduler](scheduler.md) installed, adding a calendar adds the task **
 
 ## Advanced
 
-BxRig writes its own vdirsyncer configuration (`~/.config/bxrig/vdirsyncer/config`, readable only by you), so a vdirsyncer setup of your own is not touched. The events are kept as `.ics` files in `~/.local/share/bxrig/calendars`.
+BxOS writes its own vdirsyncer configuration (`~/.config/bxos/vdirsyncer/config`, readable only by you), so a vdirsyncer setup of your own is not touched. The events are kept as `.ics` files in `~/.local/share/bxos/calendars`.
 
 Next: [Scheduler](scheduler.md) · [AI agents](../ai/boxlang-agents.md)

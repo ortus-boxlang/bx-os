@@ -6,18 +6,18 @@ summary: Updates and channels, what is verified for your security, and how pictu
 
 # Keep it healthy
 
-Updates, trust and housekeeping. BxRig checks signatures before it changes anything and takes a snapshot before it updates the system.
+Updates, trust and housekeeping. BxOS checks signatures before it changes anything and takes a snapshot before it updates the system.
 
 ```mermaid
 flowchart LR
   A["Release channel"] --> B["Signed release info"]
-  B --> C["bxrig update"]
-  D["System packages"] --> E["bxrig system update"]
+  B --> C["bxos update"]
+  D["System packages"] --> E["bxos system update"]
   E --> F["Snapshot first"]
   C --> G["Verified program"]
 ```
 
-The diagram shows the two kinds of updates: BxRig itself, verified by signature, and the system, protected by a snapshot.
+The diagram shows the two kinds of updates: BxOS itself, verified by signature, and the system, protected by a snapshot.
 
 ::: card title="Updates and channels" href="updates.md"
 Stable and beta, update checks, notifications and system updates.

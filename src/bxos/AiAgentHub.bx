@@ -1,0 +1,771 @@
+// BoxLang agents (bx-agents projects such as Boxy) on this machine: `bxos ai agents ...`. bx-agents has a full CLI (`bxAgents`), and
+// BxOS does not repeat it. It adds what bx-agents leaves to the machine:
+//   install|update [--snapshot|--stable]  the module at the OS level (bx-module), the jar cache cleared, BxOS's local model offered
+//   list | dir [PATH] | add PATH | forget NAME   where the projects are: ~/Agents (BXOS_AGENTS_DIR, or `dir`) plus projects added by path
+//   start|stop|status NAME                 a user service per agent (build, then `bxAgents serve` on its own port, 127.0.0.1)
+//   open [NAME] | chat [NAME] | default NAME   its web page, its chat in this terminal (the default agent when no NAME); the default
+//   setup [--yes]                          Boxy, BxOS's desktop assistant, from templates/agents/boxy: made, started, the default
+//   skills [NAME] [show|approve|remove S]  the skills an agent saved for itself, flagged until you review them
+//   ask TEXT [--agent=N] [--thread=T]      one question to a running agent (the default one): its answer, or what it waits to do
+//   approve|reject THREAD [--session]      answer what a run waits for (the bar's Boxy tab uses these)
+//   new NAME [flags]                       `bxAgents new` inside the projects folder (its own wizard)
+//   NAME VERB [args]                       `bxAgents VERB --projectRoot=PROJECT [args]`, with the terminal handed over
+// Where things live is bx-agents' own convention: an agent's data in ~/.bxagents/<name>, the person's settings in ~/.bxagents/Agent.yml.
+// BxOS keeps only its list (ports, the default, added projects) in ~/.config/bxos/agents.json.
+class AiAgentHub {
+	function init( cli, runner = "" ) {
+		variables.FIRST_PORT = 8790;
+		variables.MODULE = "bx-agents";
+		variables.cli = arguments.cli;
+		variables.out = new bxos.util.Out( arguments.cli, "ai agents" );
+		variables.proc = new bxos.util.Proc( arguments.runner );
+		variables.env = new bxos.util.Env();
+		variables.systemd = new bxos.util.Systemd( variables.proc );
+		variables.store = new bxos.util.JsonStore();
+		return this;
+	}
+
+	// ---- where things are ----
+
+	function stateFile() { return variables.env.config( "agents.json" ); }
+	struct function load() { return variables.store.read( stateFile(), { root: "", default: "", entries: [] } ); }
+	function save( required struct state ) { return variables.store.write( "ai agents", stateFile(), arguments.state ); }
+
+	// The projects folder: BXOS_AGENTS_DIR, else the one set with `dir`, else ~/Agents.
+	string function projectsDir( struct state = {} ) {
+		var st = structIsEmpty( arguments.state ) ? load() : arguments.state;
+		var r = variables.env.named( "agentsDir", "" );
+		if ( !len( r ) ) r = st.root ?: "";
+		if ( !len( r ) ) r = variables.env.home() & "/Agents";
+		return reReplace( r, "/+$", "" );
+	}
+
+	string function boxlangHome() { return reReplace( variables.env.named( "boxlangHome", variables.env.home() & "/.boxlang" ), "/+$", "" ); }
+	string function moduleDir() { return boxlangHome() & "/modules/" & variables.MODULE; }
+	string function launcher() {
+		var own = variables.env.named( "bxAgents", "" );
+		if ( len( own ) ) return own;
+		return fileExists( boxlangHome() & "/bin/bxAgents" ) ? boxlangHome() & "/bin/bxAgents" : "bxAgents";
+	}
+	// BoxLang copies module jars here before loading them (DynamicClassLoader, BL-2629) and reuses a copy with the same path and
+	// time. bx-module install keeps the zip's 1980 dates, so a reinstalled jar would load the old copy: it is cleared after every install.
+	string function jarCache() { return variables.env.named( "boxlangJars", "/tmp/boxlang-jars" ); }
+
+	// { installed, version }
+	struct function installed() {
+		var bj = moduleDir() & "/box.json";
+		if ( !fileExists( moduleDir() & "/ModuleConfig.bx" ) || !fileExists( bj ) ) return { installed: false, version: "" };
+		var j = variables.store.load( bj, {} );
+		return { installed: true, version: isStruct( j ) ? j.version ?: "" : "" };
+	}
+
+	// ---- projects ----
+
+	boolean function isProject( required string path ) { return fileExists( arguments.path & "/Agent.yml" ) || fileExists( arguments.path & "/Agent.bx" ); }
+
+	// The agent's name: the top-level `name:` of its Agent.yml, else the folder name (pure).
+	string function nameFrom( required string yaml, required string folder ) {
+		for ( var line in listToArray( arguments.yaml, chr( 10 ) ) ) {
+			var m = reFind( "^name:\s*[""']?([^""'##]+?)[""']?\s*(##.*)?$", line, 1, true );
+			if ( m.pos[ 1 ] && m.len.len() >= 2 && m.len[ 2 ] ) return trim( mid( line, m.pos[ 2 ], m.len[ 2 ] ) );
+		}
+		return arguments.folder;
+	}
+
+	string function nameOf( required string path ) {
+		var folder = listLast( arguments.path, "/" );
+		return fileExists( arguments.path & "/Agent.yml" ) ? nameFrom( fileRead( arguments.path & "/Agent.yml" ), folder ) : folder;
+	}
+
+	string function unitOf( required string name ) { return "bxos-agent-" & lCase( reReplace( arguments.name, "[^A-Za-z0-9_-]", "-", "all" ) ) & ".service"; }
+
+	// The entry for a path, made (with the next free port) when there is none. Changes `state`.
+	struct function entryFor( required struct state, required string path, boolean added = false ) {
+		for ( var e in arguments.state.entries ) if ( e.path == arguments.path ) { if ( arguments.added ) e.added = true; return e; }
+		var used = [];
+		for ( var e in arguments.state.entries ) used.append( e.port );
+		var port = variables.FIRST_PORT;
+		while ( arrayFind( used, port ) ) port++;
+		var made = { path: arguments.path, port: port, added: arguments.added };
+		arguments.state.entries.append( made );
+		return made;
+	}
+
+	// Every project: the folders of the projects folder that hold an Agent.yml or Agent.bx, then the ones added by path.
+	// [ { name, path, port, added, unit, default } ], by name. Changes `state` (ports for new projects).
+	array function projects( required struct state ) {
+		var r = projectsDir( arguments.state );
+		var paths = [];
+		// (MatchBox's directoryList gives nothing with type "dir", so folders are kept by hand)
+		if ( directoryExists( r ) ) for ( var d in directoryList( r, false, "path" ) ) if ( directoryExists( d ) && isProject( d ) ) paths.append( d );
+		for ( var e in arguments.state.entries ) if ( ( e.added ?: false ) && !arrayFind( paths, e.path ) && isProject( e.path ) ) paths.append( e.path );
+		var out = [];
+		for ( var p in paths ) {
+			var e = entryFor( arguments.state, p );
+			var n = nameOf( p );
+			out.append( { name: n, path: p, port: e.port, added: e.added ?: false, unit: unitOf( n ), default: compareNoCase( n, arguments.state.default ?: "" ) == 0 } );
+		}
+		out.sort( function( a, b ) { return compareNoCase( a.name, b.name ); } );
+		return out;
+	}
+
+	// The project called `name` (its agent name or folder name), or {}.
+	struct function byName( required array list, required string name ) {
+		for ( var p in arguments.list ) if ( compareNoCase( p.name, arguments.name ) == 0 || compareNoCase( listLast( p.path, "/" ), arguments.name ) == 0 ) return p;
+		return {};
+	}
+
+	// Words that are commands here, so they can not be agent names on the command line.
+	array function reserved() { return [ "list", "install", "update", "dir", "add", "forget", "new", "start", "stop", "restart", "status", "open", "default", "profile", "setup", "chat", "skills", "ask", "approve", "reject" ]; }
+
+	// The project for NAME, or the default agent's when NAME is "" ({} when there is none).
+	struct function pick( required array list, required string name, required struct state ) {
+		var n = len( arguments.name ) ? arguments.name : ( arguments.state.default ?: "" );
+		return len( n ) ? byName( arguments.list, n ) : {};
+	}
+
+	string function noAgent( required string name ) {
+		return len( arguments.name ) ? "no agent " & arguments.name & " (see: bxos ai agents)" : "no default agent. Set one: bxos ai agents default NAME, or make Boxy: bxos ai agents setup --yes";
+	}
+
+	// ---- BxOS's local model, offered to every agent ----
+
+	function profile() { return new bxos.AiAgentProfile(); }
+	string function userConfig() { return profile().file(); }
+
+	// Writes the profile for the active local model: { ok, model, url, note }.
+	struct function writeProfile() {
+		var ail = new bxos.AiLocal( variables.cli, variables.proc.runner() );
+		var st = ail.load();
+		return profile().write( st.active ?: "", ail.baseUrl( st ) & "/v1" );
+	}
+
+	// ---- the service ----
+
+	/**
+	 * Restarts an agent's service when it is running, without printing (a stopped agent stays stopped).
+	 *
+	 * @param name The agent's name, for example "Boxy".
+	 *
+	 * @return True when it was running and started again.
+	 */
+	boolean function restartIfRunning( required string name ) {
+		var st = load();
+		var p = byName( projects( st ), arguments.name );
+		if ( structIsEmpty( p ) || !running( p ) ) return false;
+		variables.systemd.disable( p.unit, true );
+		return serviceCmdData( p.name ).ok;
+	}
+
+	function unitFile( required string unit ) { return variables.env.xdgConfig( "systemd/user/" & arguments.unit ); }
+
+	// BxOS itself, by its full path: an agent's tools run it, and a user service's PATH may not have ~/.local/bin.
+	string function bxosPath() {
+		var own = variables.proc.selfPath();
+		if ( left( own, 1 ) == "/" ) return own;
+		var r = variables.proc.exec( [ "sh", "-c", 'command -v "$1"', "_", own ], 10 );
+		return r.exitCode == 0 && len( trim( r.output ) ) ? trim( r.output ) : own;
+	}
+
+	// The miniserver BoxLang installs (with bvm), or "boxlang-miniserver" for the PATH.
+	string function miniserver() {
+		var own = variables.env.named( "miniserver", "" );
+		if ( len( own ) ) return own;
+		var r = variables.proc.exec( [ "sh", "-c", "command -v boxlang-miniserver" ], 10 );
+		return r.exitCode == 0 && len( trim( r.output ) ) ? trim( r.output ) : "boxlang-miniserver";
+	}
+
+	// Build, then run the built app in the foreground: `bxAgents serve` starts the miniserver and exits, which systemd would take for
+	// the service ending (and stop the server with it). So the service runs the miniserver itself, in .build where the build wrote
+	// miniserver.json (what bx-agents' deploy targets do too), with the agent's port and host on the command line, which win over the
+	// file, and the build's own BoxLang home, as `serve` sets it. A miniserver path with a space would break the sh line, so it is
+	// refused by start (pure).
+	string function unitText( required struct project ) {
+		var q = function( x ) { return find( " ", x ) ? '"' & x & '"' : x; };
+		var path = arguments.project.path;
+		return new bxos.util.SystemdUnit().render( [
+				{ name: "Unit", lines: [ "Description=BoxLang agent " & arguments.project.name & " (bx-agents)", "After=network.target bxos-ai.service" ] },
+				{ name: "Service", lines: [ "WorkingDirectory=" & path, "Environment=" & q( "BXOS_SELF=" & bxosPath() ),
+						"ExecStartPre=" & q( launcher() ) & " build " & q( "--projectRoot=" & path ) & " --no-banner",
+						// the paths in miniserver.json are relative to .build, which only exists once the build ran (WorkingDirectory is checked first)
+						// the build's own BoxLang home for the server only: the build step before it needs the one bx-agents is installed in
+						"ExecStart=/bin/sh -c " & q( "cd .build && BOXLANG_HOME=" & path & "/.build/runtime exec " & keyWrap( arguments.project ) & miniserver() & " --port " & arguments.project.port & " --host 127.0.0.1" ),
+						"Restart=on-failure", "RestartSec=5" ] },
+				{ name: "Install", lines: [ "WantedBy=default.target" ] }
+			], "Written by bxos ai agents start" );
+	}
+
+	/**
+	 * The `bxos secrets run KEY --` prefix that puts Boxy's cloud API key in its environment, or "" for any other agent or a local model.
+	 *
+	 * @param project The agent project struct.
+	 *
+	 * @return The prefix with a trailing space, or "".
+	 */
+	string function keyWrap( required struct project ) {
+		if ( arguments.project.name != "Boxy" ) return "";
+		var keys = new bxos.BoxyModel().keyEnvs();
+		return keys.len() ? bxosPath() & " secrets run " & keys.toList( " " ) & " -- " : "";
+	}
+
+	boolean function running( required struct project ) { return variables.systemd.isActive( arguments.project.unit, true ); }
+	string function webUrl( required struct project ) { return "http://127.0.0.1:" & arguments.project.port & "/"; }
+
+	/**
+	 * The page a person opens for an agent: its web chat (gateways/chat.bx) when it has one, else the server root.
+	 *
+	 * @param project The agent project struct.
+	 *
+	 * @return The http URL on this machine.
+	 */
+	string function pageUrl( required struct project ) {
+		return fileExists( arguments.project.path & "/gateways/chat.bx" ) ? reReplace( webUrl( arguments.project ), "/$", "" ) & "/chat" : webUrl( arguments.project );
+	}
+
+	// ---- commands ----
+
+	function list( asJson ) {
+		var st = load();
+		var all = projects( st );
+		save( st );
+		var inst = installed();
+		var rows = [];
+		var lines = [];
+		if ( !inst.installed ) lines.append( "bx-agents is not installed. Install it: bxos ai agents install --yes" );
+		for ( var p in all ) {
+			var up = running( p );
+			var fresh = skills( p, st ).filter( function( k ) { return !k.reviewed; } ).len();
+			rows.append( { name: p.name, path: p.path, port: p.port, running: up, default: p.default, added: p.added, unit: p.unit, url: webUrl( p ), unreviewed: fresh } );
+			lines.append( ( p.default ? "● " : "  " ) & p.name & repeatString( " ", max( 1, 16 - len( p.name ) ) ) & ( up ? "running  " & pageUrl( p ) : "stopped  :" & p.port ) & "  " & p.path & ( fresh ? "  (" & fresh & " new skill" & ( fresh == 1 ? "" : "s" ) & " to review)" : "" ) );
+		}
+		if ( !all.len() ) lines.append( "No agents in " & projectsDir( st ) & ". Make Boxy, BxOS's assistant: bxos ai agents setup --yes" );
+		return variables.out.say( "ok", { root: projectsDir( st ), installed: inst.installed, version: inst.version, default: st.default, agents: rows }, arguments.asJson, lines );
+	}
+
+	function dirCmd( path, asJson ) {
+		var st = load();
+		if ( !len( arguments.path ) ) return variables.out.say( "ok", { root: projectsDir( st ), overridden: len( variables.env.named( "agentsDir", "" ) ) > 0 }, arguments.asJson, [ projectsDir( st ) ] );
+		var p = reReplace( replace( arguments.path, "~", variables.env.home() ), "/+$", "" );
+		if ( left( p, 1 ) != "/" ) return variables.out.usage( "give the folder as a full path", arguments.asJson );
+		st.root = p;
+		save( st );
+		var lines = [ "Agent projects folder: " & p ];
+		if ( len( variables.env.named( "agentsDir", "" ) ) ) lines.append( "BXOS_AGENTS_DIR is set and wins over this." );
+		return variables.out.say( "ok", { root: p }, arguments.asJson, lines );
+	}
+
+	function add( path, asJson ) {
+		var p = reReplace( replace( arguments.path, "~", variables.env.home() ), "/+$", "" );
+		if ( left( p, 1 ) != "/" ) p = variables.env.named( "pwd", "." ) & "/" & p;
+		if ( !isProject( p ) ) return variables.out.precondition( p & " is not a bx-agents project (no Agent.yml or Agent.bx)", arguments.asJson );
+		var st = load();
+		var n = nameOf( p );
+		var clash = byName( projects( st ), n );
+		if ( !structIsEmpty( clash ) && clash.path != p ) return variables.out.precondition( "an agent called " & n & " is already at " & clash.path & "; agents keep their data by name (~/.bxagents/" & n & "), so names must differ", arguments.asJson );
+		var e = entryFor( st, p, true );
+		save( st );
+		return variables.out.say( "ok", { name: n, path: p, port: e.port }, arguments.asJson, [ "Added " & n & " (" & p & ") on port " & e.port ] );
+	}
+
+	function forget( name, yes, asJson ) {
+		var st = load();
+		var p = byName( projects( st ), arguments.name );
+		if ( structIsEmpty( p ) ) return variables.out.precondition( "no agent " & arguments.name & " (see: bxos ai agents)", arguments.asJson );
+		var plan = [ "Stop " & p.unit & " and remove it", "Forget " & p.name & " in BxOS's list", "Keep the project " & p.path & " and its data (~/.bxagents/" & p.name & ")" ];
+		if ( !arguments.yes ) return variables.out.plan( "Forget " & p.name, { name: p.name, path: p.path }, arguments.asJson, false, plan );
+		if ( fileExists( unitFile( p.unit ) ) ) {
+			variables.systemd.disable( p.unit, true );
+			fileDelete( unitFile( p.unit ) );
+			variables.systemd.reload( true );
+		}
+		st.entries = st.entries.filter( function( e ) { return e.path != p.path; } );
+		if ( compareNoCase( st.default, p.name ) == 0 ) st.default = "";
+		save( st );
+		var lines = [ "Forgot " & p.name & ". The project and its data are still there." ];
+		if ( left( p.path, len( projectsDir( st ) ) + 1 ) == projectsDir( st ) & "/" ) lines.append( "It is in the projects folder, so it is listed again until you move it." );
+		return variables.out.say( "ok", { name: p.name }, arguments.asJson, lines );
+	}
+
+	// install and update: the same steps, update also restarts the agents that run.
+	function installCmd( channel, isUpdate, yes, dry, asJson ) {
+		var cmd = arguments.isUpdate ? "update" : "install";
+		if ( !variables.proc.has( "bx-module" ) ) return variables.out.precondition( "bx-module is not installed: it comes with BoxLang (bxos boxlang install)", arguments.asJson );
+		var spec = variables.MODULE & "@snapshot";
+		if ( arguments.channel == "stable" ) {
+			var v = stableVersion();
+			if ( !len( v ) ) return variables.out.precondition( "bx-agents has no stable release on ForgeBox yet; use --snapshot", arguments.asJson );
+			spec = variables.MODULE & "@" & v;
+		}
+		var inst = installed();
+		var st = load();
+		var up = projects( st ).filter( function( p ) { return running( p ); } );
+		var plan = [ "bx-module install " & spec & " (into " & boxlangHome() & "/modules)", "Clear " & jarCache() & " (BoxLang's copies of module jars)", "Offer BxOS's local model to every agent: the bxos profile in " & userConfig() ];
+		if ( arguments.isUpdate && up.len() ) plan.append( "Restart the agents that run: " & up.map( function( p ) { return p.name; } ).toList( ", " ) );
+		var data = { spec: spec, channel: arguments.channel, was: inst.version };
+		if ( !arguments.yes || arguments.dry ) return variables.out.plan( ( arguments.isUpdate ? "Update" : "Install" ) & " bx-agents", data, arguments.asJson, arguments.dry, plan );
+		var r = variables.proc.exec( [ "bx-module", "install", spec ], 1200 );
+		if ( r.exitCode != 0 || !installed().installed ) return variables.out.say( "failed", { error: "bx-module install failed", output: variables.proc.why( r ) }, arguments.asJson, [ "error: bx-module install " & spec & " failed", variables.proc.why( r ) ] );
+		if ( directoryExists( jarCache() ) ) directoryDelete( jarCache(), true );
+		var prof = writeProfile();
+		var restarted = [];
+		if ( arguments.isUpdate ) for ( var p in up ) { variables.proc.exec( [ "systemctl", "--user", "restart", p.unit ], 60 ); restarted.append( p.name ); }
+		var now = installed();
+		data.version = now.version;
+		data.profile = prof;
+		data.restarted = restarted;
+		var lines = [ "bx-agents " & now.version & " installed in " & moduleDir() ];
+		lines.append( prof.ok ? "Local model offered to every agent: profile bxos (" & prof.model & " at " & prof.url & ")" : "Profile: " & prof.note );
+		if ( restarted.len() ) lines.append( "Restarted " & restarted.toList( ", " ) );
+		return variables.out.say( "ok", data, arguments.asJson, lines );
+	}
+
+	// The newest version on ForgeBox without -snapshot, or "".
+	string function stableVersion() {
+		var r = new bxos.util.Http( variables.proc ).get( variables.env.named( "forgeboxApi", "https://forgebox.io/api/v1" ) & "/entry/" & variables.MODULE, 30 );
+		if ( !( r.ok ?: false ) ) return "";
+		try {
+			for ( var v in jsonDeserialize( r.output ).data.versions ) if ( !findNoCase( "snapshot", v.version ) ) return v.version;
+		} catch ( any e ) {}
+		return "";
+	}
+
+	function profileCmd( off, asJson ) {
+		var file = userConfig();
+		if ( arguments.off ) {
+			if ( !fileExists( file ) ) return variables.out.say( "ok", { removed: false }, arguments.asJson, [ "There is no " & file ] );
+			new bxos.ConfigService().writeText( "bx-agents user settings", file, profile().remove( fileRead( file ) ) );
+			return variables.out.say( "ok", { removed: true }, arguments.asJson, [ "Removed BxOS's profile from " & file ] );
+		}
+		var r = writeProfile();
+		if ( !r.ok ) return variables.out.precondition( r.note, arguments.asJson );
+		return variables.out.say( "ok", r, arguments.asJson, [ "profile bxos: " & r.model & " at " & r.url, "An agent uses it with `profile: bxos` in its Agent.yml." ] );
+	}
+
+	/**
+	 * Starts, stops, restarts or reports an agent's service (the user unit bxos-agent-NAME.service).
+	 *
+	 * A start, stop or restart also sends a desktop notice when it is not run from a terminal (the bar menu, a shortcut, a script), so a click
+	 * on "Restart" is never silent: the notice says what happened, or why it did not.
+	 *
+	 * @param verb start, stop, restart or status.
+	 * @param name The agent. For restart an empty name means the default agent.
+	 * @param asJson True for the JSON envelope.
+	 *
+	 * @return The exit code: 0 done, 4 no such agent or bx-agents missing, 6 systemctl failed.
+	 */
+	function serviceCmd( verb, name, asJson ) {
+		var st = load();
+		var p = arguments.verb == "restart" ? pick( projects( st ), arguments.name, st ) : byName( projects( st ), arguments.name );
+		save( st );
+		if ( structIsEmpty( p ) ) {
+			var none = arguments.verb == "restart" ? noAgent( arguments.name ) : "no agent " & arguments.name & " (see: bxos ai agents)";
+			if ( arguments.verb != "status" ) announce( "Boxy agents", none );
+			return variables.out.precondition( none, arguments.asJson );
+		}
+		if ( arguments.verb == "status" ) {
+			var up = running( p );
+			return variables.out.say( "ok", { name: p.name, running: up, port: p.port, url: pageUrl( p ), unit: p.unit, path: p.path }, arguments.asJson, [ p.name & ( up ? " is running at " & pageUrl( p ) : " is stopped (port " & p.port & ")" ) ] );
+		}
+		if ( arguments.verb == "start" || arguments.verb == "restart" ) {
+			var word = arguments.verb == "restart" ? "restart" : "start";
+			if ( !installed().installed ) {
+				announce( p.name, "Could not " & word & ": bx-agents is not installed (bxos ai agents install --yes)" );
+				return variables.out.precondition( "bx-agents is not installed: bxos ai agents install --yes", arguments.asJson );
+			}
+			if ( find( " ", miniserver() ) ) return variables.out.precondition( "the path of boxlang-miniserver has a space (" & miniserver() & "); set BXOS_MINISERVER to one without", arguments.asJson );
+			// a restart is a stop and a start again: the same two steps as the commands, so a unit that was stopped (or never ran) just starts
+			if ( arguments.verb == "restart" ) variables.systemd.disable( p.unit, true );
+			var started = serviceCmdData( p.name );
+			if ( !started.ok ) {
+				announce( p.name, "Could not " & word & " " & p.name & ": " & left( started.error, 200 ) );
+				return variables.out.say( "failed", { error: "systemctl start failed", output: started.error }, arguments.asJson, [ "error: could not start " & p.unit, started.error ] );
+			}
+			announce( p.name, ( arguments.verb == "restart" ? "Restarted" : "Started" ) & " " & p.name & ": it builds, then answers at " & pageUrl( p ) );
+			return variables.out.say( "ok", { name: p.name, url: pageUrl( p ), unit: p.unit, restarted: arguments.verb == "restart" }, arguments.asJson, [ ( arguments.verb == "restart" ? "Restarted " : "Started " ) & p.name & ": it builds, then answers at " & pageUrl( p ), "Its log: journalctl --user -u " & p.unit ] );
+		}
+		var r = variables.systemd.disable( p.unit, true );
+		announce( p.name, r.exitCode == 0 ? "Stopped " & p.name : "Could not stop " & p.name );
+		return variables.out.say( r.exitCode == 0 ? "ok" : "failed", { name: p.name, unit: p.unit }, arguments.asJson, [ r.exitCode == 0 ? "Stopped " & p.name : "error: could not stop " & p.unit ] );
+	}
+
+	/**
+	 * Sends a desktop notice about an agent action, unless the person is looking at a terminal (the command line already says it).
+	 *
+	 * @param title The notice title, the agent's name.
+	 * @param body What happened.
+	 *
+	 * @return Nothing; no notify-send only means no notice.
+	 */
+	function announce( title, body ) {
+		if ( CLIIsTerminal() || !variables.proc.has( "notify-send" ) ) return;
+		variables.proc.exec( [ "notify-send", "--app-name=Boxy", arguments.title, left( arguments.body, 400 ) ], 10 );
+	}
+
+	function openCmd( name, asJson ) {
+		var st = load();
+		var p = pick( projects( st ), arguments.name, st );
+		if ( structIsEmpty( p ) ) return variables.out.precondition( noAgent( arguments.name ), arguments.asJson );
+		if ( !running( p ) ) return variables.out.precondition( p.name & " is not running. Start it: bxos ai agents start " & p.name, arguments.asJson );
+		variables.proc.detach( [ "xdg-open", pageUrl( p ) ] );
+		return variables.out.say( "ok", { name: p.name, url: pageUrl( p ) }, arguments.asJson, [ "Opened " & pageUrl( p ) ] );
+	}
+
+	function defaultCmd( name, asJson ) {
+		var st = load();
+		if ( !len( arguments.name ) ) return variables.out.say( "ok", { default: st.default }, arguments.asJson, [ len( st.default ) ? st.default : "No default agent. Set one: bxos ai agents default NAME" ] );
+		var p = byName( projects( st ), arguments.name );
+		if ( structIsEmpty( p ) ) return variables.out.precondition( "no agent " & arguments.name & " (see: bxos ai agents)", arguments.asJson );
+		st.default = p.name;
+		save( st );
+		return variables.out.say( "ok", { default: p.name }, arguments.asJson, [ "Default agent: " & p.name ] );
+	}
+
+	// The chat of an agent in this terminal (the default agent when no NAME). A running agent is reached at its address, so the
+	// chat, the web page and the bar share one agent; a stopped one is run here for the chat.
+	function chatCmd( name, window, asJson ) {
+		var st = load();
+		var p = pick( projects( st ), arguments.name, st );
+		if ( structIsEmpty( p ) ) return variables.out.precondition( noAgent( arguments.name ), arguments.asJson );
+		if ( !installed().installed ) return variables.out.precondition( "bx-agents is not installed: bxos ai agents install --yes", arguments.asJson );
+		if ( !arguments.window ) return handOver( chatArgv( p, running( p ) ), p.path );
+		// a keyboard shortcut has no terminal: open one that runs this same command for the agent
+		var term = new bxos.Ai( variables.cli ).terminal();
+		if ( structIsEmpty( term ) ) return variables.out.precondition( "no terminal is installed (ghostty, kitty, alacritty, foot, konsole)", arguments.asJson );
+		var argv = duplicate( term.argv );
+		for ( var x in [ bxosPath(), "ai", "agents", "chat", p.name ] ) argv.append( x );
+		variables.proc.detach( argv );
+		return variables.out.say( "ok", { agent: p.name, terminal: term.id }, arguments.asJson, [ "Opened the chat of " & p.name & " in " & term.id ] );
+	}
+
+	// `bxAgents chat` for a project: connected to its server when it runs (pure).
+	array function chatArgv( required struct project, required boolean up ) {
+		var a = [ launcher(), "chat", "--projectRoot=" & arguments.project.path ];
+		if ( arguments.up ) a.append( "--connect=" & reReplace( webUrl( arguments.project ), "/$", "" ) );
+		return a;
+	}
+
+	// ---- asking a running agent (its own API, /__bxagents) ----
+
+	struct function api( required struct project, required string route, required struct body, numeric maxTime = 300 ) {
+		return new bxos.util.Http( variables.proc ).request( "POST", webUrl( arguments.project ) & "__bxagents/" & arguments.route, jsonSerialize( arguments.body ), arguments.maxTime );
+	}
+
+	// What /invoke answered: { answer, pending: [ { tool, args } ] } (pure).
+	struct function invokeSummary( required string body ) {
+		var out = { answer: "", pending: [] };
+		var j = {};
+		try { j = jsonDeserialize( arguments.body ); } catch ( any e ) { out.answer = arguments.body; return out; }
+		var o = j.output ?: "";
+		if ( isSimpleValue( o ) ) { out.answer = o; return out; }
+		for ( var a in ( ( o.data ?: {} ).pendingActions ?: [] ) ) out.pending.append( { tool: a.toolName ?: "", args: a.toolArgs ?: {} } );
+		out.answer = ( ( o.data ?: {} ).assistantMessage ?: {} ).content ?: "";
+		return out;
+	}
+
+	// The frames of a server-sent event stream: [ { event, data } ] (pure).
+	array function frames( required string text ) {
+		var out = [];
+		for ( var block in listToArray( replace( arguments.text, chr( 13 ), "", "all" ), chr( 10 ) & chr( 10 ), false, true ) ) {
+			var ev = "";
+			var data = [];
+			for ( var line in listToArray( block, chr( 10 ) ) ) {
+				if ( left( line, 6 ) == "event:" ) ev = trim( mid( line, 7, len( line ) ) );
+				else if ( left( line, 5 ) == "data:" ) data.append( left( line, 6 ) == "data: " ? mid( line, 7, len( line ) ) : mid( line, 6, len( line ) ) );
+			}
+			if ( len( ev ) ) out.append( { event: ev, data: data.toList( chr( 10 ) ) } );
+		}
+		return out;
+	}
+
+	// What /resume streamed: { answer, tools: [ name ], pending: [ { tool, args } ] } (pure).
+	struct function resumeSummary( required string text ) {
+		var out = { answer: "", tools: [], pending: [] };
+		for ( var f in frames( arguments.text ) ) {
+			var d = {};
+			try { d = jsonDeserialize( f.data ); } catch ( any e ) { continue; }
+			if ( !isStruct( d ) ) continue;
+			if ( f.event == "tool" && ( d.status ?: "" ) == "ok" ) out.tools.append( d.name ?: "" );
+			if ( f.event == "suspended" ) for ( var a in d.pendingActions ?: [] ) out.pending.append( { tool: a.toolName ?: "", args: a.toolArgs ?: {} } );
+			if ( f.event == "chunk" ) {
+				var ch = isArray( d.choices ?: "" ) ? d.choices : [];
+				if ( !ch.len() || !isStruct( ch[ 1 ] ) ) continue;
+				var piece = ( ch[ 1 ].delta ?: {} ).content ?: "";
+				if ( !isNull( piece ) && isSimpleValue( piece ) ) out.answer &= piece;
+			}
+		}
+		return out;
+	}
+
+	array function pendingLines( required array pending, required string agent, required string thread ) {
+		var lines = [];
+		for ( var a in arguments.pending ) lines.append( arguments.agent & " wants to run " & a.tool & " " & jsonSerialize( a.args ) );
+		if ( arguments.pending.len() ) lines.append( "Approve: bxos ai agents approve " & arguments.thread & "   Reject: bxos ai agents reject " & arguments.thread );
+		return lines;
+	}
+
+	// One question to an agent's running web API: { ok, agent, thread, answer, pending } or { ok: false, why: "precondition"|"failed", error, agent, output }.
+	// `thread` keeps a conversation going; "" makes a new one (bxos- and 12 hex digits).
+	function askData( text, agent, thread ) {
+		var st = load();
+		var p = pick( projects( st ), arguments.agent, st );
+		if ( structIsEmpty( p ) ) return { ok: false, why: "precondition", error: noAgent( arguments.agent ) };
+		if ( !running( p ) ) return { ok: false, why: "precondition", error: p.name & " is not running. Start it: bxos ai agents start " & p.name, agent: p.name };
+		var t = len( arguments.thread ) ? arguments.thread : "bxos-" & lCase( left( replace( createUUID(), "-", "", "all" ), 12 ) );
+		var r = api( p, "invoke", { input: arguments.text, threadId: t }, 600 );
+		if ( !r.ok ) return { ok: false, why: "failed", error: "HTTP " & r.status, output: left( r.body, 500 ), agent: p.name };
+		var s = invokeSummary( r.body );
+		return { ok: true, agent: p.name, thread: t, answer: s.answer, pending: s.pending };
+	}
+
+	function askCmd( text, agent, thread, asJson ) {
+		if ( !len( trim( arguments.text ) ) ) return variables.out.usage( "ai agents ask TEXT [--agent=NAME] [--thread=ID]", arguments.asJson );
+		var a = askData( arguments.text, arguments.agent, arguments.thread );
+		if ( !a.ok && a.why == "precondition" ) return variables.out.precondition( a.error, arguments.asJson );
+		if ( !a.ok ) return variables.out.say( "failed", { agent: a.agent, error: a.error, output: a.output }, arguments.asJson, [ "error: " & a.agent & " did not answer (" & a.error & ")" ] );
+		var lines = len( a.answer ) ? [ a.answer ] : [];
+		for ( var l in pendingLines( a.pending, a.agent, a.thread ) ) lines.append( l );
+		return variables.out.say( "ok", { agent: a.agent, thread: a.thread, answer: a.answer, pending: a.pending }, arguments.asJson, lines );
+	}
+
+	function decideCmd( thread, decision, agent, asJson ) {
+		if ( !len( arguments.thread ) ) return variables.out.usage( "ai agents approve|reject THREAD [--agent=NAME] [--session]", arguments.asJson );
+		var st = load();
+		var p = pick( projects( st ), arguments.agent, st );
+		if ( structIsEmpty( p ) ) return variables.out.precondition( noAgent( arguments.agent ), arguments.asJson );
+		if ( !running( p ) ) return variables.out.precondition( p.name & " is not running", arguments.asJson );
+		var r = api( p, "resume", { threadId: arguments.thread, decision: arguments.decision }, 900 );
+		if ( !r.ok ) return variables.out.say( "failed", { agent: p.name, error: "HTTP " & r.status, output: left( r.body, 500 ) }, arguments.asJson, [ "error: " & p.name & " did not take the answer (HTTP " & r.status & ")" ] );
+		var s = resumeSummary( r.body );
+		var lines = [ ( arguments.decision == "reject" ? "Rejected." : "Approved." ) & ( s.tools.len() ? " Ran: " & s.tools.toList( ", " ) : "" ) ];
+		if ( len( s.answer ) ) lines.append( s.answer );
+		for ( var l in pendingLines( s.pending, p.name, arguments.thread ) ) lines.append( l );
+		return variables.out.say( "ok", { agent: p.name, thread: arguments.thread, decision: arguments.decision, ran: s.tools, answer: s.answer, pending: s.pending }, arguments.asJson, lines );
+	}
+
+	// ---- Boxy ----
+
+	// Boxy's files, from templates/agents/boxy (packed with BxOS): [ path relative to the project ].
+	array function boxyFiles() { return new bxos.util.Res().list( "templates/agents/boxy" ); }
+
+	function boxyCmd( yes, dry, noStart, asJson ) {
+		if ( !installed().installed ) return variables.out.precondition( "bx-agents is not installed: bxos ai agents install --yes", arguments.asJson );
+		var st = load();
+		var dir = projectsDir( st ) & "/Boxy";
+		var have = byName( projects( st ), "Boxy" );
+		if ( !structIsEmpty( have ) ) return variables.out.precondition( "Boxy is already at " & have.path & ". Start it: bxos ai agents start Boxy", arguments.asJson );
+		if ( directoryExists( dir ) ) return variables.out.precondition( dir & " is there already and is not an agent project; move it away first", arguments.asJson );
+		var files = boxyFiles();
+		var plan = [ "Make " & dir & " from BxOS's Boxy template (" & files.len() & " files: Agent.bx, instructions.md, tools/BxOS.bx)",
+			"Boxy uses your local model (the bxos profile); its tools run bxos, and the ones that change something wait for your OK",
+			"Make Boxy your default agent (Super+Period opens its chat)" ];
+		if ( !arguments.noStart ) plan.append( "Start it: it builds, then answers on 127.0.0.1" );
+		if ( !arguments.yes || arguments.dry ) return variables.out.plan( "Make Boxy", { path: dir, files: files }, arguments.asJson, arguments.dry, plan );
+		var res = new bxos.util.Res();
+		for ( var f in files ) {
+			var target = dir & "/" & f;
+			directoryCreate( getDirectoryFromPath( target ), true, true );
+			fileWrite( target, res.text( "templates/agents/boxy/" & f ) );
+		}
+		if ( !profile().present() ) writeProfile();
+		st = load();
+		entryFor( st, dir );
+		st.default = "Boxy";
+		save( st );
+		var lines = [ "Made Boxy in " & dir & ", your default agent." ];
+		var data = { path: dir, default: true, started: false };
+		if ( !arguments.noStart ) {
+			var started = serviceCmdData( "Boxy" );
+			data.started = started.ok;
+			lines.append( started.ok ? "Started: it answers at " & started.url & " in a minute (it builds first). Chat: bxos ai agents chat" : "Not started: " & started.error );
+		}
+		return variables.out.say( "ok", data, arguments.asJson, lines );
+	}
+
+	// Starts an agent's service without printing: { ok, url, error }.
+	struct function serviceCmdData( required string name ) {
+		var st = load();
+		var p = byName( projects( st ), arguments.name );
+		save( st );
+		if ( structIsEmpty( p ) ) return { ok: false, url: "", error: "no agent " & arguments.name };
+		if ( find( " ", miniserver() ) ) return { ok: false, url: "", error: "the path of boxlang-miniserver has a space" };
+		directoryCreate( getDirectoryFromPath( unitFile( p.unit ) ), true, true );
+		fileWrite( unitFile( p.unit ), unitText( p ) );
+		variables.systemd.reload( true );
+		var r = variables.systemd.enable( p.unit, true, 120 );
+		return { ok: r.exitCode == 0, url: pageUrl( p ), error: r.exitCode == 0 ? "" : variables.proc.why( r ) };
+	}
+
+	// ---- the skills an agent saved for itself ----
+
+	// Where bx-agents keeps an agent's data by default: ~/.bxagents/NAME (an Agent.yml with data.home, or BXAGENTS_HOME, moves it).
+	string function agentDataHome( required struct project ) { return variables.env.home() & "/.bxagents/" & arguments.project.name; }
+
+	// The skill's name and description from its SKILL.md front matter (pure).
+	struct function skillMeta( required string text, required string folder ) {
+		var out = { name: arguments.folder, description: "" };
+		var lines = listToArray( arguments.text, chr( 10 ) );
+		if ( !lines.len() || trim( lines[ 1 ] ) != "---" ) return out;
+		for ( var i = 2; i <= lines.len(); i++ ) {
+			var l = lines[ i ];
+			if ( trim( l ) == "---" ) break;
+			var m = reFind( "^(name|description):\s*[""']?(.*?)[""']?\s*$", l, 1, true );
+			if ( m.pos[ 1 ] && m.len.len() >= 3 ) out[ mid( l, m.pos[ 2 ], m.len[ 2 ] ) ] = mid( l, m.pos[ 3 ], m.len[ 3 ] );
+		}
+		return out;
+	}
+
+	string function reviewKey( required struct project, required string skill ) { return lCase( arguments.project.name & "/" & arguments.skill ); }
+
+	// [ { folder, name, description, file, reviewed } ], by folder. A skill counts as reviewed while its SKILL.md is what you approved:
+	// the agent saving over it flags it again.
+	array function skills( required struct project, required struct state ) {
+		var base = agentDataHome( arguments.project ) & "/skills";
+		var out = [];
+		if ( !directoryExists( base ) ) return out;
+		var seen = isStruct( arguments.state.reviewed ?: "" ) ? arguments.state.reviewed : {};
+		for ( var d in directoryList( base, false, "path" ) ) {
+			var f = d & "/SKILL.md";
+			if ( !fileExists( f ) ) continue;
+			var text = fileRead( f );
+			var folder = listLast( d, "/" );
+			var meta = skillMeta( text, folder );
+			out.append( { folder: folder, name: meta.name, description: meta.description, file: f, reviewed: ( seen[ reviewKey( arguments.project, folder ) ] ?: "" ) == hash( text ) } );
+		}
+		out.sort( function( a, b ) { return compareNoCase( a.folder, b.folder ); } );
+		return out;
+	}
+
+	function skillsCmd( words, yes, asJson ) {
+		var w = arguments.words;
+		var verbs = [ "show", "approve", "remove" ];
+		var name = "";
+		var verb = "list";
+		var skill = "";
+		if ( w.len() >= 1 && arrayFind( verbs, w[ 1 ] ) ) { verb = w[ 1 ]; skill = w.len() >= 2 ? w[ 2 ] : ""; }
+		else if ( w.len() >= 1 ) { name = w[ 1 ]; if ( w.len() >= 2 ) { verb = w[ 2 ]; skill = w.len() >= 3 ? w[ 3 ] : ""; } }
+		if ( !arrayFind( [ "list", "show", "approve", "remove" ], verb ) ) return variables.out.usage( "ai agents skills [NAME] [show|approve|remove SKILL|--all]", arguments.asJson );
+		var st = load();
+		var p = pick( projects( st ), name, st );
+		if ( structIsEmpty( p ) ) return variables.out.precondition( noAgent( name ), arguments.asJson );
+		var all = skills( p, st );
+		if ( verb == "list" ) {
+			var lines = [];
+			for ( var k in all ) lines.append( ( k.reviewed ? "  " : "● " ) & k.folder & repeatString( " ", max( 1, 24 - len( k.folder ) ) ) & ( k.reviewed ? "reviewed  " : "new       " ) & left( k.description, 70 ) );
+			if ( !all.len() ) lines.append( p.name & " has saved no skills of its own yet." );
+			else lines.append( "Read one: bxos ai agents skills " & p.name & " show SKILL. Mark it reviewed: ... approve SKILL (or --all)." );
+			var fresh = all.filter( function( k ) { return !k.reviewed; } ).len();
+			return variables.out.say( "ok", { agent: p.name, home: agentDataHome( p ) & "/skills", skills: all, unreviewed: fresh }, arguments.asJson, lines );
+		}
+		var targets = all;
+		if ( !( verb == "approve" && structKeyExists( variables, "allFlag" ) && variables.allFlag ) ) {
+			if ( !len( skill ) ) return variables.out.usage( "name the skill: bxos ai agents skills " & p.name & " " & verb & " SKILL", arguments.asJson );
+			targets = all.filter( function( k ) { return compareNoCase( k.folder, skill ) == 0; } );
+			if ( !targets.len() ) return variables.out.precondition( p.name & " has no skill " & skill & " (see: bxos ai agents skills " & p.name & ")", arguments.asJson );
+		}
+		if ( verb == "show" ) return variables.out.say( "ok", { agent: p.name, skill: targets[ 1 ], text: fileRead( targets[ 1 ].file ) }, arguments.asJson, listToArray( fileRead( targets[ 1 ].file ), chr( 10 ), true ) );
+		if ( verb == "approve" ) {
+			if ( !isStruct( st.reviewed ?: "" ) ) st.reviewed = {};
+			for ( var k in targets ) st.reviewed[ reviewKey( p, k.folder ) ] = hash( fileRead( k.file ) );
+			save( st );
+			return variables.out.say( "ok", { agent: p.name, approved: targets.map( function( k ) { return k.folder; } ) }, arguments.asJson, [ "Reviewed: " & targets.map( function( k ) { return k.folder; } ).toList( ", " ) ] );
+		}
+		var t = targets[ 1 ];
+		if ( !arguments.yes ) return variables.out.plan( "Remove the skill " & t.folder & " of " & p.name, { agent: p.name, skill: t.folder }, arguments.asJson, false, [ "Delete " & getDirectoryFromPath( t.file ), p.name & " stops using it from its next start" ] );
+		directoryDelete( getDirectoryFromPath( t.file ), true );
+		if ( isStruct( st.reviewed ?: "" ) ) structDelete( st.reviewed, reviewKey( p, t.folder ) );
+		save( st );
+		return variables.out.say( "ok", { agent: p.name, removed: t.folder }, arguments.asJson, [ "Removed " & t.folder & ". " & p.name & " stops using it from its next start." ] );
+	}
+
+	// What was typed after `agents` and the words given (`agents Boxy`, `agents new Boxy`): the exact flags and values (pure).
+	array function after( required array raw, required array lead ) {
+		var at = 0;
+		for ( var i = 1; i <= arguments.raw.len(); i++ ) if ( arguments.raw[ i ] == "agents" ) { at = i; break; }
+		if ( !at ) return [];
+		var need = 1;
+		var i = at + 1;
+		while ( i <= arguments.raw.len() && need <= arguments.lead.len() ) {
+			if ( arguments.raw[ i ] == arguments.lead[ need ] ) need++;
+			i++;
+		}
+		var out = [];
+		for ( ; i <= arguments.raw.len(); i++ ) out.append( arguments.raw[ i ] );
+		return out;
+	}
+
+	// The argv for `bxAgents VERB --projectRoot=PATH args` (pure).
+	array function passArgv( required string path, required array typed ) {
+		var a = [ launcher() ];
+		if ( arguments.typed.len() ) a.append( arguments.typed[ 1 ] );
+		a.append( "--projectRoot=" & arguments.path );
+		for ( var i = 2; i <= arguments.typed.len(); i++ ) a.append( arguments.typed[ i ] );
+		return a;
+	}
+
+	// Runs bxAgents with this terminal: its own output, its own exit code.
+	function handOver( required array argv, required string dir ) {
+		var rest = [];
+		for ( var i = 2; i <= arguments.argv.len(); i++ ) rest.append( arguments.argv[ i ] );
+		var r = systemExecute( arguments.argv[ 1 ], rest, 0, false, arguments.dir, "", "", true, {}, true );
+		return r.exitCode;
+	}
+
+	function newCmd( name, typed, asJson ) {
+		if ( !new bxos.util.Names().valid( "label", arguments.name ) ) return variables.out.usage( "an agent name is " & new bxos.util.Names().rule( "label" ), arguments.asJson );
+		if ( arrayFind( reserved(), lCase( arguments.name ) ) ) return variables.out.usage( arguments.name & " is a command here; pick another name", arguments.asJson );
+		if ( !installed().installed ) return variables.out.precondition( "bx-agents is not installed: bxos ai agents install --yes", arguments.asJson );
+		var st = load();
+		if ( !structIsEmpty( byName( projects( st ), arguments.name ) ) ) return variables.out.precondition( "there is already an agent called " & arguments.name, arguments.asJson );
+		var r = projectsDir( st );
+		directoryCreate( r, true, true );
+		var argv = [ launcher(), "new", arguments.name ];
+		for ( var t in arguments.typed ) argv.append( t );
+		return handOver( argv, r );
+	}
+
+	function passCmd( name, typed, asJson ) {
+		var p = byName( projects( load() ), arguments.name );
+		if ( structIsEmpty( p ) ) return variables.out.usage( "no agent or command " & arguments.name & " (see: bxos ai agents)", arguments.asJson );
+		if ( !installed().installed ) return variables.out.precondition( "bx-agents is not installed: bxos ai agents install --yes", arguments.asJson );
+		if ( !arguments.typed.len() ) return serviceCmd( "status", p.name, arguments.asJson );
+		return handOver( passArgv( p.path, arguments.typed ), p.path );
+	}
+
+	// `bxos ai agents WORDS` (words after "agents").
+	function run( words, opts, asJson, raw = [] ) {
+		var w = arguments.words;
+		var o = duplicate( arguments.opts );
+		var yes = structKeyExists( o, "yes" );
+		var dry = structKeyExists( o, "dry-run" );
+		var sub = w.len() ? w[ 1 ] : "list";
+		var channel = structKeyExists( o, "stable" ) ? "stable" : "snapshot";
+		if ( sub == "list" && w.len() <= 1 ) return list( arguments.asJson );
+		if ( ( sub == "install" || sub == "update" ) && w.len() == 1 ) return installCmd( channel, sub == "update", yes, dry, arguments.asJson );
+		if ( sub == "dir" && w.len() <= 2 ) return dirCmd( w.len() == 2 ? w[ 2 ] : "", arguments.asJson );
+		if ( sub == "add" && w.len() == 2 ) return add( w[ 2 ], arguments.asJson );
+		if ( sub == "forget" && w.len() == 2 ) return forget( w[ 2 ], yes, arguments.asJson );
+		if ( sub == "profile" && w.len() == 1 ) return profileCmd( structKeyExists( o, "off" ), arguments.asJson );
+		if ( arrayFind( [ "start", "stop", "status" ], sub ) && w.len() == 2 ) return serviceCmd( sub, w[ 2 ], arguments.asJson );
+		if ( sub == "restart" && w.len() <= 2 ) return serviceCmd( sub, w.len() == 2 ? w[ 2 ] : "", arguments.asJson );
+		if ( sub == "status" && w.len() == 1 ) return list( arguments.asJson );
+		if ( sub == "open" && w.len() <= 2 ) return openCmd( w.len() == 2 ? w[ 2 ] : "", arguments.asJson );
+		if ( sub == "chat" && w.len() <= 2 ) return chatCmd( w.len() == 2 ? w[ 2 ] : "", structKeyExists( o, "window" ), arguments.asJson );
+		if ( sub == "ask" && w.len() >= 2 ) {
+			var words = [];
+			for ( var i = 2; i <= w.len(); i++ ) words.append( w[ i ] );
+			return askCmd( words.toList( " " ), o.agent ?: "", o.thread ?: "", arguments.asJson );
+		}
+		if ( ( sub == "approve" || sub == "reject" ) && w.len() == 2 ) return decideCmd( w[ 2 ], sub == "reject" ? "reject" : ( structKeyExists( o, "session" ) ? "approve_session" : "approve" ), o.agent ?: "", arguments.asJson );
+		if ( sub == "setup" && w.len() == 1 ) return boxyCmd( yes, dry, structKeyExists( o, "no-start" ) || ( structKeyExists( o, "start" ) && o.start == false ), arguments.asJson );
+		if ( sub == "skills" ) {
+			variables.allFlag = structKeyExists( o, "all" );
+			var rest = [];
+			for ( var i = 2; i <= w.len(); i++ ) rest.append( w[ i ] );
+			return skillsCmd( rest, yes, arguments.asJson );
+		}
+		if ( sub == "default" && w.len() <= 2 ) return defaultCmd( w.len() == 2 ? w[ 2 ] : "", arguments.asJson );
+		if ( sub == "new" && w.len() == 2 ) return newCmd( w[ 2 ], after( arguments.raw, [ "new", w[ 2 ] ] ), arguments.asJson );
+		if ( !arrayFind( reserved(), sub ) ) return passCmd( sub, after( arguments.raw, [ sub ] ), arguments.asJson );
+		return variables.out.usage( new bxos.CommandSpec().usage( "ai" ), arguments.asJson );
+	}
+}

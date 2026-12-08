@@ -29,7 +29,7 @@ for g in d['groups']:
             if u.split()[0]!=c['name']: problems.append('usage of %s starts with %s'%(c['name'],u.split()[0]))
         for e in c['examples']:
             w=e.split()
-            if w[0]!='bxrig' or len(w)<2 or w[1] not in routes: problems.append('example of %s names no command: %s'%(c['name'],e))
+            if w[0]!='bxos' or len(w)<2 or w[1] not in routes: problems.append('example of %s names no command: %s'%(c['name'],e))
         known={f['name'] for f in c.get('flags',[])}|GLOBAL
         for u in c['usage']+c['examples']:
             for fl in re.findall(r'--([a-z][a-z0-9-]*)',u):
@@ -37,23 +37,23 @@ for g in d['groups']:
         for f in c.get('flags',[]):
             if f['type'] not in ('bool','value','any'): problems.append('bad flag type for %s --%s'%(c['name'],f['name']))
         if not c['summary'].endswith('.'): problems.append('the summary of %s should end with a full stop'%c['name'])
-        if not c.get('brief') or len(c['brief'])>60: problems.append('%s needs a brief of at most 60 characters (the one line in bxrig help)'%c['name'])
+        if not c.get('brief') or len(c['brief'])>60: problems.append('%s needs a brief of at most 60 characters (the one line in bxos help)'%c['name'])
         if '—' in json.dumps(c,ensure_ascii=False): problems.append('em dash in '+c['name'])
         for f in c.get('flags',[]):
             if len(f.get('desc',''))>70: problems.append('the description of %s --%s is longer than 70 characters'%(c['name'],f['name']))
 if problems:
     sys.stderr.write('\n'.join(problems)+'\n'); sys.exit(1)
 
-def anchor(n): return 'bxrig-'+n
-L=['---','title: Command reference','order: 1','summary: Every bxrig command with its usage, examples and exit codes.','---','',
+def anchor(n): return 'bxos-'+n
+L=['---','title: Command reference','order: 1','summary: Every bxos command with its usage, examples and exit codes.','---','',
 '# Command reference','',
-'Every command is `bxrig NAME ...`. This page is generated from `docs/reference/cli.json`; the same data answers `bxrig help` and `bxrig help NAME` in the terminal. The [command contract](../architecture/COMMAND-CONTRACT.md) has the details behind each one.','',
+'Every command is `bxos NAME ...`. This page is generated from `docs/reference/cli.json`; the same data answers `bxos help` and `bxos help NAME` in the terminal. The [command contract](../architecture/COMMAND-CONTRACT.md) has the details behind each one.','',
 '## How commands behave','',
 '| Flag | What it does |','|---|---|',
 '| `--json` | Print one JSON object instead of text (see below). Every command takes it. |',
 '| `--yes` | Apply a change that installs packages or edits system files. Without it you get the plan and exit code 2. |',
 '| `--dry-run` | Print the plan or the exact commands and exit 0. Nothing is changed. |',
-'| `--force` | Where it exists: replace a file BxRig would otherwise keep because you edited it. |','',
+'| `--force` | Where it exists: replace a file BxOS would otherwise keep because you edited it. |','',
 'Settings that only touch your own config (a theme, the bar, the font) act at once and need no `--yes`.','',
 '### Exit codes','',
 '| Code | Meaning |','|---|---|',
@@ -77,8 +77,8 @@ for g in d['groups']:
 for g in d['groups']:
     L+=['## '+g['title'],'',g['blurb'],'']
     for c in g['commands']:
-        L+=['### `bxrig %s` {#%s}'%(c['name'],anchor(c['name'])),'',c['summary'],'']
-        L+=['```text']+['bxrig '+u for u in c['usage']]+['```','']
+        L+=['### `bxos %s` {#%s}'%(c['name'],anchor(c['name'])),'',c['summary'],'']
+        L+=['```text']+['bxos '+u for u in c['usage']]+['```','']
         if c['mutates']: L+=['Changes the system: needs `--yes`. Without it you get the plan (exit 2); `--dry-run` shows it and exits 0.','']
         if c['examples']: L+=['```bash']+c['examples']+['```','']
         if c.get('note'): L+=['> '+c['note'],'']
@@ -105,9 +105,9 @@ if [[ "${1:-}" == --check ]]; then
 	ok=1
 	cmp -s "$tmpdir/commands.md" "$root/docs/reference/commands.md" || { echo "docs/reference/commands.md is out of date: run bootstrap/gen-docs.sh" >&2; ok=0; }
 	cmp -s "$tmpdir/command-flags.md" "$root/docs/reference/command-flags.md" || { echo "docs/reference/command-flags.md is out of date: run bootstrap/gen-docs.sh" >&2; ok=0; }
-	cmp -s "$tmpdir/CommandFlagData.bx" "$root/src/bxrig/CommandFlagData.bx" || { echo "src/bxrig/CommandFlagData.bx is out of date: run bootstrap/gen-docs.sh" >&2; ok=0; }
+	cmp -s "$tmpdir/CommandFlagData.bx" "$root/src/bxos/CommandFlagData.bx" || { echo "src/bxos/CommandFlagData.bx is out of date: run bootstrap/gen-docs.sh" >&2; ok=0; }
 	[[ $ok == 1 ]] && echo "command reference is current" || exit 1
 else
-	cp "$tmpdir/commands.md" "$root/docs/reference/commands.md"; cp "$tmpdir/command-flags.md" "$root/docs/reference/command-flags.md"; cp "$tmpdir/CommandFlagData.bx" "$root/src/bxrig/CommandFlagData.bx";
-	echo "wrote docs/reference/commands.md, command-flags.md, and src/bxrig/CommandFlagData.bx"
+	cp "$tmpdir/commands.md" "$root/docs/reference/commands.md"; cp "$tmpdir/command-flags.md" "$root/docs/reference/command-flags.md"; cp "$tmpdir/CommandFlagData.bx" "$root/src/bxos/CommandFlagData.bx";
+	echo "wrote docs/reference/commands.md, command-flags.md, and src/bxos/CommandFlagData.bx"
 fi

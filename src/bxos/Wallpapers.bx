@@ -1,0 +1,153 @@
+/**
+ * Resolves, verifies and installs the WebP wallpaper catalog in the XDG BxOS data directory.
+ *
+ * Wallpaper files stay outside the compiled binary. The installer copies the bundled library into
+ * the data directory, while a checkout override or release URL supplies missing files.
+ */
+class Wallpapers {
+	/**
+	 * Creates a wallpaper service with process and HTTP helpers.
+	 * @param runner Optional fake process runner used by tests.
+	 * @return This wallpaper service.
+	 */
+	function init( runner = "" ) {
+		variables.environ = new bxos.util.Env();
+		variables.proc = new bxos.util.Proc( arguments.runner );
+		variables.http = new bxos.util.Http( variables.proc );
+		variables.data = new bxos.WallpaperData();
+		return this;
+	}
+
+	/**
+	 * Returns every collection-relative wallpaper ID.
+	 * @return Array of wallpaper IDs.
+	 */
+	function ids() { return variables.data.ids(); }
+
+	/**
+	 * Returns every wallpaper ID through the legacy names API.
+	 * @return Array of wallpaper IDs.
+	 */
+	function names() { return ids(); }
+
+	/**
+	 * Returns the wallpaper IDs associated with a theme.
+	 * @param theme A bundled theme ID.
+	 * @return Array of collection-relative wallpaper IDs.
+	 */
+	function forTheme( theme ) { return variables.data.byTheme( arguments.theme ); }
+
+	/**
+	 * Reports whether an ID is in the catalog.
+	 * @param id A collection-relative wallpaper ID.
+	 * @return True when the ID is known.
+	 */
+	function known( id ) { return arrayFind( ids(), arguments.id ) > 0; }
+
+	/**
+	 * Returns the canonical installed wallpaper library.
+	 * @return The XDG BxOS wallpaper directory.
+	 */
+	function dir() { return variables.environ.data( "wallpapers" ); }
+
+	/**
+	 * Returns the installed path for a wallpaper ID.
+	 * @param id A collection-relative wallpaper ID.
+	 * @return An absolute path, or an empty string for an unknown ID.
+	 */
+	function target( id ) {
+		var relative = variables.data.path( arguments.id );
+		return len( relative ) ? dir() & "/" & relative : "";
+	}
+
+	/**
+	 * Returns the release base URL for wallpaper downloads.
+	 * @return The configured or default BxOS download URL.
+	 */
+	function base() { return variables.environ.get( "BXOS_BASE_URL", "https://downloads.ortussolutions.com/ortussolutions/bxos" ); }
+
+	/**
+	 * Returns local roots searched before downloading.
+	 * @return BXOS_WALLPAPER_DIR when set and the canonical library directory.
+	 */
+	function sources() {
+		var out = [];
+		var d = variables.environ.get( "BXOS_WALLPAPER_DIR", "" );
+		if ( len( d ) ) out.append( d );
+		out.append( dir() );
+		return out;
+	}
+
+	/**
+	 * Calculates a file's SHA-256 digest.
+	 * @param file A file path.
+	 * @return The digest, or an empty string when hashing fails.
+	 */
+	function shaOf( file ) {
+		var r = variables.proc.exec( [ "sha256sum", arguments.file ], 30 );
+		return r.exitCode == 0 ? listFirst( trim( r.output ), " " ) : "";
+	}
+
+	/**
+	 * Checks a file against its generated catalog hash.
+	 * @param id A collection-relative wallpaper ID.
+	 * @param file A candidate file path.
+	 * @return True when the file exists and matches.
+	 */
+	function matches( id, file ) { return fileExists( arguments.file ) && shaOf( arguments.file ) == variables.data.sha256( arguments.id ); }
+
+	/**
+	 * Ensures one wallpaper exists in the canonical library.
+	 * @param id A collection-relative wallpaper ID.
+	 * @return The installed path, or an empty string on failure.
+	 */
+	function ensure( id ) {
+		if ( !known( arguments.id ) ) return "";
+		var t = target( arguments.id );
+		if ( fileExists( t ) ) return t;
+		directoryCreate( getDirectoryFromPath( t ), true, true );
+		var relative = variables.data.path( arguments.id );
+		for ( var s in sources() ) {
+			var f = s & "/" & relative;
+			if ( matches( arguments.id, f ) ) { fileCopy( f, t ); return t; }
+		}
+		var tmp = t & ".download";
+		var r = variables.http.download( base() & "/wallpapers/" & relative, tmp, 120 );
+		if ( r.exitCode == 0 && matches( arguments.id, tmp ) ) { fileMove( tmp, t ); return t; }
+		if ( fileExists( tmp ) ) fileDelete( tmp );
+		return "";
+	}
+
+	/**
+	 * Ensures the catalog manifest is present beside the library.
+	 * @return The manifest path, or an empty string when unavailable.
+	 */
+	function ensureManifest() {
+		var t = dir() & "/manifest.json";
+		if ( fileExists( t ) ) return t;
+		directoryCreate( dir(), true, true );
+		for ( var s in sources() ) {
+			var f = s & "/manifest.json";
+			if ( fileExists( f ) ) { fileCopy( f, t ); return t; }
+		}
+		var tmp = t & ".download";
+		var r = variables.http.download( base() & "/wallpapers/manifest.json", tmp, 120 );
+		if ( r.exitCode == 0 && fileExists( tmp ) ) { fileMove( tmp, t ); return t; }
+		if ( fileExists( tmp ) ) fileDelete( tmp );
+		return "";
+	}
+
+	/**
+	 * Ensures every catalog wallpaper exists in the canonical library.
+	 * @return A struct { written, present, failed } of wallpaper IDs.
+	 */
+	function ensureAll() {
+		ensureManifest();
+		var out = { written: [], present: [], failed: [] };
+		for ( var id in ids() ) {
+			if ( fileExists( target( id ) ) ) { out.present.append( id ); continue; }
+			if ( len( ensure( id ) ) ) out.written.append( id ); else out.failed.append( id );
+		}
+		return out;
+	}
+}

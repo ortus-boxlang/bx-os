@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # emoji, forcequit, window, overview, nightshift, gpu doctor, input, airplay and settings export/import with fake tools. Usage: macextras-test.sh BINARY
 . "$(dirname "$0")/lib/harness.sh"
-mkdir -p "$tmp/bin" "$tmp/home" "$tmp/nobin" "$tmp/zi" "$tmp/cfg/bxrig"; export LOG="$tmp/log"; : > "$LOG"
+mkdir -p "$tmp/bin" "$tmp/home" "$tmp/nobin" "$tmp/zi" "$tmp/cfg/bxos"; export LOG="$tmp/log"; : > "$LOG"
 logger() { printf '#!/usr/bin/env bash\necho "%s $*" >> "$LOG"\n%s\n' "$1" "${2:-}" > "$tmp/bin/$1"; }
 for t in rofimoji hyprctl qdbus6 wlsunset systemctl kwriteconfig6 libinput-gestures-setup libinput-gestures uxplay hyprpm; do logger $t; done
 logger timedatectl 'echo Europe/Madrid'
@@ -10,7 +10,7 @@ logger pacman 'printf "mesa\nnvidia-utils\n"'
 logger id 'echo "ada wheel"'
 chmod +x "$tmp/bin"/*
 printf '#country\tcoords\ttz\n#\nES\t+4024-00341\tEurope/Madrid\tmain\n' > "$tmp/zi/zone1970.tab"
-run() { env HOME="$tmp/home" BXRIG_CONFIG_HOME="$tmp/cfg" BXRIG_ZONEINFO="$tmp/zi" PATH="$tmp/bin:$PATH" LOG="$LOG" "$@"; }
+run() { env HOME="$tmp/home" BXOS_CONFIG_HOME="$tmp/cfg" BXOS_ZONEINFO="$tmp/zi" PATH="$tmp/bin:$PATH" LOG="$LOG" "$@"; }
 nobin() { env HOME="$tmp/home" PATH="$tmp/nobin" "$@"; }
 
 run "$binary" emoji; grep -q '^rofimoji' "$LOG" || fail 'emoji'
@@ -29,7 +29,7 @@ case "$1" in
 esac
 FAKE
 chmod +x "$tmp/snap/hyprctl"
-snap() { env HOME="$tmp/home" BXRIG_CONFIG_HOME="$tmp/cfg" PATH="$tmp/snap:$tmp/bin:$PATH" LOG="$LOG" "$@"; }
+snap() { env HOME="$tmp/home" BXOS_CONFIG_HOME="$tmp/cfg" PATH="$tmp/snap:$tmp/bin:$PATH" LOG="$LOG" "$@"; }
 : > "$LOG"; snap "$binary" window snap left >/dev/null || fail 'snap left'
 grep -qF 'hyprctl dispatch hl.dsp.window.float({ action = "set" })' "$LOG" && grep -qF 'hl.dsp.window.resize({ x = 1262, y = 1376, relative = false })' "$LOG" && grep -qF 'hl.dsp.window.move({ x = 12, y = 52, relative = false })' "$LOG" || fail "snap left: $(cat "$LOG")"
 : > "$LOG"; snap "$binary" window snap right --json | jq -e '.ok and .data.box.x == 1286 and .data.box.w == 1262' >/dev/null || fail 'snap right'
@@ -42,17 +42,17 @@ rc=0; nobin "$binary" emoji >/dev/null 2>&1 || rc=$?; [[ "$rc" == 4 ]] || fail "
 
 # night shift: coordinates from the time zone (40°24' N, 3°41' W = 40.4, -3.68), a user service, on and off
 : > "$LOG"; run "$binary" nightshift on --json | jq -e '.data.active and .data.latitude == 40.4 and .data.longitude == -3.68' >/dev/null || fail "nightshift coordinates: $(run "$binary" nightshift on --json)"
-grep -q 'ExecStart=wlsunset -l 40.4 -L -3.68' "$tmp/cfg/systemd/user/bxrig-wlsunset.service" || fail 'unit'
-grep -q 'systemctl --user enable --now bxrig-wlsunset.service' "$LOG" || fail 'enable'
-run "$binary" nightshift on --location=10,20 >/dev/null; grep -q 'ExecStart=wlsunset -l 10 -L 20' "$tmp/cfg/systemd/user/bxrig-wlsunset.service" || fail 'a new location rewrites the unit we wrote'
-echo '# mine' >> "$tmp/cfg/systemd/user/bxrig-wlsunset.service"; run "$binary" nightshift on --location=1,2 >/dev/null; grep -q '^# mine' "$tmp/cfg/systemd/user/bxrig-wlsunset.service" || fail 'an edited unit is kept'
-run "$binary" nightshift off >/dev/null; grep -q 'disable --now bxrig-wlsunset.service' "$LOG" || fail 'off'
+grep -q 'ExecStart=wlsunset -l 40.4 -L -3.68' "$tmp/cfg/systemd/user/bxos-wlsunset.service" || fail 'unit'
+grep -q 'systemctl --user enable --now bxos-wlsunset.service' "$LOG" || fail 'enable'
+run "$binary" nightshift on --location=10,20 >/dev/null; grep -q 'ExecStart=wlsunset -l 10 -L 20' "$tmp/cfg/systemd/user/bxos-wlsunset.service" || fail 'a new location rewrites the unit we wrote'
+echo '# mine' >> "$tmp/cfg/systemd/user/bxos-wlsunset.service"; run "$binary" nightshift on --location=1,2 >/dev/null; grep -q '^# mine' "$tmp/cfg/systemd/user/bxos-wlsunset.service" || fail 'an edited unit is kept'
+run "$binary" nightshift off >/dev/null; grep -q 'disable --now bxos-wlsunset.service' "$LOG" || fail 'off'
 [[ "$(code "$binary" nightshift on --location=abc)" == 4 ]] || fail 'bad location exits 4'
 # schedule and warmth are saved and written into the unit
-rm -f "$tmp/cfg/systemd/user/bxrig-wlsunset.service"
+rm -f "$tmp/cfg/systemd/user/bxos-wlsunset.service"
 run "$binary" nightshift schedule 21:00-06:30 >/dev/null; run "$binary" nightshift temp 3000 >/dev/null
 run "$binary" nightshift status --json | jq -e '.data.schedule == "custom" and .data.from == "21:00" and .data.to == "06:30" and .data.temperature == 3000' >/dev/null || fail "nightshift status settings: $(run "$binary" nightshift status --json)"
-run "$binary" nightshift on --location=10,20 >/dev/null; grep -q 'ExecStart=wlsunset -s 21:00 -S 06:30 -t 3000 -T 6500' "$tmp/cfg/systemd/user/bxrig-wlsunset.service" || fail "custom hours unit: $(grep ExecStart "$tmp/cfg/systemd/user/bxrig-wlsunset.service")"
+run "$binary" nightshift on --location=10,20 >/dev/null; grep -q 'ExecStart=wlsunset -s 21:00 -S 06:30 -t 3000 -T 6500' "$tmp/cfg/systemd/user/bxos-wlsunset.service" || fail "custom hours unit: $(grep ExecStart "$tmp/cfg/systemd/user/bxos-wlsunset.service")"
 [[ "$(code "$binary" nightshift schedule noon)" != 0 ]] || fail 'a bad schedule fails'
 [[ "$(code "$binary" nightshift temp 99)" != 0 ]] || fail 'a bad temperature fails'
 
@@ -66,28 +66,28 @@ run "$binary" input doctor --json | jq -e '.data.libinput_gestures == true and .
 # the driver check reads /sys/module and /sys/bus/hid/drivers (a built-in driver is not in lsmod), then modinfo
 printf '#!/usr/bin/env bash\nexit 1\n' > "$tmp/bin/modinfo"; chmod +x "$tmp/bin/modinfo"
 mkdir -p "$tmp/sysmod/hid_magicmouse" "$tmp/hiddrv/magicmouse" "$tmp/emptymod" "$tmp/emptydrv"
-BXRIG_SYS_MODULE="$tmp/emptymod" BXRIG_HID_DRIVERS="$tmp/emptydrv" run "$binary" input doctor --json | jq -e '.data.magicmouse_driver == false and .data.magicmouse_driver_state == "absent"' >/dev/null || fail 'input doctor: no driver'
-BXRIG_SYS_MODULE="$tmp/sysmod" BXRIG_HID_DRIVERS="$tmp/emptydrv" run "$binary" input doctor --json | jq -e '.data.magicmouse_driver == true and .data.magicmouse_driver_state == "built-in"' >/dev/null || fail 'input doctor: a module directory without initstate is built in'
-BXRIG_SYS_MODULE="$tmp/emptymod" BXRIG_HID_DRIVERS="$tmp/hiddrv" run "$binary" input doctor --json | jq -e '.data.magicmouse_driver_state == "built-in"' >/dev/null || fail 'input doctor: a registered HID driver means built in'
+BXOS_SYS_MODULE="$tmp/emptymod" BXOS_HID_DRIVERS="$tmp/emptydrv" run "$binary" input doctor --json | jq -e '.data.magicmouse_driver == false and .data.magicmouse_driver_state == "absent"' >/dev/null || fail 'input doctor: no driver'
+BXOS_SYS_MODULE="$tmp/sysmod" BXOS_HID_DRIVERS="$tmp/emptydrv" run "$binary" input doctor --json | jq -e '.data.magicmouse_driver == true and .data.magicmouse_driver_state == "built-in"' >/dev/null || fail 'input doctor: a module directory without initstate is built in'
+BXOS_SYS_MODULE="$tmp/emptymod" BXOS_HID_DRIVERS="$tmp/hiddrv" run "$binary" input doctor --json | jq -e '.data.magicmouse_driver_state == "built-in"' >/dev/null || fail 'input doctor: a registered HID driver means built in'
 echo live > "$tmp/sysmod/hid_magicmouse/initstate"
-BXRIG_SYS_MODULE="$tmp/sysmod" run "$binary" input doctor | grep -q 'ok    kernel driver hid_magicmouse: loaded' || fail 'input doctor: loaded'
+BXOS_SYS_MODULE="$tmp/sysmod" run "$binary" input doctor | grep -q 'ok    kernel driver hid_magicmouse: loaded' || fail 'input doctor: loaded'
 [[ "$(code "$binary" input gestures)" == 2 ]] || fail 'gestures without --yes exits 2'
 : > "$LOG"; run "$binary" input gestures --yes >/dev/null; grep -q 'gesture swipe left 3 hyprctl dispatch workspace e+1' "$tmp/cfg/libinput-gestures.conf" || fail 'gestures file'
 grep -q 'libinput-gestures-setup autostart' "$LOG" && grep -q 'libinput-gestures-setup start' "$LOG" || fail 'gestures autostart'
 
 # airplay
-: > "$LOG"; run "$binary" airplay on >/dev/null; grep -q 'ExecStart=uxplay -n BxRig' "$tmp/cfg/systemd/user/bxrig-airplay.service" || fail 'airplay unit'
-run "$binary" airplay off >/dev/null; grep -q 'disable --now bxrig-airplay.service' "$LOG" || fail 'airplay off'
+: > "$LOG"; run "$binary" airplay on >/dev/null; grep -q 'ExecStart=uxplay -n BxOS' "$tmp/cfg/systemd/user/bxos-airplay.service" || fail 'airplay unit'
+run "$binary" airplay off >/dev/null; grep -q 'disable --now bxos-airplay.service' "$LOG" || fail 'airplay off'
 
 # settings export and import
-echo '{"desktops":"hyprland"}' > "$tmp/cfg/bxrig/answers.json"; echo '{"x":1}' > "$tmp/cfg/bxrig/shortcuts.json"; echo 'secret' > "$tmp/cfg/bxrig/secrets.env"; mkdir -p "$tmp/cfg/bxrig/backups"; echo b > "$tmp/cfg/bxrig/backups/old"
-run "$binary" settings export "$tmp/s.tgz" --json | jq -e '(.data.files | index("bxrig/answers.json") != null) and (.data.files | index("bxrig/shortcuts.json") != null) and (.data.files | map(select(test("secret|backup"))) | length) == 0' >/dev/null || fail "export: $(run "$binary" settings export "$tmp/s2.tgz" --json)"
+echo '{"desktops":"hyprland"}' > "$tmp/cfg/bxos/answers.json"; echo '{"x":1}' > "$tmp/cfg/bxos/shortcuts.json"; echo 'secret' > "$tmp/cfg/bxos/secrets.env"; mkdir -p "$tmp/cfg/bxos/backups"; echo b > "$tmp/cfg/bxos/backups/old"
+run "$binary" settings export "$tmp/s.tgz" --json | jq -e '(.data.files | index("bxos/answers.json") != null) and (.data.files | index("bxos/shortcuts.json") != null) and (.data.files | map(select(test("secret|backup"))) | length) == 0' >/dev/null || fail "export: $(run "$binary" settings export "$tmp/s2.tgz" --json)"
 [[ "$(code "$binary" settings export "$tmp/s.tgz")" == 4 ]] || fail 'export will not overwrite'
-echo '{"shell":"fish"}' > "$tmp/cfg/bxrig/answers.json"
+echo '{"shell":"fish"}' > "$tmp/cfg/bxos/answers.json"
 [[ "$(code "$binary" settings import "$tmp/s.tgz")" == 2 ]] || fail 'import without --yes exits 2'
 run "$binary" settings import "$tmp/s.tgz" --yes | grep -q 'Imported' || fail 'import'
-grep -q hyprland "$tmp/cfg/bxrig/answers.json" || fail 'the imported answers'
-ls "$tmp/cfg/bxrig" | grep -q 'answers.json.bak-' || fail 'the existing file was backed up'
-mkdir -p "$tmp/evil/bxrig"; echo x > "$tmp/evil/escape"; tar -czf "$tmp/evil.tgz" -C "$tmp/evil" escape 2>/dev/null
-[[ "$(code "$binary" settings import "$tmp/evil.tgz" --yes)" == 4 ]] || fail 'an archive outside bxrig/ is refused'
+grep -q hyprland "$tmp/cfg/bxos/answers.json" || fail 'the imported answers'
+ls "$tmp/cfg/bxos" | grep -q 'answers.json.bak-' || fail 'the existing file was backed up'
+mkdir -p "$tmp/evil/bxos"; echo x > "$tmp/evil/escape"; tar -czf "$tmp/evil.tgz" -C "$tmp/evil" escape 2>/dev/null
+[[ "$(code "$binary" settings import "$tmp/evil.tgz" --yes)" == 4 ]] || fail 'an archive outside bxos/ is refused'
 echo "macextras-test ok"

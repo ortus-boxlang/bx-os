@@ -1,6 +1,6 @@
 --!nonstrict
--- BxRig Media, the mini player: a small persistent floating panel at the top right. Opened from the bar widget or with
---   noctalia msg panel-toggle bxrig/media:mini
+-- BxOS Media, the mini player: a small persistent floating panel at the top right. Opened from the bar widget or with
+--   noctalia msg panel-toggle bxos/media:mini
 -- It stays beside other panels and does not close on outside clicks; the X button or Escape closes it. See player.luau.
 
 local player = require("./player.luau")

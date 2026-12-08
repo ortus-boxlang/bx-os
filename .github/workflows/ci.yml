@@ -1,4 +1,4 @@
-name: BxRig CI
+name: BxOS CI
 on:
   push:
     branches: [development]
@@ -9,11 +9,11 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: bxrig-ci-global
+  group: bxos-ci-global
   cancel-in-progress: true
-# The tests describe Arch: the catalog and the package manager follow BXRIG_DISTRO, not the Ubuntu runner (a distribution job sets its own).
+# The tests describe Arch: the catalog and the package manager follow BXOS_DISTRO, not the Ubuntu runner (a distribution job sets its own).
 env:
-  BXRIG_DISTRO: arch
+  BXOS_DISTRO: arch
 jobs:
   validate:
     name: 1 - Validate source and scripts
@@ -70,7 +70,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: bash -n bootstrap/install.sh
   toolchain:
-    name: 3b - MatchBox from the bxrig branch
+    name: 3b - MatchBox from the develop branch
     needs: package-tests
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -99,7 +99,7 @@ jobs:
           path: matchbox-out/matchbox-linux-x86_64
           if-no-files-found: error
   native:
-    name: 4 - Compile BxRig and native tests
+    name: 4 - Compile BxOS and native tests
     needs: [arch, toolchain]
     runs-on: ubuntu-latest
     timeout-minutes: 50
@@ -125,16 +125,16 @@ jobs:
           matchbox --version
           matchbox --version | grep -F "$(jq -r .toolchain.matchbox.version box.json)"
           mkdir -p dist
-          # the BoxLang modules bxrig embeds (box.json toolchain.modules); --module must come before the program.
+          # the BoxLang modules bxos embeds (box.json toolchain.modules); --module must come before the program.
           # Native plugins are rebuilt in Debian 12 (glibc 2.36): the runner's glibc is newer than Debian 13's, so a plugin linked here would not load there
-          modlist="$(BXRIG_PLUGIN_IMAGE=rust:1-bookworm scripts/get-modules.sh .cache/modules)"
+          modlist="$(BXOS_PLUGIN_IMAGE=rust:1-bookworm scripts/get-modules.sh .cache/modules)"
           mods=(); while IFS= read -r m; do [[ -n "$m" ]] && mods+=( --module "$m" ); done <<<"$modlist"
-          matchbox "${mods[@]}" --target native --output dist/bxrig src/Main.bx
+          matchbox "${mods[@]}" --target native --output dist/bxos src/Main.bx
       - name: Run smoke tests on compiled executable
         shell: bash
         run: |
           set -euo pipefail
-          candidate="$(realpath dist/bxrig)"
+          candidate="$(realpath dist/bxos)"
           bash tests/native-smoke.sh "$candidate"
           bash -x tests/native-package-integration.sh "$candidate"
           bash tests/config-native-test.sh "$candidate"
@@ -226,7 +226,7 @@ jobs:
           (cd src && matchbox ../tests/help_test.bxs)
           (cd src && matchbox ../tests/shortcuts_page_test.bxs)
           (cd src && matchbox ../tests/screensaver_test.bxs)
-          (cd src && BXRIG_DESKTOP=hyprland matchbox ../tests/screenshot_test.bxs)
+          (cd src && BXOS_DESKTOP=hyprland matchbox ../tests/screenshot_test.bxs)
           (cd src && matchbox ../tests/record_test.bxs)
           (cd src && matchbox ../tests/distros_test.bxs)
           (cd src && matchbox ../tests/gaps_test.bxs)
@@ -355,8 +355,8 @@ jobs:
       - name: Publish verified native artifact
         uses: actions/upload-artifact@v4
         with:
-          name: bxrig-linux-native
-          path: dist/bxrig
+          name: bxos-linux-native
+          path: dist/bxos
           if-no-files-found: error
   arch-real:
     name: 5 - Real Arch system tests (container, non-root, real pacman)
@@ -374,7 +374,7 @@ jobs:
         run: |
           set -o pipefail
           chmod +x matchbox-out/matchbox-linux-x86_64
-          BXRIG_MATCHBOX_FILE="$PWD/matchbox-out/matchbox-linux-x86_64" bash tests/arch/run.sh "$PWD/arch-test-out" 2>&1 | tee arch-run.txt
+          BXOS_MATCHBOX_FILE="$PWD/matchbox-out/matchbox-linux-x86_64" bash tests/arch/run.sh "$PWD/arch-test-out" 2>&1 | tee arch-run.txt
       - name: Result table
         if: always()
         shell: bash
@@ -406,27 +406,27 @@ jobs:
     container:
       image: ${{ matrix.image }}
     env:
-      BXRIG_DISTRO: ""
+      BXOS_DISTRO: ""
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: bxrig-linux-native
+          name: bxos-linux-native
           path: dist
       - name: Catalog and setup plan on this distribution
         shell: bash
         run: |
           set -euo pipefail
-          install -m 755 dist/bxrig /usr/local/bin/bxrig
-          bxrig catalog check
-          bxrig catalog coverage
+          install -m 755 dist/bxos /usr/local/bin/bxos
+          bxos catalog check
+          bxos catalog coverage
           # the catalog reads this distribution: git comes from its own package manager
-          bxrig catalog show git --json | grep -Eq '"source":"(zypper|apt)"'
+          bxos catalog show git --json | grep -Eq '"source":"(zypper|apt)"'
           # setup refuses root and needs sudo: plan it as a normal user
           if command -v zypper >/dev/null; then zypper --non-interactive install sudo; else apt-get update -qq && apt-get install -y -qq sudo; fi
           useradd -m tester
-          su tester -c "bxrig setup hyprland --dry-run"
+          su tester -c "bxos setup hyprland --dry-run"
   publish:
-    name: 6 - Publish BxRig to S3 (beta from development, stable from a v* tag)
+    name: 6 - Publish BxOS to S3 (beta from development, stable from a v* tag)
     if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/development' || startsWith(github.ref, 'refs/tags/v'))
     needs: [native, arch-real]
     runs-on: ubuntu-latest
@@ -436,40 +436,40 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: bxrig-linux-native
+          name: bxos-linux-native
           path: dist
       - name: Lay out the S3 folders (channels stable and beta, snapshots, the one-line installer)
         run: |
           set -euo pipefail
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then CHANNEL=stable; VERSION="${GITHUB_REF_NAME#v}"; else CHANNEL=beta; VERSION="$(jq -r .version box.json)"; fi
-          sum="$(sha256sum dist/bxrig | awk '{print $1}')"
+          sum="$(sha256sum dist/bxos | awk '{print $1}')"
           bash -n bootstrap/web-install.sh
           tar -czf bootstrap.tar.gz bootstrap/install.sh box.json assets/wallpapers
           bsum="$(sha256sum bootstrap.tar.gz | awk '{print $1}')"
           layout() {
             mkdir -p "$1"
-            cp dist/bxrig "$1/bxrig-linux-x86_64"; echo "${sum}  bxrig-linux-x86_64" > "$1/bxrig-linux-x86_64.sha256"
+            cp dist/bxos "$1/bxos-linux-x86_64"; echo "${sum}  bxos-linux-x86_64" > "$1/bxos-linux-x86_64.sha256"
             cp bootstrap.tar.gz "$1/bootstrap.tar.gz"; echo "${bsum}  bootstrap.tar.gz" > "$1/bootstrap.tar.gz.sha256"
             printf 'version=%s\ncommit=%s\nsha256=%s\nbootstrap_sha256=%s\nchannel=%s\nbuiltAt=%s\n' "$VERSION" "${GITHUB_SHA::7}" "$sum" "$bsum" "$CHANNEL" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$1/version-latest.properties"
           }
           layout "build/s3/$CHANNEL"
           if [[ "$CHANNEL" == beta ]]; then layout "build/s3/snapshots/${VERSION}-${GITHUB_SHA::7}"; else layout "build/s3/releases/${VERSION}"; fi
           cp bootstrap/web-install.sh build/s3/install.sh
-          # the theme wallpapers, shared by every channel: bxrig fetches a missing one and checks it against the SHA-256 it carries
+          # the theme wallpapers, shared by every channel: bxos fetches a missing one and checks it against the SHA-256 it carries
           mkdir -p build/s3/wallpapers && cp -a assets/wallpapers/. build/s3/wallpapers/
           echo "channel=$CHANNEL version=$VERSION"
-      - name: Sign the release (Ed25519; the key is the secret BXRIG_SIGNING_KEY, the public key is keys/release.pub)
+      - name: Sign the release (Ed25519; the key is the secret BXOS_SIGNING_KEY, the public key is keys/release.pub)
         env:
-          SIGNING_KEY: ${{ secrets.BXRIG_SIGNING_KEY }}
+          SIGNING_KEY: ${{ secrets.BXOS_SIGNING_KEY }}
         run: |
           set -euo pipefail
           if [[ -z "${SIGNING_KEY:-}" || ! -f keys/release.pub ]]; then
             # a stable release (a v* tag) is the signed one: never publish it without the key. Beta may go out unsigned, with a loud warning.
             if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
-              echo "::error::BXRIG_SIGNING_KEY (a repository or organization secret shared with this repository) or keys/release.pub is missing: a stable release is never published unsigned"
+              echo "::error::BXOS_SIGNING_KEY (a repository or organization secret shared with this repository) or keys/release.pub is missing: a stable release is never published unsigned"
               exit 1
             fi
-            echo "::warning::BXRIG_SIGNING_KEY or keys/release.pub is missing: publishing the beta channel UNSIGNED (clients without a key check SHA-256 only; clients with a key refuse it)"
+            echo "::warning::BXOS_SIGNING_KEY or keys/release.pub is missing: publishing the beta channel UNSIGNED (clients without a key check SHA-256 only; clients with a key refuse it)"
             exit 0
           fi
           umask 077
@@ -491,4 +491,4 @@ jobs:
           AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_ACCESS_SECRET }}
           SOURCE_DIR: "build/s3"
-          DEST_DIR: "ortussolutions/bxrig"
+          DEST_DIR: "ortussolutions/bxos"

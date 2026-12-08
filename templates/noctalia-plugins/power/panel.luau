@@ -1,7 +1,7 @@
 --!nonstrict
--- BxRig Power panel: the panel the battery widget opens (left click). Battery and power are one panel.
+-- BxOS Power panel: the panel the battery widget opens (left click). Battery and power are one panel.
 --
---   battery   percent, state, time remaining, watts, health, cycles (`bxrig power status --json`, on open and every 15 s while open)
+--   battery   percent, state, time remaining, watts, health, cycles (`bxos power status --json`, on open and every 15 s while open)
 --   profile   Saver, Balanced, Performance (`power profile saver|balanced|performance`)
 --   lid       what closing the lid does on battery and on AC power (`power lid battery|ac suspend|hibernate|lock|ignore --yes`)
 --   session   Suspend (`system suspend`) and Hibernate (`power hibernate --yes`); each asks first. Hibernate is greyed out with the reason when
@@ -10,10 +10,10 @@
 --   bar       whether the battery percentage is shown next to the battery icon on the bar (`appearance battery-percent on|off`)
 -- The lid and charge limit commands write root files through sudo, which cannot ask for a password here, so they run in a terminal window
 -- (the password is asked there) and the panel looks again every 3 s for a minute. Everything else runs directly.
--- Power is the authoritative BxRig panel; the duplicate Noctalia Control Center Power tab is hidden.
+-- Power is the authoritative BxOS panel; the duplicate Noctalia Control Center Power tab is hidden.
 -- Colors are palette roles only, so the panel follows the active theme.
 
-local bxrig = require("./bxrig.luau")
+local bxos = require("./bxos.luau")
 local kit = require("./kit.luau")
 
 local REFRESH_MS = 15000
@@ -107,7 +107,7 @@ end
 
 local function fetch()
 	lastFetchMs = noctalia.nowMs()
-	bxrig.json({ "power", "status", "--json" }, function(result, err)
+	bxos.json({ "power", "status", "--json" }, function(result, err)
 		if err ~= nil then
 			errorText = err
 		else
@@ -120,7 +120,7 @@ local function fetch()
 end
 
 local function fetchHistory()
-	bxrig.json({ "power", "history", "sample", "--json" }, function(result, err)
+	bxos.json({ "power", "history", "sample", "--json" }, function(result, err)
 		if err == nil and result ~= nil then
 			history = type(result.samples) == "table" and result.samples or {}
 		end
@@ -129,7 +129,7 @@ local function fetchHistory()
 end
 
 local function fetchAutomation()
-	bxrig.json({ "power", "automation", "status", "--json" }, function(result, err)
+	bxos.json({ "power", "automation", "status", "--json" }, function(result, err)
 		if err == nil then
 			automation = result
 		end
@@ -138,7 +138,7 @@ local function fetchAutomation()
 end
 
 local function fetchBatteryPercent()
-	bxrig.json({ "appearance", "battery-percent", "status", "--json" }, function(result, err)
+	bxos.json({ "appearance", "battery-percent", "status", "--json" }, function(result, err)
 		if err == nil and result ~= nil then
 			batteryPercent = str(result.battery_percent)
 		end
@@ -148,7 +148,7 @@ end
 
 -- Hibernation is ready when the dry run exits 0; otherwise the error says what is missing.
 local function checkHibernate()
-	bxrig.json({ "power", "hibernate", "--dry-run", "--json" }, function(_result, err)
+	bxos.json({ "power", "hibernate", "--dry-run", "--json" }, function(_result, err)
 		hibernateKnown = true
 		hibernateWhy = err
 		render()
@@ -157,7 +157,7 @@ end
 
 -- ---- actions ----
 
--- Runs a bxrig command directly and shows its first output line.
+-- Runs a bxos command directly and shows its first output line.
 local function apply(label, args, onOk)
 	if busy ~= nil then
 		return
@@ -176,7 +176,7 @@ local function apply(label, args, onOk)
 	if not hasYes then
 		table.insert(argv, "--yes")
 	end
-	bxrig.run(argv, function(ok, message)
+	bxos.run(argv, function(ok, message)
 		busy = nil
 		if ok then
 			if onOk ~= nil then
@@ -193,9 +193,9 @@ local function apply(label, args, onOk)
 	end, 60000)
 end
 
--- Runs a bxrig command that needs sudo in a terminal window, where the password can be asked. Only fixed words and whole numbers go in.
+-- Runs a bxos command that needs sudo in a terminal window, where the password can be asked. Only fixed words and whole numbers go in.
 local function inTerminal(label, args)
-	local parts = { "'" .. bxrig.command() .. "'" }
+	local parts = { "'" .. bxos.command() .. "'" }
 	for _, a in ipairs(args) do
 		table.insert(parts, tostring(a))
 	end
@@ -511,14 +511,14 @@ local function historyPage()
 			ui.column({ gap = 4, padding = 10, radius = 10, fill = "surface_container" }, graph),
 			ui.row({ gap = 6 }, {
 				ui.button({ text = "Export CSV", glyph = "file-type-csv", variant = "outline", flexGrow = 1, onClick = function()
-					bxrig.run({ "power", "history", "export", "csv" }, function() end, 30000)
+					bxos.run({ "power", "history", "export", "csv" }, function() end, 30000)
 				end }),
 				ui.button({ text = "Export JSON", glyph = "file-code", variant = "outline", flexGrow = 1, onClick = function()
-					bxrig.run({ "power", "history", "export", "json" }, function() end, 30000)
+					bxos.run({ "power", "history", "export", "json" }, function() end, 30000)
 				end }),
 			}),
 			ui.button({ text = "Clear history", glyph = "trash", variant = "ghost", onClick = function()
-				bxrig.run({ "power", "history", "clear", "--yes" }, function() history = {}; render() end, 30000)
+				bxos.run({ "power", "history", "clear", "--yes" }, function() history = {}; render() end, 30000)
 			end }),
 		}),
 	}
@@ -527,7 +527,7 @@ end
 local function automationPage()
 	local a = automation or { enabled = false, low_percent = 30, critical_percent = 10, profile = "saver", critical_action = "notify" }
 	local function setAutomation(key, value)
-		bxrig.run({ "power", "automation", "set", key, tostring(value), "--yes" }, function() fetchAutomation() end, 30000)
+		bxos.run({ "power", "automation", "set", key, tostring(value), "--yes" }, function() fetchAutomation() end, 30000)
 	end
 	return {
 		section("Low-battery automation", {
@@ -536,7 +536,7 @@ local function automationPage()
 					ui.label({ text = "Automatic battery protection", fontSize = 13, fontWeight = "semibold" }),
 					ui.label({ text = "Apply a profile and critical action while on battery", fontSize = 11, color = "on_surface_variant", maxLines = 2 }),
 				}),
-				ui.toggle({ checked = a.enabled == true, onChange = function(v) bxrig.run({ "power", "automation", v and "on" or "off", "--yes" }, function() fetchAutomation() end, 30000) end }),
+				ui.toggle({ checked = a.enabled == true, onChange = function(v) bxos.run({ "power", "automation", v and "on" or "off", "--yes" }, function() fetchAutomation() end, 30000) end }),
 			}),
 			ui.label({ text = "Saver below " .. a.low_percent .. "%", fontSize = 12 }),
 			ui.slider({ min = 5, max = 80, step = 5, value = tonumber(a.low_percent) or 30, enabled = a.enabled == true, onChange = function(v) setAutomation("low_percent", math.floor(tonumber(v) or 30)) end }),
@@ -558,7 +558,7 @@ render = function()
 		ui.button({ glyph = "refresh", variant = "ghost", controlSize = "sm", tooltip = "Refresh", onClick = "onRefresh" }),
 	}
 	if closeButton then
-		for _, b in ipairs(bxrig.windowButtons({ plugin = "bxrig/power", panel = "panel", tui = nil })) do
+		for _, b in ipairs(bxos.windowButtons({ plugin = "bxos/power", panel = "panel", tui = nil })) do
 			table.insert(header, b)
 		end
 table.insert(header, ui.button({ glyph = "close", variant = "ghost", controlSize = "sm", onClick = "onCloseClicked" }))

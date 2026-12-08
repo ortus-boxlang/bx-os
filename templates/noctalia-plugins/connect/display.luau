@@ -1,7 +1,7 @@
 --!nonstrict
 -- The Display panel, three tabs: Screens (pick a screen, then brightness, resolution, scale, rotation, refresh rate; the rare settings sit under a collapsed More), Arrangement (drag the screens to place them) and Night light (schedule and warmth).
 -- A change to resolution, scale or rotation starts "Keep these settings?" with a 15 second countdown: Keep ends it, Revert, no answer or closing the panel runs `display revert`.
--- Data: `bxrig display status --json` (screens with modes, scale, rotation, VRR, HDR), `display brightness [status] --json`, `nightshift status --json`, `display identify`.
+-- Data: `bxos display status --json` (screens with modes, scale, rotation, VRR, HDR), `display brightness [status] --json`, `nightshift status --json`, `display identify`.
 -- Changes: `display scale|mode|rotate|vrr|hdr NAME ...`, `display brightness [NAME] set N`, `display layout extend|mirror`, `nightshift on|off|schedule|temp`, `display identify`.
 -- Each change applies at once; Hyprland keeps the result (`display revert` goes back).
 local kit = require("./kit.luau")

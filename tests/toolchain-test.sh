@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# `bxrig toolchain node`: the pinned nvm installer (a fake curl serves a fake one) and Node.js through nvm. Usage: toolchain-test.sh BINARY
+# `bxos toolchain node`: the pinned nvm installer (a fake curl serves a fake one) and Node.js through nvm. Usage: toolchain-test.sh BINARY
 . "$(dirname "$0")/lib/harness.sh"
 mkdir -p "$tmp/bin" "$tmp/home"
 export LOG="$tmp/log"; : > "$LOG"

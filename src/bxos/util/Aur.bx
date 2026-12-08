@@ -1,0 +1,48 @@
+// The AUR through its helper (yay; paru too for updates) and its web API. Repository packages are Pacman.bx. Argv arrays only.
+class Aur {
+	function init( proc = "" ) {
+		variables.proc = isSimpleValue( arguments.proc ) ? new bxos.util.Proc( arguments.proc ) : arguments.proc;
+		variables.http = new bxos.util.Http( variables.proc );
+		return this;
+	}
+
+	// The helper program that installs AUR packages.
+	function helper() { return "yay"; }
+
+	// True when that helper is installed.
+	function available() { return variables.proc.has( helper() ); }
+
+	// For updates only, paru is accepted too: the helpers that can list and upgrade AUR packages (`-Qua`, `-Sua`), in the order they are preferred.
+	function updateHelpers() { return [ "yay", "paru" ]; }
+
+	// The first of updateHelpers() that is installed, or "" when there is none.
+	function updateHelper() {
+		for ( var h in updateHelpers() ) if ( variables.proc.has( h ) ) return h;
+		return "";
+	}
+
+	// yay -S --needed --noconfirm PKG...
+	function installArgv( pkgs ) {
+		var argv = [ helper(), "-S", "--needed", "--noconfirm" ];
+		for ( var p in ( isArray( arguments.pkgs ) ? arguments.pkgs : [ arguments.pkgs ] ) ) argv.append( p );
+		return argv;
+	}
+
+	// yay -Sua --noconfirm (upgrade the AUR packages); program is the helper to use (updateHelper()), yay when not given.
+	function upgradeArgv( program = "" ) { return [ len( arguments.program ) ? arguments.program : helper(), "-Sua", "--noconfirm" ]; }
+
+	// The AUR packages that have a newer version (`yay -Qua`, same for paru; program says which): { ok, rows, error }. Like pacman -Qu it exits 1 and prints
+	// nothing when there are none, which is not an error. Rows: [ { name, old, new } ].
+	function pendingUpdates( program = "" ) {
+		var r = variables.proc.exec( [ len( arguments.program ) ? arguments.program : helper(), "-Qua" ], 120 );
+		var rows = new bxos.util.Pacman( variables.proc ).parseUpgrades( r.output );
+		if ( r.exitCode == 0 || rows.len() || !len( trim( r.output ) ) ) return { ok: true, rows: rows, error: "" };
+		return { ok: false, rows: [], error: trim( variables.proc.why( r ) ) };
+	}
+
+	// The RPC base URL (BXOS_AUR_URL for tests).
+	function baseUrl() { return new bxos.util.Env().named( "aurUrl", "https://aur.archlinux.org/rpc/v5" ); }
+
+	// GET one RPC path: { ok, output, exitCode } (the raw text; no redirects followed, like the website's API).
+	function rpc( path ) { return variables.http.get( baseUrl() & arguments.path, 20, false ); }
+}

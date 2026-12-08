@@ -1,0 +1,86 @@
+// `bxos session show|set`: which desktop session the SDDM login screen preselects (the BxOS session).
+// SDDM remembers the last session in its state file (/var/lib/sddm/state.conf, [Last] Session=); `set` rewrites that
+// entry so the login screen starts on the chosen session. It never turns on automatic login.
+//
+// Exit codes: show 0; set 0 done, 2 without --yes, 4 precondition (root, no sudo, session not installed), 5/6/7 as `setup`.
+class Session {
+	function init( cli, runner = "" ) {
+		variables.cli = arguments.cli;
+		variables.inst = new bxos.Installer( arguments.runner );
+		return this;
+	}
+
+	// Directories that hold session .desktop files (BXOS_SESSION_DIRS overrides, colon separated, for tests).
+	function sessionDirs() {
+		return listToArray( new bxos.util.Env().named( "sessionDirs", "/usr/share/wayland-sessions:/usr/share/xsessions" ), ":" );
+	}
+
+	// SDDM's state file (BXOS_SDDM_STATE overrides, for tests).
+	function stateFile() {
+		return new bxos.util.Env().named( "sddmState", "/var/lib/sddm/state.conf" );
+	}
+
+	// The installed sessions: [ { file, path, name } ].
+	function sessions() {
+		var out = [];
+		for ( var dir in sessionDirs() ) {
+			if ( !directoryExists( dir ) ) continue;
+			for ( var f in directoryList( dir, false, "name" ) ) {
+				if ( !reFind( "\.desktop$", f ) ) continue;
+				var name = f;
+				for ( var line in listToArray( fileRead( dir & "/" & f ), chr( 10 ) ) ) if ( left( line, 5 ) == "Name=" ) { name = mid( line, 6, len( line ) ); break; }
+				out.append( { file: f, path: dir & "/" & f, name: name } );
+			}
+		}
+		return out;
+	}
+
+	// The state file as lines ([] when missing or unreadable).
+	function stateLines() {
+		try {
+			return fileExists( stateFile() ) ? listToArray( fileRead( stateFile() ), chr( 10 ), true ) : [];
+		} catch ( any e ) {
+			return [];
+		}
+	}
+
+	// The value of Session= under [Last] in the state file, or "".
+	function current() {
+		return new bxos.util.Ini().get( stateLines().toList( chr( 10 ) ), "Last", "Session" );
+	}
+
+	// The automatic-login session SDDM is configured with (/etc/sddm.conf and /etc/sddm.conf.d), or "".
+	function autologin() {
+		var files = [ "/etc/sddm.conf" ];
+		if ( directoryExists( "/etc/sddm.conf.d" ) ) for ( var f in directoryList( "/etc/sddm.conf.d", false, "name" ) ) if ( reFind( "\.conf$", f ) ) files.append( "/etc/sddm.conf.d/" & f );
+		var found = "";
+		for ( var file in files ) {
+			if ( !fileExists( file ) ) continue;
+			found = new bxos.util.Ini().last( fileRead( file ), "Autologin", "Session", found );
+		}
+		return found;
+	}
+
+	// `session show`
+	function show( asJson ) {
+		var all = sessions();
+		var data = { sessions: all, preselected: current(), autologin: autologin(), state_file: stateFile() };
+		if ( asJson ) { println( variables.cli.envelope( "session show", 0, data ) ); return new bxos.util.Exit().ok(); }
+		for ( var s in all ) println( s.file & "  " & s.name & ( current() == s.path || current() == s.file ? "  (preselected)" : "" ) );
+		println( "login screen starts on: " & ( len( data.preselected ) ? data.preselected : "the last session used" ) );
+		if ( len( data.autologin ) ) println( "automatic login: " & data.autologin );
+		return new bxos.util.Exit().ok();
+	}
+
+	// `session set bxos`
+	function set( target, yes, dryRun, asJson ) {
+		// no /var/lib/sddm: SDDM is not this machine's login manager (or not installed), so there is no state file to preselect a session in
+		if ( !directoryExists( getDirectoryFromPath( stateFile() ) ) ) {
+			var msg = "SDDM's state folder " & getDirectoryFromPath( stateFile() ) & " does not exist, so SDDM is not your login manager here and there is no login-screen session to preselect. Choose the session at your login screen.";
+			return variables.cli.say( "session set " & arguments.target, "precondition", { error: msg }, arguments.asJson, [ "error: " & msg ] );
+		}
+		var facts = { isRoot: variables.inst.isRoot(), hasSudo: variables.inst.hasCommand( "sudo" ), sessions: sessions(), stateFile: stateFile(), stateLines: stateLines(), autologin: autologin(), workDir: "" };
+		var plan = new bxos.SetupPlan().session( facts, arguments.target );
+		return new bxos.Setup( variables.cli, variables.inst.runner() ).execute( "session set " & arguments.target, plan, facts, yes, dryRun, asJson );
+	}
+}

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# `bxrig ports ...` with fake ss, ps and kill. Usage: ports-test.sh BINARY
+# `bxos ports ...` with fake ss, ps and kill. Usage: ports-test.sh BINARY
 . "$(dirname "$0")/lib/harness.sh"
 mkdir -p "$tmp/bin" "$tmp/home"; export LOG="$tmp/log"; : > "$LOG"; export DEAD="$tmp/dead"; : > "$DEAD"
 cat > "$tmp/bin/ss" <<'F'
@@ -25,7 +25,7 @@ echo "$pid" >> "$DEAD"
 F
 printf '#!/usr/bin/env bash\nexit 0\n' > "$tmp/bin/sleep"
 chmod +x "$tmp/bin"/*
-run() { env HOME="$tmp/home" USER=dev BXRIG_CONFIG_HOME="$tmp/cfg" PATH="$tmp/bin:$PATH" LOG="$LOG" DEAD="$DEAD" "$@"; }
+run() { env HOME="$tmp/home" USER=dev BXOS_CONFIG_HOME="$tmp/cfg" PATH="$tmp/bin:$PATH" LOG="$LOG" DEAD="$DEAD" "$@"; }
 has() { grep -qF -- "$1" "$LOG"; }
 
 run "$binary" ports list --json | jq -e '(.data.ports | length) == 6 and ([.data.ports[] | select(.port == 8080)] | all(.conflict)) and ([.data.ports[] | select(.port == 631)][0].system == true) and ([.data.ports[] | select(.port == 3000)][0].mine == true) and ([.data.ports[] | select(.port == 3000)][0].dev == true)' >/dev/null || fail 'list: rows, conflict on a shared port, system and mine flags'

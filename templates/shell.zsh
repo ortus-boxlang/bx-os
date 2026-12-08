@@ -1,4 +1,4 @@
-# BxRig shell setup for zsh (managed by `bxrig setup shell`; your own settings belong in ~/.zshrc).
+# BxOS shell setup for zsh (managed by `bxos setup shell`; your own settings belong in ~/.zshrc).
 # Plugins come from pacman (zsh-autosuggestions, zsh-syntax-highlighting, zsh-completions), not from a plugin manager.
 HISTFILE="${HISTFILE:-$HOME/.zsh_history}"
 HISTSIZE=50000
@@ -16,9 +16,9 @@ command -v zoxide >/dev/null && eval "$(zoxide init zsh)"
 [[ -r /usr/share/zsh/plugins/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh ]] && source /usr/share/zsh/plugins/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh
 # Starship prompt (the same prompt in every shell; config: ~/.config/starship.toml)
 command -v starship >/dev/null && eval "$(starship init zsh)"
-# API keys: per-command loaders written by `bxrig secrets` (no values in this file)
-[ -r "${XDG_CONFIG_HOME:-$HOME/.config}/bxrig/secrets.sh" ] && . "${XDG_CONFIG_HOME:-$HOME/.config}/bxrig/secrets.sh"
-# Java: jenv, set up by `bxrig java setup` (no file, no change)
-[ -r "${XDG_CONFIG_HOME:-$HOME/.config}/bxrig/jenv.sh" ] && . "${XDG_CONFIG_HOME:-$HOME/.config}/bxrig/jenv.sh"
-# Maven and Gradle from SDKMAN, set by `bxrig sdk` (no file, no change)
-[ -r "${XDG_CONFIG_HOME:-$HOME/.config}/bxrig/sdk.sh" ] && . "${XDG_CONFIG_HOME:-$HOME/.config}/bxrig/sdk.sh"
+# API keys: per-command loaders written by `bxos secrets` (no values in this file)
+[ -r "${XDG_CONFIG_HOME:-$HOME/.config}/bxos/secrets.sh" ] && . "${XDG_CONFIG_HOME:-$HOME/.config}/bxos/secrets.sh"
+# Java: jenv, set up by `bxos java setup` (no file, no change)
+[ -r "${XDG_CONFIG_HOME:-$HOME/.config}/bxos/jenv.sh" ] && . "${XDG_CONFIG_HOME:-$HOME/.config}/bxos/jenv.sh"
+# Maven and Gradle from SDKMAN, set by `bxos sdk` (no file, no change)
+[ -r "${XDG_CONFIG_HOME:-$HOME/.config}/bxos/sdk.sh" ] && . "${XDG_CONFIG_HOME:-$HOME/.config}/bxos/sdk.sh"

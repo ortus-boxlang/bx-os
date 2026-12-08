@@ -1,0 +1,647 @@
+// The starter Noctalia (v5) configuration: a custom palette and config.toml, rendered as text (pure, no I/O).
+// Formats are from the Noctalia docs: config is TOML in ~/.config/noctalia/*.toml (hot reloaded; GUI changes live in
+// ~/.local/state/noctalia/settings.toml and win over this file), a custom palette is JSON in ~/.config/noctalia/palettes/.
+//   https://docs.noctalia.dev/noctalia/configuration/   https://docs.noctalia.dev/noctalia/theming/palette/
+// Look: Ortus brand colours (#00FF78 main, #00DBFF second) on Catppuccin Frappe neutrals (Frappe's base is the brand dark #303446).
+/**
+ * Renders BxOS's Noctalia palette and shell configuration.
+ *
+ * It supplies config apply and appearance bar commands, with layout descriptions consumed by BarLayouts.
+ * The generated bar combines BxOS widgets with Noctalia's built-in widgets.
+ */
+class NoctaliaConfig {
+	function init() {
+		return this;
+	}
+
+	// The palette name used in config.toml `custom_palette` and as the file name.
+	function paletteName() {
+		return "BxOS";
+	}
+
+	// One palette variant as JSON text lines (indented two levels deep). The writer lives in ThemeColors, which the theme manager uses too
+	// (keeping it there keeps NoctaliaConfig out of ThemeColors, so there is no class cycle through StarterOptions and TerminalConfig).
+	function variant( name, c, t ) {
+		return new bxos.ThemeColors().variant( arguments.name, arguments.c, arguments.t );
+	}
+
+	// The palette file: dark = Frappe neutrals with the brand greens, light = Latte neutrals with darker greens for contrast.
+	function palette() {
+		var dark = { primary: "#00FF78", on_primary: "#232634", secondary: "#00DBFF", on_secondary: "#232634", tertiary: "#ca9ee6", error: "#e78284",
+			surface: "#303446", on_surface: "#c6d0f5", surface_container: "#414559", on_surface_variant: "#a5adce", outline_variant: "#626880",
+			shadow: "#232634", hover: "#51576d" };
+		var darkTerm = { normal: { black: "#51576d", red: "#e78284", green: "#a6d189", yellow: "#e5c890", blue: "#8caaee", magenta: "#ca9ee6", cyan: "#81c8be", white: "#b5bfe2" },
+			bright: { black: "#626880", red: "#e78284", green: "#00FF78", yellow: "#e5c890", blue: "#8caaee", magenta: "#ca9ee6", cyan: "#00DBFF", white: "#c6d0f5" } };
+		var light = { primary: "#00a34d", on_primary: "#eff1f5", secondary: "#0090ad", on_secondary: "#eff1f5", tertiary: "#8839ef", error: "#d20f39",
+			surface: "#eff1f5", on_surface: "#4c4f69", surface_container: "#ccd0da", on_surface_variant: "#5c5f77", outline_variant: "#9ca0b0",
+			shadow: "#dce0e8", hover: "#bcc0cc" };
+		var lightTerm = { normal: { black: "#5c5f77", red: "#d20f39", green: "#40a02b", yellow: "#df8e1d", blue: "#1e66f5", magenta: "#8839ef", cyan: "#179299", white: "#acb0be" },
+			bright: { black: "#6c6f85", red: "#d20f39", green: "#00a34d", yellow: "#df8e1d", blue: "#1e66f5", magenta: "#8839ef", cyan: "#0090ad", white: "#bcc0cc" } };
+		return '{' & chr( 10 ) & '  "version": 2,' & chr( 10 ) & variant( "dark", dark, darkTerm ) & "," & chr( 10 ) & variant( "light", light, lightTerm ) & chr( 10 ) & '}' & chr( 10 );
+	}
+
+	// ---- the bar ----
+	// The three bar layouts (DESKTOP-DECISIONS.md, layout v3). Standard is the default.
+	function layouts() { return [ "minimal", "standard", "dense" ]; }
+	function defaultLayout() { return "standard"; }
+	function validLayout( name ) { return arrayFind( layouts(), arguments.name ) > 0; }
+
+	/**
+	 * Lists the bar size presets, smallest first.
+	 *
+	 * @return An array of preset names: small, medium, large, xlarge.
+	 */
+	function sizes() { return [ "small", "medium", "large", "xlarge" ]; }
+
+	/**
+	 * Names the bar size a machine gets when none was chosen.
+	 *
+	 * @return The default preset name, large (the proportions of Omarchy's bar).
+	 */
+	function defaultSize() { return "large"; }
+
+	/**
+	 * Picks the bar size for a screen from its diagonal.
+	 *
+	 * 15 inches or more (desktops and 15 inch laptops) is large; anything smaller is medium; an unknown size (0) is large.
+	 *
+	 * @param inches The screen diagonal in inches, 0 when it is not known.
+	 *
+	 * @return The preset name, large or medium.
+	 */
+	function autoSize( inches ) { return arguments.inches > 0 && arguments.inches < 14.95 ? "medium" : "large"; }
+
+	/**
+	 * Says whether a name is one of the bar size presets.
+	 *
+	 * @param name The name to check.
+	 *
+	 * @return True when the name is a preset (the check is case sensitive).
+	 */
+	function validSize( name ) { return arrayFind( sizes(), arguments.name ) > 0; }
+
+	/**
+	 * Gives the Noctalia bar settings behind a size preset.
+	 *
+	 * Tried in a real Noctalia session: thickness is the bar height in pixels, scale grows the icons and text inside it, spacing is the gap between widgets and padding the room at the ends.
+	 *
+	 * @param name A preset name; an unknown name gives the default preset.
+	 *
+	 * @return A struct { thickness, scale, spacing, padding }.
+	 */
+	function sizeSpec( name ) {
+		var all = {
+			small: { thickness: 42, scale: 1.15, spacing: 8, padding: 12 },
+			medium: { thickness: 48, scale: 1.30, spacing: 12, padding: 14 },
+			large: { thickness: 48, scale: 1.50, spacing: 14, padding: 16 },
+			xlarge: { thickness: 52, scale: 1.65, spacing: 16, padding: 18 }
+		};
+		return structKeyExists( all, arguments.name ) ? all[ arguments.name ] : all[ defaultSize() ];
+	}
+
+	/**
+	 * Maps bar widget IDs to the words used in layout descriptions.
+	 *
+	 * @return A struct keyed by widget ID with each widget's human-readable name.
+	 */
+	function widgetWords() {
+		return { "bxos-menu": "logo", workspaces: "workspaces", active_window: "active window", "bxos-clock": "clock", weather: "weather", "bxos-media": "media", "bxos-island": "island (recording, media)",
+			"bxos-minimized": "minimized windows", "bxos-boxy": "Boxy", "bxos-agents": "agents", screenshot: "capture", "bxos-system": "system", "bxos-dev": "developer", "bxos-vpn": "VPN", "bxos-capture": "recording", tray: "tray", clipboard: "clipboard",
+			network: "network", bluetooth: "bluetooth", "bxos-net": "Wi-Fi", "bxos-eth": "Ethernet", "bxos-bt": "bluetooth", "bxos-vol": "volume", "bxos-upd": "updates", keyboard_layout: "keyboard layout", volume: "volume", "bxos-display": "display", battery: "battery", notifications: "notifications",
+			"bxos-quick": "quick settings" };
+	}
+
+	// The one-line description of each layout (the wizard preview and `appearance bar layout status` show it), written from zones() so it cannot drift from the config.
+	function describe( layout ) {
+		if ( !validLayout( arguments.layout ) ) return "";
+		if ( compare( arguments.layout, "dense" ) == 0 ) return "Standard plus Noctalia's weather in the middle (caffeine is a switch in quick settings, not an icon)";
+		var z = zones( arguments.layout, { dock: true, battery: true } );
+		var w = widgetWords();
+		var parts = [];
+		for ( var zone in [ "start", "center", "end" ] ) parts.append( z[ zone ].map( function( n ) { return w[ n ]; } ).toList( ", " ) );
+		return parts.toList( " | " );
+	}
+
+	/**
+	 * The default text of the bar clock, in Noctalia date format tokens: it reads "Nov 5 - 04:00".
+	 *
+	 * @return The format string.
+	 */
+	function defaultTimeFormat() { return "%b %-d - %H:%M"; }
+
+	// The defaults of every bar option (opts overrides any of them):
+	//   layout      minimal | standard | dense
+	//   dock        true: the dock is on; false: it autohides. The Apps button lives only in the dock, never in the bar
+	//   dockMode    smart (default: hidden while the active workspace has windows) | autohide (the pointer reveals it) | always
+	//   dockAuto    legacy: true is autohide, false is always (used only when dockMode is not given)
+	//   dockPos     top | bottom | left | right
+	//   battery     true on a laptop: the battery widget is written only then (on a desktop `device = auto` would show a gamepad)
+	//   percent     the battery shows its percentage
+	//   timeFormat  the clock text, Noctalia date format tokens (docs.noctalia.dev/noctalia/configuration/date-format-tokens)
+	//   plateDir    folder of the bar plate images (assets/icons/plates, written by `assets install` and by the bar commands)
+	/**
+	 * Returns the default values used when rendering the Noctalia bar configuration.
+	 *
+	 * The system-wide BxOS binary is preferred; a per-user binary is only a fallback, and BXOS_BIN overrides both locations.
+	 * The Boxy button uses the Boxy bar plate: a dark face with the BoxLang gradient rim, so it stays legible on light and dark bars.
+	 *
+	 * @param home The user's home directory used for absolute asset and executable paths.
+	 * @return A struct containing the default bar layout, dock, battery, clock, plate directory, Boxy icon and BxOS command.
+	 */
+	function barDefaults( home ) {
+		var systemBin = "/usr/local/bin/bxos";
+		var userBin = arguments.home & "/.local/bin/bxos";
+		var configured = new bxos.util.Env().get( "BXOS_BIN", "" );
+		return { layout: "standard", size: defaultSize(), monitors: [], dock: true, dockPos: "bottom", islandLeft: false, battery: false, percent: true,
+			timeFormat: defaultTimeFormat(), trayDrawer: true, trayPinned: [], boxy: true, boxyMuted: false, plateDir: arguments.home & "/.local/share/bxos/plates",
+			boxyIcon: arguments.home & "/.local/share/bxos/plates/bxos-boxy.svg",
+			bxosCommand: len( configured ) ? configured : ( fileExists( systemBin ) ? systemBin : ( fileExists( userBin ) ? userBin : systemBin ) ) };
+	}
+
+	/**
+	 * Merges the caller's bar settings over the defaults and drops values that are not valid.
+	 *
+	 * @param home The home folder the default asset paths are built from.
+	 * @param opts Bar settings that replace the defaults (layout, size, dock, battery and so on); unknown keys are ignored.
+	 *
+	 * @return The complete options struct; a bad layout or size falls back to its default.
+	 */
+	function barOptions( home, opts = {} ) {
+		var o = barDefaults( arguments.home );
+		for ( var k in arguments.opts ) if ( structKeyExists( o, k ) ) o[ k ] = arguments.opts[ k ];
+		if ( !validLayout( o.layout ) ) o.layout = defaultLayout();
+		if ( !validSize( o.size ) ) o.size = defaultSize();
+		return o;
+	}
+
+	// The three bar sections of a layout, as widget names. Quick settings is always last.
+	// Only widgets that exist are listed. Planned (they join the layouts when they are built, see the layout v3 mock-up): nothing is planned now. Quick settings is the
+	// bxos-quick plugin (switches and pickers, the theme switcher as its second page). The battery is the built-in widget; its left click opens
+	// the bxos/power panel (a plugin panel without a bar widget), see barLines.
+	/**
+	 * Returns the widget IDs assigned to each lane of a bar layout.
+	 *
+	 * @param layout The bar layout: minimal, standard, or dense.
+	 * @param opts Optional bar settings, including dock placement and whether a battery is present.
+	 * @return A struct with start, center, and end arrays of widget IDs.
+	 */
+	function zones( layout, opts = {} ) {
+		var o = barOptions( "", arguments.opts );
+		// The clock sits right of the logo; the Apps button is only in the dock, never in the bar.
+		var start = [ "bxos-menu", "bxos-clock" ];
+		start.append( "bxos-minimized" );
+		start.append( "workspaces" );
+		start.append( "active_window" );
+		// The middle is one pill (the island) for things that come and go: a recording, what plays. It is empty when idle.
+		var center = [ "bxos-island" ];
+		// A small screen has no room in the middle: the island is the last item of the left group.
+		if ( o.islandLeft ) {
+			start.append( "bxos-island" );
+			center = [];
+		}
+		// Noctalia's own weather widget joins the middle in Dense; BxOS's clock shows only the time.
+		if ( compare( arguments.layout, "dense" ) == 0 ) center.append( "weather" );
+		// The tray chevron is the first item of the right-hand group (the icons it hides fold behind it, so it leads that group).
+		var end = [];
+		var l = arguments.layout;
+		if ( compare( l, "minimal" ) == 0 ) {
+			end = [ "tray", "bxos-net", "bxos-vol" ];
+		} else {
+			for ( var w in [ "tray", "bxos-boxy", "bxos-agents", "screenshot", "bxos-system", "bxos-dev", "bxos-vpn", "clipboard", "bxos-upd", "bxos-eth", "bxos-net", "bxos-bt", "keyboard_layout", "bxos-vol", "bxos-display" ] ) {
+				// the person can hide the Boxy icon (bxos boxy icon hide)
+				if ( w == "bxos-boxy" && !o.boxy ) continue;
+				end.append( w );
+			}
+		}
+		if ( o.battery ) end.append( "battery" );
+		end.append( "notifications" );
+		end.append( "bxos-quick" );
+		return { start: start, center: center, end: end };
+	}
+
+	// A TOML basic string.
+	function tomlString( text ) {
+		return '"' & replace( replace( arguments.text, "\", "\\", "all" ), '"', '\"', "all" ) & '"';
+	}
+
+	function tomlList( items ) {
+		return "[" & arguments.items.map( function( i ) { return '"' & i & '"'; } ).toList( ", " ) & "]";
+	}
+
+	/**
+	 * Returns the Noctalia action used by the bar logo to open the BxOS menu panel.
+	 *
+	 * This is the same panel opened by the Super+Alt+Space shortcut, so the logo and shortcut show one menu provider.
+	 *
+	 * @return The Noctalia IPC command for the BxOS menu panel.
+	 */
+	function menuAction() {
+		return "panel-toggle bxos/launcher:menu";
+	}
+
+	// The bar, the widgets the layout needs, the dock and the launcher, as lines of config.toml.
+	/**
+	 * Renders the Noctalia bar, widget, dock, and launcher configuration lines.
+	 *
+	 * @param opts Bar settings used to choose widget placement and rendering options.
+	 * @return An array of TOML lines for the generated Noctalia config.toml.
+	 */
+	function barLines( opts ) {
+		var o = arguments.opts;
+		var z = zones( o.layout, o );
+		var plateDir = o.plateDir;
+		var sz = sizeSpec( o.size );
+		var out = [
+			'# Bar layout: ' & o.layout & ' (bxos appearance bar layout minimal|standard|dense). ' & describe( o.layout ) & '.',
+			'# Hybrid icon style: the status widgets are bare glyphs in one common color, and a color means state (a count, a running job, a failure, a connected VPN, something playing); only the logo button and the Launchpad grid carry a plate.',
+			'[bar]',
+			'order = ["main"]',
+			'',
+			'[bar.main]',
+			'position = "top"',
+			'thickness = ' & sz.thickness,
+			'# Fully transparent by default (bxos appearance bar style opaque|glassy|clear). Widgets stay bare glyphs; panels draw their own surface.',
+			'background_opacity = 0.0',
+			'compositor_blur = false',
+			'shadow = false',
+			'border_width = 0.0',
+			'radius = 14',
+			'margin_ends = 4',
+			'margin_edge = 4',
+			'padding = ' & sz.padding,
+			'widget_spacing = ' & sz.spacing,
+			'scale = ' & sz.scale,
+			'capsule = false',
+			'color = "on_surface"',
+			'start = ' & tomlList( z.start ),
+			'center = ' & tomlList( z.center ),
+			'end = ' & tomlList( z.end )
+		];
+		// One block per screen whose size differs from the bar's (first match wins; only these four fields change, the rest comes from [bar.main]).
+		for ( var m in o.monitors ) {
+			var ms = sizeSpec( m.size );
+			out.append( "" );
+			out.append( '[bar.main.monitor."' & m.name & '"]' );
+			out.append( 'match = "' & m.name & '"' );
+			out.append( 'thickness = ' & ms.thickness );
+			out.append( 'scale = ' & ms.scale );
+			out.append( 'padding = ' & ms.padding );
+			out.append( 'widget_spacing = ' & ms.spacing );
+		}
+		var rest = [
+			'',
+			'# The display icon (one screen, or two when more are connected) opens BxOS Displays instead of the Noctalia monitor panel.',
+			'[widget.bxos-display]',
+			'type = "bxos/display:bar"',
+			'',
+			'# The connect plugin draws the network, Bluetooth, volume and updates icons (drawn Wi-Fi bars, mute on right click, a dot for updates).',
+			'[widget.bxos-net]',
+			'type = "bxos/connect:net"',
+			'',
+			'[widget.bxos-eth]',
+			'type = "bxos/connect:eth"',
+			'',
+			'[widget.bxos-bt]',
+			'type = "bxos/connect:bt"',
+			'',
+			'[widget.bxos-vol]',
+			'type = "bxos/connect:vol"',
+			'',
+			'[widget.bxos-upd]',
+			'type = "bxos/connect:upd"',
+			'',
+			'[widget.volume]',
+			'show_glyph = true',
+			'show_label = false',
+			'',
+			'[widget.volume.actions]',
+			'left = "panel-toggle bxos/connect:volume"',
+			'',
+			'# Right click on empty bar space opens the Appearance panel (bar, island, dock, themes) instead of the stock Noctalia panels.',
+			'[bar.main.dead_zone.actions]',
+			'right = "panel-toggle bxos/connect:appearance"',
+			'',
+			'# The tray: with the drawer on, one chevron holds every tray icon except the pinned ones (bxos appearance tray pin|unpin NAME).',
+			'[widget.tray]',
+			'drawer = ' & ( o.trayDrawer ? 'true' : 'false' ),
+			'pinned = ' & tomlList( o.trayPinned ),
+			'',
+			'# The screenshot icon opens BxOS Capture; the screenshot result itself uses the separate compact preview card.',
+			'[widget.screenshot.actions]',
+			'left = "panel-toggle bxos/capture:panel"',
+			'',
+			'# The logo button opens the same BxOS menu panel as Super+Alt+Space. Its plate carries its own outline, so it stays visible on dark and Retro bars.',
+			'[widget.bxos-menu]',
+			'type = "custom_button"',
+			'custom_image = ' & tomlString( plateDir & "/bxos-menu.svg" ),
+			'custom_image_colorize = false',
+			'tooltip = "BxOS menu"',
+			'scale = 1.5',
+			'',
+			'[widget.bxos-menu.actions]',
+			'left = ' & tomlString( menuAction() ),
+			'',
+			'# The minimized-window drawer sits between the logo and workspaces, and is hidden when it is empty.',
+			'[widget.bxos-minimized]',
+			'type = "bxos/minimized:bar"',
+			'',
+			'[plugin_settings."bxos/minimized"]',
+			'command = ' & tomlString( o.bxosCommand ),
+			'',
+			'# The active window widget shows the application name, not the document title.',
+			'[widget.active_window]',
+			'type = "bxos/active:bar"',
+			'',
+			'[plugin_settings."bxos/active"]',
+			'command = ' & tomlString( o.bxosCommand ),
+			'',
+			'# The clock is one widget (a BxOS plugin): the time as text, a popover with local time, other zones and a Calendar button; right click opens',
+			'# the calendar. The text follows the format below (bxos time format; Noctalia date format tokens). Weather stays in the Clock panel',
+			"# and, in Dense, in Noctalia's own middle-of-the-bar weather widget.",
+			'[widget.bxos-clock]',
+			'type = "bxos/clock:bar"',
+			'',
+			'[plugin_settings."bxos/clock"]',
+			'format = ' & tomlString( o.timeFormat ),
+			'command = ' & tomlString( o.bxosCommand ),
+			'',
+			'# Your coding agents and their limits, and quick settings (switches and pickers; the theme switcher is its second page): BxOS plugins in',
+			'# ~/.local/share/noctalia/plugins',
+			'[widget.bxos-agents]',
+			'type = "bxos/agents:bar"',
+			'',
+			'[widget.bxos-boxy]',
+			'type = "custom_button"',
+			'custom_image = ' & tomlString( o.boxyMuted ? replace( o.boxyIcon, "bxos-boxy.svg", "bxos-boxy-muted.svg" ) : o.boxyIcon ),
+			'custom_image_colorize = false',
+			'tooltip = "Boxy"',
+			'scale = 1.15',
+			'',
+			'[widget.bxos-boxy.actions]',
+			'left = "panel-toggle bxos/launcher:boxy boxy"',
+			'right = "panel-toggle bxos/launcher:boxymenu"',
+			'',
+			'[plugin_settings."bxos/agents"]',
+			'command = ' & tomlString( o.bxosCommand ),
+			'',
+			'# System (updates and backups): a glyph with the number of waiting updates; its popover has the Updates and Backups tabs.',
+			'[widget.bxos-system]',
+			'type = "bxos/system:bar"',
+			'',
+			'[plugin_settings."bxos/system"]',
+			'command = ' & tomlString( o.bxosCommand ),
+			'',
+			'[widget.bxos-quick]',
+			'type = "bxos/quick:bar"',
+			'',
+			'[plugin_settings."bxos/quick"]',
+			'command = ' & tomlString( o.bxosCommand ),
+			'',
+			'# Developer: databases, containers and virtual machines (a code glyph with the number running)',
+			'[widget.bxos-dev]',
+			'type = "bxos/dev:bar"',
+			'',
+			'[plugin_settings."bxos/dev"]',
+			'command = ' & tomlString( o.bxosCommand ),
+			'',
+			'# VPN: a shield (green while connected), one list of network profiles and VPN apps; the icon hides itself when none is installed',
+			'[widget.bxos-vpn]',
+			'type = "bxos/vpn:bar"',
+			'',
+			'[plugin_settings."bxos/vpn"]',
+			'command = ' & tomlString( o.bxosCommand ),
+			'',
+			'# Power is a panel-only plugin: the battery widget opens it, so it still needs the absolute BxOS command.',
+			'[plugin_settings."bxos/power"]',
+			'command = ' & tomlString( o.bxosCommand ),
+			'',
+			'[plugin_settings."bxos/launcher"]',
+			'command = ' & tomlString( o.bxosCommand ),
+			'',
+			'[plugin_settings."bxos/display"]',
+			'command = ' & tomlString( o.bxosCommand ),
+			'',
+			'[plugin_settings."bxos/forcequit"]',
+			'command = ' & tomlString( o.bxosCommand ),
+			'',
+			'# Network: icon only (the network name belongs to the panel, not the bar)',
+			'[widget.network]',
+			'show_label = false',
+			'',
+			'# Noctalia keyboard layout indicator: show it only when more than one layout is configured.',
+			'[widget.keyboard_layout]',
+			'type = "keyboard_layout"',
+			'hide_when_single_layout = true',
+			'show_glyph = true',
+			'show_label = true',
+			'display = "short"',
+			'',
+			'# The island: one pill in the middle of the bar for things that come and go. Sources: a recording (a click stops and saves it) and what plays',
+			'# (a click opens the mini player, Super+Ctrl+M; scrolling changes the volume). More than one shows "1/2": a right click moves on. Idle, it is empty.',
+			'[widget.bxos-island]',
+			'type = "bxos/island:bar"',
+			'',
+			'[plugin_settings."bxos/island"]',
+			'command = ' & tomlString( o.bxosCommand ),
+			'',
+			'# Media (also usable on its own as bxos/media:bar): the title of what plays; a click opens the mini player, scrolling changes the volume',
+			'[widget.bxos-media]',
+			'type = "bxos/media:bar"',
+			'',
+			'[plugin_settings."bxos/media"]',
+			'command = ' & tomlString( o.bxosCommand ),
+			'',
+			'# Recording: a red timer pill while a screen recording runs, nothing the rest of the time; a click stops and saves it',
+			'[widget.bxos-capture]',
+			'type = "bxos/capture:bar"',
+			'',
+			'[plugin_settings."bxos/capture"]',
+			'command = ' & tomlString( o.bxosCommand ),
+			'',
+			'# The Noctalia Monitor tab (name, size, brightness) is hidden: the BxOS Displays window (bxos/display) does all of that and more.',
+			'[control_center]',
+			'hidden_tabs = ["monitor", "power"]',
+			'',
+			'[plugins]',
+			'enabled = ["bxos/clock", "bxos/agents", "bxos/system", "bxos/quick", "bxos/dev", "bxos/power", "bxos/minimized", "bxos/active", "bxos/vpn", "bxos/launcher", "bxos/capture", "bxos/media", "bxos/island", "bxos/display", "bxos/forcequit", "bxos/connect", "bxos/setup"]',
+			''
+		];
+		for ( var line in rest ) out.append( line );
+		if ( o.battery ) {
+			out.append( '# Battery (written only on a laptop): the charge as a percentage next to the icon. Battery and power are one panel: a left click opens' );
+			out.append( '# the BxOS power panel (bxos/power, no bar widget of its own), a right click the same. The separate power_profile' );
+			out.append( '# widget is not on the bar.' );
+			out.append( '[widget.battery]' );
+			out.append( 'type = "battery"' );
+			out.append( 'display_mode = "glyph"' );
+			out.append( 'show_label = ' & ( o.percent ? "true" : "false" ) );
+			out.append( 'label_content = "percent"' );
+			out.append( '' );
+			out.append( '[widget.battery.actions]' );
+			out.append( 'left = "panel-toggle bxos/power:panel"' );
+			out.append( 'right = "panel-toggle bxos/power:panel"' );
+			out.append( '' );
+		}
+		// Hiding the dock never disables it: hover reveals it again. Dots mark running apps while it is hidden.
+		out.append( '# The dock is always enabled. "Off" means autohide: no reserved space, dots for running apps, revealed after 50 ms of hover.' );
+		out.append( '# The Apps button lives only in the dock (the teal bxos-grid icon); the bar never carries a second one.' );
+		out.append( '[dock]' );
+		out.append( 'enabled = true' );
+		out.append( 'position = ' & tomlString( o.dockPos ) );
+		// Smart (hidden while the active workspace has windows) is the default; dockAuto true or false is still honored when it is the only choice given
+		var dm = !o.dock ? "autohide" : ( structKeyExists( o, "dockMode" ) ? o.dockMode : ( structKeyExists( o, "dockAuto" ) ? ( o.dockAuto ? "autohide" : "always" ) : "smart" ) );
+		out.append( 'auto_hide = ' & ( dm == "autohide" ? "true" : "false" ) );
+		out.append( 'smart_auto_hide = ' & ( dm == "smart" ? "true" : "false" ) );
+		out.append( 'auto_hide_reveal_delay_ms = 50' );
+		// Transparent by default, like the bar
+		out.append( 'background_opacity = 0.0' );
+		out.append( 'compositor_blur = false' );
+		out.append( 'shadow = false' );
+		out.append( 'border_width = 0.0' );
+		out.append( 'reserve_space = false' );
+		out.append( 'show_dots = true' );
+		out.append( 'launcher_position = "none"' );
+		out.append( 'pinned = [ "bxos-apps" ]' );
+		out.append( '' );
+		out.append( '# The launcher opens as a grid (Launchpad). The Terminal-style grid is only remembered (bxos appearance appgrid) until something draws it.' );
+		out.append( '[shell]' );
+		out.append( '# Noctalia has its own first-run wizard; it would cover the screen, because BxOS sets the shell up itself.' );
+		out.append( 'setup_wizard_enabled = false' );
+		out.append( '' );
+		out.append( '[accessibility]' );
+		out.append( 'ui_scale = 1.2' );
+		out.append( '' );
+		out.append( '[shell.panel]' );
+		out.append( 'transparency_mode = "solid"' );
+		out.append( '' );
+		out.append( '[osd]' );
+		out.append( 'follow_focused_output = true' );
+		out.append( '' );
+		out.append( '[shell.launcher]' );
+		out.append( 'app_grid = true' );
+		out.append( '' );
+		return out;
+	}
+
+	/**
+	 * Renders Noctalia configuration with an XDG BxOS wallpaper library.
+	 * @param home The user's home directory fallback for XDG data.
+	 * @param theme The Noctalia colour mode.
+	 * @param wallpaper A theme ID or wallpaper ID.
+	 * @param opts Optional bar, dock, battery and clock settings.
+	 * @return Complete Noctalia config.toml text.
+	 */
+	function configToml( home, theme = "dark", wallpaper = "bxos", opts = {} ) {
+		var walls = new bxos.StarterOptions().wallpapers();
+		var wpId = structKeyExists( walls, arguments.wallpaper ) ? walls[ arguments.wallpaper ] : arguments.wallpaper;
+		var data = new bxos.WallpaperData();
+		var xdg = new bxos.util.Env().get( "XDG_DATA_HOME", arguments.home & "/.local/share" );
+		var bxosData = new bxos.util.Env().get( "BXOS_DATA_HOME", xdg & "/bxos" );
+		var pics = bxosData & "/wallpapers";
+		var wpFile = data.path( wpId );
+		var o = barOptions( arguments.home, arguments.opts );
+		var lines = [
+			'# Written by bxos (starter). Noctalia reloads this file when it changes; edit it freely, then `bxos config diff noctalia`',
+			'# shows how it differs from the starter. Changes made in the Noctalia settings window are stored separately and win over this file.',
+			'',
+			'[theme]',
+			'mode = "' & arguments.theme & '"                 # dark | light | auto',
+			'shell_mode = "follow"',
+			'source = "custom"',
+			'custom_palette = "BxOS"    # ~/.config/noctalia/palettes/BxOS.json',
+			''
+		];
+		for ( var l in barLines( o ) ) lines.append( l );
+		var rest = [
+			'# Notifications stack by app, newest at the screen edge, follow the theme (the bell in the bar toggles Do Not Disturb).',
+			'# Super+Alt+Comma acts on the newest one, Super+Shift+Comma shows them all.',
+			'[notification]',
+			'filter_order = ["screenshot_saved"]',
+			'position = "top_right"',
+			'group_by_app = true',
+			'newest_on_edge = true',
+			'max_visible = 4',
+			'width = 380',
+			'border = true',
+			'border_color = "primary"',
+			'border_width = 1.0',
+			'colorize_icons = false',
+			'show_actions = true',
+			'show_app_name = true',
+			'',
+			'# The BxOS preview card is the only screenshot completion surface; suppress the duplicate Noctalia toast.',
+			'[notification.filter.screenshot_saved]',
+			'enabled = true',
+			'match_content = "^Screenshot saved$"',
+			'show_toast = false',
+			'play_sound = false',
+			'',
+			'# Hot corners (bxos hotcorners set top-left=overview ...): the pointer resting in a corner runs its action',
+			new bxos.HotCorners( "" ).noctaliaToml().toList( chr( 10 ) ),
+			'',
+			new bxos.ScreensaverConfig().noctaliaToml().toList( chr( 10 ) ),
+			'',
+			'[wallpaper]',
+			'enabled = true',
+			'fill_mode = "crop"',
+			'transition = ["fade", "wipe", "zoom"]',
+			'transition_duration = 1200',
+			'directory = "' & pics & '"',
+			'',
+			'[wallpaper.default]',
+			'path = "' & pics & '/' & wpFile & '"',
+			'',
+			'[wallpaper.automation]',
+			'enabled = false              # true rotates through the folder',
+			'interval_seconds = 1800',
+			'order = "random"',
+			''
+		];
+		for ( var r in rest ) lines.append( r );
+		return lines.toList( chr( 10 ) );
+	}
+
+	/**
+	 * Reads the managed colour mode and wallpaper ID from Noctalia configuration.
+	 * @param text Existing config.toml text.
+	 * @return A struct { theme, wallpaper }.
+	 */
+	function detect( text ) {
+		var out = { theme: "dark", wallpaper: "bxos" };
+		var t = arguments.text;
+		var m = reFind( 'mode = "(dark|light|auto)"', t, 1, true );
+		if ( m.pos[ 1 ] > 0 ) out.theme = mid( t, m.pos[ 2 ], m.len[ 2 ] );
+		var w = reFind( 'path = "([^"]+)"', t, 1, true );
+		if ( w.pos[ 1 ] > 0 ) {
+			var full = mid( t, w.pos[ 2 ], w.len[ 2 ] );
+			var marker = find( "/wallpapers/", full );
+			var relative = marker > 0 ? mid( full, marker + 12, len( full ) ) : full;
+			var id = new bxos.WallpaperData().idForPath( relative );
+			if ( len( id ) ) {
+				var defaults = new bxos.StarterOptions().wallpapers();
+				var theme = "";
+				for ( var n in defaults ) if ( defaults[ n ] == id ) { theme = n; break; }
+				out.wallpaper = len( theme ) ? theme : id;
+			}
+		}
+		return out;
+	}
+
+	/**
+	 * Returns the managed Noctalia configuration and palette entries.
+	 *
+	 * @param cfgHome The XDG configuration directory.
+	 * @param home The user's home directory used by generated paths.
+	 * @param theme The starter theme mode, dark or light.
+	 * @param wallpaper The starter wallpaper name.
+	 * @param opts Bar and desktop options passed to the TOML renderer.
+	 *
+	 * @return An array of config-service entries for config.toml and the BxOS palette.
+	 */
+	function entries( cfgHome, home, theme = "dark", wallpaper = "bxos", opts = {} ) {
+		return [
+			{ name: "noctalia", target: arguments.cfgHome & "/noctalia/config.toml", mode: "644", content: configToml( arguments.home, arguments.theme, arguments.wallpaper, arguments.opts ) },
+			{ name: "noctalia-palette", target: arguments.cfgHome & "/noctalia/palettes/" & paletteName() & ".json", mode: "644", content: palette() }
+		];
+	}
+}

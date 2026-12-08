@@ -1,7 +1,7 @@
 ---
 title: Tests
 order: 11
-summary: How BxRig tests work, how to run one or all of them, and how to write a new one.
+summary: How BxOS tests work, how to run one or all of them, and how to write a new one.
 ---
 
 # Tests
@@ -12,15 +12,15 @@ Tests never touch your real machine. They run the program against fake tools in 
 
 ```bash
 tests/run-all.sh                          # every test (JOBS=3 in parallel by default)
-tests/run-all.sh dist/bxrig theme         # only tests whose name contains "theme"
-bash tests/time-test.sh dist/bxrig        # one shell test
-tests/run-all.sh dist/bxrig init_plan     # one .bxs test (runs from source, no build)
+tests/run-all.sh dist/bxos theme         # only tests whose name contains "theme"
+bash tests/time-test.sh dist/bxos        # one shell test
+tests/run-all.sh dist/bxos init_plan     # one .bxs test (runs from source, no build)
 bash tests/dry-test.sh                    # the ratchet
 ```
 
-Rebuild with `scripts/dev-build.sh` first: shell tests run `dist/bxrig`. The `.bxs` tests run from `src/` and need no build.
+Rebuild with `scripts/dev-build.sh` first: shell tests run `dist/bxos`. The `.bxs` tests run from `src/` and need no build.
 
-> **Tip:** `wizard-test` is timing sensitive. If it fails, run it alone with `JOBS=1 tests/run-all.sh dist/bxrig wizard`.
+> **Tip:** `wizard-test` is timing sensitive. If it fails, run it alone with `JOBS=1 tests/run-all.sh dist/bxos wizard`.
 
 ## Two kinds of test
 
@@ -37,7 +37,7 @@ A test starts by sourcing the harness. The harness gives you `binary`, `root`, `
 
 ```bash
 #!/usr/bin/env bash
-# `bxrig dnsflush` with a fake resolvectl. Usage: dnsflush-test.sh BINARY
+# `bxos dnsflush` with a fake resolvectl. Usage: dnsflush-test.sh BINARY
 . "$(dirname "$0")/lib/harness.sh"
 export LOG="$tmp/log"; : > "$LOG"
 stub resolvectl 'echo "resolvectl $*" >> "$LOG"'
@@ -49,7 +49,7 @@ grep -qF 'resolvectl flush-caches' "$LOG" || fail 'the flush did not run'
 ```
 
 1. **Fake the tools.** `stub NAME 'bash body'` writes an executable into `$tmp/bin`. Log each call to a file and assert on the log.
-2. **Define `run()`.** It sets the environment: `HOME`, `PATH="$tmp/bin:$PATH"` and any `BXRIG_*` override (for example `BXRIG_CONFIG_HOME`, `BXRIG_STATE_HOME`). The list of overrides is in `Env.names()`.
+2. **Define `run()`.** It sets the environment: `HOME`, `PATH="$tmp/bin:$PATH"` and any `BXOS_*` override (for example `BXOS_CONFIG_HOME`, `BXOS_STATE_HOME`). The list of overrides is in `Env.names()`.
 3. **Assert exit codes with `code`.** `code CMD...` prints the exit code of `run CMD...`.
 4. **Check `--json` with `jq -e`.** Assert on `.ok`, `.exit`, `.dry_run` and `.data`.
 5. **Prove a plan changed nothing.** Check the fake zone file or the log is untouched after a run without `--yes`.
@@ -65,7 +65,7 @@ Helpers in `tests/lib/harness.sh`:
 | `code CMD...` | The exit code of `run CMD...`, output hidden. |
 | `fail MSG` | Print `FAIL: MSG` and exit 1. |
 
-The harness also unsets the `XDG_*` variables and sets `BXRIG_DISTRO=arch`, so a CI runner behaves like the Arch the tests describe. Do not define `fail`, `code` or the temp-dir trap again in a test.
+The harness also unsets the `XDG_*` variables and sets `BXOS_DISTRO=arch`, so a CI runner behaves like the Arch the tests describe. Do not define `fail`, `code` or the temp-dir trap again in a test.
 
 ## Write a unit test
 
@@ -73,7 +73,7 @@ Unit tests use `lib.Check` (`tests/lib/Check.bx`) and run from `src/`.
 
 ```boxlang
 testkit = new lib.Check( "out" );
-cli = new bxrig.util.Cli( "0.0.0" );
+cli = new bxos.util.Cli( "0.0.0" );
 testkit.check( "Out.usage is 2", cli.scoped( "demo" ).usage( "bad", false ) == 2 );
 testkit.done();
 ```

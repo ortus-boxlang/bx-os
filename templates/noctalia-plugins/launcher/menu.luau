@@ -1,15 +1,15 @@
 --!nonstrict
--- BxRig Menu: the drill-down menu as a Noctalia panel, in the style of the Omarchy menu. The top level lists the sections (Trigger, Appearance,
+-- BxOS Menu: the drill-down menu as a Noctalia panel, in the style of the Omarchy menu. The top level lists the sections (Trigger, Appearance,
 -- System, ...) as icon tiles; Enter or Right goes into a section, Left goes back up, and a leaf runs its action. The header shows where you are
 -- ("Trigger › Capture"). Type to filter the entries of the current level.
 --
 -- Keys: Up/Down/PageUp/PageDown move, Enter or Right opens a section or runs the action, Left goes up a level, Esc closes.
 -- Mouse: click an entry to highlight it, click it again to open or run it; the header arrow goes up a level.
--- Data: `bxrig menu level [PATH] --json` on every level; a leaf runs `bxrig launcher run menu:ID` (the same action as in the launcher), then the
+-- Data: `bxos menu level [PATH] --json` on every level; a leaf runs `bxos launcher run menu:ID` (the same action as in the launcher), then the
 -- panel closes. Each entry comes with a glyph and a theme colour role, so the tiles follow the Noctalia theme like the launcher's.
 -- Colors are palette roles only, so the panel follows the active theme.
 
-local bxrig = require("./bxrig.luau")
+local bxos = require("./bxos.luau")
 local kit = require("./kit.luau")
 
 local path = "" -- "Trigger > Capture", "" at the top
@@ -95,7 +95,7 @@ local function renderRow(vi, e)
 end
 
 function render()
-	local title = "BxRig menu"
+	local title = "BxOS menu"
 	if #crumbs > 0 then
 		title = table.concat(crumbs, "  ›  ")
 	end
@@ -164,7 +164,7 @@ local function fetch()
 		table.insert(args, path)
 	end
 	table.insert(args, "--json")
-	bxrig.json(args, function(result, err)
+	bxos.json(args, function(result, err)
 		if not latest.isCurrent(mine) then
 			return
 		end
@@ -231,7 +231,7 @@ function onSubmit()
 	if str(e.id) == "" then
 		return
 	end
-	bxrig.run({ "launcher", "run", "menu:" .. str(e.id) }, function(ok, message)
+	bxos.run({ "launcher", "run", "menu:" .. str(e.id) }, function(ok, message)
 		if not ok then
 			noctalia.notifyError("Menu", message ~= "" and message or ("Could not run " .. str(e.title)))
 		end

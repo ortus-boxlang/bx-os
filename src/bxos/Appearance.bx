@@ -1,0 +1,708 @@
+// `bxos appearance ...`: the look of the shell and the windows, one setting at a time (Omarchy's Appearance menu).
+//   appearance status [--json]
+//   appearance bar show|hide|toggle | position top|bottom|left|right | style opaque|glassy|clear | clock ID | battery on|off | layout minimal|standard|dense|status
+//   appearance dock show|hide | on|off|toggle|status | mode always|autohide|smart | position top|bottom|left|right
+//   appearance bar|dock get [KEY]       every setting of the bar or dock with its value, kind, limits and tab (AppearanceKeys); one when KEY is given
+//   appearance bar|dock set KEY VALUE   change one (checked against its limits; Noctalia's config-set), remembered and reapplied by `apply`
+//   appearance bar legibility auto|always|off|status|refresh   capsules behind a see-through bar's icons (BarLegibility)
+//   appearance dock background clear|glass|solid   how see-through the dock is (its opacity, blur and shadow together)
+//   appearance appgrid launchpad|terminal|status      appearance battery-percent on|off|status      (BarSettings: they render config.toml)
+//   appearance windows gaps on|off | corners theme|sharp|rounded | opacity opaque|transparent|glassy | one-window-ratio on|off | snap on|off
+//   appearance animations on|off
+//   appearance layout dwindle|master|columns|scrolling|monocle|floating   (HyprLayout)
+//   appearance font list | NAME | install NAME [--yes]        the coding font (terminals; the shell too while no ui-font is set). NAME is an
+//                                                             id from `font list` or an installed family
+//   appearance ui-font list | NAME | install NAME [--yes]     the interface font: Noctalia's bar and panels, GTK apps (gsettings font-name)
+//   appearance font-rendering default|smooth|crisp|sharp|status   how text is drawn: a fontconfig file in ~/.config/fontconfig/conf.d and
+//                                                             GTK's font-hinting and font-antialiasing (Fonts.renderings)
+//   appearance background list | set NAME_OR_PATH | next | random
+//   appearance icons bxos|papirus|status [--yes]   the icon set (IconSet): the BxOS theme over Papirus-Dark, or Papirus-Dark alone; plans first (it writes files)
+// Where each one lands (and nothing here edits a file you wrote):
+//   Noctalia   `noctalia msg config-set PATH VALUE` (Noctalia docs v5: values are TOML, strings quoted) for the bar, dock, clock, battery, font
+//              and shell corners; `bar-show|hide|toggle`, `dock-show|hide|toggle` and `wallpaper-*` for the commands. config-set keeps the
+//              change in Noctalia's own state layer, so your config.toml is not touched.
+//   Hyprland   one generated file, ~/.config/bxos/theme/look.lua (gaps, corners, opacity, animations, layout, one-window ratio), read by the
+//              managed hypr/bxos.lua; then `hyprctl reload` (the reload Omarchy itself uses with the Lua config).
+//   Terminals  the font goes into the terminal starters through the config service (only ones you have not changed).
+// The choice is remembered in ~/.config/bxos/appearance.json. They are settings: they act at once (no --yes), --dry-run shows the plan.
+// Exit: 0 done, 2 bad usage, 4 precondition (a font or file that is not there), 6 a command failed.
+class Appearance {
+	function init( cli, runner = "" ) {
+		variables.environ = new bxos.util.Env();
+		variables.cli = arguments.cli;
+		variables.out = new bxos.util.Out( variables.cli, "appearance" );
+		variables.proc = new bxos.util.Proc( arguments.runner );
+		variables.config = new bxos.ConfigService().quiet( true );
+		return this;
+	}
+
+	function cfg() { return variables.config.cfgHome(); }
+	function stateFile() { return cfg() & "/bxos/appearance.json"; }
+	function lookFile() { return cfg() & "/bxos/theme/look.lua"; }
+	function bar() { return "main"; }
+
+	// ---- tables ----
+	// Nerd Font families and the Arch package of each (the table is bxos.Fonts, a leaf class `theme set` can read too).
+	function fonts() { return new bxos.Fonts().list(); }
+
+	// Noctalia clock formats (std::format chrono tokens: {:%H:%M}); id, label, format. The stacked formats of Omarchy are not offered: Noctalia
+	// stacks by itself on vertical bars (vertical_format).
+	function clocks() {
+		var c = function( id, label, fmt ) { return { id: id, label: label, format: fmt }; };
+		return [
+			c( "time-24h", "14:30", "{:%H:%M}" ), c( "time-12h", "2:30 PM", "{:%-I:%M %p}" ),
+			c( "sunday-24h", "Sunday 14:30", "{:%A %H:%M}" ), c( "sunday-12h", "Sunday 2:30 PM", "{:%A %-I:%M %p}" ),
+			c( "sunday-seconds-24h", "Sunday 14:30:05", "{:%A %H:%M:%S}" ), c( "sunday-seconds-12h", "Sunday 2:30:05 PM", "{:%A %-I:%M:%S %p}" ),
+			c( "date-24h", "Sun 3 May 14:30", "{:%a %-d %b %H:%M}" ), c( "date-12h", "Sun 3 May 2:30 PM", "{:%a %-d %b %-I:%M %p}" ),
+			c( "week", "3 May W18 2026", "{:%-d %b W%V %Y}" ), c( "iso", "2026-05-03 14:30", "{:%Y-%m-%d %H:%M}" )
+		];
+	}
+
+	function styles() { return { opaque: { opacity: "1.0", blur: "false" }, glassy: { opacity: "0.55", blur: "true" }, clear: { opacity: "0.0", blur: "false" } }; }
+	function opacities() { return { opaque: { active: "1.0", inactive: "1.0", blur: false }, transparent: { active: "0.92", inactive: "0.85", blur: true }, glassy: { active: "0.8", inactive: "0.72", blur: true } }; }
+	function sides() { return [ "top", "bottom", "left", "right" ]; }
+
+	// ---- state ----
+	function readState() {
+		return new bxos.util.JsonStore().read( stateFile(), { font: "", ui_font: "", rendering: "", bar: {}, dock: {}, windows: {}, animations: "", layout: "" } );
+	}
+
+	function writeState( s ) {
+		new bxos.util.JsonStore().write( "appearance-state", stateFile(), arguments.s );
+	}
+
+	// ---- appliers ----
+	function noctalia( words ) {
+		if ( !variables.proc.has( "noctalia" ) ) return { exitCode: 127, output: "noctalia was not found" };
+		var argv = [ "noctalia", "msg" ];
+		for ( var w in arguments.words ) argv.append( w );
+		return variables.proc.exec( argv, 30 );
+	}
+
+	// PATH VALUE (a TOML value: strings are written with single quotes inside, as `config-set shell.font_family "'Noto Sans'"`).
+	function cfgSet( path, value ) { return noctalia( [ "config-set", arguments.path, arguments.value ] ); }
+	function q( text ) { return "'" & arguments.text & "'"; }
+
+	/**
+	 * Renders the managed Hyprland window appearance and default layout.
+	 *
+	 * A chosen layout also writes a named window rule: floating mode floats every new window, while a tiled choice explicitly
+	 * overrides a floating rule left in the user's starter config. The rule runs when bxos.lua loads this file, before its more
+	 * specific rules for the AI shell, webcam and Noctalia settings.
+	 *
+	 * @param s The saved appearance settings, including windows, animations and layout.
+	 *
+	 * @return The Lua text for ~/.config/bxos/theme/look.lua.
+	 */
+	function lookLua( s ) {
+		var w = s.windows;
+		var lines = [ "-- Generated by `bxos appearance`. Rewritten on every change; do not edit." ];
+		var parts = [];
+		var gaps = ( w.gaps ?: "on" ) == "off";
+		var op = opacities();
+		var o = structKeyExists( op, w.opacity ?: "" ) ? op[ w.opacity ] : {};
+		var general = [];
+		if ( gaps ) { general.append( "gaps_in = 0" ); general.append( "gaps_out = 0" ); general.append( "border_size = 0" ); }
+		var hl = new bxos.HyprLayout();
+		if ( len( s.layout ) && hl.valid( s.layout ) && s.layout != "floating" ) general.append( 'layout = "' & hl.base( s.layout ) & '"' );
+		if ( ( w.snap ?: "on" ) == "off" ) general.append( "snap = { enabled = false }" );
+		var deco = [];
+		if ( structKeyExists( w, "corners" ) && w.corners == "sharp" ) deco.append( "rounding = 0" );
+		if ( structKeyExists( w, "corners" ) && w.corners == "rounded" ) { deco.append( "rounding = 14" ); deco.append( "rounding_power = 2" ); }
+		if ( !structIsEmpty( o ) ) { deco.append( "active_opacity = " & o.active ); deco.append( "inactive_opacity = " & o.inactive ); deco.append( "blur = { enabled = " & o.blur & " }" ); }
+		var out = [];
+		if ( general.len() ) out.append( "general = { " & general.toList( ", " ) & " }" );
+		if ( deco.len() ) out.append( "decoration = { " & deco.toList( ", " ) & " }" );
+		if ( len( s.layout ) && len( hl.masterFields( s.layout ) ) ) out.append( "master = { " & hl.masterFields( s.layout ) & " }" );
+		if ( s.animations == "off" ) out.append( "animations = { enabled = false }" );
+		if ( ( w.one_window_ratio ?: "off" ) == "on" ) out.append( "layout = { single_window_aspect_ratio = { 1, 1 } }" );
+		if ( len( s.layout ) && hl.valid( s.layout ) ) {
+			lines.append( "-- The default for new windows. A tiled choice overrides the starter config's bxos-floating rule, if it has one." );
+			lines.append( 'hl.window_rule({ name = "bxos-floating", match = { class = ".*" }, float = ' & ( s.layout == "floating" ? "true" : "false" ) & ' })' );
+		}
+		lines.append( "return { " & ( out.len() ? chr( 10 ) & "  " & out.toList( "," & chr( 10 ) & "  " ) & chr( 10 ) : "" ) & "}" );
+		return lines.toList( chr( 10 ) ) & chr( 10 );
+	}
+
+	// Writes look.lua and reloads Hyprland. Returns "reloaded", "written" (no Hyprland running) or "failed".
+	function applyLook( s ) {
+		var e = { name: "appearance-look", target: lookFile(), mode: "644", content: lookLua( arguments.s ) };
+		if ( variables.config.configState( e ) != "clean" && variables.config.configWrite( e, e.content, "appearance", true, false ) != 0 ) return "failed";
+		if ( new bxos.util.Desktop().inHyprland() && variables.proc.has( "hyprctl" ) ) return variables.proc.exec( [ "hyprctl", "reload" ], 20 ).exitCode == 0 ? "reloaded" : "failed";
+		return "written";
+	}
+
+	function installedFamily( family ) {
+		return variables.proc.exec( [ "sh", "-c", 'fc-list : family | grep -qiF -- "$1"', "_", arguments.family ], 20 ).exitCode == 0;
+	}
+
+	// ---- commands ----
+	function result( setting, value, applied, notes, asJson, dry ) {
+		var data = { setting: arguments.setting, value: arguments.value, applied: arguments.applied, notes: arguments.notes };
+		var lines = [ arguments.setting & ": " & arguments.value ];
+		for ( var k in arguments.applied ) lines.append( "  " & k & ": " & arguments.applied[ k ] );
+		for ( var n in arguments.notes ) lines.append( "note: " & n );
+		return variables.out.say( "ok", data, arguments.asJson, lines, arguments.dry );
+	}
+
+	// One Noctalia setting: shows the command with --dry-run, else runs it. Returns "applied", "saved" (no Noctalia) or "failed: why".
+	function pushSet( sets, dry ) {
+		var res = [];
+		if ( !variables.proc.has( "noctalia" ) ) return "saved only (Noctalia was not found; `bxos appearance apply` pushes what is saved once it runs)";
+		for ( var s in arguments.sets ) {
+			if ( arguments.dry ) { res.append( "noctalia msg config-set " & s[ 1 ] & " " & s[ 2 ] ); continue; }
+			var r = cfgSet( s[ 1 ], s[ 2 ] );
+			if ( r.exitCode != 0 ) return "failed: " & trim( r.output );
+		}
+		return arguments.dry ? res.toList( "; " ) : "applied";
+	}
+
+	/**
+	 * The `appearance bar ...` verbs: show, hide, toggle, position, mode, style, clock, battery, layout, size, legibility, get and set.
+	 *
+	 * @param args The words after `bar`.
+	 * @param dry True to show the Noctalia commands without running them.
+	 * @param asJson True to print the JSON envelope.
+	 * @param yes True when the person confirmed a change that writes the bar layout.
+	 *
+	 * @return The command's exit code (0 done, 2 bad usage, 6 a command failed).
+	 */
+	function barCmd( args, dry, asJson, yes = false ) {
+		var v = arguments.args.len() ? arguments.args[ 1 ] : "";
+		if ( arrayFind( [ "get", "set" ], v ) ) return keysCmd( "bar", arguments.args, arguments.dry, arguments.asJson );
+		if ( v == "layout" ) return new bxos.BarSettings( variables.cli ).layoutCmd( arguments.args.slice( 2 ), arguments.dry, arguments.yes, arguments.asJson );
+		if ( v == "size" ) return new bxos.BarSettings( variables.cli ).sizeCmd( arguments.args.slice( 2 ), arguments.dry, arguments.yes, arguments.asJson );
+		if ( v == "legibility" ) return new bxos.BarLegibility( variables.cli, variables.proc.runner() ).run( arguments.args.slice( 2 ), arguments.dry, arguments.asJson );
+		if ( v == "refresh" && arguments.args.len() == 1 ) return new bxos.BarSettings( variables.cli ).refreshCmd( arguments.dry, arguments.yes, arguments.asJson );
+		var s = readState();
+		if ( arrayFind( [ "show", "hide", "toggle" ], v ) && arguments.args.len() == 1 ) {
+			var r = arguments.dry ? { exitCode: 0, output: "" } : noctalia( [ "bar-" & v ] );
+			return result( "bar", v, { noctalia: r.exitCode == 0 ? ( arguments.dry ? "noctalia msg bar-" & v : "applied" ) : "failed: " & trim( r.output ) }, [], arguments.asJson, arguments.dry );
+		}
+		if ( v == "position" && arguments.args.len() == 2 && arrayFind( sides(), arguments.args[ 2 ] ) ) {
+			s.bar.position = arguments.args[ 2 ];
+			var a = pushSet( [ [ "bar." & bar() & ".position", q( arguments.args[ 2 ] ) ] ], arguments.dry );
+			if ( !arguments.dry ) writeState( s );
+			return result( "bar position", arguments.args[ 2 ], { noctalia: a }, [], arguments.asJson, arguments.dry );
+		}
+		if ( v == "mode" && arguments.args.len() == 2 && arrayFind( [ "always", "autohide", "smart" ], arguments.args[ 2 ] ) ) {
+			s.bar.mode = arguments.args[ 2 ];
+			var hm = pushSet( hideSets( "bar." & bar() & ".", arguments.args[ 2 ] ), arguments.dry );
+			if ( !arguments.dry ) writeState( s );
+			return result( "bar mode", arguments.args[ 2 ], { noctalia: hm }, [ "smart hides the bar while the active workspace has windows" ], arguments.asJson, arguments.dry );
+		}
+		if ( v == "style" && arguments.args.len() == 2 && structKeyExists( styles(), arguments.args[ 2 ] ) ) {
+			var st = styles()[ arguments.args[ 2 ] ];
+			s.bar.style = arguments.args[ 2 ];
+			var b = pushSet( [ [ "bar." & bar() & ".background_opacity", st.opacity ], [ "bar." & bar() & ".compositor_blur", st.blur ] ], arguments.dry );
+			if ( !arguments.dry ) writeState( s );
+			return result( "bar style", arguments.args[ 2 ], { noctalia: b }, [ "opaque is opacity 1.0, glassy 0.55 with blur, clear 0.0" ], arguments.asJson, arguments.dry );
+		}
+		if ( v == "clock" && arguments.args.len() == 2 ) {
+			var wantClock = arguments.args[ 2 ];
+			var hit = clocks().filter( function( c ) { return c.id == wantClock; } );
+			if ( !hit.len() ) return variables.out.fail( "usage", "unknown clock format " & arguments.args[ 2 ] & " (" & clocks().map( function( c ) { return c.id; } ).toList( ", " ) & ")", arguments.asJson );
+			s.bar.clock = hit[ 1 ].id;
+			// the bar's clock is the BxOS clock widget now: its text follows bar.time_format (the same tokens, without the {: } wrapper)
+			s.bar.time_format = new bxos.BarSettings( variables.cli ).strftime( hit[ 1 ].format );
+			var c1 = pushSet( [ [ "widget.clock.format", q( hit[ 1 ].format ) ] ], arguments.dry );
+			var applied1 = { noctalia: c1 };
+			if ( !arguments.dry ) {
+				writeState( s );
+				applied1.config = new bxos.BarSettings( variables.cli ).render( false, arguments.yes ).state;
+			}
+			return result( "bar clock", hit[ 1 ].id & " (" & hit[ 1 ].label & ")", applied1, [], arguments.asJson, arguments.dry );
+		}
+		if ( v == "battery" && arguments.args.len() == 2 && arrayFind( [ "on", "off" ], arguments.args[ 2 ] ) ) {
+			var on = arguments.args[ 2 ] == "on";
+			s.bar.battery_percent = arguments.args[ 2 ];
+			var bt = pushSet( on ? [ [ "widget.battery.show_label", "true" ], [ "widget.battery.label_content", q( "percent" ) ] ] : [ [ "widget.battery.show_label", "false" ] ], arguments.dry );
+			if ( !arguments.dry ) writeState( s );
+			return result( "bar battery percent", arguments.args[ 2 ], { noctalia: bt }, [], arguments.asJson, arguments.dry );
+		}
+		return variables.out.fail( "usage", new bxos.CommandSpec().usage( "appearance" ), arguments.asJson );
+	}
+
+	/**
+	 * The current value of one bar or dock setting: Noctalia's live value, else what bxos remembered, else "".
+	 *
+	 * @def One entry of AppearanceKeys.list().
+	 * @group "bar" or "dock".
+	 * @s The saved appearance state.
+	 *
+	 * @return A boolean, a number or text, or "" when nothing knows it.
+	 */
+	function keyValue( def, group, s ) {
+		var keys = new bxos.AppearanceKeys();
+		if ( variables.proc.has( "noctalia" ) ) {
+			var r = variables.proc.exec( [ "noctalia", "msg", "config-get", arguments.def.path ], 10 );
+			if ( r.exitCode == 0 && len( trim( r.output ) ) ) return keys.shown( arguments.def, r.output );
+		}
+		var custom = arguments.s[ arguments.group ].custom ?: {};
+		if ( structKeyExists( custom, arguments.def.path ) ) return keys.shown( arguments.def, custom[ arguments.def.path ] );
+		return "";
+	}
+
+	/**
+	 * `appearance bar|dock get [KEY]` and `set KEY VALUE`: the generic settings of the bar and the dock.
+	 *
+	 * Position is changed through the existing position verbs so their remembered state stays one. Every other change is remembered under
+	 * the group's custom settings in appearance.json and pushed with `noctalia msg config-set`, so `appearance apply` restores it.
+	 *
+	 * @group "bar" or "dock".
+	 * @args The words after the group: get [KEY] or set KEY VALUE.
+	 * @dry True to show the commands without running them.
+	 * @asJson True for JSON output.
+	 *
+	 * @return The exit code: 0 done, 2 usage or a value outside its limits, 4 no such setting.
+	 */
+	function keysCmd( group, args, dry, asJson ) {
+		var cmd = arguments.group;
+		var keys = new bxos.AppearanceKeys();
+		var defs = keys.list( arguments.group );
+		var verb = arguments.args[ 1 ];
+		var named = arguments.args.len() >= 2 ? defs.filter( function( d ) { return d.key == args[ 2 ]; } ) : [];
+		var s = readState();
+		if ( verb == "get" ) {
+			if ( arguments.args.len() > 2 ) return variables.out.fail( "usage", new bxos.CommandSpec().usage( "appearance" ), arguments.asJson );
+			if ( arguments.args.len() == 2 && !named.len() ) return variables.out.fail( "precondition", "no " & arguments.group & " setting " & arguments.args[ 2 ] & ". See: bxos appearance " & arguments.group & " get", arguments.asJson );
+			var pick = named.len() ? named : defs;
+			var rows = pick.map( function( d ) { return { key: d.key, value: keyValue( d, group, s ), kind: d.kind, choices: d.choices, min: d.min, max: d.max, step: d.step, tab: d.tab, text: d.text }; } );
+			return variables.out.say( "ok", { group: arguments.group, keys: rows }, arguments.asJson, rows.map( function( r ) { return r.key & " = " & r.value & "  (" & r.text & ")"; } ) );
+		}
+		if ( arguments.args.len() != 3 ) return variables.out.fail( "usage", new bxos.CommandSpec().usage( "appearance" ), arguments.asJson );
+		if ( !named.len() ) return variables.out.fail( "precondition", "no " & arguments.group & " setting " & arguments.args[ 2 ] & ". See: bxos appearance " & arguments.group & " get", arguments.asJson );
+		var def = named[ 1 ];
+		var parsed = keys.parse( def, arguments.args[ 3 ] );
+		if ( !parsed.ok ) return variables.out.fail( "usage", parsed.error, arguments.asJson );
+		if ( def.key == "position" ) return arguments.group == "bar" ? barCmd( [ "position", arguments.args[ 3 ] ], arguments.dry, arguments.asJson ) : dockCmd( [ "position", arguments.args[ 3 ] ], arguments.dry, arguments.asJson );
+		var a = pushSet( [ [ def.path, parsed.toml ] ], arguments.dry );
+		if ( !arguments.dry ) {
+			if ( !structKeyExists( s[ arguments.group ], "custom" ) ) s[ arguments.group ].custom = {};
+			s[ arguments.group ].custom[ def.path ] = parsed.toml;
+			writeState( s );
+		}
+		return result( arguments.group & " " & def.key, parsed.shown, { noctalia: a }, [], arguments.asJson, arguments.dry );
+	}
+
+	/**
+	 * `appearance dock background clear|glass|solid`: the dock's see-through look in one step.
+	 *
+	 * @args The words after `dock`: background and the preset.
+	 * @dry True to show the commands without running them.
+	 * @asJson True for JSON output.
+	 *
+	 * @return The exit code: 0 done, 2 an unknown preset.
+	 */
+	function dockBackgroundCmd( args, dry, asJson ) {
+		var presets = new bxos.AppearanceKeys().dockBackgrounds();
+		if ( arguments.args.len() != 2 || !structKeyExists( presets, arguments.args[ 2 ] ) ) return variables.out.fail( "usage", new bxos.CommandSpec().usage( "appearance" ), arguments.asJson );
+		var preset = presets[ arguments.args[ 2 ] ];
+		var sets = [];
+		for ( var f in preset ) sets.append( [ "dock." & f, preset[ f ] ] );
+		var a = pushSet( sets, arguments.dry );
+		if ( !arguments.dry ) {
+			var s = readState();
+			if ( !structKeyExists( s.dock, "custom" ) ) s.dock.custom = {};
+			for ( var one in sets ) s.dock.custom[ one[ 1 ] ] = one[ 2 ];
+			s.dock.background = arguments.args[ 2 ];
+			writeState( s );
+		}
+		return result( "dock background", arguments.args[ 2 ], { noctalia: a }, [ "clear is see-through with no shadow, glass is half see-through with blur, solid is opaque" ], arguments.asJson, arguments.dry );
+	}
+
+	/**
+	 * The Noctalia settings for a hide mode of the bar or the dock.
+	 *
+	 * Noctalia has two switches: auto_hide (the pointer reveals it) and smart_auto_hide (it hides while the active workspace has windows).
+	 * They exclude each other, and smart wins when both are set, so each mode sets both.
+	 *
+	 * @param prefix The setting path up to the key, for example "dock." or "bar.main.".
+	 * @param mode always (never hides), autohide (pointer reveals it) or smart (hides when a window is on the workspace).
+	 *
+	 * @return An array of [ path, TOML value ] pairs.
+	 */
+	function hideSets( prefix, mode ) {
+		return [ [ arguments.prefix & "auto_hide", arguments.mode == "autohide" ? "true" : "false" ], [ arguments.prefix & "smart_auto_hide", arguments.mode == "smart" ? "true" : "false" ] ];
+	}
+
+	/**
+	 * Handles `appearance dock`: the saved on/off/toggle, the runtime show/hide, the mode and the position.
+	 *
+	 * A hidden dock is autohide, not disabled: hover reveals it, no space is reserved and dots mark running apps.
+	 *
+	 * @param args The words after `dock`.
+	 * @param dry True to print the commands without running them.
+	 * @param asJson True to print the JSON envelope.
+	 * @param yes True to replace a config.toml with changes of the user's own (used by the saved on/off path).
+	 *
+	 * @return The command's exit code.
+	 */
+	function dockCmd( args, dry, asJson, yes = false ) {
+		var v = arguments.args.len() ? arguments.args[ 1 ] : "";
+		if ( arrayFind( [ "on", "off", "toggle", "status" ], v ) ) return new bxos.BarSettings( variables.cli ).dockCmd( arguments.args, arguments.dry, arguments.yes, arguments.asJson );
+		if ( arrayFind( [ "get", "set" ], v ) ) return keysCmd( "dock", arguments.args, arguments.dry, arguments.asJson );
+		if ( v == "background" ) return dockBackgroundCmd( arguments.args, arguments.dry, arguments.asJson );
+		var s = readState();
+		if ( arrayFind( [ "show", "hide" ], v ) && arguments.args.len() == 1 ) {
+			var r = arguments.dry ? { exitCode: 0, output: "" } : noctalia( [ "dock-" & v ] );
+			return result( "dock", v, { noctalia: r.exitCode == 0 ? ( arguments.dry ? "noctalia msg dock-" & v : "applied" ) : "failed: " & trim( r.output ) }, [], arguments.asJson, arguments.dry );
+		}
+		if ( v == "mode" && arguments.args.len() == 2 && arrayFind( [ "autohide", "always", "smart", "off" ], arguments.args[ 2 ] ) ) {
+			// "off" stays an alias of autohide: a hidden dock is never a disabled one
+			var m = arguments.args[ 2 ] == "off" ? "autohide" : arguments.args[ 2 ];
+			s.dock.mode = m;
+			var sets = [ [ "dock.enabled", "true" ] ];
+			for ( var hs in hideSets( "dock.", m ) ) sets.append( hs );
+			for ( var ex in [ [ "dock.reserve_space", "false" ], [ "dock.show_dots", "true" ], [ "dock.auto_hide_reveal_delay_ms", "50" ] ] ) sets.append( ex );
+			var a = pushSet( sets, arguments.dry );
+			if ( !arguments.dry ) writeState( s );
+			return result( "dock mode", m, { noctalia: a }, [], arguments.asJson, arguments.dry );
+		}
+		if ( v == "position" && arguments.args.len() == 2 && arrayFind( sides(), arguments.args[ 2 ] ) ) {
+			s.dock.position = arguments.args[ 2 ];
+			var p = pushSet( [ [ "dock.position", q( arguments.args[ 2 ] ) ] ], arguments.dry );
+			if ( !arguments.dry ) writeState( s );
+			return result( "dock position", arguments.args[ 2 ], { noctalia: p }, [], arguments.asJson, arguments.dry );
+		}
+		return variables.out.fail( "usage", new bxos.CommandSpec().usage( "appearance" ), arguments.asJson );
+	}
+
+	function windowsCmd( args, dry, asJson ) {
+		var v = arguments.args.len() ? arguments.args[ 1 ] : "";
+		var x = arguments.args.len() == 2 ? arguments.args[ 2 ] : "";
+		var s = readState();
+		var applied = {};
+		var notes = [];
+		var label = "";
+		if ( v == "gaps" && arrayFind( [ "on", "off" ], x ) ) { s.windows.gaps = x; label = "window gaps"; }
+		else if ( v == "corners" && arrayFind( [ "theme", "sharp", "rounded" ], x ) ) {
+			s.windows.corners = x; label = "window corners";
+			var sc = pushSet( [ [ "shell.corner_radius_scale", x == "sharp" ? "0" : "1" ] ], arguments.dry );
+			applied.noctalia = sc;
+		}
+		else if ( v == "opacity" && structKeyExists( opacities(), x ) ) { s.windows.opacity = x; label = "window opacity"; }
+		else if ( v == "one-window-ratio" && arrayFind( [ "on", "off" ], x ) ) { s.windows.one_window_ratio = x; label = "one-window ratio"; }
+		else if ( v == "snap" && arrayFind( [ "on", "off" ], x ) ) { s.windows.snap = x; label = "window snapping"; }
+		else return variables.out.fail( "usage", new bxos.CommandSpec().usage( "appearance" ), arguments.asJson );
+		if ( arguments.dry ) { applied.hyprland = "would write " & lookFile() & " and run hyprctl reload"; return result( label, x, applied, notes, arguments.asJson, true ); }
+		writeState( s );
+		applied.hyprland = applyLook( s );
+		if ( applied.hyprland == "written" ) notes.append( "Hyprland is not running here: the file is written and loads at the next login" );
+		return result( label, x, applied, notes, arguments.asJson, false );
+	}
+
+	function animationsCmd( args, dry, asJson ) {
+		if ( arguments.args.len() != 1 || !arrayFind( [ "on", "off" ], arguments.args[ 1 ] ) ) return variables.out.fail( "usage", new bxos.CommandSpec().usage( "appearance animations" ), arguments.asJson );
+		var on = arguments.args[ 1 ] == "on";
+		var s = readState();
+		s.animations = arguments.args[ 1 ];
+		var applied = { noctalia: pushSet( [ [ "shell.animation.enabled", on ? "true" : "false" ] ], arguments.dry ) };
+		if ( arguments.dry ) { applied.hyprland = "would write " & lookFile() & " and run hyprctl reload"; return result( "animations", arguments.args[ 1 ], applied, [], arguments.asJson, true ); }
+		writeState( s );
+		applied.hyprland = applyLook( s );
+		return result( "animations", arguments.args[ 1 ], applied, [], arguments.asJson, false );
+	}
+
+	/**
+	 * Selects the default window layout and applies it to the running Hyprland session.
+	 *
+	 * Every choice is saved for future windows and later logins. Floating also floats the current workspace's existing windows;
+	 * Super+T (Super+Alt+T with Mac-style keys) still tiles or floats one window. A tiled choice leaves existing windows alone.
+	 *
+	 * @param args One layout name: dwindle, master, columns, scrolling, monocle or floating.
+	 * @param dry True reports the file write, reload and workspace change without doing them.
+	 * @param asJson True prints the standard JSON envelope.
+	 *
+	 * @return The command exit code: 0 when the setting is handled, or 2 for bad usage.
+	 */
+	function layoutCmd( args, dry, asJson ) {
+		if ( arguments.args.len() != 1 || !new bxos.HyprLayout().valid( arguments.args[ 1 ] ) ) return variables.out.fail( "usage", new bxos.CommandSpec().usage( "appearance layout" ), arguments.asJson );
+		var l = arguments.args[ 1 ];
+		var s = readState();
+		s.layout = l;
+		var applied = {};
+		var notes = [ l == "floating" ? "new windows float on every workspace; tiling comes back with `appearance layout dwindle` or the per-window shortcut" : "the default layout for new windows" ];
+		if ( arguments.dry ) {
+			applied.hyprland = "would write " & lookFile() & " (layout = " & l & ") and run hyprctl reload";
+			if ( l == "floating" ) applied.windows = "would run: bxos layout float";
+			return result( "layout", l, applied, notes, arguments.asJson, true );
+		}
+		writeState( s );
+		applied.hyprland = applyLook( s );
+		if ( l == "floating" ) {
+			applied.windows = variables.proc.exec( [ new bxos.util.Env().named( "self", "bxos" ), "layout", "float" ], 30 ).exitCode == 0 ? "floated" : "failed (the default is saved; current windows were not changed)";
+			if ( applied.hyprland == "written" ) notes.append( "Hyprland is not running here: floating starts at the next login" );
+		}
+		return result( "layout", l, applied, notes, arguments.asJson, false );
+	}
+
+	// ---- font ----
+	function fontRows() {
+		return fonts().map( function( f ) { var r = duplicate( f ); r.installed = installedFamily( f.family ); return r; } );
+	}
+
+	function fontCmd( args, dry, asJson, yes = false ) {
+		var v = arguments.args.len() ? arguments.args[ 1 ] : "";
+		if ( v == "list" || !len( v ) ) {
+			var rows = fontRows();
+			var cur = readState().font;
+			var lines = rows.map( function( f ) { return ( f.family == cur ? "* " : "  " ) & f.id & repeatString( " ", max( 1, 11 - len( f.id ) ) ) & f.label & "  (" & f.family & ")" & ( f.installed ? "" : "  not installed: bxos appearance font install " & f.id ); } );
+			if ( len( cur ) ) lines.append( "Current: " & cur );
+			return variables.out.say( "ok", { fonts: rows, current: cur }, arguments.asJson, lines );
+		}
+		if ( v == "install" && arguments.args.len() == 2 ) {
+			var wantFont = arguments.args[ 2 ];
+			var hit = fonts().filter( function( f ) { return f.id == wantFont; } );
+			if ( !hit.len() ) return variables.out.fail( "usage", "unknown font " & arguments.args[ 2 ] & " (bxos appearance font list)", arguments.asJson );
+			var dist = new bxos.util.Distro();
+			if ( !new bxos.util.Packages().native( "", dist.catalogName() ).pkgs( [ hit[ 1 ].pkg ] ).len() ) return variables.out.fail( "precondition", hit[ 1 ].label & " Nerd Font is not packaged on " & dist.prettyName() & ": download it from nerdfonts.com into ~/.local/share/fonts, then run fc-cache -f", arguments.asJson );
+			return new bxos.Pkg( variables.cli ).install( [ hit[ 1 ].pkg ], false, arguments.yes, arguments.dry, arguments.asJson );
+		}
+		var family = v;
+		for ( var f in fonts() ) if ( f.id == v ) family = f.family;
+		if ( arguments.args.len() != 1 ) return variables.out.fail( "usage", new bxos.CommandSpec().usage( "appearance" ), arguments.asJson );
+		if ( !installedFamily( family ) ) return variables.out.fail( "precondition", family & " is not installed" & ( arrayFind( fonts().map( function( f ) { return f.id; } ), v ) ? " (bxos appearance font install " & v & " --yes)" : " (see: fc-list : family)" ), arguments.asJson );
+		var s = readState();
+		s.font = family;
+		// the shell takes the interface font once one is set; until then it follows the coding font, as before
+		var applied = len( s.ui_font ?: "" ) ? { noctalia: "kept the interface font " & s.ui_font } : { noctalia: pushSet( [ [ "shell.font_family", q( family ) ] ], arguments.dry ) };
+		if ( arguments.dry ) { applied.terminals = "would rewrite the terminal starters that you have not changed"; return result( "font", family, applied, [], arguments.asJson, true ); }
+		writeState( s );
+		var t = new bxos.TerminalConfig( true ).refreshFonts();
+		applied.terminals = t.written.len() ? "updated " & t.written.toList( ", " ) : "nothing to update";
+		var notes = [];
+		for ( var k in t.kept ) notes.append( k & " has your own changes, so its font was left alone: set the font there yourself" );
+		return result( "font", family, applied, notes, arguments.asJson, false );
+	}
+
+	function uiFontRows() {
+		return new bxos.Fonts().uiList().map( function( f ) { var r = duplicate( f ); r.installed = installedFamily( f.family ); return r; } );
+	}
+
+	// `appearance ui-font list | ID | install ID`: the font of the bar, panels and GTK apps.
+	function uiFontCmd( args, dry, asJson, yes = false ) {
+		var v = arguments.args.len() ? arguments.args[ 1 ] : "";
+		var fl = new bxos.Fonts();
+		if ( v == "list" || !len( v ) ) {
+			var rows = uiFontRows();
+			var cur = readState().ui_font ?: "";
+			var lines = rows.map( function( f ) { return ( f.family == cur ? "* " : "  " ) & f.id & repeatString( " ", max( 1, 11 - len( f.id ) ) ) & f.label & ( f.installed ? "" : "  not installed: bxos appearance ui-font install " & f.id ); } );
+			if ( len( cur ) ) lines.append( "Current: " & cur );
+			return variables.out.say( "ok", { fonts: rows, current: cur }, arguments.asJson, lines );
+		}
+		if ( v == "install" && arguments.args.len() == 2 ) {
+			var hit = fl.uiById( arguments.args[ 2 ] );
+			if ( structIsEmpty( hit ) ) return variables.out.fail( "usage", "unknown font " & arguments.args[ 2 ] & " (bxos appearance ui-font list)", arguments.asJson );
+			var dist = new bxos.util.Distro();
+			if ( !new bxos.util.Packages().native( "", dist.catalogName() ).pkgs( [ hit.pkg ] ).len() ) return variables.out.fail( "precondition", hit.label & " is not packaged on " & dist.prettyName() & ": install it from your distribution or into ~/.local/share/fonts, then run fc-cache -f", arguments.asJson );
+			return new bxos.Pkg( variables.cli ).install( [ hit.pkg ], false, arguments.yes, arguments.dry, arguments.asJson );
+		}
+		if ( arguments.args.len() != 1 ) return variables.out.fail( "usage", new bxos.CommandSpec().usage( "appearance" ), arguments.asJson );
+		var row = fl.uiById( v );
+		var family = structIsEmpty( row ) ? v : row.family;
+		if ( !installedFamily( family ) ) return variables.out.fail( "precondition", family & " is not installed" & ( structIsEmpty( row ) ? " (see: fc-list : family)" : " (bxos appearance ui-font install " & v & " --yes)" ), arguments.asJson );
+		var s = readState();
+		s.ui_font = family;
+		var applied = { noctalia: pushSet( [ [ "shell.font_family", q( family ) ] ], arguments.dry ) };
+		var gtk = [ "gsettings", "set", "org.gnome.desktop.interface", "font-name", family & " 11" ];
+		if ( arguments.dry ) { applied.gtk = variables.proc.has( "gsettings" ) ? "would run " & gtk.toList( " " ) : "skipped (no gsettings)"; return result( "ui-font", family, applied, [], arguments.asJson, true ); }
+		writeState( s );
+		applied.gtk = variables.proc.has( "gsettings" ) ? ( variables.proc.exec( gtk, 15 ).exitCode == 0 ? "applied" : "failed" ) : "skipped (no gsettings)";
+		return result( "ui-font", family, applied, [], arguments.asJson, false );
+	}
+
+	function renderingFile() { return cfg() & "/fontconfig/conf.d/60-bxos-rendering.conf"; }
+
+	// `appearance font-rendering default|smooth|crisp|sharp|status`.
+	function renderingCmd( args, dry, asJson ) {
+		var fl = new bxos.Fonts();
+		var all = fl.renderings();
+		var v = arguments.args.len() ? arguments.args[ 1 ] : "status";
+		var s = readState();
+		var cur = len( s.rendering ?: "" ) ? s.rendering : "default";
+		if ( v == "status" ) return variables.out.say( "ok", { rendering: cur, label: all[ cur ].label, file: renderingFile() }, arguments.asJson, [ "Font rendering: " & all[ cur ].label ] );
+		if ( arguments.args.len() != 1 || !structKeyExists( all, v ) ) return variables.out.fail( "usage", new bxos.CommandSpec().usage( "appearance" ), arguments.asJson );
+		var r = all[ v ];
+		var cmds = [];
+		if ( variables.proc.has( "gsettings" ) && len( r.hinting ) ) {
+			cmds.append( [ "gsettings", "set", "org.gnome.desktop.interface", "font-hinting", r.hinting ] );
+			cmds.append( [ "gsettings", "set", "org.gnome.desktop.interface", "font-antialiasing", r.antialias ] );
+		} else if ( variables.proc.has( "gsettings" ) ) {
+			cmds.append( [ "gsettings", "reset", "org.gnome.desktop.interface", "font-hinting" ] );
+			cmds.append( [ "gsettings", "reset", "org.gnome.desktop.interface", "font-antialiasing" ] );
+		}
+		var applied = { fontconfig: v == "default" ? "remove " & renderingFile() : "write " & renderingFile(), gtk: cmds.len() ? cmds.map( function( c ) { return c.toList( " " ); } ).toList( "; " ) : "skipped (no gsettings)" };
+		if ( arguments.dry ) return result( "font-rendering", v, applied, [], arguments.asJson, true );
+		var e = { name: "font-rendering", target: renderingFile(), mode: "644", content: fl.fontconfigXml( v ) };
+		if ( v == "default" ) {
+			// only a file BxOS wrote is removed; one the user edited stays
+			var st = fileExists( renderingFile() ) ? variables.config.configState( { name: "font-rendering", target: renderingFile(), mode: "644", content: fl.fontconfigXml( cur ) } ) : "missing";
+			if ( st == "clean" || st == "outdated" ) fileDelete( renderingFile() );
+			applied.fontconfig = st == "missing" ? "nothing to remove" : ( fileExists( renderingFile() ) ? "kept (you edited it)" : "removed" );
+		} else {
+			directoryCreate( getDirectoryFromPath( renderingFile() ), true, true );
+			applied.fontconfig = variables.config.configWrite( e, e.content, "appearance", true, false ) == 0 ? "written" : "failed";
+		}
+		for ( var c in cmds ) variables.proc.exec( c, 15 );
+		if ( variables.proc.has( "fc-cache" ) ) variables.proc.exec( [ "fc-cache", "-f" ], 120 );
+		s.rendering = v;
+		writeState( s );
+		return result( "font-rendering", v, applied, [ "Apps that are open pick it up when they restart." ], arguments.asJson, false );
+	}
+
+	// ---- backgrounds ----
+	/**
+	 * Returns the roots searched for bundled and user wallpapers.
+	 * @return The XDG library, user collection folder, current theme folder and ~/Pictures.
+	 */
+	function imageDirs() {
+		var out = [ variables.environ.data( "wallpapers" ), variables.environ.home() & "/Pictures/BxOS" ];
+		var t = readThemeState();
+		if ( len( t ) ) out.append( t );
+		out.append( variables.environ.home() & "/Pictures" );
+		return out;
+	}
+
+	// The current theme's backgrounds folder ("" when it has none).
+	function readThemeState() {
+		try {
+			var th = new bxos.Theme( variables.cli );
+			var st = th.readState();
+			if ( !len( st.name ) ) return "";
+			var all = th.discover();
+			if ( !structKeyExists( all, st.name ) || !len( all[ st.name ].dir ) ) return "";
+			return all[ st.name ].dir & "/backgrounds";
+		} catch ( any e ) { return ""; }
+	}
+
+	/**
+	 * Lists image files recursively under the wallpaper roots.
+	 * @return Array of { name, path } image rows.
+	 */
+	function images() {
+		var out = [];
+		var seen = {};
+		for ( var d in imageDirs() ) {
+			if ( !directoryExists( d ) ) continue;
+			var paths = directoryList( d, true, "path" );
+			arraySort( paths, "textnocase" );
+			for ( var path in paths ) {
+				if ( directoryExists( path ) || !reFindNoCase( "[.](jpe?g|png|webp)$", path ) || structKeyExists( seen, path ) ) continue;
+				seen[ path ] = true;
+				out.append( { name: getFileFromPath( path ), path: path } );
+			}
+		}
+		return out;
+	}
+
+	/**
+	 * The `appearance background ...` verbs: list, set NAME_OR_PATH, next and random. A change re-checks the bar's icon legibility.
+	 *
+	 * @param args The words after `background`.
+	 * @param dry True to show the Noctalia command without running it.
+	 * @param asJson True to print the JSON envelope.
+	 *
+	 * @return The command's exit code (0 done, 2 bad usage, 4 no such image).
+	 */
+	function backgroundCmd( args, dry, asJson ) {
+		var v = arguments.args.len() ? arguments.args[ 1 ] : "list";
+		if ( v == "list" ) {
+			var imgs = images();
+			return variables.out.say( "ok", { images: imgs }, arguments.asJson, imgs.len() ? imgs.map( function( i ) { return i.name & "   " & i.path; } ) : [ "No images in ~/Pictures/BxOS, ~/Pictures or the theme's backgrounds folder" ] );
+		}
+		if ( v == "next" || v == "random" ) {
+			var r = arguments.dry ? { exitCode: 0, output: "" } : noctalia( [ "wallpaper-" & v ] );
+			if ( !arguments.dry && r.exitCode == 0 ) new bxos.BarLegibility( variables.cli, variables.proc.runner() ).refresh();
+			return result( "background", v, { noctalia: r.exitCode == 0 ? ( arguments.dry ? "noctalia msg wallpaper-" & v : "applied" ) : "failed: " & trim( r.output ) }, [], arguments.asJson, arguments.dry );
+		}
+		if ( v == "set" && arguments.args.len() == 2 ) {
+			var want = arguments.args[ 2 ];
+			var path = "";
+			if ( left( want, 1 ) == "/" && fileExists( want ) ) path = want;
+			else for ( var i in images() ) if ( i.name == want ) { path = i.path; break; }
+			if ( !len( path ) ) return variables.out.fail( "precondition", "no image " & want & " (bxos appearance background list)", arguments.asJson );
+			var w = arguments.dry ? { exitCode: 0, output: "" } : noctalia( [ "wallpaper-set", path ] );
+			if ( !arguments.dry && w.exitCode == 0 ) new bxos.BarLegibility( variables.cli, variables.proc.runner() ).refresh();
+			return result( "background", path, { noctalia: w.exitCode == 0 ? ( arguments.dry ? "noctalia msg wallpaper-set " & path : "applied" ) : "failed: " & trim( w.output ) }, [], arguments.asJson, arguments.dry );
+		}
+		return variables.out.fail( "usage", new bxos.CommandSpec().usage( "appearance" ), arguments.asJson );
+	}
+
+	/**
+	 * The `appearance status` command: the remembered font, bar, dock, windows, animations and layout.
+	 *
+	 * @param asJson True to print the JSON envelope.
+	 *
+	 * @return The command's exit code.
+	 */
+	function status( asJson ) {
+		var s = readState();
+		var lines = [ "Font:       " & ( len( s.font ) ? s.font : "(default)" ),
+			"UI font:    " & ( len( s.ui_font ?: "" ) ? s.ui_font : "(follows the font)" ),
+			"Rendering:  " & ( len( s.rendering ?: "" ) ? s.rendering : "default" ),
+			"Bar:        position " & ( s.bar.position ?: "(default)" ) & ", style " & ( s.bar.style ?: "(default)" ) & ", clock " & ( s.bar.clock ?: "(default)" ) & ", battery % " & ( s.bar.battery_percent ?: "(default)" ),
+			"Dock:       mode " & ( s.dock.mode ?: "(default)" ) & ", position " & ( s.dock.position ?: "(default)" ),
+			"Windows:    gaps " & ( s.windows.gaps ?: "on" ) & ", corners " & ( s.windows.corners ?: "theme" ) & ", opacity " & ( s.windows.opacity ?: "(default)" ) & ", one-window ratio " & ( s.windows.one_window_ratio ?: "off" ) & ", snap " & ( s.windows.snap ?: "on" ),
+			"Animations: " & ( len( s.animations ) ? s.animations : "on" ),
+			"Layout:     " & ( len( s.layout ) ? s.layout : "dwindle" ) ];
+		return variables.out.say( "ok", s, arguments.asJson, lines );
+	}
+
+	/**
+	 * Pushes everything remembered in appearance.json to Noctalia and Hyprland again (after a fresh state or a first login).
+	 *
+	 * A remembered "off" dock is reapplied as autohide, never as a disabled dock.
+	 *
+	 * @param dry True to print the commands without running them.
+	 * @param asJson True to print the JSON envelope.
+	 *
+	 * @return The command's exit code.
+	 */
+	function applyAll( dry, asJson ) {
+		var s = readState();
+		var sets = [];
+		if ( structKeyExists( s.bar, "position" ) ) sets.append( [ "bar." & bar() & ".position", q( s.bar.position ) ] );
+		if ( structKeyExists( s.bar, "style" ) && structKeyExists( styles(), s.bar.style ) ) { sets.append( [ "bar." & bar() & ".background_opacity", styles()[ s.bar.style ].opacity ] ); sets.append( [ "bar." & bar() & ".compositor_blur", styles()[ s.bar.style ].blur ] ); }
+		if ( structKeyExists( s.bar, "clock" ) ) for ( var c in clocks() ) if ( c.id == s.bar.clock ) sets.append( [ "widget.clock.format", q( c.format ) ] );
+		if ( structKeyExists( s.bar, "battery_percent" ) ) { if ( s.bar.battery_percent == "on" ) { sets.append( [ "widget.battery.show_label", "true" ] ); sets.append( [ "widget.battery.label_content", q( "percent" ) ] ); } else sets.append( [ "widget.battery.show_label", "false" ] ); }
+		if ( structKeyExists( s.dock, "mode" ) ) { sets.append( [ "dock.enabled", "true" ] ); for ( var hs in hideSets( "dock.", s.dock.mode == "off" ? "autohide" : s.dock.mode ) ) sets.append( hs ); sets.append( [ "dock.reserve_space", "false" ] ); sets.append( [ "dock.show_dots", "true" ] ); sets.append( [ "dock.auto_hide_reveal_delay_ms", "50" ] ); }
+		if ( structKeyExists( s.bar, "mode" ) ) for ( var bh in hideSets( "bar." & bar() & ".", s.bar.mode ) ) sets.append( bh );
+		if ( structKeyExists( s.dock, "position" ) ) sets.append( [ "dock.position", q( s.dock.position ) ] );
+		for ( var grp in [ "bar", "dock" ] ) if ( structKeyExists( s[ grp ], "custom" ) ) for ( var path in s[ grp ].custom ) sets.append( [ path, s[ grp ].custom[ path ] ] );
+		if ( len( s.ui_font ?: "" ) ) sets.append( [ "shell.font_family", q( s.ui_font ) ] );
+		else if ( len( s.font ) ) sets.append( [ "shell.font_family", q( s.font ) ] );
+		if ( structKeyExists( s.windows, "corners" ) && s.windows.corners != "theme" ) sets.append( [ "shell.corner_radius_scale", s.windows.corners == "sharp" ? "0" : "1" ] );
+		if ( len( s.animations ) ) sets.append( [ "shell.animation.enabled", s.animations == "on" ? "true" : "false" ] );
+		var applied = { noctalia: sets.len() ? pushSet( sets, arguments.dry ) : "nothing saved" };
+		if ( arguments.dry ) { applied.hyprland = "would write " & lookFile() & " and run hyprctl reload"; return result( "apply", sets.len() & " Noctalia settings", applied, [], arguments.asJson, true ); }
+		applied.hyprland = applyLook( s );
+		applied.legibility = new bxos.BarLegibility( variables.cli, variables.proc.runner() ).refresh().reason;
+		return result( "apply", sets.len() & " Noctalia settings", applied, [], arguments.asJson, false );
+	}
+
+	// The entry point: appearance GROUP ARGS...
+	function run( words, dry, yes, asJson ) {
+		if ( !arguments.words.len() ) return variables.out.fail( "usage", new bxos.CommandSpec().usage( "appearance" ), arguments.asJson );
+		var g = arguments.words[ 1 ];
+		var rest = arguments.words.slice( 2 );
+		if ( g == "status" && !rest.len() ) return status( arguments.asJson );
+		if ( g == "apply" && !rest.len() ) return applyAll( arguments.dry, arguments.asJson );
+		if ( g == "bar" ) return barCmd( rest, arguments.dry, arguments.asJson, arguments.yes );
+		if ( g == "dock" ) return dockCmd( rest, arguments.dry, arguments.asJson, arguments.yes );
+		if ( g == "appgrid" ) return new bxos.BarSettings( variables.cli ).appgridCmd( rest, arguments.dry, arguments.yes, arguments.asJson );
+		if ( g == "battery-percent" ) return new bxos.BarSettings( variables.cli ).batteryCmd( rest, arguments.dry, arguments.yes, arguments.asJson );
+		if ( g == "tray" ) return new bxos.BarSettings( variables.cli ).trayCmd( rest, arguments.dry, arguments.yes, arguments.asJson );
+		if ( g == "windows" ) return windowsCmd( rest, arguments.dry, arguments.asJson );
+		if ( g == "animations" ) return animationsCmd( rest, arguments.dry, arguments.asJson );
+		if ( g == "layout" ) return layoutCmd( rest, arguments.dry, arguments.asJson );
+		if ( g == "workspaces" ) return new bxos.DesktopFeel( variables.cli, variables.proc.runner() ).workspacesCmd( rest, arguments.dry, arguments.asJson );
+		if ( g == "font" ) return fontCmd( rest, arguments.dry, arguments.asJson, arguments.yes );
+		if ( g == "ui-font" ) return uiFontCmd( rest, arguments.dry, arguments.asJson, arguments.yes );
+		if ( g == "font-rendering" ) return renderingCmd( rest, arguments.dry, arguments.asJson );
+		if ( g == "background" ) return backgroundCmd( rest, arguments.dry, arguments.asJson );
+		if ( g == "island" ) return new bxos.Island( variables.cli ).run( rest, arguments.dry, arguments.asJson );
+		if ( g == "icons" ) return new bxos.IconSet( variables.cli, variables.proc.runner() ).run( rest, arguments.dry, arguments.yes, arguments.asJson, this );
+		return variables.out.fail( "usage", "unknown group " & g & ". Usage: bxos appearance status | bar ... | dock ... | appgrid ... | battery-percent ... | tray ... | windows ... | animations ... | layout ... | workspaces ... | font ... | ui-font ... | font-rendering ... | background ... | icons ...", arguments.asJson );
+	}
+}

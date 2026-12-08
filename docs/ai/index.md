@@ -6,21 +6,21 @@ summary: Coding agents, local models, your own BoxLang agents, MCP tools and a c
 
 # AI on your machine
 
-BxRig installs the AI tools you use, runs models on your own hardware, and shows what each tool sends out. Keys stay in your keyring.
+BxOS installs the AI tools you use, runs models on your own hardware, and shows what each tool sends out. Keys stay in your keyring.
 
 ```mermaid
 flowchart TD
   K["Keyring (API keys)"] --> A["Coding agents"]
   L["Local models (llama.cpp)"] --> A
   L --> B["BoxLang agents (Boxy)"]
-  A --> M["MCP tools from BxRig"]
+  A --> M["MCP tools from BxOS"]
   B --> M
-  M --> X["BxRig commands with plans"]
+  M --> X["BxOS commands with plans"]
   P["Privacy report"] -.-> A
   P -.-> L
 ```
 
-The diagram is a map of the pieces: agents use your keys or your local models, both can use BxRig's tools over MCP, and the privacy report looks at all of it.
+The diagram is a map of the pieces: agents use your keys or your local models, both can use BxOS's tools over MCP, and the privacy report looks at all of it.
 
 ::: card title="Agents and skills" href="agents.md"
 Install and launch coding agents, keep API keys safe, share skills.
@@ -35,13 +35,13 @@ Boxy and your own bx-agents, running in the background.
 :::
 
 ::: card title="MCP and privacy" href="mcp-and-privacy.md"
-BxRig's tools for every agent, and what leaves your machine.
+BxOS's tools for every agent, and what leaves your machine.
 :::
 
 ## Start here
 
 ```bash
-bxrig ai setup --yes             # a local model that fits your machine
-bxrig ai agents setup --yes      # Boxy, your desktop assistant
-bxrig privacy                    # what leaves this machine
+bxos ai setup --yes             # a local model that fits your machine
+bxos ai agents setup --yes      # Boxy, your desktop assistant
+bxos privacy                    # what leaves this machine
 ```

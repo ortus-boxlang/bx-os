@@ -1,20 +1,20 @@
 --!nonstrict
 -- The Boxy tab of the Agents panel: your default BoxLang agent (Boxy unless you picked another).
---   the agent: running or not, Start or Stop (`bxrig ai agents start|stop NAME`), Chat in a terminal (`bxrig ai agents chat`) and
---   its web page (`bxrig ai agents open`)
---   Ask: one question, the answer below (`bxrig ai agents ask TEXT --json`); when the agent wants to change something it waits,
---   and Approve or Reject answers it (`bxrig ai agents approve|reject THREAD --json`)
---   new skills it saved for itself, not reviewed yet, with Review (`bxrig ai agents skills` in a terminal)
---   no agent yet: Make Boxy (`bxrig ai agents setup --yes`)
--- Data: `bxrig ai agents --json`. Colors are palette roles only, so the tab follows the active theme.
+--   the agent: running or not, Start or Stop (`bxos ai agents start|stop NAME`), Chat in a terminal (`bxos ai agents chat`) and
+--   its web page (`bxos ai agents open`)
+--   Ask: one question, the answer below (`bxos ai agents ask TEXT --json`); when the agent wants to change something it waits,
+--   and Approve or Reject answers it (`bxos ai agents approve|reject THREAD --json`)
+--   new skills it saved for itself, not reviewed yet, with Review (`bxos ai agents skills` in a terminal)
+--   no agent yet: Make Boxy (`bxos ai agents setup --yes`)
+-- Data: `bxos ai agents --json`. Colors are palette roles only, so the tab follows the active theme.
 
-local bxrig = require("./bxrig.luau")
+local bxos = require("./bxos.luau")
 local kit = require("./kit.luau")
 
 local M = {}
 
 local data = nil
-local look = nil -- `bxrig boxy --json`: { name, state, image, outfit, voice = { enabled } }
+local look = nil -- `bxos boxy --json`: { name, state, image, outfit, voice = { enabled } }
 local errorText = nil
 local busy = nil -- "ask", "decide", "service", "make"
 local question = ""
@@ -40,7 +40,7 @@ local function agent()
 end
 
 function M.fetch(render)
-	bxrig.json({ "ai", "agents", "--json" }, function(result, err)
+	bxos.json({ "ai", "agents", "--json" }, function(result, err)
 		if err ~= nil then
 			errorText = err
 		else
@@ -54,9 +54,9 @@ end
 
 local lastLookMs = 0
 
--- How Boxy looks and what it is doing now (`bxrig boxy --json`); renders only when the picture or the state changed. The tab works without it.
+-- How Boxy looks and what it is doing now (`bxos boxy --json`); renders only when the picture or the state changed. The tab works without it.
 function M.fetchLook(render)
-	bxrig.json({ "boxy", "--json" }, function(result, err)
+	bxos.json({ "boxy", "--json" }, function(result, err)
 		if err == nil and type(result) == "table" then
 			local changed = look == nil or str(look.state) ~= str(result.state) or str(look.image) ~= str(result.image)
 			look = result
@@ -90,7 +90,7 @@ local function picture()
 	return str(look.image)
 end
 
--- Boxy's picture for what it is doing (the antenna swirl turns while it works), with a Talk button (hold-to-talk by key is Super+Comma): `bxrig boxy listen toggle`.
+-- Boxy's picture for what it is doing (the antenna swirl turns while it works), with a Talk button (hold-to-talk by key is Super+Comma): `bxos boxy listen toggle`.
 local function portrait(render)
 	if look == nil or picture() == "" then
 		return ui.spacer({})
@@ -103,7 +103,7 @@ local function portrait(render)
 			ui.label({ text = "Hold Super+Comma to talk", fontSize = 10, color = "on_surface_variant", maxLines = 1 }),
 		}),
 		ui.button({ key = "talk", glyph = listening and "player-stop" or "microphone", text = listening and "Send" or "Talk", variant = listening and "secondary" or "ghost", controlSize = "sm", tooltip = "Talk to Boxy (needs Voxtype)", onClick = function()
-			bxrig.run({ "boxy", "listen", "toggle" }, function(ok, msg)
+			bxos.run({ "boxy", "listen", "toggle" }, function(ok, msg)
 				if not ok then
 					errorText = msg
 				end
@@ -132,7 +132,7 @@ function M.ask(render)
 	busy = "ask"
 	reply = nil
 	render()
-	bxrig.json({ "ai", "agents", "ask", question, "--json" }, function(result, err)
+	bxos.json({ "ai", "agents", "ask", question, "--json" }, function(result, err)
 		busy = nil
 		takeReply(result, err)
 		render()
@@ -146,7 +146,7 @@ local function decide(render, verb)
 	busy = "decide"
 	local thread = reply.thread
 	render()
-	bxrig.json({ "ai", "agents", verb, thread, "--json" }, function(result, err)
+	bxos.json({ "ai", "agents", verb, thread, "--json" }, function(result, err)
 		busy = nil
 		takeReply(result, err)
 		if reply ~= nil and reply.thread == "" then
@@ -167,7 +167,7 @@ local function header(a, render)
 		ui.button({ key = "svc", text = busy == "service" and "…" or (running and "Stop" or "Start"), glyph = running and "player-stop" or "player-play", variant = "ghost", controlSize = "sm", onClick = function()
 			busy = "service"
 			render()
-			bxrig.run({ "ai", "agents", running and "stop" or "start", str(a.name) }, function(ok, msg)
+			bxos.run({ "ai", "agents", running and "stop" or "start", str(a.name) }, function(ok, msg)
 				busy = nil
 				if not ok then
 					errorText = msg
@@ -178,20 +178,20 @@ local function header(a, render)
 	})
 end
 
--- Past chats and logs are bx-agents' own: its chat in a terminal (`bxrig ai agents chat`), its web page (`bxrig ai agents open`) and
--- its log viewer (`bxrig ai agents NAME logs --ui`). BxRig keeps no copy of your conversations.
+-- Past chats and logs are bx-agents' own: its chat in a terminal (`bxos ai agents chat`), its web page (`bxos ai agents open`) and
+-- its log viewer (`bxos ai agents NAME logs --ui`). BxOS keeps no copy of your conversations.
 local function links(a)
 	local running = a.running == true
 	return ui.row({ align = "center", gap = 6 }, {
 		ui.button({ key = "chat", text = "Chat", glyph = "message-chatbot", variant = "ghost", controlSize = "sm", tooltip = "Chat in a terminal, with your past chats (Super+Period)", onClick = function()
-			noctalia.runInTerminal(shq(bxrig.command()) .. " ai agents chat")
+			noctalia.runInTerminal(shq(bxos.command()) .. " ai agents chat")
 			panel.close()
 		end }),
 		running and ui.button({ key = "web", text = "Web", glyph = "world", variant = "ghost", controlSize = "sm", tooltip = "bx-agents' web page: past chats, files, skills (Super+Shift+Period)", onClick = function()
-			bxrig.run({ "ai", "agents", "open" }, function() end, 10000)
+			bxos.run({ "ai", "agents", "open" }, function() end, 10000)
 		end }) or ui.spacer({}),
 		ui.button({ key = "logs", text = "Logs", glyph = "file-text", variant = "ghost", controlSize = "sm", tooltip = "bx-agents' log viewer", onClick = function()
-			noctalia.runInTerminal(shq(bxrig.command()) .. " ai agents " .. shq(str(a.name)) .. " logs --ui")
+			noctalia.runInTerminal(shq(bxos.command()) .. " ai agents " .. shq(str(a.name)) .. " logs --ui")
 			panel.close()
 		end }),
 	})
@@ -247,7 +247,7 @@ function M.view(render)
 			ui.button({ key = "make", text = busy == "make" and "…" or "Make Boxy", glyph = "sparkles", variant = "secondary", controlSize = "sm", onClick = function()
 				busy = "make"
 				render()
-				bxrig.run({ "ai", "agents", "setup", "--yes" }, function(ok, msg)
+				bxos.run({ "ai", "agents", "setup", "--yes" }, function(ok, msg)
 					busy = nil
 					if not ok then
 						errorText = msg
@@ -270,7 +270,7 @@ function M.view(render)
 			ui.glyph({ name = "bulb", size = 14, color = "primary" }),
 			ui.label({ text = str(fresh) .. (fresh == 1 and " new skill" or " new skills") .. " to review", fontSize = 11, flexGrow = 1 }),
 			ui.button({ key = "review", text = "Review", variant = "ghost", controlSize = "sm", onClick = function()
-				noctalia.runInTerminal(shq(bxrig.command()) .. " ai agents skills")
+				noctalia.runInTerminal(shq(bxos.command()) .. " ai agents skills")
 				panel.close()
 			end }),
 		}))
@@ -283,7 +283,7 @@ end
 
 -- The footer button: the Control Center's BoxLang agents page in a terminal.
 function M.openPage()
-	noctalia.runInTerminal(shq(bxrig.command()) .. " tui ai-boxlang")
+	noctalia.runInTerminal(shq(bxos.command()) .. " tui ai-boxlang")
 	panel.close()
 end
 

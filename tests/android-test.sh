@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# `bxrig android` with a fake Waydroid that keeps its state in files (running or not, the image it was set up with, two apps), fake
+# `bxos android` with a fake Waydroid that keeps its state in files (running or not, the image it was set up with, two apps), fake
 # sudo, pacman and systemctl that record what they are given, and a fake kernel config. Nothing is installed. Usage: android-test.sh BINARY
 . "$(dirname "$0")/lib/harness.sh"
 export LOG="$tmp/log"; : > "$LOG"
@@ -34,13 +34,13 @@ stub xdg-open 'echo "xdg-open $*" >> "$LOG"'
 stub zcat 'printf "CONFIG_ANDROID_BINDER_IPC=y\n"'
 stub modinfo 'exit 1'
 : > "$tmp/filesystems"
-run() { env HOME="$H" XDG_SESSION_TYPE=wayland WAYLAND_DISPLAY= BXRIG_SELF=bxrig STATE="$tmp/state" WAYDROID_DIR="$tmp/waydroid" BXRIG_WAYDROID_DIR="$tmp/waydroid" BXRIG_PROC_FILESYSTEMS="$tmp/filesystems" LOG="$LOG" PATH="$tmp/bin:$PATH" "$@"; }
+run() { env HOME="$H" XDG_SESSION_TYPE=wayland WAYLAND_DISPLAY= BXOS_SELF=bxos STATE="$tmp/state" WAYDROID_DIR="$tmp/waydroid" BXOS_WAYDROID_DIR="$tmp/waydroid" BXOS_PROC_FILESYSTEMS="$tmp/filesystems" LOG="$LOG" PATH="$tmp/bin:$PATH" "$@"; }
 an() { run "$binary" android "$@"; }
 waitfor() { local i; for i in $(seq 1 60); do grep -q -- "$1" "$LOG" && return 0; sleep 0.1; done; fail "never logged: $1 (log: $(cat "$LOG"))"; }
 
 # ---- off by default ----
 an --json | jq -e '.data.installed == false and .data.initialized == false and .data.running == false and .data.supported and .data.wayland and .data.binder.ok' >/dev/null || fail "status off: $(an --json)"
-an | grep -q 'Android (Waydroid) is off: it is not set up, and BxRig does nothing about it until you ask' || fail 'the status text says it is off'
+an | grep -q 'Android (Waydroid) is off: it is not set up, and BxOS does nothing about it until you ask' || fail 'the status text says it is off'
 for v in start stop apps; do [[ "$(code "$binary" android $v)" == 4 ]] || fail "$v before setup is a precondition"; done
 [[ "$(code "$binary" android open)" == 4 && "$(code "$binary" android register)" == 4 ]] || fail 'open and register before setup'
 [[ ! -s "$LOG" ]] || fail "nothing ran: $(cat "$LOG")"
@@ -51,7 +51,7 @@ jq -e '.data.image == "GAPPS" and (.data.steps | length) == 4 and (.data.steps[0
 [[ "$(code "$binary" android setup)" == 2 ]] || fail 'setup without --yes is a plan (exit 2)'
 [[ ! -s "$LOG" && ! -e "$tmp/bin/waydroid" ]] || fail 'the plan installed nothing'
 an setup --yes > "$tmp/setup.out"
-grep -q 'Android is running' "$tmp/setup.out" && grep -q 'bxrig android register' "$tmp/setup.out" || fail "setup output: $(cat "$tmp/setup.out")"
+grep -q 'Android is running' "$tmp/setup.out" && grep -q 'bxos android register' "$tmp/setup.out" || fail "setup output: $(cat "$tmp/setup.out")"
 grep -n 'sudo pacman -S --needed --noconfirm waydroid\|sudo waydroid init -s GAPPS\|sudo systemctl enable --now waydroid-container.service\|^waydroid session start' "$LOG" | cut -d: -f2- > "$tmp/order"
 [[ "$(sed 's/ .*//' "$tmp/order" | tr '\n' ' ')" == 'sudo sudo sudo waydroid ' ]] || fail "setup steps in order: $(cat "$tmp/order")"
 grep -q 'system_ota.*GAPPS.json' "$tmp/waydroid/waydroid.cfg" || fail 'the Google Play image'
@@ -104,7 +104,7 @@ rm -f "$tmp/bin/waydroid"; an remove | grep -q 'not set up; nothing to remove' |
 
 # ---- what stops setup, with the reason ----
 : > "$LOG"
-{ run env BXRIG_DISTRO=suse "$binary" android setup --yes 2>&1 || true; } | grep -q 'openSUSE has no Waydroid package' || fail 'openSUSE is refused with a reason'
+{ run env BXOS_DISTRO=suse "$binary" android setup --yes 2>&1 || true; } | grep -q 'openSUSE has no Waydroid package' || fail 'openSUSE is refused with a reason'
 { run env XDG_SESSION_TYPE=x11 "$binary" android setup --yes 2>&1 || true; } | grep -q 'needs a Wayland session' || fail 'X11 is refused'
 stub zcat 'exit 1'
 { an setup --yes 2>&1 || true; } | grep -q 'no binder driver' || fail 'no binder is refused'
@@ -114,5 +114,5 @@ printf 'nodev\tbinder\n' > "$tmp/filesystems"
 [[ ! -s "$LOG" ]] || fail "a refused setup ran nothing: $(cat "$LOG")"
 
 # ---- Ubuntu and Debian add Waydroid's repository first ----
-{ run env BXRIG_DISTRO=ubuntu "$binary" android setup --json || true; } | jq -e '(.data.steps | length) == 5 and (.data.steps[0].command | contains("repo.waydro.id")) and (.data.steps[1].command | contains("apt"))' >/dev/null || fail 'Ubuntu: the repository, then apt'
+{ run env BXOS_DISTRO=ubuntu "$binary" android setup --json || true; } | jq -e '(.data.steps | length) == 5 and (.data.steps[0].command | contains("repo.waydro.id")) and (.data.steps[1].command | contains("apt"))' >/dev/null || fail 'Ubuntu: the repository, then apt'
 echo 'android-test: ok'

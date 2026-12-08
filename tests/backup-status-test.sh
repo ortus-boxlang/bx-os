@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# `bxrig backup status` with fake snapper, systemctl, restic, pacman and findmnt: one row per kind, last and next run, size, health. Usage: backup-status-test.sh BINARY
+# `bxos backup status` with fake snapper, systemctl, restic, pacman and findmnt: one row per kind, last and next run, size, health. Usage: backup-status-test.sh BINARY
 . "$(dirname "$0")/lib/harness.sh"
 H="$tmp/home"; mkdir -p "$tmp/bin" "$H" "$tmp/disk" "$tmp/fake"; export LOG="$tmp/log"; : > "$LOG"; export FAKEDIR="$tmp/fake"
 mkdir -p "$H/Documents"; NOW="$(date +%s)"
@@ -34,7 +34,7 @@ printf '#!/usr/bin/env bash\ncase "$1" in -Qqe|-Qqm) echo git ;; esac\n' > "$tmp
 printf '#!/usr/bin/env bash\necho "findmnt $*" >> "$LOG"\n' > "$tmp/bin/findmnt"
 stub_id
 chmod +x "$tmp/bin"/*
-run() { env HOME="$H" USER=dev BXRIG_CONFIG_HOME="$H/.config" BXRIG_DATA_HOME="$tmp/data" BXRIG_SELF=/usr/bin/bxrig BXRIG_NOW_EPOCH="${NOWE:-$NOW}" BXRIG_ROOT_FS=btrfs PATH="$tmp/bin:$PATH" LOG="$LOG" FAKEDIR="$FAKEDIR" NEXT="${NEXT:-0}" "$@"; }
+run() { env HOME="$H" USER=dev BXOS_CONFIG_HOME="$H/.config" BXOS_DATA_HOME="$tmp/data" BXOS_SELF=/usr/bin/bxos BXOS_NOW_EPOCH="${NOWE:-$NOW}" BXOS_ROOT_FS=btrfs PATH="$tmp/bin:$PATH" LOG="$LOG" FAKEDIR="$FAKEDIR" NEXT="${NEXT:-0}" "$@"; }
 code() { set +e; run "$@" >/dev/null 2>&1 < /dev/null; local c=$?; set -e; echo "$c"; }
 row() { jq -c --arg id "$1" '.data.rows[] | select(.id == $id)'; }   # one row of the JSON on stdin
 
@@ -74,12 +74,12 @@ run "$binary" backup status --json | row data | jq -e '.configured == true and .
 run "$binary" backup data init usb --yes >/dev/null
 run "$binary" backup data run --yes >"$tmp/o.txt" 2>&1 || fail "backup data run: $(cat "$tmp/o.txt")"
 run "$binary" backup status --json | row data | jq -e '.health == "ok" and .last_ago == "just now" and .action == ["backup","data","run","--all","--yes"] and .count == 1' >/dev/null || fail "data ok: $(run "$binary" backup status --json | row data)"
-jq -e '.data.runs.usb.ok > 0' "$H/.config/bxrig/backup.json" >/dev/null || fail 'the run is recorded in backup.json'
+jq -e '.data.runs.usb.ok > 0' "$H/.config/bxos/backup.json" >/dev/null || fail 'the run is recorded in backup.json'
 # the schedule decides the limit and the next run
-jq '.data.schedule = "hourly"' "$H/.config/bxrig/backup.json" > "$tmp/b.json" && mv "$tmp/b.json" "$H/.config/bxrig/backup.json"
+jq '.data.schedule = "hourly"' "$H/.config/bxos/backup.json" > "$tmp/b.json" && mv "$tmp/b.json" "$H/.config/bxos/backup.json"
 NEXT=$(( NOW + 3600 )) run "$binary" backup status --json | row data | jq -e '.next == "in 1h" or .next == "in 60m"' >/dev/null || fail "hourly next: $(NEXT=$(( NOW + 3600 )) run "$binary" backup status --json | row data)"
 NOWE=$(( NOW + 7 * 3600 )) run "$binary" backup status --json | row data | jq -e '.health == "warn" and (.note | test("older than"))' >/dev/null || fail 'hourly: 7 hours old warns'
-jq '.data.schedule = "daily"' "$H/.config/bxrig/backup.json" > "$tmp/b.json" && mv "$tmp/b.json" "$H/.config/bxrig/backup.json"
+jq '.data.schedule = "daily"' "$H/.config/bxos/backup.json" > "$tmp/b.json" && mv "$tmp/b.json" "$H/.config/bxos/backup.json"
 NOWE=$(( NOW + 7 * 3600 )) run "$binary" backup status --json | row data | jq -e '.health == "ok"' >/dev/null || fail 'daily: 7 hours old is fine'
 # a failed run warns, a later success clears it; a failed scheduled unit warns
 touch "$FAKEDIR/resticfail"
@@ -88,9 +88,9 @@ NOWE=$(( NOW + 61 )) run "$binary" backup status --json | row data | jq -e '.hea
 rm "$FAKEDIR/resticfail"
 NOWE=$(( NOW + 120 )) run "$binary" backup data run --yes >/dev/null
 NOWE=$(( NOW + 121 )) run "$binary" backup status --json | row data | jq -e '.health == "ok"' >/dev/null || fail 'a later success clears the warning'
-touch "$FAKEDIR/failed-bxrig-backup.service"
+touch "$FAKEDIR/failed-bxos-backup.service"
 run "$binary" backup status --json | row data | jq -e '.health == "warn" and (.note | test("scheduled backup failed"))' >/dev/null || fail 'a failed timer service warns'
-rm "$FAKEDIR/failed-bxrig-backup.service"
+rm "$FAKEDIR/failed-bxos-backup.service"
 # without restic
 mv "$tmp/bin/restic" "$tmp/restic.off"
 run env PATH="$tmp/bin:/usr/bin:/bin" "$binary" backup status --json | row data | jq -e '.health == "warn" and (.note | test("restic"))' >/dev/null || fail 'no restic warns'

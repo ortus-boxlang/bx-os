@@ -1,31 +1,31 @@
 #!/usr/bin/env python3
-"""Generates the BxRig icon theme (style A: superellipse tile, vertical glow, white Phosphor duotone glyph, one gradient per category).
+"""Generates the BxOS icon theme (style A: superellipse tile, vertical glow, white Phosphor duotone glyph, one gradient per category).
 
     python3 tools/gen-icon-theme.py            write the SVGs, index.theme and the licence (stdlib only), then render the PNGs with tools/render-icon-theme.js
     python3 tools/gen-icon-theme.py --no-png   only the text files
     python3 tools/gen-icon-theme.py --check    fail when a text file is out of date (CI, bootstrap/gen-assets.sh --check); also checks every PNG exists
     python3 tools/gen-icon-theme.py --report   print the contrast of the white glyph on every category, full and small variant
 
-Output (committed, embedded in the binary as resources, installed to ~/.local/share/icons/BxRig by `bxrig appearance icons bxrig`):
-    assets/icons/theme/BxRig/index.theme          Inherits=Papirus-Dark,hicolor
-    assets/icons/theme/BxRig/scalable/{apps,categories}/NAME.svg     the full drawing (duotone glyph, glow, gloss)
-    assets/icons/theme/BxRig/SIZExSIZE/{apps,categories}/NAME.png    16 22 24 32 48 64 128 256 (rendered by tools/render-icon-theme.js)
-    assets/icons/theme/BxRig/LICENSE-Phosphor.txt  the MIT licence of the glyphs
+Output (committed, embedded in the binary as resources, installed to ~/.local/share/icons/BxOS by `bxos appearance icons bxos`):
+    assets/icons/theme/BxOS/index.theme          Inherits=Papirus-Dark,hicolor
+    assets/icons/theme/BxOS/scalable/{apps,categories}/NAME.svg     the full drawing (duotone glyph, glow, gloss)
+    assets/icons/theme/BxOS/SIZExSIZE/{apps,categories}/NAME.png    16 22 24 32 48 64 128 256 (rendered by tools/render-icon-theme.js)
+    assets/icons/theme/BxOS/LICENSE-Phosphor.txt  the MIT licence of the glyphs
     assets/icons/theme/src/small/NAME.svg         the 16 and 22 px drawing: bold glyph, darker tile, less glow (source for those PNGs, not installed)
     assets/icons/theme/manifest.json              names, sizes and glyphs (read by the renderer and the tests)
 The glyphs are Phosphor Icons (MIT, https://github.com/phosphor-icons/core), vendored in assets/icons/phosphor/ (duotone for 24 px and up,
-bold for 16 and 22 px). `bxrig` and `bxrig-grid` are the existing BxRig laptop (assets/icons/bxrig*.svg) and the Launchpad grid plate.
+bold for 16 and 22 px). `bxos` and `bxos-grid` are the existing BxOS laptop (assets/icons/bxos*.svg) and the Launchpad grid plate.
 Fetching a glyph: curl -O https://raw.githubusercontent.com/phosphor-icons/core/main/assets/duotone/NAME-duotone.svg (and .../bold/NAME-bold.svg)."""
 import json, math, os, re, subprocess, sys
 
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 theme = os.path.join(root, 'assets/icons/theme')
-out = os.path.join(theme, 'BxRig')
+out = os.path.join(theme, 'BxOS')
 phos = os.path.join(root, 'assets/icons/phosphor')
 SIZES = [16, 22, 24, 32, 48, 64, 128, 256]
 SMALL = [16, 22]   # drawn with the bold glyph, a darker tile and less glow
 
-# category: (top, bottom, glow); the palette of assets/themes/bxrig/colors.toml and the owner's style A page
+# category: (top, bottom, glow); the palette of assets/themes/bxos/colors.toml and the owner's style A page
 CATS = {
 	'develop': ('#22d67c', '#00833c', '#00ff78'),
 	'system': ('#1bbdea', '#0762c4', '#00dbff'),
@@ -37,53 +37,53 @@ CATS = {
 
 # name, glyph, category, where (apps or categories), title, what it is for
 ICONS = [
-	('bxrig-develop', 'code', 'develop', 'categories', 'Develop', 'the Develop folder of the BxRig menu'),
-	('bxrig-system', 'cpu', 'system', 'categories', 'System', 'the System folder of the BxRig menu'),
-	('bxrig-look', 'paint-brush', 'look', 'categories', 'Look', 'the Look folder and the Look page'),
-	('bxrig-control-center', 'sliders-horizontal', 'control', 'apps', 'Control Center', 'the Control Center launcher'),
-	('bxrig-wizard', 'magic-wand', 'look', 'apps', 'Setup Wizard', 'the Setup Wizard launcher'),
-	('bxrig-runner', 'rocket-launch', 'control', 'apps', 'Runner', 'the Runner menu launcher'),
-	('bxrig-apps', 'squares-four', 'control', 'apps', 'Apps', 'the Apps page'),
-	('bxrig-dashboard', 'gauge', 'system', 'apps', 'Dashboard', 'the Dashboard page'),
-	('bxrig-ports', 'plugs-connected', 'develop', 'apps', 'Ports', 'the Ports page'),
-	('bxrig-network', 'wifi-high', 'system', 'apps', 'Network', 'the Network page'),
-	('bxrig-backups', 'cloud-arrow-up', 'system', 'apps', 'Backups', 'backups'),
-	('bxrig-updates', 'arrow-circle-up', 'develop', 'apps', 'Updates', 'updates'),
-	('bxrig-agents', 'robot', 'look', 'apps', 'AI agents', 'the AI agents'),
-	('bxrig-vpn', 'shield-check', 'system', 'apps', 'VPN', 'the VPN panel'),
-	('bxrig-dev-services', 'stack', 'develop', 'apps', 'Dev services', 'the developer panel (databases, containers, VMs)'),
-	('bxrig-about', 'info', 'control', 'apps', 'About', 'the About launcher'),
-	('bxrig-boxlang', 'cube', 'develop', 'apps', 'BoxLang', 'the BoxLang page'),
-	('bxrig-modules', 'stack', 'develop', 'apps', 'BoxLang modules', 'the BoxLang modules page'),
-	('bxrig-servers', 'globe', 'develop', 'apps', 'Servers', 'the Servers page'),
-	('bxrig-tasks', 'list-checks', 'system', 'apps', 'Tasks', 'the Tasks page'),
-	('bxrig-ai', 'cpu', 'develop', 'apps', 'AI', 'the AI page (local models)'),
-	('bxrig-ai-discover', 'magnifying-glass', 'develop', 'apps', 'Discover', 'the Discover page (models on Hugging Face)'),
-	('bxrig-ai-agents', 'robot', 'develop', 'apps', 'Agents', 'the Agents page (coding agents)'),
-	('bxrig-ai-boxlang', 'chats-circle', 'develop', 'apps', 'BoxLang agents', 'the BoxLang agents page (bx-agents)'),
-	('bxrig-java', 'coffee', 'develop', 'apps', 'Java', 'the Java page'),
-	('bxrig-maven', 'wrench', 'develop', 'apps', 'Maven', 'the Maven page'),
-	('bxrig-gradle', 'hammer', 'develop', 'apps', 'Gradle', 'the Gradle page'),
-	('bxrig-versions', 'tag', 'develop', 'apps', 'Versions', 'the Versions page'),
-	('bxrig-databases', 'database', 'develop', 'apps', 'Databases', 'the Databases page'),
-	('bxrig-mail', 'envelope', 'utility', 'apps', 'Mail', 'the Mail page'),
-	('bxrig-machines', 'desktop-tower', 'system', 'apps', 'Machines', 'the Machines page'),
-	('bxrig-privacy', 'shield-check', 'system', 'apps', 'Privacy', 'the Privacy page (what leaves this machine)'),
-	('bxrig-android', 'android-logo', 'develop', 'apps', 'Android', 'the Android page (Waydroid)'),
-	('bxrig-fingerprint', 'fingerprint', 'system', 'apps', 'Fingerprint', 'the Fingerprint page (fingerprint login)'),
-	('bxrig-boxy', 'cube', 'develop', 'apps', 'Boxy', 'the Boxy page (the desktop assistant: look and voice)'),
-	('bxrig-storage', 'hard-drives', 'system', 'apps', 'Storage', 'the Storage page'),
-	('bxrig-secrets', 'key', 'utility', 'apps', 'Secrets', 'the Secrets page'),
-	('bxrig-logs', 'scroll', 'system', 'apps', 'Logs', 'the Logs page'),
-	('bxrig-packages', 'package', 'utility', 'apps', 'Packages', 'the Packages page'),
-	('bxrig-shortcuts', 'keyboard', 'control', 'apps', 'Shortcuts', 'the Shortcuts page'),
-	('bxrig-themes', 'palette', 'look', 'apps', 'Themes', 'the Themes page'),
-	('bxrig-accessibility', 'person-arms-spread', 'look', 'apps', 'Accessibility', 'the Accessibility page'),
+	('bxos-develop', 'code', 'develop', 'categories', 'Develop', 'the Develop folder of the BxOS menu'),
+	('bxos-system', 'cpu', 'system', 'categories', 'System', 'the System folder of the BxOS menu'),
+	('bxos-look', 'paint-brush', 'look', 'categories', 'Look', 'the Look folder and the Look page'),
+	('bxos-control-center', 'sliders-horizontal', 'control', 'apps', 'Control Center', 'the Control Center launcher'),
+	('bxos-wizard', 'magic-wand', 'look', 'apps', 'Setup Wizard', 'the Setup Wizard launcher'),
+	('bxos-runner', 'rocket-launch', 'control', 'apps', 'Runner', 'the Runner menu launcher'),
+	('bxos-apps', 'squares-four', 'control', 'apps', 'Apps', 'the Apps page'),
+	('bxos-dashboard', 'gauge', 'system', 'apps', 'Dashboard', 'the Dashboard page'),
+	('bxos-ports', 'plugs-connected', 'develop', 'apps', 'Ports', 'the Ports page'),
+	('bxos-network', 'wifi-high', 'system', 'apps', 'Network', 'the Network page'),
+	('bxos-backups', 'cloud-arrow-up', 'system', 'apps', 'Backups', 'backups'),
+	('bxos-updates', 'arrow-circle-up', 'develop', 'apps', 'Updates', 'updates'),
+	('bxos-agents', 'robot', 'look', 'apps', 'AI agents', 'the AI agents'),
+	('bxos-vpn', 'shield-check', 'system', 'apps', 'VPN', 'the VPN panel'),
+	('bxos-dev-services', 'stack', 'develop', 'apps', 'Dev services', 'the developer panel (databases, containers, VMs)'),
+	('bxos-about', 'info', 'control', 'apps', 'About', 'the About launcher'),
+	('bxos-boxlang', 'cube', 'develop', 'apps', 'BoxLang', 'the BoxLang page'),
+	('bxos-modules', 'stack', 'develop', 'apps', 'BoxLang modules', 'the BoxLang modules page'),
+	('bxos-servers', 'globe', 'develop', 'apps', 'Servers', 'the Servers page'),
+	('bxos-tasks', 'list-checks', 'system', 'apps', 'Tasks', 'the Tasks page'),
+	('bxos-ai', 'cpu', 'develop', 'apps', 'AI', 'the AI page (local models)'),
+	('bxos-ai-discover', 'magnifying-glass', 'develop', 'apps', 'Discover', 'the Discover page (models on Hugging Face)'),
+	('bxos-ai-agents', 'robot', 'develop', 'apps', 'Agents', 'the Agents page (coding agents)'),
+	('bxos-ai-boxlang', 'chats-circle', 'develop', 'apps', 'BoxLang agents', 'the BoxLang agents page (bx-agents)'),
+	('bxos-java', 'coffee', 'develop', 'apps', 'Java', 'the Java page'),
+	('bxos-maven', 'wrench', 'develop', 'apps', 'Maven', 'the Maven page'),
+	('bxos-gradle', 'hammer', 'develop', 'apps', 'Gradle', 'the Gradle page'),
+	('bxos-versions', 'tag', 'develop', 'apps', 'Versions', 'the Versions page'),
+	('bxos-databases', 'database', 'develop', 'apps', 'Databases', 'the Databases page'),
+	('bxos-mail', 'envelope', 'utility', 'apps', 'Mail', 'the Mail page'),
+	('bxos-machines', 'desktop-tower', 'system', 'apps', 'Machines', 'the Machines page'),
+	('bxos-privacy', 'shield-check', 'system', 'apps', 'Privacy', 'the Privacy page (what leaves this machine)'),
+	('bxos-android', 'android-logo', 'develop', 'apps', 'Android', 'the Android page (Waydroid)'),
+	('bxos-fingerprint', 'fingerprint', 'system', 'apps', 'Fingerprint', 'the Fingerprint page (fingerprint login)'),
+	('bxos-boxy', 'cube', 'develop', 'apps', 'Boxy', 'the Boxy page (the desktop assistant: look and voice)'),
+	('bxos-storage', 'hard-drives', 'system', 'apps', 'Storage', 'the Storage page'),
+	('bxos-secrets', 'key', 'utility', 'apps', 'Secrets', 'the Secrets page'),
+	('bxos-logs', 'scroll', 'system', 'apps', 'Logs', 'the Logs page'),
+	('bxos-packages', 'package', 'utility', 'apps', 'Packages', 'the Packages page'),
+	('bxos-shortcuts', 'keyboard', 'control', 'apps', 'Shortcuts', 'the Shortcuts page'),
+	('bxos-themes', 'palette', 'look', 'apps', 'Themes', 'the Themes page'),
+	('bxos-accessibility', 'person-arms-spread', 'look', 'apps', 'Accessibility', 'the Accessibility page'),
 ]
 # existing artwork reused as it is: name -> (scalable source, small source, where)
 REUSED = {
-	'bxrig': ('assets/icons/bxrig.svg', 'assets/icons/bxrig-small.svg', 'apps'),
-	'bxrig-grid': ('assets/icons/plates/bxrig-grid.svg', 'assets/icons/plates/bxrig-grid.svg', 'apps'),
+	'bxos': ('assets/icons/bxos.svg', 'assets/icons/bxos-small.svg', 'apps'),
+	'bxos-grid': ('assets/icons/plates/bxos-grid.svg', 'assets/icons/plates/bxos-grid.svg', 'apps'),
 }
 
 
@@ -163,8 +163,8 @@ def index_theme():
 	for ctx in ('apps', 'categories'):
 		dirs.append('scalable/' + ctx)
 		for z in SIZES: dirs.append('%dx%d/%s' % (z, z, ctx))
-	lines = ['[Icon Theme]', 'Name=BxRig', 'Comment=BxRig icons: superellipse tiles with a Phosphor duotone glyph. Everything else comes from Papirus-Dark.',
-		'Inherits=Papirus-Dark,hicolor', 'Example=bxrig', 'Directories=' + ','.join(dirs), '']
+	lines = ['[Icon Theme]', 'Name=BxOS', 'Comment=BxOS icons: superellipse tiles with a Phosphor duotone glyph. Everything else comes from Papirus-Dark.',
+		'Inherits=Papirus-Dark,hicolor', 'Example=bxos', 'Directories=' + ','.join(dirs), '']
 	for ctx, context in (('apps', 'Applications'), ('categories', 'Categories')):
 		lines += ['[scalable/%s]' % ctx, 'Size=128', 'MinSize=16', 'MaxSize=512', 'Type=Scalable', 'Context=' + context, '']
 		for z in SIZES: lines += ['[%dx%d/%s]' % (z, z, ctx), 'Size=%d' % z, 'Type=Fixed', 'Context=%s' % context, '']
@@ -175,17 +175,17 @@ def files():
 	"""{ path: text } for every text file the generator owns."""
 	f = {}
 	for name, glyph, cat, where, title, use in ICONS:
-		f['BxRig/scalable/%s/%s.svg' % (where, name)] = tile_svg(glyph, cat, False)
+		f['BxOS/scalable/%s/%s.svg' % (where, name)] = tile_svg(glyph, cat, False)
 		f['src/small/%s.svg' % name] = tile_svg(glyph, cat, True)
 	for name, (full, small, where) in REUSED.items():
-		f['BxRig/scalable/%s/%s.svg' % (where, name)] = open(os.path.join(root, full)).read()
+		f['BxOS/scalable/%s/%s.svg' % (where, name)] = open(os.path.join(root, full)).read()
 		f['src/small/%s.svg' % name] = open(os.path.join(root, small)).read()
-	f['BxRig/index.theme'] = index_theme()
-	f['BxRig/LICENSE-Phosphor.txt'] = ('The glyphs in these icons are Phosphor Icons (https://phosphoricons.com, https://github.com/phosphor-icons/core), used under the MIT licence:\n\n'
+	f['BxOS/index.theme'] = index_theme()
+	f['BxOS/LICENSE-Phosphor.txt'] = ('The glyphs in these icons are Phosphor Icons (https://phosphoricons.com, https://github.com/phosphor-icons/core), used under the MIT licence:\n\n'
 		+ open(os.path.join(phos, 'LICENSE')).read())
 	names = [i[0] for i in ICONS] + list(REUSED)
 	where = {i[0]: i[3] for i in ICONS}; where.update({k: v[2] for k, v in REUSED.items()})
-	f['manifest.json'] = json.dumps({'theme': 'BxRig', 'sizes': SIZES, 'small': SMALL, 'icons': [
+	f['manifest.json'] = json.dumps({'theme': 'BxOS', 'sizes': SIZES, 'small': SMALL, 'icons': [
 		{'name': i[0], 'glyph': i[1], 'category': i[2], 'context': i[3], 'title': i[4], 'use': i[5]} for i in ICONS] + [
 		{'name': k, 'glyph': '', 'category': 'brand', 'context': v[2], 'title': k, 'use': 'reused artwork'} for k, v in REUSED.items()]}, indent='\t') + '\n'
 	return f

@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
-# `bxrig wizard spec` and `wizard apply`: the setup wizard as data and as a runner. A fake "bxrig" records the steps. Usage: wizard-api-test.sh BINARY
+# `bxos wizard spec` and `wizard apply`: the setup wizard as data and as a runner. A fake "bxos" records the steps. Usage: wizard-api-test.sh BINARY
 . "$(dirname "$0")/lib/harness.sh"
 export LOG="$tmp/log"; : > "$LOG"; mkdir -p "$tmp/bin" "$tmp/home"
 cat > "$tmp/self" <<'FAKE'
 #!/usr/bin/env bash
-echo "bxrig $*" >> "$LOG"
+echo "bxos $*" >> "$LOG"
 [[ -n "${FAIL_SHELL:-}" && "$1 $2" == "setup shell" ]] && { echo "boom"; exit 3; }
 echo "ok $1 $2"
 FAKE
 chmod +x "$tmp/self"
-run() { env BXRIG_CONFIG_HOME="$tmp/cfg" BXRIG_STATE_HOME="$tmp/state" BXRIG_SELF="$tmp/self" HOME="$tmp/home" PATH="$tmp/bin:$PATH" LOG="$LOG" "$@"; }
+run() { env BXOS_CONFIG_HOME="$tmp/cfg" BXOS_STATE_HOME="$tmp/state" BXOS_SELF="$tmp/self" HOME="$tmp/home" PATH="$tmp/bin:$PATH" LOG="$LOG" "$@"; }
 code() { set +e; run "$@" >/dev/null 2>&1; local c=$?; set -e; echo "$c"; }
-marker="$tmp/state/bxrig/welcome-done"
+marker="$tmp/state/bxos/welcome-done"
 
 # spec: the pages and the answers this machine gives; install has its own pages
 run "$binary" wizard spec --json | jq -e '.ok and .data.stage == "welcome" and (.data.pages | length) > 5 and (.data.pages[0] | has("id") and has("questions")) and (.data.answers | type == "object")' >/dev/null || fail 'welcome spec'
@@ -35,7 +35,7 @@ run "$binary" wizard apply --answers="$tmp/a.json" --dry-run --json | jq -e '.dr
 
 # --page runs only that page's live steps
 run "$binary" wizard apply --answers="$tmp/a.json" --page=theme_page --yes --json > "$tmp/page.out"
-grep -q 'bxrig theme set nord --yes' "$LOG" && ! grep -q 'appearance workspaces' "$LOG" || fail "page run: $(cat "$LOG")"
+grep -q 'bxos theme set nord --yes' "$LOG" && ! grep -q 'appearance workspaces' "$LOG" || fail "page run: $(cat "$LOG")"
 [[ ! -e "$marker" ]] || fail 'a page run does not mark the welcome done'
 [[ "$(code "$binary" wizard apply --answers="$tmp/a.json" --page=nope --yes)" == 4 ]] || fail 'an unknown page exits 4'
 
@@ -63,11 +63,11 @@ cat > "$tmp/self2" <<'FAKE'
 echo ok
 FAKE
 chmod +x "$tmp/self2"
-rc=0; run env BXRIG_SELF="$tmp/self2" "$binary" wizard apply --answers="$tmp/o.json" --yes --json > "$tmp/skip.out" || rc=$?
+rc=0; run env BXOS_SELF="$tmp/self2" "$binary" wizard apply --answers="$tmp/o.json" --yes --json > "$tmp/skip.out" || rc=$?
 jq -e 'select(.event == "step" and .id == "theme" and .status == "skipped")' "$tmp/skip.out" >/dev/null && [[ "$rc" == 0 ]] || fail "a skipped optional step: rc=$rc $(cat "$tmp/skip.out")"
 
 # bad input
 [[ "$(code "$binary" wizard apply --answers="$tmp/missing.json" --yes)" == 4 ]] || fail 'a missing answers file exits 4'
 [[ "$(code "$binary" wizard apply --yes)" == 2 ]] || fail 'no --answers exits 2'
-[[ ! -e "$tmp/cfg/bxrig/answers.json" ]] || fail 'apply saved the answers'
+[[ ! -e "$tmp/cfg/bxos/answers.json" ]] || fail 'apply saved the answers'
 echo "wizard-api-test: ok"

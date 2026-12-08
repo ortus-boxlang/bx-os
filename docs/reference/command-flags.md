@@ -156,7 +156,7 @@ Type `value` is written `--flag=VALUE`, `bool` is written bare, and `any` was fo
 | `nas` | `--delete` | bool |  | Remove files on the NAS that are not in the source |
 | `nas` | `--host` | value | `ds920.local` | Host name or address of the NAS |
 | `nas` | `--password-file` | value |  | Read the NAS password from this file |
-| `nas` | `--path` | value | `bxrig-backup` | Folder on the share used for backups (default bxrig-backup) |
+| `nas` | `--path` | value | `bxos-backup` | Folder on the share used for backups (default bxos-backup) |
 | `nas` | `--protocol` | value |  | Share protocol: smb (default) or nfs |
 | `nas` | `--to` | value |  | Target share, or SHARE/PATH, to copy to |
 | `nas` | `--user` | value | `me` | User name to log in to the NAS |
@@ -321,7 +321,7 @@ Type `value` is written `--flag=VALUE`, `bool` is written bare, and `any` was fo
 | `timer` | `--work` | value | `50m` | Pomodoro work turn (default 25m) |
 | `timer` | `--rest` | value | `10m` | Pomodoro rest turn (default 5m) |
 | `admin` | `--password-file` | value |  | File with the administrator password (deleted after use) |
-| `admin` | `--do` | value |  | The bxrig command to run as administrator |
+| `admin` | `--do` | value |  | The bxos command to run as administrator |
 | `network` | `--password-file` | value |  | A file whose first line is the password |
 | `network` | `--hidden` | bool |  | The network does not announce its name |
 | `network` | `--rescan` | bool |  | Ask the radio for a fresh scan first (takes a few seconds) |

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# `bxrig cache status|get|warm|clear|invalidate|verify`: caches follow their source files. Usage: cache-test.sh BINARY
+# `bxos cache status|get|warm|clear|invalidate|verify`: caches follow their source files. Usage: cache-test.sh BINARY
 . "$(dirname "$0")/lib/harness.sh"
 mkdir -p "$tmp/home/.local/share/applications"
-export BXRIG_SELF="$binary"
-run() { env HOME="$tmp/home" BXRIG_CONFIG_HOME="$tmp/cfg" BXRIG_STATE_HOME="$tmp/state" BXRIG_CACHE_HOME="$tmp/cache" "$@"; }
+export BXOS_SELF="$binary"
+run() { env HOME="$tmp/home" BXOS_CONFIG_HOME="$tmp/cfg" BXOS_STATE_HOME="$tmp/state" BXOS_CACHE_HOME="$tmp/cache" "$@"; }
 
 run "$binary" cache --json | jq -e '.ok and (.data.caches | map(.name) == ["apps","themes","layouts"]) and (.data.caches | all(.state == "missing"))' >/dev/null || fail 'nothing is cached at first'
 [[ "$(code "$binary" cache get nope)" == 4 ]] || fail 'unknown cache exits 4'
@@ -43,8 +43,8 @@ run "$binary" cache paths --json | jq -e '(.data.watch | map(select(.names | ind
 rm "$tmp/home/.local/share/applications/cache-probe.desktop"
 run "$binary" cache verify --json | jq -e '.data.dropped | index("apps") != null' >/dev/null || fail 'verify drops the stale cache'
 run "$binary" cache invalidate themes --json | jq -e '.data.cleared == ["themes"]' >/dev/null || fail 'invalidate'
-mkdir -p "$tmp/home/.local/share/bxrig/wallpapers"; : > "$tmp/home/.local/share/bxrig/wallpapers/keep.webp"
+mkdir -p "$tmp/home/.local/share/bxos/wallpapers"; : > "$tmp/home/.local/share/bxos/wallpapers/keep.webp"
 run "$binary" cache clear --json | jq -e '.ok' >/dev/null || fail 'clear'
 run "$binary" cache --json | jq -e '.data.caches | all(.state == "missing")' >/dev/null || fail 'everything cleared'
-[[ -e "$tmp/home/.local/share/bxrig/wallpapers/keep.webp" ]] || fail 'clear touched the wallpapers'
+[[ -e "$tmp/home/.local/share/bxos/wallpapers/keep.webp" ]] || fail 'clear touched the wallpapers'
 echo "cache tests passed"

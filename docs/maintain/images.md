@@ -6,13 +6,13 @@ summary: App icons and screenshots in the TUIs, how they are fetched, cached and
 
 # Pictures in the terminal
 
-The TUIs can show app icons and screenshots. A picture is never required: when one is missing, slow or broken, BxRig draws a letter tile and carries on.
+The TUIs can show app icons and screenshots. A picture is never required: when one is missing, slow or broken, BxOS draws a letter tile and carries on.
 
 ## Try it
 
 ```bash
-bxrig tui apps                 # icons and screenshots in the Apps manager
-BXRIG_IMAGES=off bxrig tui apps  # letter tiles only
+bxos tui apps                 # icons and screenshots in the Apps manager
+BXOS_IMAGES=off bxos tui apps  # letter tiles only
 ```
 
 ![The Apps page with icons](../assets/screenshots/control-center-apps.webp)
@@ -42,10 +42,10 @@ MatchBox draws PNG, JPEG, GIF and WebP. Terminals that speak the Kitty graphics 
 
 | Setting | Effect |
 |---|---|
-| `BXRIG_IMAGES=off` | never draw pictures, only letter tiles |
-| `BXRIG_IMAGES=on` | draw even when the terminal is not detected |
-| `BXRIG_SHARE_DIR` | where `/usr/share` is looked up (tests) |
-| `BXRIG_CACHE_HOME` | replaces the cache folder |
+| `BXOS_IMAGES=off` | never draw pictures, only letter tiles |
+| `BXOS_IMAGES=on` | draw even when the terminal is not detected |
+| `BXOS_SHARE_DIR` | where `/usr/share` is looked up (tests) |
+| `BXOS_CACHE_HOME` | replaces the cache folder |
 
 ## What keeps it safe
 
@@ -53,7 +53,7 @@ MatchBox draws PNG, JPEG, GIF and WebP. Terminals that speak the Kitty graphics 
 - **Never throws.** Every call is wrapped; a failure becomes a letter tile.
 - **Limits.** https only, 5 s to connect, a time cap and a size cap per download (5 MB by default), the file type is checked by its first bytes (PNG, JPEG, GIF, WebP), files are written to a temporary name and renamed when complete. MatchBox itself refuses files over 20 MB or 12 megapixels.
 - **Failures are remembered.** A URL that failed is not tried again for 6 hours, so a bad link cannot be hammered.
-- **Bounded disk.** The cache lives in `~/.cache/bxrig/images` and is trimmed to 200 MB, oldest first. Deleting it is always safe.
+- **Bounded disk.** The cache lives in `~/.cache/bxos/images` and is trimmed to 200 MB, oldest first. Deleting it is always safe.
 
 ## Advanced
 

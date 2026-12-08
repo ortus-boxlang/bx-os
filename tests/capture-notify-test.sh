@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# `bxrig screenshot|qr|notify|keys sheet` with fake tools. Usage: capture-notify-test.sh BINARY
+# `bxos screenshot|qr|notify|keys sheet` with fake tools. Usage: capture-notify-test.sh BINARY
 . "$(dirname "$0")/lib/harness.sh"
 mkdir -p "$tmp/bin" "$tmp/home" "$tmp/nobin"; export LOG="$tmp/log"; : > "$LOG"
 logger() { printf '#!/usr/bin/env bash\necho "%s $*" >> "$LOG"\n%s\n' "$1" "${2:-}" > "$tmp/bin/$1"; }
@@ -9,13 +9,13 @@ logger tesseract 'echo "some text"'
 logger zbarimg 'echo "https://example.com"'
 logger qrencode 'echo "QR"'
 chmod +x "$tmp/bin"/*
-run() { env HOME="$tmp/home" BXRIG_CONFIG_HOME="$tmp/cfg" PATH="$tmp/bin:$PATH" LOG="$LOG" "$@"; }
+run() { env HOME="$tmp/home" BXOS_CONFIG_HOME="$tmp/cfg" PATH="$tmp/bin:$PATH" LOG="$LOG" "$@"; }
 
-# screenshots: normal captures use BxRig's grim/preview path; --edit uses Noctalia's editor
+# screenshots: normal captures use BxOS's grim/preview path; --edit uses Noctalia's editor
 run "$binary" screenshot screen | true; grep -q '^grim ' "$LOG" || fail "screen: $(cat "$LOG")"
 : > "$LOG"; run "$binary" screenshot region --edit; grep -q 'noctalia msg screenshot-region .*--annotate' "$LOG" && ! grep -q -- '--no-annotate' "$LOG" || fail 'region --edit'
 grep -q -- '--copy-to-clipboard --save-to-file --directory ' "$LOG" || fail 'screenshots copy and save by default'
-: > "$LOG"; run "$binary" screenshot region; grep -q '^grim ' "$LOG" && ! grep -q 'noctalia msg screenshot-region' "$LOG" || fail 'region without --edit uses BxRig capture'
+: > "$LOG"; run "$binary" screenshot region; grep -q '^grim ' "$LOG" && ! grep -q 'noctalia msg screenshot-region' "$LOG" || fail 'region without --edit uses BxOS capture'
 run "$binary" screenshot settings --copy=off >/dev/null; : > "$LOG"; run "$binary" screenshot region; grep -q '^grim ' "$LOG" && ! grep -q '^wl-copy' "$LOG" || fail 'copy off, save on'
 run "$binary" screenshot settings --save=off >/dev/null; [[ "$(code "$binary" screenshot region)" == 2 ]] || fail 'copy, save and edit all off exits 2'
 run "$binary" screenshot settings --copy=on --save=on >/dev/null
@@ -29,10 +29,10 @@ mv "$tmp/noctalia.off" "$tmp/bin/noctalia"
 : > "$LOG"; run "$binary" screenshot ocr | grep -q 'Copied' || fail 'ocr'
 grep -q '^grim -g' "$LOG" && grep -q '^tesseract ' "$LOG" && grep -q '^wl-copy' "$LOG" || fail "ocr tools: $(cat "$LOG")"
 : > "$LOG"; run "$binary" screenshot qr | grep -q 'Copied' || fail 'qr scan'; grep -q '^zbarimg -q --raw' "$LOG" || fail 'zbarimg'
-rc=0; env HOME="$tmp/home" BXRIG_CONFIG_HOME="$tmp/cfg" PATH="$tmp/nobin" "$binary" screenshot ocr >/dev/null 2>&1 || rc=$?; [[ "$rc" == 4 ]] || fail "ocr without tools exits 4 (got $rc)"
+rc=0; env HOME="$tmp/home" BXOS_CONFIG_HOME="$tmp/cfg" PATH="$tmp/nobin" "$binary" screenshot ocr >/dev/null 2>&1 || rc=$?; [[ "$rc" == 4 ]] || fail "ocr without tools exits 4 (got $rc)"
 
 # the pill is told (announce.jsonl), without the copied value
-ann="$tmp/home/.local/state/bxrig/announce.jsonl"
+ann="$tmp/home/.local/state/bxos/announce.jsonl"
 jq -s -e 'map(.kind) | (index("ocr") != null) and (index("qr") != null)' "$ann" >/dev/null || fail "ocr and qr announce: $(cat "$ann" 2>/dev/null)"
 jq -s -e 'map(.text) | (index("Text copied") != null) and (index("QR copied") != null) and (map(test("example.com|some text")) | any | not)' "$ann" >/dev/null || fail 'announce texts hold no copied value'
 
@@ -45,10 +45,10 @@ run "$binary" qr hello --out="$tmp/h.png" >/dev/null; grep -q "qrencode -o $tmp/
 run "$binary" notify dnd toggle >/dev/null; grep -q 'notification-dnd-toggle' "$LOG" || fail 'dnd toggle'
 run "$binary" notify dnd status | grep -q 'Do Not Disturb: on' || fail 'dnd status'
 : > "$LOG"; run "$binary" notify snooze 2h | grep -q '7200 seconds' || fail 'snooze 2h'
-grep -q 'systemctl --user stop bxrig-snooze.timer' "$LOG" && grep -q 'notification-dnd-set on' "$LOG" && grep -q 'systemd-run --user --quiet --unit=bxrig-snooze --on-active=7200s noctalia msg notification-dnd-set off' "$LOG" || fail "snooze: $(cat "$LOG")"
+grep -q 'systemctl --user stop bxos-snooze.timer' "$LOG" && grep -q 'notification-dnd-set on' "$LOG" && grep -q 'systemd-run --user --quiet --unit=bxos-snooze --on-active=7200s noctalia msg notification-dnd-set off' "$LOG" || fail "snooze: $(cat "$LOG")"
 run "$binary" notify snooze | grep -q '1800 seconds' || fail 'snooze default is 30 minutes'
 run "$binary" notify snooze 90s | grep -q '90 seconds' || fail 'snooze 90s'
-: > "$LOG"; run "$binary" notify snooze off >/dev/null; grep -q 'systemctl --user stop bxrig-snooze.timer' "$LOG" && grep -q 'notification-dnd-set off' "$LOG" || fail 'snooze off'
+: > "$LOG"; run "$binary" notify snooze off >/dev/null; grep -q 'systemctl --user stop bxos-snooze.timer' "$LOG" && grep -q 'notification-dnd-set off' "$LOG" || fail 'snooze off'
 [[ "$(code "$binary" notify snooze soon)" == 4 ]] || fail 'a bad duration exits 4'
 : > "$LOG"; run "$binary" notify clear >/dev/null; grep -q 'notification-clear-active' "$LOG" && ! grep -q 'clear-history' "$LOG" || fail 'clear'
 run "$binary" notify clear --history >/dev/null; grep -q 'notification-clear-history' "$LOG" || fail 'clear --history'

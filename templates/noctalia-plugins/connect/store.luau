@@ -1,9 +1,9 @@
 --!nonstrict
--- The connect plugin's data layer. Every panel, menu and bar widget reads the same cached copy of what the bxrig CLI reports
+-- The connect plugin's data layer. Every panel, menu and bar widget reads the same cached copy of what the bxos CLI reports
 -- (`network status|list`, `bluetooth list`, `audio devices`), kept in plugin state as JSON text, and changes things only by running
 -- the CLI with --yes. No logic about networks lives in Luau: this file fetches, caches and announces.
 -- Screen state (which tab is open, which row is expanded) lives here too, under plain keys, so a menu can open a panel on a tab.
-local bxrig = require("./bxrig.luau")
+local bxos = require("./bxos.luau")
 
 local M = {}
 
@@ -25,9 +25,9 @@ function M.quiet(k, v)
 	noctalia.state.set(k, v)
 end
 
--- The bxrig command this plugin runs (the "command" setting).
+-- The bxos command this plugin runs (the "command" setting).
 function M.cmd()
-	return bxrig.command()
+	return bxos.command()
 end
 
 function M.str(v, fallback)
@@ -57,30 +57,30 @@ end
 
 local EMPTY_NET = { radio = "", ssid = "", signal = 0, band = "", security = "", ip = "", gateway = "", dns = {}, vpn = "", captive = false, metered = false, ethernet = { plugged = false, speed = "", device = "" }, hotspot = { on = false, ssid = "" } }
 
--- The last `bxrig network status` data (an empty shape before the first answer).
+-- The last `bxos network status` data (an empty shape before the first answer).
 function M.net()
 	return M.data("d_net", EMPTY_NET)
 end
 
--- The last `bxrig network list` networks.
+-- The last `bxos network list` networks.
 function M.nets()
 	local d = M.data("d_nets", { networks = {} })
 	return d.networks or {}
 end
 
--- The last `bxrig bluetooth list` data.
+-- The last `bxos bluetooth list` data.
 function M.bt()
 	return M.data("d_bt", { powered = false, scanning = false, devices = {} })
 end
 
--- The last `bxrig network speed` data.
+-- The last `bxos network speed` data.
 function M.speed()
 	return M.data("d_speed", { down = "", up = "", ping = "", at = "" })
 end
 
 -- Fetches `args` and stores the data under `key` when it changed. done() is optional.
 function M.fetch(key, args, done, timeoutMs)
-	bxrig.json(args, function(data, err)
+	bxos.json(args, function(data, err)
 		if data ~= nil then
 			local raw = noctalia.json.encode(data)
 			if raw ~= noctalia.state.get(key) then
@@ -132,17 +132,17 @@ function M.refreshSpeed(done)
 	M.fetch("d_speed", { "network", "speed", "--json" }, done)
 end
 
--- The last `bxrig audio devices` data: { sinks, sources, apps }.
+-- The last `bxos audio devices` data: { sinks, sources, apps }.
 function M.audio()
 	return M.data("d_audio", { sinks = {}, sources = {}, apps = {} })
 end
 
--- The last `bxrig audio eq` data: { on, preset, bands, preamp, freqs, presets }.
+-- The last `bxos audio eq` data: { on, preset, bands, preamp, freqs, presets }.
 function M.eq()
 	return M.data("d_eq", { on = false, preset = "flat", bands = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }, preamp = 0, freqs = { 31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000 }, presets = { "flat" } })
 end
 
--- The last `bxrig audio advanced` data: { boost, balance, rate, latency, echo, mono, noise, normalize }.
+-- The last `bxos audio advanced` data: { boost, balance, rate, latency, echo, mono, noise, normalize }.
 function M.adv()
 	return M.data("d_adv", { boost = false, balance = 0, rate = 48000, latency = "balanced", echo = false, mono = false, noise = false, normalize = false })
 end
@@ -193,26 +193,26 @@ end
 -- Sets a volume without a toast: `audio volume sink|source PERCENT --yes`, coalesced, then refreshes the audio data.
 function M.setVolume(target, percent)
 	M.coalesce("vol-" .. target, function(done)
-		bxrig.run({ "audio", "volume", target, tostring(percent), "--yes" }, function(_, _)
+		bxos.run({ "audio", "volume", target, tostring(percent), "--yes" }, function(_, _)
 			M.refreshAudio(done)
 		end, 15000)
 	end)
 end
 
--- Runs a bxrig command that needs administrator rights. args: the words after bxrig, for example { "power", "charge-limit", "80", "--yes" }.
+-- Runs a bxos command that needs administrator rights. args: the words after bxos, for example { "power", "charge-limit", "80", "--yes" }.
 -- opts: { label = "what is being changed" (shown in the prompt), ok = "toast text", glyph, refresh = function }.
--- When sudo needs no password the command runs now. Otherwise the admin prompt opens (panel bxrig/connect:admin), which collects the password and runs
--- `bxrig admin run`. The prompt and this function share the request through plugin state; nothing secret is kept there.
+-- When sudo needs no password the command runs now. Otherwise the admin prompt opens (panel bxos/connect:admin), which collects the password and runs
+-- `bxos admin run`. The prompt and this function share the request through plugin state; nothing secret is kept there.
 function M.admin(args, opts)
 	opts = opts or {}
-	bxrig.json({ "admin", "status", "--json" }, function(info, err)
+	bxos.json({ "admin", "status", "--json" }, function(info, err)
 		if info == nil then
 			M.toast("Could not check administrator access: " .. M.str(err, "failed"), "alert-circle", 8)
 			return
 		end
 		local line = table.concat(args, " ")
 		if info.needed ~= true then
-			bxrig.json({ "admin", "run", "--do=" .. line, "--json" }, function(_, why)
+			bxos.json({ "admin", "run", "--do=" .. line, "--json" }, function(_, why)
 				if why ~= nil then
 					M.toast((opts.fail or "That did not work") .. ": " .. why, "alert-circle", 8)
 				elseif opts.ok then
@@ -223,13 +223,13 @@ function M.admin(args, opts)
 			end, 120000)
 			return
 		end
-		M.quiet("admin_pending", noctalia.json.encode({ cmd = line, label = opts.label or "BxRig needs permission", ok = opts.ok or "", glyph = opts.glyph or "lock-open", user = info.user or "", dir = info.dir or "" }))
+		M.quiet("admin_pending", noctalia.json.encode({ cmd = line, label = opts.label or "BxOS needs permission", ok = opts.ok or "", glyph = opts.glyph or "lock-open", user = info.user or "", dir = info.dir or "" }))
 		M.quiet("admin_err", "")
-		noctalia.togglePanel("bxrig/connect:admin")
+		noctalia.togglePanel("bxos/connect:admin")
 	end)
 end
 
--- The last `bxrig power status` data (an empty shape before the first answer).
+-- The last `bxos power status` data (an empty shape before the first answer).
 function M.power()
 	return M.data("d_power", { battery = {}, ac = {}, on_ac = false, profile = "", lid_battery = "", lid_ac = "", charge_limit_supported = false, charge_once = false })
 end
@@ -258,7 +258,7 @@ function M.refreshPowerExtras()
 	M.fetch("d_pauto", { "power", "automation", "status", "--json" })
 end
 
--- The last `bxrig appearance bar|dock get` or island status data for `group` ("bar", "dock", "island"), or an empty list.
+-- The last `bxos appearance bar|dock get` or island status data for `group` ("bar", "dock", "island"), or an empty list.
 function M.appearance(group)
 	return M.data("d_ap_" .. group, { keys = {}, settings = {} })
 end
@@ -281,11 +281,11 @@ function M.refreshThemes(done)
 	M.fetch("d_theme", { "theme", "status", "--json" }, done)
 end
 
--- Changes a look setting without a toast: runs `bxrig ARGS...`, coalesced per `key` (a dragged slider ends on its last value), then refreshes.
+-- Changes a look setting without a toast: runs `bxos ARGS...`, coalesced per `key` (a dragged slider ends on its last value), then refreshes.
 -- A failure shows a toast with the CLI's reason.
 function M.apply(key, args, refresh)
 	M.coalesce("ap-" .. key, function(done)
-		bxrig.run(args, function(ok, msg)
+		bxos.run(args, function(ok, msg)
 			if not ok then
 				M.toast("That did not work" .. (msg ~= "" and (": " .. msg) or ""), "alert-circle", 8)
 			end
@@ -300,10 +300,10 @@ end
 
 -- A toast through the island/announce bridge.
 function M.toast(text, glyph, seconds)
-	noctalia.runAsync({ bxrig.command(), "announce", "send", text, "--glyph=" .. (glyph or "info-circle"), "--seconds=" .. tostring(seconds or 5) }, function(_) end)
+	noctalia.runAsync({ bxos.command(), "announce", "send", text, "--glyph=" .. (glyph or "info-circle"), "--seconds=" .. tostring(seconds or 5) }, function(_) end)
 end
 
--- Runs a changing bxrig command (adds --yes), toasts the outcome and refreshes. opts: { ok = "text", fail = "text", glyph = "", refresh = function }
+-- Runs a changing bxos command (adds --yes), toasts the outcome and refreshes. opts: { ok = "text", fail = "text", glyph = "", refresh = function }
 function M.act(args, opts)
 	opts = opts or {}
 	local argv = {}
@@ -312,7 +312,7 @@ function M.act(args, opts)
 	end
 	table.insert(argv, "--yes")
 	M.set("busy", table.concat(args, " "))
-	bxrig.run(argv, function(ok, msg)
+	bxos.run(argv, function(ok, msg)
 		M.set("busy", "")
 		if ok then
 			if opts.ok then
@@ -375,28 +375,28 @@ function M.tick(seconds)
 	-- the notification watcher keeps the log the Notifications panel lists; starting it again is a no-op while it runs
 	if now - (tonumber(noctalia.state.get("nw_at")) or 0) > 60000 then
 		noctalia.state.set("nw_at", now)
-		bxrig.run({ "notify", "watch", "--start" }, function() end, 30000)
+		bxos.run({ "notify", "watch", "--start" }, function() end, 30000)
 	end
 	-- the see-through bar's icon legibility follows the wallpaper and the theme: re-check once a minute (a no-op when nothing changed)
 	if now - (tonumber(noctalia.state.get("leg_at")) or 0) > 60000 then
 		noctalia.state.set("leg_at", now)
-		bxrig.run({ "appearance", "bar", "legibility", "refresh" }, function() end, 30000)
+		bxos.run({ "appearance", "bar", "legibility", "refresh" }, function() end, 30000)
 	end
 end
 
--- The recent notifications from `bxrig notify list --json`: { total, groups = { { app, count, items = { { id, summary, body, urgency, time } } } } }.
+-- The recent notifications from `bxos notify list --json`: { total, groups = { { app, count, items = { { id, summary, body, urgency, time } } } } }.
 function M.notifyList()
 	return M.data("d_nlist", { total = 0, groups = {}, pinned = {}, muted = {} })
 end
 
--- The last `bxrig notify settings --json` data and the Do Not Disturb state ("on" or "off").
+-- The last `bxos notify settings --json` data and the Do Not Disturb state ("on" or "off").
 function M.notifications()
 	return M.data("d_notify", { settings = {} }), M.str(M.get("notify_dnd"), "off")
 end
 
 -- Reads the notification settings and the Do Not Disturb state.
 function M.refreshNotifications(done)
-	bxrig.json({ "notify", "dnd", "status", "--json" }, function(d)
+	bxos.json({ "notify", "dnd", "status", "--json" }, function(d)
 		if d ~= nil then
 			M.quiet("notify_dnd", M.str(d.output, "off"))
 		end

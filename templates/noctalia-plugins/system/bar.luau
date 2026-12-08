@@ -1,15 +1,15 @@
 --!nonstrict
--- BxRig System bar widget: a bare Tabler glyph (the same color as every bar icon; tertiary only while a restart is needed, no plate) with the number of waiting updates beside it.
+-- BxOS System bar widget: a bare Tabler glyph (the same color as every bar icon; tertiary only while a restart is needed, no plate) with the number of waiting updates beside it.
 -- The number is hidden when there are none, or when the count is not known yet or could not be read.
 --
--- Data: `bxrig system updates --json` (data.total, data.needs_reboot), read at load and every 10 minutes in the background. The panel
+-- Data: `bxos system updates --json` (data.total, data.needs_reboot), read at load and every 10 minutes in the background. The panel
 -- refreshes the same data every 60 s while it is open and publishes it with noctalia.state, which this widget watches, so the badge
 -- follows the panel without a second command.
--- A red dot follows the glyph while a scheduled task is failing (`bxrig scheduler --json`, data.failing, read with the updates; the
+-- A red dot follows the glyph while a scheduled task is failing (`bxos scheduler --json`, data.failing, read with the updates; the
 -- panel's Tasks tab publishes taskFailures with noctalia.state too).
 -- Click opens the panel, right click checks again now.
 
-local bxrig = require("./bxrig.luau")
+local bxos = require("./bxos.luau")
 
 local REFRESH_MS = 600000
 
@@ -51,7 +51,7 @@ local function fetch()
 		return
 	end
 	loading = true
-	bxrig.json({ "system", "updates", "--json" }, function(data, err)
+	bxos.json({ "system", "updates", "--json" }, function(data, err)
 		loading = false
 		if err ~= nil then
 			failure = err
@@ -65,7 +65,7 @@ local function fetch()
 		end
 		draw()
 	end, 240000)
-	bxrig.json({ "scheduler", "--json" }, function(data, err)
+	bxos.json({ "scheduler", "--json" }, function(data, err)
 		if err == nil then
 			taskFailures = tonumber(data.failing) or 0
 			noctalia.state.set("taskFailures", taskFailures)
@@ -98,7 +98,7 @@ function update()
 end
 
 function onClick()
-	noctalia.togglePanel("bxrig/system:panel")
+	noctalia.togglePanel("bxos/system:panel")
 end
 
 function onRightClick()

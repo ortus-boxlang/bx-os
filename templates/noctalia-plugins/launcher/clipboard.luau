@@ -1,12 +1,12 @@
 --!nonstrict
--- BxRig Launcher, clipboard history: the panel `clipboard` of bxrig/launcher. A search box, the history on the left (newest first, text and
+-- BxOS Launcher, clipboard history: the panel `clipboard` of bxos/launcher. A search box, the history on the left (newest first, text and
 -- images), the full text of the highlighted entry on the right, "Copy ↵" and "Clear history" in the footer.
 --
 -- Keys: type to filter, Up/Down/PageUp/PageDown move, Enter copies the entry back to the clipboard and closes, Esc closes.
 -- Mouse: click an entry to highlight it, click it again to copy it.
--- Data: `bxrig clipboard list QUERY --limit=60 --json`; the detail pane runs `bxrig clipboard show ID --json` for the highlighted entry
--- (kept for the session). Copy: `bxrig clipboard copy ID`. Clear history asks twice: the first click arms the button.
--- Needs cliphist and wl-clipboard (`bxrig install cliphist wl-clipboard`); the Hyprland setup of BxRig fills the history at login.
+-- Data: `bxos clipboard list QUERY --limit=60 --json`; the detail pane runs `bxos clipboard show ID --json` for the highlighted entry
+-- (kept for the session). Copy: `bxos clipboard copy ID`. Clear history asks twice: the first click arms the button.
+-- Needs cliphist and wl-clipboard (`bxos install cliphist wl-clipboard`); the Hyprland setup of BxOS fills the history at login.
 -- Colors are palette roles only, so the panel follows the active theme.
 
 local framework = require("./framework.luau")
@@ -134,7 +134,7 @@ local function view(self)
 end
 
 P = framework.panel({
-	plugin = "bxrig/launcher",
+	plugin = "bxos/launcher",
 	id = "clipboard",
 	state = function()
 		return { entries = {}, selected = 1, query = "", inputKey = 1, detail = {}, armedClear = false }
@@ -195,7 +195,7 @@ function onSubmit()
 end
 
 function onBack()
-	noctalia.togglePanel("bxrig/launcher:panel")
+	noctalia.togglePanel("bxos/launcher:panel")
 end
 
 function onClear()

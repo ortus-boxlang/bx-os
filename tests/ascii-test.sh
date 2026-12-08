@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
-# `bxrig ascii`: text in large letters, fonts, colours and gradients, stdin, and the usage errors. Usage: ascii-test.sh BINARY
+# `bxos ascii`: text in large letters, fonts, colours and gradients, stdin, and the usage errors. Usage: ascii-test.sh BINARY
 . "$(dirname "$0")/lib/harness.sh"
 run() { env -u NO_COLOR HOME="$tmp" "$@"; }
 esc=$'\e'
 
-out="$(run "$binary" ascii BXRIG)" || fail 'ascii BXRIG'
+out="$(run "$binary" ascii BXOS)" || fail 'ascii BXOS'
 [[ "$(wc -l <<<"$out")" == 8 ]] || fail "DOS Rebel is 8 rows: $out"
 [[ "$out" != *"$esc"* ]] || fail 'no colour into a pipe without --color or --gradient'
-grep -q '███████████  █████ █████ █████   █████ █████ ░░█████████' <<<"$out" || fail 'the DOS Rebel BXRIG'
-[[ "$(run "$binary" ascii BXRIG --font=calvin-s | head -1)" == "╔╗ ═╗ ╦╦═╗╦╔═╗" ]] || fail 'Calvin S'
-[[ "$(run "$binary" ascii BXRIG --font=ansi-shadow | wc -l)" == 6 ]] || fail 'ANSI Shadow is 6 rows'
+grep -q '███████████  █████ █████ █████   █████ █████ ░░█████████' <<<"$out" || fail 'the DOS Rebel BXOS'
+[[ "$(run "$binary" ascii BXOS --font=calvin-s | head -1)" == "╔╗ ═╗ ╦╦═╗╦╔═╗" ]] || fail 'Calvin S'
+[[ "$(run "$binary" ascii BXOS --font=ansi-shadow | wc -l)" == 6 ]] || fail 'ANSI Shadow is 6 rows'
 [[ "$(run "$binary" ascii BX RIG --font=calvin-s)" == "$(run "$binary" ascii "BX RIG" --font=calvin-s)" ]] || fail 'several words are joined with a space'
 run "$binary" ascii OK --json | jq -e '.ok and .data.font == "dos-rebel" and .data.height == (.data.lines | length) and .data.width > 0' >/dev/null || fail '--json'
 [[ "$(echo deploy | run "$binary" ascii --font=calvin-s | wc -l)" == 3 ]] || fail 'the text from stdin'

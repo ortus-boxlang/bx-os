@@ -1,5 +1,5 @@
 --!nonstrict
--- BxRig recording result card: a compact top-right panel with the saved video path and file actions.
+-- BxOS recording result card: a compact top-right panel with the saved video path and file actions.
 
 local P
 

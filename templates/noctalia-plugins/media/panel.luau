@@ -1,6 +1,6 @@
 --!nonstrict
--- BxRig Media, the big player: large cover, title, seek, volume and the list of players. Opened from the mini player's expand button or with
---   noctalia msg panel-toggle bxrig/media:panel
+-- BxOS Media, the big player: large cover, title, seek, volume and the list of players. Opened from the mini player's expand button or with
+--   noctalia msg panel-toggle bxos/media:panel
 -- It closes on an outside click; the shrink button goes back to the mini player. See player.luau.
 
 local player = require("./player.luau")

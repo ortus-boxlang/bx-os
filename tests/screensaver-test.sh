@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# `bxrig screensaver`: the settings and their checks, Noctalia being told (a stub), start and stop on Hyprland (stubs for hyprctl and kitty),
+# `bxos screensaver`: the settings and their checks, Noctalia being told (a stub), start and stop on Hyprland (stubs for hyprctl and kitty),
 # and the screensaver itself in a pty closing on a key and on a mouse move. Usage: screensaver-test.sh BINARY
 . "$(dirname "$0")/lib/harness.sh"
 export LOG="$tmp/log"
-run() { env HOME="$tmp" BXRIG_SELF="$binary" PATH="$tmp/bin:/usr/bin:/bin" "$@"; }
+run() { env HOME="$tmp" BXOS_SELF="$binary" PATH="$tmp/bin:/usr/bin:/bin" "$@"; }
 mkdir -p "$tmp/bin"; : > "$LOG"
-cfg="$tmp/.config/bxrig/screensaver.json"
+cfg="$tmp/.config/bxos/screensaver.json"
 
 # defaults, the effects, and usage errors
-run "$binary" screensaver --json | jq -e '.ok and .data.enabled and .data.screensaver == 150 and .data.lock == 300 and (.data.effects | length == 6) and .data.logo.text == "BXRIG" and .data.running == 0' >/dev/null || fail 'defaults'
+run "$binary" screensaver --json | jq -e '.ok and .data.enabled and .data.screensaver == 150 and .data.lock == 300 and (.data.effects | length == 6) and .data.logo.text == "BXOS" and .data.running == 0' >/dev/null || fail 'defaults'
 run "$binary" screensaver effects --json | jq -e '[.data.effects[].name] == ["sweep","laptop","rain","clock","stars","logo"] and all(.data.effects[]; .on)' >/dev/null || fail 'effects'
 [[ "$(code "$binary" screensaver bogus)" == 2 ]] || fail 'unknown verb exits 2'
 [[ "$(code "$binary" screensaver set lock=30)" == 2 ]] || fail 'a lock before the screensaver exits 2'
@@ -29,17 +29,17 @@ grep -q 'Add --yes' <<<"$out" || fail "plan without --yes: $out"
 stub noctalia 'echo "noctalia $*" >> "$LOG"'
 run "$binary" screensaver set screensaver=300 lock=600 effects=clock,stars --yes --json | jq -e '.ok and .data.noctalia == "applied"' >/dev/null || fail 'set --yes'
 jq -e '.screensaver == 300 and .lock == 600 and .effects == ["clock","stars"]' "$cfg" >/dev/null || fail 'the settings file'
-grep -q "noctalia msg config-set idle.behavior.bxrig_screensaver.timeout 300" "$LOG" || fail 'Noctalia gets the screensaver timeout'
-grep -q "noctalia msg config-set idle.behavior.bxrig_lock.timeout 600" "$LOG" || fail 'Noctalia gets the lock timeout'
-grep -q "idle.behavior.bxrig_screensaver.resume_command \"'$binary' screensaver stop\"" "$LOG" || fail 'the resume command stops the screensaver'
+grep -q "noctalia msg config-set idle.behavior.bxos_screensaver.timeout 300" "$LOG" || fail 'Noctalia gets the screensaver timeout'
+grep -q "noctalia msg config-set idle.behavior.bxos_lock.timeout 600" "$LOG" || fail 'Noctalia gets the lock timeout'
+grep -q "idle.behavior.bxos_screensaver.resume_command \"'$binary' screensaver stop\"" "$LOG" || fail 'the resume command stops the screensaver'
 run "$binary" screensaver off --yes >/dev/null || fail 'off'
-grep -q "idle.behavior.bxrig_screensaver.enabled false" "$LOG" || fail 'off turns the behavior off'
-grep -q "idle.behavior.bxrig_lock.enabled true" "$LOG" || fail 'off keeps the lock'
+grep -q "idle.behavior.bxos_screensaver.enabled false" "$LOG" || fail 'off turns the behavior off'
+grep -q "idle.behavior.bxos_lock.enabled true" "$LOG" || fail 'off keeps the lock'
 run "$binary" screensaver on --yes >/dev/null && jq -e '.enabled' "$cfg" >/dev/null || fail 'on'
 echo x > "$tmp/logo.png"
 run "$binary" screensaver logo image "$tmp/logo.png" --yes >/dev/null && jq -e --arg p "$tmp/logo.png" '.logo.type == "image" and .logo.path == $p' "$cfg" >/dev/null || fail 'logo image'
 run "$binary" screensaver logo text ACME --yes >/dev/null && jq -e '.logo == {type:"text",text:"ACME",path:""}' "$cfg" >/dev/null || fail 'logo text'
-run "$binary" screensaver logo reset --yes >/dev/null && jq -e '.logo.text == "BXRIG"' "$cfg" >/dev/null || fail 'logo reset'
+run "$binary" screensaver logo reset --yes >/dev/null && jq -e '.logo.text == "BXOS"' "$cfg" >/dev/null || fail 'logo reset'
 stub noctalia 'exit 1'
 run "$binary" screensaver on --yes --json | jq -e '.data.noctalia == "not running"' >/dev/null || fail 'Noctalia not running is reported'
 
@@ -48,13 +48,13 @@ run "$binary" screensaver on --yes --json | jq -e '.data.noctalia == "not runnin
 stub hyprctl 'echo "hyprctl $*" >> "$LOG"
 case "$1" in
 	monitors) echo "[{\"name\":\"DP-1\"},{\"name\":\"eDP-1\"}]" ;;
-	clients) if [[ -f "$LOG.open" ]]; then echo "[{\"class\":\"bxrig-screensaver\",\"pid\":424242,\"address\":\"0x1\",\"monitor\":0},{\"class\":\"kitty\",\"pid\":1,\"address\":\"0x2\"}]"; else echo "[]"; fi ;;
+	clients) if [[ -f "$LOG.open" ]]; then echo "[{\"class\":\"bxos-screensaver\",\"pid\":424242,\"address\":\"0x1\",\"monitor\":0},{\"class\":\"kitty\",\"pid\":1,\"address\":\"0x2\"}]"; else echo "[]"; fi ;;
 	dispatch) echo ok ;;
 esac'
 [[ "$(code "$binary" screensaver start)" == 4 ]] || fail 'start without a terminal exits 4'
 stub kitty 'exit 0'
 run "$binary" screensaver start --effect=clock --json | jq -e '.ok and .data.started == 2 and .data.terminal == "kitty"' >/dev/null || fail 'start on two monitors'
-grep -q "hyprctl dispatch exec \[monitor DP-1\] 'kitty' '--class' 'bxrig-screensaver' '$binary' 'screensaver' 'run' '--effect=clock'" "$LOG" || fail 'the window command'
+grep -q "hyprctl dispatch exec \[monitor DP-1\] 'kitty' '--class' 'bxos-screensaver' '$binary' 'screensaver' 'run' '--effect=clock'" "$LOG" || fail 'the window command'
 grep -q "hyprctl dispatch exec \[monitor eDP-1\]" "$LOG" || fail 'a window on the second monitor'
 touch "$LOG.open"
 run "$binary" screensaver start --json | jq -e '.data.started == 0 and .data.running == 1' >/dev/null || fail 'start twice does not open more'
@@ -72,7 +72,7 @@ run "$binary" screensaver stop --json | jq -e '.data.closed == 0' >/dev/null || 
 for input in key move; do
 	python3 - "$binary" "$tmp" "$input" <<'PY' || fail "the screensaver closes on a $input"
 import os, pty, sys, time, fcntl, termios, struct
-sys.path.insert(0, os.environ["BXRIG_TEST_LIB"]); from pty_ready import ready
+sys.path.insert(0, os.environ["BXOS_TEST_LIB"]); from pty_ready import ready
 binary, home, kind = sys.argv[1:4]
 pid, fd = pty.fork()
 if pid == 0:

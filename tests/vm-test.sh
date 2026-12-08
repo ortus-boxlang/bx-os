@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# `bxrig vm ...` with a stateful fake podman and docker, and fake xdg-open and FreeRDP. Usage: vm-test.sh BINARY
+# `bxos vm ...` with a stateful fake podman and docker, and fake xdg-open and FreeRDP. Usage: vm-test.sh BINARY
 . "$(dirname "$0")/lib/harness.sh"
 mkdir -p "$tmp/bin" "$tmp/home" "$tmp/fake"; export LOG="$tmp/log"; : > "$LOG"
 cat > "$tmp/bin/podman" <<'FAKE'
@@ -22,7 +22,7 @@ cp "$tmp/bin/podman" "$tmp/bin/docker"
 for t in xdg-open sdl-freerdp3; do printf '#!/usr/bin/env bash\necho "%s $*" >> "$LOG"\n' "$t" > "$tmp/bin/$t"; done
 chmod +x "$tmp/bin"/*
 mkdir -p "$tmp/dri"; echo 'MemTotal:       16000000 kB' > "$tmp/meminfo"; : > "$tmp/kvm"
-run() { env HOME="$tmp/home" BXRIG_CONFIG_HOME="$tmp/cfg" BXRIG_DATA_HOME="$tmp/data" PATH="$tmp/bin:$PATH" LOG="$LOG" FAKE="$tmp/fake" BXRIG_VM_NO_WAIT=1 BXRIG_VM_SKIP_KVM_CHECK=1 BXRIG_MEMINFO_FILE="$tmp/meminfo" BXRIG_DRI_DIR="$tmp/dri" BXRIG_IPV6_DIR="$tmp/dri" BXRIG_KVM_DEVICE="$tmp/kvm" "$@"; }
+run() { env HOME="$tmp/home" BXOS_CONFIG_HOME="$tmp/cfg" BXOS_DATA_HOME="$tmp/data" PATH="$tmp/bin:$PATH" LOG="$LOG" FAKE="$tmp/fake" BXOS_VM_NO_WAIT=1 BXOS_VM_SKIP_KVM_CHECK=1 BXOS_MEMINFO_FILE="$tmp/meminfo" BXOS_DRI_DIR="$tmp/dri" BXOS_IPV6_DIR="$tmp/dri" BXOS_KVM_DEVICE="$tmp/kvm" "$@"; }
 args() { cat "$tmp/fake/containers/$1.args"; }
 
 # the tables
@@ -33,7 +33,7 @@ run "$binary" vm versions windows | grep -q 'UNOFFICIAL' || fail 'tiny11 is labe
 
 # doctor
 { run "$binary" vm doctor --json || true; } | jq -e '(.data.checks | map(select(.check | test("KVM")) | .ok) == [true]) and (.data.checks | length >= 7)' >/dev/null || fail 'doctor'
-{ run env BXRIG_KVM_DEVICE="$tmp/nokvm" "$binary" vm doctor --json || true; } | jq -e '(.data.checks | map(select(.check | test("KVM")) | .ok) == [false])' >/dev/null || fail 'doctor without kvm'
+{ run env BXOS_KVM_DEVICE="$tmp/nokvm" "$binary" vm doctor --json || true; } | jq -e '(.data.checks | map(select(.check | test("KVM")) | .ok) == [false])' >/dev/null || fail 'doctor without kvm'
 
 # usage and validation
 [[ "$(code "$binary" vm create linux)" == 2 ]] || fail 'a Linux desktop needs a name'
@@ -45,17 +45,17 @@ run "$binary" vm versions windows | grep -q 'UNOFFICIAL' || fail 'tiny11 is labe
 # Linux: plan, dry run, create
 [[ "$(code "$binary" vm create linux dev)" == 2 ]] || fail 'plan without --yes exits 2'
 run "$binary" vm create linux dev --dry-run --json | jq -e '.dry_run and .data.ports.web == 3001 and .data.tag == "ubuntu-xfce" and (.data.data | endswith("/vms/dev"))' >/dev/null || fail 'dry run plan'
-[[ ! -e "$tmp/fake/containers/bxrig-vm-dev.args" && ! -e "$tmp/cfg/bxrig/vms/dev.json" ]] || fail 'dry run created something'
-run "$binary" vm create linux dev --yes --json | jq -e '.ok and .data.container == "bxrig-vm-dev" and .data.password_key == "BXRIG_VM_DEV_PASSWORD"' >/dev/null || fail 'create linux'
-a="$(args bxrig-vm-dev)"
-for want in "-p 127.0.0.1:3001:3001" "lscr.io/linuxserver/webtop:ubuntu-xfce" "--shm-size 1gb" "PUID=0" "PGID=0" "--restart unless-stopped" "-v $tmp/data/vms/dev/config:/config" "-v $tmp/home/Shared:/config/Shared" "io.bxrig.vm.kind=linux"; do [[ "$a" == *"$want"* ]] || fail "linux run args miss '$want': $a"; done
+[[ ! -e "$tmp/fake/containers/bxos-vm-dev.args" && ! -e "$tmp/cfg/bxos/vms/dev.json" ]] || fail 'dry run created something'
+run "$binary" vm create linux dev --yes --json | jq -e '.ok and .data.container == "bxos-vm-dev" and .data.password_key == "BXOS_VM_DEV_PASSWORD"' >/dev/null || fail 'create linux'
+a="$(args bxos-vm-dev)"
+for want in "-p 127.0.0.1:3001:3001" "lscr.io/linuxserver/webtop:ubuntu-xfce" "--shm-size 1gb" "PUID=0" "PGID=0" "--restart unless-stopped" "-v $tmp/data/vms/dev/config:/config" "-v $tmp/home/Shared:/config/Shared" "io.bxos.vm.kind=linux"; do [[ "$a" == *"$want"* ]] || fail "linux run args miss '$want': $a"; done
 [[ "$a" != *"--device"* && "$a" != *"--gpus"* ]] || fail 'no GPU unless asked'
-grep -q '^CUSTOM_USER=bxrig$' "$tmp/fake/containers/bxrig-vm-dev.env" && grep -Eq '^PASSWORD=[0-9a-f]{32}$' "$tmp/fake/containers/bxrig-vm-dev.env" || fail "env file: $(cat "$tmp/fake/containers/bxrig-vm-dev.env")"
+grep -q '^CUSTOM_USER=bxos$' "$tmp/fake/containers/bxos-vm-dev.env" && grep -Eq '^PASSWORD=[0-9a-f]{32}$' "$tmp/fake/containers/bxos-vm-dev.env" || fail "env file: $(cat "$tmp/fake/containers/bxos-vm-dev.env")"
 [[ ! -e "$tmp/data/vms/dev/vm.env" ]] || fail 'the env file must not be left behind'
-[[ "$(stat -c %a "$tmp/cfg/bxrig/vms/dev.json")" == 600 && -d "$tmp/home/Shared" ]] || fail 'record mode and the shared folder'
-grep -q "^Exec=.*bxrig vm open dev'" "$tmp/home/.local/share/applications/bxrig-vm-dev.desktop" && grep -q '^Name=dev (Linux VM)' "$tmp/home/.local/share/applications/bxrig-vm-dev.desktop" || fail 'the app-menu launcher'
-pw="$(grep '^PASSWORD=' "$tmp/fake/containers/bxrig-vm-dev.env" | cut -d= -f2)"
-run "$binary" vm info dev --show-password --json | jq -e --arg pw "$pw" '.data.password == $pw and .data.user == "bxrig"' >/dev/null || fail 'the stored password is the one the container got'
+[[ "$(stat -c %a "$tmp/cfg/bxos/vms/dev.json")" == 600 && -d "$tmp/home/Shared" ]] || fail 'record mode and the shared folder'
+grep -q "^Exec=.*bxos vm open dev'" "$tmp/home/.local/share/applications/bxos-vm-dev.desktop" && grep -q '^Name=dev (Linux VM)' "$tmp/home/.local/share/applications/bxos-vm-dev.desktop" || fail 'the app-menu launcher'
+pw="$(grep '^PASSWORD=' "$tmp/fake/containers/bxos-vm-dev.env" | cut -d= -f2)"
+run "$binary" vm info dev --show-password --json | jq -e --arg pw "$pw" '.data.password == $pw and .data.user == "bxos"' >/dev/null || fail 'the stored password is the one the container got'
 info_text="$(run "$binary" vm info dev)"
 [[ "$info_text" == *"show-password"* && "$info_text" != *"$pw"* ]] || fail 'info hides the password'
 [[ "$(code "$binary" vm create linux dev --yes)" == 4 ]] || fail 'a second VM with the same name'
@@ -64,32 +64,32 @@ info_text="$(run "$binary" vm info dev)"
 [[ "$(code "$binary" vm create linux gpu1 --tag=alpine-xfce --gpu=nvidia --yes)" == 4 ]] || fail 'Alpine has no NVIDIA support'
 [[ "$(code "$binary" vm create linux gpu1 --tag=arch-kde --gpu=cuda --yes)" == 4 ]] || fail 'unknown gpu mode'
 run "$binary" vm create linux arch1 --tag=arch-kde --gpu=intel --cpus=2 --memory=4G --share=none --yes >/dev/null || fail 'create arch1'
-a="$(args bxrig-vm-arch1)"
+a="$(args bxos-vm-arch1)"
 [[ "$a" == *"-p 127.0.0.1:3002:3001"* && "$a" == *"webtop:arch-kde"* && "$a" == *"--device /dev/dri"* ]] || fail "arch1 args: $a"
 [[ "$a" == *"--cpus 2"* && "$a" == *"--memory 4G"* && "$a" != *"/config/Shared"* ]] || fail "arch1 resources and no share: $a"
 run "$binary" vm create linux nv --tag=debian-xfce --gpu=nvidia --yes >/dev/null || fail 'create nvidia on podman'
-a="$(args bxrig-vm-nv)"; [[ "$a" == *"--device nvidia.com/gpu=all"* && "$a" == *"--device /dev/nvidia-modeset"* && "$a" != *"--gpus"* ]] || fail "podman nvidia (CDI): $a"
-mkdir -p "$tmp/cfg/bxrig"; echo '{"engine":"docker"}' > "$tmp/cfg/bxrig/db.json"
+a="$(args bxos-vm-nv)"; [[ "$a" == *"--device nvidia.com/gpu=all"* && "$a" == *"--device /dev/nvidia-modeset"* && "$a" != *"--gpus"* ]] || fail "podman nvidia (CDI): $a"
+mkdir -p "$tmp/cfg/bxos"; echo '{"engine":"docker"}' > "$tmp/cfg/bxos/db.json"
 run "$binary" vm create linux nvd --tag=ubuntu-xfce --gpu=nvidia --yes >/dev/null || fail 'create nvidia on docker'
-a="$(args bxrig-vm-nvd)"; [[ "$a" == *"--runtime nvidia --gpus all --device /dev/nvidia-modeset"* && "$a" == *"PUID=$(id -u)"* && "$a" == *"PGID=$(id -g)"* ]] || fail "docker nvidia: $a"
+a="$(args bxos-vm-nvd)"; [[ "$a" == *"--runtime nvidia --gpus all --device /dev/nvidia-modeset"* && "$a" == *"PUID=$(id -u)"* && "$a" == *"PGID=$(id -g)"* ]] || fail "docker nvidia: $a"
 grep -q '^docker run' "$LOG" || fail 'docker was used when chosen'
-rm -f "$tmp/cfg/bxrig/db.json"
-[[ "$(code env BXRIG_DRI_DIR="$tmp/none" "$binary" vm create linux g2 --gpu=amd --yes)" == 4 ]] || fail 'intel and amd need /dev/dri'
+rm -f "$tmp/cfg/bxos/db.json"
+[[ "$(code env BXOS_DRI_DIR="$tmp/none" "$binary" vm create linux g2 --gpu=amd --yes)" == 4 ]] || fail 'intel and amd need /dev/dri'
 
 # Windows
-if command -v setsid >/dev/null; then [[ "$(set +e; setsid -w env HOME="$tmp/home" BXRIG_CONFIG_HOME="$tmp/cfg" BXRIG_DATA_HOME="$tmp/data" PATH="$tmp/bin:$PATH" LOG="$LOG" FAKE="$tmp/fake" "$binary" vm create windows --yes </dev/null >/dev/null 2>&1; echo $?)" == 4 ]] || fail 'no terminal and no --version exits 4'; fi
+if command -v setsid >/dev/null; then [[ "$(set +e; setsid -w env HOME="$tmp/home" BXOS_CONFIG_HOME="$tmp/cfg" BXOS_DATA_HOME="$tmp/data" PATH="$tmp/bin:$PATH" LOG="$LOG" FAKE="$tmp/fake" "$binary" vm create windows --yes </dev/null >/dev/null 2>&1; echo $?)" == 4 ]] || fail 'no terminal and no --version exits 4'; fi
 [[ "$(code "$binary" vm create windows w0 --version=beos --yes)" == 4 ]] || fail 'unknown windows version'
 [[ "$(code "$binary" vm create windows w0 --version=11 --ram=lots --yes)" == 4 ]] || fail 'bad ram'
 printf '6\n' > "$tmp/answer"
-run env BXRIG_TTY_IN="$tmp/answer" "$binary" vm create windows --dry-run --json | jq -e '.data.version == "tiny11" and .data.name == "windows" and .data.ram == "7G" and .data.disk == "64G"' >/dev/null || fail "the picker: answer 6 is tiny11, defaults from the machine"
-picker_text="$(run env BXRIG_TTY_IN="$tmp/answer" "$binary" vm create windows --dry-run)"
+run env BXOS_TTY_IN="$tmp/answer" "$binary" vm create windows --dry-run --json | jq -e '.data.version == "tiny11" and .data.name == "windows" and .data.ram == "7G" and .data.disk == "64G"' >/dev/null || fail "the picker: answer 6 is tiny11, defaults from the machine"
+picker_text="$(run env BXOS_TTY_IN="$tmp/answer" "$binary" vm create windows --dry-run)"
 [[ "$picker_text" == *"Which Windows"* && "$picker_text" == *"UNOFFICIAL"* ]] || fail 'the picker lists the choices'
-printf '2022\n' > "$tmp/answer"; run env BXRIG_TTY_IN="$tmp/answer" "$binary" vm create windows w2022 --dry-run --json | jq -e '.data.version == "2022"' >/dev/null || fail 'the picker takes a version value'
+printf '2022\n' > "$tmp/answer"; run env BXOS_TTY_IN="$tmp/answer" "$binary" vm create windows w2022 --dry-run --json | jq -e '.data.version == "2022"' >/dev/null || fail 'the picker takes a version value'
 run "$binary" vm create windows --version=11 --ram=6G --cpus=3 --disk=100G --yes --json | jq -e '.ok and .data.name == "windows" and .data.ports.web == 8006 and .data.ports.rdp == 3389' >/dev/null || fail 'create windows'
-a="$(args bxrig-vm-windows)"
+a="$(args bxos-vm-windows)"
 for want in "--device /dev/kvm" "--device /dev/net/tun" "--cap-add NET_ADMIN" "--stop-timeout 120" "-p 127.0.0.1:8006:8006" "-p 127.0.0.1:3389:3389/tcp" "-p 127.0.0.1:3389:3389/udp" "-v $tmp/data/vms/windows/storage:/storage" "-v $tmp/home/Windows:/shared" "VERSION=11" "RAM_SIZE=6G" "CPU_CORES=3" "DISK_SIZE=100G" "dockurr/windows"; do [[ "$a" == *"$want"* ]] || fail "windows run args miss '$want': $a"; done
-grep -q '^USERNAME=bxrig$' "$tmp/fake/containers/bxrig-vm-windows.env" && grep -Eq '^PASSWORD=[0-9a-f]{32}$' "$tmp/fake/containers/bxrig-vm-windows.env" || fail 'windows env file'
-run "$binary" vm create windows w3 --version=10l --share=none --yes >/dev/null; a="$(args bxrig-vm-w3)"
+grep -q '^USERNAME=bxos$' "$tmp/fake/containers/bxos-vm-windows.env" && grep -Eq '^PASSWORD=[0-9a-f]{32}$' "$tmp/fake/containers/bxos-vm-windows.env" || fail 'windows env file'
+run "$binary" vm create windows w3 --version=10l --share=none --yes >/dev/null; a="$(args bxos-vm-w3)"
 [[ "$a" == *"-p 127.0.0.1:8007:8006"* && "$a" == *"-p 127.0.0.1:3390:3389/tcp"* && "$a" == *"VERSION=10l"* && "$a" != *":/shared"* ]] || fail "a second Windows gets its own ports: $a"
 
 # list, status, size
@@ -110,7 +110,7 @@ logs_text="$(run "$binary" vm logs dev)"; [[ "$logs_text" == *"log line"* ]] || 
 : > "$LOG"; run "$binary" vm open windows >/dev/null; sleep 0.5
 grep -q 'sdl-freerdp3 /args-from:file:' "$LOG" || fail "open windows: $(cat "$LOG")"
 f="$tmp/data/vms/windows/rdp.args"
-[[ -f "$f" && "$(stat -c %a "$f")" == 600 ]] && grep -q '^/v:127.0.0.1:3389$' "$f" && grep -q '^/u:bxrig$' "$f" && grep -q '^/p:[0-9a-f]\{32\}$' "$f" && grep -q '^/dynamic-resolution$' "$f" && grep -q '^+clipboard$' "$f" || fail 'the FreeRDP argument file'
+[[ -f "$f" && "$(stat -c %a "$f")" == 600 ]] && grep -q '^/v:127.0.0.1:3389$' "$f" && grep -q '^/u:bxos$' "$f" && grep -q '^/p:[0-9a-f]\{32\}$' "$f" && grep -q '^/dynamic-resolution$' "$f" && grep -q '^+clipboard$' "$f" || fail 'the FreeRDP argument file'
 ! grep -q 'sdl-freerdp3 .*/p:' "$LOG" || fail 'the password must not be on the command line'
 run "$binary" vm stop windows >/dev/null; : > "$LOG"; run "$binary" vm open windows >/dev/null; sleep 0.3; run "$binary" vm status windows --json | jq -e '.data.state == "running"' >/dev/null || fail 'open starts a stopped VM'
 mv "$tmp/bin/sdl-freerdp3" "$tmp/frdp"; [[ "$(code "$binary" vm open windows)" == 4 ]] || fail 'no FreeRDP client exits 4'; mv "$tmp/frdp" "$tmp/bin/sdl-freerdp3"
@@ -119,19 +119,19 @@ mv "$tmp/bin/sdl-freerdp3" "$tmp/frdp"; [[ "$(code "$binary" vm open windows)" =
 [[ "$(code "$binary" vm remove dev)" == 2 ]] || fail 'remove plan exits 2'
 run "$binary" vm remove dev --dry-run --json | jq -e '.dry_run and .data.deletes_data' >/dev/null || fail 'remove dry run'
 [[ -d "$tmp/data/vms/dev" ]] || fail 'dry run deleted data'
-run "$binary" vm remove arch1 --keep-data --yes >/dev/null; [[ -d "$tmp/data/vms/arch1" && -f "$tmp/cfg/bxrig/vms/arch1.json" && ! -e "$tmp/fake/containers/bxrig-vm-arch1.state" ]] || fail '--keep-data keeps data and record, removes the container'
-run "$binary" vm remove dev --yes >/dev/null; [[ ! -e "$tmp/data/vms/dev" && ! -e "$tmp/cfg/bxrig/vms/dev.json" && ! -e "$tmp/fake/containers/bxrig-vm-dev.state" ]] || fail 'remove deletes the container, data and record'
-[[ ! -e "$tmp/data/secrets/BXRIG_VM_DEV_PASSWORD" ]] || fail 'the stored password is dropped'
-[[ ! -e "$tmp/home/.local/share/applications/bxrig-vm-dev.desktop" ]] || fail 'the launcher is removed with the VM'
+run "$binary" vm remove arch1 --keep-data --yes >/dev/null; [[ -d "$tmp/data/vms/arch1" && -f "$tmp/cfg/bxos/vms/arch1.json" && ! -e "$tmp/fake/containers/bxos-vm-arch1.state" ]] || fail '--keep-data keeps data and record, removes the container'
+run "$binary" vm remove dev --yes >/dev/null; [[ ! -e "$tmp/data/vms/dev" && ! -e "$tmp/cfg/bxos/vms/dev.json" && ! -e "$tmp/fake/containers/bxos-vm-dev.state" ]] || fail 'remove deletes the container, data and record'
+[[ ! -e "$tmp/data/secrets/BXOS_VM_DEV_PASSWORD" ]] || fail 'the stored password is dropped'
+[[ ! -e "$tmp/home/.local/share/applications/bxos-vm-dev.desktop" ]] || fail 'the launcher is removed with the VM'
 [[ -d "$tmp/home/Shared" ]] || fail 'the shared folder is never deleted'
 
 # a host without IPv6: the webtop's nginx needs DISABLE_IPV6 (found by running the real image in a sandbox without IPv6)
-[[ "$(args bxrig-vm-nvd)" != *DISABLE_IPV6* ]] || fail 'DISABLE_IPV6 only when the host has no IPv6'
-run env BXRIG_IPV6_DIR="$tmp/none" "$binary" vm create linux v6 --yes >/dev/null; [[ "$(args bxrig-vm-v6)" == *"-e DISABLE_IPV6=true"* ]] || fail 'DISABLE_IPV6=true without host IPv6'
-{ run env BXRIG_IPV6_DIR="$tmp/none" "$binary" vm doctor --json || true; } | jq -e '.data.checks | map(select(.check == "IPv6") | .ok) == [false]' >/dev/null || fail 'doctor notes missing IPv6'
+[[ "$(args bxos-vm-nvd)" != *DISABLE_IPV6* ]] || fail 'DISABLE_IPV6 only when the host has no IPv6'
+run env BXOS_IPV6_DIR="$tmp/none" "$binary" vm create linux v6 --yes >/dev/null; [[ "$(args bxos-vm-v6)" == *"-e DISABLE_IPV6=true"* ]] || fail 'DISABLE_IPV6=true without host IPv6'
+{ run env BXOS_IPV6_DIR="$tmp/none" "$binary" vm doctor --json || true; } | jq -e '.data.checks | map(select(.check == "IPv6") | .ok) == [false]' >/dev/null || fail 'doctor notes missing IPv6'
 run "$binary" vm remove v6 --yes >/dev/null
 
 # no engine: an empty PATH, so a real podman or docker on the machine (GitHub runners have /usr/bin/podman) can never be reached
 mkdir -p "$tmp/nobin"
-[[ "$(set +e; env -i HOME="$tmp/home" BXRIG_DISTRO=arch BXRIG_CONFIG_HOME="$tmp/cfg2" BXRIG_DATA_HOME="$tmp/data2" PATH="$tmp/nobin" BXRIG_VM_SKIP_KVM_CHECK=1 BXRIG_DRI_DIR="$tmp/dri" "$binary" vm create linux x1 --yes >/dev/null 2>&1; echo $?)" == 4 ]] || fail 'no container engine exits 4'
+[[ "$(set +e; env -i HOME="$tmp/home" BXOS_DISTRO=arch BXOS_CONFIG_HOME="$tmp/cfg2" BXOS_DATA_HOME="$tmp/data2" PATH="$tmp/nobin" BXOS_VM_SKIP_KVM_CHECK=1 BXOS_DRI_DIR="$tmp/dri" "$binary" vm create linux x1 --yes >/dev/null 2>&1; echo $?)" == 4 ]] || fail 'no container engine exits 4'
 echo "vm-test: ok"

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# `bxrig cast list|present|play|stop|receive` with fake avahi-browse, catt, atvremote, gnome-network-displays and a fake BxRig for `airplay`.
+# `bxos cast list|present|play|stop|receive` with fake avahi-browse, catt, atvremote, gnome-network-displays and a fake BxOS for `airplay`.
 # Usage: cast-test.sh BINARY
 . "$(dirname "$0")/lib/harness.sh"
 mkdir -p "$tmp/bin" "$tmp/home"; export LOG="$tmp/log"; : > "$LOG"
@@ -19,7 +19,7 @@ stub atvremote 'echo "atvremote $*" >> "$LOG"'
 stub gnome-network-displays 'echo "gnd $*" >> "$LOG"'
 cat > "$tmp/self" <<'FAKE'
 #!/usr/bin/env bash
-echo "bxrig $*" >> "$LOG"
+echo "bxos $*" >> "$LOG"
 case "$1 $2" in
 	"airplay status") printf '{"command":"airplay","data":{"active":%s},"ok":true,"exit":0,"schema":1}\n' "$(cat "$AIRPLAY" 2>/dev/null || echo false)" ;;
 	"airplay on") echo true > "$AIRPLAY"; echo '{"ok":true}' ;;
@@ -27,7 +27,7 @@ case "$1 $2" in
 esac
 FAKE
 chmod +x "$tmp/self"
-run() { env TMP_PICK="${TMP_PICK:-}" HOME="$tmp/home" BXRIG_CONFIG_HOME="$tmp/cfg" BXRIG_SELF="$tmp/self" PATH="$tmp/bin:$PATH" LOG="$LOG" GC="$tmp/gc.txt" AP="$tmp/ap.txt" AIRPLAY="$tmp/airplay" "$@"; }
+run() { env TMP_PICK="${TMP_PICK:-}" HOME="$tmp/home" BXOS_CONFIG_HOME="$tmp/cfg" BXOS_SELF="$tmp/self" PATH="$tmp/bin:$PATH" LOG="$LOG" GC="$tmp/gc.txt" AP="$tmp/ap.txt" AIRPLAY="$tmp/airplay" "$@"; }
 J() { run "$binary" "$@" --json; }
 
 # list: names from the TXT friendly name or the escaped service name, IPv4 only, one per name
@@ -36,7 +36,7 @@ J cast list | jq -e '(.data.devices[0] | .kind == "chromecast" and .model == "Ch
 J cast list | jq -e '.data.receive.airplay == "off" and .data.receive.googlecast == "not available" and .data.tools.present.tool == "gnome-network-displays" and .data.tools.chromecast.installed == true' >/dev/null || fail 'receive state and tools'
 run "$binary" cast | grep -q 'Living room TV' || fail 'the text list shows the TVs'
 # without avahi-browse nothing is found, and it says why
-env HOME="$tmp/home" BXRIG_SELF="$tmp/self" PATH="$tmp/nobin:/usr/bin:/bin" "$binary" cast list | grep -q 'avahi-browse is not installed' || fail 'no avahi says so'
+env HOME="$tmp/home" BXOS_SELF="$tmp/self" PATH="$tmp/nobin:/usr/bin:/bin" "$binary" cast list | grep -q 'avahi-browse is not installed' || fail 'no avahi says so'
 
 # present opens GNOME Network Displays
 : > "$LOG"; J cast present | jq -e '.ok == true' >/dev/null || fail 'present'
@@ -62,8 +62,8 @@ stub zenity 'echo "$TMP_PICK"'
 : > "$LOG"; TMP_PICK="$tmp/talk.mp4" J cast play --to=Kitchen | jq -e '.ok == true' >/dev/null && grep -qxF "catt -d Kitchen cast $tmp/talk.mp4" "$LOG" || fail "play with no file asks with the chooser: $(cat "$LOG")"
 : > "$LOG"; TMP_PICK="" J cast play --to=Kitchen | jq -e '.data.played == false' >/dev/null && ! grep -q '^catt' "$LOG" || fail 'a cancelled chooser plays nothing'
 
-# receive: AirPlay through bxrig airplay
-J cast receive on | jq -e '.data.airplay == "on"' >/dev/null && grep -q '^bxrig airplay on' "$LOG" || fail 'receive on'
+# receive: AirPlay through bxos airplay
+J cast receive on | jq -e '.data.airplay == "on"' >/dev/null && grep -q '^bxos airplay on' "$LOG" || fail 'receive on'
 J cast list | jq -e '.data.receive.airplay == "on"' >/dev/null || fail 'list shows AirPlay on'
 J cast receive off | jq -e '.data.airplay == "off"' >/dev/null || fail 'receive off'
 [[ "$(code "$binary" cast receive maybe)" == 2 && "$(code "$binary" cast frobnicate)" == 2 ]] || fail 'bad usage is exit 2'

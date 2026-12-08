@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# `bxrig weather ...`, `bxrig time in PLACE`, world clock places, `time zone PLACE`, with a fake curl (place search, forecast, ipwho.is), timedatectl and sudo.
+# `bxos weather ...`, `bxos time in PLACE`, world clock places, `time zone PLACE`, with a fake curl (place search, forecast, ipwho.is), timedatectl and sudo.
 # Usage: weather-test.sh BINARY
 . "$(dirname "$0")/lib/harness.sh"
 mkdir -p "$tmp/bin" "$tmp/home" "$tmp/fake"; export LOG="$tmp/log"; : > "$LOG"
@@ -39,7 +39,7 @@ printf '#!/usr/bin/env bash\necho "systemctl $*" >> "$LOG"\n[[ "$1" == is-active
 stub_sudo_log
 stub_id
 chmod +x "$tmp/bin"/*
-run() { env HOME="$tmp/home" USER=dev FAKE="$tmp/fake" BXRIG_CONFIG_HOME="$tmp/cfg" BXRIG_CACHE_HOME="$tmp/cache" BXRIG_STATE_HOME="$tmp/state" LANG="${LANG_UNDER_TEST:-es_MX.UTF-8}" PATH="$tmp/bin:$PATH" OFFLINE="${OFFLINE:-}" "$@"; }
+run() { env HOME="$tmp/home" USER=dev FAKE="$tmp/fake" BXOS_CONFIG_HOME="$tmp/cfg" BXOS_CACHE_HOME="$tmp/cache" BXOS_STATE_HOME="$tmp/state" LANG="${LANG_UNDER_TEST:-es_MX.UTF-8}" PATH="$tmp/bin:$PATH" OFFLINE="${OFFLINE:-}" "$@"; }
 has() { grep -qF -- "$1" "$LOG"; }
 forecasts() { grep -c '/v1/forecast' "$LOG" || true; }
 
@@ -56,14 +56,14 @@ run "$binary" weather Sydney --json | jq -e '(.data.others | length) == 2 and .d
 
 # ---- your place and units ----
 [[ "$(code "$binary" weather place Madrid)" == 2 ]] || fail 'setting your place without --yes is a plan'
-run "$binary" weather place Madrid --yes >/dev/null; jq -e '.place.name == "Madrid" and .place.timezone == "Europe/Madrid"' "$tmp/cfg/bxrig/weather.json" >/dev/null || fail 'the place is saved'
+run "$binary" weather place Madrid --yes >/dev/null; jq -e '.place.name == "Madrid" and .place.timezone == "Europe/Madrid"' "$tmp/cfg/bxos/weather.json" >/dev/null || fail 'the place is saved'
 run "$binary" weather --json | jq -e '.data.place.name == "Madrid"' >/dev/null || fail 'no words means your place'
 # ---- no network: the last reading of your place, marked (a typed place needs the search, so it needs the network) ----
 for f in "$tmp"/cache/weather/*.json; do jq '.fetched = 0' "$f" > "$f.t" && mv "$f.t" "$f"; done
 OFFLINE=1 run "$binary" weather --json | jq -e '.data.stale == true and .data.weather.temp == 6' >/dev/null || fail 'offline shows the last reading of your place as stale'
 [[ "$(OFFLINE=1 code "$binary" weather Ciudad de Mexico)" == 4 || "$(OFFLINE=1 code "$binary" weather Ciudad de Mexico)" == 6 ]] || fail 'offline a typed place cannot be found'
 : > "$LOG"; [[ "$(code "$binary" weather place auto)" == 2 ]] && ! has 'ipwho.is' || fail 'auto without --yes asks nothing of the network'
-run "$binary" weather place auto --yes >/dev/null; has 'ipwho.is' && jq -e '.place.country_code == "ES"' "$tmp/cfg/bxrig/weather.json" >/dev/null || fail 'auto guesses the place from the IP address, only with --yes'
+run "$binary" weather place auto --yes >/dev/null; has 'ipwho.is' && jq -e '.place.country_code == "ES"' "$tmp/cfg/bxos/weather.json" >/dev/null || fail 'auto guesses the place from the IP address, only with --yes'
 run "$binary" weather units f --yes >/dev/null; run "$binary" weather --json | jq -e '.data.weather.unit == "F"' >/dev/null || fail 'units f'
 [[ "$(code "$binary" weather units kelvin --yes)" == 2 ]] || fail 'bad units exit 2'
 
@@ -72,17 +72,17 @@ run "$binary" time in Sydney --json | jq -e '.data.place.timezone == "Australia/
 [[ "$(code "$binary" time in)" == 2 ]] || fail 'time in without a place exits 2'
 
 # ---- no worldclock.json yet: the weather uses the same default zones as time world ----
-rm -f "$tmp/cfg/bxrig/worldclock.json"
+rm -f "$tmp/cfg/bxos/worldclock.json"
 run "$binary" weather world --json | jq -e '(.data.zones | length) == 4' >/dev/null || fail 'weather world falls back to the default world clock zones'
 
 # ---- the world clock by place ----
 run "$binary" time world add Ciudad de Mexico --yes >/dev/null
-jq -e '(.zones | index("America/Mexico_City")) != null and .places["America/Mexico_City"].name == "Ciudad de México"' "$tmp/cfg/bxrig/worldclock.json" >/dev/null || fail 'a place added to the world clock is saved with its zone and coordinates'
+jq -e '(.zones | index("America/Mexico_City")) != null and .places["America/Mexico_City"].name == "Ciudad de México"' "$tmp/cfg/bxos/worldclock.json" >/dev/null || fail 'a place added to the world clock is saved with its zone and coordinates'
 run "$binary" time world --json | jq -e '[.data.zones[] | select(.tz == "America/Mexico_City")][0].label == "Ciudad de México"' >/dev/null || fail 'the world clock shows the place name in your language'
 run "$binary" weather world --json | jq -e '([.data.zones[] | select(.tz == "America/Mexico_City")][0].weather.temp != null) and .data.here.place.name != null' >/dev/null || fail 'weather world: your place and every zone'
-run "$binary" time world remove Ciudad de Mexico --yes >/dev/null; ! jq -e '.zones | index("America/Mexico_City")' "$tmp/cfg/bxrig/worldclock.json" >/dev/null || fail 'remove by place name'
+run "$binary" time world remove Ciudad de Mexico --yes >/dev/null; ! jq -e '.zones | index("America/Mexico_City")' "$tmp/cfg/bxos/worldclock.json" >/dev/null || fail 'remove by place name'
 [[ "$(code "$binary" time world add Atlantis --yes)" == 4 ]] || fail 'an unknown place exits 4'
-run "$binary" time world add Europe/Madrid --yes >/dev/null; jq -e '.zones | index("Europe/Madrid")' "$tmp/cfg/bxrig/worldclock.json" >/dev/null || fail 'a plain zone still works'
+run "$binary" time world add Europe/Madrid --yes >/dev/null; jq -e '.zones | index("Europe/Madrid")' "$tmp/cfg/bxos/worldclock.json" >/dev/null || fail 'a plain zone still works'
 
 # ---- this computer's zone by place ----
 [[ "$(code "$binary" time zone Madrid)" == 2 ]] || fail 'time zone by place is a plan without --yes'
@@ -93,7 +93,7 @@ run "$binary" time near @-33.9,151.2 --json | jq -e '.data.zone == "Australia/Sy
 [[ "$(code "$binary" time near 40)" == 2 && "$(code "$binary" time near x,y)" == 2 ]] || fail 'time near needs two numbers'
 
 # ---- the bar clock has no weather setting (weather stays in the cities and Dense's Noctalia widget) ----
-run "$binary" appearance bar layout standard >/dev/null; grep -q '^\[plugin_settings."bxrig/clock"\]' "$tmp/cfg/noctalia/config.toml" || fail 'the Clock plugin settings were not rendered'
+run "$binary" appearance bar layout standard >/dev/null; grep -q '^\[plugin_settings."bxos/clock"\]' "$tmp/cfg/noctalia/config.toml" || fail 'the Clock plugin settings were not rendered'
 ! grep -q '^weather = ' "$tmp/cfg/noctalia/config.toml" || fail 'the Clock plugin has no weather-in-bar setting'
 
 # ---- saved places, wind and pressure units ----
@@ -101,7 +101,7 @@ run "$binary" weather place list --json | jq -e '.data.saved == []' >/dev/null |
 [[ "$(code "$binary" weather place add Sydney)" == 2 ]] || fail 'add without --yes is a plan'
 run "$binary" weather place add Sydney --yes >/dev/null; run "$binary" weather place add Sydney --yes >/dev/null; run "$binary" weather place add Madrid --yes >/dev/null
 run "$binary" weather place list --json | jq -e '(.data.saved | length) == 2 and .data.saved[0].country_code == "AU"' >/dev/null || fail 'two places saved, a duplicate is not added twice'
-jq -e '.place.name == "Madrid" and (.saved | length) == 2' "$tmp/cfg/bxrig/weather.json" >/dev/null || fail 'saving a place keeps your current place'
+jq -e '.place.name == "Madrid" and (.saved | length) == 2' "$tmp/cfg/bxos/weather.json" >/dev/null || fail 'saving a place keeps your current place'
 run "$binary" weather place use sydney --yes --json | jq -e '.data.place.country_code == "AU"' >/dev/null || fail 'use sets the current place by part of its name'
 run "$binary" weather place use 2 --yes --json | jq -e '.data.place.name == "Madrid"' >/dev/null || fail 'use takes a number from the list'
 [[ "$(code "$binary" weather place use Atlantis --yes)" == 4 ]] || fail 'an unknown saved place exits 4'
@@ -111,5 +111,5 @@ run "$binary" weather --json | jq -e '.data.weather.wind_unit == "m/s" and .data
 run "$binary" weather units --json | jq -e '.data.wind == "ms" and .data.pressure == "inhg"' >/dev/null || fail 'units shows wind and pressure'
 [[ "$(code "$binary" weather units wind furlongs --yes)" == 2 ]] || fail 'a bad wind unit exits 2'
 run "$binary" weather units pressure mmhg --yes >/dev/null; run "$binary" weather --json | jq -e '.data.weather.pressure == 760' >/dev/null || fail 'mmHg'
-jq -e '.place.name == "Madrid" and (.saved | length) == 1' "$tmp/cfg/bxrig/weather.json" >/dev/null || fail 'changing units keeps the places'
+jq -e '.place.name == "Madrid" and (.saved | length) == 1' "$tmp/cfg/bxos/weather.json" >/dev/null || fail 'changing units keeps the places'
 echo "weather-test ok"

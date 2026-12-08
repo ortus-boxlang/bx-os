@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Writes src/bxrig/util/Version.bx (a generated class) from the version in box.json: the one source of the version string.
-#   gen-version.sh           rewrite src/bxrig/util/Version.bx
+# Writes src/bxos/util/Version.bx (a generated class) from the version in box.json: the one source of the version string.
+#   gen-version.sh           rewrite src/bxos/util/Version.bx
 #   gen-version.sh --check   fail if the generated class is out of date (CI)
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
-out="$root/src/bxrig/util/Version.bx"
+out="$root/src/bxos/util/Version.bx"
 version="$(sed -n 's/^[[:space:]]*"version":[[:space:]]*"\([^"]*\)".*/\1/p' "$root/box.json" | head -1)"
 [[ -n "$version" ]] || { echo "no version in box.json" >&2; exit 1; }
 {

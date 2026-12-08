@@ -10,7 +10,7 @@ from PySide6.QtQuick import QQuickView
 import configparser
 import shutil,tempfile
 src = sys.argv[1]; theme = tempfile.mkdtemp(); shutil.copytree(src, theme, dirs_exist_ok=True)
-for f in os.listdir("/home/user/BxRig/assets/login"): shutil.copy("/home/user/BxRig/assets/login/"+f, theme)
+for f in os.listdir("/home/user/BxOS/assets/login"): shutil.copy("/home/user/BxOS/assets/login/"+f, theme)
 out = sys.argv[2]; conf = dict(a.split("=",1) for a in sys.argv[3:] if "=" in a)
 actions = [a for a in sys.argv[3:] if "=" not in a]
 app = QGuiApplication([])
@@ -60,7 +60,7 @@ class Kb2(QObject):
 	currentLayout = Property(int, lambda s: 0, constant=True)
 view = QQuickView(); view.setResizeMode(QQuickView.SizeRootObjectToView); view.resize(1280, 800)
 ctx = view.rootContext()
-cfg=Cfg(); sd=Sddm(); ss=Sessions([["BxRig"],["Hyprland"],["GNOME"]],["name"]); us=Users([["Luis","/nonexistent.png"]],["name","icon"]); k=Kb2()
+cfg=Cfg(); sd=Sddm(); ss=Sessions([["BxOS"],["Hyprland"],["GNOME"]],["name"]); us=Users([["Luis","/nonexistent.png"]],["name","icon"]); k=Kb2()
 keep=[cfg,sd,ss,us,k]
 ctx.setContextProperty("config",cfg); ctx.setContextProperty("sddm",sd); ctx.setContextProperty("sessionModel",ss); ctx.setContextProperty("userModel",us); ctx.setContextProperty("keyboard",k)
 print("ctx", ctx.contextProperty("userModel"), ctx.contextProperty("keyboard"), ctx.contextProperty("sessionModel"))

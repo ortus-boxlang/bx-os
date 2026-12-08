@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# `bxrig dictation`, `quicklook` and `dolphin doctor` with fake tools. Usage: extras-test.sh BINARY
+# `bxos dictation`, `quicklook` and `dolphin doctor` with fake tools. Usage: extras-test.sh BINARY
 . "$(dirname "$0")/lib/harness.sh"
 mkdir -p "$tmp/bin" "$tmp/home" "$tmp/xdg/menus"
 printf '#!/usr/bin/env bash\nprintf "kio-extras\\nkdegraphics-thumbnailers\\nkimageformats\\nffmpegthumbs\\npolkit-kde-agent\\n"\n' > "$tmp/bin/pacman"
 printf '#!/usr/bin/env bash\necho "xdg-mime $*" >> "$LOG"\ncase "$1" in query) echo "io.github.lgse.Strata.desktop" ;; esac\n' > "$tmp/bin/xdg-mime"
 printf '#!/usr/bin/env bash\necho "superwhisper" >> "$LOG"\n' > "$tmp/bin/superwhisper"
 chmod +x "$tmp/bin"/*; export LOG="$tmp/log"; : > "$LOG"
-run() { env HOME="$tmp/home" BXRIG_CONFIG_HOME="$tmp/cfg" XDG_CONFIG_DIRS="$tmp/xdg" PATH="$tmp/bin:$PATH" LOG="$LOG" "$@"; }
+run() { env HOME="$tmp/home" BXOS_CONFIG_HOME="$tmp/cfg" XDG_CONFIG_DIRS="$tmp/xdg" PATH="$tmp/bin:$PATH" LOG="$LOG" "$@"; }
 
 # dictation: the engines, their shortcuts, status
 run "$binary" dictation key | grep -q 'Hold Right Alt' || fail 'superwhisper shortcut'

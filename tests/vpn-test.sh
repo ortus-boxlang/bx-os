@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# `bxrig vpn list|status|connect|disconnect|locations|set` with fake nordvpn, tailscale, mullvad and nmcli (no real VPN is touched).
+# `bxos vpn list|status|connect|disconnect|locations|set` with fake nordvpn, tailscale, mullvad and nmcli (no real VPN is touched).
 # Usage: vpn-test.sh BINARY
 . "$(dirname "$0")/lib/harness.sh"
 mkdir -p "$tmp/bin" "$tmp/home" "$tmp/state"; export LOG="$tmp/log" STATE="$tmp/state"; : > "$LOG"
@@ -24,12 +24,12 @@ elif [[ "$*" == *"connection up"* ]]; then touch "$STATE/nm"
 elif [[ "$*" == *"connection down"* ]]; then rm -f "$STATE/nm"; fi'
 # a PATH of the stubs and the basic tools only, so a VPN of the machine running the test is never found
 mkdir -p "$tmp/tools"; for t in bash sh env cat rm touch jq printf echo date id mkdir cp mv sleep dirname basename tr sed grep sort head tail wc uname readlink ln chmod stat; do p="$(command -v "$t" 2>/dev/null || true)"; [[ -x "$p" ]] && ln -sf "$p" "$tmp/tools/$t"; done
-run() { env HOME="$tmp/home" USER=ada BXRIG_CONFIG_HOME="$tmp/cfg" BXRIG_STATE_HOME="$tmp/state/bx" LOG="$LOG" STATE="$STATE" PATH="$tmp/bin:$tmp/tools" "$@"; }
+run() { env HOME="$tmp/home" USER=ada BXOS_CONFIG_HOME="$tmp/cfg" BXOS_STATE_HOME="$tmp/state/bx" LOG="$LOG" STATE="$STATE" PATH="$tmp/bin:$tmp/tools" "$@"; }
 has_log() { grep -qx "$1" "$LOG"; }
 
 # nothing is installed: list is empty (exit 0), the other verbs exit 4
 mkdir -p "$tmp/empty"; ln -sf "$(command -v sh)" "$tmp/empty/sh"; ln -sf "$(command -v jq)" "$tmp/empty/jq"
-erun() { env HOME="$tmp/home" BXRIG_CONFIG_HOME="$tmp/cfg" BXRIG_STATE_HOME="$tmp/state/bx" PATH="$tmp/empty" "$@"; }
+erun() { env HOME="$tmp/home" BXOS_CONFIG_HOME="$tmp/cfg" BXOS_STATE_HOME="$tmp/state/bx" PATH="$tmp/empty" "$@"; }
 erun "$binary" vpn list --json | jq -e '.ok == true and .data.providers == [] and (.data.install | length) >= 4' >/dev/null || fail 'an empty list when no VPN is installed'
 erun "$binary" vpn list | grep -q 'No VPN is installed' || fail 'the empty list says how to install one'
 for v in status 'connect tailscale' disconnect; do set +e; erun "$binary" vpn $v >/dev/null 2>&1; rc=$?; set -e; [[ "$rc" == 4 ]] || fail "vpn $v with nothing installed exits 4 (got $rc)"; done
@@ -62,16 +62,16 @@ run "$binary" vpn status --json | jq -e '.data.connected == ["nm:Home WireGuard"
 
 # allow several: saved through the config service, then nothing is disconnected
 [[ "$(code "$binary" vpn set allow_several=true)" == 2 ]] || fail 'set without --yes is a plan (exit 2)'
-[[ ! -e "$tmp/cfg/bxrig/vpn.json" ]] || fail 'the plan wrote the file'
+[[ ! -e "$tmp/cfg/bxos/vpn.json" ]] || fail 'the plan wrote the file'
 [[ "$(code "$binary" vpn set allow_several=maybe --yes)" == 2 ]] || fail 'a bad value exits 2'
 [[ "$(code "$binary" vpn set colour=red --yes)" == 2 ]] || fail 'an unknown key exits 2'
-run "$binary" vpn set allow_several=true --yes --dry-run >/dev/null; [[ ! -e "$tmp/cfg/bxrig/vpn.json" ]] || fail 'the dry run wrote the file'
+run "$binary" vpn set allow_several=true --yes --dry-run >/dev/null; [[ ! -e "$tmp/cfg/bxos/vpn.json" ]] || fail 'the dry run wrote the file'
 run "$binary" vpn set allow_several=true --yes --json | jq -e '.ok == true and .data.value == true' >/dev/null || fail 'set --yes'
-jq -e '.allow_several == true' "$tmp/cfg/bxrig/vpn.json" >/dev/null || fail 'the setting is in vpn.json'
+jq -e '.allow_several == true' "$tmp/cfg/bxos/vpn.json" >/dev/null || fail 'the setting is in vpn.json'
 : > "$LOG"; run "$binary" vpn connect tailscale >/dev/null 2>&1
 ! has_log 'nmcli connection down uuid u-2' || fail 'allow_several still disconnected the other VPN'
 run "$binary" vpn status --json | jq -e '(.data.connected | length) == 2 and .data.allow_several == true' >/dev/null || fail 'two connected with allow_several'
-run "$binary" vpn set allow_several=false --yes >/dev/null; jq -e '.allow_several == false' "$tmp/cfg/bxrig/vpn.json" >/dev/null || fail 'turned off again'
+run "$binary" vpn set allow_several=false --yes >/dev/null; jq -e '.allow_several == false' "$tmp/cfg/bxos/vpn.json" >/dev/null || fail 'turned off again'
 
 # disconnect: one, or all
 : > "$LOG"; run "$binary" vpn disconnect tailscale >/dev/null; has_log 'tailscale down' && ! has_log 'nmcli connection down uuid u-2' || fail "disconnect one: $(cat "$LOG")"
@@ -88,11 +88,11 @@ run "$binary" vpn locations "nm:Home WireGuard" --json | jq -e '.data.can_pick =
 [[ "$(code "$binary" vpn connect "nm:Home WireGuard" --location=x)" == 2 ]] || fail 'a profile has no place'
 
 # a provider of your own (data only)
-mkdir -p "$tmp/cfg/bxrig"; stub acmevpn 'echo "acmevpn $*" >> "$LOG"; if [[ "$1" == status ]]; then echo Disconnected; fi'
-printf '{"providers":[{"id":"acme","name":"Acme VPN","binary":"acmevpn","verified":"no","note":"mine","status":{"argv":["acmevpn","status"],"parser":"mullvad"},"connect":["acmevpn","up"],"disconnect":["acmevpn","down"]}]}\n' > "$tmp/cfg/bxrig/vpn-providers.json"
-run "$binary" vpn list --json | jq -e '.data.providers | map(.id) | index("acme") != null' >/dev/null || fail 'a provider from ~/.config/bxrig/vpn-providers.json is listed'
+mkdir -p "$tmp/cfg/bxos"; stub acmevpn 'echo "acmevpn $*" >> "$LOG"; if [[ "$1" == status ]]; then echo Disconnected; fi'
+printf '{"providers":[{"id":"acme","name":"Acme VPN","binary":"acmevpn","verified":"no","note":"mine","status":{"argv":["acmevpn","status"],"parser":"mullvad"},"connect":["acmevpn","up"],"disconnect":["acmevpn","down"]}]}\n' > "$tmp/cfg/bxos/vpn-providers.json"
+run "$binary" vpn list --json | jq -e '.data.providers | map(.id) | index("acme") != null' >/dev/null || fail 'a provider from ~/.config/bxos/vpn-providers.json is listed'
 : > "$LOG"; run "$binary" vpn connect acme >/dev/null; has_log 'acmevpn up' || fail 'the added provider connects'
-rm -f "$tmp/cfg/bxrig/vpn-providers.json"
+rm -f "$tmp/cfg/bxos/vpn-providers.json"
 
 # the old command keeps working
 stub sudo '[[ "$1" == --version ]] && { echo "Sudo version 1.9"; exit 0; }

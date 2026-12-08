@@ -1,7 +1,7 @@
-// BxRig: your dev rig, beautiful by default. Entry point class: `bxrig <command> ...`
+// BxOS: your dev rig, beautiful by default. Entry point class: `bxos <command> ...`
 // runs main( args ) (BoxLang class entry, MatchBox PR #152). Application.bx adds the lifecycle.
 /**
- * The command-line entry point: reads the arguments and routes `bxrig COMMAND ...` to the class that runs it.
+ * The command-line entry point: reads the arguments and routes `bxos COMMAND ...` to the class that runs it.
  */
 class {
 
@@ -16,34 +16,34 @@ class {
 		var args = CLIGetArgs();
 		var p = args.positionals;
 		var cmd = p.len() ? p[1] : "help";
-		var appVersion = new bxrig.util.Version().current();
+		var appVersion = new bxos.util.Version().current();
 		var asJson = structKeyExists( args.options, "json" );
-		var cli = new bxrig.util.Cli( appVersion );
-		var xit = new bxrig.util.Exit();
-		var catalog = new bxrig.Catalog();
-		var config = new bxrig.ConfigService();
+		var cli = new bxos.util.Cli( appVersion );
+		var xit = new bxos.util.Exit();
+		var catalog = new bxos.Catalog();
+		var config = new bxos.ConfigService();
 		// One flag check for every command, from the registry (docs/reference/cli.json): a flag the command does not list is a usage error and nothing runs.
 		// `secrets run` hands everything after its own flags to the program it starts, so it is not checked.
 		// (Only built when there are flags: the registry is parsed from JSON, and most runs have none.)
 		// `ai agents new` and `ai agents NAME VERB` hand their flags to bxAgents, so they are not checked either.
-		var agentsPass = cmd == "ai" && p.len() >= 3 && p[ 2 ] == "agents" && ( p[ 3 ] == "new" || !arrayFind( new bxrig.AiAgentHub( cli ).reserved(), p[ 3 ] ) );
-		// bxrig --version (-v) and bxrig [COMMAND] --help (-h) work everywhere, before anything looks at the other flags. The commands that hand their own
+		var agentsPass = cmd == "ai" && p.len() >= 3 && p[ 2 ] == "agents" && ( p[ 3 ] == "new" || !arrayFind( new bxos.AiAgentHub( cli ).reserved(), p[ 3 ] ) );
+		// bxos --version (-v) and bxos [COMMAND] --help (-h) work everywhere, before anything looks at the other flags. The commands that hand their own
 		// flags to another program (secrets run, ai agents NAME VERB, scheduler add ... --) keep them.
 		var passes = agentsPass || ( cmd == "secrets" && p.len() >= 2 && p[ 2 ] == "run" ) || ( cmd == "scheduler" && p.len() >= 2 && p[ 2 ] == "add" && arrayFind( rawArgs, "--" ) );
 		if ( !passes && !p.len() && ( structKeyExists( args.options, "version" ) || structKeyExists( args.options, "v" ) || structKeyExists( args.options, "V" ) ) ) {
 			if ( asJson ) println( cli.envelope( "version", 0, { version: appVersion } ) );
-			else println( "bxrig " & appVersion );
+			else println( "bxos " & appVersion );
 			CLIExit( xit.ok() );
 		}
 		if ( !passes && ( structKeyExists( args.options, "help" ) || structKeyExists( args.options, "h" ) ) ) {
-			CLIExit( new bxrig.Help( cli ).run( p, asJson ) );
+			CLIExit( new bxos.Help( cli ).run( p, asJson ) );
 		}
 		if ( !structIsEmpty( args.options ) && !agentsPass && !( cmd == "secrets" && p.len() >= 2 && p[ 2 ] == "run" ) && !( cmd == "scheduler" && p.len() >= 2 && p[ 2 ] == "add" && arrayFind( rawArgs, "--" ) ) ) {
-			var spec = new bxrig.CommandSpec();
+			var spec = new bxos.CommandSpec();
 			if ( spec.knows( cmd ) ) {
 				var badFlags = spec.unknownFlags( cmd, structKeyArray( args.options ) );
 				if ( badFlags.len() ) {
-					println( "Unknown option: --" & badFlags[ 1 ] & " (bxrig " & cmd & " does not take it)" );
+					println( "Unknown option: --" & badFlags[ 1 ] & " (bxos " & cmd & " does not take it)" );
 					println( spec.usage( cmd ) );
 					CLIExit( xit.usage() );
 				}
@@ -51,15 +51,15 @@ class {
 		}
 		var base = [ "localsend", "mpv", "pacseek" ];
 
-		// A config snapshot before the commands that change a lot (default on; `bxrig backup config auto off`). Quiet, never stops the command.
+		// A config snapshot before the commands that change a lot (default on; `bxos backup config auto off`). Quiet, never stops the command.
 		if ( structKeyExists( args.options, "yes" ) && !structKeyExists( args.options, "dry-run" ) && ( cmd == "refresh" || cmd == "reinstall" || cmd == "init" || ( ( cmd == "system" || cmd == "update" ) && p.len() >= 2 && ( p[ 2 ] == "update" || p[ 2 ] == "apply" ) ) ) ) {
-			new bxrig.BackupConfig( cli ).autoSnapshot( "before " & p.toList( " " ) );
+			new bxos.BackupConfig( cli ).autoSnapshot( "before " & p.toList( " " ) );
 		}
 
 		switch ( cmd ) {
 			case "ascii":
-				// Text in large letters, with colour. See bxrig.Ascii.
-				asc = new bxrig.Ascii( cli );
+				// Text in large letters, with colour. See bxos.Ascii.
+				asc = new bxos.Ascii( cli );
 				if ( p.len() == 2 && p[2] == "fonts" ) CLIExit( asc.fonts( asJson, CLIIsTerminal() ) );
 				if ( p.len() >= 2 && p[2] == "image" ) CLIExit( asc.image( p.len() >= 3 ? p[ 3 ] : "", { width: args.options.width ?: "", style: args.options.style ?: "", plain: structKeyExists( args.options, "plain" ) }, asJson, CLIIsTerminal() ) );
 				ascWords = [];
@@ -67,21 +67,21 @@ class {
 				CLIExit( asc.text( ascWords, { font: args.options.font ?: "", color: args.options.color ?: "", gradient: args.options.gradient ?: "", direction: args.options.direction ?: "", plain: structKeyExists( args.options, "plain" ) }, asJson, CLIIsTerminal() ) );
 				break;
 			case "banner":
-				// The BXRIG wordmark in the colours of the current theme. See bxrig.Banner.
-				CLIExit( new bxrig.Banner( cli ).show( asJson, CLIIsTerminal(), structKeyExists( args.options, "plain" ) ) );
+				// The BXOS wordmark in the colours of the current theme. See bxos.Banner.
+				CLIExit( new bxos.Banner( cli ).show( asJson, CLIIsTerminal(), structKeyExists( args.options, "plain" ) ) );
 				break;
 			case "version":
-				new bxrig.Brand().show( cli, appVersion, asJson, CLIIsTerminal() );
+				new bxos.Brand().show( cli, appVersion, asJson, CLIIsTerminal() );
 				break;
 			case "about":
-				// The BxRig logo beside this rig's hardware, dev stack and look (fastfetch). See bxrig.About.
-				CLIExit( new bxrig.About( cli, appVersion ).show( asJson, CLIIsTerminal(), structKeyExists( args.options, "plain" ), structKeyExists( args.options, "wait" ) ) );
+				// The BxOS logo beside this rig's hardware, dev stack and look (fastfetch). See bxos.About.
+				CLIExit( new bxos.About( cli, appVersion ).show( asJson, CLIIsTerminal(), structKeyExists( args.options, "plain" ), structKeyExists( args.options, "wait" ) ) );
 				break;
 			case "doctor":
 			case "prerequisites":
-				// One status line per tool, exit 4 when one is missing. See bxrig.Doctor and COMMAND-CONTRACT.md 13.73.
-				if ( p.len() == 1 ) CLIExit( new bxrig.Doctor( cli ).run( asJson, structKeyExists( args.options, "dev" ) ) );
-				println( new bxrig.CommandSpec().usage( cmd ) );
+				// One status line per tool, exit 4 when one is missing. See bxos.Doctor and COMMAND-CONTRACT.md 13.73.
+				if ( p.len() == 1 ) CLIExit( new bxos.Doctor( cli ).run( asJson, structKeyExists( args.options, "dev" ) ) );
+				println( new bxos.CommandSpec().usage( cmd ) );
 				CLIExit( xit.usage() );
 				break;
 			case "desktop-list":
@@ -90,10 +90,10 @@ class {
 			case "optional-list":
 			case "profile-list":
 				if ( p.len() != 1 ) {
-				println( "Usage: bxrig " & cmd & " [--json]" );
+				println( "Usage: bxos " & cmd & " [--json]" );
 				CLIExit( xit.usage() );
 			}
-				pk = new bxrig.Packages( cli, catalog.load() );
+				pk = new bxos.Packages( cli, catalog.load() );
 				CLIExit( cmd == "profile-list" ? pk.profiles( asJson ) : pk.listApps( cmd, asJson ) );
 				break;
 			case "apps-doctor":
@@ -106,7 +106,7 @@ class {
 			case "profile-plan":
 			case "profile-install-plan":
 				// Selection comes from the arguments and flags; the resolver decides, nothing is installed.
-				pk = new bxrig.Packages( cli, catalog.load() );
+				pk = new bxos.Packages( cli, catalog.load() );
 				planReq = pk.request( cmd, p, args.options );
 				if ( planReq.bad ) {
 				println( planReq.usage );
@@ -117,24 +117,24 @@ class {
 			case "package-status":
 			case "package-source":
 				if ( p.len() != 2 || !reFind( "^[a-z0-9][a-z0-9-]*$", p[2] ) ) {
-				println( "Usage: bxrig " & cmd & " ID" );
+				println( "Usage: bxos " & cmd & " ID" );
 				CLIExit( xit.usage() );
 			}
-				pk = new bxrig.Packages( cli, catalog.load() );
+				pk = new bxos.Packages( cli, catalog.load() );
 				CLIExit( cmd == "package-status" ? pk.status( p[2], asJson ) : pk.source( p[2], asJson ) );
 				break;
 			case "dev-plan":
 				println( "Java: jdk21-openjdk via pacman" );
 				println( "Maven: maven via pacman" );
 				println( "Gradle: gradle via pacman" );
-				println( "BVM: " & new bxrig.util.Urls().bvm() );
+				println( "BVM: " & new bxos.util.Urls().bvm() );
 				println( "MVM: https://raw.githubusercontent.com/ortus-boxlang/matchbox-quick-installer/main/install/install.sh" );
 				break;
 			case "install":
 			case "optional-install":
 			case "profile-install":
 				// Selection as for plan; the installer runs it. Without --yes the plan is printed and nothing changes.
-				pk = new bxrig.Packages( cli, catalog.load() );
+				pk = new bxos.Packages( cli, catalog.load() );
 				instReq = pk.request( cmd, p, args.options );
 				if ( instReq.bad ) {
 				println( instReq.usage );
@@ -143,17 +143,17 @@ class {
 				CLIExit( pk.install( cmd, instReq.req, asJson, structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ) ) );
 				break;
 			case "catalog":
-				CLIExit( new bxrig.CatalogCmd( cli, catalog ).run( p, args.options, asJson ) );
+				CLIExit( new bxos.CatalogCmd( cli, catalog ).run( p, args.options, asJson ) );
 				break;
 			case "config":
-				CLIExit( new bxrig.ConfigCmd( config ).run( p, args.options, asJson ) );
+				CLIExit( new bxos.ConfigCmd( config ).run( p, args.options, asJson ) );
 				break;
 			case "setup":
-				// Targets: hyprland (the BxRig shell), undo hyprland, status.
+				// Targets: hyprland (the BxOS shell), undo hyprland, status.
 				setupSub = p.len() >= 2 ? p[2] : "";
 				setupYes = structKeyExists( args.options, "yes" );
 				setupDry = structKeyExists( args.options, "dry-run" );
-				st = new bxrig.Setup( cli );
+				st = new bxos.Setup( cli );
 				if ( setupSub == "status" && p.len() == 2 ) {
 				CLIExit( st.status( asJson ) );
 			}
@@ -179,69 +179,69 @@ class {
 				CLIExit( st.undoXremap( setupYes, setupDry, asJson ) );
 			}
 				if ( setupSub == "boot" && p.len() <= 3 ) {
-				CLIExit( new bxrig.BootSplash( cli ).run( p.len() == 3 ? p[3] : "", setupYes, setupDry, asJson ) );
+				CLIExit( new bxos.BootSplash( cli ).run( p.len() == 3 ? p[3] : "", setupYes, setupDry, asJson ) );
 			}
 				if ( setupSub == "undo" && p.len() == 3 && p[3] == "boot" ) {
-				CLIExit( new bxrig.BootSplash( cli ).run( "undo", setupYes, setupDry, asJson ) );
+				CLIExit( new bxos.BootSplash( cli ).run( "undo", setupYes, setupDry, asJson ) );
 			}
-				println( new bxrig.CommandSpec().usage( "setup" ) );
+				println( new bxos.CommandSpec().usage( "setup" ) );
 				CLIExit( xit.usage() );
 				break;
 			case "cloud":
 				// Cloud storage as folders with rclone. See COMMAND-CONTRACT.md 13.21.
 				clSub = p.len() >= 2 ? p[2] : "";
-				cl = new bxrig.Cloud( cli );
+				cl = new bxos.Cloud( cli );
 				if ( clSub == "remotes" && p.len() == 2 ) CLIExit( cl.listRemotes( asJson ) );
 				if ( clSub == "configure" && p.len() == 2 ) CLIExit( cl.configure() );
 				if ( clSub == "mount" && p.len() == 3 ) CLIExit( cl.mount( p[3], args.options.path ?: "", structKeyExists( args.options, "yes" ), asJson ) );
 				if ( clSub == "unmount" && p.len() == 3 ) CLIExit( cl.unmount( p[3], structKeyExists( args.options, "yes" ), asJson ) );
 				if ( clSub == "status" && p.len() == 2 ) CLIExit( cl.status( asJson ) );
-				println( new bxrig.CommandSpec().usage( "cloud" ) );
+				println( new bxos.CommandSpec().usage( "cloud" ) );
 				CLIExit( xit.usage() );
 				break;
 			case "layout":
 				// Tiled or floating windows on the current workspace. See COMMAND-CONTRACT.md 13.21.
 				lyAct = p.len() >= 2 ? p[2] : "toggle";
-				ly = new bxrig.Layout( cli );
+				ly = new bxos.Layout( cli );
 				if ( lyAct == "status" && p.len() <= 2 ) CLIExit( ly.status( asJson ) );
 				if ( arrayFind( [ "toggle", "float", "tile" ], lyAct ) && p.len() <= 2 ) CLIExit( ly.apply( lyAct, structKeyExists( args.options, "dry-run" ), asJson ) );
-				println( new bxrig.CommandSpec().usage( "layout" ) );
+				println( new bxos.CommandSpec().usage( "layout" ) );
 				CLIExit( xit.usage() );
 				break;
 			case "web":
 				// Your own web apps with launcher entries. See COMMAND-CONTRACT.md 13.20.
 				wbSub = p.len() >= 2 ? p[2] : "";
-				wb = new bxrig.Web( cli );
+				wb = new bxos.Web( cli );
 				if ( wbSub == "add" && p.len() == 2 ) CLIExit( wb.addInteractive( asJson ) );
 				if ( wbSub == "add" && p.len() == 4 ) CLIExit( wb.add( p[3], p[4], args.options.browser ?: "", structKeyExists( args.options, "yes" ), asJson ) );
 				if ( wbSub == "install" && p.len() == 3 ) CLIExit( wb.installBundle( p[3], structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), asJson ) );
 				if ( wbSub == "list" && p.len() == 2 ) CLIExit( wb.list( asJson ) );
 				if ( wbSub == "rm" && p.len() == 3 ) CLIExit( wb.remove( p[3], structKeyExists( args.options, "yes" ), asJson ) );
-				println( new bxrig.CommandSpec().usage( "web" ) );
+				println( new bxos.CommandSpec().usage( "web" ) );
 				CLIExit( xit.usage() );
 				break;
 			case "cast":
 				// TVs: present the screen, play a file, receive AirPlay. See COMMAND-CONTRACT.md 13.74.
 				csWords = [];
 				for ( csi = 2; csi <= p.len(); csi++ ) csWords.append( p[ csi ] );
-				CLIExit( new bxrig.Cast( cli ).run( csWords, args.options, asJson ) );
+				CLIExit( new bxos.Cast( cli ).run( csWords, args.options, asJson ) );
 				break;
 			case "quick":
 				// The tiles of the Quick settings panel: list, toggle, choose, your own. See COMMAND-CONTRACT.md 13.73.
 				qkWords = [];
 				for ( qki = 2; qki <= p.len(); qki++ ) qkWords.append( p[ qki ] );
-				CLIExit( new bxrig.Quick( cli ).run( qkWords, args.options, asJson ) );
+				CLIExit( new bxos.Quick( cli ).run( qkWords, args.options, asJson ) );
 				break;
 			case "vpn":
 				// VPNs in one list (profiles and apps), and the NordVPN post-install steps. See COMMAND-CONTRACT.md 13.20 and 13.58.
 				vpWords = [];
 				for ( vpi = 2; vpi <= p.len(); vpi++ ) vpWords.append( p[ vpi ] );
-				CLIExit( new bxrig.Vpn( cli ).run( vpWords, args.options, asJson ) );
+				CLIExit( new bxos.Vpn( cli ).run( vpWords, args.options, asJson ) );
 				break;
 			case "clipboard":
 				// Clipboard history with cliphist. See COMMAND-CONTRACT.md 13.18.
 				cbSub = p.len() >= 2 ? p[2] : "";
-				cb = new bxrig.Clipboard( cli );
+				cb = new bxos.Clipboard( cli );
 				if ( cbSub == "pick" && p.len() == 2 ) CLIExit( cb.pick( asJson ) );
 				if ( cbSub == "list" ) CLIExit( cb.list( p.slice( 3 ).toList( " " ), isNumeric( args.options.limit ?: "" ) ? int( args.options.limit ) : 50, asJson ) );
 				if ( cbSub == "show" && p.len() == 3 ) CLIExit( cb.show( p[ 3 ], asJson ) );
@@ -251,13 +251,13 @@ class {
 				if ( cbSub == "save" && p.len() >= 3 && p.len() <= 4 ) CLIExit( cb.save( p[ 3 ], p.len() == 4 ? p[ 4 ] : "", asJson ) );
 				if ( cbSub == "clear" && p.len() == 2 ) CLIExit( cb.clear( structKeyExists( args.options, "yes" ), asJson ) );
 				if ( cbSub == "status" && p.len() == 2 ) CLIExit( cb.status( asJson ) );
-				println( new bxrig.CommandSpec().usage( "clipboard" ) );
+				println( new bxos.CommandSpec().usage( "clipboard" ) );
 				CLIExit( xit.usage() );
 				break;
 			case "record":
 				// Screen recording with wf-recorder. See COMMAND-CONTRACT.md 13.18.
 				rcSub = p.len() >= 2 ? p[2] : "toggle";
-				rc = new bxrig.Record( cli );
+				rc = new bxos.Record( cli );
 				rcRegion = structKeyExists( args.options, "region" );
 				rcAudio = args.options.audio ?: "";
 				// --webcam alone is the bottom-right corner
@@ -273,62 +273,62 @@ class {
 				if ( rcSub == "play" && p.len() == 3 ) CLIExit( rc.play( p[ 3 ], asJson ) );
 				if ( rcSub == "rename" && p.len() >= 4 ) CLIExit( rc.rename( p[ 3 ], p.slice( 4 ).toList( " " ), asJson ) );
 				if ( rcSub == "delete" && p.len() == 3 ) CLIExit( rc.delete( p[ 3 ], structKeyExists( args.options, "yes" ), asJson ) );
-				println( new bxrig.CommandSpec().usage( "record" ) );
+				println( new bxos.CommandSpec().usage( "record" ) );
 				CLIExit( xit.usage() );
 				break;
 			case "media":
 				// What is playing and its controls (playerctl). See Media.bx.
 				mdWords = p.len() >= 2 ? p.slice( 2 ) : [];
-				CLIExit( new bxrig.Media( cli ).run( mdWords, args.options.player ?: "", asJson ) );
+				CLIExit( new bxos.Media( cli ).run( mdWords, args.options.player ?: "", asJson ) );
 				break;
 			case "browser":
 				// The default browser in a private window. See COMMAND-CONTRACT.md 13.18.
-				if ( p.len() >= 2 && p[2] == "private" && p.len() <= 3 ) CLIExit( new bxrig.Programs( cli ).browserPrivate( p.len() == 3 ? p[3] : "", structKeyExists( args.options, "dry-run" ), asJson ) );
-				println( new bxrig.CommandSpec().usage( "browser" ) );
+				if ( p.len() >= 2 && p[2] == "private" && p.len() <= 3 ) CLIExit( new bxos.Programs( cli ).browserPrivate( p.len() == 3 ? p[3] : "", structKeyExists( args.options, "dry-run" ), asJson ) );
+				println( new bxos.CommandSpec().usage( "browser" ) );
 				CLIExit( xit.usage() );
 				break;
 			case "files":
 				// The default file manager in the folder of the focused window.
-				if ( p.len() >= 2 && p[2] == "here" && p.len() <= 3 ) CLIExit( new bxrig.Programs( cli ).filesHere( p.len() == 3 ? p[3] : "", structKeyExists( args.options, "dry-run" ), asJson ) );
-				println( new bxrig.CommandSpec().usage( "files" ) );
+				if ( p.len() >= 2 && p[2] == "here" && p.len() <= 3 ) CLIExit( new bxos.Programs( cli ).filesHere( p.len() == 3 ? p[3] : "", structKeyExists( args.options, "dry-run" ), asJson ) );
+				println( new bxos.CommandSpec().usage( "files" ) );
 				CLIExit( xit.usage() );
 				break;
 			case "webcam":
 				// A live webcam preview on one key.
 				wcSub = p.len() >= 2 ? p[2] : "";
-				if ( wcSub == "toggle" && p.len() == 2 ) CLIExit( new bxrig.Webcam( cli ).toggle( structKeyExists( args.options, "dry-run" ), asJson ) );
-				if ( wcSub == "status" && p.len() == 2 ) CLIExit( new bxrig.Webcam( cli ).status( asJson ) );
-				println( new bxrig.CommandSpec().usage( "webcam" ) );
+				if ( wcSub == "toggle" && p.len() == 2 ) CLIExit( new bxos.Webcam( cli ).toggle( structKeyExists( args.options, "dry-run" ), asJson ) );
+				if ( wcSub == "status" && p.len() == 2 ) CLIExit( new bxos.Webcam( cli ).status( asJson ) );
+				println( new bxos.CommandSpec().usage( "webcam" ) );
 				CLIExit( xit.usage() );
 				break;
 			case "containers":
 				// Podman helpers and docker compatibility. See COMMAND-CONTRACT.md 13.17.
 				ctSub = p.len() >= 2 ? p[2] : "";
-				ct = new bxrig.Containers( cli );
+				ct = new bxos.Containers( cli );
 				if ( ctSub == "doctor" && p.len() == 2 ) CLIExit( ct.doctor( asJson ) );
 				if ( ctSub == "socket" && p.len() == 3 && p[3] == "enable" ) CLIExit( ct.socketEnable( structKeyExists( args.options, "yes" ), asJson ) );
 				if ( ctSub == "docker-compat" && p.len() == 2 ) CLIExit( ct.dockerCompat( structKeyExists( args.options, "yes" ), asJson ) );
 				if ( ctSub == "list" && p.len() == 2 ) CLIExit( ct.list( asJson ) );
 				if ( arrayFind( [ "start", "stop", "restart" ], ctSub ) && p.len() == 3 ) CLIExit( ct.act( ctSub, p[3], asJson ) );
 				if ( ctSub == "logs" && p.len() == 3 ) CLIExit( ct.logs( p[3], args.options.lines ?: "", asJson ) );
-				println( new bxrig.CommandSpec().usage( "containers" ) );
+				println( new bxos.CommandSpec().usage( "containers" ) );
 				CLIExit( xit.usage() );
 				break;
 			case "editor":
-				// The LazyVim starter for Neovim, the BxRig layer and BoxLang. See COMMAND-CONTRACT.md 13.17 and 13.32.
+				// The LazyVim starter for Neovim, the BxOS layer and BoxLang. See COMMAND-CONTRACT.md 13.17 and 13.32.
 				edSub = p.len() == 2 ? p[2] : "";
-				ed = new bxrig.Editor( cli );
+				ed = new bxos.Editor( cli );
 				if ( edSub == "lazyvim" ) CLIExit( ed.lazyvim( structKeyExists( args.options, "yes" ), asJson ) );
 				if ( edSub == "boxlang" ) CLIExit( ed.boxlang( structKeyExists( args.options, "yes" ), asJson ) );
 				if ( edSub == "status" ) CLIExit( ed.status( asJson ) );
 				if ( edSub == "refresh" ) CLIExit( ed.refresh( structKeyExists( args.options, "force" ), structKeyExists( args.options, "yes" ), asJson ) );
-				println( new bxrig.CommandSpec().usage( "editor" ) );
+				println( new bxos.CommandSpec().usage( "editor" ) );
 				CLIExit( xit.usage() );
 				break;
 			case "skills":
-				// Agent skills: BxRig's own, BoxLang and MatchBox, and the skills.boxlang.io hub. See COMMAND-CONTRACT.md 13.31.
+				// Agent skills: BxOS's own, BoxLang and MatchBox, and the skills.boxlang.io hub. See COMMAND-CONTRACT.md 13.31.
 				skSub = p.len() >= 2 ? p[2] : "status";
-				sk = new bxrig.Skills( cli );
+				sk = new bxos.Skills( cli );
 				skYes = structKeyExists( args.options, "yes" );
 				if ( skSub == "list" && p.len() == 2 ) CLIExit( sk.search( "", args.options.tag ?: "", asJson ) );
 				if ( skSub == "search" && p.len() >= 3 ) CLIExit( sk.search( p.slice( 3 ).toList( " " ), args.options.tag ?: "", asJson ) );
@@ -339,107 +339,107 @@ class {
 				if ( skSub == "remove" && p.len() == 3 ) CLIExit( sk.remove( p[3], skYes, asJson ) );
 				if ( skSub == "status" && p.len() <= 2 ) CLIExit( sk.status( asJson ) );
 				if ( skSub == "link" && p.len() == 2 ) CLIExit( sk.link( asJson ) );
-				println( new bxrig.CommandSpec().usage( "skills" ) );
+				println( new bxos.CommandSpec().usage( "skills" ) );
 				CLIExit( xit.usage() );
 				break;
 			case "update":
-				// Updates for BxRig (channels stable and beta) and notifications. See COMMAND-CONTRACT.md 13.30.
+				// Updates for BxOS (channels stable and beta) and notifications. See COMMAND-CONTRACT.md 13.30.
 				upSub = p.len() >= 2 ? p[2] : "check";
-				up = new bxrig.Update( cli );
+				up = new bxos.Update( cli );
 				if ( upSub == "check" && p.len() <= 2 ) CLIExit( up.check( structKeyExists( args.options, "notify" ), asJson ) );
 				if ( upSub == "apply" && p.len() == 2 ) CLIExit( up.apply( structKeyExists( args.options, "yes" ), asJson ) );
 				if ( upSub == "channel" && p.len() <= 3 ) CLIExit( up.channel( p.len() == 3 ? p[3] : "", asJson ) );
 				if ( upSub == "notifications" && p.len() == 3 ) CLIExit( up.notifications( p[3], asJson ) );
-				println( new bxrig.CommandSpec().usage( "update" ) );
+				println( new bxos.CommandSpec().usage( "update" ) );
 				CLIExit( xit.usage() );
 				break;
 			case "system":
-				if ( p.len() == 2 && p[2] == "updates" ) CLIExit( new bxrig.SystemUpdates( cli ).run( asJson ) );
-				if ( p.len() == 2 && p[2] == "update" ) CLIExit( new bxrig.Update( cli ).systemUpdateCmd( args.options, asJson ) );
-				if ( p.len() == 2 && arrayFind( [ "lock", "suspend", "logout", "reboot", "shutdown" ], p[2] ) ) CLIExit( new bxrig.SystemActions( cli ).run( p[2], structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), asJson ) );
+				if ( p.len() == 2 && p[2] == "updates" ) CLIExit( new bxos.SystemUpdates( cli ).run( asJson ) );
+				if ( p.len() == 2 && p[2] == "update" ) CLIExit( new bxos.Update( cli ).systemUpdateCmd( args.options, asJson ) );
+				if ( p.len() == 2 && arrayFind( [ "lock", "suspend", "logout", "reboot", "shutdown" ], p[2] ) ) CLIExit( new bxos.SystemActions( cli ).run( p[2], structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), asJson ) );
 				// Fixes for a stuck desktop, the login password and firmware updates (SystemTools).
-				if ( p.len() == 3 && p[2] == "restart" ) CLIExit( new bxrig.SystemTools( cli ).restart( p[3], structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), asJson ) );
-				if ( p.len() == 2 && p[2] == "password" ) CLIExit( new bxrig.SystemTools( cli ).password( asJson ) );
-				if ( p.len() == 3 && p[2] == "speedtest" ) CLIExit( new bxrig.SystemTools( cli ).speedtest( p[3], asJson ) );
-				if ( p.len() >= 2 && p[2] == "firmware" && ( p.len() == 2 || p.len() == 3 && p[3] == "check" ) ) CLIExit( new bxrig.SystemTools( cli ).firmwareCheck( asJson ) );
-				if ( p.len() == 3 && p[2] == "firmware" && p[3] == "update" ) CLIExit( new bxrig.SystemTools( cli ).firmwareUpdate( structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), asJson ) );
-				println( new bxrig.CommandSpec().usage( "system" ) ); CLIExit( xit.usage() ); break;
+				if ( p.len() == 3 && p[2] == "restart" ) CLIExit( new bxos.SystemTools( cli ).restart( p[3], structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), asJson ) );
+				if ( p.len() == 2 && p[2] == "password" ) CLIExit( new bxos.SystemTools( cli ).password( asJson ) );
+				if ( p.len() == 3 && p[2] == "speedtest" ) CLIExit( new bxos.SystemTools( cli ).speedtest( p[3], asJson ) );
+				if ( p.len() >= 2 && p[2] == "firmware" && ( p.len() == 2 || p.len() == 3 && p[3] == "check" ) ) CLIExit( new bxos.SystemTools( cli ).firmwareCheck( asJson ) );
+				if ( p.len() == 3 && p[2] == "firmware" && p[3] == "update" ) CLIExit( new bxos.SystemTools( cli ).firmwareUpdate( structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), asJson ) );
+				println( new bxos.CommandSpec().usage( "system" ) ); CLIExit( xit.usage() ); break;
 			case "emoji":
 				// The panel data (list, recent, copy), or the rofimoji picker with no word. See Emoji.bx.
-				if ( p.len() == 1 ) CLIExit( new bxrig.MacExtras( cli ).emoji( asJson ) );
+				if ( p.len() == 1 ) CLIExit( new bxos.MacExtras( cli ).emoji( asJson ) );
 				emLimit = isNumeric( args.options.limit ?: "" ) ? int( args.options.limit ) : 200;
-				if ( p[2] == "list" ) CLIExit( new bxrig.Emoji( cli ).list( p.slice( 3 ).toList( " " ), args.options.category ?: "", emLimit, asJson ) );
-				if ( p[2] == "recent" && p.len() == 2 ) CLIExit( new bxrig.Emoji( cli ).recent( isNumeric( args.options.limit ?: "" ) ? emLimit : 30, asJson ) );
-				if ( p[2] == "copy" && p.len() == 3 ) CLIExit( new bxrig.Emoji( cli ).copy( p[ 3 ], asJson ) );
-				println( new bxrig.CommandSpec().usage( "emoji" ) ); CLIExit( xit.usage() ); break;
+				if ( p[2] == "list" ) CLIExit( new bxos.Emoji( cli ).list( p.slice( 3 ).toList( " " ), args.options.category ?: "", emLimit, asJson ) );
+				if ( p[2] == "recent" && p.len() == 2 ) CLIExit( new bxos.Emoji( cli ).recent( isNumeric( args.options.limit ?: "" ) ? emLimit : 30, asJson ) );
+				if ( p[2] == "copy" && p.len() == 3 ) CLIExit( new bxos.Emoji( cli ).copy( p[ 3 ], asJson ) );
+				println( new bxos.CommandSpec().usage( "emoji" ) ); CLIExit( xit.usage() ); break;
 			case "forcequit":
 				// The Force Quit window, the app list and the click to kill. See COMMAND-CONTRACT.md 13.76.
 				fqWords = [];
 				for ( fqi = 2; fqi <= p.len(); fqi++ ) fqWords.append( p[ fqi ] );
-				CLIExit( new bxrig.ForceQuit( cli ).run( fqWords, structKeyExists( args.options, "dry-run" ), structKeyExists( args.options, "yes" ), structKeyExists( args.options, "pick" ), asJson ) );
+				CLIExit( new bxos.ForceQuit( cli ).run( fqWords, structKeyExists( args.options, "dry-run" ), structKeyExists( args.options, "yes" ), structKeyExists( args.options, "pick" ), asJson ) );
 				break;
 			case "window":
-				if ( p.len() == 2 ) CLIExit( new bxrig.MacExtras( cli ).window( p[2], asJson ) );
-				if ( p.len() == 3 && p[2] == "restore" ) CLIExit( new bxrig.MacExtras( cli ).window( "restore:" & p[3], asJson ) );
-				if ( p.len() == 3 && p[2] == "quake" && p[3] == "send" ) CLIExit( new bxrig.MacExtras( cli ).window( "quake-send", asJson ) );
-				if ( p.len() == 3 && p[2] == "snap" && arrayFind( [ "left", "right", "top", "bottom" ], p[3] ) ) CLIExit( new bxrig.MacExtras( cli ).window( "snap-" & p[3], asJson ) );
-				println( new bxrig.CommandSpec().usage( "window" ) ); CLIExit( xit.usage() ); break;
-				case "overview": CLIExit( new bxrig.MacExtras( cli ).overview( p.len() == 2 && p[2] == "setup", asJson ) ); break;
+				if ( p.len() == 2 ) CLIExit( new bxos.MacExtras( cli ).window( p[2], asJson ) );
+				if ( p.len() == 3 && p[2] == "restore" ) CLIExit( new bxos.MacExtras( cli ).window( "restore:" & p[3], asJson ) );
+				if ( p.len() == 3 && p[2] == "quake" && p[3] == "send" ) CLIExit( new bxos.MacExtras( cli ).window( "quake-send", asJson ) );
+				if ( p.len() == 3 && p[2] == "snap" && arrayFind( [ "left", "right", "top", "bottom" ], p[3] ) ) CLIExit( new bxos.MacExtras( cli ).window( "snap-" & p[3], asJson ) );
+				println( new bxos.CommandSpec().usage( "window" ) ); CLIExit( xit.usage() ); break;
+				case "overview": CLIExit( new bxos.MacExtras( cli ).overview( p.len() == 2 && p[2] == "setup", asJson ) ); break;
 			case "nightshift":
-				if ( p.len() == 3 && arrayFind( [ "schedule", "temp" ], p[2] ) ) CLIExit( new bxrig.MacExtras( cli ).nightshiftSet( p[2], p[3], asJson ) );
-				if ( p.len() <= 2 && arrayFind( [ "on", "off", "toggle", "status" ], p.len() == 2 ? p[2] : "on" ) ) CLIExit( new bxrig.MacExtras( cli ).nightshift( p.len() == 2 ? p[2] : "on", args.options.location ?: "", asJson ) );
-				println( new bxrig.CommandSpec().usage( "nightshift" ) ); CLIExit( xit.usage() ); break;
+				if ( p.len() == 3 && arrayFind( [ "schedule", "temp" ], p[2] ) ) CLIExit( new bxos.MacExtras( cli ).nightshiftSet( p[2], p[3], asJson ) );
+				if ( p.len() <= 2 && arrayFind( [ "on", "off", "toggle", "status" ], p.len() == 2 ? p[2] : "on" ) ) CLIExit( new bxos.MacExtras( cli ).nightshift( p.len() == 2 ? p[2] : "on", args.options.location ?: "", asJson ) );
+				println( new bxos.CommandSpec().usage( "nightshift" ) ); CLIExit( xit.usage() ); break;
 			case "gpu":
-				if ( p.len() == 2 && p[2] == "doctor" ) CLIExit( new bxrig.MacExtras( cli ).gpu( asJson ) );
+				if ( p.len() == 2 && p[2] == "doctor" ) CLIExit( new bxos.MacExtras( cli ).gpu( asJson ) );
 				// The mode of a hybrid laptop (integrated plus dedicated GPU), through supergfxctl.
-				if ( p.len() == 2 && p[2] == "mode" || p.len() == 3 && p[2] == "mode" && p[3] == "status" ) CLIExit( new bxrig.GpuMode( "", cli ).status( asJson ) );
-				if ( p.len() == 3 && p[2] == "mode" ) CLIExit( new bxrig.GpuMode( "", cli ).set( p[3], structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), asJson ) );
-				println( new bxrig.CommandSpec().usage( "gpu" ) ); CLIExit( xit.usage() ); break;
+				if ( p.len() == 2 && p[2] == "mode" || p.len() == 3 && p[2] == "mode" && p[3] == "status" ) CLIExit( new bxos.GpuMode( "", cli ).status( asJson ) );
+				if ( p.len() == 3 && p[2] == "mode" ) CLIExit( new bxos.GpuMode( "", cli ).set( p[3], structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), asJson ) );
+				println( new bxos.CommandSpec().usage( "gpu" ) ); CLIExit( xit.usage() ); break;
 			case "input":
 				// Apple Magic and Logitech devices: status, offer, apple, logitech, undo, doctor, gestures. See COMMAND-CONTRACT.md 13.65.
 				inWords = [];
 				for ( ini = 2; ini <= p.len(); ini++ ) inWords.append( p[ ini ] );
-				CLIExit( new bxrig.Input( cli ).run( inWords, args.options, structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), asJson ) );
+				CLIExit( new bxos.Input( cli ).run( inWords, args.options, structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), asJson ) );
 				break;
 			case "airplay":
-				if ( p.len() == 2 ) CLIExit( new bxrig.MacExtras( cli ).airplay( p[2], asJson ) );
-				println( new bxrig.CommandSpec().usage( "airplay" ) ); CLIExit( xit.usage() ); break;
+				if ( p.len() == 2 ) CLIExit( new bxos.MacExtras( cli ).airplay( p[2], asJson ) );
+				println( new bxos.CommandSpec().usage( "airplay" ) ); CLIExit( xit.usage() ); break;
 			case "audio":
 			case "bluetooth":
 			case "wifi":
 				// Read-only status of the sound server, Bluetooth and Wi-Fi. See COMMAND-CONTRACT.md 13.55.
 				hwWords = [];
 				for ( hwi = 2; hwi <= p.len(); hwi++ ) hwWords.append( p[ hwi ] );
-				if ( p[ 1 ] == "wifi" && hwWords.len() == 1 && hwWords[ 1 ] == "qr" ) CLIExit( new bxrig.Wifi( cli ).run( hwWords, asJson, args.options.out ?: "" ) );
+				if ( p[ 1 ] == "wifi" && hwWords.len() == 1 && hwWords[ 1 ] == "qr" ) CLIExit( new bxos.Wifi( cli ).run( hwWords, asJson, args.options.out ?: "" ) );
 				// bluetooth also has `resume-fix [on|off|status]` (the hook that restarts the service after a wake-up)
-				if ( p[ 1 ] == "bluetooth" && hwWords.len() >= 1 && hwWords[ 1 ] == "resume-fix" ) CLIExit( new bxrig.Bluetooth( cli ).run( hwWords, asJson, structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ) ) );
+				if ( p[ 1 ] == "bluetooth" && hwWords.len() >= 1 && hwWords[ 1 ] == "resume-fix" ) CLIExit( new bxos.Bluetooth( cli ).run( hwWords, asJson, structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ) ) );
 				// bluetooth also lists devices and changes them (connect, disconnect, forget, pair, trust, rename, power, scan)
-				if ( p[ 1 ] == "bluetooth" && hwWords.len() >= 1 && hwWords[ 1 ] != "status" ) CLIExit( new bxrig.Bluetooth( cli ).run( hwWords, asJson, structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ) ) );
+				if ( p[ 1 ] == "bluetooth" && hwWords.len() >= 1 && hwWords[ 1 ] != "status" ) CLIExit( new bxos.Bluetooth( cli ).run( hwWords, asJson, structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ) ) );
 				// audio also mixes (devices, default, volume, mute, apps, app), equalizes (eq) and sets quality (advanced)
 				if ( p[ 1 ] == "audio" && hwWords.len() >= 1 && hwWords[ 1 ] != "status" ) {
-				audioCode = new bxrig.AudioMix( cli ).run( hwWords, structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), asJson );
-				if ( audioCode == -1 ) audioCode = new bxrig.AudioEq( cli ).run( hwWords, args.options, structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), asJson );
+				audioCode = new bxos.AudioMix( cli ).run( hwWords, structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), asJson );
+				if ( audioCode == -1 ) audioCode = new bxos.AudioEq( cli ).run( hwWords, args.options, structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), asJson );
 				if ( audioCode != -1 ) CLIExit( audioCode );
 			}
-				if ( hwWords.len() > 1 || ( hwWords.len() == 1 && hwWords[ 1 ] != "status" ) ) { println( new bxrig.CommandSpec().usage( p[ 1 ] ) ); CLIExit( xit.usage() ); }
-				if ( p[ 1 ] == "audio" ) CLIExit( new bxrig.Audio( cli ).run( hwWords, asJson ) );
-				if ( p[ 1 ] == "bluetooth" ) CLIExit( new bxrig.Bluetooth( cli ).run( hwWords, asJson ) );
-				CLIExit( new bxrig.Wifi( cli ).run( hwWords, asJson ) );
+				if ( hwWords.len() > 1 || ( hwWords.len() == 1 && hwWords[ 1 ] != "status" ) ) { println( new bxos.CommandSpec().usage( p[ 1 ] ) ); CLIExit( xit.usage() ); }
+				if ( p[ 1 ] == "audio" ) CLIExit( new bxos.Audio( cli ).run( hwWords, asJson ) );
+				if ( p[ 1 ] == "bluetooth" ) CLIExit( new bxos.Bluetooth( cli ).run( hwWords, asJson ) );
+				CLIExit( new bxos.Wifi( cli ).run( hwWords, asJson ) );
 				break;
 			case "settings":
-				if ( p.len() == 3 && p[2] == "export" ) CLIExit( new bxrig.Settings( cli ).exportFile( p[3], structKeyExists( args.options, "force" ), asJson ) );
-				if ( p.len() == 3 && p[2] == "import" ) CLIExit( new bxrig.Settings( cli ).importFile( p[3], structKeyExists( args.options, "yes" ), asJson ) );
-				println( new bxrig.CommandSpec().usage( "settings" ) ); CLIExit( xit.usage() ); break;
+				if ( p.len() == 3 && p[2] == "export" ) CLIExit( new bxos.Settings( cli ).exportFile( p[3], structKeyExists( args.options, "force" ), asJson ) );
+				if ( p.len() == 3 && p[2] == "import" ) CLIExit( new bxos.Settings( cli ).importFile( p[3], structKeyExists( args.options, "yes" ), asJson ) );
+				println( new bxos.CommandSpec().usage( "settings" ) ); CLIExit( xit.usage() ); break;
 			case "boxlang":
 				// The BoxLang developer ecosystem. See COMMAND-CONTRACT.md 13.28.
 				blSub = p.len() >= 2 ? p[2] : "status";
-				bl = new bxrig.Boxlang( cli );
+				bl = new bxos.Boxlang( cli );
 				if ( blSub == "status" && p.len() <= 2 ) CLIExit( bl.status( asJson ) );
 				if ( blSub == "use" && p.len() == 3 ) CLIExit( bl.use( "bvm", p[3], asJson ) );
 				if ( blSub == "matchbox" && p.len() == 4 && p[3] == "use" ) CLIExit( bl.use( "mvm", p[4], asJson ) );
 				if ( blSub == "matchbox" && p.len() >= 3 && arrayFind( [ "status", "log-level", "env" ], p[3] ) ) CLIExit( bl.matchbox( p[3], p.len() > 3 ? p.slice( 4 ) : [], structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), asJson ) );
 				if ( blSub == "modules" && p.len() >= 3 ) CLIExit( bl.modules( p[3], p.len() > 3 ? p.slice( 4 ) : [], asJson, structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ) ) );
-				if ( blSub == "servers" ) CLIExit( new bxrig.Servers( cli ).run( p.len() > 2 ? p.slice( 3 ) : [], args.options, asJson ) );
+				if ( blSub == "servers" ) CLIExit( new bxos.Servers( cli ).run( p.len() > 2 ? p.slice( 3 ) : [], args.options, asJson ) );
 				if ( blSub == "check" && p.len() == 2 ) CLIExit( bl.check( asJson ) );
 				if ( blSub == "update" && p.len() == 2 ) CLIExit( bl.update( structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), asJson ) );
 				if ( blSub == "home" && p.len() == 2 ) CLIExit( bl.showHome( structKeyExists( args.options, "open" ), asJson ) );
@@ -448,13 +448,13 @@ class {
 				if ( blSub == "vscode" && p.len() == 2 ) CLIExit( bl.vscode( asJson ) );
 				if ( blSub == "links" && p.len() == 2 ) CLIExit( bl.showLinks( asJson ) );
 				if ( blSub == "welcome" && p.len() == 2 ) CLIExit( bl.welcome( !structKeyExists( args.options, "no-open" ), asJson ) );
-				println( new bxrig.CommandSpec().usage( "boxlang" ) );
+				println( new bxos.CommandSpec().usage( "boxlang" ) );
 				CLIExit( xit.usage() );
 				break;
 			case "screenshot":
 				// Screenshots, OCR and QR codes. See COMMAND-CONTRACT.md 13.79.
 				ssMode = p.len() >= 2 ? p[2] : "menu";
-				ss = new bxrig.Screenshot( cli );
+				ss = new bxos.Screenshot( cli );
 				ssDry = structKeyExists( args.options, "dry-run" );
 				if ( p.len() <= 2 && arrayFind( [ "screen", "region", "window" ], ssMode ) ) CLIExit( ss.shot( ssMode, structKeyExists( args.options, "edit" ) && ss.onOff( args.options.edit ) == "on", ssDry, asJson ) );
 				if ( p.len() <= 2 && ssMode == "ocr" ) CLIExit( ss.ocr( ssDry, asJson ) );
@@ -462,24 +462,24 @@ class {
 				if ( p.len() <= 2 && ssMode == "color" ) CLIExit( ss.color( ssDry, asJson ) );
 				if ( p.len() <= 2 && ssMode == "menu" ) CLIExit( ss.menu( ssDry, asJson ) );
 				if ( p.len() <= 2 && ssMode == "settings" ) CLIExit( ss.settings( args.options, asJson ) );
-				println( new bxrig.CommandSpec().usage( "screenshot" ) );
+				println( new bxos.CommandSpec().usage( "screenshot" ) );
 				CLIExit( xit.usage() );
 				break;
 			case "share":
 				// Send files, a folder or the clipboard with LocalSend, or open it to receive. See Share.bx.
 				shWords = [];
 				for ( shi = 2; shi <= p.len(); shi++ ) shWords.append( p[ shi ] );
-				CLIExit( new bxrig.Share( cli ).run( shWords, args.options.to ?: "", structKeyExists( args.options, "dry-run" ), asJson ) );
+				CLIExit( new bxos.Share( cli ).run( shWords, args.options.to ?: "", structKeyExists( args.options, "dry-run" ), asJson ) );
 				break;
 			case "qr":
-				if ( p.len() == 2 ) CLIExit( new bxrig.Screenshot( cli ).qrMake( p[2], args.options.out ?: "", asJson ) );
-				println( new bxrig.CommandSpec().usage( "qr" ) );
+				if ( p.len() == 2 ) CLIExit( new bxos.Screenshot( cli ).qrMake( p[2], args.options.out ?: "", asJson ) );
+				println( new bxos.CommandSpec().usage( "qr" ) );
 				CLIExit( xit.usage() );
 				break;
 			case "pkg":
 				// Any package from the repos or the AUR: search, info, install, remove. See COMMAND-CONTRACT.md 13.34.
 				pkSub = p.len() >= 2 ? p[2] : "";
-				pkx = new bxrig.Pkg( cli );
+				pkx = new bxos.Pkg( cli );
 				pkYes = structKeyExists( args.options, "yes" );
 				pkDry = structKeyExists( args.options, "dry-run" );
 				pkNames = [];
@@ -489,7 +489,7 @@ class {
 				if ( pkSub == "installed" && p.len() == 2 ) CLIExit( pkx.installed( structKeyExists( args.options, "explicit" ), asJson ) );
 				if ( pkSub == "install" ) CLIExit( pkx.install( pkNames, structKeyExists( args.options, "aur" ), pkYes, pkDry, asJson ) );
 				if ( pkSub == "remove" ) CLIExit( pkx.remove( pkNames, pkYes, pkDry, asJson ) );
-				println( new bxrig.CommandSpec().usage( "pkg" ) );
+				println( new bxos.CommandSpec().usage( "pkg" ) );
 				CLIExit( xit.usage() );
 				break;
 			case "remove":
@@ -497,63 +497,63 @@ class {
 				rmIds = [];
 				for ( rmi = 2; rmi <= p.len(); rmi++ ) rmIds.append( p[ rmi ] );
 				// `remove launchers` takes the Control Center entries out of the application menu (the same as `launchers off`)
-				if ( rmIds.len() == 1 && rmIds[ 1 ] == "launchers" ) CLIExit( new bxrig.Launchers( cli ).off( structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), asJson ) );
-				CLIExit( new bxrig.Pkg( cli ).removeApps( rmIds, structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), asJson ) );
+				if ( rmIds.len() == 1 && rmIds[ 1 ] == "launchers" ) CLIExit( new bxos.Launchers( cli ).off( structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), asJson ) );
+				CLIExit( new bxos.Pkg( cli ).removeApps( rmIds, structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), asJson ) );
 				break;
 			case "appearance":
 				// The look of the shell and windows: bar, dock, windows, animations, layout, font, background. See COMMAND-CONTRACT.md 13.35.
 				apWords = [];
 				for ( api = 2; api <= p.len(); api++ ) apWords.append( p[ api ] );
-				CLIExit( new bxrig.Appearance( cli ).run( apWords, structKeyExists( args.options, "dry-run" ), structKeyExists( args.options, "yes" ), asJson ) );
+				CLIExit( new bxos.Appearance( cli ).run( apWords, structKeyExists( args.options, "dry-run" ), structKeyExists( args.options, "yes" ), asJson ) );
 				break;
 			case "display":
 				// Monitors: scale, rotation, position, mirror, laptop panel, brightness. See COMMAND-CONTRACT.md 13.36.
 				dpWords = [];
 				for ( dpi = 2; dpi <= p.len(); dpi++ ) dpWords.append( p[ dpi ] );
-				CLIExit( new bxrig.Display( cli ).run( dpWords, structKeyExists( args.options, "dry-run" ), structKeyExists( args.options, "yes" ), asJson ) );
+				CLIExit( new bxos.Display( cli ).run( dpWords, structKeyExists( args.options, "dry-run" ), structKeyExists( args.options, "yes" ), asJson ) );
 				break;
 			case "power":
 				// Laptop and power: profile, lid, setup, doctor. See COMMAND-CONTRACT.md 13.37.
 				pwWords = [];
 				for ( pwi = 2; pwi <= p.len(); pwi++ ) pwWords.append( p[ pwi ] );
-				CLIExit( new bxrig.Power( cli ).run( pwWords, structKeyExists( args.options, "dry-run" ), structKeyExists( args.options, "yes" ), asJson, structKeyExists( args.options, "force" ) ) );
+				CLIExit( new bxos.Power( cli ).run( pwWords, structKeyExists( args.options, "dry-run" ), structKeyExists( args.options, "yes" ), asJson, structKeyExists( args.options, "force" ) ) );
 				break;
 			case "time":
 				// The time zone: status, zone, sync, auto, ntp. See COMMAND-CONTRACT.md 13.38.
 				tmWords = [];
 				for ( tmi = 2; tmi <= p.len(); tmi++ ) tmWords.append( p[ tmi ] );
 				if ( structKeyExists( args.options, "list" ) ) tmWords.append( "--list" );
-				CLIExit( new bxrig.Time( cli ).run( tmWords, structKeyExists( args.options, "dry-run" ), structKeyExists( args.options, "yes" ), asJson ) );
+				CLIExit( new bxos.Time( cli ).run( tmWords, structKeyExists( args.options, "dry-run" ), structKeyExists( args.options, "yes" ), asJson ) );
 				break;
 			case "weather":
 				// Weather where you are or anywhere you name, typed in your language. See COMMAND-CONTRACT.md 13.75.
 				wxWords = [];
 				for ( wxi = 2; wxi <= p.len(); wxi++ ) wxWords.append( p[ wxi ] );
-				CLIExit( new bxrig.Weather( cli ).run( wxWords, structKeyExists( args.options, "dry-run" ), structKeyExists( args.options, "yes" ), asJson ) );
+				CLIExit( new bxos.Weather( cli ).run( wxWords, structKeyExists( args.options, "dry-run" ), structKeyExists( args.options, "yes" ), asJson ) );
 				break;
 			case "ports":
 				// What listens on which port, and stopping it. See COMMAND-CONTRACT.md 13.76.
 				ptWords = [];
 				for ( pti = 2; pti <= p.len(); pti++ ) ptWords.append( p[ pti ] );
-				CLIExit( new bxrig.Ports( cli ).run( ptWords, structKeyExists( args.options, "dry-run" ), structKeyExists( args.options, "yes" ), structKeyExists( args.options, "force" ), asJson ) );
+				CLIExit( new bxos.Ports( cli ).run( ptWords, structKeyExists( args.options, "dry-run" ), structKeyExists( args.options, "yes" ), structKeyExists( args.options, "force" ), asJson ) );
 				break;
 			case "hotcorners":
 				// Hot corners: an action per screen corner (Noctalia on Hyprland).
 				hcWords = [];
 				for ( hci = 2; hci <= p.len(); hci++ ) hcWords.append( p[ hci ] );
-				CLIExit( new bxrig.HotCorners( cli ).run( hcWords, structKeyExists( args.options, "dry-run" ), structKeyExists( args.options, "yes" ), asJson ) );
+				CLIExit( new bxos.HotCorners( cli ).run( hcWords, structKeyExists( args.options, "dry-run" ), structKeyExists( args.options, "yes" ), asJson ) );
 				break;
 			case "screensaver":
-				// The screensaver: terminal art on every monitor after a while idle, then the lock (Noctalia's idle behaviors). See bxrig.Screensaver.
+				// The screensaver: terminal art on every monitor after a while idle, then the lock (Noctalia's idle behaviors). See bxos.Screensaver.
 				ssWords = [];
 				for ( ssi = 2; ssi <= p.len(); ssi++ ) ssWords.append( p[ ssi ] );
-				CLIExit( new bxrig.Screensaver( cli ).run( ssWords, { effect: args.options.effect ?: "", idle: structKeyExists( args.options, "idle" ) }, structKeyExists( args.options, "dry-run" ), structKeyExists( args.options, "yes" ), asJson ) );
+				CLIExit( new bxos.Screensaver( cli ).run( ssWords, { effect: args.options.effect ?: "", idle: structKeyExists( args.options, "idle" ) }, structKeyExists( args.options, "dry-run" ), structKeyExists( args.options, "yes" ), asJson ) );
 				break;
 			case "accessibility":
 				// Zoom, reduce motion and the contrast themes. See COMMAND-CONTRACT.md (Accessibility).
 				axWords = [];
 				for ( axi = 2; axi <= p.len(); axi++ ) axWords.append( p[ axi ] );
-				CLIExit( new bxrig.Accessibility( cli ).run( axWords, structKeyExists( args.options, "dry-run" ), asJson ) );
+				CLIExit( new bxos.Accessibility( cli ).run( axWords, structKeyExists( args.options, "dry-run" ), asJson ) );
 				break;
 			case "toggle":
 			case "dns":
@@ -561,9 +561,9 @@ class {
 				// Small system switches: stay awake, DNS presets, kernels. See COMMAND-CONTRACT.md 13.39.
 				twWords = [];
 				for ( twi = 2; twi <= p.len(); twi++ ) twWords.append( p[ twi ] );
-				twx = new bxrig.Tweaks( cli );
+				twx = new bxos.Tweaks( cli );
 				if ( cmd == "toggle" ) CLIExit( twx.toggle( twWords, structKeyExists( args.options, "dry-run" ), asJson ) );
-				if ( cmd == "dns" && twWords.len() == 1 && twWords[ 1 ] == "bench" ) CLIExit( new bxrig.DnsBench( cli ).run( asJson ) );
+				if ( cmd == "dns" && twWords.len() == 1 && twWords[ 1 ] == "bench" ) CLIExit( new bxos.DnsBench( cli ).run( asJson ) );
 				if ( cmd == "dns" ) CLIExit( twx.dns( twWords, structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), asJson ) );
 				CLIExit( twx.kernel( twWords, structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), asJson ) );
 				break;
@@ -571,38 +571,38 @@ class {
 				// Fingerprint, security key, SSH server, passwordless sudo, with guards. See COMMAND-CONTRACT.md 13.39.
 				scWords = [];
 				for ( sci = 2; sci <= p.len(); sci++ ) scWords.append( p[ sci ] );
-				CLIExit( new bxrig.Security( cli ).run( scWords, structKeyExists( args.options, "dry-run" ), structKeyExists( args.options, "yes" ), asJson, args.options ) );
+				CLIExit( new bxos.Security( cli ).run( scWords, structKeyExists( args.options, "dry-run" ), structKeyExists( args.options, "yes" ), asJson, args.options ) );
 				break;
 			case "nas":
 				// Your NAS boxes: discover, add, shares, mount, automatic mounts, test, sync, use as a backup target. See COMMAND-CONTRACT.md 13.41.
 				nsWords = [];
 				for ( nsi = 2; nsi <= p.len(); nsi++ ) nsWords.append( p[ nsi ] );
-				CLIExit( new bxrig.Nas( cli ).run( nsWords, args.options, structKeyExists( args.options, "dry-run" ), structKeyExists( args.options, "yes" ), asJson ) );
+				CLIExit( new bxos.Nas( cli ).run( nsWords, args.options, structKeyExists( args.options, "dry-run" ), structKeyExists( args.options, "yes" ), asJson ) );
 				break;
 			case "refresh":
-				// Put a managed config back to what BxRig ships (a backup first; your edits are kept unless --force). See COMMAND-CONTRACT.md 13.42.
+				// Put a managed config back to what BxOS ships (a backup first; your edits are kept unless --force). See COMMAND-CONTRACT.md 13.42.
 				rfWords = [];
 				for ( rfi = 2; rfi <= p.len(); rfi++ ) rfWords.append( p[ rfi ] );
-				CLIExit( new bxrig.Refresh( cli ).run( rfWords, args.options, structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), structKeyExists( args.options, "force" ), asJson ) );
+				CLIExit( new bxos.Refresh( cli ).run( rfWords, args.options, structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), structKeyExists( args.options, "force" ), asJson ) );
 				break;
 			case "backup":
 				// Backups: config snapshots, system snapshots, data, send and export. See COMMAND-CONTRACT.md 13.43.
 				bkWords = [];
 				for ( bki = 2; bki <= p.len(); bki++ ) bkWords.append( p[ bki ] );
-				CLIExit( new bxrig.Backup( cli ).run( bkWords, args.options, structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), structKeyExists( args.options, "force" ), asJson ) );
+				CLIExit( new bxos.Backup( cli ).run( bkWords, args.options, structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), structKeyExists( args.options, "force" ), asJson ) );
 				break;
 			case "bxtimemachine":
 			case "timemachine":
 				// BxTimeMachine, the backup screen: your backups through time. See COMMAND-CONTRACT.md 13.44.
 				tmOpts = args.options;
 				if ( p.len() != 1 ) {
-				println( "Usage: bxrig timemachine [--demo] [--local]   (also: bxtimemachine)" );
+				println( "Usage: bxos timemachine [--demo] [--local]   (also: bxtimemachine)" );
 				CLIExit( xit.usage() );
 			}
 				try {
-				CLIExit( new bxrig.TimeMachine( cli ).run( tmOpts ) );
+				CLIExit( new bxos.TimeMachine( cli ).run( tmOpts ) );
 			} catch ( any tmErr ) {
-				println( "bxrig timemachine needs a terminal (" & tmErr.message & ")." );
+				println( "bxos timemachine needs a terminal (" & tmErr.message & ")." );
 				CLIExit( xit.precondition() );
 			}
 				break;
@@ -610,48 +610,48 @@ class {
 				// Java homes: list, install a Temurin JDK, default, remove. See COMMAND-CONTRACT.md 13.47.
 				jvWords = [];
 				for ( jvi = 2; jvi <= p.len(); jvi++ ) jvWords.append( p[ jvi ] );
-				CLIExit( new bxrig.Java( cli ).run( jvWords, args.options, structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), asJson ) );
+				CLIExit( new bxos.Java( cli ).run( jvWords, args.options, structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), asJson ) );
 				break;
 			case "sdk":
 				// Java, Maven and Gradle through SDKMAN. See COMMAND-CONTRACT.md 13.47.
 				sdkWords = [];
 				for ( sdki = 2; sdki <= p.len(); sdki++ ) sdkWords.append( p[ sdki ] );
-				CLIExit( new bxrig.Sdk( cli ).run( sdkWords, args.options, structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), asJson ) );
+				CLIExit( new bxos.Sdk( cli ).run( sdkWords, args.options, structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), asJson ) );
 				break;
 			case "mail":
 				// A mail catcher for development (Mailpit in a container). See COMMAND-CONTRACT.md 13.48.
 				mlWords = [];
 				for ( mli = 2; mli <= p.len(); mli++ ) mlWords.append( p[ mli ] );
-				CLIExit( new bxrig.Mail( cli ).run( mlWords, args.options, structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), asJson ) );
+				CLIExit( new bxos.Mail( cli ).run( mlWords, args.options, structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), asJson ) );
 				break;
 			case "tui":
-				// The Control Center: every BxRig screen in one terminal. `tui` opens it with the sidebar, `tui PAGE` opens one page without. See COMMAND-CONTRACT.md 13.46 and 13.50.
+				// The Control Center: every BxOS screen in one terminal. `tui` opens it with the sidebar, `tui PAGE` opens one page without. See COMMAND-CONTRACT.md 13.46 and 13.50.
 				ccPage = p.len() >= 2 ? p[ 2 ] : "";
 				ccDemo = structKeyExists( args.options, "demo" );
 				if ( p.len() > 2 ) {
-				println( new bxrig.CommandSpec().usage( "tui" ) );
+				println( new bxos.CommandSpec().usage( "tui" ) );
 				CLIExit( xit.usage() );
 			}
-				if ( ccPage == "list" ) CLIExit( new bxrig.ControlCenter( cli ).listPages( asJson ) );
-				if ( len( ccPage ) && !arrayFind( new bxrig.ControlCenterPages().ids(), ccPage ) ) {
-				println( "Unknown page " & ccPage & ". Pages: " & new bxrig.ControlCenterPages().ids().toList( ", " ) );
+				if ( ccPage == "list" ) CLIExit( new bxos.ControlCenter( cli ).listPages( asJson ) );
+				if ( len( ccPage ) && !arrayFind( new bxos.ControlCenterPages().ids(), ccPage ) ) {
+				println( "Unknown page " & ccPage & ". Pages: " & new bxos.ControlCenterPages().ids().toList( ", " ) );
 				CLIExit( xit.usage() );
 			}
-				if ( asJson ) CLIExit( new bxrig.ControlCenter( cli ).dump( len( ccPage ) ? ccPage : "dashboard", ccDemo, true ) );
+				if ( asJson ) CLIExit( new bxos.ControlCenter( cli ).dump( len( ccPage ) ? ccPage : "dashboard", ccDemo, true ) );
 				// the parser turns --no-sidebar into sidebar=false, so one option carries both flags (the last one wins)
 				ccSide = len( ccPage ) ? "off" : "";
 				if ( structKeyExists( args.options, "sidebar" ) ) ccSide = args.options.sidebar == false ? "off" : "on";
 				try {
-				CLIExit( new bxrig.ControlCenter( cli ).run( len( ccPage ) ? ccPage : "dashboard", ccDemo, structKeyExists( args.options, "icons" ) ? args.options.icons : "", ccSide ) );
+				CLIExit( new bxos.ControlCenter( cli ).run( len( ccPage ) ? ccPage : "dashboard", ccDemo, structKeyExists( args.options, "icons" ) ? args.options.icons : "", ccSide ) );
 			} catch ( any ccErr ) {
-				println( "bxrig tui needs a terminal (" & ccErr.message & ")." );
+				println( "bxos tui needs a terminal (" & ccErr.message & ")." );
 				CLIExit( xit.precondition() );
 			}
 				break;
 			case "android":
 				// Android apps with Waydroid; off until you set it up. See COMMAND-CONTRACT.md 13.71.
 				anSub = p.len() >= 2 ? p[2] : "";
-				an = new bxrig.Android( cli );
+				an = new bxos.Android( cli );
 				anRest = [];
 				for ( anI = 3; anI <= p.len(); anI++ ) anRest.append( p[ anI ] );
 				if ( anSub == "" ) CLIExit( an.statusCmd( asJson ) );
@@ -663,12 +663,12 @@ class {
 				if ( anSub == "install" && p.len() == 3 ) CLIExit( an.installCmd( p[3], structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), asJson ) );
 				if ( anSub == "register" && p.len() == 2 ) CLIExit( an.registerCmd( structKeyExists( args.options, "open" ), asJson ) );
 				if ( anSub == "remove" && p.len() == 2 ) CLIExit( an.removeCmd( structKeyExists( args.options, "data" ), structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), asJson ) );
-				println( new bxrig.CommandSpec().usage( "android" ) );
+				println( new bxos.CommandSpec().usage( "android" ) );
 				CLIExit( xit.usage() );
 				break;
 			case "boxy":
 				// Boxy's character and voice. See COMMAND-CONTRACT.md 13.72.
-				byBx = new bxrig.Boxy( cli );
+				byBx = new bxos.Boxy( cli );
 				bySub = p.len() >= 2 ? p[2] : "";
 				byRest = [];
 				for ( byI = 3; byI <= p.len(); byI++ ) byRest.append( p[ byI ] );
@@ -680,15 +680,15 @@ class {
 				if ( bySub == "say" ) CLIExit( byBx.sayCmd( byRest.toList( " " ), asJson ) );
 				if ( bySub == "voice" ) CLIExit( byBx.voiceCmd( byRest, args.options, asJson ) );
 				if ( bySub == "config" && p.len() == 2 ) CLIExit( byBx.configCmd( asJson ) );
-				if ( bySub == "model" ) CLIExit( new bxrig.BoxyModel( cli, "", new bxrig.AiAgentHub( cli ) ).run( byRest, args.options, structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), asJson ) );
-				if ( bySub == "icon" && p.len() <= 3 ) CLIExit( new bxrig.BarSettings( cli ).boxyIconCmd( byRest, structKeyExists( args.options, "dry-run" ), structKeyExists( args.options, "yes" ), asJson ) );
-				println( new bxrig.CommandSpec().usage( "boxy" ) );
+				if ( bySub == "model" ) CLIExit( new bxos.BoxyModel( cli, "", new bxos.AiAgentHub( cli ) ).run( byRest, args.options, structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), asJson ) );
+				if ( bySub == "icon" && p.len() <= 3 ) CLIExit( new bxos.BarSettings( cli ).boxyIconCmd( byRest, structKeyExists( args.options, "dry-run" ), structKeyExists( args.options, "yes" ), asJson ) );
+				println( new bxos.CommandSpec().usage( "boxy" ) );
 				CLIExit( xit.usage() );
 				break;
 			case "vm":
 				// Windows and Linux desktops in containers. See COMMAND-CONTRACT.md 13.33.
 				vmSub = p.len() >= 2 ? p[2] : "list";
-				vmx = new bxrig.Vm( cli );
+				vmx = new bxos.Vm( cli );
 				vmYes = structKeyExists( args.options, "yes" );
 				vmDry = structKeyExists( args.options, "dry-run" );
 				if ( vmSub == "list" && p.len() <= 2 ) CLIExit( vmx.list( asJson ) );
@@ -701,13 +701,13 @@ class {
 				if ( vmSub == "open" && p.len() == 3 ) CLIExit( vmx.open( p[3], structKeyExists( args.options, "web" ), structKeyExists( args.options, "fullscreen" ), asJson ) );
 				if ( vmSub == "remove" && p.len() == 3 ) CLIExit( vmx.remove( p[3], structKeyExists( args.options, "keep-data" ), vmYes, vmDry, asJson ) );
 				if ( vmSub == "create" && p.len() >= 3 && p.len() <= 4 ) CLIExit( vmx.create( p[3], p.len() == 4 ? p[4] : "", { version: args.options.version ?: "", tag: args.options.tag ?: "", ram: args.options.ram ?: "", cpus: args.options.cpus ?: "", disk: args.options.disk ?: "", memory: args.options.memory ?: "", share: args.options.share ?: "", gpu: args.options.gpu ?: "" }, vmYes, vmDry, asJson ) );
-				println( new bxrig.CommandSpec().usage( "vm" ) );
+				println( new bxos.CommandSpec().usage( "vm" ) );
 				CLIExit( xit.usage() );
 				break;
 			case "theme":
 				// Themes (Omarchy format): Noctalia palette, terminals, btop, Hyprland accent, Neovim. See COMMAND-CONTRACT.md 13.32.
 				thSub = p.len() >= 2 ? p[2] : "";
-				th = new bxrig.Theme( cli );
+				th = new bxos.Theme( cli );
 				thDry = structKeyExists( args.options, "dry-run" );
 				if ( thSub == "list" && p.len() == 2 ) CLIExit( th.list( asJson ) );
 				if ( thSub == "show" && p.len() == 3 ) CLIExit( th.show( p[3], asJson ) );
@@ -722,13 +722,13 @@ class {
 				if ( thSub == "install" && p.len() == 3 ) CLIExit( th.install( p[3], args.options.name ?: "", structKeyExists( args.options, "force" ), asJson ) );
 				if ( thSub == "import" && p.len() == 3 ) CLIExit( th.importDir( p[3], args.options.name ?: "", structKeyExists( args.options, "force" ), asJson ) );
 				if ( thSub == "remove" && p.len() == 3 ) CLIExit( th.remove( p[3], asJson ) );
-				println( new bxrig.CommandSpec().usage( "theme" ) );
+				println( new bxos.CommandSpec().usage( "theme" ) );
 				CLIExit( xit.usage() );
 				break;
 			case "notify":
 				// Noctalia notifications: Do Not Disturb, snooze, clear. See COMMAND-CONTRACT.md 13.79.
 				ntSub = p.len() >= 2 ? p[2] : "";
-				nt = new bxrig.Notify( cli );
+				nt = new bxos.Notify( cli );
 				if ( ntSub == "dnd" && p.len() == 3 && arrayFind( [ "on", "off", "toggle", "status" ], p[3] ) ) CLIExit( nt.dnd( p[3], asJson ) );
 				if ( ntSub == "snooze" && p.len() <= 3 ) CLIExit( nt.snooze( p.len() == 3 ? p[3] : "", asJson ) );
 				if ( arrayFind( [ "time", "battery", "weather" ], ntSub ) && p.len() == 2 ) CLIExit( nt.show( ntSub, asJson ) );
@@ -740,30 +740,30 @@ class {
 				if ( ( ntSub == "mute" || ntSub == "unmute" ) && p.len() <= 3 ) CLIExit( nt.mute( p.len() == 3 ? p[3] : "", ntSub == "mute", asJson ) );
 				if ( ntSub == "open" && p.len() == 3 && isNumeric( p[3] ) ) CLIExit( nt.open( int( p[3] ), asJson ) );
 				if ( ntSub == "watch" && p.len() == 2 ) CLIExit( nt.watch( structKeyExists( args.options, "stop" ) ? "stop" : ( structKeyExists( args.options, "start" ) ? "start" : ( structKeyExists( args.options, "loop" ) ? "loop" : ( structKeyExists( args.options, "once" ) ? "once" : "status" ) ) ), isNumeric( args.options.seconds ?: "" ) ? int( args.options.seconds ) : 10, asJson ) );
-				println( new bxrig.CommandSpec().usage( "notify" ) );
+				println( new bxos.CommandSpec().usage( "notify" ) );
 				CLIExit( xit.usage() );
 				break;
 			case "quicklook":
 				// Quick Look style preview with Kiview. See COMMAND-CONTRACT.md 13.25.
-				if ( p.len() <= 2 ) CLIExit( new bxrig.Quicklook( cli ).run( p.len() == 2 ? p[2] : "", structKeyExists( args.options, "dry-run" ), asJson ) );
-				println( new bxrig.CommandSpec().usage( "quicklook" ) );
+				if ( p.len() <= 2 ) CLIExit( new bxos.Quicklook( cli ).run( p.len() == 2 ? p[2] : "", structKeyExists( args.options, "dry-run" ), asJson ) );
+				println( new bxos.CommandSpec().usage( "quicklook" ) );
 				CLIExit( xit.usage() );
 				break;
 			case "dictation":
 				// Voice dictation: Superwhisper (default) or Voxtype. See COMMAND-CONTRACT.md 13.25.
 				dctSub = p.len() >= 2 ? p[2] : "";
-				dct = new bxrig.Dictation( cli );
+				dct = new bxos.Dictation( cli );
 				if ( dctSub == "setup" && p.len() <= 3 ) CLIExit( dct.setup( p.len() == 3 ? p[3] : "", structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), asJson ) );
 				if ( dctSub == "status" && p.len() == 2 ) CLIExit( dct.status( asJson ) );
 				if ( dctSub == "toggle" && p.len() == 2 ) CLIExit( dct.toggle( structKeyExists( args.options, "dry-run" ), asJson ) );
 				if ( dctSub == "key" && p.len() <= 3 ) CLIExit( dct.key( p.len() == 3 ? p[3] : "", asJson ) );
-				println( new bxrig.CommandSpec().usage( "dictation" ) );
+				println( new bxos.CommandSpec().usage( "dictation" ) );
 				CLIExit( xit.usage() );
 				break;
 			case "timer":
 				// One timer, a Pomodoro cycle or a stopwatch for the island. See COMMAND-CONTRACT.md 13.79.
 				tmSub = p.len() >= 2 ? p[2] : "status";
-				tm = new bxrig.Timer( cli );
+				tm = new bxos.Timer( cli );
 				tmDry = structKeyExists( args.options, "dry-run" );
 				if ( tmSub == "start" && p.len() <= 3 ) CLIExit( tm.start( "timer", p.len() == 3 ? p[3] : "", "", args.options.label ?: "", tmDry, asJson ) );
 				if ( tmSub == "pomodoro" && p.len() == 2 ) CLIExit( tm.start( "pomodoro", args.options.work ?: "", args.options.rest ?: "", args.options.label ?: "", tmDry, asJson ) );
@@ -773,131 +773,131 @@ class {
 				if ( tmSub == "lap" && p.len() == 2 ) CLIExit( tm.lap( asJson ) );
 				if ( tmSub == "stop" && p.len() == 2 ) CLIExit( tm.stop( asJson ) );
 				if ( tmSub == "status" && p.len() <= 2 ) CLIExit( tm.status( asJson ) );
-				println( new bxrig.CommandSpec().usage( "timer" ) );
+				println( new bxos.CommandSpec().usage( "timer" ) );
 				CLIExit( xit.usage() );
 				break;
 			case "announce":
-				// The global announcement queue the island pill listens to. See bxrig.Announce and COMMAND-CONTRACT.md 13.80.
+				// The global announcement queue the island pill listens to. See bxos.Announce and COMMAND-CONTRACT.md 13.80.
 				annSub = p.len() >= 2 ? p[2] : "";
-				ann = new bxrig.Announce( cli );
+				ann = new bxos.Announce( cli );
 				if ( annSub == "send" && p.len() >= 3 ) CLIExit( ann.sendCmd( p.slice( 3 ).toList( " " ), args.options, structKeyExists( args.options, "dry-run" ), asJson ) );
 				if ( annSub == "pull" && p.len() == 2 ) CLIExit( ann.pullCmd( args.options.since ?: "", asJson ) );
 				if ( annSub == "kinds" && p.len() == 2 ) CLIExit( ann.kindsCmd( asJson ) );
 				if ( annSub == "clear" && p.len() == 2 ) CLIExit( ann.clearCmd( asJson ) );
-				println( new bxrig.CommandSpec().usage( "announce" ) );
+				println( new bxos.CommandSpec().usage( "announce" ) );
 				CLIExit( xit.usage() );
 				break;
 			case "events":
-				// The event bus in the scheduler service: status, tail, last, emit, hooks and sources. See bxrig.Events and COMMAND-CONTRACT.md 13.81.
-				CLIExit( new bxrig.Events( cli ).run( p.slice( 2 ), args.options, asJson ) );
+				// The event bus in the scheduler service: status, tail, last, emit, hooks and sources. See bxos.Events and COMMAND-CONTRACT.md 13.81.
+				CLIExit( new bxos.Events( cli ).run( p.slice( 2 ), args.options, asJson ) );
 				break;
 			case "admin":
 				// The administrator door for panels: status and run. See COMMAND-CONTRACT.md 13.84.
 				adWords = [];
 				for ( adi = 2; adi <= p.len(); adi++ ) adWords.append( p[ adi ] );
-				CLIExit( new bxrig.Admin( cli ).dispatch( adWords, args.options, asJson ) );
+				CLIExit( new bxos.Admin( cli ).dispatch( adWords, args.options, asJson ) );
 				break;
 			case "network":
 				// Wi-Fi, Ethernet, hotspot and speed through NetworkManager, for the Network panel. See COMMAND-CONTRACT.md 13.80.
 				nwWords = [];
 				for ( nwi = 2; nwi <= p.len(); nwi++ ) nwWords.append( p[ nwi ] );
-				CLIExit( new bxrig.Network( cli ).run( nwWords, args.options, structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), asJson ) );
+				CLIExit( new bxos.Network( cli ).run( nwWords, args.options, structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), asJson ) );
 				break;
 			case "airplane":
 				// Airplane mode for every radio (rfkill). See COMMAND-CONTRACT.md 13.79.
 				apSub = p.len() >= 2 ? p[2] : "status";
-				ap = new bxrig.Airplane( cli );
+				ap = new bxos.Airplane( cli );
 				if ( apSub == "status" && p.len() <= 2 ) CLIExit( ap.status( asJson ) );
 				if ( arrayFind( [ "on", "off", "toggle" ], apSub ) && p.len() == 2 ) CLIExit( ap.set( apSub, structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), asJson ) );
-				println( new bxrig.CommandSpec().usage( "airplane" ) );
+				println( new bxos.CommandSpec().usage( "airplane" ) );
 				CLIExit( xit.usage() );
 				break;
 			case "usb":
 				// Removable drives and ejecting them. See COMMAND-CONTRACT.md 13.79.
 				usbSub = p.len() >= 2 ? p[2] : "status";
-				usb = new bxrig.Usb( cli );
+				usb = new bxos.Usb( cli );
 				if ( usbSub == "status" && p.len() <= 2 ) CLIExit( usb.status( asJson ) );
 				if ( usbSub == "eject" && p.len() <= 3 ) CLIExit( usb.eject( p.len() == 3 ? p[3] : "", structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), asJson ) );
-				println( new bxrig.CommandSpec().usage( "usb" ) );
+				println( new bxos.CommandSpec().usage( "usb" ) );
 				CLIExit( xit.usage() );
 				break;
 			case "downloads":
 				// What downloads now and what just arrived. See COMMAND-CONTRACT.md 13.79.
-				if ( ( p.len() == 1 || ( p.len() == 2 && p[2] == "status" ) ) ) CLIExit( new bxrig.Downloads( cli ).status( args.options.dir ?: "", asJson ) );
-				println( new bxrig.CommandSpec().usage( "downloads" ) );
+				if ( ( p.len() == 1 || ( p.len() == 2 && p[2] == "status" ) ) ) CLIExit( new bxos.Downloads( cli ).status( args.options.dir ?: "", asJson ) );
+				println( new bxos.CommandSpec().usage( "downloads" ) );
 				CLIExit( xit.usage() );
 				break;
 			case "cache":
 				// The cache of slow lists: status, get, warm, clear, invalidate, verify.
-				CLIExit( new bxrig.Cache( cli ).run( p.slice( 2 ), structKeyExists( args.options, "refresh" ), asJson ) );
+				CLIExit( new bxos.Cache( cli ).run( p.slice( 2 ), structKeyExists( args.options, "refresh" ), asJson ) );
 				break;
 			case "strata":
 				// Strata's Send to providers (LocalSend, KDE Connect). See COMMAND-CONTRACT.md 13.25.
-				if ( p.len() == 2 && p[2] == "integrations" ) CLIExit( new bxrig.Strata( cli ).integrations( structKeyExists( args.options, "dry-run" ), asJson ) );
-				println( new bxrig.CommandSpec().usage( "strata integrations" ) );
+				if ( p.len() == 2 && p[2] == "integrations" ) CLIExit( new bxos.Strata( cli ).integrations( structKeyExists( args.options, "dry-run" ), asJson ) );
+				println( new bxos.CommandSpec().usage( "strata integrations" ) );
 				CLIExit( xit.usage() );
 				break;
 			case "status":
 				// What this machine already has, in the wizard's terms. See COMMAND-CONTRACT.md 13.24.
-				if ( p.len() == 1 ) CLIExit( new bxrig.Status( cli ).run( asJson ) );
-				println( new bxrig.CommandSpec().usage( "status" ) );
+				if ( p.len() == 1 ) CLIExit( new bxos.Status( cli ).run( asJson ) );
+				println( new bxos.CommandSpec().usage( "status" ) );
 				CLIExit( xit.usage() );
 				break;
 			case "apps":
 				// Every installed application in one window (Omarchy 4.5's app grid). See COMMAND-CONTRACT.md 13.22.
-				if ( p.len() == 1 ) CLIExit( new bxrig.Apps( cli ).grid() );
-				if ( p.len() == 2 && p[2] == "list" ) CLIExit( new bxrig.Apps( cli ).list( asJson, structKeyExists( args.options, "force" ) ) );
-				println( new bxrig.CommandSpec().usage( "apps" ) );
+				if ( p.len() == 1 ) CLIExit( new bxos.Apps( cli ).grid() );
+				if ( p.len() == 2 && p[2] == "list" ) CLIExit( new bxos.Apps( cli ).list( asJson, structKeyExists( args.options, "force" ) ) );
+				println( new bxos.CommandSpec().usage( "apps" ) );
 				CLIExit( xit.usage() );
 				break;
 			case "menu":
-				// The BxRig control center on the runner's menu provider. See COMMAND-CONTRACT.md 13.16.
-				if ( p.len() == 1 ) CLIExit( new bxrig.Menu( cli ).run() );
-				if ( p.len() == 2 && p[2] == "items" ) CLIExit( new bxrig.Menu( cli ).show( asJson ) );
-				if ( p.len() == 2 && p[2] == "ids" ) CLIExit( new bxrig.Menu( cli ).ids( asJson ) );
-				if ( p.len() == 2 && p[2] == "file" ) CLIExit( new bxrig.Menu( cli ).file( structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), asJson ) );
-				if ( p.len() >= 2 && p[2] == "open" ) { mnRoute = []; for ( mnj = 3; mnj <= p.len(); mnj++ ) mnRoute.append( p[ mnj ] ); CLIExit( new bxrig.Menu( cli ).open( mnRoute.toList( " " ), asJson ) ); }
-				if ( p.len() >= 2 && p[2] == "level" ) { mnLv = []; for ( mnk = 3; mnk <= p.len(); mnk++ ) mnLv.append( p[ mnk ] ); CLIExit( new bxrig.Menu( cli ).entriesAt( mnLv.toList( " " ), asJson ) ); }
-				if ( p.len() >= 3 && p[2] == "search" ) { mnWords = []; for ( mni = 3; mni <= p.len(); mni++ ) mnWords.append( p[ mni ] ); CLIExit( new bxrig.Menu( cli ).search( mnWords.toList( " " ), asJson ) ); }
-				println( new bxrig.CommandSpec().usage( "menu" ) );
+				// The BxOS control center on the runner's menu provider. See COMMAND-CONTRACT.md 13.16.
+				if ( p.len() == 1 ) CLIExit( new bxos.Menu( cli ).run() );
+				if ( p.len() == 2 && p[2] == "items" ) CLIExit( new bxos.Menu( cli ).show( asJson ) );
+				if ( p.len() == 2 && p[2] == "ids" ) CLIExit( new bxos.Menu( cli ).ids( asJson ) );
+				if ( p.len() == 2 && p[2] == "file" ) CLIExit( new bxos.Menu( cli ).file( structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), asJson ) );
+				if ( p.len() >= 2 && p[2] == "open" ) { mnRoute = []; for ( mnj = 3; mnj <= p.len(); mnj++ ) mnRoute.append( p[ mnj ] ); CLIExit( new bxos.Menu( cli ).open( mnRoute.toList( " " ), asJson ) ); }
+				if ( p.len() >= 2 && p[2] == "level" ) { mnLv = []; for ( mnk = 3; mnk <= p.len(); mnk++ ) mnLv.append( p[ mnk ] ); CLIExit( new bxos.Menu( cli ).entriesAt( mnLv.toList( " " ), asJson ) ); }
+				if ( p.len() >= 3 && p[2] == "search" ) { mnWords = []; for ( mni = 3; mni <= p.len(); mni++ ) mnWords.append( p[ mni ] ); CLIExit( new bxos.Menu( cli ).search( mnWords.toList( " " ), asJson ) ); }
+				println( new bxos.CommandSpec().usage( "menu" ) );
 				CLIExit( xit.usage() );
 				break;
 			case "scheduler":
-				// One scheduler on the BoxLang JVM for every BxRig timer and your own tasks. See bxrig.Scheduler and COMMAND-CONTRACT.md (Scheduler).
-				CLIExit( new bxrig.Scheduler( cli ).run( p.slice( 2 ), args.options, rawArgs.len() ? rawArgs : [], asJson ) );
+				// One scheduler on the BoxLang JVM for every BxOS timer and your own tasks. See bxos.Scheduler and COMMAND-CONTRACT.md (Scheduler).
+				CLIExit( new bxos.Scheduler( cli ).run( p.slice( 2 ), args.options, rawArgs.len() ? rawArgs : [], asJson ) );
 				break;
 			case "launcher":
-				// Vicinae as the launcher: its BxRig theme, BxRig's script commands, file search. See bxrig.Launcher and COMMAND-CONTRACT.md (Launcher).
-				CLIExit( new bxrig.Launcher( cli ).run( p.slice( 2 ), args.options, asJson ) );
+				// Vicinae as the launcher: its BxOS theme, BxOS's script commands, file search. See bxos.Launcher and COMMAND-CONTRACT.md (Launcher).
+				CLIExit( new bxos.Launcher( cli ).run( p.slice( 2 ), args.options, asJson ) );
 				break;
 			case "calendar":
-				// Calendars kept in sync by vdirsyncer, and the agenda. See bxrig.Calendar and COMMAND-CONTRACT.md (Calendar).
-				CLIExit( new bxrig.Calendar( cli ).run( p.slice( 2 ), args.options, asJson ) );
+				// Calendars kept in sync by vdirsyncer, and the agenda. See bxos.Calendar and COMMAND-CONTRACT.md (Calendar).
+				CLIExit( new bxos.Calendar( cli ).run( p.slice( 2 ), args.options, asJson ) );
 				break;
 			case "remind":
-				// Reminders shown as notices by the scheduler. See bxrig.Remind and COMMAND-CONTRACT.md (Calendar).
-				CLIExit( new bxrig.Remind( cli ).run( p.slice( 2 ), args.options, asJson ) );
+				// Reminders shown as notices by the scheduler. See bxos.Remind and COMMAND-CONTRACT.md (Calendar).
+				CLIExit( new bxos.Remind( cli ).run( p.slice( 2 ), args.options, asJson ) );
 				break;
 			case "git":
-				// SSH signing of commits and tags. See bxrig.GitSigning and COMMAND-CONTRACT.md (Developer tools).
+				// SSH signing of commits and tags. See bxos.GitSigning and COMMAND-CONTRACT.md (Developer tools).
 				if ( p.len() >= 2 && p[2] == "signing" ) {
 				var gsWords = [];
 				for ( var gi = 3; gi <= p.len(); gi++ ) gsWords.append( p[ gi ] );
-				CLIExit( new bxrig.GitSigning( cli ).run( gsWords, args.options.key ?: "", structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), asJson ) );
+				CLIExit( new bxos.GitSigning( cli ).run( gsWords, args.options.key ?: "", structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), asJson ) );
 			}
-				println( new bxrig.CommandSpec().usage( "git" ) );
+				println( new bxos.CommandSpec().usage( "git" ) );
 				CLIExit( xit.usage() );
 				break;
 			case "ssh":
 				// Create an ed25519 SSH key (never replaces one). See COMMAND-CONTRACT.md 13.15.
-				if ( p.len() == 2 && p[2] == "key" ) CLIExit( new bxrig.SshKey( cli ).run( args.options.email ?: "", structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), asJson ) );
-				println( new bxrig.CommandSpec().usage( "ssh key" ) );
+				if ( p.len() == 2 && p[2] == "key" ) CLIExit( new bxos.SshKey( cli ).run( args.options.email ?: "", structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), asJson ) );
+				println( new bxos.CommandSpec().usage( "ssh key" ) );
 				CLIExit( xit.usage() );
 				break;
 			case "default":
 				// Make an installed app your default browser or terminal. See COMMAND-CONTRACT.md 13.12.
 				dfltSub = p.len() >= 2 ? p[2] : "";
-				dflt = new bxrig.Defaults( cli );
+				dflt = new bxos.Defaults( cli );
 				dfltYes = structKeyExists( args.options, "yes" );
 				dfltDry = structKeyExists( args.options, "dry-run" );
 				if ( dfltSub == "show" && p.len() == 2 ) CLIExit( dflt.show( asJson ) );
@@ -905,13 +905,13 @@ class {
 				if ( dfltSub == "terminal" && p.len() == 3 ) CLIExit( dflt.terminal( p[3], dfltYes, dfltDry, asJson ) );
 				if ( dfltSub == "filemanager" && p.len() == 3 ) CLIExit( dflt.filemanager( p[3], dfltYes, dfltDry, asJson ) );
 				if ( dfltSub == "editor" && p.len() == 3 ) CLIExit( dflt.editor( p[3], dfltYes, dfltDry, asJson ) );
-				println( new bxrig.CommandSpec().usage( "default" ) );
+				println( new bxos.CommandSpec().usage( "default" ) );
 				CLIExit( xit.usage() );
 				break;
 			case "privacy":
 				// What leaves this machine, and the switches for a local model and telemetry. See COMMAND-CONTRACT.md 13.70.
 				pvSub = p.len() >= 2 ? p[2] : "";
-				pv = new bxrig.AiPrivacy( cli );
+				pv = new bxos.AiPrivacy( cli );
 				if ( pvSub == "" ) CLIExit( pv.reportCmd( asJson ) );
 				if ( pvSub == "local-only" && p.len() == 2 ) CLIExit( pv.localCmd( structKeyExists( args.options, "off" ), structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), asJson ) );
 				if ( pvSub == "telemetry" && p.len() >= 3 ) {
@@ -919,62 +919,62 @@ class {
 				for ( pvI = 4; pvI <= p.len(); pvI++ ) pvIds.append( p[ pvI ] );
 				CLIExit( pv.telemetryCmd( p[3], pvIds, structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), asJson ) );
 			}
-				println( new bxrig.CommandSpec().usage( "privacy" ) );
+				println( new bxos.CommandSpec().usage( "privacy" ) );
 				CLIExit( xit.usage() );
 				break;
 			case "mcp":
-				// BxRig's tools for any coding agent or editor (MCP). See COMMAND-CONTRACT.md 13.69.
+				// BxOS's tools for any coding agent or editor (MCP). See COMMAND-CONTRACT.md 13.69.
 				mcpSub = p.len() >= 2 ? p[2] : "";
 				mcpIds = [];
 				for ( mcpI = 3; mcpI <= p.len(); mcpI++ ) mcpIds.append( p[ mcpI ] );
-				if ( mcpSub == "" ) CLIExit( new bxrig.AiMcp( cli ).statusCmd( asJson ) );
-				if ( mcpSub == "tools" && p.len() == 2 ) CLIExit( new bxrig.AiMcp( cli ).toolsCmd( asJson ) );
-				if ( mcpSub == "serve" && p.len() == 2 ) CLIExit( new bxrig.AiMcp( cli ).serve( structKeyExists( args.options, "write" ) ) );
-				if ( mcpSub == "link" || mcpSub == "unlink" ) CLIExit( new bxrig.AiMcp( cli ).linkCmd( mcpIds, mcpSub == "unlink", structKeyExists( args.options, "write" ), structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), asJson ) );
-				println( new bxrig.CommandSpec().usage( "mcp" ) );
+				if ( mcpSub == "" ) CLIExit( new bxos.AiMcp( cli ).statusCmd( asJson ) );
+				if ( mcpSub == "tools" && p.len() == 2 ) CLIExit( new bxos.AiMcp( cli ).toolsCmd( asJson ) );
+				if ( mcpSub == "serve" && p.len() == 2 ) CLIExit( new bxos.AiMcp( cli ).serve( structKeyExists( args.options, "write" ) ) );
+				if ( mcpSub == "link" || mcpSub == "unlink" ) CLIExit( new bxos.AiMcp( cli ).linkCmd( mcpIds, mcpSub == "unlink", structKeyExists( args.options, "write" ), structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), asJson ) );
+				println( new bxos.CommandSpec().usage( "mcp" ) );
 				CLIExit( xit.usage() );
 				break;
 			case "ai":
 				// Your coding agents: list, the default one, and launching it. See COMMAND-CONTRACT.md 13.14.
 				aiSub = p.len() >= 2 ? p[2] : "";
-				ai = new bxrig.Ai( cli );
+				ai = new bxos.Ai( cli );
 				if ( aiSub == "list" && p.len() == 2 ) CLIExit( ai.list( asJson ) );
 				if ( aiSub == "default" && p.len() <= 3 ) CLIExit( ai.setDefault( p.len() == 3 ? p[3] : "", structKeyExists( args.options, "yes" ), asJson ) );
 				if ( aiSub == "launch" && p.len() <= 3 ) CLIExit( ai.launch( p.len() == 3 ? p[3] : "", structKeyExists( args.options, "dry-run" ), asJson ) );
-				if ( aiSub == "running" && p.len() == 2 ) CLIExit( new bxrig.AiPanel( cli ).runningCmd( asJson ) );
-				if ( aiSub == "panel" && p.len() == 2 ) CLIExit( new bxrig.AiPanel( cli ).run( asJson ) );
-				if ( aiSub == "panel" && p.len() == 3 && p[3] == "list" ) CLIExit( new bxrig.AiPanel( cli ).listCmd( asJson ) );
+				if ( aiSub == "running" && p.len() == 2 ) CLIExit( new bxos.AiPanel( cli ).runningCmd( asJson ) );
+				if ( aiSub == "panel" && p.len() == 2 ) CLIExit( new bxos.AiPanel( cli ).run( asJson ) );
+				if ( aiSub == "panel" && p.len() == 3 && p[3] == "list" ) CLIExit( new bxos.AiPanel( cli ).listCmd( asJson ) );
 				if ( aiSub == "panel" && p.len() >= 3 && ( p[3] == "add" || p[3] == "remove" || p[3] == "reset" ) ) {
 				aiIds = [];
 				for ( aiI = 4; aiI <= p.len(); aiI++ ) aiIds.append( p[ aiI ] );
-				CLIExit( new bxrig.AiPanel( cli ).changeCmd( p[3], aiIds, structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), asJson ) );
+				CLIExit( new bxos.AiPanel( cli ).changeCmd( p[3], aiIds, structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), asJson ) );
 			}
-				if ( aiSub == "shell" && p.len() <= 3 ) CLIExit( new bxrig.AiShell( cli ).run( p.len() == 3 ? p[3] : "toggle", args.options.backend ?: "", structKeyExists( args.options, "dry-run" ), asJson ) );
+				if ( aiSub == "shell" && p.len() <= 3 ) CLIExit( new bxos.AiShell( cli ).run( p.len() == 3 ? p[3] : "toggle", args.options.backend ?: "", structKeyExists( args.options, "dry-run" ), asJson ) );
 				if ( aiSub == "session" ) {
-				aiSes = new bxrig.AiSession( cli );
+				aiSes = new bxos.AiSession( cli );
 				aiAct = p.len() >= 3 ? p[3] : "";
 				if ( aiAct == "start" && p.len() <= 4 ) CLIExit( aiSes.start( p.len() == 4 ? p[4] : "", args.options.name ?: "", args.options.dir ?: "", structKeyExists( args.options, "dry-run" ), asJson ) );
 				if ( aiAct == "list" && p.len() == 3 ) CLIExit( aiSes.list( asJson ) );
 				if ( aiAct == "attach" && p.len() == 4 ) CLIExit( aiSes.attach( p[4], asJson ) );
 				if ( aiAct == "stop" && p.len() == 4 ) CLIExit( aiSes.stop( p[4], structKeyExists( args.options, "yes" ), asJson ) );
-				println( new bxrig.CommandSpec().usage( "ai" ) );
+				println( new bxos.CommandSpec().usage( "ai" ) );
 				CLIExit( xit.usage() );
 			}
 				// BoxLang agents (bx-agents projects): install, the projects, a service each, and bxAgents itself for the rest. See COMMAND-CONTRACT.md "BoxLang agents".
 				if ( aiSub == "agents" ) {
 				aiAgWords = [];
 				for ( aiI = 3; aiI <= p.len(); aiI++ ) aiAgWords.append( p[ aiI ] );
-				CLIExit( new bxrig.AiAgentHub( cli ).run( aiAgWords, args.options, asJson, rawArgs.len() ? rawArgs : [] ) );
+				CLIExit( new bxos.AiAgentHub( cli ).run( aiAgWords, args.options, asJson, rawArgs.len() ? rawArgs : [] ) );
 			}
 				// Local AI on llama.cpp: hardware, engine, models, the server, setup. See COMMAND-CONTRACT.md "Local AI".
-				if ( arrayFind( [ "hardware", "engine", "models", "serve", "setup", "status", "ask", "discover", "downloads", "bench", "link", "text" ], aiSub ) ) CLIExit( new bxrig.AiLocal( cli ).run( p.slice( 2 ), args.options, asJson ) );
-				println( new bxrig.CommandSpec().usage( "ai" ) );
+				if ( arrayFind( [ "hardware", "engine", "models", "serve", "setup", "status", "ask", "discover", "downloads", "bench", "link", "text" ], aiSub ) ) CLIExit( new bxos.AiLocal( cli ).run( p.slice( 2 ), args.options, asJson ) );
+				println( new bxos.CommandSpec().usage( "ai" ) );
 				CLIExit( xit.usage() );
 				break;
 			case "secrets":
 				// One way to store and load API keys: keyring first, private files otherwise. See COMMAND-CONTRACT.md 13.13.
 				secSub = p.len() >= 2 ? p[2] : "";
-				sec = new bxrig.Secrets( cli );
+				sec = new bxos.Secrets( cli );
 				if ( secSub == "status" && p.len() == 2 ) CLIExit( sec.status( asJson ) );
 				if ( secSub == "list" && p.len() == 2 ) CLIExit( sec.list( asJson, args.options.type ?: "" ) );
 				if ( secSub == "set" && p.len() == 3 ) CLIExit( sec.setValue( p[3], args.options["from-file"] ?: "", asJson, args.options.type ?: "", args.options.provider ?: "" ) );
@@ -1000,16 +1000,16 @@ class {
 					CLIExit( sec.run( secNames.filter( function( x ) { return left( x, 2 ) != "--"; } ), secCmd, secStrict, secType ) );
 				}
 			}
-				println( new bxrig.CommandSpec().usage( "secrets" ) );
+				println( new bxos.CommandSpec().usage( "secrets" ) );
 				CLIExit( xit.usage() );
 				break;
 			case "dotfiles":
 				// Apply your own dotfiles repository (method detected: chezmoi, yadm, stow or links). See COMMAND-CONTRACT.md 13.11.
 				dfSub = p.len() >= 2 ? p[2] : "";
-				df = new bxrig.Dotfiles( cli );
+				df = new bxos.Dotfiles( cli );
 				dfYes = structKeyExists( args.options, "yes" );
 				dfDry = structKeyExists( args.options, "dry-run" );
-				dfUsage = new bxrig.CommandSpec().usage( "dotfiles" );
+				dfUsage = new bxos.CommandSpec().usage( "dotfiles" );
 				if ( dfSub == "plan" && p.len() == 3 ) CLIExit( df.showPlan( p[3], args.options.method ?: "", asJson ) );
 				if ( dfSub == "apply" && p.len() == 3 ) CLIExit( df.apply( p[3], args.options.method ?: "", structKeyExists( args.options, "overwrite" ), dfYes, dfDry, asJson ) );
 				if ( dfSub == "status" && p.len() == 2 ) CLIExit( df.status( asJson ) );
@@ -1021,11 +1021,11 @@ class {
 				// Local database and search services as containers (Podman by default, Docker by choice). See COMMAND-CONTRACT.md 13.10.
 				dbSub = p.len() >= 2 ? p[2] : "";
 				dbArg = p.len() >= 3 ? p[3] : "";
-				db = new bxrig.Db( cli );
+				db = new bxos.Db( cli );
 				dbYes = structKeyExists( args.options, "yes" );
 				dbDry = structKeyExists( args.options, "dry-run" );
 				dbName = args.options.name ?: "default";
-				dbUsage = new bxrig.CommandSpec().usage( "db" );
+				dbUsage = new bxos.CommandSpec().usage( "db" );
 				if ( arrayFind( [ "engines", "list" ], dbSub ) && p.len() == 2 ) CLIExit( dbSub == "engines" ? db.listEngines( asJson ) : db.list( asJson ) );
 				if ( dbSub == "menu" && p.len() == 2 ) CLIExit( db.menu() );
 				if ( dbSub == "engine" && p.len() <= 3 ) CLIExit( db.engine( dbArg, asJson ) );
@@ -1037,11 +1037,11 @@ class {
 				CLIExit( xit.usage() );
 				break;
 			case "runner":
-				// Launcher and menu providers. Records the choice (~/.config/bxrig/runner.json); never changes a keybinding.
+				// Launcher and menu providers. Records the choice (~/.config/bxos/runner.json); never changes a keybinding.
 				// set and menu-set are user settings that act at once (no --yes).
 				rnSub = p.len() >= 2 ? p[2] : "";
-				rn = new bxrig.Runner( cli );
-				rnUsage = new bxrig.CommandSpec().usage( "runner" );
+				rn = new bxos.Runner( cli );
+				rnUsage = new bxos.CommandSpec().usage( "runner" );
 				rnArity = { list: 2, show: 2, doctor: 2, launch: 2, select: 3, set: 3, "menu-set": 3, "icon-theme": 3, "launcher-command": 4, "menu-command": 4 };
 				if ( !structKeyExists( rnArity, rnSub ) || p.len() != rnArity[ rnSub ] ) {
 				println( rnUsage );
@@ -1089,7 +1089,7 @@ class {
 						println( "error: entries must be a JSON array of labels or { label, icon } objects, for example [""Apps"",""Settings""]" );
 						CLIExit( xit.precondition() );
 					}
-					rnPick = rn.select( args.options.prompt ?: "BxRig", rnEntries );
+					rnPick = rn.select( args.options.prompt ?: "BxOS", rnEntries );
 					if ( rnPick == 0 ) CLIExit( xit.negative() );
 					if ( asJson ) println( cli.envelope( "runner select", 0, { index: rnPick - 1 } ) ); else println( rnPick - 1 );
 					CLIExit( xit.ok() );
@@ -1106,7 +1106,7 @@ class {
 				}
 				if ( asJson ) println( cli.envelope( "runner " & rnSub, 0, { provider: p[3] } ) );
 				else println( ( rnSub == "set" ? "Runner provider: " : ( rnSub == "menu-set" ? "Menu provider: " : ( rnSub == "icon-theme" ? "Icon theme: " : "Configured " ) ) ) & p[3] );
-				if ( rnSub == "icon-theme" && !asJson ) println( "Apply it to Rofi and Fuzzel with: bxrig theme set THEME (the current theme name is in bxrig theme status)" );
+				if ( rnSub == "icon-theme" && !asJson ) println( "Apply it to Rofi and Fuzzel with: bxos theme set THEME (the current theme name is in bxos theme status)" );
 				CLIExit( xit.ok() );
 			} catch ( any e ) {
 				if ( e.message contains "CLIExit" ) rethrow;
@@ -1116,30 +1116,30 @@ class {
 				break;
 			case "toolchain":
 				// Optional language toolchains. `toolchain node` installs nvm (pinned official installer) and Node.js LTS. Bun and Deno are
-				// catalog apps: bxrig install bun deno.
+				// catalog apps: bxos install bun deno.
 				if ( p.len() != 2 || p[2] != "node" ) {
-				println( "Usage: bxrig toolchain node [--yes] [--dry-run] [--json]   (Bun and Deno: bxrig install bun deno)" );
+				println( "Usage: bxos toolchain node [--yes] [--dry-run] [--json]   (Bun and Deno: bxos install bun deno)" );
 				CLIExit( xit.usage() );
 			}
-				CLIExit( new bxrig.Setup( cli ).node( structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), asJson ) );
+				CLIExit( new bxos.Setup( cli ).node( structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), asJson ) );
 				break;
 			case "reinstall":
 			case "init":
 				// The setup wizard and what it runs. init (needs a terminal) | init --answers=FILE [--yes] [--dry-run] [--json] | init --print-answers.
 				if ( cmd == "reinstall" ) args.options.rerun = true;
 				if ( p.len() != 1 ) {
-				println( new bxrig.CommandSpec().usage( "init" ) );
+				println( new bxos.CommandSpec().usage( "init" ) );
 				CLIExit( xit.usage() );
 			}
-				initRun = new bxrig.Init( cli );
+				initRun = new bxos.Init( cli );
 				if ( structKeyExists( args.options, "export" ) ) CLIExit( initRun.exportAnswers( args.options.export, structKeyExists( args.options, "force" ), asJson ) );
 				if ( structKeyExists( args.options, "print-answers" ) ) CLIExit( initRun.printAnswers( asJson, structKeyExists( args.options, "from-system" ) ) );
-				if ( structKeyExists( args.options, "defaults" ) ) CLIExit( initRun.run( new bxrig.WizardApp( initRun.wizardSpec(), {} ).finalAnswers(), structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), asJson ) );
+				if ( structKeyExists( args.options, "defaults" ) ) CLIExit( initRun.run( new bxos.WizardApp( initRun.wizardSpec(), {} ).finalAnswers(), structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), asJson ) );
 				if ( structKeyExists( args.options, "answers" ) ) {
 				try {
 					initAnswers = jsonDeserialize( fileRead( args.options.answers ) );
 				} catch ( any e ) {
-					println( "bxrig init: cannot read the answers file: " & e.message );
+					println( "bxos init: cannot read the answers file: " & e.message );
 					CLIExit( xit.precondition() );
 				}
 				// --screen: the same install on the progress screen (needs a terminal); without it the steps print as they run, as scripts expect
@@ -1149,18 +1149,18 @@ class {
 				CLIExit( initRun.wizard( structKeyExists( args.options, "dry-run" ), asJson, args.options.from ?: "", structKeyExists( args.options, "fresh" ) ? "fresh" : ( structKeyExists( args.options, "rerun" ) ? "rerun" : "tune" ), structKeyExists( args.options, "plain" ) ) );
 				break;
 			case "wizard":
-				// wizard spec | wizard state | wizard apply: the setup wizard as data and as a runner for the Noctalia panel. See bxrig.WizardApi.
-				if ( p.len() == 2 && arrayFind( [ "spec", "state", "apply" ], p[ 2 ] ) ) CLIExit( new bxrig.WizardApi( cli ).run( [ p[ 2 ] ], args.options, asJson ) );
-				CLIExit( new bxrig.WizardCmd().run( p, args.options ) );
+				// wizard spec | wizard state | wizard apply: the setup wizard as data and as a runner for the Noctalia panel. See bxos.WizardApi.
+				if ( p.len() == 2 && arrayFind( [ "spec", "state", "apply" ], p[ 2 ] ) ) CLIExit( new bxos.WizardApi( cli ).run( [ p[ 2 ] ], args.options, asJson ) );
+				CLIExit( new bxos.WizardCmd().run( p, args.options ) );
 				break;
 			case "welcome":
-				// The Welcome setup, the Noctalia panel bxrig/setup. welcome [--first-login] | welcome --answers=FILE [--yes] [--dry-run] |
-				// welcome status | welcome skip. See bxrig.Welcome.
+				// The Welcome setup, the Noctalia panel bxos/setup. welcome [--first-login] | welcome --answers=FILE [--yes] [--dry-run] |
+				// welcome status | welcome skip. See bxos.Welcome.
 				if ( p.len() > 2 || ( p.len() == 2 && !arrayFind( [ "status", "skip" ], p[ 2 ] ) ) ) {
-				println( new bxrig.CommandSpec().usage( "welcome" ) );
+				println( new bxos.CommandSpec().usage( "welcome" ) );
 				CLIExit( xit.usage() );
 			}
-				welcomeRun = new bxrig.Welcome( cli );
+				welcomeRun = new bxos.Welcome( cli );
 				if ( p.len() == 2 && p[ 2 ] == "skip" ) CLIExit( welcomeRun.skip( asJson ) );
 				if ( p.len() == 2 ) CLIExit( welcomeRun.status( asJson ) );
 				if ( structKeyExists( args.options, "answers" ) ) CLIExit( welcomeRun.runAnswers( args.options.answers, structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), asJson ) );
@@ -1169,7 +1169,7 @@ class {
 			case "keys":
 				// The shared shortcut table: keys show | keys render xremap|hyprland (pure, writes nothing).
 				keysSub = p.len() >= 2 ? p[2] : "";
-				sc = new bxrig.Shortcuts();
+				sc = new bxos.Shortcuts();
 				if ( keysSub == "show" && p.len() == 2 ) {
 				rows = sc.show();
 				if ( asJson ) println( cli.envelope( "keys show", 0, { shortcuts: rows } ) );
@@ -1181,33 +1181,33 @@ class {
 				else print( sc.render( p[3] ) );
 				CLIExit( xit.ok() );
 			}
-				if ( keysSub == "sheet" && p.len() == 2 ) CLIExit( new bxrig.KeySheet( cli ).run( asJson ) );
+				if ( keysSub == "sheet" && p.len() == 2 ) CLIExit( new bxos.KeySheet( cli ).run( asJson ) );
 				if ( keysSub == "check" && p.len() == 2 ) {
-				CLIExit( new bxrig.KeysService( cli ).check( asJson ) );
+				CLIExit( new bxos.KeysService( cli ).check( asJson ) );
 			}
 				if ( keysSub == "apply" && p.len() == 2 ) {
-				CLIExit( new bxrig.KeysService( cli ).apply( structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), structKeyExists( args.options, "force" ), asJson ) );
+				CLIExit( new bxos.KeysService( cli ).apply( structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), structKeyExists( args.options, "force" ), asJson ) );
 			}
-				if ( keysSub == "set" && p.len() == 4 ) CLIExit( new bxrig.KeysEditor( cli ).setKeys( p[3], p[4], structKeyExists( args.options, "yes" ), structKeyExists( args.options, "force" ), asJson ) );
-				if ( keysSub == "reset" && p.len() == 3 ) CLIExit( new bxrig.KeysEditor( cli ).reset( p[3], structKeyExists( args.options, "yes" ), asJson ) );
-				if ( keysSub == "conflicts" && p.len() == 2 ) CLIExit( new bxrig.KeysEditor( cli ).conflicts( asJson ) );
-				if ( keysSub == "style" && p.len() <= 3 ) CLIExit( new bxrig.MacKeys( cli ).style( p.len() == 3 ? p[3] : "", args.options.keyboard ?: "", args.options.swap ?: "", structKeyExists( args.options, "yes" ), asJson ) );
-				if ( keysSub == "search" && p.len() == 3 ) CLIExit( new bxrig.KeysCmd( cli ).search( p[3], asJson ) );
-				if ( keysSub == "run" && p.len() == 3 ) CLIExit( new bxrig.KeysCmd( cli ).run( p[3], asJson ) );
+				if ( keysSub == "set" && p.len() == 4 ) CLIExit( new bxos.KeysEditor( cli ).setKeys( p[3], p[4], structKeyExists( args.options, "yes" ), structKeyExists( args.options, "force" ), asJson ) );
+				if ( keysSub == "reset" && p.len() == 3 ) CLIExit( new bxos.KeysEditor( cli ).reset( p[3], structKeyExists( args.options, "yes" ), asJson ) );
+				if ( keysSub == "conflicts" && p.len() == 2 ) CLIExit( new bxos.KeysEditor( cli ).conflicts( asJson ) );
+				if ( keysSub == "style" && p.len() <= 3 ) CLIExit( new bxos.MacKeys( cli ).style( p.len() == 3 ? p[3] : "", args.options.keyboard ?: "", args.options.swap ?: "", structKeyExists( args.options, "yes" ), asJson ) );
+				if ( keysSub == "search" && p.len() == 3 ) CLIExit( new bxos.KeysCmd( cli ).search( p[3], asJson ) );
+				if ( keysSub == "run" && p.len() == 3 ) CLIExit( new bxos.KeysCmd( cli ).run( p[3], asJson ) );
 				if ( keysSub == "mac" && p.len() <= 3 ) {
 				macAct = p.len() == 3 ? p[3] : "status";
-				macSvc = new bxrig.MacKeys( cli );
+				macSvc = new bxos.MacKeys( cli );
 				if ( macAct == "status" ) CLIExit( macSvc.status( asJson ) );
 				if ( macAct == "on" || macAct == "off" ) CLIExit( macSvc.set( macAct == "on", structKeyExists( args.options, "yes" ), asJson ) );
 			}
-				println( new bxrig.CommandSpec().usage( "keys" ) );
+				println( new bxos.CommandSpec().usage( "keys" ) );
 				CLIExit( xit.usage() );
 				break;
 			case "launchers":
 				// One application-menu entry per Control Center page, opt-in: launchers on|off|status [--yes] [--dry-run]. See COMMAND-CONTRACT.md 13.50.
 				lnWords = [];
 				for ( lni = 2; lni <= p.len(); lni++ ) lnWords.append( p[ lni ] );
-				CLIExit( new bxrig.Launchers( cli ).run( lnWords, structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), asJson ) );
+				CLIExit( new bxos.Launchers( cli ).run( lnWords, structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), asJson ) );
 				break;
 			case "assets":
 				// The embedded brand images: assets list | assets install [--yes] [--dry-run].
@@ -1215,40 +1215,40 @@ class {
 				if ( assetsSub == "wallpapers" ) {
 				assetsWords = [];
 				for ( asi = 3; asi <= p.len(); asi++ ) assetsWords.append( p[ asi ] );
-				CLIExit( new bxrig.WallpaperPacks( cli ).run( assetsWords, structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), asJson ) );
+				CLIExit( new bxos.WallpaperPacks( cli ).run( assetsWords, structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), asJson ) );
 			}
-				assetsSvc = new bxrig.Assets( cli );
+				assetsSvc = new bxos.Assets( cli );
 				if ( assetsSub == "list" ) CLIExit( assetsSvc.list( asJson ) );
 				if ( assetsSub == "install" ) CLIExit( assetsSvc.install( structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), asJson ) );
-				println( new bxrig.CommandSpec().usage( "assets" ) );
+				println( new bxos.CommandSpec().usage( "assets" ) );
 				CLIExit( xit.usage() );
 				break;
 			case "session":
-				// Which session the SDDM login screen preselects: session show | session set bxrig [--yes] [--dry-run].
+				// Which session the SDDM login screen preselects: session show | session set bxos [--yes] [--dry-run].
 				sessionSub = p.len() >= 2 ? p[2] : "";
-				sessionSvc = new bxrig.Session( cli );
+				sessionSvc = new bxos.Session( cli );
 				if ( sessionSub == "show" && p.len() == 2 ) CLIExit( sessionSvc.show( asJson ) );
 				if ( sessionSub == "set" && p.len() == 3 ) CLIExit( sessionSvc.set( p[3], structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), asJson ) );
-				println( new bxrig.CommandSpec().usage( "session" ) );
+				println( new bxos.CommandSpec().usage( "session" ) );
 				CLIExit( xit.usage() );
 				break;
 			case "login":
-				// The BxRig login screen (SDDM theme that follows the theme): login status | enable | disable | sync [--yes] [--dry-run].
+				// The BxOS login screen (SDDM theme that follows the theme): login status | enable | disable | sync [--yes] [--dry-run].
 				loginSub = p.len() >= 2 ? p[2] : "";
-				if ( arrayFind( [ "status", "enable", "disable", "sync" ], loginSub ) && p.len() == 2 ) CLIExit( new bxrig.LoginScreen( cli ).run( loginSub, structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), asJson ) );
-				if ( loginSub == "autologin" && p.len() == 3 ) CLIExit( new bxrig.LoginScreen( cli ).autologin( p[3], structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), asJson ) );
-				println( new bxrig.CommandSpec().usage( "login" ) );
+				if ( arrayFind( [ "status", "enable", "disable", "sync" ], loginSub ) && p.len() == 2 ) CLIExit( new bxos.LoginScreen( cli ).run( loginSub, structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), asJson ) );
+				if ( loginSub == "autologin" && p.len() == 3 ) CLIExit( new bxos.LoginScreen( cli ).autologin( p[3], structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), asJson ) );
+				println( new bxos.CommandSpec().usage( "login" ) );
 				CLIExit( xit.usage() );
 				break;
 			case "help":
 				// The command list and per-command usage, from docs/reference/cli.json (bootstrap/gen-docs.sh). Unknown commands exit 2.
 				hpWords = [];
 				for ( hpi = 2; hpi <= p.len(); hpi++ ) hpWords.append( p[ hpi ] );
-				CLIExit( new bxrig.Help( cli ).run( hpWords, asJson ) );
+				CLIExit( new bxos.Help( cli ).run( hpWords, asJson ) );
 				break;
 			default:
 				println( "Unsupported command: " & cmd );
-				println( "Run bxrig help" );
+				println( "Run bxos help" );
 				CLIExit( xit.usage() );
 		}
 	}

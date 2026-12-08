@@ -6,18 +6,18 @@ summary: From git clone to a working loop of edit, build and test.
 
 # Set up your dev machine
 
-You will clone the repository, build `dist/bxrig`, and run the tests. The first run takes a while (it may build MatchBox); every run after that is quick.
+You will clone the repository, build `dist/bxos`, and run the tests. The first run takes a while (it may build MatchBox); every run after that is quick.
 
 ## Quick start
 
 1. Clone the repository.
 
    ```bash
-   git clone https://github.com/ortus-boxlang/bxrig.git
-   cd bxrig
+   git clone https://github.com/ortus-boxlang/bx-os.git
+   cd bxos
    ```
 
-2. Run the setup script once. It asks which MatchBox to use, builds `dist/bxrig`, runs a smoke test and sets up this machine.
+2. Run the setup script once. It asks which MatchBox to use, builds `dist/bxos`, runs a smoke test and sets up this machine.
 
    ```bash
    scripts/setup-local.sh
@@ -26,7 +26,7 @@ You will clone the repository, build `dist/bxrig`, and run the tests. The first 
    To skip the question, name the choice:
 
    ```bash
-   bash scripts/setup-local.sh --matchbox branch --matchbox-branch bxrig
+   bash scripts/setup-local.sh --matchbox branch --matchbox-branch develop
    ```
 
 3. Turn on the pre-commit hook so formatting never fails in CI.
@@ -38,7 +38,7 @@ You will clone the repository, build `dist/bxrig`, and run the tests. The first 
 4. Check that everything works.
 
    ```bash
-   dist/bxrig version
+   dist/bxos version
    tests/run-all.sh
    ```
 
@@ -49,9 +49,9 @@ You will clone the repository, build `dist/bxrig`, and run the tests. The first 
 Each time you change code, do this.
 
 ```bash
-scripts/dev-build.sh                 # rebuild dist/bxrig
-dist/bxrig COMMAND --dry-run         # try your command by hand
-tests/run-all.sh dist/bxrig NAME     # run the tests whose name contains NAME
+scripts/dev-build.sh                 # rebuild dist/bxos
+dist/bxos COMMAND --dry-run         # try your command by hand
+tests/run-all.sh dist/bxos NAME     # run the tests whose name contains NAME
 bash scripts/format.sh               # tabs, LF, final newline
 bash tests/dry-test.sh               # the ratchet and the CI test list
 ```
@@ -59,7 +59,7 @@ bash tests/dry-test.sh               # the ratchet and the CI test list
 | Script | What it does |
 |---|---|
 | `scripts/setup-local.sh` | Picks a MatchBox, saves it in `.cache/dev.env`, builds, smoke-tests, provisions the machine. |
-| `scripts/dev-build.sh` | Rebuilds `dist/bxrig` with the saved MatchBox. `MATCHBOX=/path/to/matchbox` overrides it. |
+| `scripts/dev-build.sh` | Rebuilds `dist/bxos` with the saved MatchBox. `MATCHBOX=/path/to/matchbox` overrides it. |
 | `scripts/format.sh` | Formats the repository. `--check` lists what is unformatted and exits 1 (CI runs it first). |
 | `tests/run-all.sh` | Runs every test. See [Tests](tests.md). |
 | `tests/dry-test.sh` | The ratchet: banned patterns, the CI list and the format check. |
@@ -79,8 +79,8 @@ The `.bxs` unit tests and one-off tries run straight from `src/`, so they need n
 | Path | Contents |
 |---|---|
 | `src/Main.bx` | The router: one `case` per command. |
-| `src/bxrig/` | One class per feature. |
-| `src/bxrig/util/` | Shared helpers: `Cli`, `Out`, `Exit`, `Mutation`, `Proc`, `Env`, `Text`, `Res`, ... |
+| `src/bxos/` | One class per feature. |
+| `src/bxos/util/` | Shared helpers: `Cli`, `Out`, `Exit`, `Mutation`, `Proc`, `Env`, `Text`, `Res`, ... |
 | `docs/reference/cli.json` | The command registry: summaries, usage, flags. |
 | `catalog/`, `templates/`, `assets/`, `skills/` | Data files packed into the binary. |
 | `bootstrap/` | The installer and the `gen-*.sh` scripts. |
@@ -100,19 +100,19 @@ scripts/setup-local.sh --matchbox-branch feature/x --matchbox-repo someone/match
 scripts/setup-local.sh --matchbox-branch v0.14.0 --release
 ```
 
-`BXRIG_MATCHBOX_BRANCH` and `BXRIG_MATCHBOX_REPO` do the same; the flags win. `stable` and `snapshot` come from `mvm`; the script stops if they fail the probes (the snapshot lacks the class-sharing fix for now).
+`BXOS_MATCHBOX_BRANCH` and `BXOS_MATCHBOX_REPO` do the same; the flags win. `stable` and `snapshot` come from `mvm`; the script stops if they fail the probes (the snapshot lacks the class-sharing fix for now).
 
 ### Build without touching the machine
 
-After the build, `setup-local.sh` also installs packages and toolchains and starts `bxrig init`, like the web installer does. On a machine that is already set up, `scripts/setup-local.sh --local` rebuilds, installs the binary, wipes the BxRig and Noctalia config plus Noctalia's live state and caches, refreshes the installed plates and icon theme, re-runs the wizard and restarts the desktop. It is the way to see changed SVGs, layouts and settings locally.
+After the build, `setup-local.sh` also installs packages and toolchains and starts `bxos init`, like the web installer does. On a machine that is already set up, `scripts/setup-local.sh --local` rebuilds, installs the binary, wipes the BxOS and Noctalia config plus Noctalia's live state and caches, refreshes the installed plates and icon theme, re-runs the wizard and restarts the desktop. It is the way to see changed SVGs, layouts and settings locally.
 
 | Flag | Effect |
 |---|---|
 | `--no-build` | Only probe and save the choice. |
 | `--no-setup` | Build, but do not provision the machine. |
-| `--local` | Skip provisioning: install the fresh binary where the system-wide installer puts it (`BXRIG_BIN_DIR` if set, else `/usr/local/bin`), then reload a running desktop with `hyprctl reload` and `noctalia msg config-reload`. No packages, toolchains, PATH, core apps or wizard. |
-| `--no-wizard` | Provision, but skip `bxrig init`. |
-| `--defaults` | Run `bxrig init --defaults --yes` when there is no terminal. |
+| `--local` | Skip provisioning: install the fresh binary where the system-wide installer puts it (`BXOS_BIN_DIR` if set, else `/usr/local/bin`), then reload a running desktop with `hyprctl reload` and `noctalia msg config-reload`. No packages, toolchains, PATH, core apps or wizard. |
+| `--no-wizard` | Provision, but skip `bxos init`. |
+| `--defaults` | Run `bxos init --defaults --yes` when there is no terminal. |
 
 ### Generated files
 

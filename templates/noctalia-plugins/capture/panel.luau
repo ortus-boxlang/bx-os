@@ -1,13 +1,13 @@
 --!nonstrict
--- BxRig Capture panel (Super+Shift+5): one small panel for everything you capture from the screen. Built on framework.luau and kit.luau.
---   Screenshot   Screen, Region, Window. What happens after is the three switches below (`bxrig screenshot settings`): copy to the clipboard,
+-- BxOS Capture panel (Super+Shift+5): one small panel for everything you capture from the screen. Built on framework.luau and kit.luau.
+--   Screenshot   Screen, Region, Window. What happens after is the three switches below (`bxos screenshot settings`): copy to the clipboard,
 --                save a file, open Noctalia's editor first.
 --   Read         Text (OCR), QR code and Color are copied to the clipboard.
 --   Record       area (screen or a region you drag), sound (none, desktop, mic), webcam corner; Start. The panel closes and the recording
 --                runs; open the panel again (or click the bar timer) to stop it.
 -- A capture closes the panel first, then starts after a short pause so the panel is not in the picture. Colors are palette roles only.
 
-local bxrig = require("./bxrig.luau")
+local bxos = require("./bxos.luau")
 local kit = require("./kit.luau")
 local framework = require("./framework.luau")
 
@@ -38,11 +38,11 @@ local function reportRecording(action, res)
 	elseif action == "start" then
 		noctalia.notify("Recording started", "The red timer is now in the bar")
 	end
-	-- Stop shows the saved-file card from bxrig itself. A plugin callback is
+	-- Stop shows the saved-file card from bxos itself. A plugin callback is
 	-- intentionally not used here because the panel may already be closed.
 end
 
--- The `bxrig record` arguments for the chosen options.
+-- The `bxos record` arguments for the chosen options.
 local function recordArgs(s)
 	local args = { "record", "start" }
 	if s.area == "region" then
@@ -57,18 +57,18 @@ local function recordArgs(s)
 	return args
 end
 
--- Closes the panel, waits a moment so it is gone from the screen, then runs `bxrig ARGS` detached.
+-- Closes the panel, waits a moment so it is gone from the screen, then runs `bxos ARGS` detached.
 local function capture(args)
-	local argv = { "sh", "-c", 'sleep 0.5; exec "$@"', "bxrig-capture", bxrig.command() }
+	local argv = { "sh", "-c", 'sleep 0.5; exec "$@"', "bxos-capture", bxos.command() }
 	for _, a in ipairs(args) do
 		table.insert(argv, a)
 	end
 	panel.close()
 	local kind = args[2]
 	if kind == "color" then
-		noctalia.runStream("sleep 0.5; exec " .. shellQuote(bxrig.command()) .. " screenshot color", function() end)
+		noctalia.runStream("sleep 0.5; exec " .. shellQuote(bxos.command()) .. " screenshot color", function() end)
 	elseif kind == "ocr" or kind == "qr" then
-		noctalia.runAsync({ "noctalia", "msg", "panel-open", "bxrig/capture:progress", kind })
+		noctalia.runAsync({ "noctalia", "msg", "panel-open", "bxos/capture:progress", kind })
 	elseif args[1] == "record" then
 		noctalia.runAsync(argv, function(res)
 			reportRecording(kind, res)
@@ -185,7 +185,7 @@ local function view(self)
 		ui.glyph({ name = "camera", size = 24, color = "primary" }),
 		ui.label({ text = "Capture", fontSize = 19, fontWeight = "bold", flexGrow = 1 }),
 	}
-	for _, b in ipairs(bxrig.windowButtons({ plugin = "bxrig/capture", panel = "panel", tui = nil })) do
+	for _, b in ipairs(bxos.windowButtons({ plugin = "bxos/capture", panel = "panel", tui = nil })) do
 		table.insert(header, b)
 	end
 	table.insert(header, ui.button({ glyph = "close", variant = "ghost", controlSize = "sm", onClick = "onCloseClicked" }))
@@ -276,7 +276,7 @@ local function view(self)
 end
 
 P = framework.panel({
-	plugin = "bxrig/capture",
+	plugin = "bxos/capture",
 	id = "panel",
 	state = function()
 		return {

@@ -2,7 +2,7 @@
 -- Immediate, indeterminate progress for OCR and QR selection/decoding.
 -- The card owns the full command so it remains alive until the result is ready.
 
-local bxrig = require("./bxrig.luau")
+local bxos = require("./bxos.luau")
 
 local kind = "ocr"
 local startedAt = 0
@@ -49,7 +49,7 @@ function onOpen(context)
 	finished = false
 	panel.setWantsSecondTicks(true)
 	draw()
-	local command = "sleep 0.5; exec " .. shellQuote(bxrig.command()) .. " screenshot " .. kind
+	local command = "sleep 0.5; exec " .. shellQuote(bxos.command()) .. " screenshot " .. kind
 	noctalia.runAsync(command, function(res)
 		if res.exitCode ~= 0 or res.timedOut then
 			finish()

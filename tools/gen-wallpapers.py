@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Draws the BxRig wallpaper collection at 3840x2400 (16:10; a 16:9 screen crops a little off the top and bottom, a smaller one scales down sharply).
+"""Draws the BxOS wallpaper collection at 3840x2400 (16:10; a 16:9 screen crops a little off the top and bottom, a smaller one scales down sharply).
 
 Everything is computed, nothing is a photo, so it is crisp at any size: perspective grids from a distance field, light from blurred emissive layers,
 silhouettes from noise, stars, glow, a vignette and a little grain so the gradients do not band.
 
 Scenes (each takes the colours of a theme, or its own):
-  horizon   a neon grid running to a sun on the horizon, light trails (Tron)            horizon-wordmark adds the BxRig block letters
+  horizon   a neon grid running to a sun on the horizon, light trails (Tron)            horizon-wordmark adds the BxOS block letters
   city      a skyline in three layers, lit windows, a moon, fog
   aurora    ridges under curtains of light, a mirror lake
   orbit     a planet's limb with an atmosphere, stars, a nebula, a thin ring
@@ -14,10 +14,10 @@ Scenes (each takes the colours of a theme, or its own):
   waves     stacked ridge lines, one per row (Unknown Pleasures)
 
     python3 tools/gen-wallpapers.py                   the whole collection
-    python3 tools/gen-wallpapers.py bxrig nord        only these
-    WP_SCALE=0.25 python3 tools/gen-wallpapers.py bxrig    a quarter size preview
+    python3 tools/gen-wallpapers.py bxos nord        only these
+    WP_SCALE=0.25 python3 tools/gen-wallpapers.py bxos    a quarter size preview
 
-The accessible themes (contrast, colourblind) keep their plain wallpapers (tools/gen-contrast-wallpapers.py) and bxrig-retro its own
+The accessible themes (contrast, colourblind) keep their plain wallpapers (tools/gen-contrast-wallpapers.py) and bxos-retro its own
 (tools/gen-retro-wallpaper.py). Needs numpy and Pillow: a developer tool, the product has no Python. Then run bootstrap/gen-assets.sh."""
 import os, re, sys, zlib, math
 import numpy as np
@@ -28,7 +28,7 @@ SCALE = float(os.environ.get('WP_SCALE', '1'))
 W, H = int(3840 * SCALE), int(2400 * SCALE)
 PX = SCALE                      # one pixel of the 4K design, in pixels of this render
 
-# DOS Rebel, "BxRig" (bxrig ascii BxRig --font=dos-rebel)
+# DOS Rebel, "BxOS" (bxos ascii BxOS --font=dos-rebel)
 WORDMARK = [
 	" ███████████              ███████████    ███",
 	"░░███░░░░░███            ░░███░░░░░███  ░░░",
@@ -124,7 +124,7 @@ def palette(name):
 	return {k: (hexrgb(v) if isinstance(v, str) else v) for k, v in p.items()}
 
 def custom(dark, bg, deep, c1, c2, c3, c4=None):
-	"""A palette that is not a theme's (for the extra BxRig wallpapers). c1 is the accent, c2 to c4 neighbours."""
+	"""A palette that is not a theme's (for the extra BxOS wallpapers). c1 is the accent, c2 to c4 neighbours."""
 	return {'dark': dark, 'bg': hexrgb(bg), 'deep': hexrgb(deep), 'dim': hexrgb(bg), 'accent': hexrgb(c1), 'cyan': hexrgb(c2), 'blue': hexrgb(c2),
 			'magenta': hexrgb(c3), 'green': hexrgb(c1), 'orange': hexrgb(c4 or c3), 'yellow': hexrgb(c4 or c3), 'red': hexrgb(c3), 'fg': hexrgb('#ffffff')}
 
@@ -179,7 +179,7 @@ def stars(cv, rng, count, ymax=1.0, bright=1.0, tint=None):
 	cv.light(tint, blur(h2, 2.0) * 22 * bright)
 
 def wordmark(cv, p, cx, cy, cell=30, gradient=None, glow=1.0):
-	"""The BxRig block letters (cells twice as tall as wide), centred on cx,cy in 4K pixels. gradient: (left, right) colours."""
+	"""The BxOS block letters (cells twice as tall as wide), centred on cx,cy in 4K pixels. gradient: (left, right) colours."""
 	cw, ch = int(cell * PX), int(cell * 2 * PX)
 	rows = WORDMARK
 	mw, mh = max(len(r) for r in rows) * cw, len(rows) * ch
@@ -574,16 +574,16 @@ def scene_waves(name, p, rng, wm=False):
 # ---------------------------------------------------------------- the collection
 THEME_SCENE = {
 	# the themes, each with a scene that suits its character and its own colours
-	'bxrig': ('horizon', {'wm': True}),
-	'bxrig-light': ('horizon', {'wm': True}),
-	'bxrig-cyan': ('horizon', {}),
-	'bxrig-ember': ('city', {}),
-	'bxrig-forest': ('aurora', {}),
-	'bxrig-midnight': ('rain', {'wm': True}),
-	'bxrig-dawn': ('city', {}),
-	'bxrig-mint': ('waves', {}),
-	'bxrig-paper': ('waves', {}),
-	'bxrig-sky': ('horizon', {}),
+	'bxos': ('horizon', {'wm': True}),
+	'bxos-light': ('horizon', {'wm': True}),
+	'bxos-cyan': ('horizon', {}),
+	'bxos-ember': ('city', {}),
+	'bxos-forest': ('aurora', {}),
+	'bxos-midnight': ('rain', {'wm': True}),
+	'bxos-dawn': ('city', {}),
+	'bxos-mint': ('waves', {}),
+	'bxos-paper': ('waves', {}),
+	'bxos-sky': ('horizon', {}),
 	'catppuccin': ('orbit', {}),
 	'catppuccin-latte': ('city', {}),
 	'everforest': ('aurora', {}),
@@ -596,16 +596,16 @@ THEME_SCENE = {
 	'tokyo-night': ('city', {}),
 }
 
-# the extra BxRig collection: its own neon palettes (dark, bg, deep, accent, neighbour, third[, fourth])
+# the extra BxOS collection: its own neon palettes (dark, bg, deep, accent, neighbour, third[, fourth])
 EXTRA = {
-	'bxrig-tron': ('horizon', {'wm': True, 'tint2': hexrgb('#00e5ff')}, custom(True, '#05080f', '#05080f', '#ff8a1f', '#00e5ff', '#ff3d00')),
-	'bxrig-neon': ('horizon', {'sun': True}, custom(True, '#0b0420', '#0b0420', '#ff2ec4', '#35e8ff', '#8a2dff')),
-	'bxrig-city': ('city', {'wm': True}, custom(True, '#070a18', '#070a18', '#35e8ff', '#00ff78', '#ff2ec4')),
-	'bxrig-aurora': ('aurora', {}, custom(True, '#050a14', '#050a14', '#00ff78', '#35e8ff', '#9d5cff')),
-	'bxrig-orbit': ('orbit', {'wm': True}, custom(True, '#04060c', '#04060c', '#00ff78', '#35e8ff', '#7a2dff')),
-	'bxrig-circuit': ('circuit', {'wm': True}, custom(True, '#04080a', '#04080a', '#00ff78', '#35e8ff', '#ffd400')),
-	'bxrig-rain': ('rain', {'wm': True}, custom(True, '#02070a', '#02070a', '#00ff78', '#7dffb4', '#35e8ff')),
-	'bxrig-waves': ('waves', {'wm': True}, custom(True, '#04070d', '#04070d', '#35e8ff', '#00ff78', '#9d5cff')),
+	'bxos-tron': ('horizon', {'wm': True, 'tint2': hexrgb('#00e5ff')}, custom(True, '#05080f', '#05080f', '#ff8a1f', '#00e5ff', '#ff3d00')),
+	'bxos-neon': ('horizon', {'sun': True}, custom(True, '#0b0420', '#0b0420', '#ff2ec4', '#35e8ff', '#8a2dff')),
+	'bxos-city': ('city', {'wm': True}, custom(True, '#070a18', '#070a18', '#35e8ff', '#00ff78', '#ff2ec4')),
+	'bxos-aurora': ('aurora', {}, custom(True, '#050a14', '#050a14', '#00ff78', '#35e8ff', '#9d5cff')),
+	'bxos-orbit': ('orbit', {'wm': True}, custom(True, '#04060c', '#04060c', '#00ff78', '#35e8ff', '#7a2dff')),
+	'bxos-circuit': ('circuit', {'wm': True}, custom(True, '#04080a', '#04080a', '#00ff78', '#35e8ff', '#ffd400')),
+	'bxos-rain': ('rain', {'wm': True}, custom(True, '#02070a', '#02070a', '#00ff78', '#7dffb4', '#35e8ff')),
+	'bxos-waves': ('waves', {'wm': True}, custom(True, '#04070d', '#04070d', '#35e8ff', '#00ff78', '#9d5cff')),
 }
 
 def build(name):
@@ -624,13 +624,13 @@ def main():
 	if not names:
 		import json
 		manifest = json.load(open(os.path.join(root, 'assets', 'wallpapers', 'manifest.json')))
-		names = sorted(e['file'][:-5] for c in manifest['collections'] if c['id'] in ('bxrig-themes', 'bxrig')
+		names = sorted(e['file'][:-5] for c in manifest['collections'] if c['id'] in ('bxos-themes', 'bxos')
 			for e in c['wallpapers'] if e['file'][:-5] in THEME_SCENE or e['file'][:-5] in EXTRA)
 	out_dir = os.path.join(root, 'assets', 'wallpapers')
 	for name in names:
 		im = build(name)
 		if SCALE == 1:
-			collection = 'bxrig' if name in EXTRA else 'bxrig-themes'
+			collection = 'bxos' if name in EXTRA else 'bxos-themes'
 			path = os.path.join(out_dir, collection, name + '.webp')
 			os.makedirs(os.path.dirname(path), exist_ok=True)
 			im.save(path, 'WEBP', quality=92, method=6)

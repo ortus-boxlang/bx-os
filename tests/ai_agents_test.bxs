@@ -1,16 +1,16 @@
-// BoxLang agents (bx-agents projects): the agent name from Agent.yml, ports, the bxrig profile block, the service text, what is
+// BoxLang agents (bx-agents projects): the agent name from Agent.yml, ports, the bxos profile block, the service text, what is
 // handed to bxAgents, the Control Center rows and the bar's BoxLang tab. Pure: nothing is installed or started.
 // Run from src/: (cd src && matchbox ../tests/ai_agents_test.bxs)
 testkit = new lib.Check( "boxlang agents" );
 nl = chr( 10 );
-hub = new bxrig.AiAgentHub( new bxrig.util.Cli( "test" ) );
+hub = new bxos.AiAgentHub( new bxos.util.Cli( "test" ) );
 
 // ---- the agent name ----
 testkit.check( "name: the top-level name of Agent.yml", hub.nameFrom( "name: Boxy" & nl & "model: x", "folder" ) == "Boxy" );
 testkit.check( "name: quotes and a comment are not part of it", hub.nameFrom( "name: ""Inbox Helper""  ## the inbox" & nl, "f" ) == "Inbox Helper" );
 testkit.check( "name: an indented name is not the agent's", hub.nameFrom( "profiles:" & nl & "  name: deep" & nl, "Folder" ) == "Folder" );
 testkit.check( "name: none means the folder name", hub.nameFrom( "model: x", "Researcher" ) == "Researcher" );
-testkit.check( "unit: one per agent, safe characters", hub.unitOf( "Inbox Helper" ) == "bxrig-agent-inbox-helper.service" );
+testkit.check( "unit: one per agent, safe characters", hub.unitOf( "Inbox Helper" ) == "bxos-agent-inbox-helper.service" );
 
 // ---- ports and lookups ----
 st = { root: "", default: "", entries: [] };
@@ -34,10 +34,10 @@ testkit.check( "pass: nothing after the agent", hub.after( [ "ai", "agents", "Bo
 argv = hub.passArgv( "/h/Agents/Boxy", [ "routines", "list", "--json" ] );
 testkit.check( "pass: the verb, the project, then the rest", argv[ 2 ] == "routines" && argv[ 3 ] == "--projectRoot=/h/Agents/Boxy" && argv[ 4 ] == "list" && argv[ 5 ] == "--json" );
 
-// ---- the bxrig profile ----
-prof = new bxrig.AiAgentProfile();
+// ---- the bxos profile ----
+prof = new bxos.AiAgentProfile();
 added = prof.add( "", "http://127.0.0.1:8089/v1", "qwen3.5-0.8b" );
-testkit.check( "profile: a new file gets the marked block", find( prof.begin(), added.text ) == 1 && find( "profiles:" & nl & "  bxrig:", added.text ) && find( "baseURL: ""http://127.0.0.1:8089/v1""", added.text ) && find( "model: qwen3.5-0.8b", added.text ) );
+testkit.check( "profile: a new file gets the marked block", find( prof.begin(), added.text ) == 1 && find( "profiles:" & nl & "  bxos:", added.text ) && find( "baseURL: ""http://127.0.0.1:8089/v1""", added.text ) && find( "model: qwen3.5-0.8b", added.text ) );
 mine = "chat:" & nl & "  shell: true" & nl;
 withBlock = prof.add( mine, "http://127.0.0.1:8089/v1", "a" ).text;
 testkit.check( "profile: the person's own settings stay", left( withBlock, len( mine ) ) == mine );
@@ -45,7 +45,7 @@ again = prof.add( withBlock, "http://127.0.0.1:8089/v1", "b" ).text;
 testkit.check( "profile: written again, one block with the new model", ( len( again ) - len( replace( again, prof.begin(), "", "all" ) ) ) / len( prof.begin() ) == 1 && find( "model: b", again ) && !find( "model: a", again ) );
 testkit.check( "profile: removing it leaves the rest as it was", prof.remove( again ) == mine );
 clash = prof.add( "profiles:" & nl & "  fast:" & nl & "    model: x" & nl, "u", "m" );
-testkit.check( "profile: a profiles: of their own is not rewritten", structKeyExists( clash, "error" ) && clash.lines[ 1 ] == "  bxrig:" );
+testkit.check( "profile: a profiles: of their own is not rewritten", structKeyExists( clash, "error" ) && clash.lines[ 1 ] == "  bxos:" );
 testkit.check( "profile: no local model, no profile", !prof.write( "", "u" ).ok );
 
 // ---- the service ----
@@ -53,11 +53,11 @@ unit = hub.unitText( { name: "Boxy", path: "/h/Agents/Boxy", port: 8790 } );
 testkit.check( "unit: builds first", reFind( "ExecStartPre=\S*bxAgents build --projectRoot=/h/Agents/Boxy --no-banner", unit ) );
 testkit.check( "unit: runs the miniserver in .build in the foreground, on its port and loopback", find( "ExecStart=/bin/sh -c ""cd .build && ", unit ) && find( "boxlang-miniserver --port 8790 --host 127.0.0.1""", unit ) );
 testkit.check( "unit: the build's own BoxLang home for the server only, not the build before it", find( "BOXLANG_HOME=/h/Agents/Boxy/.build/runtime exec ", unit ) && !find( "Environment=BOXLANG_HOME", unit ) );
-testkit.check( "unit: BxRig's path for the agent's tools", find( "Environment=BXRIG_SELF=", unit ) > 0 );
+testkit.check( "unit: BxOS's path for the agent's tools", find( "Environment=BXOS_SELF=", unit ) > 0 );
 testkit.check( "unit: restarts after a crash, starts with the session", find( "Restart=on-failure", unit ) && find( "WantedBy=default.target", unit ) );
 
 // ---- the Control Center ----
-cc = new bxrig.BoxlangAgentsProvider( true );
+cc = new bxos.BoxlangAgentsProvider( true );
 rows = cc.load();
 testkit.check( "page: one row per agent, by name", rows.len() == 4 && rows[ 1 ].name == "Boxy" );
 testkit.check( "page: the default and the running ones marked", rows[ 1 ].mark == "●" && rows[ 2 ].mark == "✓" && rows[ 3 ].state == "stopped" && rows[ 3 ].where == ":8792" );
@@ -70,8 +70,8 @@ s3 = acts[ "s" ].run( rows[ 3 ] );
 testkit.check( "page: s stops a running agent and starts a stopped one", s1.args[ 3 ] == "stop" && s3.args[ 3 ] == "start" && s3.args[ 4 ] == "Researcher" );
 testkit.check( "page: o only for a running agent", acts[ "o" ].run( rows[ 1 ] ).argv[ 2 ] == "http://127.0.0.1:8790/" && structIsEmpty( acts[ "o" ].run( rows[ 3 ] ) ) );
 testkit.check( "page: d not for the default one", structIsEmpty( acts[ "d" ].run( rows[ 1 ] ) ) && acts[ "d" ].run( rows[ 2 ] ).args[ 4 ] == "Inbox" );
-testkit.check( "page: l shows its journal", acts[ "l" ].run( rows[ 1 ] ).argv[ 4 ] == "bxrig-agent-boxy.service" );
-testkit.check( "page: registered after Agents", new bxrig.ControlCenterPages().find( "ai-boxlang" ).title == "BoxLang agents" );
+testkit.check( "page: l shows its journal", acts[ "l" ].run( rows[ 1 ] ).argv[ 4 ] == "bxos-agent-boxy.service" );
+testkit.check( "page: registered after Agents", new bxos.ControlCenterPages().find( "ai-boxlang" ).title == "BoxLang agents" );
 
 // ---- the bar ----
 root = "../templates/noctalia-plugins/agents/";
@@ -81,16 +81,16 @@ testkit.check( "bar: the panel has a BoxLang tab and loads boxlang.luau", find( 
 testkit.check( "bar: the BoxLang tab runs the commands it documents", find( '"ai", "agents", "--json"', blSrc ) && find( '"ai", "agents", running and "stop" or "start", str(a.name)', blSrc ) && find( '" ai agents " .. shq(a.name) .. " chat"', blSrc ) && find( '"ai", "agents", "install", "--yes"', blSrc ) && find( 'tui ai-boxlang', blSrc ) );
 testkit.check( "bar: no em or en dashes", !reFind( chr( 8212 ) & "|" & chr( 8211 ), panelSrc & blSrc ) );
 // ---- 11b: Boxy, chat, the skill review, asking a running agent ----
-testkit.check( "boxy: the template is four files", hub.boxyFiles().toList( "," ) == "Agent.bx,gateways/chat.bx,instructions.md,tools/BxRig.bx" );
-boxyAgent = new bxrig.util.Res().text( "templates/agents/boxy/Agent.bx" );
-boxyTools = new bxrig.util.Res().text( "templates/agents/boxy/tools/BxRig.bx" );
-testkit.check( "boxy: the local model, a checkpointer and the approval step", find( "profile : ""bxrig""", boxyAgent ) && find( "withCheckpointer(", boxyAgent ) && find( "HumanInTheLoopMiddleware(", boxyAgent ) );
+testkit.check( "boxy: the template is four files", hub.boxyFiles().toList( "," ) == "Agent.bx,gateways/chat.bx,instructions.md,tools/BxOS.bx" );
+boxyAgent = new bxos.util.Res().text( "templates/agents/boxy/Agent.bx" );
+boxyTools = new bxos.util.Res().text( "templates/agents/boxy/tools/BxOS.bx" );
+testkit.check( "boxy: the local model, a checkpointer and the approval step", find( "profile : ""bxos""", boxyAgent ) && find( "withCheckpointer(", boxyAgent ) && find( "HumanInTheLoopMiddleware(", boxyAgent ) );
 needs = reMatch( """[a-z_]+""", mid( boxyAgent, find( "NEEDS_OK", boxyAgent ), find( "];", boxyAgent, find( "NEEDS_OK", boxyAgent ) ) - find( "NEEDS_OK", boxyAgent ) ) );
 tools = reMatch( "function [a-z_]+\(", boxyTools ).map( function( t ) { return mid( t, 10, len( t ) - 10 ); } );
 missing = needs.filter( function( n ) { return !arrayFind( tools, replace( n, """", "", "all" ) ); } );
 testkit.check( "boxy: every tool that waits for an OK is a real tool", needs.len() == 22 && missing.len() == 0 );
-testkit.check( "boxy: tools that change something pass --yes where BxRig asks for it", find( """install"", arguments.id, ""--yes""", boxyTools ) && find( """system"", ""update"", ""--yes""", boxyTools ) );
-testkit.check( "boxy: each tool runs bxrig with --json", find( "argv.append( ""--json"" )", boxyTools ) && find( "getSystemSetting( ""BXRIG_SELF"", ""bxrig"" )", boxyTools ) );
+testkit.check( "boxy: tools that change something pass --yes where BxOS asks for it", find( """install"", arguments.id, ""--yes""", boxyTools ) && find( """system"", ""update"", ""--yes""", boxyTools ) );
+testkit.check( "boxy: each tool runs bxos with --json", find( "argv.append( ""--json"" )", boxyTools ) && find( "getSystemSetting( ""BXOS_SELF"", ""bxos"" )", boxyTools ) );
 proj = { name: "Boxy", path: "/h/Agents/Boxy", port: 8790 };
 c1 = hub.chatArgv( proj, false );
 c2 = hub.chatArgv( proj, true );
@@ -113,7 +113,7 @@ sse = "event: thread" & nl & "data: {""threadId"":""t""}" & nl & nl
 rs = hub.resumeSummary( sse );
 testkit.check( "approve: the tools that ran, the answer, and what it waits for next", rs.tools.toList( "," ) == "theme_set" && rs.answer == "Theme changed." && rs.pending.len() == 1 && rs.pending[ 1 ].tool == "screen_lock" );
 testkit.check( "reserved: the new commands", arrayFind( hub.reserved(), "setup" ) && !arrayFind( hub.reserved(), "boxy" ) && arrayFind( hub.reserved(), "ask" ) && arrayFind( hub.reserved(), "skills" ) && arrayFind( hub.reserved(), "chat" ) );
-keyRows = new bxrig.Shortcuts( {} ).table().filter( function( r ) { return r.id == "agent-chat" || r.id == "agent-web"; } );
+keyRows = new bxos.Shortcuts( {} ).table().filter( function( r ) { return r.id == "agent-chat" || r.id == "agent-web"; } );
 testkit.check( "keys: Super+Period chats, Super+Shift+Period opens the web page", keyRows.len() == 2 && keyRows[ 1 ].words == "ai agents chat --window" && keyRows[ 2 ].words == "ai agents open" );
 boxySrc = fileRead( root & "boxy.luau" );
 testkit.check( "bar: a Boxy tab that asks, approves and rejects, and flags new skills", find( 'require("./boxy.luau")', panelSrc ) && find( '{ "boxy", "Boxy"', panelSrc ) && find( '"ai", "agents", "ask", question, "--json"', boxySrc ) && find( '"ai", "agents", verb, thread, "--json"', boxySrc ) && find( 'ai agents skills', boxySrc ) && find( '"ai", "agents", "setup", "--yes"', boxySrc ) );

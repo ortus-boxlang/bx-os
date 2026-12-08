@@ -1,10 +1,10 @@
 --!nonstrict
--- BxRig Capture preview card: after a screenshot is taken, a small card in the top right corner shows the picture with Edit, Folder and
+-- BxOS Capture preview card: after a screenshot is taken, a small card in the top right corner shows the picture with Edit, Folder and
 -- Delete. It closes itself after a few seconds, and stays while the pointer is on it. Opened with the file as its context:
---   noctalia msg panel-open bxrig/capture:card /path/to/screenshot.png
+--   noctalia msg panel-open bxos/capture:card /path/to/screenshot.png
 -- It is a persistent floating panel, so it does not replace the panel you have open and does not take the keyboard.
 
-local bxrig = require("./bxrig.luau")
+local bxos = require("./bxos.luau")
 local kit = require("./kit.luau")
 local framework = require("./framework.luau")
 
@@ -38,7 +38,7 @@ local function view(self)
 end
 
 P = framework.panel({
-	plugin = "bxrig/capture",
+	plugin = "bxos/capture",
 	id = "card",
 	swappable = false,
 	state = function()

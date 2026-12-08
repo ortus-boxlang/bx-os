@@ -15,7 +15,7 @@ const fs = require('fs'), path = require('path');
 	// The app icon: transparent PNGs, the simplified drawing up to 48 px and the laptop from 64 px (the same SVG rendered at each size by the browser).
 	fs.mkdirSync(path.resolve(__dirname, 'icons'), { recursive: true });
 	for (const size of [16, 24, 32, 48, 64, 128, 256]) {
-		const src = size <= 48 ? 'icons/bxrig-small.svg' : 'icons/bxrig.svg';
+		const src = size <= 48 ? 'icons/bxos-small.svg' : 'icons/bxos.svg';
 		const p = await b.newPage({ viewport: { width: size, height: size } });
 		const data = fs.readFileSync(path.resolve(__dirname, src)).toString('base64');
 		await p.setContent(`<body style="margin:0;background:transparent"><img id="i" src="data:image/svg+xml;base64,${data}" width="${size}" height="${size}" style="display:block"></body>`);
@@ -24,7 +24,7 @@ const fs = require('fs'), path = require('path');
 		await p.close();
 	}
 	// The bar plates (assets/icons/plates/*.svg): 128 px PNGs next to the SVGs.
-	for (const name of ['bxrig-menu', 'bxrig-grid']) {
+	for (const name of ['bxos-menu', 'bxos-grid']) {
 		const p = await b.newPage({ viewport: { width: 128, height: 128 } });
 		const data = fs.readFileSync(path.resolve(__dirname, `icons/plates/${name}.svg`)).toString('base64');
 		await p.setContent(`<body style="margin:0;background:transparent"><img id="i" src="data:image/svg+xml;base64,${data}" width="128" height="128" style="display:block"></body>`);

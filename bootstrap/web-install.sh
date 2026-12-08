@@ -1,37 +1,37 @@
 #!/usr/bin/env bash
-# BxRig installer (published as install.sh): one line, then the setup wizard.
-#   curl -fsSL https://downloads.ortussolutions.com/ortussolutions/bxrig/install.sh | bash
+# BxOS installer (published as install.sh): one line, then the setup wizard.
+#   curl -fsSL https://downloads.ortussolutions.com/ortussolutions/bxos/install.sh | bash
 # No human input:
 #   curl -fsSL .../install.sh | bash -s -- --yes [--answers answers.json] [--channel beta]
 # Options: --yes|-y (never ask), --answers FILE (the wizard answers to apply), --channel stable|beta (beta until the first stable release), --no-wizard, --dry-run,
-#          --base-url URL (default https://downloads.ortussolutions.com/ortussolutions/bxrig; BXRIG_BASE_URL), -h|--help.
-#          --source stable|beta|github:OWNER/REPO@REF (BXRIG_SOURCE; the github source is for testing a branch: UNSIGNED, needs --yes
-#          or the typed word "unsigned"; github:@REF and github:REF mean the default repository ortus-boxlang/BxRig),
-#          MatchBox: stable by default (the prebuilt bxrig only needs it as the toolchain); --snapshot (BXRIG_MATCHBOX_CHANNEL=snapshot) installs the
-#          snapshot build; --matchbox-branch REF [--matchbox-repo OWNER/NAME] (BXRIG_MATCHBOX_BRANCH, BXRIG_MATCHBOX_REPO) builds that branch with cargo
-#          (see bootstrap/install.sh). A github source compiles bxrig, so it builds the manifest's MatchBox branch (bxrig) unless you name another.
-# It downloads the channel's bxrig binary and bootstrap bundle, verifies the Ed25519 signature of the release information and the SHA-256 of both files, runs the install stages (packages, toolchains,
-# binary, PATH in your shell files, core apps) and then the wizard. Everything is logged to ~/.cache/bxrig/install.log. Needs CachyOS, Arch, openSUSE Tumbleweed or
+#          --base-url URL (default https://downloads.ortussolutions.com/ortussolutions/bxos; BXOS_BASE_URL), -h|--help.
+#          --source stable|beta|github:OWNER/REPO@REF (BXOS_SOURCE; the github source is for testing a branch: UNSIGNED, needs --yes
+#          or the typed word "unsigned"; github:@REF and github:REF mean the default repository ortus-boxlang/BxOS),
+#          MatchBox: stable by default (the prebuilt bxos only needs it as the toolchain); --snapshot (BXOS_MATCHBOX_CHANNEL=snapshot) installs the
+#          snapshot build; --matchbox-branch REF [--matchbox-repo OWNER/NAME] (BXOS_MATCHBOX_BRANCH, BXOS_MATCHBOX_REPO) builds that branch with cargo
+#          (see bootstrap/install.sh). A github source compiles bxos, so it builds the manifest's MatchBox branch (develop) unless you name another.
+# It downloads the channel's bxos binary and bootstrap bundle, verifies the Ed25519 signature of the release information and the SHA-256 of both files, runs the install stages (packages, toolchains,
+# binary, PATH in your shell files, core apps) and then the wizard. Everything is logged to ~/.cache/bxos/install.log. Needs CachyOS, Arch, openSUSE Tumbleweed or
 # Slowroll, Ubuntu 26.04 or Debian 13, a normal user, sudo.
 set -Eeuo pipefail
 
-BASE="${BXRIG_BASE_URL:-https://downloads.ortussolutions.com/ortussolutions/bxrig}"
+BASE="${BXOS_BASE_URL:-https://downloads.ortussolutions.com/ortussolutions/bxos}"
 # The channel when none is asked for. The stable channel only exists once a v* tag has been published, so until the first one it is beta;
-# flip this to stable (and the same default in src/bxrig/Update.bx) with the first release.
+# flip this to stable (and the same default in src/bxos/Update.bx) with the first release.
 DEFAULT_CHANNEL=beta
-CHANNEL="${BXRIG_CHANNEL:-$DEFAULT_CHANNEL}"
+CHANNEL="${BXOS_CHANNEL:-$DEFAULT_CHANNEL}"
 YES=no; ANSWERS=""; WIZARD=yes; DRY=no; MB_REPO_FLAG=no; MB_SNAPSHOT_FLAG=no; MB_BRANCH_FLAG=no
-TOKEN=""; SOURCE="${BXRIG_SOURCE:-}"; CHANNEL_SET=no; SRC_KIND=channel; GH_OWNER=""; GH_REPO=""; GH_REF=""; GH_SHA=""; TREE=""
-MB_BRANCH_ARG="${BXRIG_MATCHBOX_BRANCH:-}"; MB_REPO_ARG="${BXRIG_MATCHBOX_REPO:-}"; MB_FROM_SOURCE=no; MB_SNAPSHOT=no
-[[ "${BXRIG_MATCHBOX_CHANNEL:-}" != snapshot ]] || MB_SNAPSHOT=yes
+TOKEN=""; SOURCE="${BXOS_SOURCE:-}"; CHANNEL_SET=no; SRC_KIND=channel; GH_OWNER=""; GH_REPO=""; GH_REF=""; GH_SHA=""; TREE=""
+MB_BRANCH_ARG="${BXOS_MATCHBOX_BRANCH:-}"; MB_REPO_ARG="${BXOS_MATCHBOX_REPO:-}"; MB_FROM_SOURCE=no; MB_SNAPSHOT=no
+[[ "${BXOS_MATCHBOX_CHANNEL:-}" != snapshot ]] || MB_SNAPSHOT=yes
 MBARGS=()
-GH_DEFAULT_REPO="ortus-boxlang/BxRig"
+GH_DEFAULT_REPO="ortus-boxlang/BxOS"
 # Test hooks: where the github source talks to (never set these in real use; the token is sent to these hosts).
-GH_API="${BXRIG_GITHUB_API:-https://api.github.com}"; GH_CODELOAD="${BXRIG_GITHUB_CODELOAD:-https://codeload.github.com}"; GH_GIT="${BXRIG_GITHUB_GIT:-https://github.com}"
-TTY="${BXRIG_TTY:-/dev/tty}"
+GH_API="${BXOS_GITHUB_API:-https://api.github.com}"; GH_CODELOAD="${BXOS_GITHUB_CODELOAD:-https://codeload.github.com}"; GH_GIT="${BXOS_GITHUB_GIT:-https://github.com}"
+TTY="${BXOS_TTY:-/dev/tty}"
 # The release public key (Ed25519, base64 of the PEM). CI fills it in when it publishes install.sh; left as is, a development copy only
-# checks SHA-256. BXRIG_PUBKEY_B64 overrides it (tests).
-PUBKEY_B64="${BXRIG_PUBKEY_B64:-@@PUBKEY_B64@@}"
+# checks SHA-256. BXOS_PUBKEY_B64 overrides it (tests).
+PUBKEY_B64="${BXOS_PUBKEY_B64:-@@PUBKEY_B64@@}"
 C_RESET="" C_BOLD="" C_DIM="" C_OK="" C_WARN="" C_ERR="" C_ACC=""
 RICH=no; INSTALL_LOG=""; TMP=""; PID=""
 
@@ -70,7 +70,7 @@ parse_args() {
 	if [[ $MB_SNAPSHOT_FLAG == yes && ( $MB_BRANCH_FLAG == yes || $MB_FROM_SOURCE == yes ) ]]; then die "--snapshot and --matchbox-branch cannot be combined: pick one MatchBox"; fi
 	if [[ $MB_SNAPSHOT_FLAG == yes && $MB_BRANCH_FLAG == no ]]; then MB_BRANCH_ARG=""; fi
 	if [[ $MB_SNAPSHOT_FLAG == no && ( $MB_BRANCH_FLAG == yes || $MB_FROM_SOURCE == yes ) ]]; then MB_SNAPSHOT=no; fi
-	if [[ $MB_SNAPSHOT == yes && -n "$MB_BRANCH_ARG" ]]; then die "BXRIG_MATCHBOX_CHANNEL=snapshot and BXRIG_MATCHBOX_BRANCH cannot be combined: pick one MatchBox"; fi
+	if [[ $MB_SNAPSHOT == yes && -n "$MB_BRANCH_ARG" ]]; then die "BXOS_MATCHBOX_CHANNEL=snapshot and BXOS_MATCHBOX_BRANCH cannot be combined: pick one MatchBox"; fi
 	if [[ $MB_BRANCH_FLAG == yes && -z "$MB_BRANCH_ARG" ]] || { [[ -n "$MB_BRANCH_ARG" ]] && ! valid_ref "$MB_BRANCH_ARG"; }; then
 		die "bad MatchBox branch '$(printable "$MB_BRANCH_ARG")' (letters, digits and . _ / @ + - only; no leading dash, no ..)"
 	fi
@@ -214,11 +214,11 @@ verify_properties() {
 prop() { sed -n "s/^$2=//p" "$1" | head -n 1; }
 
 preflight() {
-	# BXRIG_INSTALL_ALLOW_ROOT=1 is for the test suite only
-	[[ "$(id -u)" != 0 || "${BXRIG_INSTALL_ALLOW_ROOT:-}" == 1 ]] || die "run this as your normal user, not as root (sudo is used only where needed)"
+	# BXOS_INSTALL_ALLOW_ROOT=1 is for the test suite only
+	[[ "$(id -u)" != 0 || "${BXOS_INSTALL_ALLOW_ROOT:-}" == 1 ]] || die "run this as your normal user, not as root (sudo is used only where needed)"
 	# the package manager of a supported distribution (install.sh checks the release itself)
 	PM=""; for t in pacman zypper apt-get; do command -v "$t" >/dev/null 2>&1 && { PM="$t"; break; }; done
-	[[ -n "$PM" ]] || die "BxRig needs CachyOS, Arch Linux, openSUSE Tumbleweed or Slowroll, Ubuntu 26.04 or Debian 13 (no pacman, zypper or apt-get was found)"
+	[[ -n "$PM" ]] || die "BxOS needs CachyOS, Arch Linux, openSUSE Tumbleweed or Slowroll, Ubuntu 26.04 or Debian 13 (no pacman, zypper or apt-get was found)"
 	command -v curl >/dev/null 2>&1 || die "curl is required"
 	command -v sha256sum >/dev/null 2>&1 || die "sha256sum is required"
 	# a minimal image may lack these; say so before any download instead of failing in the middle
@@ -241,7 +241,7 @@ ask_sudo() {
 confirm() {
 	[[ $YES == yes ]] && return 0
 	[[ -r "$TTY" ]] || { note "no terminal to ask on; continuing (use --yes to silence this)"; return 0; }
-	printf '\n  Install BxRig (%s channel) and start the setup wizard? [Y/n] ' "$CHANNEL" >"$TTY"
+	printf '\n  Install BxOS (%s channel) and start the setup wizard? [Y/n] ' "$CHANNEL" >"$TTY"
 	local a; IFS= read -r a <"$TTY" || a=n
 	case "${a:-Y}" in [Yy]*|"") ;; *) printf '  Cancelled. Nothing was changed.\n'; exit 2 ;; esac
 }
@@ -274,7 +274,7 @@ unsigned_warning() {
 	printf '\n'
 	warn "${C_BOLD}UNSIGNED DEVELOPMENT SOURCE${C_RESET}"
 	warn "github:$GH_OWNER/$GH_REPO@$GH_REF, commit ${GH_SHA:-not resolved yet}"
-	warn "This is not a release: there is no signature and no checksum from the BxRig downloads. It builds and runs whatever that branch"
+	warn "This is not a release: there is no signature and no checksum from the BxOS downloads. It builds and runs whatever that branch"
 	warn "contains, as your user and with sudo for the package steps. Only continue for a source you trust."
 	printf '\n' >&2
 }
@@ -303,7 +303,7 @@ fetch_tree() {  # download and unpack the tarball of REF into $TMP/tree; sets TR
 	awk -F/ -v t="$top" '$1 != t {bad = 1} END {exit bad}' "$TMP/source.list" || die "the source archive has no single top folder; nothing was installed"
 	mkdir -p "$TMP/tree" && tar -xzf "$TMP/source.tar.gz" -C "$TMP/tree"
 	TREE="$TMP/tree/$top"
-	[[ -f "$TREE/bootstrap/install.sh" && -f "$TREE/box.json" && -f "$TREE/src/Main.bx" ]] || die "that source is not a BxRig tree (no bootstrap/install.sh, box.json or src/Main.bx)"
+	[[ -f "$TREE/bootstrap/install.sh" && -f "$TREE/box.json" && -f "$TREE/src/Main.bx" ]] || die "that source is not a BxOS tree (no bootstrap/install.sh, box.json or src/Main.bx)"
 	got="$(tarball_commit "$TMP/source.tar.gz" "$top")"
 	if [[ -n "$got" ]]; then
 		[[ -z "$GH_SHA" || "$GH_SHA" == "$got" ]] || warn "the branch moved while downloading: resolved $GH_SHA, downloaded $got"
@@ -311,15 +311,15 @@ fetch_tree() {  # download and unpack the tarball of REF into $TMP/tree; sets TR
 	fi
 	info "unpacked ${GH_SHA:-(commit unknown)}"
 }
-record_source() {  # the log and a small file next to the MatchBox home; bxrig update does not read it (see the docs)
-	local dir="${BXRIG_HOME:-$HOME/.local/share/bxrig}"
+record_source() {  # the log and a small file next to the MatchBox home; bxos update does not read it (see the docs)
+	local dir="${BXOS_HOME:-$HOME/.local/share/bxos}"
 	printf 'source: github:%s/%s@%s\ncommit: %s\nsigned: no (unsigned development source)\n' "$GH_OWNER" "$GH_REPO" "$GH_REF" "${GH_SHA:-unknown}" >>"$INSTALL_LOG"
 	[[ "${1:-}" == log ]] && return 0
 	mkdir -p "$dir" && printf 'source=github:%s/%s@%s\ncommit=%s\nsigned=no\ninstalled=%s\n' "$GH_OWNER" "$GH_REPO" "$GH_REF" "${GH_SHA:-unknown}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$dir/install-source" && chmod 600 "$dir/install-source"
 	return 0
 }
 github_main() {
-	# this source is compiled, and only a MatchBox with the terminal UI can: build the manifest's branch (bxrig) unless the user chose a MatchBox
+	# this source is compiled, and only a MatchBox with the terminal UI can: build the manifest's branch (bxos) unless the user chose a MatchBox
 	(( ${#MBARGS[@]} )) || MBARGS+=(--matchbox-from-source)
 	TOKEN="${GITHUB_TOKEN:-${GH_TOKEN:-}}"
 	[[ -z "$TOKEN" || "$TOKEN" =~ ^[A-Za-z0-9_.-]+$ ]] || die "the GitHub token has characters a token never has (it is not printed); check GITHUB_TOKEN or GH_TOKEN"
@@ -333,7 +333,7 @@ github_main() {
 		note "dry run: the unsigned source is downloaded and unpacked, nothing is installed"
 		fetch_tree
 		note "commit: ${GH_SHA:-unknown}"
-		note "stages: packages, toolchains, the bxrig binary built from src/Main.bx of this tree, the core apps, then the wizard$( [[ -n "$ANSWERS" ]] && echo " with $ANSWERS" )"
+		note "stages: packages, toolchains, the bxos binary built from src/Main.bx of this tree, the core apps, then the wizard$( [[ -n "$ANSWERS" ]] && echo " with $ANSWERS" )"
 		bash "$TREE/bootstrap/install.sh" --dry-run ${MBARGS[@]+"${MBARGS[@]}"} || die "the plan of this tree failed"
 		exit 0
 	fi
@@ -346,7 +346,7 @@ github_main() {
 	ask_sudo
 	run_live "packages (${PM:-pacman})" bash "$inst" packages --yes
 	run_task "toolchains (Java, bvm, mvm, BoxLang, MatchBox, Rust)" bash "$inst" toolchains --yes ${MBARGS[@]+"${MBARGS[@]}"}
-	run_task "the bxrig program, built from this tree" bash "$inst" binary --yes --force
+	run_task "the bxos program, built from this tree" bash "$inst" binary --yes --force
 	run_task "PATH in your shell files" bash "$inst" path --yes
 	run_live "the core apps" bash "$inst" core --yes
 	record_source
@@ -356,8 +356,8 @@ github_main() {
 main() {
 	parse_args "$@"
 	setup_terminal
-	mkdir -p "$HOME/.cache/bxrig"
-	INSTALL_LOG="$HOME/.cache/bxrig/install.log"; : >"$INSTALL_LOG"
+	mkdir -p "$HOME/.cache/bxos"
+	INSTALL_LOG="$HOME/.cache/bxos/install.log"; : >"$INSTALL_LOG"
 	banner
 	section "Checking this machine"
 	preflight
@@ -378,13 +378,13 @@ main() {
 		run_task "its signature" fetch "$BASE/$CHANNEL/version-latest.properties.sig" "$TMP/version.properties.sig"
 	fi
 	verify_properties "$TMP/version.properties" "$TMP/version.properties.sig"
-	run_task "the bxrig program" fetch "$BASE/$CHANNEL/bxrig-linux-x86_64" "$TMP/bxrig"
-	run_task "its checksum" fetch "$BASE/$CHANNEL/bxrig-linux-x86_64.sha256" "$TMP/bxrig.sha256"
-	verify_sha "$TMP/bxrig" "$TMP/bxrig.sha256" || die "the bxrig download does not match its SHA-256; nothing was installed"
+	run_task "the bxos program" fetch "$BASE/$CHANNEL/bxos-linux-x86_64" "$TMP/bxos"
+	run_task "its checksum" fetch "$BASE/$CHANNEL/bxos-linux-x86_64.sha256" "$TMP/bxos.sha256"
+	verify_sha "$TMP/bxos" "$TMP/bxos.sha256" || die "the bxos download does not match its SHA-256; nothing was installed"
 	if [[ "$PUBKEY_B64" != "@@PUBKEY_B64@@" && -n "$PUBKEY_B64" ]]; then
-		[[ "$(prop "$TMP/version.properties" sha256)" == "$(sha256sum "$TMP/bxrig" | cut -d' ' -f1)" ]] || die "bxrig does not match the signed release information; nothing was installed"
+		[[ "$(prop "$TMP/version.properties" sha256)" == "$(sha256sum "$TMP/bxos" | cut -d' ' -f1)" ]] || die "bxos does not match the signed release information; nothing was installed"
 	fi
-	info "bxrig verified (SHA-256$( [[ "$PUBKEY_B64" != "@@PUBKEY_B64@@" && -n "$PUBKEY_B64" ]] && echo ' and signature'))"
+	info "bxos verified (SHA-256$( [[ "$PUBKEY_B64" != "@@PUBKEY_B64@@" && -n "$PUBKEY_B64" ]] && echo ' and signature'))"
 	run_task "the install bundle" fetch "$BASE/$CHANNEL/bootstrap.tar.gz" "$TMP/bootstrap.tar.gz"
 	run_task "its checksum" fetch "$BASE/$CHANNEL/bootstrap.tar.gz.sha256" "$TMP/bootstrap.sha256"
 	verify_sha "$TMP/bootstrap.tar.gz" "$TMP/bootstrap.sha256" || die "the install bundle does not match its SHA-256; nothing was installed"
@@ -394,13 +394,13 @@ main() {
 	info "install bundle verified (SHA-256$( [[ "$PUBKEY_B64" != "@@PUBKEY_B64@@" && -n "$PUBKEY_B64" ]] && echo ' and signature'))"
 	mkdir -p "$TMP/src" && tar -xzf "$TMP/bootstrap.tar.gz" -C "$TMP/src"
 	[[ -x "$TMP/src/bootstrap/install.sh" || -f "$TMP/src/bootstrap/install.sh" ]] || die "the install bundle has no bootstrap/install.sh"
-	chmod +x "$TMP/bxrig"
+	chmod +x "$TMP/bxos"
 	local inst="$TMP/src/bootstrap/install.sh"
 	section "Installing"
 	ask_sudo
 	run_live "packages (${PM:-pacman})" bash "$inst" packages --yes
 	run_task "toolchains (Java, bvm, mvm, BoxLang, MatchBox, Rust)" bash "$inst" toolchains --yes ${MBARGS[@]+"${MBARGS[@]}"}
-	run_task "the bxrig program" bash "$inst" binary --yes --binary "$TMP/bxrig" --force
+	run_task "the bxos program" bash "$inst" binary --yes --binary "$TMP/bxos" --force
 	run_task "PATH in your shell files" bash "$inst" path --yes
 	run_live "the core apps" bash "$inst" core --yes
 	finish_install
@@ -408,22 +408,22 @@ main() {
 
 # After the core apps: the check that the binary is there, the wizard, the closing lines (the stable and the github paths share it).
 finish_install() {
-	local dir="${BXRIG_BIN_DIR:-/usr/local/bin}"
-	local bx="$dir/bxrig"
-	[[ -x "$bx" ]] || die "bxrig was not installed at $bx"
-	# bxrig update follows the channel this was installed from (a github source has none: it is only a test build)
-	[[ $SRC_KIND != channel ]] || "$bx" update channel "$CHANNEL" >/dev/null 2>&1 || warn "could not record the $CHANNEL channel; run: bxrig update channel $CHANNEL"
+	local dir="${BXOS_BIN_DIR:-/usr/local/bin}"
+	local bx="$dir/bxos"
+	[[ -x "$bx" ]] || die "bxos was not installed at $bx"
+	# bxos update follows the channel this was installed from (a github source has none: it is only a test build)
+	[[ $SRC_KIND != channel ]] || "$bx" update channel "$CHANNEL" >/dev/null 2>&1 || warn "could not record the $CHANNEL channel; run: bxos update channel $CHANNEL"
 	if [[ $WIZARD == yes ]]; then
 		section "Setup wizard"
 		if [[ -n "$ANSWERS" ]]; then run_live "your answers" "$bx" init --answers "$ANSWERS" --yes
 		elif [[ $YES == yes || ! -r "$TTY" ]]; then run_live "the default answers" "$bx" init --defaults --yes
-		else "$bx" init <"$TTY" || warn "the wizard did not finish; run: bxrig init"
+		else "$bx" init <"$TTY" || warn "the wizard did not finish; run: bxos init"
 		fi
 	fi
 	section "Ready"
-	info "BxRig is installed: $bx"
-	[[ $SRC_KIND != github ]] || warn "this BxRig came from an unsigned source (github:$GH_OWNER/$GH_REPO@$GH_REF, ${GH_SHA:-unknown}); bxrig update apply would replace it with the $CHANNEL build"
-	note "Open a new terminal (your shell files now put BxRig on PATH), then try: bxrig status, bxrig menu, bxrig update check"
+	info "BxOS is installed: $bx"
+	[[ $SRC_KIND != github ]] || warn "this BxOS came from an unsigned source (github:$GH_OWNER/$GH_REPO@$GH_REF, ${GH_SHA:-unknown}); bxos update apply would replace it with the $CHANNEL build"
+	note "Open a new terminal (your shell files now put BxOS on PATH), then try: bxos status, bxos menu, bxos update check"
 	note "Log: $INSTALL_LOG"
 }
 

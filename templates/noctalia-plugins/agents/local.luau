@@ -1,13 +1,13 @@
 --!nonstrict
--- The Local AI tab of the Agents panel: BxRig's local AI on llama.cpp.
---   the server (running or not, where its OpenAI API is) with Start or Stop: `bxrig ai serve start|stop`
---   the models on this machine, the active one marked, Use on the others: `bxrig ai models use ID`
---   Try it: a question to the active model, the answer below: `bxrig ai ask TEXT --json`
---   Downloads: the models downloading or queued, with their share (`bxrig ai downloads --json`)
---   AI page: the Control Center's AI page in a terminal (`bxrig tui ai`): picks, downloads, tune, remove
--- Data: `bxrig ai status --json`. Colors are palette roles only, so the tab follows the active theme.
+-- The Local AI tab of the Agents panel: BxOS's local AI on llama.cpp.
+--   the server (running or not, where its OpenAI API is) with Start or Stop: `bxos ai serve start|stop`
+--   the models on this machine, the active one marked, Use on the others: `bxos ai models use ID`
+--   Try it: a question to the active model, the answer below: `bxos ai ask TEXT --json`
+--   Downloads: the models downloading or queued, with their share (`bxos ai downloads --json`)
+--   AI page: the Control Center's AI page in a terminal (`bxos tui ai`): picks, downloads, tune, remove
+-- Data: `bxos ai status --json`. Colors are palette roles only, so the tab follows the active theme.
 
-local bxrig = require("./bxrig.luau")
+local bxos = require("./bxos.luau")
 local kit = require("./kit.luau")
 
 local M = {}
@@ -26,7 +26,7 @@ local function shq(s)
 end
 
 function M.fetch(render)
-	bxrig.json({ "ai", "downloads", "--json" }, function(result, err)
+	bxos.json({ "ai", "downloads", "--json" }, function(result, err)
 		downloads = {}
 		if err == nil and type(result.downloads) == "table" then
 			for _, d in ipairs(result.downloads) do
@@ -37,7 +37,7 @@ function M.fetch(render)
 		end
 		render()
 	end, 15000)
-	bxrig.json({ "ai", "status", "--json" }, function(result, err)
+	bxos.json({ "ai", "status", "--json" }, function(result, err)
 		if err ~= nil then
 			errorText = err
 		else
@@ -66,7 +66,7 @@ local function serverRow(render)
 			onClick = function()
 				busy = "server"
 				render()
-				bxrig.run({ "ai", "serve", running and "stop" or "start" }, function(ok, msg)
+				bxos.run({ "ai", "serve", running and "stop" or "start" }, function(ok, msg)
 					busy = nil
 					if not ok then
 						errorText = msg
@@ -114,7 +114,7 @@ local function modelRows(render)
 				onClick = function()
 					busy = id
 					render()
-					bxrig.run({ "ai", "models", "use", id }, function(ok, msg)
+					bxos.run({ "ai", "models", "use", id }, function(ok, msg)
 						busy = nil
 						if not ok then
 							errorText = msg
@@ -127,7 +127,7 @@ local function modelRows(render)
 		table.insert(rows, ui.row({ key = "model-" .. id, align = "center", gap = 8 }, row))
 	end
 	if #rows == 0 then
-		table.insert(rows, ui.label({ text = "No models yet. AI page or bxrig ai setup picks them for this machine.", fontSize = 11, color = "on_surface_variant", maxLines = 3 }))
+		table.insert(rows, ui.label({ text = "No models yet. AI page or bxos ai setup picks them for this machine.", fontSize = 11, color = "on_surface_variant", maxLines = 3 }))
 	end
 	return ui.column({ gap = 6 }, rows)
 end
@@ -179,7 +179,7 @@ function M.ask(render)
 	busy = "ask"
 	answer = nil
 	render()
-	bxrig.json({ "ai", "ask", question, "--json" }, function(result, err)
+	bxos.json({ "ai", "ask", question, "--json" }, function(result, err)
 		busy = nil
 		if err ~= nil then
 			answer = { text = err, meta = "no answer" }
@@ -217,7 +217,7 @@ end
 
 -- The footer button: the Control Center's AI page in a terminal.
 function M.openPage()
-	noctalia.runInTerminal(shq(bxrig.command()) .. " tui ai")
+	noctalia.runInTerminal(shq(bxos.command()) .. " tui ai")
 	panel.close()
 end
 

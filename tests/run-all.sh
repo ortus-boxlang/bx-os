@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 # Runs every test by discovery: tests/*-test.sh (with the binary) and tests/*_test.bxs (with matchbox, from src/).
 # Usage: tests/run-all.sh [BINARY] [filter]     JOBS=3 sets the parallelism (default 3; wizard-test is timing-sensitive, run it alone with JOBS=1 if it fails).
-# BINARY defaults to dist/bxrig; MATCHBOX to the one in .cache/dev.env (scripts/setup-local.sh) or `matchbox` on PATH. Skips native-package-integration.sh (needs a sandbox with strata).
+# BINARY defaults to dist/bxos; MATCHBOX to the one in .cache/dev.env (scripts/setup-local.sh) or `matchbox` on PATH. Skips native-package-integration.sh (needs a sandbox with strata).
 # Prints one line per test and a summary; exit 1 on any failure.
 root="$(cd "$(dirname "$0")/.." && pwd)"
-binary="$(realpath "${1:-$root/dist/bxrig}")"
+binary="$(realpath "${1:-$root/dist/bxos}")"
 filter="${2:-}"
 jobs="${JOBS:-3}"
 mb="${MATCHBOX:-}"
 [[ -z "$mb" && -f "$root/.cache/dev.env" ]] && mb="$(source "$root/.cache/dev.env"; echo "${MATCHBOX:-}")"
 [[ -z "$mb" ]] && mb="$(command -v matchbox || true)"
-export BXRIG_DISTRO="${BXRIG_DISTRO:-arch}"   # the tests describe Arch unless one says otherwise (see lib/harness.sh)
+export BXOS_DISTRO="${BXOS_DISTRO:-arch}"   # the tests describe Arch unless one says otherwise (see lib/harness.sh)
 logdir="$(mktemp -d)"; trap 'rm -rf "${logdir:?}"' EXIT
 run_one() { # name, command...   (runs in a subshell, writes $logdir/NAME.result)
 	local name="$1"; shift

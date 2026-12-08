@@ -1,10 +1,10 @@
 --!nonstrict
 -- The Appearance panel: Bar, Island, Dock and Themes. The basic settings of each tab are on top; every other setting sits under a collapsed
--- "More options". All values come from `bxrig appearance bar|dock get`, `appearance island status` and `theme list|status`; every change runs
--- `bxrig appearance ... set` (or `theme set|mode`). The panel holds no look logic of its own.
+-- "More options". All values come from `bxos appearance bar|dock get`, `appearance island status` and `theme list|status`; every change runs
+-- `bxos appearance ... set` (or `theme set|mode`). The panel holds no look logic of its own.
 local kit = require("./kit.luau")
 local store = require("./store.luau")
-local bxrig = require("./bxrig.luau")
+local bxos = require("./bxos.luau")
 
 local lastRev = nil
 
@@ -254,7 +254,7 @@ function onOpen(_context)
 	if not store.get("th_wp") then
 		-- The wallpapers download on demand, so ask for the missing ones once and redraw the list.
 		store.set("th_wp", true)
-		bxrig.run({ "theme", "wallpapers" }, function() store.refreshThemes() end, 120000)
+		bxos.run({ "theme", "wallpapers" }, function() store.refreshThemes() end, 120000)
 	end
 end
 

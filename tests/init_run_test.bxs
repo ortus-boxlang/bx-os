@@ -1,10 +1,10 @@
 // InitRun and InitLog: the plan's steps run in the background while something watches; every line, exit code and exception reaches the log.
-// Real tiny commands (sh), no BxRig and no package manager. Run from src/: (cd src && matchbox ../tests/init_run_test.bxs)
+// Real tiny commands (sh), no BxOS and no package manager. Run from src/: (cd src && matchbox ../tests/init_run_test.bxs)
 testkit = new lib.Check( "init run" );
-tmp = "/tmp/bxrig-init-run-" & createUUID();
+tmp = "/tmp/bxos-init-run-" & createUUID();
 directoryCreate( tmp, true, true );
 nl = chr( 10 );
-proc = new bxrig.util.Proc();
+proc = new bxos.util.Proc();
 
 function drive( run, seconds = 20 ) {
 	var n = 0;
@@ -13,14 +13,14 @@ function drive( run, seconds = 20 ) {
 	return run;
 }
 
-log = new bxrig.InitLog( tmp );
+log = new bxos.InitLog( tmp );
 steps = [
 	{ id: "ok", title: "a step that works", argv: [ "sh", "-c", "echo hello; echo '(2/5) installing foo'; printf 'abc'; sleep 0.2; echo def; exit 0" ] },
 	{ id: "bad", title: "a step that fails", argv: [ "sh", "-c", "echo before; echo oops 1>&2; exit 3" ] },
 	{ id: "opt", title: "an optional step that fails", argv: [ "sh", "-c", "exit 4" ], optional: true },
 	{ id: "after", title: "runs after a failure", argv: [ "sh", "-c", "echo last" ] }
 ];
-run = drive( new bxrig.InitRun( steps, log, proc, { appsTotal: 5 } ) );
+run = drive( new bxos.InitRun( steps, log, proc, { appsTotal: 5 } ) );
 st = run.state();
 testkit.check( "the run finishes", run.finished() );
 by = {}; for ( s in st.steps ) by[ s.id ] = s;
@@ -42,13 +42,13 @@ testkit.check( "log: the step's raw output is in its own file", fileExists( log.
 testkit.check( "log: the finish line", find( "finished: 2 done, 1 failed, 1 skipped", text ) > 0 );
 
 // stop
-log2 = new bxrig.InitLog( tmp );
-sleepy = new bxrig.InitRun( [ { id: "slow", title: "slow", argv: [ "sh", "-c", "echo start; sleep 30; echo never" ] }, { id: "next", title: "next", argv: [ "sh", "-c", "echo x" ] } ], log2, proc );
+log2 = new bxos.InitLog( tmp );
+sleepy = new bxos.InitRun( [ { id: "slow", title: "slow", argv: [ "sh", "-c", "echo start; sleep 30; echo never" ] }, { id: "next", title: "next", argv: [ "sh", "-c", "echo x" ] } ], log2, proc );
 sleepy.begin();
 for ( i = 1; i <= 30; i++ ) { sleepy.tick(); sleep( 50 ); }
 testkit.check( "a long step is running", sleepy.current().state == "running" );
 // a quiet step: after a moment the run looks at what it is running
-sleepy2 = new bxrig.InitRun( [ { id: "quiet", title: "quiet", argv: [ "sh", "-c", "sleep 20" ] } ], new bxrig.InitLog( tmp ), proc, { quietMs: 400 } );
+sleepy2 = new bxos.InitRun( [ { id: "quiet", title: "quiet", argv: [ "sh", "-c", "sleep 20" ] } ], new bxos.InitLog( tmp ), proc, { quietMs: 400 } );
 sleepy2.begin();
 for ( i = 1; i <= 80 && !len( sleepy2.state().leaf ); i++ ) { sleepy2.tick(); sleep( 50 ); }
 testkit.check( "a quiet step: what it is running now is known (its deepest child)", find( "sleep 20", sleepy2.state().leaf ) > 0 );
@@ -64,32 +64,32 @@ testkit.check( "retry puts the failed and stopped steps back", !sleepy.finished(
 sleepy.stop();
 
 // a command that cannot start
-log3 = new bxrig.InitLog( tmp );
-nope = drive( new bxrig.InitRun( [ { id: "nope", title: "no such program", argv: [ "/nonexistent/program-xyz" ] } ], log3, proc ) );
+log3 = new bxos.InitLog( tmp );
+nope = drive( new bxos.InitRun( [ { id: "nope", title: "no such program", argv: [ "/nonexistent/program-xyz" ] } ], log3, proc ) );
 testkit.check( "a program that does not exist fails with 127", nope.state().steps[ 1 ].state == "failed" && nope.state().steps[ 1 ].exit == 127 );
 
 // the log keeps the newest 20 runs
 for ( i = 1; i <= 24; i++ ) { fileWrite( tmp & "/init-2020010" & ( i mod 10 ) & "-0000" & right( "0" & i, 2 ) & ".log", "old" ); }
-new bxrig.InitLog( tmp );
+new bxos.InitLog( tmp );
 n = 0; for ( f in directoryList( tmp, false, "name" ) ) if ( reFind( "^init-[0-9]{8}-[0-9]{6}\.log$", f ) ) n++;
 testkit.check( "log: only the newest 20 are kept", n == 20 );
 
 // an exception is written with its message and where
-log4 = new bxrig.InitLog( tmp );
+log4 = new bxos.InitLog( tmp );
 try { throw( "boom" ); } catch ( any e ) { log4.error( "somewhere", e ); }
 t4 = fileRead( log4.file() );
 testkit.check( "log: an exception has where, message and a stack", find( "EXCEPTION in somewhere: boom", t4 ) > 0 );
 
 // a step with a sudo helper runs with no terminal and SUDO_ASKPASS set
-log5 = new bxrig.InitLog( tmp );
-ask = drive( new bxrig.InitRun( [ { id: "ask", title: "ask", argv: [ "sh", "-c", "echo ap=$SUDO_ASKPASS; tty; true" ] } ], log5, proc, { askpass: "/run/x/askpass.sh" } ) );
+log5 = new bxos.InitLog( tmp );
+ask = drive( new bxos.InitRun( [ { id: "ask", title: "ask", argv: [ "sh", "-c", "echo ap=$SUDO_ASKPASS; tty; true" ] } ], log5, proc, { askpass: "/run/x/askpass.sh" } ) );
 askOut = ask.state().lines.map( function( l ) { return l.text; } ).toList( "|" );
 testkit.check( "askpass: the step has SUDO_ASKPASS and no terminal (so sudo uses the helper)", ask.state().steps[ 1 ].state == "done" && find( "ap=/run/x/askpass.sh", askOut ) > 0 && find( "not a tty", askOut ) > 0 );
-plain = drive( new bxrig.InitRun( [ { id: "plain", title: "plain", argv: [ "sh", "-c", "echo ap=[$SUDO_ASKPASS]" ] } ], new bxrig.InitLog( tmp ), proc, {} ) );
+plain = drive( new bxos.InitRun( [ { id: "plain", title: "plain", argv: [ "sh", "-c", "echo ap=[$SUDO_ASKPASS]" ] } ], new bxos.InitLog( tmp ), proc, {} ) );
 testkit.check( "no askpass: the step is run as before", find( "ap=[]", plain.state().lines.map( function( l ) { return l.text; } ).toList( "|" ) ) > 0 );
 
 // the line that says why
-tx = new bxrig.util.Text();
+tx = new bxos.util.Text();
 testkit.check( "reason: the first error line, else the last line", tx.reason( "resolving dependencies..." & nl & "error: target not found: foo" & nl & "more" ) == "error: target not found: foo" && tx.reason( "a" & nl & "b" & nl & nl ) == "b" && tx.reason( "" ) == "" );
 testkit.check( "reason: E: lines and long text", tx.reason( "E: Unable to locate package x" ) == "E: Unable to locate package x" && len( tx.reason( repeatString( "x", 400 ) ) ) <= 220 );
 

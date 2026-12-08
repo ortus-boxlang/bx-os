@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# `bxrig admin`: status and run with a fake sudo. Usage: admin-test.sh BINARY
+# `bxos admin`: status and run with a fake sudo. Usage: admin-test.sh BINARY
 . "$(dirname "$0")/lib/harness.sh"
 mkdir -p "$tmp/home" "$tmp/bin" "$tmp/run"; chmod 700 "$tmp/run"
 export LOG="$tmp/log"; : > "$LOG"
@@ -10,7 +10,7 @@ if [[ "$1" == -n ]]; then [[ -n "${NOPW:-}" ]]; exit $?; fi
 if [[ "$1" == -S ]]; then read -r pw; [[ "$pw" == secret ]]; exit $?; fi
 echo "sudo $*" >> "$LOG"; exec "$@"'
 stub setsid 'shift; exec "$@"'
-run() { env HOME="$tmp/home" XDG_RUNTIME_DIR="$tmp/run" BXRIG_SELF="$tmp/bin/fakebx" PATH="$tmp/bin:$PATH" LOG="$LOG" ${NOPW:+NOPW=1} "$@"; }
+run() { env HOME="$tmp/home" XDG_RUNTIME_DIR="$tmp/run" BXOS_SELF="$tmp/bin/fakebx" PATH="$tmp/bin:$PATH" LOG="$LOG" ${NOPW:+NOPW=1} "$@"; }
 stub fakebx 'echo "fakebx $*" >> "$LOG"; echo "ran $* askpass=${SUDO_ASKPASS:+yes}"'
 ad() { run "$binary" admin "$@"; }
 

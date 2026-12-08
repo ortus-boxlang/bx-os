@@ -1,0 +1,643 @@
+// The settings of the Noctalia bar that BxOS writes into ~/.config/noctalia/config.toml: the bar layout, the dock, the app grid style, the battery
+// percentage and the clock format. They are remembered in ~/.config/bxos/appearance.json (the same file as `appearance`), and every change renders
+// config.toml again through the config service (backup, journal, drift) and tells a running Noctalia to reload it.
+//   appearance bar layout minimal|standard|dense|status      the three bars of DESKTOP-DECISIONS.md (Standard is the default)
+//   appearance dock on|off|toggle|status                     the dock is on by default; its first button is the Launchpad grid, which leaves the bar
+//   appearance appgrid launchpad|terminal|status             the launcher's grid style; `terminal` is only stored (nothing draws it yet)
+//   appearance battery-percent on|off|status                 the percentage next to the battery icon (laptops only: the widget is not written elsewhere)
+//   appearance tray [status|list] | pin NAME... | unpin NAME... | drawer on|off | reset     the chevron tray: which icons stay in the bar
+//   time format [FORMAT|default]                             the clock text; default `%b %-d - %H:%M` reads "Nov 5 - 04:00"
+// Like the other `appearance` settings these act at once (no --yes) and take --dry-run. The one exception: when config.toml has changes of your
+// own, a plan is shown (exit 2) and --yes replaces the file (a backup is kept). Exit: 0 done, 2 usage or a plan, 8 the file is a link or special,
+// 6 a write failed.
+class BarSettings {
+	function init( cli, runner = "" ) {
+		variables.environ = new bxos.util.Env();
+		variables.cli = arguments.cli;
+		variables.proc = new bxos.util.Proc( arguments.runner );
+		variables.config = new bxos.ConfigService().quiet( true );
+		variables.nc = new bxos.NoctaliaConfig();
+		return this;
+	}
+
+	function cfg() { return variables.config.cfgHome(); }
+	function stateFile() { return cfg() & "/bxos/appearance.json"; }
+	function configFile() { return cfg() & "/noctalia/config.toml"; }
+
+	// ---- state (appearance.json: bar.layout, bar.battery_percent, bar.time_format, dock.mode, dock.position, appgrid) ----
+	function readState() {
+		var s = new bxos.util.JsonStore().read( stateFile(), { font: "", bar: {}, dock: {}, windows: {}, animations: "", layout: "" } );
+		if ( !isStruct( s.bar ) ) s.bar = {};
+		if ( !isStruct( s.dock ) ) s.dock = {};
+		return s;
+	}
+
+	function writeState( s ) {
+		return new bxos.util.JsonStore().write( "appearance-state", stateFile(), arguments.s );
+	}
+
+	function layout( s = "" ) {
+		var st = isStruct( arguments.s ) ? arguments.s : readState();
+		return structKeyExists( st.bar, "layout" ) && variables.nc.validLayout( st.bar.layout ) ? st.bar.layout : variables.nc.defaultLayout();
+	}
+	/**
+	 * Reads the saved bar size.
+	 *
+	 * @param s The appearance state already read, or "" to read the file.
+	 *
+	 * @return A preset name from NoctaliaConfig.sizes(), or "auto" (the default: each screen gets a size from its diagonal).
+	 */
+	function size( s = "" ) {
+		var st = isStruct( arguments.s ) ? arguments.s : readState();
+		return structKeyExists( st.bar, "size" ) && ( st.bar.size == "auto" || variables.nc.validSize( st.bar.size ) ) ? st.bar.size : "auto";
+	}
+
+	/**
+	 * Reads the bar sizes the user pinned to single screens.
+	 *
+	 * @param s The appearance state already read, or "" to read the file.
+	 *
+	 * @return A struct of connector name (DP-1) to preset name; invalid entries are left out.
+	 */
+	function pins( s = "" ) {
+		var st = isStruct( arguments.s ) ? arguments.s : readState();
+		var out = {};
+		if ( isStruct( st.bar.monitors ?: "" ) ) for ( var k in st.bar.monitors ) if ( variables.nc.validSize( st.bar.monitors[ k ] ) ) out[ k ] = st.bar.monitors[ k ];
+		return out;
+	}
+
+	/**
+	 * Gives the size the bar has where no screen block applies (the base [bar.main]).
+	 *
+	 * @param s The appearance state already read, or "" to read the file.
+	 *
+	 * @return The saved preset, or the default preset (large) while the size is auto.
+	 */
+	function baseSize( s = "" ) {
+		var sz = size( arguments.s );
+		return sz == "auto" ? variables.nc.defaultSize() : sz;
+	}
+
+	/**
+	 * Works out the bar size of every connected screen and every pinned one.
+	 *
+	 * A pin wins; else an explicit size for all screens; else (auto) the size from the screen's diagonal.
+	 *
+	 * @param s The appearance state already read, or "" to read the file.
+	 *
+	 * @return An array of structs { name, inches, size, source, connected }: source is pinned, set or auto; inches is 0 when unknown or not connected.
+	 */
+	function screens( s = "" ) {
+		var st = isStruct( arguments.s ) ? arguments.s : readState();
+		var pin = pins( st );
+		var all = size( st );
+		var out = [];
+		var seen = {};
+		var shown = function( name, inches, connected ) {
+			var src = structKeyExists( pin, name ) ? "pinned" : ( all == "auto" ? "auto" : "set" );
+			seen[ name ] = true;
+			out.append( { name: name, inches: inches, connected: connected, source: src, size: src == "pinned" ? pin[ name ] : ( src == "set" ? all : variables.nc.autoSize( inches ) ) } );
+		};
+		for ( var m in new bxos.util.Monitors().list() ) shown( m.name, m.inches, true );
+		for ( var k in pin ) if ( !structKeyExists( seen, k ) ) shown( k, 0, false );
+		return out;
+	}
+	// The dock is on unless dock.mode is off.
+	function dockOn( s = "" ) {
+		var st = isStruct( arguments.s ) ? arguments.s : readState();
+		return !( structKeyExists( st.dock, "mode" ) && compare( st.dock.mode, "off" ) == 0 );
+	}
+	function appgrid( s = "" ) {
+		var st = isStruct( arguments.s ) ? arguments.s : readState();
+		return structKeyExists( st, "appgrid" ) && arrayFind( appgrids(), st.appgrid ) ? st.appgrid : "launchpad";
+	}
+	function appgrids() { return [ "launchpad", "terminal" ]; }
+	function percent( s = "" ) {
+		var st = isStruct( arguments.s ) ? arguments.s : readState();
+		return !( structKeyExists( st.bar, "battery_percent" ) && compare( st.bar.battery_percent, "off" ) == 0 );
+	}
+	/**
+	 * Says whether the tray icons sit behind a chevron drawer.
+	 *
+	 * @param s The appearance state already read, or "" to read the file.
+	 *
+	 * @return True unless the drawer was switched off (it is on by default).
+	 */
+	function trayDrawer( s = "" ) {
+		var st = isStruct( arguments.s ) ? arguments.s : readState();
+		return !( isStruct( st.bar.tray ?: "" ) && structKeyExists( st.bar.tray, "drawer" ) && st.bar.tray.drawer == false );
+	}
+	/**
+	 * Reads the tray icons that stay in the bar instead of the drawer.
+	 *
+	 * @param s The appearance state already read, or "" to read the file.
+	 *
+	 * @return An array of tray item names (the StatusNotifier Id); empty when nothing is pinned.
+	 */
+	function trayPinned( s = "" ) {
+		var st = isStruct( arguments.s ) ? arguments.s : readState();
+		return isStruct( st.bar.tray ?: "" ) && isArray( st.bar.tray.pinned ?: "" ) ? st.bar.tray.pinned : [];
+	}
+	function timeFormat( s = "" ) {
+		var st = isStruct( arguments.s ) ? arguments.s : readState();
+		return structKeyExists( st.bar, "time_format" ) && len( st.bar.time_format ) ? st.bar.time_format : variables.nc.defaultTimeFormat();
+	}
+
+	/**
+	 * Reads whether the Boxy icon is on the bar.
+	 *
+	 * @param s The appearance state already read, or "" to read the file.
+	 *
+	 * @return True unless the person hid it (appearance.json: bar.boxy_icon is "off").
+	 */
+	function boxyShown( s = "" ) {
+		var st = isStruct( arguments.s ) ? arguments.s : readState();
+		return !( structKeyExists( st.bar, "boxy_icon" ) && compare( st.bar.boxy_icon, "off" ) == 0 );
+	}
+
+	/**
+	 * Tells whether Boxy's speech is set up but switched off, which is when the bar icon shows the muted plate.
+	 *
+	 * Speech that was never set up is not "muted": the icon stays plain and the menu offers to set it up.
+	 *
+	 * @return True when a voice is configured and `boxy voice off` is in effect.
+	 */
+	function speechMuted() {
+		var f = variables.environ.config( "boxy.json" );
+		if ( !fileExists( f ) ) return false;
+		var c = new bxos.util.JsonStore().read( f, {} );
+		if ( !isStruct( c ) || !structKeyExists( c, "voice" ) || !isStruct( c.voice ) ) return false;
+		var ready = ( c.voice.engine ?: "" ) == "bx-audio" || len( c.voice.url ?: "" ) > 0;
+		return ready && !( c.voice.enabled ?: false );
+	}
+
+	/**
+	 * Says whether the narrowest screen is small enough for the island to move to the left group (under 1500 logical pixels).
+	 *
+	 * @return true when a screen is narrower than 1500 px after scale; false when it is wider or Hyprland does not answer.
+	 */
+	function narrow() {
+		var w = new bxos.util.Monitors().narrowest();
+		return w > 0 && w < 1500;
+	}
+
+	/**
+	 * Collects the saved bar settings NoctaliaConfig renders, plus battery detection and the plate directory.
+	 *
+	 * The dock is autohide unless its mode is explicitly "always"; hiding it never disables it.
+	 *
+	 * @param s The appearance state already read, or "" to read the file.
+	 *
+	 * @return A struct of options for NoctaliaConfig.barOptions().
+	 */
+	function options( s = "" ) {
+		var st = isStruct( arguments.s ) ? arguments.s : readState();
+		var assets = new bxos.Assets( variables.cli );
+		return {
+			layout: layout( st ),
+			size: baseSize( st ),
+			monitors: screens( st ).filter( function( m ) { return m.size != baseSize( st ); } ).map( function( m ) { return { name: m.name, size: m.size }; } ),
+			dock: dockOn( st ),
+			dockMode: structKeyExists( st.dock, "mode" ) && arrayFind( [ "always", "autohide", "smart" ], st.dock.mode ) ? st.dock.mode : ( structKeyExists( st.dock, "mode" ) ? "autohide" : "smart" ),
+			dockPos: structKeyExists( st.dock, "position" ) && arrayFind( [ "top", "bottom", "left", "right" ], st.dock.position ) ? st.dock.position : "bottom",
+			battery: new bxos.util.Battery().present(),
+			percent: percent( st ),
+			timeFormat: timeFormat( st ),
+			trayDrawer: trayDrawer( st ),
+			trayPinned: trayPinned( st ),
+			boxy: boxyShown( st ),
+			boxyMuted: speechMuted(),
+			plateDir: assets.plateDir(),
+			// on a small screen the island joins the left group instead of sitting in the middle, where it would cover the right-hand icons
+			islandLeft: narrow()
+		};
+	}
+
+	// ---- rendering ----
+	// The Noctalia config entry for the saved state (the theme and wallpaper of an existing file are kept).
+	function entry( s = "" ) {
+		var home = variables.environ.home();
+		var d = { theme: "dark", wallpaper: "bxos" };
+		if ( fileExists( configFile() ) ) d = variables.nc.detect( fileRead( configFile() ) );
+		var e = variables.nc.entries( cfg(), home, d.theme, d.wallpaper, options( arguments.s ) );
+		return e[ 1 ];
+	}
+
+	// Writes config.toml for the saved state. Returns { state, code, entry }: state is "unchanged", "written", "would-write" (dry run),
+	// "needs-yes" (the file has changes of yours and there is no --yes) or "failed"; code is the exit code to use when it is not 0.
+	function render( dry, yes, s = "" ) {
+		var e = entry( arguments.s );
+		var st = variables.config.configState( e );
+		var res = { state: "unchanged", code: 0, entry: e, was: st };
+		if ( st == "clean" ) return res;
+		if ( st == "blocked" ) { res.state = "failed"; res.code = new bxos.util.Exit().conflict(); return res; }
+		if ( st == "drifted" && !arguments.yes ) { res.state = "needs-yes"; res.code = new bxos.util.Exit().plan(); return res; }
+		if ( arguments.dry ) { res.state = "would-write"; return res; }
+		new bxos.Assets( variables.cli ).ensurePlates();
+		// the layouts name BxOS plugins (system, dev, vpn, quick, power): a machine set up by an older BxOS lacks their files, so the missing ones are written (never an existing one)
+		for ( var pe in new bxos.TemplateData().pluginEntries() ) if ( variables.config.configState( pe ) == "missing" ) variables.config.configWrite( pe, pe.content, "bar", true, false );
+		var code = variables.config.configWrite( e, e.content, "bar", true, false );
+		if ( code != 0 ) { res.state = "failed"; res.code = code; return res; }
+		res.state = "written";
+		return res;
+	}
+
+	// Asks a running Noctalia to read the file again; "reloaded", "not running" or "failed: why".
+	function reload() {
+		if ( !variables.proc.has( "noctalia" ) ) return "Noctalia was not found: it reads the file when it starts";
+		var r = variables.proc.exec( [ "noctalia", "msg", "config-reload" ], 30 );
+		return r.exitCode == 0 ? "reloaded" : "not running (it reads the file when it starts)";
+	}
+
+	// The common tail of every setting: render, reload, say. what: the setting's label; value: what it is now; extra: more lines for people.
+	function finish( out, label, value, s, dry, yes, asJson, notes = [], data = {} ) {
+		var r = render( arguments.dry, arguments.yes, arguments.s );
+		var d = arguments.data;
+		d.setting = arguments.label;
+		d.value = arguments.value;
+		d.config = { file: configFile(), state: r.state };
+		var lines = [ arguments.label & ": " & arguments.value ];
+		if ( r.state == "needs-yes" ) {
+			var title = "write the BxOS bar settings into " & configFile();
+			return arguments.out.plan( title, d, arguments.asJson, false, [ "  " & configFile() & " has changes of your own: --yes replaces it (a backup is kept)", "  " & arguments.label & ": " & arguments.value ], "Add --yes to replace it." );
+		}
+		if ( r.state == "failed" ) return arguments.out.fail( r.code == 8 ? "conflict" : "failed", "could not write " & configFile() & " (a link or special file, or a failed write)", arguments.asJson );
+		if ( r.state == "written" ) { d.config.reload = reload(); lines.append( "  config.toml: written (a backup of the old one is kept), Noctalia: " & d.config.reload ); }
+		else if ( r.state == "would-write" ) lines.append( "  config.toml: would be written (" & configFile() & ")" );
+		else lines.append( "  config.toml: already up to date" );
+		for ( var n in arguments.notes ) lines.append( "note: " & n );
+		d.notes = arguments.notes;
+		return arguments.out.say( "ok", d, arguments.asJson, lines, arguments.dry );
+	}
+
+	function scoped( name ) { return variables.cli.scoped( arguments.name ); }
+
+	// ---- appearance bar layout ----
+	/**
+	 * Shows or sets the bar layout and prints the widgets in its three zones.
+	 *
+	 * @param args The words after `layout`: minimal, standard, dense or status.
+	 * @param dry True to show what would change without writing.
+	 * @param yes True to replace a config.toml that has changes of the user's own.
+	 * @param asJson True to print the JSON envelope.
+	 *
+	 * @return The exit code: 0 done, 2 usage or a plan that needs --yes, 6 a failed write, 8 the file is a link or special.
+	 */
+	function layoutCmd( args, dry, yes, asJson ) {
+		var out = scoped( "appearance bar layout" );
+		var v = arguments.args.len() == 1 ? arguments.args[ 1 ] : "";
+		var s = readState();
+		if ( v == "status" ) {
+			var o = options( s );
+			var z = variables.nc.zones( o.layout, o );
+			var lines = [ "Bar layout: " & o.layout & "   " & variables.nc.describe( o.layout ), "  start:  " & z.start.toList( ", " ), "  center: " & z.center.toList( ", " ), "  end:    " & z.end.toList( ", " ),
+				"  dock: " & ( o.dock ? "on" : "off (autohide: hover to reveal)" ) & ", battery: " & ( o.battery ? "laptop" : "none found (the widget is left out)" ) ];
+			return out.say( "ok", { layout: o.layout, layouts: variables.nc.layouts(), description: variables.nc.describe( o.layout ), zones: z, dock: o.dock, battery: o.battery }, arguments.asJson, lines );
+		}
+		if ( !variables.nc.validLayout( v ) ) return out.fail( "usage", "usage: bxos appearance bar layout minimal|standard|dense|status", arguments.asJson );
+		s.bar.layout = v;
+		if ( !arguments.dry ) { if ( writeState( s ) != 0 ) return out.fail( "failed", "could not save " & stateFile(), arguments.asJson ); }
+		return finish( out, "bar layout", v, s, arguments.dry, arguments.yes, arguments.asJson, [ variables.nc.describe( v ) ], { layout: v, zones: variables.nc.zones( v, options( s ) ) } );
+	}
+
+	// ---- appearance bar size auto|small|medium|large|xlarge|status [SCREEN] ----
+	/**
+	 * Runs `appearance bar size`: shows or sets how big the top bar and its icons are, for all screens or for one.
+	 *
+	 * `auto` (the default) gives each screen a size from its diagonal: 15 inches or more is large, smaller is medium. A size for all screens, or for one
+	 * screen (`bar size medium DP-1`), replaces auto; `bar size auto DP-1` clears the pin of one screen. The size is saved in appearance.json and
+	 * config.toml is rendered again (backup, journal), then a running Noctalia reloads it at once.
+	 *
+	 * @param args The words after `bar size`: status, or auto|small|medium|large|xlarge and optionally a screen name such as DP-1 or eDP-1.
+	 * @param dry True to show what would change without writing.
+	 * @param yes True to replace a config.toml that has changes of the user's own.
+	 * @param asJson True to print the JSON envelope.
+	 *
+	 * @return The exit code: 0 done, 2 usage or a plan that needs --yes, 6 a failed write, 8 the file is a link or special.
+	 */
+	function sizeCmd( args, dry, yes, asJson ) {
+		var out = scoped( "appearance bar size" );
+		var a = arguments.args;
+		var v = a.len() >= 1 ? a[ 1 ] : "";
+		var s = readState();
+		var usage = "usage: bxos appearance bar size " & variables.nc.sizes().toList( "|" ) & "|auto|status [SCREEN]";
+		if ( v == "status" && a.len() == 1 ) {
+			var base = baseSize( s );
+			var spec = variables.nc.sizeSpec( base );
+			var scr = screens( s );
+			var lines = [ "Bar size: " & size( s ) & ( size( s ) == "auto" ? " (15 in and up large, smaller medium)" : "" ) & "   (" & spec.thickness & " px high, icons and text x" & spec.scale & ", " & spec.spacing & " px between widgets)" ];
+			for ( var m in scr ) lines.append( "  " & left( m.name & repeatString( " ", 10 ), 10 ) & ( m.connected ? ( m.inches > 0 ? numberFormat( m.inches, "0.0" ) & " in" : "size unknown" ) : "not connected" ) & "  " & m.size & " (" & m.source & ")" );
+			lines.append( "  auto | small | medium | large | xlarge [SCREEN]   (bxos appearance bar size medium DP-1)" );
+			return out.say( "ok", { size: size( s ), resolved: base, sizes: variables.nc.sizes(), spec: spec, screens: scr, pins: pins( s ) }, arguments.asJson, lines );
+		}
+		if ( ( v != "auto" && !variables.nc.validSize( v ) ) || a.len() > 2 ) return out.fail( "usage", usage, arguments.asJson );
+		var screen = a.len() == 2 ? a[ 2 ] : "";
+		if ( !isStruct( s.bar.monitors ?: "" ) ) s.bar.monitors = {};
+		if ( len( screen ) ) {
+			if ( v == "auto" ) structDelete( s.bar.monitors, screen ); else s.bar.monitors[ screen ] = v;
+		} else {
+			s.bar.size = v;
+			s.bar.monitors = {};
+		}
+		if ( !arguments.dry ) { if ( writeState( s ) != 0 ) return out.fail( "failed", "could not save " & stateFile(), arguments.asJson ); }
+		var shownSize = len( screen ) && v != "auto" ? v : baseSize( s );
+		return finish( out, "bar size", v & ( len( screen ) ? " " & screen : "" ), s, arguments.dry, arguments.yes, arguments.asJson, [], { size: size( s ), screen: screen, resolved: baseSize( s ), screens: screens( s ), spec: variables.nc.sizeSpec( shownSize ) } );
+	}
+
+	// ---- appearance bar refresh ----
+	/**
+	 * Runs `appearance bar refresh`: writes config.toml again from the saved settings, so a size that is auto picks up the screens now connected.
+	 *
+	 * Nothing is saved. Nothing is written when there is no config.toml yet (BxOS has not set up the bar), and a config.toml with changes of the
+	 * user's own is never replaced without --yes. The event bus runs this after a screen is added or removed.
+	 *
+	 * @param dry True to show what would change without writing.
+	 * @param yes True to replace a config.toml that has changes of the user's own.
+	 * @param asJson True to print the JSON envelope.
+	 *
+	 * @return The exit code: 0 done or nothing to do, 2 a plan that needs --yes, 6 a failed write, 8 the file is a link or special.
+	 */
+	function refreshCmd( dry, yes, asJson ) {
+		var out = scoped( "appearance bar refresh" );
+		var s = readState();
+		if ( !fileExists( configFile() ) ) return out.say( "ok", { refreshed: false, config: { file: configFile(), state: "absent" } }, arguments.asJson, [ "Nothing to refresh: " & configFile() & " does not exist yet." ] );
+		return finish( out, "bar refresh", "from the saved settings", s, arguments.dry, arguments.yes, arguments.asJson, [], { refreshed: true, size: size( s ), screens: screens( s ) } );
+	}
+
+	// ---- boxy icon show|hide|status ----
+	/**
+	 * Runs `boxy icon`: shows or hides the Boxy icon on the bar. The choice is saved in appearance.json (bar.boxy_icon), so a backup keeps it.
+	 *
+	 * The Quick settings tile "Boxy icon" and the icon's own right click menu (Hide) run this; showing it again is only possible from here or
+	 * from that tile. config.toml is rendered again and Noctalia reloads it.
+	 *
+	 * @param args The words after `icon`: show, hide, toggle or status.
+	 * @param dry True to show what would change without writing.
+	 * @param yes True to replace a config.toml that has changes of the user's own.
+	 * @param asJson True to print the JSON envelope.
+	 *
+	 * @return The exit code: 0 done, 2 usage or a plan that needs --yes, 6 a failed write, 8 the file is a link or special.
+	 */
+	function boxyIconCmd( args, dry, yes, asJson ) {
+		var out = scoped( "boxy icon" );
+		var v = arguments.args.len() == 1 ? arguments.args[ 1 ] : "status";
+		var s = readState();
+		var shown = boxyShown( s );
+		if ( v == "status" ) return out.say( "ok", { shown: shown, icon: shown ? "on" : "hidden", muted: speechMuted() }, arguments.asJson, [ "The Boxy icon is " & ( shown ? "on the bar" : "hidden" ) & ( shown ? "" : ". Show it: bxos boxy icon show, or the Boxy icon tile in Quick settings" ) ] );
+		if ( v == "toggle" ) v = shown ? "hide" : "show";
+		if ( !arrayFind( [ "show", "hide" ], v ) ) return out.fail( "usage", "usage: bxos boxy icon show|hide|toggle|status", arguments.asJson );
+		s.bar.boxy_icon = v == "show" ? "on" : "off";
+		if ( !arguments.dry ) {
+			if ( writeState( s ) != 0 ) return out.fail( "failed", "could not save " & stateFile(), arguments.asJson );
+			// the Quick settings list is cached, and its Boxy icon tile appears only while the icon is hidden
+			// (Quick.bx reads BarSettings, so the file is removed here, not through that class)
+			try { if ( fileExists( variables.environ.cache( "quick.json" ) ) ) fileDelete( variables.environ.cache( "quick.json" ) ); } catch ( any e ) {}
+		}
+		var notes = v == "hide" ? [ "bring it back with: bxos boxy icon show, or the Boxy icon tile in Quick settings" ] : [];
+		return finish( out, "Boxy icon", v == "show" ? "on the bar" : "hidden", s, arguments.dry, arguments.yes, arguments.asJson, notes, { shown: v == "show" } );
+	}
+
+	/**
+	 * Writes config.toml again after something outside the bar changed what it shows (Boxy's speech was switched), quietly.
+	 *
+	 * Nothing is written without a config.toml, and a config.toml with changes of the user's own is left alone (never replaced without --yes).
+	 *
+	 * @return "reloaded", "unchanged", "skipped" (no config.toml, or it has changes of the user's own) or "failed".
+	 */
+	function refreshQuiet() {
+		if ( !fileExists( configFile() ) ) return "skipped";
+		var r = render( false, false, readState() );
+		if ( r.state == "written" ) { reload(); return "reloaded"; }
+		return r.state == "unchanged" ? "unchanged" : ( r.state == "needs-yes" ? "skipped" : "failed" );
+	}
+
+	// ---- appearance dock on|off|toggle|status ----
+	/**
+	 * Shows or hides the dock without disabling it: "off" means autohide, revealed by hovering the edge.
+	 *
+	 * The choice is saved in appearance.json, config.toml is rendered again, and Noctalia's own settings layer is updated too.
+	 *
+	 * @param args The words after `dock`: on, off, toggle or status.
+	 * @param dry True to show what would change without writing.
+	 * @param yes True to replace a config.toml that has changes of the user's own.
+	 * @param asJson True to print the JSON envelope.
+	 *
+	 * @return The exit code: 0 done, 2 usage or a plan that needs --yes, 6 a failed write, 8 the file is a link or special.
+	 */
+	function dockCmd( args, dry, yes, asJson ) {
+		var out = scoped( "appearance dock" );
+		var v = arguments.args.len() == 1 ? arguments.args[ 1 ] : "";
+		var s = readState();
+		if ( v == "status" ) {
+			var on = dockOn( s );
+			var mode = structKeyExists( s.dock, "mode" ) ? s.dock.mode : "autohide";
+			return out.say( "ok", { dock: on ? "on" : "off", mode: mode, position: options( s ).dockPos }, arguments.asJson, [ "Dock: " & ( on ? "on" : "off" ) & " (mode " & mode & ", position " & options( s ).dockPos & ")" ] );
+		}
+		if ( !arrayFind( [ "on", "off", "toggle" ], v ) ) return out.fail( "usage", "usage: bxos appearance dock on|off|toggle|status", arguments.asJson );
+		var want = v == "toggle" ? !dockOn( s ) : v == "on";
+		// the dock mode is shared with `dock mode always|autohide|off`: on shows it, off/autohide hides it until hover
+		if ( want ) s.dock.mode = "always";
+		else s.dock.mode = "off";
+		if ( !arguments.dry ) { if ( writeState( s ) != 0 ) return out.fail( "failed", "could not save " & stateFile(), arguments.asJson ); }
+		var notes = [ want ? "the dock shows its Apps button again" : "the dock autohides: hover the edge to reveal it" ];
+		var res = finish( out, "dock", want ? "on" : "off", s, arguments.dry, arguments.yes, arguments.asJson, notes );
+		// keep Noctalia's own layer (settings.toml, what `appearance dock mode` writes) in step, or it would win over config.toml
+		if ( res == 0 && !arguments.dry && variables.proc.has( "noctalia" ) ) {
+			variables.proc.exec( [ "noctalia", "msg", "config-set", "dock.enabled", "true" ], 30 );
+			variables.proc.exec( [ "noctalia", "msg", "config-set", "dock.auto_hide", ( !want || compare( s.dock.mode, "autohide" ) == 0 ) ? "true" : "false" ], 30 );
+			variables.proc.exec( [ "noctalia", "msg", "config-set", "dock.reserve_space", "false" ], 30 );
+			variables.proc.exec( [ "noctalia", "msg", "config-set", "dock.show_dots", "true" ], 30 );
+			variables.proc.exec( [ "noctalia", "msg", "config-set", "dock.auto_hide_reveal_delay_ms", "50" ], 30 );
+		}
+		return res;
+	}
+
+	// ---- appearance appgrid launchpad|terminal|status ----
+	function appgridCmd( args, dry, yes, asJson ) {
+		var out = scoped( "appearance appgrid" );
+		var v = arguments.args.len() == 1 ? arguments.args[ 1 ] : "";
+		var s = readState();
+		if ( v == "status" ) return out.say( "ok", { appgrid: appgrid( s ), styles: appgrids() }, arguments.asJson, [ "App grid: " & appgrid( s ) & " (launchpad | terminal)" ] );
+		if ( !arrayFind( appgrids(), v ) ) return out.fail( "usage", "usage: bxos appearance appgrid launchpad|terminal|status", arguments.asJson );
+		s.appgrid = v;
+		if ( !arguments.dry ) { if ( writeState( s ) != 0 ) return out.fail( "failed", "could not save " & stateFile(), arguments.asJson ); }
+		var notes = [];
+		if ( v == "terminal" ) notes.append( "the Terminal-style grid is only remembered for now: nothing draws it yet, the launcher keeps the Launchpad grid" );
+		return finish( out, "app grid", v, s, arguments.dry, arguments.yes, arguments.asJson, notes, { appgrid: v, applied: v == "launchpad" } );
+	}
+
+	// ---- appearance battery-percent on|off|status ----
+	function batteryCmd( args, dry, yes, asJson ) {
+		var out = scoped( "appearance battery-percent" );
+		var v = arguments.args.len() == 1 ? arguments.args[ 1 ] : "";
+		var s = readState();
+		var laptop = new bxos.util.Battery().present();
+		if ( v == "status" ) return out.say( "ok", { battery_percent: percent( s ) ? "on" : "off", battery_found: laptop }, arguments.asJson, [ "Battery percentage: " & ( percent( s ) ? "on" : "off" ) & ( laptop ? "" : " (no battery found: the battery widget is not on this bar)" ) ] );
+		if ( !arrayFind( [ "on", "off" ], v ) ) return out.fail( "usage", "usage: bxos appearance battery-percent on|off|status", arguments.asJson );
+		s.bar.battery_percent = v;
+		if ( !arguments.dry ) { if ( writeState( s ) != 0 ) return out.fail( "failed", "could not save " & stateFile(), arguments.asJson ); }
+		var notes = laptop ? [] : [ "no battery was found, so the bar has no battery widget; the choice is saved for a laptop" ];
+		var res = finish( out, "battery percentage", v, s, arguments.dry, arguments.yes, arguments.asJson, notes, { battery_found: laptop } );
+		// the same live path `appearance bar battery` uses, so Noctalia's own layer agrees
+		if ( res == 0 && !arguments.dry && laptop && variables.proc.has( "noctalia" ) ) variables.proc.exec( [ "noctalia", "msg", "config-set", "widget.battery.show_label", v == "on" ? "true" : "false" ], 30 );
+		return res;
+	}
+
+	// ---- appearance tray ----
+	/**
+	 * Turns the text of a busctl property read into the quoted words in it.
+	 *
+	 * @param text The output of `busctl get-property`, for example: as 2 ":1.5/StatusNotifierItem" "org.kde.x/StatusNotifierItem".
+	 *
+	 * @return An array of the strings, without their quotes.
+	 */
+	function quoted( text ) {
+		return reMatch( '"[^"]*"', arguments.text ).map( function( q ) { return mid( q, 2, len( q ) - 2 ); } );
+	}
+
+	/**
+	 * Lists the tray items running now, read from the StatusNotifierWatcher on the session bus.
+	 *
+	 * Noctalia has no command for this, so each registered item is asked for its Id (the name `pinned` matches).
+	 *
+	 * @return An array of structs { id, title }; empty when no watcher or no item exists.
+	 */
+	function trayItems() {
+		if ( !variables.proc.has( "busctl" ) ) return [];
+		var w = "org.kde.StatusNotifierWatcher";
+		var r = variables.proc.exec( [ "busctl", "--user", "get-property", w, "/StatusNotifierWatcher", w, "RegisteredStatusNotifierItems" ], 10 );
+		if ( r.exitCode != 0 ) return [];
+		var items = [];
+		for ( var reg in quoted( r.output ) ) {
+			var at = find( "/", reg );
+			var svc = at ? left( reg, at - 1 ) : reg;
+			var path = at ? mid( reg, at, len( reg ) ) : "/StatusNotifierItem";
+			var row = { id: "", title: "" };
+			for ( var prop in [ "Id", "Title" ] ) {
+				var g = variables.proc.exec( [ "busctl", "--user", "get-property", svc, path, "org.kde.StatusNotifierItem", prop ], 10 );
+				if ( g.exitCode == 0 && quoted( g.output ).len() ) row[ lCase( prop ) ] = quoted( g.output )[ 1 ];
+			}
+			if ( len( row.id ) ) items.append( row );
+		}
+		return items;
+	}
+
+	/**
+	 * Runs `appearance tray`: shows or changes which tray icons stay in the bar and which sit behind the chevron.
+	 *
+	 * The choice is saved in appearance.json, config.toml is rendered again and a running Noctalia is told at once (`widget.tray.pinned`).
+	 *
+	 * @param args The words after `tray`: status, list, pin NAME..., unpin NAME..., drawer on|off or reset.
+	 * @param dry True to show what would change without writing.
+	 * @param yes True to replace a config.toml that has changes of the user's own.
+	 * @param asJson True to print the JSON envelope.
+	 *
+	 * @return The exit code: 0 done, 2 usage or a plan that needs --yes, 6 a failed write, 8 the file is a link or special.
+	 */
+	function trayCmd( args, dry, yes, asJson ) {
+		var out = scoped( "appearance tray" );
+		var a = arguments.args;
+		var verb = a.len() ? a[ 1 ] : "status";
+		var s = readState();
+		var pinned = trayPinned( s );
+		if ( arrayFind( [ "status", "list" ], verb ) && a.len() <= 1 ) {
+			var items = trayItems();
+			for ( var it in items ) it.pinned = arrayFindNoCase( pinned, it.id ) > 0;
+			var lines = [ "Tray drawer (chevron): " & ( trayDrawer( s ) ? "on" : "off" ), "Pinned in the bar: " & ( pinned.len() ? pinned.toList( ", " ) : "(none)" ) ];
+			if ( items.len() ) { lines.append( "Tray items now:" ); for ( var it in items ) lines.append( "  " & left( it.id & repeatString( " ", 24 ), 24 ) & ( it.pinned ? "pinned (stays in the bar)" : ( trayDrawer( s ) ? "in the drawer" : "in the bar" ) ) & ( len( it.title ) && it.title != it.id ? "   " & it.title : "" ) ); }
+			else lines.append( "No tray items are running now (or the session bus has no StatusNotifierWatcher)." );
+			lines.append( "Keep one in the bar: bxos appearance tray pin NAME   Move it into the drawer: bxos appearance tray unpin NAME" );
+			return out.say( "ok", { drawer: trayDrawer( s ), pinned: pinned, items: items }, arguments.asJson, lines );
+		}
+		var names = a.len() > 1 ? a.slice( 2 ) : [];
+		var bad = false;
+		if ( verb == "pin" && names.len() ) { for ( var n in names ) if ( arrayFindNoCase( pinned, n ) == 0 ) pinned.append( n ); }
+		else if ( verb == "unpin" && names.len() ) pinned = pinned.filter( function( p ) { return arrayFindNoCase( names, p ) == 0; } );
+		else if ( verb == "reset" && a.len() == 1 ) { pinned = []; s.bar.tray = { drawer: true, pinned: [] }; }
+		else if ( verb == "drawer" && a.len() == 2 && arrayFind( [ "on", "off" ], a[ 2 ] ) ) s.bar.tray = { drawer: a[ 2 ] == "on", pinned: pinned };
+		else bad = true;
+		if ( bad ) return out.fail( "usage", "usage: bxos appearance tray [status|list] | pin NAME... | unpin NAME... | drawer on|off | reset", arguments.asJson );
+		if ( !isStruct( s.bar.tray ?: "" ) ) s.bar.tray = { drawer: trayDrawer( s ), pinned: pinned };
+		s.bar.tray.pinned = pinned;
+		if ( !arguments.dry ) { if ( writeState( s ) != 0 ) return out.fail( "failed", "could not save " & stateFile(), arguments.asJson ); }
+		var label = "tray " & verb;
+		var res = finish( out, label, pinned.len() ? "pinned: " & pinned.toList( ", " ) : "nothing pinned", s, arguments.dry, arguments.yes, arguments.asJson, [], { drawer: trayDrawer( s ), pinned: pinned } );
+		// Noctalia's own layer (settings.toml) wins over config.toml, so the live values go there too
+		if ( res == 0 && !arguments.dry && variables.proc.has( "noctalia" ) ) {
+			variables.proc.exec( [ "noctalia", "msg", "config-set", "widget.tray.pinned", variables.nc.tomlList( pinned ) ], 30 );
+			variables.proc.exec( [ "noctalia", "msg", "config-set", "widget.tray.drawer", trayDrawer( s ) ? "true" : "false" ], 30 );
+		}
+		return res;
+	}
+
+	// ---- time format ----
+	// The strftime pattern for what the user typed: a `{:%H:%M}` field is unwrapped; text with a % is used as it is (Noctalia date format tokens);
+	// text without a % is read as a pattern (yyyy yy MMMM MMM MM M dddd ddd dd d HH H hh h mm ss a), so `MMM d - HH:mm` works too.
+	// The pattern letters are case sensitive (MM month, mm minute), so they are kept in a list and compared with compare(), not in a struct.
+	function patternTokens() {
+		return [ [ "yyyy", "%Y" ], [ "yy", "%y" ], [ "MMMM", "%B" ], [ "MMM", "%b" ], [ "MM", "%m" ], [ "M", "%-m" ], [ "dddd", "%A" ], [ "ddd", "%a" ], [ "dd", "%d" ], [ "d", "%-d" ],
+			[ "HH", "%H" ], [ "H", "%-H" ], [ "hh", "%I" ], [ "h", "%-I" ], [ "mm", "%M" ], [ "ss", "%S" ], [ "a", "%p" ] ];
+	}
+
+	function tokenFor( word ) {
+		for ( var t in patternTokens() ) if ( compare( t[ 1 ], arguments.word ) == 0 ) return t[ 2 ];
+		return "";
+	}
+
+	function isPatternLetter( ch ) {
+		for ( var l in [ "y", "M", "d", "H", "h", "m", "s", "a" ] ) if ( compare( l, arguments.ch ) == 0 ) return true;
+		return false;
+	}
+
+	function strftime( text ) {
+		var t = trim( arguments.text );
+		if ( len( t ) > 3 && left( t, 2 ) == "{:" && right( t, 1 ) == "}" ) t = mid( t, 3, len( t ) - 3 );
+		if ( find( "%", t ) ) return t;
+		var out = "";
+		var i = 1;
+		while ( i <= len( t ) ) {
+			var ch = mid( t, i, 1 );
+			if ( !isPatternLetter( ch ) ) { out &= ch; i++; continue; }
+			var j = i;
+			while ( j < len( t ) && compare( mid( t, j + 1, 1 ), ch ) == 0 ) j++;
+			var rest = mid( t, i, j - i + 1 );
+			// the longest known token at the start of the run, then the rest of the run
+			while ( len( rest ) ) {
+				var k = min( len( rest ), 4 );
+				while ( k > 0 && !len( tokenFor( left( rest, k ) ) ) ) k--;
+				if ( k == 0 ) { out &= left( rest, 1 ); rest = mid( rest, 2, len( rest ) ); }
+				else { out &= tokenFor( left( rest, k ) ); rest = mid( rest, k + 1, len( rest ) ); }
+			}
+			i = j + 1;
+		}
+		return out;
+	}
+
+	// A line break or a tab would end the TOML string.
+	function hasControl( text ) {
+		return find( chr( 10 ), arguments.text ) > 0 || find( chr( 13 ), arguments.text ) > 0 || find( chr( 9 ), arguments.text ) > 0;
+	}
+
+	// A sample of a pattern with the current time ("" when `date` cannot render it).
+	function sample( pattern ) {
+		var r = variables.proc.exec( [ "date", "+" & arguments.pattern ], 10 );
+		return r.exitCode == 0 ? trim( r.output ) : "";
+	}
+
+	function timeCmd( args, dry, yes, asJson ) {
+		var out = scoped( "time format" );
+		var s = readState();
+		if ( !arguments.args.len() || ( arguments.args.len() == 1 && arguments.args[ 1 ] == "status" ) ) {
+			var cur = timeFormat( s );
+			return out.say( "ok", { format: cur, default_format: variables.nc.defaultTimeFormat(), sample: sample( cur ) }, arguments.asJson, [ "Clock format: " & cur & "   (now: " & sample( cur ) & ")", 'Set one with: bxos time format "%b %-d - %H:%M"   (tokens: docs.noctalia.dev/noctalia/configuration/date-format-tokens, or MMM d - HH:mm)' ] );
+		}
+		if ( arguments.args.len() != 1 ) return out.fail( "usage", "usage: bxos time format [FORMAT | default]   (quote the format)", arguments.asJson );
+		var want = arguments.args[ 1 ] == "default" ? variables.nc.defaultTimeFormat() : strftime( arguments.args[ 1 ] );
+		if ( !len( trim( want ) ) || len( want ) > 80 || hasControl( want ) ) return out.fail( "usage", "the format must be 1 to 80 characters of text and Noctalia date format tokens", arguments.asJson );
+		var shown = sample( want );
+		if ( !len( shown ) ) return out.fail( "usage", "that format is not valid: " & want & " (tokens: docs.noctalia.dev/noctalia/configuration/date-format-tokens)", arguments.asJson );
+		s.bar.time_format = want;
+		if ( !arguments.dry ) { if ( writeState( s ) != 0 ) return out.fail( "failed", "could not save " & stateFile(), arguments.asJson ); }
+		return finish( out, "clock format", want, s, arguments.dry, arguments.yes, arguments.asJson, [ "reads: " & shown ], { format: want, sample: shown } );
+	}
+}
