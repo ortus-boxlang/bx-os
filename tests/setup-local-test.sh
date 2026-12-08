@@ -215,7 +215,7 @@ fresh; extra_env=(HOME="$tmp/home" BXOS_BIN_DIR="$tmp/home/.local/bin" FAKE_SHAR
 # no terminal and no option: the branch build, said out loud
 fresh; run setup-local.sh --no-build
 [[ $rc == 0 ]] || fail "no option, no tty: exit $rc: $(cat "$w/out")"
-has "$w/out" "No terminal to ask on: using the branch build (--matchbox branch, bxos of $manifest_repo)" "the default is announced"
+has "$w/out" "No terminal to ask on: using the branch build (--matchbox branch, develop of $manifest_repo)" "the default is announced"
 has "$log" "--branch develop $manifest_repo $(mbdir ortus-boxlang-matchbox-develop)" "no option, no tty builds bxos"
 lacks "$log" "mvm" "no option, no tty does not touch mvm"
 
@@ -250,7 +250,7 @@ has "$r/.cache/dev.env" "MATCHBOX_REPO=https://github.com/someone/matchbox-fork"
 fresh; run setup-local.sh --matchbox-repo=https://github.com/someone/matchbox-fork.git --matchbox-branch topic --no-build
 has "$log" "--branch topic https://github.com/someone/matchbox-fork.git $(mbdir someone-matchbox-fork-topic)" "a full URL is kept, .git is not in the dir name"
 fresh; run setup-local.sh --matchbox-repo https://git.example.org/team/mb --no-build
-has "$log" "--branch develop https://git.example.org/team/mb $(mbdir git.example.org-team-mb-bxos)" "repo alone: another host, manifest ref"
+has "$log" "--branch develop https://git.example.org/team/mb $(mbdir git.example.org-team-mb-develop)" "repo alone: another host, manifest ref"
 env_run() { set +e; env -u BXOS_CONFIG_HOME -u BXOS_STATE_HOME -u BXOS_DATA_HOME -u BXOS_CACHE_HOME XDG_CONFIG_HOME="$tmp/home/.config" XDG_STATE_HOME="$tmp/home/.local/state" XDG_CACHE_HOME="$tmp/home/.cache" XDG_DATA_HOME="$tmp/home/.local/share" PATH="$tmp/bin:$base_path" FAKE_LOG="$log" MB_VERSION="$manifest_version" FAKE_MB_TEMPLATE="$tmp/mb-template" HOME="$tmp/home" BXOS_BIN_DIR="$tmp/home/.local/bin" "$@" bash "$r/scripts/setup-local.sh" --no-build </dev/null > "$w/out" 2>&1; rc=$?; set -e; }
 fresh; env_run BXOS_MATCHBOX_BRANCH=develop BXOS_MATCHBOX_REPO=someone/fork
 has "$log" "--branch develop https://github.com/someone/fork $(mbdir someone-fork-develop)" "env vars"
@@ -354,19 +354,19 @@ extra_env=(HOME="$tmp/home" BXOS_BIN_DIR="$tmp/home/.local/bin" FAKE_PUBLISHED="
 fresh; extra_env=(HOME="$tmp/home" BXOS_BIN_DIR="$tmp/home/.local/bin" FAKE_MB_VERSION=0.99.0); run get-matchbox.sh "$w/out-mb" --from-source; extra_env=(HOME="$tmp/home" BXOS_BIN_DIR="$tmp/home/.local/bin")
 [[ $rc != 0 ]] || fail "a wrong source build was accepted by default"
 # the same --ref/--repo as box.json is the default path
-fresh; run get-matchbox.sh "$w/out-mb" --ref bxos --repo ortus-boxlang/matchbox --from-source
+fresh; run get-matchbox.sh "$w/out-mb" --ref develop --repo ortus-boxlang/matchbox --from-source
 has "$log" "cargo build --release --locked" "the manifest ref and repo keep the default path"
 
 # --ref / --repo: built from source, a version difference is a warning
-fresh; extra_env=(HOME="$tmp/home" BXOS_BIN_DIR="$tmp/home/.local/bin" FAKE_MB_VERSION=0.99.0); run get-matchbox.sh "$w/out-mb" --ref develop; extra_env=(HOME="$tmp/home" BXOS_BIN_DIR="$tmp/home/.local/bin")
+fresh; extra_env=(HOME="$tmp/home" BXOS_BIN_DIR="$tmp/home/.local/bin" FAKE_MB_VERSION=0.99.0); run get-matchbox.sh "$w/out-mb" --ref master; extra_env=(HOME="$tmp/home" BXOS_BIN_DIR="$tmp/home/.local/bin")
 [[ $rc == 0 ]] || fail "get-matchbox --ref: $rc: $(cat "$w/out")"
-has "$log" "git clone --quiet --depth 1 --branch develop $manifest_repo" "--ref clones that ref"
+has "$log" "git clone --quiet --depth 1 --branch master $manifest_repo" "--ref clones that ref"
 has "$log" "cargo build --release --features bif-tui" "--ref builds in release mode"
 lacks "$log" "--locked" "--ref does not insist on the lock file"
 lacks "$log" "matchbox-linux-x86_64" "--ref never downloads the published build"
 has "$w/out" "warning:" "--ref version mismatch warns"; has "$w/out" "$manifest_version" "--ref warning names box.json's version"
 [[ -x "$w/out-mb" ]] || fail "--ref left no executable"
-has "$w/out-mb.info" "ref=develop" ".info ref"; has "$w/out-mb.info" "repo=$manifest_repo" ".info repo"; has "$w/out-mb.info" "commit=abc1234" ".info commit"
+has "$w/out-mb.info" "ref=master" ".info ref"; has "$w/out-mb.info" "repo=$manifest_repo" ".info repo"; has "$w/out-mb.info" "commit=abc1234" ".info commit"
 fresh; run get-matchbox.sh "$w/out-mb" --repo=someone/fork --ref=topic
 has "$log" "--branch topic https://github.com/someone/fork" "--repo shorthand and the = forms"
 lacks "$w/out" "warning:" "no warning when the version matches"
