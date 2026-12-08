@@ -1,8 +1,8 @@
 --!nonstrict
--- BxRig Clock bar widget: the time as text ("Nov 5 - 04:00"). Click opens the panel; right click opens the Noctalia calendar (plugin.toml).
+-- BxOS Clock bar widget: the time as text ("Nov 5 - 04:00"). Click opens the panel; right click opens the Noctalia calendar (plugin.toml).
 --
 -- The text is drawn with barWidget.render (a ui tree), so the widget shows no glyph. The format is the plugin setting `format`
--- (Noctalia date format tokens, `bxrig time format` writes it). update() runs on the minute boundary, or every second when the format shows seconds.
+-- (Noctalia date format tokens, `bxos time format` writes it). update() runs on the minute boundary, or every second when the format shows seconds.
 -- Weather is not drawn here: it stays in the Clock panel's cities and, in the Dense layout, in Noctalia's own weather widget.
 
 local FALLBACK = "%b %-d - %H:%M"
@@ -61,7 +61,7 @@ function update()
 end
 
 function onClick()
-	noctalia.togglePanel("bxrig/connect:datetime")
+	noctalia.togglePanel("bxos/connect:datetime")
 end
 
 draw()

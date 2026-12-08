@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
-# `bxrig init`: answers file in, ordinary commands out (a fake bxrig and git record them), plus the wizard in a pty. Usage: init-test.sh BINARY
+# `bxos init`: answers file in, ordinary commands out (a fake bxos and git record them), plus the wizard in a pty. Usage: init-test.sh BINARY
 . "$(dirname "$0")/lib/harness.sh"
 mkdir -p "$tmp/bin" "$tmp/home"
 export LOG="$tmp/log"; : > "$LOG"
-# the fake "bxrig": records its arguments, fails on `setup shell` when FAIL_SHELL is set
+# the fake "bxos": records its arguments, fails on `setup shell` when FAIL_SHELL is set
 cat > "$tmp/self" <<'FAKE'
 #!/usr/bin/env bash
-echo "bxrig $*" >> "$LOG"
+echo "bxos $*" >> "$LOG"
 [[ -n "${FAIL_SHELL:-}" && "$1 $2" == "setup shell" ]] && { echo "boom"; exit 3; }
 [[ -n "${FAIL_KEY:-}" && "$1 $2" == "boxy model" ]] && exit 4
 echo "ok $1 $2"
 FAKE
 printf '#!/usr/bin/env bash\necho "git $*" >> "$LOG"\n' > "$tmp/bin/git"
 chmod +x "$tmp/self" "$tmp/bin/git"
-run() { env BXRIG_CONFIG_HOME="$tmp/cfg" BXRIG_STATE_HOME="$tmp/state" BXRIG_SELF="$tmp/self" HOME="$tmp/home" PATH="$tmp/bin:$PATH" LOG="$LOG" "$@"; }
+run() { env BXOS_CONFIG_HOME="$tmp/cfg" BXOS_STATE_HOME="$tmp/state" BXOS_SELF="$tmp/self" HOME="$tmp/home" PATH="$tmp/bin:$PATH" LOG="$LOG" "$@"; }
 code() { set +e; run "$@" >/dev/null 2>&1; local c=$?; set -e; echo "$c"; }
 cat > "$tmp/a.json" <<'JSON'
 {"layout":"scrolling","terminal":"ghostty","terminals_extra":["kitty"],"shell":"zsh","mac_keys":true,
@@ -28,29 +28,29 @@ run "$binary" init --answers="$tmp/a.json" --dry-run --json | jq -e '.ok and (.d
 
 # --yes: every step runs in order; our own commands get --yes, git does not
 run "$binary" init --answers="$tmp/a.json" --yes --json | jq -e '.ok and (.data.done | length == 24) and (.data.failed | length == 0)' >/dev/null || fail 'init --yes --json'
-expected='bxrig keys style mac --keyboard=pc --yes
-bxrig setup hyprland --terminal=ghostty --yes
-bxrig setup terminal --default=ghostty --also=kitty --yes
-bxrig appearance icons bxrig --yes
-bxrig setup shell --shell=zsh --yes
-bxrig setup xremap --yes
-bxrig profile-install python --yes
-bxrig java setup --versions=25 --yes
-bxrig install vicinae libinput-gestures bluez --yes
-bxrig install tailscale nordvpn --yes
-bxrig vpn nordvpn setup --yes
-bxrig default terminal ghostty --yes
-bxrig db start postgres --yes
-bxrig launcher setup --yes
-bxrig runner set vicinae --yes
-bxrig runner menu-set vicinae --yes
+expected='bxos keys style mac --keyboard=pc --yes
+bxos setup hyprland --terminal=ghostty --yes
+bxos setup terminal --default=ghostty --also=kitty --yes
+bxos appearance icons bxos --yes
+bxos setup shell --shell=zsh --yes
+bxos setup xremap --yes
+bxos profile-install python --yes
+bxos java setup --versions=25 --yes
+bxos install vicinae libinput-gestures bluez --yes
+bxos install tailscale nordvpn --yes
+bxos vpn nordvpn setup --yes
+bxos default terminal ghostty --yes
+bxos db start postgres --yes
+bxos launcher setup --yes
+bxos runner set vicinae --yes
+bxos runner menu-set vicinae --yes
 git config --global user.name Ada Lovelace
 git config --global user.email ada@example.com
-bxrig ssh key --email=ada@example.com --yes
-bxrig input gestures --yes
-bxrig setup boot --yes
-bxrig login enable --yes
-bxrig session set bxrig --yes'
+bxos ssh key --email=ada@example.com --yes
+bxos input gestures --yes
+bxos setup boot --yes
+bxos login enable --yes
+bxos session set bxos --yes'
 [[ "$(cat "$LOG")" == "$expected" ]] || fail "commands run were: $(cat "$LOG")"
 
 # the wizard's answers: an older file with one VPN as a string still works, and Kilo and Pi are agents like the rest
@@ -88,26 +88,26 @@ cat > "$tmp/ai.json" <<'JSON'
 JSON
 FAIL_KEY=1 run "$binary" welcome --answers="$tmp/ai.json" --yes > "$tmp/ai.out" 2>&1 || fail "a skipped key must not fail the run: $(cat "$tmp/ai.out")"
 grep -q 'Skipped: boxy-model (could not run' "$tmp/ai.out" || fail "the skipped key is reported: $(cat "$tmp/ai.out")"
-grep -q 'bxrig ai default claude-code' "$LOG" || fail "steps after a skipped key still run: $(cat "$LOG")"
+grep -q 'bxos ai default claude-code' "$LOG" || fail "steps after a skipped key still run: $(cat "$LOG")"
 
 # export the saved answers to take them to another machine
-rm -f "$tmp/cfg/bxrig/answers.json"
+rm -f "$tmp/cfg/bxos/answers.json"
 [[ "$(code "$binary" init --export="$tmp/exported-answers.json")" == 4 ]] || fail 'export without saved answers exits 4'
-mkdir -p "$tmp/cfg/bxrig"; echo '{"shell":"zsh"}' > "$tmp/cfg/bxrig/answers.json"
-run "$binary" init --export="$tmp/exported-answers.json" | grep -q 'bxrig init --from=' || fail 'export tells how to use it'
+mkdir -p "$tmp/cfg/bxos"; echo '{"shell":"zsh"}' > "$tmp/cfg/bxos/answers.json"
+run "$binary" init --export="$tmp/exported-answers.json" | grep -q 'bxos init --from=' || fail 'export tells how to use it'
 [[ "$(jq -r .shell "$tmp/exported-answers.json")" == zsh && "$(stat -c %a "$tmp/exported-answers.json")" == 600 ]] || fail 'the export is a mode 600 copy'
 [[ "$(code "$binary" init --export="$tmp/exported-answers.json")" == 4 ]] || fail 'export refuses to replace a file without --force'
 run "$binary" init --export="$tmp/exported-answers.json" --force >/dev/null || fail 'export --force'
-rm -f "$tmp/cfg/bxrig/answers.json"
+rm -f "$tmp/cfg/bxos/answers.json"
 
 # the start screen in a pty: Enter on the welcome, Down to "Import answers from a file", Enter, type the path of an answers file, Enter: the review
 # (with "Imported N answers") straight away, then Enter: the plan of the imported answers (--dry-run). Nothing is asked page by page.
-rm -f "$tmp/cfg/bxrig/answers.json"
+rm -f "$tmp/cfg/bxos/answers.json"
 printf '{"terminal":"kitty","shell":"fish","git_name":"Ada"}' > "$tmp/mine.json"
 python3 - "$binary" "$tmp" > "$tmp/start.out" <<'PY'
 import os, pty, select, sys, time, struct, fcntl, termios, re
 binary, tmp = sys.argv[1:3]
-env = dict(os.environ, BXRIG_CONFIG_HOME=tmp + '/cfg', BXRIG_STATE_HOME=tmp + '/state', BXRIG_SELF=tmp + '/self', HOME=tmp + '/home', PATH=tmp + '/bin:' + os.environ['PATH'], LOG=tmp + '/log')
+env = dict(os.environ, BXOS_CONFIG_HOME=tmp + '/cfg', BXOS_STATE_HOME=tmp + '/state', BXOS_SELF=tmp + '/self', HOME=tmp + '/home', PATH=tmp + '/bin:' + os.environ['PATH'], LOG=tmp + '/log')
 pid, fd = pty.fork()
 if pid == 0:
     os.execve(binary, [binary, 'init', '--dry-run'], env)
@@ -144,16 +144,16 @@ PY
 grep -q 'How do you want to start' "$tmp/start.out" || fail 'the start screen is shown'
 grep -q 'Imported 3 answers' "$tmp/start.out" || fail "the import goes to the review with its notice: $(tail -c 600 "$tmp/start.out")"
 grep -q 'kitty' "$tmp/start.out" && grep -q 'init, ' "$tmp/start.out" || fail 'the imported answers reach the plan'
-[[ -f "$tmp/cfg/bxrig/answers.json" ]] && jq -e '.terminal == "kitty" and .shell == "fish"' "$tmp/cfg/bxrig/answers.json" >/dev/null || fail 'the imported answers were saved'
+[[ -f "$tmp/cfg/bxos/answers.json" ]] && jq -e '.terminal == "kitty" and .shell == "fish"' "$tmp/cfg/bxos/answers.json" >/dev/null || fail 'the imported answers were saved'
 
 # the wizard in a pty: Enter on the welcome screen, Tab through the pages to the review, Enter. The answers are saved (mode 600).
 : > "$LOG"
 python3 - "$binary" "$tmp" <<'PY'
 import os, pty, select, sys, time, struct, fcntl, termios
-sys.path.insert(0, os.environ['BXRIG_TEST_LIB'])
+sys.path.insert(0, os.environ['BXOS_TEST_LIB'])
 from pty_ready import ready
 binary, tmp = sys.argv[1:3]
-env = dict(os.environ, BXRIG_CONFIG_HOME=tmp + '/cfg', BXRIG_STATE_HOME=tmp + '/state', BXRIG_SELF=tmp + '/self', HOME=tmp + '/home', PATH=tmp + '/bin:' + os.environ['PATH'], LOG=tmp + '/log')
+env = dict(os.environ, BXOS_CONFIG_HOME=tmp + '/cfg', BXOS_STATE_HOME=tmp + '/state', BXOS_SELF=tmp + '/self', HOME=tmp + '/home', PATH=tmp + '/bin:' + os.environ['PATH'], LOG=tmp + '/log')
 pid, fd = pty.fork()
 if pid == 0:
     os.execve(binary, [binary, 'init', '--fresh', '--dry-run'], env)
@@ -173,21 +173,21 @@ pump(1.5)
 _, status = os.waitpid(pid, 0)
 sys.exit(os.WEXITSTATUS(status) if os.WIFEXITED(status) else 1)
 PY
-[[ -f "$tmp/cfg/bxrig/answers.json" ]] || fail 'the wizard did not save the answers'
-[[ "$(stat -c %a "$tmp/cfg/bxrig/answers.json")" == 600 ]] || fail 'answers.json must be mode 600'
+[[ -f "$tmp/cfg/bxos/answers.json" ]] || fail 'the wizard did not save the answers'
+[[ "$(stat -c %a "$tmp/cfg/bxos/answers.json")" == 600 ]] || fail 'answers.json must be mode 600'
 run "$binary" init --print-answers | jq -e '.shell == "zsh" and .terminal == "ghostty" and (has("desktops") | not)' >/dev/null || fail "saved answers: $(run "$binary" init --print-answers)"
 # (the wizard reads what the desktop is set to with the read-only `appearance ... status --json`; nothing else may run)
 [[ -z "$(grep -v ' status --json$' "$LOG")" ]] || fail "--dry-run ran commands: $(cat "$LOG")"
 # the laptop power question: yes on a laptop, no on a desktop
 mkdir -p "$tmp/ps/BAT0" "$tmp/ps/none"
-BXRIG_POWER_DIR="$tmp/ps" run "$binary" init --print-answers --from-system | jq -e '.power_setup == true' >/dev/null || fail 'power_setup is yes on a laptop'
-BXRIG_POWER_DIR="$tmp/ps/none" run "$binary" init --print-answers --from-system | jq -e '.power_setup == false' >/dev/null || fail 'power_setup is no on a desktop'
+BXOS_POWER_DIR="$tmp/ps" run "$binary" init --print-answers --from-system | jq -e '.power_setup == true' >/dev/null || fail 'power_setup is yes on a laptop'
+BXOS_POWER_DIR="$tmp/ps/none" run "$binary" init --print-answers --from-system | jq -e '.power_setup == false' >/dev/null || fail 'power_setup is no on a desktop'
 # the Input page: which Apple Magic and Logitech devices are found (a fake sysfs; no device, no answer worth acting on)
 mkdir -p "$tmp/in/hid/0005:05AC:0265.0001" "$tmp/in/hid/0003:046D:C52B.0002" "$tmp/in/empty" "$tmp/in/inp"
 printf 'HID_ID=0005:000005AC:00000265\nHID_NAME=Magic Mouse 2\n' > "$tmp/in/hid/0005:05AC:0265.0001/uevent"
 printf 'HID_ID=0003:0000046D:0000C52B\nHID_NAME=Logitech USB Receiver\n' > "$tmp/in/hid/0003:046D:C52B.0002/uevent"
-BXRIG_SYS_HID="$tmp/in/hid" BXRIG_SYS_INPUT="$tmp/in/inp" run "$binary" init --print-answers --from-system | jq -e '.input_detected == "both"' >/dev/null || fail 'input_detected is both with a Magic Mouse and a Logitech receiver'
+BXOS_SYS_HID="$tmp/in/hid" BXOS_SYS_INPUT="$tmp/in/inp" run "$binary" init --print-answers --from-system | jq -e '.input_detected == "both"' >/dev/null || fail 'input_detected is both with a Magic Mouse and a Logitech receiver'
 rm -r "$tmp/in/hid/0003:046D:C52B.0002"
-BXRIG_SYS_HID="$tmp/in/hid" BXRIG_SYS_INPUT="$tmp/in/inp" run "$binary" init --print-answers --from-system | jq -e '.input_detected == "apple"' >/dev/null || fail 'input_detected is apple'
-BXRIG_SYS_HID="$tmp/in/empty" BXRIG_SYS_INPUT="$tmp/in/inp" run "$binary" init --print-answers --from-system | jq -e '.input_detected == "none"' >/dev/null || fail 'input_detected is none without devices'
+BXOS_SYS_HID="$tmp/in/hid" BXOS_SYS_INPUT="$tmp/in/inp" run "$binary" init --print-answers --from-system | jq -e '.input_detected == "apple"' >/dev/null || fail 'input_detected is apple'
+BXOS_SYS_HID="$tmp/in/empty" BXOS_SYS_INPUT="$tmp/in/inp" run "$binary" init --print-answers --from-system | jq -e '.input_detected == "none"' >/dev/null || fail 'input_detected is none without devices'
 echo "init tests passed"

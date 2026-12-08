@@ -20,10 +20,10 @@ The Developer panel's **Ports** tab and the Control Center Ports page show the s
 The command does the same:
 
 ```bash
-bxrig ports                      # what listens
-bxrig ports stop 3000 --yes      # SIGTERM; 3000 or :3000, or pid:4102
-bxrig ports kill pid:4102 --yes  # SIGKILL
-bxrig ports free 8080 --yes      # stop everything of yours on the port, then check it is free (--force kills what is left)
+bxos ports                      # what listens
+bxos ports stop 3000 --yes      # SIGTERM; 3000 or :3000, or pid:4102
+bxos ports kill pid:4102 --yes  # SIGKILL
+bxos ports free 8080 --yes      # stop everything of yours on the port, then check it is free (--force kills what is left)
 ```
 
 Without `--yes` you get the plan and nothing changes. Not a resource monitor: for CPU and memory use Noctalia's own monitor or your system monitor.
@@ -35,16 +35,16 @@ Without `--yes` you get the plan and nothing changes. Not a resource monitor: fo
 ![The Force Quit window](../assets/screenshots/force-quit.webp)
 
 ```bash
-bxrig forcequit                      # the window
-bxrig forcequit list                 # the open apps (Hyprland)
-bxrig forcequit quit slack --yes     # by name, or pid:N
-bxrig forcequit --pick               # the old way: a crosshair, click the window
+bxos forcequit                      # the window
+bxos forcequit list                 # the open apps (Hyprland)
+bxos forcequit quit slack --yes     # by name, or pid:N
+bxos forcequit --pick               # the old way: a crosshair, click the window
 ```
 
 An app with a process in uninterruptible sleep, stopped or defunct is marked **Not responding**. Hyprland does not tell the compositor's ping, so an app that is only busy is not marked.
 
 ## Limits
 
-- The app list needs the BxRig shell. Elsewhere `bxrig forcequit --pick` uses the crosshair.
+- The app list needs the BxOS shell. Elsewhere `bxos forcequit --pick` uses the crosshair.
 - The Force Quit window was seen in the test desktop with a fake window list, not on a real Hyprland session. The Ports tab was seen with real ports, but not with a conflict or a stubborn process (those are tested with fake `ss` and `kill`).
-- If your Noctalia settings were changed in its own settings window, `settings.toml` can hold its own plugin list and a new plugin like `bxrig/forcequit` has to be added to that list before its panel opens. BxRig writes the list into `config.toml` only; a plugins command that also fixes `settings.toml` is planned.
+- If your Noctalia settings were changed in its own settings window, `settings.toml` can hold its own plugin list and a new plugin like `bxos/forcequit` has to be added to that list before its panel opens. BxOS writes the list into `config.toml` only; a plugins command that also fixes `settings.toml` is planned.

@@ -1,5 +1,5 @@
-// BxRig login screen for SDDM. Colours, wallpaper and the lockout rule come from theme.conf, which `bxrig login sync` rewrites
-// whenever the BxRig theme changes. Plain QtQuick only (no SddmComponents), so it runs on Qt 5 and Qt 6 builds of SDDM.
+// BxOS login screen for SDDM. Colours, wallpaper and the lockout rule come from theme.conf, which `bxos login sync` rewrites
+// whenever the BxOS theme changes. Plain QtQuick only (no SddmComponents), so it runs on Qt 5 and Qt 6 builds of SDDM.
 import QtQuick 2.15
 
 Rectangle {

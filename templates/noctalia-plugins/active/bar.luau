@@ -1,7 +1,7 @@
 --!nonstrict
--- BxRig Active App: the focused application's icon and name, not its document title.
+-- BxOS Active App: the focused application's icon and name, not its document title.
 
-local bxrig = require("./bxrig.luau")
+local bxos = require("./bxos.luau")
 
 local data = nil
 
@@ -19,7 +19,7 @@ local function draw()
 end
 
 local function fetch()
-	bxrig.json({ "window", "active", "--json" }, function(result, err)
+	bxos.json({ "window", "active", "--json" }, function(result, err)
 		data = err == nil and result or nil
 		draw()
 	end, 10000)

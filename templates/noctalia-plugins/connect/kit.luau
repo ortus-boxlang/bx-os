@@ -1,5 +1,5 @@
 --!nonstrict
--- BxRig panel kit: the small pieces every panel of the BxRig Noctalia plugins builds the same way (a nil-safe string, a search row, tab chips, a
+-- BxOS panel kit: the small pieces every panel of the BxOS Noctalia plugins builds the same way (a nil-safe string, a search row, tab chips, a
 -- footer bar, a grid of tiles, a guard against a double Enter, a guard against a late answer). Each piece is a plain function that takes a table
 -- of options and returns what it makes; the kit keeps no state of its own except the closures `sequence` and `once` hand back, so a panel owns
 -- its state and its render() and uses the kit only to build and guard. The same file ships in every plugin (the test keeps the copies identical).
@@ -15,10 +15,10 @@
 --   kit.grid(opts)                   { items = {nodes}, columns, gap, justify } -> a list of rows to put in a scroll
 --   kit.screenSize()                 the focused output's logical width and height (a window-mode panel lays itself out from it)
 --   kit.windowButton(plugin, panel)  the footer button that swaps a popup and its window ("Window  F3" / "Popup  F3"); F3 calls kit.swap too
---   kit.swap(plugin, panel)          swaps the popup and its window (bxrig.swapWindow)
+--   kit.swap(plugin, panel)          swaps the popup and its window (bxos.swapWindow)
 -- Colors are palette roles only, so a panel built from the kit follows the active theme.
 
-local bxrig = require("./bxrig.luau")
+local bxos = require("./bxos.luau")
 
 local M = {}
 
@@ -194,14 +194,14 @@ function M.screenSize()
 	return 1280, 800
 end
 
--- Swaps a popup and its window: plugin "bxrig/launcher", panel "emoji" (the popup's entry id).
+-- Swaps a popup and its window: plugin "bxos/launcher", panel "emoji" (the popup's entry id).
 function M.swap(plugin, panelId)
-	bxrig.swapWindow(plugin, panelId)
+	bxos.swapWindow(plugin, panelId)
 end
 
 -- The footer button that swaps popup and window.
 function M.windowButton(plugin, panelId)
-	local window = bxrig.isWindow()
+	local window = bxos.isWindow()
 	return ui.button({
 		key = "kit-window",
 		text = window and "Popup  F3" or "Window  F3",

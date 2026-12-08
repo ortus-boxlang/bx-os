@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# `bxrig forcequit list|quit|--pick` with a fake hyprctl, ps, kill and noctalia. Usage: forcequit-test.sh BINARY
+# `bxos forcequit list|quit|--pick` with a fake hyprctl, ps, kill and noctalia. Usage: forcequit-test.sh BINARY
 . "$(dirname "$0")/lib/harness.sh"
 mkdir -p "$tmp/bin" "$tmp/home"; export LOG="$tmp/log"; : > "$LOG"; export DEAD="$tmp/dead"; : > "$DEAD"
 cat > "$tmp/bin/hyprctl" <<'F'
@@ -29,12 +29,12 @@ F
 printf '#!/usr/bin/env bash\nexit 0\n' > "$tmp/bin/sleep"
 printf '#!/usr/bin/env bash\necho "noctalia $*" >> "$LOG"\n' > "$tmp/bin/noctalia"
 chmod +x "$tmp/bin"/*
-run() { env HOME="$tmp/home" USER=dev HYPRLAND_INSTANCE_SIGNATURE=x BXRIG_CONFIG_HOME="$tmp/cfg" PATH="$tmp/bin:$PATH" LOG="$LOG" DEAD="$DEAD" "$@"; }
+run() { env HOME="$tmp/home" USER=dev HYPRLAND_INSTANCE_SIGNATURE=x BXOS_CONFIG_HOME="$tmp/cfg" PATH="$tmp/bin:$PATH" LOG="$LOG" DEAD="$DEAD" "$@"; }
 has() { grep -qF -- "$1" "$LOG"; }
 
 run "$binary" forcequit list --json | jq -e '(.data.apps | length) == 4 and ([.data.apps[] | select(.id == "firefox")][0].windows == 2) and ([.data.apps[] | select(.id == "firefox")][0].memory_mb == 1126) and ([.data.apps[] | select(.name == "Slack")][0].state == "stuck") and ([.data.apps[] | select(.id == "ghostty")][0].state == "ok")' >/dev/null || fail 'list: one app per class, windows, memory, a process in D sleep is stuck'
 run "$binary" forcequit list | grep -q 'STUCK' || fail 'the text list marks a stuck app'
-set +e; env HOME="$tmp/home" USER=dev BXRIG_CONFIG_HOME="$tmp/cfg" PATH="$tmp/bin:$PATH" LOG="$LOG" "$binary" forcequit list --json >/dev/null 2>&1; c=$?; set -e
+set +e; env HOME="$tmp/home" USER=dev BXOS_CONFIG_HOME="$tmp/cfg" PATH="$tmp/bin:$PATH" LOG="$LOG" "$binary" forcequit list --json >/dev/null 2>&1; c=$?; set -e
 [[ "$c" == 4 ]] || fail "without Hyprland the list exits 4 ($c)"
 
 # quit: a plan, then SIGTERM, and a process that ignores it gets SIGKILL
@@ -46,6 +46,6 @@ run "$binary" forcequit quit stubborn --yes --json | jq -e '.data.closed == true
 : > "$DEAD"; run "$binary" forcequit quit pid:300 --yes >/dev/null && has 'kill 300' || fail 'quit pid:N'
 
 # no words: the window when Noctalia is there, else the crosshair; --pick is the crosshair
-: > "$LOG"; run "$binary" forcequit >/dev/null; has 'noctalia msg panel-toggle bxrig/forcequit:panel' || fail 'forcequit opens the panel'
+: > "$LOG"; run "$binary" forcequit >/dev/null; has 'noctalia msg panel-toggle bxos/forcequit:panel' || fail 'forcequit opens the panel'
 : > "$LOG"; run "$binary" forcequit --pick >/dev/null; has 'hyprctl kill' && ! has 'noctalia' || fail '--pick is the crosshair'
 echo "forcequit-test ok"

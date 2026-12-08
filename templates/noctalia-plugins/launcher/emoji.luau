@@ -1,10 +1,10 @@
 --!nonstrict
--- BxRig Emoji: a grid of emoji with category tabs, a filter and a Recent tab, in the Noctalia look.
+-- BxOS Emoji: a grid of emoji with category tabs, a filter and a Recent tab, in the Noctalia look.
 --
 -- Keys: type to filter, arrows move over the grid, PageUp/PageDown jump three rows, Tab goes to the next category, Enter copies the emoji and
 -- closes, Esc closes. Mouse: one click on an emoji copies it and closes the panel; the tabs work by click.
--- Data: `bxrig emoji list [QUERY] [--category=C] --limit=N --json` and `bxrig emoji recent --json` (rows: emoji, name, category, keywords);
--- Enter runs `bxrig emoji copy EMOJI`, which puts it on the clipboard and into Recent. One command per keystroke or tab; a kit.sequence drops
+-- Data: `bxos emoji list [QUERY] [--category=C] --limit=N --json` and `bxos emoji recent --json` (rows: emoji, name, category, keywords);
+-- Enter runs `bxos emoji copy EMOJI`, which puts it on the clipboard and into Recent. One command per keystroke or tab; a kit.sequence drops
 -- answers that arrive late. Built on framework.luau (state, fetch, keys, popup and window) with the kit (search row, tabs, grid, footer). Emoji data: gemoji (MIT).
 -- Colors are palette roles only, so the panel follows the active theme.
 
@@ -127,7 +127,7 @@ local function step(delta)
 end
 
 P = framework.panel({
-	plugin = "bxrig/launcher",
+	plugin = "bxos/launcher",
 	id = "emoji",
 	state = function()
 		return { rows = {}, tab = 1, tabChosen = false, selected = 1, query = "", inputKey = 0, columns = 12, gridHeight = 400 }

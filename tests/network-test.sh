@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# `bxrig network`: status, list, speed and the changes, with a fake nmcli. Usage: network-test.sh BINARY
+# `bxos network`: status, list, speed and the changes, with a fake nmcli. Usage: network-test.sh BINARY
 . "$(dirname "$0")/lib/harness.sh"
 mkdir -p "$tmp/home" "$tmp/bin"
 export LOG="$tmp/log"; : > "$LOG"
@@ -21,7 +21,7 @@ case "$args" in
 esac'
 stub ip 'printf "10.42.0.23 lladdr AA:BB:CC:DD:EE:01 REACHABLE\n10.42.0.40 lladdr aa:bb:cc:dd:ee:02 STALE\n10.42.0.99  FAILED\n"'
 stub qrencode 'echo "QR:$6"'
-run() { env HOME="$tmp/home" BXRIG_STATE_HOME="$tmp/state" BXRIG_CONFIG_HOME="$tmp/cfg" PATH="$tmp/bin:$PATH" LOG="$LOG" "$@"; }
+run() { env HOME="$tmp/home" BXOS_STATE_HOME="$tmp/state" BXOS_CONFIG_HOME="$tmp/cfg" PATH="$tmp/bin:$PATH" LOG="$LOG" "$@"; }
 nw() { run "$binary" network "$@"; }
 
 nw status --json | jq -e '.data.radio == "enabled" and .data.ssid == "Home-5G" and .data.signal == 78 and .data.band == "5 GHz" and .data.security == "WPA2" and .data.ip == "192.168.1.42" and .data.gateway == "192.168.1.1" and (.data.dns | length) == 2 and .data.vpn == "work" and .data.captive == false and .data.ethernet.plugged == true and .data.ethernet.speed == "1000 Mb/s" and .data.hotspot.on == false' >/dev/null || fail 'status'
@@ -60,8 +60,8 @@ nw hotspot status --json | jq -e '.data.on == false' >/dev/null || fail 'hotspot
 
 # speed: the last network result
 nw speed --json | jq -e '.data.down == ""' >/dev/null || fail 'speed before any test'
-mkdir -p "$tmp/state/bxrig"
-echo '{"network":{"download":"412.67 Mbit/s","upload":"98.10 Mbit/s","ping":"12 ms","at":"2026-12-05T10:00:00"}}' > "$tmp/state/bxrig/speedtest-last.json"
+mkdir -p "$tmp/state/bxos"
+echo '{"network":{"download":"412.67 Mbit/s","upload":"98.10 Mbit/s","ping":"12 ms","at":"2026-12-05T10:00:00"}}' > "$tmp/state/bxos/speedtest-last.json"
 nw speed --json | jq -e '.data.down == "412.67 Mbit/s" and .data.ping == "12 ms"' >/dev/null || fail 'speed after a test'
 
 # no nmcli

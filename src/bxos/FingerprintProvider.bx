@@ -1,0 +1,68 @@
+// Fingerprint: the reader, your enrolled fingers and the places a finger is accepted (sudo, graphical prompts, lock screen). Reads
+// `security fingerprint status`. Enter switches a place on or off, `e` enrolls a finger (press and lift the same finger when the sensor lights up),
+// `d` deletes the finger under the cursor. Login is never one of the places. Every change shows its plan first.
+class FingerprintProvider {
+	function init( demo = false ) { variables.demo = arguments.demo; variables.proc = new bxos.util.Proc(); return this; }
+	function id() { return "fingerprint"; }
+	function icon() { return new bxos.ControlCenterPages().icon( "fingerprint" ); }
+	function title() { return "Fingerprint"; }
+	function hint() { return "reader, fingers and where they work"; }
+	function emptyText() { return "No fingerprint information found"; }
+	function columns() { return [ { key: "mark", label: "", w: 3 }, { key: "name", label: "", w: 30 }, { key: "value", label: "now", w: 34 }, { key: "more", label: "", w: 0 } ]; }
+	function style( r ) { return r.active ? "ok" : "dim"; }
+
+	function placeNames() { return { sudo: "sudo", polkit: "Graphical password prompts", lock: "Lock screen" }; }
+
+	function detail( r ) {
+		if ( r.kind == "reader" ) return r.active
+		? [ r.value & ".", "Enroll a finger with e. The sensor needs several presses of the same finger." ]
+		: [ "No fingerprint reader was found.", "Nothing here can be turned on without one." ];
+		if ( r.kind == "finger" ) return [ r.name & " is enrolled.", "d deletes it (the plan is shown first). e enrolls another finger." ];
+		if ( r.kind == "none" ) return [ "No finger is enrolled yet.", "Press e, then press and lift the same finger each time the sensor lights up." ];
+		var by = r.by ?: "";
+		if ( r.active && len( by ) && by != "bxos" && by != "default" && by != "settings" && by != "config" ) return [ r.name & " accepts a finger (" & by & ").", "That setting was made outside BxOS, so BxOS leaves it alone." ];
+		return [ r.name & ( r.active ? " accepts a finger." : " does not use a finger." ), "Your password always works too. Enter turns it " & ( r.active ? "off." : "on." ) ];
+	}
+
+	// The intent for Enter on a row: only the places switch.
+	function switchIntent( r ) {
+		if ( r.kind != "place" ) return {};
+		return { action: "cli", title: r.name & ( r.active ? ": off" : ": on" ), args: [ "security", "fingerprint", r.active ? "off" : "on", r.ref ] };
+	}
+
+	function actions() {
+		var me = this;
+		return [
+			{ key: "Enter", label: "switch", run: function( r ) { return me.switchIntent( r ); } },
+			{ key: "Space", label: "switch", run: function( r ) { return me.switchIntent( r ); } },
+			{ key: "e", label: "enroll a finger", run: function( r ) { return { action: "cli", title: "Enroll a finger", args: [ "security", "fingerprint", "enroll" ] }; } },
+			{ key: "d", label: "delete finger", run: function( r ) { return r.kind == "finger" ? { action: "cli", title: "Delete " & r.name, args: [ "security", "fingerprint", "delete", "--finger=" & r.ref ] } : {}; } }
+		];
+	}
+
+	// The rows from `security fingerprint status` data (pure, for tests).
+	function rowsFrom( s ) {
+		var d = arguments.s;
+		var rd = d.reader ?: { present: false, name: "", type: "" };
+		var rows = [ { mark: rd.present ? "●" : "○", name: "Reader", kind: "reader", ref: "", by: "", active: rd.present,
+				value: rd.present ? rd.name & ( len( rd.type ?: "" ) ? " (" & rd.type & ")" : "" ) : "none found", more: "" } ];
+		var fingers = d.fingers ?: [];
+		for ( var f in fingers ) rows.append( { mark: "●", name: replace( f, "-", " ", "all" ), kind: "finger", ref: f, by: "", active: true, value: "enrolled", more: "d deletes" } );
+		if ( rd.present && !fingers.len() ) rows.append( { mark: "○", name: "No finger enrolled", kind: "none", ref: "", by: "", active: false, value: "", more: "e enrolls one" } );
+		if ( rd.present ) {
+			var names = placeNames();
+			var places = d.places ?: {};
+			for ( var p in [ "sudo", "polkit", "lock" ] ) {
+				var st = places[ p ] ?: { on: false, by: "" };
+				rows.append( { mark: st.on ? "●" : "○", name: names[ p ], kind: "place", ref: p, by: st.by ?: "", active: st.on, value: ( st.on ? "on" : "off" ) & ( len( st.by ?: "" ) ? " (" & st.by & ")" : "" ), more: "" } );
+			}
+		}
+		return rows;
+	}
+
+	function load( q = "" ) {
+		if ( variables.demo ) return rowsFrom( { reader: { present: true, name: "Goodix MOC Fingerprint Sensor", type: "press" }, fingers: [ "right-index-finger", "left-thumb" ],
+				places: { sudo: { on: true, by: "system: chwd-fprintd" }, polkit: { on: true, by: "bxos" }, lock: { on: true, by: "default" } } } );
+		return rowsFrom( variables.proc.selfData( [ "security", "fingerprint", "status" ] ) );
+	}
+}

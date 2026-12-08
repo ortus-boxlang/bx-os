@@ -1,18 +1,18 @@
 --!nonstrict
--- BxRig Clock panel, two pages behind two tabs (each with an icon):
+-- BxOS Clock panel, two pages behind two tabs (each with an icon):
 --   Clocks     "It's HH:MM here in <city>", one card per zone (date, big time, abbreviation and offset, a day bar with a sun or moon), the
 --              agenda of today and tomorrow, and the next reminders with "+ New" and "All".
 --   Reminders  a text input and a time (in 10 min, in 1 h, tonight 20:00, tomorrow 09:00, or at HH:MM), the reminders still to come with Done
---              and Remove, and Clear all (asks twice). Add: `bxrig remind TEXT --in=1h|--at=20:00|--at="tomorrow 09:00"`.
+--              and Remove, and Clear all (asks twice). Add: `bxos remind TEXT --in=1h|--at=20:00|--at="tomorrow 09:00"`.
 --
 -- The Clocks page ends (above the Calendar button) with the bar clock format (`time format status|FORMAT`, moved here from Quick settings).
--- Data: `bxrig time world --json` every 30 s while open; `calendar agenda --days=2 --json`; `remind list --json`. Done, Remove and Clear all run
+-- Data: `bxos time world --json` every 30 s while open; `calendar agenda --days=2 --json`; `remind list --json`. Done, Remove and Clear all run
 -- `remind done|remove ID` and `remind clear --yes`. The Calendar button opens the Noctalia calendar (`noctalia msg panel-toggle control-center calendar`).
--- Opened from the bar it is the attached popup (panel), or its window twin (panel-window). `noctalia msg panel-open bxrig/clock:panel reminders`
+-- Opened from the bar it is the attached popup (panel), or its window twin (panel-window). `noctalia msg panel-open bxos/clock:panel reminders`
 -- (the key Super+Ctrl+R) starts on the Reminders page. Built on framework.luau and kit.luau.
 -- Colors are palette roles only, so the panel follows the active theme.
 
-local bxrig = require("./bxrig.luau")
+local bxos = require("./bxos.luau")
 local kit = require("./kit.luau")
 local framework = require("./framework.luau")
 
@@ -20,13 +20,13 @@ local REFRESH_MS = 30000
 
 -- ---- weather, format, this computer, map (the pages added to the Clocks and Reminders ones) ----
 
--- One shell word, single quoted, and the shell text that runs `bxrig <args>` (a change of the machine time zone needs sudo, so it runs in a terminal).
+-- One shell word, single quoted, and the shell text that runs `bxos <args>` (a change of the machine time zone needs sudo, so it runs in a terminal).
 local function shq(t)
 	return "'" .. (string.gsub(t, "'", "'\\''")) .. "'"
 end
 
 local function bxLine(args)
-	local words = { shq(bxrig.command()) }
+	local words = { shq(bxos.command()) }
 	for _, a in ipairs(args) do
 		table.insert(words, shq(a))
 	end
@@ -124,7 +124,7 @@ local function isDay(lat, lon, sunLon, decl)
 	return math.sin(la) * math.sin(d) + math.cos(la) * math.cos(d) * math.cos(lo) > 0
 end
 
--- The times a reminder can be set for. `at`/`delay` are what `bxrig remind` takes; `say` is what the confirmation shows.
+-- The times a reminder can be set for. `at`/`delay` are what `bxos remind` takes; `say` is what the confirmation shows.
 local CHOICES = {
 	{ id = "10m", label = "10 min", delay = "10m", say = "in 10 minutes" },
 	{ id = "1h", label = "1 hour", delay = "1h", say = "in 1 hour" },
@@ -553,7 +553,7 @@ end
 -- Runs one setting command, then shows the result.
 local function change(args, apply)
 	P.state.formatBusy = true
-	bxrig.run(args, function(ok, msg)
+	bxos.run(args, function(ok, msg)
 		P.state.formatBusy = false
 		if ok then
 			apply()
@@ -856,7 +856,7 @@ local function clocksPage(s)
 		}
 	end
 	if type(zones) ~= "table" or #zones == 0 then
-		table.insert(cards, ui.label({ text = "No world clocks configured. Add some with bxrig.", fontSize = 12, color = "on_surface_variant", textAlign = "center" }))
+		table.insert(cards, ui.label({ text = "No world clocks configured. Add some with bxos.", fontSize = 12, color = "on_surface_variant", textAlign = "center" }))
 	else
 		for i, zone in ipairs(zones) do
 			if type(zone) == "table" then
@@ -890,7 +890,7 @@ local function view(self)
 		ui.button({ glyph = "refresh", variant = "ghost", controlSize = "sm", tooltip = "Refresh", onClick = "onRefresh" }),
 	}
 	if s.closeButton then
-		for _, b in ipairs(bxrig.windowButtons({ plugin = "bxrig/clock", panel = "panel", tui = nil })) do
+		for _, b in ipairs(bxos.windowButtons({ plugin = "bxos/clock", panel = "panel", tui = nil })) do
 			table.insert(buttons, b)
 		end
 		table.insert(buttons, ui.button({ glyph = "close", variant = "ghost", controlSize = "sm", onClick = "onCloseClicked" }))
@@ -1001,7 +1001,7 @@ function loadAll()
 end
 
 P = framework.panel({
-	plugin = "bxrig/clock",
+	plugin = "bxos/clock",
 	id = "panel",
 	state = function()
 		return {

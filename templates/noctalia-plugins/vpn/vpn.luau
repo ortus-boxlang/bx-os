@@ -1,8 +1,8 @@
 --!nonstrict
--- What the bar shield and the panel share: `bxrig vpn list --json` read into one table, and the words both show.
+-- What the bar shield and the panel share: `bxos vpn list --json` read into one table, and the words both show.
 -- Each entry loads its own copy of this file (a module is cached per entry).
 
-local bxrig = require("./bxrig.luau")
+local bxos = require("./bxos.luau")
 local kit = require("./kit.luau")
 
 local M = {}
@@ -13,7 +13,7 @@ local str = kit.str
 -- item: { id, name, group ("profiles" | "apps"), kind, state, connected, location, detail, can_pick, coexist, verified, note }.
 -- An empty providers list with no error means no VPN is installed (the bar shield hides itself).
 function M.load(callback, timeoutMs)
-	bxrig.json({ "vpn", "list", "--json" }, function(data, err)
+	bxos.json({ "vpn", "list", "--json" }, function(data, err)
 		if err ~= nil then
 			callback({ providers = {}, connected = {}, allowSeveral = false, install = {}, error = err })
 			return
@@ -82,7 +82,7 @@ function M.subtitle(item)
 	return text
 end
 
--- Items of one group, in the order bxrig listed them.
+-- Items of one group, in the order bxos listed them.
 function M.group(providers, name)
 	local out = {}
 	for _, item in ipairs(providers) do

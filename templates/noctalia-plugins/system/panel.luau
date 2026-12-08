@@ -1,30 +1,30 @@
 --!nonstrict
--- BxRig System panel: five tabs, Updates, Backups, Network, BoxLang and Tasks, and a sixth, Fingerprint, only when a fingerprint reader is found.
+-- BxOS System panel: five tabs, Updates, Backups, Network, BoxLang and Tasks, and a sixth, Fingerprint, only when a fingerprint reader is found.
 --
--- Updates (`bxrig system updates --json`, every 60 s while open): the number waiting and the repo / AUR split, a banner when a restart is
+-- Updates (`bxos system updates --json`, every 60 s while open): the number waiting and the repo / AUR split, a banner when a restart is
 --   needed (a pending kernel, systemd or glibc update, or a kernel that was already replaced), a filter (All, Repo, AUR), the package list
---   (name, old -> new, repo or aur) and "Update all". That button opens a terminal that runs `bxrig system update --yes`, so the snapshot
+--   (name, old -> new, repo or aur) and "Update all". That button opens a terminal that runs `bxos system update --yes`, so the snapshot
 --   that comes first and the progress are on screen. Without `checkupdates` (pacman-contrib) the tab says so and offers to install it.
--- Backups (`bxrig backup status --json`, every 60 s while open): a row per kind (config snapshots, system snapshots, files) with its last run,
+-- Backups (`bxos backup status --json`, every 60 s while open): a row per kind (config snapshots, system snapshots, files) with its last run,
 --   next run, size and health; a play button on a row and "Back up now" (all rows that can) run the rows' own commands in a terminal;
---   "Open Time Machine" runs `bxrig timemachine` there.
--- Network: the Wi-Fi you are on (`bxrig wifi status --json`) with Share Wi-Fi (`bxrig wifi qr --out FILE`, shown here as an image), the last
---   speed, disk and DNS results (`bxrig system speedtest last --json`) with a Test button each (`system speedtest network|disk --json`,
---   `dns bench --json`), the DNS providers as a pick-one list (`bxrig dns --json` for the one in use; picking runs `bxrig dns NAME --yes`)
---   and "Open in Control Center" (`bxrig tui network` in a terminal). A running test shows a spinner label; it cannot be cancelled here.
--- BoxLang (`bxrig boxlang check --json`, every 10 minutes while open, since it asks ForgeBox): the BoxLang you run and the latest release
---   with "Update BoxLang" (`bxrig boxlang update --yes` in a terminal), the modules with the ForgeBox version of each outdated one and
---   "Update modules" (`bxrig boxlang modules update`), "Open home folder" (`bxrig boxlang home --open`) and the Modules page in the Control Center.
--- Tasks (`bxrig scheduler --json`, every 60 s while open): the scheduler (running or not, with Install when it is not), a card for
+--   "Open Time Machine" runs `bxos timemachine` there.
+-- Network: the Wi-Fi you are on (`bxos wifi status --json`) with Share Wi-Fi (`bxos wifi qr --out FILE`, shown here as an image), the last
+--   speed, disk and DNS results (`bxos system speedtest last --json`) with a Test button each (`system speedtest network|disk --json`,
+--   `dns bench --json`), the DNS providers as a pick-one list (`bxos dns --json` for the one in use; picking runs `bxos dns NAME --yes`)
+--   and "Open in Control Center" (`bxos tui network` in a terminal). A running test shows a spinner label; it cannot be cancelled here.
+-- BoxLang (`bxos boxlang check --json`, every 10 minutes while open, since it asks ForgeBox): the BoxLang you run and the latest release
+--   with "Update BoxLang" (`bxos boxlang update --yes` in a terminal), the modules with the ForgeBox version of each outdated one and
+--   "Update modules" (`bxos boxlang modules update`), "Open home folder" (`bxos boxlang home --open`) and the Modules page in the Control Center.
+-- Tasks (`bxos scheduler --json`, every 60 s while open): the scheduler (running or not, with Install when it is not), a card for
 --   each failing task (its last output, Run again, Show in a terminal, Pause), the next five runs, and Open the task manager
---   (`bxrig tui tasks`). The number of failing tasks is published with noctalia.state (taskFailures) for the bar badge.
--- Fingerprint (`bxrig security fingerprint status --json`, read when the panel opens, so the tab shows only with a reader): the reader with "Enroll a finger"
+--   (`bxos tui tasks`). The number of failing tasks is published with noctalia.state (taskFailures) for the bar badge.
+-- Fingerprint (`bxos security fingerprint status --json`, read when the panel opens, so the tab shows only with a reader): the reader with "Enroll a finger"
 --   (`security fingerprint enroll --yes`, the sensor does the asking), your fingers with Delete, and a switch for each place a finger works: sudo, graphical
 --   password prompts and the lock screen (`security fingerprint on|off PLACE --yes`; never login). A place a system tool set up (CachyOS chwd for sudo) is shown locked.
 -- The Updates count and the restart flag are published with noctalia.state for the bar widget.
 -- Colors are palette roles only, so the panel follows the active theme.
 
-local bxrig = require("./bxrig.luau")
+local bxos = require("./bxos.luau")
 local kit = require("./kit.luau")
 
 local REFRESH_MS = 60000
@@ -88,9 +88,9 @@ local function shq(s)
 	return "'" .. (string.gsub(s, "'", "'\\''")) .. "'"
 end
 
--- The shell text that runs `bxrig <args>`; the executable comes from the plugin setting and may be a path, so it is quoted too.
+-- The shell text that runs `bxos <args>`; the executable comes from the plugin setting and may be a path, so it is quoted too.
 local function bx(args)
-	local words = { shq(bxrig.command()) }
+	local words = { shq(bxos.command()) }
 	for _, a in ipairs(args) do
 		table.insert(words, shq(a))
 	end
@@ -111,7 +111,7 @@ local function fetchUpdates()
 	end
 	updLoading = true
 	updFetchedMs = noctalia.nowMs()
-	bxrig.json({ "system", "updates", "--json" }, function(data, err)
+	bxos.json({ "system", "updates", "--json" }, function(data, err)
 		updLoading = false
 		if err ~= nil then
 			updErr = err
@@ -131,7 +131,7 @@ local function fetchBackups()
 	end
 	bkLoading = true
 	bkFetchedMs = noctalia.nowMs()
-	bxrig.json({ "backup", "status", "--json" }, function(data, err)
+	bxos.json({ "backup", "status", "--json" }, function(data, err)
 		bkLoading = false
 		if err ~= nil then
 			bkErr = err
@@ -145,17 +145,17 @@ end
 
 local function fetchNetwork()
 	netFetchedMs = noctalia.nowMs()
-	bxrig.json({ "wifi", "status", "--json" }, function(data, err)
+	bxos.json({ "wifi", "status", "--json" }, function(data, err)
 		net.wifi = err == nil and data or nil
 		render()
 	end, 20000)
-	bxrig.json({ "system", "speedtest", "last", "--json" }, function(data, err)
+	bxos.json({ "system", "speedtest", "last", "--json" }, function(data, err)
 		if err == nil then
 			net.last = data
 		end
 		render()
 	end, 15000)
-	bxrig.json({ "dns", "--json" }, function(data, err)
+	bxos.json({ "dns", "--json" }, function(data, err)
 		if err == nil then
 			net.dnsCurrent = str(data.provider)
 		end
@@ -169,12 +169,12 @@ local function fetchBoxlang()
 	end
 	blLoading = true
 	blFetchedMs = noctalia.nowMs()
-	-- `boxlang check` exits 10 (ok false) when something is behind, and its data is still the answer, so it is read here and not with bxrig.json
-	local started = noctalia.runAsync({ bxrig.command(), "boxlang", "check", "--json" }, function(res)
+	-- `boxlang check` exits 10 (ok false) when something is behind, and its data is still the answer, so it is read here and not with bxos.json
+	local started = noctalia.runAsync({ bxos.command(), "boxlang", "check", "--json" }, function(res)
 		blLoading = false
 		local decoded = noctalia.json.decode(res.stdout or "")
 		if res.timedOut then
-			blErr = "bxrig timed out"
+			blErr = "bxos timed out"
 		elseif type(decoded) == "table" and type(decoded.data) == "table" and decoded.data.boxlang ~= nil then
 			bl = decoded.data
 			blErr = nil
@@ -185,14 +185,14 @@ local function fetchBoxlang()
 	end, 360000)
 	if not started then
 		blLoading = false
-		blErr = "could not start " .. bxrig.command()
+		blErr = "could not start " .. bxos.command()
 	end
 	render()
 end
 
 local function fetchTasks()
 	tkFetchedMs = noctalia.nowMs()
-	bxrig.json({ "scheduler", "--json" }, function(data, err)
+	bxos.json({ "scheduler", "--json" }, function(data, err)
 		if err ~= nil then
 			tkErr = err
 		else
@@ -210,7 +210,7 @@ end
 
 local function fetchFingerprint()
 	fpFetchedMs = noctalia.nowMs()
-	bxrig.json({ "security", "fingerprint", "status", "--json" }, function(data, err)
+	bxos.json({ "security", "fingerprint", "status", "--json" }, function(data, err)
 		if err ~= nil then
 			fp.err = err
 			fp.data = nil
@@ -222,11 +222,11 @@ local function fetchFingerprint()
 	end, 20000)
 end
 
--- Runs one `bxrig security fingerprint ...` change, then reads the state again. Enrolling waits for your finger, so it gets three minutes.
+-- Runs one `bxos security fingerprint ...` change, then reads the state again. Enrolling waits for your finger, so it gets three minutes.
 local function fpRun(key, args)
 	fp.busy = key
 	fp.err = nil
-	bxrig.run(args, function(ok, msg)
+	bxos.run(args, function(ok, msg)
 		fp.busy = nil
 		if not ok then
 			fp.err = msg
@@ -573,7 +573,7 @@ local function runTest(kind)
 	net.busy[kind] = true
 	net.err = nil
 	local args = kind == "dns" and { "dns", "bench", "--json" } or { "system", "speedtest", kind, "--json" }
-	bxrig.json(args, function(_data, err)
+	bxos.json(args, function(_data, err)
 		net.busy[kind] = false
 		if err ~= nil then
 			net.err = err
@@ -585,7 +585,7 @@ end
 
 local function useDns(id)
 	net.busy.switch = true
-	bxrig.run({ "dns", id, "--yes" }, function(ok, msg)
+	bxos.run({ "dns", id, "--yes" }, function(ok, msg)
 		net.busy.switch = false
 		if not ok then
 			net.err = msg
@@ -595,16 +595,16 @@ local function useDns(id)
 	render()
 end
 
--- Share Wi-Fi: bxrig writes the QR code of the network you are on to a file in the cache, and the panel shows it.
+-- Share Wi-Fi: bxos writes the QR code of the network you are on to a file in the cache, and the panel shows it.
 local function shareWifi()
 	if net.qr ~= nil then
 		net.qr = nil
 		render()
 		return
 	end
-	local path = noctalia.expandPath("~/.cache/bxrig/wifi-qr.png")
+	local path = noctalia.expandPath("~/.cache/bxos/wifi-qr.png")
 	net.busy.qr = true
-	bxrig.run({ "wifi", "qr", "--out=" .. path }, function(ok, msg)
+	bxos.run({ "wifi", "qr", "--out=" .. path }, function(ok, msg)
 		net.busy.qr = false
 		if ok then
 			net.qr = path
@@ -740,7 +740,7 @@ local function networkBody(items)
 	end
 	table.insert(items, ui.button({ key = "open-cc", text = "Open in Control Center", glyph = "terminal-2", variant = "ghost",
 		onClick = function()
-			noctalia.runInTerminal(shq(bxrig.command()) .. " tui network")
+			noctalia.runInTerminal(shq(bxos.command()) .. " tui network")
 			panel.close()
 		end }))
 end
@@ -800,7 +800,7 @@ local function fingerprintBody(items)
 		local system = by:sub(1, 6) == "system"
 		local sub = pl.sub
 		if system then
-			sub = "set by " .. by:sub(9) .. "; BxRig leaves it alone"
+			sub = "set by " .. by:sub(9) .. "; BxOS leaves it alone"
 		elseif pl.id == "lock" and by == "default" then
 			sub = "on by default"
 		end
@@ -822,7 +822,7 @@ local function fingerprintBody(items)
 	end
 	table.insert(items, ui.button({ key = "fp-cc", text = "Open in Control Center", glyph = "terminal-2", variant = "ghost",
 		onClick = function()
-			noctalia.runInTerminal(shq(bxrig.command()) .. " tui fingerprint")
+			noctalia.runInTerminal(shq(bxos.command()) .. " tui fingerprint")
 			panel.close()
 		end }))
 end
@@ -898,7 +898,7 @@ local function tasksBody(items)
 						panel.close()
 					end }),
 					ui.button({ text = "Pause", glyph = "player-pause", variant = "outline", controlSize = "sm", onClick = function()
-						bxrig.run({ "scheduler", "disable", name }, function()
+						bxos.run({ "scheduler", "disable", name }, function()
 							fetchTasks()
 						end, 30000)
 					end }),
@@ -934,7 +934,7 @@ local function tasksBody(items)
 	table.insert(items, card("tk-next", nextRows))
 	table.insert(items, ui.button({ key = "tk-open", text = "Open the task manager", glyph = "terminal-2", variant = "ghost",
 		onClick = function()
-			noctalia.runInTerminal(shq(bxrig.command()) .. " tui tasks")
+			noctalia.runInTerminal(shq(bxos.command()) .. " tui tasks")
 			panel.close()
 		end }))
 end
@@ -1005,12 +1005,12 @@ local function boxlangBody(items)
 	table.insert(items, ui.row({ gap = 6 }, {
 		ui.button({ key = "bl-home", text = "Open home folder", glyph = "folder", variant = "ghost", flexGrow = 1,
 			onClick = function()
-				bxrig.run({ "boxlang", "home", "--open" }, function() end, 10000)
+				bxos.run({ "boxlang", "home", "--open" }, function() end, 10000)
 				panel.close()
 			end }),
 		ui.button({ key = "bl-cc", text = "Modules page", glyph = "terminal-2", variant = "ghost", flexGrow = 1,
 			onClick = function()
-				noctalia.runInTerminal(shq(bxrig.command()) .. " tui modules")
+				noctalia.runInTerminal(shq(bxos.command()) .. " tui modules")
 				panel.close()
 			end }),
 	}))
@@ -1029,7 +1029,7 @@ render = function()
 		ui.button({ glyph = "refresh", variant = "ghost", controlSize = "sm", tooltip = "Check again", onClick = "onRefresh" }),
 	}
 	if closeButton then
-		for _, b in ipairs(bxrig.windowButtons({ plugin = "bxrig/system", panel = "panel", tui = "dashboard" })) do
+		for _, b in ipairs(bxos.windowButtons({ plugin = "bxos/system", panel = "panel", tui = "dashboard" })) do
 			table.insert(header, b)
 		end
 table.insert(header, ui.button({ glyph = "close", variant = "ghost", controlSize = "sm", onClick = "onCloseClicked" }))
@@ -1087,7 +1087,7 @@ end
 
 function onOpen(context)
 	closeButton = noctalia.getSetting("shell.show_close_buttons") ~= false
-	-- `noctalia msg panel-toggle bxrig/system:panel network` opens straight on a tab
+	-- `noctalia msg panel-toggle bxos/system:panel network` opens straight on a tab
 	if type(context) == "string" and (context == "updates" or context == "backups" or context == "network" or context == "boxlang" or context == "tasks" or context == "fingerprint") then
 		tab = context
 	end

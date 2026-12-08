@@ -1,0 +1,251 @@
+// `bxos bluetooth status [--json]`: the adapter and the paired devices (read only; pairing and connecting live in the Noctalia bar panel,
+// `Super+Ctrl+B`, and in bluetui, the terminal fallback in the Hardware menu). It asks `bluetoothctl` and `systemctl is-active bluetooth.service`.
+// Data: { service, adapter, powered, discoverable, pairable, name, devices: [ { address, name, connected } ] }
+// (adapter is false when bluez sees no controller, for example when the service is off; the other adapter fields are then false and empty).
+// Exit: 0 ok, 2 bad usage, 4 precondition (bluetoothctl is not installed).
+class Bluetooth {
+	function init( cli, runner = "" ) {
+		variables.cli = arguments.cli;
+		variables.out = new bxos.util.Out( variables.cli, "bluetooth" );
+		variables.proc = new bxos.util.Proc( arguments.runner );
+		variables.systemd = new bxos.util.Systemd( variables.proc );
+		return this;
+	}
+
+	// The value of a "Key: value" line of `bluetoothctl show`, or "".
+	function field( textOut, key ) {
+		for ( var l in listToArray( arguments.textOut, chr( 10 ) ) ) {
+			var t = trim( l );
+			if ( left( t, len( arguments.key ) + 2 ) == arguments.key & ": " ) return trim( mid( t, len( arguments.key ) + 3, len( t ) ) );
+		}
+		return "";
+	}
+
+	// [ { address, name } ] from `bluetoothctl devices [Filter]` lines ("Device AA:BB:CC:DD:EE:FF Name").
+	function parseDevices( textOut ) {
+		var out = [];
+		for ( var l in listToArray( arguments.textOut, chr( 10 ) ) ) {
+			var t = trim( l );
+			if ( left( t, 7 ) != "Device " ) continue;
+			var rest = mid( t, 8, len( t ) );
+			var sp = find( " ", rest );
+			out.append( { address: sp ? left( rest, sp - 1 ) : rest, name: sp ? trim( mid( rest, sp + 1, len( rest ) ) ) : "" } );
+		}
+		return out;
+	}
+
+	function ctl( words ) {
+		var argv = [ "bluetoothctl" ];
+		for ( var w in arguments.words ) argv.append( w );
+		var r = variables.proc.exec( argv, 15 );
+		return r.exitCode == 0 ? r.output : "";
+	}
+
+	function statusCmd( asJson ) {
+		if ( !variables.proc.has( "bluetoothctl" ) ) return variables.out.precondition( "bluetoothctl is not installed (bxos install bluez)", arguments.asJson );
+		var svc = variables.systemd.active( "bluetooth.service" );
+		var show = ctl( [ "show" ] );
+		var adapter = len( field( show, "Powered" ) ) > 0;
+		var data = { service: svc, adapter: adapter, powered: field( show, "Powered" ) == "yes", discoverable: field( show, "Discoverable" ) == "yes", pairable: field( show, "Pairable" ) == "yes", name: field( show, "Alias" ), devices: [] };
+		var connected = {};
+		for ( var c in parseDevices( ctl( [ "devices", "Connected" ] ) ) ) connected[ c.address ] = true;
+		for ( var d in parseDevices( ctl( [ "devices", "Paired" ] ) ) ) data.devices.append( { address: d.address, name: d.name, connected: structKeyExists( connected, d.address ) } );
+		var lines = [ "service: " & ( svc ? "running" : "not running (sudo systemctl enable --now bluetooth.service)" ) ];
+		if ( !adapter ) lines.append( "adapter: none found" );
+		else lines.append( "adapter: " & ( len( data.name ) ? data.name & ", " : "" ) & ( data.powered ? "on" : "off" ) & ( data.discoverable ? ", discoverable" : "" ) & ( data.pairable ? ", pairable" : "" ) );
+		for ( var dv in data.devices ) lines.append( "device: " & ( len( dv.name ) ? dv.name : dv.address ) & "  " & dv.address & ( dv.connected ? "  connected" : "" ) );
+		if ( !data.devices.len() ) lines.append( "devices: none paired" );
+		return variables.out.say( "ok", data, arguments.asJson, lines );
+	}
+
+	/**
+	 * Names what a device is from bluez's Icon value.
+	 *
+	 * @param icon The Icon field, for example "audio-headset" or "input-mouse".
+	 *
+	 * @return One of headphones, speaker, mouse, keyboard, gamepad, phone, computer, watch or device.
+	 */
+	function kind( icon ) {
+		var i = arguments.icon;
+		if ( find( "headset", i ) || find( "headphones", i ) ) return "headphones";
+		if ( find( "audio", i ) ) return "speaker";
+		if ( find( "mouse", i ) ) return "mouse";
+		if ( find( "keyboard", i ) ) return "keyboard";
+		if ( find( "gaming", i ) ) return "gamepad";
+		if ( find( "phone", i ) ) return "phone";
+		if ( find( "computer", i ) ) return "computer";
+		if ( find( "watch", i ) ) return "watch";
+		return "device";
+	}
+
+	/**
+	 * Reads one device from `bluetoothctl info ADDRESS`.
+	 *
+	 * @param address The device address.
+	 * @param name The name from the device list (used when info has no Alias).
+	 *
+	 * @return A struct { address, name, kind, paired, connected, trusted, battery } (battery is -1 when the device does not report one).
+	 */
+	function deviceInfo( address, name = "" ) {
+		var t = ctl( [ "info", arguments.address ] );
+		var bat = field( t, "Battery Percentage" );
+		var pct = reFind( "[(]([0-9]+)[)]", bat, 1, true );
+		return {
+			address: arguments.address,
+			name: len( field( t, "Alias" ) ) ? field( t, "Alias" ) : arguments.name,
+			kind: kind( field( t, "Icon" ) ),
+			paired: field( t, "Paired" ) == "yes",
+			connected: field( t, "Connected" ) == "yes",
+			trusted: field( t, "Trusted" ) == "yes",
+			battery: pct.pos[ 1 ] > 0 ? int( mid( bat, pct.pos[ 2 ], pct.len[ 2 ] ) ) : -1
+		};
+	}
+
+	/**
+	 * Lists the devices bluez knows (paired ones, and the ones a scan found), with kind, trust and battery.
+	 *
+	 * @param asJson True for the JSON envelope.
+	 *
+	 * @return The exit code: 0, or 4 when bluetoothctl is missing.
+	 */
+	function list( asJson ) {
+		if ( !variables.proc.has( "bluetoothctl" ) ) return variables.out.precondition( "bluetoothctl is not installed (bxos install bluez)", arguments.asJson );
+		var show = ctl( [ "show" ] );
+		var rows = [];
+		for ( var d in parseDevices( ctl( [ "devices" ] ) ) ) rows.append( deviceInfo( d.address, d.name ) );
+		rows.sort( function( a, b ) { return a.connected != b.connected ? ( a.connected ? -1 : 1 ) : compareNoCase( a.name, b.name ); } );
+		var lines = rows.map( function( r ) { return ( r.connected ? "* " : "  " ) & r.name & "  " & r.kind & ( r.paired ? "  paired" : "" ) & ( r.battery >= 0 ? "  " & r.battery & "%" : "" ); } );
+		return variables.out.say( "ok", { powered: field( show, "Powered" ) == "yes", scanning: field( show, "Discovering" ) == "yes", devices: rows }, arguments.asJson, lines.len() ? lines : [ "No devices known." ] );
+	}
+
+	/**
+	 * Runs one bluetoothctl change after the --yes gate.
+	 *
+	 * @param title What the change does.
+	 * @param argv The full command, program first (bluetoothctl, or busctl for a rename).
+	 * @param data The result data.
+	 * @param yes True to run.
+	 * @param dryRun True to show the plan only.
+	 * @param asJson True for the JSON envelope.
+	 *
+	 * @return The exit code: 0 done, 2 plan, 4 bluetoothctl missing, 6 failed.
+	 */
+	function change( title, argv, data, yes, dryRun, asJson ) {
+		if ( !variables.proc.has( arguments.argv[ 1 ] ) ) return variables.out.precondition( arguments.argv[ 1 ] & " is not installed", arguments.asJson );
+		if ( arguments.dryRun || !arguments.yes ) return variables.out.plan( arguments.title, arguments.data, arguments.asJson, arguments.dryRun );
+		var r = variables.proc.exec( arguments.argv, 30 );
+		var failedText = r.exitCode != 0 || findNoCase( "Failed", r.output ) > 0;
+		if ( failedText ) return variables.out.failed( arguments.title & ": " & variables.proc.why( r ), arguments.asJson );
+		return variables.out.say( "ok", arguments.data, arguments.asJson, [ "Done: " & arguments.title ] );
+	}
+
+	/**
+	 * Runs a device command: connect, disconnect, forget, trust, untrust, pair, rename.
+	 *
+	 * @param verb The command word.
+	 * @param address The device address.
+	 * @param extra The new name for rename ("" otherwise).
+	 * @param yes True to apply.
+	 * @param dryRun True to plan only.
+	 * @param asJson True for the JSON envelope.
+	 *
+	 * @return The exit code.
+	 */
+	function device( verb, address, extra, yes, dryRun, asJson ) {
+		var a = arguments.address;
+		var d = { address: a, action: arguments.verb };
+		if ( arguments.verb == "connect" ) return change( "connect " & a, [ "bluetoothctl", "connect", a ], d, arguments.yes, arguments.dryRun, arguments.asJson );
+		if ( arguments.verb == "disconnect" ) return change( "disconnect " & a, [ "bluetoothctl", "disconnect", a ], d, arguments.yes, arguments.dryRun, arguments.asJson );
+		if ( arguments.verb == "forget" ) return change( "forget " & a, [ "bluetoothctl", "remove", a ], d, arguments.yes, arguments.dryRun, arguments.asJson );
+		if ( arguments.verb == "pair" ) return change( "pair " & a, [ "bluetoothctl", "pair", a ], d, arguments.yes, arguments.dryRun, arguments.asJson );
+		if ( arguments.verb == "trust" ) return change( "trust " & a, [ "bluetoothctl", "trust", a ], d, arguments.yes, arguments.dryRun, arguments.asJson );
+		if ( arguments.verb == "untrust" ) return change( "stop trusting " & a, [ "bluetoothctl", "untrust", a ], d, arguments.yes, arguments.dryRun, arguments.asJson );
+		if ( !len( arguments.extra ) ) return variables.out.usage( "rename needs a new name: bluetooth rename ADDRESS NAME", arguments.asJson );
+		d.name = arguments.extra;
+		return change( "rename " & a & " to " & arguments.extra, [ "busctl", "set-property", "org.bluez", "/org/bluez/hci0/dev_" & replace( a, ":", "_", "all" ), "org.bluez.Device1", "Alias", "s", arguments.extra ], d, arguments.yes, arguments.dryRun, arguments.asJson );
+	}
+
+	/**
+	 * Turns the adapter on or off, or scanning on or off.
+	 *
+	 * @param what "power" or "scan".
+	 * @param value "on" or "off".
+	 * @param yes True to apply.
+	 * @param dryRun True to plan only.
+	 * @param asJson True for the JSON envelope.
+	 *
+	 * @return The exit code: 2 when value is not on or off.
+	 */
+	function toggle( what, value, yes, dryRun, asJson ) {
+		if ( !listFindNoCase( "on,off", arguments.value ) ) return variables.out.usage( arguments.what & " takes on or off", arguments.asJson );
+		return change( arguments.what & " " & arguments.value, [ "bluetoothctl", arguments.what, arguments.value ], { what: arguments.what, value: arguments.value }, arguments.yes, arguments.dryRun, arguments.asJson );
+	}
+
+	/**
+	 * `bluetooth resume-fix [on|off|status]`: the hook that restarts bluetooth.service after the machine wakes up.
+	 *
+	 * Some Bluetooth mice stop responding after a suspend; the hook (see bxos.BluetoothResume) brings them back. `on` installs it, `off`
+	 * removes it (only a file BxOS wrote), `status` says which. A change shows its plan first and needs --yes; --dry-run shows it and exits 0.
+	 *
+	 * @param sub "on", "off" or "status" (the default).
+	 * @param yes True applies the change.
+	 * @param dryRun True prints the plan and exits 0.
+	 * @param asJson True prints the JSON envelope.
+	 *
+	 * @return The exit code: 0 done, plan shown or already so, 2 a plan without --yes or bad usage, 4 the file is not BxOS's, 6 a command failed.
+	 */
+	function resumeFix( sub = "status", yes = false, dryRun = false, asJson = false ) {
+		var br = new bxos.BluetoothResume();
+		var st = br.state();
+		var data = { path: st.path, installed: st.present, current: st.current, ours: st.ours };
+		var mutation = new bxos.util.Mutation( variables.out, variables.proc );
+		if ( arguments.sub == "status" ) {
+			var line = !st.present ? "Bluetooth resume fix: not installed (bxos bluetooth resume-fix on --yes)" : ( st.current ? "Bluetooth resume fix: installed (" & st.path & ")" : ( st.ours ? "Bluetooth resume fix: installed, but an older version (bxos bluetooth resume-fix on --yes updates it)" : "Bluetooth resume fix: " & st.path & " exists but BxOS did not write it" ) );
+			return variables.out.say( "ok", data, arguments.asJson, [ line ] );
+		}
+		if ( arguments.sub == "on" ) {
+			if ( st.present && !st.ours ) return variables.out.precondition( st.path & " exists and BxOS did not write it, so it is left alone", arguments.asJson );
+			if ( st.current ) return variables.out.say( "ok", data, arguments.asJson, [ "Bluetooth resume fix: already installed (" & st.path & ")" ] );
+			var asRoot = variables.proc.isRoot();
+			if ( !asRoot && !variables.proc.has( "sudo" ) ) return variables.out.precondition( "sudo is required to write " & st.path & " but was not found", arguments.asJson );
+			var src = reReplace( getTempDirectory(), "/+$", "" ) & "/bxos-bluetooth-resume-" & left( createUUID(), 8 );
+			var shown = [ "writes " & st.path & ": after the machine wakes up, wait 2 seconds and restart bluetooth.service (only when the service is enabled)" ];
+			if ( arguments.yes && !arguments.dryRun ) {
+				try { fileWrite( src, br.script() ); } catch ( any e ) { return variables.out.say( "failed", { error: e.message }, arguments.asJson, [ "error: cannot prepare the hook: " & e.message ] ); }
+			}
+			var code = mutation.run( "install the Bluetooth resume fix", [ br.installArgv( src, asRoot ) ], arguments.yes, arguments.dryRun, arguments.asJson, data, shown );
+			if ( fileExists( src ) ) fileDelete( src );
+			return code;
+		}
+		// off
+		if ( !st.present ) return variables.out.say( "ok", data, arguments.asJson, [ "Bluetooth resume fix: not installed, nothing to remove" ] );
+		if ( !st.ours ) return variables.out.precondition( st.path & " exists and BxOS did not write it, so it is left alone", arguments.asJson );
+		var rootNow = variables.proc.isRoot();
+		if ( !rootNow && !variables.proc.has( "sudo" ) ) return variables.out.precondition( "sudo is required to remove " & st.path & " but was not found", arguments.asJson );
+		return mutation.run( "remove the Bluetooth resume fix", [ br.removeArgv( rootNow ) ], arguments.yes, arguments.dryRun, arguments.asJson, data, [ "removes " & st.path ] );
+	}
+
+	/**
+	 * Routes `bluetooth ...`.
+	 *
+	 * @param words What follows `bluetooth`: nothing or "status", or "resume-fix" with "on", "off" or "status".
+	 * @param asJson True prints the JSON envelope.
+	 * @param yes True applies a change (resume-fix on or off).
+	 * @param dryRun True prints the plan of a change and exits 0.
+	 *
+	 * @return The exit code.
+	 */
+	function run( words, asJson = false, yes = false, dryRun = false ) {
+		var verb = arguments.words.len() ? arguments.words[ 1 ] : "";
+		if ( verb == "list" && arguments.words.len() == 1 ) return list( arguments.asJson );
+		if ( arrayFind( [ "connect", "disconnect", "forget", "pair", "trust", "untrust" ], verb ) && arguments.words.len() == 2 ) return device( verb, arguments.words[ 2 ], "", arguments.yes, arguments.dryRun, arguments.asJson );
+		if ( verb == "rename" && arguments.words.len() >= 3 ) return device( verb, arguments.words[ 2 ], arguments.words[ 3 ], arguments.yes, arguments.dryRun, arguments.asJson );
+		if ( ( verb == "power" || verb == "scan" ) && arguments.words.len() == 2 ) return toggle( verb, arguments.words[ 2 ], arguments.yes, arguments.dryRun, arguments.asJson );
+		if ( ( verb == "" || verb == "status" ) && arguments.words.len() <= 1 ) return statusCmd( arguments.asJson );
+		if ( verb == "resume-fix" && arguments.words.len() <= 2 ) {
+			var sub = arguments.words.len() == 2 ? arguments.words[ 2 ] : "status";
+			if ( arrayFind( [ "on", "off", "status" ], sub ) ) return resumeFix( sub, arguments.yes, arguments.dryRun, arguments.asJson );
+		}
+		return variables.out.usage( "unknown bluetooth command. Usage: bluetooth status|list [--json] | connect|disconnect|forget|pair|trust|untrust ADDRESS | rename ADDRESS NAME | power|scan on|off [--yes] [--dry-run] | resume-fix [on|off|status]", arguments.asJson );
+	}
+}

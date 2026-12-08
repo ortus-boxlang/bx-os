@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# `bxrig emoji list|recent|copy`: the gemoji data is packed, wl-copy is a stub. Usage: emoji-test.sh [binary]
+# `bxos emoji list|recent|copy`: the gemoji data is packed, wl-copy is a stub. Usage: emoji-test.sh [binary]
 . "$(dirname "$0")/lib/harness.sh"
-export BXRIG_BASE_URL=http://127.0.0.1:9
+export BXOS_BASE_URL=http://127.0.0.1:9
 mkdir -p "$tmp/bin" "$tmp/home"
 stub wl-copy 'cat > "'"$tmp"'/copied"'
 run() { env HOME="$tmp/home" XDG_STATE_HOME="$tmp/home/.local/state" PATH="$tmp/bin:$PATH" "$@"; }

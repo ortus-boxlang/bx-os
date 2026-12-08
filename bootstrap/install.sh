@@ -2,16 +2,16 @@
 set -euo pipefail
 
 # Tool versions, installer URLs and the Java package live in box.json at the repository root (loaded below).
-# BoxLang follows the latest stable release (owner decision 2026-11-09); BXRIG_BOXLANG_VERSION=x.y.z pins it.
+# BoxLang follows the latest stable release (owner decision 2026-11-09); BXOS_BOXLANG_VERSION=x.y.z pins it.
 # MatchBox comes from mvm: the stable release by default (`mvm install latest`), the snapshot build with --snapshot
-# (BXRIG_MATCHBOX_CHANNEL=snapshot), or a branch built here with cargo (--matchbox-branch REF, see "MatchBox" below). Neither stable nor
-# snapshot contains all the BxRig changes (the snapshot has bif-tui now, but not the class-file sharing fix), so they cannot compile bxrig
-# well enough: the binary stage probes the MatchBox it would use (mb_can_compile_bxrig: bif-tui + class sharing).
-# BXRIG_MVM_VERSION=x.y.z asks the MVM installer for a specific release.
+# (BXOS_MATCHBOX_CHANNEL=snapshot), or a branch built here with cargo (--matchbox-branch REF, see "MatchBox" below). Neither stable nor
+# snapshot contains all the BxOS changes (the snapshot has bif-tui now, but not the class-file sharing fix), so they cannot compile bxos
+# well enough: the binary stage probes the MatchBox it would use (mb_can_compile_bxos: bif-tui + class sharing).
+# BXOS_MVM_VERSION=x.y.z asks the MVM installer for a specific release.
 # Free disk space in $HOME. A single stage needs MIN_FREE_GB; the whole install needs FULL_FREE_GB, checked up front so a machine that
 # passes stage 1 cannot run out of space in stage 2. Derived from a real Arch run (2026-11-16): the image had 6 GB free and Rust alone
 # took about 2.5 GB (4 GB left); packages about 1.3 GB (pacman reported 1334 MiB installed), the MatchBox branch build (cargo release
-# target dir) about 3 GB, Java, mvm, BoxLang and the bxrig binary about 0.5 GB: about 7.3 GB, plus 0.7 GB headroom = 8 GB.
+# target dir) about 3 GB, Java, mvm, BoxLang and the bxos binary about 0.5 GB: about 7.3 GB, plus 0.7 GB headroom = 8 GB.
 MIN_FREE_GB=5
 FULL_FREE_GB=8
 BOXLANG_LATEST_URL="https://downloads.ortussolutions.com/ortussolutions/boxlang/version-latest.properties"
@@ -19,13 +19,13 @@ BOXLANG_LATEST_URL="https://downloads.ortussolutions.com/ortussolutions/boxlang/
 usage() {
 	cat >&2 <<'USAGE'
 Usage: install.sh [--yes] [--dry-run] [--snapshot | --matchbox-branch REF [--matchbox-repo OWNER/NAME]]
-                                          install everything: packages, toolchains, the bxrig binary, PATH in your shell files, the core apps
+                                          install everything: packages, toolchains, the bxos binary, PATH in your shell files, the core apps
        install.sh check                   read-only report of what is installed
        install.sh packages|toolchains|binary|path|core --yes [--binary PATH --force]   re-run one stage
                                           (toolchains also takes --snapshot, --matchbox-branch REF and --matchbox-repo OWNER/NAME)
        MatchBox: stable by default; --snapshot = the mvm snapshot build; --matchbox-branch REF = built from that branch (default repo
-       ortus-boxlang/matchbox). --matchbox-from-source is the same as --matchbox-branch bxrig.
-       install.sh wizard                  the setup wizard (bxrig init); the full install ends with it at a terminal
+       ortus-boxlang/matchbox). --matchbox-from-source is the same as --matchbox-branch develop.
+       install.sh wizard                  the setup wizard (bxos init); the full install ends with it at a terminal
 USAGE
 	exit 2
 }
@@ -75,18 +75,18 @@ case "$mode" in
 esac
 
 # ---- which MatchBox: stable (the default), snapshot (--snapshot), or a branch built here (--matchbox-branch REF) ----
-# Flags beat the environment (BXRIG_MATCHBOX_CHANNEL=snapshot, BXRIG_MATCHBOX_BRANCH, BXRIG_MATCHBOX_REPO). --matchbox-from-source is the
-# old spelling of "the manifest's branch" and means --matchbox-branch bxrig when no branch is given.
+# Flags beat the environment (BXOS_MATCHBOX_CHANNEL=snapshot, BXOS_MATCHBOX_BRANCH, BXOS_MATCHBOX_REPO). --matchbox-from-source is the
+# old spelling of "the manifest's branch" and means --matchbox-branch develop when no branch is given.
 bad_option() { echo "$1" >&2; exit 2; }
-env_channel="${BXRIG_MATCHBOX_CHANNEL:-}"
-[[ -z "$env_channel" || "$env_channel" == stable || "$env_channel" == snapshot ]] || bad_option "Invalid BXRIG_MATCHBOX_CHANNEL: '$env_channel' (stable or snapshot; a branch is --matchbox-branch REF)"
-MB_BRANCH_REQ="${mb_branch_arg:-}"; (( mb_branch_set )) || MB_BRANCH_REQ="${BXRIG_MATCHBOX_BRANCH:-}"
-MB_REPO_REQ="${mb_repo_arg:-}"; (( mb_repo_set )) || MB_REPO_REQ="${BXRIG_MATCHBOX_REPO:-}"
+env_channel="${BXOS_MATCHBOX_CHANNEL:-}"
+[[ -z "$env_channel" || "$env_channel" == stable || "$env_channel" == snapshot ]] || bad_option "Invalid BXOS_MATCHBOX_CHANNEL: '$env_channel' (stable or snapshot; a branch is --matchbox-branch REF)"
+MB_BRANCH_REQ="${mb_branch_arg:-}"; (( mb_branch_set )) || MB_BRANCH_REQ="${BXOS_MATCHBOX_BRANCH:-}"
+MB_REPO_REQ="${mb_repo_arg:-}"; (( mb_repo_set )) || MB_REPO_REQ="${BXOS_MATCHBOX_REPO:-}"
 (( ! mb_snapshot || ( ! mb_branch_set && ! mb_source ) )) || bad_option "--snapshot and --matchbox-branch cannot be combined: pick one MatchBox"
 if (( mb_snapshot )); then MB_CHANNEL=snapshot
 elif (( mb_branch_set || mb_source )) || [[ -n "$MB_BRANCH_REQ" ]]; then MB_CHANNEL=branch
 else MB_CHANNEL="${env_channel:-stable}"; fi
-[[ "$env_channel" != snapshot || -z "${BXRIG_MATCHBOX_BRANCH:-}" || $mb_snapshot -eq 1 || $mb_branch_set -eq 1 || $mb_source -eq 1 ]] || bad_option "BXRIG_MATCHBOX_CHANNEL=snapshot and a MatchBox branch cannot be combined: pick one MatchBox"
+[[ "$env_channel" != snapshot || -z "${BXOS_MATCHBOX_BRANCH:-}" || $mb_snapshot -eq 1 || $mb_branch_set -eq 1 || $mb_source -eq 1 ]] || bad_option "BXOS_MATCHBOX_CHANNEL=snapshot and a MatchBox branch cannot be combined: pick one MatchBox"
 if (( mb_branch_set )) || { [[ "$MB_CHANNEL" == branch ]] && [[ -n "$MB_BRANCH_REQ" ]]; }; then
 	valid_ref "$MB_BRANCH_REQ" || bad_option "Invalid MatchBox branch: '$MB_BRANCH_REQ' (letters, digits and . _ / @ + - only; no leading dash, no ..)"
 fi
@@ -95,7 +95,7 @@ if [[ "$MB_CHANNEL" == branch ]] && { (( mb_repo_set )) || [[ -n "$MB_REPO_REQ" 
 	valid_repo "$MB_REPO_REQ" || bad_option "Invalid MatchBox repository: '$MB_REPO_REQ' (OWNER/NAME: letters, digits and . _ - only)"
 fi
 # ---- the distribution: arch (CachyOS, Arch), suse (Tumbleweed, Slowroll), debian (13) or ubuntu (26.04), each with its package manager ----
-os_id() { ( . "${BXRIG_OS_RELEASE:-/etc/os-release}" 2>/dev/null; echo "${ID:-unknown}|${ID_LIKE:-}|${VERSION_ID:-}" ) || echo "unknown||"; }
+os_id() { ( . "${BXOS_OS_RELEASE:-/etc/os-release}" 2>/dev/null; echo "${ID:-unknown}|${ID_LIKE:-}|${VERSION_ID:-}" ) || echo "unknown||"; }
 os_family() {  # ID ID_LIKE -> arch|suse|debian|ubuntu|""
 	local id="$1" like=" $2 "
 	if [[ "$id" == cachyos || "$id" == arch || "$like" == *" arch "* ]]; then echo arch
@@ -113,8 +113,8 @@ case "$os_fam" in
 	*) pm=pacman ;;   # an unknown system: `check` reports it unsupported, the stages refuse it (preflight_common)
 esac
 command -v "$pm" >/dev/null 2>&1 || {
-	if [[ "$pm" == pacman ]]; then echo "BxRig requires Arch Linux/CachyOS (pacman), openSUSE Tumbleweed or Slowroll (zypper), Ubuntu 26.04 or Debian 13 (apt)" >&2
-	else echo "BxRig needs $pm on $os_name, and it was not found" >&2; fi
+	if [[ "$pm" == pacman ]]; then echo "BxOS requires Arch Linux/CachyOS (pacman), openSUSE Tumbleweed or Slowroll (zypper), Ubuntu 26.04 or Debian 13 (apt)" >&2
+	else echo "BxOS needs $pm on $os_name, and it was not found" >&2; fi
 	exit 1
 }
 # The prerequisites in this distribution's names (the Java package from box.json, named for Arch, is translated in load_manifest).
@@ -157,14 +157,14 @@ read -r -a packages <<<"$(base_packages)"   # the Java package is added from box
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." 2>/dev/null && pwd || true)"
 
 # ---- box.json: the single place that names tool versions (needs jq, so --install installs jq first) ----
-MANIFEST="${BXRIG_MANIFEST:-$root/box.json}"
+MANIFEST="${BXOS_MANIFEST:-$root/box.json}"
 manifest_error=""
-# A MatchBox built from a branch (or given as BXRIG_MATCHBOX_FILE) lives here, with build.info; mvm manages the others.
-MATCHBOX_HOME="${BXRIG_HOME:-$HOME/.local/share/bxrig}/matchbox"
+# A MatchBox built from a branch (or given as BXOS_MATCHBOX_FILE) lives here, with build.info; mvm manages the others.
+MATCHBOX_HOME="${BXOS_HOME:-$HOME/.local/share/bxos}/matchbox"
 load_manifest() {
 	manifest_error=""
 	command -v jq >/dev/null 2>&1 || { manifest_error="jq is required to read box.json"; return 1; }
-	[[ -f "$MANIFEST" ]] || { manifest_error="box.json not found at $MANIFEST (run this script from a BxRig checkout)"; return 1; }
+	[[ -f "$MANIFEST" ]] || { manifest_error="box.json not found at $MANIFEST (run this script from a BxOS checkout)"; return 1; }
 	jq -e . "$MANIFEST" >/dev/null 2>&1 || { manifest_error="box.json is not valid JSON: $MANIFEST"; return 1; }
 	local key
 	for key in .toolchain.java.version .toolchain.java.package .toolchain.boxlang.version .toolchain.bvm.installer \
@@ -175,13 +175,13 @@ load_manifest() {
 	JAVA_PKG="$(jq -r .toolchain.java.package "$MANIFEST")"
 	# The MatchBox repository and branch for --matchbox-branch (and its alias --matchbox-from-source): box.json toolchain.matchbox
 	MATCHBOX_REPO="$(jq -r '.toolchain.matchbox.repo // empty' "$MANIFEST")"; MATCHBOX_REPO="${MATCHBOX_REPO:-https://github.com/ortus-boxlang/matchbox}"
-	MATCHBOX_REF="$(jq -r '.toolchain.matchbox.ref // empty' "$MANIFEST")"; MATCHBOX_REF="${MATCHBOX_REF:-bxrig}"
+	MATCHBOX_REF="$(jq -r '.toolchain.matchbox.ref // empty' "$MANIFEST")"; MATCHBOX_REF="${MATCHBOX_REF:-develop}"
 	MB_BRANCH="${MB_BRANCH_REQ:-$MATCHBOX_REF}"
 	MB_REPO_URL="$MATCHBOX_REPO"; [[ -z "$MB_REPO_REQ" ]] || MB_REPO_URL="https://github.com/$MB_REPO_REQ"
 	BVM_URL="$(jq -r .toolchain.bvm.installer "$MANIFEST")"
 	MVM_URL="$(jq -r .toolchain.mvm.installer "$MANIFEST")"
 	RUST_CHANNEL="$(jq -r .toolchain.rust.channel "$MANIFEST")"
-	BOXLANG_VERSION="${BXRIG_BOXLANG_VERSION:-$(jq -r .toolchain.boxlang.version "$MANIFEST")}"
+	BOXLANG_VERSION="${BXOS_BOXLANG_VERSION:-$(jq -r .toolchain.boxlang.version "$MANIFEST")}"
 	JAVA_PKG="$(java_package "$JAVA_MAJOR" "$JAVA_PKG")"
 	read -r -a packages <<<"$JAVA_PKG $(base_packages)"
 }
@@ -194,7 +194,7 @@ need_manifest() {  # for modes that cannot work without it
 }
 
 # ---- Read-only inspection (used by --check and --plan; never changes the system) ----
-BIN_DIR="${BXRIG_BIN_DIR:-/usr/local/bin}"
+BIN_DIR="${BXOS_BIN_DIR:-/usr/local/bin}"
 BVM_HOME="${BVM_HOME:-$HOME/.bvm}"
 MVM_HOME="${MVM_HOME:-$HOME/.mvm}"
 probe_path="$BVM_HOME/bin:$BVM_HOME/current/bin:$MVM_HOME/bin:$HOME/.cargo/bin:$BIN_DIR:$PATH"
@@ -206,11 +206,11 @@ tool_version() {  # NAME [ARG]: first x.y[.z] printed by the tool, empty if unkn
 	local bin; bin="$(tool_path "$1")" || return 0
 	PATH="$probe_path" "$bin" "${2:---version}" 2>&1 | first_version || true
 }
-is_interactive() { [[ "${BXRIG_INTERACTIVE:-0}" == 1 || ( -t 0 && -t 1 ) ]]; }
+is_interactive() { [[ "${BXOS_INTERACTIVE:-0}" == 1 || ( -t 0 && -t 1 ) ]]; }
 # Refuse early, with a reason, when the machine cannot be provisioned. Needs inspect() to have run.
 preflight_common() {  # [NEED_GB]: free space needed, default one stage
 	local need_gb="${1:-$MIN_FREE_GB}"
-	[[ "$os_ok" == 1 ]] || { echo "Unsupported OS: $os_name ${os_version} (BxRig supports CachyOS, Arch Linux, openSUSE Tumbleweed and Slowroll, Ubuntu 26.04 LTS and Debian 13)" >&2; exit 1; }
+	[[ "$os_ok" == 1 ]] || { echo "Unsupported OS: $os_name ${os_version} (BxOS supports CachyOS, Arch Linux, openSUSE Tumbleweed and Slowroll, Ubuntu 26.04 LTS and Debian 13)" >&2; exit 1; }
 	[[ "$cpu" == x86_64 ]] || { echo "Unsupported CPU: $cpu (x86_64 only)" >&2; exit 1; }
 	(( free_gb >= need_gb )) || { echo "Not enough free disk space: ${free_gb} GB free in $HOME, need at least $need_gb GB" >&2; exit 1; }
 }
@@ -221,7 +221,7 @@ step_run() { local what="$1"; shift; "$@" || { echo "Failed: $what" >&2; exit 1;
 step_retry() {
 	local what="$1" wait log last=""; shift
 	log="$(mktemp)"
-	for wait in ${BXRIG_RETRY_WAITS:-0 10 30}; do
+	for wait in ${BXOS_RETRY_WAITS:-0 10 30}; do
 		(( wait )) && { echo "Retrying in ${wait}s: $what" >&2; sleep "$wait"; }
 		set +e; "$@" 2>&1 | tee "$log"; local rc="${PIPESTATUS[0]}"; set -e
 		(( rc )) || { rm -f "$log"; return 0; }
@@ -232,7 +232,7 @@ step_retry() {
 	if grep -qiE '(^|[^0-9])(403|429)([^0-9]|$)|rate.?limit' <<<"$last"; then
 		echo "GitHub reports a rate limit (HTTP 403/429): wait a while and rerun." >&2
 	else
-		echo "Could not reach GitHub. Behind a corporate proxy or a TLS-inspecting firewall? mvm may not trust its certificate. You can use the branch build instead: install.sh toolchains --yes --matchbox-branch bxrig" >&2
+		echo "Could not reach GitHub. Behind a corporate proxy or a TLS-inspecting firewall? mvm may not trust its certificate. You can use the branch build instead: install.sh toolchains --yes --matchbox-branch develop" >&2
 	fi
 	exit 1
 }
@@ -240,23 +240,23 @@ step_retry() {
 # stable (default): `mvm install latest` + `mvm use latest`. --snapshot: `mvm install snapshot` + `mvm use snapshot` (mvm skips an unchanged
 # build). --matchbox-branch REF: a shallow clone of the branch built here with `cargo build --release --features bif-tui` and installed under
 # $MATCHBOX_HOME/bin (build.info records repo, branch, commit); that directory is first on the installer's PATH, so the branch build is the one
-# the binary stage uses and it never replaces the `matchbox` that mvm manages. BXRIG_MATCHBOX_FILE=PATH installs a local build there instead.
+# the binary stage uses and it never replaces the `matchbox` that mvm manages. BXOS_MATCHBOX_FILE=PATH installs a local build there instead.
 mb_marker() { sed -n "s/^$1=//p" "$MATCHBOX_HOME/build.info" 2>/dev/null | head -n 1 || true; }   # repo, branch, commit, source of the installed build
 mb_local_build() { [[ -x "$MATCHBOX_HOME/bin/matchbox" ]]; }
-# Can MatchBox $1 compile BxRig? BxRig draws its terminal UI with the canvas classes that only a build with the bif-tui feature registers
+# Can MatchBox $1 compile BxOS? BxOS draws its terminal UI with the canvas classes that only a build with the bif-tui feature registers
 # (`createObject( "rust", "tui.TUI" )`). The probe runs a three line script that creates one and draws a frame; a MatchBox without the
-# feature stops with "Native class 'tui.TUI' not found" and exits 1. Stable and snapshot builds do not have it yet (the bxrig branch is ahead of develop).
-mb_builds_bxrig() {
+# feature stops with "Native class 'tui.TUI' not found" and exits 1. Stable and snapshot builds do not have it yet (the develop branch is ahead of develop).
+mb_builds_bxos() {
 	local mb="$1" dir out rc=0
 	dir="$(mktemp -d)" || return 1
-	printf '%s\n' 'tui = createObject( "rust", "tui.TUI" );' 'tui.begin_frame();' 'tui.render_to_string( 2, 1 );' 'println( "bxrig-tui-ok" );' > "$dir/probe.bxs"
+	printf '%s\n' 'tui = createObject( "rust", "tui.TUI" );' 'tui.begin_frame();' 'tui.render_to_string( 2, 1 );' 'println( "bxos-tui-ok" );' > "$dir/probe.bxs"
 	if command -v timeout >/dev/null 2>&1; then out="$(cd "$dir" && timeout 60 "$mb" probe.bxs </dev/null 2>/dev/null)" || rc=1
 	else out="$(cd "$dir" && "$mb" probe.bxs </dev/null 2>/dev/null)" || rc=1; fi
 	rm -rf "$dir"
-	(( rc == 0 )) && [[ "$out" == *bxrig-tui-ok* ]]
+	(( rc == 0 )) && [[ "$out" == *bxos-tui-ok* ]]
 }
-# The other half of the capability check: does MatchBox compile each class file once? The bxrig branch's "Compile and store each class
-# once" fix (commit e7812e6) is not on develop, so mvm's snapshot has bif-tui but still explodes on BxRig's ~200 classes:
+# The other half of the capability check: does MatchBox compile each class file once? MatchBox's "Compile and store each class
+# once" fix (commit e7812e6) is on develop, but a snapshot or release built before it has bif-tui and still explodes on BxOS's ~200 classes:
 # minutes, >50 GB and a 1.2 GB binary instead of ~20 MB. Two cross-referencing class files make a fixed compiler report
 # "Circular class reference" quickly; the unfixed one recurses until it overflows the stack. Copy of scripts/lib/matchbox-ref.sh:
 # this script ships alone in the install bundle and cannot source that file.
@@ -276,20 +276,20 @@ mb_shares_class_files() {
 	rm -rf "$dir"
 	(( rc != 0 )) && [[ "$out" == *"Circular class reference"* ]]
 }
-mb_can_compile_bxrig() { mb_builds_bxrig "$1" && mb_shares_class_files "$1"; }
+mb_can_compile_bxos() { mb_builds_bxos "$1" && mb_shares_class_files "$1"; }
 mb_cannot_compile_message() {  # the active MatchBox version
-	echo "This MatchBox (${1:-unknown version}) cannot compile BxRig: it needs bif-tui and the class-file sharing fix (MatchBox commit e7812e6, on the bxrig branch)." >&2
-	echo "  Use the branch build: install.sh toolchains --yes --matchbox-branch $MATCHBOX_REF, then run this again (or pass --binary PATH with a bxrig you built)." >&2
+	echo "This MatchBox (${1:-unknown version}) cannot compile BxOS: it needs bif-tui and the class-file sharing fix (MatchBox commit e7812e6, on the develop branch)." >&2
+	echo "  Use the branch build: install.sh toolchains --yes --matchbox-branch $MATCHBOX_REF, then run this again (or pass --binary PATH with a bxos you built)." >&2
 }
 # The commit REF points at in REPO, 40 characters, empty when it cannot be read (no network, a commit id instead of a branch or tag).
 mb_remote_head() {
-	[[ "${BXRIG_SKIP_NETWORK:-0}" != 1 ]] && command -v git >/dev/null 2>&1 || return 0
+	[[ "${BXOS_SKIP_NETWORK:-0}" != 1 ]] && command -v git >/dev/null 2>&1 || return 0
 	GIT_TERMINAL_PROMPT=0 git ls-remote "$MB_REPO_URL" "refs/heads/$MB_BRANCH" "refs/tags/$MB_BRANCH" 2>/dev/null | head -n 1 | cut -f1 | grep -E '^[0-9a-f]{40}$' || true
 }
 # Whether the toolchains stage has to (re)install MatchBox. Stable: only when none is installed (re-running does not move it; use mvm update).
 # Snapshot: always asked of mvm, which skips an unchanged build. Branch: no build here, another repo or branch, or the branch head moved.
 mb_need() {
-	if [[ -n "${BXRIG_MATCHBOX_FILE:-}" ]]; then mb_local_build && cmp -s "$BXRIG_MATCHBOX_FILE" "$MATCHBOX_HOME/bin/matchbox" && return 1; return 0; fi
+	if [[ -n "${BXOS_MATCHBOX_FILE:-}" ]]; then mb_local_build && cmp -s "$BXOS_MATCHBOX_FILE" "$MATCHBOX_HOME/bin/matchbox" && return 1; return 0; fi
 	case "$MB_CHANNEL" in
 		stable) tool_path matchbox >/dev/null && return 1; return 0 ;;
 		snapshot) return 0 ;;
@@ -314,12 +314,12 @@ matchbox_build_source() {
 	[[ -x "$work/mbsrc/target/release/matchbox" ]] || { echo "The MatchBox build produced no executable; nothing was installed" >&2; exit 1; }
 	cp "$work/mbsrc/target/release/matchbox" "$dest"
 }
-# A MatchBox of our own (built from a branch, or BXRIG_MATCHBOX_FILE), run once before it replaces anything, installed atomically.
+# A MatchBox of our own (built from a branch, or BXOS_MATCHBOX_FILE), run once before it replaces anything, installed atomically.
 install_matchbox_local() {
-	local tmp source commit="" file_src="${BXRIG_MATCHBOX_FILE:-}"
+	local tmp source commit="" file_src="${BXOS_MATCHBOX_FILE:-}"
 	tmp="$(mktemp -d)"
 	if [[ -n "$file_src" ]]; then
-		[[ -f "$file_src" && -x "$file_src" && ! -L "$file_src" ]] || { echo "BXRIG_MATCHBOX_FILE must be an executable regular file: $file_src" >&2; rm -rf "$tmp"; exit 1; }
+		[[ -f "$file_src" && -x "$file_src" && ! -L "$file_src" ]] || { echo "BXOS_MATCHBOX_FILE must be an executable regular file: $file_src" >&2; rm -rf "$tmp"; exit 1; }
 		cp "$file_src" "$tmp/matchbox"; source=file
 	else
 		matchbox_build_source "$tmp/matchbox" "$tmp"; source=branch; commit="$MB_BUILT_COMMIT"
@@ -373,7 +373,7 @@ inspect() {
 	if [[ "$(id -u)" == 0 ]]; then is_root=1; else is_root=0; fi
 	have_sudo=0; command -v sudo >/dev/null 2>&1 && have_sudo=1
 	free_kb="$(df -Pk "$HOME" 2>/dev/null | sed -n 2p | tr -s ' ' | cut -d' ' -f4)"; free_gb=$(( ${free_kb:-0} / 1048576 ))
-	if [[ "${BXRIG_SKIP_NETWORK:-0}" == 1 ]]; then net="skipped"
+	if [[ "${BXOS_SKIP_NETWORK:-0}" == 1 ]]; then net="skipped"
 	elif curl -fsSI -m 6 -o /dev/null https://downloads.ortussolutions.com/ >/dev/null 2>&1; then net="ok"; else net="unreachable"; fi
 	java_ver=""; if jb="$(tool_path java)"; then java_ver="$(PATH="$probe_path" "$jb" -version 2>&1 | grep -m1 -oE 'version "[0-9][0-9.]*' | grep -oE '[0-9][0-9.]*' || true)"; fi
   java_major="${java_ver%%.*}"
@@ -381,11 +381,11 @@ inspect() {
   have_yay=0; tool_path yay >/dev/null && have_yay=1; [[ "$os_fam" == arch ]] || have_yay=1
   mvm_ver="$(tool_version mvm)"; have_mvm=0; tool_path mvm >/dev/null && have_mvm=1
   mb_ver="$(tool_version matchbox)"; mb_cc=no
-  if mb_path="$(tool_path matchbox)" && mb_can_compile_bxrig "$mb_path"; then mb_cc=yes; fi
+  if mb_path="$(tool_path matchbox)" && mb_can_compile_bxos "$mb_path"; then mb_cc=yes; fi
   have_bvm=0; tool_path bvm >/dev/null && have_bvm=1; bvm_ver="$(tool_version bvm)"
   bl_ver="$(bl_version)"; bl_want="$(boxlang_want)"
   rust_ver="$(tool_version rustc)"; have_rustup=0; tool_path rustup >/dev/null && have_rustup=1
-  have_bxrig=0; tool_path bxrig >/dev/null && have_bxrig=1; bx_ver="$(tool_version bxrig version)"
+  have_bxos=0; tool_path bxos >/dev/null && have_bxos=1; bx_ver="$(tool_version bxos version)"
   case ":$PATH:" in *":$BIN_DIR:"*) bin_on_path=1 ;; *) bin_on_path=0 ;; esac
 }
 
@@ -403,13 +403,13 @@ build_steps() {
     steps+=("mvm|download and run $MVM_URL|external script, shown and run")
   fi
   if mb_need; then
-    if [[ -n "${BXRIG_MATCHBOX_FILE:-}" ]]; then
-      steps+=("matchbox|copy BXRIG_MATCHBOX_FILE=$BXRIG_MATCHBOX_FILE to $MATCHBOX_HOME/bin/matchbox|a MatchBox you built yourself")
+    if [[ -n "${BXOS_MATCHBOX_FILE:-}" ]]; then
+      steps+=("matchbox|copy BXOS_MATCHBOX_FILE=$BXOS_MATCHBOX_FILE to $MATCHBOX_HOME/bin/matchbox|a MatchBox you built yourself")
     else
       case "$MB_CHANNEL" in
-        stable) steps+=("matchbox|mvm install latest && mvm use latest|the stable MatchBox from mvm (not enough to compile BxRig; the prebuilt bxrig does not need it)") ;;
-        snapshot) steps+=("matchbox|mvm install snapshot && mvm use snapshot|the snapshot MatchBox from mvm (mvm skips a build that has not changed; not enough to compile BxRig)") ;;
-        branch) steps+=("matchbox|git clone --depth 1 --branch $MB_BRANCH $MB_REPO_URL, then cargo build --release --features bif-tui|MatchBox built from the $MB_BRANCH branch, installed under $MATCHBOX_HOME (it can compile BxRig)") ;;
+        stable) steps+=("matchbox|mvm install latest && mvm use latest|the stable MatchBox from mvm (not enough to compile BxOS; the prebuilt bxos does not need it)") ;;
+        snapshot) steps+=("matchbox|mvm install snapshot && mvm use snapshot|the snapshot MatchBox from mvm (mvm skips a build that has not changed; not enough to compile BxOS)") ;;
+        branch) steps+=("matchbox|git clone --depth 1 --branch $MB_BRANCH $MB_REPO_URL, then cargo build --release --features bif-tui|MatchBox built from the $MB_BRANCH branch, installed under $MATCHBOX_HOME (it can compile BxOS)") ;;
       esac
     fi
   fi
@@ -424,11 +424,11 @@ build_steps() {
   if (( ! have_rustup )) || [[ -z "$rust_ver" ]]; then
     steps+=("rust|rustup default $RUST_CHANNEL|activates Rust and Cargo for your user (part of the packages stage)")
   fi
-  if (( ! have_bxrig )); then
-    steps+=("binary|install.sh binary --yes|builds src/Main.bx with MatchBox (or use --binary PATH), verifies it, installs to $BIN_DIR/bxrig")
+  if (( ! have_bxos )); then
+    steps+=("binary|install.sh binary --yes|builds src/Main.bx with MatchBox (or use --binary PATH), verifies it, installs to $BIN_DIR/bxos")
   fi
-  if (( have_bxrig && ! bin_on_path )); then
-    steps+=("path|install.sh path --yes|bxrig setup path: puts $BIN_DIR and the toolchain folders on PATH with a marked block in your shell rc files (backups kept)")
+  if (( have_bxos && ! bin_on_path )); then
+    steps+=("path|install.sh path --yes|bxos setup path: puts $BIN_DIR and the toolchain folders on PATH with a marked block in your shell rc files (backups kept)")
   fi
 }
 
@@ -449,14 +449,14 @@ report_check() {
   printf 'java: %s (want %s)\n' "${java_ver:-missing}" "$JAVA_MAJOR"
   printf 'mvm: %s\n' "$([[ $have_mvm == 1 ]] && echo "${mvm_ver:-installed}" || echo missing)"
   if [[ -z "$mb_ver" ]]; then echo 'matchbox: missing'
-  else printf 'matchbox: %s (compiles BxRig: %s)\n' "$mb_ver" "$mb_cc"; fi
+  else printf 'matchbox: %s (compiles BxOS: %s)\n' "$mb_ver" "$mb_cc"; fi
   printf 'bvm: %s\n' "$([[ $have_bvm == 1 ]] && echo "${bvm_ver:-installed}" || echo missing)"
   if [[ "$BOXLANG_VERSION" != latest ]]; then bl_desc="$BOXLANG_VERSION (pinned)"
   elif [[ -n "$bl_want" ]]; then bl_desc="latest = $bl_want"
   else bl_desc="latest, version lookup unavailable"; fi
   printf 'boxlang: %s (want %s)\n' "${bl_ver:-missing}" "$bl_desc"
   printf 'rust: %s\n' "${rust_ver:-no default toolchain}"
-  printf 'bxrig: %s\n' "$([[ $have_bxrig == 1 ]] && echo "${bx_ver:-installed}" || echo missing)"
+  printf 'bxos: %s\n' "$([[ $have_bxos == 1 ]] && echo "${bx_ver:-installed}" || echo missing)"
   echo "== path =="
   printf 'bin-dir: %s (%s)\n' "$BIN_DIR" "$([[ $bin_on_path == 1 ]] && echo on-PATH || echo not-on-PATH)"
   if (( ${#steps[@]} )); then printf 'summary: %d step(s) needed, run install.sh --dry-run\n' "${#steps[@]}"; else echo "summary: ready"; fi
@@ -465,7 +465,7 @@ report_check() {
 # One line about the MatchBox the plan would install.
 report_matchbox() {
   case "$MB_CHANNEL" in
-    stable) echo "MatchBox: stable, installed with mvm (not enough to compile BxRig; pass --matchbox-branch $MATCHBOX_REF to compile it here)" ;;
+    stable) echo "MatchBox: stable, installed with mvm (not enough to compile BxOS; pass --matchbox-branch $MATCHBOX_REF to compile it here)" ;;
     snapshot) echo "MatchBox: snapshot, installed with mvm (has bif-tui but not the class-sharing fix; pass --matchbox-branch $MATCHBOX_REF to compile it here)" ;;
     branch) printf 'MatchBox: branch %s of %s, built here with cargo (cargo build --release --features bif-tui)\n' "$MB_BRANCH" "$MB_REPO_URL" ;;
   esac
@@ -497,7 +497,7 @@ if [[ "$mode" == --check ]]; then
 fi
 if [[ "$mode" == full ]]; then
 	# The whole install: show the plan, ask once (a terminal) or need --yes, then run every stage in order.
-	# BXRIG_ALL_SCRIPT replaces the script the stages are delegated to (tests only).
+	# BXOS_ALL_SCRIPT replaces the script the stages are delegated to (tests only).
 	[[ "$(id -u)" != 0 ]] || { echo "Run as a regular user; sudo is used only for pacman steps" >&2; exit 1; }
 	inspect; build_steps
 	report_matchbox
@@ -507,7 +507,7 @@ if [[ "$mode" == full ]]; then
 	if (( ! dry && ! disk_ok && ${#steps[@]} )); then
 		echo "Not enough free disk space: ${free_gb} GB free in $HOME, need $FULL_FREE_GB GB for the whole install. Nothing was changed." >&2; exit 1
 	fi
-	echo "Last: bxrig profile-install core --yes installs the core apps with pacman (a re-run installs nothing that is already there)."
+	echo "Last: bxos profile-install core --yes installs the core apps with pacman (a re-run installs nothing that is already there)."
 	if (( dry )); then echo "Dry run: nothing was changed."; exit 0; fi
 	if (( ! yes )); then
 		if is_interactive; then
@@ -517,7 +517,7 @@ if [[ "$mode" == full ]]; then
 			echo "Not running unattended without --yes. Nothing was changed." >&2; exit 2
 		fi
 	fi
-	all_self="${BXRIG_ALL_SCRIPT:-${BASH_SOURCE[0]}}"
+	all_self="${BXOS_ALL_SCRIPT:-${BASH_SOURCE[0]}}"
 	mb_args=()
 	case "$MB_CHANNEL" in
 		snapshot) mb_args+=(--snapshot) ;;
@@ -525,35 +525,35 @@ if [[ "$mode" == full ]]; then
 	esac
 	echo "== 1/5 packages, yay and Rust =="; bash "$all_self" packages --yes || exit $?
 	echo "== 2/5 Java 21 check, mvm, MatchBox, bvm and BoxLang =="; bash "$all_self" toolchains --yes ${mb_args[@]+"${mb_args[@]}"} || exit $?
-	echo "== 3/5 the bxrig binary =="; bash "$all_self" binary --yes || exit $?
+	echo "== 3/5 the bxos binary =="; bash "$all_self" binary --yes || exit $?
 	echo "== 4/5 PATH in your shell files =="; bash "$all_self" path --yes || exit $?
 	echo "== 5/5 the core apps =="; bash "$all_self" core --yes || exit $?
 	if is_interactive; then
 		echo "Tools installed."
 		echo "== the setup wizard =="; bash "$all_self" wizard || exit $?
 	else
-		echo "Tools installed. Run \`bxrig init\` for the desktop and apps."
+		echo "Tools installed. Run \`bxos init\` for the desktop and apps."
 	fi
 	exit 0
 fi
 
 if [[ "$mode" == --wizard ]]; then
-	wiz_bin="$BIN_DIR/bxrig"
-	[[ -x "$wiz_bin" ]] || { echo "bxrig is not installed at $wiz_bin (run install.sh binary --yes first)" >&2; exit 1; }
+	wiz_bin="$BIN_DIR/bxos"
+	[[ -x "$wiz_bin" ]] || { echo "bxos is not installed at $wiz_bin (run install.sh binary --yes first)" >&2; exit 1; }
 	exec "$wiz_bin" init
 fi
 if [[ "$mode" == --path ]]; then
-	# Puts the install folders on PATH for your shells: `bxrig setup path` (a managed init and one marked block per rc file, backups kept).
+	# Puts the install folders on PATH for your shells: `bxos setup path` (a managed init and one marked block per rc file, backups kept).
 	[[ "$(id -u)" != 0 ]] || { echo "Run as a regular user: PATH is set up for your own shell files" >&2; exit 1; }
-	path_bin="$BIN_DIR/bxrig"
-	[[ -x "$path_bin" ]] || { echo "bxrig is not installed at $path_bin (run install.sh binary --yes first)" >&2; exit 1; }
+	path_bin="$BIN_DIR/bxos"
+	[[ -x "$path_bin" ]] || { echo "bxos is not installed at $path_bin (run install.sh binary --yes first)" >&2; exit 1; }
 	exec "$path_bin" setup path --yes
 fi
 if [[ "$mode" == --core ]]; then
 	# The core profile through the installed binary (it names the apps, installs them with pacman, and re-runs safely).
 	[[ "$(id -u)" != 0 ]] || { echo "Run as a regular user; sudo is used only for pacman steps" >&2; exit 1; }
-	core_bin="$BIN_DIR/bxrig"
-	[[ -x "$core_bin" ]] || { echo "bxrig is not installed at $core_bin (run install.sh binary --yes first)" >&2; exit 1; }
+	core_bin="$BIN_DIR/bxos"
+	[[ -x "$core_bin" ]] || { echo "bxos is not installed at $core_bin (run install.sh binary --yes first)" >&2; exit 1; }
 	exec "$core_bin" profile-install core --yes
 fi
 
@@ -566,7 +566,7 @@ if [[ "$mode" == --install-toolchains ]]; then
 	preflight_common
 	[[ "$java_major" == "$JAVA_MAJOR" ]] || { echo "Java $JAVA_MAJOR is required (found: ${java_ver:-none})" >&2; exit 1; }
 	export PATH="$probe_path"
-	cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/bxrig/external"
+	cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/bxos/external"
 
 	# Download an external installer, show what it is (url, saved copy, sha256), and run it as the normal user.
 	# There is no confirmation gate: installing the toolchain is what the command is for (owner decision 2026-11-10).
@@ -587,23 +587,23 @@ if [[ "$mode" == --install-toolchains ]]; then
 
 	done_any=0
 	if (( ! have_mvm )); then
-		run_external mvm "$MVM_URL" ${BXRIG_MVM_VERSION:+MVM_VERSION="$BXRIG_MVM_VERSION"}; done_any=1
+		run_external mvm "$MVM_URL" ${BXOS_MVM_VERSION:+MVM_VERSION="$BXOS_MVM_VERSION"}; done_any=1
 		tool_path mvm >/dev/null || { echo "MVM installation failed: mvm not found afterwards" >&2; exit 1; }
 	fi
 	if mb_need; then
-		if [[ -n "${BXRIG_MATCHBOX_FILE:-}" || "$MB_CHANNEL" == branch ]]; then install_matchbox_local; else install_matchbox_mvm "$([[ $MB_CHANNEL == snapshot ]] && echo snapshot || echo latest)"; fi
+		if [[ -n "${BXOS_MATCHBOX_FILE:-}" || "$MB_CHANNEL" == branch ]]; then install_matchbox_local; else install_matchbox_mvm "$([[ $MB_CHANNEL == snapshot ]] && echo snapshot || echo latest)"; fi
 		done_any=1
 		mb_now="$(tool_version matchbox)"
 		[[ -n "$mb_now" ]] || { echo "MatchBox is not active after install" >&2; exit 1; }
-		mb_kind="$MB_CHANNEL"; [[ -z "${BXRIG_MATCHBOX_FILE:-}" ]] || mb_kind=file
+		mb_kind="$MB_CHANNEL"; [[ -z "${BXOS_MATCHBOX_FILE:-}" ]] || mb_kind=file
 		case "$mb_kind" in
-			file) echo "MatchBox $mb_now (the local build $BXRIG_MATCHBOX_FILE) installed and verified: $MATCHBOX_HOME/bin/matchbox" ;;
+			file) echo "MatchBox $mb_now (the local build $BXOS_MATCHBOX_FILE) installed and verified: $MATCHBOX_HOME/bin/matchbox" ;;
 			branch) echo "MatchBox $mb_now (branch $MB_BRANCH of $MB_REPO_URL) installed and verified: $MATCHBOX_HOME/bin/matchbox"
-				echo "Note: BxRig's installer finds it by absolute path; add $MATCHBOX_HOME/bin to your PATH if you want it to be your matchbox." ;;
+				echo "Note: BxOS's installer finds it by absolute path; add $MATCHBOX_HOME/bin to your PATH if you want it to be your matchbox." ;;
 			*) echo "MatchBox $mb_now ($MB_CHANNEL) installed and verified." ;;
 		esac
-		if mb_path="$(tool_path matchbox)" && mb_can_compile_bxrig "$mb_path"; then echo "This MatchBox can compile BxRig."
-		else echo "Note: this MatchBox cannot compile BxRig well enough (it needs bif-tui and the class-file sharing fix). That is fine for the prebuilt bxrig; to compile it here use --matchbox-branch $MATCHBOX_REF."; fi
+		if mb_path="$(tool_path matchbox)" && mb_can_compile_bxos "$mb_path"; then echo "This MatchBox can compile BxOS."
+		else echo "Note: this MatchBox cannot compile BxOS well enough (it needs bif-tui and the class-file sharing fix). That is fine for the prebuilt bxos; to compile it here use --matchbox-branch $MATCHBOX_REF."; fi
 	fi
 	if (( ! have_bvm )); then
 		run_external bvm "$BVM_URL" -- --non-interactive --without-java --without-runtime; done_any=1
@@ -621,22 +621,22 @@ if [[ "$mode" == --install-toolchains ]]; then
 		echo "BoxLang $bl_now is installed; could not look up the latest version, so it was left as is."
 	fi
 	if (( ! done_any )); then echo "Nothing to do: MVM, MatchBox ${mb_now:-$(tool_version matchbox)}, BVM, BoxLang ${bl_now:-?} are already installed."; fi
-	echo "Rust and the bxrig binary are handled by later steps."
+	echo "Rust and the bxos binary are handled by later steps."
 	exit 0
 fi
 
 if [[ "$mode" == --install-binary ]]; then
-	# Build (or accept) the bxrig binary, verify it BEFORE touching the installed copy, then replace atomically.
+	# Build (or accept) the bxos binary, verify it BEFORE touching the installed copy, then replace atomically.
 	[[ "$(id -u)" != 0 ]] || { echo "Run as a regular user; no sudo is needed" >&2; exit 1; }
 	need_manifest
 	if [[ ! -w "$BIN_DIR" && ! -w "$(dirname "$BIN_DIR")" ]]; then
-		if (( yes == 1 )); then sudo -n true 2>/dev/null || { echo "--yes needs passwordless sudo to install $BIN_DIR/bxrig (or run sudo -v first)" >&2; exit 1; }
+		if (( yes == 1 )); then sudo -n true 2>/dev/null || { echo "--yes needs passwordless sudo to install $BIN_DIR/bxos (or run sudo -v first)" >&2; exit 1; }
 		else sudo -v || exit 1; fi
 	fi
 	work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
 	# The wallpaper library travels in this bundle (not in the binary): copied with its manifest and collection folders.
 	copy_wallpapers() {
-		local src="$root/assets/wallpapers" dest="${XDG_DATA_HOME:-$HOME/.local/share}/bxrig/wallpapers"
+		local src="$root/assets/wallpapers" dest="${XDG_DATA_HOME:-$HOME/.local/share}/bxos/wallpapers"
 		[[ -d "$src" ]] || return 0
 		mkdir -p "$dest" || return 1
 		local f rel target
@@ -647,10 +647,10 @@ if [[ "$mode" == --install-binary ]]; then
 		done < <(find "$src" -type f -print0)
 		echo "Wallpaper library ready in $dest"
 	}
-	installed="$BIN_DIR/bxrig"
-	check_binary() {  # PATH -> prints its version line; fails unless it identifies itself as BxRig
+	installed="$BIN_DIR/bxos"
+	check_binary() {  # PATH -> prints its version line; fails unless it identifies itself as BxOS
 		local out; out="$("$1" version </dev/null 2>&1 | head -n 1)" || true
-		[[ "$out" == BxRig\ * ]] || { echo "Not a working bxrig binary: $1 (version printed: ${out:-nothing})" >&2; return 1; }
+		[[ "$out" == BxOS\ * ]] || { echo "Not a working bxos binary: $1 (version printed: ${out:-nothing})" >&2; return 1; }
 		printf '%s\n' "$out"
 	}
 	if [[ -n "$binary_arg" ]]; then
@@ -660,33 +660,33 @@ if [[ "$mode" == --install-binary ]]; then
 		if [[ -f "$installed" ]] && cmp -s "$candidate" "$installed" && (( ! force )); then echo "Nothing to do: $installed is identical ($new_version)."; copy_wallpapers; exit 0; fi
 	else
 		src="$root/src/Main.bx"
-		[[ -n "$root" && -f "$src" ]] || { echo "Source not found ($src). Run this script from a BxRig checkout, or pass --binary PATH." >&2; exit 1; }
-		# the version is generated from box.json into src/bxrig/util/Version.bx; bxrig prints it as "BxRig VERSION"
-		want="$(sed -n 's/.*return "\([^"]*\)".*/BxRig \1/p' "$root/src/bxrig/util/Version.bx" 2>/dev/null | head -n 1 || true)"
+		[[ -n "$root" && -f "$src" ]] || { echo "Source not found ($src). Run this script from a BxOS checkout, or pass --binary PATH." >&2; exit 1; }
+		# the version is generated from box.json into src/bxos/util/Version.bx; bxos prints it as "BxOS VERSION"
+		want="$(sed -n 's/.*return "\([^"]*\)".*/BxOS \1/p' "$root/src/bxos/util/Version.bx" 2>/dev/null | head -n 1 || true)"
     if (( ! force )) && [[ -x "$installed" && -n "$want" ]] && [[ "$(check_binary "$installed" 2>/dev/null || true)" == "$want" ]]; then
       echo "Nothing to do: $installed is already $want (use --force to rebuild)."; copy_wallpapers; exit 0
     fi
     mb_have="$(tool_version matchbox)"
-    [[ -n "$mb_have" ]] || { echo "MatchBox is required to compile BxRig (found: none). Run install.sh toolchains --yes --matchbox-branch $MATCHBOX_REF first." >&2; exit 1; }
-    mb_can_compile_bxrig "$(tool_path matchbox)" || { mb_cannot_compile_message "$mb_have"; exit 1; }
+    [[ -n "$mb_have" ]] || { echo "MatchBox is required to compile BxOS (found: none). Run install.sh toolchains --yes --matchbox-branch $MATCHBOX_REF first." >&2; exit 1; }
+    mb_can_compile_bxos "$(tool_path matchbox)" || { mb_cannot_compile_message "$mb_have"; exit 1; }
     cp -rL "$root/src" "$work/src"; chmod -R u+rwX,go+rX "$work/src"   # -L: src/resources links to the data folders
-    echo "Building bxrig with MatchBox $mb_have (native compile; a few seconds with a capable MatchBox)"
-    # the BoxLang modules bxrig embeds (box.json toolchain.modules); --module must come before the program
+    echo "Building bxos with MatchBox $mb_have (native compile; a few seconds with a capable MatchBox)"
+    # the BoxLang modules bxos embeds (box.json toolchain.modules); --module must come before the program
     mods=()
-    if [[ -x "$root/scripts/get-modules.sh" && "${BXRIG_SKIP_NETWORK:-0}" != 1 ]]; then   # offline: built without them
-      modlist="$(PATH="$probe_path" "$root/scripts/get-modules.sh" "$work/modules" 2>>"$work/build.log")" || { echo "Could not get the BoxLang modules bxrig embeds:" >&2; tail -n 5 "$work/build.log" >&2; exit 1; }
+    if [[ -x "$root/scripts/get-modules.sh" && "${BXOS_SKIP_NETWORK:-0}" != 1 ]]; then   # offline: built without them
+      modlist="$(PATH="$probe_path" "$root/scripts/get-modules.sh" "$work/modules" 2>>"$work/build.log")" || { echo "Could not get the BoxLang modules bxos embeds:" >&2; tail -n 5 "$work/build.log" >&2; exit 1; }
       while IFS= read -r m; do [[ -n "$m" ]] && mods+=( --module "$m" ); done <<<"$modlist"
     fi
-    if ! ( cd "$work" && PATH="$probe_path" matchbox "${mods[@]}" --target native --output "$work/bxrig" src/Main.bx ) >> "$work/build.log" 2>&1; then
+    if ! ( cd "$work" && PATH="$probe_path" matchbox "${mods[@]}" --target native --output "$work/bxos" src/Main.bx ) >> "$work/build.log" 2>&1; then
       echo "Build failed; the installed copy was not touched. Last lines of the build log:" >&2; tail -n 20 "$work/build.log" >&2; exit 1
     fi
-    candidate="$work/bxrig"
+    candidate="$work/bxos"
     [[ -f "$candidate" && -x "$candidate" ]] || { echo "Build produced no executable; the installed copy was not touched" >&2; tail -n 20 "$work/build.log" >&2; exit 1; }
     new_version="$(check_binary "$candidate")" || { echo "The built binary failed its self-check; the installed copy was not touched" >&2; exit 1; }
   fi
   if [[ -w "$BIN_DIR" ]]; then
     mkdir -p "$BIN_DIR"
-    tmpdest="$(mktemp "$BIN_DIR/.bxrig.XXXXXX")"
+    tmpdest="$(mktemp "$BIN_DIR/.bxos.XXXXXX")"
     cp "$candidate" "$tmpdest"; chmod 755 "$tmpdest"; mv -f "$tmpdest" "$installed"
   else
     sudo install -d -m 755 "$BIN_DIR"
@@ -705,7 +705,7 @@ build_yay_from_aur() {
 	command -v git >/dev/null 2>&1 || { echo "git is required to fetch yay from the AUR" >&2; return 1; }
 	local work ok=1
 	work="$(mktemp -d)" || return 1
-	if git clone --depth 1 "${BXRIG_YAY_AUR_URL:-https://aur.archlinux.org/yay-bin.git}" "$work/yay-bin" && ( cd "$work/yay-bin" && makepkg -si "${pm_flags[@]}" ); then ok=0; fi
+	if git clone --depth 1 "${BXOS_YAY_AUR_URL:-https://aur.archlinux.org/yay-bin.git}" "$work/yay-bin" && ( cd "$work/yay-bin" && makepkg -si "${pm_flags[@]}" ); then ok=0; fi
 	rm -rf "$work"
 	return $ok
 }

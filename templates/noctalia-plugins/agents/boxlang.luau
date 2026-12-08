@@ -1,12 +1,12 @@
 --!nonstrict
 -- The BoxLang tab of the Agents panel: the bx-agents agents on this machine (Boxy and the rest).
---   each agent: running or not, its address, Start or Stop (`bxrig ai agents start|stop NAME`), Chat (its chat in a terminal:
---   `bxrig ai agents NAME chat`) and its web page when it runs; the default one marked
---   bx-agents missing: Install (`bxrig ai agents install --yes`, the latest snapshot)
---   BoxLang agents page: the Control Center page in a terminal (`bxrig tui ai-boxlang`)
--- Data: `bxrig ai agents --json`. Colors are palette roles only, so the tab follows the active theme.
+--   each agent: running or not, its address, Start or Stop (`bxos ai agents start|stop NAME`), Chat (its chat in a terminal:
+--   `bxos ai agents NAME chat`) and its web page when it runs; the default one marked
+--   bx-agents missing: Install (`bxos ai agents install --yes`, the latest snapshot)
+--   BoxLang agents page: the Control Center page in a terminal (`bxos tui ai-boxlang`)
+-- Data: `bxos ai agents --json`. Colors are palette roles only, so the tab follows the active theme.
 
-local bxrig = require("./bxrig.luau")
+local bxos = require("./bxos.luau")
 local kit = require("./kit.luau")
 
 local M = {}
@@ -22,7 +22,7 @@ local function shq(s)
 end
 
 function M.fetch(render)
-	bxrig.json({ "ai", "agents", "--json" }, function(result, err)
+	bxos.json({ "ai", "agents", "--json" }, function(result, err)
 		if err ~= nil then
 			errorText = err
 		else
@@ -36,7 +36,7 @@ end
 local function act(render, key, args, timeoutMs)
 	busy = key
 	render()
-	bxrig.run(args, function(ok, msg)
+	bxos.run(args, function(ok, msg)
 		busy = nil
 		if not ok then
 			errorText = msg
@@ -58,13 +58,13 @@ local function agentRow(a, render)
 			ui.label({ text = sub, fontSize = 12, color = "on_surface_variant", maxLines = 1 }),
 		}),
 		ui.button({ key = "chat-" .. str(a.name), glyph = "message-chatbot", variant = "ghost", controlSize = "sm", tooltip = "Chat in a terminal", onClick = function()
-			noctalia.runInTerminal(shq(bxrig.command()) .. " ai agents " .. shq(a.name) .. " chat")
+			noctalia.runInTerminal(shq(bxos.command()) .. " ai agents " .. shq(a.name) .. " chat")
 			panel.close()
 		end }),
 	}
 	if running then
 		table.insert(row, ui.button({ key = "web-" .. str(a.name), glyph = "world", variant = "ghost", controlSize = "sm", tooltip = "Its web page", onClick = function()
-			bxrig.run({ "ai", "agents", "open", str(a.name) }, function() end, 10000)
+			bxos.run({ "ai", "agents", "open", str(a.name) }, function() end, 10000)
 		end }))
 	end
 	table.insert(row, ui.button({
@@ -104,7 +104,7 @@ function M.view(render)
 		end
 	end
 	if #agents == 0 then
-		table.insert(children, ui.label({ text = "No BoxLang agents yet. In a terminal: bxrig ai agents new Boxy", fontSize = 11, color = "on_surface_variant", maxLines = 3 }))
+		table.insert(children, ui.label({ text = "No BoxLang agents yet. In a terminal: bxos ai agents new Boxy", fontSize = 11, color = "on_surface_variant", maxLines = 3 }))
 	end
 	table.insert(children, ui.label({ text = "Projects in " .. str(data.root), fontSize = 12, color = "on_surface_variant", maxLines = 1 }))
 	if errorText ~= nil then
@@ -115,7 +115,7 @@ end
 
 -- The footer button: the Control Center's BoxLang agents page in a terminal.
 function M.openPage()
-	noctalia.runInTerminal(shq(bxrig.command()) .. " tui ai-boxlang")
+	noctalia.runInTerminal(shq(bxos.command()) .. " tui ai-boxlang")
 	panel.close()
 end
 

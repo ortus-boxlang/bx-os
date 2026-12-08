@@ -6,7 +6,7 @@ summary: Add a bundled color theme with its wallpaper, and see it show up everyw
 
 # Add a theme
 
-You will add a new bundled theme called `sunset`. One folder with a `colors.toml` is enough to make it appear in `bxrig theme list`, the Themes page and the theme switcher.
+You will add a new bundled theme called `sunset`. One folder with a `colors.toml` is enough to make it appear in `bxos theme list`, the Themes page and the theme switcher.
 
 ## Files you touch
 
@@ -15,7 +15,7 @@ You will add a new bundled theme called `sunset`. One folder with a `colors.toml
 | `assets/themes/sunset/colors.toml` | The palette (required). |
 | `assets/themes/sunset/neovim.lua` | The Neovim colorscheme plugin spec (optional but expected). |
 | `assets/wallpapers/manifest.json` | The wallpaper catalog and the theme's WebP default. |
-| `src/bxrig/WallpaperData.bx` | Generated: the wallpaper names and SHA-256. Never edit by hand. |
+| `src/bxos/WallpaperData.bx` | Generated: the wallpaper names and SHA-256. Never edit by hand. |
 | `tests/theme-test.sh` | The theme counts the test checks. |
 | `docs/customize/themes.md` | The theme table and the count. |
 
@@ -35,7 +35,7 @@ flowchart LR
   J["manifest default + collection/NAME.webp"] --> K["Wallpaper"]
 ```
 
-`bxrig theme set NAME` writes these files through the config service (atomic, backed up) and then tells the running desktop.
+`bxos theme set NAME` writes these files through the config service (atomic, backed up) and then tells the running desktop.
 
 ## Steps
 
@@ -83,7 +83,7 @@ flowchart LR
 
    Only `accent`, `background`, `foreground`, `red`, `green`, `yellow`, `blue`, `magenta` and `cyan` are required. A missing one, or a value that is not `#rrggbb`, rejects the whole theme (it is never half applied). `mode` is `"dark"` or `"light"`.
 
-3. Optional: name a font. The id comes from `bxrig appearance font list`. Once that font is installed, `theme set` makes it the shell and terminal font.
+3. Optional: name a font. The id comes from `bxos appearance font list`. Once that font is installed, `theme set` makes it the shell and terminal font.
 
    ```toml
    font = "sharetech"
@@ -91,13 +91,13 @@ flowchart LR
 
 4. Add `assets/themes/sunset/neovim.lua`: a LazyVim plugin spec that installs a colorscheme and selects it. Copy the one from the theme you started from and change the plugin and the `colorscheme` name.
 
-5. Add `assets/wallpapers/bxrig-themes/sunset.webp` and add its record plus `defaults.sunset` to `assets/wallpapers/manifest.json`, then regenerate the wallpaper data.
+5. Add `assets/wallpapers/bxos-themes/sunset.webp` and add its record plus `defaults.sunset` to `assets/wallpapers/manifest.json`, then regenerate the wallpaper data.
 
    ```bash
    box run-script wallpaper:reindex
    ```
 
-   Wallpapers are not packed into the binary. The bootstrap bundle installs the WebP library under `~/.local/share/bxrig/wallpapers`; BxRig checks each SHA-256 before using or downloading an image.
+   Wallpapers are not packed into the binary. The bootstrap bundle installs the WebP library under `~/.local/share/bxos/wallpapers`; BxOS checks each SHA-256 before using or downloading an image.
 
 6. Update `tests/theme-test.sh`: the theme count (`length == 24`, twice in the `list` check) goes up by one, and a light theme must be added to the list of light names. The `22` generated files per theme do not change.
 
@@ -105,10 +105,10 @@ flowchart LR
 
 ```bash
 scripts/dev-build.sh
-dist/bxrig theme list              # sunset appears, valid
-dist/bxrig theme show sunset
-dist/bxrig theme set sunset --dry-run
-dist/bxrig tui themes              # the swatch, preview and wallpaper
+dist/bxos theme list              # sunset appears, valid
+dist/bxos theme show sunset
+dist/bxos theme set sunset --dry-run
+dist/bxos tui themes              # the swatch, preview and wallpaper
 ```
 
 The theme list, the Themes page and the theme switcher all read the same list, so there is nothing to register.
@@ -116,7 +116,7 @@ The theme list, the Themes page and the theme switcher all read the same list, s
 ## Test it
 
 ```bash
-tests/theme-test.sh dist/bxrig
+tests/theme-test.sh dist/bxos
 ```
 
 The test sets themes against fake desktop tools and checks the generated files. Also see `tests/theme_colors_test.bxs` for the color maths.
@@ -132,11 +132,11 @@ In `docs/customize/themes.md` update the count, the list of names and the galler
 - A color without the leading `#`, or in short `#abc` form: the theme is rejected as invalid.
 - Forgetting `box run-script wallpaper:reindex` after changing wallpaper files: CI reindexes before native builds, but `box run-script wallpaper:check` catches the stale metadata locally.
 - Editing a generated file by hand: `theme set` rewrites them all on every change.
-- A name with capitals or spaces: names are lower case letters, digits and dashes. Names that start with `bxrig` count as BxRig's own, the rest as community themes (credit them in `assets/themes/NOTICE.md`).
+- A name with capitals or spaces: names are lower case letters, digits and dashes. Names that start with `bxos` count as BxOS's own, the rest as community themes (credit them in `assets/themes/NOTICE.md`).
 
 ## Advanced
 
 - Two `colors.toml` shapes are read: the named one above, and the older one with `color0` to `color15`, `cursor` and `selection_*`. In the named shape the terminal palette comes from the roles: black is `background`, white is `foreground`, bright black is `muted`, bright white is `bright_foreground`.
-- Where a theme is found, first match wins: `~/.config/bxrig/themes`, then Omarchy folders, then the bundled ones. A user folder with the same name beats yours.
-- Users can add themes without a rebuild: `bxrig theme import DIR --name=NAME`.
+- Where a theme is found, first match wins: `~/.config/bxos/themes`, then Omarchy folders, then the bundled ones. A user folder with the same name beats yours.
+- Users can add themes without a rebuild: `bxos theme import DIR --name=NAME`.
 - Next: [Add a command](add-a-command.md), [Tests](tests.md).

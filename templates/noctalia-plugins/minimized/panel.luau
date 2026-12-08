@@ -1,7 +1,7 @@
 --!nonstrict
--- BxRig Minimized drawer: the named windows in special:minimized, with a restore button for each.
+-- BxOS Minimized drawer: the named windows in special:minimized, with a restore button for each.
 
-local bxrig = require("./bxrig.luau")
+local bxos = require("./bxos.luau")
 
 local data = nil
 local errorText = nil
@@ -13,7 +13,7 @@ local function str(value)
 end
 
 local function fetch()
-	bxrig.json({ "window", "status", "--json" }, function(result, err)
+	bxos.json({ "window", "status", "--json" }, function(result, err)
 		if err ~= nil then
 			errorText = err
 			data = nil
@@ -31,7 +31,7 @@ local function restore(window)
 	end
 	busy = window.address
 	render()
-	bxrig.run({ "window", "restore", str(window.address) }, function(ok, message)
+	bxos.run({ "window", "restore", str(window.address) }, function(ok, message)
 		busy = nil
 		if not ok then
 			errorText = message ~= "" and message or "Could not restore the window"

@@ -1,10 +1,10 @@
 --!nonstrict
--- BxRig Displays bar widget: a bare Tabler glyph that opens the Displays window. One screen draws a monitor, two or more draw a monitor with a plus
--- (the tooltip says how many). The count is read from `bxrig display list --json` once a minute; until the
+-- BxOS Displays bar widget: a bare Tabler glyph that opens the Displays window. One screen draws a monitor, two or more draw a monitor with a plus
+-- (the tooltip says how many). The count is read from `bxos display list --json` once a minute; until the
 -- first answer the single monitor shows, so the icon is never missing.
 -- Click opens the panel (the same window as the Display tile of Quick settings and Super+Ctrl+D).
 
-local bxrig = require("./bxrig.luau")
+local bxos = require("./bxos.luau")
 
 local REFRESH_MS = 60000
 
@@ -16,7 +16,7 @@ local function draw()
 end
 
 local function refresh()
-	bxrig.json({ "display", "list", "--json" }, function(data, err)
+	bxos.json({ "display", "list", "--json" }, function(data, err)
 		if err == nil and data ~= nil and data.monitors ~= nil and #data.monitors > 0 then
 			count = #data.monitors
 		end
@@ -29,7 +29,7 @@ function update()
 end
 
 function onClick()
-	noctalia.togglePanel("bxrig/connect:display")
+	noctalia.togglePanel("bxos/connect:display")
 end
 
 noctalia.setUpdateInterval(REFRESH_MS)

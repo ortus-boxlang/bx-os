@@ -1,9 +1,9 @@
 --!nonstrict
--- BxRig Media bar widget: a note and the title of what plays ("♪ Lofi Beats - Chillhop"), a dim note when nothing does.
--- Click opens the mini player, scrolling changes the volume by 5. It asks `bxrig media status --json` every 3 s.
+-- BxOS Media bar widget: a note and the title of what plays ("♪ Lofi Beats - Chillhop"), a dim note when nothing does.
+-- Click opens the mini player, scrolling changes the volume by 5. It asks `bxos media status --json` every 3 s.
 -- Colors are palette roles only, so the widget follows the theme.
 
-local bxrig = require("./bxrig.luau")
+local bxos = require("./bxos.luau")
 
 local POLL_MS = 3000
 local MAX_CHARS = 28
@@ -42,7 +42,7 @@ local function poll()
 		return
 	end
 	busy = true
-	bxrig.json({ "media", "status", "--json" }, function(d)
+	bxos.json({ "media", "status", "--json" }, function(d)
 		busy = false
 		if d ~= nil then
 			data = {
@@ -65,7 +65,7 @@ end
 
 function onClick()
 	local size = noctalia.state.get("media.size") == "big" and "panel" or "mini"
-	noctalia.togglePanel("bxrig/media:" .. size)
+	noctalia.togglePanel("bxos/media:" .. size)
 end
 
 -- The host passes the axis ("vertical") and the direction: 1 for a wheel step down, -1 for up. Up raises the volume by 5.
@@ -74,7 +74,7 @@ function onScroll(axis, direction)
 	if axis ~= "vertical" or step == 0 then
 		return
 	end
-	noctalia.runAsync({ bxrig.command(), "media", "volume", step < 0 and "up" or "down", "5" }, function()
+	noctalia.runAsync({ bxos.command(), "media", "volume", step < 0 and "up" or "down", "5" }, function()
 		poll()
 	end)
 end

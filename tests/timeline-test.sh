@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# `bxrig backup timeline` and `bxrig timemachine` outside a terminal. Usage: timeline-test.sh BINARY
+# `bxos backup timeline` and `bxos timemachine` outside a terminal. Usage: timeline-test.sh BINARY
 . "$(dirname "$0")/lib/harness.sh"
 H="$tmp/home"; mkdir -p "$tmp/bin" "$H/.config/hypr" "$tmp/disk"; export LOG="$tmp/log"; : > "$LOG"
 echo hl > "$H/.config/hypr/hyprland.lua"
@@ -12,12 +12,12 @@ F
 printf '#!/usr/bin/env bash\ncase "$1" in -Qqe|-Qqm) echo git ;; esac\n' > "$tmp/bin/pacman"
 stub_id
 chmod +x "$tmp/bin"/*
-run() { env HOME="$H" USER=dev BXRIG_CONFIG_HOME="$H/.config" BXRIG_DATA_HOME="$tmp/data" BXRIG_SELF=/usr/bin/bxrig BXRIG_NOW_EPOCH=1794736800 PATH="$tmp/bin:$PATH" LOG="$LOG" "$@"; }
+run() { env HOME="$H" USER=dev BXOS_CONFIG_HOME="$H/.config" BXOS_DATA_HOME="$tmp/data" BXOS_SELF=/usr/bin/bxos BXOS_NOW_EPOCH=1794736800 PATH="$tmp/bin:$PATH" LOG="$LOG" "$@"; }
 code() { set +e; run "$@" >/dev/null 2>&1 < /dev/null; local c=$?; set -e; echo "$c"; }
 
 # ---- an injected timeline is passed through ----
 printf '{"now":1794000000,"total":1,"rows":[{"id":"config","label":"Config","kind":"config","target":"","points":[{"id":"x","time":"2026-11-01T00:00:00","epoch":1793000000,"label":"manual","tier":"monthly","size":1}],"error":""}]}' > "$tmp/tl.json"
-BXRIG_TIMELINE_FILE="$tmp/tl.json" run "$binary" backup timeline --json | jq -e '.data.total == 1 and .data.rows[0].points[0].id == "x"' >/dev/null || fail 'injected timeline'
+BXOS_TIMELINE_FILE="$tmp/tl.json" run "$binary" backup timeline --json | jq -e '.data.total == 1 and .data.rows[0].points[0].id == "x"' >/dev/null || fail 'injected timeline'
 
 # ---- the real thing: config snapshots and restic snapshots ----
 run "$binary" backup config now --reason=first >/dev/null

@@ -32,7 +32,7 @@ The mini player is a small card: the cover on the left, and on the right the sou
 
 The cover comes from the first place that has one:
 
-1. the player's own art (Spotify, Firefox and Chrome send a picture or an address; addresses are downloaded once into `~/.cache/bxrig/media`);
+1. the player's own art (Spotify, Firefox and Chrome send a picture or an address; addresses are downloaded once into `~/.cache/bxos/media`);
 2. for a local file in mpv, VLC or another player: a `cover.jpg`, `folder.png` or `front.jpg` next to the track, then the picture inside the audio file (needs `ffmpeg`);
 3. the player's app icon on a soft tinted plate, and a note when even that is unknown.
 
@@ -62,25 +62,25 @@ Volume and mute work on the **player's own volume**, like the slider inside Spot
 
 ## On the command line
 
-Everything the panel does is `bxrig media`:
+Everything the panel does is `bxos media`:
 
 ```text
-bxrig media                    what is playing
-bxrig media play-pause         also play, pause, next, previous
-bxrig media seek 90            go to 1:30
-bxrig media seek +10           ten seconds on (seek back 10 goes back)
-bxrig media volume 40          set the volume (volume +5, volume down 10)
-bxrig media mute               toggle (mute on, mute off)
-bxrig media players            the players that are running
-bxrig media status --json      the same as data
+bxos media                    what is playing
+bxos media play-pause         also play, pause, next, previous
+bxos media seek 90            go to 1:30
+bxos media seek +10           ten seconds on (seek back 10 goes back)
+bxos media volume 40          set the volume (volume +5, volume down 10)
+bxos media mute               toggle (mute on, mute off)
+bxos media players            the players that are running
+bxos media status --json      the same as data
 ```
 
-`--player=NAME` controls one player (see `players`). The command line reads `-5` as an option, so decreases are words: `seek back 10`, `volume down 5`. It needs `playerctl` (`bxrig install playerctl`).
+`--player=NAME` controls one player (see `players`). The command line reads `-5` as an option, so decreases are words: `seek back 10`, `volume down 5`. It needs `playerctl` (`bxos install playerctl`).
 
 `status --json` returns `{ player, state, title, artist, album, art, icon, position, length, volume, muted, volumeTarget }`: `state` is `playing`, `paused`, `stopped` or `none`; `position` and `length` are seconds; `art` is the cover as a file and `icon` the app icon; `volumeTarget` says whether the volume is the player's or the system's.
 
 ## Notes
 
-- Hyprland binding: `Super+Ctrl+M` runs `noctalia msg panel-toggle bxrig/media:mini`, and `bxrig media` when Noctalia is not running.
+- Hyprland binding: `Super+Ctrl+M` runs `noctalia msg panel-toggle bxos/media:mini`, and `bxos media` when Noctalia is not running.
 - The mini player needs Noctalia's persistent panels (plugin API 43).
-- The bar has no Noctalia control center icon: quick settings (a toggle glyph) is the last icon, and every panel the control center had is a BxRig panel (Volume, Network, Bluetooth, Power, Notifications, Date and time, Display).
+- The bar has no Noctalia control center icon: quick settings (a toggle glyph) is the last icon, and every panel the control center had is a BxOS panel (Volume, Network, Bluetooth, Power, Notifications, Date and time, Display).

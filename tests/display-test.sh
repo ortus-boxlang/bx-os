@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# `bxrig display ...` with fake hyprctl, brightnessctl and noctalia. Usage: display-test.sh BINARY
+# `bxos display ...` with fake hyprctl, brightnessctl and noctalia. Usage: display-test.sh BINARY
 . "$(dirname "$0")/lib/harness.sh"
 mkdir -p "$tmp/bin" "$tmp/home"; export LOG="$tmp/log"; : > "$LOG"
 cat > "$tmp/mons.json" <<'J'
@@ -15,11 +15,11 @@ F
 printf '#!/usr/bin/env bash\necho "brightnessctl $*" >> "$LOG"\n[[ "$1" == -m ]] && cat "${BRI:-/dev/null}"\nexit 0\n' > "$tmp/bin/brightnessctl"
 printf '#!/usr/bin/env bash\necho "noctalia $*" >> "$LOG"\n' > "$tmp/bin/noctalia"
 chmod +x "$tmp/bin"/*
-run() { env HOME="$tmp/home" BXRIG_CONFIG_HOME="$tmp/cfg" PATH="$tmp/bin:$PATH" LOG="$LOG" MONS="${MONS:-$tmp/mons.json}" KSC="${KSC:-}" BRI="${BRI:-}" BXRIG_BACKLIGHT_DIR="${BXRIG_BACKLIGHT_DIR:-$tmp/nobacklight}" "$@"; }
+run() { env HOME="$tmp/home" BXOS_CONFIG_HOME="$tmp/cfg" PATH="$tmp/bin:$PATH" LOG="$LOG" MONS="${MONS:-$tmp/mons.json}" KSC="${KSC:-}" BRI="${BRI:-}" BXOS_BACKLIGHT_DIR="${BXOS_BACKLIGHT_DIR:-$tmp/nobacklight}" "$@"; }
 hypr() { run env HYPRLAND_INSTANCE_SIGNATURE=x "$@"; }
 code() { set +e; hypr "$@" >/dev/null 2>&1; local c=$?; set -e; echo "$c"; }
 has() { grep -qF -- "$1" "$LOG"; }
-mon="$tmp/cfg/bxrig/theme/monitors.lua"
+mon="$tmp/cfg/bxos/theme/monitors.lua"
 monhas() { grep -qF -- "$1" "$mon"; }
 
 hypr "$binary" display list --json | jq -e '(.data.monitors | length == 2) and .data.monitors[0].internal and (.data.monitors[1].rotation == 90)' >/dev/null || fail 'list reads hyprctl monitors'
@@ -35,9 +35,9 @@ hypr "$binary" display position DP-2 2880x0 >/dev/null; monhas 'position = "2880
 hypr "$binary" display scale eDP-1 auto >/dev/null; monhas 'scale = "auto"' || fail 'scale auto'
 [[ "$(code "$binary" display scale DP-2 9)" == 2 && "$(code "$binary" display rotate DP-2 45)" == 2 && "$(code "$binary" display mode DP-2 big)" == 2 && "$(code "$binary" display position DP-2 left)" == 2 ]] || fail 'bad values exit 2'
 [[ "$(code "$binary" display scale HDMI-9 1)" == 4 ]] || fail 'a monitor that is not there exits 4'
-jq -e '.monitors["DP-2"].position == "2880x0"' "$tmp/cfg/bxrig/display.json" >/dev/null || fail 'the choice is remembered'
+jq -e '.monitors["DP-2"].position == "2880x0"' "$tmp/cfg/bxos/display.json" >/dev/null || fail 'the choice is remembered'
 hypr "$binary" display scale DP-2 2 --dry-run --json | jq -e '.dry_run and (.data.applied.desktop | test("would write"))' >/dev/null || fail 'dry run'
-jq -e '.monitors["DP-2"].scale == "1.5"' "$tmp/cfg/bxrig/display.json" >/dev/null || fail 'dry run saved something'
+jq -e '.monitors["DP-2"].scale == "1.5"' "$tmp/cfg/bxos/display.json" >/dev/null || fail 'dry run saved something'
 
 # ---- mirror: the laptop panel to every external monitor ----
 : > "$LOG"; hypr "$binary" display mirror on >/dev/null; monhas 'output = "DP-2", mode = "preferred"' && monhas 'mirror = "eDP-1"' || fail "mirror on: $(cat "$mon")"
@@ -75,16 +75,16 @@ monhas 'position = "0x1200"' || fail 'arrange writes the position'
 
 # ---- revert: back to what was saved before the last change, and forward again ----
 hypr "$binary" display reset >/dev/null; hypr "$binary" display arrange DP-2 right-of eDP-1 >/dev/null; hypr "$binary" display arrange DP-2 below eDP-1 >/dev/null
-jq -e '.monitors["DP-2"].position == "0x1200"' "$tmp/cfg/bxrig/display.json" >/dev/null || fail 'below saved'
-hypr "$binary" display revert >/dev/null; jq -e '.monitors["DP-2"].position == "1920x0"' "$tmp/cfg/bxrig/display.json" >/dev/null || fail 'revert goes back one change'
-hypr "$binary" display revert >/dev/null; jq -e '.monitors["DP-2"].position == "0x1200"' "$tmp/cfg/bxrig/display.json" >/dev/null || fail 'revert again goes forward'
-rm -f "$tmp/cfg/bxrig/display-prev.json"; [[ "$(code "$binary" display revert)" == 4 ]] || fail 'nothing to revert is exit 4'
+jq -e '.monitors["DP-2"].position == "0x1200"' "$tmp/cfg/bxos/display.json" >/dev/null || fail 'below saved'
+hypr "$binary" display revert >/dev/null; jq -e '.monitors["DP-2"].position == "1920x0"' "$tmp/cfg/bxos/display.json" >/dev/null || fail 'revert goes back one change'
+hypr "$binary" display revert >/dev/null; jq -e '.monitors["DP-2"].position == "0x1200"' "$tmp/cfg/bxos/display.json" >/dev/null || fail 'revert again goes forward'
+rm -f "$tmp/cfg/bxos/display-prev.json"; [[ "$(code "$binary" display revert)" == 4 ]] || fail 'nothing to revert is exit 4'
 
 # ---- layout: laptop only, extend, mirror, external only ----
 hypr "$binary" display reset >/dev/null
 hypr "$binary" display layout laptop >/dev/null; monhas 'output = "DP-2", disabled = true' && ! monhas 'output = "eDP-1", disabled' || fail "laptop only turns the monitors off: $(cat "$mon")"
 hypr "$binary" display layout external >/dev/null; monhas 'output = "eDP-1", disabled = true' && ! monhas 'output = "DP-2", disabled' || fail "external only turns the laptop off: $(cat "$mon")"
-jq -e '.laptop == "off"' "$tmp/cfg/bxrig/display.json" >/dev/null || fail 'external only remembers the laptop is off'
+jq -e '.laptop == "off"' "$tmp/cfg/bxos/display.json" >/dev/null || fail 'external only remembers the laptop is off'
 hypr "$binary" display layout extend >/dev/null; ! monhas 'disabled' && ! monhas 'mirror =' || fail "extend turns everything on: $(cat "$mon")"
 hypr "$binary" display layout mirror >/dev/null; monhas 'mirror = "eDP-1"' || fail 'mirror layout'
 hypr "$binary" display layout extend >/dev/null; ! monhas 'mirror =' || fail 'extend ends the mirror'
@@ -94,7 +94,7 @@ set +e; MONS="$tmp/one.json" hypr "$binary" display layout extend >/dev/null 2>&
 
 # ---- brightness: read the level ----
 mkdir -p "$tmp/bl/intel_backlight"; echo 12000 > "$tmp/bl/intel_backlight/brightness"; echo 24000 > "$tmp/bl/intel_backlight/max_brightness"
-BXRIG_BACKLIGHT_DIR="$tmp/bl" run "$binary" display brightness --json | jq -e '.data.percent == 50 and .data.via == "sysfs" and .data.device == "intel_backlight"' >/dev/null || fail 'brightness reads sysfs'
+BXOS_BACKLIGHT_DIR="$tmp/bl" run "$binary" display brightness --json | jq -e '.data.percent == 50 and .data.via == "sysfs" and .data.device == "intel_backlight"' >/dev/null || fail 'brightness reads sysfs'
 printf 'intel_backlight,backlight,6000,25%%,24000\nplatform::kbd,leds,1,100%%,1\n' > "$tmp/bri.txt"
 BRI="$tmp/bri.txt" run "$binary" display brightness --json | jq -e '.data.percent == 25 and .data.via == "brightnessctl"' >/dev/null || fail 'brightness reads brightnessctl -m (a backlight, not a keyboard light)'
 [[ "$(code "$binary" display brightness)" == 4 ]] || fail 'no backlight is exit 4'
@@ -107,6 +107,6 @@ mv "$tmp/bin/noctalia" "$tmp/n.off"; run "$binary" display brightness down >/dev
 
 # ---- apply and reset ----
 : > "$LOG"; hypr "$binary" display apply >/dev/null; has 'hyprctl reload' || fail 'apply'
-hypr "$binary" display reset >/dev/null; jq -e '(.monitors | length) == 0' "$tmp/cfg/bxrig/display.json" >/dev/null && ! monhas 'output' || fail 'reset'
-hypr "$binary" keys render hyprland 2>/dev/null | grep -q 'theme/monitors.lua' || run "$binary" keys render hyprland | grep -q 'theme/monitors.lua' || fail 'bxrig.lua loads monitors.lua'
+hypr "$binary" display reset >/dev/null; jq -e '(.monitors | length) == 0' "$tmp/cfg/bxos/display.json" >/dev/null && ! monhas 'output' || fail 'reset'
+hypr "$binary" keys render hyprland 2>/dev/null | grep -q 'theme/monitors.lua' || run "$binary" keys render hyprland | grep -q 'theme/monitors.lua' || fail 'bxos.lua loads monitors.lua'
 echo "display-test: ok"

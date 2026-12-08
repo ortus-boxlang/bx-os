@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# `bxrig keys set|reset|conflicts`: validation, conflicts, overrides reaching the rendered Hyprland text. Usage: keys-editor-test.sh BINARY
+# `bxos keys set|reset|conflicts`: validation, conflicts, overrides reaching the rendered Hyprland text. Usage: keys-editor-test.sh BINARY
 . "$(dirname "$0")/lib/harness.sh"
 mkdir -p "$tmp/home" "$tmp/cfg/hypr"
-run() { env HOME="$tmp/home" BXRIG_CONFIG_HOME="$tmp/cfg" BXRIG_STATE_HOME="$tmp/state" "$@"; }
+run() { env HOME="$tmp/home" BXOS_CONFIG_HOME="$tmp/cfg" BXOS_STATE_HOME="$tmp/state" "$@"; }
 k() { run "$binary" keys "$@"; }
 
 # validation
@@ -11,16 +11,16 @@ k() { run "$binary" keys "$@"; }
 [[ "$(code "$binary" keys set ai-shell Super --yes)" == 4 ]] || fail 'a combo needs a key'
 [[ "$(code "$binary" keys set ai-shell Hyper+A --yes)" == 4 ]] || fail 'an unknown modifier'
 [[ "$(code "$binary" keys set ai-shell Super+Alt+Banana --yes)" == 4 ]] || fail 'an unknown key'
-# a combo another BxRig binding already uses is refused, even with --force
+# a combo another BxOS binding already uses is refused, even with --force
 [[ "$(code "$binary" keys set ai-shell 'Alt+Super+Space' --yes --force)" == 4 ]] || fail 'a clash with the control center (case and order do not matter)'
 { k set ai-shell Super+Alt+Y || true; } | grep -q 'Nothing was changed' || fail 'plan text'
 [[ "$(code "$binary" keys set ai-shell Super+Alt+Y)" == 2 ]] || fail 'no --yes exits 2'
-[[ ! -e "$tmp/cfg/bxrig/shortcuts.json" ]] || fail 'the plan wrote the override'
+[[ ! -e "$tmp/cfg/bxos/shortcuts.json" ]] || fail 'the plan wrote the override'
 
 # set: the override is saved and reaches both targets
 k set ai-shell Super+Alt+Y --yes | grep -q 'now Super+Alt+Y' || fail 'set --yes'
-[[ "$(jq -r '."ai-shell"' "$tmp/cfg/bxrig/shortcuts.json")" == 'Super+Alt+Y' ]] || fail 'override saved'
-k render hyprland | grep -q 'hl.bind(mainMod .. " + ALT + Y", hl.dsp.exec_cmd(\[\[sh -c .PATH="$HOME/.local/bin:$PATH"; bxrig ai shell' || fail "hyprland uses the new keys: $(k render hyprland | grep 'ai shell')"
+[[ "$(jq -r '."ai-shell"' "$tmp/cfg/bxos/shortcuts.json")" == 'Super+Alt+Y' ]] || fail 'override saved'
+k render hyprland | grep -q 'hl.bind(mainMod .. " + ALT + Y", hl.dsp.exec_cmd(\[\[sh -c .PATH="$HOME/.local/bin:$PATH"; bxos ai shell' || fail "hyprland uses the new keys: $(k render hyprland | grep 'ai shell')"
 ! k render hyprland | grep -q '" + grave"' || fail 'the old binding is gone'
 k show --json | jq -e '(.data.shortcuts[] | select(.id=="ai-shell") | .keys == "Super+Alt+Y" and .custom == true) and (.data.shortcuts[] | select(.id=="logout") | .custom == false)' >/dev/null || fail 'show marks custom keys'
 k set logout Ctrl+Alt+Q --yes >/dev/null
@@ -49,6 +49,6 @@ k conflicts | grep -q 'hyprland.lua line 4' && ! k conflicts | grep -q 'line 2' 
 sed -i '/XF86AudioMute/d' "$tmp/cfg/hypr/hyprland.lua"
 k conflicts | grep -q 'No conflicts' || fail 'clean table and no clash'
 # two bindings can end up sharing a combo only by editing the file by hand: the scan still reports it
-echo '{"ai-shell":"Super+Alt+K","menu":"super+alt+k"}' > "$tmp/cfg/bxrig/shortcuts.json"
+echo '{"ai-shell":"Super+Alt+K","menu":"super+alt+k"}' > "$tmp/cfg/bxos/shortcuts.json"
 k conflicts --json | jq -e '.data.within | length == 1' >/dev/null || fail 'duplicates inside the table are reported'
 echo "keys-editor-test: ok"

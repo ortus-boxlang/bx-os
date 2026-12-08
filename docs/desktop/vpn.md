@@ -41,12 +41,12 @@ Tailscale needs `sudo tailscale set --operator=$USER` once, so your user can cha
 ## From the terminal
 
 ```
-bxrig vpn settings nordvpn
-bxrig vpn setting nordvpn killswitch on
-bxrig vpn tailscale machines
-bxrig vpn tailscale exit-node home-server
-bxrig vpn tailscale exit-node none
-bxrig vpn tailscale send report.pdf --to=laptop
+bxos vpn settings nordvpn
+bxos vpn setting nordvpn killswitch on
+bxos vpn tailscale machines
+bxos vpn tailscale exit-node home-server
+bxos vpn tailscale exit-node none
+bxos vpn tailscale send report.pdf --to=laptop
 ```
 
 `send` without a file opens the file chooser. All of them take `--json`, and the ones that change something take `--dry-run`. See [the command reference](../reference/commands.md).
@@ -55,4 +55,4 @@ bxrig vpn tailscale send report.pdf --to=laptop
 
 - The Mullvad and NordVPN switch commands come from each vendor's documentation and are marked partly verified in `catalog/vpn-providers.json`; the panel lists a switch only when the app answers it.
 - NordLayer has no switches here: its settings command is not documented well enough yet.
-- Add or change a provider in `~/.config/bxrig/vpn-providers.json`.
+- Add or change a provider in `~/.config/bxos/vpn-providers.json`.

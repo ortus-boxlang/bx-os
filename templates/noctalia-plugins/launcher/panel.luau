@@ -1,19 +1,19 @@
 --!nonstrict
--- BxRig Launcher: one flat search box (Raycast style) with themed icon tiles, and a Boxy mode.
+-- BxOS Launcher: one flat search box (Raycast style) with themed icon tiles, and a Boxy mode.
 --
--- Launcher mode: rows are what `bxrig launcher search` returns: a calculator answer card, applications, menu actions (with their path as a
+-- Launcher mode: rows are what `bxos launcher search` returns: a calculator answer card, applications, menu actions (with their path as a
 -- breadcrumb), themes, "Clipboard history", an "Ask Boxy" row, and web searches last. Every row has a rounded tile tinted with a theme colour
 -- role (primary, secondary, tertiary, error) and a glyph, or the application's own picture; the colours follow the Noctalia theme.
--- Boxy mode (Tab, or Enter on the "Ask Boxy" row): a chat with your default agent. Enter sends with `bxrig ai agents ask TEXT --thread=ID --json`,
+-- Boxy mode (Tab, or Enter on the "Ask Boxy" row): a chat with your default agent. Enter sends with `bxos ai agents ask TEXT --thread=ID --json`,
 -- the answer appears below, a tool Boxy wants to run shows Approve and Reject (`ai agents approve|reject THREAD`), Tab goes back.
 --
 -- Keys: type, Up/Down/PageUp/PageDown move, Enter runs the row (or sends to Boxy), Tab switches Launcher and Boxy, F2 opens the Actions list,
 -- Esc closes. Mouse: click a row to highlight it, click again to run it.
--- Data: `bxrig launcher search QUERY --limit=30 --json` on every keystroke (an older answer is dropped when a newer search is running).
--- Run: `bxrig launcher run ID QUERY`, then the panel closes. The "Clipboard history" row opens the clipboard panel.
+-- Data: `bxos launcher search QUERY --limit=30 --json` on every keystroke (an older answer is dropped when a newer search is running).
+-- Run: `bxos launcher run ID QUERY`, then the panel closes. The "Clipboard history" row opens the clipboard panel.
 -- Colors are palette roles only, so the panel follows the active theme.
 
-local bxrig = require("./bxrig.luau")
+local bxos = require("./bxos.luau")
 local kit = require("./kit.luau")
 
 local mode = "launcher" -- "launcher" or "boxy"
@@ -36,7 +36,7 @@ local pending = {} -- tools Boxy wants to run: { tool, args }
 local boxyError = nil
 local boxyAgent = "Boxy"
 local draft = ""
-local look = nil -- `bxrig boxy --json`
+local look = nil -- `bxos boxy --json`
 local boxyModel = ""
 
 local KIND_LABEL = {
@@ -251,7 +251,7 @@ local function renderBoxy()
 	else
 		table.insert(header, ui.glyph({ name = "sparkles", size = 30, color = "tertiary" }))
 	end
-	local status = busy and (boxyAgent .. " is thinking…") or "Ask anything. It can run BxRig commands, and asks before it does."
+	local status = busy and (boxyAgent .. " is thinking…") or "Ask anything. It can run BxOS commands, and asks before it does."
 	table.insert(header, ui.column({ flexGrow = 1, gap = 1 }, {
 		ui.label({ text = boxyAgent, fontSize = 14, fontWeight = "semibold" }),
 		ui.label({ text = status, fontSize = 11, color = busy and "primary" or "on_surface_variant", maxLines = 2 }),
@@ -285,7 +285,7 @@ local function renderBoxy()
 		local startName = boxyError:match("ai agents start (%S+)")
 		if startName ~= nil then
 			table.insert(body, ui.button({ text = "Start " .. startName, variant = "primary", controlSize = "sm", onClick = "onStartBoxy" }))
-		elseif boxyError:find("bxrig ai agents setup", 1, true) ~= nil then
+		elseif boxyError:find("bxos ai agents setup", 1, true) ~= nil then
 			table.insert(body, ui.button({ text = "Make Boxy", glyph = "sparkles", variant = "primary", controlSize = "sm", onClick = "onMakeBoxy" }))
 		end
 	end
@@ -316,7 +316,7 @@ local function renderBoxy()
 end
 
 local function loadLook()
-	 bxrig.json({ "boxy", "--json" }, function(result, err)
+	 bxos.json({ "boxy", "--json" }, function(result, err)
 		if err == nil and type(result) == "table" then
 			look = result
 			if mode == "boxy" then
@@ -327,7 +327,7 @@ local function loadLook()
 end
 
 local function loadModel()
-	bxrig.json({ "ai", "status", "--json" }, function(result, err)
+	bxos.json({ "ai", "status", "--json" }, function(result, err)
 		if err == nil and type(result) == "table" then
 			boxyModel = str(result.active)
 		end
@@ -368,10 +368,10 @@ local function sendBoxy(text)
 		table.insert(args, "--thread=" .. thread)
 	end
 	table.insert(args, "--json")
-	bxrig.json(args, function(res, err)
+	bxos.json(args, function(res, err)
 		busy = false
 		if err ~= nil then
-			boxyError = err == "bxrig timed out"
+			boxyError = err == "bxos timed out"
 				and (boxyAgent .. " did not answer within two minutes. The local model may still be loading; try again, or use Local AI.")
 				or err
 		else
@@ -388,7 +388,7 @@ local function decide(decision)
 	busy = true
 	boxyError = nil
 	render()
-	bxrig.json({ "ai", "agents", decision, thread, "--json" }, function(res, err)
+	bxos.json({ "ai", "agents", decision, thread, "--json" }, function(res, err)
 		busy = false
 		if err ~= nil then
 			boxyError = err
@@ -421,12 +421,12 @@ function onNewChat()
 end
 
 function onOpenChat()
-	bxrig.run({ "ai", "agents", "chat", "--window" })
+	bxos.run({ "ai", "agents", "chat", "--window" })
 	panel.close()
 end
 
 function onOpenWeb()
-	bxrig.run({ "ai", "agents", "open" }, function()
+	bxos.run({ "ai", "agents", "open" }, function()
 		panel.close()
 	end, 10000)
 end
@@ -443,7 +443,7 @@ function onStartBoxy()
 	busy = true
 	boxyError = nil
 	render()
-	bxrig.run({ "ai", "agents", "start", name }, function(ok, message)
+	bxos.run({ "ai", "agents", "start", name }, function(ok, message)
 		busy = false
 		if not ok then
 			boxyError = message ~= "" and message or ("Could not start " .. name)
@@ -456,7 +456,7 @@ function onMakeBoxy()
 	busy = true
 	boxyError = nil
 	render()
-	bxrig.run({ "ai", "agents", "setup", "--yes" }, function(ok, message)
+	bxos.run({ "ai", "agents", "setup", "--yes" }, function(ok, message)
 		busy = false
 		if not ok then
 			boxyError = message ~= "" and message or "Could not make Boxy"
@@ -593,7 +593,7 @@ local function fetch()
 	end
 	table.insert(args, "--limit=30")
 	table.insert(args, "--json")
-	bxrig.json(args, function(result, err)
+	bxos.json(args, function(result, err)
 		if not latest.isCurrent(mine) then
 			return -- a newer search is running
 		end
@@ -659,7 +659,7 @@ function onSubmit()
 	local kind = str(row.kind)
 	if kind == "mode" then
 		-- Opening a panel replaces the open one, so this does not close first.
-		noctalia.togglePanel("bxrig/launcher:clipboard")
+		noctalia.togglePanel("bxos/launcher:clipboard")
 		return
 	end
 	if kind == "boxy" then
@@ -671,7 +671,7 @@ function onSubmit()
 	if q ~= "" and (kind == "answer" or kind == "web") then
 		table.insert(args, q)
 	end
-	bxrig.run(args, function(ok, message)
+	bxos.run(args, function(ok, message)
 		if not ok then
 			noctalia.notifyError("Launcher", message ~= "" and message or ("Could not run " .. str(row.title)))
 		end
@@ -717,7 +717,7 @@ function onKey(chord, pressed)
 	end
 end
 
--- `noctalia msg panel-open bxrig/launcher:boxy boxy` opens persistent Boxy mode; any other context (or none) is the launcher.
+-- `noctalia msg panel-open bxos/launcher:boxy boxy` opens persistent Boxy mode; any other context (or none) is the launcher.
 local function wantsBoxy(context)
 	if context == nil then
 		return false

@@ -6,14 +6,14 @@ summary: Add one row to the shortcut table and get the key in Hyprland and xrema
 
 # Add a shortcut
 
-You will bind a key to a BxRig command by adding one row to one table. Hyprland and xremap both read that table, so there is nothing else to wire up.
+You will bind a key to a BxOS command by adding one row to one table. Hyprland and xremap both read that table, so there is nothing else to wire up.
 
 ## Files you touch
 
 | File | What for |
 |---|---|
-| `src/bxrig/Shortcuts.bx` | The table: add one line in `rawRows()`. |
-| `src/bxrig/MenuTree.bx` | Optional: a runner (BxRig menu) entry for the same action. |
+| `src/bxos/Shortcuts.bx` | The table: add one line in `rawRows()`. |
+| `src/bxos/MenuTree.bx` | Optional: a runner (BxOS menu) entry for the same action. |
 | `tests/shortcuts_test.bxs` | Add a check for your key. |
 | `tests/shortcuts_runner_test.bxs` | Run it when you touch the menu. |
 
@@ -34,27 +34,27 @@ flowchart LR
 1. Pick a free key. Look at what is taken, in your style:
 
    ```bash
-   bxrig keys show
-   bxrig keys search notify
+   bxos keys show
+   bxos keys search notify
    ```
 
-2. Add a row with `bx()` in `rawRows()` of `src/bxrig/Shortcuts.bx`, inside the group it belongs to. This one runs `bxrig notify uptime` (assume that command exists, see [Add a command](add-a-command.md)).
+2. Add a row with `bx()` in `rawRows()` of `src/bxos/Shortcuts.bx`, inside the group it belongs to. This one runs `bxos notify uptime` (assume that command exists, see [Add a command](add-a-command.md)).
 
    ```boxlang
    bx( "notify-uptime", G.note, "Show the uptime", "Super+Ctrl+Alt+U", "Super+Ctrl+Alt+U", "notify uptime" ),
    ```
 
-   The arguments are, in order: a unique `id`, the group, the text people read, the **Traditional** keys, the **Mac** keys, and the words after `bxrig`.
+   The arguments are, in order: a unique `id`, the group, the text people read, the **Traditional** keys, the **Mac** keys, and the words after `bxos`.
 
 3. Keys are written `Super+Ctrl+Alt+U`: modifiers `Super`, `Shift`, `Alt`, `Ctrl`, then a letter, a digit, or a named key (`Space`, `Return`, `Comma`, `Print`, `F5`...). An empty string `""` means no key in that style.
 
 4. Check for double use before you commit:
 
    ```bash
-   bxrig keys conflicts
+   bxos keys conflicts
    ```
 
-5. Optional: if people should also find it in the BxRig menu, add an entry in `src/bxrig/MenuTree.bx`, in the section it fits. `spawn` opens the command, `run` shows its output.
+5. Optional: if people should also find it in the BxOS menu, add an entry in `src/bxos/MenuTree.bx`, in the section it fits. `spawn` opens the command, `run` shows its output.
 
    ```boxlang
    spawn( "Show the uptime", [ "notify", "uptime" ] ),
@@ -70,11 +70,11 @@ flowchart LR
 
 ```bash
 scripts/dev-build.sh
-dist/bxrig keys show | grep uptime
-dist/bxrig keys render hyprland | grep uptime
-dist/bxrig keys run notify-uptime        # runs the command the key stands for
-dist/bxrig keys apply --dry-run          # what would be written
-dist/bxrig keys apply --yes              # write it, then press the key
+dist/bxos keys show | grep uptime
+dist/bxos keys render hyprland | grep uptime
+dist/bxos keys run notify-uptime        # runs the command the key stands for
+dist/bxos keys apply --dry-run          # what would be written
+dist/bxos keys apply --yes              # write it, then press the key
 ```
 
 ## Test it
@@ -82,7 +82,7 @@ dist/bxrig keys apply --yes              # write it, then press the key
 ```bash
 cd src && matchbox ../tests/shortcuts_test.bxs
 cd src && matchbox ../tests/shortcuts_runner_test.bxs
-tests/keys-test.sh dist/bxrig
+tests/keys-test.sh dist/bxos
 ```
 
 The runner test also checks that every `menu open ROUTE` key points at exactly one menu route.
@@ -92,11 +92,11 @@ The runner test also checks that every `menu open ROUTE` key points at exactly o
 - Two rows on one combo: `keys conflicts` lists them under `within`. A binding on a key that a remap rewrites first (Cmd-style keys in the Mac style) can never fire, and is listed under `remapShadows`.
 - A row id used twice: ids must be unique, the test checks it.
 - Forgetting that both styles need a value: use `""` on purpose, not by accident.
-- Words that are not a real `bxrig` command: `keys run ID` exits 4 or 6.
+- Words that are not a real `bxos` command: `keys run ID` exits 4 or 6.
 
 ## Advanced
 
-- Row kinds: `remap` (xremap rewrites the key, with `to` and `termTo` for terminals), `hypr-bind` (Hyprland). `bx()` makes a `hypr-bind` that runs a `bxrig` command. Use `row()` directly for a Lua dispatch such as `hl.dsp.exec_cmd(terminal)`, with an options table like `{ release = true }` for key-up binds.
-- Users rebind with `bxrig keys set ID KEYS --yes`; overrides live in `~/.config/bxrig/shortcuts.json`. Only bindings can be changed, not remaps.
-- `bxrig keys style traditional|mac` picks the style. See [Shortcuts](../desktop/shortcuts.md) for the user view.
+- Row kinds: `remap` (xremap rewrites the key, with `to` and `termTo` for terminals), `hypr-bind` (Hyprland). `bx()` makes a `hypr-bind` that runs a `bxos` command. Use `row()` directly for a Lua dispatch such as `hl.dsp.exec_cmd(terminal)`, with an options table like `{ release = true }` for key-up binds.
+- Users rebind with `bxos keys set ID KEYS --yes`; overrides live in `~/.config/bxos/shortcuts.json`. Only bindings can be changed, not remaps.
+- `bxos keys style traditional|mac` picks the style. See [Shortcuts](../desktop/shortcuts.md) for the user view.
 - Next: [Tests](tests.md), [Code rules](code-rules.md).

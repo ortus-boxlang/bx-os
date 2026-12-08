@@ -4,7 +4,7 @@
 --   Time zones  a dot map with the night side shaded, a card per zone (Remove), add a city, and this computer's automatic zone and network time
 --               (both need admin: they go through the shared admin prompt).
 --   Format    the bar clock text (hours, seconds, date style), temperature units and language.
--- Data: `bxrig time world --json`, `calendar agenda --days=31 --json`, `time status --json`, `time format status --json`, `weather world --json` (for the
+-- Data: `bxos time world --json`, `calendar agenda --days=31 --json`, `time status --json`, `time format status --json`, `weather world --json` (for the
 -- map coordinates). Changes: `time world add|remove NAME --yes`, `time zone ZONE --yes`, `time auto|ntp on|off --yes`, `time format F --yes`, `weather units`.
 local kit = require("./kit.luau")
 local store = require("./store.luau")

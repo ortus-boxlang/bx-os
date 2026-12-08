@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# `bxrig toggle|dns|kernel` with fake noctalia, nmcli, pacman, uname, sudo. Usage: tweaks-test.sh BINARY
+# `bxos toggle|dns|kernel` with fake noctalia, nmcli, pacman, uname, sudo. Usage: tweaks-test.sh BINARY
 . "$(dirname "$0")/lib/harness.sh"
 mkdir -p "$tmp/bin" "$tmp/home"; export LOG="$tmp/log"; : > "$LOG"
 printf '#!/usr/bin/env bash\necho "noctalia $*" >> "$LOG"\n' > "$tmp/bin/noctalia"
@@ -23,7 +23,7 @@ F
 printf '#!/usr/bin/env bash\n[[ "$1" == -r ]] && { echo "${KERNEL:-6.12.5-2-cachyos}"; exit 0; }\necho Linux\n' > "$tmp/bin/uname"
 stub_sudo_log
 chmod +x "$tmp/bin"/*
-run() { env HOME="$tmp/home" BXRIG_CONFIG_HOME="$tmp/cfg" PATH="$tmp/bin:$PATH" LOG="$LOG" "$@"; }
+run() { env HOME="$tmp/home" BXOS_CONFIG_HOME="$tmp/cfg" PATH="$tmp/bin:$PATH" LOG="$LOG" "$@"; }
 has() { grep -qF -- "$1" "$LOG"; }
 
 # ---- toggle ----

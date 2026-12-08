@@ -25,10 +25,10 @@ while i < len(parts):
 def classes_of(text, depth=1, seen=None):
 	seen = seen if seen is not None else set()
 	out = ''
-	for c in re.findall(r'new bxrig\.(\w+)', text):
+	for c in re.findall(r'new bxos\.(\w+)', text):
 		if c in seen: continue
 		seen.add(c)
-		p = '%s/src/bxrig/%s.bx' % (root, c)
+		p = '%s/src/bxos/%s.bx' % (root, c)
 		if os.path.exists(p):
 			t = open(p).read(); out += t
 			if depth > 1: out += classes_of(t, depth - 1, seen)
@@ -45,10 +45,10 @@ for g in cj['groups']:
 		body = blocks.get(c['name'], '')
 		code = body + classes_of(body)
 		# also the classes that share the first class's name as a prefix (Backup -> BackupConfig, BackupData, ...)
-		first = re.findall(r'new bxrig\.(\w+)', body)
+		first = re.findall(r'new bxos\.(\w+)', body)
 		if first:
-			for f in sorted(os.listdir(root + '/src/bxrig')):
-				if f.startswith(first[0]) and f.endswith('.bx') and f != first[0] + '.bx': code += open(root + '/src/bxrig/' + f).read()
+			for f in sorted(os.listdir(root + '/src/bxos')):
+				if f.startswith(first[0]) and f.endswith('.bx') and f != first[0] + '.bx': code += open(root + '/src/bxos/' + f).read()
 		for w in W:
 			if w in typ: continue
 			e = re.escape(w)

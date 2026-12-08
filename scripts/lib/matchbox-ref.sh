@@ -54,22 +54,22 @@ mb_git_checkout() {
 	git -C "$dir" fetch --quiet --depth 1 origin "$ref" && git -C "$dir" checkout --quiet --force --detach FETCH_HEAD
 }
 
-# mb_builds_bxrig BINARY: can this MatchBox compile BxRig? BxRig draws its terminal UI with the canvas classes that only a build with the
+# mb_builds_bxos BINARY: can this MatchBox compile BxOS? BxOS draws its terminal UI with the canvas classes that only a build with the
 # bif-tui feature registers (`createObject( "rust", "tui.TUI" )`). The probe runs a four line script that creates one and draws a frame; a
 # MatchBox without the feature stops with "Native class 'tui.TUI' not found" and exits 1. Stable and snapshot builds do not have the feature
 # yet. (bootstrap/install.sh has the same probe: it ships alone in the install bundle and cannot source this file.)
-mb_builds_bxrig() {
+mb_builds_bxos() {
 	local mb="$1" dir out rc=0
 	dir="$(mktemp -d)" || return 1
-	printf '%s\n' 'tui = createObject( "rust", "tui.TUI" );' 'tui.begin_frame();' 'tui.render_to_string( 2, 1 );' 'println( "bxrig-tui-ok" );' > "$dir/probe.bxs"
+	printf '%s\n' 'tui = createObject( "rust", "tui.TUI" );' 'tui.begin_frame();' 'tui.render_to_string( 2, 1 );' 'println( "bxos-tui-ok" );' > "$dir/probe.bxs"
 	if command -v timeout >/dev/null 2>&1; then out="$(cd "$dir" && timeout 60 "$mb" probe.bxs </dev/null 2>/dev/null)" || rc=1
 	else out="$(cd "$dir" && "$mb" probe.bxs </dev/null 2>/dev/null)" || rc=1; fi
 	rm -rf "$dir"
-	(( rc == 0 )) && [[ "$out" == *bxrig-tui-ok* ]]
+	(( rc == 0 )) && [[ "$out" == *bxos-tui-ok* ]]
 }
 # mb_shares_class_files BINARY: does this MatchBox compile each class file once instead of once per reference?
-# The bxrig branch's "Compile and store each class once" fix (MatchBox commit e7812e6) is not on develop, so mvm's snapshot lacks it.
-# Without it, BxRig's ~200 classes are recompiled at every `new`, taking minutes and >50 GB and embedding one class ~15000 times
+# MatchBox's "Compile and store each class once" fix (commit e7812e6) is on develop, but a snapshot or release built before it lacks it.
+# Without it, BxOS's ~200 classes are recompiled at every `new`, taking minutes and >50 GB and embedding one class ~15000 times
 # (a 1.2 GB binary instead of ~20 MB). The probe compiles two class files that refer to each other: a fixed compiler reports
 # "Circular class reference" and exits 1; the unfixed one recurses until it overflows the stack. It is a bytecode compile, so it is
 # fast either way. (bootstrap/install.sh has the same probe: it ships alone in the install bundle and cannot source this file.)
@@ -90,20 +90,20 @@ mb_shares_class_files() {
 	rm -rf "$dir"
 	(( rc != 0 )) && [[ "$out" == *"Circular class reference"* ]]
 }
-# mb_require_bxrig_capable BINARY: returns 0, or prints why this MatchBox cannot compile BxRig and returns 1. Never switches to another MatchBox.
-mb_require_bxrig_capable() {
+# mb_require_bxos_capable BINARY: returns 0, or prints why this MatchBox cannot compile BxOS and returns 1. Never switches to another MatchBox.
+mb_require_bxos_capable() {
 	local mb="$1" ver
 	ver="$("$mb" --version 2>&1 | head -n 1)"
-	if ! mb_builds_bxrig "$mb"; then
-		echo "This MatchBox ($ver) cannot compile BxRig: it has no terminal UI support (the bif-tui feature), which the stable and snapshot builds lack until the BxRig changes ship." >&2
-		echo "  Use the branch build: bash scripts/setup-local.sh --matchbox branch --matchbox-branch bxrig" >&2
+	if ! mb_builds_bxos "$mb"; then
+		echo "This MatchBox ($ver) cannot compile BxOS: it has no terminal UI support (the bif-tui feature), which the stable and snapshot builds lack until the BxOS changes ship." >&2
+		echo "  Use the branch build: bash scripts/setup-local.sh --matchbox branch --matchbox-branch develop" >&2
 		return 1
 	fi
 	if ! mb_shares_class_files "$mb"; then
-		echo "This MatchBox ($ver) cannot compile BxRig efficiently: it recompiles every class file at every reference." >&2
-		echo "  BxRig has about 200 classes: that takes minutes and >50 GB and produces a 1.2 GB binary instead of ~20 MB." >&2
-		echo "  The fix (MatchBox commit e7812e6, 'Compile and store each class once') is on the bxrig branch but not on develop/snapshots." >&2
-		echo "  Use the branch build: bash scripts/setup-local.sh --matchbox branch --matchbox-branch bxrig" >&2
+		echo "This MatchBox ($ver) cannot compile BxOS efficiently: it recompiles every class file at every reference." >&2
+		echo "  BxOS has about 200 classes: that takes minutes and >50 GB and produces a 1.2 GB binary instead of ~20 MB." >&2
+		echo "  The fix (MatchBox commit e7812e6, 'Compile and store each class once') is on the develop branch but not on develop/snapshots." >&2
+		echo "  Use the branch build: bash scripts/setup-local.sh --matchbox branch --matchbox-branch develop" >&2
 		return 1
 	fi
 }

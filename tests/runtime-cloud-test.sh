@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# `bxrig layout`, `bxrig keys mac` and `bxrig cloud` with fake hyprctl, systemctl, rclone and fusermount3. Usage: runtime-cloud-test.sh BINARY
+# `bxos layout`, `bxos keys mac` and `bxos cloud` with fake hyprctl, systemctl, rclone and fusermount3. Usage: runtime-cloud-test.sh BINARY
 . "$(dirname "$0")/lib/harness.sh"
 mkdir -p "$tmp/bin" "$tmp/home" "$tmp/cfg/systemd/user" "$tmp/fake"; export LOG="$tmp/log" FAKE="$tmp/fake"; : > "$LOG"
 cat > "$tmp/bin/hyprctl" <<'SH'
@@ -14,7 +14,7 @@ printf '#!/usr/bin/env bash\necho "systemctl $*" >> "$LOG"\n[[ "$2" == is-active
 printf '#!/usr/bin/env bash\n[[ "$1" == listremotes ]] && printf "gdrive:\\nwork-s3:\\n"\n' > "$tmp/bin/rclone"
 printf '#!/usr/bin/env bash\n' > "$tmp/bin/fusermount3"
 chmod +x "$tmp/bin"/*
-run() { env HOME="$tmp/home" XDG_CURRENT_DESKTOP= HYPRLAND_INSTANCE_SIGNATURE="${HYPR:-}" BXRIG_CONFIG_HOME="$tmp/cfg" BXRIG_STATE_HOME="$tmp/state" FAKE="$FAKE" LOG="$LOG" PATH="$tmp/bin:$PATH" "$@"; }
+run() { env HOME="$tmp/home" XDG_CURRENT_DESKTOP= HYPRLAND_INSTANCE_SIGNATURE="${HYPR:-}" BXOS_CONFIG_HOME="$tmp/cfg" BXOS_STATE_HOME="$tmp/state" FAKE="$FAKE" LOG="$LOG" PATH="$tmp/bin:$PATH" "$@"; }
 export HYPR=sig
 
 # ---- layout (Hyprland): the windows of workspace 2 only ----
@@ -44,14 +44,14 @@ touch "$tmp/cfg/systemd/user/xremap.service"
 [[ "$(code "$binary" keys mac off)" == 2 ]] || fail 'mac off without --yes exits 2'
 : > "$LOG"; run "$binary" keys mac off --yes | grep -q 'off' || fail 'mac off --yes'
 ! grep -q 'disable --now xremap' "$LOG" || fail 'mac off leaves xremap running (copy and paste stay)'
-[[ "$(jq -r .style "$tmp/cfg/bxrig/keystyle.json")" == traditional ]] || fail 'mac off writes the traditional style'
+[[ "$(jq -r .style "$tmp/cfg/bxos/keystyle.json")" == traditional ]] || fail 'mac off writes the traditional style'
 run "$binary" keys mac on --yes >/dev/null; grep -q 'systemctl --user enable --now xremap' "$LOG" || fail 'enable command'
-[[ "$(jq -r .style "$tmp/cfg/bxrig/keystyle.json")" == mac ]] || fail 'mac on writes the mac style'
+[[ "$(jq -r .style "$tmp/cfg/bxos/keystyle.json")" == mac ]] || fail 'mac on writes the mac style'
 touch "$FAKE/active.xremap"; run "$binary" keys mac --json | jq -e '.data.active == true' >/dev/null || fail 'mac status: active'
 
 # ---- cloud ----
 run "$binary" cloud remotes --json | jq -e '.data.remotes == ["gdrive","work-s3"]' >/dev/null || fail 'remotes'
-unit="$tmp/cfg/systemd/user/bxrig-cloud-gdrive.service"
+unit="$tmp/cfg/systemd/user/bxos-cloud-gdrive.service"
 [[ "$(code "$binary" cloud mount nope --yes)" == 4 ]] || fail 'an unknown remote exits 4'
 [[ "$(code "$binary" cloud mount gdrive --path='/tmp/a b' --yes)" == 4 ]] || fail 'a path with spaces exits 4'
 [[ "$(code "$binary" cloud mount gdrive --path=relative --yes)" == 4 ]] || fail 'a relative path exits 4'
@@ -59,16 +59,16 @@ unit="$tmp/cfg/systemd/user/bxrig-cloud-gdrive.service"
 [[ ! -e "$unit" ]] || fail 'the plan wrote the unit'
 : > "$LOG"; run "$binary" cloud mount gdrive --yes | grep -q "gdrive is mounted at $tmp/home/Cloud/gdrive" || fail 'mount --yes'
 grep -q '^ExecStart=/usr/bin/rclone mount gdrive: .*/Cloud/gdrive --vfs-cache-mode writes$' "$unit" && grep -q '^Type=notify$' "$unit" && grep -q '^ExecStop=/usr/bin/fusermount3 -u ' "$unit" && grep -q '^WantedBy=default.target$' "$unit" || fail "unit: $(cat "$unit")"
-grep -q 'systemctl --user enable --now bxrig-cloud-gdrive.service' "$LOG" || fail 'the service was enabled and started'
+grep -q 'systemctl --user enable --now bxos-cloud-gdrive.service' "$LOG" || fail 'the service was enabled and started'
 run "$binary" cloud mount gdrive --yes | grep -q 'is mounted' || fail 'mounting again is fine'
-touch "$FAKE/active.bxrig-cloud-gdrive.service"; run "$binary" cloud status --json | jq -e '.data.mounts == [{"remote":"gdrive","active":true}]' >/dev/null || fail 'status'
+touch "$FAKE/active.bxos-cloud-gdrive.service"; run "$binary" cloud status --json | jq -e '.data.mounts == [{"remote":"gdrive","active":true}]' >/dev/null || fail 'status'
 echo '# mine' >> "$unit"; [[ "$(code "$binary" cloud mount gdrive --path=/data/g --yes)" == 4 ]] || fail 'an edited unit is kept (exit 4)'
 grep -q '# mine' "$unit" || fail 'the edited unit was overwritten'
 [[ "$(code "$binary" cloud unmount gdrive)" == 2 ]] || fail 'unmount without --yes exits 2'
 run "$binary" cloud unmount gdrive --yes --json | jq -e '.data.unit_removed == false' >/dev/null || fail 'an edited unit file is kept on unmount'
 [[ -e "$unit" ]] || fail 'the edited unit was deleted'
 rm "$unit"; run "$binary" cloud mount work-s3 --path="$tmp/s3" --yes >/dev/null; run "$binary" cloud unmount work-s3 --yes --json | jq -e '.data.unit_removed == true' >/dev/null || fail 'a clean unit file is removed on unmount'
-[[ ! -e "$tmp/cfg/systemd/user/bxrig-cloud-work-s3.service" ]] || fail 'the clean unit file is still there'
+[[ ! -e "$tmp/cfg/systemd/user/bxos-cloud-work-s3.service" ]] || fail 'the clean unit file is still there'
 mv "$tmp/bin/fusermount3" "$tmp/fm.off"; mkdir -p "$tmp/nobin"; ln -sf "$(command -v sh)" "$tmp/nobin/sh"; ln -sf "$tmp/bin/rclone" "$tmp/nobin/rclone"
-set +e; env HOME="$tmp/home" BXRIG_CONFIG_HOME="$tmp/cfg" PATH="$tmp/nobin" "$binary" cloud mount gdrive --yes >/dev/null 2>&1; rc=$?; set -e; [[ "$rc" == 4 ]] || fail "no fuse3 exits 4 (got $rc)"
+set +e; env HOME="$tmp/home" BXOS_CONFIG_HOME="$tmp/cfg" PATH="$tmp/nobin" "$binary" cloud mount gdrive --yes >/dev/null 2>&1; rc=$?; set -e; [[ "$rc" == 4 ]] || fail "no fuse3 exits 4 (got $rc)"
 echo "runtime-cloud-test: ok"

@@ -1,15 +1,15 @@
 --!nonstrict
--- BxRig Developer: the data side shared by the bar widget and the panel (each entry loads its own copy).
+-- BxOS Developer: the data side shared by the bar widget and the panel (each entry loads its own copy).
 -- Reads the three lists the popover shows and counts what is running:
---   bxrig db list --json          data.databases[]  { container, status, state, image, engine, name, port }
---   bxrig containers list --json  data.containers[] { name, image, state, ports (numbers), ports_text, created, kind }
---   bxrig vm list --json          data.vms[]        { name, kind, what, state, ports { web, rdp? }, url, size_kb }
---   bxrig boxlang servers list --json  data.servers[] { name, kind (miniserver|commandbox), port, state, url, path, webroot }
---   bxrig ports list --json       data.ports[]      { port, process, pid, user, up, command, dev, system, mine, conflict, stop_hint } (the system ones included)
--- A container made by `bxrig db` or `bxrig vm` has kind "database" or "vm" in the containers list; it is shown on its own tab, so the
+--   bxos db list --json          data.databases[]  { container, status, state, image, engine, name, port }
+--   bxos containers list --json  data.containers[] { name, image, state, ports (numbers), ports_text, created, kind }
+--   bxos vm list --json          data.vms[]        { name, kind, what, state, ports { web, rdp? }, url, size_kb }
+--   bxos boxlang servers list --json  data.servers[] { name, kind (miniserver|commandbox), port, state, url, path, webroot }
+--   bxos ports list --json       data.ports[]      { port, process, pid, user, up, command, dev, system, mine, conflict, stop_hint } (the system ones included)
+-- A container made by `bxos db` or `bxos vm` has kind "database" or "vm" in the containers list; it is shown on its own tab, so the
 -- Containers tab and the running count only take kind "container".
 
-local bxrig = require("./bxrig.luau")
+local bxos = require("./bxos.luau")
 
 local M = {}
 
@@ -55,7 +55,7 @@ function M.shortImage(image)
 end
 
 -- Keeps the ports a developer cares about: not the system's own (sshd, cups, systemd-resolved...).
--- Keeps the plain containers (the ones bxrig db and bxrig vm made have their own tabs).
+-- Keeps the plain containers (the ones bxos db and bxos vm made have their own tabs).
 local function plainContainers(list)
 	local out = {}
 	for _, c in ipairs(list or {}) do
@@ -93,11 +93,11 @@ function M.load(callback, timeoutMs)
 			finished()
 		end
 	end
-	bxrig.json({ "db", "list", "--json" }, take("databases", "databases"), timeoutMs)
-	bxrig.json({ "containers", "list", "--json" }, take("containers", "containers", plainContainers), timeoutMs)
-	bxrig.json({ "vm", "list", "--json" }, take("vms", "vms"), timeoutMs)
-	bxrig.json({ "boxlang", "servers", "list", "--json" }, take("servers", "servers"), timeoutMs)
-	bxrig.json({ "ports", "list", "--json" }, take("ports", "ports"), timeoutMs)
+	bxos.json({ "db", "list", "--json" }, take("databases", "databases"), timeoutMs)
+	bxos.json({ "containers", "list", "--json" }, take("containers", "containers", plainContainers), timeoutMs)
+	bxos.json({ "vm", "list", "--json" }, take("vms", "vms"), timeoutMs)
+	bxos.json({ "boxlang", "servers", "list", "--json" }, take("servers", "servers"), timeoutMs)
+	bxos.json({ "ports", "list", "--json" }, take("ports", "ports"), timeoutMs)
 end
 
 return M

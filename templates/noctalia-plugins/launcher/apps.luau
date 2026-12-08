@@ -1,23 +1,23 @@
 --!nonstrict
--- BxRig Apps: every installed application as a grid of icon tiles (the "app grid"), in the Noctalia look. A tab row filters by group
+-- BxOS Apps: every installed application as a grid of icon tiles (the "app grid"), in the Noctalia look. A tab row filters by group
 -- (Development, Internet, Media, ...), typing filters by name at once, and the arrow keys move over the grid. Two icon styles: "App" shows the
 -- application's own icon, "Theme" shows a glyph for its group on a tile tinted with the Noctalia theme colours.
 --
 -- Keys: type to filter, arrows move over the grid, PageUp/PageDown jump three rows, Tab goes to the next group, F2 switches the icon style,
 -- Enter starts the application, Esc closes. Mouse: click an application to highlight it, click it again to start it; the tabs and the
 -- "Icons" button work by click.
--- Data: `bxrig apps list --json` on open (id, name, comment, group, glyph, tone, iconPath, uses). Start: `bxrig launcher run app:ID`, which also
+-- Data: `bxos apps list --json` on open (id, name, comment, group, glyph, tone, iconPath, uses). Start: `bxos launcher run app:ID`, which also
 -- counts the use, so the "Recent" tab (apps you started, most used first) fills as you go; then the panel closes.
 -- The CLI caches the app list for an hour, invalidating it when desktop-entry files change; F5 forces a rescan.
 -- Colors are palette roles only, so the panel follows the active theme.
 
-local bxrig = require("./bxrig.luau")
+local bxos = require("./bxos.luau")
 local kit = require("./kit.luau")
 
 local COLUMNS = 5
 local GRID_H = 400
 
-local PLUGIN = "bxrig/launcher"
+local PLUGIN = "bxos/launcher"
 
 local apps = {}
 local visible = {}
@@ -248,7 +248,7 @@ local function fetch(force)
 		table.insert(argv, "--refresh")
 	end
 	loading = true
-	bxrig.json(argv, function(result, err)
+	bxos.json(argv, function(result, err)
 		loading = false
 		if err ~= nil then
 			errorText = err
@@ -304,7 +304,7 @@ function onSubmit()
 	if a == nil then
 		return
 	end
-	bxrig.run({ "launcher", "run", "app:" .. str(a.id) }, function(ok, message)
+	bxos.run({ "launcher", "run", "app:" .. str(a.id) }, function(ok, message)
 		if not ok then
 			noctalia.notifyError("Apps", message ~= "" and message or ("Could not start " .. str(a.name)))
 		end
@@ -342,7 +342,7 @@ function onKey(chord, pressed)
 end
 
 function onOpen(_context)
-	if bxrig.isWindow() then
+	if bxos.isWindow() then
 		local w, h = kit.screenSize()
 		COLUMNS = math.max(5, math.floor((w - 120) / 136))
 		GRID_H = math.max(400, math.floor(h - 340))

@@ -1,6 +1,6 @@
 --!nonstrict
--- The Power panel: Overview, Charging, History, Automation, Details. Reads `bxrig power status|history|automation`; changes go through
--- `bxrig power ...` (store.act), and the ones that write system files (lid action, charge limit and start, charge once) go through the
+-- The Power panel: Overview, Charging, History, Automation, Details. Reads `bxos power status|history|automation`; changes go through
+-- `bxos power ...` (store.act), and the ones that write system files (lid action, charge limit and start, charge once) go through the
 -- administrator prompt (store.admin).
 local kit = require("./kit.luau")
 local store = require("./store.luau")

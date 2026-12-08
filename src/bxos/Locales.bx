@@ -1,0 +1,276 @@
+/**
+ * The system language and the formats (dates, numbers, currency, paper size, units), set from the locales the system can generate.
+ *
+ * Works with `bxos input language ...` and `bxos input locale ...` (Input.bx routes them here), the Setup > Language and formats menu
+ * (Menu.bx asks `choices()`) and the installer's two language questions. The language is LANG (menus and messages). The formats are the
+ * LC_TIME, LC_NUMERIC, LC_MONETARY, LC_PAPER and LC_MEASUREMENT variables; when none is set they follow the language.
+ * The catalog is /usr/share/i18n/SUPPORTED (UTF-8 entries only) and the names come from /usr/share/i18n/locales.
+ * Test seams: BXOS_I18N (the i18n folder) and BXOS_ETC (holds locale.conf and locale.gen).
+ * Exit: 0 ok, 2 usage or a plan without --yes, 4 unknown locale, 6 a command failed.
+ */
+class Locales {
+	/**
+	 * Builds the command with the CLI context and the process runner.
+	 *
+	 * @param cli The Cli the output goes through.
+	 * @param runner The command runner, or "" for the real one (tests pass a fake).
+	 *
+	 * @return This object.
+	 */
+	function init( cli, runner = "" ) {
+		variables.environ = new bxos.util.Env();
+		variables.cli = arguments.cli;
+		variables.out = new bxos.util.Out( variables.cli, "input" );
+		variables.inst = new bxos.Installer( arguments.runner );
+		variables.proc = variables.inst.proc();
+		variables.formatKeys = [ "LC_TIME", "LC_NUMERIC", "LC_MONETARY", "LC_PAPER", "LC_MEASUREMENT" ];
+		return this;
+	}
+
+	/**
+	 * The folder that holds the glibc locale catalog.
+	 *
+	 * @return The path, /usr/share/i18n unless BXOS_I18N is set.
+	 */
+	function i18nDir() { return variables.environ.named( "i18n", "/usr/share/i18n" ); }
+
+	/**
+	 * The file that stores the system locale variables.
+	 *
+	 * @return The path of locale.conf.
+	 */
+	function confFile() { return variables.environ.named( "etc", "/etc" ) & "/locale.conf"; }
+
+	/**
+	 * The file that lists the locales glibc generates.
+	 *
+	 * @return The path of locale.gen.
+	 */
+	function genFile() { return variables.environ.named( "etc", "/etc" ) & "/locale.gen"; }
+
+	/**
+	 * Turns what a person types into a locale ID.
+	 *
+	 * Accepts "es_ES", "es-es", "es_ES.UTF-8" and "ca_ES@valencia".
+	 *
+	 * @param text The typed or stored locale.
+	 *
+	 * @return The ID like "es_ES", or "" when it does not look like one.
+	 */
+	function idOf( text ) {
+		var t = trim( arguments.text ?: "" );
+		t = reReplace( t, "\.[A-Za-z0-9-]+", "" );
+		t = replace( t, "-", "_", "all" );
+		var m = reFind( "^([A-Za-z]{2,3})_([A-Za-z]{2})(@[A-Za-z0-9]+)?$", t, 1, true );
+		if ( !m.pos[ 1 ] ) return "";
+		var at = find( "@", t );
+		var base = at ? left( t, at - 1 ) : t;
+		var mod = at ? mid( t, at, len( t ) ) : "";
+		return lCase( listFirst( base, "_" ) ) & "_" & uCase( listLast( base, "_" ) ) & lCase( mod );
+	}
+
+	/**
+	 * Lists every UTF-8 locale the system can generate.
+	 *
+	 * @return An array of IDs, for example [ "en_US", "es_ES" ], sorted. Empty when the catalog file is missing.
+	 */
+	function catalog() {
+		var file = i18nDir() & "/SUPPORTED";
+		if ( !fileExists( file ) ) return [];
+		var ids = {};
+		for ( var raw in listToArray( replace( fileRead( file ), chr( 13 ), "", "all" ), chr( 10 ) ) ) {
+			var line = trim( raw );
+			if ( !len( line ) || left( line, 1 ) == chr( 35 ) ) continue;
+			var parts = listToArray( line, " " );
+			if ( parts.len() != 2 || parts[ 2 ] != "UTF-8" ) continue;
+			var id = idOf( parts[ 1 ] );
+			if ( len( id ) ) ids[ id ] = true;
+		}
+		var out = structKeyArray( ids );
+		out.sort( "text" );
+		return out;
+	}
+
+	/**
+	 * Replaces the <U00E9> escapes of a locale source file with the characters.
+	 *
+	 * @param text The text from a locale source file.
+	 *
+	 * @return The text with real characters.
+	 */
+	function decode( text ) {
+		var t = arguments.text;
+		var guard = 0;
+		while ( guard++ < 40 ) {
+			var m = reFind( "<U([0-9A-Fa-f]{4,6})>", t, 1, true );
+			if ( !m.pos[ 1 ] ) break;
+			t = replace( t, mid( t, m.pos[ 1 ], m.len[ 1 ] ), chr( inputBaseN( mid( t, m.pos[ 2 ], m.len[ 2 ] ), 16 ) ), "all" );
+		}
+		return t;
+	}
+
+	/**
+	 * Names a locale for people.
+	 *
+	 * @param id The locale ID such as "es_ES".
+	 *
+	 * @return "European Spanish (Spain)" from the locale source file, or the ID when the file or its names are missing.
+	 */
+	function label( id ) {
+		var file = i18nDir() & "/locales/" & arguments.id;
+		if ( !fileExists( file ) ) file = i18nDir() & "/locales/" & listFirst( arguments.id, "@" );
+		if ( !fileExists( file ) ) return arguments.id;
+		var lang = "";
+		var land = "";
+		for ( var raw in listToArray( replace( fileRead( file ), chr( 13 ), "", "all" ), chr( 10 ) ) ) {
+			var m1 = reFind( '^language\s+"([^"]*)"', raw, 1, true );
+			if ( m1.pos[ 1 ] && !len( lang ) ) lang = mid( raw, m1.pos[ 2 ], m1.len[ 2 ] );
+			var m2 = reFind( '^territory\s+"([^"]*)"', raw, 1, true );
+			if ( m2.pos[ 1 ] && !len( land ) ) land = mid( raw, m2.pos[ 2 ], m2.len[ 2 ] );
+			if ( len( lang ) && len( land ) ) break;
+		}
+		if ( !len( lang ) ) return arguments.id;
+		return decode( lang ) & ( len( land ) ? " (" & decode( land ) & ")" : "" );
+	}
+
+	/**
+	 * Reads the locale variables stored on the system.
+	 *
+	 * @return A struct of NAME -> value from locale.conf, empty when the file is missing.
+	 */
+	function conf() {
+		return fileExists( confFile() ) ? new bxos.util.Props().parse( fileRead( confFile() ) ) : {};
+	}
+
+	/**
+	 * Says where the language and the formats stand now.
+	 *
+	 * @return A struct { language, formats, follows, vars }: language is the ID of LANG ("" when unset or C), formats the ID of LC_TIME
+	 *         ("" when the formats follow the language), follows is true when no format variable is set and vars is the raw locale.conf.
+	 */
+	function current() {
+		var c = conf();
+		var lang = idOf( c.LANG ?: "" );
+		var fmt = idOf( c.LC_TIME ?: "" );
+		var any = false;
+		for ( var k in variables.formatKeys ) if ( structKeyExists( c, k ) ) any = true;
+		return { language: lang, formats: fmt, follows: !any, vars: c };
+	}
+
+	/**
+	 * Builds the commands that enable, generate and set a locale.
+	 *
+	 * @param kind "language" to set LANG or "locale" to set the format variables.
+	 * @param id The locale ID to set, or "auto" (kind "locale" only) to make the formats follow the language.
+	 *
+	 * @return An array of argv arrays. localectl is given the whole set because it drops the variables it is not given.
+	 */
+	function steps( kind, id ) {
+		var c = conf();
+		var vars = {};
+		for ( var k in c ) if ( k == "LANG" || left( k, 3 ) == "LC_" ) vars[ uCase( k ) ] = c[ k ];
+		var cmds = [];
+		if ( arguments.id != "auto" ) {
+			var full = arguments.id & ".UTF-8";
+			// an entry in locale.gen is "xx_YY.UTF-8 UTF-8"; a leading # means it is off
+			var pat = "s/^#[[:space:]]*" & replace( replace( full, ".", "\.", "all" ), "@", "\@", "all" ) & " UTF-8/" & full & " UTF-8/";
+			cmds.append( [ "sudo", "sed", "-i", pat, genFile() ] );
+			cmds.append( [ "sudo", "locale-gen" ] );
+			if ( arguments.kind == "language" ) vars[ "LANG" ] = full;
+			else {
+				if ( !structKeyExists( vars, "LANG" ) ) vars[ "LANG" ] = "C.UTF-8";
+				for ( var f in variables.formatKeys ) vars[ f ] = full;
+			}
+		} else for ( var f2 in variables.formatKeys ) structDelete( vars, f2 );
+		if ( !structKeyExists( vars, "LANG" ) ) vars[ "LANG" ] = "C.UTF-8";
+		var set = [ "sudo", "localectl", "set-locale" ];
+		var names = structKeyArray( vars );
+		names.sort( "text" );
+		for ( var n in names ) set.append( n & "=" & vars[ n ] );
+		cmds.append( set );
+		return cmds;
+	}
+
+	/**
+	 * Lists locales, optionally narrowed by a word.
+	 *
+	 * @param filter Text that must appear in the ID or the name (any case). "" lists every locale.
+	 * @param asJson Whether to print the JSON envelope.
+	 *
+	 * @return The exit code.
+	 */
+	function listCmd( filter, asJson ) {
+		var rows = [];
+		var lines = [];
+		var f = lCase( arguments.filter );
+		for ( var id in catalog() ) {
+			var name = label( id );
+			if ( len( f ) && !find( f, lCase( id & " " & name ) ) ) continue;
+			rows.append( { id: id, name: name } );
+			lines.append( left( id & "          ", 12 ) & name );
+		}
+		if ( !rows.len() ) lines.append( len( f ) ? "No locale matches " & arguments.filter & "." : "No locale catalog was found in " & i18nDir() & "." );
+		return variables.out.say( "ok", { locales: rows }, arguments.asJson, lines );
+	}
+
+	/**
+	 * Prints the current language and formats.
+	 *
+	 * @param asJson Whether to print the JSON envelope.
+	 *
+	 * @return The exit code.
+	 */
+	function statusCmd( asJson ) {
+		var cur = current();
+		var lines = [
+			"language: " & ( len( cur.language ) ? cur.language & " (" & label( cur.language ) & ")" : "not set" ),
+			"formats: " & ( cur.follows ? "follow the language" : ( len( cur.formats ) ? cur.formats & " (" & label( cur.formats ) & ")" : "set apart from the language" ) )
+		];
+		return variables.out.say( "ok", { language: cur.language, formats: cur.formats, follows_language: cur.follows }, arguments.asJson, lines );
+	}
+
+	/**
+	 * Runs `input language` or `input locale`.
+	 *
+	 * @param kind "language" or "locale".
+	 * @param args The words after the verb: nothing or status, list [FILTER], an ID, or auto (locale only).
+	 * @param yes Whether the change was approved.
+	 * @param dry Whether to show the plan without changing anything.
+	 * @param asJson Whether to print the JSON envelope.
+	 *
+	 * @return The exit code.
+	 */
+	function run( kind, args, yes, dry, asJson ) {
+		var a = arguments.args;
+		var word = a.len() ? a[ 1 ] : "status";
+		if ( word == "status" && a.len() <= 1 ) return statusCmd( arguments.asJson );
+		if ( word == "list" ) return listCmd( a.len() > 1 ? a.slice( 2 ).toList( " " ) : "", arguments.asJson );
+		if ( a.len() != 1 ) return variables.out.usage( "input " & arguments.kind & " [status | list [WORD] | " & ( arguments.kind == "locale" ? "ID | auto" : "ID" ) & "] [--yes] [--dry-run] [--json]", arguments.asJson );
+		var id = word == "auto" && arguments.kind == "locale" ? "auto" : idOf( word );
+		if ( !len( id ) ) return variables.out.usage( word & " is not a locale ID like es_ES (bxos input " & arguments.kind & " list)", arguments.asJson );
+		if ( id != "auto" ) {
+			var all = catalog();
+			if ( all.len() && !arrayFind( all, id ) ) return variables.out.precondition( id & " is not a locale this system can generate (bxos input " & arguments.kind & " list)", arguments.asJson );
+		}
+		var title = id == "auto" ? "make the formats follow the language" : ( arguments.kind == "language" ? "set the system language to " : "set the formats (dates, numbers, currency, paper, units) to " ) & id & ( id == "auto" || label( id ) == id ? "" : " (" & label( id ) & ")" );
+		var code = new bxos.util.Mutation( variables.out, variables.proc ).run( title, steps( arguments.kind, id ), arguments.yes, arguments.dry, arguments.asJson, { kind: arguments.kind, locale: id } );
+		if ( code == 0 && arguments.yes && !arguments.dry && !arguments.asJson ) println( "Done. It applies at your next login." );
+		return code;
+	}
+
+	/**
+	 * Gives the entries of a menu pick list.
+	 *
+	 * @param kind "languages" or "locales".
+	 *
+	 * @return An array of { label, value, current } structs, one per locale; value is the ID.
+	 */
+	function choices( kind ) {
+		var cur = current();
+		var mine = arguments.kind == "languages" ? cur.language : cur.formats;
+		var out = [];
+		if ( arguments.kind == "locales" ) out.append( { label: "Follow the language", value: "auto", current: cur.follows } );
+		for ( var id in catalog() ) out.append( { label: label( id ) & " (" & id & ")", value: id, current: id == mine } );
+		return out;
+	}
+}

@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# `bxrig runner`: provider choice, commands, doctor, launch. It must never touch keybindings. Usage: runner-test.sh BINARY
+# `bxos runner`: provider choice, commands, doctor, launch. It must never touch keybindings. Usage: runner-test.sh BINARY
 . "$(dirname "$0")/lib/harness.sh"
 mkdir -p "$tmp/bin" "$tmp/home" "$tmp/cfg/hypr"
-echo '-- my keybinds' > "$tmp/cfg/hypr/hyprland.lua"; echo '-- bxrig' > "$tmp/cfg/hypr/bxrig.lua"
+echo '-- my keybinds' > "$tmp/cfg/hypr/hyprland.lua"; echo '-- bxos' > "$tmp/cfg/hypr/bxos.lua"
 before="$(sha256sum "$tmp/cfg/hypr/"*)"
 export LOG="$tmp/log"; : > "$LOG"
 printf '#!/usr/bin/env bash\necho "noctalia $*" >> "$LOG"\n' > "$tmp/bin/noctalia"
 printf '#!/usr/bin/env bash\ntrue\n' > "$tmp/bin/rofi"
 chmod +x "$tmp/bin/"*
-run() { env BXRIG_CONFIG_HOME="$tmp/cfg" HOME="$tmp/home" PATH="$tmp/bin:$PATH" LOG="$LOG" "$@"; }
+run() { env BXOS_CONFIG_HOME="$tmp/cfg" HOME="$tmp/home" PATH="$tmp/bin:$PATH" LOG="$LOG" "$@"; }
 hypr() { XDG_CURRENT_DESKTOP=Hyprland run "$@"; }
 kde() { XDG_CURRENT_DESKTOP=KDE run "$@"; }
 
@@ -22,7 +22,7 @@ hypr "$binary" runner list --json | jq -e '(.data.launchers | map(select(.curren
 hypr "$binary" runner set rofi | grep -q 'Runner provider: rofi' || fail 'set'
 hypr "$binary" runner menu-set walker | grep -q 'Menu provider: walker' || fail 'menu-set'
 hypr "$binary" runner show --json | jq -e '.data.provider == "rofi" and .data.menu_provider == "walker"' >/dev/null || fail 'show --json'
-[[ "$(jq -r .provider "$tmp/cfg/bxrig/runner.json")" == rofi ]] || fail 'runner.json written'
+[[ "$(jq -r .provider "$tmp/cfg/bxos/runner.json")" == rofi ]] || fail 'runner.json written'
 [[ "$(code "$binary" runner set nope)" == 4 && "$(code "$binary" runner menu-set noctalia)" == 4 ]] || fail 'unknown providers exit 4'
 
 [[ "$(code "$binary" runner set hyprrunner)" == 4 ]] || fail 'hyprrunner is no longer a provider'
@@ -32,7 +32,7 @@ hypr "$binary" runner launcher-command rofi '["rofi","-show","run"]' >/dev/null 
 hypr "$binary" runner menu-command walker '["walker","--dmenu","-p","{prompt}"]' >/dev/null || fail 'menu-command'
 [[ "$(code "$binary" runner launcher-command rofi 'rofi -show run')" == 4 && "$(code "$binary" runner launcher-command rofi '[]')" == 4 && "$(code "$binary" runner menu-command walker '["a",""]')" == 4 && "$(code "$binary" runner launcher-command system '["x"]')" == 4 ]] || fail 'shell strings, empty arrays and empty parts are refused'
 hypr "$binary" runner doctor | grep -q 'Launcher: rofi | command: rofi -show run' || fail 'doctor shows the configured launcher'
-hypr "$binary" runner doctor | grep -q 'Menu: walker | command: walker --dmenu -p BxRig' || fail 'doctor shows the menu with the prompt'
+hypr "$binary" runner doctor | grep -q 'Menu: walker | command: walker --dmenu -p BxOS' || fail 'doctor shows the menu with the prompt'
 hypr "$binary" runner doctor | grep -q 'launcher executable: found' || fail 'doctor finds rofi on PATH'
 hypr "$binary" runner doctor | grep -q 'menu executable: NOT FOUND' || fail 'doctor reports walker missing'
 hypr "$binary" runner doctor | grep -q 'Shortcut ownership: unchanged' || fail 'doctor says shortcuts are unchanged'
@@ -41,8 +41,8 @@ hypr "$binary" runner doctor --json | jq -e '.data.launcher.found and (.data.men
 # launch: noctalia runs detached; the system runner is the desktop's
 hypr "$binary" runner set noctalia >/dev/null
 hypr "$binary" runner launch >/dev/null || fail 'launch'
-for _ in 1 2 3 4 5 6 7 8 9 10; do grep -q 'noctalia msg panel-toggle bxrig/launcher:panel' "$LOG" && break; sleep 0.3; done
-grep -q 'noctalia msg panel-toggle bxrig/launcher:panel' "$LOG" || fail 'the launcher command did not run'
+for _ in 1 2 3 4 5 6 7 8 9 10; do grep -q 'noctalia msg panel-toggle bxos/launcher:panel' "$LOG" && break; sleep 0.3; done
+grep -q 'noctalia msg panel-toggle bxos/launcher:panel' "$LOG" || fail 'the launcher command did not run'
 hypr "$binary" runner set system >/dev/null
 [[ "$(code "$binary" runner launch)" == 4 ]] || fail 'launching the system runner exits 4'
 hypr "$binary" runner set vicinae >/dev/null; [[ "$(code "$binary" runner launch)" == 4 ]] || fail 'a missing launcher exits 4'
@@ -64,26 +64,26 @@ hypr "$binary" runner menu-set rofi >/dev/null
 
 # usage and bad state
 [[ "$(code "$binary" runner)" == 2 && "$(code "$binary" runner set)" == 2 && "$(code "$binary" runner list extra)" == 2 && "$(code "$binary" runner bogus)" == 2 ]] || fail 'usage exits 2'
-echo '{' > "$tmp/cfg/bxrig/runner.json"; [[ "$(code "$binary" runner list)" == 4 ]] || fail 'a broken runner.json exits 4'
+echo '{' > "$tmp/cfg/bxos/runner.json"; [[ "$(code "$binary" runner list)" == 4 ]] || fail 'a broken runner.json exits 4'
 
 # Super+Space: the bound command opens whichever launcher is chosen, and falls back to Noctalia when it cannot
-mkdir -p "$tmp/home/.local/bin"; cp "$binary" "$tmp/home/.local/bin/bxrig"
+mkdir -p "$tmp/home/.local/bin"; cp "$binary" "$tmp/home/.local/bin/bxos"
 printf '#!/usr/bin/env bash\necho "rofi $*" >> "$LOG"\n' > "$tmp/bin/rofi"; chmod +x "$tmp/bin/rofi"
 # the Super+Space line only (Super+Alt+Space is the menu, Alt+Space alone is dictation)
 bound="$("$binary" keys render hyprland | sed -n 's/.*mainMod \.\. " + Space".*\[\[\(.*\)\]\].*/\1/p')"
 [[ -n "$bound" ]] || fail 'no Super+Space bind found in the Hyprland module'
-press() { : > "$LOG"; rm -f "$tmp/cfg/bxrig/runner.json"; [[ -z "${1:-}" ]] || hypr "$binary" runner set "$1" >/dev/null; hypr sh -c "$bound" >/dev/null 2>&1; for _ in 1 2 3 4 5 6 7 8 9 10; do [[ -s "$LOG" ]] && break; sleep 0.3; done; cat "$LOG"; }
-[[ "$(press)" == "noctalia msg panel-toggle bxrig/launcher:panel" ]] || fail 'Super+Space opens the BxRig launcher panel by default'
+press() { : > "$LOG"; rm -f "$tmp/cfg/bxos/runner.json"; [[ -z "${1:-}" ]] || hypr "$binary" runner set "$1" >/dev/null; hypr sh -c "$bound" >/dev/null 2>&1; for _ in 1 2 3 4 5 6 7 8 9 10; do [[ -s "$LOG" ]] && break; sleep 0.3; done; cat "$LOG"; }
+[[ "$(press)" == "noctalia msg panel-toggle bxos/launcher:panel" ]] || fail 'Super+Space opens the BxOS launcher panel by default'
 [[ "$(press rofi)" == "rofi -show drun" ]] || fail 'after runner set rofi, Super+Space opens Rofi'
 [[ "$(press system)" == "noctalia msg panel-toggle launcher" ]] || fail 'with the system runner it falls back to Noctalia'
-: > "$LOG"; rm -f "$tmp/cfg/bxrig/runner.json"; hypr "$binary" runner set krunner >/dev/null
+: > "$LOG"; rm -f "$tmp/cfg/bxos/runner.json"; hypr "$binary" runner set krunner >/dev/null
 hypr sh -c "$bound" >/dev/null 2>&1; for _ in 1 2 3 4 5 6 7 8 9 10; do [[ -s "$LOG" ]] && break; sleep 0.3; done
 [[ "$(cat "$LOG")" == "noctalia msg panel-toggle launcher" ]] || fail 'a launcher that is not installed falls back to Noctalia'
 
 # icon-theme: a theme that is installed is saved, auto clears it, a missing one is refused
 mkdir -p "$tmp/share/icons/Papirus"
-[[ "$(BXRIG_SHARE_DIR="$tmp/share" code "$binary" runner icon-theme Nope)" == 4 ]] || fail 'an unknown icon theme exits 4'
-BXRIG_SHARE_DIR="$tmp/share" run "$binary" runner icon-theme Papirus | grep -q 'Icon theme: Papirus' || fail 'icon-theme prints the choice'
+[[ "$(BXOS_SHARE_DIR="$tmp/share" code "$binary" runner icon-theme Nope)" == 4 ]] || fail 'an unknown icon theme exits 4'
+BXOS_SHARE_DIR="$tmp/share" run "$binary" runner icon-theme Papirus | grep -q 'Icon theme: Papirus' || fail 'icon-theme prints the choice'
 run "$binary" runner show | grep -q '"icon_theme":"Papirus"' || fail 'icon_theme is saved in runner.json'
 [[ "$(code "$binary" runner icon-theme auto)" == 0 ]] || fail 'icon-theme auto exits 0'
 run "$binary" runner show | grep -q icon_theme && fail 'auto removes icon_theme' || true

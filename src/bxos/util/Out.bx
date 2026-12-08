@@ -1,0 +1,62 @@
+// Command output bound to one command name (`variables.out = variables.cli.scoped( "time" )`). Every method returns the exit code.
+// Name the exit by intent (usage 2, precondition 4, failed 6) instead of writing the number; the table is in COMMAND-CONTRACT.md section 3.
+class Out {
+	function init( cli, command ) {
+		variables.cli = arguments.cli;
+		variables.command = arguments.command;
+		return this;
+	}
+
+	function say( code, data, asJson, lines = [], dry = false ) {
+		return variables.cli.say( variables.command, arguments.code, arguments.data, arguments.asJson, arguments.lines, arguments.dry );
+	}
+
+	function fail( code, msg, asJson ) {
+		return variables.cli.fail( variables.command, arguments.code, arguments.msg, arguments.asJson );
+	}
+
+	// Exit 2: bad usage.
+	function usage( msg, asJson ) { return fail( "usage", arguments.msg, arguments.asJson ); }
+	// Exit 4: a precondition is not met (missing tool, wrong user, unknown name).
+	function precondition( msg, asJson ) { return fail( "precondition", arguments.msg, arguments.asJson ); }
+	// Exit 6: a write or a step failed.
+	function failed( msg, asJson ) { return fail( "failed", arguments.msg, arguments.asJson ); }
+
+	// A mutating command's plan (exit 2) or dry run (exit 0): see Mutation.show.
+	function plan( title, data, asJson, dry = false, extra = [], hint = "Add --yes to apply." ) {
+		return new bxos.util.Mutation( this ).show( arguments.title, arguments.data, arguments.asJson, arguments.dry, arguments.extra, arguments.hint );
+	}
+
+	// ---- rich output: the same call prints a styled block for people and data for --json ----
+	// The ui toolkit of this run (colour, width and unicode from the terminal). See bxos.ui.Ui.
+	function ui() {
+		if ( !structKeyExists( variables, "uiKit" ) ) variables.uiKit = new bxos.ui.Ui();
+		return variables.uiKit;
+	}
+
+	// A table: the lines for people, { rows: [...] } plus `data` in JSON. columns and opts as in ui.table.
+	function table( title, columns, rows, asJson, data = {}, opts = {} ) {
+		var d = duplicate( arguments.data );
+		d.rows = arguments.rows;
+		var o = new bxos.util.Text().merge( arguments.opts, len( arguments.title ) ? { title: arguments.title } : {} );
+		return say( "ok", d, arguments.asJson, arguments.asJson ? [] : ui().table( arguments.columns, arguments.rows, o ) );
+	}
+
+	// Aligned label and value lines under an optional heading; the pairs (a struct) are the data in JSON.
+	function kv( title, pairs, asJson, opts = {} ) {
+		var lines = [];
+		if ( len( arguments.title ) ) for ( var h in ui().section( arguments.title ) ) lines.append( h );
+		if ( !arguments.asJson ) for ( var l in ui().kv( arguments.pairs, arguments.opts ) ) lines.append( l );
+		return say( "ok", isStruct( arguments.pairs ) ? arguments.pairs : { items: arguments.pairs }, arguments.asJson, lines );
+	}
+
+	// Any blocks of the ui toolkit (arrays of lines) as the text, `data` as the JSON.
+	function blocks( data, asJson, lines, code = "ok" ) {
+		return say( arguments.code, arguments.data, arguments.asJson, arguments.asJson ? [] : arguments.lines );
+	}
+
+	// The same output for another command string (`keys set` and `keys reset` in one class).
+	function sub( command ) {
+		return variables.cli.scoped( arguments.command );
+	}
+}

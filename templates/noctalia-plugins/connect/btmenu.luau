@@ -14,7 +14,7 @@ end
 
 local function openPanel(extra)
 	store.set("bt_extra", extra or "")
-	noctalia.togglePanel("bxrig/connect:bluetooth")
+	noctalia.togglePanel("bxos/connect:bluetooth")
 end
 
 function onOpen(_context)
@@ -39,7 +39,7 @@ function onOpen(_context)
 			store.toast("Bluetooth devices disconnected", "plug-x")
 		end),
 		ui.separator({}),
-		row("o", "headphones", "Sound output", function() noctalia.togglePanel("bxrig/connect:volume") end),
+		row("o", "headphones", "Sound output", function() noctalia.togglePanel("bxos/connect:volume") end),
 		row("d", "stethoscope", "Bluetooth diagnostics", function() openPanel("diag") end),
 		row("s", "settings", "Bluetooth settings", function() openPanel() end),
 	}

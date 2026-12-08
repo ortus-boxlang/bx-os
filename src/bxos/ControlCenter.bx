@@ -1,0 +1,97 @@
+// Runs the Control Center, one terminal for all BxOS screens: `bxos tui [PAGE] [--demo]`.
+//   bxos tui                open the Control Center on the Dashboard, sidebar open
+//   bxos tui PAGE           open that page with the sidebar collapsed, like an app of its own (\ or Ctrl+b opens it)
+//   bxos tui list           the page ids (--json for scripts)
+//   bxos tui PAGE --json    print that page's data and exit (no terminal needed), for scripts and tests
+//   --sidebar / --no-sidebar force the sidebar open or collapsed at the start
+//   --demo                   made-up data, nothing is run
+// A page can send you to a full screen such as BxTimeMachine (`launch`); when you leave it you come back to the same page.
+// Everything that changes something shows the plan first (the same command with --dry-run), and only a y runs it.
+// Exit: 0 after leaving, 2 for an unknown page or usage, 4 when there is no terminal.
+class ControlCenter {
+	function init( cli, runner = "" ) {
+		variables.proc = new bxos.util.Proc();
+		variables.environ = new bxos.util.Env();
+		variables.cli = arguments.cli;
+		variables.runner = arguments.runner;
+		return this;
+	}
+
+	function pageIds() { return new bxos.ControlCenterPages().ids(); }
+
+	// `tui list`
+	function listPages( asJson ) {
+		var rows = new bxos.ControlCenterPages().visible();
+		if ( arguments.asJson ) println( variables.cli.envelope( "tui list", 0, { pages: rows } ) );
+		else for ( var r in rows ) println( r.id & "  " & r.title );
+		return new bxos.util.Exit().ok();
+	}
+
+	function provider( demo ) {
+		var dd = new bxos.DashboardData( variables.cli, variables.runner );
+		return arguments.demo ? new bxos.DashboardDemo( dd ) : dd;
+	}
+
+	function buildPages( demo ) {
+		var registry = new bxos.ControlCenterPages();
+		var factory = new bxos.PageFactory();
+		var out = [];
+		for ( var pg in registry.visible( arguments.demo ) ) out.append( factory.make( pg.id, arguments.demo, provider( arguments.demo ) ) );
+		return out;
+	}
+
+	// Prints the data of a page without a terminal.
+	function dump( pageId, demo, asJson ) {
+		var pages = buildPages( arguments.demo );
+		// a page left out of the sidebar on this machine (no fingerprint reader) still opens by name
+		var want = arguments.pageId;
+		if ( arrayFind( pageIds(), want ) > 0 && !pages.filter( function( x ) { return x.id() == want; } ).len() ) pages.append( new bxos.PageFactory().make( want, arguments.demo, provider( arguments.demo ) ) );
+		for ( var p in pages ) if ( p.id() == arguments.pageId ) {
+			p.load();
+			var st = p.state();
+			if ( arguments.asJson ) println( variables.cli.envelope( "tui " & p.id(), 0, st ) );
+			else println( p.title() & ": " & ( structKeyExists( st, "attention" ) ? st.attention.len() & " things to look at" : ( isArray( st.rows ) ? st.rows.len() : st.rows ) & " rows" ) );
+			return new bxos.util.Exit().ok();
+		}
+		println( "Unknown page " & arguments.pageId & ". Pages: " & pageIds().toList( ", " ) );
+		return new bxos.util.Exit().usage();
+	}
+
+	// Icons are Nerd Font glyphs. "on" and "off" are explicit; "" follows BXOS_ICONS, then looks for a Nerd Font on the machine.
+	function iconsEnabled( opt = "" ) {
+		var o = len( arguments.opt ) ? arguments.opt : new bxos.util.Env().named( "icons", "" );
+		if ( o == "on" ) return true;
+		if ( o == "off" ) return false;
+		try { return systemExecute( "sh", [ "-c", "fc-list 2>/dev/null | grep -qi 'nerd'" ], 5, true ).exitCode == 0; } catch ( any e ) { return false; }
+	}
+
+	// sidebar: "" (open, collapsed when the terminal is narrow), "on" or "off".
+	function run( pageId = "dashboard", demo = false, icons = "", sidebar = "" ) {
+		var start = arguments.pageId;
+		var intents = new bxos.IntentRunner();
+		var iconsOn = iconsEnabled( arguments.icons );
+		var follow = !arguments.demo;   // the real Control Center draws in the active theme; --demo keeps the BxOS colours
+		var sb = arguments.sidebar;
+		while ( true ) {
+			var all = buildPages( arguments.demo );
+			var startId = start;
+			// a page left out of the sidebar on this machine (no fingerprint reader) still opens by name
+			if ( len( startId ) && arrayFind( pageIds(), startId ) > 0 && !all.filter( function( x ) { return x.id() == startId; } ).len() ) all.append( new bxos.PageFactory().make( startId, arguments.demo, provider( arguments.demo ) ) );
+			var app = new bxos.ControlCenterApp( all, start, sb );
+			new bxos.TuiRunner().run(
+				app,
+				function( tui ) { return new bxos.ControlCenterView( tui ).setIcons( iconsOn ).followTheme( follow ); },
+				function( intent ) { intents.handle( app, intent ); }
+			);
+			start = app.page().id();
+			sb = app.sidebarOpen() ? "on" : "off";
+			var out = app.outcome();
+			if ( left( out, 7 ) != "launch:" ) break;
+			var target = mid( out, 8, 40 );
+			if ( target == "timemachine" ) new bxos.TimeMachine( variables.cli, variables.runner ).run( arguments.demo ? { demo: true } : { local: true } );
+			else if ( target == "wizard" ) new bxos.Init( variables.cli ).wizard( false, false );
+			else break;
+		}
+		return new bxos.util.Exit().ok();
+	}
+}

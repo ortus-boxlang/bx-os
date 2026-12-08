@@ -1,0 +1,298 @@
+// `bxos setup`: gathers the facts, asks SetupPlan for the steps, prints the plan and runs it.
+// Rules as for `install` (COMMAND-CONTRACT section 2): no --yes prints the plan and exits 2, --dry-run exits 0, a failed
+// precondition exits 4 before anything changes, a failing step stops the steps after it. Exit 5 pacman step failed,
+// 6 another step failed, 7 something was done before the failure. The runner is injectable for tests.
+class Setup {
+	function init( cli, runner = "" ) {
+		variables.cli = arguments.cli;
+		variables.inst = new bxos.Installer( arguments.runner );
+		variables.pacman = new bxos.util.Packages().native( variables.inst.proc() );
+		variables.aur = new bxos.util.Aur( variables.inst.proc() );
+		return this;
+	}
+
+	// The OS id from os-release (BXOS_OS_RELEASE overrides the file for tests): "cachyos", "arch" or whatever the file says.
+	function osId() {
+		var file = new bxos.util.Env().named( "osRelease", "/etc/os-release" );
+		if ( !fileExists( file ) ) return "";
+		for ( var line in listToArray( fileRead( file ), chr( 10 ) ) ) {
+			if ( left( line, 3 ) == "ID=" ) return lCase( replace( replace( mid( line, 4, len( line ) ), '"', "", "all" ), "'", "", "all" ) );
+		}
+		return "";
+	}
+
+	// Where `setup hyprland` remembers which packages it installed (so undo removes only those).
+	function hyprlandStateFile() {
+		return new bxos.ConfigService().stateDir() & "/setup-hyprland.json";
+	}
+
+	/**
+	 * Whether a previous `setup hyprland` installed the Bluetooth resume hook (so undo may remove it).
+	 *
+	 * @return True when the state file says so.
+	 */
+	function hyprlandResumeAdded() {
+		var file = hyprlandStateFile();
+		if ( !fileExists( file ) ) return false;
+		try { var text = fileRead( file ); return ( jsonDeserialize( text ).bluetoothResume ?: false ) == true; } catch ( any e ) { return false; }
+	}
+
+	// The packages a previous `setup hyprland` installed ([] when none).
+	function hyprlandAdded() {
+		var file = hyprlandStateFile();
+		if ( !fileExists( file ) ) return [];
+		try {
+			var data = jsonDeserialize( fileRead( file ) );
+			return data.packages;
+		} catch ( any e ) {
+			return [];
+		}
+	}
+
+	// Node.js through nvm: nvm is a shell function, so it is probed by sourcing nvm.sh in a bash subshell ("" when none).
+	function nodeVersion( nvmDir ) {
+		if ( !fileExists( arguments.nvmDir & "/nvm.sh" ) ) return "";
+		try {
+			var r = variables.inst.proc().exec( [ "env", "NVM_DIR=" & arguments.nvmDir, "bash", "-c", '. "$NVM_DIR/nvm.sh" >/dev/null 2>&1; node --version' ], 30 );
+			return r.exitCode == 0 ? trim( r.output ) : "";
+		} catch ( any e ) {
+			return "";
+		}
+	}
+
+	/**
+	 * Whether the package database is stale, as the sync* facts SetupPlan reads.
+	 *
+	 * Only pacman needs it (apt refreshes its lists in the plan; zypper is not checked).
+	 *
+	 * @return A struct { syncStale, syncWarnOnly, syncReason, syncFix }; all false or empty when not pacman or not stale.
+	 */
+	function syncFacts() {
+		var none = { syncStale: false, syncWarnOnly: false, syncReason: "", syncFix: "" };
+		if ( variables.pacman.tool() != "pacman" ) return none;
+		var s = variables.pacman.syncState();
+		return { syncStale: s.stale, syncWarnOnly: s.warnOnly, syncReason: s.reason, syncFix: s.fix };
+	}
+
+	// Everything SetupPlan needs to know about this machine.
+	function facts() {
+		var nvmDir = new bxos.util.Env().named( "nvmDir", new bxos.util.Env().named( "home", "" ) & "/.nvm" );
+		var sync = syncFacts();
+		return {
+			syncStale: sync.syncStale, syncWarnOnly: sync.syncWarnOnly, syncReason: sync.syncReason, syncFix: sync.syncFix,
+			nvmDir: nvmDir,
+			hasNvm: fileExists( nvmDir & "/nvm.sh" ),
+			nodeVersion: nodeVersion( nvmDir ),
+			hasCurl: variables.inst.hasCommand( "curl" ),
+			os: osId(),
+			osLike: new bxos.util.Distro().release().ID_LIKE ?: "",
+			arch: trim( variables.inst.proc().exec( [ "uname", "-m" ], 10 ).output ),
+			hasPacman: variables.pacman.available(),
+			hyprlandAdded: hyprlandAdded(),
+			hyprlandResumeAdded: hyprlandResumeAdded(),
+			bluetoothResume: new bxos.BluetoothResume().state().current,
+			bluetoothResumeOurs: new bxos.BluetoothResume().state().ours,
+			bluetoothEnabled: new bxos.util.Systemd( variables.inst.runner() ).enabled( new bxos.SetupPlan().bluetoothUnit() ),
+			systemdRunning: new bxos.util.Systemd( variables.inst.runner() ).running(),
+			isRoot: variables.inst.isRoot(),
+			hasSudo: variables.inst.hasCommand( "sudo" ),
+			desktop: new bxos.util.Desktop().raw(),
+			sessionType: new bxos.util.Desktop().session(),
+			installed: new bxos.Packages( variables.cli, {} ).installedNames(),
+			user: new bxos.util.Env().user(),
+			loginShell: new bxos.util.Env().named( "shell", "" ),
+			hasYay: variables.aur.available(),
+			groups: listToArray( trim( variables.inst.proc().exec( [ "id", "-nG" ], 10 ).output ), " " ),
+			udevRule: fileExists( new bxos.SetupPlan().udevRulePath() ),
+			workDir: reReplace( getTempDirectory(), "/+$", "" ) & "/bxos-setup-" & left( createUUID(), 8 )
+		};
+	}
+
+	// `setup terminal [--default=ghostty] [--also=kitty,foot]`
+	function terminal( opts, yes, dryRun, asJson ) {
+		var f = facts();
+		var plan = new bxos.SetupPlan().terminal( f, opts );
+		return execute( "setup terminal", plan, f, yes, dryRun, asJson );
+	}
+
+	// `toolchain node`: nvm (the pinned official installer) and Node.js LTS.
+	function node( yes, dryRun, asJson ) {
+		var f = facts();
+		return execute( "toolchain node", new bxos.SetupPlan().node( f ), f, yes, dryRun, asJson );
+	}
+
+	// `setup shell [--shell=zsh|fish|bash]`
+	function shell( opts, yes, dryRun, asJson ) {
+		var f = facts();
+		return execute( "setup shell", new bxos.SetupPlan().shell( f, opts ), f, yes, dryRun, asJson );
+	}
+
+	/**
+	 * `setup path`: puts BxOS's folders on PATH through your shell rc files.
+	 *
+	 * @param opts Unused, kept so every setup command has the same shape.
+	 * @param yes True to apply; without it the plan is shown and the exit code is 2.
+	 * @param dryRun True to show what would be written without writing.
+	 * @param asJson True for the --json envelope.
+	 *
+	 * @return The exit code.
+	 */
+	function path( opts, yes, dryRun, asJson ) {
+		var f = facts();
+		return execute( "setup path", new bxos.SetupPlan().path( f, opts ), f, yes, dryRun, asJson );
+	}
+
+	// `setup hyprland`: the missing packages, then the list of what was installed is remembered for undo.
+	function hyprland( opts, yes, dryRun, asJson ) {
+		var f = facts();
+		var plan = new bxos.SetupPlan().hyprland( f, opts );
+		var exit = execute( "setup hyprland", plan, f, yes, dryRun, asJson );
+		if ( exit == 0 && yes && !dryRun && ( plan.added.len() || plan.resumeAdded ) ) {
+			var merged = hyprlandAdded();
+			for ( var p in plan.added ) if ( !arrayFind( merged, p ) ) merged.append( p );
+			new bxos.ConfigService().writeAtomic( hyprlandStateFile(), jsonSerialize( { packages: merged, bluetoothResume: plan.resumeAdded || hyprlandResumeAdded(), time: now() & "" } ), "600" );
+		}
+		return exit;
+	}
+
+	// `setup undo hyprland`: removes only the packages setup installed, then forgets them.
+	function undoHyprland( yes, dryRun, asJson ) {
+		var f = facts();
+		var exit = execute( "setup undo hyprland", new bxos.SetupPlan().undoHyprland( f ), f, yes, dryRun, asJson );
+		if ( exit == 0 && yes && !dryRun && fileExists( hyprlandStateFile() ) ) fileDelete( hyprlandStateFile() );
+		return exit;
+	}
+
+	// Where `setup xremap` remembers what it added (package, udev rule, group) so undo removes only that.
+	function xremapStateFile() {
+		return new bxos.ConfigService().stateDir() & "/setup-xremap.json";
+	}
+
+	// `setup xremap`
+	function xremap( opts, yes, dryRun, asJson ) {
+		var f = facts();
+		var plan = new bxos.SetupPlan().xremap( f, opts );
+		var exit = execute( "setup xremap", plan, f, yes, dryRun, asJson );
+		if ( exit == 0 && yes && !dryRun && plan.steps.len() ) {
+			var old = fileExists( xremapStateFile() ) ? jsonDeserialize( fileRead( xremapStateFile() ) ) : { package: "", group: false, udev: false };
+			if ( len( plan.added.package ) ) old.package = plan.added.package;
+			if ( plan.added.group ) old.group = true;
+			if ( plan.added.udev ) old.udev = true;
+			new bxos.ConfigService().writeAtomic( xremapStateFile(), jsonSerialize( old ), "600" );
+		}
+		return exit;
+	}
+
+	// `setup undo xremap`
+	function undoXremap( yes, dryRun, asJson ) {
+		var f = facts();
+		var state = fileExists( xremapStateFile() ) ? jsonDeserialize( fileRead( xremapStateFile() ) ) : {};
+		var exit = execute( "setup undo xremap", new bxos.SetupPlan().undoXremap( f, state ), f, yes, dryRun, asJson );
+		if ( exit == 0 && yes && !dryRun && fileExists( xremapStateFile() ) ) fileDelete( xremapStateFile() );
+		return exit;
+	}
+
+	// `setup status`
+	function status( asJson ) {
+		// in this distribution's spelling (fd-find on Debian; a package it does not need is left out)
+		var wanted = variables.pacman.pkgs( new bxos.SetupPlan().hyprlandPackages() );
+		var have = new bxos.Packages( variables.cli, {} ).installedNames();
+		var present = wanted.filter( function( p ) { return structKeyExists( have, p ); } );
+		var data = { hyprland: { installed: present.len(), wanted: wanted.len(), complete: present.len() == wanted.len() } };
+		if ( asJson ) println( variables.cli.envelope( "setup status", 0, data ) );
+		else {
+			println( "BxOS shell: " & data.hyprland.installed & " of " & data.hyprland.wanted & " packages installed" );
+		}
+		return new bxos.util.Exit().ok();
+	}
+
+	// Prints the plan (or the errors) and, with --yes, runs the steps. Returns the exit code.
+	function execute( command, plan, facts, yes, dryRun, asJson ) {
+		var data = { target: plan.target, errors: plan.errors, warnings: plan.warnings, notes: plan.notes, steps: plan.steps, done: [], failed: [], skipped: [] };
+		if ( plan.errors.len() ) {
+			if ( asJson ) println( variables.cli.envelope( command, 4, data ) );
+			else for ( var e in plan.errors ) println( "error: " & e );
+			return new bxos.util.Exit().precondition();
+		}
+		// the systemd steps cannot run where systemd is not the running init (a container, a chroot): they are skipped with the reason, not failed
+		var noSystemd = structKeyExists( facts, "systemdRunning" ) && !facts.systemdRunning;
+		if ( noSystemd && plan.steps.filter( function( st ) { return st.kind == "systemd"; } ).len() ) plan.warnings.append( "systemd is not running here (no /run/systemd/system): the systemd steps are skipped" );
+		if ( !yes || dryRun ) {
+			var code = dryRun ? 0 : 2;
+			if ( asJson ) { println( variables.cli.envelope( command, code, data, dryRun ) ); return code; }
+			println( new bxos.util.Mutation().banner( dryRun ) & command & ", " & plan.steps.len() & " steps" );
+			for ( var w in plan.warnings ) println( "  warning: " & w );
+			for ( var s in plan.steps ) {
+				println( "  " & s.id & ": " & s.title );
+				for ( var c in s.commands ) println( "    " & c.toList( " " ) );
+			}
+			for ( var n in plan.notes ) println( "  note: " & n );
+			println( new bxos.util.Mutation().footer( dryRun ) );
+			return code;
+		}
+		var stopped = false; var firstKind = "";
+		for ( var step in plan.steps ) {
+			if ( stopped ) { data.skipped.append( { id: step.id, reason: "an earlier step failed" } ); continue; }
+			if ( noSystemd && step.kind == "systemd" ) { data.skipped.append( { id: step.id, reason: "systemd is not running here (no /run/systemd/system); on a real system run: " & step.commands[ 1 ].toList( " " ) } ); continue; }
+			var problem = "";
+			var detail = "";
+			var failedCmd = [];
+			// a repository step may need a file of its own first (a sources file that sudo then installs)
+			if ( structKeyExists( step, "writeFirst" ) ) {
+				try { directoryCreate( getDirectoryFromPath( step.writeFirst.path ), true, true ); fileWrite( step.writeFirst.path, step.writeFirst.content ); } catch ( any e ) { problem = "failed: " & e.message; }
+			}
+			if ( step.kind == "keys" && new bxos.KeysService( variables.cli, variables.inst.runner(), asJson ).apply( true, false, false, false ) != 0 ) problem = "failed";
+			if ( step.kind == "assets" ) {
+				try { new bxos.Assets( variables.cli, variables.inst.runner() ).writeMissing(); } catch ( any e ) { problem = "failed: " & e.message; }
+			}
+			if ( step.kind == "shell" ) {
+				var sh = new bxos.ShellConfig( asJson ).apply( step.shell );
+				if ( sh.failed.len() ) problem = "failed (" & sh.failed.toList( ", " ) & ")";
+				else if ( !asJson ) println( "shell config: wrote " & ( sh.written.len() ? sh.written.toList( ", " ) : "nothing" ) & "; kept " & ( sh.kept.len() ? sh.kept.toList( ", " ) : "nothing" ) );
+			}
+			if ( step.kind == "path" ) {
+				var pa = new bxos.PathSetup( asJson ).apply();
+				if ( pa.failed.len() ) problem = "failed (" & pa.failed.toList( ", " ) & ")";
+				else if ( !asJson ) println( "PATH: wrote " & ( pa.written.len() ? pa.written.toList( ", " ) : "nothing" ) & "; kept " & ( pa.kept.len() ? pa.kept.toList( ", " ) : "nothing" ) );
+			}
+			if ( step.kind == "terminal" ) {
+				var tr = new bxos.TerminalConfig( asJson ).apply( step.terminals );
+				if ( tr.failed.len() ) problem = "failed (" & tr.failed.toList( ", " ) & ")";
+				else if ( !asJson ) println( "terminal configs: wrote " & ( tr.written.len() ? tr.written.toList( ", " ) : "nothing" ) & "; kept " & ( tr.kept.len() ? tr.kept.toList( ", " ) : "nothing" ) );
+			}
+			if ( step.kind == "starter" ) {
+				var st = new bxos.Starter( asJson, structKeyExists( step, "opts" ) ? step.opts : {} ).apply();
+				if ( st.failed.len() ) problem = "failed (" & st.failed.toList( ", " ) & ")";
+				else if ( !asJson ) println( "starter configs: wrote " & ( st.written.len() ? st.written.toList( ", " ) : "nothing" ) & "; kept " & ( st.kept.len() ? st.kept.toList( ", " ) : "nothing" ) );
+			}
+			for ( var cmd in step.commands ) {
+				if ( len( problem ) ) continue;
+				var r = variables.inst.proc().exec( cmd, 1800 );
+				if ( r.timeout ) problem = "timed out";
+				else if ( r.exitCode != 0 ) { problem = "failed (exit " & r.exitCode & ")"; detail = variables.inst.proc().why( r ); }
+				if ( len( problem ) ) failedCmd = cmd;
+			}
+			if ( len( problem ) ) {
+				var bad = { id: step.id, error: step.title & " " & problem };
+				// the real error text (the last lines of what the command printed), in the text output and in --json
+				if ( len( detail ) ) bad.output = detail;
+				if ( failedCmd.len() ) bad.command = failedCmd.toList( " " );
+				data.failed.append( bad );
+				stopped = true; firstKind = step.kind;
+			}
+			else data.done.append( { id: step.id } );
+		}
+		if ( directoryExists( facts.workDir ) ) { try { directoryDelete( facts.workDir, true ); } catch ( any e ) {} }
+		var exit = !data.failed.len() ? 0 : ( data.done.len() ? 7 : ( firstKind == "pacman" ? 5 : 6 ) );
+		if ( asJson ) { println( variables.cli.envelope( command, exit, data ) ); return exit; }
+		for ( var d in data.done ) println( "Done: " & d.id );
+		for ( var f in data.failed ) {
+			println( "Failed: " & f.id & ": " & f.error );
+			if ( structKeyExists( f, "command" ) ) println( "  command: " & f.command );
+			if ( structKeyExists( f, "output" ) ) for ( var ol in new bxos.util.Text().lines( f.output ) ) println( "  | " & ol );
+		}
+		for ( var k in data.skipped ) println( "Skipped: " & k.id & " (" & k.reason & ")" );
+		if ( !data.failed.len() ) for ( var n in plan.notes ) println( "Note: " & n );
+		return exit;
+	}
+}

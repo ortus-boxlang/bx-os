@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# `bxrig security fingerprint ...` with fakes shaped like a real Goodix reader on CachyOS (fprintd-list output, a chwd line in sudo, the system's polkit-1).
+# `bxos security fingerprint ...` with fakes shaped like a real Goodix reader on CachyOS (fprintd-list output, a chwd line in sudo, the system's polkit-1).
 # Usage: fingerprint-test.sh BINARY
 . "$(dirname "$0")/lib/harness.sh"
 mkdir -p "$tmp/bin" "$tmp/home/.config/noctalia" "$tmp/home/.local/state/noctalia" "$tmp/pam" "$tmp/vendor"; export LOG="$tmp/log"; : > "$LOG"
@@ -27,7 +27,7 @@ for a in "$@"; do if (( skip )); then skip=0; continue; fi; case "$a" in -o|-g) 
 exec /usr/bin/install "${args[@]}"
 FAKE
 chmod +x "$tmp/bin"/*
-run() { env HOME="$tmp/home" USER=dev BXRIG_PAM_DIR="$tmp/pam" BXRIG_PAM_VENDOR_DIR="$tmp/vendor" PATH="$tmp/bin:$PATH" LOG="$LOG" FAKE_FINGERS="${FAKE_FINGERS:-one}" FAKE_READER="${FAKE_READER:-yes}" "$@"; }
+run() { env HOME="$tmp/home" USER=dev BXOS_PAM_DIR="$tmp/pam" BXOS_PAM_VENDOR_DIR="$tmp/vendor" PATH="$tmp/bin:$PATH" LOG="$LOG" FAKE_FINGERS="${FAKE_FINGERS:-one}" FAKE_READER="${FAKE_READER:-yes}" "$@"; }
 has() { grep -qF -- "$1" "$LOG"; }
 
 # ---- status: the reader, the finger, sudo set by chwd, polkit off, the lock screen on by default ----
@@ -42,18 +42,18 @@ out="$(run "$binary" security fingerprint on --dry-run 2>&1)"
 [[ "$out" == *"polkit: adds"*"pam_fprintd.so"* && "$out" == *"skipped: sudo already accepts a finger (system: chwd-fprintd)"* && "$out" == *"Login is never changed"* ]] || fail "plan: $out"
 [[ ! -e "$tmp/pam/polkit-1" ]] || fail 'a plan wrote the polkit file'
 : > "$LOG"; run "$binary" security fingerprint on --yes >/dev/null || fail 'on --yes'
-[[ "$(sed -n 3p "$tmp/pam/polkit-1")" == 'auth sufficient pam_fprintd.so # bxrig fingerprint' ]] || fail "polkit-1: $(cat "$tmp/pam/polkit-1")"
+[[ "$(sed -n 3p "$tmp/pam/polkit-1")" == 'auth sufficient pam_fprintd.so # bxos fingerprint' ]] || fail "polkit-1: $(cat "$tmp/pam/polkit-1")"
 [[ "$(grep -c 'system-auth' "$tmp/pam/polkit-1")" == 4 ]] || fail 'the system lines are intact'
-[[ ! -e "$tmp/pam/polkit-1.bxrig-backup" ]] || fail 'there was no file of ours to back up'
+[[ ! -e "$tmp/pam/polkit-1.bxos-backup" ]] || fail 'there was no file of ours to back up'
 cmp -s "$tmp/pam/sudo" "$tmp/sudo.original" || fail 'sudo (chwd) was changed'
 [[ ! -e "$tmp/pam/system-auth" && ! -e "$tmp/pam/login" ]] || fail 'login or system-auth was touched'
 ! has 'noctalia msg' || fail 'the lock screen was already on, so nothing was set'
-run "$binary" security fingerprint status --json | jq -e '.data.places.polkit.on and .data.places.polkit.by == "bxrig"' >/dev/null || fail 'status sees polkit'
+run "$binary" security fingerprint status --json | jq -e '.data.places.polkit.on and .data.places.polkit.by == "bxos"' >/dev/null || fail 'status sees polkit'
 run "$binary" security fingerprint on --yes >/dev/null; [[ "$(grep -c pam_fprintd "$tmp/pam/polkit-1")" == 1 ]] || fail 'twice added a second line'
 
 # ---- off: ours only; the chwd line is never removed; the system file comes back (shown, rm is not run here) ----
 out="$(run "$binary" security fingerprint off --dry-run 2>&1)"
-[[ "$out" == *"polkit: removes"*"polkit-1"*"system's"* && "$out" == *"skipped: sudo takes a finger from system: chwd-fprintd, not from BxRig"* ]] || fail "off plan: $out"
+[[ "$out" == *"polkit: removes"*"polkit-1"*"system's"* && "$out" == *"skipped: sudo takes a finger from system: chwd-fprintd, not from BxOS"* ]] || fail "off plan: $out"
 run "$binary" security fingerprint off sudo --yes >/dev/null; cmp -s "$tmp/pam/sudo" "$tmp/sudo.original" || fail 'off sudo removed the chwd line'
 # a polkit file that has more than the system's plus our line is edited, not deleted
 printf '# mine\n' >> "$tmp/pam/polkit-1"

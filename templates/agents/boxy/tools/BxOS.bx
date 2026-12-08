@@ -1,0 +1,266 @@
+// Boxy's tools: each one runs a BxOS command with --json and gives the model its answer. BxOS is found as BXOS_SELF (set by
+// the agent's service) or `bxos` on the PATH. The tools that change something are listed in Agent.bx and wait for a person's OK
+// before they run, so they pass --yes to BxOS: the plan was the approval.
+class {
+
+	// ---- this machine ----
+
+	@AITool( "What is installed and set up on this machine, compared with what BxOS would do." )
+	function machine_status() { return bxos( [ "status" ] ); }
+
+	@AITool( "The system updates waiting to be installed (repositories and AUR)." )
+	function updates_waiting() { return bxos( [ "system", "updates" ] ); }
+
+	@AITool( "The battery: charge, state, time left, and the power profile." )
+	function battery_status() { return bxos( [ "power", "status" ] ); }
+
+	@AITool( "Wi-Fi: the radio, the devices and the network this machine is on." )
+	function wifi_status() { return bxos( [ "wifi", "status" ] ); }
+
+	@AITool( "Bluetooth: the service, the adapter and the paired devices." )
+	function bluetooth_status() { return bxos( [ "bluetooth", "status" ] ); }
+
+	@AITool( "Sound: outputs, inputs, volumes and the defaults." )
+	function sound_status() { return bxos( [ "audio", "status" ] ); }
+
+	@AITool( "The monitors: names, resolution, scale and position." )
+	function displays_status() { return bxos( [ "display", "status" ] ); }
+
+	@AITool( "The backups: the last setup backup, system snapshots and file backups, and whether they are healthy." )
+	function backup_status() { return bxos( [ "backup", "status" ] ); }
+
+	// ---- the look ----
+
+	@AITool( "The color themes this machine has, and the one in use." )
+	function theme_list() { return bxos( [ "theme", "list" ] ); }
+
+	/**
+	 * @theme The theme, as theme_list shows it (for example tokyo-night)
+	 */
+	@AITool( "Switch the color theme of the whole desktop." )
+	function theme_set( required string theme ) { return bxos( [ "theme", "set", arguments.theme ] ); }
+
+	/**
+	 * @mode One of: theme, dark, light, auto
+	 */
+	@AITool( "Light or dark: dark, light, auto (follows the time of day) or theme (the theme's own)." )
+	function theme_mode( required string mode ) { return bxos( [ "theme", "mode", arguments.mode ] ); }
+
+	/**
+	 * @state on or off
+	 */
+	@AITool( "Turn the night light (warmer colors in the evening) on or off." )
+	function night_light_set( required string state ) { return bxos( [ "nightshift", arguments.state ] ); }
+
+	/**
+	 * @state on or off
+	 */
+	@AITool( "Turn do not disturb (no notification popups) on or off." )
+	function do_not_disturb_set( required string state ) { return bxos( [ "notify", "dnd", arguments.state ] ); }
+
+	/**
+	 * @state on or off
+	 */
+	@AITool( "Keep the screen awake (no sleep, no screensaver) on or off." )
+	function stay_awake_set( required string state ) { return bxos( [ "toggle", "stay-awake", arguments.state ] ); }
+
+	/**
+	 * @level up, down, or a number from 0 to 100
+	 */
+	@AITool( "Change the screen brightness." )
+	function brightness_set( required string level ) {
+		var l = trim( arguments.level );
+		return bxos( arrayFind( [ "up", "down" ], lCase( l ) ) ? [ "display", "brightness", lCase( l ) ] : [ "display", "brightness", "set", l ] );
+	}
+
+	/**
+	 * @profile performance, balanced or saver
+	 */
+	@AITool( "Set the power profile." )
+	function power_profile_set( required string profile ) { return bxos( [ "power", "profile", arguments.profile ] ); }
+
+	// ---- plans ----
+
+	/**
+	 * @days How many days ahead, 1 for today only (default 1)
+	 */
+	@AITool( "The agenda: events from the calendars on this machine." )
+	function agenda( numeric days = 1 ) { return bxos( [ "calendar", "agenda", "--days=" & int( arguments.days ) ] ); }
+
+	@AITool( "The reminders that are set." )
+	function reminders_list() { return bxos( [ "remind", "list" ] ); }
+
+	/**
+	 * @text What to remind about
+	 * @when A clock time (HH:MM), a date and time (YYYY-MM-DD HH:MM), or a delay (30m, 2h, 1d, "30 minutes")
+	 */
+	@AITool( "Set a reminder that pops up at a time." )
+	function reminder_add( required string text, required string when ) {
+		var w = trim( arguments.when );
+		var delay = delayOf( w );
+		return bxos( [ "remind", arguments.text, len( delay ) ? "--in=" & delay : "--at=" & w ] );
+	}
+
+	/**
+	 * @id The number of the reminder (from reminders_list)
+	 */
+	@AITool( "Mark a reminder as done." )
+	function reminder_done( required numeric id ) { return bxos( [ "remind", "done", int( arguments.id ) ] ); }
+
+	/**
+	 * @id The number of the reminder (from reminders_list)
+	 */
+	@AITool( "Forget one reminder." )
+	function reminder_remove( required numeric id ) { return bxos( [ "remind", "remove", int( arguments.id ) ] ); }
+
+	/**
+	 * @doneOnly True to forget only the finished reminders (default false: all of them)
+	 */
+	@AITool( "Forget every reminder, or only the finished ones." )
+	function reminders_clear( boolean doneOnly = false ) {
+		var argv = [ "remind", "clear", "--yes" ];
+		if ( arguments.doneOnly ) argv.append( "--done" );
+		return bxos( argv );
+	}
+
+	// "30m", "30 min", "30 minutes", "2 hours", "in 1 day" as BxOS's delay (30m, 2h, 1d), or "" for a time.
+	private string function delayOf( required string when ) {
+		var w = trim( arguments.when );
+		var m = reFindNoCase( "^(in\s+)?([0-9]+)\s*(s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?|d|days?)$", w, 1, true );
+		if ( !m.pos[ 1 ] ) return "";
+		return mid( w, m.pos[ 3 ], m.len[ 3 ] ) & lCase( left( mid( w, m.pos[ 4 ], m.len[ 4 ] ), 1 ) );
+	}
+
+	@AITool( "The time zone, the time and whether the clock is in sync." )
+	function time_status() { return bxos( [ "time", "status" ] ); }
+
+	// ---- apps ----
+
+	/**
+	 * @query Words to look for in the app's name, id or description
+	 */
+	@AITool( "Search BxOS's app catalog. Gives each match's id, name, category and what it is." )
+	function app_search( required string query ) {
+		var r = run( [ "catalog", "list" ] );
+		if ( !r.ok ) return r.text;
+		var words = listToArray( lCase( arguments.query ), " " );
+		var found = [];
+		for ( var a in ( isArray( r.data ) ? r.data : [] ) ) {
+			var hay = lCase( ( a.id ?: "" ) & " " & ( a.name ?: "" ) & " " & ( a.description ?: "" ) & " " & ( a.category ?: "" ) );
+			var all = true;
+			for ( var w in words ) if ( !find( w, hay ) ) all = false;
+			if ( all ) found.append( { id : a.id ?: "", name : a.name ?: "", category : a.category ?: "", description : a.description ?: "" } );
+			if ( found.len() >= 15 ) break;
+		}
+		return found.len() ? jsonSerialize( found ) : "No app in the catalog matches " & arguments.query & ".";
+	}
+
+	/**
+	 * @id The app id from app_search
+	 */
+	@AITool( "Install an app from BxOS's catalog." )
+	function app_install( required string id ) { return bxos( [ "install", arguments.id, "--yes" ], 1800 ); }
+
+	/**
+	 * @id The app id from app_search
+	 */
+	@AITool( "Remove an app that BxOS installed." )
+	function app_remove( required string id ) { return bxos( [ "remove", arguments.id, "--yes" ], 900 ); }
+
+	/**
+	 * @text Words or keys to look for, for example screenshot or Super+Space
+	 */
+	@AITool( "Find a keyboard shortcut by what it does or by its keys." )
+	function shortcut_search( required string text ) { return bxos( [ "keys", "search", arguments.text ] ); }
+
+	// ---- capture ----
+
+	/**
+	 * @kind screen, region or window
+	 */
+	@AITool( "Take a screenshot: the whole screen, a region the person draws, or the focused window." )
+	function screenshot_take( string kind = "screen" ) { return bxos( [ "screenshot", arguments.kind ] ); }
+
+	/**
+	 * @action start or stop
+	 */
+	@AITool( "Start or stop a screen recording." )
+	function recording_set( required string action ) { return bxos( [ "record", arguments.action ] ); }
+
+	// ---- development ----
+
+	@AITool( "The databases BxOS runs in containers, and whether each one is running." )
+	function database_list() { return bxos( [ "db", "list" ] ); }
+
+	/**
+	 * @engine The engine, for example postgres, mysql, redis or mongodb
+	 */
+	@AITool( "Start a database in a container." )
+	function database_start( required string engine ) { return bxos( [ "db", "start", arguments.engine, "--yes" ], 600 ); }
+
+	/**
+	 * @engine The engine, as database_list shows it
+	 */
+	@AITool( "Stop a database." )
+	function database_stop( required string engine ) { return bxos( [ "db", "stop", arguments.engine ] ); }
+
+	@AITool( "The virtual machines BxOS runs, and whether each one is running." )
+	function vm_list() { return bxos( [ "vm", "list" ] ); }
+
+	/**
+	 * @vm The virtual machine, as vm_list shows it
+	 */
+	@AITool( "Start a virtual machine." )
+	function vm_start( required string vm ) { return bxos( [ "vm", "start", arguments.vm ], 600 ); }
+
+	/**
+	 * @vm The virtual machine, as vm_list shows it
+	 */
+	@AITool( "Stop a virtual machine." )
+	function vm_stop( required string vm ) { return bxos( [ "vm", "stop", arguments.vm ] ); }
+
+	@AITool( "The local AI models on this machine and the active one." )
+	function ai_models() { return bxos( [ "ai", "models" ] ); }
+
+	// ---- system ----
+
+	@AITool( "Update the system: a snapshot first, then every package from the repositories." )
+	function system_update() { return bxos( [ "system", "update", "--yes" ], 3600 ); }
+
+	@AITool( "Lock the screen." )
+	function screen_lock() { return bxos( [ "system", "lock" ] ); }
+
+	@AITool( "Back up the person's files now to the backup target they set up." )
+	function backup_now() { return bxos( [ "backup", "data", "run", "--yes" ], 3600 ); }
+
+	// ---- running BxOS ----
+
+	// The command's answer for the model: its data as JSON, or what went wrong.
+	private string function bxos( required array args, numeric timeout = 120 ) {
+		return run( arguments.args, arguments.timeout ).text;
+	}
+
+	// { ok, data, text }
+	private struct function run( required array args, numeric timeout = 120 ) {
+		var argv = duplicate( arguments.args );
+		argv.append( "--json" );
+		var r = {};
+		try {
+			r = systemExecute( name : getSystemSetting( "BXOS_SELF", "bxos" ), arguments : argv, timeout : arguments.timeout );
+		} catch ( any e ) {
+			return { ok : false, data : {}, text : "BxOS could not be run: " & e.message };
+		}
+		var out = trim( r.output ?: "" );
+		var envelope = {};
+		try { envelope = jsonDeserialize( out ); } catch ( any e ) {}
+		if ( !isStruct( envelope ) || !structKeyExists( envelope, "data" ) ) {
+			var said = len( out ) ? out : trim( r.error ?: "" );
+			return { ok : false, data : {}, text : "bxos " & arguments.args.toList( " " ) & " answered: " & left( said, 1500 ) };
+		}
+		var text = jsonSerialize( envelope.data );
+		if ( len( text ) > 6000 ) text = left( text, 6000 ) & " (cut)";
+		if ( !( envelope.ok ?: false ) ) text = "bxos " & arguments.args.toList( " " ) & " failed (exit " & ( envelope.exit ?: "?" ) & "): " & text;
+		return { ok : envelope.ok ?: false, data : envelope.data, text : text };
+	}
+
+}

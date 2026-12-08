@@ -1,21 +1,21 @@
 --!nonstrict
--- BxRig Shortcuts: every keyboard shortcut in one panel, in the Noctalia look. Tabs by group (Menus and launchers, Apps, Windows, ...) plus
+-- BxOS Shortcuts: every keyboard shortcut in one panel, in the Noctalia look. Tabs by group (Menus and launchers, Apps, Windows, ...) plus
 -- "Yours" for the ones you changed, a filter that works as you type, the keys drawn as keycaps, and a Change button that rebinds a shortcut.
 --
 -- Keys: type to filter, Up/Down/PageUp/PageDown move, Tab goes to the next group, Enter changes the highlighted shortcut, Esc closes (or
 -- cancels the change). Mouse: click a row, then Change; the tabs work by click.
--- Change: type the new keys ("Super+Shift+T") and Enter or Save. That runs `bxrig keys set ID KEYS --yes` and then `bxrig keys apply --yes`.
--- BxRig refuses a combo another binding uses and says which, so nothing is bound twice. "Back to default" runs `bxrig keys reset ID --yes`.
+-- Change: type the new keys ("Super+Shift+T") and Enter or Save. That runs `bxos keys set ID KEYS --yes` and then `bxos keys apply --yes`.
+-- BxOS refuses a combo another binding uses and says which, so nothing is bound twice. "Back to default" runs `bxos keys reset ID --yes`.
 -- Shortcuts of the Mac style that xremap rewrites (Cmd+C and friends) show a lock: they are xremap's, not bindings.
--- Data: `bxrig keys show --json` on open (id, group, keys, action, how, custom). The keys shown are those of the style that is on.
+-- Data: `bxos keys show --json` on open (id, group, keys, action, how, custom). The keys shown are those of the style that is on.
 -- Colors are palette roles only, so the panel follows the active theme.
 
-local bxrig = require("./bxrig.luau")
+local bxos = require("./bxos.luau")
 local kit = require("./kit.luau")
 
 local BODY_H = 380
 
-local PLUGIN = "bxrig/launcher"
+local PLUGIN = "bxos/launcher"
 
 local rows = {}
 local visible = {}
@@ -388,7 +388,7 @@ function render()
 		if errorText ~= nil then
 			table.insert(children, ui.label({ text = errorText, fontSize = 12, color = "error", maxLines = 3 }))
 		else
-			table.insert(children, ui.label({ text = "Type the keys joined with +, for example Super+Alt+K. BxRig refuses a combo that is already used.", fontSize = 11, color = "on_surface_variant", maxLines = 2 }))
+			table.insert(children, ui.label({ text = "Type the keys joined with +, for example Super+Alt+K. BxOS refuses a combo that is already used.", fontSize = 11, color = "on_surface_variant", maxLines = 2 }))
 		end
 		bottom = ui.column({ gap = 6, paddingH = 14, paddingV = 10, radius = 12, fill = "surface_container" }, children)
 	else
@@ -412,7 +412,7 @@ end
 
 local function fetch()
 	loading = true
-	bxrig.json({ "keys", "show", "--json" }, function(result, err)
+	bxos.json({ "keys", "show", "--json" }, function(result, err)
 		loading = false
 		if err ~= nil then
 			errorText = err
@@ -489,7 +489,7 @@ end
 local function finish(ok, message, done)
 	busy = false
 	if not ok then
-		errorText = message ~= "" and message or "BxRig did not accept that"
+		errorText = message ~= "" and message or "BxOS did not accept that"
 		render()
 		return
 	end
@@ -512,12 +512,12 @@ function onSave()
 	busy = true
 	errorText = nil
 	render()
-	bxrig.run({ "keys", "set", str(sel.id), keys, "--yes" }, function(ok, message)
+	bxos.run({ "keys", "set", str(sel.id), keys, "--yes" }, function(ok, message)
 		if not ok then
 			finish(false, message, "")
 			return
 		end
-		bxrig.run({ "keys", "apply", "--yes" }, function(ok2, message2)
+		bxos.run({ "keys", "apply", "--yes" }, function(ok2, message2)
 			finish(ok2, message2, str(sel.action) .. " is now " .. keys .. ". Reload Hyprland to use it.")
 		end, 120000)
 	end, 60000)
@@ -530,12 +530,12 @@ function onResetKeys()
 	end
 	busy = true
 	render()
-	bxrig.run({ "keys", "reset", str(sel.id), "--yes" }, function(ok, message)
+	bxos.run({ "keys", "reset", str(sel.id), "--yes" }, function(ok, message)
 		if not ok then
 			finish(false, message, "")
 			return
 		end
-		bxrig.run({ "keys", "apply", "--yes" }, function(ok2, message2)
+		bxos.run({ "keys", "apply", "--yes" }, function(ok2, message2)
 			finish(ok2, message2, str(sel.action) .. " is back to its default keys.")
 		end, 120000)
 	end, 60000)
@@ -580,7 +580,7 @@ function onKey(chord, pressed)
 end
 
 function onOpen(_context)
-	if bxrig.isWindow() then
+	if bxos.isWindow() then
 		local _, h = kit.screenSize()
 		BODY_H = math.max(380, math.floor(h - 340))
 	end

@@ -1,6 +1,6 @@
 --!nonstrict
--- BxRig VPN bar widget: a bare shield glyph colored by one palette role. Green (primary) with a check while a VPN is connected, the common bar
--- color while none is; hidden until the first answer and whenever `bxrig vpn list` has nothing (no VPN app and no saved VPN profile).
+-- BxOS VPN bar widget: a bare shield glyph colored by one palette role. Green (primary) with a check while a VPN is connected, the common bar
+-- color while none is; hidden until the first answer and whenever `bxos vpn list` has nothing (no VPN app and no saved VPN profile).
 -- Click opens the panel. The list is read every minute in the background; while the panel is open it reads every 10 s and shares the
 -- answer through noctalia.state, so the shield follows it.
 
@@ -44,7 +44,7 @@ function update()
 end
 
 function onClick()
-	noctalia.togglePanel("bxrig/vpn:panel")
+	noctalia.togglePanel("bxos/vpn:panel")
 end
 
 -- the open panel reads more often and hands its answer over

@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# `bxrig accessibility` with a fake hyprctl and gsettings: off by default, zoom keys that only hint while off, zoom steps on Hyprland,
+# `bxos accessibility` with a fake hyprctl and gsettings: off by default, zoom keys that only hint while off, zoom steps on Hyprland,
 # reduce motion, contrast with --dry-run, status --json. Usage: accessibility-test.sh BINARY
 . "$(dirname "$0")/lib/harness.sh"
 mkdir -p "$tmp/bin" "$tmp/home" "$tmp/cfg" "$tmp/state"; export LOG="$tmp/log"; : > "$LOG"
 stub hyprctl 'echo "hyprctl $*" >> "$LOG"; exit 0'
 stub gsettings 'echo "gsettings $*" >> "$LOG"; exit 0'
 stub noctalia 'echo "noctalia $*" >> "$LOG"; exit 0'
-run() { env BXRIG_SELF="$binary" HOME="$tmp/home" BXRIG_CONFIG_HOME="$tmp/cfg" BXRIG_STATE_HOME="$tmp/state" PATH="$tmp/bin:$PATH" HYPRLAND_INSTANCE_SIGNATURE="${HYPR-x}" XDG_CURRENT_DESKTOP="${DESKTOP-Hyprland}" "$@"; }
+run() { env BXOS_SELF="$binary" HOME="$tmp/home" BXOS_CONFIG_HOME="$tmp/cfg" BXOS_STATE_HOME="$tmp/state" PATH="$tmp/bin:$PATH" HYPRLAND_INSTANCE_SIGNATURE="${HYPR-x}" XDG_CURRENT_DESKTOP="${DESKTOP-Hyprland}" "$@"; }
 
 # off by default
 run "$binary" accessibility --json | jq -e '.ok and .data.zoom == "off" and .data.reduce_motion == "off" and .data.contrast == "off"' >/dev/null || fail 'all off by default'
@@ -27,17 +27,17 @@ run "$binary" accessibility zoom out --dry-run --json | jq -e '.dry_run and .dat
 [[ "$(code "$binary" accessibility zoom sideways)" == 2 ]] || fail 'bad action exits 2'
 [[ "$(code "$binary" accessibility zoom off)" == 0 ]] || fail 'zoom off'
 tail -n 1 "$LOG" | grep -q 'zoom_factor = 1.0' || fail 'zoom off zooms out'
-# no desktop: a key says it needs the BxRig shell (exit 4) once zoom is on
+# no desktop: a key says it needs the BxOS shell (exit 4) once zoom is on
 run "$binary" accessibility zoom on >/dev/null
 [[ "$(HYPR= DESKTOP= code "$binary" accessibility zoom in)" == 4 ]] || fail 'no desktop exits 4'
 # reduce motion: the plan, then GTK through gsettings
-run "$binary" accessibility reduce-motion on --dry-run --json | jq -e '.dry_run and (.data.commands | index("bxrig appearance animations off") != null)' >/dev/null || fail 'reduce motion dry run'
+run "$binary" accessibility reduce-motion on --dry-run --json | jq -e '.dry_run and (.data.commands | index("bxos appearance animations off") != null)' >/dev/null || fail 'reduce motion dry run'
 : > "$LOG"
 [[ "$(code "$binary" accessibility reduce-motion on)" == 0 ]] || fail 'reduce motion on'
 grep -q 'gsettings set org.gnome.desktop.interface enable-animations false' "$LOG" || fail "gsettings: $(cat "$LOG")"
 grep -q 'noctalia msg config-set shell.animation.enabled false' "$LOG" || fail "noctalia animations: $(cat "$LOG")"
 run "$binary" accessibility --json | jq -e '.data.reduce_motion == "on"' >/dev/null || fail 'reduce motion saved'
 # contrast: the plan names the theme
-run "$binary" accessibility contrast colorblind --dry-run --json | jq -e '.dry_run and .data.theme == "bxrig-colorblind" and .data.command == "bxrig theme set bxrig-colorblind"' >/dev/null || fail 'contrast dry run'
+run "$binary" accessibility contrast colorblind --dry-run --json | jq -e '.dry_run and .data.theme == "bxos-colorblind" and .data.command == "bxos theme set bxos-colorblind"' >/dev/null || fail 'contrast dry run'
 [[ "$(code "$binary" accessibility contrast purple)" == 2 ]] || fail 'unknown contrast exits 2'
 echo "accessibility tests passed"

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# `bxrig clipboard list|show|copy`: cliphist and wl-copy are stubs. Usage: clipboard-test.sh [binary]
+# `bxos clipboard list|show|copy`: cliphist and wl-copy are stubs. Usage: clipboard-test.sh [binary]
 . "$(dirname "$0")/lib/harness.sh"
-export BXRIG_BASE_URL=http://127.0.0.1:9
+export BXOS_BASE_URL=http://127.0.0.1:9
 mkdir -p "$tmp/bin" "$tmp/home"
 stub_id
 printf '12\tgit commit -m "fix"\n11\t[[ binary data 12 KiB png 800x600 ]]\n10\thttps://example.com/docs\n' > "$tmp/history"
@@ -29,7 +29,7 @@ c copy 10 | jq -e '.data.copied == true' >/dev/null || fail 'copy'
 grep -q 'https://example.com/docs' "$tmp/copied" || fail 'wl-copy got the entry'
 c list | jq -e '.data.entries as $e | ($e | map(select(.id=="10"))[0].kind == "link") and $e[0].kind == "code"' >/dev/null || fail 'kinds: link and code'
 c list | jq -e '.data.entries | map(select(.id=="11"))[0] | .size == 12288 and (.thumb | endswith("clip/11.img"))' >/dev/null || fail 'image size in bytes and cached thumb'
-[[ -f "$tmp/home/.cache/bxrig/clip/11.img" ]] || fail 'thumb file written'
+[[ -f "$tmp/home/.cache/bxos/clip/11.img" ]] || fail 'thumb file written'
 c pin 10 | jq -e '.data.pinned == true' >/dev/null || fail 'pin'
 c list | jq -e '.data.entries[0].id == "10" and .data.entries[0].pinned == true' >/dev/null || fail 'pinned first'
 c pin 10 | jq -e '.data.pinned == false' >/dev/null || fail 'pin flips'

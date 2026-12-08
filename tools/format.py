@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""BxRig's one format: indent with tabs (shown 4 wide), LF line endings, one final newline, no trailing spaces.
+"""BxOS's one format: indent with tabs (shown 4 wide), LF line endings, one final newline, no trailing spaces.
 
     python3 tools/format.py            rewrite every file that is not formatted
     python3 tools/format.py --check    list them and exit 1 (CI)

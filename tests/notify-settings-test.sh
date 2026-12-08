@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# `bxrig notify settings` with a fake noctalia. Usage: notify-settings-test.sh BINARY
+# `bxos notify settings` with a fake noctalia. Usage: notify-settings-test.sh BINARY
 . "$(dirname "$0")/lib/harness.sh"
 mkdir -p "$tmp/home" "$tmp/bin"
 export LOG="$tmp/log"; : > "$LOG"

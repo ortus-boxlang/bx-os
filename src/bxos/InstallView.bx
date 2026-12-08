@@ -1,0 +1,382 @@
+// Draws the install screen (InstallApp's state) on MatchBox's terminal canvas, in the colours of the theme you chose in the wizard:
+// the logo, a progress bar in the brand gradient, what is running now with a spinner and how long since it last printed, the list of steps,
+// and, when you press v, a live scrolling log under it with every line the steps print. When it is over it shows what worked, what
+// failed (with the last lines of output) and where the log file is.
+//
+// paint( app, tick, width, height ) records the frame without painting the terminal, so a test can read it back with tui.render_to_string.
+class InstallView {
+	function init( tui, themeName = "" ) {
+		variables.tui = arguments.tui;
+		variables.kit = new bxos.TuiKit( arguments.tui );
+		if ( len( arguments.themeName ) ) {
+			try { variables.kit.setPalette( new bxos.Palette().forTheme( arguments.themeName ) ); } catch ( any e ) {}
+		}
+		variables.spin = [ "⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏" ];
+		for ( var shade in [ "BASE", "MANTLE", "CRUST", "SURFACE0", "SURFACE1", "OVERLAY", "TEXT", "SUB", "GREEN", "CYAN", "YELLOW", "RED" ] ) variables[ shade ] = variables.kit.color( shade );
+		return this;
+	}
+
+	function hitAt( x, y ) { return variables.kit.hitAt( arguments.x, arguments.y ); }
+
+	// "3:07" from milliseconds.
+	function clock( ms ) {
+		var s = int( max( 0, arguments.ms ) / 1000 );
+		return int( s / 60 ) & ":" & right( "0" & ( s mod 60 ), 2 );
+	}
+
+	// "42 s", "3 min 10 s" from milliseconds.
+	function span( ms ) {
+		var s = int( max( 0, arguments.ms ) / 1000 );
+		return s < 60 ? s & " s" : int( s / 60 ) & " min " & ( s mod 60 ) & " s";
+	}
+
+	function icon( state, tick ) {
+		switch ( arguments.state ) {
+			case "done": return "✓";
+			case "failed": return "✗";
+			case "skipped": return "–";
+			case "stopped": return "■";
+			case "running": return variables.spin[ ( arguments.tick \ 2 ) mod 10 + 1 ];
+		}
+		return "·";
+	}
+
+	function iconColor( state ) {
+		switch ( arguments.state ) {
+			case "done": return variables.GREEN;
+			case "failed": return variables.RED;
+			case "skipped": return variables.YELLOW;
+			case "stopped": return variables.YELLOW;
+			case "running": return variables.CYAN;
+		}
+		return variables.OVERLAY;
+	}
+
+	// The progress of the whole run, 0..1: finished steps plus the share of the running one that its own progress line reports.
+	function fraction( st ) {
+		var n = arguments.st.steps.len();
+		if ( !n ) return 1;
+		var finished = 0;
+		var partial = 0;
+		for ( var s in arguments.st.steps ) {
+			if ( arrayFind( [ "done", "failed", "skipped", "stopped" ], s.state ) ) finished++;
+			else if ( s.state == "running" && s.subTotal > 0 ) partial = s.subDone / s.subTotal;
+		}
+		return min( 1, ( finished + partial ) / n );
+	}
+
+	function paint( app, tick, width, height ) {
+		var run = arguments.app.run();
+		var st = run.state();
+		var counts = run.counts();
+		variables.kit.clearHits();
+		variables.tui.begin_frame();
+		variables.tui.fill( 0, 0, arguments.width, arguments.height, { bg: variables.BASE } );
+		if ( arguments.width < 76 || arguments.height < 24 ) {
+			var msg = "Make the window a little bigger (76 x 24)";
+			variables.kit.put( int( ( arguments.width - len( msg ) ) / 2 ), int( arguments.height / 2 ), msg, variables.YELLOW, variables.BASE );
+			return this;
+		}
+		var phase = ( arguments.tick mod 90 ) / 90 * 1.4 - 0.2;
+		if ( arguments.app.phase() == "password" ) { passwordScreen( arguments.app, arguments.width, arguments.height, arguments.tick, phase ); return this; }
+		var verbose = arguments.app.verbose();
+		var top = 1;
+		// the logo: BXOS in DOS Rebel (the brand font, as on the welcome screen) when the window is tall enough, the small block logo when it is
+		// a little shorter, none when it is short or the log is open
+		if ( !verbose && arguments.height >= 44 ) {
+			var big = new bxos.Brand().lines( "large" );
+			var bw = 0; for ( var l in big ) bw = max( bw, len( l ) );
+			top += variables.kit.logo( int( ( arguments.width - bw ) / 2 ), top, "large", phase, variables.BASE ) + 1;
+		} else if ( !verbose && arguments.height >= 32 ) {
+			var logoLines = new bxos.Brand().lines( "small" );
+			var lw = 0; for ( var l in logoLines ) lw = max( lw, len( l ) );
+			top += variables.kit.logo( int( ( arguments.width - lw ) / 2 ), top, "small", phase, variables.BASE ) + 1;
+		}
+		var x = 2;
+		var w = arguments.width - 4;
+		// how tall the top panel is: the list of steps when the log is closed, a one-line strip when it is open
+		// the summary page: once the run is over (and the log and the step list are closed), what happened and what to do next
+		var summaryOn = st.finished && !verbose && !arguments.app.details();
+		var rows = summaryOn ? summaryRows( arguments.app, st, run, w - 6 ) : [];
+		var listRows = verbose ? 1 : min( st.steps.len(), max( 3, arguments.height - top - 14 ) );
+		var failedRows = st.finished && counts.failed > 0 && !verbose && !summaryOn ? min( 5, counts.failed * 2 ) + 1 : 0;
+		var ph = 9 + listRows + failedRows + ( failedRows ? 1 : 0 );
+		if ( summaryOn ) ph = min( arguments.height - top - 2, 8 + rows.len() );
+		variables.kit.panel( x, top, w, ph, summaryOn ? "Summary" : ( st.finished ? "Finished" : "Installing" ), true, phase );
+		var ix = x + 3; var iw = w - 6; var iy = top + 1;
+		header( st, counts, ix, iy, iw );
+		bar( st, ix, iy + 2, iw );
+		status( st, counts, ix, iy + 3, iw );
+		if ( summaryOn ) {
+			var room = ph - 6;
+			for ( var r = 1; r <= min( rows.len(), room ); r++ ) variables.kit.put( ix, iy + 4 + r, variables.kit.trunc( rows[ r ].text, iw ), rows[ r ].color, variables.MANTLE, rows[ r ].bold );
+			if ( rows.len() > room ) variables.kit.put( ix, iy + 4 + room, "…  d shows everything, v the log", variables.OVERLAY, variables.MANTLE );
+		} else {
+			running( st, run, arguments.tick, ix, iy + 5, iw );
+			if ( verbose ) strip( st, arguments.tick, ix, iy + 7, iw );
+			else steplist( st, arguments.tick, ix, iy + 7, iw, listRows );
+			if ( failedRows ) failures( st, run, ix, iy + 8 + listRows, iw, failedRows );
+		}
+		var by = top + ph;
+		if ( verbose ) logPane( arguments.app, st, x, by, w, arguments.height - by - 2 );
+		keys( arguments.app, st, arguments.width, arguments.height );
+		if ( arguments.app.confirming() ) confirmStop( arguments.width, arguments.height );
+		if ( len( arguments.app.asking() ) ) confirmAction( arguments.app.asking(), arguments.width, arguments.height );
+		return this;
+	}
+
+	function header( st, counts, x, y, w ) {
+		var title = arguments.st.finished ? ( arguments.counts.failed ? "Some steps did not work" : ( arguments.counts.stopped ? "Stopped" : "All done" ) ) : "Setting up your machine";
+		var col = arguments.st.finished ? ( arguments.counts.failed || arguments.counts.stopped ? variables.YELLOW : variables.GREEN ) : variables.TEXT;
+		variables.kit.put( arguments.x, arguments.y, title, col, variables.MANTLE, true );
+		var elapsed = clock( ( arguments.st.finished ? arguments.st.finishedAt : arguments.st.now ) - arguments.st.startedAt );
+		variables.kit.put( arguments.x + arguments.w - len( elapsed ), arguments.y, elapsed, variables.SUB, variables.MANTLE );
+	}
+
+	function bar( st, x, y, w ) {
+		var f = fraction( arguments.st );
+		var pct = int( f * 100 );
+		var label = right( "  " & pct, 3 ) & "%";
+		var bw = arguments.w - len( label ) - 1;
+		var filled = int( f * bw );
+		for ( var i = 0; i < bw; i++ ) {
+			if ( i < filled ) variables.kit.put( arguments.x + i, arguments.y, "█", variables.kit.brand( i / max( 1, bw - 1 ) ), variables.MANTLE );
+			else variables.kit.put( arguments.x + i, arguments.y, "░", variables.SURFACE1, variables.MANTLE );
+		}
+		variables.kit.put( arguments.x + bw + 1, arguments.y, label, variables.TEXT, variables.MANTLE, true );
+	}
+
+	function status( st, counts, x, y, w ) {
+		var total = arguments.st.steps.len();
+		var finished = arguments.counts.done + arguments.counts.failed + arguments.counts.skipped + arguments.counts.stopped;
+		var t = finished & " of " & total & " steps";
+		var cx = variables.kit.put( arguments.x, arguments.y, t, variables.SUB, variables.MANTLE );
+		if ( arguments.counts.failed ) cx = variables.kit.put( cx, arguments.y, "   " & arguments.counts.failed & " failed", variables.RED, variables.MANTLE, true );
+		if ( arguments.counts.skipped ) cx = variables.kit.put( cx, arguments.y, "   " & arguments.counts.skipped & " skipped", variables.YELLOW, variables.MANTLE );
+	}
+
+	/**
+	 * The lines of the summary page: what failed, what to do next, what needs a decision, what was skipped (with the command to do it
+	 * later) and where the answers and the log are saved.
+	 * @app The install app.
+	 * @st The run state.
+	 * @run The run.
+	 * @w The width of the text area.
+	 * @return Array of { text, color, bold }.
+	 */
+	function summaryRows( app, st, run, w ) {
+		var rows = [];
+		var tw = arguments.w;
+		var sum = arguments.app.summary();
+		var heading = function( t ) { rows.append( { text: "", color: variables.TEXT, bold: false } ); rows.append( { text: ucase( t ), color: variables.CYAN, bold: true } ); };
+		var wrapped = function( prefix, text, color ) {
+			var first = true;
+			for ( var ln in variables.kit.wrap( text, max( 20, tw - len( prefix ) ) ) ) {
+				rows.append( { text: ( first ? prefix : repeatString( " ", len( prefix ) ) ) & ln, color: color, bold: false } );
+				first = false;
+			}
+		};
+		var failed = arguments.st.steps.filter( function( s ) { return s.state == "failed"; } );
+		if ( failed.len() ) {
+			heading( "What failed" );
+			for ( var f in failed ) {
+				rows.append( { text: "✗ " & f.title & " (exit " & f.exit & ")", color: variables.RED, bold: true } );
+				var last = listToArray( arguments.run.lastLines( f.n, 1 ), chr( 10 ), true );
+				if ( last.len() && len( trim( last[ 1 ] ) ) ) rows.append( { text: "    " & last[ 1 ], color: variables.SUB, bold: false } );
+			}
+			rows.append( { text: "  r retries the failed steps", color: variables.OVERLAY, bold: false } );
+		}
+		heading( "Next" );
+		var n = 0;
+		for ( var nx in sum.next ) { n++; wrapped( n & ". ", nx, variables.TEXT ); }
+		if ( sum.needsYou.len() ) {
+			heading( "Needs your decision" );
+			for ( var d in sum.needsYou ) { wrapped( "• ", d.id & ": " & d.why, variables.YELLOW ); if ( len( d.fix ) ) wrapped( "    later: ", d.fix, variables.SUB ); }
+		}
+		if ( sum.skipped.len() ) {
+			heading( "Skipped" );
+			for ( var sk in sum.skipped ) { wrapped( "• ", sk.id & ": " & sk.why, variables.SUB ); if ( len( sk.fix ) ) wrapped( "    later: ", sk.fix, variables.OVERLAY ); }
+		}
+		if ( sum.inPlace.len() ) {
+			var names = []; for ( var ip in sum.inPlace ) names.append( ip.id );
+			heading( "Already in place" );
+			wrapped( "", names.toList( ", " ), variables.SUB );
+		}
+		heading( "Saved" );
+		var answers = replace( new bxos.util.Env().home() & "/.config/bxos/answers.json", new bxos.util.Env().home(), "~" );
+		rows.append( { text: "Answers  " & answers & "   (run them again: bxos reinstall)", color: variables.CYAN, bold: false } );
+		rows.append( { text: "Log      " & arguments.st.logFile, color: variables.CYAN, bold: false } );
+		return rows;
+	}
+
+	// The step that is running: spinner, title, its own progress and how long it has run; below it the last thing it printed and, when it is
+	// quiet, how long that has been (a package build or a download can be silent for minutes: the spinner and this line say it is alive).
+	function running( st, run, tick, x, y, w ) {
+		if ( arguments.st.finished ) {
+			// where things were saved: the log of this run, and the answers (a re-run starts from them)
+			var answers = new bxos.util.Env().home() & "/.config/bxos/answers.json";
+			variables.kit.put( arguments.x, arguments.y, "Log      ", variables.SUB, variables.MANTLE );
+			variables.kit.put( arguments.x + 9, arguments.y, variables.kit.trunc( arguments.st.logFile, arguments.w - 9 ), variables.CYAN, variables.MANTLE );
+			variables.kit.put( arguments.x, arguments.y + 1, "Answers  ", variables.SUB, variables.MANTLE );
+			variables.kit.put( arguments.x + 9, arguments.y + 1, variables.kit.trunc( replace( answers, new bxos.util.Env().home(), "~" ), arguments.w - 9 ), variables.CYAN, variables.MANTLE );
+			return;
+		}
+		var s = arguments.run.current();
+		if ( structIsEmpty( s ) ) { variables.kit.put( arguments.x, arguments.y, "Starting…", variables.SUB, variables.MANTLE ); return; }
+		var rt = clock( arguments.st.now - s.started );
+		if ( s.subTotal > 0 ) rt = s.subDone & " of " & s.subTotal & "   " & rt;
+		var head = variables.spin[ ( arguments.tick \ 2 ) mod 10 + 1 ] & " " & s.title;
+		variables.kit.put( arguments.x, arguments.y, variables.kit.trunc( head, arguments.w - len( rt ) - 2 ), variables.CYAN, variables.MANTLE, true );
+		variables.kit.put( arguments.x + arguments.w - len( rt ), arguments.y, rt, variables.SUB, variables.MANTLE );
+		var age = int( ( arguments.st.now - arguments.st.lastOutputAt ) / 1000 );
+		var quiet = age >= 8 ? "   no output for " & span( age * 1000 ) & ( len( arguments.st.leaf ) ? ", running " & arguments.st.leaf : ", still working" ) : "";
+		var tail = len( s.tail ) ? s.tail : "waiting for the first line…";
+		// when it is quiet the line says why: how long, and what the step is running right now
+		if ( len( quiet ) ) quiet = variables.kit.trunc( quiet, max( 20, arguments.w - 14 ) );
+		var room = max( 10, arguments.w - len( quiet ) - 2 );
+		var cx = variables.kit.put( arguments.x + 2, arguments.y + 1, variables.kit.trunc( tail, room ), variables.SUB, variables.MANTLE );
+		if ( len( quiet ) ) variables.kit.put( cx, arguments.y + 1, quiet, age >= 60 ? variables.YELLOW : variables.OVERLAY, variables.MANTLE );
+	}
+
+	// One line with a mark for every step.
+	function strip( st, tick, x, y, w ) {
+		var cx = arguments.x;
+		for ( var s in arguments.st.steps ) {
+			if ( cx + 2 > arguments.x + arguments.w ) break;
+			cx = variables.kit.put( cx, arguments.y, icon( s.state, arguments.tick ) & " ", iconColor( s.state ), variables.MANTLE, s.state == "running" );
+		}
+	}
+
+	// Every step on its own line, a window of them around the running one when the screen is short.
+	function steplist( st, tick, x, y, w, rows ) {
+		var n = arguments.st.steps.len();
+		var first = 1;
+		if ( n > arguments.rows ) {
+			var focus = arguments.st.index > 0 ? arguments.st.index : 1;
+			if ( arguments.st.finished ) {
+				focus = 1;
+				for ( var i = 1; i <= n; i++ ) if ( arguments.st.steps[ i ].state == "failed" ) { focus = i; break; }
+			}
+			first = min( max( 1, focus - int( arguments.rows / 2 ) ), n - arguments.rows + 1 );
+		}
+		for ( var r = 0; r < arguments.rows; r++ ) {
+			var i2 = first + r;
+			if ( i2 > n ) break;
+			var s = arguments.st.steps[ i2 ];
+			var col = s.state == "pending" ? variables.OVERLAY : ( s.state == "running" ? variables.TEXT : variables.SUB );
+			if ( s.state == "failed" ) col = variables.RED;
+			var cx = variables.kit.put( arguments.x, arguments.y + r, icon( s.state, arguments.tick ), iconColor( s.state ), variables.MANTLE, s.state == "running" );
+			var tail = "";
+			if ( s.state == "done" || s.state == "failed" ) tail = "  " & span( s.ended - s.started );
+			if ( s.state == "failed" ) tail = "  exit " & s.exit & tail;
+			variables.kit.put( cx + 1, arguments.y + r, variables.kit.trunc( s.title, arguments.w - len( tail ) - 3 ), col, variables.MANTLE, s.state == "running" );
+			if ( len( tail ) ) variables.kit.put( arguments.x + arguments.w - len( tail ), arguments.y + r, tail, variables.OVERLAY, variables.MANTLE );
+		}
+	}
+
+	// What went wrong, step by step: its exit code and the last lines it printed.
+	function failures( st, run, x, y, w, rows ) {
+		variables.kit.put( arguments.x, arguments.y, "What failed (the log has everything):", variables.SUB, variables.MANTLE );
+		var row = 1;
+		for ( var s in arguments.st.steps ) {
+			if ( s.state != "failed" || row >= arguments.rows ) continue;
+			variables.kit.put( arguments.x, arguments.y + row, variables.kit.trunc( "✗ " & s.title & " (exit " & s.exit & ")", arguments.w ), variables.RED, variables.MANTLE, true );
+			row++;
+			var last = listToArray( arguments.run.lastLines( s.n, 1 ), chr( 10 ), true );
+			if ( last.len() && len( trim( last[ 1 ] ) ) && row < arguments.rows ) {
+				variables.kit.put( arguments.x + 2, arguments.y + row, variables.kit.trunc( last[ 1 ], arguments.w - 2 ), variables.SUB, variables.MANTLE );
+				row++;
+			}
+		}
+	}
+
+	// The log: every line the steps printed, newest at the bottom, scrolled by the arrows.
+	function logPane( app, st, x, y, w, h ) {
+		var rows = arguments.h - 2;
+		if ( rows < 3 ) return;
+		var lines = arguments.st.lines;
+		var total = lines.len() + ( len( trim( arguments.st.partial ) ) ? 1 : 0 );
+		var scroll = min( arguments.app.scroll(), max( 0, total - rows ) );
+		var title = "Log" & ( scroll > 0 ? "  (" & scroll & " lines up, End follows)" : "  (live)" );
+		variables.kit.panel( arguments.x, arguments.y, arguments.w, arguments.h, title, false, 0 );
+		variables.kit.fillRect( arguments.x + 1, arguments.y + 1, arguments.w - 2, arguments.h - 2, variables.CRUST );
+		var last = total - scroll;
+		var first = max( 1, last - rows + 1 );
+		var iw = arguments.w - 4;
+		var idW = 11;
+		var ry = arguments.y + 1;
+		for ( var i = first; i <= last; i++ ) {
+			var id = ""; var text = "";
+			if ( i <= lines.len() ) { id = lines[ i ].id; text = lines[ i ].text; }
+			else { id = arguments.st.index > 0 ? arguments.st.steps[ arguments.st.index ].id : ""; text = arguments.st.partial; }
+			var col = variables.TEXT;
+			if ( reFindNoCase( "\b(error|failed|fatal|cannot|denied|unable)\b", text ) ) col = variables.RED;
+			else if ( reFindNoCase( "\bwarning\b", text ) ) col = variables.YELLOW;
+			else if ( left( text, 3 ) == "==>" ) col = variables.CYAN;
+			variables.kit.put( arguments.x + 2, ry, variables.kit.trunc( id, idW - 1 ), variables.OVERLAY, variables.CRUST );
+			variables.kit.put( arguments.x + 2 + idW, ry, variables.kit.trunc( text, iw - idW ), col, variables.CRUST );
+			ry++;
+		}
+	}
+
+	function keys( app, st, width, height ) {
+		var pairs = [];
+		if ( arguments.st.finished ) {
+			pairs.append( [ "enter", "leave" ] );
+			pairs.append( [ "d", arguments.app.details() ? "summary" : "every step" ] );
+			if ( arguments.app.run().counts().failed || arguments.app.run().counts().stopped ) pairs.append( [ "r", "retry the failed steps" ] );
+			if ( arguments.app.advice().reboot ) pairs.append( [ "b", "reboot" ] );
+			else if ( arguments.app.advice().relogin ) pairs.append( [ "l", "log out" ] );
+		} else pairs.append( [ "ctrl-c", "stop" ] );
+		pairs.append( [ "v", arguments.app.verbose() ? "hide the log" : "show the log" ] );
+		if ( arguments.app.verbose() ) pairs.append( [ "↑↓ PgUp PgDn", "scroll" ] );
+		variables.kit.keybar( 0, arguments.height - 1, arguments.width, pairs );
+	}
+
+	// Asked once before the install: the sudo password, typed hidden. The steps cannot ask for it themselves (the screen owns the terminal).
+	function passwordScreen( app, width, height, tick, phase ) {
+		var top = max( 1, int( ( arguments.height - 14 ) / 2 ) );
+		if ( arguments.height >= 30 ) {
+			var size = arguments.height >= 40 ? "large" : "small";
+			var big = new bxos.Brand().lines( size );
+			var bw = 0; for ( var l in big ) bw = max( bw, len( l ) );
+			top = variables.kit.logo( int( ( arguments.width - bw ) / 2 ), 1, size, arguments.phase, variables.BASE ) + 3;
+		}
+		var w = min( 66, arguments.width - 4 ); var h = 9;
+		var x = int( ( arguments.width - w ) / 2 );
+		variables.kit.fillRect( x, top, w, h, variables.MANTLE );
+		variables.kit.panel( x, top, w, h, "sudo password", true, arguments.phase );
+		variables.kit.put( x + 3, top + 2, "BxOS installs packages with sudo.", variables.TEXT, variables.MANTLE );
+		variables.kit.put( x + 3, top + 3, "Type your password once; the install then runs on its own.", variables.SUB, variables.MANTLE );
+		var label = "Password" & ( len( arguments.app.user() ) ? " for " & arguments.app.user() : "" ) & ":  ";
+		var cx = variables.kit.put( x + 3, top + 5, label, variables.SUB, variables.MANTLE );
+		var dots = arguments.app.maskedPassword();
+		var fieldW = max( 10, w - 6 - len( label ) );
+		variables.kit.fillRect( cx, top + 5, fieldW, 1, variables.SURFACE0 );
+		variables.kit.put( cx + 1, top + 5, right( dots, fieldW - 3 ), variables.GREEN, variables.SURFACE0, true );
+		if ( ( arguments.tick \ 6 ) mod 2 == 0 ) variables.kit.put( cx + 1 + min( len( dots ), fieldW - 3 ), top + 5, "▏", variables.GREEN, variables.SURFACE0 );
+		if ( len( arguments.app.message() ) ) variables.kit.put( x + 3, top + 7, variables.kit.trunc( arguments.app.message(), w - 6 ), variables.YELLOW, variables.MANTLE );
+		variables.kit.keybar( 0, arguments.height - 1, arguments.width, [ [ "enter", "continue" ], [ "esc", "cancel the install" ] ] );
+	}
+
+	function confirmStop( width, height ) {
+		var w = 54; var h = 5;
+		var x = int( ( arguments.width - w ) / 2 ); var y = int( ( arguments.height - h ) / 2 );
+		variables.kit.fillRect( x, y, w, h, variables.MANTLE );
+		variables.kit.panel( x, y, w, h, "Stop the install?", true, 0 );
+		variables.kit.put( x + 3, y + 2, "The running step is killed and the rest is not run.", variables.TEXT, variables.MANTLE );
+		variables.kit.put( x + 3, y + 3, "y", variables.GREEN, variables.MANTLE, true );
+		variables.kit.put( x + 5, y + 3, "stop      any other key goes on", variables.SUB, variables.MANTLE );
+	}
+
+	// Asked before logging out or rebooting from the finish screen.
+	function confirmAction( what, width, height ) {
+		var w = 56; var h = 5;
+		var x = int( ( arguments.width - w ) / 2 ); var y = int( ( arguments.height - h ) / 2 );
+		variables.kit.fillRect( x, y, w, h, variables.MANTLE );
+		variables.kit.panel( x, y, w, h, arguments.what == "reboot" ? "Reboot now?" : "Log out now?", true, 0 );
+		variables.kit.put( x + 3, y + 2, arguments.what == "reboot" ? "Save your work first. The machine restarts at once." : "Save your work first. Your session ends at once.", variables.TEXT, variables.MANTLE );
+		variables.kit.put( x + 3, y + 3, "y", variables.GREEN, variables.MANTLE, true );
+		variables.kit.put( x + 5, y + 3, arguments.what == "reboot" ? "reboot      any other key stays" : "log out      any other key stays", variables.SUB, variables.MANTLE );
+	}
+}

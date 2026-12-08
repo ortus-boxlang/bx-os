@@ -1,6 +1,6 @@
 --!nonstrict
 -- The Notifications panel, three tabs: Notifications (Do Not Disturb, pause, the recent ones as a stack per app, urgent ones on top, pin, open, mute), Pinned and Settings (where and how they show, basic on top, the rest under a
--- collapsed "More options"). Everything runs `bxrig notify ...` (dnd, snooze, clear, settings, list, dismiss, pin, mute, open); the panel holds no notification logic of its own.
+-- collapsed "More options"). Everything runs `bxos notify ...` (dnd, snooze, clear, settings, list, dismiss, pin, mute, open); the panel holds no notification logic of its own.
 local kit = require("./kit.luau")
 local store = require("./store.luau")
 

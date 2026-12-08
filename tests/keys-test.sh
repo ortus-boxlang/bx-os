@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# `bxrig keys show|render`: pure output, no files written. Usage: keys-test.sh [binary]
+# `bxos keys show|render`: pure output, no files written. Usage: keys-test.sh [binary]
 . "$(dirname "$0")/lib/harness.sh"
 out="$("$binary" keys show)"
 [[ "$out" == *"Super+C"* && "$out" == *"Super+Shift+Q"* ]] || fail 'show lists the shortcuts'
 "$binary" keys show --json | jq -e '.command == "keys show" and .ok and (.data.shortcuts | length) > 100' >/dev/null || fail 'show --json envelope'
-# one unbound row per Control Center page: no keys, not rendered, never a conflict. The count follows the page list (src/bxrig/ControlCenterPages.bx),
+# one unbound row per Control Center page: no keys, not rendered, never a conflict. The count follows the page list (src/bxos/ControlCenterPages.bx),
 # so a new page does not break this test.
-pages="$(grep -c '^[[:space:]]*{ id: "' "$(dirname "$0")/../src/bxrig/ControlCenterPages.bx")"
+pages="$(grep -c '^[[:space:]]*{ id: "' "$(dirname "$0")/../src/bxos/ControlCenterPages.bx")"
 "$binary" keys show --json | jq -e --argjson n "$pages" '[.data.shortcuts[] | select(.id | startswith("tui-"))] | length == $n and all(.keys == "")' >/dev/null || fail 'tui rows are unbound'
 "$binary" keys render hyprland | grep -q 'tui databases' && fail 'an unbound row was rendered' || true
 "$binary" keys conflicts --json | jq -e '(.data.within | length) == 0' >/dev/null || fail 'unbound rows are not conflicts'
@@ -22,7 +22,7 @@ mkdir -p "$tmp/home"
 for style in traditional mac; do
 	env HOME="$tmp/home" "$binary" keys style "$style" --yes >/dev/null 2>&1 || fail "keys style $style"
 	env HOME="$tmp/home" "$binary" keys show --json | jq -e '[.data.shortcuts[] | select(.id == "bar-toggle" and .keys == "Super+Shift+Space")] | length == 1' >/dev/null || fail "$style: the Toggle top bar row"
-	env HOME="$tmp/home" "$binary" keys render hyprland | grep -Fq 'mainMod .. " + SHIFT + Space", hl.dsp.exec_cmd([[sh -c '"'"'PATH="$HOME/.local/bin:$PATH"; bxrig appearance bar toggle'"'"']]))' || fail "$style: the Hyprland bind runs appearance bar toggle"
+	env HOME="$tmp/home" "$binary" keys render hyprland | grep -Fq 'mainMod .. " + SHIFT + Space", hl.dsp.exec_cmd([[sh -c '"'"'PATH="$HOME/.local/bin:$PATH"; bxos appearance bar toggle'"'"']]))' || fail "$style: the Hyprland bind runs appearance bar toggle"
 	env HOME="$tmp/home" "$binary" keys conflicts --json | jq -e '.data.ok == true and (.data.within | length) == 0' >/dev/null || fail "$style: keys conflicts is not clean"
 done
 echo "keys tests passed"

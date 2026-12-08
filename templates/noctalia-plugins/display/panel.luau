@@ -1,5 +1,5 @@
 --!nonstrict
--- BxRig Displays: two tabs in one window.
+-- BxOS Displays: two tabs in one window.
 --
 -- Screens: one click layouts (Laptop only, Extend, Mirror, External only: `display layout`), your screens drawn in a row (stacked screens in a column)
 -- with thin drop strips between and around them: drag a screen onto a strip to put it there (`display arrange NAME right-of|left-of|above|below
@@ -12,7 +12,7 @@
 -- Stop, and the AirPlay receive switch (`cast receive on|off`). A missing tool shows how to install it.
 -- Colors are palette roles only: green (primary) means selected or on.
 
-local bxrig = require("./bxrig.luau")
+local bxos = require("./bxos.luau")
 local kit = require("./kit.luau")
 
 local str = kit.str
@@ -41,7 +41,7 @@ local render
 -- ---- reading ----
 
 local function fetch()
-	bxrig.json({ "display", "list", "--json" }, function(data, err)
+	bxos.json({ "display", "list", "--json" }, function(data, err)
 		if err ~= nil then
 			loadError = err
 		else
@@ -68,11 +68,11 @@ local function fetch()
 		end
 		render()
 	end, 30000)
-	bxrig.json({ "display", "brightness", "--json" }, function(data, err)
+	bxos.json({ "display", "brightness", "--json" }, function(data, err)
 		brightness = (err == nil and type(data) == "table") and data.percent or nil
 		render()
 	end)
-	bxrig.json({ "display", "brightness", "status", "--json" }, function(data, err)
+	bxos.json({ "display", "brightness", "status", "--json" }, function(data, err)
 		externalBrightness = {}
 		if err == nil and type(data) == "table" and type(data.monitors) == "table" then
 			for _, monitor in ipairs(data.monitors) do
@@ -81,14 +81,14 @@ local function fetch()
 		end
 		render()
 	end)
-	bxrig.json({ "nightshift", "status", "--json" }, function(data, err)
+	bxos.json({ "nightshift", "status", "--json" }, function(data, err)
 		nightshift = err == nil and data.active == true or nil
 		render()
 	end)
 end
 
 local function fetchCast()
-	bxrig.json({ "cast", "list", "--json" }, function(data, err)
+	bxos.json({ "cast", "list", "--json" }, function(data, err)
 		if err ~= nil then
 			castError = err
 		else
@@ -161,7 +161,7 @@ local function revert()
 	keepDeadline = nil
 	busy = "Going back…"
 	render()
-	bxrig.run({ "display", "revert", "--yes" }, function(ok, msg)
+	bxos.run({ "display", "revert", "--yes" }, function(ok, msg)
 		busy = nil
 		if not ok then
 			errorText = msg ~= "" and msg or "Could not go back"
@@ -170,7 +170,7 @@ local function revert()
 	end, 60000)
 end
 
--- Runs `bxrig display ARGS`; keep = true starts the "Keep these settings?" countdown when it worked.
+-- Runs `bxos display ARGS`; keep = true starts the "Keep these settings?" countdown when it worked.
 local function act(label, args, keep)
 	if busy ~= nil then
 		return
@@ -183,7 +183,7 @@ local function act(label, args, keep)
 		table.insert(argv, a)
 	end
 	table.insert(argv, "--yes")
-	bxrig.run(argv, function(ok, msg)
+	bxos.run(argv, function(ok, msg)
 		busy = nil
 		if ok then
 			if keep then
@@ -202,7 +202,7 @@ local function nightshiftAct(value)
 	end
 	busy = "Night Light"
 	render()
-	bxrig.run({ "nightshift", value and "on" or "off" }, function(ok, msg)
+	bxos.run({ "nightshift", value and "on" or "off" }, function(ok, msg)
 		busy = nil
 		if not ok then
 			errorText = msg ~= "" and msg or "Night Light failed"
@@ -222,7 +222,7 @@ local function castAct(label, args, after)
 	for _, a in ipairs(args) do
 		table.insert(argv, a)
 	end
-	bxrig.run(argv, function(ok, msg)
+	bxos.run(argv, function(ok, msg)
 		busy = nil
 		if not ok then
 			errorText = label .. ": " .. (msg ~= "" and msg or "failed")
@@ -390,7 +390,7 @@ local function canvas()
 	if #ms == 0 then
 		return ui.column({ paddingV = 22, align = "center", gap = 6 }, {
 			ui.glyph({ name = "device-desktop-off", size = 24, color = "on_surface_variant" }),
-			ui.label({ text = loadError ~= nil and loadError or "No screens were read. This works from inside the BxRig shell.", fontSize = 12, color = "on_surface_variant", textAlign = "center", maxLines = 3 }),
+			ui.label({ text = loadError ~= nil and loadError or "No screens were read. This works from inside the BxOS shell.", fontSize = 12, color = "on_surface_variant", textAlign = "center", maxLines = 3 }),
 		})
 	end
 	local widest = 1
@@ -822,7 +822,7 @@ local function castPage()
 		ui.glyph({ name = "brand-apple", size = 22, color = "primary" }),
 		ui.column({ flexGrow = 1, gap = 1 }, {
 			ui.label({ text = "AirPlay receiver", fontSize = 13, fontWeight = "semibold" }),
-			ui.label({ text = "This computer shows as BxRig in Screen Mirroring on your Apple devices", fontSize = 10, color = "on_surface_variant", maxLines = 2 }),
+			ui.label({ text = "This computer shows as BxOS in Screen Mirroring on your Apple devices", fontSize = 10, color = "on_surface_variant", maxLines = 2 }),
 		}),
 		ui.toggle({ checked = rec == "on", enabled = busy == nil, onChange = function(v)
 			castAct("AirPlay receiver", { "receive", v == "true" and "on" or "off" }, fetchCast)
@@ -845,7 +845,7 @@ local function view()
 		end }),
 	}
 	if closeButton then
-		for _, b in ipairs(bxrig.windowButtons({ plugin = "bxrig/display", panel = "panel" })) do
+		for _, b in ipairs(bxos.windowButtons({ plugin = "bxos/display", panel = "panel" })) do
 			table.insert(head, b)
 		end
 	end
@@ -899,7 +899,7 @@ function onClose()
 	if keepDeadline ~= nil then
 		-- closing the window is no answer: the old layout comes back
 		keepDeadline = nil
-		bxrig.run({ "display", "revert" }, function() end, 60000)
+		bxos.run({ "display", "revert" }, function() end, 60000)
 	end
 end
 

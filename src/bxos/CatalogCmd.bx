@@ -1,0 +1,99 @@
+// `bxos catalog list|show|groups|check|coverage|map|version`: reads the app catalog. Every method returns the exit code.
+// --distro=arch|suse|debian|ubuntu reads another distribution's view (default: this machine's, util.Distro().catalogName()).
+class CatalogCmd {
+	function init( cli, catalog ) {
+		variables.cli = arguments.cli;
+		variables.catalog = arguments.catalog;
+		return this;
+	}
+
+	// p: the positionals (catalog first), options: the parsed --flags.
+	function run( p, options, asJson ) {
+		var catVerb = p.len() >= 2 ? p[2] : "";
+		var catArg = p.len() >= 3 ? p[3] : "";
+		var catBad = p.len() > 3 || !arrayFind( [ "list", "show", "groups", "check", "coverage", "map", "version" ], catVerb ) || ( ( catVerb == "show" || catVerb == "map" ) && p.len() != 3 ) || ( catVerb != "show" && catVerb != "map" && p.len() > 2 );
+		var catOpts = [ "json", "group", "category", "tier", "kind", "source", "distro", "write" ];
+		var distro = lCase( options.distro ?: "" );
+		if ( len( distro ) && !arrayFind( variables.catalog.distros(), distro ) ) catBad = true;
+		for ( var o in options ) if ( !arrayFind( catOpts, o ) && !arrayFind( [ "yes", "dry-run", "force", "quiet" ], o ) ) catBad = true;
+		if ( catBad ) {
+			println( new bxos.CommandSpec().usage( "catalog" ) );
+			return new bxos.util.Exit().usage();
+		}
+		if ( catVerb == "map" ) return new bxos.CatalogMap( variables.cli ).run( catArg, structKeyExists( options, "write" ), asJson );
+		var cat = variables.catalog.load( distro );
+		if ( catVerb == "version" ) {
+			if ( asJson ) println( variables.cli.envelope( "catalog version", 0, { catalog_version: cat.catalog_version, schema: cat.schema, apps: cat.apps.len(), distro: cat.distro } ) );
+			else println( "catalog " & cat.catalog_version & " (schema " & cat.schema & ", " & cat.apps.len() & " apps on " & cat.distro & ")" );
+			return new bxos.util.Exit().ok();
+		}
+		if ( catVerb == "groups" ) {
+			var rows = [];
+			for ( var g in cat.groups ) {
+				var cs = cat.categories.filter( function( c ) { return c.group == g.id; } ).map( function( c ) { return c.title; } );
+				var n = cat.apps.filter( function( a ) { return a.group == g.id; } ).len();
+				rows.append( { id: g.id, title: g.title, blurb: g.blurb, order: g.order, apps: n, categories: cs } );
+			}
+			if ( asJson ) println( variables.cli.envelope( "catalog groups", 0, rows ) );
+			else for ( var r in rows ) println( r.id & ": " & r.title & " (" & r.apps & " apps) - " & r.categories.toList( ", " ) );
+			return new bxos.util.Exit().ok();
+		}
+		if ( catVerb == "show" ) {
+			var found = variables.catalog.find( cat, catArg );
+			if ( structIsEmpty( found ) && arrayFind( cat.unavailable, catArg ) ) {
+				println( catArg & " is not available on " & cat.distro );
+				return new bxos.util.Exit().precondition();
+			}
+			if ( structIsEmpty( found ) ) {
+				println( "Unknown catalog id: " & catArg );
+				return new bxos.util.Exit().timeout();
+			}
+			if ( asJson ) {
+				println( variables.cli.envelope( "catalog show", 0, found ) );
+			} else {
+				println( found.name & " (" & found.id & ")" );
+				println( found.description );
+				println( "group: " & found.group & "/" & found.category & "  tier: " & found.tier & "  kind: " & found.kind );
+				println( "source: " & found.source & ( structKeyExists( found, "targets" ) ? "  targets: " & found.targets.toList( " " ) : "" ) & ( structKeyExists( found, "url" ) ? "  url: " & found.url : "" ) );
+				if ( structKeyExists( found, "homepage" ) ) println( "homepage: " & found.homepage );
+				if ( !isNull( found.macos ) ) println( "macOS: " & found.macos );
+				if ( structKeyExists( found, "note" ) ) println( "note: " & found.note );
+			}
+			return new bxos.util.Exit().ok();
+		}
+		if ( catVerb == "check" ) {
+			var res = variables.catalog.checkAll();
+			var code = res.errors.len() ? 1 : 0;
+			if ( asJson ) {
+				println( variables.cli.envelope( "catalog check", code, res ) );
+			} else {
+				for ( var e in res.errors ) println( "error: " & e );
+				for ( var w in res.warnings ) println( "warning: " & w );
+				var parts = [];
+				for ( var d in variables.catalog.distros() ) if ( structKeyExists( res.coverage, d ) ) parts.append( d & " " & res.coverage[ d ].offered );
+				println( "catalog check: " & res.errors.len() & " errors, " & res.warnings.len() & " warnings, " & jsonDeserialize( new bxos.CatalogData().json() ).apps.len() & " apps (" & parts.toList( ", " ) & ")" );
+			}
+			return code;
+		}
+		if ( catVerb == "coverage" ) {
+			var all = variables.catalog.checkAll().coverage;
+			var rows = [];
+			for ( var d in variables.catalog.distros() ) if ( structKeyExists( all, d ) && ( !len( distro ) || d == distro ) ) rows.append( { distro: d, offered: all[ d ].offered, total: all[ d ].total, unavailable: all[ d ].unavailable } );
+			if ( asJson ) println( variables.cli.envelope( "catalog coverage", 0, { distros: rows } ) );
+			else for ( var r in rows ) println( left( r.distro & "          ", 8 ) & r.offered & " of " & r.total & " apps" & ( len( distro ) && r.unavailable.len() ? chr( 10 ) & "  not available: " & r.unavailable.toList( ", " ) : "" ) );
+			return new bxos.util.Exit().ok();
+		}
+		// list
+		var sel = cat.apps.filter( function( a ) {
+				if ( structKeyExists( options, "group" ) && a.group != options.group ) return false;
+				if ( structKeyExists( options, "category" ) && a.category != options.category ) return false;
+				if ( structKeyExists( options, "tier" ) && a.tier != options.tier ) return false;
+				if ( structKeyExists( options, "kind" ) && a.kind != options.kind ) return false;
+				if ( structKeyExists( options, "source" ) && a.source != options.source ) return false;
+				return true;
+			} );
+		if ( asJson ) println( variables.cli.envelope( "catalog list", 0, sel ) );
+		else for ( var a in sel ) println( variables.catalog.row( a ) );
+		return new bxos.util.Exit().ok();
+	}
+}

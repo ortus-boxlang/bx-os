@@ -1,12 +1,12 @@
 ---
 title: Design records
 order: 100
-summary: The decisions and contracts behind BxRig, for people working on it.
+summary: The decisions and contracts behind BxOS, for people working on it.
 ---
 
 # Design records
 
-These are the long-form records behind BxRig {{ version }}. To build something, start with the [Developer section](../developer/index.md); come here for the why.
+These are the long-form records behind BxOS {{ version }}. To build something, start with the [Developer section](../developer/index.md); come here for the why.
 
 - [Command contract](COMMAND-CONTRACT.md): every command, exit code and file.
 - [Shortcut decisions](SHORTCUTS-DECISIONS.md): two key styles, one table.

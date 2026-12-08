@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# `bxrig system lock|suspend|logout|reboot|shutdown` with fake noctalia, loginctl and systemctl. Usage: system-actions-test.sh BINARY
+# `bxos system lock|suspend|logout|reboot|shutdown` with fake noctalia, loginctl and systemctl. Usage: system-actions-test.sh BINARY
 . "$(dirname "$0")/lib/harness.sh"
 mkdir -p "$tmp/bin" "$tmp/home"; export LOG="$tmp/log"; : > "$LOG"
 for t in noctalia loginctl systemctl; do printf '#!/usr/bin/env bash\necho "%s $*" >> "$LOG"\n' "$t" > "$tmp/bin/$t"; done

@@ -1,18 +1,18 @@
 --!nonstrict
--- BxRig Agents panel: header "Agents" with today's token count, then per agent
+-- BxOS Agents panel: header "Agents" with today's token count, then per agent
 -- a name row with a launch button (">_") and per account its plan, an ACTIVE
 -- badge and one meter row per limit (label, used bar, reset countdown).
 --
--- Data: `bxrig ai panel --json`, fetched on open and every 60 s while open. It holds the
+-- Data: `bxos ai panel --json`, fetched on open and every 60 s while open. It holds the
 -- installed agents plus the ones added, minus the ones removed.
--- Launch: `bxrig ai launch <id>` (detached; the panel closes).
--- "Edit agents" (footer) lists every known agent (`bxrig ai panel list --json`) with a
--- Show/Hide button: `bxrig ai panel add|remove <id> --yes`.
--- Four tabs: Agents (the above), Boxy (your default BoxLang agent, boxy.luau), Local (BxRig's local AI on llama.cpp, local.luau) and BoxLang
+-- Launch: `bxos ai launch <id>` (detached; the panel closes).
+-- "Edit agents" (footer) lists every known agent (`bxos ai panel list --json`) with a
+-- Show/Hide button: `bxos ai panel add|remove <id> --yes`.
+-- Four tabs: Agents (the above), Boxy (your default BoxLang agent, boxy.luau), Local (BxOS's local AI on llama.cpp, local.luau) and BoxLang
 -- (every bx-agents agent, boxlang.luau).
 -- Colors are palette roles only, so the panel follows the active theme.
 
-local bxrig = require("./bxrig.luau")
+local bxos = require("./bxos.luau")
 local kit = require("./kit.luau")
 local localAi = require("./local.luau")
 local boxlang = require("./boxlang.luau")
@@ -39,7 +39,7 @@ local AGENT_GLYPHS = {
 	["gemini"] = "sparkles",
 	["copilot"] = "brand-github-copilot",
 	["github-copilot"] = "brand-github-copilot",
-	-- the ids `bxrig ai panel` uses
+	-- the ids `bxos ai panel` uses
 	["codex-cli"] = "brand-openai",
 	["opencode-cli"] = "code",
 	["gemini-cli"] = "sparkles",
@@ -150,7 +150,7 @@ local function agentBlock(agent, index)
 		enabled = installed and id ~= "",
 		tooltip = "Launch " .. str(agent.name ~= nil and agent.name or id),
 		onClick = function()
-			bxrig.run({ "ai", "launch", id })
+			bxos.run({ "ai", "launch", id })
 			panel.close()
 		end,
 	}))
@@ -198,7 +198,7 @@ local function editRow(row, index)
 			onClick = function()
 				busyId = id
 				render()
-				bxrig.run({ "ai", "panel", shown and "remove" or "add", id, "--yes" }, function(ok, msg)
+				bxos.run({ "ai", "panel", shown and "remove" or "add", id, "--yes" }, function(ok, msg)
 					busyId = nil
 					if not ok then
 						errorText = msg
@@ -269,9 +269,9 @@ local function footer()
 		})
 	end
 	return ui.row({ align = "center", gap = 8 }, {
-		-- what leaves this machine: which agents use the cloud, keys, MCP servers, telemetry (`bxrig tui privacy`)
+		-- what leaves this machine: which agents use the cloud, keys, MCP servers, telemetry (`bxos tui privacy`)
 		ui.button({ text = "Privacy", glyph = "shield-check", variant = "ghost", controlSize = "sm", onClick = function()
-			noctalia.runInTerminal("'" .. string.gsub(bxrig.command(), "'", "'\\''") .. "' tui privacy")
+			noctalia.runInTerminal("'" .. string.gsub(bxos.command(), "'", "'\\''") .. "' tui privacy")
 			panel.close()
 		end }),
 		ui.spacer({ flexGrow = 1 }),
@@ -297,7 +297,7 @@ function render()
 		ui.button({ glyph = "refresh", variant = "ghost", controlSize = "sm", tooltip = "Refresh", onClick = "onRefresh" }),
 	}
 	if closeButton then
-		for _, b in ipairs(bxrig.windowButtons({ plugin = "bxrig/agents", panel = "panel", tui = "ai-agents" })) do
+		for _, b in ipairs(bxos.windowButtons({ plugin = "bxos/agents", panel = "panel", tui = "ai-agents" })) do
 			table.insert(header, b)
 		end
 table.insert(header, ui.button({ glyph = "close", variant = "ghost", controlSize = "sm", onClick = "onCloseClicked" }))
@@ -351,7 +351,7 @@ table.insert(header, ui.button({ glyph = "close", variant = "ghost", controlSize
 end
 
 function fetchChoices()
-	bxrig.json({ "ai", "panel", "list", "--json" }, function(result, err)
+	bxos.json({ "ai", "panel", "list", "--json" }, function(result, err)
 		if err ~= nil then
 			errorText = err
 		else
@@ -367,7 +367,7 @@ function fetch()
 	end
 	loading = true
 	lastFetchMs = noctalia.nowMs()
-	bxrig.json({ "ai", "panel", "--json" }, function(result, err)
+	bxos.json({ "ai", "panel", "--json" }, function(result, err)
 		loading = false
 		if err ~= nil then
 			errorText = err

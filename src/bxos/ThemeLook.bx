@@ -1,0 +1,63 @@
+// The bar, dock and island look a theme comes with (look.toml next to colors.toml). `bxos theme set` applies it; `bxos theme look NAME` shows it.
+//   [bar]     position top|bottom|left|right, style opaque|glassy|clear, mode always|autohide|smart, layout minimal|standard|dense
+//   [dock]    position bottom|left|right, background clear|glass|solid, mode always|autohide|smart
+//   [island]  any key of `bxos appearance island` (at-rest, rest-weather, ...)
+// Every key becomes one `bxos appearance ...` command, so the look goes through the same checks and the same saved state as a change by hand.
+/**
+ * Reads a theme's look.toml and turns it into the `bxos appearance` commands that apply it.
+ *
+ * Used by bxos.Theme (`theme set`, `theme look`).
+ */
+class ThemeLook {
+	/**
+	 * The sections a look may have and the keys each one takes.
+	 *
+	 * @return A struct section -> array of allowed keys (island keys are checked by the island command itself, so its list is empty).
+	 */
+	function sections() {
+		return { bar: [ "position", "style", "mode", "layout" ], dock: [ "position", "background", "mode" ], island: [] };
+	}
+
+	/**
+	 * Parses the text of a look.toml.
+	 *
+	 * Only `[section]` headers, `key = "value"` lines and `#` comment lines are read; anything else is ignored.
+	 *
+	 * @param text The file's text.
+	 *
+	 * @return A struct { bar, dock, island }, each a struct key -> value ({} when the section is missing).
+	 */
+	function parse( text ) {
+		var out = { bar: {}, dock: {}, island: {} };
+		var sec = "";
+		for ( var raw in listToArray( replace( arguments.text, chr( 13 ), "", "all" ), chr( 10 ) ) ) {
+			var ln = trim( raw );
+			if ( !len( ln ) || left( ln, 1 ) == chr( 35 ) ) continue;
+			if ( left( ln, 1 ) == "[" && right( ln, 1 ) == "]" ) { sec = mid( ln, 2, len( ln ) - 2 ); continue; }
+			var cut = find( "=", ln );
+			if ( !cut || !structKeyExists( out, sec ) ) continue;
+			var k = trim( left( ln, cut - 1 ) );
+			var v = trim( mid( ln, cut + 1, len( ln ) ) );
+			if ( len( v ) >= 2 && left( v, 1 ) == chr( 34 ) && right( v, 1 ) == chr( 34 ) ) v = mid( v, 2, len( v ) - 2 );
+			out[ sec ][ k ] = v;
+		}
+		return out;
+	}
+
+	/**
+	 * The `bxos appearance` commands that apply a look, in a safe order (the bar layout last, since it rewrites the Noctalia config).
+	 *
+	 * @param look A parsed look from parse().
+	 *
+	 * @return An array of { title, argv }, argv being the words after `bxos`.
+	 */
+	function steps( look ) {
+		var out = [];
+		var l = arguments.look;
+		for ( var k in [ "position", "style", "mode" ] ) if ( structKeyExists( l.bar, k ) ) out.append( { title: "bar " & k & " " & l.bar[ k ], argv: [ "appearance", "bar", k, l.bar[ k ] ] } );
+		for ( var d in [ "position", "background", "mode" ] ) if ( structKeyExists( l.dock, d ) ) out.append( { title: "dock " & d & " " & l.dock[ d ], argv: [ "appearance", "dock", d, l.dock[ d ] ] } );
+		for ( var i in structKeyArray( l.island ) ) out.append( { title: "island " & i & " " & l.island[ i ], argv: [ "appearance", "island", "set", i, l.island[ i ] ] } );
+		if ( structKeyExists( l.bar, "layout" ) ) out.append( { title: "bar layout " & l.bar.layout, argv: [ "appearance", "bar", "layout", l.bar.layout ] } );
+		return out;
+	}
+}

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# `bxrig input status|offer|apple|logitech|undo` with a fake sysfs (BXRIG_SYS_HID, BXRIG_SYS_INPUT, BXRIG_SYS_MODULE, BXRIG_HID_DRIVERS) and fake tools. Usage: input-test.sh BINARY
+# `bxos input status|offer|apple|logitech|undo` with a fake sysfs (BXOS_SYS_HID, BXOS_SYS_INPUT, BXOS_SYS_MODULE, BXOS_HID_DRIVERS) and fake tools. Usage: input-test.sh BINARY
 . "$(dirname "$0")/lib/harness.sh"
 mkdir -p "$tmp/bin" "$tmp/home" "$tmp/st" "$tmp/mp" "$tmp/udev"; export LOG="$tmp/log" PKGS="$tmp/pkgs"; : > "$LOG"; : > "$PKGS"
 stub_id; stub_sudo_log
@@ -26,8 +26,8 @@ nogame="$(sys nogame)"; cp -r "$logi"/hid/. "$nogame/hid/"
 mk "$logi" 0003:046D:C08B.0005 hid-generic 0003:0000046D:0000C08B 'Logitech G502 HERO Gaming Mouse'
 both="$(sys both)"; cp -r "$apple"/hid/. "$both/hid/"; cp -r "$logi"/hid/. "$both/hid/"
 SYS="$none"
-run() { env HOME="$tmp/home" BXRIG_STATE_HOME="$tmp/st" BXRIG_CONFIG_HOME="$tmp/cfg" BXRIG_SYS_HID="$SYS/hid" BXRIG_SYS_INPUT="$SYS/in" BXRIG_SYS_MODULE="$SYS/mod" BXRIG_HID_DRIVERS="$SYS/drv" \
-	BXRIG_MODPROBE_DIR="$tmp/mp" BXRIG_UDEV_DIR="$tmp/udev" BXRIG_DESKTOP="${DESK:-}" PATH="$tmp/bin:$PATH" LOG="$LOG" PKGS="$PKGS" "$@"; }
+run() { env HOME="$tmp/home" BXOS_STATE_HOME="$tmp/st" BXOS_CONFIG_HOME="$tmp/cfg" BXOS_SYS_HID="$SYS/hid" BXOS_SYS_INPUT="$SYS/in" BXOS_SYS_MODULE="$SYS/mod" BXOS_HID_DRIVERS="$SYS/drv" \
+	BXOS_MODPROBE_DIR="$tmp/mp" BXOS_UDEV_DIR="$tmp/udev" BXOS_DESKTOP="${DESK:-}" PATH="$tmp/bin:$PATH" LOG="$LOG" PKGS="$PKGS" "$@"; }
 rj() { run "$@" || true; }
 logged() { grep -qF -- "$1" "$LOG"; }
 
@@ -82,17 +82,17 @@ rj "$binary" input offer --json | jq -e '.data.install == ["solaar","libratbag",
 SYS="$logi"; : > "$LOG"
 run "$binary" input offer --yes >/dev/null || fail "offer --yes: exit $?"
 logged 'sudo pacman -S --needed --noconfirm solaar libratbag piper upower' || fail "the install command: $(cat "$LOG")"
-jq -e '(.packages | sort) == ["libratbag","piper","solaar","upower"]' "$tmp/st/bxrig/input-helpers.json" >/dev/null || fail "the state file: $(cat "$tmp/st/bxrig/input-helpers.json" 2>/dev/null)"
+jq -e '(.packages | sort) == ["libratbag","piper","solaar","upower"]' "$tmp/st/bxos/input-helpers.json" >/dev/null || fail "the state file: $(cat "$tmp/st/bxos/input-helpers.json" 2>/dev/null)"
 [[ "$(code "$binary" input undo)" == 2 ]] || fail 'undo is a plan until --yes'
 : > "$LOG"; [[ "$(code "$binary" input undo --dry-run)" == 0 && ! -s "$LOG" ]] || fail 'undo --dry-run changes nothing'
 run "$binary" input undo --yes >/dev/null || fail 'undo --yes'
 logged 'sudo pacman -Rns --noconfirm' && logged 'solaar' || fail "undo removes the packages: $(cat "$LOG")"
-[[ ! -e "$tmp/st/bxrig/input-helpers.json" ]] || fail 'undo forgets the state'
+[[ ! -e "$tmp/st/bxos/input-helpers.json" ]] || fail 'undo forgets the state'
 [[ "$(code "$binary" input undo)" == 4 ]] || fail 'nothing to undo exits 4'
 # a failing pacman is exit 5
 stub pacman 'case "$1" in -Qq) cat "$PKGS" ;; *) exit 1 ;; esac'
 [[ "$(code "$binary" input offer --yes)" == 5 ]] || fail 'a failed pacman exits 5'
-[[ ! -e "$tmp/st/bxrig/input-helpers.json" ]] || fail 'nothing was installed, nothing is remembered'
+[[ ! -e "$tmp/st/bxos/input-helpers.json" ]] || fail 'nothing was installed, nothing is remembered'
 stub pacman 'case "$1" in -Qq) cat "$PKGS" ;; *) echo "pacman $*" >> "$LOG" ;; esac'
 
 # ---- paired but not connected (bluetoothctl) and the upower battery ----
@@ -119,26 +119,26 @@ BT=inactive rj "$binary" input apple | grep -q 'FIX   bluetooth service' || fail
 for bad in 64 -1 abc 3.5 ""; do [[ "$(code "$binary" input apple --scroll-speed="$bad" --yes)" == 2 ]] || fail "--scroll-speed=$bad exits 2"; done
 [[ "$(code "$binary" input apple --scroll-speed)" == 2 ]] || fail 'a bare --scroll-speed exits 2'
 : > "$LOG"; [[ "$(code "$binary" input apple --scroll-speed=48)" == 2 ]] || fail 'the setter is a plan until --yes'
-[[ ! -e "$tmp/mp/bxrig-magicmouse.conf" ]] || fail 'a plan wrote the file'
+[[ ! -e "$tmp/mp/bxos-magicmouse.conf" ]] || fail 'a plan wrote the file'
 rj "$binary" input apple --scroll-speed=48 --dry-run | grep -q 'options hid_magicmouse scroll_speed=48' || fail 'the plan shows the option line'
 rj "$binary" input apple --scroll-speed=48 --yes | grep -q 'applies the next time the module loads' || fail 'apple --yes says when it applies'
-grep -qx 'options hid_magicmouse scroll_speed=48' "$tmp/mp/bxrig-magicmouse.conf" || fail "the modprobe.d file: $(cat "$tmp/mp/bxrig-magicmouse.conf" 2>/dev/null)"
+grep -qx 'options hid_magicmouse scroll_speed=48' "$tmp/mp/bxos-magicmouse.conf" || fail "the modprobe.d file: $(cat "$tmp/mp/bxos-magicmouse.conf" 2>/dev/null)"
 logged 'sudo install -Dm644' || fail 'the file is written with sudo install'
-run "$binary" input apple --scroll-speed=0 --yes >/dev/null; grep -qx 'options hid_magicmouse scroll_speed=0' "$tmp/mp/bxrig-magicmouse.conf" || fail 'scroll-speed 0 is allowed and rewrites the file'
-run "$binary" input apple --scroll-speed=63 --yes >/dev/null; grep -q 'scroll_speed=63' "$tmp/mp/bxrig-magicmouse.conf" || fail 'scroll-speed 63 is allowed'
-jq -e '.files == ["'"$tmp"'/mp/bxrig-magicmouse.conf"]' "$tmp/st/bxrig/input-helpers.json" >/dev/null || fail 'the file is remembered for undo'
+run "$binary" input apple --scroll-speed=0 --yes >/dev/null; grep -qx 'options hid_magicmouse scroll_speed=0' "$tmp/mp/bxos-magicmouse.conf" || fail 'scroll-speed 0 is allowed and rewrites the file'
+run "$binary" input apple --scroll-speed=63 --yes >/dev/null; grep -q 'scroll_speed=63' "$tmp/mp/bxos-magicmouse.conf" || fail 'scroll-speed 63 is allowed'
+jq -e '.files == ["'"$tmp"'/mp/bxos-magicmouse.conf"]' "$tmp/st/bxos/input-helpers.json" >/dev/null || fail 'the file is remembered for undo'
 # a built-in driver: modprobe.d is not read, the plan says so
 rm "$apple/mod/hid_magicmouse/initstate"
 rj "$binary" input apple --scroll-speed=10 --dry-run | grep -q 'built into this kernel.*kernel command line' || fail 'built-in warning'
 rj "$binary" input apple | grep -q 'ok    kernel driver hid_magicmouse: built-in' || fail 'built-in is ok'
 # undo removes the file with sudo rm
 : > "$LOG"; run "$binary" input undo --yes >/dev/null || fail 'undo with a file'
-logged "sudo rm -f $tmp/mp/bxrig-magicmouse.conf" || fail "undo removes the file: $(cat "$LOG")"
-# a file that is not BxRig's is not overwritten
-echo 'options hid_magicmouse scroll_speed=5' > "$tmp/mp/bxrig-magicmouse.conf"
+logged "sudo rm -f $tmp/mp/bxos-magicmouse.conf" || fail "undo removes the file: $(cat "$LOG")"
+# a file that is not BxOS's is not overwritten
+echo 'options hid_magicmouse scroll_speed=5' > "$tmp/mp/bxos-magicmouse.conf"
 [[ "$(code "$binary" input apple --scroll-speed=20 --yes)" == 8 ]] || fail 'a foreign modprobe file exits 8'
-grep -q 'scroll_speed=5' "$tmp/mp/bxrig-magicmouse.conf" || fail 'a foreign file is kept'
-rm "$tmp/mp/bxrig-magicmouse.conf"
+grep -q 'scroll_speed=5' "$tmp/mp/bxos-magicmouse.conf" || fail 'a foreign file is kept'
+rm "$tmp/mp/bxos-magicmouse.conf"
 # the driver registered with the HID bus counts as built in
 rm -r "$apple/mod/hid_magicmouse"; mkdir -p "$apple/drv/magicmouse"
 rj "$binary" input apple --json | jq -e '.data.driver.state == "built-in"' >/dev/null || fail 'a registered HID driver is built in'

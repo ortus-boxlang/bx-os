@@ -1,5 +1,5 @@
 --!nonstrict
--- BxRig Island settings: the panel for `bxrig appearance island`, in four tabs like the island itself is built.
+-- BxOS Island settings: the panel for `bxos appearance island`, in four tabs like the island itself is built.
 --   Layout    what the pill shows when nothing is going on
 --   Content   which sources the pill shows, in the order you set
 --   Activity  which short news the pill announces and for how many seconds
@@ -7,13 +7,13 @@
 -- It reads `appearance island --json` and writes one setting at a time with `appearance island set KEY VALUE`; the pill and the card pick the change
 -- up within 30 seconds (the pill) or when they next open (the card).
 
-local bxrig = require("./bxrig.luau")
+local bxos = require("./bxos.luau")
 
 local TABS = { { "layout", "Layout" }, { "content", "Content" }, { "activity", "Activity" }, { "behavior", "Behavior" } }
 local TITLES = {
 	recording = "Recording timer", timer = "Timer", downloads = "Downloads", media = "Now playing",
 	controls = "Controls", music = "Now Playing", capture = "Capture", files = "Files", agents = "AI", calendar = "Calendar",
-	usb = "A drive is plugged in", ai = "An AI session finished", bxrig = "BxRig AI sessions",
+	usb = "A drive is plugged in", ai = "An AI session finished", bxos = "BxOS AI sessions",
 	screenshot = "A screenshot is saved", recording = "A recording is saved", color = "A colour is copied", ocr = "Text is copied (OCR)", qr = "A QR code is copied", custom = "Other announcements",
 }
 local ALL = {
@@ -40,7 +40,7 @@ local function has(list, id)
 end
 
 local function fetch()
-	bxrig.json({ "appearance", "island", "--json" }, function(d, err)
+	bxos.json({ "appearance", "island", "--json" }, function(d, err)
 		D = d
 		errorText = err
 		for _, row in ipairs(d and d.settings or {}) do
@@ -54,7 +54,7 @@ end
 
 -- Writes one setting, then reads everything again.
 local function save(key, value)
-	bxrig.run({ "appearance", "island", "set", key, value }, function(ok, msg)
+	bxos.run({ "appearance", "island", "set", key, value }, function(ok, msg)
 		errorText = ok and nil or msg
 		fetch()
 	end)
@@ -135,7 +135,7 @@ local function layoutTab()
 		section("AT REST", "What the pill shows while nothing is going on.", {
 			segmented("at-rest", "at_rest", { { "weather", "Weather" }, { "clock", "Clock" }, { "last", "Last page" }, { "glyph", "Fixed icon" }, { "hidden", "Hidden" } }),
 		}),
-		section("WEATHER", "How much of the weather of your place the pill shows (set the place with bxrig weather place).", {
+		section("WEATHER", "How much of the weather of your place the pill shows (set the place with bxos weather place).", {
 			segmented("rest-weather", "rest_weather", { { "icon", "Icon" }, { "temp", "Temperature" }, { "icon-temp", "Icon and temperature" }, { "full", "Full" } }),
 		}),
 	}
@@ -197,7 +197,7 @@ function render()
 		end
 		table.insert(body, ui.row({ gap = 8, justify = "end" }, {
 			ui.button({ key = "reset", text = "Reset to defaults", variant = "ghost", controlSize = "sm", onClick = function()
-				bxrig.run({ "appearance", "island", "reset" }, function() fetch() end)
+				bxos.run({ "appearance", "island", "reset" }, function() fetch() end)
 			end }),
 		}))
 	end

@@ -1,12 +1,12 @@
 --!nonstrict
--- BxRig panel framework: how a BxRig Noctalia panel is built. A panel is one object made from a definition; the framework owns what every
--- panel had to do by hand: its state and re-render, the lifecycle (open, keys, close), fetching from `bxrig ... --json` without showing a
+-- BxOS panel framework: how a BxOS Noctalia panel is built. A panel is one object made from a definition; the framework owns what every
+-- panel had to do by hand: its state and re-render, the lifecycle (open, keys, close), fetching from `bxos ... --json` without showing a
 -- late answer, the double-Enter guard, popup and window (detach) mode, and the standard layout. The panel writes only what is its own:
 -- the state it starts with, a view that turns state into a ui tree, its keys, and what to load.
 --
 --   local framework = require("./framework.luau")
 --   local P = framework.panel({
---       plugin = "bxrig/launcher", id = "emoji",       -- the popup entry; its window twin is id .. "-window"
+--       plugin = "bxos/launcher", id = "emoji",       -- the popup entry; its window twin is id .. "-window"
 --       state = function() return { rows = {}, selected = 1 } end,   -- the state a panel opens with (a table or a function that returns one)
 --       layout = function(self, width, height) end,    -- window mode only: lay the panel out for the screen (width, height are logical px)
 --       open = function(self, context) end,            -- after the state is reset, before the first render; start loading here
@@ -23,9 +23,9 @@
 --   P.state                    the current state table (read it in view and in handlers)
 --   P:set(patch)               merge the patch into the state and re-render
 --   P:render()                 re-render from the state
---   P:fetch(args, onData)      run `bxrig args` (the framework adds --json); sets state.loading and state.error; calls onData(data) only for
+--   P:fetch(args, onData)      run `bxos args` (the framework adds --json); sets state.loading and state.error; calls onData(data) only for
 --                              the latest request of its channel, then re-renders. opts: { timeout = ms, channel = "name", onError = fn(err) }
---   P:run(args, onDone)        run a bxrig command without waiting on its data: onDone(ok, message)
+--   P:run(args, onDone)        run a bxos command without waiting on its data: onDone(ok, message)
 --   P:move(delta, count)       move state.selected by delta inside 1..count and re-render
 --   P:submitOnce(fn)           run fn unless it ran in the last 300 ms; returns whether it ran
 --   P:swap() / P:close()       swap popup and window / close the panel
@@ -35,7 +35,7 @@
 -- State is plain Lua; the framework never reads it except state.loading and state.error. The view never changes state.
 -- Colors are palette roles only, so a panel built on the framework follows the active theme.
 
-local bxrig = require("./bxrig.luau")
+local bxos = require("./bxos.luau")
 local kit = require("./kit.luau")
 
 local M = {}
@@ -58,7 +58,7 @@ function M.panel(def)
 	self.def = def
 	self.plugin = def.plugin
 	self.id = def.id
-	self.window = bxrig.isWindow()
+	self.window = bxos.isWindow()
 	self.state = {}
 	self._channels = {}
 	self._once = kit.once(def.submitMs or 300)
@@ -110,7 +110,7 @@ function Panel:_channel(name)
 	return ch
 end
 
--- Runs `bxrig ARGS --json`; the answer reaches onData only while it is the latest request of its channel (opts.channel, default "main").
+-- Runs `bxos ARGS --json`; the answer reaches onData only while it is the latest request of its channel (opts.channel, default "main").
 -- Only the main channel drives state.loading and state.error.
 function Panel:fetch(args, onData, opts)
 	local channel = self:_channel(opts and opts.channel or "main")
@@ -124,7 +124,7 @@ function Panel:fetch(args, onData, opts)
 	if isMain then
 		self.state.loading = true
 	end
-	bxrig.json(full, function(data, err)
+	bxos.json(full, function(data, err)
 		if not channel.isCurrent(mine) then
 			return
 		end
@@ -148,9 +148,9 @@ function Panel:fetch(args, onData, opts)
 	end, opts and opts.timeout or 15000)
 end
 
--- Runs a bxrig command that has no data to show: onDone(ok, message) is optional.
+-- Runs a bxos command that has no data to show: onDone(ok, message) is optional.
 function Panel:run(args, onDone, timeout)
-	bxrig.run(args, onDone, timeout)
+	bxos.run(args, onDone, timeout)
 end
 
 -- Moves state.selected by delta, kept inside 1..count, and draws again.

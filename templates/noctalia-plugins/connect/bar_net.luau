@@ -39,11 +39,11 @@ function onClick()
 	elseif store.get("net_tab") == "eth" and not net.ethernet.plugged then
 		store.set("net_tab", "wifi")
 	end
-	noctalia.togglePanel("bxrig/connect:network")
+	noctalia.togglePanel("bxos/connect:network")
 end
 
 function onRightClick()
-	noctalia.togglePanel("bxrig/connect:netmenu")
+	noctalia.togglePanel("bxos/connect:netmenu")
 end
 
 noctalia.setUpdateInterval(1000)

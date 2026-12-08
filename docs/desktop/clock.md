@@ -27,21 +27,21 @@ Click the clock in the bar (or press <kbd>Super</kbd>+<kbd>Alt</kbd>+<kbd>W</kbd
 Type a place the way you say it. The place search (Open-Meteo, no key) finds it in any language and answers in the language of your system:
 
 ```bash
-bxrig weather in Mexico City
-bxrig weather en Tokio
-bxrig time in Sydney
-bxrig time world add "Ciudad de México" --yes
-bxrig time zone Madrid --yes
+bxos weather in Mexico City
+bxos weather en Tokio
+bxos time in Sydney
+bxos time world add "Ciudad de México" --yes
+bxos time zone Madrid --yes
 ```
 
 The first match is used and the others are listed. Only the coordinates go to the weather service. A reading is kept for 15 minutes and, with no network, the last one is shown and marked as stale. The words of a weather code ("Light rain") are English for now.
 
-Your own place and units are in `~/.config/bxrig/weather.json`:
+Your own place and units are in `~/.config/bxos/weather.json`:
 
 ```bash
-bxrig weather place Madrid --yes     # set it by name
-bxrig weather place auto --yes       # guess it from your IP address (ipwho.is sees the address; asked first)
-bxrig weather units auto|c|f --yes   # auto: Fahrenheit for US, LR, MM, BS, BZ, KY and PW locales
+bxos weather place Madrid --yes     # set it by name
+bxos weather place auto --yes       # guess it from your IP address (ipwho.is sees the address; asked first)
+bxos weather units auto|c|f --yes   # auto: Fahrenheit for US, LR, MM, BS, BZ, KY and PW locales
 ```
 
 ## Weather on the bar
@@ -50,15 +50,15 @@ The bar clock shows only the date and time. Weather stays in the cities on the C
 
 ## This computer's zone
 
-The Zone page shows the zone and has the automatic switch (`bxrig time auto on|off`) and a place search with three buttons: **Follow** (add to the world clock), **My place** (your weather place) and **Set zone** (this computer). Setting the machine zone and the automatic switch need `sudo`, so they open in a terminal.
+The Zone page shows the zone and has the automatic switch (`bxos time auto on|off`) and a place search with three buttons: **Follow** (add to the world clock), **My place** (your weather place) and **Set zone** (this computer). Setting the machine zone and the automatic switch need `sudo`, so they open in a terminal.
 
 ## The setup wizard
 
-The setup wizards no longer ask for the world clock or the weather. Set your city (typed in your language, or `auto` to find it from your IP address, which a location service sees) with `bxrig weather place`, and the zones with `bxrig time world`, as above.
+The setup wizards no longer ask for the world clock or the weather. Set your city (typed in your language, or `auto` to find it from your IP address, which a location service sees) with `bxos weather place`, and the zones with `bxos time world`, as above.
 
 ## The map
 
-Click a dot to see the time zone nearest to it (`bxrig time near @LAT,LON`), with **Follow** (add it to the world clock) and **Set zone** (this computer, in a terminal).
+Click a dot to see the time zone nearest to it (`bxos time near @LAT,LON`), with **Follow** (add it to the world clock) and **Set zone** (this computer, in a terminal).
 
 ## Limits
 

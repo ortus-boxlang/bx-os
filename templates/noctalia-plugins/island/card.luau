@@ -1,22 +1,22 @@
 --!nonstrict
--- BxRig Island card: the expanded pill. A row of tabs on top, one tab below, a power footer under every tab.
+-- BxOS Island card: the expanded pill. A row of tabs on top, one tab below, a power footer under every tab.
 -- bar.luau opens it on a page kept in the plugin state ("page"); the old page ids are mapped to the tabs (TAB_OF).
 --
 -- Tabs:
 --   Home       now playing with the visualizer, volume and brightness, the timer with Boxy, the weather, the next event with Join,
 --              the running AI agents, the next reminder, and files that download or drives to eject
 --   Weather    the weather of your place (animated scene), its details, the location picker and the units
---   Agenda     what is next (bxrig calendar agenda --days=2)
---   Reminders  bxrig remind list | add | done | remove
---   Record     voice memos (audio, or audio and video) and screen recording (bxrig record)
+--   Agenda     what is next (bxos calendar agenda --days=2)
+--   Reminders  bxos remind list | add | done | remove
+--   Record     voice memos (audio, or audio and video) and screen recording (bxos record)
 --   Agents     only the running AI sessions and a button to the AI Center
---   Settings   which sources the pill shows and their order (priority), the news, what a click does (bxrig appearance island)
--- The footer shows the battery (bxrig power status) and a button that opens the Power panel of the connect plugin.
+--   Settings   which sources the pill shows and their order (priority), the news, what a click does (bxos appearance island)
+-- The footer shows the battery (bxos power status) and a button that opens the Power panel of the connect plugin.
 --
--- The card talks to BxRig only through its CLI (`bxrig ... --json`), so every control here also works from a terminal. Each answer is kept
+-- The card talks to BxOS only through its CLI (`bxos ... --json`), so every control here also works from a terminal. Each answer is kept
 -- in S and bumps the state "rev"; update() redraws when it changes.
 
-local bxrig = require("./bxrig.luau")
+local bxos = require("./bxos.luau")
 local kit = require("./kit.luau")
 local anim = require("./anim.luau")
 
@@ -112,7 +112,7 @@ local function pump()
 	while inFlight < MAX_FLIGHT and #queue > 0 do
 		local job = table.remove(queue, 1)
 		inFlight += 1
-		bxrig.json(job.args, function(d, err)
+		bxos.json(job.args, function(d, err)
 			inFlight -= 1
 			job.done(d, err)
 			pump()
@@ -120,7 +120,7 @@ local function pump()
 	end
 end
 
--- bxrig.json, one of at most three at a time: done(data, err) as there.
+-- bxos.json, one of at most three at a time: done(data, err) as there.
 local function ask(args, done, timeout)
 	table.insert(queue, { args = args, done = done, timeout = timeout })
 	pump()
@@ -128,12 +128,12 @@ end
 
 -- A message for people when a command did not work.
 local function failed(text)
-	noctalia.runAsync({ bxrig.command(), "announce", "send", str(text), "--glyph=alert-triangle", "--seconds=5" }, function() end)
+	noctalia.runAsync({ bxos.command(), "announce", "send", str(text), "--glyph=alert-triangle", "--seconds=5" }, function() end)
 end
 
--- Runs a bxrig command; after() runs when it worked, a failure is announced.
+-- Runs a bxos command; after() runs when it worked, a failure is announced.
 local function act(args, after)
-	bxrig.run(args, function(ok, msg)
+	bxos.run(args, function(ok, msg)
 		if not ok then
 			failed(msg ~= "" and msg or "That did not work")
 		end
@@ -478,7 +478,7 @@ local function soundCard()
 		table.insert(rows, slim("vol", S.vol.muted and "volume-off" or "volume", "Volume", S.vol.percent, function(v)
 			S.vol.percent = pct(v)
 			send("vol", function()
-				bxrig.run({ "audio", "volume", "sink", tostring(S.vol.percent), "--yes" })
+				bxos.run({ "audio", "volume", "sink", tostring(S.vol.percent), "--yes" })
 			end)
 			render()
 		end))
@@ -489,9 +489,9 @@ local function soundCard()
 			m.percent = pct(v)
 			send("br", function()
 				if m.internal then
-					bxrig.run({ "display", "brightness", "set", tostring(math.max(1, pct(v))) })
+					bxos.run({ "display", "brightness", "set", tostring(math.max(1, pct(v))) })
 				else
-					bxrig.run({ "display", "brightness", m.name, "set", tostring(pct(v)) })
+					bxos.run({ "display", "brightness", m.name, "set", tostring(pct(v)) })
 				end
 			end)
 			render()
@@ -1172,7 +1172,7 @@ local function agentsTab()
 			trailing = ui.row({ gap = 6 }, {
 				kit.pill("sa-" .. str(name), "player-play", "Attach", function()
 					panel.close()
-					noctalia.runInTerminal(bxrig.command() .. " ai session attach " .. str(name))
+					noctalia.runInTerminal(bxos.command() .. " ai session attach " .. str(name))
 				end),
 				kit.pill("sx-" .. str(name), "x", S.armed == str(name) and "Stop?" or "", function()
 					if S.armed ~= str(name) then
@@ -1199,7 +1199,7 @@ local function agentsTab()
 	table.insert(kids, ui.row({ gap = 8, justify = "center" }, {
 		kit.pill("ai-open", "brain", "AI Center", function()
 			panel.close()
-			noctalia.togglePanel("bxrig/agents:panel")
+			noctalia.togglePanel("bxos/agents:panel")
 		end, "primary"),
 	}))
 	return kids
@@ -1329,7 +1329,7 @@ local function peeksBlock()
 	if secs ~= nil then
 		table.insert(kids, kit.sliderRow({ key = "peeksecs", glyph = "clock", label = "How long news stays", value = tonumber(secs.value) or 5, min = 0, max = 30, suffix = " s", onChange = function(v)
 			secs.value = pct(v)
-			send("peeksecs", function() bxrig.run({ "appearance", "island", "set", "peek-seconds", tostring(pct(v)) }) end)
+			send("peeksecs", function() bxos.run({ "appearance", "island", "set", "peek-seconds", tostring(pct(v)) }) end)
 			render()
 		end }))
 		table.insert(kids, ui.label({ text = "0 keeps the news until you click it", fontSize = 10, color = "on_surface_variant" }))
@@ -1386,7 +1386,7 @@ local function settingsTab()
 	table.insert(kids, ui.row({ gap = 8, justify = "center", paddingV = 4 }, {
 		kit.pill("barlook", "layout-board", "Bar look and feel", function()
 			panel.close()
-			noctalia.togglePanel("bxrig/connect:appearance")
+			noctalia.togglePanel("bxos/connect:appearance")
 		end),
 	}))
 	if S.cfg == nil then
@@ -1459,7 +1459,7 @@ local function powerFooter()
 		left,
 		kit.pill("pw", "bolt", "Power", function()
 			panel.close()
-			noctalia.togglePanel("bxrig/connect:power")
+			noctalia.togglePanel("bxos/connect:power")
 		end),
 	})
 end

@@ -1,15 +1,15 @@
-// `bxrig privacy`: each agent's facts, the telemetry switch in every format (JSON, TOML, YAML, JSON with comments) and back, the
+// `bxos privacy`: each agent's facts, the telemetry switch in every format (JSON, TOML, YAML, JSON with comments) and back, the
 // local model in Pi, Copilot and Goose and back, the MCP servers read from a config, the Control Center rows, and util.Marked.
 // Pure: nothing is written. Run from src/: (cd src && matchbox ../tests/privacy_test.bxs)
 testkit = new lib.Check( "privacy" );
 nl = chr( 10 );
-pv = new bxrig.AiPrivacy( new bxrig.util.Cli( "test" ) );
-mk = new bxrig.util.Marked();
+pv = new bxos.AiPrivacy( new bxos.util.Cli( "test" ) );
+mk = new bxos.util.Marked();
 f = pv.facts();
 
 // ---- the facts ----
-ids = new bxrig.AiMcpLink().ids();
-testkit.check( "facts: one for every agent BxRig links", ids.every( function( i ) { return structKeyExists( f, i ); } ) && structCount( f ) == ids.len() );
+ids = new bxos.AiMcpLink().ids();
+testkit.check( "facts: one for every agent BxOS links", ids.every( function( i ) { return structKeyExists( f, i ); } ) && structCount( f ) == ids.len() );
 testkit.check( "facts: each says where its model runs and where its chats are", ids.every( function( i ) { return len( f[ i ].cloud ) && len( f[ i ].chats ); } ) );
 testkit.check( "facts: an agent that can not use a local model says why", ids.every( function( i ) { return len( f[ i ].local ) || len( f[ i ].why ); } ) );
 testkit.check( "facts: an agent with no telemetry switch says how", ids.every( function( i ) { return len( f[ i ].telemetry.kind ) || len( f[ i ].telemetry.how ?: "" ); } ) );
@@ -60,33 +60,33 @@ testkit.check( "telemetry: an agent with no switch has no state", pv.telemetrySt
 // ---- the local model ----
 srv = { base: "http://127.0.0.1:8089", models: [ "qwen3.5-4b", "gemma-4" ], active: "qwen3.5-4b" };
 pon = pv.localChange( "pi", "{""providers"":{""anthropic"":{}}}", srv, false ).text;
-testkit.check( "local: Pi gets providers.bxrig with the models, openai-completions and a key it needs", mk.jsonGet( pon, [ "providers", "bxrig", "baseUrl" ] ) == "http://127.0.0.1:8089/v1" && mk.jsonGet( pon, [ "providers", "bxrig", "api" ] ) == "openai-completions" && len( mk.jsonGet( pon, [ "providers", "bxrig", "apiKey" ] ) ) && mk.jsonGet( pon, [ "providers", "bxrig", "models" ] ).len() == 2 && isStruct( mk.jsonGet( pon, [ "providers", "anthropic" ] ) ) );
+testkit.check( "local: Pi gets providers.bxos with the models, openai-completions and a key it needs", mk.jsonGet( pon, [ "providers", "bxos", "baseUrl" ] ) == "http://127.0.0.1:8089/v1" && mk.jsonGet( pon, [ "providers", "bxos", "api" ] ) == "openai-completions" && len( mk.jsonGet( pon, [ "providers", "bxos", "apiKey" ] ) ) && mk.jsonGet( pon, [ "providers", "bxos", "models" ] ).len() == 2 && isStruct( mk.jsonGet( pon, [ "providers", "anthropic" ] ) ) );
 testkit.check( "local: Pi on and off", pv.localOn( "pi", pon ) && !pv.localOn( "pi", pv.localChange( "pi", pon, srv, true ).text ) && isStruct( mk.jsonGet( pv.localChange( "pi", pon, srv, true ).text, [ "providers", "anthropic" ] ) ) );
 con = pv.localChange( "copilot", "{""providers"":[{""name"":""work"",""type"":""openai""}],""models"":[{""id"":""x"",""provider"":""work""}]}", srv, false ).text;
 cj = jsonDeserialize( con );
-testkit.check( "local: Copilot gets a bxrig provider and its models, yours stay", cj.providers.len() == 2 && cj.models.len() == 3 && cj.providers[ 2 ].name == "bxrig" && cj.providers[ 2 ].baseUrl == "http://127.0.0.1:8089/v1" );
+testkit.check( "local: Copilot gets a bxos provider and its models, yours stay", cj.providers.len() == 2 && cj.models.len() == 3 && cj.providers[ 2 ].name == "bxos" && cj.providers[ 2 ].baseUrl == "http://127.0.0.1:8089/v1" );
 cj = jsonDeserialize( pv.localChange( "copilot", con, srv, true ).text );
-testkit.check( "local: Copilot off takes out only BxRig's", cj.providers.len() == 1 && cj.models.len() == 1 && cj.providers[ 1 ].name == "work" );
+testkit.check( "local: Copilot off takes out only BxOS's", cj.providers.len() == 1 && cj.models.len() == 1 && cj.providers[ 1 ].name == "work" );
 gon = pv.localChange( "goose", "", srv, false ).text;
 testkit.check( "local: Goose gets a custom provider file", mk.jsonGet( gon, [ "engine" ] ) == "openai" && mk.jsonGet( gon, [ "base_url" ] ) == "http://127.0.0.1:8089/v1/chat/completions" && mk.jsonGet( gon, [ "requires_auth" ], true ) == false );
 testkit.check( "local: Goose off removes the file", pv.localChange( "goose", gon, srv, true ).text == "" );
 oon = pv.localChange( "opencode", "", srv, false ).text;
-testkit.check( "local: OpenCode the way bxrig ai link does it, the active model its default", mk.jsonGet( oon, [ "model" ] ) == "bxrig/qwen3.5-4b" && pv.localOn( "opencode", oon ) );
+testkit.check( "local: OpenCode the way bxos ai link does it, the active model its default", mk.jsonGet( oon, [ "model" ] ) == "bxos/qwen3.5-4b" && pv.localOn( "opencode", oon ) );
 
 // ---- MCP servers read from a config ----
-sv = pv.serversIn( { github: { url: "https://api.githubcopilot.com/mcp/" }, bxrig: { command: "/usr/bin/bxrig" }, zed: { serverUrl: "https://mcp.zed.dev:443/x" } } );
-testkit.check( "mcp: a command is this machine, a URL is its host", sv.filter( function( s ) { return s.server == "bxrig" && s.where == "this machine"; } ).len() == 1 && sv.filter( function( s ) { return s.server == "github" && s.where == "web: api.githubcopilot.com"; } ).len() == 1 && sv.filter( function( s ) { return s.where == "web: mcp.zed.dev"; } ).len() == 1 );
+sv = pv.serversIn( { github: { url: "https://api.githubcopilot.com/mcp/" }, bxos: { command: "/usr/bin/bxos" }, zed: { serverUrl: "https://mcp.zed.dev:443/x" } } );
+testkit.check( "mcp: a command is this machine, a URL is its host", sv.filter( function( s ) { return s.server == "bxos" && s.where == "this machine"; } ).len() == 1 && sv.filter( function( s ) { return s.server == "github" && s.where == "web: api.githubcopilot.com"; } ).len() == 1 && sv.filter( function( s ) { return s.where == "web: mcp.zed.dev"; } ).len() == 1 );
 testkit.check( "mcp: nothing for nothing", pv.serversIn( "" ).len() == 0 );
 
 // ---- the Control Center page ----
-pp = new bxrig.PrivacyProvider( true );
+pp = new bxos.PrivacyProvider( true );
 rows = pp.rowsFrom( pp.demoData() );
-testkit.check( "page: the server, each agent, keys, MCP, telemetry, data and a note", rows[ 1 ].name == "BxRig's AI server" && rows.filter( function( r ) { return r.group == "Keys"; } ).len() == 1 && rows.filter( function( r ) { return r.group == "MCP"; } ).len() == 2 && rows.filter( function( r ) { return r.group == "Telemetry"; } ).len() == 3 && rows[ rows.len() ].kind == "note" );
+testkit.check( "page: the server, each agent, keys, MCP, telemetry, data and a note", rows[ 1 ].name == "BxOS's AI server" && rows.filter( function( r ) { return r.group == "Keys"; } ).len() == 1 && rows.filter( function( r ) { return r.group == "MCP"; } ).len() == 2 && rows.filter( function( r ) { return r.group == "Telemetry"; } ).len() == 3 && rows[ rows.len() ].kind == "note" );
 testkit.check( "page: a cloud agent that could be local is flagged", rows.filter( function( r ) { return r.name == "OpenCode" && r.warn; } ).len() == 1 && rows.filter( function( r ) { return r.name == "Pi" && r.good; } ).len() == 1 );
 testkit.check( "page: a web MCP server is flagged", rows.filter( function( r ) { return r.name == "github" && r.warn; } ).len() == 1 );
 testkit.check( "page: no data, one note", pp.rowsFrom( {} ).len() == 1 && pp.rowsFrom( {} )[ 1 ].kind == "note" );
 testkit.check( "page: l, L, t and T run the switches", pp.actions().filter( function( a ) { return compare( a.key, "l" ) == 0; } )[ 1 ].run( rows[ 1 ] ).args.toList( " " ) == "privacy local-only" && pp.actions().filter( function( a ) { return compare( a.key, "T" ) == 0; } )[ 1 ].run( rows[ 1 ] ).args.toList( " " ) == "privacy telemetry on" );
-testkit.check( "page: in the Control Center, after Secrets", new bxrig.ControlCenterPages().ids().toList().find( "secrets,privacy" ) > 0 );
+testkit.check( "page: in the Control Center, after Secrets", new bxos.ControlCenterPages().ids().toList().find( "secrets,privacy" ) > 0 );
 panelSrc = fileRead( expandPath( "../templates/noctalia-plugins/agents/panel.luau" ) );
 testkit.check( "bar: a Privacy button in the Agents tab opens the page", find( 'text = "Privacy"', panelSrc ) && find( "tui privacy", panelSrc ) );
 

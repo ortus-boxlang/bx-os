@@ -18,11 +18,11 @@ end)
 
 function onClick()
 	store.set("net_tab", "eth")
-	noctalia.togglePanel("bxrig/connect:network")
+	noctalia.togglePanel("bxos/connect:network")
 end
 
 function onRightClick()
-	noctalia.togglePanel("bxrig/connect:netmenu")
+	noctalia.togglePanel("bxos/connect:netmenu")
 end
 
 draw()

@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# `bxrig bluetooth resume-fix [on|off|status]`: the system-sleep hook that restarts bluetooth.service after a wake-up. The hook folder is a
-# scratch folder (BXRIG_SLEEP_HOOK_DIR) and sudo is a stub, so nothing real is touched. Usage: bluetooth-resume-test.sh [binary]
+# `bxos bluetooth resume-fix [on|off|status]`: the system-sleep hook that restarts bluetooth.service after a wake-up. The hook folder is a
+# scratch folder (BXOS_SLEEP_HOOK_DIR) and sudo is a stub, so nothing real is touched. Usage: bluetooth-resume-test.sh [binary]
 . "$(dirname "$0")/lib/harness.sh"
 mkdir -p "$tmp/hook" "$tmp/home"
 stub_id; stub_sudo
-run() { env HOME="$tmp/home" BXRIG_SLEEP_HOOK_DIR="$tmp/hook" PATH="$tmp/bin:$PATH" "$@"; }
+run() { env HOME="$tmp/home" BXOS_SLEEP_HOOK_DIR="$tmp/hook" PATH="$tmp/bin:$PATH" "$@"; }
 hook="$tmp/hook/bluetooth-resume"
 
 # not installed yet
@@ -26,7 +26,7 @@ grep -q '^#!/bin/bash' "$hook" && grep -q '"\$1" = "post"' "$hook" && grep -q 's
 bash -n "$hook" || fail 'the hook is valid bash'
 run "$binary" bluetooth resume-fix status --json | jq -e '.data.installed and .data.current and .data.ours' >/dev/null || fail 'status after on'
 # the temporary copy is gone
-[[ -z "$(ls "${TMPDIR:-/tmp}" 2>/dev/null | grep '^bxrig-bluetooth-resume-' || true)" ]] || fail 'the prepared copy was left behind'
+[[ -z "$(ls "${TMPDIR:-/tmp}" 2>/dev/null | grep '^bxos-bluetooth-resume-' || true)" ]] || fail 'the prepared copy was left behind'
 
 # the hook itself, against a fake systemctl: nothing before sleep, a restart after resume only while the service is enabled
 stub systemctl 'if [[ "$1" == is-enabled ]]; then [[ -n "${MOCK_BT_ENABLED:-}" ]]; exit; fi
@@ -41,7 +41,7 @@ MOCK_BT_ENABLED=1 run bash "$hook" post
 # on again is a no-op
 run "$binary" bluetooth resume-fix on --yes | grep -q 'already installed' || fail 'on twice says already installed'
 
-# a file of the same name that is not BxRig's is never touched
+# a file of the same name that is not BxOS's is never touched
 printf '#!/bin/bash\necho mine\n' > "$hook"
 [[ "$(code "$binary" bluetooth resume-fix on --yes)" == 4 ]] || fail 'on refuses to replace a foreign file'
 [[ "$(code "$binary" bluetooth resume-fix off --yes)" == 4 ]] || fail 'off refuses to remove a foreign file'

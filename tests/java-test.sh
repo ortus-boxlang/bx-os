@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# `bxrig java` with fake JDKs and a fake download. Usage: java-test.sh BINARY
+# `bxos java` with fake JDKs and a fake download. Usage: java-test.sh BINARY
 . "$(dirname "$0")/lib/harness.sh"
-export HOME="$tmp/home" BXRIG_CONFIG_HOME="$tmp/cfg" BXRIG_STATE_HOME="$tmp/state" BXRIG_JAVA_DIR="$tmp/data/java" BXRIG_JAVA_SYSTEM_DIR="$tmp/jvm" BXRIG_SDKMAN_DIR="$tmp/sdkman" BXRIG_JENV_DIR="$tmp/jenv" BXRIG_JENV_REPO="$tmp/jenv-src" BXRIG_SDKMAN_INSTALLER="file://$tmp/no-such-installer"
+export HOME="$tmp/home" BXOS_CONFIG_HOME="$tmp/cfg" BXOS_STATE_HOME="$tmp/state" BXOS_JAVA_DIR="$tmp/data/java" BXOS_JAVA_SYSTEM_DIR="$tmp/jvm" BXOS_SDKMAN_DIR="$tmp/sdkman" BXOS_JENV_DIR="$tmp/jenv" BXOS_JENV_REPO="$tmp/jenv-src" BXOS_SDKMAN_INSTALLER="file://$tmp/no-such-installer"
 mkdir -p "$HOME"
 code() { set +e; "$@" >/dev/null 2>&1; echo $?; set -e; }
 mkjdk() { # dir version vendor
@@ -34,7 +34,7 @@ mkdir -p "$tmp/sdkman/candidates/java"; ln -s 21.0.5-tem "$tmp/sdkman/candidates
 
 # install: a fake download (a tarball with one top folder), plan first
 mkdir -p "$tmp/dl/jdk-21.0.13+9"; mkjdk "$tmp/dl/jdk-21.0.13+9" 21.0.13 "Eclipse Adoptium"; echo 'SEMANTIC_VERSION="21.0.13+9"' >> "$tmp/dl/jdk-21.0.13+9/release"; (cd "$tmp/dl" && tar -czf "$tmp/jdk21.tar.gz" jdk-21.0.13+9)
-export BXRIG_JAVA_DOWNLOAD_URL="file://$tmp/jdk21.tar.gz" BXRIG_ADOPTIUM_API="file://$tmp/api"
+export BXOS_JAVA_DOWNLOAD_URL="file://$tmp/jdk21.tar.gz" BXOS_ADOPTIUM_API="file://$tmp/api"
 mkdir -p "$tmp/api/v3/info"; echo '{"available_releases":[8,11,17,21],"available_lts_releases":[8,11,17,21],"most_recent_feature_release":21}' > "$tmp/api/v3/info/available_releases"
 [[ "$(code "$binary" java install 21)" == 2 ]] || fail 'install plan exits 2'
 [[ ! -d "$tmp/data/java" ]] || fail 'plan changed nothing'
@@ -50,17 +50,17 @@ mkdir -p "$tmp/api/v3/info"; echo '{"available_releases":[8,11,17,21],"available
 [[ "$(code "$binary" java setup)" == 2 ]] || fail 'setup plan exits 2'
 [[ ! -d "$tmp/jenv" ]] || fail 'setup plan changed nothing'
 "$binary" java setup --dry-run --json --versions=25,17 | jq -e '.dry_run and (.data.majors == [21,25,17])' >/dev/null || fail 'setup dry run lists majors'
-mkdir -p "$tmp/cfg/bxrig"; echo old > "$tmp/cfg/bxrig/java.sh"; echo old > "$tmp/cfg/bxrig/java.fish"
+mkdir -p "$tmp/cfg/bxos"; echo old > "$tmp/cfg/bxos/java.sh"; echo old > "$tmp/cfg/bxos/java.fish"
 "$binary" java setup --yes --json > "$tmp/setup.json" || fail 'setup'
 [[ -x "$tmp/jenv/bin/jenv" ]] || fail 'jenv installed'
 for p in export maven gradle; do grep -qx "$p" "$tmp/jenv/plugins.log" || fail "plugin $p enabled"; done
-grep -q 'JENV_ROOT="'"$tmp"'/jenv"' "$tmp/cfg/bxrig/jenv.sh" || fail 'jenv.sh'
-grep -q 'jenv init -' "$tmp/cfg/bxrig/jenv.sh" || fail 'jenv.sh init'
-grep -q 'set -gx JENV_ROOT' "$tmp/cfg/bxrig/jenv.fish" || fail 'jenv.fish'
-[[ ! -e "$tmp/cfg/bxrig/java.sh" && ! -e "$tmp/cfg/bxrig/java.fish" ]] || fail 'old java.sh and java.fish removed'
+grep -q 'JENV_ROOT="'"$tmp"'/jenv"' "$tmp/cfg/bxos/jenv.sh" || fail 'jenv.sh'
+grep -q 'jenv init -' "$tmp/cfg/bxos/jenv.sh" || fail 'jenv.sh init'
+grep -q 'set -gx JENV_ROOT' "$tmp/cfg/bxos/jenv.fish" || fail 'jenv.fish'
+[[ ! -e "$tmp/cfg/bxos/java.sh" && ! -e "$tmp/cfg/bxos/java.fish" ]] || fail 'old java.sh and java.fish removed'
 [[ "$(cat "$tmp/jenv/global")" == 21.0.13 ]] || fail "21 is global: $(cat "$tmp/jenv/global")"
 "$binary" java status --json | jq -e '.data.jenv and (.data.global == "21.0.13")' >/dev/null || fail 'status'
-"$binary" java list --json | jq -e '([.data.homes[] | select(.default)] | length == 1) and (.data.homes[] | select(.default) | .source == "bxrig")' >/dev/null || fail 'global marked'
+"$binary" java list --json | jq -e '([.data.homes[] | select(.default)] | length == 1) and (.data.homes[] | select(.default) | .source == "bxos")' >/dev/null || fail 'global marked'
 "$binary" java setup --yes >/dev/null || fail 'setup twice'
 
 # global and local through jenv
@@ -72,7 +72,7 @@ grep -q 'set -gx JENV_ROOT' "$tmp/cfg/bxrig/jenv.fish" || fail 'jenv.fish'
 (cd "$tmp" && "$binary" java local 17 --yes >/dev/null && [[ "$(cat .java-version)" == 17.0.13 ]]) || fail 'local'
 [[ "$(code "$binary" java global 99 --yes)" == 4 ]] || fail 'unknown home exits 4'
 
-# remove: only what BxRig installed; the default is cleared with it
+# remove: only what BxOS installed; the default is cleared with it
 [[ "$(code "$binary" java remove system-java-17-openjdk --yes)" == 4 ]] || fail 'system homes are not removed'
 [[ "$(code "$binary" java remove temurin-21.0.13_9)" == 2 ]] || fail 'remove plan exits 2'
 "$binary" java remove temurin-21.0.13_9 --yes >/dev/null

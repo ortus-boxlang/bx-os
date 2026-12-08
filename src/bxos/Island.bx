@@ -1,0 +1,189 @@
+// `bxos appearance island [status|show|set KEY VALUE|reset] [--dry-run] [--json]`: the settings of the dynamic pill in the middle of the bar.
+// They live in ~/.config/bxos/island.json; the island plugin (bar and card) reads `appearance island status --json`, so a change shows within seconds.
+//   Layout    at-rest        weather (the weather of your place, the default), clock, last (the page you had last), glyph (a fixed icon) or hidden
+//             rest-weather   what the weather rest shows: icon, temp, icon-temp or full (icon, temperature and the words, the default)
+//   Content   sources        which sources the pill shows, in order: recording,timer,downloads,media
+//             pages          which pages the card has, in order: controls,music,timer,capture,files,agents,calendar
+//   Activity  peeks          which short news the pill announces: usb,downloads,timer,ai,screenshot,recording,color,ocr,qr,custom
+//             peek-seconds   how long a piece of news stays, 1 to 30 (default 5); 0 keeps it until you click it
+//             ai-agents      which AI agents announce a finished session: ids of the AI catalog plus bxos (empty = every agent `ai running` finds)
+//   Behavior  click          card (opens on the page of what the pill shows) or last (reopens the page you left)
+//             news-click     open (a click on news opens the card on its page) or dismiss (it only goes away)
+//             scroll         auto (the shown source decides), volume, cycle (next source) or none
+// Like the other `appearance` settings these act at once (no --yes) and take --dry-run. Exit: 0 done, 2 usage or a value that is not allowed, 6 a write failed.
+/**
+ * The settings of the island pill: `bxos appearance island ...`. Stored in island.json under the BxOS config folder.
+ */
+class Island {
+	variables.keys = [
+		{ key: "at-rest", field: "at_rest", kind: "choice", choices: [ "weather", "clock", "last", "glyph", "hidden" ], tab: "Layout", text: "What the pill shows when nothing is going on" },
+		{ key: "rest-weather", field: "rest_weather", kind: "choice", choices: [ "icon", "temp", "icon-temp", "full" ], tab: "Layout", text: "How much weather the pill shows at rest" },
+		{ key: "sources", field: "sources", kind: "list", choices: [ "recording", "timer", "downloads", "media" ], tab: "Content", text: "Sources on the pill, in order" },
+		{ key: "pages", field: "pages", kind: "list", choices: [ "controls", "music", "timer", "capture", "files", "agents", "calendar" ], tab: "Content", text: "Pages of the card, in order" },
+		{ key: "peeks", field: "peeks", kind: "list", choices: [ "usb", "downloads", "timer", "ai", "screenshot", "recording", "color", "ocr", "qr", "custom" ], tab: "Activity", text: "Short news the pill announces" },
+		{ key: "peek-seconds", field: "peek_seconds", kind: "number", min: 0, max: 30, tab: "Activity", text: "Seconds a piece of news stays (0: until clicked)" },
+		{ key: "ai-agents", field: "ai_agents", kind: "list", choices: [], dynamic: "ai", tab: "Activity", text: "AI agents whose finished sessions are announced" },
+		{ key: "news-click", field: "news_click", kind: "choice", choices: [ "open", "dismiss" ], tab: "Behavior", text: "A click on news opens the card or only dismisses it" },
+		{ key: "click", field: "click", kind: "choice", choices: [ "card", "last" ], tab: "Behavior", text: "What a click opens" },
+		{ key: "scroll", field: "scroll", kind: "choice", choices: [ "auto", "volume", "cycle", "none" ], tab: "Behavior", text: "What the mouse wheel does on the pill" }
+	];
+
+	/**
+	 * Sets up the helper.
+	 *
+	 * @param cli The command helper.
+	 * @param env Optional util.Env (tests give a temporary HOME); the real environment when empty.
+	 *
+	 * @return This object.
+	 */
+	function init( cli, env = "" ) {
+		variables.cli = arguments.cli;
+		variables.out = new bxos.util.Out( variables.cli, "appearance island" );
+		variables.environ = isObject( arguments.env ) ? arguments.env : new bxos.util.Env();
+		variables.store = new bxos.util.JsonStore();
+		return this;
+	}
+
+	/**
+	 * The path of the settings file.
+	 *
+	 * @return island.json in the BxOS config folder.
+	 */
+	function file() { return variables.environ.config( "island.json" ); }
+
+	/**
+	 * The settings as they are when nothing was changed.
+	 *
+	 * @return A struct with one field per key (snake case): lists as arrays, numbers as numbers.
+	 */
+	function defaults() {
+		return {
+			at_rest: "weather", rest_weather: "full", sources: [ "recording", "timer", "downloads", "media" ],
+			pages: [ "controls", "music", "timer", "capture", "files", "agents", "calendar" ],
+			peeks: [ "usb", "downloads", "timer", "ai", "screenshot", "recording", "color", "ocr", "qr", "custom" ], peek_seconds: 5, ai_agents: [], news_click: "open", click: "card", scroll: "auto"
+		};
+	}
+
+	/**
+	 * The settings in force: the defaults with the saved file laid over them.
+	 *
+	 * @return The settings struct.
+	 */
+	function read() { return variables.store.read( file(), defaults() ); }
+
+	/**
+	 * The values a key accepts: its fixed choices, or the AI catalog ids (plus bxos) for the AI agent list.
+	 *
+	 * @param spec The key's entry of the table above.
+	 *
+	 * @return An array of allowed values.
+	 */
+	function choicesOf( spec ) {
+		if ( ( arguments.spec.dynamic ?: "" ) == "ai" ) return new bxos.AiAgents().ids().append( "bxos" );
+		return arguments.spec.choices;
+	}
+
+	/**
+	 * Checks and normalises a value for one key.
+	 *
+	 * @param spec The key's entry of the table above.
+	 * @param value The text the user typed.
+	 *
+	 * @return A struct { ok, value, error }: the value in its stored form (an array for a list, a number for a number).
+	 */
+	function parse( spec, value ) {
+		var v = lCase( trim( arguments.value ) );
+		if ( arguments.spec.kind == "choice" ) {
+			if ( arrayFind( choicesOf( arguments.spec ), v ) ) return { ok: true, value: v, error: "" };
+			return { ok: false, value: "", error: arguments.spec.key & " is one of " & choicesOf( arguments.spec ).toList( ", " ) };
+		}
+		if ( arguments.spec.kind == "number" ) {
+			if ( isNumeric( v ) && val( v ) >= arguments.spec.min && val( v ) <= arguments.spec.max ) return { ok: true, value: int( val( v ) ), error: "" };
+			return { ok: false, value: "", error: arguments.spec.key & " is a number from " & arguments.spec.min & " to " & arguments.spec.max };
+		}
+		var items = [];
+		for ( var w in listToArray( v, "," ) ) {
+			w = trim( w );
+			if ( !arrayFind( choicesOf( arguments.spec ), w ) ) return { ok: false, value: "", error: "unknown " & arguments.spec.key & " entry " & w & " (use " & choicesOf( arguments.spec ).toList( ", " ) & ")" };
+			if ( !arrayFind( items, w ) ) items.append( w );
+		}
+		return { ok: true, value: items, error: "" };
+	}
+
+	/**
+	 * The text form of a stored value.
+	 *
+	 * @param value The stored value.
+	 *
+	 * @return A string: lists joined with commas.
+	 */
+	function show( value ) { return isArray( arguments.value ) ? arguments.value.toList( "," ) : toString( arguments.value ); }
+
+	/**
+	 * Prints every setting.
+	 *
+	 * @param asJson True for the JSON envelope.
+	 *
+	 * @return The exit code 0.
+	 */
+	function status( asJson ) {
+		var cur = read();
+		var rows = variables.keys.map( function( k ) { return { key: k.key, tab: k.tab, value: cur[ k.field ], choices: choicesOf( k ), text: k.text }; } );
+		var lines = variables.keys.map( function( k ) { return k.tab & "  " & k.key & " = " & show( cur[ k.field ] ); } );
+		return variables.out.say( "ok", new bxos.util.Text().merge( cur, { settings: rows } ), arguments.asJson, lines );
+	}
+
+	/**
+	 * Changes one setting.
+	 *
+	 * @param key The setting's name, such as peek-seconds.
+	 * @param value The new value as text.
+	 * @param dry True to show the change and write nothing.
+	 * @param asJson True for the JSON envelope.
+	 *
+	 * @return The exit code: 0 done, 2 an unknown key or a value that is not allowed, 6 the file could not be written.
+	 */
+	function set( key, value, dry, asJson ) {
+		var want = arguments.key;
+		var spec = variables.keys.filter( function( k ) { return k.key == want; } );
+		if ( !spec.len() ) return variables.out.usage( "unknown island setting " & arguments.key & " (" & variables.keys.map( function( k ) { return k.key; } ).toList( ", " ) & ")", arguments.asJson );
+		var p = parse( spec[ 1 ], arguments.value );
+		if ( !p.ok ) return variables.out.usage( p.error, arguments.asJson );
+		var cur = read();
+		cur[ spec[ 1 ].field ] = p.value;
+		if ( arguments.dry ) return variables.out.say( "ok", { key: arguments.key, value: p.value }, arguments.asJson, [ "Dry run: " & arguments.key & " = " & show( p.value ), "Nothing was changed." ], true );
+		var code = variables.store.write( "island-settings", file(), cur );
+		if ( code != 0 ) return variables.out.failed( "could not write " & file(), arguments.asJson );
+		return variables.out.say( "ok", { key: arguments.key, value: p.value }, arguments.asJson, [ arguments.key & " = " & show( p.value ) ] );
+	}
+
+	/**
+	 * Puts every setting back to its default by removing the file.
+	 *
+	 * @param dry True to show the change and remove nothing.
+	 * @param asJson True for the JSON envelope.
+	 *
+	 * @return The exit code 0.
+	 */
+	function reset( dry, asJson ) {
+		if ( !arguments.dry && fileExists( file() ) ) fileDelete( file() );
+		return variables.out.say( "ok", defaults(), arguments.asJson, [ arguments.dry ? "Dry run: the island settings would go back to the defaults. Nothing was changed." : "The island settings are back to the defaults." ], arguments.dry );
+	}
+
+	/**
+	 * Runs `appearance island ...`.
+	 *
+	 * @param words The words after `island`.
+	 * @param dry True for --dry-run.
+	 * @param asJson True for the JSON envelope.
+	 *
+	 * @return The exit code.
+	 */
+	function run( words, dry, asJson ) {
+		var w = arguments.words;
+		if ( !w.len() || ( w.len() == 1 && ( w[ 1 ] == "status" || w[ 1 ] == "show" ) ) ) return status( arguments.asJson );
+		if ( w[ 1 ] == "set" && w.len() == 3 ) return set( w[ 2 ], w[ 3 ], arguments.dry, arguments.asJson );
+		if ( w[ 1 ] == "reset" && w.len() == 1 ) return reset( arguments.dry, arguments.asJson );
+		return variables.out.usage( new bxos.CommandSpec().usage( "appearance island" ), arguments.asJson );
+	}
+}

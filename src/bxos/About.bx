@@ -1,0 +1,120 @@
+// `bxos about`: the BxOS laptop logo beside this machine's hardware, dev stack and look, drawn by fastfetch with the BxOS config.
+//   about [--wait] [--plain] [--json]
+// The files (see AboutLogo and templates/fastfetch.jsonc):
+//   ~/.config/bxos/theme/fastfetch-logo.ans   the logo in the theme's colours, rewritten by `bxos theme set`
+//   ~/.config/bxos/fastfetch.jsonc            the managed config `bxos about` runs
+//   ~/.config/fastfetch/config.jsonc           a copy for plain `fastfetch`, written once by `bxos setup shell` (yours afterwards)
+// A missing logo or managed config is written first. Without fastfetch the logo, version and tagline are shown with a hint to install it.
+// --wait asks for Enter before returning (the launcher's About window closes when the command ends); --plain leaves the colour out.
+// Exit: 0 shown, 6 a file could not be written.
+class About {
+	function init( cli = "", version = "" ) {
+		variables.cli = arguments.cli;
+		variables.version = arguments.version;
+		variables.config = new bxos.ConfigService().quiet( true );
+		variables.logo = new bxos.AboutLogo();
+		return this;
+	}
+
+	// The one honest credit line of the BxOS shell (About page and docs).
+	function credit() { return "Built on Hyprland and Noctalia"; }
+
+	function cfg() { return variables.config.cfgHome(); }
+	function logoPath( cfgHome = cfg() ) { return arguments.cfgHome & "/bxos/theme/fastfetch-logo.ans"; }
+	function configPath( cfgHome = cfg() ) { return arguments.cfgHome & "/bxos/fastfetch.jsonc"; }
+	function starterPath( cfgHome = cfg() ) { return arguments.cfgHome & "/fastfetch/config.jsonc"; }
+
+	// The fastfetch config: the template with the logo's path filled in.
+	function configText( cfgHome = cfg() ) {
+		return replace( new bxos.TemplateData().text( "fastfetch.jsonc" ), "{{logo}}", logoPath( arguments.cfgHome ), "all" );
+	}
+
+	// The logo file's text for a palette (AboutLogo.palette).
+	function logoText( pal ) { return variables.logo.text( arguments.pal ); }
+
+	// The palette of the theme that is on, or the brand palette without one.
+	function currentPalette() {
+		try {
+			var th = new bxos.Theme( new bxos.util.Cli( "" ) );
+			var st = th.readState();
+			if ( len( st.name ) ) {
+				var t = th.find( st.name );
+				if ( t.found ) {
+					var p = new bxos.ThemeColors().parse( t.colorsText );
+					if ( p.ok ) return variables.logo.palette( p.colors );
+				}
+			}
+		} catch ( any e ) {}
+		return variables.logo.brand();
+	}
+
+	function themeName() {
+		try { return new bxos.Theme( new bxos.util.Cli( "" ) ).readState().name; } catch ( any e ) { return ""; }
+	}
+
+	// The config service entries `bxos setup shell` writes (the logo is the theme's).
+	function shellEntries( cfgHome ) {
+		var text = configText( arguments.cfgHome );
+		return [
+			{ name: "fastfetch-bxos", target: configPath( arguments.cfgHome ), mode: "644", content: text, once: false },
+			{ name: "fastfetch", target: starterPath( arguments.cfgHome ), mode: "644", content: text, once: true }
+		];
+	}
+
+	// Writes the logo and the managed config when they are missing. Returns the names that could not be written.
+	function ensure() {
+		var failed = [];
+		var wanted = [
+			{ name: "fastfetch-logo", target: logoPath(), mode: "644", content: logoText( currentPalette() ) },
+			{ name: "fastfetch-bxos", target: configPath(), mode: "644", content: configText() }
+		];
+		for ( var e in wanted ) {
+			if ( variables.config.configState( e ) != "missing" ) continue;
+			if ( variables.config.configWrite( e, e.content, "apply", true, false ) != 0 ) failed.append( e.name );
+		}
+		return failed;
+	}
+
+	function data() {
+		var proc = new bxos.util.Proc();
+		return {
+			name: "BxOS", version: variables.version, tagline: new bxos.Brand().tagline(), theme: themeName(),
+			poweredBy: "BoxLang", credit: credit(), site: "https://" & variables.logo.site(), docs: new bxos.util.Urls().docs(),
+			fastfetch: proc.has( "fastfetch" ), config: configPath(), logo: logoPath()
+		};
+	}
+
+	function show( asJson, terminal, plain = false, wait = false ) {
+		if ( arguments.asJson ) {
+			println( variables.cli.envelope( "about", 0, data() ) );
+			return 0;
+		}
+		var failed = ensure();
+		if ( failed.len() ) {
+			println( "error: could not write " & failed.toList( ", " ) );
+			return new bxos.util.Exit().failed();
+		}
+		var color = !arguments.plain && arguments.terminal && !new bxos.AsciiColor().disabled();
+		var proc = new bxos.util.Proc();
+		if ( proc.has( "fastfetch" ) ) {
+			var argv = [ "fastfetch", "--config", configPath(), "--pipe", color ? "false" : "true" ];
+			if ( !color ) { argv.append( "--logo" ); argv.append( "none" ); }
+			var r = proc.exec( argv, 60 );
+			println( reReplace( r.output, "\n+$", "" ) );
+			if ( !color ) for ( var pl in variables.logo.plainLines() ) println( pl );
+			println( credit() );
+		} else {
+			for ( var l in ( color ? variables.logo.lines( currentPalette() ) : variables.logo.plainLines() ) ) println( l );
+			println( "" );
+			println( "BxOS " & variables.version & ". " & new bxos.Brand().tagline() );
+			println( credit() );
+			println( "Install fastfetch for the full About (hardware, dev stack and look): bxos install fastfetch" );
+		}
+		if ( arguments.wait ) {
+			println( "" );
+			println( "Press Enter to close." );
+			cliRead();
+		}
+		return 0;
+	}
+}

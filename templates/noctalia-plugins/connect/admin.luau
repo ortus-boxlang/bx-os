@@ -1,11 +1,11 @@
 --!nonstrict
--- The one administrator password prompt every BxRig panel uses (time zone, network time, lid action, charge limit). It opens in the middle of the
+-- The one administrator password prompt every BxOS panel uses (time zone, network time, lid action, charge limit). It opens in the middle of the
 -- screen, dims everything behind it (the compositor blurs it where it can), says what is being changed and takes the sudo password.
--- The password goes to a private file in the runtime folder (mode 600) that `bxrig admin run` reads and deletes at once; it is never on a command
+-- The password goes to a private file in the runtime folder (mode 600) that `bxos admin run` reads and deletes at once; it is never on a command
 -- line and never kept. The request (what to run) comes from store.admin through plugin state.
 local kit = require("./kit.luau")
 local store = require("./store.luau")
-local bxrig = require("./bxrig.luau")
+local bxos = require("./bxos.luau")
 
 local typed = ""
 local busy = false
@@ -28,7 +28,7 @@ local function unlock()
 		render()
 		return
 	end
-	local file = pending.dir .. "/bxrig-admin-" .. tostring(noctalia.nowMs()) .. ".pw"
+	local file = pending.dir .. "/bxos-admin-" .. tostring(noctalia.nowMs()) .. ".pw"
 	if pending.dir == "" or not noctalia.writeFile(file, typed .. "\n") then
 		err = "Could not hand the password over safely."
 		render()
@@ -38,7 +38,7 @@ local function unlock()
 	busy = true
 	err = ""
 	render()
-	bxrig.json({ "admin", "run", "--password-file=" .. file, "--do=" .. pending.cmd, "--json" }, function(_, why)
+	bxos.json({ "admin", "run", "--password-file=" .. file, "--do=" .. pending.cmd, "--json" }, function(_, why)
 		busy = false
 		if why ~= nil then
 			err = string.find(why, "wrong password", 1, true) and "That password did not work. Try again." or why

@@ -11,9 +11,9 @@ Use this page to install the tools around your code and to check that your devel
 ## Try it
 
 ```bash
-bxrig doctor --dev
-bxrig git signing on --yes
-bxrig pkg install bruno --yes
+bxos doctor --dev
+bxos git signing on --yes
+bxos pkg install bruno --yes
 ```
 
 <video src="../assets/clips/devtools-cli.webm" poster="../assets/screenshots/devtools-doctor.webp" autoplay loop muted playsinline width="100%"></video>
@@ -21,7 +21,7 @@ bxrig pkg install bruno --yes
 ## Check your setup
 
 ```bash
-bxrig doctor --dev
+bxos doctor --dev
 ```
 
 After the usual tool checks, `--dev` looks at your git name and email, the SSH key, the SSH agent, commit signing, a container engine and `EDITOR`. Each one that is missing prints `warn` with the command that fixes it. They are advice: the exit code stays 0.
@@ -30,7 +30,7 @@ After the usual tool checks, `--dev` looks at your git name and email, the SSH k
 
 ```mermaid
 flowchart LR
-  A["SSH key"] --> B["bxrig git signing on"]
+  A["SSH key"] --> B["bxos git signing on"]
   B --> C["git signs commits and tags"]
   B --> D["allowed_signers file"]
   D --> E["git log shows verified"]
@@ -41,16 +41,16 @@ flowchart LR
 The diagram shows what one SSH key does once signing is on.
 
 ```bash
-bxrig git signing on --yes      # sign commits and tags with ~/.ssh/id_ed25519
-bxrig git signing               # on or off, and with which key
-bxrig git signing off --yes     # stop signing; the key stays
+bxos git signing on --yes      # sign commits and tags with ~/.ssh/id_ed25519
+bxos git signing               # on or off, and with which key
+bxos git signing off --yes     # stop signing; the key stays
 ```
 
-`on` uses your SSH key (no GPG). It sets `gpg.format ssh`, `user.signingkey`, `commit.gpgsign` and `tag.gpgsign`, and adds your email and key to `~/.config/git/allowed_signers`, so `git log --show-signature` can verify your own commits. It needs the key (`bxrig ssh key --yes`) and `git user.email`. `--key=PATH` picks another key.
+`on` uses your SSH key (no GPG). It sets `gpg.format ssh`, `user.signingkey`, `commit.gpgsign` and `tag.gpgsign`, and adds your email and key to `~/.config/git/allowed_signers`, so `git log --show-signature` can verify your own commits. It needs the key (`bxos ssh key --yes`) and `git user.email`. `--key=PATH` picks another key.
 
 For GitHub's Verified badge, add the same public key to GitHub a second time, as a **Signing key** (Settings, SSH and GPG keys).
 
-![bxrig git signing: the plan, then on](../assets/screenshots/devtools-signing-plan.webp)
+![bxos git signing: the plan, then on](../assets/screenshots/devtools-signing-plan.webp)
 
 The setup wizard offers this after the SSH key ("Sign commits with that key").
 
@@ -59,7 +59,7 @@ The setup wizard offers this after the SSH key ("Sign commits with that key").
 Postman, Insomnia and Bruno are in the app picker under Development > API clients. On Arch they come from the AUR (`postman-bin`, `insomnia-bin`, `bruno-bin`); on Debian, Ubuntu and openSUSE from Flathub.
 
 ```bash
-bxrig pkg install bruno --yes
+bxos pkg install bruno --yes
 ```
 
 Bruno keeps its collections as plain files in your project, so they go into git with the code.

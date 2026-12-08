@@ -1,4 +1,4 @@
-# BxRig shell setup for bash (managed by `bxrig setup shell`; your own settings belong in ~/.bashrc).
+# BxOS shell setup for bash (managed by `bxos setup shell`; your own settings belong in ~/.bashrc).
 HISTSIZE=50000
 HISTFILESIZE=50000
 HISTCONTROL=ignoreboth:erasedups
@@ -9,9 +9,9 @@ command -v fzf >/dev/null && eval "$(fzf --bash)"
 command -v zoxide >/dev/null && eval "$(zoxide init bash)"
 # Starship prompt (the same prompt in every shell; config: ~/.config/starship.toml)
 command -v starship >/dev/null && eval "$(starship init bash)"
-# API keys: per-command loaders written by `bxrig secrets` (no values in this file)
-[ -r "${XDG_CONFIG_HOME:-$HOME/.config}/bxrig/secrets.sh" ] && . "${XDG_CONFIG_HOME:-$HOME/.config}/bxrig/secrets.sh"
-# Java: jenv, set up by `bxrig java setup` (no file, no change)
-[ -r "${XDG_CONFIG_HOME:-$HOME/.config}/bxrig/jenv.sh" ] && . "${XDG_CONFIG_HOME:-$HOME/.config}/bxrig/jenv.sh"
-# Maven and Gradle from SDKMAN, set by `bxrig sdk` (no file, no change)
-[ -r "${XDG_CONFIG_HOME:-$HOME/.config}/bxrig/sdk.sh" ] && . "${XDG_CONFIG_HOME:-$HOME/.config}/bxrig/sdk.sh"
+# API keys: per-command loaders written by `bxos secrets` (no values in this file)
+[ -r "${XDG_CONFIG_HOME:-$HOME/.config}/bxos/secrets.sh" ] && . "${XDG_CONFIG_HOME:-$HOME/.config}/bxos/secrets.sh"
+# Java: jenv, set up by `bxos java setup` (no file, no change)
+[ -r "${XDG_CONFIG_HOME:-$HOME/.config}/bxos/jenv.sh" ] && . "${XDG_CONFIG_HOME:-$HOME/.config}/bxos/jenv.sh"
+# Maven and Gradle from SDKMAN, set by `bxos sdk` (no file, no change)
+[ -r "${XDG_CONFIG_HOME:-$HOME/.config}/bxos/sdk.sh" ] && . "${XDG_CONFIG_HOME:-$HOME/.config}/bxos/sdk.sh"

@@ -1,0 +1,245 @@
+// What the menu knows about this machine and about you, applied to the MenuTree before it is shown:
+//   ids       every entry gets a stable id: its labels as slugs joined by dots ("appearance.bar.position.top"); `bxos menu ids` lists them
+//   when      an entry shows only when its condition holds: facts (laptop, touchpad, touchscreen, webcam, hyprland, hybrid-gpu),
+//             installed:ID (a catalog app is installed) and the negation of either with "!" ("!installed:handbrake"); "a,b" means both
+//   checked   an entry whose command sets one value of a setting ("appearance bar position top") is ticked when that is the saved value
+//   your file ~/.config/bxos/menu.json adds entries, hides entries and renames entries (`bxos menu file` writes a commented example):
+//             { "add": [ { "under": "trigger", "label": "My script", "command": [ "~/bin/x" ], "terminal": false } ],
+//               "hide": [ "trigger.capture.webcam-preview-on-or-off" ], "rename": { "system.lock": "Lock now" } }
+//             An added entry runs a program (`command`, detached, or in a terminal with "terminal": true) or BxOS (`bxos`: [ "theme", "next" ]).
+// BXOS_MENU_FACTS="laptop,touchpad" replaces the hardware and desktop detection (tests; a fact not listed is false).
+class MenuState {
+	function init( proc = "", cli = "", env = "" ) {
+		variables.cli = arguments.cli;
+		variables.env = isSimpleValue( arguments.env ) ? new bxos.util.Env() : arguments.env;
+		variables.proc = isSimpleValue( arguments.proc ) ? new bxos.util.Proc( arguments.proc ) : arguments.proc;
+		return this;
+	}
+
+	function factNames() { return [ "laptop", "touchpad", "touchscreen", "webcam", "hyprland", "hybrid-gpu" ]; }
+
+	// ---- ids ----
+	function slug( label ) {
+		var s = lCase( reReplace( arguments.label, "[^A-Za-z0-9]+", "-", "all" ) );
+		s = reReplace( s, "^-+|-+$", "", "all" );
+		return len( s ) ? s : "entry";
+	}
+
+	// Sets `id` on every entry (an id already there is kept as the entry's own last segment).
+	function withIds( entries, prefix = "" ) {
+		for ( var e in arguments.entries ) {
+			var own = structKeyExists( e, "id" ) && len( e.id ) && !find( ".", e.id ) ? e.id : slug( e.label );
+			e.id = ( len( arguments.prefix ) ? arguments.prefix & "." : "" ) & own;
+			if ( e.kind == "sub" ) withIds( e.children, e.id );
+		}
+		return arguments.entries;
+	}
+
+	// ---- facts ----
+	function facts() {
+		if ( structKeyExists( variables, "factCache" ) ) return variables.factCache;
+		var out = {};
+		var forced = variables.env.named( "menuFacts", "" );
+		if ( len( forced ) ) {
+			for ( var f in factNames() ) out[ f ] = false;
+			for ( var g in listToArray( forced, ", " ) ) out[ lCase( g ) ] = true;
+		} else {
+			out.laptop = new bxos.DashboardData().batteryInfo().present;
+			var udev = "";
+			try { udev = variables.proc.exec( [ "udevadm", "info", "--export-db" ], 20 ).output; } catch ( any e ) {}
+			out.touchpad = find( "ID_INPUT_TOUCHPAD=1", udev ) > 0;
+			out.touchscreen = find( "ID_INPUT_TOUCHSCREEN=1", udev ) > 0;
+			out.webcam = fileExists( "/dev/video0" );
+			out.hyprland = variables.proc.has( "Hyprland" ) || variables.proc.has( "hyprland" );
+			out[ "hybrid-gpu" ] = new bxos.GpuMode( variables.proc ).gpus().len() > 1;
+		}
+		variables.factCache = out;
+		return out;
+	}
+
+	function installed( id ) {
+		if ( !structKeyExists( variables, "pk" ) ) {
+			variables.cat = new bxos.Catalog().load();
+			variables.pk = new bxos.Packages( variables.cli, variables.cat );
+			variables.names = variables.pk.installedNames();
+		}
+		for ( var a in variables.cat.apps ) if ( a.id == arguments.id ) return variables.pk.isInstalled( a, variables.names );
+		return false;
+	}
+
+	// True when every part of a `when` holds ("laptop", "!laptop", "installed:handbrake", "hyprland,touchpad").
+	function holds( when ) {
+		var f = facts();
+		for ( var part in listToArray( arguments.when, "," ) ) {
+			var p = trim( part );
+			var neg = left( p, 1 ) == "!";
+			if ( neg ) p = mid( p, 2, len( p ) );
+			var ok = left( p, 10 ) == "installed:" ? installed( mid( p, 11, len( p ) ) ) : ( f[ p ] ?: false );
+			if ( neg ? ok : !ok ) return false;
+		}
+		return true;
+	}
+
+	// The entries whose `when` holds; a submenu left empty goes too.
+	function prune( entries ) {
+		var out = [];
+		for ( var e in arguments.entries ) {
+			if ( len( e.when ?: "" ) && !holds( e.when ) ) continue;
+			if ( e.kind == "sub" ) {
+				e.children = prune( e.children );
+				if ( !e.children.len() ) continue;
+			}
+			out.append( e );
+		}
+		return out;
+	}
+
+	// ---- current values ----
+	/**
+	 * Reads saved values used to mark menu choices as current.
+	 *
+	 * @return A struct keyed by menu command prefix, including the active Mac-style key state.
+	 */
+	function current() {
+		var out = {};
+		try {
+			var ts = new bxos.Theme( variables.cli ).readState();
+			out[ "theme mode" ] = ts.mode;
+		} catch ( any e ) {}
+		try {
+			var s = new bxos.Appearance( variables.cli ).readState();
+			var put = function( key, v ) { if ( len( v ?: "" ) ) out[ key ] = v; };
+			put( "appearance bar position", s.bar.position ?: "" );
+			put( "appearance bar style", s.bar.style ?: "" );
+			put( "appearance bar clock", s.bar.clock ?: "" );
+			put( "appearance bar battery", s.bar.battery_percent ?: "" );
+			put( "appearance dock mode", s.dock.mode ?: "" );
+			put( "appearance dock position", s.dock.position ?: "" );
+			put( "appearance windows gaps", s.windows.gaps ?: "" );
+			put( "appearance windows corners", s.windows.corners ?: "" );
+			put( "appearance windows opacity", s.windows.opacity ?: "" );
+			put( "appearance windows one-window-ratio", s.windows.one_window_ratio ?: "" );
+			put( "appearance windows snap", s.windows.snap ?: "" );
+			put( "appearance animations", s.animations ?: "" );
+			put( "appearance layout", s.layout ?: "" );
+		} catch ( any e ) {}
+		try {
+			var ax = new bxos.Accessibility( variables.cli ).readState();
+			out[ "accessibility zoom" ] = ax.zoom;
+			out[ "accessibility reduce-motion" ] = ax.reduceMotion;
+			out[ "accessibility contrast" ] = ax.contrast;
+		} catch ( any e ) {}
+		try {
+			var ks = new bxos.KeyStyle().read();
+			out[ "keys mac" ] = ks.style == "mac" ? "on" : "off";
+		} catch ( any e ) {}
+		if ( variables.proc.has( "powerprofilesctl" ) ) {
+			var r = variables.proc.exec( [ "powerprofilesctl", "get" ], 10 );
+			if ( r.exitCode == 0 && len( trim( r.output ) ) ) out[ "power profile" ] = trim( r.output );
+		}
+		return out;
+	}
+
+	/**
+	 * Says whether a menu entry sets a value currently saved by BxOS.
+	 *
+	 * @param e The menu entry to inspect.
+	 * @param cur The values returned by current().
+	 *
+	 * @return True when the entry is the active choice.
+	 */
+	function isCurrent( e, cur ) {
+		if ( !arrayFind( [ "spawn", "run" ], arguments.e.kind ) || ( arguments.e.argv ?: [] ).len() < 2 ) return false;
+		var argv = arguments.e.argv;
+		if ( argv.len() >= 4 && argv[ 1 ] == "keys" && argv[ 2 ] == "mac" ) return structKeyExists( arguments.cur, "keys mac" ) && arguments.cur[ "keys mac" ] == argv[ 3 ];
+		var key = [];
+		for ( var i = 1; i < argv.len(); i++ ) key.append( argv[ i ] );
+		var k = key.toList( " " );
+		return structKeyExists( arguments.cur, k ) && arguments.cur[ k ] == argv[ argv.len() ];
+	}
+
+	function mark( entries, cur ) {
+		for ( var e in arguments.entries ) {
+			if ( e.kind == "sub" ) mark( e.children, arguments.cur );
+			else if ( isCurrent( e, arguments.cur ) ) e.checked = true;
+		}
+		return arguments.entries;
+	}
+
+	// ---- your file ----
+	function userFile() { return variables.env.config( "menu.json" ); }
+
+	function example() {
+		return '{' & chr( 10 )
+		& '	"_comment": "Your additions to `bxos menu`. `bxos menu ids` lists the ids. Delete the examples you do not want.",' & chr( 10 )
+		& '	"add": [' & chr( 10 )
+		& '		{ "under": "trigger", "label": "Open my notes", "command": [ "xdg-open", "~/Notes" ] },' & chr( 10 )
+		& '		{ "under": "system", "label": "Disk usage", "command": [ "ncdu", "~" ], "terminal": true },' & chr( 10 )
+		& '		{ "under": "appearance", "label": "Next theme", "bxos": [ "theme", "next" ] }' & chr( 10 )
+		& '	],' & chr( 10 )
+		& '	"hide": [],' & chr( 10 )
+		& '	"rename": {}' & chr( 10 )
+		& '}' & chr( 10 );
+	}
+
+	// Finds the entry with this id (a struct reference inside entries), or {}.
+	function findEntry( entries, id ) {
+		for ( var e in arguments.entries ) {
+			if ( e.id == arguments.id ) return e;
+			if ( e.kind == "sub" ) { var hit = findEntry( e.children, arguments.id ); if ( !structIsEmpty( hit ) ) return hit; }
+		}
+		return {};
+	}
+
+	function without( entries, id ) {
+		var out = [];
+		for ( var e in arguments.entries ) {
+			if ( e.id == arguments.id ) continue;
+			if ( e.kind == "sub" ) e.children = without( e.children, arguments.id );
+			out.append( e );
+		}
+		return out;
+	}
+
+	// Applies your file to entries that already have ids: { entries, errors }. A bad file or line is reported, never fatal.
+	function applyUser( entries, path = "" ) {
+		var file = len( arguments.path ) ? arguments.path : userFile();
+		var res = { entries: arguments.entries, errors: [] };
+		if ( !fileExists( file ) ) return res;
+		var cfg = new bxos.util.JsonStore().load( file, "not json" );
+		if ( isSimpleValue( cfg ) && cfg == "not json" ) { res.errors.append( file & " is not valid JSON" ); return res; }
+		if ( !isStruct( cfg ) ) { res.errors.append( file & " must hold one JSON object" ); return res; }
+		var top = { kind: "sub", id: "", children: res.entries };
+		for ( var a in ( cfg.add ?: [] ) ) {
+			if ( !isStruct( a ) || !len( a.label ?: "" ) ) { res.errors.append( "add: every entry needs a label" ); continue; }
+			var parent = len( a.under ?: "" ) ? findEntry( res.entries, a.under ) : top;
+			if ( structIsEmpty( parent ) || parent.kind != "sub" ) { res.errors.append( "add " & a.label & ": no submenu with the id " & ( a.under ?: "" ) ); continue; }
+			var item = {};
+			if ( isArray( a.bxos ?: "" ) && a.bxos.len() ) item = { label: a.label, kind: ( a.terminal ?: false ) ? "run" : "spawn", argv: a.bxos };
+			else if ( isArray( a.command ?: "" ) && a.command.len() ) item = { label: a.label, kind: ( a.terminal ?: false ) ? "tool" : "exec", argv: a.command.map( function( w ) { return w == "~" ? variables.env.home() : ( left( w, 2 ) == "~/" ? variables.env.home() & mid( w, 2, len( w ) ) : w ); } ) };
+			else { res.errors.append( "add " & a.label & ": give `command` (a program and its arguments) or `bxos` (BxOS's arguments)" ); continue; }
+			item.id = ( len( parent.id ) ? parent.id & "." : "" ) & slug( a.label );
+			item.user = true;
+			parent.children.append( item );
+		}
+		res.entries = top.children;
+		for ( var h in ( cfg.hide ?: [] ) ) {
+			if ( structIsEmpty( findEntry( res.entries, h ) ) ) { res.errors.append( "hide: no entry with the id " & h ); continue; }
+			res.entries = without( res.entries, h );
+		}
+		var ren = cfg.rename ?: {};
+		if ( isStruct( ren ) ) for ( var k in ren ) {
+			var t = findEntry( res.entries, k );
+			if ( structIsEmpty( t ) ) { res.errors.append( "rename: no entry with the id " & k ); continue; }
+			t.label = ren[ k ];
+		}
+		return res;
+	}
+
+	// The whole pipeline: ids, your file, conditions, ticks. { entries, errors }
+	function apply( entries, path = "" ) {
+		var res = applyUser( withIds( arguments.entries ), arguments.path );
+		res.entries = mark( prune( res.entries ), current() );
+		return res;
+	}
+}

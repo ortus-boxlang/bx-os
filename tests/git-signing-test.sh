@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# `bxrig git signing`: SSH signing of commits and tags, with the real git in a throwaway HOME. Usage: git-signing-test.sh BINARY
+# `bxos git signing`: SSH signing of commits and tags, with the real git in a throwaway HOME. Usage: git-signing-test.sh BINARY
 . "$(dirname "$0")/lib/harness.sh"
 command -v git >/dev/null || { echo "skip: no git"; exit 0; }
 mkdir -p "$tmp/home/.ssh" "$tmp/cfg"
@@ -8,13 +8,13 @@ g() { run git config --global --get "$1" || true; }
 
 run "$binary" git signing --json | jq -e '.ok and .data.signing == "off"' >/dev/null || fail 'status on a fresh home'
 [[ "$(code "$binary" git signing on --yes)" == 4 ]] || fail 'on without a key exits 4'
-{ run "$binary" git signing on --yes 2>&1 || true; } | grep -q 'bxrig ssh key --yes' || fail 'on without a key says how to make one'
-echo 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBxrigTestKeyOnlyForTheTestSuite000000000 ada@laptop' > "$tmp/home/.ssh/id_ed25519.pub"
+{ run "$binary" git signing on --yes 2>&1 || true; } | grep -q 'bxos ssh key --yes' || fail 'on without a key says how to make one'
+echo 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBxosTestKeyOnlyForTheTestSuite000000000 ada@laptop' > "$tmp/home/.ssh/id_ed25519.pub"
 [[ "$(code "$binary" git signing on --yes)" == 4 ]] || fail 'on without user.email exits 4'
 run git config --global user.email ada@example.com
 [[ "$(code "$binary" git signing on)" == 2 ]] || fail 'on without --yes is a plan (exit 2)'
 [[ -z "$(g commit.gpgsign)" ]] || fail 'the plan changed git'
-run "$binary" git signing on --dry-run --json | jq -e '.data.signer == "ada@example.com namespaces=\"git\" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBxrigTestKeyOnlyForTheTestSuite000000000"' >/dev/null || fail 'the allowed signers line'
+run "$binary" git signing on --dry-run --json | jq -e '.data.signer == "ada@example.com namespaces=\"git\" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBxosTestKeyOnlyForTheTestSuite000000000"' >/dev/null || fail 'the allowed signers line'
 run "$binary" git signing on --yes >/dev/null || fail 'on --yes'
 [[ "$(g gpg.format)" == ssh && "$(g commit.gpgsign)" == true && "$(g tag.gpgsign)" == true && "$(g user.signingkey)" == "$tmp/home/.ssh/id_ed25519.pub" ]] || fail "git settings: $(run git config --global --list)"
 [[ "$(g gpg.ssh.allowedSignersFile)" == "$tmp/cfg/git/allowed_signers" ]] && grep -q '^ada@example.com namespaces="git" ssh-ed25519 ' "$tmp/cfg/git/allowed_signers" || fail 'allowed signers file'

@@ -1,7 +1,7 @@
 // The scheduler: WHEN to cron and to the BoxLang call, cron fields and the next run, how a run is classified and notified,
 // the stats of a history and the runner it writes. Run from src/: (cd src && matchbox ../tests/scheduler_test.bxs)
 testkit = new lib.Check( "scheduler" );
-sc = new bxrig.Scheduler( new bxrig.util.Cli( "0.0.0" ) );
+sc = new bxos.Scheduler( new bxos.util.Cli( "0.0.0" ) );
 
 // ---- WHEN ----
 w = { "every 15 minutes": "*/15 * * * *", "every 1 minutes": "* * * * *", "every 2 hours": "0 */2 * * *", "hourly": "0 * * * *", "daily 02:30": "30 2 * * *", "daily": "0 3 * * *", "weekdays 09:00": "0 9 * * 1-5", "weekly mon 09:00": "0 9 * * 1", "weekly Sunday 18:05": "5 18 * * 0", "cron 30 2 1 * *": "30 2 1 * *" };
@@ -31,13 +31,13 @@ runs = [ { ms: 1000, status: "ok", started: "a" }, { ms: 3000, status: "failed",
 st = sc.statsFrom( runs );
 testkit.check( "stats: runs, failures, success rate, average and the trend", st.runs == 4 && st.failures == 1 && st.success_rate == 75 && st.avg_ms == 2000 && st.trend.len() == 4 && st.last.started == "d" );
 testkit.check( "stats: no runs", sc.statsFrom( [] ).runs == 0 && sc.statsFrom( [] ).success_rate == 0 );
-testkit.check( "argv: BxRig words run with this BxRig, else the program", sc.argvOf( { run: [ "backup", "data", "run" ] } )[ 2 ] == "backup" && sc.argvOf( { command: [ "rsync", "-a" ] } ).toList( " " ) == "rsync -a" );
+testkit.check( "argv: BxOS words run with this BxOS, else the program", sc.argvOf( { run: [ "backup", "data", "run" ] } )[ 2 ] == "backup" && sc.argvOf( { command: [ "rsync", "-a" ] } ).toList( " " ) == "rsync -a" );
 
 // ---- built-ins and the runner ----
 b = sc.builtins( "hourly", true ).map( function( x ) { return x.name & "@" & x.when; } ).toList();
 testkit.check( "built-ins: the update check, the file backup on its schedule, the BoxLang check", b == "update-check@daily 11:47,backup-data@hourly,boxlang-check@daily 10:13" );
 testkit.check( "built-ins: no backup task while backups are off, no update task when notices are off", sc.builtins( "off", false ).map( function( x ) { return x.name; } ).toList() == "boxlang-check" );
 rt = sc.runnerText( [ { name: "photos", group: "sync", when: "daily 23:00", call: '.everyDayAt( "23:00" )', timeout: 600 } ] );
-testkit.check( "runner: a task per row that runs bxrig scheduler exec NAME with its timeout", find( 'scheduler.task( "photos", "sync" )', rt ) > 0 && find( '[ "scheduler", "exec", "photos" ], timeout: 660, terminateOnTimeout: true', rt ) > 0 && find( '.everyDayAt( "23:00" )', rt ) > 0 );
+testkit.check( "runner: a task per row that runs bxos scheduler exec NAME with its timeout", find( 'scheduler.task( "photos", "sync" )', rt ) > 0 && find( '[ "scheduler", "exec", "photos" ], timeout: 660, terminateOnTimeout: true', rt ) > 0 && find( '.everyDayAt( "23:00" )', rt ) > 0 );
 testkit.check( "runner: the stats after each run and at startup, with local times", find( ".after( ( task, results ) => writeStats( task ) )", rt ) > 0 && find( 'writeStats( scheduler.getTaskRecord( "photos" ).task )', rt ) > 0 && find( "next_local", rt ) > 0 );
 testkit.done( "all passed" );

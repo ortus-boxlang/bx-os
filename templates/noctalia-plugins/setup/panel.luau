@@ -1,11 +1,11 @@
 --!nonstrict
--- The BxRig setup wizard as one window. The pages, their questions and which of them show all come from `bxrig wizard state` (the panel holds
+-- The BxOS setup wizard as one window. The pages, their questions and which of them show all come from `bxos wizard state` (the panel holds
 -- no wizard logic). A page that only changes the look is applied when you leave it (`wizard apply --page=ID`); the rest runs after the last page
 -- (`wizard apply --live-done`, streamed as JSON lines). Answers live in a private file in the plugin data folder, used for this run only.
--- API keys are never in that file: a typed key goes to a 0600 file, `bxrig secrets set NAME --from-file=F` reads it into the keyring, the file is
+-- API keys are never in that file: a typed key goes to a 0600 file, `bxos secrets set NAME --from-file=F` reads it into the keyring, the file is
 -- deleted at once and the answer becomes "stored".
 local kit = require("./kit.luau")
-local bxrig = require("./bxrig.luau")
+local bxos = require("./bxos.luau")
 
 local ICONS = {
 	look = "palette", top_bar = "layout-navbar", app_grid = "layout-grid", theme_page = "brush", desktop_feel = "adjustments",
@@ -51,7 +51,7 @@ local function cleanup()
 	end
 end
 
--- Writes the answers where `bxrig wizard` can read them; the marker key keeps an empty table an object in JSON.
+-- Writes the answers where `bxos wizard` can read them; the marker key keeps an empty table an object in JSON.
 local function saveAnswers()
 	answers.__panel = true
 	noctalia.writeFile(dataFile("answers.json"), noctalia.json.encode(answers))
@@ -99,7 +99,7 @@ local function reload(keepAnswers, done)
 	if keepAnswers then
 		table.insert(args, 4, "--answers=" .. saveAnswers())
 	end
-	bxrig.json(args, function(data, err)
+	bxos.json(args, function(data, err)
 		if not seq.isCurrent(mine) then
 			return
 		end
@@ -244,7 +244,7 @@ local function questionBlock(q)
 	local help = q.help
 	if q.type == "secret" then
 		-- the wizard's own text says "as you press Enter"; here the key is saved when you leave the page
-		help = "Typed hidden and saved to your keyring when you press Next. Never written to a file. Leave it empty to add it later: `bxrig secrets set " .. str(q.env) .. "`."
+		help = "Typed hidden and saved to your keyring when you press Next. Never written to a file. Leave it empty to add it later: `bxos secrets set " .. str(q.env) .. "`."
 	end
 	if help ~= nil and help ~= "" then
 		table.insert(kids, ui.label({ text = str(help), fontSize = 10, color = "on_surface_variant", maxLines = 3 }))
@@ -276,7 +276,7 @@ local function storeKeys(page, done)
 			return
 		end
 		secrets[q.env] = nil
-		bxrig.run({ "secrets", "set", q.env, "--from-file=" .. file }, function(ok, why)
+		bxos.run({ "secrets", "set", q.env, "--from-file=" .. file }, function(ok, why)
 			noctalia.removeFile(file)
 			if not ok then
 				pageNote = "Could not save " .. q.env .. ": " .. str(why)
@@ -300,7 +300,7 @@ end
 
 -- A reload of Noctalia's config (a theme, the bar, the dock) closes every panel. So the work runs in a shell that outlives the panel and ends with
 -- `panel-open`; a small progress file tells the panel that opens again where it was (answers.json holds the answers, never a key).
-local OPEN = "noctalia msg panel-open bxrig/setup:panel"
+local OPEN = "noctalia msg panel-open bxos/setup:panel"
 
 local function progressFile()
 	return dataFile("progress.json")
@@ -362,7 +362,7 @@ local function applyAll()
 	panel.setWantsSecondTicks(true)
 	render()
 	local file = saveAnswers()
-	local cmd = shellQuote(bxrig.command()) .. " wizard apply --answers=" .. shellQuote(file) .. " --live-done --yes --json > " .. shellQuote(dataFile("apply.jsonl")) .. " 2>&1; " .. OPEN
+	local cmd = shellQuote(bxos.command()) .. " wizard apply --answers=" .. shellQuote(file) .. " --live-done --yes --json > " .. shellQuote(dataFile("apply.jsonl")) .. " 2>&1; " .. OPEN
 	noctalia.runAsync({ "sh", "-c", cmd })
 end
 
@@ -389,7 +389,7 @@ local function nextPage()
 			render()
 			local from = current
 			writeProgress({ phase = "pages", next = current + 1, last = last })
-			local cmd = shellQuote(bxrig.command()) .. " wizard apply --answers=" .. shellQuote(dataFile("answers.json")) .. " --page=" .. page.id .. " --yes --json > /dev/null 2>&1; rc=$?; " .. OPEN .. " >/dev/null 2>&1; exit $rc"
+			local cmd = shellQuote(bxos.command()) .. " wizard apply --answers=" .. shellQuote(dataFile("answers.json")) .. " --page=" .. page.id .. " --yes --json > /dev/null 2>&1; rc=$?; " .. OPEN .. " >/dev/null 2>&1; exit $rc"
 			noctalia.runAsync({ "sh", "-c", cmd }, function(res)
 				-- still the same panel (nothing reloaded): go on here, unless it was already reopened and moved
 				noctalia.removeFile(progressFile())
@@ -410,7 +410,7 @@ local function nextPage()
 end
 
 local function skipAll()
-	bxrig.run({ "welcome", "skip", "--json" }, function()
+	bxos.run({ "welcome", "skip", "--json" }, function()
 		cleanup()
 		panel.close()
 	end)
@@ -515,7 +515,7 @@ function render()
 		buttons = buttons,
 	})
 	panel.render(ui.column({ gap = 14, paddingH = 24, paddingV = 20, flexGrow = 1, fill = "surface", radius = 20 }, {
-		kit.header({ glyph = ICONS[page.id] or "wand", title = str(page.title), caption = "Welcome to BxRig" }),
+		kit.header({ glyph = ICONS[page.id] or "wand", title = str(page.title), caption = "Welcome to BxOS" }),
 		ui.row({ gap = 18, flexGrow = 1 }, {
 			sidebar(pages),
 			ui.scroll({ key = "pg-" .. tostring(page.id), flexGrow = 1, gap = 14 }, pageBody(page)),

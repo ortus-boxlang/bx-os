@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# `bxrig bluetooth list` and the changes (connect, disconnect, forget, pair, trust, rename, power, scan) with a fake bluetoothctl and busctl.
+# `bxos bluetooth list` and the changes (connect, disconnect, forget, pair, trust, rename, power, scan) with a fake bluetoothctl and busctl.
 # Usage: bluetooth-test.sh BINARY
 . "$(dirname "$0")/lib/harness.sh"
 mkdir -p "$tmp/home" "$tmp/bin"

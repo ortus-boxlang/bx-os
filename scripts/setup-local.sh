@@ -1,36 +1,36 @@
 #!/usr/bin/env bash
-# Sets up a local BxRig development environment: picks a MatchBox, records it in .cache/dev.env
-# (read by scripts/dev-build.sh and tests/run-all.sh), builds dist/bxrig and runs a smoke test.
+# Sets up a local BxOS development environment: picks a MatchBox, records it in .cache/dev.env
+# (read by scripts/dev-build.sh and tests/run-all.sh), builds dist/bxos and runs a smoke test.
 #   scripts/setup-local.sh [--matchbox stable|snapshot|branch] [--matchbox-branch REF] [--matchbox-repo REPO] [--release] [--no-build]
 #                          [--no-setup] [--local] [--no-wizard] [--defaults]
 #     stable    the released MatchBox, installed with mvm (`mvm install latest`, `mvm use latest`)
 #     snapshot  the snapshot MatchBox from mvm (`mvm install snapshot`, `mvm use snapshot`)
 #     branch    a branch of a MatchBox repository, shallow clone in .cache/matchbox-src/<repo>-<ref> built with cargo
-#               (default: ortus-boxlang/matchbox, branch bxrig; debug build, --release for an optimized one)
+#               (default: ortus-boxlang/matchbox, branch develop; debug build, --release for an optimized one)
 #   --matchbox-branch REF   the branch, tag or commit (full 40 character id); implies --matchbox branch
 #   --matchbox-repo REPO    a fork: https://host/owner/name or owner/name on GitHub (default: box.json toolchain.matchbox.repo)
 #   --release               build the branch MatchBox in release mode
-#   BXRIG_MATCHBOX_BRANCH and BXRIG_MATCHBOX_REPO set the two options (the flags win).
-# Without --matchbox it asks (1 stable, 2 snapshot, 3 branch); with no terminal it builds the branch bxrig and says so.
-# BxRig is always built with the MatchBox chosen. It needs both the terminal UI (bif-tui) and the class-file sharing fix (MatchBox
-# commit e7812e6, on the bxrig branch but not on develop/snapshots). The script probes both and stops with the reason before saving
+#   BXOS_MATCHBOX_BRANCH and BXOS_MATCHBOX_REPO set the two options (the flags win).
+# Without --matchbox it asks (1 stable, 2 snapshot, 3 branch); with no terminal it builds the branch develop and says so.
+# BxOS is always built with the MatchBox chosen. It needs both the terminal UI (bif-tui) and the class-file sharing fix (in the
+# develop branch and its snapshots, not in the 0.13 release). The script probes both and stops with the reason before saving
 # anything or building; it never switches to another MatchBox by itself.
 # After a successful build it provisions this machine with the same stages as bootstrap/install.sh (packages, toolchains, the
-# fresh dist/bxrig, core apps), then starts the setup wizard at a terminal. --defaults runs the wizard with its defaults when
+# fresh dist/bxos, core apps), then starts the setup wizard at a terminal. --defaults runs the wizard with its defaults when
 # there is no terminal. --no-setup only builds; --no-wizard skips just the wizard.
-# --local skips those provisioning stages: it wipes your bxrig and noctalia config, Noctalia's live state (settings.toml) and
+# --local skips those provisioning stages: it wipes your bxos and noctalia config, Noctalia's live state (settings.toml) and
 # caches, and the installed plates and icon theme, reinstalls the fresh binary, applies (forces) the generated noctalia bar
 # config, re-runs the setup wizard, then fully restarts Hyprland. Use it to see changed SVGs, layouts and settings on this
 # machine. --no-setup skips the local install too.
-# .cache/dev.env records the MatchBox path, repo, ref and commit. Switch: scripts/setup-local.sh --matchbox branch --matchbox-branch bxrig
+# .cache/dev.env records the MatchBox path, repo, ref and commit. Switch: scripts/setup-local.sh --matchbox branch --matchbox-branch develop
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 . "$root/scripts/lib/matchbox-ref.sh"
 envfile="$root/.cache/dev.env"
 choice=""; build=1; release=0; setup=1; wizard=1; wizard_defaults=0; local_mode=0
-branch="${BXRIG_MATCHBOX_BRANCH:-}"; branch_set=0; [[ -z "$branch" ]] || branch_set=1
-repo_in="${BXRIG_MATCHBOX_REPO:-}"; repo_set=0; [[ -z "$repo_in" ]] || repo_set=1
-branch_from="BXRIG_MATCHBOX_BRANCH"; repo_from="BXRIG_MATCHBOX_REPO"
+branch="${BXOS_MATCHBOX_BRANCH:-}"; branch_set=0; [[ -z "$branch" ]] || branch_set=1
+repo_in="${BXOS_MATCHBOX_REPO:-}"; repo_set=0; [[ -z "$repo_in" ]] || repo_set=1
+branch_from="BXOS_MATCHBOX_BRANCH"; repo_from="BXOS_MATCHBOX_REPO"
 die() { echo "$1" >&2; exit "${2:-2}"; }
 while (( $# )); do
 	case "$1" in
@@ -66,7 +66,7 @@ check_repo() { mb_valid_repo "$1" || { printf 'invalid MatchBox repo (%s): %q\n 
 manifest_repo="$(jq -r '.toolchain.matchbox.repo // empty' "$root/box.json" 2>/dev/null || true)"
 [[ -n "$manifest_repo" ]] || manifest_repo=https://github.com/ortus-boxlang/matchbox
 manifest_ref="$(jq -r '.toolchain.matchbox.ref // empty' "$root/box.json" 2>/dev/null || true)"
-[[ -n "$manifest_ref" ]] || manifest_ref=bxrig
+[[ -n "$manifest_ref" ]] || manifest_ref=develop
 
 case "$choice" in
 	""|stable|snapshot|branch) ;;
@@ -81,9 +81,9 @@ if [[ -z "$choice" ]] && (( branch_set || repo_set )); then choice=branch; fi
 
 if [[ -z "$choice" ]]; then
 	if [[ -t 0 ]]; then
-		echo "Which MatchBox should BxRig use?"
-		echo "  1) stable    the released MatchBox from mvm (no bif-tui: cannot compile BxRig)"
-		echo "  2) snapshot  the snapshot MatchBox from mvm (no class-sharing fix: compiles BxRig in minutes with >50 GB)"
+		echo "Which MatchBox should BxOS use?"
+		echo "  1) stable    the released MatchBox from mvm (no bif-tui yet: cannot compile BxOS)"
+		echo "  2) snapshot  the official snapshot MatchBox from mvm (built from develop, has everything BxOS needs)"
 		echo "  3) branch    build a branch of a MatchBox repository (default $manifest_ref of ortus-boxlang/matchbox; needs git and Rust)"
 		while [[ -z "$choice" ]]; do
 			read -rp "Choose 1, 2 or 3: " a || die "No answer; nothing was changed"
@@ -159,16 +159,16 @@ esac
 
 [[ -x "$mb" ]] || { echo "No MatchBox at $mb" >&2; exit 4; }
 echo "MatchBox: $("$mb" --version 2>&1 | head -n1) ($mb)"
-# BxRig is always built with this MatchBox: if it cannot compile it, stop here (nothing is recorded, nothing switches silently)
-mb_require_bxrig_capable "$mb" || exit 1
+# BxOS is always built with this MatchBox: if it cannot compile it, stop here (nothing is recorded, nothing switches silently)
+mb_require_bxos_capable "$mb" || exit 1
 printf '# written by scripts/setup-local.sh (%s)\nMATCHBOX=%q\nMATCHBOX_REPO=%q\nMATCHBOX_REF=%q\nMATCHBOX_COMMIT=%q\n' "$choice" "$mb" "$s_repo" "$s_ref" "$s_commit" > "$envfile"
 echo "Saved in .cache/dev.env"
 
 summary() {
 	echo
 	printf 'MatchBox in use: repo %s, ref %s, commit %s, path %s\n' "${s_repo:-unknown}" "${s_ref:-unknown}" "${s_commit:-unknown}" "$mb"
-	echo "Switch:          scripts/setup-local.sh --matchbox stable|snapshot|branch   (for example: --matchbox branch --matchbox-branch bxrig)"
-	printf 'Test the end-user installer with it:\n  BXRIG_MATCHBOX_FILE=%q bash bootstrap/install.sh toolchains --yes\n' "$mb"
+	echo "Switch:          scripts/setup-local.sh --matchbox stable|snapshot|branch   (for example: --matchbox branch --matchbox-branch develop)"
+	printf 'Test the end-user installer with it:\n  BXOS_MATCHBOX_FILE=%q bash bootstrap/install.sh toolchains --yes\n' "$mb"
 }
 
 # Full restart: stop Hyprland via `uwsm stop`, wait for it to restart, then reload Noctalia. Best effort: no desktop (or no
@@ -199,49 +199,49 @@ restart_desktop() {
 	fi
 	echo "uwsm is not available; cannot restart Hyprland."
 }
-# Wipe BxRig config plus Noctalia's config, live state and caches, refresh the installed plates and icon theme, reinstall the
+# Wipe BxOS config plus Noctalia's config, live state and caches, refresh the installed plates and icon theme, reinstall the
 # binary, re-run the wizard, then fully restart the desktop. Noctalia's settings.toml and in-memory image cache survive a plain
-# config-reload, so a local build with changed SVGs would otherwise keep showing the old picture. Leave BXRIG_BIN_DIR alone so
+# config-reload, so a local build with changed SVGs would otherwise keep showing the old picture. Leave BXOS_BIN_DIR alone so
 # the destination is the same one the system-wide installer uses.
 local_install() {
-	local inst="$root/bootstrap/install.sh" bin="$root/dist/bxrig"
+	local inst="$root/bootstrap/install.sh" bin="$root/dist/bxos"
 	local cfg="${XDG_CONFIG_HOME:-$HOME/.config}"
-	local bxrig_cfg="${BXRIG_CONFIG_HOME:-$cfg}"
+	local bxos_cfg="${BXOS_CONFIG_HOME:-$cfg}"
 	local state="${XDG_STATE_HOME:-$HOME/.local/state}"
 	local cache="${XDG_CACHE_HOME:-$HOME/.cache}"
 	local data="${XDG_DATA_HOME:-$HOME/.local/share}"
 	[[ -f "$inst" ]] || { echo "No installer at $inst" >&2; return 4; }
 	[[ -x "$bin" ]] || { echo "No built binary at $bin" >&2; return 4; }
 	# Install the fresh binary first: if it cannot be installed, stop before wiping anything.
-	echo "== local install: the bxrig binary from dist/bxrig =="
+	echo "== local install: the bxos binary from dist/bxos =="
 	if ! bash "$inst" binary --yes --force --binary "$bin" 2>&1; then
 		# no sudo (or the installer stage failed): copy it where the installer would have
-		if ! { mkdir -p "${BXRIG_BIN_DIR:-/usr/local/bin}" && cp -f "$bin" "${BXRIG_BIN_DIR:-/usr/local/bin}/bxrig"; } 2>/dev/null; then
-			echo "Could not install the binary (no sudo, and ${BXRIG_BIN_DIR:-/usr/local/bin} is not writable); nothing was changed." >&2
+		if ! { mkdir -p "${BXOS_BIN_DIR:-/usr/local/bin}" && cp -f "$bin" "${BXOS_BIN_DIR:-/usr/local/bin}/bxos"; } 2>/dev/null; then
+			echo "Could not install the binary (no sudo, and ${BXOS_BIN_DIR:-/usr/local/bin} is not writable); nothing was changed." >&2
 			return 1
 		fi
 	fi
-	local installed="${BXRIG_BIN_DIR:-/usr/local/bin}/bxrig"
-	[[ -x "$installed" ]] || installed="$(command -v bxrig || true)"
-	[[ -n "$installed" ]] || { echo "No bxrig binary to run after the install" >&2; return 1; }
+	local installed="${BXOS_BIN_DIR:-/usr/local/bin}/bxos"
+	[[ -x "$installed" ]] || installed="$(command -v bxos || true)"
+	[[ -n "$installed" ]] || { echo "No bxos binary to run after the install" >&2; return 1; }
 	# Wipe config and Noctalia's live state and caches: the wizard starts fresh, settings.toml cannot keep pointing at an old
 	# icon, and the thumbnails and community caches do not survive.
 	echo "== local install: wiping config and Noctalia state/caches =="
-	rm -rf "$cfg/noctalia" "$bxrig_cfg/bxrig"
+	rm -rf "$cfg/noctalia" "$bxos_cfg/bxos"
 	rm -rf "$state/noctalia" "$cache/noctalia"
 	# `assets install` keeps files that already exist and the icon theme is rewritten only when its marker is stale, so remove
 	# the plates, the app icons and the icon-theme marker this checkout owns. The stages below write the new SVGs.
 	echo "== local install: refreshing the installed plates and icons =="
-	rm -rf "$data/bxrig/plates"
-	rm -f "$data/icons/BxRig/.bxrig-icons"
-	rm -f "$data/icons/hicolor/scalable/apps/bxrig.svg" "$data/icons/hicolor/scalable/apps/bxrig-apps.svg"
-	rm -f "$data"/icons/hicolor/*/apps/bxrig.png
-	# Deploy the SVG plates (the Boxy bar icon, the menu and grid) to ~/.local/share/bxrig/plates/.
+	rm -rf "$data/bxos/plates"
+	rm -f "$data/icons/BxOS/.bxos-icons"
+	rm -f "$data/icons/hicolor/scalable/apps/bxos.svg" "$data/icons/hicolor/scalable/apps/bxos-apps.svg"
+	rm -f "$data"/icons/hicolor/*/apps/bxos.png
+	# Deploy the SVG plates (the Boxy bar icon, the menu and grid) to ~/.local/share/bxos/plates/.
 	echo "== local install: deploy SVG plates =="
 	"$installed" assets install --yes 2>&1 || echo "warning: assets install skipped" >&2
 	echo "== local install: apply the noctalia bar config =="
 	"$installed" config apply noctalia --force --yes 2>&1 || echo "warning: config apply skipped (may already be clean or drifted)" >&2
-	# Re-run the setup wizard (defaults, non-interactive); it also rewrites the BxRig icon theme whose marker was removed.
+	# Re-run the setup wizard (defaults, non-interactive); it also rewrites the BxOS icon theme whose marker was removed.
 	echo "== local install: re-running the setup wizard =="
 	"$installed" init --defaults --yes 2>&1 || echo "warning: wizard skipped (binary may not be on PATH yet)" >&2
 	# Full restart so Noctalia drops its in-memory image cache.
@@ -250,19 +250,19 @@ local_install() {
 # Provision this machine from the local checkout, with the exact binary and MatchBox just built. These are the same stages the
 # web installer runs through bootstrap/install.sh; only the download/signature part is skipped (there is nothing to download).
 setup_machine() {
-	local inst="$root/bootstrap/install.sh" bin="$root/dist/bxrig" installed="${BXRIG_BIN_DIR:-/usr/local/bin}/bxrig"
+	local inst="$root/bootstrap/install.sh" bin="$root/dist/bxos" installed="${BXOS_BIN_DIR:-/usr/local/bin}/bxos"
 	[[ -f "$inst" ]] || { echo "No installer at $inst" >&2; return 4; }
 	[[ -x "$bin" ]] || { echo "No built binary at $bin" >&2; return 4; }
 	stage() { # LABEL CMD...
 		local label="$1"; shift
 		echo
 		echo "== $label =="
-		"$@" || { printf 'Machine setup failed at %s. dist/bxrig is still ready; fix the problem and rerun this script.\n' "$label" >&2; return 1; }
+		"$@" || { printf 'Machine setup failed at %s. dist/bxos is still ready; fix the problem and rerun this script.\n' "$label" >&2; return 1; }
 	}
 	stage "packages (bootstrap/install.sh packages)" bash "$inst" packages --yes || return $?
 	# The branch, snapshot or stable MatchBox chosen above is installed the way the installer's summary suggests.
-	stage "toolchains (with the MatchBox chosen above)" env BXRIG_MATCHBOX_FILE="$mb" bash "$inst" toolchains --yes || return $?
-	stage "the bxrig binary from dist/bxrig" bash "$inst" binary --yes --force --binary "$bin" || return $?
+	stage "toolchains (with the MatchBox chosen above)" env BXOS_MATCHBOX_FILE="$mb" bash "$inst" toolchains --yes || return $?
+	stage "the bxos binary from dist/bxos" bash "$inst" binary --yes --force --binary "$bin" || return $?
 	stage "PATH in your shell files" bash "$inst" path --yes || return $?
 	stage "the core apps" bash "$inst" core --yes || return $?
 	if (( wizard )); then
@@ -272,17 +272,17 @@ setup_machine() {
 		elif [[ -t 0 && -t 1 ]]; then
 			stage "the setup wizard" bash "$inst" wizard || return $?
 		else
-			echo "No terminal for the setup wizard. Run: bxrig init"
+			echo "No terminal for the setup wizard. Run: bxos init"
 		fi
 	fi
 }
 
 (( build )) || { summary; exit 0; }
 echo
-echo "Building dist/bxrig with $mb (usually about a second) ..."
+echo "Building dist/bxos with $mb (usually about a second) ..."
 MATCHBOX="$mb" "$root/scripts/dev-build.sh"
 echo "Running smoke test ..."
-"$root/dist/bxrig" version
+"$root/dist/bxos" version
 if (cd "$root/src" && "$mb" ../tests/init_plan_test.bxs >/dev/null); then echo "smoke test passed"; else echo "Smoke test failed; this machine was not set up" >&2; exit 1; fi
 if (( setup )); then
 	if (( local_mode )); then
@@ -292,11 +292,11 @@ if (( setup )); then
 	fi
 else
 	echo
-	echo "Machine setup skipped (--no-setup); dist/bxrig is ready."
+	echo "Machine setup skipped (--no-setup); dist/bxos is ready."
 fi
 echo
 echo "Ready. Next:"
-echo "  scripts/dev-build.sh            rebuild dist/bxrig"
+echo "  scripts/dev-build.sh            rebuild dist/bxos"
 echo "  tests/run-all.sh                run every test"
-echo "  tests/run-all.sh dist/bxrig X   run the tests whose name contains X"
+echo "  tests/run-all.sh dist/bxos X   run the tests whose name contains X"
 summary

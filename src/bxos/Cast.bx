@@ -1,0 +1,294 @@
+/**
+ * `bxos cast`: show your screen on a TV, play a file or a page on a Chromecast or an Apple TV, and let your iPhone, iPad or Mac show on this computer.
+ *
+ *   cast list [--json]                       the TVs and Apple TVs found on the network (avahi), what is installed, and whether this computer receives AirPlay
+ *   cast present                             open GNOME Network Displays, which finds the TV and sends the whole screen (Chromecast and Miracast)
+ *   cast play [FILE|URL] --to=NAME [--dry-run] play a file (no FILE opens the file chooser) or a web address on a Chromecast (catt) or an Apple TV (pyatv)
+ *   cast stop --to=NAME [--dry-run]          stop what is playing there
+ *   cast receive on|off|status               this computer as an AirPlay screen for iPhone, iPad and Mac (`bxos airplay`, UxPlay)
+ *
+ * What it can and cannot do (from each tool's own documentation; not yet tried on a real Chromecast or Apple TV): the whole screen goes to a Chromecast
+ * or Miracast TV through GNOME Network Displays, which has its own window. An Apple TV can play files and music but cannot be sent the screen from
+ * Linux. Google Cast from a phone to this computer has no Linux receiver. The programs and their arguments are data (catalog/cast-backends.json).
+ * Exit: 0 done, 2 bad usage, 4 a tool or the device is missing, 6 a command failed.
+ */
+class Cast {
+	/**
+	 * Builds the command.
+	 *
+	 * @param cli The Cli.
+	 * @param runner A test runner (a function( argv, timeout )), or "" to run programs for real.
+	 */
+	function init( cli, runner = "" ) {
+		variables.cli = arguments.cli;
+		variables.proc = new bxos.util.Proc( arguments.runner );
+		variables.out = new bxos.util.Out( variables.cli, "cast" );
+		variables.data = "";
+		return this;
+	}
+
+	/**
+	 * The backends file (packed with BxOS).
+	 *
+	 * @return The parsed catalog.
+	 */
+	function catalog() {
+		if ( !isStruct( variables.data ) ) variables.data = jsonDeserialize( new bxos.util.Res().trimmed( "catalog/cast-backends.json" ) );
+		return variables.data;
+	}
+
+	/**
+	 * Fills the {name} and {target} places of an argument template.
+	 *
+	 * @param template The argument array.
+	 * @param vars A struct of values.
+	 *
+	 * @return The argument array.
+	 */
+	function argv( template, vars ) {
+		var out = [];
+		for ( var a in arguments.template ) {
+			var cur = a;
+			for ( var k in arguments.vars ) cur = replace( cur, "{" & k & "}", arguments.vars[ k ], "all" );
+			out.append( cur );
+		}
+		return out;
+	}
+
+	/**
+	 * Turns avahi's escaped names ("Living\032room") back into text.
+	 *
+	 * @param text The escaped text.
+	 *
+	 * @return The text.
+	 */
+	function unescape( text ) {
+		var out = arguments.text;
+		var m = reFind( "\\([0-9]{3})", out, 1, true );
+		while ( m.pos[ 1 ] > 0 ) {
+			out = left( out, m.pos[ 1 ] - 1 ) & chr( int( val( mid( out, m.pos[ 2 ], 3 ) ) ) ) & mid( out, m.pos[ 1 ] + 4, len( out ) );
+			m = reFind( "\\([0-9]{3})", out, 1, true );
+		}
+		return out;
+	}
+
+	/**
+	 * The value of one TXT field of an avahi line ("md=Chromecast" inside quotes).
+	 *
+	 * @param txt The TXT part of the line.
+	 * @param key The field name.
+	 *
+	 * @return The value, or "".
+	 */
+	function txtField( txt, key ) {
+		if ( !len( arguments.key ) ) return "";
+		var m = reFind( '"' & arguments.key & '=([^"]*)"', arguments.txt, 1, true );
+		return m.pos[ 1 ] > 0 ? mid( arguments.txt, m.pos[ 2 ], m.len[ 2 ] ) : "";
+	}
+
+	/**
+	 * Reads what `avahi-browse -rtp TYPE` printed: one device per resolved IPv4 line.
+	 *
+	 * @param text The output.
+	 * @param svc The service entry of the catalog.
+	 *
+	 * @return An array of { id, name, kind, label, model, address }.
+	 */
+	function parseDevices( text, svc ) {
+		var out = [];
+		var seen = {};
+		for ( var l in listToArray( replace( arguments.text & "", chr( 13 ), "", "all" ), chr( 10 ) ) ) {
+			if ( left( l, 1 ) != "=" ) continue;
+			var f = listToArray( l, ";", true );
+			if ( f.len() < 9 || f[ 3 ] != "IPv4" ) continue;
+			var txt = f[ 10 ] ?: "";
+			var friendly = txtField( txt, arguments.svc.name_key );
+			var name = len( friendly ) ? friendly : unescape( f[ 4 ] );
+			if ( structKeyExists( seen, name ) ) continue;
+			seen[ name ] = true;
+			out.append( { id: lcase( reReplace( name, "[^A-Za-z0-9]+", "-", "all" ) ), name: name, kind: arguments.svc.kind, label: arguments.svc.label, model: txtField( txt, arguments.svc.model_key ), address: f[ 8 ] } );
+		}
+		return out;
+	}
+
+	/**
+	 * Looks for receivers on the network with avahi-browse.
+	 *
+	 * @return { found: true when avahi-browse ran, devices: [ ... ] }.
+	 */
+	function discover() {
+		if ( !variables.proc.has( "avahi-browse" ) ) return { found: false, devices: [] };
+		var all = [];
+		for ( var svc in catalog().services ) {
+			var r = variables.proc.exec( [ "avahi-browse", "-rtp", svc.type ], 12 );
+			if ( r.exitCode == 0 ) for ( var d in parseDevices( r.output, svc ) ) all.append( d );
+		}
+		return { found: true, devices: all };
+	}
+
+	/**
+	 * Whether this computer receives AirPlay now, from `bxos airplay status`.
+	 *
+	 * @return "on", "off" or "unknown".
+	 */
+	function receiving() {
+		var d = variables.proc.selfData( [ "airplay", "status" ], 20 );
+		if ( !structCount( d ) || !structKeyExists( d, "active" ) ) return "unknown";
+		return d.active == true ? "on" : "off";
+	}
+
+	/**
+	 * `cast list`.
+	 *
+	 * @param asJson Whether to answer as JSON.
+	 *
+	 * @return The exit code.
+	 */
+	function list( asJson ) {
+		var o = variables.out.sub( "cast list" );
+		var f = discover();
+		var tools = { discover: { tool: "avahi-browse", installed: f.found }, present: toolRow( catalog().present ), chromecast: toolRow( catalog().play.chromecast ), airplay: toolRow( catalog().play.airplay ) };
+		var lines = [];
+		if ( !f.found ) lines.append( "avahi-browse is not installed, so TVs cannot be found (install avahi and start avahi-daemon)." );
+		else if ( !f.devices.len() ) lines.append( "No TV or Apple TV was found on this network." );
+		var tx = new bxos.util.Text();
+		for ( var d in f.devices ) lines.append( "  " & tx.pad( d.name, 26 ) & " " & tx.pad( d.label, 11 ) & " " & d.address & ( len( d.model ) ? "  " & d.model : "" ) );
+		var rec = receiving();
+		lines.append( "This computer receives AirPlay: " & rec );
+		return o.say( "ok", { devices: f.devices, receive: { airplay: rec, googlecast: "not available" }, tools: tools }, arguments.asJson, lines );
+	}
+
+	/**
+	 * One tool of the catalog with whether it is installed.
+	 *
+	 * @param spec The catalog entry (tool, install).
+	 *
+	 * @return { tool, installed, install }.
+	 */
+	function toolRow( spec ) {
+		return { tool: arguments.spec.tool, installed: variables.proc.has( arguments.spec.tool ), install: arguments.spec.install };
+	}
+
+	/**
+	 * `cast present`: opens GNOME Network Displays.
+	 *
+	 * @param dry Whether to only show the command.
+	 * @param asJson Whether to answer as JSON.
+	 *
+	 * @return The exit code.
+	 */
+	function present( dry, asJson ) {
+		var o = variables.out.sub( "cast present" );
+		var spec = catalog().present;
+		if ( arguments.dry ) return o.say( "ok", { commands: [ spec.argv.toList( " " ) ] }, arguments.asJson, [ "Dry run: " & spec.argv.toList( " " ), "Nothing was started." ], true );
+		if ( !variables.proc.has( spec.tool ) ) return o.precondition( spec.tool & " is not installed. Install " & spec.install, arguments.asJson );
+		var r = variables.proc.detach( spec.argv );
+		if ( r.exitCode != 0 ) return o.failed( "could not start " & spec.tool & ": " & trim( r.output ), arguments.asJson );
+		return o.say( "ok", { started: spec.tool }, arguments.asJson, [ "Opened " & spec.tool & ": pick your TV there to send the screen." ] );
+	}
+
+	/**
+	 * The device named in --to, from what is on the network.
+	 *
+	 * @param name The name given.
+	 *
+	 * @return The device struct, or {}.
+	 */
+	function deviceNamed( name ) {
+		for ( var d in discover().devices ) if ( compareNoCase( d.name, arguments.name ) == 0 || d.id == lcase( arguments.name ) ) return d;
+		return {};
+	}
+
+	/**
+	 * `cast play` and `cast stop`.
+	 *
+	 * @param what "play" or "stop".
+	 * @param target The file or address (play only).
+	 * @param to The device name.
+	 * @param dry Whether to only show the command.
+	 * @param asJson Whether to answer as JSON.
+	 *
+	 * @return The exit code.
+	 */
+	function playOrStop( what, target, to, dry, asJson ) {
+		var o = variables.out.sub( "cast " & arguments.what );
+		if ( arguments.what == "play" && !len( arguments.target ) && len( arguments.to ) && !arguments.dry ) {
+			// no file given: the system file chooser (the panel's Play a file button)
+			var pick = choose();
+			if ( len( pick.error ) ) return o.precondition( pick.error, arguments.asJson );
+			if ( !len( pick.path ) ) return o.say( "ok", { played: false }, arguments.asJson, [ "No file was chosen" ] );
+			arguments.target = pick.path;
+		}
+		var usage = arguments.what == "play" ? "usage: bxos cast play FILE|URL --to=NAME" : "usage: bxos cast stop --to=NAME";
+		if ( !len( arguments.to ) || ( arguments.what == "play" && !len( arguments.target ) ) ) return o.usage( usage, arguments.asJson );
+		var isUrl = reFind( "^https?://", arguments.target ) > 0;
+		if ( arguments.what == "play" && !isUrl && !fileExists( arguments.target ) ) return o.usage( "no such file: " & arguments.target, arguments.asJson );
+		var d = deviceNamed( arguments.to );
+		if ( !structCount( d ) ) return o.precondition( "no TV named " & arguments.to & " was found (bxos cast list)", arguments.asJson );
+		if ( !structKeyExists( catalog().play, d.kind ) ) return o.precondition( d.label & " cannot do this", arguments.asJson );
+		var spec = catalog().play[ d.kind ];
+		var tpl = arguments.what == "stop" ? spec.stop : ( isUrl ? spec.url : spec.file );
+		var path = arguments.target;
+		if ( arguments.what == "play" && !isUrl && left( path, 1 ) != "/" ) path = expandPath( path );
+		var cmd = argv( tpl, { name: d.name, target: path } );
+		if ( arguments.dry ) return o.say( "ok", { commands: [ cmd.toList( " " ) ] }, arguments.asJson, [ "Dry run: " & cmd.toList( " " ), "Nothing was started." ], true );
+		if ( !variables.proc.has( spec.tool ) ) return o.precondition( spec.tool & " is not installed. Install " & spec.install, arguments.asJson );
+		var r = variables.proc.exec( cmd, 120 );
+		if ( r.exitCode != 0 ) return o.say( "failed", { error: trim( r.output ), step: cmd.toList( " " ) }, arguments.asJson, [ "error: " & cmd.toList( " " ) & ": " & trim( r.output ) ] );
+		return o.say( "ok", { device: d.name, what: arguments.what }, arguments.asJson, [ ( arguments.what == "play" ? "Playing on " : "Stopped on " ) & d.name ] );
+	}
+
+	/**
+	 * Asks for one file with the system file chooser (kdialog, else zenity).
+	 *
+	 * @return { error, path }: path is "" when cancelled; error says when no chooser is installed.
+	 */
+	function choose() {
+		var argv = [];
+		if ( variables.proc.has( "kdialog" ) ) argv = [ "kdialog", "--getopenfilename", "." ];
+		else if ( variables.proc.has( "zenity" ) ) argv = [ "zenity", "--file-selection" ];
+		else return { error: "no file chooser: give the file (bxos cast play FILE --to=NAME), or install zenity", path: "" };
+		var r = variables.proc.exec( argv, 600 );
+		return { error: "", path: r.exitCode == 0 ? trim( listFirst( r.output, chr( 10 ) ) ) : "" };
+	}
+
+	/**
+	 * `cast receive on|off|status`: hands over to `bxos airplay`.
+	 *
+	 * @param action on, off or status.
+	 * @param asJson Whether to answer as JSON.
+	 *
+	 * @return The exit code.
+	 */
+	function receive( action, asJson ) {
+		var o = variables.out.sub( "cast receive" );
+		if ( !arrayFind( [ "on", "off", "status" ], arguments.action ) ) return o.usage( "usage: bxos cast receive on|off|status", arguments.asJson );
+		var r = variables.proc.self( [ "airplay", arguments.action ], 60 );
+		if ( r.exitCode != 0 ) return o.say( "failed", { error: trim( r.output ) }, arguments.asJson, [ "error: " & trim( r.output ) ] );
+		return o.say( "ok", { airplay: arguments.action == "status" ? receiving() : arguments.action }, arguments.asJson, [ "AirPlay receiver: " & ( arguments.action == "status" ? receiving() : arguments.action ) ] );
+	}
+
+	/**
+	 * The router.
+	 *
+	 * @param words What follows `cast`.
+	 * @param options The flags (to, dry-run).
+	 * @param asJson Whether to answer as JSON.
+	 *
+	 * @return The exit code.
+	 */
+	function run( words, options = {}, asJson = false ) {
+		var w = arguments.words;
+		var verb = w.len() ? w[ 1 ] : "list";
+		var rest = [];
+		for ( var i = 2; i <= w.len(); i++ ) rest.append( w[ i ] );
+		var dry = structKeyExists( arguments.options, "dry-run" );
+		var to = structKeyExists( arguments.options, "to" ) ? arguments.options.to & "" : "";
+		if ( compare( verb, "list" ) == 0 && !rest.len() ) return list( arguments.asJson );
+		if ( compare( verb, "present" ) == 0 && !rest.len() ) return present( dry, arguments.asJson );
+		if ( compare( verb, "play" ) == 0 && rest.len() <= 1 ) return playOrStop( "play", rest.len() ? rest[ 1 ] : "", to, dry, arguments.asJson );
+		if ( compare( verb, "stop" ) == 0 && !rest.len() ) return playOrStop( "stop", "", to, dry, arguments.asJson );
+		if ( compare( verb, "receive" ) == 0 && rest.len() == 1 ) return receive( rest[ 1 ], arguments.asJson );
+		return variables.out.usage( "unknown cast command. " & new bxos.CommandSpec().usage( "cast" ), arguments.asJson );
+	}
+}

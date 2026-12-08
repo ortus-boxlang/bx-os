@@ -1,10 +1,10 @@
 --!nonstrict
--- BxRig Force Quit panel: the open apps (`bxrig forcequit list --json`), one row each with a letter tile, its name, windows and memory, and a red
+-- BxOS Force Quit panel: the open apps (`bxos forcequit list --json`), one row each with a letter tile, its name, windows and memory, and a red
 -- "Not responding" mark for a stuck one. Click (or Up and Down) selects, Enter or the Force Quit button asks "Force Quit NAME?" and the second Enter or
--- click runs `bxrig forcequit quit APP --yes` (asks the app to close, kills it after 3 seconds). Esc closes. The list refreshes every 3 seconds.
+-- click runs `bxos forcequit quit APP --yes` (asks the app to close, kills it after 3 seconds). Esc closes. The list refreshes every 3 seconds.
 -- Colors are palette roles only, so the panel follows the active theme.
 
-local bxrig = require("./bxrig.luau")
+local bxos = require("./bxos.luau")
 local kit = require("./kit.luau")
 local framework = require("./framework.luau")
 
@@ -32,7 +32,7 @@ local function quit(app)
 	P.state.busy = true
 	P.state.confirm = false
 	P:render()
-	bxrig.run({ "forcequit", "quit", str(app.id), "--yes" }, function(ok, msg)
+	bxos.run({ "forcequit", "quit", str(app.id), "--yes" }, function(ok, msg)
 		P.state.busy = false
 		if not ok then
 			P.state.error = msg ~= "" and msg or "It did not close"
@@ -112,7 +112,7 @@ local function view(self)
 		table.insert(rows, ui.column({ paddingV = 20, align = "center", gap = 6 }, {
 			ui.glyph({ name = s.error ~= nil and "alert-triangle" or "apps", size = 22, color = s.error ~= nil and "error" or "on_surface_variant" }),
 			ui.label({ text = text, fontSize = 12, color = "on_surface_variant", textAlign = "center", maxLines = 4 }),
-			s.error ~= nil and ui.label({ text = "Use the crosshair instead: bxrig forcequit --pick", fontSize = 11, color = "on_surface_variant", textAlign = "center" }) or ui.spacer({ height = 0 }),
+			s.error ~= nil and ui.label({ text = "Use the crosshair instead: bxos forcequit --pick", fontSize = 11, color = "on_surface_variant", textAlign = "center" }) or ui.spacer({ height = 0 }),
 		}))
 	end
 	table.insert(kids, ui.scroll({ flexGrow = 1, gap = 6 }, rows))
@@ -132,7 +132,7 @@ local function view(self)
 end
 
 P = framework.panel({
-	plugin = "bxrig/forcequit",
+	plugin = "bxos/forcequit",
 	id = "panel",
 	swappable = false,
 	state = function()

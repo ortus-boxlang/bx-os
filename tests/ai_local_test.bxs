@@ -5,7 +5,7 @@ testkit = new lib.Check( "local ai" );
 nl = chr( 10 );
 
 // ---- hardware ----
-hw = new bxrig.AiHardware();
+hw = new bxos.AiHardware();
 x86 = "processor	: 0" & nl & "model		: 207" & nl & "model name	: AMD Ryzen 7 7840U" & nl & "physical id	: 0" & nl & "core id		: 0" & nl & "flags		: fpu avx2 avx512f sse" & nl
 & "processor	: 1" & nl & "model		: 207" & nl & "physical id	: 0" & nl & "core id		: 0" & nl
 & "processor	: 2" & nl & "physical id	: 0" & nl & "core id		: 1" & nl & "processor	: 3" & nl & "physical id	: 0" & nl & "core id		: 1" & nl;
@@ -29,7 +29,7 @@ testkit.check( "rocm only with a dedicated AMD card", arrayFind( hw.summarize( 1
 testkit.check( "describe: one line for people", hw.describe( { cpu: cpu, ram_mb: 32768, gpus: [ { name: "Radeon 780M", shared: true, vram_mb: 0 } ] } ) == "AMD Ryzen 7 7840U, 2 cores · 32 GB RAM · Radeon 780M (shared)" );
 
 // ---- the catalog ----
-cat = new bxrig.AiCatalog();
+cat = new bxos.AiCatalog();
 testkit.check( "catalog: chat and embedding models, each with a file, a checksum and a licence", cat.models( "chat" ).len() >= 10 && cat.models( "embeddings" ).len() >= 1 && cat.models().filter( function( m ) { return !len( m.file ) || ( m.verified && len( m.sha256 ) != 64 ) || !len( m.license ); } ).len() == 0 );
 testkit.check( "catalog: ids are unique", cat.models().map( function( m ) { return m.id; } ).filter( function( id, i, all ) { return all.findAll( id ).len() > 1; } ).len() == 0 );
 testkit.check( "catalog: the default embedding model is EmbeddingGemma", cat.embedding().id == "embeddinggemma-300m" );
@@ -47,7 +47,7 @@ small = roles( cat.recommend( 1500 ) );
 testkit.check( "picks: a small machine still gets a balanced pick", len( small.balanced ?: "" ) > 0 && cat.needMb( cat.find( small.balanced ) ) <= 1500 );
 
 // ---- presets, server line, tune ----
-ai = new bxrig.AiLocal( new bxrig.util.Cli( "test" ) );
+ai = new bxos.AiLocal( new bxos.util.Cli( "test" ) );
 st = { active: "qwen3.5-0.8b", serve: { listen: "127.0.0.1", port: 8089 }, models: {
 		"qwen3.5-0.8b": { file: "Qwen3.5-0.8B-Q4_K_M.gguf", kind: "chat", tuned: { threads: 4, ubatch: 512, flash_attn: true } },
 		"embeddinggemma-300m": { file: "embeddinggemma-300M-Q8_0.gguf", kind: "embeddings" } } };
@@ -81,7 +81,7 @@ w = ai.wrapText( "one two three four five six", 9 );
 testkit.check( "ask: answers are wrapped for people", w.toList( "|" ) == "one two|three|four five|six" && ai.wrapText( "", 9 ).len() == 0 );
 
 // ---- the Control Center page ----
-pv = new bxrig.AiProvider( true );
+pv = new bxos.AiProvider( true );
 rows = pv.load();
 testkit.check( "page: this machine, the engine and the server first", rows[ 1 ].kind == "hardware" && rows[ 2 ].kind == "engine" && rows[ 3 ].kind == "server" && rows[ 3 ].ok );
 models = rows.filter( function( r ) { return r.kind == "model"; } );
@@ -99,10 +99,10 @@ testkit.check( "page: h opens the Hugging Face page", acts.h( chat ).argv.toList
 askIt = acts.p( chat );
 testkit.check( "page: p asks a question of the model under the cursor", askIt.action == "ask" && askIt.make( "hi there" ).args.toList( " " ) == "ai ask hi there --model=qwen3.5-0.8b" );
 testkit.check( "page: s sets everything up (plan first)", acts.s( rows[ 1 ] ).action == "cli" && acts.s( rows[ 1 ] ).args.toList( " " ) == "ai setup" );
-testkit.check( "page: no answer from bxrig is one row that says so", pv.rowsFrom( {}, {} ).len() == 1 );
+testkit.check( "page: no answer from bxos is one row that says so", pv.rowsFrom( {}, {} ).len() == 1 );
 
 // ---- Hugging Face ----
-hub = new bxrig.AiHub();
+hub = new bxos.AiHub();
 testkit.check( "hf spec: repo, or repo and file", hub.parseSpec( "hf:bartowski/SmolLM2-135M-Instruct-GGUF" ).repo == "bartowski/SmolLM2-135M-Instruct-GGUF" && hub.parseSpec( "hf:a/b/sub/x-Q4_K_M.gguf" ).file == "sub/x-Q4_K_M.gguf" );
 testkit.check( "hf spec: refused when not hf:, too short, with .. or not a gguf", structIsEmpty( hub.parseSpec( "bartowski/x" ) ) && structIsEmpty( hub.parseSpec( "hf:onlyowner" ) ) && structIsEmpty( hub.parseSpec( "hf:a/b/../x.gguf" ) ) && structIsEmpty( hub.parseSpec( "hf:a/b/readme.md" ) ) && structIsEmpty( hub.parseSpec( "hf:a b/c" ) ) );
 srch = serializeJSON( [ { id: "org/Chat-GGUF", downloads: 10, likes: 2, pipeline_tag: "text-generation", tags: [ "gguf", "license:apache-2.0" ] }, { id: "org/Vis-GGUF", pipeline_tag: "image-text-to-text", tags: [] }, { id: "org/Tts-GGUF", pipeline_tag: "text-to-speech", tags: [] }, { id: "org/Emb-GGUF", pipeline_tag: "feature-extraction", tags: [], gated: "auto" } ] );
@@ -122,7 +122,7 @@ en = hub.entry( "x", hits[ 1 ], files[ 2 ] );
 testkit.check( "entry: shaped like a catalog model, not verified, from hf", en.file == "x-Q4_K_M.gguf" && en.size_mb == 1000 && en.sha256 == sha && !en.verified && en.source == "hf" && en.kind == "chat" && en.label == "Chat Q4_K_M" && cat.url( en ) == "https://huggingface.co/org/Chat-GGUF/resolve/main/x-Q4_K_M.gguf" );
 
 // ---- the bench ----
-bn = new bxrig.AiBench();
+bn = new bxos.AiBench();
 testkit.check( "bench: 20 cases, 12 basic and 8 harder, 10 tools", bn.count() == 20 && bn.cases().filter( function( c ) { return c.set == "basic"; } ).len() == 12 && bn.request( "m", bn.cases()[ 1 ] ).tools.len() == 10 );
 testkit.check( "bench: the request has the system prompt, temperature 0 and thinking off", bn.request( "m", bn.cases()[ 1 ] ).messages[ 1 ].role == "system" && bn.request( "m", bn.cases()[ 1 ] ).temperature == 0 && !bn.request( "m", bn.cases()[ 1 ] ).chat_template_kwargs.enable_thinking );
 ans = function( calls ) { return serializeJSON( { choices: [ { message: { content: "", tool_calls: calls.map( function( c ) { return { type: "function", function: { name: c[ 1 ], arguments: c[ 2 ] } }; } ) } } ] } ); };
@@ -135,21 +135,21 @@ testkit.check( "bench: none passes only without a call", bn.passes( bn.cases()[ 
 testkit.check( "bench: a broken answer is no call; the median", bn.calls( "oops" ).len() == 0 && bn.median( [ 3, 1, 2 ] ) == 2 && bn.median( [ 4, 1, 2, 3 ] ) == 2.5 && bn.median( [] ) == 0 );
 
 // ---- agents and the local server ----
-lnk = new bxrig.AiAgentLink();
+lnk = new bxos.AiAgentLink();
 oc = lnk.opencodeAdd( '{"theme":"x","providers":{"anthropic":{"name":"A"}},"model":"anthropic/c"}', "http://127.0.0.1:8089/v1", [ "a", "b" ], "a" );
 ocj = jsonDeserialize( oc.text );
-testkit.check( "opencode: BxRig's provider (openai-compatible package, settings.baseURL, models) and the rest kept", ocj.providers.bxrig.package == "@opencode/ai/providers/openai-compatible" && ocj.providers.bxrig.settings.baseURL == "http://127.0.0.1:8089/v1" && structKeyArray( ocj.providers.bxrig.models ).len() == 2 && ocj.providers.anthropic.name == "A" && ocj.theme == "x" );
-testkit.check( "opencode: --default sets bxrig/ID; without it the model stays", ocj.model == "bxrig/a" && jsonDeserialize( lnk.opencodeAdd( '{"model":"anthropic/c"}', "u", [ "a" ] ).text ).model == "anthropic/c" );
+testkit.check( "opencode: BxOS's provider (openai-compatible package, settings.baseURL, models) and the rest kept", ocj.providers.bxos.package == "@opencode/ai/providers/openai-compatible" && ocj.providers.bxos.settings.baseURL == "http://127.0.0.1:8089/v1" && structKeyArray( ocj.providers.bxos.models ).len() == 2 && ocj.providers.anthropic.name == "A" && ocj.theme == "x" );
+testkit.check( "opencode: --default sets bxos/ID; without it the model stays", ocj.model == "bxos/a" && jsonDeserialize( lnk.opencodeAdd( '{"model":"anthropic/c"}', "u", [ "a" ] ).text ).model == "anthropic/c" );
 testkit.check( "opencode: a new file gets the schema", jsonDeserialize( lnk.opencodeAdd( "", "u", [ "a" ] ).text )[ "$schema" ] == "https://opencode.ai/config.json" );
 testkit.check( "opencode: comments (JSONC) are refused, not rewritten", structKeyExists( lnk.opencodeAdd( '// mine' & chr( 10 ) & '{"theme":"x"}', "u", [ "a" ] ), "error" ) );
 rm = jsonDeserialize( lnk.opencodeRemove( oc.text ).text );
-testkit.check( "opencode: --off removes the provider and a bxrig default only", !structKeyExists( rm.providers, "bxrig" ) && !structKeyExists( rm, "model" ) && rm.providers.anthropic.name == "A" && lnk.opencodeLinked( oc.text ) && !lnk.opencodeLinked( lnk.opencodeRemove( oc.text ).text ) );
+testkit.check( "opencode: --off removes the provider and a bxos default only", !structKeyExists( rm.providers, "bxos" ) && !structKeyExists( rm, "model" ) && rm.providers.anthropic.name == "A" && lnk.opencodeLinked( oc.text ) && !lnk.opencodeLinked( lnk.opencodeRemove( oc.text ).text ) );
 cr = lnk.crushAdd( "option debug true" & chr( 10 ), "http://127.0.0.1:8089" );
-testkit.check( "crush: a marked llamacpp provider block after what was there", left( cr, 17 ) == "option debug true" && find( 'provider add bxrig --name "BxRig local AI" --type llamacpp --base-url "http://127.0.0.1:8089"', cr ) > 0 && lnk.crushLinked( cr ) );
-testkit.check( "crush: adding twice keeps one block; --off gives the file back", ( len( lnk.crushAdd( cr, "u" ) ) - len( replace( lnk.crushAdd( cr, "u" ), "provider add bxrig", "", "all" ) ) ) == len( "provider add bxrig" ) && lnk.crushRemove( cr ) == "option debug true" & chr( 10 ) && lnk.crushRemove( lnk.crushAdd( "", "u" ) ) == "" );
+testkit.check( "crush: a marked llamacpp provider block after what was there", left( cr, 17 ) == "option debug true" && find( 'provider add bxos --name "BxOS local AI" --type llamacpp --base-url "http://127.0.0.1:8089"', cr ) > 0 && lnk.crushLinked( cr ) );
+testkit.check( "crush: adding twice keeps one block; --off gives the file back", ( len( lnk.crushAdd( cr, "u" ) ) - len( replace( lnk.crushAdd( cr, "u" ), "provider add bxos", "", "all" ) ) ) == len( "provider add bxos" ) && lnk.crushRemove( cr ) == "option debug true" & chr( 10 ) && lnk.crushRemove( lnk.crushAdd( "", "u" ) ) == "" );
 
 // ---- the Discover and Agents pages ----
-dp = new bxrig.AiDiscoverProvider( true );
+dp = new bxos.AiDiscoverProvider( true );
 drows = dp.load();
 testkit.check( "discover page: downloads, then staff picks, then Hugging Face", drows[ 1 ].kind == "heading" && drows[ 2 ].kind == "download" && drows.filter( function( r ) { return r.kind == "staff"; } ).len() == 3 && drows.filter( function( r ) { return r.kind == "hf"; } ).len() == 3 );
 dacts = {}; for ( a in dp.actions() ) dacts[ a.key ] = a.run;
@@ -158,7 +158,7 @@ staffRow = drows.filter( function( r ) { return r.kind == "staff" && !r.installe
 testkit.check( "discover page: Enter queues a download in the background (plan first)", dacts.Enter( hfRow ).action == "cli" && dacts.Enter( hfRow ).args.toList( " " ) == "ai models pull hf:bartowski/SmolLM2-1.7B-Instruct-GGUF/SmolLM2-1.7B-Instruct-Q4_K_M.gguf --background" && dacts.Enter( staffRow ).args[ 4 ] == "qwen3.5-0.8b" );
 testkit.check( "discover page: nothing for an installed model; c cancels a running download", structIsEmpty( dacts.Enter( drows.filter( function( r ) { return r.kind == "staff" && r.installed; } ).first() ) ) && dacts.c( drows[ 2 ] ).args.toList( " " ) == "ai downloads cancel qwen3.5-4b" && structIsEmpty( dacts.c( hfRow ) ) );
 testkit.check( "discover page: too big is marked and dimmed; it is a live search", drows.filter( function( r ) { return r.kind == "hf" && !r.fits; } ).first().mark == "✗" && dp.style( drows.filter( function( r ) { return r.kind == "hf" && !r.fits; } ).first() ) == "dim" && dp.live() && dp.refreshSeconds() == 2 );
-ap = new bxrig.AiAgentsProvider( true );
+ap = new bxos.AiAgentsProvider( true );
 arows = ap.load();
 oc2 = arows.filter( function( r ) { return r.id == "opencode-cli"; } ).first();
 testkit.check( "agents page: installed first, the default on top; OpenCode uses the local server; sessions counted", arows[ 1 ].id == "claude-code" && arows[ 1 ].sessions == "2 running" && oc2.linked && oc2.model == "local + cloud" && arows[ arows.len() ].installed == false );
@@ -169,7 +169,7 @@ crushRows = ap.rowsFrom( { agents: [] }, { agents: [ { id: "crush", linked: true
 testkit.check( "agents page: Crush shows when it is installed or linked", crushRows.len() == 1 && crushRows[ 1 ].link == "crush" && crushRows[ 1 ].linked );
 
 // ---- text actions ----
-tx = new bxrig.AiText( ai, new bxrig.util.Cli( "test" ) );
+tx = new bxos.AiText( ai, new bxos.util.Cli( "test" ) );
 testkit.check( "text: six actions in menu order", tx.actions().map( function( a ) { return a.id; } ).toList( "," ) == "summarize,rewrite,fix,explain,translate,reply" );
 msgs = tx.messages( tx.action( "translate" ), "hola", "German" );
 testkit.check( "text: the instruction with the language, result only, then the text", find( "into German", msgs[ 1 ].content ) > 0 && find( "Reply with the result only", msgs[ 1 ].content ) > 0 && msgs[ 2 ].content == "hola" );
@@ -187,7 +187,7 @@ testkit.check( "bar: no em or en dashes", !reFind( chr( 8212 ) & "|" & chr( 8211
 picksRows = [ { label: "Qwen 3B", size_mb: 2000, default: true }, { label: "Llama 1B", size_mb: 800, default: false }, { label: "Big 8B", size_mb: 5000, default: false } ];
 note = ai.modelsNoteText( picksRows, { label: "Nomic Embed", size_mb: 280 } );
 testkit.check( "models note: names the default pick and the embedding model with their sizes and the total", find( "Qwen 3B (2.0 GB)", note ) > 0 && find( "Nomic Embed (280 MB)", note ) > 0 && find( "about 2.3 GB in all", note ) > 0 );
-testkit.check( "models note: says it takes time, runs in the background and where to add more", find( "several minutes", note ) > 0 && find( "background", note ) > 0 && find( "bxrig ai discover", note ) > 0 );
+testkit.check( "models note: says it takes time, runs in the background and where to add more", find( "several minutes", note ) > 0 && find( "background", note ) > 0 && find( "bxos ai discover", note ) > 0 );
 testkit.check( "models note: more than one pick gives the size of all of them", find( "All three picks would be about 8.1 GB", note ) > 0 );
 testkit.check( "models note: a single pick has no all-three sentence", find( "All three", ai.modelsNoteText( [ picksRows[ 1 ] ], { label: "Nomic Embed", size_mb: 280 } ) ) == 0 );
 testkit.check( "models note: no picks gives no text, so the page keeps its own help", ai.modelsNoteText( [], { label: "x", size_mb: 1 } ) == "" );

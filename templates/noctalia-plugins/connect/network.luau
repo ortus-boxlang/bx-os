@@ -1,9 +1,9 @@
 --!nonstrict
 -- The Network panel. Header, tabs (Wi-Fi, Ethernet only while a cable is in, Hotspot, Speed), caps sections, pill footer.
--- Reads `bxrig network status|list|speed`; every change is a `bxrig network ...` command through store.act.
+-- Reads `bxos network status|list|speed`; every change is a `bxos network ...` command through store.act.
 local kit = require("./kit.luau")
 local store = require("./store.luau")
-local bxrig = require("./bxrig.luau")
+local bxos = require("./bxos.luau")
 
 local hiddenSsid = ""
 local hiddenPass = ""
@@ -93,13 +93,13 @@ local function joinWith(ssid, password, hidden)
 		run(nil, nil)
 		return
 	end
-	bxrig.json({ "admin", "status", "--json" }, function(info, _)
+	bxos.json({ "admin", "status", "--json" }, function(info, _)
 		local dir = info ~= nil and info.dir or ""
 		if dir == "" then
 			store.toast("No private folder for the password", "alert-circle", 8)
 			return
 		end
-		local file = dir .. "/bxrig-wifi-" .. tostring(noctalia.nowMs()) .. ".pw"
+		local file = dir .. "/bxos-wifi-" .. tostring(noctalia.nowMs()) .. ".pw"
 		if not noctalia.writeFile(file, password .. "\n") then
 			store.toast("Could not hand the password over safely", "alert-circle", 8)
 			return
@@ -332,7 +332,7 @@ local function speedTab()
 	else
 		table.insert(body, ui.row({ justify = "center" }, { kit.pill("go", "player-play", "Run speed test", function()
 			store.set("speed_running", true)
-			bxrig.run({ "system", "speedtest", "network" }, function(ok, msg)
+			bxos.run({ "system", "speedtest", "network" }, function(ok, msg)
 				store.set("speed_running", false)
 				store.refreshSpeed(function()
 					local r = store.speed()
@@ -364,7 +364,7 @@ local function extra()
 	if e == "dns" then
 		local net = store.net()
 		local cur = table.concat(net.dns or {}, ", ")
-		return { kit.section("DNS servers"), ui.label({ text = cur ~= "" and cur or "automatic", fontSize = 12, color = "on_surface_variant" }), ui.label({ text = "Change DNS with: bxrig dns", fontSize = 10, color = "on_surface_variant" }) }
+		return { kit.section("DNS servers"), ui.label({ text = cur ~= "" and cur or "automatic", fontSize = 12, color = "on_surface_variant" }), ui.label({ text = "Change DNS with: bxos dns", fontSize = 10, color = "on_surface_variant" }) }
 	elseif e == "diag" then
 		local net = store.net()
 		local function check(ok, label, v)

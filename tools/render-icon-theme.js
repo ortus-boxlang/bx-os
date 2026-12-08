@@ -1,4 +1,4 @@
-// Renders the PNGs of the BxRig icon theme (assets/icons/theme) and the contact sheet (docs/assets/bxrig-icon-theme.png).
+// Renders the PNGs of the BxOS icon theme (assets/icons/theme) and the contact sheet (docs/assets/bxos-icon-theme.png).
 // Run by tools/gen-icon-theme.py; needs playwright and a Chrome (CHROME=/path/to/chrome, default /usr/bin/google-chrome, else playwright's own).
 //   node tools/render-icon-theme.js [--sheet-only]
 // 16 and 22 px come from assets/icons/theme/src/small (bold glyph, darker tile, less glow), the others from the scalable SVG.
@@ -23,18 +23,18 @@ const theme = path.join(root, 'assets/icons/theme');
 	if (!sheetOnly) {
 		let n = 0;
 		for (const ic of man.icons) {
-			const full = fs.readFileSync(path.join(theme, 'BxRig/scalable', ic.context, ic.name + '.svg'), 'utf8');
+			const full = fs.readFileSync(path.join(theme, 'BxOS/scalable', ic.context, ic.name + '.svg'), 'utf8');
 			const small = fs.readFileSync(path.join(theme, 'src/small', ic.name + '.svg'), 'utf8');
 			for (const z of man.sizes) {
-				await render(man.small.includes(z) ? small : full, z, path.join(theme, 'BxRig', `${z}x${z}`, ic.context, ic.name + '.png'));
+				await render(man.small.includes(z) ? small : full, z, path.join(theme, 'BxOS', `${z}x${z}`, ic.context, ic.name + '.png'));
 				n++;
 			}
 		}
 		console.log(`rendered ${n} PNGs`);
 	}
-	// the contact sheet: every icon at 16 22 24 32 48 64 128 on the BxRig dark and a light panel
+	// the contact sheet: every icon at 16 22 24 32 48 64 128 on the BxOS dark and a light panel
 	const sizes = [16, 22, 24, 32, 48, 64, 128];
-	const img = (ic, z) => 'file://' + path.join(theme, 'BxRig', `${z}x${z}`, ic.context, ic.name + '.png');
+	const img = (ic, z) => 'file://' + path.join(theme, 'BxOS', `${z}x${z}`, ic.context, ic.name + '.png');
 	const row = (ic) => `<tr><td class="n">${ic.name}</td>${sizes.map((z) => `<td><img src="${img(ic, z)}" width="${z}" height="${z}"></td>`).join('')}</tr>`;
 	const table = (list) => `<table><tr><th></th>${sizes.map((z) => `<th>${z}</th>`).join('')}</tr>${list.map(row).join('')}</table>`;
 	const half = Math.ceil(man.icons.length / 2);
@@ -50,8 +50,8 @@ const theme = path.join(root, 'assets/icons/theme');
 	await p.goto('file://' + tmp);
 	await p.waitForLoadState('load');
 	fs.mkdirSync(path.join(root, 'docs/assets'), { recursive: true });
-	await p.screenshot({ path: path.join(root, 'docs/assets/bxrig-icon-theme.png'), fullPage: true });
+	await p.screenshot({ path: path.join(root, 'docs/assets/bxos-icon-theme.png'), fullPage: true });
 	fs.unlinkSync(tmp);
 	await b.close();
-	console.log('contact sheet: docs/assets/bxrig-icon-theme.png');
+	console.log('contact sheet: docs/assets/bxos-icon-theme.png');
 })();

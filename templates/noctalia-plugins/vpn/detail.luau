@@ -1,13 +1,13 @@
 --!nonstrict
--- The detail page of one VPN app in the BxRig VPN panel: the connect switch, the place (country, gateway), the app's own switches (kill switch,
--- auto-connect: `bxrig vpn settings NAME --json`, changed with `bxrig vpn setting NAME KEY on|off`), and for Tailscale the machines of the tailnet
--- (`bxrig vpn tailscale machines --json`) with copy address, send files (Taildrop, the system file chooser) and use as exit node.
+-- The detail page of one VPN app in the BxOS VPN panel: the connect switch, the place (country, gateway), the app's own switches (kill switch,
+-- auto-connect: `bxos vpn settings NAME --json`, changed with `bxos vpn setting NAME KEY on|off`), and for Tailscale the machines of the tailnet
+-- (`bxos vpn tailscale machines --json`) with copy address, send files (Taildrop, the system file chooser) and use as exit node.
 -- The panel owns the header and the actions it already has; this file draws the body and runs the detail commands through env.perform.
 --   D.open(item)          start loading what the page shows
 --   D.refresh()           reload the machines (the panel calls it on its tick while the page is open)
 --   D.body(item, env)     the page body; env = { perform, render, busyId, openPlaces, connect, disconnect, copy }
 
-local bxrig = require("./bxrig.luau")
+local bxos = require("./bxos.luau")
 local kit = require("./kit.luau")
 
 local D = {}
@@ -30,7 +30,7 @@ function D.refresh()
 	end
 	local id = openId
 	if id == "tailscale" then
-		bxrig.json({ "vpn", "tailscale", "machines", "--json" }, function(answer, err)
+		bxos.json({ "vpn", "tailscale", "machines", "--json" }, function(answer, err)
 			if openId ~= id then
 				return
 			end
@@ -51,7 +51,7 @@ function D.open(item, rerender)
 	machinesError = nil
 	filter = ""
 	if str(item.group) == "apps" then
-		bxrig.json({ "vpn", "settings", openId, "--json" }, function(answer, err)
+		bxos.json({ "vpn", "settings", openId, "--json" }, function(answer, err)
 			if openId == str(item.id) then
 				settings = err == nil and answer or { settings = {} }
 				D.rerender()
@@ -131,7 +131,7 @@ local function switchRows(item, env)
 				enabled = env.busyId() == nil,
 				onChange = function(value)
 					env.perform("*setting", "Saving…", { "vpn", "setting", str(item.id), str(s.key), value == "true" and "on" or "off" }, function()
-						bxrig.json({ "vpn", "settings", str(item.id), "--json" }, function(answer, err)
+						bxos.json({ "vpn", "settings", str(item.id), "--json" }, function(answer, err)
 							if err == nil then
 								settings = answer
 							end

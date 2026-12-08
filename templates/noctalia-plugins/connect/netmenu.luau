@@ -16,7 +16,7 @@ local function open(tab, extra, hidden)
 	store.set("net_tab", tab)
 	store.set("net_extra", extra or "")
 	store.set("net_hidden", hidden == true)
-	noctalia.togglePanel("bxrig/connect:network")
+	noctalia.togglePanel("bxos/connect:network")
 end
 
 local function done()

@@ -1,11 +1,11 @@
 --!nonstrict
--- BxRig Capture bar widget: a red timer pill ("● 00:42") while a screen recording runs, hidden the rest of the time. Click stops and saves it.
+-- BxOS Capture bar widget: a red timer pill ("● 00:42") while a screen recording runs, hidden the rest of the time. Click stops and saves it.
 --
--- Idle it asks `pgrep -x wf-recorder` every 3 s (cheap). Once a recording runs it reads `bxrig record status --json` for how long it has
+-- Idle it asks `pgrep -x wf-recorder` every 3 s (cheap). Once a recording runs it reads `bxos record status --json` for how long it has
 -- run, then counts the seconds itself every second and checks again every 5 s, so a stop from the panel or a key hides the pill within
 -- seconds. Colors are palette roles only, so the pill follows the theme.
 
-local bxrig = require("./bxrig.luau")
+local bxos = require("./bxos.luau")
 
 local IDLE_MS = 3000
 local RECORDING_MS = 1000
@@ -61,7 +61,7 @@ local function sync()
 		return
 	end
 	busy = true
-	bxrig.json({ "record", "status", "--json" }, function(data)
+	bxos.json({ "record", "status", "--json" }, function(data)
 		busy = false
 		if data ~= nil and data.recording == true then
 			setRecording(true)
@@ -96,7 +96,7 @@ function update()
 end
 
 function onClick()
-	noctalia.runAsync({ bxrig.command(), "record", "stop" })
+	noctalia.runAsync({ bxos.command(), "record", "stop" })
 	setRecording(false)
 	draw()
 end

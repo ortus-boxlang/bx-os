@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The Apps manager page (`bxrig tui apps`) on a fake machine: fake pacman, checkupdates, flatpak, desktop files. Usage: apps-manager-test.sh BINARY
+# The Apps manager page (`bxos tui apps`) on a fake machine: fake pacman, checkupdates, flatpak, desktop files. Usage: apps-manager-test.sh BINARY
 . "$(dirname "$0")/lib/harness.sh"
 mkdir -p "$tmp/bin" "$tmp/home" "$tmp/desk" "$tmp/cache"
 d() { printf '[Desktop Entry]\n%s\n' "$2" > "$1"; }
@@ -9,7 +9,7 @@ d "$tmp/desk/code.desktop" $'Type=Application\nName=Visual Studio Code\nExec=cod
 d "$tmp/desk/strata.desktop" $'Type=Application\nName=Strata\nExec=strata\nIcon=strata'
 d "$tmp/desk/firefox-private.desktop" $'Type=Application\nName=Firefox Private\nExec=firefox --private-window\nIcon=firefox'
 d "$tmp/desk/hidden.desktop" $'Type=Application\nName=Hidden thing\nExec=hidden\nNoDisplay=true'
-d "$tmp/desk/bxrig-tui-apps.desktop" $'Type=Application\nName=BxRig Apps\nExec=bxrig tui apps\nX-BxRig-Launcher=tui'
+d "$tmp/desk/bxos-tui-apps.desktop" $'Type=Application\nName=BxOS Apps\nExec=bxos tui apps\nX-BxOS-Launcher=tui'
 d "$tmp/desk/orphan.desktop" $'Type=Application\nName=Orphan\nExec=orphan'
 # fake pacman: every call is logged
 cat > "$tmp/bin/pacman" <<'PACMAN'
@@ -36,7 +36,7 @@ printf '#!/usr/bin/env bash\necho "checkupdates $*" >> "$FAKE/pacman.log"\nprint
 printf '#!/usr/bin/env bash\nprintf "org.gimp.GIMP\\tGIMP\\t3.0.0\\t310.0 MB\\n"\n' > "$tmp/bin/flatpak"
 chmod +x "$tmp/bin"/*
 export FAKE="$tmp"
-run() { env HOME="$tmp/home" BXRIG_CONFIG_HOME="$tmp/cfg" BXRIG_STATE_HOME="$tmp/state" BXRIG_CACHE_HOME="$tmp/cache" BXRIG_DESKTOP_DIRS="$tmp/desk" BXRIG_SELF="$binary" FAKE="$tmp" PATH="$tmp/bin:$PATH" "$@"; }
+run() { env HOME="$tmp/home" BXOS_CONFIG_HOME="$tmp/cfg" BXOS_STATE_HOME="$tmp/state" BXOS_CACHE_HOME="$tmp/cache" BXOS_DESKTOP_DIRS="$tmp/desk" BXOS_SELF="$binary" FAKE="$tmp" PATH="$tmp/bin:$PATH" "$@"; }
 
 # installed: the apps with a launcher, one row per package, sources named in words, one batched `pacman -Qo`
 out="$(run "$binary" tui apps --json)"
@@ -51,7 +51,7 @@ echo "$out" | jq -e '.data.counts.installed == 6' >/dev/null || fail 'installed 
 
 # no pacman and no apps: a sentence, not a crash
 mkdir -p "$tmp/emptybin"; for t in sh jq sed mv rm mkdir cat nohup; do ln -s "$(command -v $t)" "$tmp/emptybin/$t"; done
-out2="$(env HOME="$tmp/home" BXRIG_CONFIG_HOME="$tmp/cfg" BXRIG_CACHE_HOME="$tmp/cache2" BXRIG_DESKTOP_DIRS="$tmp/none" BXRIG_SELF="$binary" PATH="$tmp/emptybin" "$binary" tui apps --json || true)"
+out2="$(env HOME="$tmp/home" BXOS_CONFIG_HOME="$tmp/cfg" BXOS_CACHE_HOME="$tmp/cache2" BXOS_DESKTOP_DIRS="$tmp/none" BXOS_SELF="$binary" PATH="$tmp/emptybin" "$binary" tui apps --json || true)"
 echo "$out2" | jq -e '.ok and .data.counts.installed == 0' >/dev/null || fail "no apps and no pacman: $out2"
 
 # demo data: eight apps, three updates

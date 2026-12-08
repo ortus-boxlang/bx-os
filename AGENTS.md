@@ -8,7 +8,7 @@ Every function in every BoxLang class (`.bx`) and script has a DocBox comment, *
 /**
  * Splits a skipped step's reason into the text for people and the command to do it later.
  *
- * @param reason The reason a step was skipped, for example "could not run (exit 4): error: ...; do it later: bxrig ...".
+ * @param reason The reason a step was skipped, for example "could not run (exit 4): error: ...; do it later: bxos ...".
  *
  * @return A struct { why, fix }: the cleaned reason and the command ("" when there is none).
  */
@@ -29,20 +29,20 @@ The existing code is being brought up to this rule in one pass of its own (a doc
 
 Read the relevant skill before working in these areas:
 
-- `.agents/custom-skills/bxrig-development-workflow/SKILL.md` for build, install, generated-file, test, and safety workflow.
-- `.agents/custom-skills/bxrig-noctalia-development/SKILL.md` for Noctalia plugin manifests, panels, widgets, installation, and IPC.
-- `.agents/custom-skills/bxrig-ui-debugging/SKILL.md` for effective settings layers, stale panels, caches, and runtime diagnostics.
-- `.agents/custom-skills/bxrig-keyboard-menu/SKILL.md` for keyboard layouts, XKB catalog discovery, the Setup > Keyboard menu, Mac-style shortcuts, xremap, and shortcut debugging.
-- `.agents/custom-skills/bxrig-connect-plugin/SKILL.md` for the connect plugin (panels, store, admin prompt, bar widgets).
-- `.agents/custom-skills/bxrig-appearance-settings/SKILL.md` for bar, dock, island and theme settings and Noctalia config keys.
-- `.agents/custom-skills/bxrig-boxlang-gotchas/SKILL.md` for BoxLang pitfalls and the command, docs and test conventions.
-- `.agents/custom-skills/bxrig-rig-testing/SKILL.md` for checking panels in a real Noctalia session.
-- `.agents/custom-skills/bxrig-power-panel/SKILL.md` for power, battery and charging.
+- `.agents/custom-skills/bxos-development-workflow/SKILL.md` for build, install, generated-file, test, and safety workflow.
+- `.agents/custom-skills/bxos-noctalia-development/SKILL.md` for Noctalia plugin manifests, panels, widgets, installation, and IPC.
+- `.agents/custom-skills/bxos-ui-debugging/SKILL.md` for effective settings layers, stale panels, caches, and runtime diagnostics.
+- `.agents/custom-skills/bxos-keyboard-menu/SKILL.md` for keyboard layouts, XKB catalog discovery, the Setup > Keyboard menu, Mac-style shortcuts, xremap, and shortcut debugging.
+- `.agents/custom-skills/bxos-connect-plugin/SKILL.md` for the connect plugin (panels, store, admin prompt, bar widgets).
+- `.agents/custom-skills/bxos-appearance-settings/SKILL.md` for bar, dock, island and theme settings and Noctalia config keys.
+- `.agents/custom-skills/bxos-boxlang-gotchas/SKILL.md` for BoxLang pitfalls and the command, docs and test conventions.
+- `.agents/custom-skills/bxos-session-testing/SKILL.md` for checking panels in a real Noctalia session.
+- `.agents/custom-skills/bxos-power-panel/SKILL.md` for power, battery and charging.
 
-### BxRig-specific reminders
+### BxOS-specific reminders
 
-- Keep **Installer Wizard** (`bxrig init`) distinct from **Welcome setup** (`bxrig welcome`). The installer belongs under the Setup menu but is not the focused desktop-settings picker.
+- Keep **Installer Wizard** (`bxos init`) distinct from **Welcome setup** (`bxos welcome`). The installer belongs under the Setup menu but is not the focused desktop-settings picker.
 - A menu action that should remain in Noctalia must open a valid enabled panel; do not implement it as a terminal command merely because the CLI already has a picker.
 - For keyboard layouts, use the system XKB catalog and preserve layout variants. Do not add one hard-coded language at a time.
-- Before changing a shortcut, compare `bxrig keys show`, the generated `~/.config/hypr/bxrig.lua`, `hyprctl binds -j`, and `~/.config/xremap/config.yml`. Do not assume a displayed key is the key Hyprland receives.
-- Do not overwrite drifted Noctalia or user config files without checking `bxrig config diff` and preserving intentional user changes.
+- Before changing a shortcut, compare `bxos keys show`, the generated `~/.config/hypr/bxos.lua`, `hyprctl binds -j`, and `~/.config/xremap/config.yml`. Do not assume a displayed key is the key Hyprland receives.
+- Do not overwrite drifted Noctalia or user config files without checking `bxos config diff` and preserving intentional user changes.

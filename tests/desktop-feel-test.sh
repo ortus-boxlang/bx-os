@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# `bxrig appearance workspaces`, `bxrig input natural-scroll` and `bxrig input layouts`: remembered, written to theme/desktop.lua, and loaded by the
+# `bxos appearance workspaces`, `bxos input natural-scroll` and `bxos input layouts`: remembered, written to theme/desktop.lua, and loaded by the
 # managed Hyprland module. No Hyprland runs here, so they are "written". Usage: desktop-feel-test.sh [binary]
 . "$(dirname "$0")/lib/harness.sh"
 mkdir -p "$tmp/home" "$tmp/cfg"
-run() { env HOME="$tmp/home" BXRIG_CONFIG_HOME="$tmp/cfg" BXRIG_STATE_HOME="$tmp/state" "$@"; }
-lua="$tmp/cfg/bxrig/theme/desktop.lua"; state="$tmp/cfg/bxrig/desktop.json"
+run() { env HOME="$tmp/home" BXOS_CONFIG_HOME="$tmp/cfg" BXOS_STATE_HOME="$tmp/state" "$@"; }
+lua="$tmp/cfg/bxos/theme/desktop.lua"; state="$tmp/cfg/bxos/desktop.json"
 
 # nothing set: status says the starter decides, no file
 run "$binary" appearance workspaces | grep -q 'not set here' || fail 'workspaces status: not set'

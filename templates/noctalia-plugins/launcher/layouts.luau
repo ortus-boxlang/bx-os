@@ -1,5 +1,5 @@
 --!nonstrict
--- BxRig keyboard layout picker: the current XKB layouts stay checked and each change applies through bxrig.
+-- BxOS keyboard layout picker: the current XKB layouts stay checked and each change applies through bxos.
 
 local framework = require("./framework.luau")
 local kit = require("./kit.luau")
@@ -93,7 +93,7 @@ local function view(self)
 end
 
 P = framework.panel({
-	plugin = "bxrig/launcher",
+	plugin = "bxos/launcher",
 	id = "layouts",
 	swappable = false,
 	state = function()

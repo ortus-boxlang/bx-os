@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
-# `bxrig backup send` and `backup export` with a fake restic. Usage: backup-move-test.sh BINARY
+# `bxos backup send` and `backup export` with a fake restic. Usage: backup-move-test.sh BINARY
 . "$(dirname "$0")/lib/harness.sh"
 H="$tmp/home"; mkdir -p "$tmp/bin" "$H/Projects" "$H/.config/hypr" "$tmp/disk"; export LOG="$tmp/log"; : > "$LOG"
 echo hl > "$H/.config/hypr/hyprland.lua"
 cat > "$tmp/bin/restic" <<'F'
 #!/usr/bin/env bash
 echo "restic $*" >> "$LOG"
-echo "ENV repo=$RESTIC_REPOSITORY from=${RESTIC_FROM_REPOSITORY:-} fromcmd=${RESTIC_FROM_PASSWORD_COMMAND:-} frompw=${BXRIG_FROM_PW:+set} pw=${RESTIC_PASSWORD:+set} aws=${AWS_ACCESS_KEY_ID:-}" >> "$LOG"
+echo "ENV repo=$RESTIC_REPOSITORY from=${RESTIC_FROM_REPOSITORY:-} fromcmd=${RESTIC_FROM_PASSWORD_COMMAND:-} frompw=${BXOS_FROM_PW:+set} pw=${RESTIC_PASSWORD:+set} aws=${AWS_ACCESS_KEY_ID:-}" >> "$LOG"
 exit 0
 F
 printf '#!/usr/bin/env bash\ncase "$1" in -Qqe|-Qqm) echo git ;; esac\n' > "$tmp/bin/pacman"
 stub_id
 chmod +x "$tmp/bin"/*
-run() { env HOME="$H" USER=dev BXRIG_CONFIG_HOME="$H/.config" BXRIG_DATA_HOME="$tmp/data" BXRIG_SELF=/usr/bin/bxrig PATH="$tmp/bin:$PATH" LOG="$LOG" "$@"; }
+run() { env HOME="$H" USER=dev BXOS_CONFIG_HOME="$H/.config" BXOS_DATA_HOME="$tmp/data" BXOS_SELF=/usr/bin/bxos PATH="$tmp/bin:$PATH" LOG="$LOG" "$@"; }
 has() { grep -qF -- "$1" "$LOG"; }
 add_s3() { printf 'AWS_ACCESS_KEY_ID=%s\nAWS_SECRET_ACCESS_KEY=sec\n' "$2" > "$tmp/k-$1"; run "$binary" backup data target add "$1" --type=s3 --bucket="$1-bucket" --keys-file="$tmp/k-$1" >/dev/null; }
 
@@ -27,7 +27,7 @@ for t in usb cloud other; do run "$binary" backup data init "$t" --yes >/dev/nul
 ! has 'restic copy' || fail 'the plan ran restic'
 run "$binary" backup send aaaaaaaa --from=usb --to=cloud --yes >/dev/null
 has 'restic copy aaaaaaaa' || fail "copy: $(cat "$LOG")"
-has "repo=s3:s3.amazonaws.com/cloud-bucket from=$tmp/disk/repo fromcmd=printenv BXRIG_FROM_PW frompw=set pw=set aws=AKIAONE" || fail "the environment of the copy: $(cat "$LOG")"
+has "repo=s3:s3.amazonaws.com/cloud-bucket from=$tmp/disk/repo fromcmd=printenv BXOS_FROM_PW frompw=set pw=set aws=AKIAONE" || fail "the environment of the copy: $(cat "$LOG")"
 ! grep -q 'pw=.*[0-9a-f]\{32\}' "$LOG" || fail 'a password reached the log'
 : > "$LOG"; run "$binary" backup send all --from=usb --to=cloud --yes >/dev/null; has 'restic copy' && ! has 'restic copy all' || fail 'send all copies without an id'
 [[ "$(code "$binary" backup send aaaaaaaa --from=cloud --to=other --yes)" == 4 ]] || fail 'two S3 accounts cannot share one command'
@@ -47,5 +47,5 @@ run "$binary" backup export config "$id" --to="$tmp/mine.tar.gz" --yes >/dev/nul
 [[ "$(code "$binary" backup export config 20000101T000000 --to="$tmp/n.tar.gz" --yes)" == 4 ]] || fail 'unknown snapshot exits 4'
 
 # ---- config snapshots ride along in the data backups ----
-run "$binary" backup data status --json | jq -e '.data.include | index(".local/share/bxrig/backups/config") != null' >/dev/null || fail 'config snapshots are in the data backup by default'
+run "$binary" backup data status --json | jq -e '.data.include | index(".local/share/bxos/backups/config") != null' >/dev/null || fail 'config snapshots are in the data backup by default'
 echo "backup-move-test: ok"

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
-binary="${1:-./bxrig}"
+binary="${1:-./bxos}"
 test -x "$binary"
 want="$(sed -n 's/^[[:space:]]*"version":[[:space:]]*"\([^"]*\)".*/\1/p' "$(dirname "$0")/../box.json" | head -1)"
-"$binary" version | grep -F "BxRig $want"
+"$binary" version | grep -F "BxOS $want"
 # doctor exits 4 while a tool is missing (a CI runner has no mvm or bvm): only the report is checked here, doctor-test.sh checks the exit code
 { "$binary" doctor || [[ $? == 4 ]]; } | grep -F 'Java 21'
 has() { grep -Fq -- "$1"; }

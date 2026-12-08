@@ -1,5 +1,5 @@
 --!nonstrict
--- BxRig Island bar widget: the dynamic pill in the middle of the bar. A click opens the card (card.luau) on the page of what the pill shows.
+-- BxOS Island bar widget: the dynamic pill in the middle of the bar. A click opens the card (card.luau) on the page of what the pill shows.
 --
 -- A SOURCE is one entry of the `sources` table, most important first. Its shape:
 --   id        short name, also the key of the pill's last-shown memory
@@ -17,7 +17,7 @@
 -- Cost: one 1 s tick. Each CLI is asked every 3 s while idle (media, timer, downloads, drives, a process lookup for recording); a running timer or
 -- recording is counted locally and re-synced every 5 s.
 
-local bxrig = require("./bxrig.luau")
+local bxos = require("./bxos.luau")
 
 local TICK_MS = 1000
 local SLOW_EVERY = 3 -- ticks between the idle checks
@@ -38,7 +38,7 @@ local state = {
 local peeks = {}
 local ticks = 0
 local shown = 1 -- index into the active sources the user moved to
--- The settings (`bxrig appearance island`), read again every 30 s; these are the defaults until the first answer.
+-- The settings (`bxos appearance island`), read again every 30 s; these are the defaults until the first answer.
 local cfg = { at_rest = "weather", rest_weather = "full", sources = { "recording", "timer", "downloads", "media" }, peeks = { "usb", "downloads", "timer", "ai", "screenshot", "recording", "color", "ocr", "qr", "custom" }, peek_seconds = 5, click = "card", scroll = "auto", ai_agents = {}, news_click = "open", busy = false }
 local busy = { weather = false, ai = false, announce = false, record = false, media = false, timer = false, downloads = false, drives = false }
 
@@ -123,7 +123,7 @@ end
 -- Opens the card on a page; the card reads the page from the plugin state when it opens.
 local function openCard(page)
 	noctalia.state.set("page", page)
-	noctalia.togglePanel("bxrig/island:card")
+	noctalia.togglePanel("bxos/island:card")
 end
 
 -- The sources, most important first.
@@ -220,7 +220,7 @@ local sources = {
 			return mediaLabel() .. (state.media.muted and " (muted)" or "  " .. tostring(state.media.volume) .. "%") .. "\nClick: player  Scroll: volume"
 		end,
 		scroll = function(direction)
-			noctalia.runAsync({ bxrig.command(), "media", "volume", direction < 0 and "up" or "down", "5" })
+			noctalia.runAsync({ bxos.command(), "media", "volume", direction < 0 and "up" or "down", "5" })
 		end,
 	},
 }
@@ -344,7 +344,7 @@ local function syncRecording()
 		return
 	end
 	busy.record = true
-	bxrig.json({ "record", "status", "--json" }, function(data)
+	bxos.json({ "record", "status", "--json" }, function(data)
 		busy.record = false
 		if data ~= nil and data.recording == true then
 			state.recording = true
@@ -371,7 +371,7 @@ local function pollMedia()
 		return
 	end
 	busy.media = true
-	bxrig.json({ "media", "status", "--json" }, function(d)
+	bxos.json({ "media", "status", "--json" }, function(d)
 		busy.media = false
 		if d ~= nil then
 			state.media = {
@@ -393,7 +393,7 @@ local function pollTimer()
 		return
 	end
 	busy.timer = true
-	bxrig.json({ "timer", "status", "--json" }, function(d)
+	bxos.json({ "timer", "status", "--json" }, function(d)
 		busy.timer = false
 		local was = state.timer
 		if d ~= nil and d.active == true then
@@ -425,7 +425,7 @@ local function pollDownloads()
 		return
 	end
 	busy.downloads = true
-	bxrig.json({ "downloads", "status", "--json" }, function(d)
+	bxos.json({ "downloads", "status", "--json" }, function(d)
 		busy.downloads = false
 		if d ~= nil then
 			state.downloads = { active = d.active or {}, recent = d.recent or {} }
@@ -442,7 +442,7 @@ local function pollDownloads()
 	end, 8000)
 end
 
--- The weather of your place (`bxrig weather --json`), read at most every 15 minutes while the pill rests on it; nil until read or when no place is set.
+-- The weather of your place (`bxos weather --json`), read at most every 15 minutes while the pill rests on it; nil until read or when no place is set.
 local function pollWeather()
 	if cfg.at_rest ~= "weather" or busy.weather then
 		return
@@ -451,7 +451,7 @@ local function pollWeather()
 		return
 	end
 	busy.weather = true
-	bxrig.json({ "weather", "--json" }, function(d)
+	bxos.json({ "weather", "--json" }, function(d)
 		busy.weather = false
 		state.weatherAt = noctalia.nowMs()
 		if type(d) == "table" and type(d.weather) == "table" then
@@ -464,14 +464,14 @@ local function pollWeather()
 	end, 30000)
 end
 
--- A finished AI session is news; the details stay in the AI Center. `bxrig ai running --json` (the AI layer, same catalog as the AI Center)
+-- A finished AI session is news; the details stay in the AI Center. `bxos ai running --json` (the AI layer, same catalog as the AI Center)
 -- says how many sessions each agent has; a count that drops for an agent the settings watch (empty = all of them) is a finished session.
 local function pollAi()
 	if busy.ai then
 		return
 	end
 	busy.ai = true
-	bxrig.json({ "ai", "running", "--json" }, function(d)
+	bxos.json({ "ai", "running", "--json" }, function(d)
 		busy.ai = false
 		if d == nil then
 			return
@@ -483,13 +483,13 @@ local function pollAi()
 			state.ai[row.id] = n
 			local watched = #cfg.ai_agents == 0 or listHas(cfg.ai_agents, row.id)
 			if watched and before ~= nil and n < before then
-				peek("ai", "sparkles", tostring(row.name) .. " finished", "agents", { panel = "bxrig/agents:panel" })
+				peek("ai", "sparkles", tostring(row.name) .. " finished", "agents", { panel = "bxos/agents:panel" })
 			end
 		end
 	end, 8000)
 end
 
--- One look at the event bus (`bxrig events pull`, the listener in the scheduler service): announcements from any BxRig command (a screenshot
+-- One look at the event bus (`bxos events pull`, the listener in the scheduler service): announcements from any BxOS command (a screenshot
 -- saved, a recording saved, a colour copied...) and what the OS reports (a disk plugged in). The first look only remembers the newest id, so old
 -- events do not show again when the bar starts. When the bus is not running (exit 4) the island falls back to the announce queue and the drive look.
 local function peekBusEvent(e)
@@ -510,11 +510,11 @@ local function pollBus()
 	if state.bus ~= nil then
 		args = { "events", "pull", "--since=" .. tostring(state.bus), "--json" }
 	end
-	bxrig.json(args, function(d)
+	bxos.json(args, function(d)
 		if type(d) ~= "table" or d.last == nil then
 			-- no bus: the announce queue keeps working the old way
 			state.busUp = false
-			bxrig.json(state.announce ~= nil and { "announce", "pull", "--since=" .. tostring(state.announce), "--json" } or { "announce", "pull", "--json" }, function(a)
+			bxos.json(state.announce ~= nil and { "announce", "pull", "--since=" .. tostring(state.announce), "--json" } or { "announce", "pull", "--json" }, function(a)
 				busy.announce = false
 				if a == nil then
 					return
@@ -548,7 +548,7 @@ local function pollDrives()
 		return
 	end
 	busy.drives = true
-	bxrig.json({ "usb", "status", "--json" }, function(d)
+	bxos.json({ "usb", "status", "--json" }, function(d)
 		busy.drives = false
 		if d ~= nil then
 			local now = {}
@@ -570,7 +570,7 @@ local function loadConfig()
 		return
 	end
 	cfg.busy = true
-	bxrig.json({ "appearance", "island", "--json" }, function(d)
+	bxos.json({ "appearance", "island", "--json" }, function(d)
 		cfg.busy = false
 		if d ~= nil then
 			cfg.at_rest = tostring(d.at_rest or "weather")
@@ -642,7 +642,7 @@ function onClick()
 		openCard("weather")
 		return
 	elseif source == nil and restMode() == "clock" then
-		noctalia.togglePanel("bxrig/connect:datetime")
+		noctalia.togglePanel("bxos/connect:datetime")
 		return
 	end
 	local page = "controls"

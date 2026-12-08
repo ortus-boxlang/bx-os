@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# `bxrig tui` outside a terminal: page data as JSON, demo data, usage and unknown pages. Usage: tui-test.sh BINARY
+# `bxos tui` outside a terminal: page data as JSON, demo data, usage and unknown pages. Usage: tui-test.sh BINARY
 . "$(dirname "$0")/lib/harness.sh"
-export HOME="$tmp/home" BXRIG_CONFIG_HOME="$tmp/cfg" BXRIG_STATE_HOME="$tmp/state" BXRIG_SELF="$binary"
+export HOME="$tmp/home" BXOS_CONFIG_HOME="$tmp/cfg" BXOS_STATE_HOME="$tmp/state" BXOS_SELF="$binary"
 mkdir -p "$HOME"
 code() { set +e; "$@" >/dev/null 2>&1; echo $?; set -e; }
 
@@ -19,15 +19,15 @@ for pg in boxlang maven gradle versions shortcuts machines databases mail storag
 
 # the real machine: never fails, has the parts (power switch points at an empty folder: no battery)
 mkdir -p "$tmp/power"
-BXRIG_POWER_DIR="$tmp/power" "$binary" tui dashboard --json | jq -e '.ok and (.data.data.mem.total > 0) and (.data.data.battery.present == false) and (.data.data.backups | type == "array") and (.data.data.os | length > 0)' >/dev/null || fail 'real dashboard json'
+BXOS_POWER_DIR="$tmp/power" "$binary" tui dashboard --json | jq -e '.ok and (.data.data.mem.total > 0) and (.data.data.battery.present == false) and (.data.data.backups | type == "array") and (.data.data.os | length > 0)' >/dev/null || fail 'real dashboard json'
 
 # a battery shows up and a low one is an error
 mkdir -p "$tmp/power/BAT0"; echo Battery > "$tmp/power/BAT0/type"; echo 12 > "$tmp/power/BAT0/capacity"; echo Discharging > "$tmp/power/BAT0/status"
-BXRIG_POWER_DIR="$tmp/power" "$binary" tui dashboard --json | jq -e '.data.data.battery.percent == 12 and (.data.attention | map(select(.level == "error" and (.text | test("Battery at 12")))) | length == 1)' >/dev/null || fail 'low battery'
+BXOS_POWER_DIR="$tmp/power" "$binary" tui dashboard --json | jq -e '.data.data.battery.percent == 12 and (.data.attention | map(select(.level == "error" and (.text | test("Battery at 12")))) | length == 1)' >/dev/null || fail 'low battery'
 
 # a forced data file replaces the machine
 echo '{"host":"x","os":"Test","kernel":"1","uptime":60,"cpu":0.1,"mem":{"used":1,"total":2},"disk":{"used":1,"total":2},"battery":{"present":false,"percent":0,"charging":false},"updates":0,"machines":[],"backups":[],"now":1000}' > "$tmp/d.json"
-BXRIG_DASHBOARD_FILE="$tmp/d.json" "$binary" tui dashboard --json | jq -e '.data.data.host == "x" and (.data.attention | length == 0)' >/dev/null || fail 'forced data'
+BXOS_DASHBOARD_FILE="$tmp/d.json" "$binary" tui dashboard --json | jq -e '.data.data.host == "x" and (.data.attention | length == 0)' >/dev/null || fail 'forced data'
 
 # tui list: every page with its title and icon name, one registry for the menu, the launchers and the shortcuts
 # the Fingerprint page is left out when no reader is found, and still opens by name; fake fprintd-list tools decide

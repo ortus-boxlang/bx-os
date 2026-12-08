@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# `bxrig boxy`: the look (name, colour, outfits by date), the state, the images, hold-to-talk with a fake Voxtype, and speech through a fake
+# `bxos boxy`: the look (name, colour, outfits by date), the state, the images, hold-to-talk with a fake Voxtype, and speech through a fake
 # OpenAI-compatible server (a fake curl) and a fake player. Nothing real is recorded or sent. Usage: boxy-test.sh BINARY
 . "$(dirname "$0")/lib/harness.sh"
 export LOG="$tmp/log"; : > "$LOG"
@@ -13,7 +13,7 @@ stub notify-send 'echo "notify $*" >> "$LOG"'
 stub pw-play 'echo "play $*" >> "$LOG"'
 stub curl 'out=""; body=""; cfg=""; args=("$@"); for ((i=0;i<${#args[@]};i++)); do case "${args[i]}" in -o) out="${args[i+1]}" ;; -d) body="${args[i+1]}" ;; -K) cfg="${args[i+1]}" ;; esac; done
 echo "curl body=$body auth=$( [[ -n "$cfg" ]] && cat "$cfg" || true )" >> "$LOG"; [[ -n "$out" ]] && printf RIFFfake > "$out"; true'
-run() { env HOME="$H" LOG="$LOG" BXRIG_SELF=bxrig PATH="$tmp/bin:$PATH" "$@"; }
+run() { env HOME="$H" LOG="$LOG" BXOS_SELF=bxos PATH="$tmp/bin:$PATH" "$@"; }
 bx() { run "$binary" boxy "$@"; }
 
 # ---- the look: defaults, then changes ----
@@ -22,15 +22,15 @@ bx look --name=Pixel --color='#FF8800' --outfit=sunglasses --json | jq -e '.data
 [[ "$(code "$binary" boxy look --outfit=zzz)" == 2 && "$(code "$binary" boxy look --color=red)" == 2 && "$(code "$binary" boxy look --birthday=13-40)" == 2 && "$(code "$binary" boxy look --name='bad;name')" == 2 ]] || fail 'bad look values are usage errors'
 # the season and the holidays, by date
 bx look --outfit=auto >/dev/null
-[[ "$(BXRIG_TODAY=2026-07-10 bx --json | jq -r .data.outfit)" == sunglasses ]] || fail 'summer is sunglasses'
-[[ "$(BXRIG_TODAY=2026-01-10 bx --json | jq -r .data.outfit)" == beanie ]] || fail 'winter is the beanie'
-[[ "$(BXRIG_TODAY=2026-12-24 bx --json | jq -r .data.outfit)" == beanie ]] || fail 'holidays are off until chosen'
+[[ "$(BXOS_TODAY=2026-07-10 bx --json | jq -r .data.outfit)" == sunglasses ]] || fail 'summer is sunglasses'
+[[ "$(BXOS_TODAY=2026-01-10 bx --json | jq -r .data.outfit)" == beanie ]] || fail 'winter is the beanie'
+[[ "$(BXOS_TODAY=2026-12-24 bx --json | jq -r .data.outfit)" == beanie ]] || fail 'holidays are off until chosen'
 bx look --holidays=christmas,halloween --birthday=03-09 >/dev/null
-[[ "$(BXRIG_TODAY=2026-12-24 bx --json | jq -r .data.outfit)" == santa ]] || fail 'christmas outfit once chosen'
-[[ "$(BXRIG_TODAY=2026-10-31 bx --json | jq -r .data.outfit)" == pumpkin ]] || fail 'halloween outfit'
-[[ "$(BXRIG_TODAY=2026-03-09 bx --json | jq -r .data.outfit)" == party ]] || fail 'birthday outfit'
+[[ "$(BXOS_TODAY=2026-12-24 bx --json | jq -r .data.outfit)" == santa ]] || fail 'christmas outfit once chosen'
+[[ "$(BXOS_TODAY=2026-10-31 bx --json | jq -r .data.outfit)" == pumpkin ]] || fail 'halloween outfit'
+[[ "$(BXOS_TODAY=2026-03-09 bx --json | jq -r .data.outfit)" == party ]] || fail 'birthday outfit'
 bx look --outfit=none >/dev/null
-[[ "$(BXRIG_TODAY=2026-12-24 bx --json | jq -r .data.outfit)" == "" ]] || fail 'none means no outfit'
+[[ "$(BXOS_TODAY=2026-12-24 bx --json | jq -r .data.outfit)" == "" ]] || fail 'none means no outfit'
 bx look --outfit=auto --holidays=none --birthday= >/dev/null
 
 # ---- images and state ----
@@ -63,7 +63,7 @@ for a in "$@"; do case "$a" in --out=*) printf RIFFfake > "${a#--out=}" ;; esac;
 [[ "$(code "$binary" boxy voice local)" == 2 ]] || fail 'local voice shows a plan before --yes'
 grep -q 'bx-audio' "$LOG" && fail 'the plan runs nothing'
 bx voice local --dry-run --lang=auto --accent=castilian --hear=auto | grep -q 'Castilian' || fail 'dry run says the accent'
-[[ -f "$H/.config/bxrig/boxy.json" ]] && jq -e '.voice.engine == "bx-audio"' "$H/.config/bxrig/boxy.json" >/dev/null && fail 'dry run writes nothing'
+[[ -f "$H/.config/bxos/boxy.json" ]] && jq -e '.voice.engine == "bx-audio"' "$H/.config/bxos/boxy.json" >/dev/null && fail 'dry run writes nothing'
 bx voice local --yes --json | jq -e '.data.engine == "bx-audio" and .data.lang == "auto" and .data.accent == "latam" and .data.voices.es == "dora" and .data.voices.en == "joe"' >/dev/null || fail 'local on, defaults: Latin American, dora and joe'
 grep -q 'speak Hello, I am Pixel --voice=joe' "$LOG" && grep -q 'speak Hola, soy Pixel --voice=dora' "$LOG" || fail "both voices are fetched first: $(cat "$LOG")"
 bx voice --json | jq -e '.data.enabled and .data.engine == "bx-audio" and .data.configured and .data.where == "this machine"' >/dev/null || fail 'voice status says local'

@@ -1,0 +1,67 @@
+// The starter desktop configuration `setup hyprland` puts in place: the Noctalia config and palette, and a first hyprland.lua.
+// Everything goes through the config service (backup, journal). Files the user already has are never overwritten:
+// a changed Noctalia file is kept as it is, and hyprland.lua is written only when none exists.
+class Starter {
+	// opts: the StarterOptions keys (terminal, layout, workspaces, naturalScroll, layouts, theme, wallpaper); missing ones use the defaults.
+	function init( quiet = false, opts = {} ) {
+		variables.config = new bxos.ConfigService().quiet( arguments.quiet );
+		variables.opts = new bxos.StarterOptions().parse( arguments.opts ).value;
+		return this;
+	}
+
+	// The managed starter files in the config service entry shape (name, target, mode, content).
+	function entries() {
+		var cfg = variables.config.cfgHome();
+		var home = new bxos.util.Env().named( "home", "" );
+		var out = new bxos.NoctaliaConfig().entries( cfg, home, variables.opts.theme, variables.opts.wallpaper, new bxos.BarSettings( new bxos.util.Cli( new bxos.util.Version().current() ) ).options() );
+		out.append( { name: "hyprland", target: cfg & "/hypr/hyprland.lua", mode: "644", content: hyprlandText() } );
+		for ( var pe in new bxos.TemplateData().pluginEntries() ) out.append( pe );
+		return out;
+	}
+
+	// The starter hyprland.lua with the chosen terminal and layout (HyprLayout): the tiled ones set general.layout, columns also centres
+	// the master; floating keeps dwindle underneath (one keypress to tile) and floats every new window with a window rule.
+	function hyprlandText() {
+		var o = variables.opts;
+		var so = new bxos.StarterOptions();
+		var t = new bxos.TemplateData().text( "hyprland.lua" );
+		t = replace( t, 'local terminal    = "kitty"', 'local terminal    = "' & o.terminal & '"' );
+		var hl = new bxos.HyprLayout();
+		t = replace( t, 'layout           = "dwindle",', 'layout           = "' & hl.base( o.layout ) & '",' );
+		if ( len( hl.masterFields( o.layout ) ) ) t = replace( t, 'hl.config({ master    = { new_status = "master" } })', 'hl.config({ master    = { new_status = "master", ' & hl.masterFields( o.layout ) & ' } })' );
+		var rule = o.layout == "floating"
+		? '-- Floating by default (layout: floating). Delete this rule, or press Super+T on a window (Super+Alt+T with the Mac style), to tile.' & chr( 10 ) & 'hl.window_rule({ name = "bxos-floating", match = { class = ".*" }, float = true })'
+		: '-- (Windows tile. To float every new window by default, add: hl.window_rule({ name = "floating", match = { class = ".*" }, float = true }))';
+		t = replace( t, "-- BXOS-FLOATING-RULE", rule );
+		// a first scale for each connected screen (a high-density panel would otherwise start too big); no screen found: the marker line goes
+		var scaleLua = new bxos.DisplayScale().monitorsLua();
+		t = replace( t, "-- BXOS-MONITORS", len( scaleLua ) ? "-- Each screen gets a scale that shows about 1200 pixels of height (bxos display scale NAME VALUE changes it)." & chr( 10 ) & scaleLua : '-- One rule per screen can go here: hl.monitor({ output = "eDP-1", mode = "preferred", position = "auto", scale = 1.5 })' );
+		t = replace( t, "-- BXOS-WORKSPACES", so.workspacesLua( o.workspaces ) );
+		t = replace( t, 'kb_layout    = "us",', so.keyboardLua( o.layouts ) );
+		t = replace( t, 'natural_scroll = false,   -- true gives the macOS direction', 'natural_scroll = ' & ( o.naturalScroll ? "true" : "false" ) & ',   -- true gives the macOS direction' );
+		return t;
+	}
+
+	/**
+	 * Writes the starter files that are missing and reloads a running Noctalia shell.
+	 *
+	 * Existing files, including changed plugin files, are kept by the config service. The reload makes newly installed or enabled BxOS
+	 * panels available immediately when setup runs inside an existing desktop session.
+	 *
+	 * @return A struct { written, kept, failed } containing entry names.
+	 */
+	function apply() {
+		var out = { written: [], kept: [], failed: [] };
+		// the bar's logo and grid plates (the Noctalia config points at them); the full `assets install` writes them too
+		try { new bxos.Assets( new bxos.util.Cli( new bxos.util.Version().current() ) ).ensurePlates(); } catch ( any e ) {}
+		for ( var e in entries() ) {
+			var st = variables.config.configState( e );
+			// hyprland.lua is the user's own file from the first start on: only a missing one is written
+			if ( st != "missing" && ( e.name == "hyprland" || st == "clean" || st == "drifted" || st == "blocked" ) ) { out.kept.append( e.name ); continue; }
+			if ( variables.config.configWrite( e, e.content, "apply", true, false ) == 0 ) out.written.append( e.name ); else out.failed.append( e.name );
+		}
+		var proc = new bxos.util.Proc();
+		if ( proc.has( "noctalia" ) ) proc.exec( [ "noctalia", "msg", "config-reload" ], 15 );
+		return out;
+	}
+}

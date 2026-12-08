@@ -6,7 +6,7 @@ summary: One Displays window for layouts, scale, resolution, rotation and bright
 
 # Displays and Cast
 
-`Super+Ctrl+D` (or the Display tile in Quick settings, or `noctalia msg panel-toggle bxrig/display:panel`) opens the Displays window. It replaces the Monitor tab of Noctalia's Control Center, which BxRig hides (brightness lives here now).
+`Super+Ctrl+D` (or the Display tile in Quick settings, or `noctalia msg panel-toggle bxos/display:panel`) opens the Displays window. It replaces the Monitor tab of Noctalia's Control Center, which BxOS hides (brightness lives here now).
 
 ## Screens
 
@@ -18,9 +18,9 @@ summary: One Displays window for layouts, scale, resolution, rotation and bright
 - **Your screens, drawn side by side.** Drag a screen onto the strip beside another one to move it. Pick a screen with the chips under the drawing to change it. The same move works by clicks: pick a screen, then **Left**, **Right**, **Above** or **Below** (with a **Next to** choice when you have three or more screens).
 - **Looks like:** a bar from Larger text to More space. It only offers scales that leave at least 800 logical pixels of width.
 - **Resolution, refresh rate, rotation** (0, 90, 180, 270), **brightness**, and a switch for the laptop panel.
-- **Keep these settings?** After a change the window counts down 15 seconds. Keep makes it stay. Revert, waiting, or closing the window goes back to the previous layout (`bxrig display revert`).
+- **Keep these settings?** After a change the window counts down 15 seconds. Keep makes it stay. Revert, waiting, or closing the window goes back to the previous layout (`bxos display revert`).
 
-Commands behind it: `bxrig display modes|arrange|layout|revert|brightness|scale|rotate`. They work through `hyprctl` and write `~/.config/bxrig/theme/monitors.lua`.
+Commands behind it: `bxos display modes|arrange|layout|revert|brightness|scale|rotate`. They work through `hyprctl` and write `~/.config/bxos/theme/monitors.lua`.
 
 ## Cast
 
@@ -29,11 +29,11 @@ Commands behind it: `bxrig display modes|arrange|layout|revert|brightness|scale|
 | What | How | Needs |
 |---|---|---|
 | Show your screen on a Chromecast or Miracast TV | **Present** (opens GNOME Network Displays) | `gnome-network-displays` |
-| Play a file or page on a Chromecast | **Play a file**, `bxrig cast play FILE --to=NAME` | `catt` |
+| Play a file or page on a Chromecast | **Play a file**, `bxos cast play FILE --to=NAME` | `catt` |
 | Play a file or page on an Apple TV | same command | `pyatv` (`atvremote`) |
-| Receive AirPlay from an iPhone, iPad or Mac | the AirPlay switch, `bxrig cast receive on` | UxPlay (`bxrig airplay`) |
+| Receive AirPlay from an iPhone, iPad or Mac | the AirPlay switch, `bxos cast receive on` | UxPlay (`bxos airplay`) |
 
-Devices are found with `avahi-browse` (Chromecast and AirPlay). `bxrig cast` lists them; a missing tool is listed with the package to install.
+Devices are found with `avahi-browse` (Chromecast and AirPlay). `bxos cast` lists them; a missing tool is listed with the package to install.
 
 What cannot be done, plainly:
 

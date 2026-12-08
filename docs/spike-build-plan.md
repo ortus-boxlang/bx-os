@@ -1,6 +1,6 @@
 # Build plan: the approved panel spikes
 
-One PR (#112). Spikes are the visual spec; screenshots and the Luau spike source are in the review thread. Rules: DocBox on every function and class, `--json` on every command, tests beside every command, panels read the CLI only (no logic in Luau), CLI writes go through `bxrig admin` when they need root.
+One PR (#112). Spikes are the visual spec; screenshots and the Luau spike source are in the review thread. Rules: DocBox on every function and class, `--json` on every command, tests beside every command, panels read the CLI only (no logic in Luau), CLI writes go through `bxos admin` when they need root.
 
 ## Order
 
@@ -19,20 +19,20 @@ One PR (#112). Spikes are the visual spec; screenshots and the Luau spike source
 | `network list [--rescan]` | `{ networks:[ { ssid, signal, band, security, saved, active, auto } ] }` |
 | `network join SSID [--password-file=F] [--hidden]`, `forget`, `auto SSID on\|off`, `metered SSID on\|off`, `radio on\|off` | `{ ssid, state }` |
 | `network hotspot on\|off\|status [--ssid= --password-file=]` | `{ on, ssid, clients }` |
-| `network speed [--json]` | `{ down, up, ping, at }` (cached in `~/.cache/bxrig`) |
+| `network speed [--json]` | `{ down, up, ping, at }` (cached in `~/.cache/bxos`) |
 | `bluetooth list` / `connect` / `disconnect` / `forget` / `trust` / `rename` / `scan on\|off` / `power on\|off` | `{ powered, devices:[ { mac, name, kind, paired, connected, trusted, battery } ] }` |
 | `audio devices` / `audio default sink\|source ID` / `audio volume [sink\|source] N` / `audio mute [sink\|source]` / `audio apps` / `audio app ID volume N\|mute\|route SINK` | `{ sinks:[], sources:[], apps:[] }` |
 | `audio eq status\|preset NAME\|band N DB\|preamp DB\|on\|off` | `{ on, preset, bands[10], preamp }` |
 | `audio advanced get\|set KEY VALUE` | boost, balance, mono, normalize, rate, latency, echo, noise |
 | `time zones list\|add\|remove\|row` | `{ zones:[ { id, city, offset, abbr, now, weather, inRow } ] }` |
 | `time auto-zone on\|off`, `time ntp on\|off`, `time set-zone ID`, `time set DATETIME` | needs admin |
-| `clipboard list --json` adds `kind` (text, link, image, code), `pinned`, `size`, `thumb` | image thumbs in `~/.cache/bxrig/clip` |
+| `clipboard list --json` adds `kind` (text, link, image, code), `pinned`, `size`, `thumb` | image thumbs in `~/.cache/bxos/clip` |
 | `clipboard pin ID`, `delete ID`, `clear`, `save ID FILE` | |
 | `record start audio\|screen\|camera`, `stop`, `list`, `play ID`, `rename ID NAME`, `delete ID`, `status` | `{ recording, mode, seconds, items:[ { id, name, kind, seconds, at } ] }` |
 | `weather place list\|add\|use\|remove\|search Q`, `weather units get\|set` | `{ place, units:{ temp, wind, pressure } }` |
 | `power charge mode limit\|full [--to=N] [--start=N]`, `power charge once-full`, `power status` adds `input:{ volts, watts, amps }`, `toFull`, `health`, `wear`, `cycles` | |
 | `appearance bar get\|set KEY VALUE` (position, height, margin, radius, opacity, density, ...), same for `island`, `dock` (`dock mode smart\|always\|off`, `dock background clear\|glass\|solid`), `theme` (mode, palette, accent, corners, anims) | `{ key: value }` |
-| `admin run -- CMD` | runs CMD as root through the shared prompt (`bxrig/connect:admin`), password never stored |
+| `admin run -- CMD` | runs CMD as root through the shared prompt (`bxos/connect:admin`), password never stored |
 
 ## Panels (plugin `connect` unless noted)
 
@@ -44,4 +44,4 @@ Bar widgets: net (drawn Wi-Fi bars), eth, bt (plain), vol (right click mutes), u
 - MatchBox is not installed in this container; the `boxlang` binary is, CI runs matchbox. Tests are written to the existing `*_test.bxs` pattern and checked by CI.
 - Root actions: Noctalia may already ship a polkit prompt; check before building the `admin` panel's own sudo path.
 - Blur depends on the compositor (Hyprland yes); the dim backdrop is the fallback.
-- Never overwrite drifted user config: `bxrig config diff` before applying bar layout changes.
+- Never overwrite drifted user config: `bxos config diff` before applying bar layout changes.

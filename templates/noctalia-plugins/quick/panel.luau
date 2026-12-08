@@ -1,19 +1,19 @@
 --!nonstrict
--- BxRig Quick settings: a grid of round tiles, the two pickers (top bar layout, app grid) and Themes, Wallpaper and Control Center at the bottom.
+-- BxOS Quick settings: a grid of round tiles, the two pickers (top bar layout, app grid) and Themes, Wallpaper and Control Center at the bottom.
 -- A popover from the bar widget, with a window twin (Detach).
 --
--- The tiles come from `bxrig quick list --json` (catalog/quick-tiles.json plus your own, ~/.config/bxrig/quick.json): { tiles = { { id, label,
+-- The tiles come from `bxos quick list --json` (catalog/quick-tiles.json plus your own, ~/.config/bxos/quick.json): { tiles = { { id, label,
 -- glyph, kind (toggle | action), on, line, available, error, open, custom } }, available = { the tiles you could still add } }. A click flips a tile
--- with `bxrig quick toggle ID --json` (the answer is the tile's new state); Share Wi-Fi shows the QR code here.
+-- with `bxos quick toggle ID --json` (the answer is the tile's new state); Share Wi-Fi shows the QR code here.
 -- The pencil opens edit mode: a list with settings (opens the page that owns the setting: open.kind panel is a Noctalia panel, tui a Control Center
 -- page in a terminal), up, down and hide, what you can still add, and a form for a tile of your own. Every change is saved at
--- once with `bxrig quick tiles ID,ID,... --yes` and `bxrig quick custom add|rm ... --yes`.
+-- once with `bxos quick tiles ID,ID,... --yes` and `bxos quick custom add|rm ... --yes`.
 -- The pickers read `appearance bar layout status` and `appearance appgrid status` and write them with --yes.
 -- On top, like the Apple control panel, are horizontal sliders: the volume of the default output (`audio status`, set with pactl) and one brightness
 -- slider per connected monitor (`display brightness --json` for the built-in panel, `display brightness status --json` for monitors that answer DDC/CI).
 -- Colors are palette roles only: a tile is filled (primary) while it is on, so a color always means "on".
 
-local bxrig = require("./bxrig.luau")
+local bxos = require("./bxos.luau")
 local kit = require("./kit.luau")
 
 local COLS = 4
@@ -29,7 +29,7 @@ local LAYOUTS = {
 	{ id = "dense", label = "Dense" },
 }
 
--- The four bar size presets: thickness and icon/text scale move together (bxrig appearance bar size).
+-- The four bar size presets: thickness and icon/text scale move together (bxos appearance bar size).
 local SIZES = {
 	{ id = "small", label = "Small" },
 	{ id = "medium", label = "Medium" },
@@ -68,7 +68,7 @@ local function slow()
 end
 
 local function fetchLevels()
-	bxrig.json({ "audio", "status", "--json" }, function(d)
+	bxos.json({ "audio", "status", "--json" }, function(d)
 		V.volume = nil
 		for _, o in ipairs(d ~= nil and d.outputs or {}) do
 			if o.default then
@@ -79,11 +79,11 @@ local function fetchLevels()
 		render()
 	end)
 	local list = {}
-	bxrig.json({ "display", "brightness", "--json" }, function(d)
+	bxos.json({ "display", "brightness", "--json" }, function(d)
 		if d ~= nil and d.percent ~= nil then
 			table.insert(list, { name = "Built-in display", percent = math.floor(tonumber(d.percent) + 0.5), internal = true })
 		end
-		bxrig.json({ "display", "brightness", "status", "--json" }, function(e)
+		bxos.json({ "display", "brightness", "status", "--json" }, function(e)
 			for _, m in ipairs(e ~= nil and e.monitors or {}) do
 				if m.percent ~= nil then
 					table.insert(list, { name = str(m.name), percent = math.floor(tonumber(m.percent) + 0.5), internal = false })
@@ -99,7 +99,7 @@ local function fetchTiles(force)
 	if T ~= nil and force ~= true then
 		return
 	end
-	bxrig.json({ "quick", "list", "--json" }, function(data, err)
+	bxos.json({ "quick", "list", "--json" }, function(data, err)
 		if err ~= nil then
 			loadError = err
 		else
@@ -117,19 +117,19 @@ local function fetchPickers(force)
 	if S.layout ~= nil and S.appgrid ~= nil and S.size ~= nil and force ~= true then
 		return
 	end
-	bxrig.json({ "appearance", "bar", "layout", "status", "--json" }, function(d)
+	bxos.json({ "appearance", "bar", "layout", "status", "--json" }, function(d)
 		if d ~= nil then
 			S.layout = d.layout
 		end
 		render()
 	end)
-	bxrig.json({ "appearance", "appgrid", "status", "--json" }, function(d)
+	bxos.json({ "appearance", "appgrid", "status", "--json" }, function(d)
 		if d ~= nil then
 			S.appgrid = d.appgrid
 		end
 		render()
 	end)
-	bxrig.json({ "appearance", "bar", "size", "status", "--json" }, function(d)
+	bxos.json({ "appearance", "bar", "size", "status", "--json" }, function(d)
 		if d ~= nil then
 			S.size = d.resolved or d.size
 		end
@@ -153,12 +153,12 @@ local function openOwner(t)
 		noctalia.runAsync(argv)
 	elseif str(o.kind) == "tui" and target:match("^[%w_-]+$") ~= nil then
 		-- the executable may be a path, so it is quoted for the terminal's shell
-		noctalia.runInTerminal("'" .. bxrig.command():gsub("'", "'\\''") .. "' tui " .. target)
+		noctalia.runInTerminal("'" .. bxos.command():gsub("'", "'\\''") .. "' tui " .. target)
 		panel.close()
 	end
 end
 
--- Share Wi-Fi: bxrig writes the QR code of the network you are on to a file in the cache; the panel shows it. Again hides it.
+-- Share Wi-Fi: bxos writes the QR code of the network you are on to a file in the cache; the panel shows it. Again hides it.
 local wifiQr = nil
 local wifiQrStamp = 0
 local wifiQrBusy = false
@@ -183,10 +183,10 @@ local function shareWifi()
 		render()
 		return
 	end
-	local path = noctalia.expandPath("~/.cache/bxrig/wifi-qr.png")
+	local path = noctalia.expandPath("~/.cache/bxos/wifi-qr.png")
 	wifiQrBusy = true
 	wifiQrError = nil
-	bxrig.run({ "wifi", "qr", "--out=" .. path }, function(ok, msg)
+	bxos.run({ "wifi", "qr", "--out=" .. path }, function(ok, msg)
 		wifiQrBusy = false
 		if ok then
 			wifiQr = path
@@ -212,7 +212,7 @@ local function toggleTile(t)
 	busyTile = str(t.id)
 	errorText = nil
 	render()
-	bxrig.json({ "quick", "toggle", str(t.id), "--json" }, function(d, err)
+	bxos.json({ "quick", "toggle", str(t.id), "--json" }, function(d, err)
 		busyTile = nil
 		if err ~= nil then
 			errorText = str(t.label) .. ": " .. err
@@ -236,7 +236,7 @@ local function pick(label, args, onOk)
 		table.insert(argv, a)
 	end
 	table.insert(argv, "--yes")
-	bxrig.run(argv, function(ok, msg)
+	bxos.run(argv, function(ok, msg)
 		busyPicker = false
 		if ok then
 			onOk()
@@ -261,7 +261,7 @@ local function saveTiles()
 		table.insert(argv, table.concat(ids, ","))
 	end
 	table.insert(argv, "--yes")
-	bxrig.run(argv, function(ok, msg)
+	bxos.run(argv, function(ok, msg)
 		if not ok then
 			errorText = msg ~= "" and msg or "Could not save the tiles"
 			fetchTiles(true)
@@ -323,7 +323,7 @@ local function submitForm()
 		end
 	end
 	table.insert(argv, "--yes")
-	bxrig.run(argv, function(ok, msg)
+	bxos.run(argv, function(ok, msg)
 		if ok then
 			form = nil
 			errorText = nil
@@ -336,7 +336,7 @@ local function submitForm()
 end
 
 local function removeCustom(t)
-	bxrig.run({ "quick", "custom", "rm", str(t.id), "--yes" }, function(ok, msg)
+	bxos.run({ "quick", "custom", "rm", str(t.id), "--yes" }, function(ok, msg)
 		if not ok then
 			errorText = msg ~= "" and msg or "Could not remove the tile"
 		end
@@ -440,14 +440,14 @@ local function footer()
 	return ui.row({ gap = 6 }, {
 		b("f-themes", "palette", "Themes", function()
 			-- opening a panel replaces the open one, so there is no close first
-			noctalia.togglePanel("bxrig/quick:themes")
+			noctalia.togglePanel("bxos/quick:themes")
 		end),
 		b("f-wall", "photo", "Wallpaper", function()
 			noctalia.runAsync({ "noctalia", "msg", "panel-open", "wallpaper" })
 		end),
 		b("f-cc", "layout-dashboard", "Control", function()
-			-- the BxRig Control Center (`bxrig tui` in a terminal)
-			noctalia.runInTerminal("'" .. bxrig.command():gsub("'", "'\\''") .. "' tui")
+			-- the BxOS Control Center (`bxos tui` in a terminal)
+			noctalia.runInTerminal("'" .. bxos.command():gsub("'", "'\\''") .. "' tui")
 			panel.close()
 		end),
 	})
@@ -465,7 +465,7 @@ local function header(title, glyph)
 		end }))
 	end
 	if closeButton then
-		for _, b in ipairs(bxrig.windowButtons({ plugin = "bxrig/quick", panel = "panel" })) do
+		for _, b in ipairs(bxos.windowButtons({ plugin = "bxos/quick", panel = "panel" })) do
 			table.insert(kids, b)
 		end
 		table.insert(kids, ui.button({ key = "close", glyph = "close", variant = "ghost", controlSize = "sm", onClick = "onCloseClicked" }))
@@ -508,7 +508,7 @@ local function levels()
 			V.monitors[i].percent = math.floor(v + 0.5)
 			if slow() then
 				local pct = tostring(V.monitors[i].percent)
-				bxrig.run(m.internal and { "display", "brightness", "set", tostring(math.max(1, V.monitors[i].percent)) } or { "display", "brightness", m.name, "set", pct })
+				bxos.run(m.internal and { "display", "brightness", "set", tostring(math.max(1, V.monitors[i].percent)) } or { "display", "brightness", m.name, "set", pct })
 			end
 			render()
 		end))
@@ -715,7 +715,7 @@ local function editPage()
 		render()
 	end }))
 	table.insert(kids, ui.button({ text = "Back to the defaults", glyph = "restore", variant = "ghost", contentAlign = "center", onClick = function()
-		bxrig.run({ "quick", "reset", "--yes" }, function()
+		bxos.run({ "quick", "reset", "--yes" }, function()
 			fetchTiles(true)
 		end, 30000)
 	end }))

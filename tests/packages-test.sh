@@ -9,7 +9,7 @@ cat > "$tmp/bin/pacman" <<'SH'
 exit 1
 SH
 chmod +x "$tmp/bin/pacman"
-run() { env -i HOME="$tmp/home" PATH="$tmp/bin:$PATH" BXRIG_DISTRO=arch "$@"; }
+run() { env -i HOME="$tmp/home" PATH="$tmp/bin:$PATH" BXOS_DISTRO=arch "$@"; }
 rc() { set +e; "$@" >/dev/null 2>&1; local c=$?; set -e; echo "$c"; }
 j() { run "$binary" "$@" --json; }
 
@@ -22,7 +22,7 @@ j() { run "$binary" "$@" --json; }
 [[ "$(j package-status git | jq -r '.data.installed')" == true ]] || fail 'status json'
 # a web app is installed when its launcher exists
 [[ "$(rc run "$binary" package-status boxlang-docs)" == 1 ]] || fail 'web app missing'
-touch "$tmp/home/.local/share/applications/bxrig-boxlang-docs.desktop"
+touch "$tmp/home/.local/share/applications/bxos-boxlang-docs.desktop"
 [[ "$(rc run "$binary" package-status boxlang-docs)" == 0 ]] || fail 'web app launcher counts as installed'
 
 # an app that conflicts with an installed package (timeshift and CachyOS's snapper support) is skipped with the reason, not failed

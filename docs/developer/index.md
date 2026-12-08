@@ -1,10 +1,10 @@
 ---
-title: Extend BxRig
+title: Extend BxOS
 order: 80
 summary: Find the right page for the change you want to make, from a new command to a new theme.
 ---
 
-# Extend BxRig
+# Extend BxOS
 
 Pick what you want to add, follow the one page for it. Most changes are a data file or one small class, not a rewrite.
 
@@ -36,19 +36,19 @@ flowchart LR
 
 | I want to add | Go to | You mostly edit |
 |---|---|---|
-| A `bxrig` command | [Add a command](add-a-command.md) | `docs/reference/cli.json`, `src/Main.bx`, one class in `src/bxrig/` |
+| A `bxos` command | [Add a command](add-a-command.md) | `docs/reference/cli.json`, `src/Main.bx`, one class in `src/bxos/` |
 | A color theme | [Add a theme](add-a-theme.md) | a folder in `assets/themes/` |
 | An app in the catalog | [Add an app](add-an-app.md) | `catalog/apps.json` |
-| A keyboard shortcut | [Add a shortcut](add-a-shortcut.md) | one row in `src/bxrig/Shortcuts.bx` |
+| A keyboard shortcut | [Add a shortcut](add-a-shortcut.md) | one row in `src/bxos/Shortcuts.bx` |
 | A page in the setup wizard | [Wizard pages](wizard-pages.md) | `assets/wizard/` (see the page) |
 | A panel or widget in the bar | [Noctalia plugins](noctalia-plugins.md) | a folder in `templates/noctalia-plugins/` |
 | An agent skill, MCP server or agent | [Skills, MCP and agents](skills-mcp-agents.md) | `skills/` |
-| Tables, badges, progress in terminal output | [The terminal UI toolkit](ui-toolkit.md) | calls to `bxrig.ui` |
+| Tables, badges, progress in terminal output | [The terminal UI toolkit](ui-toolkit.md) | calls to `bxos.ui` |
 
 ## Cards
 
 ::: card title="Set up your dev machine" href="setup.md"
-Clone, build `dist/bxrig`, run it from source, format and test.
+Clone, build `dist/bxos`, run it from source, format and test.
 :::
 
 ::: card title="How it fits together" href="architecture.md"
@@ -77,4 +77,4 @@ These explain why things are the way they are. Read them before you change a con
 
 - [Architecture index](../architecture/index.md): the command contract, the desktop and shortcut decisions, MatchBox parity.
 - [Command contract](../architecture/COMMAND-CONTRACT.md): grammar, mutation rules, exit codes, the `--json` envelope.
-- [Command reference](../reference/commands.md) and [config files](../reference/config-files.md): the generated command list and every file BxRig writes.
+- [Command reference](../reference/commands.md) and [config files](../reference/config-files.md): the generated command list and every file BxOS writes.

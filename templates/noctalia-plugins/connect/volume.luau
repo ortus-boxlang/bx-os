@@ -1,9 +1,9 @@
 --!nonstrict
--- The Volume panel: Output, Input, Apps, Equalizer and Advanced tabs. Reads `bxrig audio devices|eq|advanced`; changes go through
--- `bxrig audio ...` commands (store.act, or store.setVolume for sliders). The sound server is the single source of truth.
+-- The Volume panel: Output, Input, Apps, Equalizer and Advanced tabs. Reads `bxos audio devices|eq|advanced`; changes go through
+-- `bxos audio ...` commands (store.act, or store.setVolume for sliders). The sound server is the single source of truth.
 local kit = require("./kit.luau")
 local store = require("./store.luau")
-local bxrig = require("./bxrig.luau")
+local bxos = require("./bxos.luau")
 
 local lastRev = nil
 local local_ = {}
@@ -109,7 +109,7 @@ local function appsTab()
 				local n = math.floor(x + 0.5)
 				local_["app" .. app.id] = n
 				store.coalesce("app-" .. app.id, function(done)
-					bxrig.run({ "audio", "app", tostring(app.id), "volume", tostring(n), "--yes" }, function(_, _) store.refreshAudio(done) end, 15000)
+					bxos.run({ "audio", "app", tostring(app.id), "volume", tostring(n), "--yes" }, function(_, _) store.refreshAudio(done) end, 15000)
 				end)
 			end }),
 		}
@@ -176,7 +176,7 @@ local function eqTab()
 			local n = math.floor(v + 0.5)
 			local_.pre = n
 			store.coalesce("pre", function(done)
-				bxrig.run({ "audio", "eq", "preamp", "--value=" .. tostring(n), "--yes" }, function(_, _) store.refreshEq(done) end, 30000)
+				bxos.run({ "audio", "eq", "preamp", "--value=" .. tostring(n), "--yes" }, function(_, _) store.refreshEq(done) end, 30000)
 			end)
 		end }),
 		ui.row({ gap = 8, justify = "center" }, { kit.pill("eqr", "restore", "Reset", function()
@@ -208,7 +208,7 @@ local function advancedTab()
 			local n = math.floor(v + 0.5)
 			local_.bal = n
 			store.coalesce("bal", function(done)
-				bxrig.run({ "audio", "advanced", "set", "balance", "--value=" .. tostring(n), "--yes" }, function(_, _) store.refreshAdv(done) end, 15000)
+				bxos.run({ "audio", "advanced", "set", "balance", "--value=" .. tostring(n), "--yes" }, function(_, _) store.refreshAdv(done) end, 15000)
 			end)
 		end }),
 		kit.toggleRow({ label = "Mono", hint = "Play the same sound in both ears", checked = a.mono == true, onChange = function(v)
