@@ -23,6 +23,60 @@ class IntentRunner {
 		return variables.proc.exec( arguments.argv, 1800 );
 	}
 
+	/**
+	 * Like handle(), but a command runs in the background: returns a BackgroundJob (TuiRunner shows a spinner and keeps drawing) and the
+	 * result reaches the app when the job ends. An intent that runs nothing (a plan the page wrote, shown for the y) is done at once and
+	 * returns nothing.
+	 *
+	 * @param app The Control Center app, which receives showPlan or showResult.
+	 * @param intent The intent a page returned: { action: "cli" | "exec" | "show", title, args or argv, confirmed }.
+	 *
+	 * @return A BackgroundJob, or nothing when the intent was handled without running a command.
+	 */
+	function begin( app, intent ) {
+		if ( !structCount( arguments.intent ) ) return;
+		var me = this;
+		var theApp = arguments.app;
+		var it = arguments.intent;
+		var argv = [];
+		var onDone = "";
+		if ( it.action == "exec" ) {
+			if ( !structKeyExists( it, "confirmed" ) ) { theApp.showPlan( it.title, it.plan, it ); return; }
+			argv = it.argv;
+			onDone = function( r ) { theApp.showResult( it.title & ( r.exitCode == 0 ? ": done" : ": failed (exit " & r.exitCode & ")" ), listToArray( trim( r.output ), chr( 10 ) ) ); };
+		} else if ( it.action == "show" ) {
+			argv = structKeyExists( it, "argv" ) ? it.argv : cliArgv( it.args );
+			onDone = function( r ) { theApp.showResult( it.title, listToArray( trim( r.output ), chr( 10 ) ) ); };
+		} else if ( it.action == "cli" ) {
+			if ( !structKeyExists( it, "confirmed" ) ) {
+				argv = cliArgv( withFlag( it.args, "--dry-run" ) );
+				onDone = function( r ) {
+					var shown = [];
+					if ( structKeyExists( it, "preface" ) ) { for ( var pl in it.preface ) shown.append( pl ); shown.append( "" ); }
+					for ( var ol in listToArray( trim( r.output ), chr( 10 ) ) ) shown.append( ol );
+					theApp.showPlan( it.title, shown, it );
+				};
+			} else {
+				argv = cliArgv( withFlag( it.args, "--yes" ) );
+				onDone = function( r ) { theApp.showResult( it.title & ( r.exitCode == 0 ? ": done" : ": failed (exit " & r.exitCode & ")" ), listToArray( trim( r.output ), chr( 10 ) ) ); };
+			}
+		} else return;
+		return new bxos.BackgroundJob( variables.proc, argv, it.title, onDone ).start();
+	}
+
+	/**
+	 * The full command line that runs BxOS itself with some arguments.
+	 *
+	 * @param args The arguments, an array.
+	 *
+	 * @return An array: the path of this program, then the arguments.
+	 */
+	function cliArgv( args ) {
+		var argv = [ variables.proc.selfPath() ];
+		for ( var a in arguments.args ) argv.append( a );
+		return argv;
+	}
+
 	function handle( app, intent ) {
 		if ( !structCount( arguments.intent ) ) return;
 		// exec: any program, with a plan written by the page (no --dry-run exists for it). readonly: run at once and show the output.

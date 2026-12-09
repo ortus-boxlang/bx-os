@@ -16,7 +16,7 @@ description: BoxLang and MatchBox pitfalls hit while writing BxOS CLI classes, p
 ## Conventions
 
 - DocBox on every new or changed function and class, public or private (AGENTS.md). One-sentence summary, `@param` for every argument, `@return`.
-- New command: route in `src/Main.bx`, add it to `docs/reference/cli.json`, run `bootstrap/gen-docs.sh`, add a `tests/*-test.sh` (built on `tests/lib/harness.sh`: `stub`, `fail`, `code`) and list it in `.github/workflows/ci.yml` (both the `bash -n` list and the run step).
+- New command: route in `src/bxos/Entry.bx`, add it to `docs/reference/cli.json`, run `bootstrap/gen-docs.sh`, add a `tests/*-test.sh` (built on `tests/lib/harness.sh`: `stub`, `fail`, `code`) and list it in `.github/workflows/ci.yml` (both the `bash -n` list and the run step).
 - `.bxs` tests run as `(cd src && $M ../tests/X_test.bxs)` with `M=$(realpath .cache/matchbox-src/*/target/debug/matchbox)`.
 - Mutating commands need `--yes`, `--dry-run` shows the plan, `--json` prints `{command, data, exit, ok, ...}`. Exit codes: 0 ok, 2 usage, 4 precondition, 5 needs admin, 6 the command failed.
 - Build: `scripts/dev-build.sh` produces `dist/bxos`.

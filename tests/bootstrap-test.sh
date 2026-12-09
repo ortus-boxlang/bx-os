@@ -283,7 +283,7 @@ b_mocks
 out="$(brun bash "$repo/bootstrap/install.sh" binary --yes 2>&1)" || { echo "FAIL: binary --yes: $out" >&2; exit 1; }
 need "$out" 'Building bxos with MatchBox 0.12.0'; need "$out" "Installed $dest ($SRCVER)"
 [[ -x "$dest" ]] && [[ "$("$dest" version)" == "$SRCVER" ]] || { echo 'FAIL: binary not installed or not working' >&2; exit 1; }
-need "$(cat "$tmp/build.log")" '--target native --output'; need "$(cat "$tmp/build.log")" 'src/Main.bx'
+need "$(cat "$tmp/build.log")" '--target native --output'; need "$(cat "$tmp/build.log")" 'src/Main.bxs'
 # 2. Same version again: nothing built, nothing replaced. --force rebuilds.
 : > "$tmp/build.log"; stamp="$(stat -c %Y-%i "$dest")"
 out="$(brun bash "$repo/bootstrap/install.sh" binary --yes 2>&1)"; need "$out" 'Nothing to do'

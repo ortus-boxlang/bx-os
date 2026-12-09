@@ -303,7 +303,7 @@ fetch_tree() {  # download and unpack the tarball of REF into $TMP/tree; sets TR
 	awk -F/ -v t="$top" '$1 != t {bad = 1} END {exit bad}' "$TMP/source.list" || die "the source archive has no single top folder; nothing was installed"
 	mkdir -p "$TMP/tree" && tar -xzf "$TMP/source.tar.gz" -C "$TMP/tree"
 	TREE="$TMP/tree/$top"
-	[[ -f "$TREE/bootstrap/install.sh" && -f "$TREE/box.json" && -f "$TREE/src/Main.bx" ]] || die "that source is not a BxOS tree (no bootstrap/install.sh, box.json or src/Main.bx)"
+	[[ -f "$TREE/bootstrap/install.sh" && -f "$TREE/box.json" && -f "$TREE/src/Main.bxs" ]] || die "that source is not a BxOS tree (no bootstrap/install.sh, box.json or src/Main.bx)"
 	got="$(tarball_commit "$TMP/source.tar.gz" "$top")"
 	if [[ -n "$got" ]]; then
 		[[ -z "$GH_SHA" || "$GH_SHA" == "$got" ]] || warn "the branch moved while downloading: resolved $GH_SHA, downloaded $got"
@@ -333,7 +333,7 @@ github_main() {
 		note "dry run: the unsigned source is downloaded and unpacked, nothing is installed"
 		fetch_tree
 		note "commit: ${GH_SHA:-unknown}"
-		note "stages: packages, toolchains, the bxos binary built from src/Main.bx of this tree, the core apps, then the wizard$( [[ -n "$ANSWERS" ]] && echo " with $ANSWERS" )"
+		note "stages: packages, toolchains, the bxos binary built from src/Main.bxs of this tree, the core apps, then the wizard$( [[ -n "$ANSWERS" ]] && echo " with $ANSWERS" )"
 		bash "$TREE/bootstrap/install.sh" --dry-run ${MBARGS[@]+"${MBARGS[@]}"} || die "the plan of this tree failed"
 		exit 0
 	fi

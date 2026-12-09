@@ -8,7 +8,7 @@ summary: A worked tutorial that adds a small command from the registry entry to 
 
 You will add `bxos dnsflush`, a made-up command that empties the system DNS cache. It changes the machine, so it shows a plan first and needs `--yes`. That makes it a good tour of every part.
 
-The model is `bxos gpu mode` (`src/bxos/GpuMode.bx`, and the `gpu` case in `src/Main.bx`): a small class that calls `Mutation` for its plan.
+The model is `bxos gpu mode` (`src/bxos/GpuMode.bx`, and the `gpu` case in `src/bxos/Entry.bx`): a small class that calls `Mutation` for its plan.
 
 > **Note:** `dnsflush` is an example. Do not commit it, or pick your own name and tool.
 
@@ -16,7 +16,7 @@ The model is `bxos gpu mode` (`src/bxos/GpuMode.bx`, and the `gpu` case in `src/
 
 ```mermaid
 flowchart LR
-  A["1 cli.json entry"] --> B["2 case in Main.bx"]
+  A["1 cli.json entry"] --> B["2 case in Entry.bx"]
   B --> C["3 class in src/bxos"]
   C --> D["4 gen-docs.sh"]
   D --> E["5 test and CI list"]
@@ -44,9 +44,9 @@ Open `docs/reference/cli.json` and add an entry to a group (here `tools`). The r
 
 Rules `gen-docs.sh` enforces: the summary ends with a full stop, every usage line starts with the command name, every example starts with `bxos` and names a real command, and every `--flag` you mention is either global (`--json`, `--yes`, `--dry-run`, `--force`, `--quiet`) or listed in `flags`. `"mutates": true` adds the "needs `--yes`" note to the docs and to `bxos help`.
 
-## 2. Route it in `Main.bx`
+## 2. Route it in `Entry.bx`
 
-Add one `case` before `default:`. Wrong usage prints the registry's usage text and exits 2. Doctor's `case` (`src/Main.bx`) is the model.
+Add one `case` before `default:`. Wrong usage prints the registry's usage text and exits 2. Doctor's `case` (`src/bxos/Entry.bx`) is the model.
 
 ```boxlang
 case "dnsflush":
@@ -59,7 +59,7 @@ case "dnsflush":
 	break;
 ```
 
-Use `xit.usage()`, never a bare `2`. `Main.bx` has already checked the flags against the registry, so an unknown `--flag` never reaches your class.
+Use `xit.usage()`, never a bare `2`. `Entry.bx` has already checked the flags against the registry, so an unknown `--flag` never reaches your class.
 
 ## 3. Write the class
 
@@ -77,7 +77,7 @@ class DnsFlush {
 	/**
 	 * Builds the command.
 	 *
-	 * @param cli The shared output helper made in Main.bx (bxos.util.Cli).
+	 * @param cli The shared output helper made in Entry.bx (bxos.util.Cli).
 	 * @param runner A fake program runner for tests; "" runs real programs.
 	 *
 	 * @return This object.
@@ -123,7 +123,7 @@ If your command writes a file, do not write it yourself: build an entry and pass
 bash bootstrap/gen-docs.sh
 ```
 
-This rewrites `docs/reference/commands.md`, `docs/reference/command-flags.md` and `src/bxos/CommandFlagData.bx`. It fails when `Main.bx` and `cli.json` disagree (a `case` with no entry, or an entry with no `case`). Commit both the source and the generated files; CI runs it with `--check`.
+This rewrites `docs/reference/commands.md`, `docs/reference/command-flags.md` and `src/bxos/CommandFlagData.bx`. It fails when `Entry.bx` and `cli.json` disagree (a `case` with no entry, or an entry with no `case`). Commit both the source and the generated files; CI runs it with `--check`.
 
 ## 5. Test it
 
@@ -166,7 +166,7 @@ bash tests/dry-test.sh
 ## Checklist
 
 - [ ] Entry in `docs/reference/cli.json`, then `bootstrap/gen-docs.sh`
-- [ ] `case` in `src/Main.bx` with `xit.usage()` on bad usage
+- [ ] `case` in `src/bxos/Entry.bx` with `xit.usage()` on bad usage
 - [ ] Class in `src/bxos/` with DocBox on the class and every function
 - [ ] Plan, `--dry-run` and `--yes` through `Mutation` (or `ConfigService` for files)
 - [ ] Output through `Out`, so `--json` works
@@ -177,5 +177,5 @@ bash tests/dry-test.sh
 
 - **Commands with sub-verbs** (`time zone`, `gpu mode`) collect the words after the command into an array and pass them to a `run( words, ... )` method that dispatches on the first word; see `Time.run` in `src/bxos/Time.bx`.
 - **A command that only changes your own settings** (a theme, the bar) may act at once without `--yes`, but must take `--dry-run` and be documented as an exception in the [contract](../architecture/COMMAND-CONTRACT.md) (section 2, rule 11).
-- **Commands that pass flags to another program** (`secrets run`, `scheduler add ... --`, `ai agents NAME VERB`) are exempt from the flag check in `Main.bx`.
+- **Commands that pass flags to another program** (`secrets run`, `scheduler add ... --`, `ai agents NAME VERB`) are exempt from the flag check in `Entry.bx`.
 - **Unit tests.** Logic that needs no binary can be tested from source with a `tests/NAME_test.bxs` that uses `lib.Check`; see `tests/out_test.bxs`.

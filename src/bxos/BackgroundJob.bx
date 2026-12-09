@@ -1,0 +1,121 @@
+/**
+ * A command that runs in the background while a screen keeps drawing, so the screen can show a spinner instead of freezing.
+ *
+ * Start it with start(), call poll() once per frame, and when poll() returns true the result is ready (result()) and the `onDone` callback has
+ * been called with it. It uses util.Proc.startTo, the same way the install steps run: the output and the exit code go to files in a private
+ * folder, which poll() reads. Used by TuiRunner (intents that run commands) and IntentRunner.begin.
+ *
+ *   job = new bxos.BackgroundJob( proc, [ "bxos", "power", "status" ], "Reading power status", function( r ) { ... r.exitCode, r.output ... } ).start();
+ *   while ( !job.poll() ) { ...draw job.label() and job.spinner( tick )... }
+ */
+class BackgroundJob {
+	/**
+	 * Makes a job. Nothing runs until start().
+	 *
+	 * @param proc The util.Proc that starts the command.
+	 * @param argv The program and its arguments, an array.
+	 * @param label What to show next to the spinner, for example "Reading power status".
+	 * @param onDone Called once with { exitCode, output } when the command ends. Optional.
+	 *
+	 * @return The job.
+	 */
+	function init( proc, argv, label, onDone = "" ) {
+		variables.proc = arguments.proc;
+		variables.argv = arguments.argv;
+		variables.label = arguments.label;
+		variables.onDone = arguments.onDone;
+		variables.finished = false;
+		variables.result = { exitCode: -1, output: "" };
+		variables.startedAt = getTickCount();
+		variables.dir = "/tmp/bxos-job-" & createUUID();
+		return this;
+	}
+
+	/**
+	 * Starts the command in the background.
+	 *
+	 * @return The job. When the command cannot be started the job is finished at once with exit code 127.
+	 */
+	function start() {
+		directoryCreate( variables.dir, true, true );
+		variables.outFile = variables.dir & "/out";
+		variables.statusFile = variables.dir & "/status";
+		variables.pidFile = variables.dir & "/pid";
+		fileWrite( variables.outFile, "" );
+		var r = variables.proc.startTo( variables.argv, variables.outFile, variables.statusFile, variables.pidFile );
+		if ( r.exitCode != 0 ) finish( 127, "could not start: " & ( r.output ?: "" ) );
+		return this;
+	}
+
+	/**
+	 * Looks whether the command has ended. Cheap (reads one small file), so it can run every frame.
+	 *
+	 * @return True when the job is finished (the result is ready), false while it still runs.
+	 */
+	function poll() {
+		if ( variables.finished ) return true;
+		if ( !fileExists( variables.statusFile ) ) return false;
+		var code = trim( fileRead( variables.statusFile ) );
+		if ( !len( code ) ) return false;
+		finish( isNumeric( code ) ? int( code ) : 1, fileRead( variables.outFile ) );
+		return true;
+	}
+
+	/**
+	 * Stops the command and everything it started, then finishes the job with exit code 130.
+	 *
+	 * @return The job.
+	 */
+	function cancel() {
+		if ( variables.finished ) return this;
+		if ( fileExists( variables.pidFile ) ) variables.proc.killTree( trim( fileRead( variables.pidFile ) ) );
+		finish( 130, "cancelled" );
+		return this;
+	}
+
+	/**
+	 * Records the result, removes the private folder and calls onDone once.
+	 *
+	 * @param code The exit code.
+	 * @param output What the command printed.
+	 */
+	function finish( code, output ) {
+		variables.finished = true;
+		variables.result = { exitCode: arguments.code, output: arguments.output };
+		try { if ( directoryExists( variables.dir ) ) directoryDelete( variables.dir, true ); } catch ( any e ) {}
+		if ( !isSimpleValue( variables.onDone ) ) variables.onDone( variables.result );
+	}
+
+	/**
+	 * The text to show next to the spinner.
+	 *
+	 * @return The label.
+	 */
+	function label() { return variables.label; }
+
+	/**
+	 * How long the job has run.
+	 *
+	 * @return Milliseconds since the job was made.
+	 */
+	function elapsedMs() { return getTickCount() - variables.startedAt; }
+
+	/**
+	 * The result of a finished job.
+	 *
+	 * @return A struct { exitCode, output }; exitCode is -1 until the job is finished.
+	 */
+	function result() { return variables.result; }
+
+	/**
+	 * One frame of the spinner.
+	 *
+	 * @param tick The frame counter.
+	 *
+	 * @return A braille spinner character.
+	 */
+	function spinner( tick ) {
+		var frames = [ "⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏" ];
+		return frames[ ( int( arguments.tick / 2 ) mod 10 ) + 1 ];
+	}
+}

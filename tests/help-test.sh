@@ -7,8 +7,8 @@ for g in "START HERE" "INSTALL AND REMOVE" "DESKTOP SETUP" "LOOK AND FEEL" "SYST
 grep -q '^    appearance ' <<<"$out" && grep -q '^    time ' <<<"$out" && grep -q '^    security ' <<<"$out" || fail 'new commands are listed'
 # bare `bxos` shows the same list
 [[ "$("$binary")" == "$out" ]] || fail 'no command shows the help'
-# every command of Main.bx is in the list (the generator checks it too)
-for r in $(grep -oE 'case "[a-z0-9-]+":' "$root/src/Main.bx" | sed 's/case "//; s/"://' | sort -u); do grep -q "^    $r " <<<"$out" || fail "the help does not list: $r"; done
+# every command of Entry.bx is in the list (the generator checks it too)
+for r in $(grep -oE 'case "[a-z0-9-]+":' "$root/src/bxos/Entry.bx" | sed 's/case "//; s/"://' | sort -u); do grep -q "^    $r " <<<"$out" || fail "the help does not list: $r"; done
 one="$("$binary" help time)"
 grep -q '^bxos time ' <<<"$one" && grep -q '^    bxos time zone' <<<"$one" && grep -q 'bxos time sync --yes' <<<"$one" || fail "help time: $one"
 grep -q 'Changes the system: needs --yes' <<<"$one" || fail 'help says when --yes is needed'

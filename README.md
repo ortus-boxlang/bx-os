@@ -117,7 +117,8 @@ Layout:
 
 | Path | Contents |
 |---|---|
-| `src/Main.bx` | The CLI and its routes (the flags and usage of each command come from `docs/reference/cli.json`, the command registry) |
+| `src/Main.bxs` | The program MatchBox compiles: a launcher for `bxos.Entry` (a class entry leaks memory in MatchBox 0.14) |
+| `src/bxos/Entry.bx` | The CLI and its routes (the flags and usage of each command come from `docs/reference/cli.json`, the command registry) |
 | `src/bxos/` | One class per feature (`Vm`, `Theme`, `Db`, `Shortcuts`, `Skills`, ...) |
 | `src/bxos/util/` | The shared helpers: `Cli` and `Out` (output and the `--json` envelope), `Exit` (exit code names), `Mutation` (plan, dry run, run), `Proc`, `Env`, `JsonStore`, `Pacman`, `Aur`, `Systemd`, `Http`, ... |
 | `catalog/apps.json` | The app catalog |

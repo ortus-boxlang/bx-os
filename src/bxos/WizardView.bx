@@ -12,8 +12,8 @@ class WizardView {
 		variables.tui = arguments.tui;
 		variables.data = new bxos.WizardData();
 		// the brand wordmark: BXOS in the DOS Rebel font, the same as `bxos ascii` and the logo everywhere else
-		variables.wordmark = new bxos.Brand().large();
 		variables.kit = new bxos.TuiKit( arguments.tui );
+		variables.wordmark = variables.kit.logoSource().large();
 		syncShades();
 		variables.shownKey = "";
 		variables.changedAt = 0;
@@ -108,7 +108,7 @@ class WizardView {
 		var cx = int( arguments.width / 2 );
 		// the wordmark above when the window is tall enough (DOS Rebel, 8 rows)
 		if ( arguments.height >= h + 14 ) {
-			var big = new bxos.Brand().large();
+			var big = variables.wordmark;
 			var bw = 0; for ( var l in big ) bw = max( bw, len( l ) );
 			top += variables.kit.logo( cx - int( bw / 2 ), top, "large", arguments.phase, variables.BASE ) + 1;
 		} else top = max( 1, int( ( arguments.height - h ) / 2 ) );
@@ -141,7 +141,7 @@ class WizardView {
 	function welcome( app, tick, width, height, phase ) {
 		var markW = 0; for ( var l in variables.wordmark ) markW = max( markW, len( l ) );
 		// the laptop: the largest size that leaves room for the wordmark, tagline and the footer
-		var brand = new bxos.Brand();
+		var brand = variables.kit.logoSource();
 		var art = {}; var artH = 0;
 		for ( var sz in [ "large", "medium", "small" ] ) {
 			var cand = brand.laptop( sz );
@@ -158,7 +158,7 @@ class WizardView {
 		if ( markW < arguments.width - 2 ) artBlock( cx - int( markW / 2 ), y, variables.wordmark, arguments.phase );
 		else variables.kit.gtext( cx - 3, y, "BXOS", true, arguments.phase, variables.BASE );
 		y += variables.wordmark.len() + 1;
-		var tag = len( app.spec().tagline ) ? app.spec().tagline : new bxos.Brand().tagline();
+		var tag = len( app.spec().tagline ) ? app.spec().tagline : variables.kit.logoSource().tagline();
 		variables.kit.put( cx - int( len( tag ) / 2 ), y, tag, variables.SUB, variables.BASE );
 		var prompt = "press  enter  to begin";
 		var pulse = ( sin( arguments.tick / 8 ) * 0.5 + 0.5 ) * 0.7 + 0.3;
@@ -202,34 +202,71 @@ class WizardView {
 	}
 
 	/**
-	 * A small BxOS laptop (the About logo, sampled down to 13 columns and 4 rows), drawn when the sidebar has room.
+	 * Samples the About logo down to 13 columns and 5 rows of half blocks, the whole picture with its proportions kept.
+	 *
+	 * The picture is cut to what is drawn (columns 1 to 39 of 40), so it sits in the middle of its cells. Each half block covers a block of about
+	 * 3 by 3 pixels: it is filled when at least a third of the block is, with the colour of the middle one of its pixels, so thin edges (the lid's frame,
+	 * the base) keep their shape. Done once: sampling is the slow part of drawing the logo.
+	 *
+	 * @return An array of structs { c, r, glyph, fg, bg } with c and r counted from 0; bg is "" when the cell is only half covered.
+	 */
+	function laptopCells() {
+		if ( structKeyExists( variables, "laptopMemo" ) ) return variables.laptopMemo;
+		var logo = new bxos.AboutLogo();
+		var pal = logo.palette( {} );
+		var cols = 13; var halves = 10; var picW = 39; var picH = logo.height();
+		var cells = [];
+		for ( var r = 0; r < halves / 2; r++ ) {
+			for ( var c = 0; c < cols; c++ ) {
+				var pair = [];
+				for ( var half = 0; half < 2; half++ ) {
+					var x0 = int( c * picW / cols ) + 1; var x1 = max( x0, int( ( c + 1 ) * picW / cols ) );
+					var y0 = int( ( r * 2 + half ) * picH / halves ) + 1; var y1 = max( y0, int( ( r * 2 + half + 1 ) * picH / halves ) );
+					var seen = []; var area = ( x1 - x0 + 1 ) * ( y1 - y0 + 1 );
+					for ( var yy = y0; yy <= y1; yy++ ) for ( var xx = x0; xx <= x1; xx++ ) { var colour = logo.pixelColour( pal, xx, yy ); if ( len( colour ) ) seen.append( colour ); }
+					pair.append( seen.len() * 3 >= area ? seen[ int( ( seen.len() + 1 ) / 2 ) ] : "" );
+				}
+				var top = pair[ 1 ]; var low = pair[ 2 ];
+				if ( !len( top ) && !len( low ) ) continue;
+				if ( len( top ) && len( low ) ) cells.append( { c: c, r: r, glyph: "▀", fg: top, bg: low } );
+				else if ( len( top ) ) cells.append( { c: c, r: r, glyph: "▀", fg: top, bg: "" } );
+				else cells.append( { c: c, r: r, glyph: "▄", fg: low, bg: "" } );
+			}
+		}
+		variables.laptopMemo = cells;
+		return cells;
+	}
+
+	/**
+	 * A small BxOS laptop (the About logo, 13 columns by 5 rows), drawn when the sidebar has room.
+	 *
 	 * @x Column of the left edge.
 	 * @y Row of the top edge.
 	 * @bg Background colour under it.
 	 */
 	function miniLaptop( x, y, bg ) {
-		var logo = new bxos.AboutLogo();
-		var pal = logo.palette( {} );
-		for ( var r = 0; r < 4; r++ ) {
-			for ( var c = 0; c < 13; c++ ) {
-				var px = 1 + c * 3;
-				var top = logo.pixelColour( pal, px, 1 + r * 7 );
-				var low = logo.pixelColour( pal, px, 1 + r * 7 + 3 );
-				if ( !len( top ) && !len( low ) ) continue;
-				if ( len( top ) && len( low ) ) variables.kit.put( arguments.x + c, arguments.y + r, "▀", variables.kit.c( top ), variables.kit.c( low ) );
-				else if ( len( top ) ) variables.kit.put( arguments.x + c, arguments.y + r, "▀", variables.kit.c( top ), arguments.bg );
-				else variables.kit.put( arguments.x + c, arguments.y + r, "▄", variables.kit.c( low ), arguments.bg );
-			}
+		for ( var cell in laptopCells() ) {
+			variables.kit.put( arguments.x + cell.c, arguments.y + cell.r, cell.glyph, variables.kit.c( cell.fg ), len( cell.bg ) ? variables.kit.c( cell.bg ) : arguments.bg );
 		}
 	}
 
+	/**
+	 * The Steps list on the left: a mark and title for each page, the current one lit, then the laptop and Powered by BoxLang when there is room.
+	 *
+	 * @app The WizardApp.
+	 * @x Column of the left edge.
+	 * @y Row of the top edge.
+	 * @w Width of the panel.
+	 * @h Height of the panel.
+	 * @phase Shimmer position, 0 to 1.4.
+	 */
 	function sidebar( app, x, y, w, h, phase ) {
 		variables.kit.panel( arguments.x, arguments.y, arguments.w, arguments.h, "Steps", false, arguments.phase );
 		var cx = arguments.x + int( arguments.w / 2 );
 		poweredBy( cx, arguments.y + arguments.h - 4, arguments.phase, variables.MANTLE, variables.OVERLAY, variables.SURFACE1 );
 		var vis = app.visiblePages();
-		// the laptop sits bottom left, above Powered by BoxLang, when the step list leaves room for it
-		if ( vis.len() + 3 < arguments.h - 11 && arguments.w >= 17 ) miniLaptop( arguments.x + 3, arguments.y + arguments.h - 9, variables.MANTLE );
+		// the laptop sits in the middle of the sidebar, above Powered by BoxLang, when the step list leaves room for it
+		if ( vis.len() + 3 < arguments.h - 12 && arguments.w >= 17 ) miniLaptop( cx - 6, arguments.y + arguments.h - 10, variables.MANTLE );
 		var n = app.pageCount();
 		var current = app.screen() == "page" ? app.pageIndex() : 0;
 		var steps = [];

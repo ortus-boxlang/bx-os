@@ -19,12 +19,12 @@ echo "  resolving BoxLang modules ..."
 modlist="$(MATCHBOX="$mb" "$root/scripts/get-modules.sh" "$root/.cache/modules")"
 mods=()
 while IFS= read -r m; do [[ -n "$m" ]] && mods+=( --module "$m" ); done <<<"$modlist"
-echo "  compiling src/Main.bx -> dist/bxos (native) ..."
+echo "  compiling src/Main.bxs -> dist/bxos (native) ..."
 # build beside the target and move it in: writing over a binary that is running fails with
 # "Text file busy", and renaming over it does not
 new="$root/dist/.bxos.new"
 rm -f "$new"
-(cd "$root" && "$mb" "${mods[@]}" --target native --output "$new" src/Main.bx)
+(cd "$root" && "$mb" "${mods[@]}" --target native --output "$new" src/Main.bxs)
 chmod 755 "$new"
 mv -f "$new" "$root/dist/bxos"
 echo "built $root/dist/bxos with $("$mb" --version 2>&1 | head -1)"
