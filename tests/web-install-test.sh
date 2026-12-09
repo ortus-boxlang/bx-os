@@ -107,7 +107,7 @@ rm -f "$tmp/binhome/bxos"
 : > "$LOG"; env BXOS_SOURCE=beta HOME="$tmp/home" BXOS_BIN_DIR="$tmp/binhome" BXOS_BASE_URL=http://fake BXOS_INSTALL_ALLOW_ROOT=1 PATH="$tmp/bin:$PATH" LOG="$LOG" NO_COLOR=1 bash "$script" --yes --no-wizard >/dev/null 2>&1; grep -q beta-build "$tmp/binhome/bxos" || fail 'BXOS_SOURCE=beta'
 # a source tree: git archive records the commit in the tarball
 mktree() {  # DIR PREFIX: a BxOS-looking repository archived the way codeload does
-	mkdir -p "$1/r/bootstrap" "$1/r/src"; echo '{}' > "$1/r/box.json"; echo 'x' > "$1/r/src/Main.bx"
+	mkdir -p "$1/r/bootstrap" "$1/r/src"; echo '{}' > "$1/r/box.json"; echo 'x' > "$1/r/src/Main.bxs"
 	cat > "$1/r/bootstrap/install.sh" <<'INS'
 #!/usr/bin/env bash
 echo "stage $*" >> "$LOG"

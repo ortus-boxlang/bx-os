@@ -18,11 +18,11 @@ count 'function dataHome('         src/bxos 2
 count 'function home()'            src/bxos 4
 count 'function env('              src/bxos 1
 count 'function self()'            src/bxos 1
-count '"Usage: bxos'              src/Main.bx 4
-count '"Usage: bxos'              src/bxos 14
+count '"Usage: bxos'              src/bxos/Entry.bx 4
+count '"Usage: bxos'              src/bxos 18
 count 'fail() { echo "FAIL'        tests 4
 count 'function check( label, ok )' tests 2
-count 'jsonDeserialize( fileRead(' src/bxos 24
+count 'jsonDeserialize( fileRead(' src/bxos 25
 # external tools have one home each (src/bxos/util): pacman, the AUR helper, systemctl and curl are only ever spelled there
 for pat in '"pacman", "-' '"yay", "-' '"curl", "-' '"systemctl", "[-a-z]'; do
 	n="$(grep -rnE "\[ *\"(sudo\", )?$pat" "$root/src" --include='*.bx' | grep -v '/util/' | grep -vE '^\S+:[0-9]+:\s*//' | wc -l)"
@@ -45,11 +45,11 @@ n="$(grep -rnE 'return [234];' "$root/src" --include='*.bx' | grep -v 'MailProvi
 (( n == 0 )) || { echo "FAIL: $n bare return 2, 3 or 4 (use new bxos.util.Exit().usage(), .timeout(), .precondition())"; fails=$((fails+1)); }
 n="$(grep -ln '/usr/bin/id' "$root"/tests/*-test.sh | wc -l)"
 (( n <= 5 )) || { echo "FAIL: $n tests spell their own id fake (allowed 5 with their own variants; use stub_id from tests/lib/harness.sh)"; fails=$((fails+1)); }
-# exit codes are named (src/bxos/util/Exit.bx): no number as the code argument of say( ) / fail( ), and no CLIExit( N ) in Main.bx except 130 (Ctrl+C)
+# exit codes are named (src/bxos/util/Exit.bx): no number as the code argument of say( ) / fail( ), and no CLIExit( N ) in Entry.bx except 130 (Ctrl+C)
 bare="$(grep -rhoE '(out)\.(say|fail)\( *[0-9]+ *,|(cli)\.(say|fail)\( *[^,()]+, *[0-9]+ *,' "$root/src/bxos" | wc -l)"
 (( bare == 0 )) || { echo "FAIL: $bare say/fail calls pass a bare number as the exit code (use a name from Exit.bx)"; fails=$((fails+1)); }
-bare="$(grep -oE 'CLIExit\( *[0-9]+ *\)' "$root/src/Main.bx" | grep -vc '130' || true)"
-(( bare == 0 )) || { echo "FAIL: $bare CLIExit( N ) calls in Main.bx pass a bare number (use xit.NAME())"; fails=$((fails+1)); }
+bare="$(grep -oE 'CLIExit\( *[0-9]+ *\)' "$root/src/bxos/Entry.bx" | grep -vc '130' || true)"
+(( bare == 0 )) || { echo "FAIL: $bare CLIExit( N ) calls in Entry.bx pass a bare number (use xit.NAME())"; fails=$((fails+1)); }
 # plans and dry runs are worded in util/Mutation (banner, footer, show; Out.plan)
 n="$(grep -rn 'Nothing was changed\. Add --yes\|"Dry run" : "Plan"' "$root/src" --include='*.bx' | grep -v '/util/Mutation.bx' | wc -l)"
 (( n == 0 )) || { echo "FAIL: $n hand-written plan or dry-run footers outside src/bxos/util/Mutation.bx (use Out.plan, Mutation.banner and Mutation.footer)"; fails=$((fails+1)); }

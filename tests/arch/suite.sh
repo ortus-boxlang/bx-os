@@ -98,7 +98,7 @@ fi
 # --- Native build ---
 BIN=""
 if [[ $NET == 1 ]]; then
-	step native-compile 0 bash -c 'matchbox --version && matchbox --target native --output bxos-built src/Main.bx'
+	step native-compile 0 bash -c 'matchbox --version && matchbox --target native --output bxos-built src/Main.bxs'
 	BIN="$(find . -maxdepth 1 -type f -executable -name bxos-built -print -quit)"
 else
 	skip native-compile "GitHub unreachable (MatchBox cannot install); native and real-pacman CLI steps skipped"

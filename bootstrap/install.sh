@@ -425,7 +425,7 @@ build_steps() {
     steps+=("rust|rustup default $RUST_CHANNEL|activates Rust and Cargo for your user (part of the packages stage)")
   fi
   if (( ! have_bxos )); then
-    steps+=("binary|install.sh binary --yes|builds src/Main.bx with MatchBox (or use --binary PATH), verifies it, installs to $BIN_DIR/bxos")
+    steps+=("binary|install.sh binary --yes|builds src/Main.bxs with MatchBox (or use --binary PATH), verifies it, installs to $BIN_DIR/bxos")
   fi
   if (( have_bxos && ! bin_on_path )); then
     steps+=("path|install.sh path --yes|bxos setup path: puts $BIN_DIR and the toolchain folders on PATH with a marked block in your shell rc files (backups kept)")
@@ -659,7 +659,7 @@ if [[ "$mode" == --install-binary ]]; then
 		new_version="$(check_binary "$candidate")" || exit 1
 		if [[ -f "$installed" ]] && cmp -s "$candidate" "$installed" && (( ! force )); then echo "Nothing to do: $installed is identical ($new_version)."; copy_wallpapers; exit 0; fi
 	else
-		src="$root/src/Main.bx"
+		src="$root/src/Main.bxs"
 		[[ -n "$root" && -f "$src" ]] || { echo "Source not found ($src). Run this script from a BxOS checkout, or pass --binary PATH." >&2; exit 1; }
 		# the version is generated from box.json into src/bxos/util/Version.bx; bxos prints it as "BxOS VERSION"
 		want="$(sed -n 's/.*return "\([^"]*\)".*/BxOS \1/p' "$root/src/bxos/util/Version.bx" 2>/dev/null | head -n 1 || true)"
@@ -677,7 +677,7 @@ if [[ "$mode" == --install-binary ]]; then
       modlist="$(PATH="$probe_path" "$root/scripts/get-modules.sh" "$work/modules" 2>>"$work/build.log")" || { echo "Could not get the BoxLang modules bxos embeds:" >&2; tail -n 5 "$work/build.log" >&2; exit 1; }
       while IFS= read -r m; do [[ -n "$m" ]] && mods+=( --module "$m" ); done <<<"$modlist"
     fi
-    if ! ( cd "$work" && PATH="$probe_path" matchbox "${mods[@]}" --target native --output "$work/bxos" src/Main.bx ) >> "$work/build.log" 2>&1; then
+    if ! ( cd "$work" && PATH="$probe_path" matchbox "${mods[@]}" --target native --output "$work/bxos" src/Main.bxs ) >> "$work/build.log" 2>&1; then
       echo "Build failed; the installed copy was not touched. Last lines of the build log:" >&2; tail -n 20 "$work/build.log" >&2; exit 1
     fi
     candidate="$work/bxos"

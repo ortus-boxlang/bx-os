@@ -20,7 +20,7 @@ def conv(arg, ctx):
 total = 0
 OUT = re.compile(r'((?:variables\.)?out)\.(say|fail)\(\s*([^,]+?)\s*,')
 CLI = re.compile(r'((?:variables\.)?cli)\.(say|fail)\(\s*([^,()]+?)\s*,\s*([^,]+?)\s*,')
-for f in sorted(glob.glob(root + '/src/bxos/*.bx')) + [root + '/src/Main.bx']:
+for f in sorted(glob.glob(root + '/src/bxos/*.bx')) + [root + '/src/bxos/Entry.bx']:
 	if os.path.basename(f) in ('Exit.bx', 'Cli.bx', 'Out.bx'): continue
 	t = open(f).read(); o = t
 	def line_of(s, pos):
@@ -40,7 +40,7 @@ for f in sorted(glob.glob(root + '/src/bxos/*.bx')) + [root + '/src/Main.bx']:
 	if t != o: open(f, 'w').write(t)
 print('named', total, 'call sites')
 
-# second pass: `return N;` inside a function that returns exit codes (its body has say( / fail( calls) and CLIExit( N ) in Main.bx
+# second pass: `return N;` inside a function that returns exit codes (its body has say( / fail( calls) and CLIExit( N ) in Entry.bx
 NM = {0: 'ok', 1: 'negative', 2: 'usage', 3: 'timeout', 4: 'precondition', 5: 'official', 6: 'failed', 7: 'partial', 8: 'conflict', 9: 'internal'}
 ret = 0
 for f in sorted(glob.glob(root + '/src/bxos/*.bx')):
@@ -68,7 +68,7 @@ for f in sorted(glob.glob(root + '/src/bxos/*.bx')):
 	t = ''.join(out)
 	if t != o: open(f, 'w').write(t)
 print('named', ret, 'return statements')
-m = open(root + '/src/Main.bx').read(); mo = m
+m = open(root + '/src/bxos/Entry.bx').read(); mo = m
 if 'var xit = new bxos.util.Exit();' not in m:
 	m = m.replace('        var cli = new bxos.util.Cli( appVersion );', '        var cli = new bxos.util.Cli( appVersion );\n        var xit = new bxos.util.Exit();', 1)
 cnt = 0
@@ -78,5 +78,5 @@ def ce(mm):
 	if n not in NM: return mm.group(0)
 	cnt += 1; return 'CLIExit( xit.%s() )' % NM[n]
 m = re.sub(r'CLIExit\( *(\d+) *\)', ce, m)
-if m != mo: open(root + '/src/Main.bx', 'w').write(m)
-print('named', cnt, 'CLIExit calls in Main.bx')
+if m != mo: open(root + '/src/bxos/Entry.bx', 'w').write(m)
+print('named', cnt, 'CLIExit calls in Entry.bx')

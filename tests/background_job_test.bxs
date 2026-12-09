@@ -1,0 +1,30 @@
+// BackgroundJob and IntentRunner.begin: a command runs without blocking, its result reaches the app, and ctrl-c cancels it.
+// Real tiny commands (sh). Run from src/: (cd src && matchbox ../tests/background_job_test.bxs)
+testkit = new lib.Check( "background job" );
+proc = new bxos.util.Proc();
+function wait( job, ms = 10000 ) { var t = getTickCount(); while ( !job.poll() && getTickCount() - t < ms ) sleep( 20 ); return job.poll(); }
+
+got = {};
+job = new bxos.BackgroundJob( proc, [ "sh", "-c", "echo hello; exit 3" ], "Saying hello", function( r ) { got = r; } ).start();
+testkit.check( "start returns at once while the command runs", job.label() == "Saying hello" );
+testkit.check( "it finishes", wait( job ) );
+testkit.check( "the result has the exit code and the output", got.exitCode == 3 && find( "hello", got.output ) > 0 && job.result().exitCode == 3 );
+testkit.check( "polling a finished job stays true", job.poll() && job.poll() );
+
+slow = new bxos.BackgroundJob( proc, [ "sh", "-c", "sleep 30" ], "Waiting" ).start();
+testkit.check( "a running command is not finished", !slow.poll() );
+testkit.check( "the spinner turns", slow.spinner( 0 ) != slow.spinner( 2 ) );
+slow.cancel();
+testkit.check( "cancel stops it with exit 130", slow.poll() && slow.result().exitCode == 130 );
+
+events = [];
+app = { showPlan: function( title, lines, intent ) { events.append( "plan:" & title & ":" & lines.len() ); }, showResult: function( title, lines ) { events.append( "result:" & title & ":" & lines.join( "|" ) ); } };
+ir = new bxos.IntentRunner( proc );
+testkit.check( "an exec intent is a plan first and starts nothing", isNull( ir.begin( app, { action: "exec", title: "T", argv: [ "echo", "x" ], plan: [ "Plan" ] } ) ) && events[ 1 ] == "plan:T:1" );
+j = ir.begin( app, { action: "exec", title: "T", argv: [ "sh", "-c", "echo done-now" ], plan: [ "Plan" ], confirmed: true } );
+testkit.check( "after the y it returns a job and the result reaches the app", wait( j ) && events[ 2 ] == "result:T: done:done-now" );
+j = ir.begin( app, { action: "show", title: "S", argv: [ "sh", "-c", "echo shown" ] } );
+testkit.check( "show runs in the background too", wait( j ) && events[ 3 ] == "result:S:shown" );
+testkit.check( "an unknown action does nothing", isNull( ir.begin( app, { action: "nope", title: "N" } ) ) );
+testkit.check( "cliArgv puts this program first", ir.cliArgv( [ "a", "b" ] ).len() == 3 && ir.cliArgv( [ "a" ] )[ 2 ] == "a" );
+testkit.done( "background job tests passed" );

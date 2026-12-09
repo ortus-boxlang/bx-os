@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """One-off helper: writes a "flags" list for every command of docs/reference/cli.json (run again after adding a command).
-A command accepts: the flags named in its usage lines and examples, plus the flags of the old global whitelist (src/Main.bx history,
+A command accepts: the flags named in its usage lines and examples, plus the flags of the old global whitelist (src/bxos/Entry.bx history,
 passed with --whitelist) that its code can read: the string "flag" in the command's classes (and the classes those create), or in its case block.
 When unsure the flag is kept. Types: value (written --flag=X somewhere), bool (written bare), any (found in code only).
 Usage: tools/infer-command-flags.py --whitelist FILE_WITH_FLAGS_ONE_PER_LINE [--write]"""
@@ -8,7 +8,7 @@ import json, re, sys, os
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 args = sys.argv[1:]
 W = [l.strip() for l in open(args[args.index('--whitelist') + 1]) if l.strip()]
-main = open(root + '/src/Main.bx').read()
+main = open(root + '/src/bxos/Entry.bx').read()
 cj = json.load(open(root + '/docs/reference/cli.json'))
 # case blocks: consecutive labels share a block
 blocks = {}

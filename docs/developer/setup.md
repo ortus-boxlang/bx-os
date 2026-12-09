@@ -78,7 +78,7 @@ The `.bxs` unit tests and one-off tries run straight from `src/`, so they need n
 
 | Path | Contents |
 |---|---|
-| `src/Main.bx` | The router: one `case` per command. |
+| `src/bxos/Entry.bx` | The router: one `case` per command. |
 | `src/bxos/` | One class per feature. |
 | `src/bxos/util/` | Shared helpers: `Cli`, `Out`, `Exit`, `Mutation`, `Proc`, `Env`, `Text`, `Res`, ... |
 | `docs/reference/cli.json` | The command registry: summaries, usage, flags. |

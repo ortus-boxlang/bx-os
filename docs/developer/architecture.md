@@ -14,7 +14,7 @@ BxOS is one BoxLang program compiled with MatchBox into a single binary. This pa
 
 ```mermaid
 flowchart TD
-  U["bxos command line"] --> M["src/Main.bx: checks flags, routes by name"]
+  U["bxos command line"] --> M["src/bxos/Entry.bx: checks flags, routes by name"]
   M --> F["src/bxos: one class per feature, for example Time"]
   F --> H["src/bxos/util: shared helpers"]
   H --> H1["Cli and Out: output and --json"]
@@ -27,7 +27,7 @@ flowchart TD
 
 | Layer | Where | Job |
 |---|---|---|
-| Router | `src/Main.bx` | One `case` per command. Checks flags against `docs/reference/cli.json`, then hands the words to a class. |
+| Router | `src/bxos/Entry.bx` | One `case` per command. Checks flags against `docs/reference/cli.json`, then hands the words to a class. |
 | Features | `src/bxos/*.bx` | One class per feature (`Time`, `Theme`, `Db`, `Shortcuts`, ...). Holds the logic and returns an exit code. |
 | Helpers | `src/bxos/util/*.bx` | The one home for each concern: output, processes, paths, file writes, parsing. |
 | Data | `catalog/`, `templates/`, `assets/`, `skills/`, `cli.json` | Packed into the binary as MatchBox resources and read through `bxos.util.Res`. From source they are read from disk. |
@@ -103,7 +103,7 @@ Every result has the same outer shape, built by `Cli.envelope`. Only `data` diff
 ## Advanced
 
 - **MatchBox quirks** (no base classes, no postfix operators on indexes, case-insensitive string compare) are listed in [Code rules](code-rules.md).
-- **Auto snapshot.** Before `refresh`, `reinstall`, `init` and system updates run with `--yes`, `Main.bx` takes a quiet config snapshot (`bxos backup config auto off` turns it off).
+- **Auto snapshot.** Before `refresh`, `reinstall`, `init` and system updates run with `--yes`, `Entry.bx` takes a quiet config snapshot (`bxos backup config auto off` turns it off).
 - **Internal errors.** An uncaught exception reaches `onError` in `src/Application.bx`: it prints `bxos: internal error: ...` and exits 9.
 - **Logging.** `Cli.say` writes one line per result to MatchBox's `bxos` log (`~/.matchbox/logs/bxos.log`). Exit 0 is information, 2 and 10 debug, 1, 3 and 4 warning, anything else error.
 - **Where files live.** State, journal and backups are under `~/.local/state/bxos/`, config under `~/.config/bxos/`, always asked from `Env`. See [config files](../reference/config-files.md).

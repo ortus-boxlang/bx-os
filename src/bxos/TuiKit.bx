@@ -12,6 +12,11 @@
 class TuiKit {
 	function init( tui ) {
 		variables.fmt = new bxos.util.Fmt();
+		variables.brandArt = new bxos.Brand();
+		variables.rgbMemo = {};
+		variables.shimmerMemo = {};
+		variables.hex2 = [];
+		for ( var n = 0; n < 256; n++ ) variables.hex2.append( right( "0" & formatBaseN( n, 16 ), 2 ) );
 		variables.tui = arguments.tui;
 		variables.pal = new bxos.Palette().frappe();
 		variables.hits = [];
@@ -55,17 +60,58 @@ class TuiKit {
 	function icon( name ) { return variables.icons && structKeyExists( variables.glyphs, arguments.name ) ? chr( inputBaseN( variables.glyphs[ arguments.name ], 16 ) ) : ""; }
 
 	// ---- colours ----
-	function rgb( hex ) { var h = replace( arguments.hex, "#", "", "all" ); return [ inputBaseN( mid( h, 1, 2 ), 16 ), inputBaseN( mid( h, 3, 2 ), 16 ), inputBaseN( mid( h, 5, 2 ), 16 ) ]; }
-	function toHex( r, g, b ) { var out = "##"; for ( var v in [ arguments.r, arguments.g, arguments.b ] ) out &= right( "0" & formatBaseN( int( min( 255, max( 0, v ) ) ), 16 ), 2 ); return out; }
+	/**
+	 * A colour as its red, green and blue parts. Each colour is parsed once and remembered (a frame mixes the same few colours thousands of times).
+	 *
+	 * @param hex A colour like "#00ff78" (the leading # is optional).
+	 *
+	 * @return An array [ r, g, b ] of 0 to 255. The array is shared, so do not change it.
+	 */
+	function rgb( hex ) {
+		var key = arguments.hex;
+		if ( structKeyExists( variables.rgbMemo, key ) ) return variables.rgbMemo[ key ];
+		var h = replace( key, "#", "", "all" );
+		var parts = [ inputBaseN( mid( h, 1, 2 ), 16 ), inputBaseN( mid( h, 3, 2 ), 16 ), inputBaseN( mid( h, 5, 2 ), 16 ) ];
+		variables.rgbMemo[ key ] = parts;
+		return parts;
+	}
+	/**
+	 * Red, green and blue as a "#rrggbb" colour (each part is rounded down and held to 0 to 255), using a table of the 256 two-digit values.
+	 *
+	 * @param r Red.
+	 * @param g Green.
+	 * @param b Blue.
+	 *
+	 * @return The colour, for example "#00ff78".
+	 */
+	function toHex( r, g, b ) {
+		return "##" & variables.hex2[ int( min( 255, max( 0, arguments.r ) ) ) + 1 ] & variables.hex2[ int( min( 255, max( 0, arguments.g ) ) ) + 1 ] & variables.hex2[ int( min( 255, max( 0, arguments.b ) ) ) + 1 ];
+	}
 	function mix( a, b, t ) {
 		var x = rgb( arguments.a ); var y = rgb( arguments.b ); var k = min( 1, max( 0, arguments.t ) );
 		return toHex( x[ 1 ] + ( y[ 1 ] - x[ 1 ] ) * k, x[ 2 ] + ( y[ 2 ] - x[ 2 ] ) * k, x[ 3 ] + ( y[ 3 ] - x[ 3 ] ) * k );
 	}
 	function brand( t ) { return mix( variables.pal.CYAN, variables.pal.GREEN, arguments.t ); }
+	/**
+	 * The colour of one cell of the brand gradient with the shimmer band passing over it.
+	 *
+	 * The position and the band are rounded (to 1/128 and 1/32, finer than a terminal can show) so each colour is mixed once and remembered:
+	 * a frame asks for the same few hundred colours again and again.
+	 *
+	 * @param x Column inside the text, from 0.
+	 * @param w Width of the text.
+	 * @param phase Where the bright band is, 0 to 1.4 (it enters from the left and leaves on the right).
+	 *
+	 * @return A "#rrggbb" colour.
+	 */
 	function shimmer( x, w, phase ) {
 		var pos = min( 1, max( 0, arguments.x / max( 1, arguments.w ) ) );
 		var band = min( 1, max( 0, 1 - abs( pos - arguments.phase ) * 4 ) );
-		return mix( brand( pos ), "##ffffff", band * 0.45 );
+		var key = round( pos * 128 ) & "|" & round( band * 32 ) & "|" & variables.pal.CYAN & variables.pal.GREEN;
+		if ( structKeyExists( variables.shimmerMemo, key ) ) return variables.shimmerMemo[ key ];
+		var col = mix( brand( round( pos * 128 ) / 128 ), "##ffffff", round( band * 32 ) / 32 * 0.45 );
+		variables.shimmerMemo[ key ] = col;
+		return col;
 	}
 	// A colour as drawn: faded toward the background while a screen fades in.
 	function c( hex ) { return variables.fade >= 1 ? arguments.hex : mix( variables.pal.BASE, arguments.hex, variables.fade ); }
@@ -142,9 +188,19 @@ class TuiKit {
 		}
 	}
 
-	// The BxOS logo ("large", "small" or "word") in the brand gradient with the shimmer; returns its height. The art comes from Brand.
+	/**
+	 * The BxOS logo in the brand gradient with the shimmer. The art comes from this kit's own Brand, so it is rendered once.
+	 *
+	 * @param x Column of the left edge.
+	 * @param y Row of the first line.
+	 * @param size "large", "small" or "word".
+	 * @param phase The shimmer position, 0 to 1.
+	 * @param bg The colour behind the text.
+	 *
+	 * @return The height of the logo in rows.
+	 */
 	function logo( x, y, size = "large", phase = 0, bg = "" ) {
-		var ls = new bxos.Brand().lines( arguments.size );
+		var ls = variables.brandArt.lines( arguments.size );
 		var row = 0;
 		for ( var l in ls ) { gtext( arguments.x, arguments.y + row, l, true, arguments.phase, arguments.bg ); row++; }
 		return ls.len();
@@ -230,6 +286,13 @@ class TuiKit {
 	function clearHits() { variables.hits = []; }
 	function hit( kind, x, y, w, h, n = 0, m = 0 ) { variables.hits.append( { kind: arguments.kind, x: arguments.x, y: arguments.y, w: arguments.w, h: arguments.h, n: arguments.n, m: arguments.m } ); }
 	// What a click at x, y does; the region painted last wins. kind "" when it hits nothing.
+	/**
+	 * The Brand this kit draws with. Views use it instead of a new Brand per frame, so the logo lines are made once.
+	 *
+	 * @return The Brand.
+	 */
+	function logoSource() { return variables.brandArt; }
+
 	function hitAt( x, y ) {
 		for ( var i = variables.hits.len(); i >= 1; i-- ) {
 			var h = variables.hits[ i ];

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The command registry (docs/reference/cli.json) as Main.bx uses it: every command rejects a flag it does not list with exit 2 and a usage line,
+# The command registry (docs/reference/cli.json) as Entry.bx uses it: every command rejects a flag it does not list with exit 2 and a usage line,
 # takes the global flags, and `secrets run` hands its flags on. Usage: command-spec-test.sh BINARY
 . "$(dirname "$0")/lib/harness.sh"
 run() { env HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/cfg" BXOS_STATE_HOME="$tmp/state" "$@"; }

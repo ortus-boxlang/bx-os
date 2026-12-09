@@ -7,7 +7,7 @@ root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 cj = json.load(open(root + '/docs/reference/cli.json'))
 cmds = {c['name'] for g in cj['groups'] for c in g['commands']}
 done = kept = 0
-for f in sorted(glob.glob(root + '/src/bxos/*.bx')) + [root + '/src/Main.bx']:
+for f in sorted(glob.glob(root + '/src/bxos/*.bx')) + [root + '/src/bxos/Entry.bx']:
 	if os.path.basename(f) in ('CommandSpec.bx', 'HelpData.bx', 'Help.bx'): continue
 	t = open(f).read(); out = []; last = 0
 	for m in re.finditer(r'"(Usage: bxos ([^"\n]*))"', t):
