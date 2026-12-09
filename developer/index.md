@@ -36,7 +36,7 @@ flowchart LR
 
 | I want to add | Go to | You mostly edit |
 |---|---|---|
-| A `bxos` command | [Add a command](add-a-command.md) | `docs/reference/cli.json`, `src/Main.bx`, one class in `src/bxos/` |
+| A `bxos` command | [Add a command](add-a-command.md) | `docs/reference/cli.json`, `src/bxos/Entry.bx`, one class in `src/bxos/` |
 | A color theme | [Add a theme](add-a-theme.md) | a folder in `assets/themes/` |
 | An app in the catalog | [Add an app](add-an-app.md) | `catalog/apps.json` |
 | A keyboard shortcut | [Add a shortcut](add-a-shortcut.md) | one row in `src/bxos/Shortcuts.bx` |
@@ -52,7 +52,7 @@ Clone, build `dist/bxos`, run it from source, format and test.
 :::
 
 ::: card title="How it fits together" href="architecture.md"
-Main.bx, one class per feature, shared helpers, and what every change command does.
+Entry.bx, one class per feature, shared helpers, and what every change command does.
 :::
 
 ::: card title="Add a command" href="add-a-command.md"
