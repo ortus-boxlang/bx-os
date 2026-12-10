@@ -16,7 +16,7 @@ esac
 FAKE
 chmod +x "$tmp/bin"/*
 printf 'com.mitchellh.ghostty.desktop\n' > "$tmp/cfg/xdg-terminals.list"
-run() { env HOME="$tmp/home" XDG_DATA_HOME="$tmp/data" BXOS_CONFIG_HOME="$tmp/cfg" BXOS_STATE_HOME="$tmp/state" BXOS_SHARE_DIR="$tmp/none" BXOS_SELF=/opt/bxos/bxos XDG_CURRENT_DESKTOP=XFCE PATH="$tmp/bin:$PATH" LOG="$LOG" "$@"; }
+run() { env HOME="$tmp/home" XDG_DATA_HOME="$tmp/data" BXOS_CONFIG_HOME="$tmp/cfg" BXOS_STATE_HOME="$tmp/state" BXOS_SHARE_DIR="$tmp/none" PWD="$tmp/none" BXOS_SELF=/opt/bxos/bxos XDG_CURRENT_DESKTOP=XFCE PATH="$tmp/bin:$PATH" LOG="$LOG" "$@"; }
 plan() { run "$@" || true; }
 has() { grep -qF -- "$1" "$LOG"; }
 theme="$tmp/data/icons/BxOS"

@@ -15,6 +15,7 @@ local sets = {} -- every set from bxos
 local current = nil -- id of the set in use
 local visible = {} -- filtered view: indexes into `sets`
 local selected = 1 -- index into `visible`
+local fresh = true -- the panel was just opened: start on the active set, not on the last one looked at
 local query = ""
 local inputKey = 0
 local errorText = nil
@@ -33,7 +34,7 @@ end
 local function refilter()
 	local keepId = nil
 	local sel = visible[selected]
-	if sel ~= nil and sets[sel] ~= nil then
+	if not fresh and sel ~= nil and sets[sel] ~= nil then
 		keepId = sets[sel].id
 	end
 
@@ -245,6 +246,7 @@ local function fetch()
 			sets = type(result.sets) == "table" and result.sets or {}
 			current = type(result.current) == "string" and result.current or nil
 			refilter()
+			fresh = false
 		end
 		render()
 		askSamples()
@@ -362,6 +364,7 @@ function onOpen(_context)
 	applying = nil
 	errorText = nil
 	asked = {}
+	fresh = true
 	refilter()
 	render()
 	fetch()
