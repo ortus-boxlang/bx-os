@@ -49,7 +49,7 @@ j install strata --dry-run | jq -e '(.data.would_install | length) == 0 and (.da
 
 # plan: installed apps are skipped, profile uses the profile tier
 out="$(j plan --profile=core)"
-[[ "$(jq -r '[.data.would_install[].id]|sort|join(",")' <<<"$out")" == jq,unzip ]] || fail 'core plan minus installed git, curl'
+[[ "$(jq -r '[.data.would_install[].id]|sort|join(",")' <<<"$out")" == jq,okular,unzip ]] || fail 'core plan minus installed git, curl'
 [[ "$(jq -r '[.data.skipped[]|select(.reason=="installed").id]|sort|join(",")' <<<"$out")" == curl,git ]] || fail 'installed skipped'
 [[ "$(jq -r '.data.selection.mode' <<<"$out")" == profile ]] || fail 'selection mode'
 out="$(j plan --profile=terminal --optional)"
@@ -70,7 +70,7 @@ out="$(j plan gmail)"
 
 # lists
 [[ "$(j profile-list | jq '.data|length')" -ge 12 ]] || fail 'profile-list'
-[[ "$(j profile-list | jq -r '.data[]|select(.id=="core")|.default')" == 4 ]] || fail 'core has 4 default apps'
+[[ "$(j profile-list | jq -r '.data[]|select(.id=="core")|.default')" == 5 ]] || fail 'core has 5 default apps'
 [[ "$(j web-list | jq '[.data[]|select(.kind!="web")]|length')" == 0 ]] || fail 'web-list only web'
 [[ "$(j optional-list | jq '[.data[]|select(.tier!="optional")]|length')" == 0 ]] || fail 'optional-list only optional'
 echo 'packages tests passed'

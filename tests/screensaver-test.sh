@@ -48,13 +48,13 @@ run "$binary" screensaver on --yes --json | jq -e '.data.noctalia == "not runnin
 stub hyprctl 'echo "hyprctl $*" >> "$LOG"
 case "$1" in
 	monitors) echo "[{\"name\":\"DP-1\"},{\"name\":\"eDP-1\"}]" ;;
-	clients) if [[ -f "$LOG.open" ]]; then echo "[{\"class\":\"bxos-screensaver\",\"pid\":424242,\"address\":\"0x1\",\"monitor\":0},{\"class\":\"kitty\",\"pid\":1,\"address\":\"0x2\"}]"; else echo "[]"; fi ;;
+	clients) if [[ -f "$LOG.open" ]]; then echo "[{\"class\":\"io.bxos.screensaver\",\"pid\":424242,\"address\":\"0x1\",\"monitor\":0},{\"class\":\"kitty\",\"pid\":1,\"address\":\"0x2\"}]"; else echo "[]"; fi ;;
 	dispatch) echo ok ;;
 esac'
 [[ "$(code "$binary" screensaver start)" == 4 ]] || fail 'start without a terminal exits 4'
 stub kitty 'exit 0'
 run "$binary" screensaver start --effect=clock --json | jq -e '.ok and .data.started == 2 and .data.terminal == "kitty"' >/dev/null || fail 'start on two monitors'
-grep -q "hyprctl dispatch exec \[monitor DP-1\] 'kitty' '--class' 'bxos-screensaver' '$binary' 'screensaver' 'run' '--effect=clock'" "$LOG" || fail 'the window command'
+grep -q "hyprctl dispatch exec \[monitor DP-1\] 'kitty' '--class' 'io.bxos.screensaver' '$binary' 'screensaver' 'run' '--effect=clock'" "$LOG" || fail 'the window command'
 grep -q "hyprctl dispatch exec \[monitor eDP-1\]" "$LOG" || fail 'a window on the second monitor'
 touch "$LOG.open"
 run "$binary" screensaver start --json | jq -e '.data.started == 0 and .data.running == 1' >/dev/null || fail 'start twice does not open more'

@@ -138,6 +138,10 @@ bxos appearance icons remove mine --yes       # only sets you installed
 
 An icon set of your own is a folder (or git repository) with `.svg.tpl` files, written with colour placeholders such as `{{ icon_main }}` or `{{ icon_body }}` (see `assets/icons/sets/README.md`), or plain `.svg` files. Setup applies `bxos`. Choosing a set writes the theme, sets GTK (gsettings, the settings.ini line when the file has one, xfconf on XFCE), Qt (`qt6ct.conf`) and the runner (Rofi, Fuzzel and Wofi through `bxos runner icon-theme`), and rewrites the application-menu launchers (`bxos launchers on`). It writes files, so without `--yes` it prints the plan (exit 2). With `papirus` or `fluent` the launchers use the stock names (`applications-development`, `system-run`).
 
+## Strata follows the theme
+
+Every `bxos theme set` rewrites `~/.config/strata/themes/bxos.toml` (background, surface, text, accent, danger, muted, highlight, border) from the theme's colours. Strata re-reads the file as it changes, so the colours move at once. The first time, pick the **BxOS** theme in Strata's Settings > Appearance; after that it stays in step with `bxos theme set`.
+
 ## Where the changes go
 
 Where each kind of setting ends up:

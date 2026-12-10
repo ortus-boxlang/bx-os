@@ -70,4 +70,15 @@ run "$binary" appearance icons mine --yes >/dev/null || fail 'use the installed 
 [[ "$(code "$binary" appearance icons remove bxos --yes)" == 4 ]] || fail 'a built-in set cannot be removed'
 run "$binary" appearance icons remove mine --yes >/dev/null || fail 'remove'
 [[ "$(run "$binary" appearance icons current)" == "bxos" ]] || fail 'removing the set in use goes back to bxos'
+# the installer copies the shipped sets (not the README) to the data folder, and a copy of the checkout is found when nothing is installed
+repo="$(cd "$(dirname "$0")/.." && pwd)"
+fn="$(awk '/^\tcopy_icon_sets\(\) \{/{p=1} p{print} p&&/^\t\}/{exit}' "$repo/bootstrap/install.sh")"
+[[ -n "$fn" ]] || fail 'copy_icon_sets not found in install.sh'
+inst="$tmp/inst"; mkdir -p "$inst"
+( root="$repo"; XDG_DATA_HOME="$inst"; eval "$fn"; copy_icon_sets ) >/dev/null || fail 'copy_icon_sets failed'
+for s in bxos bxos-tiles papercraft arcade; do
+	[[ -n "$(ls "$inst/bxos/icon-sets/$s" 2>/dev/null)" ]] || fail "copy_icon_sets missed $s"
+done
+[[ ! -e "$inst/bxos/icon-sets/README.md" ]] || fail 'the README is not shipped'
+( cd "$repo" && env HOME="$tmp/home" XDG_DATA_HOME="$tmp/nodata" "$binary" appearance icons list --json ) | jq -e '.data.sets | map(select(.id == "bxos" and .available)) | length == 1' >/dev/null || fail 'a source checkout finds the sets'
 echo "icon sets tests passed"
