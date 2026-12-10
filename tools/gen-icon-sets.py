@@ -86,14 +86,24 @@ def fluent_template(name, file):
 
 
 def papercraft_template(orig, name, tint):
-	"""Omarchy's Papercraft drawing, restyled: its accent becomes the icon's tint, hard shadows turn soft, the name is neutral."""
+	"""Omarchy's Papercraft drawing, restyled into the BxOS glass look: its flat fills become gradients of the tint, the paper and the body, the
+	dark window tiles turn into glass, shadows turn soft, and the name is neutral."""
 	svg = open(os.path.join(SETS, 'papercraft', orig + '.svg.tpl')).read()
 	svg = re.sub(r'\s*<desc>.*?</desc>', '', svg, flags=re.S)
 	svg = re.sub(r'<title>.*?</title>', '<title>%s</title>' % name, svg)
+	# one vertical gradient per role, light at the top as on the drawn icons
+	grads = ('<linearGradient id="main" x1="0" y1="0" x2="0" y2="1"><stop stop-color="{{ icon_%(t)s_hi }}"/><stop offset=".55" stop-color="{{ icon_%(t)s }}"/><stop offset="1" stop-color="{{ icon_%(t)s_lo }}"/></linearGradient>'
+		'<linearGradient id="bxp" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="{{ icon_paper }}"/></linearGradient>'
+		'<linearGradient id="bxd" x1="0" y1="0" x2="0" y2="1"><stop stop-color="{{ icon_body_hi }}"/><stop offset="1" stop-color="{{ icon_ink }}"/></linearGradient>') % {'t': tint}
+	svg = re.sub(r'<linearGradient id="main".*?</linearGradient>', '', svg, flags=re.S)
+	svg = svg.replace('fill="{{ icon_main }}"', 'fill="url(#main)"').replace('fill="{{ icon_main_end }}"', 'fill="url(#main)"')
+	svg = svg.replace('fill="{{ icon_paper }}"', 'fill="url(#bxp)"').replace('fill="{{ icon_body }}"', 'fill="url(#bxd)"')
 	svg = svg.replace('{{ icon_main_end }}', '{{ icon_%s_hi }}' % tint).replace('{{ icon_main }}', '{{ icon_%s }}' % tint).replace('{{ icon_shadow }}', '{{ icon_shadow_soft }}')
 	if '<defs>' not in svg:
 		svg = re.sub(r'(<svg[^>]*>)', r'\1<defs></defs>', svg, count=1)
-	svg = svg.replace('<defs>', '<defs>' + shadow(6, 8), 1).replace('</defs>', '</defs>\n<g filter="url(#bxos-sh)">', 1)
+	vb = re.search(r'viewBox="[-\d.]+ [-\d.]+ ([\d.]+)', svg)
+	k = float(vb.group(1)) / 512 if vb else 1
+	svg = svg.replace('<defs>', '<defs>' + grads + shadow(round(6 * k, 2), round(8 * k, 2)), 1).replace('</defs>', '</defs>\n<g filter="url(#bxos-sh)">', 1)
 	i = svg.rfind('</svg>')
 	return svg[:i] + '</g>\n</svg>\n'
 
@@ -118,7 +128,10 @@ def build():
 			source[name] = 'fluent'
 		else:
 			role = tint if not tint.startswith('#') else 'blue'
-			out[name] = papercraft_template(orig, name, role)
+			# BxOS icons are bare marks with no window tile: where Papercraft draws a bare mark (`-logo`), the plain name uses it too
+			bare = orig + '-logo'
+			src_file = bare if os.path.exists(os.path.join(SETS, 'papercraft', bare + '.svg.tpl')) else orig
+			out[name] = papercraft_template(src_file, name, role)
 			source[name] = 'papercraft'
 		if name != orig:
 			alias[name] = orig
