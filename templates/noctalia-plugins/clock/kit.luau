@@ -16,6 +16,7 @@
 --   kit.screenSize()                 the focused output's logical width and height (a window-mode panel lays itself out from it)
 --   kit.windowButton(plugin, panel)  the footer button that swaps a popup and its window ("Window  F3" / "Popup  F3"); F3 calls kit.swap too
 --   kit.swap(plugin, panel)          swaps the popup and its window (bxos.swapWindow)
+--   kit.frostOn(id) / kit.frostOff(id)  first line of a panel's onOpen / onClose: the bar is frosted while the panel is open (bxos appearance bar frost)
 -- Colors are palette roles only, so a panel built from the kit follows the active theme.
 
 local bxos = require("./bxos.luau")
@@ -402,6 +403,17 @@ end
 function M.card(kids, opts)
 	opts = opts or {}
 	return ui.column({ gap = opts.gap or 8, flexGrow = opts.flexGrow, paddingH = 14, paddingV = 12, radius = 16, fill = opts.tone and (opts.tone .. "/0.14") or "on_surface/0.06" }, kids)
+end
+
+-- Frosts the bar while a panel is open: call frostOn(id) first thing in the panel's onOpen and frostOff(id) in its onClose. A panel file
+-- cannot wrap those hooks (Noctalia binds them when the file loads), so each panel calls these two itself. The CLI keeps a count of open
+-- panels, so two that overlap restore the bar only when the last one closes. A failed call leaves the bar as it was.
+function M.frostOn(id)
+	bxos.run({ "appearance", "bar", "frost", "on", id })
+end
+
+function M.frostOff(id)
+	bxos.run({ "appearance", "bar", "frost", "off", id })
 end
 
 return M

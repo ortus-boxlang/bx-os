@@ -359,6 +359,7 @@ function onKey(chord, pressed)
 end
 
 function onOpen(_context)
+	kit.frostOn("quick:icons")
 	query = ""
 	inputKey += 1
 	applying = nil
@@ -368,4 +369,8 @@ function onOpen(_context)
 	refilter()
 	render()
 	fetch()
+end
+
+function onClose()
+	kit.frostOff("quick:icons")
 end

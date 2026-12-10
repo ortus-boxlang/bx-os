@@ -884,6 +884,7 @@ render = function()
 end
 
 function onOpen(_context)
+	kit.frostOn("display:panel")
 	closeButton = noctalia.getSetting("shell.show_close_buttons") ~= false
 	errorText = nil
 	busy = nil
@@ -895,6 +896,7 @@ function onOpen(_context)
 end
 
 function onClose()
+	kit.frostOff("display:panel")
 	panel.setWantsSecondTicks(false)
 	if keepDeadline ~= nil then
 		-- closing the window is no answer: the old layout comes back

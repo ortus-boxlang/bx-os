@@ -281,6 +281,7 @@ function onFrameTick(_dt)
 end
 
 function onOpen(_context)
+	kit.frostOn("connect:power")
 	panel.setNeedsFrameTick(true)
 	panel.setWantsSecondTicks(true)
 	render()
@@ -289,6 +290,7 @@ function onOpen(_context)
 end
 
 function onClose()
+	kit.frostOff("connect:power")
 	panel.setNeedsFrameTick(false)
 	panel.setWantsSecondTicks(false)
 end

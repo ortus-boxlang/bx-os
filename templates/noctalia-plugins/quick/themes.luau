@@ -299,6 +299,7 @@ function onKey(chord, pressed)
 end
 
 function onOpen(_context)
+	kit.frostOn("quick:themes")
 	query = ""
 	inputKey += 1
 	applying = nil
@@ -311,4 +312,8 @@ function onOpen(_context)
 		wallpapersAsked = true
 		bxos.run({ "theme", "wallpapers" }, function() fetch() end, 120000)
 	end
+end
+
+function onClose()
+	kit.frostOff("quick:themes")
 end

@@ -405,6 +405,7 @@ function onCloseClicked()
 end
 
 function onOpen(_context)
+	kit.frostOn("agents:panel")
 	editing = false
 	closeButton = noctalia.getSetting("shell.show_close_buttons") ~= false
 	panel.setWantsSecondTicks(true)
@@ -413,6 +414,7 @@ function onOpen(_context)
 end
 
 function onClose()
+	kit.frostOff("agents:panel")
 	panel.setWantsSecondTicks(false)
 end
 

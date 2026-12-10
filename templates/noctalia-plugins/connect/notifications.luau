@@ -286,11 +286,13 @@ function update()
 end
 
 function onOpen(_context)
+	kit.frostOn("connect:notifications")
 	panel.setWantsSecondTicks(true)
 	render()
 	store.refreshNotifications()
 end
 
 function onClose()
+	kit.frostOff("connect:notifications")
 	panel.setWantsSecondTicks(false)
 end

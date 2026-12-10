@@ -833,6 +833,7 @@ bxos appearance bar position top|bottom|left|right
 bxos appearance bar style opaque|glassy|clear
 bxos appearance bar mode always|autohide|smart
 bxos appearance bar legibility auto|always|off|status|refresh
+bxos appearance bar frost on PANEL|off PANEL|status
 bxos appearance bar clock ID
 bxos appearance bar battery on|off
 bxos appearance bar layout minimal|standard|dense|status [--yes]

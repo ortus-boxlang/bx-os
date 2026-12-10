@@ -663,6 +663,7 @@ function onCloseClicked()
 end
 
 function onOpen(_context)
+	kit.frostOn("dev:panel")
 	closeButton = noctalia.getSetting("shell.show_close_buttons") ~= false
 	actionError = nil
 	confirmKey = nil
@@ -672,6 +673,7 @@ function onOpen(_context)
 end
 
 function onClose()
+	kit.frostOff("dev:panel")
 	panel.setWantsSecondTicks(false)
 end
 

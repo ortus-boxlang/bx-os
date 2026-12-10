@@ -192,6 +192,7 @@ function update()
 end
 
 function onOpen(_context)
+	kit.frostOn("connect:clipboard")
 	panel.setWantsSecondTicks(true)
 	query = ""
 	armedDelete = nil
@@ -201,5 +202,6 @@ function onOpen(_context)
 end
 
 function onClose()
+	kit.frostOff("connect:clipboard")
 	panel.setWantsSecondTicks(false)
 end

@@ -324,4 +324,34 @@ leg() { run env PATH="$tmp/leg:$tmp/bin:$PATH" FAKE_WALL="$tmp/wall.png" "$@"; }
 : > "$LOG"; FAKE_LUM=0.2 FAKE_MODE=dark leg "$binary" appearance bar legibility always >/dev/null; has 'config-set bar.main.capsule true' || fail 'always keeps the capsules on'
 : > "$LOG"; FAKE_LUM=0.9 FAKE_MODE=dark leg "$binary" appearance bar legibility off >/dev/null; ! has 'capsule true' || fail 'off never turns them on'
 [[ "$(code "$binary" appearance bar legibility sometimes)" == 2 ]] || fail 'a bad legibility value exits 2'
+# bar frost: the bar is frosted while a panel is open and goes back when the last one closes (a stateful fake noctalia keeps opacity and blur)
+mkdir -p "$tmp/frost"
+cat > "$tmp/frost/noctalia" <<'FAKE'
+#!/usr/bin/env bash
+echo "noctalia $*" >> "$LOG"
+case "$2" in
+  config-get) case "$3" in
+    bar.main.background_opacity) cat "$FROST_DIR/op" 2>/dev/null || echo "${FAKE_OPACITY:-0.0}" ;;
+    bar.main.compositor_blur) cat "$FROST_DIR/bl" 2>/dev/null || echo false ;;
+  esac ;;
+  config-set) case "$3" in bar.main.background_opacity) echo "$4" > "$FROST_DIR/op" ;; bar.main.compositor_blur) echo "$4" > "$FROST_DIR/bl" ;; esac ;;
+esac
+FAKE
+chmod +x "$tmp/frost"/*; mkdir -p "$tmp/frostdir"
+frost() { run env PATH="$tmp/frost:$tmp/bin:$PATH" FROST_DIR="$tmp/frostdir" "$@"; }
+rm -f "$tmp/frostdir"/*
+: > "$LOG"; frost "$binary" appearance bar frost on quick:icons >/dev/null
+has 'config-set bar.main.background_opacity 0.8' && has 'config-set bar.main.compositor_blur true' || fail "frost on raises the bar: $(cat "$LOG")"
+[[ "$(frost "$binary" appearance bar frost status --json | jq -r '.data.panels[0]')" == "quick:icons" ]] || fail 'frost status lists the open panel'
+: > "$LOG"; frost "$binary" appearance bar frost on island:card >/dev/null; ! has 'config-set' || fail "a second panel does not touch the bar again: $(cat "$LOG")"
+: > "$LOG"; frost "$binary" appearance bar frost off quick:icons >/dev/null; ! has 'config-set' || fail "closing one of two panels keeps the bar frosted: $(cat "$LOG")"
+: > "$LOG"; frost "$binary" appearance bar frost off island:card >/dev/null
+has 'config-set bar.main.background_opacity 0.0' && has 'config-set bar.main.compositor_blur false' || fail "the last panel closing restores the bar: $(cat "$LOG")"
+[[ "$(frost "$binary" appearance bar frost status --json | jq -r '.data.frosted')" == "false" ]] || fail 'frost status is off after the last close'
+rm -f "$tmp/frostdir"/*; : > "$LOG"; FAKE_OPACITY=1.0 frost "$binary" appearance bar frost on quick:icons >/dev/null; ! has 'config-set' || fail "a solid bar is left alone: $(cat "$LOG")"
+frost "$binary" appearance bar frost off quick:icons >/dev/null
+: > "$LOG"; frost "$binary" appearance bar frost off nothing-open >/dev/null; ! has 'config-set' || fail 'closing a panel that never opened changes nothing'
+[[ "$(code "$binary" appearance bar frost on)" == 2 ]] || fail 'frost on without a panel exits 2'
+[[ "$(code "$binary" appearance bar frost on 'Bad Id')" == 2 ]] || fail 'a bad panel id exits 2'
+[[ "$(code "$binary" appearance bar frost status extra)" == 2 ]] || fail 'status takes no panel'
 echo "appearance-test: ok"
