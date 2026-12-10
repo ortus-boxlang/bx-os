@@ -170,6 +170,8 @@ class SetupPlan {
 		out.steps.append( { id: "images", title: "write the BxOS assets and wallpaper library to XDG data folders (missing ones only)", kind: "assets", commands: [] } );
 		out.steps.append( { id: "starter", title: "write the starter Noctalia config and palette, and hyprland.lua (" & term & " on Super+Enter, " & lay & " layout) if you have none (existing files are kept)", kind: "starter", opts: parsed.value, commands: [] } );
 		out.steps.append( sessionInstallStep() );
+		var clean = sessionCleanStep( facts );
+		if ( clean.len() ) out.steps.append( clean );
 		out.steps.append( { id: "keys", title: "write the shared shortcut files (xremap config and service unit, Hyprland module)", kind: "keys", commands: [] } );
 		out.notes.append( "Log out and pick BxOS at the login screen. Run `bxos setup xremap` for copy, paste, cut, select all and the Mac keys." );
 		return out;
@@ -374,14 +376,55 @@ class SetupPlan {
 		& "Type=Application" & chr( 10 ) & "DesktopNames=Hyprland" & chr( 10 );
 	}
 
-	// Where the BxOS login session is installed (BXOS_SESSION_INSTALL_DIR overrides it in tests).
-	function sessionInstallPath() {
-		return new bxos.util.Env().named( "sessionInstallDir", "/usr/share/wayland-sessions" ) & "/bxos.desktop";
+	/**
+	 * The directory that holds the installed login sessions (BXOS_SESSION_INSTALL_DIR overrides it in tests).
+	 *
+	 * @return The directory path, without a trailing slash.
+	 */
+	function sessionInstallDir() {
+		return new bxos.util.Env().named( "sessionInstallDir", "/usr/share/wayland-sessions" );
 	}
 
-	// The plan step that installs the BxOS login session.
+	/**
+	 * Where the BxOS login session is installed.
+	 *
+	 * @return The full path of bxos.desktop.
+	 */
+	function sessionInstallPath() {
+		return sessionInstallDir() & "/bxos.desktop";
+	}
+
+	/**
+	 * The plan step that installs the BxOS login session.
+	 *
+	 * @return The step struct { id, title, kind: "sudo", commands }.
+	 */
 	function sessionInstallStep() {
 		return { id: "session-file", title: "add the BxOS login session (" & sessionInstallPath() & ")", kind: "sudo", commands: [ [ "sudo", "sh", "-c", 'mkdir -p "$(dirname "$0")" && printf %s "$1" > "$0"', sessionInstallPath(), sessionFile() ] ] };
+	}
+
+	/**
+	 * The plan step that removes the other login sessions, so only the user's original one and BxOS remain.
+	 *
+	 * Pure: uses the sessionFiles and keepSession facts gathered by Setup; no I/O here. bxos.desktop and the
+	 * kept session are preserved, every other *.desktop file in the install directory is removed.
+	 *
+	 * @param facts The machine facts; sessionFiles is an array of installed file names, keepSession the name
+	 *              of the session to keep ("" means it could not be detected: nothing is removed).
+	 *
+	 * @return A step struct { id: "session-clean", title, kind: "sudo", commands }, or {} when nothing is removed.
+	 */
+	function sessionCleanStep( facts ) {
+		var keep = arguments.facts.keepSession ?: "";
+		// without a detected original session there is no safe way to tell which file to keep: leave them all alone
+		if ( !len( keep ) ) return {};
+		var doomed = [];
+		for ( var f in ( arguments.facts.sessionFiles ?: [] ) ) {
+			if ( f == "bxos.desktop" || f == keep ) continue;
+			doomed.append( sessionInstallDir() & "/" & f );
+		}
+		if ( !doomed.len() ) return {};
+		return { id: "session-clean", title: "remove the other login sessions (" & doomed.toList( ", " ) & "), leaving " & keep & " and BxOS", kind: "sudo", commands: doomed.map( function( p ) { return [ "sudo", "rm", "-f", p ]; } ) };
 	}
 
 	// The steps for `session set bxos`: makes the BxOS session the one the SDDM login screen preselects, by rewriting

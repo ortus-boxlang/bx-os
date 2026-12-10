@@ -24,16 +24,26 @@ printf 'ID=cachyos\n' > "$tmp/os"
 mkdir -p "$tmp/sysd"
 run() { env BXOS_SESSION_INSTALL_DIR="$tmp/sessions" BXOS_SYSTEMD_RUN_DIR="${SYSD_DIR:-$tmp/sysd}" BXOS_OS_RELEASE="$tmp/os" BXOS_STATE_HOME="$tmp/state" BXOS_CONFIG_HOME="$tmp/cfg" HOME="$tmp/home" USER=dev PATH="$tmp/bin:$PATH" XDG_CURRENT_DESKTOP=Hyprland LOG="$LOG" "$@"; }
 
+# the machine already has a Plasma session plus the duplicates the packages ship; the user is running Plasma
+mkdir -p "$tmp/sessions"
+printf '[Desktop Entry]\nName=Plasma\nDesktopNames=KDE\n' > "$tmp/sessions/plasma.desktop"
+printf '[Desktop Entry]\nName=Hyprland\nDesktopNames=Hyprland\n' > "$tmp/sessions/hyprland.desktop"
+printf '[Desktop Entry]\nName=Hyprland (uwsm)\nDesktopNames=Hyprland\n' > "$tmp/sessions/hyprland-uwsm.desktop"
+printf '[Desktop Entry]\nName=Niri\nDesktopNames=niri\n' > "$tmp/sessions/niri.desktop"
+
 # plan only: nothing written
 [[ "$(code "$binary" setup hyprland)" == 2 ]] || fail 'no --yes exits 2'
 [[ ! -e "$tmp/cfg" && ! -e "$tmp/home/Pictures" ]] || fail 'the plan wrote files'
 run "$binary" setup hyprland --dry-run --json | jq -e '.ok and (.data.steps | map(.id) | index("starter") != null)' >/dev/null || fail 'dry-run --json lists the starter step'
+[[ -f "$tmp/sessions/hyprland.desktop" && -f "$tmp/sessions/plasma.desktop" ]] || fail 'a dry run removed session files'
 
 # a hyprland.lua the user already has is never overwritten: setup only adds the one load line to the end of it
 mkdir -p "$tmp/cfg/hypr"; echo '-- mine' > "$tmp/cfg/hypr/hyprland.lua"
-out="$(run "$binary" setup hyprland --yes --json)" || fail 'setup hyprland --yes --json failed'
-echo "$out" | jq -e '.ok and (.data.done | map(.id) == ["packages","bluetooth","bluetooth-resume","images","starter","session-file","keys"])' >/dev/null || fail "stdout is not one clean JSON envelope with all seven steps done: $out"
+out="$(run env BXOS_DESKTOP=KDE "$binary" setup hyprland --yes --json)" || fail 'setup hyprland --yes --json failed'
+echo "$out" | jq -e '.ok and (.data.done | map(.id) == ["packages","bluetooth","bluetooth-resume","images","starter","session-file","session-clean","keys"])' >/dev/null || fail "stdout is not one clean JSON envelope with all eight steps done: $out"
 grep -q '^Name=BxOS$' "$tmp/sessions/bxos.desktop" && grep -q '^Exec=uwsm start' "$tmp/sessions/bxos.desktop" || fail 'the BxOS login session was written'
+[[ -f "$tmp/sessions/plasma.desktop" && -f "$tmp/sessions/bxos.desktop" ]] || fail 'the original session and BxOS were kept'
+[[ ! -e "$tmp/sessions/hyprland.desktop" && ! -e "$tmp/sessions/hyprland-uwsm.desktop" && ! -e "$tmp/sessions/niri.desktop" ]] || fail 'the duplicate login sessions were not removed'
 grep -q '^systemctl enable --now bluetooth.service' "$LOG" || fail "the Bluetooth service is turned on: $(grep systemctl "$LOG")"
 [[ "$(head -n 1 "$tmp/cfg/hypr/hyprland.lua")" == '-- mine' && "$(grep -c '^require("bxos")$' "$tmp/cfg/hypr/hyprland.lua")" == 1 ]] || fail 'existing hyprland.lua was overwritten, or the load line was not added once'
 grep -q 'pacman -S --needed --noconfirm hyprland' "$LOG" || fail 'packages installed'

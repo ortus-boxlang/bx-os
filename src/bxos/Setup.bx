@@ -74,6 +74,51 @@ class Setup {
 		return { syncStale: s.stale, syncWarnOnly: s.warnOnly, syncReason: s.reason, syncFix: s.fix };
 	}
 
+	/**
+	 * The directory that holds the login sessions (BXOS_SESSION_INSTALL_DIR overrides it in tests).
+	 *
+	 * @return The directory path.
+	 */
+	function sessionInstallDir() {
+		return new bxos.util.Env().named( "sessionInstallDir", "/usr/share/wayland-sessions" );
+	}
+
+	/**
+	 * The installed login-session files, as file names (*.desktop only, bxos.desktop included).
+	 *
+	 * @return An array of file names; empty when the directory does not exist.
+	 */
+	function sessionFiles() {
+		var dir = sessionInstallDir();
+		if ( !directoryExists( dir ) ) return [];
+		var out = [];
+		for ( var f in directoryList( dir, false, "name" ) ) if ( reFind( "\.desktop$", f ) ) out.append( f );
+		return out;
+	}
+
+	/**
+	 * The login session the user was already running before BxOS: the installed session file whose DesktopNames
+	 * lists the current desktop (XDG_CURRENT_DESKTOP, or BXOS_DESKTOP for tests), or "" when none matches.
+	 *
+	 * @return The session file name (for example plasma.desktop), or "".
+	 */
+	function originalSessionFile() {
+		var raw = new bxos.util.Desktop().raw();
+		if ( !len( raw ) ) return "";
+		var desktops = listToArray( lCase( raw ), ":" );
+		for ( var f in sessionFiles() ) {
+			if ( f == "bxos.desktop" ) continue;
+			var names = "";
+			try {
+				for ( var line in listToArray( fileRead( sessionInstallDir() & "/" & f ), chr( 10 ) ) ) {
+					if ( left( line, 12 ) == "DesktopNames" ) { names = lCase( trim( mid( line, 14, len( line ) ) ) ); break; }
+				}
+			} catch ( any e ) { continue; }
+			for ( var d in desktops ) if ( len( trim( d ) ) && listFindNoCase( names, trim( d ), ";" ) ) return f;
+		}
+		return "";
+	}
+
 	// Everything SetupPlan needs to know about this machine.
 	function facts() {
 		var nvmDir = new bxos.util.Env().named( "nvmDir", new bxos.util.Env().named( "home", "" ) & "/.nvm" );
@@ -98,6 +143,8 @@ class Setup {
 			hasSudo: variables.inst.hasCommand( "sudo" ),
 			desktop: new bxos.util.Desktop().raw(),
 			sessionType: new bxos.util.Desktop().session(),
+			sessionFiles: sessionFiles(),
+			keepSession: originalSessionFile(),
 			installed: new bxos.Packages( variables.cli, {} ).installedNames(),
 			user: new bxos.util.Env().user(),
 			loginShell: new bxos.util.Env().named( "shell", "" ),
