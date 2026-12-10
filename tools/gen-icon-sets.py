@@ -53,6 +53,15 @@ def neutral(name):
 AI_ROLES = ['mark', 'blue', 'cyan', 'orange', 'green', 'red', 'yellow']
 
 
+WHEEL = ['red', 'orange', 'yellow', 'green', 'cyan', 'blue', 'mark']
+
+
+def palette_of(tint, name):
+	"""Three theme roles for an icon: its tint, a complementary second colour and an analogous third, so one icon shows several theme colours."""
+	i = WHEEL.index(tint) if tint in WHEEL else (sum(ord(c) for c in name) % len(WHEEL))
+	return WHEEL[i], WHEEL[(i + 3 + len(name) % 2) % len(WHEEL)], WHEEL[(i + 1 + len(name) % 3) % len(WHEEL)]
+
+
 def tint_of(name, category):
 	"""The role (or the brand colour) that tints an icon: a hint, else the category's colour; AI agents and models spread over the roles by name."""
 	if name in HINT:
@@ -67,7 +76,7 @@ def drawn_template(name, tint, body):
 	if tint.startswith('#'):
 		hi, c, lo = ('{{ brand_hi %s }}' % tint, '{{ brand %s }}' % tint, '{{ brand_lo %s }}' % tint)
 	else:
-		hi, c, lo = ('{{ icon_%s_hi }}' % tint, '{{ icon_%s }}' % tint, '{{ icon_%s_lo }}' % tint)
+		hi, c, lo = ('{{ icon_%s_hi }}' % tint, '{{ icon_%s }}' % tint, '{{ icon_%s_lo }}' % palette_of(tint, name)[2])
 	return ('<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 128 128">\n<title>%s</title>\n<!-- BxOS icon set. Copyright Ortus Solutions and Luis Majano. Apache License 2.0. -->\n<defs>'
 		'<linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop stop-color="%s"/><stop offset=".55" stop-color="%s"/><stop offset="1" stop-color="%s"/></linearGradient>'
 		'<linearGradient id="gl" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff" stop-opacity=".6"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>'
@@ -85,20 +94,20 @@ def fluent_template(name, file):
 	return head + svg[m.end():].replace('</svg>', '</g>\n</svg>\n')
 
 
-def papercraft_template(orig, name, tint):
+def papercraft_template(orig, name, tint, second='mark', third=None):
 	"""Omarchy's Papercraft drawing, restyled into the BxOS glass look: its flat fills become gradients of the tint, the paper and the body, the
 	dark window tiles turn into glass, shadows turn soft, and the name is neutral."""
 	svg = open(os.path.join(SETS, 'papercraft', orig + '.svg.tpl')).read()
 	svg = re.sub(r'\s*<desc>.*?</desc>', '', svg, flags=re.S)
 	svg = re.sub(r'<title>.*?</title>', '<title>%s</title>' % name, svg)
 	# one vertical gradient per role, light at the top as on the drawn icons
-	grads = ('<linearGradient id="main" x1="0" y1="0" x2="0" y2="1"><stop stop-color="{{ icon_%(t)s_hi }}"/><stop offset=".55" stop-color="{{ icon_%(t)s }}"/><stop offset="1" stop-color="{{ icon_%(t)s_lo }}"/></linearGradient>'
+	grads = ('<linearGradient id="main" x1="0" y1="0" x2="0" y2="1"><stop stop-color="{{ icon_%(t)s_hi }}"/><stop offset=".55" stop-color="{{ icon_%(t)s }}"/><stop offset="1" stop-color="{{ icon_%(c)s_lo }}"/></linearGradient>'
 		'<linearGradient id="bxp" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="{{ icon_paper }}"/></linearGradient>'
-		'<linearGradient id="bxd" x1="0" y1="0" x2="0" y2="1"><stop stop-color="{{ icon_body_hi }}"/><stop offset="1" stop-color="{{ icon_ink }}"/></linearGradient>') % {'t': tint}
+		'<linearGradient id="bxd" x1="0" y1="0" x2="0" y2="1"><stop stop-color="{{ icon_body_hi }}"/><stop offset="1" stop-color="{{ icon_ink }}"/></linearGradient>') % {'t': tint, 'c': third or tint}
 	svg = re.sub(r'<linearGradient id="main".*?</linearGradient>', '', svg, flags=re.S)
 	svg = svg.replace('fill="{{ icon_main }}"', 'fill="url(#main)"').replace('fill="{{ icon_main_end }}"', 'fill="url(#main)"')
 	svg = svg.replace('fill="{{ icon_paper }}"', 'fill="url(#bxp)"').replace('fill="{{ icon_body }}"', 'fill="url(#bxd)"')
-	svg = svg.replace('{{ icon_main_end }}', '{{ icon_%s_hi }}' % tint).replace('{{ icon_main }}', '{{ icon_%s }}' % tint).replace('{{ icon_shadow }}', '{{ icon_shadow_soft }}')
+	svg = svg.replace('{{ icon_mark }}', '{{ icon_%s }}' % second).replace('{{ icon_main_end }}', '{{ icon_%s_hi }}' % tint).replace('{{ icon_main }}', '{{ icon_%s }}' % tint).replace('{{ icon_shadow }}', '{{ icon_shadow_soft }}')
 	if '<defs>' not in svg:
 		svg = re.sub(r'(<svg[^>]*>)', r'\1<defs></defs>', svg, count=1)
 	vb = re.search(r'viewBox="[-\d.]+ [-\d.]+ ([\d.]+)', svg)
@@ -127,11 +136,11 @@ def build():
 			out[name] = fluent_template(name, FLUENT_FOR[orig])
 			source[name] = 'fluent'
 		else:
-			role = tint if not tint.startswith('#') else 'blue'
+			role, second, third = palette_of(tint if not tint.startswith('#') else 'blue', name)
 			# BxOS icons are bare marks with no window tile: where Papercraft draws a bare mark (`-logo`), the plain name uses it too
 			bare = orig + '-logo'
 			src_file = bare if os.path.exists(os.path.join(SETS, 'papercraft', bare + '.svg.tpl')) else orig
-			out[name] = papercraft_template(src_file, name, role)
+			out[name] = papercraft_template(src_file, name, role, second, third)
 			source[name] = 'papercraft'
 		if name != orig:
 			alias[name] = orig

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
   <title>omacalc</title>
-  <defs><linearGradient id="main" x1="0" y1="0" x2="0" y2="1"><stop stop-color="{{ icon_orange_hi }}"/><stop offset=".55" stop-color="{{ icon_orange }}"/><stop offset="1" stop-color="{{ icon_orange_lo }}"/></linearGradient><linearGradient id="bxp" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="{{ icon_paper }}"/></linearGradient><linearGradient id="bxd" x1="0" y1="0" x2="0" y2="1"><stop stop-color="{{ icon_body_hi }}"/><stop offset="1" stop-color="{{ icon_ink }}"/></linearGradient><filter id="bxos-sh" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="6.0" stdDeviation="8.0" flood-color="#000" flood-opacity=".38"/></filter>
+  <defs><linearGradient id="main" x1="0" y1="0" x2="0" y2="1"><stop stop-color="{{ icon_orange_hi }}"/><stop offset=".55" stop-color="{{ icon_orange }}"/><stop offset="1" stop-color="{{ icon_green_lo }}"/></linearGradient><linearGradient id="bxp" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="{{ icon_paper }}"/></linearGradient><linearGradient id="bxd" x1="0" y1="0" x2="0" y2="1"><stop stop-color="{{ icon_body_hi }}"/><stop offset="1" stop-color="{{ icon_ink }}"/></linearGradient><filter id="bxos-sh" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="6.0" stdDeviation="8.0" flood-color="#000" flood-opacity=".38"/></filter>
     <linearGradient id="display" x1="0" y1="0" x2="1" y2="1">
       <stop stop-color="{{ icon_orange }}"/>
       <stop offset="1" stop-color="{{ icon_orange_hi }}"/>
@@ -31,7 +31,7 @@
     </g>
     <!-- Equals, in the accent, standing out as Omacut's trim handles do. -->
     <rect x="320" y="264" width="52" height="148" rx="12" fill="{{ icon_shadow_soft }}" transform="translate(0 6)"/>
-    <rect x="320" y="264" width="52" height="148" rx="12" fill="{{ icon_mark }}"/>
+    <rect x="320" y="264" width="52" height="148" rx="12" fill="{{ icon_blue }}"/>
     <rect x="334" y="324" width="24" height="7" rx="3.5" fill="{{ icon_shadow_soft }}" opacity=".45"/>
     <rect x="334" y="341" width="24" height="7" rx="3.5" fill="{{ icon_shadow_soft }}" opacity=".45"/>
   </g>

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
   <title>omasnap</title>
-  <defs><linearGradient id="main" x1="0" y1="0" x2="0" y2="1"><stop stop-color="{{ icon_red_hi }}"/><stop offset=".55" stop-color="{{ icon_red }}"/><stop offset="1" stop-color="{{ icon_red_lo }}"/></linearGradient><linearGradient id="bxp" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="{{ icon_paper }}"/></linearGradient><linearGradient id="bxd" x1="0" y1="0" x2="0" y2="1"><stop stop-color="{{ icon_body_hi }}"/><stop offset="1" stop-color="{{ icon_ink }}"/></linearGradient><filter id="bxos-sh" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="6.0" stdDeviation="8.0" flood-color="#000" flood-opacity=".38"/></filter>
+  <defs><linearGradient id="main" x1="0" y1="0" x2="0" y2="1"><stop stop-color="{{ icon_red_hi }}"/><stop offset=".55" stop-color="{{ icon_red }}"/><stop offset="1" stop-color="{{ icon_yellow_lo }}"/></linearGradient><linearGradient id="bxp" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="{{ icon_paper }}"/></linearGradient><linearGradient id="bxd" x1="0" y1="0" x2="0" y2="1"><stop stop-color="{{ icon_body_hi }}"/><stop offset="1" stop-color="{{ icon_ink }}"/></linearGradient><filter id="bxos-sh" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="6.0" stdDeviation="8.0" flood-color="#000" flood-opacity=".38"/></filter>
     <linearGradient id="snap" x1="0" y1="0" x2="1" y2="1">
       <stop stop-color="{{ icon_red }}"/>
       <stop offset="1" stop-color="{{ icon_red_hi }}"/>
@@ -18,7 +18,7 @@
     <rect x="196" y="204" width="208" height="176" rx="16" fill="url(#snap)"/>
     <rect x="222" y="334" width="96" height="14" rx="7" fill="{{ icon_shadow_soft }}" opacity=".35"/>
     <!-- Crop corners around it. -->
-    <path d="M172 228V200Q172 180 192 180H220M380 180H408Q428 180 428 200V228M428 356V384Q428 404 408 404H380M220 404H192Q172 404 172 384V356" fill="none" stroke="{{ icon_mark }}" stroke-width="14" stroke-linecap="round"/>
+    <path d="M172 228V200Q172 180 192 180H220M380 180H408Q428 180 428 200V228M428 356V384Q428 404 408 404H380M220 404H192Q172 404 172 384V356" fill="none" stroke="{{ icon_cyan }}" stroke-width="14" stroke-linecap="round"/>
     <!-- Annotation arrow pointing into the snap. -->
     <path d="M112 236L262 300M262 300L210 302M262 300L236 256" fill="none" stroke="{{ icon_shadow_soft }}" stroke-width="20" stroke-linecap="round" stroke-linejoin="round" transform="translate(0 6)"/>
     <path d="M112 236L262 300M262 300L210 302M262 300L236 256" fill="none" stroke="{{ icon_orange }}" stroke-width="20" stroke-linecap="round" stroke-linejoin="round"/>

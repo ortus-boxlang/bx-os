@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
   <title>org.gnome.Papers</title>
-  <defs><linearGradient id="main" x1="0" y1="0" x2="0" y2="1"><stop stop-color="{{ icon_blue_hi }}"/><stop offset=".55" stop-color="{{ icon_blue }}"/><stop offset="1" stop-color="{{ icon_blue_lo }}"/></linearGradient><linearGradient id="bxp" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="{{ icon_paper }}"/></linearGradient><linearGradient id="bxd" x1="0" y1="0" x2="0" y2="1"><stop stop-color="{{ icon_body_hi }}"/><stop offset="1" stop-color="{{ icon_ink }}"/></linearGradient><filter id="bxos-sh" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="6.0" stdDeviation="8.0" flood-color="#000" flood-opacity=".38"/></filter>
+  <defs><linearGradient id="main" x1="0" y1="0" x2="0" y2="1"><stop stop-color="{{ icon_blue_hi }}"/><stop offset=".55" stop-color="{{ icon_blue }}"/><stop offset="1" stop-color="{{ icon_red_lo }}"/></linearGradient><linearGradient id="bxp" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="{{ icon_paper }}"/></linearGradient><linearGradient id="bxd" x1="0" y1="0" x2="0" y2="1"><stop stop-color="{{ icon_body_hi }}"/><stop offset="1" stop-color="{{ icon_ink }}"/></linearGradient><filter id="bxos-sh" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="6.0" stdDeviation="8.0" flood-color="#000" flood-opacity=".38"/></filter>
     
   </defs>
 <g filter="url(#bxos-sh)">
@@ -25,8 +25,8 @@
     </g>
     <circle cx="332" cy="338" r="50" fill="url(#bxp)"/>
     <rect x="304" y="330" width="56" height="16" rx="8" fill="{{ icon_ink }}"/>
-    <path d="M368 374L414 420" fill="none" stroke="{{ icon_mark }}" stroke-width="28" stroke-linecap="round"/>
-    <circle cx="332" cy="338" r="50" fill="none" stroke="{{ icon_mark }}" stroke-width="22"/>
+    <path d="M368 374L414 420" fill="none" stroke="{{ icon_orange }}" stroke-width="28" stroke-linecap="round"/>
+    <circle cx="332" cy="338" r="50" fill="none" stroke="{{ icon_orange }}" stroke-width="22"/>
   </g>
 </g>
 </svg>
