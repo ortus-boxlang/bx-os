@@ -442,6 +442,9 @@ local function footer()
 			-- opening a panel replaces the open one, so there is no close first
 			noctalia.togglePanel("bxos/quick:themes")
 		end),
+		b("f-icons", "icons", "Icons", function()
+			noctalia.togglePanel("bxos/quick:icons")
+		end),
 		b("f-wall", "photo", "Wallpaper", function()
 			noctalia.runAsync({ "noctalia", "msg", "panel-open", "wallpaper" })
 		end),

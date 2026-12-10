@@ -1,6 +1,6 @@
 # Icon sets
 
-Six collections are planned for BxOS. `bxos appearance icons list` will show them.
+Six collections ship with BxOS, and `bxos appearance icons list` shows them. The four with templates travel in the release bundle (`bootstrap/install.sh` copies this folder to `~/.local/share/bxos/icon-sets`, like the wallpapers); `papirus` and `fluent` are system packages.
 
 | Set | What it is | Source |
 |---|---|---|
@@ -22,3 +22,8 @@ Inspired by Omarchy's icon sets, and thank you to them for the idea and the art.
 
 A `*.svg.tpl` file is an icon named after the `Icon=` of a desktop entry, with colour placeholders such as `{{ icon_main }}`
 that `bxos appearance icons` fills from the active theme (see `IconPalette` and `IconRecolor`).
+
+Placeholders: `{{ icon_ROLE }}` with ROLE one of main, main_end, mark, paper, body, edge, ink, shadow, contrast, red, orange, yellow, green, cyan, blue
+(add `_hi` to mix 45% toward white, `_lo` to mix 28% toward black), `{{ icon_body_hi }}`, `{{ icon_shadow_soft }}`, `{{ brand #hex }}` (a brand colour toned down toward the theme)
+and `{{ shift #hex }}` (a hue turned to the theme's blue). A theme can set any role itself with `icon_main = "#rrggbb"` in its colors.toml.
+Sets you install with `bxos appearance icons install` live in `~/.local/share/bxos/icon-sets-user`.

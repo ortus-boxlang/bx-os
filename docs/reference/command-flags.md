@@ -104,9 +104,9 @@ Type `value` is written `--flag=VALUE`, `bool` is written bare, and `any` was fo
 | `theme` | `--keep-look` | bool |  | Leave the bar, dock and island settings as they are |
 | `theme` | `--mode` | value | `dark` | Light or dark choice for this set: theme, dark, light or auto |
 | `theme` | `--name` | value | `mine` | Name to save an installed or imported theme under |
-| `appearance` | `--theme` | value |  | Theme to draw icons in (default: the active theme) |
+| `appearance` | `--theme` | value | `tokyo-night` | Theme to draw icons in (default: the active theme) |
 | `appearance` | `--out` | value |  | HTML file for the icon contact sheet (icons preview) |
-| `appearance` | `--name` | value |  | Name to keep an installed icon set under |
+| `appearance` | `--name` | value | `mine` | Name to keep an installed icon set under |
 | `screensaver` | `--effect` | value |  | Run this one effect instead of letting the effects take turns |
 | `screensaver` | `--idle` | bool |  | Mark the start as coming from the idle watcher |
 | `cast` | `--to` | value |  | Name of the TV or Apple TV (see cast list) |
