@@ -1,0 +1,134 @@
+/**
+ * Fills an icon template (.svg.tpl) from an icon palette, so an icon set follows the theme.
+ *
+ * A template carries placeholders written {{ NAME }} or {{ NAME #rrggbb }}:
+ *   {{ icon_ROLE }}            a role of IconPalette (main, main_end, mark, paper, body, edge, ink, shadow, contrast, red, orange, yellow, green, cyan, blue)
+ *   {{ icon_ROLE_hi }} / _lo   the role lightened 45% or darkened 28%
+ *   {{ icon_body_hi }}         the body lightened 18%
+ *   {{ icon_shadow_soft }}     the shadow colour with 25% opacity (#rrggbbaa)
+ *   {{ brand #rrggbb }}        a brand colour, its saturation cut to 70% and pulled 30% toward the main colour (also brand_hi and brand_lo)
+ *   {{ shift #rrggbb }}        a fixed colour whose hue is turned so a Fluent blue lands on the theme's blue
+ * The sets are made by tools/gen-icon-sets.py; IconSets writes the filled files. A placeholder it does not know is left as it is (see unresolved()).
+ */
+class IconRecolor {
+	/**
+	 * Creates the recolourer.
+	 *
+	 * @return The recolourer.
+	 */
+	function init() {
+		variables.ic = new bxos.IconColor();
+		return this;
+	}
+
+	/**
+	 * Fills a template with a palette.
+	 *
+	 * @param tpl The text of a .svg.tpl.
+	 * @param palette An IconPalette palette (a struct with a #rrggbb value per role).
+	 *
+	 * @return The SVG text with every known placeholder replaced.
+	 */
+	function fill( tpl, palette ) {
+		var text = arguments.tpl;
+		if ( !find( "{{", text ) ) return text;
+		var dh = turn( arguments.palette );
+		var out = [];
+		var at = 1;
+		var re = "\{\{\s*([a-z_]+)(?:\s+([##][0-9a-fA-F]{6}))?\s*\}\}";
+		while ( true ) {
+			var m = reFind( re, text, at, true );
+			if ( !m.pos[ 1 ] ) break;
+			out.append( mid( text, at, m.pos[ 1 ] - at ) );
+			var key = mid( text, m.pos[ 2 ], m.len[ 2 ] );
+			var arg = m.pos.len() >= 3 && m.pos[ 3 ] > 0 ? mid( text, m.pos[ 3 ], m.len[ 3 ] ) : "";
+			var value = valueOf( key, arg, arguments.palette, dh );
+			out.append( len( value ) ? value : mid( text, m.pos[ 1 ], m.len[ 1 ] ) );
+			at = m.pos[ 1 ] + m.len[ 1 ];
+		}
+		out.append( mid( text, at, len( text ) - at + 1 ) );
+		return arrayToList( out, "" );
+	}
+
+	/**
+	 * Fills a template file and writes the result.
+	 *
+	 * @param src The path of the .svg.tpl.
+	 * @param dest The path of the .svg to write (its folder is made when missing).
+	 * @param palette An IconPalette palette.
+	 *
+	 * @return Nothing.
+	 */
+	function fillFile( src, dest, palette ) {
+		var folder = getDirectoryFromPath( arguments.dest );
+		if ( !directoryExists( folder ) ) directoryCreate( folder, true );
+		fileWrite( arguments.dest, fill( fileRead( arguments.src ), arguments.palette ) );
+	}
+
+	/**
+	 * Lists the placeholders of a template that a palette cannot fill.
+	 *
+	 * @param tpl The text of a .svg.tpl.
+	 * @param palette An IconPalette palette.
+	 *
+	 * @return An array of placeholder names (empty when the template is complete).
+	 */
+	function unresolved( tpl, palette ) {
+		var miss = [];
+		var at = 1;
+		var re = "\{\{\s*([a-z_]+)(?:\s+([##][0-9a-fA-F]{6}))?\s*\}\}";
+		var dh = turn( arguments.palette );
+		while ( true ) {
+			var m = reFind( re, arguments.tpl, at, true );
+			if ( !m.pos[ 1 ] ) break;
+			var key = mid( arguments.tpl, m.pos[ 2 ], m.len[ 2 ] );
+			var arg = m.pos.len() >= 3 && m.pos[ 3 ] > 0 ? mid( arguments.tpl, m.pos[ 3 ], m.len[ 3 ] ) : "";
+			if ( !len( valueOf( key, arg, arguments.palette, dh ) ) ) miss.append( key );
+			at = m.pos[ 1 ] + m.len[ 1 ];
+		}
+		return miss;
+	}
+
+	/**
+	 * The hue turn that brings Fluent's blue (210 degrees) to the theme's blue.
+	 *
+	 * @param palette An IconPalette palette.
+	 *
+	 * @return The turn in degrees, -180 to 180.
+	 */
+	function turn( palette ) {
+		var d = variables.ic.hue( arguments.palette.blue ) - 210 + 180;
+		return d - 360 * floor( d / 360 ) - 180;
+	}
+
+	/**
+	 * The value of one placeholder.
+	 *
+	 * @param key The placeholder name (icon_main, brand_hi, shift, ...).
+	 * @param arg The #rrggbb argument of brand and shift, "" for the others.
+	 * @param palette An IconPalette palette.
+	 * @param dh The hue turn of turn().
+	 *
+	 * @return The colour text, or "" when the placeholder is not known.
+	 */
+	function valueOf( key, arg, palette, dh ) {
+		var k = arguments.key;
+		var p = arguments.palette;
+		if ( k == "shift" ) return len( arguments.arg ) ? variables.ic.shift( arguments.arg, arguments.dh ) : "";
+		if ( left( k, 5 ) == "brand" ) {
+			if ( !len( arguments.arg ) ) return "";
+			var c = variables.ic.mix( variables.ic.mute( arguments.arg, 0.7 ), p.main, 0.3 );
+			if ( k == "brand_hi" ) return variables.ic.mix( c, "##ffffff", 0.45 );
+			if ( k == "brand_lo" ) return variables.ic.mix( c, "##000000", 0.28 );
+			return k == "brand" ? c : "";
+		}
+		if ( left( k, 5 ) != "icon_" ) return "";
+		var role = mid( k, 6, len( k ) );
+		if ( role == "shadow_soft" ) return p.shadow & "40";
+		if ( role == "body_hi" ) return variables.ic.mix( p.body, "##ffffff", 0.18 );
+		if ( structKeyExists( p, role ) ) return p[ role ];
+		if ( right( role, 3 ) == "_hi" && structKeyExists( p, left( role, len( role ) - 3 ) ) ) return variables.ic.mix( p[ left( role, len( role ) - 3 ) ], "##ffffff", 0.45 );
+		if ( right( role, 3 ) == "_lo" && structKeyExists( p, left( role, len( role ) - 3 ) ) ) return variables.ic.mix( p[ left( role, len( role ) - 3 ) ], "##000000", 0.28 );
+		return "";
+	}
+}

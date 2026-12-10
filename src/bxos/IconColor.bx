@@ -1,0 +1,186 @@
+/**
+ * Colour maths for the icon sets (pure, no I/O): hue, saturation and lightness, mixing, and the hue turn used to bring a fixed colour to a theme.
+ *
+ * Used by IconPalette (which derives the icon roles from a theme) and IconRecolor (which fills a template). The results follow Python's colorsys,
+ * the same maths as Omarchy's omarchy-theme-icon-palette, so a palette here matches the one that script prints.
+ */
+class IconColor {
+	/**
+	 * Creates the helper.
+	 *
+	 * @return The helper.
+	 */
+	function init() {
+		variables.tc = new bxos.ThemeColors();
+		return this;
+	}
+
+	/**
+	 * Tells whether a value is a #rrggbb colour.
+	 *
+	 * @param c The value to look at.
+	 *
+	 * @return True for a six digit hex colour with a leading #.
+	 */
+	function isHex( c ) {
+		return isSimpleValue( arguments.c ) && reFind( "^[##][0-9a-fA-F]{6}$", arguments.c ) > 0;
+	}
+
+	/**
+	 * Converts a colour to hue, lightness and saturation (colorsys.rgb_to_hls).
+	 *
+	 * @param c A #rrggbb colour.
+	 *
+	 * @return A struct { h, l, s }: h in degrees (0 to 360), l and s from 0 to 1.
+	 */
+	function hls( c ) {
+		var rgb = variables.tc.toRgb( arguments.c );
+		var r = rgb[ 1 ] / 255;
+		var g = rgb[ 2 ] / 255;
+		var b = rgb[ 3 ] / 255;
+		var hi = max( r, max( g, b ) );
+		var lo = min( r, min( g, b ) );
+		var l = ( hi + lo ) / 2;
+		if ( hi == lo ) return { h: 0, l: l, s: 0 };
+		var d = hi - lo;
+		var s = l <= 0.5 ? d / ( hi + lo ) : d / ( 2 - hi - lo );
+		var h = 0;
+		if ( hi == r ) h = ( g - b ) / d;
+		else if ( hi == g ) h = 2 + ( b - r ) / d;
+		else h = 4 + ( r - g ) / d;
+		h = h / 6 * 360;
+		if ( h < 0 ) h += 360;
+		return { h: h, l: l, s: s };
+	}
+
+	/**
+	 * Converts hue, lightness and saturation back to a colour (colorsys.hls_to_rgb).
+	 *
+	 * @param h The hue in degrees (any value, it wraps).
+	 * @param l The lightness, 0 to 1.
+	 * @param s The saturation, 0 to 1.
+	 *
+	 * @return The colour as #rrggbb.
+	 */
+	function fromHls( h, l, s ) {
+		var hh = arguments.h / 360;
+		hh = hh - floor( hh );
+		if ( arguments.s == 0 ) return variables.tc.toHex( arguments.l * 255, arguments.l * 255, arguments.l * 255 );
+		var q = arguments.l < 0.5 ? arguments.l * ( 1 + arguments.s ) : arguments.l + arguments.s - arguments.l * arguments.s;
+		var p = 2 * arguments.l - q;
+		return variables.tc.toHex( channelOf( p, q, hh + 1 / 3 ) * 255, channelOf( p, q, hh ) * 255, channelOf( p, q, hh - 1 / 3 ) * 255 );
+	}
+
+	/**
+	 * One channel of the HLS to RGB conversion.
+	 *
+	 * @param p The lower bound of the channel.
+	 * @param q The upper bound of the channel.
+	 * @param t The hue position, shifted by a third per channel.
+	 *
+	 * @return The channel from 0 to 1.
+	 */
+	function channelOf( p, q, t ) {
+		var x = arguments.t;
+		if ( x < 0 ) x += 1;
+		if ( x > 1 ) x -= 1;
+		if ( x < 1 / 6 ) return arguments.p + ( arguments.q - arguments.p ) * 6 * x;
+		if ( x < 1 / 2 ) return arguments.q;
+		if ( x < 2 / 3 ) return arguments.p + ( arguments.q - arguments.p ) * ( 2 / 3 - x ) * 6;
+		return arguments.p;
+	}
+
+	/**
+	 * The hue of a colour.
+	 *
+	 * @param c A #rrggbb colour.
+	 *
+	 * @return The hue in degrees.
+	 */
+	function hue( c ) { return hls( arguments.c ).h; }
+
+	/**
+	 * The saturation of a colour.
+	 *
+	 * @param c A #rrggbb colour.
+	 *
+	 * @return The saturation, 0 to 1.
+	 */
+	function sat( c ) { return hls( arguments.c ).s; }
+
+	/**
+	 * The lightness of a colour.
+	 *
+	 * @param c A #rrggbb colour.
+	 *
+	 * @return The lightness, 0 to 1.
+	 */
+	function light( c ) { return hls( arguments.c ).l; }
+
+	/**
+	 * The distance between two hues on the colour wheel.
+	 *
+	 * @param a A #rrggbb colour.
+	 * @param b Another #rrggbb colour.
+	 *
+	 * @return The smaller angle between them, 0 to 180 degrees.
+	 */
+	function gap( a, b ) {
+		var d = abs( hue( arguments.a ) - hue( arguments.b ) );
+		return d > 180 ? 360 - d : d;
+	}
+
+	/**
+	 * The distance between two colours (the length of the channel difference, each channel scaled to 0 to 1).
+	 *
+	 * @param a A #rrggbb colour.
+	 * @param b Another #rrggbb colour.
+	 *
+	 * @return The distance, 0 (the same) to about 1.73.
+	 */
+	function dist( a, b ) {
+		var x = variables.tc.toRgb( arguments.a );
+		var y = variables.tc.toRgb( arguments.b );
+		var sum = 0;
+		for ( var i = 1; i <= 3; i++ ) sum += ( ( x[ i ] - y[ i ] ) / 255 ) ^ 2;
+		return sqr( sum );
+	}
+
+	/**
+	 * Mixes two colours.
+	 *
+	 * @param a The first colour.
+	 * @param b The second colour.
+	 * @param t The share of the second, 0 (all a) to 1 (all b).
+	 *
+	 * @return The mixed colour as #rrggbb.
+	 */
+	function mix( a, b, t ) { return variables.tc.mix( arguments.a, arguments.b, arguments.t ); }
+
+	/**
+	 * Scales a colour's saturation, so a loud brand colour sits calmer next to a theme.
+	 *
+	 * @param c A #rrggbb colour.
+	 * @param k The factor, 0 (grey) to 1 (unchanged).
+	 *
+	 * @return The calmer colour as #rrggbb.
+	 */
+	function mute( c, k ) {
+		var v = hls( arguments.c );
+		return fromHls( v.h, v.l, v.s * arguments.k );
+	}
+
+	/**
+	 * Turns the hue of a saturated colour (a grey stays grey).
+	 *
+	 * @param c A #rrggbb colour.
+	 * @param dh The turn in degrees.
+	 *
+	 * @return The turned colour as #rrggbb.
+	 */
+	function shift( c, dh ) {
+		var v = hls( arguments.c );
+		if ( v.s <= 0.15 ) return fromHls( v.h, v.l, v.s );
+		return fromHls( v.h + arguments.dh, v.l, v.s );
+	}
+}

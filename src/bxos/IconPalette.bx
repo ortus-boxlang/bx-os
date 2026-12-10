@@ -1,0 +1,213 @@
+/**
+ * The colours an icon set is drawn with, derived from a theme's colours (pure, no I/O).
+ *
+ * The roles are Omarchy's (omarchy-theme-icon-palette): main, main_end, mark, paper, body, edge, ink, shadow, contrast, red and orange, read the right way
+ * round in light themes. BxOS adds yellow, green, cyan and blue (the theme's own), which its multi-colour icons use. A theme can choose any role itself
+ * by writing icon_main, icon_mark and so on in its colors.toml. Feeds IconRecolor; `bxos appearance icons` reads the active theme through it.
+ */
+class IconPalette {
+	/**
+	 * Creates the palette deriver.
+	 *
+	 * @return The deriver.
+	 */
+	function init() {
+		variables.ic = new bxos.IconColor();
+		variables.tc = new bxos.ThemeColors();
+		return this;
+	}
+
+	/**
+	 * The icon roles of every colour role a template may name.
+	 *
+	 * @return The role names: main, main_end, mark, paper, body, edge, ink, shadow, contrast, red, orange, yellow, green, cyan, blue.
+	 */
+	function roles() {
+		return [ "main", "main_end", "mark", "paper", "body", "edge", "ink", "shadow", "contrast", "red", "orange", "yellow", "green", "cyan", "blue" ];
+	}
+
+	/**
+	 * Derives the icon palette from the text of a theme's colors.toml.
+	 *
+	 * @param colorsText The text of a colors.toml (either shape ThemeColors reads).
+	 *
+	 * @return A struct { ok, palette, errors }: palette has a #rrggbb value for every role, and is empty when the theme cannot be read.
+	 */
+	function fromText( colorsText ) {
+		var parsed = variables.tc.parse( arguments.colorsText );
+		if ( !parsed.ok ) return { ok: false, palette: {}, errors: parsed.errors };
+		return { ok: true, palette: derive( parsed.colors ), errors: [] };
+	}
+
+	/**
+	 * Derives the icon palette from parsed theme colours.
+	 *
+	 * @param colors The colours of a theme (ThemeColors.parse().colors): at least accent, background and foreground.
+	 *
+	 * @return A struct with a #rrggbb value for every role of roles().
+	 */
+	function derive( colors ) {
+		var c = named( arguments.colors );
+		var bg = c.background;
+		var fg = c.foreground;
+		var light = structKeyExists( c, "mode" ) && c.mode == "light";
+		var paper = "";
+		var body = "";
+		var shadow = "";
+		if ( light ) {
+			paper = bg;
+			body = distinct( c, "lighter_background", bg, 0.02, variables.ic.mix( bg, fg, 0.06 ) );
+			shadow = variables.ic.mix( distinct( c, "dark_background", bg, 0.02, variables.ic.mix( bg, fg, 0.1 ) ), fg, 0.35 );
+		} else {
+			paper = distinct( c, "bright_foreground", bg, 0.3, fg );
+			body = bg;
+			shadow = structKeyExists( c, "darker_background" ) ? c.darker_background : "";
+			if ( !variables.ic.isHex( shadow ) || variables.ic.light( shadow ) > variables.ic.light( bg ) + 0.05 ) shadow = variables.ic.mix( bg, "##000000", 0.5 );
+		}
+		// neutrals a theme sets itself come first, the roles below derive from them
+		if ( structKeyExists( c, "icon_paper" ) ) paper = c.icon_paper;
+		if ( structKeyExists( c, "icon_body" ) ) body = c.icon_body;
+		if ( structKeyExists( c, "icon_shadow" ) ) shadow = c.icon_shadow;
+		var contrast = light ? fg : shadow;
+		var edge = structKeyExists( c, "muted" ) ? c.muted : "";
+		if ( !variables.ic.isHex( edge ) || variables.ic.dist( edge, body ) <= 0.08 || variables.ic.dist( edge, paper ) <= 0.15 || variables.ic.dist( edge, fg ) <= 0.05 ) edge = variables.ic.mix( body, fg, 0.25 );
+		var ink = structKeyExists( c, "dark_foreground" ) ? c.dark_foreground : "";
+		if ( !variables.ic.isHex( ink ) || variables.ic.dist( ink, paper ) <= 0.15 ) ink = variables.ic.mix( paper, body, 0.55 );
+
+		var main = c.accent;
+		if ( ( variables.ic.sat( main ) < 0.2 || variables.ic.dist( main, paper ) <= 0.25 ) && structKeyExists( c, "blue" ) ) main = c.blue;
+		if ( structKeyExists( c, "icon_main" ) ) main = c.icon_main;
+
+		var mark = pick( c, "bright_magenta magenta", 245, 290, main );
+		if ( !len( mark ) ) mark = pick( c, "yellow bright_yellow green orange", 30, 55, main );
+		if ( !len( mark ) ) mark = vivid( c, main );
+		if ( !len( mark ) && isBare( c ) && variables.ic.sat( main ) >= 0.2 ) mark = variables.ic.fromHls( variables.ic.hue( main ) + 40, variables.ic.light( main ), variables.ic.sat( main ) );
+		if ( !len( mark ) ) mark = variables.ic.mix( fg, edge, 0.5 );
+		if ( structKeyExists( c, "icon_mark" ) ) mark = c.icon_mark;
+
+		var red = structKeyExists( c, "red" ) ? c.red : "";
+		if ( !variables.ic.isHex( red ) || ( isBare( c ) && variables.ic.sat( red ) < 0.2 ) ) red = drawn( main, 355 );
+		var orange = structKeyExists( c, "orange" ) ? c.orange : "";
+		if ( !variables.ic.isHex( orange ) || ( isBare( c ) && variables.ic.sat( orange ) < 0.2 ) ) orange = drawn( main, 25 );
+
+		var p = {
+			main: main, main_end: variables.ic.mix( main, paper, 0.3 ), mark: mark, paper: paper, body: body, edge: edge, ink: ink,
+			shadow: shadow, contrast: contrast, red: red, orange: orange,
+			yellow: structKeyExists( c, "yellow" ) ? c.yellow : orange,
+			green: structKeyExists( c, "green" ) ? c.green : main,
+			cyan: structKeyExists( c, "cyan" ) ? c.cyan : main,
+			blue: structKeyExists( c, "blue" ) ? c.blue : main
+		};
+		// a theme that chooses a role itself wins
+		for ( var r in roles() ) if ( structKeyExists( c, "icon_" & r ) && variables.ic.isHex( c[ "icon_" & r ] ) ) p[ r ] = c[ "icon_" & r ];
+		return p;
+	}
+
+	/**
+	 * A copy of the theme colours with the named hues filled in from the ANSI slots when a theme only has those.
+	 *
+	 * @param colors Parsed theme colours.
+	 *
+	 * @return A new struct, the argument untouched.
+	 */
+	function named( colors ) {
+		var c = duplicate( arguments.colors );
+		var slots = { red: 1, green: 2, yellow: 3, blue: 4, magenta: 5, cyan: 6 };
+		for ( var n in slots ) {
+			if ( !structKeyExists( c, n ) && structKeyExists( c, "color" & slots[ n ] ) ) c[ n ] = c[ "color" & slots[ n ] ];
+			if ( !structKeyExists( c, "bright_" & n ) && structKeyExists( c, "color" & ( slots[ n ] + 8 ) ) ) c[ "bright_" & n ] = c[ "color" & ( slots[ n ] + 8 ) ];
+		}
+		return c;
+	}
+
+	/**
+	 * A theme colour that stands apart from another one, else a fallback.
+	 *
+	 * @param c The theme colours.
+	 * @param key The colour to look at.
+	 * @param from The colour it has to stand apart from.
+	 * @param apart The least distance (see IconColor.dist).
+	 * @param fallback What to use when the colour is missing or too close.
+	 *
+	 * @return The colour or the fallback.
+	 */
+	function distinct( c, key, from, apart, fallback ) {
+		var v = structKeyExists( arguments.c, arguments.key ) ? arguments.c[ arguments.key ] : "";
+		return variables.ic.isHex( v ) && variables.ic.dist( v, arguments.from ) > arguments.apart ? v : arguments.fallback;
+	}
+
+	/**
+	 * The first of some colours whose hue lies in a range and that stands apart from the main colour.
+	 *
+	 * @param c The theme colours.
+	 * @param keys A space separated list of colour names, in order of preference.
+	 * @param lo The lowest hue in degrees.
+	 * @param hi The highest hue in degrees.
+	 * @param main The main colour the pick has to differ from.
+	 *
+	 * @return The colour, or "" when none fits.
+	 */
+	function pick( c, keys, lo, hi, main ) {
+		for ( var k in listToArray( arguments.keys, " " ) ) {
+			var v = structKeyExists( arguments.c, k ) ? arguments.c[ k ] : "";
+			if ( variables.ic.isHex( v ) && variables.ic.sat( v ) >= 0.12 && variables.ic.hue( v ) >= arguments.lo && variables.ic.hue( v ) <= arguments.hi && variables.ic.gap( v, arguments.main ) >= 25 ) return v;
+		}
+		return "";
+	}
+
+	/**
+	 * The most vivid hue of the theme that differs from the main colour.
+	 *
+	 * @param c The theme colours.
+	 * @param main The main colour.
+	 *
+	 * @return The colour, or "" when none is vivid enough.
+	 */
+	function vivid( c, main ) {
+		var best = "";
+		for ( var k in hueKeys() ) {
+			var v = structKeyExists( arguments.c, k ) ? arguments.c[ k ] : "";
+			if ( variables.ic.isHex( v ) && variables.ic.sat( v ) >= 0.35 && variables.ic.gap( v, arguments.main ) >= 40 && variables.ic.light( v ) >= 0.3 && variables.ic.light( v ) <= 0.85 && ( !len( best ) || variables.ic.sat( v ) > variables.ic.sat( best ) ) ) best = v;
+		}
+		return best;
+	}
+
+	/**
+	 * The names of the theme colours that are hues.
+	 *
+	 * @return The list of names.
+	 */
+	function hueKeys() {
+		return [ "red", "orange", "yellow", "green", "cyan", "blue", "magenta", "bright_red", "bright_yellow", "bright_green", "bright_cyan", "bright_blue", "bright_magenta" ];
+	}
+
+	/**
+	 * Tells whether a theme names no colours of its own (only an accent, a background and a foreground).
+	 *
+	 * @param c The theme colours.
+	 *
+	 * @return True when the palette has no hue besides the accent.
+	 */
+	function isBare( c ) {
+		if ( structKeyExists( arguments.c, "red" ) && variables.ic.isHex( arguments.c.red ) && variables.ic.dist( arguments.c.red, arguments.c.foreground ) > 0.05 ) return false;
+		for ( var k in hueKeys() ) {
+			var v = structKeyExists( arguments.c, k ) ? arguments.c[ k ] : "";
+			if ( variables.ic.isHex( v ) && variables.ic.sat( v ) >= 0.2 && variables.ic.dist( v, arguments.c.accent ) > 0.05 ) return false;
+		}
+		return true;
+	}
+
+	/**
+	 * A colour of the given hue in the main colour's strength, for a theme that has none of its own.
+	 *
+	 * @param main The main colour.
+	 * @param h The hue in degrees.
+	 *
+	 * @return The colour as #rrggbb.
+	 */
+	function drawn( main, h ) {
+		var s = max( variables.ic.sat( arguments.main ), 0.55 );
+		var l = min( max( variables.ic.light( arguments.main ), 0.5 ), 0.65 );
+		return variables.ic.fromHls( arguments.h, l, s );
+	}
+}

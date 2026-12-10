@@ -114,22 +114,29 @@ The menu has all of this under Appearance.
 
 ## Icons
 
-BxOS has its own icon theme, **BxOS**: superellipse tiles with a vertical glow and a white Phosphor duotone glyph, one color per kind (develop green, system blue, look purple, control indigo, utility amber). It covers what BxOS itself owns: the BxOS laptop and the app grid, the Develop, System and Look folders, the Setup Wizard, Runner menu, Control Center, About, and one icon for every page of `bxos tui list`. Everything else is Papirus-Dark: the theme inherits it (`Inherits=Papirus-Dark,hicolor`), so apps look as they do in Papirus.
+Six collections, one chooser: `bxos appearance icons list`, or **Icons** in the Appearance menu and the quick settings (a panel like the theme switcher).
 
-![The BxOS icons at 16 to 128 px](../assets/bxos-icon-theme.png)
-
-| ![The XFCE application menu with the BxOS folder open](../assets/screenshots/icons-xfce-menu.webp)<br>**The application menu** (XFCE) | ![Rofi as an icon grid with the BxOS launchers](../assets/screenshots/icons-launcher-grid.webp)<br>**A launcher grid** (Rofi) |
+| Set | What it is |
 |---|---|
+| `bxos` | Our own icons: 182 bare marks with a transparent background, drawn in your theme's colours. The default. |
+| `bxos-tiles` | The same 182 icons on a frosted glass tile. |
+| `papercraft`, `arcade` | Omarchy's sets, as they are (MIT, credit in `NOTICE`). |
+| `papirus` | Papirus-Dark, installed from `papirus-icon-theme` when you pick it. |
+| `fluent` | Fluent (vinceliuice), a system package you install yourself (AUR `fluent-icon-theme` on Arch). |
+
+The first four travel in the release bundle like the wallpapers (`~/.local/share/bxos/icon-sets`). BxOS draws them in the colours of the active theme into `~/.local/share/icons/BxOS-Icons`, and draws them again whenever the theme changes. That theme inherits the BxOS launcher icons, Papirus-Dark and hicolor, so an app a set does not cover still shows an icon.
 
 ```bash
-bxos appearance icons status
-bxos appearance icons bxos --yes     # the default after `bxos init` / setup: BxOS icons over Papirus-Dark
-bxos appearance icons papirus --yes   # Papirus-Dark alone; the BxOS launchers use the stock names again
+bxos appearance icons list
+bxos appearance icons papercraft --yes        # choose a set (a plan without --yes)
+bxos appearance icons next --yes              # or random: pick among the sets you can use now
+bxos appearance icons redraw                  # draw again by hand (--theme=NAME for another theme)
+bxos appearance icons preview bxos-tiles --theme=nord --out=/tmp/tiles.html
+bxos appearance icons install https://github.com/you/icons.git --name=mine --yes
+bxos appearance icons remove mine --yes       # only sets you installed
 ```
 
-The icon set is not a question in the wizard: setup applies `bxos`, and this command switches later. It installs `papirus-icon-theme` (Arch `extra`, in the default tier of the catalog) when Papirus-Dark is missing, writes the theme to `~/.local/share/icons/BxOS`, and sets GTK (gsettings, the settings.ini line when the file has one, xfconf on XFCE), Qt (`qt6ct.conf`), and the runner (Rofi, Fuzzel and Wofi through `bxos runner icon-theme`). The application-menu launchers (`bxos launchers on`) are rewritten to follow it. It writes files, so without `--yes` it prints the plan (exit 2). The glyphs are [Phosphor Icons](https://phosphoricons.com) (MIT); the licence is installed with the theme.
-
-A theme-less icon name never leaves a gap: with `papirus`, or when an older BxOS has no theme installed, the launchers and the runner menu use the stock Papirus names (`applications-development`, `system-run`) and the plain `bxos` icon.
+An icon set of your own is a folder (or git repository) with `.svg.tpl` files, written with colour placeholders such as `{{ icon_main }}` or `{{ icon_body }}` (see `assets/icons/sets/README.md`), or plain `.svg` files. Setup applies `bxos`. Choosing a set writes the theme, sets GTK (gsettings, the settings.ini line when the file has one, xfconf on XFCE), Qt (`qt6ct.conf`) and the runner (Rofi, Fuzzel and Wofi through `bxos runner icon-theme`), and rewrites the application-menu launchers (`bxos launchers on`). It writes files, so without `--yes` it prints the plan (exit 2). With `papirus` or `fluent` the launchers use the stock names (`applications-development`, `system-run`).
 
 ## Where the changes go
 

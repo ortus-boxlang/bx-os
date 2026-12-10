@@ -1,33 +1,88 @@
-// Which icon set the desktop uses (`bxos appearance icons`), read from ~/.config/bxos/appearance.json (icons.set: "bxos" or "papirus"), and the icon name
-// a BxOS-owned entry (launcher, menu folder) should therefore carry. Kept apart from IconSet so that Launchers can read it without a circular reference.
+/**
+ * Which icon set the desktop uses (`bxos appearance icons`), read from ~/.config/bxos/appearance.json (icons.set), and the icon name a BxOS-owned entry
+ * (launcher, menu folder) should therefore carry.
+ *
+ * Kept apart from IconSet so that Launchers can read it without a circular reference. The ids are the ones IconSets lists: bxos, bxos-tiles, papercraft, arcade,
+ * papirus, fluent and the names of sets a person installed.
+ */
 class IconChoice {
-	function init() {
+	/**
+	 * Creates the reader.
+	 *
+	 * @param sets Optional IconSets (tests pass one with their own folders).
+	 *
+	 * @return The reader.
+	 */
+	function init( sets = "" ) {
 		variables.environ = new bxos.util.Env();
+		variables.sets = isObject( arguments.sets ) ? arguments.sets : new bxos.IconSets();
 		return this;
 	}
 
+	/**
+	 * The folder of the embedded BxOS icon theme (the launcher icons).
+	 *
+	 * @return The path.
+	 */
 	function themeDir() { return variables.environ.xdgData() & "/icons/BxOS"; }
+
+	/**
+	 * The file where the choice is remembered.
+	 *
+	 * @return The path of appearance.json.
+	 */
 	function stateFile() { return variables.environ.xdgConfig() & "/bxos/appearance.json"; }
+
+	/**
+	 * Tells whether the embedded BxOS icon theme is installed.
+	 *
+	 * @return True when its index.theme exists.
+	 */
 	function bxosInstalled() { return fileExists( themeDir() & "/index.theme" ); }
 
-	// The set the user chose: "bxos", "papirus" or "" (never chosen).
+	/**
+	 * The set the user chose.
+	 *
+	 * @return The set id, or "" when none was chosen or the saved id is no set any more.
+	 */
 	function chosen() {
 		var s = new bxos.util.JsonStore().load( stateFile(), {} );
 		try {
-			if ( isStruct( s ) && structKeyExists( s, "icons" ) && isStruct( s.icons ) && structKeyExists( s.icons, "set" ) && arrayFind( [ "bxos", "papirus" ], s.icons.set ) ) return s.icons.set;
+			if ( isStruct( s ) && structKeyExists( s, "icons" ) && isStruct( s.icons ) && structKeyExists( s.icons, "set" ) && isSimpleValue( s.icons.set ) && variables.sets.byId( s.icons.set ).found ) return s.icons.set;
 		} catch ( any e ) {}
 		return "";
 	}
 
-	// The set to use: the chosen one; with none chosen, bxos when its theme is installed.
+	/**
+	 * The set to use: the chosen one; with none chosen, bxos when its theme is installed or its icons are on this machine, else papirus.
+	 *
+	 * @return The set id.
+	 */
 	function effective() {
 		var c = chosen();
 		if ( len( c ) ) return c;
-		return bxosInstalled() ? "bxos" : "papirus";
+		return bxosInstalled() || variables.sets.available( "bxos" ) ? "bxos" : "papirus";
 	}
 
-	// The BxOS name with the bxos set (when its theme is there), else the stock name that Papirus (or hicolor) has: an entry always shows something.
+	/**
+	 * Tells whether the set in use carries BxOS's own icon names (bxos-*), so launchers can use them.
+	 *
+	 * @return True for every set BxOS draws itself (shipped or user); false for papirus and fluent, which only know stock names.
+	 */
+	function bxosNames() {
+		var s = variables.sets.byId( effective() );
+		return s.found && s.kind != "system" && ( bxosInstalled() || variables.sets.themeDirReady() );
+	}
+
+	/**
+	 * The icon name an entry should carry.
+	 *
+	 * @param bxosName The BxOS name (bxos-terminal).
+	 * @param stockName The stock name Papirus and hicolor have (utilities-terminal), so an entry always shows something.
+	 *
+	 * @return The BxOS name with a set BxOS draws (when its theme is there), else the stock name.
+	 */
 	function iconFor( bxosName, stockName ) {
-		return effective() == "bxos" && bxosInstalled() ? arguments.bxosName : arguments.stockName;
+		return bxosNames() ? arguments.bxosName : arguments.stockName;
 	}
 }

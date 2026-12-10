@@ -1,0 +1,349 @@
+/**
+ * The icon sets BxOS can draw its icons from, and the code that renders the chosen one into an icon theme the desktop reads.
+ *
+ * Six collections: bxos and bxos-tiles (ours), papercraft and arcade (Omarchy's, used as is, credit in NOTICE), papirus and fluent (system packages,
+ * installed on request, never shipped). The first four travel in the release bundle like the wallpapers (assets/icons/sets, copied by
+ * bootstrap/install.sh to ~/.local/share/bxos/icon-sets); a person can add more with `bxos appearance icons install`, kept in ~/.local/share/bxos/icon-sets-user.
+ * A shipped or user set is a folder of .svg.tpl templates (and an optional aliases.json); render() fills them from an IconPalette and writes the theme
+ * BxOS-Icons into ~/.local/share/icons. That theme inherits BxOS (the launcher icons), Papirus-Dark and hicolor. Works with IconSet, IconPalette and IconRecolor.
+ * opts (tests): { data, user, icons } replace the three folders.
+ */
+class IconSets {
+	/**
+	 * Creates the catalogue.
+	 *
+	 * @param opts Optional folders for tests: data (the shipped sets), user (the user's sets), icons (where the theme is written).
+	 *
+	 * @return The catalogue.
+	 */
+	function init( opts = {} ) {
+		variables.environ = new bxos.util.Env();
+		variables.opts = arguments.opts;
+		variables.recolor = new bxos.IconRecolor();
+		return this;
+	}
+
+	/**
+	 * The folder of the shipped sets.
+	 *
+	 * @return The path (~/.local/share/bxos/icon-sets unless overridden).
+	 */
+	function dataDir() { return variables.opts.data ?: variables.environ.xdgData() & "/bxos/icon-sets"; }
+
+	/**
+	 * The folder of the sets a person installed.
+	 *
+	 * @return The path (~/.local/share/bxos/icon-sets-user unless overridden).
+	 */
+	function userDir() { return variables.opts.user ?: variables.environ.xdgData() & "/bxos/icon-sets-user"; }
+
+	/**
+	 * The folder where the rendered icon themes are written.
+	 *
+	 * @return The path (~/.local/share/icons unless overridden).
+	 */
+	function iconsDir() { return variables.opts.icons ?: variables.environ.xdgData() & "/icons"; }
+
+	/**
+	 * The name of the rendered icon theme.
+	 *
+	 * @return BxOS-Icons.
+	 */
+	function themeName() { return "BxOS-Icons"; }
+
+	/**
+	 * Tells whether a rendered icon theme is on disk.
+	 *
+	 * @return True when BxOS-Icons has an index.theme.
+	 */
+	function themeDirReady() { return fileExists( themeDir() & "/index.theme" ); }
+
+	/**
+	 * The folder of the rendered icon theme.
+	 *
+	 * @return The path.
+	 */
+	function themeDir() { return iconsDir() & "/" & themeName(); }
+
+	/**
+	 * The built-in collections, in the order they are shown.
+	 *
+	 * @return An array of structs { id, label, kind, source, theme, package }: kind is "shipped" (rendered by BxOS) or "system" (a package that draws itself).
+	 */
+	function builtin() {
+		return [
+			{ id: "bxos", label: "BxOS", kind: "shipped", source: "Ours", theme: "", package: "" },
+			{ id: "bxos-tiles", label: "BxOS Tiles", kind: "shipped", source: "Ours", theme: "", package: "" },
+			{ id: "papercraft", label: "Papercraft", kind: "shipped", source: "Omarchy", theme: "", package: "" },
+			{ id: "arcade", label: "Arcade", kind: "shipped", source: "Omarchy", theme: "", package: "" },
+			{ id: "papirus", label: "Papirus", kind: "system", source: "System package", theme: "Papirus-Dark", package: "papirus-icon-theme" },
+			{ id: "fluent", label: "Fluent", kind: "system", source: "System package (AUR)", theme: "Fluent-dark", package: "fluent-icon-theme" }
+		];
+	}
+
+	/**
+	 * Tells whether an id is one of the built-in sets.
+	 *
+	 * @param id The set id.
+	 *
+	 * @return True for bxos, bxos-tiles, papercraft, arcade, papirus and fluent.
+	 */
+	function isBuiltin( id ) {
+		for ( var s in builtin() ) if ( s.id == arguments.id ) return true;
+		return false;
+	}
+
+	/**
+	 * Every set that can be chosen: the built-in ones and the user's.
+	 *
+	 * @return An array of structs as builtin() returns them; a user set has kind "user" and source "Installed by you".
+	 */
+	function catalog() {
+		var out = builtin();
+		if ( directoryExists( userDir() ) ) {
+			var names = directoryList( userDir(), false, "name" );
+			arraySort( names, "textnocase" );
+			for ( var n in names ) {
+				if ( directoryExists( userDir() & "/" & n ) && isValidId( n ) && !isBuiltin( n ) ) out.append( { id: n, label: n, kind: "user", source: "Installed by you", theme: "", package: "" } );
+			}
+		}
+		return out;
+	}
+
+	/**
+	 * Looks one set up.
+	 *
+	 * @param id The set id.
+	 *
+	 * @return The set as catalog() lists it, with found = true; a struct { found: false } when there is none.
+	 */
+	function byId( id ) {
+		for ( var s in builtin() ) if ( s.id == arguments.id ) { s.found = true; return s; }
+		if ( isValidId( arguments.id ) && directoryExists( userDir() & "/" & arguments.id ) ) return { found: true, id: arguments.id, label: arguments.id, kind: "user", source: "Installed by you", theme: "", package: "" };
+		return { found: false };
+	}
+
+	/**
+	 * Tells whether a set name is safe as a folder name.
+	 *
+	 * @param n The name.
+	 *
+	 * @return True for lower case letters, digits and hyphens, 1 to 40 characters, not starting with a hyphen.
+	 */
+	function isValidId( n ) { return reFind( "^[a-z0-9][a-z0-9-]{0,39}$", arguments.n ) > 0; }
+
+	/**
+	 * The folder holding the templates of a shipped or user set.
+	 *
+	 * @param id The set id.
+	 *
+	 * @return The folder path ("" for a system set or an unknown id).
+	 */
+	function dirOf( id ) {
+		var s = byId( arguments.id );
+		if ( !s.found || s.kind == "system" ) return "";
+		return ( s.kind == "user" ? userDir() : dataDir() ) & "/" & arguments.id;
+	}
+
+	/**
+	 * The templates of a set.
+	 *
+	 * @param id The set id.
+	 *
+	 * @return The file names (name.svg.tpl or name.svg), sorted; empty when the set is not on this machine.
+	 */
+	function templates( id ) {
+		var d = dirOf( arguments.id );
+		if ( !len( d ) || !directoryExists( d ) ) return [];
+		var out = directoryList( d, false, "name" ).filter( function( f ) { return right( f, 8 ) == ".svg.tpl" || right( f, 4 ) == ".svg"; } );
+		arraySort( out, "textnocase" );
+		return out;
+	}
+
+	/**
+	 * The alias map of a set: each template name mapped to the name other programs still ask for.
+	 *
+	 * @param id The set id.
+	 *
+	 * @return A struct { template name: original icon name }, empty when the set has no aliases.json.
+	 */
+	function aliases( id ) {
+		var f = dirOf( arguments.id ) & "/aliases.json";
+		if ( !fileExists( f ) ) return {};
+		try { var j = deserializeJSON( fileRead( f ) ); return isStruct( j ) ? j : {}; }
+		catch ( any e ) { return {}; }
+	}
+
+	/**
+	 * Tells whether a set can be used now: its templates are on this machine, or its theme package is installed.
+	 *
+	 * @param id The set id.
+	 *
+	 * @return True when it can be chosen without installing anything.
+	 */
+	function available( id ) {
+		var s = byId( arguments.id );
+		if ( !s.found ) return false;
+		if ( s.kind == "system" ) return new bxos.IconTheme().installed( s.theme );
+		return templates( arguments.id ).len() > 0;
+	}
+
+	/**
+	 * The icon theme name a set puts in the GTK, Qt and runner settings.
+	 *
+	 * @param id The set id.
+	 *
+	 * @return Papirus-Dark or Fluent-dark for the system sets, BxOS-Icons for every other set, "" for an unknown id.
+	 */
+	function themeOf( id ) {
+		var s = byId( arguments.id );
+		if ( !s.found ) return "";
+		return s.kind == "system" ? s.theme : themeName();
+	}
+
+	/**
+	 * The text of the index.theme of the rendered theme.
+	 *
+	 * @return The index.theme: one scalable apps folder, inheriting BxOS, Papirus-Dark and hicolor.
+	 */
+	function indexTheme() {
+		var nl = chr( 10 );
+		return "[Icon Theme]" & nl & "Name=" & themeName() & nl & "Comment=The BxOS icon set you chose, drawn in your theme's colours" & nl
+		& "Inherits=BxOS,Papirus-Dark,hicolor" & nl & "Directories=scalable/apps" & nl & nl
+		& "[scalable/apps]" & nl & "Size=128" & nl & "MinSize=16" & nl & "MaxSize=512" & nl & "Type=Scalable" & nl & "Context=Applications" & nl;
+	}
+
+	/**
+	 * A short fingerprint of what render() would write, to skip a redraw that changes nothing.
+	 *
+	 * @param id The set id.
+	 * @param palette An IconPalette palette.
+	 *
+	 * @return A text that changes with the set, its files and the palette.
+	 */
+	function stamp( id, palette ) {
+		var parts = [ arguments.id, templates( arguments.id ).len() ];
+		for ( var r in new bxos.IconPalette().roles() ) parts.append( arguments.palette[ r ] );
+		var d = dirOf( arguments.id );
+		if ( len( d ) && directoryExists( d ) ) {
+			// the total size of the templates changes the stamp when a set is replaced by another with the same number of icons
+			var bytes = 0;
+			for ( var f in templates( arguments.id ) ) bytes += getFileInfo( d & "/" & f ).size;
+			parts.append( bytes );
+		}
+		return hash( parts.toList( "|" ) );
+	}
+
+	/**
+	 * Tells whether the rendered theme already holds this set in this palette.
+	 *
+	 * @param id The set id.
+	 * @param palette An IconPalette palette.
+	 *
+	 * @return True when nothing has to be written.
+	 */
+	function current( id, palette ) {
+		var marker = themeDir() & "/.bxos-icon-set";
+		return fileExists( marker ) && fileExists( themeDir() & "/index.theme" ) && trim( fileRead( marker ) ) == stamp( arguments.id, arguments.palette );
+	}
+
+	/**
+	 * Renders a set into the BxOS-Icons theme, replacing what a set rendered before.
+	 *
+	 * Each template is filled from the palette and written as scalable/apps/NAME.svg; a template named in aliases.json is written again under the name programs ask for.
+	 *
+	 * @param id The set id (a shipped or user set).
+	 * @param palette An IconPalette palette.
+	 *
+	 * @return A struct { ok, written, error }: written counts the files, error says why when ok is false.
+	 */
+	function render( id, palette ) {
+		var files = templates( arguments.id );
+		if ( !files.len() ) return { ok: false, written: 0, error: "the set " & arguments.id & " is not installed here (no templates in " & dirOf( arguments.id ) & ")" };
+		var apps = themeDir() & "/scalable/apps";
+		var written = 0;
+		try {
+			if ( directoryExists( apps ) ) directoryDelete( apps, true );
+			directoryCreate( apps, true, true );
+			fileWrite( themeDir() & "/index.theme", indexTheme() );
+			var alias = aliases( arguments.id );
+			var d = dirOf( arguments.id );
+			for ( var f in files ) {
+				var name = right( f, 8 ) == ".svg.tpl" ? left( f, len( f ) - 8 ) : left( f, len( f ) - 4 );
+				var svg = right( f, 8 ) == ".svg.tpl" ? variables.recolor.fill( fileRead( d & "/" & f ), arguments.palette ) : fileRead( d & "/" & f );
+				fileWrite( apps & "/" & name & ".svg", svg );
+				written++;
+				// BxOS names are neutral; aliases.json maps them to the names other programs still ask for
+				if ( structKeyExists( alias, name ) && isSimpleValue( alias[ name ] ) && validIcon( alias[ name ] ) ) { fileWrite( apps & "/" & alias[ name ] & ".svg", svg ); written++; }
+			}
+			fileWrite( themeDir() & "/.bxos-icon-set", stamp( arguments.id, arguments.palette ) & chr( 10 ) );
+		} catch ( any e ) {
+			return { ok: false, written: written, error: e.message };
+		}
+		return { ok: true, written: written, error: "" };
+	}
+
+	/**
+	 * Tells whether an icon name is safe as a file name.
+	 *
+	 * @param n The icon name.
+	 *
+	 * @return True for letters, digits, dots, underscores and hyphens.
+	 */
+	function validIcon( n ) { return reFind( "^[A-Za-z0-9_.-]+$", arguments.n ) > 0; }
+
+	/**
+	 * Adds a set from a folder of icons or a git URL.
+	 *
+	 * The folder (or the clone) must hold .svg.tpl or .svg files at its top. It is copied to the user folder under the given name.
+	 *
+	 * @param source A folder path or an https git URL.
+	 * @param name The set name to keep it under ("" takes the folder or repository name).
+	 * @param proc The Proc helper (used to run git).
+	 *
+	 * @return A struct { ok, id, count, error }.
+	 */
+	function install( source, name = "", proc = "" ) {
+		var src = arguments.source;
+		var tmp = "";
+		if ( left( src, 8 ) == "https://" ) {
+			if ( !isObject( arguments.proc ) || !arguments.proc.has( "git" ) ) return { ok: false, id: "", count: 0, error: "git is needed to fetch " & src };
+			tmp = variables.environ.xdgCache() & "/bxos/icon-set-clone-" & createUUID();
+			var r = arguments.proc.exec( [ "git", "clone", "--depth", "1", src, tmp ], 300 );
+			if ( r.exitCode != 0 ) return { ok: false, id: "", count: 0, error: "git clone failed: " & trim( r.output ) };
+			src = tmp;
+		}
+		if ( !directoryExists( src ) ) return { ok: false, id: "", count: 0, error: src & " is not a folder" };
+		var id = len( arguments.name ) ? lCase( arguments.name ) : lCase( reReplace( listLast( reReplace( arguments.source, "/+$", "" ), "/" ), "\.git$", "" ) );
+		id = reReplace( id, "[^a-z0-9-]+", "-", "all" );
+		if ( !isValidId( id ) ) return { ok: false, id: id, count: 0, error: "the name " & id & " is not usable (lower case letters, digits and hyphens)" };
+		for ( var s in builtin() ) if ( s.id == id ) return { ok: false, id: id, count: 0, error: id & " is a built-in set; pick another name" };
+		var found = directoryList( src, false, "name" ).filter( function( f ) { return right( f, 8 ) == ".svg.tpl" || right( f, 4 ) == ".svg" || f == "aliases.json"; } );
+		var icons = found.filter( function( f ) { return f != "aliases.json"; } );
+		if ( !icons.len() ) return { ok: false, id: id, count: 0, error: "no .svg.tpl or .svg files at the top of " & arguments.source };
+		var dest = userDir() & "/" & id;
+		if ( directoryExists( dest ) ) directoryDelete( dest, true );
+		directoryCreate( dest, true, true );
+		for ( var f in found ) {
+			// a name that is not a plain icon file name is skipped (no path tricks from a cloned repo)
+			if ( f == "aliases.json" || validIcon( f ) ) fileWrite( dest & "/" & f, fileRead( src & "/" & f ) );
+		}
+		if ( len( tmp ) && directoryExists( tmp ) ) directoryDelete( tmp, true );
+		return { ok: true, id: id, count: icons.len(), error: "" };
+	}
+
+	/**
+	 * Removes a set a person installed (a built-in set cannot be removed).
+	 *
+	 * @param id The set id.
+	 *
+	 * @return A struct { ok, error }.
+	 */
+	function remove( id ) {
+		var s = byId( arguments.id );
+		if ( !s.found ) return { ok: false, error: "no icon set named " & arguments.id };
+		if ( s.kind != "user" ) return { ok: false, error: arguments.id & " is a built-in set; only sets you installed can be removed" };
+		directoryDelete( userDir() & "/" & arguments.id, true );
+		return { ok: true, error: "" };
+	}
+}

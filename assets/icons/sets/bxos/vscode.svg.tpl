@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 128 128">
+<title>vscode</title>
+<!-- BxOS icon set. Copyright Ortus Solutions and Luis Majano. Apache License 2.0. -->
+<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop stop-color="{{ brand_hi #2f8bea }}"/><stop offset=".55" stop-color="{{ brand #2f8bea }}"/><stop offset="1" stop-color="{{ brand_lo #2f8bea }}"/></linearGradient><linearGradient id="gl" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff" stop-opacity=".6"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient><linearGradient id="d" x1="0" y1="0" x2="0" y2="1"><stop stop-color="{{ icon_body_hi }}"/><stop offset="1" stop-color="{{ icon_ink }}"/></linearGradient><linearGradient id="p" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="{{ icon_paper }}"/></linearGradient><filter id="bxos-sh" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="4" stdDeviation="3.5" flood-color="#000" flood-opacity=".38"/></filter></defs>
+<g filter="url(#bxos-sh)"><path d="M92 12l24 12v80l-24 12-54-48-18 14-10-8V54l10-8 18 14z" fill="url(#g)"/><path d="M92 38v52L62 64z" fill="#fff" opacity=".35"/><path d="M38 76L20 90l-10-8V54" fill="none" stroke="#fff" stroke-opacity=".5" stroke-width="2"/></g>
+</svg>
