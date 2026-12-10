@@ -134,3 +134,9 @@ Changes follow the contract in `docs/architecture/COMMAND-CONTRACT.md`: plan bef
 ## Status
 
 The version is the one in `box.json` (`bxos version` prints it). The tests run against fake tools, so features that need real hardware or a live desktop (Hyprland, Noctalia, KVM virtual machines, GPUs, the signed install from the download bucket) are marked as unverified in the contract until they have been run on a real CachyOS machine.
+
+## License
+
+BxOS is licensed under the [Apache License, Version 2.0](LICENSE). Copyright Ortus Solutions and Luis Majano.
+
+Third-party material (the Omarchy icon sets and themes, Fluent UI System Icons, Phosphor Icons, gemoji and Simple Icons) keeps its own license and is listed in [NOTICE](NOTICE), next to the license files in the folders that hold it.
