@@ -6,8 +6,6 @@
 <g filter="url(#bxos-sh)">
   <g transform="translate(256 256) scale(1.2) translate(-256 -256)">
     <!-- The plate; one hard shadow, as Hype's slides. -->
-    <rect x="84" y="84" width="344" height="344" rx="54" fill="{{ icon_shadow_soft }}" transform="translate(0 8)"/>
-    <rect x="84" y="84" width="344" height="344" rx="54" fill="url(#bxd)" stroke="{{ icon_edge }}" stroke-width="3"/>
     <!-- Restore arc and arrowhead. -->
     <g fill="none" stroke="{{ icon_shadow_soft }}" stroke-width="34" stroke-linecap="round" stroke-linejoin="round" transform="translate(0 8)">
       <path d="M164 218A102 102 0 1 1 174 316"/>

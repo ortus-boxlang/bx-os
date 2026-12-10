@@ -50,6 +50,8 @@ def neutral(name):
 	return name[len('omarchy-'):] if name.startswith('omarchy-') else name
 
 
+# Papercraft drawings whose window tile BxOS drops, leaving the bare mark
+BARE = {'Alacritty', 'LimineSnapperSync', 'cliamp', 'com.mitchellh.ghostty', 'omarchy-agent-commandcode', 'omarchy-agent-kiro-cli', 'omasnap', 'org.gnome.DiskUtility'}
 AI_ROLES = ['mark', 'blue', 'cyan', 'orange', 'green', 'red', 'yellow']
 
 
@@ -100,6 +102,10 @@ def papercraft_template(orig, name, tint, second='mark', third=None):
 	svg = open(os.path.join(SETS, 'papercraft', orig + '.svg.tpl')).read()
 	svg = re.sub(r'\s*<desc>.*?</desc>', '', svg, flags=re.S)
 	svg = re.sub(r'<title>.*?</title>', '<title>%s</title>' % name, svg)
+	if orig in BARE:
+		# the tile is a large rectangle and its hard shadow right behind it
+		svg = re.sub(r'\s*<rect[^>]*width="(?:3\d\d|4\d\d)"[^>]*fill="\{\{ icon_(?:shadow|body) \}\}"[^>]*/>', '', svg)
+		svg = svg.replace(' clip-path="url(#tile)"', '')  # a mark clipped to its tile (herdr's ram) runs free
 	# one vertical gradient per role, light at the top as on the drawn icons
 	grads = ('<linearGradient id="main" x1="0" y1="0" x2="0" y2="1"><stop stop-color="{{ icon_%(t)s_hi }}"/><stop offset=".55" stop-color="{{ icon_%(t)s }}"/><stop offset="1" stop-color="{{ icon_%(c)s_lo }}"/></linearGradient>'
 		'<linearGradient id="bxp" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="{{ icon_paper }}"/></linearGradient>'
@@ -140,6 +146,8 @@ def build():
 			# BxOS icons are bare marks with no window tile: where Papercraft draws a bare mark (`-logo`), the plain name uses it too
 			bare = orig + '-logo'
 			src_file = bare if os.path.exists(os.path.join(SETS, 'papercraft', bare + '.svg.tpl')) else orig
+			if orig == 'herdr':
+				src_file = 'herdr-app'  # its own drawing clips the ram to a tile; herdr-app is the bare ram
 			out[name] = papercraft_template(src_file, name, role, second, third)
 			source[name] = 'papercraft'
 		if name != orig:

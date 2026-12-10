@@ -3,8 +3,6 @@
   <title>cliamp</title>
   <g transform="translate(256 256) scale(1.2) translate(-256 -256)">
     <!-- The terminal; one hard shadow, as Hype's slides. -->
-    <rect x="76" y="92" width="360" height="328" rx="22" fill="{{ icon_shadow_soft }}" transform="translate(0 8)"/>
-    <rect x="76" y="92" width="360" height="328" rx="22" fill="url(#bxd)" stroke="{{ icon_edge }}" stroke-width="3"/>
     <!-- The equalizer, one column of blocks per band. -->
     <g transform="translate(0 -33)">
       <rect x="104" y="372" width="26" height="14" rx="4" fill="url(#main)"/>

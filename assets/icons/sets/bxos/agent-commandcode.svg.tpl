@@ -7,8 +7,6 @@
 <g filter="url(#bxos-sh)">
   <g transform="translate(256 256) scale(1.2) translate(-256 -256)">
     <!-- The window; one hard shadow, as Hype's slides. -->
-    <rect x="76" y="92" width="360" height="328" rx="22" fill="{{ icon_shadow_soft }}" transform="translate(0 8)"/>
-    <rect x="76" y="92" width="360" height="328" rx="22" fill="url(#bxd)" stroke="{{ icon_edge }}" stroke-width="3"/>
     <g transform="translate(124 124) scale(11)">
       <use href="#logo" fill="{{ icon_shadow_soft }}" transform="translate(0 0.7273)"/>
       <use href="#logo" fill="url(#main)"/>
