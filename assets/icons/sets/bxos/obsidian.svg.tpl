@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 128 128">
+<title>obsidian</title>
+<!-- BxOS icon set. Copyright Ortus Solutions and Luis Majano. Apache License 2.0. -->
+<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop stop-color="{{ brand_hi #8b5cf6 }}"/><stop offset=".55" stop-color="{{ brand #8b5cf6 }}"/><stop offset="1" stop-color="{{ brand_lo #8b5cf6 }}"/></linearGradient><linearGradient id="gl" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff" stop-opacity=".6"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient><linearGradient id="d" x1="0" y1="0" x2="0" y2="1"><stop stop-color="{{ icon_body_hi }}"/><stop offset="1" stop-color="{{ icon_ink }}"/></linearGradient><linearGradient id="p" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="{{ icon_paper }}"/></linearGradient><filter id="bxos-sh" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="4" stdDeviation="3.5" flood-color="#000" flood-opacity=".38"/></filter></defs>
+<g filter="url(#bxos-sh)"><path d="M70 8L28 46l-10 38 30 36 40-4 24-40-12-40z" fill="url(#g)"/><path d="M70 8L56 60l-8 60 40-4z" fill="#fff" opacity=".18"/><path d="M70 8l30 34-44 18z" fill="#fff" opacity=".3"/><path d="M18 84l38-24 20 46z" fill="#000" opacity=".12"/></g>
+</svg>
