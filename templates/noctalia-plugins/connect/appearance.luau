@@ -245,6 +245,7 @@ function update()
 end
 
 function onOpen(_context)
+	kit.frostOn("connect:appearance")
 	panel.setWantsSecondTicks(true)
 	render()
 	store.refreshAppearance("bar")
@@ -259,5 +260,6 @@ function onOpen(_context)
 end
 
 function onClose()
+	kit.frostOff("connect:appearance")
 	panel.setWantsSecondTicks(false)
 end

@@ -406,12 +406,14 @@ function update()
 end
 
 function onOpen(_context)
+	kit.frostOn("connect:display")
 	panel.setWantsSecondTicks(true)
 	render()
 	refreshAll()
 end
 
 function onClose()
+	kit.frostOff("connect:display")
 	-- closing the panel without an answer counts as Revert
 	if keepDeadline ~= nil then endKeep(true) end
 	panel.setWantsSecondTicks(false)

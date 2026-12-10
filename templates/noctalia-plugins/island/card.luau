@@ -1529,6 +1529,7 @@ function update()
 end
 
 function onOpen()
+	kit.frostOn("island:card")
 	local want = noctalia.state.get("page") or noctalia.state.get("isl_tab") or "home"
 	S.tab = TAB_OF[tostring(want)] or "home"
 	S.openedAt = noctalia.nowMs()
@@ -1542,6 +1543,7 @@ function onOpen()
 end
 
 function onClose()
+	kit.frostOff("island:card")
 	panel.setWantsSecondTicks(false)
 	panel.setNeedsFrameTick(false)
 end

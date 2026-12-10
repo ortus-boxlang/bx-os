@@ -167,10 +167,12 @@ P = framework.panel({
 
 -- The host calls these globals by name.
 function onOpen(context)
+	kit.frostOn("forcequit:panel")
 	P:open(context)
 end
 
 function onClose()
+	kit.frostOff("forcequit:panel")
 	panel.setWantsSecondTicks(false)
 end
 

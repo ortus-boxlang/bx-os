@@ -255,6 +255,7 @@ function update()
 end
 
 function onOpen(_context)
+	kit.frostOn("connect:volume")
 	panel.setWantsSecondTicks(true)
 	local_ = {}
 	render()
@@ -262,5 +263,6 @@ function onOpen(_context)
 end
 
 function onClose()
+	kit.frostOff("connect:volume")
 	panel.setWantsSecondTicks(false)
 end

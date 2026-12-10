@@ -740,6 +740,7 @@ render = function()
 end
 
 function onOpen(_context)
+	kit.frostOn("quick:panel")
 	closeButton = noctalia.getSetting("shell.show_close_buttons") ~= false
 	errorText = nil
 	editing = false
@@ -753,4 +754,8 @@ end
 
 function onCloseClicked()
 	panel.close()
+end
+
+function onClose()
+	kit.frostOff("quick:panel")
 end

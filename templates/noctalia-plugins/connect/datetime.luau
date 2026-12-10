@@ -409,11 +409,13 @@ function update()
 end
 
 function onOpen(_context)
+	kit.frostOn("connect:datetime")
 	panel.setWantsSecondTicks(true)
 	render()
 	refreshAll()
 end
 
 function onClose()
+	kit.frostOff("connect:datetime")
 	panel.setWantsSecondTicks(false)
 end

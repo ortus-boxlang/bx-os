@@ -413,11 +413,13 @@ function update()
 end
 
 function onOpen(_context)
+	kit.frostOn("connect:network")
 	panel.setWantsSecondTicks(true)
 	render()
 	refreshAll(false)
 end
 
 function onClose()
+	kit.frostOff("connect:network")
 	panel.setWantsSecondTicks(false)
 end

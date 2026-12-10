@@ -642,6 +642,7 @@ function onCloseClicked()
 end
 
 function onOpen(_context)
+	kit.frostOn("power:panel")
 	confirm = nil
 	tab = "overview"
 	status = nil
@@ -659,6 +660,7 @@ function onOpen(_context)
 end
 
 function onClose()
+	kit.frostOff("power:panel")
 	panel.setWantsSecondTicks(false)
 end
 

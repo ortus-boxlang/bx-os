@@ -520,6 +520,7 @@ function onCloseClicked()
 end
 
 function onOpen(_context)
+	kit.frostOn("vpn:panel")
 	closeButton = noctalia.getSetting("shell.show_close_buttons") ~= false
 	actionError = nil
 	page = "list"
@@ -532,6 +533,7 @@ function onOpen(_context)
 end
 
 function onClose()
+	kit.frostOff("vpn:panel")
 	detail.close()
 	panel.setWantsSecondTicks(false)
 end

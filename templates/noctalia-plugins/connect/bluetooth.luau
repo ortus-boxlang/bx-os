@@ -176,12 +176,14 @@ function update()
 end
 
 function onOpen(_context)
+	kit.frostOn("connect:bluetooth")
 	panel.setWantsSecondTicks(true)
 	render()
 	refresh()
 end
 
 function onClose()
+	kit.frostOff("connect:bluetooth")
 	panel.setWantsSecondTicks(false)
 	store.quiet("bt_scan_until", 0)
 	noctalia.runAsync({ bxos.command(), "bluetooth", "scan", "off", "--yes" }, function(_) end)

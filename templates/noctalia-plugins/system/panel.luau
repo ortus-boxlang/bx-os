@@ -1086,6 +1086,7 @@ function onCloseClicked()
 end
 
 function onOpen(context)
+	kit.frostOn("system:panel")
 	closeButton = noctalia.getSetting("shell.show_close_buttons") ~= false
 	-- `noctalia msg panel-toggle bxos/system:panel network` opens straight on a tab
 	if type(context) == "string" and (context == "updates" or context == "backups" or context == "network" or context == "boxlang" or context == "tasks" or context == "fingerprint") then
@@ -1101,6 +1102,7 @@ function onOpen(context)
 end
 
 function onClose()
+	kit.frostOff("system:panel")
 	panel.setWantsSecondTicks(false)
 end
 
