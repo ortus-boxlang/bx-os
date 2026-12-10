@@ -80,5 +80,5 @@ for s in bxos bxos-tiles papercraft arcade; do
 	[[ -n "$(ls "$inst/bxos/icon-sets/$s" 2>/dev/null)" ]] || fail "copy_icon_sets missed $s"
 done
 [[ ! -e "$inst/bxos/icon-sets/README.md" ]] || fail 'the README is not shipped'
-( cd "$repo" && env HOME="$tmp/home" XDG_DATA_HOME="$tmp/nodata" PWD="$repo" "$binary" appearance icons list --json ) | jq -e '.data.sets | map(select(.id == "bxos" and .available)) | length == 1' >/dev/null || fail 'a source checkout finds the sets'
+( cd "$repo" && env HOME="$tmp/home" XDG_DATA_HOME="$tmp/nodata" "$binary" appearance icons list --json ) | jq -e '.data.sets | map(select(.id == "bxos" and .available)) | length == 1' >/dev/null || fail 'a source checkout finds the sets'
 echo "icon sets tests passed"
