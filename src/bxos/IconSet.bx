@@ -1,49 +1,145 @@
-// `bxos appearance icons bxos|papirus|status [--json] [--yes] [--dry-run]`: which icon set the desktop uses.
-//   bxos    the BxOS theme (our own icons for BxOS things, Papirus-Dark for everything else: BxOS Inherits=Papirus-Dark,hicolor). The default after setup.
-//   papirus  Papirus-Dark alone (the BxOS icons stay installed but are not selected).
-//   status   the set in use and where it is applied.
-// What it does (a plan without --yes, exit 2, because it writes files):
-//   1. installs papirus-icon-theme (Arch `extra`) when Papirus-Dark is missing (the one `sudo pacman` step shown in the plan);
-//   2. bxos only: writes the theme files embedded in BxOS (IconThemeData) to ~/.local/share/icons/BxOS (a marker file holds the BxOS version, so an update rewrites them);
-//   3. sets the icon theme of GTK (gsettings, the gtk-3.0 and gtk-4.0 settings.ini through the config service, xfconf on XFCE), Qt (qt6ct.conf)
-//      and the runner (Rofi, Fuzzel, Wofi through `runner icon-theme`: ~/.config/bxos/runner.json, and the generated theme files on the next `theme set`);
-//   4. rewrites the application-menu launchers when they are on (their icons are the bxos-* names with BxOS, the stock names with Papirus);
-//   5. remembers the choice in ~/.config/bxos/appearance.json (icons.set).
-// Nothing is written to a file you wrote except the one icon-theme line of a settings file that already has it (backup and journal by the config service).
-// Exit: 0 done, 2 plan without --yes or bad usage, 4 precondition (root), 6 a step failed.
+/**
+ * `bxos appearance icons ...`: which icon set the desktop uses, and drawing it in the active theme's colours.
+ *
+ * Forms (see docs/reference/cli.json): status | list | current | set NAME | NAME | next | random | redraw | preview [NAME] [--theme T] [--out FILE] | install SOURCE [--name N] | remove NAME.
+ * Sets: bxos, bxos-tiles, papercraft, arcade (templates shipped in the release bundle, drawn into the BxOS-Icons theme in the theme's colours),
+ * papirus and fluent (system packages: papirus is installed on request, fluent you install yourself), and sets you install. All of them put the
+ * icon theme in GTK, Qt and the runner, remember icons.set in ~/.config/bxos/appearance.json, and rewrite the application-menu launchers.
+ * Changing the theme redraws the rendered set (`redraw`, called by `theme set`). Mutating forms print a plan without --yes (exit 2).
+ * Exit: 0 done, 2 plan without --yes or bad usage, 4 precondition (root, set not available), 6 a step failed.
+ * Works with IconSets, IconChoice, IconPalette, IconTheme, IconThemeData, Launchers and Runner.
+ */
 class IconSet {
-	function init( cli, runner = "" ) {
+	/**
+	 * Creates the command.
+	 *
+	 * @param cli The cli object (version, output).
+	 * @param runner The command runner for tests ("" runs real commands).
+	 * @param sets Optional IconSets (tests pass one with their own folders).
+	 *
+	 * @return The command.
+	 */
+	function init( cli, runner = "", sets = "" ) {
 		variables.environ = new bxos.util.Env();
 		variables.cli = arguments.cli;
 		variables.runner = arguments.runner;
 		variables.out = new bxos.util.Out( arguments.cli, "appearance icons" );
 		variables.proc = new bxos.util.Proc( arguments.runner );
 		variables.config = new bxos.ConfigService().quiet( true );
+		variables.sets = isObject( arguments.sets ) ? arguments.sets : new bxos.IconSets();
 		return this;
 	}
 
-	function sets() {
-		return [
-			{ id: "bxos", theme: "BxOS", label: "BxOS icons over Papirus-Dark" },
-			{ id: "papirus", theme: "Papirus-Dark", label: "Papirus-Dark alone" }
-		];
+	/**
+	 * The catalogue of sets.
+	 *
+	 * @return The IconSets object.
+	 */
+	function catalogue() { return variables.sets; }
+
+	/**
+	 * Tells whether an id names a set.
+	 *
+	 * @param id The set id.
+	 *
+	 * @return True for a built-in or installed set.
+	 */
+	function valid( id ) { return variables.sets.byId( arguments.id ).found; }
+
+	/**
+	 * The icon theme a set puts in GTK, Qt and the runner.
+	 *
+	 * The shipped sets use the rendered BxOS-Icons; bxos falls back to the embedded BxOS theme when its templates are not on this machine.
+	 *
+	 * @param id The set id.
+	 *
+	 * @return The theme name, "" for an unknown id.
+	 */
+	function themeOf( id ) {
+		var s = variables.sets.byId( arguments.id );
+		if ( !s.found ) return "";
+		if ( s.kind == "system" ) return s.theme;
+		if ( !variables.sets.available( arguments.id ) && arguments.id == "bxos" ) return "BxOS";
+		return variables.sets.themeName();
 	}
-	function themeOf( id ) { for ( var s in sets() ) if ( s.id == arguments.id ) return s.theme; return ""; }
-	function valid( id ) { return len( themeOf( arguments.id ) ) > 0; }
+
+	/**
+	 * The Papirus package name.
+	 *
+	 * @return papirus-icon-theme.
+	 */
 	function papirusPackage() { return "papirus-icon-theme"; }
+
+	/**
+	 * The folder of the embedded BxOS theme.
+	 *
+	 * @return The path.
+	 */
 	function themeDir() { return choice().themeDir(); }
+
+	/**
+	 * The file that records which BxOS version wrote the embedded theme.
+	 *
+	 * @return The path.
+	 */
 	function markerFile() { return themeDir() & "/.bxos-icons"; }
+
+	/**
+	 * The text the marker file holds for this version.
+	 *
+	 * @return The marker text.
+	 */
 	function marker() { return "bxos-icon-theme " & variables.cli.version(); }
+
+	/**
+	 * The file that remembers the choice.
+	 *
+	 * @return The path of appearance.json.
+	 */
 	function stateFile() { return choice().stateFile(); }
 
 	// ---- reading (IconChoice) ----
-	function choice() { return new bxos.IconChoice(); }
+	/**
+	 * The reader of the saved choice.
+	 *
+	 * @return An IconChoice.
+	 */
+	function choice() { return new bxos.IconChoice( variables.sets ); }
+
+	/**
+	 * The set the user chose.
+	 *
+	 * @return The id, "" when none.
+	 */
 	function chosen() { return choice().chosen(); }
+
+	/**
+	 * The set in use.
+	 *
+	 * @return The id.
+	 */
 	function effective() { return choice().effective(); }
+
+	/**
+	 * Tells whether the embedded BxOS theme is installed.
+	 *
+	 * @return True when it is.
+	 */
 	function bxosInstalled() { return choice().bxosInstalled(); }
+
+	/**
+	 * Tells whether Papirus-Dark is installed.
+	 *
+	 * @return True when it is.
+	 */
 	function papirusInstalled() { return new bxos.IconTheme().installed( "Papirus-Dark" ); }
 
 	// ---- the theme files ----
+	/**
+	 * The files of the embedded BxOS theme.
+	 *
+	 * @return An array of structs { name, target }.
+	 */
 	function themeFiles() {
 		var data = new bxos.IconThemeData();
 		var out = [];
@@ -51,10 +147,20 @@ class IconSet {
 		return out;
 	}
 
+	/**
+	 * Tells whether the embedded theme on disk was written by this version.
+	 *
+	 * @return True when it is current.
+	 */
 	function themeCurrent() {
 		return fileExists( markerFile() ) && trim( fileRead( markerFile() ) ) == marker() && fileExists( themeDir() & "/index.theme" );
 	}
 
+	/**
+	 * Writes the embedded BxOS theme (launcher icons) to ~/.local/share/icons/BxOS.
+	 *
+	 * @return Nothing.
+	 */
 	function writeTheme() {
 		var data = new bxos.IconThemeData();
 		for ( var f in themeFiles() ) {
@@ -65,7 +171,18 @@ class IconSet {
 	}
 
 	// ---- settings files ----
-	// Text of an ini file with key set in section (the line replaced, or added at the end of the section, or the section added).
+	/**
+	 * The text of an ini file with one key set in a section.
+	 *
+	 * The line is replaced, or added at the end of the section, or the section is added.
+	 *
+	 * @param text The current file text ("" when there is none).
+	 * @param section The section name, without brackets.
+	 * @param key The key.
+	 * @param value The value.
+	 *
+	 * @return The new file text.
+	 */
 	function iniSet( text, section, key, value ) {
 		var lines = len( arguments.text ) ? listToArray( replace( arguments.text, chr( 13 ), "", "all" ), chr( 10 ), true ) : [];
 		var inSec = false;
@@ -98,7 +215,13 @@ class IconSet {
 		return lines.toList( chr( 10 ) ) & chr( 10 );
 	}
 
-	// The settings files to change: [ { name, target, section, key, create } ]. GTK files only when they exist (gtk-3.0 is created when neither does); qt6ct.conf is created.
+	/**
+	 * The settings files that carry the icon theme.
+	 *
+	 * GTK files only when they exist (gtk-3.0 is created when neither does); qt6ct.conf is created.
+	 *
+	 * @return An array of structs { name, target, section, key, create }.
+	 */
 	function iniTargets() {
 		var cfg = variables.environ.xdgConfig();
 		var out = [];
@@ -110,22 +233,131 @@ class IconSet {
 		return out.filter( function( t ) { return t.create || fileExists( t.target ); } );
 	}
 
+	/**
+	 * The new text of one settings file with the icon theme set.
+	 *
+	 * @param t One entry of iniTargets().
+	 * @param theme The icon theme name.
+	 *
+	 * @return The file text.
+	 */
 	function iniText( t, theme ) {
 		return iniSet( fileExists( arguments.t.target ) ? fileRead( arguments.t.target ) : "", arguments.t.section, arguments.t.key, arguments.theme );
 	}
 
 	// ---- plan and apply ----
+	/**
+	 * Tells whether a settings file already carries the icon theme.
+	 *
+	 * @param t One entry of iniTargets().
+	 * @param theme The icon theme name.
+	 *
+	 * @return True when the key is already set to the theme.
+	 */
+	function iniHas( t, theme ) {
+		if ( !fileExists( arguments.t.target ) ) return false;
+		var want = arguments.t.key & "=" & arguments.theme;
+		for ( var line in listToArray( fileRead( arguments.t.target ), chr( 10 ) ) ) if ( replace( trim( line ), " ", "", "all" ) == want ) return true;
+		return false;
+	}
+
+	/**
+	 * Tells whether the desktop is XFCE (which also keeps the icon theme in xfconf).
+	 *
+	 * @return True on XFCE.
+	 */
+	function isXfce() { return findNoCase( "xfce", new bxos.util.Desktop().raw() ) > 0; }
+
+	/**
+	 * Writes the icon theme into one settings file through the config service (backup and journal).
+	 *
+	 * @param t One entry of iniTargets().
+	 * @param theme The icon theme name.
+	 *
+	 * @return True when the file is written or already right.
+	 */
+	function writeIni( t, theme ) {
+		var e = { name: arguments.t.name, target: arguments.t.target, mode: "644", content: iniText( arguments.t, arguments.theme ) };
+		if ( variables.config.configState( e ) == "clean" ) return true;
+		return variables.config.configWrite( e, e.content, "appearance", true, false ) == 0;
+	}
+
+	/**
+	 * Sets the icon theme in the running desktop (gsettings, and xfconf on XFCE).
+	 *
+	 * @param theme The icon theme name.
+	 *
+	 * @return A struct { gtk, xfce? } of applied, failed or skipped.
+	 */
+	function applyDesktop( theme ) {
+		var res = {};
+		res.gtk = "skipped";
+		if ( variables.proc.has( "gsettings" ) ) res.gtk = variables.proc.exec( [ "gsettings", "set", "org.gnome.desktop.interface", "icon-theme", arguments.theme ], 15 ).exitCode == 0 ? "applied" : "failed";
+		if ( isXfce() && variables.proc.has( "xfconf-query" ) ) res.xfce = variables.proc.exec( [ "xfconf-query", "-c", "xsettings", "-p", "/Net/IconThemeName", "-n", "-t", "string", "-s", arguments.theme ], 15 ).exitCode == 0 ? "applied" : "failed";
+		return res;
+	}
+
+
+	/**
+	 * The icon palette of a theme.
+	 *
+	 * @param themeName The theme name; "" takes the active theme, and the default bxos theme when none is set.
+	 *
+	 * @return A struct { ok, palette, errors, theme }.
+	 */
+	function palette( themeName = "" ) {
+		var name = arguments.themeName;
+		if ( !len( name ) ) name = new bxos.Theme( variables.cli, variables.runner ).readState().name;
+		if ( !len( name ) ) name = "bxos";
+		var text = new bxos.Palette().colorsText( name );
+		if ( !len( text ) ) return { ok: false, palette: {}, errors: [ "no theme named " & name ], theme: name };
+		var p = new bxos.IconPalette().fromText( text );
+		p.theme = name;
+		return p;
+	}
+
+	/**
+	 * Tells whether a set draws its own icons (shipped or installed by the user) and so needs rendering.
+	 *
+	 * @param id The set id.
+	 *
+	 * @return True for shipped and user sets; false for papirus and fluent.
+	 */
+	function rendered( id ) {
+		var s = variables.sets.byId( arguments.id );
+		return s.found && s.kind != "system";
+	}
+
+	/**
+	 * The plan to switch to a set.
+	 *
+	 * @param id The set id.
+	 *
+	 * @return A struct { set, theme, steps, files, commands, package, blocked }: blocked is a reason when the set cannot be used until the person does something.
+	 */
 	function plan( id ) {
 		var theme = themeOf( arguments.id );
-		var out = { set: arguments.id, theme: theme, steps: [], files: [], commands: [], package: "" };
-		if ( !papirusInstalled() && !new bxos.util.Packages().native( variables.proc ).isInstalled( papirusPackage() ) ) {
+		var s = variables.sets.byId( arguments.id );
+		var out = { set: arguments.id, theme: theme, steps: [], files: [], commands: [], package: "", blocked: "" };
+		var native = new bxos.util.Packages().native( variables.proc );
+		if ( !papirusInstalled() && !native.isInstalled( papirusPackage() ) ) {
 			out.package = papirusPackage();
-			out.commands.append( new bxos.util.Packages().native( variables.proc ).installArgv( [ papirusPackage() ] ) );
-			out.steps.append( "install " & papirusPackage() & " (Papirus-Dark, the base of both sets)" );
+			out.commands.append( native.installArgv( [ papirusPackage() ] ) );
+			out.steps.append( "install " & papirusPackage() & " (Papirus-Dark, the base of every set)" );
 		}
-		if ( arguments.id == "bxos" && !themeCurrent() ) {
-			out.files.append( themeDir() & " (" & new bxos.IconThemeData().names().len() & " files)" );
-			out.steps.append( "write the BxOS icon theme to " & themeDir() );
+		if ( s.kind == "system" && arguments.id != "papirus" && !new bxos.IconTheme().installed( s.theme ) )
+		out.blocked = s.label & " is not installed. It is a system package (" & s.package & ", on Arch from the AUR): install it, then run this again.";
+		if ( rendered( arguments.id ) ) {
+			if ( !variables.sets.available( arguments.id ) && arguments.id != "bxos" )
+			out.blocked = "the " & arguments.id & " icons are not on this machine (expected in " & variables.sets.dirOf( arguments.id ) & "). Reinstall BxOS or run `bxos appearance icons install`.";
+			if ( !themeCurrent() ) {
+				out.files.append( themeDir() & " (" & new bxos.IconThemeData().names().len() & " files)" );
+				out.steps.append( "write the BxOS launcher icons to " & themeDir() );
+			}
+			if ( variables.sets.available( arguments.id ) ) {
+				out.files.append( variables.sets.themeDir() );
+				out.steps.append( "draw " & arguments.id & " (" & variables.sets.templates( arguments.id ).len() & " icons) in the colours of the active theme into " & variables.sets.themeDir() );
+			}
 		}
 		for ( var t in iniTargets() ) {
 			if ( fileExists( t.target ) && !iniHas( t, theme ) ) { out.files.append( t.target ); out.steps.append( "set " & t.key & " in " & t.target ); }
@@ -138,40 +370,117 @@ class IconSet {
 		return out;
 	}
 
-	function iniHas( t, theme ) {
-		if ( !fileExists( arguments.t.target ) ) return false;
-		var want = arguments.t.key & "=" & arguments.theme;
-		for ( var line in listToArray( fileRead( arguments.t.target ), chr( 10 ) ) ) if ( replace( trim( line ), " ", "", "all" ) == want ) return true;
-		return false;
+	/**
+	 * Draws the set in use again in the active theme's colours (what `theme set` calls after a theme change).
+	 *
+	 * Nothing happens for papirus and fluent, when nothing has been rendered yet, or when the drawing is already current.
+	 *
+	 * @param themeName The theme to draw in; "" takes the active theme.
+	 * @param force True to draw again even when nothing changed.
+	 *
+	 * @return A struct { ok, redrawn, set, theme, written, error }.
+	 */
+	function redrawNow( themeName = "", force = false ) {
+		var id = effective();
+		var out = { ok: true, redrawn: false, set: id, theme: "", written: 0, error: "" };
+		if ( !rendered( id ) || !variables.sets.available( id ) ) return out;
+		var p = palette( arguments.themeName );
+		out.theme = p.theme;
+		if ( !p.ok ) { out.ok = false; out.error = p.errors.len() ? p.errors[ 1 ] : "theme not readable"; return out; }
+		if ( !arguments.force && variables.sets.current( id, p.palette ) ) return out;
+		var r = variables.sets.render( id, p.palette );
+		out.ok = r.ok;
+		out.error = r.error;
+		out.written = r.written;
+		out.redrawn = r.ok;
+		if ( r.ok ) refreshCache();
+		return out;
 	}
 
-	function isXfce() { return findNoCase( "xfce", new bxos.util.Desktop().raw() ) > 0; }
-
-	function writeIni( t, theme ) {
-		var e = { name: arguments.t.name, target: arguments.t.target, mode: "644", content: iniText( arguments.t, arguments.theme ) };
-		if ( variables.config.configState( e ) == "clean" ) return true;
-		return variables.config.configWrite( e, e.content, "appearance", true, false ) == 0;
+	/**
+	 * Asks GTK to reread the rendered theme's icon cache.
+	 *
+	 * @return Nothing.
+	 */
+	function refreshCache() {
+		if ( variables.proc.has( "gtk-update-icon-cache" ) ) variables.proc.exec( [ "gtk-update-icon-cache", "-q", "-t", "-f", variables.sets.themeDir() ], 60 );
 	}
 
-	function applyDesktop( theme ) {
-		var res = {};
-		res.gtk = "skipped";
-		if ( variables.proc.has( "gsettings" ) ) res.gtk = variables.proc.exec( [ "gsettings", "set", "org.gnome.desktop.interface", "icon-theme", arguments.theme ], 15 ).exitCode == 0 ? "applied" : "failed";
-		if ( isXfce() && variables.proc.has( "xfconf-query" ) ) res.xfce = variables.proc.exec( [ "xfconf-query", "-c", "xsettings", "-p", "/Net/IconThemeName", "-n", "-t", "string", "-s", arguments.theme ], 15 ).exitCode == 0 ? "applied" : "failed";
-		return res;
+	/**
+	 * The sets that can be chosen now, in catalogue order.
+	 *
+	 * @return An array of set ids (installed system sets and every set with templates on this machine).
+	 */
+	function usable() {
+		var out = [];
+		for ( var s in variables.sets.catalog() ) if ( variables.sets.available( s.id ) ) out.append( s.id );
+		return out;
 	}
 
-	function run( args, dry, yes, asJson, appearance ) {
-		var v = arguments.args.len() ? arguments.args[ 1 ] : "status";
-		if ( arguments.args.len() > 1 || ( v != "status" && !valid( v ) ) ) return variables.out.fail( "usage", new bxos.CommandSpec().usage( "appearance icons" ), arguments.asJson );
-		if ( v == "status" ) return status( arguments.asJson );
+	/**
+	 * Runs the command.
+	 *
+	 * @param args The words after `icons`.
+	 * @param dry True to show the plan without doing anything.
+	 * @param yes True to apply a plan.
+	 * @param asJson True for JSON output.
+	 * @param appearance The Appearance object (it holds the saved state).
+	 * @param opts Options: theme (preview and redraw), out (preview file), name (install).
+	 *
+	 * @return The exit code.
+	 */
+	function run( args, dry, yes, asJson, appearance, opts = {} ) {
+		var a = arguments.args;
+		var v = a.len() ? a[ 1 ] : "status";
+		var rest = a.len() > 1 ? a.slice( 2 ) : [];
+		var spec = new bxos.CommandSpec().usage( "appearance icons" );
+		if ( v == "status" && !rest.len() ) return status( arguments.asJson );
+		if ( v == "list" && !rest.len() ) return list( arguments.asJson );
+		if ( v == "current" && !rest.len() ) return currentCmd( arguments.asJson );
+		if ( v == "preview" && rest.len() <= 1 ) return preview( rest.len() ? rest[ 1 ] : effective(), arguments.opts, arguments.asJson );
+		if ( v == "install" && rest.len() == 1 ) return installCmd( rest[ 1 ], arguments.opts, arguments.dry, arguments.yes, arguments.asJson );
+		if ( v == "remove" && rest.len() == 1 ) return removeCmd( rest[ 1 ], arguments.dry, arguments.yes, arguments.asJson, arguments.appearance );
+		var target = "";
+		if ( v == "set" && rest.len() == 1 ) target = rest[ 1 ];
+		else if ( v == "next" || v == "random" ) {
+			if ( rest.len() ) return variables.out.fail( "usage", spec, arguments.asJson );
+			var pool = usable();
+			if ( !pool.len() ) return variables.out.fail( "precondition", "no icon set is available on this machine", arguments.asJson );
+			var at = arrayFind( pool, effective() );
+			target = v == "next" ? pool[ at == 0 || at == pool.len() ? 1 : at + 1 ] : pool[ randRange( 1, pool.len() ) ];
+		}
+		else if ( v == "redraw" && !rest.len() ) {
+			if ( variables.proc.isRoot() ) return variables.out.fail( "precondition", "Run as a regular user", arguments.asJson );
+			var r = redrawNow( arguments.opts.theme ?: "", true );
+			var lines = !r.ok ? [ "error: " & r.error ] : ( r.redrawn ? [ "Drew " & r.set & " in the colours of " & r.theme & " (" & r.written & " files)." ] : [ "Nothing to draw: " & r.set & " is not a set BxOS draws." ] );
+			return variables.out.say( r.ok ? "ok" : "failed", r, arguments.asJson, lines );
+		}
+		else if ( !rest.len() ) target = v;
+		if ( !len( target ) ) return variables.out.fail( "usage", spec, arguments.asJson );
+		if ( !valid( target ) ) return variables.out.fail( "usage", "no icon set named " & target & ". See `bxos appearance icons list`.", arguments.asJson );
+		return apply( target, arguments.dry, arguments.yes, arguments.asJson, arguments.appearance );
+	}
+
+	/**
+	 * Switches to a set (a plan without --yes).
+	 *
+	 * @param id The set id.
+	 * @param dry True to show the plan only.
+	 * @param yes True to apply.
+	 * @param asJson True for JSON output.
+	 * @param appearance The Appearance object (it holds the saved state).
+	 *
+	 * @return The exit code.
+	 */
+	function apply( id, dry, yes, asJson, appearance ) {
 		if ( variables.proc.isRoot() ) return variables.out.fail( "precondition", "Run as a regular user", arguments.asJson );
-		var p = plan( v );
+		var p = plan( arguments.id );
+		if ( len( p.blocked ) ) return variables.out.say( "precondition", { set: arguments.id, error: p.blocked }, arguments.asJson, [ "error: " & p.blocked ] );
 		var shown = p.steps.map( function( s ) { return "  " & s; } );
 		if ( !arguments.yes || arguments.dry ) {
-			var data = { set: v, theme: p.theme, steps: p.steps, files: p.files, commands: p.commands.map( function( c ) { return c.toList( " " ); } ) };
+			var data = { set: arguments.id, theme: p.theme, steps: p.steps, files: p.files, commands: p.commands.map( function( c ) { return c.toList( " " ); } ) };
 			for ( var c in p.commands ) shown.append( "  " & c.toList( " " ) );
-			return new bxos.util.Mutation( variables.out ).show( "icon set " & v & " (" & p.theme & ")", data, arguments.asJson, arguments.dry, shown );
+			return new bxos.util.Mutation( variables.out ).show( "icon set " & arguments.id & " (" & p.theme & ")", data, arguments.asJson, arguments.dry, shown );
 		}
 		var done = [];
 		for ( var c in p.commands ) {
@@ -179,9 +488,18 @@ class IconSet {
 			if ( r.exitCode != 0 ) return variables.out.say( "failed", { error: trim( r.output ), step: c.toList( " " ) }, arguments.asJson, [ "error: " & c.toList( " " ) & ": " & trim( r.output ) ] );
 			done.append( "installed " & p.package );
 		}
-		if ( v == "bxos" ) {
-			try { if ( !themeCurrent() ) { writeTheme(); done.append( "wrote the BxOS icon theme" ); } }
-			catch ( any e ) { return variables.out.say( "failed", { error: e.message }, arguments.asJson, [ "error: could not write the BxOS icon theme: " & e.message ] ); }
+		if ( rendered( arguments.id ) ) {
+			try {
+				if ( !themeCurrent() ) { writeTheme(); done.append( "wrote the BxOS launcher icons" ); }
+				if ( variables.sets.available( arguments.id ) ) {
+					var pal = palette();
+					if ( !pal.ok ) return variables.out.say( "failed", { error: pal.errors[ 1 ] }, arguments.asJson, [ "error: " & pal.errors[ 1 ] ] );
+					var rr = variables.sets.render( arguments.id, pal.palette );
+					if ( !rr.ok ) return variables.out.say( "failed", { error: rr.error }, arguments.asJson, [ "error: " & rr.error ] );
+					refreshCache();
+					done.append( "drew " & arguments.id & " in the colours of " & pal.theme & " (" & rr.written & " files)" );
+				}
+			} catch ( any e ) { return variables.out.say( "failed", { error: e.message }, arguments.asJson, [ "error: could not write the icon theme: " & e.message ] ); }
 		}
 		for ( var t in iniTargets() ) {
 			if ( !writeIni( t, p.theme ) ) return variables.out.say( "failed", { error: "could not write " & t.target }, arguments.asJson, [ "error: could not write " & t.target ] );
@@ -192,25 +510,184 @@ class IconSet {
 		applied.runner = len( rc ) ? "failed: " & rc : "applied";
 		// the choice is remembered before the launchers are rewritten: they read it
 		var st = arguments.appearance.readState();
-		st.icons = { set: v };
+		st.icons = { set: arguments.id };
 		arguments.appearance.writeState( st );
-		var lm = new bxos.Launchers( variables.cli, variables.runner ).refresh();
-		applied.launchers = lm;
-		var data = { set: v, theme: p.theme, done: done, applied: applied };
-		var lines = [ "Icon set: " & v & " (" & p.theme & ")" ];
+		applied.launchers = new bxos.Launchers( variables.cli, variables.runner ).refresh();
+		var data = { set: arguments.id, theme: p.theme, done: done, applied: applied };
+		var lines = [ "Icon set: " & arguments.id & " (" & p.theme & ")" ];
 		for ( var d in done ) lines.append( "  " & d );
 		for ( var k in applied ) lines.append( "  " & k & ": " & applied[ k ] );
 		return variables.out.say( "ok", data, arguments.asJson, lines );
 	}
 
+	/**
+	 * Lists the sets.
+	 *
+	 * @param asJson True for JSON output.
+	 *
+	 * @return The exit code (0).
+	 */
+	function list( asJson ) {
+		var cur = effective();
+		var rows = [];
+		var lines = [];
+		for ( var s in variables.sets.catalog() ) {
+			var r = { id: s.id, label: s.label, kind: s.kind, source: s.source, available: variables.sets.available( s.id ), active: s.id == cur, theme: themeOf( s.id ) };
+			rows.append( r );
+			lines.append( ( r.active ? "* " : "  " ) & r.id & repeatString( " ", max( 1, 14 - len( r.id ) ) ) & r.label & "  (" & r.source & ( r.available ? "" : ", not installed" ) & ")" );
+		}
+		return variables.out.say( "ok", { current: cur, sets: rows }, arguments.asJson, lines );
+	}
+
+	/**
+	 * Prints the id of the set in use.
+	 *
+	 * @param asJson True for JSON output.
+	 *
+	 * @return The exit code (0).
+	 */
+	function currentCmd( asJson ) {
+		var c = effective();
+		return variables.out.say( "ok", { set: c, theme: themeOf( c ) }, arguments.asJson, [ c ] );
+	}
+
+	/**
+	 * Draws a handful of a set's icons so a switcher can show them.
+	 *
+	 * Writes the filled SVGs to ~/.cache/bxos/icon-previews/NAME, and with opts.out also a contact sheet (HTML). Papirus and Fluent are drawn by their
+	 * own packages, so the sample is copied from the installed theme when it is there.
+	 *
+	 * @param id The set id.
+	 * @param opts Options: theme (draw in this theme), out (an HTML file to write).
+	 * @param asJson True for JSON output.
+	 *
+	 * @return The exit code.
+	 */
+	function preview( id, opts, asJson ) {
+		var s = variables.sets.byId( arguments.id );
+		if ( !s.found ) return variables.out.fail( "usage", "no icon set named " & arguments.id & ". See `bxos appearance icons list`.", arguments.asJson );
+		var dir = variables.environ.xdgCache( "bxos/icon-previews/" & arguments.id );
+		var files = [];
+		var wanted = [ "terminal", "firefox", "chromium", "spotify", "discord", "steam", "obsidian", "slack", "signal-desktop" ];
+		var pal = palette( arguments.opts.theme ?: "" );
+		if ( !pal.ok ) return variables.out.fail( "precondition", pal.errors[ 1 ], arguments.asJson );
+		if ( s.kind == "system" ) {
+			var base = variables.environ.xdgData() & "/icons/" & s.theme;
+			if ( !directoryExists( base ) ) base = "/usr/share/icons/" & s.theme;
+			if ( directoryExists( base ) ) {
+				var found = directoryList( base, true, "path", "*.svg" ).filter( function( f ) { return findNoCase( "/apps/", f ) > 0 && arrayFind( wanted, listFirst( getFileFromPath( f ), "." ) ) > 0; } );
+				var seen = {};
+				directoryCreate( dir, true, true );
+				for ( var f in found ) {
+					var n = getFileFromPath( f );
+					if ( structKeyExists( seen, n ) ) continue;
+					seen[ n ] = true;
+					fileWrite( dir & "/" & n, fileRead( f ) );
+					files.append( dir & "/" & n );
+					if ( files.len() >= 9 ) break;
+				}
+			}
+		} else {
+			var have = variables.sets.templates( arguments.id );
+			if ( !have.len() ) return variables.out.fail( "precondition", "the " & arguments.id & " icons are not on this machine", arguments.asJson );
+			var pick = [];
+			for ( var w in wanted ) for ( var h in have ) if ( reReplace( h, "\.svg(\.tpl)?$", "" ) == w ) pick.append( h );
+			for ( var h in have ) if ( pick.len() < 9 && !arrayFind( pick, h ) && h != "aliases.json" ) pick.append( h );
+			if ( directoryExists( dir ) ) directoryDelete( dir, true );
+			directoryCreate( dir, true, true );
+			var rc = new bxos.IconRecolor();
+			var src = variables.sets.dirOf( arguments.id );
+			for ( var h in pick.slice( 1, min( 9, pick.len() ) ) ) {
+				var svg = right( h, 4 ) == ".tpl" ? rc.fill( fileRead( src & "/" & h ), pal.palette ) : fileRead( src & "/" & h );
+				var nm = reReplace( h, "\.tpl$", "" );
+				fileWrite( dir & "/" & nm, svg );
+				files.append( dir & "/" & nm );
+			}
+		}
+		var data = { set: arguments.id, theme: pal.theme, dir: dir, files: files, sheet: "" };
+		if ( len( arguments.opts.out ?: "" ) ) {
+			var cells = [];
+			for ( var f in files ) cells.append( "<figure><img width=""96"" height=""96"" src=""data:image/svg+xml;base64," & toBase64( fileRead( f ) ) & """><figcaption>" & getFileFromPath( f ) & "</figcaption></figure>" );
+			var html = "<!doctype html><meta charset=""utf-8""><title>" & s.label & "</title><body style=""background:" & pal.palette.body & ";color:" & pal.palette.paper & ";font:13px sans-serif;display:flex;flex-wrap:wrap;gap:16px;padding:16px"">" & cells.toList( "" );
+			fileWrite( arguments.opts.out, html );
+			data.sheet = arguments.opts.out;
+		}
+		var lines = [ s.label & " in the colours of " & pal.theme & ": " & files.len() & " sample icons in " & dir ];
+		if ( !files.len() && s.kind == "system" ) lines.append( "(" & s.label & " is not installed here, so there is nothing to draw)" );
+		if ( len( data.sheet ) ) lines.append( "Contact sheet: " & data.sheet );
+		return variables.out.say( "ok", data, arguments.asJson, lines );
+	}
+
+	/**
+	 * Adds a set from a folder or git URL (a plan without --yes).
+	 *
+	 * @param source A folder path or an https git URL.
+	 * @param opts Options: name (the set name to keep it under).
+	 * @param dry True to show the plan only.
+	 * @param yes True to apply.
+	 * @param asJson True for JSON output.
+	 *
+	 * @return The exit code.
+	 */
+	function installCmd( source, opts, dry, yes, asJson ) {
+		var nm = arguments.opts.name ?: "";
+		if ( !arguments.yes || arguments.dry ) {
+			var lines = [ "  copy the .svg.tpl and .svg files of " & arguments.source & " to " & variables.sets.userDir() & "/" & ( len( nm ) ? nm : "NAME" ) ];
+			return new bxos.util.Mutation( variables.out ).show( "install icon set from " & arguments.source, { source: arguments.source, name: nm }, arguments.asJson, arguments.dry, lines );
+		}
+		var r = variables.sets.install( arguments.source, nm, variables.proc );
+		if ( !r.ok ) return variables.out.say( "failed", r, arguments.asJson, [ "error: " & r.error ] );
+		return variables.out.say( "ok", r, arguments.asJson, [ "Installed the icon set " & r.id & " (" & r.count & " icons). Use it with `bxos appearance icons " & r.id & " --yes`." ] );
+	}
+
+	/**
+	 * Removes a set the person installed (a plan without --yes).
+	 *
+	 * @param name The set id.
+	 * @param dry True to show the plan only.
+	 * @param yes True to remove.
+	 * @param asJson True for JSON output.
+	 * @param appearance The Appearance object (it holds the saved state).
+	 *
+	 * @return The exit code.
+	 */
+	function removeCmd( name, dry, yes, asJson, appearance ) {
+		var s = variables.sets.byId( arguments.name );
+		if ( !s.found ) return variables.out.fail( "usage", "no icon set named " & arguments.name, arguments.asJson );
+		if ( s.kind != "user" ) return variables.out.say( "precondition", { error: "built-in" }, arguments.asJson, [ "error: " & arguments.name & " is a built-in set; only sets you installed can be removed" ] );
+		if ( !arguments.yes || arguments.dry ) return new bxos.util.Mutation( variables.out ).show( "remove icon set " & arguments.name, { name: arguments.name }, arguments.asJson, arguments.dry, [ "  delete " & variables.sets.userDir() & "/" & arguments.name ] );
+		var wasActive = effective() == arguments.name;
+		var r = variables.sets.remove( arguments.name );
+		if ( !r.ok ) return variables.out.say( "failed", r, arguments.asJson, [ "error: " & r.error ] );
+		var lines = [ "Removed the icon set " & arguments.name & "." ];
+		if ( wasActive ) {
+			// falling back to bxos keeps every entry showing an icon
+			var st = arguments.appearance.readState();
+			st.icons = { set: "bxos" };
+			arguments.appearance.writeState( st );
+			lines.append( "It was in use, so the choice went back to bxos (run `bxos appearance icons bxos --yes` to draw it)." );
+		}
+		return variables.out.say( "ok", { name: arguments.name, was_active: wasActive }, arguments.asJson, lines );
+	}
+
+	/**
+	 * Shows the set in use and where it is applied.
+	 *
+	 * @param asJson True for JSON output.
+	 *
+	 * @return The exit code (0).
+	 */
 	function status( asJson ) {
 		var it = new bxos.IconTheme();
 		var c = chosen();
-		var data = { set: c, effective: effective(), theme: themeOf( effective() ), bxos_installed: bxosInstalled(), bxos_current: themeCurrent(), papirus_installed: papirusInstalled(),
-			gtk: it.gtkSetting(), gsettings: it.gsettingsSetting(), runner: it.savedSetting() };
-		var lines = [ "Icon set:   " & ( len( c ) ? c : "(not chosen yet: " & effective() & ")" ) & "  (" & data.theme & ")",
-			"BxOS theme: " & ( data.bxos_installed ? ( data.bxos_current ? "installed" : "installed (older, `appearance icons bxos --yes` updates it)" ) : "not installed" ),
+		var e = effective();
+		var data = { set: c, effective: e, theme: themeOf( e ), bxos_installed: bxosInstalled(), bxos_current: themeCurrent(), papirus_installed: papirusInstalled(),
+			rendered: variables.sets.themeDirReady(), sets: usable(), gtk: it.gtkSetting(), gsettings: it.gsettingsSetting(), runner: it.savedSetting() };
+		var lines = [ "Icon set:   " & ( len( c ) ? c : "(not chosen yet: " & e & ")" ) & "  (" & data.theme & ")",
+			"Launchers:  " & ( data.bxos_installed ? ( data.bxos_current ? "installed" : "installed (older, `appearance icons " & e & " --yes` updates it)" ) : "not installed" ),
+			"Drawn set:  " & ( data.rendered ? "BxOS-Icons is on disk" : "not drawn yet" ),
 			"Papirus:    " & ( data.papirus_installed ? "installed" : "not installed (" & papirusPackage() & ")" ),
+			"Available:  " & data.sets.toList( ", " ),
 			"GTK:        " & ( len( data.gsettings ) ? data.gsettings : ( len( data.gtk ) ? data.gtk : "(not set)" ) ),
 			"Runner:     " & ( len( data.runner ) ? data.runner : "auto" ) ];
 		return variables.out.say( "ok", data, arguments.asJson, lines );

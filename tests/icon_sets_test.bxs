@@ -1,0 +1,60 @@
+// IconSets and IconChoice: the catalogue, rendering a set into the BxOS-Icons theme, aliases, installing and removing a set, and the saved choice.
+// Uses temporary folders only. Run from src/: (cd src && matchbox ../tests/icon_sets_test.bxs)
+testkit = new lib.Check( "icon sets" );
+root = getTempDirectory() & "/bxos-icon-sets-" & createUUID();
+directoryCreate( root & "/data/demo", true, true );
+directoryCreate( root & "/user", true, true );
+directoryCreate( root & "/icons", true, true );
+fileWrite( root & "/data/demo/alpha.svg.tpl", '<svg><path fill="{{ icon_main }}"/><path fill="{{ brand ##5865f2 }}"/></svg>' );
+fileWrite( root & "/data/demo/beta.svg.tpl", '<svg><path fill="{{ icon_body }}"/></svg>' );
+fileWrite( root & "/data/demo/aliases.json", '{ "alpha": "omarchy-alpha", "bad": "../escape" }' );
+directoryCreate( root & "/data/bxos", true, true );
+fileWrite( root & "/data/bxos/one.svg.tpl", '<svg fill="{{ icon_main }}"/>' );
+sets = new bxos.IconSets( { data: root & "/data", user: root & "/user", icons: root & "/icons" } );
+pal = new bxos.IconPalette().fromText( fileRead( expandPath( "../assets/themes/tokyo-night/colors.toml" ) ) ).palette;
+
+ids = sets.builtin().map( function( s ) { return s.id; } ).toList();
+testkit.check( "six built-in sets in order", ids == "bxos,bxos-tiles,papercraft,arcade,papirus,fluent", ids );
+testkit.check( "bxos is available when it has templates", sets.available( "bxos" ) );
+testkit.check( "arcade is not available without templates", !sets.available( "arcade" ) );
+testkit.check( "unknown set is not found", !sets.byId( "nope" ).found );
+testkit.check( "names are validated", sets.validName( "my-set" ) && !sets.validName( "../x" ) && !sets.validName( "Up" ) && !sets.validName( "-a" ) );
+testkit.check( "system sets use their own theme, others BxOS-Icons", sets.themeOf( "papirus" ) == "Papirus-Dark" && sets.themeOf( "fluent" ) == "Fluent-dark" && sets.themeOf( "bxos" ) == "BxOS-Icons" );
+
+// installing a user set from a folder
+r = sets.install( root & "/data/demo", "demo" );
+testkit.check( "install copies a folder", r.ok && r.id == "demo" && r.count == 2, r.error );
+testkit.check( "an installed set shows in the catalogue as user", sets.byId( "demo" ).kind == "user" && sets.catalog().len() >= 7, "n=" & sets.catalog().len() );
+testkit.check( "a built-in name is refused", !sets.install( root & "/data/demo", "bxos" ).ok );
+testkit.check( "a bad name is refused", !sets.install( root & "/data/demo", "A B" ).ok || sets.validName( sets.install( root & "/data/demo", "A B" ).id ) );
+testkit.check( "an empty folder is refused", !sets.install( root & "/icons", "empty" ).ok );
+
+// rendering
+out = sets.render( "demo", pal );
+testkit.check( "render writes the templates and the alias", out.ok && out.written == 3, out.error & " written=" & out.written );
+apps = sets.themeDir() & "/scalable/apps";
+testkit.check( "alpha is filled with the theme", fileExists( apps & "/alpha.svg" ) && findNoCase( "##7aa2f7", fileRead( apps & "/alpha.svg" ) ) > 0 );
+testkit.check( "no placeholder is left", findNoCase( "{{", fileRead( apps & "/alpha.svg" ) ) == 0 );
+testkit.check( "the alias name answers too", fileExists( apps & "/omarchy-alpha.svg" ) );
+testkit.check( "an alias that is not a file name is skipped", !fileExists( root & "/escape.svg" ) && !fileExists( apps & "/../escape.svg" ) );
+testkit.check( "index.theme inherits BxOS, Papirus-Dark and hicolor", findNoCase( "Inherits=BxOS,Papirus-Dark,hicolor", fileRead( sets.themeDir() & "/index.theme" ) ) > 0 );
+testkit.check( "the drawing is current after render", sets.current( "demo", pal ) );
+other = new bxos.IconPalette().fromText( fileRead( expandPath( "../assets/themes/gruvbox/colors.toml" ) ) ).palette;
+testkit.check( "another palette is not current", !sets.current( "demo", other ) );
+r2 = sets.render( "demo", other );
+testkit.check( "a redraw replaces the files", r2.ok && findNoCase( "##7aa2f7", fileRead( apps & "/alpha.svg" ) ) == 0 );
+testkit.check( "a set with no templates cannot be rendered", !sets.render( "arcade", pal ).ok );
+
+// the choice
+envDir = root & "/home";
+choice = new bxos.IconChoice( sets );
+testkit.check( "effective falls back to a known set", arrayFind( [ "bxos", "papirus" ], choice.effective() ) > 0 );
+testkit.check( "papirus uses stock names", !choice.bxosNames() || choice.effective() != "papirus" );
+
+// removing
+testkit.check( "a built-in set cannot be removed", !sets.remove( "bxos" ).ok );
+testkit.check( "an unknown set cannot be removed", !sets.remove( "nope" ).ok );
+testkit.check( "a user set is removed", sets.remove( "demo" ).ok && !sets.byId( "demo" ).found );
+
+directoryDelete( root, true );
+testkit.done();
