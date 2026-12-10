@@ -1,0 +1,88 @@
+// IconPalette and IconRecolor: the icon roles derived from a theme (checked against Omarchy's omarchy-theme-icon-palette) and the template filling
+// (checked against tools/gen-icon-sets.py fill()). Every shipped template must be fully filled by the palette of every bundled theme.
+// Run from src/: (cd src && matchbox ../tests/icon_recolor_test.bxs)
+testkit = new lib.Check( "icon recolor" );
+pal = new bxos.IconPalette();
+rec = new bxos.IconRecolor();
+ic = new bxos.IconColor();
+tc = new bxos.ThemeColors();
+
+// a channel of a colour may differ by one from the reference (rounding of halves)
+function near( a, b ) {
+	if ( !ic.isHex( a ) || !ic.isHex( b ) ) return false;
+	var x = tc.toRgb( a );
+	var y = tc.toRgb( b );
+	return abs( x[ 1 ] - y[ 1 ] ) <= 1 && abs( x[ 2 ] - y[ 2 ] ) <= 1 && abs( x[ 3 ] - y[ 3 ] ) <= 1;
+}
+function themeText( name ) { return fileRead( expandPath( "../assets/themes/" & name & "/colors.toml" ) ); }
+
+// colour maths
+testkit.check( "isHex accepts #rrggbb only", ic.isHex( "##00ff78" ) && !ic.isHex( "00ff78" ) && !ic.isHex( "##00ff7" ) && !ic.isHex( "rgb(0,0,0)" ) );
+testkit.check( "hue of pure blue is 240", abs( ic.hue( "##0000ff" ) - 240 ) < 0.01 );
+testkit.check( "a grey has no saturation", ic.sat( "##808080" ) == 0 );
+testkit.check( "hls round trip", near( ic.fromHls( ic.hue( "##8caaee" ), ic.light( "##8caaee" ), ic.sat( "##8caaee" ) ), "##8caaee" ) );
+testkit.check( "mix halfway", near( ic.mix( "##000000", "##ffffff", 0.5 ), "##808080" ) );
+testkit.check( "gap wraps around the wheel", abs( ic.gap( "##ff0000", "##ff0010" ) - 4.0 ) < 6 && ic.gap( "##ff0000", "##00ffff" ) > 170 );
+
+// the palette of three bundled themes, as omarchy-theme-icon-palette prints them
+want = {
+	"bxos": { main: "##00ff78", main_end: "##3bf19e", mark: "##ca9ee6", paper: "##c6d0f5", body: "##303446", edge: "##626880", ink: "##7b829e", shadow: "##1a1d26", contrast: "##1a1d26", red: "##e78284", orange: "##e6a58a" },
+	"tokyo-night": { main: "##7aa2f7", main_end: "##8faef6", mark: "##bb9af7", paper: "##c0caf5", body: "##1a1b26", edge: "##414868", ink: "##565f89", shadow: "##0e0e14", contrast: "##0e0e14", red: "##f7768e", orange: "##eb927b" },
+	"gruvbox": { main: "##7daea3", main_end: "##97b3a0", mark: "##d8a657", paper: "##d4be98", body: "##282828", edge: "##665c54", ink: "##7c6f64", shadow: "##161616", contrast: "##161616", red: "##ea6962", orange: "##e1875c" }
+};
+for ( t in want ) {
+	r = pal.fromText( themeText( t ) );
+	testkit.check( t & ": the theme is read", r.ok );
+	bad = [];
+	for ( role in want[ t ] ) if ( !near( r.palette[ role ], want[ t ][ role ] ) ) bad.append( role & " " & r.palette[ role ] & " (want " & want[ t ][ role ] & ")" );
+	testkit.check( t & ": the roles match the reference", bad.len() == 0, bad.toList( "; " ) );
+	testkit.check( t & ": every role has a colour", pal.roles().filter( function( x ) { return !ic.isHex( r.palette[ x ] ); } ).len() == 0 );
+}
+
+// a theme that cannot be read is rejected, never half applied
+testkit.check( "a theme without an accent is rejected", !pal.fromText( 'background = "##000000"' & chr( 10 ) & 'foreground = "##ffffff"' ).ok );
+
+// a theme chooses a role itself
+custom = themeText( "bxos" ) & chr( 10 ) & 'icon_main = "##123456"' & chr( 10 );
+testkit.check( "icon_main in colors.toml wins", pal.fromText( custom ).palette.main == "##123456" );
+
+// a light theme reads the neutrals the other way round
+light = pal.derive( tc.parse( 'mode = "light"' & chr( 10 ) & 'accent = "##1e66f5"' & chr( 10 ) & 'background = "##eff1f5"' & chr( 10 ) & 'foreground = "##4c4f69"' & chr( 10 ) & 'red = "##d20f39"' & chr( 10 ) & 'green = "##40a02b"' & chr( 10 ) & 'yellow = "##df8e1d"' & chr( 10 ) & 'blue = "##1e66f5"' & chr( 10 ) & 'magenta = "##8839ef"' & chr( 10 ) & 'cyan = "##179299"' & chr( 10 ) ).colors );
+testkit.check( "light theme: paper is the background, contrast the foreground", light.paper == "##eff1f5" && light.contrast == "##4c4f69" );
+
+// filling a template, against the Python fill() on the BxOS palette
+p = pal.fromText( themeText( "bxos" ) ).palette;
+p.yellow = "##e5c890";
+p.green = "##a6d189";
+p.cyan = "##81c8be";
+p.blue = "##8caaee";
+cases = [
+	[ "{{ icon_main }}", "##00ff78" ], [ "{{ icon_main_hi }}", "##73ffb5" ], [ "{{ icon_red_lo }}", "##a65e5f" ], [ "{{ icon_body_hi }}", "##555967" ],
+	[ "{{ icon_shadow_soft }}", "##1a1d2640" ], [ "{{ brand ##5865f2 }}", "##4ea0bd" ], [ "{{ brand_hi ##5865f2 }}", "##9ecbdb" ], [ "{{ brand_lo ##ff2d2d }}", "##705e41" ],
+	[ "{{ shift ##0f6cbd }}", "##0f4abd" ], [ "{{ shift ##fdfdfd }}", "##fdfdfd" ], [ "{{icon_main_end}}", "##3bf19e" ]
+];
+for ( c in cases ) {
+	got = rec.fill( c[ 1 ], p );
+	// the shadow has an alpha pair: compare the six colour digits and the alpha
+	ok = len( c[ 2 ] ) == 9 ? got == c[ 2 ] : near( got, c[ 2 ] );
+	testkit.check( "fill " & c[ 1 ], ok, got & " (want " & c[ 2 ] & ")" );
+}
+testkit.check( "text around placeholders is kept", rec.fill( 'a="{{ icon_main }}" b="{{ icon_paper }}"/>', p ) == 'a="##00ff78" b="##c6d0f5"/>' );
+testkit.check( "an unknown placeholder is left and reported", rec.fill( "{{ nope }}", p ) == "{{ nope }}" && rec.unresolved( "{{ nope }} {{ icon_main }}", p ).len() == 1 );
+testkit.check( "a template without placeholders is returned as it is", rec.fill( "<svg/>", p ) == "<svg/>" );
+
+// every shipped template is complete for every bundled theme
+bad = [];
+sets = [ "bxos", "bxos-tiles", "papercraft", "arcade" ];
+for ( t in [ "bxos", "tokyo-night", "gruvbox" ] ) {
+	pp = pal.fromText( themeText( t ) ).palette;
+	for ( s in sets ) {
+		files = directoryList( expandPath( "../assets/icons/sets/" & s ), false, "name", "*.svg.tpl" );
+		for ( f in files ) {
+			miss = rec.unresolved( fileRead( expandPath( "../assets/icons/sets/" & s & "/" & f ) ), pp );
+			if ( miss.len() ) bad.append( t & "/" & s & "/" & f & ": " & miss.toList( "," ) );
+		}
+	}
+}
+testkit.check( "all templates fill completely in three themes", bad.len() == 0, bad.len() ? bad[ 1 ] : "" );
+testkit.done();
