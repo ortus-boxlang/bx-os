@@ -868,7 +868,11 @@ bxos appearance background list
 bxos appearance background set NAME_OR_PATH
 bxos appearance background next
 bxos appearance background random
-bxos appearance icons bxos|papirus|status [--yes]
+bxos appearance icons [status] | list | current [--json]
+bxos appearance icons SET | set SET | next | random | redraw [--theme=NAME] [--yes]
+bxos appearance icons preview [SET] [--theme=NAME] [--out=FILE.html]
+bxos appearance icons install SOURCE [--name=NAME] [--yes]
+bxos appearance icons remove SET [--yes]
 ```
 
 ```bash
@@ -884,10 +888,14 @@ bxos appearance font install cascadia --yes
 bxos appearance ui-font inter
 bxos appearance font-rendering smooth
 bxos appearance background random
-bxos appearance icons papirus --yes
+bxos appearance icons list
+bxos appearance icons papercraft --yes
+bxos appearance icons next --yes
+bxos appearance icons preview bxos-tiles --theme=tokyo-night --out=/tmp/tiles.html
+bxos appearance icons install https://github.com/you/icons.git --name=mine --yes
 ```
 
-> Settings act at once (no --yes); --dry-run shows the commands. `bar get` and `dock get` list every setting with its value, limits and tab (basic or more); `set KEY VALUE` changes one inside its limits (exit 2 outside them, 4 for an unknown key); `dock background clear|glass|solid` sets the dock opacity, blur and shadow together. What you choose is remembered, and `appearance apply` pushes it again. `bar layout`, `dock on|off|toggle`, `appgrid` and `battery-percent` rewrite ~/.config/noctalia/config.toml (backup kept; a file with changes of your own needs --yes). The `terminal` app grid style is only stored for now: nothing draws it yet. `icons` is the exception to "act at once": it installs papirus-icon-theme and writes the BxOS icon theme and settings files, so it prints a plan (exit 2) until --yes; `bxos` (the default after setup) is the BxOS icons over Papirus-Dark, `papirus` is Papirus-Dark alone. `font` is the coding font (terminals, and the shell until an interface font is set); `ui-font` is the font of the bar, panels and GTK apps; `font-rendering` writes ~/.config/fontconfig/conf.d/60-bxos-rendering.conf (`default` removes it unless you edited it).
+> Settings act at once (no --yes); --dry-run shows the commands. `bar get` and `dock get` list every setting with its value, limits and tab (basic or more); `set KEY VALUE` changes one inside its limits (exit 2 outside them, 4 for an unknown key); `dock background clear|glass|solid` sets the dock opacity, blur and shadow together. What you choose is remembered, and `appearance apply` pushes it again. `bar layout`, `dock on|off|toggle`, `appgrid` and `battery-percent` rewrite ~/.config/noctalia/config.toml (backup kept; a file with changes of your own needs --yes). The `terminal` app grid style is only stored for now: nothing draws it yet. `icons` is the exception to "act at once": it writes files, so it prints a plan (exit 2) until --yes. The sets are bxos and bxos-tiles (ours), papercraft and arcade (Omarchy's), papirus and fluent (system packages: papirus is installed on request, fluent you install yourself, on Arch from the AUR) and sets you add with `install` (a folder or git URL of .svg.tpl or .svg files; `remove` deletes only those). BxOS draws the first four in the colours of the active theme into ~/.local/share/icons/BxOS-Icons and redraws them on every `theme set` (`redraw` does it by hand). `next` and `random` pick among the sets that are available; `preview` draws a few icons into ~/.cache/bxos/icon-previews and, with --out, a contact sheet. `font` is the coding font (terminals, and the shell until an interface font is set); `ui-font` is the font of the bar, panels and GTK apps; `font-rendering` writes ~/.config/fontconfig/conf.d/60-bxos-rendering.conf (`default` removes it unless you edited it).
 
 ### `bxos screensaver` {#bxos-screensaver}
 
