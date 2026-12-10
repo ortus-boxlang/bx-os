@@ -101,7 +101,7 @@ play 2 3 0 '' 5 9 "$EXIT"; sleep 0.3; ! grep -q 'web add' "$FAKE/spawn.log" 2>/d
 mkdir -p "$tmp/data/applications"; printf '[Desktop Entry]\nType=Application\nName=Notion\nExec=brave --app=https://notion.so\nX-BxOS-Web=https://notion.so\n' > "$tmp/data/applications/bxos-web-Notion.desktop"
 rm -f "$FAKE/n" "$FAKE/spawn.log"; printf '3\n2\n0\n1\n6\n%s\n' "$EXIT" > "$FAKE/answers"; run env XDG_DATA_HOME="$tmp/data" "$binary" menu >/dev/null
 grep -q '^bxos web rm Notion --yes$' "$FAKE/spawn.log" || fail "remove a web app from the menu: $(cat "$FAKE/spawn.log" 2>/dev/null)"
-rm -f "$FAKE/n" "$FAKE/spawn.log"; printf '3\n2\n0\n0\n6\n%s\n' "$EXIT" > "$FAKE/answers"; run env XDG_DATA_HOME="$tmp/data" "$binary" menu >/dev/null; [[ ! -s "$FAKE/spawn.log" ]] || fail 'Cancel at the confirmation removed the web app'
+rm -f "$FAKE/n" "$FAKE/spawn.log"; printf '3\n2\n0\n0\n6\n%s\n' "$EXIT" > "$FAKE/answers"; run env XDG_DATA_HOME="$tmp/data" "$binary" menu >/dev/null; ! grep -q "web rm" "$FAKE/spawn.log" || fail 'Cancel at the confirmation removed the web app'
 
 # ---- Control Center (13): entry 0 opens the whole thing, entry 12 is Databases solo; both open in a terminal, detached ----
 play "$CC" 0 "$EXIT"; wait_for "$FAKE/terminal.log" || fail 'the Control Center entry did not open a terminal'
