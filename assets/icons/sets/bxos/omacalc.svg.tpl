@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512"><g transform="translate(256.0 256.0) scale(0.924) translate(-256.0 -261.0)">
   <title>omacalc</title>
   <defs><linearGradient id="main" x1="0" y1="0" x2="0" y2="1"><stop stop-color="{{ icon_orange_hi }}"/><stop offset=".55" stop-color="{{ icon_orange }}"/><stop offset="1" stop-color="{{ icon_green_lo }}"/></linearGradient><linearGradient id="bxp" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="{{ icon_paper }}"/></linearGradient><linearGradient id="bxd" x1="0" y1="0" x2="0" y2="1"><stop stop-color="{{ icon_body_hi }}"/><stop offset="1" stop-color="{{ icon_ink }}"/></linearGradient><filter id="bxos-sh" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="6.0" stdDeviation="8.0" flood-color="#000" flood-opacity=".38"/></filter>
     <linearGradient id="display" x1="0" y1="0" x2="1" y2="1">
@@ -36,4 +36,4 @@
     <rect x="334" y="341" width="24" height="7" rx="3.5" fill="{{ icon_shadow_soft }}" opacity=".45"/>
   </g>
 </g>
-</svg>
+</g></svg>

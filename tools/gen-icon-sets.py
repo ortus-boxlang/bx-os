@@ -15,7 +15,7 @@ Each icon comes from one of three sources:
 Placeholders in a template:
   {{ icon_ROLE }} {{ icon_ROLE_hi }} {{ icon_ROLE_lo }}   a theme colour, its light and its dark shade (ROLE: main mark red orange yellow green cyan blue)
   {{ icon_paper }} {{ icon_ink }} {{ icon_body }} {{ icon_body_hi }} {{ icon_edge }} {{ icon_shadow }} {{ icon_shadow_soft }}
-  {{ brand #rrggbb }} (and _hi, _lo)   a brand colour pulled 18% toward the theme's accent
+  {{ brand #rrggbb }} (and _hi, _lo)   a brand colour, saturation cut to 70% and pulled 30% toward the theme's accent
   {{ shift #rrggbb }}                  a fixed colour with its hue rotated so that Fluent's blue becomes the theme's blue
 
 Copyright Ortus Solutions and Luis Majano. Apache License 2.0."""
@@ -123,6 +123,17 @@ def papercraft_template(orig, name, tint, second='mark', third=None):
 	return svg[:i] + '</g>\n</svg>\n'
 
 
+FIT = json.load(open(os.path.join(root, 'tools/icon-fit.json')))  # measured per icon: [scale, mark centre x, y, canvas centre x, y]
+
+
+def fit(tpl, k, bx, by, cx, cy):
+	"""Scales an icon about its mark's centre and recentres it, so every icon fills about the same share of the canvas."""
+	head = re.match(r'<svg[^>]*>', tpl).group(0)
+	body = tpl[len(head):]
+	end = body.rindex('</svg>')
+	return head + '<g transform="translate(%s %s) scale(%s) translate(%s %s)">' % (cx, cy, k, -bx, -by) + body[:end] + '</g>' + body[end:]
+
+
 def build():
 	"""Returns ({neutral name: template text}, {neutral name: original name}, {neutral name: source})."""
 	glyphs = json.load(open(os.path.join(root, 'tools/icon-glyphs.json')))['icons']
@@ -150,6 +161,8 @@ def build():
 				src_file = 'herdr-app'  # its own drawing clips the ram to a tile; herdr-app is the bare ram
 			out[name] = papercraft_template(src_file, name, role, second, third)
 			source[name] = 'papercraft'
+		if name in FIT:
+			out[name] = fit(out[name], *FIT[name])
 		if name != orig:
 			alias[name] = orig
 	return out, alias, source
@@ -187,6 +200,13 @@ def shift(c, dh):
 	return '#%02x%02x%02x' % (round(r * 255), round(g * 255), round(b * 255))
 
 
+def mute(c, k):
+	"""Scales a colour's saturation by k (0 to 1) so loud brand colours sit calmer next to the theme."""
+	h, l, s = colorsys.rgb_to_hls(*(int(c[i:i + 2], 16) / 255 for i in (1, 3, 5)))
+	r, g, b = colorsys.hls_to_rgb(h, l, s * k)
+	return '#%02x%02x%02x' % (round(r * 255), round(g * 255), round(b * 255))
+
+
 def fill(tpl, t):
 	"""Fills a template's placeholders from a theme palette (the same rules as the BoxLang IconRecolor)."""
 	dh = (_hue(t['blue']) - 210 + 180) % 360 - 180
@@ -195,7 +215,7 @@ def fill(tpl, t):
 		if key == 'shift':
 			return shift(arg, dh)
 		if key.startswith('brand'):
-			c = mix(arg, t['main'], .18)
+			c = mix(mute(arg, .7), t['main'], .3)
 			return mix(c, '#ffffff', .45) if key == 'brand_hi' else mix(c, '#000000', .28) if key == 'brand_lo' else c
 		k = key[len('icon_'):]
 		if k == 'shadow_soft':

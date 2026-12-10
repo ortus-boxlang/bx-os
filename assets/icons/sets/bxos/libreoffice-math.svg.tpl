@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 128 128">
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 128 128"><g transform="translate(64.0 64.0) scale(0.884) translate(-62.0 -66.25)">
 <title>libreoffice-math</title>
 <!-- BxOS icon set. Copyright Ortus Solutions and Luis Majano. Apache License 2.0. -->
 <defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop stop-color="{{ icon_{{ brand #e8590c }}_hi }}"/><stop offset=".55" stop-color="{{ icon_{{ brand #e8590c }} }}"/><stop offset="1" stop-color="{{ icon_yellow_lo }}"/></linearGradient><linearGradient id="gl" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff" stop-opacity=".6"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient><linearGradient id="d" x1="0" y1="0" x2="0" y2="1"><stop stop-color="{{ icon_body_hi }}"/><stop offset="1" stop-color="{{ icon_ink }}"/></linearGradient><linearGradient id="p" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="{{ icon_paper }}"/></linearGradient><filter id="bxos-sh" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="4" stdDeviation="3.5" flood-color="#000" flood-opacity=".38"/></filter></defs>
 <g filter="url(#bxos-sh)"><path d="M30 8h50l28 28v70a14 14 0 0 1-14 14H30a14 14 0 0 1-14-14V22A14 14 0 0 1 30 8z" fill="url(#g)"/><path d="M80 8l28 28H94a14 14 0 0 1-14-14z" fill="#fff" opacity=".55"/><g stroke="#fff" stroke-width="7" stroke-linecap="round"><path d="M40 68h44M62 46v44M40 100h44" opacity=".95"/></g></g>
-</svg>
+</g></svg>

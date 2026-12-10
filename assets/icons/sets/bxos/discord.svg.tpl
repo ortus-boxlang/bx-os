@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 128 128">
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 128 128"><g transform="translate(64.0 64.0) scale(0.92) translate(-64.0 -59.75)">
 <title>discord</title>
 <!-- BxOS icon set. Copyright Ortus Solutions and Luis Majano. Apache License 2.0. -->
 <defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop stop-color="{{ brand_hi #5865f2 }}"/><stop offset=".55" stop-color="{{ brand #5865f2 }}"/><stop offset="1" stop-color="{{ brand_lo #5865f2 }}"/></linearGradient><linearGradient id="gl" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff" stop-opacity=".6"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient><linearGradient id="d" x1="0" y1="0" x2="0" y2="1"><stop stop-color="{{ icon_body_hi }}"/><stop offset="1" stop-color="{{ icon_ink }}"/></linearGradient><linearGradient id="p" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="{{ icon_paper }}"/></linearGradient><filter id="bxos-sh" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="4" stdDeviation="3.5" flood-color="#000" flood-opacity=".38"/></filter></defs>
 <g filter="url(#bxos-sh)"><path d="M36 22c8-4 18-6 28-6s20 2 28 6c14 12 24 36 28 60-8 10-20 16-30 18l-6-12c-12 2-28 2-40 0l-6 12c-10-2-22-8-30-18 4-24 14-48 28-60z" fill="url(#g)"/><path d="M36 22c8-4 18-6 28-6s20 2 28 6c8 6 14 16 18 28H18c4-12 10-22 18-28z" fill="url(#gl)" opacity=".6"/><ellipse cx="44" cy="68" rx="11" ry="13" fill="#fff"/><ellipse cx="84" cy="68" rx="11" ry="13" fill="#fff"/></g>
-</svg>
+</g></svg>

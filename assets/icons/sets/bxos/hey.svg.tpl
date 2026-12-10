@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 128 128">
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 128 128"><g transform="translate(64.0 64.0) scale(0.912) translate(-64.0 -66.25)">
 <title>hey</title>
 <!-- BxOS icon set. Copyright Ortus Solutions and Luis Majano. Apache License 2.0. -->
 <defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop stop-color="{{ icon_cyan_hi }}"/><stop offset=".55" stop-color="{{ icon_cyan }}"/><stop offset="1" stop-color="{{ icon_blue_lo }}"/></linearGradient><linearGradient id="gl" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff" stop-opacity=".6"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient><linearGradient id="d" x1="0" y1="0" x2="0" y2="1"><stop stop-color="{{ icon_body_hi }}"/><stop offset="1" stop-color="{{ icon_ink }}"/></linearGradient><linearGradient id="p" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="{{ icon_paper }}"/></linearGradient><filter id="bxos-sh" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="4" stdDeviation="3.5" flood-color="#000" flood-opacity=".38"/></filter></defs>
 <g filter="url(#bxos-sh)"><rect x="8" y="26" width="112" height="76" rx="18" fill="url(#g)" /><path d="M8 64.0V44a18 18 0 0 1 18-18H102a18 18 0 0 1 18 18V64.0z" fill="url(#gl)" opacity=".7"/><rect x="8.8" y="26.8" width="110.4" height="74.4" rx="17.2" fill="none" stroke="#fff" stroke-opacity=".55" stroke-width="1.6"/><path d="M16 40l48 34 48-34" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></g>
-</svg>
+</g></svg>

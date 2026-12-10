@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 128 128">
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 128 128"><g transform="translate(64.0 64.0) scale(0.92) translate(-64.0 -63.5)">
 <title>dropbox</title>
 <!-- BxOS icon set. Copyright Ortus Solutions and Luis Majano. Apache License 2.0. -->
 <defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop stop-color="{{ brand_hi #0061ff }}"/><stop offset=".55" stop-color="{{ brand #0061ff }}"/><stop offset="1" stop-color="{{ brand_lo #0061ff }}"/></linearGradient><linearGradient id="gl" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff" stop-opacity=".6"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient><linearGradient id="d" x1="0" y1="0" x2="0" y2="1"><stop stop-color="{{ icon_body_hi }}"/><stop offset="1" stop-color="{{ icon_ink }}"/></linearGradient><linearGradient id="p" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="{{ icon_paper }}"/></linearGradient><filter id="bxos-sh" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="4" stdDeviation="3.5" flood-color="#000" flood-opacity=".38"/></filter></defs>
 <g filter="url(#bxos-sh)"><path d="M36 14l28 18-28 18-28-18z" fill="url(#g)"/><path d="M92 14l28 18-28 18-28-18z" fill="url(#g)"/><path d="M36 50l28 18-28 18-28-18z" fill="url(#g)"/><path d="M92 50l28 18-28 18-28-18z" fill="url(#g)"/><path d="M36 92l28-18 28 18-28 18z" fill="url(#g)"/></g>
-</svg>
+</g></svg>
