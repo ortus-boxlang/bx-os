@@ -70,7 +70,7 @@ def art(*names):
 @art('omarchy-terminal', 'omarchy-terminal-logo')
 def terminal():
 	return 'mark', (rect(10, 20, 108, 88, 18, 'url(#d)') + rect(10, 20, 108, 22, 18, 'url(#gl)', 'opacity=".35"') + edge(10, 20, 108, 88, 18)
-		+ '<circle cx="26" cy="31" r="3.5" fill="#ff6b6b"/><circle cx="37" cy="31" r="3.5" fill="#ffd36a"/><circle cx="48" cy="31" r="3.5" fill="#7dffb3"/>'
+		+ '<circle cx="26" cy="31" r="3.5" fill="{{ icon_red }}"/><circle cx="37" cy="31" r="3.5" fill="{{ icon_yellow }}"/><circle cx="48" cy="31" r="3.5" fill="{{ icon_green }}"/>'
 		+ '<path d="M30 58l20 14-20 14" fill="none" stroke="%s" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>' % GREEN
 		+ '<path d="M62 90h30" stroke="#fff" stroke-width="8" stroke-linecap="round"/>')
 
@@ -113,7 +113,7 @@ def mail():
 
 @art('omarchy-spotify', 'spotify-client')
 def spotify():
-	return '#1ed760', (disc() + '<g fill="none" stroke="#0b2d17" stroke-width="8" stroke-linecap="round"><path d="M34 48c22-8 46-6 64 6"/><path d="M38 66c18-6 36-4 50 4" stroke-width="7"/><path d="M42 82c13-4 25-2 36 4" stroke-width="6"/></g>')
+	return '#1ed760', (disc() + '<g fill="none" stroke="{{ brand_lo #1ed760 }}" stroke-width="8" stroke-linecap="round"><path d="M34 48c22-8 46-6 64 6"/><path d="M38 66c18-6 36-4 50 4" stroke-width="7"/><path d="M42 82c13-4 25-2 36 4" stroke-width="6"/></g>')
 
 
 @art('vscode')
@@ -124,9 +124,9 @@ def vscode():
 
 @art('firefox')
 def firefox():
-	return '#ff7a1a', ('<circle cx="64" cy="66" r="50" fill="url(#g)"/><circle cx="68" cy="68" r="28" fill="#6c3fd6"/><circle cx="68" cy="68" r="28" fill="url(#gl)" opacity=".5"/>'
-		'<path d="M20 50c4-24 24-38 44-38-8 6-10 14-8 22 8-6 20-6 28 2-14-2-22 4-24 12-14-8-30-6-40 2z" fill="#ffd05a"/>'
-		'<path d="M18 74c4 22 24 40 50 40 24 0 42-18 44-40-8 18-24 28-44 26-20-2-34-10-50-26z" fill="#ff4d4d" opacity=".55"/>')
+	return '#ff7a1a', ('<circle cx="64" cy="66" r="50" fill="url(#g)"/><circle cx="68" cy="68" r="28" fill="{{ brand #6c3fd6 }}"/><circle cx="68" cy="68" r="28" fill="url(#gl)" opacity=".5"/>'
+		'<path d="M20 50c4-24 24-38 44-38-8 6-10 14-8 22 8-6 20-6 28 2-14-2-22 4-24 12-14-8-30-6-40 2z" fill="{{ brand #ffd05a }}"/>'
+		'<path d="M18 74c4 22 24 40 50 40 24 0 42-18 44-40-8 18-24 28-44 26-20-2-34-10-50-26z" fill="{{ brand #ff4d4d }}" opacity=".55"/>')
 
 
 @art('omarchy-discord')
@@ -143,9 +143,9 @@ def steam():
 
 @art('slack')
 def slack():
-	return '#e01e5a', ''.join('<rect x="%d" y="%d" width="%d" height="%d" rx="9" fill="%s"/>' % r for r in [
-		(50, 10, 18, 50, '#36c5f0'), (68, 22, 18, 18, '#36c5f0'), (68, 50, 50, 18, '#ecb22e'), (88, 68, 18, 18, '#ecb22e'),
-		(60, 68, 18, 50, '#2eb67d'), (42, 88, 18, 18, '#2eb67d'), (10, 60, 50, 18, '#e01e5a'), (22, 42, 18, 18, '#e01e5a')])
+	return '{{ brand #e01e5a }}', ''.join('<rect x="%d" y="%d" width="%d" height="%d" rx="9" fill="%s"/>' % r for r in [
+		(50, 10, 18, 50, '{{ brand #36c5f0 }}'), (68, 22, 18, 18, '{{ brand #36c5f0 }}'), (68, 50, 50, 18, '{{ brand #ecb22e }}'), (88, 68, 18, 18, '{{ brand #ecb22e }}'),
+		(60, 68, 18, 50, '{{ brand #2eb67d }}'), (42, 88, 18, 18, '{{ brand #2eb67d }}'), (10, 60, 50, 18, '{{ brand #e01e5a }}'), (22, 42, 18, 18, '{{ brand #e01e5a }}')])
 
 
 @art('obsidian')
@@ -163,7 +163,7 @@ def docker():
 @art('nvim')
 def neovim():
 	return '#57a143', ('<path d="M14 16l24-8 52 62V8l24 8v100l-24 8-52-62v54l-24-8z" fill="url(#g)"/><path d="M90 8v62L38 8z" fill="#fff" opacity=".28"/>'
-		'<path d="M14 16l24-8v100l-24-8z" fill="#0b6b8f" opacity=".5"/>')
+		'<path d="M14 16l24-8v100l-24-8z" fill="{{ icon_blue_lo }}" opacity=".5"/>')
 
 
 @art('whatsapp')
@@ -180,7 +180,7 @@ def dropbox():
 
 @art('google-chrome')
 def chrome():
-	return '#4285f4', ('<circle cx="64" cy="64" r="52" fill="#ea4335"/>' + pie(64, 64, 52, 30, 150, '#34a853') + pie(64, 64, 52, 150, 270, '#fbbc05')
+	return '#4285f4', ('<circle cx="64" cy="64" r="52" fill="{{ brand #ea4335 }}"/>' + pie(64, 64, 52, 30, 150, '{{ brand #34a853 }}') + pie(64, 64, 52, 150, 270, '{{ brand #fbbc05 }}')
 		+ '<circle cx="64" cy="64" r="52" fill="url(#gl)" opacity=".4"/><circle cx="64" cy="64" r="24" fill="#fff"/><circle cx="64" cy="64" r="18" fill="url(#g)"/>')
 
 
@@ -194,7 +194,7 @@ def claude():
 def kitty():
 	return 'mark', ('<path d="M16 48l10-30 22 18c10-4 22-4 32 0l22-18 10 30c4 10 4 20 0 30-6 22-22 34-48 34s-42-12-48-34c-4-10-4-20 0-30z" fill="url(#d)"/>'
 		'<path d="M16 48l10-30 22 18c10-4 22-4 32 0l22-18 10 30z" fill="url(#gl)" opacity=".3"/><circle cx="48" cy="62" r="7" fill="#fff"/><circle cx="80" cy="62" r="7" fill="#fff"/>'
-		'<path d="M52 90l12 6 12-6" fill="none" stroke="#7dffb3" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>')
+		'<path d="M52 90l12 6 12-6" fill="none" stroke="{{ icon_green }}" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>')
 
 
 @art('mpv')
@@ -214,7 +214,7 @@ def calc():
 
 @art('libreoffice-impress', 'microsoft-powerpoint')
 def impress():
-	return '#e8590c', sheet_page('<rect x="30" y="54" width="68" height="40" rx="5" fill="#fff" opacity=".95"/><path d="M40 84l14-14 10 8 16-18 10 10" fill="none" stroke="#e8590c" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>')
+	return '{{ brand #e8590c }}', sheet_page('<rect x="30" y="54" width="68" height="40" rx="5" fill="#fff" opacity=".95"/><path d="M40 84l14-14 10 8 16-18 10 10" fill="none" stroke="{{ brand #e8590c }}" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>')
 
 
 @art('libreoffice-draw')
@@ -229,7 +229,7 @@ def base():
 
 @art('libreoffice-math')
 def math_():
-	return '#e8590c', sheet_page('<g stroke="#fff" stroke-width="7" stroke-linecap="round"><path d="M40 68h44M62 46v44M40 100h44" opacity=".95"/></g>')
+	return '{{ brand #e8590c }}', sheet_page('<g stroke="#fff" stroke-width="7" stroke-linecap="round"><path d="M40 68h44M62 46v44M40 100h44" opacity=".95"/></g>')
 
 
 @art('libreoffice-startcenter')
