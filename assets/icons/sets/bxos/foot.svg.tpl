@@ -6,8 +6,6 @@
 <g filter="url(#bxos-sh)">
   <g transform="translate(256 256) scale(1.2) translate(-256 -256)">
     <!-- The terminal; one hard shadow, as Hype's slides. -->
-    <rect x="84" y="84" width="344" height="344" rx="26" fill="{{ icon_shadow_soft }}" transform="translate(0 8)"/>
-    <rect x="84" y="84" width="344" height="344" rx="26" fill="url(#bxd)" stroke="{{ icon_edge }}" stroke-width="3"/>
     <!-- The logo's own drawing, enlarged to fill the window. -->
     <g transform="translate(256 256) scale(5.4) translate(-46.6 -46.2)">
       <!-- The footprint, as the prompt. -->

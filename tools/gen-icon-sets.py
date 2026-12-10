@@ -51,7 +51,7 @@ def neutral(name):
 
 
 # Papercraft drawings whose window tile BxOS drops, leaving the bare mark
-BARE = {'Alacritty', 'LimineSnapperSync', 'cliamp', 'com.mitchellh.ghostty', 'omarchy-agent-commandcode', 'omarchy-agent-kiro-cli', 'omasnap', 'org.gnome.DiskUtility'}
+BARE = {'Alacritty', 'LimineSnapperSync', 'cliamp', 'com.mitchellh.ghostty', 'omarchy-agent-commandcode', 'omarchy-agent-kiro-cli', 'omasnap', 'org.gnome.DiskUtility', 'foot', 'plain'}
 AI_ROLES = ['mark', 'blue', 'cyan', 'orange', 'green', 'red', 'yellow']
 
 

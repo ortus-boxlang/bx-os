@@ -6,8 +6,6 @@
 <g filter="url(#bxos-sh)">
   <g transform="translate(256 256) scale(1.2) translate(-256 -256)">
     <!-- The editor; one hard shadow, as Hype's slides. -->
-    <rect x="76" y="100" width="360" height="312" rx="20" fill="{{ icon_shadow_soft }}" transform="translate(0 8)"/>
-    <rect x="76" y="100" width="360" height="312" rx="20" fill="url(#bxd)" stroke="{{ icon_edge }}" stroke-width="3"/>
     <!-- Line numbers. -->
     <g fill="{{ icon_edge }}">
       <rect x="100" y="140" width="24" height="16" rx="8"/>
