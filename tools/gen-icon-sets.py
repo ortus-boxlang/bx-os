@@ -19,7 +19,7 @@ Placeholders in a template:
   {{ shift #rrggbb }}                  a fixed colour with its hue rotated so that Fluent's blue becomes the theme's blue
 
 Copyright Ortus Solutions and Luis Majano. Apache License 2.0."""
-import base64, colorsys, json, os, re, sys
+import base64, colorsys, json, os, re, shutil, sys
 
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(root, 'tools'))
@@ -243,6 +243,32 @@ def sheet(out, source, path):
 	open(path, 'w').write(h + '</body>')
 
 
+TILE = """<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="NAME">
+<!-- BxOS Tiles icon set. Copyright Ortus Solutions and Luis Majano. Apache License 2.0. -->
+<title>NAME</title>
+<defs>
+<linearGradient id="bxt-f" x1="0" y1="0" x2="0" y2="1"><stop stop-color="{{ icon_body_hi }}" stop-opacity=".86"/><stop offset="1" stop-color="{{ icon_body }}" stop-opacity=".94"/></linearGradient>
+<linearGradient id="bxt-g" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff" stop-opacity=".34"/><stop offset=".5" stop-color="#fff" stop-opacity=".06"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
+<filter id="bxt-sh" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="{{ icon_shadow }}" flood-opacity=".42"/></filter>
+</defs>
+<g filter="url(#bxt-sh)"><rect x="24" y="24" width="464" height="464" rx="104" fill="url(#bxt-f)"/></g>
+<rect x="24" y="24" width="464" height="232" rx="104" fill="url(#bxt-g)"/>
+<rect x="25" y="25" width="462" height="462" rx="103" fill="none" stroke="#fff" stroke-opacity=".28" stroke-width="2"/>
+INNER</svg>
+"""
+
+
+def tiled(name, tpl):
+	"""Puts a BxOS icon on a frosted glass tile, the mark at 65% of the tile; the icon's own tile (if any) is kept as it is."""
+	head = re.match(r'<svg[^>]*>', tpl).group(0)
+	vb = re.search(r'viewBox="([^"]+)"', head).group(1)
+	body = tpl[len(head):tpl.rindex('</svg>')]
+	size = 302
+	pos = (512 - size) // 2
+	inner = '<svg x="%d" y="%d" width="%d" height="%d" viewBox="%s">%s</svg>\n' % (pos, pos, size, size, vb, body)
+	return TILE.replace('NAME', name).replace('INNER', inner)
+
+
 def main():
 	"""Writes the templates (and the sheet with --sheet)."""
 	args = sys.argv[1:]
@@ -257,6 +283,14 @@ def main():
 		open(os.path.join(d, n + '.svg.tpl'), 'w').write(t)
 	json.dump(dict(sorted(alias.items())), open(os.path.join(d, 'aliases.json'), 'w'), indent='\t')
 	open(os.path.join(d, 'aliases.json'), 'a').write('\n')
+	t = os.path.join(dest, 'bxos-tiles')
+	os.makedirs(t, exist_ok=True)
+	for f in os.listdir(t):
+		if f.endswith('.svg.tpl'):
+			os.remove(os.path.join(t, f))
+	for n, x in out.items():
+		open(os.path.join(t, n + '.svg.tpl'), 'w').write(tiled(n, x))
+	shutil.copy(os.path.join(d, 'aliases.json'), os.path.join(t, 'aliases.json'))
 	counts = {k: list(source.values()).count(k) for k in ('drawn', 'fluent', 'papercraft')}
 	print('%d icons: %s' % (len(out), counts))
 	if '--sheet' in args:

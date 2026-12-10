@@ -1,10 +1,11 @@
 # Icon sets
 
-Five collections are planned for BxOS. `bxos appearance icons list` will show them.
+Six collections are planned for BxOS. `bxos appearance icons list` will show them.
 
 | Set | What it is | Source |
 |---|---|---|
 | `bxos` | Our set: glass-style icons tinted from several theme colours, 182 names | `assets/icons/sets/bxos`, made by `tools/gen-icon-sets.py` |
+| `bxos-tiles` | The same 182 icons on a frosted glass tile, the mark at 65% of the tile | `assets/icons/sets/bxos-tiles`, made by `tools/gen-icon-sets.py` from the `bxos` set |
 | `papercraft` | Flat paper cut-outs with a hard shadow, drawn in the theme's colours | Omarchy, used as is |
 | `arcade` | Pixel art in the theme's colours | Omarchy, used as is |
 | `papirus` | The Papirus icon theme | System package, installed on request, not shipped |
