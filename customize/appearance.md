@@ -72,6 +72,10 @@ bxos appearance bar legibility off       # a pure see-through bar
 
 Right click on empty bar space opens the Appearance panel (Bar, Island, Dock, Themes). Panels never follow the bar's transparency: they always draw a solid surface so you can read them over any wallpaper.
 
+## A frosted bar while a panel is open
+
+A clear bar frosts (80% with blur) while a BxOS panel or the island is open, and goes back to its own look when the last one closes. A solid bar is left alone. The panels do this themselves with `bxos appearance bar frost on PANEL` and `off PANEL`; `bxos appearance bar frost status` shows what is open. Noctalia's own panels (launcher, control center, wallpaper, session) do not frost the bar.
+
 ## Change the dock, windows and layout
 
 ```bash
