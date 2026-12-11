@@ -29,7 +29,7 @@ Standard layout. Minimal keeps only `tray`, `network`, `volume` at the end; Dens
 | Zone | Widget | Kind | Left click | Notes |
 |---|---|---|---|---|
 | start | `bxos-menu` | custom_button (plate image) | BxOS menu panel | scale 1.5 |
-| start | `bxos-clock` | BxOS plugin | popover (zones, calendar) | right click opens the calendar |
+| end (last) | `bxos-clock` | BxOS plugin | popover (zones, calendar) | right click opens the calendar |
 | start | `bxos-minimized` | BxOS plugin | drawer | hidden when empty |
 | start | `workspaces` | Noctalia | switch workspace | |
 | start | `active_window` | BxOS plugin | none | application name |
