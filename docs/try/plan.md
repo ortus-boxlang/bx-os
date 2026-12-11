@@ -50,6 +50,14 @@ Short experiments that answer the riskiest questions before the real work. Each 
 - `/etc/pacman.conf` was missing from the target after `pacstrap`; to explain before the real factory.
 - The machine these spikes ran on could not mount vfat, so the ESP was filled with mtools. CI runners can mount it normally.
 
+**Guest contract, end to end.** The same image, booted in QEMU under emulation (no KVM where it ran) with the host settings as a systemd credential over SMBIOS type 11 and one virtio-serial port, `io.bxos.try.status`, on a Unix socket. A probe unit in the guest read the credential (`bxostry.host=windows bxostry.timezone=America/Chicago bxostry.keyboard=us`) and `full-os.json`, and sent a `hello`; the host side received:
+
+```json
+{"v":1,"type":"hello","side":"guest","package":"spike","protocols":{"status":[1]},"kernel":"7.3.6-arch1-2","credential":"bxostry.host=windows bxostry.timezone=America/Chicago bxostry.keyboard=us"}
+```
+
+So the two mechanisms [the guest package](guest-package.md) is built on work on a stock Arch guest with no kernel command line changes. The scripts are in `try/factory/spike/`.
+
 ## Phase 2: BxOS changes (`bx-os`)
 
 - [ ] `bxos.FullOs` and the `bxos-full-os` marker package.
