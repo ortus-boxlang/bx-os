@@ -249,7 +249,6 @@ local function remember(source)
 	end
 end
 
-local PAGE_GLYPH = { controls = "adjustments-horizontal", music = "music", timer = "hourglass", capture = "player-record", files = "download", agents = "brain" }
 
 local WEATHER_MS = 15 * 60 * 1000
 
@@ -276,18 +275,18 @@ local function weatherLook()
 	return { glyph = tostring(w.glyph), text = temp .. " " .. tostring(w.text) }
 end
 
--- The pill at rest: the weather, the clock, or the glyph of the page you had last, quiet.
+-- The pill at rest: the weather, the clock, or three quiet dots; the pill has no fill at rest.
 local function restView()
 	local mode = restMode()
 	if mode == "weather" then
 		local look = weatherLook()
-		look.fill, look.color = "surface_variant", "on_surface_variant"
+		look.fill, look.color = nil, "on_surface"
 		return look
 	elseif mode == "clock" then
-		return { glyph = "", text = noctalia.formatTime("%H:%M"), fill = "surface_variant", color = "on_surface_variant" }
+		return { glyph = "", text = noctalia.formatTime("%H:%M"), fill = nil, color = "on_surface" }
 	end
-	local last = mode == "glyph" and "controls" or noctalia.state.get("last")
-	return { glyph = PAGE_GLYPH[last] or "adjustments-horizontal", text = "", fill = "surface_variant", color = "on_surface_variant" }
+	-- nothing to say: three quiet dots on a clear pill (no fill) that hints the card comes down from here
+	return { glyph = "dots", text = "", fill = nil, color = "on_surface" }
 end
 
 local function restTip()
