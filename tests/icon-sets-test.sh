@@ -59,6 +59,10 @@ run "$binary" appearance icons random --yes >/dev/null || fail 'random'
 run "$binary" appearance icons preview arcade --theme=nord --out="$tmp/sheet.html" --json | jq -e '.ok and (.data.files | length) == 9' >/dev/null || fail 'preview json'
 grep -q 'data:image/svg+xml;base64' "$tmp/sheet.html" || fail 'contact sheet'
 [[ "$(code "$binary" appearance icons preview nonesuch)" == 2 ]] || fail 'preview unknown set'
+# preview of a system set: Papirus-Dark is symlinked size folders (a recursive listing misses them), and some names are symlinks
+mkdir -p "$tmp/pap/Papirus/64x64/apps"; printf '<svg/>\n' > "$tmp/pap/Papirus/64x64/apps/firefox.svg"; printf '<svg id="t"/>\n' > "$tmp/pap/Papirus/64x64/apps/utilities-terminal.svg"
+ln -s utilities-terminal.svg "$tmp/pap/Papirus/64x64/apps/terminal.svg"; ln -s "$tmp/pap/Papirus/64x64" "$tmp/data/icons/Papirus-Dark/64x64"
+run "$binary" appearance icons preview papirus --json | jq -e '.ok and (.data.files | length) == 2' >/dev/null || fail "preview of a system set with symlinked folders: $(run "$binary" appearance icons preview papirus --json)"
 
 # install from a folder, use it, remove it
 mkdir -p "$tmp/mine"; printf '<svg xmlns="http://www.w3.org/2000/svg"><circle r="4" fill="{{ icon_main }}"/></svg>\n' > "$tmp/mine/demo.svg.tpl"
