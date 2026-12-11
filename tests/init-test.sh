@@ -23,11 +23,11 @@ JSON
 # no --yes: the plan, exit 2, nothing run
 [[ "$(code "$binary" init --answers="$tmp/a.json")" == 2 ]] || fail 'no --yes exits 2'
 [[ ! -s "$LOG" ]] || fail 'the plan ran something'
-run "$binary" init --answers="$tmp/a.json" --dry-run --json | jq -e '.ok and (.data.steps | map(.id) == ["key-style","hyprland","terminal","icons","shell","xremap","toolchain-python","toolchain-rust","java","runner-apps","apps","vpn-nordvpn","default-terminal","db-postgres","launcher-setup","launcher","menu","git-name","git-email","ssh-key","gestures","boot-splash","login-screen","session"]) and (.data.pending == [])' >/dev/null || fail 'dry-run --json plan'
+run "$binary" init --answers="$tmp/a.json" --dry-run --json | jq -e '.ok and (.data.steps | map(.id) == ["key-style","hyprland","terminal","icons","shell","xremap","toolchain-python","toolchain-rust","java","runner-apps","apps","vpn-nordvpn","default-terminal","dock-apps","db-postgres","launcher-setup","launcher","menu","git-name","git-email","ssh-key","gestures","boot-splash","login-screen","session"]) and (.data.pending == [])' >/dev/null || fail 'dry-run --json plan'
 [[ ! -s "$LOG" ]] || fail 'dry-run ran something'
 
 # --yes: every step runs in order; our own commands get --yes, git does not
-run "$binary" init --answers="$tmp/a.json" --yes --json | jq -e '.ok and (.data.done | length == 24) and (.data.failed | length == 0)' >/dev/null || fail 'init --yes --json'
+run "$binary" init --answers="$tmp/a.json" --yes --json | jq -e '.ok and (.data.done | length == 25) and (.data.failed | length == 0)' >/dev/null || fail 'init --yes --json'
 expected='bxos keys style mac --keyboard=pc --yes
 bxos setup hyprland --terminal=ghostty --yes
 bxos setup terminal --default=ghostty --also=kitty --yes
@@ -40,6 +40,7 @@ bxos install vicinae libinput-gestures bluez --yes
 bxos install tailscale nordvpn --yes
 bxos vpn nordvpn setup --yes
 bxos default terminal ghostty --yes
+bxos appearance dock seed --yes
 bxos db start postgres --yes
 bxos launcher setup --yes
 bxos runner set vicinae --yes

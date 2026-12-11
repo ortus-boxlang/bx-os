@@ -61,7 +61,7 @@ l="$(lua --layout=floating)"; grep -q 'layout           = "dwindle"' <<<"$l" && 
 # the other starter choices: workspaces, natural scroll, keyboard layouts, theme, wallpaper
 l="$(lua)"; grep -q 'workspace = "4", persistent' <<<"$l" && ! grep -q 'workspace = "5", persistent' <<<"$l" || fail 'four workspaces by default'
 grep -q 'natural_scroll = false' <<<"$l" && grep -q 'kb_layout    = "us",' <<<"$l" && ! grep -q 'kb_options' <<<"$l" || fail 'defaults: traditional scroll, one US layout'
-grep -q 'mode = "dark"' "$tmp/cfg/noctalia/config.toml" && grep -q 'path = ".*/bxos-themes/bxos.webp"' "$tmp/cfg/noctalia/config.toml" || fail 'defaults: dark theme, the bxos wallpaper'
+grep -q 'mode = "dark"' "$tmp/cfg/noctalia/config.toml" && grep -q 'path = ".*/golden-horizons/04-the-last-light.webp"' "$tmp/cfg/noctalia/config.toml" || fail 'defaults: dark theme, the sunset wallpaper'
 l="$(lua --workspaces=4 --natural-scroll --layouts=us-intl,es --theme=light --wallpaper=nord)"
 grep -q 'workspace = "4", persistent' <<<"$l" && ! grep -q 'workspace = "5", persistent' <<<"$l" || fail '4 workspaces'
 grep -q 'natural_scroll = true' <<<"$l" || fail 'natural scroll on'

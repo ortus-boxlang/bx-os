@@ -16,7 +16,7 @@ assert c['theme']['custom_palette'] == 'BxOS' and c['theme']['source'] == 'custo
 assert c['bar']['order'] == ['main'] and c['bar']['main']['position'] == 'top'
 m = c['bar']['main']
 # Standard: logo, clock, minimized drawer, workspaces, active window | island | ... quick settings (the grid button is in the dock)
-assert m['start'] == ['bxos-menu', 'bxos-clock', 'bxos-minimized', 'workspaces', 'active_window'] and m['center'] == ['bxos-island'] and m['end'][-1:] == ['bxos-quick'] and 'battery' not in m['end'] and 'launcher' not in m['start']
+assert m['start'] == ['bxos-menu', 'bxos-minimized', 'workspaces', 'active_window'] and m['center'] == ['bxos-island'] and m['end'][-2:] == ['bxos-quick', 'bxos-clock'] and 'battery' not in m['end'] and 'launcher' not in m['start']
 assert 'keyboard_layout' in m['end'] and c['widget']['keyboard_layout']['hide_when_single_layout'] is True
 assert 'bxos-keyboard' not in m['end'] and 'bxos/keyboard' not in c['plugins']['enabled']
 assert c['widget']['bxos-clock']['type'] == 'bxos/clock:bar' and c['plugin_settings']['bxos/clock']['format'] == '%b %-d - %H:%M' and 'weather' not in c['plugin_settings']['bxos/clock']
@@ -26,7 +26,7 @@ assert c['widget']['bxos-minimized']['type'] == 'bxos/minimized:bar' and c['plug
 assert c['widget']['bxos-menu']['custom_image'].endswith('/plates/bxos-menu.svg')
 assert m['capsule'] is False and 'capsule_border' not in m
 assert m['background_opacity'] == 0.0 and m['compositor_blur'] is False and m['border_width'] == 0.0 and c['shell']['panel']['transparency_mode'] == 'solid'
-assert c['dock']['enabled'] is True and c['dock']['auto_hide'] is False and c['dock']['smart_auto_hide'] is True and c['dock']['background_opacity'] == 0.0 and c['dock']['reserve_space'] is False and c['dock']['show_dots'] is True and c['dock']['auto_hide_reveal_delay_ms'] == 50 and c['dock']['launcher_position'] == 'none' and c['dock']['pinned'] == ['bxos-apps']
+assert c['dock']['enabled'] is True and c['dock']['auto_hide'] is False and c['dock']['smart_auto_hide'] is True and c['dock']['background_opacity'] == 0.0 and c['dock']['reserve_space'] is False and c['dock']['show_dots'] is True and c['dock']['auto_hide_reveal_delay_ms'] == 50 and c['dock']['launcher_position'] == 'none' and c['dock']['pinned'] == ['bxos-apps', 'io.github.lgse.Strata', 'brave-browser', 'com.mitchellh.ghostty', 'code', 'bxos-controlcenter'] and c['dock']['magnification'] is True
 assert c['shell']['setup_wizard_enabled'] is False and c['shell']['launcher']['app_grid'] is True
 assert 'bxos-agents' in m['end'] and 'bxos-quick' in m['end'] and 'caffeine' not in m['end']
 assert 'bxos-boxy' in m['end'] and m['end'].index('bxos-boxy') + 1 == m['end'].index('bxos-agents') and c['widget']['bxos-boxy']['type'] == 'custom_button' and c['widget']['bxos-boxy']['actions']['left'] == 'panel-toggle bxos/launcher:boxy boxy'
@@ -40,7 +40,7 @@ assert m['center'][0] == 'bxos-island' and c['widget']['bxos-island']['type'] ==
 assert c['widget']['bxos-system']['type'] == 'bxos/system:bar' and m['end'].index('screenshot') + 1 == m['end'].index('bxos-system') and m['end'][0] == 'tray'
 assert c['notification']['group_by_app'] is True and c['notification']['border_color'] == 'primary'
 assert c['wallpaper']['directory'] == sys.argv[2] + '/.local/share/bxos/wallpapers'
-assert c['wallpaper']['default']['path'].endswith('/bxos-themes/bxos.webp')
+assert c['wallpaper']['default']['path'].endswith('/golden-horizons/04-the-last-light.webp')
 PY
 jq -e '.version == 2 and (.dark | has("primary","surface","hover")) and (.light | has("primary")) and (.dark.terminal.normal | length) == 8' "$tmp/cfg/noctalia/palettes/BxOS.json" >/dev/null || fail 'palette is not valid or lacks keys'
 run "$binary" config list | grep -q '^noctalia: clean' || fail 'config list shows noctalia clean'

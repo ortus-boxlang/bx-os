@@ -51,6 +51,6 @@ run reindex >/dev/null
 run validate >/dev/null
 
 # A missing default is a guarded error, not a silent catalog rewrite.
-rm "$fixture/assets/wallpapers/bxos-themes/bxos.webp"
+rm "$fixture/assets/wallpapers/golden-horizons/04-the-last-light.webp"
 [[ "$(code reindex)" == 1 ]] || fail 'a missing default was accepted'
 echo 'wallpaper catalog tests passed'

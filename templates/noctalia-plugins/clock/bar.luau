@@ -50,7 +50,11 @@ function draw()
 	local text = titleCaseMonth(noctalia.formatTime(p), p)
 	if text ~= lastText then
 		lastText = text
-		barWidget.render(ui.label({ text = text }))
+		-- a thin vertical divider on the left: the clock is the last item at the right edge of the bar
+		barWidget.render(ui.row({ align = "center", gap = 10 }, {
+			ui.box({ width = 1, height = 18, radius = 1, fill = "on_surface/0.35" }),
+			ui.label({ text = text }),
+		}))
 		barWidget.setTooltip(noctalia.formatTime("%A, %B %-d, %Y"))
 	end
 	schedule(p)
