@@ -120,7 +120,7 @@ local function render()
 					color = isSel and "on_surface" or "on_surface_variant",
 					maxLines = 1,
 				}),
-				ui.label({ text = str(set.source), fontSize = 11, color = "on_surface_variant", maxLines = 1 }),
+				ui.label({ text = (set.kind == "system" and state ~= "" and state ~= "Active") and "Package" or str(set.source), fontSize = 11, color = "on_surface_variant", maxLines = 1 }),
 			}),
 		}
 		if state == "Active" then
@@ -182,6 +182,8 @@ local function render()
 			end
 		elseif sel.kind == "user" then
 			note = "Installed by you. Remove it from the Appearance menu."
+		elseif sel.kind == "system" then
+			note = note .. "  ·  drawn by the icon package itself"
 		else
 			note = note .. "  ·  drawn in the colours of your theme"
 		end
