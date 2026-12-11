@@ -275,7 +275,7 @@ local function weatherLook()
 	return { glyph = tostring(w.glyph), text = temp .. " " .. tostring(w.text) }
 end
 
--- The pill at rest: the weather, the clock, or a quiet chevron; the pill has no fill at rest.
+-- The pill at rest: the weather, the clock, or three quiet dots; the pill has no fill at rest.
 local function restView()
 	local mode = restMode()
 	if mode == "weather" then
@@ -285,8 +285,8 @@ local function restView()
 	elseif mode == "clock" then
 		return { glyph = "", text = noctalia.formatTime("%H:%M"), fill = nil, color = "on_surface" }
 	end
-	-- nothing to say: a quiet chevron on a clear pill (no fill) that hints the card comes down from here
-	return { glyph = "chevron-down", text = "", fill = nil, color = "on_surface" }
+	-- nothing to say: three quiet dots on a clear pill (no fill) that hints the card comes down from here
+	return { glyph = "dots", text = "", fill = nil, color = "on_surface" }
 end
 
 local function restTip()
