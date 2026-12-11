@@ -7,6 +7,8 @@ printf '#!/usr/bin/env bash\nout=""; url=""\nwhile [ $# -gt 0 ]; do case "$1" in
 for t in systemctl notify-send snapper yay; do printf '#!/usr/bin/env bash\necho "%s $*" >> "$LOG"\n' $t > "$tmp/bin/$t"; done
 printf '#!/usr/bin/env bash\necho "sudo $*" >> "$LOG"\n' > "$tmp/bin/sudo"
 printf '#!/usr/bin/env bash\nprintf "pkg1 1 -> 2\\npkg2 1 -> 2\\n"\n' > "$tmp/bin/checkupdates"
+# the fixtures are the x86_64 build whatever CPU runs the test; the aarch64 cases put their own uname first
+printf '#!/usr/bin/env bash\necho x86_64\n' > "$tmp/bin/uname"
 chmod +x "$tmp/bin"/*
 echo "old build" > "$tmp/inst/bxos"; chmod +x "$tmp/inst/bxos"
 new="$tmp/srv/beta/bxos-linux-x86_64"; echo "new build" > "$new"; sum="$(sha256sum "$new" | cut -d' ' -f1)"
