@@ -1,0 +1,91 @@
+/**
+ * The apps the dock starts with: the launcher, Files, the default browser, the terminal, the editor and the Control Center.
+ *
+ * `fallback()` is the fixed list the first Noctalia config carries (nothing is asked of the machine).
+ * `resolve()` reads the user's real defaults (browser, file manager, terminal, editor) so `bxos appearance dock seed` can
+ * pin what they actually use. Ids are desktop entry names without `.desktop`, the form Noctalia's `dock.pinned` takes.
+ * Works with `Appearance` (the `dock seed` verb) and `NoctaliaConfig` (the first config).
+ */
+class DockSeed {
+
+	/**
+	 * Creates the seed helper.
+	 *
+	 * @param proc A process runner with `has( cmd )` and `exec( argv, seconds )`; the real one when omitted.
+	 *
+	 * @return This object.
+	 */
+	function init( proc = "" ) {
+		variables.given = arguments.proc;
+		return this;
+	}
+
+	/**
+	 * The dock list used when nothing about the machine is known yet.
+	 *
+	 * @return An array of six desktop ids: launcher, Files (Strata), Brave, Ghostty, VS Code, Control Center.
+	 */
+	function fallback() {
+		return [ "bxos-apps", "io.github.lgse.Strata", "brave-browser", "com.mitchellh.ghostty", "code", "bxos-controlcenter" ];
+	}
+
+	/**
+	 * Strips the `.desktop` suffix from a desktop entry name.
+	 *
+	 * @param file A desktop entry file name, for example "firefox.desktop".
+	 *
+	 * @return The id without the suffix; an empty string stays empty.
+	 */
+	function idOf( file ) {
+		var f = trim( arguments.file );
+		return right( f, 8 ) == ".desktop" ? left( f, len( f ) - 8 ) : f;
+	}
+
+	/**
+	 * Asks one command for a single line of output.
+	 *
+	 * @param argv The command and its arguments.
+	 *
+	 * @return The trimmed output, or an empty string when the command is missing or failed.
+	 */
+	private function ask( argv ) {
+		var proc = isSimpleValue( variables.given ) ? new bxos.Installer( "" ).proc() : variables.given;
+		if ( !proc.has( arguments.argv[ 1 ] ) ) return "";
+		var r = proc.exec( arguments.argv, 20 );
+		return r.exitCode == 0 ? trim( r.output ) : "";
+	}
+
+	/**
+	 * The default editor's desktop id, from the EDITOR line `bxos default editor` wrote.
+	 *
+	 * @param fallbackId The id to use when no editor was chosen.
+	 *
+	 * @return A desktop id without the suffix.
+	 */
+	private function editorId( fallbackId ) {
+		var file = new bxos.util.Env().xdgConfig( "environment.d/50-bxos-editor.conf" );
+		if ( !fileExists( file ) ) return arguments.fallbackId;
+		var env = "";
+		for ( var l in listToArray( fileRead( file ), chr( 10 ) ) ) if ( left( l, 7 ) == "EDITOR=" ) env = mid( l, 8, len( l ) );
+		var all = new bxos.Defaults( "" ).editors();
+		for ( var k in all ) if ( all[ k ].env == env ) return idOf( all[ k ].desktop );
+		return arguments.fallbackId;
+	}
+
+	/**
+	 * Works out the dock list from the user's own defaults, keeping the fallback id where a default is not set.
+	 *
+	 * @return An array of six desktop ids in dock order.
+	 */
+	function resolve() {
+		var out = fallback();
+		var fm = ask( [ "xdg-mime", "query", "default", "inode/directory" ] );
+		if ( len( fm ) ) out[ 2 ] = idOf( fm );
+		var br = ask( [ "xdg-settings", "get", "default-web-browser" ] );
+		if ( len( br ) ) out[ 3 ] = idOf( br );
+		var tid = new bxos.TerminalConfig().desktopId( new bxos.TerminalConfig().defaultTerminal() );
+		if ( len( tid ) ) out[ 4 ] = idOf( tid );
+		out[ 5 ] = editorId( out[ 5 ] );
+		return out;
+	}
+}
