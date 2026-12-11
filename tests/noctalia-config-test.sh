@@ -16,7 +16,7 @@ assert c['theme']['custom_palette'] == 'BxOS' and c['theme']['source'] == 'custo
 assert c['bar']['order'] == ['main'] and c['bar']['main']['position'] == 'top'
 m = c['bar']['main']
 # Standard: logo, clock, minimized drawer, workspaces, active window | island | ... quick settings (the grid button is in the dock)
-assert m['start'] == ['bxos-menu', 'bxos-clock', 'bxos-minimized', 'workspaces', 'active_window'] and m['center'] == ['bxos-island'] and m['end'][-1:] == ['bxos-quick'] and 'battery' not in m['end'] and 'launcher' not in m['start']
+assert m['start'] == ['bxos-menu', 'bxos-minimized', 'workspaces', 'active_window'] and m['center'] == ['bxos-island'] and m['end'][-2:] == ['bxos-quick', 'bxos-clock'] and 'battery' not in m['end'] and 'launcher' not in m['start']
 assert 'keyboard_layout' in m['end'] and c['widget']['keyboard_layout']['hide_when_single_layout'] is True
 assert 'bxos-keyboard' not in m['end'] and 'bxos/keyboard' not in c['plugins']['enabled']
 assert c['widget']['bxos-clock']['type'] == 'bxos/clock:bar' and c['plugin_settings']['bxos/clock']['format'] == '%b %-d - %H:%M' and 'weather' not in c['plugin_settings']['bxos/clock']

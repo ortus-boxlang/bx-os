@@ -255,9 +255,9 @@ local WEATHER_MS = 15 * 60 * 1000
 
 -- What the pill rests on: weather and clock follow the setting, the others show the page you had last. No place set (no weather) falls back to last.
 local function restMode()
-	-- no weather yet (no place set, no network, the first read is pending): the pill is simply not there until there is news or weather
+	-- no weather yet (no place set, no network, the first read is pending): the pill rests on the page you used last, so it is always there
 	if cfg.at_rest == "weather" and state.weather == nil then
-		return "hidden"
+		return "last"
 	end
 	return cfg.at_rest
 end
@@ -332,7 +332,13 @@ local function draw()
 	end
 	local container = barWidget.isVertical() and ui.column or ui.row
 	barWidget.setVisible(true)
-	barWidget.render(container({ gap = 6, align = "center", paddingH = v.text == "" and 10 or 12, paddingV = 3, radius = 14, fill = v.fill }, kids))
+	local pill = container({ gap = 6, align = "center", paddingH = v.text == "" and 10 or 12, paddingV = 3, radius = 14, fill = v.fill }, kids)
+	if barWidget.isVertical() then
+		barWidget.render(pill)
+	else
+		-- the grab bar under the pill says the card comes down from here; a click on either opens it
+		barWidget.render(ui.column({ gap = 2, align = "center" }, { pill, ui.box({ width = 34, height = 3, radius = 2, fill = "on_surface/0.8" }) }))
+	end
 	barWidget.setTooltip(source and source.tip() or restTip())
 end
 

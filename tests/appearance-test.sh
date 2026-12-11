@@ -165,19 +165,19 @@ edid() { local d="$tmp/drm/card1-$1"; mkdir -p "$d"; { printf '\x00\xff\xff\xff\
 edid eDP-1 31 17; edid DP-1 60 34
 nopower() { run env BXOS_CONFIG_HOME="$tmp/cfg2" BXOS_POWER_DIR="$tmp/nopower" BXOS_DRM_DIR="$tmp/drm" "$@"; }
 withpower() { run env BXOS_CONFIG_HOME="$tmp/cfg2" BXOS_POWER_DIR="$tmp/power" BXOS_DRM_DIR="$tmp/drm" "$@"; }
-nopower "$binary" appearance bar layout status --json | jq -e '.data.layout == "standard" and .data.dock == true and .data.battery == false and (.data.zones.end | last) == "bxos-quick"' >/dev/null || fail 'layout status: Standard by default'
+nopower "$binary" appearance bar layout status --json | jq -e '.data.layout == "standard" and .data.dock == true and .data.battery == false and (.data.zones.end | last) == "bxos-clock"' >/dev/null || fail 'layout status: Standard by default'
 [[ "$(code "$binary" appearance bar layout)" == 2 && "$(code "$binary" appearance bar layout huge)" == 2 ]] || fail 'bad layout exits 2'
 : > "$LOG"; rm -rf "$tmp/home/.local/share/noctalia/plugins"; nopower "$binary" appearance bar layout minimal --dry-run --json | jq -e '.dry_run and .data.config.state == "would-write" and .data.layout == "minimal"' >/dev/null || fail 'layout dry run'
 [[ ! -e "$cfgtoml" ]] || fail 'a dry run wrote config.toml'
 [[ ! -e "$tmp/home/.local/share/noctalia/plugins/vpn/plugin.toml" ]] || fail 'a dry run wrote plugin files'
 nopower "$binary" appearance bar layout minimal --json | jq -e '.ok and .data.config.state == "written" and .data.layout == "minimal"' >/dev/null || fail "layout minimal: $(nopower "$binary" appearance bar layout minimal)"
-[[ "$(tomlget bar.main.center)" == bxos-island && "$(tomlget bar.main.end)" == "tray bxos-net bxos-vol notifications bxos-quick" ]] || fail "minimal bar: $(grep -n '^center\|^end' "$cfgtoml")"
+[[ "$(tomlget bar.main.center)" == bxos-island && "$(tomlget bar.main.end)" == "tray bxos-net bxos-vol notifications bxos-quick bxos-clock" ]] || fail "minimal bar: $(grep -n '^center\|^end' "$cfgtoml")"
 has 'noctalia msg config-reload' || fail 'a running Noctalia is told to reload'
 for p in system dev vpn quick power clock agents; do [[ -f "$tmp/home/.local/share/noctalia/plugins/$p/plugin.toml" ]] || fail "the $p plugin file was not installed by the bar layout"; done
 [[ -f "$tmp/home/.local/share/bxos/plates/bxos-menu.svg" && -f "$tmp/home/.local/share/bxos/plates/bxos-grid.svg" ]] || fail 'the plates were not written'
 nopower "$binary" appearance bar layout status --json | jq -e '.data.layout == "minimal"' >/dev/null || fail 'the layout is remembered'
 withpower "$binary" appearance bar layout dense --json | jq -e '.ok' >/dev/null || fail 'layout dense'
-[[ "$(tomlget bar.main.center)" == "bxos-island weather" ]] && [[ "$(tomlget bar.main.start)" == "bxos-menu bxos-clock bxos-minimized workspaces active_window" ]] && tomlget bar.main.end | grep -q 'bxos-display battery notifications bxos-quick' || fail 'dense bar on a laptop'
+[[ "$(tomlget bar.main.center)" == "bxos-island weather" ]] && [[ "$(tomlget bar.main.start)" == "bxos-menu bxos-minimized workspaces active_window" ]] && tomlget bar.main.end | grep -q 'bxos-display battery notifications bxos-quick bxos-clock' || fail 'dense bar on a laptop'
 nopower "$binary" appearance bar size status --json | jq -e '.data.size == "auto" and .data.resolved == "large" and .data.spec.thickness == 48 and (.data.sizes | length) == 4' >/dev/null || fail 'size status: auto by default'
 [[ "$(code "$binary" appearance bar size)" == 2 && "$(code "$binary" appearance bar size huge)" == 2 ]] || fail 'bad size exits 2'
 nopower "$binary" appearance bar size small --dry-run --json | jq -e '.dry_run and .data.size == "small"' >/dev/null || fail 'size dry run'
@@ -219,9 +219,9 @@ ls "$tmp/state/bxos/backups/noctalia/"*.bak >/dev/null 2>&1 || fail 'a backup of
 # dock on|off|toggle|status: off autohides the dock; its Apps button stays in the dock
 nopower "$binary" appearance dock status --json | jq -e '.data.dock == "on"' >/dev/null || fail 'dock status'
 : > "$LOG"; nopower "$binary" appearance dock off --yes --json | jq -e '.ok and .data.value == "off"' >/dev/null || fail 'dock off'
-[[ "$(tomlget dock.enabled)" == True && "$(tomlget dock.auto_hide)" == True && "$(tomlget dock.reserve_space)" == False && "$(tomlget dock.show_dots)" == True && "$(tomlget bar.main.start)" == "bxos-menu bxos-clock bxos-minimized workspaces active_window" ]] || fail "dock off is autohide: $(grep -n "^start\|^dock\|^enabled\|^auto_hide" "$cfgtoml" | head -8)"
+[[ "$(tomlget dock.enabled)" == True && "$(tomlget dock.auto_hide)" == True && "$(tomlget dock.reserve_space)" == False && "$(tomlget dock.show_dots)" == True && "$(tomlget bar.main.start)" == "bxos-menu bxos-minimized workspaces active_window" ]] || fail "dock off is autohide: $(grep -n "^start\|^dock\|^enabled\|^auto_hide" "$cfgtoml" | head -8)"
 has 'config-set dock.enabled true' && has 'config-set dock.auto_hide true' || fail 'dock off keeps the Noctalia layer in step'
-nopower "$binary" appearance dock toggle --yes >/dev/null; [[ "$(tomlget dock.enabled)" == True && "$(tomlget bar.main.start)" == "bxos-menu bxos-clock bxos-minimized workspaces active_window" ]] || fail 'dock toggle turns it back on'
+nopower "$binary" appearance dock toggle --yes >/dev/null; [[ "$(tomlget dock.enabled)" == True && "$(tomlget bar.main.start)" == "bxos-menu bxos-minimized workspaces active_window" ]] || fail 'dock toggle turns it back on'
 nopower "$binary" appearance dock mode autohide >/dev/null; nopower "$binary" appearance dock on --yes >/dev/null; [[ "$(tomlget dock.auto_hide)" == False ]] || fail 'dock on shows it instead of autohiding'
 [[ "$(code "$binary" appearance dock sideways)" == 2 ]] || fail 'bad dock word'
 # app grid
