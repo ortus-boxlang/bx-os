@@ -377,6 +377,34 @@ class Appearance {
 		return variables.out.fail( "usage", new bxos.CommandSpec().usage( "appearance" ), arguments.asJson );
 	}
 
+	/**
+	 * The `appearance panels ...` verbs: glass (light, see-through panels), solid (opaque panels) and status.
+	 *
+	 * The choice is saved in appearance.json, pushed to a running Noctalia (`shell.panel.transparency_mode`) and kept when config.toml is rendered again.
+	 *
+	 * @param args The words after `panels`.
+	 * @param dry True to show the Noctalia command without running it.
+	 * @param asJson True to print the JSON envelope.
+	 *
+	 * @return The command's exit code (0 done, 2 bad usage, 6 a command failed).
+	 */
+	function panelsCmd( args, dry, asJson ) {
+		var v = arguments.args.len() == 1 ? arguments.args[ 1 ] : "";
+		var s = readState();
+		if ( v == "status" ) return result( "panels", ( s.panels ?: "glass" ) == "solid" ? "solid" : "glass", {}, [], arguments.asJson, false );
+		if ( !arrayFind( [ "glass", "solid" ], v ) ) return variables.out.fail( "usage", new bxos.CommandSpec().usage( "appearance" ), arguments.asJson );
+		s.panels = v;
+		var p = pushSet( [ [ "shell.panel.transparency_mode", q( v ) ] ], arguments.dry );
+		var notes = [];
+		if ( !arguments.dry ) {
+			writeState( s );
+			// config.toml follows, so the choice is still there after a restart; a file with changes of yours is left alone
+			var rd = new bxos.BarSettings( variables.cli ).render( false, false, s );
+			if ( rd.state == "needs-yes" ) notes.append( "config.toml has changes of yours, so it was not rewritten; run `bxos config diff`, then `bxos appearance apply`" );
+		}
+		return result( "panels", v, { noctalia: p }, notes, arguments.asJson, arguments.dry );
+	}
+
 	function windowsCmd( args, dry, asJson ) {
 		var v = arguments.args.len() ? arguments.args[ 1 ] : "";
 		var x = arguments.args.len() == 2 ? arguments.args[ 2 ] : "";
@@ -680,6 +708,7 @@ class Appearance {
 		if ( structKeyExists( s.dock, "position" ) ) sets.append( [ "dock.position", q( s.dock.position ) ] );
 		if ( isArray( s.dock.pinned ?: "" ) && s.dock.pinned.len() ) sets.append( [ "dock.pinned", new bxos.NoctaliaConfig().tomlList( s.dock.pinned ) ] );
 		for ( var grp in [ "bar", "dock" ] ) if ( structKeyExists( s[ grp ], "custom" ) ) for ( var path in s[ grp ].custom ) sets.append( [ path, s[ grp ].custom[ path ] ] );
+		if ( structKeyExists( s, "panels" ) ) sets.append( [ "shell.panel.transparency_mode", q( s.panels == "solid" ? "solid" : "glass" ) ] );
 		if ( len( s.ui_font ?: "" ) ) sets.append( [ "shell.font_family", q( s.ui_font ) ] );
 		else if ( len( s.font ) ) sets.append( [ "shell.font_family", q( s.font ) ] );
 		if ( structKeyExists( s.windows, "corners" ) && s.windows.corners != "theme" ) sets.append( [ "shell.corner_radius_scale", s.windows.corners == "sharp" ? "0" : "1" ] );
@@ -700,6 +729,7 @@ class Appearance {
 		if ( g == "apply" && !rest.len() ) return applyAll( arguments.dry, arguments.asJson );
 		if ( g == "bar" ) return barCmd( rest, arguments.dry, arguments.asJson, arguments.yes );
 		if ( g == "dock" ) return dockCmd( rest, arguments.dry, arguments.asJson, arguments.yes );
+		if ( g == "panels" ) return panelsCmd( rest, arguments.dry, arguments.asJson );
 		if ( g == "appgrid" ) return new bxos.BarSettings( variables.cli ).appgridCmd( rest, arguments.dry, arguments.yes, arguments.asJson );
 		if ( g == "battery-percent" ) return new bxos.BarSettings( variables.cli ).batteryCmd( rest, arguments.dry, arguments.yes, arguments.asJson );
 		if ( g == "tray" ) return new bxos.BarSettings( variables.cli ).trayCmd( rest, arguments.dry, arguments.yes, arguments.asJson );
@@ -713,6 +743,6 @@ class Appearance {
 		if ( g == "background" ) return backgroundCmd( rest, arguments.dry, arguments.asJson );
 		if ( g == "island" ) return new bxos.Island( variables.cli ).run( rest, arguments.dry, arguments.asJson );
 		if ( g == "icons" ) return new bxos.IconSet( variables.cli, variables.proc.runner() ).run( rest, arguments.dry, arguments.yes, arguments.asJson, this, arguments.opts );
-		return variables.out.fail( "usage", "unknown group " & g & ". Usage: bxos appearance status | bar ... | dock ... | appgrid ... | battery-percent ... | tray ... | windows ... | animations ... | layout ... | workspaces ... | font ... | ui-font ... | font-rendering ... | background ... | icons ...", arguments.asJson );
+		return variables.out.fail( "usage", "unknown group " & g & ". Usage: bxos appearance status | bar ... | dock ... | appgrid ... | battery-percent ... | tray ... | windows ... | panels ... | animations ... | layout ... | workspaces ... | font ... | ui-font ... | font-rendering ... | background ... | icons ...", arguments.asJson );
 	}
 }

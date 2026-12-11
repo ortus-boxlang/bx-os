@@ -28,6 +28,8 @@ local pageNote = "" -- a short status under the page (a live apply running or fa
 local steps = {} -- the final apply's step lines, in order
 local result = nil -- the final envelope's data
 local seq = kit.sequence()
+local intro = false -- the Welcome to BxOS card before the first page
+local introTick = 0 -- seconds since the card opened; each line of the card fades in on its own second
 
 local function str(v)
 	return kit.str(v)
@@ -487,7 +489,45 @@ local function progressView()
 	}))
 end
 
+-- A line of the intro card: invisible (but holding its room) until its second comes, so nothing jumps while the card builds up.
+local function introLine(at, glyph, text)
+	local on = introTick >= at
+	return ui.row({ gap = 10, align = "center", opacity = on and 1 or 0 }, {
+		ui.glyph({ name = glyph, size = 18, color = "primary" }),
+		ui.label({ text = text, fontSize = 14, color = "on_surface" }),
+	})
+end
+
+-- The Welcome to BxOS card: the mark, the name, one line of what this is, three things the next pages set up, and a way in.
+local function introView()
+	local ready = introTick >= 2
+	panel.render(ui.column({ gap = 18, paddingH = 24, paddingV = 20, flexGrow = 1, fill = "surface", radius = 20, align = "center", justify = "center" }, {
+		ui.column({ width = 84, height = 84, radius = 42, fill = "primary", align = "center", justify = "center" }, {
+			ui.glyph({ name = "robot", size = 44, color = "on_primary" }),
+		}),
+		ui.label({ text = "Welcome to BxOS", fontSize = 30, fontWeight = "bold", color = "on_surface", opacity = introTick >= 1 and 1 or 0 }),
+		ui.label({ text = "A developer OS built around BoxLang. A few quick choices and it is yours.", fontSize = 14, color = "on_surface_variant", opacity = introTick >= 2 and 1 or 0, maxLines = 2 }),
+		ui.column({ gap = 10, align = "start" }, {
+			introLine(3, "palette", "Pick a theme"),
+			introLine(4, "adjustments-horizontal", "Tune how the desktop feels"),
+			introLine(5, "robot", "Set up your coding agents and Boxy"),
+		}),
+		ready and kit.pill("start", "chevron-right", "Get started", function()
+			intro = false
+			if phase == "pages" then
+				panel.setWantsSecondTicks(false)
+			end
+			render()
+		end, "primary") or ui.spacer({ height = 36 }),
+		ready and kit.pill("skip-intro", "player-skip-forward", "Skip setup", function() skipAll() end) or ui.spacer({ height = 36 }),
+	}))
+end
+
 function render()
+	if intro and phase ~= "applying" and phase ~= "done" and (state ~= nil or phase == "loading") and failure == nil then
+		introView()
+		return
+	end
 	if phase == "applying" or phase == "done" then
 		progressView()
 		return
@@ -556,12 +596,20 @@ function onOpen(_context)
 	end
 	current = 1
 	phase = "loading"
+	intro = true
+	introTick = 0
+	panel.setWantsSecondTicks(true)
 	render()
 	reload(false)
 end
 
 -- Once a second while the final run is going: show the steps it has written.
 function update()
+	if intro then
+		introTick = introTick + 1
+		render()
+		return
+	end
 	if phase == "applying" then
 		readLines()
 		if phase == "done" then
