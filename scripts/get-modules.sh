@@ -43,9 +43,11 @@ for ((i = 0; i < count; i++)); do
 	fi
 	built="$(cat "$dir/.bxos-plugin-image" 2>/dev/null || true)"
 	if { [[ -n "$image" && "$built" != "$image" ]]; } || ! loads "$dir"; then
-		target="x86_64-unknown-linux-gnu"
+		case "$(uname -m)" in aarch64 | arm64) target="aarch64-unknown-linux-gnu" ;; *) target="x86_64-unknown-linux-gnu" ;; esac
 		artifact="$(jq -r --arg t "$target" '.matchbox.artifacts[$t].path // empty' "$dir/box.json")"
-		[[ -n "$artifact" ]] || { echo "get-modules: $slug does not load and has no $target plugin to rebuild" >&2; exit 4; }
+		# a module published with only the x86_64 plugin: build the same library for this CPU beside it, under native/TARGET/
+		[[ -n "$artifact" ]] || artifact="$(jq -r --arg t "$target" '.matchbox.artifacts // {} | to_entries[0].value.path // empty | if . == "" then . else "native/\($t)/" + (split("/") | last) end' "$dir/box.json")"
+		[[ -n "$artifact" ]] || { echo "get-modules: $slug does not load and has no plugin to rebuild" >&2; exit 4; }
 		if [[ -n "$image" ]]; then command -v docker >/dev/null || { echo "get-modules: BXOS_PLUGIN_IMAGE is set and docker is needed to rebuild in it" >&2; exit 4; }
 		else command -v cargo >/dev/null || { echo "get-modules: $slug's plugin does not load here and cargo is needed to rebuild it" >&2; exit 4; }; fi
 		echo "get-modules: rebuilding the $slug plugin from $(jq -r .tag <<<"$mod") ${image:+in $image }for this machine" >&2
@@ -56,8 +58,10 @@ for ((i = 0; i < count; i++)); do
 		else
 			cargo build -q --release --manifest-path "$src/repo/native/Cargo.toml" --target-dir "$src/target" >&2
 		fi
+		mkdir -p "$(dirname "$dir/$artifact")"
 		cp "$src/target/release/$(basename "$artifact")" "$dir/$artifact"
-		jq --arg t "$target" --arg s "$(sha256sum "$dir/$artifact" | awk '{print $1}')" '.matchbox.artifacts[$t].sha256 = $s' "$dir/box.json" > "$dir/box.json.new"
+		jq --arg t "$target" --arg p "$artifact" --arg s "$(sha256sum "$dir/$artifact" | awk '{print $1}')" \
+			'.matchbox.artifacts[$t] = ((.matchbox.artifacts // {} | to_entries[0].value // {}) + (.matchbox.artifacts[$t] // {}) + { path: $p, sha256: $s })' "$dir/box.json" > "$dir/box.json.new"
 		mv "$dir/box.json.new" "$dir/box.json"
 		rm -rf "$src"
 		[[ -n "$image" ]] && echo "$image" > "$dir/.bxos-plugin-image"

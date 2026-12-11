@@ -63,6 +63,18 @@ if command -v openssl >/dev/null; then
 	srun "$binary" update apply --yes | grep -q 'Updated' || fail 'apply with a valid signature'
 	grep -q 'signed build' "$tmp/inst/bxos" || fail 'the signed build was installed'
 fi
+# aarch64: bxos-linux-aarch64 and sha256_aarch64; a release without an aarch64 build is not an update, and apply says so
+mkdir -p "$tmp/arm" "$tmp/srv/beta"; printf '#!/usr/bin/env bash\necho aarch64\n' > "$tmp/arm/uname"; chmod +x "$tmp/arm/uname"
+arun() { env HOME="$tmp/home" BXOS_PUBKEY_FILE=none BXOS_CONFIG_HOME="$tmp/cfg" BXOS_BASE_URL=http://fake BXOS_SELF="$tmp/inst/bxos" PATH="$tmp/arm:$tmp/bin:$PATH" LOG="$LOG" "$@"; }
+acode() { set +e; arun "$@" >/dev/null 2>&1; local c=$?; set -e; echo "$c"; }
+printf 'version=0.14.0\ncommit=a64a64a\nsha256=%s\n' "$(printf x | sha256sum | cut -d' ' -f1)" > "$tmp/srv/beta/version-latest.properties"
+[[ "$(acode "$binary" update check)" == 0 ]] || fail 'no aarch64 build is no update on aarch64'
+arm="$tmp/srv/beta/bxos-linux-aarch64"; echo "arm build" > "$arm"; armsum="$(sha256sum "$arm" | cut -d' ' -f1)"; echo "$armsum  bxos-linux-aarch64" > "$arm.sha256"
+printf 'version=0.14.0\ncommit=a64a64a\nsha256=%s\nsha256_aarch64=%s\n' "$(printf x | sha256sum | cut -d' ' -f1)" "$armsum" > "$tmp/srv/beta/version-latest.properties"
+[[ "$(acode "$binary" update check)" == 10 ]] || fail 'an aarch64 build is an update on aarch64'
+arun "$binary" update apply --yes | grep -q 'Updated' || fail 'apply on aarch64'
+grep -q 'arm build' "$tmp/inst/bxos" || fail 'the aarch64 build was installed'
+printf '#!/usr/bin/env bash\necho armv7l\n' > "$tmp/arm/uname"; [[ "$(acode "$binary" update apply --yes)" == 4 ]] || fail 'another CPU is a precondition failure'
 # the server is down: exit 5
 rm -rf "$tmp/srv/beta"; [[ "$(code "$binary" update check)" == 5 ]] || fail 'unreachable server exits 5'
 # system update: a snapshot first when snapper is there

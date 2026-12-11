@@ -5,7 +5,7 @@
 //   step = { id, title, kind: "pacman"|"git"|..., commands: [ argv... ] }
 //
 // facts: { isRoot, hasSudo, desktop (XDG_CURRENT_DESKTOP), sessionType (XDG_SESSION_TYPE), installed (set of pacman package names), workDir,
-//          os ("cachyos"/"arch"/...), arch ("x86_64"), hasPacman, hyprlandAdded (packages a previous `setup hyprland` installed),
+//          os ("cachyos"/"arch"/...), arch ("x86_64" or "aarch64"), hasPacman, hyprlandAdded (packages a previous `setup hyprland` installed),
 //          bluetoothEnabled (bluetooth.service is enabled; a missing key counts as not enabled) }
 //
 // Errors are preconditions (exit 4): nothing runs when there is one.
@@ -137,7 +137,7 @@ class SetupPlan {
 		if ( facts.isRoot ) out.errors.append( "Run as a regular user; sudo is used only for the package steps shown in the plan" );
 		var osErr = osProblem( facts );
 		if ( len( osErr ) ) out.errors.append( osErr );
-		if ( facts.arch != "x86_64" ) out.errors.append( "Unsupported CPU: " & facts.arch & " (x86_64 only)" );
+		if ( facts.arch != "x86_64" && facts.arch != "aarch64" ) out.errors.append( "Unsupported CPU: " & facts.arch & " (x86_64 and aarch64 only)" );
 		if ( structKeyExists( facts.installed, "noctalia-shell" ) || structKeyExists( facts.installed, "noctalia-qs" ) ) {
 			out.warnings.append( "noctalia-shell or noctalia-qs (the Quickshell variant of Noctalia) is installed; setup installs the native `noctalia` package and does not touch it" );
 		}
@@ -330,7 +330,9 @@ class SetupPlan {
 		if ( !facts.hasSudo ) out.errors.append( "sudo is required (udev rule and input group) but was not found" );
 		var pkg = len( build ) ? xremapPackage( build ) : "";
 		var havePkg = len( pkg ) && structKeyExists( facts.installed, pkg );
-		if ( len( pkg ) && !havePkg && new bxos.util.Distro().family() != "arch" ) out.errors.append( "xremap comes from the AUR on Arch and CachyOS; on " & new bxos.util.Distro().prettyName() & " install xremap yourself (github.com/xremap/xremap, the " & build & " build), then run this again" );
+		// the AUR's xremap-*-bin packages are built for x86_64 only
+		if ( len( pkg ) && !havePkg && ( facts.arch ?: "x86_64" ) == "aarch64" ) out.errors.append( pkg & " is built for x86_64 only; on aarch64 install xremap yourself (github.com/xremap/xremap, the " & build & " build, or `cargo install xremap --features " & build & "`), then run this again" );
+		else if ( len( pkg ) && !havePkg && new bxos.util.Distro().family() != "arch" ) out.errors.append( "xremap comes from the AUR on Arch and CachyOS; on " & new bxos.util.Distro().prettyName() & " install xremap yourself (github.com/xremap/xremap, the " & build & " build), then run this again" );
 		else if ( len( pkg ) && !havePkg && !facts.hasYay ) out.errors.append( "yay is required to install " & pkg & " from the AUR but was not found" );
 		// yay resolves the package's dependencies from the same pacman database, so a stale one fails here too
 		if ( len( pkg ) && !havePkg ) applySync( out, facts );

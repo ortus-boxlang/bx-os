@@ -362,6 +362,63 @@ jobs:
           name: bxos-linux-native
           path: dist/bxos
           if-no-files-found: error
+  native-arm:
+    name: 4b - Compile BxOS for aarch64 and native tests
+    needs: [arch, toolchain]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: Get MatchBox for aarch64 (official snapshot, else built from source)
+        run: |
+          set -euo pipefail
+          scripts/get-matchbox.sh matchbox-out/matchbox-linux-aarch64
+          cat matchbox-out/matchbox-linux-aarch64.info
+      - name: Setup BoxLang for wallpaper indexing
+        uses: ortus-boxlang/setup-boxlang@1.8.0
+        with:
+          modules: bx-cli
+      - name: Reindex the wallpaper catalog before compiling
+        shell: bash
+        run: bash bootstrap/gen-assets.sh
+      - name: Compile with MatchBox
+        shell: bash
+        run: |
+          set -euo pipefail
+          install -D -m 755 matchbox-out/matchbox-linux-aarch64 "$HOME/.local/bin/matchbox"
+          export PATH="$HOME/.local/bin:$PATH"
+          matchbox --version | grep -F "$(jq -r .toolchain.matchbox.version box.json)"
+          mkdir -p dist
+          # the plugins are built for aarch64 in Debian 12, like the x86_64 build
+          modlist="$(BXOS_PLUGIN_IMAGE=rust:1-bookworm scripts/get-modules.sh .cache/modules)"
+          mods=(); while IFS= read -r m; do [[ -n "$m" ]] && mods+=( --module "$m" ); done <<<"$modlist"
+          matchbox "${mods[@]}" --target native --output dist/bxos src/Main.bxs
+          file dist/bxos | grep -q aarch64
+      - name: Run smoke tests on the aarch64 executable
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/.local/bin:$PATH"
+          candidate="$(realpath dist/bxos)"
+          bash tests/native-smoke.sh "$candidate"
+          bash tests/cli-contract-test.sh "$candidate"
+          bash tests/version-test.sh "$candidate"
+          bash tests/update-test.sh "$candidate"
+          bash tests/setup-test.sh "$candidate"
+          bash tests/hyprland-setup-test.sh "$candidate"
+          bash tests/xremap-test.sh "$candidate"
+          bash tests/catalog-test.sh "$candidate"
+          (cd src && matchbox ../tests/setup_plan_test.bxs)
+      - name: Publish verified aarch64 artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: bxos-linux-aarch64
+          path: dist/bxos
+          if-no-files-found: error
   arch-real:
     name: 5 - Real Arch system tests (container, non-root, real pacman)
     needs: native
@@ -432,7 +489,7 @@ jobs:
   publish:
     name: 6 - Publish BxOS to S3 (beta from development, stable from a v* tag)
     if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/development' || startsWith(github.ref, 'refs/tags/v'))
-    needs: [native, arch-real]
+    needs: [native, native-arm, arch-real]
     runs-on: ubuntu-latest
     env:
       HAS_S3: ${{ secrets.AWS_ACCESS_KEY != '' && secrets.AWS_ACCESS_SECRET != '' }}
@@ -442,19 +499,25 @@ jobs:
         with:
           name: bxos-linux-native
           path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: bxos-linux-aarch64
+          path: dist-arm
       - name: Lay out the S3 folders (channels stable and beta, snapshots, the one-line installer)
         run: |
           set -euo pipefail
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then CHANNEL=stable; VERSION="${GITHUB_REF_NAME#v}"; else CHANNEL=beta; VERSION="$(jq -r .version box.json)"; fi
-          sum="$(sha256sum dist/bxos | awk '{print $1}')"
+          sum="$(sha256sum dist/bxos | awk '{print $1}')"; asum="$(sha256sum dist-arm/bxos | awk '{print $1}')"
           bash -n bootstrap/web-install.sh
           tar -czf bootstrap.tar.gz bootstrap/install.sh box.json assets/wallpapers assets/icons/sets
           bsum="$(sha256sum bootstrap.tar.gz | awk '{print $1}')"
           layout() {
             mkdir -p "$1"
             cp dist/bxos "$1/bxos-linux-x86_64"; echo "${sum}  bxos-linux-x86_64" > "$1/bxos-linux-x86_64.sha256"
+            cp dist-arm/bxos "$1/bxos-linux-aarch64"; echo "${asum}  bxos-linux-aarch64" > "$1/bxos-linux-aarch64.sha256"
             cp bootstrap.tar.gz "$1/bootstrap.tar.gz"; echo "${bsum}  bootstrap.tar.gz" > "$1/bootstrap.tar.gz.sha256"
-            printf 'version=%s\ncommit=%s\nsha256=%s\nbootstrap_sha256=%s\nchannel=%s\nbuiltAt=%s\n' "$VERSION" "${GITHUB_SHA::7}" "$sum" "$bsum" "$CHANNEL" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$1/version-latest.properties"
+            # sha256 stays the x86_64 build for clients from before aarch64; sha256_CPU names each build
+            printf 'version=%s\ncommit=%s\nsha256=%s\nsha256_x86_64=%s\nsha256_aarch64=%s\nbootstrap_sha256=%s\nchannel=%s\nbuiltAt=%s\n' "$VERSION" "${GITHUB_SHA::7}" "$sum" "$sum" "$asum" "$bsum" "$CHANNEL" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$1/version-latest.properties"
           }
           layout "build/s3/$CHANNEL"
           if [[ "$CHANNEL" == beta ]]; then layout "build/s3/snapshots/${VERSION}-${GITHUB_SHA::7}"; else layout "build/s3/releases/${VERSION}"; fi

@@ -19,7 +19,7 @@ curl -fsSL {{ installUrl }} | bash
 | You need | Notes |
 |---|---|
 | A supported distribution | CachyOS, Arch Linux, openSUSE Tumbleweed or Slowroll, Ubuntu 26.04 LTS or Debian 13. See [Distributions](distributions.md). |
-| x86_64 hardware | Other architectures are not supported. |
+| x86_64 or aarch64 (ARM) hardware | On aarch64 the target is Arch Linux ARM. A few catalog apps and the `xremap` packages are built for x86_64 only. |
 | A normal user with `sudo` | The installer refuses to run as root. |
 | A network connection | Everything is downloaded and verified on the way. |
 

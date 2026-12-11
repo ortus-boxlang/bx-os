@@ -96,6 +96,19 @@ if command -v openssl >/dev/null; then
 	[[ "$(pcode --yes --no-wizard)" == 1 ]] || fail 'edited release information fails'
 	printf 'version=0.12.0\ncommit=abc\nsha256=%s\nbootstrap_sha256=%s\n' "0000" "$bsha" > "$tmp/srv/stable/version-latest.properties"; sign
 	[[ "$(pcode --yes --no-wizard)" == 1 ]] || fail 'a binary that does not match the signed hash fails'
+	# aarch64: the bxos-linux-aarch64 file and the sha256_aarch64 key; a release without it is refused
+	mkdir -p "$tmp/arm"; printf '#!/usr/bin/env bash
+echo aarch64
+' > "$tmp/arm/uname"; chmod +x "$tmp/arm/uname"
+	echo "arm build" > "$tmp/srv/stable/bxos-linux-aarch64"; armsha="$(sha256sum "$tmp/srv/stable/bxos-linux-aarch64" | cut -d' ' -f1)"; echo "$armsha  bxos-linux-aarch64" > "$tmp/srv/stable/bxos-linux-aarch64.sha256"
+	printf 'version=0.12.0\ncommit=abc\nsha256=%s\nbootstrap_sha256=%s\n' "$asha" "$bsha" > "$tmp/srv/stable/version-latest.properties"; sign
+	: > "$LOG"; [[ "$(PATH="$tmp/arm:$PATH" pcode --yes --no-wizard)" == 1 ]] || fail 'aarch64 without sha256_aarch64 fails'
+	! grep -q '^stage binary' "$LOG" || fail 'the binary stage ran without an aarch64 hash'
+	printf 'version=0.12.0\ncommit=abc\nsha256=%s\nsha256_x86_64=%s\nsha256_aarch64=%s\nbootstrap_sha256=%s\n' "$asha" "$asha" "$armsha" "$bsha" > "$tmp/srv/stable/version-latest.properties"; sign
+	[[ "$(PATH="$tmp/arm:$PATH" pcode --yes --no-wizard)" == 0 ]] || fail "aarch64 installs: $(PATH="$tmp/arm:$PATH" prun --yes --no-wizard 2>&1 | tail -4)"
+	grep -q 'arm build' "$tmp/binhome/bxos" || fail 'the aarch64 build was installed'
+	[[ "$(pcode --yes --no-wizard)" == 0 ]] && grep -q 'good build' "$tmp/binhome/bxos" || fail 'x86_64 takes sha256_x86_64'
+	printf '#!/usr/bin/env bash\necho armv7l\n' > "$tmp/arm/uname"; [[ "$(PATH="$tmp/arm:$PATH" pcode --yes --no-wizard)" == 1 ]] || fail 'another CPU is refused'
 fi
 # ---- --source: stable, beta and the unsigned github source (fake codeload, API and git; nothing touches the network) ----
 REALGIT="$(command -v git)"

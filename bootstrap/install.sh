@@ -211,7 +211,7 @@ is_interactive() { [[ "${BXOS_INTERACTIVE:-0}" == 1 || ( -t 0 && -t 1 ) ]]; }
 preflight_common() {  # [NEED_GB]: free space needed, default one stage
 	local need_gb="${1:-$MIN_FREE_GB}"
 	[[ "$os_ok" == 1 ]] || { echo "Unsupported OS: $os_name ${os_version} (BxOS supports CachyOS, Arch Linux, openSUSE Tumbleweed and Slowroll, Ubuntu 26.04 LTS and Debian 13)" >&2; exit 1; }
-	[[ "$cpu" == x86_64 ]] || { echo "Unsupported CPU: $cpu (x86_64 only)" >&2; exit 1; }
+	[[ "$cpu" == x86_64 || "$cpu" == aarch64 ]] || { echo "Unsupported CPU: $cpu (x86_64 and aarch64 only)" >&2; exit 1; }
 	(( free_gb >= need_gb )) || { echo "Not enough free disk space: ${free_gb} GB free in $HOME, need at least $need_gb GB" >&2; exit 1; }
 }
 step_run() { local what="$1"; shift; "$@" || { echo "Failed: $what" >&2; exit 1; }; }
@@ -369,7 +369,7 @@ inspect() {
 		ubuntu) [[ "$os_version" == 26.04 ]] && os_ok=1 || os_ok=0 ;;
 		*) os_ok=0 ;;
 	esac
-	cpu="$(uname -m)"
+	cpu="$(uname -m)"; [[ "$cpu" != arm64 ]] || cpu=aarch64
 	if [[ "$(id -u)" == 0 ]]; then is_root=1; else is_root=0; fi
 	have_sudo=0; command -v sudo >/dev/null 2>&1 && have_sudo=1
 	free_kb="$(df -Pk "$HOME" 2>/dev/null | sed -n 2p | tr -s ' ' | cut -d' ' -f4)"; free_gb=$(( ${free_kb:-0} / 1048576 ))
@@ -435,7 +435,7 @@ build_steps() {
 report_check() {
   echo "== system =="
   printf 'os: %s (%s)\n' "$os_name" "$([[ $os_ok == 1 ]] && echo supported || echo unsupported)"
-  printf 'cpu: %s (%s)\n' "$cpu" "$([[ $cpu == x86_64 ]] && echo supported || echo unsupported)"
+  printf 'cpu: %s (%s)\n' "$cpu" "$([[ $cpu == x86_64 || $cpu == aarch64 ]] && echo supported || echo unsupported)"
   printf 'user: %s\n' "$([[ $is_root == 1 ]] && echo 'root (run as a normal user)' || echo normal)"
   printf 'sudo: %s\n' "$([[ $have_sudo == 1 ]] && echo available || echo missing)"
   printf 'disk-free: %s GB (%s)\n' "$free_gb" "$([[ $free_gb -ge $FULL_FREE_GB ]] && echo "ok, the whole install needs $FULL_FREE_GB" || echo "need $FULL_FREE_GB for the whole install")"

@@ -39,7 +39,7 @@ Short experiments that answer the riskiest questions before the real work. Each 
 | `yay` | Not in the repositories (also not on plain x86_64 Arch). `yay-bin` from the AUR builds for aarch64 |
 | `xremap-hypr-bin` (AUR) | **x86_64 only.** Needs an aarch64 build or `cargo install` |
 | Catalog `default` tier, 98 apps | 66 from pacman available; 15 web apps (any architecture); 1 script. From the AUR: 8 build for aarch64 (vscode, pane, beekeeper-studio, disktree, tmog, signed, pacseek, libinput-gestures), 3 do not (podman-tui, slack, zoom). From pacman, missing: ghostty, podman-desktop |
-| The `bxos` program | **Not available.** `install.sh` and `web-install.sh` stop on anything but x86_64, and no `bxos-linux-aarch64` is published. MatchBox publishes `matchbox-linux-arm64` snapshots, so an aarch64 build is possible |
+| The `bxos` program | Was not available. Now built: see [aarch64 builds](#aarch64-builds) |
 
 **Both architectures, plain Arch.** `catalog/install/arch.json` takes brave (`brave-bin`), localsend and onlyoffice (`onlyoffice-bin`) from the `cachyos` repository. Plain Arch, the base for Try, does not have them, on x86_64 either: they need their AUR packages there.
 
@@ -57,6 +57,27 @@ Short experiments that answer the riskiest questions before the real work. Each 
 ```
 
 So the two mechanisms [the guest package](guest-package.md) is built on work on a stock Arch guest with no kernel command line changes. The scripts are in `try/factory/spike/`.
+
+### aarch64 builds
+
+Decided: BxOS builds for aarch64, and the Mac image uses ghostty like x86_64.
+
+**`bxos`.** CI job 4b compiles `bxos` on an arm64 runner (`ubuntu-24.04-arm`) with the `matchbox-linux-arm64` snapshot, rebuilds the module plugins for aarch64 in Debian 12, and runs a set of native tests on it. Publish adds `bxos-linux-aarch64` and its `.sha256` to each channel, and `version-latest.properties` gains `sha256_x86_64` and `sha256_aarch64`. `sha256` stays the x86_64 sum, so clients from before this keep working. `install.sh`, `web-install.sh`, `bxos update` and `setup hyprland` accept `aarch64` (`uname -m` `arm64` counts as `aarch64`). A release with no build for the CPU is refused, and `bxos update check` reports no update.
+
+**ghostty.** Arch's own PKGBUILD already lists `aarch64`. What stops it on Arch Linux ARM (checked 2026-12-11):
+
+| Needs | x86_64 Arch | Arch Linux ARM |
+|---|---|---|
+| ghostty 1.4.0 | `extra` | missing |
+| zig 0.17.0 or newer (`minimum_zig_version`) | 0.17.1 | 0.16.0, too old |
+| `pandoc-cli` (man pages, `-Demit-docs`) | 3.11 | missing |
+| The runtime libraries (gtk4, gtk4-layer-shell, libadwaita, oniguruma, simdutf, glslang, blueprint-compiler, ...) | yes | yes |
+
+Plan: we build ghostty for aarch64 ourselves, from Arch's PKGBUILD with two changes: zig from the official aarch64 tarball on ziglang.org (checked against its published checksum, used only to build), and no `-Demit-docs` until pandoc is there. The package keeps the name `ghostty`, so the catalog does not change. It goes in a small pacman repository of ours, `bxos-alarm`, signed with a BxOS packaging key, on S3 under `ortussolutions/bxos/try/repo/aarch64/`. The aarch64 image adds that repository to `pacman.conf`. The factory builds it on an arm64 runner when Arch's ghostty version changes, and stops using it once Arch Linux ARM ships ghostty.
+
+**xremap.** Same repository: an aarch64 `xremap-hypr` package built with `cargo build --features hypr`. Until then `setup` on aarch64 stops with how to install xremap by hand.
+
+**Apps that stay x86_64 only.** podman-tui, slack and zoom (AUR) and podman-desktop are left out of the aarch64 image. Slack and Zoom have web apps.
 
 ## Phase 2: BxOS changes (`bx-os`)
 
@@ -83,6 +104,8 @@ So the two mechanisms [the guest package](guest-package.md) is built on work on 
 
 ## Phase 5: macOS (`bx-os-try-mac`, `bx-os-try`)
 
+- [ ] `bxos` for aarch64: CI build, publish, installers and update (code done; waiting on the first arm64 CI run).
+- [ ] The `bxos-alarm` repository: ghostty and xremap for aarch64.
 - [ ] The macOS runtime: QEMU, VirGL and libslirp patches from Try Omarchy; entitlements; smoke tests; release to S3.
 - [ ] The app on macOS: permissions, sleep, the Cocoa window.
 - [ ] The bridges, then Touch ID.
