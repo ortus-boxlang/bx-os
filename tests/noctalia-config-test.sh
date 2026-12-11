@@ -25,7 +25,7 @@ assert c['widget']['bxos-menu']['type'] == 'custom_button' and c['widget']['bxos
 assert c['widget']['bxos-minimized']['type'] == 'bxos/minimized:bar' and c['plugin_settings']['bxos/minimized']['command'] == '/usr/local/bin/bxos'
 assert c['widget']['bxos-menu']['custom_image'].endswith('/plates/bxos-menu.svg')
 assert m['capsule'] is False and 'capsule_border' not in m
-assert m['background_opacity'] == 0.0 and m['compositor_blur'] is False and m['border_width'] == 0.0 and c['shell']['panel']['transparency_mode'] == 'solid'
+assert m['background_opacity'] == 0.0 and m['compositor_blur'] is False and m['border_width'] == 0.0 and c['shell']['panel']['transparency_mode'] == 'glass'
 assert c['dock']['enabled'] is True and c['dock']['auto_hide'] is False and c['dock']['smart_auto_hide'] is True and c['dock']['background_opacity'] == 0.0 and c['dock']['reserve_space'] is False and c['dock']['show_dots'] is True and c['dock']['auto_hide_reveal_delay_ms'] == 50 and c['dock']['launcher_position'] == 'none' and c['dock']['pinned'] == ['bxos-apps', 'io.github.lgse.Strata', 'brave-browser', 'com.mitchellh.ghostty', 'code', 'bxos-controlcenter'] and c['dock']['magnification'] is True
 assert c['shell']['setup_wizard_enabled'] is False and c['shell']['launcher']['app_grid'] is True
 assert 'bxos-agents' in m['end'] and 'bxos-quick' in m['end'] and 'caffeine' not in m['end']
