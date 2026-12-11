@@ -27,6 +27,29 @@ Short experiments that answer the riskiest questions before the real work. Each 
 - [ ] **macOS guest:** BxOS on Arch Linux ARM in a plain VM. List the packages and catalog apps missing on aarch64 (Noctalia, quickshell, xremap and the `default` tier first).
 - [ ] **macOS graphics:** the same desktop on the Try Omarchy QEMU runtime, with VirGL.
 
+### Results so far (2026-12-11)
+
+**macOS guest, package check.** Read from Arch Linux ARM's `core`, `extra`, `alarm` and `aur` databases on 2026-12-11, against the installer's prerequisites, the `setup hyprland` package list and the catalog's `default` tier. Nothing was installed yet; this is the list of what exists.
+
+| What | Result on aarch64 |
+| --- | --- |
+| Installer prerequisites (`git curl unzip rustup base-devel jq jdk21-openjdk`) | All present |
+| The desktop (`hyprland noctalia uwsm hyprlock hypridle xdg-desktop-portal-hyprland hyprpolkitagent quickshell sddm` and the rest of `setup hyprland`) | All present, except **ghostty** (kitty is present) |
+| System (`limine snapper btrfs-progs mesa vulkan-virtio virglrenderer v4l2loopback-dkms dkms kmscon`) | All present. The kernel is `linux-aarch64` |
+| `yay` | Not in the repositories (also not on plain x86_64 Arch). `yay-bin` from the AUR builds for aarch64 |
+| `xremap-hypr-bin` (AUR) | **x86_64 only.** Needs an aarch64 build or `cargo install` |
+| Catalog `default` tier, 98 apps | 66 from pacman available; 15 web apps (any architecture); 1 script. From the AUR: 8 build for aarch64 (vscode, pane, beekeeper-studio, disktree, tmog, signed, pacseek, libinput-gestures), 3 do not (podman-tui, slack, zoom). From pacman, missing: ghostty, podman-desktop |
+| The `bxos` program | **Not available.** `install.sh` and `web-install.sh` stop on anything but x86_64, and no `bxos-linux-aarch64` is published. MatchBox publishes `matchbox-linux-arm64` snapshots, so an aarch64 build is possible |
+
+**Both architectures, plain Arch.** `catalog/install/arch.json` takes brave (`brave-bin`), localsend and onlyoffice (`onlyoffice-bin`) from the `cachyos` repository. Plain Arch, the base for Try, does not have them, on x86_64 either: they need their AUR packages there.
+
+**Windows guest, image build.** A spike script built an x86_64 disk in a privileged Arch container, from the Arch Linux Archive snapshot for 2026-12-01: GPT, a 512 MiB ESP, btrfs with `@ @home @log @pkg @snapshots`, `pacstrap` of `base linux btrfs-progs limine snapper sudo` (148 packages, 684 MB used, `linux 7.3.6.arch1-2`, `limine 12.11.3`, `snapper 0.13.2`), Limine on the ESP, and `full-os.json`. QEMU (UEFI) boots it through Limine to the kernel. Learned on the way:
+
+- A container has no udev, so the partitions of a disk image need their own loop devices at their offsets.
+- `genfstab` writes the build's loop device paths; the factory writes `fstab` by filesystem UUID.
+- `/etc/pacman.conf` was missing from the target after `pacstrap`; to explain before the real factory.
+- The machine these spikes ran on could not mount vfat, so the ESP was filled with mtools. CI runners can mount it normally.
+
 ## Phase 2: BxOS changes (`bx-os`)
 
 - [ ] `bxos.FullOs` and the `bxos-full-os` marker package.
