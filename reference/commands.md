@@ -845,6 +845,7 @@ bxos appearance dock on|off|toggle|status [--yes]
 bxos appearance dock mode always|autohide|smart
 bxos appearance dock position bottom|left|right
 bxos appearance dock seed
+bxos appearance panels glass|solid|status [--dry-run]
 bxos appearance bar get [KEY] | set KEY VALUE [--dry-run] [--json]
 bxos appearance dock get [KEY] | set KEY VALUE [--dry-run] [--json]
 bxos appearance dock background clear|glass|solid [--dry-run]
