@@ -104,7 +104,7 @@ Plan: we build ghostty for aarch64 ourselves, from Arch's PKGBUILD with two chan
 
 ## Phase 5: macOS (`bx-os-try-mac`, `bx-os-try`)
 
-- [ ] `bxos` for aarch64: CI build, publish, installers and update (code done; waiting on the first arm64 CI run).
+- [x] `bxos` for aarch64: CI build, publish, installers and update.
 - [ ] The `bxos-alarm` repository: ghostty and xremap for aarch64.
 - [ ] The macOS runtime: QEMU, VirGL and libslirp patches from Try Omarchy; entitlements; smoke tests; release to S3.
 - [ ] The app on macOS: permissions, sleep, the Cocoa window.
