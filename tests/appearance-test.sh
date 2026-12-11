@@ -64,6 +64,10 @@ run "$binary" appearance bar clock iso --dry-run --json | jq -e '.dry_run and (.
 run "$binary" appearance dock mode always >/dev/null; has 'config-set dock.auto_hide false' || fail 'dock always'
 run "$binary" appearance dock mode off >/dev/null; has 'config-set dock.enabled true' && has 'config-set dock.auto_hide true' || fail 'dock off is autohide, not disabled'
 : > "$LOG"; run "$binary" appearance dock seed >/dev/null; has "config-set dock.pinned" && has "bxos-apps" && has "bxos-controlcenter" || fail "dock seed pins the six apps"
+: > "$LOG"; run "$binary" appearance panels solid >/dev/null; has "config-set shell.panel.transparency_mode 'solid'" || fail "panels solid: $(cat "$LOG")"
+[[ "$(run "$binary" appearance panels status --json | jq -r .data.value)" == solid ]] || fail 'panels status says solid'
+: > "$LOG"; run "$binary" appearance panels glass >/dev/null; has "transparency_mode 'glass'" || fail 'panels glass'
+[[ "$(code "$binary" appearance panels nope)" == 2 ]] || fail 'unknown panels mode exits 2'
 : > "$LOG"; run "$binary" appearance dock mode smart >/dev/null; has 'config-set dock.smart_auto_hide true' && has 'config-set dock.auto_hide false' || fail 'dock smart hides when a window is on the workspace'
 : > "$LOG"; run "$binary" appearance bar mode smart >/dev/null; has 'config-set bar.main.smart_auto_hide true' && has 'config-set bar.main.auto_hide false' || fail 'bar smart'
 : > "$LOG"; run "$binary" appearance bar mode autohide >/dev/null; has 'config-set bar.main.auto_hide true' && has 'config-set bar.main.smart_auto_hide false' || fail 'bar autohide'
@@ -166,6 +170,7 @@ edid eDP-1 31 17; edid DP-1 60 34
 nopower() { run env BXOS_CONFIG_HOME="$tmp/cfg2" BXOS_POWER_DIR="$tmp/nopower" BXOS_DRM_DIR="$tmp/drm" "$@"; }
 withpower() { run env BXOS_CONFIG_HOME="$tmp/cfg2" BXOS_POWER_DIR="$tmp/power" BXOS_DRM_DIR="$tmp/drm" "$@"; }
 nopower "$binary" appearance bar layout status --json | jq -e '.data.layout == "standard" and .data.dock == true and .data.battery == false and (.data.zones.end | last) == "bxos-clock"' >/dev/null || fail 'layout status: Standard by default'
+c3="$tmp/cfg3"; run env BXOS_CONFIG_HOME="$c3" "$binary" appearance panels solid >/dev/null; run env BXOS_CONFIG_HOME="$c3" "$binary" appearance bar layout standard --yes >/dev/null; grep -q 'transparency_mode = "solid"' "$c3/noctalia/config.toml" || fail 'a re-rendered config keeps solid panels'; run env BXOS_CONFIG_HOME="$c3" "$binary" appearance panels glass >/dev/null; grep -q 'transparency_mode = "glass"' "$c3/noctalia/config.toml" || fail 'panels glass comes back after a re-render'
 [[ "$(code "$binary" appearance bar layout)" == 2 && "$(code "$binary" appearance bar layout huge)" == 2 ]] || fail 'bad layout exits 2'
 : > "$LOG"; rm -rf "$tmp/home/.local/share/noctalia/plugins"; nopower "$binary" appearance bar layout minimal --dry-run --json | jq -e '.dry_run and .data.config.state == "would-write" and .data.layout == "minimal"' >/dev/null || fail 'layout dry run'
 [[ ! -e "$cfgtoml" ]] || fail 'a dry run wrote config.toml'

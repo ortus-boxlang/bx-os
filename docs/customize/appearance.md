@@ -70,7 +70,7 @@ bxos appearance bar legibility off       # a pure see-through bar
 
 `auto` measures the top strip of the wallpaper (ImageMagick, else ffmpeg) and the theme mode, then turns Noctalia's widget capsules on or off. It re-checks after a theme or wallpaper change, on `appearance apply`, and about once a minute while the bar runs. While the pills are on, the widget spacing is tightened so the icons fit, and your value comes back when they go off. A solid or glass bar needs none of this.
 
-Right click on empty bar space opens the Appearance panel (Bar, Island, Dock, Themes). Panels never follow the bar's transparency: they always draw a solid surface so you can read them over any wallpaper.
+Right click on empty bar space opens the Appearance panel (Bar, Island, Dock, Themes). Panels are glass by default: light and see-through (blurred on Hyprland) while one is open, and the bar and dock stay clear at rest. `bxos appearance panels solid` gives panels an opaque surface, `bxos appearance panels glass` brings the glass back.
 
 ## A frosted bar while a panel is open
 
@@ -170,6 +170,7 @@ These five settings (`bar layout`, `dock on|off|toggle`, `appgrid`, `battery-per
 bxos appearance status
 bxos appearance bar position bottom      # top, bottom, left, right
 bxos appearance bar style glassy         # opaque, glassy, clear
+bxos appearance panels solid             # glass (default) or solid panels
 bxos appearance bar clock iso            # ten clock formats (time-24h, sunday-12h, date-24h, iso ...)
 bxos appearance bar battery on           # the percentage next to the battery
 bxos appearance bar layout minimal       # minimal, standard (the default), dense, status

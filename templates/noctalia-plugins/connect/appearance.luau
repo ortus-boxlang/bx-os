@@ -126,6 +126,12 @@ local function barTab()
 			store.apply("bar.legibility", { "appearance", "bar", "legibility", v }, refresher("bar"))
 		end),
 		ui.label({ text = "Auto puts a soft pill behind the icons when the wallpaper and the theme clash. Always keeps it. Off is a pure see-through bar.", fontSize = 10, color = "on_surface_variant", maxLines = 3 }),
+		kit.section("Panels"),
+		ui.row({ gap = 6 }, {
+			kit.pill("pnl-glass", "blur", "Glass", function() store.quiet("ap_panels", "glass"); store.apply("panels", { "appearance", "panels", "glass" }, refresher("bar")) end),
+			kit.pill("pnl-solid", "square-filled", "Solid", function() store.quiet("ap_panels", "solid"); store.apply("panels", { "appearance", "panels", "solid" }, refresher("bar")) end),
+		}),
+		ui.label({ text = "Glass panels are light and see-through (blurred on Hyprland) while open. Solid panels are opaque.", fontSize = 10, color = "on_surface_variant", maxLines = 2 }),
 		kit.section("Visibility"),
 		pills("bkm-", { "always", "autohide", "smart" }, hideMode("bar"), function(v) store.apply("bar.mode", { "appearance", "bar", "mode", v }, refresher("bar")) end),
 		kit.section("Basics"),
