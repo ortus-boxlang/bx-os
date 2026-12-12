@@ -41,7 +41,7 @@ grep -q '"mine"' "$cfg/bxos/fastfetch.jsonc" || fail 'an existing config is not 
 
 # theme set recolours the logo
 before="$(md5sum < "$cfg/bxos/theme/fastfetch-logo.ans")"
-run "$binary" theme set tokyo-night >/dev/null 2>&1 || fail 'theme set'
+run "$binary" theme set tokyo-night >/dev/null 2>&1 || fail "theme set (raw: $(run "$binary" theme set tokyo-night 2>&1 | head -c 400))"
 [[ "$(md5sum < "$cfg/bxos/theme/fastfetch-logo.ans")" != "$before" ]] || fail 'theme set rewrites the logo'
 grep -q "${esc}\[38;2;122;162;247m" "$cfg/bxos/theme/fastfetch-logo.ans" || fail 'the logo uses the tokyo-night accent'
 
