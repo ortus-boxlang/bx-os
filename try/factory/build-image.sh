@@ -25,7 +25,8 @@ phases=("$@"); [[ ${#phases[@]} -gt 0 ]] || phases=(base install skel finish)
 
 # The fixed layout: a 2 GiB ESP and btrfs for the rest. No udev in a container, so each partition gets its own loop device at its offset.
 s1=2048; n1=$((2 * 1024 * 1024 * 2)); s2=$((s1 + n1))
-part2_sectors() { echo $(( $(stat -c %s "$img") / 512 - s2 - 34 )); }
+# the size sfdisk gave partition 2 (it rounds the end down to the alignment), so the filesystem never runs past it
+part2_sectors() { partx -g -o SECTORS -n 2 "$img" | tr -d ' '; }
 attach() {
 	P1=$(losetup -f --show -o $((s1 * 512)) --sizelimit $((n1 * 512)) "$img")
 	P2=$(losetup -f --show -o $((s2 * 512)) --sizelimit $(( $(part2_sectors) * 512 )) "$img")
