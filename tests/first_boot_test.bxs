@@ -1,0 +1,132 @@
+// FirstBoot: the account screen of a full OS image (docs/try/first-boot.md). Run from src/: (cd src && matchbox ../tests/first_boot_test.bxs)
+testkit = new lib.Check( "first boot" );
+dir = testkit.tmp();
+calls = [];
+staged = { text: "" };
+runner = function( argv, timeout ) {
+	calls.append( arguments.argv.toList( " " ) );
+	if ( arguments.argv[ 1 ] == "id" ) return { exitCode: 0, output: "0" };
+	if ( arguments.argv.len() >= 5 && arguments.argv[ 1 ] == "sh" && find( "chpasswd", arguments.argv[ 3 ] ) ) staged.text = fileRead( arguments.argv[ 5 ] );
+	if ( arguments.argv[ 1 ] == "localectl" && arguments.argv[ 2 ] == "set-keymap" ) return { exitCode: 1, output: "no such keymap" };
+	return { exitCode: 0, output: "" };
+};
+env = new bxos.util.Env( {
+		BXOS_FULL_OS_FILE: dir & "/full-os.json", BXOS_FIRST_BOOT_DONE: dir & "/lib/first-boot.json", BXOS_PASSWD_FILE: dir & "/passwd",
+		BXOS_TRY_HOST_FILE: dir & "/host.json", BXOS_SKEL_PATHS: dir & "/skel-paths.txt", BXOS_HOMES_DIR: dir & "/home",
+		BXOS_FIRST_BOOT_LOG: dir & "/first-boot.log", BXOS_FIRST_BOOT_PARTIAL: dir & "/lib/first-boot.partial", BXOS_ZONEINFO: dir & "/zoneinfo", BXOS_ETC: dir & "/etc", BXOS_I18N: dir & "/i18n"
+	} );
+fb = function() { return new bxos.FirstBoot( "", runner, env ); };
+testkit.text( dir & "/passwd", "root:x:0:0::/root:/bin/bash" & chr( 10 ) & "nobody:x:65534:65534:Nobody:/:/usr/bin/nologin" & chr( 10 ) );
+testkit.text( dir & "/zoneinfo/UTC", "" );
+testkit.text( dir & "/zoneinfo/Europe/Madrid", "" );
+facts = { languages: [ "en_US", "es_ES", "de_DE", "en_IE" ], keyboards: new bxos.KeyboardCatalog().builtIns(), zoneinfo: dir & "/zoneinfo",
+	localeGen: dir & "/etc/locale.gen", users: [ { name: "root", uid: 0 } ], homesDir: "/home", doneFile: "/var/lib/bxos/first-boot.json",
+	skelPaths: [ ".config/x.conf" ], host: {}, edition: "try", image: "2026.12.1", fullOs: true, done: false, hasAccount: false };
+// a random value each run, so no password text lives in the repository
+pw = "t " & replace( createUUID(), "-", "", "all" );
+good = { full_name: "Alex Doe", username: "alex", password: pw, password_again: pw, locale: "es_ES", keyboard: "us-intl", timezone: "Europe/Madrid", hostname: "bxos" };
+
+// ---- pure parts
+testkit.check( "localeId: encodings and dashes", fb().localeId( "es_ES.UTF-8" ) == "es_ES" && fb().localeId( "es-es" ) == "es_ES" && fb().localeId( "ca_ES@valencia" ) == "ca_ES@valencia" && fb().localeId( "nope" ) == "" );
+d = fb().defaults( facts );
+testkit.check( "defaults: US English, us keyboard, UTC", d.locale == "en_US" && d.keyboard == "us" && d.timezone == "UTC" && d.hostname == "bxos" );
+f2 = duplicate( facts );
+f2.host = { locale: "de_DE.UTF-8", keyboard: "de", timezone: "Europe/Madrid" };
+d = fb().defaults( f2 );
+testkit.check( "defaults: from the host", d.locale == "de_DE" && d.keyboard == "de" && d.timezone == "Europe/Madrid" );
+testkit.check( "suggestUsername", fb().suggestUsername( "Luis Majano" ) == "luis" && fb().suggestUsername( "  9Zoë " ) == "zo" && fb().suggestUsername( "" ) == "" );
+opts = fb().languageOptions( facts, "en_US" );
+testkit.check( "languageOptions: common ones the system has, then Another", opts[ 1 ].value == "en_US" && opts.last().value == "other" && !opts.filter( function( o ) { return o.value == "fr_FR"; } ).len() );
+opts = fb().languageOptions( facts, "en_IE", function( id ) { return id == "en_IE" ? "English (Ireland)" : id; } );
+testkit.check( "languageOptions: the current one is listed first, named", opts[ 1 ].value == "en_IE" && opts[ 1 ].label == "English (Ireland)  en_IE" );
+opts = fb().keyboardOptions( facts, "us" );
+testkit.check( "keyboardOptions: labels from the catalog, then Another", opts[ 1 ].value == "us" && opts[ 1 ].label == "English (US)  us" && opts.last().value == "other" && opts.filter( function( o ) { return o.value == "latam"; } ).len() == 1 );
+r = fb().resolve( { locale: "other", locale_other: "en_IE.UTF-8", keyboard: "other", keyboard_other: " ch-fr ", timezone: " UTC " } );
+testkit.check( "resolve: Another is what was typed", r.locale == "en_IE" && r.keyboard == "ch-fr" && r.timezone == "UTC" );
+testkit.check( "keyboardOf: catalog and bare", fb().keyboardOf( facts, "us-intl" ).variant == "intl" && fb().keyboardOf( facts, "ch-fr" ).layout == "ch" && fb().keyboardOf( facts, "ch-fr" ).variant == "fr" );
+
+// ---- check
+testkit.check( "check: good answers pass", fb().check( good, facts ).len() == 0 );
+bad = duplicate( good ); bad.password_again = "other";
+testkit.check( "check: passwords must match", fb().check( bad, facts )[ 1 ] == "Password: the two entries do not match" );
+bad = duplicate( good ); bad.username = "root";
+testkit.check( "check: reserved names", find( "reserved", fb().check( bad, facts )[ 1 ] ) > 0 );
+bad = duplicate( good ); bad.username = "Alex";
+testkit.check( "check: lower case usernames", find( "lower case", fb().check( bad, facts )[ 1 ] ) > 0 );
+bad = duplicate( good ); bad.locale = "fr_FR";
+testkit.check( "check: a language the system cannot use", find( "not a language", fb().check( bad, facts )[ 1 ] ) > 0 );
+bad = duplicate( good ); bad.keyboard = "dvorak-xyz";
+testkit.check( "check: a layout the system does not know", find( "not a layout", fb().check( bad, facts )[ 1 ] ) > 0 );
+bad = duplicate( good ); bad.timezone = "Mars/Olympus";
+testkit.check( "check: an unknown zone", find( "not a zone", fb().check( bad, facts )[ 1 ] ) > 0 );
+bad = duplicate( good ); bad.full_name = "a:b";
+testkit.check( "check: no colons in the name", find( "colons", fb().check( bad, facts )[ 1 ] ) > 0 );
+
+// ---- plan
+p = fb().plan( good, facts );
+ids = p.steps.map( function( s ) { return s.id; } ).toList();
+testkit.check( "plan: the steps in order", ids == "begin,account,password,home-paths,locale-enable,locale-gen,locale,keymap,x11-keymap,layouts,timezone,hostname,done" );
+testkit.check( "plan: useradd from the template", p.steps[ 2 ].argv.toList( " " ) == "useradd -m -G wheel -c Alex Doe alex" && p.home == "/home/alex" );
+testkit.check( "plan: the language is turned on, built, then set", p.steps[ 5 ].argv[ 1 ] == "sed" && p.steps[ 5 ].argv[ 4 ] == facts.localeGen && p.steps[ 7 ].argv.toList( " " ) == "localectl set-locale LANG=es_ES.UTF-8" );
+testkit.check( "plan: the desktop keyboard with its variant", p.steps[ 9 ].argv.toList( "|" ) == "localectl|set-x11-keymap|--no-convert|us||intl" );
+testkit.check( "plan: the password is never in a step", !find( pw, serializeJSON( p ) ) );
+us = duplicate( good ); us.keyboard = "us";
+testkit.check( "plan: no Hyprland layout step for us", !fb().plan( us, facts ).steps.filter( function( s ) { return s.id == "layouts"; } ).len() );
+testkit.check( "fillHome", fb().fillHome( "a=@BXOS_HOME@/x @BXOS_HOME@", "/home/alex" ) == "a=/home/alex/x /home/alex" );
+testkit.check( "fillHome: the account name too", fb().fillHome( "/tmp/bxos-@BXOS_USER@/s @BXOS_HOME@", "/home/alex", "alex" ) == "/tmp/bxos-alex/s /home/alex" );
+
+// ---- spec
+sp = fb().spec( facts, good );
+testkit.check( "spec: Omarchy's order", sp.pages.map( function( pg ) { return pg.id; } ).toList() == "language,keyboard,timezone,account" );
+testkit.check( "spec: Another asks for a code", sp.pages[ 1 ].questions[ 2 ].when.equals == "other" && sp.pages[ 2 ].questions[ 2 ].when.equals == "other" );
+f2.edition = "try";
+testkit.check( "spec: says the host picked it in Try", find( "from your computer", fb().spec( f2, good ).pages[ 1 ].intro ) > 0 && !find( "from your computer", sp.pages[ 1 ].intro ) );
+testkit.check( "spec: errors go on the Account page", find( "Please fix", fb().spec( facts, good, [ "Password: x" ] ).pages[ 4 ].intro ) == 1 );
+
+// ---- needed and gather
+testkit.check( "gather: not full OS, nothing to do", !fb().needed( fb().gather() ).run );
+testkit.text( dir & "/full-os.json", '{ "v": 1, "edition": "try", "image": "2026.12.1", "arch": "x86_64", "snapshot": "2026-12-01" }' );
+g = fb().gather();
+testkit.check( "gather: full OS with no account runs", fb().needed( g ).run && g.edition == "try" && !g.hasAccount && g.localeGen == dir & "/etc/locale.gen" );
+testkit.text( dir & "/passwd", "root:x:0:0::/root:/bin/bash" & chr( 10 ) & "sam:x:1000:1000::/home/sam:/bin/bash" & chr( 10 ) );
+testkit.check( "gather: an account already exists", fb().needed( fb().gather() ).reason == "an account already exists" );
+testkit.text( dir & "/lib/first-boot.partial", "sam" & chr( 10 ) );
+g = fb().gather();
+testkit.check( "gather: a stopped run's account does not block a new run", g.partial == "sam" && fb().needed( g ).run );
+g.keyboards = facts.keyboards;
+g.languages = facts.languages;
+again = duplicate( good );
+again.username = "sam";
+testkit.check( "check: the stopped run's name can be used again", !fb().check( again, g ).filter( function( e ) { return find( "already exists", e ); } ).len() );
+p = fb().plan( good, g );
+testkit.check( "plan: removes the stopped run's account first, then marks the new one", p.steps[ 1 ].id == "undo" && p.steps[ 1 ].argv.toList( " " ) == "userdel -r sam" && p.steps[ 2 ].id == "begin" && p.steps[ 3 ].id == "account" && p.steps[ 3 ].timeout >= 1800 );
+fileDelete( dir & "/lib/first-boot.partial" );
+testkit.text( dir & "/passwd", "root:x:0:0::/root:/bin/bash" & chr( 10 ) );
+
+// ---- apply
+testkit.text( dir & "/home/alex/.config/x.conf", "path=@BXOS_HOME@/bin sock=/tmp/bxos-@BXOS_USER@" );
+g = fb().gather();
+g.keyboards = facts.keyboards;
+g.languages = facts.languages;
+g.skelPaths = [ ".config/x.conf", ".config/missing.conf" ];
+calls.clear();
+p = fb().plan( good, g );
+seen = [];
+res = fb().apply( p, good, g, function( s ) { seen.append( s.id ); } );
+testkit.check( "apply: shows each step before it runs", seen.toList() == p.steps.map( function( s ) { return s.id; } ).toList() );
+testkit.check( "apply: ok, the console keymap is optional", res.ok && res.skipped.toList() == "keymap" );
+testkit.check( "apply: chpasswd read the password from a file it removed", staged.text == "alex:" & pw & chr( 10 ) && !calls.filter( function( c ) { return find( pw, c ); } ).len() );
+testkit.check( "apply: the template paths point at the new home", fileRead( dir & "/home/alex/.config/x.conf" ) == "path=" & dir & "/home/alex/bin sock=/tmp/bxos-alex" );
+done = deserializeJSON( fileRead( dir & "/lib/first-boot.json" ) );
+testkit.check( "apply: the done file", done.user == "alex" && done.image == "2026.12.1" && done.edition == "try" );
+testkit.check( "apply: no stopped-run marker is left", !fileExists( dir & "/lib/first-boot.partial" ) && p.steps[ 1 ].id == "begin" );
+testkit.check( "apply: the log has no password", !find( pw, fileRead( dir & "/first-boot.log" ) ) );
+failing = function( argv, timeout ) { return arguments.argv[ 1 ] == "useradd" ? { exitCode: 9, output: "useradd: boom" } : { exitCode: 0, output: "" }; };
+res = new bxos.FirstBoot( "", failing, env ).apply( p, good, g );
+testkit.check( "apply: stops at the first failed step", !res.ok && res.failed == "account" && find( "useradd exited 9", res.error ) == 1 );
+testkit.check( "apply: a stopped run leaves its marker naming the account", fileExists( dir & "/lib/first-boot.partial" ) && trim( fileRead( dir & "/lib/first-boot.partial" ) ) == "alex" );
+slow = function( argv, timeout ) { return arguments.argv[ 1 ] == "useradd" ? { exitCode: "", timeout: true, output: "" } : { exitCode: 0, output: "" }; };
+res = new bxos.FirstBoot( "", slow, env ).apply( p, good, g );
+testkit.check( "apply: a step that runs out of time says so", !res.ok && res.error == "useradd did not finish in 3600 seconds" );
+
+testkit.done();

@@ -42,6 +42,7 @@ Type `value` is written `--flag=VALUE`, `bool` is written bare, and `any` was fo
 | `wizard` | `--pages` | value |  | Show the pages defined in this JSON file |
 | `welcome` | `--answers` | value | `answers.json` | Run the welcome steps from this answers file, no panel |
 | `welcome` | `--first-login` | bool |  | Started by the session: open only while not done or skipped |
+| `first-boot` | `--answers` | value | `answers.json` | Take the answers from this JSON file, no screen |
 | `doctor` | `--dev` | bool |  | Also check the developer setup (git, SSH, signing, containers) |
 | `update` | `--notify` | bool |  | Show a desktop notice when an update is available |
 | `scheduler` | `--group` | value | `sync` | Only list tasks in this group, or the group of a new task |

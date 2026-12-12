@@ -59,7 +59,8 @@ The wizard itself (`bxos wizard`) changes nothing on the machine. Saved answers 
    |---|---|---|
    | `choice` | a string | `options` (`value`, `label`, `description`, optional `group`) |
    | `multi` | an array of strings | `options` |
-   | `text` | a string | `placeholder` |
+   | `text` | a string | `placeholder`, `emptyLabel` (the review's text when it is empty, default "not set") |
+   | `secret` | "stored" once the sink took it, never the value | `env`, `placeholder`, `storedLabel` (default "stored in your keyring"), `emptyLabel` |
    | `number` | a number | `min`, `max` |
    | `confirm` | true or false | none |
    | `info` | no answer, just text | `label`, `help` |
