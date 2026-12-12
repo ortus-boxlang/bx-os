@@ -26,8 +26,8 @@
 
 	
 	
-		<meta name="description" content="The account step of the BxOS installer TUI, run once on the first boot of a full OS machine.">
-		<meta property="og:description" content="The account step of the BxOS installer TUI, run once on the first boot of a full OS machine.">
+		<meta name="description" content="Language, keyboard, time zone and the account, run once on the first boot of a full OS machine.">
+		<meta property="og:description" content="Language, keyboard, time zone and the account, run once on the first boot of a full OS machine.">
 	
 
 	
@@ -227,7 +227,7 @@
 		</h1>
 		
 		
-			<p class="page-summary">The account step of the BxOS installer TUI, run once on the first boot of a full OS machine.</p>
+			<p class="page-summary">Language, keyboard, time zone and the account, run once on the first boot of a full OS machine.</p>
 		
 		
 		
@@ -237,19 +237,20 @@
 		
 		
 		
-			<details class="bxsites-toc-mobile toc-mobile d-xl-none"><summary class="toc-mobile__summary"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4v16"/><path d="M6 8h6"/><path d="M6 14h9"/><path d="M6 20h4"/></svg> On this page</summary><ul class="list-unstyled"><li class="toc-level-2"><a href="#rules">Rules</a></li><li class="toc-level-2"><a href="#the-flow">The flow</a></li><li class="toc-level-2"><a href="#the-screen">The screen</a></li><li class="toc-level-2"><a href="#what-create-does">What Create does</a></li><li class="toc-level-2"><a href="#the-command">The command</a></li><li class="toc-level-2"><a href="#where-the-code-goes">Where the code goes</a></li><li class="toc-level-2"><a href="#testing">Testing</a></li><li class="toc-level-2"><a href="#open-points">Open points</a></li></ul></details>
+			<details class="bxsites-toc-mobile toc-mobile d-xl-none"><summary class="toc-mobile__summary"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4v16"/><path d="M6 8h6"/><path d="M6 14h9"/><path d="M6 20h4"/></svg> On this page</summary><ul class="list-unstyled"><li class="toc-level-2"><a href="#rules">Rules</a></li><li class="toc-level-2"><a href="#the-flow">The flow</a></li><li class="toc-level-2"><a href="#the-pages">The pages</a></li><li class="toc-level-2"><a href="#what-create-does">What Create does</a></li><li class="toc-level-2"><a href="#the-command">The command</a></li><li class="toc-level-2"><a href="#where-the-code-is">Where the code is</a></li><li class="toc-level-2"><a href="#testing">Testing</a></li><li class="toc-level-2"><a href="#open-points">Open points</a></li></ul></details>
 		
 
 		
 		<h1 id="first-boot"><a href="#first-boot" id="first-boot" name="first-boot" class="anchor"></a>First boot</h1>
-<p>Status: <strong>design.</strong></p>
-<p>A machine in <a href="/try/full-os-mode/index.html">full OS mode</a> starts with no account. On its first boot the BxOS installer TUI asks for one, then opens the BxOS desktop signed in. This is the same flow as Omarchy's: a short form on the console, then the desktop.</p>
+<p>Status: <strong>built</strong> (<code>bxos first-boot</code>); the image factory is next.</p>
+<p>A machine in <a href="/try/full-os-mode/index.html">full OS mode</a> starts with no account. On its first boot the BxOS installer TUI asks for the language, keyboard, time zone and the account, then the login screen opens. This follows Omarchy's flow: a few short pages on the console, then the desktop.</p>
 <h2 id="rules"><a href="#rules" id="rules" name="rules" class="anchor"></a>Rules</h2>
 <ul>
-<li>It runs only in full OS mode, and only while no regular account exists (no user with a uid of 1000 or more).</li>
+<li>It runs only in full OS mode, and only while no regular account exists (no user with a uid of 1000 or more). The one exception is the account a stopped first boot made (see below).</li>
 <li>It always asks for a real account. There is no shared default account and no quick start.</li>
 <li>It runs once. When it finishes it writes <code>/var/lib/bxos/first-boot.json</code> and never starts again.</li>
-<li>It never asks for anything the host already knows. In the <code>try</code> edition keyboard, language and time zone are filled in from the host, and the person can change them.</li>
+<li>It follows Omarchy's order: Language, Keyboard, Time zone, then the account. In the <code>try</code> edition the first three start at what the host said (from <code>/run/bxos-try/host.json</code>), so most people press Enter through them.</li>
+<li>There is no network page. A Try VM gets its network from the host (QEMU user networking). An <code>iso</code> edition on real hardware gets a Wi-Fi page later.</li>
 <li>The image already has everything installed and set up with the wizard's defaults (see <a href="/try/full-os-mode/index.html">full OS mode</a>). First boot does not run the wizard again and downloads nothing.</li>
 <li>Personal setup (git identity, SSH keys, AI keys, apps beyond the defaults) is not part of it. <code>bxos welcome</code> offers it on the desktop, and <code>bxos init</code> changes any choice.</li>
 </ul>
@@ -257,66 +258,72 @@
 <pre><code class="language-mermaid">flowchart TD
   A[Boot] --&gt; B{Full OS mode and no account?}
   B -- no --&gt; L[Login screen]
-  B -- yes --&gt; C[bxos first-boot on the console]
-  C --&gt; G[&quot;One screen: full name, username, password (keyboard, language and time zone already filled in from the host)&quot;]
-  G --&gt; I[Create the account from the image's template home]
-  I --&gt; K[BxOS desktop, signed in]
+  B -- yes --&gt; C[bxos first-boot on tty1]
+  C --&gt; P1[Language]
+  P1 --&gt; P2[Keyboard]
+  P2 --&gt; P3[Time zone]
+  P3 --&gt; P4[&quot;Account: full name, username, password&quot;]
+  P4 --&gt; R[Review, Enter]
+  R --&gt; I[Create the account from the image's template home]
+  I --&gt; K[Login screen, then the BxOS desktop]
 </code></pre>
-<h2 id="the-screen"><a href="#the-screen" id="the-screen" name="the-screen" class="anchor"></a>The screen</h2>
-<p>Painless, easy and fast: one screen, then the desktop. It is a page of the installer TUI (<code>bxos init</code>), with the same toolkit and look (see <a href="/developer/wizard-pages/index.html">the wizard program</a>).</p>
+<h2 id="the-pages"><a href="#the-pages" id="the-pages" name="the-pages" class="anchor"></a>The pages</h2>
+<p>Painless, easy and fast. They are wizard pages, with the same toolkit and look as <code>bxos init</code> (see <a href="/developer/wizard-pages/index.html">the wizard program</a>).</p>
 <div class="bxsites-table-wrap"><table class="table">
 <thead>
-<tr><th>Field</th><th>Filled in from</th></tr>
+<tr><th>Page</th><th>Asks</th><th>Starts at</th></tr>
 </thead>
 <tbody>
-<tr><td>Full name</td><td>Nothing</td></tr>
-<tr><td>Username</td><td>Suggested from the full name</td></tr>
-<tr><td>Password, and again</td><td>Nothing</td></tr>
-<tr><td>Keyboard layout, language, time zone</td><td><code>try</code>: the host, so most people never touch them. <code>iso</code>: US English and UTC until changed</td></tr>
+<tr><td>Language</td><td>A list of common languages the system can use, then <strong>Another language</strong> (type a code such as <code>en_IE</code>)</td><td><code>try</code>: the host's. Else US English</td></tr>
+<tr><td>Keyboard</td><td>A list of common layouts with their names, then <strong>Another layout</strong> (type an XKB name such as <code>ch-fr</code>)</td><td><code>try</code>: the host's. Else <code>us</code></td></tr>
+<tr><td>Time zone</td><td>A zone such as <code>America/Chicago</code></td><td><code>try</code>: the host's. Else <code>UTC</code></td></tr>
+<tr><td>Account</td><td>Full name, username, password and again</td><td>Empty; a blank username is made from the first name</td></tr>
 </tbody>
 </table></div>
-<p>Enter on the review creates the account. Checks: the username follows the system's rules (lower case, starts with a letter, at most 32 characters, not taken); the password is not empty and both entries match. When a check fails the screen comes back with what was typed (not the password) and the reasons.</p>
+<p>Checks: the language is one the system can generate, the layout one XKB knows, the zone one in <code>/usr/share/zoneinfo</code>; the username follows the system's rules (lower case, starts with a letter, at most 32 characters, not reserved, not taken); the password is not empty and both entries match. When a check fails the pages come back with what was typed (not the password) and the reasons on the Account page.</p>
 <h2 id="what-create-does"><a href="#what-create-does" id="what-create-does" name="what-create-does" class="anchor"></a>What Create does</h2>
-<ol>
-<li>Creates the account with <code>useradd</code>, in the <code>wheel</code> group, and sets the password.</li>
-<li>Writes the locale, keyboard (console and XKB) and time zone. With <strong>Same as host</strong>, the guest package keeps the zone following the host.</li>
-<li><code>useradd -m</code> copies the template home from <code>/etc/skel</code> (the defaults, already applied); the step then replaces <code>@BXOS_HOME@</code> with the new home in the files listed in <code>/usr/share/bxos/skel-paths.txt</code>.</li>
-<li>Sets the hostname to <code>bxos</code> unless the host gave one.</li>
-<li>Writes <code>/var/lib/bxos/first-boot.json</code> (the time, the image version, the account name; never the password).</li>
-<li>Asks the login manager (SDDM) to sign in that account once, then the desktop opens. Later boots show the normal login screen.</li>
+<ol start="0">
+<li>If a stopped first boot left an account behind, <code>userdel -r</code> removes it, so every run starts clean. Then it writes the new account name to <code>/var/lib/bxos/first-boot.partial</code>.</li>
+<li><code>useradd -m -G wheel</code>: the account, with the template home from <code>/etc/skel</code> (the defaults, already applied).</li>
+<li>Sets the password with <code>chpasswd</code>, from a root-only file deleted at once. The password is never on a command line, in a log or in <code>--json</code>.</li>
+<li>Replaces <code>@BXOS_HOME@</code> with the new home and <code>@BXOS_USER@</code> with the account name in the files listed in <code>/usr/share/bxos/skel-paths.txt</code>.</li>
+<li>Language: turns it on in <code>/etc/locale.gen</code>, runs <code>locale-gen</code>, then <code>localectl set-locale</code>.</li>
+<li>Keyboard: <code>localectl set-keymap</code> (console) and <code>set-x11-keymap</code> (login screen), then <code>bxos input layouts</code> for the desktop when it is not <code>us</code>. These three may fail without stopping first boot.</li>
+<li><code>timedatectl set-timezone</code>, and <code>hostnamectl set-hostname</code> (<code>bxos</code> unless the host gave a name).</li>
+<li>Writes <code>/var/lib/bxos/first-boot.json</code> (the time, the image version, the edition, the account name; never the password) and removes <code>first-boot.partial</code>.</li>
 </ol>
-<p>Each step is logged to <code>/var/log/bxos/first-boot.log</code>. A step that fails shows the error and a <strong>Try again</strong> button; the form keeps what was typed (except the password).</p>
+<p>Each step is logged to <code>/var/log/bxos/first-boot.log</code>. A step that fails stops first boot with the error; the service starts it again, and the account the stopped run made is removed first. Programs get 2 minutes each, except <code>useradd</code>, which gets an hour: it copies the whole template home, which is slow on a slow disk.</p>
 <h2 id="the-command"><a href="#the-command" id="the-command" name="the-command" class="anchor"></a>The command</h2>
-<p><code>bxos first-boot [--answers FILE] [--dry-run] [--json]</code>, hidden from help, run as root.</p>
+<p><code>bxos first-boot [--answers=FILE] [--dry-run] [--json]</code>, run as root.</p>
 <ul>
 <li>No arguments: the pages above on the console, then Create.</li>
-<li><code>--answers FILE</code>: no pages; the answers come from a JSON file (<code>{ full_name, username, password, keyboard, locale, timezone, hostname }</code>), for tests and unattended images. The file is deleted after it is read when it is under <code>/run</code>.</li>
-<li><code>--dry-run</code>: prints the plan (the commands Create would run, the password never shown) and changes nothing.</li>
-<li>Exit 0 when done or when there is nothing to do (not full OS mode, the done file exists, or an account exists); 2 for answers that fail the checks (the errors are listed); 4 when it is not run as root; 5 when a step fails.</li>
+<li><code>--answers=FILE</code>: no pages; the answers come from a JSON file (<code>{ full_name, username, password, locale, keyboard, timezone, hostname }</code>), for tests and unattended images. The file is deleted after it is read when it is under <code>/run/</code>.</li>
+<li><code>--dry-run</code>: prints the plan (the commands Create would run, never the password) and changes nothing.</li>
+<li>Exit 0 when done or when there is nothing to do (not full OS mode, the done file exists, or an account exists); 1 when the pages are cancelled; 2 for answers that fail the checks (the errors are listed); 4 when it is not run as root or the answers file is missing; 5 when a step fails.</li>
 </ul>
-<h2 id="where-the-code-goes"><a href="#where-the-code-goes" id="where-the-code-goes" name="where-the-code-goes" class="anchor"></a>Where the code goes</h2>
+<h2 id="where-the-code-is"><a href="#where-the-code-is" id="where-the-code-is" name="where-the-code-is" class="anchor"></a>Where the code is</h2>
 <ul>
-<li><code>src/bxos/FirstBoot.bx</code>: the step's logic (checks, the plan of what Create does, running it), testable without a console.</li>
-<li><code>src/bxos/FirstBootView.bx</code>: the pages, with the TUI toolkit.</li>
-<li><code>bxos first-boot</code> (hidden from help): the command the service runs. It exits 0 without doing anything outside full OS mode or when an account exists.</li>
-<li><code>templates/systemd/bxos-first-boot.service</code>: runs before the login manager, on the console, and only when the done file is missing.</li>
+<li><code>src/bxos/FirstBoot.bx</code>: facts, checks, the plan, running it, and the wizard spec. The pure parts are unit tested in <code>tests/first_boot_test.bxs</code>.</li>
+<li><code>bxos first-boot</code>: the command the service runs.</li>
+<li><code>bxos-first-boot.service</code>, shipped by the <code>bxos-full-os</code> package (<code>packaging/bxos-full-os/PKGBUILD</code>): runs on tty1 before the login screen, only while the done file is missing, and again when it fails or is cancelled.</li>
 </ul>
 <h2 id="testing"><a href="#testing" id="testing" name="testing" class="anchor"></a>Testing</h2>
 <ul>
-<li>Unit tests for the checks and the plan, with fake tools (<code>useradd</code>, <code>localectl</code>, <code>timedatectl</code>).</li>
-<li>A boot test in the factory CI: a credential (<code>bxos.first_boot</code>) gives the answers, so the image boots unattended to the desktop. It is read only in a test image.</li>
+<li>Unit tests for the checks, the plan and the steps, with a fake runner (<code>useradd</code>, <code>chpasswd</code>, <code>localectl</code>, <code>timedatectl</code>).</li>
+<li>A boot test in the factory CI: an answers file in <code>/run</code> gives the answers, so the image boots unattended to the login screen.</li>
 </ul>
 <h2 id="open-points"><a href="#open-points" id="open-points" name="open-points" class="anchor"></a>Open points</h2>
 <ul>
-<li>The console renderer for the form: a plain virtual terminal, or kmscon for full Unicode and the BxOS colours (Omarchy ships kmscon for its form).</li>
-<li>Whether to offer automatic sign-in later as a setting (off by default).</li>
+<li>The console renderer: a plain virtual terminal now, or kmscon for full Unicode and the BxOS colours (Omarchy ships kmscon).</li>
+<li>Signing in once automatically after first boot (SDDM autologin for one session), so the desktop opens without the login screen.</li>
+<li>The Wi-Fi page for the <code>iso</code> edition.</li>
 </ul>
 
 	
 
 	
 	
-		<div class="page-meta"><a href="https://github.com/ortus-boxlang/bx-os/edit/development/docs/try/first-boot.md" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg> Edit this page</a><a href="/try/first-boot.md" download><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="M8 15v-3l1.5 2 1.5-2v3"/><path d="M14.5 12v4M13 15.5l1.5 1.5 1.5-1.5"/></svg> Download Markdown</a><span class="page-meta__item"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg> Last updated Dec 12, 2026, 5&#x3a;32&#x3a;38 PM</span><a href="https://github.com/ortus-boxlang/bx-os/issues/new?title=Issue%20with%3A%20First%20boot&amp;body=Found%20on%3A%20https%3A%2F%2Fbxos.boxlang.io%2Ftry%2Ffirst-boot%2Findex.html" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg> Report an issue</a></div>
+		<div class="page-meta"><a href="https://github.com/ortus-boxlang/bx-os/edit/development/docs/try/first-boot.md" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg> Edit this page</a><a href="/try/first-boot.md" download><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="M8 15v-3l1.5 2 1.5-2v3"/><path d="M14.5 12v4M13 15.5l1.5 1.5 1.5-1.5"/></svg> Download Markdown</a><span class="page-meta__item"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg> Last updated Dec 12, 2026, 5&#x3a;33&#x3a;28 PM</span><a href="https://github.com/ortus-boxlang/bx-os/issues/new?title=Issue%20with%3A%20First%20boot&amp;body=Found%20on%3A%20https%3A%2F%2Fbxos.boxlang.io%2Ftry%2Ffirst-boot%2Findex.html" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg> Report an issue</a></div>
 	
 </article>
 
@@ -360,7 +367,7 @@
 			
 			
 				<aside class="col-xl-2 toc-sidebar d-none d-xl-block">
-					<nav class="toc bxsites-toc mb-4" aria-label="On this page"><div class="toc-title bxsites-toc__title"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4v16"/><path d="M6 8h6"/><path d="M6 14h9"/><path d="M6 20h4"/></svg> On this page</div><ul class="list-unstyled"><li class="toc-level-2"><a href="#rules">Rules</a></li><li class="toc-level-2"><a href="#the-flow">The flow</a></li><li class="toc-level-2"><a href="#the-screen">The screen</a></li><li class="toc-level-2"><a href="#what-create-does">What Create does</a></li><li class="toc-level-2"><a href="#the-command">The command</a></li><li class="toc-level-2"><a href="#where-the-code-goes">Where the code goes</a></li><li class="toc-level-2"><a href="#testing">Testing</a></li><li class="toc-level-2"><a href="#open-points">Open points</a></li></ul></nav>
+					<nav class="toc bxsites-toc mb-4" aria-label="On this page"><div class="toc-title bxsites-toc__title"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4v16"/><path d="M6 8h6"/><path d="M6 14h9"/><path d="M6 20h4"/></svg> On this page</div><ul class="list-unstyled"><li class="toc-level-2"><a href="#rules">Rules</a></li><li class="toc-level-2"><a href="#the-flow">The flow</a></li><li class="toc-level-2"><a href="#the-pages">The pages</a></li><li class="toc-level-2"><a href="#what-create-does">What Create does</a></li><li class="toc-level-2"><a href="#the-command">The command</a></li><li class="toc-level-2"><a href="#where-the-code-is">Where the code is</a></li><li class="toc-level-2"><a href="#testing">Testing</a></li><li class="toc-level-2"><a href="#open-points">Open points</a></li></ul></nav>
 				</aside>
 			
 		</div>

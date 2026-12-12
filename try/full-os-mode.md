@@ -54,7 +54,7 @@ flowchart TD
     H1["Downloads and verifies the image"] --> H2["Starts the VM with the host's keyboard, language and time zone"]
   end
   subgraph B["First boot (once)"]
-    B1["bxos first-boot on the console"] --> B2["One screen: name, username, password (keyboard, language, time zone from the host)"]
+    B1["bxos first-boot on the console"] --> B2["Language, Keyboard, Time zone (from the host in try), then the account"]
     B2 --> B3["useradd -m copies /etc/skel; @BXOS_HOME@ replaced with the new home"]
     B3 --> B4["Locale, keyboard, time zone, hostname; first-boot.json written"]
   end

@@ -45,7 +45,7 @@ Settings that only touch your own config (a theme, the bar, the font) act at onc
 
 ## All commands
 
-**Start here**: [`init`](#bxos-init), [`refresh`](#bxos-refresh), [`reinstall`](#bxos-reinstall), [`wizard`](#bxos-wizard), [`welcome`](#bxos-welcome), [`status`](#bxos-status), [`doctor`](#bxos-doctor), [`update`](#bxos-update), [`scheduler`](#bxos-scheduler), [`ascii`](#bxos-ascii), [`about`](#bxos-about), [`banner`](#bxos-banner), [`version`](#bxos-version), [`menu`](#bxos-menu), [`apps`](#bxos-apps), [`help`](#bxos-help)
+**Start here**: [`init`](#bxos-init), [`refresh`](#bxos-refresh), [`reinstall`](#bxos-reinstall), [`wizard`](#bxos-wizard), [`welcome`](#bxos-welcome), [`first-boot`](#bxos-first-boot), [`status`](#bxos-status), [`doctor`](#bxos-doctor), [`update`](#bxos-update), [`scheduler`](#bxos-scheduler), [`ascii`](#bxos-ascii), [`about`](#bxos-about), [`banner`](#bxos-banner), [`version`](#bxos-version), [`menu`](#bxos-menu), [`apps`](#bxos-apps), [`help`](#bxos-help)
 
 **Install and remove**: [`install`](#bxos-install), [`remove`](#bxos-remove), [`pkg`](#bxos-pkg), [`catalog`](#bxos-catalog), [`plan`](#bxos-plan), [`install-plan`](#bxos-install-plan), [`optional-plan`](#bxos-optional-plan), [`profile-plan`](#bxos-profile-plan), [`profile-install-plan`](#bxos-profile-install-plan), [`profile-install`](#bxos-profile-install), [`optional-install`](#bxos-optional-install), [`profile-list`](#bxos-profile-list), [`optional-list`](#bxos-optional-list), [`desktop-list`](#bxos-desktop-list), [`tui-list`](#bxos-tui-list), [`web-list`](#bxos-web-list), [`package-status`](#bxos-package-status), [`package-source`](#bxos-package-source), [`dev-plan`](#bxos-dev-plan), [`prerequisites`](#bxos-prerequisites), [`apps-doctor`](#bxos-apps-doctor), [`web`](#bxos-web), [`toolchain`](#bxos-toolchain)
 
@@ -148,6 +148,23 @@ bxos welcome
 bxos welcome --answers=answers.json --yes
 bxos welcome status
 ```
+
+### `bxos first-boot` {#bxos-first-boot}
+
+Creates your account on the first boot of a full OS image (Try BxOS): language, keyboard, time zone, then the account.
+
+```text
+bxos first-boot [--answers=FILE] [--dry-run] [--json]
+```
+
+Changes the system: needs `--yes`. Without it you get the plan (exit 2); `--dry-run` shows it and exits 0.
+
+```bash
+bxos first-boot --dry-run
+bxos first-boot --answers=answers.json
+```
+
+> Runs as root from the bxos-first-boot service, once, when the machine is in full OS mode and has no account yet. Everything else is already installed in the image. An answers file under /run/ is removed after it is read. See docs/try/first-boot.md.
 
 ### `bxos status` {#bxos-status}
 
