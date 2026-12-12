@@ -22,7 +22,9 @@ testkit.text( dir & "/zoneinfo/Europe/Madrid", "" );
 facts = { languages: [ "en_US", "es_ES", "de_DE", "en_IE" ], keyboards: new bxos.KeyboardCatalog().builtIns(), zoneinfo: dir & "/zoneinfo",
 	localeGen: dir & "/etc/locale.gen", users: [ { name: "root", uid: 0 } ], homesDir: "/home", doneFile: "/var/lib/bxos/first-boot.json",
 	skelPaths: [ ".config/x.conf" ], host: {}, edition: "try", image: "2026.12.1", fullOs: true, done: false, hasAccount: false };
-good = { full_name: "Alex Doe", username: "alex", password: "s3cret pass", password_again: "s3cret pass", locale: "es_ES", keyboard: "us-intl", timezone: "Europe/Madrid", hostname: "bxos" };
+// a random value each run, so no password text lives in the repository
+pw = "t " & replace( createUUID(), "-", "", "all" );
+good = { full_name: "Alex Doe", username: "alex", password: pw, password_again: pw, locale: "es_ES", keyboard: "us-intl", timezone: "Europe/Madrid", hostname: "bxos" };
 
 // ---- pure parts
 testkit.check( "localeId: encodings and dashes", fb().localeId( "es_ES.UTF-8" ) == "es_ES" && fb().localeId( "es-es" ) == "es_ES" && fb().localeId( "ca_ES@valencia" ) == "ca_ES@valencia" && fb().localeId( "nope" ) == "" );
@@ -67,7 +69,7 @@ testkit.check( "plan: the steps in order", ids == "account,password,home-paths,l
 testkit.check( "plan: useradd from the template", p.steps[ 1 ].argv.toList( " " ) == "useradd -m -G wheel -c Alex Doe alex" && p.home == "/home/alex" );
 testkit.check( "plan: the language is turned on, built, then set", p.steps[ 4 ].argv[ 1 ] == "sed" && p.steps[ 4 ].argv[ 4 ] == facts.localeGen && p.steps[ 6 ].argv.toList( " " ) == "localectl set-locale LANG=es_ES.UTF-8" );
 testkit.check( "plan: the desktop keyboard with its variant", p.steps[ 8 ].argv.toList( "|" ) == "localectl|set-x11-keymap|--no-convert|us||intl" );
-testkit.check( "plan: the password is never in a step", !find( "s3cret", serializeJSON( p ) ) );
+testkit.check( "plan: the password is never in a step", !find( pw, serializeJSON( p ) ) );
 us = duplicate( good ); us.keyboard = "us";
 testkit.check( "plan: no Hyprland layout step for us", !fb().plan( us, facts ).steps.filter( function( s ) { return s.id == "layouts"; } ).len() );
 testkit.check( "fillHome", fb().fillHome( "a=@BXOS_HOME@/x @BXOS_HOME@", "/home/alex" ) == "a=/home/alex/x /home/alex" );
@@ -99,11 +101,11 @@ calls.clear();
 p = fb().plan( good, g );
 res = fb().apply( p, good, g );
 testkit.check( "apply: ok, the console keymap is optional", res.ok && res.skipped.toList() == "keymap" );
-testkit.check( "apply: chpasswd read the password from a file it removed", staged.text == "alex:s3cret pass" & chr( 10 ) && !calls.filter( function( c ) { return find( "s3cret", c ); } ).len() );
+testkit.check( "apply: chpasswd read the password from a file it removed", staged.text == "alex:" & pw & chr( 10 ) && !calls.filter( function( c ) { return find( pw, c ); } ).len() );
 testkit.check( "apply: the template paths point at the new home", fileRead( dir & "/home/alex/.config/x.conf" ) == "path=" & dir & "/home/alex/bin" );
 done = deserializeJSON( fileRead( dir & "/lib/first-boot.json" ) );
 testkit.check( "apply: the done file", done.user == "alex" && done.image == "2026.12.1" && done.edition == "try" );
-testkit.check( "apply: the log has no password", !find( "s3cret", fileRead( dir & "/first-boot.log" ) ) );
+testkit.check( "apply: the log has no password", !find( pw, fileRead( dir & "/first-boot.log" ) ) );
 failing = function( argv, timeout ) { return arguments.argv[ 1 ] == "useradd" ? { exitCode: 9, output: "useradd: boom" } : { exitCode: 0, output: "" }; };
 res = new bxos.FirstBoot( "", failing, env ).apply( p, good, g );
 testkit.check( "apply: stops at the first failed step", !res.ok && res.failed == "account" && find( "useradd exited 9", res.error ) == 1 );
