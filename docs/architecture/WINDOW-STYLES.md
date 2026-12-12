@@ -83,12 +83,12 @@ A bot watches upstream releases (Hyprland, Noctalia, MatchBox, plugins) and open
 - Done: probe of upstream `hyprbars`. It has a Lua API, round buttons with a per-button size and colour, left or right alignment, and a `hyprbars:no_bar` window rule. It has no floating-only option and no `csd` mode (Omarchy's fork adds both). Arch has no package for it.
 - Decision: BxOS builds its own `bxos-hyprbars` package (`packaging/bxos-hyprbars/PKGBUILD`), pinned to the exact Hyprland, installed at `/usr/lib/bxos/hyprbars.so`. `appearance windows style mac|windows` writes the plugin load and the buttons into `look.lua`, and does nothing when the file is missing.
 - Package repository: `https://downloads.ortussolutions.com/ortussolutions/bxos/packages/` (pacman repo name `bxos`, one folder per architecture).
-- Signing: `scripts/gen-pkg-key.sh` makes an OpenPGP key (secret `BXOS_PKG_SIGNING_KEY`, public key and fingerprint in `keys/`). `scripts/build-pkg-repo.sh` signs when the secret is set and otherwise builds an unsigned repository with a warning. Until the secret is added the repository is unsigned, and a stable publish must refuse that.
+- Signing: the key is committed (`keys/bxos-pkg.asc`, `keys/bxos-pkg.fpr`) and the secret `BXOS_PKG_SIGNING_KEY` is set, so job 7 signs the packages and the database and the plan trusts that key. `scripts/build-pkg-repo.sh` still builds an unsigned repository with a warning when the secret is missing, and a stable publish refuses that.
 - Done: CI job 7 builds `bxos-hyprbars` in an Arch container against the current Hyprland and job 8 publishes the signed or unsigned repository to S3 (non-PR pushes to `development` or a `v*` tag). Neither has run on CI yet.
 - Done: GTK apps that draw their own title bar follow the style (`gtk-decoration-layout` in GTK 3 and 4 `settings.ini`, plus gsettings `button-layout`): `src/bxos/GtkButtons.bx`.
 - Done: tiled windows get no bar through the window rule `hyprbars:no_bar` with `match = { float = false }` in `look.lua`, so floating-only needs no patch. Unverified on real Hyprland.
 - Done: wizard diagram cards in the Desktop feel page (Tiling, Master, Floating Mac, Floating Windows). Mac and Windows run `bxos appearance windows style`.
-- To do: `csd` hiding (no bar over apps that draw their own) needs a plugin patch in `packaging/bxos-hyprbars/patches/` and the Hyprland headers to write it against; the left-side button order check on real Hyprland; the signing key and secret.
+- To do: `csd` hiding (no bar over apps that draw their own) needs a plugin patch in `packaging/bxos-hyprbars/patches/` and the Hyprland headers to write it against; the left-side button order check on real Hyprland.
 - Real-hardware partitioning for the ISO edition: `archinstall` as the engine, or our own.
 - ARM: which base for Macs beyond the Try BxOS virtual machine.
 - Drag-to-edge snapping.
