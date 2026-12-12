@@ -19,6 +19,53 @@ Full OS mode has two editions:
 
 Both share the rules on this page. The `try` edition adds the [guest package](guest-package.md).
 
+## The two ways to get BxOS
+
+### Install on top of a distribution (today)
+
+The person already installed CachyOS or Arch (or another supported distribution), made their account, and set the keyboard and time zone. The one-line installer adds BxOS to that system.
+
+```mermaid
+flowchart TD
+  A["Person installs CachyOS or Arch, makes an account"] --> B["curl ... install.sh | bash (web-install.sh)"]
+  B --> C["Checks: distribution, not root, CPU, sudo"]
+  C --> D["Downloads and verifies bxos-linux-CPU and the install bundle"]
+  D --> E["install.sh stages, as the person, with sudo: packages, toolchains, binary, path, core"]
+  E --> F["The setup wizard: bxos init (the person's answers, or --defaults)"]
+  F --> G["Log out, sign in: the BxOS desktop"]
+  G --> H["bxos welcome on the desktop"]
+```
+
+### Full OS (Try BxOS, later the ISO)
+
+BxOS is the whole system. The image factory does the install once, with the defaults, and the machine only asks for the account on its first boot.
+
+```mermaid
+flowchart TD
+  subgraph F["Image factory (CI, once a month)"]
+    F1["Arch packages from the month's snapshot: pacstrap base, kernel, Limine, snapper"] --> F2["bxos-full-os marker package"]
+    F2 --> F3["Temporary build user bxos-build, passwordless sudo"]
+    F3 --> F4["The same install as on top of a distribution: install.sh stages, then bxos init --defaults --yes"]
+    F4 --> F5["Build home becomes /etc/skel: personal files left out, home paths become @BXOS_HOME@"]
+    F5 --> F6["Remove the build user, enable bxos-first-boot.service"]
+    F6 --> F7["Checks, compress, publish the image to S3"]
+  end
+  subgraph H["Try BxOS app (Windows or macOS)"]
+    H1["Downloads and verifies the image"] --> H2["Starts the VM with the host's keyboard, language and time zone"]
+  end
+  subgraph B["First boot (once)"]
+    B1["bxos first-boot on the console"] --> B2["Welcome, keyboard and language, time zone, account, confirm"]
+    B2 --> B3["useradd -m copies /etc/skel; @BXOS_HOME@ replaced with the new home"]
+    B3 --> B4["Locale, keyboard, time zone, hostname; first-boot.json written"]
+  end
+  F7 --> H1
+  H2 --> B1
+  B4 --> D["The BxOS desktop, already set up with the defaults"]
+  D --> E["bxos welcome on the desktop; bxos init changes any choice"]
+```
+
+Both paths run the same install steps. The difference is who runs them and when: the person on their own system, or the factory once for every Try BxOS machine.
+
 ## Detection
 
 A machine is in full OS mode when the file `/usr/lib/bxos/full-os.json` exists. It is owned by a package (`bxos-full-os`), so pacman tracks it, and nothing in a user's home can turn the mode on.
