@@ -12,7 +12,7 @@ A machine in [full OS mode](full-os-mode.md) starts with no account. On its firs
 
 ## Rules
 
-- It runs only in full OS mode, and only while no regular account exists (no user with a uid of 1000 or more).
+- It runs only in full OS mode, and only while no regular account exists (no user with a uid of 1000 or more). The one exception is the account a stopped first boot made (see below).
 - It always asks for a real account. There is no shared default account and no quick start.
 - It runs once. When it finishes it writes `/var/lib/bxos/first-boot.json` and never starts again.
 - It follows Omarchy's order: Language, Keyboard, Time zone, then the account. In the `try` edition the first three start at what the host said (from `/run/bxos-try/host.json`), so most people press Enter through them.
@@ -51,15 +51,16 @@ Checks: the language is one the system can generate, the layout one XKB knows, t
 
 ## What Create does
 
+0. If a stopped first boot left an account behind, `userdel -r` removes it, so every run starts clean. Then it writes the new account name to `/var/lib/bxos/first-boot.partial`.
 1. `useradd -m -G wheel`: the account, with the template home from `/etc/skel` (the defaults, already applied).
 2. Sets the password with `chpasswd`, from a root-only file deleted at once. The password is never on a command line, in a log or in `--json`.
 3. Replaces `@BXOS_HOME@` with the new home and `@BXOS_USER@` with the account name in the files listed in `/usr/share/bxos/skel-paths.txt`.
 4. Language: turns it on in `/etc/locale.gen`, runs `locale-gen`, then `localectl set-locale`.
 5. Keyboard: `localectl set-keymap` (console) and `set-x11-keymap` (login screen), then `bxos input layouts` for the desktop when it is not `us`. These three may fail without stopping first boot.
 6. `timedatectl set-timezone`, and `hostnamectl set-hostname` (`bxos` unless the host gave a name).
-7. Writes `/var/lib/bxos/first-boot.json` (the time, the image version, the edition, the account name; never the password).
+7. Writes `/var/lib/bxos/first-boot.json` (the time, the image version, the edition, the account name; never the password) and removes `first-boot.partial`.
 
-Each step is logged to `/var/log/bxos/first-boot.log`. A step that fails stops first boot with the error; the service starts it again.
+Each step is logged to `/var/log/bxos/first-boot.log`. A step that fails stops first boot with the error; the service starts it again, and the account the stopped run made is removed first. Programs get 2 minutes each, except `useradd`, which gets an hour: it copies the whole template home, which is slow on a slow disk.
 
 ## The command
 

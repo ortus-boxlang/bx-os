@@ -13,7 +13,7 @@ runner = function( argv, timeout ) {
 env = new bxos.util.Env( {
 		BXOS_FULL_OS_FILE: dir & "/full-os.json", BXOS_FIRST_BOOT_DONE: dir & "/lib/first-boot.json", BXOS_PASSWD_FILE: dir & "/passwd",
 		BXOS_TRY_HOST_FILE: dir & "/host.json", BXOS_SKEL_PATHS: dir & "/skel-paths.txt", BXOS_HOMES_DIR: dir & "/home",
-		BXOS_FIRST_BOOT_LOG: dir & "/first-boot.log", BXOS_ZONEINFO: dir & "/zoneinfo", BXOS_ETC: dir & "/etc", BXOS_I18N: dir & "/i18n"
+		BXOS_FIRST_BOOT_LOG: dir & "/first-boot.log", BXOS_FIRST_BOOT_PARTIAL: dir & "/lib/first-boot.partial", BXOS_ZONEINFO: dir & "/zoneinfo", BXOS_ETC: dir & "/etc", BXOS_I18N: dir & "/i18n"
 	} );
 fb = function() { return new bxos.FirstBoot( "", runner, env ); };
 testkit.text( dir & "/passwd", "root:x:0:0::/root:/bin/bash" & chr( 10 ) & "nobody:x:65534:65534:Nobody:/:/usr/bin/nologin" & chr( 10 ) );
@@ -65,10 +65,10 @@ testkit.check( "check: no colons in the name", find( "colons", fb().check( bad, 
 // ---- plan
 p = fb().plan( good, facts );
 ids = p.steps.map( function( s ) { return s.id; } ).toList();
-testkit.check( "plan: the steps in order", ids == "account,password,home-paths,locale-enable,locale-gen,locale,keymap,x11-keymap,layouts,timezone,hostname,done" );
-testkit.check( "plan: useradd from the template", p.steps[ 1 ].argv.toList( " " ) == "useradd -m -G wheel -c Alex Doe alex" && p.home == "/home/alex" );
-testkit.check( "plan: the language is turned on, built, then set", p.steps[ 4 ].argv[ 1 ] == "sed" && p.steps[ 4 ].argv[ 4 ] == facts.localeGen && p.steps[ 6 ].argv.toList( " " ) == "localectl set-locale LANG=es_ES.UTF-8" );
-testkit.check( "plan: the desktop keyboard with its variant", p.steps[ 8 ].argv.toList( "|" ) == "localectl|set-x11-keymap|--no-convert|us||intl" );
+testkit.check( "plan: the steps in order", ids == "begin,account,password,home-paths,locale-enable,locale-gen,locale,keymap,x11-keymap,layouts,timezone,hostname,done" );
+testkit.check( "plan: useradd from the template", p.steps[ 2 ].argv.toList( " " ) == "useradd -m -G wheel -c Alex Doe alex" && p.home == "/home/alex" );
+testkit.check( "plan: the language is turned on, built, then set", p.steps[ 5 ].argv[ 1 ] == "sed" && p.steps[ 5 ].argv[ 4 ] == facts.localeGen && p.steps[ 7 ].argv.toList( " " ) == "localectl set-locale LANG=es_ES.UTF-8" );
+testkit.check( "plan: the desktop keyboard with its variant", p.steps[ 9 ].argv.toList( "|" ) == "localectl|set-x11-keymap|--no-convert|us||intl" );
 testkit.check( "plan: the password is never in a step", !find( pw, serializeJSON( p ) ) );
 us = duplicate( good ); us.keyboard = "us";
 testkit.check( "plan: no Hyprland layout step for us", !fb().plan( us, facts ).steps.filter( function( s ) { return s.id == "layouts"; } ).len() );
@@ -90,6 +90,17 @@ g = fb().gather();
 testkit.check( "gather: full OS with no account runs", fb().needed( g ).run && g.edition == "try" && !g.hasAccount && g.localeGen == dir & "/etc/locale.gen" );
 testkit.text( dir & "/passwd", "root:x:0:0::/root:/bin/bash" & chr( 10 ) & "sam:x:1000:1000::/home/sam:/bin/bash" & chr( 10 ) );
 testkit.check( "gather: an account already exists", fb().needed( fb().gather() ).reason == "an account already exists" );
+testkit.text( dir & "/lib/first-boot.partial", "sam" & chr( 10 ) );
+g = fb().gather();
+testkit.check( "gather: a stopped run's account does not block a new run", g.partial == "sam" && fb().needed( g ).run );
+g.keyboards = facts.keyboards;
+g.languages = facts.languages;
+again = duplicate( good );
+again.username = "sam";
+testkit.check( "check: the stopped run's name can be used again", !fb().check( again, g ).filter( function( e ) { return find( "already exists", e ); } ).len() );
+p = fb().plan( good, g );
+testkit.check( "plan: removes the stopped run's account first, then marks the new one", p.steps[ 1 ].id == "undo" && p.steps[ 1 ].argv.toList( " " ) == "userdel -r sam" && p.steps[ 2 ].id == "begin" && p.steps[ 3 ].id == "account" && p.steps[ 3 ].timeout >= 1800 );
+fileDelete( dir & "/lib/first-boot.partial" );
 testkit.text( dir & "/passwd", "root:x:0:0::/root:/bin/bash" & chr( 10 ) );
 
 // ---- apply
@@ -106,9 +117,14 @@ testkit.check( "apply: chpasswd read the password from a file it removed", stage
 testkit.check( "apply: the template paths point at the new home", fileRead( dir & "/home/alex/.config/x.conf" ) == "path=" & dir & "/home/alex/bin sock=/tmp/bxos-alex" );
 done = deserializeJSON( fileRead( dir & "/lib/first-boot.json" ) );
 testkit.check( "apply: the done file", done.user == "alex" && done.image == "2026.12.1" && done.edition == "try" );
+testkit.check( "apply: no stopped-run marker is left", !fileExists( dir & "/lib/first-boot.partial" ) && p.steps[ 1 ].id == "begin" );
 testkit.check( "apply: the log has no password", !find( pw, fileRead( dir & "/first-boot.log" ) ) );
 failing = function( argv, timeout ) { return arguments.argv[ 1 ] == "useradd" ? { exitCode: 9, output: "useradd: boom" } : { exitCode: 0, output: "" }; };
 res = new bxos.FirstBoot( "", failing, env ).apply( p, good, g );
 testkit.check( "apply: stops at the first failed step", !res.ok && res.failed == "account" && find( "useradd exited 9", res.error ) == 1 );
+testkit.check( "apply: a stopped run leaves its marker naming the account", fileExists( dir & "/lib/first-boot.partial" ) && trim( fileRead( dir & "/lib/first-boot.partial" ) ) == "alex" );
+slow = function( argv, timeout ) { return arguments.argv[ 1 ] == "useradd" ? { exitCode: "", timeout: true, output: "" } : { exitCode: 0, output: "" }; };
+res = new bxos.FirstBoot( "", slow, env ).apply( p, good, g );
+testkit.check( "apply: a step that runs out of time says so", !res.ok && res.error == "useradd did not finish in 3600 seconds" );
 
 testkit.done();

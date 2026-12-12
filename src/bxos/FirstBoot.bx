@@ -62,13 +62,16 @@ class FirstBoot {
 	/**
 	 * Reads what first boot needs to know about this machine.
 	 *
-	 * @return { languages: [ locale IDs ], keyboards: { id: { layout, variant, label } }, zoneinfo, localeGen, fullOs, edition, image, doneFile, done, users: [ { name, uid } ], hasAccount, host: { keyboard, locale, timezone, hostname },
+	 * @return { languages: [ locale IDs ], keyboards: { id: { layout, variant, label } }, zoneinfo, localeGen, fullOs, edition, image, doneFile, done, partialFile, partial (the user a stopped run made, or ""), users: [ { name, uid } ], hasAccount, host: { keyboard, locale, timezone, hostname },
 	 *         skelPaths: [ paths relative to a home ], homesDir, isRoot }.
 	 */
 	function gather() {
 		var fos = new bxos.util.FullOs( variables.env );
 		var doneFile = variables.env.named( "firstBootDone", "/var/lib/bxos/first-boot.json" );
 		var users = readUsers( variables.env.named( "passwdFile", "/etc/passwd" ) );
+		var partialFile = variables.env.named( "firstBootPartial", "/var/lib/bxos/first-boot.partial" );
+		var partial = "";
+		try { partial = fileExists( partialFile ) ? trim( fileRead( partialFile ) ) : ""; } catch ( any ignored3 ) {}
 		var hostFile = variables.env.named( "tryHostFile", "/run/bxos-try/host.json" );
 		var host = new bxos.util.Json().read( hostFile, {} );
 		var skelFile = variables.env.named( "skelPaths", "/usr/share/bxos/skel-paths.txt" );
@@ -81,6 +84,7 @@ class FirstBoot {
 			languages: languages, keyboards: keyboards, zoneinfo: variables.env.named( "zoneinfo", "/usr/share/zoneinfo" ),
 			localeGen: variables.env.named( "etc", "/etc" ) & "/locale.gen",
 			fullOs: fos.active(), edition: fos.edition(), image: fos.image(), doneFile: doneFile, done: fileExists( doneFile ),
+			partialFile: partialFile, partial: partial,
 			users: users, hasAccount: users.filter( function( u ) { return u.uid >= 1000 && u.uid < 60000; } ).len() > 0,
 			host: isStruct( host ) ? host : {}, skelPaths: skel, homesDir: variables.env.named( "homesDir", "/home" ), isRoot: variables.proc.isRoot()
 		};
@@ -124,7 +128,8 @@ class FirstBoot {
 	function needed( facts ) {
 		if ( !arguments.facts.fullOs ) return { run: false, reason: "this machine is not in full OS mode" };
 		if ( arguments.facts.done ) return { run: false, reason: "first boot already ran (" & arguments.facts.doneFile & ")" };
-		if ( arguments.facts.hasAccount ) return { run: false, reason: "an account already exists" };
+		// a run that stopped after making its account starts over; any other account means this machine was set up another way
+		if ( arguments.facts.hasAccount && !len( arguments.facts.partial ?: "" ) ) return { run: false, reason: "an account already exists" };
 		return { run: true, reason: "" };
 	}
 
@@ -280,7 +285,7 @@ class FirstBoot {
 		if ( !len( user ) ) errors.append( "Username: type one (for example " & ( len( suggestUsername( name ) ) ? suggestUsername( name ) : "alex" ) & ")" );
 		else if ( !reFind( "^[a-z][a-z0-9_-]{0,31}$", user ) ) errors.append( "Username: lower case letters, digits, - and _, starting with a letter, at most 32 characters" );
 		else if ( arrayFind( reservedNames(), user ) ) errors.append( "Username: " & user & " is reserved, pick another" );
-		else if ( ( arguments.facts.users ?: [] ).filter( function( u ) { return u.name == user; } ).len() ) errors.append( "Username: " & user & " already exists" );
+		else if ( user != ( arguments.facts.partial ?: "" ) && ( arguments.facts.users ?: [] ).filter( function( u ) { return u.name == user; } ).len() ) errors.append( "Username: " & user & " already exists" );
 		var pw = arguments.a.password ?: "";
 		if ( !len( pw ) ) errors.append( "Password: type one" );
 		else if ( pw != ( arguments.a.password_again ?: "" ) ) errors.append( "Password: the two entries do not match" );
@@ -303,7 +308,8 @@ class FirstBoot {
 	// ---- plan
 
 	/**
-	 * What Create does, in order. Pure. A step is { id, title, argv } (a program) or { id, title, internal: true } (done in process).
+	 * What Create does, in order. Pure. A step is { id, title, argv, timeout (seconds, default 120) } (a program) or { id, title, internal: true } (done in process).
+	 * When a stopped run left its account behind (facts.partial), that account is removed first, so a run always starts clean.
 	 * The password is never in a step: the `password` step reads it from the answers when it runs.
 	 *
 	 * @param a Checked answers.
@@ -315,7 +321,13 @@ class FirstBoot {
 		var user = trim( arguments.a.username );
 		var home = arguments.facts.homesDir & "/" & user;
 		var steps = [];
-		steps.append( { id: "account", title: "create the account " & user & " (" & trim( arguments.a.full_name ) & ") from the template home", argv: [ "useradd", "-m", "-G", "wheel", "-c", trim( arguments.a.full_name ), user ] } );
+		var left = arguments.facts.partial ?: "";
+		if ( len( left ) && ( arguments.facts.users ?: [] ).filter( function( u ) { return u.name == left; } ).len() ) {
+			steps.append( { id: "undo", title: "remove the account " & left & " a stopped first boot left behind", argv: [ "userdel", "-r", left ] } );
+		}
+		steps.append( { id: "begin", title: "remember that first boot is making " & user & " (" & ( arguments.facts.partialFile ?: "" ) & ")", internal: true } );
+		// useradd copies the whole template home, which takes minutes on a slow disk
+		steps.append( { id: "account", title: "create the account " & user & " (" & trim( arguments.a.full_name ) & ") from the template home", argv: [ "useradd", "-m", "-G", "wheel", "-c", trim( arguments.a.full_name ), user ], timeout: 3600 } );
 		steps.append( { id: "password", title: "set the password of " & user, internal: true } );
 		if ( arguments.facts.skelPaths.len() ) steps.append( { id: "home-paths", title: "point " & arguments.facts.skelPaths.len() & " files of the template at " & home, internal: true } );
 		var full = arguments.a.locale & ".UTF-8";
@@ -384,8 +396,10 @@ class FirstBoot {
 			logLine( "step " & s.id & ": " & s.title );
 			var err = "";
 			if ( structKeyExists( s, "argv" ) ) {
-				var r = variables.proc.exec( s.argv, 120 );
-				if ( r.exitCode != 0 ) err = s.argv[ 1 ] & " exited " & r.exitCode & ": " & variables.proc.why( r );
+				var secs = s.timeout ?: 120;
+				var r = variables.proc.exec( s.argv, secs );
+				if ( r.timeout ?: false ) err = s.argv[ 1 ] & " did not finish in " & secs & " seconds";
+				else if ( r.exitCode != 0 ) err = s.argv[ 1 ] & " exited " & r.exitCode & ": " & variables.proc.why( r );
 			} else {
 				err = internalStep( s.id, arguments.p, arguments.a, arguments.facts );
 			}
@@ -402,7 +416,7 @@ class FirstBoot {
 	/**
 	 * One step done in process.
 	 *
-	 * @param id password, home-paths or done.
+	 * @param id begin, password, home-paths or done.
 	 * @param p The plan.
 	 * @param a The answers.
 	 * @param facts From gather().
@@ -435,11 +449,23 @@ class FirstBoot {
 			}
 			return bad.len() ? "could not update " & bad.toList( ", " ) : "";
 		}
+		if ( arguments.id == "begin" ) {
+			try {
+				var pf = arguments.facts.partialFile;
+				var pdir = getDirectoryFromPath( pf );
+				if ( len( pdir ) && !directoryExists( pdir ) ) directoryCreate( pdir, true, true );
+				fileWrite( pf, arguments.p.user & chr( 10 ) );
+				return "";
+			} catch ( any e ) {
+				return "could not write " & arguments.facts.partialFile & ": " & e.message;
+			}
+		}
 		if ( arguments.id == "done" ) {
 			var df = arguments.facts.doneFile;
 			var dir = getDirectoryFromPath( df );
 			if ( len( dir ) && !directoryExists( dir ) ) directoryCreate( dir, true, true );
 			fileWrite( df, jsonSerialize( { v: 1, time: dateTimeFormat( now(), "yyyy-MM-dd'T'HH:mm:ss" ), image: arguments.facts.image, edition: arguments.facts.edition, user: arguments.p.user } ) & chr( 10 ) );
+			if ( fileExists( arguments.facts.partialFile ?: "" ) ) fileDelete( arguments.facts.partialFile );
 			return "";
 		}
 		return "unknown step " & arguments.id;
