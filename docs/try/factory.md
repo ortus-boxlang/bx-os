@@ -1,0 +1,102 @@
+---
+title: Image factory
+order: 4
+summary: How the Try BxOS disk images are built from a monthly Arch snapshot, checked and published.
+---
+
+# Image factory
+
+Status: **design.**
+
+The factory builds the disk image a new Try BxOS machine starts from: Arch Linux, BxOS in full OS mode and `bxos-try`, for x86_64 (Windows) and aarch64 (macOS). It lives in `bx-os/try/factory/` and runs in CI.
+
+## Monthly snapshots
+
+Arch changes every day. Building from the live repositories would give a different image each day, and an Arch change could break the build or the desktop. So each month the factory freezes the package set:
+
+1. On the 1st of the month CI takes that day's package set.
+2. It resolves everything the image needs, and writes a lock file: each package's name, version, architecture and SHA-256.
+3. It copies those exact packages to S3, so the month's build can be repeated at any time, from our copy.
+4. Images for that month are built only from the copy.
+
+| Architecture | Source of the monthly set |
+| --- | --- |
+| x86_64 | The Arch Linux Archive's repositories for that date (`archive.archlinux.org/repos/YYYY/MM/DD/`) |
+| aarch64 | Arch Linux ARM's mirrors on that date (it keeps no dated archive of its own that we rely on, so our S3 copy is the snapshot) |
+
+After a machine is created it is an ordinary Arch system: `bxos update` moves it to the current repositories, like BxOS on real hardware. The snapshot only decides what a new machine starts with.
+
+## Inputs and outputs
+
+| Input | Example |
+| --- | --- |
+| Architecture | `x86_64`, `aarch64` |
+| Snapshot | `2026-12-01` (its lock file) |
+| BxOS | The release and channel to install (`stable`, `beta`) |
+| Answers | The wizard's defaults: the catalog's `default` tier |
+| Disk size | 64 GiB, sparse (it grows to that on the host only as it fills) |
+
+| Output | Example |
+| --- | --- |
+| Disk image | `bxos-try-2026.12.1-x86_64.img.zst` |
+| Manifest | `bxos-try-2026.12.1-x86_64.json`: versions, snapshot, package list, sizes, SHA-256 |
+| Signature | `.sig` beside each file, Ed25519 with the BxOS release key |
+
+The image version is `YEAR.MONTH.BUILD`: `2026.12.1` is the first build from December's snapshot.
+
+## Disk layout
+
+| Partition | Size | Contents |
+| --- | --- | --- |
+| ESP (vfat) | 2 GiB | Limine and the kernels |
+| Root (btrfs) | the rest | Subvolumes `@` (root), `@home`, `@log`, `@pkg`, `@snapshots` |
+
+- Limine boots the kernel. The snapper snapshots show in its menu, so a broken update can be rolled back from the boot menu.
+- snapper keeps a snapshot before each update (`bxos update` takes it), and BxTimeMachine shows them.
+- `bxos-try-grow-root.service` grows the root to the disk's size on the first boot.
+
+## Steps
+
+The build runs in a privileged Docker container of the target architecture, on a CI runner of that architecture (x86_64 and arm64 runners), as Try Omarchy does.
+
+1. Create the sparse disk, partition it, format the ESP and btrfs, create the subvolumes.
+2. `pacstrap` the base system, the kernel, Limine, snapper and the tools BxOS needs, from the month's copy only.
+3. Install BxOS in **image mode** (see [full OS mode](full-os-mode.md)): `install.sh --yes --image` with the default answers. It installs the catalog's `default` apps and the system parts of the wizard, and records the user parts for first boot.
+4. Install `bxos-full-os` (edition `try`) and `bxos-try`, and enable their units with presets.
+5. Configure Limine and snapper, and point pacman's mirror list at the normal mirrors for later updates.
+6. Clean up: package cache, logs, machine ID, SSH host keys (each machine makes its own).
+7. Zero free space, compress with zstd, write the manifest, sign.
+
+## Checks
+
+Every build, before it is published:
+
+- **Contract:** the lock file resolves, every package's SHA-256 matches, the image contains `full-os.json`, `bxos-try` and the expected units.
+- **Boot:** QEMU boots the image with a test credential that answers the [first-boot step](first-boot.md), and the check waits for the `status` report to say the desktop is ready. x86_64 uses KVM. aarch64 uses KVM where the runner offers it, otherwise emulation, with a longer timeout.
+- **Size:** the compressed image stays under the agreed limit (proposed: 4 GiB).
+
+## Publishing
+
+Images go to the Ortus downloads S3, beside the BxOS releases:
+
+```text
+https://downloads.ortussolutions.com/ortussolutions/bxos/try/images/
+├── 2026.12.1/
+│   ├── bxos-try-2026.12.1-x86_64.img.zst (.sig, .json)
+│   └── bxos-try-2026.12.1-aarch64.img.zst (.sig, .json)
+├── latest.json          the current image per architecture and channel
+└── snapshots/2026-12-01/  the month's package copy and lock files
+```
+
+The app reads `latest.json` when it creates a new machine. Existing machines never replace their disk: they update with `bxos update`.
+
+## Schedule
+
+- **Monthly:** on the 1st, snapshot, build, check, publish to the `beta` channel. After a person has tried it on both hosts, it is promoted to `stable`.
+- **On demand:** a manual run builds from an existing snapshot, for a BxOS release or a `bxos-try` fix.
+
+## Open points
+
+- The kernel package on aarch64 (`linux-aarch64` from Arch Linux ARM, or a generic arm64 kernel) and its graphics drivers under QEMU.
+- How long snapshot copies are kept on S3 (proposed: 12 months).
+- The image size limit once the `default` apps are measured.

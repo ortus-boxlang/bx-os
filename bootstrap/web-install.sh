@@ -224,9 +224,10 @@ preflight() {
 	# a minimal image may lack these; say so before any download instead of failing in the middle
 	for t in tar gzip sed grep cut; do command -v "$t" >/dev/null 2>&1 || die "$t is required (install it with $PM first)"; done
 	[[ $SRC_KIND != github ]] || command -v awk >/dev/null 2>&1 || die "awk is required for a github source (install it with $PM first)"
-	[[ "$(uname -m)" == x86_64 ]] || die "only x86_64 is supported for now (found $(uname -m))"
+	CPU="$(uname -m)"; [[ "$CPU" != arm64 ]] || CPU=aarch64
+	[[ "$CPU" == x86_64 || "$CPU" == aarch64 ]] || die "only x86_64 and aarch64 are supported (found $CPU)"
 	command -v sudo >/dev/null 2>&1 || die "sudo is required"
-	info "$PM, normal user, x86_64"
+	info "$PM, normal user, $CPU"
 }
 
 ask_sudo() {
@@ -378,11 +379,15 @@ main() {
 		run_task "its signature" fetch "$BASE/$CHANNEL/version-latest.properties.sig" "$TMP/version.properties.sig"
 	fi
 	verify_properties "$TMP/version.properties" "$TMP/version.properties.sig"
-	run_task "the bxos program" fetch "$BASE/$CHANNEL/bxos-linux-x86_64" "$TMP/bxos"
-	run_task "its checksum" fetch "$BASE/$CHANNEL/bxos-linux-x86_64.sha256" "$TMP/bxos.sha256"
+	run_task "the bxos program ($CPU)" fetch "$BASE/$CHANNEL/bxos-linux-$CPU" "$TMP/bxos"
+	run_task "its checksum" fetch "$BASE/$CHANNEL/bxos-linux-$CPU.sha256" "$TMP/bxos.sha256"
 	verify_sha "$TMP/bxos" "$TMP/bxos.sha256" || die "the bxos download does not match its SHA-256; nothing was installed"
 	if [[ "$PUBKEY_B64" != "@@PUBKEY_B64@@" && -n "$PUBKEY_B64" ]]; then
-		[[ "$(prop "$TMP/version.properties" sha256)" == "$(sha256sum "$TMP/bxos" | cut -d' ' -f1)" ]] || die "bxos does not match the signed release information; nothing was installed"
+		# sha256_CPU names each build; a release from before aarch64 has only sha256, the x86_64 build
+		local want; want="$(prop "$TMP/version.properties" "sha256_$CPU")"
+		[[ -n "$want" || "$CPU" != x86_64 ]] || want="$(prop "$TMP/version.properties" sha256)"
+		[[ -n "$want" ]] || die "the signed release information has no $CPU build; nothing was installed"
+		[[ "$want" == "$(sha256sum "$TMP/bxos" | cut -d' ' -f1)" ]] || die "bxos does not match the signed release information; nothing was installed"
 	fi
 	info "bxos verified (SHA-256$( [[ "$PUBKEY_B64" != "@@PUBKEY_B64@@" && -n "$PUBKEY_B64" ]] && echo ' and signature'))"
 	run_task "the install bundle" fetch "$BASE/$CHANNEL/bootstrap.tar.gz" "$TMP/bootstrap.tar.gz"

@@ -60,12 +60,12 @@ finish() {  # FILE SOURCE COMMIT
 	echo "MatchBox $want ($2${3:+, $3}) -> $dest"
 }
 
-# The official MatchBox downloads: <base>/<channel>/matchbox-linux-x64 and <base>/<channel>/version.json, which lists the SHA-256 of
+# The official MatchBox downloads: <base>/<channel>/matchbox-linux-x64 (matchbox-linux-arm64 on aarch64) and <base>/<channel>/version.json, which lists the SHA-256 of
 # every file. The snapshot channel is built by MatchBox's own CI on every push to its develop branch, so it is the develop branch
 # without building it here. When the channel cannot be reached or its build is not the version box.json wants, the branch is built
 # from source below.
 if (( ! from_source )) && [[ -n "$base" && -n "$channel" ]]; then
-	file="matchbox-linux-x64"
+	case "$(uname -m)" in aarch64 | arm64) file="matchbox-linux-arm64" ;; *) file="matchbox-linux-x64" ;; esac
 	if curl -fsSL -m 30 -o "$work/version.json" "$base/$channel/version.json" \
 		 && curl -fsSL -m 300 -o "$work/matchbox" "$base/$channel/$file"; then
 		expected="$(jq -r --arg f "$file" '.artifacts[]? | select(.file == $f) | .sha256' "$work/version.json" | head -n1)"

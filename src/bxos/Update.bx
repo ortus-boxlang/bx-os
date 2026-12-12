@@ -4,8 +4,9 @@
 //   check [--notify]             compares the running binary's SHA-256 with the one published for the channel
 //                                (BASE/CHANNEL/version-latest.properties); also counts pending system updates (`checkupdates`, pacman-contrib)
 //                                --notify shows a desktop notification when something is new (noctalia msg notification-show, else notify-send)
-//   apply [--yes]                downloads BASE/CHANNEL/bxos-linux-x86_64 and replaces the installed binary (same folder, atomic move)
-//                                after checking its SHA-256 against both its .sha256 file and the signed version-latest.properties
+//   apply [--yes]                downloads BASE/CHANNEL/bxos-linux-CPU (x86_64 or aarch64) and replaces the installed binary (same folder,
+//                                atomic move) after checking its SHA-256 against both its .sha256 file and the signed version-latest.properties
+//                                (sha256_CPU; sha256 alone is the x86_64 build, as releases before aarch64 wrote it)
 //   signatures                   version-latest.properties is signed with Ed25519 (version-latest.properties.sig, verified with `openssl pkeyutl`
 //                                and the public key built into this binary from keys/release.pub). A bad or missing signature is exit 5. A build
 //                                without an embedded key (development) does not verify, only checks the SHA-256
@@ -69,6 +70,42 @@ class Update {
 		var p = new bxos.util.Env().named( "self", "" );
 		if ( !len( p ) ) p = trim( variables.proc.exec( [ "sh", "-c", "command -v bxos" ], 10 ).output );
 		return len( p ) ? trim( variables.proc.exec( [ "readlink", "-f", p ], 10 ).output ) : "";
+	}
+
+	/**
+	 * The CPU this machine runs, in the names BxOS publishes builds for.
+	 *
+	 * @return "x86_64" or "aarch64" (`uname -m`, with arm64 read as aarch64), or what `uname -m` printed for any other CPU.
+	 */
+	function cpu() {
+		var m = trim( variables.proc.exec( [ "uname", "-m" ], 10 ).output );
+		return m == "arm64" ? "aarch64" : m;
+	}
+
+	/**
+	 * Whether BxOS publishes a build for a CPU.
+	 *
+	 * @param name A CPU name from cpu().
+	 *
+	 * @return True for x86_64 and aarch64.
+	 */
+	function supportedCpu( name ) {
+		return arguments.name == "x86_64" || arguments.name == "aarch64";
+	}
+
+	/**
+	 * The SHA-256 a channel's signed release information gives for this CPU's build.
+	 *
+	 * @param p The result of props().
+	 * @param name The CPU name, from cpu().
+	 *
+	 * @return The sha256_CPU value; for x86_64 the plain sha256 value when sha256_x86_64 is missing (releases before aarch64); else "".
+	 */
+	function publishedSha( p, name ) {
+		var key = "sha256_" & arguments.name;
+		if ( structKeyExists( arguments.p, key ) ) return arguments.p[ key ];
+		if ( arguments.name == "x86_64" && structKeyExists( arguments.p, "sha256" ) ) return arguments.p.sha256;
+		return "";
 	}
 
 	function sha( path ) {
@@ -141,12 +178,21 @@ class Update {
 		return false;
 	}
 
+	/**
+	 * Says whether the channel has a newer build for this CPU, and counts the pending system updates.
+	 *
+	 * @param doNotify True to also show a desktop notification when something is new.
+	 * @param asJson True for the --json envelope.
+	 *
+	 * @return The exit code: 10 when an update is available, 0 when current, 5 when the release information cannot be used.
+	 */
 	function check( doNotify, asJson ) {
 		var d = load();
 		var p = props( d.channel );
 		if ( !p.ok ) return propsFailure( p, d.channel, arguments.asJson );
 		var mine = sha( selfPath() );
-		var newer = len( mine ) && structKeyExists( p, "sha256" ) && mine != p.sha256;
+		var want = publishedSha( p, cpu() );
+		var newer = len( mine ) && len( want ) && mine != want;
 		var system = pendingSystem();
 		var data = { channel: d.channel, update_available: newer, latest: p.version ?: "", commit: p.commit ?: "", built_at: p.builtAt ?: "", system_updates: system };
 		var lines = [ newer ? "A BxOS update is available on " & d.channel & " (" & ( p.version ?: "" ) & ", " & ( p.commit ?: "" ) & "). Install it: bxos update apply --yes" : "BxOS is up to date on " & d.channel & "." ];
@@ -155,21 +201,34 @@ class Update {
 		return variables.out.say( newer ? "update" : "ok", data, arguments.asJson, lines );
 	}
 
+	/**
+	 * Replaces the installed bxos with the channel's build for this CPU, after checking its SHA-256 and the signed release information.
+	 *
+	 * @param yes True to replace it; false shows the plan.
+	 * @param asJson True for the --json envelope.
+	 *
+	 * @return The exit code: 0 replaced or already current, 2 the plan, 4 a precondition (no installed bxos, a CPU BxOS has no build for), 5 a download or check failed.
+	 */
 	function apply( yes, asJson ) {
 		var d = load();
+		var name = cpu();
+		if ( !supportedCpu( name ) ) return variables.out.say( "precondition", { error: "unsupported cpu", cpu: name }, arguments.asJson, [ "error: BxOS publishes builds for x86_64 and aarch64, not " & name ] );
 		var p = props( d.channel );
 		if ( !p.ok ) return propsFailure( p, d.channel, arguments.asJson );
 		var target = selfPath();
 		if ( !len( target ) ) return variables.out.say( "precondition", { error: "cannot find the installed bxos" }, arguments.asJson, [ "error: cannot find the installed bxos binary" ] );
-		var data = { channel: d.channel, target: target, latest: p.version ?: "" };
-		if ( structKeyExists( p, "sha256" ) && sha( target ) == p.sha256 ) return variables.out.say( "ok", variables.text.merge( data, { updated: false } ), arguments.asJson, [ "Already on the latest " & d.channel & " build." ] );
+		var want = publishedSha( p, name );
+		var asset = "bxos-linux-" & name;
+		var data = { channel: d.channel, target: target, latest: p.version ?: "", cpu: name };
+		if ( p.signed && !len( want ) ) return variables.out.say( "official", { error: "no build for this cpu", cpu: name }, arguments.asJson, [ "error: the " & d.channel & " release has no signed " & name & " build yet. Nothing was changed." ] );
+		if ( len( want ) && sha( target ) == want ) return variables.out.say( "ok", variables.text.merge( data, { updated: false } ), arguments.asJson, [ "Already on the latest " & d.channel & " build." ] );
 		if ( !arguments.yes ) return variables.out.plan( "replace " & target & " with the " & d.channel & " build " & ( p.version ?: "" ), data, arguments.asJson );
 		var tmp = reReplace( getTempDirectory(), "/+$", "" ) & "/bxos-update-" & left( createUUID(), 8 );
-		var dl = variables.http.download( base() & "/" & d.channel & "/bxos-linux-x86_64", tmp, 600 );
-		var sum = variables.http.get( base() & "/" & d.channel & "/bxos-linux-x86_64.sha256", 30 );
+		var dl = variables.http.download( base() & "/" & d.channel & "/" & asset, tmp, 600 );
+		var sum = variables.http.get( base() & "/" & d.channel & "/" & asset & ".sha256", 30 );
 		if ( !dl.ok || !sum.ok ) { if ( fileExists( tmp ) ) fileDelete( tmp ); return variables.out.say( "official", { error: "download failed" }, arguments.asJson, [ "error: the download failed" ] ); }
 		var got = sha( tmp );
-		if ( listFirst( trim( sum.output ), " " ) != got || ( structKeyExists( p, "sha256" ) && p.sha256 != got ) ) { fileDelete( tmp ); return variables.out.say( "official", { error: "checksum mismatch" }, arguments.asJson, [ "error: the SHA-256 does not match; nothing was replaced" ] ); }
+		if ( listFirst( trim( sum.output ), " " ) != got || ( len( want ) && want != got ) ) { fileDelete( tmp ); return variables.out.say( "official", { error: "checksum mismatch" }, arguments.asJson, [ "error: the SHA-256 does not match; nothing was replaced" ] ); }
 		variables.proc.exec( [ "chmod", "755", tmp ], 10 );
 		var parent = getDirectoryFromPath( target );
 		var moveArgv = variables.proc.exec( [ "test", "-w", parent ], 5 ).exitCode == 0 ? [ "mv", "-f", tmp, target ] : [ "sudo", "mv", "-f", tmp, target ];
