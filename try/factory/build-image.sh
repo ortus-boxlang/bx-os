@@ -12,6 +12,7 @@
 #   SNAP=2026/12/01           the Arch Linux Archive snapshot (x86_64)
 #   IMAGE=2026.12.1           the image version; EDITION=try; SIZE=48G (sparse)
 #   CA=/ca.crt                optional: a proxy CA trusted during the build only, removed before the image is finished
+#   MATCHBOX_FILE=PATH        optional: a local MatchBox for install.sh (BXOS_MATCHBOX_FILE) where GitHub downloads are not reachable
 #   DEBUG=1                   root without a password, for a test image; never for a published one
 set -euo pipefail
 OUT=${OUT:-/out}; SRC=${SRC:-/src}; BXOS_BINARY=${BXOS_BINARY:-/bxos}
@@ -98,12 +99,14 @@ phase_install() {
 	rm -rf "$mnt/var/tmp/bxos-src"; mkdir -p "$mnt/var/tmp/bxos-src"
 	cp -a "$SRC/bootstrap" "$SRC/box.json" "$SRC/assets" "$SRC/packaging" "$mnt/var/tmp/bxos-src/"
 	install -m 755 "$BXOS_BINARY" "$mnt/var/tmp/bxos-src/bxos"
+	local mbenv=""
+	if [[ -n "${MATCHBOX_FILE:-}" ]]; then install -m 755 "$MATCHBOX_FILE" "$mnt/var/tmp/bxos-src/matchbox"; mbenv="BXOS_MATCHBOX_FILE=/var/tmp/bxos-src/matchbox "; fi
 	chroot_run chown -R "$BUILD_USER:$BUILD_USER" /var/tmp/bxos-src
 	local inst=/var/tmp/bxos-src/bootstrap/install.sh
 	# the stages web-install.sh runs, in its order, then the wizard with the defaults
 	for st in "packages --yes" "toolchains --yes" "binary --yes --binary /var/tmp/bxos-src/bxos --force" "path --yes" "core --yes"; do
 		log "install.sh $st"
-		as_build "bash $inst $st" > >(tee -a "$OUT/install.log" | tail -n 25) 2>&1 || { echo "install.sh $st failed (see $OUT/install.log)" >&2; return 1; }
+		as_build "${mbenv}bash $inst $st" > >(tee -a "$OUT/install.log" | tail -n 25) 2>&1 || { echo "install.sh $st failed (see $OUT/install.log)" >&2; return 1; }
 	done
 	log "bxos init --defaults --yes"
 	as_build "bxos init --defaults --yes" > >(tee -a "$OUT/init.log" | tail -n 40) 2>&1 || { echo "bxos init failed (see $OUT/init.log)" >&2; return 1; }
