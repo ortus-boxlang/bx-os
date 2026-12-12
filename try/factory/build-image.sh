@@ -130,7 +130,7 @@ phase_skel() {
 	attach; mount_all
 	local skel="$mnt/etc/skel" list="$mnt/usr/share/bxos/skel-paths.txt"
 	# personal and machine-specific files never go into the template
-	rsync -aHAX --delete \
+	rsync -aHAX --delete --delete-excluded \
 		--exclude=.cache/ --exclude=.ssh/ --exclude=.gnupg/ --exclude=.local/share/keyrings/ --exclude=.bash_history --exclude=.zsh_history \
 		--exclude=.local/share/fish/fish_history --exclude=.local/state/bxos/logs/ --exclude=.cargo/registry/ --exclude=.cargo/git/ \
 		--exclude=.npm/_cacache/ --exclude=.boxlang/cache/*.jsa --exclude=.lesshst --exclude=.sudo_as_admin_successful --exclude=.local/share/recently-used.xbel \
