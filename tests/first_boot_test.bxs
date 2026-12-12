@@ -65,7 +65,7 @@ testkit.check( "check: no colons in the name", find( "colons", fb().check( bad, 
 // ---- plan
 p = fb().plan( good, facts );
 ids = p.steps.map( function( s ) { return s.id; } ).toList();
-testkit.check( "plan: the steps in order", ids == "begin,account,password,home-paths,locale-enable,locale-gen,locale,keymap,x11-keymap,layouts,timezone,hostname,done" );
+testkit.check( "plan: the steps in order", ids == "begin,account,password,home-paths,locale-enable,locale-gen,locale,keymap,x11-keymap,layouts,git-name,timezone,hostname,done" );
 testkit.check( "plan: useradd from the template", p.steps[ 2 ].argv.toList( " " ) == "useradd -m -G wheel -c Alex Doe alex" && p.home == "/home/alex" );
 testkit.check( "plan: the language is turned on, built, then set", p.steps[ 5 ].argv[ 1 ] == "sed" && p.steps[ 5 ].argv[ 4 ] == facts.localeGen && p.steps[ 7 ].argv.toList( " " ) == "localectl set-locale LANG=es_ES.UTF-8" );
 testkit.check( "plan: the desktop keyboard with its variant", p.steps[ 9 ].argv.toList( "|" ) == "localectl|set-x11-keymap|--no-convert|us||intl" );
@@ -156,5 +156,54 @@ testkit.check( "wifiKeyfile: the network and its key", find( "ssid=Home", kt ) &
 calls = [];
 err = fb().internalStep( "wifi", pwf, aw, fw );
 testkit.check( "apply wifi: a root-only keyfile, then nmcli joins without the password on a command line", err == "" && fileExists( dir & "/nm/Home.nmconnection" ) && find( "psk=" & aw.wifi_password, fileRead( dir & "/nm/Home.nmconnection" ) ) && calls.filter( function( c ) { return find( "nmcli connection up id Home", c ); } ).len() == 1 && !calls.filter( function( c ) { return find( aw.wifi_password, c ); } ).len() );
+
+// ---- git and the SSH key (Account page)
+dv = fb().defaults( facts );
+testkit.check( "defaults: an SSH key and signing are on, git name and email empty", dv.ssh_key == "yes" && dv.git_signing == "yes" && dv.git_name == "" && dv.git_email == "" );
+acc = fb().spec( facts ).pages.last().questions.map( function( q ) { return q.id; } ).toList();
+testkit.check( "spec: the Account page asks for git and the SSH key", acc == "full_name,username,password,password_again,git_name,git_email,ssh_key,ssh_passphrase,git_signing" );
+ag = duplicate( good );
+ag.git_email = "not an email";
+ag.ssh_key = "yes";
+ag.ssh_passphrase = "abc";
+er = fb().check( ag, facts );
+testkit.check( "check: a bad git email and a short passphrase", er.filter( function( e ) { return find( "Git email", e ); } ).len() == 1 && er.filter( function( e ) { return find( "Key passphrase", e ); } ).len() == 1 );
+ag.git_email = "sam@example.com";
+ag.ssh_passphrase = "t " & replace( createUUID(), "-", "", "all" );
+ag.git_signing = "yes";
+testkit.check( "check: a good git email and passphrase pass", !fb().check( ag, facts ).len() );
+pg = fb().plan( ag, facts );
+ids = pg.steps.map( function( s ) { return s.id; } ).toList();
+testkit.check( "plan: git name, email, SSH key, then signing, as the new user and optional", find( "git-name,git-email,ssh-key,git-signing", ids ) && pg.steps.filter( function( s ) { return listFind( "git-name,git-email,ssh-key,git-signing", s.id ) && !( s.optional ?: false ); } ).len() == 0 );
+testkit.check( "plan: git name falls back to the full name; runs as the user", pg.steps.filter( function( s ) { return s.id == "git-name"; } )[ 1 ].argv.toList( " " ) == "runuser -u alex -- git config --global user.name Alex Doe" );
+testkit.check( "plan: the passphrase is in no step", !pg.steps.filter( function( s ) { return find( ag.ssh_passphrase, serializeJSON( s ) ); } ).len() );
+an = duplicate( ag );
+an.git_email = "";
+testkit.check( "plan: no email, no git-email and no signing", !listFind( fb().plan( an, facts ).steps.map( function( s ) { return s.id; } ).toList(), "git-signing" ) && !listFind( fb().plan( an, facts ).steps.map( function( s ) { return s.id; } ).toList(), "git-email" ) );
+an.ssh_key = "no";
+testkit.check( "plan: no SSH key step when it is off", !listFind( fb().plan( an, facts ).steps.map( function( s ) { return s.id; } ).toList(), "ssh-key" ) );
+// the key step: the passphrase reaches ssh-keygen through a forced SSH_ASKPASS helper, never argv, and the helper folder is removed
+seen = { pass: "", ask: "" };
+krun = function( argv, timeout ) {
+	calls.append( arguments.argv.toList( " " ) );
+	var a2 = arguments.argv;
+	if ( a2.len() >= 5 && a2[ 5 ] == "install" ) directoryCreate( a2.last(), true, true );
+	for ( var x in a2 ) if ( left( x, 12 ) == "SSH_ASKPASS=" ) { var hd = getDirectoryFromPath( mid( x, 13, 999 ) ); seen.pass = fileRead( hd & "pass" ); seen.ask = fileRead( hd & "askpass" ); }
+	return { exitCode: 0, output: "" };
+};
+calls = [];
+kp = { user: "alex", home: dir & "/khome", steps: [] };
+err = new bxos.FirstBoot( "", krun, env ).sshKeyStep( kp, ag );
+kcall = calls.filter( function( c ) { return find( "ssh-keygen", c ); } );
+testkit.check( "ssh key: ssh-keygen ran as the user with a forced askpass and the email as comment", err == "" && kcall.len() == 1 && find( "runuser -u alex -- env SSH_ASKPASS=", kcall[ 1 ] ) && find( "SSH_ASKPASS_REQUIRE=force ssh-keygen -q -t ed25519 -C sam@example.com -f " & dir & "/khome/.ssh/id_ed25519", kcall[ 1 ] ) );
+testkit.check( "ssh key: the helper printed the passphrase from its file, and both are gone", seen.pass == ag.ssh_passphrase && left( seen.ask, 9 ) == "##!/bin/sh" && !directoryExists( dir & "/khome/.cache/bxos-first-boot-key" ) && !calls.filter( function( c ) { return find( ag.ssh_passphrase, c ); } ).len() );
+calls = [];
+an2 = duplicate( ag );
+an2.ssh_passphrase = "";
+new bxos.FirstBoot( "", krun, env ).sshKeyStep( kp, an2 );
+testkit.check( "ssh key: no passphrase uses -N with an empty value and no helper", calls.len() == 1 && right( calls[ 1 ], 3 ) == "-N " && !find( "SSH_ASKPASS", calls[ 1 ] ) );
+testkit.text( dir & "/khome/.ssh/id_ed25519", "x" );
+calls = [];
+testkit.check( "ssh key: an existing key is kept", new bxos.FirstBoot( "", krun, env ).sshKeyStep( kp, ag ) == "" && !calls.len() );
 
 testkit.done();

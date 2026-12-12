@@ -250,13 +250,15 @@ class FirstBoot {
 	 *
 	 * @param facts From gather().
 	 *
-	 * @return { full_name: "", username: "", locale (an ID like en_US), keyboard (a catalog ID like us-intl), timezone, hostname }.
+	 * @return { full_name: "", username: "", locale (an ID like en_US), keyboard (a catalog ID like us-intl), timezone, hostname, git_name: "", git_email: "",
+	 *         ssh_key: "yes", git_signing: "yes" }.
 	 */
 	function defaults( facts ) {
 		var h = arguments.facts.host ?: {};
 		var pick = function( key, fallback ) { return structKeyExists( h, key ) && isSimpleValue( h[ key ] ) && len( trim( h[ key ] ) ) ? trim( h[ key ] ) : fallback; };
 		var loc = localeId( pick( "locale", "en_US" ) );
-		return { full_name: "", username: "", locale: len( loc ) ? loc : "en_US", keyboard: pick( "keyboard", "us" ), timezone: pick( "timezone", "UTC" ), hostname: pick( "hostname", "bxos" ) };
+		return { full_name: "", username: "", locale: len( loc ) ? loc : "en_US", keyboard: pick( "keyboard", "us" ), timezone: pick( "timezone", "UTC" ), hostname: pick( "hostname", "bxos" ),
+			git_name: "", git_email: "", ssh_key: "yes", git_signing: "yes" };
 	}
 
 	/**
@@ -417,6 +419,15 @@ class FirstBoot {
 			else if ( len( net.security ) && len( arguments.a.wifi_password ?: "" ) < 8 ) errors.append( "Wi-Fi: type the password of " & net.ssid & " (at least 8 characters)" );
 			else if ( reFind( "[[:cntrl:]]", arguments.a.wifi_password ?: "" ) ) errors.append( "Wi-Fi: no line breaks in the password" );
 		}
+		var gitName = trim( arguments.a.git_name ?: "" );
+		if ( find( chr( 34 ), gitName ) || reFind( "[[:cntrl:]<>]", gitName ) ) errors.append( "Git name: no quotes, angle brackets or control characters" );
+		var gitMail = trim( arguments.a.git_email ?: "" );
+		if ( len( gitMail ) && !reFind( "^[^@[:space:]<>]+@[^@[:space:]<>]+\.[^@[:space:]<>]+$", gitMail ) ) errors.append( "Git email: an address like alex@example.com" );
+		if ( ( arguments.a.ssh_key ?: "no" ) == "yes" ) {
+			var sp = arguments.a.ssh_passphrase ?: "";
+			if ( len( sp ) && len( sp ) < 5 ) errors.append( "Key passphrase: at least 5 characters, or leave it empty" );
+			else if ( reFind( "[[:cntrl:]]", sp ) ) errors.append( "Key passphrase: no line breaks" );
+		}
 		if ( len( arguments.a.hostname ?: "" ) && !reFind( "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$", arguments.a.hostname ) ) errors.append( "Computer name: lower case letters, digits and -, at most 63 characters" );
 		return errors;
 	}
@@ -461,6 +472,15 @@ class FirstBoot {
 		if ( len( k.variant ) ) { x11.append( "" ); x11.append( k.variant ); }
 		steps.append( { id: "x11-keymap", title: "login screen keyboard " & arguments.a.keyboard, argv: x11, optional: true } );
 		if ( arguments.a.keyboard != "us" ) steps.append( { id: "layouts", title: "keyboard " & arguments.a.keyboard & " on the desktop", argv: [ "runuser", "-u", user, "--", "bxos", "input", "layouts", arguments.a.keyboard ], optional: true } );
+		// the developer parts run as the new user and are optional: none of them stops the account
+		var gname = len( trim( arguments.a.git_name ?: "" ) ) ? trim( arguments.a.git_name ) : trim( arguments.a.full_name );
+		var gmail = trim( arguments.a.git_email ?: "" );
+		var asUser = [ "runuser", "-u", user, "--" ];
+		steps.append( { id: "git-name", title: "git user.name " & gname, argv: asUser.merge( [ "git", "config", "--global", "user.name", gname ] ), optional: true } );
+		if ( len( gmail ) ) steps.append( { id: "git-email", title: "git user.email " & gmail, argv: asUser.merge( [ "git", "config", "--global", "user.email", gmail ] ), optional: true } );
+		var sshOn = ( arguments.a.ssh_key ?: "no" ) == "yes";
+		if ( sshOn ) steps.append( { id: "ssh-key", title: "create the SSH key " & home & "/.ssh/id_ed25519 (" & ( len( arguments.a.ssh_passphrase ?: "" ) ? "with a passphrase" : "no passphrase" ) & ")", internal: true, optional: true } );
+		if ( sshOn && len( gmail ) && ( arguments.a.git_signing ?: "no" ) == "yes" ) steps.append( { id: "git-signing", title: "sign commits and tags with that key", argv: asUser.merge( [ "bxos", "git", "signing", "on", "--yes" ] ), optional: true } );
 		steps.append( { id: "timezone", title: "time zone " & arguments.a.timezone, argv: [ "timedatectl", "set-timezone", arguments.a.timezone ] } );
 		if ( len( arguments.a.hostname ?: "" ) ) steps.append( { id: "hostname", title: "computer name " & arguments.a.hostname, argv: [ "hostnamectl", "set-hostname", arguments.a.hostname ] } );
 		steps.append( { id: "done", title: "remember that first boot ran (" & arguments.facts.doneFile & ")", internal: true } );
@@ -535,9 +555,49 @@ class FirstBoot {
 	}
 
 	/**
+	 * Creates the new user's SSH key as that user. An existing key is kept. A passphrase reaches ssh-keygen through SSH_ASKPASS (forced): a
+	 * helper in a folder only the user can read prints it from a file there, and the folder is removed at once. It is never on a command line.
+	 *
+	 * @param p The plan.
+	 * @param a The answers (ssh_passphrase, git_email).
+	 *
+	 * @return "" when it worked or the key exists, else what went wrong.
+	 */
+	function sshKeyStep( p, a ) {
+		var key = arguments.p.home & "/.ssh/id_ed25519";
+		if ( fileExists( key ) ) return "";
+		var comment = len( trim( arguments.a.git_email ?: "" ) ) ? trim( arguments.a.git_email ) : arguments.p.user & "@" & ( len( arguments.a.hostname ?: "" ) ? arguments.a.hostname : "bxos" );
+		var gen = [ "ssh-keygen", "-q", "-t", "ed25519", "-C", comment, "-f", key ];
+		var pass = arguments.a.ssh_passphrase ?: "";
+		var asUser = [ "runuser", "-u", arguments.p.user, "--" ];
+		if ( !len( pass ) ) {
+			gen.append( "-N" ); gen.append( "" );
+			var r0 = variables.proc.exec( asUser.merge( gen ), 120 );
+			return r0.exitCode == 0 ? "" : "ssh-keygen exited " & r0.exitCode;
+		}
+		var dir = arguments.p.home & "/.cache/bxos-first-boot-key";
+		try {
+			var mk = variables.proc.exec( asUser.merge( [ "install", "-d", "-m", "700", dir ] ), 30 );
+			if ( mk.exitCode != 0 ) return "could not make " & dir;
+			fileWrite( dir & "/pass", "" );
+			variables.proc.exec( [ "chmod", "600", dir & "/pass" ], 15 );
+			fileWrite( dir & "/pass", pass );
+			fileWrite( dir & "/askpass", "##!/bin/sh" & chr( 10 ) & 'cat "$(dirname "$0")/pass"' & chr( 10 ) );
+			variables.proc.exec( [ "chmod", "700", dir & "/askpass" ], 15 );
+			variables.proc.exec( [ "chown", arguments.p.user, dir & "/pass", dir & "/askpass" ], 15 );
+			var r = variables.proc.exec( asUser.merge( [ "env", "SSH_ASKPASS=" & dir & "/askpass", "SSH_ASKPASS_REQUIRE=force" ] ).merge( gen ), 120 );
+			return r.exitCode == 0 ? "" : "ssh-keygen exited " & r.exitCode;
+		} catch ( any e ) {
+			return "could not stage the passphrase: " & e.message;
+		} finally {
+			try { if ( directoryExists( dir ) ) directoryDelete( dir, true ); } catch ( any ignored ) {}
+		}
+	}
+
+	/**
 	 * One step done in process.
 	 *
-	 * @param id wifi, begin, password, home-paths or done.
+	 * @param id wifi, ssh-key, begin, password, home-paths or done.
 	 * @param p The plan.
 	 * @param a The answers.
 	 * @param facts From gather().
@@ -545,6 +605,7 @@ class FirstBoot {
 	 * @return "" when it worked, else what went wrong.
 	 */
 	function internalStep( id, p, a, facts ) {
+		if ( arguments.id == "ssh-key" ) return sshKeyStep( arguments.p, arguments.a );
 		if ( arguments.id == "wifi" ) {
 			// a root-only keyfile NetworkManager reads, so the Wi-Fi password is never on a command line
 			var net = wifiChoice( arguments.a, arguments.facts );
@@ -662,7 +723,12 @@ class FirstBoot {
 						{ type: "text", id: "full_name", label: "Full name", placeholder: "Alex Doe" },
 						{ type: "text", id: "username", label: "Username", placeholder: "alex", emptyLabel: "made from your first name", help: "Lower case, starts with a letter. Left empty, it is made from your first name." },
 						{ type: "secret", id: "password", env: "password", label: "Password", help: "Typed hidden. It is also your sudo password.", placeholder: "type it, Enter keeps it", storedLabel: "typed", emptyLabel: "not typed yet" },
-						{ type: "secret", id: "password_again", env: "password_again", label: "Password again", placeholder: "type it again", storedLabel: "typed", emptyLabel: "not typed yet" }
+						{ type: "secret", id: "password_again", env: "password_again", label: "Password again", placeholder: "type it again", storedLabel: "typed", emptyLabel: "not typed yet" },
+						{ type: "text", id: "git_name", label: "Git name", placeholder: "Alex Doe", emptyLabel: "your full name", help: "The name on your commits. Left empty, your full name." },
+						{ type: "text", id: "git_email", label: "Git email", placeholder: "alex@example.com", emptyLabel: "not set", help: "The email on your commits and your SSH key. Optional." },
+						{ type: "choice", id: "ssh_key", label: "SSH key", options: [ { value: "yes", label: "Create one (ed25519)" }, { value: "no", label: "Not now" } ] },
+						{ type: "secret", id: "ssh_passphrase", env: "ssh_passphrase", label: "Key passphrase", help: "Asked when the key is used. Empty for none, otherwise at least 5 characters.", placeholder: "type it, Enter keeps it", storedLabel: "typed", emptyLabel: "none", when: { id: "ssh_key", equals: "yes" } },
+						{ type: "choice", id: "git_signing", label: "Sign commits", help: "Signs your commits and tags with the SSH key. Needs the Git email.", options: [ { value: "yes", label: "Yes, with the SSH key" }, { value: "no", label: "No" } ], when: { id: "ssh_key", equals: "yes" } }
 					] }
 			]
 		};
@@ -698,11 +764,12 @@ class FirstBoot {
 			a.password = secrets.password ?: "";
 			a.password_again = secrets.password_again ?: "";
 			a.wifi_password = secrets.wifi_password ?: "";
+			a.ssh_passphrase = secrets.ssh_passphrase ?: "";
 			if ( !len( trim( a.username ?: "" ) ) ) a.username = suggestUsername( a.full_name ?: "" );
 			a.hostname = preset.hostname;
 			errors = check( a, arguments.facts );
 			if ( !errors.len() ) return { outcome: "done", answers: a };
-			for ( var k in [ "full_name", "username", "keyboard", "locale", "timezone", "wifi" ] ) preset[ k ] = a[ k ] ?: "";
+			for ( var k in [ "full_name", "username", "keyboard", "locale", "timezone", "wifi", "git_name", "git_email", "ssh_key", "git_signing" ] ) preset[ k ] = a[ k ] ?: "";
 		}
 	}
 
@@ -734,6 +801,7 @@ class FirstBoot {
 			if ( structKeyExists( given, "password" ) ) a.password = given.password & "";
 			if ( !structKeyExists( given, "password_again" ) ) a.password_again = a.password ?: "";
 			if ( structKeyExists( given, "wifi_password" ) ) a.wifi_password = given.wifi_password & "";
+			if ( structKeyExists( given, "ssh_passphrase" ) ) a.ssh_passphrase = given.ssh_passphrase & "";
 			a = resolve( a );
 			if ( !len( a.username ?: "" ) ) a.username = suggestUsername( a.full_name ?: "" );
 		} else {
