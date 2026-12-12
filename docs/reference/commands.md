@@ -51,7 +51,7 @@ Settings that only touch your own config (a theme, the bar, the font) act at onc
 
 **Desktop setup**: [`setup`](#bxos-setup), [`session`](#bxos-session), [`login`](#bxos-login), [`keys`](#bxos-keys), [`runner`](#bxos-runner), [`launcher`](#bxos-launcher), [`default`](#bxos-default), [`layout`](#bxos-layout), [`assets`](#bxos-assets), [`launchers`](#bxos-launchers), [`config`](#bxos-config)
 
-**Look and feel**: [`theme`](#bxos-theme), [`appearance`](#bxos-appearance), [`screensaver`](#bxos-screensaver), [`hotcorners`](#bxos-hotcorners), [`display`](#bxos-display), [`cast`](#bxos-cast), [`power`](#bxos-power), [`time`](#bxos-time), [`weather`](#bxos-weather), [`ports`](#bxos-ports), [`calendar`](#bxos-calendar), [`remind`](#bxos-remind), [`accessibility`](#bxos-accessibility), [`toggle`](#bxos-toggle), [`nightshift`](#bxos-nightshift), [`notify`](#bxos-notify)
+**Look and feel**: [`icons`](#bxos-icons), [`theme`](#bxos-theme), [`appearance`](#bxos-appearance), [`screensaver`](#bxos-screensaver), [`hotcorners`](#bxos-hotcorners), [`display`](#bxos-display), [`cast`](#bxos-cast), [`power`](#bxos-power), [`time`](#bxos-time), [`weather`](#bxos-weather), [`ports`](#bxos-ports), [`calendar`](#bxos-calendar), [`remind`](#bxos-remind), [`accessibility`](#bxos-accessibility), [`toggle`](#bxos-toggle), [`nightshift`](#bxos-nightshift), [`notify`](#bxos-notify)
 
 **System and security**: [`system`](#bxos-system), [`security`](#bxos-security), [`dns`](#bxos-dns), [`kernel`](#bxos-kernel), [`ssh`](#bxos-ssh), [`git`](#bxos-git), [`secrets`](#bxos-secrets), [`vpn`](#bxos-vpn), [`quick`](#bxos-quick), [`cloud`](#bxos-cloud), [`settings`](#bxos-settings), [`dotfiles`](#bxos-dotfiles), [`nas`](#bxos-nas), [`backup`](#bxos-backup), [`timemachine`](#bxos-timemachine), [`java`](#bxos-java), [`sdk`](#bxos-sdk), [`mail`](#bxos-mail), [`tui`](#bxos-tui), [`bxtimemachine`](#bxos-bxtimemachine), [`privacy`](#bxos-privacy)
 
@@ -639,7 +639,7 @@ bxos setup path --yes
 
 ### `bxos session` {#bxos-session}
 
-Which session SDDM starts: BxOS.
+Which session the greeting screen starts: BxOS.
 
 ```text
 bxos session show | set bxos [--yes] [--dry-run] [--json]
@@ -653,7 +653,7 @@ bxos session show
 
 ### `bxos login` {#bxos-login}
 
-The BxOS login screen: an SDDM theme that follows your theme. Shows the lockout rule from the system.
+The BxOS login screen: greetd and Noctalia Greeter, following your theme.
 
 ```text
 bxos login status | enable | disable | sync | autologin on|off [--yes] [--dry-run] [--json]
@@ -818,6 +818,23 @@ bxos config history
 ## Look and feel
 
 Themes, fonts, bar, dock, windows, monitors and power.
+
+### `bxos icons` {#bxos-icons}
+
+Draw the BxOS icon set in the active theme's colours.
+
+```text
+bxos icons redraw [THEME] [--json]
+```
+
+Changes the system: needs `--yes`. Without it you get the plan (exit 2); `--dry-run` shows it and exits 0.
+
+```bash
+bxos icons redraw
+bxos icons redraw tokyo-night
+```
+
+> theme set runs this automatically so the launcher icons follow the palette.
 
 ### `bxos theme` {#bxos-theme}
 

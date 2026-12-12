@@ -167,27 +167,27 @@ Next: [The menu](menu.md), [Shortcuts](shortcuts.md), [Appearance](../customize/
 
 ## Login screen
 
-`bxos login enable --yes` puts the BxOS login screen on SDDM (the installer runs it for you). Your photo and name, a password field, the BxOS logo top left, the clock, the keyboard layout, a session selector (BxOS is preselected and the last one you used is remembered) and Power. A wrong password shakes the field, like a Mac, and the screen says how many tries are left. After too many it says the account is locked and for how long. Those numbers come from your system's PAM `faillock` settings (`/etc/security/faillock.conf`; 3 tries and 10 minutes when it sets nothing), never from a guess.
+`bxos login enable --yes` installs the BxOS login screen (the installer runs it for you). BxOS follows CachyOS's Hyprland + Noctalia edition: **greetd** starts **Noctalia Greeter**, which draws the login screen. It shows a user picker, a password field, a session selector (BxOS is preselected) and power buttons for Suspend, Restart and Shut down. There is no Qt theme, no SDDM and no sudo helper to maintain.
 
-![The BxOS login screen](../assets/screenshots/login-screen.webp)
+`setup hyprland` installs `greetd`, `noctalia-greeter`, `polkit` and `accountsservice` (avatars). `login enable` points greetd at `noctalia-greeter-session`, disables any other display manager so they do not fight over the login screen, enables greetd, and writes `/var/lib/noctalia-greeter/greeter.toml` with the BxOS session pinned and the upstream Noctalia logo hidden. It leaves the user picker alone, so other accounts can still log in.
 
-![After too many wrong passwords](../assets/screenshots/login-screen-locked.webp)
-
-The login screen follows your theme. `bxos theme set` (and the theme switcher) copies the theme's colors, its wallpaper and the lockout rule into the login theme, so a light theme gives a light login screen with the dark "Rig" logo.
-
-![A light theme](../assets/screenshots/login-screen-light.webp)
+`bxos theme set` calls `bxos login sync`, which sends `noctalia msg greeter-sync`: the wallpaper, palette, theme mode and font follow the active BxOS theme. Wrong-try counting and account lockout are handled by PAM/faillock in the greeter, not by BxOS.
 
 | Command | What it does |
 |---|---|
-| `bxos login status` | SDDM, the sessions, the lockout rule and whether the root disk is encrypted |
-| `bxos login enable --yes` | Installs the theme, makes it SDDM's theme, installs the sync helper and its sudoers rule, preselects the BxOS session |
-| `bxos login sync` | Copies the active theme to the login screen (`theme set` runs it) |
-| `bxos login disable --yes` | Removes it all; SDDM goes back to its own theme |
-| `bxos login autologin on --yes` | Encrypted disks only: skip the SDDM password, because you just typed the disk password at boot |
-| `bxos login autologin off --yes` | Brings the SDDM password prompt back |
+| `bxos login status` | Which login manager is installed, which display manager runs, and whether the BxOS session is pinned |
+| `bxos login enable --yes` | Installs greetd and Noctalia Greeter if needed, makes greetd the display manager, pins the BxOS session |
+| `bxos login sync` | Copies the active theme to the greeting screen (`theme set` runs it) |
+| `bxos login disable --yes` | Stops greetd, restores the previous display manager and removes what enable added |
+| `bxos login autologin on --yes` | Encrypted disks only: skip the password step, because the disk password was already typed at boot |
+| `bxos login autologin off --yes` | Brings the password step back |
 
-`enable` shows the plan first. Updating the login screen needs root, so it installs one small helper owned by root and a sudoers rule that lets your user run only that helper without a password. The helper checks every value it is given, reads no file of yours (the wallpaper comes in on its input) and writes only inside the theme folder. The login screen counts wrong tries itself, so the count starts again if SDDM restarts. It cannot show Wi-Fi or battery, because SDDM has no access to them.
+## Lock screen
+
+Noctalia draws the lock screen; BxOS gives it the same look as the rest of the shell. `bxos theme set` writes the BxOS lock-screen keys into Noctalia's settings layer: a soft `surface` tint, blur, three transitions (fade, wipe, zoom) and an empty `lockscreen.wallpaper`, so the lock screen uses the theme's own wallpaper and palette. Fresh installs get the same settings in `~/.config/noctalia/config.toml`.
+
+Fingerprint, idle timing and Do Not Disturb stay yours: BxOS only touches `lockscreen.fingerprint` (`bxos security fingerprint`) and the idle lock (`bxos screensaver`). The lock screen has Noctalia's own session buttons (Suspend and Lock; Reboot and Shut down are in the session menu), and it does not offer a user switcher.
 
 ### Automatic login on an encrypted disk
 
-If your root disk is encrypted you already type a password at boot, and the login screen asks for another one right after it. `bxos login autologin on --yes` removes the second one: it writes `/etc/sddm.conf.d/20-bxos-autologin.conf` (your user, the BxOS session) and nothing else. It is refused on a disk that is not encrypted, because then the login password is the only lock. The plan says what changes: your keyring (GNOME Keyring or KWallet) is normally unlocked by your login password, so it will not unlock by itself and apps that need it ask for its password the first time. The lock screen stays on: the idle lock, the lock key and the hot corner still ask for your password. `bxos login autologin off --yes` puts the prompt back, and `bxos login status` shows which way it is.
+If your root disk is encrypted you already type a password at boot, and the login screen asks for another one right after it. `bxos login autologin on --yes` removes the second one by adding greetd's `[initial_session]` (your user and the BxOS session) to `/etc/greetd/config.toml`, with a backup. It is refused on a disk that is not encrypted, because then the login password is the only lock. Your keyring (GNOME Keyring or KWallet) is normally unlocked by your login password, so it will not unlock by itself and apps that need it ask for its password the first time. The lock screen stays on: the idle lock, the lock key and the hot corner still ask for your password. `bxos login autologin off --yes` removes the section and puts the prompt back.

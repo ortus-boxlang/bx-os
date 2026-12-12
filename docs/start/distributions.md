@@ -39,7 +39,7 @@ When the distribution has no package for an app, BxOS installs it from Flathub, 
 Some packages come from outside the main archive. BxOS adds these repositories only when the install needs them, and only once:
 
 - **Debian 13:** `trixie-backports`, for Hyprland and its tools (hyprland, hypridle, hyprlock, uwsm, the portal, quickshell). They install with `apt-get install -t trixie-backports`, so the newer libraries they need come from backports too. A system that already lists backports is left as it is.
-- **Debian 13 and Ubuntu 26.04:** Noctalia's apt repository at pkg.noctalia.dev, for the `noctalia` shell.
+- **Debian 13 and Ubuntu 26.04:** Noctalia's apt repository at pkg.noctalia.dev, for the `noctalia` shell and `noctalia-greeter`. The login screen is greetd + Noctalia Greeter on all four distributions (as on current CachyOS); `setup hyprland` installs both packages and makes greetd the display manager. On Debian/Ubuntu the apt packages configure greetd themselves; BxOS still disables any other display manager so two never contend for the login screen.
 
 ## What is Arch-only
 

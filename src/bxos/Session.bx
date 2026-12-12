@@ -61,12 +61,24 @@ class Session {
 		return found;
 	}
 
+	/**
+	 * Whether greetd + Noctalia Greeter is this machine's login manager (the CachyOS default since 2026).
+	 *
+	 * @return True when both commands are installed.
+	 */
+	function onGreetd() {
+		return variables.inst.hasCommand( "greetd" ) && variables.inst.hasCommand( "noctalia-greeter" );
+	}
+
 	// `session show`
 	function show( asJson ) {
 		var all = sessions();
-		var data = { sessions: all, preselected: current(), autologin: autologin(), state_file: stateFile() };
+		var greeter = onGreetd() ? new bxos.Greeter( variables.cli, variables.inst.runner() ) : "";
+		var pinned = len( greeter ) ? greeter.configuredSession() : "";
+		var data = { sessions: all, preselected: len( pinned ) ? pinned : current(), autologin: autologin(), state_file: stateFile() };
+		if ( len( greeter ) ) data.greeter = { installed: true, default_session: pinned, config: greeter.greeterConf() };
 		if ( asJson ) { println( variables.cli.envelope( "session show", 0, data ) ); return new bxos.util.Exit().ok(); }
-		for ( var s in all ) println( s.file & "  " & s.name & ( current() == s.path || current() == s.file ? "  (preselected)" : "" ) );
+		for ( var s in all ) println( s.file & "  " & s.name & ( data.preselected == s.name || data.preselected == s.path || data.preselected == s.file ? "  (preselected)" : "" ) );
 		println( "login screen starts on: " & ( len( data.preselected ) ? data.preselected : "the last session used" ) );
 		if ( len( data.autologin ) ) println( "automatic login: " & data.autologin );
 		return new bxos.util.Exit().ok();
@@ -74,6 +86,8 @@ class Session {
 
 	// `session set bxos`
 	function set( target, yes, dryRun, asJson ) {
+		// greetd is the CachyOS default: pin the session in the greeter's administrator config instead of SDDM's state file
+		if ( onGreetd() ) return new bxos.Greeter( variables.cli, variables.inst.runner() ).setSession( arguments.target, arguments.yes, arguments.dryRun, arguments.asJson );
 		// no /var/lib/sddm: SDDM is not this machine's login manager (or not installed), so there is no state file to preselect a session in
 		if ( !directoryExists( getDirectoryFromPath( stateFile() ) ) ) {
 			var msg = "SDDM's state folder " & getDirectoryFromPath( stateFile() ) & " does not exist, so SDDM is not your login manager here and there is no login-screen session to preselect. Choose the session at your login screen.";

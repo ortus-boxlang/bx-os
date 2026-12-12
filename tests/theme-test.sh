@@ -27,6 +27,7 @@ jq -e '.version == 2 and .dark.primary == "#89b4fa" and .light.surface == "#1e1e
 grep -q 'background = #1e1e2e' "$tmp/cfg/bxos/theme/ghostty" && grep -q '^palette = 15=#cdd6f4' "$tmp/cfg/bxos/theme/ghostty" || fail 'ghostty content'
 grep -q 'rgba(89b4faee)' "$tmp/cfg/bxos/theme/hypr.lua" || fail 'hypr accent'
 grep -q 'noctalia msg color-scheme-set custom BxOSTheme' "$LOG" && grep -q 'noctalia msg theme-mode-set dark' "$LOG" || fail "noctalia: $(cat "$LOG")"
+grep -q 'noctalia msg config-set lockscreen.tint_color' "$LOG" && grep -q 'noctalia msg config-set lockscreen.wallpaper' "$LOG" || fail "the lock screen follows the theme: $(cat "$LOG")"
 jq -e '.name == "catppuccin" and .mode == "theme"' "$tmp/cfg/bxos/theme.json" >/dev/null || fail 'state file'
 
 # the same theme again: nothing rewritten; a light theme sets light; Hyprland reloads
