@@ -237,7 +237,7 @@
 		
 		
 		
-			<details class="bxsites-toc-mobile toc-mobile d-xl-none"><summary class="toc-mobile__summary"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4v16"/><path d="M6 8h6"/><path d="M6 14h9"/><path d="M6 20h4"/></svg> On this page</summary><ul class="list-unstyled"><li class="toc-level-2"><a href="#detection">Detection</a></li><li class="toc-level-2"><a href="#what-changes-in-full-os-mode">What changes in full OS mode</a></li><li class="toc-level-2"><a href="#building-images-needs-an-image-mode-in-the-installer">Building images needs an image mode in the installer</a></li><li class="toc-level-2"><a href="#open-points">Open points</a></li></ul></details>
+			<details class="bxsites-toc-mobile toc-mobile d-xl-none"><summary class="toc-mobile__summary"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4v16"/><path d="M6 8h6"/><path d="M6 14h9"/><path d="M6 20h4"/></svg> On this page</summary><ul class="list-unstyled"><li class="toc-level-2"><a href="#detection">Detection</a></li><li class="toc-level-3"><a href="#bxosutilfullos">bxos.util.FullOs</a></li><li class="toc-level-3"><a href="#the-marker-package">The marker package</a></li><li class="toc-level-2"><a href="#what-changes-in-full-os-mode">What changes in full OS mode</a></li><li class="toc-level-2"><a href="#building-images-needs-an-image-mode-in-the-installer">Building images needs an image mode in the installer</a></li><li class="toc-level-2"><a href="#open-points">Open points</a></li></ul></details>
 		
 
 		
@@ -277,7 +277,29 @@
 <tr><td><code>snapshot</code></td><td>The date of the package snapshot the image was built from.</td></tr>
 </tbody>
 </table></div>
-<p>One BoxLang class, <code>bxos.FullOs</code>, reads it. Every other class asks it (<code>FullOs::active()</code>, <code>FullOs::edition()</code>), and no class reads the file itself. Without the file every command behaves exactly as today.</p>
+<p>One BoxLang class, <code>bxos.util.FullOs</code>, reads it, the way <code>bxos.util.Distro</code> reads <code>/etc/os-release</code>. Every other class asks it, and no class reads the file itself. Without the file every command behaves exactly as today. <code>bxos</code> never writes the file.</p>
+<p>A file that exists but is broken (bad JSON, an unknown <code>v</code> or <code>edition</code>, missing fields) still means full OS mode: <code>bxos doctor</code> warns about it, and <code>bxos update</code> still takes its snapshot. Tests point at another file with <code>BXOS_FULL_OS_FILE</code>.</p>
+<h3 id="bxosutilfullos"><a href="#bxosutilfullos" id="bxosutilfullos" name="bxosutilfullos" class="anchor"></a><code>bxos.util.FullOs</code></h3>
+<div class="bxsites-table-wrap" x-data="{ q: '' }"><input type="search" class="bxsites-table-filter" x-model="q" placeholder="Filter table..." aria-label="Filter table"><table class="table">
+<thead>
+<tr><th>Method</th><th>Returns</th></tr>
+</thead>
+<tbody>
+<tr x-show="!q || $el.textContent.toLowerCase().includes( q.toLowerCase() )"><td><code>init( env = &quot;&quot; )</code></td><td>The instance; <code>env</code> is a <code>bxos.util.Env</code> for tests</td></tr>
+<tr x-show="!q || $el.textContent.toLowerCase().includes( q.toLowerCase() )"><td><code>path()</code></td><td>The marker file's path</td></tr>
+<tr x-show="!q || $el.textContent.toLowerCase().includes( q.toLowerCase() )"><td><code>active()</code></td><td>True when the file exists</td></tr>
+<tr x-show="!q || $el.textContent.toLowerCase().includes( q.toLowerCase() )"><td><code>info()</code></td><td><code>{ v, edition, image, arch, snapshot }</code>, or <code>{}</code> when not active. Read once</td></tr>
+<tr x-show="!q || $el.textContent.toLowerCase().includes( q.toLowerCase() )"><td><code>edition()</code></td><td><code>&quot;try&quot;</code>, <code>&quot;iso&quot;</code> or <code>&quot;&quot;</code></td></tr>
+<tr x-show="!q || $el.textContent.toLowerCase().includes( q.toLowerCase() )"><td><code>isTry()</code></td><td>True for the <code>try</code> edition</td></tr>
+<tr x-show="!q || $el.textContent.toLowerCase().includes( q.toLowerCase() )"><td><code>image()</code>, <code>snapshot()</code></td><td>Strings, <code>&quot;&quot;</code> when missing</td></tr>
+<tr x-show="!q || $el.textContent.toLowerCase().includes( q.toLowerCase() )"><td><code>problems()</code></td><td>What is wrong with the file, as sentences; empty when it is fine</td></tr>
+<tr x-show="!q || $el.textContent.toLowerCase().includes( q.toLowerCase() )"><td><code>parse( text )</code></td><td><code>{ info, problems }</code>. Pure, for tests</td></tr>
+<tr x-show="!q || $el.textContent.toLowerCase().includes( q.toLowerCase() )"><td><code>summary()</code></td><td>One line for people, for example <code>Try BxOS image 2026.12.1, packages from 2026-12-01</code></td></tr>
+</tbody>
+</table></div>
+<p>Where it shows first: <code>bxos about</code> (a <code>fullOs</code> block in <code>--json</code>, one line in text), <code>bxos status</code> (the same line) and <code>bxos doctor</code> (a warning when <code>problems()</code> is not empty). There is no new command.</p>
+<h3 id="the-marker-package"><a href="#the-marker-package" id="the-marker-package" name="the-marker-package" class="anchor"></a>The marker package</h3>
+<p><code>packaging/bxos-full-os/PKGBUILD</code>, shared by both editions. The factory builds it with the edition and image version and installs it in the image. It is never published to a repository, so pacman never upgrades it and <code>image</code> stays the version the machine was created from.</p>
 <h2 id="what-changes-in-full-os-mode"><a href="#what-changes-in-full-os-mode" id="what-changes-in-full-os-mode" name="what-changes-in-full-os-mode" class="anchor"></a>What changes in full OS mode</h2>
 <div class="bxsites-table-wrap"><table class="table">
 <thead>
@@ -300,10 +322,10 @@
 <li><strong>System changes:</strong> packages, services, the login screen, the boot splash. These can be applied while the image is built, as root, with no user.</li>
 <li><strong>User changes:</strong> the dotfiles and settings in a home folder (Hyprland, Noctalia, the shell, the terminal, the theme). There is no user at build time, so these wait for the account.</li>
 </ul>
+<p>Several install steps do both: <code>setup hyprland</code> installs packages with sudo and writes files in the home folder. So each install step needs a system part and a user part, not only a stage flag. That split is the next design.</p>
 <p>So the installer gets an <strong>image mode</strong>: <code>install.sh --yes --image</code> (and <code>bxos init --image --defaults</code>) applies only the system changes and records the user changes it would make in <code>/usr/share/bxos/first-user.json</code>. The first-boot step applies that file to the new home. A person installing on a distribution never sees image mode.</p>
 <h2 id="open-points"><a href="#open-points" id="open-points" name="open-points" class="anchor"></a>Open points</h2>
 <ul>
-<li>The package name for the marker (<code>bxos-full-os</code>), or a field in an existing package.</li>
 <li>Whether <code>iso</code> uses the same first-boot step unchanged, or adds disk selection before it.</li>
 <li>Which hardware commands need a <code>try</code> note, listed command by command in the command contract when the work starts.</li>
 </ul>
@@ -312,7 +334,7 @@
 
 	
 	
-		<div class="page-meta"><a href="https://github.com/ortus-boxlang/bx-os/edit/development/docs/try/full-os-mode.md" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg> Edit this page</a><a href="/try/full-os-mode.md" download><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="M8 15v-3l1.5 2 1.5-2v3"/><path d="M14.5 12v4M13 15.5l1.5 1.5 1.5-1.5"/></svg> Download Markdown</a><span class="page-meta__item"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg> Last updated Dec 12, 2026, 12&#x3a;32&#x3a;31 AM</span><a href="https://github.com/ortus-boxlang/bx-os/issues/new?title=Issue%20with%3A%20Full%20OS%20mode&amp;body=Found%20on%3A%20https%3A%2F%2Fbxos.boxlang.io%2Ftry%2Ffull-os-mode%2Findex.html" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg> Report an issue</a></div>
+		<div class="page-meta"><a href="https://github.com/ortus-boxlang/bx-os/edit/development/docs/try/full-os-mode.md" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg> Edit this page</a><a href="/try/full-os-mode.md" download><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="M8 15v-3l1.5 2 1.5-2v3"/><path d="M14.5 12v4M13 15.5l1.5 1.5 1.5-1.5"/></svg> Download Markdown</a><span class="page-meta__item"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg> Last updated Dec 12, 2026, 12&#x3a;33&#x3a;15 AM</span><a href="https://github.com/ortus-boxlang/bx-os/issues/new?title=Issue%20with%3A%20Full%20OS%20mode&amp;body=Found%20on%3A%20https%3A%2F%2Fbxos.boxlang.io%2Ftry%2Ffull-os-mode%2Findex.html" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg> Report an issue</a></div>
 	
 </article>
 
@@ -356,7 +378,7 @@
 			
 			
 				<aside class="col-xl-2 toc-sidebar d-none d-xl-block">
-					<nav class="toc bxsites-toc mb-4" aria-label="On this page"><div class="toc-title bxsites-toc__title"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4v16"/><path d="M6 8h6"/><path d="M6 14h9"/><path d="M6 20h4"/></svg> On this page</div><ul class="list-unstyled"><li class="toc-level-2"><a href="#detection">Detection</a></li><li class="toc-level-2"><a href="#what-changes-in-full-os-mode">What changes in full OS mode</a></li><li class="toc-level-2"><a href="#building-images-needs-an-image-mode-in-the-installer">Building images needs an image mode in the installer</a></li><li class="toc-level-2"><a href="#open-points">Open points</a></li></ul></nav>
+					<nav class="toc bxsites-toc mb-4" aria-label="On this page"><div class="toc-title bxsites-toc__title"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4v16"/><path d="M6 8h6"/><path d="M6 14h9"/><path d="M6 20h4"/></svg> On this page</div><ul class="list-unstyled"><li class="toc-level-2"><a href="#detection">Detection</a></li><li class="toc-level-3"><a href="#bxosutilfullos">bxos.util.FullOs</a></li><li class="toc-level-3"><a href="#the-marker-package">The marker package</a></li><li class="toc-level-2"><a href="#what-changes-in-full-os-mode">What changes in full OS mode</a></li><li class="toc-level-2"><a href="#building-images-needs-an-image-mode-in-the-installer">Building images needs an image mode in the installer</a></li><li class="toc-level-2"><a href="#open-points">Open points</a></li></ul></nav>
 				</aside>
 			
 		</div>
