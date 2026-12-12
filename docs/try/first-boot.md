@@ -53,7 +53,7 @@ Checks: the language is one the system can generate, the layout one XKB knows, t
 
 1. `useradd -m -G wheel`: the account, with the template home from `/etc/skel` (the defaults, already applied).
 2. Sets the password with `chpasswd`, from a root-only file deleted at once. The password is never on a command line, in a log or in `--json`.
-3. Replaces `@BXOS_HOME@` with the new home in the files listed in `/usr/share/bxos/skel-paths.txt`.
+3. Replaces `@BXOS_HOME@` with the new home and `@BXOS_USER@` with the account name in the files listed in `/usr/share/bxos/skel-paths.txt`.
 4. Language: turns it on in `/etc/locale.gen`, runs `locale-gen`, then `localectl set-locale`.
 5. Keyboard: `localectl set-keymap` (console) and `set-x11-keymap` (login screen), then `bxos input layouts` for the desktop when it is not `us`. These three may fail without stopping first boot.
 6. `timedatectl set-timezone`, and `hostnamectl set-hostname` (`bxos` unless the host gave a name).
