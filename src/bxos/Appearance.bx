@@ -121,6 +121,8 @@ class Appearance {
 			lines.append( "-- Floating style: every new window opens the same size, centered." );
 			lines.append( 'hl.window_rule({ name = "bxos-floating-size", match = { class = ".*" }, size = { ' & fz.w & ", " & fz.h & ' }, center = true })' );
 		}
+		var chrome = w.chrome ?: "none";
+		if ( s.layout == "floating" && arrayFind( [ "mac", "windows" ], chrome ) ) for ( var cl in chromeLua( chrome ) ) lines.append( cl );
 		if ( len( s.layout ) && hl.valid( s.layout ) ) {
 			lines.append( "-- The default for new windows. A tiled choice overrides the starter config's bxos-floating rule, if it has one." );
 			lines.append( 'hl.window_rule({ name = "bxos-floating", match = { class = ".*" }, float = ' & ( s.layout == "floating" ? "true" : "false" ) & ' })' );
@@ -417,6 +419,51 @@ class Appearance {
 	 */
 	function floatSizes() {
 		return { small: { w: 760, h: 520 }, medium: { w: 875, h: 600 }, large: { w: 1100, h: 760 } };
+	}
+
+	/**
+	 * The path of the title bar plugin that the bxos-hyprbars package installs.
+	 *
+	 * @return The absolute path of hyprbars.so.
+	 */
+	function chromePlugin() {
+		return "/usr/lib/bxos/hyprbars.so";
+	}
+
+	/**
+	 * Renders the Lua lines that load the title bar plugin and set up the bar and its buttons.
+	 *
+	 * The block does nothing when the plugin file is missing or does not load, so a machine without the package keeps plain windows.
+	 * Mac puts three round dots on the left (close, minimize, zoom); Windows puts three flat glyphs on the right (minimize, maximize, close).
+	 *
+	 * @param chrome mac or windows.
+	 *
+	 * @return The Lua text as an array of lines.
+	 */
+	function chromeLua( chrome ) {
+		var mac = arguments.chrome == "mac";
+		var close = "hyprctl dispatch 'hl.dsp.window.close()'";
+		var zoom = "hyprctl dispatch 'hl.dsp.window.fullscreen({ mode = ""maximized"", action = ""toggle"" })'";
+		var mini = "bxos window minimize";
+		var out = [
+			"-- Title bars (" & arguments.chrome & " style). Skipped when the bxos-hyprbars package is not installed.",
+			'local barFile = io.open( "' & chromePlugin() & '", "r" )',
+			'if barFile then barFile:close(); if hl.plugin then pcall( hl.plugin.load, "' & chromePlugin() & '" ) end end',
+			"if hl.plugin and hl.plugin.hyprbars then",
+			"  hl.config({ plugin = { hyprbars = { bar_height = 30, bar_color = " & ( mac ? '"rgba(2b2b2ff2)"' : '"rgba(202020f2)"' ) & ", bar_buttons_alignment = " & ( mac ? '"left"' : '"right"' ) & ", bar_part_of_window = true, bar_precedence_over_border = true, bar_padding = 12, bar_button_padding = " & ( mac ? "8" : "4" ) & ", icon_on_hover = " & ( mac ? "true" : "false" ) & ", bar_title_enabled = " & ( mac ? "false" : "true" ) & " } } })"
+		];
+		if ( mac ) {
+			out.append( '  hl.plugin.hyprbars.add_button({ bg_color = "rgb(ff5f57)", fg_color = "rgb(4c0000)", size = 13, icon = "x", action = [[' & close & ']] })' );
+			out.append( '  hl.plugin.hyprbars.add_button({ bg_color = "rgb(febc2e)", fg_color = "rgb(5a3d00)", size = 13, icon = "-", action = [[' & mini & ']] })' );
+			out.append( '  hl.plugin.hyprbars.add_button({ bg_color = "rgb(28c840)", fg_color = "rgb(004d0f)", size = 13, icon = "+", action = [[' & zoom & ']] })' );
+		} else {
+			// On the right the first button added is the right-most one (upstream's "R -> L" order).
+			out.append( '  hl.plugin.hyprbars.add_button({ bg_color = "rgba(00000000)", fg_color = "rgb(ffffff)", size = 22, icon = "x", action = [[' & close & ']] })' );
+			out.append( '  hl.plugin.hyprbars.add_button({ bg_color = "rgba(00000000)", fg_color = "rgb(ffffff)", size = 22, icon = "o", action = [[' & zoom & ']] })' );
+			out.append( '  hl.plugin.hyprbars.add_button({ bg_color = "rgba(00000000)", fg_color = "rgb(ffffff)", size = 22, icon = "_", action = [[' & mini & ']] })' );
+		}
+		out.append( "end" );
+		return out;
 	}
 
 	/**
