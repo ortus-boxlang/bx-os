@@ -1,0 +1,183 @@
+#!/bin/bash
+# The Try BxOS image factory (docs/try/factory.md, docs/try/full-os-mode.md): a disk with everything installed and set up with the wizard's
+# defaults; first boot only creates the account. Runs as root inside a privileged Arch container (see try/factory/README.md).
+#
+#   build-image.sh [PHASE...]   phases: base install skel finish (default: all four, in order). Each phase works on the same disk
+#                               file, so a failed phase can be run again alone.
+#
+# Inputs (environment):
+#   OUT=/out                  where the disk goes ($OUT/bxos-try-ARCH.img) and the logs
+#   SRC=/src                  a bx-os checkout (bootstrap/install.sh, box.json, packaging/bxos-full-os)
+#   BXOS_BINARY=/bxos         the bxos program to install (the CI build for this CPU)
+#   SNAP=2026/12/01           the Arch Linux Archive snapshot (x86_64)
+#   IMAGE=2026.12.1           the image version; EDITION=try; SIZE=48G (sparse)
+#   CA=/ca.crt                optional: a proxy CA trusted during the build only, removed before the image is finished
+#   DEBUG=1                   root without a password, for a test image; never for a published one
+set -euo pipefail
+OUT=${OUT:-/out}; SRC=${SRC:-/src}; BXOS_BINARY=${BXOS_BINARY:-/bxos}
+SNAP=${SNAP:-2026/12/01}; IMAGE=${IMAGE:-2026.12.1}; EDITION=${EDITION:-try}; SIZE=${SIZE:-48G}; DEBUG=${DEBUG:-0}
+ARCH=$(uname -m); BUILD_USER=bxos-build; BUILD_HOME=/home/$BUILD_USER
+img=$OUT/bxos-$EDITION-$ARCH.img; mnt=/mnt
+log() { printf '\n==> %s\n' "$*"; }
+phases=("$@"); [[ ${#phases[@]} -gt 0 ]] || phases=(base install skel finish)
+
+# The fixed layout: a 2 GiB ESP and btrfs for the rest. No udev in a container, so each partition gets its own loop device at its offset.
+s1=2048; n1=$((2 * 1024 * 1024 * 2)); s2=$((s1 + n1))
+part2_sectors() { echo $(( $(stat -c %s "$img") / 512 - s2 - 34 )); }
+attach() {
+	P1=$(losetup -f --show -o $((s1 * 512)) --sizelimit $((n1 * 512)) "$img")
+	P2=$(losetup -f --show -o $((s2 * 512)) --sizelimit $(( $(part2_sectors) * 512 )) "$img")
+	trap release EXIT
+}
+mount_all() {
+	local o=compress=zstd,noatime
+	mount -o $o,subvol=@ "$P2" "$mnt"
+	mkdir -p "$mnt"/{home,var/log,var/cache/pacman/pkg,.snapshots,boot}
+	mount -o $o,subvol=@home "$P2" "$mnt/home"
+	mount -o $o,subvol=@log "$P2" "$mnt/var/log"
+	mount -o $o,subvol=@pkg "$P2" "$mnt/var/cache/pacman/pkg"
+	mount -o $o,subvol=@snapshots "$P2" "$mnt/.snapshots"
+}
+host_setup() {
+	if [[ -f "$CA_FILE" ]]; then cp "$CA_FILE" /etc/ca-certificates/trust-source/anchors/build-proxy.crt && update-ca-trust; fi
+	echo "Server = https://archive.archlinux.org/repos/$SNAP/\$repo/os/\$arch" > /etc/pacman.d/mirrorlist
+	pacman -Syy --noconfirm --needed arch-install-scripts btrfs-progs dosfstools mtools util-linux rsync >/dev/null
+}
+CA_FILE=${CA:-/ca.crt}
+# chroot_run CMD...: a command in the image, with the build's proxy settings
+chroot_run() { arch-chroot "$mnt" env http_proxy="${http_proxy:-}" https_proxy="${https_proxy:-}" HTTP_PROXY="${HTTP_PROXY:-}" HTTPS_PROXY="${HTTPS_PROXY:-}" no_proxy="${no_proxy:-}" NO_PROXY="${NO_PROXY:-}" "$@"; }
+# as_build CMD: a shell line run as the build user, in its home, with a login environment
+as_build() { chroot_run runuser -u "$BUILD_USER" -- env HOME="$BUILD_HOME" USER="$BUILD_USER" LOGNAME="$BUILD_USER" http_proxy="${http_proxy:-}" https_proxy="${https_proxy:-}" HTTP_PROXY="${HTTP_PROXY:-}" HTTPS_PROXY="${HTTPS_PROXY:-}" bash -lc "cd ~ && $1"; }
+
+phase_base() {
+	log "base: disk, btrfs, Arch from $SNAP"
+	rm -f "$img"; truncate -s "$SIZE" "$img"
+	sfdisk -q "$img" <<-P
+	label: gpt
+	start=$s1, size=$n1, type=uefi
+	start=$s2, type=linux
+	P
+	attach
+	mkfs.vfat -F32 -n ESP "$P1" >/dev/null
+	mkfs.btrfs -q -L bxos "$P2"
+	mount "$P2" "$mnt"; for s in @ @home @log @pkg @snapshots; do btrfs -q subvolume create "$mnt/$s"; done; umount "$mnt"
+	mount_all
+	# a stock pacman.conf: the container's own one has NoExtract lines that would leave locales and docs out of the image
+	sed '/^NoExtract/d' /etc/pacman.conf > /tmp/pacman.conf
+	# downloads through a proxy can drop; the package cache keeps what arrived, so a retry picks up where it stopped
+	local try
+	for try in 1 2 3 4 5; do
+		pacstrap -C /tmp/pacman.conf -K "$mnt" base linux btrfs-progs limine snapper sudo networkmanager base-devel git rsync > "$OUT/pacstrap.log" 2>&1 && break
+		echo "base: pacstrap try $try failed: $(grep -m1 -i error "$OUT/pacstrap.log")"; [[ $try == 5 ]] && return 1; sleep 5
+	done
+	install -m 644 /tmp/pacman.conf "$mnt/etc/pacman.conf"
+	[[ -x "$mnt/usr/bin/env" && -s "$mnt/etc/pacman.conf" ]] || { echo "base: pacstrap left an incomplete system" >&2; return 1; }
+	# the account first boot creates is in wheel; Arch ships the wheel rule commented out
+	echo '%wheel ALL=(ALL:ALL) ALL' > "$mnt/etc/sudoers.d/10-wheel"; chmod 440 "$mnt/etc/sudoers.d/10-wheel"
+	local u; u=$(blkid -s UUID -o value "$P2")
+	for m in "@ /" "@home /home" "@log /var/log" "@pkg /var/cache/pacman/pkg" "@snapshots /.snapshots"; do set -- $m; echo "UUID=$u $2 btrfs rw,noatime,compress=zstd,subvol=/$1 0 0"; done > "$mnt/etc/fstab"
+	echo "Server = https://archive.archlinux.org/repos/$SNAP/\$repo/os/\$arch" > "$mnt/etc/pacman.d/mirrorlist"
+	sed -i 's/^#en_US.UTF-8/en_US.UTF-8/' "$mnt/etc/locale.gen"; echo 'LANG=en_US.UTF-8' > "$mnt/etc/locale.conf"
+	echo bxos > "$mnt/etc/hostname"; ln -sf /usr/share/zoneinfo/UTC "$mnt/etc/localtime"
+	chroot_run locale-gen >/dev/null
+	chroot_run systemctl enable NetworkManager >/dev/null 2>&1
+	echo "base: $(chroot_run pacman -Q | wc -l) packages, $(df -h "$mnt" | tail -1 | awk '{print $3}') used"
+}
+
+phase_install() {
+	log "install: the normal BxOS install and bxos init --defaults, as $BUILD_USER"
+	attach; mount_all
+	echo "install: $(findmnt -n -o SOURCE "$mnt"), $(chroot_run pacman -Q | wc -l) packages"
+	# pacstrap -K leaves the keyring empty when its gpg-agent dies with the container; populate it again (cheap when it is there)
+	chroot_run bash -c 'pacman-key --init >/dev/null 2>&1; pacman-key --populate archlinux >/dev/null 2>&1; gpgconf --homedir /etc/pacman.d/gnupg --kill all' || { echo "install: pacman keyring" >&2; return 1; }
+	[[ -f "$CA_FILE" ]] && { cp "$CA_FILE" "$mnt/etc/ca-certificates/trust-source/anchors/build-proxy.crt"; chroot_run update-ca-trust; }
+	id -u "$BUILD_USER" >/dev/null 2>&1 || true
+	chroot_run bash -c "id -u $BUILD_USER >/dev/null 2>&1 || useradd -m -G wheel $BUILD_USER"
+	printf '%s ALL=(ALL) NOPASSWD: ALL\nDefaults env_keep += "http_proxy https_proxy HTTP_PROXY HTTPS_PROXY no_proxy NO_PROXY"\n' "$BUILD_USER" > "$mnt/etc/sudoers.d/90-bxos-build"
+	chmod 440 "$mnt/etc/sudoers.d/90-bxos-build"
+	rm -rf "$mnt/var/tmp/bxos-src"; mkdir -p "$mnt/var/tmp/bxos-src"
+	cp -a "$SRC/bootstrap" "$SRC/box.json" "$SRC/assets" "$SRC/packaging" "$mnt/var/tmp/bxos-src/"
+	install -m 755 "$BXOS_BINARY" "$mnt/var/tmp/bxos-src/bxos"
+	chroot_run chown -R "$BUILD_USER:$BUILD_USER" /var/tmp/bxos-src
+	local inst=/var/tmp/bxos-src/bootstrap/install.sh
+	# the stages web-install.sh runs, in its order, then the wizard with the defaults
+	for st in "packages --yes" "toolchains --yes" "binary --yes --binary /var/tmp/bxos-src/bxos --force" "path --yes" "core --yes"; do
+		log "install.sh $st"
+		as_build "bash $inst $st" > >(tee -a "$OUT/install.log" | tail -n 25) 2>&1 || { echo "install.sh $st failed (see $OUT/install.log)" >&2; return 1; }
+	done
+	log "bxos init --defaults --yes"
+	as_build "bxos init --defaults --yes" > >(tee -a "$OUT/init.log" | tail -n 40) 2>&1 || { echo "bxos init failed (see $OUT/init.log)" >&2; return 1; }
+	log "the full OS marker package"
+	as_build "cd /var/tmp/bxos-src/packaging/bxos-full-os && BXOS_EDITION=$EDITION BXOS_IMAGE=$IMAGE BXOS_SNAPSHOT=${SNAP//\//-} makepkg -f --noconfirm >/dev/null && sudo pacman -U --noconfirm ./bxos-full-os-*.pkg.tar.zst >/dev/null"
+	chroot_run cat /usr/lib/bxos/full-os.json
+	echo "install: $(chroot_run pacman -Q | wc -l) packages, $(df -h "$mnt" | tail -1 | awk '{print $3}') used"
+}
+
+phase_skel() {
+	log "skel: $BUILD_HOME becomes the template home"
+	attach; mount_all
+	local skel="$mnt/etc/skel" list="$mnt/usr/share/bxos/skel-paths.txt"
+	# personal and machine-specific files never go into the template
+	rsync -aHAX --delete \
+		--exclude=.cache/ --exclude=.ssh/ --exclude=.gnupg/ --exclude=.local/share/keyrings/ --exclude=.bash_history --exclude=.zsh_history \
+		--exclude=.local/share/fish/fish_history --exclude=.local/state/bxos/logs/ --exclude=.cargo/registry/ --exclude=.cargo/git/ \
+		--exclude=.npm/_cacache/ --exclude=.lesshst --exclude=.sudo_as_admin_successful --exclude=.local/share/recently-used.xbel \
+		"$mnt$BUILD_HOME/" "$skel/"
+	# absolute links into the build home become relative, so they work in any home
+	while IFS= read -r -d '' l; do
+		local t; t=$(readlink "$l")
+		if [[ "$t" == "$BUILD_HOME"/* ]]; then ln -sfnr "$skel${t#"$BUILD_HOME"}" "$l"; fi
+	done < <(find "$skel" -type l -print0)
+	# text files that name the build home get the placeholder, and are listed for first boot
+	mkdir -p "$(dirname "$list")"; : > "$list"
+	while IFS= read -r f; do
+		sed -i "s#$BUILD_HOME#@BXOS_HOME@#g" "$f"
+		echo "${f#"$skel"/}" >> "$list"
+	done < <(grep -rlI -e "$BUILD_HOME" "$skel" 2>/dev/null)
+	echo "skel: $(du -sh "$skel" | cut -f1), $(wc -l < "$list") files with @BXOS_HOME@"
+	# what still names the build user is a factory bug: list it and stop
+	local left; left=$(grep -rlI -e "$BUILD_USER" "$skel" "$mnt/etc" 2>/dev/null | grep -v "/etc/sudoers.d/90-bxos-build\|/etc/passwd\|/etc/shadow\|/etc/group\|/etc/gshadow\|-$" || true)
+	if [[ -n "$left" ]]; then echo "skel: these still name $BUILD_USER:"; echo "$left"; [[ "${ALLOW_LEFTOVERS:-0}" == 1 ]] || return 1; fi
+}
+
+phase_finish() {
+	log "finish: build user out, first boot in, bootloader"
+	attach; mount_all
+	chroot_run bash -c "userdel -r $BUILD_USER 2>/dev/null; rm -f /etc/sudoers.d/90-bxos-build; rm -rf /var/tmp/bxos-src"
+	rm -f "$mnt/etc/ca-certificates/trust-source/anchors/build-proxy.crt"; chroot_run update-ca-trust
+	if [[ -f "$mnt/usr/lib/systemd/system/bxos-first-boot.service" ]]; then chroot_run systemctl enable bxos-first-boot.service; else echo "finish: no bxos-first-boot.service in this bxos (first boot stays manual)"; fi
+	if [[ "$DEBUG" == 1 ]]; then chroot_run passwd -d root >/dev/null; echo "finish: DEBUG image, root has no password"; else chroot_run passwd -l root >/dev/null; fi
+	chroot_run pacman -Scc --noconfirm >/dev/null 2>&1 || true
+	rm -f "$mnt"/etc/machine-id; touch "$mnt/etc/machine-id"
+	local u; u=$(blkid -s UUID -o value "$P2")
+	cat > /tmp/limine.conf <<-C
+	timeout: 1
+	/BxOS
+	    protocol: linux
+	    path: boot():/vmlinuz-linux
+	    cmdline: root=UUID=$u rootflags=subvol=@ rw quiet console=ttyS0 console=tty1
+	    module_path: boot():/initramfs-linux.img
+	C
+	# mtools, because some build machines cannot mount vfat
+	export MTOOLS_SKIP_CHECK=1
+	mmd -i "$P1" ::/EFI ::/EFI/BOOT 2>/dev/null || true
+	mcopy -o -i "$P1" "$mnt/usr/share/limine/BOOTX64.EFI" ::/EFI/BOOT/BOOTX64.EFI
+	mcopy -o -i "$P1" /tmp/limine.conf "$mnt/boot/vmlinuz-linux" "$mnt/boot/initramfs-linux.img" ::/
+	echo "finish: $(df -h "$mnt" | tail -1 | awk '{print $3}') used"
+}
+
+# release: stops what the chroot left running (gpg-agent from pacman-key), flushes and unmounts, then frees this build's loop devices
+release() {
+	if mountpoint -q "$mnt"; then
+		chroot_run gpgconf --homedir /etc/pacman.d/gnupg --kill all >/dev/null 2>&1 || true
+		fuser -km "$mnt" >/dev/null 2>&1 || true
+		sync; umount -R "$mnt"
+	fi
+	losetup -d "$P1" "$P2" 2>/dev/null || true; trap - EXIT
+}
+host_setup
+for p in "${phases[@]}"; do
+	case "$p" in base | install | skel | finish) "phase_$p" ;; *) echo "unknown phase: $p" >&2; exit 2 ;; esac
+	release
+done
+log "done: $img"
