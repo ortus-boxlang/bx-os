@@ -44,6 +44,7 @@ flowchart LR
 | A panel or widget in the bar | [Noctalia plugins](noctalia-plugins.md) | a folder in `templates/noctalia-plugins/` |
 | An agent skill, MCP server or agent | [Skills, MCP and agents](skills-mcp-agents.md) | `skills/` |
 | Tables, badges, progress in terminal output | [The terminal UI toolkit](ui-toolkit.md) | calls to `bxos.ui` |
+| A boot-splash or login-screen check in a VM | [VM testing](vm-testing.md) | QEMU, an ISO and `COMMAND-CONTRACT.md` |
 
 ## Cards
 
