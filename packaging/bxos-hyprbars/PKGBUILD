@@ -4,7 +4,8 @@
 #
 # Build in a clean Arch container with the pinned Hyprland and its headers installed:
 #   BXOS_HYPRLAND=0.57.2 BXOS_PLUGINS_REF=v0.57.0 makepkg
-# BXOS_PLUGINS_REF is the hyprwm/hyprland-plugins tag or commit that matches that Hyprland. Not yet built end to end: no CI job runs this.
+# BXOS_PLUGINS_REF is the hyprwm/hyprland-plugins tag or commit that matches that Hyprland. The CI job "7 - Build the title bar plugin" runs this
+# (.github/workflows/ci.yml); the patches in patches/ (applied in name order) are BxOS's changes to hyprbars.
 pkgname=bxos-hyprbars
 pkgver="${BXOS_HYPRLAND:?set BXOS_HYPRLAND to the pinned Hyprland version, like 0.57.2}"
 pkgrel=1
@@ -12,10 +13,20 @@ pkgdesc="Title bars for Hyprland windows (hyprbars), built for Hyprland ${BXOS_H
 arch=(x86_64 aarch64)
 url="https://github.com/hyprwm/hyprland-plugins"
 license=(BSD-3-Clause)
+options=(!debug)
 depends=("hyprland=${BXOS_HYPRLAND:-0}")
-makedepends=(git cmake ninja pkgconf hyprland)
+makedepends=(git cmake ninja pkgconf hyprland patch)
 source=("hyprland-plugins::git+https://github.com/hyprwm/hyprland-plugins.git#tag=${BXOS_PLUGINS_REF:?set BXOS_PLUGINS_REF to the hyprland-plugins tag or commit}")
 sha256sums=(SKIP)
+
+prepare() {
+	local p
+	for p in "$startdir"/patches/*.patch; do
+		[[ -f "$p" ]] || continue
+		echo "applying $(basename "$p")"
+		patch -d hyprland-plugins -p1 --forward < "$p"
+	done
+}
 
 build() {
 	cmake -S hyprland-plugins/hyprbars -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
@@ -23,6 +34,7 @@ build() {
 }
 
 package() {
-	install -Dm755 build/hyprbars.so "$pkgdir/usr/lib/bxos/hyprbars.so"
+	# upstream names the CMake library hyprbars, so the file is libhyprbars.so; we install it as hyprbars.so
+	install -Dm755 build/libhyprbars.so "$pkgdir/usr/lib/bxos/hyprbars.so"
 	install -Dm644 hyprland-plugins/LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }

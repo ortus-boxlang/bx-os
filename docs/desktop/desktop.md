@@ -35,7 +35,7 @@ flowchart LR
 
 ### Tiling or floating windows
 
-The welcome wizard offers both window styles. Choose **Floating windows** there, or run `bxos appearance layout floating`, for overlapping windows that you move and resize yourself. Floating is a persistent default, not a one-time toggle: new windows float on every workspace and after you log in again. **Super+T** (**Super+Alt+T** with Mac-style keys) tiles or floats one window, and `bxos appearance layout dwindle` brings back automatic tiling as the default. The same choices are in the menu under **Appearance > Windows > Layout**.
+The welcome wizard offers both window styles. Choose **Floating, Mac style** or **Floating, Windows style** there (Mac puts the dots on the left, Windows the buttons on the right), or run `bxos appearance layout floating`, for overlapping windows that you move and resize yourself. Floating is a persistent default, not a one-time toggle: new windows float on every workspace and after you log in again. **Super+T** (**Super+Alt+T** with Mac-style keys) tiles or floats one window, and `bxos appearance layout dwindle` brings back automatic tiling as the default. The same choices are in the menu under **Appearance > Windows > Layout**.
 
 ### The bar's panels
 

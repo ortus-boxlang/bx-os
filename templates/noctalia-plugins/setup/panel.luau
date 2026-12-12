@@ -145,6 +145,32 @@ local function optionList(q)
 	return out
 end
 
+-- A small picture of how windows sit for one option: tiling, master, or a floating window with Mac dots or Windows buttons.
+local function diagram(kind, on)
+	local line = on and "primary" or "on_surface_variant"
+	local function win(extra)
+		extra = extra or {}
+		extra.radius = 3
+		extra.fill = on and "primary/0.35" or "on_surface/0.18"
+		return ui.box(extra)
+	end
+	if kind == "tiling" then
+		return ui.row({ gap = 3, height = 44, width = 72 }, { ui.column({ flexGrow = 1 }, { win({ flexGrow = 1 }) }), ui.column({ gap = 3, flexGrow = 1 }, { win({ flexGrow = 1 }), win({ flexGrow = 1 }) }) })
+	elseif kind == "master" then
+		return ui.row({ gap = 3, height = 44, width = 72 }, { ui.column({ flexGrow = 2 }, { win({ flexGrow = 1 }) }), ui.column({ gap = 3, flexGrow = 1 }, { win({ flexGrow = 1 }), win({ flexGrow = 1 }), win({ flexGrow = 1 }) }) })
+	end
+	local function dot(color)
+		return ui.box({ width = 6, height = 6, radius = 3, fill = color })
+	end
+	local bar
+	if kind == "mac" then
+		bar = ui.row({ gap = 3, height = 10, align = "center", paddingH = 4 }, { dot("error"), dot("tertiary"), dot("primary") })
+	else
+		bar = ui.row({ gap = 3, height = 10, align = "center", justify = "end", paddingH = 4 }, { dot(line), dot(line), dot(line) })
+	end
+	return ui.column({ height = 44, width = 72, radius = 5, fill = on and "primary/0.18" or "on_surface/0.1" }, { bar, win({ flexGrow = 1 }) })
+end
+
 local function choiceControl(q)
 	local opts = optionList(q)
 	local value = tostring(answers[q.id])
@@ -153,7 +179,11 @@ local function choiceControl(q)
 		local cards = {}
 		for _, o in ipairs(opts) do
 			local on = tostring(o.value) == value
-			local kids = { ui.label({ text = str(o.label), fontSize = 13, fontWeight = on and "bold" or "normal", color = on and "primary" or "on_surface", maxLines = 1 }) }
+			local kids = {}
+			if o.diagram ~= nil then
+				table.insert(kids, diagram(tostring(o.diagram), on))
+			end
+			table.insert(kids, ui.label({ text = str(o.label), fontSize = 13, fontWeight = on and "bold" or "normal", color = on and "primary" or "on_surface", maxLines = 1 }))
 			if o.description ~= nil and o.description ~= "" then
 				table.insert(kids, ui.label({ text = str(o.description), fontSize = 10, color = "on_surface_variant", maxLines = 2 }))
 			end
@@ -162,6 +192,9 @@ local function choiceControl(q)
 		-- up to three cards sit side by side (rows do not wrap), four stack
 		if #opts <= 3 then
 			return ui.row({ gap = 8 }, cards)
+		end
+		if opts[1].diagram ~= nil then
+			return ui.column({ gap = 8 }, { ui.row({ gap = 8 }, { cards[1], cards[2] }), ui.row({ gap = 8 }, { cards[3], cards[4] }) })
 		end
 		return ui.column({ gap = 6 }, cards)
 	end

@@ -10,7 +10,7 @@ stub_id
 for p in greetd noctalia-greeter noctalia-greeter-apply-appearance polkit accountsservice; do printf '#!/bin/sh\nexit 0\n' > "$tmp/bin/$p"; done
 printf '#!/bin/sh\necho "${FAKE_ROOT_SRC:-/dev/nvme0n1p2}"\n' > "$tmp/bin/findmnt"
 printf '#!/bin/sh\nif [ "$FAKE_LUKS" = 1 ]; then printf "part\\ncrypt\\ndisk\\n"; else printf "part\\ndisk\\n"; fi\n' > "$tmp/bin/lsblk"
-printf '#!/bin/sh\n[[ "$*" == *"/etc/systemd/system/display-manager.service"* ]] && { echo /usr/lib/systemd/system/gdm.service; exit 0; }\nexec /usr/bin/readlink "$@"\n' > "$tmp/bin/readlink"
+printf '#!/usr/bin/env bash\n[[ "$*" == *"/etc/systemd/system/display-manager.service"* ]] && { echo /usr/lib/systemd/system/gdm.service; exit 0; }\nexec /usr/bin/readlink "$@"\n' > "$tmp/bin/readlink"
 stub systemctl 'echo "systemctl $*" >> "$LOG"; [[ "$*" == is-enabled*greetd* ]] && exit 0; exit 0'
 stub noctalia 'echo "noctalia $*" >> "$LOG"; exit 0'
 stub install 'a=(); skip=0; for x in "$@"; do if (( skip )); then skip=0; continue; fi; [[ $x == -o || $x == -g ]] && { skip=1; continue; }; a+=("$x"); done; echo "install ${a[*]}" >> "$LOG"; exec /usr/bin/install "${a[@]}"'

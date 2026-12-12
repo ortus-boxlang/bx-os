@@ -112,10 +112,19 @@ run "$binary" appearance status --json | jq -e '.data.layout == "floating" and .
 hypr "$binary" appearance windows size large >/dev/null; lookhas 'size = { 1100, 760 }' || fail 'windows size large'
 hypr "$binary" appearance windows chrome windows >/dev/null; run "$binary" appearance status --json | jq -e '.data.windows.chrome == "windows"' >/dev/null || fail 'windows chrome'
 hypr "$binary" appearance windows style mac >/dev/null; lookhas 'hl.plugin.load' && lookhas 'bar_buttons_alignment = "left"' && lookhas 'rgb(ff5f57)' && lookhas 'rgb(28c840)' || fail 'style mac writes the left dots'
+lookhas "bxos-no-bar-tiled" || fail "tiled windows get no bar"
 hypr "$binary" appearance windows style windows >/dev/null; lookhas 'bar_buttons_alignment = "right"' && ! lookhas 'rgb(ff5f57)' || fail 'style windows writes right buttons'
 hypr "$binary" appearance windows style tiling >/dev/null; ! lookhas 'hyprbars' || fail 'tiling has no title bars'
 hypr "$binary" appearance windows style tiling >/dev/null; ! lookhas 'bxos-floating-size' && lookhas 'float = false' || fail 'style tiling drops the floating size'
 [[ "$(code "$binary" appearance windows style cosmic)" == 2 ]] || fail 'bad style'
+gtk3="$tmp/cfg/gtk-3.0/settings.ini"; gtk4="$tmp/cfg/gtk-4.0/settings.ini"
+mkdir -p "$tmp/cfg/gtk-3.0"; printf '[Settings]\ngtk-theme-name=Adwaita\n' > "$gtk3"
+hypr "$binary" appearance windows chrome mac >/dev/null
+grep -qx 'gtk-decoration-layout=close,minimize,maximize:' "$gtk3" && grep -qx 'gtk-decoration-layout=close,minimize,maximize:' "$gtk4" && grep -qx 'gtk-theme-name=Adwaita' "$gtk3" || fail "mac chrome writes the GTK left buttons and keeps other keys: $(cat "$gtk3")"
+hypr "$binary" appearance windows style windows >/dev/null
+grep -qx 'gtk-decoration-layout=:minimize,maximize,close' "$gtk3" && [[ "$(grep -c decoration-layout "$gtk3")" == 1 ]] || fail "windows style rewrites the GTK layout once: $(cat "$gtk3")"
+hypr "$binary" appearance windows chrome none >/dev/null
+! grep -q decoration-layout "$gtk3" "$gtk4" && grep -qx 'gtk-theme-name=Adwaita' "$gtk3" || fail 'chrome none removes the GTK layout'
 [[ "$(code "$binary" appearance windows chrome blue)" == 2 ]] || fail 'bad chrome'
 
 hypr "$binary" appearance layout columns >/dev/null; lookhas 'layout = "master"' && lookhas 'master = { orientation = "center", mfact = 0.34 }' && lookhas 'float = false' || fail 'layout columns is the centred master and turns off float-by-default'
