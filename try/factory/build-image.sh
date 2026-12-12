@@ -170,8 +170,9 @@ phase_finish() {
 	if [[ -f "$mnt/usr/lib/systemd/system/bxos-first-boot.service" ]]; then chroot_run systemctl enable bxos-first-boot.service; else echo "finish: no bxos-first-boot.service in this bxos (first boot stays manual)"; fi
 	if [[ "$DEBUG" == 1 ]]; then chroot_run passwd -d root >/dev/null; echo "finish: DEBUG image, root has no password"; else chroot_run passwd -l root >/dev/null; fi
 	chroot_run pacman -Scc --noconfirm >/dev/null 2>&1 || true
-	# autodetect would only keep the modules of the build machine; the first image boots on any VM (later kernels detect on the VM)
-	chroot_run mkinitcpio -P -S autodetect > "$OUT/mkinitcpio.log" 2>&1 || { echo "finish: mkinitcpio failed (see $OUT/mkinitcpio.log)" >&2; return 1; }
+	# autodetect would only keep the modules of the build machine; the first image boots on any VM (later kernels detect on the VM).
+	# -S is ignored with -P (presets), so the kernel and image are named
+	chroot_run mkinitcpio -k /boot/vmlinuz-linux -g /boot/initramfs-linux.img -S autodetect > "$OUT/mkinitcpio.log" 2>&1 || { echo "finish: mkinitcpio failed (see $OUT/mkinitcpio.log)" >&2; return 1; }
 	rm -f "$mnt"/etc/machine-id; touch "$mnt/etc/machine-id"
 	local u; u=$(blkid -s UUID -o value "$P2")
 	cat > /tmp/limine.conf <<-C
