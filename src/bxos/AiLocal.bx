@@ -171,18 +171,21 @@ class AiLocal {
 		return "http://" & host & ":" & arguments.state.serve.port;
 	}
 
-	// A request to the server, with the API key when it listens on the network: { ok, status, body }.
+	/**
+	 * Sends a request to the local AI server, with the API key when it listens on the network.
+	 *
+	 * @param state The saved Local AI state (its serve.listen and serve.port say where the server is).
+	 * @param method GET, POST or DELETE.
+	 * @param path The URL path, for example "/v1/models".
+	 * @param body JSON text to send, or "" for none.
+	 * @param maxTime Seconds before curl gives up.
+	 *
+	 * @return A struct { ok, status, body }; ok is true for a 2xx status, status is 0 when curl failed.
+	 */
 	struct function call( required struct state, required string method, required string path, string body = "", numeric maxTime = 30 ) {
-		var a = [ "curl", "-sS", "--max-time", arguments.maxTime, "-o", "-", "-w", chr( 10 ) & "%{http_code}", "-X", arguments.method ];
-		if ( arguments.state.serve.listen != "127.0.0.1" && fileExists( keyFile() ) ) { a.append( "-H" ); a.append( "Authorization: Bearer " & trim( fileRead( keyFile() ) ) ); }
-		if ( len( arguments.body ) ) { a.append( "-H" ); a.append( "Content-Type: application/json" ); a.append( "-d" ); a.append( arguments.body ); }
-		a.append( baseUrl( arguments.state ) & arguments.path );
-		var r = variables.proc.exec( a, arguments.maxTime + 10 );
-		if ( r.exitCode != 0 ) return { ok: false, status: 0, body: r.output };
-		var lines = listToArray( r.output, chr( 10 ), true );
-		var status = lines.len() ? int( val( lines[ lines.len() ] ) ) : 0;
-		lines.deleteAt( lines.len() );
-		return { ok: status >= 200 && status < 300, status: status, body: lines.toList( chr( 10 ) ) };
+		var headers = [];
+		if ( arguments.state.serve.listen != "127.0.0.1" && fileExists( keyFile() ) ) headers.append( "Authorization: Bearer " & trim( fileRead( keyFile() ) ) );
+		return new bxos.util.Http( variables.proc ).request( arguments.method, baseUrl( arguments.state ) & arguments.path, arguments.body, arguments.maxTime, headers );
 	}
 
 	// The models the server reports: { id : "loaded" | "unloaded" | ... }, {} when it does not answer.
