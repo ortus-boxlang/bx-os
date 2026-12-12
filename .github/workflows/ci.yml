@@ -569,3 +569,77 @@ jobs:
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_ACCESS_SECRET }}
           SOURCE_DIR: "build/s3"
           DEST_DIR: "ortussolutions/bxos"
+  hyprbars:
+    name: 7 - Build the title bar plugin (bxos-hyprbars, pacman repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    container: archlinux:latest
+    outputs:
+      mode: ${{ steps.repo.outputs.mode }}
+    steps:
+      - name: Install the build tools and the current Hyprland (the plugin loads only into the exact Hyprland it was built for)
+        run: |
+          set -euo pipefail
+          pacman -Syu --noconfirm --needed base-devel git cmake ninja pkgconf hyprland gnupg patch
+          useradd -m builder
+      - uses: actions/checkout@v4
+      - name: Build the package with makepkg (not as root)
+        run: |
+          set -euo pipefail
+          hypr="$(pacman -Q hyprland | awk '{print $2}' | sed 's/-[0-9]*$//')"
+          minor="$(echo "$hypr" | cut -d. -f1-2)"
+          # the hyprland-plugins tag for this Hyprland: the newest vMAJOR.MINOR.* tag
+          ref="$(git ls-remote --tags --refs https://github.com/hyprwm/hyprland-plugins.git "v${minor}.*" | awk -F/ '{print $NF}' | sort -V | tail -1)"
+          [[ -n "$ref" ]] || { echo "::error::no hyprland-plugins tag for Hyprland $hypr (looked for v${minor}.*)"; exit 1; }
+          echo "Hyprland $hypr, hyprland-plugins $ref"
+          git config --global --add safe.directory '*'
+          cp -r "$GITHUB_WORKSPACE" /home/builder/src && chown -R builder /home/builder/src
+          su builder -c "cd /home/builder/src/packaging/bxos-hyprbars && BXOS_HYPRLAND=$hypr BXOS_PLUGINS_REF=$ref PKGDEST=/home/builder/out makepkg --noconfirm --nodeps"
+          ls -l /home/builder/out
+          # the package must carry the plugin where `bxos appearance windows chrome` looks (loading it needs a running Hyprland, which CI has not)
+          pkg="$(ls /home/builder/out/bxos-hyprbars-*.pkg.tar.zst)"
+          tar -tf "$pkg" | grep -qx 'usr/lib/bxos/hyprbars.so'
+          mkdir -p "$GITHUB_WORKSPACE/pkgs" && cp "$pkg" "$GITHUB_WORKSPACE/pkgs/"
+      - name: Build the repository folder (signed when the key is set; the stable channel never ships unsigned)
+        id: repo
+        env:
+          BXOS_PKG_SIGNING_KEY: ${{ secrets.BXOS_PKG_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          mode="$(bash scripts/build-pkg-repo.sh build/packages/x86_64 pkgs/*.pkg.tar.zst)"
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          if [[ "$mode" == unsigned ]]; then
+            if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+              echo "::error::BXOS_PKG_SIGNING_KEY is missing: a stable release never publishes an unsigned package repository"; exit 1
+            fi
+            echo "::warning::BXOS_PKG_SIGNING_KEY is not set: the package repository is UNSIGNED (clients install with SigLevel = Optional TrustAll)"
+          fi
+          ls -l build/packages/x86_64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bxos-packages
+          path: build/packages
+          if-no-files-found: error
+  publish-packages:
+    name: 8 - Publish the package repository to S3
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/development' || startsWith(github.ref, 'refs/tags/v'))
+    needs: [hyprbars]
+    runs-on: ubuntu-latest
+    env:
+      HAS_S3: ${{ secrets.AWS_ACCESS_KEY != '' && secrets.AWS_ACCESS_SECRET != '' }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: bxos-packages
+          path: build/packages
+      - name: Upload to S3 (public-read; one folder per architecture under ortussolutions/bxos/packages)
+        if: env.HAS_S3 == 'true'
+        uses: jakejarvis/s3-sync-action@master
+        with:
+          args: --acl public-read
+        env:
+          AWS_S3_BUCKET: "downloads.ortussolutions.com"
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_ACCESS_SECRET }}
+          SOURCE_DIR: "build/packages"
+          DEST_DIR: "ortussolutions/bxos/packages"
