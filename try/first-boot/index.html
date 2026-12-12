@@ -237,7 +237,7 @@
 		
 		
 		
-			<details class="bxsites-toc-mobile toc-mobile d-xl-none"><summary class="toc-mobile__summary"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4v16"/><path d="M6 8h6"/><path d="M6 14h9"/><path d="M6 20h4"/></svg> On this page</summary><ul class="list-unstyled"><li class="toc-level-2"><a href="#rules">Rules</a></li><li class="toc-level-2"><a href="#the-flow">The flow</a></li><li class="toc-level-2"><a href="#the-screens">The screens</a></li><li class="toc-level-2"><a href="#what-create-does">What Create does</a></li><li class="toc-level-2"><a href="#where-the-code-goes">Where the code goes</a></li><li class="toc-level-2"><a href="#testing">Testing</a></li><li class="toc-level-2"><a href="#open-points">Open points</a></li></ul></details>
+			<details class="bxsites-toc-mobile toc-mobile d-xl-none"><summary class="toc-mobile__summary"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4v16"/><path d="M6 8h6"/><path d="M6 14h9"/><path d="M6 20h4"/></svg> On this page</summary><ul class="list-unstyled"><li class="toc-level-2"><a href="#rules">Rules</a></li><li class="toc-level-2"><a href="#the-flow">The flow</a></li><li class="toc-level-2"><a href="#the-screens">The screens</a></li><li class="toc-level-2"><a href="#what-create-does">What Create does</a></li><li class="toc-level-2"><a href="#the-command">The command</a></li><li class="toc-level-2"><a href="#where-the-code-goes">Where the code goes</a></li><li class="toc-level-2"><a href="#testing">Testing</a></li><li class="toc-level-2"><a href="#open-points">Open points</a></li></ul></details>
 		
 
 		
@@ -250,7 +250,8 @@
 <li>It always asks for a real account. There is no shared default account and no quick start.</li>
 <li>It runs once. When it finishes it writes <code>/var/lib/bxos/first-boot.json</code> and never starts again.</li>
 <li>It never asks for anything the host already knows. In the <code>try</code> edition keyboard, language and time zone are filled in from the host, and the person can change them.</li>
-<li>Personal setup (git identity, SSH keys, AI keys, apps beyond the defaults) is not part of it. <code>bxos welcome</code> offers it on the desktop.</li>
+<li>The image already has everything installed and set up with the wizard's defaults (see <a href="/try/full-os-mode/index.html">full OS mode</a>). First boot does not run the wizard again and downloads nothing.</li>
+<li>Personal setup (git identity, SSH keys, AI keys, apps beyond the defaults) is not part of it. <code>bxos welcome</code> offers it on the desktop, and <code>bxos init</code> changes any choice.</li>
 </ul>
 <h2 id="the-flow"><a href="#the-flow" id="the-flow" name="the-flow" class="anchor"></a>The flow</h2>
 <pre><code class="language-mermaid">flowchart TD
@@ -262,7 +263,7 @@
   E --&gt; F[Time zone]
   F --&gt; G[Account]
   G --&gt; H[Confirm]
-  H --&gt; I[Create the account and apply the user part of the wizard]
+  H --&gt; I[Create the account from the image's template home]
   I --&gt; J[Sign in once through the login screen]
   J --&gt; K[BxOS desktop, then bxos welcome]
 </code></pre>
@@ -285,12 +286,20 @@
 <ol>
 <li>Creates the account with <code>useradd</code>, in the <code>wheel</code> group, and sets the password.</li>
 <li>Writes the locale, keyboard (console and XKB) and time zone. With <strong>Same as host</strong>, the guest package keeps the zone following the host.</li>
-<li>Applies the user part of the wizard to the new home from <code>/usr/share/bxos/first-user.json</code> (see image mode in <a href="/try/full-os-mode/index.html">full OS mode</a>).</li>
+<li><code>useradd -m</code> copies the template home from <code>/etc/skel</code> (the defaults, already applied); the step then replaces <code>@BXOS_HOME@</code> with the new home in the files listed in <code>/usr/share/bxos/skel-paths.txt</code>.</li>
 <li>Sets the hostname to <code>bxos</code> unless the host gave one.</li>
 <li>Writes <code>/var/lib/bxos/first-boot.json</code> (the time, the image version, the account name; never the password).</li>
 <li>Asks the login manager (SDDM) to sign in that account once, then the desktop opens. Later boots show the normal login screen.</li>
 </ol>
 <p>Each step is logged to <code>/var/log/bxos/first-boot.log</code>. A step that fails shows the error and a <strong>Try again</strong> button; the form keeps what was typed (except the password).</p>
+<h2 id="the-command"><a href="#the-command" id="the-command" name="the-command" class="anchor"></a>The command</h2>
+<p><code>bxos first-boot [--answers FILE] [--dry-run] [--json]</code>, hidden from help, run as root.</p>
+<ul>
+<li>No arguments: the pages above on the console, then Create.</li>
+<li><code>--answers FILE</code>: no pages; the answers come from a JSON file (<code>{ full_name, username, password, keyboard, locale, timezone, hostname }</code>), for tests and unattended images. The file is deleted after it is read when it is under <code>/run</code>.</li>
+<li><code>--dry-run</code>: prints the plan (the commands Create would run, the password never shown) and changes nothing.</li>
+<li>Exit 0 when done or when there is nothing to do (not full OS mode, the done file exists, or an account exists); 2 for answers that fail the checks (the errors are listed); 4 when it is not run as root; 5 when a step fails.</li>
+</ul>
 <h2 id="where-the-code-goes"><a href="#where-the-code-goes" id="where-the-code-goes" name="where-the-code-goes" class="anchor"></a>Where the code goes</h2>
 <ul>
 <li><code>src/bxos/FirstBoot.bx</code>: the step's logic (checks, the plan of what Create does, running it), testable without a console.</li>
@@ -313,7 +322,7 @@
 
 	
 	
-		<div class="page-meta"><a href="https://github.com/ortus-boxlang/bx-os/edit/development/docs/try/first-boot.md" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg> Edit this page</a><a href="/try/first-boot.md" download><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="M8 15v-3l1.5 2 1.5-2v3"/><path d="M14.5 12v4M13 15.5l1.5 1.5 1.5-1.5"/></svg> Download Markdown</a><span class="page-meta__item"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg> Last updated Dec 12, 2026, 12&#x3a;33&#x3a;15 AM</span><a href="https://github.com/ortus-boxlang/bx-os/issues/new?title=Issue%20with%3A%20First%20boot&amp;body=Found%20on%3A%20https%3A%2F%2Fbxos.boxlang.io%2Ftry%2Ffirst-boot%2Findex.html" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg> Report an issue</a></div>
+		<div class="page-meta"><a href="https://github.com/ortus-boxlang/bx-os/edit/development/docs/try/first-boot.md" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg> Edit this page</a><a href="/try/first-boot.md" download><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="M8 15v-3l1.5 2 1.5-2v3"/><path d="M14.5 12v4M13 15.5l1.5 1.5 1.5-1.5"/></svg> Download Markdown</a><span class="page-meta__item"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg> Last updated Dec 12, 2026, 12&#x3a;39&#x3a;24 AM</span><a href="https://github.com/ortus-boxlang/bx-os/issues/new?title=Issue%20with%3A%20First%20boot&amp;body=Found%20on%3A%20https%3A%2F%2Fbxos.boxlang.io%2Ftry%2Ffirst-boot%2Findex.html" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg> Report an issue</a></div>
 	
 </article>
 
@@ -357,7 +366,7 @@
 			
 			
 				<aside class="col-xl-2 toc-sidebar d-none d-xl-block">
-					<nav class="toc bxsites-toc mb-4" aria-label="On this page"><div class="toc-title bxsites-toc__title"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4v16"/><path d="M6 8h6"/><path d="M6 14h9"/><path d="M6 20h4"/></svg> On this page</div><ul class="list-unstyled"><li class="toc-level-2"><a href="#rules">Rules</a></li><li class="toc-level-2"><a href="#the-flow">The flow</a></li><li class="toc-level-2"><a href="#the-screens">The screens</a></li><li class="toc-level-2"><a href="#what-create-does">What Create does</a></li><li class="toc-level-2"><a href="#where-the-code-goes">Where the code goes</a></li><li class="toc-level-2"><a href="#testing">Testing</a></li><li class="toc-level-2"><a href="#open-points">Open points</a></li></ul></nav>
+					<nav class="toc bxsites-toc mb-4" aria-label="On this page"><div class="toc-title bxsites-toc__title"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4v16"/><path d="M6 8h6"/><path d="M6 14h9"/><path d="M6 20h4"/></svg> On this page</div><ul class="list-unstyled"><li class="toc-level-2"><a href="#rules">Rules</a></li><li class="toc-level-2"><a href="#the-flow">The flow</a></li><li class="toc-level-2"><a href="#the-screens">The screens</a></li><li class="toc-level-2"><a href="#what-create-does">What Create does</a></li><li class="toc-level-2"><a href="#the-command">The command</a></li><li class="toc-level-2"><a href="#where-the-code-goes">Where the code goes</a></li><li class="toc-level-2"><a href="#testing">Testing</a></li><li class="toc-level-2"><a href="#open-points">Open points</a></li></ul></nav>
 				</aside>
 			
 		</div>
