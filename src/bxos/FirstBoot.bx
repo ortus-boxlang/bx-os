@@ -1,14 +1,17 @@
 /**
  * `bxos first-boot`: creates the account on the first boot of a full OS machine (docs/try/first-boot.md). Four pages, in Omarchy's order:
  * Language, Keyboard, Time zone and Account (full name, username, password). In Try the first three start at what the host said. Then the
- * account is made from the image's template home and the desktop starts. Network needs no page: a Try VM gets it from the host. The image already has everything installed and set up with the defaults, so nothing is downloaded.
+ * account is made from the image's template home and the desktop starts. Network needs no page in Try: the VM gets it from the host. An
+ * installed machine (edition iso) with no working connection gets a Wi-Fi page first, with Skip. The image already has everything installed
+ * and set up with the defaults, so nothing is downloaded.
  *
  * Pure parts (facts in, answers or a plan out) are unit tested: defaults(), suggestUsername(), check(), plan(). gather() reads the machine,
  * apply() runs the plan, run() is the command. The password never reaches a file BxOS keeps, a log, the plan text or --json.
  *
  * Files (each with a BXOS_* override for tests): the done file /var/lib/bxos/first-boot.json (BXOS_FIRST_BOOT_DONE), the users
  * /etc/passwd (BXOS_PASSWD_FILE), the host settings /run/bxos-try/host.json (BXOS_TRY_HOST_FILE), the template's home paths
- * /usr/share/bxos/skel-paths.txt (BXOS_SKEL_PATHS), the homes /home (BXOS_HOMES_DIR) and the log /var/log/bxos/first-boot.log (BXOS_FIRST_BOOT_LOG).
+ * /usr/share/bxos/skel-paths.txt (BXOS_SKEL_PATHS), the homes /home (BXOS_HOMES_DIR), the log /var/log/bxos/first-boot.log (BXOS_FIRST_BOOT_LOG)
+ * and the Wi-Fi keyfiles /etc/NetworkManager/system-connections (BXOS_NM_CONNECTIONS).
  */
 class FirstBoot {
 	/**
@@ -53,7 +56,7 @@ class FirstBoot {
 	 */
 	function reservedNames() {
 		return [ "root", "bin", "daemon", "mail", "ftp", "http", "nobody", "dbus", "systemd-journal-remote", "systemd-network", "systemd-oom",
-			"systemd-resolve", "systemd-timesync", "systemd-coredump", "uuidd", "polkitd", "sddm", "rtkit", "avahi", "git", "colord", "bxos-build",
+			"systemd-resolve", "systemd-timesync", "systemd-coredump", "uuidd", "polkitd", "sddm", "greeter", "rtkit", "avahi", "git", "colord", "bxos-build",
 			"admin", "sudo", "wheel", "users", "guest", "bxos" ];
 	}
 
@@ -86,8 +89,115 @@ class FirstBoot {
 			fullOs: fos.active(), edition: fos.edition(), image: fos.image(), doneFile: doneFile, done: fileExists( doneFile ),
 			partialFile: partialFile, partial: partial,
 			users: users, hasAccount: users.filter( function( u ) { return u.uid >= 1000 && u.uid < 60000; } ).len() > 0,
-			host: isStruct( host ) ? host : {}, skelPaths: skel, homesDir: variables.env.named( "homesDir", "/home" ), isRoot: variables.proc.isRoot()
+			host: isStruct( host ) ? host : {}, skelPaths: skel, homesDir: variables.env.named( "homesDir", "/home" ), isRoot: variables.proc.isRoot(),
+			wifi: fos.edition() == "iso" ? readWifi() : { show: false, networks: [] }, nmConnections: variables.env.named( "nmConnections", "/etc/NetworkManager/system-connections" )
 		};
+	}
+
+	/**
+	 * What the Wi-Fi page needs: shown only when NetworkManager has a Wi-Fi device and the machine is not online.
+	 *
+	 * @return { show, networks: [ { ssid, security } ] } (see wifiNetworks()).
+	 */
+	function readWifi() {
+		var none = { show: false, networks: [] };
+		if ( !variables.proc.has( "nmcli" ) ) return none;
+		var nm = function( words ) {
+			var argv = [ "nmcli", "-t" ];
+			for ( var w in words ) argv.append( w );
+			var r = variables.proc.exec( argv, 30 );
+			return r.exitCode == 0 ? r.output : "";
+		};
+		if ( trim( nm( [ "-f", "CONNECTIVITY", "general" ] ) ) == "full" ) return none;
+		if ( !reFind( "(^|\n)wifi(\n|$)", nm( [ "-f", "TYPE", "device" ] ) ) ) return none;
+		var nets = wifiNetworks( nm( [ "-f", "SSID,SECURITY,SIGNAL", "device", "wifi", "list", "--rescan", "yes" ] ) );
+		return { show: true, networks: nets };
+	}
+
+	/**
+	 * The networks first boot can join, from `nmcli -t -f SSID,SECURITY,SIGNAL device wifi list`. Pure.
+	 * Hidden names, enterprise (802.1X) and WEP networks are left out: they are joined later from the panel. Each name once, strongest first.
+	 *
+	 * @param text nmcli's terse output (colons inside a name are written \:).
+	 *
+	 * @return An array of { ssid, security: "" (open), "wpa-psk" or "sae" (WPA3 only) }.
+	 */
+	function wifiNetworks( text ) {
+		var rows = [];
+		for ( var line in listToArray( arguments.text, chr( 10 ) ) ) {
+			// the fields are split on colons that are not escaped
+			var parts = [];
+			var cur = "";
+			var i = 1;
+			while ( i <= len( line ) ) {
+				var ch = mid( line, i, 1 );
+				if ( ch == chr( 92 ) && i < len( line ) ) { cur &= mid( line, i + 1, 1 ); i += 2; continue; }
+				if ( ch == ":" ) { parts.append( cur ); cur = ""; i++; continue; }
+				cur &= ch; i++;
+			}
+			parts.append( cur );
+			if ( parts.len() < 3 || !len( trim( parts[ 1 ] ) ) ) continue;
+			var sec = uCase( parts[ 2 ] );
+			if ( find( "802.1X", sec ) || find( "WEP", sec ) ) continue;
+			var mgmt = ( !len( trim( sec ) ) || trim( sec ) == "--" ) ? "" : ( find( "WPA3", sec ) && !find( "WPA2", sec ) && !find( "WPA1", sec ) ? "sae" : "wpa-psk" );
+			rows.append( { ssid: parts[ 1 ], security: mgmt, signal: val( parts[ 3 ] ) } );
+		}
+		rows.sort( function( a, b ) { return b.signal - a.signal; } );
+		var seen = {};
+		var out = [];
+		for ( var r in rows ) {
+			if ( structKeyExists( seen, r.ssid ) ) continue;
+			seen[ r.ssid ] = true;
+			out.append( { ssid: r.ssid, security: r.security } );
+		}
+		return out;
+	}
+
+	/**
+	 * The Wi-Fi page's options: each network, then Skip. Pure.
+	 *
+	 * @param facts From gather().
+	 *
+	 * @return An array of { value, label }.
+	 */
+	function wifiOptions( facts ) {
+		var out = ( arguments.facts.wifi.networks ?: [] ).map( function( n ) { return { value: n.ssid, label: n.ssid & ( len( n.security ) ? "" : "  (open)" ) }; } );
+		out.append( { value: "skip", label: "Skip, connect later from the panel" } );
+		return out;
+	}
+
+	/**
+	 * The network chosen on the Wi-Fi page. Pure.
+	 *
+	 * @param a The answers.
+	 * @param facts From gather().
+	 *
+	 * @return { ssid, security } or {} for none.
+	 */
+	function wifiChoice( a, facts ) {
+		var ssid = arguments.a.wifi ?: "";
+		if ( !len( ssid ) || ssid == "skip" ) return {};
+		for ( var n in ( arguments.facts.wifi.networks ?: [] ) ) if ( n.ssid == ssid ) return n;
+		return { ssid: ssid, security: "wpa-psk" };
+	}
+
+	/**
+	 * A NetworkManager keyfile that joins one network, so the password is never on a command line. Pure.
+	 *
+	 * @param ssid The network name.
+	 * @param security "" (open), "wpa-psk" or "sae".
+	 * @param password The password ("" for an open network).
+	 * @param uuid The connection UUID.
+	 *
+	 * @return The file's text.
+	 */
+	function wifiKeyfile( ssid, security, password, uuid ) {
+		var nl = chr( 10 );
+		var t = "[connection]" & nl & "id=" & arguments.ssid & nl & "uuid=" & arguments.uuid & nl & "type=wifi" & nl & nl;
+		t &= "[wifi]" & nl & "mode=infrastructure" & nl & "ssid=" & arguments.ssid & nl & nl;
+		if ( len( arguments.security ) ) t &= "[wifi-security]" & nl & "key-mgmt=" & arguments.security & nl & "psk=" & arguments.password & nl & nl;
+		t &= "[ipv4]" & nl & "method=auto" & nl & nl & "[ipv6]" & nl & "method=auto" & nl;
+		return t;
 	}
 
 	/**
@@ -140,13 +250,15 @@ class FirstBoot {
 	 *
 	 * @param facts From gather().
 	 *
-	 * @return { full_name: "", username: "", locale (an ID like en_US), keyboard (a catalog ID like us-intl), timezone, hostname }.
+	 * @return { full_name: "", username: "", locale (an ID like en_US), keyboard (a catalog ID like us-intl), timezone, hostname, git_name: "", git_email: "",
+	 *         ssh_key: "yes", git_signing: "yes" }.
 	 */
 	function defaults( facts ) {
 		var h = arguments.facts.host ?: {};
 		var pick = function( key, fallback ) { return structKeyExists( h, key ) && isSimpleValue( h[ key ] ) && len( trim( h[ key ] ) ) ? trim( h[ key ] ) : fallback; };
 		var loc = localeId( pick( "locale", "en_US" ) );
-		return { full_name: "", username: "", locale: len( loc ) ? loc : "en_US", keyboard: pick( "keyboard", "us" ), timezone: pick( "timezone", "UTC" ), hostname: pick( "hostname", "bxos" ) };
+		return { full_name: "", username: "", locale: len( loc ) ? loc : "en_US", keyboard: pick( "keyboard", "us" ), timezone: pick( "timezone", "UTC" ), hostname: pick( "hostname", "bxos" ),
+			git_name: "", git_email: "", ssh_key: "yes", git_signing: "yes" };
 	}
 
 	/**
@@ -301,6 +413,21 @@ class FirstBoot {
 		var tz = arguments.a.timezone ?: "";
 		if ( !reFind( "^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+){0,2}$", tz ) ) errors.append( "Time zone: a zone such as America/Chicago or UTC" );
 		else if ( directoryExists( arguments.facts.zoneinfo ?: "" ) && !fileExists( arguments.facts.zoneinfo & "/" & tz ) ) errors.append( "Time zone: " & tz & " is not a zone this system knows" );
+		var net = wifiChoice( arguments.a, arguments.facts );
+		if ( !structIsEmpty( net ) ) {
+			if ( reFind( "[[:cntrl:]]", net.ssid ) || left( net.ssid, 1 ) == " " ) errors.append( "Wi-Fi: pick a network from the list" );
+			else if ( len( net.security ) && len( arguments.a.wifi_password ?: "" ) < 8 ) errors.append( "Wi-Fi: type the password of " & net.ssid & " (at least 8 characters)" );
+			else if ( reFind( "[[:cntrl:]]", arguments.a.wifi_password ?: "" ) ) errors.append( "Wi-Fi: no line breaks in the password" );
+		}
+		var gitName = trim( arguments.a.git_name ?: "" );
+		if ( find( chr( 34 ), gitName ) || reFind( "[[:cntrl:]<>]", gitName ) ) errors.append( "Git name: no quotes, angle brackets or control characters" );
+		var gitMail = trim( arguments.a.git_email ?: "" );
+		if ( len( gitMail ) && !reFind( "^[^@[:space:]<>]+@[^@[:space:]<>]+\.[^@[:space:]<>]+$", gitMail ) ) errors.append( "Git email: an address like alex@example.com" );
+		if ( ( arguments.a.ssh_key ?: "no" ) == "yes" ) {
+			var sp = arguments.a.ssh_passphrase ?: "";
+			if ( len( sp ) && len( sp ) < 5 ) errors.append( "Key passphrase: at least 5 characters, or leave it empty" );
+			else if ( reFind( "[[:cntrl:]]", sp ) ) errors.append( "Key passphrase: no line breaks" );
+		}
 		if ( len( arguments.a.hostname ?: "" ) && !reFind( "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$", arguments.a.hostname ) ) errors.append( "Computer name: lower case letters, digits and -, at most 63 characters" );
 		return errors;
 	}
@@ -325,6 +452,9 @@ class FirstBoot {
 		if ( len( left ) && ( arguments.facts.users ?: [] ).filter( function( u ) { return u.name == left; } ).len() ) {
 			steps.append( { id: "undo", title: "remove the account " & left & " a stopped first boot left behind", argv: [ "userdel", "-r", left ] } );
 		}
+		// optional: a wrong password or a weak signal never stops the account; the panel joins later
+		var net = wifiChoice( arguments.a, arguments.facts );
+		if ( !structIsEmpty( net ) ) steps.append( { id: "wifi", title: "join the Wi-Fi network " & net.ssid, internal: true, optional: true } );
 		steps.append( { id: "begin", title: "remember that first boot is making " & user & " (" & ( arguments.facts.partialFile ?: "" ) & ")", internal: true } );
 		// useradd copies the whole template home, which takes minutes on a slow disk
 		steps.append( { id: "account", title: "create the account " & user & " (" & trim( arguments.a.full_name ) & ") from the template home", argv: [ "useradd", "-m", "-G", "wheel", "-c", trim( arguments.a.full_name ), user ], timeout: 3600 } );
@@ -342,6 +472,15 @@ class FirstBoot {
 		if ( len( k.variant ) ) { x11.append( "" ); x11.append( k.variant ); }
 		steps.append( { id: "x11-keymap", title: "login screen keyboard " & arguments.a.keyboard, argv: x11, optional: true } );
 		if ( arguments.a.keyboard != "us" ) steps.append( { id: "layouts", title: "keyboard " & arguments.a.keyboard & " on the desktop", argv: [ "runuser", "-u", user, "--", "bxos", "input", "layouts", arguments.a.keyboard ], optional: true } );
+		// the developer parts run as the new user and are optional: none of them stops the account
+		var gname = len( trim( arguments.a.git_name ?: "" ) ) ? trim( arguments.a.git_name ) : trim( arguments.a.full_name );
+		var gmail = trim( arguments.a.git_email ?: "" );
+		var asUser = [ "runuser", "-u", user, "--" ];
+		steps.append( { id: "git-name", title: "git user.name " & gname, argv: asUser.merge( [ "git", "config", "--global", "user.name", gname ] ), optional: true } );
+		if ( len( gmail ) ) steps.append( { id: "git-email", title: "git user.email " & gmail, argv: asUser.merge( [ "git", "config", "--global", "user.email", gmail ] ), optional: true } );
+		var sshOn = ( arguments.a.ssh_key ?: "no" ) == "yes";
+		if ( sshOn ) steps.append( { id: "ssh-key", title: "create the SSH key " & home & "/.ssh/id_ed25519 (" & ( len( arguments.a.ssh_passphrase ?: "" ) ? "with a passphrase" : "no passphrase" ) & ")", internal: true, optional: true } );
+		if ( sshOn && len( gmail ) && ( arguments.a.git_signing ?: "no" ) == "yes" ) steps.append( { id: "git-signing", title: "sign commits and tags with that key", argv: asUser.merge( [ "bxos", "git", "signing", "on", "--yes" ] ), optional: true } );
 		steps.append( { id: "timezone", title: "time zone " & arguments.a.timezone, argv: [ "timedatectl", "set-timezone", arguments.a.timezone ] } );
 		if ( len( arguments.a.hostname ?: "" ) ) steps.append( { id: "hostname", title: "computer name " & arguments.a.hostname, argv: [ "hostnamectl", "set-hostname", arguments.a.hostname ] } );
 		steps.append( { id: "done", title: "remember that first boot ran (" & arguments.facts.doneFile & ")", internal: true } );
@@ -416,9 +555,49 @@ class FirstBoot {
 	}
 
 	/**
+	 * Creates the new user's SSH key as that user. An existing key is kept. A passphrase reaches ssh-keygen through SSH_ASKPASS (forced): a
+	 * helper in a folder only the user can read prints it from a file there, and the folder is removed at once. It is never on a command line.
+	 *
+	 * @param p The plan.
+	 * @param a The answers (ssh_passphrase, git_email).
+	 *
+	 * @return "" when it worked or the key exists, else what went wrong.
+	 */
+	function sshKeyStep( p, a ) {
+		var key = arguments.p.home & "/.ssh/id_ed25519";
+		if ( fileExists( key ) ) return "";
+		var comment = len( trim( arguments.a.git_email ?: "" ) ) ? trim( arguments.a.git_email ) : arguments.p.user & "@" & ( len( arguments.a.hostname ?: "" ) ? arguments.a.hostname : "bxos" );
+		var gen = [ "ssh-keygen", "-q", "-t", "ed25519", "-C", comment, "-f", key ];
+		var pass = arguments.a.ssh_passphrase ?: "";
+		var asUser = [ "runuser", "-u", arguments.p.user, "--" ];
+		if ( !len( pass ) ) {
+			gen.append( "-N" ); gen.append( "" );
+			var r0 = variables.proc.exec( asUser.merge( gen ), 120 );
+			return r0.exitCode == 0 ? "" : "ssh-keygen exited " & r0.exitCode;
+		}
+		var dir = arguments.p.home & "/.cache/bxos-first-boot-key";
+		try {
+			var mk = variables.proc.exec( asUser.merge( [ "install", "-d", "-m", "700", dir ] ), 30 );
+			if ( mk.exitCode != 0 ) return "could not make " & dir;
+			fileWrite( dir & "/pass", "" );
+			variables.proc.exec( [ "chmod", "600", dir & "/pass" ], 15 );
+			fileWrite( dir & "/pass", pass );
+			fileWrite( dir & "/askpass", "##!/bin/sh" & chr( 10 ) & 'cat "$(dirname "$0")/pass"' & chr( 10 ) );
+			variables.proc.exec( [ "chmod", "700", dir & "/askpass" ], 15 );
+			variables.proc.exec( [ "chown", arguments.p.user, dir & "/pass", dir & "/askpass" ], 15 );
+			var r = variables.proc.exec( asUser.merge( [ "env", "SSH_ASKPASS=" & dir & "/askpass", "SSH_ASKPASS_REQUIRE=force" ] ).merge( gen ), 120 );
+			return r.exitCode == 0 ? "" : "ssh-keygen exited " & r.exitCode;
+		} catch ( any e ) {
+			return "could not stage the passphrase: " & e.message;
+		} finally {
+			try { if ( directoryExists( dir ) ) directoryDelete( dir, true ); } catch ( any ignored ) {}
+		}
+	}
+
+	/**
 	 * One step done in process.
 	 *
-	 * @param id begin, password, home-paths or done.
+	 * @param id wifi, ssh-key, begin, password, home-paths or done.
 	 * @param p The plan.
 	 * @param a The answers.
 	 * @param facts From gather().
@@ -426,6 +605,24 @@ class FirstBoot {
 	 * @return "" when it worked, else what went wrong.
 	 */
 	function internalStep( id, p, a, facts ) {
+		if ( arguments.id == "ssh-key" ) return sshKeyStep( arguments.p, arguments.a );
+		if ( arguments.id == "wifi" ) {
+			// a root-only keyfile NetworkManager reads, so the Wi-Fi password is never on a command line
+			var net = wifiChoice( arguments.a, arguments.facts );
+			var dir = arguments.facts.nmConnections;
+			var kf = dir & "/" & reReplace( net.ssid, "[^A-Za-z0-9_-]", "_", "all" ) & ".nmconnection";
+			try {
+				if ( !directoryExists( dir ) ) directoryCreate( dir, true, true );
+				fileWrite( kf, "" );
+				variables.proc.exec( [ "chmod", "600", kf ], 15 );
+				fileWrite( kf, wifiKeyfile( net.ssid, net.security, arguments.a.wifi_password ?: "", lCase( createObject( "java", "java.util.UUID" ).randomUUID().toString() ) ) );
+			} catch ( any e ) {
+				return "could not write " & kf & ": " & e.message;
+			}
+			variables.proc.exec( [ "nmcli", "connection", "reload" ], 30 );
+			var r = variables.proc.exec( [ "nmcli", "connection", "up", "id", net.ssid ], 90 );
+			return r.exitCode == 0 ? "" : "nmcli could not join " & net.ssid & " (exit " & r.exitCode & ")";
+		}
 		if ( arguments.id == "password" ) {
 			// chpasswd reads "user:password" from a root-only file, deleted at once; the password is never on a command line
 			var sf = new bxos.util.SystemFile( variables.proc );
@@ -508,7 +705,7 @@ class FirstBoot {
 		var hostNote = fromHost ? " Picked from your computer; change it if you like." : "";
 		var intro = "Create your account. Everything else is installed and ready.";
 		if ( arguments.errors.len() ) intro = "Please fix: " & arguments.errors.toList( "; " ) & ".";
-		return {
+		var out = {
 			title: "BxOS", tagline: arguments.facts.edition == "try" ? "Try BxOS " & arguments.facts.image : "Welcome to BxOS",
 			pages: [
 				{ id: "language", title: "Language", intro: "The language of menus, dates and numbers." & hostNote, questions: [
@@ -526,10 +723,24 @@ class FirstBoot {
 						{ type: "text", id: "full_name", label: "Full name", placeholder: "Alex Doe" },
 						{ type: "text", id: "username", label: "Username", placeholder: "alex", emptyLabel: "made from your first name", help: "Lower case, starts with a letter. Left empty, it is made from your first name." },
 						{ type: "secret", id: "password", env: "password", label: "Password", help: "Typed hidden. It is also your sudo password.", placeholder: "type it, Enter keeps it", storedLabel: "typed", emptyLabel: "not typed yet" },
-						{ type: "secret", id: "password_again", env: "password_again", label: "Password again", placeholder: "type it again", storedLabel: "typed", emptyLabel: "not typed yet" }
+						{ type: "secret", id: "password_again", env: "password_again", label: "Password again", placeholder: "type it again", storedLabel: "typed", emptyLabel: "not typed yet" },
+						{ type: "text", id: "git_name", label: "Git name", placeholder: "Alex Doe", emptyLabel: "your full name", help: "The name on your commits. Left empty, your full name." },
+						{ type: "text", id: "git_email", label: "Git email", placeholder: "alex@example.com", emptyLabel: "not set", help: "The email on your commits and your SSH key. Optional." },
+						{ type: "choice", id: "ssh_key", label: "SSH key", options: [ { value: "yes", label: "Create one (ed25519)" }, { value: "no", label: "Not now" } ] },
+						{ type: "secret", id: "ssh_passphrase", env: "ssh_passphrase", label: "Key passphrase", help: "Asked when the key is used. Empty for none, otherwise at least 5 characters.", placeholder: "type it, Enter keeps it", storedLabel: "typed", emptyLabel: "none", when: { id: "ssh_key", equals: "yes" } },
+						{ type: "choice", id: "git_signing", label: "Sign commits", help: "Signs your commits and tags with the SSH key. Needs the Git email.", options: [ { value: "yes", label: "Yes, with the SSH key" }, { value: "no", label: "No" } ], when: { id: "ssh_key", equals: "yes" } }
 					] }
 			]
 		};
+		// an installed machine with no connection: Wi-Fi first, so the rest can use the network (never in Try: the host gives it)
+		if ( arguments.facts.wifi.show ?: false ) {
+			var secured = ( arguments.facts.wifi.networks ?: [] ).filter( function( n ) { return len( n.security ); } ).map( function( n ) { return n.ssid; } );
+			out.pages.prepend( { id: "network", title: "Wi-Fi", intro: "No wired connection. Pick a Wi-Fi network, or skip and connect later from the panel.", questions: [
+						{ type: "choice", id: "wifi", label: "Network", options: wifiOptions( arguments.facts ) },
+						{ type: "secret", id: "wifi_password", env: "wifi_password", label: "Wi-Fi password", placeholder: "type it, Enter keeps it", storedLabel: "typed", emptyLabel: "not typed yet", when: { id: "wifi", in: secured } }
+					] } );
+		}
+		return out;
 	}
 
 	/**
@@ -552,11 +763,13 @@ class FirstBoot {
 			var a = resolve( r.answers );
 			a.password = secrets.password ?: "";
 			a.password_again = secrets.password_again ?: "";
+			a.wifi_password = secrets.wifi_password ?: "";
+			a.ssh_passphrase = secrets.ssh_passphrase ?: "";
 			if ( !len( trim( a.username ?: "" ) ) ) a.username = suggestUsername( a.full_name ?: "" );
 			a.hostname = preset.hostname;
 			errors = check( a, arguments.facts );
 			if ( !errors.len() ) return { outcome: "done", answers: a };
-			for ( var k in [ "full_name", "username", "keyboard", "locale", "timezone" ] ) preset[ k ] = a[ k ] ?: "";
+			for ( var k in [ "full_name", "username", "keyboard", "locale", "timezone", "wifi", "git_name", "git_email", "ssh_key", "git_signing" ] ) preset[ k ] = a[ k ] ?: "";
 		}
 	}
 
@@ -587,6 +800,8 @@ class FirstBoot {
 			for ( var k in given ) if ( isSimpleValue( given[ k ] ) ) a[ k ] = trim( given[ k ] & "" );
 			if ( structKeyExists( given, "password" ) ) a.password = given.password & "";
 			if ( !structKeyExists( given, "password_again" ) ) a.password_again = a.password ?: "";
+			if ( structKeyExists( given, "wifi_password" ) ) a.wifi_password = given.wifi_password & "";
+			if ( structKeyExists( given, "ssh_passphrase" ) ) a.ssh_passphrase = given.ssh_passphrase & "";
 			a = resolve( a );
 			if ( !len( a.username ?: "" ) ) a.username = suggestUsername( a.full_name ?: "" );
 		} else {

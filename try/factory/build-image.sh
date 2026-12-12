@@ -9,7 +9,10 @@
 #   OUT=/out                  where the disk goes ($OUT/bxos-try-ARCH.img) and the logs
 #   SRC=/src                  a bx-os checkout (bootstrap/install.sh, box.json, packaging/bxos-full-os)
 #   BXOS_BINARY=/bxos         the bxos program to install (the CI build for this CPU)
-#   SNAP=2026/12/01           the Arch Linux Archive snapshot (x86_64)
+#   SNAP=2026/12/01           the Arch Linux Archive snapshot (x86_64). Arch Linux ARM keeps no snapshots: an aarch64 build uses its
+#                             live mirror (MIRROR_AARCH64) and records SNAP only as the date of the package set
+#   PKG_URL=URL               the BxOS package repository ([bxos] in pacman.conf; the image keeps it): ghostty and xremap on aarch64
+#   PKG_DIR=PATH              optional: a folder of freshly built packages (scripts/build-packages.sh) used for this build instead of PKG_URL
 #   IMAGE=2026.12.1           the image version; EDITION=try; SIZE=48G (sparse)
 #   CA=/ca.crt                optional: a proxy CA trusted during the build only, removed before the image is finished
 #   MATCHBOX_FILE=PATH        optional: a local MatchBox for install.sh (BXOS_MATCHBOX_FILE) where GitHub downloads are not reachable
@@ -19,6 +22,13 @@ set -euo pipefail
 OUT=${OUT:-/out}; SRC=${SRC:-/src}; BXOS_BINARY=${BXOS_BINARY:-/bxos}
 SNAP=${SNAP:-2026/12/01}; IMAGE=${IMAGE:-2026.12.1}; EDITION=${EDITION:-try}; SIZE=${SIZE:-48G}; DEBUG=${DEBUG:-0}
 ARCH=$(uname -m); BUILD_USER=bxos-build; BUILD_HOME=/home/$BUILD_USER
+PKG_URL=${PKG_URL:-https://downloads.ortussolutions.com/ortussolutions/bxos/packages}; PKG_DIR=${PKG_DIR:-}
+# what differs between the two CPUs: where packages come from, the kernel package and file, the keyring and the UEFI loader
+case "$ARCH" in
+	x86_64) MIRROR="https://archive.archlinux.org/repos/$SNAP/\$repo/os/\$arch"; KERNEL=linux; KERNEL_FILE=vmlinuz-linux; KEYRING=archlinux; EFI_FILE=BOOTX64.EFI ;;
+	aarch64) MIRROR="${MIRROR_AARCH64:-http://mirror.archlinuxarm.org/\$arch/\$repo}"; KERNEL=linux-aarch64; KERNEL_FILE=Image; KEYRING=archlinuxarm; EFI_FILE=BOOTAA64.EFI ;;
+	*) echo "no image for $ARCH (x86_64 and aarch64)" >&2; exit 2 ;;
+esac
 img=$OUT/bxos-$EDITION-$ARCH.img; mnt=/mnt
 log() { printf '\n==> %s\n' "$*"; }
 phases=("$@"); [[ ${#phases[@]} -gt 0 ]] || phases=(base install skel finish)
@@ -43,7 +53,7 @@ mount_all() {
 }
 host_setup() {
 	if [[ -f "$CA_FILE" ]]; then cp "$CA_FILE" /etc/ca-certificates/trust-source/anchors/build-proxy.crt && update-ca-trust; fi
-	echo "Server = https://archive.archlinux.org/repos/$SNAP/\$repo/os/\$arch" > /etc/pacman.d/mirrorlist
+	echo "Server = $MIRROR" > /etc/pacman.d/mirrorlist
 	pacman -Syy --noconfirm --needed arch-install-scripts btrfs-progs dosfstools mtools util-linux rsync >/dev/null
 }
 CA_FILE=${CA:-/ca.crt}
@@ -53,7 +63,7 @@ chroot_run() { arch-chroot "$mnt" env http_proxy="${http_proxy:-}" https_proxy="
 as_build() { chroot_run runuser -u "$BUILD_USER" -- env HOME="$BUILD_HOME" USER="$BUILD_USER" LOGNAME="$BUILD_USER" http_proxy="${http_proxy:-}" https_proxy="${https_proxy:-}" HTTP_PROXY="${HTTP_PROXY:-}" HTTPS_PROXY="${HTTPS_PROXY:-}" bash -lc "cd ~ && $1"; }
 
 phase_base() {
-	log "base: disk, btrfs, Arch from $SNAP"
+	log "base: disk, btrfs, Arch ($ARCH) from $MIRROR"
 	rm -f "$img"; truncate -s "$SIZE" "$img"
 	sfdisk -q "$img" <<-P
 	label: gpt
@@ -70,7 +80,7 @@ phase_base() {
 	# downloads through a proxy can drop; the package cache keeps what arrived, so a retry picks up where it stopped
 	local try
 	for try in 1 2 3 4 5; do
-		pacstrap -C /tmp/pacman.conf -K "$mnt" base linux btrfs-progs limine snapper sudo networkmanager base-devel git rsync > "$OUT/pacstrap.log" 2>&1 && break
+		pacstrap -C /tmp/pacman.conf -K "$mnt" base "$KERNEL" btrfs-progs limine snapper sudo networkmanager base-devel git rsync > "$OUT/pacstrap.log" 2>&1 && break
 		echo "base: pacstrap try $try failed: $(grep -m1 -i error "$OUT/pacstrap.log")"; [[ $try == 5 ]] && return 1; sleep 5
 	done
 	install -m 644 /tmp/pacman.conf "$mnt/etc/pacman.conf"
@@ -79,7 +89,7 @@ phase_base() {
 	echo '%wheel ALL=(ALL:ALL) ALL' > "$mnt/etc/sudoers.d/10-wheel"; chmod 440 "$mnt/etc/sudoers.d/10-wheel"
 	local u; u=$(blkid -s UUID -o value "$P2")
 	for m in "@ /" "@home /home" "@log /var/log" "@pkg /var/cache/pacman/pkg" "@snapshots /.snapshots"; do set -- $m; echo "UUID=$u $2 btrfs rw,noatime,compress=zstd,subvol=/$1 0 0"; done > "$mnt/etc/fstab"
-	echo "Server = https://archive.archlinux.org/repos/$SNAP/\$repo/os/\$arch" > "$mnt/etc/pacman.d/mirrorlist"
+	echo "Server = $MIRROR" > "$mnt/etc/pacman.d/mirrorlist"
 	sed -i 's/^#en_US.UTF-8/en_US.UTF-8/' "$mnt/etc/locale.gen"; echo 'LANG=en_US.UTF-8' > "$mnt/etc/locale.conf"
 	echo bxos > "$mnt/etc/hostname"; ln -sf /usr/share/zoneinfo/UTC "$mnt/etc/localtime"
 	chroot_run locale-gen >/dev/null
@@ -87,13 +97,43 @@ phase_base() {
 	echo "base: $(chroot_run pacman -Q | wc -l) packages, $(df -h "$mnt" | tail -1 | awk '{print $3}') used"
 }
 
+# add_bxos_repo: the BxOS package repository in the image's pacman.conf, with its signing key trusted (the same section `bxos setup
+# windows` writes). PKG_DIR serves this build from a local folder; finish points the image back at PKG_URL. When neither the folder nor
+# the published repository is there, the build goes on without it on x86_64 (nothing in the default install needs it) and stops on aarch64.
+add_bxos_repo() {
+	local fpr="" level="Optional TrustAll" server="$PKG_URL/\$arch"
+	if [[ -s "$SRC/keys/bxos-pkg.fpr" && -s "$SRC/keys/bxos-pkg.asc" ]]; then
+		fpr=$(tr -d '[:space:]' < "$SRC/keys/bxos-pkg.fpr")
+		cp "$SRC/keys/bxos-pkg.asc" "$mnt/tmp/bxos-pkg.asc"
+		chroot_run bash -c "pacman-key --add /tmp/bxos-pkg.asc >/dev/null 2>&1 && pacman-key --lsign-key $fpr >/dev/null 2>&1; rm -f /tmp/bxos-pkg.asc; gpgconf --homedir /etc/pacman.d/gnupg --kill all" || { echo "install: could not trust the BxOS package key" >&2; return 1; }
+		level="Required DatabaseOptional"
+	fi
+	if [[ -n "$PKG_DIR" ]]; then
+		rm -rf "$mnt/var/tmp/bxos-pkgs"; mkdir -p "$mnt/var/tmp/bxos-pkgs"; cp -a "$PKG_DIR"/. "$mnt/var/tmp/bxos-pkgs/"
+		server="file:///var/tmp/bxos-pkgs"
+		# a local build made without the signing key (a pull request, a laptop): trusted for this build only, finish puts the level back
+		[[ -f "$PKG_DIR/bxos.db.sig" ]] || level="Optional TrustAll"
+	elif ! curl -fsSI -m 20 -o /dev/null "$PKG_URL/$ARCH/bxos.db"; then
+		echo "install: the BxOS package repository is not published at $PKG_URL/$ARCH yet"
+		[[ "$ARCH" == x86_64 ]] || return 1
+		return 0
+	fi
+	echo "Server = $server" > "$mnt/etc/pacman.d/bxos-mirrorlist"
+	awk '/^\[bxos\]/ { skip = 1; next } /^\[/ { skip = 0 } !skip { print }' "$mnt/etc/pacman.conf" > /tmp/pacman.conf.bxos
+	printf '\n[bxos]\nSigLevel = %s\nInclude = /etc/pacman.d/bxos-mirrorlist\n' "$level" >> /tmp/pacman.conf.bxos
+	install -m 644 /tmp/pacman.conf.bxos "$mnt/etc/pacman.conf"
+	chroot_run pacman -Sy --noconfirm >/dev/null || { echo "install: pacman cannot read the [bxos] repository ($server)" >&2; return 1; }
+	echo "install: [bxos] from $server (SigLevel $level${fpr:+, key $fpr trusted})"
+}
+
 phase_install() {
 	log "install: the normal BxOS install and bxos init --defaults, as $BUILD_USER"
 	attach; mount_all
 	echo "install: $(findmnt -n -o SOURCE "$mnt"), $(chroot_run pacman -Q | wc -l) packages"
 	# pacstrap -K leaves the keyring empty when its gpg-agent dies with the container; populate it again (cheap when it is there)
-	chroot_run bash -c 'pacman-key --init >/dev/null 2>&1; pacman-key --populate archlinux >/dev/null 2>&1; gpgconf --homedir /etc/pacman.d/gnupg --kill all' || { echo "install: pacman keyring" >&2; return 1; }
+	chroot_run bash -c 'pacman-key --init >/dev/null 2>&1; pacman-key --populate $KEYRING >/dev/null 2>&1; gpgconf --homedir /etc/pacman.d/gnupg --kill all' || { echo "install: pacman keyring" >&2; return 1; }
 	[[ -f "$CA_FILE" ]] && { cp "$CA_FILE" "$mnt/etc/ca-certificates/trust-source/anchors/build-proxy.crt"; chroot_run update-ca-trust; }
+	add_bxos_repo || return 1
 	id -u "$BUILD_USER" >/dev/null 2>&1 || true
 	chroot_run bash -c "id -u $BUILD_USER >/dev/null 2>&1 || useradd -m -G wheel $BUILD_USER"
 	printf '%s ALL=(ALL) NOPASSWD: ALL\nDefaults env_keep += "http_proxy https_proxy HTTP_PROXY HTTPS_PROXY no_proxy NO_PROXY"\n' "$BUILD_USER" > "$mnt/etc/sudoers.d/90-bxos-build"
@@ -163,7 +203,12 @@ phase_skel() {
 phase_finish() {
 	log "finish: build user out, first boot in, bootloader"
 	attach; mount_all
-	chroot_run bash -c "userdel -r $BUILD_USER 2>/dev/null; rm -f /etc/sudoers.d/90-bxos-build; rm -rf /var/tmp/bxos-src"
+	chroot_run bash -c "userdel -r $BUILD_USER 2>/dev/null; rm -f /etc/sudoers.d/90-bxos-build; rm -rf /var/tmp/bxos-src /var/tmp/bxos-pkgs"
+	# a build served from PKG_DIR: the image keeps the published repository
+	if [[ -f "$mnt/etc/pacman.d/bxos-mirrorlist" ]]; then
+		echo "Server = $PKG_URL/\$arch" > "$mnt/etc/pacman.d/bxos-mirrorlist"
+		if [[ -s "$SRC/keys/bxos-pkg.fpr" ]]; then sed -i '/^\[bxos\]/,/^\[/ s/^SigLevel = .*/SigLevel = Required DatabaseOptional/' "$mnt/etc/pacman.conf"; fi
+	fi
 	rm -f "$mnt/etc/ca-certificates/trust-source/anchors/build-proxy.crt"; chroot_run update-ca-trust
 	# with the account gone, nothing in /etc may still name it (the "-" files are shadow's own backups)
 	local left; left=$(grep -rlI -e "$BUILD_USER" "$mnt/etc" 2>/dev/null | grep -v -- '-$' || true)
@@ -173,22 +218,23 @@ phase_finish() {
 	chroot_run pacman -Scc --noconfirm >/dev/null 2>&1 || true
 	# autodetect would only keep the modules of the build machine; the first image boots on any VM (later kernels detect on the VM).
 	# -S is ignored with -P (presets), so the kernel and image are named
-	chroot_run mkinitcpio -k /boot/vmlinuz-linux -g /boot/initramfs-linux.img -S autodetect > "$OUT/mkinitcpio.log" 2>&1 || { echo "finish: mkinitcpio failed (see $OUT/mkinitcpio.log)" >&2; return 1; }
+	local kver; kver=$(ls "$mnt/usr/lib/modules" | head -1)
+	chroot_run mkinitcpio -k "$kver" -g /boot/initramfs-linux.img -S autodetect > "$OUT/mkinitcpio.log" 2>&1 || { echo "finish: mkinitcpio failed (see $OUT/mkinitcpio.log)" >&2; return 1; }
 	rm -f "$mnt"/etc/machine-id; touch "$mnt/etc/machine-id"
 	local u; u=$(blkid -s UUID -o value "$P2")
 	cat > /tmp/limine.conf <<-C
 	timeout: 1
 	/BxOS
 	    protocol: linux
-	    path: boot():/vmlinuz-linux
+	    path: boot():/$KERNEL_FILE
 	    cmdline: root=UUID=$u rootflags=subvol=@ rw quiet console=ttyS0 console=tty1
 	    module_path: boot():/initramfs-linux.img
 	C
 	# mtools, because some build machines cannot mount vfat
 	export MTOOLS_SKIP_CHECK=1
 	mmd -i "$P1" ::/EFI ::/EFI/BOOT 2>/dev/null || true
-	mcopy -o -i "$P1" "$mnt/usr/share/limine/BOOTX64.EFI" ::/EFI/BOOT/BOOTX64.EFI
-	mcopy -o -i "$P1" /tmp/limine.conf "$mnt/boot/vmlinuz-linux" "$mnt/boot/initramfs-linux.img" ::/
+	mcopy -o -i "$P1" "$mnt/usr/share/limine/$EFI_FILE" "::/EFI/BOOT/$EFI_FILE"
+	mcopy -o -i "$P1" /tmp/limine.conf "$mnt/boot/$KERNEL_FILE" "$mnt/boot/initramfs-linux.img" ::/
 	echo "finish: $(df -h "$mnt" | tail -1 | awk '{print $3}') used"
 }
 

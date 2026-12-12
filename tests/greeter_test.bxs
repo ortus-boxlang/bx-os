@@ -1,0 +1,23 @@
+// Greeter: the greetd config merge and the display manager lookup. Run from src/: (cd src && matchbox ../tests/greeter_test.bxs)
+testkit = new lib.Check( "greeter" );
+nl = chr( 10 );
+link = { code: 1, out: "" };
+runner = function( argv, timeout ) {
+	if ( arguments.argv[ 1 ] == "readlink" ) return { exitCode: link.code, output: link.out, flags: arguments.argv[ 2 ] };
+	return { exitCode: 0, output: "" };
+};
+g = new bxos.Greeter( "", runner );
+stock = "[terminal]" & nl & "vt = 1" & nl & "[default_session]" & nl & 'command = "agreety --cmd /bin/sh"' & nl & 'user = "greeter"';
+m = g.mergeGreetd( stock );
+count = function( text, needle ) { return listToArray( arguments.text, chr( 10 ) ).filter( function( l ) { return reFind( needle, trim( l ) ); } ).len(); };
+testkit.check( "mergeGreetd: greetd's own spaced keys are replaced, not added", count( m, "^command\s*=" ) == 1 && count( m, "^user\s*=" ) == 1 && find( g.sessionBin(), m ) && !find( "agreety", m ) );
+testkit.check( "mergeGreetd: other sections stay", find( "[terminal]", m ) && find( "vt = 1", m ) );
+broken = stock & nl & 'command = "/usr/bin/noctalia-greeter-session"' & nl & 'user = "greeter"' & nl & 'command = "/usr/bin/noctalia-greeter-session"';
+m2 = g.mergeGreetd( broken );
+testkit.check( "mergeGreetd: repeated keys from an older merge are dropped", count( m2, "^command\s*=" ) == 1 && count( m2, "^user\s*=" ) == 1 );
+testkit.check( "mergeGreetd: running it twice changes nothing", g.mergeGreetd( m ) == m );
+testkit.check( "mergeGreetd: no section yet adds one", count( g.mergeGreetd( "[terminal]" & nl & "vt = 1" ), "^\[default_session\]" ) == 1 );
+testkit.check( "displayManager: none on a fresh system", g.displayManager() == "" );
+link = { code: 0, out: "/usr/lib/systemd/system/gdm.service" & nl };
+testkit.check( "displayManager: the unit the link points at", g.displayManager() == "gdm.service" );
+testkit.done();

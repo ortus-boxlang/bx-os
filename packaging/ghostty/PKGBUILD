@@ -1,0 +1,106 @@
+# ghostty for aarch64. Arch Linux ARM does not ship it (checked 2026-12-12), so BxOS builds it and publishes it in the BxOS package
+# repository (packages/aarch64). Taken from Arch Linux's own PKGBUILD (gitlab.archlinux.org/archlinux/packaging/packages/ghostty, 1.4.0-2,
+# maintainers Caleb Maclennan and Peter Jung) with three changes: the source is Ghostty's signed release tarball from
+# release.files.ghostty.org (what Ghostty asks packagers to use) instead of the GitHub archive, no pandoc (ALARM has no pandoc-cli, so the man pages are not built) and no
+# ghostty-nautilus split package. Ghostty 1.4 needs Zig 0.17 and Arch Linux ARM has 0.16 (checked 2026-12-12), so the build uses Zig's own
+# release tarball for this CPU (ziglang.org, checked by sha256) instead of the zig package. x86_64 machines get ghostty from Arch's extra; CI builds this only for aarch64
+# (scripts/build-packages.sh). Drop it once Arch Linux ARM ships ghostty.
+pkgbase=ghostty
+pkgname=(ghostty ghostty-shell-integration ghostty-terminfo)
+pkgver=1.4.0
+pkgrel=2
+pkgdesc='Fast, native, feature-rich terminal emulator pushing modern features'
+arch=(aarch64 x86_64)
+url="https://github.com/ghostty-org/$pkgbase"
+license=(MIT)
+depends=(bzip2
+	fontconfig libfontconfig.so
+	freetype2 libfreetype.so
+	glibc
+	glib2 libglib-2.0.so libgio-2.0.so libgobject-2.0.so
+	gtk4 libgtk-4.so
+	gtk4-layer-shell
+	libx11
+	harfbuzz libharfbuzz.so
+	libadwaita libadwaita-1.so
+	libpng
+	oniguruma
+	pixman
+	wayland libwayland-client.so
+	zlib)
+makedepends=(blueprint-compiler)
+options=(!debug)
+_archive="$pkgbase-$pkgver"
+_zig=0.17.1
+source=("https://release.files.ghostty.org/$pkgver/$_archive.tar.gz")
+sha256sums=('cb188ac6c3a8278d5fd7bfef15d8c017104c87f638b5560eb38024a71ae0f005')
+source_aarch64=("https://ziglang.org/download/$_zig/zig-aarch64-linux-$_zig.tar.xz")
+sha256sums_aarch64=('a1546d5646eb184437918d6635ca6b762a0e889eac09cef720ee7a1ed3fe7795')
+source_x86_64=("https://ziglang.org/download/$_zig/zig-x86_64-linux-$_zig.tar.xz")
+sha256sums_x86_64=('3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a')
+
+# Zig's release for this CPU, first on PATH
+_zigpath() { export PATH="$srcdir/zig-$CARCH-linux-$_zig:$PATH"; }
+
+prepare() {
+	local zigdir="$srcdir/zig-global-cache" f d n
+	_zigpath
+	cd "$_archive"
+	ZIG_GLOBAL_CACHE_DIR="$zigdir/" ./nix/build-support/fetch-zig-cache.sh
+	for f in "$zigdir"/p/*.tar.gz; do
+		d="${f%.tar.gz}"
+		mkdir -- "$d"
+		case ${d##*/} in
+			N-V-__8AAIC5lwAVPJJzxnCAahSvZTIlG-HhtOvnM1uh-66x) n=1 ;;
+			N-V-__8AAMVLTABmYkLqhZPLXnMl-KyN38R8UVYqGrxqO26s) n=1 ;;
+			N-V-__8AANT61wB--nJ95Gj_ctmzAtcjloZ__hRqNw5lC1Kr) n=1 ;;
+			aro-* | zigimg-*) n=1 ;;
+			*) n=2 ;;
+		esac
+		bsdtar -C "$d" -xf "$f" --strip-components=$n
+	done
+}
+
+build() {
+	_zigpath
+	cd "$_archive"
+	DESTDIR=build zig build \
+		--summary all \
+		--prefix "/usr" \
+		--system "$srcdir/zig-global-cache/p" \
+		-Doptimize=ReleaseFast \
+		-Dgtk-x11=true \
+		-Dcpu=baseline \
+		-Dpie=true \
+		-Demit-docs=false \
+		-Dversion-string="$pkgver-bxos$pkgrel" \
+		--build-id=sha1
+}
+
+package_ghostty() {
+	depends+=(ghostty-shell-integration ghostty-terminfo)
+	cd "$_archive"
+	cp -a build/* "$pkgdir/"
+	install -Dm0644 -t "$pkgdir/usr/share/licenses/$pkgname/" LICENSE
+	rm -r "$pkgdir"/usr/share/terminfo
+	rm -r "$pkgdir"/usr/share/ghostty/shell-integration
+	rm -rf "$pkgdir"/usr/share/nautilus-python/
+	# Arch ships these in libghostty-vt, which Arch Linux ARM does not have either; ghostty itself does not link them
+	rm -rf "$pkgdir"/usr/include "$pkgdir"/usr/lib/libghostty-vt.*
+}
+
+package_ghostty-shell-integration() {
+	pkgdesc='Shell integration scripts for ghostty'
+	depends=()
+	cd "$_archive"
+	mkdir -p "$pkgdir/usr/share/ghostty/shell-integration"
+	cp -r build/usr/share/ghostty/shell-integration/* "$pkgdir/usr/share/ghostty/shell-integration/"
+}
+
+package_ghostty-terminfo() {
+	pkgdesc='Terminfo for ghostty'
+	depends=()
+	cd "$_archive"
+	mkdir -p "$pkgdir/usr/share/terminfo"
+	cp -r build/usr/share/terminfo/x "$pkgdir/usr/share/terminfo/"
+}

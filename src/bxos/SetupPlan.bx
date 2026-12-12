@@ -360,9 +360,17 @@ class SetupPlan {
 		return 'KERNEL=="uinput", GROUP="input", TAG+="uaccess"';
 	}
 
-	// The AUR package for a build ("hypr").
-	function xremapPackage( build ) {
-		return "xremap-" & build & "-bin";
+	/**
+	 * The xremap package for a build: the AUR's xremap-BUILD-bin on x86_64; on aarch64, where the AUR only has x86_64 binaries, BxOS's own
+	 * bxos-xremap-BUILD from the BxOS package repository (packaging/bxos-xremap-hypr).
+	 *
+	 * @param build The xremap build ("hypr").
+	 * @param arch The CPU (uname -m); x86_64 when not given.
+	 *
+	 * @return The package name.
+	 */
+	function xremapPackage( build, arch = "x86_64" ) {
+		return arguments.arch == "aarch64" ? "bxos-xremap-" & arguments.build : "xremap-" & arguments.build & "-bin";
 	}
 
 	// The xremap build: always "hypr" (the BxOS shell is Hyprland).
@@ -385,16 +393,25 @@ class SetupPlan {
 		var build = xremapBuild( facts, opts );
 		if ( facts.isRoot ) out.errors.append( "Run as a regular user; sudo is used only for the steps shown in the plan" );
 		if ( !facts.hasSudo ) out.errors.append( "sudo is required (udev rule and input group) but was not found" );
-		var pkg = len( build ) ? xremapPackage( build ) : "";
+		var arm = ( facts.arch ?: "x86_64" ) == "aarch64";
+		var pkg = len( build ) ? xremapPackage( build, arm ? "aarch64" : "x86_64" ) : "";
 		var havePkg = len( pkg ) && structKeyExists( facts.installed, pkg );
-		// the AUR's xremap-*-bin packages are built for x86_64 only
-		if ( len( pkg ) && !havePkg && ( facts.arch ?: "x86_64" ) == "aarch64" ) out.errors.append( pkg & " is built for x86_64 only; on aarch64 install xremap yourself (github.com/xremap/xremap, the " & build & " build, or `cargo install xremap --features " & build & "`), then run this again" );
-		else if ( len( pkg ) && !havePkg && new bxos.util.Distro().family() != "arch" ) out.errors.append( "xremap comes from the AUR on Arch and CachyOS; on " & new bxos.util.Distro().prettyName() & " install xremap yourself (github.com/xremap/xremap, the " & build & " build), then run this again" );
+		// the AUR's xremap-*-bin packages are built for x86_64 only: on aarch64 the package comes from the BxOS package repository
+		if ( len( pkg ) && !havePkg && arm && new bxos.util.Distro().family() != "arch" ) out.errors.append( "on aarch64 xremap comes from the BxOS package repository, which is for Arch Linux ARM; on " & new bxos.util.Distro().prettyName() & " install xremap yourself (github.com/xremap/xremap, the " & build & " build, or `cargo install xremap --features " & build & "`), then run this again" );
+		else if ( arm ) {
+			// no AUR and no yay needed
+		} else if ( len( pkg ) && !havePkg && new bxos.util.Distro().family() != "arch" ) out.errors.append( "xremap comes from the AUR on Arch and CachyOS; on " & new bxos.util.Distro().prettyName() & " install xremap yourself (github.com/xremap/xremap, the " & build & " build), then run this again" );
 		else if ( len( pkg ) && !havePkg && !facts.hasYay ) out.errors.append( "yay is required to install " & pkg & " from the AUR but was not found" );
 		// yay resolves the package's dependencies from the same pacman database, so a stale one fails here too
 		if ( len( pkg ) && !havePkg ) applySync( out, facts );
 		if ( out.errors.len() ) return out;
-		if ( !havePkg ) {
+		if ( !havePkg && arm ) {
+			var repo = new bxos.PkgRepo();
+			for ( var rs in repo.steps( facts.workDir ?: getTempDirectory() ) ) out.steps.append( rs );
+			if ( !repo.signed() ) out.warnings.append( "the BxOS package repository is not signed yet: pacman installs from it without checking a signature" );
+			out.steps.append( { id: "package", title: "install " & pkg & " (BxOS package repository)", kind: "pacman", commands: [ syncInstallArgv( pkg ) ] } );
+			out.added.package = pkg;
+		} else if ( !havePkg ) {
 			out.steps.append( { id: "package", title: "install " & pkg & " (AUR)", kind: "aur", commands: [ variables.aur.installArgv( [ pkg ] ) ] } );
 			out.added.package = pkg;
 		}
