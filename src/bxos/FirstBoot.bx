@@ -1,0 +1,616 @@
+/**
+ * `bxos first-boot`: creates the account on the first boot of a full OS machine (docs/try/first-boot.md). Four pages, in Omarchy's order:
+ * Language, Keyboard, Time zone and Account (full name, username, password). In Try the first three start at what the host said. Then the
+ * account is made from the image's template home and the desktop starts. Network needs no page: a Try VM gets it from the host. The image already has everything installed and set up with the defaults, so nothing is downloaded.
+ *
+ * Pure parts (facts in, answers or a plan out) are unit tested: defaults(), suggestUsername(), check(), plan(). gather() reads the machine,
+ * apply() runs the plan, run() is the command. The password never reaches a file BxOS keeps, a log, the plan text or --json.
+ *
+ * Files (each with a BXOS_* override for tests): the done file /var/lib/bxos/first-boot.json (BXOS_FIRST_BOOT_DONE), the users
+ * /etc/passwd (BXOS_PASSWD_FILE), the host settings /run/bxos-try/host.json (BXOS_TRY_HOST_FILE), the template's home paths
+ * /usr/share/bxos/skel-paths.txt (BXOS_SKEL_PATHS), the homes /home (BXOS_HOMES_DIR) and the log /var/log/bxos/first-boot.log (BXOS_FIRST_BOOT_LOG).
+ */
+class FirstBoot {
+	/**
+	 * Builds the command.
+	 *
+	 * @param cli The bxos.util.Cli of this run.
+	 * @param runner A Proc runner for tests (function( argv, timeout )); "" runs programs for real.
+	 * @param env A bxos.util.Env for tests; "" for the real environment.
+	 *
+	 * @return This instance.
+	 */
+	function init( cli, runner = "", env = "" ) {
+		variables.cli = arguments.cli;
+		variables.out = isSimpleValue( arguments.cli ) ? "" : arguments.cli.scoped( "first-boot" );
+		variables.proc = new bxos.util.Proc( arguments.runner );
+		variables.env = isSimpleValue( arguments.env ) ? new bxos.util.Env() : arguments.env;
+		return this;
+	}
+
+	/**
+	 * The placeholder the image factory writes in the template home for the build user's home path.
+	 *
+	 * @return "@BXOS_HOME@".
+	 */
+	function homeMarker() {
+		return "@BXOS_HOME@";
+	}
+
+	/**
+	 * The placeholder the image factory writes in the template home for the build user's name (a socket path, say).
+	 *
+	 * @return "@BXOS_USER@".
+	 */
+	function userMarker() {
+		return "@BXOS_USER@";
+	}
+
+	/**
+	 * Names that are never offered as a username: system accounts and words that confuse tools.
+	 *
+	 * @return An array of lower-case names.
+	 */
+	function reservedNames() {
+		return [ "root", "bin", "daemon", "mail", "ftp", "http", "nobody", "dbus", "systemd-journal-remote", "systemd-network", "systemd-oom",
+			"systemd-resolve", "systemd-timesync", "systemd-coredump", "uuidd", "polkitd", "sddm", "rtkit", "avahi", "git", "colord", "bxos-build",
+			"admin", "sudo", "wheel", "users", "guest", "bxos" ];
+	}
+
+	// ---- facts
+
+	/**
+	 * Reads what first boot needs to know about this machine.
+	 *
+	 * @return { languages: [ locale IDs ], keyboards: { id: { layout, variant, label } }, zoneinfo, localeGen, fullOs, edition, image, doneFile, done, partialFile, partial (the user a stopped run made, or ""), users: [ { name, uid } ], hasAccount, host: { keyboard, locale, timezone, hostname },
+	 *         skelPaths: [ paths relative to a home ], homesDir, isRoot }.
+	 */
+	function gather() {
+		var fos = new bxos.util.FullOs( variables.env );
+		var doneFile = variables.env.named( "firstBootDone", "/var/lib/bxos/first-boot.json" );
+		var users = readUsers( variables.env.named( "passwdFile", "/etc/passwd" ) );
+		var partialFile = variables.env.named( "firstBootPartial", "/var/lib/bxos/first-boot.partial" );
+		var partial = "";
+		try { partial = fileExists( partialFile ) ? trim( fileRead( partialFile ) ) : ""; } catch ( any ignored3 ) {}
+		var hostFile = variables.env.named( "tryHostFile", "/run/bxos-try/host.json" );
+		var host = new bxos.util.Json().read( hostFile, {} );
+		var skelFile = variables.env.named( "skelPaths", "/usr/share/bxos/skel-paths.txt" );
+		var skel = fileExists( skelFile ) ? listToArray( fileRead( skelFile ), chr( 10 ) ).map( function( l ) { return trim( l ); } ).filter( function( l ) { return len( l ) > 0; } ) : [];
+		var languages = [];
+		try { languages = new bxos.Locales( "" ).catalog(); } catch ( any ignored ) {}
+		var keyboards = {};
+		try { keyboards = new bxos.KeyboardCatalog().all(); } catch ( any ignored2 ) {}
+		return {
+			languages: languages, keyboards: keyboards, zoneinfo: variables.env.named( "zoneinfo", "/usr/share/zoneinfo" ),
+			localeGen: variables.env.named( "etc", "/etc" ) & "/locale.gen",
+			fullOs: fos.active(), edition: fos.edition(), image: fos.image(), doneFile: doneFile, done: fileExists( doneFile ),
+			partialFile: partialFile, partial: partial,
+			users: users, hasAccount: users.filter( function( u ) { return u.uid >= 1000 && u.uid < 60000; } ).len() > 0,
+			host: isStruct( host ) ? host : {}, skelPaths: skel, homesDir: variables.env.named( "homesDir", "/home" ), isRoot: variables.proc.isRoot()
+		};
+	}
+
+	/**
+	 * The accounts in a passwd file.
+	 *
+	 * @param path The file, normally /etc/passwd.
+	 *
+	 * @return An array of { name, uid }; empty when the file is missing.
+	 */
+	function readUsers( path ) {
+		if ( !fileExists( arguments.path ) ) return [];
+		return parseUsers( fileRead( arguments.path ) );
+	}
+
+	/**
+	 * The accounts in passwd text. Pure.
+	 *
+	 * @param text The contents of a passwd file.
+	 *
+	 * @return An array of { name, uid }.
+	 */
+	function parseUsers( text ) {
+		var out = [];
+		for ( var line in listToArray( arguments.text, chr( 10 ) ) ) {
+			var parts = listToArray( line, ":", true );
+			if ( parts.len() >= 3 && isNumeric( parts[ 3 ] ) ) out.append( { name: parts[ 1 ], uid: int( parts[ 3 ] ) } );
+		}
+		return out;
+	}
+
+	/**
+	 * Whether first boot has anything to do. Pure.
+	 *
+	 * @param facts From gather().
+	 *
+	 * @return { run: true|false, reason: why not, "" when it runs }.
+	 */
+	function needed( facts ) {
+		if ( !arguments.facts.fullOs ) return { run: false, reason: "this machine is not in full OS mode" };
+		if ( arguments.facts.done ) return { run: false, reason: "first boot already ran (" & arguments.facts.doneFile & ")" };
+		// a run that stopped after making its account starts over; any other account means this machine was set up another way
+		if ( arguments.facts.hasAccount && !len( arguments.facts.partial ?: "" ) ) return { run: false, reason: "an account already exists" };
+		return { run: true, reason: "" };
+	}
+
+	// ---- answers
+
+	/**
+	 * The starting answers: language, keyboard and time zone from the host when it said them, else US English and UTC. Pure.
+	 *
+	 * @param facts From gather().
+	 *
+	 * @return { full_name: "", username: "", locale (an ID like en_US), keyboard (a catalog ID like us-intl), timezone, hostname }.
+	 */
+	function defaults( facts ) {
+		var h = arguments.facts.host ?: {};
+		var pick = function( key, fallback ) { return structKeyExists( h, key ) && isSimpleValue( h[ key ] ) && len( trim( h[ key ] ) ) ? trim( h[ key ] ) : fallback; };
+		var loc = localeId( pick( "locale", "en_US" ) );
+		return { full_name: "", username: "", locale: len( loc ) ? loc : "en_US", keyboard: pick( "keyboard", "us" ), timezone: pick( "timezone", "UTC" ), hostname: pick( "hostname", "bxos" ) };
+	}
+
+	/**
+	 * A locale as an ID without its encoding. Pure.
+	 *
+	 * @param text For example "es_ES.UTF-8", "es-ES" or "es_ES".
+	 *
+	 * @return For example "es_ES"; "" when it does not look like a locale.
+	 */
+	function localeId( text ) {
+		var t = replace( reReplace( trim( arguments.text ?: "" ), "\.[A-Za-z0-9-]+", "" ), "-", "_", "all" );
+		if ( !reFind( "^[A-Za-z]{2,3}_[A-Za-z]{2}(@[A-Za-z0-9]+)?$", t ) ) return "";
+		var at = find( "@", t );
+		var base = at ? left( t, at - 1 ) : t;
+		return lCase( listFirst( base, "_" ) ) & "_" & uCase( listLast( base, "_" ) ) & ( at ? lCase( mid( t, at, len( t ) ) ) : "" );
+	}
+
+	/**
+	 * The languages offered first, before "Another language". Pure.
+	 *
+	 * @return An array of locale IDs.
+	 */
+	function commonLanguages() {
+		return [ "en_US", "en_GB", "es_ES", "es_MX", "pt_BR", "pt_PT", "fr_FR", "de_DE", "it_IT", "nl_NL", "pl_PL", "sv_SE", "da_DK",
+			"nb_NO", "fi_FI", "cs_CZ", "tr_TR", "ru_RU", "uk_UA", "ja_JP", "ko_KR", "zh_CN", "zh_TW" ];
+	}
+
+	/**
+	 * The keyboards offered first, before "Another layout". Pure.
+	 *
+	 * @return An array of keyboard catalog IDs.
+	 */
+	function commonKeyboards() {
+		return [ "us", "us-intl", "us-mac", "gb", "es", "latam", "pt", "br", "fr", "de", "it", "nl", "se", "dk", "no", "fi", "pl", "cz", "tr",
+			"ru", "ua", "jp", "kr" ];
+	}
+
+	/**
+	 * The Language page's options: the common languages this system can make, the current answer when it is not one of them, then
+	 * "Another language". Pure.
+	 *
+	 * @param facts From gather().
+	 * @param current The locale ID chosen now.
+	 * @param names A function( id ) returning a name for people; the default shows the ID.
+	 *
+	 * @return An array of { value, label }.
+	 */
+	function languageOptions( facts, current = "", names = "" ) {
+		var known = arguments.facts.languages ?: [];
+		var nameOf = isSimpleValue( arguments.names ) ? function( id ) { return id; } : arguments.names;
+		var ids = commonLanguages().filter( function( id ) { return !known.len() || arrayFind( known, id ); } );
+		if ( len( arguments.current ) && arguments.current != "other" && !arrayFind( ids, arguments.current ) ) ids.prepend( arguments.current );
+		var out = ids.map( function( id ) { var n = nameOf( id ); return { value: id, label: n == id ? id : n & "  " & id }; } );
+		out.append( { value: "other", label: "Another language (type its code)" } );
+		return out;
+	}
+
+	/**
+	 * The Keyboard page's options: the common layouts this system knows, the current answer when it is not one of them, then
+	 * "Another layout". Pure.
+	 *
+	 * @param facts From gather().
+	 * @param current The keyboard ID chosen now.
+	 *
+	 * @return An array of { value, label }.
+	 */
+	function keyboardOptions( facts, current = "" ) {
+		var kb = arguments.facts.keyboards ?: {};
+		var ids = commonKeyboards().filter( function( id ) { return structKeyExists( kb, id ); } );
+		if ( len( arguments.current ) && arguments.current != "other" && !arrayFind( ids, arguments.current ) ) ids.prepend( arguments.current );
+		var out = ids.map( function( id ) { return { value: id, label: structKeyExists( kb, id ) ? kb[ id ].label & "  " & id : id }; } );
+		out.append( { value: "other", label: "Another layout (type its name)" } );
+		return out;
+	}
+
+	/**
+	 * The answers with "Another ..." replaced by what was typed and the locale made an ID. Pure.
+	 *
+	 * @param a The answers from the screen or a file.
+	 *
+	 * @return A copy with locale and keyboard final.
+	 */
+	function resolve( a ) {
+		var r = duplicate( arguments.a );
+		if ( ( r.locale ?: "" ) == "other" ) r.locale = r.locale_other ?: "";
+		if ( ( r.keyboard ?: "" ) == "other" ) r.keyboard = trim( r.keyboard_other ?: "" );
+		var id = localeId( r.locale ?: "" );
+		if ( len( id ) ) r.locale = id;
+		r.keyboard = trim( r.keyboard ?: "" );
+		r.timezone = trim( r.timezone ?: "" );
+		return r;
+	}
+
+	/**
+	 * The XKB layout and variant of a keyboard ID. Pure.
+	 *
+	 * @param facts From gather().
+	 * @param id A catalog ID like "us-intl", or a bare layout like "gb".
+	 *
+	 * @return { layout, variant }.
+	 */
+	function keyboardOf( facts, id ) {
+		var kb = arguments.facts.keyboards ?: {};
+		if ( structKeyExists( kb, arguments.id ) ) return { layout: kb[ arguments.id ].layout, variant: kb[ arguments.id ].variant };
+		return { layout: listFirst( arguments.id, "-" ), variant: listLen( arguments.id, "-" ) > 1 ? listRest( arguments.id, "-" ) : "" };
+	}
+
+	/**
+	 * A username from a full name: the first word, lower case, letters and digits only. Pure.
+	 *
+	 * @param fullName For example "Luis Majano".
+	 *
+	 * @return For example "luis"; "" when nothing usable is left.
+	 */
+	function suggestUsername( fullName ) {
+		var first = listFirst( trim( arguments.fullName ), " " );
+		var u = reReplace( lCase( first ), "[^a-z0-9]", "", "all" );
+		u = reReplace( u, "^[0-9]+", "" );
+		return left( u, 32 );
+	}
+
+	/**
+	 * Checks the answers. Pure.
+	 *
+	 * @param a Resolved answers (resolve()): full_name, username, password, password_again, keyboard, locale, timezone, hostname.
+	 * @param facts From gather() (the existing accounts).
+	 *
+	 * @return An array of sentences, empty when everything is fine.
+	 */
+	function check( a, facts ) {
+		var errors = [];
+		var name = trim( arguments.a.full_name ?: "" );
+		var user = trim( arguments.a.username ?: "" );
+		if ( !len( name ) ) errors.append( "Full name: type your name" );
+		else if ( find( ":", name ) || reFind( "[[:cntrl:]]", name ) ) errors.append( "Full name: no colons or control characters" );
+		if ( !len( user ) ) errors.append( "Username: type one (for example " & ( len( suggestUsername( name ) ) ? suggestUsername( name ) : "alex" ) & ")" );
+		else if ( !reFind( "^[a-z][a-z0-9_-]{0,31}$", user ) ) errors.append( "Username: lower case letters, digits, - and _, starting with a letter, at most 32 characters" );
+		else if ( arrayFind( reservedNames(), user ) ) errors.append( "Username: " & user & " is reserved, pick another" );
+		else if ( user != ( arguments.facts.partial ?: "" ) && ( arguments.facts.users ?: [] ).filter( function( u ) { return u.name == user; } ).len() ) errors.append( "Username: " & user & " already exists" );
+		var pw = arguments.a.password ?: "";
+		if ( !len( pw ) ) errors.append( "Password: type one" );
+		else if ( pw != ( arguments.a.password_again ?: "" ) ) errors.append( "Password: the two entries do not match" );
+		else if ( find( chr( 10 ), pw ) || find( chr( 13 ), pw ) ) errors.append( "Password: no line breaks" );
+		var kb = arguments.a.keyboard ?: "";
+		var kbs = arguments.facts.keyboards ?: {};
+		if ( !reFind( "^[A-Za-z0-9_+-]{1,48}$", kb ) ) errors.append( "Keyboard: pick a layout, or type one such as gb or de" );
+		else if ( structCount( kbs ) && !structKeyExists( kbs, kb ) ) errors.append( "Keyboard: " & kb & " is not a layout this system knows" );
+		var loc = arguments.a.locale ?: "";
+		var langs = arguments.facts.languages ?: [];
+		if ( !reFind( "^[a-z]{2,3}_[A-Z]{2}(@[a-z0-9]+)?$", loc ) ) errors.append( "Language: pick one, or type a code such as en_US" );
+		else if ( langs.len() && !arrayFind( langs, loc ) ) errors.append( "Language: " & loc & " is not a language this system can use" );
+		var tz = arguments.a.timezone ?: "";
+		if ( !reFind( "^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+){0,2}$", tz ) ) errors.append( "Time zone: a zone such as America/Chicago or UTC" );
+		else if ( directoryExists( arguments.facts.zoneinfo ?: "" ) && !fileExists( arguments.facts.zoneinfo & "/" & tz ) ) errors.append( "Time zone: " & tz & " is not a zone this system knows" );
+		if ( len( arguments.a.hostname ?: "" ) && !reFind( "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$", arguments.a.hostname ) ) errors.append( "Computer name: lower case letters, digits and -, at most 63 characters" );
+		return errors;
+	}
+
+	// ---- plan
+
+	/**
+	 * What Create does, in order. Pure. A step is { id, title, argv, timeout (seconds, default 120) } (a program) or { id, title, internal: true } (done in process).
+	 * When a stopped run left its account behind (facts.partial), that account is removed first, so a run always starts clean.
+	 * The password is never in a step: the `password` step reads it from the answers when it runs.
+	 *
+	 * @param a Checked answers.
+	 * @param facts From gather().
+	 *
+	 * @return { user, home, steps: [ ... ] }.
+	 */
+	function plan( a, facts ) {
+		var user = trim( arguments.a.username );
+		var home = arguments.facts.homesDir & "/" & user;
+		var steps = [];
+		var left = arguments.facts.partial ?: "";
+		if ( len( left ) && ( arguments.facts.users ?: [] ).filter( function( u ) { return u.name == left; } ).len() ) {
+			steps.append( { id: "undo", title: "remove the account " & left & " a stopped first boot left behind", argv: [ "userdel", "-r", left ] } );
+		}
+		steps.append( { id: "begin", title: "remember that first boot is making " & user & " (" & ( arguments.facts.partialFile ?: "" ) & ")", internal: true } );
+		// useradd copies the whole template home, which takes minutes on a slow disk
+		steps.append( { id: "account", title: "create the account " & user & " (" & trim( arguments.a.full_name ) & ") from the template home", argv: [ "useradd", "-m", "-G", "wheel", "-c", trim( arguments.a.full_name ), user ], timeout: 3600 } );
+		steps.append( { id: "password", title: "set the password of " & user, internal: true } );
+		if ( arguments.facts.skelPaths.len() ) steps.append( { id: "home-paths", title: "point " & arguments.facts.skelPaths.len() & " files of the template at " & home, internal: true } );
+		var full = arguments.a.locale & ".UTF-8";
+		// locale.gen lists "xx_YY.UTF-8 UTF-8"; a leading # means it is off
+		var pat = "s/^#[[:space:]]*" & replace( replace( full, ".", "\.", "all" ), "@", "\@", "all" ) & " UTF-8/" & full & " UTF-8/";
+		steps.append( { id: "locale-enable", title: "turn on the language " & full, argv: [ "sed", "-i", pat, arguments.facts.localeGen ] } );
+		steps.append( { id: "locale-gen", title: "build the language files", argv: [ "locale-gen" ] } );
+		steps.append( { id: "locale", title: "language " & full, argv: [ "localectl", "set-locale", "LANG=" & full ] } );
+		var k = keyboardOf( arguments.facts, arguments.a.keyboard );
+		steps.append( { id: "keymap", title: "console keyboard " & k.layout, argv: [ "localectl", "set-keymap", "--no-convert", k.layout ], optional: true } );
+		var x11 = [ "localectl", "set-x11-keymap", "--no-convert", k.layout ];
+		if ( len( k.variant ) ) { x11.append( "" ); x11.append( k.variant ); }
+		steps.append( { id: "x11-keymap", title: "login screen keyboard " & arguments.a.keyboard, argv: x11, optional: true } );
+		if ( arguments.a.keyboard != "us" ) steps.append( { id: "layouts", title: "keyboard " & arguments.a.keyboard & " on the desktop", argv: [ "runuser", "-u", user, "--", "bxos", "input", "layouts", arguments.a.keyboard ], optional: true } );
+		steps.append( { id: "timezone", title: "time zone " & arguments.a.timezone, argv: [ "timedatectl", "set-timezone", arguments.a.timezone ] } );
+		if ( len( arguments.a.hostname ?: "" ) ) steps.append( { id: "hostname", title: "computer name " & arguments.a.hostname, argv: [ "hostnamectl", "set-hostname", arguments.a.hostname ] } );
+		steps.append( { id: "done", title: "remember that first boot ran (" & arguments.facts.doneFile & ")", internal: true } );
+		return { user: user, home: home, steps: steps };
+	}
+
+	/**
+	 * The plan as text lines for people. Pure; never shows the password.
+	 *
+	 * @param p From plan().
+	 *
+	 * @return An array of lines.
+	 */
+	function planLines( p ) {
+		var lines = [ "First boot will:" ];
+		var n = 0;
+		for ( var s in arguments.p.steps ) {
+			n++;
+			lines.append( "  " & n & ". " & s.title & ( structKeyExists( s, "argv" ) ? "  (" & s.argv.toList( " " ) & ")" : "" ) );
+		}
+		return lines;
+	}
+
+	/**
+	 * Puts the new home and account name in text in place of the template's placeholders. Pure.
+	 *
+	 * @param text File contents.
+	 * @param home The new home, for example /home/luis.
+	 * @param user The account name, for example luis; "" leaves @BXOS_USER@ alone.
+	 *
+	 * @return The text with every @BXOS_HOME@ (and @BXOS_USER@ when user is given) replaced.
+	 */
+	function fillHome( text, home, user = "" ) {
+		var t = replace( arguments.text, homeMarker(), arguments.home, "all" );
+		return len( arguments.user ) ? replace( t, userMarker(), arguments.user, "all" ) : t;
+	}
+
+	// ---- apply
+
+	/**
+	 * Runs a plan. Stops at the first step that fails (optional steps are logged and skipped).
+	 *
+	 * @param p From plan().
+	 * @param a The answers (the password step reads them).
+	 * @param facts From gather().
+	 * @param onStep A function( step ) called before each step runs, to show progress; "" for none.
+	 *
+	 * @return { ok, failed: step id or "", error: text, skipped: [ optional step ids that failed ] }.
+	 */
+	function apply( p, a, facts, onStep = "" ) {
+		var res = { ok: true, failed: "", error: "", skipped: [] };
+		for ( var s in arguments.p.steps ) {
+			logLine( "step " & s.id & ": " & s.title );
+			if ( !isSimpleValue( arguments.onStep ) ) arguments.onStep( s );
+			var err = "";
+			if ( structKeyExists( s, "argv" ) ) {
+				var secs = s.timeout ?: 120;
+				var r = variables.proc.exec( s.argv, secs );
+				if ( r.timeout ?: false ) err = s.argv[ 1 ] & " did not finish in " & secs & " seconds";
+				else if ( r.exitCode != 0 ) err = s.argv[ 1 ] & " exited " & r.exitCode & ": " & variables.proc.why( r );
+			} else {
+				err = internalStep( s.id, arguments.p, arguments.a, arguments.facts );
+			}
+			if ( !len( err ) ) continue;
+			logLine( "  failed: " & err );
+			if ( s.optional ?: false ) { res.skipped.append( s.id ); continue; }
+			res.ok = false; res.failed = s.id; res.error = err;
+			return res;
+		}
+		logLine( "done" );
+		return res;
+	}
+
+	/**
+	 * One step done in process.
+	 *
+	 * @param id begin, password, home-paths or done.
+	 * @param p The plan.
+	 * @param a The answers.
+	 * @param facts From gather().
+	 *
+	 * @return "" when it worked, else what went wrong.
+	 */
+	function internalStep( id, p, a, facts ) {
+		if ( arguments.id == "password" ) {
+			// chpasswd reads "user:password" from a root-only file, deleted at once; the password is never on a command line
+			var sf = new bxos.util.SystemFile( variables.proc );
+			var f = sf.stage( arguments.p.user & ":" & arguments.a.password & chr( 10 ), "first-boot" );
+			try {
+				var r = variables.proc.exec( [ "sh", "-c", 'chpasswd < "$1"', "_", f ], 60 );
+				return r.exitCode == 0 ? "" : "chpasswd exited " & r.exitCode;
+			} finally {
+				sf.cleanup( f );
+			}
+		}
+		if ( arguments.id == "home-paths" ) {
+			var bad = [];
+			for ( var rel in arguments.facts.skelPaths ) {
+				var f2 = arguments.p.home & "/" & rel;
+				if ( !fileExists( f2 ) ) continue;
+				try {
+					// written in place, so the file keeps the owner useradd gave it
+					fileWrite( f2, fillHome( fileRead( f2 ), arguments.p.home, arguments.p.user ) );
+				} catch ( any e ) {
+					bad.append( rel );
+				}
+			}
+			return bad.len() ? "could not update " & bad.toList( ", " ) : "";
+		}
+		if ( arguments.id == "begin" ) {
+			try {
+				var pf = arguments.facts.partialFile;
+				var pdir = getDirectoryFromPath( pf );
+				if ( len( pdir ) && !directoryExists( pdir ) ) directoryCreate( pdir, true, true );
+				fileWrite( pf, arguments.p.user & chr( 10 ) );
+				return "";
+			} catch ( any e ) {
+				return "could not write " & arguments.facts.partialFile & ": " & e.message;
+			}
+		}
+		if ( arguments.id == "done" ) {
+			var df = arguments.facts.doneFile;
+			var dir = getDirectoryFromPath( df );
+			if ( len( dir ) && !directoryExists( dir ) ) directoryCreate( dir, true, true );
+			fileWrite( df, jsonSerialize( { v: 1, time: dateTimeFormat( now(), "yyyy-MM-dd'T'HH:mm:ss" ), image: arguments.facts.image, edition: arguments.facts.edition, user: arguments.p.user } ) & chr( 10 ) );
+			if ( fileExists( arguments.facts.partialFile ?: "" ) ) fileDelete( arguments.facts.partialFile );
+			return "";
+		}
+		return "unknown step " & arguments.id;
+	}
+
+	/**
+	 * Appends a line to the first-boot log (never the password: no step title carries it).
+	 *
+	 * @param text The line.
+	 *
+	 * @return Nothing.
+	 */
+	function logLine( text ) {
+		var f = variables.env.named( "firstBootLog", "/var/log/bxos/first-boot.log" );
+		try {
+			var dir = getDirectoryFromPath( f );
+			if ( len( dir ) && !directoryExists( dir ) ) directoryCreate( dir, true, true );
+			fileAppend( f, dateTimeFormat( now(), "yyyy-MM-dd HH:mm:ss" ) & " " & arguments.text & chr( 10 ) );
+		} catch ( any e ) {
+			// a log that cannot be written never stops first boot
+		}
+	}
+
+	// ---- the screen
+
+	/**
+	 * The wizard spec: Language, Keyboard, Time zone, Account. Pure.
+	 *
+	 * @param facts From gather().
+	 * @param preset The answers shown now (the options list the current language and keyboard even when they are not common ones).
+	 * @param errors Sentences from check() to show on the Account page (empty the first time).
+	 * @param names A function( locale ID ) giving the language's name; "" shows IDs.
+	 *
+	 * @return A WizardApp spec.
+	 */
+	function spec( facts, preset = {}, errors = [], names = "" ) {
+		var fromHost = arguments.facts.edition == "try" && structCount( arguments.facts.host ?: {} ) > 0;
+		var hostNote = fromHost ? " Picked from your computer; change it if you like." : "";
+		var intro = "Create your account. Everything else is installed and ready.";
+		if ( arguments.errors.len() ) intro = "Please fix: " & arguments.errors.toList( "; " ) & ".";
+		return {
+			title: "BxOS", tagline: arguments.facts.edition == "try" ? "Try BxOS " & arguments.facts.image : "Welcome to BxOS",
+			pages: [
+				{ id: "language", title: "Language", intro: "The language of menus, dates and numbers." & hostNote, questions: [
+						{ type: "choice", id: "locale", label: "Language", options: languageOptions( arguments.facts, arguments.preset.locale ?: "", arguments.names ) },
+						{ type: "text", id: "locale_other", label: "Language code", placeholder: "en_IE", help: "A code like en_IE or es_AR. bxos locale language list shows them all.", when: { id: "locale", equals: "other" } }
+					] },
+				{ id: "keyboard", title: "Keyboard", intro: "The layout of your keyboard." & hostNote, questions: [
+						{ type: "choice", id: "keyboard", label: "Keyboard", options: keyboardOptions( arguments.facts, arguments.preset.keyboard ?: "" ) },
+						{ type: "text", id: "keyboard_other", label: "Layout", placeholder: "ch-fr", help: "An XKB layout like ch or ch-fr. bxos input layouts lists them.", when: { id: "keyboard", equals: "other" } }
+					] },
+				{ id: "timezone", title: "Time zone", intro: "Where your clock is." & hostNote, questions: [
+						{ type: "text", id: "timezone", label: "Time zone", placeholder: "America/Chicago", help: "For example America/Chicago, Europe/Madrid or UTC." }
+					] },
+				{ id: "account", title: "Account", intro: intro, questions: [
+						{ type: "text", id: "full_name", label: "Full name", placeholder: "Alex Doe" },
+						{ type: "text", id: "username", label: "Username", placeholder: "alex", emptyLabel: "made from your first name", help: "Lower case, starts with a letter. Left empty, it is made from your first name." },
+						{ type: "secret", id: "password", env: "password", label: "Password", help: "Typed hidden. It is also your sudo password.", placeholder: "type it, Enter keeps it", storedLabel: "typed", emptyLabel: "not typed yet" },
+						{ type: "secret", id: "password_again", env: "password_again", label: "Password again", placeholder: "type it again", storedLabel: "typed", emptyLabel: "not typed yet" }
+					] }
+			]
+		};
+	}
+
+	/**
+	 * Shows the screen until the answers pass the checks or the person cancels.
+	 *
+	 * @param facts From gather().
+	 *
+	 * @return { outcome: "done"|"cancelled", answers }.
+	 */
+	function ask( facts ) {
+		var preset = defaults( arguments.facts );
+		var errors = [];
+		var loc = new bxos.Locales( "" );
+		var names = function( id ) { return loc.label( id ); };
+		while ( true ) {
+			var secrets = {};
+			var sink = function( key, value ) { secrets[ key ] = value; return ""; };
+			var r = new bxos.Wizard( spec( arguments.facts, preset, errors, names ), preset, { secretSink: sink } ).run();
+			if ( r.outcome != "done" ) return { outcome: "cancelled", answers: {} };
+			var a = resolve( r.answers );
+			a.password = secrets.password ?: "";
+			a.password_again = secrets.password_again ?: "";
+			if ( !len( trim( a.username ?: "" ) ) ) a.username = suggestUsername( a.full_name ?: "" );
+			a.hostname = preset.hostname;
+			errors = check( a, arguments.facts );
+			if ( !errors.len() ) return { outcome: "done", answers: a };
+			for ( var k in [ "full_name", "username", "keyboard", "locale", "timezone" ] ) preset[ k ] = a[ k ] ?: "";
+		}
+	}
+
+	// ---- the command
+
+	/**
+	 * `bxos first-boot [--answers FILE] [--dry-run] [--json]`.
+	 *
+	 * @param answersFile A JSON answers file (no screen), or "".
+	 * @param dry Show the plan and change nothing.
+	 * @param asJson The JSON envelope instead of text.
+	 *
+	 * @return 0 done or nothing to do; 1 cancelled; 2 answers that fail the checks; 4 not root, no terminal or an unreadable answers file; 5 a step failed.
+	 */
+	function run( answersFile = "", dry = false, asJson = false ) {
+		var facts = gather();
+		var need = needed( facts );
+		if ( !need.run ) return variables.out.say( "ok", { ran: false, reason: need.reason }, arguments.asJson, [ "Nothing to do: " & need.reason & "." ] );
+		if ( !facts.isRoot && !arguments.dry ) return variables.out.say( "precondition", { error: "not root" }, arguments.asJson, [ "error: first boot creates an account, so it runs as root (the bxos-first-boot service does that)" ] );
+		var a = {};
+		if ( len( arguments.answersFile ) ) {
+			if ( !fileExists( arguments.answersFile ) ) return variables.out.say( "precondition", { error: "no answers file" }, arguments.asJson, [ "error: no such answers file: " & arguments.answersFile ] );
+			var given = new bxos.util.Json().read( arguments.answersFile, "" );
+			if ( !isStruct( given ) ) return variables.out.say( "precondition", { error: "answers file is not a JSON object" }, arguments.asJson, [ "error: " & arguments.answersFile & " is not a JSON object" ] );
+			// an answers file handed over at run time is read once and removed
+			if ( left( arguments.answersFile, 5 ) == "/run/" && !arguments.dry ) { try { fileDelete( arguments.answersFile ); } catch ( any e ) {} }
+			a = defaults( facts );
+			for ( var k in given ) if ( isSimpleValue( given[ k ] ) ) a[ k ] = trim( given[ k ] & "" );
+			if ( structKeyExists( given, "password" ) ) a.password = given.password & "";
+			if ( !structKeyExists( given, "password_again" ) ) a.password_again = a.password ?: "";
+			a = resolve( a );
+			if ( !len( a.username ?: "" ) ) a.username = suggestUsername( a.full_name ?: "" );
+		} else {
+			if ( !CLIIsTerminal() ) return variables.out.say( "precondition", { error: "no terminal" }, arguments.asJson, [ "error: the first boot pages need a terminal; give the answers with --answers=FILE" ] );
+			var asked = ask( facts );
+			if ( asked.outcome != "done" ) return variables.out.say( "negative", { ran: false, reason: "cancelled" }, arguments.asJson, [ "First boot was cancelled; it starts again on the next boot." ] );
+			a = asked.answers;
+		}
+		var errors = check( a, facts );
+		if ( errors.len() ) return variables.out.say( "usage", { errors: errors }, arguments.asJson, errors.map( function( e ) { return "error: " & e; } ) );
+		var p = plan( a, facts );
+		var shown = p.steps.map( function( s ) { return { id: s.id, title: s.title, argv: s.argv ?: [] }; } );
+		if ( arguments.dry ) return variables.out.say( "ok", { ran: false, dry_run: true, user: p.user, home: p.home, steps: shown }, arguments.asJson, planLines( p ), true );
+		var onStep = "";
+		if ( !arguments.asJson ) {
+			// the pages are gone and useradd takes minutes: a clear screen with each step, so it never looks stuck
+			if ( !len( arguments.answersFile ) ) print( chr( 27 ) & "[2J" & chr( 27 ) & "[H" );
+			println( "Setting up BxOS for " & a.full_name & ". This takes a few minutes." );
+			onStep = function( s ) { println( "  " & s.title ); };
+		}
+		var res = apply( p, a, facts, onStep );
+		if ( !res.ok ) return variables.out.say( "official", { ran: true, ok: false, failed: res.failed, error: res.error, user: p.user }, arguments.asJson, [ "error: first boot stopped at " & res.failed & ": " & res.error, "Nothing after it was done. The log: " & variables.env.named( "firstBootLog", "/var/log/bxos/first-boot.log" ) ] );
+		var lines = [ "Welcome, " & a.full_name & ". Your account " & p.user & " is ready." ];
+		if ( res.skipped.len() ) lines.append( "Skipped (change them later in bxos init): " & res.skipped.toList( ", " ) );
+		return variables.out.say( "ok", { ran: true, ok: true, user: p.user, home: p.home, skipped: res.skipped }, arguments.asJson, lines );
+	}
+}
