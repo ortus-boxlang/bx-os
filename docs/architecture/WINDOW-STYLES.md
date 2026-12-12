@@ -82,6 +82,7 @@ A bot watches upstream releases (Hyprland, Noctalia, MatchBox, plugins) and open
 
 - Done: probe of upstream `hyprbars`. It has a Lua API, round buttons with a per-button size and colour, left or right alignment, and a `hyprbars:no_bar` window rule. It has no floating-only option and no `csd` mode (Omarchy's fork adds both). Arch has no package for it.
 - Decision: BxOS builds its own `bxos-hyprbars` package (`packaging/bxos-hyprbars/PKGBUILD`), pinned to the exact Hyprland, installed at `/usr/lib/bxos/hyprbars.so`. `appearance windows style mac|windows` writes the plugin load and the buttons into `look.lua`, and does nothing when the file is missing.
+- Package repository: `https://downloads.ortussolutions.com/ortussolutions/bxos/packages/` (pacman repo name `bxos`, one folder per architecture).
 - To do: CI job that builds and publishes the package on a Hyprland bump, the package repository host and signing key, `bxos setup windows` to install it, floating-only bars and `csd` hiding as patches, the left-side button order check on real Hyprland.
 - Real-hardware partitioning for the ISO edition: `archinstall` as the engine, or our own.
 - ARM: which base for Macs beyond the Try BxOS virtual machine.
