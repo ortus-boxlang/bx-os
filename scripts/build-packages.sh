@@ -23,7 +23,8 @@ git config --system --add safe.directory '*'
 # deps PKGDIR [VAR=VALUE...]: installs what the PKGBUILD depends on and needs to build (as root, from the repositories)
 deps() {
 	local dir="$1" list; shift
-	list="$(su builder -c "cd '$dir' && $* makepkg --printsrcinfo" | awk -F' = ' '/^\t(make)?depends = / { sub(/[<>=].*/, "", $2); print $2 }' | sort -u)"
+	# the PKGBUILD's own split packages (ghostty depends on ghostty-terminfo) are made here, not installed
+	list="$(su builder -c "cd '$dir' && $* makepkg --printsrcinfo" | awk -F' = ' '/^pkgname = / { own[$2] = 1 } /^\t(make)?depends = / { sub(/[<>=].*/, "", $2); want[$2] = 1 } END { for (d in want) if (!(d in own)) print d }' | sort -u)"
 	# sonames like libgtk-4.so are provided by the package named next to them; pacman resolves them too
 	[[ -z "$list" ]] || pacman -S --noconfirm --needed $list >/dev/null
 }
