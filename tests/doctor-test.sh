@@ -71,4 +71,15 @@ rm -f "$tmp/bin"/{git,curl,unzip,jq,java,mvm,bvm,boxlang,matchbox,rustc,cargo}
 out="$(run "$binary" doctor)" && fail 'an empty PATH must exit 4' || true
 [[ "$(grep -c '^miss ' <<<"$out")" == 11 ]] || fail "an empty PATH must list 11 missing tools: $out"
 [[ "$(run "$binary" doctor extra >/dev/null 2>&1; echo $?)" == 2 ]] || { rc="$(run "$binary" doctor extra >/dev/null 2>&1; echo $?)"; fail "doctor extra exits $rc, not 2"; }
+# full OS mode: a system row, advice only (a broken marker never changes the exit code)
+printf '{ "v": 1, "edition": "try", "image": "2026.12.1", "arch": "x86_64", "snapshot": "2026-12-01" }' > "$tmp/full-os.json"
+out="$(run env BXOS_FULL_OS_FILE="$tmp/full-os.json" "$binary" doctor --json || true)"
+jq -e '.data.tools | map(select(.id == "full-os")) | length == 1 and .[0].ok and .[0].advice and .[0].group == "system"' <<<"$out" >/dev/null || fail "full-os row: $out"
+printf '{ broken' > "$tmp/full-os.json"
+a="$(run "$binary" doctor >/dev/null 2>&1; echo $?)"; b="$(run env BXOS_FULL_OS_FILE="$tmp/full-os.json" "$binary" doctor >/dev/null 2>&1; echo $?)"
+[[ "$a" == "$b" ]] || fail "a broken marker changed the exit code ($a, $b)"
+out="$(run env BXOS_FULL_OS_FILE="$tmp/full-os.json" "$binary" doctor 2>/dev/null || true)"
+grep -q '^warn full-os.*not valid JSON' <<<"$out" || fail "a broken marker is a warn line: $out"
+out="$(run "$binary" doctor --json 2>/dev/null || true)"
+jq -e '.data.tools | map(select(.id == "full-os")) | length == 0' <<<"$out" >/dev/null || fail 'no full-os row without the marker'
 echo "doctor tests passed"

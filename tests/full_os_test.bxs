@@ -1,0 +1,42 @@
+// FullOs: the full OS mode marker (/usr/lib/bxos/full-os.json). Run from src/: (cd src && matchbox ../tests/full_os_test.bxs)
+testkit = new lib.Check( "full os" );
+dir = testkit.tmp();
+file = dir & "/full-os.json";
+fos = function() { return new bxos.util.FullOs( new bxos.util.Env( { BXOS_FULL_OS_FILE: file } ) ); };
+good = '{ "v": 1, "edition": "try", "image": "2026.12.1", "arch": "x86_64", "snapshot": "2026-12-01" }';
+
+// ---- parse (pure)
+p = fos().parse( good );
+testkit.check( "parse: a good file has no problems", p.problems.len() == 0 && p.info.v == 1 && p.info.edition == "try" && p.info.image == "2026.12.1" && p.info.arch == "x86_64" && p.info.snapshot == "2026-12-01" );
+testkit.check( "parse: not JSON", fos().parse( "{ nope" ).problems[ 1 ] == "the file is not valid JSON" );
+testkit.check( "parse: not an object", fos().parse( "[ 1 ]" ).problems[ 1 ] == "the file is not a JSON object" );
+p = fos().parse( '{ "v": 2, "edition": "try", "image": "1", "arch": "x86_64", "snapshot": "d" }' );
+testkit.check( "parse: an unknown format version", p.problems.len() == 1 && find( "unknown format version 2", p.problems[ 1 ] ) > 0 );
+p = fos().parse( '{ "v": 1, "edition": "usb", "image": "1", "arch": "x86_64", "snapshot": "d" }' );
+testkit.check( "parse: an unknown edition", p.problems.len() == 1 && find( "unknown edition usb", p.problems[ 1 ] ) > 0 );
+p = fos().parse( '{ "v": 1 }' );
+testkit.check( "parse: every missing field is listed", p.problems.len() == 4 && arrayFind( p.problems, "edition is missing" ) && arrayFind( p.problems, "image is missing" ) && arrayFind( p.problems, "arch is missing" ) && arrayFind( p.problems, "snapshot is missing" ) );
+
+// ---- summary (pure)
+testkit.check( "summary: try", fos().summaryOf( { edition: "try", image: "2026.12.1", snapshot: "2026-12-01" } ) == "Try BxOS image 2026.12.1, packages from 2026-12-01" );
+testkit.check( "summary: iso", fos().summaryOf( { edition: "iso", image: "2027.1.1", snapshot: "" } ) == "BxOS image 2027.1.1" );
+testkit.check( "summary: not full OS", fos().summaryOf( {} ) == "" );
+
+// ---- no file: not full OS, and nothing changes
+f = fos();
+testkit.check( "no file: not active", !f.active() && f.info().count() == 0 && f.problems().len() == 0 && f.edition() == "" && !f.isTry() && f.summary() == "" && !f.data().active );
+testkit.check( "path: BXOS_FULL_OS_FILE, else /usr/lib/bxos/full-os.json", f.path() == file && new bxos.util.FullOs( new bxos.util.Env( {} ) ).path() == "/usr/lib/bxos/full-os.json" );
+
+// ---- a good file
+testkit.text( file, good );
+f = fos();
+testkit.check( "good file: active try", f.active() && f.isTry() && f.edition() == "try" && f.image() == "2026.12.1" && f.snapshot() == "2026-12-01" && f.problems().len() == 0 );
+d = f.data();
+testkit.check( "data: the fields for --json", d.active && d.path == file && d.edition == "try" && d.arch == "x86_64" && d.problems.len() == 0 );
+
+// ---- a broken file still means full OS mode
+testkit.text( file, "{ broken" );
+f = fos();
+testkit.check( "broken file: still active, with a problem", f.active() && f.problems().len() == 1 && f.edition() == "" && f.summary() == "BxOS full OS" );
+
+testkit.done();
