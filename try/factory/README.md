@@ -35,6 +35,6 @@ qemu-system-x86_64 -machine q35 -accel kvm -cpu host -smp 4 -m 6144 -drive if=pf
 
 ## Tested
 
-In a cloud sandbox, x86_64 under TCG: the image builds (922 packages), boots with Limine, mounts the btrfs root, runs first boot on tty1, and the account, password, language, time zone and done file are all set. That sandbox blocks some GitHub and AUR downloads, so a few apps and the login screen (SDDM) were missing there; a CI build has them.
+In a cloud sandbox, x86_64 under TCG: the image builds (922 packages), boots with Limine, mounts the btrfs root, runs first boot on tty1, and the account, password, language, time zone and done file are all set. That sandbox blocks some GitHub and AUR downloads, so a few apps and the login screen were missing there; a CI build has them.
 
 Not tested yet: aarch64, the login screen after first boot, the desktop session.

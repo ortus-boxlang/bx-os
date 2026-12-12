@@ -129,4 +129,32 @@ slow = function( argv, timeout ) { return arguments.argv[ 1 ] == "useradd" ? { e
 res = new bxos.FirstBoot( "", slow, env ).apply( p, good, g );
 testkit.check( "apply: a step that runs out of time says so", !res.ok && res.error == "useradd did not finish in 3600 seconds" );
 
+// ---- the Wi-Fi page (edition iso, no connection)
+nets = fb().wifiNetworks( "Home:WPA2:80" & chr( 10 ) & "Cafe:--:40" & chr( 10 ) & "Corp:WPA2 802.1X:90" & chr( 10 ) & "Home:WPA2:30" & chr( 10 ) & "New:WPA3:60" & chr( 10 ) & ":WPA2:99" & chr( 10 ) & "a\:b:WPA1 WPA2:10" );
+testkit.check( "wifiNetworks: strongest first, each once, no enterprise or hidden", nets.map( function( n ) { return n.ssid; } ).toList( "|" ) == "Home|New|Cafe|a:b" );
+testkit.check( "wifiNetworks: open, WPA2 and WPA3", nets[ 1 ].security == "wpa-psk" && nets[ 2 ].security == "sae" && nets[ 3 ].security == "" );
+fw = duplicate( facts );
+fw.edition = "iso";
+fw.wifi = { show: true, networks: nets };
+fw.nmConnections = dir & "/nm";
+sp = fb().spec( fw );
+testkit.check( "spec: the Wi-Fi page comes first on an iso machine, with Skip", sp.pages[ 1 ].id == "network" && sp.pages[ 1 ].questions[ 1 ].options.last().value == "skip" && sp.pages.len() == 5 );
+testkit.check( "spec: the password is asked for secured networks only", arrayFind( sp.pages[ 1 ].questions[ 2 ].when.in, "Home" ) && !arrayFind( sp.pages[ 1 ].questions[ 2 ].when.in, "Cafe" ) );
+testkit.check( "spec: no Wi-Fi page in Try", fb().spec( facts ).pages[ 1 ].id == "language" );
+aw = duplicate( good );
+aw.wifi = "Home";
+testkit.check( "check: a secured network needs its password", fb().check( aw, fw ).filter( function( e ) { return find( "Wi-Fi", e ); } ).len() == 1 );
+aw.wifi_password = "t " & replace( createUUID(), "-", "", "all" );
+testkit.check( "check: Wi-Fi with its password passes", !fb().check( aw, fw ).len() );
+pw2 = duplicate( good );
+pw2.wifi = "skip";
+testkit.check( "plan: Skip adds no Wi-Fi step", !fb().plan( pw2, fw ).steps.filter( function( s ) { return s.id == "wifi"; } ).len() );
+pwf = fb().plan( aw, fw );
+testkit.check( "plan: Wi-Fi first and optional", pwf.steps[ 1 ].id == "wifi" && pwf.steps[ 1 ].optional );
+kt = fb().wifiKeyfile( "Home", "wpa-psk", "secretx1", "u-1" );
+testkit.check( "wifiKeyfile: the network and its key", find( "ssid=Home", kt ) && find( "key-mgmt=wpa-psk", kt ) && find( "psk=secretx1", kt ) && !find( "wifi-security", fb().wifiKeyfile( "Cafe", "", "", "u-2" ) ) );
+calls = [];
+err = fb().internalStep( "wifi", pwf, aw, fw );
+testkit.check( "apply wifi: a root-only keyfile, then nmcli joins without the password on a command line", err == "" && fileExists( dir & "/nm/Home.nmconnection" ) && find( "psk=" & aw.wifi_password, fileRead( dir & "/nm/Home.nmconnection" ) ) && calls.filter( function( c ) { return find( "nmcli connection up id Home", c ); } ).len() == 1 && !calls.filter( function( c ) { return find( aw.wifi_password, c ); } ).len() );
+
 testkit.done();

@@ -16,7 +16,8 @@ A machine in [full OS mode](full-os-mode.md) starts with no account. On its firs
 - It always asks for a real account. There is no shared default account and no quick start.
 - It runs once. When it finishes it writes `/var/lib/bxos/first-boot.json` and never starts again.
 - It follows Omarchy's order: Language, Keyboard, Time zone, then the account. In the `try` edition the first three start at what the host said (from `/run/bxos-try/host.json`), so most people press Enter through them.
-- There is no network page. A Try VM gets its network from the host (QEMU user networking). An `iso` edition on real hardware gets a Wi-Fi page later.
+- Try has no network page: the VM gets its network from the host (QEMU user networking).
+- An `iso` machine with a Wi-Fi device and no working connection gets a **Wi-Fi** page first: the networks in range (open, WPA2 and WPA3 personal), or Skip. The password goes into a root-only NetworkManager keyfile, never on a command line. Joining is optional: a wrong password never stops the account, and the panel joins later.
 - The image already has everything installed and set up with the wizard's defaults (see [full OS mode](full-os-mode.md)). First boot does not run the wizard again and downloads nothing.
 - Personal setup (git identity, SSH keys, AI keys, apps beyond the defaults) is not part of it. `bxos welcome` offers it on the desktop, and `bxos init` changes any choice.
 
@@ -85,5 +86,4 @@ Each step is logged to `/var/log/bxos/first-boot.log`. A step that fails stops f
 ## Open points
 
 - The console renderer: a plain virtual terminal now, or kmscon for full Unicode and the BxOS colours (Omarchy ships kmscon).
-- Signing in once automatically after first boot (SDDM autologin for one session), so the desktop opens without the login screen.
-- The Wi-Fi page for the `iso` edition.
+- Signing in once automatically after first boot (a greetd `initial_session` for that one login), so the desktop opens without the login screen.
