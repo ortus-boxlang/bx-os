@@ -45,7 +45,7 @@ for p in "${pkgs[@]}"; do
 		envs=("BXOS_HYPRLAND=$hypr" "BXOS_PLUGINS_REF=$ref")
 	fi
 	deps "$dir" "${envs[@]}"
-	su builder -c "cd '$dir' && ${envs[*]} PKGDEST='$dest' makepkg -f --noconfirm --nodeps"
+	su builder -c "cd '$dir' && ${envs[*]} PKGDEST='$dest' PKGEXT=.pkg.tar.zst makepkg -f --noconfirm --nodeps"
 done
 # no debug split packages in the repository
 rm -f "$dest"/*-debug-*.pkg.tar.zst
