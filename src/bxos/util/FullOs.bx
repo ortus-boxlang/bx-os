@@ -1,0 +1,191 @@
+/**
+ * Full OS mode: BxOS as the whole system (the Try BxOS virtual machine, later an install medium), not a layer on a distribution.
+ * The one place that reads the marker file /usr/lib/bxos/full-os.json (BXOS_FULL_OS_FILE overrides it, for tests). The marker is owned
+ * by the bxos-full-os package and bxos never writes it. docs/try/full-os-mode.md has the rules.
+ *
+ * A machine is in full OS mode when the file exists, even when it is broken: problems() says what is wrong and `bxos doctor` shows it,
+ * so a damaged file never makes BxOS behave like an install on a distribution (and, for example, skip the update snapshot).
+ */
+class FullOs {
+	/**
+	 * Builds the reader.
+	 *
+	 * @param env A bxos.util.Env (tests pass one with BXOS_FULL_OS_FILE); "" for the real environment.
+	 *
+	 * @return This instance.
+	 */
+	function init( env = "" ) {
+		variables.env = isSimpleValue( arguments.env ) ? new bxos.util.Env() : arguments.env;
+		return this;
+	}
+
+	/**
+	 * The editions BxOS knows.
+	 *
+	 * @return An array: "try" (the Try BxOS virtual machine) and "iso" (an install medium).
+	 */
+	function editions() {
+		return [ "try", "iso" ];
+	}
+
+	/**
+	 * Where the marker file is.
+	 *
+	 * @return BXOS_FULL_OS_FILE when set, else /usr/lib/bxos/full-os.json.
+	 */
+	function path() {
+		return variables.env.named( "fullOsFile", "/usr/lib/bxos/full-os.json" );
+	}
+
+	/**
+	 * Whether this machine is in full OS mode.
+	 *
+	 * @return True when the marker file exists, broken or not.
+	 */
+	function active() {
+		return fileExists( path() );
+	}
+
+	/**
+	 * Reads and checks a marker file's text. Pure, so tests feed it text.
+	 *
+	 * @param text The file's contents.
+	 *
+	 * @return { info: { v, edition, image, arch, snapshot } with "" (v: 0) for what is missing, problems: [ sentences ] }.
+	 */
+	function parse( text ) {
+		var out = { info: { v: 0, edition: "", image: "", arch: "", snapshot: "" }, problems: [] };
+		var data = "";
+		try {
+			data = jsonDeserialize( arguments.text );
+		} catch ( any e ) {
+			out.problems.append( "the file is not valid JSON" );
+			return out;
+		}
+		if ( !isStruct( data ) ) {
+			out.problems.append( "the file is not a JSON object" );
+			return out;
+		}
+		for ( var k in [ "edition", "image", "arch", "snapshot" ] ) {
+			if ( structKeyExists( data, k ) && isSimpleValue( data[ k ] ) ) out.info[ k ] = trim( data[ k ] & "" );
+		}
+		if ( structKeyExists( data, "v" ) && isNumeric( data.v ) ) out.info.v = int( data.v );
+		if ( out.info.v != 1 ) out.problems.append( "unknown format version " & ( structKeyExists( data, "v" ) && isSimpleValue( data.v ) ? data.v : "(missing)" ) & " (BxOS reads version 1)" );
+		if ( !len( out.info.edition ) ) out.problems.append( "edition is missing" );
+		else if ( !arrayFind( editions(), out.info.edition ) ) out.problems.append( "unknown edition " & out.info.edition & " (try or iso)" );
+		for ( var k2 in [ "image", "arch", "snapshot" ] ) if ( !len( out.info[ k2 ] ) ) out.problems.append( k2 & " is missing" );
+		return out;
+	}
+
+	/**
+	 * The marker file, read once and checked.
+	 *
+	 * @return The parse() result for the file, or { info: {}, problems: [] } when the machine is not in full OS mode.
+	 */
+	function read() {
+		if ( structKeyExists( variables, "cached" ) ) return variables.cached;
+		if ( !active() ) {
+			variables.cached = { info: {}, problems: [] };
+			return variables.cached;
+		}
+		var text = "";
+		try {
+			text = fileRead( path() );
+		} catch ( any e ) {
+			variables.cached = { info: parse( "{}" ).info, problems: [ "the file cannot be read" ] };
+			return variables.cached;
+		}
+		variables.cached = parse( text );
+		return variables.cached;
+	}
+
+	/**
+	 * The marker's fields.
+	 *
+	 * @return { v, edition, image, arch, snapshot }, or {} when not in full OS mode.
+	 */
+	function info() {
+		return read().info;
+	}
+
+	/**
+	 * What is wrong with the marker file.
+	 *
+	 * @return An array of sentences; empty when the file is fine or the machine is not in full OS mode.
+	 */
+	function problems() {
+		return read().problems;
+	}
+
+	/**
+	 * The edition.
+	 *
+	 * @return "try", "iso", or "" when not in full OS mode or the file does not say.
+	 */
+	function edition() {
+		return info().edition ?: "";
+	}
+
+	/**
+	 * Whether this is the Try BxOS virtual machine.
+	 *
+	 * @return True for the try edition.
+	 */
+	function isTry() {
+		return edition() == "try";
+	}
+
+	/**
+	 * The image version the machine was created from.
+	 *
+	 * @return For example "2026.12.1", or "".
+	 */
+	function image() {
+		return info().image ?: "";
+	}
+
+	/**
+	 * The date of the package snapshot the image was built from.
+	 *
+	 * @return For example "2026-12-01", or "".
+	 */
+	function snapshot() {
+		return info().snapshot ?: "";
+	}
+
+	/**
+	 * One line for people, from marker fields. Pure.
+	 *
+	 * @param info The fields, as info() returns them.
+	 *
+	 * @return For example "Try BxOS image 2026.12.1, packages from 2026-12-01"; "" for {}.
+	 */
+	function summaryOf( info ) {
+		if ( !arguments.info.count() ) return "";
+		var ed = arguments.info.edition ?: "";
+		var name = ed == "try" ? "Try BxOS" : ( ed == "iso" ? "BxOS" : "BxOS full OS" );
+		var text = name & ( len( arguments.info.image ?: "" ) ? " image " & arguments.info.image : "" );
+		if ( len( arguments.info.snapshot ?: "" ) ) text &= ", packages from " & arguments.info.snapshot;
+		return text;
+	}
+
+	/**
+	 * One line for people about this machine.
+	 *
+	 * @return For example "Try BxOS image 2026.12.1, packages from 2026-12-01"; "" when not in full OS mode.
+	 */
+	function summary() {
+		return summaryOf( info() );
+	}
+
+	/**
+	 * Everything at once, for --json output.
+	 *
+	 * @return { active, path, edition, image, arch, snapshot, problems } when active, else { active: false }.
+	 */
+	function data() {
+		if ( !active() ) return { active: false };
+		var i = info();
+		return { active: true, path: path(), edition: i.edition, image: i.image, arch: i.arch, snapshot: i.snapshot, problems: problems() };
+	}
+}

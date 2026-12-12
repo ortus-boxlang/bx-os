@@ -8,6 +8,7 @@
 // Exit 0 when every tool is there, 4 when one is missing. `--json`: data { ok, tools: [ { id, group, name, ok, version, detail, fix } ] }.
 // `--dev` adds the developer group: git name and email, an SSH key, the SSH agent, commit signing, a container engine, the scheduler and an editor.
 // They are advice (`warn`, with the command that sets them up) and never change the exit code; their rows have advice: true.
+// In full OS mode (bxos.util.FullOs) a `system` group adds the full-os row: the edition and image, or what is wrong with the marker (advice too).
 // The Proc runner can be injected for tests, like the other commands.
 class Doctor {
 	function init( cli, runner = "" ) {
@@ -139,6 +140,20 @@ class Doctor {
 		return rows;
 	}
 
+	/**
+	 * The full OS marker check: shown only when BxOS is the whole system. A broken marker is advice and never changes the exit code.
+	 *
+	 * @return An advice row in group "system" (id full-os), or {} when the machine is not in full OS mode.
+	 */
+	function fullOsRow() {
+		var f = new bxos.util.FullOs();
+		if ( !f.active() ) return {};
+		var bad = f.problems();
+		var r = row( "full-os", "system", !bad.len(), f.image(), bad.len() ? f.path() & ": " & bad.toList( "; " ) : f.summary(), "restore " & f.path() & " from a system snapshot (it comes with the image)" );
+		r.advice = true;
+		return r;
+	}
+
 	function run( asJson, dev = false ) {
 		var ws = "workstation"; var nb = "native";
 		var rows = [
@@ -152,11 +167,13 @@ class Doctor {
 			rows.append( r );
 		}
 		if ( arguments.dev ) for ( var d in devRows() ) rows.append( d );
+		var fos = fullOsRow();
+		if ( fos.count() ) rows.append( fos );
 		var missing = rows.filter( function( r ) { return !r.ok && !( r.advice ?: false ); } );
 		var lines = [ "Workstation prerequisites: git, curl, unzip, jq, Java 21, MVM, BVM, BoxLang" ];
 		var shown = "workstation";
 		for ( var r in rows ) {
-			if ( r.group != shown ) { shown = r.group; lines.append( r.group == "dev" ? "Developer setup (advice, never an error)" : "Native build prerequisites: MatchBox, Rust and Cargo" ); }
+			if ( r.group != shown ) { shown = r.group; lines.append( r.group == "dev" ? "Developer setup (advice, never an error)" : ( r.group == "system" ? "This system (advice, never an error)" : "Native build prerequisites: MatchBox, Rust and Cargo" ) ); }
 			lines.append( line( r ) );
 		}
 		var code = missing.len() ? "precondition" : "ok";

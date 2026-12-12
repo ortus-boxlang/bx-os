@@ -576,7 +576,7 @@ The wizard asks the window layout once per desktop you set up: Hyprland (`layout
 
 ### 13.24 System-aware wizard and `status`
 
-`bxos status [--json]` (read-only, exit 0) shows what the machine already has in the wizard's terms: detected answers per question (desktops from installed packages, shell from `$SHELL`, default terminal from `xdg-terminals.list`, default browser from `xdg-settings`, AI default, runner, container engine, installed apps per question) and the default apps still missing (the Resolver with the shell and root filesystem). `--json` data: `detected` (id, label, page, value), `installed_catalog_apps`, `default_apps_missing`.
+`bxos status [--json]` (read-only, exit 0) shows what the machine already has in the wizard's terms: detected answers per question (desktops from installed packages, shell from `$SHELL`, default terminal from `xdg-terminals.list`, default browser from `xdg-settings`, AI default, runner, container engine, installed apps per question) and the default apps still missing (the Resolver with the shell and root filesystem). `--json` data: `detected` (id, label, page, value), `installed_catalog_apps`, `default_apps_missing`, `full_os` (13.85). In full OS mode the text starts with the full OS line.
 
 `bxos init` on a set-up machine starts from your saved answers merged with that scan (`tune`, the default): lists are joined, single choices follow the system when it says something, installed options show `✓ installed`. `--rerun` uses the saved answers only, `--fresh` the defaults, `--from=FILE` replaces the saved answers with a file (answers exported on another machine). Nothing the machine has is ever removed. The plan output splits `apps` into to install and already installed. `init --from-system --print-answers [--json]` prints the scan merged over the saved answers.
 
@@ -1027,7 +1027,7 @@ ok   matchbox 0.14.0 (compiles BxOS)
 
 - **Tools:** git, curl, unzip, jq (pacman packages of the same name), java (21 or newer; `miss java 17 (found 17, need 21 or newer; install: sudo pacman -S jdk21-openjdk)`), mvm, bvm, boxlang (`install: install.sh toolchains --yes`; the BoxLang version is read from BVM's `current` symlink, `boxlang --version` is not run), matchbox, rustc and cargo (`install: sudo pacman -S rustup && rustup default stable`).
 - **matchbox** runs the same three line probe as the installer (`createObject( "rust", "tui.TUI" )`, 60 s limit). A MatchBox that cannot compile BxOS (stable and snapshot builds) is `miss`: `miss matchbox 0.13.2 (cannot compile BxOS; install: install.sh toolchains --yes --matchbox-branch develop)`, and the exit is 4. `--json` carries `compiles_bxos`.
-- **Exit:** 0 when every tool is there, 4 (precondition) when any line is `miss`; 2 for arguments it does not take. `--json` envelope: `data: { ok, tools: [ { id, group (workstation|native), ok, version, detail, fix } ] }`. Class `bxos.Doctor`; test `tests/doctor-test.sh` (fake tools on a PATH that holds only `sh` and the fakes).
+- **Exit:** 0 when every tool is there, 4 (precondition) when any line is `miss`; 2 for arguments it does not take. `--json` envelope: `data: { ok, tools: [ { id, group (workstation|native|dev|system), ok, version, detail, fix } ] }`. In full OS mode (13.85) a `system` group adds the `full-os` row, advice only. Class `bxos.Doctor`; test `tests/doctor-test.sh` (fake tools on a PATH that holds only `sh` and the fakes).
 
 ### 13.66 The screensaver (decided with the owner 2026-11-18)
 
@@ -1425,3 +1425,10 @@ BxOS is its own shell, built on Hyprland and Noctalia (credited as "Built on Hyp
 - **What `admin run` does.** It reads the first line of the file and deletes the file, checks the password with `sudo -S -v` (exit 4 `wrong password` without running anything), then runs `bxos COMMAND` with a `SUDO_ASKPASS` helper (`bxos.util.Sudo`, a private folder under `$XDG_RUNTIME_DIR`) that the command's own `sudo` calls use, and removes the helper when it ends. It exits with the exit code of the command. The password is never on a command line, in the environment of another process, or on disk outside the tmpfs file that lives for one call.
 - **Only bxos commands.** `--do` is the words after `bxos` (split on spaces); `admin` itself is refused (exit 2). Without `--password-file` the command runs directly, and exits 4 when sudo would ask for a password.
 - Tests: `tests/admin-test.sh` (status, wrong and right password, deleted file and helper, no admin inside admin).
+
+### 13.85 Full OS mode (decided with the owner 2026-12-12)
+
+- **What it is.** BxOS as the whole system (the Try BxOS virtual machine, later an install medium), not a layer on a distribution. Design: `docs/try/full-os-mode.md`.
+- **Detection.** The marker `/usr/lib/bxos/full-os.json` `{ v, edition (try|iso), image, arch, snapshot }`, owned by the `bxos-full-os` package (`packaging/bxos-full-os/`, built by the image factory, never published to a repository). The file exists: full OS mode, even when it is broken. `bxos` never writes it. `BXOS_FULL_OS_FILE` points at another file (tests).
+- **Class.** `bxos.util.FullOs`: `active()`, `info()`, `edition()`, `isTry()`, `image()`, `snapshot()`, `problems()`, `parse( text )`, `summary()`, `data()`. No other class reads the file. Test `tests/full_os_test.bxs`.
+- **Where it shows.** `about`: one line (`Try BxOS image 2026.12.1, packages from 2026-12-01`) and `--json` `data.fullOs` (`{ active, path, edition, image, arch, snapshot, problems }`, or `{ active: false }`). `status`: the same line first and `--json` `data.full_os`. `doctor`: a `full-os` row in the `system` group, `warn` with the problems when the marker is broken; never changes the exit code. There is no new command, and without the marker every command behaves as before.

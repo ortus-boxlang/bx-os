@@ -50,4 +50,10 @@ run "$binary" menu items --json 2>/dev/null | jq -e '[.. | objects | select(.lab
 # the one credit line of the BxOS shell
 [[ "$(run "$binary" about --plain)" == *"Built on Hyprland and Noctalia"* ]] || fail "about credits Hyprland and Noctalia"
 run "$binary" about --json | jq -e '.data.credit == "Built on Hyprland and Noctalia"' >/dev/null || fail '--json carries the credit'
+# full OS mode: the marker adds one line and a fullOs block; without it there is none
+run "$binary" about --json | jq -e '.data.fullOs.active == false' >/dev/null || fail 'not full OS: fullOs.active is false'
+printf '{ "v": 1, "edition": "try", "image": "2026.12.1", "arch": "x86_64", "snapshot": "2026-12-01" }' > "$tmp/full-os.json"
+[[ "$(run env BXOS_FULL_OS_FILE="$tmp/full-os.json" "$binary" about --plain)" == *"Try BxOS image 2026.12.1, packages from 2026-12-01"* ]] || fail 'about shows the full OS line'
+run env BXOS_FULL_OS_FILE="$tmp/full-os.json" "$binary" about --json | jq -e '.data.fullOs.active and .data.fullOs.edition == "try" and .data.fullOs.image == "2026.12.1" and (.data.fullOs.problems | length == 0)' >/dev/null || fail '--json fullOs'
+[[ "$(run "$binary" about --plain)" != *"Try BxOS"* ]] || fail 'no full OS line without the marker'
 echo "about-test: ok"
