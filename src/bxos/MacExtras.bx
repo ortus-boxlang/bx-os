@@ -47,7 +47,7 @@ class MacExtras {
 	/**
 	 * Runs a Hyprland window action or reports the minimized-window drawer contents.
 	 *
-	 * @param action The action: status, minimize, restore, quake, quake-send, snap-left|right|top|bottom, close-all or tiled-fullscreen.
+	 * @param action The action: status, minimize, restore, quake, quake-send, snap-left|right|top|bottom|tl|tr|bl|br|max, close-all or tiled-fullscreen.
 	 * @param asJson Whether to print the standard JSON envelope.
 	 * @return The exit code: 0 when the action succeeds, 4 when Hyprland is unavailable, or 6 when a dispatch fails.
 	 */
@@ -64,6 +64,7 @@ class MacExtras {
 		if ( arguments.action == "snap-right" ) return snap( "right", arguments.asJson );
 		if ( arguments.action == "snap-top" ) return snap( "top", arguments.asJson );
 		if ( arguments.action == "snap-bottom" ) return snap( "bottom", arguments.asJson );
+		if ( left( arguments.action, 5 ) == "snap-" && arrayFind( [ "tl", "tr", "bl", "br", "max" ], mid( arguments.action, 6, 3 ) ) ) return snap( mid( arguments.action, 6, 3 ), arguments.asJson );
 		if ( arguments.action == "close-all" ) return closeAll( arguments.asJson );
 		if ( arguments.action == "tiled-fullscreen" ) return tiledFullscreen( arguments.asJson );
 		return variables.cli.say( "window", "usage", {}, arguments.asJson, [ new bxos.CommandSpec().usage( "window" ) ] );
@@ -165,8 +166,14 @@ class MacExtras {
 	// The gap kept around and between the halves: the starter hyprland.lua's gaps_out.
 	function snapGap() { return 12; }
 
-	// Where a snapped window goes: { x, y, w, h } in Hyprland's layout coordinates, from one `hyprctl monitors -j` entry
-	// (x, y, width, height in pixels, scale, reserved = [ left, top, right, bottom ] for the bar).
+	/**
+	 * Works out where a snapped window goes on a monitor, keeping the gap around and between pieces.
+	 *
+	 * @param mon One `hyprctl monitors -j` entry: x, y, width, height in pixels, scale, reserved = [ left, top, right, bottom ] for the bar.
+	 * @param side left, right, top, bottom (halves), tl, tr, bl, br (quarters) or max (the whole usable area).
+	 *
+	 * @return A struct { x, y, w, h } in Hyprland's layout coordinates.
+	 */
 	function snapBox( mon, side ) {
 		var sc = val( arguments.mon.scale ?: 1 );
 		if ( sc <= 0 ) sc = 1;
@@ -176,15 +183,25 @@ class MacExtras {
 		var uy = arguments.mon.y + res[ 2 ] + g;
 		var uw = int( arguments.mon.width / sc ) - res[ 1 ] - res[ 3 ] - 2 * g;
 		var uh = int( arguments.mon.height / sc ) - res[ 2 ] - res[ 4 ] - 2 * g;
-		if ( arguments.side == "top" || arguments.side == "bottom" ) {
-			var h = int( ( uh - g ) / 2 );
-			return { x: ux, y: arguments.side == "top" ? uy : uy + uh - h, w: uw, h: h };
-		}
+		if ( arguments.side == "max" ) return { x: ux, y: uy, w: uw, h: uh };
 		var w = int( ( uw - g ) / 2 );
-		return { x: arguments.side == "left" ? ux : ux + uw - w, y: uy, w: w, h: uh };
+		var h = int( ( uh - g ) / 2 );
+		if ( arguments.side == "top" || arguments.side == "bottom" ) return { x: ux, y: arguments.side == "top" ? uy : uy + uh - h, w: uw, h: h };
+		if ( arguments.side == "left" || arguments.side == "right" ) return { x: arguments.side == "left" ? ux : ux + uw - w, y: uy, w: w, h: uh };
+		// corners: a quarter of the usable area
+		var isLeft = arguments.side == "tl" || arguments.side == "bl";
+		var isTop = arguments.side == "tl" || arguments.side == "tr";
+		return { x: isLeft ? ux : ux + uw - w, y: isTop ? uy : uy + uh - h, w: w, h: h };
 	}
 
-	// `window snap left|right|top|bottom`
+	/**
+	 * Floats the focused window onto a half, a quarter or the whole usable area of its monitor.
+	 *
+	 * @param side left, right, top, bottom, tl, tr, bl, br or max.
+	 * @param asJson True to print the standard JSON envelope.
+	 *
+	 * @return The exit code: 0 done, 4 no focused window or monitor, 6 hyprctl failed.
+	 */
 	function snap( side, asJson ) {
 		var cmd = "window snap";
 		var mr = variables.proc.exec( [ "hyprctl", "monitors", "-j" ], 10 );

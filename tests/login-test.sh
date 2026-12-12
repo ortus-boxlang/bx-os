@@ -87,7 +87,7 @@ for f in Main.qml metadata.desktop theme.conf logo-for-dark.png logo-for-light.p
 grep -q '^magick .*\.webp .*-resize' "$LOG" || fail "the WebP wallpaper was converted: $(grep magick "$LOG")"
 [[ -s "$tmp/theme/background.jpg" ]] && grep -q "^background=$tmp/theme/background.jpg" "$tmp/theme/theme.conf" || fail "the login theme has the wallpaper as background.jpg: $(cat "$tmp/theme/theme.conf")"
 ls "$tmp/cache/login"/*.jpg >/dev/null 2>&1 || fail 'the converted picture is kept in the cache'
-before="$(grep -c '^magick' "$LOG")"; erun "$binary" login sync >/dev/null 2>&1 || fail 'sync again'
+before="$(grep -c '^magick' "$LOG")"; out="$(erun "$binary" login sync 2>&1)" || fail "sync again: $out"
 [[ "$(grep -c '^magick' "$LOG")" == "$before" ]] || fail 'the converted picture is reused, not converted again'
 grep -qx 'Current=bxos' "$tmp/sddm.conf.d/10-bxos.conf" || fail 'enable: SDDM theme drop-in'
 [[ -x "$tmp/libexec/login-sync" ]] || fail 'enable: helper installed'

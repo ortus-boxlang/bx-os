@@ -163,6 +163,25 @@ class LoginScreen {
 	}
 
 	/**
+	 * Whether a converted login picture can be reused instead of converting the wallpaper again.
+	 *
+	 * The cached file is named after the wallpaper. When the runtime reports modification times, the picture must be at least as new as the
+	 * wallpaper; some MatchBox builds report none, and then any non-empty cached picture is reused.
+	 *
+	 * @param target The cached JPEG path.
+	 * @param wall The wallpaper path it was converted from.
+	 *
+	 * @return True when the cached picture exists and is not older than the wallpaper.
+	 */
+	private function cachedFresh( target, wall ) {
+		if ( !fileExists( arguments.target ) ) return false;
+		var t = getFileInfo( arguments.target );
+		var w = getFileInfo( arguments.wall );
+		if ( structKeyExists( t, "lastModified" ) && structKeyExists( w, "lastModified" ) ) return t.lastModified >= w.lastModified;
+		return ( t[ "size" ] ?: 0 ) > 0;
+	}
+
+	/**
 	 * The wallpaper as a JPEG or PNG, which is all the root helper accepts for the login screen.
 	 *
 	 * The wallpaper library is WebP, so a WebP is converted once to a JPEG in the cache (at most 3840 wide, quality 90) with ImageMagick
@@ -178,7 +197,7 @@ class LoginScreen {
 		if ( lCase( listLast( arguments.wall, "." ) ) != "webp" ) return { file: arguments.wall, note: "" };
 		var dir = variables.environ.cache( "login" );
 		var target = dir & "/" & reReplace( listLast( arguments.wall, "/" ), "\.[^.]+$", "" ) & ".jpg";
-		if ( fileExists( target ) && getFileInfo( target ).lastModified >= getFileInfo( arguments.wall ).lastModified ) return { file: target, note: "" };
+		if ( cachedFresh( target, arguments.wall ) ) return { file: target, note: "" };
 		directoryCreate( dir, true, true );
 		var wide = "3840x2160>";
 		var cmds = [];
