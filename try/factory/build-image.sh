@@ -146,9 +146,16 @@ phase_skel() {
 		sed -i "s#$BUILD_HOME#@BXOS_HOME@#g" "$f"
 		echo "${f#"$skel"/}" >> "$list"
 	done < <(grep -rlI -e "$BUILD_HOME" "$skel" 2>/dev/null)
-	echo "skel: $(du -sh "$skel" | cut -f1), $(wc -l < "$list") files with @BXOS_HOME@"
+	# git reflogs only record who cloned; the rest that names the build user (a socket path, say) gets @BXOS_USER@ for first boot
+	find "$skel" -type d -path '*/.git/logs' -prune -exec rm -rf {} +
+	while IFS= read -r f; do
+		sed -i "s#$BUILD_USER#@BXOS_USER@#g" "$f"
+		echo "${f#"$skel"/}" >> "$list"
+	done < <(grep -rlI -e "$BUILD_USER" "$skel" 2>/dev/null)
+	sort -u -o "$list" "$list"
+	echo "skel: $(du -sh "$skel" | cut -f1), $(wc -l < "$list") files with @BXOS_HOME@ or @BXOS_USER@"
 	# what still names the build user is a factory bug: list it and stop
-	local left; left=$(grep -rlI -e "$BUILD_USER" "$skel" "$mnt/etc" 2>/dev/null | grep -v "/etc/sudoers.d/90-bxos-build\|/etc/passwd\|/etc/shadow\|/etc/group\|/etc/gshadow\|-$" || true)
+	local left; left=$(grep -rl -e "$BUILD_USER" "$skel" 2>/dev/null || true)
 	if [[ -n "$left" ]]; then echo "skel: these still name $BUILD_USER:"; echo "$left"; [[ "${ALLOW_LEFTOVERS:-0}" == 1 ]] || return 1; fi
 }
 
@@ -157,6 +164,9 @@ phase_finish() {
 	attach; mount_all
 	chroot_run bash -c "userdel -r $BUILD_USER 2>/dev/null; rm -f /etc/sudoers.d/90-bxos-build; rm -rf /var/tmp/bxos-src"
 	rm -f "$mnt/etc/ca-certificates/trust-source/anchors/build-proxy.crt"; chroot_run update-ca-trust
+	# with the account gone, nothing in /etc may still name it (the "-" files are shadow's own backups)
+	local left; left=$(grep -rlI -e "$BUILD_USER" "$mnt/etc" 2>/dev/null | grep -v -- '-$' || true)
+	if [[ -n "$left" ]]; then echo "finish: these still name $BUILD_USER:"; echo "$left"; [[ "${ALLOW_LEFTOVERS:-0}" == 1 ]] || return 1; fi
 	if [[ -f "$mnt/usr/lib/systemd/system/bxos-first-boot.service" ]]; then chroot_run systemctl enable bxos-first-boot.service; else echo "finish: no bxos-first-boot.service in this bxos (first boot stays manual)"; fi
 	if [[ "$DEBUG" == 1 ]]; then chroot_run passwd -d root >/dev/null; echo "finish: DEBUG image, root has no password"; else chroot_run passwd -l root >/dev/null; fi
 	chroot_run pacman -Scc --noconfirm >/dev/null 2>&1 || true
