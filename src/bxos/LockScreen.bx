@@ -1,0 +1,76 @@
+// The BxOS look of Noctalia's lock screen. It has no UI of its own: Noctalia draws the lock surface, and BxOS owns only the look keys.
+/**
+ * The BxOS look of Noctalia's lock screen.
+ *
+ * Noctalia 5.7 draws the lock surface, its palette follows the active BxOS theme, and an empty lockscreen.wallpaper follows the desktop
+ * wallpaper that `bxos theme set` already sets. This helper writes only the look keys BxOS owns: it never touches enabled, fingerprint,
+ * dnd, grace_period_seconds, allow_empty_password or lock_before_suspend (those belong to the user and to bxos.Fingerprint/Screensaver).
+ * Works with bxos.Theme (theme set) and bxos.NoctaliaConfig (starter config).
+ */
+class LockScreen {
+	/**
+	 * Creates the helper.
+	 *
+	 * @param proc An optional bxos.util.Proc (or runner) used for the Noctalia IPC calls; a fresh one when omitted.
+	 *
+	 * @return This class.
+	 */
+	function init( proc = "" ) {
+		variables.proc = isSimpleValue( arguments.proc ) ? new bxos.util.Proc( arguments.proc ) : arguments.proc;
+		return this;
+	}
+
+	/**
+	 * The BxOS lock-screen look as [ config path, TOML value ] pairs for `noctalia msg config-set`.
+	 *
+	 * @return An array of pairs; string values are TOML-quoted and the wallpaper is empty so the theme wallpaper shows through.
+	 */
+	function settings() {
+		return [
+			[ "lockscreen.tint_color", "'surface'" ],
+			[ "lockscreen.tint_intensity", "0.35" ],
+			[ "lockscreen.blur_intensity", "0.55" ],
+			[ "lockscreen.blurred_desktop", "false" ],
+			[ "lockscreen.transition", "['fade', 'wipe', 'zoom']" ],
+			[ "lockscreen.transition_duration", "1200" ],
+			[ "lockscreen.edge_smoothness", "0.3" ],
+			[ "lockscreen.wallpaper", "''" ]
+		];
+	}
+
+	/**
+	 * The same look as lines for the [lockscreen] section of the starter Noctalia config.toml.
+	 *
+	 * @return An array of lines, including the section header and a comment.
+	 */
+	function toml() {
+		return [
+			"# Lock screen: the wallpaper and palette follow the BxOS theme; these are the BxOS look settings (fingerprint and lock timing stay yours).",
+			"[lockscreen]",
+			'tint_color = "surface"',
+			"tint_intensity = 0.35",
+			"blur_intensity = 0.55",
+			"blurred_desktop = false",
+			'transition = ["fade", "wipe", "zoom"]',
+			"transition_duration = 1200",
+			"edge_smoothness = 0.3",
+			'wallpaper = ""'
+		];
+	}
+
+	/**
+	 * Sends the look keys to a running Noctalia. A theme change never fails because the lock screen could not be updated.
+	 *
+	 * @return A struct { state, done, failed }: state is applied, failed or not running; done and failed hold config paths.
+	 */
+	function apply() {
+		var result = { state: "not running", done: [], failed: [] };
+		if ( !variables.proc.has( "noctalia" ) ) return result;
+		for ( var pair in settings() ) {
+			var r = variables.proc.exec( [ "noctalia", "msg", "config-set", pair[ 1 ], pair[ 2 ] ], 30 );
+			if ( r.exitCode == 0 ) result.done.append( pair[ 1 ] ); else result.failed.append( pair[ 1 ] );
+		}
+		result.state = result.failed.len() ? "failed" : "applied";
+		return result;
+	}
+}

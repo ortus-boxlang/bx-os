@@ -10,7 +10,8 @@ from PySide6.QtQuick import QQuickView
 import configparser
 import shutil,tempfile
 src = sys.argv[1]; theme = tempfile.mkdtemp(); shutil.copytree(src, theme, dirs_exist_ok=True)
-for f in os.listdir("/home/user/BxOS/assets/login"): shutil.copy("/home/user/BxOS/assets/login/"+f, theme)
+login_assets = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assets", "login")
+for f in os.listdir(login_assets): shutil.copy(os.path.join(login_assets, f), theme)
 out = sys.argv[2]; conf = dict(a.split("=",1) for a in sys.argv[3:] if "=" in a)
 actions = [a for a in sys.argv[3:] if "=" not in a]
 app = QGuiApplication([])

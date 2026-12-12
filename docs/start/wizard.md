@@ -29,7 +29,7 @@ flowchart LR
 
 The **Theme** page (in the Welcome setup) lists every theme in `assets/themes/`, `BxOS` the default, and the wallpaper packs to download. It applies the moment you leave the page, so the colors change under the panel. The icon set is not asked: BxOS's own icons are used. Later: `bxos theme set NAME` or the Appearance panel.
 
-The installer also puts the BxOS boot splash and login screen in place without asking (`bxos setup boot` and `bxos login enable`; each step is skipped on a machine without Plymouth or SDDM). To leave them out, set `boot_splash` or `login_screen` to `false` in an answers file.
+The installer also puts the BxOS boot splash and login screen in place without asking (`bxos setup boot` and `bxos login enable`; each step is skipped on a machine without Plymouth or greetd). To leave them out, set `boot_splash` or `login_screen` to `false` in an answers file.
 
 The **Input** page also asks about your fingerprint reader, but only when one is found: it turns the fingerprint on for `sudo`, password prompts and the lock screen (never the login screen), and the summary tells you how to enroll a finger. The **Input** page asks about keyboard layouts, natural scrolling, and the shortcut style: "Mac-style Super keys" (on by default) and, when it is on, "Which keyboard do you type on?" (PC: Alt and Win are swapped so Alt acts as Cmd; Apple: no swap). When an Apple Magic or Logitech device is paired or plugged in (or the Mac-style keys are on) it also asks "Input devices" (default: detect); the answer becomes the optional step `bxos input offer`, see [Mice, trackpads and keyboards](../desktop/input.md). Off keeps the Traditional keys (classic Super-key tiling keys). The answers become `bxos keys style` and the xremap setup, which is installed either way because copy, paste, cut and select all are remaps in both styles. See [Shortcuts](../desktop/shortcuts.md).
 
@@ -88,7 +88,7 @@ Needs your decision:
   docker-compat   the docker package is installed and conflicts with podman-docker. ...
                   later: bxos containers docker-compat --yes
 Skipped:
-  session         SDDM's state folder /var/lib/sddm/ does not exist, so SDDM is not your login manager here. ...
+  session         the BxOS session is not installed here, so there is nothing to preselect. ...
 
 Saved:
   Your answers  ~/.config/bxos/answers.json   (run them again: bxos reinstall)
