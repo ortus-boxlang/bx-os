@@ -2,7 +2,8 @@
 # repository (packages/aarch64). Taken from Arch Linux's own PKGBUILD (gitlab.archlinux.org/archlinux/packaging/packages/ghostty, 1.4.0-2,
 # maintainers Caleb Maclennan and Peter Jung) with three changes: the source is Ghostty's signed release tarball from
 # release.files.ghostty.org (what Ghostty asks packagers to use) instead of the GitHub archive, no pandoc (ALARM has no pandoc-cli, so the man pages are not built) and no
-# ghostty-nautilus split package. x86_64 machines get ghostty from Arch's extra; CI builds this only for aarch64
+# ghostty-nautilus split package. Ghostty 1.4 needs Zig 0.17 and Arch Linux ARM has 0.16 (checked 2026-12-12), so the build uses Zig's own
+# release tarball for this CPU (ziglang.org, checked by sha256) instead of the zig package. x86_64 machines get ghostty from Arch's extra; CI builds this only for aarch64
 # (scripts/build-packages.sh). Drop it once Arch Linux ARM ships ghostty.
 pkgbase=ghostty
 pkgname=(ghostty ghostty-shell-integration ghostty-terminfo)
@@ -27,14 +28,23 @@ depends=(bzip2
 	pixman
 	wayland libwayland-client.so
 	zlib)
-makedepends=(blueprint-compiler zig)
+makedepends=(blueprint-compiler)
 options=(!debug)
 _archive="$pkgbase-$pkgver"
+_zig=0.17.1
 source=("https://release.files.ghostty.org/$pkgver/$_archive.tar.gz")
 sha256sums=('cb188ac6c3a8278d5fd7bfef15d8c017104c87f638b5560eb38024a71ae0f005')
+source_aarch64=("https://ziglang.org/download/$_zig/zig-aarch64-linux-$_zig.tar.xz")
+sha256sums_aarch64=('a1546d5646eb184437918d6635ca6b762a0e889eac09cef720ee7a1ed3fe7795')
+source_x86_64=("https://ziglang.org/download/$_zig/zig-x86_64-linux-$_zig.tar.xz")
+sha256sums_x86_64=('3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a')
+
+# Zig's release for this CPU, first on PATH
+_zigpath() { export PATH="$srcdir/zig-$CARCH-linux-$_zig:$PATH"; }
 
 prepare() {
 	local zigdir="$srcdir/zig-global-cache" f d n
+	_zigpath
 	cd "$_archive"
 	ZIG_GLOBAL_CACHE_DIR="$zigdir/" ./nix/build-support/fetch-zig-cache.sh
 	for f in "$zigdir"/p/*.tar.gz; do
@@ -52,6 +62,7 @@ prepare() {
 }
 
 build() {
+	_zigpath
 	cd "$_archive"
 	DESTDIR=build zig build \
 		--summary all \
