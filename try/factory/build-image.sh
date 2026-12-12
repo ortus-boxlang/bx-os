@@ -123,7 +123,7 @@ add_bxos_repo() {
 	printf '\n[bxos]\nSigLevel = %s\nInclude = /etc/pacman.d/bxos-mirrorlist\n' "$level" >> /tmp/pacman.conf.bxos
 	install -m 644 /tmp/pacman.conf.bxos "$mnt/etc/pacman.conf"
 	chroot_run pacman -Sy --noconfirm >/dev/null || { echo "install: pacman cannot read the [bxos] repository ($server)" >&2; return 1; }
-	echo "install: [bxos] from $server (${fpr:+signed by }${fpr:-unsigned})"
+	echo "install: [bxos] from $server (SigLevel $level${fpr:+, key $fpr trusted})"
 }
 
 phase_install() {
