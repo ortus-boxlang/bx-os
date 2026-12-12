@@ -857,6 +857,9 @@ bxos appearance windows corners theme|rounded|sharp
 bxos appearance windows opacity opaque|glassy
 bxos appearance windows one-window-ratio on|off
 bxos appearance windows snap on|off
+bxos appearance windows style tiling|master|mac|windows
+bxos appearance windows size small|medium|large
+bxos appearance windows chrome mac|windows|none
 bxos appearance animations on|off
 bxos appearance layout dwindle|master|columns|scrolling|monocle|floating
 bxos appearance workspaces [N|status]
@@ -2163,7 +2166,7 @@ Minimize, restore and snap windows, and the quake console.
 ```text
 bxos window status|minimize|restore [ADDRESS]|quake [--json]
 bxos window quake send [--json]
-bxos window snap left|right|top|bottom [--json]
+bxos window snap left|right|top|bottom|tl|tr|bl|br|max [--json]
 bxos window close-all | tiled-fullscreen [--json]
 ```
 
@@ -2177,7 +2180,7 @@ bxos window snap left
 bxos window tiled-fullscreen
 ```
 
-> status lists the windows in special:minimized for the minimized drawer and bar badge. quake shows or hides the special workspace qconsole (the default terminal starts there the first time); quake send moves the focused window onto it. snap left|right|top|bottom floats the focused window onto that half of its monitor. Hyprland only. close-all asks every window to close (apps with unsaved work still ask), then goes to workspace 1; tiled-fullscreen makes the app full screen inside its tile (again to undo).
+> status lists the windows in special:minimized for the minimized drawer and bar badge. quake shows or hides the special workspace qconsole (the default terminal starts there the first time); quake send moves the focused window onto it. snap left|right|top|bottom floats the focused window onto that half of its monitor; tl|tr|bl|br onto a quarter (a corner); max fills the usable area. Hyprland only. close-all asks every window to close (apps with unsaved work still ask), then goes to workspace 1; tiled-fullscreen makes the app full screen inside its tile (again to undo).
 
 ### `bxos overview` {#bxos-overview}
 

@@ -7,7 +7,7 @@
 //   appearance bar legibility auto|always|off|status|refresh   capsules behind a see-through bar's icons (BarLegibility)
 //   appearance dock background clear|glass|solid   how see-through the dock is (its opacity, blur and shadow together)
 //   appearance appgrid launchpad|terminal|status      appearance battery-percent on|off|status      (BarSettings: they render config.toml)
-//   appearance windows gaps on|off | corners theme|sharp|rounded | opacity opaque|transparent|glassy | one-window-ratio on|off | snap on|off
+//   appearance windows style tiling|master|mac|windows | size small|medium|large | chrome mac|windows|none | gaps on|off | corners theme|sharp|rounded | opacity opaque|transparent|glassy | one-window-ratio on|off | snap on|off
 //   appearance animations on|off
 //   appearance layout dwindle|master|columns|scrolling|monocle|floating   (HyprLayout)
 //   appearance font list | NAME | install NAME [--yes]        the coding font (terminals; the shell too while no ui-font is set). NAME is an
@@ -116,6 +116,11 @@ class Appearance {
 		if ( len( s.layout ) && len( hl.masterFields( s.layout ) ) ) out.append( "master = { " & hl.masterFields( s.layout ) & " }" );
 		if ( s.animations == "off" ) out.append( "animations = { enabled = false }" );
 		if ( ( w.one_window_ratio ?: "off" ) == "on" ) out.append( "layout = { single_window_aspect_ratio = { 1, 1 } }" );
+		if ( s.layout == "floating" ) {
+			var fz = floatSizes()[ structKeyExists( w, "size" ) && structKeyExists( floatSizes(), w[ "size" ] ) ? w[ "size" ] : "medium" ];
+			lines.append( "-- Floating style: every new window opens the same size, centered." );
+			lines.append( 'hl.window_rule({ name = "bxos-floating-size", match = { class = ".*" }, size = { ' & fz.w & ", " & fz.h & ' }, center = true })' );
+		}
 		if ( len( s.layout ) && hl.valid( s.layout ) ) {
 			lines.append( "-- The default for new windows. A tiled choice overrides the starter config's bxos-floating rule, if it has one." );
 			lines.append( 'hl.window_rule({ name = "bxos-floating", match = { class = ".*" }, float = ' & ( s.layout == "floating" ? "true" : "false" ) & ' })' );
@@ -405,6 +410,35 @@ class Appearance {
 		return result( "panels", v, { noctalia: p }, notes, arguments.asJson, arguments.dry );
 	}
 
+	/**
+	 * The default size of a new floating window, by name.
+	 *
+	 * @return A struct of name to { w, h } in pixels: small, medium (the default) and large.
+	 */
+	function floatSizes() {
+		return { small: { w: 760, h: 520 }, medium: { w: 875, h: 600 }, large: { w: 1100, h: 760 } };
+	}
+
+	/**
+	 * The window styles and what each one sets.
+	 *
+	 * @return A struct of style to { layout, chrome }: tiling (dwindle, no bars), master, mac (floating, dots on the left) and windows (floating, buttons on the right).
+	 */
+	function windowStyles() {
+		return { tiling: { layout: "dwindle", chrome: "none" }, master: { layout: "master", chrome: "none" }, mac: { layout: "floating", chrome: "mac" }, windows: { layout: "floating", chrome: "windows" } };
+	}
+
+	/**
+	 * Handles `appearance windows ...`: gaps, corners, opacity, one-window ratio, snap, size, style and chrome.
+	 *
+	 * style NAME sets the layout, the title bar chrome and so the whole window feel at once; chrome and size change one part.
+	 *
+	 * @param args The words after `windows`: the setting and its value.
+	 * @param dry True to report what would change without writing.
+	 * @param asJson True to print the standard JSON envelope.
+	 *
+	 * @return The exit code.
+	 */
 	function windowsCmd( args, dry, asJson ) {
 		var v = arguments.args.len() ? arguments.args[ 1 ] : "";
 		var x = arguments.args.len() == 2 ? arguments.args[ 2 ] : "";
@@ -412,6 +446,12 @@ class Appearance {
 		var applied = {};
 		var notes = [];
 		var label = "";
+		if ( v == "style" && structKeyExists( windowStyles(), x ) ) {
+			s.windows.style = x;
+			s.windows.chrome = windowStyles()[ x ].chrome;
+			if ( !arguments.dry ) writeState( s );
+			return layoutCmd( [ windowStyles()[ x ].layout ], arguments.dry, arguments.asJson );
+		}
 		if ( v == "gaps" && arrayFind( [ "on", "off" ], x ) ) { s.windows.gaps = x; label = "window gaps"; }
 		else if ( v == "corners" && arrayFind( [ "theme", "sharp", "rounded" ], x ) ) {
 			s.windows.corners = x; label = "window corners";
@@ -421,6 +461,8 @@ class Appearance {
 		else if ( v == "opacity" && structKeyExists( opacities(), x ) ) { s.windows.opacity = x; label = "window opacity"; }
 		else if ( v == "one-window-ratio" && arrayFind( [ "on", "off" ], x ) ) { s.windows.one_window_ratio = x; label = "one-window ratio"; }
 		else if ( v == "snap" && arrayFind( [ "on", "off" ], x ) ) { s.windows.snap = x; label = "window snapping"; }
+		else if ( v == "size" && structKeyExists( floatSizes(), x ) ) { s.windows[ "size" ] = x; label = "floating window size"; }
+		else if ( v == "chrome" && arrayFind( [ "mac", "windows", "none" ], x ) ) { s.windows.chrome = x; label = "window title bars"; notes.append( "the bars come from the title bar plugin (bxos setup windows); until it is installed this only saves the choice" ); }
 		else return variables.out.fail( "usage", new bxos.CommandSpec().usage( "appearance" ), arguments.asJson );
 		if ( arguments.dry ) { applied.hyprland = "would write " & lookFile() & " and run hyprctl reload"; return result( label, x, applied, notes, arguments.asJson, true ); }
 		writeState( s );
@@ -680,7 +722,7 @@ class Appearance {
 			"Rendering:  " & ( len( s.rendering ?: "" ) ? s.rendering : "default" ),
 			"Bar:        position " & ( s.bar.position ?: "(default)" ) & ", style " & ( s.bar.style ?: "(default)" ) & ", clock " & ( s.bar.clock ?: "(default)" ) & ", battery % " & ( s.bar.battery_percent ?: "(default)" ),
 			"Dock:       mode " & ( s.dock.mode ?: "(default)" ) & ", position " & ( s.dock.position ?: "(default)" ),
-			"Windows:    gaps " & ( s.windows.gaps ?: "on" ) & ", corners " & ( s.windows.corners ?: "theme" ) & ", opacity " & ( s.windows.opacity ?: "(default)" ) & ", one-window ratio " & ( s.windows.one_window_ratio ?: "off" ) & ", snap " & ( s.windows.snap ?: "on" ),
+			"Windows:    gaps " & ( s.windows.gaps ?: "on" ) & ", corners " & ( s.windows.corners ?: "theme" ) & ", opacity " & ( s.windows.opacity ?: "(default)" ) & ", one-window ratio " & ( s.windows.one_window_ratio ?: "off" ) & ", snap " & ( s.windows.snap ?: "on" ) & ", size " & ( structKeyExists( s.windows, "size" ) ? s.windows[ "size" ] : "medium" ) & ", title bars " & ( s.windows.chrome ?: "none" ),
 			"Animations: " & ( len( s.animations ) ? s.animations : "on" ),
 			"Layout:     " & ( len( s.layout ) ? s.layout : "dwindle" ) ];
 		return variables.out.say( "ok", s, arguments.asJson, lines );
