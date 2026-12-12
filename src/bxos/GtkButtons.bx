@@ -1,0 +1,111 @@
+/**
+ * Where GTK apps that draw their own title bar put their window buttons, so they match the BxOS window style.
+ *
+ * `bxos appearance windows style|chrome` calls it: Mac puts the close, minimize and maximize dots on the left, Windows puts minimize,
+ * maximize and close on the right. It writes `gtk-decoration-layout` into the GTK 3 and GTK 4 settings.ini (keeping every other key)
+ * and sets the gsettings key GNOME and many desktops mirror. A title bar the app draws itself is the only one this changes: the
+ * bars hyprbars adds to other windows come from `bxos setup windows`.
+ */
+class GtkButtons {
+	/**
+	 * Builds the helper.
+	 *
+	 * @param proc A Proc, or a function( argv, timeout ) that replaces running programs in tests ("" runs them for real).
+	 *
+	 * @return This object.
+	 */
+	function init( proc = "" ) {
+		variables.proc = isSimpleValue( arguments.proc ) ? new bxos.util.Proc( arguments.proc ) : arguments.proc;
+		variables.environ = new bxos.util.Env();
+		return this;
+	}
+
+	/**
+	 * The GTK decoration layout string for a window chrome choice.
+	 *
+	 * @param chrome mac, windows or none.
+	 *
+	 * @return The layout (buttons left of the colon sit on the left), or "" for none: the app keeps GTK's own default.
+	 */
+	function layoutFor( chrome ) {
+		if ( arguments.chrome == "mac" ) return "close,minimize,maximize:";
+		if ( arguments.chrome == "windows" ) return ":minimize,maximize,close";
+		return "";
+	}
+
+	/**
+	 * The settings.ini files this writes.
+	 *
+	 * @return An array of paths: the GTK 3 and GTK 4 settings.ini under the XDG config folder.
+	 */
+	function files() {
+		var cfg = variables.environ.xdgConfig();
+		return [ cfg & "/gtk-3.0/settings.ini", cfg & "/gtk-4.0/settings.ini" ];
+	}
+
+	/**
+	 * The text of a settings.ini with gtk-decoration-layout set (or removed), every other line kept.
+	 *
+	 * @param text The current file text ("" when there is none).
+	 * @param layout The layout to set, or "" to remove the key.
+	 *
+	 * @return The new file text, ending in a newline.
+	 */
+	function withLayout( text, layout ) {
+		var out = [];
+		var inSettings = false;
+		var seenSection = false;
+		var done = false;
+		var key = "gtk-decoration-layout";
+		for ( var line in listToArray( arguments.text, chr( 10 ), true ) ) {
+			var t = trim( line );
+			if ( left( t, 1 ) == "[" ) {
+				// leaving [Settings] without having set the key: add it at the end of that section
+				if ( inSettings && !done && len( arguments.layout ) ) { out.append( key & "=" & arguments.layout ); done = true; }
+				inSettings = lCase( t ) == "[settings]";
+				if ( inSettings ) seenSection = true;
+			} else if ( inSettings && reFind( "^" & key & "\s*=", t ) ) {
+				if ( len( arguments.layout ) && !done ) { out.append( key & "=" & arguments.layout ); done = true; }
+				continue;
+			}
+			out.append( line );
+		}
+		if ( !done && len( arguments.layout ) ) {
+			if ( !seenSection ) out.append( "[Settings]" );
+			out.append( key & "=" & arguments.layout );
+		}
+		// no empty lines at the end, then exactly one newline
+		while ( out.len() && !len( trim( out[ out.len() ] ) ) ) out.deleteAt( out.len() );
+		return out.toList( chr( 10 ) ) & ( out.len() ? chr( 10 ) : "" );
+	}
+
+	/**
+	 * Applies a chrome choice: writes the settings.ini files and sets the gsettings key.
+	 *
+	 * @param chrome mac, windows or none.
+	 * @param dry True returns what would happen without writing or running anything.
+	 *
+	 * @return A struct { layout, files, gsettings }: the layout string, the files written, and "set", "skipped" (no gsettings) or "would set".
+	 */
+	function apply( chrome, dry = false ) {
+		var layout = layoutFor( arguments.chrome );
+		var written = [];
+		for ( var f in files() ) {
+			var old = fileExists( f ) ? fileRead( f ) : "";
+			// nothing to remove from a file that is not there
+			if ( !len( layout ) && !fileExists( f ) ) continue;
+			var text = withLayout( old, layout );
+			if ( text == old || arguments.dry ) { if ( text != old ) written.append( f ); continue; }
+			directoryCreate( getDirectoryFromPath( f ), true, true );
+			fileWrite( f, text );
+			written.append( f );
+		}
+		var gs = "skipped";
+		if ( arguments.dry ) gs = len( layout ) ? "would set" : "would reset";
+		else if ( variables.proc.has( "gsettings" ) ) {
+			var argv = len( layout ) ? [ "gsettings", "set", "org.gnome.desktop.wm.preferences", "button-layout", layout ] : [ "gsettings", "reset", "org.gnome.desktop.wm.preferences", "button-layout" ];
+			gs = variables.proc.exec( argv, 10 ).exitCode == 0 ? ( len( layout ) ? "set" : "reset" ) : "failed";
+		}
+		return { layout: layout, files: written, gsettings: gs };
+	}
+}
