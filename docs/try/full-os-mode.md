@@ -80,18 +80,24 @@ Where it shows first: `bxos about` (a `fullOs` block in `--json`, one line in te
 
 What does not change: the catalog, themes, the desktop, keys, every command and its flags, and the command contract (plan before `--yes`, `--json`, exit codes).
 
-## Building images needs an image mode in the installer
+## Building images: everything baked in, with the defaults (decided 2026-12-12)
 
-The wizard writes two kinds of things:
+The image has it all: every package of the default set, `bxos`, the toolchains (Java, BVM, BoxLang, MVM, MatchBox) and the desktop set up with the wizard's defaults. First boot then only asks for the account and is fast, with no downloads.
 
-- **System changes:** packages, services, the login screen, the boot splash. These can be applied while the image is built, as root, with no user.
-- **User changes:** the dotfiles and settings in a home folder (Hyprland, Noctalia, the shell, the terminal, the theme). There is no user at build time, so these wait for the account.
+How the factory gets there, with no change to how BxOS installs:
 
-Several install steps do both: `setup hyprland` installs packages with sudo and writes files in the home folder. So each install step needs a system part and a user part, not only a stage flag. That split is the next design.
+1. It creates a temporary build user, `bxos-build`, with passwordless sudo for the build only.
+2. As that user it runs the same install a person runs: `install.sh --yes`, then `bxos init --defaults --yes`. System changes (packages, services, the login screen) land in the image; user changes (dotfiles, Hyprland, Noctalia, the shell, the toolchains under the home folder) land in `/home/bxos-build`.
+3. That home becomes the template for new accounts: it is copied to `/etc/skel` (files `useradd -m` copies into every new home), minus anything personal or machine specific (caches, logs, keyrings, SSH keys, shell history).
+4. Absolute paths to `/home/bxos-build` inside those files are replaced with a placeholder, `@BXOS_HOME@`, and recorded in `/usr/share/bxos/skel-paths.txt`. The factory fails when one it does not know how to replace is left.
+5. The build user and its sudo rule are removed.
 
-So the installer gets an **image mode**: `install.sh --yes --image` (and `bxos init --image --defaults`) applies only the system changes and records the user changes it would make in `/usr/share/bxos/first-user.json`. The first-boot step applies that file to the new home. A person installing on a distribution never sees image mode.
+At first boot, `useradd -m` copies the template into the new home, and the first-boot step replaces `@BXOS_HOME@` in the files listed in `skel-paths.txt` with the real home path. A person installing on a distribution never sees any of this.
+
+Why not a split install: running the system part at build time and recording the user part for first boot would touch every install step, and first boot would have to download the toolchains (minutes, and only with a network).
 
 ## Open points
 
 - Whether `iso` uses the same first-boot step unchanged, or adds disk selection before it.
+- Toolchains under the home folder are copied into every new account; fine for one account, worth moving system wide if an image ever has several.
 - Which hardware commands need a `try` note, listed command by command in the command contract when the work starts.
