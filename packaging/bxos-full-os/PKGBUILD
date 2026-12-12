@@ -2,6 +2,7 @@
 # it; never published to a repository, so pacman never upgrades it and "image" stays the version the machine was created from.
 # Build: BXOS_EDITION=try BXOS_IMAGE=2026.12.1 BXOS_SNAPSHOT=2026-12-01 makepkg
 # (BXOS_ARCH defaults to CARCH; the package itself is arch "any", the marker says which CPU the image is for.)
+# It also ships bxos-first-boot.service (docs/try/first-boot.md): `bxos first-boot` on tty1 before the login screen, until the account exists.
 pkgname=bxos-full-os
 pkgver="${BXOS_IMAGE//-/_}"
 pkgrel=1
@@ -20,4 +21,32 @@ package() {
 	printf '{\n\t"v": 1,\n\t"edition": "%s",\n\t"image": "%s",\n\t"arch": "%s",\n\t"snapshot": "%s"\n}\n' \
 		"$BXOS_EDITION" "$BXOS_IMAGE" "$cpu" "$BXOS_SNAPSHOT" > "$pkgdir/usr/lib/bxos/full-os.json"
 	chmod 644 "$pkgdir/usr/lib/bxos/full-os.json"
+	install -d -m 755 "$pkgdir/usr/lib/systemd/system"
+	cat > "$pkgdir/usr/lib/systemd/system/bxos-first-boot.service" <<-'UNIT'
+		[Unit]
+		Description=BxOS first boot: language, keyboard, time zone and your account
+		Documentation=https://github.com/ortus-boxlang/bx-os/blob/development/docs/try/first-boot.md
+		ConditionPathExists=!/var/lib/bxos/first-boot.json
+		After=systemd-user-sessions.service systemd-vconsole-setup.service
+		Before=display-manager.service getty@tty1.service
+		Conflicts=getty@tty1.service
+		StartLimitIntervalSec=0
+
+		[Service]
+		Type=oneshot
+		Environment=TERM=linux
+		ExecStart=/usr/local/bin/bxos first-boot
+		StandardInput=tty
+		StandardOutput=tty
+		StandardError=journal
+		TTYPath=/dev/tty1
+		TTYReset=yes
+		TTYVHangup=yes
+		Restart=on-failure
+		RestartSec=1
+
+		[Install]
+		WantedBy=multi-user.target
+	UNIT
+	chmod 644 "$pkgdir/usr/lib/systemd/system/bxos-first-boot.service"
 }

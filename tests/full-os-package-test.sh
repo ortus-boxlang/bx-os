@@ -11,6 +11,11 @@ marker="$tmp/pkg/usr/lib/bxos/full-os.json"
 [[ "$(build BXOS_EDITION=try BXOS_IMAGE=2026.12.1 BXOS_SNAPSHOT=2026-12-01)" == 0 ]] || fail 'a good build'
 jq -e '. == { v: 1, edition: "try", image: "2026.12.1", arch: "x86_64", snapshot: "2026-12-01" }' "$marker" >/dev/null || fail "the marker: $(cat "$marker")"
 [[ "$(stat -c %a "$marker")" == 644 ]] || fail 'the marker is 644'
+unit="$tmp/pkg/usr/lib/systemd/system/bxos-first-boot.service"
+grep -qx 'ExecStart=/usr/local/bin/bxos first-boot' "$unit" || fail 'the first boot unit runs bxos first-boot'
+grep -qx 'ConditionPathExists=!/var/lib/bxos/first-boot.json' "$unit" || fail 'the first boot unit stops once first boot ran'
+grep -qx 'Before=display-manager.service getty@tty1.service' "$unit" || fail 'the first boot unit runs before the login screen'
+! grep -q $'^\t' "$unit" || fail 'the unit has no leading tabs'
 env BXOS_FULL_OS_FILE="$marker" HOME="$tmp" "$binary" about --json | jq -e '.data.fullOs.active and .data.fullOs.edition == "try" and (.data.fullOs.problems | length == 0)' >/dev/null || fail 'bxos reads the marker with no problems'
 [[ "$(build BXOS_EDITION=iso BXOS_IMAGE=2027.1.2 BXOS_SNAPSHOT=2027-01-01 BXOS_ARCH=aarch64)" == 0 ]] && jq -e '.edition == "iso" and .arch == "aarch64"' "$marker" >/dev/null || fail 'iso on aarch64'
 [[ "$(build BXOS_EDITION=usb BXOS_IMAGE=2026.12.1 BXOS_SNAPSHOT=2026-12-01)" != 0 ]] || fail 'an unknown edition is refused'

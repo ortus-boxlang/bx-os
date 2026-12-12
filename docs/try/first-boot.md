@@ -1,21 +1,22 @@
 ---
 title: First boot
 order: 2
-summary: The account step of the BxOS installer TUI, run once on the first boot of a full OS machine.
+summary: Language, keyboard, time zone and the account, run once on the first boot of a full OS machine.
 ---
 
 # First boot
 
-Status: **design.**
+Status: **built** (`bxos first-boot`); the image factory is next.
 
-A machine in [full OS mode](full-os-mode.md) starts with no account. On its first boot the BxOS installer TUI asks for one, then opens the BxOS desktop signed in. This is the same flow as Omarchy's: a short form on the console, then the desktop.
+A machine in [full OS mode](full-os-mode.md) starts with no account. On its first boot the BxOS installer TUI asks for the language, keyboard, time zone and the account, then the login screen opens. This follows Omarchy's flow: a few short pages on the console, then the desktop.
 
 ## Rules
 
 - It runs only in full OS mode, and only while no regular account exists (no user with a uid of 1000 or more).
 - It always asks for a real account. There is no shared default account and no quick start.
 - It runs once. When it finishes it writes `/var/lib/bxos/first-boot.json` and never starts again.
-- It never asks for anything the host already knows. In the `try` edition keyboard, language and time zone are filled in from the host, and the person can change them.
+- It follows Omarchy's order: Language, Keyboard, Time zone, then the account. In the `try` edition the first three start at what the host said (from `/run/bxos-try/host.json`), so most people press Enter through them.
+- There is no network page. A Try VM gets its network from the host (QEMU user networking). An `iso` edition on real hardware gets a Wi-Fi page later.
 - The image already has everything installed and set up with the wizard's defaults (see [full OS mode](full-os-mode.md)). First boot does not run the wizard again and downloads nothing.
 - Personal setup (git identity, SSH keys, AI keys, apps beyond the defaults) is not part of it. `bxos welcome` offers it on the desktop, and `bxos init` changes any choice.
 
@@ -25,58 +26,63 @@ A machine in [full OS mode](full-os-mode.md) starts with no account. On its firs
 flowchart TD
   A[Boot] --> B{Full OS mode and no account?}
   B -- no --> L[Login screen]
-  B -- yes --> C[bxos first-boot on the console]
-  C --> G["One screen: full name, username, password (keyboard, language and time zone already filled in from the host)"]
-  G --> I[Create the account from the image's template home]
-  I --> K[BxOS desktop, signed in]
+  B -- yes --> C[bxos first-boot on tty1]
+  C --> P1[Language]
+  P1 --> P2[Keyboard]
+  P2 --> P3[Time zone]
+  P3 --> P4["Account: full name, username, password"]
+  P4 --> R[Review, Enter]
+  R --> I[Create the account from the image's template home]
+  I --> K[Login screen, then the BxOS desktop]
 ```
 
-## The screen
+## The pages
 
-Painless, easy and fast: one screen, then the desktop. It is a page of the installer TUI (`bxos init`), with the same toolkit and look (see [the wizard program](../developer/wizard-pages.md)).
+Painless, easy and fast. They are wizard pages, with the same toolkit and look as `bxos init` (see [the wizard program](../developer/wizard-pages.md)).
 
-| Field | Filled in from |
-| --- | --- |
-| Full name | Nothing |
-| Username | Suggested from the full name |
-| Password, and again | Nothing |
-| Keyboard layout, language, time zone | `try`: the host, so most people never touch them. `iso`: US English and UTC until changed |
+| Page | Asks | Starts at |
+| --- | --- | --- |
+| Language | A list of common languages the system can use, then **Another language** (type a code such as `en_IE`) | `try`: the host's. Else US English |
+| Keyboard | A list of common layouts with their names, then **Another layout** (type an XKB name such as `ch-fr`) | `try`: the host's. Else `us` |
+| Time zone | A zone such as `America/Chicago` | `try`: the host's. Else `UTC` |
+| Account | Full name, username, password and again | Empty; a blank username is made from the first name |
 
-Enter on the review creates the account. Checks: the username follows the system's rules (lower case, starts with a letter, at most 32 characters, not taken); the password is not empty and both entries match. When a check fails the screen comes back with what was typed (not the password) and the reasons.
+Checks: the language is one the system can generate, the layout one XKB knows, the zone one in `/usr/share/zoneinfo`; the username follows the system's rules (lower case, starts with a letter, at most 32 characters, not reserved, not taken); the password is not empty and both entries match. When a check fails the pages come back with what was typed (not the password) and the reasons on the Account page.
 
 ## What Create does
 
-1. Creates the account with `useradd`, in the `wheel` group, and sets the password.
-2. Writes the locale, keyboard (console and XKB) and time zone. With **Same as host**, the guest package keeps the zone following the host.
-3. `useradd -m` copies the template home from `/etc/skel` (the defaults, already applied); the step then replaces `@BXOS_HOME@` with the new home in the files listed in `/usr/share/bxos/skel-paths.txt`.
-4. Sets the hostname to `bxos` unless the host gave one.
-5. Writes `/var/lib/bxos/first-boot.json` (the time, the image version, the account name; never the password).
-6. Asks the login manager (SDDM) to sign in that account once, then the desktop opens. Later boots show the normal login screen.
+1. `useradd -m -G wheel`: the account, with the template home from `/etc/skel` (the defaults, already applied).
+2. Sets the password with `chpasswd`, from a root-only file deleted at once. The password is never on a command line, in a log or in `--json`.
+3. Replaces `@BXOS_HOME@` with the new home in the files listed in `/usr/share/bxos/skel-paths.txt`.
+4. Language: turns it on in `/etc/locale.gen`, runs `locale-gen`, then `localectl set-locale`.
+5. Keyboard: `localectl set-keymap` (console) and `set-x11-keymap` (login screen), then `bxos input layouts` for the desktop when it is not `us`. These three may fail without stopping first boot.
+6. `timedatectl set-timezone`, and `hostnamectl set-hostname` (`bxos` unless the host gave a name).
+7. Writes `/var/lib/bxos/first-boot.json` (the time, the image version, the edition, the account name; never the password).
 
-Each step is logged to `/var/log/bxos/first-boot.log`. A step that fails shows the error and a **Try again** button; the form keeps what was typed (except the password).
+Each step is logged to `/var/log/bxos/first-boot.log`. A step that fails stops first boot with the error; the service starts it again.
 
 ## The command
 
-`bxos first-boot [--answers FILE] [--dry-run] [--json]`, hidden from help, run as root.
+`bxos first-boot [--answers=FILE] [--dry-run] [--json]`, run as root.
 
 - No arguments: the pages above on the console, then Create.
-- `--answers FILE`: no pages; the answers come from a JSON file (`{ full_name, username, password, keyboard, locale, timezone, hostname }`), for tests and unattended images. The file is deleted after it is read when it is under `/run`.
-- `--dry-run`: prints the plan (the commands Create would run, the password never shown) and changes nothing.
-- Exit 0 when done or when there is nothing to do (not full OS mode, the done file exists, or an account exists); 2 for answers that fail the checks (the errors are listed); 4 when it is not run as root; 5 when a step fails.
+- `--answers=FILE`: no pages; the answers come from a JSON file (`{ full_name, username, password, locale, keyboard, timezone, hostname }`), for tests and unattended images. The file is deleted after it is read when it is under `/run/`.
+- `--dry-run`: prints the plan (the commands Create would run, never the password) and changes nothing.
+- Exit 0 when done or when there is nothing to do (not full OS mode, the done file exists, or an account exists); 1 when the pages are cancelled; 2 for answers that fail the checks (the errors are listed); 4 when it is not run as root or the answers file is missing; 5 when a step fails.
 
-## Where the code goes
+## Where the code is
 
-- `src/bxos/FirstBoot.bx`: the step's logic (checks, the plan of what Create does, running it), testable without a console.
-- `src/bxos/FirstBootView.bx`: the pages, with the TUI toolkit.
-- `bxos first-boot` (hidden from help): the command the service runs. It exits 0 without doing anything outside full OS mode or when an account exists.
-- `templates/systemd/bxos-first-boot.service`: runs before the login manager, on the console, and only when the done file is missing.
+- `src/bxos/FirstBoot.bx`: facts, checks, the plan, running it, and the wizard spec. The pure parts are unit tested in `tests/first_boot_test.bxs`.
+- `bxos first-boot`: the command the service runs.
+- `bxos-first-boot.service`, shipped by the `bxos-full-os` package (`packaging/bxos-full-os/PKGBUILD`): runs on tty1 before the login screen, only while the done file is missing, and again when it fails or is cancelled.
 
 ## Testing
 
-- Unit tests for the checks and the plan, with fake tools (`useradd`, `localectl`, `timedatectl`).
-- A boot test in the factory CI: a credential (`bxos.first_boot`) gives the answers, so the image boots unattended to the desktop. It is read only in a test image.
+- Unit tests for the checks, the plan and the steps, with a fake runner (`useradd`, `chpasswd`, `localectl`, `timedatectl`).
+- A boot test in the factory CI: an answers file in `/run` gives the answers, so the image boots unattended to the login screen.
 
 ## Open points
 
-- The console renderer for the form: a plain virtual terminal, or kmscon for full Unicode and the BxOS colours (Omarchy ships kmscon for its form).
-- Whether to offer automatic sign-in later as a setting (off by default).
+- The console renderer: a plain virtual terminal now, or kmscon for full Unicode and the BxOS colours (Omarchy ships kmscon).
+- Signing in once automatically after first boot (SDDM autologin for one session), so the desktop opens without the login screen.
+- The Wi-Fi page for the `iso` edition.
