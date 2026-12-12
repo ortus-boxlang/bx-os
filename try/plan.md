@@ -34,7 +34,7 @@ Short experiments that answer the riskiest questions before the real work. Each 
 | What | Result on aarch64 |
 | --- | --- |
 | Installer prerequisites (`git curl unzip rustup base-devel jq jdk21-openjdk`) | All present |
-| The desktop (`hyprland noctalia uwsm hyprlock hypridle xdg-desktop-portal-hyprland hyprpolkitagent quickshell sddm` and the rest of `setup hyprland`) | All present, except **ghostty** (kitty is present) |
+| The desktop (`hyprland noctalia uwsm hyprlock hypridle xdg-desktop-portal-hyprland hyprpolkitagent quickshell` and the rest of `setup hyprland`) | All present, except **ghostty** (kitty is present). The login screen moved from SDDM to greetd + Noctalia Greeter: `greetd` 0.10.3 and `noctalia-greeter` 1.7.2 are in ALARM `extra` (checked 2026-12-12) |
 | System (`limine snapper btrfs-progs mesa vulkan-virtio virglrenderer v4l2loopback-dkms dkms kmscon`) | All present. The kernel is `linux-aarch64` |
 | `yay` | Not in the repositories (also not on plain x86_64 Arch). `yay-bin` from the AUR builds for aarch64 |
 | `xremap-hypr-bin` (AUR) | **x86_64 only.** Needs an aarch64 build or `cargo install` |
