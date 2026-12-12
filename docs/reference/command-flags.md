@@ -90,6 +90,7 @@ Type `value` is written `--flag=VALUE`, `bool` is written bare, and `any` was fo
 | `setup` | `--layouts` | value | `us-intl` | Keyboard layouts to set, comma separated, such as us-intl,es |
 | `setup` | `--natural-scroll` | bool |  | Use natural (reversed) touchpad scrolling in the Hyprland config |
 | `setup` | `--shell` | value |  | Shell to set up with Starship: zsh, fish or bash |
+| `setup` | `--style` | value |  | Window style: mac (dots left) or windows (buttons right) |
 | `setup` | `--terminal` | value |  | Terminal bound to Super+Enter in the new Hyprland config |
 | `setup` | `--theme` | value |  | Color mode of the starter config: dark, light or auto |
 | `setup` | `--wallpaper` | value |  | Starting wallpaper, named after a bundled theme |

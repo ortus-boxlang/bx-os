@@ -607,7 +607,7 @@ The BxOS shell: the session, the keys, the defaults.
 Set up the BxOS shell (Hyprland with Noctalia), terminals, keyboards, status.
 
 ```text
-bxos setup hyprland [--terminal=ghostty|kitty|alacritty|foot|konsole] [--layout=dwindle|master|columns|scrolling|monocle|floating] [--workspaces=N] [--natural-scroll] [--layouts=us-intl,es] [--theme=dark|light|auto] [--wallpaper=box|grid|aurora|minimal] | terminal [--default=ghostty] [--also=a,b] | shell [--shell=zsh|fish|bash] | path | xremap | undo hyprland|xremap | status [--yes] [--dry-run] [--json]
+bxos setup hyprland [--terminal=ghostty|kitty|alacritty|foot|konsole] [--layout=dwindle|master|columns|scrolling|monocle|floating] [--workspaces=N] [--natural-scroll] [--layouts=us-intl,es] [--theme=dark|light|auto] [--wallpaper=box|grid|aurora|minimal] | terminal [--default=ghostty] [--also=a,b] | shell [--shell=zsh|fish|bash] | windows [--style=mac|windows] | path | xremap | undo hyprland|xremap | status [--yes] [--dry-run] [--json]
 bxos setup boot [status] | setup undo boot [--yes] [--dry-run] [--json]
 ```
 

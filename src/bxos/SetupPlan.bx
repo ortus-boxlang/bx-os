@@ -177,6 +177,41 @@ class SetupPlan {
 		return out;
 	}
 
+	/**
+	 * The steps for `setup windows`: the BxOS package repository, the title bar plugin and the chosen window style.
+	 *
+	 * Needs an Arch-based system on x86_64 or aarch64 (the repository is a pacman repository). Skips the repository and the install when
+	 * bxos-hyprbars is already there. The last step runs `bxos appearance windows style STYLE`, which writes the title bar config.
+	 *
+	 * @param facts The machine facts (see the header); arch, os, osLike, hasPacman, hasSudo, installed and workDir are used.
+	 * @param opts The options: style is mac (the default) or windows.
+	 *
+	 * @return The plan struct { target, errors, warnings, notes, steps, added }.
+	 */
+	function windows( facts, opts ) {
+		var out = { target: "windows", errors: [], warnings: [], notes: [], steps: [], added: [] };
+		var style = len( arguments.opts.style ?: "" ) ? arguments.opts.style : "mac";
+		if ( !arrayFind( [ "mac", "windows" ], style ) ) out.errors.append( "unknown style " & style & " (mac or windows)" );
+		var osErr = osProblem( arguments.facts );
+		if ( len( osErr ) ) out.errors.append( osErr );
+		else if ( new bxos.util.Distro().familyOf( arguments.facts.os, arguments.facts.osLike ?: "" ) != "arch" ) out.errors.append( "the BxOS package repository is a pacman repository: Arch and Arch-based systems only" );
+		if ( !arrayFind( [ "x86_64", "aarch64" ], arguments.facts.arch ?: "" ) ) out.errors.append( "no BxOS packages for " & ( arguments.facts.arch ?: "this CPU" ) & " (x86_64 and aarch64 only)" );
+		var missing = missingOf( [ "bxos-hyprbars" ], arguments.facts.installed );
+		if ( missing.len() && !arguments.facts.hasSudo ) out.errors.append( "sudo is required to install packages but was not found" );
+		if ( out.errors.len() ) return out;
+		var repo = new bxos.PkgRepo();
+		if ( missing.len() ) {
+			for ( var rs in repo.steps( arguments.facts.workDir ) ) out.steps.append( rs );
+			if ( !repo.signed() ) out.warnings.append( "the BxOS package repository is not signed yet: pacman installs from it without checking a signature" );
+			// -Sy reads the new repository's database; the package depends on the exact Hyprland, so a Hyprland that is newer or older is refused
+			out.steps.append( { id: "packages", title: "install the title bar plugin (bxos-hyprbars; it needs the exact Hyprland it was built for)", kind: "pacman", commands: [ [ "sudo", "pacman", "-Sy", "--needed", "--noconfirm", "bxos-hyprbars" ] ] } );
+			out.added = missing;
+		} else out.notes.append( "The title bar plugin is already installed." );
+		out.steps.append( { id: "style", title: "use the " & style & " window style (floating windows, " & ( style == "mac" ? "three dots on the left" : "buttons on the right" ) & ")", kind: "command", commands: [ [ new bxos.util.Env().named( "self", "bxos" ), "appearance", "windows", "style", style ] ] } );
+		out.notes.append( "Needs the BxOS Hyprland session. Without the plugin file the windows stay plain." );
+		return out;
+	}
+
 	// The steps for `setup shell`: the missing packages (one sudo pacman call), the config files, and the login shell.
 	// opts.shell: zsh (default), fish or bash. Starship is installed and configured for whichever shell is chosen.
 	function shell( facts, opts ) {
