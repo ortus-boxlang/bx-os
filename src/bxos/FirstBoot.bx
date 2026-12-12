@@ -387,13 +387,15 @@ class FirstBoot {
 	 * @param p From plan().
 	 * @param a The answers (the password step reads them).
 	 * @param facts From gather().
+	 * @param onStep A function( step ) called before each step runs, to show progress; "" for none.
 	 *
 	 * @return { ok, failed: step id or "", error: text, skipped: [ optional step ids that failed ] }.
 	 */
-	function apply( p, a, facts ) {
+	function apply( p, a, facts, onStep = "" ) {
 		var res = { ok: true, failed: "", error: "", skipped: [] };
 		for ( var s in arguments.p.steps ) {
 			logLine( "step " & s.id & ": " & s.title );
+			if ( !isSimpleValue( arguments.onStep ) ) arguments.onStep( s );
 			var err = "";
 			if ( structKeyExists( s, "argv" ) ) {
 				var secs = s.timeout ?: 120;
@@ -598,7 +600,14 @@ class FirstBoot {
 		var p = plan( a, facts );
 		var shown = p.steps.map( function( s ) { return { id: s.id, title: s.title, argv: s.argv ?: [] }; } );
 		if ( arguments.dry ) return variables.out.say( "ok", { ran: false, dry_run: true, user: p.user, home: p.home, steps: shown }, arguments.asJson, planLines( p ), true );
-		var res = apply( p, a, facts );
+		var onStep = "";
+		if ( !arguments.asJson ) {
+			// the pages are gone and useradd takes minutes: a clear screen with each step, so it never looks stuck
+			if ( !len( arguments.answersFile ) ) print( chr( 27 ) & "[2J" & chr( 27 ) & "[H" );
+			println( "Setting up BxOS for " & a.full_name & ". This takes a few minutes." );
+			onStep = function( s ) { println( "  " & s.title ); };
+		}
+		var res = apply( p, a, facts, onStep );
 		if ( !res.ok ) return variables.out.say( "official", { ran: true, ok: false, failed: res.failed, error: res.error, user: p.user }, arguments.asJson, [ "error: first boot stopped at " & res.failed & ": " & res.error, "Nothing after it was done. The log: " & variables.env.named( "firstBootLog", "/var/log/bxos/first-boot.log" ) ] );
 		var lines = [ "Welcome, " & a.full_name & ". Your account " & p.user & " is ready." ];
 		if ( res.skipped.len() ) lines.append( "Skipped (change them later in bxos init): " & res.skipped.toList( ", " ) );
