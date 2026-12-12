@@ -133,7 +133,7 @@ phase_skel() {
 	rsync -aHAX --delete \
 		--exclude=.cache/ --exclude=.ssh/ --exclude=.gnupg/ --exclude=.local/share/keyrings/ --exclude=.bash_history --exclude=.zsh_history \
 		--exclude=.local/share/fish/fish_history --exclude=.local/state/bxos/logs/ --exclude=.cargo/registry/ --exclude=.cargo/git/ \
-		--exclude=.npm/_cacache/ --exclude=.lesshst --exclude=.sudo_as_admin_successful --exclude=.local/share/recently-used.xbel \
+		--exclude=.npm/_cacache/ --exclude=.boxlang/cache/*.jsa --exclude=.lesshst --exclude=.sudo_as_admin_successful --exclude=.local/share/recently-used.xbel \
 		"$mnt$BUILD_HOME/" "$skel/"
 	# absolute links into the build home become relative, so they work in any home
 	while IFS= read -r -d '' l; do
