@@ -90,7 +90,8 @@ class Greeter {
 	 * @return The unit name (for example gdm.service), "" when there is none or it cannot be read.
 	 */
 	function displayManager() {
-		var r = variables.proc.exec( [ "readlink", "-f", "/etc/systemd/system/display-manager.service" ], 10 );
+		// -e, not -f: -f also answers for a link that does not exist (a fresh system), naming display-manager.service itself
+		var r = variables.proc.exec( [ "readlink", "-e", "/etc/systemd/system/display-manager.service" ], 10 );
 		if ( r.exitCode != 0 ) return "";
 		return listLast( trim( r.output ), "/" );
 	}
@@ -274,8 +275,9 @@ class Greeter {
 				out.append( line );
 				continue;
 			}
-			if ( section == "[default_session]" && left( t, 8 ) == "command=" ) { sawCommand = true; out.append( 'command = "' & sessionBin() & '"' ); continue; }
-			if ( section == "[default_session]" && left( t, 5 ) == "user=" ) { sawUser = true; out.append( 'user = "greeter"' ); continue; }
+			// greetd's own file writes `command = "..."`; a key seen again (an older merge that appended) is dropped, so the TOML stays valid
+			if ( section == "[default_session]" && reFind( "^command\s*=", t ) ) { if ( !sawCommand ) out.append( 'command = "' & sessionBin() & '"' ); sawCommand = true; continue; }
+			if ( section == "[default_session]" && reFind( "^user\s*=", t ) ) { if ( !sawUser ) out.append( 'user = "greeter"' ); sawUser = true; continue; }
 			out.append( line );
 		}
 		if ( section == "[default_session]" ) appendDefaultSession( out, sawCommand, sawUser );
