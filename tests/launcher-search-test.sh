@@ -54,6 +54,6 @@ Comment=A terminal
 Categories=System;TerminalEmulator;
 Exec=true
 D
-run "$binary" apps list --json 2>/dev/null | jq -e '[.data.apps[] | select(.name == "Quiet Term")][0] | .group == "Utilities" and .glyph == "terminal-2" and .tone == "secondary" and .comment == "A terminal" and (.uses | type) == "number" and has("iconPath")' >/dev/null || fail 'apps list carries group, glyph, tone, comment, uses and iconPath'
+run "$binary" apps list --json 2>/dev/null | jq -e '[.data.apps[] | select(.name == "Quiet Term")][0] | .group == "Utilities" and .glyph == "terminal-2" and .tone == "secondary" and .comment == "A terminal" and (.uses | type) == "number" and has("iconPath")' >/dev/null || fail "apps list carries group, glyph, tone, comment, uses and iconPath (raw: $(run "$binary" apps list --json 2>&1 | head -c 300))"
 run "$binary" apps list --json 2>/dev/null | jq -e '[.data.apps[] | select(.name == "Zebra Notes")][0].uses == 1' >/dev/null || fail 'apps list counts the uses the launcher recorded'
 echo "launcher search tests passed"
