@@ -25,30 +25,24 @@ A machine in [full OS mode](full-os-mode.md) starts with no account. On its firs
 flowchart TD
   A[Boot] --> B{Full OS mode and no account?}
   B -- no --> L[Login screen]
-  B -- yes --> C[bxos-first-boot.service on the console]
-  C --> D[Welcome]
-  D --> E[Language and keyboard]
-  E --> F[Time zone]
-  F --> G[Account]
-  G --> H[Confirm]
-  H --> I[Create the account from the image's template home]
-  I --> J[Sign in once through the login screen]
-  J --> K[BxOS desktop, then bxos welcome]
+  B -- yes --> C[bxos first-boot on the console]
+  C --> G["One screen: full name, username, password (keyboard, language and time zone already filled in from the host)"]
+  G --> I[Create the account from the image's template home]
+  I --> K[BxOS desktop, signed in]
 ```
 
-## The screens
+## The screen
 
-They are pages of the installer TUI (`bxos init`), built with the same toolkit and look (see [the wizard program](../developer/wizard-pages.md)).
+Painless, easy and fast: one screen, then the desktop. It is a page of the installer TUI (`bxos init`), with the same toolkit and look (see [the wizard program](../developer/wizard-pages.md)).
 
-| Screen | Asks | Filled in from |
-| --- | --- | --- |
-| Welcome | Nothing. The BxOS logo, the edition and the image version | `full-os.json` |
-| Language and keyboard | Language, keyboard layout and variant (the system XKB catalog, with variants kept) | `try`: the host's language and layout. `iso`: none |
-| Time zone | A zone, or **Same as host** (`try` only, the default there) | `try`: the host's zone |
-| Account | Full name, username, password, password again | Nothing. The username is suggested from the full name |
-| Confirm | A summary, then **Create** | |
+| Field | Filled in from |
+| --- | --- |
+| Full name | Nothing |
+| Username | Suggested from the full name |
+| Password, and again | Nothing |
+| Keyboard layout, language, time zone | `try`: the host, so most people never touch them. `iso`: US English and UTC until changed |
 
-Checks: the username follows the system's rules (lower case, starts with a letter, at most 32 characters, not taken); the password is not empty and both entries match. Errors show on the field, as in the wizard.
+Enter on the review creates the account. Checks: the username follows the system's rules (lower case, starts with a letter, at most 32 characters, not taken); the password is not empty and both entries match. When a check fails the screen comes back with what was typed (not the password) and the reasons.
 
 ## What Create does
 
