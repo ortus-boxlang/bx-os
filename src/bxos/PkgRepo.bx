@@ -1,0 +1,131 @@
+/**
+ * The BxOS package repository (pacman): where it lives, how it is signed, and the files that add it to a machine.
+ *
+ * Used by `bxos setup windows`, which installs bxos-hyprbars from it. The repository is signed when keys/bxos-pkg.fpr and
+ * keys/bxos-pkg.asc are packed into the binary (scripts/gen-pkg-key.sh makes them); until then pacman gets SigLevel Optional TrustAll
+ * and the plan carries a warning. The folders are published by scripts/build-pkg-repo.sh.
+ */
+class PkgRepo {
+	/**
+	 * Creates the helper.
+	 *
+	 * @return The instance.
+	 */
+	function init() {
+		variables.res = new bxos.util.Res();
+		return this;
+	}
+
+	/**
+	 * The pacman repository name.
+	 *
+	 * @return The name, "bxos".
+	 */
+	function name() {
+		return "bxos";
+	}
+
+	/**
+	 * The base URL of the published repository (one folder per CPU architecture below it); BXOS_PKG_URL overrides it for tests and mirrors.
+	 *
+	 * @return The URL without a trailing slash.
+	 */
+	function baseUrl() {
+		return new bxos.util.Env().named( "pkgUrl", "https://downloads.ortussolutions.com/ortussolutions/bxos/packages" );
+	}
+
+	/**
+	 * The fingerprint of the repository signing key that is packed into this binary.
+	 *
+	 * @return The 40 hex characters, or "" when no key was committed (the repository is then unsigned).
+	 */
+	function fingerprint() {
+		var f = variables.res.exists( "keys/bxos-pkg.fpr" ) ? uCase( variables.res.trimmed( "keys/bxos-pkg.fpr" ) ) : "";
+		return reFind( "^[0-9A-F]{40}$", f ) && variables.res.exists( "keys/bxos-pkg.asc" ) ? f : "";
+	}
+
+	/**
+	 * Whether pacman will verify this repository.
+	 *
+	 * @return True when a signing key is packed into the binary.
+	 */
+	function signed() {
+		return len( fingerprint() ) > 0;
+	}
+
+	/**
+	 * The armored public key of the repository.
+	 *
+	 * @return The key text, or "" when the repository is unsigned.
+	 */
+	function publicKey() {
+		return signed() ? variables.res.text( "keys/bxos-pkg.asc" ) : "";
+	}
+
+	/**
+	 * The system configuration folder (BXOS_ETC overrides /etc for tests).
+	 *
+	 * @return The folder path without a trailing slash.
+	 */
+	function etcDir() {
+		return new bxos.util.Env().named( "etc", "/etc" );
+	}
+
+	/**
+	 * The mirror list file for /etc/pacman.d: one Server line, with pacman's own $arch placeholder.
+	 *
+	 * @return The file text.
+	 */
+	function mirrorText() {
+		return "Server = " & baseUrl() & "/$arch" & chr( 10 );
+	}
+
+	/**
+	 * The shell script that writes the mirror list and replaces the [bxos] section of pacman.conf with the current one (an unsigned section
+	 * becomes a signed one later).
+	 *
+	 * The new file is checked with pacman-conf before it replaces /etc/pacman.conf. The script runs as root.
+	 *
+	 * @param work The work folder, where the checked copy is made.
+	 * @param mirrorPath Where the mirror list is installed.
+	 *
+	 * @return The script text.
+	 */
+	function scriptText( work, mirrorPath ) {
+		var level = signed() ? "Required DatabaseOptional" : "Optional TrustAll";
+		var s = [
+			"set -e",
+			'conf="' & etcDir() & '/pacman.conf"',
+			'new="' & arguments.work & '/pacman.conf.new"',
+			"printf '%s\n' '" & trim( mirrorText() ) & "' > " & arguments.mirrorPath,
+			"awk '/^\[bxos\]/ { skip = 1; next } /^\[/ { skip = 0 } !skip { print }' ""$conf"" > ""$new""",
+			"printf '\n[bxos]\nSigLevel = " & level & "\nInclude = " & arguments.mirrorPath & "\n' >> ""$new""",
+			'pacman-conf --config "$new" > /dev/null',
+			'install -m 644 "$new" "$conf"'
+		];
+		return s.toList( chr( 10 ) ) & chr( 10 );
+	}
+
+	/**
+	 * The plan steps that add the repository to pacman and trust its key.
+	 *
+	 * @param work The caller's work folder for the files written first.
+	 *
+	 * @return An array of steps { id, title, kind, writeFirst, commands }: the key (only when signed) and the repository.
+	 */
+	function steps( work ) {
+		var out = [];
+		var mirror = etcDir() & "/pacman.d/bxos-mirrorlist";
+		if ( signed() ) {
+			out.append( { id: "repo-key", title: "trust the BxOS package key (" & fingerprint() & ")", kind: "sudo", writeFirst: { path: arguments.work & "/bxos-pkg.asc", content: publicKey() }, commands: [ [ "sudo", "pacman-key", "--add", arguments.work & "/bxos-pkg.asc" ], [ "sudo", "pacman-key", "--lsign-key", fingerprint() ] ] } );
+		}
+		out.append( {
+				id: "repo-bxos",
+				title: "add the BxOS package repository (" & baseUrl() & ( signed() ? ", signed" : ", UNSIGNED until the signing key exists" ) & ")",
+				kind: "repo",
+				writeFirst: { path: arguments.work & "/bxos-repo.sh", content: scriptText( arguments.work, mirror ) },
+				commands: [ [ "sudo", "bash", arguments.work & "/bxos-repo.sh" ] ]
+			} );
+		return out;
+	}
+}
