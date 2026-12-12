@@ -13,6 +13,7 @@
 #   IMAGE=2026.12.1           the image version; EDITION=try; SIZE=48G (sparse)
 #   CA=/ca.crt                optional: a proxy CA trusted during the build only, removed before the image is finished
 #   MATCHBOX_FILE=PATH        optional: a local MatchBox for install.sh (BXOS_MATCHBOX_FILE) where GitHub downloads are not reachable
+#   ALLOW_INIT_FAILURES=1     keep going when bxos init still fails after a retry (test images only)
 #   DEBUG=1                   root without a password, for a test image; never for a published one
 set -euo pipefail
 OUT=${OUT:-/out}; SRC=${SRC:-/src}; BXOS_BINARY=${BXOS_BINARY:-/bxos}
@@ -109,7 +110,15 @@ phase_install() {
 		as_build "${mbenv}bash $inst $st" > >(tee -a "$OUT/install.log" | tail -n 25) 2>&1 || { echo "install.sh $st failed (see $OUT/install.log)" >&2; return 1; }
 	done
 	log "bxos init --defaults --yes"
-	as_build "bxos init --defaults --yes" > >(tee -a "$OUT/init.log" | tail -n 40) 2>&1 || { echo "bxos init failed (see $OUT/init.log)" >&2; return 1; }
+	# downloads from the archive can time out; a second run only redoes what failed. ALLOW_INIT_FAILURES=1 keeps going (test images only)
+	if ! as_build "bxos init --defaults --yes" > >(tee -a "$OUT/init.log" | tail -n 40) 2>&1; then
+		log "bxos init again (it failed once)"
+		if ! as_build "bxos init --defaults --yes" > >(tee -a "$OUT/init.log" | tail -n 40) 2>&1; then
+			echo "bxos init failed (see $OUT/init.log)" >&2
+			[[ "${ALLOW_INIT_FAILURES:-0}" == 1 ]] || return 1
+			echo "install: ALLOW_INIT_FAILURES=1, going on" >&2
+		fi
+	fi
 	log "the full OS marker package"
 	as_build "cd /var/tmp/bxos-src/packaging/bxos-full-os && BXOS_EDITION=$EDITION BXOS_IMAGE=$IMAGE BXOS_SNAPSHOT=${SNAP//\//-} makepkg -f --noconfirm >/dev/null && sudo pacman -U --noconfirm ./bxos-full-os-*.pkg.tar.zst >/dev/null"
 	chroot_run cat /usr/lib/bxos/full-os.json
