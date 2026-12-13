@@ -2,7 +2,7 @@
 # `bxos launcher` with a fake vicinae (version, ping, server, theme set, deeplink). Usage: launcher-test.sh BINARY
 . "$(dirname "$0")/lib/harness.sh"
 export LOG="$tmp/log" UP="$tmp/up"; : > "$LOG"
-run() { env HOME="$tmp/home" BXOS_CONFIG_HOME="$tmp/cfg" XDG_DATA_HOME="$tmp/data" BXOS_SELF=/opt/bxos/bxos PATH="$tmp/bin:$PATH" LOG="$LOG" UP="$UP" "$@"; }
+run() { env HOME="$tmp/home" BXOS_CONFIG_HOME="$tmp/cfg" XDG_DATA_HOME="$tmp/data" XDG_STATE_HOME="$tmp/state" BXOS_SELF=/opt/bxos/bxos PATH="$tmp/bin:$PATH" LOG="$LOG" UP="$UP" "$@"; }
 mkdir -p "$tmp/bin"
 themes="$tmp/data/vicinae/themes" scripts="$tmp/data/vicinae/scripts/bxos"
 
@@ -16,14 +16,15 @@ case "$1" in version) echo "v0.18.2" ;; ping) [[ -f "$UP" ]] ;; server) touch "$
 run "$binary" launcher --json | jq -e '.data.vicinae.installed and .data.vicinae.version == "v0.18.2" and .data.vicinae.running == false and .data.theme.written == false' >/dev/null || fail 'status with vicinae'
 # setup: a plan first
 [[ "$(code "$binary" launcher setup)" == 2 ]] && [[ ! -d "$scripts" ]] || fail 'setup without --yes is a plan'
-run "$binary" launcher setup --dry-run --json | jq -e '(.data.steps | length) == 4' >/dev/null || fail 'the plan has four steps'
+run "$binary" launcher setup --dry-run --json | jq -e '(.data.steps | length) == 5' >/dev/null || fail 'the plan has five steps'
 run "$binary" launcher setup --yes --json | jq -e '.ok' >/dev/null || fail 'setup'
 grep -q '^vicinae server' "$LOG" && grep -q '^vicinae theme set bxos' "$LOG" || fail "the server started and the theme selected: $(cat "$LOG")"
+jq -e '.version == 1' "$tmp/state/vicinae/onboarding.json" >/dev/null || fail "Vicinae's welcome window is marked done"
 [[ -f "$themes/bxos.toml" ]] && grep -q '^name = "BxOS"' "$themes/bxos.toml" || fail 'the theme file'
 [[ "$(ls "$scripts" | wc -l)" == 11 ]] && [[ -x "$scripts/agenda.sh" ]] || fail 'the script commands, executable'
 grep -q '^BXOS="/opt/bxos/bxos"' "$scripts/agenda.sh" || fail 'the scripts run this BxOS'
 jq -e '.provider == "vicinae" and .menu_provider == "vicinae"' "$tmp/cfg/bxos/runner.json" >/dev/null || fail 'vicinae is the launcher and the menu'
-run "$binary" launcher setup --dry-run --json | jq -e '(.data.steps | length) == 2' >/dev/null || fail 'a second setup only rewrites the theme and the scripts'
+run "$binary" launcher setup --dry-run --json | jq -e '(.data.steps | length) == 2' >/dev/null || fail 'a second setup only rewrites the theme and the scripts (the welcome marker stays)'
 # a theme switch rewrites the Vicinae theme and selects it again
 : > "$LOG"; run "$binary" theme set bxos-light >/dev/null
 grep -q '^variant = "light"' "$themes/bxos.toml" && grep -q '^vicinae theme set bxos' "$LOG" || fail "theme set follows: $(cat "$LOG")"
