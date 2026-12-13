@@ -6,6 +6,7 @@
 // The theme is ~/.local/share/vicinae/themes/bxos.toml, written by `bxos theme set` like the other generated files; Vicinae watches that
 // folder. The script commands are ~/.local/share/vicinae/scripts/bxos/*.sh (Vicinae reads that folder at start, every 15 minutes and on
 // "Reload Script Directories"). Vicinae's own settings.json is never edited: the theme is selected with `vicinae theme set bxos`.
+// Vicinae's first-run window is marked done (~/.local/state/vicinae/onboarding.json, version 1, as Vicinae writes it), since BxOS sets it up.
 class Launcher {
 	function init( cli, runner = "" ) {
 		variables.cli = arguments.cli;
@@ -18,6 +19,18 @@ class Launcher {
 	function themeFile() { return variables.env.xdgData( "vicinae/themes/bxos.toml" ); }
 	function scriptsDir() { return variables.env.xdgData( "vicinae/scripts/bxos" ); }
 	function fileSearchUrl() { return "vicinae://launch/files/search"; }
+	function onboardingFile() { return variables.env.xdgState( "vicinae/onboarding.json" ); }
+
+	/**
+	 * The file Vicinae reads to skip its first-run window: the version its onboarding is at (1 in Vicinae 0.31) and when it was done.
+	 *
+	 * @param now The time to record, ISO 8601.
+	 *
+	 * @return The JSON text.
+	 */
+	function onboardingJson( now ) {
+		return '{"version":1,"completedAt":"' & arguments.now & '"}';
+	}
 
 	function isLauncher() {
 		try { return new bxos.Runner( variables.cli ).load().provider == "vicinae"; } catch ( any e ) { return false; }
@@ -114,6 +127,7 @@ class Launcher {
 		if ( !isLauncher() ) steps.append( "make Vicinae BxOS's launcher and menu (bxos runner set vicinae, runner menu-set vicinae)" );
 		steps.append( "write the BxOS theme for Vicinae (" & themeFile() & ") and select it" );
 		steps.append( "write " & scripts().len() & " BxOS script commands (" & scriptsDir() & ")" );
+		if ( !fileExists( onboardingFile() ) ) steps.append( "skip Vicinae's welcome window (" & onboardingFile() & ")" );
 		if ( !running() ) steps.append( "start the Vicinae server (vicinae server)" );
 		return steps;
 	}
@@ -129,6 +143,12 @@ class Launcher {
 			var e2 = runner.set( "menu", "vicinae" );
 			if ( len( e1 & e2 ) ) return variables.out.fail( "failed", trim( e1 & " " & e2 ), arguments.asJson );
 			done.append( "Vicinae is the launcher and the menu" );
+		}
+		// before the server starts, so its welcome window never opens
+		if ( !fileExists( onboardingFile() ) ) {
+			directoryCreate( getDirectoryFromPath( onboardingFile() ), true, true );
+			fileWrite( onboardingFile(), onboardingJson( dateTimeFormat( now(), "yyyy-MM-dd'T'HH:mm:ss" ) ) );
+			done.append( "skipped Vicinae's welcome window" );
 		}
 		if ( !running() ) { variables.proc.detach( [ "vicinae", "server" ] ); done.append( "started the Vicinae server" ); }
 		new bxos.Theme( variables.cli, variables.proc.runner() ).ensure();
