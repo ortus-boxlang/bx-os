@@ -105,4 +105,40 @@ if command -v yay >/dev/null; then :; else [[ "$c" == 4 ]] || fail "--aur withou
 printf '#!/usr/bin/env bash\necho "paru $*" >> "$LOG"\n' > "$tmp/nohelper/paru"; chmod +x "$tmp/nohelper/paru"
 : > "$LOG"; nh "$binary" system update --aur --yes >/dev/null 2>&1 || true
 if command -v yay >/dev/null; then :; else grep -q 'paru -Sua --noconfirm' "$LOG" || fail "paru as the helper: $(cat "$LOG")"; fi
+# the install bundle (images and wallpapers): check says which part is old, apply updates it, a local bundle is kept
+b="$tmp/bundle"; mkdir -p "$b/bootstrap" "$tmp/srv/beta" "$tmp/home/.local/share/bxos"
+printf '#!/usr/bin/env bash\n# stub install.sh: the bundle stage records what it was given\n[[ "$1" == bundle && "$2" == --yes ]] || exit 2\nmkdir -p "$HOME/.local/share/bxos"\nprintf "{\\"source\\":\\"release\\",\\"sha256\\":\\"%%s\\",\\"version\\":\\"%%s\\"}\\n" "$BXOS_BUNDLE_SHA256" "$BXOS_BUNDLE_VERSION" > "$HOME/.local/share/bxos/bundle.json"\n' > "$b/bootstrap/install.sh"
+tar -czf "$tmp/srv/beta/bootstrap.tar.gz" -C "$b" bootstrap; bsum="$(sha256sum "$tmp/srv/beta/bootstrap.tar.gz" | cut -d' ' -f1)"; bsize="$(stat -c %s "$tmp/srv/beta/bootstrap.tar.gz")"
+cursum="$(sha256sum "$tmp/inst/bxos" | cut -d' ' -f1)"
+printf 'version=0.14.0\ncommit=aaa1111\nsha256=%s\nbootstrap_sha256=%s\nbootstrap_size=%s\nchannel=beta\n' "$cursum" "$bsum" "$bsize" > "$tmp/srv/beta/version-latest.properties"
+run "$binary" update channel beta >/dev/null; rm -f "$tmp/home/.local/share/bxos/bundle.json"
+# the program is current, the bundle is not (no note): exit 10 and only the assets are available
+[[ "$(code "$binary" update check)" == 10 ]] || fail 'a missing bundle note is an update (exit 10)'
+j="$(run "$binary" update check --json || true)"  # exit 10 is the answer
+jq -e '.data.binary_available == false and .data.assets_available == true and .data.assets_size > 0' <<<"$j" >/dev/null || fail "bundle check json: $j"
+{ run "$binary" update apply || true; } | grep -q 'images and wallpapers' || fail 'the plan names the images'
+[[ "$(code "$binary" update apply)" == 2 ]] || fail 'the bundle plan exits 2'
+[[ "$(code "$binary" update apply --yes --only=nothing)" == 2 ]] || fail '--only takes binary or assets'
+echo "bad" > "$tmp/srv/beta/bootstrap.tar.gz.keep"; cp "$tmp/srv/beta/bootstrap.tar.gz" "$tmp/bundle.keep"; echo corrupt > "$tmp/srv/beta/bootstrap.tar.gz"
+[[ "$(code "$binary" update apply --yes)" == 5 ]] || fail 'a bundle that does not match its SHA-256 exits 5'
+[[ ! -f "$tmp/home/.local/share/bxos/bundle.json" ]] || fail 'a bad bundle changed the note'
+cp "$tmp/bundle.keep" "$tmp/srv/beta/bootstrap.tar.gz"
+out="$(run "$binary" update apply --yes --only=assets 2>&1 || true)" ; grep -q 'Updated the images' <<<"$out" || fail "apply the bundle: $out"
+jq -e --arg s "$bsum" '.source == "release" and .sha256 == $s and .version == "0.14.0"' "$tmp/home/.local/share/bxos/bundle.json" >/dev/null || fail 'the note records the release bundle'
+[[ "$(code "$binary" update check)" == 0 ]] || fail 'current after the bundle update'
+# a bundle copied from a checkout (setup-local.sh) is never offered a release one
+echo '{"source":"local"}' > "$tmp/home/.local/share/bxos/bundle.json"
+printf 'version=0.15.0\ncommit=bbb2222\nsha256=%s\nbootstrap_sha256=%s\nbootstrap_size=%s\nchannel=beta\n' "$cursum" "0000000000000000000000000000000000000000000000000000000000000000" "$bsize" > "$tmp/srv/beta/version-latest.properties"
+[[ "$(code "$binary" update check)" == 0 ]] || fail 'a local bundle is not offered a release one'
+run "$binary" update check | grep -q 'local build' || fail 'check says the bundle is local'
+run "$binary" update apply --yes | grep -q 'local build' || fail 'apply keeps a local bundle'
+# install.sh bundle: records where the images came from (skipped as root, the installer refuses root)
+if [[ "$(id -u)" != 0 ]]; then
+	b="$tmp/bundle-home"; mkdir -p "$b"
+	env HOME="$b" XDG_DATA_HOME="$b/d" bash "$(cd "$(dirname "$0")/.." && pwd)/bootstrap/install.sh" bundle --yes >/dev/null 2>&1 || fail 'install.sh bundle'
+	[[ "$(jq -r .source "$b/d/bxos/bundle.json")" == local ]] || fail 'a checkout install is marked local'
+	env HOME="$b" XDG_DATA_HOME="$b/d" BXOS_BUNDLE_SHA256="$(printf 'b%.0s' {1..64})" BXOS_BUNDLE_VERSION=1.2 bash "$(cd "$(dirname "$0")/.." && pwd)/bootstrap/install.sh" bundle --yes >/dev/null 2>&1 || fail 'install.sh bundle (release)'
+	[[ "$(jq -r '.source + .version' "$b/d/bxos/bundle.json")" == release1.2 ]] || fail 'a release install records its hash and version'
+fi
+
 echo "update-test ok"

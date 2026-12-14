@@ -21,7 +21,7 @@ usage() {
 Usage: install.sh [--yes] [--dry-run] [--snapshot | --matchbox-branch REF [--matchbox-repo OWNER/NAME]]
                                           install everything: packages, toolchains, the bxos binary, PATH in your shell files, the core apps
        install.sh check                   read-only report of what is installed
-       install.sh packages|toolchains|binary|path|core --yes [--binary PATH --force]   re-run one stage
+       install.sh packages|toolchains|binary|path|core|bundle --yes [--binary PATH --force]   re-run one stage
                                           (toolchains also takes --snapshot, --matchbox-branch REF and --matchbox-repo OWNER/NAME)
        MatchBox: stable by default; --snapshot = the mvm snapshot build; --matchbox-branch REF = built from that branch (default repo
        ortus-boxlang/matchbox). --matchbox-from-source is the same as --matchbox-branch develop.
@@ -40,6 +40,7 @@ case "${1:-}" in
 	packages) mode=--install; shift ;;
 	toolchains) mode=--install-toolchains; shift ;;
 	binary) mode=--install-binary; shift ;;
+	bundle) mode=--bundle; shift ;;
 	core) mode=--core; shift ;;
 	path) mode=--path; shift ;;
 	wizard) mode=--wizard; shift ;;
@@ -60,7 +61,7 @@ case "$mode" in
 			shift
 		done
 		[[ "$mode" == full || $yes -eq 1 ]] || usage ;;
-	--install|--core|--path)
+	--install|--core|--path|--bundle)
 		[[ $# -eq 1 && "$1" == --yes ]] || usage; yes=1 ;;
 	--install-binary)
 		while [[ $# -gt 0 ]]; do
@@ -625,6 +626,65 @@ if [[ "$mode" == --install-toolchains ]]; then
 	exit 0
 fi
 
+# The wallpaper library travels in this bundle (not in the binary): copied with its manifest and collection folders.
+copy_wallpapers() {
+	local src="$root/assets/wallpapers" dest="${XDG_DATA_HOME:-$HOME/.local/share}/bxos/wallpapers"
+	[[ -d "$src" ]] || return 0
+	mkdir -p "$dest" || return 1
+	local f rel target
+	while IFS= read -r -d '' f; do
+		rel="${f#$src/}"; target="$dest/$rel"
+		mkdir -p "$(dirname "$target")" || return 1
+		cmp -s "$f" "$target" 2>/dev/null || cp -f "$f" "$target" || return 1
+	done < <(find "$src" -type f -print0)
+	echo "Wallpaper library ready in $dest"
+}
+# The icon sets travel the same way (templates, drawn in the theme's colours on the desktop): ~/.local/share/bxos/icon-sets.
+copy_icon_sets() {
+	local src="$root/assets/icons/sets" dest="${XDG_DATA_HOME:-$HOME/.local/share}/bxos/icon-sets"
+	[[ -d "$src" ]] || return 0
+	mkdir -p "$dest" || return 1
+	local f rel target
+	while IFS= read -r -d '' f; do
+		rel="${f#$src/}"; target="$dest/$rel"
+		[[ "$rel" == README.md ]] && continue
+		mkdir -p "$(dirname "$target")" || return 1
+		cmp -s "$f" "$target" 2>/dev/null || cp -f "$f" "$target" || return 1
+	done < <(find "$src" -type f -print0)
+	echo "Icon sets ready in $dest"
+}
+# The brand images travel in this bundle too (not in the binary): the logo, app icons, bar plates, BxOS icon theme, boot splash and login images,
+# copied with the layout of assets/ to ~/.local/share/bxos/assets (bxos.Bundle reads them there).
+copy_brand_assets() {
+	local src="$root/assets" dest="${XDG_DATA_HOME:-$HOME/.local/share}/bxos/assets"
+	[[ -f "$src/logo.png" ]] || return 0
+	mkdir -p "$dest" || return 1
+	local f rel target
+	while IFS= read -r -d '' f; do
+		rel="${f#$src/}"; target="$dest/$rel"
+		mkdir -p "$(dirname "$target")" || return 1
+		cmp -s "$f" "$target" 2>/dev/null || cp -f "$f" "$target" || return 1
+	done < <(find "$src/logo.png" "$src/plymouth" "$src/login" "$src/icons/plates" "$src/icons/theme" "$src/icons/bxos.svg" "$src/icons/bxos-small.svg" "$src"/icons/[0-9]*.png -type f -print0)
+	echo "Brand images ready in $dest"
+}
+# Records which install bundle is on this machine (bxos update compares it with the release): BXOS_BUNDLE_SHA256 is the SHA-256 of
+# bootstrap.tar.gz, set by the web installer and by `bxos update apply`. Without it (a checkout, setup-local.sh) the bundle is "local":
+# bxos update never offers a release bundle over it.
+record_bundle() {
+	local dest="${XDG_DATA_HOME:-$HOME/.local/share}/bxos" sha="${BXOS_BUNDLE_SHA256:-}"
+	[[ -d "$dest" ]] || return 0
+	if [[ "$sha" =~ ^[0-9a-f]{64}$ ]]; then printf '{"source":"release","sha256":"%s","version":"%s"}\n' "$sha" "${BXOS_BUNDLE_VERSION:-}" > "$dest/bundle.json"
+	else printf '{"source":"local"}\n' > "$dest/bundle.json"; fi
+}
+# All the bundle files: wallpapers, icon sets, brand images, then the record.
+install_bundle() { copy_wallpapers && copy_icon_sets && copy_brand_assets && record_bundle; }
+
+if [[ "$mode" == --bundle ]]; then
+	[[ "$(id -u)" != 0 ]] || { echo "Run as a regular user; no sudo is needed" >&2; exit 1; }
+	install_bundle || { echo "Could not copy the install bundle" >&2; exit 1; }
+	exit 0
+fi
+
 if [[ "$mode" == --install-binary ]]; then
 	# Build (or accept) the bxos binary, verify it BEFORE touching the installed copy, then replace atomically.
 	[[ "$(id -u)" != 0 ]] || { echo "Run as a regular user; no sudo is needed" >&2; exit 1; }
@@ -634,47 +694,6 @@ if [[ "$mode" == --install-binary ]]; then
 		else sudo -v || exit 1; fi
 	fi
 	work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
-	# The wallpaper library travels in this bundle (not in the binary): copied with its manifest and collection folders.
-	copy_wallpapers() {
-		local src="$root/assets/wallpapers" dest="${XDG_DATA_HOME:-$HOME/.local/share}/bxos/wallpapers"
-		[[ -d "$src" ]] || return 0
-		mkdir -p "$dest" || return 1
-		local f rel target
-		while IFS= read -r -d '' f; do
-			rel="${f#$src/}"; target="$dest/$rel"
-			mkdir -p "$(dirname "$target")" || return 1
-			cmp -s "$f" "$target" 2>/dev/null || cp -f "$f" "$target" || return 1
-		done < <(find "$src" -type f -print0)
-		echo "Wallpaper library ready in $dest"
-	}
-	# The icon sets travel the same way (templates, drawn in the theme's colours on the desktop): ~/.local/share/bxos/icon-sets.
-	copy_icon_sets() {
-		local src="$root/assets/icons/sets" dest="${XDG_DATA_HOME:-$HOME/.local/share}/bxos/icon-sets"
-		[[ -d "$src" ]] || return 0
-		mkdir -p "$dest" || return 1
-		local f rel target
-		while IFS= read -r -d '' f; do
-			rel="${f#$src/}"; target="$dest/$rel"
-			[[ "$rel" == README.md ]] && continue
-			mkdir -p "$(dirname "$target")" || return 1
-			cmp -s "$f" "$target" 2>/dev/null || cp -f "$f" "$target" || return 1
-		done < <(find "$src" -type f -print0)
-		echo "Icon sets ready in $dest"
-	}
-	# The brand images travel in this bundle too (not in the binary): the logo, app icons, bar plates, BxOS icon theme, boot splash and login images,
-	# copied with the layout of assets/ to ~/.local/share/bxos/assets (bxos.Bundle reads them there).
-	copy_brand_assets() {
-		local src="$root/assets" dest="${XDG_DATA_HOME:-$HOME/.local/share}/bxos/assets"
-		[[ -f "$src/logo.png" ]] || return 0
-		mkdir -p "$dest" || return 1
-		local f rel target
-		while IFS= read -r -d '' f; do
-			rel="${f#$src/}"; target="$dest/$rel"
-			mkdir -p "$(dirname "$target")" || return 1
-			cmp -s "$f" "$target" 2>/dev/null || cp -f "$f" "$target" || return 1
-		done < <(find "$src/logo.png" "$src/plymouth" "$src/login" "$src/icons/plates" "$src/icons/theme" "$src/icons/bxos.svg" "$src/icons/bxos-small.svg" "$src"/icons/[0-9]*.png -type f -print0)
-		echo "Brand images ready in $dest"
-	}
 	installed="$BIN_DIR/bxos"
 	check_binary() {  # PATH -> prints its version line; fails unless it identifies itself as BxOS
 		local out; out="$("$1" version </dev/null 2>&1 | head -n 1)" || true
@@ -685,14 +704,14 @@ if [[ "$mode" == --install-binary ]]; then
 		[[ -f "$binary_arg" && -x "$binary_arg" && ! -L "$binary_arg" ]] || { echo "--binary must be an executable regular file (not a symlink): $binary_arg" >&2; exit 1; }
 		candidate="$binary_arg"
 		new_version="$(check_binary "$candidate")" || exit 1
-		if [[ -f "$installed" ]] && cmp -s "$candidate" "$installed" && (( ! force )); then echo "Nothing to do: $installed is identical ($new_version)."; copy_wallpapers; copy_icon_sets; copy_brand_assets; exit 0; fi
+		if [[ -f "$installed" ]] && cmp -s "$candidate" "$installed" && (( ! force )); then echo "Nothing to do: $installed is identical ($new_version)."; install_bundle; exit 0; fi
 	else
 		src="$root/src/Main.bxs"
 		[[ -n "$root" && -f "$src" ]] || { echo "Source not found ($src). Run this script from a BxOS checkout, or pass --binary PATH." >&2; exit 1; }
 		# the version is generated from box.json into src/bxos/util/Version.bx; bxos prints it as "BxOS VERSION"
 		want="$(sed -n 's/.*return "\([^"]*\)".*/BxOS \1/p' "$root/src/bxos/util/Version.bx" 2>/dev/null | head -n 1 || true)"
     if (( ! force )) && [[ -x "$installed" && -n "$want" ]] && [[ "$(check_binary "$installed" 2>/dev/null || true)" == "$want" ]]; then
-      echo "Nothing to do: $installed is already $want (use --force to rebuild)."; copy_wallpapers; copy_icon_sets; copy_brand_assets; exit 0
+      echo "Nothing to do: $installed is already $want (use --force to rebuild)."; install_bundle; exit 0
     fi
     mb_have="$(tool_version matchbox)"
     [[ -n "$mb_have" ]] || { echo "MatchBox is required to compile BxOS (found: none). Run install.sh toolchains --yes --matchbox-branch $MATCHBOX_REF first." >&2; exit 1; }
@@ -723,9 +742,7 @@ if [[ "$mode" == --install-binary ]]; then
   final="$(check_binary "$installed")" || exit 1
   echo "Installed $installed ($final)"
   case ":$PATH:" in *":$BIN_DIR:"*) ;; *) echo "Note: $BIN_DIR is not on your PATH yet: run install.sh path --yes (the full install does it for you)." ;; esac
-  copy_wallpapers
-  copy_icon_sets
-  copy_brand_assets
+  install_bundle
   exit 0
 fi
 
