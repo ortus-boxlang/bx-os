@@ -197,10 +197,10 @@ bxos doctor --json
 
 ### `bxos update` {#bxos-update}
 
-Check for a BxOS update, apply it, pick a channel, turn the daily notification on or off.
+Check for a BxOS update (the program, the images and wallpapers), apply it, pick a channel, turn the daily notification on or off.
 
 ```text
-bxos update check [--notify] | apply [--yes] | channel [stable|beta] | notifications on|off|status [--json]
+bxos update check [--notify] | apply [--yes] [--only=binary|assets] | channel [stable|beta] | notifications on|off|status [--json]
 ```
 
 Changes the system: needs `--yes`. Without it you get the plan (exit 2); `--dry-run` shows it and exits 0.
@@ -208,11 +208,12 @@ Changes the system: needs `--yes`. Without it you get the plan (exit 2); `--dry-
 ```bash
 bxos update check
 bxos update apply --yes
+bxos update apply --yes --only=assets
 bxos update channel beta
 bxos update notifications on
 ```
 
-> Exit 10 from `update check` means an update is available.
+> Exit 10 from `update check` means the program or the images and wallpapers can be updated. A bundle installed from a local build is never replaced. apply does both by default.
 
 ### `bxos scheduler` {#bxos-scheduler}
 
