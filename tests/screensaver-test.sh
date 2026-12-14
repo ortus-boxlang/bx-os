@@ -65,7 +65,7 @@ rm -f "$LOG.open"
 run "$binary" screensaver stop --json | jq -e '.data.closed == 0' >/dev/null || fail 'stop with nothing open'
 
 # hypridle is gone: Noctalia's idle behaviors replace it
-! grep -q 'hypridle' "$root/templates/hyprland.lua" || fail 'hyprland.lua no longer starts hypridle'
+! grep -q 'hypridle' "$root/src/resources/templates/hyprland.lua" || fail 'hyprland.lua no longer starts hypridle'
 
 # the screensaver in a pty: it draws, then a key closes it; then a mouse move does
 [[ "$(code "$binary" screensaver run </dev/null)" == 4 ]] || fail 'run outside a terminal exits 4'

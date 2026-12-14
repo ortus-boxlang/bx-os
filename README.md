@@ -121,8 +121,8 @@ Layout:
 | `src/bxos/Entry.bx` | The CLI and its routes (the flags and usage of each command come from `docs/reference/cli.json`, the command registry) |
 | `src/bxos/` | One class per feature (`Vm`, `Theme`, `Db`, `Shortcuts`, `Skills`, ...) |
 | `src/bxos/util/` | The shared helpers: `Cli` and `Out` (output and the `--json` envelope), `Exit` (exit code names), `Mutation` (plan, dry run, run), `Proc`, `Env`, `JsonStore`, `Pacman`, `Aur`, `Systemd`, `Http`, ... |
-| `catalog/apps.json` | The app catalog |
-| `templates/`, `assets/`, `skills/` | Starter configs, themes, wizard data, images, and the agent skills that ship with BxOS |
+| `src/resources/catalog/apps.json` | The app catalog |
+| `src/resources/templates/`, `assets/`, `skills/` | Starter configs, themes, wizard data, images, and the agent skills that ship with BxOS |
 | `bootstrap/` | The one-line installer and the `gen-*.sh` scripts that embed data into generated classes |
 | `docs/` | The documentation site; `docs/architecture/COMMAND-CONTRACT.md` is the design record |
 | `tests/` | 75 script tests (`*-test.sh`, with fake tools) and 35 unit tests (`*_test.bxs`); `tests/lib/` holds the shared harness |

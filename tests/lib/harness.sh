@@ -11,6 +11,8 @@ unset XDG_CONFIG_HOME XDG_STATE_HOME XDG_DATA_HOME XDG_CACHE_HOME
 # The catalog and the package manager follow BXOS_DISTRO, not the runner's own system (an Ubuntu CI runner is not the Arch the tests
 # describe); a test that is about another distribution sets it itself.
 export BXOS_DISTRO="${BXOS_DISTRO:-arch}"
+# The brand images and the icon theme are read from the install bundle (bxos.Bundle), not from the binary: tests read the checkout's assets/.
+export BXOS_ASSETS_DIR="${BXOS_ASSETS_DIR:-$root/assets}"
 # `setup hyprland` writes the BxOS login session under /usr/share/wayland-sessions (through sudo): tests write it under their scratch dir instead.
 export BXOS_SESSION_INSTALL_DIR="$tmp/wayland-sessions"
 # `setup hyprland` installs the Bluetooth resume hook under /usr/lib/systemd/system-sleep (through sudo): tests use a scratch folder instead.

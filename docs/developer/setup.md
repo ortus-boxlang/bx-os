@@ -82,7 +82,8 @@ The `.bxs` unit tests and one-off tries run straight from `src/`, so they need n
 | `src/bxos/` | One class per feature. |
 | `src/bxos/util/` | Shared helpers: `Cli`, `Out`, `Exit`, `Mutation`, `Proc`, `Env`, `Text`, `Res`, ... |
 | `docs/reference/cli.json` | The command registry: summaries, usage, flags. |
-| `catalog/`, `templates/`, `assets/`, `skills/` | Data files packed into the binary. |
+| `src/resources/` | Data files packed into the binary: catalog, templates, fonts, themes, wizard, skills, keys, emoji. No links to folders: MatchBox does not walk them. |
+| `assets/` | Brand images, icon theme, wallpapers and icon sets. Not in the binary: they travel in the install bundle (`bootstrap/install.sh` copies them to `~/.local/share/bxos`). |
 | `bootstrap/` | The installer and the `gen-*.sh` scripts. |
 | `scripts/` | Developer scripts (setup, build, format). |
 | `tests/` | `*-test.sh` with fake tools, `*_test.bxs` unit tests, `lib/` shared harness. |

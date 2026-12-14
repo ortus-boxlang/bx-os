@@ -21,8 +21,8 @@ BxOS works out which one you are on from `/etc/os-release`. Other systems are no
 
 The app catalog has two parts:
 
-- `catalog/apps.json` says what each app is: its name, category, tier and profiles. It is the same everywhere.
-- `catalog/install/DISTRO.json` says how to install it on that distribution: the packages, Flathub, or a script. `ubuntu.json` extends `debian.json` and lists only what differs.
+- `src/resources/catalog/apps.json` says what each app is: its name, category, tier and profiles. It is the same everywhere.
+- `src/resources/catalog/install/DISTRO.json` says how to install it on that distribution: the packages, Flathub, or a script. `ubuntu.json` extends `debian.json` and lists only what differs.
 
 An app that a distribution's file does not list is not offered there. `bxos catalog show ID` says so.
 
@@ -51,7 +51,7 @@ Some packages come from outside the main archive. BxOS adds these repositories o
 
 ## Contributing an install file
 
-`bxos catalog map DISTRO` proposes the install file for a distribution. Run it on that distribution (a container is enough). It asks the package manager for each app's Arch package names, then Flathub, and reports each app as found, flatpak or missing. With `--write` it updates `catalog/install/DISTRO.json`. Review the result before you commit it.
+`bxos catalog map DISTRO` proposes the install file for a distribution. Run it on that distribution (a container is enough). It asks the package manager for each app's Arch package names, then Flathub, and reports each app as found, flatpak or missing. With `--write` it updates `src/resources/catalog/install/DISTRO.json`. Review the result before you commit it.
 
 ```bash
 docker run --rm -it -v "$PWD":/src -w /src debian:trixie bash

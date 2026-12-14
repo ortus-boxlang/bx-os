@@ -5,7 +5,7 @@
 root="$(cd "$(dirname "$0")/.." && pwd)"
 fails=0
 count() { # pattern, path, max   (counts matching lines, fixed string)
-	local n; n="$(grep -rF --include='*.bx' --include='*.sh' -- "$1" "$root/$2" 2>/dev/null | wc -l)"
+	local n; n="$(grep -rF --exclude-dir=resources --include='*.bx' --include='*.sh' -- "$1" "$root/$2" 2>/dev/null | wc -l)"
 	if (( n > $3 )); then echo "FAIL: '$1' in $2 is $n, allowed $3"; fails=$((fails+1)); elif (( n < $3 )); then echo "note: '$1' in $2 is $n, lower the maximum from $3"; fi
 }
 count 'function say('              src/bxos 2
@@ -30,7 +30,7 @@ for pat in '"pacman", "-' '"yay", "-' '"curl", "-' '"systemctl", "[-a-z]'; do
 done
 # one home each: the desktop (util/Desktop), first-party URLs (util/Urls), the version (generated util/Version)
 for pat in 'XDG_CURRENT_DESKTOP' 'HYPRLAND_INSTANCE_SIGNATURE'; do
-	n="$(grep -rn "getSystemSetting( \"$pat\"" "$root/src" --include='*.bx' | grep -v '/util/Desktop.bx' | wc -l)"
+	n="$(grep -rn --exclude-dir=resources "getSystemSetting( \"$pat\"" "$root/src" --include='*.bx' | grep -v '/util/Desktop.bx' | wc -l)"
 	(( n == 0 )) || { echo "FAIL: $n reads of $pat outside src/bxos/util/Desktop.bx"; fails=$((fails+1)); }
 done
 n="$(grep -rn '0\.11\.0\|"version" *=' "$root/src" --include='*.bx' | grep -v '/util/Version.bx' | wc -l)"
@@ -54,7 +54,7 @@ bare="$(grep -oE 'CLIExit\( *[0-9]+ *\)' "$root/src/bxos/Entry.bx" | grep -vc '1
 n="$(grep -rn 'Nothing was changed\. Add --yes\|"Dry run" : "Plan"' "$root/src" --include='*.bx' | grep -v '/util/Mutation.bx' | wc -l)"
 (( n == 0 )) || { echo "FAIL: $n hand-written plan or dry-run footers outside src/bxos/util/Mutation.bx (use Out.plan, Mutation.banner and Mutation.footer)"; fails=$((fails+1)); }
 # environment variable names are listed once (util/Env.names), page icon names once (ControlCenterPages)
-n="$(grep -rn 'getSystemSetting(' "$root/src" --include='*.bx' | grep -v '/util/Env.bx' | wc -l)"
+n="$(grep -rn --exclude-dir=resources 'getSystemSetting(' "$root/src" --include='*.bx' | grep -v '/util/Env.bx' | wc -l)"
 (( n == 0 )) || { echo "FAIL: $n getSystemSetting calls outside src/bxos/util/Env.bx (use Env.named( id ), the ids are listed in Env.names())"; fails=$((fails+1)); }
 n="$(grep -rn 'function icon() { return "' "$root/src" --include='*.bx' | wc -l)"
 (( n == 0 )) || { echo "FAIL: $n page icon names spelled outside ControlCenterPages (use ControlCenterPages.icon( id ))"; fails=$((fails+1)); }

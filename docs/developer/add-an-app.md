@@ -12,10 +12,10 @@ You will add one app, `lazydocker`, to the catalog. The catalog says what the ap
 
 | File | What for |
 |---|---|
-| `catalog/apps.json` | What the app is: name, group, category, tier, profiles. One entry. |
-| `catalog/install/arch.json` | How Arch and CachyOS install it. |
-| `catalog/install/suse.json`, `debian.json` | Same for the other distributions (Ubuntu extends Debian). Skip a file and the app is simply not offered there. |
-| `catalog/README.md` | The schema notes. Read it first, update it only if you add a field. |
+| `src/resources/catalog/apps.json` | What the app is: name, group, category, tier, profiles. One entry. |
+| `src/resources/catalog/install/arch.json` | How Arch and CachyOS install it. |
+| `src/resources/catalog/install/suse.json`, `debian.json` | Same for the other distributions (Ubuntu extends Debian). Skip a file and the app is simply not offered there. |
+| `src/resources/catalog/README.md` | The schema notes. Read it first, update it only if you add a field. |
 | `tests/catalog-test.sh`, `tests/catalog_check.bxs` | Run them. They fail when the catalog is inconsistent. |
 
 ## How an app reaches the user
@@ -36,7 +36,7 @@ The Basic wizard choice installs every app with `tier: default`. The Customize c
 
 ## Steps
 
-1. Add the entry to `apps` in `catalog/apps.json`. Pick an existing `group` and a `category` that belongs to that group.
+1. Add the entry to `apps` in `src/resources/catalog/apps.json`. Pick an existing `group` and a `category` that belongs to that group.
 
    ```json
    {
@@ -60,7 +60,7 @@ The Basic wizard choice installs every app with `tier: default`. The Customize c
    - `profiles` maps a profile id to `default` or `optional`. `bxos profile-install containers` installs the `default` members, `--optional` adds the optional ones.
    - `shells: ["hyprland"]` limits the app to one desktop. Leave it out for both.
 
-2. Add the install entry for each distribution that has it. For Arch, in `catalog/install/arch.json` under `apps`:
+2. Add the install entry for each distribution that has it. For Arch, in `src/resources/catalog/install/arch.json` under `apps`:
 
    ```json
    "lazydocker": {
@@ -117,4 +117,4 @@ The catalog schema checks (`Catalog.check`) run in the test and in `catalog chec
 - `provides` names the program a `script` app puts on the PATH, so a re-run is not treated as a new install. `conflicts` lists packages that cannot be installed beside this one: `bxos install` skips the app and says why.
 - `pkgbuild` apps need `repo`, `path` and a pinned `ref` (a full commit). `script` apps need an `https` `url`, optional `shell` (`sh` or `bash`) and `args`.
 - Customize pages skip the categories the wizard asks about itself (shell, terminal, launchers, orchestration). See `src/bxos/AppPages.bx` and `tests/app_pages_test.bxs`.
-- Full schema notes: `catalog/README.md`. Next: [Wizard pages](wizard-pages.md), [Tests](tests.md).
+- Full schema notes: `src/resources/catalog/README.md`. Next: [Wizard pages](wizard-pages.md), [Tests](tests.md).

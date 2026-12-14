@@ -7,7 +7,7 @@ description: Check a Noctalia panel or widget in a real Noctalia session with fa
 
 Unit tests cannot show a panel. Run the real shell: a container with sway, Noctalia and wayvnc, reached over VNC, with `grim` for screenshots.
 
-1. Copy the built binary in (`docker cp dist/bxos <container>:/usr/local/bin/bxos`) and the plugin (`templates/noctalia-plugins/<plugin>` to `~/.local/share/noctalia/plugins/<plugin>`, owned by the desktop user), then restart Noctalia and wait about 14 seconds.
+1. Copy the built binary in (`docker cp dist/bxos <container>:/usr/local/bin/bxos`) and the plugin (`src/resources/templates/noctalia-plugins/<plugin>` to `~/.local/share/noctalia/plugins/<plugin>`, owned by the desktop user), then restart Noctalia and wait about 14 seconds.
 2. Open a panel with `noctalia msg panel-toggle bxos/<plugin>:<panel>`. Click with `vncdo move X Y click 1`.
 3. Put fakes first on `PATH` for tools the container lacks: `nmcli`, `bluetoothctl`, `pactl`, `cliphist`, a `sudo` that accepts one known password, fake power files under a temp dir. Fake data files (clipboard text and a PNG) make the panels show real rows.
 4. Screenshot with `grim` and look at it. A green test is not a verified panel.

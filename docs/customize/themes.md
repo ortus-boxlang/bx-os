@@ -90,7 +90,7 @@ Setting a theme acts at once. `--dry-run` shows what would be written without ch
 
 BxOS ships 24 themes in the `colors.toml` format: fourteen of ours (six dark, five light, among them the neon 80s `bxos-retro`, and three accessible ones: `bxos-contrast-dark`, `bxos-contrast-light` and `bxos-colorblind`, see [Accessibility](accessibility.md)) and ten community themes.
 
-Ours: BxOS, BxOS Cyan, BxOS Forest, BxOS Midnight and BxOS Ember (dark), BxOS Light, BxOS Dawn, BxOS Paper, BxOS Mint and BxOS Sky (light). Community themes: catppuccin, catppuccin-latte, tokyo-night, gruvbox, nord, rose-pine, kanagawa, everforest, matte-black and flexoki-light (MIT, credited in `assets/themes/NOTICE.md`). Each one below is shown with its wallpaper and `btop` in a themed terminal.
+Ours: BxOS, BxOS Cyan, BxOS Forest, BxOS Midnight and BxOS Ember (dark), BxOS Light, BxOS Dawn, BxOS Paper, BxOS Mint and BxOS Sky (light). Community themes: catppuccin, catppuccin-latte, tokyo-night, gruvbox, nord, rose-pine, kanagawa, everforest, matte-black and flexoki-light (MIT, credited in `src/resources/themes/NOTICE.md`). Each one below is shown with its wallpaper and `btop` in a themed terminal.
 
 | | |
 | --- | --- |

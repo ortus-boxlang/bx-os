@@ -20,8 +20,8 @@ if [[ -n "${BXOS_PKG_SIGNING_KEY:-}" ]]; then
 	printf '%s\n' "$BXOS_PKG_SIGNING_KEY" | gpg --batch --quiet --import
 	fpr="$(gpg --batch --with-colons --list-secret-keys | awk -F: '$1 == "fpr" { print $10; exit }')"
 	[[ -n "$fpr" ]] || { echo "BXOS_PKG_SIGNING_KEY holds no secret key" >&2; exit 1; }
-	if [[ -f "$(dirname "$0")/../keys/bxos-pkg.fpr" && "$(tr -d '[:space:]' < "$(dirname "$0")/../keys/bxos-pkg.fpr")" != "$fpr" ]]; then
-		echo "the secret is not the key in keys/bxos-pkg.fpr" >&2; exit 1
+	if [[ -f "$(dirname "$0")/../src/resources/src/resources/keys/bxos-pkg.fpr" && "$(tr -d '[:space:]' < "$(dirname "$0")/../src/resources/src/resources/keys/bxos-pkg.fpr")" != "$fpr" ]]; then
+		echo "the secret is not the key in src/resources/keys/bxos-pkg.fpr" >&2; exit 1
 	fi
 	for pkg in "$@"; do gpg --batch --yes --detach-sign --local-user "$fpr" -o "$out/$(basename "$pkg").sig" "$out/$(basename "$pkg")"; done
 	repo-add --sign --key "$fpr" "$out/bxos.db.tar.gz" "$@" >&2

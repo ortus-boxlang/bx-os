@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Draws the bxos-retro wallpaper into assets/wallpapers/bxos-themes/bxos-retro.webp at 2560x1440.
-A sliced sunset sun, neon mountains, a perspective grid, stars, scanlines and a vignette, in the palette of assets/themes/bxos-retro/colors.toml.
+A sliced sunset sun, neon mountains, a perspective grid, stars, scanlines and a vignette, in the palette of src/resources/themes/bxos-retro/colors.toml.
 Nothing is random: the stars come from a fixed small generator, so the same Pillow draws the same pixels. Run when the design changes:
     python3 tools/gen-retro-wallpaper.py [OUTPUT.webp]       (needs Pillow; the picture is committed, building needs nothing extra)
 Original artwork made for BxOS (see assets/wallpapers/README.md)."""

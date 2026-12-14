@@ -91,12 +91,12 @@ grep -q '^pacman -Rns --noconfirm ripgrep' "$LOG" || fail 'pacman -Rns'
 [[ "$(code "$binary" remove)" == 2 ]] || fail 'remove usage'
 run "$binary" remove jq --dry-run --json | jq -e '.data.apps == ["jq"] and .data.remove == ["jq"]' >/dev/null || fail 'a catalog id maps to its package'
 run "$binary" remove jq --yes >/dev/null; ! inst jq || fail 'catalog app removed'
-webid="$(cd "$(dirname "$binary")/.." && jq -r '[.apps[] | select(.source == "web")][0].id' catalog/apps.json)"
+webid="$(cd "$(dirname "$binary")/.." && jq -r '[.apps[] | select(.source == "web")][0].id' src/resources/catalog/apps.json)"
 mkdir -p "$tmp/home/.local/share/applications"; echo x > "$tmp/home/.local/share/applications/bxos-$webid.desktop"
 run "$binary" remove "$webid" --dry-run --json | jq -e --arg id "$webid" '.data.launchers | length == 1' >/dev/null || fail 'web launcher found'
 run "$binary" remove "$webid" --yes | grep -q "Removed web app: $webid" || fail 'web launcher removed'
 [[ ! -e "$tmp/home/.local/share/applications/bxos-$webid.desktop" ]] || fail 'launcher still there'
 run "$binary" remove "$webid" --yes | grep -q 'Nothing to do' || fail 'a removed web app is a no-op'
-scriptid="$(cd "$(dirname "$binary")/.." && jq -r '[.apps | to_entries[] | select(.value.source == "script")][0].key' catalog/install/arch.json)"
+scriptid="$(cd "$(dirname "$binary")/.." && jq -r '[.apps | to_entries[] | select(.value.source == "script")][0].key' src/resources/catalog/install/arch.json)"
 run "$binary" remove "$scriptid" --json | jq -e '.exit == 4 and (.data.manual | length == 1)' >/dev/null || { [[ "$(code "$binary" remove "$scriptid")" == 4 ]] || fail 'vendor-script apps are reported, not guessed'; }
 echo "pkg-test: ok"

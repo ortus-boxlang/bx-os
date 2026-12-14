@@ -11,6 +11,9 @@ run "$binary" assets list --json | jq -e '(.data.assets | length) == 15' >/dev/n
 [[ "$(code "$binary" assets install --dry-run)" == 0 ]] || fail 'dry run exits 0'
 [[ ! -e "$tmp/home/Pictures" ]] || fail 'plan or dry run wrote files'
 [[ "$(MOCK_UID=0 code "$binary" assets install --yes)" == 4 ]] || fail 'root exits 4'
+# without the install bundle there is nothing to write: exit 4 with the way out
+[[ "$(BXOS_ASSETS_DIR="$tmp/none" code "$binary" assets install --yes)" == 4 ]] || fail 'no bundle exits 4'
+msg="$(BXOS_ASSETS_DIR="$tmp/none" run "$binary" assets install --yes 2>&1 || true)"; [[ "$msg" == *'installer again'* ]] || fail 'no bundle says how to get it'
 [[ "$(code "$binary" assets install --yes)" == 0 ]] || fail 'install --yes exits 0'
 [[ -f "$tmp/home/.local/share/bxos/wallpapers/manifest.json" ]] || fail 'wallpaper manifest was installed'
 [[ "$(find "$tmp/home/.local/share/bxos/wallpapers" -name '*.webp' | wc -l)" == 98 ]] || fail 'the full wallpaper library was installed'

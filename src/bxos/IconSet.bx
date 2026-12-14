@@ -7,7 +7,7 @@
  * icon theme in GTK, Qt and the runner, remember icons.set in ~/.config/bxos/appearance.json, and rewrite the application-menu launchers.
  * Changing the theme redraws the rendered set (`redraw`, called by `theme set`). Mutating forms print a plan without --yes (exit 2).
  * Exit: 0 done, 2 plan without --yes or bad usage, 4 precondition (root, set not available), 6 a step failed.
- * Works with IconSets, IconChoice, IconPalette, IconTheme, IconThemeData, Launchers and Runner.
+ * Works with IconSets, IconChoice, IconPalette, IconTheme, Bundle, Launchers and Runner.
  */
 class IconSet {
 	/**
@@ -141,9 +141,8 @@ class IconSet {
 	 * @return An array of structs { name, target }.
 	 */
 	function themeFiles() {
-		var data = new bxos.IconThemeData();
 		var out = [];
-		for ( var n in data.names() ) out.append( { name: n, target: variables.environ.xdgData() & "/icons/" & n } );
+		for ( var n in new bxos.Bundle().files( "icons/theme" ) ) out.append( { name: n, target: variables.environ.xdgData() & "/icons/" & n } );
 		return out;
 	}
 
@@ -162,10 +161,10 @@ class IconSet {
 	 * @return Nothing.
 	 */
 	function writeTheme() {
-		var data = new bxos.IconThemeData();
+		var bundle = new bxos.Bundle();
 		for ( var f in themeFiles() ) {
 			directoryCreate( getDirectoryFromPath( f.target ), true, true );
-			fileWrite( f.target, data.binary( f.name ) );
+			fileWrite( f.target, bundle.binary( "icons/theme/" & f.name ) );
 		}
 		fileWrite( markerFile(), marker() & chr( 10 ) );
 	}
@@ -354,8 +353,9 @@ class IconSet {
 		if ( rendered( arguments.id ) ) {
 			if ( !variables.sets.available( arguments.id ) && arguments.id != "bxos" )
 			out.blocked = "the " & arguments.id & " icons are not on this machine (expected in " & variables.sets.dirOf( arguments.id ) & "). Reinstall BxOS or run `bxos appearance icons install`.";
+			if ( !themeCurrent() && !new bxos.Bundle().available() ) out.blocked = new bxos.Bundle().missingMessage();
 			if ( !themeCurrent() ) {
-				out.files.append( themeDir() & " (" & new bxos.IconThemeData().names().len() & " files)" );
+				out.files.append( themeDir() & " (" & themeFiles().len() & " files)" );
 				out.steps.append( "write the BxOS icon theme to " & themeDir() );
 			}
 			if ( variables.sets.available( arguments.id ) ) {
