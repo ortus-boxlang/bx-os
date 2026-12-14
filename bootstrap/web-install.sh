@@ -401,6 +401,8 @@ main() {
 	[[ -x "$TMP/src/bootstrap/install.sh" || -f "$TMP/src/bootstrap/install.sh" ]] || die "the install bundle has no bootstrap/install.sh"
 	chmod +x "$TMP/bxos"
 	local inst="$TMP/src/bootstrap/install.sh"
+	# install.sh records which bundle this is (bxos update compares it with the release)
+	export BXOS_BUNDLE_SHA256="$(sha256sum "$TMP/bootstrap.tar.gz" | cut -d' ' -f1)" BXOS_BUNDLE_VERSION="$(prop "$TMP/version.properties" version)"
 	section "Installing"
 	ask_sudo
 	run_live "packages (${PM:-pacman})" bash "$inst" packages --yes

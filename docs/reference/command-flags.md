@@ -45,6 +45,7 @@ Type `value` is written `--flag=VALUE`, `bool` is written bare, and `any` was fo
 | `first-boot` | `--answers` | value | `answers.json` | Take the answers from this JSON file, no screen |
 | `doctor` | `--dev` | bool |  | Also check the developer setup (git, SSH, signing, containers) |
 | `update` | `--notify` | bool |  | Show a desktop notice when an update is available |
+| `update` | `--only` | value | `assets` | Update only binary (the program) or assets (the images and wallpapers) |
 | `scheduler` | `--group` | value | `sync` | Only list tasks in this group, or the group of a new task |
 | `scheduler` | `--when` | value |  | When the task runs, like daily 02:30 or every 2 hours |
 | `scheduler` | `--notify` | value |  | When to notify: failure, attention, always or never |

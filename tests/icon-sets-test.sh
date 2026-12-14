@@ -76,7 +76,7 @@ run "$binary" appearance icons remove mine --yes >/dev/null || fail 'remove'
 [[ "$(run "$binary" appearance icons current)" == "bxos" ]] || fail 'removing the set in use goes back to bxos'
 # the installer copies the shipped sets (not the README) to the data folder, and a copy of the checkout is found when nothing is installed
 repo="$(cd "$(dirname "$0")/.." && pwd)"
-fn="$(awk '/^\tcopy_icon_sets\(\) \{/{p=1} p{print} p&&/^\t\}/{exit}' "$repo/bootstrap/install.sh")"
+fn="$(awk '/^copy_icon_sets\(\) \{/{p=1} p{print} p&&/^\}/{exit}' "$repo/bootstrap/install.sh")"
 [[ -n "$fn" ]] || fail 'copy_icon_sets not found in install.sh'
 inst="$tmp/inst"; mkdir -p "$inst"
 ( root="$repo"; XDG_DATA_HOME="$inst"; eval "$fn"; copy_icon_sets ) >/dev/null || fail 'copy_icon_sets failed'

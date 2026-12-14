@@ -179,12 +179,12 @@ class Update {
 	}
 
 	/**
-	 * Says whether the channel has a newer build for this CPU, and counts the pending system updates.
+	 * Says whether the channel has a newer program for this CPU or a newer install bundle (images and wallpapers), and counts the pending system updates.
 	 *
 	 * @param doNotify True to also show a desktop notification when something is new.
 	 * @param asJson True for the --json envelope.
 	 *
-	 * @return The exit code: 10 when an update is available, 0 when current, 5 when the release information cannot be used.
+	 * @return The exit code: 10 when the program or the images and wallpapers can be updated, 0 when current, 5 when the release information cannot be used.
 	 */
 	function check( doNotify, asJson ) {
 		var d = load();
@@ -193,48 +193,137 @@ class Update {
 		var mine = sha( selfPath() );
 		var want = publishedSha( p, cpu() );
 		var newer = len( mine ) && len( want ) && mine != want;
+		var assets = new bxos.BundleState().status( p.bootstrap_sha256 ?: "" );
+		var size = val( p.bootstrap_size ?: 0 );
 		var system = pendingSystem();
-		var data = { channel: d.channel, update_available: newer, latest: p.version ?: "", commit: p.commit ?: "", built_at: p.builtAt ?: "", system_updates: system };
-		var lines = [ newer ? "A BxOS update is available on " & d.channel & " (" & ( p.version ?: "" ) & ", " & ( p.commit ?: "" ) & "). Install it: bxos update apply --yes" : "BxOS is up to date on " & d.channel & "." ];
+		var any = newer || assets.available;
+		var data = { channel: d.channel, update_available: any, binary_available: newer, assets_available: assets.available, assets_reason: assets.reason, assets_size: size, latest: p.version ?: "", commit: p.commit ?: "", built_at: p.builtAt ?: "", system_updates: system };
+		var what = [];
+		if ( newer ) what.append( "the program" );
+		if ( assets.available ) what.append( "the images and wallpapers (" & humanSize( size ) & ")" );
+		var lines = [ any ? "A BxOS update is available on " & d.channel & " (" & ( p.version ?: "" ) & ", " & ( p.commit ?: "" ) & "): " & what.toList( " and " ) & ". Install it: bxos update apply --yes" : "BxOS is up to date on " & d.channel & "." ];
+		if ( assets.reason == "local" ) lines.append( "The images and wallpapers came from a local build, so they are never replaced by a release." );
 		if ( system > 0 ) lines.append( system & " system package updates are waiting: bxos system update" );
-		if ( arguments.doNotify && ( newer || system > 0 ) ) notify( "BxOS updates", ( newer ? "A new BxOS build is available. " : "" ) & ( system > 0 ? system & " system updates." : "" ) );
-		return variables.out.say( newer ? "update" : "ok", data, arguments.asJson, lines );
+		if ( arguments.doNotify && ( any || system > 0 ) ) notify( "BxOS updates", ( any ? "New: " & what.toList( " and " ) & ". " : "" ) & ( system > 0 ? system & " system updates." : "" ) );
+		return variables.out.say( any ? "update" : "ok", data, arguments.asJson, lines );
 	}
 
 	/**
-	 * Replaces the installed bxos with the channel's build for this CPU, after checking its SHA-256 and the signed release information.
+	 * A size in bytes as text for people.
 	 *
-	 * @param yes True to replace it; false shows the plan.
-	 * @param asJson True for the --json envelope.
+	 * @param bytes The size in bytes (0 or less gives "unknown size").
 	 *
-	 * @return The exit code: 0 replaced or already current, 2 the plan, 4 a precondition (no installed bxos, a CPU BxOS has no build for), 5 a download or check failed.
+	 * @return For example "124 MB".
 	 */
-	function apply( yes, asJson ) {
+	function humanSize( bytes ) {
+		if ( arguments.bytes <= 0 ) return "unknown size";
+		if ( arguments.bytes >= 1048576 ) return round( arguments.bytes / 1048576 ) & " MB";
+		return max( 1, round( arguments.bytes / 1024 ) ) & " KB";
+	}
+
+	/**
+	 * Updates what is out of date: the program, the images and wallpapers (the install bundle), or both.
+	 *
+	 * The bundle goes first and the program last, so a failure leaves the old program with newer images, which it can use. Both parts are
+	 * checked against the signed release information (SHA-256 only on a development build, which has no key). A bundle that came from a local
+	 * build is never replaced.
+	 *
+	 * @param yes True to update; false shows the plan.
+	 * @param asJson True for the --json envelope.
+	 * @param only "binary" or "assets" to update one part; "" for both.
+	 *
+	 * @return The exit code: 0 updated or already current, 2 the plan, 4 a precondition (no installed bxos, a CPU BxOS has no build for), 5 a download or check failed, 6 a command failed.
+	 */
+	function apply( yes, asJson, only = "" ) {
 		var d = load();
 		var name = cpu();
-		if ( !supportedCpu( name ) ) return variables.out.say( "precondition", { error: "unsupported cpu", cpu: name }, arguments.asJson, [ "error: BxOS publishes builds for x86_64 and aarch64, not " & name ] );
+		if ( len( arguments.only ) && !arrayFind( [ "binary", "assets" ], arguments.only ) ) return variables.out.say( "usage", { error: "only takes binary or assets" }, arguments.asJson, [ "error: --only takes binary or assets" ] );
+		var doBin = arguments.only != "assets";
+		var doAssets = arguments.only != "binary";
+		if ( doBin && !supportedCpu( name ) ) return variables.out.say( "precondition", { error: "unsupported cpu", cpu: name }, arguments.asJson, [ "error: BxOS publishes builds for x86_64 and aarch64, not " & name ] );
 		var p = props( d.channel );
 		if ( !p.ok ) return propsFailure( p, d.channel, arguments.asJson );
 		var target = selfPath();
-		if ( !len( target ) ) return variables.out.say( "precondition", { error: "cannot find the installed bxos" }, arguments.asJson, [ "error: cannot find the installed bxos binary" ] );
+		if ( doBin && !len( target ) ) return variables.out.say( "precondition", { error: "cannot find the installed bxos" }, arguments.asJson, [ "error: cannot find the installed bxos binary" ] );
 		var want = publishedSha( p, name );
-		var asset = "bxos-linux-" & name;
 		var data = { channel: d.channel, target: target, latest: p.version ?: "", cpu: name };
-		if ( p.signed && !len( want ) ) return variables.out.say( "official", { error: "no build for this cpu", cpu: name }, arguments.asJson, [ "error: the " & d.channel & " release has no signed " & name & " build yet. Nothing was changed." ] );
-		if ( len( want ) && sha( target ) == want ) return variables.out.say( "ok", variables.text.merge( data, { updated: false } ), arguments.asJson, [ "Already on the latest " & d.channel & " build." ] );
-		if ( !arguments.yes ) return variables.out.plan( "replace " & target & " with the " & d.channel & " build " & ( p.version ?: "" ), data, arguments.asJson );
+		if ( doBin && p.signed && !len( want ) ) return variables.out.say( "official", { error: "no build for this cpu", cpu: name }, arguments.asJson, [ "error: the " & d.channel & " release has no signed " & name & " build yet. Nothing was changed." ] );
+		var binNeeded = doBin && !( len( want ) && sha( target ) == want );
+		var assets = doAssets ? new bxos.BundleState().status( p.bootstrap_sha256 ?: "" ) : { available: false, reason: "not asked" };
+		if ( !binNeeded && !assets.available ) return variables.out.say( "ok", variables.text.merge( data, { updated: false } ), arguments.asJson, [ "Already on the latest " & d.channel & " build." & ( assets.reason == "local" ? " The images and wallpapers came from a local build and are kept." : "" ) ] );
+		var steps = [];
+		if ( assets.available ) steps.append( "update the images and wallpapers (" & humanSize( val( p.bootstrap_size ?: 0 ) ) & ")" );
+		if ( binNeeded ) steps.append( "replace " & target & " with the " & d.channel & " build " & ( p.version ?: "" ) );
+		data = variables.text.merge( data, { update_binary: binNeeded, update_assets: assets.available } );
+		if ( !arguments.yes ) return variables.out.plan( steps.toList( "; " ), data, arguments.asJson );
+		var lines = [];
+		if ( assets.available ) {
+			var r = applyAssets( d.channel, p );
+			if ( !r.ok ) return variables.out.say( r.kind, { error: r.error }, arguments.asJson, [ "error: " & r.error ] );
+			lines.append( "Updated the images and wallpapers to the " & d.channel & " build " & ( p.version ?: "" ) & ( p.signed ? "." : " (not signature-verified: a development build)." ) );
+		}
+		if ( binNeeded ) {
+			var rb = applyBinary( d.channel, p, name, target, want );
+			if ( !rb.ok ) return variables.out.say( rb.kind, { error: rb.error }, arguments.asJson, [ "error: " & rb.error ] );
+			lines.append( "Updated " & target & " to the " & d.channel & " build " & ( p.version ?: "" ) & "." );
+		}
+		return variables.out.say( "ok", variables.text.merge( data, { updated: true } ), arguments.asJson, lines );
+	}
+
+	/**
+	 * Downloads the channel's program for this CPU, checks it and moves it over the installed one.
+	 *
+	 * @param chan The channel.
+	 * @param p The release information from props().
+	 * @param name The CPU name.
+	 * @param target The installed bxos path.
+	 * @param want The published SHA-256 ("" when none).
+	 *
+	 * @return A struct { ok, kind, error }: kind is the exit-code name to report when ok is false.
+	 */
+	private function applyBinary( chan, p, name, target, want ) {
+		var asset = "bxos-linux-" & arguments.name;
 		var tmp = reReplace( getTempDirectory(), "/+$", "" ) & "/bxos-update-" & left( createUUID(), 8 );
-		var dl = variables.http.download( base() & "/" & d.channel & "/" & asset, tmp, 600 );
-		var sum = variables.http.get( base() & "/" & d.channel & "/" & asset & ".sha256", 30 );
-		if ( !dl.ok || !sum.ok ) { if ( fileExists( tmp ) ) fileDelete( tmp ); return variables.out.say( "official", { error: "download failed" }, arguments.asJson, [ "error: the download failed" ] ); }
+		var dl = variables.http.download( base() & "/" & arguments.chan & "/" & asset, tmp, 600 );
+		var sum = variables.http.get( base() & "/" & arguments.chan & "/" & asset & ".sha256", 30 );
+		if ( !dl.ok || !sum.ok ) { if ( fileExists( tmp ) ) fileDelete( tmp ); return { ok: false, kind: "official", error: "the download failed" }; }
 		var got = sha( tmp );
-		if ( listFirst( trim( sum.output ), " " ) != got || ( len( want ) && want != got ) ) { fileDelete( tmp ); return variables.out.say( "official", { error: "checksum mismatch" }, arguments.asJson, [ "error: the SHA-256 does not match; nothing was replaced" ] ); }
+		if ( listFirst( trim( sum.output ), " " ) != got || ( len( arguments.want ) && arguments.want != got ) ) { fileDelete( tmp ); return { ok: false, kind: "official", error: "the SHA-256 does not match; nothing was changed" }; }
 		variables.proc.exec( [ "chmod", "755", tmp ], 10 );
-		var parent = getDirectoryFromPath( target );
-		var moveArgv = variables.proc.exec( [ "test", "-w", parent ], 5 ).exitCode == 0 ? [ "mv", "-f", tmp, target ] : [ "sudo", "mv", "-f", tmp, target ];
+		var parent = getDirectoryFromPath( arguments.target );
+		var moveArgv = variables.proc.exec( [ "test", "-w", parent ], 5 ).exitCode == 0 ? [ "mv", "-f", tmp, arguments.target ] : [ "sudo", "mv", "-f", tmp, arguments.target ];
 		var mv = variables.proc.exec( moveArgv, 30 );
-		if ( mv.exitCode != 0 ) { if ( fileExists( tmp ) ) fileDelete( tmp ); return variables.out.say( "failed", { error: trim( mv.output ) }, arguments.asJson, [ "error: could not replace " & target ] ); }
-		return variables.out.say( "ok", variables.text.merge( data, { updated: true } ), arguments.asJson, [ "Updated " & target & " to the " & d.channel & " build " & ( p.version ?: "" ) & "." ] );
+		if ( mv.exitCode != 0 ) { if ( fileExists( tmp ) ) fileDelete( tmp ); return { ok: false, kind: "failed", error: "could not replace " & arguments.target & ": " & trim( mv.output ) }; }
+		return { ok: true, kind: "ok", error: "" };
+	}
+
+	/**
+	 * Downloads the channel's install bundle, checks it against the release's SHA-256 and copies it into place with the bundle stage of its install.sh.
+	 *
+	 * Files you changed are kept (install.sh never overwrites them), and the note of which bundle is installed is rewritten.
+	 *
+	 * @param chan The channel.
+	 * @param p The release information from props().
+	 *
+	 * @return A struct { ok, kind, error }: kind is the exit-code name to report when ok is false.
+	 */
+	private function applyAssets( chan, p ) {
+		var dir = reReplace( getTempDirectory(), "/+$", "" ) & "/bxos-bundle-" & left( createUUID(), 8 );
+		directoryCreate( dir, true );
+		try {
+			var tgz = dir & "/bootstrap.tar.gz";
+			var dl = variables.http.download( base() & "/" & arguments.chan & "/bootstrap.tar.gz", tgz, 1800 );
+			if ( !dl.ok ) return { ok: false, kind: "official", error: "the download of the install bundle failed" };
+			if ( sha( tgz ) != arguments.p.bootstrap_sha256 ) return { ok: false, kind: "official", error: "the install bundle does not match the release information (SHA-256); nothing was changed" };
+			directoryCreate( dir & "/src", true );
+			var tar = variables.proc.exec( [ "tar", "-xzf", tgz, "-C", dir & "/src" ], 300 );
+			if ( tar.exitCode != 0 || !fileExists( dir & "/src/bootstrap/install.sh" ) ) return { ok: false, kind: "official", error: "the install bundle could not be unpacked" };
+			var run = variables.proc.exec( [ "env", "BXOS_BUNDLE_SHA256=" & arguments.p.bootstrap_sha256, "BXOS_BUNDLE_VERSION=" & ( arguments.p.version ?: "" ), "bash", dir & "/src/bootstrap/install.sh", "bundle", "--yes" ], 600 );
+			if ( run.exitCode != 0 ) return { ok: false, kind: "failed", error: "could not copy the install bundle: " & trim( run.output ) };
+			return { ok: true, kind: "ok", error: "" };
+		} finally {
+			try { directoryDelete( dir, true ); } catch ( any e ) {}
+		}
 	}
 
 	function unit( kind ) { return variables.config.cfgHome() & "/systemd/user/bxos-update-check." & arguments.kind; }

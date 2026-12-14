@@ -1,0 +1,55 @@
+/**
+ * Which install bundle (the wallpapers, icon sets and brand images) is on this machine, and whether the release has a newer one.
+ *
+ * The note is ~/.local/share/bxos/bundle.json, written by bootstrap/install.sh: { source: "release", sha256, version } for a bundle that came
+ * from a release, { source: "local" } for one copied from a checkout (setup-local.sh). A local bundle is never replaced by a release one.
+ * Works with Update (`bxos update check|apply`) and bootstrap/install.sh.
+ */
+class BundleState {
+	/**
+	 * Creates the reader.
+	 *
+	 * @return The reader.
+	 */
+	function init() {
+		variables.environ = new bxos.util.Env();
+		return this;
+	}
+
+	/**
+	 * The path of the note.
+	 *
+	 * @return ~/.local/share/bxos/bundle.json.
+	 */
+	function file() { return variables.environ.xdgData() & "/bxos/bundle.json"; }
+
+	/**
+	 * Reads the note.
+	 *
+	 * @return A struct { source, sha256, version }; every key is "" when there is no note or it cannot be read.
+	 */
+	function read() {
+		var out = { source: "", sha256: "", version: "" };
+		if ( !fileExists( file() ) ) return out;
+		try {
+			var d = jsonDeserialize( fileRead( file() ) );
+			for ( var k in out ) out[ k ] = toString( d[ k ] ?: "" );
+		} catch ( any e ) {}
+		return out;
+	}
+
+	/**
+	 * Compares the installed bundle with the release's.
+	 *
+	 * @param published The release's bootstrap_sha256 ("" when the release has no bundle).
+	 *
+	 * @return A struct { available, reason }: reason is none, no bundle in the release, local, or stale (a missing note counts as stale).
+	 */
+	function status( published ) {
+		if ( !len( arguments.published ) ) return { available: false, reason: "no bundle in the release" };
+		var s = read();
+		if ( s.source == "local" ) return { available: false, reason: "local" };
+		if ( s.sha256 == arguments.published ) return { available: false, reason: "none" };
+		return { available: true, reason: "stale" };
+	}
+}
