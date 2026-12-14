@@ -1,0 +1,83 @@
+/**
+ * The brand images that travel in the install bundle, not in the binary: the logo, the app icons and bar plates, the BxOS icon theme, the
+ * boot splash and the login screen images.
+ *
+ * The folder has the layout of the repository's assets/ folder (logo.png, icons/NN.png, icons/bxos.svg, icons/plates, icons/theme/BxOS,
+ * plymouth, login). bootstrap/install.sh copies it to ~/.local/share/bxos/assets, next to the wallpapers and the icon sets.
+ * Works with Assets, BootSplash, LoginScreen, Launchers and IconSet.
+ */
+class Bundle {
+	/**
+	 * Creates the reader.
+	 *
+	 * @param dir The folder to read instead of the usual search (tests and tools pass one). Empty: BXOS_ASSETS_DIR, the installed folder or a checkout.
+	 *
+	 * @return The reader.
+	 */
+	function init( dir = "" ) {
+		variables.environ = new bxos.util.Env();
+		variables.fixed = arguments.dir;
+		return this;
+	}
+
+	/**
+	 * The folder the images are read from.
+	 *
+	 * In a source checkout nothing has copied the bundle yet, so when the installed folder is missing and assets/ exists under the current
+	 * folder, that one is used.
+	 *
+	 * @return The path: the dir given to init, BXOS_ASSETS_DIR, ~/.local/share/bxos/assets, or ./assets in a checkout (the installed path when none exists).
+	 */
+	function dir() {
+		if ( len( variables.fixed ) ) return variables.fixed;
+		var over = variables.environ.get( "BXOS_ASSETS_DIR" );
+		if ( len( over ) ) return over;
+		var installed = variables.environ.xdgData() & "/bxos/assets";
+		if ( fileExists( installed & "/logo.png" ) ) return installed;
+		var checkout = variables.environ.get( "PWD" ) & "/assets";
+		return fileExists( checkout & "/logo.png" ) ? checkout : installed;
+	}
+
+	/**
+	 * Tells whether the bundle is on this machine.
+	 *
+	 * @return True when the folder holds the logo.
+	 */
+	function available() { return fileExists( dir() & "/logo.png" ); }
+
+	/**
+	 * The message for a machine without the bundle.
+	 *
+	 * @return One sentence that says where the images are expected and how to get them.
+	 */
+	function missingMessage() {
+		return "the BxOS images are not on this machine (expected in " & dir() & "). Run the BxOS installer again (bootstrap/install.sh) to copy them.";
+	}
+
+	/**
+	 * Reads one file of the bundle.
+	 *
+	 * @param name The path under the folder, for example "icons/48.png" or "plymouth/logo.png".
+	 *
+	 * @return The file's bytes. Throws a BxOS.Bundle exception that names the folder when the file is not there.
+	 */
+	function binary( name ) {
+		var path = dir() & "/" & arguments.name;
+		if ( !fileExists( path ) ) throw( type = "BxOS.Bundle", message = missingMessage() );
+		return fileReadBinary( path );
+	}
+
+	/**
+	 * The files under a folder of the bundle.
+	 *
+	 * @param sub The folder under the bundle, for example "icons/theme".
+	 *
+	 * @return The file paths relative to that folder ("BxOS/index.theme"), sorted; empty when the folder is not there.
+	 */
+	function files( sub ) {
+		var base = dir() & "/" & arguments.sub;
+		if ( !directoryExists( base ) ) return [];
+		var cut = len( base ) + 2;
+		return directoryList( base, true, "path", "", "name", "file" ).map( function( p ) { return mid( p, cut, len( p ) ); } ).sort( "text" );
+	}
+}

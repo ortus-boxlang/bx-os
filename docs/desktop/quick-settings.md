@@ -45,7 +45,7 @@ bxos quick custom rm home-vpn --yes
 bxos quick reset --yes
 ```
 
-Everything the panel does is this command, so they never disagree. All take `--json`. Your choices are in `~/.config/bxos/quick.json`. The built-in tiles are data in `catalog/quick-tiles.json`. See [the command reference](../reference/commands.md).
+Everything the panel does is this command, so they never disagree. All take `--json`. Your choices are in `~/.config/bxos/quick.json`. The built-in tiles are data in `src/resources/catalog/quick-tiles.json`. See [the command reference](../reference/commands.md).
 
 ## Notes
 

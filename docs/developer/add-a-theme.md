@@ -12,8 +12,8 @@ You will add a new bundled theme called `sunset`. One folder with a `colors.toml
 
 | File | What for |
 |---|---|
-| `assets/themes/sunset/colors.toml` | The palette (required). |
-| `assets/themes/sunset/neovim.lua` | The Neovim colorscheme plugin spec (optional but expected). |
+| `src/resources/themes/sunset/colors.toml` | The palette (required). |
+| `src/resources/themes/sunset/neovim.lua` | The Neovim colorscheme plugin spec (optional but expected). |
 | `assets/wallpapers/manifest.json` | The wallpaper catalog and the theme's WebP default. |
 | `src/bxos/WallpaperData.bx` | Generated: the wallpaper names and SHA-256. Never edit by hand. |
 | `tests/theme-test.sh` | The theme counts the test checks. |
@@ -25,7 +25,7 @@ This diagram shows how one `colors.toml` becomes the files each tool reads.
 
 ```mermaid
 flowchart LR
-  A["assets/themes/NAME/colors.toml"] --> B["ThemeColors parse"]
+  A["src/resources/themes/NAME/colors.toml"] --> B["ThemeColors parse"]
   B --> C["Noctalia palette"]
   B --> D["Terminals: ghostty kitty alacritty foot"]
   B --> E["btop, tmux, fzf, rofi, fuzzel, wofi"]
@@ -42,10 +42,10 @@ flowchart LR
 1. Copy a theme that is close to what you want.
 
    ```bash
-   cp -r assets/themes/nord assets/themes/sunset
+   cp -r src/resources/themes/nord src/resources/themes/sunset
    ```
 
-2. Edit `assets/themes/sunset/colors.toml`. Every color is `#rrggbb`.
+2. Edit `src/resources/themes/sunset/colors.toml`. Every color is `#rrggbb`.
 
    ```toml
    mode = "dark"
@@ -89,7 +89,7 @@ flowchart LR
    font = "sharetech"
    ```
 
-4. Add `assets/themes/sunset/neovim.lua`: a LazyVim plugin spec that installs a colorscheme and selects it. Copy the one from the theme you started from and change the plugin and the `colorscheme` name.
+4. Add `src/resources/themes/sunset/neovim.lua`: a LazyVim plugin spec that installs a colorscheme and selects it. Copy the one from the theme you started from and change the plugin and the `colorscheme` name.
 
 5. Add `assets/wallpapers/bxos-themes/sunset.webp` and add its record plus `defaults.sunset` to `assets/wallpapers/manifest.json`, then regenerate the wallpaper data.
 
@@ -132,7 +132,7 @@ In `docs/customize/themes.md` update the count, the list of names and the galler
 - A color without the leading `#`, or in short `#abc` form: the theme is rejected as invalid.
 - Forgetting `box run-script wallpaper:reindex` after changing wallpaper files: CI reindexes before native builds, but `box run-script wallpaper:check` catches the stale metadata locally.
 - Editing a generated file by hand: `theme set` rewrites them all on every change.
-- A name with capitals or spaces: names are lower case letters, digits and dashes. Names that start with `bxos` count as BxOS's own, the rest as community themes (credit them in `assets/themes/NOTICE.md`).
+- A name with capitals or spaces: names are lower case letters, digits and dashes. Names that start with `bxos` count as BxOS's own, the rest as community themes (credit them in `src/resources/themes/NOTICE.md`).
 
 ## Advanced
 

@@ -106,8 +106,8 @@ def noise2(shape, rng, octaves=5, persistence=0.55, base=3):
 	return (out - out.min()) / (out.max() - out.min() + 1e-6)
 
 def palette(name):
-	"""The colours of a bundled theme (assets/themes/<name>/colors.toml)."""
-	text = open(os.path.join(root, 'assets', 'themes', name, 'colors.toml')).read()
+	"""The colours of a bundled theme (src/resources/themes/<name>/colors.toml)."""
+	text = open(os.path.join(root, 'src', 'resources', 'themes', name, 'colors.toml')).read()
 	def get(key, default=None):
 		m = re.search(r'^' + key + r'\s*=\s*"(#[0-9a-fA-F]{6})"', text, re.M)
 		return m.group(1) if m else default

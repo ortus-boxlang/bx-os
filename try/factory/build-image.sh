@@ -102,9 +102,9 @@ phase_base() {
 # the published repository is there, the build goes on without it on x86_64 (nothing in the default install needs it) and stops on aarch64.
 add_bxos_repo() {
 	local fpr="" level="Optional TrustAll" server="$PKG_URL/\$arch"
-	if [[ -s "$SRC/keys/bxos-pkg.fpr" && -s "$SRC/keys/bxos-pkg.asc" ]]; then
-		fpr=$(tr -d '[:space:]' < "$SRC/keys/bxos-pkg.fpr")
-		cp "$SRC/keys/bxos-pkg.asc" "$mnt/tmp/bxos-pkg.asc"
+	if [[ -s "$SRC/src/resources/keys/bxos-pkg.fpr" && -s "$SRC/src/resources/keys/bxos-pkg.asc" ]]; then
+		fpr=$(tr -d '[:space:]' < "$SRC/src/resources/keys/bxos-pkg.fpr")
+		cp "$SRC/src/resources/keys/bxos-pkg.asc" "$mnt/tmp/bxos-pkg.asc"
 		chroot_run bash -c "pacman-key --add /tmp/bxos-pkg.asc >/dev/null 2>&1 && pacman-key --lsign-key $fpr >/dev/null 2>&1; rm -f /tmp/bxos-pkg.asc; gpgconf --homedir /etc/pacman.d/gnupg --kill all" || { echo "install: could not trust the BxOS package key" >&2; return 1; }
 		level="Required DatabaseOptional"
 	fi
@@ -207,7 +207,7 @@ phase_finish() {
 	# a build served from PKG_DIR: the image keeps the published repository
 	if [[ -f "$mnt/etc/pacman.d/bxos-mirrorlist" ]]; then
 		echo "Server = $PKG_URL/\$arch" > "$mnt/etc/pacman.d/bxos-mirrorlist"
-		if [[ -s "$SRC/keys/bxos-pkg.fpr" ]]; then sed -i '/^\[bxos\]/,/^\[/ s/^SigLevel = .*/SigLevel = Required DatabaseOptional/' "$mnt/etc/pacman.conf"; fi
+		if [[ -s "$SRC/src/resources/keys/bxos-pkg.fpr" ]]; then sed -i '/^\[bxos\]/,/^\[/ s/^SigLevel = .*/SigLevel = Required DatabaseOptional/' "$mnt/etc/pacman.conf"; fi
 	fi
 	rm -f "$mnt/etc/ca-certificates/trust-source/anchors/build-proxy.crt"; chroot_run update-ca-trust
 	# with the account gone, nothing in /etc may still name it (the "-" files are shadow's own backups)

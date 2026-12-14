@@ -122,7 +122,7 @@ run ai agents stop Boxy >/dev/null; run ai agents forget Boxy --yes >/dev/null; 
 out="$(run ai agents setup || true)"; [[ "$out" == *"Make Boxy"* && "$out" == *"Add --yes"* ]] || fail "the Boxy plan: $out"
 [[ ! -e "$H/Agents/Boxy" ]] || fail 'the plan made files'
 run ai agents setup --yes --no-start >/dev/null
-for f in Agent.bx instructions.md tools/BxOS.bx gateways/chat.bx; do cmp -s "$root/templates/agents/boxy/$f" "$H/Agents/Boxy/$f" || fail "boxy: $f is the template's"; done
+for f in Agent.bx instructions.md tools/BxOS.bx gateways/chat.bx; do cmp -s "$root/src/resources/templates/agents/boxy/$f" "$H/Agents/Boxy/$f" || fail "boxy: $f is the template's"; done
 run ai agents --json | jq -e '.data.default == "Boxy" and ([.data.agents[] | select(.name == "Boxy")] | length) == 1' >/dev/null || fail 'Boxy is the default agent'
 [[ "$(code ai agents setup --yes)" == 4 ]] || fail 'a second Boxy'
 

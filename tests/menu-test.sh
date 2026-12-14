@@ -90,7 +90,7 @@ play 2 0 ripgrep 1 0 9 "$EXIT"; sleep 0.3; [[ ! -s "$FAKE/terminal.log" ]] || fa
 # ask: Install (2) -> Virtual machine (4) -> Linux desktop (1): type a name
 play 2 4 1 dev 4 9 "$EXIT"; wait_for "$FAKE/terminal.log"; grep -q "$tmp/self vm create linux dev --yes" "$FAKE/terminal.log" || fail "ask entry: $(cat "$FAKE/terminal.log" 2>/dev/null)"
 # catalog: Install (2) -> Catalog (2) -> Development (0) -> the first app (0), confirm (1)
-first="$(jq -r '[.apps[] | select(.group == "development")] | sort_by(.name | ascii_downcase) | .[0].id' "$root/catalog/apps.json")"
+first="$(jq -r '[.apps[] | select(.group == "development")] | sort_by(.name | ascii_downcase) | .[0].id' "$root/src/resources/catalog/apps.json")"
 play 2 2 0 0 1 0 9 "$EXIT"; wait_for "$FAKE/terminal.log"; grep -q "$tmp/self install $first --yes" "$FAKE/terminal.log" || fail "catalog install of $first: $(cat "$FAKE/terminal.log" 2>/dev/null)"
 
 # ---- web apps: create (Install > Web app > Create), typed name and URL, then `web add NAME URL --yes` ----

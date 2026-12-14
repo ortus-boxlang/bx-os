@@ -5,7 +5,7 @@ description: Work on the bxos/connect Noctalia plugin (Network, Bluetooth, Volum
 
 # BxOS connect plugin
 
-Source: `templates/noctalia-plugins/connect/`. Manifest: `plugin.toml`. The starter test (`tests/plugin_connect_test.bxs`) counts the files, so adding a file means updating its count and its manifest check.
+Source: `src/resources/templates/noctalia-plugins/connect/`. Manifest: `plugin.toml`. The starter test (`tests/plugin_connect_test.bxs`) counts the files, so adding a file means updating its count and its manifest check.
 
 ## Shape
 

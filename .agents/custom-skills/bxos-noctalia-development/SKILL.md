@@ -7,7 +7,7 @@ description: Develop and debug BxOS's Noctalia widgets, panels, manifests, and g
 
 ## Source and deployment
 
-- Edit plugin sources in `templates/noctalia-plugins/<plugin>/`.
+- Edit plugin sources in `src/resources/templates/noctalia-plugins/<plugin>/`.
 - Plugin files are installed under `~/.local/share/noctalia/plugins/<plugin>/`.
 - Build the binary before applying template changes:
 

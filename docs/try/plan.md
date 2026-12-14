@@ -41,7 +41,7 @@ Short experiments that answer the riskiest questions before the real work. Each 
 | Catalog `default` tier, 98 apps | 66 from pacman available; 15 web apps (any architecture); 1 script. From the AUR: 8 build for aarch64 (vscode, pane, beekeeper-studio, disktree, tmog, signed, pacseek, libinput-gestures), 3 do not (podman-tui, slack, zoom). From pacman, missing: ghostty, podman-desktop |
 | The `bxos` program | Was not available. Now built: see [aarch64 builds](#aarch64-builds) |
 
-**Both architectures, plain Arch.** `catalog/install/arch.json` takes brave (`brave-bin`), localsend and onlyoffice (`onlyoffice-bin`) from the `cachyos` repository. Plain Arch, the base for Try, does not have them, on x86_64 either: they need their AUR packages there.
+**Both architectures, plain Arch.** `src/resources/catalog/install/arch.json` takes brave (`brave-bin`), localsend and onlyoffice (`onlyoffice-bin`) from the `cachyos` repository. Plain Arch, the base for Try, does not have them, on x86_64 either: they need their AUR packages there.
 
 **Windows guest, image build.** A spike script built an x86_64 disk in a privileged Arch container, from the Arch Linux Archive snapshot for 2026-12-01: GPT, a 512 MiB ESP, btrfs with `@ @home @log @pkg @snapshots`, `pacstrap` of `base linux btrfs-progs limine snapper sudo` (148 packages, 684 MB used, `linux 7.3.6.arch1-2`, `limine 12.11.3`, `snapper 0.13.2`), Limine on the ESP, and `full-os.json`. QEMU (UEFI) boots it through Limine to the kernel. Learned on the way:
 

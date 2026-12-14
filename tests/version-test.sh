@@ -8,8 +8,8 @@ want="$(jq -r .version "$root/box.json")"
 grep -Fq "\"$want\"" "$root/src/bxos/util/Version.bx" || fail 'Version.bx does not hold the box.json version'
 [[ "$("$binary" version --json | jq -r .data.version)" == "$want" ]] || fail 'bxos version --json differs from box.json'
 "$binary" version | grep -Fq "$want" || fail 'bxos version differs from box.json'
-[[ "$(jq 'has("version")' "$root/assets/wizard/pages-demo.json")" == false ]] || fail 'pages-demo.json carries its own version'
-[[ "$(jq 'has("version")' "$root/assets/wizard/pages-welcome.json")" == false ]] || fail 'pages-welcome.json carries its own version'
+[[ "$(jq 'has("version")' "$root/src/resources/wizard/pages-demo.json")" == false ]] || fail 'pages-demo.json carries its own version'
+[[ "$(jq 'has("version")' "$root/src/resources/wizard/pages-welcome.json")" == false ]] || fail 'pages-welcome.json carries its own version'
 # no other source file hard-codes the current version string
 hits="$(grep -rnF "\"$want\"" "$root/src" --include='*.bx' | grep -v 'util/Version.bx' || true)"
 [[ -z "$hits" ]] || fail "the version is hard-coded outside Version.bx: $hits"

@@ -8,21 +8,21 @@ summary: Build a bar plugin for Noctalia that shows data from a bxos command, an
 
 You will build a small bar widget, `bxos/acstate`, that shows whether the machine is on mains power or battery. It runs a `bxos` command, reads its JSON, and draws one label.
 
-> **Note:** Noctalia v5 plugins are written in Luau (`.luau` files) with a `plugin.toml`, not QML. Every BxOS plugin lives in `templates/noctalia-plugins/NAME/`.
+> **Note:** Noctalia v5 plugins are written in Luau (`.luau` files) with a `plugin.toml`, not QML. Every BxOS plugin lives in `src/resources/templates/noctalia-plugins/NAME/`.
 
 ## Files you touch
 
 | File | What for |
 |---|---|
-| `templates/noctalia-plugins/acstate/plugin.toml` | Id, settings, and which widgets and panels exist. |
-| `templates/noctalia-plugins/acstate/bar.luau` | The bar widget. |
-| `templates/noctalia-plugins/acstate/bxos.luau` | The shared helper that runs `bxos`, and the detach and dock helpers. Copy it unchanged from another plugin. |
-| `templates/noctalia-plugins/acstate/kit.luau` | The panel kit: the pieces every panel builds the same way. Copy it unchanged from another plugin. |
-| `templates/noctalia-plugins/acstate/framework.luau` | The panel framework: state, lifecycle, fetching, keys, popup and window. Copy it unchanged from another plugin. |
-| `templates/noctalia-plugins/acstate/translations/en.json` | The labels of the settings. |
+| `src/resources/templates/noctalia-plugins/acstate/plugin.toml` | Id, settings, and which widgets and panels exist. |
+| `src/resources/templates/noctalia-plugins/acstate/bar.luau` | The bar widget. |
+| `src/resources/templates/noctalia-plugins/acstate/bxos.luau` | The shared helper that runs `bxos`, and the detach and dock helpers. Copy it unchanged from another plugin. |
+| `src/resources/templates/noctalia-plugins/acstate/kit.luau` | The panel kit: the pieces every panel builds the same way. Copy it unchanged from another plugin. |
+| `src/resources/templates/noctalia-plugins/acstate/framework.luau` | The panel framework: state, lifecycle, fetching, keys, popup and window. Copy it unchanged from another plugin. |
+| `src/resources/templates/noctalia-plugins/acstate/translations/en.json` | The labels of the settings. |
 | `src/bxos/NoctaliaConfig.bx` | The `enabled = [...]` list and the bar layout lines. |
 | `tests/dev_plugin_test.bxs` | A model for a plugin test. |
-| `templates/noctalia-plugins/README.md` | Add a row to the table. |
+| `src/resources/templates/noctalia-plugins/README.md` | Add a row to the table. |
 
 ## How a plugin gets onto the desktop
 
@@ -30,22 +30,22 @@ This diagram shows how a folder in the repository ends up as a widget in the bar
 
 ```mermaid
 flowchart LR
-  A["templates/noctalia-plugins/NAME"] --> B["Packed into bxos as resources"]
+  A["src/resources/templates/noctalia-plugins/NAME"] --> B["Packed into bxos as resources"]
   B --> C["Starter writes files to ~/.local/share/noctalia/plugins/NAME"]
   D["config.toml: plugins enabled list"] --> E["Noctalia loads bxos/NAME"]
   C --> E
   E --> F["Bar widget runs bxos NAME --json"]
 ```
 
-`TemplateData.pluginEntries()` lists every file under `templates/noctalia-plugins/`, so a new folder is picked up with no code. The enabled list and the bar layout are written by `NoctaliaConfig.bx`.
+`TemplateData.pluginEntries()` lists every file under `src/resources/templates/noctalia-plugins/`, so a new folder is picked up with no code. The enabled list and the bar layout are written by `NoctaliaConfig.bx`.
 
 ## Steps
 
 1. Create the folder and copy the helper. The helper runs `bxos`, unwraps the `{"ok":true,"data":{...}}` envelope and honors the `command` setting. It must be identical in every plugin.
 
    ```bash
-   mkdir -p templates/noctalia-plugins/acstate/translations
-   cp templates/noctalia-plugins/clock/bxos.luau templates/noctalia-plugins/acstate/
+   mkdir -p src/resources/templates/noctalia-plugins/acstate/translations
+   cp src/resources/templates/noctalia-plugins/clock/bxos.luau src/resources/templates/noctalia-plugins/acstate/
    ```
 
 2. Write `plugin.toml`. Keep `plugin_api = 43` like the others.
@@ -120,7 +120,7 @@ flowchart LR
 
    Draw with palette roles only (`primary`, `on_surface_variant`, `error`, `surface_container`...), never hard-coded colors, so the widget follows the active theme. Do not use the em dash or en dash in plugin files: the plugin tests check for it.
 
-5. For a click, add `function onClick() noctalia.togglePanel("bxos/acstate:panel") end` and a `[[panel]]` block with an `entry = "panel.luau"` in `plugin.toml`. The clock plugin (`templates/noctalia-plugins/clock/`) is the smallest complete example of a bar widget plus panel.
+5. For a click, add `function onClick() noctalia.togglePanel("bxos/acstate:panel") end` and a `[[panel]]` block with an `entry = "panel.luau"` in `plugin.toml`. The clock plugin (`src/resources/templates/noctalia-plugins/clock/`) is the smallest complete example of a bar widget plus panel.
 
 6. Enable it in BxOS. In `src/bxos/NoctaliaConfig.bx` add `bxos/acstate` to the `enabled = [...]` line, add a `[widget.bxos-acstate]` block with `type = "bxos/acstate:bar"`, and put `bxos-acstate` in a bar section. Update the matching list in `tests/noctalia-config-test.sh`.
 
@@ -186,7 +186,7 @@ Copy the plugin by hand and enable it, without rebuilding:
 ```bash
 mkdir -p ~/.local/share/noctalia/plugins
 rm -rf ~/.local/share/noctalia/plugins/acstate
-cp -r templates/noctalia-plugins/acstate ~/.local/share/noctalia/plugins/acstate
+cp -r src/resources/templates/noctalia-plugins/acstate ~/.local/share/noctalia/plugins/acstate
 noctalia msg plugins enable bxos/acstate
 noctalia msg plugins list | grep bxos
 ```
@@ -220,5 +220,5 @@ tests/noctalia-config-test.sh dist/bxos
 - Pin the executable with `command = "/usr/local/bin/bxos"` when Noctalia starts with a minimal service PATH.
 - Panels declare `width`, `height`, `placement` and `position` in `plugin.toml`. Use `panel.render`, `onOpen` and `update` for live data, and keep polling to while the panel is open.
 - Secrets never go on a command line: copy through `noctalia.copyToClipboard`.
-- The JSON contract of each BxOS command a plugin reads is in `templates/noctalia-plugins/README.md`.
+- The JSON contract of each BxOS command a plugin reads is in `src/resources/templates/noctalia-plugins/README.md`.
 - Next: [Add a command](add-a-command.md), [Tests](tests.md).
