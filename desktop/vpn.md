@@ -53,6 +53,6 @@ bxos vpn tailscale send report.pdf --to=laptop
 
 ## Notes
 
-- The Mullvad and NordVPN switch commands come from each vendor's documentation and are marked partly verified in `catalog/vpn-providers.json`; the panel lists a switch only when the app answers it.
+- The Mullvad and NordVPN switch commands come from each vendor's documentation and are marked partly verified in `src/resources/catalog/vpn-providers.json`; the panel lists a switch only when the app answers it.
 - NordLayer has no switches here: its settings command is not documented well enough yet.
 - Add or change a provider in `~/.config/bxos/vpn-providers.json`.

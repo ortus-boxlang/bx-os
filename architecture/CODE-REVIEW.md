@@ -568,12 +568,12 @@ What: `Shortcuts.table()` is billed as the single source for xremap, Hyprland an
 
 Where:
 - `Shortcuts.bx:196-203` hand-written: `Super+Space` (launcher), `Super+S` (control-center panel), `Super+comma` (settings), `Alt+Tab` (window switcher). None is a row, so none is listed by `keys sheet`, none can be changed with `keys set`, none is seen by the conflict scan.
-- `templates/hyprland.lua` (embedded as `TemplateData.bx:154-179`): `Super+Q/Return/B/E/F/V/J`, arrows, workspaces 1 to 9. Not in the table either.
+- `src/resources/templates/hyprland.lua` (embedded as `TemplateData.bx:154-179`): `Super+Q/Return/B/E/F/V/J`, arrows, workspaces 1 to 9. Not in the table either.
 - `KeysEditor.bx:59-72 scan()` compares only `editable()` rows (`kind != "remap"`) with each other and with user files. It never compares **remap sources with binds**.
 - Probable dead binds (verify on a machine): xremap rewrites `Super+S` to `Ctrl+S` (`mac-s`), `Super+comma` to `Ctrl+comma` (`mac-comma`), `Super+V` to `Ctrl+V` (`paste`), `Super+F` and `Super+B` likewise, before Hyprland sees them. The hand-written `mainMod .. "+S"` (control center) and `mainMod .. "+comma"` and the starter's `Super+V` (float) and `Super+F` (fullscreen) can then never fire. A scan over remaps plus binds would have said so.
 - `ShortcutsProvider.bx:25` has its own demo rows for the same data (a second table, demo only).
 
-Single home: still `Shortcuts`, but complete: add `kind: "hypr-fixed"` rows (listed, conflict-checked, not editable) for the 4 hand-written binds and the starter binds (generated from `templates/hyprland.lua` by a small reader, or declared once in the table and rendered into both files).
+Single home: still `Shortcuts`, but complete: add `kind: "hypr-fixed"` rows (listed, conflict-checked, not editable) for the 4 hand-written binds and the starter binds (generated from `src/resources/templates/hyprland.lua` by a small reader, or declared once in the table and rendered into both files).
 
 ```
 // Shortcuts

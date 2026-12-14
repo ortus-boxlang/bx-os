@@ -27,7 +27,7 @@ flowchart LR
 
 ## The theme page
 
-The **Theme** page (in the Welcome setup) lists every theme in `assets/themes/`, `BxOS` the default, and the wallpaper packs to download. It applies the moment you leave the page, so the colors change under the panel. The icon set is not asked: BxOS's own icons are used. Later: `bxos theme set NAME` or the Appearance panel.
+The **Theme** page (in the Welcome setup) lists every theme in `src/resources/themes/`, `BxOS` the default, and the wallpaper packs to download. It applies the moment you leave the page, so the colors change under the panel. The icon set is not asked: BxOS's own icons are used. Later: `bxos theme set NAME` or the Appearance panel.
 
 The installer also puts the BxOS boot splash and login screen in place without asking (`bxos setup boot` and `bxos login enable`; each step is skipped on a machine without Plymouth or greetd). To leave them out, set `boot_splash` or `login_screen` to `false` in an answers file.
 

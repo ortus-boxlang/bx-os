@@ -30,7 +30,7 @@ flowchart TD
 | Router | `src/bxos/Entry.bx` | One `case` per command. Checks flags against `docs/reference/cli.json`, then hands the words to a class. |
 | Features | `src/bxos/*.bx` | One class per feature (`Time`, `Theme`, `Db`, `Shortcuts`, ...). Holds the logic and returns an exit code. |
 | Helpers | `src/bxos/util/*.bx` | The one home for each concern: output, processes, paths, file writes, parsing. |
-| Data | `catalog/`, `templates/`, `assets/`, `skills/`, `cli.json` | Packed into the binary as MatchBox resources and read through `bxos.util.Res`. From source they are read from disk. |
+| Data | `src/resources/` (catalog, templates, fonts, themes, wizard, skills, keys, emoji, `cli.json`) | Real files, no links to folders (MatchBox does not walk them). Packed into the binary as MatchBox resources and read through `bxos.util.Res`. From source they are read from disk. The brand images and the icon theme stay in `assets/` and travel in the install bundle (`bxos.Bundle`). |
 
 > **Tip:** Before you write a helper, search `src/bxos/util/`. If it exists, use it. See [Code rules](code-rules.md).
 

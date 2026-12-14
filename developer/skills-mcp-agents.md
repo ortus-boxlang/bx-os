@@ -79,8 +79,8 @@ Files you touch:
 
 | File | What for |
 |---|---|
-| `templates/agents/boxy/tools/BxOS.bx` | One function per tool, marked `@AITool`. |
-| `templates/agents/boxy/Agent.bx` | `NEEDS_OK`: the tools that change something and need approval. |
+| `src/resources/templates/agents/boxy/tools/BxOS.bx` | One function per tool, marked `@AITool`. |
+| `src/resources/templates/agents/boxy/Agent.bx` | `NEEDS_OK`: the tools that change something and need approval. |
 | `tests/mcp_test.bxs` | Counts the tools (36) and the changing ones (19). Update both numbers. |
 | `docs/ai/boxlang-agents.md` | The "36 tools" sentence. |
 
@@ -116,7 +116,7 @@ Common mistakes: a tool that calls something other than a `bxos` command, a chan
 
 ## C. Build a BoxLang agent
 
-[bx-agents](https://bxagents.ai) builds agents in BoxLang. BxOS installs it, keeps your agent projects in `~/Agents`, runs each as a user service and can point it at your local model. Boxy, BxOS's own assistant, is such an agent: its source is `templates/agents/boxy/` (`Agent.bx`, `instructions.md`, `tools/BxOS.bx`).
+[bx-agents](https://bxagents.ai) builds agents in BoxLang. BxOS installs it, keeps your agent projects in `~/Agents`, runs each as a user service and can point it at your local model. Boxy, BxOS's own assistant, is such an agent: its source is `src/resources/templates/agents/boxy/` (`Agent.bx`, `instructions.md`, `tools/BxOS.bx`).
 
 Steps:
 
@@ -167,7 +167,7 @@ See [BoxLang agents](../ai/boxlang-agents.md) for all the commands: stop, defaul
 
 ## Advanced
 
-- The MCP server is written to `~/.local/share/bxos/mcp` from `templates/mcp/serve.bxs` and runs on BoxLang with bx-ai (installed by bx-agents). `NEEDS_OK` is read from `Agent.bx` text, so keep its one-array-of-strings shape.
+- The MCP server is written to `~/.local/share/bxos/mcp` from `src/resources/templates/mcp/serve.bxs` and runs on BoxLang with bx-ai (installed by bx-agents). `NEEDS_OK` is read from `Agent.bx` text, so keep its one-array-of-strings shape.
 - Tool output is cut at 6000 characters before it goes to the model.
 - Skills saved by an agent while it works are listed with `bxos ai agents skills` and wait for your review.
 - Next: [Add a command](add-a-command.md), [Tests](tests.md).

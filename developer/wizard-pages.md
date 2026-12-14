@@ -12,8 +12,8 @@ You will add one yes/no question to the setup wizard and make it run a command. 
 
 | File | What for |
 |---|---|
-| `assets/wizard/pages-demo.json` | The install wizard's pages and questions (JSON): system, packages and files. |
-| `assets/wizard/pages-welcome.json` | The pages of the Welcome setup panel (`bxos/setup`, first login): what you see and tune on your desktop. |
+| `src/resources/wizard/pages-demo.json` | The install wizard's pages and questions (JSON): system, packages and files. |
+| `src/resources/wizard/pages-welcome.json` | The pages of the Welcome setup panel (`bxos/setup`, first login): what you see and tune on your desktop. |
 | `src/bxos/InitPlan.bx` | Turns an answer into a step: the command to run. |
 | `tests/init_plan_test.bxs` | Checks the step for your answer. |
 | `tests/wizard_app_test.bxs`, `tests/wizard_view_test.bxs` | Wizard logic and screens, run when you change page behaviour. |
@@ -41,7 +41,7 @@ The wizard itself (`bxos wizard`) changes nothing on the machine. Saved answers 
 
 ## Steps
 
-1. Add the question to the page it belongs to in `assets/wizard/pages-demo.json`, in that page's `questions` list. A yes/no question:
+1. Add the question to the page it belongs to in `src/resources/wizard/pages-demo.json`, in that page's `questions` list. A yes/no question:
 
    ```json
    {
