@@ -9,7 +9,8 @@ local bxos = require("./bxos.luau")
 
 local ICONS = {
 	look = "palette", top_bar = "layout-navbar", app_grid = "layout-grid", theme_page = "brush", desktop_feel = "adjustments",
-	input_extras = "keyboard", ai = "sparkles", local_ai = "cpu", boxy_page = "robot", voice = "microphone",
+	input_extras = "keyboard", ai = "sparkles", local_ai = "cpu", boxy_page = "robot", voice = "microphone", dev = "code", tools = "tool",
+	containers = "box", apps = "apps", backups = "database", machines = "device-desktop", done = "confetti",
 }
 local AGENT_GLYPHS = {
 	["claude-code"] = "asterisk", ["codex"] = "brand-openai", ["codex-cli"] = "brand-openai", ["opencode"] = "code", ["opencode-cli"] = "code",
@@ -30,6 +31,7 @@ local result = nil -- the final envelope's data
 local seq = kit.sequence()
 local intro = false -- the Welcome to BxOS card before the first page
 local introTick = 0 -- seconds since the card opened; each line of the card fades in on its own second
+local moreOpen = false -- the More chapter (optional pages) is opened in the side list, so Next goes through its pages
 
 local function str(v)
 	return kit.str(v)
@@ -48,7 +50,7 @@ end
 
 -- Removes what this run left in the plugin data folder (answers, progress, the final run's lines); keys were never in it.
 local function cleanup()
-	for _, f in ipairs({ "answers.json", "progress.json", "apply.jsonl" }) do
+	for _, f in ipairs({ "answers.json", "apply-answers.json", "progress.json", "apply.jsonl" }) do
 		noctalia.removeFile(dataFile(f))
 	end
 end
@@ -60,18 +62,29 @@ local function saveAnswers()
 	return dataFile("answers.json")
 end
 
--- The pages that show now, in order.
+-- The pages that show now, in order: the optional ones (the More chapter) only while it is open.
 local function visiblePages()
 	local out = {}
 	if state == nil then
 		return out
 	end
 	for _, p in ipairs(state.pages or {}) do
-		if p.visible ~= false then
+		if p.visible ~= false and (moreOpen or p.optional ~= true) then
 			table.insert(out, p)
 		end
 	end
 	return out
+end
+
+-- How many optional pages would show if the More chapter were open.
+local function optionalCount()
+	local n = 0
+	for _, p in ipairs(state ~= nil and state.pages or {}) do
+		if p.visible ~= false and p.optional == true then
+			n = n + 1
+		end
+	end
+	return n
 end
 
 local function currentPage()
@@ -387,8 +400,29 @@ local function readLines()
 	steps = list
 end
 
--- Runs the whole rest of the wizard; the steps show as the file fills, and the panel comes back if a reload closed it.
-local function applyAll()
+-- The answers of the shown questions on the first `upto` pages (all shown pages when nil), written for the final run: a page you did not go
+-- through (Skip the rest) runs nothing.
+local function answersThrough(upto)
+	saveAnswers()
+	local pages = visiblePages()
+	local out = { __panel = true }
+	for i, p in ipairs(pages) do
+		if upto == nil or i <= upto then
+			for _, q in ipairs(p.questions or {}) do
+				if q.id ~= nil and q.type ~= "info" and q.visible ~= false and answers[q.id] ~= nil then
+					out[q.id] = answers[q.id]
+				end
+			end
+		end
+	end
+	local file = dataFile("apply-answers.json")
+	noctalia.writeFile(file, noctalia.json.encode(out))
+	return file
+end
+
+-- Runs the whole rest of the wizard (the pages up to `upto`, all when nil); the steps show as the file fills, and the panel comes back if a
+-- reload closed it.
+local function applyAll(upto)
 	phase = "applying"
 	steps = {}
 	result = nil
@@ -396,7 +430,7 @@ local function applyAll()
 	writeProgress({ phase = "applying" })
 	panel.setWantsSecondTicks(true)
 	render()
-	local file = saveAnswers()
+	local file = answersThrough(upto)
 	local cmd = shellQuote(bxos.command()) .. " wizard apply --answers=" .. shellQuote(file) .. " --live-done --yes --json > " .. shellQuote(dataFile("apply.jsonl")) .. " 2>&1; " .. OPEN
 	noctalia.runAsync({ "sh", "-c", cmd })
 end
@@ -451,23 +485,115 @@ local function skipAll()
 	end)
 end
 
+-- Skip the rest: keep this page's keys, then apply the pages so far (the live ones again are skipped by --live-done) and end Setup.
+local function skipRest()
+	local page = currentPage()
+	if page == nil then
+		return
+	end
+	storeKeys(page, function()
+		applyAll(current)
+	end)
+end
+
 -- ---------------------------------------------------------------------------------------------------------------------------------------
 -- Layout: a sidebar of pages, the questions, a footer.
 
+local function sidebarRow(i, p)
+	local on = i == current
+	local done = i < current
+	return ui.row({ key = "sb-" .. p.id, gap = 10, align = "center", paddingH = 12, paddingV = 7, radius = 14, fill = on and "primary/0.16" or nil }, {
+		ui.glyph({ name = done and "circle-check" or (ICONS[p.id] or "circle"), size = 17, color = (on or done) and "primary" or "on_surface_variant" }),
+		ui.label({ text = str(p.title), fontSize = 13, fontWeight = on and "bold" or "normal", color = on and "primary" or "on_surface", maxLines = 1 }),
+	})
+end
+
+-- Opens or closes the More chapter; closing it while on one of its pages goes back to the page before them.
+local function toggleMore()
+	local page = currentPage()
+	moreOpen = not moreOpen
+	if not moreOpen and page ~= nil and page.optional == true then
+		for i, p in ipairs(visiblePages()) do
+			if p.optional ~= true then
+				current = i
+			end
+			if p.kind == "done" then
+				break
+			end
+		end
+	elseif page ~= nil then
+		for i, p in ipairs(visiblePages()) do
+			if p.id == page.id then
+				current = i
+			end
+		end
+	end
+	render()
+end
+
+-- The side list: the pages grouped by chapter. The More chapter is one row that opens it.
 local function sidebar(pages)
 	local rows = {}
-	for i, p in ipairs(pages) do
-		local on = i == current
-		local done = i < current
-		table.insert(rows, ui.row({ key = "sb-" .. p.id, gap = 10, align = "center", paddingH = 12, paddingV = 9, radius = 14, fill = on and "primary/0.16" or nil }, {
-			ui.glyph({ name = done and "circle-check" or (ICONS[p.id] or "circle"), size = 17, color = (on or done) and "primary" or "on_surface_variant" }),
-			ui.label({ text = str(p.title), fontSize = 13, fontWeight = on and "bold" or "normal", color = on and "primary" or "on_surface", maxLines = 1 }),
+	local chapter = nil
+	local moreShown = false
+	local all = state ~= nil and state.pages or {}
+	local at = 0
+	for _, p in ipairs(all) do
+		if p.visible ~= false then
+			local ch = str(p.chapter)
+			if p.optional == true and not moreOpen then
+				if not moreShown then
+					moreShown = true
+					table.insert(rows, ui.row({ key = "sb-more", gap = 10, align = "center", paddingH = 12, paddingV = 7, radius = 14, fill = "on_surface/0.05", onClick = function() toggleMore() end }, {
+						ui.glyph({ name = "chevron-right", size = 17, color = "on_surface_variant" }),
+						ui.label({ text = (ch ~= "" and ch or "More") .. " (" .. tostring(optionalCount()) .. ", optional)", fontSize = 13, color = "on_surface_variant", maxLines = 1 }),
+					}))
+				end
+			else
+				if ch ~= chapter then
+					chapter = ch
+					if ch ~= "" then
+						local label = ui.label({ text = string.upper(ch), fontSize = 10, fontWeight = "bold", color = "on_surface_variant", maxLines = 1 })
+						if p.optional == true then
+							-- the open More chapter: its title closes it again
+							table.insert(rows, ui.row({ key = "ch-" .. ch, gap = 6, align = "center", paddingH = 12, paddingV = 4, onClick = function() toggleMore() end }, {
+								ui.glyph({ name = "chevron-down", size = 13, color = "on_surface_variant" }),
+								label,
+							}))
+						else
+							table.insert(rows, ui.row({ key = "ch-" .. ch, gap = 6, align = "center", paddingH = 12, paddingV = 4 }, { label }))
+						end
+					end
+				end
+				at = at + 1
+				table.insert(rows, sidebarRow(at, p))
+			end
+		end
+	end
+	return ui.column({ width = 220 }, { ui.scroll({ key = "sidebar", flexGrow = 1, gap = 2, paddingV = 4 }, rows) })
+end
+
+-- The closing page: the keys to remember, each as its combo and what it does.
+local function doneBody(page)
+	local kids = {}
+	if page.intro ~= nil and page.intro ~= "" then
+		table.insert(kids, ui.label({ text = str(page.intro), fontSize = 12, color = "on_surface_variant", maxLines = 4 }))
+	end
+	local rows = {}
+	for _, k in ipairs(page.keys or {}) do
+		table.insert(rows, ui.row({ key = "key-" .. str(k.id), gap = 12, align = "center", paddingV = 4 }, {
+			ui.row({ width = 190, paddingH = 10, paddingV = 5, radius = 8, fill = "on_surface/0.08" }, { ui.label({ text = str(k.combo), fontSize = 12, fontWeight = "bold", color = "primary", maxLines = 1 }) }),
+			ui.label({ text = str(k.label), fontSize = 13, color = "on_surface", maxLines = 1 }),
 		}))
 	end
-	return ui.column({ width = 210, gap = 4, paddingV = 4 }, rows)
+	table.insert(kids, kit.card(rows))
+	return kids
 end
 
 local function pageBody(page)
+	if page.kind == "done" then
+		return doneBody(page)
+	end
 	local kids = {}
 	if page.intro ~= nil and page.intro ~= "" then
 		table.insert(kids, ui.label({ text = str(page.intro), fontSize = 12, color = "on_surface_variant", maxLines = 4 }))
@@ -541,8 +667,8 @@ local function introView()
 		ui.label({ text = "Welcome to BxOS", fontSize = 30, fontWeight = "bold", color = "on_surface", opacity = introTick >= 1 and 1 or 0 }),
 		ui.label({ text = "A developer OS built around BoxLang. A few quick choices and it is yours.", fontSize = 14, color = "on_surface_variant", opacity = introTick >= 2 and 1 or 0, maxLines = 2 }),
 		ui.column({ gap = 10, align = "start" }, {
-			introLine(3, "palette", "Pick a theme"),
-			introLine(4, "adjustments-horizontal", "Tune how the desktop feels"),
+			introLine(3, "palette", "Pick a theme and how the desktop feels"),
+			introLine(4, "code", "Set up your tools and apps"),
 			introLine(5, "robot", "Set up your coding agents and Boxy"),
 		}),
 		ready and kit.pill("start", "chevron-right", "Get started", function()
@@ -581,14 +707,19 @@ function render()
 		table.insert(buttons, kit.pill("back", "chevron-left", "Back", function() goTo(-1) end))
 	end
 	table.insert(buttons, kit.pill("next", last and "check" or "chevron-right", last and "Apply" or "Next", function() nextPage() end, "primary"))
+	-- Skip setup ends it with nothing applied; Skip the rest (once a page was done) applies the pages so far and ends it
+	local leading = { kit.pill("skip", "player-skip-forward", "Skip setup", function() skipAll() end) }
+	if current > 1 and not last then
+		table.insert(leading, kit.pill("skip-rest", "player-track-next", "Skip the rest", function() skipRest() end))
+	end
 	local footer = kit.footer({
 		hint = pageNote ~= "" and pageNote or ("Step " .. tostring(current) .. " of " .. tostring(#pages)),
 		hintColor = pageNote ~= "" and "primary" or "on_surface_variant",
-		leading = { kit.pill("skip", "player-skip-forward", "Skip setup", function() skipAll() end) },
+		leading = leading,
 		buttons = buttons,
 	})
 	panel.render(ui.column({ gap = 14, paddingH = 24, paddingV = 20, flexGrow = 1, fill = "surface", radius = 20 }, {
-		kit.header({ glyph = ICONS[page.id] or "wand", title = str(page.title), caption = "Welcome to BxOS" }),
+		kit.header({ glyph = ICONS[page.id] or "wand", title = str(page.title), caption = str(page.chapter) ~= "" and str(page.chapter) or "Welcome to BxOS" }),
 		ui.row({ gap = 18, flexGrow = 1 }, {
 			sidebar(pages),
 			ui.scroll({ key = "pg-" .. tostring(page.id), flexGrow = 1, gap = 14 }, pageBody(page)),

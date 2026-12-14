@@ -2,6 +2,17 @@
 testkit = new lib.Check( "wizard app" );
 function mk( preset = {} ) { return new bxos.WizardApp( jsonDeserialize( new bxos.WizardData().allPages() ), preset ); }
 function started() { var a = mk(); a.onKey( "Enter" ); return a; }
+// the number of a page in the spec, by id (the pages follow Setup: Theme, Desktop feel, Input extras, Developer...)
+function pageNo( id ) { var ps = mk().spec().pages; for ( var i = 1; i <= ps.len(); i++ ) if ( ps[ i ].id == arguments.id ) return i; return 0; }
+// moves the focus to the first option or field of a question on the current page
+function focusQ( app, id ) {
+	var qs = app.spec().pages[ app.pageIndex() ].questions;
+	var qn = 0;
+	for ( var i = 1; i <= qs.len(); i++ ) if ( ( qs[ i ].id ?: "" ) == arguments.id ) qn = i;
+	var rs = app.rows();
+	for ( var j = 1; j <= rs.len(); j++ ) if ( rs[ j ].q == qn && app.isFocusable( rs[ j ] ) ) { app.act( { kind: "focus", n: j } ); return; }
+}
+DESK = pageNo( "desktop_feel" );
 
 a = mk();
 testkit.check( "defaults come from the pages", a.answerString( "layout" ) == "dwindle" && a.answerNumber( "workspaces" ) == 4 && !a.answerBool( "natural_scroll" ) && a.answerList( "layouts" ).toList() == "us-intl,es" );
@@ -11,21 +22,21 @@ testkit.check( "presets override defaults, unknown ids are ignored", b.answerStr
 a = started();
 testkit.check( "enter leaves the welcome screen and focuses the first option", a.screen() == "page" && a.pageIndex() == 1 && a.isFocusable( a.rows()[ a.focus() ] ) );
 
-a = started();
+a = started(); a.gotoPage( DESK );
 a.onKey( "Down" ); a.onKey( " " );
 testkit.check( "space selects a choice", a.answerString( "layout" ) == "master" );
 before = a.focus();
 a.onKey( "Enter" );
 testkit.check( "enter moves to the next question", a.focus() > before && a.rows()[ a.focus() ].q == 2 );
 
-a = started(); a.gotoPage( 3 );
+a = started(); a.gotoPage( DESK ); focusQ( a, "layouts" );
 a.onKey( "Down" ); a.onKey( " " );
 testkit.check( "a multi choice toggles on", arrayFind( a.answerList( "layouts" ), "us" ) > 0 );
 a.onKey( " " );
 testkit.check( "and off again", arrayFind( a.answerList( "layouts" ), "us" ) == 0 );
 
 a = started();
-for ( i = 1; i <= a.rows().len(); i++ ) if ( a.rows()[ i ].kind == "field" ) { a.gotoPage( 1 ); break; }
+a.gotoPage( DESK );
 idx = 0; rs = a.rows(); for ( i = 1; i <= rs.len(); i++ ) if ( rs[ i ].kind == "field" ) { idx = i; break; }
 a.act( { kind: "focus", n: idx } );
 for ( i = 1; i <= 30; i++ ) a.onKey( "Right" );
@@ -33,7 +44,7 @@ testkit.check( "numbers stop at their maximum", a.answerNumber( "workspaces" ) =
 for ( i = 1; i <= 30; i++ ) a.onKey( "Left" );
 testkit.check( "and at their minimum", a.answerNumber( "workspaces" ) == 1 );
 
-a = started(); a.gotoPage( 4 );
+a = started(); a.gotoPage( pageNo( "dev" ) );
 for ( c in [ "L", "u", "i", "s" ] ) a.onKey( c );
 testkit.check( "text fields take typing", a.answerString( "git_name" ) == "Luis" );
 a.onKey( "Backspace" );
@@ -56,7 +67,7 @@ a = started(); a.onKey( "Escape" );
 testkit.check( "escape on the first page returns to the welcome screen", a.screen() == "welcome" );
 
 a = started();
-testkit.check( "review shows readable values", a.display( a.spec().pages[ 1 ].questions[ 1 ] ) == "Tiling (recommended)" );
+testkit.check( "review shows readable values", a.display( a.spec().pages[ DESK ].questions[ 1 ] ) == "Tiling (recommended)" );
 
 a = started(); a.act( { kind: "page", n: 5 } );
 testkit.check( "sidebar clicks only reach pages already visited", a.pageIndex() == 1 );
@@ -68,16 +79,16 @@ testkit.check( "the shell defaults to zsh and the terminal to Ghostty, no extra 
 
 testkit.check( "AI orchestration defaults to Pane", a.answerList( "ai_orchestrators" ).toList() == "pane" );
 
-a = started();
-hasLayout = function( app ) { for ( var r in app.rows() ) if ( r.kind == "heading" && app.spec().pages[ 1 ].questions[ r.q ].id == "layout" ) return true; return false; };
+a = started(); a.gotoPage( DESK );
+hasLayout = function( app ) { for ( var r in app.rows() ) if ( r.kind == "heading" && app.spec().pages[ DESK ].questions[ r.q ].id == "layout" ) return true; return false; };
 testkit.check( "the window layout defaults to tiling (dwindle) and is asked", a.answerString( "layout" ) == "dwindle" && hasLayout( a ) );
-testkit.check( "Mac and Windows floating styles are offered beside the tiling layouts", arrayFind( a.spec().pages[ 1 ].questions[ 1 ].options.map( function( o ) { return o.value; } ), "mac" ) > 0 && arrayFind( a.spec().pages[ 1 ].questions[ 1 ].options.map( function( o ) { return o.value; } ), "windows" ) > 0 );
+testkit.check( "Mac and Windows floating styles are offered beside the tiling layouts", arrayFind( a.spec().pages[ DESK ].questions[ 1 ].options.map( function( o ) { return o.value; } ), "mac" ) > 0 && arrayFind( a.spec().pages[ DESK ].questions[ 1 ].options.map( function( o ) { return o.value; } ), "windows" ) > 0 );
 
 a = mk();
 testkit.check( "JavaScript runtimes are hidden until JavaScript is chosen, and default to Node", !a.finalAnswers().keyExists( "js_runtimes" ) && a.answerList( "js_runtimes" ).toList() == "node" );
 a = mk( { toolchains: [ "java", "javascript" ] } );
 testkit.check( "and asked once it is", a.finalAnswers().keyExists( "js_runtimes" ) );
-testkit.check( "the toolchains page says BoxLang is always installed", find( "BoxLang", a.spec().pages[ 5 ].intro ) > 0 && a.spec().pages[ 5 ].questions[ 1 ].type == "info" );
+testkit.check( "the toolchains page says BoxLang is always installed", find( "BoxLang", a.spec().pages[ pageNo( "tools" ) ].intro ) > 0 && a.spec().pages[ pageNo( "tools" ) ].questions[ 1 ].type == "info" );
 
 a = mk();
 testkit.check( "the launcher and the menu are not questions: Vicinae is the BxOS runner", !a.finalAnswers().keyExists( "launcher" ) && !a.finalAnswers().keyExists( "menu" ) );
@@ -119,24 +130,25 @@ testkit.check( "next lands on it", a.pageIndex() == 2 && a.stepOf( 2 ) == 2 );
 a = mk();
 testkit.check( "the welcome version is the program version, not a number in the page file", a.spec().version == new bxos.util.Version().current() && !jsonDeserialize( new bxos.WizardData().allPages() ).keyExists( "version" ) );
 
-// ---- the Theme page: the theme chooser, after Desktop and before Input ----
+// ---- the Theme page: the theme chooser, first, then Desktop feel and Input extras ----
 a = mk();
 ids = a.spec().pages.map( function( pg ) { return pg.id; } ).toList( "," );
-testkit.check( "the theme page comes after Desktop, then Input; the removed Look, top bar and app grid pages are gone", find( "desktop,theme_page,input,", ids ) > 0 && find( "look", ids ) == 0 && find( "top_bar", ids ) == 0 && find( "app_grid", ids ) == 0 );
+testkit.check( "the theme page comes first, then Desktop feel and Input extras; the removed Look, top bar and app grid pages are gone", left( ids, len( "theme_page,desktop_feel,input_extras," ) ) == "theme_page,desktop_feel,input_extras," && find( "look", ids ) == 0 && find( "top_bar", ids ) == 0 && find( "app_grid", ids ) == 0 );
+testkit.check( "the terminal wizard has every Setup page but the closing one", find( ",done", ids ) == 0 && find( ",backups,machines", ids ) > 0 );
 testkit.check( "default: the BxOS theme", a.answerString( "theme_name" ) == "bxos" );
-themePage = a.spec().pages[ 2 ];
+themePage = a.spec().pages[ pageNo( "theme_page" ) ];
 themeValues = themePage.questions[ 1 ].options.map( function( o ) { return o.value; } );
 bundled = new bxos.ThemeData().names();
 testkit.check( "the Theme page lists every theme in themes/ (" & bundled.len() & ")", themeValues.len() == bundled.len() && bundled.filter( function( n ) { return arrayFind( themeValues, n ) > 0; } ).len() == bundled.len() );
 testkit.check( "the Theme page asks no icon set: the theme, then the optional wallpaper packs", themePage.questions.len() == 2 && themePage.questions[ 1 ].id == "theme_name" && themePage.questions[ 2 ].id == "wallpaper_packs" );
-a = started(); a.gotoPage( 2 ); a.onKey( "j" ); a.onKey( "j" );
+a = started(); a.gotoPage( pageNo( "theme_page" ) ); a.onKey( "j" ); a.onKey( "j" );
 testkit.check( "theme: moving the focus does not change the answer", a.answerString( "theme_name" ) == "bxos" );
 a.onKey( " " );
 testkit.check( "theme: space picks the focused theme (the third one)", a.answerString( "theme_name" ) == themeValues[ 3 ] );
 
 // the theme page is always shown (the shell is Noctalia's)
 a = mk();
-testkit.check( "the theme page is always visible", a.pageVisible( 2 ) );
+testkit.check( "the theme page is always visible", a.pageVisible( pageNo( "theme_page" ) ) );
 a = mk( { theme_name: "nord" } );
 testkit.check( "review words: Nord", a.display( themePage.questions[ 1 ] ) == "Nord" );
 

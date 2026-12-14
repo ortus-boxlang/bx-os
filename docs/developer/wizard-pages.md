@@ -12,17 +12,17 @@ You will add one yes/no question to the setup wizard and make it run a command. 
 
 | File | What for |
 |---|---|
-| `src/resources/wizard/pages-demo.json` | The install wizard's pages and questions (JSON): system, packages and files. |
-| `src/resources/wizard/pages-welcome.json` | The pages of the Welcome setup panel (`bxos/setup`, first login): what you see and tune on your desktop. |
-| `src/bxos/InitPlan.bx` | Turns an answer into a step: the command to run. |
+| `src/resources/wizard/pages-welcome.json` | Every question: the pages of Setup (the `bxos/setup` panel at first login, and `bxos init` ahead of time). |
+| `src/resources/wizard/pages-demo.json` | The install's title and `base`, the fixed answers of the base system. It has no pages: the install asks nothing. |
+| `src/bxos/InitPlan.bx` | Turns an answer into a step: the command to run, and the stage that runs it. |
 | `tests/init_plan_test.bxs` | Checks the step for your answer. |
 | `tests/wizard_app_test.bxs`, `tests/wizard_view_test.bxs` | Wizard logic and screens, run when you change page behaviour. |
 
-## Install wizard or welcome wizard?
+## Which page, and which stage?
 
-`bxos init` runs before the first login, so it can only do what needs no running desktop. Put a question in `pages-demo.json` when its step installs, writes files or sets up a tool. Put it in `pages-welcome.json` when the user should see the result on the desktop (theme, desktop feel, input extras, AI) or when the step needs Noctalia or Hyprland to be running. A question id must be in only one of the two files.
+Every question is on a Setup page in `pages-welcome.json`. A page has `chapter` ("Look and feel", "Your tools", "AI" or "More"), which groups it in the panel's side list, and `optional: true` for the More chapter (skipped until opened). The last page has `kind: "done"` and no questions: its `keys` list ids of the shortcut table (`Shortcuts.bx`) with a label, and `Welcome.wizardSpec()` adds each key's real `combo`.
 
-Then tell `InitPlan` which stage the step belongs to: add its id to `welcomeStepIds()` (an id that ends in a dash, like `wallpaper-pack-`, matches every step that starts with it). `InitPlan.plan( answers, current, stage )` returns the `"install"` steps, the `"welcome"` steps, or `"all"`. Packages a welcome answer needs go in the `welcome-apps` step, which runs first in the welcome stage. A page that only changes how the desktop looks can be applied the moment it is left: add its step ids to `livePages()` in `Welcome.bx`.
+A step belongs to one of three stages in `InitPlan`. The install (`bxos init --defaults`, before the first login) runs the steps in `installStepIds()`: the base system, which no page asks about. Setup runs every other step. A base step whose question is on a Setup page (the default browser, the terminal, the Mac-style keys) goes in `bothStepIds()`: the install runs it with the defaults, and Setup again with your answer, so each must be safe to repeat. A new step is a Setup step unless you add it to one of the two lists; `tests/init_plan_test.bxs` pins both. `InitPlan.plan( answers, current, stage )` returns the `"install"` steps, the `"welcome"` steps, or `"all"`. Packages a Setup answer needs go in the `welcome-apps` step, which runs first. A page that only changes how the desktop looks can be applied the moment it is left: add its step ids to `livePages()` in `Welcome.bx`.
 
 ## How an answer travels
 
@@ -30,7 +30,7 @@ This diagram shows the path from a question to a command, and how the saved answ
 
 ```mermaid
 flowchart LR
-  A["pages-demo.json + catalog pages"] --> B["bxos init: wizard"]
+  A["pages-welcome.json + catalog pages"] --> B["Setup panel, or bxos init"]
   B --> C["answers.json, saved"]
   C --> D["InitPlan: answers to steps"]
   D --> E["ordinary bxos commands"]
@@ -41,7 +41,7 @@ The wizard itself (`bxos wizard`) changes nothing on the machine. Saved answers 
 
 ## Steps
 
-1. Add the question to the page it belongs to in `src/resources/wizard/pages-demo.json`, in that page's `questions` list. A yes/no question:
+1. Add the question to the page it belongs to in `src/resources/wizard/pages-welcome.json`, in that page's `questions` list. A yes/no question:
 
    ```json
    {
@@ -123,7 +123,7 @@ bash tests/init-test.sh dist/bxos
 
 ### Conditions
 
-Any question may carry `"when": { "id": "other_question", "in": ["a", "b"] }` or `"equals": "a"`. It is shown only while that answer matches, and a hidden question is left out of the review and the answers file. `"when": { "any": [ {...}, {...} ] }` lists conditions where one is enough. A question with `"hidden": true` is never shown, it only carries a value (what the system detected) that other `when`s read, like `input_detected` on the Input page.
+Any question may carry `"when": { "id": "other_question", "in": ["a", "b"] }` or `"equals": "a"`. It is shown only while that answer matches, and a hidden question is left out of the review and the answers file. `"when": { "any": [ {...}, {...} ] }` lists conditions where one is enough. A question with `"hidden": true` is never shown, it only carries a value (what the system detected) that other `when`s read, like `input_detected` on the Input extras page.
 
 A whole page may carry `when` too: it is skipped by Next and Back and left out of the sidebar, step count, review and result.
 

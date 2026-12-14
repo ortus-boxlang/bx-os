@@ -23,13 +23,17 @@ JSON
 # no --yes: the plan, exit 2, nothing run
 [[ "$(code "$binary" init --answers="$tmp/a.json")" == 2 ]] || fail 'no --yes exits 2'
 [[ ! -s "$LOG" ]] || fail 'the plan ran something'
-run "$binary" init --answers="$tmp/a.json" --dry-run --json | jq -e '.ok and (.data.steps | map(.id) == ["key-style","hyprland","terminal","icons","shell","xremap","toolchain-python","toolchain-rust","java","runner-apps","apps","vpn-nordvpn","default-terminal","dock-apps","db-postgres","launcher-setup","launcher","menu","git-name","git-email","ssh-key","gestures","boot-splash","login-screen","session"]) and (.data.pending == [])' >/dev/null || fail 'dry-run --json plan'
+run "$binary" init --answers="$tmp/a.json" --dry-run --json | jq -e '.ok and (.data.steps | map(.id) == ["welcome-apps","key-style","hyprland","window-layout","terminal","icons","shell","xremap","toolchain-python","toolchain-rust","java","runner-apps","apps","vpn-nordvpn","default-terminal","dock-apps","db-postgres","launcher-setup","launcher","menu","git-name","git-email","ssh-key","gestures","boot-splash","login-screen","session"]) and (.data.pending == [])' >/dev/null || fail 'dry-run --json plan'
 [[ ! -s "$LOG" ]] || fail 'dry-run ran something'
 
-# --yes: every step runs in order; our own commands get --yes, git does not
-run "$binary" init --answers="$tmp/a.json" --yes --json | jq -e '.ok and (.data.done | length == 25) and (.data.failed | length == 0)' >/dev/null || fail 'init --yes --json'
-expected='bxos keys style mac --keyboard=pc --yes
+# --yes: every step of both stages runs in order (Setup's packages first); our own commands get --yes, git does not
+[[ ! -e "$tmp/state/bxos/welcome-done" ]] || fail 'Setup is done before anything ran'
+run "$binary" init --answers="$tmp/a.json" --yes --json | jq -e '.ok and (.data.done | length == 27) and (.data.failed | length == 0)' >/dev/null || fail 'init --yes --json'
+[[ -e "$tmp/state/bxos/welcome-done" ]] || fail 'init --answers --yes applies Setup too, so it is marked done'
+expected='bxos install pane --yes
+bxos keys style mac --keyboard=pc --yes
 bxos setup hyprland --terminal=ghostty --yes
+bxos appearance layout scrolling --yes
 bxos setup terminal --default=ghostty --also=kitty --yes
 bxos appearance icons bxos --yes
 bxos setup shell --shell=zsh --yes
@@ -53,6 +57,12 @@ bxos setup boot --yes
 bxos login enable --yes
 bxos session set bxos --yes'
 [[ "$(cat "$LOG")" == "$expected" ]] || fail "commands run were: $(cat "$LOG")"
+
+# --defaults: the base system only, no question asked; what Setup asks waits for the first login
+rm -f "$tmp/state/bxos/welcome-done"
+run "$binary" init --defaults --dry-run --json > "$tmp/defaults.json"
+jq -e '.ok and ([.data.steps[].id] | (index("hyprland") != null) and (index("apps-basic") != null) and (index("java") != null) and (index("update-channel") != null) and (index("containers") == null) and (index("apps") == null) and (index("git-signing") == null) and (index("theme") == null))' "$tmp/defaults.json" >/dev/null || fail "--defaults is the base system: $(jq -c '[.data.steps[].id]' "$tmp/defaults.json")"
+jq -e '.data.notes | map(test("run in Setup when you first log in")) | any' "$tmp/defaults.json" >/dev/null || fail '--defaults says the rest runs in Setup'
 
 # the wizard's answers: an older file with one VPN as a string still works, and Kilo and Pi are agents like the rest
 printf '{"vpn":"tailscale","ai_agents":["kilo-cli"],"ai_default":"pi-agent"}' > "$tmp/old.json"

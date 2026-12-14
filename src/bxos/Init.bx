@@ -2,6 +2,10 @@
  * `bxos init`: the wizard (or an answers file) in, ordinary commands out. The saved answers live in
  * ~/.config/bxos/answers.json (mode 600, written atomically); a re-run starts from them.
  *
+ * The install itself asks nothing: `init --defaults` installs the base system (InitPlan stage "install", with every question's default and the
+ * fixed base answers). Setup (`bxos welcome`) asks the rest at the first login. The terminal wizard asks every Setup question ahead of time:
+ * before Setup has run it installs the base and leaves the rest to Setup, filled in with your answers; after, it runs every step.
+ *
  * Exit codes: 0 done, 2 plan printed without --yes, 4 precondition (bad answers file, no terminal), 130 wizard cancelled,
  * 7 some steps done and some failed, otherwise the exit code of the first failed step when nothing was done.
  */
@@ -59,8 +63,6 @@ class Init {
 			// both wizards: the install questions and the welcome ones (theme, AI...), so a script can feed `init --answers` and `welcome --answers`
 			var sys = new bxos.SystemState();
 			var found = sys.scan( wizardSpec() ).answers;
-			var more = sys.scan( jsonDeserialize( new bxos.WizardData().welcomePages() ) ).answers;
-			for ( var k in more ) found[ k ] = more[ k ];
 			saved = sys.startingAnswers( saved, found, "tune" );
 		}
 		if ( arguments.asJson ) println( variables.cli.envelope( "init --print-answers", 0, { answers: saved, file: answersFile() } ) );
@@ -68,10 +70,68 @@ class Init {
 		return new bxos.util.Exit().ok();
 	}
 
-	// The wizard's pages: the built-in ones plus the Customize pages generated from the catalog.
+	/**
+	 * Every question in one spec (the install itself asks none): the Setup pages plus the Customize pages generated from the catalog.
+	 *
+	 * @return The spec struct { title, tagline, pages }.
+	 */
 	function wizardSpec() {
-		return new bxos.AppPages().inject( jsonDeserialize( new bxos.WizardData().demoPages() ), new bxos.Catalog().load() );
+		return new bxos.AppPages().inject( jsonDeserialize( new bxos.WizardData().allPages() ), new bxos.Catalog().load() );
 	}
+
+	/**
+	 * The answers of `init --defaults`: the default of every question, with the base system's fixed answers (pages-demo.json `base`).
+	 *
+	 * @return A struct question id -> value.
+	 */
+	function defaultAnswers() {
+		return withBase( new bxos.WizardApp( wizardSpec(), {} ).finalAnswers() );
+	}
+
+	/**
+	 * Adds the base system's fixed answers that a set of answers does not give.
+	 *
+	 * @param answers A struct question id -> value.
+	 *
+	 * @return The same struct, with the base answers added.
+	 */
+	function withBase( answers ) {
+		var base = new bxos.WizardData().baseAnswers();
+		for ( var k in base ) if ( !structKeyExists( arguments.answers, k ) ) arguments.answers[ k ] = base[ k ];
+		return arguments.answers;
+	}
+
+	/**
+	 * `init --answers=FILE`: every step for those answers (the install and Setup, stage "all"), for scripted installs. A run that
+	 * finishes with --yes marks Setup as done, so it does not open at the next login (`bxos welcome` opens it any time).
+	 *
+	 * @param answers The answers, a struct id -> value.
+	 * @param yes True runs the steps; false prints them and exits 2.
+	 * @param dryRun True prints the plan and exits 0.
+	 * @param asJson True prints the JSON envelope.
+	 * @param screen True runs them on the install screen (needs a terminal).
+	 *
+	 * @return The exit code of run() or runScreen().
+	 */
+	function runAnswers( answers, yes, dryRun, asJson, screen = false ) {
+		var code = arguments.screen ? runScreen( arguments.answers, "all" ) : run( arguments.answers, arguments.yes, arguments.dryRun, arguments.asJson, "all" );
+		if ( code == 0 && arguments.yes && !arguments.dryRun ) variables.config.writeAtomic( setupMarker(), dateTimeFormat( now(), "yyyy-mm-dd HH:nn:ss" ) & chr( 10 ), "600" );
+		return code;
+	}
+
+	/**
+	 * Whether Setup (the welcome stage) has been done or skipped on this machine.
+	 *
+	 * @return True when the welcome-done marker exists.
+	 */
+	function setupDone() { return fileExists( setupMarker() ); }
+
+	/**
+	 * The file that says Setup has been done (the same marker bxos.Welcome writes).
+	 *
+	 * @return The path of welcome-done in the state folder.
+	 */
+	function setupMarker() { return variables.config.stateDir() & "/welcome-done"; }
 
 	// The apps named by the plan's `apps` and `welcome-apps` install steps, split into { new, installed } by what pacman already has.
 	function appsSplit( plan ) {
@@ -197,7 +257,7 @@ class Init {
 		// answers for the welcome stage (look, theme, bar, AI...) wait for the first login
 		if ( arguments.stage == "install" ) {
 			var later = new bxos.InitPlan().plan( arguments.answers, {}, "welcome" ).steps.len();
-			if ( later ) data.notes.append( later & " steps (theme, desktop feel, launcher and AI) run when you first log in to BxOS. Run them now with: bxos welcome --answers=FILE --yes" );
+			if ( later ) data.notes.append( later & " steps (your tools, apps, theme and AI) run in Setup when you first log in to BxOS. Run them now with: bxos welcome --answers=FILE --yes" );
 		}
 		// a stale package database: shown as a note in a dry run, a precondition error when the plan would really run
 		var stale = syncProblem();
@@ -416,7 +476,11 @@ class Init {
 		if ( result.outcome != "done" ) return 130;
 		save( result.answers );
 		println( "Saved your answers to " & answersFile() );
-		if ( arguments.dryRun || arguments.asJson || arguments.plain ) return run( result.answers, true, arguments.dryRun, arguments.asJson );
-		return runScreen( result.answers );
+		// before Setup has run, the base system is installed now and Setup opens at the next login with these answers filled in;
+		// once Setup has been done, this wizard is how you change things, so it runs every step
+		var stage = setupDone() ? "all" : "install";
+		var answers = withBase( result.answers );
+		if ( arguments.dryRun || arguments.asJson || arguments.plain ) return run( answers, true, arguments.dryRun, arguments.asJson, stage );
+		return runScreen( answers, stage );
 	}
 }

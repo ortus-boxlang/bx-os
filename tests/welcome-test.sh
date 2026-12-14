@@ -13,8 +13,10 @@ printf '%s\n' '{"theme_name":"nord","night_shift":true,"launcher":"vicinae","ai_
 # the welcome plan: its packages first, then what you see; nothing of the install
 run welcome --answers="$tmp/a.json" --dry-run --json | jq -e '.data.steps[0].id == "welcome-apps" and ([.data.steps[].id] | index("theme") != null and index("bar") == null and index("ai-setup") != null and index("hyprland") == null)' >/dev/null || fail 'welcome plan'
 [[ ! -e "$marker" ]] || fail 'a dry run does not mark it done'
-# the install plan for the same answers leaves them out and says they wait for the first login
-run init --answers="$tmp/a.json" --dry-run --json | jq -e '([.data.steps[].id] | index("theme") == null and index("ai-setup") == null and index("welcome-apps") == null) and (.data.notes | map(test("first log in")) | any)' >/dev/null || fail 'install plan leaves the welcome steps out'
+# the install stage for the same answers leaves them out and says they wait for the first login
+run wizard apply --stage=install --answers="$tmp/a.json" --dry-run --json | jq -e '([.data.steps[].id] | index("theme") == null and index("ai-setup") == null and index("welcome-apps") == null) and (.data.notes | map(test("first log in")) | any)' >/dev/null || fail 'install plan leaves the welcome steps out'
+# init --answers runs both stages (scripted installs), so the welcome steps are in it
+run init --answers="$tmp/a.json" --dry-run --json | jq -e '[.data.steps[].id] | index("theme") != null and index("welcome-apps") == 0' >/dev/null || fail 'init --answers has the welcome steps'
 # Vicinae is the BxOS runner and part of the install: even an empty answers file sets it up (and the gestures), a file may still name another one, and the welcome stage has none of it
 printf '{}' > "$tmp/empty.json"
 run init --answers="$tmp/empty.json" --dry-run --json | jq -e '([.data.steps[] | select(.id == "launcher-setup" or .id == "launcher" or .id == "menu") | .argv | join(" ")] | any(test("runner set vicinae")) and any(test("runner menu-set vicinae")) and any(test("launcher setup"))) and ([.data.steps[] | select(.id == "runner-apps") | .argv | join(" ")] | any(test("vicinae"))) and ([.data.steps[].id] | index("gestures") != null)' >/dev/null || fail 'the install always sets up Vicinae and the gestures'

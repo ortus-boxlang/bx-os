@@ -12,8 +12,8 @@ Type `value` is written `--flag=VALUE`, `bool` is written bare, and `any` was fo
 
 | Command | Flag | Type | Default | What it does |
 |---|---|---|---|---|
-| `init` | `--answers` | value | `answers.json` | Run the install from this answers file, no wizard |
-| `init` | `--defaults` | any |  | Run the install with the wizard's default answers |
+| `init` | `--answers` | value | `answers.json` | Run every step (install and Setup) from this answers file |
+| `init` | `--defaults` | any |  | Install the base system; Setup asks the rest at first login |
 | `init` | `--export` | value |  | Write a copy of your saved answers to this file |
 | `init` | `--fresh` | bool |  | Start the wizard from the defaults, not your saved answers |
 | `init` | `--from` | value |  | Start the wizard from answers exported on another machine |
@@ -23,8 +23,8 @@ Type `value` is written `--flag=VALUE`, `bool` is written bare, and `any` was fo
 | `init` | `--rerun` | bool |  | Start the wizard from your saved answers only |
 | `init` | `--screen` | bool |  | With --answers --yes, show the install on the progress screen |
 | `refresh` | `--starter` | bool |  | Also rewrite the starter config file (hyprland, noctalia) |
-| `reinstall` | `--answers` | any |  | Run the install from this answers file, no wizard |
-| `reinstall` | `--defaults` | any |  | Run the install with the wizard's default answers |
+| `reinstall` | `--answers` | any |  | Run every step (install and Setup) from this answers file |
+| `reinstall` | `--defaults` | any |  | Install the base system; Setup asks the rest at first login |
 | `reinstall` | `--export` | any |  | Write a copy of your saved answers to this file |
 | `reinstall` | `--fresh` | any |  | Start the wizard from the defaults, not your saved answers |
 | `reinstall` | `--from` | any |  | Start the wizard from answers exported on another machine |

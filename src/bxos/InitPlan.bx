@@ -5,35 +5,74 @@
  * A step is { id, title, argv }. argv is an argument array; argv[1] "bxos" means this program (the executor swaps in its own
  * path and adds --yes). Answers that no command applies yet are listed in `pending`, so nothing is silently dropped.
  *
- * Two stages: "install" (system, packages and files, run by `bxos init` before the first login) and "welcome" (what you see and tune on
- * your desktop, run by `bxos welcome` the first time you log in). Stage "all" is both in one list (tests and old callers).
+ * Two stages: "install" (the base system, run by `bxos init` before the first login, with no questions) and "welcome" (Setup: everything
+ * its pages ask, run by `bxos welcome` the first time you log in). A few base steps whose question is on a Setup page run in both (see
+ * bothStepIds). Stage "all" is every step once, in one list (tests and old callers).
  */
 class InitPlan {
 	/**
-	 * The ids of the steps that belong to the welcome stage (run on your desktop at first login).
+	 * The ids of the steps only the install runs: the base system, which no Setup page asks about.
 	 *
-	 * @return An array of step ids; ids that end in a dash (wallpaper-pack-, key-, global-) match every step that starts with them.
+	 * @return An array of step ids.
 	 */
-	function welcomeStepIds() {
-		return [ "welcome-apps", "window-layout", "workspaces", "natural-scroll", "keyboard-layouts", "theme", "hot-corners",
-			"wallpaper-pack-", "secrets-setup", "key-", "global-", "agent-skills", "ai-default", "ai-setup", "bx-agents", "boxy", "boxy-model",
-			"night-shift", "fingerprint" ];
+	function installStepIds() {
+		return [ "language", "locale", "hyprland", "power-setup", "update-channel", "update-notifications", "gestures", "boot-splash", "login-screen",
+			"session", "icons", "xremap", "toolchain-rust", "runner-apps", "apps-basic", "launcher-setup", "launcher", "menu" ];
 	}
 
 	/**
-	 * Whether a step id belongs to the welcome stage.
+	 * The ids of the steps both stages run: base steps whose question is on a Setup page. The install runs them with the defaults, so the
+	 * base system works from the first login; Setup runs them again with your answers (each is an ordinary command that is safe to repeat).
+	 *
+	 * @return An array of step ids.
+	 */
+	function bothStepIds() {
+		return [ "key-style", "terminal", "java", "boxlang", "scheduler", "default-filemanager", "strata-integrations", "default-browser",
+			"default-images", "default-pdf", "default-terminal", "dock-apps" ];
+	}
+
+	/**
+	 * The stage a step belongs to. Every step that is not in installStepIds() or bothStepIds() is a Setup step.
+	 *
+	 * @param id The step id, for example "hyprland", "key-style" or "wallpaper-pack-nature".
+	 *
+	 * @return "install", "both" or "welcome".
+	 */
+	function stageOf( id ) {
+		if ( arrayFind( installStepIds(), arguments.id ) ) return "install";
+		if ( arrayFind( bothStepIds(), arguments.id ) ) return "both";
+		return "welcome";
+	}
+
+	/**
+	 * Whether a step id runs in the welcome stage (Setup, on your desktop at first login).
 	 *
 	 * @param id The step id, for example "theme" or "wallpaper-pack-nature".
 	 *
-	 * @return True for a welcome step.
+	 * @return True for a Setup step or a step both stages run.
 	 */
-	function isWelcomeStep( id ) {
-		// key-style (the Mac-style keys) shares the key- prefix of the API key steps, but it belongs to the install: the setup steps read it
-		if ( arguments.id == "key-style" ) return false;
-		for ( var w in welcomeStepIds() ) {
-			if ( right( w, 1 ) == "-" ? left( arguments.id, len( w ) ) == w : arguments.id == w ) return true;
-		}
-		return false;
+	function isWelcomeStep( id ) { return stageOf( arguments.id ) != "install"; }
+
+	/**
+	 * Whether a step id runs in the install stage.
+	 *
+	 * @param id The step id.
+	 *
+	 * @return True for an install step or a step both stages run.
+	 */
+	function isInstallStep( id ) { return stageOf( arguments.id ) != "welcome"; }
+
+	/**
+	 * Whether a step id runs in a stage.
+	 *
+	 * @param id The step id.
+	 * @param stage "install", "welcome" or "all".
+	 *
+	 * @return True when the stage runs it.
+	 */
+	function inStage( id, stage ) {
+		if ( arguments.stage == "all" ) return true;
+		return arguments.stage == "welcome" ? isWelcomeStep( arguments.id ) : isInstallStep( arguments.id );
 	}
 
 	/**
@@ -75,13 +114,13 @@ class InitPlan {
 	/**
 	 * Turns the answers into the ordered steps of one stage.
 	 *
-	 * Every step is an ordinary command; a missing answer adds no step. In the welcome stage `welcome-apps` (the packages those answers need)
-	 * runs first, so the launcher, agents and the like exist before they are themed or set up.
+	 * Every step is an ordinary command; a missing answer adds no step. In the welcome and all stages `welcome-apps` (the packages those
+	 * answers need) runs first, so the agents and the like exist before they are set up, and the AI setup runs last.
 	 *
 	 * @param answers The wizard's answers, a struct id -> value.
 	 * @param current Optional, what the machine has now: { theme }, the theme that is applied already, so choosing the default theme again
 	 *        (back from another) still runs `theme set`.
-	 * @param stage "install" (system, packages and files), "welcome" (what you see on your desktop) or "all" (both, the default).
+	 * @param stage "install" (the base system), "welcome" (Setup) or "all" (every step once, the default; ordered as the welcome stage).
 	 *
 	 * @return A struct { steps: [ { id, title, argv, optional } ], pending: [ key ], errors: [ text ] }.
 	 */
@@ -440,16 +479,14 @@ class InitPlan {
 		for ( var key in pendingKeys() ) {
 			if ( structKeyExists( a, key ) && isSet( a[ key ] ) ) out.pending.append( key );
 		}
-		if ( arguments.stage != "all" ) {
-			var want = arguments.stage == "welcome";
-			var mine = [];
-			// welcome-apps first: what the other steps themselves use has to be installed before they run
-			for ( var st in out.steps ) if ( st.id == "welcome-apps" && want ) mine.append( st );
-			for ( var st2 in out.steps ) if ( isWelcomeStep( st2.id ) == want && !( st2.id == "welcome-apps" && want ) && !( want && isAiStep( st2.id ) ) ) mine.append( st2 );
-			// the AI setup is the last part of the welcome setup: everything you see and feel is done before the agents, keys and models
-			if ( want ) for ( var st3 in out.steps ) if ( isAiStep( st3.id ) ) mine.append( st3 );
-			out.steps = mine;
-		}
+		// install: the base steps in plan order. welcome and all: the packages those steps use first (welcome-apps), then the rest in plan
+		// order, and the AI setup last, so everything you see and feel is done before the agents, keys and models
+		var want = arguments.stage;
+		var mine = [];
+		if ( want != "install" ) for ( var st in out.steps ) if ( st.id == "welcome-apps" ) mine.append( st );
+		for ( var st2 in out.steps ) if ( inStage( st2.id, want ) && !( want != "install" && ( st2.id == "welcome-apps" || isAiStep( st2.id ) ) ) ) mine.append( st2 );
+		if ( want != "install" ) for ( var st3 in out.steps ) if ( inStage( st3.id, want ) && isAiStep( st3.id ) ) mine.append( st3 );
+		out.steps = mine;
 		return out;
 	}
 }
