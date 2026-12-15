@@ -39,7 +39,7 @@ The **Input extras** page asks about your fingerprint reader, but only when one 
 
 The install sets up the base system and asks nothing. Every choice waits until you log in to BxOS for the first time, so you see each change on your real desktop.
 
-At your first login Setup opens by itself, once Noctalia is up. It is the Noctalia panel `bxos/setup` (opened with `noctalia msg panel-toggle bxos/setup:panel`, the same as `bxos welcome`), backed by `bxos wizard spec|state|apply`. The side list groups its pages in chapters:
+At your first login Setup opens by itself, once Noctalia is up. It is the Noctalia panel `bxos/setup` (opened with `noctalia msg panel-open bxos/setup:panel`, the same as `bxos welcome`; at login it waits until Noctalia has loaded the plugin, up to 3 minutes), backed by `bxos wizard spec|state|apply`. The side list groups its pages in chapters:
 
 | Chapter | Pages |
 |---|---|
