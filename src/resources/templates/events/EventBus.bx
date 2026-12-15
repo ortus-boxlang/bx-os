@@ -10,7 +10,7 @@
  *        {"op":"since","id":N,"kind":K}                  the events after id N (kind optional, may end in .*)
  *        {"op":"tail","since":N,"kind":K}                keeps the connection open and writes each new event as one JSON line
  *        {"op":"status"}  {"op":"reload"}                the state of the sources and hooks; re-read events.json and hooks.json
- *   3. watches the system, one thread per source, each restarting itself after a failure: hyprland (window, workspace and monitor events from the
+ *   3. watches the system, one virtual thread per source, each restarting itself after a failure: hyprland (window, workspace and monitor events from the
  *      compositor socket), udev (USB, disks, power, displays), files (new files in the watched folders) and dbus (sleep, wake, network);
  *   4. runs the hooks (hooks.json): when an event matches a hook's kind the command runs with the event as JSON on stdin and in BXOS_EVENT.
  * Works with: bxos.Scheduler (writes and starts it), bxos.Events (the `bxos events` command), bxos.Announce (sends its events here too).
@@ -185,7 +185,7 @@ class {
 	}
 
 	/**
-	 * Runs the hooks that match an event, each in its own thread, never two runs of the same hook at once.
+	 * Runs the hooks that match an event, each on its own virtual thread, never two runs of the same hook at once.
 	 *
 	 * @param e The event.
 	 */
@@ -196,10 +196,21 @@ class {
 			if ( !( h.enabled ?: true ) || !matches( h.kind ?: "", arguments.e.kind ) || !len( h.command ?: "" ) ) continue;
 			var id = toString( h.id ?: h.command );
 			if ( variables.busy.putIfAbsent( id, true ) != javaCast( "null", 0 ) ) continue;
-			thread name="bxos-hook-#id#-#arguments.e.id#" bus=this hook=h event=arguments.e hookId=id {
-				attributes.bus.runHook( attributes.hook, attributes.event, attributes.hookId );
-			}
+			spawnHook( h, arguments.e, id );
 		}
+	}
+
+	/**
+	 * Runs one hook on its own virtual thread (the io-tasks executor) so a slow command never holds up the event loop.
+	 *
+	 * The hook, the event and the busy key are arguments so the closure keeps its own copy, not the loop's variables in runHooks.
+	 *
+	 * @param hook The hook struct { id, kind, command }.
+	 * @param e The event that matched.
+	 * @param id The hook's busy key; runHook frees it when the command ends.
+	 */
+	private function spawnHook( hook, e, id ) {
+		asyncRun( () => runHook( hook, e, id ), "io-tasks" );
 	}
 
 	/**
@@ -266,18 +277,33 @@ class {
 		chan.bind( createObject( "java", "java.net.UnixDomainSocketAddress" ).of( variables.paths.socket ) );
 		try { Files.setPosixFilePermissions( Paths.get( variables.paths.socket ), PFP.fromString( "rw-------" ) ); } catch ( any e2 ) {}
 		variables.listener = chan;
-		thread name="bxos-events-accept" bus=this chan=chan {
-			while ( attributes.chan.isOpen() ) {
+		spawnAccept( chan );
+	}
+
+	/**
+	 * Runs the accept loop on its own virtual thread: one client at a time is accepted and served on a thread of its own, until the socket closes.
+	 *
+	 * @param chan The bound ServerSocketChannel.
+	 */
+	private function spawnAccept( chan ) {
+		asyncRun( () => {
+			while ( chan.isOpen() ) {
 				try {
-					var ch = attributes.chan.accept();
-					thread name="bxos-events-client-#createUUID()#" bus=attributes.bus ch=ch {
-						attributes.bus.serve( attributes.ch );
-					}
+					spawnClient( chan.accept() );
 				} catch ( any err ) {
-					if ( !attributes.chan.isOpen() ) break;
+					if ( !chan.isOpen() ) break;
 				}
 			}
-		}
+		}, "io-tasks" );
+	}
+
+	/**
+	 * Serves one client connection on its own virtual thread.
+	 *
+	 * @param ch The accepted client channel.
+	 */
+	private function spawnClient( ch ) {
+		asyncRun( () => serve( ch ), "io-tasks" );
 	}
 
 	/**
@@ -399,9 +425,7 @@ class {
 				flag = createObject( "java", "java.util.concurrent.atomic.AtomicBoolean" ).init( false );
 				variables.stops.put( name, flag );
 				variables.sourceState.put( name, "starting" );
-				thread name="bxos-source-#name#" bus=this source=name flag=flag {
-					attributes.bus.supervise( attributes.source, attributes.flag );
-				}
+				spawnSource( name, flag );
 			} else if ( !on && running ) {
 				flag.set( true );
 				variables.sourceState.put( name, "off" );
@@ -409,6 +433,16 @@ class {
 				if ( !isNull( res ) ) try { res.close(); } catch ( any e ) { try { res.destroy(); } catch ( any e2 ) {} }
 			}
 		}
+	}
+
+	/**
+	 * Runs one source's supervisor on its own virtual thread.
+	 *
+	 * @param name The source name.
+	 * @param flag The AtomicBoolean that says stop.
+	 */
+	private function spawnSource( name, flag ) {
+		asyncRun( () => supervise( name, flag ), "io-tasks" );
 	}
 
 	/**
