@@ -3,7 +3,8 @@
 # defaults; first boot only creates the account. Runs as root inside a privileged Arch container (see try/factory/README.md).
 #
 #   build-image.sh [PHASE...]   phases: base install skel finish (default: all four, in order). Each phase works on the same disk
-#                               file, so a failed phase can be run again alone.
+#                               file, so a failed phase can be run again alone. screens (only when named, after finish): first boot
+#                               answers itself, for the CI screenshots of Setup (try/factory/screens.py); never publish that image.
 #
 # Inputs (environment):
 #   OUT=/out                  where the disk goes ($OUT/bxos-try-ARCH.img) and the logs
@@ -238,6 +239,20 @@ phase_finish() {
 	echo "finish: $(df -h "$mnt" | tail -1 | awk '{print $3}') used"
 }
 
+# phase_screens (CI only, never in a published image): first boot answers itself from a file, so the image boots unattended to the desktop
+# and Setup opens by itself at the first login (try/factory/screens.py takes the pictures). Account sam, password "bxos-screens".
+phase_screens() {
+	attach; mount_all
+	install -d -m 700 "$mnt/etc/bxos-ci"
+	cat > "$mnt/etc/bxos-ci/first-boot.json" <<-J
+	{"full_name":"Sam Demo","username":"sam","password":"bxos-screens","password_again":"bxos-screens","locale":"en_US.UTF-8","keyboard":"us","timezone":"UTC","hostname":"bxos","git_name":"Sam Demo","git_email":"sam@example.com","ssh_key":"no","git_signing":"no"}
+	J
+	chmod 600 "$mnt/etc/bxos-ci/first-boot.json"
+	install -d "$mnt/etc/systemd/system/bxos-first-boot.service.d"
+	printf '[Service]\nExecStart=\nExecStart=/usr/local/bin/bxos first-boot --answers=/etc/bxos-ci/first-boot.json\n' > "$mnt/etc/systemd/system/bxos-first-boot.service.d/screens.conf"
+	echo "screens: first boot answers itself (a CI image for screenshots; never publish it)"
+}
+
 # release: stops what the chroot left running (gpg-agent from pacman-key), flushes and unmounts, then frees this build's loop devices
 release() {
 	if mountpoint -q "$mnt"; then
@@ -249,7 +264,7 @@ release() {
 }
 host_setup
 for p in "${phases[@]}"; do
-	case "$p" in base | install | skel | finish) "phase_$p" ;; *) echo "unknown phase: $p" >&2; exit 2 ;; esac
+	case "$p" in base | install | skel | finish | screens) "phase_$p" ;; *) echo "unknown phase: $p" >&2; exit 2 ;; esac
 	release
 done
 log "done: $img"
