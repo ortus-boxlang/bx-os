@@ -1,0 +1,193 @@
+#!/usr/bin/env python3
+# Screenshots of Setup on a real Try BxOS desktop, for CI (the job "Setup screenshots" in .github/workflows/ci.yml).
+#
+#   screens.py IMAGE OUTDIR
+#
+# Boots IMAGE (a Try image built with the screens phase of build-image.sh: first boot answers itself) under QEMU with KVM, waits for the Setup
+# panel to open by itself at the first login, then clicks the green button of each page (Get started, Next, then Apply on the last page) and
+# saves a picture of every page: OUTDIR/NN-*.png. It also keeps a frame every 2 seconds and makes OUTDIR/setup.mp4 from them, and saves the
+# serial console as OUTDIR/serial.log. Needs qemu-system-x86_64, OVMF, python3-pil and ffmpeg. Exit 0 when it got to the last page, 1 otherwise.
+import json, os, shutil, socket, subprocess, sys, threading, time
+from PIL import Image, ImageChops
+
+W, H = 1280, 800
+PANEL = (48, 52, 70)  # the panel's background (bxos/setup)
+GREEN = (0, 255, 120)  # a primary pill (Get started, Next, Apply)
+
+
+class Qmp:
+	"""A QMP connection: commands are sent one at a time, events are skipped."""
+
+	def __init__(self, path):
+		for _ in range(100):
+			try:
+				self.s = socket.socket(socket.AF_UNIX)
+				self.s.connect(path)
+				break
+			except OSError:
+				time.sleep(0.2)
+		self.f = self.s.makefile("rw")
+		self.lock = threading.Lock()
+		json.loads(self.f.readline())
+		self.cmd("qmp_capabilities")
+
+	def cmd(self, name, **args):
+		with self.lock:
+			self.f.write(json.dumps({"execute": name, "arguments": args}) + "\n")
+			self.f.flush()
+			while True:
+				r = json.loads(self.f.readline())
+				if "return" in r or "error" in r:
+					return r
+
+	def shot(self, path):
+		self.cmd("screendump", filename=path, format="png")
+		for _ in range(50):
+			if os.path.exists(path) and os.path.getsize(path) > 0:
+				try:
+					return Image.open(path).convert("RGB")
+				except OSError:
+					pass
+			time.sleep(0.1)
+		return None
+
+	def click(self, x, y):
+		ax, ay = int(x * 32767 / (W - 1)), int(y * 32767 / (H - 1))
+		self.cmd("input-send-event", events=[{"type": "abs", "data": {"axis": "x", "value": ax}}, {"type": "abs", "data": {"axis": "y", "value": ay}}])
+		time.sleep(0.3)
+		for down in (True, False):
+			self.cmd("input-send-event", events=[{"type": "btn", "data": {"down": down, "button": "left"}}])
+			time.sleep(0.15)
+
+
+def near(p, c, d=30):
+	return all(abs(a - b) <= d for a, b in zip(p, c))
+
+
+def panel_open(im):
+	"""True when the middle of the screen is mostly the panel's background."""
+	sm = im.resize((64, 40))
+	box = [sm.getpixel((x, y)) for x in range(12, 52) for y in range(8, 32)]
+	return sum(near(p, PANEL, 12) for p in box) > len(box) * 0.45
+
+
+def green_pill(im, top=430):
+	"""The center of the lowest, rightmost solid green pill below `top` (the page's primary button), or None."""
+	px = im.load()
+	seen = set()
+	best = None
+	for y in range(top, H, 3):
+		for x in range(0, W, 3):
+			if (x, y) in seen or not near(px[x, y], GREEN, 40):
+				continue
+			stack, pts = [(x, y)], []
+			seen.add((x, y))
+			while stack:
+				cx, cy = stack.pop()
+				pts.append((cx, cy))
+				for nx, ny in ((cx + 3, cy), (cx - 3, cy), (cx, cy + 3), (cx, cy - 3)):
+					if 0 <= nx < W and top <= ny < H and (nx, ny) not in seen and near(px[nx, ny], GREEN, 40):
+						seen.add((nx, ny))
+						stack.append((nx, ny))
+			xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+			w, h = max(xs) - min(xs), max(ys) - min(ys)
+			if len(pts) > 150 and 60 <= w <= 320 and 20 <= h <= 70:
+				c = ((min(xs) + max(xs)) // 2, (min(ys) + max(ys)) // 2)
+				if best is None or (c[1], c[0]) > (best[1], best[0]):
+					best = c
+	return best
+
+
+def same(a, b):
+	if a is None or b is None:
+		return False
+	diff = ImageChops.difference(a.resize((320, 200)), b.resize((320, 200))).convert("L")
+	return sum(1 for v in diff.getdata() if v > 24) < 40
+
+
+def main():
+	image, out = sys.argv[1], sys.argv[2]
+	os.makedirs(out, exist_ok=True)
+	work = os.path.join(out, "work")
+	frames = os.path.join(work, "frames")
+	os.makedirs(frames, exist_ok=True)
+	vars_fd = os.path.join(work, "vars.fd")
+	shutil.copy("/usr/share/OVMF/OVMF_VARS_4M.fd", vars_fd)
+	qmp_path = os.path.join(work, "qmp.sock")
+	qemu = subprocess.Popen([
+		"qemu-system-x86_64", "-machine", "q35,accel=kvm", "-cpu", "host", "-smp", "4", "-m", "8192",
+		"-drive", "if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd", "-drive", f"if=pflash,format=raw,file={vars_fd}",
+		"-drive", f"file={image},format=raw,if=virtio,snapshot=on", "-device", "virtio-vga", "-display", "none",
+		"-device", "qemu-xhci", "-device", "usb-tablet", "-netdev", "user,id=n0", "-device", "virtio-net-pci,netdev=n0",
+		"-serial", f"file:{os.path.join(out, 'serial.log')}", "-qmp", f"unix:{qmp_path},server=on,wait=off",
+	])
+	q = Qmp(qmp_path)
+	stop = threading.Event()
+
+	def record():
+		n = 0
+		while not stop.is_set():
+			q.shot(os.path.join(frames, "f%05d.png" % n))
+			n += 1
+			stop.wait(2)
+
+	threading.Thread(target=record, daemon=True).start()
+	tmp = os.path.join(work, "now.png")
+	ok = False
+	try:
+		# the first boot, the login and Setup opening by itself (no clicks: this is the first-login path)
+		start = time.time()
+		im = None
+		while time.time() - start < 900:
+			im = q.shot(tmp)
+			if im is not None and panel_open(im) and green_pill(im) is not None:
+				break
+			time.sleep(5)
+		else:
+			if im is not None:
+				im.save(os.path.join(out, "00-no-setup.png"))
+			print("Setup did not open within 15 minutes of the boot")
+			return 1
+		print("Setup opened %d s after the boot" % (time.time() - start))
+		time.sleep(5)
+		im = q.shot(tmp)
+		im.save(os.path.join(out, "00-welcome.png"))
+		# each page: click its green button, wait for the next screen to settle, keep its picture
+		for i in range(1, 25):
+			pill = green_pill(im)
+			if pill is None:
+				break
+			q.click(*pill)
+			before, t0, prev = im, time.time(), None
+			while time.time() - t0 < 300:
+				time.sleep(3)
+				cur = q.shot(tmp)
+				if not same(cur, before) and same(cur, prev):
+					break
+				prev = cur
+			im = cur
+			im.save(os.path.join(out, "%02d-page.png" % i))
+			print("page %d (%d s)" % (i, time.time() - t0))
+			if same(im, before):
+				print("the screen did not change after the click: stopping")
+				break
+			if not panel_open(im):
+				break
+			if green_pill(im) is None:
+				ok = True  # the final run: no button until it ends
+				time.sleep(60)
+				q.shot(tmp).save(os.path.join(out, "%02d-applying.png" % (i + 1)))
+				break
+	finally:
+		stop.set()
+		time.sleep(1)
+		q.cmd("quit")
+		qemu.wait(timeout=60)
+		subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-framerate", "4", "-i", os.path.join(frames, "f%05d.png"),
+						"-vf", "format=yuv420p", "-c:v", "libx264", os.path.join(out, "setup.mp4")])
+		shutil.rmtree(work, ignore_errors=True)
+	return 0 if ok else 1
+
+
+if __name__ == "__main__":
+	sys.exit(main())
