@@ -1,11 +1,11 @@
 /**
  * `bxos welcome`: the Welcome setup that opens the first time you log in to BxOS.
  *
- * The install wizard (`bxos init`) sets up the system: packages, files and tools. The Welcome setup sets up what you see and tune on your
- * desktop (theme, windows and keyboard, input extras, AI). It is the Noctalia panel `bxos/setup` (templates/noctalia-plugins/setup), opened with
+ * The install (`bxos init --defaults`) sets up the base system and asks nothing. The Welcome setup (Setup) asks everything else, in chapters:
+ * Look and feel, Your tools, AI and More (optional pages, skipped unless you open them), then a closing page with the keys to remember. It is the Noctalia panel `bxos/setup` (templates/noctalia-plugins/setup), opened with
  * `noctalia msg panel-toggle bxos/setup:panel` and backed by `bxos wizard spec|state|apply` (bxos.WizardApi). Pages that only change how the
- * desktop looks or feels (Theme, Desktop feel) are applied the moment you leave them; the rest (input extras and the AI setup) are applied together
- * at the end, because they install packages first. The Vicinae runner and the trackpad gestures belong to the install, not to this setup.
+ * desktop looks or feels (Theme, Desktop feel) are applied the moment you leave them; the rest is applied together at the end, because it
+ * installs packages first. Skip the rest applies the pages you went through and ends Setup; the pages after it run nothing. The Vicinae runner and the trackpad gestures belong to the install, not to this setup.
  *
  * The session opens the panel by itself once: when it finishes, or is skipped, `welcome-done` is written in the state folder and the session never
  * opens it again. `bxos welcome` always opens it, any time. The answers share ~/.config/bxos/answers.json with `bxos init`, and the steps run
@@ -56,23 +56,45 @@ class Welcome {
 	}
 
 	/**
-	 * The welcome wizard's pages.
+	 * The Setup pages, with the Customize pages generated from the catalog after Apps.
 	 *
 	 * A question with `"fill": "ai_models"` gets this machine's model picks and download sizes as its help text (the fixed text stays when the
-	 * hardware check gives nothing).
+	 * hardware check gives nothing). The closing page (`kind: "done"`) gets the real keys of its shortcuts: each entry of its `keys` gains
+	 * `combo` from the shortcut table in the key style you use now (an id the table does not have is left out).
 	 *
-	 * @return The spec struct { title, tagline, pages } (see assets/wizard/pages-welcome.json).
+	 * @return The spec struct { title, tagline, pages } (see resources/wizard/pages-welcome.json).
 	 */
 	function wizardSpec() {
-		var spec = jsonDeserialize( new bxos.WizardData().welcomePages() );
-		// a question with "fill": "ai_models" shows this machine's model picks and their sizes instead of its fixed help text
-		for ( var pg in spec.pages ) for ( var q in pg.questions ) {
-			if ( ( q.fill ?: "" ) == "ai_models" ) {
-				var note = new bxos.AiLocal( variables.cli ).modelsNote();
-				if ( len( note ) ) q.help = note;
+		var spec = new bxos.AppPages().inject( jsonDeserialize( new bxos.WizardData().welcomePages() ), new bxos.Catalog().load() );
+		for ( var pg in spec.pages ) {
+			if ( ( pg.kind ?: "" ) == "done" ) pg.keys = doneKeys( pg.keys ?: [] );
+			// a question with "fill": "ai_models" shows this machine's model picks and their sizes instead of its fixed help text
+			for ( var q in pg.questions ) {
+				if ( ( q.fill ?: "" ) == "ai_models" ) {
+					var note = new bxos.AiLocal( variables.cli ).modelsNote();
+					if ( len( note ) ) q.help = note;
+				}
 			}
 		}
 		return spec;
+	}
+
+	/**
+	 * The keys to remember on the closing page, read from the shortcut table.
+	 *
+	 * @param wanted The page's entries: [ { id, label } ], id a shortcut id of bxos.Shortcuts.
+	 *
+	 * @return The entries the table knows, each with `combo` (for example "Super+Space").
+	 */
+	function doneKeys( wanted ) {
+		var byId = {};
+		try { for ( var r in new bxos.Shortcuts().show() ) byId[ r.id ] = r.keys; } catch ( any e ) { byId = {}; }
+		var out = [];
+		for ( var w in arguments.wanted ) {
+			if ( !len( byId[ w.id ] ?: "" ) ) continue;
+			out.append( { id: w.id, label: w.label ?: w.id, combo: byId[ w.id ] } );
+		}
+		return out;
 	}
 
 	/**

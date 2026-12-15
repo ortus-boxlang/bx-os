@@ -671,10 +671,13 @@ copy_brand_assets() {
 # bootstrap.tar.gz, set by the web installer and by `bxos update apply`. Without it (a checkout, setup-local.sh) the bundle is "local":
 # bxos update never offers a release bundle over it.
 record_bundle() {
-	local dest="${XDG_DATA_HOME:-$HOME/.local/share}/bxos" sha="${BXOS_BUNDLE_SHA256:-}"
+	local dest="${XDG_DATA_HOME:-$HOME/.local/share}/bxos" sha="${BXOS_BUNDLE_SHA256:-}" text
 	[[ -d "$dest" ]] || return 0
-	if [[ "$sha" =~ ^[0-9a-f]{64}$ ]]; then printf '{"source":"release","sha256":"%s","version":"%s"}\n' "$sha" "${BXOS_BUNDLE_VERSION:-}" > "$dest/bundle.json"
-	else printf '{"source":"local"}\n' > "$dest/bundle.json"; fi
+	if [[ "$sha" =~ ^[0-9a-f]{64}$ ]]; then text="$(printf '{"source":"release","sha256":"%s","version":"%s"}' "$sha" "${BXOS_BUNDLE_VERSION:-}")"
+	else text='{"source":"local"}'; fi
+	# written only when it changes, so running the install again changes nothing
+	[[ -f "$dest/bundle.json" && "$(cat "$dest/bundle.json")" == "$text" ]] && return 0
+	printf '%s\n' "$text" > "$dest/bundle.json"
 }
 # All the bundle files: wallpapers, icon sets, brand images, then the record.
 install_bundle() { copy_wallpapers && copy_icon_sets && copy_brand_assets && record_bundle; }

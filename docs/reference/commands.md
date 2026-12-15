@@ -65,7 +65,7 @@ Set up the machine, see where it stands, keep it current.
 
 ### `bxos init` {#bxos-init}
 
-The setup wizard: asks the questions, shows a review, then installs on a progress screen (press v for the live log) and keeps a log file.
+The setup wizard: asks every Setup question ahead of time, shows a review, then installs on a progress screen (press v for the live log) and keeps a log file. The install itself asks nothing (--defaults).
 
 ```text
 bxos init [--from=FILE] [--fresh | --rerun] [--plain] | init --answers=FILE [--yes [--screen]] [--dry-run] [--json] | init --print-answers [--from-system] [--json] | init --export=FILE [--force]

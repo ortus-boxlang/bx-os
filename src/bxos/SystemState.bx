@@ -134,8 +134,8 @@ class SystemState {
 
 	function scan( spec ) {
 		var out = { answers: {}, installed: {} };
-		// the laptop power question is a yes on a laptop and a no (ignored) on a desktop
-		for ( var pg0 in arguments.spec.pages ) for ( var q0 in pg0.questions ) if ( ( q0.id ?: "" ) == "power_setup" ) out.answers.power_setup = hasBattery();
+		// the laptop power tools (a fixed base answer, no longer a question): a yes on a laptop and a no (ignored) on a desktop
+		out.answers.power_setup = hasBattery();
 		// the Input page's hidden answer: which Apple Magic and Logitech devices are paired or plugged in (sysfs, no root)
 		for ( var pg1 in arguments.spec.pages ) for ( var q1 in pg1.questions ) if ( ( q1.id ?: "" ) == "input_detected" ) out.answers.input_detected = inputDetected();
 		for ( var pg2 in arguments.spec.pages ) for ( var q2 in pg2.questions ) if ( ( q2.id ?: "" ) == "fingerprint_detected" ) out.answers.fingerprint_detected = fingerprintDetected();
@@ -149,16 +149,31 @@ class SystemState {
 		return out;
 	}
 
-	// The wizard's starting answers for a mode: tune (saved answers merged with what the system has), rerun (saved only) or fresh (none).
-	// Lists are joined (nothing you saved is dropped, nothing installed is missed); a single choice follows the system when it says something.
+	/**
+	 * The wizard's starting answers for a mode. tune: the saved answers merged with what the system has (a single choice follows the system
+	 * when it says something). pending: the same, but a saved single choice wins (Setup has not run yet, so the system still has the
+	 * install's defaults, not your choices). rerun: the saved answers only. fresh: none. In tune and pending, lists are joined (nothing you
+	 * saved is dropped, nothing installed is missed) and what the machine is (hardwareKeys()) always comes from the system.
+	 *
+	 * @param saved The saved answers (a struct question id -> value).
+	 * @param detected What the system has (scan().answers).
+	 * @param mode "tune", "pending", "rerun" or "fresh".
+	 *
+	 * @return A struct question id -> value.
+	 */
 	function startingAnswers( saved, detected, mode ) {
 		if ( arguments.mode == "fresh" ) {
 			var fresh = {};
 			// what the machine is, not what the user chose: the laptop answer and the input devices found
-			for ( var fk in [ "power_setup", "input_detected", "fingerprint_detected" ] ) if ( structKeyExists( arguments.detected, fk ) ) fresh[ fk ] = arguments.detected[ fk ];
+			for ( var fk in hardwareKeys() ) if ( structKeyExists( arguments.detected, fk ) ) fresh[ fk ] = arguments.detected[ fk ];
 			return fresh;
 		}
 		if ( arguments.mode == "rerun" ) return arguments.saved;
+		if ( arguments.mode == "pending" ) {
+			var mine = startingAnswers( arguments.saved, arguments.detected, "tune" );
+			for ( var sk in structKeyArray( arguments.saved ) ) if ( !isArray( arguments.saved[ sk ] ) && !arrayFind( hardwareKeys(), sk ) ) mine[ sk ] = arguments.saved[ sk ];
+			return mine;
+		}
 		var out = {};
 		for ( var k in structKeyArray( arguments.saved ) ) out[ k ] = arguments.saved[ k ];
 		for ( var k2 in structKeyArray( arguments.detected ) ) {
@@ -172,6 +187,15 @@ class SystemState {
 			} else out[ k2 ] = d;
 		}
 		return out;
+	}
+
+	/**
+	 * The answers that say what the machine is, not what you chose: always taken from the system.
+	 *
+	 * @return An array of question ids.
+	 */
+	function hardwareKeys() {
+		return [ "power_setup", "input_detected", "fingerprint_detected" ];
 	}
 
 	// Marks installed options in the spec (option.installed = true) so the wizard can show them.

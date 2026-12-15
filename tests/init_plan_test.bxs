@@ -21,7 +21,8 @@ testkit.check( "hyprland step carries the terminal only; the layout is a welcome
 
 testkit.check( "xremap has no build to pick", cmd( ip.plan( { mac_keys: true } ), "xremap" ) == "bxos setup xremap" );
 testkit.check( "the Mac key style is set first, with the keyboard (a PC swaps Alt and Win, an Apple keyboard does not)", cmd( ip.plan( { mac_keys: true } ), "key-style" ) == "bxos keys style mac --keyboard=pc" && cmd( ip.plan( { mac_keys: true, keyboard_type: "apple" } ), "key-style" ) == "bxos keys style mac --keyboard=apple" && allIds( ip.plan( { mac_keys: true } ) ).startsWith( "key-style," ) );
-testkit.check( "xremap is always set up, with or without Mac keys (copy and paste are remaps in both styles)", find( "xremap", allIds( ip.plan( { mac_keys: false } ) ) ) > 0 && find( "key-style", allIds( ip.plan( { mac_keys: false } ) ) ) == 0 );
+testkit.check( "xremap is always set up, with or without Mac keys (copy and paste are remaps in both styles)", find( "xremap", allIds( ip.plan( { mac_keys: false } ) ) ) > 0 && find( "xremap", allIds( ip.plan( {} ) ) ) > 0 );
+testkit.check( "a no to Mac keys sets the traditional style (the install turns them on); no answer sets nothing", cmd( ip.plan( { mac_keys: false } ), "key-style" ) == "bxos keys style traditional" && find( "key-style", allIds( ip.plan( {} ) ) ) == 0 );
 
 p = ip.plan( { terminal: "ghostty", terminals_extra: [ "kitty", "foot" ] } );
 testkit.check( "terminals: default plus extras in one step", cmd( p, "terminal" ) == "bxos setup terminal --default=ghostty --also=kitty,foot" );
@@ -145,13 +146,15 @@ testkit.check( "the default terminal follows the terminal answer", cmd( ip.plan(
 p = ip.plan( { ai_agents: [ "claude-code", "codex-cli" ], ai_default: "codex-cli" } );
 testkit.check( "agents are installed, a keyring is checked, and the default is set", cmd( p, "welcome-apps" ) == "bxos install claude-code codex-cli tmux" && cmd( p, "secrets-setup" ) == "bxos secrets setup" && cmd( p, "ai-default" ) == "bxos ai default codex-cli" );
 testkit.check( "no step asks for a key: keys are typed on the AI page and stored there", find( "key-", ids( p ) ) == 0 );
-testkit.check( "the keyring check comes after the install and before the default", ids( p ) == "agent-skills,welcome-apps,secrets-setup,ai-default" );
+testkit.check( "the agents install first, then their skills, the keyring check and the default", ids( p ) == "welcome-apps,agent-skills,secrets-setup,ai-default" );
 p = ip.plan( { ai_agents: [ "claude-code", "gemini-cli" ], key_ANTHROPIC_API_KEY: "stored", ai_global_keys: [ "ANTHROPIC_API_KEY", "GEMINI_API_KEY" ] } );
 testkit.check( "a global export is planned only for a key that was stored", cmd( p, "global-ANTHROPIC_API_KEY" ) == "bxos secrets global on ANTHROPIC_API_KEY" && find( "global-GEMINI_API_KEY", ids( p ) ) == 0 );
 p = ip.plan( { ai_agents: [ "pi-agent" ], boxy_key_OPENROUTER_API_KEY: "stored", ai_global_keys: [ "OPENROUTER_API_KEY" ] } );
 testkit.check( "a key stored on the Boxy page can be exported too", cmd( p, "global-OPENROUTER_API_KEY" ) == "bxos secrets global on OPENROUTER_API_KEY" );
 p = ip.plan( { boxy: "now", boxy_model: "cloud", boxy_provider: "openrouter" } );
 testkit.check( "a cloud Boxy gets its model step after Boxy is made", cmd( p, "boxy-model" ) == "bxos boxy model cloud openrouter" && arrayFind( p.steps.map( function( s ) { return s.id; } ), "boxy" ) > 0 );
+pw = ip.plan( { boxy: "now", boxy_model: "cloud", boxy_provider: "openrouter", theme_name: "nord" }, {}, "all" ).steps.map( function( s ) { return s.id; } );
+testkit.check( "in the whole plan the model step stays after Boxy is made (an AI step, so it goes last)", ip.isAiStep( "boxy-model" ) && arrayFind( pw, "boxy-model" ) > arrayFind( pw, "boxy" ) && arrayFind( pw, "boxy" ) > arrayFind( pw, "bx-agents" ) );
 testkit.check( "a local Boxy has no model step", find( "boxy-model", ids( ip.plan( { boxy: "now", boxy_model: "local" } ) ) ) == 0 );
 testkit.check( "Local AI later downloads nothing", find( "ai-setup", ids( ip.plan( { ai_local_when: "later", ai_local: [ "llamacpp", "ollama" ] } ) ) ) == 0 && find( "ollama", ids( ip.plan( { ai_local_when: "later", ai_local: [ "ollama" ] } ) ) ) == 0 );
 testkit.check( "Local AI now keeps the setup step", find( "ai-setup", ids( ip.plan( { ai_local_when: "now", ai_local: [ "llamacpp" ] } ) ) ) > 0 );
@@ -206,7 +209,7 @@ testkit.check( "files without any place are told what to do", p.pending.len() ==
 testkit.check( "nothing is added when nothing is asked", find( "nas-add", ids( ip.plan( {} ) ) ) == 0 && find( "backup-remote", ids( ip.plan( {} ) ) ) == 0 && find( "backup-config-off", ids( ip.plan( {} ) ) ) == 0 );
 // every password manager the wizard offers is a Security app of the catalog, and the plan installs it by that id
 cat = new bxos.Catalog();
-pages = jsonDeserialize( new bxos.WizardData().demoPages() ).pages;
+pages = jsonDeserialize( new bxos.WizardData().welcomePages() ).pages;
 pmValues = [];
 for ( pg in pages ) for ( q in pg.questions ) if ( compare( ( q.id ?: "" ), "password_manager" ) == 0 ) for ( o in q.options ) pmValues.append( o.value );
 testkit.check( "the wizard offers none and ten password managers, none first and by default", pmValues.len() == 11 && pmValues[ 1 ] == "none" );
@@ -245,10 +248,24 @@ function hasId( p, id ) { return arrayFind( p.steps.map( function( s ) { return 
 testkit.check( "install stage: the shell, terminals, apps and the runner, nothing you see change", hasId( pi, "hyprland" ) && hasId( pi, "terminal" ) && hasId( pi, "apps-basic" ) && !hasId( pi, "theme" ) && !hasId( pi, "bar" ) && !hasId( pi, "dock" ) && !hasId( pi, "ai-setup" ) && !hasId( pi, "boxy" ) && hasId( pi, "launcher" ) && !hasId( pi, "night-shift" ) && !hasId( pi, "welcome-apps" ) );
 testkit.check( "welcome stage: its packages first, then the theme and AI (the runner is in the install)", pw.steps[ 1 ].id == "welcome-apps" && hasId( pw, "theme" ) && hasId( pw, "ai-setup" ) && hasId( pw, "boxy" ) && hasId( pw, "night-shift" ) && !hasId( pw, "launcher" ) && !hasId( pw, "launcher-setup" ) && !hasId( pw, "gestures" ) );
 testkit.check( "welcome stage: the AI setup is the last part", pw.steps[ pw.steps.len() ].id == "boxy" && arrayFind( pw.steps.map( function( x ) { return x.id; } ), "night-shift" ) < arrayFind( pw.steps.map( function( x ) { return x.id; } ), "ai-setup" ) && arrayFind( pw.steps.map( function( x ) { return x.id; } ), "theme" ) < arrayFind( pw.steps.map( function( x ) { return x.id; } ), "ai-setup" ) );
-testkit.check( "welcome stage: nothing of the install", !hasId( pw, "hyprland" ) && !hasId( pw, "terminal" ) && !hasId( pw, "apps-basic" ) && !hasId( pw, "xremap" ) && !hasId( pw, "session" ) );
-testkit.check( "the two stages together are the whole plan", pi.steps.len() + pw.steps.len() == pa.steps.len() );
+testkit.check( "welcome stage: nothing that only the install runs", !hasId( pw, "hyprland" ) && !hasId( pw, "apps-basic" ) && !hasId( pw, "xremap" ) && !hasId( pw, "session" ) && !hasId( pw, "launcher" ) );
+testkit.check( "a base step whose question is in Setup runs in both stages", hasId( pi, "terminal" ) && hasId( pw, "terminal" ) );
+both = pa.steps.filter( function( s ) { return ip.stageOf( s.id ) == "both"; } ).len();
+testkit.check( "the two stages together are the whole plan (the steps of both counted once)", pi.steps.len() + pw.steps.len() - both == pa.steps.len() && both > 0 );
 testkit.check( "welcome-apps holds the welcome packages, the install apps step holds none of them", cmd( pw, "welcome-apps" ) == "bxos install claude-code tmux wlsunset" && cmd( pi, "apps-basic" ) == "bxos install" && cmd( pi, "welcome-apps" ) == "" );
-testkit.check( "isWelcomeStep: exact ids and prefixes", ip.isWelcomeStep( "theme" ) && ip.isWelcomeStep( "wallpaper-pack-nature" ) && ip.isWelcomeStep( "key-OPENAI_API_KEY" ) && !ip.isWelcomeStep( "hyprland" ) && !ip.isWelcomeStep( "apps" ) && !ip.isWelcomeStep( "keys" ) && !ip.isWelcomeStep( "key-style" ) );
+testkit.check( "isWelcomeStep: Setup steps and the steps of both", ip.isWelcomeStep( "theme" ) && ip.isWelcomeStep( "wallpaper-pack-nature" ) && ip.isWelcomeStep( "key-OPENAI_API_KEY" ) && ip.isWelcomeStep( "apps" ) && ip.isWelcomeStep( "key-style" ) && !ip.isWelcomeStep( "hyprland" ) && !ip.isWelcomeStep( "apps-basic" ) );
+testkit.check( "isInstallStep: base steps and the steps of both", ip.isInstallStep( "hyprland" ) && ip.isInstallStep( "key-style" ) && ip.isInstallStep( "default-browser" ) && !ip.isInstallStep( "apps" ) && !ip.isInstallStep( "git-name" ) && !ip.isInstallStep( "theme" ) );
+// the split, pinned: what the install runs alone, what both stages run, and that every other step is Setup's
+testkit.check( "the install-only steps", ip.installStepIds().toList( "," ) == "language,locale,hyprland,power-setup,update-channel,update-notifications,gestures,boot-splash,login-screen,session,icons,xremap,toolchain-rust,runner-apps,apps-basic,launcher-setup,launcher,menu" );
+testkit.check( "the steps of both stages", ip.bothStepIds().toList( "," ) == "key-style,terminal,java,boxlang,scheduler,default-filemanager,strata-integrations,default-browser,default-images,default-pdf,default-terminal,dock-apps" );
+movedIds = [ "git-name", "git-email", "ssh-key", "git-signing", "shell", "editor-lazyvim", "toolchain-node", "toolchain-php", "laravel", "boxlang-vscode", "containers", "docker-compat", "db-engine", "db-postgres", "mail-start", "vm-windows", "vm-linux", "android", "nas-setup", "nas-add", "nas-mount", "nas-auto", "nas-use", "backup-remote", "backup-init-nas", "backup-default", "backup-schedule", "backup-snapshots", "backup-config-off", "apps", "gaming", "vpn-nordvpn", "web-google", "dotfiles", "input-devices" ];
+testkit.check( "the moved pages' steps are Setup steps", movedIds.every( function( id ) { return ip.stageOf( id ) == "welcome"; } ) );
+// the defaults of every page give the install the base system and leave the rest to Setup
+dflt = new bxos.WizardApp( jsonDeserialize( new bxos.WizardData().allPages() ), {} ).finalAnswers();
+for ( bk in new bxos.WizardData().baseAnswers() ) dflt[ bk ] = new bxos.WizardData().baseAnswers()[ bk ];
+di = ip.plan( dflt, {}, "install" );
+testkit.check( "install defaults: the base system, Java 21 and Rust, the update channel and power tools", hasId( di, "hyprland" ) && hasId( di, "apps-basic" ) && hasId( di, "java" ) && hasId( di, "toolchain-rust" ) && hasId( di, "update-channel" ) && hasId( di, "power-setup" ) && hasId( di, "key-style" ) && hasId( di, "default-browser" ) && hasId( di, "terminal" ) );
+testkit.check( "install defaults: no Setup step (no git, containers, apps bundle or theme)", di.steps.every( function( s ) { return ip.isInstallStep( s.id ); } ) && !hasId( di, "containers" ) && !hasId( di, "apps" ) && !hasId( di, "git-signing" ) && !hasId( di, "theme" ) );
 testkit.check( "only welcome answers: the install stage has nothing of its own to do", ip.plan( { theme_name: "nord" }, {}, "install" ).steps.filter( function( s ) { return !always( s.id ); } ).len() == 0 );
 
 // ---- Local AI: more than one tool can be installed; llama.cpp is the one BxOS manages

@@ -26,6 +26,16 @@ shown() { run "$binary" wizard state --answers="$1" --json | jq -r '[.data.pages
 run "$binary" wizard state --answers="$tmp/s2.json" --json | jq -e '.data.answers.ai_local_picks == "small" and .data.steps > 5 and ([.data.pages[] | select(.visible)] | length) > 5 and (.data.pages[0].questions[0] | has("visible"))' >/dev/null || fail 'state: answers, steps and pages'
 run "$binary" wizard state --json | jq -e '.ok and (.data.pages | length) > 5' >/dev/null || fail 'state without an answers file'
 [[ "$(code "$binary" wizard state --answers="$tmp/missing.json")" == 4 ]] || fail 'state: a missing answers file exits 4'
+# state: each page's chapter, the optional More pages and the closing page with its keys
+run "$binary" wizard state --json > "$tmp/st.json"
+jq -e '[.data.pages[] | select(.chapter == "Look and feel") | .id] == ["theme_page","desktop_feel","input_extras"] and ([.data.pages[] | select(.optional) | .id] == ["backups","machines"])' "$tmp/st.json" >/dev/null || fail "state: chapters and optional pages: $(jq -c '[.data.pages[] | [.id, .chapter, .optional]]' "$tmp/st.json")"
+jq -e '.data.pages[-1] | .id == "done" and .kind == "done" and (.questions | length) == 0 and (.keys | length) >= 5 and (.keys[0] | .combo == "Super+Space" and (.label | length) > 0)' "$tmp/st.json" >/dev/null || fail "state: the closing page: $(jq -c '.data.pages[-1]' "$tmp/st.json")"
+jq -e '[.data.pages[] | select(.kind != "done")] | all(.kind == "questions")' "$tmp/st.json" >/dev/null || fail 'state: the other pages are question pages'
+# state starts from your saved answers (what the terminal wizard saved), under the panel's own
+mkdir -p "$tmp/cfg/bxos"; printf '{"git_name":"Ada Lovelace","shell":"fish"}' > "$tmp/cfg/bxos/answers.json"
+printf '{"shell":"zsh"}' > "$tmp/p.json"
+run "$binary" wizard state --answers="$tmp/p.json" --json | jq -e '.data.answers.git_name == "Ada Lovelace" and .data.answers.shell == "zsh"' >/dev/null || fail 'state: saved answers fill in, the panel wins'
+rm -f "$tmp/cfg/bxos/answers.json"
 printf '{"theme_name":"nord"}' > "$tmp/a.json"
 # the plan, a dry run, nothing run
 : > "$LOG"
@@ -49,9 +59,9 @@ rm -f "$marker"; : > "$LOG"
 run "$binary" wizard apply --answers="$tmp/a.json" --live-done --yes --json >/dev/null
 ! grep -q 'theme set' "$LOG" && ! grep -q 'appearance workspaces' "$LOG" || fail "--live-done left live steps in: $(cat "$LOG")"
 
-# a failing step is reported with its error and the run goes on: exit 7. (Most welcome steps are optional and are skipped instead; the install stage's are not.)
+# a failing step is reported with its error and the run goes on: exit 7. (Most Setup steps are optional and are skipped instead; the shell step is not.)
 printf '{"shell":"zsh","terminal":"ghostty"}' > "$tmp/i.json"
-: > "$LOG"; rc=0; FAIL_SHELL=1 run "$binary" wizard apply --stage=install --answers="$tmp/i.json" --yes --json > "$tmp/bad.out" || rc=$?
+: > "$LOG"; rc=0; FAIL_SHELL=1 run "$binary" wizard apply --stage=welcome --answers="$tmp/i.json" --yes --json > "$tmp/bad.out" || rc=$?
 [[ "$rc" == 7 ]] || fail "exit was $rc, wanted 7: $(head -c 600 "$tmp/bad.out")"
 jq -e 'select(.event == "step" and .status == "failed") | .id == "shell" and .exit == 3 and .output == "boom"' "$tmp/bad.out" >/dev/null || fail "the failed step line: $(cat "$tmp/bad.out")"
 jq -e 'select(.event == "step" and .id == "terminal" and .status == "done")' "$tmp/bad.out" >/dev/null || fail 'steps after the failure ran'

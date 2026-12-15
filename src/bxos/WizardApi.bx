@@ -69,12 +69,14 @@ class WizardApi {
 	/**
 	 * The pages with the answers filled in and each page and question marked shown or hidden.
 	 *
-	 * The answers file may be partial (or missing: then only the defaults and this machine's current answers apply). A question without
-	 * an answer has its default. Secret questions never carry a value (only "stored" once the panel saved the key in the keyring).
+	 * The answers file may be partial (or missing: then only the defaults, your saved answers in ~/.config/bxos/answers.json and this
+	 * machine's current answers apply). A question without an answer has its default. Secret questions never carry a value (only "stored" once the panel saved the key in the keyring).
 	 *
 	 * @param stage "welcome" (default) or "install".
 	 * @param file The answers file the panel keeps, or "" for none.
-	 * @param asJson True prints the JSON envelope with { stage, steps, pages, answers }; a page has `live` when `wizard apply --page=ID` applies its steps at once.
+	 * @param asJson True prints the JSON envelope with { stage, steps, pages, answers }. A page has `chapter` (the side list's group, "" for none),
+	 *        `optional` (a More page, skipped unless opened), `kind` ("questions", or "done" for the closing page, which has `keys`: [ { id, label,
+	 *        combo } ]) and `live` when `wizard apply --page=ID` applies its steps at once.
 	 *
 	 * @return The exit code: 0, 2 for an unknown stage, 4 for an unreadable answers file.
 	 */
@@ -86,16 +88,21 @@ class WizardApi {
 			preset = new bxos.util.JsonStore().load( arguments.file, "" );
 			if ( !isStruct( preset ) ) return variables.out.precondition( "cannot read the answers file " & arguments.file & " (missing, or not a JSON object)", arguments.asJson );
 		}
-		// this machine's own answers first, the panel's on top
+		// your saved answers (the terminal wizard's), with what this machine has; the panel's on top. Before Setup has run, a saved choice
+		// wins over what the system has (the system still has the install's defaults)
 		var base = {};
-		try { base = new bxos.SystemState().scan( sp ).answers; } catch ( any e ) { base = {}; }
+		try {
+			var sys = new bxos.SystemState();
+			base = sys.startingAnswers( variables.initCmd.loadSaved(), sys.scan( sp ).answers, variables.initCmd.setupDone() ? "tune" : "pending" );
+		} catch ( any e ) { base = {}; }
 		for ( var k in preset ) base[ k ] = preset[ k ];
 		var app = new bxos.WizardApp( sp, base );
 		var pages = [];
 		var n = 0;
 		for ( var pg in sp.pages ) {
 			n++;
-			var entry = { id: pg.id, title: pg.title ?: "", intro: pg.intro ?: "", visible: app.pageVisible( n ), step: app.stepOf( n ), live: arguments.stage == "welcome" && structKeyExists( variables.welcome.livePages(), pg.id ), questions: [] };
+			var entry = { id: pg.id, title: pg.title ?: "", intro: pg.intro ?: "", chapter: pg.chapter ?: "", optional: pg.optional ?: false, kind: pg.kind ?: "questions", visible: app.pageVisible( n ), step: app.stepOf( n ), live: arguments.stage == "welcome" && structKeyExists( variables.welcome.livePages(), pg.id ), questions: [] };
+			if ( entry.kind == "done" ) entry.keys = pg.keys ?: [];
 			for ( var q in pg.questions ) {
 				var item = duplicate( q );
 				item.visible = app.isVisible( q );
