@@ -240,16 +240,22 @@ phase_finish() {
 }
 
 # phase_screens (CI only, never in a published image): first boot answers itself from a file, so the image boots unattended to the desktop
-# and Setup opens by itself at the first login (try/factory/screens.py takes the pictures). Account sam, password "bxos-screens".
+# and Setup opens by itself at the first login (try/factory/screens.py takes the pictures). Account sam, with a random password nobody needs (the first login is automatic).
 phase_screens() {
 	attach; mount_all
 	install -d -m 700 "$mnt/etc/bxos-ci"
+	local pw; pw=$(head -c 18 /dev/urandom | base64 | tr -d '/+=')
 	cat > "$mnt/etc/bxos-ci/first-boot.json" <<-J
-	{"full_name":"Sam Demo","username":"sam","password":"bxos-screens","password_again":"bxos-screens","locale":"en_US.UTF-8","keyboard":"us","timezone":"UTC","hostname":"bxos","git_name":"Sam Demo","git_email":"sam@example.com","ssh_key":"no","git_signing":"no"}
+	{"full_name":"Sam Demo","username":"sam","password":"$pw","password_again":"$pw","locale":"en_US.UTF-8","keyboard":"us","timezone":"UTC","hostname":"bxos","git_name":"Sam Demo","git_email":"sam@example.com","ssh_key":"no","git_signing":"no"}
 	J
 	chmod 600 "$mnt/etc/bxos-ci/first-boot.json"
 	install -d "$mnt/etc/systemd/system/bxos-first-boot.service.d"
 	printf '[Service]\nExecStart=\nExecStart=/usr/local/bin/bxos first-boot --answers=/etc/bxos-ci/first-boot.json\n' > "$mnt/etc/systemd/system/bxos-first-boot.service.d/screens.conf"
+	# the first login is automatic, as `bxos login autologin on` would write it (greetd runs initial_session once, at its first start)
+	local cmd; cmd=$(sed -n 's/^Exec=//p' "$mnt/usr/share/wayland-sessions/bxos.desktop" 2>/dev/null | head -1)
+	[[ -n "$cmd" ]] || cmd="uwsm start -e -D Hyprland hyprland.desktop"
+	[[ -f "$mnt/etc/greetd/config.toml" ]] || { echo "screens: no /etc/greetd/config.toml" >&2; exit 1; }
+	grep -q '^\[initial_session\]' "$mnt/etc/greetd/config.toml" || printf '\n[initial_session]\ncommand = "%s"\nuser = "sam"\n' "$cmd" >> "$mnt/etc/greetd/config.toml"
 	echo "screens: first boot answers itself (a CI image for screenshots; never publish it)"
 }
 
