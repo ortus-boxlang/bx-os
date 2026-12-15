@@ -132,6 +132,13 @@ local function reload(keepAnswers, done)
 				answers[k] = v
 			end
 			phase = "pages"
+		else
+			-- a question that just showed (Apps: Basic to Customize) starts from its default; an answer you gave is kept
+			for k, v in pairs(data.answers or {}) do
+				if answers[k] == nil then
+					answers[k] = v
+				end
+			end
 		end
 		if done ~= nil then
 			done()
@@ -431,7 +438,9 @@ local function applyAll(upto)
 	panel.setWantsSecondTicks(true)
 	render()
 	local file = answersThrough(upto)
-	local cmd = shellQuote(bxos.command()) .. " wizard apply --answers=" .. shellQuote(file) .. " --live-done --yes --json > " .. shellQuote(dataFile("apply.jsonl")) .. " 2>&1; " .. OPEN
+	-- the last page's Next applied every live page already; Skip the rest did not apply the page you are on, so the live pages run again
+	local liveDone = upto == nil and " --live-done" or ""
+	local cmd = shellQuote(bxos.command()) .. " wizard apply --answers=" .. shellQuote(file) .. liveDone .. " --yes --json > " .. shellQuote(dataFile("apply.jsonl")) .. " 2>&1; " .. OPEN
 	noctalia.runAsync({ "sh", "-c", cmd })
 end
 
@@ -485,7 +494,7 @@ local function skipAll()
 	end)
 end
 
--- Skip the rest: keep this page's keys, then apply the pages so far (the live ones again are skipped by --live-done) and end Setup.
+-- Skip the rest: keep this page's keys, then apply the pages so far (the live ones again, this page's included) and end Setup.
 local function skipRest()
 	local page = currentPage()
 	if page == nil then
