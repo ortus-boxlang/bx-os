@@ -144,7 +144,7 @@ local function reload(keepAnswers, done)
 			done()
 		end
 		render()
-	end)
+	end, 90000) -- the state scans the system: up to a minute and a half on a slow machine
 end
 
 -- One answer changed: keep it, recompute what shows, redraw at once.

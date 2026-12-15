@@ -27,17 +27,25 @@ run init --answers="$tmp/rofi.json" --dry-run --json | jq -e '[.data.steps[] | s
 mkdir -p "$(dirname "$marker")"; echo done > "$marker"
 run welcome status --json | jq -e '.data.done == true' >/dev/null || fail 'status: done after the marker'
 export LOG="$tmp/noctalia.log"; : > "$LOG"
-stub noctalia 'echo "$*" >> "$LOG"'
+stub noctalia 'echo "$*" >> "$LOG"; [[ "$*" == "msg plugins list" ]] && echo "bxos/setup [local] 1.0.0 enabled"; true'
 [[ "$(code welcome --first-login)" == 0 ]] || fail '--first-login exits 0 when done'
 [[ ! -s "$LOG" ]] || fail "--first-login called noctalia although the welcome is done: $(cat "$LOG")"
 # plain `bxos welcome` (the Setup menu and the quick tile) opens the panel even when it is done
 [[ "$(code welcome)" == 0 ]] || fail 'welcome exits 0'
-grep -qx 'msg panel-toggle bxos/setup:panel' "$LOG" || fail "welcome opens the setup panel: $(cat "$LOG" 2>&1)"
+grep -qx 'msg panel-open bxos/setup:panel' "$LOG" && ! grep -q 'panel-toggle' "$LOG" || fail "welcome opens the setup panel: $(cat "$LOG" 2>&1)"
 run welcome --json | jq -e '.data.opened == true' >/dev/null || fail 'welcome --json says opened'
 # and the session's launch while it is not done opens the panel too
 rm -f "$marker"; : > "$LOG"
 [[ "$(code welcome --first-login)" == 0 ]] || fail '--first-login exits 0'
-grep -qx 'msg panel-toggle bxos/setup:panel' "$LOG" || fail "the first login opens the setup panel: $(cat "$LOG" 2>&1)"
+grep -qx 'msg panel-open bxos/setup:panel' "$LOG" || fail "the first login opens the setup panel: $(cat "$LOG" 2>&1)"
+[[ "$(head -1 "$LOG")" == 'msg plugins list' ]] || fail "the first login asks Noctalia for its plugins first: $(cat "$LOG")"
+# a Noctalia that has not loaded the Setup plugin yet: the first login waits, then gives up with exit 4 and opens nothing
+: > "$LOG"; stub noctalia 'echo "$*" >> "$LOG"; true'
+[[ "$(BXOS_WELCOME_WAIT=0 code welcome --first-login)" == 4 ]] || fail 'the first login gives up when Noctalia never loads the plugin'
+! grep -q 'panel-open' "$LOG" || fail "the first login opened the panel before Noctalia was ready: $(cat "$LOG")"
+# it is ready on the second check: the panel opens
+: > "$LOG"; stub noctalia 'echo "$*" >> "$LOG"; [[ "$*" == "msg plugins list" ]] && (( $(grep -c "plugins list" "$LOG") > 1 )) && echo "bxos/setup [local]"; true'
+[[ "$(BXOS_WELCOME_WAIT=10 code welcome --first-login)" == 0 ]] && grep -qx 'msg panel-open bxos/setup:panel' "$LOG" || fail "the first login waits for Noctalia, then opens: $(cat "$LOG")"
 # without Noctalia it is a precondition failure (exit 4)
 rm -f "$tmp/bin/noctalia"
 command -v noctalia >/dev/null 2>&1 || [[ "$(code welcome)" == 4 ]] || fail 'welcome without noctalia exits 4'
@@ -47,6 +55,6 @@ run quick list --json | jq -e '.data.tiles | map(select(.id == "welcome")) | .[0
 # the session hook: the generated Hyprland module opens it once, only while the marker is missing
 out="$(run keys render hyprland)"
 hook="$(grep 'bxos welcome' <<<"$out")"
-grep -q 'sleep 8' <<<"$hook" && grep -q 'bxos welcome --first-login' <<<"$hook" && ! grep -q -- '--window' <<<"$hook" || fail 'the session opens the Welcome setup panel'
+! grep -q 'sleep' <<<"$hook" && grep -q 'bxos welcome --first-login' <<<"$hook" && ! grep -q -- '--window' <<<"$hook" || fail 'the session opens the Welcome setup panel'
 grep -qF "test -e \"$marker\"" <<<"$out" || fail 'the hook checks the done marker first'
 echo "welcome tests passed"

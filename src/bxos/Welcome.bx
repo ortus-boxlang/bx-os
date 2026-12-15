@@ -3,7 +3,7 @@
  *
  * The install (`bxos init --defaults`) sets up the base system and asks nothing. The Welcome setup (Setup) asks everything else, in chapters:
  * Look and feel, Your tools, AI and More (optional pages, skipped unless you open them), then a closing page with the keys to remember. It is the Noctalia panel `bxos/setup` (templates/noctalia-plugins/setup), opened with
- * `noctalia msg panel-toggle bxos/setup:panel` and backed by `bxos wizard spec|state|apply` (bxos.WizardApi). Pages that only change how the
+ * `noctalia msg panel-open bxos/setup:panel` and backed by `bxos wizard spec|state|apply` (bxos.WizardApi). Pages that only change how the
  * desktop looks or feels (Theme, Desktop feel) are applied the moment you leave them; the rest is applied together at the end, because it
  * installs packages first. Skip the rest applies the pages you went through and ends Setup; the pages after it run nothing. The Vicinae runner and the trackpad gestures belong to the install, not to this setup.
  *
@@ -133,12 +133,13 @@ class Welcome {
 	 * Opens the Welcome setup panel (the Noctalia plugin bxos/setup).
 	 *
 	 * For the Setup menu, the Welcome setup quick tile and the session at login. The session passes firstLogin so it opens the panel only while the
-	 * done marker is missing; without it the panel always opens. Runs `noctalia msg panel-toggle bxos/setup:panel`.
+	 * done marker is missing, and only once Noctalia has loaded the plugin (waitReady); without it the panel always opens. Runs
+	 * `noctalia msg panel-open bxos/setup:panel` (open, not toggle: a slow Noctalia could get a toggle twice and close the panel at once).
 	 *
 	 * @param asJson True prints a JSON envelope with { opened: true }.
-	 * @param firstLogin True when the session asks: do nothing when the welcome has been done or skipped.
+	 * @param firstLogin True when the session asks: do nothing when the welcome has been done or skipped, and wait for Noctalia first.
 	 *
-	 * @return 0 opened or nothing to do, 4 when Noctalia is not available or does not take the command.
+	 * @return 0 opened or nothing to do, 4 when Noctalia is not available, never got ready, or does not take the command.
 	 */
 	function openPanel( asJson, firstLogin = false ) {
 		if ( arguments.firstLogin && done() ) return 0;
@@ -146,13 +147,44 @@ class Welcome {
 			println( "bxos welcome: Noctalia is not available, so the Welcome setup panel cannot open" );
 			return new bxos.util.Exit().precondition();
 		}
-		var r = variables.proc.exec( [ "noctalia", "msg", "panel-toggle", "bxos/setup:panel" ], 10 );
+		if ( arguments.firstLogin && !waitReady( readyWait() ) ) {
+			println( "bxos welcome: Noctalia did not load the Setup plugin within " & readyWait() & " seconds; open Setup from the menu" );
+			return new bxos.util.Exit().precondition();
+		}
+		var r = variables.proc.exec( [ "noctalia", "msg", "panel-open", "bxos/setup:panel" ], 10 );
 		if ( r.exitCode != 0 ) {
 			println( "bxos welcome: Noctalia could not open the Welcome setup panel (exit " & r.exitCode & ")" );
 			return new bxos.util.Exit().precondition();
 		}
 		if ( arguments.asJson ) println( variables.cli.envelope( "welcome", 0, { opened: true } ) );
 		return 0;
+	}
+
+	/**
+	 * How long the first login waits for Noctalia: BXOS_WELCOME_WAIT seconds, else 180 (a slow machine or VM can take minutes).
+	 *
+	 * @return Seconds, 0 or more.
+	 */
+	function readyWait() {
+		var v = server.system.environment.BXOS_WELCOME_WAIT ?: "";
+		return isNumeric( v ) && v >= 0 ? int( v ) : 180;
+	}
+
+	/**
+	 * Waits until Noctalia answers and has loaded the Setup plugin (`noctalia msg plugins list` names bxos/setup), checking every 2 seconds.
+	 *
+	 * @param seconds How long to wait at most; 0 checks once.
+	 *
+	 * @return True when Noctalia is ready.
+	 */
+	function waitReady( seconds ) {
+		var until = getTickCount() + arguments.seconds * 1000;
+		while ( true ) {
+			var r = variables.proc.exec( [ "noctalia", "msg", "plugins", "list" ], 10 );
+			if ( r.exitCode == 0 && find( "bxos/setup", r.output ?: "" ) ) return true;
+			if ( getTickCount() >= until ) return false;
+			sleep( 2000 );
+		}
 	}
 
 	/**
