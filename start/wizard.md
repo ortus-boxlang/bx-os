@@ -17,7 +17,9 @@ flowchart LR
     D --> F["Summary and saved answers"]
 ```
 
-`bxos init` opens a full-screen form with these pages: **Language**, **Input**, **Developer**, **Toolchains**, **Containers**, **NAS**, **Backups** (with the copy somewhere else), **Apps**, **Extras** and **Import**, then a review screen that lists exactly the commands it will run. With the Customize choice on the Apps page there is one more page per catalog group. Nothing runs until you confirm.
+The install itself asks nothing. `bxos init --defaults` sets up the base system (the desktop, login screen, boot splash, launcher, Mac-style keys, terminal, default apps, Java 21 and Rust, the update channel and the laptop power tools), and every question waits for **Setup**, which opens the first time you log in (see below).
+
+`bxos init` asks the same questions ahead of time, in a full-screen form with the Setup pages: **Theme**, **Desktop feel**, **Input extras**, **Developer**, **Toolchains**, **Containers**, **Apps**, the three AI pages, then the optional **Backups and NAS** and **VMs and Android**, and a review screen that lists exactly the commands it will run. With the Customize choice on the Apps page there is one more page per catalog group. Nothing runs until you confirm. Before Setup has run, it installs the base system and saves your answers, and Setup opens at the next login with them filled in. Once Setup has been done, `bxos init` runs every step.
 
 <video src="../assets/clips/wizard.webm" poster="../assets/screenshots/wizard-welcome.webp" autoplay loop muted playsinline width="100%"></video>
 
@@ -31,23 +33,32 @@ The **Theme** page (in the Welcome setup) lists every theme in `src/resources/th
 
 The installer also puts the BxOS boot splash and login screen in place without asking (`bxos setup boot` and `bxos login enable`; each step is skipped on a machine without Plymouth or greetd). To leave them out, set `boot_splash` or `login_screen` to `false` in an answers file.
 
-The **Input** page also asks about your fingerprint reader, but only when one is found: it turns the fingerprint on for `sudo`, password prompts and the lock screen (never the login screen), and the summary tells you how to enroll a finger. The **Input** page asks about keyboard layouts, natural scrolling, and the shortcut style: "Mac-style Super keys" (on by default) and, when it is on, "Which keyboard do you type on?" (PC: Alt and Win are swapped so Alt acts as Cmd; Apple: no swap). When an Apple Magic or Logitech device is paired or plugged in (or the Mac-style keys are on) it also asks "Input devices" (default: detect); the answer becomes the optional step `bxos input offer`, see [Mice, trackpads and keyboards](../desktop/input.md). Off keeps the Traditional keys (classic Super-key tiling keys). The answers become `bxos keys style` and the xremap setup, which is installed either way because copy, paste, cut and select all are remaps in both styles. See [Shortcuts](../desktop/shortcuts.md).
+The **Input extras** page asks about your fingerprint reader, but only when one is found: it turns the fingerprint on for `sudo`, password prompts and the lock screen (never the login screen), and the summary tells you how to enroll a finger. The **Desktop feel** page asks about keyboard layouts, natural scrolling, and the shortcut style: "Mac-style Super keys" (on by default) and, when it is on, "Which keyboard do you type on?" (PC: Alt and Win are swapped so Alt acts as Cmd; Apple: no swap). When an Apple Magic or Logitech device is paired or plugged in (or the Mac-style keys are on) **Input extras** also asks "Input devices" (default: detect); the answer becomes the optional step `bxos input offer`, see [Mice, trackpads and keyboards](../desktop/input.md). Off keeps the Traditional keys (classic Super-key tiling keys). The install sets the Mac-style keys up by default, and Setup applies your answer at the end. The answers become `bxos keys style` and the xremap setup, which is installed either way because copy, paste, cut and select all are remaps in both styles. See [Shortcuts](../desktop/shortcuts.md).
 
-## The welcome wizard (first login)
+## Setup (first login)
 
-`bxos init` sets up the system: packages, files and tools. It no longer asks about how the desktop looks. Those choices wait until you log in to BxOS for the first time, so you see each change on your real desktop.
+The install sets up the base system and asks nothing. Every choice waits until you log in to BxOS for the first time, so you see each change on your real desktop.
 
-At your first login the Welcome setup opens by itself, once Noctalia is up. It is the Noctalia panel `bxos/setup` (opened with `noctalia msg panel-toggle bxos/setup:panel`, the same as `bxos welcome`), backed by `bxos wizard spec|state|apply`. Its pages are Theme, Desktop feel (tiling or floating windows, how many workspaces the bar shows, the touchpad scroll direction and your keyboard layouts), Input extras (night shift, fingerprint, AirPlay, hot corners), then three AI pages: Coding agents (agents, default agent, orchestration, API keys, skills), Local AI and Boxy.
+At your first login Setup opens by itself, once Noctalia is up. It is the Noctalia panel `bxos/setup` (opened with `noctalia msg panel-toggle bxos/setup:panel`, the same as `bxos welcome`), backed by `bxos wizard spec|state|apply`. The side list groups its pages in chapters:
+
+| Chapter | Pages |
+|---|---|
+| Look and feel | Theme, Desktop feel (tiling or floating windows, workspaces, scroll direction, keyboard layouts, Mac-style keys), Input extras (night shift, fingerprint, hot corners, mouse and trackpad helpers) |
+| Your tools | Developer (git, shell, terminal, SSH key, editor, your dotfiles), Toolchains, Containers (engine, databases, mail catcher), Apps (browser, file manager, VPN, password manager, gaming and the rest) |
+| AI | Coding agents, Local AI, Boxy |
+| More (optional) | Backups and NAS, VMs and Android. Closed by default: Next skips them until you open More in the side list. |
+
+The last page, **You're set**, lists the keys to remember (read from your real shortcuts, so a key you changed shows as you set it) and applies everything. **Skip the rest** (from the second page on) applies the pages you went through and ends Setup; the pages after it run nothing. **Skip setup** ends it with nothing applied.
 
 On **Desktop feel**, choose **Floating, Mac style** or **Floating, Windows style** for a macOS-like desktop where new windows overlap and you move and resize them yourself. The choice floats the windows already on the current workspace and stays on for new windows and later logins. You can still tile one window with **Super+T** (**Super+Alt+T** with Mac-style keys), or choose a tiled layout later with `bxos appearance layout dwindle`.
 
 The Local AI page is one list of tools, and you can tick more than one: llama.cpp (managed by BxOS, ticked by default), Ollama, LM Studio, Jan, KoboldCpp and GPT4All. llama.cpp is the one BxOS sets up and keeps for you (it picks models that fit your hardware); the model picks and tuning questions appear only while it is ticked. The other tools are installed as packages.
 
 - **Theme and Desktop feel apply live.** The moment you leave one of them, its choices are applied, so the colours, windows and keyboard change under the panel. The bar, dock, app grid, clock, weather and screensaver are not asked here any more: change them with `bxos appearance ...`, `bxos time world`, `bxos weather` and `bxos screensaver`, or in the Control Center.
-- **Input extras, Coding agents, Local AI and Boxy apply after the review.** They install packages first (and AI downloads several GB), so they run together on the progress screen.
+- **The rest applies at the end.** It installs packages first (and AI downloads several GB), so it runs together on the progress screen.
 - **The launcher is not a question.** Vicinae is the BxOS launcher and menu, so the install always installs and sets it up (its theme, BxOS's actions and file search), before you first log in. Three-finger trackpad gestures are set up in the install too (they need your `input` group, which a login picks up); an answers file can set `gestures` to `false`. `bxos runner set NAME` still switches it later.
 - **The session opens it once.** When it finishes, or you skip it, BxOS remembers that in `~/.local/state/bxos/welcome-done` and never opens it again by itself. Run it any time with plain `bxos welcome` (it opens the panel), from the menu under Setup, Welcome setup, or from the Welcome setup quick action.
-- **For scripts:** `bxos welcome --answers=FILE --yes` runs the welcome steps from an answers file, and `bxos init --answers=FILE` leaves them out and says how many wait for the first login.
+- **For scripts:** `bxos init --answers=FILE --yes` runs every step, the install and Setup, and marks Setup as done. `bxos welcome --answers=FILE --yes` runs only the Setup steps.
 
 ## An old package database
 
