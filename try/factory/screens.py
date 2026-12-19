@@ -115,7 +115,19 @@ def tour(q, tmp, out, count):
 	@param count The frame counter of the recorder (a one-item list).
 	@return The first frame number of the tour, or None when it never started.
 	"""
-	# the desktop once Setup is done: Setup ends, then the tour starts about 20 seconds after welcome-done
+	# Setup ends on its Done page: click Finish (its green pill) so welcome-done is written and the tour starts about 20 seconds later
+	t0 = time.time()
+	while time.time() - t0 < 900:
+		cur = q.shot(tmp)
+		pill = green_pill(cur) if cur is not None else None
+		if pill is not None:
+			cur.save(os.path.join(out, "14-done.png"))
+			q.click(*pill)
+			print("clicked Finish %d s after Apply" % (time.time() - t0))
+			break
+		time.sleep(5)
+	else:
+		print("no Finish button within 15 minutes")
 	desk, t0 = None, time.time()
 	while time.time() - t0 < 600:
 		time.sleep(5)
