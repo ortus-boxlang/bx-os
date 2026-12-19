@@ -77,9 +77,9 @@ cat > "$tmp/eng/arch-audit" <<'FAKE'
 echo "arch-audit $*" >> "$LOG"
 case "$*" in
 	--help) echo "Usage: arch-audit [OPTIONS]"; echo "  -u, --upgradable  Show only packages that have already been fixed"; echo "      --show-cve    Print the CVE numbers"; [[ "${AJSON:-0}" == 1 ]] && echo "      --json        Print in JSON" ; exit 0 ;;
-	--json) echo '[{"name":"curl","packages":["curl","lib32-curl"],"severity":"High","fixed":"8.5.0-1","issues":["CVE-2023-38545","CVE-2023-38546"]},{"name":"openjpeg2","packages":["openjpeg2"],"severity":"Low","fixed":null,"issues":["CVE-2021-3575"]}]' ;;
-	--show-cve) printf 'curl is affected by CVE-2023-38545, CVE-2023-38546. High risk! Update to 8.5.0-1!\nopenjpeg2 is affected by CVE-2021-3575. Low risk!\n' ;;
-	"") printf 'curl is affected by multiple issues. High risk! Update to 8.5.0-1!\n' ;;
+	--json) echo '[{"name":"AVG-2841","packages":["curl","lib32-curl"],"status":"Fixed","type":"multiple issues","severity":"High","fixed":"8.5.0-1","issues":["CVE-2023-38545","CVE-2023-38546"]},{"name":"AVG-1990","packages":["openjpeg2"],"status":"Vulnerable","type":"denial of service","severity":"Low","fixed":null,"issues":["CVE-2021-3575"]}]' ;;
+	--show-cve) printf "curl is affected by multiple issues. (CVE-2023-38545, CVE-2023-38546). High risk! Update to at least 8.5.0-1!\nopenjpeg2 is affected by denial of service. (CVE-2021-3575). It's required by poppler. Low risk!\n" ;;
+	"") printf 'curl is affected by multiple issues. High risk! Update to at least 8.5.0-1!\n' ;;
 esac
 FAKE
 chmod +x "$tmp/bin"/* "$tmp/eng"/*
@@ -185,8 +185,8 @@ run "$binary" security scan results | grep -q 'hardening index 67' || fail 'resu
 run "$binary" security vulns --json | jq -e '.data.format == "text" and .data.count == 2
 	and (.data.vulns[0] | .package == "curl" and .issues == ["CVE-2023-38545","CVE-2023-38546"] and .severity == "High" and .fixed == "8.5.0-1")
 	and (.data.vulns[1] | .package == "openjpeg2" and .fixed == false and .severity == "Low")' >/dev/null || fail "vulns text: $(run "$binary" security vulns --json)"
-AJSON=1 run "$binary" security vulns --json | jq -e '.data.format == "json" and .data.count == 2
+AJSON=1 run "$binary" security vulns --json | jq -e '.data.format == "json" and .data.count == 3 and .data.vulns[1].package == "lib32-curl" and .data.vulns[0].advisory == "AVG-2841"
 	and (.data.vulns[0] | .package == "curl" and .issues == ["CVE-2023-38545","CVE-2023-38546"] and .severity == "High" and .fixed == "8.5.0-1")
-	and (.data.vulns[1] | .fixed == false)' >/dev/null || fail "vulns json: $(AJSON=1 run "$binary" security vulns --json)"
+	and (.data.vulns[2] | .fixed == false)' >/dev/null || fail "vulns json: $(AJSON=1 run "$binary" security vulns --json)"
 run "$binary" security vulns | grep -q 'bxos system update' || fail 'vulns says how to fix'
 echo "security-scan-test: ok"

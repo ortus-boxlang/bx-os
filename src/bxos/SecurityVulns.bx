@@ -33,21 +33,22 @@ class SecurityVulns {
 		var out = [];
 		for ( var raw in listToArray( arguments.text, chr( 10 ) ) ) {
 			var line = trim( replace( raw, chr( 13 ), "", "all" ) );
-			var m = reFind( "^(\S+) is affected by (.+)\. ([A-Za-z]+) risk!( Update to (\S+)!)?", line, 1, true );
-			if ( !isArray( m.match ) || m.match.len() < 4 || !len( m.match[ 1 ] ) ) continue;
-			var what = m.match[ 3 ];
+			// arch-audit prints "PKG is affected by KINDS. (CVE-1, CVE-2). [It's required by X. ]High risk! Update to at least VER!"; the CVE part
+			// only with --show-cve (arch-audit src/main.rs print_affected).
+			var m = reFind( "^(\S+) is affected by (.+?)\. (\(([^)]*)\)\. )?(It's required by .+?\. )?([A-Za-z]+) risk!( Update to at least (\S+?)!)?", line, 1, true );
+			if ( !isArray( m.match ) || m.match.len() < 7 || !len( m.match[ 1 ] ) ) continue;
+			var what = len( m.match[ 5 ] ) ? m.match[ 5 ] : m.match[ 3 ];
 			var issues = [];
-			if ( reFind( "^(CVE|AVG)-", what ) ) {
-				for ( var c in listToArray( what, "," ) ) issues.append( trim( c ) );
-			} else issues.append( what );
-			var fixed = m.match.len() >= 6 && len( m.match[ 6 ] ) ? m.match[ 6 ] : false;
-			out.append( { "package": m.match[ 2 ], "issues": issues, "severity": m.match[ 4 ], "fixed": fixed } );
+			for ( var c in listToArray( what, "," ) ) issues.append( trim( c ) );
+			var fixed = m.match.len() >= 9 && len( m.match[ 9 ] ) ? m.match[ 9 ] : false;
+			out.append( { "package": m.match[ 2 ], "issues": issues, "severity": m.match[ 7 ], "fixed": fixed } );
 		}
 		return out;
 	}
 
 	/**
-	 * Reads `arch-audit --json` output. The field names differ between versions, so each value is looked for under its likely names.
+	 * Reads `arch-audit --json` output: an array of advisory groups { name (AVG id), packages, status, type, severity, fixed, issues }
+	 * (arch-audit src/types.rs). Other names are still looked for, for older versions.
 	 *
 	 * @param text The output (a JSON array, or an object with an array inside).
 	 *
@@ -63,8 +64,11 @@ class SecurityVulns {
 		if ( !isArray( j ) ) return out;
 		for ( var r in j ) {
 			if ( !isStruct( r ) ) continue;
-			var name = r[ "package" ] ?: ( r.name ?: ( r.pkgname ?: "" ) );
-			if ( !len( name ) && isArray( r.packages ?: "" ) && r.packages.len() ) name = r.packages[ 1 ];
+			// arch-audit 0.2 prints its advisory groups: `name` is the group id (AVG-1234) and `packages` the packages it covers, so
+			// `packages` wins and each package gets its own row.
+			var names = [];
+			if ( isArray( r.packages ?: "" ) ) { for ( var pk in r.packages ) names.append( pk ); }
+			if ( !names.len() ) names.append( r[ "package" ] ?: ( r.pkgname ?: ( r.name ?: "" ) ) );
 			var issues = [];
 			for ( var key in [ "issues", "cves", "cve", "ids" ] ) {
 				if ( isArray( r[ key ] ?: "" ) ) { for ( var x in r[ key ] ) issues.append( isStruct( x ) ? ( x.name ?: ( x.id ?: "" ) ) : x ); break; }
@@ -72,7 +76,7 @@ class SecurityVulns {
 			if ( !issues.len() && len( r.type ?: ( r.kind ?: "" ) ) ) issues.append( r.type ?: r.kind );
 			var fixed = r.fixed ?: ( r.fixed_version ?: "" );
 			if ( isNull( fixed ) || !isSimpleValue( fixed ) || !len( fixed ) ) fixed = false;
-			out.append( { "package": name, "issues": issues, "severity": r.severity ?: "", "fixed": fixed } );
+			for ( var name in names ) out.append( { "package": name, "issues": issues, "severity": r.severity ?: "", "fixed": fixed, "advisory": isArray( r.packages ?: "" ) ? ( r.name ?: "" ) : "" } );
 		}
 		return out;
 	}
