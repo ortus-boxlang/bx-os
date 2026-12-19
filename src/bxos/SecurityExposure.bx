@@ -1,0 +1,183 @@
+/**
+ * `bxos security exposure ...` and `bxos security traffic`: what on this machine others can reach, and what it talks to now (COMMAND-CONTRACT 13.87).
+ *
+ *   security exposure [--json]                  the rows of `bxos ports list` (bxos.Ports) with zone and reachable: local (listens on 127.0.0.1
+ *                                               or ::1), network (the zone allows it, or the firewall is off), blocked (the firewall does not allow it)
+ *   security exposure share PORT [--for=1h] [--yes]   `firewall allow PORT --for=...` (1h when --for is not given)
+ *   security exposure private PORT [--yes]      `firewall close PORT`
+ *   security traffic [--json]                   established connections from `ss -tunpH state established`, not loopback:
+ *                                               { connections: [{ app, pid, remote, port, proto }], apps: [{ app, pids, count, connections }] }
+ *
+ * Exit: 0 ok, 2 usage or a plan, 4 precondition (the firewall is off for share and private), 6 a step failed.
+ */
+class SecurityExposure {
+	/**
+	 * Builds the command.
+	 *
+	 * @param cli The Cli.
+	 * @param runner A test runner (a function( argv, timeout )), or "" to run programs for real.
+	 *
+	 * @return This object.
+	 */
+	function init( cli, runner = "" ) {
+		variables.cli = arguments.cli;
+		variables.out = new bxos.util.Out( variables.cli, "security" );
+		variables.proc = new bxos.util.Proc( arguments.runner );
+		variables.firewall = new bxos.SecurityFirewall( variables.cli, arguments.runner );
+		variables.ports = new bxos.PortsProvider();
+		return this;
+	}
+
+	/**
+	 * Says how far a listening port reaches.
+	 *
+	 * @param address The listen address (PortsProvider.hostOf).
+	 * @param port The port.
+	 * @param proto tcp or udp.
+	 * @param fw { running, target, ports }: whether firewalld runs, the zone's target and every port the zone opens (its own and its services').
+	 *
+	 * @return local, network or blocked.
+	 */
+	function reach( address, port, proto, fw ) {
+		if ( variables.ports.isLoopback( arguments.address ) ) return "local";
+		if ( !arguments.fw.running || arguments.fw.target == "ACCEPT" ) return "network";
+		return variables.firewall.covers( arguments.port, arguments.proto, arguments.fw.ports ) ? "network" : "blocked";
+	}
+
+	/**
+	 * The firewall facts reach() needs, read once.
+	 *
+	 * @return { running, zone, target, ports }.
+	 */
+	function firewallFacts() {
+		var fw = { running: variables.firewall.running(), zone: "", target: "default", ports: [] };
+		if ( !fw.running ) return fw;
+		fw.zone = variables.firewall.activeZone();
+		var z = variables.firewall.zoneInfo( fw.zone );
+		if ( !structCount( z ) ) return fw;
+		fw.target = z.target;
+		for ( var p in z.ports ) fw.ports.append( p );
+		for ( var svc in z.services ) for ( var p in variables.firewall.servicePorts( svc ) ) fw.ports.append( p );
+		return fw;
+	}
+
+	/**
+	 * The exposure rows.
+	 *
+	 * @return { firewall: { running, zone }, ports: [ the Ports rows with zone and reachable ] }.
+	 */
+	function rows() {
+		var fw = firewallFacts();
+		var all = new bxos.Ports( variables.cli, variables.proc.runner() ).rows();
+		for ( var r in all ) {
+			r.zone = fw.zone;
+			r.reachable = reach( r.address ?: "*", r.port, r.proto ?: "tcp", fw );
+		}
+		return { firewall: { running: fw.running, zone: fw.zone }, ports: all };
+	}
+
+	/**
+	 * `exposure`.
+	 *
+	 * @param asJson Whether to answer as JSON.
+	 *
+	 * @return Exit 0.
+	 */
+	function exposureCmd( asJson ) {
+		var d = rows();
+		var lines = [ d.firewall.running ? "firewall on, zone " & d.firewall.zone : "firewall off: every port that listens on the network can be reached" ];
+		for ( var r in d.ports ) lines.append( left( r.port & repeatString( " ", 7 ), 7 ) & left( r.process & repeatString( " ", 16 ), 16 ) & left( r.reachable & repeatString( " ", 9 ), 9 ) & r.address );
+		if ( !d.ports.len() ) lines.append( "Nothing is listening." );
+		return variables.out.say( "ok", d, arguments.asJson, lines );
+	}
+
+	/**
+	 * Parses `ss -tunpH state established`: Netid, Recv-Q, Send-Q, local, peer, process. Loopback connections are left out.
+	 *
+	 * @param text The output.
+	 *
+	 * @return An array of { app, pid, remote, port, proto }.
+	 */
+	function parseTraffic( text ) {
+		var out = [];
+		for ( var line in listToArray( arguments.text, chr( 10 ) ) ) {
+			var parts = listToArray( replace( trim( line ), chr( 9 ), " ", "all" ), " " );
+			if ( parts.len() < 5 ) continue;
+			var proto = lCase( parts[ 1 ] );
+			if ( proto != "tcp" && proto != "udp" ) continue;
+			var localHost = variables.ports.hostOf( parts[ 4 ] );
+			var peer = parts[ 5 ];
+			var peerHost = variables.ports.hostOf( peer );
+			if ( variables.ports.isLoopback( peerHost ) || variables.ports.isLoopback( localHost ) ) continue;
+			var app = ""; var pid = 0;
+			var m = reFind( 'users:\(\("([^"]+)",pid=([0-9]+)', line, 1, true );
+			if ( isArray( m.match ) && m.match.len() >= 3 ) { app = m.match[ 2 ]; pid = int( val( m.match[ 3 ] ) ); }
+			out.append( { app: len( app ) ? app : "?", pid: pid, remote: peerHost, port: int( val( listLast( peer, ":" ) ) ), proto: proto } );
+		}
+		return out;
+	}
+
+	/**
+	 * Groups connections by app, the busiest first.
+	 *
+	 * @param conns The rows of parseTraffic.
+	 *
+	 * @return An array of { app, pids, count, connections }.
+	 */
+	function byApp( conns ) {
+		var groups = {};
+		var order = [];
+		for ( var c in arguments.conns ) {
+			if ( !structKeyExists( groups, c.app ) ) { groups[ c.app ] = { app: c.app, pids: [], count: 0, connections: [] }; order.append( c.app ); }
+			var g = groups[ c.app ];
+			if ( c.pid > 0 && !arrayFind( g.pids, c.pid ) ) g.pids.append( c.pid );
+			g.count++;
+			g.connections.append( c );
+		}
+		var out = order.map( function( a ) { return groups[ a ]; } );
+		arraySort( out, function( a, b ) { return b.count - a.count; } );
+		return out;
+	}
+
+	/**
+	 * `traffic`.
+	 *
+	 * @param asJson Whether to answer as JSON.
+	 *
+	 * @return Exit 0, or 4 when ss is missing.
+	 */
+	function trafficCmd( asJson ) {
+		var r = variables.proc.exec( [ "ss", "-tunpH", "state", "established" ], 15 );
+		if ( r.exitCode == 127 ) return variables.out.precondition( "ss is not installed (iproute2)", arguments.asJson );
+		var conns = parseTraffic( r.output );
+		var apps = byApp( conns );
+		var lines = [];
+		for ( var g in apps ) {
+			lines.append( g.app & " (" & g.count & ")" );
+			for ( var c in g.connections ) lines.append( "  " & c.proto & "  " & c.remote & ":" & c.port );
+		}
+		if ( !lines.len() ) lines.append( "No connections right now." );
+		return variables.out.say( "ok", { connections: conns, apps: apps, total: conns.len() }, arguments.asJson, lines );
+	}
+
+	/**
+	 * Runs `security exposure ...`.
+	 *
+	 * @param words The words after `exposure`.
+	 * @param yes Whether --yes was given.
+	 * @param dry Whether to only show the plan.
+	 * @param asJson Whether to answer as JSON.
+	 * @param options The flags (for).
+	 *
+	 * @return The exit code.
+	 */
+	function run( words, yes, dry, asJson, options = {} ) {
+		var w = arguments.words;
+		var forText = arguments.options[ "for" ] ?: "";
+		if ( !isSimpleValue( forText ) || forText == "true" || !len( forText ) ) forText = "1h";
+		if ( !w.len() || ( w[ 1 ] == "list" && w.len() == 1 ) ) return exposureCmd( arguments.asJson );
+		if ( w[ 1 ] == "share" && w.len() == 2 ) return variables.firewall.allowCmd( w[ 2 ], "", forText, arguments.yes, arguments.dry, arguments.asJson, "exposure" );
+		if ( w[ 1 ] == "private" && w.len() == 2 ) return variables.firewall.closeCmd( w[ 2 ], "", arguments.yes, arguments.dry, arguments.asJson, "exposure" );
+		return variables.out.usage( new bxos.CommandSpec().usage( "security exposure" ), arguments.asJson );
+	}
+}

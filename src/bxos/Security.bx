@@ -1,17 +1,20 @@
-// `bxos security ...`: fingerprint, security key, SSH server and passwordless sudo, with guards because some of it touches PAM.
-//   security status [--json]
-//   security fingerprint on|off|enroll [--yes]      fprintd; `on` adds one PAM line to /etc/pam.d/sudo, `enroll` runs fprintd-enroll
-//   security fido2 on|off|register [--yes]          pam-u2f; `register` runs pamu2fcfg (touch the key); `on` refuses until a key is registered
-//   security ssh-server on|off [--yes]              openssh: enable --now or disable --now sshd.service
-//   security passwordless-sudo on|off [--yes]       a sudoers.d file for your user (validated with visudo before it is installed)
-// The guards (why none of this can lock you out):
-//   * PAM: only /etc/pam.d/sudo is ever changed, never login, SDDM or the lock screen; the line is `auth sufficient`, so your password still works
-//     when the reader or key is missing; the file is checked (our line once, the original auth lines intact) before it is installed; the first
-//     time, the original is kept as /etc/pam.d/sudo.bxos-backup; `off` removes exactly our line.
-//   * sudoers: the new file is checked with `visudo -cf` first and only installed when it passes (a broken sudoers file locks sudo out).
-//   * everything is a plan (exit 2) without --yes; --dry-run prints it and the exact PAM or sudoers text.
-// Test overrides: BXOS_PAM_DIR (default /etc/pam.d), BXOS_SUDOERS_DIR (default /etc/sudoers.d), BXOS_U2F_FILE.
-// Exit: 0 ok, 2 bad usage or a plan without --yes, 4 precondition, 5 6 7 from installs and commands.
+/**
+ * `bxos security ...`: fingerprint, security key, SSH server and passwordless sudo, with guards because some of it touches PAM.
+ *   security status [--json]
+ *   security fingerprint on|off|enroll [--yes]      fprintd; `on` adds one PAM line to /etc/pam.d/sudo, `enroll` runs fprintd-enroll
+ *   security fido2 on|off|register [--yes]          pam-u2f; `register` runs pamu2fcfg (touch the key); `on` refuses until a key is registered
+ *   security ssh-server on|off [--yes]              openssh: enable --now or disable --now sshd.service
+ *   security passwordless-sudo on|off [--yes]       a sudoers.d file for your user (validated with visudo before it is installed)
+ *   security firewall|profile|exposure|traffic ...  the Security center (COMMAND-CONTRACT 13.87): SecurityFirewall, SecurityProfile, SecurityExposure
+ * The guards (why none of this can lock you out):
+ *   * PAM: only /etc/pam.d/sudo is ever changed, never login, SDDM or the lock screen; the line is `auth sufficient`, so your password still works
+ *     when the reader or key is missing; the file is checked (our line once, the original auth lines intact) before it is installed; the first
+ *     time, the original is kept as /etc/pam.d/sudo.bxos-backup; `off` removes exactly our line.
+ *   * sudoers: the new file is checked with `visudo -cf` first and only installed when it passes (a broken sudoers file locks sudo out).
+ *   * everything is a plan (exit 2) without --yes; --dry-run prints it and the exact PAM or sudoers text.
+ * Test overrides: BXOS_PAM_DIR (default /etc/pam.d), BXOS_SUDOERS_DIR (default /etc/sudoers.d), BXOS_U2F_FILE.
+ * Exit: 0 ok, 2 bad usage or a plan without --yes, 4 precondition, 5 6 7 from installs and commands.
+ */
 class Security {
 	function init( cli, runner = "" ) {
 		variables.environ = new bxos.util.Env();
@@ -150,6 +153,18 @@ class Security {
 		return variables.out.say( "ok", data, arguments.asJson, lines );
 	}
 
+	/**
+	 * Runs `bxos security ...`: the sign-in parts here, the Security center parts in their own classes (SecurityFirewall, SecurityProfile,
+	 * SecurityExposure).
+	 *
+	 * @param words The words after `security`.
+	 * @param dry Whether to only show the plan.
+	 * @param yes Whether --yes was given.
+	 * @param asJson Whether to answer as JSON.
+	 * @param options The flags (finger, all, zone, for, ...).
+	 *
+	 * @return The exit code.
+	 */
 	function run( words, dry = false, yes = false, asJson = false, options = {} ) {
 		variables.options = arguments.options;
 		var verb = arguments.words.len() ? arguments.words[ 1 ] : "";
@@ -160,6 +175,10 @@ class Security {
 		if ( verb == "fido2" ) return pamCmd( "fido2", rest, arguments.yes, arguments.dry, arguments.asJson );
 		if ( verb == "ssh-server" ) return sshCmd( rest, arguments.yes, arguments.dry, arguments.asJson );
 		if ( verb == "passwordless-sudo" ) return sudoCmd( rest, arguments.yes, arguments.dry, arguments.asJson );
+		if ( verb == "firewall" ) return new bxos.SecurityFirewall( variables.cli, variables.proc.runner() ).run( rest, arguments.yes, arguments.dry, arguments.asJson, variables.options );
+		if ( verb == "profile" ) return new bxos.SecurityProfile( variables.cli, variables.proc.runner() ).run( rest, arguments.yes, arguments.dry, arguments.asJson );
+		if ( verb == "exposure" ) return new bxos.SecurityExposure( variables.cli, variables.proc.runner() ).run( rest, arguments.yes, arguments.dry, arguments.asJson, variables.options );
+		if ( verb == "traffic" && !rest.len() ) return new bxos.SecurityExposure( variables.cli, variables.proc.runner() ).trafficCmd( arguments.asJson );
 		return variables.out.fail( "usage", new bxos.CommandSpec().usage( "security" ), arguments.asJson );
 	}
 }

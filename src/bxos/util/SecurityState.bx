@@ -1,0 +1,185 @@
+/**
+ * The Security center's state: the settings file `~/.config/bxos/security.json` and the events file `~/.local/state/bxos/security-events.jsonl`
+ * (COMMAND-CONTRACT 13.87). Every `bxos security` part reads and writes them through this class, so the file names, the defaults and the
+ * event shape live in one place.
+ *
+ *   read()                       the settings with the defaults laid under them
+ *   get( key, fallback )         one top-level setting
+ *   put( key, value )            sets one top-level setting and writes the file (exit code)
+ *   write( data )                writes the whole settings struct (exit code)
+ *   lockedBy( key )              the name of the team policy that locks a key ("" when it is free)
+ *   log( source, kind, text, data )  appends one event (kept to 5000 lines) and gives it to the event bus as `security.KIND`
+ *   events( count )              the events, newest first
+ *
+ * Settings keys: profiles (NAME: overrides of a built-in profile, or a new profile), wifi (SSID: PROFILE), active_profile, default_profile,
+ * rules (NAME: true|false), policy ({ name, locked: [KEY] }, written by `security policy`). Unknown keys are kept as they are.
+ */
+class SecurityState {
+	/**
+	 * Builds the state helper.
+	 *
+	 * @param proc A bxos.util.Proc (or a test runner function, or "" for real programs); used only to reach the event bus.
+	 * @param env A bxos.util.Env, or "" for the real environment.
+	 *
+	 * @return This object.
+	 */
+	function init( proc = "", env = "" ) {
+		variables.proc = isObject( arguments.proc ) ? arguments.proc : new bxos.util.Proc( arguments.proc );
+		variables.environ = isObject( arguments.env ) ? arguments.env : new bxos.util.Env();
+		variables.store = new bxos.util.JsonStore();
+		return this;
+	}
+
+	/**
+	 * The path of the settings file.
+	 *
+	 * @return ~/.config/bxos/security.json (it follows BXOS_CONFIG_HOME and XDG_CONFIG_HOME).
+	 */
+	function file() { return variables.environ.config( "security.json" ); }
+
+	/**
+	 * The path of the events file.
+	 *
+	 * @return ~/.local/state/bxos/security-events.jsonl (it follows BXOS_STATE_HOME and XDG_STATE_HOME).
+	 */
+	function eventsFile() { return variables.environ.state( "security-events.jsonl" ); }
+
+	/**
+	 * The most events the file keeps.
+	 *
+	 * @return 5000.
+	 */
+	function maxEvents() { return 5000; }
+
+	/**
+	 * The settings a new machine starts with.
+	 *
+	 * @return A struct { version, profiles, wifi, active_profile, default_profile, rules, policy }.
+	 */
+	function defaults() {
+		return { version: 1, profiles: {}, wifi: {}, active_profile: "", default_profile: "travel", rules: {}, policy: {} };
+	}
+
+	/**
+	 * Reads the settings: the defaults with the file's top-level keys over them. A missing or broken file gives the defaults.
+	 *
+	 * @return The settings struct.
+	 */
+	function read() {
+		var s = variables.store.read( file(), defaults() );
+		for ( var k in [ "profiles", "wifi", "rules", "policy" ] ) if ( !isStruct( s[ k ] ) ) s[ k ] = {};
+		return s;
+	}
+
+	/**
+	 * One top-level setting.
+	 *
+	 * @param key The key, for example "wifi" or "active_profile".
+	 * @param fallback What to give when the key is missing (default "").
+	 *
+	 * @return The value, or the fallback.
+	 */
+	function get( key, fallback = "" ) {
+		var s = read();
+		return structKeyExists( s, arguments.key ) ? s[ arguments.key ] : arguments.fallback;
+	}
+
+	/**
+	 * Writes the whole settings struct through the config service (backup, atomic replace, journal).
+	 *
+	 * @param data The settings struct.
+	 *
+	 * @return The exit code of the write (0 when it was written).
+	 */
+	function write( data ) {
+		return variables.store.write( "security", file(), arguments.data );
+	}
+
+	/**
+	 * Sets one top-level setting and writes the file.
+	 *
+	 * @param key The key.
+	 * @param value The new value (any JSON value).
+	 *
+	 * @return The exit code of the write.
+	 */
+	function put( key, value ) {
+		var s = read();
+		s[ arguments.key ] = arguments.value;
+		return write( s );
+	}
+
+	/**
+	 * The team policy that locks a setting, if any (security.json `policy.locked`, written by `security policy apply`).
+	 *
+	 * @param key The locked key, for example "firewall", "ssh_server" or "guard".
+	 *
+	 * @return The policy's name ("a team policy" when it has none), or "" when the key is not locked.
+	 */
+	function lockedBy( key ) {
+		var p = read().policy;
+		var locked = structKeyExists( p, "locked" ) && isArray( p.locked ) ? p.locked : [];
+		if ( !arrayFindNoCase( locked, arguments.key ) ) return "";
+		return len( p.name ?: "" ) ? p.name : "a team policy";
+	}
+
+	/**
+	 * Appends one event to the events file and gives it to the event bus as `security.KIND`. Never throws: a full disk or a missing bus is ignored.
+	 *
+	 * @param source Who made the change, for example "firewall", "profile" or "guard".
+	 * @param kind Lower case words joined by dots, for example "port.open" (the bus kind becomes security.port.open).
+	 * @param text One line for people.
+	 * @param data Extra facts (a struct, default {}).
+	 *
+	 * @return The event struct { at, source, kind, text, data }.
+	 */
+	function log( source, kind, text, data = {} ) {
+		var ev = { at: dateTimeFormat( now(), "yyyy-MM-dd'T'HH:mm:ss" ), source: arguments.source, kind: arguments.kind, text: arguments.text, data: arguments.data };
+		try {
+			var f = eventsFile();
+			var dir = getDirectoryFromPath( f );
+			if ( !directoryExists( dir ) ) directoryCreate( dir, true );
+			fileAppend( f, jsonSerialize( ev ) & chr( 10 ) );
+			cap( f );
+		} catch ( any e ) {}
+		try {
+			new bxos.Events( "", variables.proc.runner(), variables.environ ).emitQuiet( { kind: "security." & arguments.kind, text: arguments.text, source: "security", data: arguments.data } );
+		} catch ( any e ) {}
+		return ev;
+	}
+
+	/**
+	 * Keeps the newest maxEvents() lines of the events file.
+	 *
+	 * @param f The events file.
+	 *
+	 * @return Nothing.
+	 */
+	private function cap( f ) {
+		var lines = listToArray( fileRead( arguments.f ), chr( 10 ) );
+		if ( lines.len() <= maxEvents() ) return;
+		var keep = [];
+		for ( var i = lines.len() - maxEvents() + 1; i <= lines.len(); i++ ) keep.append( lines[ i ] );
+		fileWrite( arguments.f, keep.toList( chr( 10 ) ) & chr( 10 ) );
+	}
+
+	/**
+	 * The events, newest first. Lines that are not JSON objects are skipped.
+	 *
+	 * @param count The most to give; 0 (the default) gives all.
+	 *
+	 * @return An array of { at, source, kind, text, data }.
+	 */
+	function events( count = 0 ) {
+		var out = [];
+		if ( !fileExists( eventsFile() ) ) return out;
+		var lines = listToArray( fileRead( eventsFile() ), chr( 10 ) );
+		for ( var i = lines.len(); i >= 1; i-- ) {
+			if ( arguments.count > 0 && out.len() >= arguments.count ) break;
+			if ( !isJSON( lines[ i ] ) ) continue;
+			var e = jsonDeserialize( lines[ i ] );
+			if ( isStruct( e ) ) out.append( e );
+		}
+		return out;
+	}
+}
