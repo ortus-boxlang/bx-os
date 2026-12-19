@@ -105,8 +105,9 @@ add_bxos_repo() {
 	local fpr="" level="Optional TrustAll" server="$PKG_URL/\$arch"
 	if [[ -s "$SRC/src/resources/keys/bxos-pkg.fpr" && -s "$SRC/src/resources/keys/bxos-pkg.asc" ]]; then
 		fpr=$(tr -d '[:space:]' < "$SRC/src/resources/keys/bxos-pkg.fpr")
-		cp "$SRC/src/resources/keys/bxos-pkg.asc" "$mnt/tmp/bxos-pkg.asc"
-		chroot_run bash -c "pacman-key --add /tmp/bxos-pkg.asc >/dev/null 2>&1 && pacman-key --lsign-key $fpr >/dev/null 2>&1; rm -f /tmp/bxos-pkg.asc; gpgconf --homedir /etc/pacman.d/gnupg --kill all" || { echo "install: could not trust the BxOS package key" >&2; return 1; }
+		# /var/tmp, not /tmp: arch-chroot mounts an empty tmpfs on /tmp, so a file copied there is not seen inside
+		cp "$SRC/src/resources/keys/bxos-pkg.asc" "$mnt/var/tmp/bxos-pkg.asc"
+		chroot_run bash -c "pacman-key --add /var/tmp/bxos-pkg.asc >/dev/null && pacman-key --lsign-key $fpr >/dev/null; r=\$?; rm -f /var/tmp/bxos-pkg.asc; gpgconf --homedir /etc/pacman.d/gnupg --kill all; exit \$r" || { echo "install: could not trust the BxOS package key" >&2; return 1; }
 		level="Required DatabaseOptional"
 	fi
 	if [[ -n "$PKG_DIR" ]]; then
