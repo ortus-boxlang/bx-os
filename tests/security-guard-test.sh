@@ -9,8 +9,10 @@ stub pacman 'echo "pacman $*" >> "$LOG"; case "$1" in -Q) exit 1 ;; esac'
 stub systemctl 'echo "systemctl $*" >> "$LOG"; if [[ "$1" == is-active ]]; then for u in "$@"; do [[ "$u" == opensnitchd.service ]] && { [[ "${GUARD:-1}" == 1 ]] && exit 0 || exit 3; }; done; exit 3; fi; exit 0'
 printf '#!/usr/bin/env bash\nexit 0\n' > "$tmp/os/opensnitchd"
 # two coding agents are installed
-printf '#!/usr/bin/env bash\nexit 0\n' > "$tmp/bin/claude"
-printf '#!/usr/bin/env bash\nexit 0\n' > "$tmp/bin/codex"
+# claude is a link to a Node script (as npm installs it), codex a native program
+mkdir -p "$tmp/lib/claude-code"; printf '#!/usr/bin/env node\n' > "$tmp/lib/claude-code/cli.js"; chmod +x "$tmp/lib/claude-code/cli.js"
+ln -s "$tmp/lib/claude-code/cli.js" "$tmp/bin/claude"
+printf '\177ELF fake\n' > "$tmp/bin/codex"
 chmod +x "$tmp/os/opensnitchd" "$tmp/bin"/*
 cat > "$tmp/etc/default-config.json" <<'J'
 {
@@ -142,11 +144,12 @@ run "$binary" security agents allow claude api.anthropic.com --yes >/dev/null
 run "$binary" security agents block claude-code pastebin.com --yes >/dev/null
 run "$binary" security agents allow Codex api.openai.com --yes >/dev/null
 f="$rules/bxos-agent-claude-code-allow-api.anthropic.com.json"
-jq -e --arg p "$tmp/bin/claude" '.action == "allow" and (.operator.list[] | select(.operand == "process.path") | .data == $p) and (.operator.list[] | select(.operand == "dest.host") | .data == "api.anthropic.com")' "$f" >/dev/null || fail "agent rule: $(cat "$f" 2>/dev/null)"
+jq -e --arg p "$tmp/lib/claude-code/cli.js" '.action == "allow" and (.operator.list[] | select(.operand == "process.command") | .type == "regexp" and (.data | startswith(".*") and endswith(".*") and contains("cli\\.js"))) and (.operator.list[] | select(.operand == "dest.host") | .data == "api.anthropic.com")' "$f" >/dev/null || fail "agent rule: $(cat "$f" 2>/dev/null)"
 run "$binary" security agents --json | jq -e '(.data.agents[] | select(.id == "claude-code") | .hosts_allowed == ["api.anthropic.com"] and .hosts_blocked == ["pastebin.com"])
 	and (.data.agents[] | select(.id == "codex-cli") | .hosts_allowed == ["api.openai.com"])' >/dev/null || fail "agents shows the hosts: $(run "$binary" security agents --json)"
 run "$binary" security agents block claude api.anthropic.com --yes >/dev/null
 [[ ! -e "$f" && -e "$rules/bxos-agent-claude-code-deny-api.anthropic.com.json" ]] || fail 'agents block replaces the allow rule'
 jq -e 'select(.kind == "agent.rule" and .data.agent == "claude-code")' "$events" >/dev/null || fail 'agent rules are logged'
+jq -e --arg p "$tmp/bin/codex" '(.operator.list[] | select(.operand == "process.path") | .type == "simple" and .data == $p)' "$rules/bxos-agent-codex-cli-allow-api.openai.com.json" >/dev/null || fail 'a native agent matches on its path'
 GUARD=0 run "$binary" security agents | grep -q 'App guard: off' || fail 'agents says when the guard is off'
 echo "security-guard-test: ok"

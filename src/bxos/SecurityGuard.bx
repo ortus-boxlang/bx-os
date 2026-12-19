@@ -133,6 +133,32 @@ class SecurityGuard {
 	}
 
 	/**
+	 * The OpenSnitch operator that picks a coding agent. Most agents are scripts (Claude Code and Codex are Node programs), and OpenSnitch
+	 * sees the interpreter (node) as process.path, so a rule on the path would match every Node program. For a script the rule matches
+	 * the script's real path inside the command line (process.command, a regexp) instead; a native program keeps process.path.
+	 *
+	 * @param path The agent's command as found on the PATH (it may be a link).
+	 *
+	 * @return The operator struct { type, operand, sensitive, data }.
+	 */
+	function programMatch( path ) {
+		var real = arguments.path;
+		var r = variables.proc.exec( [ "readlink", "-f", arguments.path ], 10 );
+		if ( r.exitCode == 0 && len( trim( r.output ) ) ) real = trim( r.output );
+		var script = false;
+		// two bytes are enough, and an agent that is a large native program is never read whole
+		var head = variables.proc.exec( [ "head", "-c", "2", real ], 10 );
+		script = head.exitCode == 0 && head.output == "##!";
+		if ( !script ) return { "type": "simple", "operand": "process.path", "sensitive": false, "data": real };
+		var esc = "";
+		for ( var i = 1; i <= len( real ); i++ ) {
+			var ch = mid( real, i, 1 );
+			esc &= ( find( ch, ".^$|()[]{}*+?" ) || ch == chr( 92 ) ) ? chr( 92 ) & ch : ch;
+		}
+		return { "type": "regexp", "operand": "process.command", "sensitive": false, "data": ".*" & esc & ".*" };
+	}
+
+	/**
 	 * Builds an OpenSnitch rule (the JSON of a file in the rules folder): one simple operator on process.path, or a list operator with
 	 * process.path and dest.host when a host is given.
 	 *
@@ -141,12 +167,13 @@ class SecurityGuard {
 	 * @param path The program's absolute path.
 	 * @param host The destination host, or "" for every host.
 	 * @param at The time stamp for created and updated, RFC 3339 with the offset (default now).
+	 * @param program The operator that picks the program (from programMatch), or {} for a simple match on process.path.
 	 *
 	 * @return The rule struct { created, updated, name, description, enabled, precedence, nolog, action, duration, operator }.
 	 */
-	function ruleJson( name, action, path, host = "", at = "" ) {
+	function ruleJson( name, action, path, host = "", at = "", program = {} ) {
 		var stamp = len( arguments.at ) ? arguments.at : dateTimeFormat( now(), "yyyy-MM-dd'T'HH:mm:ssXXX" );
-		var byPath = { "type": "simple", "operand": "process.path", "sensitive": false, "data": arguments.path };
+		var byPath = structCount( arguments.program ) ? arguments.program : { "type": "simple", "operand": "process.path", "sensitive": false, "data": arguments.path };
 		var op = byPath;
 		if ( len( arguments.host ) ) {
 			var dest = { "type": "simple", "operand": "dest.host", "sensitive": false, "data": arguments.host };
@@ -181,6 +208,7 @@ class SecurityGuard {
 		for ( var p in parts ) {
 			if ( !isStruct( p ) ) continue;
 			if ( ( p.operand ?: "" ) == "process.path" ) t.process = p.data ?: "";
+			if ( ( p.operand ?: "" ) == "process.command" ) t.process = replace( reReplace( reReplace( p.data ?: "", "^\.\*", "" ), "\.\*$", "" ), chr( 92 ), "", "all" );
 			if ( ( p.operand ?: "" ) == "dest.host" ) t.host = p.data ?: "";
 		}
 		return t;
@@ -514,10 +542,10 @@ class SecurityGuard {
 	 *
 	 * @return The exit code.
 	 */
-	function writeRule( name, opposite, action, path, host, title, data, kind, yes, dry, asJson ) {
+	function writeRule( name, opposite, action, path, host, title, data, kind, yes, dry, asJson, program = {} ) {
 		var target = rulesDir() & "/" & arguments.name & ".json";
 		var tmp = variables.sysfile.tempPath( "rule" );
-		var json = jsonSerialize( ruleJson( arguments.name, arguments.action, arguments.path, arguments.host ) ) & chr( 10 );
+		var json = jsonSerialize( ruleJson( arguments.name, arguments.action, arguments.path, arguments.host, "", arguments.program ) ) & chr( 10 );
 		if ( arguments.yes && !arguments.dry ) fileWrite( tmp, json );
 		var cmds = [ variables.sysfile.installArgv( tmp, target, "644" ) ];
 		var old = rulesDir() & "/" & arguments.opposite & ".json";
@@ -619,7 +647,7 @@ class SecurityGuard {
 		var action = arguments.verb == "allow" ? "allow" : "deny";
 		var other = action == "allow" ? "deny" : "allow";
 		var title = arguments.verb & " " & row.name & " to reach " & h;
-		return writeRule( agentRuleName( row.id, action, h ), agentRuleName( row.id, other, h ), action, row.path, h, title, { agent: row.id, path: row.path, host: h, action: action }, "agent.rule", arguments.yes, arguments.dry, arguments.asJson );
+		return writeRule( agentRuleName( row.id, action, h ), agentRuleName( row.id, other, h ), action, row.path, h, title, { agent: row.id, path: row.path, host: h, action: action }, "agent.rule", arguments.yes, arguments.dry, arguments.asJson, programMatch( row.path ) );
 	}
 
 	/**
