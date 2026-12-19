@@ -34,8 +34,8 @@ assert c['widget']['bxos-boxy']['scale'] == 1.15 and c['widget']['bxos-boxy']['c
 assert c['widget']['bxos-boxy']['custom_image'].endswith('/bxos-boxy.svg')
 assert c['notification']['filter_order'] == ['screenshot_saved'] and c['notification']['filter']['screenshot_saved']['show_toast'] is False
 assert m['end'].index('bxos-dev') == m['end'].index('bxos-system') + 1 and c['widget']['bxos-dev']['type'] == 'bxos/dev:bar'
-assert m['end'].index('bxos-vpn') == m['end'].index('bxos-dev') + 1 and m['end'][0] == 'tray' and c['widget']['bxos-vpn']['type'] == 'bxos/vpn:bar'
-assert c['plugins']['enabled'] == ['bxos/clock', 'bxos/agents', 'bxos/system', 'bxos/quick', 'bxos/dev', 'bxos/power', 'bxos/minimized', 'bxos/active', 'bxos/vpn', 'bxos/launcher', 'bxos/capture', 'bxos/media', 'bxos/island', 'bxos/display', 'bxos/forcequit', 'bxos/connect', 'bxos/setup']
+assert m['end'].index('bxos-security') == m['end'].index('bxos-dev') + 1 and m['end'][0] == 'tray' and c['widget']['bxos-security']['type'] == 'bxos/security:bar'
+assert c['plugins']['enabled'] == ['bxos/clock', 'bxos/agents', 'bxos/system', 'bxos/quick', 'bxos/dev', 'bxos/power', 'bxos/minimized', 'bxos/active', 'bxos/security', 'bxos/launcher', 'bxos/capture', 'bxos/media', 'bxos/island', 'bxos/display', 'bxos/forcequit', 'bxos/connect', 'bxos/setup']
 assert m['center'][0] == 'bxos-island' and c['widget']['bxos-island']['type'] == 'bxos/island:bar' and c['widget']['bxos-capture']['type'] == 'bxos/capture:bar'
 assert c['widget']['bxos-system']['type'] == 'bxos/system:bar' and m['end'].index('screenshot') + 1 == m['end'].index('bxos-system') and m['end'][0] == 'tray'
 assert c['notification']['group_by_app'] is True and c['notification']['border_color'] == 'primary'

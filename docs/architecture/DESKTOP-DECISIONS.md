@@ -25,7 +25,7 @@ Status: **decided** means the owner chose it; **planned** means it is agreed and
 | Battery and power | One panel: the built-in battery widget stays; left click opens the `bxos/power` panel (profile, lid on battery and AC, Suspend, Hibernate, charge limit when supported), right click the control center Power tab; the `power_profile` widget stays off the bar | decided |
 | Brightness | Noctalia built-in, not on the bar | decided |
 | Weather | Noctalia's built-in weather widget sits in the middle of the Dense bar, next to the island; BxOS's Clock panel shows weather for the followed cities | decided |
-| VPN | Its own bar icon; NordVPN, NordLayer, Tailscale, Mullvad and NetworkManager profiles in one pick-one list with data-driven adapters; an allow-several toggle (built: `bxos vpn`, plugin `bxos/vpn`; the look is checked on screen later) | decided |
+| VPN | Its own bar icon; NordVPN, NordLayer, Tailscale, Mullvad and NetworkManager profiles in one pick-one list with data-driven adapters; an allow-several toggle (built: `bxos vpn`; since 2026-12-19 the VPN page of the Security center, plugin `bxos/security`) | decided |
 | System popover | Updates and Backups (`bxos/system`: bar glyph with the waiting-update count, tabs Updates and Backups; built, visual check pending) | decided |
 | Developer panel | Separate from System: databases, containers, VMs (plugin `bxos/dev`, `bxos containers list\|start\|stop\|restart\|logs`) | decided |
 | Capture icon | On Standard and Dense | decided |

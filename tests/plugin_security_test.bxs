@@ -1,0 +1,149 @@
+// The BxOS Noctalia plugin bxos/security (the Security center, COMMAND-CONTRACT 13.87; it replaced bxos/vpn): manifest, files, translations
+// and a structural check of the Luau (no Luau interpreter in CI). Run from src/: (cd src && matchbox ../tests/plugin_security_test.bxs)
+// Reads the scripts as text: every file the manifest names exists, the blocks balance, every page is there, the bxos commands the plugin
+// runs are ones the CLI has, changes go through the plan and --yes, Boxy shows only when set up, the VPN page kept the old VPN panel, the
+// fingerprint left System, the Ports tab left Developer, and no em dash is in any file.
+testkit = new lib.Check( "security plugin" );
+root = expandPath( "../src/resources/templates/noctalia-plugins" );
+dir = root & "/security";
+
+// The script text without comments and string literals, so a keyword inside a message does not count.
+function bare( text ) {
+	var out = "";
+	for ( var line in listToArray( text, chr( 10 ), true ) ) {
+		var i = 1;
+		var res = "";
+		var q = "";
+		while ( i <= len( line ) ) {
+			var ch = mid( line, i, 1 );
+			if ( len( q ) ) {
+				if ( compare( ch, "\" ) == 0 ) { i += 2; continue; }
+				if ( compare( ch, q ) == 0 ) q = "";
+			} else if ( compare( ch, '"' ) == 0 || compare( ch, "'" ) == 0 ) { q = ch; res &= '""'; }
+			else if ( compare( ch, "-" ) == 0 && compare( mid( line, i, 2 ), "--" ) == 0 ) break;
+			else res &= ch;
+			i++;
+		}
+		out &= res & chr( 10 );
+	}
+	return out;
+}
+
+// Opens minus closes of Luau blocks (function, if, for/while ... do, `do`) against `end`.
+function balance( text ) {
+	var words = listToArray( " " & reReplace( bare( text ), "[^A-Za-z_0-9]", " ", "all" ) & " ", " ", false );
+	var depth = 0;
+	var loopHead = 0;
+	for ( var w in words ) {
+		if ( compare( w, "function" ) == 0 || compare( w, "if" ) == 0 ) depth++;
+		else if ( compare( w, "for" ) == 0 || compare( w, "while" ) == 0 ) loopHead++;
+		else if ( compare( w, "do" ) == 0 ) { if ( loopHead > 0 ) loopHead--; depth++; }
+		else if ( compare( w, "end" ) == 0 ) depth--;
+	}
+	return depth;
+}
+
+function textOf( rel ) { return fileRead( root & "/" & rel ); }
+
+testkit.check( "the folder exists and the vpn plugin is gone", directoryExists( dir ) && !directoryExists( root & "/vpn" ) );
+manifest = textOf( "security/plugin.toml" );
+testkit.check( "id bxos/security, plugin_api 43, author bxos, the bxos dependency", find( 'id = "bxos/security"', manifest ) > 0 && find( "plugin_api = 43", manifest ) > 0 && find( 'author = "bxos"', manifest ) > 0 && find( 'dependencies = ["bxos"]', manifest ) > 0 );
+testkit.check( "the plugin-level command setting", find( 'key = "command"', manifest ) > 0 && find( 'default = "bxos"', manifest ) > 0 );
+testkit.check( "a bar widget, an attached panel near the clicked widget and a floating window", find( 'id = "bar"', manifest ) > 0 && find( 'id = "panel"', manifest ) > 0 && find( 'placement = "attached"', manifest ) > 0 && find( 'open_near_click = true', manifest ) > 0 && find( 'id = "panel-window"', manifest ) > 0 && find( 'placement = "floating"', manifest ) > 0 );
+ok = true; entries = 0;
+for ( line in listToArray( manifest, chr( 10 ) ) ) {
+	if ( reFind( '^entry = "', trim( line ) ) ) {
+		entries++;
+		f = listFirst( listRest( trim( line ), '"' ), '"' );
+		if ( !fileExists( dir & "/" & f ) ) { ok = false; println( "  missing " & f ); }
+	}
+}
+testkit.check( "every entry script of the manifest exists (" & entries & ")", ok && entries == 3 );
+same = true;
+for ( f in [ "bxos.luau", "kit.luau", "framework.luau" ] ) if ( compare( textOf( "security/" & f ), textOf( "agents/" & f ) ) != 0 ) { same = false; println( "  differs: " & f ); }
+testkit.check( "bxos.luau, kit.luau and framework.luau are the shared files, byte for byte", same );
+testkit.check( "the shared bxos.luau names the Security center and no longer the VPN plugin", find( '["bxos/security"] = "Security"', textOf( "agents/bxos.luau" ) ) > 0 && find( "bxos/vpn", textOf( "agents/bxos.luau" ) ) == 0 );
+tr = jsonDeserialize( textOf( "security/translations/en.json" ) );
+testkit.check( "translations/en.json has the command and window setting texts and a title", structKeyExists( tr, "title" ) && structKeyExists( tr.settings, "command" ) && structKeyExists( tr.settings, "window" ) );
+ok = true;
+for ( f in directoryList( dir, false, "name" ) ) {
+	if ( right( f, 5 ) == ".luau" ) {
+		t = textOf( "security/" & f );
+		if ( compare( left( t, 12 ), "--!nonstrict" ) != 0 ) { ok = false; println( "  no --!nonstrict in " & f ); }
+		if ( balance( t ) != 0 ) { ok = false; println( "  unbalanced blocks in " & f & " (" & balance( t ) & ")" ); }
+	}
+}
+testkit.check( "every script is nonstrict and its blocks balance", ok );
+ok = true;
+for ( f in directoryList( dir, true, "path" ) ) {
+	if ( !directoryExists( f ) && find( chr( 8212 ), fileRead( f ) ) ) { ok = false; println( "  em dash in " & f ); }
+}
+testkit.check( "no em dash in any file", ok );
+
+// ---- the bar widget ----
+bar = textOf( "security/bar.luau" );
+testkit.check( "bar: a shield glyph, a lock in primary while a VPN is connected", find( '"shield-check"', bar ) > 0 && find( '"shield-lock"', bar ) > 0 && find( 'color = "primary"', bar ) > 0 );
+testkit.check( "bar: reads the score and the VPN state, follows the open panel through noctalia.state", find( '"security", "overview", "--json"', bar ) > 0 && find( "vpn.load", bar ) > 0 && find( 'noctalia.state.watch("score"', bar ) > 0 && find( 'noctalia.state.watch("vpn"', bar ) > 0 );
+testkit.check( "bar: a click toggles bxos/security:panel", find( 'togglePanel("bxos/security:panel")', bar ) > 0 );
+
+// ---- the panel and its pages ----
+pn = textOf( "security/panel.luau" );
+all = "";
+for ( f in directoryList( dir, false, "name" ) ) if ( right( f, 5 ) == ".luau" ) all &= textOf( "security/" & f ) & chr( 10 );
+ok = true;
+for ( p in [ "overview", "boxy", "profiles", "firewall", "guard", "agents", "traffic", "exposure", "disk", "malware", "vpn", "signin", "secrets", "privacy", "vulns", "policy", "timeline", "compliance" ] ) if ( !reFind( '\{ "' & p & '", "[^"]+", "[^"]+", p[A-Za-z]+\.' & p, pn ) ) { ok = false; println( "  no page " & p ); }
+testkit.check( "panel: all eighteen pages in the sidebar, each from its page module", ok );
+testkit.check( "panel: the sidebar groups Protection, Access and Company", find( '"Protection" }', pn ) > 0 && find( '"Access" }', pn ) > 0 && find( '"Company" }', pn ) > 0 );
+testkit.check( "panel: opens on the page its context names, and the header uses windowButtons", find( "pageDef(want)", pn ) > 0 && find( 'bxos.windowButtons({ plugin = "bxos/security"', pn ) > 0 );
+testkit.check( "panel: Boxy is set up when `ai agents --json` names a default agent; until then its page is hidden", find( '{ "ai", "agents", "--json" }', pn ) > 0 && find( 'a.default == true', pn ) > 0 && find( 'id ~= "boxy" or S.boxy', pn ) > 0 );
+ov = textOf( "security/p_overview.luau" );
+testkit.check( "overview: the Ask Boxy card only when Boxy is set up", find( "if S.boxy then", ov ) > 0 && find( "boxyCard(score)", ov ) > 0 );
+testkit.check( "overview: the score ring, the failed checks with a Fix button and the area tiles", find( "ring(score)", ov ) > 0 && find( '"Fix"', ov ) > 0 && find( "tiles(", ov ) > 0 && find( '{ "security", "overview" }', ov ) > 0 );
+sec = textOf( "security/sec.luau" );
+testkit.check( "changes: the plan is read without --yes and Confirm adds --yes", find( 'string.sub(out[1], 1, 5) == "Plan:"', sec ) > 0 && find( 'table.insert(out, "--yes")', sec ) > 0 && find( "function S.confirm()", sec ) > 0 );
+testkit.check( "admin: a sudo plan goes through `admin status` and `admin run --password-file`, the password through a file", find( '{ "admin", "status", "--json" }', sec ) > 0 && find( '"--password-file=" .. file', sec ) > 0 && find( "noctalia.writeFile(file", sec ) > 0 && find( "password = true", sec ) > 0 );
+testkit.check( "loading: a page loads only its own data, under a key, with an age", find( "function S.load(key, args, maxAgeMs, timeoutMs)", sec ) > 0 );
+testkit.check( "no script runs a shell or sudo itself", find( "os.execute", all ) == 0 && find( "io.popen", all ) == 0 && !reFind( '\{ "sudo"', all ) );
+// every security verb the plugin runs is one the CLI knows
+usage = new bxos.CommandSpec().usage( "security" );
+ok = true; seen = 0;
+for ( m in reMatch( '"security", "[a-z0-9-]+"', all ) ) {
+	verb = mid( m, len( '"security", "' ) + 1, len( m ) - len( '"security", "' ) - 1 );
+	seen++;
+	if ( !find( "security " & verb, usage ) ) { ok = false; println( "  security usage lacks: " & verb ); }
+}
+testkit.check( "the CLI knows every `security` verb the plugin runs (" & seen & ")", ok && seen >= 20 );
+testkit.check( "exposure: share 1h, private and stop (the old Developer Ports tab)", find( '"exposure", "share", port, "--for=1h"', all ) > 0 && find( '"exposure", "private", port', all ) > 0 && find( '"ports", hard and "kill" or "stop", "pid:" .. pid, "--yes"', all ) > 0 );
+testkit.check( "disk: encrypt shows the plan only", find( '"security", "disk", "encrypt" }', all ) > 0 );
+testkit.check( "sign-in: the fingerprint moved here from System (enroll, delete, a switch per place, never login)", find( '"security", "fingerprint", "enroll"', all ) > 0 && find( '"--finger=" .. str(f)', all ) > 0 && find( '"security", "fingerprint", want and "on" or "off", pl.id', all ) > 0 && find( "Login always asks for the password", all ) > 0 );
+testkit.check( "privacy: the AI part reuses `bxos privacy` data and opens the same AI privacy view", find( '{ "security", "privacy" }', all ) > 0 && find( '{ "tui", "privacy" }', all ) > 0 );
+testkit.check( "secrets: names only, never values", find( '{ "security", "secrets" }', all ) > 0 && find( "never read or shown", all ) > 0 );
+testkit.check( "policy: apply from a file or URL, defaults, export and clear", find( '"security", "policy", "apply", src', all ) > 0 && find( '"security", "policy", "defaults"', all ) > 0 && find( '"security", "policy", "export", "--out=" .. file', all ) > 0 && find( '"security", "policy", "clear"', all ) > 0 );
+testkit.check( "compliance: the baseline and the report", find( '{ "security", "baseline" }', all ) > 0 && find( '"security", "report", "--out=" .. file', all ) > 0 );
+
+// ---- the VPN page: the old VPN panel ----
+vp = textOf( "security/p_vpn.luau" );
+testkit.check( "vpn page: two groups, Network profiles and VPN apps", find( '"Network profiles"', vp ) > 0 && find( '"VPN apps"', vp ) > 0 );
+testkit.check( "vpn page: connects, disconnects and picks a place with the bxos vpn commands", find( '{ "vpn", "connect", str(item.id) }', vp ) > 0 && find( '"--location=" .. location', vp ) > 0 && find( '{ "vpn", "disconnect", str(item.id) }', vp ) > 0 && find( '{ "vpn", "locations", str(item.id), "--json" }', vp ) > 0 );
+testkit.check( "vpn page: the allow-several switch, the install buttons, the warning for two at once, 10 s refresh", find( '"allow_several=" ..', vp ) > 0 && find( "Allow more than one at the same time", vp ) > 0 && find( "No VPN is installed", vp ) > 0 && find( "safeName", vp ) > 0 && find( "clash on routes and DNS", vp ) > 0 && find( "REFRESH_MS = 10000", vp ) > 0 );
+dt = textOf( "security/detail.luau" );
+testkit.check( "vpn detail: the app switches and the Tailscale machines", find( '{ "vpn", "settings", openId, "--json" }', dt ) > 0 && find( '"vpn", "tailscale", "machines", "--json"', dt ) > 0 && find( '"vpn", "tailscale", "exit-node"', dt ) > 0 );
+testkit.check( "vpn.luau reads `vpn list --json`", find( '{ "vpn", "list", "--json" }', textOf( "security/vpn.luau" ) ) > 0 );
+vusage = new bxos.CommandSpec().usage( "vpn" );
+ok = true;
+for ( verb in [ "list", "connect NAME", "disconnect", "locations NAME", "set allow_several=", "settings NAME", "setting NAME KEY", "tailscale machines", "exit-node", "send" ] ) if ( !find( verb, vusage ) ) { ok = false; println( "  vpn usage lacks: " & verb ); }
+testkit.check( "the CLI knows every vpn verb the VPN page runs", ok );
+
+// ---- what moved out of other panels ----
+sys = textOf( "system/panel.luau" );
+testkit.check( "System: no Fingerprint tab any more", find( '{ "fingerprint", "Fingerprint"', sys ) == 0 && find( "fetchFingerprint", sys ) == 0 );
+dev = textOf( "dev/panel.luau" );
+testkit.check( "Developer: no Ports tab; its button opens the Security center's Exposure page", find( '{ id = "ports"', dev ) == 0 && find( "portRow", dev ) == 0 && find( '"panel-open", "bxos/security:panel", "exposure"', dev ) > 0 && find( '"ports", "list"', textOf( "dev/dev.luau" ) ) == 0 );
+
+// the starter installs it beside the other plugins (every file of the folder, translations included)
+starter = new bxos.Starter( true );
+targets = starter.entries().map( function( e ) { return e.target; } );
+mine = targets.filter( function( t ) { return find( "/noctalia/plugins/security/", t ) > 0; } );
+testkit.check( "starter: the security plugin's files are installed beside the other plugins (" & mine.len() & ")", mine.len() == 15 && targets.filter( function( t ) { return find( "/noctalia/plugins/vpn/", t ) > 0; } ).len() == 0 );
+
+testkit.done( "all passed" );

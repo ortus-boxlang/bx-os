@@ -1,16 +1,16 @@
 ---
 title: Ports and Force Quit
 order: 12
-summary: See what listens on a port and stop it, from the command line or the Developer panel, and the Mac style Force Quit window.
+summary: See what listens on a port and stop it, from the command line or the Security center, and the Mac style Force Quit window.
 ---
 
 # Ports and Force Quit
 
 ## Ports
 
-The Developer panel's **Ports** tab and the Control Center Ports page show the same rows: what listens on which port, who started it and how long ago.
+The Security center's **Exposure** page and the Control Center Ports page show the same rows: what listens on which port, who started it and how long ago.
 
-![The Ports tab](../assets/screenshots/dev-ports.webp)
+![The Ports tab, before it moved to the Security center](../assets/screenshots/dev-ports.webp)
 
 - A green dot is yours, red is a conflict (two processes on one port), grey is a system service.
 - **Open** (a web port) opens `http://localhost:PORT/`.
@@ -46,5 +46,5 @@ An app with a process in uninterruptible sleep, stopped or defunct is marked **N
 ## Limits
 
 - The app list needs the BxOS shell. Elsewhere `bxos forcequit --pick` uses the crosshair.
-- The Force Quit window was seen in the test desktop with a fake window list, not on a real Hyprland session. The Ports tab was seen with real ports, but not with a conflict or a stubborn process (those are tested with fake `ss` and `kill`).
+- The Force Quit window was seen in the test desktop with a fake window list, not on a real Hyprland session. The old Ports tab was seen with real ports, but not with a conflict or a stubborn process (those are tested with fake `ss` and `kill`).
 - If your Noctalia settings were changed in its own settings window, `settings.toml` can hold its own plugin list and a new plugin like `bxos/forcequit` has to be added to that list before its panel opens. BxOS writes the list into `config.toml` only; a plugins command that also fixes `settings.toml` is planned.

@@ -1,0 +1,47 @@
+---
+title: Security center
+order: 9
+summary: One panel for the firewall, profiles, App guard, exposure, encryption, scans, VPN, sign-in, secrets, privacy, team policy and compliance.
+---
+
+# Security center
+
+The shield on the bar opens the Security center. A sidebar lists its pages in three groups; the **Overview** shows a score out of 100, the checks that failed with a **Fix** button, and a tile per area that opens its page.
+
+| Page | What it shows and does |
+|---|---|
+| Overview | The score, the profile in use, the failed checks and the area tiles (`bxos security overview`) |
+| Boxy | Only when Boxy is set up: ask about your security; Boxy asks before it changes anything |
+| Profiles | Home, Office, Travel and Lockdown; which Wi-Fi network uses which profile |
+| Firewall | On or off, the default zone, what can reach you, allow a port for 1 hour, 1 day or always |
+| App guard | OpenSnitch: on or off, the mode (ask, learn, block) and the rules |
+| Agent guard | The hosts each coding agent may reach |
+| Live traffic | The apps that talk to the network now, read every 10 seconds |
+| Exposure | What listens on a port and who can reach it: share for an hour, make private, stop (this was the Developer panel's Ports tab) |
+| Disk encryption | Whether the disk is encrypted; the plan to encrypt it |
+| Malware and integrity | Scan Downloads, Projects or the system; the findings; the quarantine |
+| VPN | The VPN list that used to be its own panel: profiles and apps, places, Tailscale machines ([VPN](vpn.md)) |
+| Sign-in | Fingerprint (moved here from the System panel), security key, SSH server, passwordless sudo |
+| Secrets | Vault keys, SSH keys, commit signing, keys in `.env` files and shell history: names only, never values |
+| Privacy | DNS, the Wi-Fi MAC address, what the AI agents send, apps using the camera, microphone or screen |
+| Vulnerabilities | Installed packages with known issues, and Update now |
+| Team policy | Apply a policy from a file or URL, turn on the recommended settings, export, forget |
+| Timeline and rules | What happened, and which events become a notification |
+| Compliance | The baseline, the company security agents found, and Export report |
+
+Every change shows its plan first (the same lines `bxos security ...` prints without `--yes`); **Confirm** runs it. When a step needs sudo and sudo wants your password, the card asks for it and hands it to `bxos admin run` through a private file.
+
+Open it on a page from a key or a script:
+
+```bash
+noctalia msg panel-toggle bxos/security:panel firewall
+noctalia msg panel-toggle bxos/security:panel-window overview   # the detached window
+```
+
+The page names are `overview`, `boxy`, `profiles`, `firewall`, `guard`, `agents`, `traffic`, `exposure`, `disk`, `malware`, `vpn`, `signin`, `secrets`, `privacy`, `vulns`, `policy`, `timeline` and `compliance`. The command line is [`bxos security`](../reference/commands.md#bxos-security).
+
+## Known limits
+
+- The live map of the mockups is a list grouped by app.
+- Encrypting the disk shows the plan only; the CLI does not run it yet.
+- Only one page's data is read at a time, so a page can take a moment the first time you open it.

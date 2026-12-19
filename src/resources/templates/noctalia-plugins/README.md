@@ -8,7 +8,7 @@ Noctalia v5 plugins (author id `bxos`). Each folder is one plugin.
 | `agents/` | `bxos/agents` | bar widget `bar`, panel `panel` | `bxos ai panel --json`, every 60 s while open; launch runs `bxos ai launch <id>` |
 | `system/` | `bxos/system` | bar widget `bar` (a glyph and the number of waiting updates, hidden at 0), panel `panel` (tabs Updates and Backups) | `bxos system updates --json` every 10 min in the background and every 60 s while open; `bxos backup status --json` every 60 s while open; Update all runs `bxos system update --yes` in a terminal; Back up now runs each row's own command in a terminal; Open Time Machine runs `bxos timemachine` in a terminal |
 | `dev/` | `bxos/dev` | bar widget `bar` (a code glyph and the number running), panel `panel` (tabs Databases, Containers, VMs) | `bxos db list --json`, `bxos containers list --json`, `bxos vm list --json`; every 15 s while open, every 2 min for the badge |
-| `vpn/` | `bxos/vpn` | bar widget `bar` (a shield glyph: primary green while connected, muted otherwise, hidden when nothing is installed), panel `panel` (one list, two groups, place picker) | `bxos vpn list --json`, every 10 s while open and every 60 s in the background; places `bxos vpn locations NAME --json`; `bxos vpn connect NAME [--location=VALUE]`, `bxos vpn disconnect NAME`, `bxos vpn set allow_several=true|false --yes` |
+| `security/` | `bxos/security` | bar widget `bar` (a shield glyph: a lock in primary while a VPN is connected, a half shield when the score is under 80), panel `panel` and its window `panel-window` (the Security center: a sidebar of 18 pages, the VPN page is the old VPN panel) | `bxos security ... --json`, one page at a time; changes are `bxos security ...` plans confirmed with `--yes` (admin steps through `bxos admin run`); the VPN page `bxos vpn list --json` every 10 s while it is open |
 | `quick/` | `bxos/quick` | bar widget `bar`, panel `panel` (switches and pickers), panel `themes` (theme switcher) | the `status` of each setting on open; each control runs its bxos command with `--yes`; themes: `bxos theme list --json` on open, Enter runs `bxos theme set <name> --yes` |
 | `power/` | `bxos/power` | panel `panel` only, no bar widget: the battery widget opens it | `bxos power status --json`, every 15 s while open; profile `bxos power profile`, lid `bxos power lid battery|ac ACTION --yes`, `bxos system suspend`, `bxos power hibernate --yes`, `bxos power charge-limit N --yes` |
 | `launcher/` | `bxos/launcher` | panel `panel` (the launcher, with a Boxy chat mode on Tab), panel `menu` (the drill-down menu), panel `clipboard` (clipboard history); no bar widget | `bxos launcher search QUERY --limit=30 --json` on every keystroke, Enter runs `bxos launcher run ID QUERY`; Boxy: `bxos ai agents ask TEXT --thread=ID --json`, `ai agents approve|reject THREAD`; menu: `bxos menu level [PATH] --json`, a leaf runs `launcher run menu:ID`; clipboard: `bxos clipboard list QUERY --limit=60 --json`, `clipboard show ID --json`, `clipboard copy ID`, `clipboard clear --yes` |
@@ -21,7 +21,7 @@ Noctalia finds hand-placed plugins in `~/.local/share/noctalia/plugins/<folder>/
 
 ```sh
 mkdir -p ~/.local/share/noctalia/plugins
-for p in clock agents system quick dev power vpn launcher; do
+for p in clock agents system quick dev power security launcher; do
   rm -rf ~/.local/share/noctalia/plugins/$p
   cp -r templates/noctalia-plugins/$p ~/.local/share/noctalia/plugins/$p
 done
@@ -31,7 +31,7 @@ noctalia msg plugins enable bxos/system
 noctalia msg plugins enable bxos/quick
 noctalia msg plugins enable bxos/dev
 noctalia msg plugins enable bxos/power
-noctalia msg plugins enable bxos/vpn
+noctalia msg plugins enable bxos/security
 noctalia msg plugins enable bxos/launcher
 noctalia msg plugins list | grep bxos     # each shows "enabled"
 ```
@@ -40,7 +40,7 @@ Enabling adds the id to `enabled = [...]` under `[plugins]` in Noctalia's state-
 
 ```toml
 [plugins]
-enabled = ["bxos/clock", "bxos/agents", "bxos/system", "bxos/quick", "bxos/dev", "bxos/power", "bxos/vpn", "bxos/launcher"]
+enabled = ["bxos/clock", "bxos/agents", "bxos/system", "bxos/quick", "bxos/dev", "bxos/power", "bxos/security", "bxos/launcher"]
 ```
 
 To disable a plugin and keep its files: `noctalia msg plugins disable bxos/<name>`.
@@ -57,7 +57,7 @@ noctalia msg panel-toggle bxos/dev:panel
 noctalia msg panel-toggle bxos/quick:panel
 noctalia msg panel-toggle bxos/quick:themes
 noctalia msg panel-toggle bxos/power:panel
-noctalia msg panel-toggle bxos/vpn:panel
+noctalia msg panel-toggle bxos/security:panel [PAGE]   # PAGE: overview, firewall, exposure, vpn, signin, ... (panel.luau lists them)
 noctalia msg panel-toggle bxos/launcher:panel
 noctalia msg panel-toggle bxos/launcher:menu
 noctalia msg panel-toggle bxos/launcher:clipboard
@@ -98,12 +98,12 @@ type = "bxos/quick:bar"           # sliders -> quick settings (the theme switche
 [widget.bxos-dev]
 type = "bxos/dev:bar"             # code glyph + number running -> developer popover
 
-[widget.bxos-vpn]
-type = "bxos/vpn:bar"             # shield (green while connected), hides itself when no VPN is installed -> VPN list
+[widget.bxos-security]
+type = "bxos/security:bar"        # shield (a lock while a VPN is connected) -> Security center
 
 [bar.main]
 center = ["bxos-clock", "media"]
-end = ["bxos-agents", "screenshot", "bxos-system", "bxos-dev", "bxos-vpn", "tray", "network", "bluetooth", "volume", "battery", "notifications", "bxos-quick", "control-center"]
+end = ["bxos-agents", "screenshot", "bxos-system", "bxos-dev", "bxos-security", "tray", "network", "bluetooth", "volume", "battery", "notifications", "bxos-quick", "control-center"]
 ```
 
 `bxos appearance bar layout minimal|standard|dense` writes the whole bar (these widgets, the built-in ones, the dock) into config.toml for you; the three layouts are in `docs/guides/appearance.md`. Caffeine is not a bar widget: it is a switch in quick settings. The power panel (`bxos/power`) has no bar widget either: the built-in battery widget opens it.
@@ -150,7 +150,7 @@ command = "~/.local/bin/bxos"
 [plugin_settings."bxos/dev"]
 command = "~/.local/bin/bxos"
 
-[plugin_settings."bxos/vpn"]
+[plugin_settings."bxos/security"]
 command = "~/.local/bin/bxos"
 ```
 
@@ -203,12 +203,17 @@ The plugins read the envelope `{"ok": true, "data": {...}}`. When `ok` is false,
 - Logs opens `bxos containers logs NAME --lines=500` in a terminal (`noctalia.runInTerminal`), paged with `less`. "Open Machines page" opens `bxos tui machines`.
 - Without a container engine the Databases and Containers tabs say "No container engine installed" and how to install Podman; the VMs tab still lists the saved VMs.
 
-## The VPN popover
+## The Security center
+
+- A sidebar of pages grouped Protection, Access and Company; each page reads only its own `bxos security ... --json` when it opens (Refresh or F5 reads it again). Boxy's page and its Ask Boxy card show only when `bxos ai agents --json` names a default agent.
+- A change runs `bxos security ...` without `--yes` first and shows the plan's lines in a card; Confirm runs it with `--yes`. A plan with a sudo step goes through `bxos admin status` and, when sudo wants a password, `bxos admin run --password-file=FILE` (the file is mode 600 in the runtime folder and admin run deletes it).
+
+## The VPN page of the Security center
 
 - One pick-one list in two groups. **Network profiles** are the saved NetworkManager connections of type `vpn` or `wireguard` (`nmcli`); **VPN apps** are NordVPN, NordLayer, Tailscale and Mullvad, the ones that are installed. A row has a state dot, the name, one line of state ("Connected · Berlin, Germany", "Off", "Log in first"), a pin button where the app can pick a place, and a switch. The adapters (which command each app takes) are data in `catalog/vpn-providers.json`; see `docs/architecture/COMMAND-CONTRACT.md` 13.58.
 - Switching one on disconnects the VPN that is connected first. The switch at the bottom, "Allow more than one at the same time" (`bxos vpn set allow_several=true --yes`), lifts that (Tailscale next to another VPN); a line then warns that two VPNs can clash on routes and DNS.
 - The pin button opens a second page with a search box and the places of that app (`bxos vpn locations NAME --json`: NordVPN countries, Tailscale exit nodes, Mullvad countries and cities, NordLayer gateways); a click runs `bxos vpn connect NAME --location=VALUE`.
-- The shield in the bar is a bare glyph in one palette role: `primary` (the brand green) with a check while a VPN is connected, `on_surface_variant` while none is. Noctalia has no success role, so `primary` is "connected". It hides itself when `bxos vpn list` is empty (no VPN app and no saved VPN profile); when two VPNs are connected it shows their number.
-- Empty list: the popover (open it with `noctalia msg panel-toggle bxos/vpn:panel`) says "No VPN is installed" and has an install button per app that runs `bxos install NAME --yes` in a terminal that waits for Enter.
+- The shield in the bar is a bare glyph: `shield-lock` in `primary` while a VPN is connected; otherwise `shield-check` (score 80 or more) or `shield-half`, in the common bar color. It is always shown.
+- Empty list: the page (open it with `noctalia msg panel-toggle bxos/security:panel vpn`) says "No VPN is installed" and has an install button per app that runs `bxos install NAME --yes` in a terminal that waits for Enter.
 - `bxos vpn list --json`: `data.providers[]`: `{id, name, group ("profiles"|"apps"), kind, state ("connected"|"connecting"|"disconnected"|"login"|"unavailable"|"unknown"), connected, location, detail, can_pick, coexist, verified, note}`, plus `data.connected[]` (ids), `data.allow_several` and `data.install[]` (`{id, name, install}`).
-- The bar shield refreshes every 60 s; the popover every 10 s while it is open, and the shield follows the popover through `noctalia.state`.
+- The bar shield reads the VPN list every 60 s and the score every 5 minutes; the VPN page reads the list every 10 s while it is open, and the shield follows the panel through `noctalia.state`.

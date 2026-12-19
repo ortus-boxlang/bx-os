@@ -94,7 +94,7 @@ Every panel opens from the bar or a key, and has a window version (the Detach bu
 | | |
 | --- | --- |
 | ![The clock panel with the weather of every zone](../assets/screenshots/clock-weather-clocks.webp)<br>**[Clock and weather](../desktop/clock.md)**: every zone you chose with its weather, the format, this computer's time zone and a day and night map. <kbd>Super</kbd>+<kbd>Alt</kbd>+<kbd>W</kbd> | ![The quick settings tiles](../assets/screenshots/quick-tiles.webp)<br>**[Quick settings](../desktop/quick-settings.md)**: round tiles for the switches you reach for. You choose, order and extend them. |
-| ![The agents panel](../assets/screenshots/panel-agents.webp)<br>**[Coding agents](../ai/index.md)**: the agents you have, with add and remove. | ![The Developer panel with the ports tab](../assets/screenshots/dev-ports.webp)<br>**[Developer: ports and processes](../desktop/ports-forcequit.md)**: what listens on a port, and what runs, with a stop button. |
+| ![The agents panel](../assets/screenshots/panel-agents.webp)<br>**[Coding agents](../ai/index.md)**: the agents you have, with add and remove. | ![The ports list](../assets/screenshots/dev-ports.webp)<br>**[Ports and processes](../desktop/ports-forcequit.md)**: what listens on a port (the Security center's Exposure page), with a stop button. |
 | ![Tailscale in the VPN panel](../assets/screenshots/vpn-tailscale.webp)<br>**[VPN](../desktop/vpn.md)**: Tailscale (exit node, Taildrop), NordVPN, NordLayer, Mullvad and your saved profiles. | ![The system panel as a window](../assets/screenshots/panel-window-system.webp)<br>**[System](../desktop/system.md)** and **power**: network, storage, battery and profiles. |
 
 ### Windows and screens

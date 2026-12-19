@@ -1152,7 +1152,7 @@ bxos ports free 8080 --yes
 bxos ports kill pid:4102 --yes
 ```
 
-> TARGET is a port (`3000` or `:3000`) or a process (`pid:4102`). `stop` sends SIGTERM (the process can still save its work), `kill` sends SIGKILL, `free` stops everything of yours that holds the port, waits 3 seconds and says whether the port is free (`--force` then kills what is left). A process that is not yours, a system service, is never stopped from here: the answer carries the line to run yourself (`sudo kill PID`). Without `--yes` it shows the plan. The Control Center Ports page and the Developer panel Ports tab show the same rows.
+> TARGET is a port (`3000` or `:3000`) or a process (`pid:4102`). `stop` sends SIGTERM (the process can still save its work), `kill` sends SIGKILL, `free` stops everything of yours that holds the port, waits 3 seconds and says whether the port is free (`--force` then kills what is left). A process that is not yours, a system service, is never stopped from here: the answer carries the line to run yourself (`sudo kill PID`). Without `--yes` it shows the plan. The Control Center Ports page and the Security center's Exposure page show the same rows.
 
 ### `bxos calendar` {#bxos-calendar}
 
@@ -1471,7 +1471,7 @@ bxos vpn set allow_several=true --yes
 bxos vpn nordvpn setup --yes
 ```
 
-> NAME is a provider from `vpn list` (nordvpn, nordlayer, tailscale, mullvad) or a saved profile as listed there (`nm:Home`). Choosing one disconnects the one that is connected first, unless `allow_several=true` (Tailscale next to another VPN; routes and DNS can clash). connect and disconnect act at once and take `--dry-run`; `set` and `nordvpn setup` need `--yes`. The providers are data (`catalog/vpn-providers.json`, extend with `~/.config/bxos/vpn-providers.json`). `list` is empty when no VPN is installed; the other verbs exit 4 then. `--location` takes a value from `vpn locations NAME` (`default` connects as it is, `none` clears a Tailscale exit node). `settings` lists the switches an app reports (kill switch, auto-connect; a switch the installed version does not report is not listed) and `setting` changes one at once. `tailscale machines` lists the tailnet, `tailscale exit-node NAME|none` picks the exit node, `tailscale send` runs Taildrop (without FILE it opens the file chooser). The top bar VPN icon (plugin `bxos/vpn`) is the same list.
+> NAME is a provider from `vpn list` (nordvpn, nordlayer, tailscale, mullvad) or a saved profile as listed there (`nm:Home`). Choosing one disconnects the one that is connected first, unless `allow_several=true` (Tailscale next to another VPN; routes and DNS can clash). connect and disconnect act at once and take `--dry-run`; `set` and `nordvpn setup` need `--yes`. The providers are data (`catalog/vpn-providers.json`, extend with `~/.config/bxos/vpn-providers.json`). `list` is empty when no VPN is installed; the other verbs exit 4 then. `--location` takes a value from `vpn locations NAME` (`default` connects as it is, `none` clears a Tailscale exit node). `settings` lists the switches an app reports (kill switch, auto-connect; a switch the installed version does not report is not listed) and `setting` changes one at once. `tailscale machines` lists the tailnet, `tailscale exit-node NAME|none` picks the exit node, `tailscale send` runs Taildrop (without FILE it opens the file chooser). The VPN page of the Security center (plugin `bxos/security`, the shield in the bar) is the same list.
 
 ### `bxos quick` {#bxos-quick}
 

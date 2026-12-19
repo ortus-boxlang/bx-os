@@ -41,7 +41,7 @@ Standard layout. Minimal keeps only `tray`, `network`, `volume` at the end; Dens
 | end | `screenshot` | Noctalia | Capture panel | |
 | end | `bxos-system` | BxOS plugin | system panel | |
 | end | `bxos-dev` | BxOS plugin | developer panel | |
-| end | `bxos-vpn` | BxOS plugin | VPN panel | |
+| end | `bxos-security` | BxOS plugin | Security center (the VPN panel is its VPN page) | |
 | end | `clipboard` | Noctalia | Noctalia default | |
 | end | `network` | Noctalia | Noctalia default | |
 | end | `bluetooth` | Noctalia | Noctalia default | |
