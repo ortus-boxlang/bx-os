@@ -12,6 +12,9 @@
 -- Boxy: `bxos ai agents --json` is read when the panel opens; Boxy is set up when it names a default agent. Until then, and when it does not,
 -- the Boxy page, its sidebar entry and the Ask Boxy card are not shown.
 --
+-- The right click menu on the bar shield (menu.luau) hands a change over through noctalia.state "pending" ({ kind = ask|act, title, args, page,
+-- at }) and opens this panel on its page: an ask shows the plan card (Confirm runs it), an act runs at once (a scan). Older than 30 s is dropped.
+--
 -- Open it on a page: `noctalia msg panel-toggle bxos/security:panel PAGE` (the window: bxos/security:panel-window), PAGE one of overview,
 -- boxy, profiles, firewall, guard, agents, traffic, exposure, disk, malware, vpn, signin, secrets, privacy, vulns, policy, timeline,
 -- compliance. Colors are palette roles only, so the panel follows the active theme.
@@ -52,6 +55,8 @@ local PAGES = {
 local closeButton = true
 local wanted = nil -- a page asked for before Boxy was known (`panel-toggle ... boxy`)
 local published = nil
+local isOpen = false
+local lastPending = nil -- the `at` of the last hand-over from the menu, so it runs once
 
 local function pageDef(id)
 	for _, p in ipairs(PAGES) do
@@ -244,6 +249,36 @@ local function detectBoxy()
 	end, 20000)
 end
 
+-- Runs what the right click menu handed over (see the header), once, while the panel is open.
+local function takePending()
+	local p = noctalia.state.get("pending")
+	if not isOpen or type(p) ~= "table" or tonumber(p.at) == nil or p.at == lastPending then
+		return
+	end
+	lastPending = p.at
+	noctalia.state.set("pending", false)
+	if noctalia.nowMs() - tonumber(p.at) > 30000 or type(p.args) ~= "table" then
+		return
+	end
+	if str(p.page) ~= "" and str(p.page) ~= S.page then
+		S.go(str(p.page))
+	end
+	local after = function()
+		S.stale("overview", "profiles", "scan_results")
+		S.load("overview", { "security", "overview" }, 0)
+		S.go(S.page)
+	end
+	if p.kind == "ask" then
+		S.ask(str(p.title), p.args, after)
+	elseif p.kind == "act" then
+		S.act(p.args, str(p.title), after, 1800000)
+	end
+end
+
+noctalia.state.watch("pending", function(_)
+	takePending()
+end)
+
 function onOpen(context)
 	kit.frostOn("security:panel")
 	closeButton = noctalia.getSetting("shell.show_close_buttons") ~= false
@@ -264,9 +299,12 @@ function onOpen(context)
 	S.page = ""
 	S.go(want)
 	detectBoxy()
+	isOpen = true
+	takePending()
 end
 
 function onClose()
+	isOpen = false
 	kit.frostOff("security:panel")
 	local def = pageDef(S.page)
 	if def ~= nil and def.leave ~= nil then

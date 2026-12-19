@@ -1,8 +1,9 @@
 --!nonstrict
 -- BxOS Security center bar widget: a bare shield glyph. shield-lock in primary while a VPN is connected; otherwise shield-check when the
 -- security score is 80 or more and shield-half below, in the common bar color. Always shown. A click opens the Security center
--- (bxos/security:panel). The score (`bxos security overview --json`, small by design) is read every 5 minutes and the VPN state
--- (`bxos vpn list --json`, vpn.luau) every minute; while the panel is open it hands both over through noctalia.state.
+-- (bxos/security:panel); a right click opens the quick menu (bxos/security:menu, menu.luau): profiles, Lockdown now, the profile's VPN, scans.
+-- The score (`bxos security overview --json`, small by design) is read every 5 minutes and the VPN state (`bxos vpn list --json`, vpn.luau)
+-- every minute; while the panel is open it hands both over through noctalia.state.
 
 local vpn = require("./vpn.luau")
 local bxos = require("./bxos.luau")
@@ -57,6 +58,10 @@ end
 
 function onClick()
 	noctalia.togglePanel("bxos/security:panel")
+end
+
+function onRightClick()
+	noctalia.togglePanel("bxos/security:menu")
 end
 
 -- the open panel reads more often and hands its answers over
