@@ -1,6 +1,10 @@
 --!nonstrict
 -- The Network panel. Header, tabs (Wi-Fi, Ethernet only while a cable is in, Hotspot, Speed), caps sections, pill footer.
 -- Reads `bxos network status|list|speed`; every change is a `bxos network ...` command through store.act.
+-- Moved here from the System panel's old Network tab: Share Wi-Fi (`bxos wifi qr --out=FILE`, the QR code shown on the Wi-Fi tab), the speed
+-- test (the Speed tab, `bxos system speedtest network`) and, under the DNS pill on every tab, the DNS provider picker (`bxos dns --json`;
+-- picking runs `bxos dns NAME --yes`) with the lookup times of `bxos dns bench --json` (the last run from `bxos system speedtest last --json`).
+-- Open it on a tab or the DNS part: `noctalia msg panel-open bxos/connect:network wifi|eth|hotspot|speed|dns|diag`.
 local kit = require("./kit.luau")
 local store = require("./store.luau")
 local bxos = require("./bxos.luau")
@@ -201,6 +205,42 @@ local function hiddenForm()
 	})
 end
 
+-- Share Wi-Fi (moved from the System panel): `bxos wifi qr --out=FILE` writes the QR code of the network you are on, shown here.
+local function shareWifi(ssid)
+	local path = store.str(store.get("net_qr"), "")
+	local busy = store.get("net_qr_busy") == true
+	local out = {
+		ui.row({ gap = 8, justify = "center" }, {
+			kit.pill("qr", busy and "loader" or "qrcode", path ~= "" and "Hide QR code" or "Share Wi-Fi", function()
+				if busy then return end
+				if path ~= "" then
+					store.set("net_qr", "")
+					return
+				end
+				local file = noctalia.expandPath("~/.cache/bxos/wifi-qr.png")
+				store.set("net_qr_busy", true)
+				bxos.run({ "wifi", "qr", "--out=" .. file }, function(ok, msg)
+					store.quiet("net_qr_busy", false)
+					if ok then
+						store.quiet("net_qr_at", noctalia.nowMs())
+						store.set("net_qr", file)
+					else
+						store.set("net_qr", "")
+						store.toast("Could not make the QR code" .. (msg ~= "" and (": " .. msg) or ""), "alert-circle", 8)
+					end
+				end, 30000)
+			end, path ~= "" and "primary" or nil),
+		}),
+	}
+	if path ~= "" then
+		table.insert(out, ui.column({ key = "qr", align = "center", gap = 6 }, {
+			ui.image({ key = "qr-" .. tostring(store.get("net_qr_at") or 0), path = path, fit = "contain", radius = 10, width = 220, height = 220 }),
+			ui.label({ text = "Point a phone camera at the code to join " .. ssid, fontSize = 11, color = "on_surface_variant", maxLines = 2 }),
+		}))
+	end
+	return out
+end
+
 local function wifiTab()
 	local net = store.net()
 	local on = net.radio == "enabled"
@@ -214,6 +254,7 @@ local function wifiTab()
 		local c = captiveBanner(net)
 		if c then table.insert(body, c) end
 		table.insert(body, ipCard(net.ip))
+		for _, n in ipairs(shareWifi(net.ssid)) do table.insert(body, n) end
 	else
 		table.insert(body, kit.header({ glyph = "wifi-off", title = on and "Not connected" or "Wi-Fi is off", caption = on and "Pick a network below" or "Turn Wi-Fi on to see networks", tone = "muted" }))
 	end
@@ -357,14 +398,79 @@ local function speedTab()
 	return body
 end
 
-local DNS = { Auto = "", Cloudflare = "1.1.1.1", Google = "8.8.8.8", Quad9 = "9.9.9.9" }
+-- The DNS providers `bxos dns NAME` knows, in the order they are shown.
+local DNS_ORDER = { { "cloudflare", "Cloudflare" }, { "quad9", "Quad9" }, { "google", "Google" }, { "dhcp", "Your router" } }
+
+local function refreshDns()
+	store.fetch("d_dns", { "dns", "--json" })
+	store.fetch("d_speedlast", { "system", "speedtest", "last", "--json" })
+end
+
+-- The DNS part (moved from the System panel): the servers in use, the providers as a pick-one list with the last lookup times, and Test.
+local function dnsPart()
+	local net = store.net()
+	local cur = table.concat(net.dns or {}, ", ")
+	local d = store.data("d_dns", { available = true, provider = "" })
+	local last = store.data("d_speedlast", {})
+	local bench = type(last.dns) == "table" and last.dns or {}
+	local benching = store.get("dns_bench") == true
+	local times = {}
+	local worst = 1
+	for _, p in ipairs(type(bench.providers) == "table" and bench.providers or {}) do
+		local ms = tonumber(p.ms) or -1
+		times[store.str(p.id)] = { ms = ms, fastest = p.fastest == true }
+		if ms > worst then worst = ms end
+	end
+	local body = {
+		kit.section("DNS", kit.pill("dns-test", benching and "loader" or "player-play", benching and "Testing" or "Test", function()
+			if benching then return end
+			store.set("dns_bench", true)
+			bxos.json({ "dns", "bench", "--json" }, function(_data, err)
+				store.set("dns_bench", false)
+				if err ~= nil then
+					store.toast("DNS test failed: " .. err, "alert-circle", 8)
+				end
+				refreshDns()
+			end, 300000)
+		end)),
+		ui.label({ text = "In use: " .. (cur ~= "" and cur or "automatic") .. (store.str(bench.at) ~= "" and ("  Tested " .. string.sub(store.str(bench.at), 12, 16)) or ""), fontSize = 11, color = "on_surface_variant", maxLines = 2 }),
+	}
+	if d.available == false then
+		table.insert(body, ui.label({ text = "NetworkManager is not available, so DNS cannot be changed here.", fontSize = 11, color = "error", maxLines = 2 }))
+		return body
+	end
+	for _, p in ipairs(DNS_ORDER) do
+		local id, name = p[1], p[2]
+		local t = times[id]
+		local using = store.str(d.provider) == id
+		local kids = {
+			ui.glyph({ name = using and "circle-dot" or "circle", size = 16, color = using and "primary" or "on_surface_variant" }),
+			ui.label({ text = name, fontSize = 12, fontWeight = using and "bold" or "normal", width = 96, maxLines = 1 }),
+		}
+		if t ~= nil and t.ms >= 0 then
+			table.insert(kids, ui.progress({ progress = math.min(1, t.ms / worst), flexGrow = 1, height = 6, radius = 3, fill = t.fastest and "primary" or "secondary", track = "on_surface/0.12" }))
+			table.insert(kids, ui.label({ text = string.format("%d ms", math.floor(t.ms + 0.5)) .. (t.fastest and "  Fastest" or ""), fontSize = 11, color = t.fastest and "primary" or "on_surface_variant", maxLines = 1 }))
+		else
+			table.insert(kids, ui.spacer({ flexGrow = 1 }))
+			if t ~= nil then
+				table.insert(kids, ui.label({ text = "no answer", fontSize = 11, color = "on_surface_variant" }))
+			end
+		end
+		table.insert(body, ui.row({ key = "dns-" .. id, gap = 8, align = "center", paddingH = 10, paddingV = 7, radius = 10, fill = using and "primary/0.10" or "on_surface/0.05", onClick = function()
+			if using or store.busy() then return end
+			store.act({ "dns", id }, { ok = "DNS: " .. name, glyph = "server", refresh = function()
+				store.refreshNet()
+				refreshDns()
+			end })
+		end }, kids))
+	end
+	return body
+end
 
 local function extra()
 	local e = store.get("net_extra")
 	if e == "dns" then
-		local net = store.net()
-		local cur = table.concat(net.dns or {}, ", ")
-		return { kit.section("DNS servers"), ui.label({ text = cur ~= "" and cur or "automatic", fontSize = 12, color = "on_surface_variant" }), ui.label({ text = "Change DNS with: bxos dns", fontSize = 10, color = "on_surface_variant" }) }
+		return dnsPart()
 	elseif e == "diag" then
 		local net = store.net()
 		local function check(ok, label, v)
@@ -394,7 +500,10 @@ function render()
 	for _, n in ipairs(extra()) do table.insert(body, n) end
 	local ex = store.get("net_extra")
 	local footer = ui.row({ gap = 8, justify = "center" }, {
-		kit.pill("dns", "server", "DNS", function() store.set("net_extra", ex == "dns" and "" or "dns") end, ex == "dns" and "primary" or nil),
+		kit.pill("dns", "server", "DNS", function()
+			if ex ~= "dns" then refreshDns() end
+			store.set("net_extra", ex == "dns" and "" or "dns")
+		end, ex == "dns" and "primary" or nil),
 		kit.pill("diag", "stethoscope", "Diagnostics", function() store.set("net_extra", ex == "diag" and "" or "diag") end, ex == "diag" and "primary" or nil),
 	})
 	local tabBar = kit.tabRow({ tabs = tabs(), current = tab, onSelect = function(id)
@@ -412,8 +521,19 @@ function update()
 	end
 end
 
-function onOpen(_context)
+function onOpen(context)
 	kit.frostOn("connect:network")
+	-- a context opens a tab (wifi, eth, hotspot, speed) or the DNS or Diagnostics part (dns, diag), e.g. from the Security center
+	local want = type(context) == "string" and noctalia.string.trim(context) or ""
+	if want == "dns" or want == "diag" then
+		store.quiet("net_extra", want)
+	elseif want == "wifi" or want == "eth" or want == "hotspot" or want == "speed" then
+		store.quiet("net_tab", want)
+		store.quiet("net_extra", "")
+	end
+	if store.get("net_extra") == "dns" then
+		refreshDns()
+	end
 	panel.setWantsSecondTicks(true)
 	render()
 	refreshAll(false)

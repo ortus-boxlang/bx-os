@@ -5,7 +5,7 @@
 --             register, on, off), the SSH server and passwordless sudo. Every switch shows its plan first.
 --   Secrets   `security secrets`: names only, never values. The Vault keys, the SSH keys and whether they have a passphrase, commit signing,
 --             .env files with key-like names and shell history lines that look like tokens (file and line numbers).
---   Privacy   `security privacy`: DNS (the same data as the Wi-Fi panel, changed there), the Wi-Fi MAC default (`privacy mac random|stable|off`),
+--   Privacy   `security privacy`: DNS (the same data as the Network panel; Change DNS opens its DNS part), the Wi-Fi MAC default (`privacy mac random|stable|off`),
 --             AI and agents (the same data as the AI panel's Privacy view: `bxos privacy`, opened in full with `bxos tui privacy`), and the apps
 --             using the camera, microphone or screen right now.
 --   Vulnerabilities `security vulns`: installed packages with known issues (arch-audit) and Update now (`bxos system update` in a terminal).
@@ -201,9 +201,10 @@ M.privacy = {
 		local d = S.get("privacy")
 		local dns = type(d.dns) == "table" and d.dns or {}
 		table.insert(out, S.section("DNS"))
-		table.insert(out, S.row("dns", "world-www", str(dns.provider) ~= "" and str(dns.provider) or "The network's own DNS", dns.available == true and "Change it in the Wi-Fi panel." or "NetworkManager is not available.", {
-			S.button("dns-open", "Wi-Fi panel", "wifi", function()
-				noctalia.togglePanel("bxos/connect:network")
+		table.insert(out, S.row("dns", "world-www", str(dns.provider) ~= "" and str(dns.provider) or "The network's own DNS", dns.available == true and "Pick and test DNS in the Network panel." or "NetworkManager is not available.", {
+			S.button("dns-open", "Change DNS", "server", function()
+				panel.close()
+				noctalia.runAsync({ "noctalia", "msg", "panel-open", "bxos/connect:network", "dns" })
 			end, "ghost"),
 		}))
 		table.insert(out, S.section("Wi-Fi MAC address"))

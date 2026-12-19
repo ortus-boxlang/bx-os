@@ -6,7 +6,7 @@ summary: One panel for the firewall, profiles, App guard, exposure, encryption, 
 
 # Security center
 
-The shield on the bar opens the Security center. A sidebar lists its pages in three groups; the **Overview** shows a score out of 100, the checks that failed with a **Fix** button, and a tile per area that opens its page.
+The shield on the bar opens the Security center (so does `Super+Alt+S`). A sidebar lists its pages in three groups; the **Overview** shows a score out of 100, the checks that failed with a **Fix** button, and a tile per area that opens its page.
 
 | Page | What it shows and does |
 |---|---|
@@ -23,11 +23,17 @@ The shield on the bar opens the Security center. A sidebar lists its pages in th
 | VPN | The VPN list that used to be its own panel: profiles and apps, places, Tailscale machines ([VPN](vpn.md)) |
 | Sign-in | Fingerprint (moved here from the System panel), security key, SSH server, passwordless sudo |
 | Secrets | Vault keys, SSH keys, commit signing, keys in `.env` files and shell history: names only, never values |
-| Privacy | DNS, the Wi-Fi MAC address, what the AI agents send, apps using the camera, microphone or screen |
+| Privacy | DNS (Change DNS opens the Network panel, where the DNS list and its test now live), the Wi-Fi MAC address, what the AI agents send, apps using the camera, microphone or screen |
 | Vulnerabilities | Installed packages with known issues, and Update now |
 | Team policy | Apply a policy from a file or URL, turn on the recommended settings, export, forget |
 | Timeline and rules | What happened, and which events become a notification |
 | Compliance | The baseline, the company security agents found, and Export report |
+
+## The right click menu
+
+A right click on the shield opens a short menu: the score and the profile in use at the top, then **Home**, **Office** and **Travel**, **Lockdown now**, **Connect** or **Disconnect** the profile's VPN (only when the profile names one), **Review waiting apps** (App guard), **Make all ports private** (Exposure), **Scan Downloads now**, **Ask Boxy about security** (only when Boxy is set up) and **Open Security center**. A profile switch or Lockdown opens the Profiles page with its plan, so you still confirm it there.
+
+## Changes
 
 Every change shows its plan first (the same lines `bxos security ...` prints without `--yes`); **Confirm** runs it. When a step needs sudo and sudo wants your password, the card asks for it and hands it to `bxos admin run` through a private file.
 
