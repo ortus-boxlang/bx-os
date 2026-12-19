@@ -1315,7 +1315,7 @@ bxos system speedtest disk
 
 ### `bxos security` {#bxos-security}
 
-Fingerprint (sudo, graphical prompts, lock screen) and security key for sudo, SSH server, passwordless sudo, with guards.
+The Security center: firewall (firewalld), profiles, App guard (OpenSnitch), exposure, disk encryption, scans, vulnerabilities, privacy, secrets, team policy, timeline, plus fingerprint, security key, SSH server and sudo, with guards.
 
 ```text
 bxos security status [--json]
@@ -1326,6 +1326,26 @@ bxos security fingerprint on|off [sudo|polkit|lock|all] [--yes] [--dry-run]
 bxos security fido2 on|off|register [--yes]
 bxos security ssh-server on|off [--yes]
 bxos security passwordless-sudo on|off [--yes]
+bxos security overview [--json]
+bxos security firewall status|on|off|list [--yes]
+bxos security firewall zone [NAME] [--yes]
+bxos security firewall allow|close PORT[/tcp|udp] [--zone=Z] [--for=DURATION] [--yes]
+bxos security profile [list] | use NAME | map SSID NAME | unmap SSID | default NAME [--yes]
+bxos security guard status|on|off|rules | mode ask|learn|block [--yes]
+bxos security guard allow|block PATH [HOST] [--yes] | forget NAME [--yes]
+bxos security agents [--json] | allow|block AGENT HOST [--yes]
+bxos security traffic [--json]
+bxos security exposure [--json] | share PORT [--for=1h] [--yes] | private PORT [--yes]
+bxos security disk [status] | encrypt [--dry-run]
+bxos security scan [downloads|projects|system|all] [--yes] | results | quarantine [list|restore ID|delete ID]
+bxos security vulns [--json]
+bxos security privacy [--json] | mac random|stable|off [--yes] | devices
+bxos security secrets [--json]
+bxos security baseline [--json]
+bxos security report [--out=FILE]
+bxos security policy status | apply FILE|URL [--yes] | export [--out=FILE] | defaults [--yes] | clear [--yes]
+bxos security timeline [--since=TIME] [--count=N] [--json]
+bxos security rules [list] | on NAME | off NAME
 ```
 
 Changes the system: needs `--yes`. Without it you get the plan (exit 2); `--dry-run` shows it and exits 0.
@@ -1336,6 +1356,10 @@ bxos security fingerprint status
 bxos security fingerprint on --dry-run
 bxos security fingerprint enroll --finger=right-index-finger --yes
 bxos security passwordless-sudo on --yes
+bxos security overview --json
+bxos security firewall allow 8080 --for=1h --yes
+bxos security profile use travel --yes
+bxos security policy apply acme-dev.bxpolicy --dry-run
 ```
 
 > PAM changes are one `sufficient` line (sudo and polkit only, never login), with a backup; sudoers is checked with visudo first. `--dry-run` prints the exact line.
