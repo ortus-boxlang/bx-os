@@ -1,0 +1,127 @@
+/**
+ * `bxos security vulns [--json]`: installed packages with known security issues, from `arch-audit` (COMMAND-CONTRACT 13.87).
+ *
+ * Rows are { package, issues: [CVE or description], severity, fixed (the version that fixes it, or false) }. `arch-audit --json` is used when
+ * `arch-audit --help` lists it; otherwise the text lines ("PKG is affected by ISSUES. SEVERITY risk![ Update to VERSION!]", with --show-cve
+ * when it is offered) are read. Fix with `bxos system update`. Overview, report and Boxy reuse list().
+ * Exit: 0 ok, 4 arch-audit is not installed, 6 arch-audit failed.
+ */
+class SecurityVulns {
+	/**
+	 * Builds the command.
+	 *
+	 * @param cli The Cli.
+	 * @param runner A test runner (a function( argv, timeout )), or "" to run programs for real.
+	 *
+	 * @return This object.
+	 */
+	function init( cli, runner = "" ) {
+		variables.cli = arguments.cli;
+		variables.out = new bxos.util.Out( variables.cli, "security" );
+		variables.proc = new bxos.util.Proc( arguments.runner );
+		return this;
+	}
+
+	/**
+	 * Reads arch-audit's text output.
+	 *
+	 * @param text The output.
+	 *
+	 * @return An array of { package, issues, severity, fixed }.
+	 */
+	function parseText( text ) {
+		var out = [];
+		for ( var raw in listToArray( arguments.text, chr( 10 ) ) ) {
+			var line = trim( replace( raw, chr( 13 ), "", "all" ) );
+			var m = reFind( "^(\S+) is affected by (.+)\. ([A-Za-z]+) risk!( Update to (\S+)!)?", line, 1, true );
+			if ( !isArray( m.match ) || m.match.len() < 4 || !len( m.match[ 1 ] ) ) continue;
+			var what = m.match[ 3 ];
+			var issues = [];
+			if ( reFind( "^(CVE|AVG)-", what ) ) {
+				for ( var c in listToArray( what, "," ) ) issues.append( trim( c ) );
+			} else issues.append( what );
+			var fixed = m.match.len() >= 6 && len( m.match[ 6 ] ) ? m.match[ 6 ] : false;
+			out.append( { "package": m.match[ 2 ], "issues": issues, "severity": m.match[ 4 ], "fixed": fixed } );
+		}
+		return out;
+	}
+
+	/**
+	 * Reads `arch-audit --json` output. The field names differ between versions, so each value is looked for under its likely names.
+	 *
+	 * @param text The output (a JSON array, or an object with an array inside).
+	 *
+	 * @return An array of { package, issues, severity, fixed }, or [] when it is not JSON.
+	 */
+	function parseJson( text ) {
+		var out = [];
+		if ( !isJSON( arguments.text ) ) return out;
+		var j = jsonDeserialize( arguments.text );
+		if ( isStruct( j ) ) {
+			for ( var k in j ) if ( isArray( j[ k ] ) ) { j = j[ k ]; break; }
+		}
+		if ( !isArray( j ) ) return out;
+		for ( var r in j ) {
+			if ( !isStruct( r ) ) continue;
+			var name = r[ "package" ] ?: ( r.name ?: ( r.pkgname ?: "" ) );
+			if ( !len( name ) && isArray( r.packages ?: "" ) && r.packages.len() ) name = r.packages[ 1 ];
+			var issues = [];
+			for ( var key in [ "issues", "cves", "cve", "ids" ] ) {
+				if ( isArray( r[ key ] ?: "" ) ) { for ( var x in r[ key ] ) issues.append( isStruct( x ) ? ( x.name ?: ( x.id ?: "" ) ) : x ); break; }
+			}
+			if ( !issues.len() && len( r.type ?: ( r.kind ?: "" ) ) ) issues.append( r.type ?: r.kind );
+			var fixed = r.fixed ?: ( r.fixed_version ?: "" );
+			if ( isNull( fixed ) || !isSimpleValue( fixed ) || !len( fixed ) ) fixed = false;
+			out.append( { "package": name, "issues": issues, "severity": r.severity ?: "", "fixed": fixed } );
+		}
+		return out;
+	}
+
+	/**
+	 * Runs arch-audit and reads its answer.
+	 *
+	 * @return { available, ok, format: json|text, rows, error }.
+	 */
+	function list() {
+		var d = { available: variables.proc.has( "arch-audit" ), ok: false, format: "", rows: [], error: "" };
+		if ( !d.available ) return d;
+		var help = variables.proc.exec( [ "arch-audit", "--help" ], 15 ).output;
+		var r = {};
+		if ( find( "--json", help ) ) {
+			r = variables.proc.exec( [ "arch-audit", "--json" ], 120 );
+			if ( r.exitCode == 0 && isJSON( trim( r.output ) ) ) {
+				d.format = "json";
+				d.rows = parseJson( trim( r.output ) );
+				d.ok = true;
+				return d;
+			}
+		}
+		var argv = [ "arch-audit" ];
+		if ( find( "--show-cve", help ) ) argv.append( "--show-cve" );
+		r = variables.proc.exec( argv, 120 );
+		d.format = "text";
+		d.rows = parseText( r.output );
+		d.ok = r.exitCode == 0 || d.rows.len() > 0;
+		if ( !d.ok ) d.error = new bxos.util.Text().tail( r.output );
+		return d;
+	}
+
+	/**
+	 * Runs `security vulns`.
+	 *
+	 * @param words The words after `vulns` (none).
+	 * @param asJson Whether to answer as JSON.
+	 *
+	 * @return The exit code.
+	 */
+	function run( words, asJson ) {
+		if ( arguments.words.len() ) return variables.out.usage( new bxos.CommandSpec().usage( "security vulns" ), arguments.asJson );
+		var d = list();
+		if ( !d.available ) return variables.out.precondition( "arch-audit is not installed: " & new bxos.util.Packages().native( variables.proc ).installLine( [ "arch-audit" ] ), arguments.asJson );
+		if ( !d.ok ) return variables.out.failed( "arch-audit failed: " & d.error, arguments.asJson );
+		var lines = [];
+		for ( var r in d.rows ) lines.append( r[ "package" ] & ": " & r.issues.toList( ", " ) & " (" & r.severity & ")" & ( isBoolean( r.fixed ) && !r.fixed ? ", no fix yet" : ", fixed in " & r.fixed ) );
+		lines.append( d.rows.len() ? d.rows.len() & " packages with known issues. Fix with: bxos system update" : "No installed package has a known issue." );
+		return variables.out.say( "ok", { vulns: d.rows, count: d.rows.len(), format: d.format }, arguments.asJson, lines );
+	}
+}

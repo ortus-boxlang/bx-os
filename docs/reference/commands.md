@@ -1337,7 +1337,7 @@ bxos security agents [--json] | allow|block AGENT HOST [--yes]
 bxos security traffic [--json]
 bxos security exposure [--json] | share PORT [--for=1h] [--yes] | private PORT [--yes]
 bxos security disk [status] | encrypt [--dry-run]
-bxos security scan [downloads|projects|system|all] [--yes] | results | quarantine [list|restore ID|delete ID]
+bxos security scan [downloads|projects|system|all] [--yes] | results | quarantine [list] | quarantine restore|delete ID [--yes]
 bxos security vulns [--json]
 bxos security privacy [--json] | mac random|stable|off [--yes] | devices
 bxos security secrets [--json]

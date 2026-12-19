@@ -1,0 +1,175 @@
+/**
+ * `bxos security disk ...`: whether the root file system is encrypted, and the plan to encrypt it (COMMAND-CONTRACT 13.87).
+ *
+ *   security disk [status] [--json]      { root, chain: [{ name, type, fstype, fsver }], encrypted, luks_version }: the device that holds /
+ *                                        and its parents from `lsblk -J`; encrypted when one of them is a crypt device or crypto_LUKS
+ *   security disk encrypt [--dry-run]    prints the plan (snapshot, backup check, LUKS2 in place at the next boot, recovery key); with --yes it is
+ *                                        refused (4) in this version, because the boot step still needs a test on a VM
+ *
+ * Overview and baseline reuse status(). Exit: 0 ok (or already encrypted), 2 usage or the plan, 4 lsblk is missing or encrypt with --yes.
+ */
+class SecurityDisk {
+	/**
+	 * Builds the command.
+	 *
+	 * @param cli The Cli.
+	 * @param runner A test runner (a function( argv, timeout )), or "" to run programs for real.
+	 *
+	 * @return This object.
+	 */
+	function init( cli, runner = "" ) {
+		variables.cli = arguments.cli;
+		variables.out = new bxos.util.Out( variables.cli, "security" );
+		variables.proc = new bxos.util.Proc( arguments.runner );
+		return this;
+	}
+
+	/**
+	 * Flattens lsblk's device tree into one row per device, each with its parent's name.
+	 *
+	 * @param devices The `blockdevices` array (or a `children` array).
+	 * @param parent The parent's name ("" at the top).
+	 * @param into The array the rows are added to.
+	 *
+	 * @return The array of { name, type, fstype, fsver, mountpoints, parent }.
+	 */
+	function flatten( devices, parent = "", into = [] ) {
+		for ( var d in arguments.devices ) {
+			if ( !isStruct( d ) ) continue;
+			var mps = [];
+			if ( isArray( d.mountpoints ?: "" ) ) {
+				for ( var m in d.mountpoints ) if ( !isNull( m ) && isSimpleValue( m ) && len( m ) ) mps.append( m );
+			} else if ( isSimpleValue( d.mountpoint ?: "" ) && len( d.mountpoint ?: "" ) ) mps.append( d.mountpoint );
+			var pk = isSimpleValue( d.pkname ?: "" ) ? ( d.pkname ?: "" ) : "";
+			arguments.into.append( {
+					name: d.name ?: "",
+					type: isSimpleValue( d.type ?: "" ) ? ( d.type ?: "" ) : "",
+					fstype: isSimpleValue( d.fstype ?: "" ) ? ( d.fstype ?: "" ) : "",
+					fsver: isSimpleValue( d.fsver ?: "" ) ? ( d.fsver ?: "" ) : "",
+					mountpoints: mps,
+					parent: len( pk ) ? pk : arguments.parent
+				} );
+			if ( isArray( d.children ?: "" ) ) flatten( d.children, d.name ?: "", arguments.into );
+		}
+		return arguments.into;
+	}
+
+	/**
+	 * Reads the root device chain out of `lsblk -J` output.
+	 *
+	 * @param text The JSON lsblk printed.
+	 *
+	 * @return { root, chain: [{ name, type, fstype, fsver }], encrypted, luks_version } (root "" and an empty chain when no device holds /).
+	 */
+	function parse( text ) {
+		var d = { root: "", chain: [], encrypted: false, luks_version: "" };
+		if ( !isJSON( arguments.text ) ) return d;
+		var j = jsonDeserialize( arguments.text );
+		if ( !isStruct( j ) || !isArray( j.blockdevices ?: "" ) ) return d;
+		var rows = flatten( j.blockdevices );
+		var byName = {};
+		var cur = {};
+		for ( var r in rows ) {
+			if ( !structKeyExists( byName, r.name ) ) byName[ r.name ] = r;
+			if ( !structCount( cur ) && arrayFind( r.mountpoints, "/" ) ) cur = r;
+		}
+		if ( !structCount( cur ) ) return d;
+		d.root = cur.name;
+		var seen = {};
+		while ( structCount( cur ) && !structKeyExists( seen, cur.name ) ) {
+			seen[ cur.name ] = true;
+			d.chain.append( { name: cur.name, type: cur.type, fstype: cur.fstype, fsver: cur.fsver } );
+			if ( cur.type == "crypt" || cur.fstype == "crypto_LUKS" ) d.encrypted = true;
+			if ( cur.fstype == "crypto_LUKS" && len( cur.fsver ) ) d.luks_version = cur.fsver;
+			cur = len( cur.parent ) && structKeyExists( byName, cur.parent ) ? byName[ cur.parent ] : {};
+		}
+		return d;
+	}
+
+	/**
+	 * The root file system's encryption, for status, the overview and the baseline.
+	 *
+	 * @return { available, root, chain, encrypted, luks_version } (available is false when lsblk is missing or fails).
+	 */
+	function status() {
+		var r = variables.proc.exec( [ "lsblk", "-J", "-o", "NAME,TYPE,FSTYPE,FSVER,MOUNTPOINTS,PKNAME" ], 20 );
+		if ( r.exitCode != 0 ) {
+			// util-linux before 2.37 has no MOUNTPOINTS (nor, before 2.36, FSVER): ask again with the older MOUNTPOINT.
+			r = variables.proc.exec( [ "lsblk", "-J", "-o", "NAME,TYPE,FSTYPE,MOUNTPOINT,PKNAME" ], 20 );
+		}
+		var d = r.exitCode == 0 ? parse( r.output ) : parse( "" );
+		d.available = r.exitCode == 0;
+		return d;
+	}
+
+	/**
+	 * `disk status`.
+	 *
+	 * @param asJson Whether to answer as JSON.
+	 *
+	 * @return Exit 0, or 4 when lsblk cannot be read.
+	 */
+	function statusCmd( asJson ) {
+		var d = status();
+		if ( !d.available ) return variables.out.precondition( "lsblk did not answer, so the disk cannot be checked", arguments.asJson );
+		var names = d.chain.map( function( c ) { return c.name & " (" & c.type & ( len( c.fstype ) ? ", " & c.fstype : "" ) & ")"; } );
+		var lines = [];
+		if ( !len( d.root ) ) lines.append( "No device holds / (a live system or a container?)." );
+		else {
+			lines.append( "disk encryption: " & ( d.encrypted ? "on" & ( len( d.luks_version ) ? " (LUKS" & d.luks_version & ")" : "" ) : "off (bxos security disk encrypt shows the plan)" ) );
+			lines.append( "root: " & names.toList( " < " ) );
+		}
+		return variables.out.say( "ok", d, arguments.asJson, lines );
+	}
+
+	/**
+	 * `disk encrypt`: the plan, and a refusal with --yes in this version.
+	 *
+	 * @param yes Whether --yes was given.
+	 * @param dry Whether to only show the plan.
+	 * @param asJson Whether to answer as JSON.
+	 *
+	 * @return 0 when it is encrypted already or for a dry run, 2 for the plan, 4 with --yes.
+	 */
+	function encryptCmd( yes, dry, asJson ) {
+		var d = status();
+		if ( !d.available ) return variables.out.precondition( "lsblk did not answer, so the disk cannot be checked", arguments.asJson );
+		if ( d.encrypted ) return variables.out.say( "ok", { already: true, root: d.root, luks_version: d.luks_version }, arguments.asJson, [ "The disk is already encrypted." ] );
+		if ( !len( d.root ) ) return variables.out.precondition( "no device holds /, so there is nothing to encrypt", arguments.asJson );
+		var part = d.chain[ d.chain.len() ].name;
+		for ( var c in d.chain ) if ( c.type == "part" ) { part = c.name; break; }
+		var steps = [
+			"1. take a snapshot first: bxos backup snapshots create --yes",
+			"2. check that your files have a recent backup: bxos backup data status",
+			"3. at the next boot, before / is mounted, encrypt /dev/" & part & " in place with LUKS2 (cryptsetup reencrypt --encrypt --reduce-device-size 32M)",
+			"4. make a recovery key and show it once: write it down and keep it away from this computer",
+			"5. add the unlock step to the boot (mkinitcpio sd-encrypt hook and the kernel command line)"
+		];
+		var data = { root: d.root, device: "/dev/" & part, chain: d.chain, steps: steps, available: false };
+		var lines = [];
+		for ( var s in steps ) lines.append( "  " & s );
+		if ( !arguments.yes || arguments.dry ) return variables.out.plan( "encrypt the disk (" & "/dev/" & part & ")", data, arguments.asJson, arguments.dry, lines, "Running it is not available yet: the boot step is being tested." );
+		if ( !arguments.asJson ) {
+			println( "Plan: encrypt the disk (/dev/" & part & ")" );
+			for ( var l in lines ) println( l );
+		}
+		return variables.out.precondition( "not available yet: the boot step is being tested", arguments.asJson );
+	}
+
+	/**
+	 * Runs `security disk ...`.
+	 *
+	 * @param words The words after `disk`.
+	 * @param yes Whether --yes was given.
+	 * @param dry Whether to only show the plan.
+	 * @param asJson Whether to answer as JSON.
+	 *
+	 * @return The exit code.
+	 */
+	function run( words, yes, dry, asJson ) {
+		var w = arguments.words;
+		if ( !w.len() || ( w[ 1 ] == "status" && w.len() == 1 ) ) return statusCmd( arguments.asJson );
+		if ( w[ 1 ] == "encrypt" && w.len() == 1 ) return encryptCmd( arguments.yes, arguments.dry, arguments.asJson );
+		return variables.out.usage( new bxos.CommandSpec().usage( "security disk" ), arguments.asJson );
+	}
+}
