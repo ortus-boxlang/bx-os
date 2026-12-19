@@ -256,6 +256,27 @@ phase_screens() {
 	[[ -n "$cmd" ]] || cmd="uwsm start -e -D Hyprland hyprland.desktop"
 	[[ -f "$mnt/etc/greetd/config.toml" ]] || { echo "screens: no /etc/greetd/config.toml" >&2; exit 1; }
 	grep -q '^\[initial_session\]' "$mnt/etc/greetd/config.toml" || printf '\n[initial_session]\ncommand = "%s"\nuser = "sam"\n' "$cmd" >> "$mnt/etc/greetd/config.toml"
+	# after Setup, a tour opens each Security center page in turn (screens.py keeps a picture of each and security.mp4)
+	install -d "$mnt/etc/systemd/user/graphical-session.target.wants" "$mnt/usr/local/bin"
+	cat > "$mnt/usr/local/bin/bxos-ci-tour" <<-'T'
+	#!/bin/bash
+	# CI only: waits for Setup to finish (welcome-done, or 25 minutes), then opens each Security center page for 12 seconds
+	m="$HOME/.local/state/bxos/welcome-done"
+	for _ in $(seq 1 300); do [[ -e $m ]] && break; sleep 5; done
+	sleep 20
+	export PATH="$HOME/.local/bin:/usr/local/bin:$PATH"
+	for p in overview profiles firewall guard agents traffic exposure disk malware vpn signin secrets privacy vulns policy timeline compliance; do
+		echo "tour: $p"
+		noctalia msg panel-open bxos/security:panel "$p" || echo "tour: $p did not open"
+		sleep 12
+		noctalia msg panel-toggle bxos/security:panel >/dev/null 2>&1 || true
+		sleep 3
+	done
+	echo "tour: done"
+	T
+	chmod 755 "$mnt/usr/local/bin/bxos-ci-tour"
+	printf '[Unit]\nDescription=BxOS CI Security center tour\nAfter=graphical-session.target\n\n[Service]\nType=oneshot\nExecStart=/usr/local/bin/bxos-ci-tour\n\n[Install]\nWantedBy=graphical-session.target\n' > "$mnt/etc/systemd/user/bxos-ci-tour.service"
+	ln -sf ../bxos-ci-tour.service "$mnt/etc/systemd/user/graphical-session.target.wants/bxos-ci-tour.service"
 	echo "screens: first boot answers itself (a CI image for screenshots; never publish it)"
 }
 
