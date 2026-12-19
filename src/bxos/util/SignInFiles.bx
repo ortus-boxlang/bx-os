@@ -1,0 +1,57 @@
+/**
+ * Where the sign-in changes of `bxos security` live, and whether they are in place: the PAM file of sudo with our marked lines, and our
+ * passwordless sudo file. Security writes them; SecurityOverview only reads them (a class of its own, so neither needs the other).
+ * Test overrides: BXOS_PAM_DIR (default /etc/pam.d), BXOS_SUDOERS_DIR (default /etc/sudoers.d).
+ */
+class SignInFiles {
+	/**
+	 * Builds the helper.
+	 *
+	 * @return This object.
+	 */
+	function init() {
+		variables.environ = new bxos.util.Env();
+		return this;
+	}
+
+	/**
+	 * The PAM file of sudo.
+	 *
+	 * @return BXOS_PAM_DIR (default /etc/pam.d) plus /sudo.
+	 */
+	function pamFile() { return variables.environ.named( "pamDir", "/etc/pam.d" ) & "/sudo"; }
+
+	/**
+	 * Our passwordless sudo file.
+	 *
+	 * @return BXOS_SUDOERS_DIR (default /etc/sudoers.d) plus /50-bxos-nopasswd.
+	 */
+	function sudoersFile() { return variables.environ.named( "sudoersDir", "/etc/sudoers.d" ) & "/50-bxos-nopasswd"; }
+
+	/**
+	 * The marker at the end of our PAM line.
+	 *
+	 * @param kind fingerprint or fido2.
+	 *
+	 * @return " # bxos KIND".
+	 */
+	function pamMarker( kind ) { return " # bxos " & arguments.kind; }
+
+	/**
+	 * Whether our PAM line of a kind is in the sudo PAM file.
+	 *
+	 * @param kind fingerprint or fido2.
+	 *
+	 * @return true when the file has our marked line.
+	 */
+	function pamState( kind ) {
+		try { return fileExists( pamFile() ) && find( pamMarker( arguments.kind ), fileRead( pamFile() ) ) > 0; } catch ( any e ) { return false; }
+	}
+
+	/**
+	 * Whether passwordless sudo is on (our sudoers file exists).
+	 *
+	 * @return true when it is on.
+	 */
+	function passwordlessSudo() { return fileExists( sudoersFile() ); }
+}

@@ -3,7 +3,8 @@
  *
  * Rows are { package, issues: [CVE or description], severity, fixed (the version that fixes it, or false) }. `arch-audit --json` is used when
  * `arch-audit --help` lists it; otherwise the text lines ("PKG is affected by ISSUES. SEVERITY risk![ Update to VERSION!]", with --show-cve
- * when it is offered) are read. Fix with `bxos system update`. Overview, report and Boxy reuse list().
+ * when it is offered) are read. Fix with `bxos system update`. Report and Boxy reuse list(). arch-audit asks security.archlinux.org,
+ * so each good run is kept in ~/.local/state/bxos/security-vulns.json ({ at, format, rows }) and the overview reads that copy (cached()).
  * Exit: 0 ok, 4 arch-audit is not installed, 6 arch-audit failed.
  */
 class SecurityVulns {
@@ -19,7 +20,41 @@ class SecurityVulns {
 		variables.cli = arguments.cli;
 		variables.out = new bxos.util.Out( variables.cli, "security" );
 		variables.proc = new bxos.util.Proc( arguments.runner );
+		variables.environ = new bxos.util.Env();
 		return this;
+	}
+
+	/**
+	 * The file that keeps the last good arch-audit answer.
+	 *
+	 * @return ~/.local/state/bxos/security-vulns.json.
+	 */
+	function cacheFile() { return variables.environ.state( "security-vulns.json" ); }
+
+	/**
+	 * The last good arch-audit answer, without running it (the overview reads this: it never goes to the network).
+	 *
+	 * @return { at, format, rows }, or {} before the first `security vulns`.
+	 */
+	function cached() {
+		var j = new bxos.util.JsonStore().load( cacheFile(), {} );
+		return isStruct( j ) && structKeyExists( j, "rows" ) && isArray( j.rows ) ? j : {};
+	}
+
+	/**
+	 * Keeps a good answer for cached(). Never throws.
+	 *
+	 * @param d The answer of list().
+	 *
+	 * @return The answer, unchanged.
+	 */
+	function remember( d ) {
+		try {
+			var f = cacheFile();
+			if ( !directoryExists( getDirectoryFromPath( f ) ) ) directoryCreate( getDirectoryFromPath( f ), true );
+			fileWrite( f, jsonSerialize( { at: dateTimeFormat( now(), "yyyy-MM-dd'T'HH:mm:ss" ), format: arguments.d.format, rows: arguments.d.rows } ) & chr( 10 ) );
+		} catch ( any e ) {}
+		return arguments.d;
 	}
 
 	/**
@@ -82,7 +117,7 @@ class SecurityVulns {
 	}
 
 	/**
-	 * Runs arch-audit and reads its answer.
+	 * Runs arch-audit and reads its answer; a good answer is also kept for cached().
 	 *
 	 * @return { available, ok, format: json|text, rows, error }.
 	 */
@@ -97,7 +132,7 @@ class SecurityVulns {
 				d.format = "json";
 				d.rows = parseJson( trim( r.output ) );
 				d.ok = true;
-				return d;
+				return remember( d );
 			}
 		}
 		var argv = [ "arch-audit" ];
@@ -107,7 +142,7 @@ class SecurityVulns {
 		d.rows = parseText( r.output );
 		d.ok = r.exitCode == 0 || d.rows.len() > 0;
 		if ( !d.ok ) d.error = new bxos.util.Text().tail( r.output );
-		return d;
+		return d.ok ? remember( d ) : d;
 	}
 
 	/**

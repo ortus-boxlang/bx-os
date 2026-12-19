@@ -7,6 +7,8 @@
  *   security passwordless-sudo on|off [--yes]       a sudoers.d file for your user (validated with visudo before it is installed)
  *   security firewall|profile|exposure|traffic ...  the Security center (COMMAND-CONTRACT 13.87): SecurityFirewall, SecurityProfile, SecurityExposure
  *   security guard|agents|disk|scan|vulns ...         SecurityGuard (App guard and Agent guard), SecurityDisk, SecurityScan, SecurityVulns
+ *   security overview|baseline|report|privacy|secrets|policy|timeline|rules ...
+ *                                                    SecurityOverview, SecurityPrivacy, SecuritySecrets, SecurityPolicy, SecurityTimeline
  * The guards (why none of this can lock you out):
  *   * PAM: only /etc/pam.d/sudo is ever changed, never login, SDDM or the lock screen; the line is `auth sufficient`, so your password still works
  *     when the reader or key is missing; the file is checked (our line once, the original auth lines intact) before it is installed; the first
@@ -27,13 +29,31 @@ class Security {
 		return this;
 	}
 
-	function pamFile() { return variables.environ.named( "pamDir", "/etc/pam.d" ) & "/sudo"; }
-	function sudoersFile() { return variables.environ.named( "sudoersDir", "/etc/sudoers.d" ) & "/50-bxos-nopasswd"; }
+	/**
+	 * The PAM file of sudo (bxos.util.SignInFiles, shared with the overview).
+	 *
+	 * @return The path.
+	 */
+	function pamFile() { return new bxos.util.SignInFiles().pamFile(); }
+
+	/**
+	 * Our passwordless sudo file (bxos.util.SignInFiles, shared with the overview).
+	 *
+	 * @return The path.
+	 */
+	function sudoersFile() { return new bxos.util.SignInFiles().sudoersFile(); }
 	function u2fFile() { return variables.environ.named( "u2fFile", variables.environ.xdgConfig( "Yubico/u2f_keys" ) ); }
 	function user() { return new bxos.util.Env().user(); }
 
 	function pamLine( kind ) { return arguments.kind == "fingerprint" ? "auth sufficient pam_fprintd.so" : "auth sufficient pam_u2f.so cue"; }
-	function pamMarker( kind ) { return " # bxos " & arguments.kind; }
+	/**
+	 * The marker at the end of our PAM line (bxos.util.SignInFiles).
+	 *
+	 * @param kind fingerprint or fido2.
+	 *
+	 * @return " # bxos KIND".
+	 */
+	function pamMarker( kind ) { return new bxos.util.SignInFiles().pamMarker( arguments.kind ); }
 
 	// ---- PAM text (pure, so it is tested without touching /etc) ----
 	function pamHas( text, kind ) { return find( pamMarker( arguments.kind ), arguments.text ) > 0; }
@@ -110,9 +130,27 @@ class Security {
 		return code;
 	}
 
+	/**
+	 * `security ssh-server on|off`. Turning it on is refused (4) when a team policy locks ssh_server and wants the server off.
+	 *
+	 * @param args The words after `ssh-server`.
+	 * @param yes Whether --yes was given.
+	 * @param dry Whether to only show the plan.
+	 * @param asJson Whether to answer as JSON.
+	 *
+	 * @return The exit code.
+	 */
 	function sshCmd( args, yes, dry, asJson ) {
 		var v = arguments.args.len() == 1 ? arguments.args[ 1 ] : "";
 		if ( v != "on" && v != "off" ) return variables.out.fail( "usage", new bxos.CommandSpec().usage( "security ssh-server" ), arguments.asJson );
+		if ( v == "on" ) {
+			var st = new bxos.util.SecurityState( variables.proc );
+			var pol = st.lockedBy( "ssh_server" );
+			var pd = st.read().policy.data ?: {};
+			var wanted = false;
+			if ( isStruct( pd ) ) wanted = pd.ssh_server ?: false;
+			if ( len( pol ) && !( isBoolean( wanted ) ? wanted : wanted == "on" ) ) return variables.out.precondition( "the SSH server is locked off by " & pol, arguments.asJson );
+		}
 		var cmds = [];
 		if ( v == "on" ) {
 			if ( !variables.proc.has( "sshd" ) ) cmds.append( variables.pacman.installArgv( [ "openssh" ] ) );
@@ -155,8 +193,21 @@ class Security {
 	}
 
 	/**
+	 * A text flag as given (--out=FILE), or "" when it is missing or given without a value.
+	 *
+	 * @param name The flag's name.
+	 *
+	 * @return The value or "".
+	 */
+	function optionText( name ) {
+		var v = variables.options[ arguments.name ] ?: "";
+		return isSimpleValue( v ) && v != "true" ? v : "";
+	}
+
+	/**
 	 * Runs `bxos security ...`: the sign-in parts here, the Security center parts in their own classes (SecurityFirewall, SecurityProfile,
-	 * SecurityExposure, SecurityGuard, SecurityDisk, SecurityScan, SecurityVulns).
+	 * SecurityExposure, SecurityGuard, SecurityDisk, SecurityScan, SecurityVulns, SecurityOverview, SecurityPrivacy, SecuritySecrets,
+	 * SecurityPolicy, SecurityTimeline).
 	 *
 	 * @param words The words after `security`.
 	 * @param dry Whether to only show the plan.
@@ -185,6 +236,14 @@ class Security {
 		if ( verb == "disk" ) return new bxos.SecurityDisk( variables.cli, variables.proc.runner() ).run( rest, arguments.yes, arguments.dry, arguments.asJson );
 		if ( verb == "scan" ) return new bxos.SecurityScan( variables.cli, variables.proc.runner() ).run( rest, arguments.yes, arguments.dry, arguments.asJson );
 		if ( verb == "vulns" ) return new bxos.SecurityVulns( variables.cli, variables.proc.runner() ).run( rest, arguments.asJson );
+		if ( verb == "overview" && !rest.len() ) return new bxos.SecurityOverview( variables.cli, variables.proc.runner() ).overviewCmd( arguments.asJson );
+		if ( verb == "baseline" && !rest.len() ) return new bxos.SecurityOverview( variables.cli, variables.proc.runner() ).baselineCmd( arguments.asJson );
+		if ( verb == "report" && !rest.len() ) return new bxos.SecurityOverview( variables.cli, variables.proc.runner() ).reportCmd( optionText( "out" ), arguments.asJson );
+		if ( verb == "privacy" ) return new bxos.SecurityPrivacy( variables.cli, variables.proc.runner() ).run( rest, arguments.yes, arguments.dry, arguments.asJson );
+		if ( verb == "secrets" ) return new bxos.SecuritySecrets( variables.cli, variables.proc.runner() ).run( rest, arguments.asJson );
+		if ( verb == "policy" ) return new bxos.SecurityPolicy( variables.cli, variables.proc.runner() ).run( rest, arguments.yes, arguments.dry, arguments.asJson, variables.options );
+		if ( verb == "timeline" && !rest.len() ) return new bxos.SecurityTimeline( variables.cli, variables.proc.runner() ).timelineCmd( variables.options, arguments.asJson );
+		if ( verb == "rules" ) return new bxos.SecurityTimeline( variables.cli, variables.proc.runner() ).runRules( rest, arguments.yes, arguments.dry, arguments.asJson );
 		return variables.out.fail( "usage", new bxos.CommandSpec().usage( "security" ), arguments.asJson );
 	}
 }

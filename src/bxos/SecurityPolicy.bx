@@ -1,0 +1,430 @@
+/**
+ * `bxos security policy ...`: a team policy, one JSON file a company hands out (COMMAND-CONTRACT 13.87).
+ *
+ *   security policy [status] [--json]         the policy in force, its locked keys and its drift (what no longer matches)
+ *   security policy apply FILE|URL [--yes]    shows every change as a plan; with --yes runs the `bxos security ...` steps and records it
+ *   security policy export [--out=FILE]       this machine's settings as a policy (printed without --out)
+ *   security policy defaults [--yes]          applies BxOS's recommended policy (firewall on, default zone public, SSH server off,
+ *                                             App guard in ask mode, screen lock within 5 minutes)
+ *   security policy clear [--yes]             forgets the policy and its locks (the settings stay as they are)
+ *
+ * The file: { version: 1, name, firewall: { on, default_zone }, ssh_server: true|false, guard: { mode: ask|learn|block },
+ * screen_lock_max_minutes, block_countries: [CC], country_source, agents: { AGENT: [HOST] }, locked: [KEY] }. Every key but version and
+ * name is optional. A URL must be https (fetched with curl). Lock keys: firewall (firewall off exits 4), guard (guard off exits 4),
+ * ssh_server (ssh-server on exits 4 when the policy wants it off), screen_lock (a longer screen lock exits 4), block_countries, agents.
+ * block_countries fills the firewalld ipset bxos-blocked (hash:net) from country_source, where {cc} is the country code (default
+ * https://www.ipdeny.com/ipblocks/data/aggregated/{cc}-aggregated.zone), and adds it as a source of the drop zone.
+ * security.json keeps `policy: { name, source, locked, applied_at, data }` (SecurityState; lockedBy reads `locked`).
+ * Apply over a policy that locks the opposite of a new setting fails at that step: clear the old one first.
+ * Exit: 0 ok, 2 usage, a plan or a bad policy file, 4 the file cannot be read, 6 a step failed.
+ */
+class SecurityPolicy {
+	/**
+	 * Builds the command.
+	 *
+	 * @param cli The Cli.
+	 * @param runner A test runner (a function( argv, timeout )), or "" to run programs for real.
+	 *
+	 * @return This object.
+	 */
+	function init( cli, runner = "" ) {
+		variables.cli = arguments.cli;
+		variables.runner = arguments.runner;
+		variables.out = new bxos.util.Out( variables.cli, "security" );
+		variables.proc = new bxos.util.Proc( arguments.runner );
+		variables.environ = new bxos.util.Env();
+		variables.state = new bxos.util.SecurityState( variables.proc );
+		return this;
+	}
+
+	/**
+	 * The keys a policy may lock.
+	 *
+	 * @return An array of names.
+	 */
+	function lockKeys() { return [ "firewall", "guard", "ssh_server", "screen_lock", "block_countries", "agents" ]; }
+
+	/**
+	 * The ipset of blocked countries.
+	 *
+	 * @return bxos-blocked.
+	 */
+	function ipset() { return "bxos-blocked"; }
+
+	/**
+	 * Where country zone files come from when the policy sets no country_source.
+	 *
+	 * @return A https URL with {cc} for the country code.
+	 */
+	function defaultSource() { return "https://www.ipdeny.com/ipblocks/data/aggregated/{cc}-aggregated.zone"; }
+
+	/**
+	 * BxOS's recommended policy.
+	 *
+	 * @return The policy struct.
+	 */
+	function recommended() {
+		return { version: 1, name: "BxOS recommended", firewall: { on: true, default_zone: "public" }, ssh_server: false, guard: { mode: "ask" }, screen_lock_max_minutes: 5, locked: [] };
+	}
+
+	// ---- reading and checking ----
+
+	/**
+	 * Checks a policy (pure).
+	 *
+	 * @param p The parsed JSON.
+	 *
+	 * @return "" when it is a valid version 1 policy, else what is wrong.
+	 */
+	function validate( p ) {
+		if ( !isStruct( arguments.p ) ) return "a policy is a JSON object";
+		var v = arguments.p.version ?: "";
+		if ( !isNumeric( v ) || v != 1 ) return "version must be 1";
+		var n = arguments.p.name ?: "";
+		if ( !isSimpleValue( n ) || !len( trim( n ) ) || len( n ) > 80 ) return "name must be text of 1 to 80 characters";
+		if ( find( chr( 10 ), n ) || find( chr( 13 ), n ) || find( chr( 9 ), n ) ) return "name must be one line of text";
+		if ( structKeyExists( arguments.p, "firewall" ) ) {
+			var fw = arguments.p.firewall;
+			if ( !isStruct( fw ) ) return "firewall must be an object";
+			if ( structKeyExists( fw, "on" ) && !isBoolean( fw.on ) ) return "firewall.on must be true or false";
+			if ( structKeyExists( fw, "default_zone" ) && ( !isSimpleValue( fw.default_zone ) || !reFind( "^[A-Za-z0-9_-]+$", fw.default_zone ) ) ) return "firewall.default_zone must be a zone name";
+		}
+		if ( structKeyExists( arguments.p, "ssh_server" ) && !isBoolean( arguments.p.ssh_server ) && !arrayFind( [ "on", "off" ], arguments.p.ssh_server ) ) return "ssh_server must be true or false";
+		if ( structKeyExists( arguments.p, "guard" ) ) {
+			if ( !isStruct( arguments.p.guard ) ) return "guard must be an object";
+			if ( structKeyExists( arguments.p.guard, "mode" ) && !arrayFind( [ "ask", "learn", "block" ], arguments.p.guard.mode ) ) return "guard.mode must be ask, learn or block";
+		}
+		if ( structKeyExists( arguments.p, "screen_lock_max_minutes" ) ) {
+			var m = arguments.p.screen_lock_max_minutes;
+			if ( !isNumeric( m ) || int( m ) != m || m < 1 || m > 1440 ) return "screen_lock_max_minutes must be a whole number from 1 to 1440";
+		}
+		if ( structKeyExists( arguments.p, "block_countries" ) ) {
+			if ( !isArray( arguments.p.block_countries ) ) return "block_countries must be a list of country codes";
+			for ( var cc in arguments.p.block_countries ) if ( !isSimpleValue( cc ) || !reFind( "^[A-Za-z]{2}$", cc ) ) return "block_countries: " & ( isSimpleValue( cc ) ? cc : "?" ) & " is not a two-letter country code";
+		}
+		if ( structKeyExists( arguments.p, "country_source" ) ) {
+			var src = arguments.p.country_source;
+			if ( !isSimpleValue( src ) || left( src, 8 ) != "https://" || !find( "{cc}", src ) || reFind( "\s", src ) ) return "country_source must be a https URL with {cc} in it";
+		}
+		if ( structKeyExists( arguments.p, "agents" ) ) {
+			if ( !isStruct( arguments.p.agents ) ) return "agents must be an object of AGENT: [HOST]";
+			var g = new bxos.SecurityGuard( variables.cli, variables.runner );
+			for ( var a in arguments.p.agents ) {
+				if ( !isArray( arguments.p.agents[ a ] ) ) return "agents." & a & " must be a list of hosts";
+				for ( var h in arguments.p.agents[ a ] ) if ( !isSimpleValue( h ) || !len( g.cleanHost( h ) ) ) return "agents." & a & ": " & ( isSimpleValue( h ) ? h : "?" ) & " is not a host name";
+			}
+		}
+		if ( structKeyExists( arguments.p, "locked" ) ) {
+			if ( !isArray( arguments.p.locked ) ) return "locked must be a list";
+			for ( var k in arguments.p.locked ) if ( !isSimpleValue( k ) || !arrayFind( lockKeys(), k ) ) return "locked: " & ( isSimpleValue( k ) ? k : "?" ) & " is not one of " & lockKeys().toList( ", " );
+		}
+		return "";
+	}
+
+	/**
+	 * Reads a policy from a file or a https URL.
+	 *
+	 * @param where The path or the URL.
+	 *
+	 * @return { ok, policy, error, code } (code is the exit code of the failure: 2 a bad file or URL, 4 it cannot be read).
+	 */
+	function load( where ) {
+		var text = "";
+		if ( reFindNoCase( "^[a-z]+://", arguments.where ) ) {
+			if ( left( lCase( arguments.where ), 8 ) != "https://" ) return { ok: false, error: "a policy URL must start with https://", code: 2 };
+			if ( !variables.proc.has( "curl" ) ) return { ok: false, error: "curl is not installed", code: 4 };
+			var r = variables.proc.exec( [ "curl", "-fsSL", "--proto", "=https", "--max-time", "30", arguments.where ], 45 );
+			if ( r.exitCode != 0 ) return { ok: false, error: "could not download " & arguments.where & ": " & new bxos.util.Text().tail( r.output ), code: 4 };
+			text = r.output;
+		} else {
+			if ( !fileExists( arguments.where ) ) return { ok: false, error: arguments.where & " was not found", code: 4 };
+			try { text = fileRead( arguments.where ); } catch ( any e ) { return { ok: false, error: "could not read " & arguments.where, code: 4 }; }
+		}
+		if ( !isJSON( trim( text ) ) ) return { ok: false, error: arguments.where & " is not JSON", code: 2 };
+		var p = jsonDeserialize( trim( text ) );
+		var bad = validate( p );
+		if ( len( bad ) ) return { ok: false, error: "not a BxOS policy: " & bad, code: 2 };
+		return { ok: true, policy: p, error: "", code: 0 };
+	}
+
+	// ---- the machine now ----
+
+	/**
+	 * The country block in firewalld now.
+	 *
+	 * @param running Whether firewalld runs (firewall-cmd only answers then).
+	 *
+	 * @return { exists, source } (whether the ipset exists, and whether the drop zone has it as a source).
+	 */
+	function ipsetState( running ) {
+		if ( !arguments.running ) return { exists: false, source: false };
+		var sets = variables.proc.exec( [ "firewall-cmd", "--permanent", "--get-ipsets" ], 20 );
+		var exists = sets.exitCode == 0 && arrayFind( listToArray( trim( sets.output ), " " ), ipset() ) > 0;
+		var src = exists && variables.proc.exec( [ "firewall-cmd", "--permanent", "--zone=drop", "--query-source=ipset:" & ipset() ], 20 ).exitCode == 0;
+		return { exists: exists, source: src };
+	}
+
+	/**
+	 * What the policy keys read on this machine now.
+	 *
+	 * @return { firewall, guard, guard_mode, ssh, lock, screensaver, ipset, agents, countries }.
+	 */
+	function facts() {
+		var f = {};
+		f.firewall = new bxos.SecurityFirewall( variables.cli, variables.runner ).status();
+		var g = new bxos.SecurityGuard( variables.cli, variables.runner );
+		f.guard = g.status();
+		f.agents = g.agentRows();
+		f.ssh = new bxos.util.Systemd( variables.proc ).active( "sshd.service" );
+		var sc = new bxos.ScreensaverConfig().read();
+		f.lock = sc.lock;
+		f.screensaver = sc.screensaver;
+		f.ipset = ipsetState( f.firewall.running );
+		var old = variables.state.read().policy;
+		f.countries = [];
+		if ( isStruct( old.data ?: "" ) && isArray( old.data.block_countries ?: "" ) ) for ( var cc in old.data.block_countries ) if ( !arrayFind( f.countries, lCase( cc ) ) ) f.countries.append( lCase( cc ) );
+		return f;
+	}
+
+	/**
+	 * Whether a policy value of ssh_server means on.
+	 *
+	 * @param v true, false, "on" or "off".
+	 *
+	 * @return true for on.
+	 */
+	function sshWanted( v ) { return isBoolean( arguments.v ) ? arguments.v : arguments.v == "on"; }
+
+	/**
+	 * The changes a policy needs on this machine (pure but for the temp file names): each with its steps.
+	 *
+	 * @param p The policy (valid).
+	 * @param f The facts (facts()).
+	 *
+	 * @return An array of { key, have, want, steps: [argv], temps: [path] }.
+	 */
+	function changes( p, f ) {
+		var me = variables.proc.selfPath();
+		var c = [];
+		var fw = arguments.f.firewall;
+		var pf = arguments.p.firewall ?: {};
+		if ( ( pf.on ?: false ) == true && !fw.running ) c.append( { key: "firewall", have: fw.installed ? "off" : "not installed", want: "on", steps: [ [ me, "security", "firewall", "on", "--yes" ] ], temps: [] } );
+		if ( len( pf.default_zone ?: "" ) && pf.default_zone != fw.default_zone ) c.append( { key: "firewall.default_zone", have: len( fw.default_zone ) ? fw.default_zone : "unknown", want: pf.default_zone, steps: [ [ me, "security", "firewall", "zone", pf.default_zone, "--yes" ] ], temps: [] } );
+		if ( structKeyExists( arguments.p, "ssh_server" ) ) {
+			var sshOn = sshWanted( arguments.p.ssh_server );
+			if ( sshOn != arguments.f.ssh ) c.append( { key: "ssh_server", have: arguments.f.ssh ? "on" : "off", want: sshOn ? "on" : "off", steps: [ [ me, "security", "ssh-server", sshOn ? "on" : "off", "--yes" ] ], temps: [] } );
+		}
+		var md = "";
+		if ( isStruct( arguments.p.guard ?: "" ) ) md = arguments.p.guard.mode ?: "";
+		if ( len( md ) ) {
+			var gd = arguments.f.guard;
+			var steps = [];
+			if ( !gd.installed || !gd.running ) steps.append( [ me, "security", "guard", "on", "--yes" ] );
+			if ( gd.mode != md ) steps.append( [ me, "security", "guard", "mode", md, "--yes" ] );
+			if ( steps.len() ) c.append( { key: "guard", have: !gd.installed ? "not installed" : ( gd.running ? gd.mode & " mode" : "off" ), want: md & " mode", steps: steps, temps: [] } );
+		}
+		if ( structKeyExists( arguments.p, "screen_lock_max_minutes" ) ) {
+			var cap = int( arguments.p.screen_lock_max_minutes ) * 60;
+			if ( arguments.f.lock == 0 || arguments.f.lock > cap ) {
+				var argv = [ me, "screensaver", "set" ];
+				if ( arguments.f.screensaver > 0 && arguments.f.screensaver >= cap ) argv.append( "screensaver=" & int( cap / 2 ) );
+				argv.append( "lock=" & cap );
+				argv.append( "--yes" );
+				c.append( { key: "screen_lock", have: arguments.f.lock == 0 ? "never" : int( arguments.f.lock / 60 ) & " min", want: "within " & int( cap / 60 ) & " min", steps: [ argv ], temps: [] } );
+			}
+		}
+		var want = [];
+		for ( var cc in ( arguments.p.block_countries ?: [] ) ) if ( !arrayFind( want, lCase( cc ) ) ) want.append( lCase( cc ) );
+		var have = duplicate( arguments.f.countries );
+		arraySort( want, "textnocase" );
+		arraySort( have, "textnocase" );
+		var ips = arguments.f.ipset;
+		if ( want.len() && ( !ips.exists || !ips.source || want.toList( "," ) != have.toList( "," ) ) ) c.append( countrySteps( want, arguments.p.country_source ?: defaultSource(), ips, have ) );
+		else if ( !want.len() && ips.exists ) c.append( countrySteps( [], "", ips, have ) );
+		for ( var a in ( arguments.p.agents ?: {} ) ) {
+			var row = {};
+			for ( var r in arguments.f.agents ) if ( r.id == lCase( a ) || r.command == a ) row = r;
+			if ( !structCount( row ) || !row.installed ) continue;
+			var add = [];
+			for ( var h in arguments.p.agents[ a ] ) if ( !arrayFindNoCase( row.hosts_allowed, h ) ) add.append( [ me, "security", "agents", "allow", row.id, lCase( h ), "--yes" ] );
+			if ( add.len() ) c.append( { key: "agents." & row.id, have: row.hosts_allowed.len() ? row.hosts_allowed.toList( " " ) : "no hosts", want: arguments.p.agents[ a ].toList( " " ), steps: add, temps: [] } );
+		}
+		return c;
+	}
+
+	/**
+	 * The steps that fill (or remove) the country block: the ipset is made again from the zone files, so a removed country goes away too.
+	 *
+	 * @param want The country codes, lower case and sorted ([] removes the block).
+	 * @param source The zone file URL with {cc}.
+	 * @param ips The ipset state (ipsetState()).
+	 * @param have The countries of the policy in force.
+	 *
+	 * @return One change { key, have, want, steps, temps }.
+	 */
+	function countrySteps( want, source, ips, have ) {
+		var sf = new bxos.util.SystemFile( variables.proc );
+		var steps = [];
+		var temps = [];
+		if ( arguments.ips.source ) steps.append( [ "sudo", "firewall-cmd", "--permanent", "--zone=drop", "--remove-source=ipset:" & ipset() ] );
+		if ( arguments.ips.exists ) steps.append( [ "sudo", "firewall-cmd", "--permanent", "--delete-ipset=" & ipset() ] );
+		if ( arguments.want.len() ) {
+			steps.append( [ "sudo", "firewall-cmd", "--permanent", "--new-ipset=" & ipset(), "--type=hash:net", "--option=maxelem=1000000" ] );
+			for ( var cc in arguments.want ) {
+				var tmp = sf.tempPath( "zone-" & cc );
+				temps.append( tmp );
+				steps.append( [ "curl", "-fsSL", "--proto", "=https", "--max-time", "120", "-o", tmp, replace( arguments.source, "{cc}", cc, "all" ) ] );
+				steps.append( [ "sudo", "firewall-cmd", "--permanent", "--ipset=" & ipset(), "--add-entries-from-file=" & tmp ] );
+			}
+			steps.append( [ "sudo", "firewall-cmd", "--permanent", "--zone=drop", "--add-source=ipset:" & ipset() ] );
+		}
+		steps.append( [ "sudo", "firewall-cmd", "--reload" ] );
+		return { key: "block_countries", have: arguments.have.len() ? arguments.have.toList( " " ) : ( arguments.ips.exists ? "a block of unknown countries" : "none" ), want: arguments.want.len() ? arguments.want.toList( " " ) : "none", steps: steps, temps: temps };
+	}
+
+	// ---- commands ----
+
+	/**
+	 * Applies a policy: the plan, or the steps and the record.
+	 *
+	 * @param p The policy (valid).
+	 * @param source Where it came from (a path, a URL or "defaults").
+	 * @param yes Whether --yes was given.
+	 * @param dry Whether to only show the plan.
+	 * @param asJson Whether to answer as JSON.
+	 *
+	 * @return The exit code.
+	 */
+	function applyPolicy( p, source, yes, dry, asJson ) {
+		var list = changes( arguments.p, facts() );
+		var cmds = [];
+		var temps = [];
+		var shown = [];
+		var rows = [];
+		for ( var ch in list ) {
+			shown.append( ch.key & ": " & ch.have & " -> " & ch.want );
+			rows.append( { key: ch.key, have: ch.have, want: ch.want } );
+			for ( var s in ch.steps ) cmds.append( s );
+			for ( var t in ch.temps ) temps.append( t );
+		}
+		var locked = arguments.p.locked ?: [];
+		if ( !list.len() ) shown.append( "nothing to change: this machine already matches" );
+		shown.append( "records the policy " & arguments.p.name & ( locked.len() ? " and locks " & locked.toList( ", " ) : "" ) & " in " & variables.state.file() );
+		var data = { name: arguments.p.name, source: arguments.source, changes: rows, locked: locked };
+		var title = "apply the policy " & arguments.p.name;
+		var code = new bxos.util.Mutation( variables.out, variables.proc ).run( title, cmds, arguments.yes, arguments.dry, arguments.asJson, data, shown, 900 );
+		new bxos.util.SystemFile( variables.proc ).cleanup( temps );
+		if ( code != 0 || !arguments.yes || arguments.dry ) return code;
+		variables.state.put( "policy", { name: arguments.p.name, source: arguments.source, locked: locked, applied_at: dateTimeFormat( now(), "yyyy-MM-dd'T'HH:mm:ss" ), data: arguments.p } );
+		variables.state.log( "policy", "policy.apply", "applied the policy " & arguments.p.name, { name: arguments.p.name, source: arguments.source, changes: rows.len(), locked: locked } );
+		return code;
+	}
+
+	/**
+	 * `policy status`.
+	 *
+	 * @param asJson Whether to answer as JSON.
+	 *
+	 * @return Exit 0.
+	 */
+	function statusCmd( asJson ) {
+		var pol = variables.state.read().policy;
+		if ( !structCount( pol ) || !len( pol.name ?: "" ) ) return variables.out.say( "ok", { active: false, name: "", source: "", applied_at: "", locked: [], drift: [] }, arguments.asJson, [ "No team policy. Apply one: bxos security policy apply FILE|URL, or bxos security policy defaults" ] );
+		var drift = [];
+		if ( isStruct( pol.data ?: "" ) && !len( validate( pol.data ) ) ) for ( var ch in changes( pol.data, facts() ) ) drift.append( { key: ch.key, have: ch.have, want: ch.want } );
+		var d = { active: true, name: pol.name, source: pol.source ?: "", applied_at: pol.applied_at ?: "", locked: pol.locked ?: [], drift: drift };
+		var lines = [ "Policy: " & d.name & ( len( d.source ) ? " (from " & d.source & ")" : "" ) & ( len( d.applied_at ) ? ", applied " & d.applied_at : "" ), "Locked: " & ( d.locked.len() ? d.locked.toList( ", " ) : "nothing" ) ];
+		for ( var x in drift ) lines.append( "drift: " & x.key & " is " & x.have & ", the policy wants " & x.want );
+		lines.append( drift.len() ? "Apply it again to fix: bxos security policy apply " & ( len( d.source ) && d.source != "defaults" ? d.source : "FILE" ) & " --yes" : "This machine matches the policy." );
+		return variables.out.say( "ok", d, arguments.asJson, lines );
+	}
+
+	/**
+	 * This machine's settings as a policy.
+	 *
+	 * @return The policy struct (version 1, nothing locked).
+	 */
+	function exported() {
+		var f = facts();
+		var host = trim( variables.proc.exec( [ "uname", "-n" ], 10 ).output );
+		var p = { version: 1, name: "Exported from " & ( len( host ) ? host : "this machine" ), firewall: { on: f.firewall.running }, ssh_server: f.ssh, locked: [] };
+		if ( len( f.firewall.default_zone ) ) p.firewall.default_zone = f.firewall.default_zone;
+		if ( len( f.guard.mode ) && f.guard.running ) p.guard = { mode: f.guard.mode };
+		if ( f.lock > 0 ) p.screen_lock_max_minutes = max( 1, ceiling( f.lock / 60 ) );
+		if ( f.countries.len() ) p.block_countries = f.countries;
+		var ag = {};
+		for ( var r in f.agents ) if ( r.hosts_allowed.len() ) ag[ r.id ] = r.hosts_allowed;
+		if ( structCount( ag ) ) p.agents = ag;
+		return p;
+	}
+
+	/**
+	 * `policy export [--out=FILE]`.
+	 *
+	 * @param outFile The --out value, or "" to print it.
+	 * @param asJson Whether to answer as JSON.
+	 *
+	 * @return Exit 0, or 6 when the file could not be written.
+	 */
+	function exportCmd( outFile, asJson ) {
+		var p = exported();
+		if ( !len( arguments.outFile ) ) return variables.out.say( "ok", { policy: p, path: "" }, arguments.asJson, [ jsonSerialize( p ) ] );
+		var path = left( arguments.outFile, 1 ) == "/" ? arguments.outFile : expandPath( arguments.outFile );
+		try {
+			if ( !directoryExists( getDirectoryFromPath( path ) ) ) directoryCreate( getDirectoryFromPath( path ), true );
+			fileWrite( path, jsonSerialize( p ) & chr( 10 ) );
+		} catch ( any e ) {
+			return variables.out.failed( "could not write " & path & ": " & e.message, arguments.asJson );
+		}
+		return variables.out.say( "ok", { policy: p, path: path }, arguments.asJson, [ path ] );
+	}
+
+	/**
+	 * `policy clear`: forgets the policy and its locks.
+	 *
+	 * @param yes Whether --yes was given.
+	 * @param dry Whether to only show the plan.
+	 * @param asJson Whether to answer as JSON.
+	 *
+	 * @return The exit code.
+	 */
+	function clearCmd( yes, dry, asJson ) {
+		var pol = variables.state.read().policy;
+		if ( !len( pol.name ?: "" ) && !( pol.locked ?: [] ).len() ) return variables.out.say( "ok", { already: true }, arguments.asJson, [ "There is no team policy." ] );
+		var data = { name: pol.name ?: "", locked: pol.locked ?: [] };
+		var title = "forget the policy " & data.name & ( data.locked.len() ? " and unlock " & data.locked.toList( ", " ) : "" );
+		if ( !arguments.yes || arguments.dry ) return variables.out.plan( title, data, arguments.asJson, arguments.dry, [ "  the settings it made stay as they are" ] );
+		var w = variables.state.put( "policy", {} );
+		if ( w != 0 ) return variables.out.failed( "could not write " & variables.state.file(), arguments.asJson );
+		variables.state.log( "policy", "policy.clear", title, data );
+		return variables.out.say( "ok", data, arguments.asJson, [ title & ": done" ] );
+	}
+
+	/**
+	 * Runs `security policy ...`.
+	 *
+	 * @param words The words after `policy`.
+	 * @param yes Whether --yes was given.
+	 * @param dry Whether to only show the plan.
+	 * @param asJson Whether to answer as JSON.
+	 * @param options The flags (out).
+	 *
+	 * @return The exit code.
+	 */
+	function run( words, yes, dry, asJson, options = {} ) {
+		var w = arguments.words;
+		var verb = w.len() ? w[ 1 ] : "status";
+		var outFile = arguments.options.out ?: "";
+		if ( !isSimpleValue( outFile ) || outFile == "true" ) outFile = "";
+		if ( verb == "status" && w.len() <= 1 ) return statusCmd( arguments.asJson );
+		if ( verb == "apply" && w.len() == 2 ) {
+			var l = load( w[ 2 ] );
+			if ( !l.ok ) return l.code == 2 ? variables.out.usage( l.error, arguments.asJson ) : variables.out.precondition( l.error, arguments.asJson );
+			return applyPolicy( l.policy, w[ 2 ], arguments.yes, arguments.dry, arguments.asJson );
+		}
+		if ( verb == "defaults" && w.len() == 1 ) return applyPolicy( recommended(), "defaults", arguments.yes, arguments.dry, arguments.asJson );
+		if ( verb == "export" && w.len() == 1 ) return exportCmd( outFile, arguments.asJson );
+		if ( verb == "clear" && w.len() == 1 ) return clearCmd( arguments.yes, arguments.dry, arguments.asJson );
+		return variables.out.usage( new bxos.CommandSpec().usage( "security policy" ), arguments.asJson );
+	}
+}
