@@ -97,7 +97,7 @@ Everything the default answers install is in the image, so first boot only creat
 docker run --rm --privileged -v /dev:/dev -v "$PWD/out:/out" -v "$PWD:/src:ro" -v "$PWD/dist/bxos:/bxos:ro" archlinux:latest bash /src/try/factory/build-image.sh
 ```
 
-Boot it with QEMU as shown in [try/factory/README.md](../../try/factory/README.md). `snapshot=on` keeps the disk clean, so every boot is a first boot.
+Boot it with QEMU as shown in [try/factory/README.md](https://github.com/ortus-boxlang/bx-os/blob/development/try/factory/README.md). `snapshot=on` keeps the disk clean, so every boot is a first boot.
 
 ## How images are published
 
