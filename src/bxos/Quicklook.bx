@@ -1,8 +1,21 @@
-// `bxos quicklook [PATH]`: a Quick Look style preview with Kiview (`kiview -s PATH` previews a file or folder; with no PATH, or a
-// folder, `kiview DIR` shows an overview of the folder). Kiview's README says it has no Dolphin integration yet, so there is no Space
-// key in Dolphin: bind this command yourself, or use Dolphin's Preview panel (F11) or Strata's built-in preview.
-// Exit: 0 launched, 4 precondition (Kiview missing, path missing), 6 Kiview failed.
+/**
+ * `bxos quicklook [PATH]`: opens a file in the app that suits its type, so one key can preview anything.
+ *
+ * Images open in Gwenview, PDFs in Okular, video and audio in mpv, and everything else (and folders) with `xdg-open`. An app that is not
+ * installed falls back to `xdg-open`. Strata has no command that previews one file (it only opens a folder), so its own Space preview is
+ * used inside Strata and this command is for every other place. Works with `bxos default` and the catalog's core apps.
+ *
+ * Exit: 0 launched, 4 precondition (the path is missing, or nothing can open it), 6 the app failed.
+ */
 class Quicklook {
+	/**
+	 * Creates the command.
+	 *
+	 * @param cli The CLI helper that prints results.
+	 * @param runner An optional process runner (tests only).
+	 *
+	 * @return This command.
+	 */
 	function init( cli, runner = "" ) {
 		variables.cli = arguments.cli;
 		variables.out = new bxos.util.Out( variables.cli, "quicklook" );
@@ -10,17 +23,61 @@ class Quicklook {
 		return this;
 	}
 
+	/**
+	 * Names the kind of file a path is, from its extension.
+	 *
+	 * @param path The file or folder path.
+	 *
+	 * @return One of "folder", "image", "pdf", "video", "audio" or "other".
+	 */
+	function kind( path ) {
+		if ( directoryExists( arguments.path ) ) return "folder";
+		var ext = lCase( listLast( arguments.path, "." ) );
+		if ( !find( ".", getFileFromPath( arguments.path ) ) ) return "other";
+		var groups = {
+			image: "png,jpg,jpeg,gif,webp,bmp,tif,tiff,svg,avif,heic,heif,jxl,ico",
+			pdf: "pdf",
+			video: "mp4,mkv,webm,mov,avi,m4v,mpg,mpeg,wmv,flv,ogv,ts",
+			audio: "mp3,flac,ogg,opus,wav,m4a,aac,wma,aiff"
+		};
+		for ( var k in groups ) if ( listFindNoCase( groups[ k ], ext ) ) return k;
+		return "other";
+	}
+
+	/**
+	 * Picks the command that opens a path: the app for its kind when it is installed, else `xdg-open`.
+	 *
+	 * @param target The path to open.
+	 * @param kind The kind from kind().
+	 *
+	 * @return A struct { app, argv }.
+	 */
+	function plan( target, kind ) {
+		var apps = { image: "gwenview", pdf: "okular", video: "mpv", audio: "mpv" };
+		var app = structKeyExists( apps, arguments.kind ) ? apps[ arguments.kind ] : "";
+		if ( len( app ) && variables.inst.proc().exec( [ "sh", "-c", "command -v " & app ], 10 ).exitCode == 0 ) return { app: app, argv: [ app, arguments.target ] };
+		return { app: "xdg-open", argv: [ "xdg-open", arguments.target ] };
+	}
+
+	/**
+	 * Opens a path in the right app.
+	 *
+	 * @param path The file or folder; empty means the current folder.
+	 * @param dryRun True prints the command and starts nothing.
+	 * @param asJson True prints the result as JSON.
+	 *
+	 * @return The exit code.
+	 */
 	function run( path, dryRun, asJson ) {
 		var target = len( arguments.path ) ? arguments.path : new bxos.util.Env().named( "pwd", "." );
 		if ( !fileExists( target ) && !directoryExists( target ) ) return variables.out.say( "precondition", { error: "No such file or folder: " & target }, arguments.asJson, [ "error: no such file or folder: " & target ] );
-		var have = variables.inst.proc().exec( [ "sh", "-c", "command -v kiview" ], 10 ).exitCode == 0;
-		if ( !have ) return variables.out.say( "precondition", { error: "kiview is not installed" }, arguments.asJson, [ "error: kiview is not installed. Install it: bxos install kiview" ] );
-		// a file or a chosen path is a selection (-s); a folder with no path given is the overview
-		var argv = len( arguments.path ) ? [ "kiview", "-s", target ] : [ "kiview", target ];
-		var data = { path: target, argv: argv };
-		if ( arguments.dryRun ) return variables.out.say( "ok", data, arguments.asJson, [ "Dry run: " & argv.toList( " " ), "Nothing was started." ] );
-		var r = variables.inst.proc().exec( argv, 3600 );
-		if ( r.exitCode != 0 ) return variables.out.say( "failed", { error: "kiview failed (exit " & r.exitCode & ")" }, arguments.asJson, [ "error: kiview failed (exit " & r.exitCode & ")" ] );
+		var k = kind( target );
+		var p = plan( target, k );
+		if ( p.app == "xdg-open" && variables.inst.proc().exec( [ "sh", "-c", "command -v xdg-open" ], 10 ).exitCode != 0 ) return variables.out.say( "precondition", { error: "no app can open this and xdg-open is missing" }, arguments.asJson, [ "error: nothing can open " & target & " (xdg-open is missing; install xdg-utils)" ] );
+		var data = { path: target, kind: k, app: p.app, argv: p.argv };
+		if ( arguments.dryRun ) return variables.out.say( "ok", data, arguments.asJson, [ "Dry run: " & p.argv.toList( " " ), "Nothing was started." ] );
+		var r = variables.inst.proc().exec( p.argv, 3600 );
+		if ( r.exitCode != 0 ) return variables.out.say( "failed", { error: p.app & " failed (exit " & r.exitCode & ")" }, arguments.asJson, [ "error: " & p.app & " failed (exit " & r.exitCode & ")" ] );
 		return variables.out.say( "ok", data, arguments.asJson, [] );
 	}
 }
