@@ -114,7 +114,7 @@ bxos system speedtest dns        # the same as dns bench
 bxos system speedtest last       # the last result of each
 ```
 
-Only the last result of each test is kept (`~/.local/state/bxos/speedtest-last.json`), so the panels can show it when they open. On the bar, the System panel's Network tab has the Wi-Fi (with Share Wi-Fi, a QR code a phone scans), the speed and disk tests and a DNS list to pick from; the Quick panel has Share Wi-Fi and Control Center buttons at the top. The Control Center has the same on its Network page.
+Only the last result of each test is kept (`~/.local/state/bxos/speedtest-last.json`), so the panels can show it when they open. On the bar, the Network panel (the Wi-Fi button, `Super+Ctrl+N`) has them: Share Wi-Fi on the Wi-Fi tab (a QR code a phone scans), the speed test on the Speed tab, and under its DNS button the DNS list to pick from with a Test that times each one. They moved there from the System panel, which now has Updates, Backups, BoxLang and Tasks. The disk test runs from the menu or `bxos system speedtest disk`; the Quick panel has Share Wi-Fi and Control Center buttons at the top. The Control Center has the same on its Network page.
 
 Firmware updates cover BIOS/UEFI, SSDs, docks and some keyboards and mice, from vendors that publish to LVFS (Dell, Lenovo, HP, Framework, Logitech and others). Many consumer laptops are not covered.
 

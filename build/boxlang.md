@@ -96,7 +96,7 @@ bxos boxlang servers stop shop-api
 bxos boxlang servers remove shop-api       # forgets it; the folder stays
 ```
 
-The Developer panel also has a **Ports** tab: what listens on this machine (your dev servers, databases and apps, not the system's own), with a button to open a web port.
+What listens on this machine (your dev servers, databases and apps) is the Security center's **Exposure** page, with who can reach each port and a stop button; the Developer panel's footer opens it.
 
 ## Compile to a native binary
 
