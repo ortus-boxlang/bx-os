@@ -6,7 +6,7 @@ summary: The phases and tasks to build Try BxOS, the risks, and what is still op
 
 # Plan
 
-Status (2026-12-11): **Phase 0.** Windows first, then macOS.
+Status (2026-12-20): **Phases 2 and 3.** Full OS mode, first boot and the image factory are built; the image job had its first runs. The app and graphics spikes of Phase 1 are still open. Windows first, then macOS.
 
 ## Phase 0: contracts (docs only)
 
@@ -73,7 +73,7 @@ Decided: BxOS builds for aarch64, and the Mac image uses ghostty like x86_64.
 | `pandoc-cli` (man pages, `-Demit-docs`) | 3.11 | missing |
 | The runtime libraries (gtk4, gtk4-layer-shell, libadwaita, oniguruma, simdutf, glslang, blueprint-compiler, ...) | yes | yes |
 
-Plan: we build ghostty for aarch64 ourselves, from Arch's PKGBUILD with two changes: zig from the official aarch64 tarball on ziglang.org (checked against its published checksum, used only to build), and no `-Demit-docs` until pandoc is there. The package keeps the name `ghostty`, so the catalog does not change. It goes in a small pacman repository of ours, `bxos-alarm`, signed with a BxOS packaging key, on S3 under `ortussolutions/bxos/try/repo/aarch64/`. The aarch64 image adds that repository to `pacman.conf`. The factory builds it on an arm64 runner when Arch's ghostty version changes, and stops using it once Arch Linux ARM ships ghostty.
+Built: ghostty and xremap for aarch64 are in the `[bxos]` package repository (see Phase 5). The plan was: we build ghostty for aarch64 ourselves, from Arch's PKGBUILD with two changes: zig from the official aarch64 tarball on ziglang.org (checked against its published checksum, used only to build), and no `-Demit-docs` until pandoc is there. The package keeps the name `ghostty`, so the catalog does not change. It goes in a small pacman repository of ours, `bxos-alarm`, signed with a BxOS packaging key, on S3 under `ortussolutions/bxos/try/repo/aarch64/`. The aarch64 image adds that repository to `pacman.conf`. The factory builds it on an arm64 runner when Arch's ghostty version changes, and stops using it once Arch Linux ARM ships ghostty.
 
 **xremap.** Same repository: an aarch64 `xremap-hypr` package built with `cargo build --features hypr`. Until then `setup` on aarch64 stops with how to install xremap by hand.
 
@@ -81,19 +81,22 @@ Plan: we build ghostty for aarch64 ourselves, from Arch's PKGBUILD with two chan
 
 ## Phase 2: BxOS changes (`bx-os`)
 
-- [ ] `bxos.FullOs` and the `bxos-full-os` marker package.
-- [ ] Image mode in `install.sh` and `bxos init`: system parts now, user parts recorded for first boot.
-- [ ] The first-boot step: `FirstBoot`, its TUI pages, `bxos first-boot`, the service.
-- [ ] `bxos update` in full OS mode: snapshot, packages, BxOS, as one step.
+- [x] `bxos.util.FullOs` and the `bxos-full-os` marker package.
+- [ ] Image mode in `install.sh` and `bxos init`: system parts now, user parts recorded for first boot. Not built as its own mode: the factory runs the normal install and `bxos init --defaults`, and first boot asks for the account.
+- [x] The first-boot step: `FirstBoot`, its TUI pages, `bxos first-boot`, the service.
+- [ ] `bxos update` in full OS mode: snapshot, packages, BxOS, as one step. Today `bxos system update` takes a snapper snapshot before it updates packages.
 - [ ] The extension folders `bxos-try` needs: Hyprland, menu, hardware notes.
 - [ ] Docs: the user-facing pages for full OS mode and first boot, the command contract entries.
 
 ## Phase 3: the guest image (`bx-os`)
 
-- [ ] `try/factory/`: the monthly snapshot job, the lock file, the S3 copy.
-- [ ] The image build for x86_64, then aarch64, with btrfs, snapper and Limine.
+- [ ] `try/factory/`: the monthly snapshot job, the lock file, the S3 copy. The image job picks the month's Arch Linux Archive snapshot; the lock file and our own S3 copy are not built.
+- [x] The image build for x86_64, with btrfs, snapper and Limine.
+- [ ] The image build for aarch64. The first run failed on the Arch Linux ARM keyring (fixed); the next run is the test.
 - [ ] `try/guest/`: `bxos-try` version 1 (status, clipboard, display, time zone, keyboard, shared folder, SSH).
-- [ ] CI: package checks, protocol tests, the boot test, publishing to S3.
+- [x] CI: package builds (job 7) and the boot test with Setup and Security screenshots (job 9).
+- [ ] CI: protocol tests (need `bxos-try`).
+- [ ] Publishing images to S3: written in `try-images.yml`, not run with the upload yet.
 
 ## Phase 4: Windows (`bx-os-try-windows`, `bx-os-try`)
 
@@ -105,7 +108,7 @@ Plan: we build ghostty for aarch64 ourselves, from Arch's PKGBUILD with two chan
 ## Phase 5: macOS (`bx-os-try-mac`, `bx-os-try`)
 
 - [x] `bxos` for aarch64: CI build, publish, installers and update.
-- [ ] The `bxos-alarm` repository: ghostty and xremap for aarch64.
+- [x] ghostty and xremap for aarch64: built by CI job 7 into the `[bxos]` package repository (both CPUs, on S3 under `ortussolutions/bxos/packages`) instead of a separate `bxos-alarm` repository.
 - [ ] The macOS runtime: QEMU, VirGL and libslirp patches from Try Omarchy; entitlements; smoke tests; release to S3.
 - [ ] The app on macOS: permissions, sleep, the Cocoa window.
 - [ ] The bridges, then Touch ID.

@@ -6,7 +6,7 @@ summary: Language, keyboard, time zone and the account, run once on the first bo
 
 # First boot
 
-Status: **built** (`bxos first-boot`); the image factory is next.
+Status: **built** (`bxos first-boot`), and the images the [factory](factory.md) builds run it.
 
 A machine in [full OS mode](full-os-mode.md) starts with no account. On its first boot the BxOS installer TUI asks for the language, keyboard, time zone and the account, then the login screen opens. This follows Omarchy's flow: a few short pages on the console, then the desktop.
 
