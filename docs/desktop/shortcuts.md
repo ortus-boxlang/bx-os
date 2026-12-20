@@ -124,6 +124,7 @@ The keys you will use most, in the Traditional style unless noted:
 | `Super+Alt+Shift+` arrows | Move the whole workspace to the monitor in that direction |
 | `Ctrl+Alt+Tab` / `Ctrl+Alt+Shift+Tab` | Focus the next / previous monitor |
 | `Super+Alt+C` | Quick settings panel |
+| `Super+Alt+S` | Security center |
 | `Super+Ctrl+Comma` | Noctalia settings |
 | `Super+Shift+B` | Noctalia Bar settings: reorder and group bar widgets |
 | `Super+Grave` | Pull-down AI shell |

@@ -1,12 +1,11 @@
 --!nonstrict
--- BxOS Developer panel: five tabs (Databases, Containers, VMs, BoxLang, Ports). Every row has a state dot, its name, the host ports as chips and
+-- BxOS Developer panel: four tabs (Databases, Containers, VMs, BoxLang). Every row has a state dot, its name, the host ports as chips and
 -- buttons: start or stop, copy the connection string (databases and VMs), restart (containers), logs, open (VMs).
 -- Stop and restart need a second click (the button turns into "Sure?" for 4 seconds).
 --
 -- BoxLang: the web apps of `bxos boxlang servers` (MiniServer and CommandBox): start or stop, open in the browser, the folder, the log.
--- Ports: what listens on this machine (`bxos ports list --json`), the same rows as the Control Center Ports page: Open, Stop (a second click; then Kill -9
--- if it did not stop), a conflict in red, and the sudo line to copy for a system service (`bxos ports stop pid:N --yes`).
--- Data: dev.luau (bxos db list, containers list, vm list, boxlang servers list and tui ports, all --json), fetched on open and every 15 s.
+-- What listens on which port is the Security center's Exposure page: the footer button runs `noctalia msg panel-open bxos/security:panel exposure`.
+-- Data: dev.luau (bxos db list, containers list, vm list and boxlang servers list, all --json), fetched on open and every 15 s.
 -- Actions: bxos db start|stop, containers start|stop|restart, vm start|stop|open, run with runAsync (never through a shell).
 -- Logs and the Machines page open in a terminal with noctalia.runInTerminal (`bxos containers logs NAME`, `bxos tui machines`).
 -- Copy: the connection string comes from `bxos db info ENGINE --show-password --json` and goes to the clipboard through the shell
@@ -25,7 +24,6 @@ local TABS = {
 	{ id = "containers", label = "Containers" },
 	{ id = "vms", label = "VMs" },
 	{ id = "servers", label = "BoxLang" },
-	{ id = "ports", label = "Ports" },
 }
 
 local data = nil -- last answer of dev.load
@@ -443,80 +441,11 @@ local function serverRow(item, i)
 	})
 end
 
--- The processes whose Stop did not work: they get a Kill -9 button too.
-local stuck = {}
-
--- Stops or kills the process of a row (`bxos ports stop|kill pid:N --yes`); a stop that did not work shows Kill -9.
-local function stopPort(item, key, hard)
-	if busyKey ~= nil then
-		return
-	end
-	local pid = tostring(math.floor(tonumber(item.pid) or 0))
-	busyKey = key
-	actionError = nil
-	confirmKey = nil
-	render()
-	bxos.run({ "ports", hard and "kill" or "stop", "pid:" .. pid, "--yes" }, function(ok, msg)
-		busyKey = nil
-		if ok then
-			stuck[pid] = nil
-		else
-			stuck[pid] = true
-			actionError = msg ~= "" and msg or "It did not stop"
-		end
-		fetch()
-		render()
-	end, 30000)
-end
-
--- One listening port: a dot (green yours, red conflict, grey system), the process, what it is, and the buttons Open, Stop and Kill -9. A system service is
--- never stopped from here: it shows the sudo line to copy.
-local function portRow(item, i)
-	local port = tonumber(item.port) or 0
-	local key = "port-" .. tostring(port) .. "-" .. i
-	local pid = tostring(math.floor(tonumber(item.pid) or 0))
-	local mine = item.mine == true
-	local buttons = {}
-	if item.dev == true or (mine and port >= 1024) then
-		table.insert(buttons, iconButton({ key = key .. "-open", glyph = "external-link", tooltip = "Open http://localhost:" .. tostring(port), onClick = function()
-			openInBrowser("http://localhost:" .. tostring(port) .. "/")
-		end }))
-	end
-	local subtitle = str(item.user) .. " · up " .. str(item.up) .. " · " .. str(item.command)
-	if item.conflict == true then
-		subtitle = "Another process also listens on " .. tostring(port) .. ". Stop one of them."
-	end
-	if mine then
-		table.insert(buttons, confirmButton(key .. "-stop", "player-stop", "Stop " .. str(item.process) .. " (it can still save its work)", function()
-			stopPort(item, key, false)
-		end))
-		if stuck[pid] == true then
-			table.insert(buttons, confirmButton(key .. "-kill", "skull", "Kill -9: unsaved work in it is lost", function()
-				stopPort(item, key, true)
-			end))
-		end
-	else
-		subtitle = "System service of " .. str(item.user) .. ". Run it yourself: " .. str(item.stop_hint)
-		table.insert(buttons, iconButton({ key = key .. "-sudo", glyph = "copy", tooltip = "Copy " .. str(item.stop_hint), onClick = function()
-			copyText(str(item.stop_hint), "Copied: " .. str(item.stop_hint))
-		end }))
-	end
-	return machineRow({
-		key = key,
-		title = str(item.process) ~= "" and str(item.process) or "unknown",
-		subtitle = subtitle,
-		state = item.conflict == true and "missing" or (mine and "running" or "stopped"),
-		ports = portList(port),
-		buttons = buttons,
-	})
-end
-
 local TAB_EMPTY = {
 	databases = { "database-off", "No databases yet", "Start one with: bxos db start postgres --yes" },
 	containers = { "box", "No containers", "Containers made with podman or docker run show up here" },
 	vms = { "device-desktop-off", "No virtual machines yet", "Create one with: bxos vm create linux NAME" },
 	servers = { "world-off", "No BoxLang apps yet", "Add one with: bxos boxlang servers scan ~/code --yes" },
-	ports = { "plug-off", "Nothing is listening", "Dev servers, databases and apps show up here with their port" },
 }
 
 local function tabBody()
@@ -546,8 +475,6 @@ local function tabBody()
 				table.insert(rows, containerRow(item, i))
 			elseif tab == "servers" then
 				table.insert(rows, serverRow(item, i))
-			elseif tab == "ports" then
-				table.insert(rows, portRow(item, i))
 			else
 				table.insert(rows, vmRow(item, i))
 			end
@@ -624,8 +551,12 @@ table.insert(header, ui.button({ glyph = "close", variant = "ghost", controlSize
 	table.insert(sections, ui.separator({}))
 	table.insert(sections, ui.row({ align = "center", gap = 8 }, {
 		ui.spacer({ flexGrow = 1 }),
-		ui.button({ text = tab == "servers" and "Open Servers page" or (tab == "ports" and "Open Ports page" or "Open Machines page"), glyph = "terminal-2", variant = "ghost", controlSize = "sm", onClick = function()
-			noctalia.runInTerminal(shq(bxos.command()) .. " tui " .. (tab == "servers" and "servers" or (tab == "ports" and "ports" or "machines")))
+		ui.button({ text = "Ports and exposure", glyph = "plug-connected", variant = "ghost", controlSize = "sm", tooltip = "What listens on which port: the Security center's Exposure page", onClick = function()
+			panel.close()
+			noctalia.runAsync({ "noctalia", "msg", "panel-open", "bxos/security:panel", "exposure" })
+		end }),
+		ui.button({ text = tab == "servers" and "Open Servers page" or "Open Machines page", glyph = "terminal-2", variant = "ghost", controlSize = "sm", onClick = function()
+			noctalia.runInTerminal(shq(bxos.command()) .. " tui " .. (tab == "servers" and "servers" or "machines"))
 			panel.close()
 		end }),
 	}))
@@ -642,7 +573,7 @@ fetch = function()
 		loading = false
 		-- a list that could not be read this time keeps its last good rows (the error shows under the list), unless the engine is gone
 		if data ~= nil and not result.engineMissing then
-			for _, key in ipairs({ "databases", "containers", "vms", "servers", "ports" }) do
+			for _, key in ipairs({ "databases", "containers", "vms", "servers" }) do
 				if result[key] == nil and data[key] ~= nil then
 					result[key] = data[key]
 				end

@@ -137,6 +137,11 @@ Type `value` is written `--flag=VALUE`, `bool` is written bare, and `any` was fo
 | `system` | `--all` | bool |  | Update repository and AUR packages (the default) |
 | `security` | `--finger` | value | `right-index-finger` | Which finger, for fingerprint enroll and delete (right-index-finger) |
 | `security` | `--all` | bool |  | With fingerprint delete: every enrolled finger |
+| `security` | `--zone` | value |  | The firewalld zone for allow and close (default: the active one) |
+| `security` | `--for` | value | `1h` | How long a rule or share lasts, for example 30m or 1h |
+| `security` | `--out` | value |  | The file for security report and policy export |
+| `security` | `--since` | value |  | Timeline events after this time (ISO date and time) |
+| `security` | `--count` | value |  | How many timeline events (50) |
 | `ssh` | `--email` | value | `me` | Email address used as the comment of the new key |
 | `git` | `--key` | value |  | Path of the SSH key used to sign commits |
 | `secrets` | `--from-file` | value |  | Read the secret value from this file instead of asking |

@@ -1152,7 +1152,7 @@ bxos ports free 8080 --yes
 bxos ports kill pid:4102 --yes
 ```
 
-> TARGET is a port (`3000` or `:3000`) or a process (`pid:4102`). `stop` sends SIGTERM (the process can still save its work), `kill` sends SIGKILL, `free` stops everything of yours that holds the port, waits 3 seconds and says whether the port is free (`--force` then kills what is left). A process that is not yours, a system service, is never stopped from here: the answer carries the line to run yourself (`sudo kill PID`). Without `--yes` it shows the plan. The Control Center Ports page and the Developer panel Ports tab show the same rows.
+> TARGET is a port (`3000` or `:3000`) or a process (`pid:4102`). `stop` sends SIGTERM (the process can still save its work), `kill` sends SIGKILL, `free` stops everything of yours that holds the port, waits 3 seconds and says whether the port is free (`--force` then kills what is left). A process that is not yours, a system service, is never stopped from here: the answer carries the line to run yourself (`sudo kill PID`). Without `--yes` it shows the plan. The Control Center Ports page and the Security center's Exposure page show the same rows.
 
 ### `bxos calendar` {#bxos-calendar}
 
@@ -1315,7 +1315,7 @@ bxos system speedtest disk
 
 ### `bxos security` {#bxos-security}
 
-Fingerprint (sudo, graphical prompts, lock screen) and security key for sudo, SSH server, passwordless sudo, with guards.
+The Security center: firewall (firewalld), profiles, App guard (OpenSnitch), exposure, disk encryption, scans, vulnerabilities, privacy, secrets, team policy, timeline, plus fingerprint, security key, SSH server and sudo, with guards.
 
 ```text
 bxos security status [--json]
@@ -1326,6 +1326,26 @@ bxos security fingerprint on|off [sudo|polkit|lock|all] [--yes] [--dry-run]
 bxos security fido2 on|off|register [--yes]
 bxos security ssh-server on|off [--yes]
 bxos security passwordless-sudo on|off [--yes]
+bxos security overview [--json]
+bxos security firewall status|on|off|list [--yes]
+bxos security firewall zone [NAME] [--yes]
+bxos security firewall allow|close PORT[/tcp|udp] [--zone=Z] [--for=DURATION] [--yes]
+bxos security profile [list] | use NAME | map SSID NAME | unmap SSID | default NAME [--yes]
+bxos security guard status|on|off|rules | mode ask|learn|block [--yes]
+bxos security guard allow|block PATH [HOST] [--yes] | forget NAME [--yes]
+bxos security agents [--json] | allow|block AGENT HOST [--yes]
+bxos security traffic [--json]
+bxos security exposure [--json] | share PORT [--for=1h] [--yes] | private PORT [--yes]
+bxos security disk [status] | encrypt [--dry-run]
+bxos security scan [downloads|projects|system|all] [--yes] | results | quarantine [list] | quarantine restore|delete ID [--yes]
+bxos security vulns [--json]
+bxos security privacy [--json] | mac random|stable|off [--yes] | devices
+bxos security secrets [--json]
+bxos security baseline [--json]
+bxos security report [--out=FILE]
+bxos security policy status | apply FILE|URL [--yes] | export [--out=FILE] | defaults [--yes] | clear [--yes]
+bxos security timeline [--since=TIME] [--count=N] [--json]
+bxos security rules [list] | on NAME | off NAME
 ```
 
 Changes the system: needs `--yes`. Without it you get the plan (exit 2); `--dry-run` shows it and exits 0.
@@ -1336,6 +1356,10 @@ bxos security fingerprint status
 bxos security fingerprint on --dry-run
 bxos security fingerprint enroll --finger=right-index-finger --yes
 bxos security passwordless-sudo on --yes
+bxos security overview --json
+bxos security firewall allow 8080 --for=1h --yes
+bxos security profile use travel --yes
+bxos security policy apply acme-dev.bxpolicy --dry-run
 ```
 
 > PAM changes are one `sufficient` line (sudo and polkit only, never login), with a backup; sudoers is checked with visudo first. `--dry-run` prints the exact line.
@@ -1447,7 +1471,7 @@ bxos vpn set allow_several=true --yes
 bxos vpn nordvpn setup --yes
 ```
 
-> NAME is a provider from `vpn list` (nordvpn, nordlayer, tailscale, mullvad) or a saved profile as listed there (`nm:Home`). Choosing one disconnects the one that is connected first, unless `allow_several=true` (Tailscale next to another VPN; routes and DNS can clash). connect and disconnect act at once and take `--dry-run`; `set` and `nordvpn setup` need `--yes`. The providers are data (`catalog/vpn-providers.json`, extend with `~/.config/bxos/vpn-providers.json`). `list` is empty when no VPN is installed; the other verbs exit 4 then. `--location` takes a value from `vpn locations NAME` (`default` connects as it is, `none` clears a Tailscale exit node). `settings` lists the switches an app reports (kill switch, auto-connect; a switch the installed version does not report is not listed) and `setting` changes one at once. `tailscale machines` lists the tailnet, `tailscale exit-node NAME|none` picks the exit node, `tailscale send` runs Taildrop (without FILE it opens the file chooser). The top bar VPN icon (plugin `bxos/vpn`) is the same list.
+> NAME is a provider from `vpn list` (nordvpn, nordlayer, tailscale, mullvad) or a saved profile as listed there (`nm:Home`). Choosing one disconnects the one that is connected first, unless `allow_several=true` (Tailscale next to another VPN; routes and DNS can clash). connect and disconnect act at once and take `--dry-run`; `set` and `nordvpn setup` need `--yes`. The providers are data (`catalog/vpn-providers.json`, extend with `~/.config/bxos/vpn-providers.json`). `list` is empty when no VPN is installed; the other verbs exit 4 then. `--location` takes a value from `vpn locations NAME` (`default` connects as it is, `none` clears a Tailscale exit node). `settings` lists the switches an app reports (kill switch, auto-connect; a switch the installed version does not report is not listed) and `setting` changes one at once. `tailscale machines` lists the tailnet, `tailscale exit-node NAME|none` picks the exit node, `tailscale send` runs Taildrop (without FILE it opens the file chooser). The VPN page of the Security center (plugin `bxos/security`, the shield in the bar) is the same list.
 
 ### `bxos quick` {#bxos-quick}
 

@@ -99,6 +99,31 @@ class Screensaver {
 		return change( c, arguments.yes, arguments.dry, arguments.asJson, "screensaver " & ( arguments.on ? "on, after " & seconds( c.screensaver ) & " idle" : "off (the lock stays at " & seconds( c.lock ) & ")" ) );
 	}
 
+	/**
+	 * The longest screen lock a team policy allows (security.json `policy`, when it locks screen_lock).
+	 *
+	 * @return { policy, minutes } (minutes is 0 when no policy locks the screen lock).
+	 */
+	function lockLimit() {
+		var st = new bxos.util.SecurityState( variables.proc );
+		var name = st.lockedBy( "screen_lock" );
+		if ( !len( name ) ) return { policy: "", minutes: 0 };
+		var d = st.read().policy.data ?: {};
+		var m = 0;
+		if ( isStruct( d ) ) m = d.screen_lock_max_minutes ?: 0;
+		return { policy: name, minutes: isNumeric( m ) && m > 0 ? int( m ) : 0 };
+	}
+
+	/**
+	 * `screensaver set KEY=VALUE...`: screensaver and lock seconds, effects. A lock longer than a team policy allows is refused (4).
+	 *
+	 * @param pairs The KEY=VALUE words.
+	 * @param yes Whether --yes was given.
+	 * @param dry Whether to only show the plan.
+	 * @param asJson Whether to answer as JSON.
+	 *
+	 * @return The exit code.
+	 */
 	function setCmd( pairs, yes, dry, asJson ) {
 		if ( !arguments.pairs.len() ) return variables.out.usage( new bxos.CommandSpec().usage( "screensaver" ), arguments.asJson );
 		var c = variables.conf.read();
@@ -121,6 +146,8 @@ class Screensaver {
 		}
 		var problem = variables.conf.timingProblem( c.screensaver, c.lock );
 		if ( len( problem ) ) return variables.out.usage( problem, arguments.asJson );
+		var locked = lockLimit();
+		if ( locked.minutes > 0 && ( c.lock == 0 || c.lock > locked.minutes * 60 ) ) return variables.out.precondition( "the screen lock is locked to " & locked.minutes & " minutes or less by " & locked.policy, arguments.asJson );
 		return change( c, arguments.yes, arguments.dry, arguments.asJson, "screensaver " & said.toList( " " ) );
 	}
 

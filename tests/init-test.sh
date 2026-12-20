@@ -23,12 +23,12 @@ JSON
 # no --yes: the plan, exit 2, nothing run
 [[ "$(code "$binary" init --answers="$tmp/a.json")" == 2 ]] || fail 'no --yes exits 2'
 [[ ! -s "$LOG" ]] || fail 'the plan ran something'
-run "$binary" init --answers="$tmp/a.json" --dry-run --json | jq -e '.ok and (.data.steps | map(.id) == ["welcome-apps","key-style","hyprland","window-layout","terminal","icons","shell","xremap","toolchain-python","toolchain-rust","java","runner-apps","apps","vpn-nordvpn","default-terminal","dock-apps","db-postgres","launcher-setup","launcher","menu","git-name","git-email","ssh-key","gestures","boot-splash","login-screen","session"]) and (.data.pending == [])' >/dev/null || fail 'dry-run --json plan'
+run "$binary" init --answers="$tmp/a.json" --dry-run --json | jq -e '.ok and (.data.steps | map(.id) == ["welcome-apps","key-style","hyprland","window-layout","terminal","icons","shell","xremap","toolchain-python","toolchain-rust","java","runner-apps","apps","vpn-nordvpn","default-terminal","dock-apps","db-postgres","launcher-setup","launcher","menu","git-name","git-email","ssh-key","gestures","boot-splash","login-screen","security-apps","firewall","firewall-zone","security-profile","session"]) and (.data.pending == [])' >/dev/null || fail 'dry-run --json plan'
 [[ ! -s "$LOG" ]] || fail 'dry-run ran something'
 
 # --yes: every step of both stages runs in order (Setup's packages first); our own commands get --yes, git does not
 [[ ! -e "$tmp/state/bxos/welcome-done" ]] || fail 'Setup is done before anything ran'
-run "$binary" init --answers="$tmp/a.json" --yes --json | jq -e '.ok and (.data.done | length == 27) and (.data.failed | length == 0)' >/dev/null || fail 'init --yes --json'
+run "$binary" init --answers="$tmp/a.json" --yes --json | jq -e '.ok and (.data.done | length == 31) and (.data.failed | length == 0)' >/dev/null || fail 'init --yes --json'
 [[ -e "$tmp/state/bxos/welcome-done" ]] || fail 'init --answers --yes applies Setup too, so it is marked done'
 expected='bxos install pane --yes
 bxos keys style mac --keyboard=pc --yes
@@ -55,6 +55,10 @@ bxos ssh key --email=ada@example.com --yes
 bxos input gestures --yes
 bxos setup boot --yes
 bxos login enable --yes
+bxos profile-install security --yes
+bxos security firewall on --yes
+bxos security firewall zone public --yes
+bxos security profile use home --yes
 bxos session set bxos --yes'
 [[ "$(cat "$LOG")" == "$expected" ]] || fail "commands run were: $(cat "$LOG")"
 

@@ -1,0 +1,679 @@
+/**
+ * `bxos security firewall ...`: the incoming firewall through firewalld's `firewall-cmd` (COMMAND-CONTRACT 13.87).
+ *
+ *   security firewall status [--json]          { installed, running, default_zone, active_zones: [{ name, interfaces, ports, services }], ufw_active }
+ *   security firewall list [--json]            every zone: { name, default, active, target, interfaces, ports, services }
+ *   security firewall on|off [--yes]           on: install firewalld when missing, disable ufw when it is active, enable --now firewalld;
+ *                                              off: disable --now firewalld (refused with 4 when a team policy locks the firewall)
+ *   security firewall zone [NAME] [--yes]      no NAME: the default zone and the active zones; NAME: make it the default zone
+ *   security firewall allow PORT[/tcp|udp] [--zone=Z] [--for=DURATION] [--yes]
+ *                                              --for: a runtime rule with --timeout (it goes away by itself); without it the rule is permanent too
+ *   security firewall close PORT[/tcp|udp] [--zone=Z] [--yes]
+ *
+ * Without --zone, a port goes to the zone of the connection in use (the first active zone with an interface), else the default zone. Changes
+ * run with sudo, are a plan (exit 2) without --yes, and are written to the security events file. Exposure (SecurityExposure) reuses status(),
+ * activeZone(), zoneInfo(), servicePorts(), allowCmd() and closeCmd(). Exit: 0 ok, 2 usage or a plan, 4 precondition, 6 a step failed.
+ */
+class SecurityFirewall {
+	/**
+	 * Builds the command.
+	 *
+	 * @param cli The Cli.
+	 * @param runner A test runner (a function( argv, timeout )), or "" to run programs for real.
+	 *
+	 * @return This object.
+	 */
+	function init( cli, runner = "" ) {
+		variables.cli = arguments.cli;
+		variables.out = new bxos.util.Out( variables.cli, "security" );
+		variables.proc = new bxos.util.Proc( arguments.runner );
+		variables.systemd = new bxos.util.Systemd( variables.proc );
+		variables.state = new bxos.util.SecurityState( variables.proc );
+		variables.environ = new bxos.util.Env();
+		// true once firewalld refused a read (polkit wants an admin password, or it did not answer): the rest come from its files
+		variables.denied = false;
+		variables.readFrom = "firewalld";
+		return this;
+	}
+
+	// ---- parsing, pure ----
+
+	/**
+	 * Parses `firewall-cmd --list-all` or `--list-all-zones`: blocks that start with the zone name, then indented "key: values" lines.
+	 *
+	 * @param text The output.
+	 *
+	 * @return An array of { name, active, target, interfaces, sources, ports, services }; the lists are arrays of words.
+	 */
+	function parseZones( text ) {
+		var zones = [];
+		var cur = {};
+		for ( var raw in listToArray( arguments.text, chr( 10 ) ) ) {
+			var line = replace( raw, chr( 13 ), "", "all" );
+			if ( !len( trim( line ) ) ) continue;
+			if ( !reFind( "^\s", line ) ) {
+				if ( structCount( cur ) ) zones.append( cur );
+				var head = trim( line );
+				cur = { name: listFirst( head, " " ), active: find( "(active)", head ) > 0, target: "default", interfaces: [], sources: [], ports: [], services: [] };
+				continue;
+			}
+			if ( !structCount( cur ) || !find( ":", line ) ) continue;
+			var key = trim( listFirst( line, ":" ) );
+			var value = trim( mid( line, find( ":", line ) + 1, len( line ) ) );
+			if ( key == "target" ) cur.target = value;
+			else if ( arrayFind( [ "interfaces", "sources", "ports", "services" ], key ) ) cur[ key ] = listToArray( value, " " );
+		}
+		if ( structCount( cur ) ) zones.append( cur );
+		return zones;
+	}
+
+	/**
+	 * Parses `firewall-cmd --get-active-zones`: zone names at the start of a line, their interfaces and sources indented below.
+	 *
+	 * @param text The output.
+	 *
+	 * @return An array of { name, interfaces, sources }.
+	 */
+	function parseActive( text ) {
+		var out = [];
+		for ( var raw in listToArray( arguments.text, chr( 10 ) ) ) {
+			var line = replace( raw, chr( 13 ), "", "all" );
+			if ( !len( trim( line ) ) ) continue;
+			if ( !reFind( "^\s", line ) ) { out.append( { name: trim( line ), interfaces: [], sources: [] } ); continue; }
+			if ( !out.len() || !find( ":", line ) ) continue;
+			var key = trim( listFirst( line, ":" ) );
+			if ( key == "interfaces" || key == "sources" ) out[ out.len() ][ key ] = listToArray( trim( mid( line, find( ":", line ) + 1, len( line ) ) ), " " );
+		}
+		return out;
+	}
+
+	/**
+	 * Reads a port as typed.
+	 *
+	 * @param spec "8080", ":8080", "8080/tcp" or "53/udp".
+	 *
+	 * @return { port, proto, text } (text is "8080/tcp"), or {} when it is not a port from 1 to 65535 with tcp or udp.
+	 */
+	function parsePort( spec ) {
+		var s = lCase( trim( arguments.spec ) );
+		if ( left( s, 1 ) == ":" ) s = mid( s, 2, len( s ) );
+		var m = reFind( "^([0-9]{1,5})(/(tcp|udp))?$", s, 1, true );
+		if ( !isArray( m.match ) || !m.match.len() || !len( m.match[ 1 ] ) ) return {};
+		var port = int( val( m.match[ 2 ] ) );
+		if ( port < 1 || port > 65535 ) return {};
+		var proto = m.match.len() >= 4 && len( m.match[ 4 ] ) ? m.match[ 4 ] : "tcp";
+		return { port: port, proto: proto, text: port & "/" & proto };
+	}
+
+	/**
+	 * Reads a --for duration in the form firewalld's --timeout takes.
+	 *
+	 * @param text "30s", "15m", "1h", "2d" or a number of seconds.
+	 *
+	 * @return The duration for --timeout ("2d" becomes "48h"), or "" when it is not one.
+	 */
+	function duration( text ) {
+		var m = reFind( "^([0-9]+)([smhd]?)$", lCase( trim( arguments.text ) ), 1, true );
+		if ( !isArray( m.match ) || !m.match.len() || !len( m.match[ 1 ] ) ) return "";
+		var n = int( val( m.match[ 2 ] ) );
+		if ( n <= 0 ) return "";
+		var unit = m.match.len() >= 3 ? m.match[ 3 ] : "";
+		if ( unit == "d" ) return ( n * 24 ) & "h";
+		return n & ( len( unit ) ? unit : "s" );
+	}
+
+	/**
+	 * Whether a port is in a list of firewalld ports ("8080/tcp", "6000-6010/tcp").
+	 *
+	 * @param port The port number.
+	 * @param proto tcp or udp.
+	 * @param list The firewalld port words.
+	 *
+	 * @return true when one of them covers the port.
+	 */
+	function covers( port, proto, list ) {
+		for ( var w in arguments.list ) {
+			if ( listLen( w, "/" ) != 2 || listLast( w, "/" ) != arguments.proto ) continue;
+			var range = listFirst( w, "/" );
+			var lo = int( val( listFirst( range, "-" ) ) );
+			var hi = int( val( listLast( range, "-" ) ) );
+			if ( arguments.port >= lo && arguments.port <= hi ) return true;
+		}
+		return false;
+	}
+
+	// ---- reading firewalld ----
+
+	/**
+	 * Runs firewall-cmd with arguments and gives its result.
+	 *
+	 * @param args The arguments after firewall-cmd.
+	 *
+	 * @return { exitCode, output }.
+	 */
+	function query( args ) {
+		if ( variables.denied ) return { exitCode: 1, output: "" };
+		var argv = [ "firewall-cmd" ];
+		for ( var a in arguments.args ) argv.append( a );
+		// a short wait: a read polkit holds for a password would otherwise keep the panel on "Reading" until it gives up
+		var r = variables.proc.exec( argv, 4 );
+		if ( r.exitCode != 0 && arguments.args[ 1 ] != "--state" ) {
+			variables.denied = true;
+			variables.readFrom = "files";
+		}
+		return r;
+	}
+
+	// ---- reading firewalld's files (no admin needed) ----
+
+	/**
+	 * The folder of firewalld's own settings.
+	 *
+	 * @return The path (/etc/firewalld, or BXOS_FIREWALLD_DIR).
+	 */
+	function confDir() { return variables.environ.named( "firewalldDir", "/etc/firewalld" ); }
+
+	/**
+	 * The folder of the zones firewalld ships.
+	 *
+	 * @return The path (/usr/lib/firewalld, or BXOS_FIREWALLD_LIB_DIR).
+	 */
+	function libDir() { return variables.environ.named( "firewalldLibDir", "/usr/lib/firewalld" ); }
+
+	/**
+	 * The default zone from firewalld.conf.
+	 *
+	 * @return The DefaultZone value, or "public" (firewalld's own default) when the file does not say.
+	 */
+	function defaultZoneFromFile() {
+		var f = confDir() & "/firewalld.conf";
+		if ( fileExists( f ) ) {
+			for ( var line in listToArray( fileRead( f ), chr( 10 ) ) ) {
+				var t = trim( line );
+				if ( left( t, 12 ) == "DefaultZone=" ) return trim( mid( t, 13, len( t ) ) );
+			}
+		}
+		return "public";
+	}
+
+	/**
+	 * One attribute of an XML tag, for example port in <port protocol="tcp" port="8080"/>.
+	 *
+	 * @param tag The tag text.
+	 * @param key The attribute name.
+	 *
+	 * @return The value, or "" when the tag has no such attribute.
+	 */
+	function xmlAttr( tag, key ) {
+		var m = reFindNoCase( "\s" & arguments.key & "=""", arguments.tag );
+		if ( !m ) return "";
+		var from = m + len( arguments.key ) + 3;
+		var stop = find( """", arguments.tag, from );
+		return stop ? mid( arguments.tag, from, stop - from ) : "";
+	}
+
+	/**
+	 * Parses a firewalld zone file (XML): its target, interfaces, sources, ports and services.
+	 *
+	 * @param name The zone.
+	 * @param text The XML text.
+	 *
+	 * @return { name, active, target, interfaces, sources, ports, services }.
+	 */
+	function parseZoneXml( name, text ) {
+		var z = { name: arguments.name, active: false, target: "default", interfaces: [], sources: [], ports: [], services: [] };
+		var head = reMatchNoCase( "<zone[\s>][^>]*>?", arguments.text );
+		if ( head.len() && len( xmlAttr( head[ 1 ], "target" ) ) ) z.target = xmlAttr( head[ 1 ], "target" );
+		for ( var m in reMatchNoCase( "<interface\s[^>]*>", arguments.text ) ) if ( len( xmlAttr( m, "name" ) ) ) z.interfaces.append( xmlAttr( m, "name" ) );
+		for ( var m in reMatchNoCase( "<source\s[^>]*>", arguments.text ) ) if ( len( xmlAttr( m, "address" ) ) ) z.sources.append( xmlAttr( m, "address" ) );
+		for ( var m in reMatchNoCase( "<service\s[^>]*>", arguments.text ) ) if ( len( xmlAttr( m, "name" ) ) ) z.services.append( xmlAttr( m, "name" ) );
+		for ( var m in reMatchNoCase( "<port\s[^>]*>", arguments.text ) ) {
+			var port = xmlAttr( m, "port" );
+			var proto = xmlAttr( m, "protocol" );
+			if ( len( port ) && len( proto ) ) z.ports.append( port & "/" & proto );
+		}
+		return z;
+	}
+
+	/**
+	 * One zone's saved settings: /etc/firewalld/zones first (your changes), then the zone firewalld ships.
+	 *
+	 * @param name The zone.
+	 *
+	 * @return The zone (see parseZoneXml), or {} when neither file exists.
+	 */
+	function zoneFromFile( name ) {
+		for ( var d in [ confDir(), libDir() ] ) {
+			var f = d & "/zones/" & arguments.name & ".xml";
+			if ( fileExists( f ) ) return parseZoneXml( arguments.name, fileRead( f ) );
+		}
+		return {};
+	}
+
+	/**
+	 * Whether firewalld is installed.
+	 *
+	 * @return true when firewall-cmd is on the PATH.
+	 */
+	function installed() { return variables.proc.has( "firewall-cmd" ); }
+
+	/**
+	 * Whether firewalld is running.
+	 *
+	 * @return true when `firewall-cmd --state` says running.
+	 */
+	function running() {
+		if ( !installed() ) return false;
+		var r = query( [ "--state" ] );
+		if ( r.exitCode == 0 ) return trim( r.output ) == "running";
+		// no answer in time: the service manager knows whether the daemon runs
+		return variables.systemd.active( "firewalld.service" );
+	}
+
+	/**
+	 * The default zone (the zone of networks that set none).
+	 *
+	 * @return The zone name, or "" when firewalld is not running.
+	 */
+	function defaultZone() {
+		var r = query( [ "--get-default-zone" ] );
+		return r.exitCode == 0 ? trim( r.output ) : defaultZoneFromFile();
+	}
+
+	/**
+	 * Every zone firewalld knows.
+	 *
+	 * @return An array of names.
+	 */
+	function zoneNames() {
+		var r = query( [ "--get-zones" ] );
+		return r.exitCode == 0 ? listToArray( trim( r.output ), " " ) : [];
+	}
+
+	/**
+	 * One zone's settings.
+	 *
+	 * @param name The zone.
+	 *
+	 * @return { name, active, target, interfaces, sources, ports, services }, or {} when firewalld does not answer.
+	 */
+	function zoneInfo( name ) {
+		var r = query( [ "--zone=" & arguments.name, "--list-all" ] );
+		if ( r.exitCode != 0 ) return zoneFromFile( arguments.name );
+		var z = parseZones( r.output );
+		return z.len() ? z[ 1 ] : {};
+	}
+
+	/**
+	 * The ports a firewalld service opens.
+	 *
+	 * @param name The service, for example ssh.
+	 *
+	 * @return An array of port words, for example [ "22/tcp" ].
+	 */
+	function servicePorts( name ) {
+		var r = query( [ "--info-service=" & arguments.name ] );
+		if ( r.exitCode != 0 ) return [];
+		for ( var line in listToArray( r.output, chr( 10 ) ) ) if ( trim( listFirst( line, ":" ) ) == "ports" && find( ":", line ) ) return listToArray( trim( mid( line, find( ":", line ) + 1, len( line ) ) ), " " );
+		return [];
+	}
+
+	/**
+	 * The zone of the connection in use: the first active zone with an interface, else the first active zone, else the default zone.
+	 *
+	 * @return The zone name, or "" when firewalld is not running.
+	 */
+	function activeZone() {
+		var act = activeZones();
+		for ( var a in act ) if ( a.interfaces.len() ) return a.name;
+		return act.len() ? act[ 1 ].name : defaultZone();
+	}
+
+	/**
+	 * The zones in use: from firewalld, or when it does not answer, the default zone and every saved zone that names an interface.
+	 *
+	 * @return An array of { name, interfaces, sources }.
+	 */
+	function activeZones() {
+		var r = query( [ "--get-active-zones" ] );
+		if ( r.exitCode == 0 ) return parseActive( r.output );
+		var out = [];
+		var seen = {};
+		var dz = defaultZoneFromFile();
+		var zdir = confDir() & "/zones";
+		if ( directoryExists( zdir ) ) {
+			for ( var f in directoryList( zdir, false, "name", "*.xml" ) ) {
+				var z = zoneFromFile( listFirst( f, "." ) );
+				if ( z.interfaces.len() || z.sources.len() ) {
+					out.append( { name: z.name, interfaces: z.interfaces, sources: z.sources } );
+					seen[ z.name ] = true;
+				}
+			}
+		}
+		if ( !structKeyExists( seen, dz ) ) out.prepend( { name: dz, interfaces: [], sources: [] } );
+		return out;
+	}
+
+	/**
+	 * The firewall's state for status and the panel.
+	 *
+	 * @return { installed, running, default_zone, active_zones: [{ name, interfaces, ports, services }], ufw_active, read_from }: read_from is
+	 *         firewalld, or files when firewalld would not answer a normal user (then runtime-only rules, such as a share for an hour, are not shown).
+	 */
+	function status() {
+		var d = { installed: installed(), running: false, default_zone: "", active_zones: [], ufw_active: variables.systemd.active( "ufw.service" ), read_from: "firewalld" };
+		if ( !d.installed ) return d;
+		d.running = running();
+		if ( !d.running ) return d;
+		d.default_zone = defaultZone();
+		for ( var a in activeZones() ) {
+			var z = zoneInfo( a.name );
+			d.active_zones.append( { name: a.name, interfaces: a.interfaces, ports: z.ports ?: [], services: z.services ?: [] } );
+		}
+		d.read_from = variables.readFrom;
+		return d;
+	}
+
+	// ---- argv builders (pure) ----
+
+	/**
+	 * The command that adds or removes a port.
+	 *
+	 * @param verb add or remove.
+	 * @param zone The zone, or "" for firewalld's default.
+	 * @param port The port text, for example "8080/tcp".
+	 * @param permanent Whether it is the --permanent copy.
+	 * @param timeout A --timeout value, or "" for none.
+	 *
+	 * @return The argv, with sudo in front.
+	 */
+	function portArgv( verb, zone, port, permanent = false, timeout = "" ) {
+		var a = [ "sudo", "firewall-cmd" ];
+		if ( arguments.permanent ) a.append( "--permanent" );
+		if ( len( arguments.zone ) ) a.append( "--zone=" & arguments.zone );
+		a.append( "--" & arguments.verb & "-port=" & arguments.port );
+		if ( len( arguments.timeout ) ) a.append( "--timeout=" & arguments.timeout );
+		return a;
+	}
+
+	/**
+	 * The command that makes a zone the default.
+	 *
+	 * @param zone The zone.
+	 *
+	 * @return The argv (runtime and permanent in one step).
+	 */
+	function defaultZoneArgv( zone ) { return [ "sudo", "firewall-cmd", "--set-default-zone=" & arguments.zone ]; }
+
+	// ---- commands ----
+
+	/**
+	 * Runs a list of commands as a plan or for real, and logs the change when it ran.
+	 *
+	 * @param title What the change does, for people.
+	 * @param cmds The argv arrays.
+	 * @param yes Whether --yes was given.
+	 * @param dry Whether to only show the plan.
+	 * @param asJson Whether to answer as JSON.
+	 * @param data Facts for the JSON answer.
+	 * @param kind The event kind to log when it ran, for example "port.open".
+	 * @param source The event source (default "firewall").
+	 *
+	 * @return The exit code.
+	 */
+	function apply( title, cmds, yes, dry, asJson, data, kind, source = "firewall" ) {
+		var code = new bxos.util.Mutation( variables.out, variables.proc ).run( arguments.title, arguments.cmds, arguments.yes, arguments.dry, arguments.asJson, arguments.data, [], 300 );
+		if ( code == 0 && arguments.yes && !arguments.dry ) variables.state.log( arguments.source, arguments.kind, arguments.title, arguments.data );
+		return code;
+	}
+
+	/**
+	 * Fails with 4 unless firewalld is running.
+	 *
+	 * @param asJson Whether to answer as JSON.
+	 *
+	 * @return 0 when it runs, else the exit code of the failure (4).
+	 */
+	function needRunning( asJson ) {
+		if ( running() ) return 0;
+		return variables.out.precondition( "the firewall is off: bxos security firewall on --yes", arguments.asJson );
+	}
+
+	/**
+	 * `firewall status`.
+	 *
+	 * @param asJson Whether to answer as JSON.
+	 *
+	 * @return Exit 0.
+	 */
+	function statusCmd( asJson ) {
+		var d = status();
+		var lines = [];
+		if ( !d.installed ) lines.append( "firewall: not installed (bxos security firewall on --yes)" );
+		else if ( !d.running ) lines.append( "firewall: off (bxos security firewall on --yes)" );
+		else {
+			lines.append( "firewall: on, default zone " & d.default_zone );
+			for ( var z in d.active_zones ) lines.append( "  " & z.name & ( z.interfaces.len() ? " (" & z.interfaces.toList( ", " ) & ")" : "" ) & ": services " & ( z.services.len() ? z.services.toList( " " ) : "none" ) & ", ports " & ( z.ports.len() ? z.ports.toList( " " ) : "none" ) );
+		}
+		if ( d.ufw_active ) lines.append( "ufw is active too: bxos security firewall on --yes turns it off" );
+		return variables.out.say( "ok", d, arguments.asJson, lines );
+	}
+
+	/**
+	 * `firewall list`: every zone.
+	 *
+	 * @param asJson Whether to answer as JSON.
+	 *
+	 * @return Exit 0, or 4 when firewalld is not running.
+	 */
+	function listCmd( asJson ) {
+		var c = needRunning( arguments.asJson );
+		if ( c != 0 ) return c;
+		var def = defaultZone();
+		var zones = parseZones( query( [ "--list-all-zones" ] ).output );
+		var act = {};
+		for ( var a in parseActive( query( [ "--get-active-zones" ] ).output ) ) act[ a.name ] = true;
+		var lines = [];
+		for ( var z in zones ) {
+			z[ "default" ] = z.name == def;
+			z.active = structKeyExists( act, z.name );
+			lines.append( left( z.name & repeatString( " ", 12 ), 12 ) & ( z.name == def ? "default " : "        " ) & ( z.active ? "active  " : "        " ) & ( z.ports.len() ? z.ports.toList( " " ) & " " : "" ) & z.services.toList( " " ) );
+		}
+		return variables.out.say( "ok", { default_zone: def, zones: zones }, arguments.asJson, lines );
+	}
+
+	/**
+	 * `firewall on`.
+	 *
+	 * @param yes Whether --yes was given.
+	 * @param dry Whether to only show the plan.
+	 * @param asJson Whether to answer as JSON.
+	 *
+	 * @return The exit code.
+	 */
+	function onCmd( yes, dry, asJson ) {
+		var cmds = [];
+		var got = installed();
+		var ufw = variables.systemd.active( "ufw.service" );
+		if ( got && !ufw && running() ) return variables.out.say( "ok", { already: true, running: true }, arguments.asJson, [ "The firewall is already on." ] );
+		// through the catalog (`bxos install`), so the package name is the right one on every distro
+		if ( !got ) cmds.append( [ "bxos", "install", "firewalld", "--yes" ] );
+		if ( ufw ) cmds.append( variables.systemd.disableArgv( "ufw.service", false, true ) );
+		cmds.append( variables.systemd.enableArgv( "firewalld.service", false, true ) );
+		return apply( "turn the firewall on" & ( ufw ? " (and ufw off)" : "" ), cmds, arguments.yes, arguments.dry, arguments.asJson, { running: true, installs: !got, ufw_off: ufw }, "firewall.on" );
+	}
+
+	/**
+	 * `firewall off`. Refused (4) when a team policy locks the firewall.
+	 *
+	 * @param yes Whether --yes was given.
+	 * @param dry Whether to only show the plan.
+	 * @param asJson Whether to answer as JSON.
+	 *
+	 * @return The exit code.
+	 */
+	function offCmd( yes, dry, asJson ) {
+		var pol = variables.state.lockedBy( "firewall" );
+		if ( len( pol ) ) return variables.out.precondition( "the firewall is locked on by " & pol, arguments.asJson );
+		if ( !running() ) return variables.out.say( "ok", { already: true, running: false }, arguments.asJson, [ "The firewall is already off." ] );
+		return apply( "turn the firewall off (every port on this machine can then be reached from the network)", [ variables.systemd.disableArgv( "firewalld.service", false, true ) ], arguments.yes, arguments.dry, arguments.asJson, { running: false }, "firewall.off" );
+	}
+
+	/**
+	 * `firewall zone [NAME]`: show the zones, or make NAME the default zone.
+	 *
+	 * @param args The words after `zone`.
+	 * @param yes Whether --yes was given.
+	 * @param dry Whether to only show the plan.
+	 * @param asJson Whether to answer as JSON.
+	 *
+	 * @return The exit code.
+	 */
+	function zoneCmd( args, yes, dry, asJson ) {
+		if ( arguments.args.len() > 1 ) return variables.out.usage( new bxos.CommandSpec().usage( "security firewall" ), arguments.asJson );
+		// firewalld installed but not running (a new install, an image build): the setting goes to its files with firewall-offline-cmd
+		if ( arguments.args.len() && installed() && !running() ) return zoneOffline( arguments.args[ 1 ], arguments.yes, arguments.dry, arguments.asJson );
+		var c = needRunning( arguments.asJson );
+		if ( c != 0 ) return c;
+		var def = defaultZone();
+		if ( !arguments.args.len() ) {
+			var act = parseActive( query( [ "--get-active-zones" ] ).output );
+			var lines = [ "default zone: " & def ];
+			for ( var a in act ) lines.append( "active: " & a.name & ( a.interfaces.len() ? " (" & a.interfaces.toList( ", " ) & ")" : "" ) );
+			return variables.out.say( "ok", { default_zone: def, active_zones: act }, arguments.asJson, lines );
+		}
+		var z = arguments.args[ 1 ];
+		if ( !reFind( "^[A-Za-z0-9_-]+$", z ) || !arrayFind( zoneNames(), z ) ) return variables.out.precondition( "no zone named " & z & " (bxos security firewall list)", arguments.asJson );
+		if ( z == def ) return variables.out.say( "ok", { already: true, default_zone: z }, arguments.asJson, [ z & " is already the default zone." ] );
+		return zoneApply( z, arguments.yes, arguments.dry, arguments.asJson );
+	}
+
+	/**
+	 * `firewall zone NAME` while firewalld is installed but stopped: writes the default zone with firewall-offline-cmd, so it holds when
+	 * the daemon starts.
+	 *
+	 * @param zone The zone as typed.
+	 * @param yes Whether --yes was given.
+	 * @param dry Whether to only show the plan.
+	 * @param asJson Whether to answer as JSON.
+	 *
+	 * @return The exit code: 0 done, 2 a plan, 4 no such zone or no firewall-offline-cmd.
+	 */
+	function zoneOffline( zone, yes, dry, asJson ) {
+		var z = arguments.zone;
+		if ( !reFind( "^[A-Za-z0-9_-]+$", z ) || structIsEmpty( zoneFromFile( z ) ) ) return variables.out.precondition( "no zone named " & z & " (bxos security firewall list)", arguments.asJson );
+		if ( !variables.proc.has( "firewall-offline-cmd" ) ) return variables.out.precondition( "the firewall is off: bxos security firewall on --yes", arguments.asJson );
+		if ( z == defaultZoneFromFile() ) return variables.out.say( "ok", { already: true, default_zone: z, offline: true }, arguments.asJson, [ z & " is already the default zone." ] );
+		return apply( "make " & z & " the default zone (firewalld is stopped: saved for when it starts)", [ [ "sudo", "firewall-offline-cmd", "--set-default-zone=" & z ] ], arguments.yes, arguments.dry, arguments.asJson, { default_zone: z, offline: true }, "zone.default", "firewall" );
+	}
+
+	/**
+	 * Makes a zone the default zone (a plan without --yes).
+	 *
+	 * @param zone The zone (already checked).
+	 * @param yes Whether --yes was given.
+	 * @param dry Whether to only show the plan.
+	 * @param asJson Whether to answer as JSON.
+	 * @param source The event source (default "firewall").
+	 * @param data Extra facts for the answer.
+	 *
+	 * @return The exit code.
+	 */
+	function zoneApply( zone, yes, dry, asJson, source = "firewall", data = {} ) {
+		var d = duplicate( arguments.data );
+		d.default_zone = arguments.zone;
+		return apply( "make " & arguments.zone & " the default zone (for networks that set none)", [ defaultZoneArgv( arguments.zone ) ], arguments.yes, arguments.dry, arguments.asJson, d, "zone.default", arguments.source );
+	}
+
+	/**
+	 * `firewall allow PORT`, also `exposure share`.
+	 *
+	 * @param spec The port as typed.
+	 * @param zone The zone, or "" for the zone in use.
+	 * @param forText The --for duration, or "" for a permanent rule.
+	 * @param yes Whether --yes was given.
+	 * @param dry Whether to only show the plan.
+	 * @param asJson Whether to answer as JSON.
+	 * @param source The event source (default "firewall").
+	 *
+	 * @return The exit code.
+	 */
+	function allowCmd( spec, zone, forText, yes, dry, asJson, source = "firewall" ) {
+		var p = parsePort( arguments.spec );
+		if ( !structCount( p ) ) return variables.out.usage( "a port is a number from 1 to 65535, with /tcp or /udp: " & arguments.spec, arguments.asJson );
+		var t = len( arguments.forText ) ? duration( arguments.forText ) : "";
+		if ( len( arguments.forText ) && !len( t ) ) return variables.out.usage( "--for is a duration like 30m, 1h or 2d: " & arguments.forText, arguments.asJson );
+		var c = needRunning( arguments.asJson );
+		if ( c != 0 ) return c;
+		var z = pickZone( arguments.zone );
+		if ( !len( z ) ) return variables.out.precondition( "no zone named " & arguments.zone & " (bxos security firewall list)", arguments.asJson );
+		var cmds = [ portArgv( "add", z, p.text, false, t ) ];
+		if ( !len( t ) ) cmds.append( portArgv( "add", z, p.text, true ) );
+		var title = "open port " & p.text & " in zone " & z & ( len( t ) ? " for " & t & " (it closes by itself)" : " (also after a restart)" );
+		return apply( title, cmds, arguments.yes, arguments.dry, arguments.asJson, { port: p.port, proto: p.proto, zone: z, timeout: t, permanent: !len( t ) }, "port.open", arguments.source );
+	}
+
+	/**
+	 * `firewall close PORT`, also `exposure private`: removes the runtime and the permanent rule.
+	 *
+	 * @param spec The port as typed.
+	 * @param zone The zone, or "" for the zone in use.
+	 * @param yes Whether --yes was given.
+	 * @param dry Whether to only show the plan.
+	 * @param asJson Whether to answer as JSON.
+	 * @param source The event source (default "firewall").
+	 *
+	 * @return The exit code.
+	 */
+	function closeCmd( spec, zone, yes, dry, asJson, source = "firewall" ) {
+		var p = parsePort( arguments.spec );
+		if ( !structCount( p ) ) return variables.out.usage( "a port is a number from 1 to 65535, with /tcp or /udp: " & arguments.spec, arguments.asJson );
+		var c = needRunning( arguments.asJson );
+		if ( c != 0 ) return c;
+		var z = pickZone( arguments.zone );
+		if ( !len( z ) ) return variables.out.precondition( "no zone named " & arguments.zone & " (bxos security firewall list)", arguments.asJson );
+		var cmds = [ portArgv( "remove", z, p.text ), portArgv( "remove", z, p.text, true ) ];
+		return apply( "close port " & p.text & " in zone " & z, cmds, arguments.yes, arguments.dry, arguments.asJson, { port: p.port, proto: p.proto, zone: z }, "port.close", arguments.source );
+	}
+
+	/**
+	 * The zone a port command works on.
+	 *
+	 * @param zone The --zone value, or "".
+	 *
+	 * @return The zone (--zone when firewalld knows it, else the zone in use), or "" when --zone names no zone.
+	 */
+	function pickZone( zone ) {
+		if ( !len( arguments.zone ) ) return activeZone();
+		return reFind( "^[A-Za-z0-9_-]+$", arguments.zone ) && arrayFind( zoneNames(), arguments.zone ) ? arguments.zone : "";
+	}
+
+	/**
+	 * Runs `security firewall ...`.
+	 *
+	 * @param words The words after `firewall`.
+	 * @param yes Whether --yes was given.
+	 * @param dry Whether to only show the plan.
+	 * @param asJson Whether to answer as JSON.
+	 * @param options The flags (zone, for).
+	 *
+	 * @return The exit code.
+	 */
+	function run( words, yes, dry, asJson, options = {} ) {
+		var verb = arguments.words.len() ? arguments.words[ 1 ] : "status";
+		var rest = [];
+		for ( var i = 2; i <= arguments.words.len(); i++ ) rest.append( arguments.words[ i ] );
+		var zone = arguments.options.zone ?: "";
+		var forText = arguments.options[ "for" ] ?: "";
+		if ( !isSimpleValue( zone ) || zone == "true" ) zone = "";
+		if ( !isSimpleValue( forText ) || forText == "true" ) forText = "";
+		if ( verb == "status" && !rest.len() ) return statusCmd( arguments.asJson );
+		if ( verb == "list" && !rest.len() ) return listCmd( arguments.asJson );
+		if ( verb == "on" && !rest.len() ) return onCmd( arguments.yes, arguments.dry, arguments.asJson );
+		if ( verb == "off" && !rest.len() ) return offCmd( arguments.yes, arguments.dry, arguments.asJson );
+		if ( verb == "zone" ) return zoneCmd( rest, arguments.yes, arguments.dry, arguments.asJson );
+		if ( verb == "allow" && rest.len() == 1 ) return allowCmd( rest[ 1 ], zone, forText, arguments.yes, arguments.dry, arguments.asJson );
+		if ( verb == "close" && rest.len() == 1 ) return closeCmd( rest[ 1 ], zone, arguments.yes, arguments.dry, arguments.asJson );
+		return variables.out.usage( new bxos.CommandSpec().usage( "security firewall" ), arguments.asJson );
+	}
+}

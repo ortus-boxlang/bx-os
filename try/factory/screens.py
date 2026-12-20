@@ -6,9 +6,10 @@
 # Boots IMAGE (a Try image built with the screens phase of build-image.sh: first boot answers itself) under QEMU with KVM, waits for the Setup
 # panel to open by itself at the first login, then clicks the green button of each page (Get started, Next, then Apply on the last page) and
 # saves a picture of every page: OUTDIR/NN-*.png. It also keeps a frame every 2 seconds and makes OUTDIR/setup.mp4 from them, and saves the
-# serial console as OUTDIR/serial.log. Needs qemu-system-x86_64, OVMF, python3-pil and ffmpeg. Exit 0 when it got to the last page, 1 otherwise.
+# serial console as OUTDIR/serial.log. After Setup, the image's tour (bxos-ci-tour) opens each Security center page: every settled screen
+# that differs from the desktop is kept as OUTDIR/sNN-security.png, and the frames from then on make OUTDIR/security.mp4. Needs qemu-system-x86_64, OVMF, python3-pil and ffmpeg. Exit 0 when it got to the last page, 1 otherwise.
 import json, os, shutil, socket, subprocess, sys, threading, time
-from PIL import Image, ImageChops
+from PIL import Image, ImageChops, ImageStat
 
 W, H = 1280, 800
 PANEL = (48, 52, 70)  # the panel's background (bxos/setup)
@@ -98,11 +99,71 @@ def green_pill(im, top=430):
 	return best
 
 
+def blank(im):
+	"""True for a screen of one flat color (a frame caught while the screen changes, or a blanked screen)."""
+	return im is None or max(ImageStat.Stat(im.resize((160, 100))).stddev) < 6
+
+
 def same(a, b):
 	if a is None or b is None:
 		return False
 	diff = ImageChops.difference(a.resize((320, 200)), b.resize((320, 200))).convert("L")
 	return sum(1 for v in diff.getdata() if v > 24) < 40
+
+
+def tour(q, tmp, out, count):
+	"""Waits for the Security center tour after Setup and keeps each settled screen that is not the desktop.
+
+	@param q The QMP connection.
+	@param tmp A path for the current screen.
+	@param out The output folder.
+	@param count The frame counter of the recorder (a one-item list).
+	@return The first frame number of the tour, or None when it never started.
+	"""
+	# Setup ends on its Done page: click Finish (its green pill) so welcome-done is written and the tour starts about 20 seconds later
+	t0 = time.time()
+	while time.time() - t0 < 900:
+		cur = q.shot(tmp)
+		pill = green_pill(cur) if cur is not None else None
+		if pill is not None:
+			cur.save(os.path.join(out, "14-done.png"))
+			q.click(*pill)
+			print("clicked Finish %d s after Apply" % (time.time() - t0))
+			break
+		time.sleep(5)
+	else:
+		print("no Finish button within 15 minutes")
+	desk, t0 = None, time.time()
+	while time.time() - t0 < 600:
+		time.sleep(5)
+		cur = q.shot(tmp)
+		if same(cur, desk):
+			break
+		desk = cur
+	print("desktop settled %d s after Apply" % (time.time() - t0))
+	start, first, kept, last_change, prev = time.time(), None, [], time.time(), desk
+	while time.time() - start < 1800 and len(kept) < 40:
+		time.sleep(2)
+		cur = q.shot(tmp)
+		if cur is None:
+			continue
+		if not same(cur, prev):
+			last_change, prev = time.time(), cur
+			continue
+		# settled: keep it when it is new and not the desktop
+		if not blank(cur) and not same(cur, desk) and not any(same(cur, k) for k in kept[-3:]):
+			if first is None:
+				first = max(0, count[0] - 10)
+				print("tour started %d s after the desktop settled" % (time.time() - start))
+			kept.append(cur)
+			cur.save(os.path.join(out, "s%02d-security.png" % len(kept)))
+			print("security screen %d" % len(kept))
+		if first is not None and time.time() - last_change > 90:
+			break
+		if first is None and time.time() - start > 900:
+			print("the Security center tour did not start within 15 minutes")
+			break
+	return first
 
 
 def main():
@@ -124,16 +185,18 @@ def main():
 	q = Qmp(qmp_path)
 	stop = threading.Event()
 
+	count = [0]
+
 	def record():
-		n = 0
 		while not stop.is_set():
-			q.shot(os.path.join(frames, "f%05d.png" % n))
-			n += 1
+			q.shot(os.path.join(frames, "f%05d.png" % count[0]))
+			count[0] += 1
 			stop.wait(2)
 
 	threading.Thread(target=record, daemon=True).start()
 	tmp = os.path.join(work, "now.png")
 	ok = False
+	tour_from = None
 	try:
 		# the first boot, the login and Setup opening by itself (no clicks: this is the first-login path)
 		start = time.time()
@@ -178,6 +241,8 @@ def main():
 				time.sleep(60)
 				q.shot(tmp).save(os.path.join(out, "%02d-applying.png" % (i + 1)))
 				break
+		if ok:
+			tour_from = tour(q, tmp, out, count)
 	finally:
 		stop.set()
 		time.sleep(1)
@@ -185,6 +250,9 @@ def main():
 		qemu.wait(timeout=60)
 		subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-framerate", "4", "-i", os.path.join(frames, "f%05d.png"),
 						"-vf", "format=yuv420p", "-c:v", "libx264", os.path.join(out, "setup.mp4")])
+		if tour_from is not None:
+			subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-framerate", "2", "-start_number", str(tour_from), "-i", os.path.join(frames, "f%05d.png"),
+							"-vf", "format=yuv420p", "-c:v", "libx264", os.path.join(out, "security.mp4")])
 		shutil.rmtree(work, ignore_errors=True)
 	return 0 if ok else 1
 

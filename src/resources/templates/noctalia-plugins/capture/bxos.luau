@@ -100,7 +100,7 @@ local function shellQuote(s)
 end
 
 local function centerName(plugin)
-	local names = { ["bxos/active"] = "Active", ["bxos/agents"] = "AI", ["bxos/capture"] = "Capture", ["bxos/clock"] = "Clock", ["bxos/dev"] = "Developer", ["bxos/display"] = "Displays", ["bxos/forcequit"] = "Force Quit", ["bxos/launcher"] = "Launcher", ["bxos/media"] = "Media", ["bxos/minimized"] = "Minimized", ["bxos/power"] = "Power", ["bxos/quick"] = "Quick", ["bxos/system"] = "System", ["bxos/vpn"] = "VPN" }
+	local names = { ["bxos/active"] = "Active", ["bxos/agents"] = "AI", ["bxos/capture"] = "Capture", ["bxos/clock"] = "Clock", ["bxos/dev"] = "Developer", ["bxos/display"] = "Displays", ["bxos/forcequit"] = "Force Quit", ["bxos/launcher"] = "Launcher", ["bxos/media"] = "Media", ["bxos/minimized"] = "Minimized", ["bxos/power"] = "Power", ["bxos/quick"] = "Quick", ["bxos/security"] = "Security", ["bxos/system"] = "System" }
 	return names[plugin] or "Control"
 end
 

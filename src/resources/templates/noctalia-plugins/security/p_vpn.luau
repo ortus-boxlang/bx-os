@@ -1,21 +1,23 @@
 --!nonstrict
--- BxOS VPN panel: one pick-one list in two groups, "Network profiles" (saved NetworkManager vpn and wireguard connections) and
--- "VPN apps" (NordVPN, NordLayer, Tailscale, Mullvad, whatever is installed). A row has a state dot, the name, one line of state
--- ("Connected · Berlin, Germany", "Off", "Log in first"), a place button where the provider can pick one (country, exit node,
--- gateway) and a switch. Switching one on disconnects the VPN that is connected first, unless "Allow more than one at the same time"
--- (the switch at the bottom, advanced) is on; then a line warns that two VPNs can clash on routes and DNS.
--- The place button opens a second page: a search box and the places of that provider; a click connects there.
--- When nothing is installed the panel says so and offers the install commands (it can be opened from a keybind, the shield hides itself).
+-- The VPN page of the Security center: the old VPN panel (bxos/vpn) moved here unchanged in what it does. One pick-one list in two groups,
+-- "Network profiles" (saved NetworkManager vpn and wireguard connections) and "VPN apps" (NordVPN, NordLayer, Tailscale, Mullvad, whatever is
+-- installed). A row has a state dot, the name, one line of state, a place button where the provider can pick one (country, exit node, gateway)
+-- and a switch. Switching one on disconnects the VPN that is connected first, unless "Allow more than one at the same time" is on; then a
+-- line warns that two VPNs can clash on routes and DNS. The place button opens the places page (a search box, a click connects there); the
+-- settings button of an app opens its detail page (detail.luau: switches, Tailscale machines).
+-- When nothing is installed the page says so and offers the install commands.
 --
--- Data: `bxos vpn list --json` (vpn.luau), fetched on open and every 10 s while open; places: `bxos vpn locations NAME --json`.
+-- Data: `bxos vpn list --json` (vpn.luau), read when the page opens and every 10 s while it is open; places: `bxos vpn locations NAME --json`.
 -- Actions (runAsync with an argument list, never a shell): `bxos vpn connect NAME [--location=VALUE]`, `bxos vpn disconnect NAME`,
 -- `bxos vpn set allow_several=true|false --yes`. The install buttons open a terminal with `bxos install NAME --yes`.
--- Colors are palette roles only, so the panel follows the active theme (there is no success role: primary, the brand green, is "connected").
 
 local bxos = require("./bxos.luau")
 local kit = require("./kit.luau")
 local vpn = require("./vpn.luau")
 local detail = require("./detail.luau")
+local S = require("./sec.luau")
+
+local M = {}
 
 local REFRESH_MS = 10000
 
@@ -23,7 +25,6 @@ local data = nil -- last answer of vpn.load
 local actionError = nil
 local loading = false
 local lastFetchMs = -REFRESH_MS
-local closeButton = true
 local busyId = nil -- the id an action is running for ("*settings" for the switch at the bottom)
 local busyText = nil
 local page = "list" -- "list", "detail" or "places"
@@ -34,10 +35,12 @@ local places = nil -- the answer of `vpn locations`, nil while loading
 local placesError = nil
 local filter = ""
 
-local fetch
-local render = function() end -- replaced below (the callbacks need it)
-
 local str = kit.str
+local fetch
+
+local function render()
+	S.render()
+end
 
 local function shq(s)
 	return "'" .. (tostring(s):gsub("'", "'\\''")) .. "'"
@@ -77,15 +80,15 @@ local function connect(item, location)
 	if location ~= nil then
 		table.insert(args, "--location=" .. location)
 	end
-	perform(str(item.id), "Connecting…", args)
+	perform(str(item.id), "Connecting...", args)
 end
 
 local function disconnect(item)
-	perform(str(item.id), "Disconnecting…", { "vpn", "disconnect", str(item.id) })
+	perform(str(item.id), "Disconnecting...", { "vpn", "disconnect", str(item.id) })
 end
 
 local function setAllowSeveral(on)
-	perform("*settings", "Saving…", { "vpn", "set", "allow_several=" .. (on and "true" or "false"), "--yes" })
+	perform("*settings", "Saving...", { "vpn", "set", "allow_several=" .. (on and "true" or "false"), "--yes" })
 end
 
 local function openInstall(choice)
@@ -125,17 +128,6 @@ local function dotColor(item)
 		return "error/0.6"
 	end
 	return "on_surface_variant/0.5"
-end
-
-local function messageBlock(glyph, color, title, hint)
-	local kids = {
-		ui.glyph({ name = glyph, size = 22, color = color }),
-		ui.label({ text = title, fontSize = 12, color = "on_surface_variant", textAlign = "center", maxLines = 4 }),
-	}
-	if hint ~= nil and hint ~= "" then
-		table.insert(kids, ui.label({ text = hint, fontSize = 11, color = "on_surface_variant/0.7", textAlign = "center", maxLines = 4 }))
-	end
-	return ui.column({ paddingV = 20, align = "center", gap = 6 }, kids)
 end
 
 local function groupLabel(title)
@@ -217,7 +209,7 @@ local function providerRow(item, index)
 		checked = item.connected == true or state == "connecting",
 		enabled = busyId == nil and usable,
 		onChange = function(value)
-			if value == "true" then
+			if S.truthy(value) then
 				connect(item, nil)
 			else
 				disconnect(item)
@@ -245,7 +237,7 @@ local function groupBlock(title, items, startIndex)
 end
 
 local function installBlock()
-	local kids = { messageBlock("shield-off", "on_surface_variant", "No VPN is installed", "Install a VPN app, or import a VPN or WireGuard profile into NetworkManager.") }
+	local kids = { S.message("shield-off", "on_surface_variant", "No VPN is installed", "Install a VPN app, or import a VPN or WireGuard profile into NetworkManager.") }
 	for i, choice in ipairs(data.install or {}) do
 		if type(choice) == "table" then
 			table.insert(kids, ui.button({
@@ -274,79 +266,56 @@ local function severalRow()
 			checked = data ~= nil and data.allowSeveral == true,
 			enabled = data ~= nil and busyId == nil,
 			onChange = function(value)
-				setAllowSeveral(value == "true")
+				setAllowSeveral(S.truthy(value))
 			end,
 		}),
 	})
 end
 
-local function listBody()
+local function listBody(out)
 	if data == nil then
-		return messageBlock("loader", "on_surface_variant", "Loading…", nil)
+		table.insert(out, S.message("loader", "on_surface_variant", "Loading...", nil))
+		return
 	end
 	if data.error ~= nil and #data.providers == 0 then
-		return messageBlock("alert-triangle", "error", data.error, nil)
+		table.insert(out, S.message("alert-triangle", "error", data.error, nil))
+		return
 	end
 	if #data.providers == 0 then
-		return installBlock()
+		table.insert(out, installBlock())
+		return
 	end
 	local profiles = vpn.group(data.providers, "profiles")
 	local apps = vpn.group(data.providers, "apps")
-	local blocks = {}
 	if #profiles > 0 then
-		table.insert(blocks, groupBlock("Network profiles", profiles, 0))
+		table.insert(out, groupBlock("Network profiles", profiles, 0))
 	end
 	if #apps > 0 then
-		table.insert(blocks, groupBlock("VPN apps", apps, #profiles))
+		table.insert(out, groupBlock("VPN apps", apps, #profiles))
 	end
-	return ui.scroll({ flexGrow = 1, gap = 12 }, blocks)
 end
 
 local function listPage()
-	local header = {
-		ui.glyph({ name = (data ~= nil and #data.connected > 0) and "shield-check" or "shield", size = 24, color = (data ~= nil and #data.connected > 0) and "primary" or "on_surface_variant" }),
-		ui.column({ flexGrow = 1, gap = 1 }, {
-			ui.label({ text = "VPN", fontSize = 16, fontWeight = "bold" }),
-			ui.label({
-				text = data ~= nil and string.upper(vpn.summary(data.connected)) or "",
-				fontSize = 10,
-				fontWeight = "semibold",
-				color = "on_surface_variant",
-				maxLines = 1,
-			}),
-		}),
-		ui.button({ glyph = "refresh", variant = "ghost", controlSize = "sm", tooltip = "Refresh", onClick = "onRefresh" }),
-	}
-	if closeButton then
-		for _, b in ipairs(bxos.windowButtons({ plugin = "bxos/vpn", panel = "panel", tui = nil })) do
-			table.insert(header, b)
-		end
-table.insert(header, ui.button({ glyph = "close", variant = "ghost", controlSize = "sm", onClick = "onCloseClicked" }))
-	end
-	local sections = {
-		ui.row({ align = "center", gap = 10 }, header),
-		ui.separator({}),
-		listBody(),
-	}
+	local out = { S.title("VPN", data ~= nil and vpn.summary(data.connected) or "") }
+	listBody(out)
 	if data ~= nil and #data.providers > 0 then
 		if data.allowSeveral and #data.connected > 1 then
-			table.insert(sections, ui.label({ text = "More than one VPN is connected. Two VPNs can clash on routes and DNS.", fontSize = 10, color = "tertiary", maxLines = 3 }))
+			table.insert(out, ui.label({ text = "More than one VPN is connected. Two VPNs can clash on routes and DNS.", fontSize = 10, color = "tertiary", maxLines = 3 }))
 		end
-		table.insert(sections, ui.separator({}))
-		table.insert(sections, severalRow())
+		table.insert(out, ui.separator({}))
+		table.insert(out, severalRow())
 	end
 	if actionError ~= nil then
-		table.insert(sections, ui.label({ text = actionError, fontSize = 10, color = "error", maxLines = 3 }))
+		table.insert(out, ui.label({ text = actionError, fontSize = 10, color = "error", maxLines = 3 }))
 	elseif data ~= nil and data.error ~= nil and #data.providers > 0 then
-		table.insert(sections, ui.label({ text = "Could not refresh: " .. data.error, fontSize = 10, color = "error", maxLines = 3 }))
+		table.insert(out, ui.label({ text = "Could not refresh: " .. data.error, fontSize = 10, color = "error", maxLines = 3 }))
 	end
-	return ui.column({ flexGrow = 1, gap = 10, padding = 12, fill = "surface" }, sections)
+	return out
 end
 
 -- ---- the places page ----
 
-local function placeRows()
-	local rows = {}
+local function placeRows(out)
 	local needle = string.lower(filter)
 	local shown = 0
 	for i, place in ipairs(places.locations or {}) do
@@ -355,7 +324,7 @@ local function placeRows()
 			if shown > 200 then
 				break
 			end
-			table.insert(rows, ui.button({
+			table.insert(out, ui.button({
 				key = "place-" .. i .. "-" .. str(place.value),
 				text = str(place.label),
 				variant = "ghost",
@@ -370,51 +339,28 @@ local function placeRows()
 			}))
 		end
 	end
-	if #rows == 0 then
-		table.insert(rows, ui.label({ text = "No place matches", fontSize = 12, color = "on_surface_variant" }))
+	if shown == 0 then
+		table.insert(out, ui.label({ text = "No place matches", fontSize = 12, color = "on_surface_variant" }))
 	end
-	return rows
 end
 
-local function placesBody()
-	if placesError ~= nil then
-		return messageBlock("alert-triangle", "error", placesError, nil)
-	end
-	if places == nil then
-		return messageBlock("loader", "on_surface_variant", "Loading…", nil)
-	end
-	if places.can_pick ~= true or #(places.locations or {}) == 0 then
-		return messageBlock("map-pin-off", "on_surface_variant", str(placesItem.name) .. " has no places to choose", nil)
-	end
-	return ui.scroll({ flexGrow = 1, gap = 2 }, placeRows())
+local function backRow(title, sub, onBack)
+	return ui.row({ align = "center", gap = 10 }, {
+		ui.button({ glyph = "arrow-left", variant = "ghost", controlSize = "sm", tooltip = "Back", onClick = onBack }),
+		ui.column({ flexGrow = 1, gap = 1 }, {
+			ui.label({ text = title, fontSize = 16, fontWeight = "bold", maxLines = 1 }),
+			ui.label({ text = string.upper(sub), fontSize = 10, fontWeight = "semibold", color = "on_surface_variant", maxLines = 1 }),
+		}),
+	})
 end
 
 local function placesPage()
 	local now = str(placesItem.location)
-	local header = {
-		ui.button({
-			glyph = "arrow-left",
-			variant = "ghost",
-			controlSize = "sm",
-			tooltip = "Back",
-			onClick = function()
-				page = placesFrom
-				render()
-			end,
-		}),
-		ui.column({ flexGrow = 1, gap = 1 }, {
-			ui.label({ text = str(placesItem.name), fontSize = 16, fontWeight = "bold", maxLines = 1 }),
-			ui.label({ text = now ~= "" and string.upper("Now: " .. now) or "CHOOSE A PLACE", fontSize = 10, fontWeight = "semibold", color = "on_surface_variant", maxLines = 1 }),
-		}),
-	}
-	if closeButton then
-		for _, b in ipairs(bxos.windowButtons({ plugin = "bxos/vpn", panel = "panel", tui = nil })) do
-			table.insert(header, b)
-		end
-table.insert(header, ui.button({ glyph = "close", variant = "ghost", controlSize = "sm", onClick = "onCloseClicked" }))
-	end
-	return ui.column({ flexGrow = 1, gap = 10, padding = 12, fill = "surface" }, {
-		ui.row({ align = "center", gap = 10 }, header),
+	local out = {
+		backRow(str(placesItem.name), now ~= "" and ("Now: " .. now) or "Choose a place", function()
+			page = placesFrom
+			render()
+		end),
 		ui.input({
 			key = "places-filter",
 			placeholder = "Search places",
@@ -425,9 +371,17 @@ table.insert(header, ui.button({ glyph = "close", variant = "ghost", controlSize
 				render()
 			end,
 		}),
-		ui.separator({}),
-		placesBody(),
-	})
+	}
+	if placesError ~= nil then
+		table.insert(out, S.message("alert-triangle", "error", placesError, nil))
+	elseif places == nil then
+		table.insert(out, S.message("loader", "on_surface_variant", "Loading...", nil))
+	elseif places.can_pick ~= true or #(places.locations or {}) == 0 then
+		table.insert(out, S.message("map-pin-off", "on_surface_variant", str(placesItem.name) .. " has no places to choose", nil))
+	else
+		placeRows(out)
+	end
+	return out
 end
 
 -- ---- the detail page of one app ----
@@ -443,32 +397,12 @@ end
 
 local function detailPage()
 	local item = currentDetailItem()
-	local header = {
-		ui.button({
-			glyph = "arrow-left",
-			variant = "ghost",
-			controlSize = "sm",
-			tooltip = "Back",
-			onClick = function()
-				page = "list"
-				detail.close()
-				render()
-			end,
-		}),
-		ui.column({ flexGrow = 1, gap = 1 }, {
-			ui.label({ text = str(item.name), fontSize = 16, fontWeight = "bold", maxLines = 1 }),
-			ui.label({ text = string.upper(busyId ~= nil and busyText or vpn.subtitle(item)), fontSize = 10, fontWeight = "semibold", color = "on_surface_variant", maxLines = 1 }),
-		}),
-	}
-	if closeButton then
-		for _, b in ipairs(bxos.windowButtons({ plugin = "bxos/vpn", panel = "panel", tui = nil })) do
-			table.insert(header, b)
-		end
-		table.insert(header, ui.button({ glyph = "close", variant = "ghost", controlSize = "sm", onClick = "onCloseClicked" }))
-	end
-	local sections = {
-		ui.row({ align = "center", gap = 10 }, header),
-		ui.separator({}),
+	local out = {
+		backRow(str(item.name), busyId ~= nil and busyText or vpn.subtitle(item), function()
+			page = "list"
+			detail.close()
+			render()
+		end),
 		detail.body(item, {
 			perform = perform,
 			render = render,
@@ -482,19 +416,9 @@ local function detailPage()
 		}),
 	}
 	if actionError ~= nil then
-		table.insert(sections, ui.label({ text = actionError, fontSize = 10, color = "error", maxLines = 3 }))
+		table.insert(out, ui.label({ text = actionError, fontSize = 10, color = "error", maxLines = 3 }))
 	end
-	return ui.column({ flexGrow = 1, gap = 10, padding = 12, fill = "surface" }, sections)
-end
-
-render = function()
-	if page == "detail" and detailItem ~= nil then
-		panel.render(detailPage())
-	elseif page == "places" and placesItem ~= nil then
-		panel.render(placesPage())
-	else
-		panel.render(listPage())
-	end
+	return out
 end
 
 fetch = function()
@@ -506,43 +430,47 @@ fetch = function()
 	vpn.load(function(answer)
 		loading = false
 		data = answer
-		noctalia.state.set("list", { providers = answer.providers, connected = answer.connected })
+		noctalia.state.set("vpn", { connected = #answer.connected, summary = vpn.summary(answer.connected) })
 		render()
 	end, 60000)
 end
 
-function onRefresh()
-	fetch()
-end
-
-function onCloseClicked()
-	panel.close()
-end
-
-function onOpen(_context)
-	kit.frostOn("vpn:panel")
-	closeButton = noctalia.getSetting("shell.show_close_buttons") ~= false
-	actionError = nil
-	page = "list"
-	placesItem = nil
-	detailItem = nil
-	detail.close()
-	panel.setWantsSecondTicks(true)
-	render()
-	fetch()
-end
-
-function onClose()
-	kit.frostOff("vpn:panel")
-	detail.close()
-	panel.setWantsSecondTicks(false)
-end
-
-function update()
-	if (page == "list" or page == "detail") and busyId == nil and noctalia.nowMs() - lastFetchMs >= REFRESH_MS then
-		fetch()
-		if page == "detail" then
-			detail.refresh()
+M.vpn = {
+	-- the detail page scrolls by itself (machines list), so the page asks the panel not to wrap it in another scroll
+	ownScroll = function()
+		return page == "detail"
+	end,
+	enter = function()
+		actionError = nil
+		page = "list"
+		placesItem = nil
+		detailItem = nil
+		detail.close()
+	end,
+	leave = function()
+		detail.close()
+	end,
+	load = function(force)
+		if force or noctalia.nowMs() - lastFetchMs >= REFRESH_MS then
+			fetch()
 		end
-	end
-end
+	end,
+	tick = function()
+		if (page == "list" or page == "detail") and busyId == nil and noctalia.nowMs() - lastFetchMs >= REFRESH_MS then
+			fetch()
+			if page == "detail" then
+				detail.refresh()
+			end
+		end
+	end,
+	view = function()
+		if page == "detail" and detailItem ~= nil then
+			return detailPage()
+		elseif page == "places" and placesItem ~= nil then
+			return placesPage()
+		end
+		return listPage()
+	end,
+}
+
+return M

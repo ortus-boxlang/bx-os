@@ -49,7 +49,7 @@ The Noctalia bar carries three BxOS panels and the notifications. Each opens fro
 
 ### Detach a panel into a window
 
-Every bar panel (system, quick settings, themes, clock, power, VPN, developer, agents) has a **Detach** button in its header. It closes the popup and opens the same panel as a window a little bigger than the popup, centered on the screen. The window stays open when you click elsewhere, so you can keep it beside your work. **Dock** in the window's header closes it and brings the popup back.
+Every bar panel (system, quick settings, themes, clock, power, Security center, developer, agents) has a **Detach** button in its header. It closes the popup and opens the same panel as a window a little bigger than the popup, centered on the screen. The window stays open when you click elsewhere, so you can keep it beside your work. **Dock** in the window's header closes it and brings the popup back.
 
 Panels that have a terminal version also get a terminal button: the system panel opens the Control Center dashboard, the agents panel its Agents page, and the theme switcher its Themes page, each with `bxos tui PAGE` in your terminal. A terminal is a normal window, so that one you can resize and tile.
 
@@ -84,10 +84,10 @@ The shortcuts below are the Traditional style unless noted. Every key is a row o
 | Hide or show the bar; autohide or show the dock | `bxos appearance bar toggle`, `appearance dock toggle` | `Super+Ctrl+Alt+F`, `Super+Alt+D` |
 | Emoji | `bxos emoji` | `Super+Ctrl+E` |
 | Media player (mini, volume, mute) | `bxos media`; the panel is `noctalia msg panel-toggle bxos/media:mini` | `Super+Ctrl+M` |
-| VPN panel (Tailscale, NordVPN, Mullvad, profiles) | `bxos vpn`; the panel is `noctalia msg panel-toggle bxos/vpn:panel` | the shield on the bar |
+| Security center (firewall, profiles, scans, VPN, sign-in, privacy, team policy) | `bxos security`, `bxos vpn`; the panel is `noctalia msg panel-toggle bxos/security:panel [PAGE]` | the shield on the bar |
 | Displays and Cast (layouts, scale, brightness, TV) | `bxos display`, `bxos cast`; the panel is `noctalia msg panel-toggle bxos/display:panel` | `Super+Ctrl+D`, the Display tile in Quick settings |
 | Clock, weather and time zones | `bxos weather`, `bxos time`; the panel is `noctalia msg panel-toggle bxos/clock:panel` | click the clock, `Super+Alt+W` |
-| Ports and Force Quit | `bxos ports`, `bxos forcequit`; the panel is `noctalia msg panel-toggle bxos/forcequit:panel` | Developer panel Ports tab, `Super+Alt+Escape` |
+| Ports and Force Quit | `bxos ports`, `bxos forcequit`; the panel is `noctalia msg panel-toggle bxos/forcequit:panel` | Security center Exposure page, `Super+Alt+Escape` |
 | Quick settings tiles (choose, order, your own) | `bxos quick`; the panel is `noctalia msg panel-toggle bxos/quick:panel` | the sliders icon on the bar |
 | Force quit | `bxos forcequit` | `Super+Alt+Escape` |
 | Overview | `bxos overview` | `Super+Ctrl+Up` |

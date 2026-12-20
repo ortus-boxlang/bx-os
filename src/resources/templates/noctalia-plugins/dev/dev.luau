@@ -1,11 +1,10 @@
 --!nonstrict
 -- BxOS Developer: the data side shared by the bar widget and the panel (each entry loads its own copy).
--- Reads the three lists the popover shows and counts what is running:
+-- Reads the four lists the popover shows and counts what is running:
 --   bxos db list --json          data.databases[]  { container, status, state, image, engine, name, port }
 --   bxos containers list --json  data.containers[] { name, image, state, ports (numbers), ports_text, created, kind }
 --   bxos vm list --json          data.vms[]        { name, kind, what, state, ports { web, rdp? }, url, size_kb }
 --   bxos boxlang servers list --json  data.servers[] { name, kind (miniserver|commandbox), port, state, url, path, webroot }
---   bxos ports list --json       data.ports[]      { port, process, pid, user, up, command, dev, system, mine, conflict, stop_hint } (the system ones included)
 -- A container made by `bxos db` or `bxos vm` has kind "database" or "vm" in the containers list; it is shown on its own tab, so the
 -- Containers tab and the running count only take kind "container".
 
@@ -66,11 +65,11 @@ local function plainContainers(list)
 	return out
 end
 
--- callback(result): { databases, containers, vms, servers, ports (each a list, or nil when its command failed), errors = { the same keys },
--- engineMissing (bool), running (number) }. The five commands run at the same time.
+-- callback(result): { databases, containers, vms, servers (each a list, or nil when its command failed), errors = { the same keys },
+-- engineMissing (bool), running (number) }. The four commands run at the same time.
 function M.load(callback, timeoutMs)
-	local result = { databases = nil, containers = nil, vms = nil, servers = nil, ports = nil, errors = {}, engineMissing = false, running = 0 }
-	local pending = 5
+	local result = { databases = nil, containers = nil, vms = nil, servers = nil, errors = {}, engineMissing = false, running = 0 }
+	local pending = 4
 	local function finished()
 		pending = pending - 1
 		if pending > 0 then
@@ -97,7 +96,6 @@ function M.load(callback, timeoutMs)
 	bxos.json({ "containers", "list", "--json" }, take("containers", "containers", plainContainers), timeoutMs)
 	bxos.json({ "vm", "list", "--json" }, take("vms", "vms"), timeoutMs)
 	bxos.json({ "boxlang", "servers", "list", "--json" }, take("servers", "servers"), timeoutMs)
-	bxos.json({ "ports", "list", "--json" }, take("ports", "ports"), timeoutMs)
 end
 
 return M

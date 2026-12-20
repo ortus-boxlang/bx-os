@@ -72,13 +72,24 @@ class Tweaks {
 
 	function validIp( ip ) { return reFind( "^[0-9]{1,3}(\.[0-9]{1,3}){3}$", arguments.ip ) > 0 || reFind( "^[0-9a-fA-F:]+$", arguments.ip ) > 0 && find( ":", arguments.ip ) > 0; }
 
+	/**
+	 * The DNS servers of the active connections: the data of `bxos dns`, also read by `bxos security privacy` and the overview.
+	 *
+	 * @return { connections: [{ connection, dns, provider }], provider } (provider of the first connection, "" when none).
+	 */
+	function dnsFacts() {
+		var rows = activeConnections().map( function( c ) { var d = currentDns( c ); return { connection: c, dns: d, provider: providerOf( d ) }; } );
+		return { connections: rows, provider: rows.len() ? rows[ 1 ].provider : "" };
+	}
+
 	function dns( words, yes, dry, asJson ) {
 		if ( !variables.proc.has( "nmcli" ) ) return variables.cli.fail( "dns", "precondition", "NetworkManager (nmcli) was not found", arguments.asJson );
-		var conns = activeConnections();
 		if ( !arguments.words.len() ) {
-			var rows = conns.map( function( c ) { var d = currentDns( c ); return { connection: c, dns: d, provider: providerOf( d ) }; } );
-			return variables.cli.say( "dns", "ok", { connections: rows, provider: rows.len() ? rows[ 1 ].provider : "" }, arguments.asJson, rows.len() ? rows.map( function( r ) { return r.connection & ": " & ( len( r.dns ) ? r.dns & " (" & r.provider & ")" : "from DHCP (your router)" ); } ) : [ "No active connection." ] );
+			var facts = dnsFacts();
+			var rows = facts.connections;
+			return variables.cli.say( "dns", "ok", facts, arguments.asJson, rows.len() ? rows.map( function( r ) { return r.connection & ": " & ( len( r.dns ) ? r.dns & " (" & r.provider & ")" : "from DHCP (your router)" ); } ) : [ "No active connection." ] );
 		}
+		var conns = activeConnections();
 		var what = arguments.words[ 1 ];
 		var p = presets();
 		var v4 = "";
