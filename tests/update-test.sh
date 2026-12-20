@@ -38,6 +38,19 @@ run "$binary" update apply --yes | grep -q 'Updated' || fail 'apply'
 grep -q 'new build' "$tmp/inst/bxos" && [[ -x "$tmp/inst/bxos" ]] || fail 'the binary was replaced and is executable'
 run "$binary" update apply --yes | grep -q 'Already on the latest' || fail 'already current'
 [[ "$(code "$binary" update check)" == 0 ]] || fail 'current after the update'
+# rollback: apply kept the replaced program next to the installed one; rollback swaps them, a second rollback goes forward again
+[[ "$(cat "$tmp/inst/bxos.previous")" == "old build" ]] || fail 'apply kept the replaced program as bxos.previous'
+[[ "$(code "$binary" update rollback)" == 2 ]] || fail 'rollback without --yes exits 2'
+[[ "$(code "$binary" update rollback --dry-run)" == 0 ]] || fail 'rollback --dry-run exits 0'
+grep -q 'new build' "$tmp/inst/bxos" || fail 'a rollback plan changed the program'
+run "$binary" update rollback --yes --json | jq -e '.data.rolled_back == true and (.data.previous | endswith("bxos.previous"))' >/dev/null || fail 'rollback json'
+grep -q 'old build' "$tmp/inst/bxos" && grep -q 'new build' "$tmp/inst/bxos.previous" && [[ -x "$tmp/inst/bxos" ]] || fail 'rollback swapped the programs'
+{ run "$binary" update check --json || true; } | jq -e '.data.rollback_available == true and (.data.version | length > 0)' >/dev/null || fail 'check says a rollback is there'
+run "$binary" update rollback --yes >/dev/null; grep -q 'new build' "$tmp/inst/bxos" || fail 'a second rollback goes forward again'
+mv "$tmp/inst/bxos.previous" "$tmp/prev.keep"
+[[ "$(code "$binary" update rollback --yes)" == 4 ]] || fail 'nothing to roll back to exits 4'
+{ run "$binary" update check --json || true; } | jq -e '.data.rollback_available == false' >/dev/null || fail 'check says no rollback'
+mv "$tmp/prev.keep" "$tmp/inst/bxos.previous"
 # notifications: a daily user timer
 : > "$LOG"; run "$binary" update notifications on >/dev/null
 grep -q 'OnCalendar=daily' "$tmp/cfg/systemd/user/bxos-update-check.timer" && grep -q 'bxos update check --notify' "$tmp/cfg/systemd/user/bxos-update-check.service" || fail 'timer units'
@@ -79,6 +92,9 @@ grep -q 'arm build' "$tmp/inst/bxos" || fail 'the aarch64 build was installed'
 printf '#!/usr/bin/env bash\necho armv7l\n' > "$tmp/arm/uname"; [[ "$(acode "$binary" update apply --yes)" == 4 ]] || fail 'another CPU is a precondition failure'
 # the server is down: exit 5
 rm -rf "$tmp/srv/beta"; [[ "$(code "$binary" update check)" == 5 ]] || fail 'unreachable server exits 5'
+# update all checks the release first: an unreachable server is exit 5 and nothing runs
+: > "$LOG"; [[ "$(code "$binary" update all --yes)" == 5 ]] || fail 'update all with an unreachable server exits 5'
+[[ -z "$(cat "$LOG")" ]] || fail "update all ran something before the release check: $(cat "$LOG")"
 # system update: a snapshot first when snapper is there
 [[ "$(code "$binary" system update)" == 2 ]] || fail 'system update without --yes exits 2'
 : > "$LOG"; run "$binary" system update --yes >/dev/null
@@ -139,6 +155,46 @@ if [[ "$(id -u)" != 0 ]]; then
 	[[ "$(jq -r .source "$b/d/bxos/bundle.json")" == local ]] || fail 'a checkout install is marked local'
 	env HOME="$b" XDG_DATA_HOME="$b/d" BXOS_BUNDLE_SHA256="$(printf 'b%.0s' {1..64})" BXOS_BUNDLE_VERSION=1.2 bash "$(cd "$(dirname "$0")/.." && pwd)/bootstrap/install.sh" bundle --yes >/dev/null 2>&1 || fail 'install.sh bundle (release)'
 	[[ "$(jq -r '.source + .version' "$b/d/bxos/bundle.json")" == release1.2 ]] || fail 'a release install records its hash and version'
+fi
+
+# update all: the snapshot, the repository packages, the AUR packages, then BxOS, as one step
+mkdir -p "$tmp/srv/beta"; rm -f "$tmp/home/.local/share/bxos/bundle.json"; echo '{"source":"local"}' > "$tmp/home/.local/share/bxos/bundle.json"
+new="$tmp/srv/beta/bxos-linux-x86_64"; echo "all build" > "$new"; asum="$(sha256sum "$new" | cut -d' ' -f1)"; echo "$asum  bxos-linux-x86_64" > "$new.sha256"
+printf 'version=0.16.0\ncommit=ccc3333\nsha256=%s\nchannel=beta\n' "$asum" > "$tmp/srv/beta/version-latest.properties"
+echo "before all" > "$tmp/inst/bxos"; chmod +x "$tmp/inst/bxos"
+: > "$LOG"; [[ "$(code "$binary" update all)" == 2 ]] || fail 'update all without --yes exits 2'
+[[ "$(code "$binary" update all --dry-run)" == 0 ]] || fail 'update all --dry-run exits 0'
+j="$(run "$binary" update all --json || true)"
+jq -e '.exit == 2 and .data.snapshot == true and .data.install_yay == false and .data.update_binary == true and (.data.steps | length == 4) and (.data.steps[0] | startswith("sudo snapper create")) and .data.steps[2] == "yay -Sua --noconfirm" and (.data.steps[3] | startswith("replace "))' <<<"$j" >/dev/null || fail "update all plan json: $j"
+[[ -z "$(cat "$LOG")" ]] || fail "an update all plan ran something: $(cat "$LOG")"
+run "$binary" update all --yes >"$tmp/all.txt" 2>&1 || fail "update all: $(cat "$tmp/all.txt")"
+[[ "$(sed -n 1p "$LOG")" == "sudo snapper create --description before bxos update all" && "$(sed -n 2p "$LOG")" == "sudo pacman -Syu --noconfirm" && "$(sed -n 3p "$LOG")" == "yay -Sua --noconfirm" ]] || fail "update all order: $(cat "$LOG")"
+grep -q 'all build' "$tmp/inst/bxos" && grep -q 'before all' "$tmp/inst/bxos.previous" || fail 'update all replaced the program last and kept the old one'
+grep -q '\[4/4\]' "$tmp/all.txt" || fail "update all counts its steps: $(cat "$tmp/all.txt")"
+run "$binary" update all --yes | grep -q 'already on the latest' || fail 'update all says BxOS is current'
+# a package step that fails stops update all before BxOS
+mkdir -p "$tmp/failbin"; cp "$tmp/bin/"* "$tmp/failbin/"
+printf '#!/usr/bin/env bash\necho "sudo $*" >> "$LOG"\n[ "$1" = pacman ] && exit 1\nexit 0\n' > "$tmp/failbin/sudo"; chmod +x "$tmp/failbin/sudo"
+echo "before fail" > "$tmp/inst/bxos"; chmod +x "$tmp/inst/bxos"
+fr() { env HOME="$tmp/home" BXOS_PUBKEY_FILE=none BXOS_CONFIG_HOME="$tmp/cfg" BXOS_BASE_URL=http://fake BXOS_SELF="$tmp/inst/bxos" PATH="$tmp/failbin:$PATH" LOG="$LOG" "$@"; }
+: > "$LOG"; set +e; fr "$binary" update all --yes >/dev/null 2>&1; c=$?; set -e
+[[ "$c" == 6 ]] || fail "a failed package step exits 6, got $c"
+grep -q 'before fail' "$tmp/inst/bxos" && ! grep -q 'yay -Sua' "$LOG" || fail "update all went on after a failed step: $(cat "$LOG")"
+# no AUR helper on Arch: update all installs yay first (pacman has it here), then uses it
+if ! command -v yay >/dev/null && ! command -v paru >/dev/null; then
+	rm -f "$tmp/nohelper/paru"
+	printf '#!/usr/bin/env bash\nexit 0\n' > "$tmp/nohelper/pacman"
+	cat > "$tmp/nohelper/sudo" <<'SUDO'
+#!/usr/bin/env bash
+echo "sudo $*" >> "$LOG"
+if [ "$1" = pacman ] && [ "$2" = -S ] && [ "${@: -1}" = yay ]; then printf '#!/usr/bin/env bash\necho "yay $*" >> "$LOG"\n' > "$(dirname "$0")/yay"; chmod +x "$(dirname "$0")/yay"; fi
+SUDO
+	chmod +x "$tmp/nohelper/pacman" "$tmp/nohelper/sudo"
+	nha() { env HOME="$tmp/home" BXOS_PUBKEY_FILE=none BXOS_CONFIG_HOME="$tmp/cfg" BXOS_BASE_URL=http://fake BXOS_SELF="$tmp/inst/bxos" PATH="$tmp/nohelper:$PATH" LOG="$LOG" "$@"; }
+	j="$(nha "$binary" update all --json || true)"
+	jq -e '.data.install_yay == true and (.data.steps[0] | startswith("install yay")) and .data.steps[3] == "yay -Sua --noconfirm"' <<<"$j" >/dev/null || fail "update all plans yay: $j"
+	: > "$LOG"; nha "$binary" update all --yes >/dev/null 2>&1 || fail "update all with yay installed first: $(cat "$LOG")"
+	[[ "$(sed -n 1p "$LOG")" == "sudo pacman -S --needed --noconfirm yay" ]] && grep -q '^yay -Sua --noconfirm' "$LOG" || fail "update all installed yay, then used it: $(cat "$LOG")"
 fi
 
 echo "update-test ok"

@@ -42,7 +42,7 @@ function update()
 end
 
 function onClick()
-	noctalia.runInTerminal(bxos.command() .. " system update --yes; echo; printf 'Done. Press Enter to close. '; read -r _")
+	noctalia.runInTerminal(bxos.command() .. " update all --yes; echo; printf 'Done. Press Enter to close. '; read -r _")
 end
 
 function onRightClick()

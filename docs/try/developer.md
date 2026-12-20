@@ -198,11 +198,12 @@ flowchart TD
   APP["App release"] -->|pins| RT["Runtime version"]
   APP -->|carries| GP["bxos-try package"]
   GP -->|installed at next boot when newer| VM["Running machine"]
-  VM -->|"bxos system update: snapper snapshot, then packages"| VM
+  VM -->|"bxos update all: snapper snapshot, packages, then BxOS"| VM
+  VM -->|"a bad update: boot the snapshot from the Limine menu"| VM
   IMG["New monthly image"] -->|only for new machines| NEW["New machine"]
 ```
 
-A machine never replaces its disk. After creation it is an ordinary Arch system: `bxos system update` takes a snapper snapshot, then updates the packages, and `bxos update` updates BxOS. A bad update rolls back from the Limine menu (snapper). A single full OS update step is still a plan task.
+A machine never replaces its disk. After creation it is an ordinary Arch system: `bxos update all` (the Update buttons) takes a snapper snapshot, updates the packages, then BxOS. The boot partition is `/boot`, so a new kernel reaches Limine, and `limine-snapper-sync` lists each snapshot in the boot menu to boot a bad update away. `bxos update rollback` puts back the previous BxOS program on its own.
 
 ## Testing
 
