@@ -4,6 +4,9 @@
 -- (`wizard apply --live-done`, streamed as JSON lines). Answers live in a private file in the plugin data folder, used for this run only.
 -- API keys are never in that file: a typed key goes to a 0600 file, `bxos secrets set NAME --from-file=F` reads it into the keyring, the file is
 -- deleted at once and the answer becomes "stored".
+-- The final run installs with sudo and has no terminal, so when sudo wants a password the panel asks for it once (`bxos admin status`), checks
+-- it (`bxos admin check`), and hands it to `wizard apply --password-file=F` through a private file in the runtime folder that bxos deletes at
+-- once. The password is never kept by the panel after the run starts.
 local kit = require("./kit.luau")
 local bxos = require("./bxos.luau")
 
@@ -22,7 +25,7 @@ local state = nil -- the last `wizard state` answer: { pages, answers, steps }
 local answers = {} -- what the person chose; sent back to `wizard state` to recompute what shows
 local secrets = {} -- typed API keys by env name, in memory only, until the page is left
 local current = 1 -- index into the visible pages
-local phase = "loading" -- loading | pages | applying | done
+local phase = "loading" -- loading | pages | password | applying | done
 local openKey = nil -- the dropdown that is open
 local failure = nil -- a load error shown in place of the pages
 local pageNote = "" -- a short status under the page (a live apply running or failed)
@@ -32,6 +35,7 @@ local seq = kit.sequence()
 local intro = false -- the Welcome to BxOS card before the first page
 local introTick = 0 -- seconds since the card opened; each line of the card fades in on its own second
 local moreOpen = false -- the More chapter (optional pages) is opened in the side list, so Next goes through its pages
+local admin = nil -- the password page: { user, dir, upto, typed, note, busy }; typed is cleared as soon as the run starts
 
 local function str(v)
 	return kit.str(v)
@@ -427,9 +431,21 @@ local function answersThrough(upto)
 	return file
 end
 
--- Runs the whole rest of the wizard (the pages up to `upto`, all when nil); the steps show as the file fills, and the panel comes back if a
--- reload closed it.
-local function applyAll(upto)
+-- Writes the password to a new file in the private runtime folder `admin status` named (mode 700, yours only); nil when it cannot.
+local function passwordFile(password)
+	if admin == nil or str(admin.dir) == "" then
+		return nil
+	end
+	local file = admin.dir .. "/bxos-setup-" .. tostring(noctalia.nowMs()) .. ".pw"
+	if not noctalia.writeFile(file, password .. "\n") then
+		return nil
+	end
+	return file
+end
+
+-- Starts the final run (the pages up to `upto`, all when nil); the steps show as the file fills, and the panel comes back if a reload closed
+-- it. pwFile is the private password file for the steps' sudo, or nil when sudo needs none.
+local function startApply(upto, pwFile)
 	phase = "applying"
 	steps = {}
 	result = nil
@@ -440,8 +456,104 @@ local function applyAll(upto)
 	local file = answersThrough(upto)
 	-- the last page's Next applied every live page already; Skip the rest did not apply the page you are on, so the live pages run again
 	local liveDone = upto == nil and " --live-done" or ""
-	local cmd = shellQuote(bxos.command()) .. " wizard apply --answers=" .. shellQuote(file) .. liveDone .. " --yes --json > " .. shellQuote(dataFile("apply.jsonl")) .. " 2>&1; " .. OPEN
+	local pw = pwFile ~= nil and (" --password-file=" .. shellQuote(pwFile)) or ""
+	local cmd = shellQuote(bxos.command()) .. " wizard apply --answers=" .. shellQuote(file) .. liveDone .. pw .. " --yes --json > " .. shellQuote(dataFile("apply.jsonl")) .. " 2>&1; " .. OPEN
 	noctalia.runAsync({ "sh", "-c", cmd })
+end
+
+-- The final run: when sudo wants a password (and it can be handed over safely) the password page comes first; otherwise the run starts now.
+local function applyAll(upto)
+	pageNote = "Checking administrator access..."
+	render()
+	bxos.json({ "admin", "status", "--json" }, function(info, _err)
+		pageNote = ""
+		if type(info) == "table" and info.needed == true and info.available == true then
+			admin = { user = str(info.user), dir = str(info.dir), upto = upto, typed = "", note = "", busy = false }
+			phase = "password"
+			render()
+			return
+		end
+		startApply(upto, nil)
+	end, 20000)
+end
+
+-- The password page's Continue (or Enter): checks the password, then starts the run with it.
+local function unlock()
+	if admin == nil or admin.busy then
+		return
+	end
+	local typed = str(admin.typed)
+	if typed == "" then
+		admin.note = "Type your password."
+		render()
+		return
+	end
+	local check = passwordFile(typed)
+	if check == nil then
+		admin.note = "Could not hand the password over safely."
+		render()
+		return
+	end
+	admin.busy = true
+	admin.note = ""
+	render()
+	bxos.json({ "admin", "check", "--password-file=" .. check, "--json" }, function(_, err)
+		if admin == nil then
+			return
+		end
+		admin.busy = false
+		if err ~= nil then
+			admin.typed = ""
+			admin.note = "That password was not accepted. Try again."
+			render()
+			return
+		end
+		local file = passwordFile(typed)
+		local upto = admin.upto
+		admin = nil
+		startApply(upto, file)
+	end, 40000)
+end
+
+-- The password page: whose password, why, the hidden field (focused, Enter continues) and Back to the pages.
+local function passwordView()
+	local a = admin or {}
+	local kids = {
+		ui.label({ text = "Setup installs your apps and tools with sudo. Type the password for " .. str(a.user) .. " once. It is used for this run only and never saved.", fontSize = 13, color = "on_surface_variant", maxLines = 3 }),
+		ui.input({
+			key = "setup-adminpw",
+			value = str(a.typed),
+			placeholder = "Password for " .. str(a.user),
+			password = true,
+			focus = true,
+			onChange = function(v)
+				if admin ~= nil then
+					admin.typed = v or ""
+				end
+			end,
+			onSubmit = function()
+				unlock()
+			end,
+		}),
+	}
+	if str(a.note) ~= "" then
+		table.insert(kids, ui.label({ text = str(a.note), fontSize = 12, color = "error", maxLines = 2 }))
+	end
+	local footer = kit.footer({
+		hint = a.busy and "Checking the password..." or "",
+		leading = { kit.pill("pw-back", "chevron-left", "Back", function()
+			admin = nil
+			phase = "pages"
+			render()
+		end) },
+	})
+	-- Continue sits centered under the field, not in the footer: the CI pictures (try/factory/screens.py) know this page by it
+	panel.render(ui.column({ gap = 14, paddingH = 24, paddingV = 20, flexGrow = 1, fill = "surface", radius = 20 }, {
+		kit.header({ glyph = "lock", title = "Administrator password", caption = "Setup" }),
+		ui.column({ gap = 12, flexGrow = 1, justify = "center", paddingH = 60 }, kids),
+		ui.row({ justify = "center" }, { kit.pill("pw-go", "lock-open", "Continue", function() unlock() end, "primary") }),
+		footer,
+	}))
 end
 
 -- Next: store keys, apply the page now when it is a live one, then move on (or finish on the last page).
@@ -633,6 +745,20 @@ local function stepRow(s)
 	return ui.row({ gap = 10, align = "center", paddingV = 3 }, { ui.glyph({ name = glyph, size = 16, color = tone }), ui.label({ text = text, fontSize = 12, color = s.status == "failed" and "error" or "on_surface", maxLines = 2 }) })
 end
 
+-- Finish: a run with failures still counts as done (`welcome skip` writes the marker), so Setup does not open again at every login; a clean
+-- run wrote it already.
+local function finish()
+	if result ~= nil and result.ok then
+		cleanup()
+		panel.close()
+		return
+	end
+	bxos.run({ "welcome", "skip", "--json" }, function()
+		cleanup()
+		panel.close()
+	end)
+end
+
 local function progressView()
 	local rows = {}
 	for _, s in ipairs(steps) do
@@ -648,7 +774,7 @@ local function progressView()
 	end
 	local footer = kit.footer({
 		hint = hint,
-		buttons = phase == "done" and { kit.pill("finish", "check", "Finish", function() cleanup() panel.close() end, "primary") } or {},
+		buttons = phase == "done" and { kit.pill("finish", "check", "Finish", function() finish() end, "primary") } or {},
 	})
 	panel.render(ui.column({ gap = 14, paddingH = 24, paddingV = 20, flexGrow = 1, fill = "surface", radius = 20 }, {
 		kit.header({ glyph = phase == "done" and "confetti" or "loader", title = title, caption = "Setup" }),
@@ -698,6 +824,10 @@ function render()
 	end
 	if phase == "applying" or phase == "done" then
 		progressView()
+		return
+	end
+	if phase == "password" then
+		passwordView()
 		return
 	end
 	local pages = visiblePages()
@@ -794,4 +924,8 @@ end
 
 function onClose()
 	secrets = {}
+	if phase == "password" then
+		admin = nil
+		phase = "pages"
+	end
 end

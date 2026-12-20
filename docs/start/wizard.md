@@ -52,6 +52,8 @@ At your first login Setup opens by itself, once Noctalia is up. It is the Noctal
 
 The last page, **You're set**, lists the keys to remember (read from your real shortcuts, so a key you changed shows as you set it) and applies everything. **Skip the rest** (from the second page on) applies the pages you went through and ends Setup; the pages after it run nothing. **Skip setup** ends it with nothing applied.
 
+The final run installs apps and tools with sudo. When sudo wants your password, Setup shows an **Administrator password** page first: type it once, Setup checks it and the whole run uses it. It is handed to `bxos wizard apply` through a private file that bxos deletes at once, and it is never saved. **Back** returns to the pages.
+
 On **Desktop feel**, choose **Floating, Mac style** or **Floating, Windows style** for a macOS-like desktop where new windows overlap and you move and resize them yourself. The choice floats the windows already on the current workspace and stays on for new windows and later logins. You can still tile one window with **Super+T** (**Super+Alt+T** with Mac-style keys), or choose a tiled layout later with `bxos appearance layout dwindle`.
 
 The Local AI page is one list of tools, and you can tick more than one: llama.cpp (managed by BxOS, ticked by default), Ollama, LM Studio, Jan, KoboldCpp and GPT4All. llama.cpp is the one BxOS sets up and keeps for you (it picks models that fit your hardware); the model picks and tuning questions appear only while it is ticked. The other tools are installed as packages.
@@ -59,7 +61,7 @@ The Local AI page is one list of tools, and you can tick more than one: llama.cp
 - **Theme and Desktop feel apply live.** The moment you leave one of them, its choices are applied, so the colours, windows and keyboard change under the panel. The bar, dock, app grid, clock, weather and screensaver are not asked here any more: change them with `bxos appearance ...`, `bxos time world`, `bxos weather` and `bxos screensaver`, or in the Control Center.
 - **The rest applies at the end.** It installs packages first (and AI downloads several GB), so it runs together on the progress screen.
 - **The launcher is not a question.** Vicinae is the BxOS launcher and menu, so the install always installs and sets it up (its theme, BxOS's actions and file search), before you first log in. Three-finger trackpad gestures are set up in the install too (they need your `input` group, which a login picks up); an answers file can set `gestures` to `false`. `bxos runner set NAME` still switches it later.
-- **The session opens it once.** When it finishes, or you skip it, BxOS remembers that in `~/.local/state/bxos/welcome-done` and never opens it again by itself. Run it any time with plain `bxos welcome` (it opens the panel), from the menu under Setup, Welcome setup, or from the Welcome setup quick action.
+- **The session opens it once.** When it finishes (Finish counts even when some steps failed), or you skip it, BxOS remembers that in `~/.local/state/bxos/welcome-done` and never opens it again by itself. Run it any time with plain `bxos welcome` (it opens the panel), from the menu under Setup, Welcome setup, or from the Welcome setup quick action.
 - **For scripts:** `bxos init --answers=FILE --yes` runs every step, the install and Setup, and marks Setup as done. `bxos welcome --answers=FILE --yes` runs only the Setup steps.
 
 ## An old package database
