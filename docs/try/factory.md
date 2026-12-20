@@ -6,7 +6,7 @@ summary: How the Try BxOS disk images are built from a monthly Arch snapshot, ch
 
 # Image factory
 
-Status: **design.**
+Status: **built, first runs.** `try/factory/build-image.sh` and `.github/workflows/try-images.yml`. The x86_64 image boots to Setup in CI. The aarch64 image is not tested yet. Not built: the lock file, our own copy of the packages and image signatures.
 
 The factory builds the disk image a new Try BxOS machine starts from: Arch Linux, BxOS in full OS mode and `bxos-try`, for x86_64 (Windows) and aarch64 (macOS). It lives in `bx-os/try/factory/` and runs in CI.
 

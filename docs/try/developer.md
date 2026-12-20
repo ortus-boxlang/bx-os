@@ -16,7 +16,7 @@ Try BxOS is BxOS in a virtual machine: a disk image with BxOS already installed,
 | First boot (`bxos first-boot`, `bxos-first-boot.service`) | `bx-os` | Built and tested |
 | `bxos` for aarch64, ghostty and xremap packages for aarch64 | `bx-os` CI, `packaging/` | Built |
 | The image factory (`try/factory/build-image.sh`) | `bx-os` | Built. x86_64 tested in CI under KVM up to the desktop and Setup. aarch64 not tested |
-| The monthly image job (`.github/workflows/try-images.yml`) to S3 | `bx-os` | Written, has not run yet |
+| The monthly image job (`.github/workflows/try-images.yml`) to S3 | `bx-os` | Started by hand from the Actions tab. First runs on 2026-12-20; aarch64 not built yet |
 | Setup and Security screenshots of a booted image (CI job 9) | `bx-os` | Built, runs on pull requests |
 | Monthly package copy and lock file, image signatures | `bx-os` | Designed only |
 | The guest package `bxos-try` (bridges inside the machine) | `bx-os/try/guest/` | Designed only |
