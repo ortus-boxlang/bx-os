@@ -64,7 +64,7 @@ Current tracked implementation:
 ### CI behavior already implemented
 
 - Workflow triggers: pushes to `development`, PRs targeting `development` (legacy trigger retained even though current workflow is direct pushes), manual dispatch.
-- `concurrency.group: bxos-ci-global`, `cancel-in-progress: true`; only the latest running/pending CI survives.
+- `concurrency.group: bxos-ci-${{ github.ref }}`: a new push cancels only the older run of the same pull request; runs on `development` and tags (they publish) queue instead of being cancelled.
 - Jobs depend on each other, so native compilation cannot bypass prior checks.
 - Arch container provisions `jdk21-openjdk`, Git, curl, unzip, rustup; verifies Java/Rust/Cargo.
 - Native job installs MVM, installs **MatchBox 0.12.0**, compiles `src/bxos.bxs`, runs smoke tests and mocked package integration tests, and uploads `bxos-linux-native`.
