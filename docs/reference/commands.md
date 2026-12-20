@@ -627,6 +627,7 @@ Set up the BxOS shell (Hyprland with Noctalia), terminals, keyboards, status.
 ```text
 bxos setup hyprland [--terminal=ghostty|kitty|alacritty|foot|konsole] [--layout=dwindle|master|columns|scrolling|monocle|floating] [--workspaces=N] [--natural-scroll] [--layouts=us-intl,es] [--theme=dark|light|auto] [--wallpaper=box|grid|aurora|minimal] | terminal [--default=ghostty] [--also=a,b] | shell [--shell=zsh|fish|bash] | windows [--style=mac|windows] | path | xremap | undo hyprland|xremap | status [--yes] [--dry-run] [--json]
 bxos setup boot [status] | setup undo boot [--yes] [--dry-run] [--json]
+bxos setup player [status] [--yes] [--dry-run] [--json]   (mpv with the uosc controls and thumbfast, in the theme's colours)
 ```
 
 Changes the system: needs `--yes`. Without it you get the plan (exit 2); `--dry-run` shows it and exits 0.
@@ -635,6 +636,7 @@ Changes the system: needs `--yes`. Without it you get the plan (exit 2); `--dry-
 bxos setup hyprland --yes
 bxos setup terminal --default=ghostty --also=kitty --yes
 bxos setup boot --yes
+bxos setup player --yes
 bxos setup path --yes
 ```
 
