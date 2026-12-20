@@ -100,11 +100,11 @@ A plain install gives you one app for each job, the way Preview does on a Mac.
 | Sign a PDF or fill it in | **Signed** (from the AUR) | Preview (sign PDF) |
 | Annotate a screenshot | **Satty** | Preview markup, Screenshot |
 
-The wizard sets Gwenview and Okular as the default apps for those file types after it installs them (Basic mode, or when you tick them in Customize). To change it later, use your desktop's file type settings or `xdg-mime default`. imv stays in the catalog as an optional lightweight viewer. Quick Look (the space bar preview) is still Kiview.
+The wizard sets Gwenview and Okular as the default apps for those file types after it installs them (Basic mode, or when you tick them in Customize). To change it later, use your desktop's file type settings or `xdg-mime default`. imv stays in the catalog as an optional lightweight viewer. Quick Look (the space bar preview) is Strata's own Space preview; `bxos quicklook PATH` opens a file in the app for its type.
 
 ## Files and sharing
 
-The default file manager is **Strata**; Dolphin is the alternative. `bxos strata integrations` adds LocalSend and KDE Connect to Strata's *Send to* menu. `bxos quicklook PATH` previews a file with Kiview.
+The default file manager is **Strata**; Dolphin is the alternative. `bxos strata integrations` adds LocalSend and KDE Connect to Strata's *Send to* menu. `bxos quicklook PATH` opens a file in the app for its type (Gwenview, Okular or mpv). Strata, Dolphin, Gwenview, Okular and mpv are all in the core profile.
 
 ## More tools
 
