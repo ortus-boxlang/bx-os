@@ -40,6 +40,7 @@ Type `value` is written `--flag=VALUE`, `bool` is written bare, and `any` was fo
 | `wizard` | `--stage` | value |  | On spec and apply: welcome (default) or install |
 | `wizard` | `--out` | value |  | Write the final answers to this JSON file |
 | `wizard` | `--pages` | value |  | Show the pages defined in this JSON file |
+| `wizard` | `--password-file` | value |  | On apply: file with the admin password for sudo (deleted after use) |
 | `welcome` | `--answers` | value | `answers.json` | Run the welcome steps from this answers file, no panel |
 | `welcome` | `--first-login` | bool |  | Started by the session: open only while not done or skipped |
 | `first-boot` | `--answers` | value | `answers.json` | Take the answers from this JSON file, no screen |

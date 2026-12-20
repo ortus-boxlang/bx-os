@@ -5,6 +5,8 @@
 //   needed()             true when sudo is there, you are not root, and it would ask for a password now (no valid ticket, no NOPASSWD)
 //   verify( password )   checks it with `sudo -S -v`; { ok, askpass }. On ok the helper is ready: askpass is the script to give the steps
 //   cleanup()            removes the helper and the password file. Always call it when the install ends (it is also safe to call twice)
+//   wrap( askpass, argv ) argv run with no terminal (setsid) and SUDO_ASKPASS set, so a sudo in it reads the password from the helper
+//   takeFile( file )     the first line of a password file a screen wrote ("" when there is none), and deletes the file at once
 //
 // Where the password lives: one file, mode 600, in a folder made for this run (mode 700) under $XDG_RUNTIME_DIR (a per-user tmpfs, so it is
 // never on disk), written while the run needs it and deleted when it ends. It is never on a command line or in an environment variable.
@@ -54,6 +56,35 @@ class Sudo {
 		var r = variables.proc.exec( [ "sh", "-c", 'sudo -S -p "" -v < "$1"', "_", info.pw ], 30 );
 		if ( r.exitCode != 0 ) { cleanup(); return { ok: false, askpass: "", error: "wrong password" }; }
 		return { ok: true, askpass: info.askpass, error: "" };
+	}
+
+	/**
+	 * Reads the first line of a password file a screen wrote, and deletes the file.
+	 *
+	 * @param file The password file, or "".
+	 *
+	 * @return The password ("" when there is no file or it is empty).
+	 */
+	function takeFile( file ) {
+		if ( !len( arguments.file ) || !fileExists( arguments.file ) ) return "";
+		var pw = listFirst( fileRead( arguments.file ), chr( 10 ) & chr( 13 ) );
+		try { fileDelete( arguments.file ); } catch ( any e ) {}
+		return pw;
+	}
+
+	/**
+	 * A command wrapped so a sudo in it reads the password from the helper: no terminal (setsid -w) and SUDO_ASKPASS set. sudo uses the
+	 * helper without a terminal only when DISPLAY is set, so it is set to :0 when the session has none (a Wayland session without Xwayland).
+	 *
+	 * @param askpass The helper script from verify().
+	 * @param argv The command.
+	 *
+	 * @return The command to run.
+	 */
+	function wrap( askpass, argv ) {
+		var wrapped = [ "sh", "-c", 'export SUDO_ASKPASS="$1" DISPLAY="${DISPLAY:-:0}"; shift; exec setsid -w "$@"', "_", arguments.askpass ];
+		for ( var a in arguments.argv ) wrapped.append( a );
+		return wrapped;
 	}
 
 	function cleanup() {

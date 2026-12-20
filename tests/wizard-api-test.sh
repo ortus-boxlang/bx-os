@@ -76,6 +76,37 @@ chmod +x "$tmp/self2"
 rc=0; run env BXOS_SELF="$tmp/self2" "$binary" wizard apply --answers="$tmp/o.json" --yes --json > "$tmp/skip.out" || rc=$?
 jq -e 'select(.event == "step" and .id == "theme" and .status == "skipped")' "$tmp/skip.out" >/dev/null && [[ "$rc" == 0 ]] || fail "a skipped optional step: rc=$rc $(cat "$tmp/skip.out")"
 
+# --password-file: the steps run with the sudo helper (SUDO_ASKPASS, DISPLAY, no terminal); the file and the helper are gone after;
+# a wrong password exits 4 and runs nothing. A fake sudo: `-S -p "" -v` checks the password on stdin, `-n true` says a password is needed.
+mkdir -p "$tmp/run"; chmod 700 "$tmp/run"
+stub_id
+stub sudo 'if [[ "$1" == -n ]]; then exit 1; fi
+if [[ "$1" == -S ]]; then read -r pw; [[ "$pw" == secret ]]; exit $?; fi
+exec "$@"'
+stub setsid 'shift; exec "$@"'
+cat > "$tmp/self3" <<'FAKE'
+#!/usr/bin/env bash
+echo "bxos $* askpass=${SUDO_ASKPASS:+yes} display=${DISPLAY:-none}" >> "$LOG"
+echo ok
+FAKE
+chmod +x "$tmp/self3"
+pw() { run env -u DISPLAY BXOS_SELF="$tmp/self3" XDG_RUNTIME_DIR="$tmp/run" "$@"; }
+rm -f "$marker"; : > "$LOG"
+echo secret > "$tmp/run/pw"
+pw "$binary" wizard apply --answers="$tmp/a.json" --password-file="$tmp/run/pw" --yes --json > "$tmp/pw.out"
+tail -1 "$tmp/pw.out" | jq -e '.ok' >/dev/null || fail "run with a password: $(cat "$tmp/pw.out")"
+grep -q 'bxos theme set nord --yes askpass=yes display=:0' "$LOG" || fail "the steps get the sudo helper and a DISPLAY: $(cat "$LOG")"
+[[ ! -e "$tmp/run/pw" && -z "$(ls "$tmp/run")" ]] || fail "the password file and the helper are removed: $(ls "$tmp/run")"
+: > "$LOG"; echo wrong > "$tmp/run/pw"
+rc=0; pw "$binary" wizard apply --answers="$tmp/a.json" --password-file="$tmp/run/pw" --yes --json > "$tmp/pw2.out" || rc=$?
+[[ "$rc" == 4 && ! -s "$LOG" && ! -e "$tmp/run/pw" ]] || fail "a wrong password exits 4 and runs nothing: rc=$rc $(cat "$LOG")"
+rc=0; pw "$binary" wizard apply --answers="$tmp/a.json" --password-file="$tmp/run/none" --yes --json >/dev/null || rc=$?
+[[ "$rc" == 4 ]] || fail "a missing password file exits 4: rc=$rc"
+: > "$LOG"
+pw "$binary" wizard apply --answers="$tmp/a.json" --yes --json >/dev/null
+grep -q 'askpass= display=none' "$LOG" || fail "without the flag the steps run as before: $(cat "$LOG")"
+rm -f "$tmp/bin/sudo" "$tmp/bin/setsid" "$tmp/bin/id"
+
 # bad input
 [[ "$(code "$binary" wizard apply --answers="$tmp/missing.json" --yes)" == 4 ]] || fail 'a missing answers file exits 4'
 [[ "$(code "$binary" wizard apply --yes)" == 2 ]] || fail 'no --answers exits 2'

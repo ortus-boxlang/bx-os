@@ -121,7 +121,7 @@ The setup wizard for scripts and the setup panel: its pages and live answers (sp
 bxos wizard --demo [--out=FILE] | --pages=FILE [--out=FILE] [--answers=FILE]
 bxos wizard spec [--stage=welcome|install] [--json]
 bxos wizard state [--stage=welcome|install] [--answers=FILE] [--json]
-bxos wizard apply --answers=FILE [--stage=welcome|install] [--page=ID | --live-done] [--yes] [--dry-run] [--json]
+bxos wizard apply --answers=FILE [--stage=welcome|install] [--page=ID | --live-done] [--password-file=FILE] [--yes] [--dry-run] [--json]
 ```
 
 Changes the system: needs `--yes`. Without it you get the plan (exit 2); `--dry-run` shows it and exits 0.
@@ -2352,6 +2352,7 @@ The one door for administrator actions: whether a password is needed, and runnin
 ```text
 bxos admin [status] [--json]
 bxos admin run [--password-file=FILE] --do=COMMAND [--json]
+bxos admin check --password-file=FILE [--json]
 ```
 
 Changes the system: needs `--yes`. Without it you get the plan (exit 2); `--dry-run` shows it and exits 0.
@@ -2361,7 +2362,7 @@ bxos admin status --json
 bxos admin run --password-file=$XDG_RUNTIME_DIR/pw --do="power charge-limit 80 --yes"
 ```
 
-> `admin run` runs `bxos COMMAND` (never `admin` itself, never another program). The password is read from the first line of the file, checked with sudo, passed to the command's own sudo calls through a helper that is deleted when it ends, and the file is deleted at once. Without --password-file it runs the command directly and exits 4 when sudo would ask for a password. Exit 4 for a wrong password.
+> `admin run` runs `bxos COMMAND` (never `admin` itself, never another program). The password is read from the first line of the file, checked with sudo, passed to the command's own sudo calls through a helper that is deleted when it ends, and the file is deleted at once. Without --password-file it runs the command directly and exits 4 when sudo would ask for a password. Exit 4 for a wrong password. `admin check` only checks the password (and deletes the file), so a screen can ask once and say at once when it is wrong.
 
 ### `bxos network` {#bxos-network}
 

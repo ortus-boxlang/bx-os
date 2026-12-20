@@ -4,7 +4,8 @@
 #   screens.py IMAGE OUTDIR
 #
 # Boots IMAGE (a Try image built with the screens phase of build-image.sh: first boot answers itself) under QEMU with KVM, waits for the Setup
-# panel to open by itself at the first login, then clicks the green button of each page (Get started, Next, then Apply on the last page) and
+# panel to open by itself at the first login, then clicks the green button of each page (Get started, Next, then Apply on the last page; on
+# the Administrator password page it types SCREENS_PASSWORD and Enter instead) and
 # saves a picture of every page: OUTDIR/NN-*.png. It also keeps a frame every 2 seconds and makes OUTDIR/setup.mp4 from them, and saves the
 # serial console as OUTDIR/serial.log. After Setup, the image's tour (bxos-ci-tour) opens each Security center page: every settled screen
 # that differs from the desktop is kept as OUTDIR/sNN-security.png, and the frames from then on make OUTDIR/security.mp4. Needs qemu-system-x86_64, OVMF, python3-pil and ffmpeg. Exit 0 when it got to the last page, 1 otherwise.
@@ -51,6 +52,13 @@ class Qmp:
 					pass
 			time.sleep(0.1)
 		return None
+
+	def type(self, text):
+		"""Types lowercase letters and digits, then Enter, on the virtual keyboard."""
+		for ch in text:
+			self.cmd("send-key", keys=[{"type": "qcode", "data": ch}])
+			time.sleep(0.05)
+		self.cmd("send-key", keys=[{"type": "qcode", "data": "ret"}])
 
 	def click(self, x, y):
 		ax, ay = int(x * 32767 / (W - 1)), int(y * 32767 / (H - 1))
@@ -216,11 +224,17 @@ def main():
 		im = q.shot(tmp)
 		im.save(os.path.join(out, "00-welcome.png"))
 		# each page: click its green button, wait for the next screen to settle, keep its picture
+		password = os.environ.get("SCREENS_PASSWORD", "")
 		for i in range(1, 25):
 			pill = green_pill(im)
 			if pill is None:
 				break
-			q.click(*pill)
+			# Setup's password page (its Continue is the only green pill centered under a field, after the first page): type sam's password
+			if i > 1 and abs(pill[0] - W // 2) < 80 and password:
+				print("the password page: typing the password")
+				q.type(password)
+			else:
+				q.click(*pill)
 			before, t0, prev = im, time.time(), None
 			while time.time() - t0 < 300:
 				time.sleep(3)
