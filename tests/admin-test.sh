@@ -33,4 +33,15 @@ NOPW=1 ad run --do="time auto-zone on --yes" --json | jq -e '.ok == true' >/dev/
 # admin cannot run admin, and a command is required
 [[ "$(code "$binary" admin run --do="admin run --do=x")" == 2 ]] || fail 'admin does not run admin'
 [[ "$(code "$binary" admin run)" == 2 ]] || fail 'a command is required'
+# admin check: a wrong password exits 4, the right one 0; the file is deleted either way and nothing runs
+: > "$LOG"
+echo wrong > "$tmp/run/pw"; chmod 600 "$tmp/run/pw"
+[[ "$(code "$binary" admin check --password-file="$tmp/run/pw")" == 4 ]] || fail 'check: a wrong password exits 4'
+[[ ! -e "$tmp/run/pw" ]] || fail 'check: the file is deleted after a wrong password'
+echo secret > "$tmp/run/pw"; chmod 600 "$tmp/run/pw"
+ad check --password-file="$tmp/run/pw" --json | jq -e '.ok == true' >/dev/null || fail 'check: the right password is accepted'
+[[ ! -e "$tmp/run/pw" ]] || fail 'check: the file is deleted'
+[[ -z "$(ls "$tmp/run")" ]] || fail "check: the helper is removed: $(ls "$tmp/run")"
+[[ ! -s "$LOG" ]] || fail "check runs nothing: $(cat "$LOG")"
+[[ "$(code "$binary" admin check)" == 2 ]] || fail 'check needs a password file'
 echo "admin-test: ok"

@@ -31,6 +31,7 @@ class WizardApi {
 		variables.out = new bxos.util.Out( arguments.cli, "wizard" );
 		variables.initCmd = new bxos.Init( arguments.cli, arguments.runner );
 		variables.welcome = new bxos.Welcome( arguments.cli, arguments.runner );
+		variables.runner = arguments.runner;
 		return this;
 	}
 
@@ -149,17 +150,33 @@ class WizardApi {
 	 * @param yes True runs the steps; false prints them and exits 2.
 	 * @param dry True prints the plan and exits 0.
 	 * @param asJson True prints a JSON line per step, then the envelope.
+	 * @param passwordFile A file with the administrator password (the Setup panel writes it; deleted at once), or "": with it the steps' sudo
+	 * reads the password from a helper, since the panel has no terminal for sudo to ask on.
 	 *
-	 * @return The executor's exit code, or 4 / 2 for bad input.
+	 * @return The executor's exit code, or 4 / 2 for bad input (4 also for a wrong password).
 	 */
-	function apply( file, stage = "welcome", page = "", liveDone = false, yes = false, dry = false, asJson = false ) {
+	function apply( file, stage = "welcome", page = "", liveDone = false, yes = false, dry = false, asJson = false, passwordFile = "" ) {
 		if ( !arrayFind( [ "welcome", "install" ], arguments.stage ) ) return variables.out.usage( "the stage is welcome or install", arguments.asJson );
 		if ( len( arguments.page ) && ( arguments.stage != "welcome" || !structKeyExists( variables.welcome.livePages(), arguments.page ) ) ) return variables.out.precondition( arguments.page & " is not a page that applies live (" & structKeyList( variables.welcome.livePages() ) & ")", arguments.asJson );
 		if ( !len( arguments.file ) ) return variables.out.usage( "wizard apply needs --answers=FILE", arguments.asJson );
 		var answers = new bxos.util.JsonStore().load( arguments.file, "" );
 		if ( !isStruct( answers ) ) return variables.out.precondition( "cannot read the answers file " & arguments.file & " (missing, or not a JSON object)", arguments.asJson );
 		var skip = skipList( variables.initCmd.stagePlan( answers, arguments.stage ), arguments.page, arguments.liveDone );
-		var code = variables.initCmd.run( answers, arguments.yes, arguments.dry, arguments.asJson, arguments.stage, skip, true );
+		var sudo = new bxos.util.Sudo( new bxos.util.Proc( variables.runner ) );
+		var pw = sudo.takeFile( arguments.passwordFile );
+		if ( len( arguments.passwordFile ) && !len( pw ) ) return variables.out.precondition( "the password file " & arguments.passwordFile & " is missing or empty", arguments.asJson );
+		if ( len( pw ) && arguments.yes && !arguments.dry ) {
+			var v = sudo.verify( pw );
+			if ( !v.ok ) return variables.out.precondition( v.error, arguments.asJson );
+			variables.initCmd.setAskpass( v.askpass );
+		}
+		var code = 0;
+		try {
+			code = variables.initCmd.run( answers, arguments.yes, arguments.dry, arguments.asJson, arguments.stage, skip, true );
+		} finally {
+			sudo.cleanup();
+			variables.initCmd.setAskpass( "" );
+		}
 		// finishing the whole welcome run (not one page) counts as having done it
 		if ( code == 0 && arguments.yes && !arguments.dry && arguments.stage == "welcome" && !len( arguments.page ) ) variables.welcome.markDone();
 		return code;
@@ -169,7 +186,7 @@ class WizardApi {
 	 * Runs `wizard spec|apply`.
 	 *
 	 * @param words The words after `wizard`: [ "spec" ], [ "state" ] or [ "apply" ].
-	 * @param opts The command options (stage, answers, page, live-done, yes, dry-run).
+	 * @param opts The command options (stage, answers, page, live-done, yes, dry-run, password-file).
 	 * @param asJson True prints JSON.
 	 *
 	 * @return The exit code.
@@ -178,6 +195,6 @@ class WizardApi {
 		var stage = opts.stage ?: "welcome";
 		if ( arguments.words[ 1 ] == "spec" ) return spec( stage, arguments.asJson );
 		if ( arguments.words[ 1 ] == "state" ) return state( stage, opts.answers ?: "", arguments.asJson );
-		return apply( opts.answers ?: "", stage, opts.page ?: "", structKeyExists( opts, "live-done" ), structKeyExists( opts, "yes" ), structKeyExists( opts, "dry-run" ), arguments.asJson );
+		return apply( opts.answers ?: "", stage, opts.page ?: "", structKeyExists( opts, "live-done" ), structKeyExists( opts, "yes" ), structKeyExists( opts, "dry-run" ), arguments.asJson, opts[ "password-file" ] ?: "" );
 	}
 }

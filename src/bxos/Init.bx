@@ -14,7 +14,33 @@ class Init {
 		variables.cli = arguments.cli;
 		variables.inst = new bxos.Installer( arguments.runner );
 		variables.config = new bxos.ConfigService();
+		variables.askpass = "";
 		return this;
+	}
+
+	/**
+	 * Gives the steps of run() a sudo helper: each step then runs with no terminal and SUDO_ASKPASS set, so a sudo in it reads the password
+	 * from the helper (what the Setup panel needs: it has no terminal for sudo to ask on).
+	 *
+	 * @param path The helper script from `bxos.util.Sudo.verify`, or "" for none.
+	 *
+	 * @return This object.
+	 */
+	function setAskpass( path ) {
+		variables.askpass = arguments.path;
+		return this;
+	}
+
+	/**
+	 * A step's command as it runs: wrapped so its sudo reads the password from the helper when there is one.
+	 *
+	 * @param argv The step's command.
+	 *
+	 * @return The command to run.
+	 */
+	function withAskpass( argv ) {
+		if ( !len( variables.askpass ) ) return arguments.argv;
+		return new bxos.util.Sudo().wrap( variables.askpass, arguments.argv );
 	}
 
 	function answersFile() { return variables.config.cfgHome() & "/bxos/answers.json"; }
@@ -292,7 +318,7 @@ class Init {
 			log.line( "    command: " & argv.toList( " " ) );
 			var t0 = getTickCount();
 			if ( arguments.stream && arguments.asJson ) println( jsonSerialize( { event: "step", id: step.id, title: step.title, status: "start" } ) );
-			var r = variables.inst.proc().exec( argv, 3600 );
+			var r = variables.inst.proc().exec( withAskpass( argv ), 3600 );
 			if ( len( r.output ?: "" ) ) log.output( step.id, r.output );
 			log.line( "    exit " & ( r.timeout ? "124 (timed out)" : r.exitCode ) & " after " & int( ( getTickCount() - t0 ) / 1000 ) & " s" );
 			if ( !arguments.asJson && len( r.output ) ) print( r.output );
