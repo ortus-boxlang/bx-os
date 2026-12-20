@@ -3,6 +3,7 @@
 . "$(dirname "$0")/lib/harness.sh"
 mkdir -p "$tmp/bin" "$tmp/fw" "$tmp/home/.config"; export LOG="$tmp/log"; : > "$LOG"
 stub_sudo_log
+stub bxos 'echo "bxos $*" >> "$LOG"'
 stub_id
 stub pacman 'echo "pacman $*" >> "$LOG"; case "$1" in -Q) exit 1 ;; esac'
 stub systemctl 'echo "systemctl $*" >> "$LOG"; if [[ "$1" == is-active ]]; then for u in "$@"; do [[ "$u" == ufw.service ]] && exit "${UFW:-3}"; done; exit 3; fi; exit 0'
@@ -67,7 +68,7 @@ stub ps 'printf "  500 root 3600 /usr/bin/cupsd -l\n  611 root 3600 /usr/bin/ssh
 chmod +x "$tmp/bin"/*
 run() { env HOME="$tmp/home" USER=dev PATH="$tmp/bin:${FWDIR-$tmp/fw}:$PATH" LOG="$LOG" FW_RUNNING="${FW_RUNNING:-1}" FW_DENY="${FW_DENY:-0}" BXOS_FIREWALLD_DIR="$tmp/etcfw" BXOS_FIREWALLD_LIB_DIR="$tmp/libfw" UFW="${UFW:-3}" NOCONN="${NOCONN:-0}" XDG_RUNTIME_DIR="$tmp/run" "$@"; }
 has() { grep -qF -- "$1" "$LOG"; }
-mutated() { grep -qE 'sudo |nmcli connection (modify|up)|pacman -S' "$LOG"; }
+mutated() { grep -qE 'sudo |nmcli connection (modify|up)|pacman -S|bxos install' "$LOG"; }
 events="$tmp/home/.local/state/bxos/security-events.jsonl"
 cfg="$tmp/home/.config/bxos/security.json"
 
@@ -96,15 +97,15 @@ run "$binary" security firewall list --json | jq -e '.data.default_zone == "publ
 # ---- on: install, ufw off, enable; plans change nothing ----
 : > "$LOG"; [[ "$(FWDIR="$tmp/none" UFW=0 code "$binary" security firewall on)" == 2 ]] || fail 'on without --yes is a plan'
 ! mutated || fail "the plan ran something: $(cat "$LOG")"
-FWDIR="$tmp/none" UFW=0 run "$binary" security firewall on --dry-run | grep -q 'pacman -S --needed --noconfirm firewalld' || fail 'the dry run shows the install'
+FWDIR="$tmp/none" UFW=0 run "$binary" security firewall on --dry-run | grep -q 'bxos install firewalld --yes' || fail 'the dry run shows the install'
 : > "$LOG"; FWDIR="$tmp/none" UFW=0 run "$binary" security firewall on --yes >/dev/null
-has 'pacman -S --needed --noconfirm firewalld' || fail "on installs firewalld: $(cat "$LOG")"
+has 'bxos install firewalld --yes' || fail "on installs firewalld: $(cat "$LOG")"
 has 'sudo systemctl disable --now ufw.service' || fail 'on turns ufw off'
 has 'sudo systemctl enable --now firewalld.service' || fail 'on enables firewalld'
 [[ "$(grep -n 'disable --now ufw.service' "$LOG" | head -n 1 | cut -d: -f1)" -lt "$(grep -n 'enable --now firewalld' "$LOG" | head -n 1 | cut -d: -f1)" ]] || fail 'ufw goes off before firewalld starts'
 jq -e 'select(.kind == "firewall.on" and .source == "firewall")' "$events" >/dev/null || fail 'on is logged'
 run "$binary" security firewall on --json | jq -e '.data.already' >/dev/null || fail 'on when running says already'
-: > "$LOG"; FW_RUNNING=0 run "$binary" security firewall on --yes >/dev/null; has 'sudo systemctl enable --now firewalld.service' && ! has 'pacman -S' || fail 'on when installed only enables'
+: > "$LOG"; FW_RUNNING=0 run "$binary" security firewall on --yes >/dev/null; has 'sudo systemctl enable --now firewalld.service' && ! has 'bxos install' || fail 'on when installed only enables'
 
 # ---- off, and the policy lock ----
 : > "$LOG"; [[ "$(code "$binary" security firewall off)" == 2 ]] && ! mutated || fail 'off without --yes is a plan'
@@ -223,6 +224,13 @@ jq -e '.data.running and .data.read_from == "files" and .data.default_zone == "h
 : > "$LOG"; FW_DENY=1 run "$binary" security firewall status --json >/dev/null
 [[ "$(grep -c '^firewall-cmd' "$LOG")" -le 2 ]] || fail "one refused read, then files only: $(cat "$LOG")"
 run "$binary" security firewall status --json | jq -e '.data.read_from == "firewalld"' >/dev/null || fail 'firewalld answering is read_from firewalld'
+
+# ---- zone NAME while firewalld is stopped: firewall-offline-cmd writes it for when it starts ----
+printf '#!/usr/bin/env bash\necho "firewall-offline-cmd $*" >> "$LOG"\n' > "$tmp/fw/firewall-offline-cmd"; chmod +x "$tmp/fw/firewall-offline-cmd"
+: > "$LOG"; FW_RUNNING=0 run "$binary" security firewall zone work --yes >/dev/null; has 'sudo firewall-offline-cmd --set-default-zone=work' || fail "zone when stopped goes offline: $(cat "$LOG")"
+[[ "$(FW_RUNNING=0 code "$binary" security firewall zone home --yes)" == 0 ]] || fail 'the default zone from the files is already set'
+[[ "$(FW_RUNNING=0 code "$binary" security firewall zone nosuch --yes)" == 4 ]] || fail 'an unknown zone offline exits 4'
+rm "$tmp/fw/firewall-offline-cmd"
 
 # ---- the events file is JSON lines with the contract's keys ----
 jq -e 'has("at") and has("source") and has("kind") and has("text") and has("data")' "$events" >/dev/null || fail 'event shape'

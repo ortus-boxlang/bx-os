@@ -44,6 +44,23 @@ noctalia msg panel-toggle bxos/security:panel firewall
 noctalia msg panel-toggle bxos/security:panel-window overview   # the detached window
 ```
 
+## The apps it uses
+
+The tools come from the app catalog's **Security** profile. `bxos init` installs its default apps, and a page's **Turn on** or **Install** button installs what that page needs through the catalog:
+
+| App | In the profile | Used by |
+|---|---|---|
+| firewalld | default | Firewall, Profiles, Exposure |
+| OpenSnitch | default | App guard, Agent guard |
+| arch-audit | default | Vulnerabilities (Arch and CachyOS only) |
+| ClamAV | optional | Malware: Downloads |
+| gitleaks, OSV-Scanner | optional | Malware: Projects, Secrets |
+| Lynis, rkhunter | optional | Malware: System |
+
+```bash
+bxos install --profile=security --optional
+```
+
 The page names are `overview`, `boxy`, `profiles`, `firewall`, `guard`, `agents`, `traffic`, `exposure`, `disk`, `malware`, `vpn`, `signin`, `secrets`, `privacy`, `vulns`, `policy`, `timeline` and `compliance`. The command line is [`bxos security`](../reference/commands.md#bxos-security).
 
 ## Known limits

@@ -113,7 +113,7 @@ run "$binary" security disk encrypt --dry-run | grep -q 'snapshot' || fail 'the 
 
 # ---- scan: missing engines are skipped, never a failure ----
 [[ "$(ENGDIR="$tmp/none" code "$binary" security scan all)" == 0 ]] || fail 'a scan with no engines exits 0'
-ENGDIR="$tmp/none" run "$binary" security scan --json | jq -e '.data.areas.downloads.status == "skipped" and (.data.areas.downloads.fix | test("clamav"))
+ENGDIR="$tmp/none" run "$binary" security scan --json | jq -e '.data.areas.downloads.status == "skipped" and (.data.areas.downloads.fix == "bxos install clamav")
 	and .data.areas.projects.status == "skipped" and .data.areas.system.status == "skipped" and (.data.areas.system.reason | test("not installed"))' >/dev/null || fail "skipped engines: $(ENGDIR="$tmp/none" run "$binary" security scan --json)"
 
 # ---- scan downloads: found, no move without --yes ----

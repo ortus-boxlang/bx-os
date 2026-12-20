@@ -496,7 +496,8 @@ class SecurityFirewall {
 		var got = installed();
 		var ufw = variables.systemd.active( "ufw.service" );
 		if ( got && !ufw && running() ) return variables.out.say( "ok", { already: true, running: true }, arguments.asJson, [ "The firewall is already on." ] );
-		if ( !got ) cmds.append( new bxos.util.Packages().native( variables.proc ).installArgv( [ "firewalld" ] ) );
+		// through the catalog (`bxos install`), so the package name is the right one on every distro
+		if ( !got ) cmds.append( [ "bxos", "install", "firewalld", "--yes" ] );
 		if ( ufw ) cmds.append( variables.systemd.disableArgv( "ufw.service", false, true ) );
 		cmds.append( variables.systemd.enableArgv( "firewalld.service", false, true ) );
 		return apply( "turn the firewall on" & ( ufw ? " (and ufw off)" : "" ), cmds, arguments.yes, arguments.dry, arguments.asJson, { running: true, installs: !got, ufw_off: ufw }, "firewall.on" );
@@ -530,6 +531,8 @@ class SecurityFirewall {
 	 */
 	function zoneCmd( args, yes, dry, asJson ) {
 		if ( arguments.args.len() > 1 ) return variables.out.usage( new bxos.CommandSpec().usage( "security firewall" ), arguments.asJson );
+		// firewalld installed but not running (a new install, an image build): the setting goes to its files with firewall-offline-cmd
+		if ( arguments.args.len() && installed() && !running() ) return zoneOffline( arguments.args[ 1 ], arguments.yes, arguments.dry, arguments.asJson );
 		var c = needRunning( arguments.asJson );
 		if ( c != 0 ) return c;
 		var def = defaultZone();
@@ -543,6 +546,25 @@ class SecurityFirewall {
 		if ( !reFind( "^[A-Za-z0-9_-]+$", z ) || !arrayFind( zoneNames(), z ) ) return variables.out.precondition( "no zone named " & z & " (bxos security firewall list)", arguments.asJson );
 		if ( z == def ) return variables.out.say( "ok", { already: true, default_zone: z }, arguments.asJson, [ z & " is already the default zone." ] );
 		return zoneApply( z, arguments.yes, arguments.dry, arguments.asJson );
+	}
+
+	/**
+	 * `firewall zone NAME` while firewalld is installed but stopped: writes the default zone with firewall-offline-cmd, so it holds when
+	 * the daemon starts.
+	 *
+	 * @param zone The zone as typed.
+	 * @param yes Whether --yes was given.
+	 * @param dry Whether to only show the plan.
+	 * @param asJson Whether to answer as JSON.
+	 *
+	 * @return The exit code: 0 done, 2 a plan, 4 no such zone or no firewall-offline-cmd.
+	 */
+	function zoneOffline( zone, yes, dry, asJson ) {
+		var z = arguments.zone;
+		if ( !reFind( "^[A-Za-z0-9_-]+$", z ) || structIsEmpty( zoneFromFile( z ) ) ) return variables.out.precondition( "no zone named " & z & " (bxos security firewall list)", arguments.asJson );
+		if ( !variables.proc.has( "firewall-offline-cmd" ) ) return variables.out.precondition( "the firewall is off: bxos security firewall on --yes", arguments.asJson );
+		if ( z == defaultZoneFromFile() ) return variables.out.say( "ok", { already: true, default_zone: z, offline: true }, arguments.asJson, [ z & " is already the default zone." ] );
+		return apply( "make " & z & " the default zone (firewalld is stopped: saved for when it starts)", [ [ "sudo", "firewall-offline-cmd", "--set-default-zone=" & z ] ], arguments.yes, arguments.dry, arguments.asJson, { default_zone: z, offline: true }, "zone.default", "firewall" );
 	}
 
 	/**

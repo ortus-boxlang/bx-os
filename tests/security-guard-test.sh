@@ -3,6 +3,7 @@
 . "$(dirname "$0")/lib/harness.sh"
 mkdir -p "$tmp/bin" "$tmp/os" "$tmp/home/.config" "$tmp/etc/rules"; export LOG="$tmp/log"; : > "$LOG"
 stub_sudo_log
+stub bxos 'echo "bxos $*" >> "$LOG"'
 stub_id
 stub pacman 'echo "pacman $*" >> "$LOG"; case "$1" in -Q) exit 1 ;; esac'
 # systemctl: opensnitchd.service is active when GUARD=1
@@ -33,7 +34,7 @@ J
 cp "$tmp/etc/default-config.json" "$tmp/config.original"
 run() { env BXOS_SELF="$binary" HOME="$tmp/home" USER=dev PATH="$tmp/bin:${OSDIR-$tmp/os}:$PATH" LOG="$LOG" GUARD="${GUARD:-1}" BXOS_OPENSNITCH_DIR="$tmp/etc" XDG_RUNTIME_DIR="$tmp/run" "$@"; }
 has() { grep -qF -- "$1" "$LOG"; }
-mutated() { grep -qE 'sudo |pacman -S' "$LOG"; }
+mutated() { grep -qE 'sudo |pacman -S|bxos install' "$LOG"; }
 events="$tmp/home/.local/state/bxos/security-events.jsonl"
 cfg="$tmp/home/.config/bxos/security.json"
 rules="$tmp/etc/rules"
@@ -55,9 +56,9 @@ run "$binary" security guard on --json | jq -e '.data.already' >/dev/null || fai
 : > "$LOG"; [[ "$(OSDIR="$tmp/none" GUARD=0 code "$binary" security guard on)" == 2 ]] || fail 'on without --yes is a plan'
 ! mutated || fail "the plan ran something: $(cat "$LOG")"
 : > "$LOG"; OSDIR="$tmp/none" GUARD=0 run "$binary" security guard on --yes >/dev/null
-has 'pacman -S --needed --noconfirm opensnitch' || fail "on installs opensnitch: $(cat "$LOG")"
+has 'bxos install opensnitch --yes' || fail "on installs opensnitch: $(cat "$LOG")"
 has 'sudo systemctl enable --now opensnitchd.service' || fail 'on enables the daemon'
-: > "$LOG"; GUARD=0 run "$binary" security guard on --yes >/dev/null; has 'enable --now opensnitchd.service' && ! has 'pacman -S' || fail 'on when installed only enables'
+: > "$LOG"; GUARD=0 run "$binary" security guard on --yes >/dev/null; has 'enable --now opensnitchd.service' && ! has 'bxos install' || fail 'on when installed only enables'
 jq -e 'select(.kind == "guard.on" and .source == "guard")' "$events" >/dev/null || fail 'on is logged'
 
 # ---- off and the policy lock ----
