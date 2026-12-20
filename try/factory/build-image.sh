@@ -22,7 +22,7 @@
 set -euo pipefail
 OUT=${OUT:-/out}; SRC=${SRC:-/src}; BXOS_BINARY=${BXOS_BINARY:-/bxos}
 SNAP=${SNAP:-2026/12/01}; IMAGE=${IMAGE:-2026.12.1}; EDITION=${EDITION:-try}; SIZE=${SIZE:-48G}; DEBUG=${DEBUG:-0}
-ARCH=$(uname -m); BUILD_USER=bxos-build; BUILD_HOME=/home/$BUILD_USER
+ARCH=$(uname -m); REPO_ENV=""; BUILD_USER=bxos-build; BUILD_HOME=/home/$BUILD_USER
 PKG_URL=${PKG_URL:-https://downloads.ortussolutions.com/ortussolutions/bxos/packages}; PKG_DIR=${PKG_DIR:-}
 # what differs between the two CPUs: where packages come from, the kernel package and file, the keyring and the UEFI loader
 case "$ARCH" in
@@ -111,8 +111,12 @@ add_bxos_repo() {
 		level="Required DatabaseOptional"
 	fi
 	if [[ -n "$PKG_DIR" ]]; then
-		rm -rf "$mnt/var/tmp/bxos-pkgs"; mkdir -p "$mnt/var/tmp/bxos-pkgs"; cp -a "$PKG_DIR"/. "$mnt/var/tmp/bxos-pkgs/"
-		server="file:///var/tmp/bxos-pkgs"
+		# one folder per CPU, like the published repository, so the base URL works for pacman's $arch and for bxos (BXOS_PKG_URL below)
+		rm -rf "$mnt/var/tmp/bxos-pkgs"; mkdir -p "$mnt/var/tmp/bxos-pkgs/$ARCH"; cp -a "$PKG_DIR"/. "$mnt/var/tmp/bxos-pkgs/$ARCH/"
+		server="file:///var/tmp/bxos-pkgs/\$arch"
+		# Setup steps that add the repository themselves (xremap on aarch64) must keep this folder, not switch to PKG_URL mid-build:
+		# this folder's database with the published packages fails every signature check
+		REPO_ENV="BXOS_PKG_URL=file:///var/tmp/bxos-pkgs "
 		# a local build made without the signing key (a pull request, a laptop): trusted for this build only, finish puts the level back
 		[[ -f "$PKG_DIR/bxos.db.sig" ]] || level="Optional TrustAll"
 	elif ! curl -fsSI -m 20 -o /dev/null "$PKG_URL/$ARCH/bxos.db"; then
@@ -153,13 +157,13 @@ phase_install() {
 	# the stages web-install.sh runs, in its order, then the wizard with the defaults
 	for st in "packages --yes" "toolchains --yes" "binary --yes --binary /var/tmp/bxos-src/bxos --force" "path --yes" "core --yes"; do
 		log "install.sh $st"
-		as_build "${mbenv}bash $inst $st" > >(tee -a "$OUT/install.log" | tail -n 25) 2>&1 || { echo "install.sh $st failed (see $OUT/install.log)" >&2; return 1; }
+		as_build "${REPO_ENV}${mbenv}bash $inst $st" > >(tee -a "$OUT/install.log" | tail -n 25) 2>&1 || { echo "install.sh $st failed (see $OUT/install.log)" >&2; return 1; }
 	done
 	log "bxos init --defaults --yes"
 	# downloads from the archive can time out; a second run only redoes what failed. ALLOW_INIT_FAILURES=1 keeps going (test images only)
-	if ! as_build "bxos init --defaults --yes" > >(tee -a "$OUT/init.log" | tail -n 40) 2>&1; then
+	if ! as_build "${REPO_ENV}bxos init --defaults --yes" > >(tee -a "$OUT/init.log" | tail -n 40) 2>&1; then
 		log "bxos init again (it failed once)"
-		if ! as_build "bxos init --defaults --yes" > >(tee -a "$OUT/init.log" | tail -n 40) 2>&1; then
+		if ! as_build "${REPO_ENV}bxos init --defaults --yes" > >(tee -a "$OUT/init.log" | tail -n 40) 2>&1; then
 			echo "bxos init failed (see $OUT/init.log)" >&2
 			[[ "${ALLOW_INIT_FAILURES:-0}" == 1 ]] || return 1
 			echo "install: ALLOW_INIT_FAILURES=1, going on" >&2
