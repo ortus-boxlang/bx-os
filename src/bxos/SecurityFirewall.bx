@@ -29,6 +29,10 @@ class SecurityFirewall {
 		variables.proc = new bxos.util.Proc( arguments.runner );
 		variables.systemd = new bxos.util.Systemd( variables.proc );
 		variables.state = new bxos.util.SecurityState( variables.proc );
+		variables.environ = new bxos.util.Env();
+		// true once firewalld refused a read (polkit wants an admin password, or it did not answer): the rest come from its files
+		variables.denied = false;
+		variables.readFrom = "firewalld";
 		return this;
 	}
 
@@ -148,9 +152,102 @@ class SecurityFirewall {
 	 * @return { exitCode, output }.
 	 */
 	function query( args ) {
+		if ( variables.denied ) return { exitCode: 1, output: "" };
 		var argv = [ "firewall-cmd" ];
 		for ( var a in arguments.args ) argv.append( a );
-		return variables.proc.exec( argv, 20 );
+		// a short wait: a read polkit holds for a password would otherwise keep the panel on "Reading" until it gives up
+		var r = variables.proc.exec( argv, 4 );
+		if ( r.exitCode != 0 && arguments.args[ 1 ] != "--state" ) {
+			variables.denied = true;
+			variables.readFrom = "files";
+		}
+		return r;
+	}
+
+	// ---- reading firewalld's files (no admin needed) ----
+
+	/**
+	 * The folder of firewalld's own settings.
+	 *
+	 * @return The path (/etc/firewalld, or BXOS_FIREWALLD_DIR).
+	 */
+	function confDir() { return variables.environ.named( "firewalldDir", "/etc/firewalld" ); }
+
+	/**
+	 * The folder of the zones firewalld ships.
+	 *
+	 * @return The path (/usr/lib/firewalld, or BXOS_FIREWALLD_LIB_DIR).
+	 */
+	function libDir() { return variables.environ.named( "firewalldLibDir", "/usr/lib/firewalld" ); }
+
+	/**
+	 * The default zone from firewalld.conf.
+	 *
+	 * @return The DefaultZone value, or "public" (firewalld's own default) when the file does not say.
+	 */
+	function defaultZoneFromFile() {
+		var f = confDir() & "/firewalld.conf";
+		if ( fileExists( f ) ) {
+			for ( var line in listToArray( fileRead( f ), chr( 10 ) ) ) {
+				var t = trim( line );
+				if ( left( t, 12 ) == "DefaultZone=" ) return trim( mid( t, 13, len( t ) ) );
+			}
+		}
+		return "public";
+	}
+
+	/**
+	 * One attribute of an XML tag, for example port in <port protocol="tcp" port="8080"/>.
+	 *
+	 * @param tag The tag text.
+	 * @param key The attribute name.
+	 *
+	 * @return The value, or "" when the tag has no such attribute.
+	 */
+	function xmlAttr( tag, key ) {
+		var m = reFindNoCase( "\s" & arguments.key & "=""", arguments.tag );
+		if ( !m ) return "";
+		var from = m + len( arguments.key ) + 3;
+		var stop = find( """", arguments.tag, from );
+		return stop ? mid( arguments.tag, from, stop - from ) : "";
+	}
+
+	/**
+	 * Parses a firewalld zone file (XML): its target, interfaces, sources, ports and services.
+	 *
+	 * @param name The zone.
+	 * @param text The XML text.
+	 *
+	 * @return { name, active, target, interfaces, sources, ports, services }.
+	 */
+	function parseZoneXml( name, text ) {
+		var z = { name: arguments.name, active: false, target: "default", interfaces: [], sources: [], ports: [], services: [] };
+		var head = reMatchNoCase( "<zone[\s>][^>]*>?", arguments.text );
+		if ( head.len() && len( xmlAttr( head[ 1 ], "target" ) ) ) z.target = xmlAttr( head[ 1 ], "target" );
+		for ( var m in reMatchNoCase( "<interface\s[^>]*>", arguments.text ) ) if ( len( xmlAttr( m, "name" ) ) ) z.interfaces.append( xmlAttr( m, "name" ) );
+		for ( var m in reMatchNoCase( "<source\s[^>]*>", arguments.text ) ) if ( len( xmlAttr( m, "address" ) ) ) z.sources.append( xmlAttr( m, "address" ) );
+		for ( var m in reMatchNoCase( "<service\s[^>]*>", arguments.text ) ) if ( len( xmlAttr( m, "name" ) ) ) z.services.append( xmlAttr( m, "name" ) );
+		for ( var m in reMatchNoCase( "<port\s[^>]*>", arguments.text ) ) {
+			var port = xmlAttr( m, "port" );
+			var proto = xmlAttr( m, "protocol" );
+			if ( len( port ) && len( proto ) ) z.ports.append( port & "/" & proto );
+		}
+		return z;
+	}
+
+	/**
+	 * One zone's saved settings: /etc/firewalld/zones first (your changes), then the zone firewalld ships.
+	 *
+	 * @param name The zone.
+	 *
+	 * @return The zone (see parseZoneXml), or {} when neither file exists.
+	 */
+	function zoneFromFile( name ) {
+		for ( var d in [ confDir(), libDir() ] ) {
+			var f = d & "/zones/" & arguments.name & ".xml";
+			if ( fileExists( f ) ) return parseZoneXml( arguments.name, fileRead( f ) );
+		}
+		return {};
 	}
 
 	/**
@@ -168,7 +265,9 @@ class SecurityFirewall {
 	function running() {
 		if ( !installed() ) return false;
 		var r = query( [ "--state" ] );
-		return r.exitCode == 0 && trim( r.output ) == "running";
+		if ( r.exitCode == 0 ) return trim( r.output ) == "running";
+		// no answer in time: the service manager knows whether the daemon runs
+		return variables.systemd.active( "firewalld.service" );
 	}
 
 	/**
@@ -178,7 +277,7 @@ class SecurityFirewall {
 	 */
 	function defaultZone() {
 		var r = query( [ "--get-default-zone" ] );
-		return r.exitCode == 0 ? trim( r.output ) : "";
+		return r.exitCode == 0 ? trim( r.output ) : defaultZoneFromFile();
 	}
 
 	/**
@@ -200,7 +299,7 @@ class SecurityFirewall {
 	 */
 	function zoneInfo( name ) {
 		var r = query( [ "--zone=" & arguments.name, "--list-all" ] );
-		if ( r.exitCode != 0 ) return {};
+		if ( r.exitCode != 0 ) return zoneFromFile( arguments.name );
 		var z = parseZones( r.output );
 		return z.len() ? z[ 1 ] : {};
 	}
@@ -225,26 +324,53 @@ class SecurityFirewall {
 	 * @return The zone name, or "" when firewalld is not running.
 	 */
 	function activeZone() {
-		var act = parseActive( query( [ "--get-active-zones" ] ).output );
+		var act = activeZones();
 		for ( var a in act ) if ( a.interfaces.len() ) return a.name;
 		return act.len() ? act[ 1 ].name : defaultZone();
 	}
 
 	/**
+	 * The zones in use: from firewalld, or when it does not answer, the default zone and every saved zone that names an interface.
+	 *
+	 * @return An array of { name, interfaces, sources }.
+	 */
+	function activeZones() {
+		var r = query( [ "--get-active-zones" ] );
+		if ( r.exitCode == 0 ) return parseActive( r.output );
+		var out = [];
+		var seen = {};
+		var dz = defaultZoneFromFile();
+		var zdir = confDir() & "/zones";
+		if ( directoryExists( zdir ) ) {
+			for ( var f in directoryList( zdir, false, "name", "*.xml" ) ) {
+				var z = zoneFromFile( listFirst( f, "." ) );
+				if ( z.interfaces.len() || z.sources.len() ) {
+					out.append( { name: z.name, interfaces: z.interfaces, sources: z.sources } );
+					seen[ z.name ] = true;
+				}
+			}
+		}
+		if ( !structKeyExists( seen, dz ) ) out.prepend( { name: dz, interfaces: [], sources: [] } );
+		return out;
+	}
+
+	/**
 	 * The firewall's state for status and the panel.
 	 *
-	 * @return { installed, running, default_zone, active_zones: [{ name, interfaces, ports, services }], ufw_active }.
+	 * @return { installed, running, default_zone, active_zones: [{ name, interfaces, ports, services }], ufw_active, read_from }: read_from is
+	 *         firewalld, or files when firewalld would not answer a normal user (then runtime-only rules, such as a share for an hour, are not shown).
 	 */
 	function status() {
-		var d = { installed: installed(), running: false, default_zone: "", active_zones: [], ufw_active: variables.systemd.active( "ufw.service" ) };
+		var d = { installed: installed(), running: false, default_zone: "", active_zones: [], ufw_active: variables.systemd.active( "ufw.service" ), read_from: "firewalld" };
 		if ( !d.installed ) return d;
 		d.running = running();
 		if ( !d.running ) return d;
 		d.default_zone = defaultZone();
-		for ( var a in parseActive( query( [ "--get-active-zones" ] ).output ) ) {
+		for ( var a in activeZones() ) {
 			var z = zoneInfo( a.name );
 			d.active_zones.append( { name: a.name, interfaces: a.interfaces, ports: z.ports ?: [], services: z.services ?: [] } );
 		}
+		d.read_from = variables.readFrom;
 		return d;
 	}
 

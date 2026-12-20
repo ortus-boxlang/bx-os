@@ -267,16 +267,24 @@ phase_screens() {
 	for _ in $(seq 1 144); do [[ -e $m ]] && break; sleep 5; done
 	sleep 20
 	export PATH="$HOME/.local/bin:/usr/local/bin:$PATH"
+	# how long each Security center read takes on this machine (in the serial log through the journal)
+	for c in "security overview" "security firewall status" "security exposure" "security baseline" "security disk status"; do
+		s=$(date +%s%N); bxos $c --json >/dev/null 2>&1; e=$?
+		logger -t bxos-ci-tour "time: bxos $c took $(( ($(date +%s%N) - s) / 1000000 )) ms, exit $e"
+	done
 	for p in overview profiles firewall guard agents traffic exposure disk malware vpn signin secrets privacy vulns policy timeline compliance; do
-		echo "tour: $p"
-		noctalia msg panel-open bxos/security:panel "$p" || echo "tour: $p did not open"
+		logger -t bxos-ci-tour "page: $p"
+		noctalia msg panel-open bxos/security:panel "$p" || logger -t bxos-ci-tour "page: $p did not open"
 		sleep 12
 		noctalia msg panel-toggle bxos/security:panel >/dev/null 2>&1 || true
 		sleep 3
 	done
-	echo "tour: done"
+	logger -t bxos-ci-tour "done"
 	T
 	chmod 755 "$mnt/usr/local/bin/bxos-ci-tour"
+	# the tour's lines reach the serial console (screens.py keeps it as serial.log)
+	install -d "$mnt/etc/systemd/journald.conf.d"
+	printf '[Journal]\nForwardToConsole=yes\nTTYPath=/dev/ttyS0\nMaxLevelConsole=info\n' > "$mnt/etc/systemd/journald.conf.d/bxos-ci.conf"
 	printf '[Unit]\nDescription=BxOS CI Security center tour\nAfter=graphical-session.target\n\n[Service]\nType=oneshot\nExecStart=/usr/local/bin/bxos-ci-tour\n\n[Install]\nWantedBy=graphical-session.target\n' > "$mnt/etc/systemd/user/bxos-ci-tour.service"
 	ln -sf ../bxos-ci-tour.service "$mnt/etc/systemd/user/graphical-session.target.wants/bxos-ci-tour.service"
 	echo "screens: first boot answers itself (a CI image for screenshots; never publish it)"

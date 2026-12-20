@@ -9,7 +9,7 @@
 # serial console as OUTDIR/serial.log. After Setup, the image's tour (bxos-ci-tour) opens each Security center page: every settled screen
 # that differs from the desktop is kept as OUTDIR/sNN-security.png, and the frames from then on make OUTDIR/security.mp4. Needs qemu-system-x86_64, OVMF, python3-pil and ffmpeg. Exit 0 when it got to the last page, 1 otherwise.
 import json, os, shutil, socket, subprocess, sys, threading, time
-from PIL import Image, ImageChops
+from PIL import Image, ImageChops, ImageStat
 
 W, H = 1280, 800
 PANEL = (48, 52, 70)  # the panel's background (bxos/setup)
@@ -99,6 +99,11 @@ def green_pill(im, top=430):
 	return best
 
 
+def blank(im):
+	"""True for a screen of one flat color (a frame caught while the screen changes, or a blanked screen)."""
+	return im is None or max(ImageStat.Stat(im.resize((160, 100))).stddev) < 6
+
+
 def same(a, b):
 	if a is None or b is None:
 		return False
@@ -146,7 +151,7 @@ def tour(q, tmp, out, count):
 			last_change, prev = time.time(), cur
 			continue
 		# settled: keep it when it is new and not the desktop
-		if not same(cur, desk) and not any(same(cur, k) for k in kept[-3:]):
+		if not blank(cur) and not same(cur, desk) and not any(same(cur, k) for k in kept[-3:]):
 			if first is None:
 				first = max(0, count[0] - 10)
 				print("tour started %d s after the desktop settled" % (time.time() - start))

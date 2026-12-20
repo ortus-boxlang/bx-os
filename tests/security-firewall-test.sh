@@ -11,6 +11,8 @@ cat > "$tmp/fw/firewall-cmd" <<'FAKE'
 #!/usr/bin/env bash
 echo "firewall-cmd $*" >> "$LOG"
 if [[ "${FW_RUNNING:-1}" != 1 ]]; then echo "not running"; exit 252; fi
+# FW_DENY=1: polkit refuses every read but --state (a normal user on a server-style policy)
+if [[ "${FW_DENY:-0}" == 1 && "$*" != --state ]]; then echo "Authorization failed." >&2; exit 11; fi
 zone() { printf '%s%s\n  target: %s\n  interfaces: %s\n  sources: \n  services: %s\n  ports: %s\n  protocols: \n\n' "$1" "$2" "$3" "$4" "$5" "$6"; }
 case "$*" in
 	--state) echo running ;;
@@ -63,7 +65,7 @@ esac
 FAKE
 stub ps 'printf "  500 root 3600 /usr/bin/cupsd -l\n  611 root 3600 /usr/bin/sshd -D\n 9921 dev 600 node vite\n 7000 dev 60 java -jar x\n12044 dev 60 java app\n"'
 chmod +x "$tmp/bin"/*
-run() { env HOME="$tmp/home" USER=dev PATH="$tmp/bin:${FWDIR-$tmp/fw}:$PATH" LOG="$LOG" FW_RUNNING="${FW_RUNNING:-1}" UFW="${UFW:-3}" NOCONN="${NOCONN:-0}" XDG_RUNTIME_DIR="$tmp/run" "$@"; }
+run() { env HOME="$tmp/home" USER=dev PATH="$tmp/bin:${FWDIR-$tmp/fw}:$PATH" LOG="$LOG" FW_RUNNING="${FW_RUNNING:-1}" FW_DENY="${FW_DENY:-0}" BXOS_FIREWALLD_DIR="$tmp/etcfw" BXOS_FIREWALLD_LIB_DIR="$tmp/libfw" UFW="${UFW:-3}" NOCONN="${NOCONN:-0}" XDG_RUNTIME_DIR="$tmp/run" "$@"; }
 has() { grep -qF -- "$1" "$LOG"; }
 mutated() { grep -qE 'sudo |nmcli connection (modify|up)|pacman -S' "$LOG"; }
 events="$tmp/home/.local/state/bxos/security-events.jsonl"
@@ -192,6 +194,35 @@ run "$binary" security traffic --json | jq -e '.data.total == 3 and (.data.conne
 run "$binary" security firewall close 8443 --yes >/dev/null
 [[ "$(wc -l < "$events")" == 5000 ]] || fail "the events file is capped: $(wc -l < "$events")"
 [[ "$(tail -n 1 "$events" | jq -r .kind)" == port.close ]] || fail 'the newest event is kept'
+
+# ---- firewalld will not answer a normal user: status reads its files (DefaultZone, saved zones, shipped zones) ----
+mkdir -p "$tmp/etcfw/zones" "$tmp/libfw/zones"
+printf '# comment\nDefaultZone=home\n' > "$tmp/etcfw/firewalld.conf"
+cat > "$tmp/etcfw/zones/home.xml" <<'X'
+<?xml version="1.0" encoding="utf-8"?>
+<zone target="default">
+  <short>Home</short>
+  <service name="ssh"/>
+  <service name="mdns"/>
+  <port protocol="tcp" port="8080"/>
+  <port port="5353" protocol="udp"/>
+</zone>
+X
+cat > "$tmp/libfw/zones/work.xml" <<'X'
+<?xml version="1.0" encoding="utf-8"?>
+<zone>
+  <interface name="eth0"/>
+  <service name="ssh"/>
+</zone>
+X
+cp "$tmp/libfw/zones/work.xml" "$tmp/etcfw/zones/work.xml"
+out=$(FW_DENY=1 run "$binary" security firewall status --json)
+jq -e '.data.running and .data.read_from == "files" and .data.default_zone == "home"
+	and (.data.active_zones[] | select(.name == "home") | (.ports == ["8080/tcp","5353/udp"]) and (.services == ["ssh","mdns"]))
+	and (.data.active_zones[] | select(.name == "work") | .interfaces == ["eth0"])' <<<"$out" >/dev/null || fail "status from files: $out"
+: > "$LOG"; FW_DENY=1 run "$binary" security firewall status --json >/dev/null
+[[ "$(grep -c '^firewall-cmd' "$LOG")" -le 2 ]] || fail "one refused read, then files only: $(cat "$LOG")"
+run "$binary" security firewall status --json | jq -e '.data.read_from == "firewalld"' >/dev/null || fail 'firewalld answering is read_from firewalld'
 
 # ---- the events file is JSON lines with the contract's keys ----
 jq -e 'has("at") and has("source") and has("kind") and has("text") and has("data")' "$events" >/dev/null || fail 'event shape'
