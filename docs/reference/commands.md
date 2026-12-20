@@ -2255,7 +2255,7 @@ bxos overview
 
 ### `bxos quicklook` {#bxos-quicklook}
 
-Quick Look for files (Kiview): preview with a key.
+Open a file in the app for its type: images in Gwenview, PDFs in Okular, video and audio in mpv.
 
 ```text
 bxos quicklook [PATH] [--dry-run] [--json]
@@ -2263,6 +2263,7 @@ bxos quicklook [PATH] [--dry-run] [--json]
 
 ```bash
 bxos quicklook photo.jpg
+bxos quicklook movie.mkv --dry-run
 ```
 
 ### `bxos dictation` {#bxos-dictation}
