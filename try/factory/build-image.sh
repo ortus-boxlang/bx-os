@@ -81,7 +81,7 @@ phase_base() {
 	# downloads through a proxy can drop; the package cache keeps what arrived, so a retry picks up where it stopped
 	local try
 	for try in 1 2 3 4 5; do
-		pacstrap -C /tmp/pacman.conf -K "$mnt" base "$KERNEL" btrfs-progs limine snapper sudo networkmanager base-devel git rsync > "$OUT/pacstrap.log" 2>&1 && break
+		pacstrap -C /tmp/pacman.conf -K "$mnt" base "$KEYRING-keyring" "$KERNEL" btrfs-progs limine snapper sudo networkmanager base-devel git rsync > "$OUT/pacstrap.log" 2>&1 && break
 		echo "base: pacstrap try $try failed: $(grep -m1 -i error "$OUT/pacstrap.log")"; [[ $try == 5 ]] && return 1; sleep 5
 	done
 	install -m 644 /tmp/pacman.conf "$mnt/etc/pacman.conf"
@@ -132,8 +132,11 @@ phase_install() {
 	log "install: the normal BxOS install and bxos init --defaults, as $BUILD_USER"
 	attach; mount_all
 	echo "install: $(findmnt -n -o SOURCE "$mnt"), $(chroot_run pacman -Q | wc -l) packages"
-	# pacstrap -K leaves the keyring empty when its gpg-agent dies with the container; populate it again (cheap when it is there)
-	chroot_run bash -c 'pacman-key --init >/dev/null 2>&1; pacman-key --populate $KEYRING >/dev/null 2>&1; gpgconf --homedir /etc/pacman.d/gnupg --kill all' || { echo "install: pacman keyring" >&2; return 1; }
+	# pacstrap -K leaves the keyring empty when its gpg-agent dies with the container; populate it again (cheap when it is there). Every
+	# keyring the image has: on aarch64 that is archlinuxarm (its packages) besides archlinux (Arch Linux ARM's base pulls it in)
+	[[ -f "$mnt/usr/share/pacman/keyrings/$KEYRING.gpg" ]] || { echo "install: the image has no $KEYRING keyring" >&2; return 1; }
+	chroot_run bash -c 'pacman-key --init >/dev/null 2>&1; pacman-key --populate >"/var/tmp/keyring.log" 2>&1; r=$?; gpgconf --homedir /etc/pacman.d/gnupg --kill all; exit $r' || { echo "install: pacman keyring: $(tail -3 "$mnt/var/tmp/keyring.log")" >&2; return 1; }
+	rm -f "$mnt/var/tmp/keyring.log"
 	[[ -f "$CA_FILE" ]] && { cp "$CA_FILE" "$mnt/etc/ca-certificates/trust-source/anchors/build-proxy.crt"; chroot_run update-ca-trust; }
 	add_bxos_repo || return 1
 	id -u "$BUILD_USER" >/dev/null 2>&1 || true
