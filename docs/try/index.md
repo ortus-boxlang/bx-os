@@ -6,7 +6,7 @@ summary: BxOS in a virtual machine on Windows and macOS, as one app. The design,
 
 # Try BxOS
 
-Status (2026-12-11): **design.** Nothing here is built yet. These pages are the contract the work follows; where they and the code disagree later, the code wins and the page is fixed.
+Status (2026-12-20): **being built.** Full OS mode, first boot and the image factory are built. The guest package, the app and the runtimes are not. [How Try BxOS works](developer.md) lists what is built today. These pages are the contract the work follows; where they and the code disagree later, the code wins and the page is fixed.
 
 Try BxOS is a desktop app for Windows and macOS that runs the full BxOS desktop in a fast virtual machine and connects it to the computer it runs on: the clipboard, files, audio, camera, battery, time zone, keyboard and sign-in. People use it to try BxOS without repartitioning a disk, or as their daily Linux desktop next to Windows or macOS.
 

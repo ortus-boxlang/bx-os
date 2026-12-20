@@ -6,7 +6,7 @@ summary: BxOS as the whole operating system, not a layer on a distribution someo
 
 # Full OS mode
 
-Status: **design.**
+Status: **built** (`bxos.util.FullOs`, the `bxos-full-os` package, shown by `bxos about`, `bxos status` and `bxos doctor`). Not built: `bxos update` as one step in full OS mode.
 
 Today BxOS installs on top of a distribution someone already installed and set up: they made the account, picked the keyboard and time zone, and own the system. In **full OS mode** BxOS is the whole system. It comes as a ready disk image, so BxOS itself has to do what an installer usually does, and it owns updates of the whole machine.
 
