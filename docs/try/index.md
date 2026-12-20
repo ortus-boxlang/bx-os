@@ -68,3 +68,4 @@ Try BxOS app (Tauri + MatchBox, one source, built for Windows and macOS)
 - [Host app](host-app.md): the Try BxOS app.
 - [Runtimes](runtimes.md): the QEMU runtimes for Windows and macOS.
 - [Plan](plan.md): phases, tasks, risks and open questions.
+- [How Try BxOS works](developer.md): for developers, the whole flow in diagrams, and what is built today.
