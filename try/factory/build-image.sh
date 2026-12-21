@@ -160,6 +160,27 @@ boot_snapshots() {
 	fi
 }
 
+# limine.conf on the mounted ESP. Written before `bxos init` runs (phase_install), so the boot splash step finds it and adds `splash` to
+# its cmdline: line; phase_finish leaves it as it is.
+limine_conf() {
+	local u; u=$(blkid -s UUID -o value "$P2")
+	# The kernel and initramfs are on the ESP (mounted at /boot), where pacman keeps them current. /+BxOS opens by default; entry 2 is the
+	# kernel under it, and limine-snapper-sync fills //Snapshots with one entry per snapshot
+	cat > "$mnt/boot/limine.conf" <<-C
+	timeout: 3
+	default_entry: 2
+
+	/+BxOS
+	    //Linux
+	    protocol: linux
+	    path: boot():/$KERNEL_FILE
+	    cmdline: root=UUID=$u rootflags=subvol=@ rw quiet console=ttyS0 console=tty1
+	    module_path: boot():/initramfs-linux.img
+
+	    //Snapshots
+	C
+}
+
 phase_install() {
 	log "install: the normal BxOS install and bxos init --defaults, as $BUILD_USER"
 	attach; mount_all
@@ -172,6 +193,7 @@ phase_install() {
 	[[ -f "$CA_FILE" ]] && { cp "$CA_FILE" "$mnt/etc/ca-certificates/trust-source/anchors/build-proxy.crt"; chroot_run update-ca-trust; }
 	add_bxos_repo || return 1
 	boot_snapshots || return 1
+	limine_conf
 	id -u "$BUILD_USER" >/dev/null 2>&1 || true
 	chroot_run bash -c "id -u $BUILD_USER >/dev/null 2>&1 || useradd -m -G wheel $BUILD_USER"
 	printf '%s ALL=(ALL) NOPASSWD: ALL\nDefaults env_keep += "http_proxy https_proxy HTTP_PROXY HTTPS_PROXY no_proxy NO_PROXY"\n' "$BUILD_USER" > "$mnt/etc/sudoers.d/90-bxos-build"
@@ -259,22 +281,6 @@ phase_finish() {
 	local kver; kver=$(ls "$mnt/usr/lib/modules" | head -1)
 	chroot_run mkinitcpio -k "$kver" -g /boot/initramfs-linux.img -S autodetect > "$OUT/mkinitcpio.log" 2>&1 || { echo "finish: mkinitcpio failed (see $OUT/mkinitcpio.log)" >&2; return 1; }
 	rm -f "$mnt"/etc/machine-id; touch "$mnt/etc/machine-id"
-	local u; u=$(blkid -s UUID -o value "$P2")
-	# The kernel and initramfs are on the ESP (mounted at /boot), where pacman keeps them current. /+BxOS opens by default; entry 2 is the
-	# kernel under it, and limine-snapper-sync fills //Snapshots with one entry per snapshot
-	cat > "$mnt/boot/limine.conf" <<-C
-	timeout: 3
-	default_entry: 2
-
-	/+BxOS
-	    //Linux
-	    protocol: linux
-	    path: boot():/$KERNEL_FILE
-	    cmdline: root=UUID=$u rootflags=subvol=@ rw quiet console=ttyS0 console=tty1
-	    module_path: boot():/initramfs-linux.img
-
-	    //Snapshots
-	C
 	install -D -m 644 "$mnt/usr/share/limine/$EFI_FILE" "$mnt/boot/EFI/BOOT/$EFI_FILE"
 	# a new limine package brings a new loader: copy it to the ESP, as the first one was
 	install -d "$mnt/etc/pacman.d/hooks"
