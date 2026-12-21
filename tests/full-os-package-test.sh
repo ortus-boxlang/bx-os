@@ -40,6 +40,12 @@ fac="$root/try/factory/build-image.sh"
 grep -q '/boot vfat rw,relatime' "$fac" || fail 'fstab mounts the ESP at /boot'
 grep -q 'mount -t vfat .* "$P1" "$mnt/boot"' "$fac" || fail 'the build mounts the ESP at /boot, so pacstrap puts the kernel there'
 grep -q 'cat > "$mnt/boot/limine.conf"' "$fac" && ! grep -q 'mcopy' "$fac" || fail 'limine.conf is written on the mounted ESP'
+# limine.conf exists before bxos init runs, so the boot splash step can add `splash` to its cmdline: line (the install phase calls
+# limine_conf before the first install.sh, and finish does not write it again)
+inst="$(sed -n '/^phase_install() {/,/^}/p' "$fac")"
+lc="$(grep -n '^	limine_conf$' <<<"$inst" | cut -d: -f1 || true)"; is="$(grep -n 'install.sh' <<<"$inst" | head -1 | cut -d: -f1 || true)"
+[[ -n "$lc" && -n "$is" ]] && (( lc < is )) || fail 'limine.conf is written before bxos init'
+! sed -n '/^phase_finish() {/,/^}/p' "$fac" | grep -q 'limine.conf' || fail 'phase_finish does not write limine.conf again'
 grep -q '^	/+BxOS$' "$fac" && grep -q 'TARGET_OS_NAME="BxOS"' "$fac" || fail 'the boot entry and limine-snapper-sync agree on the name BxOS'
 grep -q '^	    //Snapshots$' "$fac" && grep -q '^	default_entry: 2$' "$fac" || fail 'limine.conf has //Snapshots and boots the kernel entry under /+BxOS'
 grep -q 'snapper --no-dbus -c root create-config /' "$fac" || fail 'the image has a snapper root config'
