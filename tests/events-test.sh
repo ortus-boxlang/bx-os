@@ -55,6 +55,8 @@ for _ in $(seq 1 60); do [[ -S "$tmp/run/bxos/events.sock" ]] && break; sleep 0.
 [[ -S "$tmp/run/bxos/events.sock" ]] || fail "the bus socket never appeared: $(grep -v 'Picked up' "$tmp/boxlang.log" | head -5)"
 [[ "$(stat -c %a "$tmp/run/bxos/events.sock")" == 600 ]] || fail 'the socket is 0600'
 [[ "$(stat -c %a "$tmp/run/bxos")" == 700 ]] || fail 'the socket folder is 0700'
+# the bus writes its lifecycle into the shared BxOS log (names only, never a command)
+grep -q '^[0-9-]* [0-9:.]* \[INFO\] \[bxos\] events: started$' "$tmp/home/.local/share/bxos/home/logs/bxos.log" || fail "the bus logs its start: $(cat "$tmp/home/.local/share/bxos/home/logs/bxos.log" 2>&1)"
 
 # the sources report: hyprland (after 2 s), udev, dbus, and a new file (the half-written .part file is not news)
 touch "$tmp/home/Downloads/a.iso" "$tmp/home/Downloads/b.part"

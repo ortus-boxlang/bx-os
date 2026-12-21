@@ -20,7 +20,7 @@ class {
 	/**
 	 * Creates the bus (nothing runs until start()).
 	 *
-	 * @param paths A struct: socket, config (the BxOS config folder), home, runtime (the XDG runtime folder), and optionally hyprland (a socket path, for tests), udev, dbus (program names) and watch (folders).
+	 * @param paths A struct: socket, config (the BxOS config folder), home, runtime (the XDG runtime folder), and optionally log (the path of the shared bxos.log; lifecycle lines are appended there, none when empty), hyprland (a socket path, for tests), udev, dbus (program names) and watch (folders).
 	 *
 	 * @return The bus.
 	 */
@@ -39,6 +39,27 @@ class {
 		variables.lowBattery = false;
 		variables.startedAt = epoch();
 		return this;
+	}
+
+	/**
+	 * Appends one line to the unified BxOS log (logs/bxos.log in the BxOS home), in the text format MatchBox writes.
+	 *
+	 * This service runs under BoxLang, not MatchBox, so it writes the file itself. It never throws, and does nothing when no `log` path was given. The text holds names and exit codes only: never a hook command, an event text or any output.
+	 *
+	 * @param text The message, for example "source hyprland unavailable".
+	 * @param level INFO, WARN, ERROR or DEBUG. Default INFO.
+	 */
+	function note( text, level = "INFO" ) {
+		try {
+			if ( !len( variables.paths.log ?: "" ) ) return;
+			var Files = createObject( "java", "java.nio.file.Files" );
+			var Paths = createObject( "java", "java.nio.file.Paths" );
+			var Option = createObject( "java", "java.nio.file.StandardOpenOption" );
+			var file = Paths.get( variables.paths.log, [] );
+			Files.createDirectories( file.getParent(), [] );
+			var line = dateTimeFormat( now(), "yyyy-MM-dd HH:nn:ss.SSS" ) & " [" & arguments.level & "] [bxos] events: " & arguments.text & char( 10 );
+			Files.write( file, line.getBytes( "UTF-8" ), [ Option.CREATE, Option.APPEND ] );
+		} catch ( any e ) {}
 	}
 
 	// ---- small helpers ----
@@ -253,8 +274,12 @@ class {
 			var p = pb.start();
 			var os = p.getOutputStream();
 			try { os.write( ( json & char( 10 ) ).getBytes( "UTF-8" ) ); os.close(); } catch ( any io ) {}
-			if ( !p.waitFor( 30, createObject( "java", "java.util.concurrent.TimeUnit" ).SECONDS ) ) p.destroyForcibly();
+			if ( !p.waitFor( 30, createObject( "java", "java.util.concurrent.TimeUnit" ).SECONDS ) ) {
+				p.destroyForcibly();
+				note( "hook " & arguments.id & " killed after 30 seconds", "WARN" );
+			} else if ( p.exitValue() != 0 ) note( "hook " & arguments.id & " exit " & p.exitValue(), "WARN" );
 		} catch ( any err ) {
+			note( "hook " & arguments.id & " could not start", "WARN" );
 		} finally {
 			variables.busy.remove( arguments.id );
 		}
@@ -399,7 +424,9 @@ class {
 			loadSettings();
 			listen();
 			applySources();
+			note( "started" );
 		} catch ( any e ) {
+			note( "could not start: " & left( e.message, 120 ), "ERROR" );
 			try { writeOutput( "bxos events: could not start: " & e.message & char( 10 ) ); } catch ( any e2 ) {}
 		}
 		return this;
@@ -456,9 +483,15 @@ class {
 			try {
 				variables.sourceState.put( arguments.name, "running" );
 				invoke( this, "run" & uCase( left( arguments.name, 1 ) ) & mid( arguments.name, 2, 20 ), [ arguments.flag ] );
-				if ( !arguments.flag.get() ) variables.sourceState.put( arguments.name, "ended, restarting" );
+				if ( !arguments.flag.get() ) {
+					variables.sourceState.put( arguments.name, "ended, restarting" );
+					note( "source " & arguments.name & " ended, restarting", "WARN" );
+				}
 			} catch ( any err ) {
-				variables.sourceState.put( arguments.name, "unavailable: " & left( err.message, 120 ) );
+				var unavailable = "unavailable: " & left( err.message, 120 );
+				// logged when the state changes, not on every 30 second retry of a source that stays down
+				if ( ( variables.sourceState.get( arguments.name ) ?: "" ) != unavailable ) note( "source " & arguments.name & " " & unavailable, "WARN" );
+				variables.sourceState.put( arguments.name, unavailable );
 			}
 			for ( var i = 1; i <= 30 && !arguments.flag.get(); i++ ) sleep( 1000 );
 		}

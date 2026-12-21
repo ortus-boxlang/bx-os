@@ -105,5 +105,5 @@ Every result has the same outer shape, built by `Cli.envelope`. Only `data` diff
 - **MatchBox quirks** (no base classes, no postfix operators on indexes, case-insensitive string compare) are listed in [Code rules](code-rules.md).
 - **Auto snapshot.** Before `refresh`, `reinstall`, `init` and system updates run with `--yes`, `Entry.bx` takes a quiet config snapshot (`bxos backup config auto off` turns it off).
 - **Internal errors.** An uncaught exception reaches `onError` in `src/Application.bx`: it prints `bxos: internal error: ...` and exits 9.
-- **Logging.** `Cli.say` writes one line per result to MatchBox's `bxos` log (`~/.matchbox/logs/bxos.log`). Exit 0 is information, 2 and 10 debug, 1, 3 and 4 warning, anything else error.
+- **Logging.** `Cli.say` writes one line per result to MatchBox's `bxos` log (`~/.local/share/bxos/home/logs/bxos.log`). Exit 0 is information, 2 and 10 debug, 1, 3 and 4 warning, anything else error.
 - **Where files live.** State, journal and backups are under `~/.local/state/bxos/`, config under `~/.config/bxos/`, always asked from `Env`. See [config files](../reference/config-files.md).

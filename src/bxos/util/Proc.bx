@@ -19,13 +19,27 @@ class Proc {
 		return systemExecute( arguments.argv[ 1 ], rest, arguments.timeout, true );
 	}
 
-	// Runs one argv and never throws: { exitCode, output, timeout }. A program that cannot start gives exit 127 and the reason as output.
+	/**
+	 * Runs one program with its arguments and never throws.
+	 *
+	 * A program that cannot start gives exit 127 and the reason as output. A failed start is written to the BxOS log as a warning and a non-zero exit as a debug line, with the program name only.
+	 *
+	 * @param argv The program and its arguments, an array of strings (never a shell string).
+	 * @param timeout Seconds to wait. Default 30.
+	 *
+	 * @return A struct { exitCode, output, timeout }.
+	 */
 	function exec( argv, timeout = 30 ) {
+		var result = {};
 		try {
-			return raw( arguments.argv, arguments.timeout );
+			result = raw( arguments.argv, arguments.timeout );
 		} catch ( any e ) {
+			new bxos.util.Log().write( "could not start " & arguments.argv[ 1 ], "warning" );
 			return { exitCode: 127, timeout: false, output: e.message };
 		}
+		// the program name and exit code only, at debug level: a failed `command -v` is normal, not news
+		if ( ( result.exitCode ?: 0 ) != 0 ) new bxos.util.Log().write( "run " & arguments.argv[ 1 ] & " exit " & result.exitCode, "debug" );
+		return result;
 	}
 
 	// Why a run failed, for people: the last lines of what it printed, then of its error stream (the real error text; a custom runner may have no error stream).
@@ -91,7 +105,7 @@ class Proc {
 		try {
 			var r = systemExecute( "readlink", [ "-f", "/proc/self/exe" ], 5, true );
 			var exe = trim( r.output );
-			if ( r.exitCode == 0 && len( exe ) && right( exe, 4 ) == "bxos" ) return exe;
+			if ( r.exitCode == 0 && len( exe ) && ( right( exe, 4 ) == "bxos" || right( exe, 11 ) == "bxos-native" ) ) return exe;
 		} catch ( any e ) { /* ignore, fall through */ }
 		return "bxos";
 	}

@@ -61,7 +61,7 @@ On the stable channel the release information is signed (Ed25519) and the binary
 
 ## Roll back BxOS
 
-Each time `update apply` replaces the program it keeps the old one next to it, as `bxos.previous` (for example `/usr/local/bin/bxos.previous`).
+Each time `update apply` replaces the program it keeps the old one next to it, as `NAME.previous` (for example `/usr/local/bin/bxos-native.previous`: the program is `bxos-native`, the file `bxos` next to it is a launcher script that an update never replaces).
 
 ```bash
 bxos update rollback           # the plan: which version comes back (exit 2)

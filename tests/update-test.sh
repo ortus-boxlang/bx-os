@@ -197,4 +197,12 @@ SUDO
 	[[ "$(sed -n 1p "$LOG")" == "sudo pacman -S --needed --noconfirm yay" ]] && grep -q '^yay -Sua --noconfirm' "$LOG" || fail "update all installed yay, then used it: $(cat "$LOG")"
 fi
 
+# the launcher layout: BXOS_SELF is the `bxos` launcher script; an update replaces the program next to it (bxos-native), never the launcher
+mkdir -p "$tmp/inst2"; printf '#!/bin/sh\n' > "$tmp/inst2/bxos"; chmod +x "$tmp/inst2/bxos"; echo "old build" > "$tmp/inst2/bxos-native"; chmod +x "$tmp/inst2/bxos-native"
+run "$binary" update channel beta >/dev/null
+out2="$(run env BXOS_SELF="$tmp/inst2/bxos" "$binary" update apply --yes 2>&1)"; [[ "$out2" == *Updated* ]] || fail "apply with the launcher layout: $out2"
+grep -q "all build" "$tmp/inst2/bxos-native" || fail 'the update replaced bxos-native'
+grep -q '^#!/bin/sh' "$tmp/inst2/bxos" || fail 'the launcher was left alone'
+[[ "$(cat "$tmp/inst2/bxos-native.previous")" == "old build" ]] || fail 'the old program is kept as bxos-native.previous'
+
 echo "update-test ok"
