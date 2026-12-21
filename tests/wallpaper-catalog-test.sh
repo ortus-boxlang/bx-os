@@ -4,10 +4,10 @@
 . "$(dirname "$0")/lib/harness.sh"
 command -v boxlang >/dev/null 2>&1 || fail 'BoxLang is required for the wallpaper catalog tasks'
 fixture="$tmp/fixture"
-mkdir -p "$fixture/assets" "$fixture/src/bxos" "$fixture/src/resources"
+mkdir -p "$fixture/assets" "$fixture/src/bxos/models/wallpaper" "$fixture/src/resources"
 cp -a "$root/assets/wallpapers" "$fixture/assets/"
 cp -a "$root/src/resources/themes" "$fixture/src/resources/"
-cp "$root/src/bxos/models/wallpaper/WallpaperData.bx" "$fixture/src/bxos/"
+cp "$root/src/bxos/models/wallpaper/WallpaperData.bx" "$fixture/src/bxos/models/wallpaper/"
 run() { BXOS_WALLPAPER_ROOT="$fixture" boxlang "$root/scripts/wallpapers.bxs" "$@"; }
 manifest="$fixture/assets/wallpapers/manifest.json"
 image="$root/assets/wallpapers/bxos/bxos-tron.webp"
