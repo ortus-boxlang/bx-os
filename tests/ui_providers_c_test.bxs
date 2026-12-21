@@ -1,0 +1,38 @@
+// The Control Center providers Network, Storage, Android, Secrets, Mail, Machines, Databases and Themes (and DashboardData) read the
+// models in this process: demo rows load, the real read does not throw, and no source starts `bxos` again for data.
+// Run from src/: (cd src && matchbox ../tests/ui_providers_c_test.bxs)
+testkit = new lib.Check( "ui providers c" );
+root = expandPath( "../src/bxos/ui/providers/" );
+demoData = new bxos.ui.providers.DashboardDemo( new bxos.ui.providers.DashboardData( {} ) );
+function make( name, demo, data = "" ) {
+	var d = arguments.demo;
+	if ( arguments.name == "Network" ) return new bxos.ui.providers.NetworkProvider( d );
+	if ( arguments.name == "Storage" ) return new bxos.ui.providers.StorageProvider( d );
+	if ( arguments.name == "Android" ) return new bxos.ui.providers.AndroidProvider( d );
+	if ( arguments.name == "Secrets" ) return new bxos.ui.providers.SecretsProvider( d );
+	if ( arguments.name == "Mail" ) return new bxos.ui.providers.MailProvider( d );
+	if ( arguments.name == "Themes" ) return new bxos.ui.providers.ThemesProvider( d );
+	if ( arguments.name == "Machines" ) return isSimpleValue( arguments.data ) ? new bxos.ui.providers.MachinesProvider( d ) : new bxos.ui.providers.MachinesProvider( d, arguments.data );
+	return isSimpleValue( arguments.data ) ? new bxos.ui.providers.DatabasesProvider( d ) : new bxos.ui.providers.DatabasesProvider( d, arguments.data );
+}
+names = [ "Network", "Storage", "Android", "Secrets", "Mail", "Themes" ];
+for ( name in names ) {
+	demo = make( name, true );
+	rows = demo.load( "" );
+	testkit.check( name & ": demo rows are there", isArray( rows ) && rows.len() > 0 );
+	testkit.check( name & ": the icon comes from the registry", len( demo.icon() ) > 0 );
+	live = make( name, false );
+	rows2 = live.load( "" );
+	testkit.check( name & ": the real load returns rows without throwing", isArray( rows2 ) );
+}
+for ( name in [ "Machines", "Databases" ] ) {
+	demo = make( name, true, demoData );
+	testkit.check( name & ": demo rows are there", isArray( demo.load( "" ) ) && demo.load( "" ).len() > 0 );
+	testkit.check( name & ": the real load returns rows without throwing", isArray( make( name, false ).load( "" ) ) );
+}
+for ( name in [ "NetworkProvider", "StorageProvider", "AndroidProvider", "SecretsProvider", "MailProvider", "MachinesProvider", "DatabasesProvider", "ThemesProvider", "DashboardData" ] ) {
+	testkit.check( name & ": the source does not call selfData", !find( "selfData", fileRead( root & name & ".bx" ) ) );
+	testkit.check( name & ": the source does not run bxos as a process", !find( "proc.self(", fileRead( root & name & ".bx" ) ) );
+}
+testkit.check( "DashboardData: machines and the real collect do not throw", isArray( new bxos.ui.providers.DashboardData( {} ).machines() ) );
+testkit.done();

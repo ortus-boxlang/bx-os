@@ -6,8 +6,15 @@
 // Every part is read on its own and a failing part is left empty, so the page always opens. BXOS_DASHBOARD_FILE (a JSON file) replaces the real reads.
 // BXOS_POWER_DIR replaces /sys/class/power_supply (the same switch SystemState uses).
 class DashboardData {
+	/**
+	 * Makes the data reader of the Dashboard and the machine pages.
+	 *
+	 * @param cli The command runner (not used to start bxos again).
+	 * @param runner The command runner of the backup timeline (default: none).
+	 *
+	 * @return This object.
+	 */
 	function init( cli, runner = "" ) {
-		variables.proc = new bxos.util.Proc();
 		variables.environ = new bxos.util.Env();
 		variables.cli = arguments.cli;
 		variables.runner = arguments.runner;
@@ -74,23 +81,31 @@ class DashboardData {
 		return -1;
 	}
 
+	/**
+	 * The databases BxOS runs, read from the db model in this process.
+	 *
+	 * @return An array of { kind: "db", name, engine, state, port }, empty when none or when the engine is missing.
+	 */
 	function dbMachines() {
 		var rows = [];
 		try {
-			var r = variables.proc.self( [ "db", "list", "--json" ], 40 );
-			var j = jsonDeserialize( r.output );
-			var list = structKeyExists( j.data, "databases" ) ? j.data.databases : [];
+			var data = new bxos.models.db.Db().list().data ?: {};
+			var list = structKeyExists( data, "databases" ) ? data.databases : [];
 			for ( var d in list ) rows.append( { kind: "db", name: len( d.name ) ? d.name : d.container, engine: d.engine ?: "", state: left( d.status, 2 ) == "Up" ? "running" : "stopped", port: d.port ?: 0 } );
 		} catch ( any e ) {}
 		return rows;
 	}
 
+	/**
+	 * The virtual machines BxOS runs, read from the vm model in this process.
+	 *
+	 * @return An array of { kind: "vm", name, engine, state, port }, empty when none.
+	 */
 	function vmMachines() {
 		var rows = [];
 		try {
-			var r = variables.proc.self( [ "vm", "list", "--json" ], 40 );
-			var j = jsonDeserialize( r.output );
-			var list = structKeyExists( j.data, "vms" ) ? j.data.vms : [];
+			var data = new bxos.models.vm.Vm().list().data ?: {};
+			var list = structKeyExists( data, "vms" ) ? data.vms : [];
 			for ( var m in list ) rows.append( { kind: "vm", name: m.name, engine: m.what ?: "", state: m.state == "running" ? "running" : "stopped", port: 0 } );
 		} catch ( any e ) {}
 		return rows;
