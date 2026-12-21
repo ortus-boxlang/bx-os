@@ -6,18 +6,18 @@
  * LC_TIME, LC_NUMERIC, LC_MONETARY, LC_PAPER and LC_MEASUREMENT variables; when none is set they follow the language.
  * The catalog is /usr/share/i18n/SUPPORTED (UTF-8 entries only) and the names come from /usr/share/i18n/locales.
  * Test seams: BXOS_I18N (the i18n folder) and BXOS_ETC (holds locale.conf and locale.gen).
- * Exit: 0 ok, 2 usage or a plan without --yes, 4 unknown locale, 6 a command failed.
+ * It reports recorded results and never prints. Exit: 0 ok, 2 usage or a plan without --yes, 4 unknown locale, 6 a command failed.
+ * Used by bxos.commands.input.Language and Locale.
  */
-class Locales {
+class extends="bxos.core.BaseModel" {
 	/**
-	 * Builds the command with the CLI context and the process runner.
+	 * Creates the model.
 	 *
-	 * @param cli The Cli the output goes through.
 	 * @param runner The command runner, or "" for the real one (tests pass a fake).
 	 *
 	 * @return This object.
 	 */
-	function init( cli, runner = "" ) {
+	function init( runner = "" ) {
 		variables.environ = new bxos.util.Env();
 		variables.cli = arguments.cli;
 		variables.out = new bxos.util.Out( variables.cli, "input" );
@@ -195,11 +195,10 @@ class Locales {
 	 * Lists locales, optionally narrowed by a word.
 	 *
 	 * @param filter Text that must appear in the ID or the name (any case). "" lists every locale.
-	 * @param asJson Whether to print the JSON envelope.
 	 *
-	 * @return The exit code.
+	 * @return The recorded result (ok); data { locales: [ { id, name } ] }.
 	 */
-	function listCmd( filter, asJson ) {
+	function list( filter ) {
 		var rows = [];
 		var lines = [];
 		var f = lCase( arguments.filter );
@@ -210,23 +209,21 @@ class Locales {
 			lines.append( left( id & "          ", 12 ) & name );
 		}
 		if ( !rows.len() ) lines.append( len( f ) ? "No locale matches " & arguments.filter & "." : "No locale catalog was found in " & i18nDir() & "." );
-		return variables.out.say( "ok", { locales: rows }, arguments.asJson, lines );
+		return variables.out.say( "ok", { locales: rows }, false, lines );
 	}
 
 	/**
-	 * Prints the current language and formats.
+	 * Reports the current language and formats.
 	 *
-	 * @param asJson Whether to print the JSON envelope.
-	 *
-	 * @return The exit code.
+	 * @return The recorded result (ok); data { language, formats, follows_language }.
 	 */
-	function statusCmd( asJson ) {
+	function status() {
 		var cur = current();
 		var lines = [
 			"language: " & ( len( cur.language ) ? cur.language & " (" & label( cur.language ) & ")" : "not set" ),
 			"formats: " & ( cur.follows ? "follow the language" : ( len( cur.formats ) ? cur.formats & " (" & label( cur.formats ) & ")" : "set apart from the language" ) )
 		];
-		return variables.out.say( "ok", { language: cur.language, formats: cur.formats, follows_language: cur.follows }, arguments.asJson, lines );
+		return variables.out.say( "ok", { language: cur.language, formats: cur.formats, follows_language: cur.follows }, false, lines );
 	}
 
 	/**
@@ -236,26 +233,25 @@ class Locales {
 	 * @param args The words after the verb: nothing or status, list [FILTER], an ID, or auto (locale only).
 	 * @param yes Whether the change was approved.
 	 * @param dry Whether to show the plan without changing anything.
-	 * @param asJson Whether to print the JSON envelope.
 	 *
-	 * @return The exit code.
+	 * @return The recorded result: ok, the plan (exit 2), usage (exit 2), precondition (exit 4, an unknown locale) or failed (exit 6).
 	 */
-	function run( kind, args, yes, dry, asJson ) {
+	function run( kind, args, yes, dry ) {
 		var a = arguments.args;
 		var word = a.len() ? a[ 1 ] : "status";
-		if ( word == "status" && a.len() <= 1 ) return statusCmd( arguments.asJson );
-		if ( word == "list" ) return listCmd( a.len() > 1 ? a.slice( 2 ).toList( " " ) : "", arguments.asJson );
-		if ( a.len() != 1 ) return variables.out.usage( "input " & arguments.kind & " [status | list [WORD] | " & ( arguments.kind == "locale" ? "ID | auto" : "ID" ) & "] [--yes] [--dry-run] [--json]", arguments.asJson );
+		if ( word == "status" && a.len() <= 1 ) return status();
+		if ( word == "list" ) return list( a.len() > 1 ? a.slice( 2 ).toList( " " ) : "" );
+		if ( a.len() != 1 ) return variables.out.usage( "input " & arguments.kind & " [status | list [WORD] | " & ( arguments.kind == "locale" ? "ID | auto" : "ID" ) & "] [--yes] [--dry-run] [--json]" );
 		var id = word == "auto" && arguments.kind == "locale" ? "auto" : idOf( word );
-		if ( !len( id ) ) return variables.out.usage( word & " is not a locale ID like es_ES (bxos input " & arguments.kind & " list)", arguments.asJson );
+		if ( !len( id ) ) return variables.out.usage( word & " is not a locale ID like es_ES (bxos input " & arguments.kind & " list)" );
 		if ( id != "auto" ) {
 			var all = catalog();
-			if ( all.len() && !arrayFind( all, id ) ) return variables.out.precondition( id & " is not a locale this system can generate (bxos input " & arguments.kind & " list)", arguments.asJson );
+			if ( all.len() && !arrayFind( all, id ) ) return variables.out.precondition( id & " is not a locale this system can generate (bxos input " & arguments.kind & " list)" );
 		}
 		var title = id == "auto" ? "make the formats follow the language" : ( arguments.kind == "language" ? "set the system language to " : "set the formats (dates, numbers, currency, paper, units) to " ) & id & ( id == "auto" || label( id ) == id ? "" : " (" & label( id ) & ")" );
-		var code = new bxos.util.Mutation( variables.out, variables.proc ).run( title, steps( arguments.kind, id ), arguments.yes, arguments.dry, arguments.asJson, { kind: arguments.kind, locale: id } );
-		if ( code == 0 && arguments.yes && !arguments.dry && !arguments.asJson ) println( "Done. It applies at your next login." );
-		return code;
+		var result = new bxos.util.Mutation( variables.out, variables.proc ).run( title, steps( arguments.kind, id ), arguments.yes, arguments.dry, false, { kind: arguments.kind, locale: id } );
+		if ( result.call == "say" && result.code == "ok" && arguments.yes && !arguments.dry ) result.lines.append( "Done. It applies at your next login." );
+		return result;
 	}
 
 	/**

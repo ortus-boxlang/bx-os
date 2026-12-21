@@ -1,0 +1,97 @@
+/**
+ * `bxos input touchpad|touchscreen [on|off|toggle|status]`: turns the touchpad or the touchscreen off and on again (Hyprland).
+ * The device is found in `hyprctl devices -j` (a mouse whose name has "touchpad"; the first entry of `touch` for the touchscreen) and switched
+ * with `hyprctl eval 'hl.device({ name = "...", enabled = false })'`. The name of a device that is off is kept in
+ * ~/.local/state/bxos/toggles/KIND-disabled, so `on` and `toggle` find it again and `status` can tell. A login turns it back on.
+ * It reports recorded results and never prints. Exit: 0 done, 2 usage, 4 precondition, 6 failed. Used by bxos.commands.input.Touchpad and Touchscreen.
+ */
+class extends="bxos.core.BaseModel" {
+
+	/**
+	 * Creates the model.
+	 *
+	 * @param runner Optional fake command runner for tests (default: run the real programs).
+	 *
+	 * @return The model.
+	 */
+	function init( runner = "" ) {
+		variables.out = outcome();
+		variables.proc = new bxos.util.Proc( arguments.runner );
+		return this;
+	}
+
+	/**
+	 * The devices that can be switched.
+	 *
+	 * @return An array: touchpad, touchscreen.
+	 */
+	function kinds() { return [ "touchpad", "touchscreen" ]; }
+
+	/**
+	 * The file that remembers the name of a device that is off.
+	 *
+	 * @param kind touchpad or touchscreen.
+	 *
+	 * @return The path in the BxOS state folder.
+	 */
+	function stateFile( kind ) { return new bxos.util.Env().state( "toggles/" & arguments.kind & "-disabled" ); }
+
+	/**
+	 * Finds the device name in `hyprctl devices -j`.
+	 *
+	 * @param kind touchpad or touchscreen.
+	 *
+	 * @return The device name, or "" when there is none.
+	 */
+	function device( kind ) {
+		var r = variables.proc.exec( [ "hyprctl", "devices", "-j" ], 10 );
+		if ( r.exitCode != 0 ) return "";
+		try {
+			var d = jsonDeserialize( r.output );
+			if ( arguments.kind == "touchpad" ) {
+				for ( var m in ( d.mice ?: [] ) ) if ( findNoCase( "touchpad", m.name ?: "" ) ) return m.name;
+			} else {
+				for ( var t in ( d.touch ?: [] ) ) if ( len( t.name ?: "" ) ) return t.name;
+			}
+		} catch ( any e ) {}
+		return "";
+	}
+
+	/**
+	 * The command that switches one device (the name is quoted for a Lua string).
+	 *
+	 * @param name The device name.
+	 * @param enabled True to switch it on, false to switch it off.
+	 *
+	 * @return The argument list for hyprctl.
+	 */
+	function evalArgv( name, enabled ) {
+		var q = replace( replace( arguments.name, "\", "\\", "all" ), '"', '\"', "all" );
+		return [ "hyprctl", "eval", 'hl.device({ name = "' & q & '", enabled = ' & ( arguments.enabled ? "true" : "false" ) & ' })' ];
+	}
+
+	/**
+	 * Switches the device on or off, toggles it, or tells its state.
+	 *
+	 * @param kind touchpad or touchscreen.
+	 * @param action on, off, toggle or status ("" means toggle).
+	 *
+	 * @return The recorded result: ok with { kind, enabled, device }, or a precondition (exit 4) outside a Hyprland session or with no device, or failed (exit 6). Throws BxOS.Usage for a word it does not know.
+	 */
+	function run( kind, action ) {
+		var a = len( arguments.action ) ? arguments.action : "toggle";
+		if ( !arrayFind( kinds(), arguments.kind ) || !arrayFind( [ "on", "off", "toggle", "status" ], a ) ) usageError( "Usage: bxos input touchpad|touchscreen [on|off|toggle|status]" );
+		var file = stateFile( arguments.kind );
+		var off = fileExists( file );
+		if ( a == "status" ) return variables.out.say( "ok", { kind: arguments.kind, enabled: !off }, false, [ "The " & arguments.kind & " is " & ( off ? "off" : "on" ) & "." ] );
+		if ( !variables.proc.has( "hyprctl" ) || variables.proc.exec( [ "hyprctl", "version" ], 10 ).exitCode != 0 ) return variables.out.precondition( "this works in the BxOS shell session" );
+		var turnOn = a == "on" || ( a == "toggle" && off );
+		var name = turnOn && off ? trim( fileRead( file ) ) : device( arguments.kind );
+		if ( !len( name ) ) return variables.out.precondition( "no " & arguments.kind & " was found" );
+		var r = variables.proc.exec( evalArgv( name, turnOn ), 10 );
+		if ( r.exitCode != 0 ) return variables.out.failed( "hyprctl could not switch " & name & ": " & trim( r.output ) );
+		if ( turnOn ) { if ( off ) fileDelete( file ); }
+		else { directoryCreate( getDirectoryFromPath( file ), true, true ); fileWrite( file, name ); }
+		return variables.out.say( "ok", { kind: arguments.kind, enabled: turnOn, device: name }, false, [ "The " & arguments.kind & " is " & ( turnOn ? "on" : "off" ) & " (" & name & ")." ] );
+	}
+}

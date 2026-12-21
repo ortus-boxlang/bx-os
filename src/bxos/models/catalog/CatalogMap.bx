@@ -1,14 +1,24 @@
-// `bxos catalog map DISTRO [--write] [--json]`: proposes the install file of a distribution, run ON that distribution (a container of it is
-// enough). For every catalog app it asks this machine's package manager for the Arch package names (through the file's `names` map), then
-// the same names without an Arch-only suffix (-bin, -git), then Flathub (the app's name, exact match), and reports each app as kept (the
-// file already has it), found, flatpak or missing. It also checks the Arch names BxOS installs itself (setup, the shell, terminals, the
-// editor and fonts): one the distribution spells differently needs a line in `names`.
-// --write writes catalog/install/DISTRO.json in the current folder: the existing entries, plus every found and flatpak one (review it, then
-// format it with jq --tab). Exit: 0 done, 2 usage, 4 not on that distribution or no package manager.
-class CatalogMap {
-	function init( cli, runner = "" ) {
-		variables.cli = arguments.cli;
-		variables.out = new bxos.util.Out( variables.cli, "catalog map" );
+/**
+ * `bxos catalog map DISTRO [--write] [--json]`: proposes the install file of a distribution, run ON that distribution (a container of it is
+ * enough). For every catalog app it asks this machine's package manager for the Arch package names (through the file's `names` map), then
+ * the same names without an Arch-only suffix (-bin, -git), then Flathub (the app's name, exact match), and reports each app as kept (the
+ * file already has it), found, flatpak or missing. It also checks the Arch names BxOS installs itself (setup, the shell, terminals, the
+ * editor and fonts): one the distribution spells differently needs a line in `names`.
+ * --write writes catalog/install/DISTRO.json in the current folder: the existing entries, plus every found and flatpak one (review it, then
+ * format it with jq --tab). Exit: 0 done, 2 usage, 4 not on that distribution or no package manager.
+ * Works with bxos.models.catalog.Catalog and bxos.models.catalog.CatalogData; used by `bxos catalog map` (bxos.commands.catalog.Map). It never prints.
+ */
+class extends="bxos.core.BaseModel" {
+
+	/**
+	 * Creates the model.
+	 *
+	 * @param runner A command runner for tests (default: run real programs).
+	 *
+	 * @return The model.
+	 */
+	function init( runner = "" ) {
+		variables.out = outcome();
 		variables.proc = new bxos.util.Proc( arguments.runner );
 		return this;
 	}
@@ -59,15 +69,23 @@ class CatalogMap {
 		return "";
 	}
 
-	function run( distro, write, asJson ) {
+	/**
+	 * Asks this machine's package manager about every catalog app and records what the install file of the distribution could hold.
+	 *
+	 * @param distro suse, debian or ubuntu.
+	 * @param write True to write catalog/install/DISTRO.json in the current folder.
+	 *
+	 * @return The recorded result: ok with data { distro, counts, apps, codeMissing }, or precondition (exit 4) when this is not that distribution.
+	 */
+	function run( distro, write ) {
 		var d = lCase( arguments.distro );
-		if ( !arrayFind( targets(), d ) ) return variables.out.usage( new bxos.CommandSpec().usage( "catalog" ), arguments.asJson );
+		if ( !arrayFind( targets(), d ) ) usageError( "catalog map takes one of " & targets().toList( ", " ) );
 		var here = new bxos.util.Distro().family();
-		if ( here != d ) return variables.out.precondition( "catalog map " & d & " asks the package manager of " & d & "; this is " & ( len( here ) ? here : "an unknown system" ) & " (run it in a " & d & " container)", arguments.asJson );
+		if ( here != d ) return variables.out.precondition( "catalog map " & d & " asks the package manager of " & d & "; this is " & ( len( here ) ? here : "an unknown system" ) & " (run it in a " & d & " container)", false );
 		var pm = new bxos.util.Packages().native( variables.proc, d );
-		if ( !pm.available() ) return variables.out.precondition( pm.tool() & " was not found", arguments.asJson );
-		var cat = new bxos.Catalog();
-		var shared = jsonDeserialize( new bxos.CatalogData().json() );
+		if ( !pm.available() ) return variables.out.precondition( pm.tool() & " was not found", false );
+		var cat = new bxos.models.catalog.Catalog();
+		var shared = jsonDeserialize( new bxos.models.catalog.CatalogData().json() );
 		var arch = cat.install( "arch" ).apps;
 		var file = cat.install( d );
 		if ( structIsEmpty( file ) ) file = { schema: 1, distro: d, names: {}, repos: [], apps: {} };
@@ -104,7 +122,7 @@ class CatalogMap {
 		var codeMissing = codeNames().filter( function( n ) { return !len( firstKnown( pm, n, map ) ); } );
 		if ( arguments.write ) {
 			var path = expandPath( "catalog/install/" & d & ".json" );
-			if ( !directoryExists( getDirectoryFromPath( path ) ) ) return variables.out.precondition( "catalog/install was not found here (run it from the BxOS checkout)", arguments.asJson );
+			if ( !directoryExists( getDirectoryFromPath( path ) ) ) return variables.out.precondition( "catalog/install was not found here (run it from the BxOS checkout)", false );
 			fileWrite( path, jsonSerialize( file ) & chr( 10 ) );
 		}
 		var lines = [];
@@ -112,6 +130,6 @@ class CatalogMap {
 		lines.append( d & ": " & counts.kept & " kept, " & counts.found & " found, " & counts.flatpak & " flatpak, " & counts.missing & " missing" & ( flat ? "" : " (flatpak is not installed: Flathub was not asked)" ) );
 		if ( codeMissing.len() ) lines.append( "names BxOS installs that " & d & " spells differently or lacks (add them to `names`): " & codeMissing.toList( " " ) );
 		if ( arguments.write ) lines.append( "wrote catalog/install/" & d & ".json" );
-		return variables.out.say( "ok", { distro: d, counts: counts, apps: rows, codeMissing: codeMissing }, arguments.asJson, lines );
+		return variables.out.say( "ok", { distro: d, counts: counts, apps: rows, codeMissing: codeMissing }, false, lines );
 	}
 }

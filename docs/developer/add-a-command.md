@@ -52,7 +52,7 @@ Add one `case` before `default:`. Wrong usage prints the registry's usage text a
 case "dnsflush":
 	// Empties the DNS cache. See bxos.DnsFlush.
 	if ( p.len() != 1 ) {
-		println( new bxos.CommandSpec().usage( cmd ) );
+		println( new bxos.models.help.CommandSpec().usage( cmd ) );
 		CLIExit( xit.usage() );
 	}
 	CLIExit( new bxos.DnsFlush( cli ).run( structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), asJson ) );

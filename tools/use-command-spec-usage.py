@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Replaces the hand-written literal "Usage: bxos ..." strings in src/ with new bxos.CommandSpec().usage( "KEY" ), where KEY is the leading
+"""Replaces the hand-written literal "Usage: bxos ..." strings in src/ with new bxos.models.help.CommandSpec().usage( "KEY" ), where KEY is the leading
 lowercase words of the usage (just the command when the text lists several variants). Strings that are built with & (dynamic) or carry a
 trailing explanation in parentheses are left alone and listed. Run from the repo root; prints a count."""
 import re, json, glob, os, sys
@@ -21,7 +21,7 @@ for f in sorted(glob.glob(root + '/src/bxos/*.bx')) + [root + '/src/bxos/Entry.b
 		extra = bool(re.search(r'\)\s*$', rest)) or '   or   ' in rest or '   (' in rest
 		if pre.endswith('&') or post.startswith('&') or not key or key[0] not in cmds or extra:
 			kept += 1; print('kept', os.path.basename(f), rest[:90]); continue
-		out.append(t[last:m.start()]); out.append('new bxos.CommandSpec().usage( "%s" )' % ' '.join(key)); last = m.end(); done += 1
+		out.append(t[last:m.start()]); out.append('new bxos.models.help.CommandSpec().usage( "%s" )' % ' '.join(key)); last = m.end(); done += 1
 	out.append(t[last:])
 	n = ''.join(out)
 	if n != t: open(f, 'w').write(n)

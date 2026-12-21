@@ -19,8 +19,8 @@ class {
 		var asJson = structKeyExists( args.options, "json" );
 		var cli = new bxos.util.Cli( appVersion );
 		var xit = new bxos.util.Exit();
-		var catalog = new bxos.Catalog();
-		var config = new bxos.ConfigService();
+		var catalog = new bxos.models.catalog.Catalog();
+		var config = new bxos.models.config.ConfigService();
 		// One flag check for every command, from the registry (docs/reference/cli.json): a flag the command does not list is a usage error and nothing runs.
 		// `secrets run` hands everything after its own flags to the program it starts, so it is not checked.
 		// (Only built when there are flags: the registry is parsed from JSON, and most runs have none.)
@@ -35,10 +35,12 @@ class {
 			CLIExit( xit.ok() );
 		}
 		if ( !passes && ( structKeyExists( args.options, "help" ) || structKeyExists( args.options, "h" ) ) ) {
-			CLIExit( new bxos.Help( cli ).run( p, asJson ) );
+			var helpWords = [ "help" ];
+			for ( var helpWord in p ) helpWords.append( helpWord );
+			CLIExit( bxos.core.CommandRouter::dispatch( helpWords, asJson ? { json: true } : {}, cli ) );
 		}
 		if ( !structIsEmpty( args.options ) && !agentsPass && !( cmd == "secrets" && p.len() >= 2 && p[ 2 ] == "run" ) && !( cmd == "scheduler" && p.len() >= 2 && p[ 2 ] == "add" && arrayFind( rawArgs, "--" ) ) ) {
-			var spec = new bxos.CommandSpec();
+			var spec = new bxos.models.help.CommandSpec();
 			if ( spec.knows( cmd ) ) {
 				var badFlags = spec.unknownFlags( cmd, structKeyArray( args.options ) );
 				if ( badFlags.len() ) {
@@ -59,13 +61,13 @@ class {
 
 		switch ( cmd ) {
 			case "version":
-				new bxos.Brand().show( cli, appVersion, asJson, CLIIsTerminal() );
+				new bxos.models.brand.Brand().show( cli, appVersion, asJson, CLIIsTerminal() );
 				break;
 			case "catalog":
-				CLIExit( new bxos.CatalogCmd( cli, catalog ).run( p, args.options, asJson ) );
+				CLIExit( new bxos.models.catalog.CatalogModel( cli, catalog ).run( p, args.options, asJson ) );
 				break;
 			case "config":
-				CLIExit( new bxos.ConfigCmd( config ).run( p, args.options, asJson ) );
+				CLIExit( new bxos.models.config.ConfigModel( config ).run( p, args.options, asJson ) );
 				break;
 			case "quick":
 				// The tiles of the Quick settings panel: list, toggle, choose, your own. See COMMAND-CONTRACT.md 13.73.
@@ -111,7 +113,7 @@ class {
 				ccPage = p.len() >= 2 ? p[ 2 ] : "";
 				ccDemo = structKeyExists( args.options, "demo" );
 				if ( p.len() > 2 ) {
-				println( new bxos.CommandSpec().usage( "tui" ) );
+				println( new bxos.models.help.CommandSpec().usage( "tui" ) );
 				CLIExit( xit.usage() );
 			}
 				if ( ccPage == "list" ) CLIExit( new bxos.ControlCenter( cli ).listPages( asJson ) );
@@ -153,7 +155,7 @@ class {
 				if ( aiAct == "list" && p.len() == 3 ) CLIExit( aiSes.list( asJson ) );
 				if ( aiAct == "attach" && p.len() == 4 ) CLIExit( aiSes.attach( p[4], asJson ) );
 				if ( aiAct == "stop" && p.len() == 4 ) CLIExit( aiSes.stop( p[4], structKeyExists( args.options, "yes" ), asJson ) );
-				println( new bxos.CommandSpec().usage( "ai" ) );
+				println( new bxos.models.help.CommandSpec().usage( "ai" ) );
 				CLIExit( xit.usage() );
 			}
 				// BoxLang agents (bx-agents projects): install, the projects, a service each, and bxAgents itself for the rest. See COMMAND-CONTRACT.md "BoxLang agents".
@@ -164,7 +166,7 @@ class {
 			}
 				// Local AI on llama.cpp: hardware, engine, models, the server, setup. See COMMAND-CONTRACT.md "Local AI".
 				if ( arrayFind( [ "hardware", "engine", "models", "serve", "setup", "status", "ask", "discover", "downloads", "bench", "link", "text" ], aiSub ) ) CLIExit( new bxos.models.ai.AiLocal( cli ).run( p.slice( 2 ), args.options, asJson ) );
-				println( new bxos.CommandSpec().usage( "ai" ) );
+				println( new bxos.models.help.CommandSpec().usage( "ai" ) );
 				CLIExit( xit.usage() );
 				break;
 			case "secrets":
@@ -196,7 +198,7 @@ class {
 					CLIExit( sec.run( secNames.filter( function( x ) { return left( x, 2 ) != "--"; } ), secCmd, secStrict, secType ) );
 				}
 			}
-				println( new bxos.CommandSpec().usage( "secrets" ) );
+				println( new bxos.models.help.CommandSpec().usage( "secrets" ) );
 				CLIExit( xit.usage() );
 				break;
 			case "reinstall":
@@ -204,7 +206,7 @@ class {
 				// The setup wizard and what it runs. init (needs a terminal) | init --answers=FILE [--yes] [--dry-run] [--json] | init --print-answers.
 				if ( cmd == "reinstall" ) args.options.rerun = true;
 				if ( p.len() != 1 ) {
-				println( new bxos.CommandSpec().usage( "init" ) );
+				println( new bxos.models.help.CommandSpec().usage( "init" ) );
 				CLIExit( xit.usage() );
 			}
 				initRun = new bxos.Init( cli );
@@ -228,7 +230,7 @@ class {
 			case "first-boot":
 				// The first boot of a full OS image: language, keyboard, time zone, account. See docs/try/first-boot.md.
 				if ( p.len() != 1 ) {
-				println( new bxos.CommandSpec().usage( "first-boot" ) );
+				println( new bxos.models.help.CommandSpec().usage( "first-boot" ) );
 				CLIExit( xit.usage() );
 			}
 				CLIExit( new bxos.FirstBoot( cli ).run( args.options.answers ?: "", structKeyExists( args.options, "dry-run" ), asJson ) );
@@ -242,7 +244,7 @@ class {
 				// The Welcome setup, the Noctalia panel bxos/setup. welcome [--first-login] | welcome --answers=FILE [--yes] [--dry-run] |
 				// welcome status | welcome skip. See bxos.Welcome.
 				if ( p.len() > 2 || ( p.len() == 2 && !arrayFind( [ "status", "skip" ], p[ 2 ] ) ) ) {
-				println( new bxos.CommandSpec().usage( "welcome" ) );
+				println( new bxos.models.help.CommandSpec().usage( "welcome" ) );
 				CLIExit( xit.usage() );
 			}
 				welcomeRun = new bxos.Welcome( cli );
@@ -255,7 +257,9 @@ class {
 				// The command list and per-command usage, from docs/reference/cli.json (bootstrap/gen-docs.sh). Unknown commands exit 2.
 				hpWords = [];
 				for ( hpi = 2; hpi <= p.len(); hpi++ ) hpWords.append( p[ hpi ] );
-				CLIExit( new bxos.Help( cli ).run( hpWords, asJson ) );
+				hpAll = [ "help" ];
+				for ( hpw in hpWords ) hpAll.append( hpw );
+				CLIExit( bxos.core.CommandRouter::dispatch( hpAll, asJson ? { json: true } : {}, cli ) );
 				break;
 			default:
 				println( "Unsupported command: " & cmd );

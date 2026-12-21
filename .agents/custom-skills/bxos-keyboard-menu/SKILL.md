@@ -9,7 +9,7 @@ description: Design, implement, and troubleshoot BxOS keyboard-layout management
 
 - `src/bxos/KeyboardCatalog.bx` reads system XKB layouts and variants from `evdev.lst` or `base.lst`.
 - `src/bxos/StarterOptions.bx` exposes that catalog to setup and validation.
-- `src/bxos/DesktopFeel.bx` validates and writes layout state.
+- `src/bxos/models/input/DesktopFeel.bx` validates and writes layout state.
 - `src/bxos/MenuTree.bx` owns the `Setup > Keyboard` menu entries.
 - `src/bxos/MenuState.bx` marks current menu choices, including Mac-style keys.
 - `src/bxos/models/keys/Shortcuts.bx` renders the Hyprland and xremap shortcut layers.

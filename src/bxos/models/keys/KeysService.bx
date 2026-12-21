@@ -1,6 +1,6 @@
 /**
  * The logic of `bxos keys check|apply`: puts the shared shortcut table on this machine.
- * Files (xremap config, Hyprland binds) go through the config service (backup, journal, drift), which prints its own progress lines unless quiet.
+ * Files (xremap config, Hyprland binds) go through the config service (backup, journal, drift), which records its progress lines; apply() passes them on unless quiet.
  * Results: check 0 all in place, 1 something missing or drifted; apply 0 done, 2 no --yes, 4 precondition, 8 drift without --force, 9 write failed.
  * Used by bxos.commands.keys (Check and Apply), bxos.models.keys.MacKeys and bxos.models.setup.Setup.
  */
@@ -90,11 +90,13 @@ class extends="bxos.core.BaseModel" {
 		for ( var e in variables.sc.entries( variables.config.cfgHome() ) ) {
 			if ( variables.config.configState( e ) != "clean" ) changed = true;
 			var c = variables.config.configApply( e, yes, dryRun, force );
+			collect();
 			if ( c != 0 ) worst = max( worst, c );
 		}
 		if ( worst == 2 ) progress( "Nothing changed. Pass --yes to proceed." );
 		if ( hyprlandLoad().state == "not-loaded" ) {
 			var hc = hyprlandAdd( yes, dryRun );
+			collect();
 			if ( hc != 0 ) worst = max( worst, hc );
 		}
 		// a running xremap reads its config only at start: when a key file changed, restart it so the keys (and the Alt and Win swap) take effect now
@@ -107,6 +109,15 @@ class extends="bxos.core.BaseModel" {
 		}
 		if ( worst == 0 && yes && !dryRun ) progress( "Note: xremap and the desktop pick the new keys up at their next restart or login. Hyprland loads the module through the line in hyprland.lua (reload it: hyprctl reload)." );
 		return variables.out.say( worst, { applied: worst == 0 }, false, variables.notes, dryRun );
+	}
+
+	/**
+	 * Moves the lines the config service recorded into the notes of the result.
+	 *
+	 * @return Nothing.
+	 */
+	function collect() {
+		for ( var line in variables.config.takeLines() ) progress( line );
 	}
 
 	/**
