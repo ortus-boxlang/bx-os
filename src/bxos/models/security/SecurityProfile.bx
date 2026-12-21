@@ -1,0 +1,288 @@
+/**
+ * `bxos security profile ...`: network profiles (COMMAND-CONTRACT 13.87).
+ *
+ *   security profile [list] [--json]     every profile with its settings, the Wi-Fi networks mapped to it, the active and the default one
+ *   security profile use NAME [--yes]    applies it to the connection in use now (firewall zone and Wi-Fi MAC through nmcli, then a reconnect)
+ *   security profile map SSID NAME [--yes]   writes connection.zone and the MAC setting on that saved Wi-Fi connection: NetworkManager applies
+ *                                            them each time it joins
+ *   security profile unmap SSID [--yes]  puts that connection back on the default zone and MAC
+ *   security profile default NAME [--yes]    makes the profile's zone firewalld's default zone (networks never mapped)
+ *
+ * Built in: home (zone home, MAC stable, guard ask, sharing on), office (work, stable, ask, off), travel (public, random, ask, off),
+ * lockdown (drop, random, block, off). security.json `profiles.NAME` overrides any field (for example `vpn`, the name of a `bxos vpn`
+ * connection to start with the profile) or adds a profile of its own. Mappings and the active profile are kept in security.json.
+ * Exit: 0 ok, 2 usage or a plan, 4 precondition (no such profile, no saved connection, no connection in use), 6 a step failed.
+ */
+class extends="bxos.core.BaseModel" {
+	/**
+	 * Builds the model.
+	 *
+	 * @param runner A test runner (a function( argv, timeout )), or "" to run programs for real.
+	 *
+	 * @return This object.
+	 */
+	function init( runner = "" ) {
+		variables.out = outcome();
+		variables.proc = new bxos.util.Proc( arguments.runner );
+		variables.wifi = new bxos.models.wifi.Wifi( arguments.runner );
+		variables.state = new bxos.util.SecurityState( variables.proc );
+		variables.firewall = new bxos.models.security.SecurityFirewall( arguments.runner );
+		return this;
+	}
+
+	/**
+	 * The built-in profiles.
+	 *
+	 * @return A struct NAME: { zone, mac, guard, sharing, vpn }.
+	 */
+	function builtIn() {
+		var b = {};
+		b.home = { zone: "home", mac: "stable", guard: "ask", sharing: true, vpn: "" };
+		b.office = { zone: "work", mac: "stable", guard: "ask", sharing: false, vpn: "" };
+		b.travel = { zone: "public", mac: "random", guard: "ask", sharing: false, vpn: "" };
+		b.lockdown = { zone: "drop", mac: "random", guard: "block", sharing: false, vpn: "" };
+		return b;
+	}
+
+	/**
+	 * Every profile: the built-in ones with the user's overrides from security.json, then the user's own.
+	 *
+	 * @param s The settings (SecurityState.read()).
+	 *
+	 * @return A struct NAME: { zone, mac, guard, sharing, vpn, builtin }.
+	 */
+	function profiles( s ) {
+		var all = builtIn();
+		for ( var k in all ) all[ k ].builtin = true;
+		for ( var name in arguments.s.profiles ) {
+			var o = arguments.s.profiles[ name ];
+			if ( !isStruct( o ) ) continue;
+			var key = lCase( name );
+			if ( !structKeyExists( all, key ) ) all[ key ] = { zone: "public", mac: "random", guard: "ask", sharing: false, vpn: "", builtin: false };
+			for ( var f in [ "zone", "mac", "guard", "sharing", "vpn" ] ) if ( structKeyExists( o, f ) ) all[ key ][ f ] = o[ f ];
+		}
+		return all;
+	}
+
+	/**
+	 * The NetworkManager value of a profile's MAC setting.
+	 *
+	 * @param mac stable or random.
+	 *
+	 * @return The value for 802-11-wireless.cloned-mac-address (stable, random, or "" for the default).
+	 */
+	function macValue( mac ) { return arrayFind( [ "stable", "random" ], arguments.mac ) ? arguments.mac : ""; }
+
+	/**
+	 * The saved Wi-Fi connection of a network name: a connection called SSID, else the one whose 802-11-wireless.ssid is SSID.
+	 *
+	 * @param ssid The network name.
+	 *
+	 * @return The connection name, or "" when none is saved.
+	 */
+	function connectionFor( ssid ) {
+		var names = [];
+		for ( var l in listToArray( variables.wifi.nm( [ "-f", "NAME,TYPE", "connection", "show" ] ), chr( 10 ) ) ) {
+			var f = variables.wifi.fields( l );
+			if ( f.len() >= 2 && f[ 2 ] == "802-11-wireless" ) names.append( f[ 1 ] );
+		}
+		if ( arrayFind( names, arguments.ssid ) ) return arguments.ssid;
+		for ( var n in names ) if ( trim( variables.wifi.nm( [ "-g", "802-11-wireless.ssid", "connection", "show", n ] ) ) == arguments.ssid ) return n;
+		return "";
+	}
+
+	/**
+	 * The connection in use now: the first active Wi-Fi or Ethernet connection, else the first that is not loopback.
+	 *
+	 * @return { name, type, device } ("" fields when nothing is connected).
+	 */
+	function activeConnection() {
+		var rows = [];
+		for ( var l in listToArray( variables.wifi.nm( [ "-f", "NAME,TYPE,DEVICE", "connection", "show", "--active" ] ), chr( 10 ) ) ) {
+			var f = variables.wifi.fields( l );
+			if ( f.len() >= 3 && f[ 2 ] != "loopback" && f[ 3 ] != "lo" ) rows.append( { name: f[ 1 ], type: f[ 2 ], device: f[ 3 ] } );
+		}
+		for ( var r in rows ) if ( r.type == "802-11-wireless" || r.type == "802-3-ethernet" ) return r;
+		return rows.len() ? rows[ 1 ] : { name: "", type: "", device: "" };
+	}
+
+	/**
+	 * The nmcli command that sets a connection's zone and, for Wi-Fi, its MAC.
+	 *
+	 * @param conn The connection name.
+	 * @param zone The firewalld zone ("" for the default zone).
+	 * @param mac The MAC value ("" for the default).
+	 * @param withMac Whether to set the MAC (false for a wired connection; default true).
+	 *
+	 * @return The argv.
+	 */
+	function modifyArgv( conn, zone, mac, withMac = true ) {
+		var a = [ "nmcli", "connection", "modify", arguments.conn, "connection.zone", arguments.zone ];
+		if ( arguments.withMac ) { a.append( "802-11-wireless.cloned-mac-address" ); a.append( arguments.mac ); }
+		return a;
+	}
+
+	/**
+	 * Applies a profile's App guard mode: one `bxos security guard mode MODE --yes` step (it writes OpenSnitch's DefaultAction, restarts
+	 * the daemon, records the mode and logs it). Nothing when OpenSnitch is not installed, its settings file is missing, or the mode is set already.
+	 *
+	 * @param mode ask, learn or block.
+	 * @param yes Whether --yes was given.
+	 * @param dry Whether to only show the plan.
+	 *
+	 * @return The argv arrays to add to the profile's commands ([] or one step).
+	 */
+	function applyGuardMode( mode, yes, dry ) {
+		var guard = new bxos.models.security.SecurityGuard( variables.proc.runner() );
+		if ( !structKeyExists( guard.modes(), arguments.mode ) || !guard.installed() || !fileExists( guard.configFile() ) ) return [];
+		if ( guard.mode() == arguments.mode ) return [];
+		return [ [ variables.proc.selfPath(), "security", "guard", "mode", arguments.mode, "--yes" ] ];
+	}
+
+	/**
+	 * `profile list`.
+	 *
+	 * @return The recorded result, exit 0.
+	 */
+	function listCommand() {
+		var s = variables.state.read();
+		var all = profiles( s );
+		var rows = [];
+		var lines = [];
+		var names = [ "home", "office", "travel", "lockdown" ];
+		var own = [];
+		for ( var k in all ) if ( !arrayFind( names, k ) ) own.append( k );
+		arraySort( own, "textnocase" );
+		for ( var k in own ) names.append( k );
+		for ( var n in names ) {
+			var p = duplicate( all[ n ] );
+			p.name = n;
+			p.ssids = [];
+			for ( var ssid in s.wifi ) if ( s.wifi[ ssid ] == n ) p.ssids.append( ssid );
+			p.active = s.active_profile == n;
+			p[ "default" ] = s.default_profile == n;
+			rows.append( p );
+			lines.append( ( p.active ? "* " : "  " ) & left( n & repeatString( " ", 10 ), 10 ) & "zone " & left( p.zone & repeatString( " ", 8 ), 8 ) & "MAC " & left( p.mac & repeatString( " ", 7 ), 7 ) & "guard " & p.guard & ( s.default_profile == n ? "  (default)" : "" ) & ( p.ssids.len() ? "  Wi-Fi: " & p.ssids.toList( ", " ) : "" ) );
+		}
+		var data = { profiles: rows, active: s.active_profile, wifi: s.wifi };
+		data[ "default" ] = s.default_profile;
+		return variables.out.say( "ok", data, false, lines );
+	}
+
+	/**
+	 * Checks a profile name.
+	 *
+	 * @param name The name as typed.
+	 * @param all The profiles.
+	 *
+	 * @return The name in lower case, or "" when there is no such profile.
+	 */
+	function known( name, all ) {
+		var n = lCase( arguments.name );
+		return structKeyExists( arguments.all, n ) ? n : "";
+	}
+
+	/**
+	 * `profile use NAME`.
+	 *
+	 * @param name The profile.
+	 * @param yes Whether --yes was given.
+	 * @param dry Whether to only show the plan.
+	 *
+	 * @return The recorded result (the command prints it and exits with its code).
+	 */
+	function useCommand( name, yes, dry ) {
+		var s = variables.state.read();
+		var all = profiles( s );
+		var n = known( arguments.name, all );
+		if ( !len( n ) ) return variables.out.precondition( "no profile named " & arguments.name & " (bxos security profile list)", false );
+		var p = all[ n ];
+		var conn = activeConnection();
+		if ( !len( conn.name ) ) return variables.out.precondition( "no network connection is in use", false );
+		var wifi = conn.type == "802-11-wireless";
+		var cmds = [ modifyArgv( conn.name, p.zone, macValue( p.mac ), wifi ), [ "nmcli", "connection", "up", conn.name ] ];
+		for ( var g in applyGuardMode( p.guard, arguments.yes, arguments.dry ) ) cmds.append( g );
+		if ( len( p.vpn ) ) cmds.append( [ variables.proc.selfPath(), "vpn", "connect", p.vpn ] );
+		var data = { profile: n, connection: conn.name, zone: p.zone, mac: wifi ? p.mac : "", guard: p.guard, sharing: p.sharing, vpn: p.vpn };
+		var title = "use the " & n & " profile on " & conn.name & " (zone " & p.zone & ( wifi ? ", MAC " & p.mac : "" ) & "; it reconnects for a moment)";
+		var result = new bxos.util.Mutation( variables.out, variables.proc ).run( title, cmds, arguments.yes, arguments.dry, false, data, [], 120 );
+		if ( result.code != "ok" || !arguments.yes || arguments.dry ) return result;
+		s.active_profile = n;
+		variables.state.write( s );
+		variables.state.log( "profile", "profile.use", "use the " & n & " profile on " & conn.name, data );
+		return result;
+	}
+
+	/**
+	 * `profile map SSID NAME`.
+	 *
+	 * @param ssid The Wi-Fi network name.
+	 * @param name The profile.
+	 * @param yes Whether --yes was given.
+	 * @param dry Whether to only show the plan.
+	 *
+	 * @return The recorded result (the command prints it and exits with its code).
+	 */
+	function mapCommand( ssid, name, yes, dry ) {
+		var s = variables.state.read();
+		var all = profiles( s );
+		var n = known( arguments.name, all );
+		if ( !len( n ) ) return variables.out.precondition( "no profile named " & arguments.name & " (bxos security profile list)", false );
+		var conn = connectionFor( arguments.ssid );
+		if ( !len( conn ) ) return variables.out.precondition( "no saved Wi-Fi connection for " & arguments.ssid & " (join it once first)", false );
+		var p = all[ n ];
+		var data = { ssid: arguments.ssid, profile: n, connection: conn, zone: p.zone, mac: p.mac };
+		var title = "use the " & n & " profile on " & arguments.ssid & " each time it joins (zone " & p.zone & ", MAC " & p.mac & ")";
+		var result = new bxos.util.Mutation( variables.out, variables.proc ).run( title, [ modifyArgv( conn, p.zone, macValue( p.mac ) ) ], arguments.yes, arguments.dry, false, data, [ "records " & arguments.ssid & " -> " & n & " in " & variables.state.file() ], 60 );
+		if ( result.code != "ok" || !arguments.yes || arguments.dry ) return result;
+		s.wifi[ arguments.ssid ] = n;
+		variables.state.write( s );
+		variables.state.log( "profile", "profile.map", arguments.ssid & " uses the " & n & " profile", data );
+		return result;
+	}
+
+	/**
+	 * `profile unmap SSID`.
+	 *
+	 * @param ssid The Wi-Fi network name.
+	 * @param yes Whether --yes was given.
+	 * @param dry Whether to only show the plan.
+	 *
+	 * @return The recorded result (the command prints it and exits with its code).
+	 */
+	function unmapCommand( ssid, yes, dry ) {
+		var s = variables.state.read();
+		if ( !structKeyExists( s.wifi, arguments.ssid ) ) return variables.out.say( "ok", { already: true, ssid: arguments.ssid }, false, [ arguments.ssid & " has no profile." ] );
+		var conn = connectionFor( arguments.ssid );
+		var cmds = len( conn ) ? [ modifyArgv( conn, "", "" ) ] : [];
+		var data = { ssid: arguments.ssid, profile: s.wifi[ arguments.ssid ], connection: conn };
+		var result = new bxos.util.Mutation( variables.out, variables.proc ).run( "stop using a profile on " & arguments.ssid & " (the default zone and MAC again)", cmds, arguments.yes, arguments.dry, false, data, [ "removes " & arguments.ssid & " from " & variables.state.file() ], 60 );
+		if ( result.code != "ok" || !arguments.yes || arguments.dry ) return result;
+		structDelete( s.wifi, arguments.ssid );
+		variables.state.write( s );
+		variables.state.log( "profile", "profile.unmap", arguments.ssid & " has no profile now", data );
+		return result;
+	}
+
+	/**
+	 * `profile default NAME`: the profile for networks never mapped.
+	 *
+	 * @param name The profile.
+	 * @param yes Whether --yes was given.
+	 * @param dry Whether to only show the plan.
+	 *
+	 * @return The recorded result (the command prints it and exits with its code).
+	 */
+	function defaultCommand( name, yes, dry ) {
+		var s = variables.state.read();
+		var all = profiles( s );
+		var n = known( arguments.name, all );
+		if ( !len( n ) ) return variables.out.precondition( "no profile named " & arguments.name & " (bxos security profile list)", false );
+		variables.firewall.needRunning();
+		var result = variables.firewall.zoneApply( all[ n ].zone, arguments.yes, arguments.dry, "profile", { profile: n } );
+		if ( result.code != "ok" || !arguments.yes || arguments.dry ) return result;
+		s.default_profile = n;
+		variables.state.write( s );
+		return result;
+	}
+}

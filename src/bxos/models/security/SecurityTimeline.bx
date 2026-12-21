@@ -1,0 +1,156 @@
+/**
+ * `bxos security timeline|rules`: the Security center's events and its watch rules (COMMAND-CONTRACT 13.87).
+ *
+ *   security timeline [--since=TIME] [--count=N] [--json]   the events file (SecurityState.events), newest first; TIME is a date
+ *                                                           (2026-12-19), a date and time (2026-12-19T10:00) or an age (30m, 2h, 7d);
+ *                                                           N defaults to 50
+ *   security rules [list] [--json]                          the rules and whether each is on
+ *   security rules on|off NAME [--yes]                      turns one rule on or off (security.json `rules.NAME`)
+ *
+ * Rules: new-country, port-open, secret, usb-locked, big-upload, agent-sudo; all on by default except big-upload. A rule decides whether a
+ * matching event also becomes a notification; in this version the rules are stored and reported, and the watcher that acts on them is a
+ * follow-up. Exit: 0 ok, 2 usage or a plan, 4 no such rule.
+ */
+class extends="bxos.core.BaseModel" {
+	/**
+	 * Builds the model.
+	 *
+	 * @param runner A test runner (a function( argv, timeout )), or "" to run programs for real.
+	 *
+	 * @return This object.
+	 */
+	function init( runner = "" ) {
+		variables.out = outcome();
+		variables.proc = new bxos.util.Proc( arguments.runner );
+		variables.state = new bxos.util.SecurityState( variables.proc );
+		return this;
+	}
+
+	/**
+	 * The rules with their default and what each watches.
+	 *
+	 * @return An array of { name, on (the default), title }.
+	 */
+	function known() {
+		return [
+			{ name: "new-country", on: true, title: "An app connects to a country it never reached before" },
+			{ name: "port-open", on: true, title: "A port opens to the network" },
+			{ name: "secret", on: true, title: "A scan finds a secret in your projects" },
+			{ name: "usb-locked", on: true, title: "A USB device is plugged in while the screen is locked" },
+			{ name: "big-upload", on: false, title: "An app sends a lot of data out" },
+			{ name: "agent-sudo", on: true, title: "A coding agent runs sudo" }
+		];
+	}
+
+	/**
+	 * The rules with the user's choices from security.json over the defaults.
+	 *
+	 * @return An array of { name, on, title, default }.
+	 */
+	function rules() {
+		var saved = variables.state.read().rules;
+		var out = [];
+		for ( var r in known() ) {
+			var isOn = structKeyExists( saved, r.name ) && isBoolean( saved[ r.name ] ) ? saved[ r.name ] : r.on;
+			var row = { name: r.name, on: isOn ? true : false, title: r.title };
+			row[ "default" ] = r.on;
+			out.append( row );
+		}
+		return out;
+	}
+
+	/**
+	 * Reads a --since value as the start of an events time stamp (events are local "yyyy-MM-ddTHH:mm:ss").
+	 *
+	 * @param text A date, a date and time, or an age (30m, 2h, 7d).
+	 *
+	 * @return The time stamp prefix to compare with, or "" when it cannot be read.
+	 */
+	function sinceStamp( text ) {
+		var t = trim( arguments.text );
+		var m = reFind( "^([0-9]+)([mhd])$", lCase( t ), 1, true );
+		if ( m.pos[ 1 ] > 0 ) {
+			var n = int( val( mid( t, m.pos[ 2 ], m.len[ 2 ] ) ) );
+			var unit = mid( lCase( t ), m.pos[ 3 ], 1 );
+			var mins = unit == "m" ? n : ( unit == "h" ? n * 60 : n * 1440 );
+			return dateTimeFormat( dateAdd( "n", -mins, now() ), "yyyy-MM-dd'T'HH:mm:ss" );
+		}
+		if ( reFind( "^[0-9]{4}-[0-9]{2}-[0-9]{2}([T ][0-9]{2}:[0-9]{2}(:[0-9]{2})?)?$", t ) ) return replace( t, " ", "T" );
+		return "";
+	}
+
+	/**
+	 * The events, newest first, filtered.
+	 *
+	 * @param since The time stamp prefix from sinceStamp(), or "" for all.
+	 * @param count The most to give.
+	 *
+	 * @return An array of { at, source, kind, text, data }.
+	 */
+	function events( since, count ) {
+		var out = [];
+		for ( var e in variables.state.events( 0 ) ) {
+			if ( out.len() >= arguments.count ) break;
+			if ( len( arguments.since ) && compare( e.at ?: "", arguments.since ) < 0 ) break;
+			out.append( e );
+		}
+		return out;
+	}
+
+	/**
+	 * `security timeline`.
+	 *
+	 * @param since The --since value as typed (a date, a date and time or an age), or "" for no limit.
+	 * @param count The --count value as typed (a number from 1, default 50).
+	 *
+	 * @return The recorded result, exit 0, or 2 for a bad --since or --count.
+	 */
+	function timelineCommand( since = "", count = "50" ) {
+		var sinceText = arguments.since;
+		var countText = arguments.count;
+		if ( !isSimpleValue( sinceText ) || sinceText == "true" ) sinceText = "";
+		if ( !isSimpleValue( countText ) || !reFind( "^[0-9]+$", countText ) || countText < 1 ) return variables.out.usage( "--count is a number from 1: " & ( isSimpleValue( countText ) ? countText : "" ), false );
+		var since = len( sinceText ) ? sinceStamp( sinceText ) : "";
+		if ( len( sinceText ) && !len( since ) ) return variables.out.usage( "--since is a date (2026-12-19), a date and time (2026-12-19T10:00) or an age (30m, 2h, 7d): " & sinceText, false );
+		var list = events( since, int( countText ) );
+		var lines = list.map( function( e ) { return ( e.at ?: "" ) & "  " & left( ( e.source ?: "" ) & repeatString( " ", 9 ), 9 ) & " " & ( e.text ?: "" ); } );
+		if ( !list.len() ) lines = [ "No security events" & ( len( since ) ? " since " & since : "" ) & "." ];
+		return variables.out.say( "ok", { events: list, count: list.len(), since: since }, false, lines );
+	}
+
+	/**
+	 * `security rules [list]`.
+	 *
+	 * @return The recorded result, exit 0.
+	 */
+	function listCommand() {
+		var rows = rules();
+		var lines = rows.map( function( r ) { return ( r.on ? "on   " : "off  " ) & left( r.name & repeatString( " ", 12 ), 12 ) & " " & r.title; } );
+		return variables.out.say( "ok", { rules: rows }, false, lines );
+	}
+
+	/**
+	 * `security rules on|off NAME`.
+	 *
+	 * @param on Whether to turn it on.
+	 * @param name The rule.
+	 * @param yes Whether --yes was given.
+	 * @param dry Whether to only show the plan.
+	 *
+	 * @return The recorded result (the command prints it and exits with its code).
+	 */
+	function setCommand( on, name, yes, dry ) {
+		var n = lCase( arguments.name );
+		var row = rules().filter( function( r ) { return r.name == n; } );
+		if ( !row.len() ) return variables.out.precondition( "no rule named " & arguments.name & " (bxos security rules)", false );
+		var data = { name: n, on: arguments.on };
+		if ( row[ 1 ].on == arguments.on ) return variables.out.say( "ok", { name: n, on: arguments.on, already: true }, false, [ "The rule " & n & " is already " & ( arguments.on ? "on" : "off" ) & "." ] );
+		var title = "turn the rule " & n & ( arguments.on ? " on" : " off" );
+		if ( !arguments.yes || arguments.dry ) return variables.out.plan( title, data, false, arguments.dry, [ "  records it in " & variables.state.file() ] );
+		var s = variables.state.read();
+		s.rules[ n ] = arguments.on;
+		if ( variables.state.write( s ) != 0 ) return variables.out.failed( "could not write " & variables.state.file(), false );
+		variables.state.log( "rules", "rule." & ( arguments.on ? "on" : "off" ), title, data );
+		return variables.out.say( "ok", data, false, [ title & ": done" ] );
+	}
+}

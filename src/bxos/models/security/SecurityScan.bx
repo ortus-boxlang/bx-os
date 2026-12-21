@@ -1,0 +1,546 @@
+/**
+ * `bxos security scan ...`: malware, leaked secrets, vulnerable dependencies and system integrity (COMMAND-CONTRACT 13.87).
+ *
+ *   security scan [downloads|projects|system|all] [--yes] [--json]
+ *       downloads: ClamAV `clamscan -i -r ~/Downloads`; with --yes the files it finds are moved to quarantine
+ *       projects:  gitleaks on every git repository under ~/Projects (file, line and rule only, never the secret), osv-scanner when installed
+ *       system:    Lynis `audit system --quick` (hardening index and warnings) and rkhunter `--check --sk --rwo`, both through sudo
+ *   security scan results [--json]            the saved results
+ *   security scan quarantine [list] [--json] | restore ID [--yes] | delete ID [--yes]
+ *
+ * A missing engine is `skipped` with the reason and the install command, never a failure. Scanning only reads, so it runs without --yes;
+ * moving files into quarantine, restoring and deleting them are changes and need --yes. Results go to ~/.local/state/bxos/security-scan.json
+ * as AREA: { at, engine, status: clean|found|skipped|error, findings, reason, fix }. Quarantine is ~/.local/share/bxos/quarantine/ (files with
+ * mode 000, named by id, and index.json: { version, items: [{ id, original, found, at, file }] }).
+ * Overview and baseline reuse results(), quarantineItems() and the parse* methods. Exit: 0 ok, 2 usage or a plan, 4 unknown quarantine id or
+ * the original path is taken, 6 a move failed.
+ */
+class extends="bxos.core.BaseModel" {
+	/**
+	 * Builds the model.
+	 *
+	 * @param runner A test runner (a function( argv, timeout )), or "" to run programs for real.
+	 *
+	 * @return This object.
+	 */
+	function init( runner = "" ) {
+		variables.out = outcome();
+		variables.proc = new bxos.util.Proc( arguments.runner );
+		variables.environ = new bxos.util.Env();
+		variables.state = new bxos.util.SecurityState( variables.proc );
+		variables.store = new bxos.util.JsonStore();
+		return this;
+	}
+
+	// ---- where things are ----
+
+	/**
+	 * The saved results.
+	 *
+	 * @return ~/.local/state/bxos/security-scan.json.
+	 */
+	function resultsFile() { return variables.environ.state( "security-scan.json" ); }
+
+	/**
+	 * The quarantine folder.
+	 *
+	 * @return ~/.local/share/bxos/quarantine (it follows BXOS_DATA_HOME).
+	 */
+	function quarantineDir() { return variables.environ.data( "quarantine" ); }
+
+	/**
+	 * The quarantine index.
+	 *
+	 * @return quarantineDir()/index.json.
+	 */
+	function indexFile() { return quarantineDir() & "/index.json"; }
+
+	/**
+	 * The folder the downloads scan reads.
+	 *
+	 * @return BXOS_DOWNLOADS, else ~/Downloads.
+	 */
+	function downloadsDir() { return variables.environ.named( "downloads", variables.environ.home() & "/Downloads" ); }
+
+	/**
+	 * The folder the projects scan reads.
+	 *
+	 * @return ~/Projects.
+	 */
+	function projectsDir() { return variables.environ.home() & "/Projects"; }
+
+	/**
+	 * The time stamp of a result.
+	 *
+	 * @return Now as yyyy-MM-ddTHH:mm:ss.
+	 */
+	function stamp() { return dateTimeFormat( now(), "yyyy-MM-dd'T'HH:mm:ss" ); }
+
+	// ---- parsing, pure ----
+
+	/**
+	 * Reads the infected files out of `clamscan -i` output ("PATH: SIGNATURE FOUND" lines).
+	 *
+	 * @param text The output.
+	 *
+	 * @return An array of { kind: "malware", file, signature }.
+	 */
+	function parseClam( text ) {
+		var out = [];
+		for ( var raw in listToArray( arguments.text, chr( 10 ) ) ) {
+			var line = trim( replace( raw, chr( 13 ), "", "all" ) );
+			if ( right( line, 6 ) != " FOUND" ) continue;
+			var body = left( line, len( line ) - 6 );
+			var at = 0;
+			for ( var i = len( body ) - 1; i >= 1; i-- ) if ( mid( body, i, 2 ) == ": " ) { at = i; break; }
+			if ( at == 0 ) continue;
+			out.append( { kind: "malware", file: left( body, at - 1 ), signature: mid( body, at + 2, len( body ) ) } );
+		}
+		return out;
+	}
+
+	/**
+	 * Reads a gitleaks JSON report. Only the file, the line and the rule are kept: never the secret or the matched text.
+	 *
+	 * @param text The report (a JSON array).
+	 * @param repo The repository folder (relative file names are joined to it).
+	 *
+	 * @return An array of { kind: "secret", file, line, rule }.
+	 */
+	function parseGitleaks( text, repo ) {
+		var out = [];
+		if ( !isJSON( arguments.text ) ) return out;
+		var j = jsonDeserialize( arguments.text );
+		if ( !isArray( j ) ) return out;
+		for ( var f in j ) {
+			if ( !isStruct( f ) ) continue;
+			var file = f.File ?: "";
+			if ( len( file ) && left( file, 1 ) != "/" ) file = arguments.repo & "/" & file;
+			out.append( { kind: "secret", file: file, line: f.StartLine ?: 0, rule: f.RuleID ?: "" } );
+		}
+		return out;
+	}
+
+	/**
+	 * The JSON object inside output that may have other lines around it.
+	 *
+	 * @param text The output.
+	 *
+	 * @return The text from the first { to the last }, or "".
+	 */
+	function jsonPart( text ) {
+		var a = find( "{", arguments.text );
+		var b = 0;
+		for ( var i = len( arguments.text ); i >= 1; i-- ) if ( mid( arguments.text, i, 1 ) == "}" ) { b = i; break; }
+		return a > 0 && b > a ? mid( arguments.text, a, b - a + 1 ) : "";
+	}
+
+	/**
+	 * Reads osv-scanner's JSON output.
+	 *
+	 * @param text The output.
+	 *
+	 * @return An array of { kind: "package", file, package, version, ecosystem, ids }.
+	 */
+	function parseOsv( text ) {
+		var out = [];
+		var body = jsonPart( arguments.text );
+		if ( !isJSON( body ) ) return out;
+		var j = jsonDeserialize( body );
+		if ( !isStruct( j ) || !isArray( j.results ?: "" ) ) return out;
+		for ( var r in j.results ) {
+			var src = isStruct( r.source ?: "" ) ? ( r.source.path ?: "" ) : "";
+			for ( var p in ( isArray( r.packages ?: "" ) ? r.packages : [] ) ) {
+				var pkg = isStruct( p[ "package" ] ?: "" ) ? p[ "package" ] : {};
+				var ids = [];
+				for ( var v in ( isArray( p.vulnerabilities ?: "" ) ? p.vulnerabilities : [] ) ) if ( isStruct( v ) && len( v.id ?: "" ) ) ids.append( v.id );
+				if ( ids.len() ) out.append( { "kind": "package", "file": src, "package": pkg.name ?: "", "version": pkg.version ?: "", "ecosystem": pkg.ecosystem ?: "", "ids": ids } );
+			}
+		}
+		return out;
+	}
+
+	/**
+	 * Reads Lynis output: the hardening index and the warnings ("! TEXT [TEST-ID]" lines).
+	 *
+	 * @param text The output.
+	 *
+	 * @return { index (a number, -1 when it is missing), findings: [{ kind: "warning", text, test }] }.
+	 */
+	function parseLynis( text ) {
+		var d = { index: -1, findings: [] };
+		for ( var raw in listToArray( arguments.text, chr( 10 ) ) ) {
+			var line = trim( replace( raw, chr( 13 ), "", "all" ) );
+			var m = reFind( "Hardening index\s*:\s*([0-9]+)", line, 1, true );
+			if ( isArray( m.match ) && m.match.len() >= 2 && len( m.match[ 2 ] ) ) { d.index = int( val( m.match[ 2 ] ) ); continue; }
+			if ( left( line, 2 ) != "! " ) continue;
+			var t = mid( line, 3, len( line ) );
+			var test = "";
+			var tm = reFind( "\[([A-Z0-9-]+)\]\s*$", t, 1, true );
+			if ( isArray( tm.match ) && tm.match.len() >= 2 && len( tm.match[ 2 ] ) ) {
+				test = tm.match[ 2 ];
+				t = trim( left( t, tm.pos[ 1 ] - 1 ) );
+			}
+			d.findings.append( { kind: "warning", text: t, test: test } );
+		}
+		return d;
+	}
+
+	/**
+	 * Reads rkhunter's `--rwo` output ("Warning: ..." lines; indented lines below one belong to it and are left out).
+	 *
+	 * @param text The output.
+	 *
+	 * @return An array of { kind: "warning", text }.
+	 */
+	function parseRkhunter( text ) {
+		var out = [];
+		for ( var raw in listToArray( arguments.text, chr( 10 ) ) ) {
+			var line = trim( replace( raw, chr( 13 ), "", "all" ) );
+			if ( left( line, 8 ) == "Warning:" ) out.append( { kind: "warning", text: trim( mid( line, 9, len( line ) ) ) } );
+		}
+		return out;
+	}
+
+	// ---- results and quarantine files ----
+
+	/**
+	 * The saved results.
+	 *
+	 * @return A struct AREA: { at, engine, status, findings, ... } ({} before the first scan).
+	 */
+	function results() {
+		var j = variables.store.load( resultsFile(), {} );
+		return isStruct( j ) ? j : {};
+	}
+
+	/**
+	 * Saves the results of some areas, keeping the others.
+	 *
+	 * @param areas A struct AREA: result.
+	 *
+	 * @return Nothing.
+	 */
+	function saveResults( areas ) {
+		var all = results();
+		for ( var k in arguments.areas ) all[ k ] = arguments.areas[ k ];
+		writeJson( resultsFile(), all );
+	}
+
+	/**
+	 * Writes a JSON file, making its folder first.
+	 *
+	 * @param path The file.
+	 * @param data The value.
+	 *
+	 * @return Nothing.
+	 */
+	function writeJson( path, data ) {
+		var dir = getDirectoryFromPath( arguments.path );
+		if ( !directoryExists( dir ) ) directoryCreate( dir, true );
+		fileWrite( arguments.path, jsonSerialize( arguments.data ) & chr( 10 ) );
+	}
+
+	/**
+	 * The files in quarantine.
+	 *
+	 * @return An array of { id, original, found, at, file }.
+	 */
+	function quarantineItems() {
+		var j = variables.store.load( indexFile(), {} );
+		return isStruct( j ) && isArray( j.items ?: "" ) ? j.items : [];
+	}
+
+	/**
+	 * Writes the quarantine index.
+	 *
+	 * @param items The entries.
+	 *
+	 * @return Nothing.
+	 */
+	function saveItems( items ) { writeJson( indexFile(), { version: 1, items: arguments.items } ); }
+
+	/**
+	 * Moves one file into quarantine: a new id, mode 000, an index entry.
+	 *
+	 * @param path The file.
+	 * @param found What found it (the signature).
+	 *
+	 * @return The entry { id, original, found, at, file }, or { error } when it could not be moved.
+	 */
+	function quarantine( path, found ) {
+		var dir = quarantineDir();
+		if ( !directoryExists( dir ) ) directoryCreate( dir, true );
+		variables.proc.exec( [ "chmod", "700", dir ], 10 );
+		var id = lCase( left( replace( createUUID(), "-", "", "all" ), 10 ) );
+		var target = dir & "/" & id;
+		var mv = variables.proc.exec( [ "mv", "--", arguments.path, target ], 60 );
+		if ( mv.exitCode != 0 ) return { error: trim( mv.output ) };
+		variables.proc.exec( [ "chmod", "000", target ], 10 );
+		var e = { id: id, original: arguments.path, found: arguments.found, at: stamp(), file: target };
+		var items = quarantineItems();
+		items.append( e );
+		saveItems( items );
+		variables.state.log( "scan", "quarantine.add", "moved " & arguments.path & " to quarantine (" & arguments.found & ")", e );
+		return e;
+	}
+
+	// ---- engines ----
+
+	/**
+	 * A result for an engine that is not installed.
+	 *
+	 * @param engine The engine's name.
+	 * @param pkg The package that has it.
+	 *
+	 * @return { at, engine, status: "skipped", reason, fix, findings: [] }.
+	 */
+	function skipped( engine, pkg ) {
+		return { at: stamp(), engine: arguments.engine, status: "skipped", reason: arguments.engine & " is not installed", fix: "bxos install " & arguments.pkg, findings: [] };
+	}
+
+	/**
+	 * Scans the downloads folder with ClamAV.
+	 *
+	 * @param yes Whether to move what it finds into quarantine.
+	 *
+	 * @return The area result; findings carry quarantine_id when they were moved.
+	 */
+	function scanDownloads( yes ) {
+		if ( !variables.proc.has( "clamscan" ) ) return skipped( "clamscan", "clamav" );
+		var dir = downloadsDir();
+		var d = { at: stamp(), engine: "clamscan", status: "clean", folder: dir, findings: [] };
+		if ( !directoryExists( dir ) ) { d.status = "skipped"; d.reason = dir & " does not exist"; return d; }
+		var r = variables.proc.exec( [ "clamscan", "-i", "-r", "--no-summary", dir ], 7200 );
+		if ( r.exitCode > 1 ) { d.status = "error"; d.reason = new bxos.util.Text().tail( r.output ) & ( findNoCase( "database", r.output ) ? " (update the signatures: sudo freshclam)" : "" ); return d; }
+		d.findings = parseClam( r.output );
+		if ( !d.findings.len() ) return d;
+		d.status = "found";
+		if ( !arguments.yes ) return d;
+		for ( var f in d.findings ) {
+			var q = quarantine( f.file, f.signature );
+			if ( structKeyExists( q, "id" ) ) f.quarantine_id = q.id;
+			else f.quarantine_error = q.error;
+		}
+		return d;
+	}
+
+	/**
+	 * The git repositories under the projects folder (four levels deep, node_modules left out).
+	 *
+	 * @return An array of folders.
+	 */
+	function repos() {
+		var dir = projectsDir();
+		if ( !directoryExists( dir ) ) return [];
+		var r = variables.proc.exec( [ "find", dir, "-maxdepth", "4", "(", "-name", "node_modules", "-prune", ")", "-o", "(", "-type", "d", "-name", ".git", "-print", "-prune", ")" ], 120 );
+		var out = [];
+		for ( var l in listToArray( r.output, chr( 10 ) ) ) {
+			var p = trim( l );
+			if ( right( p, 5 ) == "/.git" ) out.append( left( p, len( p ) - 5 ) );
+		}
+		arraySort( out, "textnocase" );
+		return out;
+	}
+
+	/**
+	 * Scans the projects folder: gitleaks per repository and osv-scanner over the folder.
+	 *
+	 * @return The area result.
+	 */
+	function scanProjects() {
+		var hasLeaks = variables.proc.has( "gitleaks" );
+		var hasOsv = variables.proc.has( "osv-scanner" );
+		if ( !hasLeaks && !hasOsv ) return skipped( "gitleaks", "gitleaks" );
+		var dir = projectsDir();
+		var engines = [];
+		if ( hasLeaks ) engines.append( "gitleaks" );
+		if ( hasOsv ) engines.append( "osv-scanner" );
+		var d = { at: stamp(), engine: engines.toList( ", " ), status: "clean", folder: dir, repos: 0, findings: [], errors: [] };
+		if ( !hasLeaks ) d.skipped = [ { engine: "gitleaks", reason: "gitleaks is not installed", fix: "bxos install gitleaks" } ];
+		if ( !directoryExists( dir ) ) { d.status = "skipped"; d.reason = dir & " does not exist"; return d; }
+		if ( hasLeaks ) {
+			var list = repos();
+			d.repos = list.len();
+			for ( var repo in list ) {
+				var report = new bxos.util.SystemFile().tempPath( "gitleaks" ) & ".json";
+				var r = variables.proc.exec( [ "gitleaks", "detect", "--no-banner", "--redact", "--report-format", "json", "--report-path", report, "--source", repo ], 1800 );
+				if ( r.exitCode > 1 ) d.errors.append( repo & ": " & new bxos.util.Text().tail( r.output ) );
+				else if ( fileExists( report ) ) for ( var f in parseGitleaks( fileRead( report ), repo ) ) d.findings.append( f );
+				try { if ( fileExists( report ) ) fileDelete( report ); } catch ( any e ) {}
+			}
+		}
+		if ( hasOsv ) {
+			var o = variables.proc.exec( [ "osv-scanner", "--format", "json", "-r", dir ], 1800 );
+			// 0 nothing found, 1 vulnerabilities found, 128 no package files to scan.
+			if ( o.exitCode == 0 || o.exitCode == 1 ) for ( var f in parseOsv( o.output ) ) d.findings.append( f );
+			else if ( o.exitCode != 128 ) d.errors.append( "osv-scanner: " & new bxos.util.Text().tail( o.output ) );
+		}
+		if ( d.findings.len() ) d.status = "found";
+		else if ( d.errors.len() ) d.status = "error";
+		return d;
+	}
+
+	/**
+	 * Scans the system with Lynis and rkhunter (both through sudo).
+	 *
+	 * @return The area result (hardening_index is -1 when Lynis did not run).
+	 */
+	function scanSystem() {
+		var hasLynis = variables.proc.has( "lynis" );
+		var hasRk = variables.proc.has( "rkhunter" );
+		if ( !hasLynis && !hasRk ) return skipped( "lynis", "lynis" );
+		var engines = [];
+		if ( hasLynis ) engines.append( "lynis" );
+		if ( hasRk ) engines.append( "rkhunter" );
+		var d = { at: stamp(), engine: engines.toList( ", " ), status: "clean", hardening_index: -1, findings: [], errors: [], skipped: [] };
+		if ( !hasLynis ) d.skipped.append( { engine: "lynis", reason: "lynis is not installed", fix: "bxos install lynis" } );
+		if ( !hasRk ) d.skipped.append( { engine: "rkhunter", reason: "rkhunter is not installed", fix: "bxos install rkhunter" } );
+		if ( hasLynis ) {
+			var l = variables.proc.exec( [ "sudo", "lynis", "audit", "system", "--quick", "--no-colour" ], 3600 );
+			var p = parseLynis( l.output );
+			if ( l.exitCode != 0 && p.index < 0 ) d.errors.append( "lynis: " & new bxos.util.Text().tail( l.output ) );
+			d.hardening_index = p.index;
+			for ( var f in p.findings ) { f.engine = "lynis"; d.findings.append( f ); }
+		}
+		if ( hasRk ) {
+			var k = variables.proc.exec( [ "sudo", "rkhunter", "--check", "--sk", "--rwo" ], 3600 );
+			var w = parseRkhunter( k.output );
+			// 0 no warnings, 1 warnings; anything else (or 1 with no warning lines) is an error.
+			if ( k.exitCode > 1 || ( k.exitCode == 1 && !w.len() ) ) d.errors.append( "rkhunter: " & new bxos.util.Text().tail( k.output ) );
+			for ( var f in w ) { f.engine = "rkhunter"; d.findings.append( f ); }
+		}
+		if ( d.findings.len() ) d.status = "found";
+		else if ( d.errors.len() ) d.status = "error";
+		return d;
+	}
+
+	// ---- commands ----
+
+	/**
+	 * The lines for people of one area's result.
+	 *
+	 * @param area downloads, projects or system.
+	 * @param r The result.
+	 *
+	 * @return An array of lines.
+	 */
+	function areaLines( area, r ) {
+		var head = arguments.area & ": " & ( r.status ?: "?" ) & " (" & ( r.engine ?: "" ) & ( len( r.at ?: "" ) ? ", " & r.at : "" ) & ")";
+		if ( ( r.hardening_index ?: -1 ) >= 0 ) head &= ", hardening index " & r.hardening_index;
+		var lines = [ head ];
+		if ( len( r.reason ?: "" ) ) lines.append( "  " & r.reason & ( len( r.fix ?: "" ) ? ": " & r.fix : "" ) );
+		for ( var s in ( r.skipped ?: [] ) ) lines.append( "  " & s.reason & ": " & s.fix );
+		for ( var f in ( r.findings ?: [] ) ) {
+			if ( f.kind == "malware" ) lines.append( "  " & f.file & ": " & f.signature & ( len( f.quarantine_id ?: "" ) ? " (in quarantine: " & f.quarantine_id & ")" : "" ) );
+			else if ( f.kind == "secret" ) lines.append( "  " & f.file & ":" & f.line & ": " & f.rule );
+			else if ( f.kind == "package" ) lines.append( "  " & f[ "package" ] & " " & f.version & " (" & f.file & "): " & f.ids.toList( ", " ) );
+			else lines.append( "  " & ( f.engine ?: "" ) & ": " & f.text );
+		}
+		for ( var e in ( r.errors ?: [] ) ) lines.append( "  error: " & e );
+		return lines;
+	}
+
+	/**
+	 * `scan [AREA]`.
+	 *
+	 * @param area downloads, projects, system or all.
+	 * @param yes Whether --yes was given (move malware into quarantine).
+	 * @param dry Whether to only say what would run.
+	 * @param progress A closure called with the area's name before each area is scanned (the command prints "Scanning AREA ..."), or "" for none.
+	 *
+	 * @return The recorded result, exit 0 (findings are in the result), or 2 for a bad area.
+	 */
+	function scanCommand( area, yes, dry, progress = "" ) {
+		if ( !arrayFind( [ "downloads", "projects", "system", "all" ], arguments.area ) ) usageError( "Usage: bxos security scan [downloads|projects|system|all] [--yes]" );
+		var areas = arguments.area == "all" ? [ "downloads", "projects", "system" ] : [ arguments.area ];
+		if ( arguments.dry ) {
+			var shown = [];
+			for ( var a in areas ) shown.append( "  " & a & ": " & ( a == "downloads" ? "clamscan -i -r " & downloadsDir() : a == "projects" ? "gitleaks and osv-scanner in " & projectsDir() : "sudo lynis audit system --quick, sudo rkhunter --check --sk --rwo" ) );
+			return variables.out.plan( "scan " & areas.toList( ", " ), { areas: areas }, false, true, shown );
+		}
+		var got = {};
+		for ( var a in areas ) {
+			if ( isClosure( arguments.progress ) ) arguments.progress( a );
+			got[ a ] = a == "downloads" ? scanDownloads( arguments.yes ) : a == "projects" ? scanProjects() : scanSystem();
+		}
+		saveResults( got );
+		var lines = [];
+		var pending = false;
+		for ( var a in areas ) {
+			var r = got[ a ];
+			for ( var l in areaLines( a, r ) ) lines.append( l );
+			if ( r.status == "found" ) {
+				var kind = a == "downloads" ? "malware.found" : ( a == "projects" && r.findings.filter( function( f ) { return f.kind == "secret"; } ).len() ) ? "secret.found" : "scan.found";
+				variables.state.log( "scan", kind, a & ": " & r.findings.len() & " found by " & r.engine, { area: a, count: r.findings.len(), engine: r.engine } );
+				if ( a == "downloads" && !arguments.yes ) pending = true;
+			} else if ( r.status == "clean" ) variables.state.log( "scan", "scan.clean", a & ": nothing found by " & r.engine, { area: a, engine: r.engine } );
+		}
+		if ( pending ) lines.append( "Add --yes to move the files it found into quarantine." );
+		return variables.out.say( "ok", { areas: got }, false, lines );
+	}
+
+	/**
+	 * `scan results`.
+	 *
+	 * @return The recorded result, exit 0.
+	 */
+	function resultsCommand() {
+		var all = results();
+		var lines = [];
+		for ( var a in [ "downloads", "projects", "system" ] ) {
+			if ( !structKeyExists( all, a ) ) { lines.append( a & ": not scanned yet (bxos security scan " & a & ")" ); continue; }
+			for ( var l in areaLines( a, all[ a ] ) ) lines.append( l );
+		}
+		return variables.out.say( "ok", { areas: all, file: resultsFile() }, false, lines );
+	}
+
+	/**
+	 * `scan quarantine [list|restore ID|delete ID]`.
+	 *
+	 * @param action list (default), restore or delete.
+	 * @param id The quarantine id restore or delete works on.
+	 * @param yes Whether --yes was given.
+	 * @param dry Whether to only show the plan.
+	 *
+	 * @return The recorded result (the command prints it and exits with its code).
+	 */
+	function quarantineCommand( action = "list", id = "", yes = false, dry = false ) {
+		var w = len( arguments.id ) ? [ arguments.action, arguments.id ] : [ arguments.action ];
+		var items = quarantineItems();
+		if ( w.len() == 1 && w[ 1 ] == "list" ) {
+			var lines = items.len() ? items.map( function( i ) { return i.id & "  " & i.original & "  (" & i.found & ", " & i.at & ")"; } ) : [ "Nothing is in quarantine." ];
+			return variables.out.say( "ok", { items: items, folder: quarantineDir() }, false, lines );
+		}
+		if ( w.len() != 2 || ( w[ 1 ] != "restore" && w[ 1 ] != "delete" ) ) usageError( "Usage: bxos security scan quarantine [list] | restore ID | delete ID [--yes]" );
+		var at = 0;
+		for ( var i = 1; i <= items.len(); i++ ) if ( items[ i ].id == w[ 2 ] ) at = i;
+		if ( at == 0 ) return variables.out.precondition( "nothing in quarantine has the id " & w[ 2 ] & " (bxos security scan quarantine)", false );
+		var e = items[ at ];
+		var data = duplicate( e );
+		if ( w[ 1 ] == "restore" ) {
+			if ( fileExists( e.original ) || directoryExists( e.original ) ) return variables.out.precondition( e.original & " exists already, so it was left in quarantine", false );
+			if ( !arguments.yes || arguments.dry ) return variables.out.plan( "put " & e.original & " back (it was found as " & e.found & ")", data, false, arguments.dry, [ "  the file gets mode 600, so only you can read it" ] );
+			var dir = getDirectoryFromPath( e.original );
+			if ( !directoryExists( dir ) ) directoryCreate( dir, true );
+			variables.proc.exec( [ "chmod", "600", e.file ], 10 );
+			var mv = variables.proc.exec( [ "mv", "--", e.file, e.original ], 60 );
+			if ( mv.exitCode != 0 ) {
+				variables.proc.exec( [ "chmod", "000", e.file ], 10 );
+				return variables.out.failed( "could not move it back: " & trim( mv.output ), false );
+			}
+			arrayDeleteAt( items, at );
+			saveItems( items );
+			variables.state.log( "scan", "quarantine.restore", "put " & e.original & " back from quarantine", data );
+			return variables.out.say( "ok", data, false, [ "put " & e.original & " back: done" ] );
+		}
+		if ( !arguments.yes || arguments.dry ) return variables.out.plan( "delete " & e.original & " for good (it was found as " & e.found & ")", data, false, arguments.dry );
+		variables.proc.exec( [ "chmod", "600", e.file ], 10 );
+		var rm = variables.proc.exec( [ "rm", "-f", "--", e.file ], 30 );
+		if ( rm.exitCode != 0 ) return variables.out.failed( "could not delete it: " & trim( rm.output ), false );
+		arrayDeleteAt( items, at );
+		saveItems( items );
+		variables.state.log( "scan", "quarantine.delete", "deleted " & e.original & " from quarantine", data );
+		return variables.out.say( "ok", data, false, [ "deleted " & e.original & ": done" ] );
+	}
+}
