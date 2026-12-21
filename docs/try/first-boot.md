@@ -76,7 +76,7 @@ Each step is logged to `/var/log/bxos/first-boot.log`. A step that fails stops f
 
 ## Where the code is
 
-- `src/bxos/FirstBoot.bx`: facts, checks, the plan, running it, and the wizard spec. The pure parts are unit tested in `tests/first_boot_test.bxs`.
+- `src/bxos/models/onboarding/FirstBoot.bx`: facts, checks, the plan, running it, and the wizard spec. The pure parts are unit tested in `tests/first_boot_test.bxs`.
 - `bxos first-boot`: the command the service runs.
 - `bxos-first-boot.service`, shipped by the `bxos-full-os` package (`packaging/bxos-full-os/PKGBUILD`): runs on tty1 before the login screen, only while the done file is missing, and again when it fails or is cancelled.
 

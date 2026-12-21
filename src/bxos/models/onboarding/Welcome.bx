@@ -3,16 +3,16 @@
  *
  * The install (`bxos init --defaults`) sets up the base system and asks nothing. The Welcome setup (Setup) asks everything else, in chapters:
  * Look and feel, Your tools, AI and More (optional pages, skipped unless you open them), then a closing page with the keys to remember. It is the Noctalia panel `bxos/setup` (templates/noctalia-plugins/setup), opened with
- * `noctalia msg panel-open bxos/setup:panel` and backed by `bxos wizard spec|state|apply` (bxos.WizardApi). Pages that only change how the
+ * `noctalia msg panel-open bxos/setup:panel` and backed by `bxos wizard spec|state|apply` (bxos.models.wizard.WizardApi). Pages that only change how the
  * desktop looks or feels (Theme, Desktop feel) are applied the moment you leave them; the rest is applied together at the end, because it
  * installs packages first. Skip the rest applies the pages you went through and ends Setup; the pages after it run nothing. The Vicinae runner and the trackpad gestures belong to the install, not to this setup.
  *
  * The session opens the panel by itself once: when it finishes, or is skipped, `welcome-done` is written in the state folder and the session never
  * opens it again. `bxos welcome` always opens it, any time. The answers share ~/.config/bxos/answers.json with `bxos init`, and the steps run
- * through the same executor (bxos.Init, stage "welcome").
+ * through the same executor (bxos.models.onboarding.Init, stage "welcome").
  *
- * Works with bxos.Init (answers, plan, executor), bxos.InitPlan (the welcome steps), bxos.WizardApi and bxos.WizardData (the pages).
- * Exit codes: 0 done, skipped or opened, 4 precondition (no Noctalia, or an unreadable answers file), otherwise the executor's code (see bxos.Init).
+ * Works with bxos.models.onboarding.Init (answers, plan, executor), bxos.models.onboarding.InitPlan (the welcome steps), bxos.models.wizard.WizardApi and bxos.models.wizard.WizardData (the pages).
+ * Exit codes: 0 done, skipped or opened, 4 precondition (no Noctalia, or an unreadable answers file), otherwise the executor's code (see bxos.models.onboarding.Init).
  */
 class Welcome {
 
@@ -26,8 +26,8 @@ class Welcome {
 	 */
 	function init( cli, runner = "" ) {
 		variables.cli = arguments.cli;
-		variables.initCmd = new bxos.Init( arguments.cli, arguments.runner );
-		variables.proc = new bxos.Installer( arguments.runner ).proc();
+		variables.initCmd = new bxos.models.onboarding.Init( arguments.cli, arguments.runner );
+		variables.proc = new bxos.models.install.Installer( arguments.runner ).proc();
 		variables.config = new bxos.ConfigService();
 		return this;
 	}
@@ -65,7 +65,7 @@ class Welcome {
 	 * @return The spec struct { title, tagline, pages } (see resources/wizard/pages-welcome.json).
 	 */
 	function wizardSpec() {
-		var spec = new bxos.AppPages().inject( jsonDeserialize( new bxos.WizardData().welcomePages() ), new bxos.Catalog().load() );
+		var spec = new bxos.AppPages().inject( jsonDeserialize( new bxos.models.wizard.WizardData().welcomePages() ), new bxos.Catalog().load() );
 		for ( var pg in spec.pages ) {
 			if ( ( pg.kind ?: "" ) == "done" ) pg.keys = doneKeys( pg.keys ?: [] );
 			// a question with "fill": "ai_models" shows this machine's model picks and their sizes instead of its fixed help text
@@ -216,28 +216,20 @@ class Welcome {
 	/**
 	 * Marks the welcome wizard as skipped, so the session does not open it at the next login (the setup panel's Skip).
 	 *
-	 * @param asJson True prints a JSON envelope with { done, marker }.
-	 *
-	 * @return 0.
+	 * @return The result to print: { call: "say", code: "ok", data: { done, marker }, lines }.
 	 */
-	function skip( asJson ) {
+	function skip() {
 		markDone();
-		if ( arguments.asJson ) println( variables.cli.envelope( "welcome", 0, { done: true, marker: markerFile() } ) );
-		else println( "The welcome setup is skipped. Run it any time with: bxos welcome" );
-		return 0;
+		return new bxos.core.Outcome().say( "ok", { done: true, marker: markerFile() }, false, [ "The welcome setup is skipped. Run it any time with: bxos welcome" ] );
 	}
 
 	/**
 	 * Tells whether the welcome wizard has been done.
 	 *
-	 * @param asJson True prints a JSON envelope with { done, marker }.
-	 *
-	 * @return 0.
+	 * @return The result to print: { call: "say", code: "ok", data: { done, marker }, lines }.
 	 */
-	function status( asJson ) {
+	function status() {
 		var isDone = done();
-		if ( arguments.asJson ) println( variables.cli.envelope( "welcome", 0, { done: isDone, marker: markerFile() } ) );
-		else println( isDone ? "The welcome setup is done (" & markerFile() & "). Run it any time with: bxos welcome" : "The welcome setup has not run yet. Start it with: bxos welcome" );
-		return 0;
+		return new bxos.core.Outcome().say( "ok", { done: isDone, marker: markerFile() }, false, [ isDone ? "The welcome setup is done (" & markerFile() & "). Run it any time with: bxos welcome" : "The welcome setup has not run yet. Start it with: bxos welcome" ] );
 	}
 }

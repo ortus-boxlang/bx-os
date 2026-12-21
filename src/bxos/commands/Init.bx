@@ -1,0 +1,66 @@
+/**
+ * `bxos init`: The setup wizard, or an answers file run as steps (the install and Setup).
+ * A thin handler: it reads the words typed and hands them to bxos.models.onboarding.Init, which runs the steps and prints as they run.
+ * `bxos reinstall` is the same command started from the saved answers (bxos.commands.Reinstall).
+ */
+class extends="bxos.core.BaseCommand" {
+
+	/**
+	 * Describes the command for help, the docs and input checking.
+	 *
+	 * @return The command description (see bxos.core.CommandSchema).
+	 */
+	function describe() {
+		return {
+			summary: "The setup wizard: asks every Setup question ahead of time, shows a review, then installs on a progress screen (press v for the live log) and keeps a log file. The install itself asks nothing (--defaults).",
+			brief: "The setup wizard",
+			mutates: true,
+			arguments: [],
+			flags: [
+				{ name: "answers", type: "value", desc: "Run every step (install and Setup) from this answers file" },
+				{ name: "defaults", type: "any", desc: "Install the base system; Setup asks the rest at first login" },
+				{ name: "export", type: "value", desc: "Write a copy of your saved answers to this file" },
+				{ name: "fresh", type: "bool", desc: "Start the wizard from the defaults, not your saved answers" },
+				{ name: "from", type: "value", desc: "Start the wizard from answers exported on another machine" },
+				{ name: "from-system", type: "bool", desc: "With --print-answers, read answers from what this machine has" },
+				{ name: "plain", type: "bool", desc: "After the wizard, print the steps as they run, no progress screen" },
+				{ name: "print-answers", type: "bool", desc: "Print your saved answers and exit" },
+				{ name: "rerun", type: "bool", desc: "Start the wizard from your saved answers only" },
+				{ name: "screen", type: "bool", desc: "With --answers --yes, show the install on the progress screen" }
+			],
+			usage: [ "init [--from=FILE] [--fresh | --rerun] [--plain] | init --answers=FILE [--yes [--screen]] [--dry-run] [--json] | init --print-answers [--from-system] [--json] | init --export=FILE [--force]" ],
+			examples: [ "bxos init", "bxos init --answers=answers.json --yes", "bxos init --print-answers --from-system --json" ]
+		};
+	}
+
+	/**
+	 * Runs the command.
+	 *
+	 * @param input The checked CommandInput.
+	 *
+	 * @return The exit code.
+	 */
+	function run( input ) {
+		return startWith( input, false );
+	}
+
+	/**
+	 * Reads the options typed, takes the config snapshot before a real run and starts the model.
+	 *
+	 * @param input The checked CommandInput.
+	 * @param rerun True for `bxos reinstall`: the wizard starts from the saved answers only.
+	 *
+	 * @return The exit code.
+	 */
+	function startWith( input, rerun ) {
+		if ( input.isYes() && !input.isDryRun() ) new bxos.BackupConfig( variables.cli ).autoSnapshot( "before " & variables.path );
+		return new bxos.models.onboarding.Init( variables.cli ).start( {
+				export: input.flag( "export" ), exportFile: input.option( "export" ), force: input.flag( "force" ),
+				printAnswers: input.flag( "print-answers" ), fromSystem: input.flag( "from-system" ),
+				defaults: input.flag( "defaults" ),
+				answers: input.flag( "answers" ), answersFile: input.option( "answers" ), screen: input.flag( "screen" ),
+				from: input.flag( "from" ) ? input.option( "from" ) : "", fresh: input.flag( "fresh" ), rerun: arguments.rerun || input.flag( "rerun" ), plain: input.flag( "plain" ),
+				yes: input.isYes(), dryRun: input.isDryRun(), asJson: input.isJson()
+			} );
+	}
+}

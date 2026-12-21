@@ -164,7 +164,7 @@ Risk: low, output is covered by about 300 `--json | jq` assertions (`grep -c "\-
 
 #### F02 (High, effort M): process execution, `tryExec`, `has`, `isRoot`, run-myself, 33 + 28 files
 
-What: "run an argv, never throw, give `{ exitCode, output }`" is written 33 times; "is this command installed" 28 times; "run `bxos` itself" 5 ways. The class that really owns process execution is called `Installer`, so 57 files `new bxos.Installer( runner )` just to call `.exec`.
+What: "run an argv, never throw, give `{ exitCode, output }`" is written 33 times; "is this command installed" 28 times; "run `bxos` itself" 5 ways. The class that really owns process execution is called `Installer`, so 57 files `new bxos.models.install.Installer( runner )` just to call `.exec`.
 
 Where:
 - `tryExec`: 33 files, 5 different default timeouts (20, 30, 60, 120, 600), 2 shapes (`Pkg.bx:30` adds `timeout: false`, the others do not, so `r.timeout` is undefined in 32 classes). 42 `exitCode: 127` fallbacks in 39 files.
