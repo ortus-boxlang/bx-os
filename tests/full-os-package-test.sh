@@ -24,6 +24,12 @@ env BXOS_FULL_OS_FILE="$marker" HOME="$tmp" "$binary" about --json | jq -e '.dat
 [[ "$(build BXOS_EDITION=try BXOS_IMAGE=2026.12.1 BXOS_SNAPSHOT=december)" != 0 ]] || fail 'a bad snapshot date is refused'
 [[ "$(build BXOS_EDITION=try BXOS_IMAGE=2026.12.1 BXOS_SNAPSHOT=2026-12-01 BXOS_ARCH=armv7h)" != 0 ]] || fail 'an unknown CPU is refused'
 [[ "$(env -i BXOS_IMAGE=2026.12.1 bash -c 'source "$1"; echo "$pkgname $pkgver $arch"' _ "$pkgbuild")" == "bxos-full-os 2026.12.1 any" ]] || fail 'name, version and arch'
+# the factory serves PKG_DIR per CPU and keeps bxos on it, so a Setup step that adds the repository (xremap on aarch64) does not
+# switch to the published one mid-build (that database with these packages fails every signature check)
+factory="$root/try/factory/build-image.sh"
+grep -q 'server="file:///var/tmp/bxos-pkgs/\\$arch"' "$factory" || fail 'the factory serves the local packages per CPU'
+grep -q 'REPO_ENV="BXOS_PKG_URL=file:///var/tmp/bxos-pkgs "' "$factory" || fail 'the factory points bxos at the local packages'
+[[ "$(grep -c 'as_build "${REPO_ENV}' "$factory")" == 3 ]] || fail 'install.sh and both bxos init runs see the local packages'
 # the image layout the factory writes (try/factory/build-image.sh): the ESP is /boot in the image, so kernel updates reach Limine, and
 # limine.conf names the entry limine-snapper-sync looks for, with a //Snapshots place for the snapshot entries
 fac="$root/try/factory/build-image.sh"
