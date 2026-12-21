@@ -104,7 +104,7 @@ The wizard sets Gwenview and Okular as the default apps for those file types aft
 
 ## Files and sharing
 
-The default file manager is **Strata**; Dolphin is the alternative. `bxos strata integrations` adds LocalSend and KDE Connect to Strata's *Send to* menu. `bxos quicklook PATH` opens a file in the app for its type (Gwenview, Okular or mpv). Strata, Dolphin, Gwenview, Okular and mpv are all in the core profile.
+The default file manager is **Strata**; Dolphin is the alternative. `bxos strata integrations` adds LocalSend and KDE Connect to Strata's *Send to* menu. `bxos quicklook PATH` opens a file in the app for its type (Gwenview, Okular or mpv). Strata, Dolphin, Gwenview, Okular and mpv are all in the core profile. `bxos setup player` gives mpv the uosc controls and thumbfast seek-bar thumbnails in the colours of the active theme.
 
 ## More tools
 
