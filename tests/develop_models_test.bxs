@@ -1,0 +1,122 @@
+// The develop group's models (editor, containers, skills, android, db, vm, boxy, boxlang, mcp, ai) report results and never print or exit,
+// and their command classes build the usage line from describe(). Run from src/: (cd src && matchbox ../tests/develop_models_test.bxs)
+testkit = new lib.Check( "develop models" );
+
+// ---- editor ----
+editor = new bxos.models.editor.Editor();
+testkit.check( "editor: the layer has six files", editor.layerFiles().len() == 6 );
+testkit.check( "editor: the status always says ok and names the folder", editor.status().call == "say" && editor.status().code == "ok" && len( editor.status().data.target ) > 0 );
+
+// ---- containers ----
+containers = new bxos.models.containers.Containers();
+bad = containers.act( "start", "-rf" );
+testkit.check( "containers: an option as a container name is a usage error", bad.call == "fail" && bad.code == "usage" );
+bad = containers.logs( "web", "abc" );
+testkit.check( "containers: logs --lines must be a number", bad.call == "fail" && bad.code == "usage" );
+bad = containers.logs( "web", "20000" );
+testkit.check( "containers: logs --lines above 10000 is a usage error", bad.call == "fail" && bad.code == "usage" );
+testkit.check( "containers: the kinds of containers", containers.kindOf( "bxos-db-redis-default" ) == "database" && containers.kindOf( "bxos-vm-lab" ) == "vm" && containers.kindOf( "web" ) == "container" );
+
+// ---- skills ----
+skills = new bxos.models.skills.Skills();
+testkit.check( "skills: a hub reference has an owner, a repo and a slug", skills.parseRef( "ortus-boxlang/skills/boxlang-developer~language-fundamentals" ).slug == "boxlang-developer~language-fundamentals" );
+testkit.check( "skills: a name that is not a reference is empty", structIsEmpty( skills.parseRef( "nonsense" ) ) );
+testkit.check( "skills: the boxlang alias resolves", skills.parseRef( "boxlang" ).owner == "ortus-boxlang" );
+bad = skills.install( [ "nonsense" ], true, false );
+testkit.check( "skills: installing a bad reference is a precondition", bad.call == "say" && bad.code == "precondition" );
+plan = skills.install( [ "bxos" ], false, false );
+testkit.check( "skills: installing without --yes is a plan", plan.call == "say" && plan.code == "plan" );
+testkit.check( "skills: removing what was not installed is a precondition", skills.remove( "no-such-skill-xyz", true ).code == "precondition" );
+
+// ---- android ----
+android = new bxos.models.android.Android();
+bad = android.install( "notes.txt", true, false );
+testkit.check( "android: install wants an .apk", bad.call == "fail" && bad.code == "usage" );
+testkit.check( "android: nothing to open names the missing set-up or runs", isStruct( android.status() ) && android.status().code == "ok" );
+
+// ---- db ----
+db = new bxos.models.db.Db();
+bad = db.engine( "lxc" );
+testkit.check( "db: an unknown container engine is a usage error", bad.call == "say" && bad.code == "usage" );
+testkit.check( "db: engines list says ok with rows", db.listEngines().data.engines.len() > 3 );
+bad = db.info( "nosuchengine", "default", false );
+testkit.check( "db: an unknown database engine is refused", bad.call == "say" && bad.code == 2 && len( bad.data.error ) > 0 );
+
+// ---- vm ----
+vm = new bxos.models.vm.Vm();
+bad = vm.versions( "bsd" );
+testkit.check( "vm: versions of an unknown kind is a usage error", bad.call == "fail" && bad.code == "usage" );
+testkit.check( "vm: the Linux tags are listed", vm.versions( "linux" ).data.tags.len() > 0 );
+bad = vm.create( "bsd", "x", {}, false, false );
+testkit.check( "vm: creating an unknown kind is a usage error", bad.call == "fail" && bad.code == "usage" );
+bad = vm.create( "linux", "Bad Name", {}, false, false );
+testkit.check( "vm: a name with a space and capitals is a usage error", bad.call == "fail" && bad.code == "usage" );
+
+// ---- boxy ----
+boxy = new bxos.models.boxy.Boxy();
+bad = boxy.changeLook( { name: "no!" } );
+testkit.check( "boxy: a name with punctuation is a usage error", bad.call == "fail" && bad.code == "usage" );
+bad = boxy.changeLook( { color: "green" } );
+testkit.check( "boxy: a colour that is not hex or theme is a usage error", bad.call == "fail" && bad.code == "usage" );
+bad = boxy.voice( [ "loud" ], {} );
+testkit.check( "boxy: an unknown voice word is a usage error", bad.call == "fail" && bad.code == "usage" );
+bad = boxy.listen( "sideways" );
+testkit.check( "boxy: listen takes start, stop or toggle", bad.call == "fail" && bad.code == "usage" );
+bad = boxy.sayText( "   " );
+testkit.check( "boxy: saying nothing is a usage error", bad.call == "fail" && bad.code == "usage" );
+boxyModel = new bxos.models.boxy.BoxyModel( "", "" );
+bad = boxyModel.change( [ "sideways" ], {}, false, false );
+testkit.check( "boxy model: an unknown mode is a usage error", bad.call == "fail" && bad.code == "usage" );
+testkit.check( "boxy model: there are cloud providers", boxyModel.providers().len() > 5 );
+
+// ---- boxlang ----
+boxlang = new bxos.models.boxlang.Boxlang();
+bad = boxlang.matchbox( "bogus", [], false, false );
+testkit.check( "boxlang: an unknown matchbox action is a usage error", bad.call == "fail" && bad.code == "usage" );
+testkit.check( "boxlang: links lists the sites", boxlang.showLinks().data.links.len() > 3 );
+
+// ---- mcp ----
+mcp = new bxos.models.mcp.AiMcp();
+bad = mcp.linkAgents( [ "nope" ], false, false, false, false );
+testkit.check( "mcp: linking an agent BxOS does not know is a usage error", bad.call == "fail" && bad.code == "usage" );
+testkit.check( "mcp: the tools are listed", mcp.showTools().data.tools.len() > 3 );
+
+// ---- ai ----
+ai = new bxos.models.ai.Ai();
+bad = ai.setDefault( "no-such-agent", true );
+testkit.check( "ai: an unknown default agent is a precondition", bad.call == "say" && bad.code == "precondition" );
+bad = ai.launch( "no-such-agent", true );
+testkit.check( "ai: launching an unknown agent is a precondition", bad.call == "say" && bad.code == "precondition" );
+local = new bxos.models.ai.AiLocal();
+bad = local.pull( [], false, false, false );
+testkit.check( "ai: pulling nothing is a usage error", bad.call == "fail" && bad.code == "usage" );
+bad = local.downloads( "cancel", "no-such-model" );
+testkit.check( "ai: cancelling a download that does not exist is a precondition", bad.call == "fail" && bad.code == "precondition" );
+text = new bxos.models.ai.AiText( local );
+bad = text.run( "juggle", {} );
+testkit.check( "ai text: an unknown action is a usage error", bad.call == "fail" && bad.code == "usage" );
+hub = new bxos.models.ai.AiAgentHub();
+bad = hub.projectsFolder( "relative/path" );
+testkit.check( "ai agents: the projects folder must be a full path", bad.call == "fail" && bad.code == "usage" );
+bad = hub.ask( "  ", "", "" );
+testkit.check( "ai agents: asking nothing is a usage error", bad.call == "fail" && bad.code == "usage" );
+testkit.check( "ai agents: skills words that are not a verb are an agent name", hub.manageSkills( [ "x", "bogus" ], false ).call == "fail" );
+
+// ---- the command classes ----
+function usage( path ) { return bxos.CommandFactory::make( path ).usageLine(); }
+testkit.check( "usage: editor lazyvim", usage( "editor lazyvim" ) == "Usage: bxos editor lazyvim [--yes]" );
+testkit.check( "usage: containers logs", usage( "containers logs" ) == "Usage: bxos containers logs NAME" );
+testkit.check( "usage: skills remove", usage( "skills remove" ) == "Usage: bxos skills remove NAME [--yes]" );
+testkit.check( "usage: android install", usage( "android install" ) == "Usage: bxos android install FILE [--yes]" );
+testkit.check( "usage: db start", usage( "db start" ) == "Usage: bxos db start ENGINE [--yes]" );
+testkit.check( "usage: db engine", usage( "db engine" ) == "Usage: bxos db engine [podman|docker]" );
+testkit.check( "usage: vm versions", usage( "vm versions" ) == "Usage: bxos vm versions linux|windows" );
+testkit.check( "usage: vm create linux", usage( "vm create linux" ) == "Usage: bxos vm create linux NAME [--yes]" );
+testkit.check( "usage: boxy listen", usage( "boxy listen" ) == "Usage: bxos boxy listen start|stop|toggle" );
+testkit.check( "usage: boxlang matchbox env", usage( "boxlang matchbox env" ) == "Usage: bxos boxlang matchbox env list|set|unset [WORDS...] [--yes]" );
+testkit.check( "usage: mcp link", usage( "mcp link" ) == "Usage: bxos mcp link [AGENTS...] [--yes]" );
+testkit.check( "usage: ai engine", usage( "ai engine" ) == "Usage: bxos ai engine [status|install|update] [--yes]" );
+testkit.check( "usage: ai models pull", usage( "ai models pull" ) == "Usage: bxos ai models pull IDS... [--yes]" );
+testkit.check( "usage: ai agents ask", usage( "ai agents ask" ) == "Usage: bxos ai agents ask TEXT..." );
+testkit.check( "usage: the verbs-only groups name their verbs", usage( "editor" ) == "Usage: bxos editor lazyvim|boxlang|status|refresh [--yes]" );
+testkit.done( "develop models tests passed" );
