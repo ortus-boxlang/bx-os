@@ -30,6 +30,8 @@ factory="$root/try/factory/build-image.sh"
 grep -q 'server="file:///var/tmp/bxos-pkgs/\\$arch"' "$factory" || fail 'the factory serves the local packages per CPU'
 grep -q 'REPO_ENV="BXOS_PKG_URL=file:///var/tmp/bxos-pkgs "' "$factory" || fail 'the factory points bxos at the local packages'
 [[ "$(grep -c 'as_build "${REPO_ENV}' "$factory")" == 3 ]] || fail 'install.sh and both bxos init runs see the local packages'
+# Arch Linux ARM's makepkg.conf names packages .pkg.tar.xz; the factory asks for .zst so pacman -U finds the full OS package on both CPUs
+grep -q 'PKGEXT=.pkg.tar.zst makepkg' "$factory" || fail 'the full OS package is built as .pkg.tar.zst on every CPU'
 # the image layout the factory writes (try/factory/build-image.sh): the ESP is /boot in the image, so kernel updates reach Limine, and
 # limine.conf names the entry limine-snapper-sync looks for, with a //Snapshots place for the snapshot entries
 fac="$root/try/factory/build-image.sh"

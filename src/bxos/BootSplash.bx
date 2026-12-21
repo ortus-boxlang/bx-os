@@ -68,12 +68,17 @@ class BootSplash {
 	/**
 	 * Finds the boot loader and the files `quiet splash` goes into.
 	 *
-	 * @return A struct { name, files, regen }: "limine", "grub" or "systemd-boot" (empty when BxOS does not know the loader), the files to edit and the argv list that regenerates the loader's config.
+	 * A /etc/default/limine with a KERNEL_CMDLINE line (CachyOS, limine-update) is edited there. One without it (the BxOS image, where
+	 * limine-snapper-sync reads it) means limine.conf is written by hand, so its `cmdline:` lines are edited; /boot may be root-only, so
+	 * that file is not looked for.
+	 *
+	 * @return A struct { name, files, regen }: "limine", "limine.conf", "grub" or "systemd-boot" (empty when BxOS does not know the loader), the files to edit and the argv list that regenerates the loader's config.
 	 */
 	function loader() {
 		var b = bootDir();
 		var d = etcDefaultDir();
-		if ( fileExists( d & "/limine" ) ) return { name: "limine", files: [ d & "/limine" ], regen: variables.proc.has( "limine-update" ) ? [ [ "sudo", "limine-update" ] ] : [] };
+		if ( fileExists( d & "/limine" ) && hasKernelCmdline( d & "/limine" ) ) return { name: "limine", files: [ d & "/limine" ], regen: variables.proc.has( "limine-update" ) ? [ [ "sudo", "limine-update" ] ] : [] };
+		if ( fileExists( d & "/limine" ) || fileExists( b & "/limine.conf" ) ) return { name: "limine.conf", files: [ b & "/limine.conf" ], regen: [] };
 		if ( fileExists( d & "/grub" ) ) return { name: "grub", files: [ d & "/grub" ], regen: [ [ "sudo", "grub-mkconfig", "-o", "/boot/grub/grub.cfg" ] ] };
 		if ( directoryExists( b & "/loader/entries" ) ) {
 			var entries = directoryList( b & "/loader/entries", false, "path", "*.conf" );
@@ -82,17 +87,29 @@ class BootSplash {
 		return { name: "", files: [], regen: [] };
 	}
 
+	/**
+	 * Whether a /etc/default/limine sets the kernel command line.
+	 *
+	 * @param path The file to read.
+	 *
+	 * @return True when a line starts with KERNEL_CMDLINE.
+	 */
+	function hasKernelCmdline( path ) {
+		return fileRead( arguments.path ).listToArray( chr( 10 ) ).filter( function( l ) { return left( l, 14 ) == "KERNEL_CMDLINE"; } ).len() > 0;
+	}
+
 	// sed that adds `splash` and `quiet` inside the quotes of the loader's command line variable, or to the options line of a systemd-boot entry,
 	// and does nothing to a line that has them (no backslashes: MatchBox literals drop them).
 	/**
 	 * Builds the sed expression that adds `splash` and `quiet` to a kernel command line.
 	 *
-	 * @param name The loader name from loader(): "limine", "grub" or "systemd-boot".
+	 * @param name The loader name from loader(): "limine", "limine.conf", "grub" or "systemd-boot".
 	 *
 	 * @return The sed -E expression; it leaves a line that already has the words alone.
 	 */
 	function cmdlineSed( name ) {
 		if ( arguments.name == "systemd-boot" ) return "/^options/{/splash/!s/$/ splash/;/quiet/!s/$/ quiet/}";
+		if ( arguments.name == "limine.conf" ) return "/^[[:space:]]*cmdline:/{/splash/!s/$/ splash/;/quiet/!s/$/ quiet/}";
 		var key = arguments.name == "limine" ? "^KERNEL_CMDLINE" : "^GRUB_CMDLINE_LINUX_DEFAULT=";
 		return "/" & key & "/{/splash/!s/" & chr( 34 ) & "$/ splash" & chr( 34 ) & "/;/quiet/!s/" & chr( 34 ) & "$/ quiet" & chr( 34 ) & "/}";
 	}
@@ -110,7 +127,7 @@ class BootSplash {
 		for ( var f in arguments.ld.files ) {
 			cmds.append( [ "sudo", "cp", "-n", f, f & ".bxos-backup" ] );
 			cmds.append( [ "sudo", "sed", "-i", "-E", cmdlineSed( arguments.ld.name ), f ] );
-			cmds.append( [ "grep", "-q", "splash", f ] );
+			cmds.append( [ "sudo", "grep", "-q", "splash", f ] );
 		}
 		for ( var r in arguments.ld.regen ) cmds.append( r );
 		return { id: "cmdline", title: "add `quiet splash` to the " & arguments.ld.name & " kernel command line (" & arguments.ld.files.toList( ", " ) & "; backup: FILE.bxos-backup)", commands: cmds };
