@@ -24,4 +24,15 @@ env BXOS_FULL_OS_FILE="$marker" HOME="$tmp" "$binary" about --json | jq -e '.dat
 [[ "$(build BXOS_EDITION=try BXOS_IMAGE=2026.12.1 BXOS_SNAPSHOT=december)" != 0 ]] || fail 'a bad snapshot date is refused'
 [[ "$(build BXOS_EDITION=try BXOS_IMAGE=2026.12.1 BXOS_SNAPSHOT=2026-12-01 BXOS_ARCH=armv7h)" != 0 ]] || fail 'an unknown CPU is refused'
 [[ "$(env -i BXOS_IMAGE=2026.12.1 bash -c 'source "$1"; echo "$pkgname $pkgver $arch"' _ "$pkgbuild")" == "bxos-full-os 2026.12.1 any" ]] || fail 'name, version and arch'
+# the image layout the factory writes (try/factory/build-image.sh): the ESP is /boot in the image, so kernel updates reach Limine, and
+# limine.conf names the entry limine-snapper-sync looks for, with a //Snapshots place for the snapshot entries
+fac="$root/try/factory/build-image.sh"
+grep -q '/boot vfat rw,relatime' "$fac" || fail 'fstab mounts the ESP at /boot'
+grep -q 'mount -t vfat .* "$P1" "$mnt/boot"' "$fac" || fail 'the build mounts the ESP at /boot, so pacstrap puts the kernel there'
+grep -q 'cat > "$mnt/boot/limine.conf"' "$fac" && ! grep -q 'mcopy' "$fac" || fail 'limine.conf is written on the mounted ESP'
+grep -q '^	/+BxOS$' "$fac" && grep -q 'TARGET_OS_NAME="BxOS"' "$fac" || fail 'the boot entry and limine-snapper-sync agree on the name BxOS'
+grep -q '^	    //Snapshots$' "$fac" && grep -q '^	default_entry: 2$' "$fac" || fail 'limine.conf has //Snapshots and boots the kernel entry under /+BxOS'
+grep -q 'snapper --no-dbus -c root create-config /' "$fac" || fail 'the image has a snapper root config'
+grep -q 'Target = limine' "$fac" || fail 'a pacman hook copies a new Limine loader to the ESP'
+grep -q 'pkgs=(bxos-hyprbars limine-snapper-sync)' "$root/scripts/build-packages.sh" && bash -n "$root/packaging/limine-snapper-sync/PKGBUILD" || fail 'limine-snapper-sync is built for [bxos] on both CPUs'
 echo "full-os-package-test ok"

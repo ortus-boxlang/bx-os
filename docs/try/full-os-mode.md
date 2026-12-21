@@ -6,7 +6,7 @@ summary: BxOS as the whole operating system, not a layer on a distribution someo
 
 # Full OS mode
 
-Status: **built** (`bxos.util.FullOs`, the `bxos-full-os` package, shown by `bxos about`, `bxos status` and `bxos doctor`). Not built: `bxos update` as one step in full OS mode.
+Status: **built** (`bxos.util.FullOs`, the `bxos-full-os` package, shown by `bxos about`, `bxos status` and `bxos doctor`). The one-step update is `bxos update all` (every install, not only full OS mode).
 
 Today BxOS installs on top of a distribution someone already installed and set up: they made the account, picked the keyboard and time zone, and own the system. In **full OS mode** BxOS is the whole system. It comes as a ready disk image, so BxOS itself has to do what an installer usually does, and it owns updates of the whole machine.
 
@@ -120,7 +120,7 @@ Where it shows first: `bxos about` (a `fullOs` block in `--json`, one line in te
 | Account | The person made it before installing BxOS | The [first-boot step](first-boot.md) creates it |
 | Keyboard, language, time zone | Set by the distribution's installer | Set by the first-boot step (from the host in `try`) |
 | `bxos init` | The installer wizard | Already applied when the image was built. `bxos init` can be run again to change choices, as today |
-| `bxos update` | Updates BxOS; `bxos system update` updates packages | Both, as one step: a snapper snapshot, then packages, then BxOS. The snapshot shows in the boot menu for rollback |
+| `bxos update` | Updates BxOS; `bxos system update` updates packages; `bxos update all` does both | The same commands. `bxos update all` (the Update buttons) takes a snapper snapshot, updates the packages, then BxOS; the snapshot shows in the Limine boot menu for rollback |
 | Boot menu | The distribution's | Limine, with snapper snapshots as entries |
 | `bxos status`, `bxos about` | Show the distribution | Also show the edition, the image version and the snapshot date |
 | Hardware commands | Act on the hardware | `try`: power, battery and display follow the host; the commands say so instead of failing (see [guest package](guest-package.md)) |

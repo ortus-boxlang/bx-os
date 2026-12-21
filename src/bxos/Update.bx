@@ -13,6 +13,10 @@
 //   notifications on|off|status  a user timer (bxos-update-check.timer, daily) running `bxos update check --notify`
 //   system update [--repo|--aur|--all] [--yes] [--dry-run]   snapshot first (snapper or timeshift when present), then `sudo pacman -Syu` (--repo),
 //                                the AUR helper's `-Sua` (--aur, yay or paru) or both (--all, the default)
+//   all [--yes] [--dry-run]      everything as one step: yay when it is missing (Arch), a snapshot, the repository packages, the AUR packages,
+//                                then the BxOS program and its images and wallpapers. Stops at the first step that fails
+//   rollback [--yes] [--dry-run] puts back the program the last update replaced (apply keeps it as BXOS.previous next to the installed one);
+//                                a second rollback goes forward again
 // BASE is https://downloads.ortussolutions.com/ortussolutions/bxos (BXOS_BASE_URL overrides it). Exit: 0 done, 2 plan without --yes,
 // 4 precondition, 5 download or verify failed, 6 a command failed, 10 an update is available (check only).
 class Update {
@@ -197,7 +201,9 @@ class Update {
 		var size = val( p.bootstrap_size ?: 0 );
 		var system = pendingSystem();
 		var any = newer || assets.available;
-		var data = { channel: d.channel, update_available: any, binary_available: newer, assets_available: assets.available, assets_reason: assets.reason, assets_size: size, latest: p.version ?: "", commit: p.commit ?: "", built_at: p.builtAt ?: "", system_updates: system };
+		var prev = len( selfPath() ) ? previousPath( selfPath() ) : "";
+		var hasPrev = len( prev ) && fileExists( prev );
+		var data = { channel: d.channel, version: new bxos.util.Version().current(), update_available: any, binary_available: newer, assets_available: assets.available, assets_reason: assets.reason, assets_size: size, latest: p.version ?: "", commit: p.commit ?: "", built_at: p.builtAt ?: "", system_updates: system, rollback_available: hasPrev, previous_version: hasPrev ? versionOf( prev ) : "" };
 		var what = [];
 		if ( newer ) what.append( "the program" );
 		if ( assets.available ) what.append( "the images and wallpapers (" & humanSize( size ) & ")" );
@@ -222,9 +228,63 @@ class Update {
 	}
 
 	/**
+	 * Works out what a BxOS update would change: the release information of the channel, whether the program and the images and
+	 * wallpapers are older than it. Shared by `update apply` and `update all`; it changes nothing.
+	 *
+	 * @param only "binary", "assets" or "" for both.
+	 *
+	 * @return A struct { ok, propsFail, kind, data, lines, chan, p, name, target, want, binNeeded, assets, steps }: when ok is false,
+	 *         propsFail says to report the release information with propsFailure(), otherwise kind, data and lines are the failure to say.
+	 */
+	private function bxosPlan( only = "" ) {
+		var d = load();
+		var name = cpu();
+		var out = { ok: false, propsFail: false, kind: "", data: {}, lines: [], chan: d.channel, p: {}, name: name, target: "", want: "", binNeeded: false, assets: { available: false, reason: "not asked" }, steps: [] };
+		var doBin = arguments.only != "assets";
+		var doAssets = arguments.only != "binary";
+		if ( doBin && !supportedCpu( name ) ) return variables.text.merge( out, { kind: "precondition", data: { error: "unsupported cpu", cpu: name }, lines: [ "error: BxOS publishes builds for x86_64 and aarch64, not " & name ] } );
+		var p = props( d.channel );
+		out.p = p;
+		if ( !p.ok ) return variables.text.merge( out, { propsFail: true } );
+		out.target = selfPath();
+		if ( doBin && !len( out.target ) ) return variables.text.merge( out, { kind: "precondition", data: { error: "cannot find the installed bxos" }, lines: [ "error: cannot find the installed bxos binary" ] } );
+		out.want = publishedSha( p, name );
+		if ( doBin && p.signed && !len( out.want ) ) return variables.text.merge( out, { kind: "official", data: { error: "no build for this cpu", cpu: name }, lines: [ "error: the " & d.channel & " release has no signed " & name & " build yet. Nothing was changed." ] } );
+		out.binNeeded = doBin && !( len( out.want ) && sha( out.target ) == out.want );
+		out.assets = doAssets ? new bxos.BundleState().status( p.bootstrap_sha256 ?: "" ) : { available: false, reason: "not asked" };
+		if ( out.assets.available ) out.steps.append( "update the images and wallpapers (" & humanSize( val( p.bootstrap_size ?: 0 ) ) & ")" );
+		if ( out.binNeeded ) out.steps.append( "replace " & out.target & " with the " & d.channel & " build " & ( p.version ?: "" ) & " (the current one is kept for bxos update rollback)" );
+		out.ok = true;
+		return out;
+	}
+
+	/**
+	 * Runs what bxosPlan() found: the images and wallpapers first, then the program.
+	 *
+	 * @param pl The struct from bxosPlan().
+	 *
+	 * @return A struct { ok, kind, error, lines }: lines say what was updated.
+	 */
+	private function bxosRun( pl ) {
+		var lines = [];
+		var p = arguments.pl.p;
+		if ( arguments.pl.assets.available ) {
+			var r = applyAssets( arguments.pl.chan, p );
+			if ( !r.ok ) return { ok: false, kind: r.kind, error: r.error, lines: lines };
+			lines.append( "Updated the images and wallpapers to the " & arguments.pl.chan & " build " & ( p.version ?: "" ) & ( p.signed ? "." : " (not signature-verified: a development build)." ) );
+		}
+		if ( arguments.pl.binNeeded ) {
+			var rb = applyBinary( arguments.pl.chan, p, arguments.pl.name, arguments.pl.target, arguments.pl.want );
+			if ( !rb.ok ) return { ok: false, kind: rb.kind, error: rb.error, lines: lines };
+			lines.append( "Updated " & arguments.pl.target & " to the " & arguments.pl.chan & " build " & ( p.version ?: "" ) & "." );
+		}
+		return { ok: true, kind: "ok", error: "", lines: lines };
+	}
+
+	/**
 	 * Updates what is out of date: the program, the images and wallpapers (the install bundle), or both.
 	 *
-	 * The bundle goes first and the program last, so a failure leaves the old program with newer images, which it can use. Both parts are
+	 * Run by `update apply`; `update all` uses the same steps. The bundle goes first and the program last, so a failure leaves the old program with newer images, which it can use. Both parts are
 	 * checked against the signed release information (SHA-256 only on a development build, which has no key). A bundle that came from a local
 	 * build is never replaced.
 	 *
@@ -232,42 +292,76 @@ class Update {
 	 * @param asJson True for the --json envelope.
 	 * @param only "binary" or "assets" to update one part; "" for both.
 	 *
-	 * @return The exit code: 0 updated or already current, 2 the plan, 4 a precondition (no installed bxos, a CPU BxOS has no build for), 5 a download or check failed, 6 a command failed.
+	 * @return The exit code: 0 updated or already current, 2 the plan, 4 a precondition (no installed bxos, a CPU BxOS has no build for), 5 a download or check failed, 6 a command failed (keeping the current program included).
 	 */
 	function apply( yes, asJson, only = "" ) {
-		var d = load();
-		var name = cpu();
 		if ( len( arguments.only ) && !arrayFind( [ "binary", "assets" ], arguments.only ) ) return variables.out.say( "usage", { error: "only takes binary or assets" }, arguments.asJson, [ "error: --only takes binary or assets" ] );
-		var doBin = arguments.only != "assets";
-		var doAssets = arguments.only != "binary";
-		if ( doBin && !supportedCpu( name ) ) return variables.out.say( "precondition", { error: "unsupported cpu", cpu: name }, arguments.asJson, [ "error: BxOS publishes builds for x86_64 and aarch64, not " & name ] );
-		var p = props( d.channel );
-		if ( !p.ok ) return propsFailure( p, d.channel, arguments.asJson );
+		var pl = bxosPlan( arguments.only );
+		if ( pl.propsFail ) return propsFailure( pl.p, pl.chan, arguments.asJson );
+		if ( !pl.ok ) return variables.out.say( pl.kind, pl.data, arguments.asJson, pl.lines );
+		var p = pl.p;
+		var data = { channel: pl.chan, target: pl.target, latest: p.version ?: "", cpu: pl.name };
+		if ( !pl.binNeeded && !pl.assets.available ) return variables.out.say( "ok", variables.text.merge( data, { updated: false } ), arguments.asJson, [ "Already on the latest " & pl.chan & " build." & ( pl.assets.reason == "local" ? " The images and wallpapers came from a local build and are kept." : "" ) ] );
+		data = variables.text.merge( data, { update_binary: pl.binNeeded, update_assets: pl.assets.available } );
+		if ( !arguments.yes ) return variables.out.plan( pl.steps.toList( "; " ), data, arguments.asJson );
+		var r = bxosRun( pl );
+		if ( !r.ok ) return variables.out.say( r.kind, { error: r.error }, arguments.asJson, [ "error: " & r.error ] );
+		return variables.out.say( "ok", variables.text.merge( data, { updated: true } ), arguments.asJson, r.lines );
+	}
+
+	/**
+	 * Where an update keeps the program it replaced, for `bxos update rollback`: next to the installed one.
+	 *
+	 * @param target The installed bxos path.
+	 *
+	 * @return The path of the kept program.
+	 */
+	function previousPath( target ) { return arguments.target & ".previous"; }
+
+	/**
+	 * The version a bxos program says it is (`PROGRAM version --json`).
+	 *
+	 * @param path The program.
+	 *
+	 * @return The version, or "" when it cannot be read.
+	 */
+	function versionOf( path ) {
+		if ( !len( arguments.path ) || !fileExists( arguments.path ) ) return "";
+		var r = variables.proc.exec( [ arguments.path, "version", "--json" ], 20 );
+		if ( r.exitCode != 0 ) return "";
+		try {
+			var j = jsonDeserialize( trim( r.output ) );
+			return isStruct( j ) && isStruct( j.data ?: "" ) ? ( j.data.version ?: "" ) : "";
+		} catch ( any e ) {
+			return "";
+		}
+	}
+
+	/**
+	 * `update rollback [--yes] [--dry-run]`: puts back the program the last update replaced. The two swap places, so a second rollback
+	 * goes forward again. The images and wallpapers are not touched.
+	 *
+	 * @param yes True to swap; false shows the plan (exit 2).
+	 * @param asJson True for the --json envelope.
+	 * @param dry True for --dry-run (the plan, exit 0).
+	 *
+	 * @return The exit code: 0 done, 2 plan, 4 no installed or kept program, 6 the swap failed.
+	 */
+	function rollback( yes, asJson, dry = false ) {
 		var target = selfPath();
-		if ( doBin && !len( target ) ) return variables.out.say( "precondition", { error: "cannot find the installed bxos" }, arguments.asJson, [ "error: cannot find the installed bxos binary" ] );
-		var want = publishedSha( p, name );
-		var data = { channel: d.channel, target: target, latest: p.version ?: "", cpu: name };
-		if ( doBin && p.signed && !len( want ) ) return variables.out.say( "official", { error: "no build for this cpu", cpu: name }, arguments.asJson, [ "error: the " & d.channel & " release has no signed " & name & " build yet. Nothing was changed." ] );
-		var binNeeded = doBin && !( len( want ) && sha( target ) == want );
-		var assets = doAssets ? new bxos.BundleState().status( p.bootstrap_sha256 ?: "" ) : { available: false, reason: "not asked" };
-		if ( !binNeeded && !assets.available ) return variables.out.say( "ok", variables.text.merge( data, { updated: false } ), arguments.asJson, [ "Already on the latest " & d.channel & " build." & ( assets.reason == "local" ? " The images and wallpapers came from a local build and are kept." : "" ) ] );
-		var steps = [];
-		if ( assets.available ) steps.append( "update the images and wallpapers (" & humanSize( val( p.bootstrap_size ?: 0 ) ) & ")" );
-		if ( binNeeded ) steps.append( "replace " & target & " with the " & d.channel & " build " & ( p.version ?: "" ) );
-		data = variables.text.merge( data, { update_binary: binNeeded, update_assets: assets.available } );
-		if ( !arguments.yes ) return variables.out.plan( steps.toList( "; " ), data, arguments.asJson );
-		var lines = [];
-		if ( assets.available ) {
-			var r = applyAssets( d.channel, p );
-			if ( !r.ok ) return variables.out.say( r.kind, { error: r.error }, arguments.asJson, [ "error: " & r.error ] );
-			lines.append( "Updated the images and wallpapers to the " & d.channel & " build " & ( p.version ?: "" ) & ( p.signed ? "." : " (not signature-verified: a development build)." ) );
-		}
-		if ( binNeeded ) {
-			var rb = applyBinary( d.channel, p, name, target, want );
-			if ( !rb.ok ) return variables.out.say( rb.kind, { error: rb.error }, arguments.asJson, [ "error: " & rb.error ] );
-			lines.append( "Updated " & target & " to the " & d.channel & " build " & ( p.version ?: "" ) & "." );
-		}
-		return variables.out.say( "ok", variables.text.merge( data, { updated: true } ), arguments.asJson, lines );
+		if ( !len( target ) ) return variables.out.say( "precondition", { error: "cannot find the installed bxos" }, arguments.asJson, [ "error: cannot find the installed bxos binary" ] );
+		var prev = previousPath( target );
+		if ( !fileExists( prev ) ) return variables.out.say( "precondition", { error: "nothing to roll back to", target: target }, arguments.asJson, [ "error: there is no earlier BxOS program to go back to (" & prev & "). bxos update apply keeps one each time it replaces the program." ] );
+		var cur = new bxos.util.Version().current();
+		var old = versionOf( prev );
+		var data = { target: target, previous: prev, version: old, replaced: cur };
+		if ( !arguments.yes || arguments.dry ) return variables.out.plan( "put back BxOS " & ( len( old ) ? old : "(earlier build)" ) & " in place of " & cur, data, arguments.asJson, arguments.dry, [ "  " & prev & " -> " & target, "The current program is kept as " & prev & ", so you can go forward again with the same command." ] );
+		var swap = "mv -f ""$1"" ""$1.swap"" && { mv -f ""$2"" ""$1"" || { mv -f ""$1.swap"" ""$1""; exit 1; }; } && mv -f ""$1.swap"" ""$2""";
+		var argv = [ "sh", "-c", swap, "_", target, prev ];
+		if ( variables.proc.exec( [ "test", "-w", getDirectoryFromPath( target ) ], 5 ).exitCode != 0 ) argv.prepend( "sudo" );
+		var r = variables.proc.exec( argv, 30 );
+		if ( r.exitCode != 0 ) return variables.out.say( "failed", { error: "could not swap the programs: " & trim( r.output ) }, arguments.asJson, [ "error: could not put back " & prev & ": " & trim( r.output ) & ". Nothing was changed." ] );
+		return variables.out.say( "ok", variables.text.merge( data, { rolled_back: true } ), arguments.asJson, [ "Went back to BxOS " & ( len( old ) ? old : "(earlier build)" ) & ". BxOS " & cur & " is kept as " & prev & "." ] );
 	}
 
 	/**
@@ -291,7 +385,15 @@ class Update {
 		if ( listFirst( trim( sum.output ), " " ) != got || ( len( arguments.want ) && arguments.want != got ) ) { fileDelete( tmp ); return { ok: false, kind: "official", error: "the SHA-256 does not match; nothing was changed" }; }
 		variables.proc.exec( [ "chmod", "755", tmp ], 10 );
 		var parent = getDirectoryFromPath( arguments.target );
-		var moveArgv = variables.proc.exec( [ "test", "-w", parent ], 5 ).exitCode == 0 ? [ "mv", "-f", tmp, arguments.target ] : [ "sudo", "mv", "-f", tmp, arguments.target ];
+		var writable = variables.proc.exec( [ "test", "-w", parent ], 5 ).exitCode == 0;
+		// the program being replaced stays next to it for `bxos update rollback`
+		if ( fileExists( arguments.target ) ) {
+			var keepArgv = [ "cp", "-p", arguments.target, previousPath( arguments.target ) ];
+			if ( !writable ) keepArgv.prepend( "sudo" );
+			var keep = variables.proc.exec( keepArgv, 30 );
+			if ( keep.exitCode != 0 ) { fileDelete( tmp ); return { ok: false, kind: "failed", error: "could not keep the current program as " & previousPath( arguments.target ) & ": " & trim( keep.output ) & "; nothing was changed" }; }
+		}
+		var moveArgv = writable ? [ "mv", "-f", tmp, arguments.target ] : [ "sudo", "mv", "-f", tmp, arguments.target ];
 		var mv = variables.proc.exec( moveArgv, 30 );
 		if ( mv.exitCode != 0 ) { if ( fileExists( tmp ) ) fileDelete( tmp ); return { ok: false, kind: "failed", error: "could not replace " & arguments.target & ": " & trim( mv.output ) }; }
 		return { ok: true, kind: "ok", error: "" };
@@ -362,38 +464,155 @@ class Update {
 		return systemUpdate( structKeyExists( arguments.opts, "yes" ), arguments.asJson, scopes.len() ? scopes[ 1 ] : "all", structKeyExists( arguments.opts, "dry-run" ) );
 	}
 
-	// `system update [--repo|--aur|--all] [--yes] [--dry-run]`: a snapshot first (snapper or timeshift when present), then the repository
-	// packages (`sudo pacman -Syu`, `zypper dup`, or `apt update` then `apt full-upgrade`, and the Flathub apps off Arch), the AUR packages
-	// (yay or paru `-Sua`), or both (the default). scope is repo, aur or all.
-	// Text mode names each step as it starts, so a terminal shows the snapshot and the progress. Exit 2 plan, 4 no AUR helper for --aur, 6 a step failed.
-	function systemUpdate( yes, asJson, scope = "all", dry = false ) {
-		var snap = variables.proc.has( "snapper" ) ? [ "sudo", "snapper", "create", "--description", "before bxos system update" ] : ( variables.proc.has( "timeshift" ) ? [ "sudo", "timeshift", "--create", "--comments", "before bxos system update" ] : [] );
+	/**
+	 * The shell line that installs yay: from the repositories when they have it (CachyOS), otherwise yay-bin built from the AUR, as
+	 * bootstrap/install.sh does. BXOS_YAY_AUR_URL points it at another AUR clone (tests).
+	 *
+	 * @return The sh -c script.
+	 */
+	function yayScript() {
+		var url = new bxos.util.Env().named( "yayAurUrl", "https://aur.archlinux.org/yay-bin.git" );
+		return "if pacman -Si yay >/dev/null 2>&1; then sudo pacman -S --needed --noconfirm yay; else d=$(mktemp -d) && git clone --depth 1 '" & url & "' ""$d/yay-bin"" && ( cd ""$d/yay-bin"" && makepkg -si --noconfirm ); r=$?; rm -rf ""$d""; exit $r; fi";
+	}
+
+	/**
+	 * The commands of a system update, in order: yay when asked and missing, the snapshot, the repository packages, the AUR packages
+	 * and, off Arch, the Flathub apps.
+	 *
+	 * @param scope "repo", "aur" or "all".
+	 * @param ensureYay True to install yay first when no AUR helper is there (Arch only); `update all` asks for it, `system update` does not.
+	 * @param why The snapshot description.
+	 *
+	 * @return A struct { steps, labels, snapshot, yay, helper }: steps are argv arrays, labels the same steps as text for people.
+	 */
+	function systemSteps( scope = "all", ensureYay = false, why = "before bxos system update" ) {
+		var snap = variables.proc.has( "snapper" ) ? [ "sudo", "snapper", "create", "--description", arguments.why ] : ( variables.proc.has( "timeshift" ) ? [ "sudo", "timeshift", "--create", "--comments", arguments.why ] : [] );
 		var wantRepo = compare( arguments.scope, "aur" ) != 0;
 		var wantAur = compare( arguments.scope, "repo" ) != 0;
 		var helper = variables.aur.updateHelper();
-		if ( !wantRepo && !len( helper ) ) return variables.out.say( "precondition", { error: "no AUR helper installed (yay or paru)" }, arguments.asJson, [ "error: no AUR helper installed (yay or paru), so there is nothing to update from the AUR" ] );
-		var steps = [];
-		if ( snap.len() ) steps.append( snap );
-		// apt upgrades from the lists of the last `apt update`: refresh them first (pacman -Syu and zypper dup refresh by themselves)
-		if ( wantRepo && variables.pacman.tool() == "apt" ) steps.append( variables.pacman.refreshArgv() );
-		if ( wantRepo ) steps.append( variables.pacman.upgradeArgv() );
-		if ( wantAur && len( helper ) ) steps.append( variables.aur.upgradeArgv( helper ) );
-		// the user's Flathub apps (installed by the catalog where a distribution has no package)
-		if ( wantRepo && variables.pacman.tool() != "pacman" && new bxos.util.Flatpak( variables.proc ).available() ) steps.append( new bxos.util.Flatpak( variables.proc ).upgradeArgv() );
-		var data = { scope: arguments.scope, steps: steps.map( function( s ) { return s.toList( " " ); } ), snapshot: snap.len() > 0 };
-		if ( !arguments.yes || arguments.dry ) {
-			var shown = data.steps.map( function( st ) { return "  " & st; } );
-			shown.append( snap.len() ? "A snapshot is taken first." : "No snapshot tool found (snapper or timeshift): the update runs without one." );
-			return variables.out.plan( "", data, arguments.asJson, arguments.dry, shown );
+		var out = { steps: [], labels: [], snapshot: snap.len() > 0, yay: false, helper: helper };
+		var isArch = variables.pacman.tool() == "pacman";
+		if ( arguments.ensureYay && isArch && wantAur && !len( helper ) ) {
+			out.steps.append( [ "sh", "-c", yayScript() ] );
+			out.labels.append( "install yay (sudo pacman -S yay, or yay-bin from the AUR)" );
+			out.yay = true;
+			helper = "yay";
+			out.helper = helper;
 		}
+		if ( snap.len() ) addStep( out, snap );
+		// apt upgrades from the lists of the last `apt update`: refresh them first (pacman -Syu and zypper dup refresh by themselves)
+		if ( wantRepo && variables.pacman.tool() == "apt" ) addStep( out, variables.pacman.refreshArgv() );
+		if ( wantRepo ) addStep( out, variables.pacman.upgradeArgv() );
+		if ( wantAur && len( helper ) ) addStep( out, variables.aur.upgradeArgv( helper ) );
+		// the user's Flathub apps (installed by the catalog where a distribution has no package)
+		if ( wantRepo && !isArch && new bxos.util.Flatpak( variables.proc ).available() ) addStep( out, new bxos.util.Flatpak( variables.proc ).upgradeArgv() );
+		return out;
+	}
+
+	/**
+	 * Adds one command to a systemSteps() result, with its text.
+	 *
+	 * @param out The struct being built (changed in place).
+	 * @param argv The command.
+	 *
+	 * @return The same struct.
+	 */
+	private function addStep( out, argv ) {
+		arguments.out.steps.append( arguments.argv );
+		arguments.out.labels.append( arguments.argv.toList( " " ) );
+		return arguments.out;
+	}
+
+	/**
+	 * Runs commands one after the other, naming each one in text mode as it starts, and stops at the first that fails.
+	 *
+	 * @param steps The argv arrays.
+	 * @param labels The same steps as text.
+	 * @param asJson True when the output is the --json envelope (nothing is printed on the way).
+	 * @param total The number of steps to count to (more when steps follow these).
+	 *
+	 * @return A struct { ok, failed, exitCode }: failed is the label of the step that failed.
+	 */
+	private function runSteps( steps, labels, asJson, total = 0 ) {
 		var n = 0;
-		for ( var s in steps ) {
+		var all = arguments.total > 0 ? arguments.total : arguments.steps.len();
+		for ( var s in arguments.steps ) {
 			n++;
-			if ( !arguments.asJson ) println( "[" & n & "/" & steps.len() & "] " & s.toList( " " ) );
+			if ( !arguments.asJson ) println( "[" & n & "/" & all & "] " & arguments.labels[ n ] );
 			var r = variables.proc.exec( s, 3600 );
 			if ( !arguments.asJson && len( trim( r.output ) ) ) println( trim( r.output ) );
-			if ( r.exitCode != 0 ) return variables.out.say( "failed", { error: s.toList( " " ) & " failed" }, arguments.asJson, [ "error: " & s.toList( " " ) & " failed (exit " & r.exitCode & ")" ] );
+			if ( r.exitCode != 0 ) return { ok: false, failed: arguments.labels[ n ], exitCode: r.exitCode };
 		}
+		return { ok: true, failed: "", exitCode: 0 };
+	}
+
+	/**
+	 * `update all [--yes] [--dry-run]`: the whole machine as one step. yay when it is missing (Arch), a snapshot, the repository packages,
+	 * the AUR packages, then the BxOS program and its images and wallpapers. The release information is checked before anything runs, and
+	 * the first step that fails stops the rest (the snapshot stays, to go back to).
+	 *
+	 * @param yes True to run; false shows the plan (exit 2).
+	 * @param asJson True for the --json envelope.
+	 * @param dry True for --dry-run (the plan, exit 0).
+	 *
+	 * @return The exit code: 0 done, 2 plan, 4 precondition, 5 the release information or a download failed, 6 a step failed.
+	 */
+	function all( yes, asJson, dry = false ) {
+		var pl = bxosPlan();
+		if ( pl.propsFail ) return propsFailure( pl.p, pl.chan, arguments.asJson );
+		if ( !pl.ok ) return variables.out.say( pl.kind, pl.data, arguments.asJson, pl.lines );
+		var sys = systemSteps( "all", true, "before bxos update all" );
+		var labels = duplicate( sys.labels );
+		for ( var b in pl.steps ) labels.append( b );
+		var data = { channel: pl.chan, latest: pl.p.version ?: "", snapshot: sys.snapshot, install_yay: sys.yay, steps: labels, update_binary: pl.binNeeded, update_assets: pl.assets.available };
+		if ( !arguments.yes || arguments.dry ) {
+			var shown = labels.map( function( st ) { return "  " & st; } );
+			shown.append( sys.snapshot ? "A snapshot is taken first, so you can go back to it from the boot menu or with snapper." : "No snapshot tool found (snapper or timeshift): the update runs without one." );
+			if ( !pl.binNeeded && !pl.assets.available ) shown.append( "BxOS is already on the latest " & pl.chan & " build." );
+			return variables.out.plan( "update everything", data, arguments.asJson, arguments.dry, shown );
+		}
+		var r = runSteps( sys.steps, sys.labels, arguments.asJson, labels.len() );
+		if ( !r.ok ) return variables.out.say( "failed", variables.text.merge( data, { error: r.failed & " failed" } ), arguments.asJson, [ "error: " & r.failed & " failed (exit " & r.exitCode & "). The steps after it did not run." & ( sys.snapshot ? " The snapshot taken first is there to go back to." : "" ) ] );
+		var lines = [ "The system packages are up to date." ];
+		if ( pl.steps.len() ) {
+			var n = sys.steps.len();
+			for ( var st in pl.steps ) { n++; if ( !arguments.asJson ) println( "[" & n & "/" & labels.len() & "] " & st ); }
+			var br = bxosRun( pl );
+			if ( !br.ok ) return variables.out.say( br.kind, variables.text.merge( data, { error: br.error } ), arguments.asJson, [ "error: " & br.error, "The system packages were updated; BxOS was not." ] );
+			for ( var l in br.lines ) lines.append( l );
+		} else {
+			lines.append( "BxOS is already on the latest " & pl.chan & " build." );
+		}
+		data.needs_reboot = new bxos.SystemUpdates( variables.cli, variables.proc.runner() ).rebootStale();
+		if ( data.needs_reboot ) lines.append( "A restart is needed to use the new kernel." );
+		return variables.out.say( "ok", data, arguments.asJson, lines );
+	}
+
+	/**
+	 * `system update [--repo|--aur|--all] [--yes] [--dry-run]`: a snapshot first (snapper or timeshift when present), then the repository
+	 * packages (`sudo pacman -Syu`, `zypper dup`, or `apt update` then `apt full-upgrade`, and the Flathub apps off Arch), the AUR packages
+	 * (yay or paru `-Sua`), or both (the default). Text mode names each step as it starts, so a terminal shows the snapshot and the progress.
+	 *
+	 * @param yes True to run; false shows the plan.
+	 * @param asJson True for the --json envelope.
+	 * @param scope "repo", "aur" or "all".
+	 * @param dry True for --dry-run.
+	 *
+	 * @return The exit code: 0 done, 2 plan, 4 no AUR helper for --aur, 6 a step failed.
+	 */
+	function systemUpdate( yes, asJson, scope = "all", dry = false ) {
+		var wantRepo = compare( arguments.scope, "aur" ) != 0;
+		var wantAur = compare( arguments.scope, "repo" ) != 0;
+		if ( !wantRepo && !len( variables.aur.updateHelper() ) ) return variables.out.say( "precondition", { error: "no AUR helper installed (yay or paru)" }, arguments.asJson, [ "error: no AUR helper installed (yay or paru), so there is nothing to update from the AUR" ] );
+		var sys = systemSteps( arguments.scope );
+		var data = { scope: arguments.scope, steps: sys.labels, snapshot: sys.snapshot };
+		if ( !arguments.yes || arguments.dry ) {
+			var shown = data.steps.map( function( st ) { return "  " & st; } );
+			shown.append( sys.snapshot ? "A snapshot is taken first." : "No snapshot tool found (snapper or timeshift): the update runs without one." );
+			return variables.out.plan( "", data, arguments.asJson, arguments.dry, shown );
+		}
+		var r = runSteps( sys.steps, sys.labels, arguments.asJson );
+		if ( !r.ok ) return variables.out.say( "failed", { error: r.failed & " failed" }, arguments.asJson, [ "error: " & r.failed & " failed (exit " & r.exitCode & ")" ] );
 		var lines = [ wantRepo && wantAur ? "The system is up to date." : ( wantRepo ? "The repository packages are up to date." : "The AUR packages are up to date." ) ];
 		data.needs_reboot = new bxos.SystemUpdates( variables.cli, variables.proc.runner() ).rebootStale();
 		if ( data.needs_reboot ) lines.append( "A restart is needed to use the new kernel." );

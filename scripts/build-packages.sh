@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Builds the BxOS packages for the CPU it runs on, as root in a clean Arch (x86_64) or Arch Linux ARM (aarch64) container:
 #   scripts/build-packages.sh OUTDIR [PACKAGE...]
-# Default packages: bxos-hyprbars on both CPUs; ghostty and bxos-xremap-hypr on aarch64 only (x86_64 gets them from Arch and the AUR).
+# Default packages: bxos-hyprbars and limine-snapper-sync (snapshots in the Limine boot menu of the Try images) on both CPUs; ghostty and
+# bxos-xremap-hypr on aarch64 only (x86_64 gets them from Arch and the AUR).
 # Each one is built with makepkg as a throwaway "builder" user, after root installs its dependencies with pacman. The finished
 # .pkg.tar.zst files land in OUTDIR; scripts/build-pkg-repo.sh turns them into the repository folder. Used by CI job 7.
 set -euo pipefail
@@ -9,7 +10,7 @@ out="${1:?output folder}"; shift
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cpu="$(uname -m)"
 if (( $# )); then pkgs=("$@"); else
-	pkgs=(bxos-hyprbars)
+	pkgs=(bxos-hyprbars limine-snapper-sync)
 	[[ "$cpu" == aarch64 ]] && pkgs+=(ghostty bxos-xremap-hypr)
 fi
 mkdir -p "$out"; out="$(cd "$out" && pwd)"

@@ -8,7 +8,7 @@
 --   Privacy   `security privacy`: DNS (the same data as the Network panel; Change DNS opens its DNS part), the Wi-Fi MAC default (`privacy mac random|stable|off`),
 --             AI and agents (the same data as the AI panel's Privacy view: `bxos privacy`, opened in full with `bxos tui privacy`), and the apps
 --             using the camera, microphone or screen right now.
---   Vulnerabilities `security vulns`: installed packages with known issues (arch-audit) and Update now (`bxos system update` in a terminal).
+--   Vulnerabilities `security vulns`: installed packages with known issues (arch-audit) and Update now (`bxos update all` in a terminal).
 
 local S = require("./sec.luau")
 
@@ -278,7 +278,7 @@ M.vulns = {
 		end
 		table.insert(out, S.row("vu-sum", rows[1] and "alert-triangle" or "circle-check", #rows == 0 and "No known issues" or (tostring(#rows) .. " packages have known issues"), tostring(fixable) .. " are fixed by updating.", {
 			S.button("vu-update", "Update now", "refresh", function()
-				S.terminal({ "system", "update", "--yes" })
+				S.terminal({ "update", "all", "--yes" })
 			end, fixable > 0 and "primary" or "outline"),
 		}, #rows == 0 and "primary" or "error"))
 		for i, r in ipairs(rows) do

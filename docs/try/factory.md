@@ -48,11 +48,12 @@ The image version is `YEAR.MONTH.BUILD`: `2026.12.1` is the first build from Dec
 
 | Partition | Size | Contents |
 | --- | --- | --- |
-| ESP (vfat) | 2 GiB | Limine and the kernels |
+| ESP (vfat) | 4 GiB | Limine, `limine.conf`, the kernel and initramfs, and the kernels kept for snapshot entries. Mounted at `/boot`, so pacman updates the kernel where Limine reads it |
 | Root (btrfs) | the rest | Subvolumes `@` (root), `@home`, `@log`, `@pkg`, `@snapshots` |
 
-- Limine boots the kernel. The snapper snapshots show in its menu, so a broken update can be rolled back from the boot menu.
-- snapper keeps a snapshot before each update (`bxos update` takes it), and BxTimeMachine shows them.
+- Limine boots the kernel from `/+BxOS` > `//Linux`. `limine-snapper-sync` (built into the `[bxos]` repository for both CPUs, its service enabled) adds each snapper snapshot under `//Snapshots`, so a broken update can be rolled back from the boot menu. A snapshot boots read-only with a throwaway writable layer (`systemd.volatile=overlay`). Booting a snapshot entry is not tested in CI yet.
+- snapper has a `root` config from the build, keeps a snapshot before each update (`bxos update all` takes one first), and BxTimeMachine shows them.
+- A pacman hook copies a new Limine loader to the ESP when the `limine` package updates.
 - `bxos-try-grow-root.service` grows the root to the disk's size on the first boot.
 
 ## Steps

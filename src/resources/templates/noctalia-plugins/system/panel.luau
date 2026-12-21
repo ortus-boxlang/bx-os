@@ -4,8 +4,11 @@
 --
 -- Updates (`bxos system updates --json`, every 60 s while open): the number waiting and the repo / AUR split, a banner when a restart is
 --   needed (a pending kernel, systemd or glibc update, or a kernel that was already replaced), a filter (All, Repo, AUR), the package list
---   (name, old -> new, repo or aur) and "Update all". That button opens a terminal that runs `bxos system update --yes`, so the snapshot
---   that comes first and the progress are on screen. Without `checkupdates` (pacman-contrib) the tab says so and offers to install it.
+--   (name, old -> new, repo or aur) and "Update all". That button opens a terminal that runs `bxos update all --yes` (yay when missing, a
+--   snapshot, the repository and AUR packages, then BxOS), so the snapshot that comes first and the progress are on screen. Without
+--   `checkupdates` (pacman-contrib) the tab says so and offers to install it. Above it, a BxOS card (`bxos update check --json`, every 10
+--   minutes while open): the running version, "Update BxOS" (`bxos update apply --yes`) when the channel has a newer build, and "Roll back"
+--   (`bxos update rollback --yes`) when an update kept the previous program.
 -- Backups (`bxos backup status --json`, every 60 s while open): a row per kind (config snapshots, system snapshots, files) with its last run,
 --   next run, size and health; a play button on a row and "Back up now" (all rows that can) run the rows' own commands in a terminal;
 --   "Open Time Machine" runs `bxos timemachine` there.
@@ -44,6 +47,12 @@ local bkFetchedMs = -REFRESH_MS
 local tk = nil -- data of `scheduler --json`
 local tkErr = nil
 local tkFetchedMs = -REFRESH_MS
+
+local bu = nil -- data of `update check --json` (BxOS itself)
+local buErr = nil
+local buLoading = false
+local BU_REFRESH_MS = 600000
+local buFetchedMs = -BU_REFRESH_MS
 
 local bl = nil -- data of `boxlang check --json`
 local blErr = nil
@@ -157,6 +166,32 @@ local function fetchBoxlang()
 	render()
 end
 
+-- `update check` exits 10 (ok false) when BxOS can be updated, and its data is still the answer, so it is read here and not with bxos.json
+local function fetchBxos()
+	if buLoading then
+		return
+	end
+	buLoading = true
+	buFetchedMs = noctalia.nowMs()
+	local started = noctalia.runAsync({ bxos.command(), "update", "check", "--json" }, function(res)
+		buLoading = false
+		local decoded = noctalia.json.decode(res.stdout or "")
+		if res.timedOut then
+			buErr = "bxos timed out"
+		elseif type(decoded) == "table" and type(decoded.data) == "table" and decoded.data.channel ~= nil then
+			bu = decoded.data
+			buErr = nil
+		else
+			buErr = (type(decoded) == "table" and type(decoded.data) == "table" and decoded.data.error) or "could not check for a BxOS update"
+		end
+		render()
+	end, 240000)
+	if not started then
+		buLoading = false
+		buErr = "could not start " .. bxos.command()
+	end
+end
+
 local function fetchTasks()
 	tkFetchedMs = noctalia.nowMs()
 	bxos.json({ "scheduler", "--json" }, function(data, err)
@@ -178,6 +213,9 @@ local function fetchCurrent()
 	end
 	if tab == "updates" then
 		fetchUpdates()
+		if noctalia.nowMs() - buFetchedMs >= BU_REFRESH_MS then
+			fetchBxos()
+		end
 	elseif tab == "backups" then
 		fetchBackups()
 	else
@@ -269,6 +307,73 @@ local function rebootBanner()
 	return notice("refresh-alert", "tertiary", stale and "Restart needed" or "Restart after updating", sub, "reboot")
 end
 
+-- The BxOS card on the Updates tab: the running version, Update BxOS when the channel has a newer build, Roll back when an update kept one.
+local function bxosCard(items)
+	local title = "BxOS"
+	local sub = "Checking for a BxOS update..."
+	local glyph = "loader"
+	local color = "on_surface_variant"
+	if bu ~= nil then
+		title = "BxOS " .. str(bu.version)
+		if bu.update_available == true then
+			local what = {}
+			if bu.binary_available == true then
+				table.insert(what, "the program")
+			end
+			if bu.assets_available == true then
+				table.insert(what, "images and wallpapers")
+			end
+			sub = "New on " .. str(bu.channel) .. ": " .. str(bu.latest) .. " (" .. table.concat(what, " and ") .. ")"
+			glyph = "circle-arrow-up"
+			color = "secondary"
+		else
+			sub = "Up to date on " .. str(bu.channel)
+			glyph = "circle-check"
+			color = "primary"
+		end
+	elseif buErr ~= nil then
+		sub = buErr
+		glyph = "alert-triangle"
+		color = "error"
+	end
+	local rowItems = {
+		ui.glyph({ name = glyph, size = 22, color = color }),
+		ui.column({ flexGrow = 1, gap = 1 }, {
+			ui.label({ text = title, fontSize = 13, fontWeight = "bold" }),
+			ui.label({ text = sub, fontSize = 11, color = "on_surface_variant", maxLines = 2 }),
+		}),
+	}
+	if bu ~= nil and bu.update_available == true then
+		table.insert(rowItems, ui.button({
+			key = "bxos-update",
+			text = "Update BxOS",
+			glyph = "download",
+			variant = "outline",
+			controlSize = "sm",
+			onClick = function()
+				inTerminal({ bx({ "update", "apply", "--yes" }) })
+				panel.close()
+			end,
+		}))
+	end
+	if bu ~= nil and bu.rollback_available == true then
+		local prev = str(bu.previous_version)
+		table.insert(rowItems, ui.button({
+			key = "bxos-rollback",
+			text = "Roll back",
+			glyph = "arrow-back-up",
+			variant = "ghost",
+			controlSize = "sm",
+			tooltip = prev ~= "" and ("Go back to BxOS " .. prev) or "Go back to the BxOS program the last update replaced",
+			onClick = function()
+				inTerminal({ bx({ "update", "rollback", "--yes" }) })
+				panel.close()
+			end,
+		}))
+	end
+	table.insert(items, ui.row({ key = "bxos-card", align = "center", gap = 8 }, rowItems))
+end
+
 local function updatesBody(items)
 	if upd == nil then
 		if updErr ~= nil then
@@ -358,23 +463,21 @@ local function updatesBody(items)
 end
 
 local function updatesFooter(items)
-	if upd == nil then
+	local total = upd ~= nil and num(upd.total) or 0
+	local bxosNew = bu ~= nil and bu.update_available == true
+	if total == 0 and not bxosNew then
 		return
 	end
-	local total = num(upd.total)
-	if total == 0 then
-		return
-	end
-	local snapshot = str(upd.snapshot_tool)
-	local note = snapshot ~= "" and ("A " .. snapshot .. " snapshot is taken first, then pacman, then the AUR. A terminal shows the progress.")
-		or "No snapshot tool found (snapper or timeshift): the update runs without one. A terminal shows the progress."
+	local snapshot = upd ~= nil and str(upd.snapshot_tool) or ""
+	local note = snapshot ~= "" and ("A " .. snapshot .. " snapshot is taken first, then pacman, the AUR and BxOS. A terminal shows the progress.")
+		or "No snapshot tool found (snapper or timeshift): the update runs without one. Packages first, then BxOS. A terminal shows the progress."
 	table.insert(items, ui.button({
 		key = "update-all",
 		text = "Update all",
 		glyph = "circle-arrow-up",
 		variant = "primary",
 		onClick = function()
-			inTerminal({ bx({ "system", "update", "--yes" }) })
+			inTerminal({ bx({ "update", "all", "--yes" }) })
 			panel.close()
 		end,
 	}))
@@ -713,6 +816,7 @@ table.insert(header, ui.button({ glyph = "close", variant = "ghost", controlSize
 		ui.separator({}),
 	}
 	if tab == "updates" then
+		bxosCard(sections)
 		updatesBody(sections)
 		updatesFooter(sections)
 	elseif tab == "backups" then
