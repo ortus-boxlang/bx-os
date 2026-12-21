@@ -1,11 +1,9 @@
 // Discover: models to download. Downloads in progress first (refreshed every 2 seconds), then the staff picks for this machine (tested by
 // BxOS), then GGUF models on Hugging Face (/ searches it; not tested by BxOS). Enter queues a download in the background (its plan first),
-// c cancels a download, x clears finished ones, h opens the model on Hugging Face. Reads `bxos ai discover [QUERY] --json` and
-// `bxos ai downloads --json`.
-class AiDiscoverProvider {
-	function init( demo = false ) { variables.demo = arguments.demo; variables.proc = new bxos.util.Proc(); return this; }
+// c cancels a download, x clears finished ones, h opens the model on Hugging Face. Reads the AiLocal model (what `bxos ai discover` and
+// `bxos ai downloads` show).
+class extends="bxos.ui.BaseUi" {
 	function id() { return "ai-discover"; }
-	function icon() { return new bxos.ui.app.ControlCenterPages().icon( "ai-discover" ); }
 	function title() { return "Discover"; }
 	function hint() { return "models for this machine: staff picks tested by BxOS, and GGUF models on Hugging Face (/ searches)"; }
 	function emptyText() { return "Nothing found. / searches Hugging Face."; }
@@ -70,13 +68,18 @@ class AiDiscoverProvider {
 		return rows;
 	}
 
+	/**
+	 * Reads the rows of this page: made-up rows in demo mode, otherwise what the model classes report (called in this process, no new bxos).
+	 *
+	 * @param q The text typed after the search key (only some pages use it; "" for none).
+	 *
+	 * @return An array of row structs.
+	 */
 	function load( q = "" ) {
 		if ( variables.demo ) return rowsFrom( demoDownloads(), demoFound( arguments.q ) );
-		var a = [ "ai", "discover" ];
-		if ( len( trim( arguments.q ) ) ) a.append( trim( arguments.q ) );
 		// the search is slow (Hugging Face); the 2-second refresh only reads the queue again
-		if ( arguments.q != ( variables.lastQ ?: "~" ) ) { variables.found = variables.proc.selfData( a, 60 ); variables.lastQ = arguments.q; }
-		return rowsFrom( variables.proc.selfData( [ "ai", "downloads" ], 10 ), variables.found );
+		if ( arguments.q != ( variables.lastQ ?: "~" ) ) { variables.found = new bxos.models.ai.AiLocal().discover( trim( arguments.q ), {} ).data; variables.lastQ = arguments.q; }
+		return rowsFrom( new bxos.models.ai.AiLocal().downloads( "list", "" ).data, variables.found );
 	}
 
 	function demoDownloads() {
