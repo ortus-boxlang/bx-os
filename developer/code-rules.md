@@ -54,7 +54,7 @@ Why: it gives backup, atomic replace and a journal, so `config restore` works. T
 Why: a typo must not become a wrong exit code. Use `out.usage` (2), `out.precondition` (4), `out.failed` (6). Do not invent new codes: the table in the [command contract](../architecture/COMMAND-CONTRACT.md) is the only list. An unknown command or flag exits 2.
 
 **12. A new command is an entry in `docs/reference/cli.json` and a `case` in `src/bxos/Entry.bx`.**
-Why: `gen-docs.sh` fails when the two disagree. Usage text is `new bxos.CommandSpec().usage( "name" )`, never a string. See [Add a command](add-a-command.md).
+Why: `gen-docs.sh` fails when the two disagree. Usage text is `new bxos.models.help.CommandSpec().usage( "name" )`, never a string. See [Add a command](add-a-command.md).
 
 **13. Plans and dry runs are `Out.plan` (`util/Mutation`) (ratchet).**
 Why: the wording and exit code are part of the contract. Write "Nothing was changed" nowhere else. A command that changes none of your files and only starts a program or flips your own setting acts at once and documents it.
