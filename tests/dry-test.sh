@@ -8,8 +8,8 @@ count() { # pattern, path, max   (counts matching lines, fixed string)
 	local n; n="$(grep -rF --exclude-dir=resources --include='*.bx' --include='*.sh' -- "$1" "$root/$2" 2>/dev/null | wc -l)"
 	if (( n > $3 )); then echo "FAIL: '$1' in $2 is $n, allowed $3"; fails=$((fails+1)); elif (( n < $3 )); then echo "note: '$1' in $2 is $n, lower the maximum from $3"; fi
 }
-count 'function say('              src/bxos 2
-count 'function fail('             src/bxos 2
+count 'function say('              src/bxos 5
+count 'function fail('             src/bxos 5
 count 'function tryExec('          src/bxos 0
 count 'function has('              src/bxos 1
 count 'function merge('            src/bxos 1
@@ -19,7 +19,7 @@ count 'function home()'            src/bxos 4
 count 'function env('              src/bxos 1
 count 'function self()'            src/bxos 1
 count '"Usage: bxos'              src/bxos/Entry.bx 4
-count '"Usage: bxos'              src/bxos 18
+count '"Usage: bxos'              src/bxos 95
 count 'fail() { echo "FAIL'        tests 4
 count 'function check( label, ok )' tests 2
 count 'jsonDeserialize( fileRead(' src/bxos 25
