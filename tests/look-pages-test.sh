@@ -52,8 +52,8 @@ tabs() { local s='' i; for ((i = 0; i < $1; i++)); do s+="|$TAB"; done; printf '
 
 # ---- the Control Center: Look page, and the Themes page by name ----
 echo '{"name":"nord","mode":"theme"}' > "$tmp/cfg/bxos/theme.json"
-printf '#!/usr/bin/env bash\ncase "$*" in\n "appearance bar layout status --json") echo "{\\"ok\\":true,\\"data\\":{\\"layout\\":\\"dense\\",\\"dock\\":false}}";;\n "appearance appgrid status --json") echo "{\\"ok\\":true,\\"data\\":{\\"appgrid\\":\\"terminal\\"}}";;\n *) echo "{}";;\nesac\n' > "$tmp/self"; chmod +x "$tmp/self"
-export BXOS_SELF="$tmp/self"
+# the Look page reads the Appearance models in this process: seed the state they read (appearance.json in the config home)
+echo '{"bar":{"layout":"dense"},"dock":{"mode":"off"},"appgrid":"terminal"}' > "$tmp/cfg/bxos/appearance.json"
 WAIT="quit" KEYS="q" play "$tmp/cc.out" "$binary" tui look || fail "tui look did not exit on q"
 grep -q 'Top bar layout' "$tmp/cc.out" && grep -q 'Dense' "$tmp/cc.out" && grep -q 'Terminal-style grid' "$tmp/cc.out" || fail 'the Look page did not show the status values'
 grep -q 'dock off' "$tmp/cc.out" || fail 'a dock that is off is said in the preview'
