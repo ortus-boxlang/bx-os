@@ -1,0 +1,583 @@
+/**
+ * The BxOS login screen: greetd and Noctalia Greeter.
+ *
+ * CachyOS switched its Hyprland + Noctalia edition from SDDM to noctalia-greeter in 2026. BxOS follows that: enable installs the two
+ * packages, points greetd at the greeter session, writes a small administrator-owned greeter.toml, disables any other display manager,
+ * enables greetd and preselects the BxOS Wayland session. The greeter handles user selection and power actions itself, and sync copies
+ * the desktop appearance to it. Every mutation shows a plan and needs --yes.
+ * Results: ok, plan without --yes, precondition (root, systemd not running, no greeter), failed (a step failed).
+ * Used by bxos.commands.login (one class per verb) and bxos.models.session.Session.
+ */
+class extends="bxos.core.BaseModel" {
+	/**
+	 * Creates the login-screen manager.
+	 *
+	 * @param runner An optional command runner for tests.
+	 *
+	 * @return This class.
+	 */
+	function init( runner = "" ) {
+		variables.environ = new bxos.util.Env();
+		variables.inst = new bxos.Installer( arguments.runner );
+		variables.proc = variables.inst.proc();
+		variables.out = outcome();
+		variables.systemd = new bxos.util.Systemd( variables.proc );
+		variables.pacman = new bxos.util.Pacman( variables.proc );
+		return this;
+	}
+
+	/** @return The greetd config file; BXOS_GREETD_CONF overrides it for tests. */
+	function greetdConf() { return variables.environ.get( "BXOS_GREETD_CONF", "/etc/greetd/config.toml" ); }
+	/** @return The Noctalia Greeter state directory; BXOS_GREETER_STATE overrides it for tests. */
+	function stateDir() { return variables.environ.get( "BXOS_GREETER_STATE", "/var/lib/noctalia-greeter" ); }
+	/** @return The administrator-owned greeter config. */
+	function greeterConf() { return stateDir() & "/greeter.toml"; }
+	/** @return The BxOS Wayland session file; BXOS_SESSION_INSTALL_DIR overrides its folder for tests. */
+	function sessionFile() {
+		var dir = variables.environ.get( "BXOS_SESSION_INSTALL_DIR", "/usr/share/wayland-sessions" );
+		return dir & "/bxos.desktop";
+	}
+	/** @return The greetd wrapper command; BXOS_GREETER_SESSION overrides it for tests. */
+	function sessionBin() { return variables.environ.get( "BXOS_GREETER_SESSION", "/usr/bin/noctalia-greeter-session" ); }
+	/** @return The persisted state file that remembers which display manager BxOS replaced. */
+	function stateFile() { return variables.environ.state( "login-greeter.json" ); }
+	/** @return The packages the login screen needs, in Arch names (the same names exist on all four supported distributions). */
+	function packages() { return [ "greetd", "noctalia-greeter", "polkit", "accountsservice" ]; }
+
+	/**
+	 * The Name= of the BxOS session, read from its desktop file.
+	 *
+	 * @return The session name, "BxOS" when no desktop file is installed.
+	 */
+	function sessionName() {
+		var f = sessionFile();
+		if ( !fileExists( f ) ) return "BxOS";
+		for ( var line in listToArray( fileRead( f ), chr( 10 ) ) ) if ( left( line, 5 ) == "Name=" ) return mid( line, 6, len( line ) );
+		return "BxOS";
+	}
+
+	/**
+	 * The Exec= of the BxOS session, used for greetd automatic login.
+	 *
+	 * @return The session command, "uwsm start -e -D Hyprland hyprland.desktop" when no desktop file is installed.
+	 */
+	function sessionCommand() {
+		var f = sessionFile();
+		if ( !fileExists( f ) ) return "uwsm start -e -D Hyprland hyprland.desktop";
+		for ( var line in listToArray( fileRead( f ), chr( 10 ) ) ) if ( left( line, 5 ) == "Exec=" ) return mid( line, 6, len( line ) );
+		return "uwsm start -e -D Hyprland hyprland.desktop";
+	}
+
+	/**
+	 * The current user name.
+	 *
+	 * @return The USER environment value, or the name id -un prints; "" when it cannot be told.
+	 */
+	function user() {
+		var u = variables.environ.get( "USER", "" );
+		if ( len( u ) ) return u;
+		var r = variables.proc.exec( [ "id", "-un" ], 10 );
+		return r.exitCode == 0 ? trim( r.output ) : "";
+	}
+
+	/**
+	 * The display manager currently behind display-manager.service.
+	 *
+	 * @return The unit name (for example gdm.service), "" when there is none or it cannot be read.
+	 */
+	function displayManager() {
+		// -e, not -f: -f also answers for a link that does not exist (a fresh system), naming display-manager.service itself
+		var r = variables.proc.exec( [ "readlink", "-e", "/etc/systemd/system/display-manager.service" ], 10 );
+		if ( r.exitCode != 0 ) return "";
+		return listLast( trim( r.output ), "/" );
+	}
+
+	/**
+	 * What is installed and what the login screen currently uses.
+	 *
+	 * @return A struct { greetd, greeter, helper, session, display_manager, config, greeter_config, enabled }.
+	 */
+	function facts() {
+		var f = variables.inst;
+		return {
+			greetd: f.hasCommand( "greetd" ),
+			greeter: f.hasCommand( "noctalia-greeter" ),
+			helper: f.hasCommand( "noctalia-greeter-apply-appearance" ),
+			session: fileExists( sessionFile() ),
+			display_manager: displayManager(),
+			config: fileExists( greetdConf() ),
+			greeter_config: fileExists( greeterConf() ),
+			enabled: variables.systemd.available() && variables.systemd.enabled( "greetd" )
+		};
+	}
+
+	/**
+	 * The session pinned in greeter.toml, or "" when the greeter has no administrator default.
+	 *
+	 * @return The session name from [session] default, or "".
+	 */
+	function configuredSession() {
+		var f = greeterConf();
+		if ( !fileExists( f ) ) return "";
+		return new bxos.util.Ini().get( fileRead( f ), "session", "default" );
+	}
+
+	/**
+	 * Replaces the [session] default key in greeter.toml, keeping every other line.
+	 *
+	 * @param text The existing greeter.toml.
+	 * @param target The session name to pin.
+	 *
+	 * @return The new config as a string.
+	 */
+	function mergeSession( text, target ) {
+		var out = [];
+		var lines = len( arguments.text ) ? listToArray( arguments.text, chr( 10 ) ) : [];
+		var section = ""; var saw = false;
+		for ( var line in lines ) {
+			var t = trim( line );
+			if ( len( t ) && left( t, 1 ) == "[" && right( t, 1 ) == "]" ) {
+				if ( section == "[session]" && !saw ) out.append( 'default = "' & replace( arguments.target, '"', '\"', "all" ) & '"' );
+				section = t;
+				if ( section == "[session]" ) saw = true;
+				out.append( line );
+				continue;
+			}
+			if ( section == "[session]" && left( t, 8 ) == "default=" ) { saw = true; out.append( 'default = "' & replace( arguments.target, '"', '\"', "all" ) & '"' ); continue; }
+			out.append( line );
+		}
+		if ( section == "[session]" && !saw ) out.append( 'default = "' & replace( arguments.target, '"', '\"', "all" ) & '"' );
+		if ( !saw ) {
+			if ( out.len() && len( trim( out[ out.len() ] ) ) ) out.append( "" );
+			out.append( "[session]" );
+			out.append( 'default = "' & replace( arguments.target, '"', '\"', "all" ) & '"' );
+		}
+		return out.toList( chr( 10 ) );
+	}
+
+	/**
+	 * The installed sessions, read from the desktop files (name and filename both count).
+	 *
+	 * @return An array of names and desktop filenames.
+	 */
+	function knownSessions() {
+		var out = [];
+		var dirs = listToArray( variables.environ.get( "BXOS_SESSION_DIRS", getDirectoryFromPath( sessionFile() ) ), ":" );
+		for ( var dir in dirs ) {
+			if ( !directoryExists( dir ) ) continue;
+			for ( var f in directoryList( dir, false, "name" ) ) {
+				if ( !reFind( "\.desktop$", f ) ) continue;
+				out.append( f );
+				for ( var line in listToArray( fileRead( dir & "/" & f ), chr( 10 ) ) ) if ( left( line, 5 ) == "Name=" ) { out.append( mid( line, 6, len( line ) ) ); break; }
+			}
+		}
+		return out;
+	}
+
+	/**
+	 * `session set`: pins which session the greeting screen starts, on greetd installations.
+	 *
+	 * @param target The session name or desktop filename.
+	 * @param yes True to apply.
+	 * @param dry True for a dry run.
+	 *
+	 * @return The recorded result: ok, plan, precondition or failed.
+	 */
+	function setSession( target, yes, dry ) {
+		if ( variables.proc.isRoot() ) return variables.out.precondition( "Run as a regular user; sudo is used for the write", false );
+		if ( !arrayFind( knownSessions().map( function( s ) { return lCase( s ); } ), lCase( arguments.target ) ) ) return variables.out.precondition( "Unknown session: " & arguments.target, false );
+		var f = greeterConf();
+		var text = fileExists( f ) ? fileRead( f ) : greeterTomlLines().toList( chr( 10 ) );
+		var staging = variables.environ.cache( "greeter-session" );
+		var commands = [ [ "sudo", "install", "-d", "-m", "755", "-o", "greeter", "-g", "greeter", stateDir() ] ];
+		if ( fileExists( f ) ) commands.append( [ "sudo", "cp", "-n", f, f & ".bxos-backup" ] );
+		commands.append( [ "sudo", "install", "-m", "644", staging & "/greeter.toml", f ] );
+		var data = { target: arguments.target, config: f, commands: commands.map( function( c ) { return c.toList( " " ).replace( staging, "STAGE" ); } ) };
+		var shown = [ "greeter: start " & arguments.target & " by default" ];
+		for ( var c in data.commands ) shown.append( c );
+		if ( arguments.dry || !arguments.yes ) return variables.out.plan( "session set " & arguments.target, data, false, arguments.dry, shown );
+		try {
+			directoryCreate( staging, true, true );
+			fileWrite( staging & "/greeter.toml", mergeSession( text, arguments.target ) );
+			for ( var c in commands ) {
+				var r = variables.proc.exec( c, 60 );
+				if ( r.timeout || r.exitCode != 0 ) return variables.out.failed( c.toList( " " ).replace( staging, "STAGE" ) & " failed: " & variables.proc.why( r ), false );
+			}
+		} catch ( any e ) { return variables.out.failed( "could not write " & f & ": " & e.message, false ); }
+		if ( directoryExists( staging ) ) { try { directoryDelete( staging, true ); } catch ( any e ) {} }
+		return variables.out.say( "ok", data, false, [ "The greeting screen now starts " & arguments.target & "." ] );
+	}
+
+	/**
+	 * The administrator-owned greeter.toml BxOS writes. It never pins a user, so the greeter's user picker stays available.
+	 *
+	 * @return An array of TOML lines.
+	 */
+	function greeterTomlLines() {
+		return [
+			"# Written by bxos (login enable). Change it freely: `bxos login enable` only replaces its own file.",
+			'[session]',
+			'default = "' & replace( sessionName(), '"', '\"', "all" ) & '"',
+			'',
+			'# The BxOS wallpaper and palette reach the greeter through `bxos login sync`.',
+			'[appearance]',
+			"hide_logo = true",
+			'power_buttons_position = "bottom-right"',
+			'scheme_selector_position = "top-right"',
+			'',
+			'[appearance.wallpaper]',
+			'fill_mode = "crop"',
+			"blur = 0.2",
+			"tint = 0.25",
+			'',
+			'[clock]',
+			"enabled = true",
+			'time_format = "{:%H:%M}"'
+		];
+	}
+
+	/**
+	 * The greetd config BxOS writes when there is no config yet.
+	 *
+	 * @return An array of TOML lines.
+	 */
+	function greetdTomlLines() {
+		return [
+			"# Written by bxos (login enable).",
+			"[default_session]",
+			'command = "' & sessionBin() & '"',
+			'user = "greeter"'
+		];
+	}
+
+	/**
+	 * Merges the BxOS default_session into an existing greetd config, keeping every other line and section.
+	 *
+	 * @param text The existing config.toml (empty when there is none).
+	 *
+	 * @return The merged config as a string.
+	 */
+	function mergeGreetd( text ) {
+		var out = [];
+		var lines = len( arguments.text ) ? listToArray( arguments.text, chr( 10 ) ) : [];
+		var section = ""; var saw = false; var sawCommand = false; var sawUser = false;
+		for ( var line in lines ) {
+			var t = trim( line );
+			if ( len( t ) && left( t, 1 ) == "[" && right( t, 1 ) == "]" ) {
+				if ( section == "[default_session]" ) appendDefaultSession( out, sawCommand, sawUser );
+				section = t;
+				if ( section == "[default_session]" ) { saw = true; sawCommand = false; sawUser = false; }
+				out.append( line );
+				continue;
+			}
+			// greetd's own file writes `command = "..."`; a key seen again (an older merge that appended) is dropped, so the TOML stays valid
+			if ( section == "[default_session]" && reFind( "^command\s*=", t ) ) { if ( !sawCommand ) out.append( 'command = "' & sessionBin() & '"' ); sawCommand = true; continue; }
+			if ( section == "[default_session]" && reFind( "^user\s*=", t ) ) { if ( !sawUser ) out.append( 'user = "greeter"' ); sawUser = true; continue; }
+			out.append( line );
+		}
+		if ( section == "[default_session]" ) appendDefaultSession( out, sawCommand, sawUser );
+		if ( !saw ) {
+			if ( out.len() && len( trim( out[ out.len() ] ) ) ) out.append( "" );
+			for ( var l in greetdTomlLines() ) if ( l != "# Written by bxos (login enable)." ) out.append( l );
+		}
+		// a final newline, so a line someone appends later starts on its own line
+		return out.toList( chr( 10 ) ) & chr( 10 );
+	}
+
+	/**
+	 * Appends the two default_session keys when they were not in the source section.
+	 *
+	 * @param out The array of lines to append to.
+	 * @param sawCommand True when the source already had a command line.
+	 * @param sawUser True when the source already had a user line.
+	 *
+	 * @return Nothing; the array is changed in place.
+	 */
+	function appendDefaultSession( out, sawCommand, sawUser ) {
+		if ( !arguments.sawCommand ) arguments.out.append( 'command = "' & sessionBin() & '"' );
+		if ( !arguments.sawUser ) arguments.out.append( 'user = "greeter"' );
+	}
+
+	/**
+	 * Stages the files the plan installs, so a failed step never leaves a half-written config.
+	 *
+	 * @param staging The scratch directory.
+	 *
+	 * @return Nothing.
+	 */
+	function stage( staging ) {
+		directoryCreate( arguments.staging, true, true );
+		var conf = greetdConf();
+		var text = fileExists( conf ) ? fileRead( conf ) : greetdTomlLines().toList( chr( 10 ) );
+		fileWrite( arguments.staging & "/config.toml", mergeGreetd( text ) );
+		fileWrite( arguments.staging & "/greeter.toml", greeterTomlLines().toList( chr( 10 ) ) );
+	}
+
+	/**
+	 * The steps `login enable` runs, in order.
+	 *
+	 * @param staging The scratch directory for the files the steps install.
+	 *
+	 * @return An array of step structs { id, title, commands }.
+	 */
+	function enablePlan( staging ) {
+		var f = facts();
+		var steps = [];
+		var missing = [];
+		for ( var p in packages() ) if ( !variables.inst.hasCommand( p ) ) missing.append( p );
+		if ( missing.len() ) steps.append( { id: "packages", title: "install " & missing.toList( " " ), commands: [ variables.pacman.installArgv( missing, false ) ] } );
+		steps.append( { id: "stage", title: "stage the greetd and BxOS greeter config", stage: true, commands: [] } );
+		var confCmds = [];
+		if ( fileExists( greetdConf() ) ) confCmds.append( [ "sudo", "cp", "-n", greetdConf(), greetdConf() & ".bxos-backup" ] );
+		confCmds.append( [ "sudo", "install", "-D", "-m", "644", arguments.staging & "/config.toml", greetdConf() ] );
+		steps.append( { id: "greetd-config", title: "install " & greetdConf() & ( fileExists( greetdConf() ) ? " (backup: " & greetdConf() & ".bxos-backup)" : "" ), commands: confCmds } );
+		steps.append( { id: "greeter-state", title: "create " & stateDir() & " and initialize the greeter state", commands: [
+					[ "sudo", "install", "-d", "-m", "750", "-o", "greeter", "-g", "greeter", stateDir() ],
+					[ "sudo", "noctalia-greeter-apply-appearance", "--setup-system" ]
+				] } );
+		if ( !f.greeter_config || findNoCase( "Written by bxos", fileRead( greeterConf() ) ) ) {
+			steps.append( { id: "greeter-config", title: "write " & greeterConf() & " (BxOS session, logo hidden)", commands: [
+						[ "sudo", "install", "-m", "644", arguments.staging & "/greeter.toml", greeterConf() ]
+					] } );
+		}
+		var dm = f.display_manager;
+		if ( len( dm ) && dm != "greetd.service" ) steps.append( { id: "display-manager", title: "disable " & dm & " so it does not fight greetd for the login screen", commands: [
+					variables.systemd.disableArgv( [ dm ], false, true )
+				] } );
+		if ( variables.systemd.available() ) steps.append( { id: "greetd", title: "enable and start greetd", commands: [
+					variables.systemd.enableArgv( [ "greetd.service" ], false, true )
+				] } );
+		steps.append( { id: "remember", title: "remember the previous display manager for `login disable`", commands: [], remember: true } );
+		return steps;
+	}
+
+	/**
+	 * The steps `login disable` runs: put the old display manager back and remove what enable added.
+	 *
+	 * @return An array of step structs { id, title, commands }.
+	 */
+	function disablePlan() {
+		var old = readState();
+		var steps = [];
+		if ( variables.systemd.available() ) steps.append( { id: "greetd", title: "stop and disable greetd", commands: [ variables.systemd.disableArgv( [ "greetd.service" ], false, true ) ] } );
+		if ( len( old.display_manager ) && old.display_manager != "greetd.service" ) steps.append( { id: "display-manager", title: "re-enable " & old.display_manager, commands: [ variables.systemd.enableArgv( [ old.display_manager ], false, true ) ] } );
+		for ( var f in [ { id: "greeter-config", path: greeterConf() }, { id: "greetd-config", path: greetdConf() & ".bxos-backup", target: greetdConf() } ] ) {
+			if ( !fileExists( f.path ) ) continue;
+			steps.append( { id: f.id, title: "restore " & ( f.target ?: f.path ), commands: structKeyExists( f, "target" ) ? [ [ "sudo", "install", "-m", "644", f.path, f.target ] ] : [ [ "sudo", "rm", "-f", f.path ] ] } );
+		}
+		steps.append( { id: "state", title: "forget the saved display manager", commands: [], forget: true } );
+		return steps;
+	}
+
+	/** @return The saved state struct; display_manager is "" when nothing was saved. */
+	function readState() {
+		var f = stateFile();
+		if ( !fileExists( f ) ) return { display_manager: "" };
+		try {
+			var j = new bxos.util.Json().read( f );
+			return isStruct( j ) && structKeyExists( j, "display_manager" ) ? j : { display_manager: "" };
+		} catch ( any e ) { return { display_manager: "" }; }
+	}
+
+	/**
+	 * Writes or removes the persisted state.
+	 *
+	 * @param state The struct to save.
+	 * @param forget True to delete the file instead.
+	 *
+	 * @return Nothing.
+	 */
+	function writeState( state, forget = false ) {
+		var f = stateFile();
+		if ( arguments.forget ) { if ( fileExists( f ) ) fileDelete( f ); return; }
+		directoryCreate( getDirectoryFromPath( f ), true, true );
+		fileWrite( f, jsonSerialize( arguments.state ) & chr( 10 ) );
+	}
+
+	/**
+	 * Copies the active BxOS appearance to the greeter through Noctalia IPC.
+	 *
+	 * @return A struct { state, output }: state is applied, not installed, not running or failed.
+	 */
+	function sync() {
+		if ( !variables.inst.hasCommand( "noctalia" ) ) return { state: "not installed", output: "" };
+		if ( !variables.inst.hasCommand( "noctalia-greeter" ) ) return { state: "not installed", output: "" };
+		var r = variables.proc.exec( [ "noctalia", "msg", "greeter-sync" ], 60 );
+		return { state: r.exitCode == 0 ? "applied" : "not running", output: trim( r.output ) };
+	}
+
+	/**
+	 * `login status`: what is installed and which display manager runs.
+	 *
+	 *
+	 * @return The recorded result (ok).
+	 */
+	function status() {
+		var f = facts();
+		var lines = [ "greetd: " & ( f.greetd ? "installed" : "missing" ) & ", noctalia-greeter: " & ( f.greeter ? "installed" : "missing" ),
+			"display manager: " & ( len( f.display_manager ) ? f.display_manager : "none found" ),
+			"greetd enabled: " & ( f.enabled ? "yes" : "no" ),
+			"BxOS session: " & ( f.session ? sessionName() : "not installed" ) ];
+		if ( !f.greeter_config ) lines.append( "BxOS greeter config: not installed (run: bxos login enable --yes)" );
+		return variables.out.say( "ok", f, false, lines );
+	}
+
+	/**
+	 * `login enable|disable`: show the plan, then run its steps with --yes.
+	 *
+	 * @param verb "enable" or "disable".
+	 * @param yes True to apply.
+	 * @param dry True for a dry run.
+	 *
+	 * @return The recorded result: ok, plan, precondition or failed (a step failed).
+	 */
+	function run( verb, yes, dry ) {
+		if ( !arrayFind( [ "enable", "disable" ], arguments.verb ) ) return variables.out.usage( "usage: bxos login status | enable | disable | sync | autologin on|off [--yes] [--dry-run]", false );
+		if ( variables.proc.isRoot() ) return variables.out.precondition( "Run as a regular user; sudo is used for the steps that need it", false );
+		var staging = variables.environ.cache( "login-greeter" );
+		var steps = arguments.verb == "enable" ? enablePlan( staging ) : disablePlan();
+		var shown = [];
+		for ( var s in steps ) {
+			shown.append( s.id & ": " & s.title );
+			for ( var c in ( s.commands ?: [] ) ) shown.append( "    " & c.toList( " " ).replace( staging, "STAGE" ) );
+		}
+		var data = { steps: steps.map( function( s ) { return { id: s.id, title: s.title }; } ), done: [], failed: [] };
+		if ( arguments.dry || !arguments.yes ) return variables.out.plan( "login " & arguments.verb, data, false, arguments.dry, shown );
+		if ( arguments.verb == "enable" ) {
+			try { stage( staging ); } catch ( any e ) { return variables.out.failed( "could not stage the login config: " & e.message, false ); }
+		}
+		var done = facts();
+		var code = "ok";
+		for ( var s in steps ) {
+			var bad = "";
+			for ( var c in ( s.commands ?: [] ) ) {
+				var r = variables.proc.exec( c, 120 );
+				if ( r.timeout || r.exitCode != 0 ) { bad = "exit " & ( r.timeout ? 124 : r.exitCode ) & ": " & variables.proc.why( r ); break; }
+			}
+			if ( s.remember ?: false ) writeState( { display_manager: done.display_manager } );
+			if ( s.forget ?: false ) writeState( {}, true );
+			if ( len( bad ) ) { data.failed.append( { id: s.id, error: bad } ); code = "failed"; break; }
+			data.done.append( s.id );
+		}
+		if ( directoryExists( staging ) ) { try { directoryDelete( staging, true ); } catch ( any e ) {} }
+		var out = [];
+		for ( var d in data.done ) out.append( "Done: " & d );
+		for ( var f in data.failed ) out.append( "Failed: " & f.id & " (" & f.error & ")" );
+		if ( code == "ok" && arguments.verb == "enable" && !variables.systemd.available() ) out.append( "note: systemd is not running here; greetd will start at the next boot" );
+		if ( code == "ok" && arguments.verb == "enable" ) out.append( "Log out to see the BxOS login screen. Run `bxos login sync` to copy the active theme to it." );
+		return variables.out.say( code, data, false, out );
+	}
+
+	/**
+	 * `login sync`: copy the active wallpaper, palette and font to the greeting screen.
+	 *
+	 *
+	 * @return The recorded result: ok, precondition (the greeter is not installed) or failed (the sync failed).
+	 */
+	function syncCommand() {
+		var s = sync();
+		if ( s.state == "not installed" ) return variables.out.precondition( "Noctalia Greeter is not installed; run `bxos login enable --yes`", false );
+		if ( s.state == "failed" || s.state == "not running" ) return variables.out.failed( "greeter sync failed: " & s.output, false );
+		return variables.out.say( "ok", s, false, [ "Login screen now follows the active BxOS theme." ] );
+	}
+
+	/**
+	 * Whether the root filesystem is on LUKS, read from findmnt and lsblk without touching other login classes.
+	 *
+	 * @return A struct { known, encrypted, source }; known is false when the tools cannot answer.
+	 */
+	function rootEncrypted() {
+		var src = variables.proc.exec( [ "findmnt", "-n", "-o", "SOURCE", "/" ], 10 );
+		if ( src.exitCode != 0 || !len( trim( src.output ) ) ) return { known: false, encrypted: false, source: "" };
+		var dev = reReplace( trim( src.output ), "\[.*\]$", "" );
+		var t = variables.proc.exec( [ "lsblk", "-s", "-n", "-o", "TYPE", dev ], 10 );
+		if ( t.exitCode != 0 ) return { known: false, encrypted: false, source: dev };
+		var types = listToArray( t.output, chr( 10 ) ).map( function( x ) { return trim( x ); } );
+		return { known: true, encrypted: arrayFind( types, "crypt" ) > 0, source: dev };
+	}
+
+	/**
+	 * `login autologin on|off`: greetd's initial_session, only safe when the root disk is encrypted.
+	 *
+	 * @param state "on" or "off".
+	 * @param yes True to apply.
+	 * @param dry True for a dry run.
+	 *
+	 * @return The recorded result: ok, plan, precondition or failed (a step failed).
+	 */
+	function autologin( state, yes, dry ) {
+		if ( !arrayFind( [ "on", "off" ], arguments.state ) ) return variables.out.usage( "usage: bxos login autologin on | off [--yes] [--dry-run]", false );
+		if ( variables.proc.isRoot() ) return variables.out.precondition( "Run as a regular user; sudo is used for the steps that need it", false );
+		var root = rootEncrypted();
+		if ( arguments.state == "on" ) {
+			if ( !root.known ) return variables.out.precondition( "Could not tell whether the root disk is encrypted, so automatic login is not turned on", false );
+			if ( !root.encrypted ) return variables.out.precondition( "Your root disk is not encrypted. Automatic login would leave the machine open to anyone who turns it on", false );
+			if ( !len( user() ) ) return variables.out.precondition( "Could not tell which user to log in", false );
+		}
+		var staging = variables.environ.cache( "login-autologin" );
+		var text = fileExists( greetdConf() ) ? fileRead( greetdConf() ) : greetdTomlLines().toList( chr( 10 ) );
+		var content = autologinToml( text, arguments.state );
+		var cmd = [];
+		if ( fileExists( greetdConf() ) ) cmd.append( [ "sudo", "cp", "-n", greetdConf(), greetdConf() & ".bxos-backup" ] );
+		cmd.append( [ "sudo", "install", "-m", "644", staging & "/config.toml", greetdConf() ] );
+		var data = { state: arguments.state, user: user(), commands: cmd.map( function( c ) { return c.toList( " " ).replace( staging, "STAGE" ); } ) };
+		var shown = [ "greetd: " & ( arguments.state == "on" ? "start the BxOS session for " & user() & " without a password" : "show the user picker again" ) ];
+		for ( var c in data.commands ) shown.append( c );
+		if ( arguments.dry || !arguments.yes ) return variables.out.plan( "login autologin " & arguments.state, data, false, arguments.dry, shown );
+		try {
+			directoryCreate( staging, true, true );
+			fileWrite( staging & "/config.toml", content );
+			for ( var c in cmd ) {
+				var r = variables.proc.exec( c, 60 );
+				if ( r.timeout || r.exitCode != 0 ) return variables.out.failed( c.toList( " " ).replace( staging, "STAGE" ) & " failed: " & variables.proc.why( r ), false );
+			}
+		} catch ( any e ) { return variables.out.failed( "could not write the greetd config: " & e.message, false ); }
+		if ( directoryExists( staging ) ) { try { directoryDelete( staging, true ); } catch ( any e ) {} }
+		return variables.out.say( "ok", data, false, [ arguments.state == "on" ? "Automatic login is on for " & user() & ". The lock screen still asks for your password." : "The greeter asks for a password again." ] );
+	}
+
+	/**
+	 * Adds or removes greetd's [initial_session] section. Every other line is kept.
+	 *
+	 * @param text The existing greetd config.
+	 * @param state "on" to add the section, "off" to remove it.
+	 *
+	 * @return The new config as a string.
+	 */
+	function autologinToml( text, state ) {
+		var out = [];
+		var lines = len( arguments.text ) ? listToArray( arguments.text, chr( 10 ) ) : [];
+		var section = "";
+		for ( var line in lines ) {
+			var t = trim( line );
+			if ( len( t ) && left( t, 1 ) == "[" && right( t, 1 ) == "]" ) {
+				if ( section == "[initial_session]" && arguments.state == "on" ) appendInitialSession( out );
+				section = t;
+				if ( section == "[initial_session]" && arguments.state == "off" ) continue;
+				out.append( line );
+				continue;
+			}
+			if ( section == "[initial_session]" && arguments.state == "off" ) continue;
+			out.append( line );
+		}
+		if ( section == "[initial_session]" && arguments.state == "on" ) appendInitialSession( out );
+		if ( arguments.state == "on" && !findNoCase( "[initial_session]", arguments.text ) ) {
+			if ( out.len() && len( trim( out[ out.len() ] ) ) ) out.append( "" );
+			appendInitialSession( out );
+		}
+		return out.toList( chr( 10 ) );
+	}
+
+	/**
+	 * Appends the two initial_session keys for the current user and the BxOS session.
+	 *
+	 * @param out The array of lines to append to.
+	 *
+	 * @return Nothing; the array is changed in place.
+	 */
+	function appendInitialSession( out ) {
+		arguments.out.append( "[initial_session]" );
+		arguments.out.append( 'command = "' & replace( sessionCommand(), '"', '\"', "all" ) & '"' );
+		arguments.out.append( 'user = "' & replace( user(), '"', '\"', "all" ) & '"' );
+	}
+}

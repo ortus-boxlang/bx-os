@@ -39,7 +39,7 @@ flowchart LR
   B --> D["Hyprland: bxos.lua"]
 ```
 
-The table is `src/bxos/Shortcuts.bx`. Every key BxOS binds is a row, including the window, workspace, arrow, mouse, volume and brightness keys, and each row has a key for each style. xremap is always installed: copy, paste, cut and select all (`Super+C V X A`) are remaps in both styles. Press `Super+K` to see every shortcut in your menu program.
+The table is `src/bxos/models/keys/Shortcuts.bx`. Every key BxOS binds is a row, including the window, workspace, arrow, mouse, volume and brightness keys, and each row has a key for each style. xremap is always installed: copy, paste, cut and select all (`Super+C V X A`) are remaps in both styles. Press `Super+K` to see every shortcut in your menu program.
 
 ## Change a shortcut
 

@@ -1,0 +1,108 @@
+/**
+ * The logic of `bxos layout [toggle|float|tile|status]`: switch the windows of the current workspace between tiled and floating, at run time.
+ *
+ * Hyprland: every window of the active workspace (from `hyprctl clients -j` and `hyprctl activeworkspace -j`) gets
+ * `hyprctl dispatch setfloating address:ADDR` or `settiled address:ADDR`. toggle floats everything when at least one window
+ * is tiled, and tiles everything when all are floating.
+ * The Hyprland dispatchers are the documented legacy ones and have not run on a real Hyprland 0.55+ (Lua) session here.
+ * Used by bxos.commands.layout (one class per verb). Results: ok, precondition (no BxOS shell session, hyprctl missing), failed (a dispatch failed).
+ */
+class extends="bxos.core.BaseModel" {
+
+	/**
+	 * Creates the model.
+	 *
+	 * @param runner A command runner for tests (default: run real programs).
+	 *
+	 * @return The model.
+	 */
+	function init( runner = "" ) {
+		variables.text = new bxos.util.Text();
+		variables.out = outcome();
+		variables.inst = new bxos.Installer( arguments.runner );
+		variables.proc = variables.inst.proc();
+		return this;
+	}
+
+	/**
+	 * The window backend of this session.
+	 *
+	 * @return "hyprland" inside a Hyprland session, else "".
+	 */
+	function backend() {
+		return new bxos.util.Desktop().inHyprland() ? "hyprland" : "";
+	}
+
+	/**
+	 * The windows of the active workspace.
+	 *
+	 * @return A struct { ok, rows, id } where rows is [ { address, floating } ] and id the workspace id.
+	 */
+	function windows() {
+		var ws = variables.proc.exec( [ "hyprctl", "activeworkspace", "-j" ], 10 );
+		var cl = variables.proc.exec( [ "hyprctl", "clients", "-j" ], 10 );
+		if ( ws.exitCode != 0 || cl.exitCode != 0 ) return { ok: false, rows: [], id: 0 };
+		var id = 0;
+		var rows = [];
+		try {
+			id = jsonDeserialize( ws.output ).id;
+			for ( var c in jsonDeserialize( cl.output ) ) if ( ( c.workspace.id ?: -999 ) == id && ( c.mapped ?: true ) ) rows.append( { address: c.address, floating: c.floating ?: false } );
+		} catch ( any e ) { return { ok: false, rows: [], id: 0 }; }
+		return { ok: true, rows: rows, id: id };
+	}
+
+	/**
+	 * How many windows of the active workspace are tiled and floating.
+	 *
+	 * @return The recorded result.
+	 */
+	function status() {
+		var be = backend();
+		if ( be == "hyprland" ) {
+			var w = windows();
+			if ( !w.ok ) return variables.out.say( "precondition", { error: "hyprctl failed" }, false, [ "error: could not read the workspace from hyprctl" ] );
+			var tiled = w.rows.filter( function( r ) { return !r.floating; } ).len();
+			return variables.out.say( "ok", { backend: be, workspace: w.id, windows: w.rows.len(), tiled: tiled, floating: w.rows.len() - tiled }, false, [ "Workspace " & w.id & ": " & w.rows.len() & " windows, " & tiled & " tiled, " & ( w.rows.len() - tiled ) & " floating" ] );
+		}
+		return variables.out.say( "precondition", { error: "No backend" }, false, [ "error: a BxOS shell session is needed" ] );
+	}
+
+	/**
+	 * Changes every mapped window on the active workspace between tiled and floating.
+	 *
+	 * Hyprland 0.55+ sessions can parse the legacy dispatcher as Lua, so a failed legacy
+	 * dispatch is retried with the native Lua window dispatcher targeted by address.
+	 *
+	 * @param mode The requested mode: toggle, float or tile.
+	 * @param dryRun True to report the changes without dispatching them.
+	 *
+	 * @return The recorded result: ok when all windows are handled, precondition without a Hyprland backend,
+	 * failed when a window dispatch fails.
+	 */
+	function apply( mode, dryRun ) {
+		var be = backend();
+		if ( be != "hyprland" ) return variables.out.say( "precondition", { error: "No backend" }, false, [ "error: a BxOS shell session is needed" ] );
+		var w = windows();
+		if ( !w.ok ) return variables.out.say( "precondition", { error: "hyprctl failed" }, false, [ "error: could not read the workspace from hyprctl" ] );
+		if ( !w.rows.len() ) return variables.out.say( "ok", { backend: be, changed: 0 }, false, [ "No windows on this workspace." ] );
+		var anyTiled = w.rows.filter( function( r ) { return !r.floating; } ).len() > 0;
+		var makeFloat = arguments.mode == "float" ? true : ( arguments.mode == "tile" ? false : anyTiled );
+		var verb = makeFloat ? "setfloating" : "settiled";
+		var todo = w.rows.filter( function( r ) { return r.floating != makeFloat; } );
+		var cmds = todo.map( function( r ) { return [ "hyprctl", "dispatch", verb, "address:" & r.address ]; } );
+		var data = { backend: be, workspace: w.id, to: makeFloat ? "floating" : "tiled", changed: todo.len(), commands: cmds };
+		if ( arguments.dryRun ) return variables.out.say( "ok", data, false, [ "Dry run: " & todo.len() & " window(s) become " & data.to ], true );
+		for ( var row in todo ) {
+			var c = [ "hyprctl", "dispatch", verb, "address:" & row.address ];
+			var r = variables.proc.exec( c, 10 );
+			if ( r.exitCode != 0 ) {
+				// Hyprland's Lua session keeps the legacy command shape for compatibility in the dry-run data,
+				// but needs the native dispatcher form when it executes the command.
+				var action = makeFloat ? "set" : "unset";
+				r = variables.proc.exec( [ "hyprctl", "dispatch", 'hl.dsp.window.float({ action = "' & action & '", window = "address:' & row.address & '" })' ], 10 );
+			}
+			if ( r.exitCode != 0 ) return variables.out.say( "failed", variables.text.merge( data, { error: trim( r.output ) } ), false, [ "error: " & c.toList( " " ) & ": " & trim( r.output ) ] );
+		}
+		return variables.out.say( "ok", data, false, [ todo.len() & " window(s) on workspace " & w.id & " are now " & data.to & "." ] );
+	}
+}

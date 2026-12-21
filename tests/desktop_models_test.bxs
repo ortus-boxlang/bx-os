@@ -1,0 +1,99 @@
+// The desktop models (setup, session, login, keys, runner, launcher, default, layout, assets, launchers): they report results and never print or exit.
+// Run from src/: (cd src && matchbox ../tests/desktop_models_test.bxs)
+testkit = new lib.Check( "desktop models" );
+failing = function( argv, timeout ) { return { exitCode: 1, output: "boom", timeout: false }; };
+passing = function( argv, timeout ) { return { exitCode: 0, output: "", timeout: false }; };
+
+// layout
+layout = new bxos.models.layout.Layout( failing );
+inHyprland = new bxos.util.Desktop().inHyprland();
+testkit.check( "layout status without a BxOS shell session is a precondition result", inHyprland || ( layout.status().call == "say" && layout.status().code == "precondition" ) );
+testkit.check( "layout toggle without a BxOS shell session is a precondition result", inHyprland || layout.apply( "toggle", false ).code == "precondition" );
+
+// default
+defaults = new bxos.models.defaults.Defaults( passing );
+testkit.check( "default browser: an unknown browser is a precondition result", defaults.browser( "nope", false, false ).code == "precondition" );
+testkit.check( "default editor: an unknown editor is a precondition result", defaults.editor( "nope", false, false ).code == "precondition" );
+testkit.check( "default filemanager: an unknown file manager is a precondition result", defaults.filemanager( "nope", false, false ).code == "precondition" );
+testkit.check( "default terminal: an unknown terminal is a precondition result", defaults.terminal( "nope", false, false ).code == "precondition" );
+shown = defaults.show();
+testkit.check( "default show reports the four defaults", shown.code == "ok" && structKeyExists( shown.data, "browser" ) && structKeyExists( shown.data, "editor" ) && shown.lines.len() == 4 );
+
+// session
+session = new bxos.models.session.Session( passing );
+testkit.check( "session show lists the sessions and what the login screen starts", session.show().code == "ok" && isArray( session.show().data.sessions ) && structKeyExists( session.show().data, "preselected" ) );
+
+// assets
+assets = new bxos.models.assets.Assets( passing );
+listed = assets.list();
+testkit.check( "assets list names every image with its target", listed.code == "ok" && listed.data.assets.len() > 5 && structKeyExists( listed.data.assets[ 1 ], "target" ) && listed.lines.len() == listed.data.assets.len() );
+planned = assets.install( false, false );
+testkit.check( "assets install without --yes never writes: a plan or a precondition", arrayFind( [ 2, "plan", "precondition" ], planned.code ) > 0 );
+packs = new bxos.models.assets.WallpaperPacks( passing );
+testkit.check( "wallpaper packs list the omarchy pack", packs.list().code == "ok" && packs.list().data.packs.len() >= 1 );
+testkit.check( "wallpaper packs: an unknown pack is a precondition result", packs.install( "nope", false, false ).code == "precondition" && packs.remove( "nope", false, false ).code == "precondition" );
+
+// launchers and launcher
+launchers = new bxos.models.launchers.Launchers( passing );
+testkit.check( "launchers status reports how many entries exist", launchers.status().code == "ok" && structKeyExists( launchers.status().data, "total" ) );
+launcher = new bxos.models.launcher.Launcher( passing );
+testkit.check( "launcher files without Vicinae is a precondition result", launcher.installed() || launcher.files( "x" ).code == "precondition" );
+testkit.check( "launcher status names the provider", launcher.status().code == "ok" && structKeyExists( launcher.status().data, "provider" ) );
+testkit.check( "launcher search: a row id that does not exist is a precondition result", new bxos.models.launcher.LauncherSearch( passing ).runRow( "app:no-such-app-xyz", "", true ).code == "precondition" );
+
+// runner
+runner = new bxos.models.runner.Runner( "", passing );
+testkit.check( "runner list marks the providers", runner.listResult().code == "ok" && runner.listResult().data.launchers.len() > 3 && find( "launcher:", runner.listResult().lines[ 1 ] ) == 1 );
+testkit.check( "runner select: entries that are not a JSON array are a precondition result", runner.selectResult( "not json" ).code == "precondition" && runner.selectResult( "[]" ).code == "precondition" );
+testkit.check( "runner set: an unknown provider is a precondition result", runner.setResult( "set", "no-such-launcher" ).code == "precondition" );
+testkit.check( "runner menu-set: an unknown provider is a precondition result", runner.setResult( "menu-set", "no-such-menu" ).code == "precondition" );
+testkit.check( "runner launcher-command: a command that is not a JSON array is a precondition result", runner.setResult( "launcher-command", "rofi", "oops" ).code == "precondition" );
+
+// keys
+table = new bxos.models.keys.Shortcuts( {}, "traditional" );
+shownKeys = table.showResult();
+testkit.check( "keys show lists every shortcut", shownKeys.code == "ok" && shownKeys.data.shortcuts.len() > 100 && shownKeys.lines.len() == shownKeys.data.shortcuts.len() );
+rendered = table.renderResult( "xremap" );
+testkit.check( "keys render gives the text of the target", rendered.code == "ok" && rendered.data.target == "xremap" && len( rendered.data.text ) > 100 && right( rendered.lines[ 1 ], 1 ) != chr( 10 ) );
+testkit.check( "keys render: an unknown target is a usage result", table.renderResult( "bogus" ).call == "fail" && table.renderResult( "bogus" ).code == "usage" );
+editor = new bxos.models.keys.KeysEditor();
+testkit.check( "keys set: an unknown binding is a precondition result", editor.setKeys( "no-such-binding", "Super+Alt+9", false, false ).code == "precondition" );
+testkit.check( "keys set: keys that are not a combination are a precondition result", editor.setKeys( "emoji", "nonsense", false, false ).code == "precondition" );
+testkit.check( "keys reset: a binding without custom keys is a precondition result", editor.reset( "no-such-binding", false ).code == "precondition" );
+testkit.check( "keys conflicts reports the table", editor.conflicts().code == "ok" && structKeyExists( editor.conflicts().data, "within" ) );
+
+// setup
+setup = new bxos.models.setup.Setup( passing );
+testkit.check( "setup status counts the shell's packages", setup.status().code == "ok" && structKeyExists( setup.status().data.hyprland, "wanted" ) );
+facts = { workDir: "/nonexistent-bxos-test", systemdRunning: true };
+blocked = setup.execute( "setup x", { target: "x", errors: [ "boom" ], warnings: [], notes: [], steps: [] }, facts, true, false, true );
+testkit.check( "setup: a plan with an error is a precondition result with the error line", blocked.code == "precondition" && blocked.lines[ 1 ] == "error: boom" );
+onePlan = function() { return { target: "x", errors: [], warnings: [], notes: [ "a note" ], steps: [ { id: "one", title: "do one", kind: "cmd", commands: [ [ "true" ] ] } ] }; };
+planOnly = setup.execute( "setup x", onePlan(), facts, false, false, true );
+testkit.check( "setup without --yes records a plan (code 2) and runs nothing", planOnly.code == 2 && planOnly.data.done.len() == 0 && find( "Plan: setup x, 1 steps", planOnly.lines[ 1 ] ) == 1 );
+dryRun = setup.execute( "setup x", onePlan(), facts, false, true, true );
+testkit.check( "setup --dry-run records a dry run (code 0)", dryRun.code == 0 && dryRun.dry == true );
+done = setup.execute( "setup x", onePlan(), facts, true, false, true );
+testkit.check( "setup --yes runs the steps and lists them as done", done.code == 0 && done.data.done.len() == 1 && done.lines[ 1 ] == "Done: one" && arrayFind( done.lines, "Note: a note" ) > 0 );
+broke = new bxos.models.setup.Setup( failing ).execute( "setup x", onePlan(), facts, true, false, true );
+testkit.check( "setup: a failing step is code 6 with the failure listed", broke.code == 6 && broke.data.failed.len() == 1 && find( "Failed: one", broke.lines[ 1 ] ) == 1 );
+
+// boot splash and player (status only: nothing is changed)
+testkit.check( "setup boot status reports the splash", new bxos.models.setup.BootSplash( passing ).run( "status", false, false ).code == "ok" );
+testkit.check( "setup player status reports mpv", new bxos.models.setup.Player( passing ).run( "status", false, false ).code == "ok" );
+
+// the commands
+testkit.check( "usage: keys set", new bxos.commands.keys.Set( "", "keys set" ).usageLine() == "Usage: bxos keys set ID KEYS [--yes]" );
+testkit.check( "usage: keys render", new bxos.commands.keys.Render( "", "keys render" ).usageLine() == "Usage: bxos keys render xremap|hyprland" );
+testkit.check( "usage: keys mac", new bxos.commands.keys.Mac( "", "keys mac" ).usageLine() == "Usage: bxos keys mac [status|on|off] [--yes]" );
+testkit.check( "usage: session set", new bxos.commands.session.Set( "", "session set" ).usageLine() == "Usage: bxos session set TARGET [--yes]" );
+testkit.check( "usage: login autologin", new bxos.commands.login.Autologin( "", "login autologin" ).usageLine() == "Usage: bxos login autologin on|off [--yes]" );
+testkit.check( "usage: default editor", new bxos.commands.default_.Editor( "", "default editor" ).usageLine() == "Usage: bxos default editor ID [--yes]" );
+testkit.check( "usage: assets wallpapers install", new bxos.commands.assets.wallpapers.Install( "", "assets wallpapers install" ).usageLine() == "Usage: bxos assets wallpapers install PACK [--yes]" );
+testkit.check( "usage: launcher run", new bxos.commands.launcher.Run( "", "launcher run" ).usageLine() == "Usage: bxos launcher run ID [QUERY...]" );
+testkit.check( "usage: runner select", new bxos.commands.runner.Select( "", "runner select" ).usageLine() == "Usage: bxos runner select ENTRIES" );
+testkit.check( "usage: layout", new bxos.commands.layout.Index( "", "layout" ).usageLine() == "Usage: bxos layout" );
+mac = new bxos.commands.keys.Mac( "", "keys mac" );
+testkit.check( "keys mac takes on, off or status and rejects other words", new bxos.core.CommandInput( [ "on" ], {}, mac.describe().arguments ).problem() == "" && len( new bxos.core.CommandInput( [ "maybe" ], {}, mac.describe().arguments ).problem() ) > 0 && new bxos.core.CommandInput( [], {}, mac.describe().arguments ).argument( "action" ) == "status" );
+testkit.check( "the router sends keys, session, runner and setup words to their command", bxos.core.CommandRouter::resolve( [ "keys", "set", "emoji", "x" ] ).path == "keys set" && bxos.core.CommandRouter::resolve( [ "setup", "undo", "hyprland" ] ).path == "setup undo hyprland" && bxos.core.CommandRouter::resolve( [ "default", "editor", "zed" ] ).path == "default editor" && bxos.core.CommandRouter::resolve( [ "assets", "wallpapers", "install", "omarchy" ] ).path == "assets wallpapers install" && bxos.core.CommandRouter::resolve( [ "runner", "menu-set", "rofi" ] ).path == "runner menu-set" );
+testkit.done( "desktop model tests passed" );
