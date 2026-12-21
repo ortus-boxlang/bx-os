@@ -22,7 +22,8 @@ import tokenize
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SKIP_DIRS = {".git", ".cache", "artifacts", "dist", "node_modules", "site", "target", ".bxsites"}
 # src/resources and tests/resources only hold links to folders formatted on their own
-SKIP_PATHS = {os.path.join("src", "resources"), os.path.join("tests", "resources")}
+# assets/mpv is third-party code (uosc, thumbfast) copied unchanged, so it keeps its upstream layout
+SKIP_PATHS = {os.path.join("src", "resources"), os.path.join("tests", "resources"), os.path.join("assets", "mpv")}
 CODE = {".bx", ".bxs", ".bxm", ".cfc", ".cfm", ".js", ".lua", ".luau", ".py", ".sh", ".bash", ".zsh", ".fish",
 		".toml", ".script", ".plymouth", ".service", ".desktop", ".conf", ".css", ".html"}
 KEEP_INDENT = {".md", ".yml", ".yaml", ".txt", ".pub", ".svg"}

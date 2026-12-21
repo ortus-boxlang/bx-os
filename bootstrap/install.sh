@@ -667,6 +667,20 @@ copy_brand_assets() {
 	done < <(find "$src/logo.png" "$src/plymouth" "$src/login" "$src/icons/plates" "$src/icons/theme" "$src/icons/bxos.svg" "$src/icons/bxos-small.svg" "$src"/icons/[0-9]*.png -type f -print0)
 	echo "Brand images ready in $dest"
 }
+# The mpv player files (uosc, thumbfast, their fonts and the uosc helper) travel in this bundle too: ~/.local/share/bxos/assets/mpv.
+# `bxos setup player` copies them into ~/.config/mpv.
+copy_mpv_assets() {
+	local src="$root/assets/mpv" dest="${XDG_DATA_HOME:-$HOME/.local/share}/bxos/assets/mpv"
+	[[ -d "$src" ]] || return 0
+	mkdir -p "$dest" || return 1
+	local f rel target
+	while IFS= read -r -d '' f; do
+		rel="${f#$src/}"; target="$dest/$rel"
+		mkdir -p "$(dirname "$target")" || return 1
+		cmp -s "$f" "$target" 2>/dev/null || cp -f "$f" "$target" || return 1
+	done < <(find "$src" -type f -print0)
+	echo "Player files ready in $dest"
+}
 # Records which install bundle is on this machine (bxos update compares it with the release): BXOS_BUNDLE_SHA256 is the SHA-256 of
 # bootstrap.tar.gz, set by the web installer and by `bxos update apply`. Without it (a checkout, setup-local.sh) the bundle is "local":
 # bxos update never offers a release bundle over it.
@@ -679,8 +693,8 @@ record_bundle() {
 	[[ -f "$dest/bundle.json" && "$(cat "$dest/bundle.json")" == "$text" ]] && return 0
 	printf '%s\n' "$text" > "$dest/bundle.json"
 }
-# All the bundle files: wallpapers, icon sets, brand images, then the record.
-install_bundle() { copy_wallpapers && copy_icon_sets && copy_brand_assets && record_bundle; }
+# All the bundle files: wallpapers, icon sets, brand images, player files, then the record.
+install_bundle() { copy_wallpapers && copy_icon_sets && copy_brand_assets && copy_mpv_assets && record_bundle; }
 
 if [[ "$mode" == --bundle ]]; then
 	[[ "$(id -u)" != 0 ]] || { echo "Run as a regular user; no sudo is needed" >&2; exit 1; }
