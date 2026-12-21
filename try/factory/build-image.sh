@@ -18,6 +18,9 @@
 #   CA=/ca.crt                optional: a proxy CA trusted during the build only, removed before the image is finished
 #   MATCHBOX_FILE=PATH        optional: a local MatchBox for install.sh (BXOS_MATCHBOX_FILE) where GitHub downloads are not reachable
 #   ALLOW_INIT_FAILURES=1     keep going when bxos init still fails after a retry (test images only)
+#
+# The boot partition (ESP, vfat) is mounted at /boot while building and in the image (fstab), so pacman puts each new kernel and
+# initramfs where Limine reads them, and limine-snapper-sync adds snapper snapshots to the boot menu. The build host must mount vfat.
 #   DEBUG=1                   root without a password, for a test image; never for a published one
 set -euo pipefail
 OUT=${OUT:-/out}; SRC=${SRC:-/src}; BXOS_BINARY=${BXOS_BINARY:-/bxos}
@@ -34,8 +37,9 @@ img=$OUT/bxos-$EDITION-$ARCH.img; mnt=/mnt
 log() { printf '\n==> %s\n' "$*"; }
 phases=("$@"); [[ ${#phases[@]} -gt 0 ]] || phases=(base install skel finish)
 
-# The fixed layout: a 2 GiB ESP and btrfs for the rest. No udev in a container, so each partition gets its own loop device at its offset.
-s1=2048; n1=$((2 * 1024 * 1024 * 2)); s2=$((s1 + n1))
+# The fixed layout: a 4 GiB ESP (kernels, and the kernels kept for snapshot boot entries) and btrfs for the rest. No udev in a container,
+# so each partition gets its own loop device at its offset.
+s1=2048; n1=$((4 * 1024 * 1024 * 2)); s2=$((s1 + n1))
 # the size sfdisk gave partition 2 (it rounds the end down to the alignment), so the filesystem never runs past it
 part2_sectors() { partx -g -o SECTORS -n 2 "$img" | tr -d ' '; }
 attach() {
@@ -51,6 +55,7 @@ mount_all() {
 	mount -o $o,subvol=@log "$P2" "$mnt/var/log"
 	mount -o $o,subvol=@pkg "$P2" "$mnt/var/cache/pacman/pkg"
 	mount -o $o,subvol=@snapshots "$P2" "$mnt/.snapshots"
+	mount -t vfat -o fmask=0077,dmask=0077 "$P1" "$mnt/boot"
 }
 host_setup() {
 	if [[ -f "$CA_FILE" ]]; then cp "$CA_FILE" /etc/ca-certificates/trust-source/anchors/build-proxy.crt && update-ca-trust; fi
@@ -90,6 +95,7 @@ phase_base() {
 	echo '%wheel ALL=(ALL:ALL) ALL' > "$mnt/etc/sudoers.d/10-wheel"; chmod 440 "$mnt/etc/sudoers.d/10-wheel"
 	local u; u=$(blkid -s UUID -o value "$P2")
 	for m in "@ /" "@home /home" "@log /var/log" "@pkg /var/cache/pacman/pkg" "@snapshots /.snapshots"; do set -- $m; echo "UUID=$u $2 btrfs rw,noatime,compress=zstd,subvol=/$1 0 0"; done > "$mnt/etc/fstab"
+	echo "UUID=$(blkid -s UUID -o value "$P1") /boot vfat rw,relatime,fmask=0077,dmask=0077 0 2" >> "$mnt/etc/fstab"
 	echo "Server = $MIRROR" > "$mnt/etc/pacman.d/mirrorlist"
 	sed -i 's/^#en_US.UTF-8/en_US.UTF-8/' "$mnt/etc/locale.gen"; echo 'LANG=en_US.UTF-8' > "$mnt/etc/locale.conf"
 	echo bxos > "$mnt/etc/hostname"; ln -sf /usr/share/zoneinfo/UTC "$mnt/etc/localtime"
@@ -132,6 +138,27 @@ add_bxos_repo() {
 	echo "install: [bxos] from $server (SigLevel $level${fpr:+, key $fpr trusted})"
 }
 
+# boot_snapshots: snapper's root config, and limine-snapper-sync (from [bxos]) so every snapshot, such as the one `bxos update all` takes
+# first, becomes a boot menu entry. snapper create-config wants to make /.snapshots itself, so the @snapshots subvolume steps aside while
+# it runs and its own nested one is removed after. Without limine-snapper-sync in a repository the image keeps snapshots without entries.
+boot_snapshots() {
+	if ! chroot_run snapper --no-dbus list-configs 2>/dev/null | grep -q '^root '; then
+		umount "$mnt/.snapshots"; rmdir "$mnt/.snapshots"
+		chroot_run snapper --no-dbus -c root create-config / || { echo "install: snapper create-config failed" >&2; return 1; }
+		btrfs -q subvolume delete "$mnt/.snapshots" && mkdir "$mnt/.snapshots"
+		mount -o compress=zstd,noatime,subvol=@snapshots "$P2" "$mnt/.snapshots"; chmod 750 "$mnt/.snapshots"
+	fi
+	if chroot_run pacman -Si limine-snapper-sync >/dev/null 2>&1; then
+		chroot_run pacman -S --noconfirm --needed limine-snapper-sync >/dev/null || { echo "install: limine-snapper-sync did not install" >&2; return 1; }
+		# the entry names limine.conf uses (phase_finish), and snapshots that boot with a throwaway writable layer on top
+		printf 'TARGET_OS_NAME="BxOS"\nESP_PATH="/boot"\nSNAPSHOT_KERNEL_PARAMETERS+=systemd.volatile=overlay\n' > "$mnt/etc/default/limine"
+		chroot_run systemctl enable limine-snapper-sync.service >/dev/null 2>&1 || { echo "install: limine-snapper-sync.service could not be enabled" >&2; return 1; }
+		echo "install: snapper root config, limine-snapper-sync $(chroot_run pacman -Q limine-snapper-sync | awk '{print $2}')"
+	else
+		echo "install: no limine-snapper-sync in the repositories; snapshots work, the boot menu does not list them"
+	fi
+}
+
 phase_install() {
 	log "install: the normal BxOS install and bxos init --defaults, as $BUILD_USER"
 	attach; mount_all
@@ -143,6 +170,7 @@ phase_install() {
 	rm -f "$mnt/var/tmp/keyring.log"
 	[[ -f "$CA_FILE" ]] && { cp "$CA_FILE" "$mnt/etc/ca-certificates/trust-source/anchors/build-proxy.crt"; chroot_run update-ca-trust; }
 	add_bxos_repo || return 1
+	boot_snapshots || return 1
 	id -u "$BUILD_USER" >/dev/null 2>&1 || true
 	chroot_run bash -c "id -u $BUILD_USER >/dev/null 2>&1 || useradd -m -G wheel $BUILD_USER"
 	printf '%s ALL=(ALL) NOPASSWD: ALL\nDefaults env_keep += "http_proxy https_proxy HTTP_PROXY HTTPS_PROXY no_proxy NO_PROXY"\n' "$BUILD_USER" > "$mnt/etc/sudoers.d/90-bxos-build"
@@ -231,19 +259,37 @@ phase_finish() {
 	chroot_run mkinitcpio -k "$kver" -g /boot/initramfs-linux.img -S autodetect > "$OUT/mkinitcpio.log" 2>&1 || { echo "finish: mkinitcpio failed (see $OUT/mkinitcpio.log)" >&2; return 1; }
 	rm -f "$mnt"/etc/machine-id; touch "$mnt/etc/machine-id"
 	local u; u=$(blkid -s UUID -o value "$P2")
-	cat > /tmp/limine.conf <<-C
-	timeout: 1
-	/BxOS
+	# The kernel and initramfs are on the ESP (mounted at /boot), where pacman keeps them current. /+BxOS opens by default; entry 2 is the
+	# kernel under it, and limine-snapper-sync fills //Snapshots with one entry per snapshot
+	cat > "$mnt/boot/limine.conf" <<-C
+	timeout: 3
+	default_entry: 2
+
+	/+BxOS
+	    //Linux
 	    protocol: linux
 	    path: boot():/$KERNEL_FILE
 	    cmdline: root=UUID=$u rootflags=subvol=@ rw quiet console=ttyS0 console=tty1
 	    module_path: boot():/initramfs-linux.img
+
+	    //Snapshots
 	C
-	# mtools, because some build machines cannot mount vfat
-	export MTOOLS_SKIP_CHECK=1
-	mmd -i "$P1" ::/EFI ::/EFI/BOOT 2>/dev/null || true
-	mcopy -o -i "$P1" "$mnt/usr/share/limine/$EFI_FILE" "::/EFI/BOOT/$EFI_FILE"
-	mcopy -o -i "$P1" /tmp/limine.conf "$mnt/boot/$KERNEL_FILE" "$mnt/boot/initramfs-linux.img" ::/
+	install -D -m 644 "$mnt/usr/share/limine/$EFI_FILE" "$mnt/boot/EFI/BOOT/$EFI_FILE"
+	# a new limine package brings a new loader: copy it to the ESP, as the first one was
+	install -d "$mnt/etc/pacman.d/hooks"
+	cat > "$mnt/etc/pacman.d/hooks/90-bxos-limine.hook" <<-H
+	[Trigger]
+	Operation = Install
+	Operation = Upgrade
+	Type = Package
+	Target = limine
+
+	[Action]
+	Description = Copying the Limine loader to the boot partition
+	When = PostTransaction
+	Exec = /usr/bin/install -D -m 644 /usr/share/limine/$EFI_FILE /boot/EFI/BOOT/$EFI_FILE
+	H
+	[[ -s "$mnt/boot/$KERNEL_FILE" && -s "$mnt/boot/initramfs-linux.img" ]] || { echo "finish: no kernel or initramfs on the boot partition" >&2; return 1; }
 	echo "finish: $(df -h "$mnt" | tail -1 | awk '{print $3}') used"
 }
 

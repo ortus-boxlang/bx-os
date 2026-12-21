@@ -197,10 +197,11 @@ bxos doctor --json
 
 ### `bxos update` {#bxos-update}
 
-Check for a BxOS update (the program, the images and wallpapers), apply it, pick a channel, turn the daily notification on or off.
+Check for a BxOS update (the program, the images and wallpapers), apply it or roll it back, update the whole machine in one step, pick a channel, turn the daily notification on or off.
 
 ```text
 bxos update check [--notify] | apply [--yes] [--only=binary|assets] | channel [stable|beta] | notifications on|off|status [--json]
+bxos update all [--yes] [--dry-run] | rollback [--yes] [--dry-run] [--json]
 ```
 
 Changes the system: needs `--yes`. Without it you get the plan (exit 2); `--dry-run` shows it and exits 0.
@@ -208,12 +209,14 @@ Changes the system: needs `--yes`. Without it you get the plan (exit 2); `--dry-
 ```bash
 bxos update check
 bxos update apply --yes
+bxos update all --yes
+bxos update rollback --yes
 bxos update apply --yes --only=assets
 bxos update channel beta
 bxos update notifications on
 ```
 
-> Exit 10 from `update check` means the program or the images and wallpapers can be updated. A bundle installed from a local build is never replaced. apply does both by default.
+> Exit 10 from `update check` means the program or the images and wallpapers can be updated. A bundle installed from a local build is never replaced. apply does both by default and keeps the replaced program as BXOS.previous for rollback. all installs yay when it is missing (Arch), takes a snapshot, updates the repository and AUR packages, then BxOS, and stops at the first step that fails.
 
 ### `bxos scheduler` {#bxos-scheduler}
 
@@ -627,6 +630,7 @@ Set up the BxOS shell (Hyprland with Noctalia), terminals, keyboards, status.
 ```text
 bxos setup hyprland [--terminal=ghostty|kitty|alacritty|foot|konsole] [--layout=dwindle|master|columns|scrolling|monocle|floating] [--workspaces=N] [--natural-scroll] [--layouts=us-intl,es] [--theme=dark|light|auto] [--wallpaper=box|grid|aurora|minimal] | terminal [--default=ghostty] [--also=a,b] | shell [--shell=zsh|fish|bash] | windows [--style=mac|windows] | path | xremap | undo hyprland|xremap | status [--yes] [--dry-run] [--json]
 bxos setup boot [status] | setup undo boot [--yes] [--dry-run] [--json]
+bxos setup player [status] [--yes] [--dry-run] [--json]   (mpv with the uosc controls and thumbfast, in the theme's colours)
 ```
 
 Changes the system: needs `--yes`. Without it you get the plan (exit 2); `--dry-run` shows it and exits 0.
@@ -635,6 +639,7 @@ Changes the system: needs `--yes`. Without it you get the plan (exit 2); `--dry-
 bxos setup hyprland --yes
 bxos setup terminal --default=ghostty --also=kitty --yes
 bxos setup boot --yes
+bxos setup player --yes
 bxos setup path --yes
 ```
 

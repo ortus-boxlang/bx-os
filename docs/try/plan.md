@@ -84,7 +84,7 @@ Built: ghostty and xremap for aarch64 are in the `[bxos]` package repository (se
 - [x] `bxos.util.FullOs` and the `bxos-full-os` marker package.
 - [ ] Image mode in `install.sh` and `bxos init`: system parts now, user parts recorded for first boot. Not built as its own mode: the factory runs the normal install and `bxos init --defaults`, and first boot asks for the account.
 - [x] The first-boot step: `FirstBoot`, its TUI pages, `bxos first-boot`, the service.
-- [ ] `bxos update` in full OS mode: snapshot, packages, BxOS, as one step. Today `bxos system update` takes a snapper snapshot before it updates packages.
+- [x] One step for the whole machine: `bxos update all` (yay when missing, snapshot, packages, BxOS) on every install, and `bxos update rollback`. Snapshots show in the Limine boot menu of the images (`limine-snapper-sync`).
 - [ ] The extension folders `bxos-try` needs: Hyprland, menu, hardware notes.
 - [ ] Docs: the user-facing pages for full OS mode and first boot, the command contract entries.
 

@@ -30,4 +30,15 @@ factory="$root/try/factory/build-image.sh"
 grep -q 'server="file:///var/tmp/bxos-pkgs/\\$arch"' "$factory" || fail 'the factory serves the local packages per CPU'
 grep -q 'REPO_ENV="BXOS_PKG_URL=file:///var/tmp/bxos-pkgs "' "$factory" || fail 'the factory points bxos at the local packages'
 [[ "$(grep -c 'as_build "${REPO_ENV}' "$factory")" == 3 ]] || fail 'install.sh and both bxos init runs see the local packages'
+# the image layout the factory writes (try/factory/build-image.sh): the ESP is /boot in the image, so kernel updates reach Limine, and
+# limine.conf names the entry limine-snapper-sync looks for, with a //Snapshots place for the snapshot entries
+fac="$root/try/factory/build-image.sh"
+grep -q '/boot vfat rw,relatime' "$fac" || fail 'fstab mounts the ESP at /boot'
+grep -q 'mount -t vfat .* "$P1" "$mnt/boot"' "$fac" || fail 'the build mounts the ESP at /boot, so pacstrap puts the kernel there'
+grep -q 'cat > "$mnt/boot/limine.conf"' "$fac" && ! grep -q 'mcopy' "$fac" || fail 'limine.conf is written on the mounted ESP'
+grep -q '^	/+BxOS$' "$fac" && grep -q 'TARGET_OS_NAME="BxOS"' "$fac" || fail 'the boot entry and limine-snapper-sync agree on the name BxOS'
+grep -q '^	    //Snapshots$' "$fac" && grep -q '^	default_entry: 2$' "$fac" || fail 'limine.conf has //Snapshots and boots the kernel entry under /+BxOS'
+grep -q 'snapper --no-dbus -c root create-config /' "$fac" || fail 'the image has a snapper root config'
+grep -q 'Target = limine' "$fac" || fail 'a pacman hook copies a new Limine loader to the ESP'
+grep -q 'pkgs=(bxos-hyprbars limine-snapper-sync)' "$root/scripts/build-packages.sh" && bash -n "$root/packaging/limine-snapper-sync/PKGBUILD" || fail 'limine-snapper-sync is built for [bxos] on both CPUs'
 echo "full-os-package-test ok"

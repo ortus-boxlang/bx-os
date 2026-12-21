@@ -12,6 +12,7 @@
 //   About logo        ~/.config/bxos/theme/fastfetch-logo.ans (the laptop of `bxos about` in the theme's colours)
 //   Hyprland accent   ~/.config/bxos/theme/hypr.lua (read by the managed bxos.lua), then `hyprctl reload`
 //   Neovim            ~/.local/state/bxos/current/theme/neovim.lua (nvim's lua/plugins/theme.lua links to it)
+//   mpv (uosc)        ~/.config/mpv/script-opts/uosc.conf, only once `bxos setup player` has put uosc in place
 //   Vicinae           ~/.local/share/vicinae/themes/bxos.toml (Vicinae watches the folder), then `vicinae theme set bxos` when Vicinae is the launcher
 // Like `runner set` these are settings: they act at once (no --yes) and take --dry-run. User config files are never edited.
 // Exit: 0 done, 2 bad usage, 4 precondition (unknown or invalid theme), 6 a file could not be written.
@@ -195,12 +196,46 @@ class Theme {
 			{ name: "theme-vicinae", target: variables.environ.xdgData( "vicinae/themes/bxos.toml" ), mode: "644", content: variables.tc.vicinae( arguments.c ) },
 			{ name: "theme-strata", target: cfg() & "/strata/themes/bxos.toml", mode: "644", content: variables.tc.strata( arguments.c ) }
 		];
+		// the mpv player controls (uosc) follow the theme once `bxos setup player` has put uosc in place
+		if ( directoryExists( mpvDir() & "/scripts/uosc" ) ) out.append( uoscEntry( arguments.c ) );
 		// Rofi reads config.rasi: a stub that imports the generated theme, written only when you have none.
 		out.append( { name: "theme-rofi-config", target: cfg() & "/rofi/config.rasi", mode: "644", content: '@theme "' & d & '/rofi.rasi"' & chr( 10 ) } );
 		// btop only reads a theme named in btop.conf: the file is created when missing, otherwise only its color_theme line changes.
 		out.append( { name: "theme-btop-config", target: cfg() & "/btop/btop.conf", mode: "644", content: btopConfig( cfg() & "/btop/btop.conf" ) } );
 		if ( len( arguments.neovimText ) ) out.append( { name: "theme-neovim", target: variables.config.stateDir() & "/current/theme/neovim.lua", mode: "644", content: arguments.neovimText } );
 		return out;
+	}
+
+	/**
+	 * The folder mpv reads its configuration from.
+	 *
+	 * @return The path, ~/.config/mpv unless the config home is moved.
+	 */
+	function mpvDir() { return cfg() & "/mpv"; }
+
+	/**
+	 * The config entry for uosc's colours (script-opts/uosc.conf in the mpv folder).
+	 *
+	 * @param c The parsed theme colours.
+	 *
+	 * @return An entry { name, target, mode, content } in the config service shape.
+	 */
+	function uoscEntry( c ) {
+		return { name: "theme-uosc", target: mpvDir() & "/script-opts/uosc.conf", mode: "644", content: variables.tc.uosc( arguments.c ) };
+	}
+
+	/**
+	 * The colours of the theme that is active now.
+	 *
+	 * @return A struct { ok, name, colors }: ok is false when no theme has been applied yet or its colours do not parse; the name then falls back to bxos.
+	 */
+	function activeColors() {
+		var name = readState().name;
+		if ( !len( name ) ) name = "bxos";
+		var t = find( name );
+		if ( !t.found ) return { ok: false, name: name, colors: {} };
+		var p = variables.tc.parse( t.colorsText );
+		return { ok: p.ok, name: name, colors: p.colors };
 	}
 
 	// The `bxos about` laptop logo in the theme's colours.
