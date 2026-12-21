@@ -4,15 +4,15 @@ testkit = new lib.Check( "install view" );
 tmp = "/tmp/bxos-install-view-" & createUUID();
 directoryCreate( tmp, true, true );
 tui = createObject( "rust", "tui.TUI" );
-view = new bxos.InstallView( tui );
-log = new bxos.InitLog( tmp );
+view = new bxos.models.onboarding.InstallView( tui );
+log = new bxos.models.onboarding.InitLog( tmp );
 steps = [
 	{ id: "first", title: "make the first thing", argv: [ "sh", "-c", "echo one; echo two; exit 0" ] },
 	{ id: "apps", title: "install 43 apps", argv: [ "sh", "-c", "echo '(7/43) installing foo'; echo 'Error: this line is red'; sleep 30" ] },
 	{ id: "later", title: "something after", argv: [ "sh", "-c", "exit 0" ] }
 ];
-run = new bxos.InitRun( steps, log, new bxos.util.Proc(), { appsTotal: 43 } );
-app = new bxos.InstallApp( run, { keepAliveTicks: 2, keepAlive: function() { keptAlive++; } } );
+run = new bxos.models.onboarding.InitRun( steps, log, new bxos.util.Proc(), { appsTotal: 43 } );
+app = new bxos.models.onboarding.InstallApp( run, { keepAliveTicks: 2, keepAlive: function() { keptAlive++; } } );
 keptAlive = 0;
 function shot( w = 120, h = 36, tick = 10 ) { view.paint( app, tick, w, h ); return tui.render_to_string( w, h ); }
 function spin( n ) { for ( var i = 1; i <= n; i++ ) { app.onTick( i ); sleep( 50 ); } }
@@ -65,10 +65,10 @@ app.onKey( "Enter" );
 testkit.check( "enter leaves once it is over", app.outcome() == "done" );
 
 // the sudo password: asked on the screen, typed hidden, checked, then the run starts with the helper
-pwLog = new bxos.InitLog( tmp );
-pwRun = new bxos.InitRun( [ { id: "one", title: "one", argv: [ "sh", "-c", "echo hi" ] } ], pwLog, new bxos.util.Proc(), {} );
+pwLog = new bxos.models.onboarding.InitLog( tmp );
+pwRun = new bxos.models.onboarding.InitRun( [ { id: "one", title: "one", argv: [ "sh", "-c", "echo hi" ] } ], pwLog, new bxos.util.Proc(), {} );
 asked = [];
-pwApp = new bxos.InstallApp( pwRun, { passwordNeeded: true, user: "ada", verify: function( pw ) { asked.append( pw ); return pw == "secret" ? { ok: true, askpass: "/run/x/askpass.sh", error: "" } : { ok: false, askpass: "", error: "wrong password" }; } } );
+pwApp = new bxos.models.onboarding.InstallApp( pwRun, { passwordNeeded: true, user: "ada", verify: function( pw ) { asked.append( pw ); return pw == "secret" ? { ok: true, askpass: "/run/x/askpass.sh", error: "" } : { ok: false, askpass: "", error: "wrong password" }; } } );
 function pwShot( w = 120, h = 44 ) { view.paint( pwApp, 10, w, h ); return tui.render_to_string( w, h ); }
 pwApp.onTick( 1 );
 s = pwShot();
@@ -87,21 +87,21 @@ pwApp.onTick( 2 );
 for ( i = 1; i <= 100 && !pwRun.finished(); i++ ) { pwApp.onTick( i ); sleep( 50 ); }
 testkit.check( "password: then the run goes on as usual", pwRun.finished() && pwRun.counts().done == 1 );
 // three wrong tries, or escape, give up before anything runs
-pwRun2 = new bxos.InitRun( [ { id: "one", title: "one", argv: [ "sh", "-c", "echo hi" ] } ], new bxos.InitLog( tmp ), new bxos.util.Proc(), {} );
-pwApp2 = new bxos.InstallApp( pwRun2, { passwordNeeded: true, verify: function( pw ) { return { ok: false, askpass: "", error: "wrong password" }; } } );
+pwRun2 = new bxos.models.onboarding.InitRun( [ { id: "one", title: "one", argv: [ "sh", "-c", "echo hi" ] } ], new bxos.models.onboarding.InitLog( tmp ), new bxos.util.Proc(), {} );
+pwApp2 = new bxos.models.onboarding.InstallApp( pwRun2, { passwordNeeded: true, verify: function( pw ) { return { ok: false, askpass: "", error: "wrong password" }; } } );
 for ( n = 1; n <= 3; n++ ) { pwApp2.onKey( "x" ); pwApp2.onKey( "Enter" ); }
 testkit.check( "password: three wrong tries cancel the install before it starts", pwApp2.cancelled() && pwApp2.outcome() == "done" && pwRun2.state().startedAt == 0 && find( "did not accept", pwApp2.message() ) > 0 );
-pwApp3 = new bxos.InstallApp( pwRun2, { passwordNeeded: true, verify: function( pw ) { return { ok: true, askpass: "", error: "" }; } } );
+pwApp3 = new bxos.models.onboarding.InstallApp( pwRun2, { passwordNeeded: true, verify: function( pw ) { return { ok: true, askpass: "", error: "" }; } } );
 pwApp3.onKey( "Escape" );
 testkit.check( "password: escape cancels", pwApp3.cancelled() && pwApp3.outcome() == "done" );
-noPw = new bxos.InstallApp( pwRun2, {} );
+noPw = new bxos.models.onboarding.InstallApp( pwRun2, {} );
 testkit.check( "no password needed (root, a ticket, NOPASSWD): straight to the run", noPw.phase() == "run" );
 
 directoryDelete( tmp, true );
 // ---- the finish screen offers a log out or a reboot, after a question ----
 mkFin = function( ids ) {
 	var done = ids.map( function( i ) { return { id: i }; } );
-	return new bxos.InstallApp( { finished: function() { return true; }, result: function() { return { done: done, failed: [], stopped: [], skipped: [] }; }, begin: function() {}, tick: function() {} } );
+	return new bxos.models.onboarding.InstallApp( { finished: function() { return true; }, result: function() { return { done: done, failed: [], stopped: [], skipped: [] }; }, begin: function() {}, tick: function() {} } );
 };
 fa = mkFin( [ "hyprland", "xremap" ] );
 testkit.check( "after a new session the screen offers log out, not reboot", fa.advice().relogin && !fa.advice().reboot );

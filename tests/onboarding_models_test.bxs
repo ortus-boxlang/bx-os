@@ -1,0 +1,66 @@
+// The onboarding models (init, welcome, wizard, first-boot) and their command classes. The interactive screens (the wizard, the install
+// screen, the first-boot pages) are not driven here; their state classes have their own tests. Run from src/: (cd src && matchbox ../tests/onboarding_models_test.bxs)
+testkit = new lib.Check( "onboarding models" );
+cli = new bxos.util.Cli( "0" );
+
+function thrownType( f ) {
+	try { f(); } catch ( any e ) { return e.type; }
+	return "";
+}
+
+// ---- Welcome: status reports a result and never prints
+welcome = new bxos.models.onboarding.Welcome( cli );
+status = welcome.status();
+testkit.check( "welcome status is a say result with done and the marker", status.call == "say" && status.code == "ok" && isBoolean( status.data.done ) && len( status.data.marker ) > 0 && status.lines.len() == 1 );
+testkit.check( "welcome status text says what to do next", find( "bxos welcome", status.lines[ 1 ] ) > 0 );
+testkit.check( "the live pages and their steps", structKeyExists( welcome.livePages(), "theme_page" ) && welcome.isLive( "theme_page", "wallpaper-pack-nord" ) && !welcome.isLive( "theme_page", "apps" ) );
+
+// ---- WizardApi: spec and state report results, bad input throws the typed errors
+api = new bxos.models.wizard.WizardApi( cli );
+spec = api.spec( "install" );
+testkit.check( "wizard spec install is a say result with the pages", spec.call == "say" && spec.data.stage == "install" && spec.data.pages.len() > 0 && spec.lines.len() == spec.data.pages.len() );
+testkit.check( "wizard spec with an unknown stage is a usage error", thrownType( function() { api.spec( "nonsense" ); } ) == "BxOS.Usage" );
+testkit.check( "wizard state with an unreadable answers file is a precondition error", thrownType( function() { api.state( "welcome", "/nonexistent/answers.json" ); } ) == "BxOS.Precondition" );
+state = api.state( "install" );
+testkit.check( "wizard state marks pages and questions shown or hidden", state.call == "say" && state.data.pages[ 1 ].visible && isBoolean( state.data.pages[ 1 ].questions[ 1 ].visible ) );
+testkit.check( "wizard apply without an answers file is a usage error", thrownType( function() { api.apply( "" ); } ) == "BxOS.Usage" );
+testkit.check( "wizard apply with an unknown stage is a usage error", thrownType( function() { api.apply( "x.json", "nonsense" ); } ) == "BxOS.Usage" );
+testkit.check( "wizard apply of a page that is not live is a precondition error", thrownType( function() { api.apply( "x.json", "welcome", "done" ); } ) == "BxOS.Precondition" );
+testkit.check( "wizard apply with a missing answers file is a precondition error", thrownType( function() { api.apply( "/nonexistent/answers.json" ); } ) == "BxOS.Precondition" );
+
+// ---- WizardDemo: the pages and answers are read before any screen opens
+demo = new bxos.models.wizard.WizardDemo();
+loaded = demo.load( true, "" );
+testkit.check( "the demo pages load", isStruct( loaded.spec ) && loaded.spec.pages.len() > 0 && structIsEmpty( loaded.preset ) );
+testkit.check( "an unreadable pages file throws", thrownType( function() { demo.load( false, "/nonexistent/pages.json" ); } ) != "" );
+testkit.check( "an unreadable pages file is exit 4 without opening a screen", demo.run( false, "/nonexistent/pages.json" ) == 4 );
+
+// ---- Init: the spec, the defaults and the plan, without running anything
+init = new bxos.models.onboarding.Init( cli );
+wizardSpec = init.wizardSpec();
+testkit.check( "init wizardSpec has the Setup pages", wizardSpec.pages.len() > 5 );
+defaults = init.defaultAnswers();
+testkit.check( "init defaults hold the base answers", defaults.update_channel == "stable" );
+plan = init.stagePlan( defaults, "install" );
+testkit.check( "the install stage plan has steps and no errors", plan.steps.len() > 0 && plan.errors.len() == 0 );
+kept = init.stagePlan( defaults, "install", [ plan.steps[ 1 ].argv.toList( " " ) ] );
+testkit.check( "a skipped step is left out of the plan", kept.steps.len() == plan.steps.len() - 1 );
+imported = init.importAnswers( "/nonexistent/answers.json", {} );
+testkit.check( "importing a missing answers file reports why", !imported.ok && find( "There is no file", imported.error ) > 0 );
+
+// ---- the commands: usage lines and descriptions
+schemaProblems = [];
+for ( words in [ "init", "reinstall", "first-boot", "welcome", "welcome status", "welcome skip", "wizard", "wizard spec", "wizard state", "wizard apply" ] ) {
+	command = bxos.CommandFactory::make( words );
+	testkit.check( "command class for " & words, !isSimpleValue( command ) );
+	schemaProblems.append( bxos.core.CommandSchema::validate( words, command.describe() ), true );
+}
+testkit.check( "every onboarding description passes the schema", schemaProblems.len() == 0 );
+testkit.check( "the init usage line comes from describe()", new bxos.commands.Init( "", "init" ).usageLine() == "Usage: bxos init [--yes]" );
+testkit.check( "the reinstall usage line", new bxos.commands.Reinstall( "", "reinstall" ).usageLine() == "Usage: bxos reinstall" );
+testkit.check( "the welcome skip usage line", new bxos.commands.welcome.Skip( "", "welcome skip" ).usageLine() == "Usage: bxos welcome skip" );
+testkit.check( "the wizard apply usage line", new bxos.commands.wizard.Apply( "", "wizard apply" ).usageLine() == "Usage: bxos wizard apply [--yes]" );
+resolved = bxos.core.CommandRouter::resolve( [ "welcome", "status" ] );
+testkit.check( "the router finds welcome status", resolved.path == "welcome status" && resolved.used == 2 );
+
+testkit.done();

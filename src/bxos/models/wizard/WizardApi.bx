@@ -7,16 +7,16 @@
  * shown or hidden by its `when`, so a panel needs no condition logic of its own: it writes its answers to a file, asks for the state
  * and draws what comes back.
  * `wizard apply --answers=FILE [--stage=...] [--page=ID | --live-done] [--yes] [--dry-run] [--json]` turns the answers into the
- * stage's steps (bxos.InitPlan) and runs them through the same executor as `init` and `welcome` (bxos.Init); every step is an
+ * stage's steps (bxos.models.onboarding.InitPlan) and runs them through the same executor as `init` and `welcome` (bxos.models.onboarding.Init); every step is an
  * ordinary bxos command. Nothing is saved: the answers are input for this run only, and a secret answer holds just "stored" (the
  * panel put the key in the keyring itself with `secrets set`).
  * With --json each step prints one JSON line when it starts and when it ends, then the usual envelope as the last line.
  * `--page=ID` runs only the steps the welcome wizard applies live when that page is left (Welcome.livePages); `--live-done` runs
  * the rest, leaving those out.
  * Exit: 0 done, 2 plan printed without --yes, 4 precondition (bad answers file, unknown stage or page), 7 some steps failed.
- * Works with bxos.Init, bxos.InitPlan, bxos.Welcome and bxos.SystemState.
+ * Works with bxos.models.onboarding.Init, bxos.models.onboarding.InitPlan, bxos.models.onboarding.Welcome and bxos.SystemState.
  */
-class WizardApi {
+class extends="bxos.core.BaseModel" {
 
 	/**
 	 * Makes the command.
@@ -28,9 +28,9 @@ class WizardApi {
 	 */
 	function init( cli, runner = "" ) {
 		variables.cli = arguments.cli;
-		variables.out = new bxos.util.Out( arguments.cli, "wizard" );
-		variables.initCmd = new bxos.Init( arguments.cli, arguments.runner );
-		variables.welcome = new bxos.Welcome( arguments.cli, arguments.runner );
+		variables.out = outcome();
+		variables.initializer = new bxos.models.onboarding.Init( arguments.cli, arguments.runner );
+		variables.welcome = new bxos.models.onboarding.Welcome( arguments.cli, arguments.runner );
 		variables.runner = arguments.runner;
 		return this;
 	}
@@ -44,27 +44,26 @@ class WizardApi {
 	 */
 	function pagesOf( stage ) {
 		if ( arguments.stage == "welcome" ) return variables.welcome.wizardSpec();
-		if ( arguments.stage == "install" ) return variables.initCmd.wizardSpec();
+		if ( arguments.stage == "install" ) return variables.initializer.wizardSpec();
 		return {};
 	}
 
 	/**
-	 * Prints a stage's pages and the answers the machine already gives.
+	 * A stage's pages and the answers the machine already gives.
 	 *
 	 * @param stage "welcome" (default) or "install".
-	 * @param asJson True prints the JSON envelope with { stage, title, tagline, pages, answers }.
 	 *
-	 * @return The exit code: 0, or 2 for an unknown stage.
+	 * @return The result to print: { call: "say", code: "ok", data: { stage, title, tagline, pages, answers }, lines }. An unknown stage throws BxOS.Usage.
 	 */
-	function spec( stage = "welcome", asJson = false ) {
+	function spec( stage = "welcome" ) {
 		var sp = pagesOf( arguments.stage );
-		if ( structIsEmpty( sp ) ) return variables.out.usage( "the stage is welcome or install", arguments.asJson );
+		if ( structIsEmpty( sp ) ) usageError( "the stage is welcome or install" );
 		var current = {};
 		try { current = new bxos.SystemState().scan( sp ).answers; } catch ( any e ) { current = {}; }
 		var data = { stage: arguments.stage, title: sp.title ?: "", tagline: sp.tagline ?: "", pages: sp.pages, answers: current };
 		var lines = [];
 		for ( var pg in sp.pages ) lines.append( pg.id & "  " & ( pg.title ?: "" ) & "  (" & pg.questions.len() & " questions)" );
-		return variables.out.say( "ok", data, arguments.asJson, lines );
+		return variables.out.say( "ok", data, false, lines );
 	}
 
 	/**
@@ -73,31 +72,32 @@ class WizardApi {
 	 * The answers file may be partial (or missing: then only the defaults, your saved answers in ~/.config/bxos/answers.json and this
 	 * machine's current answers apply). A question without an answer has its default. Secret questions never carry a value (only "stored" once the panel saved the key in the keyring).
 	 *
-	 * @param stage "welcome" (default) or "install".
-	 * @param file The answers file the panel keeps, or "" for none.
-	 * @param asJson True prints the JSON envelope with { stage, steps, pages, answers }. A page has `chapter` (the side list's group, "" for none),
+	 * A page has `chapter` (the side list's group, "" for none),
 	 *        `optional` (a More page, skipped unless opened), `kind` ("questions", or "done" for the closing page, which has `keys`: [ { id, label,
 	 *        combo } ]) and `live` when `wizard apply --page=ID` applies its steps at once.
 	 *
-	 * @return The exit code: 0, 2 for an unknown stage, 4 for an unreadable answers file.
+	 * @param stage "welcome" (default) or "install".
+	 * @param file The answers file the panel keeps, or "" for none.
+	 *
+	 * @return The result to print: { call: "say", code: "ok", data: { stage, steps, pages, answers }, lines }. An unknown stage throws BxOS.Usage, an unreadable answers file BxOS.Precondition.
 	 */
-	function state( stage = "welcome", file = "", asJson = false ) {
+	function state( stage = "welcome", file = "" ) {
 		var sp = pagesOf( arguments.stage );
-		if ( structIsEmpty( sp ) ) return variables.out.usage( "the stage is welcome or install", arguments.asJson );
+		if ( structIsEmpty( sp ) ) usageError( "the stage is welcome or install" );
 		var preset = {};
 		if ( len( arguments.file ) ) {
 			preset = new bxos.util.JsonStore().load( arguments.file, "" );
-			if ( !isStruct( preset ) ) return variables.out.precondition( "cannot read the answers file " & arguments.file & " (missing, or not a JSON object)", arguments.asJson );
+			if ( !isStruct( preset ) ) preconditionError( "cannot read the answers file " & arguments.file & " (missing, or not a JSON object)" );
 		}
 		// your saved answers (the terminal wizard's), with what this machine has; the panel's on top. Before Setup has run, a saved choice
 		// wins over what the system has (the system still has the install's defaults)
 		var base = {};
 		try {
 			var sys = new bxos.SystemState();
-			base = sys.startingAnswers( variables.initCmd.loadSaved(), sys.scan( sp ).answers, variables.initCmd.setupDone() ? "tune" : "pending" );
+			base = sys.startingAnswers( variables.initializer.loadSaved(), sys.scan( sp ).answers, variables.initializer.setupDone() ? "tune" : "pending" );
 		} catch ( any e ) { base = {}; }
 		for ( var k in preset ) base[ k ] = preset[ k ];
-		var app = new bxos.WizardApp( sp, base );
+		var app = new bxos.models.wizard.WizardApp( sp, base );
 		var pages = [];
 		var n = 0;
 		for ( var pg in sp.pages ) {
@@ -113,7 +113,7 @@ class WizardApi {
 			pages.append( entry );
 		}
 		var data = { stage: arguments.stage, steps: app.stepCount(), pages: pages, answers: app.finalAnswers() };
-		return variables.out.say( "ok", data, arguments.asJson, [ pages.len() & " pages, " & app.visiblePages().len() & " shown" ] );
+		return variables.out.say( "ok", data, false, [ pages.len() & " pages, " & app.visiblePages().len() & " shown" ] );
 	}
 
 	/**
@@ -149,52 +149,36 @@ class WizardApi {
 	 * @param liveDone True leaves out the steps the pages apply live.
 	 * @param yes True runs the steps; false prints them and exits 2.
 	 * @param dry True prints the plan and exits 0.
-	 * @param asJson True prints a JSON line per step, then the envelope.
+	 * @param asJson True prints a JSON line per step, then the envelope (the executor prints as it runs).
 	 * @param passwordFile A file with the administrator password (the Setup panel writes it; deleted at once), or "": with it the steps' sudo
 	 * reads the password from a helper, since the panel has no terminal for sudo to ask on.
 	 *
-	 * @return The executor's exit code, or 4 / 2 for bad input (4 also for a wrong password).
+	 * @return The executor's exit code. Bad input throws BxOS.Usage (unknown stage, no answers file) or BxOS.Precondition (unreadable file, unknown page, wrong password).
 	 */
 	function apply( file, stage = "welcome", page = "", liveDone = false, yes = false, dry = false, asJson = false, passwordFile = "" ) {
-		if ( !arrayFind( [ "welcome", "install" ], arguments.stage ) ) return variables.out.usage( "the stage is welcome or install", arguments.asJson );
-		if ( len( arguments.page ) && ( arguments.stage != "welcome" || !structKeyExists( variables.welcome.livePages(), arguments.page ) ) ) return variables.out.precondition( arguments.page & " is not a page that applies live (" & structKeyList( variables.welcome.livePages() ) & ")", arguments.asJson );
-		if ( !len( arguments.file ) ) return variables.out.usage( "wizard apply needs --answers=FILE", arguments.asJson );
+		if ( !arrayFind( [ "welcome", "install" ], arguments.stage ) ) usageError( "the stage is welcome or install" );
+		if ( len( arguments.page ) && ( arguments.stage != "welcome" || !structKeyExists( variables.welcome.livePages(), arguments.page ) ) ) preconditionError( arguments.page & " is not a page that applies live (" & structKeyList( variables.welcome.livePages() ) & ")" );
+		if ( !len( arguments.file ) ) usageError( "wizard apply needs --answers=FILE" );
 		var answers = new bxos.util.JsonStore().load( arguments.file, "" );
-		if ( !isStruct( answers ) ) return variables.out.precondition( "cannot read the answers file " & arguments.file & " (missing, or not a JSON object)", arguments.asJson );
-		var skip = skipList( variables.initCmd.stagePlan( answers, arguments.stage ), arguments.page, arguments.liveDone );
+		if ( !isStruct( answers ) ) preconditionError( "cannot read the answers file " & arguments.file & " (missing, or not a JSON object)" );
+		var skip = skipList( variables.initializer.stagePlan( answers, arguments.stage ), arguments.page, arguments.liveDone );
 		var sudo = new bxos.util.Sudo( new bxos.util.Proc( variables.runner ) );
 		var pw = sudo.takeFile( arguments.passwordFile );
-		if ( len( arguments.passwordFile ) && !len( pw ) ) return variables.out.precondition( "the password file " & arguments.passwordFile & " is missing or empty", arguments.asJson );
+		if ( len( arguments.passwordFile ) && !len( pw ) ) preconditionError( "the password file " & arguments.passwordFile & " is missing or empty" );
 		if ( len( pw ) && arguments.yes && !arguments.dry ) {
 			var v = sudo.verify( pw );
-			if ( !v.ok ) return variables.out.precondition( v.error, arguments.asJson );
-			variables.initCmd.setAskpass( v.askpass );
+			if ( !v.ok ) preconditionError( v.error );
+			variables.initializer.setAskpass( v.askpass );
 		}
 		var code = 0;
 		try {
-			code = variables.initCmd.run( answers, arguments.yes, arguments.dry, arguments.asJson, arguments.stage, skip, true );
+			code = variables.initializer.run( answers, arguments.yes, arguments.dry, arguments.asJson, arguments.stage, skip, true );
 		} finally {
 			sudo.cleanup();
-			variables.initCmd.setAskpass( "" );
+			variables.initializer.setAskpass( "" );
 		}
 		// finishing the whole welcome run (not one page) counts as having done it
 		if ( code == 0 && arguments.yes && !arguments.dry && arguments.stage == "welcome" && !len( arguments.page ) ) variables.welcome.markDone();
 		return code;
-	}
-
-	/**
-	 * Runs `wizard spec|apply`.
-	 *
-	 * @param words The words after `wizard`: [ "spec" ], [ "state" ] or [ "apply" ].
-	 * @param opts The command options (stage, answers, page, live-done, yes, dry-run, password-file).
-	 * @param asJson True prints JSON.
-	 *
-	 * @return The exit code.
-	 */
-	function run( words, opts, asJson ) {
-		var stage = opts.stage ?: "welcome";
-		if ( arguments.words[ 1 ] == "spec" ) return spec( stage, arguments.asJson );
-		if ( arguments.words[ 1 ] == "state" ) return state( stage, opts.answers ?: "", arguments.asJson );
-		return apply( opts.answers ?: "", stage, opts.page ?: "", structKeyExists( opts, "live-done" ), structKeyExists( opts, "yes" ), structKeyExists( opts, "dry-run" ), arguments.asJson, opts[ "password-file" ] ?: "" );
 	}
 }

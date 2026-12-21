@@ -15,7 +15,7 @@ env = new bxos.util.Env( {
 		BXOS_TRY_HOST_FILE: dir & "/host.json", BXOS_SKEL_PATHS: dir & "/skel-paths.txt", BXOS_HOMES_DIR: dir & "/home",
 		BXOS_FIRST_BOOT_LOG: dir & "/first-boot.log", BXOS_FIRST_BOOT_PARTIAL: dir & "/lib/first-boot.partial", BXOS_ZONEINFO: dir & "/zoneinfo", BXOS_ETC: dir & "/etc", BXOS_I18N: dir & "/i18n"
 	} );
-fb = function() { return new bxos.FirstBoot( "", runner, env ); };
+fb = function() { return new bxos.models.onboarding.FirstBoot( "", runner, env ); };
 testkit.text( dir & "/passwd", "root:x:0:0::/root:/bin/bash" & chr( 10 ) & "nobody:x:65534:65534:Nobody:/:/usr/bin/nologin" & chr( 10 ) );
 testkit.text( dir & "/zoneinfo/UTC", "" );
 testkit.text( dir & "/zoneinfo/Europe/Madrid", "" );
@@ -122,11 +122,11 @@ testkit.check( "apply: the done file", done.user == "alex" && done.image == "202
 testkit.check( "apply: no stopped-run marker is left", !fileExists( dir & "/lib/first-boot.partial" ) && p.steps[ 1 ].id == "begin" );
 testkit.check( "apply: the log has no password", !find( pw, fileRead( dir & "/first-boot.log" ) ) );
 failing = function( argv, timeout ) { return arguments.argv[ 1 ] == "useradd" ? { exitCode: 9, output: "useradd: boom" } : { exitCode: 0, output: "" }; };
-res = new bxos.FirstBoot( "", failing, env ).apply( p, good, g );
+res = new bxos.models.onboarding.FirstBoot( "", failing, env ).apply( p, good, g );
 testkit.check( "apply: stops at the first failed step", !res.ok && res.failed == "account" && find( "useradd exited 9", res.error ) == 1 );
 testkit.check( "apply: a stopped run leaves its marker naming the account", fileExists( dir & "/lib/first-boot.partial" ) && trim( fileRead( dir & "/lib/first-boot.partial" ) ) == "alex" );
 slow = function( argv, timeout ) { return arguments.argv[ 1 ] == "useradd" ? { exitCode: "", timeout: true, output: "" } : { exitCode: 0, output: "" }; };
-res = new bxos.FirstBoot( "", slow, env ).apply( p, good, g );
+res = new bxos.models.onboarding.FirstBoot( "", slow, env ).apply( p, good, g );
 testkit.check( "apply: a step that runs out of time says so", !res.ok && res.error == "useradd did not finish in 3600 seconds" );
 
 // ---- the Wi-Fi page (edition iso, no connection)
@@ -193,17 +193,17 @@ krun = function( argv, timeout ) {
 };
 calls = [];
 kp = { user: "alex", home: dir & "/khome", steps: [] };
-err = new bxos.FirstBoot( "", krun, env ).sshKeyStep( kp, ag );
+err = new bxos.models.onboarding.FirstBoot( "", krun, env ).sshKeyStep( kp, ag );
 kcall = calls.filter( function( c ) { return find( "ssh-keygen", c ); } );
 testkit.check( "ssh key: ssh-keygen ran as the user with a forced askpass and the email as comment", err == "" && kcall.len() == 1 && find( "runuser -u alex -- env SSH_ASKPASS=", kcall[ 1 ] ) && find( "SSH_ASKPASS_REQUIRE=force ssh-keygen -q -t ed25519 -C sam@example.com -f " & dir & "/khome/.ssh/id_ed25519", kcall[ 1 ] ) );
 testkit.check( "ssh key: the helper printed the passphrase from its file, and both are gone", seen.pass == ag.ssh_passphrase && left( seen.ask, 9 ) == "##!/bin/sh" && !directoryExists( dir & "/khome/.cache/bxos-first-boot-key" ) && !calls.filter( function( c ) { return find( ag.ssh_passphrase, c ); } ).len() );
 calls = [];
 an2 = duplicate( ag );
 an2.ssh_passphrase = "";
-new bxos.FirstBoot( "", krun, env ).sshKeyStep( kp, an2 );
+new bxos.models.onboarding.FirstBoot( "", krun, env ).sshKeyStep( kp, an2 );
 testkit.check( "ssh key: no passphrase uses -N with an empty value and no helper", calls.len() == 1 && right( calls[ 1 ], 3 ) == "-N " && !find( "SSH_ASKPASS", calls[ 1 ] ) );
 testkit.text( dir & "/khome/.ssh/id_ed25519", "x" );
 calls = [];
-testkit.check( "ssh key: an existing key is kept", new bxos.FirstBoot( "", krun, env ).sshKeyStep( kp, ag ) == "" && !calls.len() );
+testkit.check( "ssh key: an existing key is kept", new bxos.models.onboarding.FirstBoot( "", krun, env ).sshKeyStep( kp, ag ) == "" && !calls.len() );
 
 testkit.done();

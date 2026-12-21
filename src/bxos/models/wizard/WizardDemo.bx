@@ -1,0 +1,48 @@
+/**
+ * The full-screen setup wizard shown from pages (the demo pages, or a pages file), for `bxos wizard --demo|--pages FILE`.
+ * It shows the pages on MatchBox's terminal canvas, optionally starting from earlier answers, and writes the answers as JSON to a file.
+ * It changes nothing on the machine. It draws a screen and reads keys, so it gives back an exit code instead of a result, and an
+ * interactive run cannot be checked by an automated test (the pages and the answers file parts can).
+ * Works with bxos.models.wizard.Wizard and bxos.models.wizard.WizardData.
+ */
+class {
+
+	/**
+	 * Reads the pages and the earlier answers.
+	 *
+	 * @param demo True for the built-in pages.
+	 * @param pagesFile The pages JSON file when demo is false.
+	 * @param answersFile The earlier answers JSON file, or "" for none.
+	 *
+	 * @return A struct { spec, preset }. It throws when a file cannot be read or parsed.
+	 */
+	function load( demo, pagesFile, answersFile = "" ) {
+		var spec = jsonDeserialize( arguments.demo ? new bxos.models.wizard.WizardData().allPages() : fileRead( arguments.pagesFile ) );
+		var preset = len( arguments.answersFile ) ? jsonDeserialize( fileRead( arguments.answersFile ) ) : {};
+		return { spec: spec, preset: preset };
+	}
+
+	/**
+	 * Shows the wizard and writes the answers.
+	 *
+	 * @param demo True for the built-in pages.
+	 * @param pagesFile The pages JSON file when demo is false.
+	 * @param answersFile The earlier answers JSON file, or "" for none.
+	 * @param outFile Where to write the final answers as JSON, or "" for nowhere.
+	 *
+	 * @return The exit code: 0 answers written, 130 cancelled, 4 when the pages or answers cannot be read.
+	 */
+	function run( demo, pagesFile, answersFile = "", outFile = "" ) {
+		var loaded = {};
+		try {
+			loaded = load( arguments.demo, arguments.pagesFile, arguments.answersFile );
+		} catch ( any e ) {
+			println( "bxos wizard: cannot read the pages or answers: " & e.message );
+			return new bxos.util.Exit().precondition();
+		}
+		var result = new bxos.models.wizard.Wizard( loaded.spec, loaded.preset ).run();
+		if ( result.outcome != "done" ) return 130;
+		if ( len( arguments.outFile ) ) fileWrite( arguments.outFile, jsonSerialize( result.answers ) & chr( 10 ) );
+		return new bxos.util.Exit().ok();
+	}
+}

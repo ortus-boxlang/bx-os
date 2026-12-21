@@ -12,7 +12,7 @@
 class Init {
 	function init( cli, runner = "" ) {
 		variables.cli = arguments.cli;
-		variables.inst = new bxos.Installer( arguments.runner );
+		variables.inst = new bxos.models.install.Installer( arguments.runner );
 		variables.config = new bxos.ConfigService();
 		variables.askpass = "";
 		return this;
@@ -41,6 +41,36 @@ class Init {
 	function withAskpass( argv ) {
 		if ( !len( variables.askpass ) ) return arguments.argv;
 		return new bxos.util.Sudo().wrap( variables.askpass, arguments.argv );
+	}
+
+	/**
+	 * Runs `bxos init` (and `bxos reinstall`) for the options typed: exports or prints the saved answers, installs the defaults, runs an answers file or opens the wizard.
+	 *
+	 * This prints as it works (the steps stream their output live), so it gives back an exit code, not a result.
+	 *
+	 * @param settings A struct: export (true to export), exportFile (the path), force, printAnswers, fromSystem, defaults, answers (true to run an answers file), answersFile (the path), screen, from (a file path to start the wizard from, or ""), fresh, rerun, plain, yes, dryRun, asJson (all booleans unless noted).
+	 *
+	 * @return The exit code (see the class comment).
+	 */
+	function start( settings ) {
+		var s = arguments.settings;
+		if ( s.export ) return exportAnswers( s.exportFile, s.force, s.asJson );
+		if ( s.printAnswers ) return printAnswers( s.asJson, s.fromSystem );
+		if ( s.defaults ) return run( defaultAnswers(), s.yes, s.dryRun, s.asJson );
+		if ( s.answers ) {
+			var given = "";
+			try {
+				given = jsonDeserialize( fileRead( s.answersFile ) );
+			} catch ( any e ) {
+				println( "bxos init: cannot read the answers file: " & e.message );
+				return new bxos.util.Exit().precondition();
+			}
+			// --screen: the same install on the progress screen (needs a terminal); without it the steps print as they run, as scripts expect
+			// --answers applies every step (the install and Setup), for scripted installs
+			var onScreen = s.screen && s.yes && !s.dryRun && !s.asJson;
+			return runAnswers( given, s.yes, s.dryRun, s.asJson, onScreen );
+		}
+		return wizard( s.dryRun, s.asJson, s.from, s.fresh ? "fresh" : ( s.rerun ? "rerun" : "tune" ), s.plain );
 	}
 
 	function answersFile() { return variables.config.cfgHome() & "/bxos/answers.json"; }
@@ -102,7 +132,7 @@ class Init {
 	 * @return The spec struct { title, tagline, pages }.
 	 */
 	function wizardSpec() {
-		return new bxos.AppPages().inject( jsonDeserialize( new bxos.WizardData().allPages() ), new bxos.Catalog().load() );
+		return new bxos.AppPages().inject( jsonDeserialize( new bxos.models.wizard.WizardData().allPages() ), new bxos.Catalog().load() );
 	}
 
 	/**
@@ -111,7 +141,7 @@ class Init {
 	 * @return A struct question id -> value.
 	 */
 	function defaultAnswers() {
-		return withBase( new bxos.WizardApp( wizardSpec(), {} ).finalAnswers() );
+		return withBase( new bxos.models.wizard.WizardApp( wizardSpec(), {} ).finalAnswers() );
 	}
 
 	/**
@@ -122,7 +152,7 @@ class Init {
 	 * @return The same struct, with the base answers added.
 	 */
 	function withBase( answers ) {
-		var base = new bxos.WizardData().baseAnswers();
+		var base = new bxos.models.wizard.WizardData().baseAnswers();
 		for ( var k in base ) if ( !structKeyExists( arguments.answers, k ) ) arguments.answers[ k ] = base[ k ];
 		return arguments.answers;
 	}
@@ -153,7 +183,7 @@ class Init {
 	function setupDone() { return fileExists( setupMarker() ); }
 
 	/**
-	 * The file that says Setup has been done (the same marker bxos.Welcome writes).
+	 * The file that says Setup has been done (the same marker bxos.models.onboarding.Welcome writes).
 	 *
 	 * @return The path of welcome-done in the state folder.
 	 */
@@ -248,7 +278,7 @@ class Init {
 	 * @return The InitPlan struct { steps, pending, errors }.
 	 */
 	function stagePlan( answers, stage = "install", skip = [] ) {
-		var plan = new bxos.InitPlan().plan( arguments.answers, { theme: new bxos.Palette().activeName() }, arguments.stage );
+		var plan = new bxos.models.onboarding.InitPlan().plan( arguments.answers, { theme: new bxos.Palette().activeName() }, arguments.stage );
 		if ( arguments.skip.len() ) {
 			var keep = [];
 			for ( var st in plan.steps ) if ( !arrayFind( arguments.skip, st.argv.toList( " " ) ) ) keep.append( st );
@@ -282,7 +312,7 @@ class Init {
 		data.notes = planNotes( plan );
 		// answers for the welcome stage (look, theme, bar, AI...) wait for the first login
 		if ( arguments.stage == "install" ) {
-			var later = new bxos.InitPlan().plan( arguments.answers, {}, "welcome" ).steps.len();
+			var later = new bxos.models.onboarding.InitPlan().plan( arguments.answers, {}, "welcome" ).steps.len();
 			if ( later ) data.notes.append( later & " steps (your tools, apps, theme and AI) run in Setup when you first log in to BxOS. Run them now with: bxos welcome --answers=FILE --yes" );
 		}
 		// a stale package database: shown as a note in a dry run, a precondition error when the plan would really run
@@ -308,7 +338,7 @@ class Init {
 		// feature must not cost you your apps, keys and defaults). Re-running init repeats only what is still missing.
 		var firstCode = 0;
 		// everything that happens is also written to a log (~/.local/state/bxos/logs), to read or send later
-		var log = new bxos.InitLog();
+		var log = new bxos.models.onboarding.InitLog();
 		log.header( plan.steps, { mode: "plain (no screen)" } );
 		data.log = log.file();
 		for ( var step in plan.steps ) {
@@ -394,17 +424,17 @@ class Init {
 		}
 		var steps = [];
 		for ( var st in plan.steps ) steps.append( { id: st.id, title: st.title, argv: commandFor( st ), optional: st.optional ?: false } );
-		var log = new bxos.InitLog();
+		var log = new bxos.models.onboarding.InitLog();
 		var proc = variables.inst.proc();
 		var apps = appsSplit( plan );
-		var run = new bxos.InitRun( steps, log, proc, { appsTotal: apps.new.len() } );
-		var app = new bxos.InstallApp( run, {
+		var run = new bxos.models.onboarding.InitRun( steps, log, proc, { appsTotal: apps.new.len() } );
+		var app = new bxos.models.onboarding.InstallApp( run, {
 				keepAlive: function() { proc.exec( [ "sudo", "-n", "-v" ], 10 ); },
 				passwordNeeded: needPassword, verify: function( pw ) { return sudo.verify( pw ); }, user: sudo.user()
 			} );
 		var theme = arguments.answers.theme_name ?: "";
 		try {
-			new bxos.TuiRunner().run( app, function( tui ) { return new bxos.InstallView( tui, theme ); } );
+			new bxos.TuiRunner().run( app, function( tui ) { return new bxos.models.onboarding.InstallView( tui, theme ); } );
 			sudo.cleanup();
 			if ( app.cancelled() ) {
 				log.line( "==> cancelled before it started: " & ( len( app.message() ) ? app.message() : "no password" ) );
@@ -421,7 +451,7 @@ class Init {
 		}
 		var res = run.result();
 		for ( var unk in unknown ) log.line( "skipped " & unk & ": not in this system's catalog" );
-		var fin = new bxos.InitFinish();
+		var fin = new bxos.models.onboarding.InitFinish();
 		for ( var sl in fin.lines( res, unknown, { answers: answersFile(), log: log.file(), pending: plan.pending } ) ) println( sl );
 		// the screen's l (log out) and b (reboot), confirmed there, run here once the screen is gone
 		if ( structKeyExists( app.advice(), "action" ) && len( app.advice().action ) ) {
@@ -494,7 +524,7 @@ class Init {
 			// a stale package database: said on the review page (the install check stops it too)
 			var staleText = syncProblem();
 			if ( len( staleText ) ) opts.warning = [ staleText ];
-			result = new bxos.Wizard( spec, start, opts ).run();
+			result = new bxos.models.wizard.Wizard( spec, start, opts ).run();
 		} catch ( any e ) {
 			println( "bxos init needs a terminal (" & e.message & "). Use --answers FILE to run without one." );
 			return new bxos.util.Exit().precondition();
