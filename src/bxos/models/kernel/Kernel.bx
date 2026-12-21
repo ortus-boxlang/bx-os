@@ -1,0 +1,66 @@
+/**
+ * `bxos kernel ...`: list, install and remove the CachyOS and Arch kernels.
+ *   kernel list                     the running kernel, the installed ones and the linux-cachyos* kernels you could add
+ *   kernel install NAME [--yes]     install a kernel and its headers (pacman; the bootloader entries come from the kernel package hooks)
+ *   kernel remove NAME [--yes]      remove a kernel (never the running one, never the last one)
+ * kernel never edits the bootloader and never picks the default: the boot menu is where you switch. All of it is a plan without --yes.
+ * Exit: 0 ok, 2 bad usage or a plan without --yes, 4 precondition, 6 a command failed.
+ */
+class extends="bxos.core.BaseModel" {
+	function init( runner = "" ) {
+		variables.out = outcome();
+		variables.proc = new bxos.util.Proc( arguments.runner );
+		variables.pacman = new bxos.util.Packages().native( variables.proc );
+		return this;
+	}
+
+	// A plan without --yes, else the commands in order.
+	function runPlan( cmd, title, cmds, yes, dry, data = {} ) {
+		return new bxos.util.Mutation( variables.out, variables.proc ).run( arguments.title, arguments.cmds, arguments.yes, arguments.dry, false, arguments.data, [], 900 );
+	}
+
+	function kernelName( n ) { return reFind( "^linux(-[a-z0-9]+)*$", arguments.n ) > 0 && !reFind( "-headers$", arguments.n ); }
+
+	function installedKernels() {
+		var out = [];
+		for ( var n in variables.pacman.installedNames() ) if ( kernelName( n ) && !arrayFind( [ "linux-api-headers", "linux-firmware", "linux-firmware-whence", "linux-tools" ], n ) && !reFind( "^linux-(firmware|api|tools|atm|docs|lts-docs)", n ) ) out.append( n );
+		return out;
+	}
+
+	// Does `uname -r` belong to this kernel package? linux-cachyos-lts ends in -cachyos-lts, linux-zen in -zen, linux in -archN-N.
+	function runningKernelIs( name, run ) {
+		if ( !len( arguments.run ) ) return false;
+		if ( arguments.name == "linux" ) return reFind( "-arch[0-9]", arguments.run ) > 0;
+		var sfx = "-" & replace( arguments.name, "linux-", "" );
+		return len( arguments.run ) >= len( sfx ) && right( arguments.run, len( sfx ) ) == sfx;
+	}
+
+	function kernel( words, yes, dry ) {
+		if ( new bxos.util.Distro().family() != "arch" ) return variables.out.fail( "precondition", "bxos kernel manages the CachyOS and Arch kernels; on " & new bxos.util.Distro().prettyName() & " use its own tools (YaST or zypper, apt)" );
+		var verb = arguments.words.len() ? arguments.words[ 1 ] : "list";
+		if ( verb == "list" ) {
+			var running = trim( variables.proc.exec( [ "uname", "-r" ], 5 ).output );
+			var inst = installedKernels();
+			var avail = [];
+			for ( var n in variables.pacman.searchNames( "^linux-cachyos" ) ) if ( kernelName( n ) && !arrayFind( inst, n ) && !reFind( "-(nvidia|zfs|headers|rc)", n ) ) avail.append( n );
+			var lines = [ "running: " & running, "installed: " & inst.toList( ", " ) ];
+			lines.append( "available: " & ( avail.len() ? avail.toList( ", " ) : "none found" ) );
+			return variables.out.say( "ok", { running: running, installed: inst, available: avail }, false, lines );
+		}
+		if ( ( verb != "install" && verb != "remove" ) || arguments.words.len() != 2 ) return variables.out.fail( "usage", new bxos.CommandSpec().usage( "kernel" ) );
+		var name = arguments.words[ 2 ];
+		if ( !kernelName( name ) ) return variables.out.fail( "usage", name & " is not a kernel package name (for example linux-cachyos-lts)" );
+		var pkgs = [ name, name & "-headers" ];
+		if ( verb == "install" ) {
+			if ( !variables.pacman.known( name ) ) return variables.out.fail( "precondition", name & " is not in the repositories (bxos kernel list)" );
+			if ( arrayFind( installedKernels(), name ) ) return variables.out.say( "ok", { installed: name }, false, [ name & " is already installed." ] );
+			return runPlan( "kernel", "install the " & name & " kernel and its headers (choose it in the boot menu afterwards)", [ variables.pacman.installArgv( pkgs ) ], arguments.yes, arguments.dry, { kernel: name } );
+		}
+		var inst2 = installedKernels();
+		if ( !arrayFind( inst2, name ) ) return variables.out.fail( "precondition", name & " is not installed" );
+		if ( inst2.len() < 2 ) return variables.out.fail( "precondition", "it is the only kernel installed: add another one first" );
+		var run = trim( variables.proc.exec( [ "uname", "-r" ], 5 ).output );
+		if ( runningKernelIs( name, run ) ) return variables.out.fail( "precondition", name & " is the running kernel (" & run & "): boot another one first" );
+		return runPlan( "kernel", "remove the " & name & " kernel", [ variables.pacman.removeArgv( pkgs ) ], arguments.yes, arguments.dry, { kernel: name } );
+	}
+}
