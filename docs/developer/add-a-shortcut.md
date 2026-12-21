@@ -13,7 +13,7 @@ You will bind a key to a BxOS command by adding one row to one table. Hyprland a
 | File | What for |
 |---|---|
 | `src/bxos/models/keys/Shortcuts.bx` | The table: add one line in `rawRows()`. |
-| `src/bxos/MenuTree.bx` | Optional: a runner (BxOS menu) entry for the same action. |
+| `src/bxos/ui/app/MenuTree.bx` | Optional: a runner (BxOS menu) entry for the same action. |
 | `tests/shortcuts_test.bxs` | Add a check for your key. |
 | `tests/shortcuts_runner_test.bxs` | Run it when you touch the menu. |
 
@@ -54,7 +54,7 @@ flowchart LR
    bxos keys conflicts
    ```
 
-5. Optional: if people should also find it in the BxOS menu, add an entry in `src/bxos/MenuTree.bx`, in the section it fits. `spawn` opens the command, `run` shows its output.
+5. Optional: if people should also find it in the BxOS menu, add an entry in `src/bxos/ui/app/MenuTree.bx`, in the section it fits. `spawn` opens the command, `run` shows its output.
 
    ```boxlang
    spawn( "Show the uptime", [ "notify", "uptime" ] ),

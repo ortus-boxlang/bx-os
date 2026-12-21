@@ -48,7 +48,7 @@ run "$binary" theme set tokyo-night --dry-run --json | jq -e '.data.files | any(
 rm -rf "$mpv/scripts/uosc"
 run "$binary" theme set tokyo-night --dry-run --json | jq -e '.data.files | any(endswith("/mpv/script-opts/uosc.conf")) | not' >/dev/null || fail 'theme set leaves mpv alone without uosc'
 
-# the installer puts the files in the data folder (bxos.Bundle reads them there): copy_mpv_assets from bootstrap/install.sh
+# the installer puts the files in the data folder (bxos.models.install.Bundle reads them there): copy_mpv_assets from bootstrap/install.sh
 fn="$(awk '/^copy_mpv_assets\(\) \{/{p=1} p{print} p&&/^\}/{exit}' "$root/bootstrap/install.sh")"
 [[ -n "$fn" ]] || fail 'copy_mpv_assets not found in install.sh'
 inst="$tmp/inst"

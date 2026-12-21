@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Turns the BxOS laptop (assets/brand/bxos-laptop.png, a transparent render of bxos-laptop.svg) into small colour pixel art for the terminal
-and writes src/bxos/BrandPixels.bx. One text row shows two pixel rows (upper and lower half blocks). Run when the logo changes:
+and writes src/bxos/ui/BrandPixels.bx. One text row shows two pixel rows (upper and lower half blocks). Run when the logo changes:
     python3 tools/gen-brand-pixels.py       (needs Pillow; the output is committed, so building needs nothing extra)"""
 import os
 from PIL import Image, ImageEnhance, ImageFilter
@@ -44,5 +44,5 @@ for name, w, h, colors, rows in out:
 	lines.append('        ] };')
 	lines.append('    }')
 lines.append('}')
-open(os.path.join(root, 'src/bxos/BrandPixels.bx'), 'w').write('\n'.join(lines) + '\n')
+open(os.path.join(root, 'src/bxos/ui/BrandPixels.bx'), 'w').write('\n'.join(lines) + '\n')
 print({n: (w, h, len(c)) for n, w, h, c, r in out})

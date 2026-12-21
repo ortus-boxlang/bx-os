@@ -7,7 +7,7 @@ summary: Every bar widget, where it sits, what a click does and what the sizes s
 
 # Bar audit (2026-12-05)
 
-Read from `src/bxos/NoctaliaConfig.bx`, then checked in a real Noctalia 5.6.0 under headless Sway in an Arch webtop (1280x720, no EDID, so `large`). The screenshots in the owner's thread are from that session; they show the order and spacing, not a real GPU or a real monitor.
+Read from `src/bxos/models/noctalia/NoctaliaConfig.bx`, then checked in a real Noctalia 5.6.0 under headless Sway in an Arch webtop (1280x720, no EDID, so `large`). The screenshots in the owner's thread are from that session; they show the order and spacing, not a real GPU or a real monitor.
 
 ## What the size presets set
 

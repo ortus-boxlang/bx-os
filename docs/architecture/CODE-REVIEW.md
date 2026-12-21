@@ -511,7 +511,7 @@ Home: `Cli.version()`, set once from a generated `Version.bx` (`gen-version.sh` 
 Home: `ControlCenterPages` becomes the one registry with a `make( id, demo )` factory (a `switch` on id, quirk-safe) and `ListPage` reads missing provider methods from a defaults struct:
 
 ```
-class ListPage { function init( provider ) { variables.spec = new bxos.ProviderSpec( arguments.provider ); } }   // spec.live(), spec.detailLines(): provider value or default
+class ListPage { function init( provider ) { variables.spec = new bxos.ui.providers.ProviderSpec( arguments.provider ); } }   // spec.live(), spec.detailLines(): provider value or default
 class ControlCenterPages { function list()  function make( id, demo = false )  function folderOf( id ) }
 ```
 
