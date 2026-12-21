@@ -15,6 +15,8 @@ src=open(root+'/src/bxos/Entry.bx').read()
 routes=[]
 for r in re.findall(r'case "([a-z0-9-]+)":',src):
     if r not in routes: routes.append(r)
+for r in re.findall(r'// command: ([a-z0-9-]+)',open(root+'/src/bxos/CommandIndex.bx').read()):
+    if r not in routes: routes.append(r)
 names=[c['name'] for g in d['groups'] for c in g['commands']]
 GLOBAL={'json','yes','dry-run','force','quiet'}
 problems=[]

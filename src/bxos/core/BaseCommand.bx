@@ -16,7 +16,7 @@ class {
 	function init( cli = "", path = "" ) {
 		variables.cli = arguments.cli;
 		variables.path = arguments.path;
-		variables.out = isSimpleValue( arguments.cli ) ? "" : arguments.cli.scoped( arguments.path );
+		variables.out = isSimpleValue( arguments.cli ) ? "" : arguments.cli.scoped( listFirst( arguments.path, " " ) );
 		return this;
 	}
 
@@ -37,6 +37,36 @@ class {
 	function run( input ) { return variables.out.fail( "failed", "command has no run()", input.isJson() ); }
 
 	/**
+	 * Prints a result a model recorded (see bxos.core.Outcome) and gives its exit code.
+	 *
+	 * @param result The struct a model returned: { call: "say", code, data, lines, dry } or { call: "fail", code, message }.
+	 * @param input The CommandInput (for --json).
+	 *
+	 * @return The exit code.
+	 */
+	function show( result, input ) {
+		if ( arguments.result.call == "fail" ) return variables.out.fail( arguments.result.code, arguments.result.message, arguments.input.isJson() );
+		return variables.out.say( arguments.result.code, arguments.result.data, arguments.input.isJson(), arguments.result.lines, arguments.result.dry );
+	}
+
+	/**
+	 * The one-line usage text built from describe(): arguments with choices read a|b|c, optional ones sit in brackets.
+	 *
+	 * @return For example "Usage: bxos power lid [battery|ac] suspend|hibernate|lock|ignore [--yes]".
+	 */
+	function usageLine() {
+		var description = describe();
+		var parts = [ "Usage: bxos " & variables.path ];
+		for ( var argument in description.arguments ?: [] ) {
+			var word = ( argument.choices ?: [] ).len() ? argument.choices.toList( "|" ) : uCase( argument.name );
+			if ( argument.variadic ?: false ) word &= "...";
+			parts.append( ( argument.required ?: false ) ? word : "[" & word & "]" );
+		}
+		if ( description.mutates ?: false ) parts.append( "[--yes]" );
+		return parts.toList( " " );
+	}
+
+	/**
 	 * Checks the input, runs the command and maps problems to exit codes.
 	 *
 	 * @param input The CommandInput.
@@ -46,7 +76,7 @@ class {
 	function execute( input ) {
 		var code = 6;
 		try {
-			if ( len( input.problem() ) ) code = variables.out.usage( input.problem(), input.isJson() );
+			if ( len( input.problem() ) ) code = variables.out.usage( usageLine(), input.isJson() );
 			else code = run( input );
 		} catch ( any e ) {
 			if ( e.type == "BxOS.Usage" ) code = variables.out.usage( e.message, input.isJson() );

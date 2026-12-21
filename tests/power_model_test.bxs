@@ -1,0 +1,31 @@
+// PowerModel: the logic of `bxos power` reports results and never prints or exits. Run from src/: (cd src && matchbox ../tests/power_model_test.bxs)
+testkit = new lib.Check( "power model" );
+model = new bxos.models.power.PowerModel();
+
+plan = model.lid( [ "battery", "suspend" ], false, false );
+testkit.check( "lid without --yes is a plan", plan.call == "say" && plan.code == "plan" && plan.data.scope == "battery" && plan.data.action == "suspend" );
+testkit.check( "the plan lists the file it would write", arrayLen( plan.lines ) > 2 && find( "write ", plan.lines[ 2 ] ) > 0 );
+
+dry = model.lid( [ "ac", "lock" ], true, true );
+testkit.check( "lid with --dry-run is a dry run", dry.call == "say" && dry.code == "ok" && dry.dry == true );
+
+bad = model.lid( [ "sleep" ], false, false );
+testkit.check( "an unknown lid action is a usage error", bad.call == "fail" && bad.code == "usage" );
+
+profileBad = model.profile( [ "turbo" ], false );
+testkit.check( "an unknown profile is a usage error", profileBad.call == "fail" && profileBad.code == "usage" );
+
+limitBad = model.chargeLimit( [ "10" ], false, false );
+testkit.check( "a charge limit under 40 is a usage error", limitBad.call == "fail" && limitBad.code == "usage" );
+
+history = model.history( [ "nonsense" ], false, false );
+testkit.check( "an unknown history action is a usage error", history.call == "fail" && history.code == "usage" );
+
+automation = model.automation( [ "set", "low_percent", "500" ], true );
+testkit.check( "automation percentages above 100 are refused", automation.call == "fail" && automation.code == "usage" );
+
+testkit.check( "the model only knows how to read facts without printing", isStruct( model.uptime() ) && isArray( model.lidActions() ) && arrayFind( model.lidActions(), "hibernate" ) );
+
+lid = new bxos.commands.power.Lid( "", "power lid" );
+testkit.check( "the lid command builds its usage line from describe()", lid.usageLine() == "Usage: bxos power lid [battery|ac] suspend|hibernate|lock|ignore [--yes]" );
+testkit.done( "power model tests passed" );
