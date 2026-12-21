@@ -1,22 +1,63 @@
 name: BxOS CI
 on:
   push:
-    branches: [development]
-    tags: ['v*']
+    branches: [development, main]
   pull_request:
     branches: [development]
   workflow_dispatch:
 permissions:
   contents: read
 # One group per branch or pull request, one run at a time: a new push cancels the older run of the same pull request or branch, so a
-# development snapshot never waits for an outdated one (the newer run publishes again). Release tags (v*) are never cancelled.
+# development snapshot never waits for an outdated one (the newer run publishes again). A release (a push to main) is never cancelled.
+# Releases (docs/developer/release-and-docs.md): development builds X.Y.Z-snapshot+BUILD for the beta channel; a merge to main releases X.Y.Z on the stable
+# channel, tags vX.Y.Z, makes the GitHub release, then moves development to the next minor (job 10).
 concurrency:
   group: bxos-ci-${{ github.ref }}
-  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 # The tests describe Arch: the catalog and the package manager follow BXOS_DISTRO, not the Ubuntu runner (a distribution job sets its own).
 env:
   BXOS_DISTRO: arch
 jobs:
+  version:
+    name: 0 - Version and build metadata
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.m.outputs.version }}
+      base_version: ${{ steps.m.outputs.base_version }}
+      build_version: ${{ steps.m.outputs.build_version }}
+      build_id: ${{ steps.m.outputs.build_id }}
+      build_date: ${{ steps.m.outputs.build_date }}
+      commit: ${{ steps.m.outputs.commit }}
+      channel: ${{ steps.m.outputs.channel }}
+      tag: ${{ steps.m.outputs.tag }}
+      next_version: ${{ steps.m.outputs.next_version }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Test the release helpers
+        run: python3 -m unittest discover -s scripts -p test_release.py
+      - name: Version metadata (a release from main, a snapshot from anything else)
+        id: m
+        run: |
+          set -euo pipefail
+          args=(); [[ "$GITHUB_REF" == refs/heads/main ]] || args+=(--snapshot)
+          mkdir -p version-out
+          python3 scripts/release.py metadata "${args[@]}" --build-id "$GITHUB_RUN_NUMBER" --revision "$GITHUB_SHA" --json version-out/version.json >> "$GITHUB_OUTPUT"
+          cat version-out/version.json
+      - name: Refuse to replace a stable release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.m.outputs.tag }}
+        run: |
+          set -euo pipefail
+          count="$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$RELEASE_TAG" --jq "[.[] | select(.ref == \"refs/tags/$RELEASE_TAG\")] | length")"
+          if [[ "$count" != 0 ]]; then echo "::error::Tag $RELEASE_TAG already exists. Merge the next development version before releasing."; exit 1; fi
+      # the Try images job reads which bxos build a CI run made from this
+      - uses: actions/upload-artifact@v7
+        with:
+          name: bxos-version
+          path: version-out/version.json
+          if-no-files-found: error
   validate:
     name: 1 - Validate source and scripts
     runs-on: ubuntu-latest
@@ -30,7 +71,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          bash -n tests/paths-test.sh tests/lib/harness.sh tests/run-all.sh tests/dry-test.sh bootstrap/install.sh scripts/package-manager.sh tests/package-manager-test.sh tests/bootstrap-test.sh tests/native-smoke.sh tests/native-package-integration.sh scripts/config.sh tests/config-test.sh tests/config-native-test.sh tests/cli-contract-test.sh tests/catalog-test.sh tests/packages-test.sh tests/setup-test.sh tests/keys-test.sh tests/welcome-test.sh tests/wizard-api-test.sh tests/desktop-feel-test.sh tests/bluetooth-resume-test.sh tests/keys-apply-test.sh tests/xremap-test.sh tests/assets-test.sh tests/wallpaper-catalog-test.sh tests/wallpaper-packs-test.sh tests/launcher-search-test.sh tests/clipboard-test.sh tests/emoji-test.sh tests/noctalia-config-test.sh tests/hyprland-setup-test.sh tests/session-test.sh tests/login-test.sh tests/shell-setup-test.sh tests/path-setup-test.sh src/resources/templates/path.sh tests/terminal-setup-test.sh tests/wizard-test.sh tests/look-pages-test.sh tests/init-test.sh tests/toolchain-test.sh tests/runner-test.sh tests/db-test.sh tests/dotfiles-test.sh tests/default-test.sh tests/secrets-test.sh tests/ai-test.sh tests/ai-shell-test.sh tests/ai-session-test.sh tests/ai-local-test.sh tests/ai-agents-test.sh tests/mcp-test.sh tests/privacy-test.sh tests/android-test.sh tests/boxy-test.sh tests/install-screen-test.sh tests/ssh-keyboard-test.sh tests/menu-test.sh tests/containers-test.sh tests/doctor-test.sh tests/git-signing-test.sh tests/servers-test.sh tests/scheduler-test.sh tests/calendar-test.sh tests/launcher-test.sh tests/utilities-test.sh tests/keys-editor-test.sh tests/web-vpn-test.sh tests/vpn-test.sh tests/quick-test.sh tests/cast-test.sh tests/weather-test.sh tests/ports-test.sh tests/forcequit-test.sh tests/runtime-cloud-test.sh tests/apps-test.sh tests/status-test.sh tests/strata-test.sh tests/extras-test.sh tests/island-tools-test.sh tests/network-test.sh tests/bluetooth-test.sh tests/audio-mix-test.sh tests/admin-test.sh tests/notify-settings-test.sh tests/notify-log-test.sh tests/capture-notify-test.sh tests/events-test.sh tests/boxlang-test.sh tests/macextras-test.sh tests/input-test.sh tests/update-test.sh tests/skills-test.sh tests/theme-test.sh tests/cache-test.sh tests/editor-test.sh tests/vm-test.sh tests/pkg-test.sh tests/system-actions-test.sh tests/appearance-test.sh tests/display-test.sh tests/power-test.sh tests/time-test.sh tests/locale-test.sh tests/tweaks-test.sh tests/accessibility-test.sh tests/security-test.sh tests/security-firewall-test.sh tests/security-guard-test.sh tests/security-scan-test.sh tests/security-policy-test.sh tests/fingerprint-test.sh tests/help-test.sh tests/nas-test.sh tests/refresh-test.sh tests/backup-config-test.sh tests/backup-snapshots-test.sh tests/backup-data-test.sh tests/backup-move-test.sh tests/system-updates-test.sh tests/backup-status-test.sh tests/timeline-test.sh tests/tui-test.sh tests/apps-manager-test.sh tests/launchers-test.sh tests/icon-theme-assets-test.sh tests/icon-set-test.sh tests/icon-sets-test.sh tests/player-test.sh tests/java-test.sh tests/sdk-test.sh tests/mail-test.sh tests/command-spec-test.sh tests/version-test.sh tests/ascii-test.sh tests/about-test.sh tests/screensaver-test.sh tests/repo-hygiene-test.sh tests/boot-test.sh tools/gen-commands.sh scripts/format.sh bootstrap/gen-version.sh bootstrap/gen-docs.sh bootstrap/web-install.sh tests/web-install-test.sh scripts/gen-signing-key.sh bootstrap/gen-assets.sh scripts/get-matchbox.sh scripts/get-modules.sh scripts/dev-build.sh scripts/setup-local.sh tests/arch/cachyos-repos.sh tests/arch/run.sh tests/arch/suite.sh tests/setup-local-test.sh scripts/lib/matchbox-ref.sh try/factory/spike/build-image.sh try/factory/spike/add-probe.sh tests/full-os-package-test.sh packaging/bxos-full-os/PKGBUILD try/factory/build-image.sh tests/pkg-repo-test.sh tests/windows-setup-test.sh scripts/gen-pkg-key.sh scripts/build-pkg-repo.sh packaging/bxos-hyprbars/PKGBUILD scripts/build-packages.sh scripts/alarm-container.sh packaging/ghostty/PKGBUILD packaging/bxos-xremap-hypr/PKGBUILD packaging/limine-snapper-sync/PKGBUILD && python3 -m py_compile try/factory/screens.py
+          bash -n tests/paths-test.sh tests/lib/harness.sh tests/run-all.sh tests/dry-test.sh bootstrap/install.sh scripts/package-manager.sh tests/package-manager-test.sh tests/bootstrap-test.sh tests/native-smoke.sh tests/native-package-integration.sh scripts/config.sh tests/config-test.sh tests/config-native-test.sh tests/cli-contract-test.sh tests/catalog-test.sh tests/packages-test.sh tests/setup-test.sh tests/keys-test.sh tests/welcome-test.sh tests/wizard-api-test.sh tests/desktop-feel-test.sh tests/bluetooth-resume-test.sh tests/keys-apply-test.sh tests/xremap-test.sh tests/assets-test.sh tests/wallpaper-catalog-test.sh tests/wallpaper-packs-test.sh tests/launcher-search-test.sh tests/clipboard-test.sh tests/emoji-test.sh tests/noctalia-config-test.sh tests/hyprland-setup-test.sh tests/session-test.sh tests/login-test.sh tests/shell-setup-test.sh tests/path-setup-test.sh src/resources/templates/path.sh tests/terminal-setup-test.sh tests/wizard-test.sh tests/look-pages-test.sh tests/init-test.sh tests/toolchain-test.sh tests/runner-test.sh tests/db-test.sh tests/dotfiles-test.sh tests/default-test.sh tests/secrets-test.sh tests/ai-test.sh tests/ai-shell-test.sh tests/ai-session-test.sh tests/ai-local-test.sh tests/ai-agents-test.sh tests/mcp-test.sh tests/privacy-test.sh tests/android-test.sh tests/boxy-test.sh tests/install-screen-test.sh tests/ssh-keyboard-test.sh tests/menu-test.sh tests/containers-test.sh tests/doctor-test.sh tests/git-signing-test.sh tests/servers-test.sh tests/scheduler-test.sh tests/calendar-test.sh tests/launcher-test.sh tests/utilities-test.sh tests/keys-editor-test.sh tests/web-vpn-test.sh tests/vpn-test.sh tests/quick-test.sh tests/cast-test.sh tests/weather-test.sh tests/ports-test.sh tests/forcequit-test.sh tests/runtime-cloud-test.sh tests/apps-test.sh tests/status-test.sh tests/strata-test.sh tests/extras-test.sh tests/island-tools-test.sh tests/network-test.sh tests/bluetooth-test.sh tests/audio-mix-test.sh tests/admin-test.sh tests/notify-settings-test.sh tests/notify-log-test.sh tests/capture-notify-test.sh tests/events-test.sh tests/boxlang-test.sh tests/macextras-test.sh tests/input-test.sh tests/update-test.sh tests/skills-test.sh tests/theme-test.sh tests/cache-test.sh tests/editor-test.sh tests/vm-test.sh tests/pkg-test.sh tests/system-actions-test.sh tests/appearance-test.sh tests/display-test.sh tests/power-test.sh tests/time-test.sh tests/locale-test.sh tests/tweaks-test.sh tests/accessibility-test.sh tests/security-test.sh tests/security-firewall-test.sh tests/security-guard-test.sh tests/security-scan-test.sh tests/security-policy-test.sh tests/fingerprint-test.sh tests/help-test.sh tests/nas-test.sh tests/refresh-test.sh tests/backup-config-test.sh tests/backup-snapshots-test.sh tests/backup-data-test.sh tests/backup-move-test.sh tests/system-updates-test.sh tests/backup-status-test.sh tests/timeline-test.sh tests/tui-test.sh tests/apps-manager-test.sh tests/launchers-test.sh tests/icon-theme-assets-test.sh tests/icon-set-test.sh tests/icon-sets-test.sh tests/player-test.sh tests/java-test.sh tests/sdk-test.sh tests/mail-test.sh tests/command-spec-test.sh tests/version-test.sh tests/ascii-test.sh tests/about-test.sh tests/screensaver-test.sh tests/repo-hygiene-test.sh tests/boot-test.sh tools/gen-commands.sh scripts/format.sh bootstrap/gen-version.sh bootstrap/gen-docs.sh bootstrap/web-install.sh tests/web-install-test.sh scripts/gen-signing-key.sh bootstrap/gen-assets.sh scripts/get-matchbox.sh scripts/get-modules.sh scripts/dev-build.sh scripts/setup-local.sh tests/arch/cachyos-repos.sh tests/arch/run.sh tests/arch/suite.sh tests/setup-local-test.sh scripts/lib/matchbox-ref.sh try/factory/spike/build-image.sh try/factory/spike/add-probe.sh tests/full-os-package-test.sh packaging/bxos-full-os/PKGBUILD try/factory/build-image.sh tests/pkg-repo-test.sh tests/windows-setup-test.sh scripts/gen-pkg-key.sh scripts/build-pkg-repo.sh packaging/bxos-hyprbars/PKGBUILD scripts/build-packages.sh scripts/alarm-container.sh packaging/ghostty/PKGBUILD packaging/bxos-xremap-hypr/PKGBUILD packaging/limine-snapper-sync/PKGBUILD tests/try-plan-test.sh try/factory/plan.sh && python3 -m py_compile try/factory/screens.py scripts/release.py
           test -s src/Main.bxs -a -s src/bxos/Entry.bx -a -s src/Application.bx
           jq -e . src/resources/catalog/apps.json >/dev/null
           bash scripts/format.sh --check   # tabs for indentation, LF, one final newline, no trailing spaces (.editorconfig)
@@ -103,7 +144,7 @@ jobs:
           if-no-files-found: error
   native:
     name: 4 - Compile BxOS and native tests
-    needs: [arch, toolchain]
+    needs: [arch, toolchain, version]
     runs-on: ubuntu-latest
     timeout-minutes: 50
     steps:
@@ -137,11 +178,15 @@ jobs:
           matchbox --version
           matchbox --version | grep -F "$(jq -r .toolchain.matchbox.version box.json)"
           mkdir -p dist
+          # the build identity (job 0): bxos version and bxos about show it; never committed
+          BXOS_VERSION="${{ needs.version.outputs.version }}" BXOS_BUILD_ID="${{ needs.version.outputs.build_id }}" \
+            BXOS_BUILD_DATE="${{ needs.version.outputs.build_date }}" BXOS_COMMIT="${{ needs.version.outputs.commit }}" bash bootstrap/gen-version.sh
           # the BoxLang modules bxos embeds (box.json toolchain.modules); --module must come before the program.
           # Native plugins are rebuilt in Debian 12 (glibc 2.36): the runner's glibc is newer than Debian 13's, so a plugin linked here would not load there
           modlist="$(BXOS_PLUGIN_IMAGE=rust:1-bookworm scripts/get-modules.sh .cache/modules)"
           mods=(); while IFS= read -r m; do [[ -n "$m" ]] && mods+=( --module "$m" ); done <<<"$modlist"
           matchbox "${mods[@]}" --target native --output dist/bxos src/Main.bxs
+          git checkout -- src/bxos/util/Version.bx   # the stamp is in the program only; the tests check the source as committed
       - name: Run smoke tests on compiled executable
         shell: bash
         run: |
@@ -151,10 +196,11 @@ jobs:
           bash -x tests/native-package-integration.sh "$candidate"
           bash tests/config-native-test.sh "$candidate"
           bash tests/cli-contract-test.sh "$candidate"
-          bash tests/version-test.sh "$candidate"
+          BXOS_EXPECT_BUILD="${{ needs.version.outputs.build_version }}" bash tests/version-test.sh "$candidate"
           bash tests/ascii-test.sh "$candidate"
           bash tests/about-test.sh "$candidate"
           bash tests/full-os-package-test.sh "$candidate"
+          bash tests/try-plan-test.sh "$candidate"
           bash tests/pkg-repo-test.sh "$candidate"
           bash tests/windows-setup-test.sh "$candidate"
           bash tests/screensaver-test.sh "$candidate"
@@ -411,7 +457,7 @@ jobs:
           if-no-files-found: error
   native-arm:
     name: 4b - Compile BxOS for aarch64 and native tests
-    needs: [arch, toolchain]
+    needs: [arch, toolchain, version]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
     steps:
@@ -440,10 +486,14 @@ jobs:
           export PATH="$HOME/.local/bin:$PATH"
           matchbox --version | grep -F "$(jq -r .toolchain.matchbox.version box.json)"
           mkdir -p dist
+          # the build identity (job 0): bxos version and bxos about show it; never committed
+          BXOS_VERSION="${{ needs.version.outputs.version }}" BXOS_BUILD_ID="${{ needs.version.outputs.build_id }}" \
+            BXOS_BUILD_DATE="${{ needs.version.outputs.build_date }}" BXOS_COMMIT="${{ needs.version.outputs.commit }}" bash bootstrap/gen-version.sh
           # the plugins are built for aarch64 in Debian 12, like the x86_64 build
           modlist="$(BXOS_PLUGIN_IMAGE=rust:1-bookworm scripts/get-modules.sh .cache/modules)"
           mods=(); while IFS= read -r m; do [[ -n "$m" ]] && mods+=( --module "$m" ); done <<<"$modlist"
           matchbox "${mods[@]}" --target native --output dist/bxos src/Main.bxs
+          git checkout -- src/bxos/util/Version.bx   # the stamp is in the program only; the tests check the source as committed
           file dist/bxos | grep -q aarch64
       - name: Run smoke tests on the aarch64 executable
         shell: bash
@@ -453,7 +503,7 @@ jobs:
           candidate="$(realpath dist/bxos)"
           bash tests/native-smoke.sh "$candidate"
           bash tests/cli-contract-test.sh "$candidate"
-          bash tests/version-test.sh "$candidate"
+          BXOS_EXPECT_BUILD="${{ needs.version.outputs.build_version }}" bash tests/version-test.sh "$candidate"
           bash tests/update-test.sh "$candidate"
           bash tests/setup-test.sh "$candidate"
           bash tests/hyprland-setup-test.sh "$candidate"
@@ -538,9 +588,9 @@ jobs:
           useradd -m tester
           su tester -c "bxos setup hyprland --dry-run"
   publish:
-    name: 6 - Publish BxOS to S3 (beta from development, stable from a v* tag)
-    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/development' || startsWith(github.ref, 'refs/tags/v'))
-    needs: [native, native-arm, arch-real]
+    name: 6 - Publish BxOS to S3 (beta from development, stable from main)
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/development' || github.ref == 'refs/heads/main')
+    needs: [version, native, native-arm, arch-real]
     runs-on: ubuntu-latest
     env:
       HAS_S3: ${{ secrets.AWS_ACCESS_KEY != '' && secrets.AWS_ACCESS_SECRET != '' }}
@@ -557,7 +607,8 @@ jobs:
       - name: Lay out the S3 folders (channels stable and beta, snapshots, the one-line installer)
         run: |
           set -euo pipefail
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then CHANNEL=stable; VERSION="${GITHUB_REF_NAME#v}"; else CHANNEL=beta; VERSION="$(jq -r .version box.json)"; fi
+          CHANNEL="${{ needs.version.outputs.channel }}"; VERSION="${{ needs.version.outputs.version }}"
+          BUILD="${{ needs.version.outputs.build_version }}"; BUILD_ID="${{ needs.version.outputs.build_id }}"; BUILT="${{ needs.version.outputs.build_date }}"
           sum="$(sha256sum dist/bxos | awk '{print $1}')"; asum="$(sha256sum dist-arm/bxos | awk '{print $1}')"
           bash -n bootstrap/web-install.sh
           tar -czf bootstrap.tar.gz bootstrap/install.sh box.json assets/wallpapers assets/icons/sets assets/logo.png assets/plymouth assets/login assets/icons/plates assets/icons/theme assets/icons/bxos.svg assets/icons/bxos-small.svg assets/icons/[0-9]*.png assets/mpv
@@ -568,7 +619,8 @@ jobs:
             cp dist-arm/bxos "$1/bxos-linux-aarch64"; echo "${asum}  bxos-linux-aarch64" > "$1/bxos-linux-aarch64.sha256"
             cp bootstrap.tar.gz "$1/bootstrap.tar.gz"; echo "${bsum}  bootstrap.tar.gz" > "$1/bootstrap.tar.gz.sha256"
             # sha256 stays the x86_64 build for clients from before aarch64; sha256_CPU names each build
-            printf 'version=%s\ncommit=%s\nsha256=%s\nsha256_x86_64=%s\nsha256_aarch64=%s\nbootstrap_sha256=%s\nbootstrap_size=%s\nchannel=%s\nbuiltAt=%s\n' "$VERSION" "${GITHUB_SHA::7}" "$sum" "$sum" "$asum" "$bsum" "$bsize" "$CHANNEL" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$1/version-latest.properties"
+            # version is the full build (1.0.0-snapshot+412); buildId and builtAt match `bxos version` on the program itself
+            printf 'version=%s\ncommit=%s\nsha256=%s\nsha256_x86_64=%s\nsha256_aarch64=%s\nbootstrap_sha256=%s\nbootstrap_size=%s\nchannel=%s\nbuildId=%s\nbuiltAt=%s\n' "$BUILD" "${GITHUB_SHA::7}" "$sum" "$sum" "$asum" "$bsum" "$bsize" "$CHANNEL" "$BUILD_ID" "$BUILT" > "$1/version-latest.properties"
           }
           layout "build/s3/$CHANNEL"
           if [[ "$CHANNEL" == beta ]]; then layout "build/s3/snapshots/${VERSION}-${GITHUB_SHA::7}"; else layout "build/s3/releases/${VERSION}"; fi
@@ -582,8 +634,8 @@ jobs:
         run: |
           set -euo pipefail
           if [[ -z "${SIGNING_KEY:-}" || ! -f src/resources/keys/release.pub ]]; then
-            # a stable release (a v* tag) is the signed one: never publish it without the key. Beta may go out unsigned, with a loud warning.
-            if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            # a stable release (from main) is the signed one: never publish it without the key. Beta may go out unsigned, with a loud warning.
+            if [[ "$GITHUB_REF" == refs/heads/main ]]; then
               echo "::error::BXOS_SIGNING_KEY (a repository or organization secret shared with this repository) or src/resources/keys/release.pub is missing: a stable release is never published unsigned"
               exit 1
             fi
@@ -653,7 +705,7 @@ jobs:
           sudo chown -R "$(id -u)" build
           echo "mode=$mode" >> "$GITHUB_OUTPUT"
           if [[ "$mode" == unsigned ]]; then
-            if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            if [[ "$GITHUB_REF" == refs/heads/main ]]; then
               echo "::error::BXOS_PKG_SIGNING_KEY is missing: a stable release never publishes an unsigned package repository"; exit 1
             fi
             echo "::warning::BXOS_PKG_SIGNING_KEY is not set: the package repository is UNSIGNED (clients install with SigLevel = Optional TrustAll)"
@@ -666,7 +718,7 @@ jobs:
           if-no-files-found: error
   publish-packages:
     name: 8 - Publish the package repository to S3
-    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/development' || startsWith(github.ref, 'refs/tags/v'))
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/development' || github.ref == 'refs/heads/main')
     needs: [hyprbars]
     runs-on: ubuntu-latest
     env:
@@ -758,3 +810,102 @@ jobs:
             out/screens
             out/*.log
           if-no-files-found: ignore
+  release:
+    name: 10 - GitHub release (a rolling snapshot from development; vX.Y.Z from main, then development moves to the next minor)
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/development' || github.ref == 'refs/heads/main')
+    needs: [version, publish, publish-packages]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.version.outputs.version }}
+      BASE_VERSION: ${{ needs.version.outputs.base_version }}
+      BUILD_VERSION: ${{ needs.version.outputs.build_version }}
+      TAG: ${{ needs.version.outputs.tag }}
+      SNAPSHOT: ${{ github.ref != 'refs/heads/main' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v8
+        with:
+          name: bxos-linux-native
+          path: dist
+      - uses: actions/download-artifact@v8
+        with:
+          name: bxos-linux-aarch64
+          path: dist-arm
+      - uses: actions/download-artifact@v8
+        with:
+          name: bxos-version
+          path: version-out
+      - name: Release files and checksums
+        run: |
+          set -euo pipefail
+          mkdir -p assets
+          cp dist/bxos assets/bxos-linux-x86_64; cp dist-arm/bxos assets/bxos-linux-aarch64; cp version-out/version.json assets/version.json
+          (cd assets && sha256sum bxos-linux-x86_64 bxos-linux-aarch64 version.json > SHA256SUMS)
+      - name: Refuse a superseded snapshot
+        if: env.SNAPSHOT == 'true'
+        run: |
+          head="$(git ls-remote origin refs/heads/development | cut -f1)"
+          # a newer push builds its own snapshot: leave the GitHub snapshot to it (S3 beta already took this build)
+          if [[ "$head" != "$GITHUB_SHA" ]]; then echo "::notice::A newer development commit supersedes this snapshot"; echo "SUPERSEDED=true" >> "$GITHUB_ENV"; fi
+      - name: Snapshot notes, and move the snapshot tag to this commit
+        if: env.SNAPSHOT == 'true' && env.SUPERSEDED != 'true'
+        run: |
+          set -euo pipefail
+          printf '%s\n' "Snapshot $BUILD_VERSION" "Revision: $GITHUB_SHA" '' \
+            'bxos-linux-x86_64 and bxos-linux-aarch64 are the programs; SHA256SUMS and version.json describe this build.' \
+            'The beta channel (bxos update) serves the same build.' > release_notes.md
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/snapshot" >/dev/null 2>&1; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/snapshot" -f sha="$GITHUB_SHA" -F force=true >/dev/null
+          else
+            gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref=refs/tags/snapshot -f sha="$GITHUB_SHA" >/dev/null
+          fi
+      - name: Finalize the changelog
+        if: env.SNAPSHOT != 'true'
+        run: |
+          set -euo pipefail
+          cp CHANGELOG.md ORIGINAL_CHANGELOG.md
+          python3 scripts/release.py finalize --released-version "$BASE_VERSION"
+      - name: Publish the GitHub release
+        if: env.SUPERSEDED != 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.version.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: ${{ needs.version.outputs.build_version }}
+          body_path: release_notes.md
+          files: assets/*
+          fail_on_unmatched_files: true
+          generate_release_notes: false
+          draft: false
+          prerelease: ${{ github.ref != 'refs/heads/main' }}
+          make_latest: ${{ github.ref == 'refs/heads/main' }}
+      - name: Commit the changelog to main, then move development to the next minor
+        if: env.SNAPSHOT != 'true'
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          mkdir -p "$RUNNER_TEMP/release" && cp CHANGELOG.md ORIGINAL_CHANGELOG.md "$RUNNER_TEMP/release/"
+          git add CHANGELOG.md
+          git commit -m "Finalize changelog for v$BASE_VERSION"
+          # a plain push: it refuses when main moved meanwhile, and never overwrites anything
+          git push origin HEAD:main
+          git fetch origin development
+          git checkout -B prepare-next-release origin/development
+          next="$(python3 scripts/release.py bump --released-version "$BASE_VERSION")"
+          # notes merged to development while the release ran stay under Unreleased
+          python3 scripts/release.py prepare-changelog --released-version "$BASE_VERSION" \
+            --original-changelog "$RUNNER_TEMP/release/ORIGINAL_CHANGELOG.md" --released-changelog "$RUNNER_TEMP/release/CHANGELOG.md"
+          git add box.json src/bxos/util/Version.bx CHANGELOG.md
+          git commit -m "Prepare v$next development snapshots"
+          git push origin HEAD:development
+      - name: Build the next-version snapshot
+        if: env.SNAPSHOT != 'true'
+        # a push made with the run's token starts no workflow, so start the development build by hand
+        run: gh workflow run ci.yml --ref development

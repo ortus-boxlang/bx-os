@@ -51,10 +51,11 @@ class FullOs {
 	 *
 	 * @param text The file's contents.
 	 *
-	 * @return { info: { v, edition, image, arch, snapshot } with "" (v: 0) for what is missing, problems: [ sentences ] }.
+	 * @return { info: { v, edition, image, arch, snapshot, build, built, commit, bxos } with "" (v: 0) for what is missing, problems: [ sentences ] }.
+	 *   build, built (the build date), commit and bxos (the bxos build the image shipped) are optional: images from before 1.0.0 lack them.
 	 */
 	function parse( text ) {
-		var out = { info: { v: 0, edition: "", image: "", arch: "", snapshot: "" }, problems: [] };
+		var out = { info: { v: 0, edition: "", image: "", arch: "", snapshot: "", build: "", built: "", commit: "", bxos: "" }, problems: [] };
 		var data = "";
 		try {
 			data = jsonDeserialize( arguments.text );
@@ -66,7 +67,7 @@ class FullOs {
 			out.problems.append( "the file is not a JSON object" );
 			return out;
 		}
-		for ( var k in [ "edition", "image", "arch", "snapshot" ] ) {
+		for ( var k in [ "edition", "image", "arch", "snapshot", "build", "built", "commit", "bxos" ] ) {
 			if ( structKeyExists( data, k ) && isSimpleValue( data[ k ] ) ) out.info[ k ] = trim( data[ k ] & "" );
 		}
 		if ( structKeyExists( data, "v" ) && isNumeric( data.v ) ) out.info.v = int( data.v );
@@ -102,7 +103,7 @@ class FullOs {
 	/**
 	 * The marker's fields.
 	 *
-	 * @return { v, edition, image, arch, snapshot }, or {} when not in full OS mode.
+	 * @return { v, edition, image, arch, snapshot, build, built, commit, bxos }, or {} when not in full OS mode.
 	 */
 	function info() {
 		return read().info;
@@ -158,13 +159,17 @@ class FullOs {
 	 *
 	 * @param info The fields, as info() returns them.
 	 *
-	 * @return For example "Try BxOS image 2026.12.1, packages from 2026-12-01"; "" for {}.
+	 * @return For example "Try BxOS image 1.0.0-snapshot (build 57, built 2026-12-21), packages from 2026-12-01"; "" for {}.
 	 */
 	function summaryOf( info ) {
 		if ( !arguments.info.count() ) return "";
 		var ed = arguments.info.edition ?: "";
 		var name = ed == "try" ? "Try BxOS" : ( ed == "iso" ? "BxOS" : "BxOS full OS" );
 		var text = name & ( len( arguments.info.image ?: "" ) ? " image " & arguments.info.image : "" );
+		var ident = [];
+		if ( len( arguments.info.build ?: "" ) ) ident.append( "build " & arguments.info.build );
+		if ( len( arguments.info.built ?: "" ) ) ident.append( "built " & left( arguments.info.built, 10 ) );
+		if ( ident.len() ) text &= " (" & ident.toList( ", " ) & ")";
 		if ( len( arguments.info.snapshot ?: "" ) ) text &= ", packages from " & arguments.info.snapshot;
 		return text;
 	}
@@ -172,7 +177,7 @@ class FullOs {
 	/**
 	 * One line for people about this machine.
 	 *
-	 * @return For example "Try BxOS image 2026.12.1, packages from 2026-12-01"; "" when not in full OS mode.
+	 * @return For example "Try BxOS image 1.0.0-snapshot (build 57, built 2026-12-21), packages from 2026-12-01"; "" when not in full OS mode.
 	 */
 	function summary() {
 		return summaryOf( info() );
@@ -181,11 +186,11 @@ class FullOs {
 	/**
 	 * Everything at once, for --json output.
 	 *
-	 * @return { active, path, edition, image, arch, snapshot, problems } when active, else { active: false }.
+	 * @return { active, path, edition, image, arch, snapshot, build, built, commit, bxos, problems } when active, else { active: false }.
 	 */
 	function data() {
 		if ( !active() ) return { active: false };
 		var i = info();
-		return { active: true, path: path(), edition: i.edition, image: i.image, arch: i.arch, snapshot: i.snapshot, problems: problems() };
+		return { active: true, path: path(), edition: i.edition, image: i.image, arch: i.arch, snapshot: i.snapshot, build: i.build, built: i.built, commit: i.commit, bxos: i.bxos, problems: problems() };
 	}
 }

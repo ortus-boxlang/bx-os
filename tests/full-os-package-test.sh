@@ -9,7 +9,7 @@ build() { rm -rf "$tmp/pkg"; set +e; env -i PATH="$PATH" CARCH=x86_64 "$@" bash 
 marker="$tmp/pkg/usr/lib/bxos/full-os.json"
 
 [[ "$(build BXOS_EDITION=try BXOS_IMAGE=2026.12.1 BXOS_SNAPSHOT=2026-12-01)" == 0 ]] || fail 'a good build'
-jq -e '. == { v: 1, edition: "try", image: "2026.12.1", arch: "x86_64", snapshot: "2026-12-01" }' "$marker" >/dev/null || fail "the marker: $(cat "$marker")"
+jq -e '. == { v: 1, edition: "try", image: "2026.12.1", arch: "x86_64", snapshot: "2026-12-01", build: "", built: "", commit: "", bxos: "" }' "$marker" >/dev/null || fail "the marker: $(cat "$marker")"
 [[ "$(stat -c %a "$marker")" == 644 ]] || fail 'the marker is 644'
 unit="$tmp/pkg/usr/lib/systemd/system/bxos-first-boot.service"
 grep -qx 'ExecStart=/usr/local/bin/bxos first-boot' "$unit" || fail 'the first boot unit runs bxos first-boot'
@@ -18,6 +18,13 @@ grep -qx 'Before=display-manager.service getty@tty1.service' "$unit" || fail 'th
 grep -qx 'ExecStartPre=-/usr/bin/plymouth quit' "$unit" || fail 'the first boot unit takes tty1 from the boot splash'
 ! grep -q $'^\t' "$unit" || fail 'the unit has no leading tabs'
 env BXOS_FULL_OS_FILE="$marker" HOME="$tmp" "$binary" about --json | jq -e '.data.fullOs.active and .data.fullOs.edition == "try" and (.data.fullOs.problems | length == 0)' >/dev/null || fail 'bxos reads the marker with no problems'
+# the image's build identity (try-images.yml passes it through the factory)
+[[ "$(build BXOS_EDITION=try BXOS_IMAGE=1.0.0-snapshot BXOS_SNAPSHOT=2026-12-01 BXOS_IMAGE_BUILD=57 BXOS_IMAGE_BUILT=2026-12-21T04:17:00Z BXOS_IMAGE_COMMIT=abc1234 BXOS_IMAGE_BXOS=1.0.0-snapshot+412)" == 0 ]] || fail 'a snapshot image with its build identity'
+jq -e '.image == "1.0.0-snapshot" and .build == "57" and .built == "2026-12-21T04:17:00Z" and .commit == "abc1234" and .bxos == "1.0.0-snapshot+412"' "$marker" >/dev/null || fail "the build identity: $(cat "$marker")"
+env BXOS_FULL_OS_FILE="$marker" HOME="$tmp" "$binary" about --plain | grep -Fq 'Try BxOS image 1.0.0-snapshot (build 57, built 2026-12-21), packages from 2026-12-01' || fail 'about shows the image build'
+for bad in BXOS_IMAGE_BUILD=x BXOS_IMAGE_BUILT=yesterday BXOS_IMAGE_COMMIT=nothex BXOS_IMAGE_BXOS=latest; do
+	[[ "$(build BXOS_EDITION=try BXOS_IMAGE=1.0.0 BXOS_SNAPSHOT=2026-12-01 "$bad")" != 0 ]] || fail "a bad build identity is refused: $bad"
+done
 [[ "$(build BXOS_EDITION=iso BXOS_IMAGE=2027.1.2 BXOS_SNAPSHOT=2027-01-01 BXOS_ARCH=aarch64)" == 0 ]] && jq -e '.edition == "iso" and .arch == "aarch64"' "$marker" >/dev/null || fail 'iso on aarch64'
 [[ "$(build BXOS_EDITION=usb BXOS_IMAGE=2026.12.1 BXOS_SNAPSHOT=2026-12-01)" != 0 ]] || fail 'an unknown edition is refused'
 [[ "$(build BXOS_EDITION=try BXOS_IMAGE=latest BXOS_SNAPSHOT=2026-12-01)" != 0 ]] || fail 'a bad image version is refused'

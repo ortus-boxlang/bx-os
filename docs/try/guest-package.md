@@ -110,7 +110,7 @@ Each side then uses the highest version both list. A port with no common version
 The `status` report, sent at boot and after each change:
 
 ```json
-{"v":1,"type":"status","bxos":"1.4.0","package":"1.2.0-1","image":"2026.12.1","snapshot":"2026-12-01","kernel":{"running":"6.18.3-arch1-1","installed":"6.18.3-arch1-1"},"install":{"result":"ok","at":"2026-12-11T10:02:00Z"},"desktop":"ready"}
+{"v":1,"type":"status","bxos":"1.4.0","package":"1.2.0-1","image":"1.0.0","snapshot":"2026-12-01","kernel":{"running":"6.18.3-arch1-1","installed":"6.18.3-arch1-1"},"install":{"result":"ok","at":"2026-12-11T10:02:00Z"},"desktop":"ready"}
 ```
 
 The app shows it on the start menu and in diagnostics.
