@@ -1,0 +1,196 @@
+/**
+ * The logic of `bxos accessibility`: zoom like a Mac, reduce motion, and the three high-contrast themes. Everything is off until you turn it on.
+ * Zoom on Hyprland sets cursor:zoom_factor with `hyprctl eval`, reduce motion goes through `appearance animations` and gsettings, contrast uses `theme set`.
+ * State is kept in ~/.config/bxos/accessibility.json. These are settings: they act at once (no --yes); a dry run shows the commands.
+ * Used by the classes under bxos.commands.accessibility, bxos.MenuState and the Accessibility page.
+ */
+class extends="bxos.core.BaseModel" {
+	/**
+	 * Creates the model.
+	 *
+	 * @param runner A command runner for tests (default: run real programs).
+	 *
+	 * @return The model.
+	 */
+	function init( runner = "" ) {
+		variables.out = outcome();
+		variables.proc = new bxos.util.Proc( arguments.runner );
+		variables.config = new bxos.ConfigService().quiet( true );
+		return this;
+	}
+
+	function stateFile() { return variables.config.cfgHome() & "/bxos/accessibility.json"; }
+
+	function defaults() { return { zoom: "off", zoomLevel: 1, zoomLast: 2, reduceMotion: "off", contrast: "off", themeBefore: "" }; }
+
+	function readState() {
+		var s = new bxos.util.JsonStore().read( stateFile(), {} );
+		var d = defaults();
+		for ( var k in d ) if ( !structKeyExists( s, k ) ) s[ k ] = d[ k ];
+		return s;
+	}
+
+	function writeState( s ) {
+		directoryCreate( getDirectoryFromPath( stateFile() ), true, true );
+		new bxos.util.JsonStore().write( "accessibility", stateFile(), arguments.s );
+	}
+
+	/**
+	 * The three contrast themes: id -> theme name.
+	 *
+	 * @return The result.
+	 */
+	function contrastThemes() { return { dark: "bxos-contrast-dark", light: "bxos-contrast-light", colorblind: "bxos-colorblind" }; }
+
+	// ---- zoom (pure parts) ----
+	function zoomMin() { return 1; }
+	function zoomMax() { return 10; }
+	function zoomStepSize() { return 0.5; }
+
+	/**
+	 * The next zoom after a key: { level, last }. in and out move by half a step of magnification; toggle goes to 1 and back to the last zoom.
+	 *
+	 * @param level The level.
+	 * @param last The last.
+	 * @param action The action.
+	 *
+	 * @return The result.
+	 */
+	function zoomNext( level, last, action ) {
+		var l = arguments.level;
+		var keep = arguments.last >= 1.5 ? arguments.last : 2;
+		if ( arguments.action == "in" ) l = min( zoomMax(), l + zoomStepSize() );
+		else if ( arguments.action == "out" ) l = max( zoomMin(), l - zoomStepSize() );
+		else if ( arguments.action == "toggle" ) l = l > 1 ? 1 : keep;
+		if ( l > 1 ) keep = l;
+		return { level: l, last: keep };
+	}
+
+	/**
+	 * The command that sets the zoom on Hyprland.
+	 *
+	 * @param level The level.
+	 *
+	 * @return The result.
+	 */
+	function hyprZoomArgv( level ) {
+		return [ "hyprctl", "eval", "hl.config({ cursor = { zoom_factor = " & numberFormat( arguments.level, "0.0" ) & " } })" ];
+	}
+
+	/**
+	 * Where zoom runs: "hyprland" or "".
+	 *
+	 * @return The result.
+	 */
+	function desktop() {
+		var d = new bxos.util.Desktop();
+		if ( d.inHyprland() && variables.proc.has( "hyprctl" ) ) return "hyprland";
+		return "";
+	}
+
+	/**
+	 * The commands besides `appearance animations`: GTK.
+	 *
+	 * @param reduce The reduce.
+	 *
+	 * @return The result.
+	 */
+	function motionArgvs( reduce ) {
+		var out = [];
+		if ( variables.proc.has( "gsettings" ) ) out.append( [ "gsettings", "set", "org.gnome.desktop.interface", "enable-animations", arguments.reduce ? "false" : "true" ] );
+		return out;
+	}
+
+	function join( first, rest ) {
+		var out = [ arguments.first ];
+		for ( var x in arguments.rest ) out.append( "  " & x );
+		return out;
+	}
+
+	// ---- commands ----
+	function status() {
+		var s = readState();
+		var lines = [
+			"Zoom:          " & s.zoom & ( s.zoom == "on" ? " (now " & numberFormat( s.zoomLevel, "0.0" ) & "x; Option+Cmd+8 toggles, Option+Cmd+= and - zoom)" : "" ),
+			"Reduce motion: " & s.reduceMotion,
+			"Contrast:      " & ( s.contrast == "off" ? "off" : s.contrast & " (" & contrastThemes()[ s.contrast ] & ")" )
+		];
+		return variables.out.say( "ok", { zoom: s.zoom, zoom_level: s.zoomLevel, reduce_motion: s.reduceMotion, contrast: s.contrast }, false, lines );
+	}
+
+	function zoom( action, dry ) {
+		if ( !arrayFind( [ "on", "off", "status", "in", "out", "toggle" ], arguments.action ) ) return variables.out.usage( "bad action" );
+		var s = readState();
+		if ( arguments.action == "status" ) return variables.out.say( "ok", { zoom: s.zoom, zoom_level: s.zoomLevel }, false, [ "Zoom is " & s.zoom & "." ] );
+		var where = desktop();
+		// the keys while zoom is off: a hint, nothing else (exit 0, so the key does not show an error)
+		if ( arrayFind( [ "in", "out", "toggle" ], arguments.action ) && s.zoom != "on" ) {
+			return variables.out.say( "ok", { zoom: "off", changed: false }, false, [ "Zoom is off. Turn it on: bxos accessibility zoom on (or the Accessibility page)." ] );
+		}
+		var cmds = [];
+		var next = { level: s.zoomLevel, last: s.zoomLast };
+		if ( arguments.action == "on" ) {
+			s.zoom = "on";
+		} else if ( arguments.action == "off" ) {
+			s.zoom = "off";
+			next = { level: 1, last: s.zoomLast };
+			if ( where == "hyprland" ) cmds.append( hyprZoomArgv( 1 ) );
+		} else {
+			if ( !len( where ) ) return variables.out.precondition( "zoom needs the BxOS shell session" );
+			next = zoomNext( s.zoomLevel, s.zoomLast, arguments.action );
+			cmds.append( hyprZoomArgv( next.level ) );
+		}
+		var data = { zoom: s.zoom, zoom_level: next.level, desktop: where, commands: cmds.map( function( c ) { return c.toList( " " ); } ) };
+		if ( arguments.dry ) return variables.out.say( "ok", data, false, join( "Dry run: zoom " & arguments.action, data.commands ), true );
+		for ( var c in cmds ) {
+			var r = variables.proc.exec( c, 15 );
+			if ( r.exitCode != 0 ) return variables.out.failed( c[ 1 ] & ": " & trim( variables.proc.why( r ) ) );
+		}
+		s.zoomLevel = next.level;
+		s.zoomLast = next.last;
+		writeState( s );
+		var lines = [];
+		if ( arguments.action == "on" ) lines.append( "Zoom is on: Option+Cmd+8 toggles, Option+Cmd+= zooms in, Option+Cmd+- zooms out." );
+		else if ( arguments.action == "off" ) lines.append( "Zoom is off." );
+		else lines.append( "Zoom " & numberFormat( next.level, "0.0" ) & "x." );
+		if ( arguments.action == "on" && !len( where ) ) lines.append( "note: no BxOS shell session here; the keys work once you log in to it." );
+		return variables.out.say( "ok", data, false, lines );
+	}
+
+	function reduceMotion( action, dry ) {
+		if ( !arrayFind( [ "on", "off", "status" ], arguments.action ) ) return variables.out.usage( "bad action" );
+		var s = readState();
+		if ( arguments.action == "status" ) return variables.out.say( "ok", { reduce_motion: s.reduceMotion }, false, [ "Reduce motion is " & s.reduceMotion & "." ] );
+		var reduce = arguments.action == "on";
+		var cmds = motionArgvs( reduce );
+		var shown = [ "bxos appearance animations " & ( reduce ? "off" : "on" ) ];
+		for ( var c in cmds ) shown.append( c.toList( " " ) );
+		var data = { reduce_motion: arguments.action, commands: shown };
+		if ( arguments.dry ) return variables.out.say( "ok", data, false, join( "Dry run: reduce motion " & arguments.action, shown ), true );
+		var a = variables.proc.self( [ "appearance", "animations", reduce ? "off" : "on" ], 60 );
+		if ( a.exitCode != 0 ) return variables.out.failed( "appearance animations: " & trim( variables.proc.why( a ) ) );
+		for ( var c2 in cmds ) variables.proc.exec( c2, 15 );
+		s.reduceMotion = arguments.action;
+		writeState( s );
+		return variables.out.say( "ok", data, false, [ reduce ? "Reduce motion is on: windows, the bar and apps stop animating." : "Reduce motion is off." ] );
+	}
+
+	function contrast( id, dry ) {
+		var themes = contrastThemes();
+		if ( arguments.id != "off" && arguments.id != "status" && !structKeyExists( themes, arguments.id ) ) return variables.out.usage( "bad action" );
+		var s = readState();
+		if ( arguments.id == "status" ) return variables.out.say( "ok", { contrast: s.contrast }, false, [ "Contrast theme: " & s.contrast & "." ] );
+		var current = new bxos.models.theme.Theme( variables.proc.runner() ).readState().name;
+		var target = arguments.id == "off" ? ( len( s.themeBefore ) ? s.themeBefore : "bxos" ) : themes[ arguments.id ];
+		var data = { contrast: arguments.id, theme: target, command: "bxos theme set " & target };
+		if ( arguments.dry ) return variables.out.say( "ok", data, false, [ "Dry run: " & data.command ], true );
+		var r = variables.proc.self( [ "theme", "set", target ], 300 );
+		if ( r.exitCode != 0 ) return variables.out.failed( "theme set " & target & ": " & trim( variables.proc.why( r ) ) );
+		// remember the theme to go back to, only when leaving a theme that is not a contrast one
+		if ( arguments.id != "off" && s.contrast == "off" ) s.themeBefore = current;
+		s.contrast = arguments.id;
+		if ( arguments.id == "off" ) s.themeBefore = "";
+		writeState( s );
+		return variables.out.say( "ok", data, false, [ arguments.id == "off" ? "Back to " & target & "." : "Theme " & target & " is on." ] );
+	}
+}

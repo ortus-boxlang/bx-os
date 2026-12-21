@@ -1,0 +1,108 @@
+// The look group's models (accessibility, appearance, icons, theme, display, time, weather, ports, cast, calendar, remind, notify, screensaver, hotcorners)
+// report results and never print or exit; the command classes build their usage line from describe().
+// Run from src/: (cd src && matchbox ../tests/look_models_test.bxs)
+testkit = new lib.Check( "look models" );
+
+function usageFail( result ) { return result.call == "fail" && result.code == "usage"; }
+function usageSay( result ) { return result.call == "say" && result.code == "usage"; }
+
+// ---- accessibility ----
+ax = new bxos.models.accessibility.Accessibility();
+testkit.check( "accessibility: a bad zoom word is a usage error", usageFail( ax.zoom( "sideways", true ) ) );
+testkit.check( "accessibility: a bad reduce-motion word is a usage error", usageFail( ax.reduceMotion( "maybe", true ) ) );
+testkit.check( "accessibility: a bad contrast id is a usage error", usageFail( ax.contrast( "neon", true ) ) );
+status = ax.status();
+testkit.check( "accessibility: status reports zoom, reduce motion and contrast", status.call == "say" && status.code == "ok" && structKeyExists( status.data, "zoom" ) && structKeyExists( status.data, "reduce_motion" ) && structKeyExists( status.data, "contrast" ) );
+dry = ax.contrast( "dark", true );
+testkit.check( "accessibility: a dry run of contrast names the theme command and marks the result dry", dry.call == "say" && dry.dry == true && dry.data.command == "bxos theme set bxos-contrast-dark" );
+
+// ---- hotcorners ----
+hc = new bxos.models.hotcorners.HotCorners();
+testkit.check( "hotcorners: set without a pair is a usage error", usageFail( hc.setCommand( [], false, false ) ) );
+testkit.check( "hotcorners: four corners and eight actions", hc.corners().len() == 4 && hc.actions().len() == 8 );
+hcStatus = hc.statusCommand();
+testkit.check( "hotcorners: status lists every corner", hcStatus.call == "say" && hcStatus.data.corners.len() == 4 );
+hcPlan = hc.off( false, false );
+testkit.check( "hotcorners: off without --yes is a plan, nothing is written", hcPlan.call == "say" && hcPlan.code == "plan" );
+
+// ---- ports ----
+pt = new bxos.models.ports.Ports();
+testkit.check( "ports: stop needs exactly one target", usageFail( pt.stopCommand( "stop", [], false, true, false ) ) );
+none = pt.stopCommand( "stop", [ "59999" ], false, true, false );
+testkit.check( "ports: a port nobody listens on is a precondition error", none.call == "fail" && none.code == "precondition" );
+testkit.check( "ports: list answers with the rows", pt.listCommand().call == "say" && isArray( pt.listCommand().data.ports ) );
+
+// ---- display ----
+dp = new bxos.models.display.Display();
+testkit.check( "display: scale needs a name and a value", usageFail( dp.monitorCommand( "scale", [ "DP-1" ], true ) ) );
+testkit.check( "display: a bad layout is a usage error", usageFail( dp.layoutCommand( [ "sideways" ], true ) ) );
+testkit.check( "display: mirror takes on or off", usageFail( dp.mirrorCommand( [ "maybe" ], true ) ) );
+testkit.check( "display: arrange needs three words", usageFail( dp.arrangeCommand( [ "DP-1" ], true ) ) );
+
+// ---- weather ----
+wx = new bxos.models.weather.Weather();
+testkit.check( "weather: a bad temperature unit is a usage error", usageFail( wx.unitsCommand( [ "kelvin" ], false, false ) ) );
+testkit.check( "weather: a bad wind unit is a usage error", usageFail( wx.unitsCommand( [ "wind", "furlongs" ], false, false ) ) );
+testkit.check( "weather: the wind and pressure units", wx.windUnits().len() == 5 && wx.pressureUnits().len() == 3 );
+
+// ---- time ----
+tm = new bxos.models.time.Time();
+testkit.check( "time: auto takes on, off or status", usageFail( tm.autoCommand( [ "sometimes" ], false, true ) ) );
+testkit.check( "time: ntp takes on or off", usageFail( tm.ntpCommand( [ "sometimes" ], false, true ) ) );
+testkit.check( "time: near needs LAT,LON", usageFail( tm.nearCommand( [ "nowhere" ] ) ) );
+
+// ---- calendar and reminders ----
+cal = new bxos.models.calendar.Calendar();
+testkit.check( "calendar: a name is lower case letters, digits and dashes", usageFail( cal.addCal( "ical", "Bad Name", "https://example.org/a.ics", {} ) ) );
+testkit.check( "calendar: an iCal address starts with http, https or webcal", usageFail( cal.addCal( "ical", "holidays", "ftp://example.org/a.ics", {} ) ) );
+testkit.check( "calendar: Google needs the client id and secret file", usageFail( cal.addCal( "google", "work", "", {} ) ) );
+rm = new bxos.models.remind.Remind();
+testkit.check( "remind: no text is a usage error", usageFail( rm.add( "", {} ) ) );
+testkit.check( "remind: a reminder with no time is a usage error", usageFail( rm.add( "Call Ana", {} ) ) );
+testkit.check( "remind: a time that is not a time is a usage error", usageFail( rm.add( "Call Ana", { at: "25:99" } ) ) );
+cleared = rm.clear( true, false );
+testkit.check( "remind: clear without --yes is a plan", cleared.call == "say" && cleared.code == "plan" && cleared.data.done_only == true );
+
+// ---- notify ----
+nt = new bxos.models.notify.Notify();
+bogus = nt.show( "bogus" );
+testkit.check( "notify: an unknown notice is refused", bogus.call == "fail" || bogus.code != "ok" );
+testkit.check( "notify: snooze duration words", nt.seconds( "30m" ) == 1800 && nt.seconds( "2h" ) == 7200 && nt.seconds( "90s" ) == 90 );
+
+// ---- screensaver and cast ----
+ss = new bxos.models.screensaver.Screensaver();
+testkit.check( "screensaver: set without a pair is a usage error", ss.setCommand( [], false, true ).call == "fail" );
+ssStatus = ss.statusCommand();
+testkit.check( "screensaver: status says whether it is on", ssStatus.call == "say" && structKeyExists( ssStatus.data, "enabled" ) );
+cs = new bxos.models.cast.Cast();
+testkit.check( "cast: receive takes on, off or status", usageFail( cs.receive( "sometimes" ) ) );
+castDry = cs.present( true );
+testkit.check( "cast: a dry run of present starts nothing", castDry.call == "say" && castDry.dry == true );
+
+// ---- icons, theme and appearance ----
+ic = new bxos.models.icons.IconSet();
+testkit.check( "icons: an unknown set is a usage error", usageFail( ic.use( "no-such-set", true, false ) ) );
+th = new bxos.models.theme.Theme();
+themeList = th.list();
+testkit.check( "theme: list answers with the themes", themeList.call == "say" && themeList.code == "ok" );
+testkit.check( "theme: a bad mode is a usage error", usageSay( th.mode( "purple", true ) ) );
+ap = new bxos.models.appearance.Appearance();
+testkit.check( "appearance: a bad bar word is a usage error", usageFail( ap.barCommand( [ "bogus" ], true, false ) ) );
+testkit.check( "appearance: animations take on or off", usageFail( ap.animationsCommand( [ "sometimes" ], true ) ) );
+testkit.check( "appearance: a bad panel style is a usage error", usageFail( ap.panelsCommand( [ "plaid" ], true ) ) );
+
+// ---- the recorder that stands in for the Cli inside a model ----
+recorder = new bxos.core.RecordingCli();
+recorded = recorder.scoped( "x" ).say( "ok", { a: 1 }, false, [ "line" ] );
+testkit.check( "RecordingCli: say returns the result instead of printing it", recorded.call == "say" && recorded.data.a == 1 && recorded.lines[ 1 ] == "line" );
+testkit.check( "RecordingCli: fail returns the error", recorder.fail( "x", "usage", "nope" ).message == "nope" );
+
+// ---- the command classes build their usage line from describe() ----
+testkit.check( "usage: accessibility zoom", new bxos.commands.accessibility.Zoom( "", "accessibility zoom" ).usageLine() == "Usage: bxos accessibility zoom on|off|status|in|out|toggle" );
+testkit.check( "usage: display rotate", new bxos.commands.display.Rotate( "", "display rotate" ).usageLine() == "Usage: bxos display rotate NAME 0|90|180|270" );
+testkit.check( "usage: ports stop is a plan until --yes", new bxos.commands.ports.Stop( "", "ports stop" ).usageLine() == "Usage: bxos ports stop TARGET [--yes]" );
+testkit.check( "usage: hotcorners set", new bxos.commands.hotcorners.Set( "", "hotcorners set" ).usageLine() == "Usage: bxos hotcorners set PAIRS... [--yes]" );
+testkit.check( "usage: weather units wind", new bxos.commands.weather.units.Wind( "", "weather units wind" ).usageLine() == "Usage: bxos weather units wind auto|kmh|mph|ms|kn [--yes]" );
+testkit.check( "usage: appearance icons set", new bxos.commands.appearance.icons.Set( "", "appearance icons set" ).usageLine() == "Usage: bxos appearance icons set SET [--yes]" );
+testkit.check( "usage: theme mode", new bxos.commands.theme.Mode( "", "theme mode" ).usageLine() == "Usage: bxos theme mode theme|dark|light|auto" );
+testkit.done( "look models tests passed" );
