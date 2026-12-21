@@ -1,0 +1,39 @@
+/**
+ * Finds the command class for the words a user typed, using the generated CommandIndex.
+ * Works with CommandFactory, BaseCommand and CommandInput.
+ */
+
+class {
+	/**
+	 * Finds the longest known command path at the start of the words.
+	 *
+	 * @param words The positional words typed after bxos.
+	 *
+	 * @return A struct { path, used } where used is how many words the path took; path is "" when nothing matches.
+	 */
+	static function resolve( words ) {
+		var index = bxos.CommandIndex::all();
+		for ( var count = min( words.len(), 4 ); count >= 1; count-- ) {
+			var path = words.slice( 1, count ).toList( " " );
+			if ( structKeyExists( index, path ) ) return { path: path, used: count, description: index[ path ] };
+		}
+		return { path: "", used: 0, description: {} };
+	}
+
+	/**
+	 * Runs the command for the typed words when a class exists for them.
+	 *
+	 * @param words The positional words typed after bxos.
+	 * @param options The parsed options and flags.
+	 * @param cli The Cli helper.
+	 *
+	 * @return The exit code, or -1 when no command class handles these words.
+	 */
+	static function dispatch( words, options, cli ) {
+		var found = resolve( arguments.words );
+		if ( found.path == "" ) return -1;
+		var command = bxos.CommandFactory::make( found.path, cli );
+		var input = new bxos.core.CommandInput( words.slice( found.used + 1 ), options, found.description.arguments ?: [] );
+		return command.execute( input );
+	}
+}

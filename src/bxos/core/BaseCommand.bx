@@ -1,0 +1,60 @@
+/**
+ * The base of every command class under bxos.commands. A command class describes itself in describe() and handles one verb in run( input ).
+ * execute() checks the input, calls run() and turns a thrown BxOS.Usage, BxOS.Precondition or any other error into the exit code.
+ * Works with CommandInput, CommandIndex (generated) and CommandFactory (generated).
+ */
+class {
+
+	/**
+	 * Creates the command.
+	 *
+	 * @param cli The bxos.util.Cli of this run (output and the JSON envelope).
+	 * @param path The command words, for example "power lid" (the name in the output envelope).
+	 *
+	 * @return The command.
+	 */
+	function init( cli = "", path = "" ) {
+		variables.cli = arguments.cli;
+		variables.path = arguments.path;
+		variables.out = isSimpleValue( arguments.cli ) ? "" : arguments.cli.scoped( arguments.path );
+		return this;
+	}
+
+	/**
+	 * Describes the command for help, the docs and input checking. The generator reads it; the program reads only the generated index.
+	 *
+	 * @return A struct: summary, mutates, arguments, flags, examples.
+	 */
+	function describe() { return {}; }
+
+	/**
+	 * Runs the command with a checked input.
+	 *
+	 * @param input The CommandInput.
+	 *
+	 * @return The exit code.
+	 */
+	function run( input ) { return variables.out.fail( "failed", "command has no run()", input.isJson() ); }
+
+	/**
+	 * Checks the input, runs the command and maps problems to exit codes.
+	 *
+	 * @param input The CommandInput.
+	 *
+	 * @return The exit code: what run() returns, 2 for a usage problem, 4 for a precondition, 6 for any other error.
+	 */
+	function execute( input ) {
+		var code = 6;
+		try {
+			if ( len( input.problem() ) ) code = variables.out.usage( input.problem(), input.isJson() );
+			else code = run( input );
+		} catch ( any e ) {
+			if ( e.type == "BxOS.Usage" ) code = variables.out.usage( e.message, input.isJson() );
+			else if ( e.type == "BxOS.Precondition" ) code = variables.out.precondition( e.message, input.isJson() );
+			else code = variables.out.failed( e.message, input.isJson() );
+		}
+		// The log line holds the command words and the exit code only, never the arguments (they can hold secrets).
+		try { writeLog( text = variables.path & " exit=" & code, type = code == 0 ? "information" : "warning", log = "bxos" ); } catch ( any logError ) {}
+		return code;
+	}
+}
