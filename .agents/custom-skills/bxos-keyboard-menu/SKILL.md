@@ -12,7 +12,7 @@ description: Design, implement, and troubleshoot BxOS keyboard-layout management
 - `src/bxos/DesktopFeel.bx` validates and writes layout state.
 - `src/bxos/MenuTree.bx` owns the `Setup > Keyboard` menu entries.
 - `src/bxos/MenuState.bx` marks current menu choices, including Mac-style keys.
-- `src/bxos/Shortcuts.bx` renders the Hyprland and xremap shortcut layers.
+- `src/bxos/models/keys/Shortcuts.bx` renders the Hyprland and xremap shortcut layers.
 - `src/resources/templates/noctalia-plugins/launcher/` contains the Noctalia keyboard-layout panel when the action must stay inside the menu.
 
 Persistent layout state is `~/.config/bxos/desktop.json`; generated Hyprland input is `~/.config/bxos/theme/desktop.lua`. Do not hand-edit the generated Lua file.

@@ -1,0 +1,59 @@
+/**
+ * The logic of `bxos keys search TEXT` and `bxos keys run ID`: find a shortcut by words, keys or id; run the command a shortcut stands for.
+ * search lists the rows of `keys show` whose action, keys or id contain TEXT (any case); run runs the bxos command of a row (`keys show --json`
+ * marks them `runs: true`) the way the key would; window actions in Lua (close, workspaces, focus) have no command (precondition).
+ * Results: ok, precondition (unknown id or a row without a command), failed (the command failed).
+ * Used by bxos.commands.keys (Search and Run).
+ */
+class extends="bxos.core.BaseModel" {
+
+	/**
+	 * Creates the model.
+	 *
+	 * @param runner A command runner for tests (default: run real programs).
+	 * @param shortcuts A shortcut table for tests (default: the real one).
+	 *
+	 * @return The model.
+	 */
+	function init( runner = "", shortcuts = "" ) {
+		variables.out = outcome();
+		variables.proc = new bxos.util.Proc( arguments.runner );
+		variables.sc = isSimpleValue( arguments.shortcuts ) ? new bxos.models.keys.Shortcuts() : arguments.shortcuts;
+		return this;
+	}
+
+	/**
+	 * Finds the shortcuts whose action, keys or id contain the text (any case).
+	 *
+	 * @param text The words to look for.
+	 *
+	 * @return The recorded result (ok): data { query, shortcuts }.
+	 */
+	function search( text ) {
+		var t = lcase( trim( arguments.text ) );
+		var hits = variables.sc.show().filter( function( r ) { return findNoCase( t, r.action & " " & r.keys & " " & r.id ) > 0; } );
+		var lines = hits.map( function( r ) { return ( len( r.keys ) ? r.keys : "(no keys)" ) & "   " & r.action & "   (" & r.id & ")"; } );
+		if ( !lines.len() ) lines.append( "No shortcut matches " & arguments.text );
+		return variables.out.say( "ok", { query: arguments.text, shortcuts: hits }, false, lines );
+	}
+
+	/**
+	 * Runs the bxos command a shortcut stands for, the way the key would.
+	 *
+	 * @param id The shortcut id from `keys show`.
+	 *
+	 * @return The recorded result: ok, precondition (unknown id, or a window action without a command) or failed (the command failed).
+	 */
+	function run( id ) {
+		var want = arguments.id;
+		var known = variables.sc.show().filter( function( r ) { return compare( r.id, want ) == 0; } );
+		if ( !known.len() ) return variables.out.say( "precondition", { error: "Unknown shortcut" }, false, [ "error: unknown shortcut " & arguments.id & ". See: bxos keys show" ] );
+		var words = variables.sc.argvOf( arguments.id );
+		if ( !words.len() ) return variables.out.say( "precondition", { error: "No command" }, false, [ "error: " & known[ 1 ].action & " is a window action, not a command. Press " & known[ 1 ].keys ] );
+		var argv = [ new bxos.util.Env().self() ];
+		for ( var w in words ) argv.append( w );
+		var r = variables.proc.exec( argv, 120 );
+		if ( r.exitCode != 0 ) return variables.out.say( "failed", { id: arguments.id, command: words, exit: r.exitCode, output: trim( r.output ) }, false, [ "error: bxos " & words.toList( " " ) & " exited " & r.exitCode & ( len( trim( r.output ) ) ? ": " & trim( r.output ) : "" ) ] );
+		return variables.out.say( "ok", { id: arguments.id, command: words, output: trim( r.output ) }, false, [ "Ran: bxos " & words.toList( " " ) ] );
+	}
+}

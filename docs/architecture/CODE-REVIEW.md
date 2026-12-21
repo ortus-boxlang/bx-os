@@ -104,7 +104,7 @@ BoxLang on MatchBox has quirks recorded in this repo (`COMMAND-CONTRACT.md` 13.x
 | No postfix operators on indexes (`a[ i ]++`) | Counters are written `a[ i ] = a[ i ] + 1`. Relevant to `Options` (flag counting) and `Keys`. |
 | Big struct literals are built stepwise | `CommandSpec` and `ProviderSpec` are assembled with `s = {}; s.yes = ...`, not one 60-key literal. The generator writes it that way (it already does for `HelpData`). |
 | `extends` is used 0 times in `src/`; mixins do not exist | **No base class design.** Shared behaviour comes from small collaborator classes held in `variables.*` plus one-line delegates, the pattern `KeysService.say` and `BackupMove.fail` already use. |
-| No static members | Utilities are tiny classes instantiated where used (`new bxos.Text()`), as `new bxos.Shortcuts()` and `new bxos.Brand()` are today. |
+| No static members | Utilities are tiny classes instantiated where used (`new bxos.Text()`), as `new bxos.models.keys.Shortcuts()` and `new bxos.Brand()` are today. |
 | `var` declared in one `case` is not visible in another (#159) | A registry refactor of Main must give each route its own function or scope, not rely on the un-`var`ed globals Main uses today (`pk`, `cat`, `st` leak between cases). |
 | A missing key of a parsed JSON struct inside `try` in a nested function panicked the native runner | `JsonStore.read` checks `structKeyExists` before every access and never reads a missing key inside its `try`. |
 | `arguments.x` prefix is used everywhere | New classes keep the convention, so a sed-based migration stays mechanical. |

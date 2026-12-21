@@ -1,0 +1,122 @@
+/**
+ * The logic of `bxos session show|set`: which desktop session the login screen preselects (the BxOS session).
+ * SDDM remembers the last session in its state file (/var/lib/sddm/state.conf, [Last] Session=); `set` rewrites that
+ * entry so the login screen starts on the chosen session. It never turns on automatic login.
+ * On a greetd machine it works through bxos.models.login.Greeter instead. Used by bxos.commands.session and by the login screen page (bxos.LoginScreen).
+ * Results: show ok; set ok, plan (without --yes), precondition (root, no sudo, session not installed), failed.
+ */
+class extends="bxos.core.BaseModel" {
+
+	/**
+	 * Creates the model.
+	 *
+	 * @param runner A command runner for tests (default: run real programs).
+	 *
+	 * @return The model.
+	 */
+	function init( runner = "" ) {
+		variables.out = outcome();
+		variables.inst = new bxos.Installer( arguments.runner );
+		return this;
+	}
+
+	// Directories that hold session .desktop files (BXOS_SESSION_DIRS overrides, colon separated, for tests).
+	function sessionDirs() {
+		return listToArray( new bxos.util.Env().named( "sessionDirs", "/usr/share/wayland-sessions:/usr/share/xsessions" ), ":" );
+	}
+
+	// SDDM's state file (BXOS_SDDM_STATE overrides, for tests).
+	function stateFile() {
+		return new bxos.util.Env().named( "sddmState", "/var/lib/sddm/state.conf" );
+	}
+
+	// The installed sessions: [ { file, path, name } ].
+	function sessions() {
+		var out = [];
+		for ( var dir in sessionDirs() ) {
+			if ( !directoryExists( dir ) ) continue;
+			for ( var f in directoryList( dir, false, "name" ) ) {
+				if ( !reFind( "\.desktop$", f ) ) continue;
+				var name = f;
+				for ( var line in listToArray( fileRead( dir & "/" & f ), chr( 10 ) ) ) if ( left( line, 5 ) == "Name=" ) { name = mid( line, 6, len( line ) ); break; }
+				out.append( { file: f, path: dir & "/" & f, name: name } );
+			}
+		}
+		return out;
+	}
+
+	// The state file as lines ([] when missing or unreadable).
+	function stateLines() {
+		try {
+			return fileExists( stateFile() ) ? listToArray( fileRead( stateFile() ), chr( 10 ), true ) : [];
+		} catch ( any e ) {
+			return [];
+		}
+	}
+
+	// The value of Session= under [Last] in the state file, or "".
+	function current() {
+		return new bxos.util.Ini().get( stateLines().toList( chr( 10 ) ), "Last", "Session" );
+	}
+
+	// The automatic-login session SDDM is configured with (/etc/sddm.conf and /etc/sddm.conf.d), or "".
+	function autologin() {
+		var files = [ "/etc/sddm.conf" ];
+		if ( directoryExists( "/etc/sddm.conf.d" ) ) for ( var f in directoryList( "/etc/sddm.conf.d", false, "name" ) ) if ( reFind( "\.conf$", f ) ) files.append( "/etc/sddm.conf.d/" & f );
+		var found = "";
+		for ( var file in files ) {
+			if ( !fileExists( file ) ) continue;
+			found = new bxos.util.Ini().last( fileRead( file ), "Autologin", "Session", found );
+		}
+		return found;
+	}
+
+	/**
+	 * Whether greetd + Noctalia Greeter is this machine's login manager (the CachyOS default since 2026).
+	 *
+	 * @return True when both commands are installed.
+	 */
+	function onGreetd() {
+		return variables.inst.hasCommand( "greetd" ) && variables.inst.hasCommand( "noctalia-greeter" );
+	}
+
+	/**
+	 * Lists the installed sessions and says which one the login screen preselects.
+	 *
+	 * @return The recorded result (ok): data { sessions, preselected, autologin, state_file, greeter? }.
+	 */
+	function show() {
+		var all = sessions();
+		var greeter = onGreetd() ? new bxos.models.login.Greeter( variables.inst.runner() ) : "";
+		var pinned = len( greeter ) ? greeter.configuredSession() : "";
+		var data = { sessions: all, preselected: len( pinned ) ? pinned : current(), autologin: autologin(), state_file: stateFile() };
+		if ( len( greeter ) ) data.greeter = { installed: true, default_session: pinned, config: greeter.greeterConf() };
+		var lines = [];
+		for ( var s in all ) lines.append( s.file & "  " & s.name & ( data.preselected == s.name || data.preselected == s.path || data.preselected == s.file ? "  (preselected)" : "" ) );
+		lines.append( "login screen starts on: " & ( len( data.preselected ) ? data.preselected : "the last session used" ) );
+		if ( len( data.autologin ) ) lines.append( "automatic login: " & data.autologin );
+		return variables.out.say( "ok", data, false, lines );
+	}
+
+	/**
+	 * Makes the login screen start on a session (a plan without --yes).
+	 *
+	 * @param target The session to preselect (bxos).
+	 * @param yes True to apply.
+	 * @param dryRun True to show what would change.
+	 *
+	 * @return The recorded result: ok, plan, precondition (SDDM is not the login manager, root, no sudo, session not installed) or failed.
+	 */
+	function set( target, yes, dryRun ) {
+		// greetd is the CachyOS default: pin the session in the greeter's administrator config instead of SDDM's state file
+		if ( onGreetd() ) return new bxos.models.login.Greeter( variables.inst.runner() ).setSession( arguments.target, arguments.yes, arguments.dryRun );
+		// no /var/lib/sddm: SDDM is not this machine's login manager (or not installed), so there is no state file to preselect a session in
+		if ( !directoryExists( getDirectoryFromPath( stateFile() ) ) ) {
+			var msg = "SDDM's state folder " & getDirectoryFromPath( stateFile() ) & " does not exist, so SDDM is not your login manager here and there is no login-screen session to preselect. Choose the session at your login screen.";
+			return variables.out.say( "precondition", { error: msg }, false, [ "error: " & msg ] );
+		}
+		var facts = { isRoot: variables.inst.isRoot(), hasSudo: variables.inst.hasCommand( "sudo" ), sessions: sessions(), stateFile: stateFile(), stateLines: stateLines(), autologin: autologin(), workDir: "" };
+		var plan = new bxos.models.setup.SetupPlan().session( facts, arguments.target );
+		return new bxos.models.setup.Setup( variables.inst.runner() ).execute( "session set " & arguments.target, plan, facts, yes, dryRun );
+	}
+}
