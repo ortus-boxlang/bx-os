@@ -1,0 +1,147 @@
+/**
+ * Runs BxTimeMachine, the backup screen: draws TimeMachineView frames on the MatchBox terminal canvas, feeds keys, clicks and the wheel to
+ * TimeMachineApp, and runs the bxos commands its intents ask for. Everything that changes something goes through the plan screen first
+ * (the same command with --dry-run), and only a y runs it. With --demo the data is made up and nothing is run.
+ * Used by the commands `bxos timemachine` and `bxos bxtimemachine` (bxos.commands.Timemachine, bxos.commands.Bxtimemachine) and by the Control Center.
+ * Exit: 0 after leaving; it throws when there is no terminal (the command turns that into exit 4).
+ */
+class extends="bxos.core.BaseModel" {
+
+	/**
+	 * Creates the screen runner.
+	 *
+	 * @param runner A command runner for tests (default: run real programs).
+	 *
+	 * @return The runner.
+	 */
+	function init( runner = "" ) {
+		variables.proc = new bxos.util.Proc();
+		variables.environ = new bxos.util.Env();
+		variables.runner = arguments.runner;
+		variables.demo = false;
+		return this;
+	}
+
+	/**
+	 * Runs bxos with the arguments.
+	 *
+	 * @param args The words after bxos, as an array.
+	 *
+	 * @return A struct { exitCode, output }.
+	 */
+	function runCli( args ) {
+		return new bxos.IntentRunner( variables.proc ).runCli( arguments.args );
+	}
+
+	/**
+	 * Reads the files of a backup from what a browse command printed.
+	 *
+	 * @param intent The browse intent (its row says which kind of backup it is).
+	 * @param res The result of running the command: { exitCode, output }.
+	 *
+	 * @return An array of { path, size }.
+	 */
+	function filesFrom( intent, res ) {
+		var r = arguments.intent.row;
+		var out = [];
+		if ( r.kind == "files" || r.kind == "config" ) {
+			try {
+				var j = jsonDeserialize( arguments.res.output );
+				for ( var f in j.data.files ) out.append( isStruct( f ) ? { path: f.path, size: f.size ?: 0 } : { path: f, size: 0 } );
+			} catch ( any e ) {}
+		} else {
+			for ( var line in listToArray( arguments.res.output, chr( 10 ) ) ) {
+				var t = trim( line );
+				if ( len( t ) && find( "/", t ) ) out.append( { path: mid( t, find( "/", t ), len( t ) ), size: 0 } );
+			}
+		}
+		return out;
+	}
+
+	/**
+	 * The title of the plan or result box of an intent.
+	 *
+	 * @param intent The intent (action and row).
+	 *
+	 * @return The title, for example "Restore: Config".
+	 */
+	function titleFor( intent ) { return uCase( left( arguments.intent.action, 1 ) ) & mid( arguments.intent.action, 2, 30 ) & ": " & arguments.intent.row.label; }
+
+	/**
+	 * Reads the timeline again after a change (nothing in demo mode).
+	 *
+	 * @param app The TimeMachineApp.
+	 *
+	 * @return Nothing.
+	 */
+	function reloadTimeline( app ) {
+		if ( variables.demo ) return;
+		arguments.app.reload( new bxos.models.backup.BackupTimeline( variables.runner ).build( false ) );
+	}
+
+	/**
+	 * Does what an intent from the app asks: shows a plan, runs the command, or browses the files.
+	 *
+	 * @param app The TimeMachineApp.
+	 * @param intent The intent struct the app gave (empty when there is nothing to do).
+	 *
+	 * @return Nothing.
+	 */
+	function handle( app, intent ) {
+		var it = arguments.intent;
+		if ( structIsEmpty( it ) ) return;
+		var a = it.action;
+		var confirmed = structKeyExists( it, "confirmed" );
+		var command = arguments.app.commandFor( it, confirmed ? "run" : "plan" );
+		if ( variables.demo ) {
+			var line = "bxos " & command.toList( " " );
+			if ( a == "browse" ) { arguments.app.setFiles( new bxos.models.timemachine.TimeMachineDemo().files( it.row.kind ), "" ); return; }
+			if ( !command.len() ) { arguments.app.flash( "Not available for this kind of backup." ); return; }
+			if ( confirmed ) arguments.app.showResult( titleFor( it ), "Demo: nothing was run." & chr( 10 ) & chr( 10 ) & "It would have run:" & chr( 10 ) & "  " & line );
+			else if ( arguments.app.changes( it ) ) arguments.app.showPlan( titleFor( it ), "Plan:" & chr( 10 ) & "  " & line & chr( 10 ) & chr( 10 ) & "Demo mode: nothing will be changed.", it );
+			else arguments.app.showResult( titleFor( it ), "Demo: " & line );
+			return;
+		}
+		if ( !command.len() ) {
+			arguments.app.flash( a == "restore" && it.row.kind == "system" ? "Open the snapshot (enter) and pick a folder first." : "Not available for this kind of backup." );
+			return;
+		}
+		var res = runCli( command );
+		if ( a == "browse" ) {
+			if ( it.row.kind == "system" && res.exitCode != 0 ) { arguments.app.showResult( titleFor( it ), res.output ); return; }
+			arguments.app.setFiles( filesFrom( it, res ), "", res.exitCode != 0 ? trim( res.output ) : "" );
+			return;
+		}
+		if ( a == "diff" ) { arguments.app.showResult( titleFor( it ), res.output ); return; }
+		if ( confirmed ) {
+			arguments.app.showResult( titleFor( it ) & ( res.exitCode == 0 ? "  done" : "  failed" ), res.output );
+			reloadTimeline( arguments.app );
+			return;
+		}
+		if ( arguments.app.changes( it ) && a != "now" || ( a == "now" && it.row.kind != "config" ) ) arguments.app.showPlan( titleFor( it ), res.output, it );
+		else {
+			arguments.app.showResult( titleFor( it ), res.output );
+			reloadTimeline( arguments.app );
+		}
+	}
+
+	/**
+	 * Opens the screen and runs it until the person leaves.
+	 *
+	 * @param options The options typed: demo (made-up data, nothing is run) and local (skip the targets read over the network).
+	 *
+	 * @return The exit code, 0 after leaving. Throws when there is no terminal.
+	 */
+	function run( options = {} ) {
+		variables.demo = structKeyExists( arguments.options, "demo" );
+		var timeline = variables.demo ? new bxos.models.timemachine.TimeMachineDemo( new bxos.models.backup.BackupTimeline().nowEpoch() ).build() : new bxos.models.backup.BackupTimeline( variables.runner ).build( structKeyExists( arguments.options, "local" ) );
+		var app = new bxos.models.timemachine.TimeMachineApp( timeline, variables.environ.home() );
+		var me = this;
+		new bxos.TuiRunner().run(
+			app,
+			function( tui ) { return new bxos.models.timemachine.TimeMachineView( tui ); },
+			function( intent ) { me.handle( app, intent ); }
+		);
+		return new bxos.util.Exit().ok();
+	}
+}
