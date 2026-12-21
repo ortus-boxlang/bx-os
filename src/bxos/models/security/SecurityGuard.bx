@@ -1,0 +1,630 @@
+/**
+ * `bxos security guard ...` (App guard) and `bxos security agents ...` (Agent guard): outgoing connections per app through OpenSnitch
+ * (COMMAND-CONTRACT 13.87).
+ *
+ *   security guard status [--json]             { installed, running, mode, default_action, config, rules: { ours, others, readable }, locked_by }
+ *   security guard on|off [--yes]              on: install opensnitch when missing, enable --now opensnitchd.service; off: disable --now
+ *                                              (refused with 4 when a team policy locks the guard)
+ *   security guard mode ask|learn|block [--yes]   DefaultAction in default-config.json (block is deny, ask and learn allow), then a try-restart
+ *   security guard rules [--json]              every rule file: ours (bxos-*.json) and the others (shown, never changed)
+ *   security guard allow|block PATH [HOST] [--yes]   one rule file for that program (and host); an opposite rule of ours is removed
+ *   security guard forget NAME [--yes]         removes one of our rule files
+ *   security agents [--json]                   each coding agent (bxos.AiAgents): { id, name, command, path, installed, hosts_allowed, hosts_blocked }
+ *   security agents allow|block AGENT HOST [--yes]   a rule bxos-agent-ID-allow|deny-HOST.json for the agent's executable
+ *
+ * OpenSnitch reloads the rules folder by itself, so rule changes need no restart. Files under /etc go in through sudo (SystemFile).
+ * Overview, baseline and policy reuse status(), agentRows(), rules() and modeArgv(). Test override: BXOS_OPENSNITCH_DIR (default /etc/opensnitchd).
+ * Exit: 0 ok, 2 usage or a plan, 4 precondition (not installed, locked, unknown agent or rule), 6 a step failed.
+ */
+class extends="bxos.core.BaseModel" {
+	/**
+	 * Builds the model.
+	 *
+	 * @param runner A test runner (a function( argv, timeout )), or "" to run programs for real.
+	 *
+	 * @return This object.
+	 */
+	function init( runner = "" ) {
+		variables.out = outcome();
+		variables.proc = new bxos.util.Proc( arguments.runner );
+		variables.systemd = new bxos.util.Systemd( variables.proc );
+		variables.state = new bxos.util.SecurityState( variables.proc );
+		variables.environ = new bxos.util.Env();
+		variables.sysfile = new bxos.util.SystemFile( variables.proc );
+		return this;
+	}
+
+	// ---- where things are ----
+
+	/**
+	 * OpenSnitch's folder.
+	 *
+	 * @return BXOS_OPENSNITCH_DIR, else /etc/opensnitchd.
+	 */
+	function dir() { return variables.environ.named( "opensnitchDir", "/etc/opensnitchd" ); }
+
+	/**
+	 * The daemon's settings file.
+	 *
+	 * @return dir()/default-config.json.
+	 */
+	function configFile() { return dir() & "/default-config.json"; }
+
+	/**
+	 * The rules folder.
+	 *
+	 * @return dir()/rules.
+	 */
+	function rulesDir() { return dir() & "/rules"; }
+
+	/**
+	 * The daemon's unit.
+	 *
+	 * @return opensnitchd.service.
+	 */
+	function unit() { return "opensnitchd.service"; }
+
+	/**
+	 * The modes and the DefaultAction each one writes.
+	 *
+	 * @return A struct MODE: ACTION (ask: allow, learn: allow, block: deny).
+	 */
+	function modes() {
+		var m = {};
+		m.ask = "allow";
+		m.learn = "allow";
+		m.block = "deny";
+		return m;
+	}
+
+	// ---- pure helpers ----
+
+	/**
+	 * Makes a piece of a rule name: lower case letters, digits, dots and dashes.
+	 *
+	 * @param text A path or a host.
+	 *
+	 * @return The slug, for example "usr-bin-curl" for /usr/bin/curl.
+	 */
+	function slug( text ) {
+		var s = reReplace( lCase( arguments.text ), "[^a-z0-9.]+", "-", "all" );
+		s = reReplace( s, "^[-.]+|[-.]+$", "", "all" );
+		return s;
+	}
+
+	/**
+	 * Checks and normalises a host name or IP address.
+	 *
+	 * @param host The host as typed.
+	 *
+	 * @return The host in lower case, or "" when it is not a host name.
+	 */
+	function cleanHost( host ) {
+		var h = lCase( trim( arguments.host ) );
+		return reFind( "^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$", h ) ? h : "";
+	}
+
+	/**
+	 * The name of an App guard rule of ours.
+	 *
+	 * @param path The program's absolute path.
+	 * @param action allow or deny.
+	 * @param host The host, or "" for every host.
+	 *
+	 * @return bxos-app-PATHSLUG-ACTION[-HOST].
+	 */
+	function appRuleName( path, action, host = "" ) {
+		return "bxos-app-" & slug( arguments.path ) & "-" & arguments.action & ( len( arguments.host ) ? "-" & arguments.host : "" );
+	}
+
+	/**
+	 * The name of an Agent guard rule.
+	 *
+	 * @param id The agent id (bxos.AiAgents).
+	 * @param action allow or deny.
+	 * @param host The host.
+	 *
+	 * @return bxos-agent-ID-ACTION-HOST.
+	 */
+	function agentRuleName( id, action, host ) {
+		return "bxos-agent-" & arguments.id & "-" & arguments.action & "-" & arguments.host;
+	}
+
+	/**
+	 * The OpenSnitch operator that picks a coding agent. Most agents are scripts (Claude Code and Codex are Node programs), and OpenSnitch
+	 * sees the interpreter (node) as process.path, so a rule on the path would match every Node program. For a script the rule matches
+	 * the script's real path inside the command line (process.command, a regexp) instead; a native program keeps process.path.
+	 *
+	 * @param path The agent's command as found on the PATH (it may be a link).
+	 *
+	 * @return The operator struct { type, operand, sensitive, data }.
+	 */
+	function programMatch( path ) {
+		var real = arguments.path;
+		var r = variables.proc.exec( [ "readlink", "-f", arguments.path ], 10 );
+		if ( r.exitCode == 0 && len( trim( r.output ) ) ) real = trim( r.output );
+		var script = false;
+		// two bytes are enough, and an agent that is a large native program is never read whole
+		var head = variables.proc.exec( [ "head", "-c", "2", real ], 10 );
+		script = head.exitCode == 0 && head.output == "##!";
+		if ( !script ) return { "type": "simple", "operand": "process.path", "sensitive": false, "data": real };
+		var esc = "";
+		for ( var i = 1; i <= len( real ); i++ ) {
+			var ch = mid( real, i, 1 );
+			esc &= ( find( ch, ".^$|()[]{}*+?" ) || ch == chr( 92 ) ) ? chr( 92 ) & ch : ch;
+		}
+		return { "type": "regexp", "operand": "process.command", "sensitive": false, "data": ".*" & esc & ".*" };
+	}
+
+	/**
+	 * Builds an OpenSnitch rule (the JSON of a file in the rules folder): one simple operator on process.path, or a list operator with
+	 * process.path and dest.host when a host is given.
+	 *
+	 * @param name The rule name (also the file name without .json).
+	 * @param action allow or deny.
+	 * @param path The program's absolute path.
+	 * @param host The destination host, or "" for every host.
+	 * @param at The time stamp for created and updated, RFC 3339 with the offset (default now).
+	 * @param program The operator that picks the program (from programMatch), or {} for a simple match on process.path.
+	 *
+	 * @return The rule struct { created, updated, name, description, enabled, precedence, nolog, action, duration, operator }.
+	 */
+	function ruleJson( name, action, path, host = "", at = "", program = {} ) {
+		var stamp = len( arguments.at ) ? arguments.at : dateTimeFormat( now(), "yyyy-MM-dd'T'HH:mm:ssXXX" );
+		var byPath = structCount( arguments.program ) ? arguments.program : { "type": "simple", "operand": "process.path", "sensitive": false, "data": arguments.path };
+		var op = byPath;
+		if ( len( arguments.host ) ) {
+			var dest = { "type": "simple", "operand": "dest.host", "sensitive": false, "data": arguments.host };
+			op = { "type": "list", "operand": "list", "sensitive": false, "data": "", "list": [ byPath, dest ] };
+		}
+		return {
+			"created": stamp,
+			"updated": stamp,
+			"name": arguments.name,
+			"description": "Written by bxos security. Remove with: bxos security guard forget " & arguments.name,
+			"enabled": true,
+			"precedence": true,
+			"nolog": false,
+			"action": arguments.action,
+			"duration": "always",
+			"operator": op
+		};
+	}
+
+	/**
+	 * Reads the program path and host out of a rule's operator (simple, or a list of simple ones).
+	 *
+	 * @param op The operator struct.
+	 *
+	 * @return { process, host } ("" when the rule does not match on it).
+	 */
+	function ruleTargets( op ) {
+		var t = { process: "", host: "" };
+		if ( !isStruct( arguments.op ) ) return t;
+		var parts = [ arguments.op ];
+		if ( ( arguments.op.type ?: "" ) == "list" && isArray( arguments.op.list ?: "" ) ) parts = arguments.op.list;
+		for ( var p in parts ) {
+			if ( !isStruct( p ) ) continue;
+			if ( ( p.operand ?: "" ) == "process.path" ) t.process = p.data ?: "";
+			if ( ( p.operand ?: "" ) == "process.command" ) t.process = replace( reReplace( reReplace( p.data ?: "", "^\.\*", "" ), "\.\*$", "" ), chr( 92 ), "", "all" );
+			if ( ( p.operand ?: "" ) == "dest.host" ) t.host = p.data ?: "";
+		}
+		return t;
+	}
+
+	/**
+	 * Reads the DefaultAction out of default-config.json text.
+	 *
+	 * @param text The file's text.
+	 *
+	 * @return allow, deny, reject, or "" when it has none.
+	 */
+	function defaultAction( text ) {
+		var m = reFind( '"DefaultAction"\s*:\s*"([A-Za-z]+)"', arguments.text, 1, true );
+		return isArray( m.match ) && m.match.len() >= 2 ? lCase( m.match[ 2 ] ) : "";
+	}
+
+	/**
+	 * Sets the DefaultAction in default-config.json text, keeping the rest of the file as it is.
+	 *
+	 * @param text The file's text.
+	 * @param action allow or deny.
+	 *
+	 * @return The new text ("" when the text is not a JSON object).
+	 */
+	function withDefaultAction( text, action ) {
+		if ( len( defaultAction( arguments.text ) ) ) return reReplace( arguments.text, '"DefaultAction"\s*:\s*"[A-Za-z]+"', '"DefaultAction": "' & arguments.action & '"', "one" );
+		if ( !isJSON( arguments.text ) ) return "";
+		var j = jsonDeserialize( arguments.text );
+		if ( !isStruct( j ) ) return "";
+		j[ "DefaultAction" ] = arguments.action;
+		return jsonSerialize( j ) & chr( 10 );
+	}
+
+	// ---- reading ----
+
+	/**
+	 * Whether OpenSnitch is installed.
+	 *
+	 * @return true when opensnitchd is on the PATH.
+	 */
+	function installed() { return variables.proc.has( "opensnitchd" ); }
+
+	/**
+	 * Whether the daemon runs.
+	 *
+	 * @return true when opensnitchd.service is active.
+	 */
+	function running() { return variables.systemd.active( unit() ); }
+
+	/**
+	 * The mode now: block when DefaultAction is deny, else the mode kept in security.json (ask or learn), else ask.
+	 *
+	 * @return ask, learn or block ("" when the settings file cannot be read).
+	 */
+	function mode() {
+		var a = "";
+		try { if ( fileExists( configFile() ) ) a = defaultAction( fileRead( configFile() ) ); } catch ( any e ) {}
+		if ( !len( a ) ) return "";
+		if ( a != "allow" ) return "block";
+		var kept = variables.state.get( "guard_mode", "" );
+		return arrayFind( [ "ask", "learn" ], kept ) ? kept : "ask";
+	}
+
+	/**
+	 * Every rule file in the rules folder.
+	 *
+	 * @return { readable, rules: [{ name, file, ours, enabled, action, duration, process, host }] } (readable is false when the folder cannot
+	 *         be listed; a file that cannot be read keeps only its name and ours).
+	 */
+	function rules() {
+		var d = { readable: true, rules: [] };
+		var files = [];
+		try {
+			if ( directoryExists( rulesDir() ) ) files = directoryList( rulesDir(), false, "path", "*.json" );
+		} catch ( any e ) { d.readable = false; return d; }
+		arraySort( files, "textnocase" );
+		for ( var f in files ) {
+			var name = reReplace( getFileFromPath( f ), "\.json$", "" );
+			var r = { name: name, file: f, ours: left( name, 5 ) == "bxos-", enabled: true, action: "", duration: "", process: "", host: "" };
+			try {
+				var j = jsonDeserialize( fileRead( f ) );
+				if ( isStruct( j ) ) {
+					r.enabled = j.enabled ?: true;
+					r.action = j.action ?: "";
+					r.duration = j.duration ?: "";
+					var t = ruleTargets( j.operator ?: {} );
+					r.process = t.process;
+					r.host = t.host;
+				}
+			} catch ( any e ) {}
+			d.rules.append( r );
+		}
+		return d;
+	}
+
+	/**
+	 * App guard's state for status, the overview and the panel.
+	 *
+	 * @return { installed, running, mode, default_action, config, rules: { ours, others, readable }, locked_by }.
+	 */
+	function status() {
+		var all = rules();
+		var ours = 0;
+		for ( var r in all.rules ) if ( r.ours ) ours++;
+		var act = "";
+		try { if ( fileExists( configFile() ) ) act = defaultAction( fileRead( configFile() ) ); } catch ( any e ) {}
+		return {
+			installed: installed(),
+			running: running(),
+			mode: mode(),
+			default_action: act,
+			config: configFile(),
+			rules: { ours: ours, others: all.rules.len() - ours, readable: all.readable },
+			locked_by: variables.state.lockedBy( "guard" )
+		};
+	}
+
+	/**
+	 * The absolute path of a program.
+	 *
+	 * @param name A command name or a path.
+	 *
+	 * @return The path from `command -v`, or "" when it is not found.
+	 */
+	function which( name ) {
+		var r = variables.proc.exec( [ "sh", "-c", 'command -v "$1"', "_", arguments.name ], 10 );
+		var p = r.exitCode == 0 ? trim( listFirst( r.output & " ", chr( 10 ) ) ) : "";
+		return left( p, 1 ) == "/" ? p : "";
+	}
+
+	/**
+	 * Every known coding agent with its executable and its Agent guard rules.
+	 *
+	 * @return An array of { id, name, command, path, installed, hosts_allowed, hosts_blocked }.
+	 */
+	function agentRows() {
+		var all = rules().rules;
+		var rows = [];
+		for ( var a in new bxos.AiAgents().all() ) {
+			var p = which( a.command );
+			var row = { id: a.id, name: a.name, command: a.command, path: p, installed: len( p ) > 0, hosts_allowed: [], hosts_blocked: [] };
+			var prefix = "bxos-agent-" & a.id & "-";
+			for ( var r in all ) {
+				if ( left( r.name, len( prefix ) ) != prefix ) continue;
+				var rest = mid( r.name, len( prefix ) + 1, len( r.name ) );
+				var act = listFirst( rest, "-" );
+				var host = len( r.host ) ? r.host : mid( rest, len( act ) + 2, len( rest ) );
+				if ( act == "allow" ) row.hosts_allowed.append( host );
+				else if ( act == "deny" ) row.hosts_blocked.append( host );
+			}
+			rows.append( row );
+		}
+		return rows;
+	}
+
+	// ---- argv builders ----
+
+	/**
+	 * The commands that set the mode: install a new default-config.json (staged in a temp file when it runs), then try-restart the daemon.
+	 * Used by `guard mode` and, through `bxos security guard mode MODE --yes`, by profiles.
+	 *
+	 * @param mode ask, learn or block.
+	 * @param tmp The temp file the new settings are written to.
+	 * @param write Whether to write the temp file now (only when the commands will run).
+	 *
+	 * @return The argv arrays, or [] when the settings file cannot be read or changed.
+	 */
+	function modeArgv( mode, tmp, write = false ) {
+		if ( !fileExists( configFile() ) ) return [];
+		var next = withDefaultAction( fileRead( configFile() ), modes()[ arguments.mode ] );
+		if ( !len( next ) ) return [];
+		if ( arguments.write ) fileWrite( arguments.tmp, next );
+		return [ variables.sysfile.installArgv( arguments.tmp, configFile(), "644" ), variables.systemd.argv( "try-restart", unit(), false, true ) ];
+	}
+
+	// ---- commands ----
+
+	/**
+	 * Runs commands as a plan or for real, logs the change when it ran and removes temp files.
+	 *
+	 * @param title What the change does, for people.
+	 * @param cmds The argv arrays.
+	 * @param yes Whether --yes was given.
+	 * @param dry Whether to only show the plan.
+	 * @param data Facts for the JSON answer.
+	 * @param kind The event kind to log when it ran.
+	 * @param shown Extra plan lines (default none).
+	 * @param temps Temp files to delete afterwards (default none).
+	 * @param source The event source (default "guard").
+	 *
+	 * @return The recorded result (the command prints it and exits with its code).
+	 */
+	function apply( title, cmds, yes, dry, data, kind, shown = [], temps = [], source = "guard" ) {
+		var result = new bxos.util.Mutation( variables.out, variables.proc ).run( arguments.title, arguments.cmds, arguments.yes, arguments.dry, false, arguments.data, arguments.shown, 600 );
+		variables.sysfile.cleanup( arguments.temps );
+		if ( result.code == "ok" && arguments.yes && !arguments.dry ) variables.state.log( arguments.source, arguments.kind, arguments.title, arguments.data );
+		return result;
+	}
+
+	/**
+	 * Throws a precondition error (exit 4) unless OpenSnitch is installed.
+	 *
+	 * @return Nothing; it throws BxOS.Precondition when App guard is not installed.
+	 */
+	function needInstalled() {
+		if ( !installed() ) preconditionError( "App guard (OpenSnitch) is not installed: bxos security guard on --yes" );
+	}
+
+	/**
+	 * `guard status`.
+	 *
+	 * @return The recorded result, exit 0.
+	 */
+	function statusCommand() {
+		var d = status();
+		var lines = [];
+		if ( !d.installed ) lines.append( "App guard: not installed (bxos security guard on --yes)" );
+		else lines.append( "App guard: " & ( d.running ? "on" : "off" ) & ( len( d.mode ) ? ", mode " & d.mode : "" ) & ( len( d.default_action ) ? " (unknown connections: " & d.default_action & ")" : "" ) );
+		if ( d.installed ) lines.append( "rules: " & d.rules.ours & " of ours, " & d.rules.others & " others" & ( d.rules.readable ? "" : " (the rules folder cannot be read)" ) );
+		if ( len( d.locked_by ) ) lines.append( "locked on by " & d.locked_by );
+		return variables.out.say( "ok", d, false, lines );
+	}
+
+	/**
+	 * `guard on`.
+	 *
+	 * @param yes Whether --yes was given.
+	 * @param dry Whether to only show the plan.
+	 *
+	 * @return The recorded result (the command prints it and exits with its code).
+	 */
+	function onCommand( yes, dry ) {
+		var got = installed();
+		if ( got && running() ) return variables.out.say( "ok", { already: true, running: true }, false, [ "App guard is already on." ] );
+		var cmds = [];
+		if ( !got ) cmds.append( [ "bxos", "install", "opensnitch", "--yes" ] );
+		cmds.append( variables.systemd.enableArgv( unit(), false, true ) );
+		return apply( "turn App guard on (OpenSnitch asks before an app connects out)", cmds, arguments.yes, arguments.dry, { running: true, installs: !got }, "guard.on" );
+	}
+
+	/**
+	 * `guard off`. Refused (4) when a team policy locks the guard.
+	 *
+	 * @param yes Whether --yes was given.
+	 * @param dry Whether to only show the plan.
+	 *
+	 * @return The recorded result (the command prints it and exits with its code).
+	 */
+	function offCommand( yes, dry ) {
+		var pol = variables.state.lockedBy( "guard" );
+		if ( len( pol ) ) return variables.out.precondition( "App guard is locked on by " & pol, false );
+		if ( !running() ) return variables.out.say( "ok", { already: true, running: false }, false, [ "App guard is already off." ] );
+		return apply( "turn App guard off (every app can connect out without asking)", [ variables.systemd.disableArgv( unit(), false, true ) ], arguments.yes, arguments.dry, { running: false }, "guard.off" );
+	}
+
+	/**
+	 * `guard mode ask|learn|block`.
+	 *
+	 * @param m The mode as typed.
+	 * @param yes Whether --yes was given.
+	 * @param dry Whether to only show the plan.
+	 *
+	 * @return The recorded result (the command prints it and exits with its code).
+	 */
+	function modeCommand( m, yes, dry ) {
+		var md = lCase( arguments.m );
+		if ( !structKeyExists( modes(), md ) ) return variables.out.usage( "Usage: bxos security guard mode ask|learn|block [--yes]", false );
+		needInstalled();
+		if ( !fileExists( configFile() ) ) return variables.out.precondition( configFile() & " was not found (start App guard once: bxos security guard on --yes)", false );
+		var act = modes()[ md ];
+		var data = { mode: md, default_action: act, config: configFile() };
+		if ( mode() == md ) return variables.out.say( "ok", { already: true, mode: md, default_action: act }, false, [ "App guard is already in " & md & " mode." ] );
+		if ( defaultAction( fileRead( configFile() ) ) == act ) {
+			// Only our own name for the mode changes (ask and learn both allow): nothing under /etc to write.
+			if ( !arguments.yes || arguments.dry ) return variables.out.plan( "set App guard to " & md & " mode", data, false, arguments.dry, [ "  records the mode in " & variables.state.file() ] );
+			variables.state.put( "guard_mode", md );
+			variables.state.log( "guard", "guard.mode", "set App guard to " & md & " mode", data );
+			return variables.out.say( "ok", data, false, [ "set App guard to " & md & " mode: done" ] );
+		}
+		var tmp = variables.sysfile.tempPath( "opensnitch" );
+		var cmds = modeArgv( md, tmp, arguments.yes && !arguments.dry );
+		if ( !cmds.len() ) return variables.out.precondition( configFile() & " is not a settings file App guard can change", false );
+		var shown = [ "sets DefaultAction to " & act & " in " & configFile() & ( md == "block" ? ": connections no rule allows are blocked" : ": connections no rule covers are allowed while the prompt asks" ) ];
+		var result = apply( "set App guard to " & md & " mode", cmds, arguments.yes, arguments.dry, data, "guard.mode", shown, [ tmp ] );
+		if ( result.code == "ok" && arguments.yes && !arguments.dry ) variables.state.put( "guard_mode", md );
+		return result;
+	}
+
+	/**
+	 * `guard rules`.
+	 *
+	 * @return The recorded result, exit 0.
+	 */
+	function rulesCommand() {
+		var d = rules();
+		var lines = [];
+		if ( !d.readable ) lines.append( rulesDir() & " cannot be read" );
+		else if ( !d.rules.len() ) lines.append( "No rules yet." );
+		for ( var r in d.rules ) lines.append( ( r.ours ? "  " : "* " ) & r.name & ": " & ( len( r.action ) ? r.action : "?" ) & ( len( r.process ) ? " " & r.process : "" ) & ( len( r.host ) ? " -> " & r.host : "" ) & ( r.enabled ? "" : " (disabled)" ) );
+		if ( d.rules.filter( function( r ) { return !r.ours; } ).len() ) lines.append( "* not written by BxOS: shown only, never changed here" );
+		return variables.out.say( "ok", d, false, lines );
+	}
+
+	/**
+	 * Writes one rule of ours (and removes the opposite rule of ours when there is one).
+	 *
+	 * @param name The rule name.
+	 * @param opposite The name of the opposite rule.
+	 * @param action allow or deny.
+	 * @param path The program's absolute path.
+	 * @param host The host, or "".
+	 * @param title What the change does, for people.
+	 * @param data Facts for the answer.
+	 * @param kind The event kind.
+	 * @param yes Whether --yes was given.
+	 * @param dry Whether to only show the plan.
+	 *
+	 * @return The recorded result (the command prints it and exits with its code).
+	 */
+	function writeRule( name, opposite, action, path, host, title, data, kind, yes, dry, program = {} ) {
+		var target = rulesDir() & "/" & arguments.name & ".json";
+		var tmp = variables.sysfile.tempPath( "rule" );
+		var json = jsonSerialize( ruleJson( arguments.name, arguments.action, arguments.path, arguments.host, "", arguments.program ) ) & chr( 10 );
+		if ( arguments.yes && !arguments.dry ) fileWrite( tmp, json );
+		var cmds = [ variables.sysfile.installArgv( tmp, target, "644" ) ];
+		var old = rulesDir() & "/" & arguments.opposite & ".json";
+		if ( fileExists( old ) ) cmds.append( [ "sudo", "rm", "-f", old ] );
+		var d = duplicate( arguments.data );
+		d.rule = arguments.name;
+		d.file = target;
+		return apply( arguments.title, cmds, arguments.yes, arguments.dry, d, arguments.kind, [ "writes " & target ], [ tmp ] );
+	}
+
+	/**
+	 * `guard allow|block PATH [HOST]`.
+	 *
+	 * @param verb allow or block.
+	 * @param path The program as typed (a path, or a command name found on the PATH).
+	 * @param host The host as typed, or "".
+	 * @param yes Whether --yes was given.
+	 * @param dry Whether to only show the plan.
+	 *
+	 * @return The recorded result (the command prints it and exits with its code).
+	 */
+	function appRuleCommand( verb, path, host, yes, dry ) {
+		var h = "";
+		if ( len( arguments.host ) ) {
+			h = cleanHost( arguments.host );
+			if ( !len( h ) ) return variables.out.usage( "not a host name: " & arguments.host, false );
+		}
+		var p = left( arguments.path, 1 ) == "/" ? arguments.path : which( arguments.path );
+		if ( !len( p ) ) return variables.out.precondition( "no program named " & arguments.path & " (give its full path)", false );
+		needInstalled();
+		var action = arguments.verb == "allow" ? "allow" : "deny";
+		var other = action == "allow" ? "deny" : "allow";
+		var title = arguments.verb & " " & p & ( len( h ) ? " to reach " & h : " to connect out" );
+		return writeRule( appRuleName( p, action, h ), appRuleName( p, other, h ), action, p, h, title, { path: p, host: h, action: action }, "guard.rule", arguments.yes, arguments.dry );
+	}
+
+	/**
+	 * `guard forget NAME`: removes one of our rule files.
+	 *
+	 * @param name The rule name (with or without .json).
+	 * @param yes Whether --yes was given.
+	 * @param dry Whether to only show the plan.
+	 *
+	 * @return The recorded result (the command prints it and exits with its code).
+	 */
+	function forgetCommand( name, yes, dry ) {
+		var n = reReplace( arguments.name, "\.json$", "" );
+		if ( !reFind( "^bxos-[a-z0-9.-]+$", n ) ) return variables.out.precondition( "only rules BxOS wrote (bxos-...) can be removed here: " & arguments.name, false );
+		var f = rulesDir() & "/" & n & ".json";
+		if ( !fileExists( f ) ) return variables.out.precondition( "no rule named " & n & " (bxos security guard rules)", false );
+		return apply( "remove the App guard rule " & n, [ [ "sudo", "rm", "-f", f ] ], arguments.yes, arguments.dry, { rule: n, file: f }, "guard.forget" );
+	}
+
+	/**
+	 * `security agents`.
+	 *
+	 * @return The recorded result, exit 0.
+	 */
+	function agentsCommand() {
+		var rows = agentRows();
+		var on = running();
+		var lines = [ "App guard: " & ( on ? "on" : "off (the rules below apply once it is on: bxos security guard on --yes)" ) ];
+		var found = false;
+		for ( var r in rows ) {
+			if ( !r.installed ) continue;
+			found = true;
+			lines.append( r.name & " (" & r.path & "): allowed " & ( r.hosts_allowed.len() ? r.hosts_allowed.toList( ", " ) : "none" ) & "; blocked " & ( r.hosts_blocked.len() ? r.hosts_blocked.toList( ", " ) : "none" ) );
+		}
+		if ( !found ) lines.append( "No coding agents are installed (bxos ai agents)." );
+		return variables.out.say( "ok", { agents: rows, guard_running: on }, false, lines );
+	}
+
+	/**
+	 * `security agents allow|block AGENT HOST`.
+	 *
+	 * @param verb allow or block.
+	 * @param agent The agent id, command or name.
+	 * @param host The host as typed.
+	 * @param yes Whether --yes was given.
+	 * @param dry Whether to only show the plan.
+	 *
+	 * @return The recorded result (the command prints it and exits with its code).
+	 */
+	function agentRuleCommand( verb, agent, host, yes, dry ) {
+		var h = cleanHost( arguments.host );
+		if ( !len( h ) ) return variables.out.usage( "not a host name: " & arguments.host, false );
+		var row = {};
+		for ( var r in agentRows() ) if ( r.id == lCase( arguments.agent ) || r.command == arguments.agent || lCase( r.name ) == lCase( arguments.agent ) ) row = r;
+		if ( !structCount( row ) ) return variables.out.precondition( "no coding agent named " & arguments.agent & " (bxos security agents)", false );
+		if ( !row.installed ) return variables.out.precondition( row.name & " is not installed (bxos ai agents)", false );
+		needInstalled();
+		var action = arguments.verb == "allow" ? "allow" : "deny";
+		var other = action == "allow" ? "deny" : "allow";
+		var title = arguments.verb & " " & row.name & " to reach " & h;
+		return writeRule( agentRuleName( row.id, action, h ), agentRuleName( row.id, other, h ), action, row.path, h, title, { agent: row.id, path: row.path, host: h, action: action }, "agent.rule", arguments.yes, arguments.dry, programMatch( row.path ) );
+	}
+}
