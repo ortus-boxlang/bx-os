@@ -38,11 +38,11 @@ After a machine is created it is an ordinary Arch system: `bxos update` moves it
 
 | Output | Example |
 | --- | --- |
-| Disk image | `bxos-try-2026.12.1-x86_64.img.zst` |
-| Manifest | `bxos-try-2026.12.1-x86_64.json`: versions, snapshot, package list, sizes, SHA-256 |
+| Disk image | `bxos-try-1.0.0-x86_64.img.zst` |
+| Manifest | `bxos-try-1.0.0-x86_64.json`: version, snapshot, size, SHA-256, and the build identity (`build`, `built`, `revision`, `commit`, `bxos`) |
 | Signature | `.sig` beside each file, Ed25519 with the BxOS release key |
 
-The image version is `YEAR.MONTH.BUILD`: `2026.12.1` is the first build from December's snapshot.
+The image version is the BxOS version it ships ([Releases](../developer/release-and-docs.md)): `1.0.0` from a release on `main`, `1.0.0-snapshot` from `development`. A snapshot image replaces the previous one; the build id, build date and commit tell them apart, inside the image (`/usr/lib/bxos/full-os.json`, shown by `bxos about`) and in its manifest.
 
 ## Disk layout
 
@@ -83,9 +83,10 @@ Images go to the Ortus downloads S3, beside the BxOS releases:
 
 ```text
 https://downloads.ortussolutions.com/ortussolutions/bxos/try/images/
-├── 2026.12.1/
-│   ├── bxos-try-2026.12.1-x86_64.img.zst (.sig, .json)
-│   └── bxos-try-2026.12.1-aarch64.img.zst (.sig, .json)
+├── 1.0.0/                  a release (stable), never replaced
+│   ├── bxos-try-1.0.0-x86_64.img.zst (.sig, .json)
+│   └── bxos-try-1.0.0-aarch64.img.zst (.sig, .json)
+├── 1.1.0-snapshot/         the current snapshot (beta), replaced by the next one
 ├── latest.json          the current image per architecture and channel
 └── snapshots/2026-12-01/  the month's package copy and lock files
 ```
@@ -94,8 +95,10 @@ The app reads `latest.json` when it creates a new machine. Existing machines nev
 
 ## Schedule
 
-- **Monthly:** on the 1st, snapshot, build, check, publish to the `beta` channel. After a person has tried it on both hosts, it is promoted to `stable`.
-- **On demand:** a manual run builds from an existing snapshot, for a BxOS release or a `bxos-try` fix.
+- **Release:** when BxOS CI succeeds on `main`, the images are built from that run and published to the `stable` channel.
+- **Nightly:** at 04:17 UTC, a snapshot image when `development` moved since the beta image (`try/factory/plan.sh` compares the commits), published to `beta`.
+- **Monthly:** on the 1st, a snapshot image on that month's Arch snapshot, always, published to `beta`.
+- **On demand:** a manual run from the Actions tab, from the newest development run or a chosen CI run.
 
 ## Open points
 
