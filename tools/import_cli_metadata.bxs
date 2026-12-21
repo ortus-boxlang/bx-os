@@ -1,0 +1,135 @@
+/**
+ * One-time import: copies the curated data of docs/reference/cli.json (group, brief, order, usage forms, flags with descriptions)
+ * into the describe() of each top-level command class, so the classes become the source of truth.
+ *
+ * Run from src with MatchBox: matchbox ../tools/import_cli_metadata.bxs
+ * Idempotent: a class that already has a `group:` key is left alone.
+ */
+cli = jsonDeserialize( fileRead( "../docs/reference/cli.json" ) );
+
+/**
+ * Writes a string as a BoxLang string literal.
+ *
+ * @param text The text.
+ *
+ * @return The quoted literal ("" for a quote, ## for a number sign).
+ */
+function literal( text ) {
+	return """" & replace( replace( text, """", """""", "all" ), chr( 35 ), "##", "all" ) & """";
+}
+
+/**
+ * Finds the file of a top-level command class.
+ *
+ * @param name The command word, for example "power" or "first-boot".
+ *
+ * @return The path relative to src, or "" when there is none.
+ */
+function classFile( name ) {
+	pascal = "";
+	for ( part in listToArray( name, "-" ) ) pascal &= uCase( left( part, 1 ) ) & mid( part, 2, len( part ) );
+	for ( candidate in [ "bxos/commands/" & name & "/Index.bx", "bxos/commands/" & name & "_/Index.bx", "bxos/commands/" & pascal & ".bx" ] ) {
+		if ( fileExists( candidate ) ) return candidate;
+	}
+	return "";
+}
+
+/**
+ * Finds the end of a bracketed value that starts at an opening bracket, skipping quoted text.
+ *
+ * @param text The whole source text.
+ * @param start The position of the opening [ or {.
+ *
+ * @return The position of the matching closing bracket, or 0.
+ */
+function matching( text, start ) {
+	depth = 0;
+	inString = false;
+	for ( position = start; position <= len( text ); position++ ) {
+		letter = mid( text, position, 1 );
+		if ( letter == """" ) { inString = !inString; continue; }
+		if ( inString ) continue;
+		if ( letter == "[" || letter == "{" ) depth++;
+		if ( letter == "]" || letter == "}" ) { depth--; if ( depth == 0 ) return position; }
+	}
+	return 0;
+}
+
+/**
+ * Removes one top level entry (three tabs deep) of the object that describe() returns, whatever lines it spans.
+ *
+ * @param text The whole source text.
+ * @param key The entry name, for example "summary".
+ *
+ * @return The text without that entry (unchanged when the entry is not there).
+ */
+function removeEntry( text, key ) {
+	entryAt = reFind( "\n\t\t\t" & key & ": ", text );
+	if ( !entryAt ) return text;
+	depth = 0;
+	inString = false;
+	for ( position = entryAt + 1; position <= len( text ); position++ ) {
+		letter = mid( text, position, 1 );
+		if ( letter == """" ) { inString = !inString; continue; }
+		if ( inString ) continue;
+		if ( letter == "[" || letter == "{" ) depth++;
+		if ( letter == "]" ) depth--;
+		if ( letter == "}" ) { depth--; if ( depth < 0 ) return left( text, entryAt - 1 ) & chr( 10 ) & chr( 9 ) & chr( 9 ) & mid( text, position, len( text ) ); }
+		if ( letter == "," && depth == 0 ) return left( text, entryAt - 1 ) & mid( text, position + 1, len( text ) );
+	}
+	return text;
+}
+
+done = 0;
+skipped = [];
+groupNumber = 0;
+for ( group in cli.groups ) {
+	groupNumber++;
+	commandNumber = 0;
+	for ( command in group.commands ) {
+		commandNumber++;
+		file = classFile( command.name );
+		if ( !len( file ) ) { skipped.append( command.name ); continue; }
+		text = fileRead( file );
+		if ( find( "group:", text ) ) continue;
+		for ( key in [ "summary", "mutates", "examples", "note" ] ) text = removeEntry( text, key );
+		// drop an existing brief: line (the curated one replaces it) and a flags: entry
+		text = reReplace( text, "\n\t+brief: [^\n]*", "" );
+		// drop an existing flags: entry (the curated list replaces it)
+		flagsAt = reFind( "\n\t+flags: \[", text );
+		if ( flagsAt ) {
+			open = find( "[", text, flagsAt );
+			close = matching( text, open );
+			removeEnd = close;
+			if ( mid( text, close + 1, 1 ) == "," ) removeEnd = close + 1;
+			text = left( text, flagsAt ) & mid( text, removeEnd + 2, len( text ) );
+		}
+		pad = chr( 9 ) & chr( 9 ) & chr( 9 );
+		lines = [];
+		lines.append( pad & "group: " & literal( group.id ) & "," );
+		lines.append( pad & "brief: " & literal( command.brief ) & "," );
+		lines.append( pad & "order: " & literal( numberFormat( groupNumber * 1000 + commandNumber, "0000" ) ) & "," );
+		lines.append( pad & "usage: [ " & command.usage.map( ( u ) => literal( u ) ).toList( ", " ) & " ]," );
+		if ( ( command.flags ?: [] ).len() ) {
+			lines.append( pad & "flags: [" );
+			for ( flagNumber = 1; flagNumber <= command.flags.len(); flagNumber++ ) {
+				flag = command.flags[ flagNumber ];
+				lines.append( pad & chr( 9 ) & "{ name: " & literal( flag.name ) & ", type: " & literal( flag.type ) & ", desc: " & literal( flag.desc ?: "" ) & " }" & ( flagNumber < command.flags.len() ? "," : "" ) );
+			}
+			lines.append( pad & "]," );
+		}
+		lines.append( pad & "summary: " & literal( command.summary ) & "," );
+		lines.append( pad & "mutates: " & ( command.mutates ? "true" : "false" ) & "," );
+		lines.append( pad & "examples: [ " & command.examples.map( ( u ) => literal( u ) ).toList( ", " ) & " ]" & ( len( command.note ?: "" ) ? "," : "," ) );
+		if ( len( command.note ?: "" ) ) lines.append( pad & "note: " & literal( command.note ) & "," );
+		describeAt = find( "function describe()", text );
+		returnAt = find( "return {", text, describeAt );
+		insertAt = returnAt + len( "return {" ) - 1;
+		text = left( text, insertAt ) & chr( 10 ) & lines.toList( chr( 10 ) ) & mid( text, insertAt + 1, len( text ) );
+		text = reReplace( text, ",\s*\n\t\t\};", "##CLOSE##" ); text = replace( text, "##CLOSE##", chr( 10 ) & chr( 9 ) & chr( 9 ) & "};" );
+		fileWrite( file, text );
+		done++;
+	}
+}
+println( "imported " & done & " command(s)" );
+if ( skipped.len() ) println( "no class yet: " & skipped.toList( " " ) );

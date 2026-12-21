@@ -1,0 +1,305 @@
+/**
+ * Builds the command reference from the describe() data of the command classes (src/bxos/CommandIndex.bx).
+ * Run from src with MatchBox, normally through bootstrap/gen-docs.sh. It writes, or with BXOS_DOCS_MODE=check compares:
+ *   docs/reference/cli.json            what `bxos help` and the flag check read (packed as a resource)
+ *   docs/reference/commands.md         the page on the docs site
+ *   docs/reference/command-flags.md    the flags of each command
+ *   src/bxos/CommandFlagData.bx        NAME:flag,flag;... for the flag check
+ * The group titles come from docs/reference/groups.json. A top level command with no `group` in its describe() is not listed.
+ * Exit codes: 0 done (or current), 1 the data has problems or a file is out of date.
+ */
+newline = chr( 10 );
+tab = chr( 9 );
+dash = chr( 8212 );
+check = getSystemSetting( "BXOS_DOCS_MODE", "write" ) == "check";
+
+/**
+ * Quotes a string as JSON text (the characters JSON escapes, everything else as is).
+ *
+ * @param text The text.
+ *
+ * @return The quoted text.
+ */
+function quote( text ) {
+	var out = replace( text, "\", "\\", "all" );
+	out = replace( out, """", "\""", "all" );
+	out = replace( out, newline, "\n", "all" );
+	out = replace( out, tab, "\t", "all" );
+	return """" & out & """";
+}
+
+/**
+ * Writes a value as JSON with one tab per level (the layout scripts/format.sh keeps).
+ *
+ * @param value A string, boolean, array or ordered struct.
+ * @param level How deep the value sits (0 at the top).
+ *
+ * @return The JSON text.
+ */
+function emit( value, level = 0 ) {
+	var pad = repeatString( tab, level + 1 );
+	var closePad = repeatString( tab, level );
+	if ( isSimpleValue( value ) && listFind( "true,false", serializeJSON( value ) ) ) return serializeJSON( value );
+	if ( isArray( value ) ) {
+		if ( !value.len() ) return "[]";
+		var items = [];
+		for ( var item in value ) items.append( pad & emit( item, level + 1 ) );
+		return "[" & newline & items.toList( "," & newline ) & newline & closePad & "]";
+	}
+	if ( isStruct( value ) ) {
+		var members = [];
+		for ( var key in structKeyArray( value ) ) members.append( pad & quote( key ) & ": " & emit( value[ key ], level + 1 ) );
+		return "{" & newline & members.toList( "," & newline ) & newline & closePad & "}";
+	}
+	return quote( value );
+}
+
+/**
+ * Lists the usage forms and the examples of a command as one new array.
+ *
+ * @param command The command entry.
+ *
+ * @return The usage lines followed by the examples.
+ */
+function allText( command ) {
+	var texts = [];
+	for ( var line in command.usage ) texts.append( line );
+	for ( var line in command.examples ) texts.append( line );
+	return texts;
+}
+
+/**
+ * Finds the default of a flag from the usage and the examples (--flag=VALUE with a plain value).
+ *
+ * @param command The command entry.
+ * @param name The flag name without dashes.
+ *
+ * @return The default value, or an empty string when none is shown.
+ */
+function defaultOf( command, name ) {
+	for ( var text in allText( command ) ) {
+		var found = reFind( "--" & name & "=([a-z0-9._-]+)([A-Za-z|]?)", text, 1, true );
+		if ( found.pos[ 1 ] > 0 && found.len.len() > 1 ) {
+			var value = mid( text, found.pos[ 2 ], found.len[ 2 ] );
+			var following = found.len.len() > 2 && found.len[ 3 ] > 0 ? mid( text, found.pos[ 3 ], found.len[ 3 ] ) : "";
+			if ( !len( following ) && !listFindNoCase( "all,repo,aur,hyprland,linux,windows", value ) ) return value;
+		}
+	}
+	return "";
+}
+
+index = bxos.CommandIndex::all();
+groups = deserializeJSON( fileRead( "../docs/reference/groups.json" ) ).groups;
+problems = [];
+globalFlags = "json,yes,dry-run,force,quiet";
+routes = structKeyArray( index ).sort( "text" );
+
+// the listed commands: top level classes with a group, in their order
+listed = [];
+for ( path in routes ) {
+	data = index[ path ];
+	if ( !structKeyExists( data, "group" ) ) continue;
+	listed.append( { path: path, data: data } );
+}
+listed.sort( function( left, right ) {
+	var first = ( left.data.order ?: "9999" ) & "|" & left.path;
+	var second = ( right.data.order ?: "9999" ) & "|" & right.path;
+	return compare( first, second );
+} );
+
+groupIds = [];
+for ( group in groups ) groupIds.append( group.id );
+entries = [];
+for ( item in listed ) {
+	data = item.data;
+	name = item.path;
+	if ( !arrayFind( groupIds, data.group ) ) problems.append( name & " has an unknown group: " & data.group );
+	if ( find( " ", name ) ) problems.append( name & " has a group but is not a top level command" );
+	for ( field in [ "summary", "brief", "usage" ] ) if ( !structKeyExists( data, field ) ) problems.append( name & " needs " & field & " in describe()" );
+	if ( !structKeyExists( data, "summary" ) || !structKeyExists( data, "brief" ) || !structKeyExists( data, "usage" ) ) continue;
+	command = [:];
+	command[ "name" ] = name;
+	command[ "summary" ] = data.summary;
+	command[ "brief" ] = data.brief;
+	command[ "usage" ] = data.usage;
+	command[ "examples" ] = data.examples ?: [];
+	command[ "mutates" ] = ( data.mutates ?: false ) ? true : false;
+	command[ "flags" ] = data.flags ?: [];
+	if ( structKeyExists( data, "note" ) && len( data.note ) ) command[ "note" ] = data.note;
+	command[ "group" ] = data.group;
+	entries.append( command );
+}
+
+for ( command in entries ) {
+	for ( usage in command.usage ) if ( listFirst( usage, " " ) != command.name ) problems.append( "usage of " & command.name & " starts with " & listFirst( usage, " " ) );
+	for ( example in command.examples ) {
+		words = listToArray( example, " " );
+		if ( words.len() < 2 || words[ 1 ] != "bxos" || !arrayFind( routes, words[ 2 ] ) ) problems.append( "example of " & command.name & " names no command: " & example );
+	}
+	known = globalFlags;
+	for ( flag in command.flags ) {
+		known = listAppend( known, flag.name );
+		if ( !listFind( "bool,value,any", flag.type ) ) problems.append( "bad flag type for " & command.name & " --" & flag.name );
+		if ( len( flag.desc ?: "" ) > 70 ) problems.append( "the description of " & command.name & " --" & flag.name & " is longer than 70 characters" );
+	}
+	for ( text in allText( command ) ) {
+		for ( found in reMatchNoCase( "--[a-z][a-z0-9-]*", text ) ) {
+			if ( !listFind( known, mid( found, 3, len( found ) ) ) ) problems.append( command.name & " uses " & found & " but its flags list does not have it" );
+		}
+	}
+	if ( right( command.summary, 1 ) != "." ) problems.append( "the summary of " & command.name & " should end with a full stop" );
+	if ( !len( command.brief ) || len( command.brief ) > 60 ) problems.append( command.name & " needs a brief of at most 60 characters (the one line in bxos help)" );
+	if ( find( dash, serializeJSON( command ) ) ) problems.append( "em dash in " & command.name );
+}
+// every command the program knows is a command class, so only the Entry.bx routes can be missing from the data
+entrySource = fileRead( "bxos/Entry.bx" );
+for ( found in reMatch( "case ""[a-z0-9-]+"":", entrySource ) ) {
+	route = mid( found, 7, len( found ) - 8 );
+	if ( !structKeyExists( index, route ) && !arrayFind( entries.map( ( entry ) => entry.name ), route ) ) problems.append( "no entry for the command: " & route );
+}
+
+if ( problems.len() ) {
+	for ( problem in problems ) println( problem );
+	exit( 1 );
+}
+
+// cli.json: groups in the order of groups.json, commands without the group key
+document = [:];
+document[ "groups" ] = [];
+for ( group in groups ) {
+	block = [:];
+	block[ "id" ] = group.id;
+	block[ "title" ] = group.title;
+	block[ "blurb" ] = group.blurb;
+	block[ "commands" ] = [];
+	for ( command in entries ) {
+		if ( command.group != group.id ) continue;
+		copy = [:];
+		for ( key in structKeyArray( command ) ) if ( key != "group" ) copy[ key ] = command[ key ];
+		block.commands.append( copy );
+	}
+	document.groups.append( block );
+}
+cliJson = emit( document ) & newline;
+
+// commands.md
+lines = [
+	"---", "title: Command reference", "order: 1", "summary: Every bxos command with its usage, examples and exit codes.", "---", "",
+	"## Command reference", "",
+	"Every command is `bxos NAME ...`. This page is generated from the `describe()` of the command classes (`docs/reference/cli.json` holds the same data); it also answers `bxos help` and `bxos help NAME` in the terminal. The [command contract](../architecture/COMMAND-CONTRACT.md) has the details behind each one.", "",
+	"#### How commands behave", "",
+	"| Flag | What it does |", "|---|---|",
+	"| `--json` | Print one JSON object instead of text (see below). Every command takes it. |",
+	"| `--yes` | Apply a change that installs packages or edits system files. Without it you get the plan and exit code 2. |",
+	"| `--dry-run` | Print the plan or the exact commands and exit 0. Nothing is changed. |",
+	"| `--force` | Where it exists: replace a file BxOS would otherwise keep because you edited it. |", "",
+	"Settings that only touch your own config (a theme, the bar, the font) act at once and need no `--yes`.", "",
+	"###### Exit codes", "",
+	"| Code | Meaning |", "|---|---|",
+	"| 0 | Done, or nothing to do (also `--dry-run`). |",
+	"| 1 | A check came out negative (for example `package-status` says it is missing). |",
+	"| 2 | Usage error, or a plan was printed because `--yes` was not given. |",
+	"| 3 | Timeout, or the item is not available. |",
+	"| 4 | A precondition failed: not Arch or CachyOS, a tool or a monitor that is not there, an unknown name. |",
+	"| 5 | The official (pacman) phase failed. |",
+	"| 6 | The AUR phase, or the command you asked for, failed. |",
+	"| 7 | Partial success: some items were done, some failed. |",
+	"| 8 | Config conflict: a file you edited, or another run is in progress. |",
+	"| 9 | Internal error. |",
+	"| 10 | `update check`: an update is available. |", "",
+	"###### JSON", "",
+	"```json", "{ ""schema"": 1, ""command"": ""dns"", ""version"": ""0.11.0"", ""ok"": true, ""exit"": 0, ""dry_run"": false, ""data"": { }, ""warnings"": [] }", "```", "",
+	"`data` is different for every command; `ok` is true when `exit` is 0. Scripts should read `exit` and `data`, never the text.", "",
+	"#### All commands", ""
+];
+for ( group in document.groups ) {
+	links = [];
+	for ( command in group.commands ) links.append( "[`" & command.name & "`](##bxos-" & command.name & ")" );
+	lines.append( "**" & group.title & "**: " & links.toList( ", " ) );
+	lines.append( "" );
+}
+for ( group in document.groups ) {
+	lines.append( "#### " & group.title );
+	lines.append( "" );
+	lines.append( group.blurb );
+	lines.append( "" );
+	for ( command in group.commands ) {
+		lines.append( "###### `bxos " & command.name & "` {##bxos-" & command.name & "}" );
+		lines.append( "" );
+		lines.append( command.summary );
+		lines.append( "" );
+		lines.append( "```text" );
+		for ( usage in command.usage ) lines.append( "bxos " & usage );
+		lines.append( "```" );
+		lines.append( "" );
+		if ( command.mutates ) {
+			lines.append( "Changes the system: needs `--yes`. Without it you get the plan (exit 2); `--dry-run` shows it and exits 0." );
+			lines.append( "" );
+		}
+		if ( command.examples.len() ) {
+			lines.append( "```bash" );
+			for ( example in command.examples ) lines.append( example );
+			lines.append( "```" );
+			lines.append( "" );
+		}
+		if ( structKeyExists( command, "note" ) ) {
+			lines.append( "> " & command.note );
+			lines.append( "" );
+		}
+	}
+}
+commandsMarkdown = reReplace( lines.toList( newline ), "\n+$", "" ) & newline;
+
+// command-flags.md
+flagLines = [
+	"---", "title: Command flags", "order: 2", "summary: The flags each command accepts, for review.", "---", "",
+	"## Command flags", "",
+	"Generated from the `describe()` of the command classes. These flags work on every command: `--json`, `--yes`, `--dry-run`, `--force`, `--quiet`. Any other flag must be listed for the command; an unknown flag is a usage error (exit 2) and nothing runs.", "",
+	"Type `value` is written `--flag=VALUE`, `bool` is written bare, and `any` was found in the command code but is not in its usage line yet: add it to the usage, or remove it if the code no longer reads it.", "",
+	"| Command | Flag | Type | Default | What it does |", "|---|---|---|---|---|"
+];
+flagData = [];
+for ( command in entries ) {
+	names = [];
+	for ( flag in command.flags ) {
+		names.append( flag.name );
+		fallback = defaultOf( command, flag.name );
+		flagLines.append( "| `" & command.name & "` | `--" & flag.name & "` | " & flag.type & " | " & ( len( fallback ) ? "`" & fallback & "`" : "" ) & " | " & ( flag.desc ?: "" ) & " |" );
+	}
+}
+// the order of the data follows cli.json (group, then command)
+for ( group in document.groups ) for ( command in group.commands ) {
+	names = [];
+	for ( flag in command.flags ) names.append( flag.name );
+	flagData.append( command.name & ":" & names.toList( "," ) );
+}
+flagMarkdown = flagLines.toList( newline ) & newline;
+flagClass = "// GENERATED by bootstrap/gen-docs.sh from the describe() of the command classes. Do not edit by hand." & newline &
+	"// NAME:flag,flag;NAME:... (the flags each command takes besides the global ones). Small on purpose: Entry.bx reads it on every run that has flags." & newline &
+	"class CommandFlagData {" & newline &
+	tab & "function flags() {" & newline &
+	tab & tab & "return '" & flagData.toList( ";" ) & "';" & newline &
+	tab & "}" & newline &
+	"}" & newline;
+
+targets = [
+	{ file: "../docs/reference/cli.json", text: cliJson },
+	{ file: "../docs/reference/commands.md", text: commandsMarkdown },
+	{ file: "../docs/reference/command-flags.md", text: flagMarkdown },
+	{ file: "bxos/CommandFlagData.bx", text: flagClass }
+];
+stale = 0;
+for ( target in targets ) {
+	current = fileExists( target.file ) ? fileRead( target.file ) : "";
+	if ( check ) {
+		if ( current != target.text ) {
+			println( replace( target.file, "../", "" ) & " is out of date: run bootstrap/gen-docs.sh" );
+			stale++;
+		}
+	} else if ( current != target.text ) {
+		fileWrite( target.file, target.text );
+		println( "wrote " & replace( target.file, "../", "" ) );
+	}
+}
+if ( stale ) exit( 1 );
+if ( check ) println( "command reference is current" );

@@ -119,12 +119,12 @@ n=0
 # fresh: a scratch repo with the scripts under test (root = $w/repo, so .cache is $w/repo/.cache); a clean HOME without mvm
 fresh() {
 	n=$((n+1)); w="$tmp/case$n"; r="$w/repo"; log="$w/log"
-	mkdir -p "$r/scripts/lib" "$r/bootstrap" "$r/src" "$r/tests"
+	mkdir -p "$r/scripts/lib" "$r/bootstrap" "$r/src" "$r/tests" "$r/tools"
 	cp "$src/box.json" "$r/"; cp "$src/scripts/setup-local.sh" "$src/scripts/get-matchbox.sh" "$src/scripts/dev-build.sh" "$r/scripts/"
 	cp "$src/scripts/lib/matchbox-ref.sh" "$r/scripts/lib/"
 	: > "$r/src/Main.bxs"
-	printf '#!/usr/bin/env bash\nexit 0\n' | tee "$r/bootstrap/gen-assets.sh" "$r/bootstrap/gen-version.sh" "$r/scripts/get-modules.sh" > /dev/null
-	chmod +x "$r/bootstrap/gen-assets.sh" "$r/bootstrap/gen-version.sh" "$r/scripts/get-modules.sh"
+	printf '#!/usr/bin/env bash\nexit 0\n' | tee "$r/bootstrap/gen-assets.sh" "$r/bootstrap/gen-version.sh" "$r/bootstrap/gen-docs.sh" "$r/tools/gen-commands.sh" "$r/scripts/get-modules.sh" > /dev/null
+	chmod +x "$r/bootstrap/gen-assets.sh" "$r/bootstrap/gen-version.sh" "$r/bootstrap/gen-docs.sh" "$r/tools/gen-commands.sh" "$r/scripts/get-modules.sh"
 	# The installer stages are faked: they log the exact call (and the MatchBox env) and install the binary they are given.
 	cat > "$r/bootstrap/install.sh" <<'FAKE'
 #!/usr/bin/env bash
@@ -386,8 +386,8 @@ done
 
 # dev-build.sh: builds with the MatchBox it is given, but only one that can compile bxos
 fresh
-printf '#!/usr/bin/env bash\n' | tee "$r/bootstrap/gen-assets.sh" "$r/bootstrap/gen-version.sh" "$r/scripts/get-modules.sh" > /dev/null
-chmod +x "$r/bootstrap/gen-assets.sh" "$r/bootstrap/gen-version.sh" "$r/scripts/get-modules.sh"
+printf '#!/usr/bin/env bash\n' | tee "$r/bootstrap/gen-assets.sh" "$r/bootstrap/gen-version.sh" "$r/bootstrap/gen-docs.sh" "$r/tools/gen-commands.sh" "$r/scripts/get-modules.sh" > /dev/null
+chmod +x "$r/bootstrap/gen-assets.sh" "$r/bootstrap/gen-version.sh" "$r/bootstrap/gen-docs.sh" "$r/tools/gen-commands.sh" "$r/scripts/get-modules.sh"
 mkdir -p "$r/src"; : > "$r/src/Main.bxs"
 cat > "$w/mb" <<'MB'
 #!/usr/bin/env bash

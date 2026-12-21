@@ -11,6 +11,11 @@ mb="${MATCHBOX:-}"
 . "$root/scripts/lib/matchbox-ref.sh"
 mb_require_bxos_capable "$mb" || exit 1
 mkdir -p "$root/dist"
+# the command index and the CLI reference (cli.json, commands.md, command-flags.md, CommandFlagData.bx) are generated from the
+# describe() of the command classes, in BoxLang with the MatchBox chosen above (a problem in a describe() stops the build here)
+echo "  generating the command index and the CLI reference ..."
+MATCHBOX="$mb" "$root/tools/gen-commands.sh" >/dev/null
+MATCHBOX="$mb" "$root/bootstrap/gen-docs.sh" >/dev/null
 echo "  generating assets and version ..."
 "$root/bootstrap/gen-assets.sh" >/dev/null
 "$root/bootstrap/gen-version.sh" >/dev/null
