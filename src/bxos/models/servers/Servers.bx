@@ -10,9 +10,17 @@
 // The registry is ~/.config/bxos/servers.json: [ { name, path, kind } ]. Port, host and web root are read from the app's own file
 // each time, so editing it is enough. start and stop act at once; --dry-run shows the command. The Proc runner can be injected for tests.
 class Servers {
-	function init( cli, runner = "" ) {
+	/**
+	 * Makes the model.
+	 *
+	 * @param cli The bxos.util.Cli of this run, used to print the answers. Leave it empty to only read the apps with rows() (the Control Center does).
+	 * @param runner A command runner for tests, or "" to run programs for real.
+	 *
+	 * @return This object.
+	 */
+	function init( cli = "", runner = "" ) {
 		variables.cli = arguments.cli;
-		variables.out = arguments.cli.scoped( "boxlang servers" );
+		variables.out = isSimpleValue( arguments.cli ) ? "" : arguments.cli.scoped( "boxlang servers" );
 		variables.proc = new bxos.util.Proc( arguments.runner );
 		variables.env = new bxos.util.Env();
 		return this;
@@ -113,7 +121,7 @@ class Servers {
 		var out = {};
 		if ( !variables.proc.has( "ss" ) ) return parseProcNet( variables.proc.exec( [ "cat", "/proc/net/tcp", "/proc/net/tcp6" ], 10 ).output );
 		var r = variables.proc.exec( [ "ss", "-ltnpH" ], 10 );
-		var pp = new bxos.ui.providers.PortsProvider( false );
+		var pp = new bxos.models.ports.PortScanner();
 		for ( var line in listToArray( r.output, chr( 10 ) ) ) {
 			var s = pp.parseSsLine( line );
 			if ( !structIsEmpty( s ) ) out[ s.port & "" ] = s.pid;
@@ -130,6 +138,11 @@ class Servers {
 			url: d.port > 0 ? url( d ) : "", state: gone ? "missing" : ( up ? "running" : "stopped" ), pid: up ? arguments.ports[ d.port & "" ] : 0, log: logFile( arguments.reg.name ) };
 	}
 
+	/**
+	 * Every registered app with what its own file says and whether it runs.
+	 *
+	 * @return An array of { name, path, kind, port, host, webroot, url, state, pid, log }; state is running, stopped or missing.
+	 */
 	function rows() {
 		var ports = listening();
 		return readRegistry().map( function( r ) { return row( r, ports ); } );
