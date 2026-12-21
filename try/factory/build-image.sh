@@ -17,6 +17,7 @@
 #   IMAGE=2026.12.1           the image version; EDITION=try; SIZE=48G (sparse)
 #   CA=/ca.crt                optional: a proxy CA trusted during the build only, removed before the image is finished
 #   MATCHBOX_FILE=PATH        optional: a local MatchBox for install.sh (BXOS_MATCHBOX_FILE) where GitHub downloads are not reachable
+#   GITHUB_TOKEN=TOKEN        optional: given to the build user's commands (never written to the image), so mvm's GitHub API calls are not rate limited
 #   ALLOW_INIT_FAILURES=1     keep going when bxos init still fails after a retry (test images only)
 #
 # The boot partition (ESP, vfat) is mounted at /boot while building and in the image (fstab), so pacman puts each new kernel and
@@ -66,7 +67,7 @@ CA_FILE=${CA:-/ca.crt}
 # chroot_run CMD...: a command in the image, with the build's proxy settings
 chroot_run() { arch-chroot "$mnt" env http_proxy="${http_proxy:-}" https_proxy="${https_proxy:-}" HTTP_PROXY="${HTTP_PROXY:-}" HTTPS_PROXY="${HTTPS_PROXY:-}" no_proxy="${no_proxy:-}" NO_PROXY="${NO_PROXY:-}" "$@"; }
 # as_build CMD: a shell line run as the build user, in its home, with a login environment
-as_build() { chroot_run runuser -u "$BUILD_USER" -- env HOME="$BUILD_HOME" USER="$BUILD_USER" LOGNAME="$BUILD_USER" http_proxy="${http_proxy:-}" https_proxy="${https_proxy:-}" HTTP_PROXY="${HTTP_PROXY:-}" HTTPS_PROXY="${HTTPS_PROXY:-}" bash -lc "cd ~ && $1"; }
+as_build() { chroot_run runuser -u "$BUILD_USER" -- env HOME="$BUILD_HOME" USER="$BUILD_USER" LOGNAME="$BUILD_USER" http_proxy="${http_proxy:-}" https_proxy="${https_proxy:-}" HTTP_PROXY="${HTTP_PROXY:-}" HTTPS_PROXY="${HTTPS_PROXY:-}" GITHUB_TOKEN="${GITHUB_TOKEN:-}" bash -lc "cd ~ && $1"; }
 
 phase_base() {
 	log "base: disk, btrfs, Arch ($ARCH) from $MIRROR"

@@ -697,15 +697,18 @@ jobs:
           path: work/packages
       - name: Build the image, with first boot answered (the screens phase; never published)
         if: steps.touch.outputs.run == 'true'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           chmod +x work/bin/bxos
           mkdir -p out
+          # GITHUB_TOKEN: the run's read-only token, so mvm in the build is not rate limited by the GitHub API (sudo drops the environment, so it is passed by value)
           # sam's password for this run only: screens.py types it on Setup's password page (the image is never published)
           pw=$(openssl rand -hex 10); echo "::add-mask::$pw"; echo "SCREENS_PASSWORD=$pw" >> "$GITHUB_ENV"
           sudo docker run --rm --privileged -v /dev:/dev -v "$PWD/out:/out" -v "$PWD:/src:ro" \
             -v "$PWD/work/bin/bxos:/bxos:ro" -v "$PWD/work/packages/x86_64:/pkgs:ro" \
-            -e SCREENS_PASSWORD="$pw" -e IMAGE=0.0.0 -e SNAP="$(date -u +%Y/%m)/01" -e PKG_DIR=/pkgs -e DEBUG=1 archlinux:latest \
+            -e SCREENS_PASSWORD="$pw" -e GITHUB_TOKEN="$GITHUB_TOKEN" -e IMAGE=0.0.0 -e SNAP="$(date -u +%Y/%m)/01" -e PKG_DIR=/pkgs -e DEBUG=1 archlinux:latest \
             bash /src/try/factory/build-image.sh base install skel finish screens
           sudo chown -R "$(id -u)" out
       - name: Boot it under KVM and take the pictures
