@@ -119,7 +119,7 @@ The port, host and web root are read from that file every time, so editing it is
 
 ### The MatchBox home, `.env` files and logs
 
-MatchBox follows the BoxLang CLI. On its first run it creates `~/.matchbox` (move it with `MATCHBOX_HOME`) holding `config/boxlang.json` and `logs/`. Every run also reads two `.env` files: `~/.matchbox.env` (yours) and `.env` in the directory you run from, where the project file wins. Scripts read the values with `getSystemSetting()`. BxOS is a MatchBox program, so it reads them too.
+MatchBox follows the BoxLang CLI. On its first run it creates `~/.matchbox` (move it with `MATCHBOX_HOME`) holding `config/boxlang.json` and `logs/`. BxOS does not use that home: the `bxos` command is a small launcher script that sets `MATCHBOX_HOME` to `~/.local/share/bxos/home` (fixed) and runs the compiled program `bxos-native` next to it, so your own MatchBox scripts keep `~/.matchbox`. A copy of `bxos-native` run without the launcher falls back to `~/.matchbox`. Every run also reads two `.env` files: `~/.matchbox.env` (yours) and `.env` in the directory you run from, where the project file wins. Scripts read the values with `getSystemSetting()`. BxOS is a MatchBox program, so it reads them too.
 
 ```bash
 bxos boxlang matchbox status         # the MatchBox home, config, .env files and logs

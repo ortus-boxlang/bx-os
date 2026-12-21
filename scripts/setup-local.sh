@@ -216,7 +216,8 @@ local_install() {
 	echo "== local install: the bxos binary from dist/bxos =="
 	if ! bash "$inst" binary --yes --force --binary "$bin" 2>&1; then
 		# no sudo (or the installer stage failed): copy it where the installer would have
-		if ! { mkdir -p "${BXOS_BIN_DIR:-/usr/local/bin}" && cp -f "$bin" "${BXOS_BIN_DIR:-/usr/local/bin}/bxos"; } 2>/dev/null; then
+		# the same two files the installer writes: the compiled program and the launcher that gives it its own BoxLang home
+		if ! { mkdir -p "${BXOS_BIN_DIR:-/usr/local/bin}" && cp -f "$bin" "${BXOS_BIN_DIR:-/usr/local/bin}/bxos-native" && bash "$inst" launcher > "${BXOS_BIN_DIR:-/usr/local/bin}/bxos" && chmod 755 "${BXOS_BIN_DIR:-/usr/local/bin}/bxos"; } 2>/dev/null; then
 			echo "Could not install the binary (no sudo, and ${BXOS_BIN_DIR:-/usr/local/bin} is not writable); nothing was changed." >&2
 			return 1
 		fi
