@@ -113,15 +113,52 @@ List it under `i18n.locales` in `bxsites.yaml`. `boxlang bxSites i18n:status` re
 
 ## Releases
 
-| What you do | What ships |
-|---|---|
-| Push to `development` | The `beta` channel. |
-| Push a tag that starts with `v` | The `stable` channel. |
+One version for everything: `box.json` holds the base version (`1.0.0`), the same flow as MatchBox and BoxLang.
 
-CI builds, signs and publishes the binary and the one-line installer. Users pick a channel with `bxos update channel`. See [Updates and channels](../maintain/updates.md) and [Security](../maintain/security.md).
+| What you do | Version | What ships |
+|---|---|---|
+| Push to `development` | `1.0.0-snapshot+BUILD` | The `beta` channel, and a rolling `snapshot` GitHub prerelease. |
+| Merge `development` into `main` | `1.0.0+BUILD` | The `stable` channel, tag `v1.0.0`, a GitHub release with the CHANGELOG notes, and the stable Try images. |
+
+BUILD is the CI run number. After a release, CI moves `development` to the next minor (`1.1.0`) and keeps any notes merged meanwhile under Unreleased. For a patch release, set `box.json` to `1.0.1` on `development` by hand, then merge to `main`.
+
+```mermaid
+flowchart LR
+  D["push to development"] --> S["1.0.0-snapshot+BUILD, beta"]
+  M["merge to main"] --> R["1.0.0, stable, tag v1.0.0"]
+  R --> N["development bumped to 1.1.0"]
+  R --> T["stable Try images 1.0.0"]
+```
+
+Write what changes under `## [Unreleased]` in `CHANGELOG.md` as you go: the release turns it into the release notes.
+
+### Build identity
+
+Every build says exactly which one it is, so a running program or VM can be matched to its download.
+
+| Where | What it shows |
+|---|---|
+| `bxos version`, `bxos about` | `BxOS 1.0.0-snapshot+412`, then `build 412, commit abc1234, built 2026-12-21 04:17 UTC` (`--json`: `version`, `full`, `build`, `built`, `commit`). A local build says `local build`. |
+| `version-latest.properties` on S3 | `version` (the full build), `buildId`, `commit`, `builtAt` |
+| A Try image | `/usr/lib/bxos/full-os.json`: the image `build`, `built`, `commit` and the `bxos` build it ships ([Full OS mode](../try/full-os-mode.md)), and the same fields in its download manifest |
+
+`bootstrap/gen-version.sh` writes `src/bxos/util/Version.bx` from `box.json`. The checked-in class is a local build (`1.0.0-snapshot`, no build id); CI stamps the build into the program before it compiles and never commits it.
+
+### Try images
+
+`.github/workflows/try-images.yml` builds the images from a finished CI run ([The image factory](../try/factory.md)):
+
+| When | Image | Channel |
+|---|---|---|
+| Nightly, 04:17 UTC, when `development` moved since the beta image | `1.0.0-snapshot`, replaces the last one | `beta` |
+| The 1st of each month (a new Arch snapshot) | `1.0.0-snapshot` | `beta` |
+| By hand (Actions tab) | the chosen run's version | from that version |
+| A release (BxOS CI succeeded on `main`) | `1.0.0` | `stable` |
+
+CI signs and publishes the binary and the one-line installer. Users pick a channel with `bxos update channel`. See [Updates and channels](../maintain/updates.md) and [Security](../maintain/security.md).
 
 ## Advanced
 
-- **Who builds what.** `.github/workflows/ci.yml` runs the tests and the S3 publish job (a `v*` tag publishes under `releases/VERSION`, a `development` push under `snapshots/`). `docs.yml` builds the docs and first runs `bootstrap/gen-docs.sh --check`, so a stale command reference fails the docs build.
+- **Who builds what.** `.github/workflows/ci.yml` runs the tests, the S3 publish job (`main` publishes under `releases/VERSION`, a `development` push under `snapshots/`) and job 10, the GitHub release and the bump. `scripts/release.py` computes the versions and edits `CHANGELOG.md` and `box.json`; `scripts/test_release.py` tests it. Pushing to `main` and `development` from job 10 needs branch protection to let `github-actions[bot]` push. `docs.yml` builds the docs and first runs `bootstrap/gen-docs.sh --check`, so a stale command reference fails the docs build.
 - **MatchBox builds.** BxOS does not build or publish MatchBox. `scripts/get-matchbox.sh` downloads the official snapshot (MatchBox CI builds it from the `develop` branch on every push) and checks its SHA-256 from `version.json`; with `--from-source`, `--ref` or `--repo` it builds a branch instead. `box.json` `toolchain.matchbox` names the version, branch and channel.
 - **Release signing.** The release key is generated with `scripts/gen-signing-key.sh`; the update flow verifies an Ed25519 signature and the SHA-256 of the binary.

@@ -1,14 +1,18 @@
 name: Try BxOS images
 # Builds the Try BxOS disk images (try/factory/build-image.sh, docs/try/factory.md) for x86_64 and aarch64 and publishes them to S3.
-# It takes the bxos programs and the BxOS packages from a BxOS CI run, so it never rebuilds them.
+# It takes the bxos programs and the BxOS packages from a BxOS CI run, so it never rebuilds them. The image version is the BxOS version
+# it ships (docs/developer/release-and-docs.md): X.Y.Z-snapshot (beta, overwritten by the next snapshot image) or X.Y.Z (stable, from a release on main).
 on:
   schedule:
-    - cron: '23 7 1 * *'   # the 1st of each month: that month's Arch snapshot, published as the beta image
+    - cron: '17 4 * * *'   # nightly: a snapshot image, only when development moved since the beta image (try/factory/plan.sh)
+    - cron: '23 7 1 * *'   # the 1st of each month: a snapshot image on that month's Arch snapshot, always
+  # a release: BxOS CI finished on main, so the stable image is built from that run
+  workflow_run:
+    workflows: [BxOS CI]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
     inputs:
-      image:
-        description: 'Image version YEAR.MONTH.BUILD (empty: YEAR.MONTH.1 from today)'
-        required: false
       snap:
         description: 'Arch Linux Archive snapshot YYYY/MM/DD (empty: the 1st of this month)'
         required: false
@@ -28,38 +32,45 @@ concurrency:
   cancel-in-progress: true
 jobs:
   plan:
-    name: Pick the version, the snapshot and the CI run
+    name: Pick the CI run, the version, the channel and the snapshot
+    # a release run only when BxOS CI on main succeeded
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     outputs:
-      image: ${{ steps.p.outputs.image }}
-      snap: ${{ steps.p.outputs.snap }}
       run: ${{ steps.p.outputs.run }}
+      snap: ${{ steps.p.outputs.snap }}
+      image: ${{ steps.p.outputs.image }}
+      channel: ${{ steps.p.outputs.channel }}
+      revision: ${{ steps.p.outputs.revision }}
+      bxos: ${{ steps.p.outputs.bxos }}
+      skip: ${{ steps.p.outputs.skip }}
+      build: ${{ github.run_number }}
+      built: ${{ steps.d.outputs.built }}
+      publish: ${{ steps.d.outputs.publish }}
     steps:
+      - uses: actions/checkout@v7
       - id: p
         env:
           GH_TOKEN: ${{ github.token }}
-          IN_IMAGE: ${{ inputs.image }}
-          IN_SNAP: ${{ inputs.snap }}
+          EVENT: ${{ github.event_name }}
+          SCHEDULE: ${{ github.event.schedule }}
+          WR_ID: ${{ github.event.workflow_run.id }}
+          WR_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
           IN_RUN: ${{ inputs.ci_run }}
+          IN_SNAP: ${{ inputs.snap }}
+          BASE: https://downloads.ortussolutions.com/ortussolutions/bxos/try/images
         run: |
           set -euo pipefail
-          image="${IN_IMAGE:-$(date -u +%Y).$(date -u +%-m).1}"
-          snap="${IN_SNAP:-$(date -u +%Y/%m)/01}"
-          run="$IN_RUN"
-          if [[ -z "$run" ]]; then
-            # the newest development run with both bxos programs and both package folders (a later job may have failed)
-            for id in $(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=development&status=completed&per_page=30" --jq '.workflow_runs[].id'); do
-              names="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/artifacts?per_page=100" --jq '[.artifacts[] | select(.expired | not) | .name] | join(" ")')"
-              ok=1; for n in bxos-linux-native bxos-linux-aarch64 bxos-packages-x86_64 bxos-packages-aarch64; do [[ " $names " == *" $n "* ]] || ok=0; done
-              if [[ "$ok" == 1 ]]; then run="$id"; break; fi
-            done
-          fi
-          [[ -n "$run" ]] || { echo "::error::no BxOS CI run on development has the bxos programs and the package folders"; exit 1; }
-          echo "image $image, snapshot $snap, CI run $run"
-          { echo "image=$image"; echo "snap=$snap"; echo "run=$run"; } >> "$GITHUB_OUTPUT"
+          bash try/factory/plan.sh | tee -a "$GITHUB_OUTPUT"
+      - id: d
+        run: |
+          echo "built=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+          # scheduled and release runs publish; a run by hand publishes when asked
+          echo "publish=${{ github.event_name != 'workflow_dispatch' || inputs.publish }}" >> "$GITHUB_OUTPUT"
   image:
     name: Build the ${{ matrix.arch }} image
     needs: plan
+    if: needs.plan.outputs.skip != 'true'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 240
     strategy:
@@ -75,8 +86,16 @@ jobs:
     env:
       IMAGE: ${{ needs.plan.outputs.image }}
       SNAP: ${{ needs.plan.outputs.snap }}
+      # the image's build identity (/usr/lib/bxos/full-os.json and the manifest)
+      IMAGE_BUILD: ${{ needs.plan.outputs.build }}
+      IMAGE_BUILT: ${{ needs.plan.outputs.built }}
+      IMAGE_COMMIT: ${{ needs.plan.outputs.revision }}
+      BXOS_BUILD: ${{ needs.plan.outputs.bxos }}
     steps:
+      # the factory from the same commit as the bxos and the packages it installs
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.plan.outputs.revision }}
       - name: Make room (the image is sparse, but the installed system takes several GB)
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
@@ -111,7 +130,7 @@ jobs:
           mkdir -p out
           sudo docker run --rm --privileged -v /dev:/dev -v "$PWD/out:/out" -v "$PWD:/src:ro" \
             -v "$PWD/work/bin/bxos:/bxos:ro" -v "$PWD/work/packages/${{ matrix.arch }}:/pkgs:ro" \
-            -e IMAGE -e SNAP -e PKG_DIR=/pkgs -e GITHUB_TOKEN="$GITHUB_TOKEN" "$BUILDER" bash /src/try/factory/build-image.sh
+            -e IMAGE -e SNAP -e IMAGE_BUILD -e IMAGE_BUILT -e IMAGE_COMMIT="${IMAGE_COMMIT::7}" -e BXOS_BUILD -e PKG_DIR=/pkgs -e GITHUB_TOKEN="$GITHUB_TOKEN" "$BUILDER" bash /src/try/factory/build-image.sh
       - name: Compress, and write the manifest
         run: |
           set -euo pipefail
@@ -120,10 +139,11 @@ jobs:
           zstd -T0 -12 --long=27 -q -o "out/$name.img.zst" "out/bxos-try-${{ matrix.arch }}.img"
           rm -f "out/bxos-try-${{ matrix.arch }}.img"
           sha="$(sha256sum "out/$name.img.zst" | cut -d' ' -f1)"
+          # build, built, revision and bxos match /usr/lib/bxos/full-os.json inside the image
           jq -n --arg version "$IMAGE" --arg arch "${{ matrix.arch }}" --arg snapshot "$SNAP" --arg file "$name.img.zst" \
-            --arg sha256 "$sha" --argjson size "$(stat -c %s "out/$name.img.zst")" --arg bxos "$(git rev-parse HEAD)" \
-            --arg ciRun "${{ needs.plan.outputs.run }}" \
-            '{version: $version, edition: "try", arch: $arch, snapshot: $snapshot, file: $file, sha256: $sha256, size: $size, source: $bxos, ciRun: $ciRun}' \
+            --arg sha256 "$sha" --argjson size "$(stat -c %s "out/$name.img.zst")" --arg revision "$IMAGE_COMMIT" \
+            --arg build "$IMAGE_BUILD" --arg built "$IMAGE_BUILT" --arg bxos "$BXOS_BUILD" --arg ciRun "${{ needs.plan.outputs.run }}" \
+            '{version: $version, edition: "try", arch: $arch, snapshot: $snapshot, file: $file, sha256: $sha256, size: $size, build: $build, built: $built, revision: $revision, commit: $revision[0:7], bxos: $bxos, ciRun: $ciRun}' \
             > "out/$name.json"
           mkdir -p "publish/$IMAGE"
           mv "out/$name.img.zst" "out/$name.json" "publish/$IMAGE/"
@@ -135,11 +155,11 @@ jobs:
           name: try-image-logs-${{ matrix.arch }}
           path: out/*.log
           if-no-files-found: ignore
-      - name: Upload to S3 (public-read, under ortussolutions/bxos/try/images)
-        if: github.event_name == 'schedule' || inputs.publish
+      - name: Upload to S3 (public-read, under ortussolutions/bxos/try/images; a snapshot image replaces the last one)
+        if: needs.plan.outputs.publish == 'true'
         uses: jakejarvis/s3-sync-action@master
         with:
-          args: --acl public-read
+          args: --acl public-read --cache-control ${{ needs.plan.outputs.channel == 'stable' && 'public,max-age=31536000,immutable' || 'no-cache' }}
         env:
           AWS_S3_BUCKET: "downloads.ortussolutions.com"
           AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY }}
@@ -147,12 +167,13 @@ jobs:
           SOURCE_DIR: "publish"
           DEST_DIR: "ortussolutions/bxos/try/images"
   latest:
-    name: Point latest.json at the new images (beta channel)
+    name: Point latest.json at the new images (${{ needs.plan.outputs.channel }} channel)
     needs: [plan, image]
-    if: github.event_name == 'schedule' || inputs.publish
+    if: needs.plan.outputs.publish == 'true' && needs.plan.outputs.skip != 'true'
     runs-on: ubuntu-latest
     env:
       IMAGE: ${{ needs.plan.outputs.image }}
+      CHANNEL: ${{ needs.plan.outputs.channel }}
       BASE: https://downloads.ortussolutions.com/ortussolutions/bxos/try/images
     steps:
       - name: Write latest.json from the two manifests
@@ -162,14 +183,14 @@ jobs:
           old="$(curl -fsSL "$BASE/latest.json" || echo '{}')"
           x86="$(curl -fsSL "$BASE/$IMAGE/bxos-try-$IMAGE-x86_64.json")"
           arm="$(curl -fsSL "$BASE/$IMAGE/bxos-try-$IMAGE-aarch64.json")"
-          # beta gets the new build; stable moves only when a person promotes it (docs/try/factory.md, Schedule)
-          jq -n --argjson old "$old" --argjson x86 "$x86" --argjson arm "$arm" --arg base "$BASE/$IMAGE" \
-            '$old + {beta: {x86_64: ($x86 + {url: ($base + "/" + $x86.file)}), aarch64: ($arm + {url: ($base + "/" + $arm.file)})}}' \
+          # the snapshot image moves beta; a release image moves stable (docs/try/factory.md, Schedule)
+          jq -n --argjson old "$old" --argjson x86 "$x86" --argjson arm "$arm" --arg base "$BASE/$IMAGE" --arg c "$CHANNEL" \
+            '$old + {($c): {x86_64: ($x86 + {url: ($base + "/" + $x86.file)}), aarch64: ($arm + {url: ($base + "/" + $arm.file)})}}' \
             > publish/latest.json
           cat publish/latest.json
       - uses: jakejarvis/s3-sync-action@master
         with:
-          args: --acl public-read --exclude '*' --include latest.json
+          args: --acl public-read --cache-control no-cache --exclude '*' --include latest.json
         env:
           AWS_S3_BUCKET: "downloads.ortussolutions.com"
           AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY }}
