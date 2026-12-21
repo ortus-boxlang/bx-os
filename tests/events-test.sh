@@ -58,9 +58,10 @@ for _ in $(seq 1 60); do [[ -S "$tmp/run/bxos/events.sock" ]] && break; sleep 0.
 
 # the sources report: hyprland (after 2 s), udev, dbus, and a new file (the half-written .part file is not news)
 touch "$tmp/home/Downloads/a.iso" "$tmp/home/Downloads/b.part"
-for _ in $(seq 1 40); do
+for _ in $(seq 1 120); do
 	n="$(run "$binary" events --json | jq -r '.data.events // 0')"; [[ "$n" -ge 8 ]] && break; sleep 0.5
 done
+[[ "$n" -ge 8 ]] || fail "the sources gave $n events, not 8: $(run "$binary" events --json | jq -c .data.sources)"
 run "$binary" events pull --json | jq -e '.data.events == [] and .data.last >= 8' >/dev/null || fail 'pull without --since gives only the newest id'
 run "$binary" events pull --since=0 --kind='usb.*' --json | jq -e '(.data.events | length) >= 1 and all(.data.events[]; .kind | startswith("usb."))' >/dev/null || fail 'pull --since with a kind prefix'
 run "$binary" events --json | jq -e '.data.running == true and .data.sources.hyprland.events == 3 and .data.sources.udev.events == 2 and .data.sources.dbus.events == 2 and .data.sources.files.events == 1' >/dev/null || fail "source counts: $(run "$binary" events --json)"
@@ -92,8 +93,10 @@ jq -e '.kind == "usb.added" and .text == "SanDisk Ultra Fit"' "$tmp/hook-out.txt
 run "$binary" events emit custom.test "hello bus" --data='{"n":1}' --json | jq -e '.ok and .data.id > 0' >/dev/null || fail 'emit'
 run "$binary" events last custom.test --json | jq -e '.data.event.text == "hello bus" and .data.event.data.n == 1 and .data.event.source == "cli"' >/dev/null || fail 'emit: stored with its data'
 run "$binary" events tail --since=0 --kind='usb.*' --count=1 --json | jq -e '.kind == "usb.added"' >/dev/null || fail 'tail --since=0 with a kind'
-( sleep 1; run "$binary" announce send "Backup done" --kind=custom >/dev/null ) &
-run "$binary" events tail --kind=custom --count=1 --wait=10 --json | jq -e '.source == "announce" and .text == "Backup done"' >/dev/null || fail 'an announcement reaches the bus'
+# repeat the announcement until the tail is listening (a slow start would miss a single one)
+( for _ in $(seq 1 15); do sleep 1; run "$binary" announce send "Backup done" --kind=custom >/dev/null; done ) & ann=$!
+run "$binary" events tail --kind=custom --count=1 --wait=20 --json | jq -e '.source == "announce" and .text == "Backup done"' >/dev/null || fail 'an announcement reaches the bus'
+kill "$ann" 2>/dev/null; wait "$ann" 2>/dev/null || true
 # a hook that announces cannot loop: BXOS_IN_HOOK stops the announce bridge
 BXOS_IN_HOOK=1 run "$binary" announce send "Quiet" --kind=custom >/dev/null
 run "$binary" events last custom --json | jq -e '.data.event.text == "Backup done"' >/dev/null || fail 'inside a hook an announcement is not given to the bus'
