@@ -1,0 +1,53 @@
+/**
+ * The logic of `bxos status`: what this machine already has, in the wizard's terms (read-only).
+ * For each question the system can answer it lists what it found (installed apps, the default terminal, browser, shell, AI default, runner),
+ * then how many apps of the default set are still missing. The same scan fills the wizard when you run `bxos init` again.
+ * It never prints or exits. Used by bxos.commands.Status.
+ */
+class extends="bxos.core.BaseModel" {
+
+	/**
+	 * Creates the model.
+	 *
+	 * @param cli The bxos.util.Cli of this run (the wizard spec needs it).
+	 *
+	 * @return The model.
+	 */
+	function init( cli = "" ) {
+		variables.cli = arguments.cli;
+		return this;
+	}
+
+	/**
+	 * Scans the machine and reports what it found.
+	 *
+	 * @return A say result: data { detected, installed_catalog_apps, default_apps_missing, full_os } and the lines for people.
+	 */
+	function run() {
+		var spec = new bxos.Init( variables.cli ).wizardSpec();
+		var sys = new bxos.SystemState();
+		var found = sys.scan( spec );
+		var rows = [];
+		for ( var pg in spec.pages ) for ( var q in pg.questions ) {
+			if ( q.type == "info" ) continue;
+			if ( !structKeyExists( found.answers, q.id ) && !structKeyExists( found.installed, q.id ) ) continue;
+			if ( left( q.id, 5 ) == "apps_" ) continue;   // the Customize pages are counted below
+			var v = structKeyExists( found.answers, q.id ) ? found.answers[ q.id ] : found.installed[ q.id ];
+			rows.append( { id: q.id, label: q.label, page: pg.title, value: v } );
+		}
+		var installedApps = 0;
+		for ( var q2 in found.installed ) if ( left( q2, 5 ) == "apps_" ) installedApps += found.installed[ q2 ].len();
+		var pk = new bxos.Packages();
+		var missing = new bxos.Resolver().resolve( sys.catalogData(), { rootFs: pk.rootFs(), installed: function( a ) { return sys.appInstalled( a.id ); } } ).selected.map( function( a ) { return a.id; } );
+		var fos = new bxos.util.FullOs();
+		var data = { detected: rows, installed_catalog_apps: installedApps, default_apps_missing: missing, full_os: fos.data() };
+		var lines = [];
+		if ( fos.active() ) lines.append( fos.summary() );
+		lines.append( "This machine, in the wizard's terms:" );
+		for ( var r in rows ) lines.append( "  " & left( r.page & ": " & r.label & repeatString( " ", 60 ), 52 ) & ( isArray( r.value ) ? r.value.toList( ", " ) : r.value ) );
+		if ( !rows.len() ) lines.append( "  nothing BxOS knows about was found yet" );
+		lines.append( "Default apps not installed: " & missing.len() & ( missing.len() ? " (" & missing.toList( ", " ) & ")" : "" ) );
+		lines.append( "Run `bxos init` to tune it (installed options are marked, nothing is removed), or `bxos init --fresh` for the defaults." );
+		return say( "ok", data, lines );
+	}
+}

@@ -1,21 +1,32 @@
-// `bxos refresh COMPONENT`: put a managed config back to what BxOS ships, with a backup, without installing anything.
-//   refresh hyprland [--starter]   the generated Hyprland module (shortcuts), look.lua and monitors.lua; --starter also the starter hyprland.lua
-//   refresh noctalia [--starter]   the theme palette, the saved appearance settings pushed again; --starter also the Noctalia config.toml
-//   refresh terminals              the terminal starters (ghostty, kitty, foot, ...) and the theme includes, for the terminals you have
-//   refresh shell                  the Starship config and the shell init (the line in .zshrc or .bashrc)
-//   refresh nvim                   the BxOS layer of the Neovim config
-//   refresh theme                  the current theme, applied again everywhere
-//   refresh all                    all of the above
-//   refresh list                   the components and what each owns
-// Every file goes through the config service: clean files are left alone, missing or outdated ones are written, and one you edited is KEPT
-// (reported as drifted) unless you add --force, which overwrites it after taking a backup (`config history`, `config restore`).
-// A plan without --yes (exit 2); --dry-run shows it and exits 0. Packages are never installed: `bxos init --rerun` (alias `reinstall`) does that.
-// Exit: 0 done (or nothing to do), 2 plan or bad usage, 4 precondition, 6 a command failed.
-class Refresh {
-	function init( cli, runner = "" ) {
+/**
+ * The logic of `bxos refresh COMPONENT`: put a managed config back to what BxOS ships, with a backup, without installing anything.
+ *   refresh hyprland [--starter]   the generated Hyprland module (shortcuts), look.lua and monitors.lua; --starter also the starter hyprland.lua
+ *   refresh noctalia [--starter]   the theme palette, the saved appearance settings pushed again; --starter also the Noctalia config.toml
+ *   refresh terminals              the terminal starters (ghostty, kitty, foot, ...) and the theme includes, for the terminals you have
+ *   refresh shell                  the Starship config and the shell init (the line in .zshrc or .bashrc)
+ *   refresh nvim                   the BxOS layer of the Neovim config
+ *   refresh theme                  the current theme, applied again everywhere
+ *   refresh all                    all of the above
+ *   refresh list                   the components and what each owns
+ * Every file goes through the config service: clean files are left alone, missing or outdated ones are written, and one you edited is KEPT
+ * (reported as drifted) unless you add --force, which overwrites it after taking a backup (`config history`, `config restore`).
+ * A plan without --yes (exit 2); --dry-run shows it and exits 0. Packages are never installed: `bxos init --rerun` (alias `reinstall`) does that.
+ * Results: ok (done or nothing to do), plan, usage, precondition, failed (a command failed).
+ * It never prints or exits. Used by bxos.commands.Refresh.
+ */
+class extends="bxos.core.BaseModel" {
+	/**
+	 * Creates the model.
+	 *
+	 * @param cli The bxos.util.Cli of this run (the theme class needs it).
+	 * @param runner A command runner for tests (default: run real programs).
+	 *
+	 * @return The model.
+	 */
+	function init( cli = "", runner = "" ) {
 		variables.environ = new bxos.util.Env();
 		variables.cli = arguments.cli;
-		variables.out = new bxos.util.Out( variables.cli, "refresh" );
+		variables.out = outcome();
 		variables.inst = new bxos.Installer( arguments.runner );
 		variables.proc = variables.inst.proc();
 		variables.config = new bxos.ConfigService().quiet( true );
@@ -67,12 +78,23 @@ class Refresh {
 		return arguments.state == "missing" ? "written" : "rewritten (outdated)";
 	}
 
-	function run( words, opts = {}, yes = false, dry = false, force = false, asJson = false ) {
+	/**
+	 * Puts one component (or all of them) back to what BxOS ships, or lists the components.
+	 *
+	 * @param words The words after `refresh`: one component id, all or list.
+	 * @param opts The typed options (a struct; `starter` also rewrites the starter configs).
+	 * @param yes True to apply; without it the result is a plan.
+	 * @param dry True to show the plan and change nothing.
+	 * @param force True to overwrite files you edited (a backup is taken first).
+	 *
+	 * @return A say or fail result (a plan when not applied; failed when a step failed).
+	 */
+	function run( words, opts = {}, yes = false, dry = false, force = false ) {
 		var what = arguments.words.len() == 1 ? arguments.words[ 1 ] : "";
 		var ids = components().map( function( x ) { return x.id; } );
-		if ( what == "list" ) return variables.out.say( "ok", { components: components() }, arguments.asJson, components().map( function( x ) { return x.id & "   " & x.owns; } ) );
-		if ( what != "all" && !arrayFind( ids, what ) ) return variables.out.fail( "usage", "Usage: bxos refresh WHAT [--starter] [--force] [--yes] [--dry-run]" & chr( 10 ) & "  WHAT is one of: " & ids.toList( ", " ) & ", all, list", arguments.asJson );
-		if ( variables.inst.isRoot() ) return variables.out.fail( "precondition", "run as a regular user: these are your own files", arguments.asJson );
+		if ( what == "list" ) return variables.out.say( "ok", { components: components() }, false, components().map( function( x ) { return x.id & "   " & x.owns; } ) );
+		if ( what != "all" && !arrayFind( ids, what ) ) return variables.out.fail( "usage", "Usage: bxos refresh WHAT [--starter] [--force] [--yes] [--dry-run]" & chr( 10 ) & "  WHAT is one of: " & ids.toList( ", " ) & ", all, list", false );
+		if ( variables.inst.isRoot() ) return variables.out.fail( "precondition", "run as a regular user: these are your own files", false );
 		var comps = what == "all" ? ids : [ what ];
 		var units = [];
 		for ( var c in comps ) for ( var x in unitsFor( c, arguments.opts ) ) units.append( x );
@@ -81,7 +103,7 @@ class Refresh {
 			var lines = [ new bxos.util.Mutation().banner( arguments.dry ) & "refresh " & what ];
 			for ( var r in rows ) lines.append( "  " & r.component & ": " & r.name & ( r.kind == "file" ? " -> " & r.target : "" ) & "   " & r.result );
 			lines.append( new bxos.util.Mutation().footer( arguments.dry ) );
-			return variables.out.say( arguments.dry ? "ok" : "plan", { component: what, units: rows, force: arguments.force }, arguments.asJson, lines, arguments.dry );
+			return variables.out.say( arguments.dry ? "ok" : "plan", { component: what, units: rows, force: arguments.force }, false, lines, arguments.dry );
 		}
 		var done = [];
 		var kept = [];
@@ -106,6 +128,6 @@ class Refresh {
 		for ( var k in kept ) out.append( "kept (you edited it): " & k & "   run with --force to overwrite it, a backup is taken" );
 		for ( var f in failed ) out.append( "failed: " & f );
 		if ( !out.len() ) out.append( "Everything was already as BxOS ships it." );
-		return variables.out.say( failed.len() ? "failed" : "ok", { component: what, refreshed: done, kept: kept, failed: failed }, arguments.asJson, out );
+		return variables.out.say( failed.len() ? "failed" : "ok", { component: what, refreshed: done, kept: kept, failed: failed }, false, out );
 	}
 }

@@ -1,20 +1,32 @@
-// `bxos scheduler`: one scheduler for everything BxOS runs on a timer, on the BoxLang JVM.
-//   status | list [--group=G]           the service and every task: group, when, next run, last run and result
-//   show NAME                           one task: its command, schedule, stats (runs, failures, success rate, average time) and recent runs
-//   add NAME --when=WHEN [--group=G] [--notify=failure|always|never] [--timeout=SECONDS] -- COMMAND...   a task of your own
-//   remove NAME | enable NAME | disable NAME | pause GROUP | resume GROUP | run NAME | history NAME [--limit=N]
-//   install [--yes] | uninstall [--yes] | reload     the service (a plan until --yes); reload restarts it after a change
-//   exec NAME                           what the service runs for a task: the command, timed, recorded and notified (not for people)
-// WHEN: "every 15 minutes", "every 2 hours", "hourly", "daily 02:30", "weekdays 09:00", "weekly mon 09:00" or "cron M H DOM MON DOW".
-// Files: ~/.config/bxos/schedule.json (the tasks), ~/.local/state/bxos/scheduler/ (tasks.json for the runner, history/NAME.jsonl,
-// stats/NAME.json written by the runner after each run), ~/.local/share/bxos/scheduler/Scheduler.bx (the runner) and the user unit
-// bxos-scheduler.service (`boxlang schedule` on the runner, restarted on failure).
-// A task's command is BxOS words (`-- bxos backup data run`) or any program (`-- /usr/bin/restic ...`). Exit 10 means "needs attention"
-// (an update is there) and is not a failure for tasks that list it in ok_codes.
-class Scheduler {
-	function init( cli, runner = "" ) {
+/**
+ * `bxos scheduler`: one scheduler for everything BxOS runs on a timer, on the BoxLang JVM.
+ *   status | list [--group=G]           the service and every task: group, when, next run, last run and result
+ *   show NAME                           one task: its command, schedule, stats (runs, failures, success rate, average time) and recent runs
+ *   add NAME --when=WHEN [--group=G] [--notify=failure|always|never] [--timeout=SECONDS] -- COMMAND...   a task of your own
+ *   remove NAME | enable NAME | disable NAME | pause GROUP | resume GROUP | run NAME | history NAME [--limit=N]
+ *   install [--yes] | uninstall [--yes] | reload     the service (a plan until --yes); reload restarts it after a change
+ *   exec NAME                           what the service runs for a task: the command, timed, recorded and notified (not for people)
+ * WHEN: "every 15 minutes", "every 2 hours", "hourly", "daily 02:30", "weekdays 09:00", "weekly mon 09:00" or "cron M H DOM MON DOW".
+ * Files: ~/.config/bxos/schedule.json (the tasks), ~/.local/state/bxos/scheduler/ (tasks.json for the runner, history/NAME.jsonl,
+ * stats/NAME.json written by the runner after each run), ~/.local/share/bxos/scheduler/Scheduler.bx (the runner) and the user unit
+ * bxos-scheduler.service (`boxlang schedule` on the runner, restarted on failure).
+ * A task's command is BxOS words (`-- bxos backup data run`) or any program (`-- /usr/bin/restic ...`). Exit 10 means "needs attention"
+ * (an update is there) and is not a failure for tasks that list it in ok_codes.
+ * It never prints or exits: the verbs return results (say or fail) for the classes under bxos.commands.scheduler to print.
+ * Other classes use it to own a task (calendar, remind, backup, update): isInstalled(), upsert(), ensureBuiltin().
+ */
+class extends="bxos.core.BaseModel" {
+	/**
+	 * Creates the model.
+	 *
+	 * @param cli The bxos.util.Cli of this run (kept for the callers; the model does not print).
+	 * @param runner A command runner for tests (default: run real programs).
+	 *
+	 * @return The model.
+	 */
+	function init( cli = "", runner = "" ) {
 		variables.cli = arguments.cli;
-		variables.out = arguments.cli.scoped( "scheduler" );
+		variables.out = outcome();
 		variables.proc = new bxos.util.Proc( arguments.runner );
 		variables.env = new bxos.util.Env();
 		variables.config = new bxos.ConfigService().quiet( true );
@@ -247,11 +259,18 @@ class Scheduler {
 		fileWrite( f, lines.toList( chr( 10 ) ) & chr( 10 ) );
 	}
 
-	function exec( name, asJson ) {
+	/**
+	 * Runs one task the way the service does: its command, timed, recorded in the history and notified when it fails. Not for people.
+	 *
+	 * @param name The task name.
+	 *
+	 * @return A say result with the run (started, ms, exit, status, output); failed when the task failed or timed out; a precondition failure when the task is unknown or has nothing to run.
+	 */
+	function exec( name ) {
 		var t = findTask( arguments.name );
-		if ( structIsEmpty( t ) ) return variables.out.fail( "precondition", "no task named " & arguments.name, arguments.asJson );
+		if ( structIsEmpty( t ) ) return variables.out.fail( "precondition", "no task named " & arguments.name, false );
 		var argv = argvOf( t );
-		if ( !argv.len() ) return variables.out.fail( "precondition", arguments.name & " has nothing to run", arguments.asJson );
+		if ( !argv.len() ) return variables.out.fail( "precondition", arguments.name & " has nothing to run", false );
 		var started = now();
 		var t0 = getTickCount();
 		var r = variables.proc.exec( argv, t.timeout ?: 3600 );
@@ -264,7 +283,7 @@ class Scheduler {
 			var title = st == "attention" ? arguments.name & " needs attention" : ( st == "ok" ? arguments.name & " ran" : arguments.name & " failed" );
 			variables.proc.exec( [ "notify-send", "--app-name=bxos", title, left( len( trim( tail ) ) ? trim( listLast( trim( tail ), chr( 10 ) ) ) : "exit " & r.exitCode, 200 ) & " (bxos scheduler show " & arguments.name & ")" ], 10 );
 		}
-		return variables.out.say( st == "failed" || st == "timeout" ? "failed" : "ok", run, arguments.asJson, [ arguments.name & ": " & st & " in " & numberFormat( ms / 1000, "0.0" ) & " s (exit " & r.exitCode & ")" ] );
+		return variables.out.say( st == "failed" || st == "timeout" ? "failed" : "ok", run, false, [ arguments.name & ": " & st & " in " & numberFormat( ms / 1000, "0.0" ) & " s (exit " & r.exitCode & ")" ] );
 	}
 
 	// ---- reading what happened ----
@@ -317,7 +336,14 @@ class Scheduler {
 		return len( s ) ? s : "unknown";
 	}
 
-	function status( group, asJson ) {
+	/**
+	 * The service state and every task with its group, schedule, next run and last result.
+	 *
+	 * @param group Only the tasks in this group ("" for all).
+	 *
+	 * @return A say result with data { service, tasks, failing } and one line per task.
+	 */
+	function status( group ) {
 		var all = load().map( function( t ) { return view( t ); } );
 		if ( len( arguments.group ) ) all = all.filter( function( t ) { return t.group == group; } );
 		var svc = serviceState();
@@ -326,12 +352,20 @@ class Scheduler {
 		for ( var t in all ) {
 			lines.append( ( t.enabled ? ( t.last_status == "failed" || t.last_status == "timeout" ? "✗ " : ( t.last_status == "ok" ? "✓ " : "· " ) ) : "‖ " ) & t.name & repeatString( " ", max( 1, 18 - len( t.name ) ) ) & ( len( t.group ) ? t.group : "-" ) & repeatString( " ", max( 1, 10 - len( t.group ) ) ) & t.when & repeatString( " ", max( 1, 20 - len( t.when ) ) ) & ( t.enabled ? "next " & ( len( t.next_run ) ? replace( mid( t.next_run, 6, 11 ), "T", " " ) : "?" ) : "paused" ) );
 		}
-		return variables.out.say( "ok", { service: svc, tasks: all, failing: failing.len() }, arguments.asJson, lines );
+		return variables.out.say( "ok", { service: svc, tasks: all, failing: failing.len() }, false, lines );
 	}
 
-	function show( name, limit, asJson ) {
+	/**
+	 * One task: its command, schedule, stats, trend and recent runs.
+	 *
+	 * @param name The task name.
+	 * @param limit How many past runs to include.
+	 *
+	 * @return A say result with the task view and its runs, or a precondition failure for an unknown task.
+	 */
+	function show( name, limit ) {
 		var t = findTask( arguments.name );
-		if ( structIsEmpty( t ) ) return unknown( arguments.name, arguments.asJson );
+		if ( structIsEmpty( t ) ) return unknown( arguments.name );
 		var v = view( t );
 		v.runs = history( arguments.name, arguments.limit );
 		var s = v.stats;
@@ -346,26 +380,45 @@ class Scheduler {
 			lines.append( "Last output:" );
 			for ( var ol in listToArray( trim( v.runs[ v.runs.len() ].output ), chr( 10 ) ) ) lines.append( "  " & ol );
 		}
-		return variables.out.say( "ok", v, arguments.asJson, lines );
+		return variables.out.say( "ok", v, false, lines );
 	}
 
-	function unknown( name, asJson ) { return variables.out.fail( "precondition", "no task named " & arguments.name & " (bxos scheduler list)", arguments.asJson ); }
+	/**
+	 * The failure for a task name that does not exist.
+	 *
+	 * @param name The task name that was typed.
+	 *
+	 * @return A precondition failure result.
+	 */
+	function unknown( name ) { return variables.out.fail( "precondition", "no task named " & arguments.name & " (bxos scheduler list)", false ); }
 
 	// ---- changing the tasks ----
 
-	function add( name, when, group, notify, timeout, command, asJson ) {
-		if ( !reFind( "^[a-z0-9][a-z0-9-]{0,40}$", arguments.name ) ) return variables.out.fail( "usage", "a task name is lower case letters, digits and dashes", arguments.asJson );
-		if ( !len( whenToCron( arguments.when ) ) ) return variables.out.fail( "usage", "cannot read --when=" & arguments.when & " (every 15 minutes, every 2 hours, hourly, daily 02:30, weekdays 09:00, weekly mon 09:00, cron M H DOM MON DOW)", arguments.asJson );
-		if ( !arrayFind( [ "failure", "always", "never", "attention" ], arguments.notify ) ) return variables.out.fail( "usage", "--notify is failure, attention, always or never", arguments.asJson );
-		if ( !arguments.command.len() ) return variables.out.fail( "usage", "give the command after --", arguments.asJson );
+	/**
+	 * Adds a task of your own to schedule.json and restarts the service when it runs.
+	 *
+	 * @param name The task name: lower case letters, digits and dashes.
+	 * @param when WHEN: every N minutes or hours, hourly, daily HH:MM, weekdays HH:MM, weekly DAY HH:MM or cron M H DOM MON DOW.
+	 * @param group The group ("" means mine).
+	 * @param notify failure, attention, always or never.
+	 * @param timeout Seconds a run may take before it is stopped.
+	 * @param command The command words after --; a first word of bxos means a BxOS command.
+	 *
+	 * @return A say result with the new task, or a usage failure (bad name, WHEN, notify or no command) or a conflict when the name exists.
+	 */
+	function add( name, when, group, notify, timeout, command ) {
+		if ( !reFind( "^[a-z0-9][a-z0-9-]{0,40}$", arguments.name ) ) return variables.out.fail( "usage", "a task name is lower case letters, digits and dashes", false );
+		if ( !len( whenToCron( arguments.when ) ) ) return variables.out.fail( "usage", "cannot read --when=" & arguments.when & " (every 15 minutes, every 2 hours, hourly, daily 02:30, weekdays 09:00, weekly mon 09:00, cron M H DOM MON DOW)", false );
+		if ( !arrayFind( [ "failure", "always", "never", "attention" ], arguments.notify ) ) return variables.out.fail( "usage", "--notify is failure, attention, always or never", false );
+		if ( !arguments.command.len() ) return variables.out.fail( "usage", "give the command after --", false );
 		var all = load();
-		if ( all.filter( function( t ) { return t.name == name; } ).len() ) return variables.out.fail( "conflict", "a task named " & arguments.name & " exists (bxos scheduler remove " & arguments.name & ")", arguments.asJson );
+		if ( all.filter( function( t ) { return t.name == name; } ).len() ) return variables.out.fail( "conflict", "a task named " & arguments.name & " exists (bxos scheduler remove " & arguments.name & ")", false );
 		var t = { name: arguments.name, group: len( arguments.group ) ? arguments.group : "mine", when: arguments.when, notify: arguments.notify, timeout: arguments.timeout, enabled: true, builtin: false };
 		if ( arguments.command[ 1 ] == "bxos" ) t.run = arguments.command.slice( 2 ); else t.command = arguments.command;
 		all.append( t );
 		save( all );
 		reloadIfRunning();
-		return variables.out.say( "ok", view( t ), arguments.asJson, [ "Added " & t.name & ": " & t.when & ", next " & view( t ).next_run ] );
+		return variables.out.say( "ok", view( t ), false, [ "Added " & t.name & ": " & t.when & ", next " & view( t ).next_run ] );
 	}
 
 	function setTasks( names, field, value ) {
@@ -376,25 +429,48 @@ class Scheduler {
 		return hit;
 	}
 
-	function remove( name, asJson ) {
+	/**
+	 * Removes a task (its history stays on disk).
+	 *
+	 * @param name The task name.
+	 *
+	 * @return A say result, or a precondition failure for an unknown task.
+	 */
+	function remove( name ) {
 		var all = load();
 		var keep = all.filter( function( t ) { return t.name != name; } );
-		if ( keep.len() == all.len() ) return unknown( arguments.name, arguments.asJson );
+		if ( keep.len() == all.len() ) return unknown( arguments.name );
 		save( keep );
 		reloadIfRunning();
-		return variables.out.say( "ok", { removed: arguments.name }, arguments.asJson, [ "Removed " & arguments.name & " (its history stays in " & historyFile( arguments.name ) & ")" ] );
+		return variables.out.say( "ok", { removed: arguments.name }, false, [ "Removed " & arguments.name & " (its history stays in " & historyFile( arguments.name ) & ")" ] );
 	}
 
-	function toggle( name, on, asJson ) {
-		if ( !setTasks( [ arguments.name ], "enabled", arguments.on ) ) return unknown( arguments.name, arguments.asJson );
-		return variables.out.say( "ok", { name: arguments.name, enabled: arguments.on }, arguments.asJson, [ arguments.name & ( arguments.on ? " is on" : " is paused" ) ] );
+	/**
+	 * Turns one task on or off.
+	 *
+	 * @param name The task name.
+	 * @param on True to enable, false to pause.
+	 *
+	 * @return A say result, or a precondition failure for an unknown task.
+	 */
+	function toggle( name, on ) {
+		if ( !setTasks( [ arguments.name ], "enabled", arguments.on ) ) return unknown( arguments.name );
+		return variables.out.say( "ok", { name: arguments.name, enabled: arguments.on }, false, [ arguments.name & ( arguments.on ? " is on" : " is paused" ) ] );
 	}
 
-	function group( g, on, asJson ) {
+	/**
+	 * Turns every task of a group on or off.
+	 *
+	 * @param g The group name.
+	 * @param on True to resume, false to pause.
+	 *
+	 * @return A say result with the task names, or a precondition failure when the group has no task.
+	 */
+	function group( g, on ) {
 		var names = load().filter( function( t ) { return ( t.group ?: "" ) == g; } ).map( function( t ) { return t.name; } );
-		if ( !names.len() ) return variables.out.fail( "precondition", "no task in the group " & arguments.g, arguments.asJson );
+		if ( !names.len() ) return variables.out.fail( "precondition", "no task in the group " & arguments.g, false );
 		setTasks( names, "enabled", arguments.on );
-		return variables.out.say( "ok", { group: arguments.g, tasks: names, enabled: arguments.on }, arguments.asJson, [ ( arguments.on ? "Resumed " : "Paused " ) & names.toList( ", " ) ] );
+		return variables.out.say( "ok", { group: arguments.g, tasks: names, enabled: arguments.on }, false, [ ( arguments.on ? "Resumed " : "Paused " ) & names.toList( ", " ) ] );
 	}
 
 	// ---- the service ----
@@ -472,9 +548,17 @@ class Scheduler {
 		return out;
 	}
 
-	function install( yes, dry, asJson ) {
+	/**
+	 * Installs the scheduler service: the runner, the user unit and the built-in tasks; the old timers are turned off.
+	 *
+	 * @param yes True to apply; without it the result is a plan.
+	 * @param dry True to show the plan and change nothing.
+	 *
+	 * @return A plan or say result, or a precondition failure when BoxLang was not found, or failed when the service did not start.
+	 */
+	function install( yes, dry ) {
 		var bl = boxlangPath();
-		if ( !len( bl ) ) return variables.out.fail( "precondition", "boxlang was not found (bxos boxlang update --yes)", arguments.asJson );
+		if ( !len( bl ) ) return variables.out.fail( "precondition", "boxlang was not found (bxos boxlang update --yes)", false );
 		var timers = oldTimers();
 		var have = load();
 		var backup = new bxos.util.Json().read( variables.env.config( "backup.json" ), {} );
@@ -484,7 +568,7 @@ class Scheduler {
 		for ( var b in add ) steps.append( "add the task " & b.name & " (" & b.group & ", " & b.when & ")" );
 		for ( var tm in timers ) steps.append( "turn off " & tm & " (the scheduler runs it now)" );
 		steps.append( "systemctl --user enable --now " & unitName() );
-		if ( !arguments.yes || arguments.dry ) return variables.out.plan( "run BxOS's timers on the BoxLang scheduler", { steps: steps }, arguments.asJson, arguments.dry, steps );
+		if ( !arguments.yes || arguments.dry ) return variables.out.plan( "run BxOS's timers on the BoxLang scheduler", { steps: steps }, false, arguments.dry, steps );
 		for ( var b2 in add ) have.append( b2 );
 		save( have );
 		var e = { name: "scheduler-unit", target: unitFile(), mode: "644", content: unitText( bl ) };
@@ -492,17 +576,25 @@ class Scheduler {
 		for ( var tm2 in timers ) variables.systemd.disable( tm2, true );
 		variables.systemd.reload( true );
 		var r = variables.systemd.enable( unitName(), true );
-		if ( r.exitCode != 0 ) return variables.out.say( "failed", { error: "could not start " & unitName(), output: variables.proc.why( r ) }, arguments.asJson, [ "error: could not start " & unitName(), variables.proc.why( r ) ] );
-		return variables.out.say( "ok", { installed: true, added: add.map( function( b ) { return b.name; } ), replaced: timers }, arguments.asJson, [ "The scheduler runs: " & load().len() & " tasks. bxos scheduler status" ] );
+		if ( r.exitCode != 0 ) return variables.out.say( "failed", { error: "could not start " & unitName(), output: variables.proc.why( r ) }, false, [ "error: could not start " & unitName(), variables.proc.why( r ) ] );
+		return variables.out.say( "ok", { installed: true, added: add.map( function( b ) { return b.name; } ), replaced: timers }, false, [ "The scheduler runs: " & load().len() & " tasks. bxos scheduler status" ] );
 	}
 
-	function uninstall( yes, dry, asJson ) {
+	/**
+	 * Stops the scheduler service and removes its unit and runner (the tasks and history stay).
+	 *
+	 * @param yes True to apply; without it the result is a plan.
+	 * @param dry True to show the plan and change nothing.
+	 *
+	 * @return A plan or say result.
+	 */
+	function uninstall( yes, dry ) {
 		var steps = [ "systemctl --user disable --now " & unitName(), "remove " & unitFile() & " and " & runnerFile(), "keep " & scheduleFile() & " and the history (install brings them back)" ];
-		if ( !arguments.yes || arguments.dry ) return variables.out.plan( "stop the BoxLang scheduler", { steps: steps }, arguments.asJson, arguments.dry, steps );
+		if ( !arguments.yes || arguments.dry ) return variables.out.plan( "stop the BoxLang scheduler", { steps: steps }, false, arguments.dry, steps );
 		variables.systemd.disable( unitName(), true );
 		for ( var f in [ unitFile(), runnerFile() ] ) if ( fileExists( f ) ) fileDelete( f );
 		variables.systemd.reload( true );
-		return variables.out.say( "ok", { installed: false }, arguments.asJson, [ "The scheduler is off. Its tasks stay in " & scheduleFile() & "." ] );
+		return variables.out.say( "ok", { installed: false }, false, [ "The scheduler is off. Its tasks stay in " & scheduleFile() & "." ] );
 	}
 
 	function isInstalled() { return fileExists( unitFile() ); }
@@ -512,11 +604,16 @@ class Scheduler {
 		if ( isInstalled() ) variables.proc.exec( [ "systemctl", "--user", "try-restart", unitName() ], 30 );
 	}
 
-	function reload( asJson ) {
+	/**
+	 * Writes the runner again and restarts the service.
+	 *
+	 * @return A say result, or a precondition failure when the scheduler is not installed.
+	 */
+	function reload() {
 		compile( load() );
-		if ( !isInstalled() ) return variables.out.fail( "precondition", "the scheduler is not installed (bxos scheduler install --yes)", arguments.asJson );
+		if ( !isInstalled() ) return variables.out.fail( "precondition", "the scheduler is not installed (bxos scheduler install --yes)", false );
 		var r = variables.proc.exec( [ "systemctl", "--user", "restart", unitName() ], 30 );
-		return variables.out.say( r.exitCode == 0 ? "ok" : "failed", { restarted: r.exitCode == 0 }, arguments.asJson, [ r.exitCode == 0 ? "The scheduler restarted with " & load().len() & " tasks." : "error: could not restart " & unitName() ] );
+		return variables.out.say( r.exitCode == 0 ? "ok" : "failed", { restarted: r.exitCode == 0 }, false, [ r.exitCode == 0 ? "The scheduler restarted with " & load().len() & " tasks." : "error: could not restart " & unitName() ] );
 	}
 
 	// Used by `update notifications` and `backup data schedule` once the scheduler is installed: the task is turned on or off here.
@@ -540,34 +637,5 @@ class Scheduler {
 		if ( !found ) all.append( arguments.task );
 		save( all );
 		reloadIfRunning();
-	}
-
-	// ---- the command line ----
-
-	function run( words, opts, rawArgs, asJson ) {
-		var w = arguments.words;
-		var sub = w.len() ? w[ 1 ] : "status";
-		var o = arguments.opts;
-		var yes = structKeyExists( o, "yes" ); var dry = structKeyExists( o, "dry-run" );
-		if ( ( sub == "status" || sub == "list" ) && w.len() <= 1 ) return status( o.group ?: "", arguments.asJson );
-		if ( sub == "install" && w.len() == 1 ) return install( yes, dry, arguments.asJson );
-		if ( sub == "uninstall" && w.len() == 1 ) return uninstall( yes, dry, arguments.asJson );
-		if ( sub == "reload" && w.len() == 1 ) return reload( arguments.asJson );
-		if ( sub == "add" && w.len() >= 2 ) {
-			var dash = arrayFind( arguments.rawArgs, "--" );
-			var cmd = dash ? arguments.rawArgs.slice( dash + 1 ) : [];
-			return add( w[ 2 ], o.when ?: "", o.group ?: "", o.notify ?: "failure", int( val( o.timeout ?: 3600 ) ), cmd, arguments.asJson );
-		}
-		if ( w.len() == 2 ) {
-			if ( sub == "show" ) return show( w[ 2 ], int( val( o.limit ?: 20 ) ), arguments.asJson );
-			if ( sub == "history" ) return show( w[ 2 ], int( val( o.limit ?: 50 ) ), arguments.asJson );
-			if ( sub == "remove" ) return remove( w[ 2 ], arguments.asJson );
-			if ( sub == "enable" ) return toggle( w[ 2 ], true, arguments.asJson );
-			if ( sub == "disable" ) return toggle( w[ 2 ], false, arguments.asJson );
-			if ( sub == "pause" ) return group( w[ 2 ], false, arguments.asJson );
-			if ( sub == "resume" ) return group( w[ 2 ], true, arguments.asJson );
-			if ( sub == "run" || sub == "exec" ) return exec( w[ 2 ], arguments.asJson );
-		}
-		return variables.out.fail( "usage", new bxos.CommandSpec().usage( "scheduler" ), arguments.asJson );
 	}
 }

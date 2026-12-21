@@ -1,16 +1,28 @@
-// `bxos menu`: the BxOS control center, shown with the menu provider you chose (`runner menu-set`: Rofi, Walker, Fuzzel, ...).
-//   menu                  interactive. The first entry searches every entry at once (your provider filters as you type); sections open in place
-//   menu items [--json]   the menu tree as data (what the menu shows), for scripts and tests
-//   menu search TEXT      the entries whose path contains TEXT, with the command each one runs (the CLI mirror of the search)
-//   menu open ROUTE       one section or submenu straight away (system, capture, toggle, agent, shortcuts, "trigger > capture"...); keys use it
-//   menu open             lists the routes
-// The tree is MenuTree (Omarchy's skeleton plus Develop for what is ours). Entry kinds: spawn (starts a command detached), run (in a terminal
-// window, waits for Enter), open (a URL), pick (choose from a live list, then run), ask (type a line, then run), pkgsearch (find a package in
-// the repos or the AUR, then install it), catalog (the apps of one catalog group), db, webcreate, webrm. `confirm` entries ask first.
-// Nothing here changes the system by itself: every entry runs a command that has its own plan and --yes rules (the destructive ones are
-// started with --yes only after you confirm). Exit: 0 done or cancelled, 4 precondition (no menu program, no terminal for a `run` entry).
-class Menu {
-	function init( cli, runner = "" ) {
+/**
+ * `bxos menu`: the BxOS control center, shown with the menu provider you chose (`runner menu-set`: Rofi, Walker, Fuzzel, ...).
+ *   menu                  interactive. The first entry searches every entry at once (your provider filters as you type); sections open in place
+ *   menu items [--json]   the menu tree as data (what the menu shows), for scripts and tests
+ *   menu search TEXT      the entries whose path contains TEXT, with the command each one runs (the CLI mirror of the search)
+ *   menu open ROUTE       one section or submenu straight away (system, capture, toggle, agent, shortcuts, "trigger > capture"...); keys use it
+ *   menu open             lists the routes
+ * The tree is MenuTree (Omarchy's skeleton plus Develop for what is ours). Entry kinds: spawn (starts a command detached), run (in a terminal
+ * window, waits for Enter), open (a URL), pick (choose from a live list, then run), ask (type a line, then run), pkgsearch (find a package in
+ * the repos or the AUR, then install it), catalog (the apps of one catalog group), db, webcreate, webrm. `confirm` entries ask first.
+ * Nothing here changes the system by itself: every entry runs a command that has its own plan and --yes rules (the destructive ones are
+ * started with --yes only after you confirm). Exit: 0 done or cancelled, 4 precondition (no menu program, no terminal for a `run` entry).
+ * The data methods return results (say or fail) and never print; the interactive ones (run, open) show the provider's windows and
+ * report a missing terminal or program by throwing BxOS.Precondition. Used by bxos.commands.menu.*, bxos.KeySheet and bxos.LauncherSearch.
+ */
+class extends="bxos.core.BaseModel" {
+	/**
+	 * Creates the model.
+	 *
+	 * @param cli The bxos.util.Cli of this run (the classes the menu opens need it).
+	 * @param runner A command runner for tests (default: run real programs).
+	 *
+	 * @return The model.
+	 */
+	function init( cli = "", runner = "" ) {
 		variables.environ = new bxos.util.Env();
 		variables.cli = arguments.cli;
 		variables.inst = new bxos.Installer( arguments.runner );
@@ -81,15 +93,24 @@ class Menu {
 		return out;
 	}
 
-	function show( asJson ) {
+	/**
+	 * `menu items`: the menu tree as data and as indented lines.
+	 *
+	 * @return A say result with data { menu, entries, warnings }.
+	 */
+	function show() {
 		var rows = tree();
 		var lines = lineList( rows, 0 );
 		for ( var er in variables.userErrors ) lines.append( "warning: menu.json: " & er );
-		return variables.cli.say( "menu items", "ok", { menu: rows, entries: flatten( rows ).len(), warnings: variables.userErrors }, arguments.asJson, lines );
+		return say( "ok", { menu: rows, entries: flatten( rows ).len(), warnings: variables.userErrors }, lines );
 	}
 
-	// `menu ids`: every entry's id, for menu.json (add under a submenu, hide, rename).
-	function ids( asJson ) {
+	/**
+	 * `menu ids`: every entry's id, for menu.json (add under a submenu, hide, rename).
+	 *
+	 * @return A say result with data { ids, file, warnings }.
+	 */
+	function ids() {
 		var rows = [];
 		var walk = function( entries, path ) {
 			for ( var e in entries ) {
@@ -101,52 +122,65 @@ class Menu {
 		walk( tree(), "" );
 		var lines = rows.map( function( r ) { return r.id & repeatString( " ", max( 1, 48 - len( r.id ) ) ) & r.path & ( r.submenu ? "  >" : "" ); } );
 		for ( var er in variables.userErrors ) lines.append( "warning: menu.json: " & er );
-		return variables.cli.say( "menu ids", "ok", { ids: rows, file: new bxos.MenuState().userFile(), warnings: variables.userErrors }, arguments.asJson, lines );
+		return say( "ok", { ids: rows, file: new bxos.MenuState().userFile(), warnings: variables.userErrors }, lines );
 	}
 
-	// `menu file [--yes]`: writes the example ~/.config/bxos/menu.json when there is none, and says where it is.
-	function file( yes, dry, asJson ) {
+	/**
+	 * `menu file [--yes]`: writes the example ~/.config/bxos/menu.json when there is none, and says where it is.
+	 *
+	 * @param yes True to write the example file.
+	 * @param dry True to show the plan and change nothing.
+	 *
+	 * @return A say result (the file's state, a plan, or the written file).
+	 */
+	function file( yes, dry ) {
 		var ms = new bxos.MenuState();
 		var f = ms.userFile();
-		var out = variables.cli.scoped( "menu file" );
 		if ( fileExists( f ) ) {
 			var errs = ms.applyUser( ms.withIds( new bxos.MenuTree().sections( [] ) ), f ).errors;
 			var lines = [ "Your menu file: " & f ];
 			for ( var e in errs ) lines.append( "warning: " & e );
 			if ( !errs.len() ) lines.append( "It reads fine. `bxos menu ids` lists the ids to use in it." );
-			return out.say( "ok", { file: f, exists: true, warnings: errs }, arguments.asJson, lines );
+			return say( "ok", { file: f, exists: true, warnings: errs }, lines );
 		}
-		if ( !arguments.yes || arguments.dry ) return out.plan( "write an example menu file to " & f, { file: f, exists: false }, arguments.asJson, arguments.dry );
+		if ( !arguments.yes || arguments.dry ) return plan( "write an example menu file to " & f, { file: f, exists: false }, arguments.dry );
 		directoryCreate( getDirectoryFromPath( f ), true, true );
 		fileWrite( f, ms.example() );
-		return out.say( "ok", { file: f, exists: true, written: true }, arguments.asJson, [ "Wrote " & f & ". Edit it; `bxos menu ids` lists the ids." ] );
+		return say( "ok", { file: f, exists: true, written: true }, [ "Wrote " & f & ". Edit it; `bxos menu ids` lists the ids." ] );
 	}
 
-	// `menu search TEXT`: the entries whose path contains TEXT.
-	function search( text, asJson ) {
+	/**
+	 * `menu search TEXT`: the entries whose path contains TEXT.
+	 *
+	 * @param text The text to look for in the entry paths (case does not matter).
+	 *
+	 * @return A say result with data { query, results } and one line per hit.
+	 */
+	function search( text ) {
 		var t = lCase( trim( arguments.text ) );
 		var hits = flatten( tree() ).filter( function( f ) { return findNoCase( t, f.path ) > 0; } );
 		var rows = hits.map( function( h ) { return { path: h.path, kind: h.entry.kind, does: describe( h.entry ) }; } );
 		var lines = rows.map( function( r ) { return r.path & "   (" & r.does & ")"; } );
 		if ( !rows.len() ) lines.append( "No menu entry matches " & arguments.text );
-		return variables.cli.say( "menu search", "ok", { query: arguments.text, results: rows }, arguments.asJson, lines );
+		return say( "ok", { query: arguments.text, results: rows }, lines );
 	}
 
 	/**
 	 * The entries at one level of the menu, for the menu panel: the top level when the path is empty, else the submenu at the path
 	 * ("Trigger > Capture", the labels as shown, case does not matter). Each entry: { id, title, kind, hasChildren, checked, path, glyph, tone, does }.
 	 * `path` is where a submenu leads (pass it back to open the next level); `id` is the id `launcher run menu:ID` takes for an action.
-	 * @path The submenu path, or "".
-	 * @asJson True for JSON output.
+	 *
+	 * @param path The submenu path, or "".
+	 *
+	 * @return A say result with data { path, crumbs, entries }, or a precondition failure when the section does not exist.
 	 */
-	function entriesAt( path, asJson ) {
-		var cmd = "menu level";
+	function entriesAt( path ) {
 		var segs = listToArray( arguments.path, ">" ).map( function( p ) { return trim( p ); } ).filter( function( p ) { return len( p ) > 0; } );
 		var here = tree();
 		var trail = [];
 		for ( var seg in segs ) {
 			var hit = here.filter( function( e ) { return e.kind == "sub" && lCase( e.label ) == lCase( seg ); } );
-			if ( !hit.len() ) return variables.cli.say( cmd, "precondition", { error: "no menu section " & arguments.path }, arguments.asJson, [ "error: no menu section " & arguments.path & ". List them: bxos menu open" ] );
+			if ( !hit.len() ) return fail( "precondition", "no menu section " & arguments.path & ". List them: bxos menu open" );
 			trail.append( hit[ 1 ].label );
 			here = hit[ 1 ].children;
 		}
@@ -161,7 +195,7 @@ class Menu {
 			rows.append( { id: e.id ?: "", title: e.label, kind: e.kind, hasChildren: sub, checked: e.checked ?: false, path: sub ? ( len( own ) ? own & " > " : "" ) & e.label : "", glyph: ic.glyph, tone: ic.tone, does: sub ? "" : describe( e ) } );
 		}
 		var lines = rows.map( function( r ) { return ( r.hasChildren ? "> " : "  " ) & r.title; } );
-		return variables.cli.say( cmd, "ok", { path: trail.toList( " > " ), crumbs: trail, entries: rows }, arguments.asJson, lines );
+		return say( "ok", { path: trail.toList( " > " ), crumbs: trail, entries: rows }, lines );
 	}
 
 	// Every submenu with its path: [ { path, label, children } ].
@@ -176,19 +210,25 @@ class Menu {
 		return out;
 	}
 
-	// `menu open ROUTE`: that submenu on its own (a label like "capture" or a path like "trigger > capture"). No route lists them.
-	function open( route, asJson ) {
-		var cmd = "menu open";
+	/**
+	 * `menu open ROUTE`: that submenu on its own (a label like "capture" or a path like "trigger > capture"). No route lists them.
+	 *
+	 * @param route The submenu label or path, or "" to list the routes.
+	 *
+	 * @return A say result (the routes, or ok when the menu was closed) or a precondition failure (unknown route, no menu program).
+	 */
+	function open( route ) {
 		var want = lCase( trim( arguments.route ) );
 		var all = routes( tree() );
-		if ( !len( want ) ) return variables.cli.say( cmd, "ok", { routes: all.map( function( r ) { return r.path; } ) }, arguments.asJson, all.map( function( r ) { return r.path; } ) );
+		if ( !len( want ) ) return say( "ok", { routes: all.map( function( r ) { return r.path; } ) }, all.map( function( r ) { return r.path; } ) );
 		var hit = all.filter( function( r ) { return lCase( r.label ) == want || lCase( r.path ) == want; } );
-		if ( !hit.len() ) return variables.cli.say( cmd, "precondition", { error: "Unknown route " & arguments.route }, arguments.asJson, [ "error: no menu section called " & arguments.route & ". List them: bxos menu open" ] );
+		if ( !hit.len() ) return fail( "precondition", "no menu section called " & arguments.route & ". List them: bxos menu open" );
 		try {
 			var runner = new bxos.Runner( variables.cli, variables.inst.runner() );
-			return level( runner, hit[ 1 ].label, hit[ 1 ].children );
+			level( runner, hit[ 1 ].label, hit[ 1 ].children );
+			return say( "ok", {}, [] );
 		} catch ( any err ) {
-			return variables.cli.say( cmd, "precondition", { error: err.message }, arguments.asJson, [ "error: " & err.message ] );
+			return fail( "precondition", err.message );
 		}
 	}
 
@@ -285,7 +325,7 @@ class Menu {
 			return new bxos.util.Exit().ok();
 		}
 		var term = terminalArgv();
-		if ( !term.len() ) { println( "error: this entry needs a terminal program (ghostty, kitty, foot, alacritty or konsole)" ); return new bxos.util.Exit().precondition(); }
+		if ( !term.len() ) preconditionError( "this entry needs a terminal program (ghostty, kitty, foot, alacritty or konsole)" );
 		var argv = [];
 		for ( var t in term ) argv.append( t );
 		for ( var w in [ "sh", "-c", 'bxos_cmd="$1"; shift; "$bxos_cmd" "$@"; echo; echo "Press Enter to close"; read _', "_", variables.environ.self() ] ) argv.append( w );
@@ -297,7 +337,7 @@ class Menu {
 	// A Control Center page in its own terminal window: the terminal closes when you leave the page (no "press Enter" step).
 	function startTui( entry ) {
 		var term = terminalArgv();
-		if ( !term.len() ) { println( "error: this entry needs a terminal program (ghostty, kitty, foot, alacritty or konsole)" ); return new bxos.util.Exit().precondition(); }
+		if ( !term.len() ) preconditionError( "this entry needs a terminal program (ghostty, kitty, foot, alacritty or konsole)" );
 		var argv = [];
 		for ( var t in term ) argv.append( t );
 		argv.append( variables.environ.self() );
@@ -309,7 +349,7 @@ class Menu {
 	// A command in its own terminal window that closes when it ends (the wizard).
 	function startTerm( entry ) {
 		var term = terminalArgv();
-		if ( !term.len() ) { println( "error: this entry needs a terminal program (ghostty, kitty, foot, alacritty or konsole)" ); return new bxos.util.Exit().precondition(); }
+		if ( !term.len() ) preconditionError( "this entry needs a terminal program (ghostty, kitty, foot, alacritty or konsole)" );
 		var argv = [];
 		for ( var t in term ) argv.append( t );
 		argv.append( variables.environ.self() );
@@ -321,9 +361,9 @@ class Menu {
 	// A program (not bxos) in its own terminal window that closes when it ends: the terminal UIs wiremix and bluetui.
 	function startTool( entry ) {
 		var prog = arguments.entry.argv[ 1 ];
-		if ( !variables.proc.has( prog ) ) { println( "error: " & prog & " is not installed (bxos install " & prog & ")" ); return new bxos.util.Exit().precondition(); }
+		if ( !variables.proc.has( prog ) ) preconditionError( prog & " is not installed (bxos install " & prog & ")" );
 		var term = terminalArgv();
-		if ( !term.len() ) { println( "error: this entry needs a terminal program (ghostty, kitty, foot, alacritty or konsole)" ); return new bxos.util.Exit().precondition(); }
+		if ( !term.len() ) preconditionError( "this entry needs a terminal program (ghostty, kitty, foot, alacritty or konsole)" );
 		var argv = [];
 		for ( var t in term ) argv.append( t );
 		for ( var a in arguments.entry.argv ) argv.append( a );
@@ -334,7 +374,7 @@ class Menu {
 	// A program (not bxos) started detached, no window: the Noctalia control center panel.
 	function startExec( entry ) {
 		var prog = arguments.entry.argv[ 1 ];
-		if ( !variables.proc.has( prog ) ) { println( "error: " & prog & " is not installed" ); return new bxos.util.Exit().precondition(); }
+		if ( !variables.proc.has( prog ) ) preconditionError( prog & " is not installed" );
 		detach( arguments.entry.argv );
 		return new bxos.util.Exit().ok();
 	}
@@ -498,13 +538,20 @@ class Menu {
 		return new bxos.util.Exit().ok();
 	}
 
+	/**
+	 * `bxos menu`: the control center on the menu provider, until the user leaves it.
+	 *
+	 * @return A say result with no lines when the menu was closed.
+	 *
+	 * @throws BxOS.Precondition when there is no menu program or an entry needs a terminal or a program that is missing.
+	 */
 	function run() {
 		try {
 			var runner = new bxos.Runner( variables.cli, variables.inst.runner() );
-			return level( runner, "BxOS", tree(), true );
+			level( runner, "BxOS", tree(), true );
 		} catch ( any err ) {
-			println( "error: " & err.message );
-			return new bxos.util.Exit().precondition();
+			preconditionError( err.message );
 		}
+		return say( "ok", {}, [] );
 	}
 }

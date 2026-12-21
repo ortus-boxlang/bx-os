@@ -1,29 +1,42 @@
-// `bxos update check|apply|channel|notifications` and `bxos system update`: keep BxOS and the system current.
-//   channel [stable|beta]        show or set the update channel (~/.config/bxos/update.json). stable = tagged releases; beta = the
-//                                bleeding-edge builds of every push to `development` (snapshots)
-//   check [--notify]             compares the running binary's SHA-256 with the one published for the channel
-//                                (BASE/CHANNEL/version-latest.properties); also counts pending system updates (`checkupdates`, pacman-contrib)
-//                                --notify shows a desktop notification when something is new (noctalia msg notification-show, else notify-send)
-//   apply [--yes]                downloads BASE/CHANNEL/bxos-linux-CPU (x86_64 or aarch64) and replaces the installed binary (same folder,
-//                                atomic move) after checking its SHA-256 against both its .sha256 file and the signed version-latest.properties
-//                                (sha256_CPU; sha256 alone is the x86_64 build, as releases before aarch64 wrote it)
-//   signatures                   version-latest.properties is signed with Ed25519 (version-latest.properties.sig, verified with `openssl pkeyutl`
-//                                and the public key built into this binary from keys/release.pub). A bad or missing signature is exit 5. A build
-//                                without an embedded key (development) does not verify, only checks the SHA-256
-//   notifications on|off|status  a user timer (bxos-update-check.timer, daily) running `bxos update check --notify`
-//   system update [--repo|--aur|--all] [--yes] [--dry-run]   snapshot first (snapper or timeshift when present), then `sudo pacman -Syu` (--repo),
-//                                the AUR helper's `-Sua` (--aur, yay or paru) or both (--all, the default)
-//   all [--yes] [--dry-run]      everything as one step: yay when it is missing (Arch), a snapshot, the repository packages, the AUR packages,
-//                                then the BxOS program and its images and wallpapers. Stops at the first step that fails
-//   rollback [--yes] [--dry-run] puts back the program the last update replaced (apply keeps it as BXOS.previous next to the installed one);
-//                                a second rollback goes forward again
-// BASE is https://downloads.ortussolutions.com/ortussolutions/bxos (BXOS_BASE_URL overrides it). Exit: 0 done, 2 plan without --yes,
-// 4 precondition, 5 download or verify failed, 6 a command failed, 10 an update is available (check only).
-class Update {
-	function init( cli, runner = "" ) {
+/**
+ * `bxos update check|apply|channel|notifications` and `bxos system update`: keep BxOS and the system current.
+ *   channel [stable|beta]        show or set the update channel (~/.config/bxos/update.json). stable = tagged releases; beta = the
+ *                                bleeding-edge builds of every push to `development` (snapshots)
+ *   check [--notify]             compares the running binary's SHA-256 with the one published for the channel
+ *                                (BASE/CHANNEL/version-latest.properties); also counts pending system updates (`checkupdates`, pacman-contrib)
+ *                                --notify shows a desktop notification when something is new (noctalia msg notification-show, else notify-send)
+ *   apply [--yes]                downloads BASE/CHANNEL/bxos-linux-CPU (x86_64 or aarch64) and replaces the installed binary (same folder,
+ *                                atomic move) after checking its SHA-256 against both its .sha256 file and the signed version-latest.properties
+ *                                (sha256_CPU; sha256 alone is the x86_64 build, as releases before aarch64 wrote it)
+ *   signatures                   version-latest.properties is signed with Ed25519 (version-latest.properties.sig, verified with `openssl pkeyutl`
+ *                                and the public key built into this binary from keys/release.pub). A bad or missing signature is exit 5. A build
+ *                                without an embedded key (development) does not verify, only checks the SHA-256
+ *   notifications on|off|status  a user timer (bxos-update-check.timer, daily) running `bxos update check --notify`
+ *   system update [--repo|--aur|--all] [--yes] [--dry-run]   snapshot first (snapper or timeshift when present), then `sudo pacman -Syu` (--repo),
+ *                                the AUR helper's `-Sua` (--aur, yay or paru) or both (--all, the default)
+ *   all [--yes] [--dry-run]      everything as one step: yay when it is missing (Arch), a snapshot, the repository packages, the AUR packages,
+ *                                then the BxOS program and its images and wallpapers. Stops at the first step that fails
+ *   rollback [--yes] [--dry-run] puts back the program the last update replaced (apply keeps it as BXOS.previous next to the installed one);
+ *                                a second rollback goes forward again
+ * BASE is https://downloads.ortussolutions.com/ortussolutions/bxos (BXOS_BASE_URL overrides it). Results: ok, plan (without --yes), precondition,
+ * official (5: the release information or a download failed), failed, update (10: an update is available, check only).
+ * It never prints or exits: the verbs return results (say or fail) for bxos.commands.update.* and bxos.commands.system.Update to print.
+ * The long jobs (update all, system update) report each step through the callback given to onProgress(), so the command shows the progress as it happens.
+ */
+class extends="bxos.core.BaseModel" {
+	/**
+	 * Creates the model.
+	 *
+	 * @param cli The bxos.util.Cli of this run (the classes it uses need it).
+	 * @param runner A command runner for tests (default: run real programs).
+	 *
+	 * @return The model.
+	 */
+	function init( cli = "", runner = "" ) {
 		variables.cli = arguments.cli;
 		variables.text = new bxos.util.Text();
-		variables.out = new bxos.util.Out( variables.cli, "update" );
+		variables.out = outcome();
+		variables.progressCallback = "";
 		variables.proc = new bxos.util.Proc( arguments.runner );
 		variables.pacman = new bxos.util.Packages().native( variables.proc );
 		variables.aur = new bxos.util.Aur( variables.proc );
@@ -60,13 +73,20 @@ class Update {
 	function base() { return new bxos.util.Env().named( "baseUrl", new bxos.util.Urls().downloads() ); }
 	function channels() { return [ "stable", "beta" ]; }
 
-	function channel( name, asJson ) {
+	/**
+	 * Shows or sets the update channel.
+	 *
+	 * @param name stable or beta to set it; "" to show the current one.
+	 *
+	 * @return A say result with data { channel, channels }, or a precondition result for an unknown channel.
+	 */
+	function channel( name ) {
 		var d = load();
-		if ( !len( arguments.name ) ) return variables.out.say( "ok", { channel: d.channel, channels: channels() }, arguments.asJson, [ "Update channel: " & d.channel & " (stable = tagged releases, beta = bleeding-edge builds of every push)" ] );
-		if ( !arrayFind( channels(), arguments.name ) ) return variables.out.say( "precondition", { error: "unknown channel" }, arguments.asJson, [ "error: unknown channel " & arguments.name & " (use stable or beta)" ] );
+		if ( !len( arguments.name ) ) return variables.out.say( "ok", { channel: d.channel, channels: channels() }, false, [ "Update channel: " & d.channel & " (stable = tagged releases, beta = bleeding-edge builds of every push)" ] );
+		if ( !arrayFind( channels(), arguments.name ) ) return variables.out.say( "precondition", { error: "unknown channel" }, false, [ "error: unknown channel " & arguments.name & " (use stable or beta)" ] );
 		d.channel = arguments.name;
 		save( d );
-		return variables.out.say( "ok", { channel: d.channel }, arguments.asJson, [ "Update channel set to " & d.channel & ". Check: bxos update check" ] );
+		return variables.out.say( "ok", { channel: d.channel }, false, [ "Update channel set to " & d.channel & ". Check: bxos update check" ] );
 	}
 
 	// The running binary: BXOS_SELF, else the first bxos on PATH, resolved.
@@ -155,19 +175,18 @@ class Update {
 	}
 
 	/**
-	 * Prints why the release information of a channel could not be used, and returns the exit code.
+	 * Says why the release information of a channel could not be used.
 	 *
 	 * @param p The result of props(): { ok, error } with error one of signature, unsigned or unreachable.
 	 * @param chan The channel that was asked.
-	 * @param asJson True for the --json envelope.
 	 *
-	 * @return The exit code (3, the official source could not be used).
+	 * @return An "official" result (exit 3: the official source could not be used).
 	 */
-	function propsFailure( p, chan, asJson ) {
-		if ( arguments.p.error == "signature" ) return variables.out.say( "official", { error: "signature" }, arguments.asJson, [ "error: the release information for " & arguments.chan & " has an invalid signature. Nothing was changed." ] );
-		if ( arguments.p.error == "unsigned" ) return variables.out.say( "official", { error: "unsigned" }, arguments.asJson, [ "error: the release information for " & arguments.chan & " is not signed. Nothing was changed." ] );
+	function propsFailure( p, chan ) {
+		if ( arguments.p.error == "signature" ) return variables.out.say( "official", { error: "signature" }, false, [ "error: the release information for " & arguments.chan & " has an invalid signature. Nothing was changed." ] );
+		if ( arguments.p.error == "unsigned" ) return variables.out.say( "official", { error: "unsigned" }, false, [ "error: the release information for " & arguments.chan & " is not signed. Nothing was changed." ] );
 		var hint = arguments.chan == "stable" ? " If no stable release is published yet, use the beta channel: bxos update channel beta" : "";
-		return variables.out.say( "official", { error: "unreachable" }, arguments.asJson, [ "error: could not reach " & base() & "/" & arguments.chan & "/." & hint ] );
+		return variables.out.say( "official", { error: "unreachable" }, false, [ "error: could not reach " & base() & "/" & arguments.chan & "/." & hint ] );
 	}
 
 	function pendingSystem() {
@@ -186,14 +205,13 @@ class Update {
 	 * Says whether the channel has a newer program for this CPU or a newer install bundle (images and wallpapers), and counts the pending system updates.
 	 *
 	 * @param doNotify True to also show a desktop notification when something is new.
-	 * @param asJson True for the --json envelope.
 	 *
-	 * @return The exit code: 10 when the program or the images and wallpapers can be updated, 0 when current, 5 when the release information cannot be used.
+	 * @return A result: update (exit 10) when the program or the images and wallpapers can be updated, ok when current, official when the release information cannot be used.
 	 */
-	function check( doNotify, asJson ) {
+	function check( doNotify ) {
 		var d = load();
 		var p = props( d.channel );
-		if ( !p.ok ) return propsFailure( p, d.channel, arguments.asJson );
+		if ( !p.ok ) return propsFailure( p, d.channel );
 		var mine = sha( selfPath() );
 		var want = publishedSha( p, cpu() );
 		var newer = len( mine ) && len( want ) && mine != want;
@@ -211,7 +229,7 @@ class Update {
 		if ( assets.reason == "local" ) lines.append( "The images and wallpapers came from a local build, so they are never replaced by a release." );
 		if ( system > 0 ) lines.append( system & " system package updates are waiting: bxos system update" );
 		if ( arguments.doNotify && ( any || system > 0 ) ) notify( "BxOS updates", ( any ? "New: " & what.toList( " and " ) & ". " : "" ) & ( system > 0 ? system & " system updates." : "" ) );
-		return variables.out.say( any ? "update" : "ok", data, arguments.asJson, lines );
+		return variables.out.say( any ? "update" : "ok", data, false, lines );
 	}
 
 	/**
@@ -289,24 +307,23 @@ class Update {
 	 * build is never replaced.
 	 *
 	 * @param yes True to update; false shows the plan.
-	 * @param asJson True for the --json envelope.
 	 * @param only "binary" or "assets" to update one part; "" for both.
 	 *
-	 * @return The exit code: 0 updated or already current, 2 the plan, 4 a precondition (no installed bxos, a CPU BxOS has no build for), 5 a download or check failed, 6 a command failed (keeping the current program included).
+	 * @return A result: ok updated or already current, 2 the plan, 4 a precondition (no installed bxos, a CPU BxOS has no build for), 5 a download or check failed, 6 a command failed (keeping the current program included).
 	 */
-	function apply( yes, asJson, only = "" ) {
-		if ( len( arguments.only ) && !arrayFind( [ "binary", "assets" ], arguments.only ) ) return variables.out.say( "usage", { error: "only takes binary or assets" }, arguments.asJson, [ "error: --only takes binary or assets" ] );
+	function apply( yes, only = "" ) {
+		if ( len( arguments.only ) && !arrayFind( [ "binary", "assets" ], arguments.only ) ) return variables.out.say( "usage", { error: "only takes binary or assets" }, false, [ "error: --only takes binary or assets" ] );
 		var pl = bxosPlan( arguments.only );
-		if ( pl.propsFail ) return propsFailure( pl.p, pl.chan, arguments.asJson );
-		if ( !pl.ok ) return variables.out.say( pl.kind, pl.data, arguments.asJson, pl.lines );
+		if ( pl.propsFail ) return propsFailure( pl.p, pl.chan );
+		if ( !pl.ok ) return variables.out.say( pl.kind, pl.data, false, pl.lines );
 		var p = pl.p;
 		var data = { channel: pl.chan, target: pl.target, latest: p.version ?: "", cpu: pl.name };
-		if ( !pl.binNeeded && !pl.assets.available ) return variables.out.say( "ok", variables.text.merge( data, { updated: false } ), arguments.asJson, [ "Already on the latest " & pl.chan & " build." & ( pl.assets.reason == "local" ? " The images and wallpapers came from a local build and are kept." : "" ) ] );
+		if ( !pl.binNeeded && !pl.assets.available ) return variables.out.say( "ok", variables.text.merge( data, { updated: false } ), false, [ "Already on the latest " & pl.chan & " build." & ( pl.assets.reason == "local" ? " The images and wallpapers came from a local build and are kept." : "" ) ] );
 		data = variables.text.merge( data, { update_binary: pl.binNeeded, update_assets: pl.assets.available } );
-		if ( !arguments.yes ) return variables.out.plan( pl.steps.toList( "; " ), data, arguments.asJson );
+		if ( !arguments.yes ) return variables.out.plan( pl.steps.toList( "; " ), data, false );
 		var r = bxosRun( pl );
-		if ( !r.ok ) return variables.out.say( r.kind, { error: r.error }, arguments.asJson, [ "error: " & r.error ] );
-		return variables.out.say( "ok", variables.text.merge( data, { updated: true } ), arguments.asJson, r.lines );
+		if ( !r.ok ) return variables.out.say( r.kind, { error: r.error }, false, [ "error: " & r.error ] );
+		return variables.out.say( "ok", variables.text.merge( data, { updated: true } ), false, r.lines );
 	}
 
 	/**
@@ -342,26 +359,25 @@ class Update {
 	 * goes forward again. The images and wallpapers are not touched.
 	 *
 	 * @param yes True to swap; false shows the plan (exit 2).
-	 * @param asJson True for the --json envelope.
 	 * @param dry True for --dry-run (the plan, exit 0).
 	 *
-	 * @return The exit code: 0 done, 2 plan, 4 no installed or kept program, 6 the swap failed.
+	 * @return A result: ok done, plan, precondition (no installed or kept program), failed (the swap failed).
 	 */
-	function rollback( yes, asJson, dry = false ) {
+	function rollback( yes, dry = false ) {
 		var target = selfPath();
-		if ( !len( target ) ) return variables.out.say( "precondition", { error: "cannot find the installed bxos" }, arguments.asJson, [ "error: cannot find the installed bxos binary" ] );
+		if ( !len( target ) ) return variables.out.say( "precondition", { error: "cannot find the installed bxos" }, false, [ "error: cannot find the installed bxos binary" ] );
 		var prev = previousPath( target );
-		if ( !fileExists( prev ) ) return variables.out.say( "precondition", { error: "nothing to roll back to", target: target }, arguments.asJson, [ "error: there is no earlier BxOS program to go back to (" & prev & "). bxos update apply keeps one each time it replaces the program." ] );
+		if ( !fileExists( prev ) ) return variables.out.say( "precondition", { error: "nothing to roll back to", target: target }, false, [ "error: there is no earlier BxOS program to go back to (" & prev & "). bxos update apply keeps one each time it replaces the program." ] );
 		var cur = new bxos.util.Version().current();
 		var old = versionOf( prev );
 		var data = { target: target, previous: prev, version: old, replaced: cur };
-		if ( !arguments.yes || arguments.dry ) return variables.out.plan( "put back BxOS " & ( len( old ) ? old : "(earlier build)" ) & " in place of " & cur, data, arguments.asJson, arguments.dry, [ "  " & prev & " -> " & target, "The current program is kept as " & prev & ", so you can go forward again with the same command." ] );
+		if ( !arguments.yes || arguments.dry ) return variables.out.plan( "put back BxOS " & ( len( old ) ? old : "(earlier build)" ) & " in place of " & cur, data, false, arguments.dry, [ "  " & prev & " -> " & target, "The current program is kept as " & prev & ", so you can go forward again with the same command." ] );
 		var swap = "mv -f ""$1"" ""$1.swap"" && { mv -f ""$2"" ""$1"" || { mv -f ""$1.swap"" ""$1""; exit 1; }; } && mv -f ""$1.swap"" ""$2""";
 		var argv = [ "sh", "-c", swap, "_", target, prev ];
 		if ( variables.proc.exec( [ "test", "-w", getDirectoryFromPath( target ) ], 5 ).exitCode != 0 ) argv.prepend( "sudo" );
 		var r = variables.proc.exec( argv, 30 );
-		if ( r.exitCode != 0 ) return variables.out.say( "failed", { error: "could not swap the programs: " & trim( r.output ) }, arguments.asJson, [ "error: could not put back " & prev & ": " & trim( r.output ) & ". Nothing was changed." ] );
-		return variables.out.say( "ok", variables.text.merge( data, { rolled_back: true } ), arguments.asJson, [ "Went back to BxOS " & ( len( old ) ? old : "(earlier build)" ) & ". BxOS " & cur & " is kept as " & prev & "." ] );
+		if ( r.exitCode != 0 ) return variables.out.say( "failed", { error: "could not swap the programs: " & trim( r.output ) }, false, [ "error: could not put back " & prev & ": " & trim( r.output ) & ". Nothing was changed." ] );
+		return variables.out.say( "ok", variables.text.merge( data, { rolled_back: true } ), false, [ "Went back to BxOS " & ( len( old ) ? old : "(earlier build)" ) & ". BxOS " & cur & " is kept as " & prev & "." ] );
 	}
 
 	/**
@@ -430,38 +446,54 @@ class Update {
 
 	function unit( kind ) { return variables.config.cfgHome() & "/systemd/user/bxos-update-check." & arguments.kind; }
 
-	function notifications( action, asJson ) {
+	function notifications( action ) {
 		var d = load();
-		if ( arguments.action == "status" ) return variables.out.say( "ok", { enabled: d.notify }, arguments.asJson, [ "Update notifications: " & ( d.notify ? "on (daily)" : "off" ) ] );
-		var sched = new bxos.Scheduler( variables.cli );
+		if ( arguments.action == "status" ) return variables.out.say( "ok", { enabled: d.notify }, false, [ "Update notifications: " & ( d.notify ? "on (daily)" : "off" ) ] );
+		var sched = new bxos.models.scheduler.Scheduler( variables.cli );
 		if ( sched.isInstalled() && ( arguments.action == "on" || arguments.action == "off" ) ) {
 			// the BoxLang scheduler runs the daily check (its task update-check) instead of a timer
 			sched.ensureBuiltin( "update-check", arguments.action == "on" );
 			d.notify = arguments.action == "on"; save( d );
-			return variables.out.say( "ok", { enabled: d.notify, by: "scheduler" }, arguments.asJson, [ "Update notifications are " & arguments.action & " (the scheduler's update-check task)." ] );
+			return variables.out.say( "ok", { enabled: d.notify, by: "scheduler" }, false, [ "Update notifications are " & arguments.action & " (the scheduler's update-check task)." ] );
 		}
 		if ( arguments.action == "off" ) {
 			variables.systemd.disable( "bxos-update-check.timer", true );
 			d.notify = false; save( d );
-			return variables.out.say( "ok", { enabled: false }, arguments.asJson, [ "Update notifications are off." ] );
+			return variables.out.say( "ok", { enabled: false }, false, [ "Update notifications are off." ] );
 		}
-		if ( arguments.action != "on" ) return variables.out.say( "usage", {}, arguments.asJson, [ new bxos.CommandSpec().usage( "update notifications" ) ] );
+		if ( arguments.action != "on" ) return fail( "usage", "notifications takes on, off or status" );
 		var svc = { name: "update-service", target: unit( "service" ), mode: "644", content: new bxos.util.SystemdUnit().render( [ { name: "Unit", lines: [ "Description=BxOS update check" ] }, { name: "Service", lines: [ "Type=oneshot", "ExecStart=sh -c 'PATH=$HOME/.local/bin:$PATH bxos update check --notify; true'" ] } ] ) };
 		var tim = { name: "update-timer", target: unit( "timer" ), mode: "644", content: new bxos.util.SystemdUnit().render( [ { name: "Unit", lines: [ "Description=BxOS daily update check" ] }, { name: "Timer", lines: [ "OnCalendar=daily", "RandomizedDelaySec=1h", "Persistent=true" ] }, { name: "Install", lines: [ "WantedBy=timers.target" ] } ] ) };
 		for ( var e in [ svc, tim ] ) { var st = variables.config.configState( e ); if ( st != "drifted" && st != "blocked" ) variables.config.configWrite( e, e.content, "apply", true, false ); }
 		variables.systemd.reload( true );
 		var r = variables.systemd.enable( "bxos-update-check.timer", true );
-		if ( r.exitCode != 0 ) return variables.out.say( "failed", { error: trim( r.output ) }, arguments.asJson, [ "error: could not start the timer" ] );
+		if ( r.exitCode != 0 ) return variables.out.say( "failed", { error: trim( r.output ) }, false, [ "error: could not start the timer" ] );
 		d.notify = true; save( d );
-		return variables.out.say( "ok", { enabled: true }, arguments.asJson, [ "Update notifications are on: a daily check, shown as a desktop notification." ] );
+		return variables.out.say( "ok", { enabled: true }, false, [ "Update notifications are on: a daily check, shown as a desktop notification." ] );
 	}
 
-	// The flags of `system update`: the scope (repo, aur or all, the default) from --repo, --aur or --all; two of them together are a usage error (2).
-	function systemUpdateCmd( opts, asJson ) {
-		var scopes = [];
-		for ( var sc in [ "repo", "aur", "all" ] ) if ( structKeyExists( arguments.opts, sc ) ) scopes.append( sc );
-		if ( scopes.len() > 1 ) return variables.out.say( "usage", { error: "give only one of --repo, --aur and --all" }, arguments.asJson, [ "error: give only one of --repo, --aur and --all", new bxos.CommandSpec().usage( "system update" ) ] );
-		return systemUpdate( structKeyExists( arguments.opts, "yes" ), arguments.asJson, scopes.len() ? scopes[ 1 ] : "all", structKeyExists( arguments.opts, "dry-run" ) );
+	/**
+	 * Gives the model a function that shows a progress line while a long job runs (a step name, or the output of a step).
+	 * Without one the steps run silently. The command sets it only when the output is for people, never for --json.
+	 *
+	 * @param callback A function taking one text line.
+	 *
+	 * @return The model.
+	 */
+	function onProgress( callback ) {
+		variables.progressCallback = arguments.callback;
+		return this;
+	}
+
+	/**
+	 * Reports one progress line to the function set with onProgress(), if any.
+	 *
+	 * @param line The text.
+	 *
+	 * @return Nothing.
+	 */
+	private function progress( line ) {
+		if ( isClosure( variables.progressCallback ) || isCustomFunction( variables.progressCallback ) ) variables.progressCallback( arguments.line );
 	}
 
 	/**
@@ -528,19 +560,18 @@ class Update {
 	 *
 	 * @param steps The argv arrays.
 	 * @param labels The same steps as text.
-	 * @param asJson True when the output is the --json envelope (nothing is printed on the way).
 	 * @param total The number of steps to count to (more when steps follow these).
 	 *
 	 * @return A struct { ok, failed, exitCode }: failed is the label of the step that failed.
 	 */
-	private function runSteps( steps, labels, asJson, total = 0 ) {
+	private function runSteps( steps, labels, total = 0 ) {
 		var n = 0;
 		var all = arguments.total > 0 ? arguments.total : arguments.steps.len();
 		for ( var s in arguments.steps ) {
 			n++;
-			if ( !arguments.asJson ) println( "[" & n & "/" & all & "] " & arguments.labels[ n ] );
+			progress( "[" & n & "/" & all & "] " & arguments.labels[ n ] );
 			var r = variables.proc.exec( s, 3600 );
-			if ( !arguments.asJson && len( trim( r.output ) ) ) println( trim( r.output ) );
+			if ( len( trim( r.output ) ) ) progress( trim( r.output ) );
 			if ( r.exitCode != 0 ) return { ok: false, failed: arguments.labels[ n ], exitCode: r.exitCode };
 		}
 		return { ok: true, failed: "", exitCode: 0 };
@@ -552,15 +583,14 @@ class Update {
 	 * the first step that fails stops the rest (the snapshot stays, to go back to).
 	 *
 	 * @param yes True to run; false shows the plan (exit 2).
-	 * @param asJson True for the --json envelope.
 	 * @param dry True for --dry-run (the plan, exit 0).
 	 *
-	 * @return The exit code: 0 done, 2 plan, 4 precondition, 5 the release information or a download failed, 6 a step failed.
+	 * @return A result: ok done, plan, precondition, official (the release information or a download failed), failed (a step failed).
 	 */
-	function all( yes, asJson, dry = false ) {
+	function all( yes, dry = false ) {
 		var pl = bxosPlan();
-		if ( pl.propsFail ) return propsFailure( pl.p, pl.chan, arguments.asJson );
-		if ( !pl.ok ) return variables.out.say( pl.kind, pl.data, arguments.asJson, pl.lines );
+		if ( pl.propsFail ) return propsFailure( pl.p, pl.chan );
+		if ( !pl.ok ) return variables.out.say( pl.kind, pl.data, false, pl.lines );
 		var sys = systemSteps( "all", true, "before bxos update all" );
 		var labels = duplicate( sys.labels );
 		for ( var b in pl.steps ) labels.append( b );
@@ -569,23 +599,23 @@ class Update {
 			var shown = labels.map( function( st ) { return "  " & st; } );
 			shown.append( sys.snapshot ? "A snapshot is taken first, so you can go back to it from the boot menu or with snapper." : "No snapshot tool found (snapper or timeshift): the update runs without one." );
 			if ( !pl.binNeeded && !pl.assets.available ) shown.append( "BxOS is already on the latest " & pl.chan & " build." );
-			return variables.out.plan( "update everything", data, arguments.asJson, arguments.dry, shown );
+			return variables.out.plan( "update everything", data, false, arguments.dry, shown );
 		}
-		var r = runSteps( sys.steps, sys.labels, arguments.asJson, labels.len() );
-		if ( !r.ok ) return variables.out.say( "failed", variables.text.merge( data, { error: r.failed & " failed" } ), arguments.asJson, [ "error: " & r.failed & " failed (exit " & r.exitCode & "). The steps after it did not run." & ( sys.snapshot ? " The snapshot taken first is there to go back to." : "" ) ] );
+		var r = runSteps( sys.steps, sys.labels, labels.len() );
+		if ( !r.ok ) return variables.out.say( "failed", variables.text.merge( data, { error: r.failed & " failed" } ), false, [ "error: " & r.failed & " failed (exit " & r.exitCode & "). The steps after it did not run." & ( sys.snapshot ? " The snapshot taken first is there to go back to." : "" ) ] );
 		var lines = [ "The system packages are up to date." ];
 		if ( pl.steps.len() ) {
 			var n = sys.steps.len();
-			for ( var st in pl.steps ) { n++; if ( !arguments.asJson ) println( "[" & n & "/" & labels.len() & "] " & st ); }
+			for ( var st in pl.steps ) { n++; progress( "[" & n & "/" & labels.len() & "] " & st ); }
 			var br = bxosRun( pl );
-			if ( !br.ok ) return variables.out.say( br.kind, variables.text.merge( data, { error: br.error } ), arguments.asJson, [ "error: " & br.error, "The system packages were updated; BxOS was not." ] );
+			if ( !br.ok ) return variables.out.say( br.kind, variables.text.merge( data, { error: br.error } ), false, [ "error: " & br.error, "The system packages were updated; BxOS was not." ] );
 			for ( var l in br.lines ) lines.append( l );
 		} else {
 			lines.append( "BxOS is already on the latest " & pl.chan & " build." );
 		}
 		data.needs_reboot = new bxos.SystemUpdates( variables.cli, variables.proc.runner() ).rebootStale();
 		if ( data.needs_reboot ) lines.append( "A restart is needed to use the new kernel." );
-		return variables.out.say( "ok", data, arguments.asJson, lines );
+		return variables.out.say( "ok", data, false, lines );
 	}
 
 	/**
@@ -594,28 +624,27 @@ class Update {
 	 * (yay or paru `-Sua`), or both (the default). Text mode names each step as it starts, so a terminal shows the snapshot and the progress.
 	 *
 	 * @param yes True to run; false shows the plan.
-	 * @param asJson True for the --json envelope.
 	 * @param scope "repo", "aur" or "all".
 	 * @param dry True for --dry-run.
 	 *
-	 * @return The exit code: 0 done, 2 plan, 4 no AUR helper for --aur, 6 a step failed.
+	 * @return A result: ok done, plan, precondition (no AUR helper for --aur), failed (a step failed).
 	 */
-	function systemUpdate( yes, asJson, scope = "all", dry = false ) {
+	function systemUpdate( yes, scope = "all", dry = false ) {
 		var wantRepo = compare( arguments.scope, "aur" ) != 0;
 		var wantAur = compare( arguments.scope, "repo" ) != 0;
-		if ( !wantRepo && !len( variables.aur.updateHelper() ) ) return variables.out.say( "precondition", { error: "no AUR helper installed (yay or paru)" }, arguments.asJson, [ "error: no AUR helper installed (yay or paru), so there is nothing to update from the AUR" ] );
+		if ( !wantRepo && !len( variables.aur.updateHelper() ) ) return variables.out.say( "precondition", { error: "no AUR helper installed (yay or paru)" }, false, [ "error: no AUR helper installed (yay or paru), so there is nothing to update from the AUR" ] );
 		var sys = systemSteps( arguments.scope );
 		var data = { scope: arguments.scope, steps: sys.labels, snapshot: sys.snapshot };
 		if ( !arguments.yes || arguments.dry ) {
 			var shown = data.steps.map( function( st ) { return "  " & st; } );
 			shown.append( sys.snapshot ? "A snapshot is taken first." : "No snapshot tool found (snapper or timeshift): the update runs without one." );
-			return variables.out.plan( "", data, arguments.asJson, arguments.dry, shown );
+			return variables.out.plan( "", data, false, arguments.dry, shown );
 		}
-		var r = runSteps( sys.steps, sys.labels, arguments.asJson );
-		if ( !r.ok ) return variables.out.say( "failed", { error: r.failed & " failed" }, arguments.asJson, [ "error: " & r.failed & " failed (exit " & r.exitCode & ")" ] );
+		var r = runSteps( sys.steps, sys.labels );
+		if ( !r.ok ) return variables.out.say( "failed", { error: r.failed & " failed" }, false, [ "error: " & r.failed & " failed (exit " & r.exitCode & ")" ] );
 		var lines = [ wantRepo && wantAur ? "The system is up to date." : ( wantRepo ? "The repository packages are up to date." : "The AUR packages are up to date." ) ];
 		data.needs_reboot = new bxos.SystemUpdates( variables.cli, variables.proc.runner() ).rebootStale();
 		if ( data.needs_reboot ) lines.append( "A restart is needed to use the new kernel." );
-		return variables.out.say( "ok", data, arguments.asJson, lines );
+		return variables.out.say( "ok", data, false, lines );
 	}
 }

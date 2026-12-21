@@ -1,41 +1,50 @@
-// `bxos ascii`: text drawn in large letters (FIGlet fonts, see Figlet) and painted with a colour or a gradient (see AsciiColor).
-//   ascii TEXT... [--font=NAME] [--color=COLOR | --gradient=SPEC] [--direction=horizontal|vertical|diagonal] [--plain] [--json]
-//   ascii fonts [--json]       every bundled font, drawn in its own name
-//   ascii image PATH [--width=N] [--style=blocks|ascii] [--plain] [--json]   a picture as text art (see image())
-// Colour: without --color or --gradient the brand gradient is used in a terminal and nothing when the output goes to a pipe or file;
-// --color or --gradient paint even into a pipe; --plain and NO_COLOR always leave the colour out. With no TEXT the first line of
-// stdin is drawn (`echo hi | bxos ascii`). Exit: 0 drawn, 2 usage (no text, an unknown font, colour, gradient or direction).
-class Ascii {
-	function init( cli ) {
+/**
+ * The logic of `bxos ascii`: text drawn in large letters (FIGlet fonts, see Figlet) and painted with a colour or a gradient (see AsciiColor).
+ *   ascii TEXT... [--font=NAME] [--color=COLOR | --gradient=SPEC] [--direction=horizontal|vertical|diagonal] [--plain] [--json]
+ *   ascii fonts [--json]       every bundled font, drawn in its own name
+ *   ascii image PATH [--width=N] [--style=blocks|ascii] [--plain] [--json]   a picture as text art (see image())
+ * Colour: without --color or --gradient the brand gradient is used in a terminal and nothing when the output goes to a pipe or file;
+ * --color or --gradient paint even into a pipe; --plain and NO_COLOR always leave the colour out.
+ * It never prints or exits: each method returns a result (say or fail) for bxos.commands.Ascii and its siblings to print.
+ * Result codes: ok drawn, usage (no text, an unknown font, colour, gradient or direction), precondition (the picture cannot be read).
+ */
+class extends="bxos.core.BaseModel" {
+
+	/**
+	 * Creates the model.
+	 *
+	 * @param cli The bxos.util.Cli of this run (not used for output; kept for the callers).
+	 *
+	 * @return The model.
+	 */
+	function init( cli = "" ) {
 		variables.cli = arguments.cli;
 		variables.figlet = new bxos.Figlet();
 		variables.color = new bxos.AsciiColor();
 		return this;
 	}
 
-	function usage( asJson, message ) {
-		return variables.cli.say( "ascii", "usage", { error: arguments.message }, arguments.asJson, [ "error: " & arguments.message, new bxos.CommandSpec().usage( "ascii" ) ] );
-	}
-
-	// opts: { font, color, gradient, direction, plain }; terminal: stdout is a terminal.
-	function text( words, opts, asJson, terminal ) {
-		var t = arguments.words.toList( " " );
-		if ( !len( trim( t ) ) ) t = cliRead();
-		if ( !len( trim( t ) ) ) return usage( arguments.asJson, "no text to draw (bxos ascii TEXT, or pipe it in)" );
-		var o = arguments.opts;
+	/**
+	 * Draws text in large letters.
+	 *
+	 * @param line The text to draw (one line; the command reads stdin when the user typed none).
+	 * @param options A struct { font, color, gradient, direction, plain }: the typed option values (empty string when not given).
+	 * @param terminal True when stdout is a terminal.
+	 *
+	 * @return A say result with data { text, font, width, height, lines } and the painted lines, or a usage failure.
+	 */
+	function text( line, options, terminal ) {
+		var t = arguments.line;
+		if ( !len( trim( t ) ) ) return fail( "usage", "no text to draw (bxos ascii TEXT, or pipe it in)" );
+		var o = arguments.options;
 		var font = len( o.font ?: "" ) ? o.font : variables.figlet.defaultFont();
-		if ( !variables.figlet.known( font ) ) return usage( arguments.asJson, "unknown font " & font & " (" & variables.figlet.names().toList( ", " ) & ")" );
+		if ( !variables.figlet.known( font ) ) return fail( "usage", "unknown font " & font & " (" & variables.figlet.names().toList( ", " ) & ")" );
 		var direction = len( o.direction ?: "" ) ? o.direction : "horizontal";
-		if ( !arrayFind( variables.color.directions(), direction ) ) return usage( arguments.asJson, "unknown direction " & direction & " (" & variables.color.directions().toList( ", " ) & ")" );
+		if ( !arrayFind( variables.color.directions(), direction ) ) return fail( "usage", "unknown direction " & direction & " (" & variables.color.directions().toList( ", " ) & ")" );
 		var paint = choose( o, arguments.terminal );
-		if ( len( paint.error ) ) return usage( arguments.asJson, paint.error );
+		if ( len( paint.error ) ) return fail( "usage", paint.error );
 		var lines = variables.figlet.render( t, font );
-		if ( arguments.asJson ) {
-			println( variables.cli.envelope( "ascii", 0, { text: t, font: font, width: variables.figlet.width( lines ), height: lines.len(), lines: lines } ) );
-			return 0;
-		}
-		for ( var l in ( paint.stops.len() ? variables.color.paint( lines, paint.stops, direction ) : lines ) ) println( l );
-		return 0;
+		return say( "ok", { text: t, font: font, width: variables.figlet.width( lines ), height: lines.len(), lines: lines }, paint.stops.len() ? variables.color.paint( lines, paint.stops, direction ) : lines );
 	}
 
 	// The colour stops to paint with ([] for none) or an error: { stops, error }.
@@ -54,41 +63,37 @@ class Ascii {
 
 	function styles() { return [ "blocks", "ascii" ]; }
 
-	// `ascii image PATH`: a picture (PNG, JPEG, GIF, WebP or SVG, read by the embedded bx-image module) as text art, `width` columns wide.
-	//   blocks  half blocks, two pixels per row, in 24-bit colour (shapes only without colour)
-	//   ascii   one character per cell from a brightness ramp, in the picture's colours
-	// Transparent pixels stay blank. Colour in a terminal, none into a pipe, with --plain or NO_COLOR. opts: { width, style, plain }.
-	// Exit: 0 drawn, 2 usage (no path, a bad width or style), 4 the picture cannot be read or this build has no image support.
-	function image( path, opts, asJson, terminal ) {
-		var o = arguments.opts;
-		if ( !len( trim( arguments.path ) ) ) return usage( arguments.asJson, "no picture to draw (bxos ascii image PATH)" );
+	/**
+	 * `ascii image PATH`: a picture (PNG, JPEG, GIF, WebP or SVG, read by the embedded bx-image module) as text art, `width` columns wide.
+	 *   blocks  half blocks, two pixels per row, in 24-bit colour (shapes only without colour)
+	 *   ascii   one character per cell from a brightness ramp, in the picture's colours
+	 * Transparent pixels stay blank. Colour in a terminal, none into a pipe, with --plain or NO_COLOR.
+	 *
+	 * @param path The picture file.
+	 * @param options A struct { width, style, plain }: the typed option values (empty string when not given).
+	 * @param terminal True when stdout is a terminal.
+	 *
+	 * @return A say result with data { path, style, width, height, lines } and the art, a usage failure (no path, a bad width or style) or a precondition failure (the picture cannot be read or this build has no image support).
+	 */
+	function image( path, options, terminal ) {
+		var o = arguments.options;
+		if ( !len( trim( arguments.path ) ) ) return fail( "usage", "no picture to draw (bxos ascii image PATH)" );
 		var w = len( o.width ?: "" ) ? o.width : 48;
-		if ( !isNumeric( w ) || int( w ) != w || w < 4 || w > 300 ) return usage( arguments.asJson, "the width is a whole number from 4 to 300: " & w );
+		if ( !isNumeric( w ) || int( w ) != w || w < 4 || w > 300 ) return fail( "usage", "the width is a whole number from 4 to 300: " & w );
 		var style = len( o.style ?: "" ) ? lCase( o.style ) : "blocks";
-		if ( !arrayFind( styles(), style ) ) return usage( arguments.asJson, "unknown style " & style & " (" & styles().toList( ", " ) & ")" );
-		if ( !fileExists( arguments.path ) ) return failed( arguments.asJson, "no such picture: " & arguments.path );
+		if ( !arrayFind( styles(), style ) ) return fail( "usage", "unknown style " & style & " (" & styles().toList( ", " ) & ")" );
+		if ( !fileExists( arguments.path ) ) return fail( "precondition", "no such picture: " & arguments.path );
 		var px = [];
 		try {
 			px = imageGetPixels( imageRead( arguments.path, int( w ) ), "rgba" );
 		} catch ( any e ) {
 			var why = find( "Can only call functions", e.message ) || findNoCase( "not found", e.message ) && !findNoCase( "Unable to load", e.message )
 			? "this bxos was built without image support (the bx-image module)" : e.message;
-			return failed( arguments.asJson, why );
+			return fail( "precondition", why );
 		}
 		var color = !( o.plain ?: false ) && arguments.terminal && !variables.color.disabled();
 		var lines = style == "ascii" ? asciiArt( px, color ) : blocksArt( px, color );
-		if ( arguments.asJson ) {
-			println( variables.cli.envelope( "ascii", 0, { path: arguments.path, style: style, width: int( w ), height: lines.len(), lines: style == "ascii" ? asciiArt( px, false ) : blocksArt( px, false ) } ) );
-			return 0;
-		}
-		for ( var l in lines ) println( l );
-		return 0;
-	}
-
-	function failed( asJson, message ) {
-		if ( arguments.asJson ) println( variables.cli.envelope( "ascii", 4, { error: arguments.message } ) );
-		else println( "error: " & arguments.message );
-		return new bxos.util.Exit().precondition();
+		return say( "ok", { path: arguments.path, style: style, width: int( w ), height: lines.len(), lines: style == "ascii" ? asciiArt( px, false ) : blocksArt( px, false ) }, lines );
 	}
 
 	// A pixel [ r, g, b, a ] that counts as drawn.
@@ -156,20 +161,24 @@ class Ascii {
 		return out;
 	}
 
-	function fonts( asJson, terminal ) {
+	/**
+	 * Every bundled font, drawn in its own name.
+	 *
+	 * @param terminal True when stdout is a terminal.
+	 *
+	 * @return A say result with data { fonts, default } and the specimen lines.
+	 */
+	function fonts( terminal ) {
 		var names = variables.figlet.names();
-		if ( arguments.asJson ) {
-			println( variables.cli.envelope( "ascii", 0, { fonts: names, default: variables.figlet.defaultFont() } ) );
-			return 0;
-		}
 		var paint = !variables.color.disabled() && arguments.terminal;
 		var brand = variables.color.presets().brand;
+		var out = [];
 		for ( var n in names ) {
-			println( n & ( n == variables.figlet.defaultFont() ? " (default)" : "" ) );
+			out.append( n & ( n == variables.figlet.defaultFont() ? " (default)" : "" ) );
 			var lines = variables.figlet.render( n, n );
-			for ( var l in ( paint ? variables.color.paint( lines, brand ) : lines ) ) println( l );
-			println( "" );
+			for ( var l in ( paint ? variables.color.paint( lines, brand ) : lines ) ) out.append( l );
+			out.append( "" );
 		}
-		return 0;
+		return say( "ok", { fonts: names, default: variables.figlet.defaultFont() }, out );
 	}
 }
