@@ -51,4 +51,16 @@ for d in debian suse; do
 done
 # Debian's `pi` package computes digits of pi: Pi the agent comes from pi.dev's installer.
 [[ "$("$binary" catalog show pi-agent --distro=debian --json | jq -r '.data.script.url')" == 'https://pi.dev/install.sh' ]] || fail 'pi-agent on Debian is pi.dev/install.sh'
+# Per CPU (BXOS_CPU stands in for the machine): aarch64 takes the overrides and leaves out the x86_64-only apps.
+arm() { BXOS_CPU=aarch64 "$binary" "$@"; }
+[[ "$(arm catalog show vicinae --distro=arch --json | jq -r '.data.targets[0]')" == vicinae ]] || fail 'Vicinae builds from source on aarch64'
+[[ "$(BXOS_CPU=x86_64 "$binary" catalog show vicinae --distro=arch --json | jq -r '.data.targets[0]')" == vicinae-bin ]] || fail 'Vicinae is vicinae-bin on x86_64'
+[[ "$(arm catalog show beekeeper-studio --distro=arch --json | jq -r '.data.targets[0]')" == beekeeper-studio-bin ]] || fail 'Beekeeper is the binary package on aarch64'
+[[ "$(arm catalog show podman-desktop --distro=arch --json | jq -r '"\(.data.source) \(.data.targets[0])"')" == 'aur podman-desktop' ]] || fail 'Podman Desktop comes from the AUR on aarch64'
+for id in zoom onlyoffice; do
+	[[ "$(code arm catalog show "$id" --distro=arch)" == 4 ]] || fail "$id is unavailable on aarch64"
+	[[ "$(arm catalog show "$id" --distro=arch || true)" == *'has no aarch64 build on arch'* ]] || fail "$id says it has no aarch64 build"
+	[[ "$(BXOS_CPU=x86_64 "$binary" catalog show "$id" --distro=arch --json | jq -r .data.id)" == "$id" ]] || fail "$id is still offered on x86_64"
+done
+[[ "$(arm catalog list --distro=arch --json | jq '[.data[]|select(.id=="zoom")]|length')" == 0 ]] || fail 'zoom is not listed on aarch64'
 echo 'catalog tests passed'
