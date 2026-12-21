@@ -14,7 +14,10 @@
 #                             live mirror (MIRROR_AARCH64) and records SNAP only as the date of the package set
 #   PKG_URL=URL               the BxOS package repository ([bxos] in pacman.conf; the image keeps it): ghostty and xremap on aarch64
 #   PKG_DIR=PATH              optional: a folder of freshly built packages (scripts/build-packages.sh) used for this build instead of PKG_URL
-#   IMAGE=2026.12.1           the image version; EDITION=try; SIZE=48G (sparse)
+#   IMAGE=1.0.0-snapshot      the image version: the BxOS version it ships (box.json, plus -snapshot from development); EDITION=try; SIZE=48G (sparse)
+#   IMAGE_BUILD=57            the image build id (the Try images run number); IMAGE_BUILT=2026-12-21T04:17:00Z the build date (default: now)
+#   IMAGE_COMMIT=abc1234      the bx-os commit the image and its bxos come from; BXOS_BUILD=1.0.0-snapshot+412 the bxos build it ships
+#                             (all four go into /usr/lib/bxos/full-os.json, so a running machine can be matched to its download)
 #   CA=/ca.crt                optional: a proxy CA trusted during the build only, removed before the image is finished
 #   MATCHBOX_FILE=PATH        optional: a local MatchBox for install.sh (BXOS_MATCHBOX_FILE) where GitHub downloads are not reachable
 #   GITHUB_TOKEN=TOKEN        optional: given to the build user's commands (never written to the image), so mvm's GitHub API calls are not rate limited
@@ -25,7 +28,8 @@
 #   DEBUG=1                   root without a password, for a test image; never for a published one
 set -euo pipefail
 OUT=${OUT:-/out}; SRC=${SRC:-/src}; BXOS_BINARY=${BXOS_BINARY:-/bxos}
-SNAP=${SNAP:-2026/12/01}; IMAGE=${IMAGE:-2026.12.1}; EDITION=${EDITION:-try}; SIZE=${SIZE:-48G}; DEBUG=${DEBUG:-0}
+SNAP=${SNAP:-2026/12/01}; IMAGE=${IMAGE:-$(sed -n 's/^[[:space:]]*"version":[[:space:]]*"\([^"]*\)".*/\1/p' "$SRC/box.json" | head -1)-snapshot}; EDITION=${EDITION:-try}; SIZE=${SIZE:-48G}; DEBUG=${DEBUG:-0}
+IMAGE_BUILD=${IMAGE_BUILD:-}; IMAGE_BUILT=${IMAGE_BUILT:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}; IMAGE_COMMIT=${IMAGE_COMMIT:-}; BXOS_BUILD=${BXOS_BUILD:-}
 ARCH=$(uname -m); REPO_ENV=""; BUILD_USER=bxos-build; BUILD_HOME=/home/$BUILD_USER
 PKG_URL=${PKG_URL:-https://downloads.ortussolutions.com/ortussolutions/bxos/packages}; PKG_DIR=${PKG_DIR:-}
 # what differs between the two CPUs: where packages come from, the kernel package and file, the keyring and the UEFI loader
@@ -221,7 +225,7 @@ phase_install() {
 		fi
 	fi
 	log "the full OS marker package"
-	as_build "cd /var/tmp/bxos-src/packaging/bxos-full-os && BXOS_EDITION=$EDITION BXOS_IMAGE=$IMAGE BXOS_SNAPSHOT=${SNAP//\//-} PKGEXT=.pkg.tar.zst makepkg -f --noconfirm >/dev/null && sudo pacman -U --noconfirm ./bxos-full-os-*.pkg.tar.zst >/dev/null"
+	as_build "cd /var/tmp/bxos-src/packaging/bxos-full-os && BXOS_EDITION=$EDITION BXOS_IMAGE=$IMAGE BXOS_SNAPSHOT=${SNAP//\//-} BXOS_IMAGE_BUILD=$IMAGE_BUILD BXOS_IMAGE_BUILT=$IMAGE_BUILT BXOS_IMAGE_COMMIT=$IMAGE_COMMIT BXOS_IMAGE_BXOS=$BXOS_BUILD PKGEXT=.pkg.tar.zst makepkg -f --noconfirm >/dev/null && sudo pacman -U --noconfirm ./bxos-full-os-*.pkg.tar.zst >/dev/null"
 	chroot_run cat /usr/lib/bxos/full-os.json
 	echo "install: $(chroot_run pacman -Q | wc -l) packages, $(df -h "$mnt" | tail -1 | awk '{print $3}') used"
 }

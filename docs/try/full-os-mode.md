@@ -74,9 +74,13 @@ A machine is in full OS mode when the file `/usr/lib/bxos/full-os.json` exists. 
 {
 	"v": 1,
 	"edition": "try",
-	"image": "2026.12.1",
+	"image": "1.0.0",
 	"arch": "x86_64",
-	"snapshot": "2026-12-01"
+	"snapshot": "2026-12-01",
+	"build": "57",
+	"built": "2026-12-21T04:17:00Z",
+	"commit": "abc1234",
+	"bxos": "1.0.0+412"
 }
 ```
 
@@ -87,6 +91,8 @@ A machine is in full OS mode when the file `/usr/lib/bxos/full-os.json` exists. 
 | `image` | The image version the machine was created from. It never changes after the first boot. |
 | `arch` | `x86_64` or `aarch64`. |
 | `snapshot` | The date of the package snapshot the image was built from. |
+| `build`, `built`, `commit` | The image's build id (the Try images run number), build date and the bx-os commit. Optional: images from before 1.0.0 lack them. |
+| `bxos` | The bxos build the image shipped (`1.0.0+412`). Optional. |
 
 One BoxLang class, `bxos.util.FullOs`, reads it, the way `bxos.util.Distro` reads `/etc/os-release`. Every other class asks it, and no class reads the file itself. Without the file every command behaves exactly as today. `bxos` never writes the file.
 
@@ -99,13 +105,13 @@ A file that exists but is broken (bad JSON, an unknown `v` or `edition`, missing
 | `init( env = "" )` | The instance; `env` is a `bxos.util.Env` for tests |
 | `path()` | The marker file's path |
 | `active()` | True when the file exists |
-| `info()` | `{ v, edition, image, arch, snapshot }`, or `{}` when not active. Read once |
+| `info()` | `{ v, edition, image, arch, snapshot, build, built, commit, bxos }`, or `{}` when not active. Read once |
 | `edition()` | `"try"`, `"iso"` or `""` |
 | `isTry()` | True for the `try` edition |
 | `image()`, `snapshot()` | Strings, `""` when missing |
 | `problems()` | What is wrong with the file, as sentences; empty when it is fine |
 | `parse( text )` | `{ info, problems }`. Pure, for tests |
-| `summary()` | One line for people, for example `Try BxOS image 2026.12.1, packages from 2026-12-01` |
+| `summary()` | One line for people, for example `Try BxOS image 1.0.0 (build 57, built 2026-12-21), packages from 2026-12-01` |
 
 Where it shows first: `bxos about` (a `fullOs` block in `--json`, one line in text), `bxos status` (the same line) and `bxos doctor` (a warning when `problems()` is not empty). There is no new command.
 

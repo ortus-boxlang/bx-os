@@ -14,7 +14,9 @@ for c in version desktop-list tui-list web-list optional-list profile-list; do
 	[[ "$(printf '%s' "$out" | jq -r '.data|type')" == "${DATA_TYPE[$c]}" ]] || fail "$c: data"
 	[[ "$(printf '%s\n' "$out" | wc -l)" == 1 ]] || fail "$c: more than one line on stdout"
 done
-[[ "$("$binary" version --json | jq -r .data.version)" == "$(jq -r .version "$(dirname "$0")/../box.json")" ]] || fail 'json version differs from box.json'
+# box.json holds the base version; a build is that version or that version as a snapshot (docs/developer/release-and-docs.md)
+base="$(jq -r .version "$(dirname "$0")/../box.json")"; jv="$("$binary" version --json | jq -r .data.version)"
+[[ "$jv" == "$base" || "$jv" == "$base-snapshot" ]] || fail 'json version differs from box.json'
 "$binary" desktop-list | grep -Fq 'Visual Studio Code' || fail 'plain list rows'
 set +e; "$binary" nosuchcommand >/dev/null 2>&1; c=$?; set -e; [[ $c == 2 ]] || fail "an unknown command exits 2 (got $c)"
 set +e; "$binary" version --nosuchflag >/dev/null 2>&1; c=$?; set -e; [[ $c == 2 ]] || fail "an unknown flag exits 2 (got $c)"

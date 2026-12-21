@@ -1,6 +1,8 @@
 # The full OS mode marker: /usr/lib/bxos/full-os.json (docs/try/full-os-mode.md). Built by the image factory for one image and installed in
 # it; never published to a repository, so pacman never upgrades it and "image" stays the version the machine was created from.
-# Build: BXOS_EDITION=try BXOS_IMAGE=2026.12.1 BXOS_SNAPSHOT=2026-12-01 makepkg
+# Build: BXOS_EDITION=try BXOS_IMAGE=1.0.0-snapshot BXOS_SNAPSHOT=2026-12-01 makepkg
+# The image's build identity, optional (empty for a local build): BXOS_IMAGE_BUILD=57 BXOS_IMAGE_BUILT=2026-12-21T04:17:00Z
+# BXOS_IMAGE_COMMIT=abc1234 BXOS_IMAGE_BXOS=1.0.0-snapshot+412 (the bxos build the image ships).
 # (BXOS_ARCH defaults to CARCH; the package itself is arch "any", the marker says which CPU the image is for.)
 # It also ships bxos-first-boot.service (docs/try/first-boot.md): `bxos first-boot` on tty1 before the login screen, until the account exists.
 pkgname=bxos-full-os
@@ -13,13 +15,17 @@ license=(Apache-2.0)
 
 package() {
 	case "${BXOS_EDITION:-}" in try | iso) ;; *) echo "BXOS_EDITION must be try or iso" >&2; return 1 ;; esac
-	[[ "${BXOS_IMAGE:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "BXOS_IMAGE must look like 2026.12.1" >&2; return 1; }
+	[[ "${BXOS_IMAGE:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-snapshot)?$ ]] || { echo "BXOS_IMAGE must look like 1.0.0 or 1.0.0-snapshot" >&2; return 1; }
+	[[ -z "${BXOS_IMAGE_BUILD:-}" || "$BXOS_IMAGE_BUILD" =~ ^[0-9]+$ ]] || { echo "BXOS_IMAGE_BUILD must be a number" >&2; return 1; }
+	[[ -z "${BXOS_IMAGE_BUILT:-}" || "$BXOS_IMAGE_BUILT" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] || { echo "BXOS_IMAGE_BUILT must look like 2026-12-21T04:17:00Z" >&2; return 1; }
+	[[ -z "${BXOS_IMAGE_COMMIT:-}" || "$BXOS_IMAGE_COMMIT" =~ ^[0-9a-f]{7,40}$ ]] || { echo "BXOS_IMAGE_COMMIT must be a git commit id" >&2; return 1; }
+	[[ -z "${BXOS_IMAGE_BXOS:-}" || "$BXOS_IMAGE_BXOS" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-snapshot)?(\+[0-9]+)?$ ]] || { echo "BXOS_IMAGE_BXOS must look like 1.0.0-snapshot+412" >&2; return 1; }
 	[[ "${BXOS_SNAPSHOT:-}" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || { echo "BXOS_SNAPSHOT must look like 2026-12-01" >&2; return 1; }
 	local cpu="${BXOS_ARCH:-$CARCH}"
 	case "$cpu" in x86_64 | aarch64) ;; *) echo "BXOS_ARCH must be x86_64 or aarch64" >&2; return 1 ;; esac
 	install -d -m 755 "$pkgdir/usr/lib/bxos"
-	printf '{\n\t"v": 1,\n\t"edition": "%s",\n\t"image": "%s",\n\t"arch": "%s",\n\t"snapshot": "%s"\n}\n' \
-		"$BXOS_EDITION" "$BXOS_IMAGE" "$cpu" "$BXOS_SNAPSHOT" > "$pkgdir/usr/lib/bxos/full-os.json"
+	printf '{\n\t"v": 1,\n\t"edition": "%s",\n\t"image": "%s",\n\t"arch": "%s",\n\t"snapshot": "%s",\n\t"build": "%s",\n\t"built": "%s",\n\t"commit": "%s",\n\t"bxos": "%s"\n}\n' \
+		"$BXOS_EDITION" "$BXOS_IMAGE" "$cpu" "$BXOS_SNAPSHOT" "${BXOS_IMAGE_BUILD:-}" "${BXOS_IMAGE_BUILT:-}" "${BXOS_IMAGE_COMMIT:-}" "${BXOS_IMAGE_BXOS:-}" > "$pkgdir/usr/lib/bxos/full-os.json"
 	chmod 644 "$pkgdir/usr/lib/bxos/full-os.json"
 	install -d -m 755 "$pkgdir/usr/lib/systemd/system"
 	cat > "$pkgdir/usr/lib/systemd/system/bxos-first-boot.service" <<-'UNIT'

@@ -72,22 +72,43 @@ class {
 	}
 
 	/**
-	 * What `bxos version` says: the logo and the tagline around the version on a terminal, one line otherwise.
+	 * What `bxos version` says: the logo, the build line and the tagline around the version on a terminal, one line otherwise. The build
+	 * line says which build this is (the CI build id, the commit and the build date), so a running program can be matched to its download.
 	 *
-	 * @param version The running version.
+	 * @param version The running version (1.0.0-snapshot from development, 1.0.0 from a release).
 	 * @param terminal True when the output is a terminal (draws the logo and the tagline).
+	 * @param build The build stamp { id, date, commit } (bxos.util.Version build(), built(), commit()); "" values for a local build.
 	 *
-	 * @return A recorded result { call: "say", code: "ok", data: { name, version }, lines, dry } for BaseCommand.show().
+	 * @return A recorded result { call: "say", code: "ok", data: { name, version, full, build, built, commit }, lines, dry } for BaseCommand.show().
 	 */
-	function report( version, terminal ) {
+	function report( version, terminal, build = {} ) {
+		var b = { id: arguments.build.id ?: "", date: arguments.build.date ?: "", commit: arguments.build.commit ?: "" };
+		var full = len( b.id ) ? arguments.version & "+" & b.id : arguments.version;
 		var lines = [];
 		if ( arguments.terminal ) {
 			for ( var logoLine in ansi( large() ) ) lines.append( logoLine );
 			lines.append( "" );
 		}
-		lines.append( name() & " " & arguments.version );
+		lines.append( name() & " " & full );
+		// without a terminal the output stays one line (scripts read it); --json carries the build for them
+		if ( arguments.terminal ) lines.append( buildLine( b ) );
 		if ( arguments.terminal ) lines.append( tagline() );
-		return new bxos.core.Outcome().say( "ok", { name: name(), version: arguments.version }, false, lines );
+		return new bxos.core.Outcome().say( "ok", { name: name(), version: arguments.version, full: full, build: b.id, built: b.date, commit: b.commit }, false, lines );
+	}
+
+	/**
+	 * One line about the build, for people. Pure.
+	 *
+	 * @param build { id, date, commit }, with "" for what a local build lacks.
+	 *
+	 * @return For example "build 412, commit abc1234, built 2026-12-21 04:17 UTC", or "local build" when there is no build id.
+	 */
+	function buildLine( build ) {
+		if ( !len( arguments.build.id ?: "" ) ) return "local build";
+		var parts = [ "build " & arguments.build.id ];
+		if ( len( arguments.build.commit ?: "" ) ) parts.append( "commit " & arguments.build.commit );
+		if ( len( arguments.build.date ?: "" ) ) parts.append( "built " & left( replace( arguments.build.date, "T", " " ), 16 ) & " UTC" );
+		return parts.toList( ", " );
 	}
 
 	// Lines painted left to right from cyan to green (the brand gradient, see AsciiColor). Without a colour terminal (NO_COLOR set, or `plain`)

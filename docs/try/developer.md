@@ -16,7 +16,7 @@ Try BxOS is BxOS in a virtual machine: a disk image with BxOS already installed,
 | First boot (`bxos first-boot`, `bxos-first-boot.service`) | `bx-os` | Built and tested |
 | `bxos` for aarch64, ghostty and xremap packages for aarch64 | `bx-os` CI, `packaging/` | Built |
 | The image factory (`try/factory/build-image.sh`) | `bx-os` | Built. x86_64 tested in CI under KVM up to the desktop and Setup. aarch64 not tested |
-| The monthly image job (`.github/workflows/try-images.yml`) to S3 | `bx-os` | Started by hand from the Actions tab. First runs on 2026-12-20; aarch64 not built yet |
+| The image job (`.github/workflows/try-images.yml`) to S3 | `bx-os` | Nightly when development moved, monthly, by hand, and with every release ([Releases](../developer/release-and-docs.md)) |
 | Setup and Security screenshots of a booted image (CI job 9) | `bx-os` | Built, runs on pull requests |
 | Monthly package copy and lock file, image signatures | `bx-os` | Designed only |
 | The guest package `bxos-try` (bridges inside the machine) | `bx-os/try/guest/` | Designed only |
@@ -103,17 +103,17 @@ Boot it with QEMU as shown in [try/factory/README.md](https://github.com/ortus-b
 
 ```mermaid
 flowchart LR
-  T["1st of the month<br/>or a manual run"] --> PL["plan: image version,<br/>snapshot, CI run"]
+  T["release, nightly, monthly<br/>or a manual run"] --> PL["plan: CI run, version,<br/>channel, snapshot"]
   PL --> X["build x86_64<br/>ubuntu-latest"]
   PL --> A["build aarch64<br/>ubuntu-24.04-arm"]
   X --> Z1["zstd + manifest .json"]
   A --> Z2["zstd + manifest .json"]
   Z1 --> U["upload to S3<br/>try/images/VERSION/"]
   Z2 --> U
-  U --> L["latest.json<br/>beta channel"]
+  U --> L["latest.json<br/>beta or stable"]
 ```
 
-The job takes `bxos` and the packages from a finished BxOS CI run, so it never rebuilds them. The image version is `YEAR.MONTH.BUILD`, for example `2026.12.1`.
+The job takes `bxos` and the packages from a finished BxOS CI run, so it never rebuilds them. The image version is the BxOS version it ships: `1.0.0` from a release, `1.0.0-snapshot` from development.
 
 ## What happens at first boot
 

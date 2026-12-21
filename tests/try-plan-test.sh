@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# The Try images plan (try/factory/plan.sh decide): the channel and image version follow the CI run's bxos version, a release run must
+# carry a release version, and the nightly run skips when the beta images already come from that commit. Usage: try-plan-test.sh [binary]
+. "$(dirname "$0")/lib/harness.sh"
+PLAN_LIB=1 . "$root/try/factory/plan.sh"
+a="$(printf 'a%.0s' {1..40})"; b="$(printf 'b%.0s' {1..40})"
+snap="{\"version\":\"1.0.0-snapshot\",\"build_version\":\"1.0.0-snapshot+412\",\"revision\":\"$a\"}"
+rel="{\"version\":\"1.0.0\",\"build_version\":\"1.0.0+413\",\"revision\":\"$b\"}"
+same="{\"beta\":{\"x86_64\":{\"revision\":\"$a\"},\"aarch64\":{\"revision\":\"$a\"}}}"
+out="$(decide workflow_dispatch '' "$snap" '{}')"
+[[ "$out" == *"channel=beta"* && "$out" == *"image=1.0.0-snapshot"* && "$out" == *"bxos=1.0.0-snapshot+412"* && "$out" == *"skip=false"* ]] || fail "a snapshot run goes to beta: $out"
+out="$(decide workflow_run '' "$rel" '{}')"
+[[ "$out" == *"channel=stable"* && "$out" == *"image=1.0.0"$'\n'* && "$out" == *"revision=$b"* ]] || fail "a release run goes to stable: $out"
+decide workflow_run '' "$snap" '{}' >/dev/null 2>&1 && fail 'a release run with a snapshot version is refused'
+[[ "$(decide schedule "$NIGHTLY_CRON" "$snap" "$same")" == *"skip=true"* ]] || fail 'the nightly skips when beta already has that commit'
+[[ "$(decide schedule "$NIGHTLY_CRON" "$snap" '{}')" == *"skip=false"* ]] || fail 'the nightly builds when nothing is published'
+[[ "$(decide schedule '23 7 1 * *' "$snap" "$same")" == *"skip=false"* ]] || fail 'the monthly run always builds (a new Arch snapshot)'
+decide workflow_dispatch '' '{"version":"1.0.0-dev","revision":"'"$a"'"}' '{}' >/dev/null 2>&1 && fail 'a version that is not semver is refused'
+echo 'try plan tests passed'
