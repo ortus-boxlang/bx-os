@@ -1,0 +1,323 @@
+/**
+ * The logic of the catalog package commands: the lists, the profiles, the install plan, `install`, `package-status` and `package-source`.
+ * Selection is the Resolver's job; this class gathers the system facts (installed packages, the root filesystem), builds the plan or runs
+ * the installer and reports a result for the command to print (it never prints or exits).
+ * Used by the commands install, plan, install-plan, optional-plan, profile-plan, profile-install-plan, profile-install, optional-install,
+ * profile-list, optional-list, desktop-list, tui-list, web-list, package-status, package-source and by the menus.
+ */
+class extends="bxos.core.BaseModel" {
+
+	/**
+	 * Creates the model.
+	 *
+	 * @param catalog The loaded catalog (bxos.Catalog.load(): apps and profiles). Empty when only the system facts are needed.
+	 *
+	 * @return The model.
+	 */
+	function init( catalog = {} ) {
+		variables.out = outcome();
+		variables.cat = arguments.catalog;
+		return this;
+	}
+
+	/**
+	 * The names of all installed packages as a set.
+	 *
+	 * @return A struct keyed by package name; empty when pacman is missing or times out.
+	 */
+	function installedNames() {
+		return new bxos.util.Packages().native().installed();
+	}
+
+	/**
+	 * Where `install` puts the launcher of a web app (decided in COMMAND-CONTRACT section 11).
+	 *
+	 * @param id The catalog id of the web app.
+	 *
+	 * @return The path of the .desktop file.
+	 */
+	function launcherPath( id ) {
+		return new bxos.util.Env().named( "home", "" ) & "/.local/share/applications/bxos-" & id & ".desktop";
+	}
+
+	/**
+	 * Leaves out the apps whose catalog entry lists a conflicting package that is installed (timeshift and CachyOS's snapper support, for
+	 * example) and reports them as skipped with the reason, instead of failing the whole transaction.
+	 *
+	 * @param res The Resolver's result (selected, skipped, ...).
+	 * @param names The set of installed package names.
+	 *
+	 * @return The same result with the conflicting apps moved from selected to skipped.
+	 */
+	function dropConflicts( res, names ) {
+		var keep = [];
+		for ( var a in arguments.res.selected ) {
+			var hit = "";
+			for ( var cf in ( a.conflicts ?: [] ) ) if ( structKeyExists( arguments.names, cf ) ) hit = cf;
+			if ( len( hit ) ) arguments.res.skipped.append( { id: a.id, reason: "conflicts with the installed " & hit & ": remove it first to install " & a.id } );
+			else keep.append( a );
+		}
+		arguments.res.selected = keep;
+		return arguments.res;
+	}
+
+	/**
+	 * Tells whether the program an app installs by script is there. An app installed by a script has no package to look up: its catalog
+	 * entry may name the program it puts in ~/.local/bin (`provides`), and it counts as installed when that file or a program of that name
+	 * exists (so a re-run does not run the installer into "already exists").
+	 *
+	 * @param app The catalog app.
+	 *
+	 * @return True when the app names a program and it is there.
+	 */
+	function providedBy( app ) {
+		var p = app.provides ?: "";
+		if ( !len( p ) ) return false;
+		return fileExists( new bxos.util.Env().home() & "/.local/bin/" & p ) || new bxos.util.Proc().has( p );
+	}
+
+	/**
+	 * Tells whether a catalog app is on the system: every target installed, the program it provides, or the launcher file for a web app.
+	 *
+	 * @param app The catalog app.
+	 * @param names The set of installed package names (installedNames()).
+	 *
+	 * @return True when the app is installed.
+	 */
+	function isInstalled( app, names ) {
+		if ( app.source == "web" ) return fileExists( launcherPath( app.id ) );
+		if ( providedBy( app ) ) return true;
+		if ( !structKeyExists( app, "targets" ) || !app.targets.len() ) return false;
+		for ( var t in app.targets ) if ( !structKeyExists( names, t ) ) return false;
+		return true;
+	}
+
+	/**
+	 * The filesystem of / ("btrfs", "ext4", ...). BXOS_ROOT_FS overrides it (tests).
+	 *
+	 * @return The lower case filesystem type, or "" when it cannot be read.
+	 */
+	function rootFs() {
+		var forced = new bxos.util.Env().named( "rootFs", "" );
+		if ( len( forced ) ) return forced;
+		try {
+			var r = systemExecute( "findmnt", [ "-n", "-o", "FSTYPE", "/" ], 10, true );
+			return r.exitCode == 0 ? lcase( trim( r.output ) ) : "";
+		} catch ( any e ) { return ""; }
+	}
+
+	/**
+	 * desktop-list, tui-list, web-list, optional-list: the catalog filtered by kind or tier.
+	 *
+	 * @param command The command word: desktop-list, tui-list, web-list or optional-list.
+	 *
+	 * @return A result: the catalog rows as data and one line per app.
+	 */
+	function listApps( command ) {
+		var rows = variables.cat.apps.filter( function( a ) {
+				if ( command == "optional-list" ) return a.tier == "optional";
+				return a.kind == replace( command, "-list", "" );
+			} );
+		var catalog = new bxos.Catalog();
+		return variables.out.say( "ok", rows, false, rows.map( function( a ) { return catalog.row( a ); } ) );
+	}
+
+	/**
+	 * profile-list: every catalog profile with how many default and optional apps it has.
+	 *
+	 * @return A result: the profile rows as data and one line per profile.
+	 */
+	function profiles() {
+		var rows = [];
+		for ( var pr in variables.cat.profiles ) {
+			var d = 0; var o = 0;
+			for ( var a in variables.cat.apps ) {
+				if ( !structKeyExists( a, "profiles" ) || !structKeyExists( a.profiles, pr.id ) ) continue;
+				if ( a.profiles[pr.id] == "default" ) d++; else o++;
+			}
+			rows.append( { id: pr.id, title: pr.title, blurb: pr.blurb, default: d, optional: o } );
+		}
+		return variables.out.say( "ok", rows, false, rows.map( function( r ) { return r.id & ": " & r.title & " (" & r["default"] & " default, " & r.optional & " optional) - " & r.blurb; } ) );
+	}
+
+	/**
+	 * Builds the Resolver request for a selection.
+	 *
+	 * @param ids The catalog ids named on the command line (empty for the default set or a profile).
+	 * @param profile The profile name (from the argument or --profile), or "". A bare --profile (true) is bad.
+	 * @param optional True for --optional (also the optional apps).
+	 *
+	 * @return A struct { bad, req } where bad is true when the profile is not a plain name, and req is { ids, profile, optional }.
+	 */
+	function request( ids, profile, optional ) {
+		var bad = !isSimpleValue( arguments.profile ) || arguments.profile == true;
+		return { bad: bad, req: { ids: arguments.ids, profile: arguments.profile, optional: arguments.optional } };
+	}
+
+	/**
+	 * Turns the Resolver's errors into a usage result.
+	 *
+	 * @param errors The error texts of the Resolver.
+	 *
+	 * @return A usage result with one "error: ..." line per error.
+	 */
+	private function resolveErrors( errors ) {
+		return variables.out.say( "usage", { errors: arguments.errors }, false, arguments.errors.map( function( e ) { return "error: " & e; } ) );
+	}
+
+	/**
+	 * install and its aliases. No --yes shows the plan (exit 2); --dry-run shows it (exit 0). Nothing is changed when a preflight check
+	 * fails (exit 3 a named app has no source, 4 root with AUR or PKGBUILD builds). Exit after a run: 0 all done, 5 or 6 nothing done,
+	 * 7 some done and some failed.
+	 *
+	 * @param command install, optional-install or profile-install (the name in the JSON envelope).
+	 * @param req The request: { ids, profile, optional } (see request()).
+	 * @param yes True to apply the plan.
+	 * @param dryRun True to show the plan without changing anything.
+	 * @param runner A command runner for tests (default: run real programs).
+	 *
+	 * @return A result for BaseCommand.show().
+	 */
+	function install( command, req, yes, dryRun, runner = "" ) {
+		var names = installedNames();
+		var self = this;
+		req.installed = function( a ) { return self.isInstalled( a, names ); };
+		req.rootFs = rootFs();
+		var res = dropConflicts( new bxos.Resolver().resolve( variables.cat, req ), names );
+		if ( res.errors.len() ) return resolveErrors( res.errors );
+		var selection = { mode: res.mode, ids: req.ids, profile: req.profile, optional: req.optional };
+		if ( res.failed.len() ) {
+			var failedLines = res.failed.map( function( f ) { return "Failed: " & f.id & " (" & f.error & "). Nothing was changed."; } );
+			return variables.out.say( "timeout", { selection: selection, would_install: [], done: [], failed: res.failed, skipped: res.skipped }, false, failedLines );
+		}
+		var inst = new bxos.Installer( arguments.runner );
+		var built = inst.steps( res.selected, inst.isRoot() );
+		var wouldInstall = res.selected.map( function( a ) { return { id: a.id, source: a.source, targets: structKeyExists( a, "targets" ) ? a.targets : [] }; } );
+		if ( !arguments.yes && !arguments.dryRun || arguments.dryRun ) {
+			var code = arguments.dryRun ? 0 : 2;
+			var lines = [ new bxos.util.Mutation().banner( arguments.dryRun ) & wouldInstall.len() & " apps, " & built.steps.len() & " steps" ];
+			for ( var step in built.steps ) {
+				for ( var c in step.commands ) lines.append( "  " & step.kind & ": " & c.toList( " " ) );
+				if ( structKeyExists( step, "files" ) ) for ( var f in step.files ) lines.append( "  " & step.kind & ": write " & f.path );
+			}
+			for ( var b in built.blocked ) lines.append( "  cannot install " & b.id & ": " & b.error );
+			lines.append( new bxos.util.Mutation().footer( arguments.dryRun ) );
+			return variables.out.say( code, { selection: selection, would_install: wouldInstall, steps: built.steps, done: [], failed: built.blocked, skipped: res.skipped }, false, lines, arguments.dryRun );
+		}
+		var needsUser = false; var needsYay = false;
+		for ( var st in built.steps ) {
+			if ( st.kind == "aur" ) { needsUser = true; needsYay = true; }
+			if ( st.kind == "pkgbuild" || st.kind == "flatpak" ) needsUser = true;
+		}
+		if ( needsUser && inst.isRoot() ) {
+			var rootText = "AUR and PKGBUILD builds and Flatpak apps (installed for your user) never run as root. Nothing was changed.";
+			return variables.out.say( "precondition", { error: rootText }, false, [ rootText ] );
+		}
+		if ( needsYay && !new bxos.util.Aur( inst.proc() ).available() ) {
+			var yayText = "yay is not installed (bootstrap/install.sh installs it). Nothing was changed.";
+			return variables.out.say( "precondition", { error: yayText }, false, [ yayText ] );
+		}
+		var result = inst.run( built.steps );
+		for ( var blocked in built.blocked ) result.failed.append( blocked );
+		var exit = ( !built.steps.len() && built.blocked.len() ) ? 3 : inst.exitCode( result );
+		var done = [];
+		if ( !result.done.len() && !result.failed.len() ) done.append( "Nothing to install. Choose the desktop and apps with `bxos init`." );
+		for ( var d in result.done ) done.append( "Installed: " & d.id & "  [" & d.source & "]" );
+		for ( var fl in result.failed ) done.append( "Failed: " & fl.id & "  [" & fl.source & "]: " & fl.error );
+		for ( var sk in res.skipped ) if ( left( sk.reason, 9 ) == "conflicts" ) done.append( "Skipped: " & sk.id & " (" & sk.reason & ")" );
+		return variables.out.say( exit, { selection: selection, would_install: [], done: result.done, failed: result.failed, skipped: res.skipped }, false, done );
+	}
+
+	/**
+	 * plan and its aliases: the Resolver's answer, nothing installed. Exit 2 usage, 3 a named app has no source.
+	 *
+	 * @param req The request: { ids, profile, optional } (see request()).
+	 *
+	 * @return A result for BaseCommand.show().
+	 */
+	function selectionPlan( req ) {
+		var names = installedNames();
+		var self = this;
+		req.installed = function( a ) { return self.isInstalled( a, names ); };
+		req.rootFs = rootFs();
+		var res = new bxos.Resolver().resolve( variables.cat, req );
+		if ( res.errors.len() ) return resolveErrors( res.errors );
+		var wouldInstall = res.selected.map( function( a ) {
+				return { id: a.id, source: a.source, targets: structKeyExists( a, "targets" ) ? a.targets : [] };
+			} );
+		var code = res.failed.len() ? 3 : 0;
+		var selection = { mode: res.mode, ids: req.ids, profile: req.profile, optional: req.optional };
+		var data = { selection: selection, would_install: wouldInstall, done: [], failed: res.failed, skipped: res.skipped };
+		var label = res.mode == "default" ? "default tier" : ( res.mode == "profile" ? "profile " & req.profile : "named apps" );
+		var lines = [ "Plan (" & label & "): " & wouldInstall.len() & " to install, " & res.skipped.len() & " skipped" ];
+		for ( var w in wouldInstall ) lines.append( "  " & w.id & "  [" & w.source & "]" );
+		var counts = {};
+		for ( var s in res.skipped ) counts[s.reason] = ( structKeyExists( counts, s.reason ) ? counts[s.reason] : 0 ) + 1;
+		var parts = [];
+		for ( var reason in [ "optional", "unresolved", "installed" ] ) if ( structKeyExists( counts, reason ) ) parts.append( reason & " " & counts[reason] );
+		if ( parts.len() ) lines.append( "Skipped: " & parts.toList( ", " ) );
+		for ( var f in res.failed ) lines.append( "Failed: " & f.id & " (" & f.error & ")" );
+		lines.append( "Read-only plan; nothing was installed." );
+		return variables.out.say( code, data, false, lines );
+	}
+
+	/**
+	 * package-status ID: whether a catalog app is installed. Exit 0 installed, 1 missing, 3 unknown id.
+	 *
+	 * @param id The catalog id.
+	 *
+	 * @return A result for BaseCommand.show().
+	 */
+	function status( id ) {
+		var app = new bxos.Catalog().find( variables.cat, arguments.id );
+		if ( structIsEmpty( app ) ) return unknownId( arguments.id );
+		var installed = isInstalled( app, installedNames() );
+		return variables.out.say( installed ? 0 : 1, { id: arguments.id, source: app.source, installed: installed }, false, [ arguments.id & ": " & ( installed ? "installed" : "missing" ) ] );
+	}
+
+	/**
+	 * package-source ID: where the catalog says the app comes from. Exit 3 for an unknown id.
+	 *
+	 * @param id The catalog id.
+	 *
+	 * @return A result for BaseCommand.show().
+	 */
+	function source( id ) {
+		var app = new bxos.Catalog().find( variables.cat, arguments.id );
+		if ( structIsEmpty( app ) ) return unknownId( arguments.id );
+		var targets = structKeyExists( app, "targets" ) ? app.targets : [];
+		return variables.out.say( "ok", { id: arguments.id, source: app.source, targets: targets, tier: app.tier, group: app.group }, false, [ arguments.id & ": " & app.source & ( targets.len() ? " (" & targets.toList( " " ) & ")" : "" ) & "  tier: " & app.tier & "  group: " & app.group ] );
+	}
+
+	/**
+	 * The result for an id the catalog does not know (exit 3, a plain line).
+	 *
+	 * @param id The id that was asked for.
+	 *
+	 * @return A result for BaseCommand.show().
+	 */
+	private function unknownId( id ) {
+		return variables.out.say( "timeout", { error: "Unknown catalog id: " & arguments.id }, false, [ "Unknown catalog id: " & arguments.id ] );
+	}
+
+	/**
+	 * apps-doctor: the base packages BxOS expects (pacman first).
+	 *
+	 * @return A result for BaseCommand.show().
+	 */
+	function appsDoctor() {
+		var base = [ "localsend", "mpv", "pacseek" ];
+		return variables.out.say( "ok", { base: base }, false, [ "Base packages (pacman first):" ].append( base, true ) );
+	}
+
+	/**
+	 * dev-plan: what the developer toolchain install would use: Java 21, Maven, Gradle, BVM and MVM.
+	 *
+	 * @return A result for BaseCommand.show().
+	 */
+	function developerPlan() {
+		var bvm = new bxos.util.Urls().bvm();
+		var mvm = "https://raw.githubusercontent.com/ortus-boxlang/matchbox-quick-installer/main/install/install.sh";
+		return variables.out.say( "ok", { java: "jdk21-openjdk", maven: "maven", gradle: "gradle", bvm: bvm, mvm: mvm }, false, [ "Java: jdk21-openjdk via pacman", "Maven: maven via pacman", "Gradle: gradle via pacman", "BVM: " & bvm, "MVM: " & mvm ] );
+	}
+}

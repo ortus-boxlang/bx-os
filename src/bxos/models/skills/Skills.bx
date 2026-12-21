@@ -1,0 +1,359 @@
+// `bxos skills list|search TEXT|show REF|install NAME|REF...|installed|update|remove NAME|status|link`: agent skills for every coding agent.
+//   The store is ~/.agents/skills (one folder per skill with a SKILL.md; BXOS_SKILLS_DIR overrides it). Each skill is linked (a symlink, never over
+//   something of yours) into the skills folder of every agent you have: claude ~/.claude/skills, codex ~/.codex/skills, gemini ~/.gemini/skills,
+//   opencode ~/.config/opencode/skills (the last three are best effort, not verified here). ~/.config/bxos/skills.json records what BxOS installed.
+//   Names:   bxos (BxOS's five skills, embedded in this program), boxlang (BoxLang language fundamentals) and matchbox (the MatchBox runtime),
+//            both from the curated hub; or a hub reference OWNER/REPO/SLUG (SLUG is CATEGORY~NAME, or write OWNER/REPO/CATEGORY/NAME).
+//   Hub:     https://skills.boxlang.io API (BXOS_SKILLS_URL overrides): GET /api/skills?search=, GET /api/skills/:owner/:repo/:slug and
+//            POST /api/install {owner,repo,skill} (returns the SKILL.md and its audit; a skill that failed its audit is refused with 403).
+// Exit: 0 done, 2 plan without --yes, 4 precondition, 5 the hub did not answer or refused, 6 a write failed.
+/**
+ * The logic of `bxos skills`: agent skills from BxOS, BoxLang, MatchBox and the skills hub, installed into every coding agent. Reports through BaseModel, never prints.
+ * Used by the classes under bxos.commands.skills.
+ */
+class extends="bxos.core.BaseModel" {
+
+	/**
+	 * Creates the model.
+	 *
+	 * @param runner A command runner for tests (default: run real programs).
+	 *
+	 * @return The model.
+	 */
+	function init( runner = "" ) {
+		variables.environ = new bxos.util.Env();
+		variables.out = outcome();
+		variables.proc = new bxos.util.Proc( arguments.runner );
+		variables.http = new bxos.util.Http( variables.proc );
+		variables.config = new bxos.ConfigService().quiet( true );
+		return this;
+	}
+
+	/**
+	 * Store.
+	 *
+	 * @return The result.
+	 */
+	function store() { return new bxos.util.Env().named( "skillsDir", variables.environ.home() & "/.agents/skills" ); }
+	/**
+	 * Hub.
+	 *
+	 * @return The result.
+	 */
+	function hub() { return new bxos.util.Env().named( "skillsUrl", new bxos.util.Urls().skillsHub() ); }
+	/**
+	 * Manifest file.
+	 *
+	 * @return The result.
+	 */
+	function manifestFile() { return variables.config.cfgHome() & "/bxos/skills.json"; }
+
+	/**
+	 * Aliases.
+	 *
+	 * @return The result.
+	 */
+	function aliases() {
+		return {
+			boxlang: "ortus-boxlang/skills/boxlang-developer~language-fundamentals",
+			matchbox: "ortus-boxlang/skills/boxlang-developer~runtime-matchbox"
+		};
+	}
+
+	/**
+	 * Agents.
+	 *
+	 * @return The result.
+	 */
+	function agents() {
+		return [
+			{ id: "claude-code", cmd: "claude", dir: variables.environ.home() & "/.claude/skills" },
+			{ id: "codex-cli", cmd: "codex", dir: variables.environ.home() & "/.codex/skills" },
+			{ id: "gemini-cli", cmd: "gemini", dir: variables.environ.home() & "/.gemini/skills" },
+			{ id: "opencode-cli", cmd: "opencode", dir: variables.environ.xdgConfig( "opencode/skills" ) }
+		];
+	}
+
+	/**
+	 * Load manifest.
+	 *
+	 * @return The result.
+	 */
+	function loadManifest() {
+		return new bxos.util.JsonStore().read( manifestFile(), { skills: {} } );
+	}
+
+	/**
+	 * Save manifest.
+	 *
+	 * @param m The m.
+	 * @return The result.
+	 */
+	function saveManifest( m ) {
+		new bxos.util.JsonStore().write( "skills-manifest", manifestFile(), arguments.m );
+	}
+
+	// ---- the hub ----
+	/**
+	 * Get.
+	 *
+	 * @param path The path.
+	 * @return The result.
+	 */
+	function get( path ) {
+		var r = variables.http.get( hub() & arguments.path, 30 );
+		if ( !r.ok ) return { ok: false, error: "the skills hub did not answer" };
+		try { return { ok: true, data: jsonDeserialize( r.output ) }; } catch ( any e ) { return { ok: false, error: "unexpected answer from the skills hub" }; }
+	}
+
+	/**
+	 * List hub.
+	 *
+	 * @param text The text.
+	 * @param tag The tag.
+	 * @return The result.
+	 */
+	function listHub( text, tag ) {
+		var q = "/api/skills?perPage=100&sort=newest" & ( len( arguments.text ) ? "&search=" & urlEncodedFormat( arguments.text ) : "" ) & ( len( arguments.tag ) ? "&tag=" & urlEncodedFormat( arguments.tag ) : "" );
+		var g = get( q );
+		if ( !g.ok ) return g;
+		var rows = [];
+		for ( var s in g.data.data.data ) rows.append( { ref: s.owner & "/" & s.repo & "/" & s.skill_slug, name: s.skill_name, category: s.category ?: "", description: left( s.description ?: "", 110 ), audit: s.audit_status ?: "" } );
+		return { ok: true, rows: rows, total: g.data.data.total ?: rows.len() };
+	}
+
+	/**
+	 * Search.
+	 *
+	 * @param text The text.
+	 * @param tag The tag.
+	 * @return The result.
+	 */
+	function search( text, tag ) {
+		var r = listHub( arguments.text, arguments.tag );
+		if ( !r.ok ) return variables.out.say( "official", { error: r.error }, false, [ "error: " & r.error ] );
+		var lines = r.rows.map( function( s ) { return s.ref & "  [" & s.audit & "]  " & s.description; } );
+		if ( !r.rows.len() ) lines = [ "No skills found." ];
+		return variables.out.say( "ok", { skills: r.rows, total: r.total }, false, lines );
+	}
+
+	/**
+	 * OWNER/REPO/SLUG, OWNER/REPO/CATEGORY/NAME or an alias to { owner, repo, slug } (an empty struct when it is not one)
+	 *
+	 * @param ref The ref.
+	 * @return The result.
+	 */
+	function parseRef( ref ) {
+		var r = structKeyExists( aliases(), arguments.ref ) ? aliases()[ arguments.ref ] : arguments.ref;
+		var parts = listToArray( r, "/" );
+		if ( parts.len() == 4 ) parts = [ parts[ 1 ], parts[ 2 ], parts[ 3 ] & "~" & parts[ 4 ] ];
+		if ( parts.len() != 3 ) return {};
+		for ( var p in parts ) if ( !reFind( "^[A-Za-z0-9._~-]{1,100}$", p ) ) return {};
+		return { owner: parts[ 1 ], repo: parts[ 2 ], slug: parts[ 3 ] };
+	}
+
+	/**
+	 * Show.
+	 *
+	 * @param ref The ref.
+	 * @return The result.
+	 */
+	function show( ref ) {
+		var p = parseRef( arguments.ref );
+		if ( structIsEmpty( p ) ) return variables.out.say( "precondition", { error: "bad reference" }, false, [ "error: use OWNER/REPO/SLUG (for example ortus-boxlang/skills/boxlang-developer~language-fundamentals)" ] );
+		var g = get( "/api/skills/" & p.owner & "/" & p.repo & "/" & p.slug );
+		if ( !g.ok || g.data.error ?: false ) return variables.out.say( "official", { error: "not found" }, false, [ "error: " & ( g.ok ? "that skill was not found" : g.error ) ] );
+		var s = g.data.data;
+		return variables.out.say( "ok", { skill: s }, false, [ p.owner & "/" & p.repo & "/" & p.slug, ( s.description ?: "" ), "audit: " & ( s.audit_status ?: "" ), "install: bxos skills install " & arguments.ref & " --yes" ] );
+	}
+
+	// ---- the store ----
+	/**
+	 * Front name.
+	 *
+	 * @param text The text.
+	 * @return The result.
+	 */
+	function frontName( text ) {
+		for ( var l in listToArray( arguments.text, chr( 10 ) ) ) {
+			if ( left( l, 5 ) != "name:" ) continue;
+			var v = trim( mid( l, 6, len( l ) ) );
+			v = reReplace( v, "^[""']|[""']$", "", "all" );
+			return reFind( "^[A-Za-z0-9._-]+$", v ) ? v : "";
+		}
+		return "";
+	}
+
+	/**
+	 * Write skill.
+	 *
+	 * @param name The name.
+	 * @param text The text.
+	 * @return The result.
+	 */
+	function writeSkill( name, text ) {
+		var dir = store() & "/" & arguments.name;
+		if ( !directoryExists( dir ) ) directoryCreate( dir, true );
+		var tmp = dir & "/SKILL.md.tmp" & left( createUUID(), 8 );
+		fileWrite( tmp, arguments.text );
+		fileMove( tmp, dir & "/SKILL.md" );
+	}
+
+	/**
+	 * Sha.
+	 *
+	 * @param text The text.
+	 * @return The result.
+	 */
+	function sha( text ) { return lCase( hash( arguments.text, "SHA-256" ) ); }
+
+	/**
+	 * Install one name or reference: { ok, names: [...], error }
+	 *
+	 * @param what The what.
+	 * @param m The m.
+	 * @return The result.
+	 */
+	function installOne( what, m ) {
+		if ( arguments.what == "bxos" ) {
+			var sd = new bxos.models.skills.SkillData();
+			for ( var n in sd.names() ) {
+				var t = sd.text( n );
+				writeSkill( n, t );
+				arguments.m.skills[ n ] = { source: "embedded", sha256: sha( t ) };
+			}
+			return { ok: true, names: sd.names() };
+		}
+		var p = parseRef( arguments.what );
+		if ( structIsEmpty( p ) ) return { ok: false, error: "unknown skill or bad reference: " & arguments.what };
+		var rr = variables.http.request( "POST", hub() & "/api/install", serializeJSON( { owner: p.owner, repo: p.repo, skill: p.slug } ), 30 );
+		if ( rr.status == 0 ) return { ok: false, error: "the skills hub did not answer" };
+		var body = rr.body;
+		var code = rr.status;
+		if ( code == 403 ) return { ok: false, error: arguments.what & " failed the hub's security audit and cannot be installed" };
+		if ( code == 404 ) return { ok: false, error: arguments.what & " was not found on the hub" };
+		try {
+			var j = jsonDeserialize( body );
+			var d = j.data;
+			if ( ( d.audit.status ?: "" ) == "block" ) return { ok: false, error: arguments.what & " failed the hub's security audit and cannot be installed" };
+			var name = frontName( d.content );
+			if ( !len( name ) ) return { ok: false, error: arguments.what & " has no name in its SKILL.md" };
+			writeSkill( name, d.content );
+			arguments.m.skills[ name ] = { source: "hub", ref: p.owner & "/" & p.repo & "/" & p.slug, sha256: sha( d.content ), audit: d.audit.status ?: "" };
+			return { ok: true, names: [ name ] };
+		} catch ( any e ) { return { ok: false, error: "unexpected answer from the skills hub for " & arguments.what }; }
+	}
+
+	/**
+	 * Link.
+	 *
+	 * @return The result.
+	 */
+	function link() {
+		var m = loadManifest();
+		var made = []; var kept = []; var used = [];
+		for ( var a in agents() ) {
+			if ( !variables.proc.has( a.cmd ) && !directoryExists( a.dir ) ) continue;
+			used.append( a.id );
+			if ( !directoryExists( a.dir ) ) directoryCreate( a.dir, true );
+			for ( var name in structKeyArray( m.skills ) ) {
+				var target = a.dir & "/" & name;
+				var src = store() & "/" & name;
+				if ( !directoryExists( src ) ) continue;
+				if ( variables.proc.exec( [ "test", "-L", target ], 10 ).exitCode == 0 ) { kept.append( a.id & ":" & name ); continue; }
+				if ( directoryExists( target ) || fileExists( target ) ) { kept.append( a.id & ":" & name & " (yours, left alone)" ); continue; }
+				if ( variables.proc.exec( [ "ln", "-s", src, target ], 10 ).exitCode == 0 ) made.append( a.id & ":" & name );
+			}
+		}
+		return variables.out.say( "ok", { agents: used, linked: made, kept: kept }, false, [ "Linked " & made.len() & " skills into " & ( used.len() ? used.toList( ", " ) : "no agent (none found)" ) & "." ] );
+	}
+
+	/**
+	 * Install.
+	 *
+	 * @param what The what.
+	 * @param yes The yes.
+	 * @param dryRun The dryRun.
+	 * @return The result.
+	 */
+	function install( what, yes, dryRun ) {
+		var list = arguments.what.len() ? arguments.what : [ "bxos" ];
+		for ( var w in list ) if ( w != "bxos" && structIsEmpty( parseRef( w ) ) ) return variables.out.say( "precondition", { error: "bad reference " & w }, false, [ "error: unknown skill or bad reference: " & w ] );
+		var data = { install: list, store: store() };
+		if ( !arguments.yes || arguments.dryRun ) return variables.out.plan( "install " & list.toList( ", " ) & " into " & store() & " and link them into your agents' skills folders", data, false, arguments.dryRun );
+		var m = loadManifest();
+		var done = [];
+		for ( var w2 in list ) {
+			var r = installOne( w2, m );
+			if ( !r.ok ) { saveManifest( m ); return variables.out.say( "official", { error: r.error, installed: done }, false, [ "error: " & r.error ] ); }
+			for ( var n in r.names ) done.append( n );
+		}
+		saveManifest( m );
+		link();
+		return variables.out.say( "ok", { installed: done }, false, [ "Installed skills: " & done.toList( ", " ) ] );
+	}
+
+	/**
+	 * Installed.
+	 *
+	 * @return The result.
+	 */
+	function installed() {
+		var m = loadManifest();
+		var rows = structKeyArray( m.skills ).sort( "text" ).map( function( n ) { return { name: n, source: m.skills[ n ].source, ref: m.skills[ n ].ref ?: "" }; } );
+		return variables.out.say( "ok", { skills: rows, store: store() }, false, rows.len() ? rows.map( function( r ) { return r.name & "  (" & r.source & ( len( r.ref ) ? ": " & r.ref : "" ) & ")"; } ) : [ "No skills installed. Try: bxos skills install bxos --yes" ] );
+	}
+
+	/**
+	 * `update`: re-install everything BxOS installed (the embedded skills come with this program, the hub ones are fetched again)
+	 *
+	 * @param yes The yes.
+	 * @return The result.
+	 */
+	function update( yes ) {
+		var m = loadManifest();
+		var refs = [];
+		var embedded = false;
+		for ( var n in structKeyArray( m.skills ) ) {
+			if ( m.skills[ n ].source == "embedded" ) embedded = true;
+			else if ( structKeyExists( m.skills[ n ], "ref" ) ) refs.append( m.skills[ n ].ref );
+		}
+		if ( embedded ) refs.prepend( "bxos" );
+		if ( !refs.len() ) return variables.out.say( "ok", { installed: [] }, false, [ "Nothing to update." ] );
+		return install( refs, arguments.yes, false, false );
+	}
+
+	/**
+	 * Remove.
+	 *
+	 * @param name The name.
+	 * @param yes The yes.
+	 * @return The result.
+	 */
+	function remove( name, yes ) {
+		var m = loadManifest();
+		if ( !structKeyExists( m.skills, arguments.name ) ) return variables.out.say( "precondition", { error: "not installed" }, false, [ "error: " & arguments.name & " was not installed by BxOS" ] );
+		if ( !arguments.yes ) return variables.out.plan( "remove the skill " & arguments.name & " and its links", { remove: arguments.name }, false );
+		for ( var a in agents() ) {
+			var t = a.dir & "/" & arguments.name;
+			if ( variables.proc.exec( [ "test", "-L", t ], 10 ).exitCode == 0 ) variables.proc.exec( [ "rm", "-f", t ], 10 );
+		}
+		if ( directoryExists( store() & "/" & arguments.name ) ) directoryDelete( store() & "/" & arguments.name, true );
+		structDelete( m.skills, arguments.name );
+		saveManifest( m );
+		return variables.out.say( "ok", { removed: arguments.name }, false, [ "Removed " & arguments.name ] );
+	}
+
+	/**
+	 * Status.
+	 *
+	 * @return The result.
+	 */
+	function status() {
+		var m = loadManifest();
+		var rows = agents().map( function( a ) { return { agent: a.id, folder: a.dir, present: variables.proc.has( a.cmd ) || directoryExists( a.dir ) }; } );
+		var lines = [ "Store: " & store() & " (" & structCount( m.skills ) & " skills)" ];
+		for ( var r in rows ) lines.append( ( r.present ? "ok    " : "none  " ) & r.agent & ": " & r.folder );
+		return variables.out.say( "ok", { store: store(), skills: structCount( m.skills ), agents: rows }, false, lines );
+	}
+}

@@ -7,8 +7,8 @@ description: Work on bxos appearance bar, dock, island and theme settings, the A
 
 ## Where things live
 
-- `src/bxos/Appearance.bx`: verbs (`bar|dock get|set`, `bar|dock mode`, `bar style`, `dock background`, `position`), `applyAll` (replays `appearance.json` after a fresh state).
-- `src/bxos/AppearanceKeys.bx`: the table of keys a panel shows. Each entry: key, path, kind (choice, bool, number), min/max/step, tab (`basic` or `more`), text.
+- `src/bxos/commands/appearance/` (one thin handler per verb, `bar`, `dock`, `windows`, `icons/...`) call `src/bxos/models/appearance/Appearance.bx`: verbs (`bar|dock get|set`, `bar|dock mode`, `bar style`, `dock background`, `position`), `applyAll` (replays `appearance.json` after a fresh state).
+- `src/bxos/models/appearance/AppearanceKeys.bx`: the table of keys a panel shows. Each entry: key, path, kind (choice, bool, number), min/max/step, tab (`basic` or `more`), text.
 - `src/resources/templates/noctalia-plugins/connect/appearance.luau`: the panel (Bar, Island, Dock, Themes). It renders whatever `appearance GROUP get --json` returns, so a new key needs only a table row.
 
 ## Noctalia is the source of truth

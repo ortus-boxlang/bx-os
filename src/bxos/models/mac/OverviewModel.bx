@@ -1,0 +1,55 @@
+/**
+ * The logic of `bxos overview`: the workspace and window overview of Hyprland (the hyprexpo plugin, installed by `overview setup` with hyprpm).
+ * Reports through BaseModel (it never prints or exits). Used by bxos.commands.overview.
+ *
+ * Not verified on a real machine: hyprexpo with the Lua config era.
+ */
+class extends="bxos.core.BaseModel" {
+	/**
+	 * Creates the model.
+	 *
+	 * @param runner A function( argv, timeout ) that replaces the real process in tests ("" runs for real).
+	 *
+	 * @return The model.
+	 */
+	function init( runner = "" ) {
+		variables.out = outcome();
+		variables.proc = new bxos.util.Proc( arguments.runner );
+		return this;
+	}
+
+	/**
+	 * Reports that a tool is missing.
+	 *
+	 * @param tool The program that was not found.
+	 * @param hint What to do about it, in a sentence.
+	 *
+	 * @return The recorded precondition result (see bxos.core.Outcome).
+	 */
+	function need( tool, hint ) {
+		return variables.out.say( "precondition", { error: arguments.tool & " was not found" }, false, [ "error: " & arguments.tool & " was not found. " & arguments.hint ] );
+	}
+
+	/**
+	 * Toggles the workspace overview, or installs its Hyprland plugin first.
+	 *
+	 * @param setup True to install and enable the hyprexpo plugin with hyprpm instead of opening the overview.
+	 *
+	 * @return The recorded result (see bxos.core.Outcome): ok, precondition when hyprctl or hyprpm is missing, or failed.
+	 */
+	function overview( setup ) {
+		if ( !variables.proc.has( "hyprctl" ) ) return need( "hyprctl", "This needs Hyprland." );
+		if ( arguments.setup ) {
+			if ( !variables.proc.has( "hyprpm" ) ) return need( "hyprpm", "It ships with Hyprland." );
+			for ( var step in [ [ "hyprpm", "update" ], [ "hyprpm", "add", "https://github.com/hyprwm/hyprland-plugins" ], [ "hyprpm", "enable", "hyprexpo" ] ] ) {
+				var r = variables.proc.exec( step, 1800 );
+				if ( r.exitCode != 0 && step[ 2 ] != "add" ) return variables.out.say( "failed", { error: trim( r.output ) }, false, [ "error: " & step.toList( " " ) & " failed" ] );
+			}
+			return variables.out.say( "ok", { plugin: "hyprexpo" }, false, [ "hyprexpo is enabled. Open the overview: bxos overview" ] );
+		}
+		var argv = [ "hyprctl", "dispatch", "hyprexpo:expo", "toggle" ];
+		var r = variables.proc.exec( argv, 600 );
+		if ( r.exitCode != 0 ) return variables.out.say( "failed", { error: trim( r.output ) }, false, [ "error: hyprctl failed (exit " & r.exitCode & ")" ] );
+		return variables.out.say( "ok", { argv: argv }, false, [] );
+	}
+}

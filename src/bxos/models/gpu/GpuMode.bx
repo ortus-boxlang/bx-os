@@ -1,0 +1,118 @@
+// `bxos gpu mode [status]` and `bxos gpu mode hybrid|integrated [--yes] [--dry-run] [--json]`: the GPU mode of a laptop with two GPUs
+// (integrated plus dedicated), through supergfxctl (supergfxd, from the asus-linux project; it works on most hybrid laptops, not only ASUS).
+//   hybrid       both GPUs: the integrated one draws the desktop, the dedicated one wakes for games and CUDA
+//   integrated   the dedicated GPU is powered off: longest battery life
+// The GPUs are counted from /sys/bus/pci/devices (display controllers, PCI class 0x03), which does not wake a sleeping dedicated GPU the
+// way lspci does. A switch is `supergfxctl -m MODE`; supergfxd then asks you to log out (or reboot) to finish.
+// BXOS_PCI_DEVICES replaces /sys/bus/pci/devices (tests). Exit: 0 done, 2 usage or a plan, 4 not a hybrid laptop or no supergfxctl, 6 failed.
+/**
+ * The GPU mode of a hybrid laptop (integrated plus dedicated GPU) through supergfxctl: what it is now, and switching it.
+ * Used by `bxos gpu mode` (bxos.commands.gpu.Mode) and by the menu state, which only counts the GPUs.
+ */
+class extends="bxos.core.BaseModel" {
+
+	/**
+	 * Creates the model.
+	 *
+	 * @param proc A bxos.util.Proc, or a fake command runner for tests (default: run real programs).
+	 *
+	 * @return The model.
+	 */
+	function init( proc = "" ) {
+		variables.out = outcome();
+		variables.proc = isSimpleValue( arguments.proc ) ? new bxos.util.Proc( arguments.proc ) : arguments.proc;
+		return this;
+	}
+
+	/**
+	 * The modes supergfxctl is asked to switch to.
+	 *
+	 * @return A struct from the lower case word to the name supergfxctl uses.
+	 */
+	function modes() { return { hybrid: "Hybrid", integrated: "Integrated" }; }
+
+	/**
+	 * Lists every display controller on the PCI bus.
+	 *
+	 * @param directory The folder of PCI devices (default BXOS_PCI_DEVICES or /sys/bus/pci/devices).
+	 *
+	 * @return An array of { slot, vendor } with the vendor as nvidia, amd, intel or the raw PCI vendor id.
+	 */
+	function gpus( directory = "" ) {
+		var base = len( arguments.directory ) ? arguments.directory : new bxos.util.Env().named( "pciDevices", "/sys/bus/pci/devices" );
+		var found = [];
+		if ( !directoryExists( base ) ) return found;
+		for ( var d in directoryList( base, false, "name" ) ) {
+			var cls = base & "/" & d & "/class";
+			if ( !fileExists( cls ) ) continue;
+			try {
+				if ( left( trim( fileRead( cls ) ), 4 ) != "0x03" ) continue;
+				var v = fileExists( base & "/" & d & "/vendor" ) ? lCase( trim( fileRead( base & "/" & d & "/vendor" ) ) ) : "";
+				found.append( { slot: d, vendor: v == "0x10de" ? "nvidia" : ( v == "0x1002" ? "amd" : ( v == "0x8086" ? "intel" : v ) ) } );
+			} catch ( any e ) {}
+		}
+		return found;
+	}
+
+	/**
+	 * Asks supergfxctl one question.
+	 *
+	 * @param flag The supergfxctl flag, for example -g (the mode now) or -s (the supported modes).
+	 *
+	 * @return The answer, or an empty string when supergfxctl is missing or does not answer within a few seconds.
+	 */
+	function ask( flag ) {
+		if ( !variables.proc.has( "supergfxctl" ) ) return "";
+		var r = variables.proc.exec( [ "supergfxctl", arguments.flag ], 5 );
+		return r.exitCode == 0 ? trim( r.output ) : "";
+	}
+
+	/**
+	 * Reports the GPUs and the mode now.
+	 *
+	 * @return The result struct: ok with { gpus, hybrid, supergfxctl, mode, supported } and the lines for people.
+	 */
+	function status() {
+		var g = gpus();
+		var has = variables.proc.has( "supergfxctl" );
+		var cur = has ? ask( "-g" ) : "";
+		var data = { gpus: g, hybrid: g.len() > 1, supergfxctl: has, mode: cur, supported: has ? listToArray( ask( "-s" ), "[], " ) : [] };
+		var lines = [ "GPUs: " & ( g.len() ? g.map( function( x ) { return x.vendor & " (" & x.slot & ")"; } ).toList( ", " ) : "none found" ) ];
+		if ( g.len() < 2 ) lines.append( "One GPU: there is no mode to switch." );
+		else if ( !has ) lines.append( "supergfxctl is not installed: " & installHint() );
+		else lines.append( "Mode: " & ( len( cur ) ? cur : "unknown (is supergfxd running? systemctl status supergfxd)" ) );
+		return variables.out.say( "ok", data, false, lines );
+	}
+
+	/**
+	 * Says how to get supergfxctl on this distribution.
+	 *
+	 * @return One sentence of advice.
+	 */
+	function installHint() {
+		return new bxos.util.Distro().family() == "arch" ? "bxos pkg install supergfxctl, then sudo systemctl enable --now supergfxd" : "it is not packaged for " & new bxos.util.Distro().prettyName() & "; see asus-linux.org";
+	}
+
+	/**
+	 * Switches the GPU mode.
+	 *
+	 * @param mode hybrid or integrated (any case).
+	 * @param yes True to apply; without it the result is the plan.
+	 * @param dry True to show what would run and run nothing.
+	 *
+	 * @return The result struct: usage for an unknown mode, precondition for one GPU or no supergfxctl, ok when it is already set, otherwise the plan or the outcome of the switch.
+	 */
+	function set( mode, yes, dry ) {
+		var m = lCase( arguments.mode );
+		if ( !structKeyExists( modes(), m ) ) return variables.out.usage( "gpu mode takes hybrid or integrated" );
+		if ( gpus().len() < 2 ) return variables.out.precondition( "this machine has one GPU: there is no mode to switch" );
+		if ( !variables.proc.has( "supergfxctl" ) ) return variables.out.precondition( "supergfxctl is not installed: " & installHint() );
+		var cur = ask( "-g" );
+		if ( !arguments.dry && !len( cur ) ) return variables.out.precondition( "supergfxd does not answer: sudo systemctl enable --now supergfxd" );
+		if ( cur == modes()[ m ] ) return variables.out.say( "ok", { mode: cur, changed: false }, false, [ "The GPU mode is already " & cur & "." ] );
+		var result = new bxos.util.Mutation( variables.out, variables.proc ).run( "switch the GPU mode to " & modes()[ m ] & " (log out or reboot to finish)", [ [ "supergfxctl", "-m", modes()[ m ] ] ], arguments.yes, arguments.dry, false, { from: cur, to: modes()[ m ] }, [], 60 );
+		// the hint for people goes in the lines of an applied switch (it used to be printed after it)
+		if ( isStruct( result ) && ( result.call ?: "" ) == "say" && result.code == "ok" && arguments.yes && !arguments.dry ) result.lines.append( "Log out (or reboot) to finish the switch." );
+		return result;
+	}
+}

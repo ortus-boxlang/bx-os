@@ -1,0 +1,96 @@
+/**
+ * `bxos dns ...`: the DNS servers of the active connections (Omarchy's Setup menu), set with NetworkManager.
+ *   dns                             the DNS servers of the active connection(s)
+ *   dns cloudflare|google|quad9|dhcp|custom IP[,IP...] [--yes]
+ *                                   set them (`nmcli connection modify`, then `connection up`); dhcp goes back to the router's
+ * All of it is a plan without --yes. Exit: 0 ok, 2 bad usage or a plan without --yes, 4 precondition, 6 a command failed.
+ */
+class extends="bxos.core.BaseModel" {
+	function init( runner = "" ) {
+		variables.out = outcome();
+		variables.proc = new bxos.util.Proc( arguments.runner );
+		return this;
+	}
+
+	// A plan without --yes, else the commands in order.
+	function runPlan( cmd, title, cmds, yes, dry, data = {} ) {
+		return new bxos.util.Mutation( variables.out, variables.proc ).run( arguments.title, arguments.cmds, arguments.yes, arguments.dry, false, arguments.data, [], 900 );
+	}
+
+	function presets() {
+		return {
+			cloudflare: { v4: "1.1.1.1 1.0.0.1", v6: "2606:4700:4700::1111 2606:4700:4700::1001" },
+			google: { v4: "8.8.8.8 8.8.4.4", v6: "2001:4860:4860::8888 2001:4860:4860::8844" },
+			quad9: { v4: "9.9.9.9 149.112.112.112", v6: "2620:fe::fe 2620:fe::9" }
+		};
+	}
+
+	function activeConnections() {
+		var r = variables.proc.exec( [ "nmcli", "-t", "-f", "NAME,TYPE,DEVICE", "connection", "show", "--active" ], 15 );
+		var out = [];
+		if ( r.exitCode != 0 ) return out;
+		for ( var line in listToArray( trim( r.output ), chr( 10 ) ) ) {
+			var parts = listToArray( line, ":" );
+			if ( parts.len() >= 3 && !arrayFind( [ "loopback", "bridge", "tun", "wireguard" ], parts[ 2 ] ) && !reFind( "^(lo|docker|podman|veth|virbr)", parts[ 3 ] ) ) out.append( parts[ 1 ] );
+		}
+		return out;
+	}
+
+	function currentDns( conn ) {
+		var r = variables.proc.exec( [ "nmcli", "-g", "ipv4.dns,ipv6.dns", "connection", "show", arguments.conn ], 15 );
+		return r.exitCode == 0 ? trim( replace( r.output, chr( 10 ), " " ) ) : "";
+	}
+
+	// Which provider a connection's DNS servers are: a preset id, "dhcp" (none set) or "custom".
+	function providerOf( servers ) {
+		var s = trim( arguments.servers );
+		if ( !len( s ) ) return "dhcp";
+		var first = listFirst( s, " ," );
+		var p = presets();
+		for ( var id in p ) if ( listFirst( p[ id ].v4, " " ) == first || listFirst( p[ id ].v6, " " ) == first ) return id;
+		return "custom";
+	}
+
+	function validIp( ip ) { return reFind( "^[0-9]{1,3}(\.[0-9]{1,3}){3}$", arguments.ip ) > 0 || reFind( "^[0-9a-fA-F:]+$", arguments.ip ) > 0 && find( ":", arguments.ip ) > 0; }
+
+	/**
+	 * The DNS servers of the active connections: the data of `bxos dns`, also read by `bxos security privacy` and the overview.
+	 *
+	 * @return { connections: [{ connection, dns, provider }], provider } (provider of the first connection, "" when none).
+	 */
+	function dnsFacts() {
+		var rows = activeConnections().map( function( c ) { var d = currentDns( c ); return { connection: c, dns: d, provider: providerOf( d ) }; } );
+		return { connections: rows, provider: rows.len() ? rows[ 1 ].provider : "" };
+	}
+
+	function dns( words, yes, dry ) {
+		if ( !variables.proc.has( "nmcli" ) ) return variables.out.fail( "precondition", "NetworkManager (nmcli) was not found" );
+		if ( !arguments.words.len() ) {
+			var facts = dnsFacts();
+			var rows = facts.connections;
+			return variables.out.say( "ok", facts, false, rows.len() ? rows.map( function( r ) { return r.connection & ": " & ( len( r.dns ) ? r.dns & " (" & r.provider & ")" : "from DHCP (your router)" ); } ) : [ "No active connection." ] );
+		}
+		var conns = activeConnections();
+		var what = arguments.words[ 1 ];
+		var p = presets();
+		var v4 = "";
+		var v6 = "";
+		if ( structKeyExists( p, what ) && arguments.words.len() == 1 ) { v4 = p[ what ].v4; v6 = p[ what ].v6; }
+		else if ( what == "dhcp" && arguments.words.len() == 1 ) { v4 = ""; v6 = ""; }
+		else if ( what == "custom" && arguments.words.len() == 2 ) {
+			var ips = listToArray( replace( arguments.words[ 2 ], ",", " ", "all" ), " " );
+			for ( var ip in ips ) if ( !validIp( ip ) ) return variables.out.fail( "usage", ip & " is not an IP address" );
+			for ( var i2 in ips ) { if ( find( ":", i2 ) ) v6 = trim( v6 & " " & i2 ); else v4 = trim( v4 & " " & i2 ); }
+			if ( !ips.len() ) return variables.out.fail( "usage", "give at least one IP address" );
+		} else return variables.out.fail( "usage", new bxos.CommandSpec().usage( "dns" ) );
+		if ( !conns.len() ) return variables.out.fail( "precondition", "no active network connection" );
+		var auto = what == "dhcp" ? "no" : "yes";
+		var cmds = [];
+		for ( var c in conns ) {
+			cmds.append( [ "nmcli", "connection", "modify", c, "ipv4.dns", v4, "ipv4.ignore-auto-dns", auto, "ipv6.dns", v6, "ipv6.ignore-auto-dns", auto ] );
+			cmds.append( [ "nmcli", "connection", "up", c ] );
+		}
+		return runPlan( "dns", "use " & ( what == "custom" ? "these DNS servers" : what ) & " on " & conns.toList( ", " ), cmds, arguments.yes, arguments.dry, { dns: what, connections: conns, ipv4: v4, ipv6: v6 } );
+	}
+
+}

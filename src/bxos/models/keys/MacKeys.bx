@@ -1,0 +1,112 @@
+/**
+ * The logic of `bxos keys mac [on|off|status]` and `bxos keys style [traditional|mac] [--keyboard=pc|apple] [--swap=on|off]`.
+ * Two key styles share one table (Shortcuts): Traditional (Omarchy-like keys) and Mac (Cmd-style keys, done by xremap). The style, the keyboard
+ * you type on and the Alt/Win swap live in ~/.config/bxos/keystyle.json (KeyStyle). On a PC keyboard the Mac style swaps Alt and Win (Alt acts
+ * as Cmd); an Apple keyboard never swaps. xremap carries Super+C/V/X/A in both styles, so it stays on; `keys apply --yes` rewrites its config.
+ * keys mac on is the Mac style and `systemctl --user enable --now xremap`; keys mac off is the Traditional style (xremap keeps running).
+ * Results: ok, plan without --yes, precondition (the unit is not installed, a name that does not exist), failed (systemctl or the write failed).
+ * Used by bxos.commands.keys (Mac and Style).
+ */
+class extends="bxos.core.BaseModel" {
+
+	/**
+	 * Creates the model.
+	 *
+	 * @param runner A command runner for tests (default: run real programs).
+	 * @param style A KeyStyle for tests (default: the real one).
+	 *
+	 * @return The model.
+	 */
+	function init( runner = "", style = "" ) {
+		variables.out = outcome();
+		variables.proc = new bxos.util.Proc( arguments.runner );
+		variables.systemd = new bxos.util.Systemd( variables.proc );
+		variables.config = new bxos.ConfigService().quiet( true );
+		variables.keyStyle = isSimpleValue( arguments.style ) ? new bxos.KeyStyle() : arguments.style;
+		return this;
+	}
+
+	/**
+	 * Writes the key files and restarts xremap quietly, so a style change takes effect.
+	 *
+	 * @return The recorded result of KeysService.apply.
+	 */
+	function applyKeys() {
+		return new bxos.models.keys.KeysService( "", true ).apply( true, false, false );
+	}
+
+	function unitFile() { return variables.config.cfgHome() & "/systemd/user/xremap.service"; }
+	function active() { return variables.systemd.isActive( "xremap", true ); }
+
+	/**
+	 * Reports whether the Mac-style keys are on.
+	 *
+	 * @return The recorded result (ok): data { installed, active, mac, style, keyboard, swap }.
+	 */
+	function status() {
+		var st = variables.keyStyle.read();
+		var on = st.style == "mac";
+		var d = { installed: fileExists( unitFile() ), active: active(), mac: on, style: st.style, keyboard: st.keyboard, swap: variables.keyStyle.swapActive( st ) };
+		return variables.out.say( "ok", d, false, [ "Mac-style keys: " & ( on ? "on" : "off" ) & ( d.installed ? "" : " (xremap is not set up: bxos setup xremap)" ) ] );
+	}
+
+	/**
+	 * Turns the Mac-style keys on (and enables xremap) or off (the Traditional style).
+	 *
+	 * @param on True for the Mac style, false for Traditional.
+	 * @param yes True to apply; without it the plan is recorded.
+	 *
+	 * @return The recorded result: ok, plan, precondition (xremap is not set up) or failed.
+	 */
+	function set( on, yes ) {
+
+		if ( !fileExists( unitFile() ) ) return variables.out.say( "precondition", { error: "xremap is not set up" }, false, [ "error: xremap is not set up. Run: bxos setup xremap --yes" ] );
+		var argv = variables.systemd.enableArgv( "xremap", true );
+		var plan = [ "write the style: " & ( arguments.on ? "mac" : "traditional" ) ];
+		if ( arguments.on ) plan.append( argv.toList( " " ) );
+		if ( !arguments.yes ) return variables.out.plan( plan.toList( "; " ), { style: arguments.on ? "mac" : "traditional", command: arguments.on ? argv : [] }, false );
+		if ( arguments.on ) {
+			var r = variables.proc.exec( argv, 30 );
+			if ( r.exitCode != 0 ) return variables.out.say( "failed", { error: trim( r.output ) }, false, [ "error: " & trim( r.output ) ] );
+		}
+		if ( variables.keyStyle.write( { style: arguments.on ? "mac" : "traditional" } ) != 0 ) return variables.out.say( "failed", { error: "Could not write " & variables.keyStyle.file() }, false, [ "error: could not write " & variables.keyStyle.file() ] );
+		var applied = new bxos.util.Exit().code( applyKeys().code );
+		return variables.out.say( "ok", { active: arguments.on, style: arguments.on ? "mac" : "traditional", applied: applied == 0 }, false, [ "Mac-style keys are " & ( arguments.on ? "on." : "off (Traditional style). Super+C, V, X and A still copy, paste, cut and select all." ) & ( applied == 0 ? " The keys are written and xremap is restarted." : " Write the new keys: bxos keys apply --yes" ) ] );
+	}
+
+	/**
+	 * Shows, or changes, the key style, the keyboard you type on and the Alt and Win swap.
+	 *
+	 * @param target The style (traditional or mac), or empty to leave it.
+	 * @param keyboard The keyboard (pc or apple), or empty.
+	 * @param swap on or off, or empty.
+	 * @param yes True to apply; without it the plan is recorded.
+	 *
+	 * @return The recorded result: ok, plan, precondition (an unknown name) or failed (the write failed).
+	 */
+	function style( target, keyboard, swap, yes ) {
+		var cur = variables.keyStyle.read();
+		var want = {};
+		if ( len( arguments.target ) ) want.style = lcase( arguments.target );
+		if ( len( arguments.keyboard ) ) want.keyboard = lcase( arguments.keyboard );
+		if ( len( arguments.swap ) ) want.swap = lcase( arguments.swap ) == "on";
+		if ( structKeyExists( want, "style" ) && !arrayFind( variables.keyStyle.styles(), want.style ) ) return variables.out.say( "precondition", { error: "Unknown style" }, false, [ "error: unknown style " & arguments.target & " (traditional or mac)" ] );
+		if ( structKeyExists( want, "keyboard" ) && !arrayFind( variables.keyStyle.keyboards(), want.keyboard ) ) return variables.out.say( "precondition", { error: "Unknown keyboard" }, false, [ "error: unknown keyboard " & arguments.keyboard & " (pc or apple)" ] );
+		if ( len( arguments.swap ) && !arrayFind( [ "on", "off" ], lcase( arguments.swap ) ) ) return variables.out.say( "precondition", { error: "Unknown swap value" }, false, [ "error: --swap is on or off" ] );
+		if ( structIsEmpty( want ) ) {
+			var d = { style: cur.style, keyboard: cur.keyboard, swap: cur.swap, swapActive: variables.keyStyle.swapActive( cur ) };
+			return variables.out.say( "ok", d, false, [ "Style: " & cur.style & ", keyboard: " & cur.keyboard & ", Alt and Win swapped: " & ( d.swapActive ? "yes" : "no" ) ] );
+		}
+		// an Apple keyboard never swaps: choosing it turns the swap off, choosing a PC keyboard turns it on (unless you said otherwise)
+		if ( structKeyExists( want, "keyboard" ) && !structKeyExists( want, "swap" ) ) want.swap = want.keyboard == "pc";
+		var next = duplicate( cur );
+		for ( var k in want ) next[ k ] = want[ k ];
+		var data = { style: next.style, keyboard: next.keyboard, swap: next.swap, swapActive: variables.keyStyle.swapActive( next ) };
+		var text = "style " & next.style & ", keyboard " & next.keyboard & ", Alt and Win swapped " & ( data.swapActive ? "yes" : "no" );
+		if ( !arguments.yes ) return variables.out.plan( "write " & text, data, false, false, [], "Add --yes to apply, then: bxos keys apply --yes" );
+		if ( variables.keyStyle.write( want ) != 0 ) return variables.out.say( "failed", { error: "Could not write " & variables.keyStyle.file() }, false, [ "error: could not write " & variables.keyStyle.file() ] );
+		var applied = new bxos.util.Exit().code( applyKeys().code );
+		data.applied = applied == 0;
+		return variables.out.say( "ok", data, false, [ "Saved: " & text & ( applied == 0 ? ". The keys are written into xremap and Hyprland, and xremap is restarted." : ". Writing the keys failed: bxos keys apply --yes" ) ] );
+	}
+}

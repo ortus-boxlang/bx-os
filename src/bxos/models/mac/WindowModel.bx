@@ -1,0 +1,287 @@
+/**
+ * The logic of `bxos window`: minimize and restore windows, snap them to halves and corners, send them to the quake console, close all, tiled full screen.
+ * Every action runs Hyprland through `hyprctl` and reports through BaseModel (it never prints or exits).
+ * Used by the classes under bxos.commands.window (one per verb), the minimized-window drawer and the active-app bar widget.
+ *
+ * Not verified on a real machine: the Lua dispatch forms of Hyprland 0.55 and later.
+ */
+class extends="bxos.core.BaseModel" {
+	/**
+	 * Creates the model.
+	 *
+	 * @param runner A function( argv, timeout ) that replaces the real process in tests ("" runs for real).
+	 *
+	 * @return The model.
+	 */
+	function init( runner = "" ) {
+		variables.out = outcome();
+		variables.runnerArg = arguments.runner;
+		variables.proc = new bxos.util.Proc( arguments.runner );
+		return this;
+	}
+
+	/**
+	 * Reports that a tool is missing.
+	 *
+	 * @param tool The program that was not found.
+	 * @param hint What to do about it, in a sentence.
+	 *
+	 * @return The recorded precondition result (see bxos.core.Outcome).
+	 */
+	function need( tool, hint ) {
+		return variables.out.say( "precondition", { error: arguments.tool & " was not found" }, false, [ "error: " & arguments.tool & " was not found. " & arguments.hint ] );
+	}
+
+	/**
+	 * Runs a Hyprland window action or reports the minimized-window drawer contents.
+	 *
+	 * @param action The action: status, minimize, restore, quake, quake-send, snap-left|right|top|bottom|tl|tr|bl|br|max, close-all or tiled-fullscreen.
+	 * @return The recorded result (see bxos.core.Outcome): a struct whose call and code say how it ended.
+	 */
+	function window( action ) {
+		if ( !variables.proc.has( "hyprctl" ) ) return need( "hyprctl", "This needs Hyprland." );
+		if ( arguments.action == "status" ) return minimizedStatus();
+		if ( arguments.action == "active" ) return activeWindow();
+		if ( arguments.action == "minimize" ) return dispatch( [ "movetoworkspacesilent", "special:minimized" ], 'hl.dsp.window.move({ workspace = "special:minimized", follow = false })' );
+		if ( left( arguments.action, 8 ) == "restore:" ) return restoreAddress( mid( arguments.action, 9, len( arguments.action ) )  );
+		if ( arguments.action == "restore" ) return dispatch( [ "movetoworkspace", "previous" ], 'hl.dsp.window.move({ workspace = "previous", follow = true })' );
+		if ( arguments.action == "quake-send" ) return dispatch( [ "movetoworkspacesilent", "special:" & quakeWorkspace() ], 'hl.dsp.window.move({ workspace = "special:' & quakeWorkspace() & '", follow = false })' );
+		if ( arguments.action == "quake" ) return quake();
+		if ( arguments.action == "snap-left" ) return snap( "left" );
+		if ( arguments.action == "snap-right" ) return snap( "right" );
+		if ( arguments.action == "snap-top" ) return snap( "top" );
+		if ( arguments.action == "snap-bottom" ) return snap( "bottom" );
+		if ( left( arguments.action, 5 ) == "snap-" && arrayFind( [ "tl", "tr", "bl", "br", "max" ], mid( arguments.action, 6, 3 ) ) ) return snap( mid( arguments.action, 6, 3 ) );
+		if ( arguments.action == "close-all" ) return closeAll();
+		if ( arguments.action == "tiled-fullscreen" ) return tiledFullscreen();
+		return variables.out.say( "usage", {}, false, [ "Usage: bxos window status|minimize|restore [ADDRESS]|quake [send]|snap left|right|top|bottom|tl|tr|bl|br|max|close-all|tiled-fullscreen" ] );
+	}
+
+	/**
+	 * Reports the windows currently held in BxOS's minimized special workspace.
+	 *
+	 * @return The recorded result (see bxos.core.Outcome): a struct whose call and code say how it ended.
+	 */
+	function minimizedStatus() {
+		var r = variables.proc.exec( [ "hyprctl", "clients", "-j" ], 10 );
+		if ( r.exitCode != 0 ) return variables.out.say( "failed", { error: trim( r.output ) }, false, [ "error: hyprctl clients failed" ] );
+		var rows = [];
+		try {
+			for ( var c in jsonDeserialize( r.output ) ) {
+				if ( ( c.workspace.name ?: "" ) != "special:minimized" ) continue;
+				rows.append( { address: c.address ?: "", class: c.class ?: "", title: c.title ?: "", pid: c.pid ?: 0 } );
+			}
+		} catch ( any e ) {
+			return variables.out.say( "failed", { error: "hyprctl clients returned invalid JSON" }, false, [ "error: hyprctl clients returned invalid JSON" ] );
+		}
+		var active = false;
+		var aw = variables.proc.exec( [ "hyprctl", "activeworkspace", "-j" ], 10 );
+		if ( aw.exitCode == 0 ) try { active = jsonDeserialize( aw.output ).name == "special:minimized"; } catch ( any ignored ) {}
+		return variables.out.say( "ok", { count: rows.len(), active: active, windows: rows }, false, [ rows.len() ? rows.len() & " minimized window(s)" : "No minimized windows." ] );
+	}
+
+	/**
+	 * Reports the focused window's application name and class for the active-app bar widget.
+	 *
+	 * @return The recorded result (see bxos.core.Outcome): a struct whose call and code say how it ended.
+	 */
+	function activeWindow() {
+		var r = variables.proc.exec( [ "hyprctl", "activewindow", "-j" ], 10 );
+		if ( r.exitCode != 0 ) return variables.out.say( "precondition", { error: "no active window" }, false, [ "No active window." ] );
+		try {
+			var w = jsonDeserialize( r.output );
+			var c = w.class ?: "";
+			var n = len( c ) ? listLast( reReplace( c, "^(.+)[.]", "" ), "." ) : "";
+			if ( len( n ) ) n = uCase( left( n, 1 ) ) & mid( n, 2, len( n ) );
+			return variables.out.say( "ok", { name: n, class: c, title: w.title ?: "", workspace: w.workspace ?: {} }, false, [ len( n ) ? n : "Active window" ] );
+		} catch ( any e ) {
+			return variables.out.say( "precondition", { error: "active window returned invalid JSON" }, false, [ "No active window." ] );
+		}
+	}
+
+	/**
+	 * Restores one minimized window by its Hyprland address to the previous workspace.
+	 *
+	 * @param address A Hyprland window address such as 0x1234.
+	 * @return The recorded result (see bxos.core.Outcome): a struct whose call and code say how it ended.
+	 */
+	function restoreAddress( address ) {
+		if ( !reFind( "^0x[0-9a-fA-F]+$", arguments.address ) ) return variables.out.say( "usage", { error: "invalid Hyprland window address" }, false, [ "error: invalid Hyprland window address" ] );
+		return dispatch( [ "movetoworkspace", "previous", "address:" & arguments.address ], 'hl.dsp.window.move({ workspace = "previous", follow = true, window = "address:' & arguments.address & '" })' );
+	}
+
+	// `window close-all`: asks every window to close (apps with unsaved work still ask you), then goes to workspace 1.
+	/**
+	 * Asks every window to close (apps with unsaved work still ask you), then goes to workspace 1.
+	 *
+	 * @return The recorded result (see bxos.core.Outcome): a struct whose call and code say how it ended.
+	 */
+	function closeAll() {
+		var r = variables.proc.exec( [ "hyprctl", "clients", "-j" ], 10 );
+		if ( r.exitCode != 0 ) return variables.out.say( "failed", { error: trim( r.output ) }, false, [ "error: hyprctl clients failed" ] );
+		var n = 0;
+		try {
+			for ( var c in jsonDeserialize( r.output ) ) {
+				if ( !len( c.address ?: "" ) ) continue;
+				variables.proc.exec( [ "hyprctl", "dispatch", 'hl.dsp.window.close({ window = "address:' & c.address & '" })' ], 10 );
+				n++;
+			}
+		} catch ( any e ) {}
+		variables.proc.exec( [ "hyprctl", "dispatch", "hl.dsp.focus({ workspace = 1 })" ], 10 );
+		return variables.out.say( "ok", { closed: n }, false, [] );
+	}
+
+	// `window tiled-fullscreen`: the app believes it is full screen (no tabs, no toolbars) while it keeps its tile; again to undo.
+	/**
+	 * Makes the focused app believe it is full screen while it keeps its tile; again to undo.
+	 *
+	 * @return The recorded result (see bxos.core.Outcome): a struct whose call and code say how it ended.
+	 */
+	function tiledFullscreen() {
+		var r = variables.proc.exec( [ "hyprctl", "activewindow", "-j" ], 10 );
+		var client = 0;
+		try { client = jsonDeserialize( r.output ).fullscreenClient ?: 0; } catch ( any e ) {}
+		var next = client == 2 ? 0 : 2;
+		return dispatch( [ "fullscreenstate", "0", "" & next ], "hl.dsp.window.fullscreen_state({ internal = 0, client = " & next & " })" );
+	}
+
+	// `hyprctl dispatch` with the legacy dispatcher words, then, when that fails, the Lua form (a Hyprland 0.55+ Lua session reads
+	// `hyprctl dispatch ARG` as `hl.dispatch(ARG)`, wiki: using-hyprctl).
+	/**
+	 * Runs `hyprctl dispatch` with the legacy dispatcher words and, when that fails, with the Lua form (a Hyprland 0.55+ Lua session reads the argument as `hl.dispatch(ARG)`).
+	 *
+	 * @param legacy The legacy dispatcher words.
+	 * @param lua The Lua form of the same dispatch.
+	 *
+	 * @return The recorded result (see bxos.core.Outcome): a struct whose call and code say how it ended.
+	 */
+	function dispatch( legacy, lua ) {
+		var argv = [ "hyprctl", "dispatch" ];
+		for ( var w in arguments.legacy ) argv.append( w );
+		var r = variables.proc.exec( argv, 10 );
+		if ( r.exitCode != 0 ) { argv = [ "hyprctl", "dispatch", arguments.lua ]; r = variables.proc.exec( argv, 10 ); }
+		if ( r.exitCode != 0 ) return variables.out.say( "failed", { error: trim( r.output ) }, false, [ "error: hyprctl failed (exit " & r.exitCode & ")" ] );
+		return variables.out.say( "ok", { argv: argv }, false, [] );
+	}
+
+	// ---- snapping: the focused window floats onto the left, right, top or bottom half of its monitor ----
+	// The gap kept around and between the halves: the starter hyprland.lua's gaps_out.
+	/**
+	 * The gap kept around and between snapped windows (the starter hyprland.lua gaps_out).
+	 *
+	 * @return The gap in pixels.
+	 */
+	function snapGap() { return 12; }
+
+	/**
+	 * Works out where a snapped window goes on a monitor, keeping the gap around and between pieces.
+	 *
+	 * @param mon One `hyprctl monitors -j` entry: x, y, width, height in pixels, scale, reserved = [ left, top, right, bottom ] for the bar.
+	 * @param side left, right, top, bottom (halves), tl, tr, bl, br (quarters) or max (the whole usable area).
+	 *
+	 * @return A struct { x, y, w, h } in Hyprland's layout coordinates.
+	 */
+	function snapBox( mon, side ) {
+		var sc = val( arguments.mon.scale ?: 1 );
+		if ( sc <= 0 ) sc = 1;
+		var res = isArray( arguments.mon.reserved ?: "" ) && arguments.mon.reserved.len() == 4 ? arguments.mon.reserved : [ 0, 0, 0, 0 ];
+		var g = snapGap();
+		var ux = arguments.mon.x + res[ 1 ] + g;
+		var uy = arguments.mon.y + res[ 2 ] + g;
+		var uw = int( arguments.mon.width / sc ) - res[ 1 ] - res[ 3 ] - 2 * g;
+		var uh = int( arguments.mon.height / sc ) - res[ 2 ] - res[ 4 ] - 2 * g;
+		if ( arguments.side == "max" ) return { x: ux, y: uy, w: uw, h: uh };
+		var w = int( ( uw - g ) / 2 );
+		var h = int( ( uh - g ) / 2 );
+		if ( arguments.side == "top" || arguments.side == "bottom" ) return { x: ux, y: arguments.side == "top" ? uy : uy + uh - h, w: uw, h: h };
+		if ( arguments.side == "left" || arguments.side == "right" ) return { x: arguments.side == "left" ? ux : ux + uw - w, y: uy, w: w, h: uh };
+		// corners: a quarter of the usable area
+		var isLeft = arguments.side == "tl" || arguments.side == "bl";
+		var isTop = arguments.side == "tl" || arguments.side == "tr";
+		return { x: isLeft ? ux : ux + uw - w, y: isTop ? uy : uy + uh - h, w: w, h: h };
+	}
+
+	/**
+	 * Floats the focused window onto a half, a quarter or the whole usable area of its monitor.
+	 *
+	 * @param side left, right, top, bottom, tl, tr, bl, br or max.
+	 *
+	 * @return The recorded result (see bxos.core.Outcome): a struct whose call and code say how it ended.
+	 */
+	function snap( side ) {
+		var cmd = "window snap";
+		var mr = variables.proc.exec( [ "hyprctl", "monitors", "-j" ], 10 );
+		var ar = variables.proc.exec( [ "hyprctl", "activewindow", "-j" ], 10 );
+		if ( mr.exitCode != 0 || ar.exitCode != 0 ) return variables.out.say( "failed", { error: "hyprctl failed" }, false, [ "error: could not read the monitors or the window from hyprctl" ] );
+		var mon = {};
+		var win = {};
+		try {
+			win = jsonDeserialize( ar.output );
+			for ( var m in jsonDeserialize( mr.output ) ) if ( m.focused ?: false ) mon = m;
+		} catch ( any e ) {
+			return variables.out.say( "failed", { error: "unreadable hyprctl output" }, false, [ "error: hyprctl gave output BxOS cannot read" ] );
+		}
+		if ( !isStruct( win ) || !structKeyExists( win, "address" ) ) return variables.out.say( "precondition", { error: "no focused window" }, false, [ "error: no window has the focus" ] );
+		if ( structIsEmpty( mon ) ) return variables.out.say( "precondition", { error: "no focused monitor" }, false, [ "error: no monitor has the focus" ] );
+		var b = snapBox( mon, arguments.side );
+		var steps = [
+			'hl.dsp.window.float({ action = "set" })',
+			"hl.dsp.window.resize({ x = " & b.w & ", y = " & b.h & ", relative = false })",
+			"hl.dsp.window.move({ x = " & b.x & ", y = " & b.y & ", relative = false })"
+		];
+		for ( var st in steps ) {
+			var r = variables.proc.exec( [ "hyprctl", "dispatch", st ], 10 );
+			if ( r.exitCode != 0 ) return variables.out.say( "failed", { error: trim( r.output ), step: st }, false, [ "error: hyprctl dispatch failed (exit " & r.exitCode & ")" ] );
+		}
+		return variables.out.say( "ok", { side: arguments.side, box: b }, false, [] );
+	}
+
+	// ---- the quake console: the special workspace `qconsole` ----
+	/**
+	 * The name of the special workspace of the quake console.
+	 *
+	 * @return The name without the special: prefix.
+	 */
+	function quakeWorkspace() { return "qconsole"; }
+
+	// True when a window lives on the special workspace (hyprctl workspaces -j).
+	/**
+	 * Tells whether a window lives on the quake special workspace.
+	 *
+	 * @return True when the workspace has a window.
+	 */
+	function quakeHasWindow() {
+		var r = variables.proc.exec( [ "hyprctl", "workspaces", "-j" ], 10 );
+		if ( r.exitCode != 0 ) return false;
+		try { for ( var w in jsonDeserialize( r.output ) ) if ( compare( w.name ?: "", "special:" & quakeWorkspace() ) == 0 && ( w.windows ?: 0 ) > 0 ) return true; } catch ( any e ) {}
+		return false;
+	}
+
+
+	/**
+	 * Shows or hides the quake console on the special workspace; the first time (nothing on it) the default terminal starts there as a centered floating drop-down.
+	 *
+	 *
+	 * @return The recorded result (see bxos.core.Outcome): a struct whose call and code say how it ended.
+	 */
+	function quake() {
+		var cmd = "window";
+		var steps = [];
+		if ( !quakeHasWindow() ) {
+			var term = new bxos.Ai( "", variables.runnerArg ).terminal();
+			if ( structIsEmpty( term ) ) return variables.out.say( "precondition", { error: "no terminal is installed" }, false, [ "error: no terminal is installed (bxos install ghostty)" ] );
+			var dd = new bxos.util.DropDown( variables.runnerArg );
+			steps.append( [ "hyprctl", "dispatch", "exec", dd.rules( quakeWorkspace(), dd.geometry( 60, 45 ) ) & " " & term.argv[ 1 ] ] );
+		}
+		steps.append( [ "hyprctl", "dispatch", "togglespecialworkspace", quakeWorkspace() ] );
+		for ( var st in steps ) {
+			var r = variables.proc.exec( st, 10 );
+			// Hyprland's Lua session parses the legacy exec dispatcher as Lua; retry with its native exec dispatcher.
+			if ( r.exitCode != 0 && st[ 3 ] == "exec" ) r = variables.proc.exec( new bxos.util.DropDown( variables.runnerArg ).luaExec( st[ 4 ] ), 10 );
+			// Hyprland's Lua mode may want the Lua form of the toggle
+			if ( r.exitCode != 0 && st[ 3 ] == "togglespecialworkspace" ) r = variables.proc.exec( [ "hyprctl", "dispatch", 'hl.dsp.workspace.toggle_special("' & quakeWorkspace() & '")' ], 10 );
+			if ( r.exitCode != 0 ) return variables.out.say( "failed", { error: trim( r.output ) }, false, [ "error: " & st[ 1 ] & " failed (exit " & r.exitCode & ")" ] );
+		}
+		return variables.out.say( "ok", { argv: steps }, false, [] );
+	}
+}

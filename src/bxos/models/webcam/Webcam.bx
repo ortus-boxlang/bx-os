@@ -1,0 +1,171 @@
+// `bxos webcam toggle|status`: a small live preview of your webcam (mpv on /dev/video0), started or ended by one key.
+//   toggle   start the preview, or end it when it runs. The window class is bxos-webcam; the Hyprland module floats and sizes it.
+//   status   whether the preview runs
+// Acts at once and changes no file (no --yes). --dry-run prints the argv and starts nothing.
+// Exit: 0 done, 4 precondition (mpv missing, no /dev/video0), 6 the preview did not start or stop.
+/**
+ * The logic of `bxos webcam`: a small live preview of the webcam (mpv), and the webcam bubble that a screen recording can show.
+ * Reports through BaseModel (it never prints or exits). Used by bxos.commands.webcam, bxos.models.record.Record and the Hyprland window rules of bxos.models.keys.Shortcuts.
+ */
+class extends="bxos.core.BaseModel" {
+	/**
+	 * Creates the model.
+	 *
+	 * @param runner A function( argv, timeout ) that replaces the real process in tests ("" runs for real).
+	 * @param device The webcam device file (default /dev/video0).
+	 *
+	 * @return The model.
+	 */
+	function init( runner = "", device = "/dev/video0" ) {
+		variables.out = outcome();
+		variables.proc = new bxos.util.Proc( arguments.runner );
+		variables.device = arguments.device;
+		return this;
+	}
+
+	/**
+	 * The window class of the preview, which the Hyprland module floats and sizes.
+	 *
+	 * @return bxos-webcam.
+	 */
+	function windowClass() { return "bxos-webcam"; }
+
+	// The preview command (an argv array).
+	/**
+	 * The preview command: mpv on the webcam device.
+	 *
+	 * @return The argv array.
+	 */
+	function argv() {
+		return [ "mpv", "--wayland-app-id=" & windowClass(), "--title=" & windowClass(), "--profile=low-latency", "--untimed", "--no-audio", "--no-osc", "av://v4l2:" & variables.device ];
+	}
+
+	// ---- the bubble in a screen recording ----
+	/**
+	 * The corners the webcam bubble of a recording can take.
+	 *
+	 * @return An array of corner names.
+	 */
+	function corners() { return [ "bottom-right", "bottom-left", "top-right", "top-left" ]; }
+	/**
+	 * The sizes the webcam bubble of a recording can take.
+	 *
+	 * @return An array: small, medium, large.
+	 */
+	function sizes() { return [ "small", "medium", "large" ]; }
+	/**
+	 * The window title of the webcam bubble.
+	 *
+	 * @return The title.
+	 */
+	function overlayTitle() { return "bxos-webcam-overlay"; }
+	/**
+	 * The window class of the webcam bubble for a corner and a size (a Hyprland rule matches it).
+	 *
+	 * @param corner One of corners().
+	 * @param size One of sizes().
+	 *
+	 * @return The class name.
+	 */
+	function overlayClass( corner, size ) { return "bxos-webcam-" & arguments.corner & "-" & arguments.size; }
+
+	// Width and height (4:3) as Hyprland expressions, a share of the monitor height so it looks the same on any screen.
+	/**
+	 * Width and height (4:3) of the bubble as Hyprland expressions, a share of the monitor height.
+	 *
+	 * @param size small, medium or large.
+	 *
+	 * @return A struct { w, h }.
+	 */
+	function overlaySize( size ) {
+		if ( arguments.size == "small" ) return { w: "(monitor_h*4/15)", h: "(monitor_h/5)" };
+		if ( arguments.size == "large" ) return { w: "(monitor_h*4/9)", h: "(monitor_h/3)" };
+		return { w: "(monitor_h*16/45)", h: "(monitor_h*4/15)" };
+	}
+
+	// One Hyprland window rule per corner and size (written into the BxOS Hyprland module), 40 px from the edges.
+	/**
+	 * One Hyprland window rule per corner and size, 40 px from the edges (written into the BxOS Hyprland module).
+	 *
+	 * @return An array of Lua rule lines.
+	 */
+	function overlayRules() {
+		var out = [];
+		for ( var c in corners() ) for ( var z in sizes() ) {
+			var sz = overlaySize( z );
+			var x = find( "right", c ) ? '"(monitor_w-' & mid( sz.w, 2, len( sz.w ) - 2 ) & '-40)"' : "40";
+			var y = find( "bottom", c ) ? '"(monitor_h-' & mid( sz.h, 2, len( sz.h ) - 2 ) & '-40)"' : "40";
+			out.append( 'hl.window_rule({ name = "' & overlayClass( c, z ) & '", match = { class = "^' & overlayClass( c, z ) & '$" }, float = true, pin = true, no_initial_focus = true, no_dim = true, size = { "' & sz.w & '", "' & sz.h & '" }, move = { ' & x & ', ' & y & ' } })' );
+		}
+		return out;
+	}
+
+	// The bubble: mpv without a border, its app id choosing the corner and size rule.
+	/**
+	 * The bubble command: mpv without a border, its app id choosing the corner and size rule.
+	 *
+	 * @param corner One of corners().
+	 * @param size One of sizes().
+	 *
+	 * @return The argv array.
+	 */
+	function overlayArgv( corner, size ) {
+		return [ "mpv", "--wayland-app-id=" & overlayClass( arguments.corner, arguments.size ), "--title=" & overlayTitle(), "--profile=low-latency", "--untimed", "--no-audio", "--no-osc", "--no-border", "--osd-level=0", "av://v4l2:" & variables.device ];
+	}
+
+	/**
+	 * The pattern pkill matches against the bubble's command line.
+	 *
+	 * @return A regular expression.
+	 */
+	function overlayPattern() { return "mpv .*--title=" & overlayTitle(); }
+
+	// The pattern pgrep and pkill match against the command line.
+	/**
+	 * The pattern pgrep and pkill match against the preview's command line.
+	 *
+	 * @return A regular expression.
+	 */
+	function pattern() { return "mpv .*--title=" & windowClass(); }
+
+	/**
+	 * Tells whether the preview runs.
+	 *
+	 * @return True when a preview process exists.
+	 */
+	function running() { return variables.proc.exec( [ "pgrep", "-f", "--", pattern() ], 10 ).exitCode == 0; }
+
+	/**
+	 * Starts the preview, or ends it when it runs (`webcam toggle`).
+	 *
+	 * @param dryRun True to print the argv and change nothing.
+	 *
+	 * @return The recorded result (see bxos.core.Outcome): a struct whose call and code say how it ended.
+	 */
+	function toggle( dryRun ) {
+		var cmd = "webcam toggle";
+		if ( running() ) {
+			if ( arguments.dryRun ) return variables.out.say( "ok", { running: true, command: [ "pkill", "-f", "--", pattern() ] }, false, [ "Dry run: the preview would be ended.", "Nothing was stopped." ], true );
+			var k = variables.proc.exec( [ "pkill", "-f", "--", pattern() ], 10 );
+			if ( k.exitCode != 0 ) return variables.out.say( "failed", { error: "could not end the preview" }, false, [ "error: could not end the webcam preview" ] );
+			return variables.out.say( "ok", { running: false, stopped: true }, false, [ "The webcam preview was ended." ] );
+		}
+		if ( !variables.proc.has( "mpv" ) ) return variables.out.say( "precondition", { error: "mpv is not installed" }, false, [ "error: mpv is not installed. Install: bxos install mpv" ] );
+		if ( !fileExists( variables.device ) ) return variables.out.say( "precondition", { error: "no webcam at " & variables.device }, false, [ "error: no webcam found at " & variables.device ] );
+		var data = { running: true, command: argv() };
+		if ( arguments.dryRun ) return variables.out.say( "ok", data, false, [ "Dry run: " & argv().toList( " " ), "Nothing was started." ], true );
+		var r = variables.proc.detach( argv() );
+		if ( r.exitCode != 0 ) return variables.out.say( "failed", { error: trim( r.output ) }, false, [ "error: could not start the webcam preview" ] );
+		return variables.out.say( "ok", data, false, [ "The webcam preview is on. Press the key again to end it." ] );
+	}
+
+	/**
+	 * Reports whether the preview runs (`webcam status`).
+	 *
+	 * @return The recorded result (see bxos.core.Outcome): a struct whose call and code say how it ended.
+	 */
+	function status() {
+		var on = running();
+		return variables.out.say( "ok", { running: on }, false, [ on ? "The webcam preview is on." : "The webcam preview is off." ] );
+	}
+}

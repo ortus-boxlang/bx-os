@@ -1,7 +1,7 @@
 // Shortcuts: the shared table and its renderings. Run from src/: (cd src && matchbox ../tests/shortcuts_test.bxs)
 testkit = new lib.Check( "shortcuts" );
-trad = new bxos.Shortcuts( {}, "traditional" );
-mac = new bxos.Shortcuts( {}, "mac" );
+trad = new bxos.models.keys.Shortcuts( {}, "traditional" );
+mac = new bxos.models.keys.Shortcuts( {}, "mac" );
 function keyOf( sc, id ) { for ( var r in sc.table() ) if ( r.id == id ) return r.keys; return "?"; }
 function allKeys( sc ) { return sc.table().map( function( r ) { return r.keys; } ); }
 ids = trad.table().map( function( r ) { return r.id; } );
@@ -60,8 +60,8 @@ tx = trad.render( "xremap" );
 testkit.check( "xremap traditional: only copy, paste, cut, select all", find( "Super-c: Ctrl-c", tx ) > 0 && find( "Super-a: Ctrl-a", tx ) > 0 && find( "Super-b:", tx ) == 0 && find( "Alt-Tab", tx ) == 0 );
 testkit.check( "xremap: no swap on traditional", find( "modmap", tx ) == 0 );
 testkit.check( "xremap: mac on a PC keyboard swaps Alt and Win", find( "Alt_L: Super_L", x ) > 0 && find( "Super_L: Alt_L", x ) > 0 && find( "modmap:", x ) < find( "keymap:", x ) );
-testkit.check( "xremap: mac on an Apple keyboard does not swap", find( "modmap", new bxos.Shortcuts( {}, { style: "mac", keyboard: "apple", swap: true } ).render( "xremap" ) ) == 0 );
-testkit.check( "xremap: mac on a PC keyboard with swap off does not swap", find( "modmap", new bxos.Shortcuts( {}, { style: "mac", keyboard: "pc", swap: false } ).render( "xremap" ) ) == 0 );
+testkit.check( "xremap: mac on an Apple keyboard does not swap", find( "modmap", new bxos.models.keys.Shortcuts( {}, { style: "mac", keyboard: "apple", swap: true } ).render( "xremap" ) ) == 0 );
+testkit.check( "xremap: mac on a PC keyboard with swap off does not swap", find( "modmap", new bxos.models.keys.Shortcuts( {}, { style: "mac", keyboard: "pc", swap: false } ).render( "xremap" ) ) == 0 );
 // ---- hyprland ----
 h = trad.render( "hyprland" );
 testkit.check( "hyprland: Lua module, logout bind via uwsm", find( 'hl.dsp.exec_cmd("uwsm stop")', h ) > 0 && find( 'mainMod .. " + SHIFT + Q"', h ) > 0 );
@@ -87,9 +87,9 @@ ct = trad.conflicts();
 cm = mac.conflicts();
 testkit.check( "traditional: no conflicts at all", ct.within.len() == 0 && ct.remapShadows.len() == 0 && ct.user.len() == 0 );
 testkit.check( "mac: no conflicts at all (the collisions are fixed)", cm.within.len() == 0 && cm.remapShadows.len() == 0 );
-bad = new bxos.Shortcuts( { "ai-shell": "Super+B", "emoji": "Super+Return" }, "mac" ).conflicts();
+bad = new bxos.models.keys.Shortcuts( { "ai-shell": "Super+B", "emoji": "Super+Return" }, "mac" ).conflicts();
 testkit.check( "a binding on a key xremap rewrites is a remap shadow in mac", bad.remapShadows.len() == 1 && bad.remapShadows[ 1 ].id == "ai-shell" && bad.remapShadows[ 1 ].remap == "mac-b" );
-testkit.check( "the same key in traditional is no shadow (Super+B is not remapped there)", new bxos.Shortcuts( { "ai-shell": "Super+B" }, "traditional" ).conflicts().remapShadows.len() == 0 );
+testkit.check( "the same key in traditional is no shadow (Super+B is not remapped there)", new bxos.models.keys.Shortcuts( { "ai-shell": "Super+B" }, "traditional" ).conflicts().remapShadows.len() == 0 );
 testkit.check( "two bindings on one combo", bad.within.len() == 1 && bad.within[ 1 ].ids.len() == 2 );
 u = mac.conflicts( [ { combo: mac.normalize( "Super+Q" ), file: "hyprland.lua", line: 3 }, { combo: mac.normalize( "Super+C" ), file: "hyprland.lua", line: 9 }, { combo: mac.normalize( "Super+Alt+K" ), file: "hyprland.lua", line: 11 } ] );
 testkit.check( "user lines: a table binding and a remap are reported, a free key is not", u.user.len() == 2 && u.user[ 1 ].id == "close" && u.user[ 2 ].id == "copy" );
@@ -100,10 +100,10 @@ testkit.check( "parseKeys: a backtick is grave", trad.parseKeys( "Super+`" ).key
 testkit.check( "parseKeys rejects a bare letter, an unknown modifier and an unknown key", !trad.parseKeys( "V" ).ok && !trad.parseKeys( "Hyper+V" ).ok && !trad.parseKeys( "Super+Banana" ).ok );
 testkit.check( "parseKeys accepts Print and the XF86 keys without a modifier", trad.parseKeys( "Print" ).ok && trad.parseKeys( "XF86AudioMute" ).ok && trad.hyprExpr( "XF86AudioMute" ) == '"XF86AudioMute"' );
 testkit.check( "hyprExpr with and without Super", trad.hyprExpr( "Super+Shift+V" ) == 'mainMod .. " + SHIFT + V"' && trad.hyprExpr( "Ctrl+Alt+Q" ) == '"CTRL + ALT + Q"' );
-over = new bxos.Shortcuts( { "ai-shell": "Super+Alt+A", copy: "Super+Alt+C", bogus: "x" }, "traditional" );
+over = new bxos.models.keys.Shortcuts( { "ai-shell": "Super+Alt+A", copy: "Super+Alt+C", bogus: "x" }, "traditional" );
 testkit.check( "an override changes a binding's keys, not a remap's, and an unknown id is ignored", keyOf( over, "ai-shell" ) == "Super+Alt+A" && keyOf( over, "copy" ) == "Super+C" && over.table().len() == ids.len() );
 testkit.check( "an override reaches the rendered Hyprland text", find( 'hl.bind(mainMod .. " + ALT + A"', over.render( "hyprland" ) ) > 0 && find( '" + grave"', over.render( "hyprland" ) ) == 0 );
-testkit.check( "an override with bad keys is ignored", keyOf( new bxos.Shortcuts( { "ai-shell": "nonsense" }, "traditional" ), "ai-shell" ) == "Super+Grave" );
+testkit.check( "an override with bad keys is ignored", keyOf( new bxos.models.keys.Shortcuts( { "ai-shell": "nonsense" }, "traditional" ), "ai-shell" ) == "Super+Grave" );
 testkit.check( "argvOf: a bxos binding has its argv, a Lua dispatch has none", trad.argvOf( "ai-shell" ).toList( " " ) == "ai shell" && trad.argvOf( "close" ).len() == 0 );
 
 testkit.done( "all passed" );

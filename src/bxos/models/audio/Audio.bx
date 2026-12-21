@@ -1,0 +1,120 @@
+// `bxos audio status [--json]`: what the sound server says (read only; the volume, outputs and mixing live in the Noctalia bar panel,
+// `Super+Ctrl+A`, and in wiremix, the terminal fallback in the Hardware menu). It asks `pactl`, which PipeWire answers through pipewire-pulse.
+// Data: { server, default_output, default_input, outputs: [ { name, description, volume, muted, state, default } ], inputs: [ ... ] }
+// (volume is the percent of the first channel; monitors of outputs are not listed as inputs).
+// Test override: the runner given to the constructor replaces the real process.
+// Exit: 0 ok, 2 bad usage, 4 precondition (pactl is not installed, or no sound server answers).
+/**
+ * What the sound server says: the default output and input, every device with its volume and mute state. Read only, through `pactl`.
+ * Also the base of the mixer (AudioMix); used by `bxos audio status` (bxos.commands.audio.Status).
+ */
+class extends="bxos.core.BaseModel" {
+	/**
+	 * Creates the helper.
+	 *
+	 * @param runner Optional fake process runner for tests.
+	 *
+	 * @return This object.
+	 */
+	function init( runner = "" ) {
+		variables.out = outcome();
+		variables.proc = new bxos.util.Proc( arguments.runner );
+		return this;
+	}
+
+	/**
+	 * Runs one `pactl --format=json` subcommand and parses its answer.
+	 *
+	 * @param words The subcommand words, for example [ "info" ] or [ "list", "sinks" ].
+	 *
+	 * @return The parsed JSON, or an empty string when pactl fails or does not print JSON.
+	 */
+	function pactlJson( words ) {
+		var argv = [ "pactl", "--format=json" ];
+		for ( var w in arguments.words ) argv.append( w );
+		var r = variables.proc.exec( argv, 15 );
+		if ( r.exitCode != 0 ) return "";
+		try { return jsonDeserialize( r.output ); } catch ( any e ) { return ""; }
+	}
+
+	/**
+	 * Reads a text value from a struct.
+	 *
+	 * @param s The struct.
+	 * @param key The key.
+	 *
+	 * @return The value as text, or an empty string when the key is missing or not a simple value.
+	 */
+	function str( s, key ) { return structKeyExists( arguments.s, arguments.key ) && isSimpleValue( arguments.s[ arguments.key ] ) ? toString( arguments.s[ arguments.key ] ) : ""; }
+
+	/**
+	 * Reads the volume of the first channel of a pactl volume struct.
+	 *
+	 * @param vol The volume struct, for example { "front-left": { value_percent: "65%" } }.
+	 *
+	 * @return The percent, or -1 when unknown.
+	 */
+	function percent( vol ) {
+		if ( !isStruct( arguments.vol ) ) return -1;
+		for ( var ch in structKeyArray( arguments.vol ) ) {
+			var c = arguments.vol[ ch ];
+			if ( isStruct( c ) && structKeyExists( c, "value_percent" ) ) return int( val( reReplace( c.value_percent, "[^0-9.]", "", "all" ) ) );
+		}
+		return -1;
+	}
+
+	/**
+	 * Turns the rows of `pactl list sinks` or `list sources` into device structs.
+	 *
+	 * @param rows The parsed rows.
+	 * @param defaultName The name of the default device.
+	 * @param skipMonitors True to leave out the monitor sources of outputs.
+	 *
+	 * @return An array of { name, description, volume, muted, state, default }.
+	 */
+	function devices( rows, defaultName, skipMonitors = false ) {
+		var out = [];
+		if ( !isArray( arguments.rows ) ) return out;
+		for ( var r in arguments.rows ) {
+			if ( !isStruct( r ) ) continue;
+			var name = str( r, "name" );
+			if ( arguments.skipMonitors && right( name, 8 ) == ".monitor" ) continue;
+			out.append( { name: name, description: str( r, "description" ), volume: percent( structKeyExists( r, "volume" ) ? r.volume : "" ), muted: structKeyExists( r, "mute" ) && r.mute == true, state: lCase( str( r, "state" ) ), default: compare( name, arguments.defaultName ) == 0 } );
+		}
+		return out;
+	}
+
+	/**
+	 * Words one device for people.
+	 *
+	 * @param kind output or input.
+	 * @param d The device struct from `devices`.
+	 *
+	 * @return One line such as "output: Speakers  65% [default]".
+	 */
+	function line( kind, d ) {
+		return kind & ": " & ( len( d.description ) ? d.description : d.name ) & "  " & ( d.volume >= 0 ? d.volume & "%" : "?" ) & ( d.muted ? " (muted)" : "" ) & ( d.default ? "  [default]" : "" );
+	}
+
+	/**
+	 * Reports the sound server, the default devices and every output and input.
+	 *
+	 * @return The result struct: ok with { server, default_output, default_input, outputs, inputs }, or precondition when pactl is missing or no sound server answers.
+	 */
+	function status() {
+		if ( !variables.proc.has( "pactl" ) ) return variables.out.precondition( "pactl is not installed (bxos install pipewire)" );
+		var info = pactlJson( [ "info" ] );
+		if ( !isStruct( info ) ) return variables.out.precondition( "no sound server answered (is pipewire-pulse running? bxos install pipewire)" );
+		var defOut = str( info, "default_sink_name" );
+		var defIn = str( info, "default_source_name" );
+		var outputs = devices( pactlJson( [ "list", "sinks" ] ), defOut );
+		var inputs = devices( pactlJson( [ "list", "sources" ] ), defIn, true );
+		var data = { server: str( info, "server_name" ), default_output: defOut, default_input: defIn, outputs: outputs, inputs: inputs };
+		var lines = [ "server: " & ( len( data.server ) ? data.server : "unknown" ) ];
+		for ( var o in outputs ) lines.append( line( "output", o ) );
+		if ( !outputs.len() ) lines.append( "output: none" );
+		for ( var i in inputs ) lines.append( line( "input", i ) );
+		if ( !inputs.len() ) lines.append( "input: none" );
+		return variables.out.say( "ok", data, false, lines );
+	}
+}

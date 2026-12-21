@@ -1,0 +1,132 @@
+// The models of the first half of the tools group (screenshot, qr, share, record, media, browser, files, webcam, clipboard, emoji,
+// forcequit, window, overview, quicklook, dictation): each reports a result struct and never prints; the command classes check the words.
+// Run from src/: (cd src && matchbox ../tests/tools_models_test.bxs)
+testkit = new lib.Check( "tools models" );
+calls = [];
+// A runner where every program is missing (command -v fails) and every other call fails.
+nothing = function( argv, timeout ) { calls.append( argv.toList( " " ) ); return { exitCode: 1, timeout: false, output: "" }; };
+// A runner where every program exists and every call works.
+everything = function( argv, timeout ) { calls.append( argv.toList( " " ) ); return { exitCode: 0, timeout: false, output: "" }; };
+function isFail( r, code ) { return isStruct( r ) && r.call == "fail" && r.code == code; }
+function isSay( r, code ) { return isStruct( r ) && r.call == "say" && r.code == code; }
+
+// ---- share ----
+sh = new bxos.models.share.Share( nothing );
+testkit.check( "share: an unknown verb is a usage error", isFail( sh.run( [ "bogus" ], "", false ), "usage" ) );
+testkit.check( "share: folder takes at most one path", isFail( sh.run( [ "folder", "a", "b" ], "", false ), "usage" ) );
+testkit.check( "share: without localsend-cli it is a precondition", isFail( sh.run( [ "file", "a.pdf" ], "", false ), "precondition" ) );
+testkit.check( "share: receive without LocalSend is a precondition", isFail( sh.receive( false ), "precondition" ) );
+dry = new bxos.models.share.Share( everything ).run( [ "file", "a.pdf" ], "Pixel 9", true );
+testkit.check( "share: a dry run says the command and sends nothing", isSay( dry, "ok" ) && dry.dry && dry.data.command == "localsend-cli send --to Pixel 9 a.pdf" );
+testkit.check( "share: the receive dry run opens nothing", new bxos.models.share.Share( everything ).receive( true ).dry );
+
+// ---- webcam ----
+wc = new bxos.models.webcam.Webcam( nothing, "/nonexistent/video0" );
+testkit.check( "webcam: no mpv is a precondition", isSay( wc.toggle( false ), "precondition" ) );
+status = wc.status();
+testkit.check( "webcam: status is ok with running false when nothing runs", isSay( status, "ok" ) && status.data.running == false );
+testkit.check( "webcam: no webcam device is a precondition", isSay( new bxos.models.webcam.Webcam( function( a, t ) { return { exitCode: a[ 1 ] == "pgrep" ? 1 : 0, timeout: false, output: "" }; }, "/nonexistent/video0" ).toggle( false ), "precondition" ) );
+testkit.check( "webcam: twelve overlay rules, one per corner and size", arrayLen( wc.overlayRules() ) == 12 );
+
+// ---- dictation ----
+dc = new bxos.models.dictation.Dictation( nothing );
+testkit.check( "dictation: an unknown engine is a precondition", isSay( dc.setup( "nope", false, false ), "precondition" ) );
+plan = dc.setup( "voxtype", false, false );
+testkit.check( "dictation: setup without --yes is a plan", isSay( plan, "plan" ) && plan.data.engine == "voxtype" && arrayFind( plan.data.apps, "wtype" ) );
+st = dc.status();
+testkit.check( "dictation: status lists both engines", isSay( st, "ok" ) && arrayLen( st.data.engines ) == 2 && st.data.engines[ 1 ].installed == false );
+testkit.check( "dictation: key names the engine's shortcut", isSay( dc.key( "voxtype" ), "ok" ) && find( "F9", dc.key( "voxtype" ).data.shortcuts[ 1 ].shortcut ) > 0 );
+testkit.check( "dictation: key of an unknown engine is a precondition", isSay( dc.key( "nope" ), "precondition" ) );
+testkit.check( "dictation: toggle without voxtype is a precondition", isSay( dc.toggle( false ), "precondition" ) );
+testkit.check( "dictation: the toggle dry run shows the argv", new bxos.models.dictation.Dictation( everything ).toggle( true ).data.argv.toList( " " ) == "voxtype record toggle" );
+
+// ---- quicklook ----
+ql = new bxos.models.quicklook.Quicklook( nothing );
+testkit.check( "quicklook: kinds come from the extension", ql.kind( "a.PNG" ) == "image" && ql.kind( "a.pdf" ) == "pdf" && ql.kind( "a.mkv" ) == "video" && ql.kind( "a" ) == "other" );
+testkit.check( "quicklook: a missing path is a precondition", isSay( ql.run( "/nonexistent/file.png", true ), "precondition" ) );
+tmp = testkit.tmp();
+fileWrite( tmp & "/photo.jpg", "x" );
+open = new bxos.models.quicklook.Quicklook( everything ).run( tmp & "/photo.jpg", true );
+testkit.check( "quicklook: a dry run says the app and starts nothing", isSay( open, "ok" ) && open.data.kind == "image" && open.data.app == "gwenview" );
+
+// ---- emoji ----
+em = new bxos.models.emoji.Emoji( nothing );
+rocket = em.list( "rocket", "", 5 );
+testkit.check( "emoji: a name match comes first", isSay( rocket, "ok" ) && rocket.data.emoji[ 1 ].emoji == "🚀" );
+testkit.check( "emoji: an unknown category is a usage error", isSay( em.list( "", "nope", 5 ), "usage" ) );
+testkit.check( "emoji: copy without wl-copy is a precondition", isSay( em.copy( "🎉" ), "precondition" ) );
+testkit.check( "emoji: the picker without rofimoji is a precondition", isSay( em.picker(), "precondition" ) );
+testkit.check( "emoji: the picker runs rofimoji", isSay( new bxos.models.emoji.Emoji( everything ).picker(), "ok" ) );
+
+// ---- clipboard ----
+cb = new bxos.models.clipboard.Clipboard( nothing );
+cs = cb.status();
+testkit.check( "clipboard: status says what is missing", isSay( cs, "ok" ) && cs.data.cliphist == false && cs.data.entries == 0 );
+testkit.check( "clipboard: list without cliphist is a precondition", isSay( cb.list( "", 5 ), "precondition" ) );
+testkit.check( "clipboard: an id that is not a number is a usage error", isSay( cb.pin( "x", "" ), "usage" ) && isSay( cb.save( "x", "" ), "usage" ) && isSay( cb.delete( "x", true ), "usage" ) );
+testkit.check( "clipboard: pick without the tools is a precondition", isSay( cb.pick(), "precondition" ) );
+testkit.check( "clipboard: clear without --yes is a plan", isSay( new bxos.models.clipboard.Clipboard( everything ).clear( false ), "plan" ) );
+
+// ---- forcequit ----
+fq = new bxos.models.forcequit.ForceQuit( nothing );
+testkit.check( "forcequit: an unknown verb is a usage error", isFail( fq.run( [ "bogus" ] ), "usage" ) );
+testkit.check( "forcequit: quit needs an app", isFail( fq.run( [ "quit" ] ), "usage" ) );
+testkit.check( "forcequit: --pick without hyprctl is a precondition", isSay( fq.run( [], false, false, true ), "precondition" ) );
+testkit.check( "forcequit: a process that does not exist is a precondition", isFail( fq.run( [ "quit", "pid:999999" ] ), "precondition" ) );
+
+// ---- window and overview ----
+wm = new bxos.models.mac.WindowModel( nothing );
+testkit.check( "window: without hyprctl it is a precondition", isSay( wm.window( "status" ), "precondition" ) );
+wv = new bxos.models.mac.WindowModel( everything );
+testkit.check( "window: an unknown action is a usage error", isSay( wv.window( "nonsense" ), "usage" ) );
+testkit.check( "window: a bad address is a usage error", isSay( wv.window( "restore:zzz" ), "usage" ) );
+testkit.check( "window: minimize dispatches through hyprctl", isSay( wv.window( "minimize" ), "ok" ) );
+mon = { x: 0, y: 0, width: 1920, height: 1080, scale: 1, reserved: [ 0, 40, 0, 0 ] };
+testkit.check( "window: snap max fills the usable area", wv.snapBox( mon, "max" ).w == 1896 );
+ov = new bxos.models.mac.OverviewModel( nothing );
+testkit.check( "overview: without hyprctl it is a precondition", isSay( ov.overview( false ), "precondition" ) );
+ovr = new bxos.models.mac.OverviewModel( everything ).overview( false );
+testkit.check( "overview: it toggles hyprexpo", isSay( ovr, "ok" ) && ovr.data.argv.toList( " " ) == "hyprctl dispatch hyprexpo:expo toggle" );
+testkit.check( "overview: setup without hyprpm is a precondition", isSay( new bxos.models.mac.OverviewModel( function( a, t ) { return { exitCode: find( "hyprpm", a.toList( " " ) ) ? 1 : 0, timeout: false, output: "" }; } ).overview( true ), "precondition" ) );
+
+// ---- record ----
+rc = new bxos.models.record.Record( everything );
+testkit.check( "record: a bare --webcam is the bottom right", rc.cornerFor( true ) == "bottom-right" && rc.cornerFor( "" ) == "bottom-right" && rc.cornerFor( "top-left" ) == "top-left" );
+testkit.check( "record: an unknown audio source is a usage error", isSay( rc.start( false, true, "both" ), "usage" ) );
+testkit.check( "record: an unknown webcam corner is a usage error", isSay( rc.start( false, true, "", "middle" ), "usage" ) );
+testkit.check( "record: delete of an unknown id is a precondition", isSay( new bxos.models.record.Record( everything ).delete( "nope", true ), "precondition" ) );
+
+// ---- media ----
+md = new bxos.models.media.Media( nothing );
+testkit.check( "media: an unknown verb is a usage error", isSay( md.run( [ "dance" ], "" ), "usage" ) );
+testkit.check( "media: without playerctl it is a precondition", isSay( md.run( [ "next" ], "" ), "precondition" ) );
+testkit.check( "media: a bad seek is a usage error", isSay( new bxos.models.media.Media( everything ).run( [ "seek", "abc" ], "" ), "usage" ) );
+
+// ---- screenshot and qr ----
+ss = new bxos.models.screenshot.Screenshot( nothing );
+testkit.check( "screenshot: a switch must be on or off", isSay( ss.settings( { copy: "maybe" } ), "usage" ) );
+testkit.check( "qr: without qrencode it is a precondition", isSay( ss.qrMake( "hello", "" ), "precondition" ) );
+testkit.check( "screenshot: OCR without tesseract is a precondition", isSay( ss.ocr( false ), "precondition" ) );
+
+// ---- browser and files ----
+pg = new bxos.models.programs.Programs( nothing );
+testkit.check( "browser: no default browser is a precondition", isSay( pg.browserPrivate( "", true ), "precondition" ) );
+testkit.check( "files: a folder that is not there is a precondition", isSay( pg.filesHere( tmp & "/nope", true ), "precondition" ) );
+
+// ---- the command classes: usage lines from describe() and the words checked by CommandInput ----
+function usageOf( path ) { return bxos.CommandFactory::make( path, "" ).usageLine(); }
+testkit.check( "usage: record start", usageOf( "record start" ) == "Usage: bxos record start [screen|audio|camera]" );
+testkit.check( "usage: clipboard delete needs --yes", usageOf( "clipboard delete" ) == "Usage: bxos clipboard delete ID [--yes]" );
+testkit.check( "usage: window snap lists the positions", usageOf( "window snap" ) == "Usage: bxos window snap left|right|top|bottom|tl|tr|bl|br|max" );
+testkit.check( "usage: qr takes the text", usageOf( "qr" ) == "Usage: bxos qr TEXT" );
+testkit.check( "usage: media volume", usageOf( "media volume" ) == "Usage: bxos media volume [VALUE] [STEP]" );
+testkit.check( "usage: the share group names its verbs", usageOf( "share" ) == "Usage: bxos share [file|folder|clipboard|receive]" );
+testkit.check( "usage: forcequit quit needs an app", usageOf( "forcequit quit" ) == "Usage: bxos forcequit quit TARGET... [--yes]" );
+function problemOf( path, words ) { return new bxos.core.CommandInput( words, {}, bxos.CommandFactory::make( path, "" ).describe().arguments ).problem(); }
+testkit.check( "input: a snap position outside the list is refused", len( problemOf( "window snap", [ "middle" ] ) ) > 0 && problemOf( "window snap", [ "left" ] ) == "" );
+testkit.check( "input: record rename needs an id and a name", len( problemOf( "record rename", [ "only-id" ] ) ) > 0 && problemOf( "record rename", [ "id", "my", "name" ] ) == "" );
+testkit.check( "input: a webcam verb takes no extra word", len( problemOf( "webcam toggle", [ "now" ] ) ) > 0 );
+testkit.check( "input: record start takes screen, audio or camera", len( problemOf( "record start", [ "movie" ] ) ) > 0 && problemOf( "record start", [] ) == "" );
+testkit.check( "input: share file takes any number of paths", problemOf( "share file", [ "a", "b", "c" ] ) == "" );
+testkit.check( "input: the browser needs the word private", len( problemOf( "browser", [] ) ) > 0 && problemOf( "browser", [ "private", "https://x.org" ] ) == "" );
+testkit.done( "tools models tests passed" );

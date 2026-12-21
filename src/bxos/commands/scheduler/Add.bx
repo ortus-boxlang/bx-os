@@ -1,0 +1,43 @@
+/**
+ * `bxos scheduler add NAME --when=WHEN -- COMMAND...`: adds a task of your own.
+ * A thin handler with one special case: everything after `--` belongs to the task's command, so it is read from the raw program
+ * arguments (server.cli.args) and not from the checked words. Hands the task to bxos.models.scheduler.Scheduler.
+ */
+class extends="bxos.core.BaseCommand" {
+
+	/**
+	 * Describes the command for help, the docs and input checking.
+	 *
+	 * @return The command description (see bxos.core.CommandSchema).
+	 */
+	function describe() {
+		return {
+			summary: "Adds a task of your own: NAME, when it runs, and the command after --.",
+			mutates: true,
+			arguments: [ { name: "name", required: true }, { name: "command", required: false, variadic: true } ],
+			flags: [
+				{ name: "when", type: "value", desc: "When the task runs, like daily 02:30 or every 2 hours" },
+				{ name: "group", type: "value", desc: "The group of the new task" },
+				{ name: "notify", type: "value", desc: "When to notify: failure, attention, always or never" },
+				{ name: "timeout", type: "value", desc: "Seconds a run may take before it is stopped (default 3600)" }
+			],
+			examples: [ 'bxos scheduler add photos-to-nas --when="daily 23:00" --group=sync -- rsync -a ~/Pictures nas:/photos', 'bxos scheduler add tidy-downloads --when="weekly sun 10:00" -- bxos files tidy' ],
+			note: "WHEN is every N minutes, every N hours, hourly, daily HH:MM, weekdays HH:MM, weekly DAY HH:MM or cron M H DOM MON DOW. The words after -- are the command: bxos words run with this BxOS, anything else is a program."
+		};
+	}
+
+	/**
+	 * Runs the command.
+	 *
+	 * @param input The checked CommandInput.
+	 *
+	 * @return The exit code.
+	 */
+	function run( input ) {
+		var raw = server.cli.args ?: [];
+		var dash = arrayFind( raw, "--" );
+		var command = dash ? raw.slice( dash + 1 ) : [];
+		var model = new bxos.models.scheduler.Scheduler( variables.cli );
+		return show( model.add( input.argument( "name" ), input.option( "when" ), input.option( "group" ), input.option( "notify", "failure" ), int( val( input.option( "timeout", 3600 ) ) ), command ), input );
+	}
+}

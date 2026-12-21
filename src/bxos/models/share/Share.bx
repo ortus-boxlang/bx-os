@@ -1,0 +1,125 @@
+// `bxos share file [PATH...]|folder [PATH]|clipboard [--to=DEVICE]` and `bxos share receive`: send to a phone or a computer nearby with
+// LocalSend. Sending uses LocalSend's own command line, `localsend-cli send [--to DEVICE] PATH...` (LocalSend 1.18 and later): without --to it
+// lists the devices it finds and you pick one, so it runs in a terminal (the menu opens one). Without a path, a file chooser asks (kdialog when
+// installed, else zenity). `clipboard` sends what you copied as a text file. `receive` opens the LocalSend app, which receives.
+// Exit: 0 done (or nothing chosen), 2 usage, 4 precondition (no LocalSend, no file chooser, no clipboard tool), 6 failed.
+/**
+ * The logic of `bxos share`: sends files, a folder or the clipboard to a nearby device with LocalSend's command line, or opens the LocalSend app to receive.
+ * Reports through BaseModel (it never prints or exits). Used by bxos.commands.share (one class per verb).
+ */
+class extends="bxos.core.BaseModel" {
+	/**
+	 * Creates the model.
+	 *
+	 * @param runner A function( argv, timeout ) that replaces the real process in tests ("" runs for real).
+	 *
+	 * @return The model.
+	 */
+	function init( runner = "" ) {
+		variables.out = outcome();
+		variables.proc = new bxos.util.Proc( arguments.runner );
+		return this;
+	}
+
+	/**
+	 * The message for a missing localsend-cli.
+	 *
+	 * @return A sentence that says where to get it.
+	 */
+	function cliMissing() {
+		return "localsend-cli (LocalSend's command line, 1.18 and later) is not installed. Get it from the LocalSend releases page "
+		& "(github.com/localsend/localsend/releases, the CLI tarball) or with Homebrew (brew install localsend-cli). Meanwhile: bxos share receive opens the app";
+	}
+
+	// The paths a file chooser returns ([] when you cancel). folder picks one directory.
+	/**
+	 * Asks for files or a folder with kdialog or zenity.
+	 *
+	 * @param folder True to pick one folder, false to pick files.
+	 *
+	 * @return A struct { error, paths }: error is set when there is no file chooser; paths is empty when you cancel.
+	 */
+	function choose( folder ) {
+		var argv = [];
+		if ( variables.proc.has( "kdialog" ) ) argv = arguments.folder ? [ "kdialog", "--getexistingdirectory", "." ] : [ "kdialog", "--getopenfilename", ".", "--multiple", "--separate-output" ];
+		else if ( variables.proc.has( "zenity" ) ) argv = arguments.folder ? [ "zenity", "--file-selection", "--directory" ] : [ "zenity", "--file-selection", "--multiple", "--separator=" & chr( 10 ) ];
+		else return { error: "no file chooser: give the path (bxos share file PATH), or install zenity", paths: [] };
+		var r = variables.proc.exec( argv, 600 );
+		if ( r.exitCode != 0 ) return { error: "", paths: [] };
+		return { error: "", paths: listToArray( trim( r.output ), chr( 10 ) ).map( function( p ) { return trim( p ); } ).filter( function( p ) { return len( p ); } ) };
+	}
+
+	// The argv that sends the paths.
+	/**
+	 * The argv that sends the paths with localsend-cli.
+	 *
+	 * @param paths The files or folders to send.
+	 * @param to The device name; empty to pick one on the terminal.
+	 *
+	 * @return The argv array.
+	 */
+	function sendArgv( paths, to ) {
+		var argv = [ "localsend-cli", "send" ];
+		if ( len( arguments.to ) ) { argv.append( "--to" ); argv.append( arguments.to ); }
+		for ( var p in arguments.paths ) argv.append( p );
+		return argv;
+	}
+
+	/**
+	 * Sends files, a folder or the clipboard, or opens LocalSend to receive (`share file|folder|clipboard|receive`).
+	 *
+	 * @param words The verb and its paths: [ "file", "a.pdf" ], [ "folder" ], [ "clipboard" ] or [ "receive" ].
+	 * @param to The device name; empty to pick one.
+	 * @param dry True to print the command and send nothing.
+	 *
+	 * @return The recorded result (see bxos.core.Outcome): a struct whose call and code say how it ended.
+	 */
+	function run( words, to, dry ) {
+		var verb = arguments.words.len() ? arguments.words[ 1 ] : "";
+		var rest = [];
+		for ( var i = 2; i <= arguments.words.len(); i++ ) rest.append( arguments.words[ i ] );
+		if ( verb == "receive" && !rest.len() ) return receive( arguments.dry );
+		if ( !arrayFind( [ "file", "folder", "clipboard" ], verb ) || ( verb == "clipboard" && rest.len() ) || ( verb == "folder" && rest.len() > 1 ) ) return variables.out.usage( "Usage: bxos share file [PATH...]|folder [PATH]|clipboard [--to=DEVICE] | receive" );
+		if ( !variables.proc.has( "localsend-cli" ) ) return variables.out.precondition( cliMissing() );
+		var paths = rest;
+		if ( verb == "clipboard" ) {
+			if ( !variables.proc.has( "wl-paste" ) ) return variables.out.precondition( "wl-paste is not installed (wl-clipboard)" );
+			var tmp = reReplace( getTempDirectory(), "/+$", "" ) & "/bxos-clipboard-" & dateTimeFormat( now(), "yyyyMMdd-HHmmss" ) & ".txt";
+			if ( !arguments.dry ) {
+				var c = variables.proc.exec( [ "wl-paste", "--no-newline" ], 10 );
+				if ( c.exitCode != 0 ) return variables.out.precondition( "the clipboard is empty" );
+				fileWrite( tmp, c.output );
+			}
+			paths = [ tmp ];
+		} else if ( !paths.len() ) {
+			var ch = choose( verb == "folder" );
+			if ( len( ch.error ) ) return variables.out.precondition( ch.error );
+			if ( !ch.paths.len() ) return variables.out.say( "ok", { sent: false }, false, [ "Nothing chosen." ] );
+			paths = ch.paths;
+		}
+		for ( var p in paths ) if ( !arguments.dry && verb != "clipboard" && !fileExists( p ) && !directoryExists( p ) ) return variables.out.precondition( p & " was not found" );
+		var argv = sendArgv( paths, arguments.to );
+		var data = { what: verb, paths: paths, to: arguments.to, command: argv.toList( " " ) };
+		if ( arguments.dry ) return variables.out.say( "ok", data, false, [ "Dry run: " & argv.toList( " " ), "Nothing was changed." ], true );
+		// interactive: the device list and the progress are LocalSend's own, on this terminal
+		var run = [ "sh", "-c", 'exec "$@" < /dev/tty > /dev/tty 2>&1', "_" ];
+		for ( var a in argv ) run.append( a );
+		var r = variables.proc.exec( run, 3600 );
+		if ( r.exitCode != 0 ) return variables.out.say( "failed", data, false, [ "error: localsend-cli exited " & r.exitCode ] );
+		return variables.out.say( "ok", data, false, [ "Sent." ] );
+	}
+
+	/**
+	 * Opens the LocalSend app so this computer can receive (`share receive`).
+	 *
+	 * @param dry True to print what would happen and open nothing.
+	 *
+	 * @return The recorded result (see bxos.core.Outcome): a struct whose call and code say how it ended.
+	 */
+	function receive( dry ) {
+		if ( !variables.proc.has( "localsend" ) ) return variables.out.precondition( "LocalSend is not installed: bxos install localsend" );
+		if ( arguments.dry ) return variables.out.say( "ok", {}, false, [ "Dry run: would open LocalSend to receive", "Nothing was changed." ], true );
+		variables.proc.exec( [ "sh", "-c", 'setsid localsend >/dev/null 2>&1 &' ], 10 );
+		return variables.out.say( "ok", { opened: true }, false, [ "LocalSend is open: send from the other device to this one." ] );
+	}
+}

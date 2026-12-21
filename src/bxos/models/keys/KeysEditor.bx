@@ -1,0 +1,118 @@
+/**
+ * The logic of `bxos keys set|reset|conflicts`: change the keys of BxOS's bindings, safely.
+ *
+ * keys set ID KEYS (for example keys set ai-shell Super+Alt+Y): only bindings can change (the Cmd-style remaps are xremap's).
+ * Refused (precondition) when the combo is invalid, another binding already uses it or xremap rewrites it; force allows a clash with a line in
+ * YOUR hyprland files (never with another BxOS binding). keys reset ID goes back to the default keys. keys conflicts lists double use of a combo:
+ * inside the table, a binding on a key xremap rewrites (only in the styles that remap it), and between the table, the remaps and your own hl.bind lines.
+ * Overrides live in ~/.config/bxos/shortcuts.json (written through the config service). They take effect when `keys apply --yes`
+ * rewrites the Hyprland module. Results: ok, plan without --yes, precondition (invalid or a conflict), failed (write failed).
+ * The scan of your own files is a best-effort read of `hl.bind( ... )` lines (mainMod and quoted names), not a Lua parser.
+ * Used by bxos.commands.keys (Set, Reset, Conflicts).
+ */
+class extends="bxos.core.BaseModel" {
+
+	/**
+	 * Creates the model.
+	 *
+	 * @return The model.
+	 */
+	function init() {
+		variables.out = outcome();
+		variables.config = new bxos.ConfigService().quiet( true );
+		variables.sc = new bxos.models.keys.Shortcuts();
+		return this;
+	}
+
+	function file() { return variables.sc.overridesFile(); }
+
+	// The combos of the hl.bind lines in your Hyprland files (bxos.lua is ours and skipped): [ { combo, file, line } ].
+	function userBinds() {
+		var out = [];
+		var dir = variables.config.cfgHome() & "/hypr";
+		if ( !directoryExists( dir ) ) return out;
+		for ( var f in directoryList( dir, false, "name" ) ) {
+			if ( right( f, 4 ) != ".lua" || f == "bxos.lua" ) continue;
+			for ( var b in new bxos.util.Lua().binds( fileRead( dir & "/" & f ) ) ) {
+				var norm = b.tokens.len() > 0 ? variables.sc.normalize( b.tokens.toList( "+" ) ) : "";
+				if ( len( norm ) ) out.append( { combo: norm, file: f, line: b.line } );
+			}
+		}
+		return out;
+	}
+
+	// Conflicts of the current table (the style that is on): { within, remapShadows, user } (see Shortcuts.conflicts).
+	function scan() {
+		return variables.sc.conflicts( userBinds() );
+	}
+
+	/**
+	 * Lists double use of a key combination: inside the table, a binding on a key xremap rewrites, and against your own hl.bind lines.
+	 *
+	 * @return The recorded result (ok): data { ok, style, within, remapShadows, user }.
+	 */
+	function conflicts() {
+		var sc = scan();
+		var lines = [];
+		for ( var w in sc.within ) lines.append( "Two BxOS bindings share " & w.combo & ": " & w.ids.toList( ", " ) );
+		for ( var m in sc.remapShadows ) lines.append( m.id & " (" & m.combo & ") never fires: xremap turns that key into another one first (" & m.remap & ")" );
+		for ( var u in sc.user ) lines.append( u.id & " (" & u.combo & ") is also bound in your " & u.file & " line " & u.line );
+		if ( !lines.len() ) lines.append( "No conflicts." );
+		return variables.out.say( "ok", { ok: !( sc.within.len() || sc.remapShadows.len() || sc.user.len() ), style: variables.sc.style().style, within: sc.within, remapShadows: sc.remapShadows, user: sc.user }, false, lines );
+	}
+
+	function writeOverrides( data ) {
+		var body = serializeJSON( arguments.data ) & chr( 10 );
+		return variables.config.writeText( "shortcuts-overrides", file(), body ) == 0;
+	}
+
+	/**
+	 * Changes the keys of one BxOS binding (an override in shortcuts.json).
+	 *
+	 * @param id The binding id from `keys show`.
+	 * @param keys The new combination, for example Super+Alt+Y.
+	 * @param yes True to write; without it the plan is recorded.
+	 * @param force True to allow a clash with a line in your own Hyprland files.
+	 *
+	 * @return The recorded result: ok, plan, precondition (unknown id, invalid keys, a clash) or failed (write failed).
+	 */
+	function setKeys( id, keys, yes, force ) {
+		var row = {};
+		for ( var r in variables.sc.table() ) if ( r.id == arguments.id ) row = r;
+		if ( structIsEmpty( row ) ) return variables.out.say( "precondition", { error: "Unknown binding" }, false, [ "error: unknown binding " & arguments.id & ". See: bxos keys show" ] );
+		if ( row.kind == "remap" ) return variables.out.say( "precondition", { error: "Not editable" }, false, [ "error: " & arguments.id & " is a Cmd-style remap handled by xremap; only the bindings can be changed" ] );
+		var parsed = variables.sc.parseKeys( arguments.keys );
+		if ( !parsed.ok ) return variables.out.say( "precondition", { error: parsed.error }, false, [ "error: " & parsed.error ] );
+		var combo = variables.sc.normalize( arguments.keys );
+		for ( var other in variables.sc.table() ) {
+			if ( other.id == arguments.id || !len( other.keys ) || variables.sc.normalize( other.keys ) != combo ) continue;
+			if ( other.kind == "remap" ) return variables.out.say( "precondition", { error: "Rewritten by xremap (" & other.id & ")" }, false, [ "error: " & arguments.keys & " is rewritten by xremap in the " & variables.sc.style().style & " style (" & other.action & "), so a binding on it would never fire" ] );
+			return variables.out.say( "precondition", { error: "Used by " & other.id }, false, [ "error: " & arguments.keys & " is already used by " & other.id & " (" & other.action & ")" ] );
+		}
+		var clash = userBinds().filter( function( ub ) { return ub.combo == combo; } );
+		if ( clash.len() && !arguments.force ) return variables.out.say( "precondition", { error: "Used in your files", file: clash[ 1 ].file, line: clash[ 1 ].line }, false, [ "error: " & arguments.keys & " is already bound in your " & clash[ 1 ].file & " line " & clash[ 1 ].line & " (add --force to use it anyway)" ] );
+		var data = { id: arguments.id, keys: arguments.keys, was: row.keys };
+		if ( !arguments.yes ) return variables.out.plan( row.action & " changes from " & ( len( row.keys ) ? row.keys : "no keys" ) & " to " & arguments.keys, data, false, false, [], "Add --yes to apply, then: bxos keys apply --yes" );
+		var cur = variables.sc.loadOverrides();
+		cur[ arguments.id ] = arguments.keys;
+		if ( !writeOverrides( cur ) ) return variables.out.say( "failed", { error: "Could not write " & file() }, false, [ "error: could not write " & file() ] );
+		return variables.out.say( "ok", data, false, [ row.action & " is now " & arguments.keys & ". Write it into the BxOS shell: bxos keys apply --yes" ] );
+	}
+
+	/**
+	 * Puts one binding back to its default keys.
+	 *
+	 * @param id The binding id.
+	 * @param yes True to write; without it the plan is recorded.
+	 *
+	 * @return The recorded result: ok, plan or precondition (the binding has no custom keys).
+	 */
+	function reset( id, yes ) {
+		var cur = variables.sc.loadOverrides();
+		if ( !structKeyExists( cur, arguments.id ) ) return variables.out.say( "precondition", { error: "No override" }, false, [ "error: " & arguments.id & " has no custom keys" ] );
+		if ( !arguments.yes ) return variables.out.plan( arguments.id & " goes back to its default keys.", { id: arguments.id }, false );
+		structDelete( cur, arguments.id );
+		if ( !writeOverrides( cur ) ) return variables.out.say( "failed", { error: "Could not write " & file() }, false, [ "error: could not write " & file() ] );
+		return variables.out.say( "ok", { id: arguments.id }, false, [ arguments.id & " is back to its default keys. Write it: bxos keys apply --yes" ] );
+	}
+}

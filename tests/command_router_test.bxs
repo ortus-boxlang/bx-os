@@ -1,0 +1,18 @@
+// CommandRouter and the generated index: every command class resolves, describes itself validly and the index is current. Run from src/: (cd src && matchbox ../tests/command_router_test.bxs)
+testkit = new lib.Check( "command router" );
+index = bxos.CommandIndex::all();
+testkit.check( "the index lists the commands", structCount( index ) >= 1 );
+found = bxos.core.CommandRouter::resolve( [ "power", "lid", "ac", "lock" ] );
+testkit.check( "the longest command path wins", found.path == "power lid" && found.used == 2 );
+testkit.check( "an unknown word does not resolve", bxos.core.CommandRouter::resolve( [ "nonsense" ] ).path == "" );
+testkit.check( "dispatch returns -1 for an unknown command", bxos.core.CommandRouter::dispatch( [ "nonsense" ], {}, new bxos.util.Cli( "test" ) ) == -1 );
+allValid = true;
+for ( path in index ) {
+	command = bxos.CommandFactory::make( path );
+	if ( !isObject( command ) ) { allValid = false; println( "no class for " & path ); continue; }
+	problems = bxos.core.CommandSchema::validate( path, command.describe() );
+	if ( problems.len() ) { allValid = false; println( problems.toList( "; " ) ); }
+	if ( serializeJSON( command.describe() ) != serializeJSON( index[ path ] ) ) { allValid = false; println( "index out of date for " & path & " (run tools/gen-commands.sh)" ); }
+}
+testkit.check( "every indexed command has a class, a valid description and a current index entry", allValid );
+testkit.done( "command router tests passed" );

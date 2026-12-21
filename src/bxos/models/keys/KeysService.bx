@@ -1,0 +1,122 @@
+/**
+ * The logic of `bxos keys check|apply`: puts the shared shortcut table on this machine.
+ * Files (xremap config, Hyprland binds) go through the config service (backup, journal, drift), which prints its own progress lines unless quiet.
+ * Results: check 0 all in place, 1 something missing or drifted; apply 0 done, 2 no --yes, 4 precondition, 8 drift without --force, 9 write failed.
+ * Used by bxos.commands.keys (Check and Apply), bxos.models.keys.MacKeys and bxos.models.setup.Setup.
+ */
+class extends="bxos.core.BaseModel" {
+
+	/**
+	 * Creates the model.
+	 *
+	 * @param runner A command runner for tests (default: run real programs).
+	 * @param quiet True to silence the config service and the notes (for --json and for callers that print their own text).
+	 *
+	 * @return The model.
+	 */
+	function init( runner = "", quiet = false ) {
+		variables.out = outcome();
+		variables.notes = [];
+		variables.quiet = arguments.quiet;
+		variables.inst = new bxos.Installer( arguments.runner );
+		variables.config = new bxos.ConfigService().quiet( arguments.quiet );
+		variables.sc = new bxos.models.keys.Shortcuts();
+		return this;
+	}
+
+	// State of every managed piece: [ { name, target, state } ]. state: clean, missing, outdated, drifted, blocked.
+	function states() {
+		var out = [];
+		for ( var e in variables.sc.entries( variables.config.cfgHome() ) ) out.append( { name: e.name, target: e.target, state: variables.config.configState( e ) } );
+		out.append( hyprlandLoad() );
+		return out;
+	}
+
+	// Whether the user's hyprland.lua loads the managed module: clean, not-loaded, or skipped (no hyprland.lua, e.g. before `setup hyprland`).
+	// `keys apply --yes` adds the one line when it is missing (hyprlandAdd); the rest of the file is never touched. A commented line does not count.
+	function hyprlandLoad() {
+		var file = variables.config.cfgHome() & "/hypr/hyprland.lua";
+		var st = "skipped";
+		if ( fileExists( file ) ) {
+			st = "not-loaded";
+			for ( var line in listToArray( fileRead( file ), chr( 10 ), true ) ) {
+				var t = trim( line );
+				if ( t == variables.sc.hyprlandLoadLine() || t == replace( variables.sc.hyprlandLoadLine(), '"', "'", "all" ) ) { st = "clean"; break; }
+			}
+		}
+		return { name: "hyprland.lua", target: file, state: st };
+	}
+
+	// Adds the load line to the end of the user's hyprland.lua, once, with a comment saying where it came from. The file is backed up first
+	// (~/.local/state/bxos/backups/hyprland.lua) and written as it was, byte for byte, plus the block. Returns an exit code.
+	function hyprlandAdd( yes, dryRun ) {
+		var hl = hyprlandLoad();
+		var text = fileRead( hl.target );
+		var block = "-- BxOS: loads ~/.config/hypr/bxos.lua (shortcuts, the Noctalia bar and rules). Added by `bxos keys apply`; delete these two lines to stop." & chr( 10 ) & variables.sc.hyprlandLoadLine() & chr( 10 );
+		var content = text & ( len( text ) && right( text, 1 ) != chr( 10 ) ? chr( 10 ) : "" ) & ( len( text ) ? chr( 10 ) : "" ) & block;
+		var entry = { name: "hyprland.lua", target: hl.target, mode: variables.config.modeOf( hl.target ), content: content, rc: true };
+		return variables.config.configWrite( entry, content, "add the load line to", yes, dryRun );
+	}
+
+	/**
+	 * Checks that every managed file is in place.
+	 *
+	 * @return The recorded result: ok when all are in place (code 0), else the code 1 (something is missing or drifted). Data { items }.
+	 */
+	function check() {
+		var rows = states();
+		var bad = rows.filter( function( r ) { return r.state != "clean" && r.state != "skipped"; } );
+		var lines = [];
+		for ( var r in rows ) lines.append( r.name & ": " & r.state & " (" & r.target & ")" );
+		return variables.out.say( bad.len() ? 1 : 0, { items: rows }, false, lines );
+	}
+
+	/**
+	 * Writes the shortcut table into the xremap config and the Hyprland module through the config service.
+	 *
+	 * @param yes True to write; without it the plan is shown (exit 2).
+	 * @param dryRun True to show what would change.
+	 * @param force True to overwrite files you edited.
+	 *
+	 * @return The recorded result: the code is the worst of the files (0 done, 2 no --yes, 4 precondition, 8 drift without --force, 9 write failed). Data { applied }.
+	 */
+	function apply( yes, dryRun, force ) {
+		variables.notes = [];
+		if ( variables.inst.isRoot() ) return variables.out.say( "precondition", { errors: [ "Run as a regular user" ] }, false, [ "error: Run as a regular user" ] );
+		var keyStyle = new bxos.KeyStyle();
+		if ( yes && !dryRun && !fileExists( keyStyle.file() ) ) keyStyle.write( {} );
+		var worst = 0;
+		var changed = false;
+		for ( var e in variables.sc.entries( variables.config.cfgHome() ) ) {
+			if ( variables.config.configState( e ) != "clean" ) changed = true;
+			var c = variables.config.configApply( e, yes, dryRun, force );
+			if ( c != 0 ) worst = max( worst, c );
+		}
+		if ( worst == 2 ) progress( "Nothing changed. Pass --yes to proceed." );
+		if ( hyprlandLoad().state == "not-loaded" ) {
+			var hc = hyprlandAdd( yes, dryRun );
+			if ( hc != 0 ) worst = max( worst, hc );
+		}
+		// a running xremap reads its config only at start: when a key file changed, restart it so the keys (and the Alt and Win swap) take effect now
+		if ( worst == 0 && yes && !dryRun && changed ) {
+			var sd = new bxos.util.Systemd( variables.inst.proc() );
+			if ( sd.isActive( "xremap", true ) ) {
+				var rr = variables.inst.proc().exec( sd.argv( "restart", [ "xremap.service" ], true ), 30 );
+				progress( rr.exitCode == 0 ? "xremap restarted: the new keys are live" : "xremap did not restart (systemctl --user restart xremap)" );
+			}
+		}
+		if ( worst == 0 && yes && !dryRun ) progress( "Note: xremap and the desktop pick the new keys up at their next restart or login. Hyprland loads the module through the line in hyprland.lua (reload it: hyprctl reload)." );
+		return variables.out.say( worst, { applied: worst == 0 }, false, variables.notes, dryRun );
+	}
+
+	/**
+	 * Keeps one progress line for the result (nothing when the caller asked for quiet).
+	 *
+	 * @param text The line.
+	 *
+	 * @return Nothing.
+	 */
+	function progress( text ) {
+		if ( !variables.quiet ) variables.notes.append( arguments.text );
+	}
+}
