@@ -1,25 +1,64 @@
-// What input devices are plugged in or paired: Apple Magic Mouse, Magic Trackpad and Magic Keyboard, and Logitech mice, keyboards and receivers.
-// No root and no external tool is needed: the kernel's sysfs says it all (`bluetoothctl` and `upower` only add to it when they are installed).
-//   /sys/bus/hid/devices/BUS:VENDOR:PRODUCT.N/uevent    HID_ID (bus, vendor, product), HID_NAME, DRIVER; power_supply/*/capacity is the kernel's battery
-//   /sys/class/input/inputN/{name,id/vendor,id/bustype}  the same devices as the input layer sees them (a second source)
-//   bluetoothctl devices                                 paired devices that are not connected now
-//   upower -e, upower -i PATH                            battery of a device the kernel did not give one for
-// A device is Apple when the vendor is 05AC and the name has "Magic" in it, Logitech when the vendor is 046D. Product ids are never hard-coded.
-// The kind comes from the name (a guess, said so wherever it is shown): apple-mouse, apple-trackpad, apple-keyboard, logitech-mouse,
-// logitech-keyboard, logitech-receiver, other. Bus 0005 is Bluetooth, 0003 USB.
-// Test overrides (a fake sysfs): BXOS_SYS_HID (default /sys/bus/hid/devices), BXOS_SYS_INPUT (/sys/class/input), BXOS_SYS_MODULE (/sys/module),
-// BXOS_HID_DRIVERS (/sys/bus/hid/drivers), BXOS_UDEV_DIR (default: /usr/lib/udev/rules.d and /etc/udev/rules.d).
+/**
+ * What input devices are plugged in or paired: Apple Magic Mouse, Magic Trackpad and Magic Keyboard, and Logitech mice, keyboards and receivers.
+ * No root and no external tool is needed: the kernel's sysfs says it all (`bluetoothctl` and `upower` only add to it when they are installed).
+ *   /sys/bus/hid/devices/BUS:VENDOR:PRODUCT.N/uevent    HID_ID (bus, vendor, product), HID_NAME, DRIVER; power_supply/NAME/capacity is the kernel's battery
+ *   /sys/class/input/inputN/{name,id/vendor,id/bustype}  the same devices as the input layer sees them (a second source)
+ *   bluetoothctl devices                                 paired devices that are not connected now
+ *   upower -e, upower -i PATH                            battery of a device the kernel did not give one for
+ * A device is Apple when the vendor is 05AC and the name has "Magic" in it, Logitech when the vendor is 046D. Product ids are never hard-coded.
+ * The kind comes from the name (a guess, said so wherever it is shown): apple-mouse, apple-trackpad, apple-keyboard, logitech-mouse,
+ * logitech-keyboard, logitech-receiver, other. Bus 0005 is Bluetooth, 0003 USB.
+ * Test overrides (a fake sysfs): BXOS_SYS_HID (default /sys/bus/hid/devices), BXOS_SYS_INPUT (/sys/class/input), BXOS_SYS_MODULE (/sys/module),
+ * BXOS_HID_DRIVERS (/sys/bus/hid/drivers), BXOS_UDEV_DIR (default: /usr/lib/udev/rules.d and /etc/udev/rules.d).
+ * Used by bxos.models.input.Input (`bxos input status|offer|apple|logitech`). It only reads; it never prints.
+ */
 class extends="bxos.core.BaseModel" {
+	/**
+	 * Creates the reader.
+	 *
+	 * @param runner Optional fake command runner for tests (default: run the real programs).
+	 *
+	 * @return This object.
+	 */
 	function init( runner = "" ) {
 		variables.environ = new bxos.util.Env();
 		variables.proc = new bxos.util.Proc( arguments.runner );
 		return this;
 	}
 
+	/**
+	 * The sysfs folder of the HID devices.
+	 *
+	 * @return The path (BXOS_SYS_HID overrides /sys/bus/hid/devices).
+	 */
 	function sysHid() { return variables.environ.named( "sysHid", "/sys/bus/hid/devices" ); }
+
+	/**
+	 * The sysfs folder of the input layer devices.
+	 *
+	 * @return The path (BXOS_SYS_INPUT overrides /sys/class/input).
+	 */
 	function sysInput() { return variables.environ.named( "sysInput", "/sys/class/input" ); }
+
+	/**
+	 * The sysfs folder of the kernel modules.
+	 *
+	 * @return The path (BXOS_SYS_MODULE overrides /sys/module).
+	 */
 	function sysModule() { return variables.environ.named( "sysModule", "/sys/module" ); }
+
+	/**
+	 * The sysfs folder of the registered HID drivers.
+	 *
+	 * @return The path (BXOS_HID_DRIVERS overrides /sys/bus/hid/drivers).
+	 */
 	function hidDrivers() { return variables.environ.named( "hidDrivers", "/sys/bus/hid/drivers" ); }
+
+	/**
+	 * The folders that hold udev rules files.
+	 *
+	 * @return An array of paths: BXOS_UDEV_DIR alone when set, else /usr/lib/udev/rules.d and /etc/udev/rules.d.
+	 */
 	function udevDirs() {
 		var one = variables.environ.named( "udevDir", "" );
 		return len( one ) ? [ one ] : [ "/usr/lib/udev/rules.d", "/etc/udev/rules.d" ];
@@ -27,7 +66,13 @@ class extends="bxos.core.BaseModel" {
 
 	// ---- parsing and naming (pure) ----
 
-	// KEY=VALUE lines of a sysfs uevent file as a struct.
+	/**
+	 * Reads the KEY=VALUE lines of a sysfs uevent file.
+	 *
+	 * @param text The file text.
+	 *
+	 * @return A struct of the keys and their values.
+	 */
 	function parseUevent( text ) {
 		var out = {};
 		for ( var line in listToArray( arguments.text, chr( 10 ) ) ) {
@@ -37,7 +82,13 @@ class extends="bxos.core.BaseModel" {
 		return out;
 	}
 
-	// "0005" to "bluetooth". The kernel bus numbers (include/uapi/linux/input.h): 3 USB, 5 Bluetooth, 6 virtual, 0x18 I2C, 0x1C SPI.
+	/**
+	 * Names the bus of a device from the kernel bus number (include/uapi/linux/input.h: 3 USB, 5 Bluetooth, 6 virtual, 0x18 I2C, 0x1C SPI).
+	 *
+	 * @param bus The hex bus number, for example 0005.
+	 *
+	 * @return bluetooth, usb, i2c, spi, virtual or other.
+	 */
 	function transportOf( bus ) {
 		var b = uCase( right( "0000" & arguments.bus, 4 ) );
 		if ( compare( b, "0005" ) == 0 ) return "bluetooth";
@@ -48,19 +99,37 @@ class extends="bxos.core.BaseModel" {
 		return "other";
 	}
 
-	// The last four hex digits of a vendor or product field ("000005AC" to "05AC").
+	/**
+	 * Keeps the last four hex digits of a vendor or product field.
+	 *
+	 * @param value The field, for example 000005AC.
+	 *
+	 * @return Four upper case hex digits, for example 05AC.
+	 */
 	function hex4( value ) {
 		return uCase( right( "0000" & arguments.value, 4 ) );
 	}
 
-	// Pulls BUS, VENDOR and PRODUCT out of a device directory name such as 0005:05AC:0265.0001 ({} when it is not one).
+	/**
+	 * Pulls the bus, vendor and product out of a HID device folder name such as 0005:05AC:0265.0001.
+	 *
+	 * @param dirName The folder name.
+	 *
+	 * @return A struct { bus, vendor, product }, or an empty struct when the name is not one.
+	 */
 	function parseHidName( dirName ) {
 		var m = reFind( "^([0-9A-Fa-f]{4}):([0-9A-Fa-f]{4}):([0-9A-Fa-f]{4})", arguments.dirName, 1, true );
 		if ( !m.pos[ 1 ] ) return {};
 		return { bus: uCase( mid( arguments.dirName, m.pos[ 2 ], 4 ) ), vendor: uCase( mid( arguments.dirName, m.pos[ 3 ], 4 ) ), product: uCase( mid( arguments.dirName, m.pos[ 4 ], 4 ) ) };
 	}
 
-	// Kind of a Logitech device from its name (a guess): logitech-receiver, logitech-keyboard, logitech-mouse or other.
+	/**
+	 * Guesses the kind of a Logitech device from its name.
+	 *
+	 * @param name The device name.
+	 *
+	 * @return logitech-receiver, logitech-keyboard, logitech-mouse or other (a guess).
+	 */
 	function logitechKind( name ) {
 		var n = arguments.name;
 		if ( reFindNoCase( "receiver", n ) ) return "logitech-receiver";
@@ -69,12 +138,25 @@ class extends="bxos.core.BaseModel" {
 		return "other";
 	}
 
-	// True when a Logitech mouse looks like a gaming mouse by its name (G-series, G Pro, Superlight, Lightspeed, "Gaming"): the offer adds libratbag and Piper for it. A guess.
+	/**
+	 * Tells whether a Logitech mouse looks like a gaming mouse by its name (G-series, G Pro, Superlight, Lightspeed, Gaming); the offer then adds libratbag and Piper. A guess.
+	 *
+	 * @param name The device name.
+	 *
+	 * @return True when the name looks like a gaming mouse.
+	 */
 	function gamingGuess( name ) {
 		return reFindNoCase( "(^|[^A-Za-z0-9])G[0-9]{3}[A-Za-z]?([^0-9]|$)|G ?Pro|Superlight|Lightspeed|Gaming|Logitech G ", arguments.name ) > 0;
 	}
 
-	// { vendor: "apple"|"logitech"|"other", kind } for a vendor id and a name. Apple needs "Magic" in the name; other Apple devices are "other".
+	/**
+	 * Tells the vendor and the kind of a device from its vendor id and name. Apple needs "Magic" in the name; other Apple devices are other.
+	 *
+	 * @param vendor The USB or Bluetooth vendor id (05AC is Apple, 046D is Logitech).
+	 * @param name The device name.
+	 *
+	 * @return A struct { vendor: apple, logitech or other, kind }.
+	 */
 	function classify( vendor, name ) {
 		var v = hex4( arguments.vendor );
 		var n = arguments.name;
@@ -86,6 +168,13 @@ class extends="bxos.core.BaseModel" {
 		return { vendor: "other", kind: "other" };
 	}
 
+	/**
+	 * Guesses the kind of an Apple Magic device from its name.
+	 *
+	 * @param name The device name.
+	 *
+	 * @return apple-trackpad, apple-mouse, apple-keyboard or other.
+	 */
 	function appleKind( name ) {
 		if ( findNoCase( "trackpad", arguments.name ) ) return "apple-trackpad";
 		if ( findNoCase( "mouse", arguments.name ) ) return "apple-mouse";
@@ -93,7 +182,13 @@ class extends="bxos.core.BaseModel" {
 		return "other";
 	}
 
-	// A device known only by its Bluetooth name (no vendor id): "Magic ..." is Apple, "Logitech ..." or an MX name is Logitech.
+	/**
+	 * Classifies a device known only by its Bluetooth name (no vendor id): Magic ... is Apple, Logitech ... or an MX name is Logitech.
+	 *
+	 * @param name The Bluetooth name.
+	 *
+	 * @return A struct { vendor, kind } as classify() gives.
+	 */
 	function classifyByName( name ) {
 		var n = arguments.name;
 		if ( findNoCase( "magic", n ) && reFindNoCase( "mouse|trackpad|keyboard", n ) ) return { vendor: "apple", kind: appleKind( n ) };
@@ -101,10 +196,31 @@ class extends="bxos.core.BaseModel" {
 		return { vendor: "other", kind: "other" };
 	}
 
+	/**
+	 * The device kinds in the order a report lists them.
+	 *
+	 * @return An array of kind names.
+	 */
 	function kinds() {
 		return [ "apple-mouse", "apple-trackpad", "apple-keyboard", "logitech-mouse", "logitech-keyboard", "logitech-receiver", "other" ];
 	}
 
+	/**
+	 * Builds the record of one device.
+	 *
+	 * @param id The folder or address that identifies it.
+	 * @param vendor The vendor id.
+	 * @param product The product id.
+	 * @param bus The hex bus number.
+	 * @param name The device name.
+	 * @param kind The kind from classify().
+	 * @param vendorName apple, logitech or other.
+	 * @param source Where it was found: hid, input or bluetooth.
+	 * @param connected False for a paired device that is not connected now.
+	 * @param battery The battery struct from kernelBattery() or noBattery().
+	 *
+	 * @return A struct { id, name, kind, vendor, vendor_id, product_id, transport, battery, battery_status, battery_source, connected, source, gaming }.
+	 */
 	function device( id, vendor, product, bus, name, kind, vendorName, source, connected, battery ) {
 		return {
 			id: arguments.id, name: arguments.name, kind: arguments.kind, vendor: arguments.vendorName, vendor_id: arguments.vendor, product_id: arguments.product,
@@ -113,11 +229,22 @@ class extends="bxos.core.BaseModel" {
 		};
 	}
 
+	/**
+	 * The battery struct for a device without one.
+	 *
+	 * @return A struct { percent: -1, status: "", source: "" }.
+	 */
 	function noBattery() { return { percent: -1, status: "", source: "" }; }
 
 	// ---- reading the system ----
 
-	// The battery the kernel reports under a device directory (power_supply/*/capacity): { percent, status, source }; percent -1 when there is none.
+	/**
+	 * Reads the battery the kernel reports under a device folder (power_supply/NAME/capacity).
+	 *
+	 * @param dir The device folder in sysfs.
+	 *
+	 * @return A struct { percent, status, source }; percent is -1 when there is none.
+	 */
 	function kernelBattery( dir ) {
 		var pd = arguments.dir & "/power_supply";
 		if ( !directoryExists( pd ) ) return noBattery();
@@ -132,7 +259,11 @@ class extends="bxos.core.BaseModel" {
 		return noBattery();
 	}
 
-	// Apple and Logitech devices on the HID bus, one row per physical device (a receiver's several interfaces collapse into one).
+	/**
+	 * Lists the Apple and Logitech devices on the HID bus, one row per physical device (the interfaces of a receiver collapse into one).
+	 *
+	 * @return An array of device records (see device()).
+	 */
 	function hidDevices() {
 		var out = [];
 		var seen = {};
@@ -166,7 +297,13 @@ class extends="bxos.core.BaseModel" {
 		return out;
 	}
 
-	// Apple and Logitech devices the input layer lists that the HID scan did not (name, vendor and bus of /sys/class/input/inputN).
+	/**
+	 * Lists the Apple and Logitech devices the input layer knows that the HID scan did not (name, vendor and bus of /sys/class/input/inputN).
+	 *
+	 * @param known The devices already found, so they are not listed twice.
+	 *
+	 * @return An array of device records.
+	 */
 	function inputClassDevices( known ) {
 		var out = [];
 		var base = sysInput();
@@ -187,7 +324,14 @@ class extends="bxos.core.BaseModel" {
 		return out;
 	}
 
-	// True when a device list has this name, or one that starts with it or that it starts with ("Magic Mouse 2" and "Magic Mouse 2 Touchpad").
+	/**
+	 * Tells whether a device list has this name, or one that starts with it or that it starts with (Magic Mouse 2 and Magic Mouse 2 Touchpad).
+	 *
+	 * @param list An array of device records.
+	 * @param name The name to look for.
+	 *
+	 * @return True when a device matches.
+	 */
 	function haveName( list, name ) {
 		var n = lCase( arguments.name );
 		for ( var d in arguments.list ) {
@@ -197,7 +341,11 @@ class extends="bxos.core.BaseModel" {
 		return false;
 	}
 
-	// `bluetoothctl devices` as [ { mac, name } ] ([] when the tool is missing or fails).
+	/**
+	 * Reads the paired devices from `bluetoothctl devices`.
+	 *
+	 * @return An array of { mac, name }; empty when the tool is missing or fails.
+	 */
 	function bluetoothNames() {
 		var out = [];
 		if ( !variables.proc.has( "bluetoothctl" ) ) return out;
@@ -210,7 +358,13 @@ class extends="bxos.core.BaseModel" {
 		return out;
 	}
 
-	// Paired Bluetooth devices that are Apple or Logitech by name and not already listed (not connected now).
+	/**
+	 * Lists the paired Bluetooth devices that are Apple or Logitech by name and not already listed (they are not connected now).
+	 *
+	 * @param known The devices already found.
+	 *
+	 * @return An array of device records with connected false.
+	 */
 	function bluetoothDevices( known ) {
 		var out = [];
 		for ( var b in bluetoothNames() ) {
@@ -222,7 +376,13 @@ class extends="bxos.core.BaseModel" {
 		return out;
 	}
 
-	// The percentage `upower` knows for a device name ({ percent, status } or percent -1): matches the model name, no other guessing.
+	/**
+	 * Finds the battery percentage that `upower` knows for a device name (it matches the model name, no other guessing).
+	 *
+	 * @param name The device name.
+	 *
+	 * @return A struct { percent, status, source }; percent is -1 when upower knows nothing.
+	 */
 	function upowerBattery( name ) {
 		var res = { percent: -1, status: "", source: "" };
 		if ( !variables.proc.has( "upower" ) ) return res;
@@ -245,8 +405,11 @@ class extends="bxos.core.BaseModel" {
 		return res;
 	}
 
-	// Every Apple and Logitech input device found: [ { id, name, kind, vendor, vendor_id, product_id, transport, battery (-1 unknown), battery_status,
-	// battery_source ("kernel" or "upower"), connected, source ("hid", "input" or "bluetooth"), gaming } ].
+	/**
+	 * Finds every Apple and Logitech input device: the HID bus, the input layer and the paired Bluetooth devices, with batteries from the kernel or upower. Apple first, then Logitech; mice, keyboards, then receivers.
+	 *
+	 * @return An array of device records (see device()).
+	 */
 	function scan() {
 		var out = hidDevices();
 		for ( var d in inputClassDevices( out ) ) out.append( d );
@@ -266,12 +429,25 @@ class extends="bxos.core.BaseModel" {
 		return ordered;
 	}
 
-	// Devices of one vendor ("apple" or "logitech").
+	/**
+	 * Keeps the devices of one vendor.
+	 *
+	 * @param devices An array of device records.
+	 * @param vendor apple or logitech.
+	 *
+	 * @return The matching device records.
+	 */
 	function ofVendor( devices, vendor ) {
 		return arguments.devices.filter( function( d ) { return compare( d.vendor, vendor ) == 0; } );
 	}
 
-	// "Magic Mouse 2 (Bluetooth)": a device for a person.
+	/**
+	 * Writes a device for a person, for example "Magic Mouse 2 (Bluetooth)".
+	 *
+	 * @param d A device record.
+	 *
+	 * @return The text.
+	 */
 	function label( d ) {
 		var t = { bluetooth: "Bluetooth", usb: "USB", i2c: "I2C", spi: "SPI", virtual: "virtual", other: "other bus" };
 		return arguments.d.name & " (" & t[ arguments.d.transport ] & ( arguments.d.connected ? "" : ", paired, not connected" ) & ")";
@@ -279,8 +455,14 @@ class extends="bxos.core.BaseModel" {
 
 	// ---- drivers ----
 
-	// The state of a kernel module: "loaded" (a module in memory), "built-in" (part of the kernel, which lsmod never lists), "available" (on disk, loads when a
-	// device needs it) or "absent". /sys/module/NAME has an initstate file only for a loaded module; /sys/bus/hid/drivers/DRIVER exists once the driver is registered.
+	/**
+	 * Tells the state of a kernel module: loaded (in memory), built-in (part of the kernel, which lsmod never lists), available (on disk, loads when a device needs it) or absent. /sys/module/NAME has an initstate file only for a loaded module; /sys/bus/hid/drivers/DRIVER exists once the driver is registered.
+	 *
+	 * @param module The module name, for example hid_magicmouse.
+	 * @param driver The HID driver name to look for when the module folder is missing (default none).
+	 *
+	 * @return loaded, built-in, available or absent.
+	 */
 	function driverState( module, driver = "" ) {
 		var mdir = sysModule() & "/" & arguments.module;
 		if ( directoryExists( mdir ) ) return fileExists( mdir & "/initstate" ) ? "loaded" : "built-in";
@@ -292,7 +474,13 @@ class extends="bxos.core.BaseModel" {
 		return "absent";
 	}
 
-	// The module parameters the kernel shows (/sys/module/NAME/parameters) as { name: value }; {} when the module is not there.
+	/**
+	 * Reads the module parameters the kernel shows (/sys/module/NAME/parameters).
+	 *
+	 * @param module The module name.
+	 *
+	 * @return A struct of parameter names and values; empty when the module is not there.
+	 */
 	function moduleParams( module ) {
 		var out = {};
 		var pd = sysModule() & "/" & arguments.module & "/parameters";
@@ -301,7 +489,13 @@ class extends="bxos.core.BaseModel" {
 		return out;
 	}
 
-	// True when a udev rules file of that name is installed.
+	/**
+	 * Tells whether a udev rules file of that name is installed.
+	 *
+	 * @param file The rules file name, for example 42-logitech-unify-permissions.rules.
+	 *
+	 * @return True when it is installed.
+	 */
 	function udevRule( file ) {
 		for ( var d in udevDirs() ) if ( fileExists( d & "/" & arguments.file ) ) return true;
 		return false;

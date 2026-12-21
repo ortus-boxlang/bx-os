@@ -1,12 +1,23 @@
-// The command registry as data: every command's name, summary, usage lines and accepted flags come from docs/reference/cli.json
-// (embedded in HelpData.bx by bootstrap/gen-docs.sh). Entry.bx checks flags with it, `bxos help` prints from it, and command classes
-// ask it for their usage text instead of writing the string again:  new bxos.CommandSpec().usage( "pkg remove" ).
-// No state besides the parsed data. Flags that work on every command are the `globals()`.
-class CommandSpec {
-	// Flags come from the small CommandFlagData (cheap, read on every run that has flags); usage text from HelpData (parsed only when asked).
-	function init() {
+/**
+ * The command registry as data: every command's name, summary, usage lines and accepted flags come from docs/reference/cli.json
+ * through bxos.models.help.HelpData. Entry.bx checks flags with it, `bxos help` prints from it, and command classes
+ * ask it for their usage text instead of writing the string again:  new bxos.models.help.CommandSpec().usage( "pkg remove" ).
+ * No state besides the parsed data. Flags that work on every command are the `globals()`.
+ */
+class {
+
+	/**
+	 * Creates the registry. The flags come from the small flag table (cheap, read on every run that has flags); the usage text from the
+	 * reference (parsed only when asked).
+	 *
+	 * @param data Optional bxos.models.help.HelpData (tests pass one); a new one by default.
+	 *
+	 * @return The registry.
+	 */
+	function init( data = "" ) {
+		variables.data = isSimpleValue( arguments.data ) ? new bxos.models.help.HelpData() : arguments.data;
 		variables.flagsOf = {};
-		for ( var entry in listToArray( new bxos.CommandFlagData().flags(), ";" ) ) {
+		for ( var entry in listToArray( variables.data.flagTable(), ";" ) ) {
 			var colon = find( ":", entry );
 			variables.flagsOf[ left( entry, colon - 1 ) ] = colon < len( entry ) ? listToArray( mid( entry, colon + 1, len( entry ) ), "," ) : [];
 		}
@@ -14,10 +25,15 @@ class CommandSpec {
 		return this;
 	}
 
+	/**
+	 * The cli.json entry of every command, by name (parsed on the first call).
+	 *
+	 * @return A struct of command entries keyed by command name.
+	 */
 	function usageData() {
 		if ( isSimpleValue( variables.byName ) ) {
 			variables.byName = {};
-			for ( var g in jsonDeserialize( new bxos.HelpData().json() ).groups ) for ( var c in g.commands ) variables.byName[ c.name ] = c;
+			for ( var g in variables.data.groups() ) for ( var c in g.commands ) variables.byName[ c.name ] = c;
 		}
 		return variables.byName;
 	}

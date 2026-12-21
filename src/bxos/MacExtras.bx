@@ -1,4 +1,4 @@
-// Mac-style helpers: `emoji`, `forcequit`, `window minimize|restore|quake [send]|snap left|right|top|bottom`, `overview [setup]`, `nightshift ...`, `gpu doctor`, `input doctor|gestures`,
+// Mac-style helpers: `emoji`, `forcequit`, `window minimize|restore|quake [send]|snap left|right|top|bottom`, `overview [setup]`, `nightshift ...`, `gpu doctor`,
 // `airplay on|off|status`. Each is a thin wrapper over a tool whose command is documented:
 //   emoji        `rofimoji` (picks an emoji and types or copies it; Omarchy uses Walker's symbols mode on Super+Ctrl+E)
 //   forcequit    Hyprland `hyprctl kill` (click the window to kill)
@@ -9,7 +9,6 @@
 //   nightshift   Hyprland: a user service running `wlsunset -l LAT -L LON` (sunrise and sunset computed from your time zone's
 //                coordinates in /usr/share/zoneinfo/zone1970.tab, offline)
 //   gpu doctor   detects the GPU vendor with lspci and reports the missing driver packages
-//   input        `input doctor` (kernel hid_magicmouse loaded or built in, bluetooth) and `input gestures` (libinput-gestures workspace swipes); the rest of `input` is bxos.models.input.Input
 //   airplay      UxPlay as a user service (an AirPlay receiver; needs avahi-daemon)
 // Not verified on a real machine: hyprexpo with the Lua config era, UxPlay flags. Exit: 0 done,
 // 4 a tool or precondition is missing, 6 a command failed.
@@ -20,7 +19,7 @@ class MacExtras {
 		variables.proc = new bxos.util.Proc( arguments.runner );
 		variables.pacman = new bxos.util.Packages().native( variables.proc );
 		variables.systemd = new bxos.util.Systemd( variables.proc );
-		variables.config = new bxos.ConfigService().quiet( true );
+		variables.config = new bxos.models.config.ConfigService();
 		return this;
 	}
 
@@ -67,7 +66,7 @@ class MacExtras {
 		if ( left( arguments.action, 5 ) == "snap-" && arrayFind( [ "tl", "tr", "bl", "br", "max" ], mid( arguments.action, 6, 3 ) ) ) return snap( mid( arguments.action, 6, 3 ), arguments.asJson );
 		if ( arguments.action == "close-all" ) return closeAll( arguments.asJson );
 		if ( arguments.action == "tiled-fullscreen" ) return tiledFullscreen( arguments.asJson );
-		return variables.cli.say( "window", "usage", {}, arguments.asJson, [ new bxos.CommandSpec().usage( "window" ) ] );
+		return variables.cli.say( "window", "usage", {}, arguments.asJson, [ new bxos.models.help.CommandSpec().usage( "window" ) ] );
 	}
 
 	/**
@@ -438,45 +437,6 @@ class MacExtras {
 		return variables.cli.say( cmd, missing.len() ? "precondition" : "ok", { gpus: cards, vendors: vendors, packages: rows, missing: missing }, arguments.asJson, lines );
 	}
 
-	// ---- input devices and gestures ----
-	function inputDoctor( asJson ) {
-		// loaded or built into the kernel (lsmod never lists a built-in driver): /sys/module and /sys/bus/hid/drivers, see InputDevices.driverState
-		var drv = new bxos.models.input.InputDevices( variables.runnerArg ).driverState( "hid_magicmouse", "magicmouse" );
-		var bt = variables.systemd.state( "bluetooth" );
-		var groups = variables.proc.exec( [ "id", "-nG" ], 10 ).output;
-		var d = { magicmouse_driver: drv == "loaded" || drv == "built-in", magicmouse_driver_state: drv, bluetooth: trim( bt ) == "active", libinput_gestures: variables.proc.has( "libinput-gestures" ), in_input_group: find( "input", groups ) > 0 };
-		var lines = [
-			( d.magicmouse_driver ? "ok    " : "info  " ) & "kernel driver hid_magicmouse: " & drv & ( drv == "available" ? " (loads when a Magic Mouse or Trackpad connects)" : ( drv == "absent" ? " (this kernel has none)" : "" ) ),
-			( d.bluetooth ? "ok    " : "FIX   " ) & "bluetooth service" & ( d.bluetooth ? "" : ": sudo systemctl enable --now bluetooth (bluez and bluez-utils)" ),
-			( d.libinput_gestures ? "ok    " : "FIX   " ) & "libinput-gestures" & ( d.libinput_gestures ? "" : ": bxos install libinput-gestures" ),
-			( d.in_input_group ? "ok    " : "FIX   " ) & "you are in the input group" & ( d.in_input_group ? "" : ": sudo gpasswd -a $USER input, then log out and in" )
-		];
-		return variables.cli.say( "input doctor", "ok", d, arguments.asJson, lines );
-	}
-
-	function gesturesFile() { return variables.config.cfgHome() & "/libinput-gestures.conf"; }
-
-	function gesturesText() {
-		return "# Written by bxos. Three-finger swipes switch workspaces and open the overview; edit it freely (it is kept)." & chr( 10 )
-		& "gesture swipe left 3 hyprctl dispatch workspace e+1" & chr( 10 )
-		& "gesture swipe right 3 hyprctl dispatch workspace e-1" & chr( 10 )
-		& "gesture swipe up 3 bxos overview" & chr( 10 )
-		& "gesture swipe down 3 hyprctl dispatch workspace previous" & chr( 10 );
-	}
-
-	function gestures( yes, dryRun, asJson ) {
-		var cmd = "input gestures";
-		if ( !variables.proc.has( "libinput-gestures-setup" ) ) return need( cmd, "libinput-gestures-setup", "Install it: bxos install libinput-gestures", arguments.asJson );
-		var entry = { name: "libinput-gestures", target: gesturesFile(), mode: "644", content: gesturesText() };
-		var data = { file: gesturesFile() };
-		if ( !arguments.yes || arguments.dryRun ) return variables.cli.scoped( cmd ).plan( "write " & gesturesFile() & " (3-finger swipe left/right: workspaces, up: overview) and start libinput-gestures at login", data, arguments.asJson, arguments.dryRun );
-		var st = variables.config.configState( entry );
-		if ( st != "drifted" && st != "blocked" ) variables.config.configWrite( entry, entry.content, "apply", true, false );
-		variables.proc.exec( [ "libinput-gestures-setup", "autostart" ], 30 );
-		variables.proc.exec( [ "libinput-gestures-setup", "start" ], 30 );
-		return variables.cli.say( cmd, "ok", data, arguments.asJson, [ "Gestures set up. You must be in the input group (bxos input doctor)." ] );
-	}
-
 	// ---- AirPlay ----
 	function airplayUnit() { return variables.config.cfgHome() & "/systemd/user/bxos-airplay.service"; }
 
@@ -490,7 +450,7 @@ class MacExtras {
 			variables.systemd.disable( "bxos-airplay.service", true );
 			return variables.cli.say( cmd, "ok", { active: false }, arguments.asJson, [ "AirPlay receiver is off." ] );
 		}
-		if ( arguments.action != "on" ) return variables.cli.say( cmd, "usage", {}, arguments.asJson, [ new bxos.CommandSpec().usage( "airplay" ) ] );
+		if ( arguments.action != "on" ) return variables.cli.say( cmd, "usage", {}, arguments.asJson, [ new bxos.models.help.CommandSpec().usage( "airplay" ) ] );
 		if ( !variables.proc.has( "uxplay" ) ) return need( cmd, "uxplay", "Install it: bxos install uxplay", arguments.asJson );
 		var entry = { name: "airplay-unit", target: airplayUnit(), mode: "644", content: new bxos.util.SystemdUnit().render( [ { name: "Unit", lines: [ "Description=BxOS AirPlay receiver (UxPlay)", "After=graphical-session.target" ] }, { name: "Service", lines: [ "ExecStart=uxplay -n BxOS", "Restart=on-failure" ] }, { name: "Install", lines: [ "WantedBy=graphical-session.target" ] } ] ) };
 		var st = variables.config.configState( entry );

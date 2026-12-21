@@ -1,18 +1,23 @@
 /**
- * `bxos help`, `bxos --help` and `bxos COMMAND --help`: every command by group, and a page per command (usage one line per form,
- * flags, examples, notes). The data is docs/reference/cli.json, embedded in HelpData.bx by bootstrap/gen-docs.sh, so the terminal and the
+ * The logic of `bxos help`, `bxos --help` and `bxos COMMAND --help`: every command by group, and a page per command (usage one line per
+ * form, flags, examples, notes). The data comes from bxos.models.help.HelpData (docs/reference/cli.json), so the terminal and the
  * docs site say the same thing. Drawn with the ui toolkit (bxos.ui): colour, width and unicode follow the terminal; piped output is plain.
- * Exit: 0 shown, 2 unknown command.
+ * It records what to show (report()) and never prints. Exit: 0 shown, 2 unknown command. Used by bxos.commands.Help.
  */
-class Help {
+class extends="bxos.core.BaseModel" {
 
 	/**
-	 * @cli The command line context of this run.
-	 * @ui Optional ui toolkit (tests pass one with a fixed width and colour).
+	 * Creates the model.
+	 *
+	 * @param ui Optional ui toolkit (tests pass one with a fixed width and colour).
+	 * @param source Optional bxos.models.help.HelpData (tests pass one); a new one by default.
+	 *
+	 * @return The model.
 	 */
-	function init( cli, ui = "" ) {
-		variables.cli = arguments.cli;
-		variables.data = jsonDeserialize( new bxos.HelpData().json() );
+	function init( ui = "", source = "" ) {
+		variables.out = outcome();
+		variables.source = isSimpleValue( arguments.source ) ? new bxos.models.help.HelpData() : arguments.source;
+		variables.data = variables.source.reference();
 		variables.ui = isSimpleValue( arguments.ui ) ? new bxos.ui.Ui() : arguments.ui;
 		variables.roles = [ "accent", "accent2", "ok", "info", "warn", "err", "accent" ];
 		return this;
@@ -20,11 +25,13 @@ class Help {
 
 	/**
 	 * The group and entry of a command, or an empty struct.
-	 * @name The command name.
+	 *
+	 * @param name The command name.
+	 *
+	 * @return A struct { group, command }, or an empty struct for an unknown name.
 	 */
 	function find( name ) {
-		for ( var g in variables.data.groups ) for ( var c in g.commands ) if ( c.name == arguments.name ) return { group: g, command: c };
-		return {};
+		return variables.source.find( arguments.name );
 	}
 
 	/**
@@ -45,7 +52,7 @@ class Help {
 	function banner() {
 		var out = [];
 		if ( !CLIIsTerminal() ) return out;
-		var brand = new bxos.Brand();
+		var brand = new bxos.models.brand.Brand();
 		var art = variables.ui.width() >= brand.width( "large" ) + 2 ? brand.large() : brand.small();
 		for ( var l in brand.ansi( art ) ) out.append( l );
 		out.append( "" );
@@ -87,7 +94,7 @@ class Help {
 	 * @sub The words after the command name.
 	 */
 	function forms( name, sub ) {
-		var all = new bxos.CommandSpec().variants( arguments.name );
+		var all = new bxos.models.help.CommandSpec().variants( arguments.name );
 		if ( !arguments.sub.len() ) return all;
 		var want = [ arguments.name ];
 		for ( var w in arguments.sub ) want.append( w );
@@ -167,26 +174,18 @@ class Help {
 	}
 
 	/**
-	 * Shows the command list (no words) or the page of a command.
-	 * @words The command name and the words after it.
-	 * @asJson True for JSON output.
+	 * What `bxos help [COMMAND [WORDS]]` shows: the command list (no words) or the page of a command.
+	 *
+	 * @param words The command name and the words after it.
+	 *
+	 * @return The recorded result: ok with the lines (and the reference or the command as data), or code usage (exit 2) for an unknown command.
 	 */
-	function run( words, asJson = false ) {
-		if ( !arguments.words.len() ) {
-			if ( arguments.asJson ) { println( variables.cli.envelope( "help", 0, variables.data ) ); return new bxos.util.Exit().ok(); }
-			for ( var l in indexLines() ) println( l );
-			return new bxos.util.Exit().ok();
-		}
+	function report( words = [] ) {
+		if ( !arguments.words.len() ) return variables.out.say( "ok", variables.data, false, indexLines() );
 		var hit = find( arguments.words[ 1 ] );
-		if ( structIsEmpty( hit ) ) {
-			if ( arguments.asJson ) println( variables.cli.envelope( "help", 2, { error: "unknown command " & arguments.words[ 1 ] } ) );
-			else { println( "error: unknown command " & arguments.words[ 1 ] ); println( "Run bxos help to list the commands." ); }
-			return new bxos.util.Exit().usage();
-		}
-		if ( arguments.asJson ) { println( variables.cli.envelope( "help", 0, { group: hit.group.title, command: hit.command } ) ); return new bxos.util.Exit().ok(); }
+		if ( structIsEmpty( hit ) ) return variables.out.say( "usage", { error: "unknown command " & arguments.words[ 1 ] }, false, [ "error: unknown command " & arguments.words[ 1 ], "Run bxos help to list the commands." ] );
 		var sub = [];
 		for ( var i = 2; i <= arguments.words.len(); i++ ) sub.append( arguments.words[ i ] );
-		for ( var pl in pageLines( hit, sub ) ) println( pl );
-		return new bxos.util.Exit().ok();
+		return variables.out.say( "ok", { group: hit.group.title, command: hit.command }, false, pageLines( hit, sub ) );
 	}
 }

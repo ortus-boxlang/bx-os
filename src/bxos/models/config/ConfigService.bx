@@ -1,0 +1,413 @@
+/**
+ * Safe config files: atomic replace, backups, journal, drift detection and a lock (docs/architecture/COMMAND-CONTRACT.md section 6).
+ * It never prints: what it would have said while it works ("apply NAME -> TARGET", "Nothing changed. Pass --yes to proceed.") is kept as
+ * lines, and the caller reads them with lines() or takeLines() and shows them (or ignores them).
+ * Works with bxos.models.config.ConfigModel (`bxos config ...`), bxos.util.Indent (tabs) and every class that writes a managed file.
+ */
+class {
+
+	/**
+	 * Creates the service.
+	 *
+	 * @return The service.
+	 */
+	function init() {
+		variables.environ = new bxos.util.Env();
+		variables.recorded = [];
+		return this;
+	}
+
+	/**
+	 * The progress lines recorded since the service was made (or since the last takeLines()).
+	 *
+	 * @return An array of strings, oldest first.
+	 */
+	function lines() {
+		return variables.recorded;
+	}
+
+	/**
+	 * Hands out the recorded progress lines and forgets them.
+	 *
+	 * @return An array of strings, oldest first.
+	 */
+	function takeLines() {
+		var taken = variables.recorded;
+		variables.recorded = [];
+		return taken;
+	}
+
+	/**
+	 * Records one progress line (nothing is printed).
+	 *
+	 * @param text The line.
+	 *
+	 * @return Nothing.
+	 */
+	function progress( text ) {
+		variables.recorded.append( arguments.text );
+	}
+
+	/**
+	 * What BxOS writes for an entry: its content indented with tabs (util/Indent; YAML and Markdown keep spaces).
+	 * An rc entry (your own .zshrc or .bashrc with the BxOS block in it) is written as it is.
+	 *
+	 * @param entry A managed entry { name, target, mode, content }.
+	 *
+	 * @return The text that would be written.
+	 */
+	function contentOf( entry ) {
+		return structKeyExists( arguments.entry, "rc" ) ? arguments.entry.content : new bxos.util.Indent().tabs( arguments.entry.content, arguments.entry.target );
+	}
+
+	/**
+	 * A managed file in the shape configState and configWrite take.
+	 *
+	 * @param name The entry name (the journal and backup key).
+	 * @param target The file to write.
+	 * @param content The text.
+	 * @param mode The file mode, default 644.
+	 *
+	 * @return A struct { name, target, mode, content }.
+	 */
+	function entry( name, target, content, mode = "644" ) {
+		return { name: arguments.name, target: arguments.target, mode: arguments.mode, content: arguments.content };
+	}
+
+	/**
+	 * Writes one text file through the config service (backup, journal, never over your edit).
+	 *
+	 * @param name The entry name.
+	 * @param target The file to write.
+	 * @param content The text.
+	 * @param mode The file mode, default 644.
+	 * @param reason The journal action word, default apply.
+	 *
+	 * @return The exit code of configWrite: 0 done, 8 refused or locked, 9 the write failed.
+	 */
+	function writeText( name, target, content, mode = "644", reason = "apply" ) {
+		return configWrite( entry( arguments.name, arguments.target, arguments.content, arguments.mode ), arguments.content, arguments.reason, true, false );
+	}
+
+	/**
+	 * The user's config folder.
+	 *
+	 * @return The XDG config home.
+	 */
+	function cfgHome() {
+		return variables.environ.xdgConfig();
+	}
+
+	/**
+	 * The BxOS state folder (journal, backups, lock).
+	 *
+	 * @return The path.
+	 */
+	function stateDir() {
+		return variables.environ.state();
+	}
+
+	/**
+	 * What a path is.
+	 *
+	 * @param path The path to look at.
+	 *
+	 * @return link, file, other or none.
+	 */
+	function pathKind( path ) {
+		if ( fileExists( path ) || directoryExists( path ) ) {
+			var info = getFileInfo( path );
+			if ( info.is_symlink ) return "link";
+			if ( info.is_file ) return "file";
+			return "other";
+		}
+		try {
+			var broken = getFileInfo( path );
+			if ( broken.is_symlink ) return "link";
+		} catch ( any e ) {
+		}
+		return "none";
+	}
+
+	/**
+	 * The SHA-256 of a text.
+	 *
+	 * @param text The text.
+	 *
+	 * @return The lower case hex digest.
+	 */
+	function hashOf( text ) {
+		return lCase( hash( text, "SHA-256" ) );
+	}
+
+	/**
+	 * The SHA-256 of a file.
+	 *
+	 * @param path The file.
+	 *
+	 * @return The lower case hex digest.
+	 */
+	function fileHashOf( path ) {
+		return hashOf( fileRead( path ) );
+	}
+
+	/**
+	 * The current time as the journal writes it.
+	 *
+	 * @return A text like 2026-01-31T09:05:00.
+	 */
+	function nowText() {
+		return dateTimeFormat( now(), "yyyy-MM-dd'T'HH:mm:ss" );
+	}
+
+	/**
+	 * The permission bits of a file.
+	 *
+	 * @param path The file.
+	 *
+	 * @return The mode as stat prints it (644), or "" when stat failed.
+	 */
+	function modeOf( path ) {
+		var r = systemExecute( "stat", [ "-c", "%a", path ], 10, true );
+		return r.exitCode == 0 ? trim( r.output ) : "";
+	}
+
+	/**
+	 * The journal records, newest first.
+	 *
+	 * @param name Only the records of this entry; "" for all.
+	 *
+	 * @return An array of journal structs.
+	 */
+	function journalEntries( name ) {
+		var folder = stateDir() & "/journal";
+		var found = [];
+		if ( !directoryExists( folder ) ) return found;
+		var names = directoryList( folder, false, "name" );
+		arraySort( names, "text", "desc" );
+		for ( var n in names ) {
+			if ( !reFind( "\.json$", n ) ) continue;
+			var record = jsonDeserialize( fileRead( folder & "/" & n ) );
+			if ( !len( arguments.name ) || record.name == arguments.name ) found.append( record );
+		}
+		return found;
+	}
+
+	/**
+	 * How the file on disk relates to what BxOS would write.
+	 *
+	 * @param entry A managed entry.
+	 *
+	 * @return missing, blocked (a link or special file), clean, outdated (BxOS wrote the old text) or drifted (you changed it).
+	 */
+	function configState( entry ) {
+		var kind = pathKind( arguments.entry.target );
+		if ( kind == "none" ) return "missing";
+		if ( kind != "file" ) return "blocked";
+		var current = fileHashOf( arguments.entry.target );
+		if ( current == hashOf( contentOf( arguments.entry ) ) ) return "clean";
+		var last = journalEntries( arguments.entry.name );
+		if ( last.len() && last[ 1 ].after == current ) return "outdated";
+		return "drifted";
+	}
+
+	/**
+	 * Writes a file by writing a temporary file beside it and moving it over.
+	 *
+	 * @param target The file.
+	 * @param content The text.
+	 * @param mode The file mode.
+	 *
+	 * @return Nothing.
+	 */
+	function writeAtomic( target, content, mode ) {
+		directoryCreate( getDirectoryFromPath( arguments.target ), true, true );
+		var tmp = arguments.target & ".bxos-" & left( createUUID(), 8 ) & ".tmp";
+		fileWriteExclusive( tmp, arguments.content, arguments.mode );
+		fileMove( tmp, arguments.target );
+	}
+
+	/**
+	 * Takes the lock file so two runs do not write at once.
+	 *
+	 * @return True when the lock is taken, false when another run holds it.
+	 */
+	function lockTake() {
+		directoryCreate( stateDir(), true, true );
+		try {
+			fileWriteExclusive( stateDir() & "/lock", nowText(), "600" );
+		} catch ( any e ) {
+			return false;
+		}
+		return true;
+	}
+
+	/**
+	 * Drops the lock file.
+	 *
+	 * @return Nothing.
+	 */
+	function lockDrop() {
+		if ( fileExists( stateDir() & "/lock" ) ) fileDelete( stateDir() & "/lock" );
+	}
+
+	/**
+	 * Writes one journal record.
+	 *
+	 * @param entry The managed entry.
+	 * @param action What was done (apply, restore, ...).
+	 * @param before The hash before ("" for a new file).
+	 * @param backup The backup file ("" for none).
+	 * @param after The hash after.
+	 *
+	 * @return The record id.
+	 */
+	function recordJournal( entry, action, before, backup, after ) {
+		var id = dateTimeFormat( now(), "yyyyMMdd'T'HHmmssSSS" ) & "-" & left( createUUID(), 8 );
+		directoryCreate( stateDir() & "/journal", true, true );
+		var record = { id: id, action: arguments.action, name: arguments.entry.name, target: arguments.entry.target, time: nowText(), before: arguments.before, after: arguments.after, backup: arguments.backup };
+		fileWriteExclusive( stateDir() & "/journal/" & id & ".json", jsonSerialize( record ), "600" );
+		return id;
+	}
+
+	/**
+	 * Keeps the last 20 journal records of an entry and deletes the older ones with their backups.
+	 *
+	 * @param name The entry name.
+	 *
+	 * @return Nothing.
+	 */
+	function pruneHistory( name ) {
+		var all = journalEntries( arguments.name );
+		for ( var i = 21; i <= all.len(); i++ ) {
+			if ( len( all[ i ].backup ) && fileExists( all[ i ].backup ) ) fileDelete( all[ i ].backup );
+			fileDelete( stateDir() & "/journal/" & all[ i ].id & ".json" );
+		}
+	}
+
+	/**
+	 * Copies the file that is there now to the backup folder.
+	 *
+	 * @param entry The managed entry.
+	 *
+	 * @return The backup path, or "" when there was no file.
+	 */
+	function takeBackup( entry ) {
+		if ( pathKind( arguments.entry.target ) == "none" ) return "";
+		var folder = stateDir() & "/backups/" & arguments.entry.name;
+		directoryCreate( folder, true, true );
+		var dest = folder & "/" & dateTimeFormat( now(), "yyyyMMdd'T'HHmmssSSS" ) & "-" & left( createUUID(), 8 ) & ".bak";
+		fileCopy( arguments.entry.target, dest );
+		fileSetAccessMode( dest, "600" );
+		return dest;
+	}
+
+	/**
+	 * Writes a managed file (shared by apply and restore). Never exits; says what it did through progress lines.
+	 *
+	 * @param entry The managed entry.
+	 * @param content The text to write.
+	 * @param action apply, restore or another word for the journal.
+	 * @param yes False records the plan only.
+	 * @param dryRun True records that nothing changed.
+	 *
+	 * @return The exit code: 0 done, 2 plan (no --yes), 8 refused or locked, 9 the write failed.
+	 */
+	function configWrite( entry, content, action, yes, dryRun ) {
+		// generated text is written with tabs; a restore puts a backup back byte for byte
+		if ( arguments.action != "restore" && !structKeyExists( arguments.entry, "rc" ) ) arguments.content = new bxos.util.Indent().tabs( arguments.content, arguments.entry.target );
+		var kind = pathKind( arguments.entry.target );
+		if ( kind == "link" || kind == "other" ) {
+			progress( arguments.entry.name & ": refusing to write, target is a symlink or special file: " & arguments.entry.target );
+			return new bxos.util.Exit().conflict();
+		}
+		progress( arguments.action & " " & arguments.entry.name & " -> " & arguments.entry.target );
+		if ( !arguments.yes ) {
+			progress( "Nothing changed. Pass --yes to proceed." );
+			return new bxos.util.Exit().plan();
+		}
+		if ( arguments.dryRun ) {
+			progress( "Dry run, nothing changed." );
+			return new bxos.util.Exit().ok();
+		}
+		if ( !lockTake() ) {
+			progress( "Another BxOS run holds the lock: " & stateDir() & "/lock (a file; remove it if no run is active)" );
+			return new bxos.util.Exit().conflict();
+		}
+		var code = 0;
+		try {
+			var before = kind == "file" ? fileHashOf( arguments.entry.target ) : "";
+			var backup = takeBackup( arguments.entry );
+			writeAtomic( arguments.entry.target, arguments.content, arguments.entry.mode );
+			var after = fileHashOf( arguments.entry.target );
+			if ( after != hashOf( arguments.content ) ) {
+				progress( arguments.entry.name & ": verification failed after write" );
+				code = 9;
+			} else {
+				if ( modeOf( arguments.entry.target ) != arguments.entry.mode ) progress( "warning: mode is " & modeOf( arguments.entry.target ) & ", expected " & arguments.entry.mode );
+				var id = recordJournal( arguments.entry, arguments.action, before, backup, after );
+				pruneHistory( arguments.entry.name );
+				progress( arguments.entry.name & ": " & arguments.action & " done (journal " & id & ")" );
+			}
+		} catch ( any e ) {
+			progress( arguments.entry.name & ": failed: " & e.message );
+			code = 9;
+		}
+		lockDrop();
+		return code;
+	}
+
+	/**
+	 * Applies a managed entry unless it is clean or you changed it.
+	 *
+	 * @param entry The managed entry.
+	 * @param yes False records the plan only.
+	 * @param dryRun True records that nothing changed.
+	 * @param force True overwrites a file you changed (a backup is kept).
+	 *
+	 * @return The exit code (see configWrite); 0 when already clean, 8 when drifted without force.
+	 */
+	function configApply( entry, yes, dryRun, force ) {
+		var st = configState( arguments.entry );
+		if ( st == "blocked" ) return configWrite( arguments.entry, arguments.entry.content, "apply", arguments.yes, arguments.dryRun );
+		if ( st == "clean" ) {
+			progress( arguments.entry.name & ": unchanged" );
+			return new bxos.util.Exit().ok();
+		}
+		if ( st == "drifted" && !arguments.force ) {
+			progress( arguments.entry.name & ": target was changed outside BxOS. Run 'config diff " & arguments.entry.name & "', then --force to overwrite (a backup is kept)." );
+			return new bxos.util.Exit().conflict();
+		}
+		return configWrite( arguments.entry, arguments.entry.content, "apply", arguments.yes, arguments.dryRun );
+	}
+
+	/**
+	 * Puts a backed up version of a managed file back.
+	 *
+	 * @param entry The managed entry.
+	 * @param id The journal id to restore.
+	 * @param yes False records the plan only.
+	 * @param dryRun True records that nothing changed.
+	 *
+	 * @return The exit code: 0 done, 3 unknown id or no backup, 8 the backup does not match its hash.
+	 */
+	function configRestore( entry, id, yes, dryRun ) {
+		var wanted = arguments.id;
+		var found = journalEntries( arguments.entry.name ).filter( function( e ) { return e.id == wanted; } );
+		if ( !found.len() ) {
+			progress( "Unknown journal id for " & arguments.entry.name & ": " & arguments.id );
+			return new bxos.util.Exit().timeout();
+		}
+		var record = found[ 1 ];
+		if ( !len( record.backup ) || !fileExists( record.backup ) ) {
+			progress( arguments.id & ": no backup to restore (the file did not exist before, or the backup was pruned)" );
+			return new bxos.util.Exit().timeout();
+		}
+		var old = fileRead( record.backup );
+		if ( hashOf( old ) != record.before ) {
+			progress( arguments.id & ": backup does not match its recorded hash, refusing" );
+			return new bxos.util.Exit().conflict();
+		}
+		return configWrite( arguments.entry, old, "restore", arguments.yes, arguments.dryRun );
+	}
+}

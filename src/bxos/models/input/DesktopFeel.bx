@@ -13,22 +13,23 @@
  * own value stays. `--dry-run` shows what would be written.
  *
  * The welcome wizard uses these commands (its Desktop feel page); `setup hyprland` still takes the same values as options for a first starter.
- * Works with bxos.StarterOptions (the keyboard table), bxos.ConfigService (the safe file write) and bxos.util.Desktop (is Hyprland running).
+ * Works with bxos.StarterOptions (the keyboard table), bxos.models.config.ConfigService (the safe file write) and bxos.util.Desktop (is Hyprland running).
+ * It reports recorded results and never prints. Used by bxos.commands.input (natural-scroll, layouts) and bxos.models.appearance.Appearance (workspaces).
  */
-class DesktopFeel {
+class extends="bxos.core.BaseModel" {
 
 	/**
-	 * Makes the command.
+	 * Creates the model.
 	 *
-	 * @param cli The shared output helper made in Entry.bx (bxos.util.Cli).
 	 * @param runner A function( argv, timeout ) that replaces the real processes in tests; "" runs for real.
 	 *
-	 * @return The command.
+	 * @return The model.
 	 */
-	function init( cli, runner = "" ) {
-		variables.cli = arguments.cli;
+	function init( runner = "" ) {
+		variables.out = outcome();
+		variables.runnerArg = arguments.runner;
 		variables.proc = new bxos.util.Proc( arguments.runner );
-		variables.config = new bxos.ConfigService().quiet( true );
+		variables.config = new bxos.models.config.ConfigService();
 		return this;
 	}
 
@@ -109,29 +110,27 @@ class DesktopFeel {
 	function apply( s ) {
 		var e = { name: "desktop-feel", target: luaFile(), mode: "644", content: luaText( arguments.s ) };
 		if ( variables.config.configState( e ) != "clean" && variables.config.configWrite( e, e.content, "desktop", true, false ) != 0 ) return "failed";
-		new bxos.ConfigService().writeAtomic( stateFile(), jsonSerialize( arguments.s ) & chr( 10 ), "644" );
+		new bxos.models.config.ConfigService().writeAtomic( stateFile(), jsonSerialize( arguments.s ) & chr( 10 ), "644" );
 		if ( new bxos.util.Desktop().inHyprland() && variables.proc.has( "hyprctl" ) ) return variables.proc.exec( [ "hyprctl", "reload" ], 20 ).exitCode == 0 ? "reloaded" : "failed";
 		return "written";
 	}
 
 	/**
-	 * Says what changed (or would change) and returns the exit code.
+	 * Records what changed (or would change).
 	 *
-	 * @param out The Out helper of the command.
 	 * @param setting The setting name, for example "workspaces".
 	 * @param value The value as text.
 	 * @param applied What was done: "reloaded", "written", "failed", or "" for a dry run.
-	 * @param asJson True prints the JSON envelope.
 	 * @param dry True for a dry run.
 	 *
-	 * @return 0, or 6 when the write failed.
+	 * @return The recorded result: ok, or failed (exit 6) when the write failed.
 	 */
-	function result( out, setting, value, applied, asJson, dry ) {
+	function result( setting, value, applied, dry ) {
 		var data = { setting: arguments.setting, value: arguments.value, applied: arguments.applied, file: luaFile() };
-		if ( arguments.dry ) return arguments.out.say( "ok", data, arguments.asJson, [ arguments.setting & ": " & arguments.value, "  would write " & luaFile() & " and run hyprctl reload" ], true );
-		if ( arguments.applied == "failed" ) return arguments.out.failed( "could not write " & luaFile(), arguments.asJson );
+		if ( arguments.dry ) return variables.out.say( "ok", data, false, [ arguments.setting & ": " & arguments.value, "  would write " & luaFile() & " and run hyprctl reload" ], true );
+		if ( arguments.applied == "failed" ) return variables.out.failed( "could not write " & luaFile() );
 		var note = arguments.applied == "reloaded" ? "applied now" : "written; it applies at your next login (Hyprland is not running here)";
-		return arguments.out.say( "ok", data, arguments.asJson, [ arguments.setting & ": " & arguments.value, "  " & note ] );
+		return variables.out.say( "ok", data, false, [ arguments.setting & ": " & arguments.value, "  " & note ] );
 	}
 
 	/**
@@ -139,17 +138,15 @@ class DesktopFeel {
 	 *
 	 * @param args The words after `workspaces`: nothing (status) or N, a whole number from 1 to 10.
 	 * @param dry True shows what would change.
-	 * @param asJson True prints the JSON envelope.
 	 *
-	 * @return The exit code: 0 ok, 2 bad usage, 6 the write failed.
+	 * @return The recorded result: ok, usage (exit 2) or failed (exit 6, the write failed).
 	 */
-	function workspacesCmd( args, dry, asJson ) {
-		var out = new bxos.util.Out( variables.cli, "appearance" );
+	function workspaces( args, dry ) {
 		var s = readState();
-		if ( !arguments.args.len() || ( arguments.args.len() == 1 && arguments.args[ 1 ] == "status" ) ) return out.say( "ok", { workspaces: s.workspaces ?: "" }, arguments.asJson, [ "workspaces: " & ( structKeyExists( s, "workspaces" ) ? s.workspaces : "not set here (your hyprland.lua decides)" ) ] );
-		if ( arguments.args.len() != 1 || !reFind( "^[0-9]+$", arguments.args[ 1 ] ) || arguments.args[ 1 ] + 0 < 1 || arguments.args[ 1 ] + 0 > 10 ) return out.usage( "workspaces takes a whole number from 1 to 10. Usage: appearance workspaces N", arguments.asJson );
+		if ( !arguments.args.len() || ( arguments.args.len() == 1 && arguments.args[ 1 ] == "status" ) ) return variables.out.say( "ok", { workspaces: s.workspaces ?: "" }, false, [ "workspaces: " & ( structKeyExists( s, "workspaces" ) ? s.workspaces : "not set here (your hyprland.lua decides)" ) ] );
+		if ( arguments.args.len() != 1 || !reFind( "^[0-9]+$", arguments.args[ 1 ] ) || arguments.args[ 1 ] + 0 < 1 || arguments.args[ 1 ] + 0 > 10 ) return variables.out.usage( "workspaces takes a whole number from 1 to 10. Usage: appearance workspaces N" );
 		s.workspaces = arguments.args[ 1 ] + 0;
-		return result( out, "workspaces", s.workspaces & "", arguments.dry ? "" : apply( s ), arguments.asJson, arguments.dry );
+		return result( "workspaces", s.workspaces & "", arguments.dry ? "" : apply( s ), arguments.dry );
 	}
 
 	/**
@@ -157,17 +154,15 @@ class DesktopFeel {
 	 *
 	 * @param args The words after `natural-scroll`: nothing or "status", "on" or "off".
 	 * @param dry True shows what would change.
-	 * @param asJson True prints the JSON envelope.
 	 *
-	 * @return The exit code: 0 ok, 2 bad usage, 6 the write failed.
+	 * @return The recorded result: ok, usage (exit 2) or failed (exit 6, the write failed).
 	 */
-	function naturalScrollCmd( args, dry, asJson ) {
-		var out = new bxos.util.Out( variables.cli, "input" );
+	function naturalScroll( args, dry ) {
 		var s = readState();
-		if ( !arguments.args.len() || ( arguments.args.len() == 1 && arguments.args[ 1 ] == "status" ) ) return out.say( "ok", { naturalScroll: s.naturalScroll ?: "" }, arguments.asJson, [ "natural scroll: " & ( structKeyExists( s, "naturalScroll" ) ? ( s.naturalScroll ? "on" : "off" ) : "not set here (your hyprland.lua decides)" ) ] );
-		if ( arguments.args.len() != 1 || !arrayFind( [ "on", "off" ], arguments.args[ 1 ] ) ) return out.usage( "Usage: input natural-scroll on|off|status", arguments.asJson );
+		if ( !arguments.args.len() || ( arguments.args.len() == 1 && arguments.args[ 1 ] == "status" ) ) return variables.out.say( "ok", { naturalScroll: s.naturalScroll ?: "" }, false, [ "natural scroll: " & ( structKeyExists( s, "naturalScroll" ) ? ( s.naturalScroll ? "on" : "off" ) : "not set here (your hyprland.lua decides)" ) ] );
+		if ( arguments.args.len() != 1 || !arrayFind( [ "on", "off" ], arguments.args[ 1 ] ) ) return variables.out.usage( "Usage: input natural-scroll on|off|status" );
 		s.naturalScroll = arguments.args[ 1 ] == "on";
-		return result( out, "natural scroll", s.naturalScroll ? "on" : "off", arguments.dry ? "" : apply( s ), arguments.asJson, arguments.dry );
+		return result( "natural scroll", s.naturalScroll ? "on" : "off", arguments.dry ? "" : apply( s ), arguments.dry );
 	}
 
 	/**
@@ -175,10 +170,9 @@ class DesktopFeel {
 	 *
 	 * The first layout is the default, at least one layout must remain, and the menu reads every layout and variant from the system XKB catalog.
 	 *
-	 * @return The exit code: 0 when applied or cancelled, 6 when the settings could not be written or reloaded.
+	 * @return The recorded result: ok when applied or cancelled, failed (exit 6) when the settings could not be written or reloaded.
 	 */
 	function layoutsMenu() {
-		var out = new bxos.util.Out( variables.cli, "input layouts" );
 		var table = new bxos.StarterOptions().keyboards();
 		var saved = readState();
 		var selected = structKeyExists( saved, "layouts" ) && isArray( saved.layouts ) ? saved.layouts.copy() : [ "us" ];
@@ -186,7 +180,7 @@ class DesktopFeel {
 		if ( !selected.len() ) selected = [ "us" ];
 		var ids = structKeyArray( table );
 		arraySort( ids, function( a, b ) { return compareNoCase( table[ a ].label, table[ b ].label ); } );
-		var runner = new bxos.models.runner.Runner( variables.cli, variables.runnerArg );
+		var runner = new bxos.models.runner.Runner( "", variables.runnerArg );
 		var changed = false;
 		while ( true ) {
 			var labels = [];
@@ -205,9 +199,9 @@ class DesktopFeel {
 			} else selected.append( chosen );
 			changed = true;
 		}
-		if ( !changed ) return out.say( "ok", { cancelled: true, layouts: selected }, false, [ "Keyboard layouts unchanged: " & selected.toList( ", " ) ] );
+		if ( !changed ) return variables.out.say( "ok", { cancelled: true, layouts: selected }, false, [ "Keyboard layouts unchanged: " & selected.toList( ", " ) ] );
 		saved.layouts = selected;
-		return result( out, "keyboard layouts", selected.toList( ", " ), apply( saved ), false, false );
+		return result( "keyboard layouts", selected.toList( ", " ), apply( saved ), false );
 	}
 
 	/**
@@ -215,22 +209,20 @@ class DesktopFeel {
 	 *
 	 * @param args The words after `layouts`: nothing or "status", or a comma separated list of ids from the keyboard table (us, us-intl, us-mac, es, latam, de, fr).
 	 * @param dry True shows what would change.
-	 * @param asJson True prints the JSON envelope.
 	 *
-	 * @return The exit code: 0 ok, 2 bad usage, 6 the write failed.
+	 * @return The recorded result: ok, usage (exit 2) or failed (exit 6, the write failed).
 	 */
-	function layoutsCmd( args, dry, asJson ) {
-		var out = new bxos.util.Out( variables.cli, "input" );
+	function layouts( args, dry ) {
 		var table = new bxos.StarterOptions().keyboards();
 		var s = readState();
 		var catalog = [];
 		for ( var cid in structKeyArray( table ) ) catalog.append( { id: cid, label: table[ cid ].label, layout: table[ cid ].layout, variant: table[ cid ].variant } );
-		if ( !arguments.args.len() || ( arguments.args.len() == 1 && arguments.args[ 1 ] == "status" ) ) return out.say( "ok", { layouts: s.layouts ?: [], available: structKeyArray( table ), catalog: catalog }, arguments.asJson, [ "keyboard layouts: " & ( structKeyExists( s, "layouts" ) ? s.layouts.toList( ", " ) : "not set here (your hyprland.lua decides)" ), "available: " & structKeyArray( table ).toList( ", " ) ] );
+		if ( !arguments.args.len() || ( arguments.args.len() == 1 && arguments.args[ 1 ] == "status" ) ) return variables.out.say( "ok", { layouts: s.layouts ?: [], available: structKeyArray( table ), catalog: catalog }, false, [ "keyboard layouts: " & ( structKeyExists( s, "layouts" ) ? s.layouts.toList( ", " ) : "not set here (your hyprland.lua decides)" ), "available: " & structKeyArray( table ).toList( ", " ) ] );
 		var list = [];
 		for ( var w in arguments.args ) for ( var id in listToArray( w, "," ) ) if ( len( trim( id ) ) ) list.append( trim( id ) );
 		var bad = list.filter( function( id ) { return !structKeyExists( table, id ); } );
-		if ( !list.len() || bad.len() ) return out.usage( ( bad.len() ? "unknown layout " & bad.toList( ", " ) & ". " : "" ) & "Usage: input layouts ID[,ID...] (" & structKeyArray( table ).toList( ", " ) & ")", arguments.asJson );
+		if ( !list.len() || bad.len() ) return variables.out.usage( ( bad.len() ? "unknown layout " & bad.toList( ", " ) & ". " : "" ) & "Usage: input layouts ID[,ID...] (" & structKeyArray( table ).toList( ", " ) & ")" );
 		s.layouts = list;
-		return result( out, "keyboard layouts", list.toList( ", " ), arguments.dry ? "" : apply( s ), arguments.asJson, arguments.dry );
+		return result( "keyboard layouts", list.toList( ", " ), arguments.dry ? "" : apply( s ), arguments.dry );
 	}
 }

@@ -1,0 +1,153 @@
+/**
+ * The logic of `bxos catalog list|show|groups|check|coverage|version`: reads the app catalog (bxos.models.catalog.Catalog) and reports
+ * recorded results; it never prints or exits. `--distro=arch|suse|debian|ubuntu` reads another distribution's view (default: this machine's).
+ * `catalog map` is bxos.models.catalog.CatalogMap. Used by bxos.commands.catalog (one class per verb).
+ */
+class extends="bxos.core.BaseModel" {
+
+	/**
+	 * Creates the model.
+	 *
+	 * @param catalog Optional bxos.models.catalog.Catalog (tests pass one); a new one by default.
+	 *
+	 * @return The model.
+	 */
+	function init( catalog = "" ) {
+		variables.out = outcome();
+		variables.catalog = isSimpleValue( arguments.catalog ) ? new bxos.models.catalog.Catalog() : arguments.catalog;
+		return this;
+	}
+
+	/**
+	 * The catalog as one distribution sees it. Throws BxOS.Usage when the distribution is not one of the known four.
+	 *
+	 * @param distro The --distro value ("" for this machine's).
+	 *
+	 * @return The merged catalog (see bxos.models.catalog.Catalog.load).
+	 */
+	function loaded( distro = "" ) {
+		var name = lCase( arguments.distro );
+		if ( len( name ) && !arrayFind( variables.catalog.distros(), name ) ) usageError( "distro must be one of " & variables.catalog.distros().toList( ", " ) & " (got " & arguments.distro & ")" );
+		return variables.catalog.load( name );
+	}
+
+	/**
+	 * `catalog version`: the catalog version, schema and how many apps this distribution offers.
+	 *
+	 * @param distro The --distro value ("" for this machine's).
+	 *
+	 * @return The recorded result (ok); data { catalog_version, schema, apps, distro }.
+	 */
+	function version( distro = "" ) {
+		var cat = loaded( arguments.distro );
+		return variables.out.say( "ok", { catalog_version: cat.catalog_version, schema: cat.schema, apps: cat.apps.len(), distro: cat.distro }, false, [ "catalog " & cat.catalog_version & " (schema " & cat.schema & ", " & cat.apps.len() & " apps on " & cat.distro & ")" ] );
+	}
+
+	/**
+	 * `catalog groups`: the groups with their app counts and categories.
+	 *
+	 * @param distro The --distro value ("" for this machine's).
+	 *
+	 * @return The recorded result (ok); data is the rows { id, title, blurb, order, apps, categories }.
+	 */
+	function groups( distro = "" ) {
+		var cat = loaded( arguments.distro );
+		var rows = [];
+		var lines = [];
+		for ( var g in cat.groups ) {
+			var groupId = g.id;
+			var categories = cat.categories.filter( function( c ) { return c.group == groupId; } ).map( function( c ) { return c.title; } );
+			var count = cat.apps.filter( function( a ) { return a.group == groupId; } ).len();
+			var row = { id: g.id, title: g.title, blurb: g.blurb, order: g.order, apps: count, categories: categories };
+			rows.append( row );
+			lines.append( row.id & ": " & row.title & " (" & row.apps & " apps) - " & row.categories.toList( ", " ) );
+		}
+		return variables.out.say( "ok", rows, false, lines );
+	}
+
+	/**
+	 * `catalog show ID`: one app.
+	 *
+	 * @param id The catalog id.
+	 * @param distro The --distro value ("" for this machine's).
+	 *
+	 * @return The recorded result: ok with the app as data; exit 4 when the app has no build here; exit 3 for an unknown id.
+	 */
+	function show( id, distro = "" ) {
+		var cat = loaded( arguments.distro );
+		var found = variables.catalog.find( cat, arguments.id );
+		if ( structIsEmpty( found ) && arrayFind( cat.unavailable, arguments.id ) ) {
+			var why = arguments.id & ( arrayFind( cat.unavailable_cpu ?: [], arguments.id ) ? " has no " & cat.cpu & " build on " & cat.distro : " is not available on " & cat.distro );
+			return variables.out.say( "precondition", { error: why }, false, [ why ] );
+		}
+		if ( structIsEmpty( found ) ) return variables.out.say( "timeout", { error: "Unknown catalog id: " & arguments.id }, false, [ "Unknown catalog id: " & arguments.id ] );
+		var lines = [
+			found.name & " (" & found.id & ")",
+			found.description,
+			"group: " & found.group & "/" & found.category & "  tier: " & found.tier & "  kind: " & found.kind,
+			"source: " & found.source & ( structKeyExists( found, "targets" ) ? "  targets: " & found.targets.toList( " " ) : "" ) & ( structKeyExists( found, "url" ) ? "  url: " & found.url : "" )
+		];
+		if ( structKeyExists( found, "homepage" ) ) lines.append( "homepage: " & found.homepage );
+		if ( !isNull( found.macos ) ) lines.append( "macOS: " & found.macos );
+		if ( structKeyExists( found, "note" ) ) lines.append( "note: " & found.note );
+		return variables.out.say( "ok", found, false, lines );
+	}
+
+	/**
+	 * `catalog check`: checks the catalog and every distribution's install file.
+	 *
+	 * @return The recorded result: code 0, or 1 when there are errors. Data { errors, warnings, coverage }.
+	 */
+	function check() {
+		var res = variables.catalog.checkAll();
+		var lines = [];
+		for ( var e in res.errors ) lines.append( "error: " & e );
+		for ( var w in res.warnings ) lines.append( "warning: " & w );
+		var parts = [];
+		for ( var d in variables.catalog.distros() ) if ( structKeyExists( res.coverage, d ) ) parts.append( d & " " & res.coverage[ d ].offered );
+		lines.append( "catalog check: " & res.errors.len() & " errors, " & res.warnings.len() & " warnings, " & jsonDeserialize( new bxos.models.catalog.CatalogData().json() ).apps.len() & " apps (" & parts.toList( ", " ) & ")" );
+		return variables.out.say( res.errors.len() ? 1 : 0, res, false, lines );
+	}
+
+	/**
+	 * `catalog coverage`: how many apps each distribution offers.
+	 *
+	 * @param distro Only this distribution ("" for all). Throws BxOS.Usage for an unknown one.
+	 *
+	 * @return The recorded result (ok); data { distros: [ { distro, offered, total, unavailable } ] }.
+	 */
+	function coverage( distro = "" ) {
+		var only = lCase( arguments.distro );
+		loaded( only );
+		var all = variables.catalog.checkAll().coverage;
+		var rows = [];
+		var lines = [];
+		for ( var d in variables.catalog.distros() ) {
+			if ( !structKeyExists( all, d ) || ( len( only ) && d != only ) ) continue;
+			var row = { distro: d, offered: all[ d ].offered, total: all[ d ].total, unavailable: all[ d ].unavailable };
+			rows.append( row );
+			lines.append( left( row.distro & "          ", 8 ) & row.offered & " of " & row.total & " apps" & ( len( only ) && row.unavailable.len() ? chr( 10 ) & "  not available: " & row.unavailable.toList( ", " ) : "" ) );
+		}
+		return variables.out.say( "ok", { distros: rows }, false, lines );
+	}
+
+	/**
+	 * `catalog list`: the apps, narrowed by the filters.
+	 *
+	 * @param filters A struct that may hold group, category, tier, kind and source (an app must match every one given).
+	 * @param distro The --distro value ("" for this machine's).
+	 *
+	 * @return The recorded result (ok); data is the matching apps.
+	 */
+	function list( filters = {}, distro = "" ) {
+		var cat = loaded( arguments.distro );
+		var wanted = arguments.filters;
+		var selected = cat.apps.filter( function( a ) {
+				for ( var key in [ "group", "category", "tier", "kind", "source" ] ) if ( structKeyExists( wanted, key ) && len( wanted[ key ] ) && a[ key ] != wanted[ key ] ) return false;
+				return true;
+			} );
+		var lines = [];
+		for ( var app in selected ) lines.append( variables.catalog.row( app ) );
+		return variables.out.say( "ok", selected, false, lines );
+	}
+}
