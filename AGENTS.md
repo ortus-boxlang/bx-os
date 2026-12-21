@@ -25,6 +25,14 @@ function split( reason ) {
 
 The existing code is being brought up to this rule in one pass of its own (a docs PR). Until then, do not leave a function you add or change without its block.
 
+## Names are spelled out
+
+Do not abbreviate names of classes, functions, variables, files, folders or flags. Write `Command`, not `Cmd`; `configuration`, not `cfg`; `options`, not `opts`; `directory`, not `dir`.
+
+- Well-known abbreviations are fine: `id`, `url`, `uri`, `json`, `api`, `cli`, `ui`, `os`, `cpu`, `gpu`, `dns`, `ssh`, `vpn`, `xdg`, `http`, `html`, `toml`, `yaml`, `iso`, `pdf`, `qr`, `tui`, `ai`, `gb`, `mb`, `kb`. When unsure, spell it out.
+- This holds for all new code and for every name you add or rename. Existing short names (`Cmd`, `opts`, `cfg`) are renamed in the refactor that moves the code into feature packages, not one at a time.
+- Short loop counters (`i`, `n`) and closure parameters are fine.
+
 ## Repository custom skills
 
 Read the relevant skill before working in these areas:
