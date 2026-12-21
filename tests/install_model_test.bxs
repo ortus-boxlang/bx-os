@@ -1,0 +1,87 @@
+// The install, pkg and web models report results and never print or exit. Run from src/: (cd src && matchbox ../tests/install_model_test.bxs)
+testkit = new lib.Check( "install models" );
+catalog = new bxos.Catalog().load();
+packages = new bxos.models.install.Packages( catalog );
+
+desktop = packages.listApps( "desktop-list" );
+testkit.check( "desktop-list reports the desktop apps of the catalog", desktop.call == "say" && desktop.code == "ok" && arrayLen( desktop.data ) > 0 && arrayLen( desktop.lines ) == arrayLen( desktop.data ) && desktop.data.filter( function( a ) { return a.kind != "desktop"; } ).len() == 0 );
+optional = packages.listApps( "optional-list" );
+testkit.check( "optional-list reports only optional apps", optional.code == "ok" && optional.data.filter( function( a ) { return a.tier != "optional"; } ).len() == 0 );
+profiles = packages.profiles();
+testkit.check( "profile-list has one line per profile with the counts", profiles.call == "say" && arrayLen( profiles.data ) == arrayLen( catalog.profiles ) && find( " default, ", profiles.lines[ 1 ] ) > 0 );
+
+testkit.check( "a bare --profile is a bad request", packages.request( [], true, false ).bad );
+good = packages.request( [ "git" ], "", true );
+testkit.check( "a request keeps the ids, the profile and the optional flag", !good.bad && good.req.ids[ 1 ] == "git" && good.req.optional == true && good.req.profile == "" );
+
+unknown = packages.status( "no-such-app" );
+testkit.check( "package-status of an unknown id is exit 3 with a plain line", unknown.call == "say" && unknown.code == "timeout" && unknown.lines[ 1 ] == "Unknown catalog id: no-such-app" );
+unknownSource = packages.source( "no-such-app" );
+testkit.check( "package-source of an unknown id is exit 3", unknownSource.call == "say" && unknownSource.code == "timeout" );
+firstId = catalog.apps[ 1 ].id;
+known = packages.source( firstId );
+testkit.check( "package-source tells where the app comes from", known.code == "ok" && known.data.id == firstId && known.data.source == catalog.apps[ 1 ].source && left( known.lines[ 1 ], len( firstId ) + 2 ) == firstId & ": " );
+
+doctor = packages.appsDoctor();
+testkit.check( "apps-doctor lists the base packages", doctor.code == "ok" && doctor.lines[ 1 ] == "Base packages (pacman first):" && arrayLen( doctor.lines ) == 4 );
+developer = packages.developerPlan();
+testkit.check( "dev-plan lists Java, Maven, Gradle, BVM and MVM", developer.code == "ok" && arrayLen( developer.lines ) == 5 && left( developer.lines[ 1 ], 5 ) == "Java:" );
+
+conflict = packages.dropConflicts( { selected: [ { id: "timeshift", conflicts: [ "cachyos-snapper-support" ] }, { id: "git" } ], skipped: [] }, { "cachyos-snapper-support": true } );
+testkit.check( "an app that conflicts with an installed package is skipped with the reason", arrayLen( conflict.selected ) == 1 && conflict.selected[ 1 ].id == "git" && find( "cachyos-snapper-support", conflict.skipped[ 1 ].reason ) > 0 );
+testkit.check( "a web app counts as installed only when its launcher exists", !packages.isInstalled( { id: "no-such-web-app", source: "web" }, {} ) );
+testkit.check( "an app counts as installed when every target is installed", packages.isInstalled( { id: "x", source: "pacman", targets: [ "a", "b" ] }, { a: true, b: true } ) && !packages.isInstalled( { id: "x", source: "pacman", targets: [ "a", "b" ] }, { a: true } ) );
+
+packageModel = new bxos.models.pkg.PackageModel();
+testkit.check( "the base system packages are protected", packageModel.protectedName( "pacman" ) && packageModel.protectedName( "linux-cachyos" ) && !packageModel.protectedName( "ripgrep" ) );
+badSearch = packageModel.search( "a;b", "all", 40 );
+testkit.check( "a search text with a semicolon is a usage error", badSearch.call == "fail" && badSearch.code == "usage" );
+badSource = packageModel.search( "ripgrep", "nope", 40 );
+testkit.check( "an unknown search source is a usage error", badSource.call == "fail" && badSource.code == "usage" && find( "--source", badSource.message ) > 0 );
+testkit.check( "pkg install without names is a usage error", packageModel.install( [], false, false, false ).code == "usage" );
+testkit.check( "pkg install with a bad name is a usage error", packageModel.install( [ "bad;name" ], false, false, false ).code == "usage" );
+testkit.check( "pkg remove without names is a usage error", packageModel.remove( [], false, false ).code == "usage" );
+ranked = packageModel.rank( [ { name: "ripgrep-all", source: "aur", popularity: 5 }, { name: "ripgrep", source: "repo", popularity: 0 } ], "ripgrep" );
+testkit.check( "the exact name ranks first", ranked[ 1 ].name == "ripgrep" );
+protectedPlan = packageModel.removeNames( [ "pacman" ], true, false );
+testkit.check( "removing a protected package is refused with exit 4 and nothing is run", protectedPlan.call == "say" && protectedPlan.code == "precondition" && find( "protected", protectedPlan.lines[ 1 ] ) > 0 );
+
+web = new bxos.models.web.Web();
+testkit.check( "a web app name with a space is a usage error", web.add( "bad name", "https://example.com", "", false ).code == "usage" );
+testkit.check( "a web app URL without http is a precondition error", web.add( "notes", "ftp://example.com", "", false ).code == "precondition" );
+testkit.check( "an unknown bundle is a precondition error", web.installBundle( "nope", false, false ).code == "precondition" );
+testkit.check( "removing a web app with a bad name is a usage error", web.remove( "bad name", false ).code == "usage" );
+testkit.check( "the web model knows the five browsers", structCount( web.browsers() ) == 5 && web.validUrl( "https://example.com/a" ) && !web.validUrl( "https://exa mple.com" ) );
+
+usages = {
+	"install": "Usage: bxos install [IDS...] [--yes]",
+	"plan": "Usage: bxos plan [IDS...]",
+	"optional-plan": "Usage: bxos optional-plan IDS...",
+	"optional-install": "Usage: bxos optional-install IDS... [--yes]",
+	"profile-install": "Usage: bxos profile-install NAME [--yes]",
+	"profile-plan": "Usage: bxos profile-plan NAME",
+	"package-status": "Usage: bxos package-status ID",
+	"remove": "Usage: bxos remove IDS... [--yes]",
+	"pkg search": "Usage: bxos pkg search TEXT...",
+	"pkg info": "Usage: bxos pkg info NAME",
+	"pkg install": "Usage: bxos pkg install NAMES... [--yes]",
+	"pkg": "Usage: bxos pkg [search|info|installed|install|remove] [--yes]",
+	"web add": "Usage: bxos web add [NAME] [URL] [--yes]",
+	"web rm": "Usage: bxos web rm NAME [--yes]",
+	"web install": "Usage: bxos web install BUNDLE [--yes]",
+	"toolchain": "Usage: bxos toolchain [node] [--yes]"
+};
+for ( path in usages ) {
+	command = bxos.CommandFactory::make( path, "" );
+	testkit.check( "the usage line of `" & path & "` is built from describe()", command.usageLine() == usages[ path ] );
+}
+
+// The input of the commands: words bind to the declared arguments, and a bad word is a problem the command reports as usage.
+describePlan = bxos.CommandFactory::make( "plan", "" ).describe();
+withIds = new bxos.core.CommandInput( [ "git", "curl" ], { optional: true }, describePlan.arguments );
+testkit.check( "plan takes any number of ids and the --optional flag", withIds.problem() == "" && withIds.list( "ids" ).len() == 2 && withIds.flag( "optional" ) );
+noWords = new bxos.core.CommandInput( [], {}, bxos.CommandFactory::make( "profile-plan", "" ).describe().arguments );
+testkit.check( "profile-plan without a name is a problem", noWords.problem() == "missing name" );
+webAdd = new bxos.core.CommandInput( [ "Notes", "https://notes.example.com" ], { yes: true }, bxos.CommandFactory::make( "web add", "" ).describe().arguments );
+testkit.check( "web add binds the name and the URL", webAdd.problem() == "" && webAdd.argument( "name" ) == "Notes" && webAdd.argument( "url" ) == "https://notes.example.com" && webAdd.isYes() );
+testkit.done( "install model tests passed" );
