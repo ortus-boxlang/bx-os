@@ -6,7 +6,7 @@ summary: The flags each command accepts, for review.
 
 # Command flags
 
-Generated from `docs/reference/cli.json`. These flags work on every command: `--json`, `--yes`, `--dry-run`, `--force`, `--quiet`. Any other flag must be listed for the command; an unknown flag is a usage error (exit 2) and nothing runs.
+Generated from the `describe()` of the command classes. These flags work on every command: `--json`, `--yes`, `--dry-run`, `--force`, `--quiet`. Any other flag must be listed for the command; an unknown flag is a usage error (exit 2) and nothing runs.
 
 Type `value` is written `--flag=VALUE`, `bool` is written bare, and `any` was found in the command code but is not in its usage line yet: add it to the usage, or remove it if the code no longer reads it.
 
@@ -52,7 +52,7 @@ Type `value` is written `--flag=VALUE`, `bool` is written bare, and `any` was fo
 | `scheduler` | `--notify` | value |  | When to notify: failure, attention, always or never |
 | `scheduler` | `--timeout` | value |  | Seconds a run may take before it is stopped (default 3600) |
 | `scheduler` | `--limit` | value |  | How many past runs to show |
-| `ascii` | `--font` | value | `dos` | Font to draw the text in (see ascii fonts) |
+| `ascii` | `--font` | value | `ansi-shadow` | Font to draw the text in (see ascii fonts) |
 | `ascii` | `--color` | value |  | One colour for the text: #rrggbb, #rgb or a name |
 | `ascii` | `--gradient` | value | `sunset` | Colour gradient to paint the text with |
 | `ascii` | `--direction` | value | `diagonal` | Which way the gradient runs across the text |
@@ -122,7 +122,7 @@ Type `value` is written `--flag=VALUE`, `bool` is written bare, and `any` was fo
 | `calendar` | `--yes` | bool |  | Confirm removing the calendar and its local copy |
 | `calendar` | `--dry-run` | bool |  | Show what remove would do without changing anything |
 | `remind` | `--at` | value | `09` | HH:MM, "tomorrow HH:MM" or "YYYY-MM-DD HH:MM" |
-| `remind` | `--in` | value | `3` | Remind after a delay such as 30m, 2h or 1d |
+| `remind` | `--in` | value | `30m` | Remind after a delay such as 30m, 2h or 1d |
 | `remind` | `--done` | bool |  | On clear: only the finished reminders |
 | `nightshift` | `--location` | value | `40.4` | Latitude and longitude as LAT,LON, instead of the time zone guess |
 | `notify` | `--history` | bool |  | Also empty the notification history, not just visible ones |
@@ -237,7 +237,7 @@ Type `value` is written `--flag=VALUE`, `bool` is written bare, and `any` was fo
 | `db` | `--show-password` | bool |  | On info: print the password instead of the file holding it |
 | `containers` | `--lines` | value | `100` | On logs: how many last log lines to show (1 to 10000, default 200) |
 | `vm` | `--cpus` | value |  | Number of CPU cores to give the VM |
-| `vm` | `--disk` | value | `6` | Windows disk size, such as 64G |
+| `vm` | `--disk` | value |  | Windows disk size, such as 64G |
 | `vm` | `--fullscreen` | bool |  | On open: start the Windows RDP viewer full screen |
 | `vm` | `--gpu` | value |  | Linux desktop GPU access: none, auto, intel, amd or nvidia |
 | `vm` | `--keep-data` | bool |  | On remove: keep the VM's data folder on disk |
@@ -277,7 +277,7 @@ Type `value` is written `--flag=VALUE`, `bool` is written bare, and `any` was fo
 | `ai` | `--from` | value |  | On text: take the text from the selection or the clipboard |
 | `ai` | `--lang` | value |  | On text: language to translate into or answer in |
 | `ai` | `--limit` | value |  | On discover: maximum number of results (1 to 30, default 8) |
-| `ai` | `--listen` | value | `127.0.0.` | On serve: listen on 127.0.0.1 (this machine) or 0.0.0.0 (network) |
+| `ai` | `--listen` | value |  | On serve: listen on 127.0.0.1 (this machine) or 0.0.0.0 (network) |
 | `ai` | `--model` | value |  | On ask and text: model ID to use instead of the active one |
 | `ai` | `--models` | value |  | On setup: comma separated model IDs to download instead of picks |
 | `ai` | `--name` | value | `work` | On session start: name added to the tmux session |

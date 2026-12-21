@@ -5,7 +5,7 @@
 class {
 
 	/**
-	 * Runs one command.
+	 * Runs one command: version and help flags, the flag check, then the command class the router finds for the words.
 	 *
 	 * @param rawArgs The raw arguments (the real ones come from CLIGetArgs).
 	 *
@@ -14,21 +14,16 @@ class {
 	function main( rawArgs = [] ) {
 		var args = CLIGetArgs();
 		var p = args.positionals;
-		var cmd = p.len() ? p[1] : "help";
+		var words = p.len() ? p : [ "help" ];
+		var cmd = words[ 1 ];
 		var appVersion = new bxos.util.Version().current();
 		var asJson = structKeyExists( args.options, "json" );
 		var cli = new bxos.util.Cli( appVersion );
 		var xit = new bxos.util.Exit();
-		var catalog = new bxos.models.catalog.Catalog();
-		var config = new bxos.models.config.ConfigService();
-		// One flag check for every command, from the registry (docs/reference/cli.json): a flag the command does not list is a usage error and nothing runs.
-		// `secrets run` hands everything after its own flags to the program it starts, so it is not checked.
-		// (Only built when there are flags: the registry is parsed from JSON, and most runs have none.)
-		// `ai agents new` and `ai agents NAME VERB` hand their flags to bxAgents, so they are not checked either.
-		var agentsPass = cmd == "ai" && p.len() >= 3 && p[ 2 ] == "agents" && ( p[ 3 ] == "new" || !arrayFind( new bxos.AiAgentHub( cli ).reserved(), p[ 3 ] ) );
-		// bxos --version (-v) and bxos [COMMAND] --help (-h) work everywhere, before anything looks at the other flags. The commands that hand their own
-		// flags to another program (secrets run, ai agents NAME VERB, scheduler add ... --) keep them.
-		var passes = agentsPass || ( cmd == "secrets" && p.len() >= 2 && p[ 2 ] == "run" ) || ( cmd == "scheduler" && p.len() >= 2 && p[ 2 ] == "add" && arrayFind( rawArgs, "--" ) );
+		// A command that hands its own flags to another program (secrets run, ai agents NAME VERB, scheduler add ... --) says so in its
+		// describe() with passthrough: true; its flags are not checked and --help or --version stay with the program.
+		var passes = bxos.core.CommandRouter::resolve( words ).description.passthrough ?: false;
+		// bxos --version (-v) and bxos [COMMAND] --help (-h) work everywhere, before anything looks at the other flags.
 		if ( !passes && !p.len() && ( structKeyExists( args.options, "version" ) || structKeyExists( args.options, "v" ) || structKeyExists( args.options, "V" ) ) ) {
 			if ( asJson ) println( cli.envelope( "version", 0, { version: appVersion } ) );
 			else println( "bxos " & appVersion );
@@ -39,7 +34,9 @@ class {
 			for ( var helpWord in p ) helpWords.append( helpWord );
 			CLIExit( bxos.core.CommandRouter::dispatch( helpWords, asJson ? { json: true } : {}, cli ) );
 		}
-		if ( !structIsEmpty( args.options ) && !agentsPass && !( cmd == "secrets" && p.len() >= 2 && p[ 2 ] == "run" ) && !( cmd == "scheduler" && p.len() >= 2 && p[ 2 ] == "add" && arrayFind( rawArgs, "--" ) ) ) {
+		// One flag check for every command, from the registry (docs/reference/cli.json): a flag the command does not list is a usage error and nothing runs.
+		// (Only built when there are flags: the registry is parsed from JSON, and most runs have none.)
+		if ( !structIsEmpty( args.options ) && !passes ) {
 			var spec = new bxos.models.help.CommandSpec();
 			if ( spec.knows( cmd ) ) {
 				var badFlags = spec.unknownFlags( cmd, structKeyArray( args.options ) );
@@ -50,222 +47,11 @@ class {
 				}
 			}
 		}
-		var routed = bxos.core.CommandRouter::dispatch( p, args.options, cli );
+		var routed = bxos.core.CommandRouter::dispatch( words, args.options, cli, rawArgs.len() ? rawArgs : "" );
 		if ( routed >= 0 ) CLIExit( routed );
-		var base = [ "localsend", "mpv", "pacseek" ];
-
-		// A config snapshot before the commands that change a lot (default on; `bxos backup config auto off`). Quiet, never stops the command.
-		if ( structKeyExists( args.options, "yes" ) && !structKeyExists( args.options, "dry-run" ) && ( cmd == "refresh" || cmd == "reinstall" || cmd == "init" || ( ( cmd == "system" || cmd == "update" ) && p.len() >= 2 && ( p[ 2 ] == "update" || p[ 2 ] == "apply" ) ) ) ) {
-			new bxos.BackupConfig( cli ).autoSnapshot( "before " & p.toList( " " ) );
-		}
-
-		switch ( cmd ) {
-			case "version":
-				new bxos.models.brand.Brand().show( cli, appVersion, asJson, CLIIsTerminal() );
-				break;
-			case "catalog":
-				CLIExit( new bxos.models.catalog.CatalogModel( cli, catalog ).run( p, args.options, asJson ) );
-				break;
-			case "config":
-				CLIExit( new bxos.models.config.ConfigModel( config ).run( p, args.options, asJson ) );
-				break;
-			case "quick":
-				// The tiles of the Quick settings panel: list, toggle, choose, your own. See COMMAND-CONTRACT.md 13.73.
-				qkWords = [];
-				for ( qki = 2; qki <= p.len(); qki++ ) qkWords.append( p[ qki ] );
-				CLIExit( new bxos.Quick( cli ).run( qkWords, args.options, asJson ) );
-				break;
-			case "vpn":
-				// VPNs in one list (profiles and apps), and the NordVPN post-install steps. See COMMAND-CONTRACT.md 13.20 and 13.58.
-				vpWords = [];
-				for ( vpi = 2; vpi <= p.len(); vpi++ ) vpWords.append( p[ vpi ] );
-				CLIExit( new bxos.Vpn( cli ).run( vpWords, args.options, asJson ) );
-				break;
-			case "security":
-				// Fingerprint, security key, SSH server, passwordless sudo, with guards (13.39), and the Security center (13.87). See COMMAND-CONTRACT.md.
-				scWords = [];
-				for ( sci = 2; sci <= p.len(); sci++ ) scWords.append( p[ sci ] );
-				CLIExit( new bxos.Security( cli ).run( scWords, structKeyExists( args.options, "dry-run" ), structKeyExists( args.options, "yes" ), asJson, args.options ) );
-				break;
-			case "backup":
-				// Backups: config snapshots, system snapshots, data, send and export. See COMMAND-CONTRACT.md 13.43.
-				bkWords = [];
-				for ( bki = 2; bki <= p.len(); bki++ ) bkWords.append( p[ bki ] );
-				CLIExit( new bxos.Backup( cli ).run( bkWords, args.options, structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), structKeyExists( args.options, "force" ), asJson ) );
-				break;
-			case "bxtimemachine":
-			case "timemachine":
-				// BxTimeMachine, the backup screen: your backups through time. See COMMAND-CONTRACT.md 13.44.
-				tmOpts = args.options;
-				if ( p.len() != 1 ) {
-				println( "Usage: bxos timemachine [--demo] [--local]   (also: bxtimemachine)" );
-				CLIExit( xit.usage() );
-			}
-				try {
-				CLIExit( new bxos.TimeMachine( cli ).run( tmOpts ) );
-			} catch ( any tmErr ) {
-				println( "bxos timemachine needs a terminal (" & tmErr.message & ")." );
-				CLIExit( xit.precondition() );
-			}
-				break;
-			case "tui":
-				// The Control Center: every BxOS screen in one terminal. `tui` opens it with the sidebar, `tui PAGE` opens one page without. See COMMAND-CONTRACT.md 13.46 and 13.50.
-				ccPage = p.len() >= 2 ? p[ 2 ] : "";
-				ccDemo = structKeyExists( args.options, "demo" );
-				if ( p.len() > 2 ) {
-				println( new bxos.models.help.CommandSpec().usage( "tui" ) );
-				CLIExit( xit.usage() );
-			}
-				if ( ccPage == "list" ) CLIExit( new bxos.ControlCenter( cli ).listPages( asJson ) );
-				if ( len( ccPage ) && !arrayFind( new bxos.ControlCenterPages().ids(), ccPage ) ) {
-				println( "Unknown page " & ccPage & ". Pages: " & new bxos.ControlCenterPages().ids().toList( ", " ) );
-				CLIExit( xit.usage() );
-			}
-				if ( asJson ) CLIExit( new bxos.ControlCenter( cli ).dump( len( ccPage ) ? ccPage : "dashboard", ccDemo, true ) );
-				// the parser turns --no-sidebar into sidebar=false, so one option carries both flags (the last one wins)
-				ccSide = len( ccPage ) ? "off" : "";
-				if ( structKeyExists( args.options, "sidebar" ) ) ccSide = args.options.sidebar == false ? "off" : "on";
-				try {
-				CLIExit( new bxos.ControlCenter( cli ).run( len( ccPage ) ? ccPage : "dashboard", ccDemo, structKeyExists( args.options, "icons" ) ? args.options.icons : "", ccSide ) );
-			} catch ( any ccErr ) {
-				println( "bxos tui needs a terminal (" & ccErr.message & ")." );
-				CLIExit( xit.precondition() );
-			}
-				break;
-			case "ai":
-				// Your coding agents: list, the default one, and launching it. See COMMAND-CONTRACT.md 13.14.
-				aiSub = p.len() >= 2 ? p[2] : "";
-				ai = new bxos.Ai( cli );
-				if ( aiSub == "list" && p.len() == 2 ) CLIExit( ai.list( asJson ) );
-				if ( aiSub == "default" && p.len() <= 3 ) CLIExit( ai.setDefault( p.len() == 3 ? p[3] : "", structKeyExists( args.options, "yes" ), asJson ) );
-				if ( aiSub == "launch" && p.len() <= 3 ) CLIExit( ai.launch( p.len() == 3 ? p[3] : "", structKeyExists( args.options, "dry-run" ), asJson ) );
-				if ( aiSub == "running" && p.len() == 2 ) CLIExit( new bxos.AiPanel( cli ).runningCmd( asJson ) );
-				if ( aiSub == "panel" && p.len() == 2 ) CLIExit( new bxos.AiPanel( cli ).run( asJson ) );
-				if ( aiSub == "panel" && p.len() == 3 && p[3] == "list" ) CLIExit( new bxos.AiPanel( cli ).listCmd( asJson ) );
-				if ( aiSub == "panel" && p.len() >= 3 && ( p[3] == "add" || p[3] == "remove" || p[3] == "reset" ) ) {
-				aiIds = [];
-				for ( aiI = 4; aiI <= p.len(); aiI++ ) aiIds.append( p[ aiI ] );
-				CLIExit( new bxos.AiPanel( cli ).changeCmd( p[3], aiIds, structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), asJson ) );
-			}
-				if ( aiSub == "shell" && p.len() <= 3 ) CLIExit( new bxos.AiShell( cli ).run( p.len() == 3 ? p[3] : "toggle", args.options.backend ?: "", structKeyExists( args.options, "dry-run" ), asJson ) );
-				if ( aiSub == "session" ) {
-				aiSes = new bxos.AiSession( cli );
-				aiAct = p.len() >= 3 ? p[3] : "";
-				if ( aiAct == "start" && p.len() <= 4 ) CLIExit( aiSes.start( p.len() == 4 ? p[4] : "", args.options.name ?: "", args.options.dir ?: "", structKeyExists( args.options, "dry-run" ), asJson ) );
-				if ( aiAct == "list" && p.len() == 3 ) CLIExit( aiSes.list( asJson ) );
-				if ( aiAct == "attach" && p.len() == 4 ) CLIExit( aiSes.attach( p[4], asJson ) );
-				if ( aiAct == "stop" && p.len() == 4 ) CLIExit( aiSes.stop( p[4], structKeyExists( args.options, "yes" ), asJson ) );
-				println( new bxos.models.help.CommandSpec().usage( "ai" ) );
-				CLIExit( xit.usage() );
-			}
-				// BoxLang agents (bx-agents projects): install, the projects, a service each, and bxAgents itself for the rest. See COMMAND-CONTRACT.md "BoxLang agents".
-				if ( aiSub == "agents" ) {
-				aiAgWords = [];
-				for ( aiI = 3; aiI <= p.len(); aiI++ ) aiAgWords.append( p[ aiI ] );
-				CLIExit( new bxos.AiAgentHub( cli ).run( aiAgWords, args.options, asJson, rawArgs.len() ? rawArgs : [] ) );
-			}
-				// Local AI on llama.cpp: hardware, engine, models, the server, setup. See COMMAND-CONTRACT.md "Local AI".
-				if ( arrayFind( [ "hardware", "engine", "models", "serve", "setup", "status", "ask", "discover", "downloads", "bench", "link", "text" ], aiSub ) ) CLIExit( new bxos.models.ai.AiLocal( cli ).run( p.slice( 2 ), args.options, asJson ) );
-				println( new bxos.models.help.CommandSpec().usage( "ai" ) );
-				CLIExit( xit.usage() );
-				break;
-			case "secrets":
-				// One way to store and load API keys: keyring first, private files otherwise. See COMMAND-CONTRACT.md 13.13.
-				secSub = p.len() >= 2 ? p[2] : "";
-				sec = new bxos.models.secrets.Secrets( cli );
-				if ( secSub == "status" && p.len() == 2 ) CLIExit( sec.status( asJson ) );
-				if ( secSub == "list" && p.len() == 2 ) CLIExit( sec.list( asJson, args.options.type ?: "" ) );
-				if ( secSub == "set" && p.len() == 3 ) CLIExit( sec.setValue( p[3], args.options["from-file"] ?: "", asJson, args.options.type ?: "", args.options.provider ?: "" ) );
-				if ( secSub == "get" && p.len() == 3 ) CLIExit( sec.getValue( p[3], structKeyExists( args.options, "show" ), asJson ) );
-				if ( secSub == "unset" && p.len() == 3 ) CLIExit( sec.unset( p[3], structKeyExists( args.options, "yes" ), asJson ) );
-				if ( secSub == "apply" && p.len() == 2 ) CLIExit( sec.apply( structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), asJson ) );
-				if ( secSub == "global" && p.len() >= 3 ) CLIExit( sec.globalCmd( p[3], p.len() >= 4 ? p[4] : "", structKeyExists( args.options, "yes" ), asJson ) );
-				if ( secSub == "unlock" && p.len() == 2 ) CLIExit( sec.unlock( asJson ) );
-				if ( secSub == "lock" && p.len() == 2 ) CLIExit( sec.lock( asJson ) );
-				if ( secSub == "export" && p.len() == 3 ) CLIExit( sec.exportTo( p[3], structKeyExists( args.options, "plain" ), structKeyExists( args.options, "force" ), structKeyExists( args.options, "yes" ), asJson ) );
-				if ( secSub == "import" && p.len() == 3 ) CLIExit( sec.importFrom( p[3], structKeyExists( args.options, "overwrite" ), structKeyExists( args.options, "yes" ), asJson ) );
-				if ( secSub == "setup" && p.len() == 2 ) CLIExit( sec.setup( args.options.keyring ?: "", structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), asJson ) );
-				if ( secSub == "env" ) CLIExit( sec.env( p.len() > 2 ? p.slice( 3 ) : [] ) );
-				if ( secSub == "run" ) {
-				// Everything after -- is the program and its arguments, taken from the raw arguments (the flag parser would eat its flags).
-				secRaw = rawArgs.len() ? rawArgs : [];
-				secDash = arrayFind( secRaw, "--" );
-				if ( secDash > 0 ) {
-					secNames = secRaw.slice( 3, secDash - 3 );
-					secCmd = secRaw.slice( secDash + 1 );
-					secStrict = arrayFind( secNames, "--strict" ) > 0;
-					secType = ""; for ( secOpt in secNames ) if ( left( secOpt, 7 ) == "--type=" ) secType = mid( secOpt, 8, 10 );
-					CLIExit( sec.run( secNames.filter( function( x ) { return left( x, 2 ) != "--"; } ), secCmd, secStrict, secType ) );
-				}
-			}
-				println( new bxos.models.help.CommandSpec().usage( "secrets" ) );
-				CLIExit( xit.usage() );
-				break;
-			case "reinstall":
-			case "init":
-				// The setup wizard and what it runs. init (needs a terminal) | init --answers=FILE [--yes] [--dry-run] [--json] | init --print-answers.
-				if ( cmd == "reinstall" ) args.options.rerun = true;
-				if ( p.len() != 1 ) {
-				println( new bxos.models.help.CommandSpec().usage( "init" ) );
-				CLIExit( xit.usage() );
-			}
-				initRun = new bxos.Init( cli );
-				if ( structKeyExists( args.options, "export" ) ) CLIExit( initRun.exportAnswers( args.options.export, structKeyExists( args.options, "force" ), asJson ) );
-				if ( structKeyExists( args.options, "print-answers" ) ) CLIExit( initRun.printAnswers( asJson, structKeyExists( args.options, "from-system" ) ) );
-				if ( structKeyExists( args.options, "defaults" ) ) CLIExit( initRun.run( initRun.defaultAnswers(), structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), asJson ) );
-				if ( structKeyExists( args.options, "answers" ) ) {
-				try {
-					initAnswers = jsonDeserialize( fileRead( args.options.answers ) );
-				} catch ( any e ) {
-					println( "bxos init: cannot read the answers file: " & e.message );
-					CLIExit( xit.precondition() );
-				}
-				// --screen: the same install on the progress screen (needs a terminal); without it the steps print as they run, as scripts expect
-				// --answers applies every step (the install and Setup), for scripted installs
-				initOnScreen = structKeyExists( args.options, "screen" ) && structKeyExists( args.options, "yes" ) && !structKeyExists( args.options, "dry-run" ) && !asJson;
-				CLIExit( initRun.runAnswers( initAnswers, structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), asJson, initOnScreen ) );
-			}
-				CLIExit( initRun.wizard( structKeyExists( args.options, "dry-run" ), asJson, args.options.from ?: "", structKeyExists( args.options, "fresh" ) ? "fresh" : ( structKeyExists( args.options, "rerun" ) ? "rerun" : "tune" ), structKeyExists( args.options, "plain" ) ) );
-				break;
-			case "first-boot":
-				// The first boot of a full OS image: language, keyboard, time zone, account. See docs/try/first-boot.md.
-				if ( p.len() != 1 ) {
-				println( new bxos.models.help.CommandSpec().usage( "first-boot" ) );
-				CLIExit( xit.usage() );
-			}
-				CLIExit( new bxos.FirstBoot( cli ).run( args.options.answers ?: "", structKeyExists( args.options, "dry-run" ), asJson ) );
-				break;
-			case "wizard":
-				// wizard spec | wizard state | wizard apply: the setup wizard as data and as a runner for the Noctalia panel. See bxos.WizardApi.
-				if ( p.len() == 2 && arrayFind( [ "spec", "state", "apply" ], p[ 2 ] ) ) CLIExit( new bxos.WizardApi( cli ).run( [ p[ 2 ] ], args.options, asJson ) );
-				CLIExit( new bxos.WizardCmd().run( p, args.options ) );
-				break;
-			case "welcome":
-				// The Welcome setup, the Noctalia panel bxos/setup. welcome [--first-login] | welcome --answers=FILE [--yes] [--dry-run] |
-				// welcome status | welcome skip. See bxos.Welcome.
-				if ( p.len() > 2 || ( p.len() == 2 && !arrayFind( [ "status", "skip" ], p[ 2 ] ) ) ) {
-				println( new bxos.models.help.CommandSpec().usage( "welcome" ) );
-				CLIExit( xit.usage() );
-			}
-				welcomeRun = new bxos.Welcome( cli );
-				if ( p.len() == 2 && p[ 2 ] == "skip" ) CLIExit( welcomeRun.skip( asJson ) );
-				if ( p.len() == 2 ) CLIExit( welcomeRun.status( asJson ) );
-				if ( structKeyExists( args.options, "answers" ) ) CLIExit( welcomeRun.runAnswers( args.options.answers, structKeyExists( args.options, "yes" ), structKeyExists( args.options, "dry-run" ), asJson ) );
-				CLIExit( welcomeRun.openPanel( asJson, structKeyExists( args.options, "first-login" ) ) );
-				break;
-			case "help":
-				// The command list and per-command usage, from docs/reference/cli.json (bootstrap/gen-docs.sh). Unknown commands exit 2.
-				hpWords = [];
-				for ( hpi = 2; hpi <= p.len(); hpi++ ) hpWords.append( p[ hpi ] );
-				hpAll = [ "help" ];
-				for ( hpw in hpWords ) hpAll.append( hpw );
-				CLIExit( bxos.core.CommandRouter::dispatch( hpAll, asJson ? { json: true } : {}, cli ) );
-				break;
-			default:
-				println( "Unsupported command: " & cmd );
-				println( "Run bxos help" );
-				CLIExit( xit.usage() );
-		}
+		println( "Unsupported command: " & cmd );
+		println( "Run bxos help" );
+		CLIExit( xit.usage() );
 	}
 
 }
