@@ -1,0 +1,32 @@
+// Control Center providers (modules, boxlang, servers, ports, sdk, versions, tasks, logs, packages): they read models in this process.
+// Each one loads in demo mode with rows, loads live without throwing, and its source never starts `bxos` again (no selfData).
+// Run from src/: (cd src && matchbox ../tests/ui_providers_b_test.bxs)
+testkit = new lib.Check( "ui providers b" );
+cases = [
+	{ name: "BoxlangModulesProvider", q: "", make: function( demo ) { return new bxos.ui.providers.BoxlangModulesProvider( demo ); } },
+	{ name: "BoxlangProvider", q: "", make: function( demo ) { return new bxos.ui.providers.BoxlangProvider( demo ); } },
+	{ name: "ServersProvider", q: "", make: function( demo ) { return new bxos.ui.providers.ServersProvider( demo ); } },
+	{ name: "PortsProvider", q: "", make: function( demo ) { return new bxos.ui.providers.PortsProvider( demo ); } },
+	{ name: "SdkProvider", q: "", make: function( demo ) { return new bxos.ui.providers.SdkProvider( "maven", demo ); } },
+	{ name: "VersionsProvider", q: "", make: function( demo ) { return new bxos.ui.providers.VersionsProvider( demo ); } },
+	{ name: "TasksProvider", q: "", make: function( demo ) { return new bxos.ui.providers.TasksProvider( demo ); } },
+	{ name: "LogsProvider", q: "", make: function( demo ) { return new bxos.ui.providers.LogsProvider( demo ); } },
+	{ name: "PackagesProvider", q: "docker", make: function( demo ) { return new bxos.ui.providers.PackagesProvider( demo ); } }
+];
+for ( c in cases ) {
+	source = fileRead( "bxos/ui/providers/" & c.name & ".bx" );
+	testkit.check( c.name & ": the source has no selfData call", !find( "selfData", source ) );
+	testkit.check( c.name & ": extends the base ui", find( 'extends="bxos.ui.BaseUi"', source ) > 0 );
+	demoPage = c.make( true );
+	rows = demoPage.load( c.q );
+	testkit.check( c.name & ": demo rows are not empty", isArray( rows ) && rows.len() > 0 );
+	testkit.check( c.name & ": the icon comes from the registry", len( demoPage.icon() ) > 0 );
+	livePage = c.make( false );
+	liveRows = livePage.load( c.q );
+	testkit.check( c.name & ": a live load answers with an array", isArray( liveRows ) );
+}
+scanner = new bxos.models.ports.PortScanner();
+testkit.check( "PortScanner: parses a listening line", scanner.parseSsLine( 'LISTEN 0 4096 127.0.0.1:8080 0.0.0.0:* users:(("java",pid=12,fd=5))' ).port == 8080 );
+testkit.check( "PortScanner: loopback is local", scanner.isLoopback( "127.0.0.1" ) && !scanner.isLoopback( "0.0.0.0" ) );
+testkit.check( "Servers model: rows() works without a cli", isArray( new bxos.models.servers.Servers().rows() ) );
+testkit.done();

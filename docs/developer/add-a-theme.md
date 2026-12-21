@@ -15,7 +15,7 @@ You will add a new bundled theme called `sunset`. One folder with a `colors.toml
 | `src/resources/themes/sunset/colors.toml` | The palette (required). |
 | `src/resources/themes/sunset/neovim.lua` | The Neovim colorscheme plugin spec (optional but expected). |
 | `assets/wallpapers/manifest.json` | The wallpaper catalog and the theme's WebP default. |
-| `src/bxos/WallpaperData.bx` | Generated: the wallpaper names and SHA-256. Never edit by hand. |
+| `src/bxos/models/wallpaper/WallpaperData.bx` | Generated: the wallpaper names and SHA-256. Never edit by hand. |
 | `tests/theme-test.sh` | The theme counts the test checks. |
 | `docs/customize/themes.md` | The theme table and the count. |
 

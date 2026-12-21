@@ -15,6 +15,8 @@ T
 stub avahi-browse 'echo "avahi-browse $*" >> "$LOG"
 case "$*" in *_googlecast*) cat "$GC" ;; *_airplay*) cat "$AP" ;; esac'
 stub catt 'echo "catt $*" >> "$LOG"'
+# the AirPlay receiver state is read by the Airplay model from systemd (`systemctl --user is-active`), not through a second bxos
+stub systemctl 'case "$*" in *is-active*) if [ "$(cat "$AIRPLAY" 2>/dev/null)" = true ]; then echo active; else echo inactive; fi ;; esac'
 stub atvremote 'echo "atvremote $*" >> "$LOG"'
 stub gnome-network-displays 'echo "gnd $*" >> "$LOG"'
 cat > "$tmp/self" <<'FAKE'

@@ -25,7 +25,7 @@ for need in bxos bxos-grid bxos-develop bxos-system bxos-look bxos-control-cente
 	jq -e --arg n "$need" '.icons[] | select(.name == $n)' "$t/manifest.json" >/dev/null || fail "$need missing from the manifest"
 done
 # every page of `bxos tui list` has its own icon (the dashboard, apps, ports and look pages are named like their page)
-for page in $(grep -o 'id: "[a-z]*"' "$root/src/bxos/ControlCenterPages.bx" | cut -d'"' -f2); do
+for page in $(grep -o 'id: "[a-z]*"' "$root/src/bxos/ui/app/ControlCenterPages.bx" | cut -d'"' -f2); do
 	jq -e --arg n "bxos-$page" '.icons[] | select(.name == $n)' "$t/manifest.json" >/dev/null || fail "no icon bxos-$page for the $page page"
 done
 ! grep -rl '—' "$t/BxOS/index.theme" "$t/manifest.json" "$root/tools/gen-icon-theme.py" "$root/tools/render-icon-theme.js" || fail 'em dash'

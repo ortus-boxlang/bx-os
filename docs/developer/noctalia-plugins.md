@@ -20,7 +20,7 @@ You will build a small bar widget, `bxos/acstate`, that shows whether the machin
 | `src/resources/templates/noctalia-plugins/acstate/kit.luau` | The panel kit: the pieces every panel builds the same way. Copy it unchanged from another plugin. |
 | `src/resources/templates/noctalia-plugins/acstate/framework.luau` | The panel framework: state, lifecycle, fetching, keys, popup and window. Copy it unchanged from another plugin. |
 | `src/resources/templates/noctalia-plugins/acstate/translations/en.json` | The labels of the settings. |
-| `src/bxos/NoctaliaConfig.bx` | The `enabled = [...]` list and the bar layout lines. |
+| `src/bxos/models/noctalia/NoctaliaConfig.bx` | The `enabled = [...]` list and the bar layout lines. |
 | `tests/dev_plugin_test.bxs` | A model for a plugin test. |
 | `src/resources/templates/noctalia-plugins/README.md` | Add a row to the table. |
 
@@ -122,7 +122,7 @@ flowchart LR
 
 5. For a click, add `function onClick() noctalia.togglePanel("bxos/acstate:panel") end` and a `[[panel]]` block with an `entry = "panel.luau"` in `plugin.toml`. The clock plugin (`src/resources/templates/noctalia-plugins/clock/`) is the smallest complete example of a bar widget plus panel.
 
-6. Enable it in BxOS. In `src/bxos/NoctaliaConfig.bx` add `bxos/acstate` to the `enabled = [...]` line, add a `[widget.bxos-acstate]` block with `type = "bxos/acstate:bar"`, and put `bxos-acstate` in a bar section. Update the matching list in `tests/noctalia-config-test.sh`.
+6. Enable it in BxOS. In `src/bxos/models/noctalia/NoctaliaConfig.bx` add `bxos/acstate` to the `enabled = [...]` line, add a `[widget.bxos-acstate]` block with `type = "bxos/acstate:bar"`, and put `bxos-acstate` in a bar section. Update the matching list in `tests/noctalia-config-test.sh`.
 
 ## The panel framework
 
