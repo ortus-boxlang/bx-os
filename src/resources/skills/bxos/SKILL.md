@@ -18,7 +18,7 @@ BxOS brings an opinionated, beautiful and efficient desktop to Linux, built for 
 ## Where things live
 
 - Settings: `~/.config/bxos/` (`answers.json` is the wizard's answers, `shortcuts.json` your key changes, `keystyle.json` the shortcut style, `runner.json`, `update.json`, `skills.json`).
-- The binary: `~/.local/bin/bxos`. Logs of the installer: `~/.cache/bxos/install.log`.
+- The binary: `~/.local/bin/bxos`. Logs: the installer transcript `~/.local/share/bxos/home/logs/install.log`, everything else `bxos.log` in the same folder.
 - Hyprland module: `~/.config/hypr/bxos.lua` (generated; your `hyprland.lua` is yours).
 
 ## Find your way

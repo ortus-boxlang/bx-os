@@ -11,7 +11,7 @@
 #          snapshot build; --matchbox-branch REF [--matchbox-repo OWNER/NAME] (BXOS_MATCHBOX_BRANCH, BXOS_MATCHBOX_REPO) builds that branch with cargo
 #          (see bootstrap/install.sh). A github source compiles bxos, so it builds the manifest's MatchBox branch (develop) unless you name another.
 # It downloads the channel's bxos binary and bootstrap bundle, verifies the Ed25519 signature of the release information and the SHA-256 of both files, runs the install stages (packages, toolchains,
-# binary, PATH in your shell files, core apps) and then the wizard. Everything is logged to ~/.cache/bxos/install.log. Needs CachyOS, Arch, openSUSE Tumbleweed or
+# binary, PATH in your shell files, core apps) and then the wizard. Everything is logged to ~/.local/share/bxos/home/logs/install.log. Needs CachyOS, Arch, openSUSE Tumbleweed or
 # Slowroll, Ubuntu 26.04 or Debian 13, a normal user, sudo.
 set -Eeuo pipefail
 
@@ -357,8 +357,9 @@ github_main() {
 main() {
 	parse_args "$@"
 	setup_terminal
-	mkdir -p "$HOME/.cache/bxos"
-	INSTALL_LOG="$HOME/.cache/bxos/install.log"; : >"$INSTALL_LOG"
+	# the transcript sits with the other BxOS logs in the BxOS BoxLang home (a plain file of its own, apart from bxos.log)
+	mkdir -p "$HOME/.local/share/bxos/home/logs"
+	INSTALL_LOG="$HOME/.local/share/bxos/home/logs/install.log"; : >"$INSTALL_LOG"
 	banner
 	section "Checking this machine"
 	preflight

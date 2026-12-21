@@ -41,7 +41,7 @@ flowchart LR
 4. **PATH.** It puts `bxos` and the toolchain folders on your `PATH` with one marked block in your shell files (`~/.bashrc`, `~/.zshrc`, fish's `conf.d`), so a new terminal finds them. Your files keep their content and a backup is kept. Then the core apps.
 5. **Wizard.** The [setup wizard](wizard.md) asks for your choices and shows exactly what it will run before it does.
 
-> **Tip:** The install log is `~/.cache/bxos/install.log`. Send it when you ask for help.
+> **Tip:** The install log is `~/.local/share/bxos/home/logs/install.log`. Send it when you ask for help.
 
 > **Note:** Until the first stable release the installer uses the **beta** channel, and `bxos update` follows the channel you installed from. Beta builds are checked by SHA-256 only. Stable releases are signed. See [Install options](install-advanced.md) and [Security](../maintain/security.md).
 

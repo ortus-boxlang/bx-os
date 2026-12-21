@@ -170,12 +170,12 @@ echo unsigned > "$tmp/tty-ok"; : > "$LOG"; : > "$tmp/curl.argv"; : > "$tmp/curl.
 out="$(TTYF="$tmp/tty-ok" GHT=ghp_SECRETtoken123 grun bash "$script" --source github:acme/proj@feat/x 2>&1)" || fail "typed word: $out"
 [[ "$(grep '^stage' "$LOG" | cut -d' ' -f2- | tr '\n' '|')" == 'packages --yes|toolchains --yes --matchbox-from-source|binary --yes --force|path --yes|core --yes|' ]] || fail "tree stages: $(cat "$LOG")"
 grep -q '^bxos init' "$LOG" || fail 'the wizard runs from the freshly built binary'
-grep -q '^source: github:acme/proj@feat/x' "$tmp/home/.cache/bxos/install.log" && grep -q "^commit: $SHA1" "$tmp/home/.cache/bxos/install.log" && grep -q 'signed: no' "$tmp/home/.cache/bxos/install.log" || fail 'the log records the source and the commit'
+grep -q '^source: github:acme/proj@feat/x' "$tmp/home/.local/share/bxos/home/logs/install.log" && grep -q "^commit: $SHA1" "$tmp/home/.local/share/bxos/home/logs/install.log" && grep -q 'signed: no' "$tmp/home/.local/share/bxos/home/logs/install.log" || fail 'the log records the source and the commit'
 grep -q "commit=$SHA1" "$tmp/home/.local/share/bxos/install-source" || fail 'the install-source file'
 [[ "$out" == *'came from an unsigned source'* && "$out" == *'update apply'* ]] || fail 'the closing warning about update'
 # the token reaches curl only through the config on stdin: never in the output, the log, or an argument
 grep -q 'ghp_SECRETtoken123' "$tmp/curl.stdin" || fail 'the token is sent as a header'
-for f in "$tmp/curl.argv" "$tmp/home/.cache/bxos/install.log" "$tmp/home/.local/share/bxos/install-source"; do ! grep -q 'SECRETtoken' "$f" || fail "the token leaked into $f"; done
+for f in "$tmp/curl.argv" "$tmp/home/.local/share/bxos/home/logs/install.log" "$tmp/home/.local/share/bxos/install-source"; do ! grep -q 'SECRETtoken' "$f" || fail "the token leaked into $f"; done
 [[ "$out" != *SECRETtoken* ]] || fail 'the token was printed'
 # --yes consents; without a token no header is sent; the stable path never sends one
 : > "$LOG"; : > "$tmp/curl.stdin"; rm -f "$tmp/binhome/bxos"; [[ "$(gcode --yes --source github:acme/proj@feat/x --no-wizard)" == 0 ]] || fail '--yes installs the github source'

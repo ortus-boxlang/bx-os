@@ -12,7 +12,7 @@ Start with `bxos status` and the doctors; each prints a fix next to every failed
 |---|---|
 | Something is missing after setup | `bxos status`, then `bxos init` |
 | `bxos: command not found` after the install | open a new terminal; if it is still missing run `bxos setup path --yes` (it adds the folders to your shell files and the GUI session). If panels or the launcher say command not found, log out and back in (the GUI session picks up the new PATH on next login) |
-| Installer failed | read `~/.cache/bxos/install.log`; a wizard install also has its own log, `~/.local/state/bxos/logs/init-*.log` (send it when asking for help) |
+| Installer failed | read `~/.local/share/bxos/home/logs/install.log`; a wizard install also has its own log, `~/.local/state/bxos/logs/init-*.log` (send it when asking for help) |
 | GPU or drivers | `bxos gpu doctor` |
 | Magic Mouse, Trackpad, Bluetooth | `bxos input doctor`, `bxos input apple` |
 | Logitech mouse or keyboard | `bxos input logitech`, `bxos input offer` |
