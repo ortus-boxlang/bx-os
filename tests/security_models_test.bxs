@@ -1,0 +1,122 @@
+// The Security center models: they report results and never print or exit, and the command classes build their usage line from describe().
+// Run from src/: (cd src && matchbox ../tests/security_models_test.bxs)
+testkit = new lib.Check( "security models" );
+
+// a runner that finds no program: every `command -v` fails, every command exits 127
+none = function( argv, timeout ) { return { exitCode: 127, output: "", timeout: false }; };
+
+// throws a closure's error as its type, or "" when nothing is thrown
+thrownType = function( work ) {
+	try { work(); } catch ( any e ) { return e.type; }
+	return "";
+};
+
+// ---- the usage lines come from describe() ----
+testkit.check( "firewall allow usage", new bxos.commands.security.firewall.Allow( "", "security firewall allow" ).usageLine() == "Usage: bxos security firewall allow PORT [--yes]" );
+testkit.check( "fido2 usage", new bxos.commands.security.Fido2( "", "security fido2" ).usageLine() == "Usage: bxos security fido2 on|off|register [--yes]" );
+testkit.check( "guard mode usage", new bxos.commands.security.guard.Mode( "", "security guard mode" ).usageLine() == "Usage: bxos security guard mode ask|learn|block [--yes]" );
+testkit.check( "scan usage", new bxos.commands.security.scan.Index( "", "security scan" ).usageLine() == "Usage: bxos security scan [downloads|projects|system|all] [--yes]" );
+testkit.check( "privacy mac usage", new bxos.commands.security.privacy.Mac( "", "security privacy mac" ).usageLine() == "Usage: bxos security privacy mac random|stable|off [--yes]" );
+testkit.check( "status takes no words and no --yes", new bxos.commands.security.Index( "", "security" ).usageLine() == "Usage: bxos security [--yes]" );
+testkit.check( "fingerprint on usage", new bxos.commands.security.fingerprint.On( "", "security fingerprint on" ).usageLine() == "Usage: bxos security fingerprint on [sudo|polkit|lock|all] [--yes]" );
+
+// ---- the command index knows every verb of the group ----
+index = bxos.CommandIndex::all();
+for ( path in [ "security", "security status", "security fingerprint enroll", "security fido2", "security ssh-server", "security passwordless-sudo", "security overview", "security firewall allow", "security profile use", "security guard allow", "security agents block", "security traffic", "security exposure share", "security exposure private", "security disk encrypt", "security scan quarantine", "security vulns", "security privacy mac", "security secrets", "security baseline", "security report", "security policy apply", "security timeline", "security rules on" ] ) {
+	testkit.check( "the index has " & path, structKeyExists( index, path ) );
+}
+testkit.check( "the router resolves the longest security path", bxos.core.CommandRouter::resolve( [ "security", "firewall", "allow", "8080" ] ).path == "security firewall allow" );
+
+// ---- Security (sign-in parts) ----
+security = new bxos.models.security.Security( none );
+ssh = security.sshCommand( "maybe", false, false );
+testkit.check( "ssh-server with a bad word is a usage error", ssh.call == "fail" && ssh.code == "usage" );
+key = security.pamCommand( "fido2", "register", true, false );
+testkit.check( "registering a key without pamu2fcfg is a precondition", key.call == "fail" && key.code == "precondition" );
+added = listToArray( security.pamAdd( "##%PAM-1.0" & chr( 10 ) & "auth include system-auth", "fido2" ), chr( 10 ) );
+testkit.check( "pamAdd puts the line before the first auth line", added.len() == 3 && added[ 2 ] == "auth sufficient pam_u2f.so cue # bxos fido2" && added[ 3 ] == "auth include system-auth" );
+testkit.check( "pamRemove takes exactly our line", security.pamRemove( security.pamAdd( "auth include system-auth", "fido2" ), "fido2" ) == "auth include system-auth" );
+
+// ---- Fingerprint ----
+fingerprint = new bxos.models.security.Fingerprint( none );
+parsed = fingerprint.parseList( "found 1 devices" & chr( 10 ) & "Fingerprints for user dev on Goodix MOC Fingerprint Sensor (press):" & chr( 10 ) & " - #0: right-index-finger" );
+testkit.check( "the reader is parsed", parsed.present && parsed.name == "Goodix MOC Fingerprint Sensor" && parsed.type == "press" && parsed.fingers[ 1 ] == "right-index-finger" );
+testkit.check( "a bad place is a usage error", thrownType( function() { fingerprint.onOff( true, "login" ); } ) == "BxOS.Usage" );
+noFprintd = fingerprint.enroll( "", true, false );
+testkit.check( "enroll without fprintd is a precondition", noFprintd.call == "fail" && noFprintd.code == "precondition" );
+testkit.check( "the fingers have names", arrayFind( fingerprint.fingerNames(), "left-thumb" ) > 0 );
+
+// ---- SecurityDisk ----
+disk = new bxos.models.security.SecurityDisk( none );
+tree = '{"blockdevices":[{"name":"nvme0n1","type":"disk","fstype":null,"fsver":null,"mountpoints":[null],"pkname":null,"children":[{"name":"nvme0n1p2","type":"part","fstype":"crypto_LUKS","fsver":"2","mountpoints":[null],"pkname":"nvme0n1","children":[{"name":"root","type":"crypt","fstype":"ext4","fsver":"1.0","mountpoints":["/"],"pkname":"nvme0n1p2"}]}]}]}';
+chain = disk.parse( tree );
+testkit.check( "an encrypted root is found through its parents", chain.root == "root" && chain.encrypted && chain.luks_version == "2" && chain.chain.len() == 3 );
+plain = disk.parse( replace( replace( tree, "crypto_LUKS", "ext4" ), '"type":"crypt"', '"type":"lvm"' ) );
+testkit.check( "an unencrypted root is not encrypted", !plain.encrypted );
+noLsblk = disk.statusCommand();
+testkit.check( "without lsblk the disk status is a precondition", noLsblk.call == "fail" && noLsblk.code == "precondition" );
+lsblk = function( argv, timeout ) { return { exitCode: 0, output: replace( replace( tree, "crypto_LUKS", "ext4" ), '"type":"crypt"', '"type":"lvm"' ), timeout: false }; };
+planned = new bxos.models.security.SecurityDisk( lsblk ).encryptCommand( false, false );
+testkit.check( "disk encrypt without --yes is a plan with the device", planned.call == "say" && planned.code == "plan" && planned.data.device == "/dev/nvme0n1p2" );
+refused = new bxos.models.security.SecurityDisk( lsblk ).encryptCommand( true, false );
+testkit.check( "disk encrypt with --yes shows the plan and is refused with a precondition", refused.call == "say" && refused.code == "precondition" && refused.lines.len() > 3 && left( refused.lines[ 1 ], 5 ) == "Plan:" );
+
+// ---- SecurityVulns ----
+vulns = new bxos.models.security.SecurityVulns( none );
+rows = vulns.parseText( "openssl is affected by multiple issues. (CVE-2026-1, CVE-2026-2). High risk! Update to at least 3.5.1-1!" );
+testkit.check( "arch-audit text is parsed", rows.len() == 1 && rows[ 1 ][ "package" ] == "openssl" && rows[ 1 ].issues.len() == 2 && rows[ 1 ].fixed == "3.5.1-1" );
+noAudit = vulns.vulnsCommand();
+testkit.check( "vulns without arch-audit is a precondition", noAudit.call == "fail" && noAudit.code == "precondition" );
+
+// ---- SecurityFirewall ----
+firewall = new bxos.models.security.SecurityFirewall( none );
+testkit.check( "a port with a protocol is parsed", firewall.parsePort( "53/udp" ).proto == "udp" && !structCount( firewall.parsePort( "70000" ) ) );
+badPort = firewall.allowCommand( "70000", "", "", false, false );
+testkit.check( "a bad port is a usage error", badPort.call == "fail" && badPort.code == "usage" );
+badFor = firewall.allowCommand( "8080", "", "soon", false, false );
+testkit.check( "a bad --for is a usage error", badFor.call == "fail" && badFor.code == "usage" );
+testkit.check( "an allowed port needs a running firewall (precondition thrown)", thrownType( function() { firewall.allowCommand( "8080", "", "", false, false ); } ) == "BxOS.Precondition" );
+testkit.check( "listing the zones needs a running firewall", thrownType( function() { firewall.listCommand(); } ) == "BxOS.Precondition" );
+testkit.check( "the port command is built with sudo and the zone", firewall.portArgv( "add", "home", "8080/tcp", true, "" ).toList( " " ) == "sudo firewall-cmd --permanent --zone=home --add-port=8080/tcp" );
+
+// ---- SecurityExposure ----
+exposure = new bxos.models.security.SecurityExposure( none );
+badShare = exposure.shareCommand( "abc", "", false, false );
+testkit.check( "sharing a bad port is a usage error", badShare.call == "fail" && badShare.code == "usage" );
+traffic = exposure.trafficCommand();
+testkit.check( "traffic without ss is a precondition", traffic.call == "fail" && traffic.code == "precondition" );
+conns = exposure.parseTraffic( "tcp ESTAB 0 0 10.0.0.2:5555 93.184.216.34:443 users:((""curl"",pid=42,fd=3))" );
+testkit.check( "traffic is read per connection and grouped per app", conns.len() == 1 && conns[ 1 ].app == "curl" && exposure.byApp( conns )[ 1 ].count == 1 );
+
+// ---- SecurityGuard ----
+guard = new bxos.models.security.SecurityGuard( none );
+badMode = guard.modeCommand( "bogus", false, false );
+testkit.check( "a bad guard mode is a usage error", badMode.call == "fail" && badMode.code == "usage" );
+testkit.check( "guard rules need OpenSnitch (precondition thrown)", thrownType( function() { guard.forgetCommand( "x", false, false ); } ) != "BxOS.Usage" );
+
+// ---- SecurityPolicy ----
+policy = new bxos.models.security.SecurityPolicy( none );
+missing = policy.applyFile( "/nonexistent/policy.json", false, false );
+testkit.check( "a missing policy file is a precondition", missing.call == "fail" && missing.code == "precondition" );
+testkit.check( "the recommended policy is valid", !len( policy.validate( policy.recommended() ) ) );
+http = policy.applyFile( "http://example.com/p.json", false, false );
+testkit.check( "a policy URL must be https", http.call == "fail" && http.code == "usage" );
+
+// ---- SecurityPrivacy, SecurityProfile, SecurityScan, SecurityTimeline, SecuritySecrets ----
+privacy = new bxos.models.security.SecurityPrivacy( none );
+badMac = privacy.macCommand( "weird", false, false );
+testkit.check( "a bad MAC mode is a usage error", badMac.call == "fail" && badMac.code == "usage" );
+scan = new bxos.models.security.SecurityScan( none );
+testkit.check( "a bad scan area is a usage error (thrown)", thrownType( function() { scan.scanCommand( "everything", false, false ); } ) == "BxOS.Usage" );
+dry = scan.scanCommand( "downloads", false, true );
+testkit.check( "a dry scan lists what would run", dry.call == "say" && dry.code == "ok" && dry.dry && dry.data.areas[ 1 ] == "downloads" );
+testkit.check( "quarantine restore needs an id (thrown)", thrownType( function() { scan.quarantineCommand( "restore", "", false, false ); } ) == "BxOS.Usage" );
+timeline = new bxos.models.security.SecurityTimeline( none );
+badCount = timeline.timelineCommand( "", "many" );
+testkit.check( "a bad --count is a usage error", badCount.call == "fail" && badCount.code == "usage" );
+badSince = timeline.timelineCommand( "yesterday-ish", "5" );
+testkit.check( "a bad --since is a usage error", badSince.call == "fail" && badSince.code == "usage" );
+profile = new bxos.models.security.SecurityProfile( none );
+testkit.check( "the built-in profiles are home, office and travel", structKeyExists( profile.builtIn(), "home" ) && structKeyExists( profile.builtIn(), "office" ) && structKeyExists( profile.builtIn(), "travel" ) );
+
+testkit.done( "security models tests passed" );

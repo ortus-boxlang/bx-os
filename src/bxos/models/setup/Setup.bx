@@ -4,7 +4,7 @@
  * precondition exits 4 before anything changes, a failing step stops the steps after it. Exit 5 pacman step failed,
  * 6 another step failed, 7 something was done before the failure. The runner is injectable for tests.
  * Used by bxos.commands.setup (one class per verb), bxos.models.session.Session and `toolchain node`.
- * The config service still prints its own progress lines while steps run (pass quiet for --json).
+ * The progress lines of the config service are shown before the step lines (pass quiet for --json).
  */
 class extends="bxos.core.BaseModel" {
 
@@ -17,7 +17,7 @@ class extends="bxos.core.BaseModel" {
 	 */
 	function init( runner = "" ) {
 		variables.out = outcome();
-		variables.inst = new bxos.Installer( arguments.runner );
+		variables.inst = new bxos.models.install.Installer( arguments.runner );
 		variables.pacman = new bxos.util.Packages().native( variables.inst.proc() );
 		variables.aur = new bxos.util.Aur( variables.inst.proc() );
 		return this;
@@ -46,7 +46,7 @@ class extends="bxos.core.BaseModel" {
 
 	// Where `setup hyprland` remembers which packages it installed (so undo removes only those).
 	function hyprlandStateFile() {
-		return new bxos.ConfigService().stateDir() & "/setup-hyprland.json";
+		return new bxos.models.config.ConfigService().stateDir() & "/setup-hyprland.json";
 	}
 
 	/**
@@ -265,7 +265,7 @@ class extends="bxos.core.BaseModel" {
 		if ( succeeded( exit ) && yes && !dryRun && ( plan.added.len() || plan.resumeAdded ) ) {
 			var merged = hyprlandAdded();
 			for ( var p in plan.added ) if ( !arrayFind( merged, p ) ) merged.append( p );
-			new bxos.ConfigService().writeAtomic( hyprlandStateFile(), jsonSerialize( { packages: merged, bluetoothResume: plan.resumeAdded || hyprlandResumeAdded(), time: now() & "" } ), "600" );
+			new bxos.models.config.ConfigService().writeAtomic( hyprlandStateFile(), jsonSerialize( { packages: merged, bluetoothResume: plan.resumeAdded || hyprlandResumeAdded(), time: now() & "" } ), "600" );
 		}
 		return exit;
 	}
@@ -288,7 +288,7 @@ class extends="bxos.core.BaseModel" {
 
 	// Where `setup xremap` remembers what it added (package, udev rule, group) so undo removes only that.
 	function xremapStateFile() {
-		return new bxos.ConfigService().stateDir() & "/setup-xremap.json";
+		return new bxos.models.config.ConfigService().stateDir() & "/setup-xremap.json";
 	}
 
 	/**
@@ -310,7 +310,7 @@ class extends="bxos.core.BaseModel" {
 			if ( len( plan.added.package ) ) old.package = plan.added.package;
 			if ( plan.added.group ) old.group = true;
 			if ( plan.added.udev ) old.udev = true;
-			new bxos.ConfigService().writeAtomic( xremapStateFile(), jsonSerialize( old ), "600" );
+			new bxos.models.config.ConfigService().writeAtomic( xremapStateFile(), jsonSerialize( old ), "600" );
 		}
 		return exit;
 	}
@@ -384,6 +384,8 @@ class extends="bxos.core.BaseModel" {
 			return variables.out.say( dryRun ? 0 : 2, data, false, planLines, dryRun );
 		}
 		var lines = [];
+		// what the config service said while it wrote the files (printed before the step lines, as when it printed them itself)
+		var shown = [];
 		var stopped = false; var firstKind = "";
 		for ( var step in plan.steps ) {
 			if ( stopped ) { data.skipped.append( { id: step.id, reason: "an earlier step failed" } ); continue; }
@@ -400,22 +402,30 @@ class extends="bxos.core.BaseModel" {
 				try { new bxos.models.assets.Assets( variables.inst.runner() ).writeMissing(); } catch ( any e ) { problem = "failed: " & e.message; }
 			}
 			if ( step.kind == "shell" ) {
-				var sh = new bxos.ShellConfig( arguments.quiet ).apply( step.shell );
+				var shellConfig = new bxos.ShellConfig( arguments.quiet );
+				var sh = shellConfig.apply( step.shell );
+				for ( var shellLine in shellConfig.progressLines() ) shown.append( shellLine );
 				if ( sh.failed.len() ) problem = "failed (" & sh.failed.toList( ", " ) & ")";
 				else lines.append( "shell config: wrote " & ( sh.written.len() ? sh.written.toList( ", " ) : "nothing" ) & "; kept " & ( sh.kept.len() ? sh.kept.toList( ", " ) : "nothing" ) );
 			}
 			if ( step.kind == "path" ) {
-				var pa = new bxos.PathSetup( arguments.quiet ).apply();
+				var pathSetup = new bxos.PathSetup( arguments.quiet );
+				var pa = pathSetup.apply();
+				for ( var pathLine in pathSetup.progressLines() ) shown.append( pathLine );
 				if ( pa.failed.len() ) problem = "failed (" & pa.failed.toList( ", " ) & ")";
 				else lines.append( "PATH: wrote " & ( pa.written.len() ? pa.written.toList( ", " ) : "nothing" ) & "; kept " & ( pa.kept.len() ? pa.kept.toList( ", " ) : "nothing" ) );
 			}
 			if ( step.kind == "terminal" ) {
-				var tr = new bxos.TerminalConfig( arguments.quiet ).apply( step.terminals );
+				var terminalConfig = new bxos.TerminalConfig( arguments.quiet );
+				var tr = terminalConfig.apply( step.terminals );
+				for ( var terminalLine in terminalConfig.progressLines() ) shown.append( terminalLine );
 				if ( tr.failed.len() ) problem = "failed (" & tr.failed.toList( ", " ) & ")";
 				else lines.append( "terminal configs: wrote " & ( tr.written.len() ? tr.written.toList( ", " ) : "nothing" ) & "; kept " & ( tr.kept.len() ? tr.kept.toList( ", " ) : "nothing" ) );
 			}
 			if ( step.kind == "starter" ) {
-				var st = new bxos.Starter( arguments.quiet, structKeyExists( step, "opts" ) ? step.opts : {} ).apply();
+				var starterConfig = new bxos.Starter( arguments.quiet, structKeyExists( step, "opts" ) ? step.opts : {} );
+				var st = starterConfig.apply();
+				for ( var starterLine in starterConfig.progressLines() ) shown.append( starterLine );
 				if ( st.failed.len() ) problem = "failed (" & st.failed.toList( ", " ) & ")";
 				else lines.append( "starter configs: wrote " & ( st.written.len() ? st.written.toList( ", " ) : "nothing" ) & "; kept " & ( st.kept.len() ? st.kept.toList( ", " ) : "nothing" ) );
 			}
@@ -446,6 +456,7 @@ class extends="bxos.core.BaseModel" {
 		}
 		for ( var k in data.skipped ) lines.append( "Skipped: " & k.id & " (" & k.reason & ")" );
 		if ( !data.failed.len() ) for ( var n in plan.notes ) lines.append( "Note: " & n );
-		return variables.out.say( exit, data, false, lines );
+		for ( var stepLine in lines ) shown.append( stepLine );
+		return variables.out.say( exit, data, false, shown );
 	}
 }

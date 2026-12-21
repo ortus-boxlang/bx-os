@@ -14,7 +14,7 @@ You will add one yes/no question to the setup wizard and make it run a command. 
 |---|---|
 | `src/resources/wizard/pages-welcome.json` | Every question: the pages of Setup (the `bxos/setup` panel at first login, and `bxos init` ahead of time). |
 | `src/resources/wizard/pages-demo.json` | The install's title and `base`, the fixed answers of the base system. It has no pages: the install asks nothing. |
-| `src/bxos/InitPlan.bx` | Turns an answer into a step: the command to run, and the stage that runs it. |
+| `src/bxos/models/onboarding/InitPlan.bx` | Turns an answer into a step: the command to run, and the stage that runs it. |
 | `tests/init_plan_test.bxs` | Checks the step for your answer. |
 | `tests/wizard_app_test.bxs`, `tests/wizard_view_test.bxs` | Wizard logic and screens, run when you change page behaviour. |
 
@@ -65,7 +65,7 @@ The wizard itself (`bxos wizard`) changes nothing on the machine. Saved answers 
    | `confirm` | true or false | none |
    | `info` | no answer, just text | `label`, `help` |
 
-2. Turn the answer into a step in `src/bxos/InitPlan.bx`, next to the similar ones. Nothing runs that the user did not choose, so an unanswered question must add no step. Look at `night_shift` there for the pattern:
+2. Turn the answer into a step in `src/bxos/models/onboarding/InitPlan.bx`, next to the similar ones. Nothing runs that the user did not choose, so an unanswered question must add no step. Look at `night_shift` there for the pattern:
 
    ```boxlang
    if ( pick( a, "stay_awake", false ) ) out.steps.append( { id: "stay-awake", title: "stay awake while plugged in", argv: [ "bxos", "toggle", "stay-awake" ], optional: true } );
@@ -136,7 +136,7 @@ The wizard is a full-screen terminal form written in BoxLang on MatchBox's termi
 | `WizardApp` | State and key handling, no drawing (unit tested). |
 | `WizardView` | Draws a frame and records click regions. |
 | `Wizard` | The run loop: events in, frames out. |
-| `WizardCmd` | The `bxos wizard` command. |
+| `bxos.commands.wizard` | The `bxos wizard` command and its verbs (`spec`, `state`, `apply`); `models/wizard/WizardDemo` shows the demo and file pages. |
 | `WizardData` | The built-in pages (a resource). |
 
 Keys: Up/Down (or j/k) move, Space selects, Enter finishes the question, Left/Right change a number, Tab or PageDown next page, Esc or Shift-Tab previous, Ctrl-C cancels. Clicks select options and jump to visited steps.

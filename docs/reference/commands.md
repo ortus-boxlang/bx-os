@@ -6,7 +6,7 @@ summary: Every bxos command with its usage, examples and exit codes.
 
 # Command reference
 
-Every command is `bxos NAME ...`. This page is generated from `docs/reference/cli.json`; the same data answers `bxos help` and `bxos help NAME` in the terminal. The [command contract](../architecture/COMMAND-CONTRACT.md) has the details behind each one.
+Every command is `bxos NAME ...`. This page is generated from the `describe()` of the command classes (`docs/reference/cli.json` holds the same data); it also answers `bxos help` and `bxos help NAME` in the terminal. The [command contract](../architecture/COMMAND-CONTRACT.md) has the details behind each one.
 
 ## How commands behave
 

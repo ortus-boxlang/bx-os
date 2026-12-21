@@ -11,7 +11,8 @@
 //                                         kernel has no hid_magicmouse driver
 //   input logitech [--json]               receivers and devices, the drivers, the udev rule, Solaar's own view (solaar show) when it is installed
 //   input undo [--yes] [--dry-run]        removes what `input offer` installed and the modprobe.d file `input apple` wrote
-//   input doctor | gestures               the older checks (MacExtras): libinput-gestures workspace swipes on Hyprland
+//   input doctor                          the Magic Mouse driver, Bluetooth, libinput-gestures and the input group
+//   input gestures [--yes] [--dry-run]    sets up libinput-gestures workspace swipes on Hyprland
 // There is no gesture writer: Hyprland's own gesture config differs by version and is not verified here, so the libinput-gestures path stays.
 // Test overrides: BXOS_SYS_HID, BXOS_SYS_INPUT, BXOS_SYS_MODULE, BXOS_HID_DRIVERS, BXOS_UDEV_DIR, BXOS_MODPROBE_DIR (see InputDevices).
 // Exit: 0 done, 2 bad usage or a plan without --yes, 4 precondition (no driver for --scroll-speed, nothing to undo), 5 and 6 and 7 as `install`, 8 a modprobe file
@@ -36,6 +37,7 @@ class extends="bxos.core.BaseModel" {
 		variables.pacman = new bxos.util.Packages().native( variables.proc );
 		variables.systemd = new bxos.util.Systemd( variables.proc );
 		variables.dev = new bxos.models.input.InputDevices( arguments.runner );
+		variables.config = new bxos.models.config.ConfigService();
 		return this;
 	}
 
@@ -61,7 +63,7 @@ class extends="bxos.core.BaseModel" {
 	 *
 	 * @return The path (input-helpers.json in the BxOS state folder).
 	 */
-	function stateFile() { return new bxos.ConfigService().quiet( true ).stateDir() & "/input-helpers.json"; }
+	function stateFile() { return new bxos.models.config.ConfigService().stateDir() & "/input-helpers.json"; }
 	/**
 	 * The folder of modprobe configuration files.
 	 *
@@ -89,7 +91,7 @@ class extends="bxos.core.BaseModel" {
 	function helpersInstalled() {
 		var out = {};
 		var have = variables.pacman.available() ? variables.pacman.installed() : {};
-		var cat = new bxos.Catalog().load();
+		var cat = new bxos.models.catalog.Catalog().load();
 		for ( var h in helperList() ) {
 			var ok = variables.proc.has( h.binary );
 			if ( !ok ) for ( var a in cat.apps ) if ( compare( a.id, h.id ) == 0 && structKeyExists( a, "targets" ) && a.targets.len() ) {
@@ -233,7 +235,7 @@ class extends="bxos.core.BaseModel" {
 		if ( want.detected.logitech || arguments.forWhat == "logitech" || arguments.forWhat == "both" ) lines.append( "Logi Options+ on a Mac manages buttons, DPI, scroll and battery. On Linux that is Solaar." );
 		if ( want.detected.apple || arguments.forWhat == "apple" || arguments.forWhat == "both" ) lines.append( "Apple Magic devices already work through the kernel (hid_magicmouse). Helpers add the battery and, for a trackpad on Hyprland, swipes." );
 		for ( var g in want.guesses ) lines.append( "Guess: " & g );
-		var cat = new bxos.Catalog().load();
+		var cat = new bxos.models.catalog.Catalog().load();
 		for ( var id in arguments.install ) {
 			var app = {};
 			for ( var a in cat.apps ) if ( compare( a.id, id ) == 0 ) app = a;
@@ -267,7 +269,7 @@ class extends="bxos.core.BaseModel" {
 			else lines.append( "The helpers for these devices are already installed" & ( already.len() ? " (" & already.toList( ", " ) & ")" : "" ) & ". Nothing to do." );
 			return variables.out.say( "ok", data, false, lines );
 		}
-		var cat = new bxos.Catalog().load();
+		var cat = new bxos.models.catalog.Catalog().load();
 		var names = variables.pacman.available() ? variables.pacman.installed() : {};
 		var self = this;
 		var req = { ids: install, profile: "", optional: false, shell: "", installed: function( a ) {
@@ -277,7 +279,7 @@ class extends="bxos.core.BaseModel" {
 			} };
 		var res = new bxos.Resolver().resolve( cat, req );
 		if ( res.errors.len() ) return variables.out.usage( res.errors.toList( "; " ) );
-		var inst = new bxos.Installer( variables.runnerArg );
+		var inst = new bxos.models.install.Installer( variables.runnerArg );
 		var built = inst.steps( res.selected, inst.isRoot() );
 		data.commands = [];
 		for ( var st in built.steps ) for ( var c in st.commands ) data.commands.append( c.toList( " " ) );
@@ -327,7 +329,7 @@ class extends="bxos.core.BaseModel" {
 	 * @return Nothing.
 	 */
 	function writeState( s ) {
-		new bxos.ConfigService().quiet( true ).writeAtomic( stateFile(), jsonSerialize( { packages: arguments.s.packages, files: arguments.s.files, time: now() & "" } ), "600" );
+		new bxos.models.config.ConfigService().writeAtomic( stateFile(), jsonSerialize( { packages: arguments.s.packages, files: arguments.s.files, time: now() & "" } ), "600" );
 	}
 
 	/**
@@ -494,5 +496,67 @@ class extends="bxos.core.BaseModel" {
 		if ( solaar ) lines.append( "info  solaar show: " & ( show.exit == 0 ? show.devices.len() & " paired device" & ( show.devices.len() == 1 ? "" : "s" ) & " listed" : "failed (exit " & show.exit & ")" ) );
 		lines.append( ( rule ? "ok    " : ( solaar ? "FIX   " : "info  " ) ) & "udev rule 42-logitech-unify-permissions.rules" & ( rule ? "" : solaar ? ": missing, reinstall the solaar package" : ": comes with the solaar package" ) );
 		return variables.out.say( "ok", data, false, lines );
+	}
+
+	// ---- doctor and gestures ----
+
+	/**
+	 * Checks the Magic Mouse driver, the Bluetooth service, libinput-gestures and the input group.
+	 *
+	 * @return The result struct: ok with { magicmouse_driver, magicmouse_driver_state, bluetooth, libinput_gestures, in_input_group }.
+	 */
+	function doctor() {
+		// loaded or built into the kernel (lsmod never lists a built-in driver): /sys/module and /sys/bus/hid/drivers, see InputDevices.driverState
+		var driver = variables.dev.driverState( "hid_magicmouse", "magicmouse" );
+		var bluetooth = variables.systemd.state( "bluetooth" );
+		var groups = variables.proc.exec( [ "id", "-nG" ], 10 ).output;
+		var data = { magicmouse_driver: driver == "loaded" || driver == "built-in", magicmouse_driver_state: driver, bluetooth: trim( bluetooth ) == "active", libinput_gestures: variables.proc.has( "libinput-gestures" ), in_input_group: find( "input", groups ) > 0 };
+		var lines = [
+			( data.magicmouse_driver ? "ok    " : "info  " ) & "kernel driver hid_magicmouse: " & driver & ( driver == "available" ? " (loads when a Magic Mouse or Trackpad connects)" : ( driver == "absent" ? " (this kernel has none)" : "" ) ),
+			( data.bluetooth ? "ok    " : "FIX   " ) & "bluetooth service" & ( data.bluetooth ? "" : ": sudo systemctl enable --now bluetooth (bluez and bluez-utils)" ),
+			( data.libinput_gestures ? "ok    " : "FIX   " ) & "libinput-gestures" & ( data.libinput_gestures ? "" : ": bxos install libinput-gestures" ),
+			( data.in_input_group ? "ok    " : "FIX   " ) & "you are in the input group" & ( data.in_input_group ? "" : ": sudo gpasswd -a $USER input, then log out and in" )
+		];
+		return variables.out.say( "ok", data, false, lines );
+	}
+
+	/**
+	 * The file libinput-gestures reads.
+	 *
+	 * @return The path of libinput-gestures.conf in the config folder.
+	 */
+	function gesturesFile() { return variables.config.cfgHome() & "/libinput-gestures.conf"; }
+
+	/**
+	 * The text BxOS writes to the libinput-gestures configuration: three-finger swipes for workspaces and the overview.
+	 *
+	 * @return The file text.
+	 */
+	function gesturesText() {
+		return "# Written by bxos. Three-finger swipes switch workspaces and open the overview; edit it freely (it is kept)." & chr( 10 )
+		& "gesture swipe left 3 hyprctl dispatch workspace e+1" & chr( 10 )
+		& "gesture swipe right 3 hyprctl dispatch workspace e-1" & chr( 10 )
+		& "gesture swipe up 3 bxos overview" & chr( 10 )
+		& "gesture swipe down 3 hyprctl dispatch workspace previous" & chr( 10 );
+	}
+
+	/**
+	 * Sets up libinput-gestures workspace swipes on Hyprland: writes its configuration (never over one you edited) and starts it at login.
+	 *
+	 * @param yes True to write; without it the plan is recorded (exit 2).
+	 * @param dry True to record the plan and change nothing.
+	 *
+	 * @return The result struct: ok with { file }, the plan, or precondition (exit 4) when libinput-gestures-setup is not installed.
+	 */
+	function gestures( yes, dry ) {
+		if ( !variables.proc.has( "libinput-gestures-setup" ) ) return variables.out.say( "precondition", { error: "libinput-gestures-setup was not found" }, false, [ "error: libinput-gestures-setup was not found. Install it: bxos install libinput-gestures" ] );
+		var entry = { name: "libinput-gestures", target: gesturesFile(), mode: "644", content: gesturesText() };
+		var data = { file: gesturesFile() };
+		if ( !arguments.yes || arguments.dry ) return variables.out.plan( "write " & gesturesFile() & " (3-finger swipe left/right: workspaces, up: overview) and start libinput-gestures at login", data, false, arguments.dry );
+		var state = variables.config.configState( entry );
+		if ( state != "drifted" && state != "blocked" ) variables.config.configWrite( entry, entry.content, "apply", true, false );
+		variables.proc.exec( [ "libinput-gestures-setup", "autostart" ], 30 );
+		variables.proc.exec( [ "libinput-gestures-setup", "start" ], 30 );
+		return variables.out.say( "ok", data, false, [ "Gestures set up. You must be in the input group (bxos input doctor)." ] );
 	}
 }

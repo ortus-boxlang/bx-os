@@ -1,0 +1,232 @@
+/**
+ * The sign-in parts of `bxos security`: the status of fingerprint, security key, SSH server and passwordless sudo, with guards because some of it touches PAM.
+ *   security status [--json]                        status()
+ *   security fido2 on|off|register [--yes]          pam-u2f; `register` runs pamu2fcfg (touch the key); `on` refuses until a key is registered
+ *   security ssh-server on|off [--yes]              openssh: enable --now or disable --now sshd.service
+ *   security passwordless-sudo on|off [--yes]       a sudoers.d file for your user (validated with visudo before it is installed)
+ * The rest of the Security center has a model of its own: SecurityFirewall, SecurityProfile, SecurityExposure, SecurityGuard (App guard and Agent
+ * guard), SecurityDisk, SecurityScan, SecurityVulns, SecurityOverview, SecurityPrivacy, SecuritySecrets, SecurityPolicy, SecurityTimeline and
+ * Fingerprint. Used by the commands under bxos.commands.security; the models report results and never print or exit.
+ * The guards (why none of this can lock you out):
+ *   * PAM: only /etc/pam.d/sudo is ever changed, never login, SDDM or the lock screen; the line is `auth sufficient`, so your password still works
+ *     when the reader or key is missing; the file is checked (our line once, the original auth lines intact) before it is installed; the first
+ *     time, the original is kept as /etc/pam.d/sudo.bxos-backup; `off` removes exactly our line.
+ *   * sudoers: the new file is checked with `visudo -cf` first and only installed when it passes (a broken sudoers file locks sudo out).
+ *   * everything is a plan (exit 2) without --yes; --dry-run prints it and the exact PAM or sudoers text.
+ * Test overrides: BXOS_PAM_DIR (default /etc/pam.d), BXOS_SUDOERS_DIR (default /etc/sudoers.d), BXOS_U2F_FILE.
+ * Exit: 0 ok, 2 bad usage or a plan without --yes, 4 precondition, 5 6 7 from installs and commands.
+ */
+class extends="bxos.core.BaseModel" {
+	/**
+	 * Creates the model.
+	 *
+	 * @param runner A test runner (a function( argv, timeout )), or "" to run programs for real.
+	 *
+	 * @return This object.
+	 */
+	function init( runner = "" ) {
+		variables.environ = new bxos.util.Env();
+		variables.out = outcome();
+		variables.proc = new bxos.util.Proc( arguments.runner );
+		variables.pacman = new bxos.util.Packages().native( variables.proc );
+		variables.systemd = new bxos.util.Systemd( variables.proc );
+		return this;
+	}
+
+	/**
+	 * The PAM file of sudo (bxos.util.SignInFiles, shared with the overview).
+	 *
+	 * @return The path.
+	 */
+	function pamFile() { return new bxos.util.SignInFiles().pamFile(); }
+
+	/**
+	 * Our passwordless sudo file (bxos.util.SignInFiles, shared with the overview).
+	 *
+	 * @return The path.
+	 */
+	function sudoersFile() { return new bxos.util.SignInFiles().sudoersFile(); }
+	function u2fFile() { return variables.environ.named( "u2fFile", variables.environ.xdgConfig( "Yubico/u2f_keys" ) ); }
+	function user() { return new bxos.util.Env().user(); }
+
+	function pamLine( kind ) { return arguments.kind == "fingerprint" ? "auth sufficient pam_fprintd.so" : "auth sufficient pam_u2f.so cue"; }
+	/**
+	 * The marker at the end of our PAM line (bxos.util.SignInFiles).
+	 *
+	 * @param kind fingerprint or fido2.
+	 *
+	 * @return " # bxos KIND".
+	 */
+	function pamMarker( kind ) { return new bxos.util.SignInFiles().pamMarker( arguments.kind ); }
+
+	// ---- PAM text (pure, so it is tested without touching /etc) ----
+	function pamHas( text, kind ) { return find( pamMarker( arguments.kind ), arguments.text ) > 0; }
+
+	// Adds our line before the first `auth` line. Returns "" when the file does not look like a sudo PAM file.
+	function pamAdd( text, kind ) {
+		if ( pamHas( arguments.text, arguments.kind ) ) return arguments.text;
+		var lines = listToArray( arguments.text, chr( 10 ), true );
+		var out = [];
+		var done = false;
+		for ( var l in lines ) {
+			if ( !done && reFind( "^auth\s", l ) ) { out.append( pamLine( arguments.kind ) & pamMarker( arguments.kind ) ); done = true; }
+			out.append( l );
+		}
+		return done ? out.toList( chr( 10 ) ) : "";
+	}
+
+	function pamRemove( text, kind ) {
+		var out = [];
+		for ( var l in listToArray( arguments.text, chr( 10 ), true ) ) if ( find( pamMarker( arguments.kind ), l ) == 0 ) out.append( l );
+		return out.toList( chr( 10 ) );
+	}
+
+	function pamState( kind ) { return fileExists( pamFile() ) && pamHas( fileRead( pamFile() ), arguments.kind ); }
+
+	// ---- a plan, or the commands ----
+	/**
+	 * Shows the plan of a change, or runs its commands (see bxos.util.Mutation).
+	 *
+	 * @param title What the change does, for people.
+	 * @param shown Extra plan lines (what will be written).
+	 * @param cmds The argv arrays to run, in order.
+	 * @param yes Whether --yes was given.
+	 * @param dry Whether to only show the plan.
+	 * @param data Facts for the JSON answer.
+	 *
+	 * @return The recorded result: a plan, a dry run, done or a failed step.
+	 */
+	function finish( title, shown, cmds, yes, dry, data = {} ) {
+		return new bxos.util.Mutation( variables.out, variables.proc ).run( arguments.title, arguments.cmds, arguments.yes, arguments.dry, false, arguments.data, arguments.shown, 900 );
+	}
+
+	function installFirst( pkg, yes, dry ) {
+		if ( variables.proc.has( arguments.pkg == "fprintd" ? "fprintd-enroll" : "pamu2fcfg" ) ) return [];
+		return [ variables.pacman.installArgv( [ arguments.pkg ] ) ];
+	}
+
+	/**
+	 * The PAM change for the security key (fido2): on, off or register.
+	 *
+	 * @param kind fido2 (fingerprint is handled by the Fingerprint model).
+	 * @param action on, off, or register (fingerprint: enroll).
+	 * @param yes Whether --yes was given.
+	 * @param dry Whether to only show the plan.
+	 *
+	 * @return The recorded result (a plan, a dry run, done, or an error).
+	 */
+	function pamCommand( kind, action, yes, dry ) {
+		var v = arguments.action;
+		var pkg = arguments.kind == "fingerprint" ? "fprintd" : "pam-u2f";
+		var extra = arguments.kind == "fingerprint" ? "enroll" : "register";
+		if ( !arrayFind( [ "on", "off", extra ], v ) ) return variables.out.fail( "usage", "Usage: bxos security " & arguments.kind & " on|off|" & extra, false );
+		if ( v == extra ) {
+			var tool = arguments.kind == "fingerprint" ? [ "fprintd-enroll" ] : [ "sh", "-c", 'mkdir -p "$(dirname "$1")" && pamu2fcfg > "$1"', "_", u2fFile() ];
+			if ( !variables.proc.has( arguments.kind == "fingerprint" ? "fprintd-enroll" : "pamu2fcfg" ) ) return variables.out.fail( "precondition", pkg & " is not installed (bxos security " & arguments.kind & " on)", false );
+			return finish( arguments.kind == "fingerprint" ? "enroll a fingerprint (follow the prompts and swipe)" : "register your security key (touch it when it blinks)", [], [ tool ], arguments.yes, arguments.dry );
+		}
+		if ( !fileExists( pamFile() ) ) return variables.out.fail( "precondition", pamFile() & " was not found", false );
+		var text = fileRead( pamFile() );
+		var tmp = new bxos.util.SystemFile().tempPath( "pam" );
+		var cmds = [];
+		var shown = [];
+		if ( v == "on" ) {
+			if ( arguments.kind == "fido2" && !fileExists( u2fFile() ) ) return variables.out.fail( "precondition", "no security key is registered yet: run `bxos security fido2 register --yes` first (so the PAM line has a key to check)", false );
+			var next = pamAdd( text, arguments.kind );
+			if ( !len( next ) ) return variables.out.fail( "precondition", pamFile() & " has no auth line, so it was left alone", false );
+			if ( next == text ) return variables.out.say( "ok", { already: true }, false, [ arguments.kind & " is already on for sudo." ] );
+			for ( var ic in installFirst( pkg, arguments.yes, arguments.dry ) ) cmds.append( ic );
+			if ( !fileExists( pamFile() & ".bxos-backup" ) ) cmds.append( [ "sudo", "cp", "-p", pamFile(), pamFile() & ".bxos-backup" ] );
+			cmds.append( new bxos.util.SystemFile().installArgv( tmp, pamFile() ) );
+			shown.append( "adds this line before the first auth line of " & pamFile() & ":" );
+			shown.append( "    " & pamLine( arguments.kind ) );
+			shown.append( "sufficient: your password still works if the " & ( arguments.kind == "fingerprint" ? "reader" : "key" ) & " is missing. Only sudo is changed." );
+			if ( arguments.yes && !arguments.dry ) fileWrite( tmp, next );
+		} else {
+			var prev = pamRemove( text, arguments.kind );
+			if ( prev == text ) return variables.out.say( "ok", { already: true }, false, [ arguments.kind & " is already off for sudo." ] );
+			cmds.append( new bxos.util.SystemFile().installArgv( tmp, pamFile() ) );
+			shown.append( "removes the bxos " & arguments.kind & " line from " & pamFile() );
+			if ( arguments.yes && !arguments.dry ) fileWrite( tmp, prev );
+		}
+		var result = finish( ( v == "on" ? "turn " & arguments.kind & " on for sudo" : "turn " & arguments.kind & " off for sudo" ), shown, cmds, arguments.yes, arguments.dry, { kind: arguments.kind, pam: pamFile() } );
+		try { if ( fileExists( tmp ) ) fileDelete( tmp ); } catch ( any e ) {}
+		if ( result.code == "ok" && v == "on" && arguments.yes && !arguments.dry ) result.lines.append( arguments.kind == "fingerprint" ? "Enroll a finger with: bxos security fingerprint enroll --yes" : "Test it in a new terminal: sudo -k && sudo true" );
+		return result;
+	}
+
+	/**
+	 * `security ssh-server on|off`. Turning it on is refused (4) when a team policy locks ssh_server and wants the server off.
+	 *
+	 * @param action on or off.
+	 * @param yes Whether --yes was given.
+	 * @param dry Whether to only show the plan.
+	 *
+	 * @return The recorded result (a plan, a dry run, done, or an error).
+	 */
+	function sshCommand( action, yes, dry ) {
+		var v = arguments.action;
+		if ( v != "on" && v != "off" ) return variables.out.fail( "usage", "Usage: bxos security ssh-server on|off [--yes]", false );
+		if ( v == "on" ) {
+			var st = new bxos.util.SecurityState( variables.proc );
+			var pol = st.lockedBy( "ssh_server" );
+			var pd = st.read().policy.data ?: {};
+			var wanted = false;
+			if ( isStruct( pd ) ) wanted = pd.ssh_server ?: false;
+			if ( len( pol ) && !( isBoolean( wanted ) ? wanted : wanted == "on" ) ) return variables.out.precondition( "the SSH server is locked off by " & pol, false );
+		}
+		var cmds = [];
+		if ( v == "on" ) {
+			if ( !variables.proc.has( "sshd" ) ) cmds.append( variables.pacman.installArgv( [ "openssh" ] ) );
+			cmds.append( variables.systemd.enableArgv( "sshd.service", false, true ) );
+		} else cmds.append( variables.systemd.disableArgv( "sshd.service", false, true ) );
+		return finish( "turn the SSH server " & v & ( v == "on" ? " (it listens on port 22: only password-less keys or strong passwords belong there)" : "" ), [], cmds, arguments.yes, arguments.dry, { ssh_server: v == "on" } );
+	}
+
+	/**
+	 * `security passwordless-sudo on|off`: writes or removes a sudoers file for your user (checked with visudo before it is installed).
+	 *
+	 * @param action on or off.
+	 * @param yes Whether --yes was given.
+	 * @param dry Whether to only show the plan.
+	 *
+	 * @return The recorded result (a plan, a dry run, done, or an error).
+	 */
+	function sudoCommand( action, yes, dry ) {
+		var v = arguments.action;
+		if ( v != "on" && v != "off" ) return variables.out.fail( "usage", "Usage: bxos security passwordless-sudo on|off [--yes]", false );
+		var u = user();
+		if ( !reFind( "^[a-z_][a-z0-9_-]*$", u ) ) return variables.out.fail( "precondition", "could not read a safe user name from $USER", false );
+		if ( v == "off" ) return finish( "turn passwordless sudo off", [ "removes " & sudoersFile() ], [ [ "sudo", "rm", "-f", sudoersFile() ] ], arguments.yes, arguments.dry, { passwordless_sudo: false } );
+		var tmp = new bxos.util.SystemFile().tempPath( "sudoers" );
+		var text = "## Written by `bxos security passwordless-sudo on`. Remove with `bxos security passwordless-sudo off`." & chr( 10 ) & u & " ALL=(ALL:ALL) NOPASSWD: ALL" & chr( 10 );
+		var shown = [ "writes " & sudoersFile() & ":", "    " & u & " ALL=(ALL:ALL) NOPASSWD: ALL", "Anyone who can run a command as you (a malicious script, a stolen session) gets root without a password." ];
+		if ( arguments.yes && !arguments.dry ) {
+			fileWrite( tmp, text );
+			var chk = variables.proc.exec( [ "visudo", "-cf", tmp ], 15 );
+			if ( chk.exitCode != 0 ) { try { fileDelete( tmp ); } catch ( any e ) {} return variables.out.say( "failed", { error: "visudo rejected the file: " & trim( chk.output ) }, false, [ "error: visudo rejected the file, nothing was installed: " & trim( chk.output ) ] ); }
+		}
+		var result = finish( "turn passwordless sudo on for " & u, shown, [ [ "visudo", "-cf", tmp ], new bxos.util.SystemFile().installArgv( tmp, sudoersFile(), "440", true ) ], arguments.yes, arguments.dry, { passwordless_sudo: true } );
+		try { if ( fileExists( tmp ) ) fileDelete( tmp ); } catch ( any e ) {}
+		return result;
+	}
+
+	/**
+	 * `security status`: fingerprint, security key, SSH server and passwordless sudo at a glance.
+	 *
+	 * @return The recorded result: data { fingerprint, fido2, ssh_server, passwordless_sudo } and one line each.
+	 */
+	function status() {
+		var data = {
+			fingerprint: new bxos.models.security.Fingerprint( variables.proc.runner() ).summary(),
+			fido2: { installed: variables.proc.has( "pamu2fcfg" ), sudo: pamState( "fido2" ), key_registered: fileExists( u2fFile() ) },
+			ssh_server: variables.systemd.active( "sshd.service" ),
+			passwordless_sudo: fileExists( sudoersFile() )
+		};
+		var yn = function( b ) { return b ? "on" : "off"; };
+		var lines = [ "fingerprint: sudo " & yn( data.fingerprint.sudo ) & ", polkit " & yn( data.fingerprint.places.polkit.on ) & ", lock screen " & yn( data.fingerprint.places.lock.on ) & ( data.fingerprint.installed ? "" : " (fprintd not installed)" ),
+			"security key for sudo: " & yn( data.fido2.sudo ) & ( data.fido2.key_registered ? ", key registered" : ", no key registered" ),
+			"ssh server: " & yn( data.ssh_server ), "passwordless sudo: " & yn( data.passwordless_sudo ) ];
+		return variables.out.say( "ok", data, false, lines );
+	}
+}

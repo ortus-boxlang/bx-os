@@ -38,8 +38,8 @@ jobs:
           bash bootstrap/gen-version.sh --check
           jq -e . box.json >/dev/null   # the manifest must be valid JSON
           for command in version doctor prerequisites desktop-list tui-list web-list optional-list optional-plan profile-list profile-plan plan apps-doctor dev-plan help; do
-            # a command is either still routed in Entry.bx or has a command class (listed in the generated CommandIndex.bx)
-            grep -Fq "\"$command\"" src/bxos/Entry.bx || grep -Fqx "// command: $command" src/bxos/CommandIndex.bx
+            # a command has a command class (listed in the generated CommandIndex.bx)
+            grep -Fqx "// command: $command" src/bxos/CommandIndex.bx
           done
   package-tests:
     name: 2 - Mocked package-manager tests
@@ -119,6 +119,15 @@ jobs:
       - name: Reindex the wallpaper catalog before compiling
         shell: bash
         run: bash bootstrap/gen-assets.sh
+      - name: Generated command files are current
+        shell: bash
+        run: |
+          set -euo pipefail
+          install -D -m 755 matchbox-out/matchbox-linux-x86_64 "$HOME/.local/bin/matchbox"
+          export PATH="$HOME/.local/bin:$PATH"
+          # the command index and the CLI reference (cli.json, commands.md, command-flags.md) are built from the describe() of the command classes, in BoxLang
+          bash tools/gen-commands.sh --check
+          bash bootstrap/gen-docs.sh --check
       - name: Compile with MatchBox
         shell: bash
         run: |
@@ -214,6 +223,11 @@ jobs:
           (cd src && matchbox ../tests/tools_hardware_models_test.bxs)
           (cd src && matchbox ../tests/tools_models_test.bxs)
           (cd src && matchbox ../tests/power_model_test.bxs)
+          (cd src && matchbox ../tests/onboarding_models_test.bxs)
+          (cd src && matchbox ../tests/security_models_test.bxs)
+          (cd src && matchbox ../tests/backup_models_test.bxs)
+          (cd src && matchbox ../tests/vpn_quick_ai_models_test.bxs)
+          (cd src && matchbox ../tests/infra_models_test.bxs)
           (cd src && matchbox ../tests/catalog_check.bxs)
           (cd src && matchbox ../tests/wizard_app_test.bxs)
           (cd src && matchbox ../tests/wizard_view_test.bxs)
@@ -690,7 +704,7 @@ jobs:
           set -euo pipefail
           if [[ "${{ github.event_name }}" == workflow_dispatch ]]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
           files="$(git diff --name-only "origin/${{ github.base_ref }}...HEAD")"
-          if grep -E '^(src/resources/templates/noctalia-plugins/(setup|security)/|src/resources/wizard/|src/bxos/(Welcome|Wizard[A-Za-z]*|Init|InitPlan|AppPages|SystemState|Shortcuts|FirstBoot|Security[A-Za-z]*)\.bx$|try/factory/)' <<<"$files"; then
+          if grep -E '^(src/resources/templates/noctalia-plugins/(setup|security)/|src/resources/wizard/|src/bxos/(Welcome|Wizard[A-Za-z]*|Init|InitPlan|AppPages|SystemState|Shortcuts|FirstBoot|Security[A-Za-z]*)\.bx$|src/bxos/models/(onboarding|wizard|security)/|src/bxos/commands/(welcome|wizard|security)/|try/factory/)' <<<"$files"; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
             echo "run=false" >> "$GITHUB_OUTPUT"; echo "Setup and the Security center are not touched: no screenshots"

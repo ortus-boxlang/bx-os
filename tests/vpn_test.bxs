@@ -3,7 +3,7 @@
 testkit = new lib.Check( "vpn" );
 nl = chr( 10 );
 tb = chr( 9 );
-vp = new bxos.VpnParsers();
+vp = new bxos.models.vpn.VpnParsers();
 
 // ---- NordVPN ----
 r = vp.status( "nordvpn", "Status: Connected" & nl & "Hostname: de1234.nordvpn.com" & nl & "Country: Germany" & nl & "City: Berlin" & nl, 0 );
@@ -63,7 +63,7 @@ runner = function( argv, timeout ) {
 	return { exitCode: 0, timeout: false, output: "" };
 };
 function ran( cmd ) { for ( c in calls ) if ( c == cmd ) return true; return false; }
-ad = new bxos.VpnAdapters( runner );
+ad = new bxos.models.vpn.VpnAdapters( runner );
 ids = ad.providers().map( function( s ) { return s.id; } ).toList( "," );
 testkit.check( "the shipped providers: NordVPN, NordLayer, Tailscale, Mullvad (Proton VPN left out, unverified)", ids == "nordvpn,nordlayer,tailscale,mullvad" );
 testkit.check( "argv: {location} is one argument, {location*} is the words, a flag value is filled in", ad.argv( [ "x", "{location}" ], { location: "a b" } ).len() == 2 && ad.argv( [ "x", "{location*}" ], { location: "se got" } ).len() == 3 && ad.argv( [ "t", "--exit-node={location}" ], { location: "home" } )[ 2 ] == "--exit-node=home" );
@@ -90,72 +90,73 @@ testkit.check( "profiles: only vpn and wireguard, \: in a name is a colon, activ
 // ---- a provider added by the user ----
 tmp = testkit.tmp();
 testkit.text( tmp & "/vpn-providers.json", '{"providers":[{"id":"acme","name":"Acme VPN","binary":"acmevpn","verified":"no","note":"mine","status":{"argv":["acmevpn","status"],"parser":"mullvad"},"connect":["acmevpn","up"],"disconnect":["acmevpn","down"]},{"id":"mullvad","name":"Mullvad (mine)","binary":"mullvad","verified":"no","note":"","status":{"argv":["mullvad","status"],"parser":"mullvad"},"connect":["mullvad","connect"],"disconnect":["mullvad","disconnect"]}]}' );
-ad2 = new bxos.VpnAdapters( runner, tmp & "/vpn-providers.json" );
+ad2 = new bxos.models.vpn.VpnAdapters( runner, tmp & "/vpn-providers.json" );
 testkit.check( "a user file adds a provider and replaces one by id", ad2.find( "acme" ).name == "Acme VPN" && ad2.find( "mullvad" ).name == "Mullvad (mine)" && ad2.providers().len() == 5 );
 
-// ---- the command (list, status, connect, disconnect, locations) ----
-cli = new bxos.util.Cli( "0.0.0" );
+// ---- the model (list, status, connect, disconnect, locations): it returns the recorded result, the exit code is the code of it ----
+exit = new bxos.util.Exit();
+function code( r ) { return exit.code( r.code ); }
 function setup( have, st ) {
 	arrayClear( calls );
 	structClear( answers );
 	for ( b in [ "nordvpn", "nordlayer", "tailscale", "mullvad", "nmcli" ] ) answers[ "_ " & b ] = { code: find( b, have ) ? 0 : 1, out: "" };
 	for ( k in st ) answers[ k ] = st[ k ];
-	return new bxos.Vpn( cli, runner );
+	return new bxos.models.vpn.Vpn( runner );
 }
 none = setup( "", {} );
-testkit.check( "list: empty when nothing is installed, exit 0", none.list( true ) == 0 );
-testkit.check( "status, connect, disconnect with nothing installed: exit 4", none.status( "", true ) == 4 && none.connect( "tailscale", "", false, true ) == 4 && none.disconnect( "", false, true ) == 4 );
-testkit.check( "an unknown name is exit 2, a profile name without NetworkManager exit 4", none.connect( "nonesuch", "", false, true ) == 2 && none.connect( "nm:Home", "", false, true ) == 4 );
+testkit.check( "list: empty when nothing is installed, exit 0", code( none.list() ) == 0 && none.list().data.providers.len() == 0 );
+testkit.check( "status, connect, disconnect with nothing installed: exit 4", code( none.status( "" ) ) == 4 && code( none.connect( "tailscale", "", false ) ) == 4 && code( none.disconnect( "", false ) ) == 4 );
+testkit.check( "an unknown name is exit 2, a profile name without NetworkManager exit 4", code( none.connect( "nonesuch", "", false ) ) == 2 && code( none.connect( "nm:Home", "", false ) ) == 4 );
 vpn = setup( "nordvpn tailscale nmcli", {
 		"nordvpn status": { code: 0, out: "Status: Connected" & nl & "Country: Germany" & nl & "City: Berlin" },
 		"tailscale status --json": { code: 0, out: '{"BackendState":"Stopped","Peer":{}}' },
 		"nmcli -t -f NAME,UUID,TYPE,ACTIVE connection show": { code: 0, out: "Work VPN:uuid-3:vpn:no" & nl }
 	} );
-testkit.check( "list: profiles and the installed apps (NordLayer and Mullvad are not installed)", vpn.list( true ) == 0 && vpn.rows().len() == 3 );
-testkit.check( "status: one provider; an uninstalled known provider is exit 4", vpn.status( "nordvpn", true ) == 0 && vpn.status( "mullvad", true ) == 4 && vpn.status( "nonesuch", true ) == 2 );
+testkit.check( "list: profiles and the installed apps (NordLayer and Mullvad are not installed)", code( vpn.list() ) == 0 && vpn.rows().len() == 3 );
+testkit.check( "status: one provider; an uninstalled known provider is exit 4", code( vpn.status( "nordvpn" ) ) == 0 && code( vpn.status( "mullvad" ) ) == 4 && code( vpn.status( "nonesuch" ) ) == 2 );
 calls = [];
-testkit.check( "connect --dry-run lists the disconnect and the connect, and runs none of them", vpn.connect( "tailscale", "", true, true ) == 0 && !ran( "nordvpn disconnect" ) && !ran( "tailscale up" ) );
+testkit.check( "connect --dry-run lists the disconnect and the connect, and runs none of them", code( vpn.connect( "tailscale", "", true ) ) == 0 && !ran( "nordvpn disconnect" ) && !ran( "tailscale up" ) );
 calls = [];
-code = vpn.connect( "tailscale", "home", false, true );
-testkit.check( "connect: the connected VPN is disconnected first, then tailscale up, then the exit node", code == 0 && ran( "nordvpn disconnect" ) && ran( "tailscale up" ) && ran( "tailscale set --exit-node=home" ) );
+r = vpn.connect( "tailscale", "home", false );
+testkit.check( "connect: the connected VPN is disconnected first, then tailscale up, then the exit node", code( r ) == 0 && ran( "nordvpn disconnect" ) && ran( "tailscale up" ) && ran( "tailscale set --exit-node=home" ) );
 calls = [];
-testkit.check( "connect to a profile runs nmcli up for its uuid", vpn.connect( "nm:Work VPN", "", false, true ) == 0 && ran( "nmcli connection up uuid uuid-3" ) );
-testkit.check( "connect to something already connected is a no-op", ( function() { arrayClear( calls ); return vpn.connect( "nordvpn", "", false, true ) == 0 && !ran( "nordvpn connect" ); } )() );
-testkit.check( "a place on a profile or a bad place is exit 2", vpn.connect( "nm:Work VPN", "x", false, true ) == 2 && vpn.connect( "nordvpn", "--help", false, true ) == 2 && vpn.connect( "tailscale", "a;b", false, true ) == 2 );
+testkit.check( "connect to a profile runs nmcli up for its uuid", code( vpn.connect( "nm:Work VPN", "", false ) ) == 0 && ran( "nmcli connection up uuid uuid-3" ) );
+testkit.check( "connect to something already connected is a no-op", ( function() { arrayClear( calls ); return code( vpn.connect( "nordvpn", "", false ) ) == 0 && !ran( "nordvpn connect" ); } )() );
+testkit.check( "a place on a profile or a bad place is exit 2", code( vpn.connect( "nm:Work VPN", "x", false ) ) == 2 && code( vpn.connect( "nordvpn", "--help", false ) ) == 2 && code( vpn.connect( "tailscale", "a;b", false ) ) == 2 );
 calls = [];
-code = vpn.disconnect( "", false, true );
-testkit.check( "disconnect with no name disconnects what is connected", code == 0 && ran( "nordvpn disconnect" ) && !ran( "tailscale down" ) );
-testkit.check( "disconnect of something that is off is a no-op", ( function() { arrayClear( calls ); return vpn.disconnect( "tailscale", false, true ) == 0 && !ran( "tailscale down" ); } )() );
-testkit.check( "locations: tailscale has reserved entries; a profile has none (exit 0)", vpn.locations( "tailscale", true ) == 0 && vpn.locations( "nm:Work VPN", true ) == 0 && vpn.locations( "nonesuch", true ) == 2 );
-testkit.check( "run: an unknown verb and a bad set are exit 2", vpn.run( [ "frobnicate" ], {}, true ) == 2 && vpn.run( [ "set", "colour=red" ], { yes: true }, true ) == 2 && vpn.run( [ "set", "allow_several=maybe" ], { yes: true }, true ) == 2 && vpn.run( [ "set" ], {}, true ) == 2 );
-testkit.check( "set without --yes is a plan (exit 2) and with --dry-run exit 0", vpn.run( [ "set", "allow_several=true" ], {}, true ) == 2 && vpn.run( [ "set", "allow_several=true" ], { yes: true, "dry-run": true }, true ) == 0 );
+r = vpn.disconnect( "", false );
+testkit.check( "disconnect with no name disconnects what is connected", code( r ) == 0 && ran( "nordvpn disconnect" ) && !ran( "tailscale down" ) );
+testkit.check( "disconnect of something that is off is a no-op", ( function() { arrayClear( calls ); return code( vpn.disconnect( "tailscale", false ) ) == 0 && !ran( "tailscale down" ); } )() );
+testkit.check( "locations: tailscale has reserved entries; a profile has none (exit 0)", code( vpn.locations( "tailscale" ) ) == 0 && code( vpn.locations( "nm:Work VPN" ) ) == 0 && code( vpn.locations( "nonesuch" ) ) == 2 );
+testkit.check( "allowSeveral: a bad setting is exit 2", code( vpn.allowSeveral( "colour=red", true ) ) == 2 && code( vpn.allowSeveral( "allow_several=maybe", true ) ) == 2 && code( vpn.allowSeveral( "allow_several" ) ) == 2 );
+testkit.check( "set without --yes is a plan (exit 2) and with --dry-run exit 0", code( vpn.allowSeveral( "allow_several=true" ) ) == 2 && code( vpn.allowSeveral( "allow_several=true", true, true ) ) == 0 );
 
-// ---- the commands: settings, setting, tailscale ----
+// ---- the model: settings, setting, tailscale ----
 vpnS = setup( "nordvpn tailscale mullvad", {
 		"nordvpn settings": { code: 0, out: "Technology: NORDLYNX" & nl & "Kill Switch: disabled" & nl & "Auto-connect: enabled" & nl & "LAN Discovery: disabled" & nl },
 		"mullvad lockdown-mode get": { code: 0, out: "Block traffic when the VPN is disconnected: off" & nl },
 		"mullvad auto-connect get": { code: 1, out: "error" },
 		"tailscale status --json": { code: 0, out: tsFull }
 	} );
-testkit.check( "settings: only the switches the app reports (NordVPN here has no firewall line)", vpnS.extras().settings( "nordvpn", true ) == 0 && vpnS.extras().read( vpnS.adapters().find( "nordvpn" ) ).len() == 3 );
+testkit.check( "settings: only the switches the app reports (NordVPN here has no firewall line)", code( vpnS.extras().settings( "nordvpn" ) ) == 0 && vpnS.extras().read( vpnS.adapters().find( "nordvpn" ) ).len() == 3 );
 mr = vpnS.extras().read( vpnS.adapters().find( "mullvad" ) );
 testkit.check( "settings: a get that fails or has no word is left out", mr.len() == 1 && mr[ 1 ].key == "lockdown-mode" && !mr[ 1 ].value );
-testkit.check( "settings of an app that has none, or is not installed, or is unknown", vpnS.extras().settings( "tailscale", true ) == 0 && vpnS.extras().settings( "nordlayer", true ) == 4 && vpnS.extras().settings( "nonesuch", true ) == 2 && vpnS.extras().settings( "", true ) == 2 );
+testkit.check( "settings of an app that has none, or is not installed, or is unknown", code( vpnS.extras().settings( "tailscale" ) ) == 0 && code( vpnS.extras().settings( "nordlayer" ) ) == 4 && code( vpnS.extras().settings( "nonesuch" ) ) == 2 );
 calls = [];
-testkit.check( "setting runs the app's own command with on/off", vpnS.run( [ "setting", "nordvpn", "killswitch", "on" ], {}, true ) == 0 && ran( "nordvpn set killswitch on" ) );
+testkit.check( "setting runs the app's own command with on/off", code( vpnS.extras().setting( "nordvpn", "killswitch", "on" ) ) == 0 && ran( "nordvpn set killswitch on" ) );
 calls = [];
-testkit.check( "setting --dry-run runs nothing", vpnS.run( [ "setting", "mullvad", "lockdown-mode", "off" ], { "dry-run": true }, true ) == 0 && !ran( "mullvad lockdown-mode set off" ) );
-testkit.check( "setting: an unknown key or value is exit 2", vpnS.run( [ "setting", "nordvpn", "nonesuch", "on" ], {}, true ) == 2 && vpnS.run( [ "setting", "nordvpn", "killswitch", "maybe" ], {}, true ) == 2 );
-testkit.check( "tailscale machines and exit-node list", vpnS.run( [ "tailscale", "machines" ], {}, true ) == 0 && vpnS.run( [ "tailscale", "exit-node" ], {}, true ) == 0 );
+testkit.check( "setting --dry-run runs nothing", code( vpnS.extras().setting( "mullvad", "lockdown-mode", "off", true ) ) == 0 && !ran( "mullvad lockdown-mode set off" ) );
+testkit.check( "setting: an unknown key or value is exit 2", code( vpnS.extras().setting( "nordvpn", "nonesuch", "on" ) ) == 2 && code( vpnS.extras().setting( "nordvpn", "killswitch", "maybe" ) ) == 2 );
+testkit.check( "tailscale machines and exit-node list", code( vpnS.extras().machines() ) == 0 && code( vpnS.extras().exitNode( "" ) ) == 0 );
 calls = [];
-testkit.check( "exit-node NAME sets it, none clears it", vpnS.run( [ "tailscale", "exit-node", "home" ], {}, true ) == 0 && ran( "tailscale set --exit-node=home" ) && vpnS.run( [ "tailscale", "exit-node", "none" ], {}, true ) == 0 && ran( "tailscale set --exit-node=" ) );
-testkit.check( "exit-node: a machine that is no exit node is exit 2", vpnS.run( [ "tailscale", "exit-node", "laptop" ], {}, true ) == 2 );
+testkit.check( "exit-node NAME sets it, none clears it", code( vpnS.extras().exitNode( "home" ) ) == 0 && ran( "tailscale set --exit-node=home" ) && code( vpnS.extras().exitNode( "none" ) ) == 0 && ran( "tailscale set --exit-node=" ) );
+testkit.check( "exit-node: a machine that is no exit node is exit 2", code( vpnS.extras().exitNode( "laptop" ) ) == 2 );
 tmp2 = testkit.tmp();
 testkit.text( tmp2 & "/a.txt", "x" );
 calls = [];
-testkit.check( "send runs tailscale file cp with the file and machine:", vpnS.run( [ "tailscale", "send", tmp2 & "/a.txt" ], { to: "laptop" }, true ) == 0 && ran( "tailscale file cp " & tmp2 & "/a.txt laptop:" ) );
-testkit.check( "send: no --to, an unknown or own machine, a missing file are exit 2; an offline machine is exit 4", vpnS.run( [ "tailscale", "send", tmp2 & "/a.txt" ], {}, true ) == 2 && vpnS.run( [ "tailscale", "send", tmp2 & "/a.txt" ], { to: "nobody" }, true ) == 2 && vpnS.run( [ "tailscale", "send", tmp2 & "/a.txt" ], { to: "mine" }, true ) == 2 && vpnS.run( [ "tailscale", "send", tmp2 & "/missing" ], { to: "laptop" }, true ) == 2 && vpnS.run( [ "tailscale", "send", tmp2 & "/a.txt" ], { to: "zed" }, true ) == 4 );
+testkit.check( "send runs tailscale file cp with the file and machine:", code( vpnS.extras().send( [ tmp2 & "/a.txt" ], "laptop" ) ) == 0 && ran( "tailscale file cp " & tmp2 & "/a.txt laptop:" ) );
+testkit.check( "send: no --to, an unknown or own machine, a missing file are exit 2; an offline machine is exit 4", code( vpnS.extras().send( [ tmp2 & "/a.txt" ], "" ) ) == 2 && code( vpnS.extras().send( [ tmp2 & "/a.txt" ], "nobody" ) ) == 2 && code( vpnS.extras().send( [ tmp2 & "/a.txt" ], "mine" ) ) == 2 && code( vpnS.extras().send( [ tmp2 & "/missing" ], "laptop" ) ) == 2 && code( vpnS.extras().send( [ tmp2 & "/a.txt" ], "zed" ) ) == 4 );
 vpnN = setup( "nordvpn", {} );
-testkit.check( "tailscale verbs without Tailscale are exit 4; a bad verb is exit 2", vpnN.run( [ "tailscale", "machines" ], {}, true ) == 4 && vpnS.run( [ "tailscale", "frobnicate" ], {}, true ) == 2 );
+testkit.check( "tailscale verbs without Tailscale are exit 4", code( vpnN.extras().machines() ) == 4 );
 
 testkit.done( "vpn tests passed" );

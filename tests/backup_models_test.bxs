@@ -1,0 +1,101 @@
+// The backup models (config, snapshots, data, move, status, timeline) report results and never print or exit; their commands build the usage line
+// from describe(). Nothing here writes outside a temporary folder or runs a real program. Run from src/: (cd src && matchbox ../tests/backup_models_test.bxs)
+testkit = new lib.Check( "backup models" );
+calls = [];
+answers = {};
+runner = function( argv, timeout ) {
+	line = argv.toList( " " );
+	calls.append( line );
+	for ( k in answers ) if ( find( k, line ) ) return { exitCode: answers[ k ].code, timeout: false, output: answers[ k ].out };
+	return { exitCode: 0, timeout: false, output: "" };
+};
+function usageLineOf( commandPath ) { return bxos.CommandFactory::make( commandPath, "" ).usageLine(); }
+function problemOf( commandPath, words ) { return new bxos.core.CommandInput( words, {}, bxos.CommandFactory::make( commandPath, "" ).describe().arguments ).problem(); }
+
+// ---- config snapshots ----
+config = new bxos.models.backup.BackupConfig( runner );
+testkit.check( "config: a snapshot id is a stamp with an optional suffix", config.validId( "20261113T153000" ) && config.validId( "20261113T153000-002" ) && !config.validId( "../etc" ) && !config.validId( "latest" ) );
+testkit.check( "config: a tracked path is relative, plain and has no ..", config.validPath( ".config/hypr" ) && !config.validPath( "/etc/passwd" ) && !config.validPath( "../x" ) && !config.validPath( "" ) );
+testkit.check( "config: the default paths hold the BxOS config and no key", arrayFind( config.defaultPaths(), ".config/bxos" ) > 0 && arrayFind( config.defaultPaths(), ".ssh/config" ) > 0 && arrayFind( config.defaultPaths(), ".ssh/id_ed25519" ) == 0 );
+missing = config.show( "20000101T000000" );
+testkit.check( "config: show of an unknown snapshot is a precondition failure", missing.call == "fail" && missing.code == "precondition" && find( "no snapshot", missing.message ) > 0 );
+testkit.check( "config: diff of an unknown snapshot is a precondition failure", config.diff( "20000101T000000" ).code == "precondition" && config.restore( "20000101T000000" ).code == "precondition" );
+testkit.check( "config: a bad auto word is a usage failure", config.auto( "maybe" ).call == "fail" && config.auto( "maybe" ).code == "usage" );
+testkit.check( "config: prune refuses a keep outside 1 to 1000", config.prune( "0" ).code == "usage" && config.prune( "5000" ).code == "usage" );
+prunePlan = config.prune( "30", false, false );
+testkit.check( "config: prune without --yes is a plan, with --dry-run a dry run", prunePlan.call == "say" && prunePlan.code == "plan" && prunePlan.data.keep == 30 && config.prune( "30", true, true ).dry == true );
+testkit.check( "config: paths refuses keys and bad paths", config.paths( "add", ".ssh/id_ed25519" ).code == "usage" && config.paths( "add", "/etc" ).code == "usage" && config.paths( "add" ).code == "usage" && config.paths( "list", "x" ).code == "usage" );
+pathList = config.paths( "list" );
+testkit.check( "config: paths list says ok with the tracked paths", pathList.call == "say" && pathList.code == "ok" && isArray( pathList.data.paths ) && pathList.data.paths.len() > 5 );
+testkit.check( "config: ids made in the same second get a suffix after the highest one", config.nextId( "20000101T000000" ) == "20000101T000000" );
+
+// ---- system snapshots ----
+answers = { "command -v": { code: 0, out: "" }, "findmnt": { code: 0, out: "btrfs" }, "list-configs": { code: 0, out: "root" } };
+snapshots = new bxos.models.backup.BackupSnapshots( runner );
+testkit.check( "snapshots: Btrfs with snapper uses snapper", snapshots.fsType() == "btrfs" && snapshots.tool() == "snapper" );
+plan = snapshots.create( "before the update", false, false );
+testkit.check( "snapshots: create without --yes is a plan that shows the snapper command", plan.call == "say" && plan.code == "plan" && plan.data.commands[ 1 ] == "sudo snapper -c root create --description before the update -p" );
+testkit.check( "snapshots: create with --dry-run is a dry run", snapshots.create( "x", true, true ).dry == true );
+testkit.check( "snapshots: a description with odd characters is a usage failure", snapshots.create( "bad;rm", false, false ).code == "usage" );
+testkit.check( "snapshots: delete and changes need a number, restore needs an absolute path", snapshots.remove( "abc" ).code == "usage" && snapshots.changes( "x1" ).code == "usage" && snapshots.restore( "3", "relative/path" ).code == "usage" && snapshots.restore( "3", "/home/../etc" ).code == "usage" );
+del = snapshots.remove( "7", false, false );
+testkit.check( "snapshots: delete without --yes is a plan", del.code == "plan" && del.data.number == 7 && del.data.commands[ 1 ] == "sudo snapper -c root delete 7" );
+setup = snapshots.setup( true, false, false );
+testkit.check( "snapshots: setup on Btrfs plans snapper, snap-pac and a home config", setup.code == "plan" && setup.data.filesystem == "btrfs" && arrayLen( setup.data.commands ) >= 4 && find( "home", setup.data.commands.toList( " " ) ) > 0 );
+answers = { "command -v": { code: 1, out: "" }, "findmnt": { code: 0, out: "ext4" } };
+none = new bxos.models.backup.BackupSnapshots( runner );
+testkit.check( "snapshots: with no tool, list, create and delete are precondition failures", none.tool() == "" && none.list().code == "precondition" && none.create( "x" ).code == "precondition" && none.remove( "3" ).code == "precondition" );
+timeshiftPlan = none.setup( false, false, false );
+testkit.check( "snapshots: setup off Btrfs plans Timeshift and says so", timeshiftPlan.code == "plan" && find( "timeshift", timeshiftPlan.data.commands.toList( " " ) ) > 0 && find( "ext4", timeshiftPlan.data.notes[ 1 ] ) > 0 );
+
+// ---- file backups ----
+answers = { "command -v": { code: 0, out: "" } };
+data = new bxos.models.backup.BackupData( runner );
+testkit.check( "data: key names per target type", data.keyNames( "s3" )[ 1 ] == "AWS_ACCESS_KEY_ID" && data.keyNames( "local" ).len() == 0 && data.keyNames( "azure" ).len() == 2 );
+testkit.check( "data: keyring names are upper case with underscores", data.secretFor( "my-nas", "KEY" ) == "BXOS_BACKUP_MY_NAS_KEY" && data.passwordKey( "usb" ) == "BXOS_BACKUP_USB_PASSWORD" );
+testkit.check( "data: repository strings by type", data.repositoryOf( "a", { type: "local", path: "/mnt/x" } ) == "/mnt/x" && data.repositoryOf( "a", { type: "s3", bucket: "b", path: "p" } ) == "s3:s3.amazonaws.com/b/p" && data.repositoryOf( "a", { type: "sftp", user: "u", host: "h", path: "/x", port: "2222" } ) == "sftp:-p 2222 u@h:/x" && data.repositoryOf( "a", { type: "rclone", remote: "dbx", path: "bk" } ) == "rclone:dbx:bk" );
+testkit.check( "data: addresses are checked", data.validUrl( "https://host:8000/" ) && !data.validUrl( "ftp://host" ) && data.validPart( "/mnt/x" ) && !data.validPart( "../x" ) );
+testkit.check( "data: adding a target needs a good name, a known type and its options", data.targetAdd( "Bad Name", { type: "local" }, false, true ).code == "usage" && data.targetAdd( "usb", { type: "floppy" }, false, true ).code == "usage" && data.targetAdd( "usb", { type: "local" }, false, true ).code == "usage" && data.targetAdd( "web", { type: "rest", url: "ftp://x" }, false, true ).code == "usage" );
+dryAdd = data.targetAdd( "usb", { type: "local", path: "/mnt/usb" }, false, true );
+testkit.check( "data: adding a target with --dry-run says what it would add and writes nothing", dryAdd.call == "say" && dryAdd.dry == true && dryAdd.data.repository == "/mnt/usb" && dryAdd.data.name == "usb" );
+testkit.check( "data: a file that is not there as keys file is a precondition failure", data.targetAdd( "web", { type: "s3", bucket: "b", "keys-file": "/nonexistent/keys" }, false, true ).code == "precondition" );
+testkit.check( "data: an unknown target is a precondition failure", data.initializeTarget( "ghost-target", true, false ).code == "precondition" && data.targetRemove( "ghost-target", true, false ).code == "precondition" && data.setDefault( "ghost-target" ).code == "precondition" );
+testkit.check( "data: restore and files check the snapshot id and the destination before anything else", data.restore( "zzz", "~/x" ).code == "usage" && data.restore( "abcd1234" ).code == "usage" && data.restore( "abcd1234", "../x" ).code == "usage" && data.files( "zzz" ).code == "usage" );
+testkit.check( "data: include and exclude refuse bad edits", data.editList( "include", "add", "../x" ).code == "usage" && data.editList( "include", "add" ).code == "usage" && data.editList( "exclude", "rename", "x" ).code == "usage" && data.editList( "include", "list", "x" ).code == "usage" );
+testkit.check( "data: retention takes numbers from 0 to 999", data.retention( "abc" ).code == "usage" && data.retention( "", "1000" ).code == "usage" );
+testkit.check( "data: schedule refuses an unknown word", data.schedule( "weekly" ).code == "usage" );
+plain = data.confirmPlan( "do it", [ "step one" ], false, false, { a: 1 } );
+testkit.check( "data: a plan without --yes is not done and reports the plan", !plain.done && plain.result.code == "plan" && plain.result.lines[ 2 ] == "  step one" && plain.result.data.a == 1 );
+testkit.check( "data: a dry run reports ok and a yes goes on", data.confirmPlan( "do it", [], true, true ).result.dry == true && data.confirmPlan( "do it", [], true, false ).done );
+testkit.check( "data: the exit code of several runs is the worst of them", data.worstExit( [ 0, 0 ] ) == 0 && data.worstExit( [ 0, 2 ] ) == 2 && data.worstExit( [ 2, 4 ] ) == 6 && data.worstExit( [ 0, 6, 0 ] ) == 6 );
+answers = { "command -v": { code: 1, out: "" } };
+noRestic = new bxos.models.backup.BackupData( runner );
+testkit.check( "data: without restic the restic commands are precondition failures", noRestic.backUp().code == "precondition" && noRestic.listSnapshots().code == "precondition" && noRestic.verify().code == "precondition" && noRestic.forget().code == "precondition" );
+
+// ---- send and export ----
+answers = { "command -v": { code: 0, out: "" } };
+move = new bxos.models.backup.BackupMove( runner );
+testkit.check( "move: send needs a snapshot id and --to", move.send( "zzz", "do" ).code == "usage" && move.send( "latest" ).code == "usage" );
+testkit.check( "move: export needs --to and a file name without ..", move.exportData( "latest" ).code == "usage" && move.exportConfig( "20261113T153000" ).code == "usage" && move.exportConfig( "20261113T153000", "../x.tar.gz" ).code == "usage" && move.exportData( "latest", "../x.zip" ).code == "usage" );
+testkit.check( "move: exporting a config snapshot that is not there is a precondition failure", move.exportConfig( "20000101T000000", "out-never-written.tar.gz" ).code == "precondition" );
+testkit.check( "move: an export of a bad path or snapshot id is a usage failure", move.exportData( "zzz", "x.tar" ).code == "usage" && move.exportData( "latest", "x.tar", "relative" ).code == "usage" );
+
+// ---- timeline and status ----
+timeline = new bxos.models.backup.BackupTimeline();
+testkit.check( "timeline: tiers by age and epochs of known moments", timeline.tier( 3600 ) == "hourly" && timeline.tier( 800 * 86400 ) == "yearly" && timeline.epoch( "2026-11-13T15:30:00" ) == 1794583800 );
+pt = timeline.point( "a1", "2026-11-13T15:30:00", "label", 1794583800 + 3 * 86400, 42, { host: "h" } );
+testkit.check( "timeline: a point has its epoch, tier, size and the extra keys", pt.epoch == 1794583800 && pt.tier == "daily" && pt.size == 42 && pt.host == "h" );
+testkit.check( "timeline: points sort newest first", timeline.sortNewestFirst( [ { epoch: 1 }, { epoch: 3 }, { epoch: 2 } ] )[ 1 ].epoch == 3 );
+status = new bxos.models.backup.BackupStatus();
+testkit.check( "status: the limits and the worst health follow the rules", status.limit( "config", false ) == 30 * 86400 && status.worst( [ { health: "ok" }, { health: "warn" } ] ) == "warn" );
+
+// ---- the commands ----
+testkit.check( "usage: backup status and timeline", usageLineOf( "backup status" ) == "Usage: bxos backup status" && usageLineOf( "backup timeline" ) == "Usage: bxos backup timeline" );
+testkit.check( "usage: backup config restore", usageLineOf( "backup config restore" ) == "Usage: bxos backup config restore ID [--yes]" );
+testkit.check( "usage: backup config auto lists its choices", usageLineOf( "backup config auto" ) == "Usage: bxos backup config auto [on|off|status] [--yes]" );
+testkit.check( "usage: backup snapshots restore and data target add", usageLineOf( "backup snapshots restore" ) == "Usage: bxos backup snapshots restore ID PATH [--yes]" && usageLineOf( "backup data target add" ) == "Usage: bxos backup data target add NAME [--yes]" );
+testkit.check( "usage: backup send and export", usageLineOf( "backup send" ) == "Usage: bxos backup send ID [--yes]" && usageLineOf( "backup export data" ) == "Usage: bxos backup export data ID [--yes]" );
+testkit.check( "words: a missing id or an unknown word is a problem", problemOf( "backup config show", [] ) == "missing id" && problemOf( "backup config auto", [ "maybe" ] ) != "" && problemOf( "backup config auto", [] ) == "" && problemOf( "backup data schedule", [ "daily" ] ) == "" && problemOf( "backup", [ "nope" ] ) != "" );
+testkit.check( "words: data include takes an optional action and value", problemOf( "backup data include", [] ) == "" && problemOf( "backup data include", [ "add", "~/Music" ] ) == "" );
+testkit.check( "timemachine has a command and an alias", bxos.CommandFactory::make( "timemachine", "" ).describe().flags.len() == 2 && bxos.CommandFactory::make( "bxtimemachine", "" ).describe().flags.len() == 2 );
+testkit.done( "backup model tests passed" );

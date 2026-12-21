@@ -1,0 +1,110 @@
+/**
+ * The logic of `bxos tui`: lists the Control Center pages, gives the data of one page without a terminal, or opens the Control Center
+ * (all pages with a sidebar) or one page on its own. It reports recorded results; opening the screen is the one thing it does that draws.
+ * Works with bxos.ControlCenter (the screen), bxos.ControlCenterPages (the page registry). Used by bxos.commands.Tui.
+ */
+class extends="bxos.core.BaseModel" {
+
+	/**
+	 * Creates the model.
+	 *
+	 * @param cli The bxos.util.Cli of this run (the screen draws through it); "" gives a recorder, enough for `list` and `page`.
+	 *
+	 * @return The model.
+	 */
+	function init( cli = "" ) {
+		variables.out = outcome();
+		variables.cli = isSimpleValue( arguments.cli ) ? new bxos.core.RecordingCli() : arguments.cli;
+		variables.pages = new bxos.ControlCenterPages();
+		return this;
+	}
+
+	/**
+	 * The ids of every page, in the order of the sidebar.
+	 *
+	 * @return An array of page ids.
+	 */
+	function pageIds() {
+		return variables.pages.ids();
+	}
+
+	/**
+	 * Throws a usage error when the page is not one of the pages.
+	 *
+	 * @param page The page id typed ("" means the Control Center itself).
+	 *
+	 * @return Nothing.
+	 */
+	function checkPage( page ) {
+		if ( len( arguments.page ) && !arrayFind( pageIds(), arguments.page ) ) usageError( "Unknown page " & arguments.page & ". Pages: " & pageIds().toList( ", " ) );
+	}
+
+	/**
+	 * `tui list`: the pages of this machine with their titles and icons.
+	 *
+	 * @return The recorded result (ok); data { pages: [ { id, title, icon } ] }.
+	 */
+	function list() {
+		var rows = variables.pages.visible();
+		var lines = [];
+		for ( var row in rows ) lines.append( row.id & "  " & row.title );
+		return variables.out.say( "ok", { pages: rows }, false, lines );
+	}
+
+	/**
+	 * `tui PAGE --json`: the data of a page without a terminal.
+	 *
+	 * @param page The page id ("" for the dashboard).
+	 * @param demo True for made-up data.
+	 *
+	 * @return The recorded result (ok); data is the state of the page.
+	 */
+	function page( page = "", demo = false ) {
+		var id = len( arguments.page ) ? arguments.page : "dashboard";
+		checkPage( id );
+		var screen = new bxos.ControlCenter( variables.cli );
+		var pages = screen.buildPages( arguments.demo );
+		// a page left out of the sidebar on this machine (no fingerprint reader) still opens by name
+		if ( !pages.filter( function( x ) { return x.id() == id; } ).len() ) pages.append( new bxos.PageFactory().make( id, arguments.demo, screen.provider( arguments.demo ) ) );
+		for ( var found in pages ) {
+			if ( found.id() != id ) continue;
+			found.load();
+			var state = found.state();
+			var summary = structKeyExists( state, "attention" ) ? state.attention.len() & " things to look at" : ( isArray( state.rows ) ? state.rows.len() : state.rows ) & " rows";
+			return variables.out.say( "ok", state, false, [ found.title() & ": " & summary ] );
+		}
+		usageError( "Unknown page " & id & ". Pages: " & pageIds().toList( ", " ) );
+	}
+
+	/**
+	 * How the sidebar starts: a page alone has it collapsed, the Control Center has it open (collapsed when the terminal is narrow).
+	 *
+	 * @param page The page id ("" for the Control Center).
+	 * @param option The --sidebar value: true, false (--no-sidebar) or "unset" when neither flag was typed.
+	 *
+	 * @return "off", "on" or "" (decided by the terminal width).
+	 */
+	function sidebarMode( page, option = "unset" ) {
+		var mode = len( arguments.page ) ? "off" : "";
+		if ( !isSimpleValue( arguments.option ) || arguments.option != "unset" ) mode = arguments.option == false ? "off" : "on";
+		return mode;
+	}
+
+	/**
+	 * Opens the Control Center (or one page) in this terminal and returns when it is closed.
+	 *
+	 * @param page The page id ("" for the Control Center on the dashboard).
+	 * @param demo True for made-up data.
+	 * @param icons on, off or "" (follow the terminal's fonts).
+	 * @param sidebar "on", "off" or "" (see sidebarMode()).
+	 *
+	 * @return The exit code of the screen. Throws BxOS.Precondition when there is no terminal.
+	 */
+	function open( page, demo = false, icons = "", sidebar = "" ) {
+		try {
+			return new bxos.ControlCenter( variables.cli ).run( len( arguments.page ) ? arguments.page : "dashboard", arguments.demo, arguments.icons, arguments.sidebar );
+		} catch ( any e ) {
+			preconditionError( "bxos tui needs a terminal (" & e.message & ")." );
+		}
+	}
+}

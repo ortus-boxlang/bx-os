@@ -1,0 +1,99 @@
+// The infrastructure models: help, version, catalog, config, tui, keys sheet and the input bridge verbs report results and never print.
+// Run from src/: (cd src && matchbox ../tests/infra_models_test.bxs)
+testkit = new lib.Check( "infrastructure models" );
+usageOf = function( work ) {
+	try { work(); } catch ( any e ) { return e.type == "BxOS.Usage" ? e.message : "other: " & e.message; }
+	return "";
+};
+
+// ---- help ----
+ui = new bxos.ui.Ui( { color: false, truecolor: true, width: 80, unicode: true } );
+help = new bxos.models.help.Help( ui );
+list = help.report( [] );
+testkit.check( "help without words reports the list with the reference as data", list.call == "say" && list.code == "ok" && arrayLen( list.lines ) > 20 && arrayLen( list.data.groups ) > 5 );
+page = help.report( [ "time" ] );
+testkit.check( "help of a command reports its page and the command as data", page.call == "say" && page.code == "ok" && page.data.command.name == "time" && find( "bxos time", page.lines[ 1 ] ) > 0 );
+unknown = help.report( [ "nonsense" ] );
+testkit.check( "help of an unknown command is a usage result", unknown.call == "say" && unknown.code == "usage" && unknown.lines[ 1 ] == "error: unknown command nonsense" && unknown.data.error == "unknown command nonsense" );
+source = new bxos.models.help.HelpData();
+testkit.check( "the help data answers for groups, one command and the flag table", arrayLen( source.groups() ) > 5 && source.find( "java" ).command.name == "java" && structIsEmpty( source.find( "nonsense" ) ) && find( "java:", source.flagTable() ) > 0 );
+spec = new bxos.models.help.CommandSpec( source );
+testkit.check( "the command spec reads through the help data", spec.knows( "java" ) && left( spec.usage( "java" ), 6 ) == "Usage:" && find( "bxos java", spec.usage( "java" ) ) > 0 && spec.unknownFlags( "java", [ "nonsense-flag" ] ).len() == 1 );
+
+// ---- version ----
+plain = new bxos.models.brand.Brand().report( "1.2.3", false );
+testkit.check( "version without a terminal is one line", plain.call == "say" && plain.lines.len() == 1 && plain.lines[ 1 ] == "BxOS 1.2.3" && plain.data.name == "BxOS" && plain.data.version == "1.2.3" );
+fancy = new bxos.models.brand.Brand().report( "1.2.3", true );
+testkit.check( "version in a terminal draws the logo and the tagline around the version", fancy.lines.len() > 8 && arrayFind( fancy.lines, "BxOS 1.2.3" ) > 0 && fancy.lines.last() == "Your dev OS. Beautiful by default." );
+
+// ---- catalog ----
+catalogModel = new bxos.models.catalog.CatalogModel();
+version = catalogModel.version( "arch" );
+testkit.check( "catalog version reports the version, schema and app count", version.call == "say" && version.code == "ok" && version.data.apps > 100 && version.data.distro == "arch" && find( "catalog ", version.lines[ 1 ] ) == 1 );
+testkit.check( "catalog groups has a row per group", arrayLen( catalogModel.groups( "arch" ).data ) > 3 );
+shown = catalogModel.show( "podman", "arch" );
+testkit.check( "catalog show gives the app as data and text", shown.code == "ok" && shown.data.id == "podman" && find( "Podman", shown.lines[ 1 ] ) > 0 );
+missing = catalogModel.show( "no-such-app", "arch" );
+testkit.check( "catalog show of an unknown id is a timeout result (exit 3)", missing.call == "say" && missing.code == "timeout" && missing.lines[ 1 ] == "Unknown catalog id: no-such-app" );
+defaults = catalogModel.list( { tier: "default" }, "arch" );
+everything = catalogModel.list( {}, "arch" );
+testkit.check( "catalog list narrows by tier", arrayLen( defaults.data ) > 0 && arrayLen( defaults.data ) < arrayLen( everything.data ) && arrayLen( defaults.lines ) == arrayLen( defaults.data ) );
+checked = catalogModel.check();
+testkit.check( "catalog check passes with code 0 and a summary line", checked.code == 0 && find( "catalog check: 0 errors", checked.lines.last() ) == 1 );
+testkit.check( "an unknown distro is a usage error", find( "distro must be one of", usageOf( function() { catalogModel.version( "beos" ); } ) ) > 0 );
+testkit.check( "catalog coverage rows follow the distros", arrayLen( catalogModel.coverage( "" ).data.distros ) == 4 && arrayLen( catalogModel.coverage( "suse" ).data.distros ) == 1 );
+testkit.check( "catalog map only takes suse, debian or ubuntu", find( "catalog map takes", usageOf( function() { new bxos.models.catalog.CatalogMap().run( "arch", false ); } ) ) > 0 );
+testkit.check( "catalog show builds its usage line from describe()", new bxos.commands.catalog.Show( "", "catalog show" ).usageLine() == "Usage: bxos catalog show ID" );
+testkit.check( "catalog map builds its usage line from describe()", new bxos.commands.catalog.Map( "", "catalog map" ).usageLine() == "Usage: bxos catalog map suse|debian|ubuntu" );
+
+// ---- config ----
+service = new bxos.models.config.ConfigService();
+entry = service.entry( "infra-test", getTempDirectory() & "/bxos-infra-test-" & left( createUUID(), 8 ) & "/file.txt", "text" & chr( 10 ) );
+code = service.configWrite( entry, entry.content, "apply", false, false );
+recorded = service.lines();
+testkit.check( "the config service records its progress lines instead of printing them", code == 2 && recorded.len() == 2 && recorded[ 1 ] == "apply infra-test -> " & entry.target && recorded[ 2 ] == "Nothing changed. Pass --yes to proceed." );
+testkit.check( "takeLines hands the lines out once", service.takeLines().len() == 2 && service.lines().len() == 0 );
+testkit.check( "nothing was written without --yes", !fileExists( entry.target ) && service.configState( entry ) == "missing" );
+model = new bxos.models.config.ConfigModel( service );
+listed = model.list();
+testkit.check( "config list reports a row per managed file", listed.call == "say" && listed.code == "ok" && arrayLen( listed.data ) > 3 && structKeyExists( listed.data[ 1 ], "state" ) && arrayLen( listed.lines ) == arrayLen( listed.data ) );
+testkit.check( "config apply of an unknown name is a usage error", find( "Unknown managed config: nope", usageOf( function() { model.apply( "nope", true, false, false ); } ) ) > 0 );
+planned = model.apply( listed.data[ 1 ].name, false, false, false );
+testkit.check( "config apply without --yes records a plan or a no-op and writes nothing", planned.call == "say" && ( planned.code == 2 || planned.code == 0 || planned.code == 8 ) && arrayLen( planned.lines ) > 0 );
+testkit.check( "config apply builds its usage line from describe()", new bxos.commands.config.Apply( "", "config apply" ).usageLine() == "Usage: bxos config apply NAME [--yes]" );
+
+// ---- tui ----
+tui = new bxos.models.tui.TuiLauncher();
+pages = tui.list();
+testkit.check( "tui list reports the pages with their titles", pages.call == "say" && arrayLen( pages.data.pages ) >= 30 && pages.data.pages[ 1 ].id == "dashboard" && arrayFind( pages.lines, "databases  Databases" ) > 0 );
+testkit.check( "an unknown page is a usage error naming the pages", find( "Unknown page nope. Pages: dashboard", usageOf( function() { tui.checkPage( "nope" ); } ) ) == 1 );
+testkit.check( "the Control Center decides the sidebar by width, a page alone collapses it, the flags win", tui.sidebarMode( "", "unset" ) == "" && tui.sidebarMode( "ports", "unset" ) == "off" && tui.sidebarMode( "ports", true ) == "on" && tui.sidebarMode( "", false ) == "off" );
+demo = tui.page( "dashboard", true );
+testkit.check( "tui PAGE --json reports the data of the page", demo.call == "say" && demo.data.data.host == "orion" && arrayLen( demo.data.attention ) == 2 );
+
+// ---- keys sheet ----
+sheet = new bxos.models.keys.KeySheet();
+testkit.check( "the sheet groups the shortcuts that have keys", arrayLen( sheet.groups() ) >= 5 && arrayLen( sheet.lines() ) > 100 );
+sheetReport = sheet.report();
+testkit.check( "the sheet report holds the groups, the lines for a menu and the printed text", sheetReport.call == "say" && sheetReport.data.groups.len() == sheet.groups().len() && sheetReport.data.lines.len() == sheet.lines().len() && sheetReport.lines[ 1 ] == "" && sheetReport.lines[ 2 ] == sheet.groups()[ 1 ].group );
+
+// ---- input bridge verbs ----
+touch = new bxos.models.input.TouchToggle();
+testkit.check( "touch toggle quotes the device name for Lua", touch.evalArgv( 'ELAN "pad"', false )[ 3 ] == 'hl.device({ name = "ELAN \"pad\"", enabled = false })' );
+testkit.check( "touch toggle refuses a word it does not know", find( "Usage: bxos input touchpad", usageOf( function() { touch.run( "touchpad", "sideways" ); } ) ) == 1 );
+feel = new bxos.models.input.DesktopFeel();
+testkit.check( "natural scroll refuses anything but on, off or status", feel.naturalScroll( [ "maybe" ], true ).code == "usage" );
+testkit.check( "layouts refuse an unknown layout id", feel.layouts( [ "klingon" ], true ).code == "usage" && find( "unknown layout klingon", feel.layouts( [ "klingon" ], true ).message ) > 0 );
+testkit.check( "workspaces refuse a number out of range", feel.workspaces( [ "11" ], true ).code == "usage" );
+dryLayouts = feel.layouts( [ "us,es" ], true );
+testkit.check( "layouts with --dry-run record what would be written", dryLayouts.call == "say" && dryLayouts.dry == true && dryLayouts.data.value == "us, es" );
+locales = new bxos.models.input.Locales();
+testkit.check( "language refuses what is not a locale id", locales.run( "language", [ "not a locale" ], false, false ).code == "usage" );
+testkit.check( "language status reports the language and the formats", locales.run( "language", [], false, false ).data.keyExists( "language" ) );
+input = new bxos.models.input.Input();
+doctor = input.doctor();
+testkit.check( "input doctor reports the four checks as data and lines", doctor.call == "say" && doctor.code == "ok" && arrayLen( doctor.lines ) == 4 && doctor.data.keyExists( "in_input_group" ) );
+testkit.check( "input gestures text holds the three finger swipes", find( "gesture swipe left 3", input.gesturesText() ) > 0 && right( input.gesturesText(), 1 ) == chr( 10 ) );
+testkit.check( "the touchpad command builds its usage line from describe()", new bxos.commands.input.Touchpad( "", "input touchpad" ).usageLine() == "Usage: bxos input touchpad [on|off|toggle|status]" );
+testkit.check( "the language command builds its usage line from describe()", new bxos.commands.input.Language( "", "input language" ).usageLine() == "Usage: bxos input language [WORDS...] [--yes]" );
+testkit.done( "infrastructure model tests passed" );

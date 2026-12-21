@@ -1,0 +1,243 @@
+/**
+ * The parts of `bxos vpn` that go beyond connect and disconnect: the switches of a VPN app (kill switch, auto-connect) and the Tailscale machine list,
+ * exit node and file sending. Vpn builds one and passes its adapters, the recorder (bxos.core.Outcome) and process runner; every method returns the recorded result.
+ *
+ *   vpn settings NAME [--json]                    the switches this version of the app has, with their state
+ *   vpn setting NAME KEY on|off [--dry-run]       change one switch at once
+ *   vpn tailscale machines [--json]               the machines of the tailnet
+ *   vpn tailscale exit-node [NAME|none] [--json]  list the exit nodes, or pick one (none clears it)
+ *   vpn tailscale send [FILE...] --to=MACHINE     send files to a machine (Taildrop); no FILE opens the file chooser
+ *
+ * The switches are data (the `settings` of catalog/vpn-providers.json). A switch is listed only when the app's own get command says on or off,
+ * so a version that dropped it simply does not show it. Exit: 0 done, 2 bad usage, 4 the app is not installed, 6 a command failed.
+ */
+class {
+	/**
+	 * Builds the helper.
+	 *
+	 * @param adapters The VpnAdapters the Vpn class reads its providers from.
+	 * @param out The recorder (bxos.core.Outcome) the results go to.
+	 * @param proc The Proc that runs the programs.
+	 */
+	function init( adapters, out, proc ) {
+		variables.adapters = arguments.adapters;
+		variables.out = arguments.out;
+		variables.proc = arguments.proc;
+		variables.parsers = new bxos.models.vpn.VpnParsers();
+		return this;
+	}
+
+	/**
+	 * The switches a provider has, as the data file lists them (a provider without the key has none).
+	 *
+	 * @param spec The provider spec.
+	 *
+	 * @return An array of switch specs ({ key, label, hint, get, set }).
+	 */
+	function specs( spec ) {
+		return variables.adapters.hasKey( arguments.spec, "settings" ) ? arguments.spec.settings : [];
+	}
+
+	/**
+	 * Reads the state of every switch of a provider; a switch whose get command does not say on or off is left out.
+	 *
+	 * @param spec The provider spec.
+	 *
+	 * @return An array of { key, label, hint, value (true when on) }.
+	 */
+	function read( spec ) {
+		var out = [];
+		var seen = {};
+		for ( var sw in specs( arguments.spec ) ) {
+			var cmd = sw.get.argv.toList( " " );
+			if ( !structKeyExists( seen, cmd ) ) {
+				var r = variables.proc.exec( sw.get.argv, 8 );
+				seen[ cmd ] = r.exitCode == 0 ? r.output : "";
+			}
+			var word = variables.parsers.onoff( seen[ cmd ], structKeyExists( sw.get, "match" ) ? sw.get.match : "" );
+			if ( !len( word ) ) continue;
+			out.append( { key: sw.key, label: sw.label, hint: structKeyExists( sw, "hint" ) ? sw.hint : "", value: compare( word, "on" ) == 0 } );
+		}
+		return out;
+	}
+
+	/**
+	 * A provider that is known and installed, or the reason it is not.
+	 *
+	 * @param name A provider id.
+	 *
+	 * @return A struct { spec, error }: error is "" when the spec is usable, else the recorded error result.
+	 */
+	function provider( name ) {
+		var spec = variables.adapters.find( arguments.name );
+		if ( !structCount( spec ) ) return { spec: {}, error: variables.out.usage( "unknown VPN app: " & arguments.name & " (bxos vpn list shows the names)" ) };
+		if ( !variables.adapters.installed( spec ) ) return { spec: spec, error: variables.out.precondition( spec.name & " is not installed (bxos install " & ( variables.adapters.hasKey( spec, "install" ) ? spec.install : spec.id ) & ")" ) };
+		return { spec: spec, error: "" };
+	}
+
+	/**
+	 * `vpn settings NAME`: the switches of the app and their state.
+	 *
+	 * @param name The provider id.
+	 *
+	 * @return The recorded result.
+	 */
+	function settings( name ) {
+		var found = provider( arguments.name );
+		if ( !isSimpleValue( found.error ) ) return found.error;
+		var switches = read( found.spec );
+		var lines = [];
+		if ( !switches.len() ) lines.append( found.spec.name & " has no switches that this version reports." );
+		for ( var entry in switches ) lines.append( "  " & new bxos.util.Text().pad( entry.key, 16 ) & " " & new bxos.util.Text().pad( entry.label, 18 ) & " " & ( entry.value ? "on" : "off" ) );
+		return variables.out.say( "ok", { provider: found.spec.id, settings: switches }, false, lines );
+	}
+
+	/**
+	 * `vpn setting NAME KEY on|off`: changes one switch at once (a dry run shows the command only).
+	 *
+	 * @param name The provider id.
+	 * @param key The switch key from `vpn settings`.
+	 * @param value on or off (also true, false, yes, no).
+	 * @param dry Whether to only show the command.
+	 *
+	 * @return The recorded result.
+	 */
+	function setting( name, key, value, dry = false ) {
+		var usage = "usage: bxos vpn setting NAME KEY on|off";
+		if ( !listFindNoCase( "on,off,true,false,yes,no", arguments.value ) ) return variables.out.usage( usage );
+		var found = provider( arguments.name );
+		if ( !isSimpleValue( found.error ) ) return found.error;
+		var chosen = {};
+		for ( var candidate in specs( found.spec ) ) if ( compare( candidate.key, arguments.key ) == 0 ) chosen = candidate;
+		if ( !structCount( chosen ) ) return variables.out.usage( found.spec.name & " has no switch " & arguments.key & ". " & usage );
+		var on = listFindNoCase( "on,true,yes", arguments.value ) > 0;
+		var command = variables.adapters.argv( chosen.set, { value: on ? "on" : "off" } );
+		return new bxos.util.Mutation( variables.out, variables.proc ).run( found.spec.name & ": " & chosen.label & " " & ( on ? "on" : "off" ), [ command ], true, arguments.dry, false, { provider: found.spec.id, key: chosen.key, value: on }, [], 30 );
+	}
+
+	/**
+	 * The machines of the tailnet, or the reason there are none.
+	 *
+	 * @return A struct { ok, machines, text }: ok when the status JSON listed machines, text the raw output (the reason when it did not).
+	 */
+	function machineList() {
+		var result = variables.proc.exec( [ "tailscale", "status", "--json" ], 10 );
+		var list = variables.parsers.tailscaleMachines( result.output );
+		return { ok: list.len() > 0, machines: list, text: trim( result.output ) };
+	}
+
+	/**
+	 * Checks that Tailscale is installed and running, and lists its machines.
+	 *
+	 * @return A struct { error, machines }: error is "" when ready, else the recorded error result.
+	 */
+	function tailscaleReady() {
+		var found = provider( "tailscale" );
+		if ( !isSimpleValue( found.error ) ) return { error: found.error, machines: [] };
+		var listed = machineList();
+		if ( !listed.ok ) return { error: variables.out.precondition( "Tailscale is not running or not logged in" & ( len( listed.text ) ? ": " & left( replace( listed.text, chr( 10 ), " ", "all" ), 80 ) : "" ) ), machines: [] };
+		return { error: "", machines: listed.machines };
+	}
+
+	/**
+	 * `vpn tailscale machines`: the machines of the tailnet.
+	 *
+	 * @return The recorded result.
+	 */
+	function machines() {
+		var ready = tailscaleReady();
+		if ( !isSimpleValue( ready.error ) ) return ready.error;
+		var lines = [];
+		var self = "";
+		var node = "";
+		for ( var machine in ready.machines ) {
+			if ( machine.self ) self = machine.name;
+			if ( machine.exit_node ) node = machine.name;
+			lines.append( "  " & new bxos.util.Text().pad( machine.name, 22 ) & " " & new bxos.util.Text().pad( machine.ip, 16 ) & " " & new bxos.util.Text().pad( machine.os, 8 ) & " " & ( machine.self ? "this machine" : ( machine.online ? "online" : "offline" ) ) & ( machine.exit_node ? ", exit node in use" : ( machine.exit_node_option ? ", can be an exit node" : "" ) ) );
+		}
+		return variables.out.say( "ok", { self: self, exit_node: node, machines: ready.machines }, false, lines );
+	}
+
+	/**
+	 * `vpn tailscale exit-node [NAME|none]`: lists the exit nodes, or picks one.
+	 *
+	 * @param pick A machine name, "none" to clear, or "" to list.
+	 * @param dry Whether to only show the command.
+	 *
+	 * @return The recorded result.
+	 */
+	function exitNode( pick = "", dry = false ) {
+		var ready = tailscaleReady();
+		if ( !isSimpleValue( ready.error ) ) return ready.error;
+		var nodes = [];
+		var current = "";
+		for ( var machine in ready.machines ) {
+			if ( machine.exit_node ) current = machine.name;
+			if ( machine.exit_node_option ) nodes.append( machine );
+		}
+		if ( !len( arguments.pick ) ) {
+			var lines = [ len( current ) ? "Exit node: " & current : "No exit node in use" ];
+			for ( var node in nodes ) lines.append( "  " & new bxos.util.Text().pad( node.name, 22 ) & " " & ( node.online ? "online" : "offline" ) );
+			return variables.out.say( "ok", { current: current, exit_nodes: nodes }, false, lines );
+		}
+		var target = "";
+		if ( compare( lcase( arguments.pick ), "none" ) != 0 ) {
+			for ( var candidate in nodes ) if ( compareNoCase( candidate.name, arguments.pick ) == 0 ) target = candidate;
+			if ( !isStruct( target ) ) return variables.out.usage( arguments.pick & " is not an exit node (bxos vpn tailscale exit-node lists them)" );
+			if ( !target.online ) return variables.out.precondition( target.name & " is offline" );
+		}
+		var name = isStruct( target ) ? target.name : "";
+		var command = [ "tailscale", "set", "--exit-node=" & name ];
+		return new bxos.util.Mutation( variables.out, variables.proc ).run( len( name ) ? "use " & name & " as the exit node" : "stop using an exit node", [ command ], true, arguments.dry, false, { exit_node: name }, [], 60 );
+	}
+
+	/**
+	 * `vpn tailscale send [FILE...] --to=MACHINE`: sends files to a machine of the tailnet (Taildrop).
+	 *
+	 * @param files The paths to send ([] opens the file chooser).
+	 * @param to The machine name.
+	 * @param dry Whether to only show the command.
+	 *
+	 * @return The recorded result.
+	 */
+	function send( files = [], to = "", dry = false ) {
+		var ready = tailscaleReady();
+		if ( !isSimpleValue( ready.error ) ) return ready.error;
+		var paths = arguments.files;
+		if ( !len( arguments.to ) ) return variables.out.usage( "usage: bxos vpn tailscale send FILE... --to=MACHINE" );
+		var target = "";
+		for ( var machine in ready.machines ) if ( compareNoCase( machine.name, arguments.to ) == 0 ) target = machine;
+		if ( !isStruct( target ) ) return variables.out.usage( "unknown machine: " & arguments.to & " (bxos vpn tailscale machines lists them)" );
+		if ( target.self ) return variables.out.usage( "that is this machine" );
+		if ( !target.online ) return variables.out.precondition( target.name & " is offline" );
+		if ( !paths.len() ) {
+			// no files given: the system file chooser (the panel's Send button)
+			var chosen = choose();
+			if ( len( chosen.error ) ) return variables.out.precondition( chosen.error );
+			if ( !chosen.paths.len() ) return variables.out.say( "ok", { machine: target.name, files: [], sent: false }, false, [ "No file was chosen" ] );
+			paths = chosen.paths;
+		}
+		var command = [ "tailscale", "file", "cp" ];
+		for ( var path in paths ) {
+			if ( !fileExists( path ) ) return variables.out.usage( "no such file: " & path );
+			command.append( left( path, 1 ) == "/" ? path : expandPath( path ) );
+		}
+		command.append( target.name & ":" );
+		return new bxos.util.Mutation( variables.out, variables.proc ).run( "send " & paths.len() & " file" & ( paths.len() == 1 ? "" : "s" ) & " to " & target.name, [ command ], true, arguments.dry, false, { machine: target.name, files: paths }, [], 600 );
+	}
+
+	/**
+	 * Asks for files with the system file chooser (kdialog, else zenity).
+	 *
+	 * @return A struct { error, paths }: paths is [] when the chooser was cancelled, error says when no chooser is installed.
+	 */
+	function choose() {
+		var argv = [];
+		if ( variables.proc.has( "kdialog" ) ) argv = [ "kdialog", "--getopenfilename", ".", "--multiple", "--separate-output" ];
+		else if ( variables.proc.has( "zenity" ) ) argv = [ "zenity", "--file-selection", "--multiple", "--separator=" & chr( 10 ) ];
+		else return { error: "no file chooser: give the paths (bxos vpn tailscale send FILE --to=MACHINE), or install zenity", paths: [] };
+		var r = variables.proc.exec( argv, 600 );
+		if ( r.exitCode != 0 ) return { error: "", paths: [] };
+		return { error: "", paths: listToArray( trim( r.output ), chr( 10 ) ).map( function( p ) { return trim( p ); } ).filter( function( p ) { return len( p ); } ) };
+	}
+}

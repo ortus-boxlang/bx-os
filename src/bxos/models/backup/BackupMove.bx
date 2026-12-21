@@ -1,0 +1,150 @@
+/**
+ * Moves a backup somewhere else: the logic of `bxos backup send` and `bxos backup export`.
+ *   send ID|all     copy a data snapshot (or every one) to a second repository with restic copy (a NAS and a cloud bucket, say: 3-2-1)
+ *   export data     one snapshot, or one folder of it, as a .tar or .zip file
+ *   export config   a config snapshot as one tar.gz file (to carry to another machine)
+ * Config snapshots also travel inside the data backups: ~/.local/share/bxos/backups/config is in the default include list.
+ * Two repositories that need different values for the same cloud variable (two S3 accounts) cannot be copied between with one command,
+ * because restic reads one set of AWS_* variables; the plan says so (exit 4) and `rclone sync` between the two remotes does it instead.
+ * Never prints or exits: each method returns a result (a "say" or a "fail") for the command to print.
+ * Works with BackupData and BackupConfig and the commands bxos.commands.backup.Send, bxos.commands.backup.export.Data and bxos.commands.backup.export.Config.
+ */
+class extends="bxos.core.BaseModel" {
+
+	/**
+	 * Creates the model.
+	 *
+	 * @param runner A command runner for tests (default: run real programs).
+	 *
+	 * @return The model.
+	 */
+	function init( runner = "" ) {
+		variables.out = outcome();
+		variables.environ = new bxos.util.Env();
+		variables.proc = new bxos.util.Proc( arguments.runner );
+		variables.data = new bxos.models.backup.BackupData( arguments.runner );
+		variables.config = new bxos.models.backup.BackupConfig( arguments.runner );
+		return this;
+	}
+
+	/**
+	 * Tells whether a text is a data snapshot id, latest or all.
+	 *
+	 * @param x The text.
+	 *
+	 * @return True when it is.
+	 */
+	function validSnap( x ) { return reFind( "^[a-f0-9]{4,64}$|^latest$|^all$", arguments.x ) > 0; }
+
+	/**
+	 * Copies data snapshots to a second repository, for `backup send`.
+	 *
+	 * @param id A snapshot id, latest or all.
+	 * @param to The target to copy to.
+	 * @param from The target to copy from (default: the default target, or the only one).
+	 * @param yes True when the change should be applied.
+	 * @param dry True for a dry run.
+	 *
+	 * @return The result: the plan, the dry run or the outcome.
+	 */
+	function send( id, to = "", from = "", yes = false, dry = false ) {
+		if ( !validSnap( arguments.id ) || !len( arguments.to ) ) return variables.out.fail( "usage", "a snapshot id (or all) and --to=TARGET are needed" );
+		if ( !variables.proc.has( "restic" ) ) return variables.out.fail( "precondition", "restic was not found (bxos install restic)" );
+		var s = variables.data.readAll();
+		var source = variables.data.pickTarget( s, arguments.from );
+		if ( structKeyExists( source, "error" ) ) return variables.out.fail( "precondition", "the source: " & source.error );
+		if ( !structKeyExists( s.targets, arguments.to ) ) return variables.out.fail( "precondition", "no target called " & arguments.to & " (bxos backup data targets)" );
+		var destination = { name: arguments.to, target: s.targets[ arguments.to ] };
+		if ( destination.name == source.name ) return variables.out.fail( "usage", "the source and the destination are the same target" );
+		var sourceEnvironment = variables.data.envFor( source.name, source.target );
+		var destinationEnvironment = variables.data.envFor( destination.name, destination.target );
+		if ( structKeyExists( sourceEnvironment, "__unmounted" ) || structKeyExists( destinationEnvironment, "__unmounted" ) ) return variables.out.fail( "precondition", "a NAS share is not mounted (bxos nas mount NAME SHARE --yes)" );
+		if ( !len( sourceEnvironment.RESTIC_PASSWORD ) || !len( destinationEnvironment.RESTIC_PASSWORD ) ) return variables.out.fail( "precondition", "both targets must be initialized (bxos backup data init NAME --yes)" );
+		var environment = duplicate( destinationEnvironment );
+		for ( var k in sourceEnvironment ) {
+			if ( k == "RESTIC_REPOSITORY" || k == "RESTIC_PASSWORD" ) continue;
+			if ( structKeyExists( environment, k ) && environment[ k ] != sourceEnvironment[ k ] ) return variables.out.fail( "precondition", "both repositories need a different " & k & ", and restic reads only one. Use `rclone sync` between the two remotes instead." );
+			environment[ k ] = sourceEnvironment[ k ];
+		}
+		environment.RESTIC_FROM_REPOSITORY = sourceEnvironment.RESTIC_REPOSITORY;
+		environment.BXOS_FROM_PW = sourceEnvironment.RESTIC_PASSWORD;
+		environment.RESTIC_FROM_PASSWORD_COMMAND = "printenv BXOS_FROM_PW";
+		var argv = [ "copy" ];
+		if ( arguments.id != "all" ) argv.append( arguments.id );
+		var p = variables.data.confirmPlan( "copy " & ( arguments.id == "all" ? "every snapshot" : "snapshot " & arguments.id ) & " from " & source.name & " to " & destination.name, [ "restic copy (the data is decrypted and encrypted again with the destination's password)", "from " & sourceEnvironment.RESTIC_REPOSITORY, "to   " & destinationEnvironment.RESTIC_REPOSITORY ], arguments.yes, arguments.dry, { from: source.name, to: destination.name, snapshot: arguments.id } );
+		if ( !p.done ) return p.result;
+		var r = variables.data.restic( environment, argv, 14400 );
+		if ( r.exitCode != 0 ) return variables.out.say( "failed", { error: trim( r.output ) }, false, [ "error: " & trim( r.output ) ] );
+		return variables.out.say( "ok", { from: source.name, to: destination.name }, false, [ "Copied to " & destination.name & "." ] );
+	}
+
+	/**
+	 * Works out the absolute file a --to option names.
+	 *
+	 * @param to The text typed (relative names are under your home).
+	 *
+	 * @return The absolute path, or an empty string when it has .. or characters that are not allowed.
+	 */
+	private function exportFile( to ) {
+		var file = arguments.to;
+		if ( left( file, 1 ) != "/" ) file = variables.environ.home() & "/" & file;
+		if ( find( "..", file ) > 0 || !reFind( "^[A-Za-z0-9._/ +@-]+$", file ) ) return "";
+		return file;
+	}
+
+	/**
+	 * Writes a config snapshot to one file, for `backup export config`.
+	 *
+	 * @param id The config snapshot id.
+	 * @param to The file to write (a name without ..; relative names are under your home).
+	 * @param yes True when the change should be applied.
+	 * @param dry True for a dry run.
+	 *
+	 * @return The result: the plan, the dry run or the outcome.
+	 */
+	function exportConfig( id, to = "", yes = false, dry = false ) {
+		if ( !len( arguments.to ) ) return variables.out.fail( "usage", "--to=FILE.tar.gz is needed" );
+		var file = exportFile( arguments.to );
+		if ( !len( file ) ) return variables.out.fail( "usage", "--to is a file name without .." );
+		if ( fileExists( file ) ) return variables.out.fail( "precondition", file & " already exists" );
+		if ( !variables.config.validId( arguments.id ) || !fileExists( variables.config.archive( arguments.id ) ) ) return variables.out.fail( "precondition", "no config snapshot " & arguments.id & " (bxos backup config list)" );
+		var p = variables.data.confirmPlan( "write the config snapshot " & arguments.id & " to " & file, [ "the file holds your config files and package lists; it holds the encrypted secrets bundle only if the snapshot was taken with --with-secrets" ], arguments.yes, arguments.dry, { id: arguments.id, to: file } );
+		if ( !p.done ) return p.result;
+		directoryCreate( getDirectoryFromPath( file ), true, true );
+		var copy = variables.proc.exec( [ "cp", "-p", variables.config.archive( arguments.id ), file ], 60 );
+		return variables.out.say( copy.exitCode == 0 ? "ok" : "failed", { id: arguments.id, file: file }, false, [ copy.exitCode == 0 ? "Wrote " & file : "error: " & trim( copy.output ) ] );
+	}
+
+	/**
+	 * Writes a data snapshot, or one folder of it, as a .tar or .zip file, for `backup export data`.
+	 *
+	 * @param id The data snapshot id (or latest).
+	 * @param to The file to write (.zip makes a zip, anything else a tar; relative names are under your home).
+	 * @param path The absolute folder inside the backup to export (default: everything).
+	 * @param target The target name (default: the default target, or the only one).
+	 * @param yes True when the change should be applied.
+	 * @param dry True for a dry run.
+	 *
+	 * @return The result: the plan, the dry run or the outcome.
+	 */
+	function exportData( id, to = "", path = "/", target = "", yes = false, dry = false ) {
+		if ( !len( arguments.to ) ) return variables.out.fail( "usage", "--to=FILE.tar or --to=FILE.zip is needed" );
+		var file = exportFile( arguments.to );
+		if ( !len( file ) ) return variables.out.fail( "usage", "--to is a file name without .." );
+		if ( fileExists( file ) ) return variables.out.fail( "precondition", file & " already exists" );
+		if ( !variables.proc.has( "restic" ) ) return variables.out.fail( "precondition", "restic was not found (bxos install restic)" );
+		if ( !reFind( "^[a-f0-9]{4,64}$|^latest$", arguments.id ) ) return variables.out.fail( "usage", "ID is a snapshot id (bxos backup data list)" );
+		var inside = arguments.path;
+		if ( left( inside, 1 ) != "/" || find( "..", inside ) > 0 || !reFind( "^[A-Za-z0-9._/ +@-]+$", inside ) ) return variables.out.fail( "usage", "--path is an absolute path as it was backed up" );
+		var format = right( file, 4 ) == ".zip" ? "zip" : "tar";
+		var s = variables.data.readAll();
+		var pt = variables.data.pickTarget( s, arguments.target );
+		if ( structKeyExists( pt, "error" ) ) return variables.out.fail( "precondition", pt.error );
+		var p = variables.data.confirmPlan( "export snapshot " & arguments.id & " (" & inside & ") from " & pt.name & " as a " & format & " file: " & file, [ "restic dump " & arguments.id & " " & inside & " --archive " & format ], arguments.yes, arguments.dry, { id: arguments.id, path: inside, to: file, format: format } );
+		if ( !p.done ) return p.result;
+		directoryCreate( getDirectoryFromPath( file ), true, true );
+		var r = variables.data.restic( variables.data.envFor( pt.name, pt.target ), [ "dump", "--archive", format, "--target", file, arguments.id, inside ], 14400 );
+		if ( r.exitCode != 0 ) return variables.out.say( "failed", { error: trim( r.output ) }, false, [ "error: " & trim( r.output ) ] );
+		return variables.out.say( "ok", { file: file, format: format }, false, [ "Wrote " & file ] );
+	}
+}

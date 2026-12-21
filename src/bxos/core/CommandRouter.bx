@@ -26,14 +26,38 @@ class {
 	 * @param words The positional words typed after bxos.
 	 * @param options The parsed options and flags.
 	 * @param cli The Cli helper.
+	 * @param raw The raw process arguments, for a command with passthrough: true (default: the program's own arguments).
 	 *
 	 * @return The exit code, or -1 when no command class handles these words.
 	 */
-	static function dispatch( words, options, cli ) {
+	static function dispatch( words, options, cli, raw = "" ) {
 		var found = resolve( arguments.words );
 		if ( found.path == "" ) return -1;
 		var command = bxos.CommandFactory::make( found.path, cli );
-		var input = new bxos.core.CommandInput( words.slice( found.used + 1 ), options, found.description.arguments ?: [] );
+		var rest = [];
+		if ( found.description.passthrough ?: false ) rest = restAfter( isArray( arguments.raw ) ? arguments.raw : ( server.cli.args ?: [] ), listToArray( found.path, " " ) );
+		var input = new bxos.core.CommandInput( words.slice( found.used + 1 ), options, found.description.arguments ?: [], rest );
 		return command.execute( input );
+	}
+
+	/**
+	 * The raw arguments that follow the words of a command path. Options typed before or between the path words are skipped.
+	 *
+	 * @param raw The raw process arguments, for example [ "secrets", "run", "KEY", "--", "claude" ].
+	 * @param pathWords The words of the matched command path, for example [ "secrets", "run" ].
+	 *
+	 * @return The arguments after the last path word, as typed ([] when the path is not found in them).
+	 */
+	static function restAfter( raw, pathWords ) {
+		var need = 1;
+		var at = 1;
+		while ( at <= arguments.raw.len() && need <= arguments.pathWords.len() ) {
+			if ( arguments.raw[ at ] == arguments.pathWords[ need ] ) need++;
+			at++;
+		}
+		var rest = [];
+		if ( need <= arguments.pathWords.len() ) return rest;
+		for ( ; at <= arguments.raw.len(); at++ ) rest.append( arguments.raw[ at ] );
+		return rest;
 	}
 }

@@ -1,0 +1,502 @@
+/**
+ * Snapshots of your BxOS setup, so a broken config or a new machine is one command away: the logic of `bxos backup config ...`.
+ *   now      take a snapshot (snapshotNow)
+ *   list     the snapshots, newest first
+ *   show     what is inside one
+ *   diff     the snapshot against the files you have now
+ *   restore  put the files back (a safety snapshot of the present is taken first)
+ *   auto     a snapshot before every update, init, refresh and system update (default on)
+ *   prune    keep the newest N (default 30)
+ *   paths    which files and folders are in a snapshot (under your home)
+ * A snapshot is one tar.gz in ~/.local/share/bxos/backups/config/ with a small JSON beside it:
+ *   files/...        your files, as paths under your home (the default list below, plus the ones you add)
+ *   packages.txt     the packages you installed on purpose (pacman -Qqe); foreign.txt are the AUR and local ones (pacman -Qqm)
+ *   secrets.bxs      only with --with-secrets: `bxos secrets export`, encrypted with a passphrase you type
+ * Secrets, SSH keys and the keyring are never in a snapshot unless you ask for the encrypted secrets bundle. `.git` folders are skipped.
+ * Never prints or exits: each method that backs a command returns a result (a "say" or a "fail") for the command to print.
+ * Works with the commands under bxos.commands.backup.config, BackupMove, BackupStatus, BackupTimeline, and with the commands that take
+ * a snapshot before they change things (update, system update, refresh, init) through autoSnapshot().
+ */
+class extends="bxos.core.BaseModel" {
+
+	/**
+	 * Creates the model.
+	 *
+	 * @param runner A command runner for tests (default: run real programs).
+	 *
+	 * @return The model.
+	 */
+	function init( runner = "" ) {
+		variables.environ = new bxos.util.Env();
+		variables.fmt = new bxos.util.Fmt();
+		variables.out = outcome();
+		variables.proc = new bxos.util.Proc( arguments.runner );
+		variables.pacman = new bxos.util.Packages().native( variables.proc );
+		variables.config = new bxos.models.config.ConfigService();
+		return this;
+	}
+
+	/**
+	 * The folder of the BxOS data.
+	 *
+	 * @return The path (BXOS_DATA_HOME overrides it).
+	 */
+	function dataHome() { return new bxos.util.Env().named( "dataHome", variables.environ.home() & "/.local/share/bxos" ); }
+
+	/**
+	 * The folder that holds the config snapshots.
+	 *
+	 * @return The path.
+	 */
+	function storeDirectory() { return dataHome() & "/backups/config"; }
+
+	/**
+	 * The settings file shared with the data backups and the NAS targets.
+	 *
+	 * @return The path.
+	 */
+	function settingsFile() { return variables.config.cfgHome() & "/bxos/backup.json"; }
+
+	// ---- settings (shared file with the data backups and the NAS targets) ----
+	/**
+	 * The files and folders a snapshot holds unless you remove them.
+	 *
+	 * @return An array of paths under your home.
+	 */
+	function defaultPaths() {
+		return [ ".config/bxos", ".config/hypr", ".config/noctalia", ".config/ghostty", ".config/kitty", ".config/foot", ".config/alacritty", ".config/starship.toml",
+			".config/nvim", ".config/btop", ".config/fish", ".config/git", ".config/mimeapps.list", ".config/xdg-terminals.list", ".zshrc", ".bashrc", ".gitconfig", ".ssh/config" ];
+	}
+
+	/**
+	 * Reads the settings file with its defaults filled in.
+	 *
+	 * @return A struct whose config key holds { auto, keep, paths, removed }.
+	 */
+	function readSettings() {
+		var s = { config: { auto: true, keep: 30, paths: [], removed: [] } };
+		var j = new bxos.util.JsonStore().load( settingsFile(), {} );
+		if ( isStruct( j ) ) {
+			for ( var k in j ) s[ k ] = j[ k ];
+			if ( !structKeyExists( s, "config" ) ) s.config = { auto: true, keep: 30, paths: [], removed: [] };
+			for ( var f in [ "paths", "removed" ] ) if ( !structKeyExists( s.config, f ) ) s.config[ f ] = [];
+			if ( !structKeyExists( s.config, "auto" ) ) s.config.auto = true;
+			if ( !structKeyExists( s.config, "keep" ) ) s.config.keep = 30;
+		}
+		return s;
+	}
+
+	/**
+	 * Writes the settings file.
+	 *
+	 * @param s The settings struct (see readSettings).
+	 *
+	 * @return Nothing.
+	 */
+	function writeSettings( s ) {
+		directoryCreate( getDirectoryFromPath( settingsFile() ), true, true );
+		fileWrite( settingsFile(), jsonSerialize( arguments.s ) & chr( 10 ) );
+	}
+
+	/**
+	 * The paths a snapshot holds now: the defaults you did not remove, plus the ones you added.
+	 *
+	 * @return An array of paths under your home.
+	 */
+	function trackedPaths() {
+		var s = readSettings().config;
+		var out = [];
+		for ( var p in defaultPaths() ) if ( !arrayFind( s.removed, p ) ) out.append( p );
+		for ( var q in s.paths ) if ( !arrayFind( out, q ) ) out.append( q );
+		return out;
+	}
+
+	/**
+	 * Tells whether a text is a path under your home that may be put in a snapshot.
+	 *
+	 * @param p The path text.
+	 *
+	 * @return True when it is relative, has no .. and uses only plain characters.
+	 */
+	function validPath( p ) {
+		return reFind( "^[A-Za-z0-9._][A-Za-z0-9._/+@ -]{0,200}$", arguments.p ) > 0 && find( "..", arguments.p ) == 0 && left( arguments.p, 1 ) != "/";
+	}
+
+	// ---- snapshots on disk ----
+	/**
+	 * A time stamp for a new snapshot id.
+	 *
+	 * @return The current time as yyyyMMddTHHmmss.
+	 */
+	function stamp() { return dateTimeFormat( now(), "yyyyMMdd'T'HHmmss" ); }
+
+	/**
+	 * The archive file of a snapshot.
+	 *
+	 * @param id The snapshot id.
+	 *
+	 * @return The path of the tar.gz.
+	 */
+	function archive( id ) { return storeDirectory() & "/" & arguments.id & ".tar.gz"; }
+
+	/**
+	 * The small JSON file that sits beside a snapshot's archive.
+	 *
+	 * @param id The snapshot id.
+	 *
+	 * @return The path of the JSON file.
+	 */
+	function metaFile( id ) { return storeDirectory() & "/" & arguments.id & ".json"; }
+
+	/**
+	 * The id for a new snapshot taken at a time stamp: the stamp itself, or stamp-002, -003 ... past the highest one already there,
+	 * so a new snapshot always sorts first (ids compare as text, newest first) even after a prune removed an earlier one of the same second.
+	 *
+	 * @param at A stamp() value.
+	 *
+	 * @return The id.
+	 */
+	function nextId( at ) {
+		var top = 0;
+		if ( directoryExists( storeDirectory() ) ) for ( var f in directoryList( storeDirectory(), false, "name" ) ) {
+			if ( right( f, 7 ) != ".tar.gz" || left( f, len( arguments.at ) ) != arguments.at ) continue;
+			var rest = mid( f, len( arguments.at ) + 1, len( f ) - len( arguments.at ) - 7 );
+			var n = rest == "" ? 1 : ( reFind( "^-[0-9]{3}$", rest ) ? val( mid( rest, 2, 3 ) ) : 1 );
+			if ( n > top ) top = n;
+		}
+		return top == 0 ? arguments.at : arguments.at & "-" & right( "00" & ( top + 1 ), 3 );
+	}
+
+	/**
+	 * Tells whether a text looks like a snapshot id.
+	 *
+	 * @param id The text.
+	 *
+	 * @return True for 20261113T153000 or 20261113T153000-002 style ids.
+	 */
+	function validId( id ) { return reFind( "^[0-9]{8}T[0-9]{6}(-[a-z0-9]{1,8})?$", arguments.id ) > 0; }
+
+	/**
+	 * The snapshots on disk, newest first.
+	 *
+	 * @return An array of the meta structs ({ id, time, reason, files, packages, foreign, secrets, host, paths, size }).
+	 */
+	function snapshots() {
+		var out = [];
+		if ( !directoryExists( storeDirectory() ) ) return out;
+		for ( var f in directoryList( storeDirectory(), false, "name" ) ) {
+			if ( right( f, 5 ) != ".json" ) continue;
+			try { var m = jsonDeserialize( fileRead( storeDirectory() & "/" & f ) ); if ( structKeyExists( m, "id" ) && fileExists( archive( m.id ) ) ) out.append( m ); } catch ( any e ) {}
+		}
+		arraySort( out, function( a, b ) { return compare( b.id, a.id ); } );
+		return out;
+	}
+
+	/**
+	 * Takes a snapshot.
+	 *
+	 * @param reason The label stored with it (default manual).
+	 * @param withSecrets True to include the encrypted secrets export (asks for a passphrase).
+	 *
+	 * @return A struct { code: 0, id, meta } or { code: 6, error }.
+	 */
+	function take( reason, withSecrets ) {
+		var id = stamp();
+		id = nextId( id );
+		var work = getTempDirectory() & "/bxos-bk-" & createUUID();
+		var files = work & "/files";
+		directoryCreate( files, true, true );
+		var paths = trackedPaths().filter( function( p ) { return fileExists( variables.environ.home() & "/" & p ) || directoryExists( variables.environ.home() & "/" & p ); } );
+		if ( paths.len() ) {
+			var argv = [ "bash", "-c", 'tar -cf - -C "$1" --exclude=.git --exclude=node_modules --exclude="*.log" "${@:3}" | tar -xf - -C "$2"', "_", variables.environ.home(), files ];
+			for ( var p in paths ) argv.append( p );
+			var r = variables.proc.exec( argv, 300 );
+			if ( r.exitCode != 0 ) { variables.proc.exec( [ "rm", "-rf", work ], 30 ); return { code: 6, error: "could not copy your files: " & trim( r.output ) }; }
+		}
+		var explicit = variables.pacman.explicit();
+		var foreign = variables.pacman.foreign();
+		fileWrite( work & "/packages.txt", explicit.len() ? explicit.toList( chr( 10 ) ) & chr( 10 ) : "" );
+		fileWrite( work & "/foreign.txt", foreign.len() ? foreign.toList( chr( 10 ) ) & chr( 10 ) : "" );
+		var hasSecrets = false;
+		if ( arguments.withSecrets ) {
+			var secretsRun = variables.proc.exec( [ variables.environ.self(), "secrets", "export", work & "/secrets.bxs", "--yes" ], 300 );
+			if ( secretsRun.exitCode != 0 ) { variables.proc.exec( [ "rm", "-rf", work ], 30 ); return { code: 6, error: "the secrets bundle failed (it needs a passphrase): " & trim( secretsRun.output ) }; }
+			hasSecrets = true;
+		}
+		var count = variables.proc.exec( [ "sh", "-c", 'find "$1" -type f | wc -l', "_", files ], 30 );
+		var meta = { id: id, time: dateTimeFormat( now(), "yyyy-MM-dd'T'HH:mm:ss" ), reason: len( arguments.reason ) ? arguments.reason : "manual", files: int( val( trim( count.output ) ) ), packages: explicit.len(), foreign: foreign.len(), secrets: hasSecrets, host: trim( variables.proc.exec( [ "uname", "-n" ], 5 ).output ), paths: paths };
+		fileWrite( work & "/meta.json", jsonSerialize( meta ) );
+		directoryCreate( storeDirectory(), true, true );
+		var tarRun = variables.proc.exec( [ "tar", "-czf", archive( id ), "-C", work, "." ], 300 );
+		variables.proc.exec( [ "rm", "-rf", work ], 30 );
+		if ( tarRun.exitCode != 0 ) return { code: 6, error: "tar failed: " & trim( tarRun.output ) };
+		variables.proc.exec( [ "chmod", "600", archive( id ) ], 5 );
+		meta.size = int( val( trim( variables.proc.exec( [ "stat", "-c", "%s", archive( id ) ], 5 ).output ) ) );
+		fileWrite( metaFile( id ), jsonSerialize( meta ) );
+		pruneTo( readSettings().config.keep );
+		return { code: 0, id: id, meta: meta };
+	}
+
+	/**
+	 * Removes the oldest snapshots beyond a number to keep.
+	 *
+	 * @param keep How many of the newest snapshots to keep.
+	 *
+	 * @return The ids removed.
+	 */
+	function pruneTo( keep ) {
+		var all = snapshots();
+		var gone = [];
+		for ( var i = arguments.keep + 1; i <= all.len(); i++ ) {
+			try { fileDelete( archive( all[ i ].id ) ); fileDelete( metaFile( all[ i ].id ) ); gone.append( all[ i ].id ); } catch ( any e ) {}
+		}
+		return gone;
+	}
+
+	/**
+	 * Takes a snapshot before update, init, refresh and system update change things. Quiet; never stops the caller.
+	 *
+	 * @param reason The label stored with the snapshot.
+	 *
+	 * @return The snapshot id, or an empty string when automatic snapshots are off or it failed.
+	 */
+	function autoSnapshot( reason ) {
+		try {
+			if ( !readSettings().config.auto ) return "";
+			var r = take( arguments.reason, false );
+			return r.code == 0 ? r.id : "";
+		} catch ( any e ) { return ""; }
+	}
+
+	// ---- what the commands run ----
+	/**
+	 * Takes a snapshot now, for `backup config now`.
+	 *
+	 * @param reason The label stored with it (default manual).
+	 * @param withSecrets True to include the encrypted secrets export.
+	 *
+	 * @return The result: the snapshot summary, or a failure.
+	 */
+	function snapshotNow( reason = "manual", withSecrets = false ) {
+		var r = take( arguments.reason, arguments.withSecrets );
+		if ( r.code != 0 ) return variables.out.fail( r.code, r.error );
+		return variables.out.say( "ok", { snapshot: r.meta }, false, [ "Snapshot " & r.id & ": " & r.meta.files & " files, " & r.meta.packages & " packages, " & variables.fmt.bytes( r.meta.size ) & ( r.meta.secrets ? ", with the encrypted secrets" : "" ), "Restore it with: bxos backup config restore " & r.id ] );
+	}
+
+	/**
+	 * Lists the snapshots, for `backup config list`.
+	 *
+	 * @return The result: the snapshots as data and one line each.
+	 */
+	function list() {
+		var all = snapshots();
+		return variables.out.say( "ok", { snapshots: all }, false, all.len() ? all.map( function( m ) { return m.id & "   " & m.reason & "   " & m.files & " files   " & m.packages & " packages   " & variables.fmt.bytes( m.size ?: 0 ); } ) : [ "No snapshots yet. Take one: bxos backup config now" ] );
+	}
+
+	/**
+	 * Extracts a snapshot to a new temporary folder.
+	 *
+	 * @param id The snapshot id.
+	 *
+	 * @return The folder path, or an empty string when tar failed.
+	 */
+	function extract( id ) {
+		var directory = getTempDirectory() & "/bxos-bkx-" & createUUID();
+		directoryCreate( directory, true, true );
+		var r = variables.proc.exec( [ "tar", "-xzf", archive( arguments.id ), "-C", directory ], 300 );
+		if ( r.exitCode != 0 ) { variables.proc.exec( [ "rm", "-rf", directory ], 30 ); return ""; }
+		return directory;
+	}
+
+	/**
+	 * The files of an extracted snapshot.
+	 *
+	 * @param directory The folder extract() returned.
+	 *
+	 * @return An array of paths relative to your home, sorted.
+	 */
+	function relFiles( directory ) {
+		var base = arguments.directory & "/files";
+		var out = [];
+		if ( !directoryExists( base ) ) return out;
+		var r = variables.proc.exec( [ "sh", "-c", 'cd "$1" && find . -type f | sed "s|^\./||" | sort', "_", base ], 60 );
+		for ( var f in listToArray( trim( r.output ), chr( 10 ) ) ) if ( len( f ) ) out.append( f );
+		return out;
+	}
+
+	/**
+	 * Compares one file of an extracted snapshot with the file in your home.
+	 *
+	 * @param directory The folder extract() returned.
+	 * @param rel The file path relative to your home.
+	 *
+	 * @return missing (not in your home now), same or changed.
+	 */
+	function stateOf( directory, rel ) {
+		var current = variables.environ.home() & "/" & arguments.rel;
+		if ( !fileExists( current ) ) return "missing";
+		return variables.proc.exec( [ "cmp", "-s", arguments.directory & "/files/" & arguments.rel, current ], 10 ).exitCode == 0 ? "same" : "changed";
+	}
+
+	/**
+	 * Shows what is inside a snapshot, for `backup config show`.
+	 *
+	 * @param id The snapshot id.
+	 *
+	 * @return The result: the snapshot meta and its files, or a precondition failure when there is no such snapshot.
+	 */
+	function show( id ) {
+		if ( !validId( arguments.id ) || !fileExists( archive( arguments.id ) ) ) return variables.out.fail( "precondition", "no snapshot " & arguments.id & " (bxos backup config list)" );
+		var directory = extract( arguments.id );
+		var files = relFiles( directory );
+		var meta = jsonDeserialize( fileRead( metaFile( arguments.id ) ) );
+		variables.proc.exec( [ "rm", "-rf", directory ], 30 );
+		return variables.out.say( "ok", { snapshot: meta, files: files }, false, [ meta.id & "   " & meta.time & "   " & meta.reason & "   " & meta.packages & " packages" & ( meta.secrets ? ", encrypted secrets inside" : "" ) ] & files );
+	}
+
+	/**
+	 * Compares a snapshot with the files you have now, for `backup config diff`.
+	 *
+	 * @param id The snapshot id.
+	 *
+	 * @return The result: the state of each file and the packages that are not installed, or a precondition failure.
+	 */
+	function diff( id ) {
+		if ( !validId( arguments.id ) || !fileExists( archive( arguments.id ) ) ) return variables.out.fail( "precondition", "no snapshot " & arguments.id & " (bxos backup config list)" );
+		var directory = extract( arguments.id );
+		var rows = [];
+		for ( var rel in relFiles( directory ) ) rows.append( { file: rel, state: stateOf( directory, rel ) } );
+		var have = {};
+		for ( var n in variables.pacman.explicit() ) have[ n ] = true;
+		var missing = [];
+		if ( fileExists( directory & "/packages.txt" ) ) for ( var p in listToArray( trim( fileRead( directory & "/packages.txt" ) ), chr( 10 ) ) ) if ( len( p ) && !structKeyExists( have, p ) ) missing.append( p );
+		variables.proc.exec( [ "rm", "-rf", directory ], 30 );
+		var changed = rows.filter( function( r ) { return r.state != "same"; } );
+		var lines = changed.map( function( r ) { return ( r.state == "missing" ? "missing now  " : "changed      " ) & r.file; } );
+		lines.append( rows.len() - changed.len() & " files are the same." );
+		if ( missing.len() ) lines.append( missing.len() & " packages from the snapshot are not installed: " & missing.toList( ", " ) );
+		return variables.out.say( "ok", { id: arguments.id, files: rows, missing_packages: missing }, false, lines );
+	}
+
+	/**
+	 * Puts the files of a snapshot back, for `backup config restore`. A safety snapshot of the present is taken first.
+	 *
+	 * @param id The snapshot id.
+	 * @param only Restore only this path under your home (default: everything).
+	 * @param includePackages True to also install the packages of the snapshot that are missing.
+	 * @param yes True when the change should be applied.
+	 * @param dry True for a dry run.
+	 *
+	 * @return The result: the plan, the dry run or the outcome.
+	 */
+	function restore( id, only = "", includePackages = false, yes = false, dry = false ) {
+		if ( !validId( arguments.id ) || !fileExists( archive( arguments.id ) ) ) return variables.out.fail( "precondition", "no snapshot " & arguments.id & " (bxos backup config list)" );
+		var onlyPath = arguments.only;
+		if ( len( onlyPath ) && !validPath( onlyPath ) ) return variables.out.fail( "usage", "--only is a path under your home, for example .config/hypr" );
+		var directory = extract( arguments.id );
+		if ( !len( directory ) ) return variables.out.fail( "failed", "could not read the snapshot" );
+		var todo = [];
+		for ( var rel in relFiles( directory ) ) {
+			if ( len( onlyPath ) && rel != onlyPath && left( rel, len( onlyPath ) + 1 ) != onlyPath & "/" ) continue;
+			var state = stateOf( directory, rel );
+			if ( state != "same" ) todo.append( { file: rel, state: state } );
+		}
+		var wantPackages = arguments.includePackages;
+		var missingPackages = [];
+		var foreignPackages = [];
+		if ( wantPackages ) {
+			var installed = variables.pacman.installed();
+			for ( var p in listToArray( trim( fileRead( directory & "/packages.txt" ) ), chr( 10 ) ) ) if ( len( p ) && !structKeyExists( installed, p ) ) missingPackages.append( p );
+			var foreignNames = {};
+			for ( var f2 in listToArray( trim( fileRead( directory & "/foreign.txt" ) ), chr( 10 ) ) ) if ( len( f2 ) ) foreignNames[ f2 ] = true;
+			foreignPackages = missingPackages.filter( function( x ) { return structKeyExists( foreignNames, x ); } );
+			missingPackages = missingPackages.filter( function( x ) { return !structKeyExists( foreignNames, x ); } );
+		}
+		var d = { id: arguments.id, files: todo, packages: missingPackages, foreign: foreignPackages };
+		if ( !arguments.yes || arguments.dry ) {
+			var lines = [ new bxos.util.Mutation().banner( arguments.dry ) & "restore " & arguments.id & ": " & todo.len() & " files differ" ];
+			for ( var t in todo ) lines.append( "  " & ( t.state == "missing" ? "create   " : "replace  " ) & "~/" & t.file );
+			lines.append( "A safety snapshot of your files as they are now is taken first." );
+			if ( wantPackages ) { lines.append( "  packages: sudo pacman -S --needed " & missingPackages.len() & " from the repositories" ); if ( foreignPackages.len() ) lines.append( "  not installed here (AUR or local), install them with yay: " & foreignPackages.toList( " " ) ); }
+			lines.append( new bxos.util.Mutation().footer( arguments.dry ) );
+			variables.proc.exec( [ "rm", "-rf", directory ], 30 );
+			return variables.out.say( arguments.dry ? "ok" : "plan", d, false, lines, arguments.dry );
+		}
+		var safety = take( "before restoring " & arguments.id, false );
+		if ( safety.code != 0 ) { variables.proc.exec( [ "rm", "-rf", directory ], 30 ); return variables.out.fail( "failed", "could not take the safety snapshot, nothing was restored: " & safety.error ); }
+		var restored = [];
+		for ( var t2 in todo ) {
+			var destination = variables.environ.home() & "/" & t2.file;
+			directoryCreate( getDirectoryFromPath( destination ), true, true );
+			var copy = variables.proc.exec( [ "cp", "-p", directory & "/files/" & t2.file, destination ], 30 );
+			if ( copy.exitCode == 0 ) restored.append( t2.file );
+		}
+		variables.proc.exec( [ "rm", "-rf", directory ], 30 );
+		var resultLines = [ "Restored " & restored.len() & " of " & todo.len() & " files. The state before is snapshot " & safety.id & "." ];
+		if ( wantPackages && missingPackages.len() ) {
+			var packageRun = variables.proc.exec( variables.pacman.installArgv( missingPackages ), 1800 );
+			resultLines.append( packageRun.exitCode == 0 ? "Installed " & missingPackages.len() & " packages." : "Some packages failed: " & trim( packageRun.output ) );
+		}
+		if ( foreignPackages.len() ) resultLines.append( "Install these with yay: " & foreignPackages.toList( " " ) );
+		d.restored = restored;
+		d.safety = safety.id;
+		return variables.out.say( restored.len() == todo.len() ? "ok" : "failed", d, false, resultLines );
+	}
+
+	/**
+	 * Turns the automatic snapshots on or off, or tells whether they are on, for `backup config auto`.
+	 *
+	 * @param value on, off or status (default status).
+	 *
+	 * @return The result: whether automatic snapshots are on.
+	 */
+	function auto( value = "status" ) {
+		var s = readSettings();
+		if ( arguments.value == "on" || arguments.value == "off" ) { s.config.auto = arguments.value == "on"; writeSettings( s ); }
+		else if ( arguments.value != "status" ) return variables.out.fail( "usage", "auto is on, off or status" );
+		return variables.out.say( "ok", { auto: s.config.auto }, false, [ "automatic config snapshots: " & ( s.config.auto ? "on (before updates, init, refresh and system update)" : "off" ) ] );
+	}
+
+	/**
+	 * Keeps the newest snapshots and removes the older ones, for `backup config prune`.
+	 *
+	 * @param keep How many to keep, 1 to 1000 (default: the saved setting, 30).
+	 * @param yes True when the change should be applied.
+	 * @param dry True for a dry run.
+	 *
+	 * @return The result: the plan, the dry run or the ids removed.
+	 */
+	function prune( keep = "", yes = false, dry = false ) {
+		var count = val( len( arguments.keep ) ? arguments.keep : readSettings().config.keep );
+		if ( count < 1 || count > 1000 ) return variables.out.fail( "usage", "--keep is a number from 1 to 1000" );
+		var all = snapshots();
+		var gone = [];
+		for ( var gi = count + 1; gi <= all.len(); gi++ ) gone.append( all[ gi ].id );
+		if ( !arguments.yes || arguments.dry ) return variables.out.plan( "keep the newest " & count & " snapshots, remove " & gone.len() & ( gone.len() ? ": " & gone.toList( ", " ) : "" ), { keep: count, remove: gone }, false, arguments.dry );
+		var removed = pruneTo( count );
+		var s = readSettings(); s.config.keep = count; writeSettings( s );
+		return variables.out.say( "ok", { keep: count, removed: removed }, false, [ "Removed " & removed.len() & " snapshots." ] );
+	}
+
+	/**
+	 * Lists, adds or removes the files and folders a snapshot holds, for `backup config paths|add|remove`.
+	 *
+	 * @param action list, add or remove (default list).
+	 * @param path The path under your home (needed for add and remove).
+	 *
+	 * @return The result: the tracked paths, or a usage failure.
+	 */
+	function paths( action = "list", path = "" ) {
+		var v = arguments.action;
+		var s = readSettings();
+		if ( v == "list" && !len( arguments.path ) ) return variables.out.say( "ok", { paths: trackedPaths() }, false, trackedPaths().map( function( p ) { return "~/" & p; } ) );
+		if ( !validPath( arguments.path ) ) return variables.out.fail( "usage", "a path under your home is needed, for example .config/zed" );
+		var p = arguments.path;
+		if ( reFind( "^\.ssh/(id_|.*key)", p ) || findNoCase( "gnupg", p ) ) return variables.out.fail( "usage", "keys are never added to a config snapshot (use backup data for ~/.ssh)" );
+		if ( v == "add" ) { if ( !arrayFind( s.config.paths, p ) ) s.config.paths.append( p ); s.config.removed = s.config.removed.filter( function( x ) { return x != p; } ); }
+		else if ( v == "remove" ) { s.config.paths = s.config.paths.filter( function( x ) { return x != p; } ); if ( arrayFind( defaultPaths(), p ) && !arrayFind( s.config.removed, p ) ) s.config.removed.append( p ); }
+		else return variables.out.fail( "usage", "paths takes list, add or remove" );
+		writeSettings( s );
+		return variables.out.say( "ok", { paths: trackedPaths() }, false, [ v == "add" ? "Added ~/" & p : "Removed ~/" & p ] );
+	}
+}
