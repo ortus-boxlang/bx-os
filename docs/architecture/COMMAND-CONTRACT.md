@@ -1151,7 +1151,7 @@ ok   matchbox 0.14.0 (compiles BxOS)
 
 ### 13.67 BoxLang agents: `ai agents` (decided with the owner 2026-11-24)
 
-bx-agents has a full command line (`bxAgents`, every verb on one project: the current folder or `--projectRoot`), so BxOS does not repeat it (`AiAgentHub.bx`). It adds only what bx-agents leaves to the machine. Where things live is bx-agents' own convention: an agent's data in `~/.bxagents/<name>` (outside the project, so a build never replaces it), the person's settings in `~/.bxagents/Agent.yml`. BxOS keeps its list in `~/.config/bxos/agents.json` (`root`, `default`, `entries: [ { path, port, added } ]`).
+bx-agents has a full command line (`bxAgents`, every verb on one project: the current folder or `--projectRoot`), so BxOS does not repeat it (`models/ai/AiAgentHub.bx`). It adds only what bx-agents leaves to the machine. Where things live is bx-agents' own convention: an agent's data in `~/.bxagents/<name>` (outside the project, so a build never replaces it), the person's settings in `~/.bxagents/Agent.yml`. BxOS keeps its list in `~/.config/bxos/agents.json` (`root`, `default`, `entries: [ { path, port, added } ]`).
 
 | Command | Does |
 | --- | --- |

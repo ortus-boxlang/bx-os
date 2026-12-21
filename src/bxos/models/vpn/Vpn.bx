@@ -1,0 +1,426 @@
+// `bxos vpn` (the classes under bxos.commands.vpn): one list of the VPNs you can use (saved NetworkManager profiles and the VPN apps), whatever the provider.
+//   vpn list [--json]                      the installed providers and profiles with their state (an empty list when none is installed)
+//   vpn status [NAME] [--json]             what is connected (one provider with NAME)
+//   vpn connect NAME [--location=PLACE]    connect; the VPN that is connected now is disconnected first unless allow_several is on
+//   vpn disconnect [NAME]                  disconnect NAME, or everything that is connected
+//   vpn locations NAME [--json]            the places NAME can connect to (countries, exit nodes, gateways)
+//   vpn settings NAME [--json]             the switches of an app (kill switch, auto-connect) with their state; vpn setting NAME KEY on|off changes one
+//   vpn tailscale machines | exit-node [NAME|none] | send FILE... --to=MACHINE   the tailnet (see VpnExtras)
+//   vpn set allow_several=true|false --yes whether several VPNs may be connected at once (default false), saved in ~/.config/bxos/vpn.json
+//   vpn nordvpn setup [--yes]              the steps NordVPN needs after its package is installed (below)
+// NAME is a provider id from `vpn list` (nordvpn, nordlayer, tailscale, mullvad) or a profile as it is listed there (nm:Home WireGuard).
+// The providers are data (catalog/vpn-providers.json, VpnAdapters); only the parsers of their output are code (VpnParsers).
+// connect and disconnect start or stop a program, so they act at once and take --dry-run (COMMAND-CONTRACT 2.11); set needs --yes.
+// Exit: 0 done, 2 bad usage or an unknown name, 4 no VPN installed (or NAME is not), 6 a command failed.
+//
+// `bxos vpn nordvpn setup [--yes]`: the steps NordVPN needs after its package is installed (the AUR package prints them as notes):
+//   sudo systemctl enable --now nordvpnd       the daemon
+//   sudo gpasswd -a USER nordvpn               your user joins the nordvpn group (log out and in, or reboot, for it to count)
+// then `nordvpn login`. Source: the nordvpn-bin AUR package's install notes (checked 2026-11-12). NordLayer is not covered.
+// Exit: 0 done, 2 plan without --yes, 4 precondition (NordVPN missing), 6 a command failed.
+/**
+ * The logic of `bxos vpn`: one list of the VPNs you can use (saved NetworkManager profiles and the VPN apps), connect, disconnect, the places, the allow_several setting
+ * and the NordVPN post-install steps. Reports through BaseModel (it never prints or exits). The switches of an app and the Tailscale parts are in VpnExtras.
+ * Used by the classes under bxos.commands.vpn and by the Security center.
+ */
+class extends="bxos.core.BaseModel" {
+
+	/**
+	 * Creates the model.
+	 *
+	 * @param runner A command runner for tests (default: run real programs).
+	 *
+	 * @return The model.
+	 */
+	function init( runner = "" ) {
+		variables.installer = new bxos.Installer( arguments.runner );
+		variables.systemd = new bxos.util.Systemd( variables.installer.proc() );
+		variables.environ = new bxos.util.Env();
+		variables.proc = variables.installer.proc();
+		variables.adapters = new bxos.models.vpn.VpnAdapters( arguments.runner, variables.environ.config( "vpn-providers.json" ) );
+		variables.out = outcome();
+		variables.extras = new bxos.models.vpn.VpnExtras( variables.adapters, variables.out, variables.proc );
+		return this;
+	}
+
+	// ---- settings (~/.config/bxos/vpn.json, through the config service) ----
+
+	/**
+	 * The VpnExtras helper (switches and Tailscale).
+	 *
+	 * @return The VpnExtras.
+	 */
+	function extras() { return variables.extras; }
+
+	/**
+	 * The VpnAdapters this model reads its providers from.
+	 *
+	 * @return The VpnAdapters.
+	 */
+	function adapters() { return variables.adapters; }
+
+	/**
+	 * The file of the VPN settings.
+	 *
+	 * @return The path, ~/.config/bxos/vpn.json.
+	 */
+	function settingsFile() { return variables.environ.config( "vpn.json" ); }
+
+	/**
+	 * Reads a word as a switch value.
+	 *
+	 * @param value true, on, yes or 1 (any case) for true; anything else is false.
+	 *
+	 * @return A boolean.
+	 */
+	function toBool( value ) {
+		var text = lcase( trim( arguments.value & "" ) );
+		return compare( text, "true" ) == 0 || compare( text, "on" ) == 0 || compare( text, "yes" ) == 0 || compare( text, "1" ) == 0;
+	}
+
+	/**
+	 * The saved VPN settings.
+	 *
+	 * @return A struct { allow_several } (false when the file is missing).
+	 */
+	function settings() {
+		var saved = new bxos.util.JsonStore().read( settingsFile(), { allow_several: false } );
+		return { allow_several: toBool( saved.allow_several ) };
+	}
+
+	// ---- the rows: every installed provider and saved profile with its state ----
+
+	/**
+	 * Every installed provider and saved profile with its state. A row is { id, item, down, up }: item is what `list --json` shows, down the argv that disconnects it, up the argv that connects it.
+	 *
+	 * @return An array of rows.
+	 */
+	function rows() {
+		var found = [];
+		var profileSpec = variables.adapters.profileSpec();
+		for ( var profile in variables.adapters.profiles() ) {
+			var item = { id: profile.id, name: profile.name, group: "profiles", kind: profile.type, state: profile.active ? "connected" : "disconnected", connected: profile.active, location: "", detail: "", can_pick: false, coexist: false, verified: profileSpec.verified, note: "" };
+			found.append( { id: profile.id, item: item, down: variables.adapters.argv( profileSpec.down, { uuid: profile.uuid } ), up: variables.adapters.argv( profileSpec.up, { uuid: profile.uuid } ) } );
+		}
+		for ( var spec in variables.adapters.providers() ) {
+			if ( !variables.adapters.installed( spec ) ) continue;
+			var state = variables.adapters.state( spec );
+			var app = { id: spec.id, name: spec.name, group: "apps", kind: "app", state: state.state, connected: compare( state.state, "connected" ) == 0, location: state.location, detail: state.detail, can_pick: variables.adapters.canPick( spec ), coexist: variables.adapters.hasKey( spec, "coexist" ) && spec.coexist == true, verified: spec.verified, note: spec.note };
+			found.append( { id: spec.id, item: app, down: spec.disconnect, up: spec.connect } );
+		}
+		return found;
+	}
+
+	/**
+	 * The items (what `list --json` shows) of some rows.
+	 *
+	 * @param rows The rows.
+	 *
+	 * @return An array of items.
+	 */
+	function items( rows ) {
+		var found = [];
+		for ( var row in arguments.rows ) found.append( row.item );
+		return found;
+	}
+
+	/**
+	 * The ids of the rows that are connected.
+	 *
+	 * @param rows The rows.
+	 *
+	 * @return An array of ids.
+	 */
+	function connectedIds( rows ) {
+		var found = [];
+		for ( var row in arguments.rows ) if ( row.item.connected ) found.append( row.id );
+		return found;
+	}
+
+	/**
+	 * One row by id.
+	 *
+	 * @param rows The rows.
+	 * @param id The provider id or profile id.
+	 *
+	 * @return The row, or {} when there is none.
+	 */
+	function rowOf( rows, id ) {
+		for ( var row in arguments.rows ) if ( compare( row.id, arguments.id ) == 0 ) return row;
+		return {};
+	}
+
+	/**
+	 * The hint for an empty list: "Install one: bxos install nordvpn ...".
+	 *
+	 * @return The text.
+	 */
+	function installHint() {
+		var ids = [];
+		for ( var spec in variables.adapters.providers() ) if ( variables.adapters.hasKey( spec, "install" ) ) ids.append( spec.install );
+		return "Install a VPN app: bxos install " & ids.toList( " | " ) & "  (saved VPN and WireGuard profiles of NetworkManager are listed too)";
+	}
+
+	/**
+	 * The VPN apps that can be installed.
+	 *
+	 * @return An array of { id, name, install }.
+	 */
+	function installChoices() {
+		var found = [];
+		for ( var spec in variables.adapters.providers() ) if ( variables.adapters.hasKey( spec, "install" ) ) found.append( { id: spec.id, name: spec.name, install: spec.install } );
+		return found;
+	}
+
+	/**
+	 * The line people read for a state: "connected, Germany, Berlin", "off", "log in first".
+	 *
+	 * @param item An item from rows().
+	 *
+	 * @return The text.
+	 */
+	function stateText( item ) {
+		var entry = arguments.item;
+		if ( entry.connected ) return "connected" & ( len( entry.location ) ? ", " & entry.location : "" );
+		if ( compare( entry.state, "connecting" ) == 0 ) return "connecting";
+		if ( compare( entry.state, "login" ) == 0 ) return "log in first" & ( len( entry.detail ) ? " (" & entry.detail & ")" : "" );
+		if ( compare( entry.state, "unavailable" ) == 0 ) return "not running" & ( len( entry.detail ) ? " (" & left( replace( entry.detail, chr( 10 ), " ", "all" ), 60 ) & ")" : "" );
+		if ( compare( entry.state, "unknown" ) == 0 ) return "state unknown";
+		return "off";
+	}
+
+	/**
+	 * One line of the list.
+	 *
+	 * @param item An item from rows().
+	 *
+	 * @return The padded text.
+	 */
+	function line( item ) {
+		var text = new bxos.util.Text();
+		return "  " & text.pad( arguments.item.id, 22 ) & " " & text.pad( arguments.item.name, 22 ) & " " & stateText( arguments.item );
+	}
+
+	// ---- vpn list ----
+
+	/**
+	 * `vpn list`: the installed providers and profiles with their state (an empty list when none is installed).
+	 *
+	 * @return The recorded result.
+	 */
+	function list() {
+		var found = rows();
+		var current = settings();
+		var data = { providers: items( found ), connected: connectedIds( found ), allow_several: current.allow_several, install: installChoices() };
+		var lines = [];
+		if ( !found.len() ) {
+			lines.append( "No VPN is installed." );
+			lines.append( installHint() );
+			return variables.out.say( "ok", data, false, lines );
+		}
+		var groups = [ { key: "profiles", title: "Network profiles" }, { key: "apps", title: "VPN apps" } ];
+		for ( var group in groups ) {
+			var has = false;
+			for ( var row in found ) {
+				if ( compare( row.item.group, group.key ) != 0 ) continue;
+				if ( !has ) { lines.append( group.title ); has = true; }
+				lines.append( line( row.item ) );
+			}
+		}
+		lines.append( "One at a time: " & ( current.allow_several ? "no (allow_several is on)" : "yes (connecting one disconnects the other first)" ) );
+		return variables.out.say( "ok", data, false, lines );
+	}
+
+	// ---- vpn status [NAME] ----
+
+	/**
+	 * `vpn status [NAME]`: what is connected (one provider with NAME).
+	 *
+	 * @param name A provider id or profile id, or an empty string for all.
+	 *
+	 * @return The recorded result.
+	 */
+	function status( name = "" ) {
+		var found = rows();
+		var current = settings();
+		if ( !found.len() ) return variables.out.precondition( "no VPN is installed. " & installHint() );
+		if ( len( arguments.name ) ) {
+			var row = rowOf( found, arguments.name );
+			if ( !structCount( row ) ) return missing( arguments.name );
+			var lines = [ row.item.name & ": " & stateText( row.item ) ];
+			if ( len( row.item.note ) ) lines.append( "note: " & row.item.note );
+			return variables.out.say( "ok", { provider: row.item, allow_several: current.allow_several }, false, lines );
+		}
+		var connected = [];
+		for ( var other in found ) if ( other.item.connected ) connected.append( other.item.name & ( len( other.item.location ) ? " (" & other.item.location & ")" : "" ) );
+		var text = connected.len() ? "Connected: " & connected.toList( ", " ) : "Not connected";
+		return variables.out.say( "ok", { connected: connectedIds( found ), providers: items( found ), allow_several: current.allow_several }, false, [ text ] );
+	}
+
+	/**
+	 * The error for a name that is not in the rows: a known provider that is not installed is exit 4, anything else exit 2.
+	 *
+	 * @param name The name typed.
+	 *
+	 * @return The recorded error.
+	 */
+	function missing( name ) {
+		var spec = variables.adapters.find( arguments.name );
+		if ( structCount( spec ) ) return variables.out.precondition( spec.name & " is not installed (bxos install " & ( variables.adapters.hasKey( spec, "install" ) ? spec.install : spec.id ) & ")" );
+		var profileSpec = variables.adapters.profileSpec();
+		if ( compare( left( arguments.name, len( profileSpec.id_prefix ) ), profileSpec.id_prefix ) == 0 && !variables.proc.has( profileSpec.binary ) ) return variables.out.precondition( profileSpec.binary & " (NetworkManager) is not installed, so there are no network profiles" );
+		return variables.out.usage( "unknown VPN: " & arguments.name & " (bxos vpn list shows the names)" );
+	}
+
+	// ---- vpn locations NAME ----
+
+	/**
+	 * `vpn locations NAME`: the places NAME can connect to (countries, exit nodes, gateways).
+	 *
+	 * @param name A provider id or profile id.
+	 *
+	 * @return The recorded result.
+	 */
+	function locations( name ) {
+		var found = rows();
+		var row = rowOf( found, arguments.name );
+		if ( !structCount( row ) ) return missing( arguments.name );
+		var spec = variables.adapters.find( row.id );
+		var places = structCount( spec ) && variables.adapters.canPick( spec ) ? variables.adapters.pickList( spec ) : [];
+		var lines = [];
+		if ( !places.len() ) lines.append( row.item.name & " has no places to choose: its profile or app decides." );
+		for ( var place in places ) lines.append( "  " & new bxos.util.Text().pad( place.value, 26 ) & " " & place.label );
+		return variables.out.say( "ok", { provider: row.id, can_pick: places.len() > 0, current: row.item.location, locations: places }, false, lines );
+	}
+
+	// ---- vpn connect NAME [--location=PLACE] ----
+
+	/**
+	 * `vpn connect NAME [--location=PLACE]`: connects; the VPN that is connected now is disconnected first unless allow_several is on.
+	 *
+	 * @param name A provider id or profile id.
+	 * @param location A place from `vpn locations`, "default", "none" or an empty string.
+	 * @param dry True to only show the commands.
+	 *
+	 * @return The recorded result.
+	 */
+	function connect( name, location = "", dry = false ) {
+		var found = rows();
+		var row = rowOf( found, arguments.name );
+		if ( !structCount( row ) ) return missing( arguments.name );
+		var spec = variables.adapters.find( row.id );
+		var place = arguments.location;
+		if ( len( place ) ) {
+			if ( !structCount( spec ) || !variables.adapters.canPick( spec ) ) return variables.out.usage( row.item.name & " has no places to choose (--location)" );
+			var reserved = compare( place, variables.adapters.defaultValue() ) == 0 || compare( place, variables.adapters.noneValue() ) == 0;
+			if ( !reserved && !variables.adapters.validLocation( place ) ) return variables.out.usage( "that place is not valid: " & place );
+			if ( compare( place, variables.adapters.noneValue() ) == 0 && !variables.adapters.hasKey( spec, "select_none" ) ) return variables.out.usage( row.item.name & " cannot clear a place" );
+		}
+		var current = settings();
+		var commands = [];
+		var disconnected = [];
+		var kept = [];
+		for ( var other in found ) {
+			if ( compare( other.id, row.id ) == 0 || !other.item.connected ) continue;
+			if ( current.allow_several ) { kept.append( other.item.name ); continue; }
+			commands.append( other.down );
+			disconnected.append( other.id );
+		}
+		if ( row.item.connected && !len( place ) ) {
+			return variables.out.say( "ok", { provider: row.id, connected: true, changed: false, disconnected: [] }, false, [ row.item.name & " is already connected" ] );
+		}
+		if ( structCount( spec ) ) { for ( var step in variables.adapters.steps( spec, place ) ) commands.append( step ); }
+		else commands.append( row.up );
+		var data = { provider: row.id, location: place, disconnected: disconnected, kept: kept, allow_several: current.allow_several };
+		var title = "connect " & row.item.name & ( len( place ) ? " (" & place & ")" : "" ) & ( disconnected.len() ? ", after disconnecting " & disconnected.toList( ", " ) : "" );
+		var result = new bxos.util.Mutation( variables.out, variables.proc ).run( title, commands, true, arguments.dry, false, data, [], 120 );
+		// the note comes first, as it always did (the JSON envelope has no lines)
+		if ( kept.len() ) {
+			var lines = [ "note: " & kept.toList( ", " ) & " stays connected (allow_several is on). Two VPNs at once can clash on routes and DNS." ];
+			for ( var existing in result.lines ) lines.append( existing );
+			result.lines = lines;
+		}
+		return result;
+	}
+
+	// ---- vpn disconnect [NAME] ----
+
+	/**
+	 * `vpn disconnect [NAME]`: disconnects NAME, or everything that is connected.
+	 *
+	 * @param name A provider id or profile id, or an empty string for all.
+	 * @param dry True to only show the commands.
+	 *
+	 * @return The recorded result.
+	 */
+	function disconnect( name = "", dry = false ) {
+		var found = rows();
+		if ( !found.len() ) return variables.out.precondition( "no VPN is installed. " & installHint() );
+		var commands = [];
+		var ids = [];
+		if ( len( arguments.name ) ) {
+			var row = rowOf( found, arguments.name );
+			if ( !structCount( row ) ) return missing( arguments.name );
+			if ( !row.item.connected && compare( row.item.state, "disconnected" ) == 0 ) return variables.out.say( "ok", { disconnected: [], changed: false }, false, [ row.item.name & " is not connected" ] );
+			commands.append( row.down );
+			ids.append( row.id );
+		} else {
+			for ( var other in found ) if ( other.item.connected ) { commands.append( other.down ); ids.append( other.id ); }
+			if ( !commands.len() ) return variables.out.say( "ok", { disconnected: [], changed: false }, false, [ "Nothing is connected" ] );
+		}
+		return new bxos.util.Mutation( variables.out, variables.proc ).run( "disconnect " & ids.toList( ", " ), commands, true, arguments.dry, false, { disconnected: ids }, [], 60 );
+	}
+
+	// ---- vpn set KEY=VALUE ----
+
+	/**
+	 * `vpn set allow_several=true|false`: whether several VPNs may be connected at once.
+	 *
+	 * @param setting The word typed, KEY=VALUE.
+	 * @param yes True when the change was approved.
+	 * @param dry True to only show the plan.
+	 *
+	 * @return The recorded result.
+	 */
+	function allowSeveral( setting, yes = false, dry = false ) {
+		var usage = "usage: bxos vpn set allow_several=true|false --yes";
+		var at = find( "=", arguments.setting );
+		if ( !at ) return variables.out.usage( usage );
+		var key = lcase( trim( left( arguments.setting, at - 1 ) ) );
+		var text = lcase( trim( mid( arguments.setting, at + 1, len( arguments.setting ) ) ) );
+		if ( compare( key, "allow_several" ) != 0 ) return variables.out.usage( "unknown setting: " & key & ". " & usage );
+		if ( !listFindNoCase( "true,false,on,off,yes,no", text ) ) return variables.out.usage( "allow_several is true or false, not " & text );
+		var want = toBool( text );
+		var data = { key: key, value: want };
+		if ( !arguments.yes || arguments.dry ) return variables.out.plan( "set the VPN setting " & key & " to " & want, data, false, arguments.dry, [ "  " & settingsFile() ] );
+		var saved = settings();
+		saved.allow_several = want;
+		if ( new bxos.util.JsonStore().write( "vpn-settings", settingsFile(), saved ) != 0 ) return variables.out.failed( "could not save " & settingsFile() );
+		return variables.out.say( "ok", data, false, [ key & " is " & want & ( want ? ": several VPNs may be connected at once (they can clash on routes and DNS)" : ": connecting one VPN disconnects the other first" ) ] );
+	}
+
+	// ---- vpn nordvpn setup ----
+
+	/**
+	 * `vpn nordvpn setup`: the steps NordVPN needs after its package is installed (the daemon, the nordvpn group).
+	 *
+	 * @param yes True to run the steps (without it this only shows the plan).
+	 *
+	 * @return The recorded result.
+	 */
+	function nordvpnSetup( yes = false ) {
+		var found = false;
+		try { found = variables.installer.proc().exec( [ "sh", "-c", 'command -v nordvpn', "_" ], 10 ).exitCode == 0; } catch ( any e ) {}
+		if ( !found ) return variables.out.say( "precondition", { error: "NordVPN is not installed" }, false, [ "error: NordVPN is not installed. Install it: bxos install nordvpn" ] );
+		var user = new bxos.util.Env().user();
+		var steps = [ variables.systemd.enableArgv( "nordvpnd", false, true ), [ "sudo", "gpasswd", "-a", user, "nordvpn" ] ];
+		var data = { steps: steps };
+		if ( !len( user ) ) return variables.out.say( "precondition", { error: "No USER" }, false, [ "error: could not tell which user to add to the nordvpn group" ] );
+		if ( !arguments.yes ) return variables.out.plan( "", data, false, false, [ "  " & steps[ 1 ].toList( " " ), "  " & steps[ 2 ].toList( " " ) ] );
+		for ( var step in steps ) {
+			var result = variables.installer.proc().exec( step, 60 );
+			if ( result.exitCode != 0 ) return variables.out.say( "failed", { error: trim( result.output ), step: step }, false, [ "error: " & step.toList( " " ) & ": " & trim( result.output ) ] );
+		}
+		return variables.out.say( "ok", data, false, [ "The NordVPN daemon is running and you are in the nordvpn group.", "Log out and in (or reboot) for the group to count, then run: nordvpn login" ] );
+	}
+}

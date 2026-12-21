@@ -999,25 +999,40 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * What was typed after `agents` and the words given (`agents Boxy`, `agents new Boxy`): the exact flags and values (pure).
+	 * The words typed after a lead, as typed: the part of the raw arguments that follows `agents` and then the lead words in order.
 	 *
-	 * @param raw The raw.
-	 * @param lead The lead.
-	 * @return The result.
+	 * @param raw The raw process arguments.
+	 * @param lead The words to skip, in order (for example [ "new", "Boxy" ]).
+	 *
+	 * @return The rest, flags included, exactly as typed.
 	 */
 	array function after( required array raw, required array lead ) {
 		var at = 0;
 		for ( var i = 1; i <= arguments.raw.len(); i++ ) if ( arguments.raw[ i ] == "agents" ) { at = i; break; }
 		if ( !at ) return [];
+		var rest = [];
+		for ( var j = at + 1; j <= arguments.raw.len(); j++ ) rest.append( arguments.raw[ j ] );
+		return typedAfter( rest, arguments.lead );
+	}
+
+	/**
+	 * The words typed after a lead, from the raw words that follow `ai agents` (what CommandInput.rest() holds).
+	 *
+	 * @param rest The raw words after `ai agents`, flags included.
+	 * @param lead The words to skip, in order (for example [ "new", "Boxy" ]).
+	 *
+	 * @return The rest, flags included, exactly as typed.
+	 */
+	array function typedAfter( required array rest, required array lead ) {
 		var need = 1;
-		var i = at + 1;
-		while ( i <= arguments.raw.len() && need <= arguments.lead.len() ) {
-			if ( arguments.raw[ i ] == arguments.lead[ need ] ) need++;
-			i++;
+		var at = 1;
+		while ( at <= arguments.rest.len() && need <= arguments.lead.len() ) {
+			if ( arguments.rest[ at ] == arguments.lead[ need ] ) need++;
+			at++;
 		}
-		var out = [];
-		for ( ; i <= arguments.raw.len(); i++ ) out.append( arguments.raw[ i ] );
-		return out;
+		var typed = [];
+		for ( ; at <= arguments.rest.len(); at++ ) typed.append( arguments.rest[ at ] );
+		return typed;
 	}
 
 	/**
@@ -1082,51 +1097,5 @@ class extends="bxos.core.BaseModel" {
 		if ( !installed().installed ) return variables.out.precondition( "bx-agents is not installed: bxos ai agents install --yes" );
 		if ( !arguments.typed.len() ) return service( "status", p.name );
 		return handOver( passArgv( p.path, arguments.typed ), p.path );
-	}
-
-	/**
-	 * Runs `bxos ai agents WORDS` from the words typed: the one entry that still routes every agents verb by hand, kept for the words no command class takes
-	 * (`NAME VERB` and `new`, which hand their flags to bxAgents).
-	 *
-	 * @param words The words after "agents".
-	 * @param opts The parsed options.
-	 * @param raw The raw arguments, to hand exact flags to bxAgents.
-	 *
-	 * @return A result struct, or an exit code (a number) when bxAgents ran on this terminal.
-	 */
-	function dispatch( words, opts, raw = [] ) {
-		var w = arguments.words;
-		var o = duplicate( arguments.opts );
-		var yes = structKeyExists( o, "yes" );
-		var dry = structKeyExists( o, "dry-run" );
-		var sub = w.len() ? w[ 1 ] : "list";
-		var channel = structKeyExists( o, "stable" ) ? "stable" : "snapshot";
-		if ( sub == "list" && w.len() <= 1 ) return list();
-		if ( ( sub == "install" || sub == "update" ) && w.len() == 1 ) return install( channel, sub == "update", yes, dry );
-		if ( sub == "dir" && w.len() <= 2 ) return projectsFolder( w.len() == 2 ? w[ 2 ] : "" );
-		if ( sub == "add" && w.len() == 2 ) return add( w[ 2 ] );
-		if ( sub == "forget" && w.len() == 2 ) return forget( w[ 2 ], yes );
-		if ( sub == "profile" && w.len() == 1 ) return profileSetting( structKeyExists( o, "off" ) );
-		if ( arrayFind( [ "start", "stop", "status" ], sub ) && w.len() == 2 ) return service( sub, w[ 2 ] );
-		if ( sub == "restart" && w.len() <= 2 ) return service( sub, w.len() == 2 ? w[ 2 ] : "" );
-		if ( sub == "status" && w.len() == 1 ) return list();
-		if ( sub == "open" && w.len() <= 2 ) return open( w.len() == 2 ? w[ 2 ] : "" );
-		if ( sub == "chat" && w.len() <= 2 ) return chat( w.len() == 2 ? w[ 2 ] : "", structKeyExists( o, "window" ) );
-		if ( sub == "ask" && w.len() >= 2 ) {
-			var words = [];
-			for ( var i = 2; i <= w.len(); i++ ) words.append( w[ i ] );
-			return ask( words.toList( " " ), o.agent ?: "", o.thread ?: "" );
-		}
-		if ( ( sub == "approve" || sub == "reject" ) && w.len() == 2 ) return decide( w[ 2 ], sub == "reject" ? "reject" : ( structKeyExists( o, "session" ) ? "approve_session" : "approve" ), o.agent ?: "" );
-		if ( sub == "setup" && w.len() == 1 ) return setup( yes, dry, structKeyExists( o, "no-start" ) || ( structKeyExists( o, "start" ) && o.start == false ) );
-		if ( sub == "skills" ) {
-			var rest = [];
-			for ( var i = 2; i <= w.len(); i++ ) rest.append( w[ i ] );
-			return manageSkills( rest, yes, structKeyExists( o, "all" ) );
-		}
-		if ( sub == "default" && w.len() <= 2 ) return defaultAgent( w.len() == 2 ? w[ 2 ] : "" );
-		if ( sub == "new" && w.len() == 2 ) return newAgent( w[ 2 ], after( arguments.raw, [ "new", w[ 2 ] ] ) );
-		if ( !arrayFind( reserved(), sub ) ) return pass( sub, after( arguments.raw, [ sub ] ) );
-		return variables.out.usage( new bxos.CommandSpec().usage( "ai" ) );
 	}
 }
