@@ -1,0 +1,94 @@
+// What the desktop looks like now, for the Control Center's Look page: the top bar layout, the dock, the app grid style, the battery percentage, the
+// clock format and the theme. Read by calling the models behind the read-only status commands (`bxos appearance`, `bxos time format`, `bxos keys show`,
+// `bxos screensaver`) in this process, so the page never reads a file the models own and never starts bxos. A model that fails leaves its field
+// at the default; nothing here changes anything.
+//   ld = new bxos.models.look.LookData( demo = false )
+//   ld.demo()   made-up values (`bxos tui look --demo`)         ld.load()   the real ones
+// A look is { layout, dock (bool), appgrid, battery_percent (on|off), battery_found (bool), clock_format, clock_sample, theme, bar_toggle_keys,
+// screensaver (bool), screensaver_seconds, lock_seconds, font (the coding font family), ui_font (empty: follows the font), rendering }.
+class LookData {
+	/**
+	 * Makes the reader of the look.
+	 *
+	 * @param demo True to answer made-up values instead of reading this machine.
+	 * @param reader Optional object with a read( words ) function that answers the data of a status command (tests); "" uses the models.
+	 *
+	 * @return This object.
+	 */
+	function init( demo = false, reader = "" ) {
+		variables.demo = arguments.demo;
+		variables.reader = arguments.reader;
+		return this;
+	}
+
+	function defaults() {
+		return { layout: "standard", dock: true, appgrid: "launchpad", battery_percent: "off", battery_found: true, clock_format: "%b %-d - %H:%M", clock_sample: "Nov 5 - 04:00", theme: "bxos", bar_toggle_keys: "Super+Shift+Space", screensaver: true, screensaver_seconds: 150, lock_seconds: 300, font: "JetBrainsMono Nerd Font", ui_font: "", rendering: "default" };
+	}
+
+	function demo() {
+		var d = defaults();
+		d.battery_found = true;
+		return d;
+	}
+
+	/**
+	 * The data of one status command, answered by the model behind it in this process.
+	 *
+	 * @param words The command words, for example [ "appearance", "appgrid", "status" ].
+	 *
+	 * @return The data struct of the model result, or an empty struct when the words are unknown or the model fails.
+	 */
+	function read( words ) {
+		if ( !isSimpleValue( variables.reader ) ) return variables.reader.read( arguments.words );
+		var key = arguments.words.toList( " " );
+		var result = {};
+		try {
+			if ( key == "appearance bar layout status" ) result = new bxos.models.appearance.Appearance().barCommand( [ "layout", "status" ], false, false );
+			else if ( key == "appearance appgrid status" ) result = new bxos.models.appearance.Appearance().appgridCommand( [ "status" ], false, false );
+			else if ( key == "appearance battery-percent status" ) result = new bxos.models.appearance.Appearance().batteryPercentCommand( [ "status" ], false, false );
+			else if ( key == "time format" ) result = new bxos.models.time.Time().formatCommand( [], false, false );
+			else if ( key == "appearance status" ) result = new bxos.models.appearance.Appearance().status();
+			else if ( key == "keys show" ) result = new bxos.models.keys.Shortcuts().showResult();
+			else if ( key == "screensaver status" ) result = new bxos.models.screensaver.Screensaver().statusCommand();
+		} catch ( any e ) { return {}; }
+		return isStruct( result ) && isStruct( result.data ?: "" ) ? result.data : {};
+	}
+
+	// A text field of a status answer, or the fallback.
+	function field( data, key, fallback ) {
+		return structKeyExists( arguments.data, arguments.key ) && isSimpleValue( arguments.data[ arguments.key ] ) && len( arguments.data[ arguments.key ] ) ? arguments.data[ arguments.key ] : arguments.fallback;
+	}
+
+	/**
+	 * Reads the look of this machine from the status models, or the made-up one in demo mode.
+	 *
+	 * @return The look struct (see the top of this file); every field falls back to its default.
+	 */
+	function load() {
+		if ( variables.demo ) return demo();
+		var out = defaults();
+		var bar = read( [ "appearance", "bar", "layout", "status" ] );
+		out.layout = field( bar, "layout", out.layout );
+		if ( structKeyExists( bar, "dock" ) && isBoolean( bar.dock ) ) out.dock = bar.dock;
+		out.appgrid = field( read( [ "appearance", "appgrid", "status" ] ), "appgrid", out.appgrid );
+		var pct = read( [ "appearance", "battery-percent", "status" ] );
+		out.battery_percent = field( pct, "battery_percent", out.battery_percent );
+		if ( structKeyExists( pct, "battery_found" ) && isBoolean( pct.battery_found ) ) out.battery_found = pct.battery_found;
+		var tm = read( [ "time", "format" ] );
+		out.clock_format = field( tm, "format", out.clock_format );
+		out.clock_sample = field( tm, "sample", out.clock_sample );
+		var name = new bxos.ui.Palette().activeName();
+		if ( len( name ) ) out.theme = name;
+		var ap = read( [ "appearance", "status" ] );
+		out.font = field( ap, "font", out.font );
+		out.ui_font = field( ap, "ui_font", out.ui_font );
+		out.rendering = field( ap, "rendering", out.rendering );
+		var keys = read( [ "keys", "show" ] );
+		var ss = read( [ "screensaver", "status" ] );
+		if ( structKeyExists( ss, "enabled" ) && isBoolean( ss.enabled ) ) out.screensaver = ss.enabled;
+		if ( isNumeric( ss.screensaver ?: "" ) ) out.screensaver_seconds = ss.screensaver;
+		if ( isNumeric( ss.lock ?: "" ) ) out.lock_seconds = ss.lock;
+		for ( var s in ( keys.shortcuts ?: [] ) ) if ( ( s.id ?: "" ) == "bar-toggle" && len( s.keys ?: "" ) && s.keys != "unbound" ) out.bar_toggle_keys = s.keys;
+		return out;
+	}
+}

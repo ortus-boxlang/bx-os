@@ -4,19 +4,19 @@
 . "$(dirname "$0")/lib/harness.sh"
 command -v boxlang >/dev/null 2>&1 || fail 'BoxLang is required for the wallpaper catalog tasks'
 fixture="$tmp/fixture"
-mkdir -p "$fixture/assets" "$fixture/src/bxos" "$fixture/src/resources"
+mkdir -p "$fixture/assets" "$fixture/src/bxos/models/wallpaper" "$fixture/src/resources"
 cp -a "$root/assets/wallpapers" "$fixture/assets/"
 cp -a "$root/src/resources/themes" "$fixture/src/resources/"
-cp "$root/src/bxos/WallpaperData.bx" "$fixture/src/bxos/"
+cp "$root/src/bxos/models/wallpaper/WallpaperData.bx" "$fixture/src/bxos/models/wallpaper/"
 run() { BXOS_WALLPAPER_ROOT="$fixture" boxlang "$root/scripts/wallpapers.bxs" "$@"; }
 manifest="$fixture/assets/wallpapers/manifest.json"
 image="$root/assets/wallpapers/bxos/bxos-tron.webp"
 run validate >/dev/null
 ( cd "$root" && BXOS_WALLPAPER_ROOT="$fixture" box run-script wallpaper:check >/dev/null ) || fail 'CommandBox wallpaper:check alias failed'
 before_manifest="$(sha256sum "$manifest")"
-before_data="$(sha256sum "$fixture/src/bxos/WallpaperData.bx")"
+before_data="$(sha256sum "$fixture/src/bxos/models/wallpaper/WallpaperData.bx")"
 run validate >/dev/null
-[[ "$(sha256sum "$manifest")" == "$before_manifest" && "$(sha256sum "$fixture/src/bxos/WallpaperData.bx")" == "$before_data" ]] || fail 'check changed files'
+[[ "$(sha256sum "$manifest")" == "$before_manifest" && "$(sha256sum "$fixture/src/bxos/models/wallpaper/WallpaperData.bx")" == "$before_data" ]] || fail 'check changed files'
 
 cp "$image" "$tmp/new-scene.webp"
 run add --file="$tmp/new-scene.webp" --collection=bxos --title='Test Scene' --theme=nord >/dev/null

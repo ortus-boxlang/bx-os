@@ -9,5 +9,5 @@ else
 	boxlang "$root/scripts/wallpapers.bxs" reindex
 fi
 
-# the icon theme files travel in the install bundle (bxos.Bundle), so only their generator is checked here
+# the icon theme files travel in the install bundle (bxos.models.install.Bundle), so only their generator is checked here
 if [[ "${1:-}" == --check ]]; then python3 "$root/tools/gen-icon-theme.py" --check; fi

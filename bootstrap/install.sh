@@ -654,7 +654,7 @@ copy_icon_sets() {
 	echo "Icon sets ready in $dest"
 }
 # The brand images travel in this bundle too (not in the binary): the logo, app icons, bar plates, BxOS icon theme, boot splash and login images,
-# copied with the layout of assets/ to ~/.local/share/bxos/assets (bxos.Bundle reads them there).
+# copied with the layout of assets/ to ~/.local/share/bxos/assets (bxos.models.install.Bundle reads them there).
 copy_brand_assets() {
 	local src="$root/assets" dest="${XDG_DATA_HOME:-$HOME/.local/share}/bxos/assets"
 	[[ -f "$src/logo.png" ]] || return 0

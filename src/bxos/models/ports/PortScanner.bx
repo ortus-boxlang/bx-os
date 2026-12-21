@@ -1,0 +1,142 @@
+/**
+ * Reads what listens on this machine: `ss -ltnpH` for the sockets and `ps` for who owns them, and turns both into one row per
+ * port and process. The Ports model (`bxos ports`), the Servers model (`bxos boxlang servers`), the Security exposure model and the
+ * Control Center Ports page all use it, so the parsing lives in one place. A row is { port, proto, process, pid, user, up, command,
+ * address, conflict, dev, system }. A port with two different owners is a conflict.
+ */
+class {
+
+	/**
+	 * Makes the scanner.
+	 *
+	 * @param runner A test runner (a function( argv, timeout )), or "" to run programs for real.
+	 *
+	 * @return This object.
+	 */
+	function init( runner = "" ) {
+		variables.proc = new bxos.util.Proc( arguments.runner );
+		variables.fmt = new bxos.util.Fmt();
+		return this;
+	}
+
+	/**
+	 * Parses one line of `ss -ltnpH`.
+	 *
+	 * @param line The line.
+	 *
+	 * @return { port, pid, process, address } or {} when the line is not a listening socket. address is the listen address without the port
+	 *         (brackets and %interface removed): 127.0.0.1, ::1, 0.0.0.0, ::, * or one interface's address.
+	 */
+	function parseSsLine( line ) {
+		var parts = listToArray( replace( trim( arguments.line ), chr( 9 ), " ", "all" ), " " );
+		if ( parts.len() < 5 ) return {};
+		var local = parts[ 4 ];
+		var port = int( val( listLast( local, ":" ) ) );
+		if ( port <= 0 ) return {};
+		var pid = 0; var processName = "";
+		var m = reFind( 'users:\(\("([^"]+)",pid=([0-9]+)', arguments.line, 1, true );
+		if ( isArray( m.match ) && m.match.len() >= 3 ) { processName = m.match[ 2 ]; pid = int( val( m.match[ 3 ] ) ); }
+		return { port: port, pid: pid, process: processName, address: hostOf( local ) };
+	}
+
+	/**
+	 * The address part of an ss "ADDRESS:PORT" column.
+	 *
+	 * @param local The column, for example "127.0.0.53%lo:53", "[::1]:631" or "*:22".
+	 *
+	 * @return The address without the port, the brackets and the %interface.
+	 */
+	function hostOf( local ) {
+		var a = arguments.local;
+		var cut = len( a ) - len( listLast( a, ":" ) ) - 1;
+		a = cut > 0 ? left( a, cut ) : "*";
+		a = replace( replace( a, "[", "" ), "]", "" );
+		if ( find( "%", a ) ) a = listFirst( a, "%" );
+		return a;
+	}
+
+	/**
+	 * Whether a listen address only takes connections from this machine.
+	 *
+	 * @param address An address from hostOf.
+	 *
+	 * @return true for 127.x.x.x, ::1 and ::ffff:127.x.x.x.
+	 */
+	function isLoopback( address ) {
+		var a = lCase( arguments.address );
+		return left( a, 4 ) == "127." || a == "::1" || left( a, 11 ) == "::ffff:127.";
+	}
+
+	/**
+	 * Parses the text of `ps -eo pid=,user:32=,etimes=,args=`.
+	 *
+	 * @param text The output of ps.
+	 *
+	 * @return A struct keyed by pid: { "4102": { user, etimes, args } }.
+	 */
+	function parsePs( text ) {
+		var out = {};
+		for ( var line in listToArray( arguments.text, chr( 10 ) ) ) {
+			var t = trim( line );
+			var parts = listToArray( t, " " );
+			if ( parts.len() < 4 || !isNumeric( parts[ 1 ] ) ) continue;
+			var args = "";
+			for ( var i = 4; i <= parts.len(); i++ ) args &= ( i > 4 ? " " : "" ) & parts[ i ];
+			out[ parts[ 1 ] ] = { user: parts[ 2 ], etimes: int( val( parts[ 3 ] ) ), args: args };
+		}
+		return out;
+	}
+
+	/**
+	 * Builds the rows from the text of ss and of ps.
+	 *
+	 * @param ssText The output of `ss -ltnpH`.
+	 * @param psText The output of ps (see parsePs).
+	 *
+	 * @return An array of rows sorted by port: { port, proto, process, pid, user, up, command, address, conflict, dev, system }.
+	 */
+	function build( ssText, psText ) {
+		var ps = parsePs( arguments.psText );
+		var seen = {};
+		var rows = [];
+		var owners = {};
+		for ( var line in listToArray( arguments.ssText, chr( 10 ) ) ) {
+			var e = parseSsLine( line );
+			if ( !structCount( e ) ) continue;
+			var key = e.port & ":" & e.pid;
+			// one row per port and process; the address shown is the widest (a process on 127.0.0.1 and 0.0.0.0 is reachable from outside)
+			if ( structKeyExists( seen, key ) ) { if ( isLoopback( rows[ seen[ key ] ].address ) && !isLoopback( e.address ) ) rows[ seen[ key ] ].address = e.address; continue; }
+			seen[ key ] = rows.len() + 1;
+			var info = structKeyExists( ps, e.pid & "" ) ? ps[ e.pid & "" ] : { user: "?", etimes: 0, args: "" };
+			var pk = e.port & "";
+			if ( !structKeyExists( owners, pk ) ) owners[ pk ] = {};
+			owners[ pk ][ e.pid & "" ] = true;
+			rows.append( { port: e.port, proto: "tcp", process: len( e.process ) ? e.process : "?", pid: e.pid, user: info.user, up: variables.fmt.span( info.etimes ), command: len( info.args ) ? info.args : "(not visible)", address: e.address, conflict: false, dev: isDev( e.port ), system: info.user == "root" } );
+		}
+		for ( var r in rows ) r.conflict = structCount( owners[ r.port & "" ] ) > 1;
+		arraySort( rows, function( a, b ) { return a.port - b.port; } );
+		return rows;
+	}
+
+	/**
+	 * Whether a port is one that developers usually use.
+	 *
+	 * @param port The port number.
+	 *
+	 * @return true for 3000, 5173, 8080 and the like.
+	 */
+	function isDev( port ) {
+		return arrayFind( [ 3000, 3001, 4200, 5000, 5173, 5432, 6379, 8000, 8080, 8081, 8500, 8888, 9000, 9200, 27017, 3306 ], arguments.port ) > 0;
+	}
+
+	/**
+	 * Reads this machine: runs ss and ps and builds the rows. Programs that are missing give no rows.
+	 *
+	 * @return An array of rows (see build).
+	 */
+	function scan() {
+		var ss = variables.proc.run( "ss", [ "-ltnpH" ], 10 );
+		var ps = variables.proc.run( "ps", [ "-eo", "pid=,user:32=,etimes=,args=" ], 10 );
+		return build( ss.output, ps.output );
+	}
+}

@@ -116,5 +116,5 @@ The catalog schema checks (`Catalog.check`) run in the test and in `catalog chec
 - Install file keys: `distro`, `title`, `packager`, `extends`, `defaults`, `names` (Arch package name to this distribution's name, `""` when none is needed), `repos` (extra repositories added before a package in their `for` list) and `apps`.
 - `provides` names the program a `script` app puts on the PATH, so a re-run is not treated as a new install. `conflicts` lists packages that cannot be installed beside this one: `bxos install` skips the app and says why.
 - `pkgbuild` apps need `repo`, `path` and a pinned `ref` (a full commit). `script` apps need an `https` `url`, optional `shell` (`sh` or `bash`) and `args`.
-- Customize pages skip the categories the wizard asks about itself (shell, terminal, launchers, orchestration). See `src/bxos/AppPages.bx` and `tests/app_pages_test.bxs`.
+- Customize pages skip the categories the wizard asks about itself (shell, terminal, launchers, orchestration). See `src/bxos/models/apps/AppPages.bx` and `tests/app_pages_test.bxs`.
 - Full schema notes: `src/resources/catalog/README.md`. Next: [Wizard pages](wizard-pages.md), [Tests](tests.md).

@@ -1,0 +1,40 @@
+// The Shortcuts, Look, Themes, Apps and Dashboard pages and the Look and Cast models get their data in this process: no `bxos` is started. Run from src/: (cd src && matchbox ../tests/ui_pages_d_test.bxs)
+testkit = new lib.Check( "ui pages d" );
+
+// each page builds in demo and non-demo mode, and a non-demo load does not throw on a machine without the OS tools
+for ( id in [ "shortcuts", "look", "themes", "apps" ] ) {
+	for ( demo in [ true, false ] ) {
+		page = "";
+		if ( id == "shortcuts" ) page = new bxos.ui.pages.ShortcutsPage( demo );
+		if ( id == "look" ) page = new bxos.ui.pages.LookPage( demo );
+		if ( id == "themes" ) page = new bxos.ui.pages.ThemesPage( demo );
+		if ( id == "apps" ) page = new bxos.ui.pages.AppsPage( demo );
+		testkit.check( id & " (demo=" & demo & "): builds, has its id and the demo flag", page.id() == id && page.isDemo() == demo );
+		page.load();
+		testkit.check( id & " (demo=" & demo & "): load() does not throw", true );
+	}
+}
+dash = new bxos.ui.pages.DashboardPage( {} );
+testkit.check( "dashboard: builds", dash.id() == "dashboard" );
+testkit.check( "shortcuts: the demo page has rows", new bxos.ui.pages.ShortcutsPage( true ).load().state().rows.len() > 0 );
+
+// the models behind the calls answer in process with the shape bxos <words> --json has
+ld = new bxos.models.look.LookData( false );
+function keysOf( s ) { var k = structKeyArray( s ); arraySort( k, "text" ); return k.toList( "," ); }
+testkit.check( "look: appearance bar layout status has layout, layouts, dock, battery, zones", find( "dock,layout,layouts", keysOf( ld.read( [ "appearance", "bar", "layout", "status" ] ) ) ) > 0 );
+testkit.check( "look: appgrid status has appgrid and styles", keysOf( ld.read( [ "appearance", "appgrid", "status" ] ) ) == "appgrid,styles" );
+testkit.check( "look: battery-percent status has battery_found and battery_percent", keysOf( ld.read( [ "appearance", "battery-percent", "status" ] ) ) == "battery_found,battery_percent" );
+testkit.check( "look: time format has default_format, format and sample", keysOf( ld.read( [ "time", "format" ] ) ) == "default_format,format,sample" );
+testkit.check( "look: appearance status has font, bar, dock, windows", find( "animations,bar,dock,font,layout", keysOf( ld.read( [ "appearance", "status" ] ) ) ) > 0 );
+shortcutData = ld.read( [ "keys", "show" ] );
+testkit.check( "look: keys show has shortcuts, each with id, keys, action, how, group", keysOf( shortcutData ) == "shortcuts" && isArray( shortcutData.shortcuts ) && keysOf( shortcutData.shortcuts[ 1 ] ) == "action,custom,group,how,id,keys,runs" );
+testkit.check( "look: screensaver status has enabled, screensaver, lock, effects", find( "effects,enabled,file,lock", keysOf( ld.read( [ "screensaver", "status" ] ) ) ) > 0 );
+testkit.check( "look: unknown words give an empty struct", structCount( ld.read( [ "nothing" ] ) ) == 0 );
+testkit.check( "look: the real load keeps its keys", structKeyExists( ld.load(), "bar_toggle_keys" ) && structKeyExists( ld.load(), "screensaver_seconds" ) );
+testkit.check( "cast: receiving() answers on, off or unknown", arrayFind( [ "on", "off", "unknown" ], new bxos.models.cast.Cast().receiving() ) > 0 );
+
+// no selfData call is left in the files of this change
+for ( file in [ "ui/pages/ShortcutsPage.bx", "ui/pages/LookPage.bx", "ui/pages/ThemesPage.bx", "ui/pages/AppsPage.bx", "ui/pages/DashboardPage.bx", "ui/pages/ListPage.bx", "ui/pages/LookPreview.bx", "models/look/LookData.bx", "models/cast/Cast.bx" ] ) {
+	testkit.check( file & ": no selfData call", find( "selfData", fileRead( "bxos/" & file ) ) == 0 );
+}
+testkit.done();
