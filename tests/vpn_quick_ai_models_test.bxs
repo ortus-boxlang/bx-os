@@ -1,0 +1,116 @@
+// The models and commands of vpn, quick, the ai verbs that carry words to other programs, secrets run and scheduler add: results, usage lines and pass-through.
+// Run from src/: (cd src && matchbox ../tests/vpn_quick_ai_models_test.bxs)
+testkit = new lib.Check( "vpn, quick, ai and secrets models" );
+exit = new bxos.util.Exit();
+cli = new bxos.util.Cli( "test" );
+nl = chr( 10 );
+// a runner that answers every program with "not there" (exit 1) or, for the ones named in have, with their canned output
+answers = {};
+runner = function( argv, timeout ) {
+	line = argv.toList( " " );
+	for ( k in answers ) if ( find( k, line ) ) return { exitCode: answers[ k ].code, timeout: false, output: answers[ k ].out };
+	return { exitCode: 1, timeout: false, output: "" };
+};
+
+// ---- vpn: results, never output ----
+vpn = new bxos.models.vpn.Vpn( runner );
+r = vpn.list();
+testkit.check( "vpn list with nothing installed says so and is ok", r.call == "say" && r.code == "ok" && r.data.providers.len() == 0 && find( "No VPN is installed", r.lines[ 1 ] ) > 0 );
+r = vpn.status( "" );
+testkit.check( "vpn status with nothing installed is a precondition", r.call == "fail" && r.code == "precondition" );
+r = vpn.connect( "nonesuch", "", false );
+testkit.check( "vpn connect with an unknown name is a precondition when nothing is installed", r.call == "fail" && ( r.code == "precondition" || r.code == "usage" ) );
+r = vpn.allowSeveral( "allow_several=true", false, false );
+testkit.check( "vpn set without --yes is a plan and names the setting file", r.call == "say" && r.code == "plan" && r.data.key == "allow_several" && r.data.value == true );
+r = vpn.allowSeveral( "allow_several=maybe", true, false );
+testkit.check( "vpn set with a bad value is a usage error", r.call == "fail" && r.code == "usage" );
+r = vpn.nordvpnSetup( false );
+testkit.check( "vpn nordvpn setup without NordVPN is a precondition result (not printed)", r.call == "say" && r.code == "precondition" && find( "NordVPN is not installed", r.data.error ) > 0 );
+answers = { "nordvpn status": { code: 0, out: "Status: Connected" & nl & "Country: Germany" & nl & "City: Berlin" }, "_ nordvpn": { code: 0, out: "" }, "_ tailscale": { code: 0, out: "" }, "tailscale status --json": { code: 0, out: '{"BackendState":"Stopped","Peer":{}}' } };
+vpn = new bxos.models.vpn.Vpn( runner );
+r = vpn.connect( "tailscale", "", true );
+testkit.check( "vpn connect --dry-run is a dry run that disconnects the other VPN first", r.call == "say" && r.dry == true && r.data.disconnected.len() == 1 && r.data.disconnected[ 1 ] == "nordvpn" );
+answers = {};
+
+// ---- the vpn commands: usage lines and exit codes from the described words ----
+connect = bxos.CommandFactory::make( "vpn connect", cli );
+testkit.check( "vpn connect builds its usage line from describe()", connect.usageLine() == "Usage: bxos vpn connect NAME" );
+testkit.check( "vpn connect with no name is a usage error (exit 2)", bxos.core.CommandRouter::dispatch( [ "vpn", "connect" ], {}, cli ) == 2 );
+testkit.check( "vpn with no verb or an unknown one is a usage error (exit 2)", bxos.core.CommandRouter::dispatch( [ "vpn" ], {}, cli ) == 2 && bxos.core.CommandRouter::dispatch( [ "vpn", "frobnicate" ], {}, cli ) == 2 );
+testkit.check( "vpn tailscale with no verb is a usage error (exit 2)", bxos.core.CommandRouter::dispatch( [ "vpn", "tailscale" ], {}, cli ) == 2 );
+testkit.check( "vpn set takes one word and needs --yes", bxos.CommandFactory::make( "vpn set", cli ).usageLine() == "Usage: bxos vpn set SETTING [--yes]" );
+testkit.check( "vpn tailscale send takes any number of files", bxos.CommandFactory::make( "vpn tailscale send", cli ).usageLine() == "Usage: bxos vpn tailscale send [FILES...]" );
+
+// ---- quick ----
+facts = { touchpad: true, laptop: true };
+quick = new bxos.models.quick.Quick( runner, facts );
+r = quick.toggle( "no-such-tile", false );
+testkit.check( "quick toggle of an unknown tile is a precondition", r.call == "fail" && r.code == "precondition" && find( "no tile no-such-tile", r.message ) > 0 );
+r = quick.tiles( [ "no-such-tile" ], false, false );
+testkit.check( "quick tiles with an unknown id is a usage error", r.call == "fail" && r.code == "usage" );
+r = quick.tiles( [ "dark", "dnd", "dark" ], false, false );
+testkit.check( "quick tiles without --yes is a plan and drops a repeated id", r.call == "say" && r.code == "plan" && r.data.tiles.len() == 2 );
+r = quick.reset( false, true );
+testkit.check( "quick reset --dry-run is a dry run with the default tiles", r.call == "say" && r.dry == true && r.data.tiles.len() > 3 );
+r = quick.customRm( "no-such-tile", true, false );
+testkit.check( "quick custom rm of a tile that is not yours is a precondition", r.call == "fail" && r.code == "precondition" );
+r = quick.customAdd( "Bad Id", { on: "true" }, false, false );
+testkit.check( "quick custom add checks the id", r.call == "fail" && r.code == "usage" );
+r = quick.customAdd( "dnd", { on: "true" }, false, false );
+testkit.check( "quick custom add refuses a built-in id", r.call == "fail" && find( "built-in", r.message ) > 0 );
+r = quick.customAdd( "mine", {}, false, false );
+testkit.check( "quick custom add needs --on", r.call == "fail" && find( "--on", r.message ) > 0 );
+r = quick.customAdd( "mine", { on: "--bad" }, false, false );
+testkit.check( "quick custom add: a command starts with a program name", r.call == "fail" && r.code == "usage" );
+r = quick.customAdd( "mine", { on: "notify-send hello", label: "Mine", action: true }, false, true );
+testkit.check( "quick custom add --dry-run shows the tile and writes nothing", r.call == "say" && r.dry == true && r.data.tile.kind == "action" && r.data.tile.on.len() == 2 );
+testkit.check( "quick words splits on white space and never reads a shell", serializeJSON( quick.words( "a  b" & chr( 9 ) & "c" ) ) == '["a","b","c"]' && quick.words( "" ).len() == 0 );
+testkit.check( "quick keeps the tile catalog and finds a tile by id", quick.find( "dark" ).id == "dark" && !structCount( quick.find( "nope" ) ) );
+testkit.check( "quick describes a tile as list --json shows it (tileInfo)", quick.tileInfo( quick.find( "dark" ), 1, false ).position == 1 );
+testkit.check( "quick commands build their usage lines from describe()", bxos.CommandFactory::make( "quick toggle", cli ).usageLine() == "Usage: bxos quick toggle ID" && bxos.CommandFactory::make( "quick custom add", cli ).usageLine() == "Usage: bxos quick custom add ID [--yes]" );
+testkit.check( "quick with an unknown word is a usage error (exit 2)", bxos.core.CommandRouter::dispatch( [ "quick", "frobnicate" ], {}, cli ) == 2 );
+testkit.check( "quick toggle with no id is a usage error (exit 2)", bxos.core.CommandRouter::dispatch( [ "quick", "toggle" ], {}, cli ) == 2 );
+
+// ---- ai agents: the words after NAME and after new, as typed ----
+hub = new bxos.models.ai.AiAgentHub( runner );
+testkit.check( "typedAfter: what follows the agent name, flags as typed", hub.typedAfter( [ "Boxy", "invoke", "--message=Where is my order", "--json" ], [ "Boxy" ] ).toList( "|" ) == "invoke|--message=Where is my order|--json" );
+testkit.check( "typedAfter: after new NAME", hub.typedAfter( [ "new", "Boxy", "--model=x", "--no-wizard" ], [ "new", "Boxy" ] ).toList( "|" ) == "--model=x|--no-wizard" );
+testkit.check( "typedAfter: nothing after the name", hub.typedAfter( [ "Boxy" ], [ "Boxy" ] ).len() == 0 );
+testkit.check( "an agent verb is a reserved word and an agent name is not", arrayFind( hub.reserved(), "default" ) && arrayFind( hub.reserved(), "new" ) && !arrayFind( hub.reserved(), "Boxy" ) );
+testkit.check( "ai agents new: the flags after NAME are the words after the matched path `ai agents new` and NAME", hub.typedAfter( bxos.core.CommandRouter::restAfter( [ "ai", "agents", "new", "Boxy", "--model=x", "--no-wizard" ], [ "ai", "agents", "new" ] ), [ "Boxy" ] ).toList( "|" ) == "--model=x|--no-wizard" );
+testkit.check( "ai agents NAME VERB: the words after NAME are the words after `ai agents` and NAME", hub.typedAfter( bxos.core.CommandRouter::restAfter( [ "ai", "agents", "Boxy", "invoke", "--message=hi", "--json" ], [ "ai", "agents" ] ), [ "Boxy" ] ).toList( "|" ) == "invoke|--message=hi|--json" );
+r = hub.pass( "no-such-agent-xyz", [ "status" ] );
+testkit.check( "pass: an unknown agent is a usage error", r.call == "fail" && r.code == "usage" && find( "no agent or command", r.message ) > 0 );
+r = hub.newAgent( "bad name", [] );
+testkit.check( "new: a bad agent name is a usage error", r.call == "fail" && r.code == "usage" );
+r = hub.newAgent( "list", [] );
+testkit.check( "new: a command word is no agent name", r.call == "fail" && r.code == "usage" );
+r = hub.defaultAgent( "no-such-agent-xyz" );
+testkit.check( "agents default of an unknown agent is a precondition", r.call == "fail" && r.code == "precondition" );
+
+// ---- ai default and the described words of the ai verbs ----
+ai = new bxos.models.ai.Ai( runner );
+r = ai.setDefault( "no-such-agent-xyz", false );
+testkit.check( "ai default of an unknown agent is a precondition result", r.call == "say" && r.code == "precondition" && find( "unknown agent", r.lines[ 1 ] ) > 0 );
+testkit.check( "ai default builds its usage line from describe()", bxos.CommandFactory::make( "ai default", cli ).usageLine() == "Usage: bxos ai default [ID] [--yes]" );
+testkit.check( "bare ai and an unknown ai word are usage errors (exit 2)", bxos.core.CommandRouter::dispatch( [ "ai" ], {}, cli ) == 2 && bxos.core.CommandRouter::dispatch( [ "ai", "frobnicate" ], {}, cli ) == 2 );
+testkit.check( "ai agents new needs a name; a second word is unexpected", bxos.core.CommandRouter::dispatch( [ "ai", "agents", "new" ], {}, cli, [ "ai", "agents", "new" ] ) == 2 && bxos.core.CommandRouter::dispatch( [ "ai", "agents", "new", "A", "B" ], {}, cli, [ "ai", "agents", "new", "A", "B" ] ) == 2 );
+testkit.check( "ai agents NAME VERB is one command class that passes the words on", bxos.core.CommandRouter::resolve( [ "ai", "agents", "Boxy", "chat" ] ).path == "ai agents" && bxos.core.CommandRouter::resolve( [ "ai", "agents", "default", "Boxy" ] ).path == "ai agents default" && bxos.core.CommandRouter::resolve( [ "ai", "agents", "new", "Boxy" ] ).path == "ai agents new" );
+
+// ---- secrets run and scheduler add: pass-through ----
+testkit.check( "secrets run, ai agents, ai agents new and scheduler add describe themselves as pass-through", bxos.CommandIndex::all()[ "secrets run" ].passthrough == true && bxos.CommandIndex::all()[ "ai agents" ].passthrough == true && bxos.CommandIndex::all()[ "ai agents new" ].passthrough == true && bxos.CommandIndex::all()[ "scheduler add" ].passthrough == true );
+testkit.check( "no other command is pass-through", ( function() { n = 0; for ( p in bxos.CommandIndex::all() ) if ( bxos.CommandIndex::all()[ p ].passthrough ?: false ) n++; return n == 4; } )() );
+secrets = new bxos.models.secrets.Secrets( runner );
+r = secrets.run( [], [], false );
+testkit.check( "secrets run without a program is a usage result (nothing printed)", r.call == "fail" && r.code == "usage" );
+r = secrets.run( [ "bad name" ], [ "true" ], false );
+testkit.check( "secrets run with a bad secret name is a usage result", r.call == "fail" && r.code == "usage" && find( "bad secret name", r.message ) > 0 );
+raw = [ "secrets", "run", "--", "sh", "-c", "exit 7" ];
+testkit.check( "secrets run gives the exit code of the program", bxos.core.CommandRouter::dispatch( [ "secrets", "run", "sh", "exit 7" ], { c: true }, cli, raw ) == 7 );
+testkit.check( "secrets run with the program's own flags after -- keeps them (-- true)", bxos.core.CommandRouter::dispatch( [ "secrets", "run", "true" ], {}, cli, [ "secrets", "run", "--", "true" ] ) == 0 );
+testkit.check( "secrets run without -- is a usage error (exit 2)", bxos.core.CommandRouter::dispatch( [ "secrets", "run", "A_KEY" ], {}, cli, [ "secrets", "run", "A_KEY" ] ) == 2 );
+testkit.check( "secrets import is a command class of its own (import is a reserved word)", bxos.core.CommandRouter::resolve( [ "secrets", "import", "f" ] ).path == "secrets import" );
+testkit.check( "secrets run builds its usage line from its own text", bxos.CommandFactory::make( "secrets run", cli ).usageLine() == "Usage: bxos secrets run [NAMES...] [--strict] [--type=ai|other] -- COMMAND [ARGS...]" );
+testkit.check( "scheduler add reads the command after -- from the raw words", ( function() { i = new bxos.core.CommandInput( [ "task" ], { when: "hourly" }, [ { name: "name", required: true }, { name: "command", required: false, variadic: true } ], [ "task", "--when=hourly", "--", "rsync", "-a", "x" ] ); return serializeJSON( i.afterDashes() ) == '["rsync","-a","x"]'; } )() );
+
+testkit.done( "vpn, quick, ai and secrets models tests passed" );

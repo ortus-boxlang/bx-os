@@ -1,5 +1,5 @@
 /**
- * `bxos quick`: the tiles of the Quick settings panel, as a command. The tiles are data (catalog/quick-tiles.json) plus your own (~/.config/bxos/quick.json),
+ * The logic of `bxos quick` (the classes under bxos.commands.quick): the tiles of the Quick settings panel, as a command. The tiles are data (catalog/quick-tiles.json) plus your own (~/.config/bxos/quick.json),
  * so the panel, a keybind and a terminal all do the same thing.
  *
  *   quick list [--json]                         the tiles you see, in order, with state and the text under the label; and the ones you can still add
@@ -12,20 +12,23 @@
  * A catalog tile runs BxOS commands. A tile of your own runs the program you name: CMD is words separated by spaces (no quoting, no shell); for
  * anything bigger point it at a script. --state exits 0 when the tile is on, anything else when it is off. --action makes a button that runs --on.
  * Changes to the file need --yes (without it a plan, exit 2; --dry-run shows it, exit 0); toggle acts at once. Exit: 0 done, 2 bad usage or a plan without --yes, 4 unknown tile or the tile does not apply here, 6 a command failed.
+ * Reports through BaseModel (it never prints or exits). Used by the classes under bxos.commands.quick.
  */
-class Quick {
+class extends="bxos.core.BaseModel" {
 	/**
-	 * Builds the command.
+	 * Creates the model.
 	 *
-	 * @param cli The Cli (output and exit codes).
 	 * @param runner A test runner for programs (a function( argv, timeout )), or "" to run them for real.
 	 * @param facts Hardware facts for tests ({ touchpad: true, ... }), or "" to detect them (the menu's facts).
+	 *
+	 * @return The model.
 	 */
-	function init( cli, runner = "", facts = "" ) {
-		variables.cli = arguments.cli;
+	function init( runner = "", facts = "" ) {
+		// the menu facts and the bar settings read through a Cli of their own
+		variables.cli = new bxos.util.Cli( new bxos.util.Version().current() );
 		variables.proc = new bxos.util.Proc( arguments.runner );
 		variables.env = new bxos.util.Env();
-		variables.out = new bxos.util.Out( variables.cli, "quick" );
+		variables.out = outcome();
 		variables.store = new bxos.util.JsonStore();
 		variables.facts = arguments.facts;
 		variables.data = "";
@@ -306,7 +309,7 @@ class Quick {
 	 *
 	 * @return The struct: id, label, glyph, kind, custom, shown, position, on, line, available, error, open.
 	 */
-	function describe( tile, position, withState ) {
+	function tileInfo( tile, position, withState ) {
 		var t = arguments.tile;
 		var st = arguments.withState ? read( t ) : { available: true, on: false, line: "", error: "" };
 		return { id: t.id, label: t.label, glyph: t.glyph, kind: t.kind, custom: t.custom, shown: arguments.position > 0, position: arguments.position, on: st.on, line: st.line, available: st.available, error: st.error, open: structKeyExists( t, "open" ) ? t.open : {} };
@@ -315,21 +318,20 @@ class Quick {
 	/**
 	 * `quick list`: the shown tiles (with their state) and the ones you could still add.
 	 *
-	 * @param asJson Whether to answer as JSON.
 	 * @param only A tile id to read alone ("" for all of them).
 	 * @param force True to bypass the persistent cache.
 	 *
 	 * @return The exit code.
 	 */
-	function list( asJson, only = "", force = false ) {
-		var o = variables.out.sub( "quick list" );
+	function list( only = "", force = false ) {
+		var o = variables.out;
 		var cached = !len( arguments.only ) ? readListCache( arguments.force ) : {};
 		if ( !structIsEmpty( cached ) ) {
 			var cachedLines = [];
 			var cachedText = new bxos.util.Text();
 			for ( var cs in cached.tiles ) cachedLines.append( "  " & cachedText.pad( cs.id, 16 ) & " " & cachedText.pad( cs.label, 18 ) & " " & ( cs.kind == "action" ? "button" : ( cs.on ? "on" : "off" ) ) & ( len( cs.line ) && cs.kind != "action" ? "  (" & cs.line & ")" : "" ) );
 			if ( cached.available.len() ) cachedLines.append( "Not shown: " & cached.available.map( function( m ) { return m.id; } ).toList( ", " ) );
-			return o.say( "ok", cached, arguments.asJson, cachedLines );
+			return o.say( "ok", cached, false, cachedLines );
 		}
 		var ids = shownIds();
 		var shown = [];
@@ -339,17 +341,17 @@ class Quick {
 			var t = find( id );
 			if ( !applies( t ) ) continue;
 			pos++;
-			if ( len( arguments.only ) && compare( id, arguments.only ) != 0 ) { shown.append( describe( t, pos, false ) ); continue; }
-			shown.append( describe( t, pos, true ) );
+			if ( len( arguments.only ) && compare( id, arguments.only ) != 0 ) { shown.append( tileInfo( t, pos, false ) ); continue; }
+			shown.append( tileInfo( t, pos, true ) );
 		}
-		for ( var x in all() ) if ( !arrayFind( ids, x.id ) && applies( x ) ) more.append( describe( x, 0, false ) );
+		for ( var x in all() ) if ( !arrayFind( ids, x.id ) && applies( x ) ) more.append( tileInfo( x, 0, false ) );
 		var lines = [];
 		var tx = new bxos.util.Text();
 		for ( var s in shown ) lines.append( "  " & tx.pad( s.id, 16 ) & " " & tx.pad( s.label, 18 ) & " " & ( s.kind == "action" ? "button" : ( s.on ? "on" : "off" ) ) & ( len( s.line ) && s.kind != "action" ? "  (" & s.line & ")" : "" ) );
 		if ( more.len() ) { lines.append( "Not shown: " & more.map( function( m ) { return m.id; } ).toList( ", " ) ); }
 		var data = { tiles: shown, available: more, default: catalog().default };
 		if ( !len( arguments.only ) ) writeListCache( data );
-		return o.say( "ok", data, arguments.asJson, lines );
+		return o.say( "ok", data, false, lines );
 	}
 
 	/**
@@ -357,15 +359,14 @@ class Quick {
 	 *
 	 * @param id The tile id.
 	 * @param dry Whether to only show the command.
-	 * @param asJson Whether to answer as JSON.
 	 *
 	 * @return The exit code.
 	 */
-	function toggle( id, dry, asJson ) {
-		var o = variables.out.sub( "quick toggle" );
+	function toggle( id, dry = false ) {
+		var o = variables.out;
 		var t = find( arguments.id );
-		if ( !structCount( t ) ) return o.precondition( "no tile " & arguments.id & " (bxos quick list shows them)", arguments.asJson );
-		if ( !applies( t ) ) return o.precondition( t.label & " does not apply to this computer", arguments.asJson );
+		if ( !structCount( t ) ) return o.precondition( "no tile " & arguments.id & " (bxos quick list shows them)", false );
+		if ( !applies( t ) ) return o.precondition( t.label & " does not apply to this computer", false );
 		var cmd = [];
 		var now = read( t );
 		if ( compare( t.kind, "action" ) == 0 && !structKeyExists( t, "run" ) && structKeyExists( t, "open" ) && compare( t.open.kind ?: "", "panel" ) == 0 ) {
@@ -376,9 +377,9 @@ class Quick {
 		else if ( compare( t.kind, "action" ) == 0 ) cmd = commandOf( t, t.run );
 		else cmd = commandOf( t, now.on ? t.off : t.on );
 		var title = t.label & ( compare( t.kind, "action" ) == 0 ? ": run" : ( now.on ? ": off" : ": on" ) );
-		if ( arguments.dry ) return o.say( "ok", { id: t.id, commands: [ cmd.toList( " " ) ] }, arguments.asJson, [ "Dry run: " & title, "  " & cmd.toList( " " ), "Nothing was changed." ], true );
+		if ( arguments.dry ) return o.say( "ok", { id: t.id, commands: [ cmd.toList( " " ) ] }, false, [ "Dry run: " & title, "  " & cmd.toList( " " ), "Nothing was changed." ], true );
 		var r = variables.proc.exec( cmd, 60 );
-		if ( r.exitCode != 0 ) return o.say( "failed", { error: trim( r.output ), step: cmd.toList( " " ) }, arguments.asJson, [ "error: " & cmd.toList( " " ) & ": " & trim( r.output ) ] );
+		if ( r.exitCode != 0 ) return o.say( "failed", { error: trim( r.output ), step: cmd.toList( " " ) }, false, [ "error: " & cmd.toList( " " ) & ": " & trim( r.output ) ] );
 		invalidateListCache();
 		if ( structKeyExists( t, "remember" ) && t.remember == true ) {
 			var mem = remembered();
@@ -386,7 +387,7 @@ class Quick {
 			variables.store.write( "quick-state", stateFile(), mem );
 		}
 		var after = compare( t.kind, "action" ) == 0 ? now : read( t );
-		return o.say( "ok", { id: t.id, on: after.on, line: after.line }, arguments.asJson, [ title ] );
+		return o.say( "ok", { id: t.id, on: after.on, line: after.line }, false, [ title ] );
 	}
 
 	/**
@@ -422,57 +423,55 @@ class Quick {
 	 * @param ids The ids, in order.
 	 * @param yes Whether --yes was given (without it this only shows the plan).
 	 * @param dry Whether --dry-run was given.
-	 * @param asJson Whether to answer as JSON.
 	 *
 	 * @return The exit code.
 	 */
-	function tiles( ids, yes, dry, asJson ) {
-		var o = variables.out.sub( "quick tiles" );
+	function tiles( ids, yes = false, dry = false ) {
+		var o = variables.out;
 		var want = [];
 		for ( var id in arguments.ids ) {
-			if ( !structCount( find( id ) ) ) return o.usage( "no tile " & id & " (bxos quick list shows them)", arguments.asJson );
+			if ( !structCount( find( id ) ) ) return o.usage( "no tile " & id & " (bxos quick list shows them)", false );
 			if ( !arrayFind( want, id ) ) want.append( id );
 		}
-		if ( !arguments.yes || arguments.dry ) return o.plan( "show these tiles: " & ( want.len() ? want.toList( ", " ) : "(none)" ), { tiles: want }, arguments.asJson, arguments.dry, [ "  " & file() ] );
+		if ( !arguments.yes || arguments.dry ) return o.plan( "show these tiles: " & ( want.len() ? want.toList( ", " ) : "(none)" ), { tiles: want }, false, arguments.dry, [ "  " & file() ] );
 		var s = saved();
 		s.tiles = want;
-		if ( save( s ) != 0 ) return o.failed( "could not save " & file(), arguments.asJson );
+		if ( save( s ) != 0 ) return o.failed( "could not save " & file(), false );
 		invalidateListCache();
-		return o.say( "ok", { tiles: want }, arguments.asJson, [ "Shown: " & ( want.len() ? want.toList( ", " ) : "(none)" ) ] );
+		return o.say( "ok", { tiles: want }, false, [ "Shown: " & ( want.len() ? want.toList( ", " ) : "(none)" ) ] );
 	}
 
 	/**
 	 * `quick custom add ...`: a tile of your own.
 	 *
 	 * @param id The new id (lower case letters, digits and dashes).
-	 * @param opts The options: label, glyph, on, off, state (strings), action (true for a button).
+	 * @param options The options: label, glyph, on, off, state (strings), action (true for a button).
 	 * @param yes Whether --yes was given (without it this only shows the plan).
 	 * @param dry Whether --dry-run was given.
-	 * @param asJson Whether to answer as JSON.
 	 *
 	 * @return The exit code.
 	 */
-	function customAdd( id, opts, yes, dry, asJson ) {
-		var o = variables.out.sub( "quick custom" );
+	function customAdd( id, options, yes = false, dry = false ) {
+		var o = variables.out;
 		var usage = 'usage: bxos quick custom add ID --label=TEXT --glyph=NAME --on="COMMAND" [--off="COMMAND"] [--state="COMMAND"] [--action]';
 		var i = arguments.id;
-		if ( !reFind( "^[a-z][a-z0-9-]{0,30}$", i ) ) return o.usage( "the id is lower case letters, digits and dashes, starting with a letter. " & usage, arguments.asJson );
-		for ( var b in catalog().tiles ) if ( compare( b.id, i ) == 0 ) return o.usage( i & " is a built-in tile", arguments.asJson );
-		var label = structKeyExists( arguments.opts, "label" ) ? trim( arguments.opts.label & "" ) : i;
-		var glyph = structKeyExists( arguments.opts, "glyph" ) ? trim( arguments.opts.glyph & "" ) : "star";
-		if ( !len( label ) || len( label ) > 24 ) return o.usage( "the label is 1 to 24 characters", arguments.asJson );
-		if ( !reFind( "^[a-z0-9-]{1,40}$", glyph ) ) return o.usage( "the glyph is a Tabler icon name (lower case, digits, dashes)", arguments.asJson );
-		var on = words( structKeyExists( arguments.opts, "on" ) ? arguments.opts.on : "" );
-		var off = words( structKeyExists( arguments.opts, "off" ) ? arguments.opts.off : "" );
-		var state = words( structKeyExists( arguments.opts, "state" ) ? arguments.opts.state : "" );
-		var action = structKeyExists( arguments.opts, "action" );
-		if ( !on.len() ) return o.usage( "--on is the command to run. " & usage, arguments.asJson );
-		if ( action && ( off.len() || state.len() ) ) return o.usage( "an action tile (--action) has only --on", arguments.asJson );
-		for ( var cmd in [ on, off, state ] ) if ( cmd.len() && reFind( "^[-]", cmd[ 1 ] ) ) return o.usage( "a command starts with a program name, not an option", arguments.asJson );
+		if ( !reFind( "^[a-z][a-z0-9-]{0,30}$", i ) ) return o.usage( "the id is lower case letters, digits and dashes, starting with a letter. " & usage, false );
+		for ( var b in catalog().tiles ) if ( compare( b.id, i ) == 0 ) return o.usage( i & " is a built-in tile", false );
+		var label = structKeyExists( arguments.options, "label" ) ? trim( arguments.options.label & "" ) : i;
+		var glyph = structKeyExists( arguments.options, "glyph" ) ? trim( arguments.options.glyph & "" ) : "star";
+		if ( !len( label ) || len( label ) > 24 ) return o.usage( "the label is 1 to 24 characters", false );
+		if ( !reFind( "^[a-z0-9-]{1,40}$", glyph ) ) return o.usage( "the glyph is a Tabler icon name (lower case, digits, dashes)", false );
+		var on = words( structKeyExists( arguments.options, "on" ) ? arguments.options.on : "" );
+		var off = words( structKeyExists( arguments.options, "off" ) ? arguments.options.off : "" );
+		var state = words( structKeyExists( arguments.options, "state" ) ? arguments.options.state : "" );
+		var action = structKeyExists( arguments.options, "action" );
+		if ( !on.len() ) return o.usage( "--on is the command to run. " & usage, false );
+		if ( action && ( off.len() || state.len() ) ) return o.usage( "an action tile (--action) has only --on", false );
+		for ( var cmd in [ on, off, state ] ) if ( cmd.len() && reFind( "^[-]", cmd[ 1 ] ) ) return o.usage( "a command starts with a program name, not an option", false );
 		var tile = { id: i, label: label, glyph: glyph, kind: action ? "action" : "toggle", on: on };
 		if ( off.len() ) tile.off = off;
 		if ( state.len() ) tile.state = state;
-		if ( !arguments.yes || arguments.dry ) return o.plan( "add the tile " & label & " (" & i & ")", { tile: tile }, arguments.asJson, arguments.dry, [ "  runs: " & on.toList( " " ), "  " & file() ] );
+		if ( !arguments.yes || arguments.dry ) return o.plan( "add the tile " & label & " (" & i & ")", { tile: tile }, false, arguments.dry, [ "  runs: " & on.toList( " " ), "  " & file() ] );
 		var s = saved();
 		var keep = [];
 		for ( var m in s.custom ) if ( isStruct( m ) && structKeyExists( m, "id" ) && compare( m.id, i ) != 0 ) keep.append( m );
@@ -481,9 +480,9 @@ class Quick {
 		var ids = shownIds();
 		if ( !arrayFind( ids, i ) ) ids.append( i );
 		s.tiles = ids;
-		if ( save( s ) != 0 ) return o.failed( "could not save " & file(), arguments.asJson );
+		if ( save( s ) != 0 ) return o.failed( "could not save " & file(), false );
 		invalidateListCache();
-		return o.say( "ok", { tile: tile }, arguments.asJson, [ "Added " & label & " (" & i & "). It shows at the end of the tiles." ] );
+		return o.say( "ok", { tile: tile }, false, [ "Added " & label & " (" & i & "). It shows at the end of the tiles." ] );
 	}
 
 	/**
@@ -492,23 +491,22 @@ class Quick {
 	 * @param id The tile id.
 	 * @param yes Whether --yes was given (without it this only shows the plan).
 	 * @param dry Whether --dry-run was given.
-	 * @param asJson Whether to answer as JSON.
 	 *
 	 * @return The exit code.
 	 */
-	function customRm( id, yes, dry, asJson ) {
-		var o = variables.out.sub( "quick custom" );
+	function customRm( id, yes = false, dry = false ) {
+		var o = variables.out;
 		var s = saved();
 		var keep = [];
 		var found = false;
 		for ( var m in s.custom ) { if ( isStruct( m ) && structKeyExists( m, "id" ) && compare( m.id, arguments.id ) == 0 ) found = true; else keep.append( m ); }
-		if ( !found ) return o.precondition( "no tile of yours named " & arguments.id, arguments.asJson );
-		if ( !arguments.yes || arguments.dry ) return o.plan( "remove the tile " & arguments.id, { removed: arguments.id }, arguments.asJson, arguments.dry, [ "  " & file() ] );
+		if ( !found ) return o.precondition( "no tile of yours named " & arguments.id, false );
+		if ( !arguments.yes || arguments.dry ) return o.plan( "remove the tile " & arguments.id, { removed: arguments.id }, false, arguments.dry, [ "  " & file() ] );
 		s.custom = keep;
 		if ( isArray( s.tiles ) ) { var ids = []; for ( var x in s.tiles ) if ( compare( x, arguments.id ) != 0 ) ids.append( x ); s.tiles = ids; }
-		if ( save( s ) != 0 ) return o.failed( "could not save " & file(), arguments.asJson );
+		if ( save( s ) != 0 ) return o.failed( "could not save " & file(), false );
 		invalidateListCache();
-		return o.say( "ok", { removed: arguments.id }, arguments.asJson, [ "Removed " & arguments.id ] );
+		return o.say( "ok", { removed: arguments.id }, false, [ "Removed " & arguments.id ] );
 	}
 
 	/**
@@ -516,44 +514,17 @@ class Quick {
 	 *
 	 * @param yes Whether --yes was given.
 	 * @param dry Whether --dry-run was given.
-	 * @param asJson Whether to answer as JSON.
 	 *
 	 * @return The exit code.
 	 */
-	function reset( yes, dry, asJson ) {
-		var o = variables.out.sub( "quick reset" );
+	function reset( yes = false, dry = false ) {
+		var o = variables.out;
 		var data = { tiles: catalog().default };
-		if ( !arguments.yes || arguments.dry ) return o.plan( "show the default tiles again", data, arguments.asJson, arguments.dry, [ "  " & catalog().default.toList( ", " ) ] );
+		if ( !arguments.yes || arguments.dry ) return o.plan( "show the default tiles again", data, false, arguments.dry, [ "  " & catalog().default.toList( ", " ) ] );
 		var s = saved();
 		s.tiles = "";
-		if ( save( s ) != 0 ) return o.failed( "could not save " & file(), arguments.asJson );
+		if ( save( s ) != 0 ) return o.failed( "could not save " & file(), false );
 		invalidateListCache();
-		return o.say( "ok", data, arguments.asJson, [ "The default tiles are back." ] );
-	}
-
-	/**
-	 * The router.
-	 *
-	 * @param words What follows `quick`.
-	 * @param options The flags (label, glyph, on, off, state, action, yes, dry-run).
-	 * @param asJson Whether to answer as JSON.
-	 *
-	 * @return The exit code.
-	 */
-	function run( words, options = {}, asJson = false ) {
-		var w = arguments.words;
-		var verb = w.len() ? w[ 1 ] : "list";
-		var rest = [];
-		for ( var i = 2; i <= w.len(); i++ ) rest.append( w[ i ] );
-		var yes = structKeyExists( arguments.options, "yes" );
-		var dry = structKeyExists( arguments.options, "dry-run" );
-		var force = structKeyExists( arguments.options, "force" );
-		if ( compare( verb, "list" ) == 0 && rest.len() <= 1 ) return list( arguments.asJson, rest.len() ? rest[ 1 ] : "", force );
-		if ( compare( verb, "toggle" ) == 0 && rest.len() == 1 ) return toggle( rest[ 1 ], dry, arguments.asJson );
-		if ( compare( verb, "tiles" ) == 0 && rest.len() <= 1 ) return tiles( rest.len() ? listToArray( rest[ 1 ], "," ) : [], yes, dry, arguments.asJson );
-		if ( compare( verb, "reset" ) == 0 && !rest.len() ) return reset( yes, dry, arguments.asJson );
-		if ( compare( verb, "custom" ) == 0 && rest.len() == 2 && compare( rest[ 1 ], "add" ) == 0 ) return customAdd( rest[ 2 ], arguments.options, yes, dry, arguments.asJson );
-		if ( compare( verb, "custom" ) == 0 && rest.len() == 2 && compare( rest[ 1 ], "rm" ) == 0 ) return customRm( rest[ 2 ], yes, dry, arguments.asJson );
-		return variables.out.usage( "unknown quick command. " & new bxos.CommandSpec().usage( "quick" ), arguments.asJson );
+		return o.say( "ok", data, false, [ "The default tiles are back." ] );
 	}
 }
