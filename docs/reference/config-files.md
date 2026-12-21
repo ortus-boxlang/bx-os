@@ -52,7 +52,7 @@ summary: Where BxOS keeps things.
 | `~/.config/hypr/bxos.lua` | generated Hyprland module (never edit); `hyprland.lua` is yours |
 | `~/.agents/skills/` | the agent skills store, linked into each agent |
 | `~/.config/systemd/user/bxos-*.service` | night shift, AirPlay, update check, cloud mounts |
-| `~/.cache/bxos/install.log` | the installer's log |
+| `~/.local/share/bxos/home/logs/install.log` | the web installer's transcript (a plain file of its own; the stage lines are also in `bxos.log`) |
 | `~/Videos/bxos-YYYYMMDD-HHMMSS.mp4` | screen recordings (`bxos record`; `BXOS_VIDEOS` changes the folder) |
 
 Every file BxOS writes goes through one safe writer: atomic replace, a backup, a journal, and a **drift** check. A file you changed is kept and reported as drifted. `bxos config diff NAME` shows how it differs from what BxOS would write.
