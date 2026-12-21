@@ -39,7 +39,7 @@ flowchart LR
 | A `bxos` command | [Add a command](add-a-command.md) | `docs/reference/cli.json`, `src/bxos/Entry.bx`, one class in `src/bxos/` |
 | A color theme | [Add a theme](add-a-theme.md) | a folder in `src/resources/themes/` |
 | An app in the catalog | [Add an app](add-an-app.md) | `src/resources/catalog/apps.json` |
-| A keyboard shortcut | [Add a shortcut](add-a-shortcut.md) | one row in `src/bxos/Shortcuts.bx` |
+| A keyboard shortcut | [Add a shortcut](add-a-shortcut.md) | one row in `src/bxos/models/keys/Shortcuts.bx` |
 | A page in the setup wizard | [Wizard pages](wizard-pages.md) | `src/resources/wizard/` (see the page) |
 | A panel or widget in the bar | [Noctalia plugins](noctalia-plugins.md) | a folder in `src/resources/templates/noctalia-plugins/` |
 | An agent skill, MCP server or agent | [Skills, MCP and agents](skills-mcp-agents.md) | `skills/` |
