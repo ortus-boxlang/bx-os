@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Catalog commands against the embedded catalog. Usage: catalog-test.sh [binary]
 . "$(dirname "$0")/lib/harness.sh"
+# The checks below compare the embedded catalog with the source files, which list every app, so they run for x86_64 (the CPU that has them all).
+# An aarch64 machine leaves out the x86_64-only apps; that is checked further down with BXOS_CPU set per call, which wins over this line.
+export BXOS_CPU=x86_64
 code() { set +e; "$@" >/dev/null 2>&1; local rc=$?; set -e; echo "$rc"; }
 # The Arch view of the catalog: what each app is (apps.json) with how Arch installs it (install/arch.json) merged in, as bxos loads it.
 cat="$tmp/catalog-arch.json"
