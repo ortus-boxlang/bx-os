@@ -1,17 +1,28 @@
-// `bxos doctor` (alias `prerequisites`): one status line per tool BxOS relies on, read-only.
-//   ok   git 2.50.1
-//   miss jq (install: sudo pacman -S jq)
-//   ok   matchbox 0.14.0 (compiles BxOS)
-// Two groups: the workstation tools (git, curl, unzip, jq, Java 21, mvm, bvm, BoxLang) and the native build tools (Rust, Cargo, MatchBox).
-// A missing tool, a Java that is not 21, or a MatchBox that cannot compile BxOS (stable and snapshot builds have no terminal UI yet)
-// is `miss` with the command that fixes it (owner decision: the toolchain must be able to build BxOS).
-// Exit 0 when every tool is there, 4 when one is missing. `--json`: data { ok, tools: [ { id, group, name, ok, version, detail, fix } ] }.
-// `--dev` adds the developer group: git name and email, an SSH key, the SSH agent, commit signing, a container engine, the scheduler and an editor.
-// They are advice (`warn`, with the command that sets them up) and never change the exit code; their rows have advice: true.
-// In full OS mode (bxos.util.FullOs) a `system` group adds the full-os row: the edition and image, or what is wrong with the marker (advice too).
-// The Proc runner can be injected for tests, like the other commands.
-class Doctor {
-	function init( cli, runner = "" ) {
+/**
+ * `bxos doctor` (alias `prerequisites`): one status line per tool BxOS relies on, read-only.
+ *   ok   git 2.50.1
+ *   miss jq (install: sudo pacman -S jq)
+ *   ok   matchbox 0.14.0 (compiles BxOS)
+ * Two groups: the workstation tools (git, curl, unzip, jq, Java 21, mvm, bvm, BoxLang) and the native build tools (Rust, Cargo, MatchBox).
+ * A missing tool, a Java that is not 21, or a MatchBox that cannot compile BxOS (stable and snapshot builds have no terminal UI yet)
+ * is `miss` with the command that fixes it (owner decision: the toolchain must be able to build BxOS).
+ * Exit 0 when every tool is there, 4 when one is missing. `--json`: data { ok, tools: [ { id, group, name, ok, version, detail, fix } ] }.
+ * `--dev` adds the developer group: git name and email, an SSH key, the SSH agent, commit signing, a container engine, the scheduler and an editor.
+ * They are advice (`warn`, with the command that sets them up) and never change the exit code; their rows have advice: true.
+ * In full OS mode (bxos.util.FullOs) a `system` group adds the full-os row: the edition and image, or what is wrong with the marker (advice too).
+ * The Proc runner can be injected for tests, like the other commands.
+ * It never prints or exits. Used by bxos.commands.Doctor and bxos.commands.Prerequisites.
+ */
+class extends="bxos.core.BaseModel" {
+	/**
+	 * Creates the model.
+	 *
+	 * @param cli The bxos.util.Cli of this run (the scheduler check needs it).
+	 * @param runner A command runner for tests (default: run real programs).
+	 *
+	 * @return The model.
+	 */
+	function init( cli = "", runner = "" ) {
 		variables.cli = arguments.cli;
 		variables.proc = new bxos.util.Proc( arguments.runner );
 		return this;
@@ -131,7 +142,7 @@ class Doctor {
 		var engines = [ "podman", "docker" ].filter( function( e ) { return variables.proc.has( e ); } );
 		rows.append( advice( "containers", engines.len() > 0, engines.len() ? versionOf( engines[ 1 ] ) : "", engines.len() ? engines[ 1 ] : "no podman or docker", installHint( "podman" ) ) );
 		// the scheduler: installed, and no task failing
-		var sc = new bxos.Scheduler( variables.cli, variables.proc.runner() );
+		var sc = new bxos.models.scheduler.Scheduler( variables.cli, variables.proc.runner() );
 		var failing = sc.load().filter( function( t ) { var h = sc.history( t.name, 1 ); return ( t.enabled ?: true ) && h.len() && ( h[ 1 ].status == "failed" || h[ 1 ].status == "timeout" ); } ).map( function( t ) { return t.name; } );
 		var inst = sc.isInstalled();
 		rows.append( advice( "scheduler", inst && !failing.len(), "", !inst ? "not installed" : ( failing.len() ? "failing: " & failing.toList( ", " ) : "running its tasks" ), !inst ? "bxos scheduler install --yes" : "bxos scheduler show " & failing[ 1 ] ) );
@@ -154,7 +165,14 @@ class Doctor {
 		return r;
 	}
 
-	function run( asJson, dev = false ) {
+	/**
+	 * Checks every tool BxOS needs, one row each.
+	 *
+	 * @param dev True to add the developer advice rows (git identity, SSH, signing, containers, scheduler, editor).
+	 *
+	 * @return A say result: data { ok, tools } and one line per tool; code precondition when a required tool is missing.
+	 */
+	function run( dev = false ) {
 		var ws = "workstation"; var nb = "native";
 		var rows = [
 			tool( "git", ws, "git" ), tool( "curl", ws, "curl" ), tool( "unzip", ws, "unzip", "-v" ), tool( "jq", ws, "jq" ),
@@ -177,7 +195,7 @@ class Doctor {
 			lines.append( line( r ) );
 		}
 		var code = missing.len() ? "precondition" : "ok";
-		return variables.cli.say( "doctor", code, { ok: !missing.len(), tools: rows }, arguments.asJson, lines );
+		return say( code, { ok: !missing.len(), tools: rows }, lines );
 	}
 
 	// "ok   git 2.50.1", "miss jq (install: sudo pacman -S jq)", "ok   matchbox 0.14.0 (compiles BxOS)".

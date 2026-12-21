@@ -1,0 +1,43 @@
+/**
+ * `bxos system update`: A snapshot first, then the repository packages, the AUR packages, or both (the default).
+ * A thin handler: it checks that at most one of --repo, --aur and --all was typed and hands the run to bxos.models.update.Update,
+ * showing each step as it starts.
+ */
+class extends="bxos.core.BaseCommand" {
+
+	/**
+	 * Describes the command for help, the docs and input checking.
+	 *
+	 * @return The command description (see bxos.core.CommandSchema).
+	 */
+	function describe() {
+		return {
+			summary: "Updates the system packages: a snapshot first (snapper or timeshift when present), then the repository packages, the AUR packages, or both (the default). A plan until --yes.",
+			mutates: true,
+			arguments: [],
+			flags: [
+				{ name: "repo", type: "bool", desc: "Only the repository packages" },
+				{ name: "aur", type: "bool", desc: "Only the AUR packages (yay or paru)" },
+				{ name: "all", type: "bool", desc: "The repository and the AUR packages (the default)" }
+			],
+			examples: [ "bxos system update", "bxos system update --repo --yes", "bxos system update --aur --dry-run" ]
+		};
+	}
+
+	/**
+	 * Runs the command.
+	 *
+	 * @param input The checked CommandInput.
+	 *
+	 * @return The exit code.
+	 */
+	function run( input ) {
+		var scopes = [ "repo", "aur", "all" ].filter( function( name ) { return input.flag( name ); } );
+		if ( scopes.len() > 1 ) return variables.out.say( "usage", { error: "give only one of --repo, --aur and --all" }, input.isJson(), [ "error: give only one of --repo, --aur and --all", usageLine() ] );
+		// A config snapshot first (quiet, never stops the command), as Entry did before the router.
+		if ( input.isYes() && !input.isDryRun() ) new bxos.BackupConfig( variables.cli ).autoSnapshot( "before " & variables.path );
+		var model = new bxos.models.update.Update( variables.cli );
+		if ( !input.isJson() ) model.onProgress( function( line ) { println( line ); } );
+		return show( model.systemUpdate( input.isYes(), scopes.len() ? scopes[ 1 ] : "all", input.isDryRun() ), input );
+	}
+}

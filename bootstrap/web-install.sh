@@ -17,7 +17,7 @@ set -Eeuo pipefail
 
 BASE="${BXOS_BASE_URL:-https://downloads.ortussolutions.com/ortussolutions/bxos}"
 # The channel when none is asked for. The stable channel only exists once a v* tag has been published, so until the first one it is beta;
-# flip this to stable (and the same default in src/bxos/Update.bx) with the first release.
+# flip this to stable (and the same default in src/bxos/models/update/Update.bx) with the first release.
 DEFAULT_CHANNEL=beta
 CHANNEL="${BXOS_CHANNEL:-$DEFAULT_CHANNEL}"
 YES=no; ANSWERS=""; WIZARD=yes; DRY=no; MB_REPO_FLAG=no; MB_SNAPSHOT_FLAG=no; MB_BRANCH_FLAG=no

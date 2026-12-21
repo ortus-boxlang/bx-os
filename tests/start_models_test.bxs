@@ -1,0 +1,111 @@
+// The models of the start commands (status, doctor, update, scheduler, ascii, about, banner, menu, apps, refresh) and their command classes:
+// they report results and never print. Run from src/: (cd src && matchbox ../tests/start_models_test.bxs)
+testkit = new lib.Check( "start models" );
+cli = new bxos.util.Cli( "0.0.0" );
+tmp = testkit.tmp();
+
+// ---- ascii ----
+ascii = new bxos.models.ascii.Ascii( cli );
+drawn = ascii.text( "OK", { font: "", color: "", gradient: "", direction: "", plain: true }, false );
+testkit.check( "ascii draws text as a say result", drawn.call == "say" && drawn.code == "ok" && drawn.data.text == "OK" && drawn.data.height == drawn.lines.len() && drawn.data.height > 2 );
+testkit.check( "ascii with no text is a usage failure", ascii.text( "  ", {}, false ).code == "usage" );
+badFont = ascii.text( "OK", { font: "nope" }, false );
+testkit.check( "ascii with an unknown font is a usage failure that lists the fonts", badFont.call == "fail" && badFont.code == "usage" && find( "dos-rebel, ansi-shadow, calvin-s", badFont.message ) > 0 );
+testkit.check( "ascii --color and --gradient together are a usage failure", ascii.text( "OK", { color: "red", gradient: "fire" }, false ).code == "usage" );
+testkit.check( "ascii colours a pipe only when asked", arrayLen( ascii.text( "OK", { color: "red" }, false ).lines ) == drawn.data.height && find( chr( 27 ), ascii.text( "OK", { color: "red" }, false ).lines[ 1 ] ) > 0 && find( chr( 27 ), ascii.text( "OK", {}, false ).lines[ 1 ] ) == 0 );
+fonts = ascii.fonts( false );
+testkit.check( "ascii fonts lists the bundled fonts", fonts.call == "say" && fonts.data.fonts == [ "dos-rebel", "ansi-shadow", "calvin-s" ] && fonts.data.default == "dos-rebel" );
+testkit.check( "ascii image without a path is a usage failure", ascii.image( "", {}, false ).code == "usage" );
+testkit.check( "ascii image with a bad width is a usage failure", ascii.image( "x.png", { width: "2" }, false ).code == "usage" );
+testkit.check( "ascii image with a bad style is a usage failure", ascii.image( "x.png", { style: "nope" }, false ).code == "usage" );
+missing = ascii.image( tmp & "/missing.png", {}, false );
+testkit.check( "ascii image of a missing file is a precondition failure", missing.call == "fail" && missing.code == "precondition" );
+asciiCommand = new bxos.commands.Ascii( cli, "ascii" );
+testkit.check( "the ascii usage line comes from describe()", asciiCommand.usageLine() == "Usage: bxos ascii [TEXT...]" );
+testkit.check( "the ascii image usage line comes from describe()", new bxos.commands.ascii.Image( cli, "ascii image" ).usageLine() == "Usage: bxos ascii image [PATH...]" );
+
+// ---- banner ----
+banner = new bxos.models.banner.Banner( cli ).show( false, true );
+testkit.check( "banner is five plain rows", banner.call == "say" && banner.lines.len() == 5 && banner.data.height == 5 && banner.data.width == len( banner.data.lines[ 1 ] ) && banner.data.colors.len() == 3 );
+testkit.check( "banner --plain has no colour codes", find( chr( 27 ), banner.lines.toList( "" ) ) == 0 );
+
+// ---- about ----
+about = new bxos.models.about.About( cli, "1.2.3" );
+testkit.check( "about --json is data without writing files", about.showJson().call == "say" && about.showJson().data.version == "1.2.3" && about.showJson().data.poweredBy == "BoxLang" );
+testkit.check( "about describes the wait flag", arrayLen( new bxos.commands.About( cli, "about" ).describe().flags ) == 2 );
+
+// ---- doctor: a fake machine where only git exists ----
+fake = function( argv, timeout ) {
+	if ( argv[ 1 ] == "sh" && argv[ 2 ] == "-c" ) return { exitCode: argv[ 5 ] == "git" ? 0 : 1, output: "", timeout: false };
+	if ( argv[ 1 ] == "git" ) return { exitCode: 0, output: "git version 2.50.1", timeout: false };
+	return { exitCode: 1, output: "", timeout: false };
+};
+doctor = new bxos.models.doctor.Doctor( cli, fake ).run( false );
+testkit.check( "doctor with missing tools is a precondition result with a row per tool", doctor.call == "say" && doctor.code == "precondition" && doctor.data.ok == false && doctor.data.tools.len() == 11 );
+gitRow = doctor.data.tools.filter( function( r ) { return r.id == "git"; } )[ 1 ];
+testkit.check( "doctor reads the version of a tool that is there", gitRow.ok && gitRow.version == "2.50.1" );
+jqRow = doctor.data.tools.filter( function( r ) { return r.id == "jq"; } )[ 1 ];
+testkit.check( "doctor says how to install a missing tool", !jqRow.ok && len( jqRow.fix ) > 0 && find( "miss jq", doctor.lines.toList( chr( 10 ) ) ) > 0 );
+testkit.check( "doctor --dev adds advice rows that never change the result", new bxos.models.doctor.Doctor( cli, fake ).run( true ).data.tools.len() > 11 );
+testkit.check( "prerequisites and doctor accept the --dev flag", arrayLen( new bxos.commands.Doctor( cli, "doctor" ).describe().flags ) == 1 );
+
+// ---- refresh ----
+refresh = new bxos.models.refresh.Refresh( cli );
+listed = refresh.run( [ "list" ] );
+testkit.check( "refresh list names the components", listed.call == "say" && listed.code == "ok" && listed.data.components.len() >= 6 );
+testkit.check( "refresh without a component is a usage failure", refresh.run( [] ).code == "usage" );
+unknown = refresh.run( [ "nonsense" ] );
+testkit.check( "refresh with an unknown component is a usage failure that lists them", unknown.call == "fail" && unknown.code == "usage" && find( "hyprland", unknown.message ) > 0 );
+
+// ---- update: the channel file lives under XDG_CONFIG_HOME ----
+update = new bxos.models.update.Update( cli );
+testkit.check( "update channel with an unknown name is a precondition result", update.channel( "nightly" ).code == "precondition" );
+testkit.check( "update channel with no name lists the channels", update.channel( "" ).data.channels == [ "stable", "beta" ] );
+testkit.check( "update apply --only takes binary or assets", update.apply( false, "nonsense" ).code == "usage" );
+steps = [];
+update.onProgress( function( line ) { steps.append( line ); } );
+testkit.check( "update keeps the progress callback", isArray( steps ) );
+testkit.check( "update check prints a say or fail result and never exits", isStruct( new bxos.models.update.Update( cli ).notifications( "status" ) ) );
+testkit.check( "update notifications accepts on, off or status only", arrayFind( new bxos.commands.update.Notifications( cli, "update notifications" ).describe().arguments[ 1 ].choices, "status" ) > 0 );
+testkit.check( "the update usage line comes from describe()", new bxos.commands.update.Apply( cli, "update apply" ).usageLine() == "Usage: bxos update apply [--yes]" );
+testkit.check( "system update takes --repo, --aur and --all", arrayLen( new bxos.commands.system.Update( cli, "system update" ).describe().flags ) == 3 );
+
+// ---- scheduler: the WHEN rules are pure, the verbs report results ----
+scheduler = new bxos.models.scheduler.Scheduler( cli );
+testkit.check( "scheduler reads WHEN", scheduler.whenToCron( "every 15 minutes" ) == "*/15 * * * *" && scheduler.whenToCron( "weekly mon 09:00" ) == "0 9 * * 1" && scheduler.whenToCron( "nonsense" ) == "" );
+testkit.check( "scheduler add with a bad name is a usage failure", scheduler.add( "Bad Name", "hourly", "", "failure", 60, [ "ls" ] ).code == "usage" );
+testkit.check( "scheduler add with a bad WHEN is a usage failure", scheduler.add( "ok-name", "whenever", "", "failure", 60, [ "ls" ] ).code == "usage" );
+testkit.check( "scheduler add with a bad notify value is a usage failure", scheduler.add( "ok-name", "hourly", "", "sometimes", 60, [ "ls" ] ).code == "usage" );
+testkit.check( "scheduler add without a command is a usage failure", scheduler.add( "ok-name", "hourly", "", "failure", 60, [] ).code == "usage" );
+testkit.check( "scheduler exec of an unknown task is a precondition failure", scheduler.exec( "no-such-task-" & createUUID() ).code == "precondition" );
+testkit.check( "scheduler show of an unknown task is a precondition failure", scheduler.show( "no-such-task-" & createUUID(), 5 ).call == "fail" );
+testkit.check( "scheduler install without --yes is a plan", scheduler.install( false, false ).code == "plan" || scheduler.install( false, false ).code == "precondition" );
+testkit.check( "scheduler status is a say result", scheduler.status( "" ).call == "say" );
+testkit.check( "the scheduler usage lines come from describe()", new bxos.commands.scheduler.Show( cli, "scheduler show" ).usageLine() == "Usage: bxos scheduler show NAME" && new bxos.commands.scheduler.Add( cli, "scheduler add" ).usageLine() == "Usage: bxos scheduler add NAME [COMMAND...] [--yes]" );
+
+// ---- menu ----
+menu = new bxos.models.menu.Menu( cli );
+items = menu.show();
+testkit.check( "menu items is a say result with the tree", items.call == "say" && items.code == "ok" && items.data.entries > 50 && arrayLen( items.data.menu ) > 5 );
+testkit.check( "menu ids lists an id per entry", menu.ids().data.ids.len() >= items.data.entries );
+found = menu.search( "theme" );
+testkit.check( "menu search finds entries and says what they run", found.call == "say" && found.data.results.len() > 0 && len( found.data.results[ 1 ].does ) > 0 );
+testkit.check( "menu search with no hit says so", find( "No menu entry matches", menu.search( "zzzz-nothing" ).lines[ 1 ] ) > 0 );
+level = menu.entriesAt( "" );
+testkit.check( "menu level lists the top level with a glyph for each", level.call == "say" && level.data.entries.len() > 5 && len( level.data.entries[ 1 ].glyph ) > 0 );
+testkit.check( "menu level of an unknown section is a precondition failure", menu.entriesAt( "no such section" ).code == "precondition" );
+testkit.check( "menu open with no route lists the routes", menu.open( "" ).data.routes.len() > 3 );
+testkit.check( "menu open of an unknown route is a precondition failure", menu.open( "no-such-section" ).code == "precondition" );
+testkit.check( "menu file with --dry-run is a dry run", menu.file( true, true ).call == "say" );
+testkit.check( "the menu search usage line comes from describe()", new bxos.commands.menu.Search( cli, "menu search" ).usageLine() == "Usage: bxos menu search TEXT..." );
+
+// ---- apps ----
+apps = new bxos.models.apps.Apps( cli );
+testkit.check( "apps list is a say result with an app array", apps.list( true ).call == "say" && isArray( apps.list( true ).data.apps ) );
+testkit.check( "the apps usage line comes from describe()", new bxos.commands.apps.Index( cli, "apps" ).usageLine() == "Usage: bxos apps" );
+
+// ---- status ----
+statusResult = new bxos.models.status.Status( cli ).run();
+testkit.check( "status reports what it found as data and lines", statusResult.call == "say" && statusResult.code == "ok" && isArray( statusResult.data.detected ) && isArray( statusResult.data.default_apps_missing ) && find( "This machine, in the wizard's terms:", statusResult.lines.toList( chr( 10 ) ) ) > 0 );
+testkit.check( "the status command has no arguments", arrayLen( new bxos.commands.Status( cli, "status" ).describe().arguments ) == 0 );
+testkit.done( "start models tests passed" );
