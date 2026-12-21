@@ -45,4 +45,22 @@ expect( "unsafe script argument", c, "unsafe script argument" );
 c = copyOf( good ); c.apps[1].source = "script"; c.apps[1].script = { url: "https://x.com/i.sh", shell: "zsh" };
 expect( "unknown script shell", c, "script shell must be sh or bash" );
 
+// Per-CPU install entries: cpus and an override named after a CPU (pure, on a tiny catalog)
+function hasErr( list, needle ) { for ( var x in list ) if ( findNoCase( needle, x ) ) return true; return false; }
+testkit.check( "unknown cpu", hasErr( catalogClass.cpuErrors( { source: "aur", cpus: [ "riscv64" ] } ), "unknown cpu riscv64" ) );
+testkit.check( "empty cpus", hasErr( catalogClass.cpuErrors( { source: "aur", cpus: [] } ), "non-empty list" ) );
+testkit.check( "override must be an object", hasErr( catalogClass.cpuErrors( { source: "aur", aarch64: "vicinae" } ), "must be an object" ) );
+testkit.check( "tier cannot be set per CPU", hasErr( catalogClass.cpuErrors( { source: "aur", aarch64: { tier: "default" } } ), "tier cannot be set per CPU" ) );
+testkit.check( "override for a CPU the app skips", hasErr( catalogClass.cpuErrors( { source: "aur", cpus: [ "x86_64" ], aarch64: { targets: [ "a" ] } } ), "not in cpus" ) );
+testkit.check( "a good entry has no cpu errors", catalogClass.cpuErrors( { source: "aur", targets: [ "a-bin" ], cpus: [ "x86_64", "aarch64" ], aarch64: { targets: [ "a" ] } } ).len() == 0 );
+tiny = { apps: [ { id: "one" }, { id: "two" }, { id: "three" } ] };
+inst = { apps: { one: { source: "aur", targets: [ "one-bin" ], aarch64: { targets: [ "one" ] } }, two: { source: "aur", targets: [ "two" ], cpus: [ "x86_64" ] }, three: { source: "pacman", targets: [ "three" ] } } };
+arm = catalogClass.withInstall( copyOf( tiny ), inst, "arch", "aarch64" );
+testkit.check( "aarch64 takes the override", arm.apps[1].targets[1] == "one" && !structKeyExists( arm.apps[1], "aarch64" ) );
+testkit.check( "an x86_64-only app is unavailable on aarch64", arm.apps.len() == 2 && arrayFind( arm.unavailable, "two" ) && arrayFind( arm.unavailable_cpu, "two" ) && arm.cpu == "aarch64" );
+x86 = catalogClass.withInstall( copyOf( tiny ), inst, "arch", "x86_64" );
+testkit.check( "x86_64 keeps the entry as written", x86.apps.len() == 3 && x86.apps[1].targets[1] == "one-bin" && x86.unavailable_cpu.len() == 0 );
+any = catalogClass.withInstall( copyOf( tiny ), inst, "arch" );
+testkit.check( "no CPU keeps every app", any.apps.len() == 3 );
+
 testkit.done( "catalog check negative tests passed" );

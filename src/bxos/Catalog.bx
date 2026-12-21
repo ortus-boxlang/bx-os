@@ -3,7 +3,12 @@
 // each app gets the install entry's source, targets, repo, pkgbuild, aur_targets, script and verified_on (and its tier or note when the
 // entry overrides them). Web apps need no install entry. An app the distribution file does not list is left out of `apps` and named in
 // `unavailable`, so nothing offers what cannot be installed here.
-//   load( distro = "" )     the merged catalog for a distribution (util.Distro().catalogName() by default)
+// Per CPU: an install entry may hold `cpus` (the CPUs it installs on; every CPU when absent) and an override object named after a CPU
+// (`"aarch64": { "source": "aur", "targets": [...] }`) whose keys replace the entry's on that CPU. An app with no build for this machine's
+// CPU is left out of `apps` and named in `unavailable` and `unavailable_cpu`.
+//   load( distro = "", cpu = "" )  the merged catalog for a distribution (util.Distro().catalogName() by default) and CPU (cpu() by default)
+//   cpu()                   this machine's CPU: x86_64 or aarch64 (BXOS_CPU overrides it)
+//   cpus()                  the CPUs an install entry may name
 //   install( distro )       the raw install file
 //   distros()               the distributions that have an install file
 //   checkAll()              check() on every distribution plus the install files themselves: { errors, warnings, coverage }
@@ -36,28 +41,112 @@ class Catalog {
 		return f;
 	}
 
-	function load( distro = "" ) {
+	/**
+	 * The merged catalog for a distribution and a CPU.
+	 *
+	 * @param distro The install file to merge (arch, suse, debian, ubuntu); this machine's distribution when empty.
+	 * @param cpu The CPU to pick entries for (x86_64 or aarch64); this machine's CPU when empty.
+	 *
+	 * @return The catalog with `apps`, `unavailable`, `unavailable_cpu`, `distro` and `cpu`.
+	 */
+	function load( distro = "", cpu = "" ) {
 		var name = len( arguments.distro ) ? arguments.distro : new bxos.util.Distro().catalogName();
 		var cat = jsonDeserialize( new bxos.CatalogData().json() );
-		return withInstall( cat, install( name ), name );
+		return withInstall( cat, install( name ), name, len( arguments.cpu ) ? arguments.cpu : cpu() );
 	}
 
-	// The shared catalog with one install file merged in (pure).
-	function withInstall( cat, inst, name ) {
+	/**
+	 * The CPUs an install entry may name in `cpus` or as an override key.
+	 *
+	 * @return The CPU names BxOS builds for.
+	 */
+	function cpus() { return [ "x86_64", "aarch64" ]; }
+
+	/**
+	 * This machine's CPU, read once per Catalog: BXOS_CPU when set, else /proc/sys/kernel/arch, else `uname -m` (arm64 is read as aarch64).
+	 *
+	 * @return The CPU name, such as x86_64 or aarch64.
+	 */
+	function cpu() {
+		if ( len( variables.machineCpu ?: "" ) ) return variables.machineCpu;
+		var m = new bxos.util.Env().named( "cpu", "" );
+		if ( !len( m ) && fileExists( "/proc/sys/kernel/arch" ) ) m = trim( fileRead( "/proc/sys/kernel/arch" ) );
+		if ( !len( m ) ) m = trim( new bxos.util.Proc().exec( [ "uname", "-m" ], 10 ).output );
+		variables.machineCpu = m == "arm64" ? "aarch64" : m;
+		return variables.machineCpu;
+	}
+
+	/**
+	 * One install entry as it applies on a CPU: the CPU's override merged over it (pure).
+	 *
+	 * @param entry The install entry.
+	 * @param cpu The CPU; no override is applied when empty.
+	 *
+	 * @return A copy of the entry with the override's keys in place and the override objects removed.
+	 */
+	function entryFor( entry, cpu ) {
+		var e = duplicate( arguments.entry );
+		if ( len( arguments.cpu ) && isStruct( e[ arguments.cpu ] ?: "" ) ) structAppend( e, e[ arguments.cpu ], true );
+		for ( var c in cpus() ) structDelete( e, c );
+		return e;
+	}
+
+	/**
+	 * The shared catalog with one install file merged in (pure).
+	 *
+	 * @param cat The shared catalog (apps.json).
+	 * @param inst The install file of the distribution.
+	 * @param name The distribution's name.
+	 * @param cpu The CPU to pick entries for; every entry is kept as it is when empty.
+	 *
+	 * @return The catalog with `apps`, `unavailable` (no entry here or no build for the CPU), `unavailable_cpu` (no build for the CPU),
+	 * `distro` and `cpu`.
+	 */
+	function withInstall( cat, inst, name, cpu = "" ) {
 		var entries = arguments.inst.apps ?: {};
 		var keep = [];
 		var gone = [];
+		var noCpu = [];
 		for ( var a in arguments.cat.apps ) {
 			if ( ( a.source ?: "" ) == "web" ) { keep.append( a ); continue; }
 			if ( !structKeyExists( entries, a.id ) ) { gone.append( a.id ); continue; }
-			var e = entries[ a.id ];
+			var e = entryFor( entries[ a.id ], arguments.cpu );
+			if ( len( arguments.cpu ) && isArray( e.cpus ?: "" ) && !arrayFind( e.cpus, arguments.cpu ) ) { gone.append( a.id ); noCpu.append( a.id ); continue; }
 			for ( var k in [ "source", "targets", "repo", "pkgbuild", "aur_targets", "script", "verified_on", "tier", "note", "conflicts", "provides" ] ) if ( structKeyExists( e, k ) ) a[ k ] = e[ k ];
 			keep.append( a );
 		}
 		arguments.cat.apps = keep;
 		arguments.cat.unavailable = gone;
+		arguments.cat.unavailable_cpu = noCpu;
 		arguments.cat.distro = arguments.name;
+		arguments.cat.cpu = arguments.cpu;
 		return arguments.cat;
+	}
+
+	/**
+	 * What is wrong with an install entry's per-CPU fields (pure).
+	 *
+	 * @param entry The install entry.
+	 *
+	 * @return The error texts: `cpus` must be a non-empty list of known CPUs, an override must be an object of entry keys, and an app
+	 * may not have an override for a CPU it does not install on.
+	 */
+	function cpuErrors( entry ) {
+		var out = [];
+		var known = cpus();
+		if ( structKeyExists( arguments.entry, "cpus" ) ) {
+			if ( !isArray( arguments.entry.cpus ) || !arguments.entry.cpus.len() ) out.append( "cpus must be a non-empty list" );
+			else for ( var c in arguments.entry.cpus ) if ( !isSimpleValue( c ) || !arrayFind( known, c ) ) out.append( "unknown cpu " & ( isSimpleValue( c ) ? c : "(not text)" ) & " (" & known.toList( ", " ) & ")" );
+		}
+		var allowed = [ "source", "targets", "repo", "pkgbuild", "aur_targets", "script", "verified_on", "note", "conflicts", "provides" ];
+		for ( var c in known ) {
+			if ( !structKeyExists( arguments.entry, c ) ) continue;
+			var o = arguments.entry[ c ];
+			if ( !isStruct( o ) ) { out.append( c & " must be an object" ); continue; }
+			for ( var k in structKeyArray( o ) ) if ( !arrayFind( allowed, k ) ) out.append( c & ": " & k & " cannot be set per CPU" );
+			if ( isArray( arguments.entry.cpus ?: "" ) && !arrayFind( arguments.entry.cpus, c ) ) out.append( c & " has an override but is not in cpus" );
+		}
+		return out;
 	}
 
 	function find( cat, id ) {
@@ -83,10 +172,17 @@ class Catalog {
 				var v = inst.names[ n ];
 				if ( !isSimpleValue( v ) || ( len( v ) && !reFind( "^[a-zA-Z0-9@._+/:-]+$", v ) ) ) errors.append( d & ": unsafe package name for " & n );
 			}
-			var cat = load( d );
-			var r = check( cat );
-			for ( var e in r.errors ) errors.append( d & ": " & e );
-			for ( var w in r.warnings ) warnings.append( d & ": " & w );
+			for ( var id in structKeyArray( inst.apps ?: {} ) ) for ( var e in cpuErrors( inst.apps[ id ] ) ) errors.append( d & ": " & id & ": " & e );
+			var cat = {}; var seenErrors = []; var seenWarnings = [];
+			for ( var c in cpus() ) {
+				var cc = load( d, c );
+				var r = check( cc );
+				// the first CPU reports everything; another CPU only what differs from it
+				for ( var e in r.errors ) if ( c == "x86_64" || !arrayFind( seenErrors, e ) ) errors.append( d & ( c == "x86_64" ? "" : " (" & c & ")" ) & ": " & e );
+				for ( var w in r.warnings ) if ( c == "x86_64" || !arrayFind( seenWarnings, w ) ) warnings.append( d & ( c == "x86_64" ? "" : " (" & c & ")" ) & ": " & w );
+				if ( c == "x86_64" ) { cat = cc; seenErrors = r.errors; seenWarnings = r.warnings; }
+				else coverage[ d & "-" & c ] = { offered: cc.apps.len(), total: shared.apps.len(), unavailable: cc.unavailable };
+			}
 			coverage[ d ] = { offered: cat.apps.len(), total: shared.apps.len(), unavailable: cat.unavailable };
 		}
 		return { errors: errors, warnings: warnings, coverage: coverage };
