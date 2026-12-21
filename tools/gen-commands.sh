@@ -22,7 +22,7 @@ cd "$root/src"
 	echo '		switch ( path ) {'
 	find bxos/commands -name '*.bx' | LC_ALL=C sort | while read -r file; do
 		cls="${file%.bx}"; cls="${cls//\//.}"
-		words="$(echo "${file#bxos/commands/}" | sed -E 's/\.bx$//; s/([a-z0-9])([A-Z])/\1-\2/g' | tr 'A-Z/' 'a-z ' | sed -E 's/ index$//')"
+		words="$(echo "${file#bxos/commands/}" | sed -E 's/\.bx$//; s/_(\/|$)/\1/g; s/([a-z0-9])([A-Z])/\1-\2/g' | tr 'A-Z/' 'a-z ' | sed -E 's/ index$//')"
 		echo "			case \"$words\": return new $cls( cli, \"$words\" );"
 	done
 	echo '		}'
