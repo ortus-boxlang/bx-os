@@ -46,6 +46,22 @@ exec "$(dirname -- "$self")/bxos-native" "$@"
 LAUNCHER
 }
 
+# bxos_log LEVEL TEXT: appends one line to the unified BxOS log (logs/bxos.log in the BxOS home), in the format MatchBox writes, so the
+# installer's stages sit in the same file as the commands. Never fails the install; TEXT holds names and exit codes only.
+bxos_log() {
+	local file="${HOME:-/nonexistent}/.local/share/bxos/home/logs/bxos.log"
+	mkdir -p "${file%/*}" 2>/dev/null || return 0
+	printf '%s [%s] [bxos] %s\n' "$(date '+%Y-%m-%d %H:%M:%S.%3N')" "$1" "$2" >> "$file" 2>/dev/null || true
+}
+# run_stage LABEL COMMAND...: prints the stage banner, runs it and logs its start and exit code. Returns the command's exit code.
+run_stage() {
+	local label="$1" rc=0; shift
+	echo "== $label =="; bxos_log INFO "install: $label"
+	"$@" || rc=$?
+	if (( rc == 0 )); then bxos_log INFO "install: $label exit 0"; else bxos_log ERROR "install: $label exit $rc"; fi
+	return "$rc"
+}
+
 # Public words: no word = the whole install. Stage words re-run one stage. Internally the stages keep their old mode names.
 mode=full; yes=0; dry=0; force=0; binary_arg=""; mb_branch_arg=""; mb_branch_set=0; mb_source=0; mb_snapshot=0; mb_repo_arg=""; mb_repo_set=0
 # The MatchBox branch to install (default: the manifest's toolchain.matchbox.ref). Only [A-Za-z0-9._/@+-], no leading dash, no "..", no
@@ -542,11 +558,11 @@ if [[ "$mode" == full ]]; then
 		snapshot) mb_args+=(--snapshot) ;;
 		branch) mb_args+=(--matchbox-branch "$MB_BRANCH"); [[ -z "$MB_REPO_REQ" ]] || mb_args+=(--matchbox-repo "$MB_REPO_REQ") ;;
 	esac
-	echo "== 1/5 packages, yay and Rust =="; bash "$all_self" packages --yes || exit $?
-	echo "== 2/5 Java 21 check, mvm, MatchBox, bvm and BoxLang =="; bash "$all_self" toolchains --yes ${mb_args[@]+"${mb_args[@]}"} || exit $?
-	echo "== 3/5 the bxos binary =="; bash "$all_self" binary --yes || exit $?
-	echo "== 4/5 PATH in your shell files =="; bash "$all_self" path --yes || exit $?
-	echo "== 5/5 the core apps =="; bash "$all_self" core --yes || exit $?
+	run_stage "1/5 packages, yay and Rust" bash "$all_self" packages --yes || exit $?
+	run_stage "2/5 Java 21 check, mvm, MatchBox, bvm and BoxLang" bash "$all_self" toolchains --yes ${mb_args[@]+"${mb_args[@]}"} || exit $?
+	run_stage "3/5 the bxos binary" bash "$all_self" binary --yes || exit $?
+	run_stage "4/5 PATH in your shell files" bash "$all_self" path --yes || exit $?
+	run_stage "5/5 the core apps" bash "$all_self" core --yes || exit $?
 	if is_interactive; then
 		echo "Tools installed."
 		echo "== the setup wizard =="; bash "$all_self" wizard || exit $?

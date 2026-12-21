@@ -42,4 +42,10 @@ HOME="$ihome" "$ibin/bxos" about >/dev/null 2>&1; grep -q '\[INFO\] \[bxos\] abo
 [[ $(grep -c '\[bxos\] about exit' "$ihome/.local/share/bxos/home/logs/bxos.log") == 1 ]] || fail 'one line per command, not two'
 [[ ! -e "$ihome/.matchbox" ]] || fail 'the installer and the installed command left ~/.matchbox alone'
 out="$(HOME="$ihome" "$ibin/bxos" version)"; [[ "$out" == BxOS\ * ]] || fail "the installed command runs: $out"
+# the installer's stage helpers write the same log: start line, then the exit code, failures at ERROR (the two functions are cut out of install.sh and run alone)
+shome="$tmp/shome"; mkdir -p "$shome"
+HOME="$shome" bash -c "$(sed -n '/^bxos_log() {/,/^}/p;/^run_stage() {/,/^}/p' "$root/bootstrap/install.sh"); run_stage '3/5 the bxos binary' true; run_stage '4/5 PATH' bash -c 'exit 4'" >/dev/null || true
+slog="$shome/.local/share/bxos/home/logs/bxos.log"
+grep -q '\[INFO\] \[bxos\] install: 3/5 the bxos binary exit 0$' "$slog" || fail "an installer stage is logged: $(cat "$slog" 2>&1)"
+grep -q '\[ERROR\] \[bxos\] install: 4/5 PATH exit 4$' "$slog" || fail "a failed installer stage is logged at ERROR: $(cat "$slog" 2>&1)"
 echo "bxos home tests passed"

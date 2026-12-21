@@ -131,7 +131,7 @@ bxos boxlang matchbox log-level debug --yes
 
 `log-level` changes `logging.rootLevel` in the home config and leaves its comments alone. `env set` writes one line to `~/.matchbox.env` (mode 600) and `env unset` removes it. The first command to change something prints a plan, and `--yes` applies it. Values are never printed.
 
-BxOS writes the result of every command to its own MatchBox log, `~/.matchbox/logs/bxos.log`, as `[bxos] boxlang exit 4`. MatchBox keeps warnings and errors by default, so a normal run writes nothing and a failed precondition (exit 4) or a failure (exit 5 or 6) is recorded. To see every command, set the level of the `bxos` logger in `~/.matchbox/config/boxlang.json`:
+BxOS writes the result of every command to its own MatchBox log, `~/.local/share/bxos/home/logs/bxos.log`, as `[bxos] boxlang exit 4`. MatchBox keeps warnings and errors by default, so a normal run writes nothing and a failed precondition (exit 4) or a failure (exit 5 or 6) is recorded. To see every command, set the level of the `bxos` logger in `~/.local/share/bxos/home/config/boxlang.json`:
 
 ```json
 { "logging": { "loggers": { "bxos": { "level": "INFO" } } } }
