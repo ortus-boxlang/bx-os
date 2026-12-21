@@ -6,7 +6,7 @@ hidden: true
 
 # BxOS port status
 
-State on 2026-11-15 (version 0.11.0-dev, MatchBox 0.14.0 from the `develop` branch). The legacy v0.10.0 (Python and shell) tree is kept in `artifacts/legacy/` as a feature reference only.
+State on 2026-11-15 (version 0.11.0-dev, MatchBox 0.14.0 from the `develop` branch). The legacy v0.10.0 (Python and shell) tree was removed from the repository.
 
 ## Built on `development`
 
@@ -24,4 +24,4 @@ Features that need real hardware or a live desktop are covered by tests against 
 
 ## Reference tree
 
-`artifacts/legacy/original/` holds the v0.10.0 source (44 executables, 20 tests). The migration tracking table in `plan.md` section 17 is the 2026-11-08 audit; the native commands are listed in the reference, and a command-by-command parity audit against the legacy tree has not been redone since.
+The v0.10.0 source (44 executables, 20 tests) is no longer in the tree. The migration tracking table in `plan.md` section 17 is the 2026-11-08 audit; the native commands are listed in the reference, and a command-by-command parity audit against the legacy tree has not been redone since.
