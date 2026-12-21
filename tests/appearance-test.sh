@@ -64,6 +64,18 @@ run "$binary" appearance bar clock iso --dry-run --json | jq -e '.dry_run and (.
 run "$binary" appearance dock mode always >/dev/null; has 'config-set dock.auto_hide false' || fail 'dock always'
 run "$binary" appearance dock mode off >/dev/null; has 'config-set dock.enabled true' && has 'config-set dock.auto_hide true' || fail 'dock off is autohide, not disabled'
 : > "$LOG"; run "$binary" appearance dock seed >/dev/null; has "config-set dock.pinned" && has "bxos-apps" && has "bxos-controlcenter" || fail "dock seed pins the six apps"
+# the seeded list also goes into config.toml, so it is there after a restart: here the default browser is Firefox, not the fallback Brave
+c4="$tmp/cfg4"; printf '#!/usr/bin/env bash\necho firefox.desktop\n' > "$tmp/bin/xdg-settings"; chmod +x "$tmp/bin/xdg-settings"
+run env BXOS_CONFIG_HOME="$c4" "$binary" appearance dock seed >/dev/null
+python3 -c 'import sys,tomllib; p=tomllib.load(open(sys.argv[1],"rb"))["dock"]["pinned"]; sys.exit(0 if p[2]=="firefox" and p[0]=="bxos-apps" else 1)' "$c4/noctalia/config.toml" || fail "dock seed writes its list into config.toml: $(grep -n pinned "$c4/noctalia/config.toml" 2>/dev/null)"
+rm -f "$tmp/bin/xdg-settings"
+# the dock mode reaches config.toml too (it was dropped before: barDefaults had no dockMode)
+run env BXOS_CONFIG_HOME="$c4" "$binary" appearance dock mode always >/dev/null; run env BXOS_CONFIG_HOME="$c4" "$binary" appearance bar layout standard --yes >/dev/null
+sed -n '/^\[dock\]/,/^\[/p' "$c4/noctalia/config.toml" | grep -q '^smart_auto_hide = false' && sed -n '/^\[dock\]/,/^\[/p' "$c4/noctalia/config.toml" | grep -q '^auto_hide = false' || fail "dock mode always is in config.toml: $(sed -n '/^\[dock\]/,/^\[/p' "$c4/noctalia/config.toml" | grep auto_hide)"
+# Noctalia installed but not running (an image build): no answer is "saved only", not "failed:"
+cp "$tmp/bin/noctalia" "$tmp/noctalia.keep"; printf '#!/usr/bin/env bash\nexit 1\n' > "$tmp/bin/noctalia"; chmod +x "$tmp/bin/noctalia"
+run env BXOS_CONFIG_HOME="$c4" "$binary" appearance dock seed --json | jq -e '(.data.applied.noctalia | startswith("saved only")) and (.data.applied.noctalia | test("failed") | not)' >/dev/null || fail "a silent Noctalia is saved only: $(run env BXOS_CONFIG_HOME="$c4" "$binary" appearance dock seed --json | jq -c .data)"
+mv "$tmp/noctalia.keep" "$tmp/bin/noctalia"
 : > "$LOG"; run "$binary" appearance panels solid >/dev/null; has "config-set shell.panel.transparency_mode 'solid'" || fail "panels solid: $(cat "$LOG")"
 [[ "$(run "$binary" appearance panels status --json | jq -r .data.value)" == solid ]] || fail 'panels status says solid'
 : > "$LOG"; run "$binary" appearance panels glass >/dev/null; has "transparency_mode 'glass'" || fail 'panels glass'

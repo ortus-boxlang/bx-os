@@ -183,12 +183,12 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * One Noctalia setting: shows the command with --dry-run, else runs it. Returns "applied", "saved" (no Noctalia) or "failed: why".
+	 * Noctalia settings: shows the commands with --dry-run, else runs them.
 	 *
-	 * @param sets The sets.
+	 * @param sets The sets, each [ path, value ].
 	 * @param dry True to show what would be done without changing anything.
 	 *
-	 * @return The result.
+	 * @return "applied"; "saved only (...)" when Noctalia is not installed or does not answer (not running); or "failed: why" when it answered with an error.
 	 */
 	function pushSet( sets, dry ) {
 		var res = [];
@@ -196,6 +196,8 @@ class extends="bxos.core.BaseModel" {
 		for ( var s in arguments.sets ) {
 			if ( arguments.dry ) { res.append( "noctalia msg config-set " & s[ 1 ] & " " & s[ 2 ] ); continue; }
 			var r = cfgSet( s[ 1 ], s[ 2 ] );
+			// no answer at all: Noctalia is installed but not running (a build, a TTY); the choice is saved all the same
+			if ( r.exitCode != 0 && !len( trim( r.output ) ) ) return "saved only (Noctalia did not answer, so it is not running; `bxos appearance apply` pushes what is saved once it runs)";
 			if ( r.exitCode != 0 ) return "failed: " & trim( r.output );
 		}
 		return arguments.dry ? res.toList( "; " ) : "applied";
@@ -411,8 +413,14 @@ class extends="bxos.core.BaseModel" {
 			var list = new bxos.DockSeed().resolve();
 			s.dock.pinned = list;
 			var sd = pushSet( [ [ "dock.pinned", new bxos.util.Toml().list( list ) ] ], arguments.dry );
-			if ( !arguments.dry ) writeState( s );
-			return result( "dock seed", list.toList( ", " ), { noctalia: sd, pinned: list }, [], arguments.dry );
+			var dn = [];
+			if ( !arguments.dry ) {
+				writeState( s );
+				// config.toml follows, so the list is there after a restart (or when Noctalia was not running); a file with changes of yours is left alone
+				var dr = new bxos.BarSettings( variables.cli ).render( false, false, s );
+				if ( dr.state == "needs-yes" ) dn.append( "config.toml has changes of yours, so it was not rewritten; run `bxos config diff`, then `bxos appearance apply`" );
+			}
+			return result( "dock seed", list.toList( ", " ), { noctalia: sd, pinned: list }, dn, arguments.dry );
 		}
 		return variables.out.fail( "usage", "Usage: bxos appearance ... (bxos help appearance lists every form)");
 	}
