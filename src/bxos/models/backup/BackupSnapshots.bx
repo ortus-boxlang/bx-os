@@ -1,0 +1,294 @@
+/**
+ * Whole-system snapshots you can go back to: the logic of `bxos backup snapshots ...`.
+ * Btrfs uses snapper (with snap-pac before and after every pacman transaction, and grub-btrfs boot entries when you use GRUB);
+ * other filesystems fall back to Timeshift in rsync mode.
+ * There is no automatic whole-system rollback here: rolling back a Btrfs root depends on how your subvolumes are laid out. To go back
+ * completely, boot the snapshot from the boot menu (grub-btrfs) and follow the Arch wiki's snapper page, or restore folders with `restore`.
+ * Test overrides: BXOS_ROOT_FS (the filesystem type of /), BXOS_BOOTLOADER (grub or anything else).
+ * Never prints or exits: every method that backs a command returns a result for the command to print (a "say" or a "fail").
+ * Works with the commands under bxos.commands.backup.snapshots, BackupTimeline and BackupStatus.
+ */
+class extends="bxos.core.BaseModel" {
+
+	/**
+	 * Creates the model.
+	 *
+	 * @param runner A command runner for tests (default: run real programs).
+	 *
+	 * @return The model.
+	 */
+	function init( runner = "" ) {
+		variables.out = outcome();
+		variables.proc = new bxos.util.Proc( arguments.runner );
+		variables.pacman = new bxos.util.Packages().native( variables.proc );
+		variables.systemd = new bxos.util.Systemd( variables.proc );
+		return this;
+	}
+
+	/**
+	 * The filesystem type of the root folder.
+	 *
+	 * @return For example btrfs or ext4 (BXOS_ROOT_FS overrides it), empty when unknown.
+	 */
+	function fsType() {
+		var f = new bxos.util.Env().named( "rootFs", "" );
+		if ( len( f ) ) return f;
+		return trim( variables.proc.exec( [ "findmnt", "-no", "FSTYPE", "/" ], 10 ).output );
+	}
+
+	/**
+	 * The snapshot tool this machine can use.
+	 *
+	 * @return snapper, timeshift, or an empty string when neither is installed.
+	 */
+	function tool() {
+		if ( fsType() == "btrfs" && variables.proc.has( "snapper" ) ) return "snapper";
+		if ( variables.proc.has( "timeshift" ) && fsType() != "btrfs" ) return "timeshift";
+		if ( variables.proc.has( "snapper" ) ) return "snapper";
+		return "";
+	}
+
+	/**
+	 * The snapper configurations (root, home ...).
+	 *
+	 * @return An array of config names, empty without snapper.
+	 */
+	function configs() {
+		if ( !variables.proc.has( "snapper" ) ) return [];
+		var r = variables.proc.exec( [ "snapper", "--csvout", "--no-headers", "list-configs", "--columns", "config" ], 15 );
+		var out = [];
+		if ( r.exitCode == 0 ) for ( var l in listToArray( trim( r.output ), chr( 10 ) ) ) if ( len( trim( l ) ) ) out.append( trim( l ) );
+		return out;
+	}
+
+	/**
+	 * Tells whether a systemd unit is active.
+	 *
+	 * @param unit The unit name.
+	 *
+	 * @return True when it is active.
+	 */
+	function active( unit ) { return variables.systemd.active( arguments.unit ); }
+
+	/**
+	 * Shows the plan of some commands, or runs them when --yes was given.
+	 *
+	 * @param title What would be done.
+	 * @param commands The commands, each an array of words.
+	 * @param yes True when the change should be applied.
+	 * @param dry True for a dry run.
+	 * @param data Data for the JSON envelope (the commands are added; a notes array is printed under the plan).
+	 *
+	 * @return The result: the plan, the dry run, the failure of a step, or the done message.
+	 */
+	function pending( title, commands, yes, dry, data = {} ) {
+		var d = arguments.data;
+		d.commands = arguments.commands.map( function( c ) { return c.toList( " " ); } );
+		if ( !arguments.yes || arguments.dry ) {
+			var lines = [ new bxos.util.Mutation().banner( arguments.dry ) & arguments.title ];
+			for ( var c in arguments.commands ) lines.append( "  " & c.toList( " " ) );
+			if ( structKeyExists( d, "notes" ) ) for ( var nt in d.notes ) lines.append( "  note: " & nt );
+			lines.append( new bxos.util.Mutation().footer( arguments.dry ) );
+			return variables.out.say( arguments.dry ? "ok" : "plan", d, false, lines, arguments.dry );
+		}
+		for ( var x in arguments.commands ) {
+			var r = variables.proc.exec( x, 1800 );
+			if ( r.exitCode != 0 ) return variables.out.say( "failed", { error: trim( r.output ), step: x.toList( " " ) }, false, [ "error: " & x.toList( " " ) & ": " & trim( r.output ) ] );
+		}
+		return variables.out.say( "ok", d, false, [ arguments.title & ": done" ] );
+	}
+
+	/**
+	 * The snapshots of one snapper config (number 0, "now", is left out).
+	 *
+	 * @param config The snapper config name.
+	 *
+	 * @return An array of { number, type, date, description, cleanup, config }.
+	 */
+	function snapperList( config ) {
+		var r = variables.proc.exec( [ "snapper", "--jsonout", "-c", arguments.config, "list" ], 30 );
+		var out = [];
+		if ( r.exitCode != 0 ) return out;
+		try {
+			var j = jsonDeserialize( r.output );
+			var rows = [];
+			if ( isArray( j ) ) rows = j;
+			else if ( isStruct( j ) ) for ( var k in j ) if ( isArray( j[ k ] ) ) { rows = j[ k ]; break; }
+			for ( var s in rows ) {
+				var n = int( val( s.number ?: 0 ) );
+				if ( n == 0 ) continue;
+				out.append( { number: n, type: s.type ?: "", date: s.date ?: "", description: s.description ?: "", cleanup: s.cleanup ?: "", config: arguments.config } );
+			}
+		} catch ( any e ) {}
+		return out;
+	}
+
+	/**
+	 * Every snapper snapshot of every config, newest first.
+	 *
+	 * @return An array of snapshots (see snapperList), empty when the tool is not snapper.
+	 */
+	function allSnapshots() {
+		var out = [];
+		if ( tool() == "snapper" ) for ( var c in configs() ) for ( var s in snapperList( c ) ) out.append( s );
+		arraySort( out, function( a, b ) { return compare( b.date & "", a.date & "" ); } );
+		return out;
+	}
+
+	/**
+	 * The filesystem, the tool, the schedule and how many snapshots there are.
+	 *
+	 * @return The result: a "say" with those facts.
+	 */
+	function status() {
+		var t = tool();
+		var configurations = configs();
+		var d = { filesystem: fsType(), tool: t, configs: configurations, snap_pac: fileExists( "/usr/share/libalpm/hooks/05-snap-pac-pre.hook" ), grub_btrfs: fileExists( "/usr/lib/systemd/system/grub-btrfsd.service" ), timeline: active( "snapper-timeline.timer" ), cleanup: active( "snapper-cleanup.timer" ), snapshots: t == "snapper" ? allSnapshots().len() : 0 };
+		var lines = [ "filesystem: " & ( len( d.filesystem ) ? d.filesystem : "unknown" ), "tool: " & ( len( t ) ? t : "none (bxos backup snapshots setup)" ) ];
+		if ( t == "snapper" ) { lines.append( "configs: " & ( configurations.len() ? configurations.toList( ", " ) : "none yet (bxos backup snapshots setup --yes)" ) ); lines.append( "timeline: " & ( d.timeline ? "on" : "off" ) & ", cleanup: " & ( d.cleanup ? "on" : "off" ) & ", before and after pacman: " & ( d.snap_pac ? "on" : "off" ) & ", boot entries: " & ( d.grub_btrfs ? "on" : "off" ) ); lines.append( d.snapshots & " snapshots" ); }
+		if ( t == "timeshift" ) lines.append( "Timeshift keeps its own schedule: open it once to pick the disk and the schedule." );
+		return variables.out.say( "ok", d, false, lines );
+	}
+
+	/**
+	 * Installs and configures the snapshot tool (snapper on Btrfs, Timeshift otherwise).
+	 *
+	 * @param includeHome True to also snapshot /home (Btrfs only).
+	 * @param yes True when the change should be applied.
+	 * @param dry True for a dry run.
+	 *
+	 * @return The result: the plan, the dry run or the outcome.
+	 */
+	function setup( includeHome, yes, dry ) {
+		var fs = fsType();
+		var commands = [];
+		var notes = [];
+		if ( fs == "btrfs" ) {
+			var packages = [ "snapper", "snap-pac" ];
+			var bootloader = new bxos.util.Env().named( "bootloader", "" );
+			if ( bootloader == "grub" || ( !len( bootloader ) && ( directoryExists( "/boot/grub" ) || variables.proc.has( "grub-install" ) ) ) ) packages.append( "grub-btrfs" ); else notes.append( "grub-btrfs (boot entries for snapshots) is skipped: it works with GRUB, and this machine does not use it" );
+			commands.append( variables.pacman.installArgv( packages ) );
+			var configurations = variables.proc.has( "snapper" ) ? configs() : [];
+			var want = [ { name: "root", path: "/" } ];
+			if ( arguments.includeHome ) want.append( { name: "home", path: "/home" } );
+			for ( var w in want ) {
+				if ( !arrayFind( configurations, w.name ) ) commands.append( [ "sudo", "snapper", "-c", w.name, "create-config", w.path ] );
+				commands.append( [ "sudo", "snapper", "-c", w.name, "set-config", "TIMELINE_CREATE=yes", "TIMELINE_CLEANUP=yes", "TIMELINE_LIMIT_HOURLY=5", "TIMELINE_LIMIT_DAILY=7", "TIMELINE_LIMIT_WEEKLY=2", "TIMELINE_LIMIT_MONTHLY=1", "TIMELINE_LIMIT_YEARLY=0" ] );
+			}
+			commands.append( variables.systemd.enableArgv( [ "snapper-timeline.timer", "snapper-cleanup.timer" ], false, true ) );
+			if ( arrayFind( packages, "grub-btrfs" ) ) commands.append( variables.systemd.enableArgv( "grub-btrfsd.service", false, true ) );
+		} else {
+			commands.append( variables.pacman.installArgv( [ "timeshift" ] ) );
+			notes.append( "your root is " & ( len( fs ) ? fs : "not Btrfs" ) & ", which has no snapshots of its own: Timeshift (rsync mode) takes full copies. Open Timeshift once to pick the disk and the schedule." );
+		}
+		return pending( fs == "btrfs" ? "set up snapshots with snapper (5 hourly, 7 daily, 2 weekly, 1 monthly kept; one before and after every pacman transaction)" : "install Timeshift", commands, arguments.yes, arguments.dry, { filesystem: fs, notes: notes } );
+	}
+
+	/**
+	 * Lists the snapshots.
+	 *
+	 * @return The result: the snapshots, or a precondition failure when no tool is set up.
+	 */
+	function list() {
+		var t = tool();
+		if ( t == "snapper" ) {
+			var all = allSnapshots();
+			return variables.out.say( "ok", { tool: t, snapshots: all }, false, all.len() ? all.map( function( s ) { return s.config & " #" & s.number & "   " & s.date & "   " & s.type & "   " & s.description; } ) : [ "No snapshots yet." ] );
+		}
+		if ( t == "timeshift" ) {
+			var r = variables.proc.exec( [ "sudo", "timeshift", "--list" ], 60 );
+			return variables.out.say( "ok", { tool: t, output: r.output }, false, listToArray( r.output, chr( 10 ) ) );
+		}
+		return variables.out.fail( "precondition", "no snapshot tool is set up (bxos backup snapshots setup)" );
+	}
+
+	/**
+	 * The snapper config a snapshot number belongs to.
+	 *
+	 * @param n The snapshot number.
+	 *
+	 * @return The config name (root when the number is not found).
+	 */
+	function snapperConfigFor( n ) {
+		for ( var s in allSnapshots() ) if ( s.number == arguments.n ) return s.config;
+		return "root";
+	}
+
+	/**
+	 * Takes a snapshot now.
+	 *
+	 * @param description The text to describe it (default bxos); plain text up to 120 characters.
+	 * @param yes True when the change should be applied.
+	 * @param dry True for a dry run.
+	 *
+	 * @return The result: the plan, the dry run or the outcome.
+	 */
+	function create( description = "bxos", yes = false, dry = false ) {
+		var t = tool();
+		if ( !len( t ) ) return variables.out.fail( "precondition", "no snapshot tool is set up (bxos backup snapshots setup)" );
+		if ( !reFind( "^[A-Za-z0-9 ._:,()+-]{1,120}$", arguments.description ) ) return variables.out.fail( "usage", "--description is plain text up to 120 characters" );
+		var command = t == "snapper" ? [ "sudo", "snapper", "-c", "root", "create", "--description", arguments.description, "-p" ] : [ "sudo", "timeshift", "--create", "--comments", arguments.description, "--tags", "O" ];
+		return pending( "take a snapshot now (" & arguments.description & ")", [ command ], arguments.yes, arguments.dry, { tool: t } );
+	}
+
+	/**
+	 * Deletes a snapshot.
+	 *
+	 * @param id The snapshot number.
+	 * @param yes True when the change should be applied.
+	 * @param dry True for a dry run.
+	 *
+	 * @return The result: the plan, the dry run or the outcome.
+	 */
+	function remove( id, yes = false, dry = false ) {
+		var guard = snapperGuard( arguments.id );
+		if ( structCount( guard ) ) return guard;
+		return pending( "delete snapshot " & arguments.id, [ [ "sudo", "snapper", "-c", snapperConfigFor( int( val( arguments.id ) ) ), "delete", arguments.id ] ], arguments.yes, arguments.dry, { number: int( val( arguments.id ) ) } );
+	}
+
+	/**
+	 * Shows what changed since a snapshot.
+	 *
+	 * @param id The snapshot number.
+	 *
+	 * @return The result: the changed files (snapper status ID..0), or a failure.
+	 */
+	function changes( id ) {
+		var guard = snapperGuard( arguments.id );
+		if ( structCount( guard ) ) return guard;
+		var r = variables.proc.exec( [ "sudo", "snapper", "-c", snapperConfigFor( int( val( arguments.id ) ) ), "status", arguments.id & "..0" ], 120 );
+		return variables.out.say( r.exitCode == 0 ? "ok" : "failed", { number: int( val( arguments.id ) ), output: r.output }, false, listToArray( r.output, chr( 10 ) ) );
+	}
+
+	/**
+	 * Brings one file or folder back from a snapshot (snapper undochange).
+	 *
+	 * @param id The snapshot number.
+	 * @param path An absolute path without .. (for example /home/me/projects/app).
+	 * @param yes True when the change should be applied.
+	 * @param dry True for a dry run.
+	 *
+	 * @return The result: the plan, the dry run or the outcome.
+	 */
+	function restore( id, path, yes = false, dry = false ) {
+		var guard = snapperGuard( arguments.id );
+		if ( structCount( guard ) ) return guard;
+		if ( left( arguments.path, 1 ) != "/" || find( "..", arguments.path ) > 0 || !reFind( "^[A-Za-z0-9._/ +@-]+$", arguments.path ) ) return variables.out.fail( "usage", "PATH is an absolute path without .. (for example /home/me/projects/app)" );
+		return pending( "bring " & arguments.path & " back as it was in snapshot " & arguments.id & " (files changed since are replaced; files that did not exist then are removed)", [ [ "sudo", "snapper", "-c", snapperConfigFor( int( val( arguments.id ) ) ), "undochange", arguments.id & "..0", arguments.path ] ], arguments.yes, arguments.dry, { number: int( val( arguments.id ) ), path: arguments.path } );
+	}
+
+	/**
+	 * Checks what delete, changes and restore all need: a snapshot tool, snapper in particular, and a numeric id.
+	 *
+	 * @param id The snapshot number typed.
+	 *
+	 * @return An empty struct when all is fine, else the failure result.
+	 */
+	private function snapperGuard( id ) {
+		var t = tool();
+		if ( !len( t ) ) return variables.out.fail( "precondition", "no snapshot tool is set up (bxos backup snapshots setup)" );
+		if ( t != "snapper" ) return variables.out.fail( "precondition", "this needs snapper (Btrfs); with Timeshift use its own window" );
+		if ( !reFind( "^[0-9]+$", arguments.id ) ) return variables.out.fail( "usage", "ID is a snapshot number (bxos backup snapshots list)" );
+		return {};
+	}
+}

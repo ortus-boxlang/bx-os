@@ -1,0 +1,241 @@
+/**
+ * Every backup you have, in one list, by place and by age: the data of `bxos backup timeline` and of the BxTimeMachine screen.
+ * Rows (one per place):
+ *   system      snapshots of the whole system (snapper)
+ *   config      snapshots of your BxOS setup
+ *   files-NAME  restic snapshots of one target (a NAS, a USB disk, a cloud bucket ...)
+ *   mirror-NAME plain copies made with `nas sync` (when and where; no versions)
+ * Each point: { id, time (ISO, UTC where the tool says), epoch, label, tier, size }. The tier says how old it is, the way a thinning schedule
+ * would group it: hourly (up to a day), daily (to a week), weekly (to 5 weeks), monthly (to a year), yearly.
+ * `local` leaves out the targets that need the network (cloud, SFTP, REST, rclone) so the screen opens at once; a failing target is
+ * shown as a row with an error, never as a failure of the whole timeline.
+ * Test override: BXOS_TIMELINE_FILE (a JSON file with { rows: [...] } used instead of asking the tools).
+ * Works with BackupSnapshots, BackupConfig, BackupData, bxos.commands.backup.Timeline and bxos.models.timemachine.TimeMachine.
+ */
+class extends="bxos.core.BaseModel" {
+
+	/**
+	 * Creates the timeline reader.
+	 *
+	 * @param runner A command runner for tests (default: run real programs).
+	 *
+	 * @return The timeline reader.
+	 */
+	function init( runner = "" ) {
+		variables.fmt = new bxos.util.Fmt();
+		variables.out = outcome();
+		variables.runner = arguments.runner;
+		return this;
+	}
+
+	// ---- time, pure (the code is util/Clock.bx) ----
+	/**
+	 * Counts the days from 1970-01-01 to a calendar day (see bxos.util.Clock).
+	 *
+	 * @param y The year.
+	 * @param m The month (1 to 12).
+	 * @param d The day of the month.
+	 *
+	 * @return The number of days.
+	 */
+	function daysFromCivil( y, m, d ) { return new bxos.util.Clock().daysFromCivil( arguments.y, arguments.m, arguments.d ); }
+
+	/**
+	 * Converts a time text to seconds since 1970 ("2026-11-13T15:30:00", "2026-11-13 15:30:00", with a trailing Z or fractions).
+	 *
+	 * @param text The time text.
+	 *
+	 * @return The epoch seconds, 0 when it cannot be read.
+	 */
+	function epoch( text ) { return new bxos.util.Clock().epoch( arguments.text ); }
+
+	/**
+	 * The current time in seconds since 1970 (BXOS_NOW_EPOCH fixes it in tests).
+	 *
+	 * @return The epoch seconds.
+	 */
+	function nowEpoch() { return new bxos.util.Clock().nowEpoch(); }
+
+	/**
+	 * The tier of something this many seconds old.
+	 *
+	 * @param ageSeconds The age in seconds.
+	 *
+	 * @return hourly, daily, weekly, monthly or yearly.
+	 */
+	function tier( ageSeconds ) {
+		var a = arguments.ageSeconds;
+		if ( a <= 86400 ) return "hourly";
+		if ( a <= 7 * 86400 ) return "daily";
+		if ( a <= 35 * 86400 ) return "weekly";
+		if ( a <= 366 * 86400 ) return "monthly";
+		return "yearly";
+	}
+
+	/**
+	 * An age in words, such as "3 hours ago", "yesterday" or "5 weeks ago" (see bxos.util.Fmt.age).
+	 *
+	 * @param ageSeconds The age in seconds.
+	 *
+	 * @return The text.
+	 */
+	function ago( ageSeconds ) { return variables.fmt.age( arguments.ageSeconds ); }
+
+	// ---- gathering ----
+	/**
+	 * Builds one point of a row.
+	 *
+	 * @param id The id of the backup.
+	 * @param time The time text of the backup.
+	 * @param label What to show for it.
+	 * @param now The current epoch seconds, to find its tier.
+	 * @param size The size in bytes (default 0, unknown).
+	 * @param extra More keys to put on the point (default none).
+	 *
+	 * @return A struct { id, time, epoch, label, tier, size, ...extra }.
+	 */
+	function point( id, time, label, now, size = 0, extra = {} ) {
+		var e = epoch( arguments.time );
+		var p = { id: arguments.id, time: arguments.time, epoch: e, label: arguments.label, tier: tier( arguments.now - e ), size: arguments.size };
+		for ( var k in arguments.extra ) p[ k ] = arguments.extra[ k ];
+		return p;
+	}
+
+	/**
+	 * Sorts points so the newest is first.
+	 *
+	 * @param points The points.
+	 *
+	 * @return The sorted points.
+	 */
+	function sortNewestFirst( points ) {
+		var ps = arguments.points;
+		arraySort( ps, function( a, b ) { return b.epoch - a.epoch; } );
+		return ps;
+	}
+
+	/**
+	 * The row of the system snapshots (snapper).
+	 *
+	 * @param now The current epoch seconds.
+	 *
+	 * @return The row { id, label, kind, target, points, error }.
+	 */
+	function systemRow( now ) {
+		var row = { id: "system", label: "System", kind: "system", target: "", points: [], error: "" };
+		try {
+			var snapshots = new bxos.models.backup.BackupSnapshots( variables.runner );
+			if ( snapshots.tool() == "snapper" ) for ( var s in snapshots.allSnapshots() ) row.points.append( point( s.config & ":" & s.number, replace( s.date, " ", "T" ), len( s.description ) ? s.description : s.type, arguments.now, 0, { number: s.number, config: s.config } ) );
+		} catch ( any e ) { row.error = e.message; }
+		row.points = sortNewestFirst( row.points );
+		return row;
+	}
+
+	/**
+	 * The row of the config snapshots.
+	 *
+	 * @param now The current epoch seconds.
+	 *
+	 * @return The row { id, label, kind, target, points, error }.
+	 */
+	function configRow( now ) {
+		var row = { id: "config", label: "Config", kind: "config", target: "", points: [], error: "" };
+		try {
+			for ( var m in new bxos.models.backup.BackupConfig( variables.runner ).snapshots() ) row.points.append( point( m.id, m.time ?: "", m.reason ?: "", arguments.now, m.size ?: 0, { files: m.files ?: 0, packages: m.packages ?: 0, secrets: m.secrets ?: false } ) );
+		} catch ( any e ) { row.error = e.message; }
+		row.points = sortNewestFirst( row.points );
+		return row;
+	}
+
+	/**
+	 * The rows of the file backups, one per target (a failing target is a row with an error).
+	 *
+	 * @param now The current epoch seconds.
+	 * @param localOnly True to leave out the targets read over the network.
+	 *
+	 * @return An array of rows.
+	 */
+	function filesRows( now, localOnly ) {
+		var rows = [];
+		var data = new bxos.models.backup.BackupData( variables.runner );
+		var s = data.readAll();
+		var names = structKeyArray( s.targets );
+		arraySort( names, "text" );
+		for ( var n in names ) {
+			var t = s.targets[ n ];
+			var row = { id: "files-" & n, label: "Files " & n, kind: "files", target: n, type: t.type, points: [], error: "" };
+			var isRemote = arrayFind( [ "s3", "b2", "azure", "gs", "sftp", "rest", "rclone" ], t.type ) > 0;
+			if ( isRemote && arguments.localOnly ) { row.error = "not read (--local)"; rows.append( row ); continue; }
+			if ( !len( data.secrets().fetch( data.passwordKey( n ) ) ) ) { row.error = "not initialized"; rows.append( row ); continue; }
+			if ( !new bxos.util.Proc( variables.runner ).has( "restic" ) ) { row.error = "restic is not installed"; rows.append( row ); continue; }
+			var environment = data.envFor( n, t );
+			if ( structKeyExists( environment, "__unmounted" ) ) { row.error = "the NAS share is not mounted"; rows.append( row ); continue; }
+			var r = data.restic( environment, [ "snapshots", "--json" ], 120 );
+			if ( r.exitCode != 0 ) { row.error = trim( listFirst( trim( r.output ), chr( 10 ) ) ); rows.append( row ); continue; }
+			try {
+				for ( var x in jsonDeserialize( r.output ) ) row.points.append( point( x.short_id ?: left( x.id, 8 ), left( replace( x.time ?: "", "Z", "" ), 19 ), ( x.paths ?: [] ).toList( ", " ), arguments.now, 0, { host: x.hostname ?: "", paths: x.paths ?: [] } ) );
+			} catch ( any e ) { row.error = "could not read the snapshot list"; }
+			row.points = sortNewestFirst( row.points );
+			rows.append( row );
+		}
+		return rows;
+	}
+
+	/**
+	 * The rows of the plain copies made with `nas sync`.
+	 *
+	 * @param now The current epoch seconds.
+	 *
+	 * @return An array of rows (empty when there are none).
+	 */
+	function mirrorRows( now ) {
+		var rows = [];
+		var file = new bxos.ConfigService().quiet( true ).cfgHome() & "/bxos/nas.json";
+		if ( !fileExists( file ) ) return rows;
+		try {
+			var j = jsonDeserialize( fileRead( file ) );
+			for ( var n in structKeyArray( j.nas ?: {} ) ) {
+				var pts = [];
+				for ( var sh in structKeyArray( j.nas[ n ].shares ?: {} ) ) for ( var sy in ( j.nas[ n ].shares[ sh ].syncs ?: [] ) ) pts.append( point( sh & ":" & sy.time, sy.time, sy.source & " to " & sh, arguments.now, 0, { source: sy.source, share: sh } ) );
+				if ( pts.len() ) rows.append( { id: "mirror-" & n, label: "Mirror " & n, kind: "mirror", target: n, points: sortNewestFirst( pts ), error: "" } );
+			}
+		} catch ( any e ) {}
+		return rows;
+	}
+
+	/**
+	 * Gathers every backup into one timeline.
+	 *
+	 * @param localOnly True to leave out the targets that need the network (default false).
+	 *
+	 * @return A struct { now, rows, total } (BXOS_TIMELINE_FILE replaces it in tests).
+	 */
+	function build( localOnly = false ) {
+		var forced = new bxos.util.Env().named( "timelineFile", "" );
+		if ( len( forced ) && fileExists( forced ) ) return jsonDeserialize( fileRead( forced ) );
+		var now = nowEpoch();
+		var rows = [ systemRow( now ), configRow( now ) ];
+		for ( var r in filesRows( now, arguments.localOnly ) ) rows.append( r );
+		for ( var m in mirrorRows( now ) ) rows.append( m );
+		var total = 0;
+		for ( var x in rows ) total += x.points.len();
+		return { now: now, rows: rows, total: total };
+	}
+
+	/**
+	 * The timeline as a result for the command to print.
+	 *
+	 * @param localOnly True to leave out the targets that need the network.
+	 *
+	 * @return The result: a "say" with the timeline as data and one line per place.
+	 */
+	function report( localOnly = false ) {
+		var t = build( arguments.localOnly );
+		var lines = [];
+		for ( var r in t.rows ) {
+			var last = r.points.len() ? ago( t.now - r.points[ 1 ].epoch ) : ( len( r.error ) ? r.error : "none yet" );
+			lines.append( r.label & "   " & r.points.len() & " backups   latest: " & last );
+		}
+		return variables.out.say( "ok", t, false, lines );
+	}
+}
