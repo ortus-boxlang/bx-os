@@ -26,7 +26,7 @@ summary: Where BxOS keeps things.
 | `~/.config/bxos/appearance.json` | what you chose in `bxos appearance` (bar layout, dock, app grid, battery percentage, clock format, windows, font) |
 | `~/.local/share/bxos/plates/` | the logo-button and Launchpad-grid plates (SVG and PNG) the Noctalia bar and dock point at |
 | `~/.matchbox.env` | your MatchBox environment variables (`bxos boxlang matchbox env`, mode 600); a MatchBox with a runtime home reads it on every run |
-| `~/.matchbox/config/boxlang.json` | the MatchBox runtime config (`bxos boxlang matchbox log-level` changes `logging.rootLevel`); `MATCHBOX_HOME` moves the home |
+| `~/.local/share/bxos/home/config/boxlang.json` | the BoxLang (MatchBox) runtime config of BxOS itself, apart from your own `~/.matchbox`. The `bxos` command is a launcher that sets `MATCHBOX_HOME` to this fixed home (it cannot be changed) and runs `bxos-native`. `bxos boxlang matchbox log-level` changes `logging.rootLevel` here. The home also holds `logs/bxos.log`, the one log of BxOS (commands, background jobs, programs that failed, the installer stages as `install: STAGE exit N`, and the event bus as `events: ...`; names and exit codes only, never an argument, a command or output) |
 | `~/.boxlang` | BoxLang's home: modules (`bxos boxlang modules`), `config/boxlang.json` and logs; `BOXLANG_HOME` moves it (`bxos boxlang home`) |
 | `~/.config/bxos/display.json` | what you chose in `bxos display` (scale, rotation, mirror, laptop panel) |
 | `~/.config/bxos/theme.json` | the current theme and mode |

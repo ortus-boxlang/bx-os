@@ -119,7 +119,7 @@ The port, host and web root are read from that file every time, so editing it is
 
 ### The MatchBox home, `.env` files and logs
 
-MatchBox follows the BoxLang CLI. On its first run it creates `~/.matchbox` (move it with `MATCHBOX_HOME`) holding `config/boxlang.json` and `logs/`. Every run also reads two `.env` files: `~/.matchbox.env` (yours) and `.env` in the directory you run from, where the project file wins. Scripts read the values with `getSystemSetting()`. BxOS is a MatchBox program, so it reads them too.
+MatchBox follows the BoxLang CLI. On its first run it creates `~/.matchbox` (move it with `MATCHBOX_HOME`) holding `config/boxlang.json` and `logs/`. BxOS does not use that home: the `bxos` command is a small launcher script that sets `MATCHBOX_HOME` to `~/.local/share/bxos/home` (fixed) and runs the compiled program `bxos-native` next to it, so your own MatchBox scripts keep `~/.matchbox`. A copy of `bxos-native` run without the launcher falls back to `~/.matchbox`. Every run also reads two `.env` files: `~/.matchbox.env` (yours) and `.env` in the directory you run from, where the project file wins. Scripts read the values with `getSystemSetting()`. BxOS is a MatchBox program, so it reads them too.
 
 ```bash
 bxos boxlang matchbox status         # the MatchBox home, config, .env files and logs
@@ -131,7 +131,7 @@ bxos boxlang matchbox log-level debug --yes
 
 `log-level` changes `logging.rootLevel` in the home config and leaves its comments alone. `env set` writes one line to `~/.matchbox.env` (mode 600) and `env unset` removes it. The first command to change something prints a plan, and `--yes` applies it. Values are never printed.
 
-BxOS writes the result of every command to its own MatchBox log, `~/.matchbox/logs/bxos.log`, as `[bxos] boxlang exit 4`. MatchBox keeps warnings and errors by default, so a normal run writes nothing and a failed precondition (exit 4) or a failure (exit 5 or 6) is recorded. To see every command, set the level of the `bxos` logger in `~/.matchbox/config/boxlang.json`:
+BxOS writes the result of every command to its own MatchBox log, `~/.local/share/bxos/home/logs/bxos.log`, as `[bxos] boxlang exit 4`. MatchBox keeps warnings and errors by default, so a normal run writes nothing and a failed precondition (exit 4) or a failure (exit 5 or 6) is recorded. To see every command, set the level of the `bxos` logger in `~/.local/share/bxos/home/config/boxlang.json`:
 
 ```json
 { "logging": { "loggers": { "bxos": { "level": "INFO" } } } }
