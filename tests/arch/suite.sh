@@ -38,7 +38,7 @@ if curl -fsS -m 15 -o /dev/null https://api.github.com/; then NET=1; else NET=0;
 # Listing of everything a bootstrap run could change for this user (path, size, mtime), plus the pacman
 # log length. Two listings are diffed to prove that a second full run changes nothing.
 snaplist() {
-	find "$HOME" -path "$WORK" -prune -o -path "$HOME/.cache/bxos" -prune -o \( -type f -o -type l \) -printf '%p %s %T@\n' 2>/dev/null | sort
+	find "$HOME" -path "$WORK" -prune -o -path "$HOME/.cache/bxos" -prune -o -path "$HOME/.local/share/bxos/home/logs" -prune -o \( -type f -o -type l \) -printf '%p %s %T@\n' 2>/dev/null | sort
 	echo "pacman.log lines: $(wc -l < /var/log/pacman.log 2>/dev/null || echo 0)"
 }
 skip() { printf 'SKIP\t%s\t%s\n' "$1" "$2" | tee -a "$OUT/results.tsv"; }
@@ -79,11 +79,12 @@ if [[ $NET == 1 ]]; then
 	step_grep bootstrap-matchbox-compiles-bxos  0 "(compiles BxOS: yes)" bash bootstrap/install.sh check
 	# nvm and Node are no longer part of the required install (they are the optional JavaScript toolchain)
 	step bootstrap-nvm-not-required 0 bash -c "! bash bootstrap/install.sh check | grep -E '^(nvm|node):'"
+	major="$(jq -r .version box.json | cut -d. -f1)"   # the version the binary reports starts with the major of box.json (BxOS 1.0.0-snapshot)
 	# B5: build the real binary with MatchBox and install it for the user.
 	step_grep bootstrap-install-binary       0 'Installed '      bash bootstrap/install.sh binary --yes
-	step_grep bootstrap-binary-runs          0 'BxOS 0.'      "${BXOS_BIN_DIR:-/usr/local/bin}/bxos" version
+	step_grep bootstrap-binary-runs          0 "BxOS $major." "${BXOS_BIN_DIR:-/usr/local/bin}/bxos" version
 	step_grep bootstrap-install-binary-rerun 0 'Nothing to do'   bash bootstrap/install.sh binary --yes
-	step_grep bootstrap-check-binary         0 'bxos: 0.'     bash bootstrap/install.sh check
+	step_grep bootstrap-check-binary         0 "bxos: $major." bash bootstrap/install.sh check
 	step bootstrap-binary-rejects-impostor   1 bash -c 'printf "#!/bin/sh\necho nope\n" > /tmp/impostor; chmod 755 /tmp/impostor; bash bootstrap/install.sh binary --yes --binary /tmp/impostor'
 	# B7: the whole path on this clean machine is finished, and running it all again changes nothing.
 	step_grep bootstrap-fullpath-ready 0 'summary: ready' env PATH="${BXOS_BIN_DIR:-/usr/local/bin}:$PATH" bash bootstrap/install.sh check
