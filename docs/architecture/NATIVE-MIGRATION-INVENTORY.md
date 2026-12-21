@@ -6,7 +6,7 @@ hidden: true
 
 # Native migration inventory (v0.10.0)
 
-The legacy archive has 44 executables and 20 test files (`artifacts/legacy/original/`). The native program covers its areas with 96 commands; see [Port status](PORT-STATUS.md) for what is built and what has not run on a real machine.
+The v0.10.0 archive had 44 executables and 20 test files (it was removed from the repository). The native program covers its areas with 96 commands; see [Port status](PORT-STATUS.md) for what is built and what has not run on a real machine.
 
 ## Workstreams and where they live now
 
