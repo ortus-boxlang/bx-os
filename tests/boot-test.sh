@@ -34,6 +34,12 @@ run2 "$binary" setup boot --dry-run --json | jq -e '(.data.steps | map(.id) | in
 sedexpr="$(run2 "$binary" setup boot --dry-run --json | jq -r '.data.steps[] | select(.id=="cmdline") | .commands[1][4]')"
 cp "$tmp/etcdef/limine" "$tmp/l.conf"; sed -i -E "$sedexpr" "$tmp/l.conf"; grep -q 'KERNEL_CMDLINE\[default\]+="nowatchdog rw splash quiet"' "$tmp/l.conf" || fail "limine edit: $(cat "$tmp/l.conf")"
 sed -i -E "$sedexpr" "$tmp/l.conf"; [[ "$(grep -o splash "$tmp/l.conf" | wc -l)" == 1 ]] || fail 'limine: splash added twice'
+# a /etc/default/limine without KERNEL_CMDLINE (the BxOS image) means a hand-written limine.conf: its cmdline: lines get the words, checked with sudo
+printf 'TARGET_OS_NAME="BxOS"\nESP_PATH="/boot"\n' > "$tmp/etcdef/limine"
+run2 "$binary" setup boot --dry-run --json | jq -e --arg f "$tmp/boot/limine.conf" '.data.steps[] | select(.id=="cmdline") | (.commands[1][5] == $f and .commands[2] == ["sudo","grep","-q","splash",$f])' >/dev/null || fail 'limine.conf: the plan edits limine.conf'
+sedexpr="$(run2 "$binary" setup boot --dry-run --json | jq -r '.data.steps[] | select(.id=="cmdline") | .commands[1][4]')"
+printf 'timeout: 3\n/+BxOS\n    //Linux\n    protocol: linux\n    cmdline: root=UUID=x rw quiet console=tty1\n' > "$tmp/lc.conf"; sed -i -E "$sedexpr" "$tmp/lc.conf"; sed -i -E "$sedexpr" "$tmp/lc.conf"
+grep -q '^    cmdline: root=UUID=x rw quiet console=tty1 splash$' "$tmp/lc.conf" || fail "limine.conf edit: $(cat "$tmp/lc.conf")"
 rm "$tmp/etcdef/limine"; printf 'GRUB_TIMEOUT=5\nGRUB_CMDLINE_LINUX_DEFAULT="loglevel=3"\nGRUB_CMDLINE_LINUX=""\n' > "$tmp/etcdef/grub"
 sedexpr="$(run2 "$binary" setup boot --dry-run --json | jq -r '.data.steps[] | select(.id=="cmdline") | .commands[1][4]')"
 cp "$tmp/etcdef/grub" "$tmp/g.conf"; sed -i -E "$sedexpr" "$tmp/g.conf"; grep -q 'GRUB_CMDLINE_LINUX_DEFAULT="loglevel=3 splash quiet"' "$tmp/g.conf" && grep -q 'GRUB_CMDLINE_LINUX=""' "$tmp/g.conf" || fail "grub edit: $(cat "$tmp/g.conf")"
