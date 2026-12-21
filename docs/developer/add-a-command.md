@@ -175,7 +175,7 @@ bash tests/dry-test.sh
 
 ## Advanced
 
-- **Commands with sub-verbs** (`time zone`, `gpu mode`) collect the words after the command into an array and pass them to a `run( words, ... )` method that dispatches on the first word; see `Time.run` in `src/bxos/Time.bx`.
+- **Commands with sub-verbs** (`time zone`, `gpu mode`) collect the words after the command into an array and pass them to a `run( words, ... )` method that dispatches on the first word; see `Time.run` in `src/bxos/models/time/Time.bx`.
 - **A command that only changes your own settings** (a theme, the bar) may act at once without `--yes`, but must take `--dry-run` and be documented as an exception in the [contract](../architecture/COMMAND-CONTRACT.md) (section 2, rule 11).
 - **Commands that pass flags to another program** (`secrets run`, `scheduler add ... --`, `ai agents NAME VERB`) are exempt from the flag check in `Entry.bx`.
 - **Unit tests.** Logic that needs no binary can be tested from source with a `tests/NAME_test.bxs` that uses `lib.Check`; see `tests/out_test.bxs`.

@@ -1137,7 +1137,7 @@ ok   matchbox 0.14.0 (compiles BxOS)
 ## Calendar (decided with the owner 2026-11-22)
 
 - `bxos calendar` keeps calendars on this machine with vdirsyncer: an iCal address (read only, `collections = null`, webcal:// fetched as https://) or Google Calendar (`google_calendar` storage, collections discovered, OAuth on the first sync in a terminal). The user's own vdirsyncer config is never touched: BxOS writes ~/.config/bxos/vdirsyncer/config (mode 600, it holds the Google client secret) and passes it as VDIRSYNCER_CONFIG. The registry is ~/.config/bxos/calendars.json; the events are .ics files in ~/.local/share/bxos/calendars/NAME.
-- `calendar agenda` reads those files with bxos.Ical (pure: VEVENT, all-day dates, UTC times moved by `date +%z`, TZID and floating times as local, DURATION, RRULE DAILY/WEEKLY with BYDAY/MONTHLY/YEARLY with INTERVAL, COUNT, UNTIL, EXDATE, cancelled events left out).
+- `calendar agenda` reads those files with bxos.models.calendar.Ical (pure: VEVENT, all-day dates, UTC times moved by `date +%z`, TZID and floating times as local, DURATION, RRULE DAILY/WEEKLY with BYDAY/MONTHLY/YEARLY with INTERVAL, COUNT, UNTIL, EXDATE, cancelled events left out).
 - `bxos remind TEXT --at|--in` keeps reminders in ~/.config/bxos/reminders.json; `remind due` shows the ones whose time has come as critical notices, once each.
 - The scheduler owns the timing: calendar-sync every 15 minutes and reminders every minute, added by the first calendar or reminder when the scheduler is installed, and by `scheduler install` when calendars or reminders exist. `Scheduler.upsert` never adds a task twice.
 - The Clock panel shows the agenda of today and tomorrow and the reminders still to come under the world clocks, with a check button per reminder.

@@ -48,7 +48,7 @@ Phases 0 to 5 are done and pushed to `development` (commits `a106a30` for phases
 
 ### The util package (CR3 phase 1)
 
-Shared helpers live in `src/bxos/util/` and are reached as `bxos.util.NAME`: `Cli`, `Out`, `Exit`, `Proc`, `Env`, `Text`, `Fmt`, `DesktopEntry`. A command class (`bxos.Pkg`, `bxos.Time`, ...) never holds a helper's job; a helper never holds a command's job. Every new shared helper (`Pacman`, `Aur`, `Systemd`, `Http`, `Names`, `JsonStore`, `Mutation`, ...) goes into this folder. The move changed no behaviour: only the class path (`new bxos.util.Proc()`); nested packages build and load under MatchBox (checked before the move).
+Shared helpers live in `src/bxos/util/` and are reached as `bxos.util.NAME`: `Cli`, `Out`, `Exit`, `Proc`, `Env`, `Text`, `Fmt`, `DesktopEntry`. A command class (`bxos.Pkg`, `bxos.models.time.Time`, ...) never holds a helper's job; a helper never holds a command's job. Every new shared helper (`Pacman`, `Aur`, `Systemd`, `Http`, `Names`, `JsonStore`, `Mutation`, ...) goes into this folder. The move changed no behaviour: only the class path (`new bxos.util.Proc()`); nested packages build and load under MatchBox (checked before the move).
 
 Phase 2 (external tools) also adds a ratchet in `tests/dry-test.sh`: no argv list that starts `pacman`, `yay`, `curl` or `systemctl` outside `src/bxos/util`.
 
@@ -481,7 +481,7 @@ Staging (each stage shippable):
 1. Put `flags` into `cli.json`; `gen-docs.sh` emits `CommandSpec`; Main's global whitelist is replaced by `CommandSpec.flagsFor( cmd )`. New test: `tests/flags-test.sh` walks every command and asserts a foreign flag exits 2.
 2. Replace the 56 `"Usage:..."` literals by `CommandSpec.usage( cmd )`, remove them from Main; `gen-docs.sh` already guarantees usage text exists.
 3. Replace `structKeyExists( args.options, "yes" )` (129 sites) by `opts.yes()` etc.
-4. Optional: each command class gets `run( words, opts, asJson )`; Main case becomes one line (`CLIExit( new bxos.Time( cli ).run( p, opts, asJson ) )`). Arity moves from `p.len() == 3` conditions into the class, or into `subs`. Full dispatch by name would need `invoke()`; the plain `switch` stays until that is verified.
+4. Optional: each command class gets `run( words, opts, asJson )`; Main case becomes one line (`CLIExit( new bxos.models.time.Time( cli ).run( p, opts, asJson ) )`). Arity moves from `p.len() == 3` conditions into the class, or into `subs`. Full dispatch by name would need `invoke()`; the plain `switch` stays until that is verified.
 
 Quirk limits: the generated class is a stepwise literal (quirk), `switch` cases keep their own scope (#159), no closures call methods.
 
