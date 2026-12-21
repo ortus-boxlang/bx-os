@@ -1,0 +1,145 @@
+// The tools models (announce, events, timer, admin, network, airplane, usb, downloads, cache, strata, gpu, input, audio, bluetooth, wifi, airplay)
+// report results and never print or exit; their commands build the usage line from describe(). Run from src/: (cd src && matchbox ../tests/tools_hardware_models_test.bxs)
+testkit = new lib.Check( "tools models" );
+home = testkit.tmp();
+environ = new bxos.util.Env( { HOME: home, BXOS_STATE_HOME: home & "/state", BXOS_CONFIG_HOME: home & "/config", BXOS_CACHE_HOME: home & "/cache", XDG_RUNTIME_DIR: home & "/run" } );
+calls = [];
+answers = {};
+runner = function( argv, timeout ) {
+	line = argv.toList( " " );
+	calls.append( line );
+	for ( k in answers ) if ( find( k, line ) ) return { exitCode: answers[ k ].code, timeout: false, output: answers[ k ].out };
+	return { exitCode: 0, timeout: false, output: "" };
+};
+function usageLineOf( commandPath ) { return bxos.CommandFactory::make( commandPath, "" ).usageLine(); }
+function problemOf( commandPath, words ) { return new bxos.core.CommandInput( words, {}, bxos.CommandFactory::make( commandPath, "" ).describe().arguments ).problem(); }
+
+// ---- airplane ----
+rfkill = '{"rfkilldevs":[{"id":0,"type":"wlan","device":"phy0","soft":"blocked","hard":"unblocked"},{"id":1,"type":"bluetooth","device":"hci0","soft":"unblocked","hard":"unblocked"}]}';
+answers = { "command -v": { code: 0, out: "" }, "rfkill --json": { code: 0, out: rfkill } };
+airplane = new bxos.models.airplane.Airplane( runner );
+status = airplane.status();
+testkit.check( "airplane: status is ok and says partial when some radios are blocked", status.call == "say" && status.code == "ok" && status.data.state == "partial" && status.data.radios.len() == 2 );
+plan = airplane.set( "on", false, false );
+testkit.check( "airplane: on without --yes is a plan that lists rfkill block all", plan.code == "plan" && plan.data.commands[ 1 ] == "rfkill block all" );
+dry = airplane.set( "toggle", true, true );
+testkit.check( "airplane: toggle with --dry-run is a dry run and picks on when a radio is free", dry.code == "ok" && dry.dry == true && dry.data.airplane == "on" );
+answers[ "command -v" ] = { code: 1, out: "" };
+testkit.check( "airplane: no rfkill is a precondition", airplane.status().call == "fail" && airplane.status().code == "precondition" );
+testkit.check( "airplane: the command line is built from describe()", usageLineOf( "airplane toggle" ) == "Usage: bxos airplane toggle [--yes]" );
+
+// ---- usb ----
+lsblk = '{"blockdevices":[{"name":"sdb","path":"/dev/sdb","size":"14G","type":"disk","rm":true,"hotplug":true,"model":"Flash","children":[{"path":"/dev/sdb1","label":"KEY","size":"14G","mountpoint":"/run/media/u/KEY"}]},{"name":"sda","path":"/dev/sda","size":"500G","type":"disk","rm":false,"hotplug":false}]}';
+answers = { "command -v": { code: 0, out: "" }, "lsblk --json": { code: 0, out: lsblk } };
+usb = new bxos.models.usb.Usb( runner );
+usbStatus = usb.status();
+testkit.check( "usb: only the removable disk is listed, with its mount state", usbStatus.code == "ok" && usbStatus.data.count == 1 && usbStatus.data.drives[ 1 ].mounted == true );
+ejectPlan = usb.eject( "sdb", false, false );
+testkit.check( "usb: eject plans the unmount and the power off", ejectPlan.code == "plan" && ejectPlan.data.commands.len() == 2 && ejectPlan.data.device == "/dev/sdb" );
+testkit.check( "usb: a fixed disk is a precondition", usb.eject( "sda", true, false ).code == "precondition" );
+testkit.check( "usb: eject needs a device word", len( problemOf( "usb eject", [] ) ) > 0 && usageLineOf( "usb eject" ) == "Usage: bxos usb eject DEVICE [--yes]" );
+
+// ---- downloads ----
+downloads = new bxos.models.downloads.Downloads( runner, environ, 1000 );
+sorted = downloads.sort( "990" & chr( 9 ) & "2048" & chr( 9 ) & "movie.mp4.part" & chr( 10 ) & "900" & chr( 9 ) & "10" & chr( 9 ) & "paper.pdf" & chr( 10 ) & "100" & chr( 9 ) & "10" & chr( 9 ) & "old.zip", 1000 );
+testkit.check( "downloads: a fresh partial file is active, a recent file is done, an old one is left out", sorted.active.len() == 1 && sorted.active[ 1 ].name == "movie.mp4.part" && sorted.recent.len() == 1 && sorted.recent[ 1 ].name == "paper.pdf" );
+dl = downloads.status( home );
+testkit.check( "downloads: status is ok and reports the folder it looked in", dl.code == "ok" && dl.data.dir == home );
+
+// ---- announce ----
+announce = new bxos.models.announce.Announce( runner, environ, 5000 );
+queued = announce.queue( "Backup done", { kind: "custom", seconds: "8" }, false );
+testkit.check( "announce: queue stores the event with an id", queued.code == "ok" && queued.data.event.id == 1 && queued.data.event.seconds == 8 );
+testkit.check( "announce: a bad kind is a usage error", announce.queue( "x", { kind: "nope" }, false ).code == "usage" );
+testkit.check( "announce: seconds above 30 are a usage error", announce.queue( "x", { seconds: "99" }, false ).code == "usage" );
+testkit.check( "announce: a dry run stores nothing", announce.queue( "again", {}, true ).dry == true && announce.pull( "" ).data.events.len() == 1 );
+announce.queue( "second", {}, false );
+testkit.check( "announce: pull --since gives only the newer events", announce.pull( "1" ).data.events.len() == 1 && announce.pull( "1" ).data.last == 2 );
+testkit.check( "announce: kinds lists the glyphs", structKeyExists( announce.kindList().data.kinds, "screenshot" ) );
+announce.clear();
+testkit.check( "announce: clear empties the queue", announce.pull( "" ).data.events.len() == 0 );
+testkit.check( "announce: send needs a text", len( problemOf( "announce send", [] ) ) > 0 );
+
+// ---- timer ----
+timer = new bxos.models.timer.Timer( runner, environ, 2000 );
+testkit.check( "timer: durations read as 25m, 1h30m, 1:30 and a bare number of minutes", timer.seconds( "25m" ) == 1500 && timer.seconds( "1h30m" ) == 5400 && timer.seconds( "1:30" ) == 90 && timer.seconds( "5" ) == 300 );
+testkit.check( "timer: pause with nothing running is a precondition", timer.hold( true ).code == "precondition" );
+started = timer.start( "timer", "10m", "", "Tea", false );
+testkit.check( "timer: start reports ok", started.call == "say" && started.code == "ok" );
+testkit.check( "timer: status after start says it is running", timer.status().code == "ok" );
+testkit.check( "timer: stop clears it", timer.stop().code == "ok" );
+testkit.check( "timer: start takes an optional duration", usageLineOf( "timer start" ) == "Usage: bxos timer start [DURATION]" );
+
+// ---- admin ----
+admin = new bxos.models.admin.Admin( runner, environ );
+testkit.check( "admin: status is ok with needed and available", admin.status().code == "ok" && structKeyExists( admin.status().data, "needed" ) );
+testkit.check( "admin: run without a command is a usage error", admin.run( "", "" ).code == "usage" );
+testkit.check( "admin: run refuses admin itself", admin.run( "admin status", "" ).code == "usage" );
+testkit.check( "admin: check without a password file is a usage error", admin.check( "" ).code == "usage" );
+
+// ---- network ----
+answers = { "command -v": { code: 0, out: "" } };
+network = new bxos.models.network.Network( runner, environ );
+testkit.check( "network: auto takes on or off", network.setFlag( "Home", "connection.autoconnect", "maybe", "auto-connect", true, false ).code == "usage" );
+joinPlan = network.join( "Home", "", false, false, false );
+testkit.check( "network: join without --yes is a plan", joinPlan.code == "plan" && joinPlan.data.ssid == "Home" );
+testkit.check( "network: the radio takes on or off", network.radio( "sideways", true, false ).code == "usage" );
+testkit.check( "network: auto asks for the network and on or off", len( problemOf( "network auto", [ "Home", "maybe" ] ) ) > 0 && usageLineOf( "network auto" ) == "Usage: bxos network auto SSID on|off [--yes]" );
+testkit.check( "network: hotspot takes one of its five words", usageLineOf( "network hotspot" ) == "Usage: bxos network hotspot on|off|status|clients|qr [--yes]" );
+
+// ---- events ----
+events = new bxos.models.events.Events( runner, environ );
+testkit.check( "events: emit checks the kind", events.emit( "Not A Kind", "x", "" ).code == "usage" );
+testkit.check( "events: emit checks the data", events.emit( "usb.added", "x", "[1]" ).code == "usage" );
+testkit.check( "events: a stopped bus is a normal status answer", events.status().code == "ok" && events.status().data.running == false );
+testkit.check( "events: last with no bus is a precondition", events.last( "usb.added" ).code == "precondition" );
+hookPlan = events.hook( [ "add", "usb.added", "notify-send", "Drive" ], false, false );
+testkit.check( "events: hook add without --yes is a plan", hookPlan.code == "plan" && hookPlan.data.hook.id == "h1" );
+events.hook( [ "add", "usb.added", "notify-send", "Drive" ], true, false );
+testkit.check( "events: hook add with --yes is stored and listed", events.hook( [ "list" ], false, false ).data.hooks.len() == 1 );
+testkit.check( "events: hook remove of an unknown id is a precondition", events.hook( [ "remove", "h9" ], true, false ).code == "precondition" );
+testkit.check( "events: a bad source is a usage error", events.source( [ "enable", "nope" ] ).code == "usage" );
+testkit.check( "events: hook add keeps the command words", usageLineOf( "events hook add" ) == "Usage: bxos events hook add KIND COMMAND... [--yes]" );
+
+// ---- cache ----
+cache = new bxos.models.cache.Cache( runner, environ );
+testkit.check( "cache: status lists the three caches", cache.status().code == "ok" && cache.status().data.caches.len() == 3 );
+testkit.check( "cache: an unknown name is a precondition", cache.get( "nope" ).code == "precondition" && cache.clear( [ "nope" ] ).code == "precondition" );
+testkit.check( "cache: clear with nothing cached says so", cache.clear( [] ).data.cleared.len() == 0 );
+testkit.check( "cache: get needs a name", len( problemOf( "cache get", [] ) ) > 0 );
+
+// ---- strata ----
+strata = new bxos.models.strata.Strata( runner );
+strataDry = strata.integrations( true );
+testkit.check( "strata: a dry run lists the providers and changes nothing", strataDry.code == "ok" && strataDry.dry == true );
+
+// ---- gpu ----
+gpu = new bxos.models.gpu.GpuMode( runner );
+testkit.check( "gpu: an unknown mode is a usage error", gpu.set( "turbo", true, false ).code == "usage" );
+testkit.check( "gpu: the modes are hybrid and integrated", structKeyExists( gpu.modes(), "hybrid" ) && structKeyExists( gpu.modes(), "integrated" ) );
+testkit.check( "gpu: mode builds its usage line from describe()", usageLineOf( "gpu mode" ) == "Usage: bxos gpu mode [MODE] [--yes]" );
+answers = { "command -v": { code: 1, out: "" } };
+doctor = new bxos.models.gpu.GpuDoctor( runner ).doctor();
+testkit.check( "gpu: doctor without lspci finds no GPU and is ok", doctor.call == "say" && doctor.data.gpus.len() == 0 );
+
+// ---- airplay ----
+airplay = new bxos.models.airplay.Airplay( runner );
+testkit.check( "airplay: off and status are ok results", airplay.off().data.active == false && airplay.status().code == "ok" );
+testkit.check( "airplay: the action is one of on, off, status", usageLineOf( "airplay" ) == "Usage: bxos airplay on|off|status" && len( problemOf( "airplay", [ "up" ] ) ) > 0 );
+
+// ---- input ----
+answers = { "command -v": { code: 1, out: "" } };
+input = new bxos.models.input.Input( runner );
+testkit.check( "input: offer with a bad --for is a usage error", input.offer( { for: "toaster" }, false, false ).code == "usage" );
+testkit.check( "input: apple with a speed above 63 is a usage error", input.apple( { "scroll-speed": "99" }, false, false ).code == "usage" );
+testkit.check( "input: the scroll speed tops out at 63", input.scrollMax() == 63 );
+testkit.check( "input: touchpad takes on, off, toggle or status", len( problemOf( "input touchpad", [ "sideways" ] ) ) > 0 && !len( problemOf( "input touchpad", [ "off" ] ) ) );
+
+// ---- audio, bluetooth, wifi (usage lines) ----
+testkit.check( "audio: volume takes an optional sink or source and a percent", usageLineOf( "audio volume" ) == "Usage: bxos audio volume [sink|source] PERCENT [--yes]" );
+testkit.check( "audio: the default command exists (reserved word, class Default_)", len( problemOf( "audio default", [ "sink", "name" ] ) ) == 0 && len( problemOf( "audio default", [ "speaker", "name" ] ) ) > 0 );
+testkit.check( "audio: eq exists (reserved word, class Eq_)", len( problemOf( "audio eq", [ "preset", "bass" ] ) ) == 0 );
+testkit.check( "bluetooth: rename takes an address and the new name", usageLineOf( "bluetooth rename" ) == "Usage: bxos bluetooth rename ADDRESS NAME... [--yes]" );
+testkit.check( "bluetooth: resume-fix is on, off or status", len( problemOf( "bluetooth resume-fix", [ "maybe" ] ) ) > 0 && !len( problemOf( "bluetooth resume-fix", [] ) ) );
+testkit.check( "wifi: qr has no words", usageLineOf( "wifi qr" ) == "Usage: bxos wifi qr" );
+testkit.done( "tools models tests passed" );

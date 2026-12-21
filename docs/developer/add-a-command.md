@@ -8,7 +8,7 @@ summary: A worked tutorial that adds a small command from the registry entry to 
 
 You will add `bxos dnsflush`, a made-up command that empties the system DNS cache. It changes the machine, so it shows a plan first and needs `--yes`. That makes it a good tour of every part.
 
-The model is `bxos gpu mode` (`src/bxos/GpuMode.bx`, and the `gpu` case in `src/bxos/Entry.bx`): a small class that calls `Mutation` for its plan.
+The model is `bxos gpu mode` (`src/bxos/models/gpu/GpuMode.bx`, and the `gpu` case in `src/bxos/Entry.bx`): a small class that calls `Mutation` for its plan.
 
 > **Note:** `dnsflush` is an example. Do not commit it, or pick your own name and tool.
 

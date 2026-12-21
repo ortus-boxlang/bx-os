@@ -1,0 +1,64 @@
+/**
+ * The AirPlay receiver (UxPlay) as a user service: turn it on, turn it off, say whether it runs.
+ * Works with bxos.util.Systemd (the user service) and bxos.ConfigService (the unit file); used by `bxos airplay` (bxos.commands.airplay.Index).
+ */
+class extends="bxos.core.BaseModel" {
+
+	/**
+	 * Creates the model.
+	 *
+	 * @param runner Optional command runner, for tests.
+	 *
+	 * @return The model.
+	 */
+	function init( runner = "" ) {
+		variables.out = outcome();
+		variables.proc = new bxos.util.Proc( arguments.runner );
+		variables.systemd = new bxos.util.Systemd( variables.proc );
+		variables.config = new bxos.ConfigService().quiet( true );
+		return this;
+	}
+
+	/**
+	 * The path of the user service unit BxOS writes.
+	 *
+	 * @return ~/.config/systemd/user/bxos-airplay.service (the XDG config folder).
+	 */
+	function unitFile() { return variables.config.cfgHome() & "/systemd/user/bxos-airplay.service"; }
+
+	/**
+	 * Says whether the receiver runs.
+	 *
+	 * @return The result struct: ok with { active } and one line.
+	 */
+	function status() {
+		var s = variables.systemd.state( "bxos-airplay.service", true );
+		return variables.out.say( "ok", { active: s == "active" }, false, [ "AirPlay receiver: " & s ] );
+	}
+
+	/**
+	 * Stops the receiver and keeps it from starting at login.
+	 *
+	 * @return The result struct: ok with { active: false }.
+	 */
+	function off() {
+		variables.systemd.disable( "bxos-airplay.service", true );
+		return variables.out.say( "ok", { active: false }, false, [ "AirPlay receiver is off." ] );
+	}
+
+	/**
+	 * Writes the user service (unless the file was changed by hand) and starts the receiver.
+	 *
+	 * @return The result struct: ok with { active: true }, precondition when uxplay is missing, failed when the service did not start.
+	 */
+	function on() {
+		if ( !variables.proc.has( "uxplay" ) ) return variables.out.say( "precondition", { error: "uxplay was not found" }, false, [ "error: uxplay was not found. Install it: bxos install uxplay" ] );
+		var entry = { name: "airplay-unit", target: unitFile(), mode: "644", content: new bxos.util.SystemdUnit().render( [ { name: "Unit", lines: [ "Description=BxOS AirPlay receiver (UxPlay)", "After=graphical-session.target" ] }, { name: "Service", lines: [ "ExecStart=uxplay -n BxOS", "Restart=on-failure" ] }, { name: "Install", lines: [ "WantedBy=graphical-session.target" ] } ] ) };
+		var st = variables.config.configState( entry );
+		if ( st != "drifted" && st != "blocked" ) variables.config.configWrite( entry, entry.content, "apply", true, false );
+		variables.systemd.reload( true );
+		var r = variables.systemd.enable( "bxos-airplay.service", true );
+		if ( r.exitCode != 0 ) return variables.out.say( "failed", { error: trim( r.output ) }, false, [ "error: could not start the AirPlay receiver" ] );
+		return variables.out.say( "ok", { active: true }, false, [ "AirPlay receiver on as BxOS. It needs avahi: sudo systemctl enable --now avahi-daemon" ] );
+	}
+}
