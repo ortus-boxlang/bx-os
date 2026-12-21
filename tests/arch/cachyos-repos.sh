@@ -28,7 +28,7 @@ cp /etc/pacman.conf /etc/pacman.conf.arch
 # Explicit architecture list (the `auto` keyword is not available in every pacman).
 sed -i 's/^Architecture = .*/Architecture = x86_64 x86_64_v3 x86_64_v4/' /etc/pacman.conf
 # CachyOS repos go AFTER the stock repos on purpose: CachyOS-only packages (for example
-# noctalia-shell) resolve, while core libraries stay the generic x86_64 builds, so the
+# cachyos-hypr-noctalia) resolve, while core libraries stay the generic x86_64 builds, so the
 # result does not depend on which CPU the CI runner happens to have. A real CachyOS
 # machine puts the v3/v4 repos first; that difference is covered by the hardware test.
 if ! grep -q '^\[multilib\]' /etc/pacman.conf; then
