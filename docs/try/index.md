@@ -67,5 +67,6 @@ Try BxOS app (Tauri + MatchBox, one source, built for Windows and macOS)
 - [Image factory](factory.md): how the disk images are built each month.
 - [Host app](host-app.md): the Try BxOS app.
 - [Runtimes](runtimes.md): the QEMU runtimes for Windows and macOS.
+- [VM guests](vm-guests.md): BxOS as a guest on QEMU/KVM, UTM, VMware, VirtualBox, Hyper-V and Parallels.
 - [Plan](plan.md): phases, tasks, risks and open questions.
 - [How Try BxOS works](developer.md): for developers, the whole flow in diagrams, and what is built today.

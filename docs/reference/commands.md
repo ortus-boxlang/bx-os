@@ -1854,10 +1854,10 @@ bxos containers logs web --lines=100
 
 ### `bxos vm` {#bxos-vm}
 
-Virtual machines in containers: Windows (dockur) and Linux desktops (webtop), with sizes and status.
+Virtual machines in containers: Windows (dockur) and Linux desktops (webtop), with sizes and status; and BxOS as a VM guest (guest tools, shared folders).
 
 ```text
-bxos vm list | status [NAME] | size [NAME] | info NAME [--show-password] | doctor | versions linux|windows | create windows [NAME] [--version=V] [--ram=8G] [--cpus=N] [--disk=64G] [--share=PATH|none] | create linux NAME [--tag=ubuntu-xfce] [--cpus=N] [--memory=4G] [--share=PATH|none] [--gpu=none|auto|intel|amd|nvidia] | start|stop|logs NAME | open NAME [--web] [--fullscreen] | remove NAME [--keep-data] [--yes] [--dry-run] [--json]
+bxos vm list | status [NAME] | size [NAME] | info NAME [--show-password] | doctor | versions linux|windows | create windows [NAME] [--version=V] [--ram=8G] [--cpus=N] [--disk=64G] [--share=PATH|none] | create linux NAME [--tag=ubuntu-xfce] [--cpus=N] [--memory=4G] [--share=PATH|none] [--gpu=none|auto|intel|amd|nvidia] | start|stop|logs NAME | open NAME [--web] [--fullscreen] | remove NAME [--keep-data] [--yes] [--dry-run] [--json] | guest status|folders|session | guest setup [--yes] | guest mount NAME [--at=PATH] [--yes]
 ```
 
 Changes the system: needs `--yes`. Without it you get the plan (exit 2); `--dry-run` shows it and exits 0.
@@ -1866,6 +1866,7 @@ Changes the system: needs `--yes`. Without it you get the plan (exit 2); `--dry-
 bxos vm doctor
 bxos vm create linux dev --tag=ubuntu-xfce --yes
 bxos vm open dev
+bxos vm guest status
 ```
 
 ### `bxos android` {#bxos-android}

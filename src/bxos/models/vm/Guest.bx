@@ -1,0 +1,317 @@
+// `bxos vm guest status|setup|folders|mount|session`: BxOS as a guest inside a hypervisor (QEMU/KVM, UTM, VMware, VirtualBox, Hyper-V,
+// Parallels, Apple Virtualization). The hypervisor comes from `systemd-detect-virt --vm`.
+// The guest tools are the hypervisors' own Arch packages, as Fedora ships them: every one can be installed at once, because each unit only
+// runs on its own hypervisor (ConditionVirtualization=vmware|oracle, /dev/vmbus for Hyper-V, a udev rule on the virtio port for SPICE and
+// the QEMU agent). Clipboard and window resize from these tools mostly need X11; under Hyprland the Try BxOS app's own bridge does them.
+// Shared folders: virtiofs tags (/sys/fs/virtiofs/N/tag), 9p tags (/sys/bus/virtio/drivers/9pnet_virtio/*/mount_tag), VMware's
+// vmware-hgfsclient and VirtualBox's VBoxControl. BXOS_SYS_DIR replaces /sys (tests).
+// Exit: 0 done, 2 usage or a plan, 4 not a VM, no tools for this CPU, or no such folder, 6 failed.
+/**
+ * BxOS as a guest in a virtual machine: which hypervisor, which guest tools it needs, their state, and the folders the host shares.
+ * Used by the `bxos vm guest` commands (bxos.commands.vm.guest.*) and by the Hyprland session start (session()).
+ */
+class extends="bxos.core.BaseModel" {
+
+	/**
+	 * Creates the model.
+	 *
+	 * @param runner A fake command runner for tests (default "": run real programs).
+	 * @param env A bxos.util.Env (default: the real environment).
+	 *
+	 * @return The model.
+	 */
+	function init( runner = "", env = "" ) {
+		variables.out = outcome();
+		variables.proc = new bxos.util.Proc( arguments.runner );
+		variables.env = isSimpleValue( arguments.env ) ? new bxos.util.Env() : arguments.env;
+		return this;
+	}
+
+	/**
+	 * The guest tools of every hypervisor systemd-detect-virt names.
+	 * packages: Arch package names by CPU (an empty list: not packaged for that CPU). units: system units to enable (the SPICE and QEMU
+	 * agents need none: udev starts them when their port exists). session: the helper the desktop session starts (its XDG autostart entry,
+	 * which Hyprland does not read). folders: the shared folder kinds of that hypervisor.
+	 *
+	 * @return A struct from the systemd-detect-virt word to { name, packages: { x86_64, aarch64 }, units, session, folders, note }.
+	 */
+	function catalog() {
+		var spice = { x86_64: [ "spice-vdagent", "qemu-guest-agent" ], aarch64: [ "spice-vdagent", "qemu-guest-agent" ] };
+		var qemu = { name: "QEMU/KVM", packages: spice, units: [], session: [ "spice-vdagent" ], folders: [ "virtiofs", "9p" ], note: "Clipboard and resize from spice-vdagent need X11; in Try BxOS the app's bridge does them." };
+		return {
+			kvm: qemu,
+			qemu: qemu,
+			apple: { name: "Apple Virtualization", packages: { x86_64: [], aarch64: [ "spice-vdagent" ] }, units: [], session: [ "spice-vdagent" ], folders: [ "virtiofs" ], note: "Shared folders are virtiofs (UTM names the share 'share')." },
+			vmware: { name: "VMware", packages: { x86_64: [ "open-vm-tools" ], aarch64: [] }, units: [ "vmtoolsd.service", "vmware-vmblock-fuse.service" ], session: [ "vmware-user-suid-wrapper" ], folders: [ "vmhgfs" ], note: "VMware copy and paste needs X11 (Broadcom KB 74671)." },
+			oracle: { name: "VirtualBox", packages: { x86_64: [ "virtualbox-guest-utils" ], aarch64: [] }, units: [ "vboxservice.service" ], session: [ "VBoxClient-all" ], folders: [ "vboxsf" ], note: "VirtualBox 7.1+ shares the clipboard on Wayland, unreliably outside GNOME and KDE." },
+			microsoft: { name: "Hyper-V", packages: { x86_64: [ "hyperv" ], aarch64: [] }, units: [ "hv_kvp_daemon.service", "hv_vss_daemon.service" ], session: [], folders: [], note: "Hyper-V has no clipboard or resize outside an Xorg enhanced session; set the size with Set-VMVideo on the host." },
+			parallels: { name: "Parallels", packages: { x86_64: [], aarch64: [] }, units: [], session: [], folders: [], note: "Parallels Tools are not packaged for Arch: install them from the Parallels menu (Actions, Install Parallels Tools)." }
+		};
+	}
+
+	/**
+	 * Asks systemd which hypervisor this is.
+	 *
+	 * @return The systemd-detect-virt word (kvm, qemu, vmware, oracle, microsoft, parallels, apple, ...), or "none" on bare metal or when it cannot tell.
+	 */
+	function hypervisor() {
+		var r = variables.proc.exec( [ "systemd-detect-virt", "--vm" ], 10 );
+		var word = lCase( trim( r.output ) );
+		return len( word ) && !find( " ", word ) ? word : "none";
+	}
+
+	/**
+	 * The CPU of this machine.
+	 *
+	 * @return x86_64 or aarch64 (or what `uname -m` says).
+	 */
+	function cpu() {
+		var r = variables.proc.exec( [ "uname", "-m" ], 10 );
+		var m = trim( r.output );
+		return m == "arm64" ? "aarch64" : ( len( m ) ? m : "x86_64" );
+	}
+
+	/**
+	 * The guest tools entry of one hypervisor.
+	 *
+	 * @param virt The systemd-detect-virt word.
+	 *
+	 * @return The catalog entry, or an empty struct for an unknown hypervisor.
+	 */
+	function entry( virt ) {
+		var c = catalog();
+		return structKeyExists( c, arguments.virt ) ? c[ arguments.virt ] : {};
+	}
+
+	/**
+	 * Tells whether a package is installed.
+	 *
+	 * @param name The package name.
+	 *
+	 * @return True when pacman knows it as installed.
+	 */
+	function installed( name ) {
+		return variables.proc.exec( [ "pacman", "-Q", arguments.name ], 15 ).exitCode == 0;
+	}
+
+	/**
+	 * Reports the hypervisor, its guest tools and their state, and the shared folders.
+	 *
+	 * @return The result struct: ok with { vm, hypervisor, name, cpu, packaged, packages, units, folders, note } and the lines for people.
+	 */
+	function status() {
+		var virt = hypervisor();
+		if ( virt == "none" ) return variables.out.say( "ok", { vm: false, hypervisor: "none" }, false, [ "Not a virtual machine." ] );
+		var e = entry( virt );
+		var arch = cpu();
+		var names = structIsEmpty( e ) ? [] : ( e.packages[ arch ] ?: [] );
+		var pkgs = names.map( function( n ) { return { name: n, installed: installed( n ) }; } );
+		var sd = new bxos.util.Systemd( variables.proc );
+		var units = structIsEmpty( e ) ? [] : e.units.map( function( u ) { return { name: u, enabled: sd.enabled( u ), active: sd.isActive( u ) }; } );
+		var shares = list().data.folders;
+		var data = { vm: true, hypervisor: virt, name: e.name ?: virt, cpu: arch, packaged: names.len() > 0, packages: pkgs, units: units, folders: shares, note: e.note ?: "" };
+		var lines = [ "Hypervisor: " & data.name & " (" & arch & ")" ];
+		if ( !names.len() ) lines.append( "Guest tools: none packaged for this hypervisor on " & arch & "." );
+		else lines.append( "Guest tools: " & pkgs.map( function( p ) { return p.name & ( p.installed ? " installed" : " missing" ); } ).toList( ", " ) );
+		for ( var u in units ) lines.append( "  " & u.name & ": " & ( u.active ? "running" : ( u.enabled ? "enabled, not running" : "off" ) ) );
+		lines.append( "Shared folders: " & ( shares.len() ? shares.map( function( f ) { return f.name & " (" & f.type & ")"; } ).toList( ", " ) : "none" ) );
+		if ( len( data.note ) ) lines.append( data.note );
+		if ( pkgs.filter( function( p ) { return !p.installed; } ).len() || units.filter( function( u ) { return !u.enabled; } ).len() ) lines.append( "Set up: bxos vm guest setup --yes" );
+		return variables.out.say( "ok", data, false, lines );
+	}
+
+	/**
+	 * Installs this hypervisor's guest tools and enables their units.
+	 *
+	 * @param yes True to apply; without it the result is the plan.
+	 * @param dry True to show what would run and run nothing.
+	 *
+	 * @return The result struct: precondition when this is not a VM or nothing is packaged for it, ok when all is in place, otherwise the plan or the outcome.
+	 */
+	function setup( yes, dry ) {
+		var virt = hypervisor();
+		if ( virt == "none" ) return variables.out.precondition( "this is not a virtual machine" );
+		var e = entry( virt );
+		var arch = cpu();
+		if ( structIsEmpty( e ) ) return variables.out.precondition( "no guest tools are known for " & virt );
+		var names = e.packages[ arch ] ?: [];
+		if ( !names.len() ) return variables.out.precondition( "no guest tools are packaged for " & e.name & " on " & arch & ( len( e.note ) ? ". " & e.note : "" ) );
+		var root = variables.proc.isRoot();
+		var missing = names.filter( function( n ) { return !installed( n ); } );
+		var sd = new bxos.util.Systemd( variables.proc );
+		var off = e.units.filter( function( u ) { return !sd.enabled( u ); } );
+		var cmds = [];
+		if ( missing.len() ) cmds.append( new bxos.util.Pacman( variables.proc ).installArgv( missing, root ) );
+		if ( off.len() ) cmds.append( sd.enableArgv( off, false, !root ) );
+		var data = { hypervisor: virt, name: e.name, cpu: arch, install: missing, enable: off };
+		if ( !cmds.len() ) return variables.out.say( "ok", data, false, [ "The " & e.name & " guest tools are installed and on." ] );
+		var result = new bxos.util.Mutation( variables.out, variables.proc ).run( "set up the " & e.name & " guest tools", cmds, arguments.yes, arguments.dry, false, data, [], 900 );
+		if ( isStruct( result ) && ( result.call ?: "" ) == "say" && result.code == "ok" && arguments.yes && !arguments.dry && e.session.len() ) result.lines.append( "Log out and back in to start " & e.session.toList( ", " ) & "." );
+		return result;
+	}
+
+	/**
+	 * The /sys folder (BXOS_SYS_DIR in tests).
+	 *
+	 * @return The path.
+	 */
+	function sysDir() { return variables.env.named( "sysDir", "/sys" ); }
+
+	/**
+	 * Reads every tag file found one level below a folder.
+	 *
+	 * @param base The folder whose children hold the tag file.
+	 * @param file The tag file name (tag or mount_tag).
+	 *
+	 * @return An array of tags.
+	 */
+	function tagsIn( base, file ) {
+		var tags = [];
+		if ( !directoryExists( arguments.base ) ) return tags;
+		for ( var d in directoryList( arguments.base, false, "name" ) ) {
+			var f = arguments.base & "/" & d & "/" & arguments.file;
+			if ( !fileExists( f ) ) continue;
+			try {
+				var t = trim( replace( fileRead( f ), chr( 0 ), "", "all" ) );
+				if ( len( t ) && !tags.contains( t ) ) tags.append( t );
+			} catch ( any e ) {}
+		}
+		return tags;
+	}
+
+	/**
+	 * Reads the folder names out of `VBoxControl sharedfolder list` (lines like " 01 - code").
+	 *
+	 * @param text The output of VBoxControl.
+	 *
+	 * @return An array of names.
+	 */
+	function parseVbox( text ) {
+		var found = [];
+		for ( var l in listToArray( arguments.text, chr( 10 ) ) ) {
+			var m = reFind( "^\s*[0-9]+\s+-\s+(\S.*?)\s*$", l, 1, true );
+			if ( m.pos[ 1 ] ) found.append( trim( mid( l, m.pos[ 2 ], m.len[ 2 ] ) ) );
+		}
+		return found;
+	}
+
+	/**
+	 * Lists the folders the host shares with this machine.
+	 *
+	 * @return The result struct: ok with { folders: [ { name, type } ] }, type virtiofs, 9p, vmhgfs or vboxsf.
+	 */
+	function list() {
+		var found = [];
+		var sys = sysDir();
+		for ( var t in tagsIn( sys & "/fs/virtiofs", "tag" ) ) found.append( { name: t, type: "virtiofs" } );
+		for ( var t2 in tagsIn( sys & "/bus/virtio/drivers/9pnet_virtio", "mount_tag" ) ) found.append( { name: t2, type: "9p" } );
+		if ( variables.proc.has( "vmware-hgfsclient" ) ) {
+			var r = variables.proc.exec( [ "vmware-hgfsclient" ], 10 );
+			if ( r.exitCode == 0 ) for ( var n in listToArray( r.output, chr( 10 ) ) ) if ( len( trim( n ) ) ) found.append( { name: trim( n ), type: "vmhgfs" } );
+		}
+		if ( variables.proc.has( "VBoxControl" ) ) {
+			var v = variables.proc.exec( [ "VBoxControl", "--nologo", "sharedfolder", "list" ], 10 );
+			if ( v.exitCode == 0 ) for ( var n2 in parseVbox( v.output ) ) found.append( { name: n2, type: "vboxsf" } );
+		}
+		var lines = found.len() ? found.map( function( f ) { return f.name & "  (" & f.type & ")"; } ) : [ "The host shares no folders." ];
+		return variables.out.say( "ok", { folders: found }, false, lines );
+	}
+
+	/**
+	 * Puts sudo in front of an argv unless this runs as root.
+	 *
+	 * @param argv The command.
+	 * @param root True when running as root.
+	 *
+	 * @return The argv, with sudo first when needed.
+	 */
+	function sudo( argv, root = false ) {
+		var a = arguments.root ? [] : [ "sudo" ];
+		for ( var x in arguments.argv ) a.append( x );
+		return a;
+	}
+
+	/**
+	 * Builds the commands that mount one shared folder.
+	 *
+	 * @param folder The { name, type } from list().
+	 * @param target The mount point.
+	 * @param root True when running as root (no sudo).
+	 *
+	 * @return An array of argv arrays: make the folder, then mount it.
+	 */
+	function mountArgv( folder, target, root = false ) {
+		var n = arguments.folder.name;
+		var t = arguments.target;
+		var mk = [ "mkdir", "-p", t ];
+		switch ( arguments.folder.type ) {
+			case "virtiofs": return [ mk, sudo( [ "mount", "-t", "virtiofs", n, t ], arguments.root ) ];
+			case "9p": return [ mk, sudo( [ "mount", "-t", "9p", "-o", "trans=virtio,version=9p2000.L,msize=524288", n, t ], arguments.root ) ];
+			case "vmhgfs": return [ mk, [ "vmhgfs-fuse", ".host:/" & n, t, "-o", "auto_unmount" ] ];
+			case "vboxsf":
+				var uid = trim( variables.proc.exec( [ "id", "-u" ], 5 ).output );
+				var gid = trim( variables.proc.exec( [ "id", "-g" ], 5 ).output );
+				return [ mk, sudo( [ "mount", "-t", "vboxsf", "-o", "uid=" & uid & ",gid=" & gid, n, t ], arguments.root ) ];
+		}
+		return [];
+	}
+
+	/**
+	 * Mounts one shared folder, at ~/Host/NAME unless told where.
+	 *
+	 * @param name The folder name from list().
+	 * @param at The mount point (default ~/Host/NAME).
+	 * @param yes True to apply; without it the result is the plan.
+	 * @param dry True to show what would run and run nothing.
+	 *
+	 * @return The result struct: usage without a name, precondition for an unknown folder, ok when it is mounted there already, otherwise the plan or the outcome.
+	 */
+	function mount( name, at = "", yes = false, dry = false ) {
+		if ( !len( arguments.name ) ) return variables.out.usage( "vm guest mount needs a folder name (list them: bxos vm guest folders)" );
+		var want = arguments.name;
+		var hits = list().data.folders.filter( function( f ) { return f.name == want; } );
+		if ( !hits.len() ) return variables.out.precondition( "the host shares no folder named " & want & " (list them: bxos vm guest folders)" );
+		var target = len( arguments.at ) ? arguments.at : variables.env.home() & "/Host/" & reReplace( want, "[^A-Za-z0-9._-]", "_", "all" );
+		var data = { name: want, type: hits[ 1 ].type, path: target };
+		if ( variables.proc.exec( [ "mountpoint", "-q", target ], 5 ).exitCode == 0 ) {
+			data.changed = false;
+			return variables.out.say( "ok", data, false, [ want & " is mounted at " & target & "." ] );
+		}
+		return new bxos.util.Mutation( variables.out, variables.proc ).run( "mount " & want & " at " & target, mountArgv( hits[ 1 ], target, variables.proc.isRoot() ), arguments.yes, arguments.dry, false, data, [], 60 );
+	}
+
+	/**
+	 * Starts the session helper of this hypervisor's guest tools, and the first time in a VM turns window animations off (a VM usually draws
+	 * on the CPU). Hyprland runs this at login, only inside a VM (see bxos.models.keys.Shortcuts).
+	 *
+	 * @param marker The file that records the animations were turned off once (default ~/.local/state/bxos/vm-guest-animations).
+	 *
+	 * @return The result struct: ok with { hypervisor, started, animations }.
+	 */
+	function session( marker = "" ) {
+		var virt = hypervisor();
+		var data = { hypervisor: virt, started: [], animations: false };
+		if ( virt == "none" ) return variables.out.say( "ok", data, false, [ "Not a virtual machine." ] );
+		var e = entry( virt );
+		for ( var helper in ( e.session ?: [] ) ) {
+			if ( !variables.proc.has( helper ) ) continue;
+			if ( variables.proc.exec( [ "pgrep", "-u", variables.env.user(), "-x", left( helper, 15 ) ], 5 ).exitCode == 0 ) continue;
+			variables.proc.detach( [ helper ] );
+			data.started.append( helper );
+		}
+		var mark = len( arguments.marker ) ? arguments.marker : variables.env.state( "vm-guest-animations" );
+		if ( !fileExists( mark ) ) {
+			var r = variables.proc.self( [ "appearance", "animations", "off" ], 60 );
+			if ( r.exitCode == 0 ) {
+				data.animations = true;
+				try {
+					directoryCreate( getDirectoryFromPath( mark ), true, true );
+					fileWrite( mark, "off" & chr( 10 ) );
+				} catch ( any e2 ) {}
+			}
+		}
+		var lines = [ data.started.len() ? "Started " & data.started.toList( ", " ) & "." : "No guest helper to start." ];
+		if ( data.animations ) lines.append( "Window animations are off in this VM (turn them on: bxos appearance animations on)." );
+		return variables.out.say( "ok", data, false, lines );
+	}
+}

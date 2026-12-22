@@ -1,0 +1,98 @@
+// BxOS as a VM guest (bxos.models.vm.Guest): the hypervisor from systemd-detect-virt, the guest tools of each hypervisor and CPU, the setup
+// plan, the shared folders (virtiofs and 9p tags under a fake /sys, VMware and VirtualBox from their tools), the mount commands and the
+// session helper. The image factory's package lists must match the catalog. Run from src/: (cd src && matchbox ../tests/vm_guest_test.bxs)
+testkit = new lib.Check( "vm guest" );
+home = testkit.tmp();
+sys = home & "/sys";
+directoryCreate( sys & "/fs/virtiofs/0", true, true );
+fileWrite( sys & "/fs/virtiofs/0/tag", "code" & chr( 10 ) );
+directoryCreate( sys & "/bus/virtio/drivers/9pnet_virtio/virtio3", true, true );
+fileWrite( sys & "/bus/virtio/drivers/9pnet_virtio/virtio3/mount_tag", "share" & chr( 0 ) );
+environ = new bxos.util.Env( { HOME: home, USER: "sam", BXOS_STATE_HOME: home & "/state", BXOS_SYS_DIR: sys } );
+calls = [];
+answers = {};
+runner = function( argv, timeout ) {
+	line = argv.toList( " " );
+	calls.append( line );
+	// the longest key that matches wins, so "command -v ... vmware-hgfsclient" beats "command -v"
+	best = "";
+	for ( k in answers ) if ( find( k, line ) && len( k ) > len( best ) ) best = k;
+	return len( best ) ? { exitCode: answers[ best ].code, timeout: false, output: answers[ best ].out } : { exitCode: 0, timeout: false, output: "" };
+};
+function guestOn( virt, arch = "x86_64", extra = {} ) {
+	calls.clear();
+	answers = { "systemd-detect-virt": { code: virt == "none" ? 1 : 0, out: virt }, "uname -m": { code: 0, out: arch }, "id -u": { code: 0, out: "1000" }, "id -g": { code: 0, out: "1000" }, "command -v": { code: 1, out: "" } };
+	for ( k in extra ) answers[ k ] = extra[ k ];
+	return new bxos.models.vm.Guest( runner, environ );
+}
+
+// ---- detection ----
+testkit.check( "bare metal is none", guestOn( "none" ).hypervisor() == "none" );
+testkit.check( "kvm is kvm", guestOn( "kvm" ).hypervisor() == "kvm" );
+testkit.check( "arm64 reads as aarch64", guestOn( "apple", "arm64" ).cpu() == "aarch64" );
+testkit.check( "status off a VM says so", guestOn( "none" ).status().data.vm == false );
+
+// ---- catalog ----
+cat = guestOn( "kvm" ).catalog();
+testkit.check( "every hypervisor has a name, packages for both CPUs and a note", cat.every( function( k, v ) { return len( v.name ) && structKeyExists( v.packages, "x86_64" ) && structKeyExists( v.packages, "aarch64" ) && len( v.note ); } ) );
+testkit.check( "VMware, VirtualBox and Hyper-V are x86_64 only", !cat.vmware.packages.aarch64.len() && !cat.oracle.packages.aarch64.len() && !cat.microsoft.packages.aarch64.len() );
+
+// the image factory installs the same packages and enables the same units
+script = fileRead( expandPath( "../try/factory/build-image.sh" ) );
+function shellList( name ) {
+	var m = reFind( name & "=\(([^)]*)\)", script, 1, true );
+	return m.pos[ 1 ] ? listToArray( mid( script, m.pos[ 2 ], m.len[ 2 ] ), " " ) : [ "missing" ];
+}
+for ( arch in [ "x86_64", "aarch64" ] ) {
+	pk = []; un = [];
+	for ( k in cat ) {
+		for ( p in cat[ k ].packages[ arch ] ) if ( !pk.contains( p ) ) pk.append( p );
+		if ( cat[ k ].packages[ arch ].len() ) for ( u in cat[ k ].units ) if ( !un.contains( u ) ) un.append( u );
+	}
+	testkit.check( "factory packages for " & arch & " match the catalog", shellList( "GUEST_PKGS_" & arch ).sort( "text" ).toList() == pk.sort( "text" ).toList() );
+	testkit.check( "factory units for " & arch & " match the catalog", shellList( "GUEST_UNITS_" & arch ).sort( "text" ).toList() == un.sort( "text" ).toList() );
+}
+
+// ---- status ----
+st = guestOn( "vmware", "x86_64", { "pacman -Q open-vm-tools": { code: 1, out: "" } } ).status();
+testkit.check( "status names VMware and the missing package", st.code == "ok" && st.data.name == "VMware" && st.data.packages[ 1 ].installed == false );
+testkit.check( "status lists the shared folders", st.data.folders.len() == 2 );
+
+// ---- setup ----
+testkit.check( "setup off a VM is a precondition", guestOn( "none" ).setup( false, false ).code == "precondition" );
+testkit.check( "setup for VirtualBox on aarch64 is a precondition", guestOn( "oracle", "aarch64" ).setup( false, false ).code == "precondition" );
+testkit.check( "setup for Parallels is a precondition", guestOn( "parallels" ).setup( false, false ).code == "precondition" );
+plan = guestOn( "oracle", "x86_64", { "pacman -Q virtualbox-guest-utils": { code: 1, out: "" }, "is-enabled": { code: 1, out: "disabled" } } ).setup( false, false );
+testkit.check( "setup without --yes is a plan that installs and enables", plan.code == "plan" && plan.data.install.toList() == "virtualbox-guest-utils" && plan.data.enable.toList() == "vboxservice.service" );
+testkit.check( "the plan uses sudo pacman and sudo systemctl", plan.data.commands[ 1 ] contains "sudo pacman -S" && plan.data.commands[ 2 ] contains "sudo systemctl enable --now vboxservice.service" );
+testkit.check( "nothing to do is ok", guestOn( "kvm", "x86_64", { "is-enabled": { code: 0, out: "enabled" } } ).setup( false, false ).code == "ok" );
+
+// ---- folders ----
+fl = guestOn( "kvm" ).list().data.folders;
+testkit.check( "virtiofs and 9p tags are read from /sys (NUL stripped)", fl.len() == 2 && fl[ 1 ].name == "code" && fl[ 1 ].type == "virtiofs" && fl[ 2 ].name == "share" && fl[ 2 ].type == "9p" );
+testkit.check( "VBoxControl lines give the names", guestOn( "oracle" ).parseVbox( "Shared folder mappings (2):" & chr( 10 ) & " 01 - code" & chr( 10 ) & " 02 - my files" ).toList( "|" ) == "code|my files" );
+vm = guestOn( "vmware", "x86_64", { "command -v ""$1"" _ vmware-hgfsclient": { code: 0, out: "" }, "vmware-hgfsclient": { code: 0, out: "projects" & chr( 10 ) } } ).list().data.folders;
+testkit.check( "vmware-hgfsclient names are vmhgfs folders", vm.filter( function( f ) { return f.type == "vmhgfs" && f.name == "projects"; } ).len() == 1 );
+
+// ---- mount ----
+g = guestOn( "kvm", "x86_64", { "mountpoint": { code: 1, out: "" } } );
+testkit.check( "mount needs a name", g.mount( "" ).code == "usage" );
+testkit.check( "mount of an unknown folder is a precondition", g.mount( "nope" ).code == "precondition" );
+mp = g.mount( "code" );
+testkit.check( "mount plan: ~/Host/NAME with virtiofs", mp.code == "plan" && mp.data.path == home & "/Host/code" && mp.data.commands[ 2 ] == "sudo mount -t virtiofs code " & home & "/Host/code" );
+testkit.check( "9p mounts with trans=virtio", g.mountArgv( { name: "share", type: "9p" }, "/mnt/s", true )[ 2 ].toList( " " ) == "mount -t 9p -o trans=virtio,version=9p2000.L,msize=524288 share /mnt/s" );
+testkit.check( "vmhgfs mounts with FUSE and no sudo", g.mountArgv( { name: "p", type: "vmhgfs" }, "/m" )[ 2 ].toList( " " ) == "vmhgfs-fuse .host:/p /m -o auto_unmount" );
+testkit.check( "vboxsf mounts as your uid and gid", g.mountArgv( { name: "c", type: "vboxsf" }, "/m" )[ 2 ].toList( " " ) == "sudo mount -t vboxsf -o uid=1000,gid=1000 c /m" );
+testkit.check( "--at picks the mount point", g.mount( "share", "/srv/share" ).data.path == "/srv/share" );
+testkit.check( "already mounted is ok", guestOn( "kvm" ).mount( "code" ).data.changed == false );
+
+// ---- session ----
+mark = home & "/state/anim";
+s1 = guestOn( "vmware", "x86_64", { "command -v ""$1"" _ vmware-user-suid-wrapper": { code: 0, out: "" }, "pgrep": { code: 1, out: "" } } ).session( mark );
+testkit.check( "session starts the VMware helper and turns animations off once", s1.data.started.toList() == "vmware-user-suid-wrapper" && s1.data.animations && fileExists( mark ) );
+testkit.check( "the helper is started detached", calls.filter( function( c ) { return c contains "setsid" && c contains "vmware-user-suid-wrapper"; } ).len() == 1 );
+s2 = guestOn( "vmware", "x86_64", { "command -v ""$1"" _ vmware-user-suid-wrapper": { code: 0, out: "" }, "pgrep": { code: 0, out: "42" } } ).session( mark );
+testkit.check( "a running helper is not started again, and animations stay as you set them", !s2.data.started.len() && !s2.data.animations );
+testkit.check( "session off a VM does nothing", guestOn( "none" ).session( mark ).data.started.len() == 0 );
+
+testkit.done( "vm guest tests passed" );
