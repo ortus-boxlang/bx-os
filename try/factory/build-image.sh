@@ -164,6 +164,21 @@ boot_snapshots() {
 	fi
 }
 
+# guest_tools: every hypervisor's guest tools packaged for this CPU, as Fedora ships them (docs/try/vm-guests.md). Each unit runs only on
+# its own hypervisor (ConditionVirtualization=vmware|oracle, /dev/vmbus for Hyper-V; udev starts the SPICE and QEMU agents when their
+# virtio port exists), so they cost nothing elsewhere. The lists match bxos.models.vm.Guest's catalog (tests/vm_guest_test.bxs checks).
+GUEST_PKGS_x86_64=(spice-vdagent qemu-guest-agent open-vm-tools virtualbox-guest-utils hyperv)
+GUEST_UNITS_x86_64=(vmtoolsd.service vmware-vmblock-fuse.service vboxservice.service hv_kvp_daemon.service hv_vss_daemon.service)
+GUEST_PKGS_aarch64=(spice-vdagent qemu-guest-agent)
+GUEST_UNITS_aarch64=()
+guest_tools() {
+	local -n pkgs="GUEST_PKGS_$ARCH" units="GUEST_UNITS_$ARCH"
+	chroot_run pacman -S --noconfirm --needed "${pkgs[@]}" >/dev/null || { echo "install: the guest tools did not install (${pkgs[*]})" >&2; return 1; }
+	local u
+	for u in "${units[@]}"; do chroot_run systemctl enable "$u" >/dev/null 2>&1 || { echo "install: $u could not be enabled" >&2; return 1; }; done
+	echo "install: guest tools ${pkgs[*]}${units[*]:+; enabled ${units[*]}}"
+}
+
 # limine.conf on the mounted ESP. Written before `bxos init` runs (phase_install), so the boot splash step finds it and adds `splash` to
 # its cmdline: line; phase_finish leaves it as it is.
 limine_conf() {
@@ -197,6 +212,7 @@ phase_install() {
 	[[ -f "$CA_FILE" ]] && { cp "$CA_FILE" "$mnt/etc/ca-certificates/trust-source/anchors/build-proxy.crt"; chroot_run update-ca-trust; }
 	add_bxos_repo || return 1
 	boot_snapshots || return 1
+	guest_tools || return 1
 	limine_conf
 	id -u "$BUILD_USER" >/dev/null 2>&1 || true
 	chroot_run bash -c "id -u $BUILD_USER >/dev/null 2>&1 || useradd -m -G wheel $BUILD_USER"

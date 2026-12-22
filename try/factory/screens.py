@@ -8,8 +8,12 @@
 # the Administrator password page it types SCREENS_PASSWORD and Enter instead) and
 # saves a picture of every page: OUTDIR/NN-*.png. It also keeps a frame every 2 seconds and makes OUTDIR/setup.mp4 from them, and saves the
 # serial console as OUTDIR/serial.log. After Setup, the image's tour (bxos-ci-tour) opens each Security center page: every settled screen
-# that differs from the desktop is kept as OUTDIR/sNN-security.png, and the frames from then on make OUTDIR/security.mp4. Needs qemu-system-x86_64, OVMF, python3-pil and ffmpeg. Exit 0 when it got to the last page, 1 otherwise.
-import json, os, shutil, socket, subprocess, sys, threading, time
+# that differs from the desktop is kept as OUTDIR/sNN-security.png, and the frames from then on make OUTDIR/security.mp4.
+# Once the desktop is up it also checks BxOS as a VM guest (docs/try/vm-guests.md) through the QEMU guest agent: the agent answers (udev
+# started it), `bxos vm guest status` says kvm with its tools installed, a 9p share is listed and mounts with the right content, the SPICE
+# agent's socket is active when QEMU has SPICE, and the session hook ran. The results go to OUTDIR/guest.json.
+# Needs qemu-system-x86_64, OVMF, python3-pil and ffmpeg. Exit 0 when it got to the last page and every guest check passed, 1 otherwise.
+import base64, json, os, shutil, socket, subprocess, sys, threading, time
 from PIL import Image, ImageChops, ImageStat
 
 W, H = 1280, 800
@@ -67,6 +71,102 @@ class Qmp:
 		for down in (True, False):
 			self.cmd("input-send-event", events=[{"type": "btn", "data": {"down": down, "button": "left"}}])
 			time.sleep(0.15)
+
+
+class Qga:
+	"""The QEMU guest agent: runs programs in the guest as root and returns their output."""
+
+	def __init__(self, path, wait=300):
+		self.s = None
+		start = time.time()
+		while time.time() - start < wait:
+			try:
+				s = socket.socket(socket.AF_UNIX)
+				s.settimeout(10)
+				s.connect(path)
+				self.s, self.f = s, s.makefile("rw")
+				if self.call("guest-sync", id=4242, timeout=10) == 4242:
+					return
+			except (OSError, ValueError):
+				pass
+			if self.s is not None:
+				self.s.close()
+			self.s = None
+			time.sleep(5)
+
+	def call(self, name, timeout=30, **args):
+		self.s.settimeout(timeout)
+		self.f.write(json.dumps({"execute": name, "arguments": args}) + "\n")
+		self.f.flush()
+		while True:
+			r = json.loads(self.f.readline())
+			if "return" in r:
+				return r["return"]
+			if "error" in r:
+				raise ValueError(r["error"].get("desc", "error"))
+
+	def run(self, argv, timeout=120):
+		"""Runs argv in the guest; returns (exit code, stdout plus stderr)."""
+		env = ["HOME=/root", "PATH=/usr/local/sbin:/usr/local/bin:/usr/bin", "TERM=dumb"]
+		pid = self.call("guest-exec", path=argv[0], arg=argv[1:], env=env, **{"capture-output": True})["pid"]
+		start = time.time()
+		while time.time() - start < timeout:
+			st = self.call("guest-exec-status", pid=pid)
+			if st.get("exited"):
+				text = "".join(base64.b64decode(st.get(k, "")).decode(errors="replace") for k in ("out-data", "err-data"))
+				return st.get("exitcode", 1), text
+			time.sleep(1)
+		return 124, "timed out"
+
+
+def guest_checks(qga_path, token, spice, out):
+	"""The VM guest checks; writes OUTDIR/guest.json and returns True when every one passed."""
+	results = []
+
+	def check(name, passed, detail=""):
+		results.append({"check": name, "ok": bool(passed), "detail": detail[-400:]})
+		print("guest: %s %s%s" % ("ok  " if passed else "FAIL", name, "" if passed else ": " + detail[-400:]))
+
+	def data(text):
+		try:
+			return json.loads(text).get("data", {})
+		except ValueError:
+			return {}
+
+	g = Qga(qga_path)
+	check("the QEMU guest agent answers (udev started it)", g.s is not None)
+	if g.s is not None:
+		code, text = g.run(["/usr/local/bin/bxos", "vm", "guest", "status", "--json"])
+		st = data(text)
+		check("vm guest status: kvm", code == 0 and st.get("hypervisor") == "kvm", text)
+		check("vm guest status: its tools are installed", bool(st.get("packages")) and all(p.get("installed") for p in st["packages"]), text)
+		code, text = g.run(["/usr/local/bin/bxos", "vm", "guest", "folders", "--json"])
+		check("vm guest folders: the 9p share is listed", {"name": "hostshare", "type": "9p"} in data(text).get("folders", []), text)
+		code, text = g.run(["/usr/local/bin/bxos", "vm", "guest", "mount", "hostshare", "--at=/mnt/hostshare", "--yes", "--json"])
+		check("vm guest mount: mounts the share", code == 0, text)
+		code, text = g.run(["/usr/bin/cat", "/mnt/hostshare/hello.txt"])
+		check("the mounted share has the host's file", code == 0 and text.strip() == token, text)
+		if spice:
+			code, text = g.run(["/usr/bin/systemctl", "is-active", "spice-vdagentd.socket"])
+			check("the SPICE agent's socket is active (udev started it)", text.strip() == "active", text)
+		code, text = g.run(["/usr/bin/sh", "-c", "ls /home/*/.local/state/bxos/vm-guest-animations"])
+		check("the session hook ran at login (animations off once)", code == 0, text)
+	with open(os.path.join(out, "guest.json"), "w") as f:
+		json.dump(results, f, indent="\t")
+	return bool(results) and all(r["ok"] for r in results)
+
+
+def has_spice():
+	"""Tells whether this QEMU has SPICE (Ubuntu ships it in qemu-system-modules-spice)."""
+	try:
+		r = subprocess.run(["qemu-system-x86_64", "-machine", "none", "-display", "none", "-spice", "port=0,disable-ticketing=on", "-S", "-daemonize",
+							"-pidfile", "/tmp/spice-probe.pid"], capture_output=True, timeout=20)
+		if r.returncode == 0 and os.path.exists("/tmp/spice-probe.pid"):
+			subprocess.run(["kill", open("/tmp/spice-probe.pid").read().strip()])
+			return True
+	except (OSError, subprocess.TimeoutExpired):
+		pass
+	return False
 
 
 def near(p, c, d=30):
@@ -183,13 +283,28 @@ def main():
 	vars_fd = os.path.join(work, "vars.fd")
 	shutil.copy("/usr/share/OVMF/OVMF_VARS_4M.fd", vars_fd)
 	qmp_path = os.path.join(work, "qmp.sock")
+	# BxOS as a VM guest: the QEMU guest agent's port, a 9p share with one file, and the SPICE agent's port when this QEMU has SPICE
+	qga_path = os.path.join(work, "qga.sock")
+	share = os.path.join(work, "share")
+	os.makedirs(share, exist_ok=True)
+	token = base64.b16encode(os.urandom(8)).decode().lower()
+	with open(os.path.join(share, "hello.txt"), "w") as f:
+		f.write(token + "\n")
+	spice = has_spice()
+	print("SPICE: " + ("yes" if spice else "no (the SPICE agent check is skipped)"))
+	guest = ["-device", "virtio-serial-pci", "-chardev", f"socket,path={qga_path},server=on,wait=off,id=qga0",
+			 "-device", "virtserialport,chardev=qga0,name=org.qemu.guest_agent.0",
+			 "-virtfs", f"local,path={share},mount_tag=hostshare,security_model=none,readonly=on,id=hs0"]
+	if spice:
+		guest += ["-spice", "addr=127.0.0.1,port=5930,disable-ticketing=on", "-chardev", "spicevmc,id=vdagent0,name=vdagent",
+				  "-device", "virtserialport,chardev=vdagent0,name=com.redhat.spice.0"]
 	qemu = subprocess.Popen([
 		"qemu-system-x86_64", "-machine", "q35,accel=kvm", "-cpu", "host", "-smp", "4", "-m", "8192",
 		"-drive", "if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd", "-drive", f"if=pflash,format=raw,file={vars_fd}",
 		"-drive", f"file={image},format=raw,if=virtio,snapshot=on", "-device", "virtio-vga", "-display", "none",
 		"-device", "qemu-xhci", "-device", "usb-tablet", "-netdev", "user,id=n0", "-device", "virtio-net-pci,netdev=n0",
 		"-serial", f"file:{os.path.join(out, 'serial.log')}", "-qmp", f"unix:{qmp_path},server=on,wait=off",
-	])
+	] + guest)
 	q = Qmp(qmp_path)
 	stop = threading.Event()
 
@@ -204,6 +319,7 @@ def main():
 	threading.Thread(target=record, daemon=True).start()
 	tmp = os.path.join(work, "now.png")
 	ok = False
+	guest_ok = False
 	tour_from = None
 	try:
 		# the first boot, the login and Setup opening by itself (no clicks: this is the first-login path)
@@ -220,6 +336,10 @@ def main():
 			print("Setup did not open within 15 minutes of the boot")
 			return 1
 		print("Setup opened %d s after the boot" % (time.time() - start))
+		try:
+			guest_ok = guest_checks(qga_path, token, spice, out)
+		except (OSError, ValueError, KeyError) as e:
+			print("guest: FAIL the checks stopped: %s" % e)
 		time.sleep(5)
 		im = q.shot(tmp)
 		im.save(os.path.join(out, "00-welcome.png"))
@@ -268,7 +388,7 @@ def main():
 			subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-framerate", "2", "-start_number", str(tour_from), "-i", os.path.join(frames, "f%05d.png"),
 							"-vf", "format=yuv420p", "-c:v", "libx264", os.path.join(out, "security.mp4")])
 		shutil.rmtree(work, ignore_errors=True)
-	return 0 if ok else 1
+	return 0 if ok and guest_ok else 1
 
 
 if __name__ == "__main__":

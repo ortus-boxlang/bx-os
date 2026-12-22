@@ -16,6 +16,7 @@ Status (2026-12-20): **Phases 2 and 3.** Full OS mode, first boot and the image 
 - [x] [Image factory](factory.md)
 - [x] [Host app](host-app.md)
 - [x] [Runtimes](runtimes.md)
+- [x] [VM guests](vm-guests.md)
 - [ ] Review and approval of these pages
 
 ## Phase 1: spikes
