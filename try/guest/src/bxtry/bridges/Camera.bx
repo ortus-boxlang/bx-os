@@ -1,0 +1,124 @@
+/**
+ * The camera port (user service): the host's camera as /dev/video42 (v4l2loopback, "Host Camera"), only while an app reads it.
+ *
+ * guest to host {"type":"start","width":1280,"height":720,"format":"nv12"}  an app opened the camera
+ * guest to host {"type":"stop"}                                             the last app closed it
+ * host to guest {"type":"frame","width":1280,"height":720,"bytes":1382400} + one NV12 frame
+ *
+ * Frames go from the port to the camera without passing through BoxLang (a sink). One black frame is written at start so apps can find
+ * the camera before the host sends any; v4l2loopback's client events say when apps come and go.
+ */
+class extends="bxtry.bridges.Bridge" {
+
+	/**
+	 * @param io The Io (or a fake).
+	 * @param path The port, or "" for the device.
+	 * @param pkg This package's version.
+	 */
+	function init( io, path = "", pkg = "" ) {
+		super.init( arguments.io, "camera", arguments.path, arguments.pkg );
+		variables.cam = -1;
+		variables.readers = 0;
+		variables.streaming = false;
+		variables.width = 1280;
+		variables.height = 720;
+		return this;
+	}
+
+	/** @return The loopback device. */
+	function device() { return variables.io.env( "BXOS_TRY_CAMERA", "/dev/video42" ); }
+
+	/** @return One frame's size in bytes (NV12: 1.5 bytes a pixel). */
+	function frameBytes() { return variables.width * variables.height * 3 / 2; }
+
+	/**
+	 * Opens the camera once the host is there.
+	 */
+	function onReady() {
+		openCamera();
+		if ( variables.readers > 0 ) start();
+	}
+
+	/**
+	 * Stops streaming when the host goes; the camera stays open.
+	 */
+	function onClosed() { variables.streaming = false; }
+
+	/**
+	 * Opens, formats and primes the loopback device.
+	 *
+	 * @return true when it is open.
+	 */
+	function openCamera() {
+		if ( variables.cam >= 0 ) return true;
+		if ( !variables.io.exists( device() ) ) return false;
+		try {
+			variables.cam = variables.io.cameraOpen( device(), variables.width, variables.height );
+			variables.io.cameraBlack( variables.cam, variables.width, variables.height );
+			variables.io.cameraSubscribe( variables.cam );
+		} catch ( any e ) {
+			if ( variables.cam >= 0 ) variables.io.close( variables.cam );
+			variables.cam = -1;
+			return false;
+		}
+		return true;
+	}
+
+	/** @return The camera, for its client events. */
+	function sources() { return variables.cam >= 0 ? [ variables.cam ] : []; }
+
+	/**
+	 * Client events: apps opening or closing the camera.
+	 *
+	 * @param fd The camera.
+	 */
+	function onSource( fd ) {
+		while ( true ) {
+			var n = variables.io.cameraReaders( arguments.fd );
+			if ( isNull( n ) ) break;
+			variables.readers = n;
+		}
+		if ( variables.readers > 0 && !variables.streaming ) start();
+		else if ( variables.readers == 0 && variables.streaming ) stop();
+	}
+
+	/** Tries to open the camera again (the module may load late). */
+	function tick() { if ( isReady() && variables.cam < 0 ) openCamera(); }
+
+	/**
+	 * Asks the host for frames.
+	 */
+	function start() {
+		if ( send( "start", { "width": variables.width, "height": variables.height, "format": "nv12" } ) ) variables.streaming = true;
+	}
+
+	/**
+	 * Tells the host to stop.
+	 */
+	function stop() {
+		send( "stop" );
+		variables.streaming = false;
+	}
+
+	/**
+	 * Frames only, of exactly one frame's size.
+	 *
+	 * @param m The message.
+	 *
+	 * @return Bytes allowed.
+	 */
+	function limit( m ) {
+		if ( arguments.m.type != "frame" ) return 0;
+		if ( ( arguments.m.width ?: 0 ) != variables.width || ( arguments.m.height ?: 0 ) != variables.height ) return 0;
+		return ( arguments.m.bytes ?: 0 ) == frameBytes() ? frameBytes() : 0;
+	}
+
+	/**
+	 * Frames go straight to the camera.
+	 *
+	 * @param m The message.
+	 *
+	 * @return The camera descriptor.
+	 */
+	function sink( m ) { return variables.cam >= 0 ? variables.cam : 0; }
+}

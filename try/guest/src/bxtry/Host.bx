@@ -1,0 +1,150 @@
+/**
+ * The host's settings for this boot: the systemd credential bxostry.host (SMBIOS type 11), one line of key=value tokens, checked and
+ * written to /run/bxos-try/host.json for every other unit and for `bxos first-boot` (docs/try/guest-package.md, Host settings).
+ * A token may carry the "bxostry." prefix. A value that fails its check is left out and its key listed under "rejected"; unknown keys
+ * with plain values are kept.
+ */
+class {
+
+	/**
+	 * @param io The Io (or a fake).
+	 */
+	function init( io ) {
+		variables.io = arguments.io;
+		return this;
+	}
+
+	/**
+	 * Where host.json goes.
+	 *
+	 * @return BXOS_TRY_HOST_FILE, or /run/bxos-try/host.json.
+	 */
+	function file() { return variables.io.env( "BXOS_TRY_HOST_FILE", "/run/bxos-try/host.json" ); }
+
+	/**
+	 * The patterns each known key's value must match.
+	 *
+	 * @return A struct: key to a regular expression for the whole value.
+	 */
+	function patterns() {
+		return {
+			"host": "windows|macos",
+			"host_version": "[A-Za-z0-9._+ -]{1,40}",
+			"app_version": "[0-9A-Za-z._+-]{1,40}",
+			"keyboard": "[a-z]{2,10}",
+			"keyboard_variant": "[A-Za-z0-9_-]{0,32}",
+			"keyboard_model": "[a-z0-9_]{1,32}",
+			"locale": "[a-z]{2,3}(_[A-Z]{2})?(\.UTF-8)?(@[a-z]+)?",
+			"timezone": "UTC|[A-Z][A-Za-z_-]+(/[A-Za-z0-9_+-]+){1,2}",
+			"shared_folder": "[A-Za-z0-9_=-]{1,120}",
+			"gpu": "virgl|venus|cpu",
+			"ssh": "0|1",
+			"package": "bxos-try-[0-9][A-Za-z0-9.+_]*-[0-9]+-(x86_64|aarch64|any)\.pkg\.tar\.zst",
+			"hostname": "[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?"
+		};
+	}
+
+	/**
+	 * Reads the credential line.
+	 *
+	 * @param text The credential's value.
+	 *
+	 * @return The settings struct, with "rejected": [ keys ].
+	 */
+	function parse( text ) {
+		var out = { "rejected": [] };
+		var pats = patterns();
+		var tokens = listToArray( reReplace( trim( arguments.text ), "[\s]+", " ", "all" ), " " );
+		for ( var t in tokens ) {
+			var i = find( "=", t );
+			if ( i < 2 ) continue;
+			var key = left( t, i - 1 );
+			var value = mid( t, i + 1, len( t ) );
+			if ( left( key, 8 ) == "bxostry." ) key = mid( key, 9, len( key ) );
+			if ( !reFind( "^[a-z][a-z0-9_]{0,31}$", key ) ) continue;
+			if ( key == "rejected" ) continue;
+			if ( pats.keyExists( key ) ) {
+				if ( !reFind( "^(" & pats[ key ] & ")$", value ) ) {
+					out.rejected.append( key );
+					continue;
+				}
+				if ( key == "shared_folder" ) {
+					var name = folderName( value );
+					if ( !len( name ) ) {
+						out.rejected.append( key );
+						continue;
+					}
+					value = name;
+				}
+				out[ key ] = value;
+			} else if ( reFind( "^[A-Za-z0-9._:+/-]{0,128}$", value ) ) {
+				out[ key ] = value;
+			}
+		}
+		// what bxos first-boot reads: the keyboard as a catalog ID (us-intl)
+		if ( out.keyExists( "keyboard" ) ) {
+			out[ "keyboard_layout" ] = out.keyboard;
+			if ( len( out.keyboard_variant ?: "" ) ) out.keyboard = out.keyboard & "-" & out.keyboard_variant;
+		}
+		return out;
+	}
+
+	/**
+	 * The shared folder's name from base64url, made safe as a file name.
+	 *
+	 * @param encoded The base64url text, padding optional.
+	 *
+	 * @return The name, or "" when it does not decode to a plain name (no slash, not . or .., no control characters, at most 64 characters).
+	 */
+	function folderName( encoded ) {
+		var b = replace( replace( arguments.encoded, "-", "+", "all" ), "_", "/", "all" );
+		while ( len( b ) % 4 ) b &= "=";
+		var name = "";
+		try {
+			name = charsetEncode( binaryDecode( b, "base64" ), "utf-8" );
+		} catch ( any e ) {
+			return "";
+		}
+		if ( !len( name ) || len( name ) > 64 ) return "";
+		if ( name == "." || name == ".." || find( "/", name ) || find( chr( 0 ), name ) ) return "";
+		if ( reFind( "[\x00-\x1f\x7f]", name ) ) return "";
+		return trim( name ) == name ? name : "";
+	}
+
+	/**
+	 * `bxos-try host`: reads the credential and writes host.json.
+	 *
+	 * @param from A file to read instead of the credential (tests, debugging).
+	 *
+	 * @return { file, settings, source }: source is "credential", "file" or "none".
+	 */
+	function write( from = "" ) {
+		var text = "";
+		var source = "none";
+		if ( len( arguments.from ) ) {
+			text = variables.io.read( arguments.from );
+			source = "file";
+		} else {
+			var dir = variables.io.env( "CREDENTIALS_DIRECTORY" );
+			if ( len( dir ) && variables.io.exists( dir & "/bxostry.host" ) ) {
+				text = variables.io.read( dir & "/bxostry.host" );
+				source = "credential";
+			}
+		}
+		var s = parse( text );
+		variables.io.save( file(), jsonSerialize( s ) & chr( 10 ) );
+		return { file: file(), settings: s, source: source };
+	}
+
+	/**
+	 * The settings other parts read.
+	 *
+	 * @return host.json as a struct, or {} when it is not there or not JSON.
+	 */
+	function settings() {
+		var t = variables.io.read( file() );
+		if ( !isJSON( t ) ) return {};
+		var s = jsonDeserialize( t );
+		return isStruct( s ) ? s : {};
+	}
+}

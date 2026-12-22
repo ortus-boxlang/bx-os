@@ -96,4 +96,6 @@ From the [contract](../architecture/COMMAND-CONTRACT.md) (section 7): success, n
 
 ### Speed
 
+The Try guest package (`try/guest`, docs/try/guest-package.md) has its own tests: `.bxs` unit tests run from `try/guest/src` (`(cd try/guest/src && matchbox ../tests/NAME_test.bxs)`, with a fake host and system in `try/guest/tests/lib/FakeIo.bx`), `try/guest/tests/native-test.sh BINARY` runs the compiled `bxos-try` against a fake host, and `try/guest/tests/oneshots-test.sh` checks the bash one-shots. CI runs them in jobs 1, 4 and 4b.
+
 Shell tests start the native binary for each call, so keep the number of calls small. For logic with many cases, prefer a `.bxs` unit test.

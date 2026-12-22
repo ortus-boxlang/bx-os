@@ -1,0 +1,273 @@
+/**
+ * The clipboard port (user service, wl-clipboard). Both ways:
+ *
+ * text  {"type":"text","text":"..."}                                 at most 1 MiB with the line
+ * image {"type":"image","mime":"image/png","bytes":N} + N bytes        at most 32 MiB
+ * files {"type":"file","name":"a.pdf","index":0,"count":2,"bytes":N} + N bytes, one message per file; at most 32 files and 64 MiB in all
+ *
+ * The guest's changes come from `wl-paste --watch`, one line per change. What the host just put on the clipboard is not sent back
+ * (its hash is remembered). Files from the host land in ~/.cache/bxos-try/clipboard/N/ and go on the clipboard as a file list.
+ */
+class extends="bxtry.bridges.Bridge" {
+
+	/**
+	 * @param io The Io (or a fake).
+	 * @param path The port, or "" for the device.
+	 * @param pkg This package's version.
+	 */
+	function init( io, path = "", pkg = "" ) {
+		super.init( arguments.io, "clipboard", arguments.path, arguments.pkg );
+		variables.watch = {};
+		variables.mine = "";
+		variables.incoming = [];
+		variables.batch = 0;
+		return this;
+	}
+
+	/** @return The largest image or file. */
+	function maxFile() { return 33554432; }
+
+	/** @return The most bytes of files in one copy. */
+	function maxFiles() { return 67108864; }
+
+	/**
+	 * Starts watching the guest's clipboard once the host is there.
+	 */
+	function onReady() { startWatch(); }
+
+	/**
+	 * Stops watching while the host is away.
+	 */
+	function onClosed() { stopWatch(); }
+
+	/**
+	 * Starts `wl-paste --watch`, which prints a line each time the clipboard changes.
+	 */
+	function startWatch() {
+		if ( !variables.watch.isEmpty() ) return;
+		try {
+			variables.watch = variables.io.spawn( [ "wl-paste", "--watch", "sh", "-c", "cat >/dev/null; echo changed" ] );
+		} catch ( any e ) {
+			variables.watch = {};
+		}
+	}
+
+	/**
+	 * Stops the watcher.
+	 */
+	function stopWatch() {
+		if ( variables.watch.isEmpty() ) return;
+		variables.io.kill( variables.watch.pid );
+		variables.io.close( variables.watch.in );
+		variables.io.close( variables.watch.out );
+		variables.io.reap( variables.watch.pid );
+		variables.watch = {};
+	}
+
+	/** @return The watcher's output, while it runs. */
+	function sources() { return variables.watch.isEmpty() ? [] : [ variables.watch.out ]; }
+
+	/**
+	 * A clipboard change (or the watcher ending: it starts again on the next tick).
+	 *
+	 * @param fd The watcher's output.
+	 */
+	function onSource( fd ) {
+		var n = variables.io.fill( arguments.fd );
+		var changed = false;
+		while ( true ) {
+			var l = variables.io.line( arguments.fd );
+			if ( isNull( l ) ) break;
+			changed = true;
+		}
+		if ( n == 0 ) stopWatch();
+		if ( changed ) share();
+	}
+
+	/** Restarts the watcher if it ended. */
+	function tick() { if ( isReady() ) startWatch(); }
+
+	/**
+	 * Sends what is on the guest's clipboard now, unless the host put it there.
+	 *
+	 * @return What was sent: text, image, files, or "" (nothing, or the host's own).
+	 */
+	function share() {
+		var types = listToArray( variables.io.exec( [ "wl-paste", "--list-types" ], 5 ).output, chr( 10 ) ).map( ( t ) => trim( t ) );
+		if ( arrayFind( types, "text/uri-list" ) ) {
+			var list = variables.io.exec( [ "wl-paste", "--no-newline", "--type", "text/uri-list" ], 5 ).output;
+			if ( hash( list ) == variables.mine ) return "";
+			return sendFiles( list ) ? "files" : "";
+		}
+		if ( arrayFind( types, "image/png" ) ) {
+			var img = variables.io.capture( [ "wl-paste", "--type", "image/png" ], maxFile(), 10 );
+			if ( img.exitCode != 0 || !len( img.data ) ) return "";
+			if ( hash( img.data ) == variables.mine ) return "";
+			return send( "image", { "mime": "image/png" }, img.data ) ? "image" : "";
+		}
+		var textType = "";
+		for ( var t in types ) if ( t == "text/plain;charset=utf-8" || t == "UTF8_STRING" || t == "text/plain" ) { textType = t; break; }
+		if ( !len( textType ) ) return "";
+		var r = variables.io.exec( [ "wl-paste", "--no-newline", "--type", textType ], 5 );
+		if ( r.exitCode != 0 ) return "";
+		if ( hash( r.output ) == variables.mine ) return "";
+		if ( len( r.output ) > 1000000 ) return "";
+		return send( "text", { "text": r.output } ) ? "text" : "";
+	}
+
+	/**
+	 * Sends the files of a file list (local files only).
+	 *
+	 * @param list The text/uri-list.
+	 *
+	 * @return true when at least one was sent.
+	 */
+	function sendFiles( list ) {
+		var paths = [];
+		var total = 0;
+		for ( var u in listToArray( arguments.list, chr( 10 ) & chr( 13 ) ) ) {
+			u = trim( u );
+			if ( left( u, 7 ) != "file://" ) continue;
+			var p = uriDecode( mid( u, 8, len( u ) ) );
+			var s = variables.io.size( p );
+			if ( s < 0 || s > maxFile() ) continue;
+			total += s;
+			if ( total > maxFiles() || paths.len() >= 32 ) break;
+			paths.append( p );
+		}
+		var i = 0;
+		for ( var p in paths ) {
+			if ( !send( "file", { "name": listLast( p, "/" ), "index": i, "count": paths.len() }, variables.io.binary( p ) ) ) return false;
+			i++;
+		}
+		return paths.len() > 0;
+	}
+
+	/**
+	 * The host's clipboard.
+	 *
+	 * @param m The message.
+	 * @param payload The image or file bytes.
+	 */
+	function onMessage( m, payload ) {
+		if ( arguments.m.type == "text" ) {
+			var t = variables.wire.text( arguments.m, "text", 1048576 );
+			if ( isNull( t ) ) return;
+			variables.mine = hash( t );
+			variables.io.feed( [ "wl-copy", "--type", "text/plain;charset=utf-8" ], t );
+		} else if ( arguments.m.type == "image" ) {
+			var mime = variables.wire.text( arguments.m, "mime", 64, "image/png" );
+			if ( isNull( mime ) || !len( arguments.payload ) ) return;
+			variables.mine = hash( arguments.payload );
+			variables.io.feed( [ "wl-copy", "--type", "image/png" ], arguments.payload );
+		} else if ( arguments.m.type == "file" ) {
+			takeFile( arguments.m, arguments.payload );
+		}
+	}
+
+	/**
+	 * Keeps one file from the host; after the last one the list goes on the clipboard.
+	 *
+	 * @param m The file message.
+	 * @param payload Its bytes.
+	 *
+	 * @return The saved path, or "" when the message was refused.
+	 */
+	function takeFile( m, payload ) {
+		var name = variables.wire.text( arguments.m, "name", 255 );
+		var index = variables.wire.whole( arguments.m, "index", 0, 31 );
+		var count = variables.wire.whole( arguments.m, "count", 1, 32 );
+		if ( isNull( name ) || isNull( index ) || isNull( count ) || index >= count ) return "";
+		if ( index == 0 ) {
+			variables.batch++;
+			variables.incoming = [];
+		}
+		name = safeName( name );
+		if ( !len( name ) ) return "";
+		var dir = variables.io.env( "HOME", "/tmp" ) & "/.cache/bxos-try/clipboard/" & variables.batch;
+		var path = dir & "/" & name;
+		variables.io.save( path, arguments.payload );
+		variables.incoming.append( path );
+		if ( index == count - 1 ) {
+			var list = "";
+			for ( var p in variables.incoming ) list &= "file://" & uriEncode( p ) & chr( 13 ) & chr( 10 );
+			variables.mine = hash( list );
+			variables.io.feed( [ "wl-copy", "--type", "text/uri-list" ], list );
+			variables.incoming = [];
+		}
+		return path;
+	}
+
+	/**
+	 * A file name from the host made safe: no folders, no hidden or empty names, no control characters.
+	 *
+	 * @param name The name.
+	 *
+	 * @return The name, or "".
+	 */
+	function safeName( name ) {
+		var n = listLast( replace( arguments.name, "\", "/", "all" ), "/" );
+		n = reReplace( n, "[\x00-\x1f\x7f]", "", "all" );
+		if ( !len( n ) || left( n, 1 ) == "." ) return "";
+		return n;
+	}
+
+	/**
+	 * A path as it goes in a file URI: everything but letters, digits and / . _ ~ - as %XX of its UTF-8 bytes.
+	 *
+	 * @param path The path.
+	 *
+	 * @return The encoded path.
+	 */
+	function uriEncode( path ) {
+		var out = "";
+		for ( var i = 1; i <= len( arguments.path ); i++ ) {
+			var c = mid( arguments.path, i, 1 );
+			if ( reFind( "^[A-Za-z0-9/._~-]$", c ) ) {
+				out &= c;
+				continue;
+			}
+			var hex = uCase( binaryEncode( charsetDecode( c, "utf-8" ), "hex" ) );
+			for ( var j = 1; j < len( hex ); j += 2 ) out &= "%" & mid( hex, j, 2 );
+		}
+		return out;
+	}
+
+	/**
+	 * The path in a file URI: %XX sequences back to their UTF-8 characters.
+	 *
+	 * @param text The encoded path.
+	 *
+	 * @return The path.
+	 */
+	function uriDecode( text ) {
+		var out = "";
+		var hex = "";
+		var i = 1;
+		while ( i <= len( arguments.text ) ) {
+			var c = mid( arguments.text, i, 1 );
+			if ( c == "%" && i + 2 <= len( arguments.text ) && reFind( "^[0-9A-Fa-f]{2}$", mid( arguments.text, i + 1, 2 ) ) ) {
+				hex &= mid( arguments.text, i + 1, 2 );
+				i += 3;
+				continue;
+			}
+			if ( len( hex ) ) {
+				out &= charsetEncode( binaryDecode( hex, "hex" ), "utf-8" );
+				hex = "";
+			}
+			out &= c;
+			i++;
+		}
+		if ( len( hex ) ) out &= charsetEncode( binaryDecode( hex, "hex" ), "utf-8" );
+		return out;
+	}
+
+	/**
+	 * Payload limits: images and files only.
+	 *
+	 * @param m The message.
+	 *
+	 * @return Bytes allowed.
+	 */
+	function limit( m ) { return arguments.m.type == "image" || arguments.m.type == "file" ? maxFile() : 0; }
+}

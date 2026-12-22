@@ -1,0 +1,64 @@
+/**
+ * The awake port (user service): while something in the machine keeps it awake (the bar's Keep Awake, a video, `systemd-inhibit`),
+ * the host is asked not to sleep either.
+ *
+ * {"type":"awake","on":true}
+ *
+ * logind's idle inhibitors are checked every 5 seconds; the state goes out when the host says hello and whenever it changes.
+ */
+class extends="bxtry.bridges.Bridge" {
+
+	/**
+	 * @param io The Io (or a fake).
+	 * @param path The port, or "" for the device.
+	 * @param pkg This package's version.
+	 */
+	function init( io, path = "", pkg = "" ) {
+		super.init( arguments.io, "awake", arguments.path, arguments.pkg );
+		variables.last = "";
+		return this;
+	}
+
+	/** Sends the state once the version is agreed. */
+	function onReady() {
+		variables.last = "";
+		report();
+	}
+
+	/** Checks again. */
+	function tick() { if ( isReady() ) report(); }
+
+	/** @return 5 seconds. */
+	function tickMs() { return 5000; }
+
+	/**
+	 * Whether an idle inhibitor that blocks is active.
+	 *
+	 * @return true or false.
+	 */
+	function inhibited() {
+		var r = variables.io.exec( [ "systemd-inhibit", "--list", "--no-pager", "--no-legend" ], 5 );
+		if ( r.exitCode != 0 ) return false;
+		for ( var l in listToArray( r.output, chr( 10 ) ) ) {
+			var words = listToArray( trim( l ), " " );
+			if ( words.len() < 3 ) continue;
+			if ( words.last() == "block" && reFind( "(^|\s)([a-z:-]*:)?idle(:[a-z:-]*)?(\s|$)", l ) ) return true;
+		}
+		return false;
+	}
+
+	/**
+	 * Sends the state when it changed.
+	 *
+	 * @return true when sent.
+	 */
+	function report() {
+		var on = inhibited();
+		if ( toString( on ) == variables.last ) return false;
+		if ( send( "awake", { "on": on } ) ) {
+			variables.last = toString( on );
+			return true;
+		}
+		return false;
+	}
+}

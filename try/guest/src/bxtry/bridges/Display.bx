@@ -1,0 +1,115 @@
+/**
+ * The display port (user service): each output's position and size, so the host maps the pointer right.
+ *
+ * {"type":"outputs","outputs":[{"name":"Virtual-1","x":0,"y":0,"width":2560,"height":1600,"scale":2,"focused":true}]}
+ *
+ * Sent when the host says hello and whenever Hyprland adds, removes or reconfigures a monitor (its event socket), with a check every
+ * 30 seconds in case an event was missed.
+ */
+class extends="bxtry.bridges.Bridge" {
+
+	/**
+	 * @param io The Io (or a fake).
+	 * @param path The port, or "" for the device.
+	 * @param pkg This package's version.
+	 */
+	function init( io, path = "", pkg = "" ) {
+		super.init( arguments.io, "display", arguments.path, arguments.pkg );
+		variables.events = -1;
+		variables.last = "";
+		return this;
+	}
+
+	/** Sends the outputs once the version is agreed. */
+	function onReady() {
+		variables.last = "";
+		report();
+	}
+
+	/** @return Hyprland's event socket, once open. */
+	function sources() {
+		if ( variables.events < 0 ) openEvents();
+		return variables.events >= 0 ? [ variables.events ] : [];
+	}
+
+	/**
+	 * Opens Hyprland's event socket ($XDG_RUNTIME_DIR/hypr/$HYPRLAND_INSTANCE_SIGNATURE/.socket2.sock).
+	 */
+	function openEvents() {
+		var sig = variables.io.env( "HYPRLAND_INSTANCE_SIGNATURE" );
+		if ( !len( sig ) ) return;
+		try {
+			variables.events = variables.io.open( "unix:" & variables.io.env( "XDG_RUNTIME_DIR", "/run/user/1000" ) & "/hypr/" & sig & "/.socket2.sock" );
+		} catch ( any e ) {
+			variables.events = -1;
+		}
+	}
+
+	/**
+	 * Hyprland events: a monitor change sends the outputs again.
+	 *
+	 * @param fd The event socket.
+	 */
+	function onSource( fd ) {
+		var n = variables.io.fill( arguments.fd );
+		var changed = false;
+		while ( true ) {
+			var l = variables.io.line( arguments.fd );
+			if ( isNull( l ) ) break;
+			if ( reFind( "^(monitoradded|monitorremoved|monitoraddedv2|monitorremovedv2|configreloaded)>>", l ) ) changed = true;
+		}
+		if ( n == 0 ) {
+			variables.io.close( arguments.fd );
+			variables.events = -1;
+		}
+		if ( changed && isReady() ) report();
+	}
+
+	/** Checks again. */
+	function tick() { if ( isReady() ) report(); }
+
+	/** @return 30 seconds. */
+	function tickMs() { return 30000; }
+
+	/**
+	 * The outputs, from hyprctl.
+	 *
+	 * @return An array of { name, x, y, width, height, scale, focused }.
+	 */
+	function outputs() {
+		var r = variables.io.exec( [ "hyprctl", "monitors", "-j" ], 5 );
+		if ( r.exitCode != 0 || !isJSON( trim( r.output ) ) ) return [];
+		var list = jsonDeserialize( trim( r.output ) );
+		if ( !isArray( list ) ) return [];
+		var out = [];
+		for ( var m in list ) {
+			if ( !isStruct( m ) ) continue;
+			out.append( {
+					"name": m.name ?: "",
+					"x": m.x ?: 0,
+					"y": m.y ?: 0,
+					"width": m.width ?: 0,
+					"height": m.height ?: 0,
+					"scale": m.scale ?: 1,
+					"focused": ( m.focused ?: false ) ? true : false
+				} );
+		}
+		return out;
+	}
+
+	/**
+	 * Sends the outputs when they changed.
+	 *
+	 * @return true when sent.
+	 */
+	function report() {
+		var o = outputs();
+		var text = jsonSerialize( o );
+		if ( text == variables.last ) return false;
+		if ( send( "outputs", { "outputs": o } ) ) {
+			variables.last = text;
+			return true;
+		}
+		return false;
+	}
+}

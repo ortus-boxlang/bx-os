@@ -1,0 +1,283 @@
+/**
+ * The bxos-try commands (docs/try/guest-package.md):
+ *
+ * bxos-try host [--from FILE]                  boot, root: the host's settings to /run/bxos-try/host.json
+ * bxos-try host get KEY                        one setting (the bash one-shots read them this way); exit 1 when it is not set
+ * bxos-try package-install                     boot, root: installs a newer bxos-try the app carries
+ * bxos-try status [--json]                     the status report
+ * bxos-try bridge NAME [--port PATH]           runs one bridge (systemd starts them); PATH may be unix:SOCKET
+ * bxos-try open TARGET                         opens a link or a shared file on the host
+ * bxos-try audio [list | use output|input ID]  the host's sound devices
+ * bxos-try timezone follow on|off              follow the host's time zone (root)
+ * bxos-try auth on|off|status                  sudo approval on the host (root)
+ * bxos-try auth pam                            run by PAM, not by people
+ * bxos-try version
+ *
+ * Exit codes: 0 ok, 1 failed, 2 usage.
+ */
+class {
+
+	/**
+	 * @param io The Io; "" makes the real one.
+	 */
+	function init( io = "" ) {
+		variables.io = isSimpleValue( arguments.io ) ? new bxtry.Io() : arguments.io;
+		return this;
+	}
+
+	/**
+	 * This package's version (written into the binary at build time).
+	 *
+	 * @return For example 1.0.0-1.
+	 */
+	function version() { return "@@VERSION@@"; }
+
+	/**
+	 * The bridges by port name.
+	 *
+	 * @return A struct: name to class path.
+	 */
+	function bridges() {
+		return {
+			"status": "bxtry.bridges.StatusBridge",
+			"clipboard": "bxtry.bridges.Clipboard",
+			"display": "bxtry.bridges.Display",
+			"timezone": "bxtry.bridges.Timezone",
+			"keyboard": "bxtry.bridges.Keyboard",
+			"battery": "bxtry.bridges.Battery",
+			"awake": "bxtry.bridges.Awake",
+			"audio-devices": "bxtry.bridges.AudioDevices",
+			"camera": "bxtry.bridges.Camera",
+			"open": "bxtry.bridges.Open"
+		};
+	}
+
+	/**
+	 * Runs a command.
+	 *
+	 * @param args The words after bxos-try.
+	 *
+	 * @return { code, lines }: the exit code and what to print.
+	 */
+	function run( args ) {
+		var words = [];
+		var flags = {};
+		var i = 1;
+		while ( i <= arguments.args.len() ) {
+			var a = arguments.args[ i ];
+			if ( left( a, 2 ) == "--" ) {
+				var k = mid( a, 3, len( a ) );
+				if ( find( "=", k ) ) {
+					flags[ listFirst( k, "=" ) ] = listRest( k, "=" );
+				} else if ( ( k == "port" || k == "from" ) && i < arguments.args.len() ) {
+					i++;
+					flags[ k ] = arguments.args[ i ];
+				} else {
+					flags[ k ] = true;
+				}
+			} else {
+				words.append( a );
+			}
+			i++;
+		}
+		var cmd = words.len() ? words[ 1 ] : "help";
+		switch ( cmd ) {
+			case "host":
+				if ( words.len() >= 3 && words[ 2 ] == "get" ) {
+				var hs = new bxtry.Host( variables.io ).settings();
+				var key = words[ 3 ];
+				if ( !hs.keyExists( key ) || !isSimpleValue( hs[ key ] ) || !len( hs[ key ] ) ) return { code: 1, lines: [] };
+				return { code: 0, lines: [ hs[ key ] ] };
+			}
+				var h = new bxtry.Host( variables.io ).write( flags.from ?: "" );
+				return { code: 0, lines: [ "host settings (" & h.source & ") written to " & h.file ] };
+			case "package-install":
+				var p = new bxtry.PackageInstall( variables.io ).run( new bxtry.Host( variables.io ).settings() );
+				return { code: p.result == "failed" ? 1 : 0, lines: [ "package install: " & p.result & ( len( p.to ) ? " (" & p.from & " to " & p.to & ")" : "" ) ] };
+			case "status":
+				var r = new bxtry.Status( variables.io ).report();
+				if ( flags.keyExists( "json" ) ) return { code: 0, lines: [ jsonSerialize( r ) ] };
+				return { code: 0, lines: statusLines( r ) };
+			case "bridge":
+				return bridge( words.len() >= 2 ? words[ 2 ] : "", flags.port ?: "" );
+			case "open":
+				if ( words.len() < 2 ) return usage( "bxos-try open TARGET" );
+				return ask( "open", { op: "open", target: words[ 2 ] } );
+			case "audio":
+				var sub = words.len() >= 2 ? words[ 2 ] : "list";
+				if ( sub == "list" ) return ask( "audio-devices", { op: "list" } );
+				if ( sub == "use" && words.len() >= 4 ) return ask( "audio-devices", { op: "use", kind: words[ 3 ], id: words[ 4 ] } );
+				return usage( "bxos-try audio [list | use output|input ID]" );
+			case "timezone":
+				if ( words.len() < 3 || words[ 2 ] != "follow" || !( words[ 3 ] == "on" || words[ 3 ] == "off" ) ) return usage( "bxos-try timezone follow on|off" );
+				var tz = new bxtry.bridges.Timezone( variables.io );
+				variables.io.save( tz.stateFile( variables.io ), words[ 3 ] & chr( 10 ) );
+				return { code: 0, lines: [ "follow the host's time zone: " & words[ 3 ] ] };
+			case "auth":
+				return auth( words.len() >= 2 ? words[ 2 ] : "status", flags.port ?: "" );
+			case "version":
+				return { code: 0, lines: [ "bxos-try " & version() ] };
+			case "help":
+				return { code: 0, lines: help() };
+		}
+		return usage( "unknown command: " & cmd );
+	}
+
+	/**
+	 * Runs a bridge until it is stopped.
+	 *
+	 * @param name The port name.
+	 * @param port The port path, or "".
+	 *
+	 * @return { code, lines } (only when the name is wrong; a bridge runs for ever).
+	 */
+	function bridge( name, port ) {
+		var all = bridges();
+		if ( !all.keyExists( arguments.name ) ) return usage( "bxos-try bridge " & structKeyList( all, "|" ) & " [--port PATH]" );
+		make( arguments.name, arguments.port ).run();
+		return { code: 0, lines: [] };
+	}
+
+	/**
+	 * Makes a bridge (MatchBox has no createObject for classes: each one is named here).
+	 *
+	 * @param name The port name, one of bridges().
+	 * @param port The port path, or "".
+	 *
+	 * @return The bridge.
+	 */
+	function make( name, port ) {
+		var io = variables.io;
+		var v = version();
+		switch ( arguments.name ) {
+			case "status": return new bxtry.bridges.StatusBridge( io, arguments.port, v );
+			case "clipboard": return new bxtry.bridges.Clipboard( io, arguments.port, v );
+			case "display": return new bxtry.bridges.Display( io, arguments.port, v );
+			case "timezone": return new bxtry.bridges.Timezone( io, arguments.port, v );
+			case "keyboard": return new bxtry.bridges.Keyboard( io, arguments.port, v );
+			case "battery": return new bxtry.bridges.Battery( io, arguments.port, v );
+			case "awake": return new bxtry.bridges.Awake( io, arguments.port, v );
+			case "audio-devices": return new bxtry.bridges.AudioDevices( io, arguments.port, v );
+			case "camera": return new bxtry.bridges.Camera( io, arguments.port, v );
+			case "open": return new bxtry.bridges.Open( io, arguments.port, v );
+		}
+		throw( type = "bxtry.usage", message = "no bridge " & arguments.name );
+	}
+
+	/**
+	 * Sends a request to a user bridge's local socket and prints the reply.
+	 *
+	 * @param name The bridge.
+	 * @param req The request.
+	 *
+	 * @return { code, lines }.
+	 */
+	function ask( name, req ) {
+		var path = variables.io.env( "XDG_RUNTIME_DIR", "/run/user/1000" ) & "/bxos-try/" & arguments.name & ".sock";
+		var fd = -1;
+		try {
+			fd = variables.io.open( "unix:" & path );
+		} catch ( any e ) {
+			return { code: 1, lines: [ "the " & arguments.name & " bridge is not running (is this a Try BxOS machine with the app connected?)" ] };
+		}
+		variables.io.write( fd, jsonSerialize( arguments.req ) & chr( 10 ) );
+		var reply = "";
+		var until = variables.io.ticks() + 5000;
+		while ( variables.io.ticks() < until ) {
+			variables.io.wait( [ fd ], 500 );
+			var n = variables.io.fill( fd );
+			var l = variables.io.line( fd );
+			if ( !isNull( l ) ) {
+				reply = l;
+				break;
+			}
+			if ( n == 0 ) break;
+		}
+		variables.io.close( fd );
+		if ( !isJSON( reply ) ) return { code: 1, lines: [ "no answer from the " & arguments.name & " bridge" ] };
+		var r = jsonDeserialize( reply );
+		if ( !( r.ok ?: false ) ) return { code: 1, lines: [ r.error ?: "failed" ] };
+		if ( r.keyExists( "devices" ) ) return { code: 0, lines: deviceLines( r.devices ) };
+		return { code: 0, lines: [ "ok" ] };
+	}
+
+	/**
+	 * `bxos-try auth`.
+	 *
+	 * @param sub on, off, status or pam.
+	 * @param port The port for pam, or "".
+	 *
+	 * @return { code, lines }.
+	 */
+	function auth( sub, port ) {
+		var a = new bxtry.Auth( variables.io, version() );
+		if ( arguments.sub == "pam" ) return { code: a.pam( arguments.port ), lines: [] };
+		if ( arguments.sub == "status" ) return { code: 0, lines: [ "sudo approval on the host: " & ( a.isOn() ? "on" : "off" ) ] };
+		if ( arguments.sub != "on" && arguments.sub != "off" ) return usage( "bxos-try auth on|off|status" );
+		var r = a.set( arguments.sub == "on" );
+		if ( !r.ok ) return { code: 1, lines: [ r.error ] };
+		return { code: 0, lines: [ "sudo approval on the host: " & arguments.sub ] };
+	}
+
+	/**
+	 * The status report for people.
+	 *
+	 * @param r The report.
+	 *
+	 * @return Lines.
+	 */
+	function statusLines( r ) {
+		return [
+			"BxOS        " & arguments.r.bxos,
+			"bxos-try    " & arguments.r.package,
+			"image       " & arguments.r.image & ( len( arguments.r.snapshot ) ? " (" & arguments.r.snapshot & ")" : "" ),
+			"kernel      " & arguments.r.kernel.running & ( arguments.r.kernel.installed != arguments.r.kernel.running && len( arguments.r.kernel.installed ) ? " (installed " & arguments.r.kernel.installed & ": restart to use it)" : "" ),
+			"install     " & arguments.r.install.result & ( len( arguments.r.install.at ) ? " at " & arguments.r.install.at : "" ),
+			"desktop     " & arguments.r.desktop,
+			"ports       " & ( arguments.r.ports.len() ? arguments.r.ports.toList( ", " ) : "none (not started by the Try BxOS app)" )
+		];
+	}
+
+	/**
+	 * The host's sound devices for people.
+	 *
+	 * @param d { outputs, inputs }.
+	 *
+	 * @return Lines.
+	 */
+	function deviceLines( d ) {
+		var out = [];
+		for ( var kind in [ "outputs", "inputs" ] ) {
+			out.append( kind & ":" );
+			for ( var x in arguments.d[ kind ] ) out.append( "  " & ( x.default ? "* " : "  " ) & x.name & "  (" & x.id & ")" );
+			if ( !arguments.d[ kind ].len() ) out.append( "  none" );
+		}
+		return out;
+	}
+
+	/**
+	 * A usage error.
+	 *
+	 * @param text The message.
+	 *
+	 * @return { code: 2, lines }.
+	 */
+	function usage( text ) { return { code: 2, lines: [ arguments.text, "bxos-try help lists the commands" ] }; }
+
+	/** @return The help text. */
+	function help() {
+		return [
+			"bxos-try " & version() & ": the Try BxOS guest side (docs/try/guest-package.md)",
+			"  host [--from FILE]                  write the host's settings to /run/bxos-try/host.json (boot, root)",
+			"  host get KEY                        print one setting",
+			"  package-install                     install a newer bxos-try from the app (boot, root)",
+			"  status [--json]                     versions, kernel, last install, desktop, ports",
+			"  bridge NAME [--port PATH]           run one bridge: " & structKeyList( bridges(), ", " ),
+			"  open TARGET                         open a link or a shared file on the host",
+			"  audio [list | use output|input ID]  the host's sound devices",
+			"  timezone follow on|off              follow the host's time zone (root)",
+			"  auth on|off|status                  approve sudo with Touch ID or Windows Hello on the host (root)",
+			"  version"
+		];
+	}
+}

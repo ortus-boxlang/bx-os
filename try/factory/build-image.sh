@@ -177,6 +177,25 @@ guest_tools() {
 	local u
 	for u in "${units[@]}"; do chroot_run systemctl enable "$u" >/dev/null 2>&1 || { echo "install: $u could not be enabled" >&2; return 1; }; done
 	echo "install: guest tools ${pkgs[*]}${units[*]:+; enabled ${units[*]}}"
+	try_guest
+}
+
+# try_guest: bxos-try, the Try app's guest side (docs/try/guest-package.md), from [bxos]; its install hook presets its units on. The camera
+# needs v4l2loopback, a DKMS module built here for the image's kernel: when that build fails the image goes on without the camera.
+try_guest() {
+	if ! chroot_run pacman -Si bxos-try >/dev/null 2>&1; then
+		echo "install: no bxos-try in the repositories; the image has no Try app integration"
+		return 0
+	fi
+	chroot_run pacman -S --noconfirm --needed bxos-try >/dev/null || { echo "install: bxos-try did not install" >&2; return 1; }
+	echo "install: $(chroot_run pacman -Q bxos-try)"
+	local headers=linux-headers
+	[[ "$ARCH" == aarch64 ]] && headers=linux-aarch64-headers
+	if chroot_run pacman -S --noconfirm --needed "$headers" v4l2loopback-dkms >/dev/null 2>&1; then
+		echo "install: v4l2loopback-dkms (the host camera)"
+	else
+		echo "install: v4l2loopback-dkms did not build; the image has no host camera" >&2
+	fi
 }
 
 # limine.conf on the mounted ESP. Written before `bxos init` runs (phase_install), so the boot splash step finds it and adds `splash` to

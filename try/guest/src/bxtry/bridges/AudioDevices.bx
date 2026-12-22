@@ -1,0 +1,89 @@
+/**
+ * The audio-devices port (user service). Sound itself goes through QEMU's audio device; this port lists the host's outputs and inputs
+ * so the machine can show them and pick one.
+ *
+ * host to guest {"type":"devices","outputs":[{"id":"...","name":"MacBook Speakers","default":true}],"inputs":[...]}
+ * guest to host {"type":"use","kind":"output","id":"..."}
+ *
+ * The list is kept in $XDG_RUNTIME_DIR/bxos-try/audio-devices.json; `bxos-try audio` reads it and `bxos-try audio use output ID` asks
+ * the host to switch, through this bridge's local socket.
+ */
+class extends="bxtry.bridges.Bridge" {
+
+	/**
+	 * @param io The Io (or a fake).
+	 * @param path The port, or "" for the device.
+	 * @param pkg This package's version.
+	 */
+	function init( io, path = "", pkg = "" ) {
+		super.init( arguments.io, "audio-devices", arguments.path, arguments.pkg );
+		variables.devices = { "outputs": [], "inputs": [] };
+		return this;
+	}
+
+	/** @return The local socket. */
+	function localPath() { return runtimeDir() & "/audio-devices.sock"; }
+
+	/** @return Where the list is kept. */
+	function listFile() { return runtimeDir() & "/audio-devices.json"; }
+
+	/**
+	 * The host's devices.
+	 *
+	 * @param m The message.
+	 * @param payload Unused.
+	 */
+	function onMessage( m, payload ) {
+		if ( arguments.m.type != "devices" ) return;
+		variables.devices = { "outputs": clean( arguments.m.outputs ?: [] ), "inputs": clean( arguments.m.inputs ?: [] ) };
+		variables.io.save( listFile(), jsonSerialize( variables.devices ) & chr( 10 ) );
+	}
+
+	/**
+	 * The host went away: its devices are gone too.
+	 */
+	function onClosed() {
+		variables.devices = { "outputs": [], "inputs": [] };
+		variables.io.remove( listFile() );
+	}
+
+	/**
+	 * Keeps the well-formed devices.
+	 *
+	 * @param list What the host sent.
+	 *
+	 * @return At most 64 of { id, name, default }.
+	 */
+	function clean( list ) {
+		var out = [];
+		if ( !isArray( arguments.list ) ) return out;
+		for ( var d in arguments.list ) {
+			if ( !isStruct( d ) || out.len() >= 64 ) continue;
+			var id = variables.wire.text( d, "id", 128, "[^\x00-\x1f\x7f]+" );
+			var name = variables.wire.text( d, "name", 128, "[^\x00-\x1f\x7f]+" );
+			if ( isNull( id ) || isNull( name ) ) continue;
+			out.append( { "id": id, "name": name, "default": variables.wire.flag( d, "default" ) ?: false } );
+		}
+		return out;
+	}
+
+	/**
+	 * A local request: { op: "list" } or { op: "use", kind: "output"|"input", id }.
+	 *
+	 * @param req The request.
+	 *
+	 * @return { ok, devices } or { ok, error }.
+	 */
+	function local( req ) {
+		var op = arguments.req.op ?: "";
+		if ( op == "list" ) return { "ok": true, "devices": variables.devices };
+		if ( op != "use" ) return { "ok": false, "error": "unknown request" };
+		var kind = arguments.req.kind ?: "";
+		var id = arguments.req.id ?: "";
+		if ( kind != "output" && kind != "input" ) return { "ok": false, "error": "kind is output or input" };
+		var found = false;
+		for ( var d in variables.devices[ kind & "s" ] ) if ( d.id == id ) found = true;
+		if ( !found ) return { "ok": false, "error": "the host has no " & kind & " with that id" };
+		return send( "use", { "kind": kind, "id": id } ) ? { "ok": true } : { "ok": false, "error": "the host is not connected" };
+	}
+}

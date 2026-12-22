@@ -1,0 +1,215 @@
+// A stand-in for bxtry.Io in the .bxs tests: descriptors are queues, commands answer from a table, files live in a struct, time is virtual.
+//   io = new lib.FakeIo();
+//   io.answer( "wl-paste --list-types", 0, "text/plain" );  the longest matching command prefix wins; anything else exits 0 with no output
+//   fd = io.open( "unix:/x" );  io.push( fd, '{"v":1,...}' & chr( 10 ) );  io.sent( fd ) is what the guest wrote, as an array of lines
+//   io.files[ "/run/x" ] = "text";  io.envs[ "HOME" ] = "/home/sam"
+class {
+	function init() {
+		variables.next = 10;
+		variables.fds = {};
+		variables.table = {};
+		variables.calls = [];
+		variables.fed = [];
+		variables.clock = 1000000;
+		variables.refuse = {};
+		variables.opened = [];
+		variables.children = {};
+		variables.cams = {};
+		this.files = {};
+		this.envs = {};
+		this.dirs = {};
+		this.listeners = {};
+		return this;
+	}
+
+	// ---- test controls ----
+	function answer( prefix, code, output = "" ) { variables.table[ arguments.prefix ] = { exitCode: arguments.code, output: arguments.output }; return this; }
+	function refuse( path ) { variables.refuse[ arguments.path ] = true; return this; }
+	function allow( path ) { variables.refuse.delete( arguments.path ); return this; }
+	function push( fd, text ) { variables.fds[ arguments.fd ].inbox.append( arguments.text ); return this; }
+	function hangup( fd ) { variables.fds[ arguments.fd ].eof = true; return this; }
+	function calls() { return variables.calls; }
+	function fed() { return variables.fed; }
+	function opened() { return variables.opened; }
+	function lastFd() { return variables.next - 1; }
+	function isClosed( fd ) { return !variables.fds.keyExists( arguments.fd ) || variables.fds[ arguments.fd ].closed; }
+	function raw( fd ) { return variables.fds[ arguments.fd ].out; }
+	function child( pid ) { return variables.children[ arguments.pid ]; }
+	function cam( fd ) { return variables.cams[ arguments.fd ]; }
+	function setReaders( fd, n ) { variables.cams[ arguments.fd ].events.append( arguments.n ); return this; }
+	function ran( prefix ) {
+		for ( var c in variables.calls ) if ( left( c, len( arguments.prefix ) ) == arguments.prefix ) return true;
+		return false;
+	}
+	// what the guest wrote to a descriptor, split into lines
+	function sent( fd ) {
+		var lines = [];
+		for ( var l in listToArray( variables.fds[ arguments.fd ].out, chr( 10 ) ) ) lines.append( l );
+		return lines;
+	}
+	// the messages the guest wrote, decoded (lines that are not JSON are skipped)
+	function messages( fd ) {
+		var out = [];
+		var rest = variables.fds[ arguments.fd ].out;
+		while ( len( rest ) ) {
+			var i = find( chr( 10 ), rest );
+			if ( !i ) break;
+			var l = left( rest, i - 1 );
+			rest = mid( rest, i + 1, len( rest ) );
+			if ( !isJSON( l ) ) continue;
+			var m = jsonDeserialize( l );
+			out.append( m );
+			// a framed payload follows its line: skip it
+			if ( isStruct( m ) && m.keyExists( "bytes" ) && isNumeric( m.bytes ) ) rest = mid( rest, m.bytes + 1, len( rest ) );
+		}
+		return out;
+	}
+	function types( fd ) {
+		var out = [];
+		for ( var m in messages( arguments.fd ) ) out.append( m.type );
+		return out;
+	}
+	function clear( fd ) { variables.fds[ arguments.fd ].out = ""; return this; }
+	function make( kind = "port" ) {
+		var fd = variables.next++;
+		variables.fds[ fd ] = { inbox: [], buffer: "", out: "", eof: false, closed: false, kind: arguments.kind };
+		return fd;
+	}
+
+	// ---- the bxtry.Io methods ----
+	function open( path ) {
+		variables.opened.append( arguments.path );
+		if ( variables.refuse.keyExists( arguments.path ) ) throw( type = "io", message = "cannot open " & arguments.path );
+		return make( "port" );
+	}
+	function wait( fds, ms ) {
+		var ready = [];
+		for ( var fd in arguments.fds ) {
+			if ( !variables.fds.keyExists( fd ) ) continue;
+			var f = variables.fds[ fd ];
+			if ( f.inbox.len() || f.eof || len( f.buffer ) ) ready.append( fd );
+			if ( f.kind == "listener" && this.listeners.keyExists( fd ) && this.listeners[ fd ].len() ) ready.append( fd );
+			if ( f.kind == "camera" && variables.cams[ fd ].events.len() ) ready.append( fd );
+		}
+		if ( !ready.len() ) variables.clock += arguments.ms;
+		return ready;
+	}
+	function fill( fd ) {
+		var f = variables.fds[ arguments.fd ];
+		if ( f.inbox.len() ) {
+			var t = f.inbox[ 1 ];
+			f.inbox.deleteAt( 1 );
+			f.buffer &= t;
+			return len( t );
+		}
+		return f.eof ? 0 : -1;
+	}
+	function line( fd ) {
+		var f = variables.fds[ arguments.fd ];
+		var i = find( chr( 10 ), f.buffer );
+		if ( !i ) {
+			if ( len( f.buffer ) > 1048576 ) throw( type = "io", message = "line too long" );
+			return null;
+		}
+		var l = left( f.buffer, i - 1 );
+		f.buffer = mid( f.buffer, i + 1, len( f.buffer ) );
+		return l;
+	}
+	function bytes( fd, n ) {
+		var f = variables.fds[ arguments.fd ];
+		if ( len( f.buffer ) < arguments.n ) return null;
+		var b = left( f.buffer, arguments.n );
+		f.buffer = mid( f.buffer, arguments.n + 1, len( f.buffer ) );
+		return b;
+	}
+	function move( from, to, n ) {
+		var b = bytes( arguments.from, arguments.n );
+		if ( isNull( b ) ) return false;
+		variables.fds[ arguments.to ].out &= b;
+		return true;
+	}
+	function write( fd, data ) {
+		var f = variables.fds[ arguments.fd ];
+		if ( f.closed ) throw( type = "io", message = "closed" );
+		var t = isBinary( arguments.data ) ? charsetEncode( arguments.data, "utf-8" ) : toString( arguments.data );
+		f.out &= t;
+		return len( t );
+	}
+	function close( fd ) { if ( variables.fds.keyExists( arguments.fd ) ) variables.fds[ arguments.fd ].closed = true; }
+	function spawn( argv ) {
+		var line = arguments.argv.toList( " " );
+		variables.calls.append( "spawn " & line );
+		var c = { pid: variables.next + 5000, in: make( "pipe" ), out: make( "pipe" ), argv: arguments.argv, killed: 0, code: "" };
+		variables.children[ c.pid ] = c;
+		return { pid: c.pid, in: c.in, out: c.out };
+	}
+	function reap( pid ) {
+		var c = variables.children[ arguments.pid ];
+		if ( c.killed || variables.fds[ c.out ].eof ) return isNumeric( c.code ) ? c.code : 0;
+		return null;
+	}
+	function kill( pid, signal = 15 ) { variables.children[ arguments.pid ].killed = arguments.signal; }
+	function listen( path, mode = 384 ) {
+		var fd = make( "listener" );
+		this.listeners[ fd ] = [];
+		variables.calls.append( "listen " & arguments.path );
+		return fd;
+	}
+	function accept( fd ) {
+		if ( !this.listeners[ arguments.fd ].len() ) return null;
+		var c = this.listeners[ arguments.fd ][ 1 ];
+		this.listeners[ arguments.fd ].deleteAt( 1 );
+		return c;
+	}
+	// a local client connecting with one request line; returns the client's fd (read the reply with sent())
+	function client( listener, request ) {
+		var c = make( "client" );
+		push( c, arguments.request & chr( 10 ) );
+		this.listeners[ arguments.listener ].append( c );
+		return c;
+	}
+	function cameraOpen( path, width, height ) {
+		variables.opened.append( arguments.path );
+		if ( variables.refuse.keyExists( arguments.path ) ) throw( type = "io", message = "cannot open " & arguments.path );
+		var fd = make( "camera" );
+		variables.cams[ fd ] = { width: arguments.width, height: arguments.height, events: [], black: 0, subscribed: false };
+		return fd;
+	}
+	function cameraSubscribe( fd ) { variables.cams[ arguments.fd ].subscribed = true; }
+	function cameraReaders( fd ) {
+		var c = variables.cams[ arguments.fd ];
+		if ( !c.events.len() ) return null;
+		var n = c.events[ 1 ];
+		c.events.deleteAt( 1 );
+		return n;
+	}
+	function cameraBlack( fd, width, height ) { variables.cams[ arguments.fd ].black++; }
+	function exec( argv, timeout = 30 ) {
+		var line = arguments.argv.toList( " " );
+		variables.calls.append( line );
+		var best = "";
+		for ( var k in variables.table ) if ( left( line, len( k ) ) == k && len( k ) > len( best ) ) best = k;
+		return len( best ) ? duplicate( variables.table[ best ] ) : { exitCode: 0, output: "" };
+	}
+	function feed( argv, input, timeout = 10 ) {
+		variables.fed.append( { argv: arguments.argv.toList( " " ), input: isBinary( arguments.input ) ? charsetEncode( arguments.input, "utf-8" ) : toString( arguments.input ) } );
+		return exec( arguments.argv, arguments.timeout );
+	}
+	function capture( argv, max, timeout = 10 ) {
+		var r = exec( arguments.argv, arguments.timeout );
+		return { exitCode: r.exitCode, data: r.output };
+	}
+	function binary( path ) { return this.files[ arguments.path ]; }
+	function size( path ) { return this.files.keyExists( arguments.path ) ? len( this.files[ arguments.path ] ) : -1; }
+	function put( path, content ) { this.files[ arguments.path ] = arguments.content; variables.calls.append( "put " & arguments.path & " " & arguments.content ); }
+	function exists( path ) { return this.files.keyExists( arguments.path ) || this.dirs.keyExists( arguments.path ); }
+	function read( path, fallback = "" ) { return this.files.keyExists( arguments.path ) ? this.files[ arguments.path ] : arguments.fallback; }
+	function save( path, content ) { this.files[ arguments.path ] = isBinary( arguments.content ) ? charsetEncode( arguments.content, "utf-8" ) : arguments.content; }
+	function remove( path ) { this.files.delete( arguments.path ); }
+	function list( dir ) { return this.dirs.keyExists( arguments.dir ) ? this.dirs[ arguments.dir ] : []; }
+	function env( name, fallback = "" ) { return this.envs.keyExists( arguments.name ) && len( this.envs[ arguments.name ] ) ? this.envs[ arguments.name ] : arguments.fallback; }
+	function ticks() { return variables.clock; }
+	function pause( ms ) { variables.clock += arguments.ms; }
+	function stamp() { return "2026-12-22T10:00:00Z"; }
+	function advance( ms ) { variables.clock += arguments.ms; return this; }
+}

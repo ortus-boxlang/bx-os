@@ -1,0 +1,49 @@
+/**
+ * The keyboard port (user service): the host's layout, live.
+ *
+ * {"type":"layout","layout":"us","variant":"intl","model":"applealu_ansi"}
+ *
+ * Applied to the running Hyprland with `hyprctl eval` (the same way BxOS changes settings live); the saved config is not touched, so
+ * the next login starts from it and the host sends the layout again.
+ */
+class extends="bxtry.bridges.Bridge" {
+
+	/**
+	 * @param io The Io (or a fake).
+	 * @param path The port, or "" for the device.
+	 * @param pkg This package's version.
+	 */
+	function init( io, path = "", pkg = "" ) {
+		super.init( arguments.io, "keyboard", arguments.path, arguments.pkg );
+		return this;
+	}
+
+	/**
+	 * Applies a layout from the host.
+	 *
+	 * @param m The message.
+	 * @param payload Unused.
+	 */
+	function onMessage( m, payload ) {
+		if ( arguments.m.type != "layout" ) return;
+		var layout = variables.wire.text( arguments.m, "layout", 10, "[a-z]{2,10}" );
+		var variant = variables.wire.text( arguments.m, "variant", 32, "[A-Za-z0-9_-]{0,32}" ) ?: "";
+		var model = variables.wire.text( arguments.m, "model", 32, "[a-z0-9_]{0,32}" ) ?: "";
+		if ( isNull( layout ) ) return;
+		apply( layout, variant, model );
+	}
+
+	/**
+	 * Sets the layout in Hyprland.
+	 *
+	 * @param layout An XKB layout.
+	 * @param variant An XKB variant, or "".
+	 * @param model An XKB model, or "".
+	 *
+	 * @return true when hyprctl took it.
+	 */
+	function apply( layout, variant, model ) {
+		var lua = 'hl.config({ input = { kb_layout = "' & arguments.layout & '", kb_variant = "' & arguments.variant & '", kb_model = "' & arguments.model & '" } })';
+		return variables.io.exec( [ "hyprctl", "eval", lua ], 10 ).exitCode == 0;
+	}
+}

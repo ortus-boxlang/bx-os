@@ -1,0 +1,66 @@
+/**
+ * The timezone port (system service): the host's zone while **Same as host** is on.
+ *
+ * {"type":"zone","zone":"America/Chicago"}
+ *
+ * The zone must be a file under /usr/share/zoneinfo. Following is on unless /var/lib/bxos-try/timezone says "off"
+ * (`bxos-try timezone follow off`).
+ */
+class extends="bxtry.bridges.Bridge" {
+
+	/**
+	 * @param io The Io (or a fake).
+	 * @param path The port, or "" for the device.
+	 * @param pkg This package's version.
+	 */
+	function init( io, path = "", pkg = "" ) {
+		super.init( arguments.io, "timezone", arguments.path, arguments.pkg );
+		return this;
+	}
+
+	/**
+	 * Applies a zone from the host.
+	 *
+	 * @param m The message.
+	 * @param payload Unused.
+	 */
+	function onMessage( m, payload ) {
+		if ( arguments.m.type != "zone" ) return;
+		apply( variables.wire.text( arguments.m, "zone", 64, "UTC|[A-Z][A-Za-z_-]+(/[A-Za-z0-9_+-]+){1,2}" ) ?: "" );
+	}
+
+	/**
+	 * Sets the zone, when following and it is a real zone that differs from the current one.
+	 *
+	 * @param zone The IANA zone.
+	 *
+	 * @return set, same, off or invalid.
+	 */
+	function apply( zone ) {
+		if ( !len( arguments.zone ) || find( "..", arguments.zone ) ) return "invalid";
+		if ( !following( variables.io ) ) return "off";
+		if ( !variables.io.exists( "/usr/share/zoneinfo/" & arguments.zone ) ) return "invalid";
+		var now = trim( variables.io.exec( [ "timedatectl", "show", "--property=Timezone", "--value" ], 10 ).output );
+		if ( now == arguments.zone ) return "same";
+		var r = variables.io.exec( [ "timedatectl", "set-timezone", arguments.zone ], 20 );
+		return r.exitCode == 0 ? "set" : "invalid";
+	}
+
+	/**
+	 * Whether the machine follows the host's zone.
+	 *
+	 * @param io The Io.
+	 *
+	 * @return true unless turned off.
+	 */
+	function following( io ) { return trim( arguments.io.read( stateFile( arguments.io ) ) ) != "off"; }
+
+	/**
+	 * The file that turns following off.
+	 *
+	 * @param io The Io.
+	 *
+	 * @return The path.
+	 */
+	function stateFile( io ) { return arguments.io.env( "BXOS_TRY_STATE", "/var/lib/bxos-try" ) & "/timezone"; }
+}

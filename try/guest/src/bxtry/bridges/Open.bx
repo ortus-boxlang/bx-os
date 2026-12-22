@@ -1,0 +1,69 @@
+/**
+ * The open port (user service): opens a link, or a file in the shared folder, in a host app.
+ *
+ * {"type":"open","url":"https://boxlang.io"}            http, https and mailto only, at most 2048 characters
+ * {"type":"open","path":"notes/today.md"}               relative to the shared folder (/mnt/host), never outside it
+ *
+ * The host checks again and keeps its own allowed list. `bxos-try open TARGET` sends through this bridge's local socket.
+ */
+class extends="bxtry.bridges.Bridge" {
+
+	/**
+	 * @param io The Io (or a fake).
+	 * @param path The port, or "" for the device.
+	 * @param pkg This package's version.
+	 */
+	function init( io, path = "", pkg = "" ) {
+		super.init( arguments.io, "open", arguments.path, arguments.pkg );
+		return this;
+	}
+
+	/** @return The local socket. */
+	function localPath() { return runtimeDir() & "/open.sock"; }
+
+	/** @return The shared folder's mount point. */
+	function share() { return variables.io.env( "BXOS_TRY_SHARE", "/mnt/host" ); }
+
+	/**
+	 * What to send for a target.
+	 *
+	 * @param target A URL, or a path in the shared folder.
+	 *
+	 * @return { url } or { path }, or {} when it is not allowed.
+	 */
+	function message( target ) {
+		var t = trim( arguments.target );
+		if ( !len( t ) || len( t ) > 2048 || reFind( "[\x00-\x1f\x7f]", t ) ) return {};
+		if ( reFindNoCase( "^(https?://[^\s]+|mailto:[^\s]+)$", t ) ) return { "url": t };
+		if ( reFind( "^[a-zA-Z][a-zA-Z0-9+.-]*:", t ) ) return {};
+		var root = share();
+		var parts = [];
+		for ( var p in listToArray( t, "/" ) ) {
+			if ( p == "." || p == "" ) continue;
+			if ( p == ".." ) return {};
+			parts.append( p );
+		}
+		var rest = parts.toList( "/" );
+		var rootParts = listToArray( root, "/" ).toList( "/" );
+		if ( left( t, 1 ) == "/" ) {
+			if ( left( rest, len( rootParts ) + 1 ) != rootParts & "/" ) return {};
+			rest = mid( rest, len( rootParts ) + 2, len( rest ) );
+		}
+		if ( !len( rest ) || !variables.io.exists( root & "/" & rest ) ) return {};
+		return { "path": rest };
+	}
+
+	/**
+	 * A local request: { op: "open", target }.
+	 *
+	 * @param req The request.
+	 *
+	 * @return { ok } or { ok, error }.
+	 */
+	function local( req ) {
+		if ( ( arguments.req.op ?: "" ) != "open" ) return { "ok": false, "error": "unknown request" };
+		var m = message( arguments.req.target ?: "" );
+		if ( m.isEmpty() ) return { "ok": false, "error": "only http, https and mailto links, or files in the shared folder, can open on the host" };
+		return send( "open", m ) ? { "ok": true } : { "ok": false, "error": "the host is not connected" };
+	}
+}
