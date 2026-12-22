@@ -236,6 +236,7 @@ Type `value` is written `--flag=VALUE`, `bool` is written bare, and `any` was fo
 | `db` | `--port` | value |  | Host port to publish the database on (1024 to 65535) |
 | `db` | `--show-password` | bool |  | On info: print the password instead of the file holding it |
 | `containers` | `--lines` | value | `100` | On logs: how many last log lines to show (1 to 10000, default 200) |
+| `vm` | `--at` | value |  | On guest mount: where to mount the folder (default ~/Host/NAME) |
 | `vm` | `--cpus` | value |  | Number of CPU cores to give the VM |
 | `vm` | `--disk` | value |  | Windows disk size, such as 64G |
 | `vm` | `--fullscreen` | bool |  | On open: start the Windows RDP viewer full screen |
