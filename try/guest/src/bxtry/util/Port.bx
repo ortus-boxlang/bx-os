@@ -6,17 +6,21 @@
 class {
 
 	/**
+	 * Creates the port, closed until connect().
+	 *
 	 * @param io The Io (or a fake).
 	 * @param name The port name, for example clipboard.
 	 * @param path The device, or unix:PATH.
 	 * @param pkg This package's version, sent in hello.
+	 *
+	 * @return The port.
 	 */
 	function init( io, name, path, pkg ) {
 		variables.io = arguments.io;
 		variables.name = arguments.name;
 		variables.path = arguments.path;
 		variables.pkg = arguments.pkg;
-		variables.wire = new bxtry.Wire();
+		variables.wire = new bxtry.util.Wire();
 		variables.fd = -1;
 		variables.version = 0;
 		variables.host = {};
@@ -25,22 +29,46 @@ class {
 		return this;
 	}
 
-	/** @return The descriptor, or -1 while closed. */
+	/**
+	 * The port's descriptor.
+	 *
+	 * @return The descriptor, or -1 while closed.
+	 */
 	function fd() { return variables.fd; }
 
-	/** @return true while the port is open. */
+	/**
+	 * Whether the port is open.
+	 *
+	 * @return true while the port is open.
+	 */
 	function isOpen() { return variables.fd >= 0; }
 
-	/** @return The agreed version, 0 until the host's hello (or when there is none in common). */
+	/**
+	 * The protocol version agreed with the host.
+	 *
+	 * @return The agreed version, 0 until the host's hello (or when there is none in common).
+	 */
 	function version() { return variables.version; }
 
-	/** @return The host's hello message, empty until it came. */
+	/**
+	 * The host's hello.
+	 *
+	 * @return The host's hello message, empty until it came.
+	 */
 	function host() { return variables.host; }
 
-	/** @return How many lines were dropped as malformed since the port opened. */
+	/**
+	 * The count of malformed lines.
+	 *
+	 * @return How many lines were dropped as malformed since the port opened.
+	 */
 	function bad() { return variables.bad; }
 
-	/** @return The port's path. */
+	/**
+	 * Where the port is.
+	 *
+	 * @return The port's path.
+	 */
 	function path() { return variables.path; }
 
 	/**
@@ -71,6 +99,8 @@ class {
 
 	/**
 	 * Closes the port; the next connect starts over with hello.
+	 *
+	 * @return Nothing.
 	 */
 	function drop() {
 		if ( variables.fd >= 0 ) variables.io.close( variables.fd );
@@ -107,11 +137,11 @@ class {
 	 * Reads what arrived.
 	 *
 	 * @param handler The bridge: its limit( message ) gives the largest payload allowed for a message with `bytes` (0 refuses it), and its
-	 *                sink( message ) a descriptor to move the payload to without reading it, or 0 to read it.
+	 *                sink( message ) a descriptor to move the payload to without reading it, or 0 to read it. "" allows no payloads.
 	 *
 	 * @return { closed, messages }: messages is an array of { message, payload, moved }; closed is true when the host went away or broke the framing.
 	 */
-	function pump( handler ) {
+	function pump( handler = "" ) {
 		var out = [];
 		if ( variables.fd < 0 ) return { closed: true, messages: out };
 		var n = variables.io.fill( variables.fd );
@@ -119,7 +149,7 @@ class {
 		while ( variables.fd >= 0 ) {
 			if ( !variables.pending.isEmpty() ) {
 				var m = variables.pending;
-				var target = arguments.handler.sink( m );
+				var target = isSimpleValue( arguments.handler ) ? 0 : arguments.handler.sink( m );
 				if ( target > 0 ) {
 					if ( !variables.io.move( variables.fd, target, m.bytes ) ) break;
 					out.append( { message: m, payload: "", moved: true } );
@@ -161,7 +191,7 @@ class {
 				continue;
 			}
 			if ( has ) {
-				var size = variables.wire.whole( msg, "bytes", 0, arguments.handler.limit( msg ) );
+				var size = variables.wire.whole( msg, "bytes", 0, isSimpleValue( arguments.handler ) ? 0 : arguments.handler.limit( msg ) );
 				if ( isNull( size ) ) {
 					drop();
 					return { closed: true, messages: out };

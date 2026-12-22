@@ -1,49 +1,48 @@
 /**
- * The keyboard port (user service): the host's layout, live.
- *
- * {"type":"layout","layout":"us","variant":"intl","model":"applealu_ansi"}
- *
- * Applied to the running Hyprland with `hyprctl eval` (the same way BxOS changes settings live); the saved config is not touched, so
- * the next login starts from it and the host sends the layout again.
+ * The keyboard bridge (user): follows the host's keyboard layout ({ "type": "layout", layout, variant, model }) in the running Hyprland
+ * with `hyprctl eval`; the saved configuration is not touched.
  */
-class extends="bxtry.bridges.Bridge" {
+class extends="bxtry.core.ApplyBridge" {
 
 	/**
-	 * @param io The Io (or a fake).
-	 * @param path The port, or "" for the device.
-	 * @param pkg This package's version.
+	 * The port name.
+	 *
+	 * @return keyboard.
 	 */
-	function init( io, path = "", pkg = "" ) {
-		super.init( arguments.io, "keyboard", arguments.path, arguments.pkg );
-		return this;
-	}
+	function name() { return "keyboard"; }
 
 	/**
-	 * Applies a layout from the host.
+	 * The message type.
+	 *
+	 * @return layout.
+	 */
+	function accepts() { return "layout"; }
+
+	/**
+	 * Takes the layout out of a message.
 	 *
 	 * @param m The message.
-	 * @param payload Unused.
+	 *
+	 * @return { layout, variant, model }, or null when the layout is missing or a field breaks its rule.
 	 */
-	function onMessage( m, payload ) {
-		if ( arguments.m.type != "layout" ) return;
-		var layout = variables.wire.text( arguments.m, "layout", 10, "[a-z]{2,10}" );
-		var variant = variables.wire.text( arguments.m, "variant", 32, "[A-Za-z0-9_-]{0,32}" ) ?: "";
-		var model = variables.wire.text( arguments.m, "model", 32, "[a-z0-9_]{0,32}" ) ?: "";
-		if ( isNull( layout ) ) return;
-		apply( layout, variant, model );
+	function read( m ) {
+		var layout = variables.wire.text( arguments.m, "layout", 10, variables.checks.pattern( "layout" ) );
+		if ( isNull( layout ) ) return null;
+		var variant = arguments.m.keyExists( "variant" ) ? variables.wire.text( arguments.m, "variant", 32, variables.checks.pattern( "variant" ) ) : "";
+		var model = arguments.m.keyExists( "model" ) ? variables.wire.text( arguments.m, "model", 32, variables.checks.pattern( "model" ) ) : "";
+		if ( isNull( variant ) || isNull( model ) ) return null;
+		return { "layout": layout, "variant": variant, "model": model };
 	}
 
 	/**
 	 * Sets the layout in Hyprland.
 	 *
-	 * @param layout An XKB layout.
-	 * @param variant An XKB variant, or "".
-	 * @param model An XKB model, or "".
+	 * @param value { layout, variant, model }.
 	 *
-	 * @return true when hyprctl took it.
+	 * @return set, or failed when hyprctl failed.
 	 */
-	function apply( layout, variant, model ) {
-		var lua = 'hl.config({ input = { kb_layout = "' & arguments.layout & '", kb_variant = "' & arguments.variant & '", kb_model = "' & arguments.model & '" } })';
-		return variables.io.exec( [ "hyprctl", "eval", lua ], 10 ).exitCode == 0;
+	function apply( value ) {
+		var lua = 'hl.config({ input = { kb_layout = "' & arguments.value.layout & '", kb_variant = "' & arguments.value.variant & '", kb_model = "' & arguments.value.model & '" } })';
+		return variables.io.exec( [ "hyprctl", "eval", lua ], 10 ).exitCode == 0 ? "set" : "failed";
 	}
 }

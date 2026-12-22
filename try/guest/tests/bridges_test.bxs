@@ -1,9 +1,18 @@
 // bxos-try bridges against a fake host: clipboard, display, timezone, keyboard, battery, awake, audio devices, open and camera.
 // Run: cd try/guest/src && matchbox ../tests/bridges_test.bxs
 testkit = new lib.Check( "bxos-try bridges" );
+checks = new bxtry.util.Checks();
 nl = chr( 10 );
 
-// Starts a bridge on a fake port and does the hello; returns the port's descriptor.
+/**
+ * Starts a bridge on a fake port and does the hello.
+ *
+ * @param b The bridge.
+ * @param io The fake Io.
+ * @param name The port name the host agrees on.
+ *
+ * @return The port's descriptor.
+ */
 function connect( b, io, name ) {
 	b.run( 1 );
 	var fd = b.port().fd();
@@ -18,7 +27,7 @@ io.envs[ "HOME" ] = "/home/sam";
 cb = new bxtry.bridges.Clipboard( io, "unix:/clip" );
 fd = connect( cb, io, "clipboard" );
 testkit.check( "clipboard: the watcher starts after hello", io.ran( "spawn wl-paste --watch" ) );
-watcher = cb.sources()[ 1 ];
+watcher = cb.source( "clipboard" ).fd();
 io.answer( "wl-paste --list-types", 0, "text/plain;charset=utf-8" & nl & "TEXT" & nl );
 io.answer( "wl-paste --no-newline --type text/plain;charset=utf-8", 0, "hello from the guest" );
 io.push( watcher, "changed" & nl );
@@ -48,7 +57,7 @@ io.push( fd, '{"v":1,"type":"file","name":"../../.bashrc","index":0,"count":2,"b
 cb.run( 1 );
 testkit.check( "clipboard: host files are saved under the cache, names made safe", io.files.keyExists( "/home/sam/.cache/bxos-try/clipboard/1/My Notes.txt" ) && io.files.keyExists( "/home/sam/.cache/bxos-try/clipboard/1/.bashrc" ) == false );
 testkit.check( "clipboard: then go on the clipboard as a file list", io.fed().last().argv contains "text/uri-list" && io.fed().last().input contains "file:///home/sam/.cache/bxos-try/clipboard/1/My%20Notes.txt" );
-testkit.check( "clipboard: uri decode undoes encode", cb.uriDecode( cb.uriEncode( "/home/sam/año 1.txt" ) ) == "/home/sam/año 1.txt" );
+testkit.check( "clipboard: uri decode undoes encode", checks.uriDecode( checks.uriEncode( "/home/sam/año 1.txt" ) ) == "/home/sam/año 1.txt" );
 io.files[ "/home/sam/a b.txt" ] = "AB";
 io.answer( "wl-paste --list-types", 0, "text/uri-list" & nl & "text/plain" & nl );
 io.answer( "wl-paste --no-newline --type text/uri-list", 0, "file:///home/sam/a%20b.txt" & chr( 13 ) & nl & "https://not-a-file" & nl );
@@ -58,7 +67,7 @@ testkit.check( "clipboard: guest files are sent one message each", io.messages( 
 io.push( fd, '{"v":1,"type":"text","bytes":10}' & nl );
 cb.run( 1 );
 testkit.check( "clipboard: a payload on a text message closes the port", !cb.port().isOpen() );
-testkit.check( "clipboard: and the watcher stops with it", cb.sources().len() == 0 );
+testkit.check( "clipboard: and the watcher stops with it", !cb.source( "clipboard" ).isOpen() );
 
 // ---- display ----
 io = new lib.FakeIo();
@@ -70,7 +79,7 @@ fd = connect( d, io, "display" );
 m = io.messages( fd ).last();
 testkit.check( "display: outputs go out after hello", m.type == "outputs" && m.outputs[ 1 ].name == "Virtual-1" && m.outputs[ 1 ].width == 2560 && m.outputs[ 1 ].scale == 2 );
 testkit.check( "display: Hyprland's event socket is opened", arrayFind( io.opened(), "unix:/run/user/1000/hypr/abc/.socket2.sock" ) > 0 );
-ev = d.sources()[ 1 ];
+ev = d.source( "events" ).fd();
 count = io.messages( fd ).len();
 io.push( ev, "workspace>>2" & nl );
 d.run( 1 );
@@ -87,17 +96,22 @@ testkit.check( "display: unchanged outputs are not sent again", io.messages( fd 
 io = new lib.FakeIo();
 tz = new bxtry.bridges.Timezone( io, "unix:/tz" );
 fd = connect( tz, io, "timezone" );
+follow = new bxtry.models.timezone.TimezoneFollow( io );
 io.files[ "/usr/share/zoneinfo/America/Chicago" ] = "TZif";
 io.answer( "timedatectl show", 0, "UTC" & nl );
 io.push( fd, '{"v":1,"type":"zone","zone":"America/Chicago"}' & nl );
 tz.run( 1 );
 testkit.check( "timezone: a real zone is set", io.ran( "timedatectl set-timezone America/Chicago" ) );
-testkit.check( "timezone: a zone that is not installed is refused", tz.apply( "Mars/Olympus" ) == "invalid" );
-testkit.check( "timezone: a path is refused", tz.apply( "../../etc/passwd" ) == "invalid" );
+testkit.check( "timezone: a zone that is not installed is refused", follow.apply( "Mars/Olympus" ) == "invalid" );
+testkit.check( "timezone: a path is refused", follow.apply( "../../etc/passwd" ) == "invalid" );
+before = io.calls().len();
+io.push( fd, '{"v":1,"type":"zone","zone":"../../etc/passwd"}' & nl );
+tz.run( 1 );
+testkit.check( "timezone: the bridge drops a message with a bad zone", io.calls().len() == before && tz.lastResult() == "invalid" );
 io.answer( "timedatectl show", 0, "America/Chicago" & nl );
-testkit.check( "timezone: the same zone does nothing", tz.apply( "America/Chicago" ) == "same" );
+testkit.check( "timezone: the same zone does nothing", follow.apply( "America/Chicago" ) == "same" );
 io.files[ "/var/lib/bxos-try/timezone" ] = "off" & nl;
-testkit.check( "timezone: following off does nothing", tz.apply( "America/Chicago" ) == "off" );
+testkit.check( "timezone: following off does nothing", follow.apply( "America/Chicago" ) == "off" );
 
 // ---- keyboard ----
 io = new lib.FakeIo();

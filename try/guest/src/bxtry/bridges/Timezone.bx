@@ -1,66 +1,57 @@
 /**
- * The timezone port (system service): the host's zone while **Same as host** is on.
- *
- * {"type":"zone","zone":"America/Chicago"}
- *
- * The zone must be a file under /usr/share/zoneinfo. Following is on unless /var/lib/bxos-try/timezone says "off"
- * (`bxos-try timezone follow off`).
+ * The timezone bridge (system): sets the time zone the host sends ({ "type": "zone", "zone": "Europe/Madrid" }) unless following is
+ * off (`bxos-try timezone follow off`). See bxtry.models.timezone.TimezoneFollow.
  */
-class extends="bxtry.bridges.Bridge" {
+class extends="bxtry.core.ApplyBridge" {
 
 	/**
-	 * @param io The Io (or a fake).
-	 * @param path The port, or "" for the device.
+	 * Creates the bridge.
+	 *
+	 * @param io The bxtry.util.Io.
+	 * @param path The port, or "".
 	 * @param pkg This package's version.
+	 *
+	 * @return The bridge.
 	 */
 	function init( io, path = "", pkg = "" ) {
-		super.init( arguments.io, "timezone", arguments.path, arguments.pkg );
+		super.init( arguments.io, arguments.path, arguments.pkg );
+		variables.follow = new bxtry.models.timezone.TimezoneFollow( arguments.io );
 		return this;
 	}
 
 	/**
-	 * Applies a zone from the host.
+	 * The port name.
+	 *
+	 * @return timezone.
+	 */
+	function name() { return "timezone"; }
+
+	/**
+	 * The message type.
+	 *
+	 * @return zone.
+	 */
+	function accepts() { return "zone"; }
+
+	/**
+	 * Takes the zone out of a message.
 	 *
 	 * @param m The message.
-	 * @param payload Unused.
+	 *
+	 * @return { zone }, or null when it is not a zone name.
 	 */
-	function onMessage( m, payload ) {
-		if ( arguments.m.type != "zone" ) return;
-		apply( variables.wire.text( arguments.m, "zone", 64, "UTC|[A-Z][A-Za-z_-]+(/[A-Za-z0-9_+-]+){1,2}" ) ?: "" );
+	function read( m ) {
+		var zone = variables.wire.text( arguments.m, "zone", 64, variables.checks.pattern( "zone" ) );
+		if ( isNull( zone ) || !variables.checks.isZone( zone ) ) return null;
+		return { "zone": zone };
 	}
 
 	/**
-	 * Sets the zone, when following and it is a real zone that differs from the current one.
+	 * Sets the zone.
 	 *
-	 * @param zone The IANA zone.
+	 * @param value { zone }.
 	 *
 	 * @return set, same, off or invalid.
 	 */
-	function apply( zone ) {
-		if ( !len( arguments.zone ) || find( "..", arguments.zone ) ) return "invalid";
-		if ( !following( variables.io ) ) return "off";
-		if ( !variables.io.exists( "/usr/share/zoneinfo/" & arguments.zone ) ) return "invalid";
-		var now = trim( variables.io.exec( [ "timedatectl", "show", "--property=Timezone", "--value" ], 10 ).output );
-		if ( now == arguments.zone ) return "same";
-		var r = variables.io.exec( [ "timedatectl", "set-timezone", arguments.zone ], 20 );
-		return r.exitCode == 0 ? "set" : "invalid";
-	}
-
-	/**
-	 * Whether the machine follows the host's zone.
-	 *
-	 * @param io The Io.
-	 *
-	 * @return true unless turned off.
-	 */
-	function following( io ) { return trim( arguments.io.read( stateFile( arguments.io ) ) ) != "off"; }
-
-	/**
-	 * The file that turns following off.
-	 *
-	 * @param io The Io.
-	 *
-	 * @return The path.
-	 */
-	function stateFile( io ) { return arguments.io.env( "BXOS_TRY_STATE", "/var/lib/bxos-try" ) & "/timezone"; }
+	function apply( value ) { return variables.follow.apply( arguments.value.zone ); }
 }

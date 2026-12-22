@@ -1,35 +1,36 @@
 /**
- * The open port (user service): opens a link, or a file in the shared folder, in a host app.
- *
- * {"type":"open","url":"https://boxlang.io"}            http, https and mailto only, at most 2048 characters
- * {"type":"open","path":"notes/today.md"}               relative to the shared folder (/mnt/host), never outside it
- *
- * The host checks again and keeps its own allowed list. `bxos-try open TARGET` sends through this bridge's local socket.
+ * The open bridge (user): opens links and shared files on the host for `bxos-try open TARGET`. Only http, https and mailto links, and
+ * files inside the shared folder (sent as a path relative to it), go to the host; anything else is refused here.
  */
-class extends="bxtry.bridges.Bridge" {
+class extends="bxtry.core.LocalBridge" {
 
 	/**
-	 * @param io The Io (or a fake).
-	 * @param path The port, or "" for the device.
-	 * @param pkg This package's version.
+	 * The port name.
+	 *
+	 * @return open.
 	 */
-	function init( io, path = "", pkg = "" ) {
-		super.init( arguments.io, "open", arguments.path, arguments.pkg );
-		return this;
-	}
+	function name() { return "open"; }
 
-	/** @return The local socket. */
-	function localPath() { return runtimeDir() & "/open.sock"; }
+	/**
+	 * The local requests.
+	 *
+	 * @return open.
+	 */
+	function operations() { return { "open": "openTarget" }; }
 
-	/** @return The shared folder's mount point. */
+	/**
+	 * The shared folder.
+	 *
+	 * @return BXOS_TRY_SHARE, or /mnt/host.
+	 */
 	function share() { return variables.io.env( "BXOS_TRY_SHARE", "/mnt/host" ); }
 
 	/**
-	 * What to send for a target.
+	 * The message for a target.
 	 *
-	 * @param target A URL, or a path in the shared folder.
+	 * @param target A link, or a path (absolute inside the shared folder, or relative to it).
 	 *
-	 * @return { url } or { path }, or {} when it is not allowed.
+	 * @return { url } or { path }, or {} when it may not open on the host.
 	 */
 	function message( target ) {
 		var t = trim( arguments.target );
@@ -54,16 +55,15 @@ class extends="bxtry.bridges.Bridge" {
 	}
 
 	/**
-	 * A local request: { op: "open", target }.
+	 * Request open.
 	 *
-	 * @param req The request.
+	 * @param req { op: "open", target }.
 	 *
-	 * @return { ok } or { ok, error }.
+	 * @return The reply.
 	 */
-	function local( req ) {
-		if ( ( arguments.req.op ?: "" ) != "open" ) return { "ok": false, "error": "unknown request" };
+	function openTarget( req ) {
 		var m = message( arguments.req.target ?: "" );
-		if ( m.isEmpty() ) return { "ok": false, "error": "only http, https and mailto links, or files in the shared folder, can open on the host" };
-		return send( "open", m ) ? { "ok": true } : { "ok": false, "error": "the host is not connected" };
+		if ( m.isEmpty() ) return refuse( "only http, https and mailto links, or files in the shared folder, can open on the host" );
+		return deliver( "open", m );
 	}
 }

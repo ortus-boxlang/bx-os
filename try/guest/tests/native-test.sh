@@ -19,7 +19,7 @@ code=0; "$bin" nope >/dev/null 2>&1 || code=$?
 [[ $code == 2 ]] || fail "an unknown command exits 2 (got $code)"
 ok "unknown command exits 2"
 printf 'bxostry.host=macos bxostry.timezone=Europe/Madrid bxostry.ssh=7\n' > "$tmp/cred"
-BXOS_TRY_HOST_FILE="$tmp/host.json" "$bin" host --from "$tmp/cred" >/dev/null
+BXOS_TRY_HOST_FILE="$tmp/host.json" "$bin" host --from="$tmp/cred" >/dev/null
 grep -q '"timezone":"Europe/Madrid"' "$tmp/host.json" || fail "host --from writes host.json: $(cat "$tmp/host.json")"
 grep -q '"rejected":\["ssh"\]' "$tmp/host.json" || fail "host rejects ssh=7: $(cat "$tmp/host.json")"
 [[ "$(BXOS_TRY_HOST_FILE="$tmp/host.json" "$bin" host get timezone)" == Europe/Madrid ]] || fail "host get"
@@ -44,7 +44,7 @@ expect() {
 
 # ---- the status bridge: hello both ways, then the report ----
 start_host status
-"$bin" bridge status --port "unix:$tmp/status.sock" >"$tmp/status.log" 2>&1 & pids+=($!)
+"$bin" bridge status --port="unix:$tmp/status.sock" >"$tmp/status.log" 2>&1 & pids+=($!)
 expect hello
 [[ "$line" == *'"side":"guest"'* && "$line" == *'"status":[1]'* ]] || fail "the guest's hello: $line"
 ok "the guest says hello first"
@@ -56,7 +56,7 @@ ok "the status report follows the host's hello"
 # ---- the open bridge: a local request goes to the host ----
 export XDG_RUNTIME_DIR="$tmp/run"; mkdir -p "$XDG_RUNTIME_DIR/bxos-try"
 start_host open
-"$bin" bridge open --port "unix:$tmp/open.sock" >"$tmp/open.log" 2>&1 & pids+=($!)
+"$bin" bridge open --port="unix:$tmp/open.sock" >"$tmp/open.log" 2>&1 & pids+=($!)
 expect hello
 printf '%s\n' '{"v":1,"type":"hello","side":"host","protocols":{"open":[1]}}' >&"${HOST[1]}"
 for _ in $(seq 1 50); do [[ -S "$XDG_RUNTIME_DIR/bxos-try/open.sock" ]] && break; sleep 0.1; done
@@ -65,7 +65,7 @@ expect open
 [[ "$line" == *'"url":"https://boxlang.io"'* ]] || fail "the open message: $line"
 ok "bxos-try open reaches the host through the bridge"
 code=0; "$bin" open 'javascript:alert(1)' >/dev/null 2>&1 || code=$?
-[[ $code == 1 ]] || fail "a javascript: link is refused (exit $code)"
+[[ $code == 2 ]] || fail "a javascript: link is refused as a usage error (exit $code)"
 ok "a javascript: link is refused"
 
 # ---- framing: a payload larger than allowed closes the port, the bridge opens it again ----
@@ -78,7 +78,7 @@ ok "a refused payload closes the port and the bridge comes back"
 # ---- sudo approval: auth pam asks the host and follows its answer ----
 for answer in true false; do
 	start_host auth
-	PAM_TYPE=auth PAM_USER=sam PAM_SERVICE=sudo "$bin" auth pam --port "unix:$tmp/auth.sock" & apid=$!; pids+=($apid)
+	PAM_TYPE=auth PAM_USER=sam PAM_SERVICE=sudo "$bin" auth pam --port="unix:$tmp/auth.sock" & apid=$!; pids+=($apid)
 	expect hello
 	printf '%s\n' '{"v":1,"type":"hello","side":"host","protocols":{"auth":[1]}}' >&"${HOST[1]}"
 	expect request

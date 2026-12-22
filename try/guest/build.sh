@@ -11,7 +11,7 @@ version="$(tr -d '[:space:]' < "$here/VERSION")"
 stage="$(mktemp -d)"
 trap 'rm -rf "$stage"' EXIT
 cp -r "$here/src/." "$stage/"
-sed -i "s/@@VERSION@@/$version/" "$stage/bxtry/Entry.bx"
+sed -i "s/@@VERSION@@/$version/" "$stage/bxtry/util/Version.bx"
 # MatchBox generates a cargo project under $TMPDIR/matchbox-fusion/ENTRY/PID-N and builds it with --offline, so on a machine whose cargo cache
 # lacks its crates the first build fails: fetch them for that project and build once more
 fusion="${TMPDIR:-/tmp}/matchbox-fusion"

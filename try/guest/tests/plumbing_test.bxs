@@ -1,11 +1,12 @@
-// bxos-try plumbing: host settings, package install, the status report and bridge, the command router and sudo approval.
+// bxos-try plumbing: the models (host settings, package install, status report, sudo approval), the status bridge, the router and the commands.
 // Run: cd try/guest/src && matchbox ../tests/plumbing_test.bxs
 testkit = new lib.Check( "bxos-try plumbing" );
 nl = chr( 10 );
 
 // ---- Host ----
 io = new lib.FakeIo();
-host = new bxtry.Host( io );
+host = new bxtry.models.host.HostSettings( io );
+checks = new bxtry.util.Checks();
 s = host.parse( "bxostry.host=windows bxostry.keyboard=us bxostry.keyboard_variant=intl bxostry.locale=en_US.UTF-8 bxostry.timezone=America/Chicago bxostry.shared_folder=V29yaw bxostry.gpu=virgl bxostry.ssh=1 bxostry.package=bxos-try-1.2.0-1-x86_64.pkg.tar.zst" );
 testkit.check( "host: the documented line parses", s.host == "windows" && s.locale == "en_US.UTF-8" && s.timezone == "America/Chicago" && s.gpu == "virgl" && s.ssh == "1" );
 testkit.check( "host: the keyboard becomes a catalog ID, the layout is kept", s.keyboard == "us-intl" && s.keyboard_layout == "us" && s.keyboard_variant == "intl" );
@@ -19,10 +20,10 @@ testkit.check( "host: bad values are left out", !s.keyExists( "host" ) && !s.key
 testkit.check( "host: and listed as rejected", s.rejected.len() == 6 );
 s = host.parse( "future_key=abc weird=a;b rejected=x" );
 testkit.check( "host: unknown plain keys are kept, odd values are not", s.future_key == "abc" && !s.keyExists( "weird" ) && isArray( s.rejected ) );
-testkit.check( "host: a folder name with a slash is refused", host.folderName( toBase64( "a/b" ) ) == "" );
-testkit.check( "host: a folder name .. is refused", host.folderName( toBase64( ".." ) ) == "" );
-testkit.check( "host: a long folder name is refused", host.folderName( toBase64( repeatString( "x", 70 ) ) ) == "" );
-testkit.check( "host: junk base64 is refused", host.folderName( "!!!" ) == "" );
+testkit.check( "host: a folder name with a slash is refused", checks.folderName( toBase64( "a/b" ) ) == "" );
+testkit.check( "host: a folder name .. is refused", checks.folderName( toBase64( ".." ) ) == "" );
+testkit.check( "host: a long folder name is refused", checks.folderName( toBase64( repeatString( "x", 70 ) ) ) == "" );
+testkit.check( "host: junk base64 is refused", checks.folderName( "!!!" ) == "" );
 io.envs[ "CREDENTIALS_DIRECTORY" ] = "/run/credentials/bxos-try-host.service";
 io.files[ "/run/credentials/bxos-try-host.service/bxostry.host" ] = "bxostry.host=macos bxostry.timezone=Europe/Madrid" & nl;
 w = host.write();
@@ -31,12 +32,12 @@ saved = jsonDeserialize( io.files[ "/run/bxos-try/host.json" ] );
 testkit.check( "host: host.json has the settings", saved.host == "macos" && saved.timezone == "Europe/Madrid" );
 testkit.check( "host: settings() reads it back", host.settings().timezone == "Europe/Madrid" );
 io2 = new lib.FakeIo();
-w = new bxtry.Host( io2 ).write();
+w = new bxtry.models.host.HostSettings( io2 ).write();
 testkit.check( "host: no credential still writes host.json", w.source == "none" && io2.files.keyExists( "/run/bxos-try/host.json" ) );
 
 // ---- PackageInstall ----
 io = new lib.FakeIo();
-pi = new bxtry.PackageInstall( io );
+pi = new bxtry.models.install.PackageInstall( io );
 testkit.check( "package: version from the file name", pi.versionOf( "bxos-try-1.2.0-1-x86_64.pkg.tar.zst" ) == "1.2.0-1" );
 testkit.check( "package: a foreign file has no version", pi.versionOf( "other-1.0-1-x86_64.pkg.tar.zst" ) == "" );
 io.answer( "pacman -Q bxos-try", 0, "bxos-try 1.0.0-1" );
@@ -50,7 +51,7 @@ r = pi.run( { package: "bxos-try-1.2.0-1-x86_64.pkg.tar.zst" } );
 testkit.check( "package: newer installs with pacman -U", r.result == "ok" && r.from == "1.0.0-1" && r.to == "1.2.0-1" && io.ran( "pacman -U --noconfirm --needed /run/bxos-try/packages/bxos-try-1.2.0-1-x86_64.pkg.tar.zst" ) );
 testkit.check( "package: the result is kept", jsonDeserialize( io.files[ "/var/lib/bxos-try/install.json" ] ).result == "ok" );
 io = new lib.FakeIo();
-pi = new bxtry.PackageInstall( io );
+pi = new bxtry.models.install.PackageInstall( io );
 io.answer( "pacman -Q bxos-try", 0, "bxos-try 1.3.0-1" );
 io.answer( "vercmp", 0, "-1" );
 io.files[ "/run/bxos-try/packages/bxos-try-1.2.0-1-x86_64.pkg.tar.zst" ] = "pkg";
@@ -74,13 +75,13 @@ io.files[ "/usr/lib/modules/6.18.4-arch1-1/vmlinuz" ] = "k";
 io.dirs[ "/dev/virtio-ports" ] = [ "io.bxos.try.clipboard", "io.bxos.try.status", "org.qemu.guest_agent.0" ];
 io.answer( "loginctl list-sessions", 0, '[{"session":"2","uid":1000}]' );
 io.answer( "loginctl show-session 2", 0, "wayland" & nl & "active" & nl );
-st = new bxtry.Status( io ).report();
+st = new bxtry.models.status.StatusReport( io ).report();
 testkit.check( "status: versions", st.bxos == "1.0.0-snapshot" && st.package == "1.0.0-1" && st.image == "1.0.0" && st.snapshot == "2026-12-01" );
 testkit.check( "status: kernel running and installed", st.kernel.running == "6.18.3-arch1-1" && st.kernel.installed == "6.18.4-arch1-1" );
 testkit.check( "status: the last install", st.install.result == "kept" );
 testkit.check( "status: desktop ready", st.desktop == "ready" );
 testkit.check( "status: only bxos-try ports", st.ports.len() == 2 && st.ports[ 1 ] == "clipboard" );
-sb = new bxtry.bridges.StatusBridge( io, "unix:/status" );
+sb = new bxtry.bridges.Status( io, "unix:/status" );
 sb.run( 1 );
 fd = sb.port().fd();
 io.push( fd, '{"v":1,"type":"hello","side":"host","protocols":{"status":[1]}}' & nl );
@@ -95,57 +96,98 @@ io.advance( 11000 );
 sb.run( 1 );
 testkit.check( "status bridge: a change is sent", io.messages( fd ).len() == count + 1 && io.messages( fd ).last().desktop == "login" );
 
-// ---- Entry ----
+// ---- Entry and commands ----
+/**
+ * Runs bxos-try with a recording output.
+ *
+ * @param args The words.
+ *
+ * @return { code, lines }.
+ */
+function cmd( args ) {
+	cli.clear();
+	var code = e.route( arguments.args, cli );
+	return { code: code, lines: cli.lines };
+}
 io = new lib.FakeIo();
 e = new bxtry.Entry( io );
-r = e.run( [ "version" ] );
-testkit.check( "entry: version", r.code == 0 && r.lines[ 1 ] contains "bxos-try" );
-testkit.check( "entry: unknown command is a usage error", e.run( [ "nope" ] ).code == 2 );
-testkit.check( "entry: an unknown bridge is a usage error", e.run( [ "bridge", "nope" ] ).code == 2 );
+cli = new bxtry.core.RecordingCli( "1.0.0-1" );
+r = cmd( [ "version" ] );
+testkit.check( "entry: version", r.code == 0 && r.lines[ 1 ] == "bxos-try 1.0.0-1" );
+r = cmd( [ "--version", "--json" ] );
+testkit.check( "entry: --version --json is the envelope", r.code == 0 && jsonDeserialize( r.lines[ 1 ] ).data.version == "1.0.0-1" );
+testkit.check( "entry: unknown command is a usage error", cmd( [ "nope" ] ).code == 2 );
+testkit.check( "entry: an unknown bridge is a usage error", cmd( [ "bridge", "nope" ] ).code == 2 );
+testkit.check( "entry: an unknown flag is a usage error", cmd( [ "status", "--bogus" ] ).code == 2 );
 okAll = true;
-for ( bn in e.bridges() ) {
-	bobj = e.make( bn, "unix:/x" );
-	if ( bobj.name() != bn ) okAll = false;
+for ( bn in bxtry.bridges.BridgeFactory::names() ) {
+	bobj = bxtry.bridges.BridgeFactory::make( bn, io, "unix:/x" );
+	if ( bobj.name() != bn || !isInstanceOf( bobj, "bxtry.core.BaseBridge" ) ) okAll = false;
 }
 testkit.check( "entry: every listed bridge can be made, with its port name", okAll );
-testkit.check( "entry: open needs a target", e.run( [ "open" ] ).code == 2 );
+testkit.check( "entry: open needs a target", cmd( [ "open" ] ).code == 2 );
 io.files[ "/tmp/cred" ] = "host=windows";
-r = e.run( [ "host", "--from", "/tmp/cred" ] );
+r = cmd( [ "host", "--from=/tmp/cred" ] );
 testkit.check( "entry: host --from writes host.json", r.code == 0 && jsonDeserialize( io.files[ "/run/bxos-try/host.json" ] ).host == "windows" );
-r = e.run( [ "host", "get", "host" ] );
+testkit.check( "entry: host --from a missing file is a usage error", cmd( [ "host", "--from=/tmp/none" ] ).code == 2 );
+r = cmd( [ "host", "get", "host" ] );
 testkit.check( "entry: host get prints one setting", r.code == 0 && r.lines[ 1 ] == "windows" );
-testkit.check( "entry: host get of a missing setting exits 1", e.run( [ "host", "get", "ssh" ] ).code == 1 );
-r = e.run( [ "status", "--json" ] );
-testkit.check( "entry: status --json is one JSON line", r.code == 0 && isJSON( r.lines[ 1 ] ) );
-r = e.run( [ "timezone", "follow", "off" ] );
+testkit.check( "entry: host get of a missing setting exits 1, quietly", cmd( [ "host", "get", "ssh" ] ).code == 1 && !cli.lines.len() );
+r = cmd( [ "status", "--json" ] );
+testkit.check( "entry: status --json is the envelope", r.code == 0 && jsonDeserialize( r.lines[ 1 ] ).command == "status" && isStruct( cli.lastData().kernel ) );
+r = cmd( [ "timezone", "follow", "off" ] );
 testkit.check( "entry: timezone follow off", r.code == 0 && trim( io.files[ "/var/lib/bxos-try/timezone" ] ) == "off" );
+testkit.check( "entry: timezone follow takes only on or off", cmd( [ "timezone", "follow", "maybe" ] ).code == 2 );
 io.refuse( "unix:/run/user/1000/bxos-try/open.sock" );
-r = e.run( [ "open", "https://boxlang.io" ] );
-testkit.check( "entry: open without the bridge says so", r.code == 1 && r.lines[ 1 ] contains "not running" );
+r = cmd( [ "open", "https://boxlang.io" ] );
+testkit.check( "entry: open without the bridge is a precondition error", r.code == 4 && r.lines[ 1 ] contains "not running" );
 io.allow( "unix:/run/user/1000/bxos-try/open.sock" );
-testkit.check( "entry: help lists the bridges", e.run( [ "help" ] ).lines[ 6 ] contains "clipboard" );
-
-// ---- Auth ----
-io = new lib.FakeIo();
-a = new bxtry.Auth( io, "1.0.0-1" );
+r = cmd( [ "help" ] );
+testkit.check( "entry: help lists the commands, not the hidden one", arrayToList( r.lines, nl ) contains "host get" && !( arrayToList( r.lines, nl ) contains "auth pam" ) );
+r = cmd( [ "host", "get", "--help" ] );
+testkit.check( "entry: --help shows the command's usage", r.code == 0 && r.lines[ 1 ] == "Usage: bxos-try host get KEY" );
 io.files[ "/etc/pam.d/sudo" ] = "auth include system-auth" & nl;
-testkit.check( "auth: refuses a file that is not a PAM policy", !a.set( true ).ok );
+r = cmd( [ "auth", "on" ] );
+testkit.check( "entry: auth on with a broken policy is a precondition error", r.code == 4 );
+io.answer( "pacman -Q bxos-try", 0, "bxos-try 1.0.0-1" );
+io.answer( "vercmp", 0, "1" );
+io.answer( "pacman -U", 1, "error" );
+io.files[ "/run/bxos-try/host.json" ] = '{"package":"bxos-try-1.2.0-1-x86_64.pkg.tar.zst"}';
+io.files[ "/run/bxos-try/packages/bxos-try-1.2.0-1-x86_64.pkg.tar.zst" ] = "pkg";
+testkit.check( "entry: a failed package install exits 6", cmd( [ "package-install" ] ).code == 6 );
+
+// ---- the generated command index matches the classes ----
+index = bxtry.CommandIndex::all();
+okIndex = true;
+for ( path in index ) {
+	c = bxtry.CommandFactory::make( path, cli, io );
+	if ( isSimpleValue( c ) || !isInstanceOf( c, "bxtry.core.BaseCommand" ) || bxtry.core.CommandSchema::validate( path, c.describe() ).len() ) okIndex = false;
+}
+testkit.check( "index: every command exists, is a BaseCommand and describes itself correctly", okIndex && index.count() == 17 );
+
+// ---- SudoApproval ----
+io = new lib.FakeIo();
+a = new bxtry.models.auth.SudoApproval( io, "1.0.0-1" );
+io.files[ "/etc/pam.d/sudo" ] = "auth include system-auth" & nl;
+refused = false;
+try { a.set( true ); } catch ( any err ) { refused = err.type == "BxTry.Precondition"; }
+testkit.check( "auth: refuses a file that is not a PAM policy", refused );
 io.files[ "/etc/pam.d/sudo" ] = chr( 35 ) & "%PAM-1.0" & nl & "auth include system-auth" & nl & "account include system-auth" & nl;
 r = a.set( true );
 lines = listToArray( io.files[ "/etc/pam.d/sudo" ], nl );
-testkit.check( "auth on: the line goes right after the header", r.ok && lines[ 2 ] contains "pam_exec.so" && lines[ 3 ] == "auth include system-auth" && a.isOn() );
+testkit.check( "auth on: the line goes right after the header", r == "on" && lines[ 2 ] contains "pam_exec.so" && lines[ 3 ] == "auth include system-auth" && a.isOn() );
 a.set( true );
 testkit.check( "auth on twice: still one line", listToArray( io.files[ "/etc/pam.d/sudo" ], nl ).len() == 4 );
 a.set( false );
 testkit.check( "auth off: the line is gone, the rest kept", !a.isOn() && listToArray( io.files[ "/etc/pam.d/sudo" ], nl ).len() == 3 );
-testkit.check( "auth pam: not an auth call is refused", a.pam( "unix:/auth", 1000 ) == 1 );
+testkit.check( "auth pam: not an auth call is refused", !a.approve( "unix:/auth", 1000 ) );
 io.envs[ "PAM_TYPE" ] = "auth";
 io.envs[ "PAM_USER" ] = "sam";
 io.envs[ "PAM_RHOST" ] = "10.0.0.5";
-testkit.check( "auth pam: a remote login is refused without asking", a.pam( "unix:/auth", 1000 ) == 1 && !arrayFind( io.opened(), "unix:/auth" ) );
+testkit.check( "auth pam: a remote login is refused without asking", !a.approve( "unix:/auth", 1000 ) && !arrayFind( io.opened(), "unix:/auth" ) );
 io.envs[ "PAM_RHOST" ] = "";
 io.refuse( "unix:/auth" );
-testkit.check( "auth pam: no port, no approval", a.pam( "unix:/auth", 1000 ) == 1 );
+testkit.check( "auth pam: no port, no approval", !a.approve( "unix:/auth", 1000 ) );
 io.allow( "unix:/auth" );
-testkit.check( "auth pam: no answer, no approval (timeout)", a.pam( "unix:/auth", 2000 ) == 1 );
+testkit.check( "auth pam: no answer, no approval (timeout)", !a.approve( "unix:/auth", 2000 ) );
 testkit.done();
