@@ -1,16 +1,33 @@
-// What the install tells you when it ends: what was already in place, what needs your decision, what was skipped and why (each with the command
-// to do it later), where your answers and the log are saved, and what to do next (log out, open a new terminal, reboot).
-//   classify( skipped )               [ { id, reason } ] -> { inPlace, needsYou, skipped }, each [ { id, why, fix } ]
-//   advice( doneIds )                 { relogin, reboot, next: [ lines ] }
-//   lines( res, unknown, ctx )        the whole summary as lines; ctx = { answers, log, plan pending }
+/**
+ * What the install tells you when it ends: what was already in place, what needs your decision, what was skipped and why (each with the command
+ * to do it later), where your answers and the log are saved, and what to do next (log out, open a new terminal, reboot).
+ *   classify( skipped )               [ { id, reason } ] -> { inPlace, needsYou, skipped }, each [ { id, why, fix } ]
+ *   advice( doneIds )                 { relogin, reboot, next: [ lines ] }
+ *   lines( res, unknown, ctx )        the whole summary as lines; ctx = { answers, log, plan pending }
+ */
 class InitFinish {
+	/**
+	 * Creates the summary builder and sets which steps need a new login or a reboot.
+	 *
+	 * @param ids Not used.
+	 *
+	 * @return The summary builder.
+	 */
 	function init( ids = {} ) {
 		variables.reloginIds = [ "language", "locale", "hyprland", "xremap", "key-style", "session", "shell", "docker-compat", "containers", "terminal", "default-terminal" ];
 		variables.rebootIds = [ "session", "gaming", "vm-linux", "vm-windows", "android", "power-setup" ];
 		return this;
 	}
 
-	// "could not run (exit 4): error: Boxy is already at ~/Agents/Boxy. Start it: ...; do it later: bxos ai agents setup --yes" -> { why, fix }
+	/**
+	 * Splits a skipped step's reason into the text for people and the command to do it later.
+	 *
+	 * For example "could not run (exit 4): error: Boxy is already at ~/Agents/Boxy. Start it: ...; do it later: bxos ai agents setup --yes" gives the why without the "could not run" and "error:" starts, and the fix after "do it later:".
+	 *
+	 * @param reason The reason a step was skipped.
+	 *
+	 * @return A struct { why, fix }: the cleaned reason and the command ("" when there is none).
+	 */
 	function split( reason ) {
 		var r = arguments.reason & "";
 		var fix = "";
@@ -21,6 +38,15 @@ class InitFinish {
 		return { why: trim( r ), fix: fix };
 	}
 
+	/**
+	 * Sorts the skipped steps into what was already in place, what needs your decision and what was skipped.
+	 *
+	 * A reason that holds "conflicts with" needs you; one that holds "already at", "already installed", "already exists", "left alone" or "is already" is in place; any other is skipped.
+	 *
+	 * @param skipped Array of structs { id, reason }.
+	 *
+	 * @return A struct { inPlace, needsYou, skipped }, each an array of { id, why, fix }.
+	 */
 	function classify( skipped ) {
 		var out = { inPlace: [], needsYou: [], skipped: [] };
 		for ( var k in arguments.skipped ) {
@@ -58,7 +84,15 @@ class InitFinish {
 		return out;
 	}
 
-	// The summary lines for the end of the install. res = InitRun.result(); ctx = { answers, log, pending }.
+	/**
+	 * Builds the summary lines for the end of the install: the steps done and failed, the ones not run, the groups from classify(), where the answers and the log are saved, and the "Next" list from advice().
+	 *
+	 * @param res The result of InitRun.result(), with done, failed, stopped and skipped.
+	 * @param unknown Array of step ids that are not in this system's catalog; they are listed as skipped.
+	 * @param ctx A struct { answers, log, pending }: the answers file, the log file and an array of settings saved but not applied yet.
+	 *
+	 * @return Array of text lines.
+	 */
 	function lines( res, unknown, ctx ) {
 		var out = [];
 		var sk = [];

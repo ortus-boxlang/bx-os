@@ -1,19 +1,62 @@
-// zypper (openSUSE Tumbleweed and Slowroll): the same methods as Pacman. Builders return argv arrays; queries run through Proc (rpm for what
-// is installed, zypper for the repositories). Package names given in Arch spelling go through the `names` map (util.Packages).
+/**
+ * zypper (openSUSE Tumbleweed and Slowroll): the same methods as Pacman.
+ * Builders return argv arrays; queries run through Proc (rpm for what is installed, zypper for the repositories).
+ * Package names given in Arch spelling go through the `names` map (util.Packages).
+ */
 class Zypper {
+	/**
+	 * Creates the helper.
+	 *
+	 * @param proc A bxos.util.Proc, or a runner function for tests (it is given to a new Proc). Default "" runs commands for real.
+	 * @param names The map from Arch package names to openSUSE names. Default none.
+	 *
+	 * @return The helper.
+	 */
 	function init( proc = "", names = {} ) {
 		variables.proc = isSimpleValue( arguments.proc ) ? new bxos.util.Proc( arguments.proc ) : arguments.proc;
 		variables.map = arguments.names;
 		return this;
 	}
 
+	/**
+	 * Gives the name of the package tool.
+	 *
+	 * @return "zypper".
+	 */
 	function tool() { return "zypper"; }
+	/**
+	 * Tells whether zypper is on the PATH.
+	 *
+	 * @return True or false.
+	 */
 	function available() { return variables.proc.has( "zypper" ); }
+	/**
+	 * Translates package names from Arch spelling to openSUSE names through the names map.
+	 *
+	 * @param list An array of package names.
+	 *
+	 * @return An array of the translated names.
+	 */
 	function pkgs( list ) { return new bxos.util.PackageNames().translate( arguments.list, variables.map ); }
 
 	// ---- argv builders (pure) ----
+	/**
+	 * Builds the start of a zypper command line: `zypper --non-interactive`, with sudo in front unless root.
+	 *
+	 * @param asRoot True when the command already runs as root, so no sudo is added. Default false.
+	 *
+	 * @return The argv array.
+	 */
 	function base( asRoot = false ) { return arguments.asRoot ? [ "zypper", "--non-interactive" ] : [ "sudo", "zypper", "--non-interactive" ]; }
 
+	/**
+	 * Builds the command that installs packages.
+	 *
+	 * @param list An array of package names, in Arch spelling.
+	 * @param asRoot True when the command already runs as root, so no sudo is added. Default false.
+	 *
+	 * @return The argv array.
+	 */
 	function installArgv( list, asRoot = false ) {
 		var argv = base( arguments.asRoot );
 		argv.append( "install" );
@@ -21,7 +64,15 @@ class Zypper {
 		return argv;
 	}
 
-	// zypper remove --clean-deps PKG... (flags is pacman's and ignored: zypper keeps no per-package config to choose about)
+	/**
+	 * Builds `zypper remove --clean-deps PKG...`.
+	 *
+	 * @param list An array of package names, in Arch spelling.
+	 * @param flags Pacman's flags, ignored here: zypper keeps no per-package config to choose about. Default "".
+	 * @param asRoot True when the command already runs as root, so no sudo is added. Default false.
+	 *
+	 * @return The argv array.
+	 */
 	function removeArgv( list, flags = "", asRoot = false ) {
 		var argv = base( arguments.asRoot );
 		argv.append( "remove" );
@@ -30,34 +81,73 @@ class Zypper {
 		return argv;
 	}
 
-	// Tumbleweed and Slowroll are rolling: a distribution upgrade (zypper dup), not zypper update.
+	/**
+	 * Builds the command that upgrades the system.
+	 * Tumbleweed and Slowroll are rolling: a distribution upgrade (zypper dup), not zypper update.
+	 *
+	 * @param asRoot True when the command already runs as root, so no sudo is added. Default false.
+	 *
+	 * @return The argv array.
+	 */
 	function upgradeArgv( asRoot = false ) {
 		var argv = base( arguments.asRoot );
 		argv.append( "dup" );
 		return argv;
 	}
 
+	/**
+	 * Writes the install command as text for people to run.
+	 *
+	 * @param list An array of package names, in Arch spelling.
+	 *
+	 * @return The text `sudo zypper install NAME ...`.
+	 */
 	function installLine( list ) { return "sudo zypper install " & pkgs( arguments.list ).toList( " " ); }
 
 	// ---- queries ----
+	/**
+	 * Runs rpm with the given arguments.
+	 *
+	 * @param args An array of arguments for rpm.
+	 * @param timeout Seconds to wait. Default 30.
+	 *
+	 * @return A struct { exitCode, output } from Proc.exec.
+	 */
 	function rpm( args, timeout = 30 ) {
 		var argv = [ "rpm" ];
 		for ( var a in arguments.args ) argv.append( a );
 		return variables.proc.exec( argv, arguments.timeout );
 	}
 
+	/**
+	 * Lists the names of the installed packages (`rpm -qa`).
+	 *
+	 * @return An array of names, empty when rpm fails.
+	 */
 	function installedNames() {
 		var r = rpm( [ "-qa", "--qf", "%{NAME}\n" ] );
 		if ( r.exitCode != 0 ) return [];
 		return listToArray( trim( r.output ), chr( 10 ) ).map( function( n ) { return trim( n ); } ).filter( function( n ) { return len( n ) > 0; } );
 	}
 
+	/**
+	 * Gives the installed packages as a set.
+	 *
+	 * @return A struct whose keys are the installed package names, each true.
+	 */
 	function installed() {
 		var s = {};
 		for ( var n in installedNames() ) s[ n ] = true;
 		return s;
 	}
 
+	/**
+	 * Lists the installed packages with their versions (`rpm -qa`).
+	 *
+	 * @param explicit Pacman's flag, not used here. Default false.
+	 *
+	 * @return A struct { ok, rows } where rows is an array of { name, version } (VERSION-RELEASE) and ok is true when rpm succeeded.
+	 */
 	function versions( explicit = false ) {
 		var r = rpm( [ "-qa", "--qf", "%{NAME} %{VERSION}-%{RELEASE}\n" ] );
 		var rows = [];
@@ -65,16 +155,38 @@ class Zypper {
 		return { ok: r.exitCode == 0, rows: rows };
 	}
 
-	// zypper keeps no "asked for" mark that rpm shows, so this is every installed package.
+	/**
+	 * Lists the packages you asked for. zypper keeps no "asked for" mark that rpm shows, so this is every installed package.
+	 *
+	 * @return An array of names.
+	 */
 	function explicit() { return installedNames(); }
-	// No AUR: nothing is foreign.
+	/**
+	 * Lists the packages that come from outside the repositories. There is no AUR here, so nothing is foreign.
+	 *
+	 * @return An empty array.
+	 */
 	function foreign() { return []; }
 
+	/**
+	 * Tells whether a package, or something that provides it, is installed.
+	 *
+	 * @param pkg The package name, in Arch spelling.
+	 *
+	 * @return True when rpm finds it, and also true when the name translates to nothing.
+	 */
 	function isInstalled( pkg ) {
 		var n = pkgs( arguments.pkg );
 		return n.len() ? rpm( [ "-q", "--whatprovides", n[ 1 ] ], 15 ).exitCode == 0 : true;
 	}
 
+	/**
+	 * Gives the installed version of a package.
+	 *
+	 * @param pkg The package name, in Arch spelling.
+	 *
+	 * @return The VERSION-RELEASE text, or "" when it is not installed or the name translates to nothing.
+	 */
 	function version( pkg ) {
 		var n = pkgs( arguments.pkg );
 		if ( !n.len() ) return "";
@@ -82,17 +194,42 @@ class Zypper {
 		return r.exitCode == 0 ? trim( listFirst( r.output, chr( 10 ) ) ) : "";
 	}
 
-	// True when a repository has a package of this name or one that provides it (python3-pip is provided by python313-pip; zypper exits 104
-	// when nothing matches).
+	/**
+	 * Tells whether a repository has a package of this name or one that provides it (python3-pip is provided by python313-pip; zypper exits 104 when nothing matches).
+	 *
+	 * @param name The openSUSE package name.
+	 *
+	 * @return True when zypper exits 0.
+	 */
 	function known( name ) { return variables.proc.exec( [ "zypper", "--non-interactive", "--quiet", "search", "--match-exact", "--provides", "-t", "package", arguments.name ], 60 ).exitCode == 0; }
+	/**
+	 * Gives what `zypper info` prints for a package.
+	 *
+	 * @param name The openSUSE package name.
+	 *
+	 * @return The trimmed output.
+	 */
 	function info( name ) { return trim( variables.proc.exec( [ "zypper", "--non-interactive", "--quiet", "info", arguments.name ], 60 ).output ); }
 
+	/**
+	 * Searches the repositories for packages by text.
+	 *
+	 * @param text The text to search for.
+	 *
+	 * @return A struct { ok, output }: ok is true when zypper exited 0 and output is its text.
+	 */
 	function search( text ) {
 		var r = variables.proc.exec( [ "zypper", "--non-interactive", "--quiet", "search", "-t", "package", arguments.text ], 60 );
 		return { ok: r.exitCode == 0, output: r.output };
 	}
 
-	// zypper search prints a table: "S | Name | Summary | Type". Rows: [ { name, version, repo, description } ].
+	/**
+	 * Searches the repositories and reads the table zypper prints ("S | Name | Summary | Type").
+	 *
+	 * @param text The text to search for.
+	 *
+	 * @return An array of { name, version, repo, description }; version is "" and repo is "zypper".
+	 */
 	function searchRows( text ) {
 		var out = [];
 		for ( var l in listToArray( search( arguments.text ).output, chr( 10 ) ) ) {
@@ -103,12 +240,30 @@ class Zypper {
 		return out;
 	}
 
+	/**
+	 * Searches the repositories and keeps only the names.
+	 *
+	 * @param pattern The text to search for.
+	 *
+	 * @return An array of package names.
+	 */
 	function searchNames( pattern ) { return searchRows( arguments.pattern ).map( function( r ) { return r.name; } ); }
 
 	// ---- pending updates ----
+	/**
+	 * Tells whether pending updates can be checked here, which is when zypper is available.
+	 *
+	 * @return True or false.
+	 */
 	function canCheckUpdates() { return available(); }
 
-	// zypper list-updates --dup prints "v | Repository | Name | Current Version | Available Version | Arch".
+	/**
+	 * Reads the table of `zypper list-updates --dup` ("v | Repository | Name | Current Version | Available Version | Arch").
+	 *
+	 * @param text The output of the command.
+	 *
+	 * @return An array of { name, old, new } for each row marked v.
+	 */
 	function parseUpgrades( text ) {
 		var rows = [];
 		for ( var l in listToArray( arguments.text, chr( 10 ) ) ) {
@@ -118,6 +273,11 @@ class Zypper {
 		return rows;
 	}
 
+	/**
+	 * Lists the packages that a distribution upgrade would change (`zypper list-updates --dup`).
+	 *
+	 * @return A struct { ok, rows, error }: rows as in parseUpgrades, error the reason when the command failed (ok false) and "" otherwise.
+	 */
 	function pendingUpdates() {
 		var r = variables.proc.exec( [ "zypper", "--non-interactive", "--quiet", "list-updates", "--dup" ], 180 );
 		if ( r.exitCode != 0 ) return { ok: false, rows: [], error: trim( variables.proc.why( r ) ) };

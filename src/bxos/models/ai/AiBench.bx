@@ -1,22 +1,55 @@
-// BxOS's tool-calling test for local models (catalog/ai-bench.json, `bxos ai bench`): the cases, the request for each, reading the tool
-// calls out of the answer and checking them. Pure: AiLocal sends the requests. The catalog's scores were measured with the same cases.
+/**
+ * BxOS's tool-calling test for local models (catalog/ai-bench.json, `bxos ai bench`): the cases, the request for each, reading the tool calls out of the answer and checking them.
+ * Pure: AiLocal sends the requests. The catalog's scores were measured with the same cases.
+ */
 class AiBench {
+	/**
+	 * Loads the test cases.
+	 *
+	 * @param json The content of ai-bench.json (default "": read catalog/ai-bench.json from the resources).
+	 *
+	 * @return The AiBench.
+	 */
 	function init( string json = "" ) {
 		var text = len( arguments.json ) ? arguments.json : new bxos.util.Res().trimmed( "catalog/ai-bench.json" );
 		variables.data = jsonDeserialize( text );
 		return this;
 	}
 
+	/**
+	 * Lists the test cases.
+	 *
+	 * @return An array of case structs from the file (prompt, expect and calls among their keys).
+	 */
 	array function cases() { return variables.data.cases; }
+
+	/**
+	 * Counts the test cases.
+	 *
+	 * @return The number of cases.
+	 */
 	numeric function count() { return variables.data.cases.len(); }
 
-	// The chat request for one case: the system prompt, the tools, temperature 0, thinking off.
+	/**
+	 * The chat request for one case: the system prompt, the tools, temperature 0, thinking off.
+	 *
+	 * @param model The model id to ask.
+	 * @param c One case from cases().
+	 *
+	 * @return The request body as a struct, ready for JSON.
+	 */
 	struct function request( required string model, required struct c ) {
 		return { model: arguments.model, messages: [ { role: "system", content: variables.data.system }, { role: "user", content: arguments.c.prompt } ],
 			tools: variables.data.tools, temperature: 0, max_tokens: 400, chat_template_kwargs: { enable_thinking: false } };
 	}
 
-	// The answer -> [ { name, args } ] in order; arguments that are not JSON count as none.
+	/**
+	 * Reads the tool calls out of a chat answer, in order. Arguments that are not JSON count as none.
+	 *
+	 * @param body The JSON text of the chat answer.
+	 *
+	 * @return An array of { name, args }, empty when the body is not JSON or has no tool calls.
+	 */
 	array function calls( required string body ) {
 		var out = [];
 		var j = {};
@@ -32,7 +65,14 @@ class AiBench {
 		return out;
 	}
 
-	// One expected call against one actual call: the name, and each argument pattern (case-insensitive) on the value as text.
+	/**
+	 * Compares one expected call with one actual call: the name, and each argument pattern (case-insensitive) on the value as text.
+	 *
+	 * @param want The expected call { name, args }; each value of args is a regular expression.
+	 * @param got The actual call { name, args }, as calls() gives it.
+	 *
+	 * @return True when the names are equal and every expected argument matches.
+	 */
 	boolean function matches( required struct want, required struct got ) {
 		if ( compare( arguments.want.name, arguments.got.name ) != 0 ) return false;
 		for ( var k in arguments.want.args ) {
@@ -43,7 +83,14 @@ class AiBench {
 		return true;
 	}
 
-	// Whether the calls pass the case: one (the first call), both (each expected call somewhere), none (no call).
+	/**
+	 * Tells whether the calls pass the case: one (the first call matches), both (each expected call matches some call), none (no call at all).
+	 *
+	 * @param c One case from cases().
+	 * @param got The actual calls from calls().
+	 *
+	 * @return True when the case passes.
+	 */
 	boolean function passes( required struct c, required array got ) {
 		if ( arguments.c.expect == "none" ) return arguments.got.len() == 0;
 		if ( arguments.c.expect == "one" ) return arguments.got.len() >= 1 && matches( arguments.c.calls[ 1 ], arguments.got[ 1 ] );
@@ -55,6 +102,13 @@ class AiBench {
 		return true;
 	}
 
+	/**
+	 * The median of numbers.
+	 *
+	 * @param values An array of numbers.
+	 *
+	 * @return The middle value (the mean of the two middle ones when the count is even), 0 for an empty array.
+	 */
 	numeric function median( required array values ) {
 		if ( !arguments.values.len() ) return 0;
 		var v = duplicate( arguments.values );

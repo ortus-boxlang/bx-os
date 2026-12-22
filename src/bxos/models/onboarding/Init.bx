@@ -10,6 +10,14 @@
  * 7 some steps done and some failed, otherwise the exit code of the first failed step when nothing was done.
  */
 class Init {
+	/**
+	 * Creates the model.
+	 *
+	 * @param cli The bxos.util.Cli of this run, used for the JSON envelope.
+	 * @param runner A runner function for tests, given to the Installer. Default "" runs commands for real.
+	 *
+	 * @return The model.
+	 */
 	function init( cli, runner = "" ) {
 		variables.cli = arguments.cli;
 		variables.inst = new bxos.models.install.Installer( arguments.runner );
@@ -48,7 +56,7 @@ class Init {
 	 *
 	 * This prints as it works (the steps stream their output live), so it gives back an exit code, not a result.
 	 *
-	 * @param settings A struct: export (true to export), exportFile (the path), force, printAnswers, fromSystem, defaults, answers (true to run an answers file), answersFile (the path), screen, from (a file path to start the wizard from, or ""), fresh, rerun, plain, yes, dryRun, asJson (all booleans unless noted).
+	 * @param settings A struct of the options: export (true to export), exportFile (the path), force, printAnswers, fromSystem, defaults, answers (true to run an answers file), answersFile (the path), screen, from (a file path to start the wizard from, or ""), fresh, rerun, plain, yes, dryRun and asJson.
 	 *
 	 * @return The exit code (see the class comment).
 	 */
@@ -73,19 +81,43 @@ class Init {
 		return wizard( s.dryRun, s.asJson, s.from, s.fresh ? "fresh" : ( s.rerun ? "rerun" : "tune" ), s.plain );
 	}
 
+	/**
+	 * Gives the path of the saved answers.
+	 *
+	 * @return The path ~/.config/bxos/answers.json (under the config folder).
+	 */
 	function answersFile() { return variables.config.cfgHome() & "/bxos/answers.json"; }
 
-	// The saved answers ({} when there are none or the file is unreadable).
+	/**
+	 * Reads the saved answers.
+	 *
+	 * @return A struct id -> value; empty when there are none or the file is unreadable.
+	 */
 	function loadSaved() {
 		return new bxos.util.JsonStore().load( answersFile() );
 	}
 
+	/**
+	 * Saves the answers atomically, with mode 600.
+	 *
+	 * @param answers The answers, a struct id -> value.
+	 *
+	 * @return Nothing.
+	 */
 	function save( answers ) {
 		variables.config.writeAtomic( answersFile(), jsonSerialize( arguments.answers ) & chr( 10 ), "600" );
 	}
 
-	// `init --export=FILE`: a copy of your saved answers (mode 600), to take to another machine: there, `init --from=FILE` fills the wizard with
-	// them, or `init --answers=FILE --yes` runs them without asking. The answers hold no secrets (API keys are never in them).
+	/**
+	 * `init --export=FILE`: a copy of your saved answers (mode 600), to take to another machine: there, `init --from=FILE` fills the wizard with
+	 * them, or `init --answers=FILE --yes` runs them without asking. The answers hold no secrets (API keys are never in them).
+	 *
+	 * @param file The path to write.
+	 * @param force True to replace a file that exists.
+	 * @param asJson True prints the JSON envelope.
+	 *
+	 * @return The exit code: 0 done, 4 there are no saved answers or the file exists without --force.
+	 */
 	function exportAnswers( file, force, asJson ) {
 		var saved = loadSaved();
 		if ( structIsEmpty( saved ) ) {
@@ -189,7 +221,13 @@ class Init {
 	 */
 	function setupMarker() { return variables.config.stateDir() & "/welcome-done"; }
 
-	// The apps named by the plan's `apps` and `welcome-apps` install steps, split into { new, installed } by what pacman already has.
+	/**
+	 * Splits the apps named by the plan's `apps` and `welcome-apps` install steps by what is already installed.
+	 *
+	 * @param plan The plan struct { steps, ... }.
+	 *
+	 * @return A struct { new, installed }: two arrays of app ids.
+	 */
 	function appsSplit( plan ) {
 		var out = { new: [], installed: [] };
 		var state = "";
@@ -205,8 +243,14 @@ class Init {
 		return out;
 	}
 
-	// The apps step names only what this system's catalog has: a name that is not there (an app this distribution does not offer) would make
-	// `bxos install` refuse the whole list. Those names are taken out and returned, to be reported as skipped; the rest installs.
+	/**
+	 * Takes out of the apps steps the names that this system's catalog does not have (an app this distribution does not offer), which would make `bxos install` refuse the whole list.
+	 * A step left with no app is removed. The plan is changed in place: its steps, and a new `unknown` key.
+	 *
+	 * @param plan The plan struct { steps, ... }.
+	 *
+	 * @return An array of the names that were taken out, to be reported as skipped.
+	 */
 	function dropUnknown( plan ) {
 		var known = {};
 		for ( var a in new bxos.models.catalog.Catalog().load().apps ) known[ a.id ] = true;
@@ -232,8 +276,14 @@ class Init {
 		return unknown;
 	}
 
-	// What the plan will run into on this machine, said before it starts: a step that cannot work here is reported as skipped at the end,
-	// and this says why up front.
+	/**
+	 * Says what the plan will run into on this machine, before it starts: a step that cannot work here is reported as skipped at the end, and this says why up front.
+	 * It covers docker-compat with Docker installed, and the LazyVim starter with an existing ~/.config/nvim.
+	 *
+	 * @param plan The plan struct { steps, ... }.
+	 *
+	 * @return An array of sentences.
+	 */
 	function planNotes( plan ) {
 		var notes = [];
 		for ( var st in arguments.plan.steps ) {
@@ -257,10 +307,20 @@ class Init {
 		return s.stale && !s.warnOnly ? s.reason & ". Run: " & s.fix & ", then run this again" : "";
 	}
 
-	// This program, to run the plan's own commands: BXOS_SELF (tests, odd installs), else `bxos` on PATH.
+	/**
+	 * Gives this program, to run the plan's own commands: BXOS_SELF (tests, odd installs), else `bxos` on the PATH.
+	 *
+	 * @return The command or path.
+	 */
 	function selfPath() { return new bxos.util.Env().named( "self", "bxos" ); }
 
-	// The command line for a step: our own path, --yes on our own commands.
+	/**
+	 * Builds the command line for a step: our own path in place of `bxos`, and --yes added on our own commands.
+	 *
+	 * @param step The step struct, with its `argv`.
+	 *
+	 * @return The argv array.
+	 */
 	function commandFor( step ) {
 		var argv = [];
 		for ( var part in arguments.step.argv ) argv.append( part );
@@ -385,8 +445,11 @@ class Init {
 		return exit;
 	}
 
-	// sudo's password, asked once on the plain terminal before the install screen starts (the steps run in the background and cannot ask).
-	// Returns true when there is nothing to ask or it worked.
+	/**
+	 * Asks for sudo's password once on the plain terminal before the install screen starts (the steps run in the background and cannot ask).
+	 *
+	 * @return True when there is nothing to ask (root, no sudo, or a ticket exists) or the password worked.
+	 */
 	function sudoReady() {
 		var proc = variables.inst.proc();
 		if ( proc.isRoot() || !proc.has( "sudo" ) ) return true;
@@ -395,8 +458,17 @@ class Init {
 		return proc.exec( [ "sudo", "-v" ], 120 ).exitCode == 0;
 	}
 
-	// The install on the wizard's own screen: a progress bar and the step that runs now, `v` for the live log, and a log file kept for debugging.
-	// Same plan, same commands and same exit codes as run(); it is what the wizard calls (plain output stays for --answers and --json).
+	/**
+	 * Runs the install on the wizard's own screen: a progress bar and the step that runs now, `v` for the live log, and a log file kept for debugging.
+	 * Same plan, same commands and same exit codes as run(); it is what the wizard calls (plain output stays for --answers and --json).
+	 * When sudo would ask, the screen asks for the password, hidden, once. If the screen cannot start, the rest runs in the foreground.
+	 *
+	 * @param answers The wizard's answers, a struct id -> value.
+	 * @param stage "install" (default), "welcome" or "all".
+	 * @param skip Steps to leave out, each as its argv joined with spaces.
+	 *
+	 * @return The exit code: 0 done, 4 precondition (plan errors, a stale package database, a password sudo did not accept), 130 cancelled before it started, else the code of the run result.
+	 */
 	function runScreen( answers, stage = "install", skip = [] ) {
 		var plan = stagePlan( arguments.answers, arguments.stage, arguments.skip );
 		if ( plan.errors.len() ) {
@@ -463,7 +535,14 @@ class Init {
 		return res.code;
 	}
 
-	// Reads an answers file for the wizard's import: { ok, answers, ignored, error }. `known` is the set of question ids this version asks.
+	/**
+	 * Reads an answers file for the wizard's import.
+	 *
+	 * @param path The file, a leading ~/ is the home folder.
+	 * @param known A struct whose keys are the question ids this version asks.
+	 *
+	 * @return A struct { ok, answers, ignored, error }: ignored lists the keys that are not known questions; ok is false with an error text when the file is missing, is not a JSON object or has no known answer.
+	 */
 	function importAnswers( path, known ) {
 		var file = arguments.path;
 		if ( left( file, 2 ) == "~/" ) file = new bxos.util.Env().home() & mid( file, 2, len( file ) );

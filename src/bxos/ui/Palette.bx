@@ -1,22 +1,35 @@
-// The colours of the terminal screens (wizard, Control Center, BxTimeMachine): a palette struct that TuiKit draws with. Pure apart from reading a
-// theme's colors.toml. The default is the BxOS theme (Catppuccin Frappe neutrals with the BoxLang green and cyan), written out here so a screen
-// is fast and looks the same when no theme can be read; every other theme is derived from its colors.toml (the file ThemeColors already parses).
-//
-//   pal = new bxos.ui.Palette()
-//   pal.frappe()              the BxOS palette
-//   pal.forTheme( "nord" )    the palette of a theme by name ("" and "bxos" are the default; an unknown or invalid theme is the default too)
-//   pal.active()              the palette of the theme `theme set` last applied (~/.config/bxos/theme.json), else the default
-//   pal.colorsOf( "nord" )    the parsed colors.toml of a theme ({} when there is none): what the Theme page previews
-// A palette has: BASE MANTLE CRUST SURFACE0 SURFACE1 OVERLAY TEXT SUB GREEN CYAN YELLOW RED MAUVE SKY PEACH. GREEN is the theme's accent and
-// CYAN its bright cyan (the two ends of the brand gradient), so a theme recolours the gradient too.
+/**
+ * The colours of the terminal screens (wizard, Control Center, BxTimeMachine): a palette struct that TuiKit draws with. Pure apart from reading a
+ * theme's colors.toml. The default is the BxOS theme (Catppuccin Frappe neutrals with the BoxLang green and cyan), written out here so a screen
+ * is fast and looks the same when no theme can be read; every other theme is derived from its colors.toml (the file ThemeColors already parses).
+ *
+ *   pal = new bxos.ui.Palette()
+ *   pal.frappe()              the BxOS palette
+ *   pal.forTheme( "nord" )    the palette of a theme by name ("" and "bxos" are the default; an unknown or invalid theme is the default too)
+ *   pal.active()              the palette of the theme `theme set` last applied (~/.config/bxos/theme.json), else the default
+ *   pal.colorsOf( "nord" )    the parsed colors.toml of a theme ({} when there is none): what the Theme page previews
+ * A palette has: BASE MANTLE CRUST SURFACE0 SURFACE1 OVERLAY TEXT SUB GREEN CYAN YELLOW RED MAUVE SKY PEACH. GREEN is the theme's accent and
+ * CYAN its bright cyan (the two ends of the brand gradient), so a theme recolours the gradient too.
+ */
 class Palette {
-	// env: an Env with its own variables (tests); the real environment by default.
+	/**
+	 * Creates the palette reader.
+	 *
+	 * @param env An Env with its own variables (tests); "" uses the real environment (default).
+	 *
+	 * @return The palette reader.
+	 */
 	function init( env = "" ) {
 		variables.tc = new bxos.models.theme.ThemeColors();
 		variables.env = isSimpleValue( arguments.env ) ? new bxos.util.Env() : arguments.env;
 		return this;
 	}
 
+	/**
+	 * Gives the BxOS palette (Catppuccin Frappe neutrals with the BoxLang green and cyan).
+	 *
+	 * @return A struct with the palette keys BASE, MANTLE, CRUST, SURFACE0, SURFACE1, OVERLAY, TEXT, SUB, GREEN, CYAN, YELLOW, RED, MAUVE, SKY and PEACH, as hex.
+	 */
 	function frappe() {
 		return {
 			BASE: "##303446", MANTLE: "##292c3c", CRUST: "##232634", SURFACE0: "##414559", SURFACE1: "##51576d", OVERLAY: "##737994",
@@ -24,7 +37,13 @@ class Palette {
 		};
 	}
 
-	// The palette of parsed colors (ThemeColors.parse( text ).colors). Optional keys fall back to a mix of the required ones.
+	/**
+	 * Builds the palette of parsed theme colours. Optional keys fall back to a mix of the required ones.
+	 *
+	 * @param c The parsed colors (ThemeColors.parse( text ).colors). It needs background, foreground, accent, cyan, yellow, red and magenta.
+	 *
+	 * @return A struct with the same keys as frappe().
+	 */
 	function fromColors( c ) {
 		var t = variables.tc;
 		var bg = arguments.c.background;
@@ -50,7 +69,13 @@ class Palette {
 		};
 	}
 
-	// The colors.toml text of a theme: your own folders first (the same sources `theme set` reads), then the ones bundled in the binary.
+	/**
+	 * Reads the colors.toml text of a theme: your own folders first (the same sources `theme set` reads), then the ones bundled in the binary.
+	 *
+	 * @param name The theme name.
+	 *
+	 * @return The text of the first colors.toml found, or the bundled one (which may be empty).
+	 */
 	function colorsText( name ) {
 		// the folders Theme.sources() lists, in the same order
 		var dirs = [ variables.env.xdgConfig( "bxos/themes" ), variables.env.xdgConfig( "omarchy/themes" ), variables.env.home() & "/.local/share/omarchy/themes" ];
@@ -61,7 +86,13 @@ class Palette {
 		return new bxos.models.theme.ThemeData().colors( arguments.name );
 	}
 
-	// The parsed colors of a theme, {} when it is unknown or invalid (the file is never half read).
+	/**
+	 * Gives the parsed colors of a theme (the file is never half read).
+	 *
+	 * @param name The theme name; "" gives an empty struct.
+	 *
+	 * @return The colors struct, or an empty struct when the theme is unknown or its colors.toml is invalid.
+	 */
 	function colorsOf( name ) {
 		if ( !len( arguments.name ) ) return {};
 		var text = colorsText( arguments.name );
@@ -70,18 +101,34 @@ class Palette {
 		return p.ok ? p.colors : {};
 	}
 
+	/**
+	 * Gives the palette of a theme by name.
+	 *
+	 * @param name The theme name; "" and "bxos" give the default palette, and so does an unknown or invalid theme.
+	 *
+	 * @return A palette struct, as frappe() gives.
+	 */
 	function forTheme( name ) {
 		if ( !len( arguments.name ) || arguments.name == "bxos" ) return frappe();
 		var c = colorsOf( arguments.name );
 		return structIsEmpty( c ) ? frappe() : fromColors( c );
 	}
 
-	// The name `theme set` last applied ("" when none was).
+	/**
+	 * Gives the name of the theme that `theme set` last applied, from ~/.config/bxos/theme.json.
+	 *
+	 * @return The theme name, or "" when none was applied.
+	 */
 	function activeName() {
 		var f = variables.env.xdgConfig( "bxos/theme.json" );
 		var j = new bxos.util.JsonStore().read( f, { name: "" } );
 		return toString( j.name );
 	}
 
+	/**
+	 * Gives the palette of the theme `theme set` last applied, else the default palette.
+	 *
+	 * @return A palette struct, as frappe() gives.
+	 */
 	function active() { return forTheme( activeName() ); }
 }

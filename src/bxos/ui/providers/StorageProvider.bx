@@ -1,17 +1,69 @@
-// Storage: this computer's disk (space used and the last disk speed test, `system speedtest last`), then NAS shares and cloud remotes with
-// their mount state (`nas list`, `cloud status`). t on the disk row runs `system speedtest disk`; on a share it tests the share.
+/**
+ * Storage: this computer's disk (space used and the last disk speed test, `system speedtest last`), then NAS shares and cloud remotes with their mount state (`nas list`, `cloud status`).
+ * t on the disk row runs `system speedtest disk`; on a share it tests the share.
+ */
 class extends="bxos.ui.BaseUi" {
+	/**
+	 * The id of the page.
+	 *
+	 * @return "storage".
+	 */
 	function id() { return "storage"; }
+
+	/**
+	 * The title of the page.
+	 *
+	 * @return "Storage".
+	 */
 	function title() { return "Storage"; }
+
+	/**
+	 * The line under the title.
+	 *
+	 * @return The hint text.
+	 */
 	function hint() { return "This computer, NAS and cloud"; }
+
+	/**
+	 * What to say when there are no rows.
+	 *
+	 * @return The text, which says how to add a NAS.
+	 */
 	function emptyText() { return "No NAS or cloud yet. Add a NAS: bxos nas add NAME --host=HOST"; }
+
+	/**
+	 * The columns of the table.
+	 *
+	 * @return An array of { key, label, w }: mark, name, kind, state and where; w 0 means the rest of the width.
+	 */
 	function columns() { return [ { key: "mark", label: "", w: 3 }, { key: "name", label: "name", w: 22 }, { key: "kind", label: "kind", w: 10 }, { key: "state", label: "state", w: 14 }, { key: "where", label: "where", w: 0 } ]; }
+
+	/**
+	 * The colour style of a row.
+	 *
+	 * @param r A row from load().
+	 *
+	 * @return "" for the disk row, "ok" for a mounted share or remote, else "dim".
+	 */
 	function style( r ) { return r.kind == "disk" ? "" : ( r.state == "mounted" ? "ok" : "dim" ); }
+
+	/**
+	 * The lines of the detail pane for a row.
+	 *
+	 * @param r A row from load().
+	 *
+	 * @return An array of lines: for the disk its space and what t does, for a share or remote what it is and whether to mount or unmount it.
+	 */
 	function detail( r ) {
 		if ( r.kind == "disk" ) return [ "This computer: " & r.state & ( len( r.where ) ? ", " & r.where : "" ), "t tests the disk speed (writes and reads 1 GiB in ~/.cache)." ];
 		return [ r.name & " (" & r.kind & ") " & r.where, r.state == "mounted" ? "Mounted. Press u to unmount." : "Not mounted. Press m to mount." ];
 	}
 
+	/**
+	 * The keys of the page.
+	 *
+	 * @return An array of { key, label, run }: m mounts, u unmounts and t tests a share or remote; t on the disk row runs the disk speed test. run gives the intent for a row.
+	 */
 	function actions() {
 		return [
 			{ key: "m", label: "mount", run: function( r ) { return r.kind == "disk" ? {} : r.kind == "cloud" ? { action: "cli", title: "Mount " & r.name, args: [ "cloud", "mount", r.name ] } : { action: "cli", title: "Mount " & r.name, args: [ "nas", "mount", r.nas, r.share ] }; } },
@@ -20,7 +72,15 @@ class extends="bxos.ui.BaseUi" {
 		];
 	}
 
-	// The first row: this computer's disk, from df and the last disk speed test (pure for tests: give the numbers).
+	/**
+	 * The first row: this computer's disk, from df and the last disk speed test (pure for tests: give the numbers).
+	 *
+	 * @param total The size of the disk in bytes (0 when unknown).
+	 * @param used The bytes in use.
+	 * @param last The last disk speed result, a struct with write and read texts, or an empty struct when none.
+	 *
+	 * @return A row struct { mark, name, kind, state, where, nas, share }.
+	 */
 	function diskRow( total, used, last ) {
 		var gb = function( b ) { return numberFormat( arguments.b / 1000000000, "0" ); };
 		var speed = structKeyExists( arguments.last, "write" ) ? "write " & arguments.last.write & " · read " & ( arguments.last.read ?: "" ) : "speed not tested yet (t)";

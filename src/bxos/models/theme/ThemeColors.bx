@@ -1,25 +1,51 @@
-// Theme colours (pure, no I/O): parse an Omarchy colors.toml, derive what a desktop needs, and render the files each target reads.
-//   Noctalia palette: version 2 JSON (docs.noctalia.dev/noctalia/theming/palette); the 16 roles are derived from the theme (accent = primary,
-//   background = surface, foreground = on_surface, color6/color5/color1 = secondary/tertiary/error, the rest mixed), colour0..15 = the terminal block.
-//   Terminal files follow Omarchy's own templates (default/themed/*.tpl): ghostty palette = N=#hex, kitty colorN #hex, alacritty [colors.*],
-//   foot [colors-dark] without the #. btop uses the theme[...] file format.
+/**
+ * Theme colours (pure, no I/O): parse an Omarchy colors.toml, derive what a desktop needs, and render the files each target reads.
+ *   Noctalia palette: version 2 JSON (docs.noctalia.dev/noctalia/theming/palette); the 16 roles are derived from the theme (accent = primary,
+ *   background = surface, foreground = on_surface, color6/color5/color1 = secondary/tertiary/error, the rest mixed), colour0..15 = the terminal block.
+ *   Terminal files follow Omarchy's own templates (default/themed/*.tpl): ghostty palette = N=#hex, kitty colorN #hex, alacritty [colors.*],
+ *   foot [colors-dark] without the #. btop uses the theme[...] file format.
+ */
 class ThemeColors {
+	/**
+	 * Makes the object.
+	 *
+	 * @return This object.
+	 */
 	function init() {
 		return this;
 	}
 
+	/**
+	 * Gives a newline.
+	 *
+	 * @return The newline character.
+	 */
 	function nl() { return chr( 10 ); }
+	/**
+	 * Lists the names of the eight basic terminal colours.
+	 *
+	 * @return The array black, red, green, yellow, blue, magenta, cyan, white.
+	 */
 	function names8() { return [ "black", "red", "green", "yellow", "blue", "magenta", "cyan", "white" ]; }
 
-	// Two colors.toml shapes exist, and both are read:
-	//   named (Omarchy 4 master): accent background foreground selection muted red green yellow blue magenta cyan bright_* bright_foreground, plus mode = "dark"|"light"
-	//   ansi  (older Omarchy):    accent background foreground cursor selection_* color0..color15
-	// The named shape maps to the 16 ANSI slots the way Omarchy's own terminal templates do (0 = background, 7 = foreground, 8 = muted, 15 = bright_foreground).
+	/**
+	 * Lists the names of the 16 ANSI slots for the named shape of colors.toml. Two colors.toml shapes exist, and both are read:
+	 *   named (Omarchy 4 master): accent background foreground selection muted red green yellow blue magenta cyan bright_* bright_foreground, plus mode = "dark"|"light"
+	 *   ansi  (older Omarchy):    accent background foreground cursor selection_* color0..color15
+	 * The named shape maps to the 16 ANSI slots the way Omarchy's own terminal templates do (0 = background, 7 = foreground, 8 = muted, 15 = bright_foreground).
+	 *
+	 * @return An array of 16 names, one per ANSI slot, in slot order.
+	 */
 	function ansiNames() { return [ "background", "red", "green", "yellow", "blue", "magenta", "cyan", "foreground", "muted", "bright_red", "bright_green", "bright_yellow", "bright_blue", "bright_magenta", "bright_cyan", "bright_foreground" ]; }
 
-	// Parses colors.toml text. Returns { ok, colors, errors }; colors always has accent, background, foreground, cursor, selection_foreground,
-	// selection_background and color0..color15, plus mode when the file says so. A missing required key or a value that is not #rrggbb
-	// is an error (the theme is rejected, never half applied).
+	/**
+	 * Parses colors.toml text. A missing required key or a value that is not #rrggbb
+	 * is an error (the theme is rejected, never half applied).
+	 *
+	 * @param text The text of colors.toml.
+	 *
+	 * @return A struct { ok, colors, errors }; colors always has accent, background, foreground, cursor, selection_foreground, selection_background and color0..color15, plus mode when the file says so.
+	 */
 	function parse( text ) {
 		var out = { ok: true, colors: {}, errors: [] };
 		var body = replace( replace( replace( arguments.text, chr( 13 ), "", "all" ), '"', "", "all" ), "'", "", "all" );
@@ -60,8 +86,14 @@ class ThemeColors {
 		return out;
 	}
 
-	// The optional `font = "ID"` line of a colors.toml: an id of `bxos appearance font list` ("" when there is none). parse() skips it
-	// (a value that is not #rrggbb is not a colour), so a theme with a font is still a valid Omarchy theme.
+	/**
+	 * Reads the optional `font = "ID"` line of a colors.toml. parse() skips it
+	 * (a value that is not #rrggbb is not a colour), so a theme with a font is still a valid Omarchy theme.
+	 *
+	 * @param text The text of colors.toml.
+	 *
+	 * @return An id of `bxos appearance font list`, or "" when there is none.
+	 */
 	function fontId( text ) {
 		for ( var rawLine in listToArray( replace( arguments.text, chr( 13 ), "", "all" ), chr( 10 ) ) ) {
 			var line = trim( rawLine );
@@ -73,48 +105,113 @@ class ThemeColors {
 	}
 
 	// ---- colour maths ----
+	/**
+	 * Turns a #rrggbb colour into its three channels.
+	 *
+	 * @param h The colour as #rrggbb.
+	 *
+	 * @return An array [ red, green, blue ], each 0 to 255.
+	 */
 	function toRgb( h ) {
 		return [ inputBaseN( mid( arguments.h, 2, 2 ), 16 ), inputBaseN( mid( arguments.h, 4, 2 ), 16 ), inputBaseN( mid( arguments.h, 6, 2 ), 16 ) ];
 	}
 
+	/**
+	 * Writes a channel value as two hex digits.
+	 *
+	 * @param n The value; it is rounded and kept between 0 and 255.
+	 *
+	 * @return Two hex digits.
+	 */
 	function hex2( n ) {
 		var v = max( 0, min( 255, round( arguments.n ) ) );
 		return right( "0" & formatBaseN( v, 16 ), 2 );
 	}
 
+	/**
+	 * Builds a colour from its channels.
+	 *
+	 * @param r The red value, 0 to 255.
+	 * @param g The green value, 0 to 255.
+	 * @param b The blue value, 0 to 255.
+	 *
+	 * @return The colour as #rrggbb.
+	 */
 	function toHex( r, g, b ) { return "##" & hex2( arguments.r ) & hex2( arguments.g ) & hex2( arguments.b ); }
 
-	// a mixed with b: t = 0 is a, t = 1 is b.
+	/**
+	 * Mixes two colours: t = 0 gives a, t = 1 gives b.
+	 *
+	 * @param a The first colour as #rrggbb.
+	 * @param b The second colour as #rrggbb.
+	 * @param t How much of b, from 0 to 1.
+	 *
+	 * @return The mixed colour as #rrggbb.
+	 */
 	function mix( a, b, t ) {
 		var x = toRgb( arguments.a );
 		var y = toRgb( arguments.b );
 		return toHex( x[ 1 ] + ( y[ 1 ] - x[ 1 ] ) * arguments.t, x[ 2 ] + ( y[ 2 ] - x[ 2 ] ) * arguments.t, x[ 3 ] + ( y[ 3 ] - x[ 3 ] ) * arguments.t );
 	}
 
+	/**
+	 * Turns one sRGB channel into its linear value, for the luminance.
+	 *
+	 * @param v The channel, 0 to 255.
+	 *
+	 * @return The linear value, 0 to 1.
+	 */
 	function channel( v ) {
 		var s = arguments.v / 255;
 		return s <= 0.03928 ? s / 12.92 : ( ( s + 0.055 ) / 1.055 ) ^ 2.4;
 	}
 
-	// WCAG relative luminance, 0 (black) to 1 (white).
+	/**
+	 * Gives the WCAG relative luminance of a colour, 0 (black) to 1 (white).
+	 *
+	 * @param h The colour as #rrggbb.
+	 *
+	 * @return The luminance.
+	 */
 	function lum( h ) {
 		var r = toRgb( arguments.h );
 		return 0.2126 * channel( r[ 1 ] ) + 0.7152 * channel( r[ 2 ] ) + 0.0722 * channel( r[ 3 ] );
 	}
 
+	/**
+	 * Gives the WCAG contrast ratio of two colours.
+	 *
+	 * @param a The first colour as #rrggbb.
+	 * @param b The second colour as #rrggbb.
+	 *
+	 * @return The ratio, from 1 (the same) to 21 (black on white).
+	 */
 	function contrast( a, b ) {
 		var la = lum( arguments.a );
 		var lb = lum( arguments.b );
 		return ( max( la, lb ) + 0.05 ) / ( min( la, lb ) + 0.05 );
 	}
 
-	// The file's own mode wins; without one a bright background (luminance above 0.4) means light.
+	/**
+	 * Tells whether a theme is light. The file's own mode wins; without one a bright background (luminance above 0.4) means light.
+	 *
+	 * @param c The parsed theme colours.
+	 *
+	 * @return True for a light theme.
+	 */
 	function isLight( c ) {
 		if ( structKeyExists( arguments.c, "mode" ) ) return arguments.c.mode == "light";
 		return lum( arguments.c.background ) > 0.4;
 	}
 
-	// The readable text colour on bg: the theme's own background or foreground when either reaches 4.5:1, else black or white.
+	/**
+	 * Picks the readable text colour on a background: the theme's own background or foreground when either reaches 4.5:1, else black or white.
+	 *
+	 * @param bg The background colour as #rrggbb.
+	 * @param c The parsed theme colours.
+	 *
+	 * @return The text colour as #rrggbb; the one with the best contrast when none reaches 4.5:1.
+	 */
 	function onColor( bg, c ) {
 		var best = "";
 		var bestRatio = 0;
@@ -127,7 +224,15 @@ class ThemeColors {
 	}
 
 	// ---- Noctalia ----
-	// One palette variant as JSON text lines (indented two levels deep).
+	/**
+	 * Renders one Noctalia palette variant as JSON text lines (indented two levels deep).
+	 *
+	 * @param name The variant name: dark or light.
+	 * @param c The Noctalia roles, as roles() gives them.
+	 * @param t The terminal block, as terminal() gives it.
+	 *
+	 * @return The JSON text of the variant.
+	 */
 	function variant( name, c, t ) {
 		var q = function( k, v ) { return '    "' & k & '": "' & v & '"'; };
 		var role = [ q( "primary", c.primary ), q( "on_primary", c.on_primary ), q( "secondary", c.secondary ), q( "on_secondary", c.on_secondary ),
@@ -146,6 +251,13 @@ class ThemeColors {
 		return '  "' & name & '": {' & chr( 10 ) & role.toList( "," & chr( 10 ) ) & "," & chr( 10 ) & term.toList( chr( 10 ) ) & chr( 10 ) & "  }";
 	}
 
+	/**
+	 * Builds the terminal block of the Noctalia palette.
+	 *
+	 * @param c The parsed theme colours.
+	 *
+	 * @return A struct { normal, bright }, each mapping the eight basic colour names to a colour (color0 to color7 and color8 to color15).
+	 */
 	function terminal( c ) {
 		var n = names8();
 		var out = { normal: {}, bright: {} };
@@ -156,6 +268,13 @@ class ThemeColors {
 		return out;
 	}
 
+	/**
+	 * Derives the Noctalia colour roles from a theme.
+	 *
+	 * @param c The parsed theme colours.
+	 *
+	 * @return A struct of roles: primary, on_primary, secondary, on_secondary, tertiary, error, surface, on_surface, surface_container, on_surface_variant, outline_variant, shadow, hover.
+	 */
 	function roles( c ) {
 		var light = isLight( arguments.c );
 		return {
@@ -171,7 +290,13 @@ class ThemeColors {
 		};
 	}
 
-	// The palette file text. Both variants carry the same colours: the theme decides, and `theme-mode-set` picks the variant.
+	/**
+	 * Renders the Noctalia palette file. Both variants carry the same colours: the theme decides, and `theme-mode-set` picks the variant.
+	 *
+	 * @param c The parsed theme colours.
+	 *
+	 * @return The JSON text of the palette file.
+	 */
 	function palette( c ) {
 		var r = roles( arguments.c );
 		var t = terminal( arguments.c );
@@ -179,8 +304,23 @@ class ThemeColors {
 	}
 
 	// ---- terminals and btop ----
+	/**
+	 * Reads one ANSI colour of a theme.
+	 *
+	 * @param c The parsed theme colours.
+	 * @param i The slot, 0 to 15.
+	 *
+	 * @return The colour as #rrggbb.
+	 */
 	function ansi( c, i ) { return arguments.c[ "color" & arguments.i ]; }
 
+	/**
+	 * Renders the ghostty theme file.
+	 *
+	 * @param c The parsed theme colours.
+	 *
+	 * @return The file text.
+	 */
 	function ghostty( c ) {
 		var out = [ "background = " & c.background, "foreground = " & c.foreground, "cursor-color = " & c.cursor,
 			"selection-background = " & c.selection_background, "selection-foreground = " & c.selection_foreground, "" ];
@@ -188,6 +328,13 @@ class ThemeColors {
 		return header( "##" ) & out.toList( nl() ) & nl();
 	}
 
+	/**
+	 * Renders the kitty theme file.
+	 *
+	 * @param c The parsed theme colours.
+	 *
+	 * @return The file text.
+	 */
 	function kitty( c ) {
 		var out = [ "foreground " & c.foreground, "background " & c.background, "selection_foreground " & c.selection_foreground,
 			"selection_background " & c.selection_background, "cursor " & c.cursor, "cursor_text_color " & c.background,
@@ -196,6 +343,13 @@ class ThemeColors {
 		return header( "##" ) & out.toList( nl() ) & nl();
 	}
 
+	/**
+	 * Renders the alacritty theme file.
+	 *
+	 * @param c The parsed theme colours.
+	 *
+	 * @return The file text.
+	 */
 	function alacritty( c ) {
 		var n = names8();
 		var out = [ "[colors.primary]", 'background = "' & c.background & '"', 'foreground = "' & c.foreground & '"', "",
@@ -210,9 +364,23 @@ class ThemeColors {
 	}
 
 	// ---- more of the machine: GTK and Qt apps, tmux, fzf, launchers, VS Code ----
+	/**
+	 * Writes a colour with an alpha value in front.
+	 *
+	 * @param h The colour as #rrggbb.
+	 * @param a The alpha as two hex digits (default "ff").
+	 *
+	 * @return The colour as #AARRGGBB.
+	 */
 	function hex8( h, a = "ff" ) { return "##" & a & strip( arguments.h ); }
 
-	// libadwaita's named colours (GTK 4) and the same names for adw-gtk3 (GTK 3).
+	/**
+	 * Renders libadwaita's named colours (GTK 4) and the same names for adw-gtk3 (GTK 3) as @define-color lines.
+	 *
+	 * @param c The parsed theme colours.
+	 *
+	 * @return The file text.
+	 */
 	function gtk( c ) {
 		var bg = arguments.c.background; var fg = arguments.c.foreground;
 		var card = mix( bg, fg, 0.07 ); var head = mix( bg, fg, 0.05 ); var side = mix( bg, fg, 0.03 ); var pop = mix( bg, fg, 0.10 );
@@ -235,7 +403,13 @@ class ThemeColors {
 		return out.toList( nl() ) & nl();
 	}
 
-	// qt6ct and qt5ct colour scheme: the 21 roles, active, inactive and disabled (ARGB).
+	/**
+	 * Renders the qt6ct and qt5ct colour scheme: the 21 roles, active, inactive and disabled (ARGB).
+	 *
+	 * @param c The parsed theme colours.
+	 *
+	 * @return The file text.
+	 */
 	function qtct( c ) {
 		var bg = arguments.c.background; var fg = arguments.c.foreground;
 		var role = function( col ) { return hex8( col ); };
@@ -248,6 +422,13 @@ class ThemeColors {
 		return "[ColorScheme]" & nl() & "active_colors=" & line( active ) & nl() & "disabled_colors=" & line( disabled ) & nl() & "inactive_colors=" & line( inactive ) & nl();
 	}
 
+	/**
+	 * Renders the tmux theme file.
+	 *
+	 * @param c The parsed theme colours.
+	 *
+	 * @return The file text, with a note on how to source it from ~/.tmux.conf.
+	 */
 	function tmux( c ) {
 		var bg = arguments.c.background; var fg = arguments.c.foreground; var acc = arguments.c.accent;
 		var out = [ 'set -g status-style "bg=' & mix( bg, fg, 0.06 ) & ',fg=' & fg & '"',
@@ -261,6 +442,13 @@ class ThemeColors {
 		return header( "##" ) & "# In ~/.tmux.conf:  source-file " & "~/.config/bxos/theme/tmux.conf" & nl() & out.toList( nl() ) & nl();
 	}
 
+	/**
+	 * Renders the fzf colours as a shell line that extends FZF_DEFAULT_OPTS.
+	 *
+	 * @param c The parsed theme colours.
+	 *
+	 * @return The file text.
+	 */
 	function fzf( c ) {
 		var o = "--color=bg:" & arguments.c.background & ",bg+:" & mix( arguments.c.background, arguments.c.foreground, 0.12 ) & ",fg:" & arguments.c.foreground & ",fg+:" & arguments.c.color15
 		& ",hl:" & arguments.c.accent & ",hl+:" & arguments.c.accent & ",info:" & arguments.c.color4 & ",prompt:" & arguments.c.accent & ",pointer:" & arguments.c.accent
@@ -268,6 +456,14 @@ class ThemeColors {
 		return header( "##" ) & "export FZF_DEFAULT_OPTS=" & chr( 34 ) & "${FZF_DEFAULT_OPTS:+$FZF_DEFAULT_OPTS }" & o & chr( 34 ) & nl();
 	}
 
+	/**
+	 * Renders the rofi theme.
+	 *
+	 * @param c The parsed theme colours.
+	 * @param iconTheme The icon theme name, or "" to leave it out (default "").
+	 *
+	 * @return The file text.
+	 */
 	function rofi( c, iconTheme = "" ) {
 		var bg = arguments.c.background; var fg = arguments.c.foreground; var acc = arguments.c.accent;
 		var cfg = len( arguments.iconTheme ) ? "configuration { icon-theme: " & chr( 34 ) & arguments.iconTheme & chr( 34 ) & "; }" & nl() : "";
@@ -283,7 +479,14 @@ class ThemeColors {
 		& "element-text { text-color: inherit; }" & nl();
 	}
 
-	// Fuzzel colours are RRGGBBAA without the #.
+	/**
+	 * Renders the fuzzel colours (RRGGBBAA without the #).
+	 *
+	 * @param c The parsed theme colours.
+	 * @param iconTheme The icon theme name, or "" to leave it out (default "").
+	 *
+	 * @return The file text.
+	 */
 	function fuzzel( c, iconTheme = "" ) {
 		var bg = arguments.c.background; var fg = arguments.c.foreground; var acc = arguments.c.accent;
 		var f = function( h, a = "ff" ) { return strip( h ) & a; };
@@ -327,8 +530,14 @@ class ThemeColors {
 		return "## Generated by `bxos theme set`: the player controls follow your BxOS theme." & nl() & "color=" & pairs.map( function( x ) { return x[ 1 ] & "=" & x[ 2 ]; } ).toList( "," ) & nl();
 	}
 
-	// A Vicinae theme (TOML, meta version 1; the keys are the ones Vicinae's theme parser recognizes). Selection and hover are the accent
-	// mixed into the background, so the list reads like the rest of the desktop; text on the accent is the readable one.
+	/**
+	 * Renders a Vicinae theme (TOML, meta version 1; the keys are the ones Vicinae's theme parser recognizes). Selection and hover are the accent
+	 * mixed into the background, so the list reads like the rest of the desktop; text on the accent is the readable one.
+	 *
+	 * @param c The parsed theme colours.
+	 *
+	 * @return The file text.
+	 */
 	function vicinae( c ) {
 		var bg = arguments.c.background; var fg = arguments.c.foreground; var acc = arguments.c.accent;
 		var q = function( k, v ) { return k & " = " & chr( 34 ) & strip( v ) & chr( 34 ) & nl(); };
@@ -345,6 +554,13 @@ class ThemeColors {
 		& "[colors.loading]" & nl() & h( "bar", acc ) & h( "spinner", acc );
 	}
 
+	/**
+	 * Renders the wofi style sheet.
+	 *
+	 * @param c The parsed theme colours.
+	 *
+	 * @return The file text.
+	 */
 	function wofi( c ) {
 		var bg = arguments.c.background; var fg = arguments.c.foreground; var acc = arguments.c.accent;
 		return "/* Generated by `bxos theme set`. */" & nl() & "window { background-color: " & bg & "; border: 2px solid " & acc & "; border-radius: 12px; }" & nl()
@@ -355,7 +571,13 @@ class ThemeColors {
 		& "#text { color: inherit; }" & nl();
 	}
 
-	// The workbench.colorCustomizations object VS Code accepts, as a struct (the caller merges it into settings.json).
+	/**
+	 * Builds the workbench.colorCustomizations object VS Code accepts (the caller merges it into settings.json).
+	 *
+	 * @param c The parsed theme colours.
+	 *
+	 * @return A struct of VS Code colour keys to colours, including the sixteen terminal.ansi colours.
+	 */
 	function vscode( c ) {
 		var bg = arguments.c.background; var fg = arguments.c.foreground; var acc = arguments.c.accent;
 		var panel = mix( bg, "##000000", 0.15 );
@@ -373,8 +595,22 @@ class ThemeColors {
 		return o;
 	}
 
+	/**
+	 * Removes the # from a colour.
+	 *
+	 * @param h The colour as #rrggbb.
+	 *
+	 * @return The colour as rrggbb.
+	 */
 	function strip( h ) { return replace( arguments.h, "##", "", "all" ); }
 
+	/**
+	 * Renders the foot theme file ([colors-dark], colours without the #).
+	 *
+	 * @param c The parsed theme colours.
+	 *
+	 * @return The file text.
+	 */
 	function foot( c ) {
 		var out = [ "[colors-dark]", "foreground=" & strip( c.foreground ), "background=" & strip( c.background ),
 			"selection-foreground=" & strip( c.selection_foreground ), "selection-background=" & strip( c.selection_background ),
@@ -385,7 +621,13 @@ class ThemeColors {
 		return header( "##" ) & out.toList( nl() ) & nl();
 	}
 
-	// btop theme[...] keys. The gradient runs from the background to the foreground through mixes.
+	/**
+	 * Renders the btop theme (theme[...] keys). The gradient runs from the background to the foreground through mixes.
+	 *
+	 * @param c The parsed theme colours.
+	 *
+	 * @return The file text.
+	 */
 	function btop( c ) {
 		var t = function( k, v ) { return "theme[" & k & '] = "' & v & '"'; };
 		var muted = mix( c.background, c.foreground, 0.45 );
@@ -406,9 +648,23 @@ class ThemeColors {
 		return header( "##" ) & out.toList( nl() ) & nl();
 	}
 
-	// Hyprland rgba() colour (with alpha ee) for the active border.
+	/**
+	 * Writes a colour as a Hyprland rgba() value (with alpha ee unless told otherwise), for the active border.
+	 *
+	 * @param h The colour as #rrggbb.
+	 * @param alpha The alpha as two hex digits (default "ee").
+	 *
+	 * @return The rgba(...) text.
+	 */
 	function rgba( h, alpha = "ee" ) { return "rgba(" & strip( arguments.h ) & arguments.alpha & ")"; }
 
+	/**
+	 * Builds the comment line that marks a generated file.
+	 *
+	 * @param mark The comment mark of the file type, for example #.
+	 *
+	 * @return The mark, then a note that `bxos theme set` generated the file and rewrites it on every theme change, and a newline.
+	 */
 	function header( mark ) {
 		return arguments.mark & " Generated by `bxos theme set`. Rewritten on every theme change; do not edit." & nl();
 	}

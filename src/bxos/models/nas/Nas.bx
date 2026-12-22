@@ -17,6 +17,13 @@
  * Exit: 0 ok, 2 bad usage or a plan without --yes, 4 precondition (no such NAS, missing tool, unreachable), 6 a command failed.
  */
 class extends="bxos.core.BaseModel" {
+	/**
+	 * Makes the model.
+	 *
+	 * @param runner A command runner for tests (default: run real programs).
+	 *
+	 * @return This object.
+	 */
 	function init( runner = "" ) {
 		variables.environ = new bxos.util.Env();
 		variables.out = outcome();
@@ -27,54 +34,181 @@ class extends="bxos.core.BaseModel" {
 		return this;
 	}
 
+	/**
+	 * Tells where the config home is.
+	 *
+	 * @return The config home folder.
+	 */
 	function cfg() { return variables.config.cfgHome(); }
+	/**
+	 * Tells where the NAS records are kept.
+	 *
+	 * @return The path of nas.json in the BxOS config folder.
+	 */
 	function nasFile() { return cfg() & "/bxos/nas.json"; }
+	/**
+	 * Tells where the backup targets are kept.
+	 *
+	 * @return The path of backup.json in the BxOS config folder.
+	 */
 	function backupFile() { return cfg() & "/bxos/backup.json"; }
+	/**
+	 * Tells where the root-only SMB credentials files are kept.
+	 *
+	 * @return BXOS_NAS_CRED_DIR, else /etc/bxos/nas.
+	 */
 	function credDir() { return variables.environ.named( "nasCredDir", "/etc/bxos/nas" ); }
+	/**
+	 * Tells where the systemd units are written.
+	 *
+	 * @return BXOS_SYSTEMD_DIR, else /etc/systemd/system.
+	 */
 	function unitDir() { return variables.environ.named( "systemdDir", "/etc/systemd/system" ); }
+	/**
+	 * Tells where the NAS shares are mounted.
+	 *
+	 * @return BXOS_NAS_HOME, else NAS in the home folder.
+	 */
 	function nasHome() { return variables.environ.named( "nasHome", variables.environ.home() & "/NAS" ); }
+	/**
+	 * Tells the credentials file of a NAS.
+	 *
+	 * @param name The NAS name.
+	 *
+	 * @return The path NAME.cred in the credentials folder.
+	 */
 	function credFile( name ) { return credDir() & "/" & arguments.name & ".cred"; }
+	/**
+	 * Gives the keyring key that holds the password of a NAS.
+	 *
+	 * @param name The NAS name.
+	 *
+	 * @return BXOS_NAS_NAME_PASSWORD, with the name in upper case and dashes turned into underscores.
+	 */
 	function secretKey( name ) { return "BXOS_NAS_" & uCase( replace( arguments.name, "-", "_", "all" ) ) & "_PASSWORD"; }
+	/**
+	 * Gives the secrets model that reads and writes the keyring.
+	 *
+	 * @return A bxos.models.secrets.Secrets.
+	 */
 	function secrets() { return new bxos.models.secrets.Secrets(); }
+	/**
+	 * Checks a host name or address.
+	 *
+	 * @param h The host as typed.
+	 *
+	 * @return True when it has only letters, digits, dots, colons and dashes and starts and ends with a letter or digit.
+	 */
 	function validHost( h ) { return reFind( "^[A-Za-z0-9]([A-Za-z0-9.:-]*[A-Za-z0-9])?$", arguments.h ) > 0; }
+	/**
+	 * Checks a share name.
+	 *
+	 * @param s The share as typed.
+	 *
+	 * @return True for a name that a mount can take: an optional leading slash, then letters, digits and a few punctuation characters, with no `..`.
+	 */
 	function validShare( s ) { return reFind( "^/?[A-Za-z0-9][A-Za-z0-9 ._$/-]{0,100}$", arguments.s ) > 0 && find( "..", arguments.s ) == 0; }
+	/**
+	 * Checks a user name.
+	 *
+	 * @param u The user as typed.
+	 *
+	 * @return True for 1 to 64 letters, digits and . _ @ - characters.
+	 */
 	function validUser( u ) { return reFind( "^[A-Za-z0-9._@-]{1,64}$", arguments.u ) > 0; }
 
 	// ---- state ----
+	/**
+	 * Reads the saved NAS records.
+	 *
+	 * @return A struct { nas } where nas maps each NAS name to its record.
+	 */
 	function read() {
 		return { nas: new bxos.util.JsonStore().read( nasFile(), { nas: {} } ).nas };
 	}
 
+	/**
+	 * Saves the NAS records.
+	 *
+	 * @param s The struct { nas } as read() gives it.
+	 *
+	 * @return Nothing.
+	 */
 	function write( s ) {
 		new bxos.util.JsonStore().write( "nas-state", nasFile(), arguments.s );
 	}
 
+	/**
+	 * Reads the record of one NAS.
+	 *
+	 * @param name The NAS name.
+	 *
+	 * @return The record struct, or an empty struct when there is none.
+	 */
 	function get( name ) {
 		var s = read();
 		return structKeyExists( s.nas, arguments.name ) ? s.nas[ arguments.name ] : {};
 	}
 
+	/**
+	 * Tells where a share is mounted.
+	 *
+	 * @param name The NAS name.
+	 * @param share The share name (only the last part of the path is used).
+	 *
+	 * @return The folder under the NAS home: NAME/LEAF.
+	 */
 	function mountPoint( name, share ) {
 		var leaf = listLast( arguments.share, "/" );
 		return nasHome() & "/" & arguments.name & "/" & leaf;
 	}
 
-	// A plan without --yes, else the commands in order. cmds: [ argv ].
+	/**
+	 * Shows the plan without --yes, else runs the commands in order.
+	 *
+	 * @param title What the change does, for people.
+	 * @param shown Extra plan lines.
+	 * @param cmds An array of argv arrays to run.
+	 * @param yes Whether --yes was given.
+	 * @param dry Whether to only show the plan.
+	 * @param data Facts for the JSON answer (default none).
+	 *
+	 * @return The recorded result: a plan, a dry run, done or a failed step.
+	 */
 	function finish( title, shown, cmds, yes, dry, data = {} ) {
 		return new bxos.util.Mutation( variables.out, variables.proc ).run( arguments.title, arguments.cmds, arguments.yes, arguments.dry, false, arguments.data, arguments.shown );
 	}
 
-	// A private temp file holding text (mode 600). Returns its path.
+	/**
+	 * Writes text to a private temp file (mode 600).
+	 *
+	 * @param text The text to keep.
+	 *
+	 * @return The path of the file.
+	 */
 	function privateTemp( text ) {
 		return new bxos.util.SystemFile( variables.proc ).stage( arguments.text, "nas" );
 	}
 
 	// ---- setup and discovery ----
+	/**
+	 * `nas setup`: installs the NAS tools and starts avahi.
+	 *
+	 * @param yes Whether --yes was given.
+	 * @param dry Whether to only show the plan.
+	 *
+	 * @return The recorded result.
+	 */
 	function setup( yes, dry ) {
 		var cmds = [ variables.pacman.installArgv( [ "cifs-utils", "nfs-utils", "smbclient", "avahi", "nss-mdns", "rsync" ] ), variables.systemd.enableArgv( "avahi-daemon.service", false, true ) ];
 		return finish( "install the NAS tools and start avahi (so names like synology.local resolve; add mdns_minimal to the hosts line of /etc/nsswitch.conf if they do not)", [], cmds, arguments.yes, arguments.dry );
 	}
 
+	/**
+	 * `nas discover`: finds the NAS boxes that announce SMB or NFS on the network (avahi-browse).
+	 *
+	 * @return The recorded result: data { nas } with { name, host, address, protocols } for each IPv4 box found, or a precondition error when avahi-browse is missing.
+	 */
 	function discover() {
 		if ( !variables.proc.has( "avahi-browse" ) ) return variables.out.fail( "precondition", "avahi-browse was not found (bxos nas setup --yes)" );
 		var found = {};
@@ -96,6 +230,16 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	// ---- records ----
+	/**
+	 * `nas add`: saves the connection details of a NAS and stores its SMB password in the keyring. It saves without a plan, unless dry is true.
+	 *
+	 * @param name The NAS name: lower case letters, digits and dashes, starting with a letter.
+	 * @param options A struct with host (required), protocol (smb or nfs, default smb), user (required for smb), vers, and password-file or ask-password for an smb password.
+	 * @param yes Not used.
+	 * @param dry True to only say what would be saved.
+	 *
+	 * @return The recorded result: ok with { name, host, protocol, user, vers, password_key }, or a usage error for bad input.
+	 */
 	function add( name, options, yes, dry ) {
 		if ( !new bxos.util.Names().valid( "slug", arguments.name ) ) return variables.out.fail( "usage", "NAME is lower case letters, digits and dashes, starting with a letter (for example synology)" );
 		var host = arguments.options.host ?: "";
@@ -125,6 +269,11 @@ class extends="bxos.core.BaseModel" {
 		return variables.out.say( "ok", d, false, [ "Saved " & arguments.name & " (" & proto & "://" & host & ")." & ( proto == "smb" ? " The password is in your keyring." : "" ), "Next: bxos nas shares " & arguments.name ] );
 	}
 
+	/**
+	 * `nas list`: lists the saved NAS boxes.
+	 *
+	 * @return The recorded result: data { nas } with { name, host, protocol, user, shares } sorted by name, and one line each.
+	 */
 	function list() {
 		var s = read();
 		var rows = [];
@@ -133,6 +282,13 @@ class extends="bxos.core.BaseModel" {
 		return variables.out.say( "ok", { nas: rows }, false, rows.len() ? rows.map( function( r ) { return r.name & "   " & r.protocol & "://" & r.host & ( len( r.user ) ? "   " & r.user : "" ) & "   shares: " & ( r.shares.len() ? r.shares.toList( ", " ) : "none yet" ); } ) : [ "No NAS yet. Find one: bxos nas discover" ] );
 	}
 
+	/**
+	 * `nas show`: shows one NAS and its known shares.
+	 *
+	 * @param name The NAS name.
+	 *
+	 * @return The recorded result: data { name, nas }, or a precondition error when there is no such NAS.
+	 */
 	function show( name ) {
 		var r = get( arguments.name );
 		if ( structIsEmpty( r ) ) return variables.out.fail( "precondition", "no NAS called " & arguments.name & " (bxos nas list)" );
@@ -141,6 +297,15 @@ class extends="bxos.core.BaseModel" {
 		return variables.out.say( "ok", { name: arguments.name, nas: r }, false, lines );
 	}
 
+	/**
+	 * `nas remove`: forgets a NAS and its stored password; the files on the NAS are not touched. Refused while a share of it is mounted automatically.
+	 *
+	 * @param name The NAS name.
+	 * @param yes Whether --yes was given.
+	 * @param dry Whether to only show the plan.
+	 *
+	 * @return The recorded result: a plan, a precondition error, or done.
+	 */
 	function remove( name, yes, dry ) {
 		var r = get( arguments.name );
 		if ( structIsEmpty( r ) ) return variables.out.fail( "precondition", "no NAS called " & arguments.name );
@@ -155,6 +320,13 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	// ---- shares ----
+	/**
+	 * `nas shares`: lists the shares (SMB, through smbclient) or the exports (NFS, through showmount) that a NAS offers.
+	 *
+	 * @param name The NAS name.
+	 *
+	 * @return The recorded result: data { name, shares } with { name, kind, comment }, or a precondition error.
+	 */
 	function shares( name ) {
 		var r = get( arguments.name );
 		if ( structIsEmpty( r ) ) return variables.out.fail( "precondition", "no NAS called " & arguments.name & " (bxos nas list)" );
@@ -181,6 +353,14 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	// ---- mounts ----
+	/**
+	 * Builds the mount options of a NAS.
+	 *
+	 * @param rec The NAS record.
+	 * @param name The NAS name.
+	 *
+	 * @return For SMB: the credentials file, your uid and gid, utf8 and private modes, and vers when the record has one. For NFS: _netdev.
+	 */
 	function mountOptions( rec, name ) {
 		var uid = trim( variables.proc.exec( [ "id", "-u" ], 5 ).output );
 		var gid = trim( variables.proc.exec( [ "id", "-g" ], 5 ).output );
@@ -192,10 +372,26 @@ class extends="bxos.core.BaseModel" {
 		return "_netdev";
 	}
 
+	/**
+	 * Builds what is mounted.
+	 *
+	 * @param rec The NAS record.
+	 * @param share The share name.
+	 *
+	 * @return //HOST/SHARE for SMB, HOST:/SHARE for NFS.
+	 */
 	function source( rec, share ) {
 		return rec.protocol == "smb" ? "//" & rec.host & "/" & arguments.share : rec.host & ":" & ( left( arguments.share, 1 ) == "/" ? arguments.share : "/" & arguments.share );
 	}
 
+	/**
+	 * Builds the commands that write the root-only credentials file of an SMB NAS from the keyring password.
+	 *
+	 * @param name The NAS name.
+	 * @param rec The NAS record.
+	 *
+	 * @return A struct { cmds, tmp }: the argv arrays to run and the temp file to delete afterwards.
+	 */
 	function credCommands( name, rec ) {
 		var cmds = [];
 		var tmp = privateTemp( "username=" & rec.user & chr( 10 ) & "password=" & secrets().fetch( secretKey( arguments.name ) ) & chr( 10 ) );
@@ -203,7 +399,17 @@ class extends="bxos.core.BaseModel" {
 		return { cmds: cmds, tmp: tmp };
 	}
 
-	// `mount`/`unmount`/`auto` all start the same way: the NAS, the share, and the plan text.
+	/**
+	 * `nas mount` and `nas unmount`; both start the same way: the NAS, the share, and the plan text. A mount that worked is remembered in the NAS record.
+	 *
+	 * @param verb "unmount" to unmount; anything else mounts.
+	 * @param name The NAS name.
+	 * @param share The share name.
+	 * @param yes Whether --yes was given.
+	 * @param dry Whether to only show the plan.
+	 *
+	 * @return The recorded result.
+	 */
 	function mount( verb, name, share, yes, dry ) {
 		var r = get( arguments.name );
 		if ( structIsEmpty( r ) ) return variables.out.fail( "precondition", "no NAS called " & arguments.name & " (bxos nas list)" );
@@ -234,11 +440,28 @@ class extends="bxos.core.BaseModel" {
 		return code;
 	}
 
+	/**
+	 * Gives the systemd unit name of a mount point.
+	 *
+	 * @param mp The mount point folder.
+	 * @param suffix mount or automount.
+	 *
+	 * @return The escaped unit name (systemd-escape), or "" when systemd-escape is missing.
+	 */
 	function unitName( mp, suffix ) {
 		var r = variables.proc.exec( [ "systemd-escape", "-p", "--suffix=" & arguments.suffix, arguments.mp ], 5 );
 		return trim( r.output );
 	}
 
+	/**
+	 * `nas auto on|off NAME SHARE`: mounts a share automatically on first use through a systemd .mount and .automount unit pair, or removes them.
+	 *
+	 * @param args An array of three values: on or off, the NAS name and the share.
+	 * @param yes Whether --yes was given.
+	 * @param dry Whether to only show the plan.
+	 *
+	 * @return The recorded result.
+	 */
 	function auto( args, yes, dry ) {
 		if ( arguments.args.len() != 3 || !arrayFind( [ "on", "off" ], arguments.args[ 1 ] ) ) return variables.out.fail( "usage", new bxos.models.help.CommandSpec().usage( "nas auto" ) );
 		var v = arguments.args[ 1 ];
@@ -296,6 +519,14 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	// ---- test ----
+	/**
+	 * `nas test`: checks that a NAS is reachable, signed in, mounted, writable and has free space.
+	 *
+	 * @param name The NAS name.
+	 * @param shareName The share to check, or "" for the first known share of the NAS.
+	 *
+	 * @return The recorded result: data { name, checks } with { id, ok, note }; code precondition when a check failed.
+	 */
 	function test( name, shareName ) {
 		var r = get( arguments.name );
 		if ( structIsEmpty( r ) ) return variables.out.fail( "precondition", "no NAS called " & arguments.name & " (bxos nas list)" );
@@ -327,6 +558,13 @@ class extends="bxos.core.BaseModel" {
 		return variables.out.say( bad.len() ? "precondition" : "ok", { name: arguments.name, checks: checks }, false, lines );
 	}
 
+	/**
+	 * Checks that the shares of a NAS can be listed, without printing them.
+	 *
+	 * @param name The NAS name.
+	 *
+	 * @return A struct { ok, note }.
+	 */
 	function sharesCmdQuiet( name ) {
 		var r = get( arguments.name );
 		if ( r.protocol == "nfs" ) {
@@ -342,6 +580,16 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	// ---- sync (plain mirror) ----
+	/**
+	 * `nas sync`: a plain mirror of a folder to a share with rsync. Nothing is deleted on the NAS unless the delete option is given.
+	 *
+	 * @param args An array of two values: the NAS name and the source folder.
+	 * @param options A struct with to (SHARE or SHARE/PATH, required) and delete (present to remove files that are only on the NAS).
+	 * @param yes Whether --yes was given.
+	 * @param dry Whether to only show the plan.
+	 *
+	 * @return The recorded result.
+	 */
 	function sync( args, options, yes, dry ) {
 		if ( arguments.args.len() != 2 || !structKeyExists( arguments.options, "to" ) ) return variables.out.fail( "usage", new bxos.models.help.CommandSpec().usage( "nas sync" ) );
 		var nm = arguments.args[ 1 ];
@@ -367,6 +615,16 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	// ---- use as a backup target ----
+	/**
+	 * `nas use`: makes a share a backup target called nas-NAME in backup.json. It saves without a plan, unless dry is true.
+	 *
+	 * @param args An array of two values: the NAS name and the share.
+	 * @param options A struct with path, the folder on the share (default bxos-backup).
+	 * @param yes Not used.
+	 * @param dry True to only say what would be saved.
+	 *
+	 * @return The recorded result: data { target, type, nas, share, path, repository }.
+	 */
 	function use( args, options, yes, dry ) {
 		if ( arguments.args.len() != 2 ) return variables.out.fail( "usage", new bxos.models.help.CommandSpec().usage( "nas use" ) );
 		var nm = arguments.args[ 1 ];

@@ -1,23 +1,60 @@
-// Which Linux distribution this is: the one place that reads /etc/os-release for it (BXOS_OS_RELEASE overrides the file, BXOS_DISTRO the
-// answer, both for tests). Every distribution BxOS knows has a catalog install file (catalog/install/ID.json) and a package manager.
-//   id()          "cachyos", "arch", "opensuse-tumbleweed", "debian", "ubuntu", ... as the file says (lower case)
-//   family()      "arch" (Arch, CachyOS and anything ID_LIKE arch), "suse", "debian", "ubuntu", or "" for one BxOS does not know
-//   version()     VERSION_ID ("26.04", "13", "" on a rolling release)
-//   supported()   true for the families and versions BxOS supports (supportedText() says which)
-//   packager()    "pacman", "zypper" or "apt"
+/**
+ * Which Linux distribution this is: the one place that reads /etc/os-release for it (BXOS_OS_RELEASE overrides the file, BXOS_DISTRO the
+ * answer, both for tests). Every distribution BxOS knows has a catalog install file (catalog/install/ID.json) and a package manager.
+ *   id()          "cachyos", "arch", "opensuse-tumbleweed", "debian", "ubuntu", ... as the file says (lower case)
+ *   family()      "arch" (Arch, CachyOS and anything ID_LIKE arch), "suse", "debian", "ubuntu", or "" for one BxOS does not know
+ *   version()     VERSION_ID ("26.04", "13", "" on a rolling release)
+ *   supported()   true for the families and versions BxOS supports (supportedText() says which)
+ *   packager()    "pacman", "zypper" or "apt"
+ */
 class Distro {
+	/**
+	 * Creates the reader.
+	 *
+	 * @param env The bxos.util.Env to read the overrides from. Default: a new Env.
+	 *
+	 * @return The reader.
+	 */
 	function init( env = "" ) {
 		variables.env = isSimpleValue( arguments.env ) ? new bxos.util.Env() : arguments.env;
 		return this;
 	}
 
-	// The supported versions per family ([] = every version: a rolling release).
+	/**
+	 * The supported versions per family.
+	 *
+	 * @return A struct of family name to array of supported VERSION_ID values; an empty array means every version (a rolling release).
+	 */
 	function versions() { return { arch: [], suse: [], debian: [ "13" ], ubuntu: [ "26.04" ] }; }
+
+	/**
+	 * The distribution families BxOS supports.
+	 *
+	 * @return An array of family names.
+	 */
 	function families() { return [ "arch", "suse", "debian", "ubuntu" ]; }
+
+	/**
+	 * The package manager of each family.
+	 *
+	 * @return A struct of family name to package manager command.
+	 */
 	function packagers() { return { arch: "pacman", suse: "zypper", debian: "apt", ubuntu: "apt" }; }
+
+	/**
+	 * Names the supported distributions for messages.
+	 *
+	 * @return A sentence fragment listing them.
+	 */
 	function supportedText() { return "CachyOS, Arch Linux, openSUSE Tumbleweed and Slowroll, Ubuntu 26.04 LTS and Debian 13"; }
 
-	// The os-release fields as a struct (KEY: value, quotes removed); {} when the file is missing.
+	/**
+	 * Reads the os-release fields, once, and keeps them.
+	 *
+	 * The file is /etc/os-release, or the one the `osRelease` override names. Quotes are removed from the values.
+	 *
+	 * @return A struct of upper case KEY to value; an empty struct when the file is missing.
+	 */
 	function release() {
 		if ( structKeyExists( variables, "rel" ) ) return variables.rel;
 		variables.rel = {};
@@ -31,11 +68,35 @@ class Distro {
 		return variables.rel;
 	}
 
+	/**
+	 * The distribution id from os-release.
+	 *
+	 * @return The ID field in lower case, or "".
+	 */
 	function id() { return lCase( release().ID ?: "" ); }
+
+	/**
+	 * The distribution version from os-release.
+	 *
+	 * @return The VERSION_ID field, or "" (for example on a rolling release).
+	 */
 	function version() { return release().VERSION_ID ?: ""; }
+
+	/**
+	 * The distribution's display name from os-release.
+	 *
+	 * @return The PRETTY_NAME field, or the id when there is none.
+	 */
 	function prettyName() { return release().PRETTY_NAME ?: id(); }
 
-	// The family from an id and an ID_LIKE list (pure, so tests can feed it values).
+	/**
+	 * Works out the family from an id and an ID_LIKE list. It is pure, so tests can feed it values.
+	 *
+	 * @param id The distribution id.
+	 * @param like The ID_LIKE text, a space separated list of ids. Default: "".
+	 *
+	 * @return "arch", "suse", "ubuntu", "debian", or "" for a distribution BxOS does not know.
+	 */
 	function familyOf( id, like = "" ) {
 		var words = listToArray( lCase( arguments.id & " " & arguments.like ), " " );
 		if ( arrayFind( words, "arch" ) || arguments.id == "cachyos" ) return "arch";
@@ -47,16 +108,33 @@ class Distro {
 		return "";
 	}
 
-	// The family of this machine; BXOS_DISTRO (a family name) wins, so tests and CI read the same catalog on any runner.
+	/**
+	 * The family of this machine.
+	 *
+	 * The BXOS_DISTRO override (a family name) wins, so tests and CI read the same catalog on any runner.
+	 *
+	 * @return The family name, or "" when it is not known.
+	 */
 	function family() {
 		var forced = lCase( variables.env.named( "distro", "" ) );
 		if ( len( forced ) ) return forced;
 		return familyOf( id(), release().ID_LIKE ?: "" );
 	}
 
+	/**
+	 * Says whether this is CachyOS.
+	 *
+	 * @return true when the id is "cachyos".
+	 */
 	function onCachyos() { return id() == "cachyos"; }
 
-	// True when this family and version are supported. An openSUSE Leap (not rolling) is not.
+	/**
+	 * Says whether this family and version are supported.
+	 *
+	 * An openSUSE that is not Tumbleweed or Slowroll (a Leap, for example) is not. A forced BXOS_DISTRO family counts as supported.
+	 *
+	 * @return true when supported.
+	 */
 	function supported() {
 		var fam = family();
 		if ( !arrayFind( families(), fam ) ) return false;
@@ -66,12 +144,20 @@ class Distro {
 		return !want.len() || arrayFind( want, version() ) > 0;
 	}
 
-	// The package manager of this family ("" for an unknown one).
+	/**
+	 * The package manager of this family.
+	 *
+	 * @return "pacman", "zypper" or "apt", or "" for an unknown family.
+	 */
 	function packager() {
 		var p = packagers();
 		return structKeyExists( p, family() ) ? p[ family() ] : "";
 	}
 
-	// The catalog install file to read: the family, or arch for an unknown system (the catalog as it always was).
+	/**
+	 * The catalog install file to read.
+	 *
+	 * @return The family, or "arch" for an unknown system (the catalog as it always was).
+	 */
 	function catalogName() { return arrayFind( families(), family() ) ? family() : "arch"; }
 }

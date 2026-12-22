@@ -1,12 +1,21 @@
-// What this machine already has, in the wizard's own terms. `scan( spec )` reads the system (pacman's package list, the default terminal and
-// browser, the login shell, BxOS's own settings) and returns the answers that match it plus, per question, the option values that are
-// already installed. The wizard fills its pages from that and marks installed options; `status` prints it. Nothing here changes anything.
-//
-// Rules: an option whose catalog app is installed is "installed" (an app counts when every pacman package it names is there). Multi-choice
-// questions preselect what is installed; a choice is preselected when the system says so (default terminal, browser, shell, runner, AI
-// default, container engine). What cannot be read reliably (databases, toolchains, keyboard layouts, app lists you never made)
-// is left alone: those answers come from your saved answers or the defaults.
+/**
+ * What this machine already has, in the wizard's own terms. `scan( spec )` reads the system (pacman's package list, the default terminal and
+ * browser, the login shell, BxOS's own settings) and returns the answers that match it plus, per question, the option values that are
+ * already installed. The wizard fills its pages from that and marks installed options; `status` prints it. Nothing here changes anything.
+ *
+ * Rules: an option whose catalog app is installed is "installed" (an app counts when every pacman package it names is there). Multi-choice
+ * questions preselect what is installed; a choice is preselected when the system says so (default terminal, browser, shell, runner, AI
+ * default, container engine). What cannot be read reliably (databases, toolchains, keyboard layouts, app lists you never made)
+ * is left alone: those answers come from your saved answers or the defaults.
+ */
 class SystemState {
+	/**
+	 * Creates the reader and loads the catalog.
+	 *
+	 * @param installed A struct of installed package names, so tests can skip pacman. Default: "" (read the installed packages).
+	 *
+	 * @return This object.
+	 */
 	function init( installed = "" ) {
 		variables.cat = new bxos.models.catalog.Catalog().load();
 		// `installed` (a struct of package names) lets tests skip pacman
@@ -16,10 +25,29 @@ class SystemState {
 		return this;
 	}
 
+	/**
+	 * The installed package names.
+	 *
+	 * @return A struct whose keys are package names.
+	 */
 	function names() { return variables.names; }
+
+	/**
+	 * The loaded catalog.
+	 *
+	 * @return The catalog data: a struct with apps and more.
+	 */
 	function catalogData() { return variables.cat; }
 
-	// True when the catalog app's pacman packages are all installed (apps that only exist as a launcher file, source web, are not detected).
+	/**
+	 * Says whether a catalog app is installed.
+	 *
+	 * It counts when the program the app provides is found (in ~/.local/bin or on the PATH), or when all its pacman packages are installed. Apps that only exist as a launcher file (source web) are not detected.
+	 *
+	 * @param id The catalog app id.
+	 *
+	 * @return true when installed, false when not installed or unknown.
+	 */
 	function appInstalled( id ) {
 		if ( !structKeyExists( variables.byId, arguments.id ) ) return false;
 		var app = variables.byId[ arguments.id ];
@@ -29,7 +57,14 @@ class SystemState {
 		return true;
 	}
 
-	// The catalog id an option stands for ("" when it is not an app).
+	/**
+	 * Finds the catalog id an option stands for.
+	 *
+	 * @param qid The question id.
+	 * @param value The option value.
+	 *
+	 * @return The catalog app id, or "" when the option is not an app.
+	 */
 	function catalogId( qid, value ) {
 		var vpn = { tailscale: "tailscale", wireguard: "wireguard", openvpn: "openvpn", mullvad: "mullvad", proton: "proton-vpn", nordvpn: "nordvpn", nordlayer: "nordlayer" };
 		if ( arguments.qid == "vpn" ) return structKeyExists( vpn, arguments.value ) ? vpn[ arguments.value ] : "";
@@ -37,11 +72,22 @@ class SystemState {
 		return structKeyExists( variables.byId, arguments.value ) ? arguments.value : "";
 	}
 
+	/**
+	 * Reads a JSON file of settings.
+	 *
+	 * @param file The file to read.
+	 *
+	 * @return The parsed JSON, as the JsonStore reads it.
+	 */
 	function readJson( file ) {
 		return new bxos.util.JsonStore().read( arguments.file );
 	}
 
-	// The first line of xdg-terminals.list that names a terminal BxOS knows.
+	/**
+	 * Finds the default terminal: the first line of xdg-terminals.list that names a terminal BxOS knows.
+	 *
+	 * @return The terminal id, or "" when there is no list or no known terminal in it.
+	 */
 	function defaultTerminal() {
 		var f = new bxos.models.config.ConfigService().cfgHome() & "/xdg-terminals.list";
 		if ( !fileExists( f ) ) return "";
@@ -50,6 +96,11 @@ class SystemState {
 		return "";
 	}
 
+	/**
+	 * Finds the default web browser with `xdg-settings`.
+	 *
+	 * @return The browser id (firefox, chromium, brave, google-chrome or edge), or "" when it is another one or the tool fails.
+	 */
 	function defaultBrowser() {
 		var out = "";
 		try { out = trim( systemExecute( "xdg-settings", [ "get", "default-web-browser" ], 10, true ).output ); } catch ( any e ) { return ""; }
@@ -112,13 +163,20 @@ class SystemState {
 		return res;
 	}
 
-	// `scan( spec )`: { answers: { qid: value or [values] }, installed: { qid: [values] } }; only questions the system has something to say about appear.
-	// Is there a battery (a laptop)? BXOS_POWER_DIR overrides /sys/class/power_supply for tests.
+	/**
+	 * Says whether this machine has a battery (a laptop). BXOS_POWER_DIR overrides /sys/class/power_supply for tests.
+	 *
+	 * @return true when there is a battery.
+	 */
 	function hasBattery() {
 		return new bxos.util.Battery().present();
 	}
 
-	// "apple", "logitech", "both" or "none": the input devices found (bxos.models.input.InputDevices). BXOS_SYS_HID and friends replace sysfs in tests.
+	/**
+	 * Finds which Apple and Logitech input devices are paired or plugged in (bxos.models.input.InputDevices). BXOS_SYS_HID and friends replace sysfs in tests.
+	 *
+	 * @return "apple", "logitech", "both" or "none".
+	 */
 	function inputDetected() {
 		var devs = new bxos.models.input.InputDevices().scan();
 		var apple = devs.filter( function( d ) { return compare( d.vendor, "apple" ) == 0; } ).len() > 0;
@@ -126,12 +184,25 @@ class SystemState {
 		return apple && logi ? "both" : ( apple ? "apple" : ( logi ? "logitech" : "none" ) );
 	}
 
-	// "none", "reader" (no finger enrolled) or "enrolled": what fprintd-list says (bxos.models.security.Fingerprint). Needs no root.
+	/**
+	 * Finds out what fprintd-list says about a fingerprint reader (bxos.models.security.Fingerprint). It needs no root.
+	 *
+	 * @return "none", "reader" (no finger enrolled) or "enrolled".
+	 */
 	function fingerprintDetected() {
 		var r = new bxos.models.security.Fingerprint().reader();
 		return !r.present ? "none" : ( r.fingers.len() ? "enrolled" : "reader" );
 	}
 
+	/**
+	 * Reads the system and returns the answers that match it.
+	 *
+	 * Only questions the system has something to say about appear.
+	 *
+	 * @param spec The wizard spec: a struct with pages, each with questions.
+	 *
+	 * @return A struct { answers, installed }: answers maps a question id to the detected value (or an array of values), and installed maps a question id to its installed option values.
+	 */
 	function scan( spec ) {
 		var out = { answers: {}, installed: {} };
 		// the laptop power tools (a fixed base answer, no longer a question): a yes on a laptop and a no (ignored) on a desktop
@@ -198,7 +269,14 @@ class SystemState {
 		return [ "power_setup", "input_detected", "fingerprint_detected" ];
 	}
 
-	// Marks installed options in the spec (option.installed = true) so the wizard can show them.
+	/**
+	 * Marks the installed options in the spec (option.installed = true) so the wizard can show them.
+	 *
+	 * @param spec The wizard spec: a struct with pages.
+	 * @param installed A struct of question id to the array of installed option values.
+	 *
+	 * @return The spec, with the options marked.
+	 */
 	function annotate( spec, installed ) {
 		for ( var pg in arguments.spec.pages ) for ( var q in pg.questions ) {
 			if ( q.type == "info" || !structKeyExists( arguments.installed, q.id ) || !structKeyExists( q, "options" ) ) continue;

@@ -1,16 +1,30 @@
-// Freedesktop .desktop files: the one parser, the one folder list and the one writer (docs/architecture/CODE-REVIEW.md F17).
-// Keys are compared with compare(): `==` on strings is case-insensitive on MatchBox, and Name[de] must not read as Name.
-// parse() gives { name, exec, icon, type, hidden, comment, categories, launcher }:
-//   hidden    NoDisplay=true or Hidden=true
-//   launcher  one of BxOS's own page launchers (X-BxOS-Launcher), a shortcut to a BxOS screen and not an app you installed
+/**
+ * Freedesktop .desktop files: the one parser, the one folder list and the one writer (docs/architecture/CODE-REVIEW.md F17).
+ * Keys are compared with compare(): `==` on strings is case-insensitive on MatchBox, and Name[de] must not read as Name.
+ * parse() gives { name, exec, icon, type, hidden, comment, categories, launcher }:
+ *   hidden    NoDisplay=true or Hidden=true
+ *   launcher  one of BxOS's own page launchers (X-BxOS-Launcher), a shortcut to a BxOS screen and not an app you installed
+ */
 class DesktopEntry {
+	/**
+	 * Creates the reader.
+	 *
+	 * @param env An Env with its own variables (tests); "" uses the real environment (default).
+	 *
+	 * @return The reader.
+	 */
 	function init( env = "" ) {
 		variables.environ = isSimpleValue( arguments.env ) ? new bxos.util.Env() : arguments.env;
 		return this;
 	}
 
-	// The folders to read, later ones win for the same file name. BXOS_APPS_DIRS (or the older BXOS_DESKTOP_DIRS) replaces the list (colon separated).
-	// withFlatpak adds the Flatpak exports (leave it off where Flatpak apps are listed another way).
+	/**
+	 * Lists the folders that hold .desktop files, later ones win for the same file name. BXOS_APPS_DIRS (or the older BXOS_DESKTOP_DIRS) replaces the list (colon separated).
+	 *
+	 * @param withFlatpak true to add the Flatpak exports; leave it off where Flatpak apps are listed another way (default true).
+	 *
+	 * @return Array of folder paths.
+	 */
 	function dirs( withFlatpak = true ) {
 		var over = variables.environ.named( "appsDirs", variables.environ.named( "desktopDirs", "" ) );
 		if ( len( over ) ) return listToArray( over, ":" );
@@ -19,7 +33,13 @@ class DesktopEntry {
 		return out;
 	}
 
-	// Reads the [Desktop Entry] group of one file. Never throws: an unreadable file is an empty entry.
+	/**
+	 * Reads the [Desktop Entry] group of one file. Never throws: an unreadable file is an empty entry.
+	 *
+	 * @param file The path of the .desktop file.
+	 *
+	 * @return A struct { name, exec, icon, type, hidden, comment, categories, launcher }; hidden and launcher are true or false, the rest text.
+	 */
 	function parse( file ) {
 		var e = { name: "", exec: "", icon: "", type: "", hidden: false, comment: "", categories: "", launcher: false };
 		try {
@@ -42,21 +62,39 @@ class DesktopEntry {
 		return e;
 	}
 
-	// Icon= of one file ("" when there is none).
+	/**
+	 * Reads the Icon= of one file.
+	 *
+	 * @param file The path of the .desktop file.
+	 *
+	 * @return The icon name or path, or "" when there is none.
+	 */
 	function iconName( file ) {
 		return parse( arguments.file ).icon;
 	}
 
-	// The Exec line without field codes (%f %F %u %U %i %c %k ...); %% is a literal percent sign.
+	/**
+	 * Removes the field codes (%f %F %u %U %i %c %k ...) from an Exec line; %% is a literal percent sign.
+	 *
+	 * @param exec The Exec value.
+	 *
+	 * @return The command text with single spaces.
+	 */
 	function cleanExec( exec ) {
 		var t = replace( arguments.exec, "%%", chr( 1 ), "all" );
 		t = reReplace( t, "%[a-zA-Z]", "", "all" );
 		return trim( replace( reReplace( t, " +", " ", "all" ), chr( 1 ), "%", "all" ) );
 	}
 
-	// [ { file, name, exec, icon, comment, categories, launcher } ] of the visible applications (Type=Application, not hidden, with a name;
-	// `exec` is optional). BxOS's own launchers are left out unless launchers is true. A later folder wins for the same file name; a hidden
-	// entry in a later folder removes the earlier one.
+	/**
+	 * Lists the visible applications (Type=Application, not hidden, with a name). A later folder wins for the same file name; a hidden entry in a later folder removes the earlier one.
+	 *
+	 * @param dirs Array of folders to read, as dirs() gives.
+	 * @param launchers true to keep BxOS's own launchers, which are left out otherwise (default false).
+	 * @param needExec true to leave out entries without an Exec line (default false).
+	 *
+	 * @return Array of structs { file, name, exec, icon, comment, categories, launcher, type, hidden }.
+	 */
 	function entries( dirs, launchers = false, needExec = false ) {
 		var byFile = {};
 		for ( var d in arguments.dirs ) {
@@ -76,7 +114,13 @@ class DesktopEntry {
 		return out;
 	}
 
-	// The text of a [Desktop Entry] file from its lines in order ("Type=Application", "Name=x", a "# comment", ...).
+	/**
+	 * Builds the text of a [Desktop Entry] file from its lines in order ("Type=Application", "Name=x", a "# comment", ...).
+	 *
+	 * @param lines Array of the lines, without line breaks.
+	 *
+	 * @return The file text: the [Desktop Entry] header, then each line ended by a newline.
+	 */
 	function render( lines ) {
 		var out = "[Desktop Entry]" & chr( 10 );
 		for ( var l in arguments.lines ) out &= l & chr( 10 );

@@ -1,28 +1,66 @@
-// The screensaver settings and the idle behaviors they become in Noctalia. Pure apart from reading and writing the settings file.
-//   ~/.config/bxos/screensaver.json   { enabled, screensaver, lock, effects, logo: { type, text, path } }
-//   enabled      the screensaver starts on idle (the lock is set apart, with lock = 0 for none)
-//   screensaver  seconds idle before the screensaver starts (default 150, 0 for never)
-//   lock         seconds idle before the screen locks (default 300, 0 for never); counted from the start of idle, like the screensaver
-//   effects      the effects that take turns, a minute each (ScreensaverEffects.names())
-//   logo         what the logo effect draws: { type: "text", text: "BXOS" } or { type: "image", path: "/abs/picture.png" }
-// Noctalia runs the two behaviors (docs.noctalia.dev, services/idle): `bxos screensaver start` on idle with `bxos screensaver stop` as the
-// resume command, so any input closes the screensaver, and its own lock. Idle inhibitors (a video, `bxos toggle stay-awake`) hold both off.
+/**
+ * The screensaver settings and the idle behaviors they become in Noctalia. Pure apart from reading and writing the settings file.
+ *   ~/.config/bxos/screensaver.json   { enabled, screensaver, lock, effects, logo: { type, text, path } }
+ *   enabled      the screensaver starts on idle (the lock is set apart, with lock = 0 for none)
+ *   screensaver  seconds idle before the screensaver starts (default 150, 0 for never)
+ *   lock         seconds idle before the screen locks (default 300, 0 for never); counted from the start of idle, like the screensaver
+ *   effects      the effects that take turns, a minute each (ScreensaverEffects.names())
+ *   logo         what the logo effect draws: { type: "text", text: "BXOS" } or { type: "image", path: "/abs/picture.png" }
+ * Noctalia runs the two behaviors (docs.noctalia.dev, services/idle): `bxos screensaver start` on idle with `bxos screensaver stop` as the
+ * resume command, so any input closes the screensaver, and its own lock. Idle inhibitors (a video, `bxos toggle stay-awake`) hold both off.
+ */
 class ScreensaverConfig {
+	/**
+	 * Creates the settings reader and writer.
+	 *
+	 * @param env An Env with its own variables (tests); "" uses the real environment (default).
+	 *
+	 * @return The settings object.
+	 */
 	function init( env = "" ) {
 		variables.env = isSimpleValue( arguments.env ) ? new bxos.util.Env() : arguments.env;
 		return this;
 	}
 
+	/**
+	 * Gives the path of the settings file.
+	 *
+	 * @return The path of screensaver.json in the BxOS config folder.
+	 */
 	function file() { return variables.env.config( "screensaver.json" ); }
+	/**
+	 * Gives the largest number of seconds a timeout may have.
+	 *
+	 * @return 86400 (one day).
+	 */
 	function maxSeconds() { return 86400; }
+	/**
+	 * Gives the longest text the logo may have.
+	 *
+	 * @return 10 characters.
+	 */
 	function maxLogoText() { return 10; }
+	/**
+	 * Lists the picture types the logo may use.
+	 *
+	 * @return Array of file extensions: png, jpg, jpeg, gif, webp, svg.
+	 */
 	function imageTypes() { return [ "png", "jpg", "jpeg", "gif", "webp", "svg" ]; }
 
+	/**
+	 * Gives the default settings.
+	 *
+	 * @return A struct { enabled, screensaver, lock, effects, logo }: on, 150 and 300 seconds, every effect, and the text logo "BXOS".
+	 */
 	function defaults() {
 		return { enabled: true, screensaver: 150, lock: 300, effects: new bxos.models.screensaver.ScreensaverEffects().names(), logo: { type: "text", text: "BXOS", path: "" } };
 	}
 
-	// The saved settings over the defaults; a value that is not valid keeps its default, so a hand-edited file never breaks the screensaver.
+	/**
+	 * Reads the saved settings over the defaults; a value that is not valid keeps its default, so a hand-edited file never breaks the screensaver.
+	 *
+	 * @return The settings struct, as defaults() gives.
+	 */
 	function read() {
 		var c = defaults();
 		if ( !fileExists( file() ) ) return c;
@@ -42,6 +80,13 @@ class ScreensaverConfig {
 		return c;
 	}
 
+	/**
+	 * Writes the settings file, creating its folder if needed. The values are not checked here.
+	 *
+	 * @param c The settings struct { enabled, screensaver, lock, effects, logo }.
+	 *
+	 * @return Nothing.
+	 */
 	function write( c ) {
 		var f = file();
 		directoryCreate( getDirectoryFromPath( f ), true, true );
@@ -50,33 +95,83 @@ class ScreensaverConfig {
 	}
 
 	// ---- checks ----
+	/**
+	 * Tells whether a value is a valid timeout.
+	 *
+	 * @param v The value to check.
+	 *
+	 * @return true for a whole number of seconds from 0 up to maxSeconds(), otherwise false.
+	 */
 	function validSeconds( v ) { return isNumeric( arguments.v ) && int( arguments.v ) == arguments.v && arguments.v >= 0 && arguments.v <= maxSeconds(); }
-	// Letters, digits, spaces and . - _ ! : (what the DOS Rebel font draws), 1 to 10 characters.
+	/**
+	 * Tells whether a text may be the text logo: letters, digits, spaces and . - _ ! : (what the DOS Rebel font draws), 1 to 10 characters.
+	 *
+	 * @param t The text to check.
+	 *
+	 * @return true when the text is valid, otherwise false.
+	 */
 	function validLogoText( t ) { return isSimpleValue( arguments.t ) && len( trim( arguments.t ) ) && len( arguments.t ) <= maxLogoText() && reFind( "^[A-Za-z0-9 ._!:-]+$", arguments.t ) > 0; }
+	/**
+	 * Tells whether a path may be the picture logo.
+	 *
+	 * @param p The path to check.
+	 *
+	 * @return true for an absolute path whose extension is one of imageTypes(), otherwise false.
+	 */
 	function validImagePath( p ) {
 		if ( !isSimpleValue( arguments.p ) || !len( arguments.p ) || left( arguments.p, 1 ) != "/" ) return false;
 		return arrayFind( imageTypes(), lCase( listLast( arguments.p, "." ) ) ) > 0;
 	}
-	// The known effect names in the list, each once, in the order given.
+	/**
+	 * Keeps the known effect names of a list, each once, in the order given.
+	 *
+	 * @param list Array of effect names; the case is ignored and the names are lowered.
+	 *
+	 * @return Array of the known effect names.
+	 */
 	function cleanEffects( list ) {
 		var fx = new bxos.models.screensaver.ScreensaverEffects();
 		var out = [];
 		for ( var n in arguments.list ) if ( isSimpleValue( n ) && fx.known( lCase( n ) ) && !arrayFind( out, lCase( n ) ) ) out.append( lCase( n ) );
 		return out;
 	}
-	// A problem with a pair of timeouts, "" when they are fine: the lock must come after the screensaver starts.
+	/**
+	 * Finds a problem with a pair of timeouts: the lock must come after the screensaver starts.
+	 *
+	 * @param screensaver Seconds idle before the screensaver starts.
+	 * @param lock Seconds idle before the screen locks.
+	 *
+	 * @return The text of the problem, or "" when the timeouts are fine (also when either one is 0).
+	 */
 	function timingProblem( screensaver, lock ) {
 		if ( arguments.screensaver > 0 && arguments.lock > 0 && arguments.lock <= arguments.screensaver ) return "the lock (" & arguments.lock & "s) must come after the screensaver (" & arguments.screensaver & "s); use lock=0 for no lock";
 		return "";
 	}
 
 	// ---- Noctalia ----
+	/**
+	 * Gives the names of the two Noctalia idle behaviors.
+	 *
+	 * @return A struct { screensaver, lock }.
+	 */
 	function behaviorNames() { return { screensaver: "bxos_screensaver", lock: "bxos_lock" }; }
 
-	// The command line Noctalia runs (through a shell): this bxos, quoted.
+	/**
+	 * Builds the command line Noctalia runs (through a shell): this bxos, quoted, then the arguments.
+	 *
+	 * @param args The arguments text, for example "screensaver start".
+	 *
+	 * @return The command line text.
+	 */
 	function selfCommand( args ) { return "'" & replace( new bxos.util.Env().named( "self", "bxos" ), "'", "'\''", "all" ) & "' " & arguments.args; }
 
-	// The [idle] section of Noctalia's config.toml for the settings.
+	/**
+	 * Builds the [idle] section of Noctalia's config.toml for the settings.
+	 *
+	 * @param c The settings struct (default: read()).
+	 *
+	 * @return Array of the lines of the section.
+	 */
 	function noctaliaToml( c = read() ) {
 		var b = behaviorNames();
 		return [
@@ -99,7 +194,13 @@ class ScreensaverConfig {
 		];
 	}
 
-	// The same settings as [ path, TOML value ] pairs for `noctalia msg config-set`, so a running Noctalia picks them up.
+	/**
+	 * Builds the same settings as pairs for `noctalia msg config-set`, so a running Noctalia picks them up.
+	 *
+	 * @param c The settings struct.
+	 *
+	 * @return Array of [ path, TOML value ] pairs.
+	 */
 	function noctaliaSettings( c ) {
 		var b = behaviorNames();
 		var s = "idle.behavior." & b.screensaver;

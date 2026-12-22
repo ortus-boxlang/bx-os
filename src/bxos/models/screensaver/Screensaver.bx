@@ -35,17 +35,37 @@ class extends="bxos.core.BaseModel" {
 		return this;
 	}
 
+	/**
+	 * Names the window class of the screensaver windows.
+	 *
+	 * @return "io.bxos.screensaver".
+	 */
 	function windowClass() { return "io.bxos.screensaver"; }
+	/**
+	 * Tells how long a frame lasts.
+	 *
+	 * @return 66 (milliseconds).
+	 */
 	function frameMs() { return 66; }
+	/**
+	 * Tells how long each effect shows before the next one takes its turn.
+	 *
+	 * @return 60 (seconds).
+	 */
 	function turnSeconds() { return 60; }
 	/**
-	 * Events in the first half second are ignored: the key or click that started it.
+	 * Tells how many ticks at the start ignore events: the key or click that started it (the first half second).
 	 *
-	 * @return The result.
+	 * @return 8 (ticks).
 	 */
 	function armTicks() { return 8; }
 
 	// ---- status ----
+	/**
+	 * Gathers the settings and the state of the screensaver, for `screensaver status`.
+	 *
+	 * @return A struct { enabled, screensaver, lock, effects, logo, running, file, saved, noctalia, desktop }: running is the number of open screensaver windows; saved is true when the settings file exists; noctalia is true when the noctalia program is found.
+	 */
 	function statusData() {
 		var c = variables.conf.read();
 		return {
@@ -55,14 +75,33 @@ class extends="bxos.core.BaseModel" {
 		};
 	}
 
+	/**
+	 * Writes a number of seconds for people.
+	 *
+	 * @param n The seconds.
+	 *
+	 * @return "never" for 0, "N min" for a whole number of minutes, otherwise "Ns".
+	 */
 	function seconds( n ) {
 		if ( arguments.n == 0 ) return "never";
 		if ( arguments.n % 60 == 0 ) return ( arguments.n / 60 ) & " min";
 		return arguments.n & "s";
 	}
 
+	/**
+	 * Describes the logo for people.
+	 *
+	 * @param logo The logo setting { type, text, path }.
+	 *
+	 * @return "picture PATH" for an image, otherwise "text TEXT".
+	 */
 	function logoText( logo ) { return arguments.logo.type == "image" ? "picture " & arguments.logo.path : "text " & arguments.logo.text; }
 
+	/**
+	 * `screensaver status`: shows the settings and whether it is running.
+	 *
+	 * @return The recorded result: data of statusData() and one line each.
+	 */
 	function statusCommand() {
 		var d = statusData();
 		var lines = [
@@ -75,6 +114,11 @@ class extends="bxos.core.BaseModel" {
 		return variables.out.say( "ok", d, false, lines );
 	}
 
+	/**
+	 * `screensaver effects`: lists the effects and which take turns.
+	 *
+	 * @return The recorded result: data { effects } with { name, on, description }, and one line each.
+	 */
 	function effectsCommand() {
 		var c = variables.conf.read();
 		var list = [];
@@ -90,6 +134,16 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	// ---- changes ----
+	/**
+	 * Shows the plan of a change, or saves it and applies it to a running Noctalia.
+	 *
+	 * @param c The new settings.
+	 * @param yes Whether --yes was given.
+	 * @param dry Whether to only show the plan.
+	 * @param title What the change does, for people.
+	 *
+	 * @return The recorded result: a plan or dry run, or ok with the settings and the Noctalia state (applied, not running or skipped).
+	 */
 	function change( c, yes, dry, title ) {
 		var data = { enabled: arguments.c.enabled, screensaver: arguments.c.screensaver, lock: arguments.c.lock, effects: arguments.c.effects, logo: arguments.c.logo, file: variables.conf.file() };
 		if ( arguments.dry || !arguments.yes ) return new bxos.util.Mutation( variables.out ).show( arguments.title, data, false, arguments.dry );
@@ -101,11 +155,11 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * "applied", "not running" or "skipped" (no Noctalia).
+	 * Applies the settings to a running Noctalia with `noctalia msg config-set`.
 	 *
-	 * @param c The c.
+	 * @param c The settings.
 	 *
-	 * @return The result.
+	 * @return "applied", "not running" (a setting was refused) or "skipped" (no Noctalia).
 	 */
 	function applyNoctalia( c ) {
 		if ( !variables.proc.has( "noctalia" ) ) return "skipped";
@@ -114,6 +168,15 @@ class extends="bxos.core.BaseModel" {
 		return bad ? "not running" : "applied";
 	}
 
+	/**
+	 * `screensaver on|off`: turns the screensaver on idle on or off; the lock keeps its own timeout.
+	 *
+	 * @param on True to turn it on, false to turn it off.
+	 * @param yes Whether --yes was given.
+	 * @param dry Whether to only show the plan.
+	 *
+	 * @return The recorded result.
+	 */
 	function onOff( on, yes, dry ) {
 		var c = variables.conf.read();
 		c.enabled = arguments.on;
@@ -142,7 +205,7 @@ class extends="bxos.core.BaseModel" {
 	 * @param yes Whether --yes was given.
 	 * @param dry Whether to only show the plan.
 	 *
-	 * @return The exit code.
+	 * @return The recorded result.
 	 */
 	function setCommand( pairs, yes, dry ) {
 		if ( !arguments.pairs.len() ) return variables.out.usage( "Usage: bxos screensaver ... (bxos help screensaver lists every form)");
@@ -171,6 +234,15 @@ class extends="bxos.core.BaseModel" {
 		return change( c, arguments.yes, arguments.dry, "screensaver " & said.toList( " " ) );
 	}
 
+	/**
+	 * `screensaver logo text TEXT | image PATH | reset`: changes what the logo effect draws.
+	 *
+	 * @param words The words after `logo`: the kind, then the text or the picture path (none for reset).
+	 * @param yes Whether --yes was given.
+	 * @param dry Whether to only show the plan.
+	 *
+	 * @return The recorded result; a usage error for a bad logo, a precondition error when the picture does not exist.
+	 */
 	function logoCommand( words, yes, dry ) {
 		var c = variables.conf.read();
 		var kind = arguments.words.len() ? lCase( arguments.words[ 1 ] ) : "";
@@ -194,9 +266,9 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * "hyprland" or "" (not running): Hyprland when its session is on or hyprctl answers.
+	 * Tells which desktop the screensaver can open on: Hyprland when its session is on or hyprctl answers.
 	 *
-	 * @return The result.
+	 * @return "hyprland", or "" when not running.
 	 */
 	function desktop() {
 		if ( new bxos.util.Desktop().inHyprland() ) return "hyprland";
@@ -204,9 +276,9 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * The screensaver windows open now: [ { address, pid, monitor } ].
+	 * Lists the screensaver windows that are open now.
 	 *
-	 * @return The result.
+	 * @return An array of { address, pid, monitor }.
 	 */
 	function windows() {
 		var out = [];
@@ -219,6 +291,11 @@ class extends="bxos.core.BaseModel" {
 		return out;
 	}
 
+	/**
+	 * Lists the monitors that Hyprland knows.
+	 *
+	 * @return An array of monitor names (empty when hyprctl does not answer).
+	 */
 	function monitors() {
 		var out = [];
 		var r = variables.proc.exec( [ "hyprctl", "monitors", "-j" ], 10 );
@@ -228,9 +305,9 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * A terminal that can give its window our class: { cmd, classArgs, execFlag }, {} for none.
+	 * Finds a terminal that can give its window our class.
 	 *
-	 * @return The result.
+	 * @return A struct { id, cmd, classArgs, execFlag }, or an empty struct when there is none. The terminal chosen in the Ai model comes first.
 	 */
 	function terminal() {
 		var tc = new bxos.models.shell.TerminalConfig( true );
@@ -245,15 +322,22 @@ class extends="bxos.core.BaseModel" {
 		return {};
 	}
 
+	/**
+	 * Quotes a word for a shell command line.
+	 *
+	 * @param s The word.
+	 *
+	 * @return The word in single quotes.
+	 */
 	function shellQuote( s ) { return "'" & replace( arguments.s, "'", "'\''", "all" ) & "'"; }
 
 	/**
-	 * The argv of one screensaver window: the terminal with our class, running `bxos screensaver run`.
+	 * Builds the argv of one screensaver window: the terminal with our class, running `bxos screensaver run`.
 	 *
-	 * @param term The term.
-	 * @param effect The effect.
+	 * @param term The terminal, as terminal() gives it.
+	 * @param effect The effect to show, or "" for the ones that take turns (default "").
 	 *
-	 * @return The result.
+	 * @return The argv array.
 	 */
 	function windowArgv( term, effect = "" ) {
 		var argv = [ arguments.term.cmd ];
@@ -267,15 +351,23 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * The same as one shell command line (what hyprctl exec takes).
+	 * Builds the same command as one shell command line (what hyprctl exec takes).
 	 *
-	 * @param term The term.
-	 * @param effect The effect.
+	 * @param term The terminal, as terminal() gives it.
+	 * @param effect The effect to show, or "" for the ones that take turns (default "").
 	 *
-	 * @return The result.
+	 * @return The command line.
 	 */
 	function windowCommand( term, effect = "" ) { return windowArgv( arguments.term, arguments.effect ).map( function( a ) { return shellQuote( a ); } ).toList( " " ); }
 
+	/**
+	 * `screensaver start`: opens a full-screen terminal with the screensaver on every monitor, through hyprctl.
+	 *
+	 * @param effect The effect to show, or "" for the ones that take turns.
+	 * @param idle Not used.
+	 *
+	 * @return The recorded result: ok with { started, monitors, terminal, steps }, a usage error for an unknown effect, a precondition error without the BxOS shell or a terminal, or a failure when no window could be started.
+	 */
 	function startCommand( effect, idle ) {
 		if ( len( arguments.effect ) && !variables.fx.known( arguments.effect ) ) return variables.out.usage( "Unknown effect " & arguments.effect & " (use " & variables.fx.names().toList( ", " ) & ")");
 		var where = desktop();
@@ -305,6 +397,11 @@ class extends="bxos.core.BaseModel" {
 		return variables.out.say( "ok", { started: started, monitors: mons, terminal: term.id, steps: steps }, false, [ "screensaver on " & started & " screen" & ( started == 1 ? "" : "s" ) ] );
 	}
 
+	/**
+	 * `screensaver stop`: closes the screensaver windows.
+	 *
+	 * @return The recorded result: data { closed }, the number of windows closed.
+	 */
 	function stopCommand() {
 		var closed = 0;
 		for ( var w in windows() ) if ( w.pid > 0 && variables.proc.exec( [ "kill", "" & w.pid ], 10 ).exitCode == 0 ) closed++;
@@ -312,30 +409,30 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * The frame for tick (what ScreensaverEffects paints), with the logo picture read once.
+	 * Builds the frame for a tick (what ScreensaverEffects paints), with the logo picture read once.
 	 *
-	 * @param tick The tick.
-	 * @param width The width.
-	 * @param height The height.
-	 * @param c The c.
-	 * @param pixels The pixels.
-	 * @param colors The colors.
+	 * @param tick The tick number.
+	 * @param width The width of the screen in cells.
+	 * @param height The height of the screen in cells.
+	 * @param c The settings (the logo is taken from them).
+	 * @param pixels The logo picture as pixel rows ([] for none).
+	 * @param colors The theme colors.
 	 *
-	 * @return The result.
+	 * @return A struct { tick, width, height, now, logo, pixels, colors }.
 	 */
 	function frameFor( tick, width, height, c, pixels, colors ) {
 		return { tick: arguments.tick, width: arguments.width, height: arguments.height, now: now(), logo: arguments.c.logo, pixels: arguments.pixels, colors: arguments.colors };
 	}
 
 	/**
-	 * The effect shown at tick: a fixed one, or the list taking turns (a minute each) from the first.
+	 * Picks the effect shown at a tick: a fixed one, or the list taking turns (a minute each) from the first.
 	 *
-	 * @param tick The tick.
-	 * @param list The list.
-	 * @param first The first.
-	 * @param fixed The fixed.
+	 * @param tick The tick number.
+	 * @param list The array of effect names that take turns.
+	 * @param first The 1-based place in the list of the effect that starts.
+	 * @param fixed The effect to show all the time, or "" for the list (default "").
 	 *
-	 * @return The result.
+	 * @return The effect name.
 	 */
 	function effectAt( tick, list, first, fixed = "" ) {
 		if ( len( arguments.fixed ) ) return arguments.fixed;
@@ -344,12 +441,12 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * True when an event closes the screensaver: any key, click, scroll or mouse move once it is armed.
+	 * Tells whether an event closes the screensaver: any key, click, scroll or mouse move once it is armed.
 	 *
-	 * @param ev The ev.
-	 * @param tick The tick.
+	 * @param ev The event struct (its type is read).
+	 * @param tick The tick number; events before armTicks() are ignored.
 	 *
-	 * @return The result.
+	 * @return True when the event closes it.
 	 */
 	function closes( ev, tick ) {
 		if ( arguments.tick < armTicks() ) return false;
@@ -357,18 +454,25 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * The image logo as pixel rows ( [] for a text logo or a picture that cannot be read), at most `cols` wide.
+	 * Reads the image logo as pixel rows, at most `cols` wide (never narrower than 8 or wider than 80).
 	 *
-	 * @param logo The logo.
-	 * @param cols The cols.
+	 * @param logo The logo setting { type, text, path }.
+	 * @param cols The width in cells that is free.
 	 *
-	 * @return The result.
+	 * @return The pixel rows, or [] for a text logo or a picture that cannot be read.
 	 */
 	function logoPixels( logo, cols ) {
 		if ( arguments.logo.type != "image" || !fileExists( arguments.logo.path ) ) return [];
 		try { return imageGetPixels( imageRead( arguments.logo.path, max( 8, min( 80, arguments.cols ) ) ), "rgba" ); } catch ( any e ) { return []; }
 	}
 
+	/**
+	 * Runs the screensaver in this terminal until a key, click, scroll or mouse move closes it.
+	 *
+	 * @param effect The effect to show, or "" for the ones that take turns, a minute each, from a random first one.
+	 *
+	 * @return The recorded result: ok when it is closed, a usage error for an unknown effect, a precondition error when this is not a terminal.
+	 */
 	function runLoop( effect ) {
 		if ( len( arguments.effect ) && !variables.fx.known( arguments.effect ) ) return variables.out.usage( "Unknown effect " & arguments.effect & " (use " & variables.fx.names().toList( ", " ) & ")");
 		if ( !CLIIsTerminal() ) return variables.out.precondition( "The screensaver draws in a terminal");

@@ -1,11 +1,20 @@
-// The model of the Apps manager page: tabs, the search box, the three lists, the selected row and what each key does. Pure: no drawing, and the only
-// outside world is the AppsData it is given (the tests give it fake commands and fake .desktop files).
-//   m = new bxos.models.apps.AppsModel( data )     m.load()     m.poll( tick )  (the page calls it on every paint: background results, the search delay, details)
-//   m.onKey( key ) -> intent ( {} | { action: "cli" | "exec" | "show", ... } | { action: "quit" } | { action: "sidebar" } )     m.act( hit ) -> intent
-//   Tabs: 1 Installed, 2 Discover, 3 Updates.  Focus: "search" (typing goes into the search box, the start state) or "list" (keys are actions).
-//   Installed shows the apps that have a launcher, the packages come with `all`. Discover with no text shows the catalog categories, with text it shows the
-//   catalog matches first, then the repository and AUR matches that arrive in the background. Updates lists what checkupdates found.
+/**
+ * The model of the Apps manager page: tabs, the search box, the three lists, the selected row and what each key does.
+ * Pure: no drawing, and the only outside world is the AppsData it is given (the tests give it fake commands and fake .desktop files).
+ *   m = new bxos.models.apps.AppsModel( data )     m.load()     m.poll( tick )  (the page calls it on every paint: background results, the search delay, details)
+ *   m.onKey( key ) -> intent ( {} | { action: "cli" | "exec" | "show", ... } | { action: "quit" } | { action: "sidebar" } )     m.act( hit ) -> intent
+ *   Tabs: 1 Installed, 2 Discover, 3 Updates.  Focus: "search" (typing goes into the search box, the start state) or "list" (keys are actions).
+ *   Installed shows the apps that have a launcher, the packages come with `all`. Discover with no text shows the catalog categories, with text it shows the
+ *   catalog matches first, then the repository and AUR matches that arrive in the background. Updates lists what checkupdates found.
+ */
 class AppsModel {
+	/**
+	 * Creates the model on the Installed tab with the focus in the search box. Nothing is read until load().
+	 *
+	 * @param data The AppsData that reads installed apps, the catalog, searches and updates.
+	 *
+	 * @return The model.
+	 */
 	function init( data ) {
 		variables.data = arguments.data;
 		variables.tab = 1;
@@ -39,6 +48,12 @@ class AppsModel {
 	}
 
 	// ---- loading ----
+
+	/**
+	 * Reads the installed apps, the catalog, its categories and the installed package names, starts the update check and builds the lists.
+	 *
+	 * @return The model.
+	 */
 	function load() {
 		variables.installedRows = variables.data.installed( false );
 		variables.catalogRows = variables.data.catalog();
@@ -51,38 +66,180 @@ class AppsModel {
 		return this;
 	}
 
+	/**
+	 * Starts the background check for updates and takes what it has so far.
+	 */
 	function startUpdateCheck() {
 		variables.updatesChecked = true;
 		variables.data.startUpdates();
 		variables.updates = variables.data.pollUpdates();
 	}
 
+	/**
+	 * Tells whether load() has run.
+	 *
+	 * @return True after load().
+	 */
 	function isLoaded() { return variables.loaded; }
+
+	/**
+	 * Gives the AppsData of the model.
+	 *
+	 * @return The AppsData.
+	 */
 	function data() { return variables.data; }
+
+	/**
+	 * Gives the current tab.
+	 *
+	 * @return 1 (Installed), 2 (Discover) or 3 (Updates).
+	 */
 	function tab() { return variables.tab; }
+
+	/**
+	 * Gives where the keys go.
+	 *
+	 * @return "search" or "list".
+	 */
 	function focus() { return variables.focus; }
+
+	/**
+	 * Gives the search text of the current tab.
+	 *
+	 * @return The text, "" when empty.
+	 */
 	function query() { return variables.queries[ variables.tab ]; }
+
+	/**
+	 * Gives the short message of the last key (for example "Refreshed.").
+	 *
+	 * @return The text, "" when there is none. It is cleared on the next key.
+	 */
 	function message() { return variables.message; }
+
+	/**
+	 * Tells whether a repository and AUR search is running in the background.
+	 *
+	 * @return True while it runs.
+	 */
 	function searching() { return variables.searching; }
+
+	/**
+	 * Gives the error of the last background search.
+	 *
+	 * @return The text, "" when it had none.
+	 */
 	function searchError() { return variables.searchError; }
+
+	/**
+	 * Sets how many rows the page shows, for the page up and down keys.
+	 *
+	 * @param n The number of rows (at least 1 is kept).
+	 */
 	function setRowsShown( n ) { variables.rowsShown = max( 1, arguments.n ); }
+
+	/**
+	 * Gives the sort order of the Installed tab.
+	 *
+	 * @return "name", "size" or "source".
+	 */
 	function sortBy() { return variables.sortBy; }
+
+	/**
+	 * Gives the source the Installed tab is limited to.
+	 *
+	 * @return The source name, "" for all sources.
+	 */
 	function sourceFilter() { return variables.srcFilter; }
+
+	/**
+	 * Gives the catalog category being browsed on the Discover tab.
+	 *
+	 * @return The category as "group/category", "" when the category list is shown.
+	 */
 	function categoryView() { return variables.catView; }
+
+	/**
+	 * Tells whether the update check has finished.
+	 *
+	 * @return True when it has.
+	 */
 	function updatesDone() { return variables.updates.done; }
+
+	/**
+	 * Tells whether the update check found that the update tool (checkupdates) is missing.
+	 *
+	 * @return True when it is missing.
+	 */
 	function updatesMissing() { return variables.updates.missing; }
+
+	/**
+	 * Counts the installed apps (all rows of the Installed tab before the search and the filter).
+	 *
+	 * @return The number of rows.
+	 */
 	function installedCount() { return variables.installedRows.len(); }
+
+	/**
+	 * Counts the available updates found so far.
+	 *
+	 * @return The number of update rows.
+	 */
 	function updateCount() { return variables.updates.rows.len(); }
+
+	/**
+	 * Gives the sentences the data source kept about what it could not do (a missing tool or network gives an empty list and a note).
+	 *
+	 * @return An array of texts from AppsData.notes().
+	 */
 	function notes() { return variables.data.notes(); }
+
+	/**
+	 * Gives the list of the current tab.
+	 *
+	 * @return The bxos.ui.TuiList.
+	 */
 	function list() { return variables.lists[ variables.tab ]; }
+
+	/**
+	 * Gives the rows of the current tab.
+	 *
+	 * @return An array of rows after the search and the filters.
+	 */
 	function rows() { return list().items(); }
+
+	/**
+	 * Gives the selected row of the current tab.
+	 *
+	 * @return The row struct, or a simple value (a plain value, not a struct) when nothing is selected.
+	 */
 	function selected() { return list().selected(); }
+
+	/**
+	 * Tells whether a row is selected.
+	 *
+	 * @return True when selected() is a row.
+	 */
 	function hasSelection() { return !isSimpleValue( selected() ); }
 
+	/**
+	 * Gives the labels of the three tabs, with the counts.
+	 *
+	 * @return An array of three texts. Updates shows (...) until the check is done.
+	 */
 	function tabNames() {
 		return [ "Installed (" & variables.installedRows.len() & ")", "Discover", "Updates" & ( variables.updates.done ? " (" & variables.updates.rows.len() & ")" : " (...)" ) ];
 	}
 
+	/**
+	 * Switches tab and rebuilds its list.
+	 *
+	 * Text typed on Installed or Discover follows you to the other one when that one has no text; Updates keeps its own. A category being browsed is closed.
+	 *
+	 * @param n The tab number, kept between 1 and 3.
+	 *
+	 * @return The model.
+	 */
 	function goTab( n ) {
 		var was = variables.tab;
 		var carry = query();
@@ -95,12 +252,26 @@ class AppsModel {
 	}
 
 	// ---- building the three lists ----
+
+	/**
+	 * Splits the search text of the current tab into lower-case words.
+	 *
+	 * @return An array of words.
+	 */
 	function words() {
 		var out = [];
 		for ( var w in listToArray( lCase( trim( query() ) ), " " ) ) out.append( w );
 		return out;
 	}
 
+	/**
+	 * Tells whether a row contains every search word in its name, package, description or source.
+	 *
+	 * @param row A row struct.
+	 * @param ws An array of lower-case words; an empty array matches every row.
+	 *
+	 * @return True when every word is found.
+	 */
 	function matches( row, ws ) {
 		if ( !arguments.ws.len() ) return true;
 		var hay = lCase( ( arguments.row.name ?: "" ) & " " & ( arguments.row.pkg ?: "" ) & " " & ( arguments.row.description ?: "" ) & " " & ( arguments.row.source ?: "" ) );
@@ -108,6 +279,11 @@ class AppsModel {
 		return true;
 	}
 
+	/**
+	 * Lists the sources of the installed apps.
+	 *
+	 * @return A sorted array of the distinct source names.
+	 */
 	function sources() {
 		var seen = {};
 		var out = [];
@@ -116,6 +292,11 @@ class AppsModel {
 		return out;
 	}
 
+	/**
+	 * Builds the rows of the Installed tab: the apps of the source filter that match the search, sorted by the sort order.
+	 *
+	 * @return An array of rows. Sorted by name, by size (biggest first) or by source, then by name.
+	 */
 	function installedItems() {
 		var ws = words();
 		var out = [];
@@ -132,12 +313,26 @@ class AppsModel {
 		return out;
 	}
 
+	/**
+	 * Sets the installed flag of a row from the installed package names.
+	 *
+	 * @param row A catalog or search row (it is changed).
+	 *
+	 * @return The same row.
+	 */
 	function mark( row ) {
 		var r = arguments.row;
 		r.installed = len( r.pkg ?: "" ) && structKeyExists( variables.installedSet, r.pkg );
 		return r;
 	}
 
+	/**
+	 * Builds the rows of the Discover tab.
+	 *
+	 * Without text it gives the categories, or the apps of the category being browsed. With text it gives the catalog matches, then the repository and AUR matches of the last search for the same text, without the packages already shown.
+	 *
+	 * @return An array of rows.
+	 */
 	function discoverItems() {
 		var q = trim( query() );
 		if ( !len( q ) ) {
@@ -161,6 +356,11 @@ class AppsModel {
 		return out;
 	}
 
+	/**
+	 * Builds the rows of the Updates tab: the updates that match the search.
+	 *
+	 * @return An array of rows.
+	 */
 	function updateItems() {
 		var ws = words();
 		var out = [];
@@ -168,6 +368,9 @@ class AppsModel {
 		return out;
 	}
 
+	/**
+	 * Builds the list of the current tab again and forgets the selected row.
+	 */
 	function rebuild() {
 		var items = variables.tab == 1 ? installedItems() : ( variables.tab == 2 ? discoverItems() : updateItems() );
 		variables.lists[ variables.tab ].setItems( items );
@@ -175,6 +378,12 @@ class AppsModel {
 	}
 
 	// ---- the clock: delays and background results ----
+
+	/**
+	 * Sets the search text of the current tab and rebuilds its list. Nothing happens when the text is the same.
+	 *
+	 * @param text The new search text.
+	 */
 	function setQuery( text ) {
 		if ( arguments.text == query() ) return;
 		variables.queries[ variables.tab ] = arguments.text;
@@ -183,6 +392,11 @@ class AppsModel {
 		rebuild();
 	}
 
+	/**
+	 * Moves the model's clock and handles what happens over time: starts the repository and AUR search 8 ticks after the last typing (only on Discover, for two or more characters), takes the search result and the update check result, and reads the details of a row once it has been selected for 3 ticks.
+	 *
+	 * @param tick The tick count of the page, which grows on every paint.
+	 */
 	function poll( tick ) {
 		variables.clock = arguments.tick;
 		var q = trim( query() );
@@ -217,7 +431,13 @@ class AppsModel {
 		}
 	}
 
-	// For output without a screen (`tui apps --json`): waits up to `seconds` for the update check to finish.
+	/**
+	 * Waits for the update check to finish, for output without a screen (`tui apps --json`).
+	 *
+	 * @param seconds The longest time to wait in seconds (it is checked every 0.2 seconds).
+	 *
+	 * @return The model.
+	 */
 	function settle( seconds ) {
 		var tries = int( arguments.seconds * 5 );
 		while ( !variables.updates.done && variables.updatesChecked && tries > 0 ) {
@@ -229,11 +449,22 @@ class AppsModel {
 		return this;
 	}
 
-	// Details of the selected row once they are read ({} until then).
+	/**
+	 * Gives the details of the selected row once they are read.
+	 *
+	 * @return A struct, empty until then.
+	 */
 	function detail() { return variables.detail; }
 
 	// ---- what a row can do ----
-	// [ { key, label, intent } ] for a row.
+
+	/**
+	 * Lists what can be done with a row.
+	 *
+	 * @param row A row struct, or a simple value for no row.
+	 *
+	 * @return An array of { key, label, intent }: key is the key letter (or "Enter"), intent is what the key does. Empty when there is no row. A category can be browsed, an update row offers update all and info, an installed row open (when it has an Exec line), remove and info, a catalog or package row install or remove, and info.
+	 */
 	function actionsFor( row ) {
 		var r = arguments.row;
 		var out = [];
@@ -261,6 +492,13 @@ class AppsModel {
 		return out;
 	}
 
+	/**
+	 * Builds the intent that installs a row, with a plain words preface.
+	 *
+	 * @param r A catalog or package row.
+	 *
+	 * @return An intent { action: "cli", title, args, preface }: `install ID` for a catalog app, else `pkg install PACKAGE` (with --aur for an AUR package).
+	 */
 	function installIntent( r ) {
 		var row = arguments.r;
 		var words = [ "Install " & row.name & ( ( row.source ?: "" ) == "AUR" ? " from the AUR (build scripts shared by the community, so look before you trust)." : ( ( row.source ?: "" ) == "web app" ? " as a web app: it opens in its own window." : ( len( row.source ?: "" ) ? " from the " & row.source & " repository." : "." ) ) ), "It is added to your apps. Nothing else you have is touched." ];
@@ -270,10 +508,22 @@ class AppsModel {
 		return { action: "cli", title: "Install " & row.name, args: a, preface: words };
 	}
 
+	/**
+	 * Builds the intent that updates every app and the system together.
+	 *
+	 * @return An intent { action: "cli", title, args, preface } running `system update`.
+	 */
 	function updateAllIntent() {
 		return { action: "cli", title: "Update everything", args: [ "system", "update" ], preface: [ "Update every app and the system together.", "Arch updates everything at once on purpose: updating one app alone can break the others." ] };
 	}
 
+	/**
+	 * Builds the intent that opens an installed app in its own window.
+	 *
+	 * @param r An installed row with an exec line.
+	 *
+	 * @return An intent { action: "exec", title, argv, plan }; the argv starts the app detached from the terminal.
+	 */
 	function openIntent( r ) {
 		var row = arguments.r;
 		return {
@@ -282,7 +532,13 @@ class AppsModel {
 		};
 	}
 
-	// Removing says in plain words what goes with the app. Flatpaks use flatpak; everything else is `bxos pkg remove`.
+	/**
+	 * Builds the intent that removes an app. It says in plain words what goes with the app. Flatpaks use flatpak; everything else is `bxos pkg remove`.
+	 *
+	 * @param r An installed, catalog or package row.
+	 *
+	 * @return An intent { action: "exec", title, argv, plan }: plan is the text shown before the user confirms.
+	 */
 	function removeIntent( r ) {
 		var row = arguments.r;
 		var plan = [];
@@ -300,14 +556,24 @@ class AppsModel {
 		return { action: "exec", title: "Remove " & row.name, argv: [ variables.data.selfName(), "pkg", "remove", pk, "--yes" ], plan: plan };
 	}
 
-	// The intent of a key on a row, by the action's key letter.
+	/**
+	 * Gives the intent of an action key on the selected row.
+	 *
+	 * @param key The key letter of an action from actionsFor().
+	 *
+	 * @return The intent, or an empty struct when the row has no such action.
+	 */
 	function intentFor( key ) {
 		var row = selected();
 		for ( var a in actionsFor( row ) ) if ( compare( a.key, arguments.key ) == 0 ) return a.intent;
 		return {};
 	}
 
-	// The main thing Enter does on a row.
+	/**
+	 * Gives the intent of the main thing Enter does on the selected row.
+	 *
+	 * @return The intent of the first action, or an empty struct when there is none.
+	 */
 	function primary() {
 		var row = selected();
 		var acts = actionsFor( row );
@@ -316,20 +582,42 @@ class AppsModel {
 	}
 
 	// ---- keys ----
-	// Named keys (Enter, Up, Ctrl+b...) are longer than one character, so a one character key is text.
+
+	/**
+	 * Tells whether a key is text. Named keys (Enter, Up, Ctrl+b...) are longer than one character, so a one character key is text.
+	 *
+	 * @param k The key name.
+	 *
+	 * @return True for Space and for a key of one character.
+	 */
 	function printable( k ) { return arguments.k == "Space" || len( arguments.k ) == 1; }
 
+	/**
+	 * Opens the selected category on the Discover tab and moves to the top of its list.
+	 *
+	 * @return An empty struct (no intent).
+	 */
 	function browse() {
 		var sel = selected();
 		if ( !isSimpleValue( sel ) && sel.kind == "category" ) { variables.catView = sel.key; rebuild(); list().home(); }
 		return {};
 	}
 
+	/**
+	 * Leaves the category being browsed on the Discover tab.
+	 *
+	 * @return True when a category was closed, false when there was none.
+	 */
 	function back() {
 		if ( variables.tab == 2 && len( variables.catView ) ) { variables.catView = ""; rebuild(); return true; }
 		return false;
 	}
 
+	/**
+	 * Adds a character to the search text of the current tab, moves the focus to the search box and goes to the top of the list.
+	 *
+	 * @param ch A one character key, or "Space".
+	 */
 	function typeChar( ch ) {
 		var t = arguments.ch == "Space" ? " " : arguments.ch;
 		setQuery( query() & t );
@@ -337,6 +625,15 @@ class AppsModel {
 		list().home();
 	}
 
+	/**
+	 * Handles one key.
+	 *
+	 * With the focus in the search box keys edit the text (Escape clears it, closes a category, then quits; Down or Enter moves to the list). Left and Right switch tab in both. With the focus in the list keys move, switch tabs (1 to 3), sort (s) and filter by source (f) on Installed, refresh (r), quit (q), toggle the sidebar (backslash), or run the action of that key letter.
+	 *
+	 * @param key The key name.
+	 *
+	 * @return An intent: an empty struct (nothing to do for the caller), { action: "quit" }, { action: "sidebar" }, or the intent of an action ("cli", "exec" or "show").
+	 */
 	function onKey( key ) {
 		var k = arguments.key;
 		variables.message = "";
@@ -394,7 +691,13 @@ class AppsModel {
 		return {};
 	}
 
-	// A click: kind "atab" n, "arow" n, "asearch", "aact" n (the n-th action of the selected row).
+	/**
+	 * Handles a click.
+	 *
+	 * @param hit What was clicked: { kind, n } with kind "atab" (tab n), "asearch", "arow" (row n; a second click on the selected row does what Enter does), "aupdate" or "aact" (the n-th action of the selected row).
+	 *
+	 * @return An intent as onKey() gives, or an empty struct.
+	 */
 	function act( hit ) {
 		var h = arguments.hit;
 		if ( h.kind == "atab" ) { goTab( h.n ); return {}; }
@@ -417,9 +720,20 @@ class AppsModel {
 		return {};
 	}
 
+	/**
+	 * Handles the mouse wheel: three rows per step.
+	 *
+	 * @param dir "up" or any other value for down.
+	 *
+	 * @return An empty struct (no intent).
+	 */
 	function onScroll( dir ) { list().move( arguments.dir == "up" ? -3 : 3 ); return {}; }
 
-	// What a test or `--json` reads.
+	/**
+	 * Gives the state of the page as data, for a test or `--json`.
+	 *
+	 * @return A struct { tab, focus, query, counts, updatesDone, updatesMissing, searching, sort, filter, category, rows, cursor, notes }: rows has at most 60 rows, each { kind, id, name, source, version, size, installed, since, description }.
+	 */
 	function state() {
 		var out = [];
 		var n = 0;

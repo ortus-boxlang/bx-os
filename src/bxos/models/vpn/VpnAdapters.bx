@@ -1,14 +1,24 @@
-// The VPN adapters as data: catalog/vpn-providers.json (packed with BxOS) plus the user's ~/.config/bxos/vpn-providers.json, which adds a
-// provider or replaces one by id. This class only reads the specs, fills in the argv templates and runs the status and location probes through
-// Proc and VpnParsers; it has no branch for any one provider. See docs/architecture/COMMAND-CONTRACT.md 13.58.
-//   providers()                  every spec, the file's order, the user's additions last
-//   find( id )                   one spec or {}
-//   argv( template, vars )       a template with {location}, {location*}, {uuid} filled in (an array of arguments)
-//   state( spec )                { state, location, detail } from the status command (a missing binary is "unavailable")
-//   locations( spec )            [ { value, label } ] from the locations command ([] when the provider has none)
-//   steps( spec, location )      the commands that connect, as an array of argv
-//   profiles()                   the saved NetworkManager VPN and WireGuard profiles: [ { id, name, uuid, type, active } ]
+/**
+ * The VPN adapters as data: catalog/vpn-providers.json (packed with BxOS) plus the user's ~/.config/bxos/vpn-providers.json, which adds a
+ * provider or replaces one by id. This class only reads the specs, fills in the argv templates and runs the status and location probes through
+ * Proc and VpnParsers; it has no branch for any one provider. See docs/architecture/COMMAND-CONTRACT.md 13.58.
+ *   providers()                  every spec, the file's order, the user's additions last
+ *   find( id )                   one spec or {}
+ *   argv( template, vars )       a template with {location}, {location*}, {uuid} filled in (an array of arguments)
+ *   state( spec )                { state, location, detail } from the status command (a missing binary is "unavailable")
+ *   locations( spec )            [ { value, label } ] from the locations command ([] when the provider has none)
+ *   steps( spec, location )      the commands that connect, as an array of argv
+ *   profiles()                   the saved NetworkManager VPN and WireGuard profiles: [ { id, name, uuid, type, active } ]
+ */
 class VpnAdapters {
+	/**
+	 * Creates the adapters.
+	 *
+	 * @param runner A command runner for tests; "" runs the real commands (default).
+	 * @param userFile The path of the user's providers file, or "" for none (default).
+	 *
+	 * @return The adapters.
+	 */
 	function init( runner = "", userFile = "" ) {
 		variables.proc = new bxos.util.Proc( arguments.runner );
 		variables.parsers = new bxos.models.vpn.VpnParsers();
@@ -17,9 +27,18 @@ class VpnAdapters {
 		return this;
 	}
 
+	/**
+	 * Gives the command runner this class uses.
+	 *
+	 * @return The bxos.util.Proc.
+	 */
 	function proc() { return variables.proc; }
 
-	// The parsed data file: the packed one, with the user's providers laid over it.
+	/**
+	 * Reads the data file: the packed one, with the user's providers laid over it (a provider with the same id is replaced). The result is kept after the first read.
+	 *
+	 * @return A struct with `providers` (array of specs) and `profiles` (the NetworkManager profile spec).
+	 */
 	function load() {
 		if ( isStruct( variables.data ) ) return variables.data;
 		var d = jsonDeserialize( new bxos.util.Res().trimmed( "catalog/vpn-providers.json" ) );
@@ -38,26 +57,63 @@ class VpnAdapters {
 		return d;
 	}
 
+	/**
+	 * Lists every provider spec, the file's order first, the user's additions last.
+	 *
+	 * @return Array of provider specs.
+	 */
 	function providers() { return load().providers; }
 
+	/**
+	 * Finds a provider spec by id.
+	 *
+	 * @param id The provider id.
+	 *
+	 * @return The spec, or an empty struct when there is none.
+	 */
 	function find( id ) {
 		for ( var s in providers() ) if ( compare( s.id, arguments.id ) == 0 ) return s;
 		return {};
 	}
 
+	/**
+	 * Gives the spec of the NetworkManager profiles (binary, list command, types and id prefix).
+	 *
+	 * @return The `profiles` struct of the data file.
+	 */
 	function profileSpec() { return load().profiles; }
 
-	// Is the provider's program on the PATH?
+	/**
+	 * Tells whether the provider's program is on the PATH.
+	 *
+	 * @param spec A provider spec.
+	 *
+	 * @return true when its binary is found, otherwise false.
+	 */
 	function installed( spec ) {
 		return variables.proc.has( arguments.spec.binary );
 	}
 
+	/**
+	 * Tells whether a struct has a key.
+	 *
+	 * @param s The struct.
+	 * @param key The key name.
+	 *
+	 * @return true when the key exists, otherwise false.
+	 */
 	function hasKey( s, key ) {
 		return structKeyExists( arguments.s, arguments.key );
 	}
 
-	// A template filled in. An argument that is exactly "{name}" becomes the value; "{name*}" becomes the value's words (several arguments);
-	// "--flag={name}" has the value put in. The templates are arrays, so nothing is ever read by a shell.
+	/**
+	 * Fills in an argument template. An argument that is exactly "{name}" becomes the value; "{name*}" becomes the value's words (several arguments); "--flag={name}" has the value put in. The templates are arrays, so nothing is ever read by a shell.
+	 *
+	 * @param template Array of arguments, which may hold {name} and {name*} placeholders.
+	 * @param vars Struct of placeholder name to value (default none).
+	 *
+	 * @return Array of arguments.
+	 */
 	function argv( template, vars = {} ) {
 		var out = [];
 		for ( var a in arguments.template ) {
@@ -81,6 +137,13 @@ class VpnAdapters {
 	}
 
 	// ---- probes ----
+	/**
+	 * Reads the state of a provider by running its status command. A missing program (exit 127) is "unavailable".
+	 *
+	 * @param spec A provider spec.
+	 *
+	 * @return A struct { state, location, detail } from VpnParsers.
+	 */
 	function state( spec ) {
 		var s = arguments.spec;
 		var r = variables.proc.exec( s.status.argv, 8 );
@@ -88,6 +151,13 @@ class VpnAdapters {
 		return variables.parsers.status( s.status.parser, r.output, r.exitCode );
 	}
 
+	/**
+	 * Reads the locations a provider offers by running its locations command.
+	 *
+	 * @param spec A provider spec.
+	 *
+	 * @return Array of structs { value, label }; empty when the provider has none or the command fails.
+	 */
 	function locations( spec ) {
 		var s = arguments.spec;
 		if ( !hasKey( s, "locations" ) ) return [];
@@ -96,16 +166,37 @@ class VpnAdapters {
 		return variables.parsers.locations( s.locations.parser, r.output );
 	}
 
-	// Whether the provider can pick a place at all (a connect with a location, or a select command).
+	/**
+	 * Tells whether the provider can pick a place at all (a connect with a location, or a select command).
+	 *
+	 * @param spec A provider spec.
+	 *
+	 * @return true when it can, otherwise false.
+	 */
 	function canPick( spec ) {
 		return hasKey( arguments.spec, "connect_to" ) || hasKey( arguments.spec, "select" );
 	}
 
-	// The reserved location values: "default" connects as it is, "none" clears the choice (when the provider can).
+	/**
+	 * Gives the reserved location value that connects as it is.
+	 *
+	 * @return "default".
+	 */
 	function defaultValue() { return "default"; }
+	/**
+	 * Gives the reserved location value that clears the choice (when the provider can).
+	 *
+	 * @return "none".
+	 */
 	function noneValue() { return "none"; }
 
-	// The location entries a picker shows: the reserved ones first (by the provider's labels), then the provider's own list.
+	/**
+	 * Builds the location entries a picker shows: the reserved ones first (by the provider's labels), then the provider's own list.
+	 *
+	 * @param spec A provider spec.
+	 *
+	 * @return Array of structs { value, label }.
+	 */
 	function pickList( spec ) {
 		var s = arguments.spec;
 		var out = [ { value: defaultValue(), label: hasKey( s, "default_label" ) ? s.default_label : "Default" } ];
@@ -114,12 +205,25 @@ class VpnAdapters {
 		return out;
 	}
 
-	// A value the commands may be given: no leading dash (a program would read it as an option), plain characters, one line.
+	/**
+	 * Tells whether a value may be given to the commands: no leading dash (a program would read it as an option), plain characters, one line, up to 80 characters.
+	 *
+	 * @param value The location value.
+	 *
+	 * @return true when it is valid, otherwise false.
+	 */
 	function validLocation( value ) {
 		return reFind( "^[A-Za-z0-9_][A-Za-z0-9 ._:@()-]{0,79}$", arguments.value ) > 0;
 	}
 
-	// The commands that connect, in order. A location of "" or "default" connects as it is; "none" connects and clears the choice.
+	/**
+	 * Builds the commands that connect, in order. A location of "" or "default" connects as it is; "none" connects and clears the choice.
+	 *
+	 * @param spec A provider spec.
+	 * @param location The location value (default "").
+	 *
+	 * @return Array of argv arrays.
+	 */
 	function steps( spec, location = "" ) {
 		var s = arguments.spec;
 		var loc = arguments.location;
@@ -136,7 +240,13 @@ class VpnAdapters {
 	}
 
 	// ---- NetworkManager profiles ----
-	// One line of `nmcli -t` output split at the colons that are not written \: ; "\:" and "\\" are unescaped.
+	/**
+	 * Splits one line of `nmcli -t` output at the colons that are not written \: ; "\:" and "\\" are unescaped.
+	 *
+	 * @param line The line of output.
+	 *
+	 * @return Array of the fields.
+	 */
 	function splitTerse( line ) {
 		var out = [];
 		var cur = "";
@@ -153,7 +263,14 @@ class VpnAdapters {
 		return out;
 	}
 
-	// The saved profiles of the kinds the spec lists (vpn, wireguard), newest first as nmcli prints them.
+	/**
+	 * Parses the saved profiles of the kinds the spec lists (vpn, wireguard), newest first as nmcli prints them.
+	 *
+	 * @param text The output of the list command.
+	 * @param types Array of the profile types to keep.
+	 *
+	 * @return Array of structs { id, name, uuid, type, active }.
+	 */
 	function parseProfiles( text, types ) {
 		var out = [];
 		for ( var l in variables.parsers.lines( arguments.text ) ) {
@@ -166,6 +283,11 @@ class VpnAdapters {
 		return out;
 	}
 
+	/**
+	 * Lists the saved NetworkManager VPN and WireGuard profiles.
+	 *
+	 * @return Array of structs { id, name, uuid, type, active }; empty when nmcli is missing or fails.
+	 */
 	function profiles() {
 		var ps = profileSpec();
 		if ( !variables.proc.has( ps.binary ) ) return [];

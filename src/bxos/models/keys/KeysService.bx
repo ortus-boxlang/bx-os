@@ -24,7 +24,11 @@ class extends="bxos.core.BaseModel" {
 		return this;
 	}
 
-	// State of every managed piece: [ { name, target, state } ]. state: clean, missing, outdated, drifted, blocked.
+	/**
+	 * Reads the state of every managed piece (the xremap config, the Hyprland module and the load line in hyprland.lua).
+	 *
+	 * @return An array of { name, target, state } where state is clean, missing, outdated, drifted, blocked, not-loaded or skipped.
+	 */
 	function states() {
 		var out = [];
 		for ( var e in variables.sc.entries( variables.config.cfgHome() ) ) out.append( { name: e.name, target: e.target, state: variables.config.configState( e ) } );
@@ -32,8 +36,13 @@ class extends="bxos.core.BaseModel" {
 		return out;
 	}
 
-	// Whether the user's hyprland.lua loads the managed module: clean, not-loaded, or skipped (no hyprland.lua, e.g. before `setup hyprland`).
-	// `keys apply --yes` adds the one line when it is missing (hyprlandAdd); the rest of the file is never touched. A commented line does not count.
+	/**
+	 * Tells whether the user's hyprland.lua loads the managed module. A commented line does not count.
+	 *
+	 * `keys apply --yes` adds the one line when it is missing (hyprlandAdd); the rest of the file is never touched.
+	 *
+	 * @return A struct { name, target, state }: state is clean, not-loaded, or skipped (no hyprland.lua, for example before `setup hyprland`).
+	 */
 	function hyprlandLoad() {
 		var file = variables.config.cfgHome() & "/hypr/hyprland.lua";
 		var st = "skipped";
@@ -47,8 +56,16 @@ class extends="bxos.core.BaseModel" {
 		return { name: "hyprland.lua", target: file, state: st };
 	}
 
-	// Adds the load line to the end of the user's hyprland.lua, once, with a comment saying where it came from. The file is backed up first
-	// (~/.local/state/bxos/backups/hyprland.lua) and written as it was, byte for byte, plus the block. Returns an exit code.
+	/**
+	 * Adds the load line to the end of the user's hyprland.lua, once, with a comment saying where it came from.
+	 *
+	 * The file is backed up first (~/.local/state/bxos/backups/hyprland.lua) and written as it was, byte for byte, plus the block.
+	 *
+	 * @param yes True to write; without it only a plan is shown.
+	 * @param dryRun True to show what would change and write nothing.
+	 *
+	 * @return The exit code of the config service: 0 done, 2 no --yes, 4 precondition, 8 drift, 9 write failed.
+	 */
 	function hyprlandAdd( yes, dryRun ) {
 		var hl = hyprlandLoad();
 		var text = fileRead( hl.target );

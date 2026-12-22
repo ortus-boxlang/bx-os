@@ -30,7 +30,13 @@ class extends="bxos.core.BaseModel" {
 		return this;
 	}
 
-	// The tree, with the catalog groups filled in. full = true keeps every entry (no conditions, no ticks, no menu.json): for tests and docs.
+	/**
+	 * Builds the menu tree, with the catalog groups filled in.
+	 *
+	 * @param full True to keep every entry (no conditions, no ticks, no menu.json): for tests and docs. Default: false.
+	 *
+	 * @return An array of menu entry structs; a submenu has children. The warnings of menu.json are kept for show() and ids().
+	 */
 	function tree( full = false ) {
 		var groups = [];
 		try {
@@ -45,10 +51,23 @@ class extends="bxos.core.BaseModel" {
 		return res.entries;
 	}
 
-	// The label as shown: a tick on the current value.
+	/**
+	 * Writes the label of an entry as shown: a tick on the current value.
+	 *
+	 * @param e The menu entry.
+	 *
+	 * @return The label, with "✓ " in front when the entry is checked.
+	 */
 	function shown( e ) { return ( arguments.e.checked ?: false ) ? "✓ " & arguments.e.label : arguments.e.label; }
 
-	// Every entry that does something, with its path ("Appearance > Theme").
+	/**
+	 * Lists every entry that does something (everything but the submenus), with its path ("Appearance > Theme").
+	 *
+	 * @param entries The menu entries of one level.
+	 * @param prefix The path of the level above. Default: "".
+	 *
+	 * @return An array of structs { path, entry }.
+	 */
 	function flatten( entries, prefix = "" ) {
 		var out = [];
 		for ( var e in arguments.entries ) {
@@ -59,7 +78,13 @@ class extends="bxos.core.BaseModel" {
 		return out;
 	}
 
-	// What an entry runs, as text.
+	/**
+	 * Says in words what an entry runs.
+	 *
+	 * @param e The menu entry.
+	 *
+	 * @return The text, such as "opens: bxos ...", or "" for a kind with no description.
+	 */
 	function describe( e ) {
 		var c = structKeyExists( e, "argv" ) ? "bxos " & e.argv.toList( " " ) : "";
 		switch ( e.kind ) {
@@ -82,7 +107,14 @@ class extends="bxos.core.BaseModel" {
 		return "";
 	}
 
-	// The tree as indented text lines.
+	/**
+	 * Turns the tree into indented text lines.
+	 *
+	 * @param entries The menu entries of one level.
+	 * @param depth How deep this level is (0 for the top); each level is indented two more spaces.
+	 *
+	 * @return An array of lines.
+	 */
 	function lineList( entries, depth ) {
 		var out = [];
 		var pad = repeatString( "  ", arguments.depth );
@@ -198,7 +230,14 @@ class extends="bxos.core.BaseModel" {
 		return say( "ok", { path: trail.toList( " > " ), crumbs: trail, entries: rows }, lines );
 	}
 
-	// Every submenu with its path: [ { path, label, children } ].
+	/**
+	 * Lists every submenu with its path.
+	 *
+	 * @param entries The menu entries of one level.
+	 * @param prefix The path of the level above. Default: "".
+	 *
+	 * @return An array of structs { path, label, children }.
+	 */
 	function routes( entries, prefix = "" ) {
 		var out = [];
 		for ( var e in arguments.entries ) {
@@ -233,12 +272,26 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	// ---- live lists for pick entries ----
+	/**
+	 * Runs a command and returns its result; a command that cannot start gives exit code 127.
+	 *
+	 * @param argv The command and its arguments.
+	 * @param timeout The most seconds to wait. Default: 30.
+	 *
+	 * @return A struct { exitCode, output }.
+	 */
 	function exec( argv, timeout = 30 ) {
 		try { return variables.inst.proc().exec( arguments.argv, arguments.timeout ); } catch ( any e ) { return { exitCode: 127, output: e.message }; }
 	}
 
 
-	// [ { label, value, current } ] for a source. Empty when there is nothing to choose.
+	/**
+	 * Lists the things a pick entry offers, for a source such as themes, browsers, terminals, packages, nas, agents, vms, fonts, monitors or shortcuts.
+	 *
+	 * @param source The name of the source.
+	 *
+	 * @return An array of structs { label, value, current }; empty when there is nothing to choose or the source is not known.
+	 */
 	function choices( source ) {
 		var out = [];
 		var src = arguments.source;
@@ -302,7 +355,11 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	// ---- running things ----
-	// The terminal program (and the flag that precedes the command) for `run` entries.
+	/**
+	 * Finds the terminal program for `run` entries.
+	 *
+	 * @return An array: the first terminal found of ghostty, kitty, foot, alacritty and konsole, with the flag that precedes the command when it needs one ("-e"); empty when none is installed.
+	 */
 	function terminalArgv() {
 		for ( var t in [ "ghostty", "kitty", "foot", "alacritty", "konsole" ] ) {
 			if ( variables.proc.has( t ) ) return arrayFind( [ "ghostty", "alacritty", "konsole" ], t ) ? [ t, "-e" ] : [ t ];
@@ -310,13 +367,28 @@ class extends="bxos.core.BaseModel" {
 		return [];
 	}
 
+	/**
+	 * Starts a command detached from this process (setsid, no output).
+	 *
+	 * @param argv The command and its arguments.
+	 *
+	 * @return Nothing.
+	 */
 	function detach( argv ) {
 		var run = [ "sh", "-c", 'setsid "$@" >/dev/null 2>&1 &', "_" ];
 		for ( var p in arguments.argv ) run.append( p );
 		variables.inst.proc().exec( run, 10 );
 	}
 
-	// Starts one entry (spawn or run).
+	/**
+	 * Starts one entry of kind spawn (detached) or run (in a terminal window that waits for Enter before it closes).
+	 *
+	 * @param entry The menu entry, with its argv (the bxos arguments).
+	 *
+	 * @return The exit code, 0 when the command was started.
+	 *
+	 * @throws BxOS.Precondition when a `run` entry finds no terminal program.
+	 */
 	function start( entry ) {
 		if ( arguments.entry.kind == "spawn" ) {
 			var sp = [ variables.environ.self() ];
@@ -334,7 +406,15 @@ class extends="bxos.core.BaseModel" {
 		return new bxos.util.Exit().ok();
 	}
 
-	// A Control Center page in its own terminal window: the terminal closes when you leave the page (no "press Enter" step).
+	/**
+	 * Starts a Control Center page in its own terminal window: the terminal closes when you leave the page (no "press Enter" step).
+	 *
+	 * @param entry The menu entry, with its argv (the bxos arguments).
+	 *
+	 * @return The exit code, 0 when the command was started.
+	 *
+	 * @throws BxOS.Precondition when no terminal program is found.
+	 */
 	function startTui( entry ) {
 		var term = terminalArgv();
 		if ( !term.len() ) preconditionError( "this entry needs a terminal program (ghostty, kitty, foot, alacritty or konsole)" );
@@ -346,7 +426,15 @@ class extends="bxos.core.BaseModel" {
 		return new bxos.util.Exit().ok();
 	}
 
-	// A command in its own terminal window that closes when it ends (the wizard).
+	/**
+	 * Starts a bxos command in its own terminal window that closes when it ends (the wizard).
+	 *
+	 * @param entry The menu entry, with its argv (the bxos arguments).
+	 *
+	 * @return The exit code, 0 when the command was started.
+	 *
+	 * @throws BxOS.Precondition when no terminal program is found.
+	 */
 	function startTerm( entry ) {
 		var term = terminalArgv();
 		if ( !term.len() ) preconditionError( "this entry needs a terminal program (ghostty, kitty, foot, alacritty or konsole)" );
@@ -358,7 +446,15 @@ class extends="bxos.core.BaseModel" {
 		return new bxos.util.Exit().ok();
 	}
 
-	// A program (not bxos) in its own terminal window that closes when it ends: the terminal UIs wiremix and bluetui.
+	/**
+	 * Starts a program (not bxos) in its own terminal window that closes when it ends: the terminal UIs wiremix and bluetui.
+	 *
+	 * @param entry The menu entry; the first item of its argv is the program.
+	 *
+	 * @return The exit code, 0 when the program was started.
+	 *
+	 * @throws BxOS.Precondition when the program is not installed or no terminal program is found.
+	 */
 	function startTool( entry ) {
 		var prog = arguments.entry.argv[ 1 ];
 		if ( !variables.proc.has( prog ) ) preconditionError( prog & " is not installed (bxos install " & prog & ")" );
@@ -371,7 +467,15 @@ class extends="bxos.core.BaseModel" {
 		return new bxos.util.Exit().ok();
 	}
 
-	// A program (not bxos) started detached, no window: the Noctalia control center panel.
+	/**
+	 * Starts a program (not bxos) detached, with no window: the Noctalia control center panel.
+	 *
+	 * @param entry The menu entry; the first item of its argv is the program.
+	 *
+	 * @return The exit code, 0 when the program was started.
+	 *
+	 * @throws BxOS.Precondition when the program is not installed.
+	 */
 	function startExec( entry ) {
 		var prog = arguments.entry.argv[ 1 ];
 		if ( !variables.proc.has( prog ) ) preconditionError( prog & " is not installed" );
@@ -379,16 +483,50 @@ class extends="bxos.core.BaseModel" {
 		return new bxos.util.Exit().ok();
 	}
 
+	/**
+	 * Puts a chosen value into a command: every "{}" in the arguments is replaced.
+	 *
+	 * @param argv The arguments.
+	 * @param value The value to put in.
+	 *
+	 * @return The new array of arguments.
+	 */
 	function sub( argv, value ) {
 		return arguments.argv.map( function( a ) { return replace( a, "{}", value, "all" ); } );
 	}
 
+	/**
+	 * Asks the user to confirm in the menu provider.
+	 *
+	 * @param runner The bxos.models.runner.Runner that shows the choices.
+	 * @param text The question.
+	 *
+	 * @return true when the user chose "Yes".
+	 */
 	function confirm( runner, text ) {
 		return arguments.runner.select( arguments.text, [ "Cancel", "Yes" ] ) == 2;
 	}
 
+	/**
+	 * Shows a message in the menu provider with one OK choice.
+	 *
+	 * @param runner The bxos.models.runner.Runner that shows the choices.
+	 * @param text The message.
+	 *
+	 * @return Nothing.
+	 */
 	function note( runner, text ) { arguments.runner.select( arguments.text, [ "OK" ] ); }
 
+	/**
+	 * Lets the user pick from the live list of a pick entry, then runs the entry's command with the choice.
+	 *
+	 * It asks to confirm first when the entry has a confirm text.
+	 *
+	 * @param runner The bxos.models.runner.Runner that shows the choices.
+	 * @param e The pick entry (source, label, argv, mode, confirm).
+	 *
+	 * @return The exit code: 0 when the user cancelled, there was nothing to choose, or the command was started.
+	 */
 	function pickAndRun( runner, e ) {
 		var ch = choices( e.source );
 		if ( !ch.len() ) { note( arguments.runner, "Nothing to choose here" ); return new bxos.util.Exit().ok(); }
@@ -400,6 +538,16 @@ class extends="bxos.core.BaseModel" {
 		return start( { kind: e.mode ?: "spawn", argv: sub( e.argv, chosen.value ) } );
 	}
 
+	/**
+	 * Asks for a line of text, then runs the entry's command with it.
+	 *
+	 * Without a menu provider that takes typed text it shows the command to run instead.
+	 *
+	 * @param runner The bxos.models.runner.Runner that shows the choices.
+	 * @param e The ask entry (prompt, argv, mode).
+	 *
+	 * @return The exit code: 0 when the user cancelled, typed nothing, or the command was started.
+	 */
 	function askAndRun( runner, e ) {
 		if ( !arguments.runner.inputSupported() ) { note( arguments.runner, "Your menu provider cannot take typed text. Run: bxos " & e.argv.toList( " " ) ); return new bxos.util.Exit().ok(); }
 		var text = arguments.runner.input( e.prompt );
@@ -407,7 +555,14 @@ class extends="bxos.core.BaseModel" {
 		return start( { kind: e.mode ?: "run", argv: sub( e.argv, text ) } );
 	}
 
-	// Rebind: pick a shortcut, ask for its new keys, then `keys set` in a terminal (it shows a conflict or the plan result).
+	/**
+	 * Rebinds a shortcut: picks a shortcut, asks for its new keys, then runs `keys set` in a terminal (it shows a conflict or the plan result).
+	 *
+	 * @param runner The bxos.models.runner.Runner that shows the choices.
+	 * @param e The rebind entry.
+	 *
+	 * @return The exit code: 0 when the user cancelled or the command was started.
+	 */
 	function rebindFlow( runner, e ) {
 		if ( !arguments.runner.inputSupported() ) { note( arguments.runner, "Your menu program cannot take typed text. Run: bxos keys set ID KEYS --yes" ); return new bxos.util.Exit().ok(); }
 		var ch = choices( "shortcuts" );
@@ -418,7 +573,14 @@ class extends="bxos.core.BaseModel" {
 		return start( { kind: "run", argv: [ "keys", "set", ch[ pick ].value, keys, "--yes" ] } );
 	}
 
-	// Package search: ask for text, list the matches (repos and AUR), confirm, install in a terminal (sudo may ask for a password).
+	/**
+	 * Searches for a package: asks for text, lists the matches (repos or AUR), confirms, then installs in a terminal (sudo may ask for a password).
+	 *
+	 * @param runner The bxos.models.runner.Runner that shows the choices.
+	 * @param e The pkgsearch entry; its source says where to search (aur, or the repos and the AUR).
+	 *
+	 * @return The exit code: 0 when the user cancelled, nothing matched, or the install was started.
+	 */
 	function pkgSearchFlow( runner, e ) {
 		if ( !arguments.runner.inputSupported() ) { note( arguments.runner, "Your menu provider cannot take typed text. Run: bxos pkg search TEXT" ); return new bxos.util.Exit().ok(); }
 		var text = arguments.runner.input( e.source == "aur" ? "Search the AUR" : "Search packages" );
@@ -438,7 +600,14 @@ class extends="bxos.core.BaseModel" {
 		return start( { kind: "run", argv: argv } );
 	}
 
-	// The apps of one catalog group: pick one, confirm, install it in a terminal.
+	/**
+	 * Offers the apps of one catalog group that are not installed yet: pick one, confirm, install it in a terminal.
+	 *
+	 * @param runner The bxos.models.runner.Runner that shows the choices.
+	 * @param e The catalog entry (group, label).
+	 *
+	 * @return The exit code: 0 when the user cancelled, nothing is left to install, or the install was started.
+	 */
 	function catalogFlow( runner, e ) {
 		var cat = new bxos.models.catalog.Catalog().load();
 		var pk = new bxos.models.install.Packages( cat );
@@ -456,8 +625,15 @@ class extends="bxos.core.BaseModel" {
 		return start( { kind: "run", argv: [ "install", chosen.id, "--yes" ] } );
 	}
 
-	// Create web app, Omarchy style: asks for the name and the URL, then adds it. Providers that cannot take typed text open a terminal
-	// that asks the same questions (`bxos web add`).
+	/**
+	 * Creates a web app, Omarchy style: asks for the name and the URL, then adds it.
+	 *
+	 * Providers that cannot take typed text open a terminal that asks the same questions (`bxos web add`).
+	 *
+	 * @param runner The bxos.models.runner.Runner that shows the choices.
+	 *
+	 * @return The exit code, 0 when done.
+	 */
 	function createWebApp( runner ) {
 		if ( !arguments.runner.inputSupported() ) return start( { kind: "run", argv: [ "web", "add" ] } );
 		var name = arguments.runner.input( "Web app name" );
@@ -469,7 +645,13 @@ class extends="bxos.core.BaseModel" {
 		return new bxos.util.Exit().ok();
 	}
 
-	// Remove a web app: pick one, confirm, delete.
+	/**
+	 * Removes a web app: pick one, confirm, delete.
+	 *
+	 * @param runner The bxos.models.runner.Runner that shows the choices.
+	 *
+	 * @return The exit code, 0 when done or cancelled.
+	 */
 	function removeWebApp( runner ) {
 		var apps = new bxos.models.web.Web( variables.inst.runner() ).apps();
 		if ( !apps.len() ) { note( arguments.runner, "No web apps yet" ); return new bxos.util.Exit().ok(); }
@@ -481,7 +663,14 @@ class extends="bxos.core.BaseModel" {
 		return new bxos.util.Exit().ok();
 	}
 
-	// Does one entry (anything but a submenu). Returns an exit code (0 keeps the menu open).
+	/**
+	 * Does one entry (anything but a submenu).
+	 *
+	 * @param runner The bxos.models.runner.Runner that shows the choices.
+	 * @param e The menu entry.
+	 *
+	 * @return The exit code (0 keeps the menu open).
+	 */
 	function activate( runner, e ) {
 		switch ( e.kind ) {
 			case "db": new bxos.models.db.Db( variables.inst.runner() ).menu(); return new bxos.util.Exit().ok();
@@ -502,7 +691,14 @@ class extends="bxos.core.BaseModel" {
 		return start( e );
 	}
 
-	// Search everything: one flat list of every entry's path; your provider filters as you type.
+	/**
+	 * Searches everything: one flat list of every entry's path, and your provider filters as you type. The chosen entry is then done.
+	 *
+	 * @param runner The bxos.models.runner.Runner that shows the choices.
+	 * @param entries The menu entries of the top level.
+	 *
+	 * @return The exit code (0 keeps the menu open).
+	 */
 	function searchAll( runner, entries ) {
 		var flat = flatten( arguments.entries );
 		var pick = arguments.runner.select( "Search", flat.map( function( f ) { return f.path; } ) );
@@ -510,14 +706,29 @@ class extends="bxos.core.BaseModel" {
 		return activate( arguments.runner, flat[ pick ].entry );
 	}
 
-	// The icon each section really has in the icon theme (see IconTheme): { wanted name: name that exists or "" }.
+	/**
+	 * Finds the icon each section really has in the icon theme (see IconTheme).
+	 *
+	 * @param entries The menu entries of one level.
+	 *
+	 * @return A struct { wanted icon name: name that exists, or "" }; empty when the icon theme cannot be read.
+	 */
 	function resolveIcons( entries ) {
 		var want = [ "system-search", "application-exit", "go-previous" ];
 		for ( var e in arguments.entries ) if ( structKeyExists( e, "themeIcon" ) ) want.append( e.themeIcon );
 		try { return new bxos.models.icons.IconTheme().resolve( want ); } catch ( any err ) { return {}; }
 	}
 
-	// Shows one level and follows the choice. Returns when the user goes back or cancels. The top level starts with Search.
+	/**
+	 * Shows one level and follows the choice. It returns when the user goes back or cancels. The top level starts with Search.
+	 *
+	 * @param runner The bxos.models.runner.Runner that shows the choices.
+	 * @param title The title of the choice list.
+	 * @param entries The menu entries of this level.
+	 * @param top True for the top level (it has Search and Exit instead of Back). Default: false.
+	 *
+	 * @return The exit code: 0 when the user went back or left, or the non-zero code of an entry.
+	 */
 	function level( runner, title, entries, top = false ) {
 		if ( !structKeyExists( variables, "iconMap" ) ) variables.iconMap = resolveIcons( arguments.entries );
 		var icons = variables.iconMap;

@@ -1,6 +1,10 @@
 // Terminals BxOS offers. Ghostty is the default; the others are optional (all official Arch packages).
 // Each terminal that has a config file gets a starter written once with the Nerd Font, so the Starship prompt shows its
 // symbols in whichever terminal is used. Files go through the config service (never overwritten once they exist).
+/**
+ * The terminals BxOS offers (Ghostty is the default; kitty, alacritty, foot and konsole are optional) and the starter config files written for them once, with the Nerd Font, so the Starship prompt shows its symbols in whichever terminal is used.
+ * Files go through bxos.models.config.ConfigService and are never overwritten once they exist.
+ */
 class TerminalConfig {
 	/**
 	 * Creates the terminal config.
@@ -26,13 +30,28 @@ class TerminalConfig {
 	}
 
 	// Ghostty, unless the distribution does not package it (catalog/install/DISTRO.json `defaults.terminal`: kitty on Debian).
+	/**
+	 * The terminal BxOS starts by default: Ghostty, unless the distribution does not package it (the catalog install defaults, kitty on Debian).
+	 *
+	 * @return The terminal id.
+	 */
 	function defaultTerminal() {
 		var d = new bxos.models.catalog.Catalog().install( new bxos.util.Distro().catalogName() ).defaults ?: {};
 		return len( d.terminal ?: "" ) ? d.terminal : "ghostty";
 	}
+	/**
+	 * The font family used when none was chosen.
+	 *
+	 * @return "JetBrainsMono Nerd Font".
+	 */
 	function defaultFont() { return "JetBrainsMono Nerd Font"; }
 
 	// The font written into the terminal starters: the one `bxos appearance font` chose, else JetBrains Mono Nerd.
+	/**
+	 * The font written into the terminal starters: the one `bxos appearance font` chose, else the default font.
+	 *
+	 * @return The font family name.
+	 */
 	function fontFamily() {
 		var f = variables.config.cfgHome() & "/bxos/appearance.json";
 		var j = new bxos.util.JsonStore().load( f, {} );
@@ -41,6 +60,11 @@ class TerminalConfig {
 	}
 
 	// id, package, the command that starts it, and its config file relative to ~/.config ("" when it has none).
+	/**
+	 * The terminals BxOS knows.
+	 *
+	 * @return An array of structs { id, pkg, cmd, config }: the id, the package, the command that starts it and its config file relative to ~/.config ("" when it has none).
+	 */
 	function terminals() {
 		return [
 			{ id: "ghostty", pkg: "ghostty", cmd: "ghostty", config: "ghostty/config" },
@@ -52,6 +76,13 @@ class TerminalConfig {
 	}
 
 	// The desktop entry id of each terminal (from the Arch packages' file lists, 2026-11-11).
+	/**
+	 * The desktop entry id of a terminal.
+	 *
+	 * @param id The terminal id.
+	 *
+	 * @return The desktop file name, or "" for an unknown terminal.
+	 */
 	function desktopId( id ) {
 		var m = { ghostty: "com.mitchellh.ghostty.desktop", kitty: "kitty.desktop", alacritty: "Alacritty.desktop", foot: "foot.desktop", konsole: "org.kde.konsole.desktop" };
 		return structKeyExists( m, arguments.id ) ? m[ arguments.id ] : "";
@@ -60,6 +91,14 @@ class TerminalConfig {
 	// The flags that give a terminal window its own class (Wayland app-id), so a window rule can find it. konsole has none.
 	// ghostty: `class` takes any config key as --class=; kitty and alacritty: --class; foot: --app-id (kitty, alacritty and foot from
 	// their manuals, not tested here).
+	/**
+	 * The flags that give a terminal window its own class (Wayland app-id), so a window rule can find it. konsole has none.
+	 *
+	 * @param id The terminal id.
+	 * @param cls The class to give the window.
+	 *
+	 * @return An array of arguments to add to the command ([] when the terminal cannot do it).
+	 */
 	function classArgs( id, cls ) {
 		if ( arguments.id == "ghostty" ) return [ "--class=" & arguments.cls ];
 		if ( arguments.id == "kitty" || arguments.id == "alacritty" ) return [ "--class", arguments.cls ];
@@ -67,14 +106,29 @@ class TerminalConfig {
 		return [];
 	}
 
+	/**
+	 * The ids of all the terminals.
+	 *
+	 * @return An array of terminal ids.
+	 */
 	function ids() { return terminals().map( function( t ) { return t.id; } ); }
 
 	// The terminal struct for an id, or an empty struct.
+	/**
+	 * Looks up a terminal.
+	 *
+	 * @param id The terminal id.
+	 *
+	 * @return The terminal struct, or an empty struct.
+	 */
 	function find( id ) {
 		for ( var t in terminals() ) if ( t.id == arguments.id ) return t;
 		return {};
 	}
 
+	// The starter config text for a terminal ("" when it has none). It includes the generated theme file
+	// (~/.config/bxos/theme/..., written by `bxos theme set`), so a theme change reaches the terminal without editing this file.
+	// ghostty: config-file with the ? prefix (no error when missing); kitty: include; alacritty: [general] import; foot: include in [main].
 	/**
 	 * Renders the starter configuration for one supported terminal.
 	 *
@@ -82,12 +136,10 @@ class TerminalConfig {
 	 * existing user configuration files are never overwritten by the config service.
 	 *
 	 * @param id The terminal id: ghostty, kitty, alacritty, foot or konsole.
-	 * @param cfgHome The configuration root used to build absolute include paths.
+	 * @param cfgHome The configuration root used to build absolute include paths. Default: "".
+	 *
 	 * @return Starter configuration text, or an empty string for terminals without a file.
 	 */
-	// The starter config text for a terminal ("" when it has none). It includes the generated theme file
-	// (~/.config/bxos/theme/..., written by `bxos theme set`), so a theme change reaches the terminal without editing this file.
-	// ghostty: config-file with the ? prefix (no error when missing); kitty: include; alacritty: [general] import; foot: include in [main].
 	function starter( id, cfgHome = "" ) {
 		var f = fontFamily();
 		var th = arguments.cfgHome & "/bxos/theme";
@@ -103,6 +155,14 @@ class TerminalConfig {
 	}
 
 	// Config entries (name, target, mode, content) for a list of terminal ids.
+	/**
+	 * Builds the config entries for a list of terminals.
+	 *
+	 * @param ids The terminal ids; those without a config file are skipped.
+	 * @param cfgHome The configuration folder.
+	 *
+	 * @return An array of structs { name, target, mode, content } for the config service.
+	 */
 	function entries( ids, cfgHome ) {
 		var out = [];
 		for ( var id in arguments.ids ) {
@@ -114,6 +174,11 @@ class TerminalConfig {
 
 	// Rewrites the starters of the terminals that exist with the current font, but only the ones still as BxOS wrote them (clean or outdated);
 	// one you changed is kept and reported. Returns { written, kept } (entry names).
+	/**
+	 * Rewrites the starters of the terminals that exist with the current font, but only the ones still as BxOS wrote them (clean or outdated); one you changed is kept.
+	 *
+	 * @return A struct { written, kept }, arrays of entry names.
+	 */
 	function refreshFonts() {
 		var out = { written: [], kept: [] };
 		for ( var e in entries( ids(), variables.config.cfgHome() ) ) {
@@ -126,6 +191,13 @@ class TerminalConfig {
 	}
 
 	// Writes the missing starter files. Returns { written, kept, failed }.
+	/**
+	 * Writes the missing starter files, then makes sure the generated theme files exist.
+	 *
+	 * @param ids The terminal ids to write starters for.
+	 *
+	 * @return A struct { written, kept, failed }, arrays of entry names.
+	 */
 	function apply( ids ) {
 		var out = { written: [], kept: [], failed: [] };
 		for ( var e in entries( arguments.ids, variables.config.cfgHome() ) ) {

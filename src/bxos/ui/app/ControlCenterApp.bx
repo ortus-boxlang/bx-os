@@ -7,7 +7,20 @@
 // The sidebar: \ and Ctrl+b collapse and expand it (while a page is taking text only Ctrl+b does); with it collapsed Left expands it again; a click on
 // a "sidetoggle" region does the same. It opens as `sidebar` says: "" open (but collapsed on a narrow terminal), "on" open always, "off" collapsed.
 // Nothing about it is remembered.
+/**
+ * The model of the Control Center: which page is open, where the keys go, the sidebar and the plan-then-confirm box. It does no drawing and runs no commands.
+ * It works with the page classes (id, title, load, keys, paint, onKey, act, onScroll), bxos.ui.app.Modal and bxos.ui.app.KeyMap; the runner reads its intents and outcome().
+ */
 class ControlCenterApp {
+	/**
+	 * Creates the app with its pages and opens the start page.
+	 *
+	 * @param pages The page objects, in sidebar order.
+	 * @param startId The id of the page to open first. Default: "" (the first page).
+	 * @param sidebar How the sidebar opens: "" open (collapsed on a narrow terminal), "on" always open, "off" collapsed. Default: "".
+	 *
+	 * @return The app.
+	 */
 	function init( pages, startId = "", sidebar = "" ) {
 		variables.pages = arguments.pages;
 		variables.idx = 1;
@@ -27,8 +40,25 @@ class ControlCenterApp {
 
 	// ---- the sidebar ----
 	// The view tells the app how wide the terminal is; below 90 columns the sidebar starts collapsed unless it was asked for or toggled.
+	/**
+	 * Tells the app how wide the terminal is; below 90 columns the sidebar starts collapsed unless it was asked for or toggled.
+	 *
+	 * @param width The terminal width in columns.
+	 *
+	 * @return Nothing.
+	 */
 	function noteWidth( width ) { variables.narrow = arguments.width < 90; }
+	/**
+	 * Tells whether the sidebar is shown now.
+	 *
+	 * @return true when the sidebar is open.
+	 */
 	function sidebarOpen() { return ( variables.toggled || variables.forced ) ? variables.sidebar : ( variables.sidebar && !variables.narrow ); }
+	/**
+	 * Opens or closes the sidebar, and puts the focus on the page when it closes.
+	 *
+	 * @return The app.
+	 */
 	function toggleSidebar() {
 		variables.sidebar = !sidebarOpen();
 		variables.toggled = true;
@@ -36,15 +66,52 @@ class ControlCenterApp {
 		return this;
 	}
 
+	/**
+	 * How the Control Center ends.
+	 *
+	 * @return "running", "quit", or "launch:NAME" to leave and run that screen.
+	 */
 	function outcome() { return variables.outcome; }
+	/**
+	 * All the pages.
+	 *
+	 * @return The array of page objects.
+	 */
 	function pageList() { return variables.pages; }
+	/**
+	 * The open page's position in the page list.
+	 *
+	 * @return The index, counted from 1.
+	 */
 	function index() { return variables.idx; }
+	/**
+	 * The open page.
+	 *
+	 * @return The page object.
+	 */
 	function page() { return variables.pages[ variables.idx ]; }
+	/**
+	 * Where the keys go.
+	 *
+	 * @return "page" or "sidebar".
+	 */
 	function focus() { return variables.focus; }
 	// The theme the open page asks the whole screen to be drawn in ("" for none): the Themes page's live preview. Only pages that define previewTheme() have one.
+	/**
+	 * The theme the open page asks the whole screen to be drawn in (the Themes page's live preview).
+	 *
+	 * @return The theme name, or "" when the page has no previewTheme().
+	 */
 	function previewName() { var pg = page(); return !isNull( pg.previewTheme ) ? pg.previewTheme() : ""; }
 	// The keys of the Control Center itself, under the page's own: what the footer shows and what they do. Scope "free": only when the page is not
 	// taking text; "page": only when the focus is on the page (not the sidebar) and the page is not taking text.
+	/**
+	 * The keys of the Control Center itself, under the page's own: what the footer shows and what they do.
+	 *
+	 * Scope "free" binds only when the page is not taking text; "page" only when the focus is on the page and the page is not taking text.
+	 *
+	 * @return A bxos.ui.app.KeyMap.
+	 */
 	function keyMap() {
 		return new bxos.ui.app.KeyMap().bind( "tab", "Tab", "pages", "next" ).bind( "", [ "Shift+Tab", "BackTab" ], "", "prev" ).bind( "", "Ctrl+b", "", "sidebar" )
 		.bind( chr( 92 ), chr( 92 ), "sidebar", "sidebar", "free" ).bind( "", "]", "", "next", "page" ).bind( "", "[", "", "prev", "page" )
@@ -52,21 +119,60 @@ class ControlCenterApp {
 	}
 
 	// "main", or the kind of the box that is open: "confirm", "result" or "ask".
+	/**
+	 * What is on screen.
+	 *
+	 * @return "main", or the kind of the box that is open: "confirm", "result" or "ask".
+	 */
 	function mode() { return variables.dialog.open() ? variables.dialog.kind() : "main"; }
+	/**
+	 * The open box.
+	 *
+	 * @return What Modal.box() returns.
+	 */
 	function modal() { return variables.dialog.box(); }
+	/**
+	 * The current status message.
+	 *
+	 * @return The message text ("" when none).
+	 */
 	function message() { return variables.message; }
+	/**
+	 * The text field of the open ask box.
+	 *
+	 * @return What Modal.field() returns.
+	 */
 	function ask() { return variables.dialog.field(); }
 
+	/**
+	 * Loads the open page the first time it is shown.
+	 *
+	 * @return Nothing.
+	 */
 	function ensureLoaded() {
 		var id = page().id();
 		if ( !structKeyExists( variables.loaded, id ) ) { page().load(); variables.loaded[ id ] = true; }
 	}
 
+	/**
+	 * Opens a page by id.
+	 *
+	 * @param id The page id.
+	 *
+	 * @return true when the page was found and opened, otherwise false.
+	 */
 	function goto( id ) {
 		for ( var i = 1; i <= variables.pages.len(); i++ ) if ( variables.pages[ i ].id() == arguments.id ) { variables.idx = i; ensureLoaded(); return true; }
 		return false;
 	}
 
+	/**
+	 * Moves to the next or previous page, wrapping around.
+	 *
+	 * @param d The direction: 1 for next, -1 for previous.
+	 *
+	 * @return Nothing.
+	 */
 	function step( d ) {
 		var n = variables.pages.len();
 		variables.idx = ( ( variables.idx - 1 + arguments.d + n ) mod n ) + 1;
@@ -74,9 +180,33 @@ class ControlCenterApp {
 	}
 
 	// The runner shows the plan of a command and later its result here.
+	/**
+	 * Opens the confirm box with the plan of a command (the runner calls it).
+	 *
+	 * @param title The box title.
+	 * @param lines The plan lines.
+	 * @param intent The intent to return when the user says yes.
+	 *
+	 * @return Nothing.
+	 */
 	function showPlan( title, lines, intent ) { variables.dialog.confirm( arguments.title, arguments.lines, arguments.intent ); }
+	/**
+	 * Opens the result box with what a command printed, and reloads the open page.
+	 *
+	 * @param title The box title.
+	 * @param lines The result lines.
+	 *
+	 * @return Nothing.
+	 */
 	function showResult( title, lines ) { variables.dialog.result( arguments.title, arguments.lines ); page().load(); }
 
+	/**
+	 * Applies the intent a page returned: goto, reload, ask, quit, sidebar and launch are handled here.
+	 *
+	 * @param it The intent struct, or an empty struct.
+	 *
+	 * @return An empty struct when the app handled it, otherwise the intent itself for the runner.
+	 */
 	function handleIntent( it ) {
 		if ( !structCount( arguments.it ) ) return {};
 		if ( arguments.it.action == "goto" ) { goto( arguments.it.page ); return {}; }
@@ -88,6 +218,13 @@ class ControlCenterApp {
 		return arguments.it;
 	}
 
+	/**
+	 * Handles a key: Ctrl+c quits, an open box takes the key first, then the Control Center keys, the sidebar keys and last the page.
+	 *
+	 * @param key The key name, for example "Tab", "Enter" or "q".
+	 *
+	 * @return An intent for the runner: an empty struct or { action: "cli", title, args, confirmed }.
+	 */
 	function onKey( key ) {
 		var k = arguments.key;
 		if ( k == "Ctrl+c" ) { variables.outcome = "quit"; return {}; }
@@ -122,8 +259,20 @@ class ControlCenterApp {
 	}
 
 	// A page that is taking text (a filter or a search) gets every key, q and Escape included.
+	/**
+	 * Tells whether the page is taking text (a filter or a search) and so gets every key, q and Escape included.
+	 *
+	 * @return true when the page uses the left key itself.
+	 */
 	function pageCaptures() { return page().usesLeft(); }
 
+	/**
+	 * Handles a click on a hit region.
+	 *
+	 * @param hit The region clicked, a struct with a kind (yes, no, askok, askno, sidetoggle, nav and so on).
+	 *
+	 * @return An intent for the runner, or an empty struct.
+	 */
 	function act( hit ) {
 		var h = arguments.hit;
 		if ( variables.dialog.kind() == "confirm" ) {
@@ -138,6 +287,13 @@ class ControlCenterApp {
 		return handleIntent( page().act( h ) );
 	}
 
+	/**
+	 * Passes a scroll to the open page unless a box is open.
+	 *
+	 * @param dir The scroll direction.
+	 *
+	 * @return An intent for the runner, or an empty struct.
+	 */
 	function onScroll( dir ) {
 		if ( variables.dialog.open() ) return {};
 		return handleIntent( page().onScroll( arguments.dir ) );

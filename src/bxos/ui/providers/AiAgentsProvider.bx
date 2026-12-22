@@ -1,19 +1,64 @@
-// Agents: your coding agents in one place. Each row: the default one marked, installed or not, whether it uses BxOS's local AI server
-// (OpenCode and Crush can), and its running tmux sessions. Enter opens the agent in a new terminal session, d makes it the default,
-// l points it at the local server or back (its plan first), n starts a tmux session. Reads the Ai, AiLocal (link) and AiSession models (what `bxos ai list`,
-// `bxos ai link` and `bxos ai session list` show).
+/**
+ * The Agents page: your coding agents in one place. Each row: the default one marked, installed or not, whether it uses BxOS's local AI server
+ * (OpenCode and Crush can), and its running tmux sessions. Enter opens the agent in a new terminal session, d makes it the default,
+ * l points it at the local server or back (its plan first), n starts a tmux session. Reads the Ai, AiLocal (link) and AiSession models (what `bxos ai list`,
+ * `bxos ai link` and `bxos ai session list` show).
+ */
 class extends="bxos.ui.BaseUi" {
+	/**
+	 * The id of this page.
+	 *
+	 * @return The page id, "ai-agents".
+	 */
 	function id() { return "ai-agents"; }
+
+	/**
+	 * The title of this page.
+	 *
+	 * @return The title text, "Agents".
+	 */
 	function title() { return "Agents"; }
+
+	/**
+	 * The line under the title.
+	 *
+	 * @return The hint text.
+	 */
 	function hint() { return "coding agents: the default one, local models, sessions"; }
+
+	/**
+	 * What to say when there are no rows.
+	 *
+	 * @return The empty-state text.
+	 */
 	function emptyText() { return "No coding agents known. bxos ai list"; }
+
+	/**
+	 * The columns of the list.
+	 *
+	 * @return An array of column structs { key, label, w }: the row key, the heading and the width (0 takes the rest of the line).
+	 */
 	function columns() { return [ { key: "mark", label: "", w: 3 }, { key: "name", label: "agent", w: 18 }, { key: "state", label: "", w: 15 }, { key: "model", label: "models", w: 24 }, { key: "sessions", label: "sessions", w: 0 } ]; }
 
+	/**
+	 * Picks the colour of a row: agents that are not installed are dim, the default agent is "ok".
+	 *
+	 * @param r The row.
+	 *
+	 * @return "dim", "ok" or "" for the normal colour.
+	 */
 	function style( r ) {
 		if ( !r.installed ) return "dim";
 		return r.default ? "ok" : "";
 	}
 
+	/**
+	 * The lines shown under the list for the selected agent: its name and state, and whether it uses the local AI server.
+	 *
+	 * @param r The selected row.
+	 *
+	 * @return An array of two text lines.
+	 */
 	function detail( r ) {
 		var lines = [ r.name & ( r.installed ? "" : " is not installed (bxos install " & r.id & ")" ) & ( r.default ? ", your default agent" : "" ) & "." ];
 		if ( len( r.link ?: "" ) ) lines.append( r.linked ? "Uses BxOS's local AI server (provider bxos). l stops that." : "Can use BxOS's local AI server: l points it there (only BxOS's part of its config changes)." );
@@ -21,6 +66,13 @@ class extends="bxos.ui.BaseUi" {
 		return lines;
 	}
 
+	/**
+	 * The one-key actions: Enter starts a session, d makes the agent the default, l links or unlinks the local model, s lists the sessions.
+	 *
+	 * Enter and d do nothing for an agent that is not installed (d also for the default one), and l for an agent that cannot use the local server.
+	 *
+	 * @return An array of structs { key, label, run }; each run closure takes the row and returns an intent struct.
+	 */
 	function actions() {
 		return [
 			{ key: "Enter", label: "session", run: function( r ) { return r.installed ? { action: "show", title: "Start " & r.name, args: [ "ai", "session", "start", r.id ] } : {}; } },
@@ -35,10 +87,24 @@ class extends="bxos.ui.BaseUi" {
 		];
 	}
 
-	// The agents that can use the local server, by BxOS agent id.
+	/**
+	 * The agents that can use the local server.
+	 *
+	 * @return A struct of BxOS agent id to the name of the agent in `ai link`.
+	 */
 	struct function links() { return { "opencode-cli": "opencode", "crush": "crush" }; }
 
-	// The rows from the three answers (pure, for tests).
+	/**
+	 * Makes the rows from the three answers. It is pure, for tests.
+	 *
+	 * Crush is added when an older `ai list` leaves it out but it is installed or linked. Rows are sorted: installed first, then the default, then by name.
+	 *
+	 * @param list The data of `ai list` (a struct with agents).
+	 * @param agents The data of `ai link` (a struct with agents that say installed and linked).
+	 * @param sessions A struct with sessions: the names of the running tmux sessions.
+	 *
+	 * @return An array of row structs { id, name, installed, default, link, linked, mark, state, model, sessions }.
+	 */
 	function rowsFrom( list, agents, sessions ) {
 		var linked = {};
 		for ( var a in arguments.agents.agents ?: [] ) linked[ a.id ] = a.linked;
@@ -75,6 +141,11 @@ class extends="bxos.ui.BaseUi" {
 		return rowsFrom( new bxos.models.ai.Ai().list().data, new bxos.models.ai.AiLocal().linkAgent( [ "link" ], {} ).data, { sessions: new bxos.models.ai.AiSession( "" ).names() } );
 	}
 
+	/**
+	 * Made-up `ai list` data for the demo mode (screenshots and tests).
+	 *
+	 * @return A struct { agents } in the shape of the `ai list` data.
+	 */
 	function demoList() {
 		return { agents: [
 				{ id: "claude-code", name: "Claude Code", installed: true, default: true },

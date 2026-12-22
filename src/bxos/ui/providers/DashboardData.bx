@@ -1,10 +1,12 @@
-// What the Dashboard page shows, gathered from the machine: system meters, machines that run, backup freshness and the things that need attention.
-//   new bxos.ui.providers.DashboardData( cli ).collect()  -> { host, os, kernel, uptime, cpu, mem:{used,total}, disk:{used,total}, battery:{present,percent,charging},
-//                                                    updates (-1 when unknown), machines:[{kind,name,state,port}], backups:[{id,label,count,latest,error}], now }
-//   new bxos.ui.providers.DashboardData( cli ).attention( data ) -> [ { level (warn|error|ok), text, key, action } ] where action is an intent for the shell
-//   new bxos.ui.providers.DashboardData( cli ).demo()  -> made-up data for screenshots and tests
-// Every part is read on its own and a failing part is left empty, so the page always opens. BXOS_DASHBOARD_FILE (a JSON file) replaces the real reads.
-// BXOS_POWER_DIR replaces /sys/class/power_supply (the same switch SystemState uses).
+/**
+ * What the Dashboard page shows, gathered from the machine: system meters, machines that run, backup freshness and the things that need attention.
+ *   new bxos.ui.providers.DashboardData( cli ).collect()  -> { host, os, kernel, uptime, cpu, mem:{used,total}, disk:{used,total}, battery:{present,percent,charging},
+ *                                                    updates (-1 when unknown), machines:[{kind,name,state,port}], backups:[{id,label,count,latest,error}], now }
+ *   new bxos.ui.providers.DashboardData( cli ).attention( data ) -> [ { level (warn|error|ok), text, key, action } ] where action is an intent for the shell
+ *   new bxos.ui.providers.DashboardData( cli ).demo()  -> made-up data for screenshots and tests
+ * Every part is read on its own and a failing part is left empty, so the page always opens. BXOS_DASHBOARD_FILE (a JSON file) replaces the real reads.
+ * BXOS_POWER_DIR replaces /sys/class/power_supply (the same switch SystemState uses).
+ */
 class DashboardData {
 	/**
 	 * Makes the data reader of the Dashboard and the machine pages.
@@ -21,13 +23,30 @@ class DashboardData {
 		return this;
 	}
 
+	/**
+	 * Reads a text file if it can.
+	 *
+	 * @param file The file.
+	 *
+	 * @return The trimmed text, or "" when the file is missing or cannot be read.
+	 */
 	function readText( file ) { try { return fileExists( arguments.file ) ? trim( fileRead( arguments.file ) ) : ""; } catch ( any e ) { return ""; } }
 
+	/**
+	 * Gives the name of the operating system.
+	 *
+	 * @return PRETTY_NAME from /etc/os-release, or "Linux".
+	 */
 	function osName() {
 		for ( var l in listToArray( readText( "/etc/os-release" ), chr( 10 ) ) ) if ( left( l, 12 ) == "PRETTY_NAME=" ) return replace( mid( l, 13, 100 ), chr( 34 ), "", "all" );
 		return "Linux";
 	}
 
+	/**
+	 * Reads the memory use from /proc/meminfo.
+	 *
+	 * @return A struct { used, total } in bytes (zero when unreadable); used is the total minus what is available.
+	 */
 	function memInfo() {
 		var out = { used: 0, total: 0 };
 		var total = 0; var avail = 0;
@@ -39,6 +58,11 @@ class DashboardData {
 		return out;
 	}
 
+	/**
+	 * Gives how busy the processor is: the one-minute load average divided by the number of processors.
+	 *
+	 * @return A number from 0 to 1.
+	 */
 	function cpuFraction() {
 		var load1 = val( listFirst( readText( "/proc/loadavg" ), " " ) );
 		var n = 0;
@@ -46,6 +70,11 @@ class DashboardData {
 		return min( 1, load1 / max( 1, n ) );
 	}
 
+	/**
+	 * Reads the size and use of the root file system with df.
+	 *
+	 * @return A struct { used, total } in bytes (zero when df fails).
+	 */
 	function diskInfo() {
 		var out = { used: 0, total: 0 };
 		try {
@@ -56,6 +85,11 @@ class DashboardData {
 		return out;
 	}
 
+	/**
+	 * Reads the first battery under the power supply folder (BXOS_POWER_DIR replaces /sys/class/power_supply).
+	 *
+	 * @return A struct { present, percent, charging }; charging is true for any status other than Discharging.
+	 */
 	function batteryInfo() {
 		var dir = new bxos.util.Env().named( "powerDir", "/sys/class/power_supply" );
 		var out = { present: false, percent: 0, charging: false };
@@ -72,6 +106,11 @@ class DashboardData {
 		return out;
 	}
 
+	/**
+	 * Counts the pending package updates with checkupdates.
+	 *
+	 * @return The number of updates, 0 when there are none, or -1 when it cannot be known.
+	 */
 	function updateCount() {
 		try {
 			var r = systemExecute( "checkupdates", [], 60, true );
@@ -111,12 +150,22 @@ class DashboardData {
 		return rows;
 	}
 
+	/**
+	 * Lists the databases and the virtual machines BxOS runs.
+	 *
+	 * @return An array of { kind, name, engine, state, port }, databases first.
+	 */
 	function machines() {
 		var rows = dbMachines();
 		for ( var m in vmMachines() ) rows.append( m );
 		return rows;
 	}
 
+	/**
+	 * Reads the backup timeline.
+	 *
+	 * @return A struct { now, rows }: the time as epoch seconds, and an array of { id, label, count, latest, error, ages } (the timeline's now and an empty array when it fails).
+	 */
 	function backupRows() {
 		var out = [];
 		try {
@@ -127,7 +176,14 @@ class DashboardData {
 		return { now: new bxos.models.backup.BackupTimeline().nowEpoch(), rows: out };
 	}
 
-	// The last 8 backups of a row as a count per equal slice of its history, for a sparkline.
+	/**
+	 * Counts the backups of a row per equal slice of its history, for a sparkline.
+	 *
+	 * @param row A timeline row with points, each with an epoch, newest first.
+	 * @param now The time as epoch seconds.
+	 *
+	 * @return An array of eight counts, or an empty array when the row has no points.
+	 */
 	function agesOf( row, now ) {
 		var pts = arguments.row.points;
 		if ( !pts.len() ) return [];
@@ -138,6 +194,11 @@ class DashboardData {
 		return buckets;
 	}
 
+	/**
+	 * Gathers everything the Dashboard shows. BXOS_DASHBOARD_FILE (a JSON file) replaces the real reads.
+	 *
+	 * @return A struct { host, os, kernel, uptime, cpu, mem, disk, battery, updates, machines, backups, now } as the class describes.
+	 */
 	function collect() {
 		var forced = new bxos.util.Env().named( "dashboardFile", "" );
 		if ( len( forced ) && fileExists( forced ) ) return jsonDeserialize( fileRead( forced ) );
@@ -159,6 +220,13 @@ class DashboardData {
 	}
 
 	// ---- what needs attention ----
+	/**
+	 * Works out the things that need attention: pending updates, old or missing backups, a nearly full disk and a low battery.
+	 *
+	 * @param data The struct that collect() gives.
+	 *
+	 * @return An array of { level, text, key, action } where level is warn or error and action is an intent for the shell (an empty struct for none).
+	 */
 	function attention( data ) {
 		var d = arguments.data;
 		var out = [];
@@ -176,6 +244,11 @@ class DashboardData {
 	}
 
 	// ---- made-up data ----
+	/**
+	 * Gives made-up data for screenshots and tests, in the shape collect() gives.
+	 *
+	 * @return The data struct.
+	 */
 	function demo() {
 		var now = 1794583800;
 		return {

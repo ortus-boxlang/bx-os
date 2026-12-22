@@ -12,6 +12,13 @@
  * restart and firmware update follow the plan/--yes rule. Exit: 0 done, 2 usage or a plan, 4 precondition, 6 failed.
  */
 class extends="bxos.core.BaseModel" {
+	/**
+	 * Creates the model.
+	 *
+	 * @param runner A command runner for tests (default: run real programs).
+	 *
+	 * @return The model.
+	 */
 	function init( runner = "" ) {
 		variables.out = outcome();
 		variables.runnerArg = arguments.runner;
@@ -19,9 +26,20 @@ class extends="bxos.core.BaseModel" {
 		return this;
 	}
 
+	/**
+	 * The things `system restart` can restart.
+	 *
+	 * @return An array of target names: shell, audio, wifi and bluetooth.
+	 */
 	function targets() { return [ "shell", "audio", "wifi", "bluetooth" ]; }
 
-	// The commands that restart one target, and what to say about it. { cmds, title, error }
+	/**
+	 * Works out the commands that restart one target, and what to say about it.
+	 *
+	 * @param target One of targets().
+	 *
+	 * @return A struct { cmds, title, error }: the commands (each an argument array), the plan title, and the reason it cannot be done ("" when it can, "usage" for an unknown target).
+	 */
 	function restartPlan( target ) {
 		var t = arguments.target;
 		if ( t == "shell" ) {
@@ -52,6 +70,15 @@ class extends="bxos.core.BaseModel" {
 		return { title: "", cmds: [], error: "usage" };
 	}
 
+	/**
+	 * Restarts one part of the desktop, following the plan/--yes rule.
+	 *
+	 * @param target One of targets().
+	 * @param yes True to run the commands; without it the plan is recorded.
+	 * @param dry True to only show what would be done.
+	 *
+	 * @return The recorded result: ok, plan, usage (unknown target), precondition (nothing to restart or a tool is missing) or the result of running the commands.
+	 */
 	function restart( target, yes, dry ) {
 		var out = variables.out;
 		if ( !arrayFind( targets(), arguments.target ) ) return out.usage( new bxos.models.help.CommandSpec().usage( "system" ) );
@@ -60,7 +87,11 @@ class extends="bxos.core.BaseModel" {
 		return new bxos.util.Mutation( out, variables.proc ).run( p.title, p.cmds, arguments.yes, arguments.dry, false, { target: arguments.target }, [], 60 );
 	}
 
-	// `system password`: passwd on this terminal (it asks for the current password, then the new one twice).
+	/**
+	 * Changes your login password with `passwd` on this terminal (it asks for the current password, then the new one twice).
+	 *
+	 * @return The recorded result: ok (changed), failed (passwd did not succeed), or precondition when passwd is missing or there is no terminal.
+	 */
 	function password() {
 		var out = variables.out;
 		if ( !variables.proc.has( "passwd" ) ) return out.precondition( "passwd was not found" );
@@ -70,8 +101,17 @@ class extends="bxos.core.BaseModel" {
 		return out.say( "ok", { changed: true }, false, [ "Your password is changed." ] );
 	}
 
-	// `system speedtest network`: speedtest-cli --simple (ping, download, upload from speedtest.net).
-	// `system speedtest disk`: writes 1 GiB to ~/.cache and reads it back, both past the cache (dd, direct I/O), then deletes it.
+	/**
+	 * Runs a speed test and saves its result.
+	 *   network: speedtest-cli --simple (ping, download, upload from speedtest.net).
+	 *   disk: writes 1 GiB to ~/.cache and reads it back, both past the cache (dd, direct I/O), then deletes it.
+	 *   dns: the DNS benchmark, the same as `bxos dns bench`.
+	 *   last: the last result of each test.
+	 *
+	 * @param kind network, disk, dns or last.
+	 *
+	 * @return The recorded result: ok with the measured values as data, failed, precondition (a tool is missing) or usage (unknown kind).
+	 */
 	function speedtest( kind ) {
 		var out = variables.out;
 		if ( arguments.kind == "network" ) {
@@ -120,11 +160,20 @@ class extends="bxos.core.BaseModel" {
 		return variables.out.say( "ok", all, false, lines );
 	}
 
+	/**
+	 * The message that says fwupd is missing and how to install it.
+	 *
+	 * @return The message text.
+	 */
 	function fwupdHint() {
 		return "fwupd is not installed: " & new bxos.util.Packages().native( variables.proc ).installLine( [ "fwupd" ] );
 	}
 
-	// `system firmware [check]`: refreshes the vendors' list (LVFS) and shows what can be updated.
+	/**
+	 * Refreshes the vendors' firmware list (LVFS) and shows what can be updated (`system firmware [check]`).
+	 *
+	 * @return The recorded result: ok with data { updates, output }, failed, or precondition when fwupd is missing.
+	 */
 	function firmwareCheck() {
 		var out = variables.out;
 		if ( !variables.proc.has( "fwupdmgr" ) ) return out.precondition( fwupdHint() );
@@ -139,7 +188,14 @@ class extends="bxos.core.BaseModel" {
 		return out.say( "ok", { updates: !none, output: text }, false, lines );
 	}
 
-	// `system firmware update --yes`: fwupdmgr update on this terminal (it asks before each update and before a reboot).
+	/**
+	 * Installs the firmware updates with `fwupdmgr update` on this terminal; it asks before each update and before a reboot (`system firmware update --yes`).
+	 *
+	 * @param yes True to install; without it the plan is recorded.
+	 * @param dry True to only show the plan.
+	 *
+	 * @return The recorded result: ok, plan, failed, or precondition when fwupd is missing or there is no terminal.
+	 */
 	function firmwareUpdate( yes, dry ) {
 		var out = variables.out;
 		if ( !variables.proc.has( "fwupdmgr" ) ) return out.precondition( fwupdHint() );

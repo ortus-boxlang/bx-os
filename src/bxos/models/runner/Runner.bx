@@ -126,44 +126,95 @@ class extends="bxos.core.BaseModel" {
 		return variables.out.say( "ok", { provider: arguments.name }, false, lines );
 	}
 
+	/**
+	 * Gives the registry of launcher and menu providers.
+	 *
+	 * @return The bxos.models.runner.RunnerProviders.
+	 */
 	function registry() { return new bxos.models.runner.RunnerProviders(); }
+	/**
+	 * Lists the ids of the launcher providers.
+	 *
+	 * @return Array of provider ids.
+	 */
 	function launcherProviders() { return registry().ids(); }
+	/**
+	 * Lists the ids of the menu providers.
+	 *
+	 * @return Array of provider ids.
+	 */
 	function menuProviders() { return registry().menuIds(); }
 
-	// Default argument templates, taken from the registry ({prompt} is replaced in menu commands).
+	/**
+	 * Gives the default launch argument templates, taken from the registry.
+	 *
+	 * @return A struct of provider id to its launch argv array, for the providers that have one.
+	 */
 	function launchCommands() {
 		var out = {};
 		for ( var p in registry().all() ) if ( p.launch.len() ) out[ p.id ] = p.launch;
 		return out;
 	}
+	/**
+	 * Gives the default menu argument templates, taken from the registry ({prompt} is replaced in menu commands).
+	 *
+	 * @return A struct of provider id to its menu argv array, for the providers that have a menu.
+	 */
 	function menuCommands() {
 		var out = {};
 		for ( var p in registry().all() ) if ( !structIsEmpty( p.menu ) ) out[ p.id ] = p.menu.argv;
 		return out;
 	}
 
-	// The catalog app that provides a provider ("" when none: system, custom, or no package found).
+	/**
+	 * Finds the catalog app that provides a provider.
+	 *
+	 * @param provider The provider id.
+	 *
+	 * @return The catalog app id, or "" when none (system, custom, or no package found).
+	 */
 	function catalogId( provider ) {
 		var p = registry().get( arguments.provider );
 		return structKeyExists( p, "package" ) ? p.package : "";
 	}
 
+	/**
+	 * Gives the path of the runner settings file.
+	 *
+	 * @return The path of bxos/runner.json in the config folder.
+	 */
 	function file() { return variables.config.cfgHome() & "/bxos/runner.json"; }
 
-	// The defaults: Noctalia's launcher on Hyprland, the desktop's own runner elsewhere; Rofi for menus.
+	/**
+	 * Gives the default settings: Noctalia's launcher on Hyprland, the desktop's own runner elsewhere; Rofi for menus.
+	 *
+	 * @param desktop The desktop name; the detected desktop when empty (default "").
+	 *
+	 * @return A struct { provider, menu_provider, launcher_commands, menu_commands, custom_command }.
+	 */
 	function defaults( desktop = "" ) {
 		var d = len( arguments.desktop ) ? arguments.desktop : new bxos.util.Desktop().raw();
 		return { provider: findNoCase( "hyprland", d ) ? "noctalia" : "system", menu_provider: "rofi", launcher_commands: {}, menu_commands: {}, custom_command: [] };
 	}
 
-	// A non-empty array of non-empty strings.
+	/**
+	 * Tells whether a value is a non-empty array of non-empty strings.
+	 *
+	 * @param value The value to check.
+	 *
+	 * @return true when it is, otherwise false.
+	 */
 	function validArgv( value ) {
 		if ( !isArray( arguments.value ) || !arguments.value.len() ) return false;
 		for ( var part in arguments.value ) if ( !isSimpleValue( part ) || !len( part ) ) return false;
 		return true;
 	}
 
-	// The effective config: the defaults overlaid with runner.json. Throws a message when the file is unusable.
+	/**
+	 * Reads the effective settings: the defaults overlaid with runner.json. Throws a message when the file is not valid JSON, is not an object or names an unsupported provider.
+	 *
+	 * @return The settings struct, as defaults() gives, plus any saved keys such as icon_theme.
+	 */
 	function load() {
 		var cfg = defaults();
 		if ( !fileExists( file() ) ) return cfg;
@@ -176,11 +227,25 @@ class extends="bxos.core.BaseModel" {
 		return cfg;
 	}
 
+	/**
+	 * Writes the settings file atomically.
+	 *
+	 * @param cfg The settings struct.
+	 *
+	 * @return Nothing.
+	 */
 	function save( cfg ) {
 		variables.config.writeAtomic( file(), jsonSerialize( arguments.cfg ) & chr( 10 ), "644" );
 	}
 
-	// The launcher argv for a provider ([] for system, which the desktop owns). Throws when the command is invalid.
+	/**
+	 * Resolves the launcher argv for a provider. Throws when the command is invalid.
+	 *
+	 * @param provider The provider id.
+	 * @param cfg The settings struct, as load() gives.
+	 *
+	 * @return The argv array; empty for system, which the desktop owns.
+	 */
 	function resolve( provider, cfg ) {
 		if ( arguments.provider == "system" ) return [];
 		var cmd = arguments.provider == "custom" ? arguments.cfg.custom_command
@@ -189,7 +254,15 @@ class extends="bxos.core.BaseModel" {
 		return cmd;
 	}
 
-	// The menu argv for a provider with {prompt} filled in.
+	/**
+	 * Resolves the menu argv for a provider with {prompt} filled in. Throws when the command is invalid.
+	 *
+	 * @param provider The provider id.
+	 * @param cfg The settings struct, as load() gives.
+	 * @param prompt The prompt text (default "BxOS").
+	 *
+	 * @return The argv array.
+	 */
 	function menuCommand( provider, cfg, prompt = "BxOS" ) {
 		var cmd = structKeyExists( arguments.cfg.menu_commands, arguments.provider ) ? arguments.cfg.menu_commands[ arguments.provider ] : ( structKeyExists( menuCommands(), arguments.provider ) ? menuCommands()[ arguments.provider ] : [] );
 		if ( !validArgv( cmd ) ) throw( message = "Invalid menu command for " & arguments.provider );
@@ -198,12 +271,22 @@ class extends="bxos.core.BaseModel" {
 		return out;
 	}
 
-	// Whether a program is on PATH (no shell string: `sh -c 'command -v "$1"'`).
+	/**
+	 * Tells whether a program is on PATH (no shell string: `sh -c 'command -v "$1"'`).
+	 *
+	 * @param program The program name.
+	 *
+	 * @return true when it is found, otherwise false.
+	 */
 	function found( program ) {
 		try { return variables.inst.proc().exec( [ "sh", "-c", 'command -v "$1"', "_", arguments.program ], 10 ).exitCode == 0; } catch ( any e ) { return false; }
 	}
 
-	// `runner doctor`: what is configured and whether it can run. Changes nothing.
+	/**
+	 * Reports what is configured and whether it can run (`runner doctor`). Changes nothing. Throws when the settings cannot be read.
+	 *
+	 * @return A struct { desktop, launcher, menu, shortcuts }; launcher and menu hold { provider, command, found } and launcher also owned_by_desktop.
+	 */
 	function doctor() {
 		var cfg = load();
 		var launcher = resolve( cfg.provider, cfg );
@@ -216,7 +299,11 @@ class extends="bxos.core.BaseModel" {
 		};
 	}
 
-	// `runner launch`: start the launcher detached. Returns { ok, error }.
+	/**
+	 * Starts the launcher detached (`runner launch`).
+	 *
+	 * @return A struct { ok, error }; error says why when ok is false.
+	 */
 	function launch() {
 		var cfg = load();
 		var cmd = resolve( cfg.provider, cfg );
@@ -228,10 +315,17 @@ class extends="bxos.core.BaseModel" {
 		return { ok: true, error: "" };
 	}
 
-	// The menu: shows `entries` (an array of { label, icon } or plain strings) with the chosen menu provider and returns the
-	// 1-based position of the choice, 0 when it was cancelled. Throws a message when the menu cannot run. The provider decides
-	// the protocol: icons are sent only to providers that understand them, and the answer is read as an index or as the label.
-	// `cfg` (optional) replaces the saved settings, for tests.
+	/**
+	 * Shows entries in the menu of the chosen menu provider and returns the position of the choice. Throws a message when the menu cannot run.
+	 *
+	 * The provider decides the protocol: icons are sent only to providers that understand them, and the answer is read as an index or as the label.
+	 *
+	 * @param prompt The prompt text of the menu.
+	 * @param entries Array of { label, icon } structs or plain strings.
+	 * @param cfg The settings struct to use instead of the saved ones, for tests (default "").
+	 *
+	 * @return The 1-based position of the choice, or 0 when it was cancelled, timed out or failed.
+	 */
 	function select( prompt, entries, cfg = "" ) {
 		if ( !isStruct( arguments.cfg ) ) arguments.cfg = load();
 		var cfg = arguments.cfg;
@@ -268,16 +362,27 @@ class extends="bxos.core.BaseModel" {
 		return 0;
 	}
 
-	// Whether the chosen menu provider can take typed text (`input`). Only providers whose way of doing it is known say so (Rofi: an empty
-	// `-dmenu` with `-l 0` prints what you type); for the others callers fall back to a prompt in a terminal.
+	/**
+	 * Tells whether the chosen menu provider can take typed text (`input`). Only providers whose way of doing it is known say so (Rofi: an empty `-dmenu` with `-l 0` prints what you type); for the others callers fall back to a prompt in a terminal.
+	 *
+	 * @param cfg The settings struct to use instead of the saved ones, for tests (default "").
+	 *
+	 * @return true when the provider can take typed text, otherwise false.
+	 */
 	function inputSupported( cfg = "" ) {
 		if ( !isStruct( arguments.cfg ) ) arguments.cfg = load();
 		var d = registry().get( arguments.cfg.menu_provider );
 		return structKeyExists( d, "menu" ) && structKeyExists( d.menu, "input" ) && d.menu.input.len() > 0;
 	}
 
-	// Asks for one line of text with the menu provider. Returns the text, or "" when it was cancelled or empty.
-	// Throws a message when the provider cannot take text or is not installed.
+	/**
+	 * Asks for one line of text with the menu provider. Throws a message when the provider cannot take text or is not installed.
+	 *
+	 * @param prompt The prompt text.
+	 * @param cfg The settings struct to use instead of the saved ones, for tests (default "").
+	 *
+	 * @return The text, or "" when it was cancelled or empty.
+	 */
 	function input( prompt, cfg = "" ) {
 		if ( !isStruct( arguments.cfg ) ) arguments.cfg = load();
 		var cfg = arguments.cfg;
@@ -292,7 +397,15 @@ class extends="bxos.core.BaseModel" {
 		return trim( replace( r.output, chr( 10 ), " ", "all" ) );
 	}
 
-	// Records a choice. kind: provider | menu | launcher-command | menu-command. Returns "" or an error message.
+	/**
+	 * Records a choice in the settings file.
+	 *
+	 * @param kind "provider", "menu", "icon-theme", "launcher-command" or "menu-command".
+	 * @param provider The provider id; for icon-theme the theme folder name or "auto" to follow your GTK setting again.
+	 * @param argv For the two *-command kinds: the command as an array of non-empty strings (default none).
+	 *
+	 * @return "" when it was saved, otherwise an error message.
+	 */
 	function set( kind, provider, argv = [] ) {
 		var cfg = load();
 		if ( arguments.kind == "provider" ) {

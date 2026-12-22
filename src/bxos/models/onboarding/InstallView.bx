@@ -1,10 +1,20 @@
-// Draws the install screen (InstallApp's state) on MatchBox's terminal canvas, in the colours of the theme you chose in the wizard:
-// the logo, a progress bar in the brand gradient, what is running now with a spinner and how long since it last printed, the list of steps,
-// and, when you press v, a live scrolling log under it with every line the steps print. When it is over it shows what worked, what
-// failed (with the last lines of output) and where the log file is.
-//
-// paint( app, tick, width, height ) records the frame without painting the terminal, so a test can read it back with tui.render_to_string.
+/**
+ * Draws the install screen (InstallApp's state) on MatchBox's terminal canvas, in the colours of the theme you chose in the wizard:
+ * the logo, a progress bar in the brand gradient, what is running now with a spinner and how long since it last printed, the list of steps,
+ * and, when you press v, a live scrolling log under it with every line the steps print. When it is over it shows what worked, what
+ * failed (with the last lines of output) and where the log file is.
+ *
+ * paint( app, tick, width, height ) records the frame without painting the terminal, so a test can read it back with tui.render_to_string.
+ */
 class InstallView {
+	/**
+	 * Creates the view.
+	 *
+	 * @param tui The terminal canvas to draw on.
+	 * @param themeName The theme whose colours are used. Default "" keeps the default palette; a theme that cannot be read is ignored.
+	 *
+	 * @return The view.
+	 */
 	function init( tui, themeName = "" ) {
 		variables.tui = arguments.tui;
 		variables.kit = new bxos.ui.TuiKit( arguments.tui );
@@ -17,20 +27,48 @@ class InstallView {
 		return this;
 	}
 
+	/**
+	 * Finds what was drawn at a screen position, for the mouse.
+	 *
+	 * @param x The column.
+	 * @param y The row.
+	 *
+	 * @return The hit recorded by the last frame at that position, as the TuiKit gives it.
+	 */
 	function hitAt( x, y ) { return variables.kit.hitAt( arguments.x, arguments.y ); }
 
-	// "3:07" from milliseconds.
+	/**
+	 * Writes milliseconds as minutes and seconds, "3:07".
+	 *
+	 * @param ms The milliseconds; a negative value counts as 0.
+	 *
+	 * @return The text.
+	 */
 	function clock( ms ) {
 		var s = int( max( 0, arguments.ms ) / 1000 );
 		return int( s / 60 ) & ":" & right( "0" & ( s mod 60 ), 2 );
 	}
 
-	// "42 s", "3 min 10 s" from milliseconds.
+	/**
+	 * Writes milliseconds as a length of time, "42 s" or "3 min 10 s".
+	 *
+	 * @param ms The milliseconds; a negative value counts as 0.
+	 *
+	 * @return The text.
+	 */
 	function span( ms ) {
 		var s = int( max( 0, arguments.ms ) / 1000 );
 		return s < 60 ? s & " s" : int( s / 60 ) & " min " & ( s mod 60 ) & " s";
 	}
 
+	/**
+	 * Gives the mark of a step state: a check, a cross, a dash, a stop square, a spinner frame for a running step, or a dot.
+	 *
+	 * @param state The step state: done, failed, skipped, stopped, running or pending.
+	 * @param tick The animation tick, which turns the spinner.
+	 *
+	 * @return The mark, one character.
+	 */
 	function icon( state, tick ) {
 		switch ( arguments.state ) {
 			case "done": return "✓";
@@ -42,6 +80,13 @@ class InstallView {
 		return "·";
 	}
 
+	/**
+	 * Gives the colour of the mark of a step state: green done, red failed, yellow skipped or stopped, cyan running, else a dim colour.
+	 *
+	 * @param state The step state.
+	 *
+	 * @return The colour as the TuiKit gives it.
+	 */
 	function iconColor( state ) {
 		switch ( arguments.state ) {
 			case "done": return variables.GREEN;
@@ -53,7 +98,13 @@ class InstallView {
 		return variables.OVERLAY;
 	}
 
-	// The progress of the whole run, 0..1: finished steps plus the share of the running one that its own progress line reports.
+	/**
+	 * Gives the progress of the whole run: finished steps plus the share of the running one that its own progress line reports.
+	 *
+	 * @param st The run state.
+	 *
+	 * @return A number from 0 to 1; 1 when there are no steps.
+	 */
 	function fraction( st ) {
 		var n = arguments.st.steps.len();
 		if ( !n ) return 1;
@@ -66,6 +117,17 @@ class InstallView {
 		return min( 1, ( finished + partial ) / n );
 	}
 
+	/**
+	 * Draws one frame of the install screen: the logo, the progress panel (or the summary page once the run is over), the log pane, the key bar and any question box.
+	 * It shows only a request to enlarge the window when the screen is smaller than 76 x 24. While the app asks for the sudo password it draws that screen instead.
+	 *
+	 * @param app The install app (its run, phase, verbose, details and questions).
+	 * @param tick The animation tick.
+	 * @param width The width of the screen in columns.
+	 * @param height The height of the screen in rows.
+	 *
+	 * @return This object.
+	 */
 	function paint( app, tick, width, height ) {
 		var run = arguments.app.run();
 		var st = run.state();
@@ -126,6 +188,17 @@ class InstallView {
 		return this;
 	}
 
+	/**
+	 * Draws the title of the run and the time it took (or has taken so far).
+	 *
+	 * @param st The run state.
+	 * @param counts The counts of steps by state.
+	 * @param x The left column.
+	 * @param y The row.
+	 * @param w The width in columns.
+	 *
+	 * @return Nothing.
+	 */
 	function header( st, counts, x, y, w ) {
 		var title = arguments.st.finished ? ( arguments.counts.failed ? "Some steps did not work" : ( arguments.counts.stopped ? "Stopped" : "All done" ) ) : "Setting up your machine";
 		var col = arguments.st.finished ? ( arguments.counts.failed || arguments.counts.stopped ? variables.YELLOW : variables.GREEN ) : variables.TEXT;
@@ -134,6 +207,16 @@ class InstallView {
 		variables.kit.put( arguments.x + arguments.w - len( elapsed ), arguments.y, elapsed, variables.SUB, variables.MANTLE );
 	}
 
+	/**
+	 * Draws the progress bar in the brand gradient, with the percentage after it.
+	 *
+	 * @param st The run state.
+	 * @param x The left column.
+	 * @param y The row.
+	 * @param w The width in columns.
+	 *
+	 * @return Nothing.
+	 */
 	function bar( st, x, y, w ) {
 		var f = fraction( arguments.st );
 		var pct = int( f * 100 );
@@ -147,6 +230,17 @@ class InstallView {
 		variables.kit.put( arguments.x + bw + 1, arguments.y, label, variables.TEXT, variables.MANTLE, true );
 	}
 
+	/**
+	 * Draws the line "N of M steps" with the failed and skipped counts.
+	 *
+	 * @param st The run state.
+	 * @param counts The counts of steps by state.
+	 * @param x The left column.
+	 * @param y The row.
+	 * @param w The width in columns.
+	 *
+	 * @return Nothing.
+	 */
 	function status( st, counts, x, y, w ) {
 		var total = arguments.st.steps.len();
 		var finished = arguments.counts.done + arguments.counts.failed + arguments.counts.skipped + arguments.counts.stopped;
@@ -157,13 +251,15 @@ class InstallView {
 	}
 
 	/**
-	 * The lines of the summary page: what failed, what to do next, what needs a decision, what was skipped (with the command to do it
+	 * Builds the lines of the summary page: what failed, what to do next, what needs a decision, what was skipped (with the command to do it
 	 * later) and where the answers and the log are saved.
-	 * @app The install app.
-	 * @st The run state.
-	 * @run The run.
-	 * @w The width of the text area.
-	 * @return Array of { text, color, bold }.
+	 *
+	 * @param app The install app.
+	 * @param st The run state.
+	 * @param run The run.
+	 * @param w The width of the text area.
+	 *
+	 * @return An array of { text, color, bold }.
 	 */
 	function summaryRows( app, st, run, w ) {
 		var rows = [];
@@ -210,8 +306,20 @@ class InstallView {
 		return rows;
 	}
 
-	// The step that is running: spinner, title, its own progress and how long it has run; below it the last thing it printed and, when it is
-	// quiet, how long that has been (a package build or a download can be silent for minutes: the spinner and this line say it is alive).
+	/**
+	 * Draws the step that is running: spinner, title, its own progress and how long it has run; below it the last thing it printed and, when it is
+	 * quiet, how long that has been (a package build or a download can be silent for minutes: the spinner and this line say it is alive).
+	 * When the run is over it draws the paths of the log and of the saved answers instead.
+	 *
+	 * @param st The run state.
+	 * @param run The run.
+	 * @param tick The animation tick.
+	 * @param x The left column.
+	 * @param y The top row.
+	 * @param w The width in columns.
+	 *
+	 * @return Nothing.
+	 */
 	function running( st, run, tick, x, y, w ) {
 		if ( arguments.st.finished ) {
 			// where things were saved: the log of this run, and the answers (a re-run starts from them)
@@ -239,7 +347,17 @@ class InstallView {
 		if ( len( quiet ) ) variables.kit.put( cx, arguments.y + 1, quiet, age >= 60 ? variables.YELLOW : variables.OVERLAY, variables.MANTLE );
 	}
 
-	// One line with a mark for every step.
+	/**
+	 * Draws one line with a mark for every step.
+	 *
+	 * @param st The run state.
+	 * @param tick The animation tick.
+	 * @param x The left column.
+	 * @param y The row.
+	 * @param w The width in columns.
+	 *
+	 * @return Nothing.
+	 */
 	function strip( st, tick, x, y, w ) {
 		var cx = arguments.x;
 		for ( var s in arguments.st.steps ) {
@@ -248,7 +366,18 @@ class InstallView {
 		}
 	}
 
-	// Every step on its own line, a window of them around the running one when the screen is short.
+	/**
+	 * Draws every step on its own line, a window of them around the running one (or the first failed one when the run is over) when the screen is short.
+	 *
+	 * @param st The run state.
+	 * @param tick The animation tick.
+	 * @param x The left column.
+	 * @param y The top row.
+	 * @param w The width in columns.
+	 * @param rows How many rows there are for the list.
+	 *
+	 * @return Nothing.
+	 */
 	function steplist( st, tick, x, y, w, rows ) {
 		var n = arguments.st.steps.len();
 		var first = 1;
@@ -275,7 +404,18 @@ class InstallView {
 		}
 	}
 
-	// What went wrong, step by step: its exit code and the last lines it printed.
+	/**
+	 * Draws what went wrong, step by step: its exit code and the last line it printed.
+	 *
+	 * @param st The run state.
+	 * @param run The run, asked for the last lines of a step.
+	 * @param x The left column.
+	 * @param y The top row.
+	 * @param w The width in columns.
+	 * @param rows How many rows there are.
+	 *
+	 * @return Nothing.
+	 */
 	function failures( st, run, x, y, w, rows ) {
 		variables.kit.put( arguments.x, arguments.y, "What failed (the log has everything):", variables.SUB, variables.MANTLE );
 		var row = 1;
@@ -291,7 +431,19 @@ class InstallView {
 		}
 	}
 
-	// The log: every line the steps printed, newest at the bottom, scrolled by the arrows.
+	/**
+	 * Draws the log: every line the steps printed, newest at the bottom, scrolled by the arrows. Error words are red, warnings yellow and lines that start with ==> cyan.
+	 * It draws nothing when there are fewer than 3 rows inside the panel.
+	 *
+	 * @param app The install app, which knows the scroll position.
+	 * @param st The run state.
+	 * @param x The left column.
+	 * @param y The top row.
+	 * @param w The width in columns.
+	 * @param h The height in rows.
+	 *
+	 * @return Nothing.
+	 */
 	function logPane( app, st, x, y, w, h ) {
 		var rows = arguments.h - 2;
 		if ( rows < 3 ) return;
@@ -320,6 +472,16 @@ class InstallView {
 		}
 	}
 
+	/**
+	 * Draws the key bar at the bottom: leave, details, retry, reboot or log out once the run is over; stop while it runs; the log keys.
+	 *
+	 * @param app The install app.
+	 * @param st The run state.
+	 * @param width The width of the screen in columns.
+	 * @param height The height of the screen in rows.
+	 *
+	 * @return Nothing.
+	 */
 	function keys( app, st, width, height ) {
 		var pairs = [];
 		if ( arguments.st.finished ) {
@@ -334,7 +496,17 @@ class InstallView {
 		variables.kit.keybar( 0, arguments.height - 1, arguments.width, pairs );
 	}
 
-	// Asked once before the install: the sudo password, typed hidden. The steps cannot ask for it themselves (the screen owns the terminal).
+	/**
+	 * Draws the question asked once before the install: the sudo password, typed hidden. The steps cannot ask for it themselves (the screen owns the terminal).
+	 *
+	 * @param app The install app, which gives the user name, the masked password and any message.
+	 * @param width The width of the screen in columns.
+	 * @param height The height of the screen in rows.
+	 * @param tick The animation tick, which blinks the cursor.
+	 * @param phase The animation phase of the panel.
+	 *
+	 * @return Nothing.
+	 */
 	function passwordScreen( app, width, height, tick, phase ) {
 		var top = max( 1, int( ( arguments.height - 14 ) / 2 ) );
 		if ( arguments.height >= 30 ) {
@@ -360,6 +532,14 @@ class InstallView {
 		variables.kit.keybar( 0, arguments.height - 1, arguments.width, [ [ "enter", "continue" ], [ "esc", "cancel the install" ] ] );
 	}
 
+	/**
+	 * Draws the box that asks whether to stop the install; y stops, any other key goes on.
+	 *
+	 * @param width The width of the screen in columns.
+	 * @param height The height of the screen in rows.
+	 *
+	 * @return Nothing.
+	 */
 	function confirmStop( width, height ) {
 		var w = 54; var h = 5;
 		var x = int( ( arguments.width - w ) / 2 ); var y = int( ( arguments.height - h ) / 2 );
@@ -370,7 +550,15 @@ class InstallView {
 		variables.kit.put( x + 5, y + 3, "stop      any other key goes on", variables.SUB, variables.MANTLE );
 	}
 
-	// Asked before logging out or rebooting from the finish screen.
+	/**
+	 * Draws the box asked before logging out or rebooting from the finish screen.
+	 *
+	 * @param what "reboot" or anything else for log out.
+	 * @param width The width of the screen in columns.
+	 * @param height The height of the screen in rows.
+	 *
+	 * @return Nothing.
+	 */
 	function confirmAction( what, width, height ) {
 		var w = 56; var h = 5;
 		var x = int( ( arguments.width - w ) / 2 ); var y = int( ( arguments.height - h ) / 2 );

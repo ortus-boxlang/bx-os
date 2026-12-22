@@ -1,21 +1,55 @@
-// Shared output helpers: the --json envelope (docs/architecture/COMMAND-CONTRACT.md section 4).
+/**
+ * Shared output helpers: the --json envelope (docs/architecture/COMMAND-CONTRACT.md section 4) and the one place a command result is printed and logged.
+ * Commands use it through bxos.util.Out (`scoped`).
+ */
 class Cli {
+	/**
+	 * Creates the helper.
+	 *
+	 * @param version The running BxOS version text.
+	 *
+	 * @return The helper.
+	 */
 	function init( version ) {
 		variables.version = arguments.version;
 		variables.exit = new bxos.util.Exit();
 		return this;
 	}
 
-	// The running version (from box.json, through the generated Version class).
+	/**
+	 * Gives the running version (from box.json, through the generated Version class).
+	 *
+	 * @return The version text.
+	 */
 	function version() { return variables.version; }
 
-	// One JSON object on stdout, nothing else.
+	/**
+	 * Builds the --json envelope text for one command result: one JSON object, nothing else.
+	 *
+	 * @param command The command words, for example "time status".
+	 * @param exitCode The exit code, as a number. `ok` in the envelope is true when it is 0.
+	 * @param data The data struct of the result.
+	 * @param dryRun True when the command only showed a plan. Default false.
+	 *
+	 * @return The JSON text of { schema, command, version, ok, exit, dry_run, data, warnings }.
+	 */
 	function envelope( command, exitCode, data, dryRun = false ) {
 		return jsonSerialize( { schema: 1, command: command, version: variables.version, ok: exitCode == 0, exit: exitCode, dry_run: dryRun, data: data, warnings: [] } );
 	}
 
-	// Prints one command result: the JSON envelope with --json, else the human lines. Returns the exit code (so a command ends with `return cli.say( ... )`).
-	// `code` is a number or a name from Exit ("ok", "usage", "precondition", ...).
+	/**
+	 * Prints one command result: the JSON envelope with --json, else the human lines, and logs it.
+	 * Returns the exit code, so a command ends with `return cli.say( ... )`.
+	 *
+	 * @param command The command words, for example "time status".
+	 * @param code The exit code: a number or a name from Exit ("ok", "usage", "precondition", ...).
+	 * @param data The data struct for the JSON envelope.
+	 * @param asJson True to print the envelope instead of the lines.
+	 * @param lines An array of text lines for people. Default none.
+	 * @param dry True when the command only showed a plan. Default false.
+	 *
+	 * @return The exit code as a number.
+	 */
 	function say( command, code, data, asJson, lines = [], dry = false ) {
 		var n = variables.exit.code( arguments.code );
 		if ( arguments.asJson ) println( envelope( arguments.command, n, arguments.data, arguments.dry ) );
@@ -39,17 +73,41 @@ class Cli {
 		new bxos.util.Log().write( arguments.command & " exit " & arguments.code, type );
 	}
 
-	// An error result: { error: msg } in JSON, "error: msg" for people. Returns the exit code.
+	/**
+	 * Prints an error result: { error: msg } in JSON, "error: msg" for people.
+	 *
+	 * @param command The command words.
+	 * @param code The exit code, a number or a name from Exit.
+	 * @param msg The error message.
+	 * @param asJson True to print the JSON envelope.
+	 *
+	 * @return The exit code as a number.
+	 */
 	function fail( command, code, msg, asJson ) {
 		return say( arguments.command, arguments.code, { error: arguments.msg }, arguments.asJson, [ "error: " & arguments.msg ] );
 	}
 
-	// The same helpers bound to one command name: `variables.out = variables.cli.scoped( "time" )`.
+	/**
+	 * Gives the same helpers bound to one command name: `variables.out = variables.cli.scoped( "time" )`.
+	 *
+	 * @param command The command words to bind.
+	 *
+	 * @return A bxos.util.Out for that command.
+	 */
 	function scoped( command ) {
 		return new bxos.util.Out( this, arguments.command );
 	}
 
-	// Prints a key/value listing as lines, or as the JSON envelope with --json.
+	/**
+	 * Prints a key/value listing as lines, or as the JSON envelope with --json.
+	 *
+	 * @param command The command words, used in the envelope.
+	 * @param asJson True to print the envelope (exit 0, the map as data) instead of lines.
+	 * @param map The struct to list.
+	 * @param suffix Text added after each value on a line, for example a unit.
+	 *
+	 * @return Nothing.
+	 */
 	function emitMap( command, asJson, map, suffix ) {
 		if ( asJson ) {
 			println( envelope( command, 0, map ) );

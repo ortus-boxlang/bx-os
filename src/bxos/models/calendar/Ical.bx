@@ -1,11 +1,19 @@
-// iCalendar (RFC 5545) reading for the agenda: the VEVENTs of .ics text, and their occurrences in a window, repeats included.
-// What is read: SUMMARY, LOCATION, DTSTART and DTEND (a DATE is all day; a time ending in Z is UTC and moved to this machine's clock by
-// the offset given; a TZID or a floating time is taken as local), DURATION when there is no DTEND, RRULE (FREQ DAILY, WEEKLY, MONTHLY or
-// YEARLY, INTERVAL, COUNT, UNTIL, and BYDAY for weekly rules), EXDATE, and STATUS:CANCELLED (left out).
-// Lines are unfolded and the text escapes (\n \, \; \\) are undone. Pure: no files, no clock; the caller gives the window and the offset.
+/**
+ * iCalendar (RFC 5545) reading for the agenda: the VEVENTs of .ics text, and their occurrences in a window, repeats included.
+ * What is read: SUMMARY, LOCATION, DTSTART and DTEND (a DATE is all day; a time ending in Z is UTC and moved to this machine's clock by
+ * the offset given; a TZID or a floating time is taken as local), DURATION when there is no DTEND, RRULE (FREQ DAILY, WEEKLY, MONTHLY or
+ * YEARLY, INTERVAL, COUNT, UNTIL, and BYDAY for weekly rules), EXDATE, and STATUS:CANCELLED (left out).
+ * Lines are unfolded and the text escapes (\n \, \; \\) are undone. Pure: no files, no clock; the caller gives the window and the offset.
+ */
 class Ical {
 
-	// The content lines with folding undone: a line that starts with a space or a tab continues the one before.
+	/**
+	 * Gives the content lines with folding undone: a line that starts with a space or a tab continues the one before.
+	 *
+	 * @param text The calendar text.
+	 *
+	 * @return An array of lines; empty lines are dropped.
+	 */
 	function unfold( text ) {
 		var t = replace( replace( arguments.text, chr( 13 ) & chr( 10 ), chr( 10 ), "all" ), chr( 13 ), chr( 10 ), "all" );
 		var out = [];
@@ -16,6 +24,13 @@ class Ical {
 		return out;
 	}
 
+	/**
+	 * Undoes the text escapes of a value: a backslash before n or N is a line feed, and before a comma, a semicolon or a backslash it is that character.
+	 *
+	 * @param v The escaped value.
+	 *
+	 * @return The plain text.
+	 */
 	function unescape( v ) {
 		var bs = chr( 92 );
 		var s = replace( arguments.v, bs & bs, chr( 1 ), "all" );
@@ -23,7 +38,14 @@ class Ical {
 		return replace( s, chr( 1 ), bs, "all" );
 	}
 
-	// "DTSTART;TZID=Europe/Madrid:20261123T090000" -> { name: "DTSTART", params: { TZID: "Europe/Madrid" }, value: "20261123T090000" }
+	/**
+	 * Splits a content line into its name, parameters and value.
+	 * "DTSTART;TZID=Europe/Madrid:20261123T090000" gives { name: "DTSTART", params: { TZID: "Europe/Madrid" }, value: "20261123T090000" }.
+	 *
+	 * @param line One unfolded content line.
+	 *
+	 * @return A struct { name, params, value }: the name and parameter names in upper case; all empty when the line has no colon.
+	 */
 	function prop( line ) {
 		var colon = find( ":", arguments.line );
 		if ( !colon ) return { name: "", params: {}, value: "" };
@@ -34,7 +56,15 @@ class Ical {
 		return { name: uCase( parts.len() ? parts[ 1 ] : "" ), params: params, value: mid( arguments.line, colon + 1, len( arguments.line ) ) };
 	}
 
-	// A DATE or DATE-TIME value -> { date, allDay } on this machine's clock (offsetMinutes is local minus UTC, for the values ending in Z).
+	/**
+	 * Reads a DATE or DATE-TIME value on this machine's clock.
+	 *
+	 * @param value The value, such as 20261123 or 20261123T090000Z.
+	 * @param params The parameters of the line (VALUE=DATE makes it a date).
+	 * @param offsetMinutes Local time minus UTC, in minutes, added to the values that end in Z.
+	 *
+	 * @return A struct { date, allDay }, or an empty struct when the value cannot be read.
+	 */
 	function parseTime( value, params, offsetMinutes ) {
 		var v = trim( arguments.value );
 		if ( ( arguments.params.VALUE ?: "" ) == "DATE" || reFind( "^[0-9]{8}$", v ) ) {
@@ -47,7 +77,13 @@ class Ical {
 		return { date: d, allDay: false };
 	}
 
-	// "PT1H30M", "P1D" -> minutes.
+	/**
+	 * Turns a duration such as "PT1H30M" or "P1D" into minutes (weeks, days, hours and minutes are read).
+	 *
+	 * @param v The duration text.
+	 *
+	 * @return The minutes, 0 when nothing is read.
+	 */
 	function durationMinutes( v ) {
 		var m = 0;
 		var s = uCase( arguments.v );
@@ -59,7 +95,15 @@ class Ical {
 		return m;
 	}
 
-	// The VEVENTs of a calendar text: [ { uid, summary, location, start, end, allDay, rrule, exdates, cancelled } ]
+	/**
+	 * Reads the VEVENTs of a calendar text. Events without a readable start are left out; nested components such as alarms are skipped.
+	 * A missing end is the start plus the DURATION, one day for an all-day event, else the start.
+	 *
+	 * @param text The calendar text.
+	 * @param offsetMinutes Local time minus UTC, in minutes, for the times that end in Z. Default 0.
+	 *
+	 * @return An array of structs { uid, summary, location, start, end, allDay, rrule, exdates, cancelled, minutes }.
+	 */
 	function events( text, offsetMinutes = 0 ) {
 		var out = [];
 		var cur = {};
@@ -91,7 +135,13 @@ class Ical {
 		return out;
 	}
 
-	// "FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE;UNTIL=20261231T000000Z" -> { freq, interval, count, until, byday: [ 1, 3 ] }
+	/**
+	 * Reads a repeat rule: "FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE;UNTIL=20261231T000000Z" gives { freq, interval, count, until, byday: [ 1, 3 ] }.
+	 *
+	 * @param v The RRULE value.
+	 *
+	 * @return A struct { freq, interval, count, until, byday }: interval at least 1, count 0 for no limit, until a date or "", byday the weekdays as numbers with Sunday as 0.
+	 */
 	function rrule( v ) {
 		var r = { freq: "", interval: 1, count: 0, until: "", byday: [] };
 		var days = [ "SU", "MO", "TU", "WE", "TH", "FR", "SA" ];
@@ -106,14 +156,33 @@ class Ical {
 		return r;
 	}
 
-	// Adds the occurrence starting at s when it is not excluded and overlaps [from, to).
+	/**
+	 * Adds the occurrence starting at s to out when it is not excluded and overlaps [from, to).
+	 *
+	 * @param out The array the occurrence is added to.
+	 * @param ev The event struct, as read by events().
+	 * @param s The start of this occurrence.
+	 * @param minutes The length of the occurrence in minutes.
+	 * @param from The start of the window.
+	 * @param to The end of the window, not included.
+	 *
+	 * @return Nothing.
+	 */
 	function take( out, ev, s, minutes, from, to ) {
 		var e = dateAdd( "n", arguments.minutes, arguments.s );
 		if ( arrayFind( arguments.ev.exdates, dateTimeFormat( arguments.s, "yyyyMMddHHmm" ) ) ) return;
 		if ( dateCompare( e, arguments.from ) > 0 && dateCompare( arguments.s, arguments.to ) < 0 ) arguments.out.append( { summary: arguments.ev.summary, location: arguments.ev.location, start: arguments.s, end: e, allDay: arguments.ev.allDay } );
 	}
 
-	// The occurrences of one event that overlap [from, to): [ { summary, location, start, end, allDay } ], at most 500 per event.
+	/**
+	 * Lists the occurrences of one event that overlap [from, to), at most 500 per event. Without a repeat rule that is the event itself, if it overlaps.
+	 *
+	 * @param ev The event struct, as read by events().
+	 * @param from The start of the window.
+	 * @param to The end of the window, not included.
+	 *
+	 * @return An array of structs { summary, location, start, end, allDay }.
+	 */
 	function occurrences( ev, from, to ) {
 		var out = [];
 		var len0 = dateDiff( "n", arguments.ev.start, arguments.ev.end );
@@ -143,7 +212,16 @@ class Ical {
 		return out;
 	}
 
-	// The agenda of several calendar texts: every occurrence in [from, to), soonest first, cancelled events left out.
+	/**
+	 * Gives the agenda of several calendar texts: every occurrence in [from, to), soonest first, cancelled events left out.
+	 *
+	 * @param texts An array of structs { text, calendar }: the .ics text and the name of its calendar.
+	 * @param from The start of the window.
+	 * @param to The end of the window, not included.
+	 * @param offsetMinutes Local time minus UTC, in minutes, for the times that end in Z. Default 0.
+	 *
+	 * @return An array of occurrences { summary, location, start, end, allDay, calendar }.
+	 */
 	function agenda( texts, from, to, offsetMinutes = 0 ) {
 		var out = [];
 		for ( var t in arguments.texts ) {

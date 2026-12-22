@@ -7,8 +7,14 @@
  * Used by bxos.commands.keys, bxos.models.keys.KeysService, KeysEditor, KeysSearch and the pages that show shortcuts.
  */
 class extends="bxos.core.BaseModel" {
-	// overrides: { rowId: "Super+Alt+K" } (read from the config file unless given; tests pass a struct).
-	// style: "traditional" | "mac" | a KeyStyle struct { style, keyboard, swap } (read from the config file unless given).
+	/**
+	 * Creates the shortcut table reader.
+	 *
+	 * @param overrides Struct of row id to key combination, for example { rowId: "Super+Alt+K" }; read from the config file when it is not a struct (tests pass a struct).
+	 * @param style "traditional", "mac" or a KeyStyle struct { style, keyboard, swap }; read from the config file when empty (default "").
+	 *
+	 * @return The table.
+	 */
 	function init( overrides = "", style = "" ) {
 		variables.overrides = isStruct( arguments.overrides ) ? arguments.overrides : loadOverrides();
 		var st = isStruct( arguments.style ) ? arguments.style : ( len( arguments.style ) ? { style: arguments.style, keyboard: "pc", swap: true } : new bxos.ui.app.KeyStyle().read() );
@@ -16,17 +22,35 @@ class extends="bxos.core.BaseModel" {
 		return this;
 	}
 
-	// The style that is on: { style, keyboard, swap }.
+	/**
+	 * Gives the style that is on.
+	 *
+	 * @return A struct { style, keyboard, swap }.
+	 */
 	function style() { return variables.keyStyle; }
 
+	/**
+	 * Gives the path of the overrides file.
+	 *
+	 * @return The path of shortcuts.json in the BxOS config folder.
+	 */
 	function overridesFile() { return new bxos.util.Env().config( "shortcuts.json" ); }
 
+	/**
+	 * Reads your overrides, written by `keys set`.
+	 *
+	 * @return Struct of row id to key combination.
+	 */
 	function loadOverrides() {
 		return new bxos.util.JsonStore().read( overridesFile() );
 	}
 
 	// ---- key combos ----
-	// Valid key names besides single letters and digits.
+	/**
+	 * Lists the valid key names besides single letters and digits.
+	 *
+	 * @return Array of key names, including the bare keys.
+	 */
 	function namedKeys() {
 		var out = [ "Space", "Tab", "Return", "Escape", "grave", "comma", "period", "slash", "minus", "equal", "Left", "Right", "Up", "Down",
 			"Delete", "Home", "End", "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12", "F23", "mouse_down", "mouse_up", "mouse:272", "mouse:273" ];
@@ -34,13 +58,23 @@ class extends="bxos.core.BaseModel" {
 		return out;
 	}
 
-	// Keys that need no modifier (media and hardware keys, Print).
+	/**
+	 * Lists the keys that need no modifier (media and hardware keys, Print).
+	 *
+	 * @return Array of key names.
+	 */
 	function bareKeys() {
 		return [ "Print", "XF86AudioRaiseVolume", "XF86AudioLowerVolume", "XF86AudioMute", "XF86AudioMicMute", "XF86MonBrightnessUp", "XF86MonBrightnessDown", "XF86PowerOff",
 			"XF86AudioPlay", "XF86AudioPause", "XF86AudioNext", "XF86AudioPrev", "XF86KbdBrightnessUp", "XF86KbdBrightnessDown" ];
 	}
 
-	// Parses "Super+Shift+V" into { ok, mods (SUPER, SHIFT, ALT, CTRL; sorted), key, error }. "`" and "Enter" are accepted spellings.
+	/**
+	 * Parses a combination such as "Super+Shift+V". "`" and "Enter" are accepted spellings, and a bare key needs no modifier.
+	 *
+	 * @param keys The combination, parts joined by +.
+	 *
+	 * @return A struct { ok, mods, key, error }: mods is the sorted array of SUPER, SHIFT, ALT and CTRL; error says why it is not valid.
+	 */
 	function parseKeys( keys ) {
 		var parts = listToArray( arguments.keys, "+", true );
 		if ( parts.len() == 1 && arrayFindNoCase( bareKeys(), trim( parts[ 1 ] ) ) > 0 ) return { ok: true, error: "", mods: [], key: bareKeys()[ arrayFindNoCase( bareKeys(), trim( parts[ 1 ] ) ) ] };
@@ -61,13 +95,25 @@ class extends="bxos.core.BaseModel" {
 		return { ok: true, error: "", mods: mods.sort( "text" ), key: key };
 	}
 
-	// The same combo as one comparable string, e.g. "ALT+SHIFT+SUPER+V".
+	/**
+	 * Turns a combination into one comparable string, for example "ALT+SHIFT+SUPER+V".
+	 *
+	 * @param keys The combination.
+	 *
+	 * @return The string, or "" when the combination is not valid.
+	 */
 	function normalize( keys ) {
 		var k = parseKeys( arguments.keys );
 		return k.ok ? k.mods.toList( "+" ) & "+" & ucase( k.key ) : "";
 	}
 
-	// The first argument of Hyprland's hl.bind for a combo: mainMod .. " + SHIFT + V".
+	/**
+	 * Builds the first argument of Hyprland's hl.bind for a combination: mainMod .. " + SHIFT + V".
+	 *
+	 * @param keys The combination.
+	 *
+	 * @return The Lua text.
+	 */
 	function hyprExpr( keys ) {
 		var k = parseKeys( arguments.keys );
 		var rest = [];
@@ -76,7 +122,13 @@ class extends="bxos.core.BaseModel" {
 		return arrayFind( k.mods, "SUPER" ) ? 'mainMod .. " + ' & rest.toList( " + " ) & '"' : '"' & rest.toList( " + " ) & '"';
 	}
 
-	// exec_cmd for a bxos command (PATH gets ~/.local/bin so the binary is found from a shortcut).
+	/**
+	 * Builds the exec_cmd for a bxos command (PATH gets ~/.local/bin so the binary is found from a shortcut).
+	 *
+	 * @param words The words after `bxos`.
+	 *
+	 * @return The Lua text.
+	 */
 	function execBxos( words ) {
 		return 'hl.dsp.exec_cmd([[sh -c ''PATH="$HOME/.local/bin:$PATH"; bxos ' & arguments.words & ''']])';
 	}
@@ -88,31 +140,77 @@ class extends="bxos.core.BaseModel" {
 	 */
 	function welcomeMarker() { return new bxos.models.config.ConfigService().stateDir() & "/welcome-done"; }
 
-	// A bind line for a row.
+	/**
+	 * Builds the bind line for a row.
+	 *
+	 * @param r A table row.
+	 *
+	 * @return The hl.bind Lua line.
+	 */
 	function bindLine( r ) {
 		return "hl.bind(" & hyprExpr( r.keys ) & ", " & r.dispatch & ( len( r.opts ) ? ", " & r.opts : "" ) & ")";
 	}
 
-	// Terminal window classes: in these, Cmd+C/V send Ctrl+Shift+C/V because plain Ctrl+C interrupts the running program.
+	/**
+	 * Lists the terminal window classes: in these, Cmd+C/V send Ctrl+Shift+C/V because plain Ctrl+C interrupts the running program.
+	 *
+	 * @return Array of window classes.
+	 */
 	function terminals() {
 		return [ "kitty", "Alacritty", "foot", "org.wezfurlong.wezterm", "com.mitchellh.ghostty", "org.kde.konsole", "konsole" ];
 	}
 
 	// ---- the table ----
-	// One row per action. keysBy has the keys of each style ("" = no key in that style); `keys` is the one of the style that is on.
-	//   kind remap      xremap rewrites the key before the compositor sees it (to, termTo: what it sends, in terminals)
-	//   kind hypr-bind  Hyprland only
-	// A bind has `dispatch` (Lua) and, when it runs a bxos command, `words` (`keys run ID` runs them); `opts` is the Lua options table or "".
+	/**
+	 * Builds one row of the table, one per action. keysBy has the keys of each style ("" = no key in that style); `keys` is the one of the style that is on.
+	 *   kind remap      xremap rewrites the key before the compositor sees it (to, termTo: what it sends, in terminals)
+	 *   kind hypr-bind  Hyprland only
+	 * A bind has `dispatch` (Lua) and, when it runs a bxos command, `words` (`keys run ID` runs them); `opts` is the Lua options table or "".
+	 *
+	 * @param id The row id.
+	 * @param group The group the shortcut is shown under.
+	 * @param action The text of what the shortcut does.
+	 * @param trad The key of the Traditional style.
+	 * @param mac The key of the Mac style.
+	 * @param kind "remap" or "hypr-bind".
+	 * @param dispatch The Lua dispatcher of a bind (default "").
+	 * @param words The bxos command words a bind runs (default "").
+	 * @param opts The Lua options table of a bind (default "").
+	 *
+	 * @return A struct { id, group, action, keysBy, kind, dispatch, words, opts }.
+	 */
 	function row( id, group, action, trad, mac, kind, dispatch = "", words = "", opts = "" ) {
 		return { id: arguments.id, group: arguments.group, action: arguments.action, keysBy: { traditional: arguments.trad, mac: arguments.mac }, kind: arguments.kind, dispatch: arguments.dispatch, words: arguments.words, opts: arguments.opts };
 	}
 
-	// A Hyprland binding that runs `bxos WORDS`.
+	/**
+	 * Builds a Hyprland binding that runs `bxos WORDS`.
+	 *
+	 * @param id The row id.
+	 * @param group The group the shortcut is shown under.
+	 * @param action The text of what the shortcut does.
+	 * @param trad The key of the Traditional style.
+	 * @param mac The key of the Mac style.
+	 * @param words The bxos command words.
+	 *
+	 * @return A table row of kind hypr-bind.
+	 */
 	function bx( id, group, action, trad, mac, words ) {
 		return row( arguments.id, arguments.group, arguments.action, arguments.trad, arguments.mac, "hypr-bind", execBxos( arguments.words ), arguments.words );
 	}
 
-	// A Cmd-style remap. universal: also on in the Traditional style (copy, paste, cut, select all).
+	/**
+	 * Builds a Cmd-style remap row, in the Editing group.
+	 *
+	 * @param id The row id.
+	 * @param action The text of what the shortcut does.
+	 * @param src The key of the Mac style, which xremap listens for.
+	 * @param to What xremap sends.
+	 * @param termTo What xremap sends in terminals.
+	 * @param universal true to also have the key in the Traditional style (copy, paste, cut, select all); default false.
+	 *
+	 * @return A table row of kind remap, with to and termTo added.
+	 */
 	function remap( id, action, src, to, termTo, universal = false ) {
 		var r = row( arguments.id, "Editing", arguments.action, arguments.universal ? arguments.src : "", arguments.src, "remap" );
 		r.to = arguments.to;
@@ -325,7 +423,11 @@ class extends="bxos.core.BaseModel" {
 		return rows;
 	}
 
-	// The rows of the style that is on: `keys` is that style's key, with your overrides laid over it (only bindings can be changed; remaps are xremap's).
+	/**
+	 * Gives the rows of the style that is on: `keys` is that style's key, with your overrides laid over it (only bindings can be changed; remaps are xremap's). It is built once.
+	 *
+	 * @return Array of rows.
+	 */
 	function table() {
 		if ( structKeyExists( variables, "cache" ) ) return variables.cache;
 		var rows = rawRows();
@@ -337,26 +439,46 @@ class extends="bxos.core.BaseModel" {
 		return rows;
 	}
 
-	// The bxos argv a row runs, or [] when it is a Lua dispatch.
+	/**
+	 * Gives the bxos command a row runs.
+	 *
+	 * @param id The row id.
+	 *
+	 * @return Array of the command words, or an empty array when the row is a Lua dispatch or the id is unknown.
+	 */
 	function argvOf( id ) {
 		for ( var r in table() ) if ( compare( r.id, arguments.id ) == 0 ) return len( r.words ) ? listToArray( r.words, " " ) : [];
 		return [];
 	}
 
-	// The rows you may change with `keys set`.
+	/**
+	 * Gives the rows you may change with `keys set`.
+	 *
+	 * @return Array of the rows that are not remaps.
+	 */
 	function editable() { return table().filter( function( r ) { return r.kind != "remap"; } ); }
 
-	// The table as text lines for `keys show`.
+	/**
+	 * Gives the table as lines for `keys show`.
+	 *
+	 * @return Array of structs { id, group, keys, custom, action, how, runs }.
+	 */
 	function show() {
 		return table().map( function( r ) {
 				return { id: r.id, group: r.group, keys: r.keys, custom: r.kind != "remap" && structKeyExists( variables.overrides, r.id ), action: r.action, how: r.kind == "remap" ? "xremap" : ( r.kind == "hypr-bind" ? "Hyprland binding" : "desktop binding" ), runs: len( r.words ) > 0 };
 			} );
 	}
 
-	// Double use of a combo: { within: [ { combo, ids } ], remapShadows: [ { id, combo, remap } ], user: [ { id, combo, file, line } ] }.
-	//   within         two bindings of this style share a combo
-	//   remapShadows   a binding on a key that xremap rewrites first, so it can never fire (remaps count only in the styles that have them)
-	//   user           a `hl.bind` line of your own files (userBinds: [ { combo, file, line } ], see KeysEditor) on a combo the table or a remap uses
+	/**
+	 * Finds double use of a combination.
+	 *   within         two bindings of this style share a combination
+	 *   remapShadows   a binding on a key that xremap rewrites first, so it can never fire (remaps count only in the styles that have them)
+	 *   user           a `hl.bind` line of your own files (userBinds: [ { combo, file, line } ], see KeysEditor) on a combination the table or a remap uses
+	 *
+	 * @param userBinds Array of structs { combo, file, line } from your own Hyprland files (default none).
+	 *
+	 * @return A struct { within: [ { combo, ids } ], remapShadows: [ { id, combo, remap } ], user: [ { id, combo, file, line } ] }.
+	 */
 	function conflicts( userBinds = [] ) {
 		var byCombo = {};
 		var remapBy = {};
@@ -406,18 +528,35 @@ class extends="bxos.core.BaseModel" {
 		return say( "ok", { target: arguments.target, text: text }, [ right( text, 1 ) == chr( 10 ) ? left( text, len( text ) - 1 ) : text ] );
 	}
 
+	/**
+	 * Lists the render targets.
+	 *
+	 * @return Array: xremap, hyprland.
+	 */
 	function targets() {
 		return [ "xremap", "hyprland" ];
 	}
 
-	// Rendered text for one target.
+	/**
+	 * Renders the text for one target. An unknown target throws.
+	 *
+	 * @param target "xremap" or "hyprland".
+	 *
+	 * @return The text of the file.
+	 */
 	function render( target ) {
 		if ( target == "xremap" ) return xremap();
 		if ( target == "hyprland" ) return hyprland();
 		throw( type = "Shortcuts.target", message = "Unknown target: " & target );
 	}
 
-	// The key a remap row listens for, in xremap's spelling: Super+C is Super-c.
+	/**
+	 * Gives the key a remap row listens for, in xremap's spelling: Super+C is Super-c.
+	 *
+	 * @param r A remap row.
+	 *
+	 * @return The key text.
+	 */
 	function xremapKey( r ) {
 		var k = parseKeys( r.keys );
 		var out = [];
@@ -602,20 +741,33 @@ class extends="bxos.core.BaseModel" {
 		return out.toList( chr( 10 ) ) & chr( 10 );
 	}
 
-	// The cycle of layouts as Lua strings: "dwindle", "master", ...
+	/**
+	 * Gives the cycle of layouts as Lua strings: "dwindle", "master", ...
+	 *
+	 * @return The strings joined by commas.
+	 */
 	function layoutListLua() {
 		var q = [];
 		for ( var n in new bxos.models.layout.HyprLayout().cycle() ) q.append( '"' & n & '"' );
 		return q.toList( ", " );
 	}
 
-	// The one line hyprland.lua needs to load the module above.
+	/**
+	 * Gives the one line hyprland.lua needs to load the module above.
+	 *
+	 * @return The Lua text, require("bxos").
+	 */
 	function hyprlandLoadLine() {
 		return 'require("bxos")';
 	}
 
-	// The files bxos manages for the shortcuts, in the config service entry shape (name, target, mode, content).
-	// They join `config list|diff|apply|restore`. The Hyprland file still has to be `source`d from hyprland.conf.
+	/**
+	 * Lists the files bxos manages for the shortcuts, in the config service entry shape. They join `config list|diff|apply|restore`. The Hyprland file still has to be `source`d from hyprland.conf.
+	 *
+	 * @param cfgHome The config folder, for example ~/.config.
+	 *
+	 * @return Array of structs { name, target, mode, content } for xremap, hypr-keys and xremap-service.
+	 */
 	function entries( cfgHome ) {
 		return [
 			{ name: "xremap", target: cfgHome & "/xremap/config.yml", mode: "644", content: xremap() },
@@ -624,7 +776,11 @@ class extends="bxos.core.BaseModel" {
 		];
 	}
 
-	// The systemd user unit that runs xremap with the shared config. Enabled by `setup xremap`.
+	/**
+	 * Renders the systemd user unit that runs xremap with the shared config. Enabled by `setup xremap`.
+	 *
+	 * @return The unit text.
+	 */
 	function xremapService() {
 		return new bxos.util.SystemdUnit().render( [
 				{ name: "Unit", lines: [ "Description=xremap key remapper (bxos)", "PartOf=graphical-session.target", "After=graphical-session.target" ] },

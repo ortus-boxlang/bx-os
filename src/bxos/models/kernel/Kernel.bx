@@ -7,6 +7,13 @@
  * Exit: 0 ok, 2 bad usage or a plan without --yes, 4 precondition, 6 a command failed.
  */
 class extends="bxos.core.BaseModel" {
+	/**
+	 * Creates the model.
+	 *
+	 * @param runner The process runner for bxos.util.Proc: "" for the real one, or a test runner (default "").
+	 *
+	 * @return This object.
+	 */
 	function init( runner = "" ) {
 		variables.out = outcome();
 		variables.proc = new bxos.util.Proc( arguments.runner );
@@ -14,20 +21,50 @@ class extends="bxos.core.BaseModel" {
 		return this;
 	}
 
-	// A plan without --yes, else the commands in order.
+	/**
+	 * Gives a plan without --yes, else runs the commands in order.
+	 *
+	 * @param cmd The command name (not used).
+	 * @param title What the change does, in a sentence for the plan.
+	 * @param cmds An array of argv arrays to run.
+	 * @param yes True to run the commands, false to only plan.
+	 * @param dry True for a dry run.
+	 * @param data Extra data for the result (default {}).
+	 *
+	 * @return The result struct of bxos.util.Mutation.run (commands run with a 900 second limit).
+	 */
 	function runPlan( cmd, title, cmds, yes, dry, data = {} ) {
 		return new bxos.util.Mutation( variables.out, variables.proc ).run( arguments.title, arguments.cmds, arguments.yes, arguments.dry, false, arguments.data, [], 900 );
 	}
 
+	/**
+	 * Says whether a package name looks like a kernel package.
+	 *
+	 * @param n The package name.
+	 *
+	 * @return True for linux, linux-NAME and the like, false for names that end in -headers.
+	 */
 	function kernelName( n ) { return reFind( "^linux(-[a-z0-9]+)*$", arguments.n ) > 0 && !reFind( "-headers$", arguments.n ); }
 
+	/**
+	 * Lists the installed kernel packages.
+	 *
+	 * @return An array of package names, without firmware, api headers, tools and docs packages.
+	 */
 	function installedKernels() {
 		var out = [];
 		for ( var n in variables.pacman.installedNames() ) if ( kernelName( n ) && !arrayFind( [ "linux-api-headers", "linux-firmware", "linux-firmware-whence", "linux-tools" ], n ) && !reFind( "^linux-(firmware|api|tools|atm|docs|lts-docs)", n ) ) out.append( n );
 		return out;
 	}
 
-	// Does `uname -r` belong to this kernel package? linux-cachyos-lts ends in -cachyos-lts, linux-zen in -zen, linux in -archN-N.
+	/**
+	 * Says whether `uname -r` belongs to a kernel package. linux-cachyos-lts ends in -cachyos-lts, linux-zen in -zen, linux in -archN-N.
+	 *
+	 * @param name The kernel package name.
+	 * @param run The text of `uname -r`.
+	 *
+	 * @return True when the running kernel is this package; false when run is empty.
+	 */
 	function runningKernelIs( name, run ) {
 		if ( !len( arguments.run ) ) return false;
 		if ( arguments.name == "linux" ) return reFind( "-arch[0-9]", arguments.run ) > 0;
@@ -35,6 +72,15 @@ class extends="bxos.core.BaseModel" {
 		return len( arguments.run ) >= len( sfx ) && right( arguments.run, len( sfx ) ) == sfx;
 	}
 
+	/**
+	 * Runs `bxos kernel`: list, install or remove a kernel.
+	 *
+	 * @param words The words after "kernel": a verb (list when empty) and, for install and remove, the kernel package name.
+	 * @param yes True to apply a change (install or remove); false gives a plan.
+	 * @param dry True for a dry run.
+	 *
+	 * @return The result struct: a precondition failure off Arch, a usage failure for bad words, the list data { running, installed, available }, or the result of the install or remove plan. Removing the running kernel or the last one is refused.
+	 */
 	function kernel( words, yes, dry ) {
 		if ( new bxos.util.Distro().family() != "arch" ) return variables.out.fail( "precondition", "bxos kernel manages the CachyOS and Arch kernels; on " & new bxos.util.Distro().prettyName() & " use its own tools (YaST or zypper, apt)" );
 		var verb = arguments.words.len() ? arguments.words[ 1 ] : "list";

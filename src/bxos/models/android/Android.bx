@@ -31,10 +31,11 @@ class extends="bxos.core.BaseModel" {
 	// ---- parsers (pure) ----
 
 	/**
-	 * `waydroid status` as a struct.
+	 * Reads the text of `waydroid status` into a struct.
 	 *
-	 * @param text The text.
-	 * @return The result.
+	 * @param text The output of `waydroid status` (lines "Key: value").
+	 *
+	 * @return A struct { session, container, vendor, ip, wayland, running }: the values of those lines (empty when missing); running is true when the session is RUNNING.
 	 */
 	struct function statusFrom( required string text ) {
 		var out = { session: "", container: "", vendor: "", ip: "", wayland: "", running: false };
@@ -54,10 +55,11 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * `waydroid app list` as [ { name, package, categories } ], by name.
+	 * Reads the text of `waydroid app list` into a list of apps, by name.
 	 *
-	 * @param text The text.
-	 * @return The result.
+	 * @param text The output of `waydroid app list`: "Name: X", "packageName: Y" and tab-indented category lines, repeated per app.
+	 *
+	 * @return An array of structs { name, package, categories }, sorted by name without regard to case.
 	 */
 	array function appsFrom( required string text ) {
 		var apps = [];
@@ -76,10 +78,11 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * VANILLA, FOSS or GAPPS from waydroid.cfg's system_ota line, or "".
+	 * Reads the image type (VANILLA, FOSS or GAPPS) from waydroid.cfg's system_ota line.
 	 *
-	 * @param cfg The cfg.
-	 * @return The result.
+	 * @param cfg The text of waydroid.cfg.
+	 *
+	 * @return The type in upper case, or "" when there is no such line.
 	 */
 	string function imageFrom( required string cfg ) {
 		var m = reFind( "system_ota\s*=\s*\S*/([A-Za-z]+)\.json", arguments.cfg, 1, true );
@@ -87,12 +90,13 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * Whether the kernel has the binder driver, from its config, /proc/filesystems and whether a module is installed.
+	 * Says whether the kernel has the binder driver, from its config, /proc/filesystems and whether a module is installed.
 	 *
-	 * @param config The config.
-	 * @param filesystems The filesystems.
-	 * @param moduleFound The moduleFound.
-	 * @return The result.
+	 * @param config The kernel config text (from /proc/config.gz), or "".
+	 * @param filesystems The text of /proc/filesystems.
+	 * @param moduleFound True when a binder module is installed.
+	 *
+	 * @return A struct { ok, how }: how is "built in", "a module" or "binderfs", and "" when ok is false.
 	 */
 	struct function binderFrom( required string config, required string filesystems, required boolean moduleFound ) {
 		if ( reFind( "(?m)^CONFIG_ANDROID_BINDER_IPC=y", arguments.config ) ) return { ok: true, how: "built in" };
@@ -105,33 +109,34 @@ class extends="bxos.core.BaseModel" {
 	// ---- what this machine has ----
 
 	/**
-	 * Waydroid dir.
+	 * Gives the folder where Waydroid keeps its images and config: BXOS_WAYDROID_DIR, else /var/lib/waydroid.
 	 *
-	 * @return The result.
+	 * @return The path, without a trailing slash.
 	 */
 	string function waydroidDir() { return reReplace( variables.env.get( "BXOS_WAYDROID_DIR", "/var/lib/waydroid" ), "/+$", "" ); }
 
 	/**
-	 * Is wayland.
+	 * Says whether this is a Wayland session (XDG_SESSION_TYPE is wayland, or WAYLAND_DISPLAY is set).
 	 *
-	 * @return The result.
+	 * @return True when it is.
 	 */
 	boolean function isWayland() { return variables.env.get( "XDG_SESSION_TYPE", "" ) == "wayland" || len( variables.env.get( "WAYLAND_DISPLAY", "" ) ) > 0; }
 
 	/**
-	 * Read text.
+	 * Reads a text file without failing.
 	 *
-	 * @param path The path.
-	 * @return The result.
+	 * @param path The file.
+	 *
+	 * @return The text, or "" when the file is missing or cannot be read.
 	 */
 	string function readText( required string path ) {
 		try { return fileExists( arguments.path ) ? fileRead( arguments.path ) : ""; } catch ( any e ) { return ""; }
 	}
 
 	/**
-	 * Binder.
+	 * Checks this machine for the binder driver (zcat /proc/config.gz, modinfo, /proc/filesystems).
 	 *
-	 * @return The result.
+	 * @return The struct of binderFrom(): { ok, how }.
 	 */
 	struct function binder() {
 		var cfg = variables.proc.exec( [ "sh", "-c", "zcat /proc/config.gz 2>/dev/null" ], 10 );
@@ -140,17 +145,18 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * Supported.
+	 * Says whether Waydroid is offered on a distribution (everything but openSUSE).
 	 *
-	 * @param distro The distro.
-	 * @return The result.
+	 * @param distro The catalog name of the distribution, for example "suse".
+	 *
+	 * @return False for "suse", otherwise true.
 	 */
 	boolean function supported( required string distro ) { return arguments.distro != "suse"; }
 
 	/**
-	 * Facts.
+	 * Collects what this machine has: distribution, Wayland, binder, whether Waydroid is installed and set up, its image and its session state.
 	 *
-	 * @return The result.
+	 * @return A struct { distro, supported, wayland, binder, installed, initialized, image, session, container, running, ip }.
 	 */
 	struct function facts() {
 		var d = new bxos.util.Distro().catalogName();
@@ -166,24 +172,26 @@ class extends="bxos.core.BaseModel" {
 	// ---- the plan (pure) ----
 
 	/**
-	 * Image label.
+	 * Gives the words for an image type.
 	 *
-	 * @param image The image.
-	 * @return The result.
+	 * @param image VANILLA, FOSS or GAPPS.
+	 *
+	 * @return "Google Play" for GAPPS, "open source apps only" for FOSS, otherwise "vanilla, no Google".
 	 */
 	string function imageLabel( required string image ) {
 		return arguments.image == "GAPPS" ? "Google Play" : ( arguments.image == "FOSS" ? "open source apps only" : "vanilla, no Google" );
 	}
 
 	/**
-	 * The steps that make Android work from what is there now: [ { title, argv, live, detach } ].
+	 * Works out the steps that make Android work from what is there now: add the Waydroid repository on Debian and Ubuntu, install Waydroid, download the image, enable the container service and start the session.
 	 *
-	 * @param distro The distro.
-	 * @param image The image.
-	 * @param installed The installed.
-	 * @param initialized The initialized.
-	 * @param currentImage The currentImage.
-	 * @return The result.
+	 * @param distro The catalog name of the distribution.
+	 * @param image The image to set up: VANILLA, FOSS or GAPPS.
+	 * @param installed True when Waydroid is installed.
+	 * @param initialized True when an image is already set up (a different image is then replaced with -f).
+	 * @param currentImage The image that is set up now ("" for none).
+	 *
+	 * @return An array of steps { title, argv, live, detach }; live steps run on the terminal and a detach step runs in the background.
 	 */
 	array function setupSteps( required string distro, required string image, required boolean installed, required boolean initialized, required string currentImage ) {
 		var steps = [];
@@ -204,20 +212,22 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * The program for the step, run in the background so it outlives this command.
+	 * Wraps a program so it runs in the background and outlives this command.
 	 *
-	 * @param argv The argv.
-	 * @return The result.
+	 * @param argv The program and its arguments.
+	 *
+	 * @return The argv of a shell that starts it with setsid.
 	 */
 	array function detached( required array argv ) {
 		return [ "sh", "-c", "setsid -f " & arguments.argv.toList( " " ) & " >/dev/null 2>&1 </dev/null" ];
 	}
 
 	/**
-	 * Runs a step on the terminal (sudo can ask for a password, a download shows its progress): its exit code.
+	 * Runs a step on the terminal (sudo can ask for a password, a download shows its progress).
 	 *
-	 * @param argv The argv.
-	 * @return The result.
+	 * @param argv The program and its arguments.
+	 *
+	 * @return The exit code.
 	 */
 	numeric function runLive( required array argv ) {
 		var rest = [];
@@ -227,10 +237,11 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * Waits up to `seconds` for the session to run.
+	 * Waits up to a number of seconds for the session to run, asking `waydroid status` once a second.
 	 *
-	 * @param seconds The seconds.
-	 * @return The result.
+	 * @param seconds The most seconds to wait.
+	 *
+	 * @return True when the session runs, false when it does not in time.
 	 */
 	boolean function waitRunning( required numeric seconds ) {
 		for ( var i = 1; i <= arguments.seconds; i++ ) {
@@ -243,9 +254,9 @@ class extends="bxos.core.BaseModel" {
 	// ---- status ----
 
 	/**
-	 * Status.
+	 * Shows whether Android is set up, its image and session, and whether this machine can run it.
 	 *
-	 * @return The result.
+	 * @return The recorded result (ok) with the data of facts().
 	 */
 	function status() {
 		var f = facts();
@@ -266,12 +277,14 @@ class extends="bxos.core.BaseModel" {
 	// ---- setup ----
 
 	/**
-	 * Setup.
+	 * Sets Android up with Waydroid: the steps of setupSteps(), run after the plan is accepted.
+	 * Refused where Waydroid is not offered, without a Wayland session, or without a binder driver.
 	 *
-	 * @param vanilla The vanilla.
-	 * @param yes The yes.
-	 * @param dry The dry.
-	 * @return The result.
+	 * @param vanilla True for the vanilla image (no Google); false for the Google Play image.
+	 * @param yes True to apply; without it the plan is recorded.
+	 * @param dry True to show the plan and change nothing.
+	 *
+	 * @return The recorded result: ok with data { image, running } (or the facts when it is already set up and running), a plan, a precondition or a failure naming the step that failed.
 	 */
 	function setup( vanilla, yes, dry ) {
 		var f = facts();
@@ -301,10 +314,11 @@ class extends="bxos.core.BaseModel" {
 	// ---- start, stop ----
 
 	/**
-	 * Need set up.
+	 * Checks that Android is set up.
 	 *
-	 * @param f The f.
-	 * @return The result.
+	 * @param f The struct of facts().
+	 *
+	 * @return The recorded precondition result when Waydroid is not installed or has no image, otherwise 0.
 	 */
 	function needSetUp( f ) {
 		if ( !arguments.f.installed || !arguments.f.initialized ) return variables.out.precondition( "Android is not set up: bxos android setup --yes", false );
@@ -312,9 +326,9 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * Start.
+	 * Starts the Android session and waits up to 25 seconds for it.
 	 *
-	 * @return The result.
+	 * @return The recorded result: ok, a precondition when Android is not set up, or a failure when the session did not start.
 	 */
 	function start() {
 		var f = facts();
@@ -328,9 +342,9 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * Stop.
+	 * Stops the Android session.
 	 *
-	 * @return The result.
+	 * @return The recorded result: ok (also when it was already stopped), a precondition when Waydroid is not installed, or a failure.
 	 */
 	function stop() {
 		var f = facts();
@@ -344,9 +358,9 @@ class extends="bxos.core.BaseModel" {
 	// ---- apps ----
 
 	/**
-	 * The apps, or { error } when Android is not running.
+	 * Reads the apps of the running Android.
 	 *
-	 * @return The result.
+	 * @return A struct { apps } (see appsFrom), or { error } when Android is not set up or not running.
 	 */
 	function appList() {
 		var f = facts();
@@ -358,9 +372,9 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * Apps.
+	 * Lists the apps for `android apps`.
 	 *
-	 * @return The result.
+	 * @return The recorded result: ok with data { apps }, or a precondition when Android is not set up or not running.
 	 */
 	function apps() {
 		var l = appList();
@@ -372,11 +386,12 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * The package for what you typed: a package name, an app's name, or a part of a name that matches one app.
+	 * Finds the app for what you typed: a package name, an app's name, or a part of a name that matches one app.
 	 *
-	 * @param array The array.
-	 * @param string The string.
-	 * @return The result.
+	 * @param apps The apps from appList().
+	 * @param typed What was typed.
+	 *
+	 * @return A struct { app } for the one match, or { error } when none or several match.
 	 */
 	function resolveApp( required array apps, required string typed ) {
 		var t = trim( arguments.typed );
@@ -389,10 +404,11 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * Open.
+	 * Opens an app, or the whole Android screen when no app is named. It starts Android first when it is not running.
 	 *
-	 * @param app The app.
-	 * @return The result.
+	 * @param app The app name or package, or a part of its name; empty opens the full UI.
+	 *
+	 * @return The recorded result: ok with data { opened, name }, a usage result when the name matches no app or several, or a precondition.
 	 */
 	function open( app ) {
 		var f = facts();
@@ -415,12 +431,13 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * Install.
+	 * Installs an .apk file into Android.
 	 *
-	 * @param file The file.
-	 * @param yes The yes.
-	 * @param dry The dry.
-	 * @return The result.
+	 * @param file The path of the .apk file.
+	 * @param yes True to apply; without it the plan is recorded.
+	 * @param dry True to show the plan and change nothing.
+	 *
+	 * @return The recorded result: ok with data { file }, a plan, a usage result for a missing or wrong file, a precondition when Android is not running, or a failure.
 	 */
 	function install( file, yes, dry ) {
 		var f = arguments.file;
@@ -439,10 +456,11 @@ class extends="bxos.core.BaseModel" {
 	// ---- Google Play ----
 
 	/**
-	 * The Android ID in what `sqlite3` printed: a long number, or "".
+	 * Reads the Android ID in what `sqlite3` printed.
 	 *
-	 * @param text The text.
-	 * @return The result.
+	 * @param text The output of the query.
+	 *
+	 * @return The first line that is a number of 10 digits or more, or "".
 	 */
 	string function androidIdFrom( required string text ) {
 		for ( var line in listToArray( arguments.text, chr( 10 ) ) ) if ( reFind( "^[0-9]{10,}$", trim( line ) ) ) return trim( line );
@@ -450,10 +468,11 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * Register.
+	 * Shows the Android ID of this device so it can be registered for Google Play (only for the Google Play image).
 	 *
-	 * @param openPage The openPage.
-	 * @return The result.
+	 * @param openPage True to open the registration page in the browser.
+	 *
+	 * @return The recorded result: ok with data { android_id, url }, or a precondition (not set up, not the Google Play image, not running, no ID yet).
 	 */
 	function register( openPage ) {
 		var f = facts();
@@ -476,9 +495,9 @@ class extends="bxos.core.BaseModel" {
 	// ---- remove ----
 
 	/**
-	 * The folders --data deletes, those that exist (all fixed names).
+	 * Lists the folders that --data deletes, those that exist (all fixed names).
 	 *
-	 * @return The result.
+	 * @return An array of paths: the Waydroid folder and the Waydroid folders in the home folder.
 	 */
 	array function dataPaths() {
 		var h = variables.env.home();
@@ -488,12 +507,13 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * Remove.
+	 * Removes Android: stops the session and the container service, removes the Waydroid package, and with data also deletes its images and data.
 	 *
-	 * @param data The data.
-	 * @param yes The yes.
-	 * @param dry The dry.
-	 * @return The result.
+	 * @param data True to delete the images and data too.
+	 * @param yes True to apply; without it the plan is recorded.
+	 * @param dry True to show the plan and change nothing.
+	 *
+	 * @return The recorded result: ok with data { removed, data } (removed is false when nothing was set up), a plan, or a failure naming the step.
 	 */
 	function remove( data, yes, dry ) {
 		var f = facts();

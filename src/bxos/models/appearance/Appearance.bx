@@ -47,22 +47,42 @@ class extends="bxos.core.BaseModel" {
 		return this;
 	}
 
+	/**
+	 * Gives the config folder.
+	 *
+	 * @return The config folder, for example ~/.config.
+	 */
 	function cfg() { return variables.config.cfgHome(); }
+	/**
+	 * Gives the path of the file that remembers the appearance choices.
+	 *
+	 * @return The path of bxos/appearance.json in the config folder.
+	 */
 	function stateFile() { return cfg() & "/bxos/appearance.json"; }
+	/**
+	 * Gives the path of the generated Hyprland look file.
+	 *
+	 * @return The path of bxos/theme/look.lua in the config folder.
+	 */
 	function lookFile() { return cfg() & "/bxos/theme/look.lua"; }
+	/**
+	 * Gives the name of the Noctalia bar the settings are written for.
+	 *
+	 * @return "main".
+	 */
 	function bar() { return "main"; }
 
 	/**
-	 * Nerd Font families and the Arch package of each (the table is bxos.models.theme.Fonts, a leaf class `theme set` can read too).
+	 * Lists the Nerd Font families and the Arch package of each (the table is bxos.models.theme.Fonts, a leaf class `theme set` can read too).
 	 *
-	 * @return The result.
+	 * @return Array of structs from Fonts.list(), each with id, label, family and pkg.
 	 */
 	function fonts() { return new bxos.models.theme.Fonts().list(); }
 
 	/**
-	 * Noctalia clock formats (std::format chrono tokens: {:%H:%M}); id, label, format. The stacked formats of Omarchy are not offered: Noctalia stacks by itself on vertical bars (vertical_format).
+	 * Lists the Noctalia clock formats (std::format chrono tokens: {:%H:%M}). The stacked formats of Omarchy are not offered: Noctalia stacks by itself on vertical bars (vertical_format).
 	 *
-	 * @return The result.
+	 * @return Array of structs { id, label, format }.
 	 */
 	function clocks() {
 		var c = function( id, label, fmt ) { return { id: id, label: label, format: fmt }; };
@@ -75,20 +95,54 @@ class extends="bxos.core.BaseModel" {
 		];
 	}
 
+	/**
+	 * Gives the bar styles and the background opacity and blur each one sets.
+	 *
+	 * @return A struct of style name (opaque, glassy, clear) to { opacity, blur }, as text values for Noctalia.
+	 */
 	function styles() { return { opaque: { opacity: "1.0", blur: "false" }, glassy: { opacity: "0.55", blur: "true" }, clear: { opacity: "0.0", blur: "false" } }; }
+	/**
+	 * Gives the window opacity presets.
+	 *
+	 * @return A struct of preset name (opaque, transparent, glassy) to { active, inactive, blur }.
+	 */
 	function opacities() { return { opaque: { active: "1.0", inactive: "1.0", blur: false }, transparent: { active: "0.92", inactive: "0.85", blur: true }, glassy: { active: "0.8", inactive: "0.72", blur: true } }; }
+	/**
+	 * Lists the sides of the screen a bar or dock can sit on.
+	 *
+	 * @return Array: top, bottom, left, right.
+	 */
 	function sides() { return [ "top", "bottom", "left", "right" ]; }
 
 	// ---- state ----
+	/**
+	 * Reads the remembered appearance choices.
+	 *
+	 * @return A struct { font, ui_font, rendering, bar, dock, windows, animations, layout }, with empty values when nothing was saved.
+	 */
 	function readState() {
 		return new bxos.util.JsonStore().read( stateFile(), { font: "", ui_font: "", rendering: "", bar: {}, dock: {}, windows: {}, animations: "", layout: "" } );
 	}
 
+	/**
+	 * Saves the appearance choices.
+	 *
+	 * @param s The struct of choices, as readState() gives.
+	 *
+	 * @return Nothing.
+	 */
 	function writeState( s ) {
 		new bxos.util.JsonStore().write( "appearance-state", stateFile(), arguments.s );
 	}
 
 	// ---- appliers ----
+	/**
+	 * Runs `noctalia msg` with some words.
+	 *
+	 * @param words Array of the words after `noctalia msg`.
+	 *
+	 * @return A struct { exitCode, output }; exit code 127 when Noctalia is not installed.
+	 */
 	function noctalia( words ) {
 		if ( !variables.proc.has( "noctalia" ) ) return { exitCode: 127, output: "noctalia was not found" };
 		var argv = [ "noctalia", "msg" ];
@@ -97,14 +151,21 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * PATH VALUE (a TOML value: strings are written with single quotes inside, as `config-set shell.font_family "'Noto Sans'"`).
+	 * Sets one Noctalia config value with `noctalia msg config-set`. The value is a TOML value: strings are written with single quotes inside, as `config-set shell.font_family "'Noto Sans'"`.
 	 *
-	 * @param path The path.
-	 * @param value The value.
+	 * @param path The config path, for example shell.font_family.
+	 * @param value The TOML value as text.
 	 *
-	 * @return The result.
+	 * @return A struct { exitCode, output }, as noctalia() gives.
 	 */
 	function cfgSet( path, value ) { return noctalia( [ "config-set", arguments.path, arguments.value ] ); }
+	/**
+	 * Writes a text as a TOML literal string.
+	 *
+	 * @param text The text.
+	 *
+	 * @return The quoted TOML text.
+	 */
 	function q( text ) { return new bxos.util.Toml().literal( arguments.text ); }
 
 	/**
@@ -156,11 +217,11 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * Writes look.lua and reloads Hyprland. Returns "reloaded", "written" (no Hyprland running) or "failed".
+	 * Writes look.lua and reloads Hyprland.
 	 *
-	 * @param s The s.
+	 * @param s The saved appearance settings, as readState() gives.
 	 *
-	 * @return The result.
+	 * @return "reloaded", "written" (no Hyprland running) or "failed".
 	 */
 	function applyLook( s ) {
 		var e = { name: "appearance-look", target: lookFile(), mode: "644", content: lookLua( arguments.s ) };
@@ -169,11 +230,29 @@ class extends="bxos.core.BaseModel" {
 		return "written";
 	}
 
+	/**
+	 * Tells whether a font family is installed, by asking fontconfig.
+	 *
+	 * @param family The family name; a part of the name that matches is enough.
+	 *
+	 * @return true when fc-list lists it, otherwise false.
+	 */
 	function installedFamily( family ) {
 		return variables.proc.exec( [ "sh", "-c", 'fc-list : family | grep -qiF -- "$1"', "_", arguments.family ], 20 ).exitCode == 0;
 	}
 
 	// ---- commands ----
+	/**
+	 * Builds the result of a setting change and records it for printing.
+	 *
+	 * @param setting The name of the setting, for example "bar position".
+	 * @param value The value that was set.
+	 * @param applied Struct of where it was applied and how (for example noctalia, hyprland).
+	 * @param notes Array of note lines to print after the applied lines.
+	 * @param dry true when this was a dry run.
+	 *
+	 * @return The recorded result: exit code 0 and the data { setting, value, applied, notes }.
+	 */
 	function result( setting, value, applied, notes, dry ) {
 		var data = { setting: arguments.setting, value: arguments.value, applied: arguments.applied, notes: arguments.notes };
 		var lines = [ arguments.setting & ": " & arguments.value ];
@@ -270,11 +349,11 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * The current value of one bar or dock setting: Noctalia's live value, else what bxos remembered, else "".
+	 * Reads the current value of one bar or dock setting: Noctalia's live value, else what bxos remembered, else "".
 	 *
-	 * @def One entry of AppearanceKeys.list().
-	 * @group "bar" or "dock".
-	 * @s The saved appearance state.
+	 * @param def One entry of AppearanceKeys.list().
+	 * @param group "bar" or "dock".
+	 * @param s The saved appearance state.
 	 *
 	 * @return A boolean, a number or text, or "" when nothing knows it.
 	 */
@@ -295,9 +374,9 @@ class extends="bxos.core.BaseModel" {
 	 * Position is changed through the existing position verbs so their remembered state stays one. Every other change is remembered under
 	 * the group's custom settings in appearance.json and pushed with `noctalia msg config-set`, so `appearance apply` restores it.
 	 *
-	 * @group "bar" or "dock".
-	 * @args The words after the group: get [KEY] or set KEY VALUE.
-	 * @dry True to show the commands without running them.
+	 * @param group "bar" or "dock".
+	 * @param args The words after the group: get [KEY] or set KEY VALUE.
+	 * @param dry True to show the commands without running them.
 	 *
 	 * @return The exit code: 0 done, 2 usage or a value outside its limits, 4 no such setting.
 	 */
@@ -333,8 +412,8 @@ class extends="bxos.core.BaseModel" {
 	/**
 	 * `appearance dock background clear|glass|solid`: the dock's see-through look in one step.
 	 *
-	 * @args The words after `dock`: background and the preset.
-	 * @dry True to show the commands without running them.
+	 * @param args The words after `dock`: background and the preset.
+	 * @param dry True to show the commands without running them.
 	 *
 	 * @return The exit code: 0 done, 2 an unknown preset.
 	 */
@@ -564,6 +643,14 @@ class extends="bxos.core.BaseModel" {
 		return result( label, x, applied, notes, false );
 	}
 
+	/**
+	 * `appearance animations on|off`: turns the window animations of Hyprland and the shell animations of Noctalia on or off.
+	 *
+	 * @param args One word: on or off.
+	 * @param dry True to show what would be done without changing anything.
+	 *
+	 * @return The recorded result: exit code 0 when it was done or planned, 2 for bad usage.
+	 */
 	function animationsCommand( args, dry ) {
 		if ( arguments.args.len() != 1 || !arrayFind( [ "on", "off" ], arguments.args[ 1 ] ) ) return variables.out.fail( "usage", "Usage: bxos appearance animations ... (bxos help appearance lists every form)");
 		var on = arguments.args[ 1 ] == "on";
@@ -609,10 +696,24 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	// ---- font ----
+	/**
+	 * Lists the Nerd Fonts with whether each family is installed.
+	 *
+	 * @return Array of structs from fonts() with installed added.
+	 */
 	function fontRows() {
 		return fonts().map( function( f ) { var r = duplicate( f ); r.installed = installedFamily( f.family ); return r; } );
 	}
 
+	/**
+	 * `appearance font list | NAME | install NAME`: lists the coding fonts, installs one, or sets the coding font.
+	 *
+	 * @param args The words after `font`: list, install ID, or an id or installed family name.
+	 * @param dry True to show what would be done without changing anything.
+	 * @param yes True when --yes was typed (apply the change).
+	 *
+	 * @return The recorded result: exit code 0 done, 2 unknown font, 4 a font that is not installed or not packaged here; an install returns the package model's result.
+	 */
 	function fontCommand( args, dry, yes = false ) {
 		var v = arguments.args.len() ? arguments.args[ 1 ] : "";
 		if ( v == "list" || !len( v ) ) {
@@ -647,6 +748,11 @@ class extends="bxos.core.BaseModel" {
 		return result( "font", family, applied, notes, false );
 	}
 
+	/**
+	 * Lists the interface fonts with whether each family is installed.
+	 *
+	 * @return Array of structs from Fonts.uiList() with installed added.
+	 */
 	function uiFontRows() {
 		return new bxos.models.theme.Fonts().uiList().map( function( f ) { var r = duplicate( f ); r.installed = installedFamily( f.family ); return r; } );
 	}
@@ -654,11 +760,11 @@ class extends="bxos.core.BaseModel" {
 	/**
 	 * `appearance ui-font list | ID | install ID`: the font of the bar, panels and GTK apps.
 	 *
-	 * @param args The args.
+	 * @param args The words after `ui-font`: list, install ID, or an id or installed family name.
 	 * @param dry True to show what would be done without changing anything.
 	 * @param yes True when --yes was typed (apply the change).
 	 *
-	 * @return The result recorded for the command to print (see bxos.core.Outcome).
+	 * @return The result recorded for the command to print (see bxos.core.Outcome); an install returns the package model's result.
 	 */
 	function uiFontCommand( args, dry, yes = false ) {
 		var v = arguments.args.len() ? arguments.args[ 1 ] : "";
@@ -691,12 +797,17 @@ class extends="bxos.core.BaseModel" {
 		return result( "ui-font", family, applied, [], false );
 	}
 
+	/**
+	 * Gives the path of the fontconfig file that holds the font rendering choice.
+	 *
+	 * @return The path of fontconfig/conf.d/60-bxos-rendering.conf in the config folder.
+	 */
 	function renderingFile() { return cfg() & "/fontconfig/conf.d/60-bxos-rendering.conf"; }
 
 	/**
-	 * `appearance font-rendering default|smooth|crisp|sharp|status`.
+	 * `appearance font-rendering default|smooth|crisp|sharp|status`: how text is drawn.
 	 *
-	 * @param args The args.
+	 * @param args One word: a rendering name or status (default status).
 	 * @param dry True to show what would be done without changing anything.
 	 *
 	 * @return The result recorded for the command to print (see bxos.core.Outcome).
@@ -751,9 +862,9 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * The current theme's backgrounds folder ("" when it has none).
+	 * Reads the current theme's backgrounds folder.
 	 *
-	 * @return The result.
+	 * @return The folder path, or "" when the theme has none.
 	 */
 	function readThemeState() {
 		try {

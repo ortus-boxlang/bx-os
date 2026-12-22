@@ -1,14 +1,24 @@
-// Runs the Control Center, one terminal for all BxOS screens: `bxos tui [PAGE] [--demo]`.
-//   bxos tui                open the Control Center on the Dashboard, sidebar open
-//   bxos tui PAGE           open that page with the sidebar collapsed, like an app of its own (\ or Ctrl+b opens it)
-//   bxos tui list           the page ids (--json for scripts)
-//   bxos tui PAGE --json    print that page's data and exit (no terminal needed), for scripts and tests
-//   --sidebar / --no-sidebar force the sidebar open or collapsed at the start
-//   --demo                   made-up data, nothing is run
-// A page can send you to a full screen such as BxTimeMachine (`launch`); when you leave it you come back to the same page.
-// Everything that changes something shows the plan first (the same command with --dry-run), and only a y runs it.
-// Exit: 0 after leaving, 2 for an unknown page or usage, 4 when there is no terminal.
+/**
+ * Runs the Control Center, one terminal for all BxOS screens: `bxos tui [PAGE] [--demo]`.
+ *   bxos tui                open the Control Center on the Dashboard, sidebar open
+ *   bxos tui PAGE           open that page with the sidebar collapsed, like an app of its own (\ or Ctrl+b opens it)
+ *   bxos tui list           the page ids (--json for scripts)
+ *   bxos tui PAGE --json    print that page's data and exit (no terminal needed), for scripts and tests
+ *   --sidebar / --no-sidebar force the sidebar open or collapsed at the start
+ *   --demo                   made-up data, nothing is run
+ * A page can send you to a full screen such as BxTimeMachine (`launch`); when you leave it you come back to the same page.
+ * Everything that changes something shows the plan first (the same command with --dry-run), and only a y runs it.
+ * Exit: 0 after leaving, 2 for an unknown page or usage, 4 when there is no terminal.
+ */
 class ControlCenter {
+	/**
+	 * Creates the Control Center.
+	 *
+	 * @param cli The bxos.util.Cli of this run.
+	 * @param runner A runner function for tests, given to the data providers. Default "" runs commands for real.
+	 *
+	 * @return The Control Center.
+	 */
 	function init( cli, runner = "" ) {
 		variables.proc = new bxos.util.Proc();
 		variables.environ = new bxos.util.Env();
@@ -17,9 +27,20 @@ class ControlCenter {
 		return this;
 	}
 
+	/**
+	 * Lists the ids of the pages.
+	 *
+	 * @return An array of page ids.
+	 */
 	function pageIds() { return new bxos.ui.app.ControlCenterPages().ids(); }
 
-	// `tui list`
+	/**
+	 * Prints the pages that are visible on this machine: `tui list`.
+	 *
+	 * @param asJson True to print the JSON envelope, else one "id  title" line each.
+	 *
+	 * @return The exit code 0.
+	 */
 	function listPages( asJson ) {
 		var rows = new bxos.ui.app.ControlCenterPages().visible();
 		if ( arguments.asJson ) println( variables.cli.envelope( "tui list", 0, { pages: rows } ) );
@@ -27,11 +48,25 @@ class ControlCenter {
 		return new bxos.util.Exit().ok();
 	}
 
+	/**
+	 * Gives the data source of the pages.
+	 *
+	 * @param demo True for made-up data (DashboardDemo), false for the real DashboardData.
+	 *
+	 * @return The provider object.
+	 */
 	function provider( demo ) {
 		var dd = new bxos.ui.providers.DashboardData( variables.cli, variables.runner );
 		return arguments.demo ? new bxos.ui.providers.DashboardDemo( dd ) : dd;
 	}
 
+	/**
+	 * Builds the page objects of the pages that are visible on this machine.
+	 *
+	 * @param demo True for made-up data.
+	 *
+	 * @return An array of pages.
+	 */
 	function buildPages( demo ) {
 		var registry = new bxos.ui.app.ControlCenterPages();
 		var factory = new bxos.ui.app.PageFactory();
@@ -40,7 +75,15 @@ class ControlCenter {
 		return out;
 	}
 
-	// Prints the data of a page without a terminal.
+	/**
+	 * Prints the data of a page without a terminal.
+	 *
+	 * @param pageId The id of the page. A page left out of the sidebar on this machine still opens by name.
+	 * @param demo True for made-up data.
+	 * @param asJson True to print the JSON envelope with the page state, else one summary line.
+	 *
+	 * @return The exit code 0, or 2 for an unknown page (the page ids are printed).
+	 */
 	function dump( pageId, demo, asJson ) {
 		var pages = buildPages( arguments.demo );
 		// a page left out of the sidebar on this machine (no fingerprint reader) still opens by name
@@ -57,7 +100,14 @@ class ControlCenter {
 		return new bxos.util.Exit().usage();
 	}
 
-	// Icons are Nerd Font glyphs. "on" and "off" are explicit; "" follows BXOS_ICONS, then looks for a Nerd Font on the machine.
+	/**
+	 * Tells whether Nerd Font glyphs are used for icons.
+	 * "on" and "off" are explicit; "" follows BXOS_ICONS, then looks for a Nerd Font on the machine (fc-list).
+	 *
+	 * @param opt "on", "off" or "". Default "".
+	 *
+	 * @return True or false.
+	 */
 	function iconsEnabled( opt = "" ) {
 		var o = len( arguments.opt ) ? arguments.opt : new bxos.util.Env().named( "icons", "" );
 		if ( o == "on" ) return true;
@@ -65,7 +115,16 @@ class ControlCenter {
 		try { return systemExecute( "sh", [ "-c", "fc-list 2>/dev/null | grep -qi 'nerd'" ], 5, true ).exitCode == 0; } catch ( any e ) { return false; }
 	}
 
-	// sidebar: "" (open, collapsed when the terminal is narrow), "on" or "off".
+	/**
+	 * Opens the Control Center in the terminal and keeps it open until you leave; a page that launches a full screen (BxTimeMachine, the installer wizard) is run and you come back to the same page.
+	 *
+	 * @param pageId The page to open. Default "dashboard".
+	 * @param demo True for made-up data, nothing is run. Default false.
+	 * @param icons "on", "off" or "" to decide by BXOS_ICONS and the fonts. Default "".
+	 * @param sidebar "" (open, collapsed when the terminal is narrow), "on" or "off". Default "".
+	 *
+	 * @return The exit code 0 after leaving.
+	 */
 	function run( pageId = "dashboard", demo = false, icons = "", sidebar = "" ) {
 		var start = arguments.pageId;
 		var intents = new bxos.ui.app.IntentRunner();

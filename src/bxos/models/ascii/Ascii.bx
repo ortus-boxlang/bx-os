@@ -47,7 +47,16 @@ class extends="bxos.core.BaseModel" {
 		return say( "ok", { text: t, font: font, width: variables.figlet.width( lines ), height: lines.len(), lines: lines }, paint.stops.len() ? variables.color.paint( lines, paint.stops, direction ) : lines );
 	}
 
-	// The colour stops to paint with ([] for none) or an error: { stops, error }.
+	/**
+	 * Works out the colour stops to paint with, from the typed options and whether the output is a terminal.
+	 *
+	 * No colour is used with plain, NO_COLOR, or (when neither color nor gradient is given) output that is not a terminal. Without options the brand gradient is used.
+	 *
+	 * @param opts A struct { color, gradient, plain }: the typed option values.
+	 * @param terminal True when stdout is a terminal.
+	 *
+	 * @return A struct { stops, error }: an array of colours ([] for none) and an error text ("" when fine).
+	 */
 	function choose( opts, terminal ) {
 		var o = arguments.opts;
 		var explicit = len( o.color ?: "" ) || len( o.gradient ?: "" );
@@ -61,6 +70,11 @@ class extends="bxos.core.BaseModel" {
 		return { stops: g.stops, error: g.error };
 	}
 
+	/**
+	 * Lists the picture styles.
+	 *
+	 * @return The array blocks, ascii.
+	 */
 	function styles() { return [ "blocks", "ascii" ]; }
 
 	/**
@@ -96,12 +110,39 @@ class extends="bxos.core.BaseModel" {
 		return say( "ok", { path: arguments.path, style: style, width: int( w ), height: lines.len(), lines: style == "ascii" ? asciiArt( px, false ) : blocksArt( px, false ) }, lines );
 	}
 
-	// A pixel [ r, g, b, a ] that counts as drawn.
+	/**
+	 * Tells whether a pixel counts as drawn.
+	 *
+	 * @param p The pixel as [ r, g, b, a ].
+	 *
+	 * @return True when its alpha is 128 or more.
+	 */
 	function opaque( p ) { return arguments.p.len() >= 4 && arguments.p[ 4 ] >= 128; }
+	/**
+	 * Gives the escape that sets a 24-bit foreground colour.
+	 *
+	 * @param p The colour as [ r, g, b ] (a fourth value is ignored).
+	 *
+	 * @return The escape text.
+	 */
 	function fgOf( p ) { return chr( 27 ) & "[38;2;" & arguments.p[ 1 ] & ";" & arguments.p[ 2 ] & ";" & arguments.p[ 3 ] & "m"; }
+	/**
+	 * Gives the escape that sets a 24-bit background colour.
+	 *
+	 * @param p The colour as [ r, g, b ] (a fourth value is ignored).
+	 *
+	 * @return The escape text.
+	 */
 	function bgOf( p ) { return chr( 27 ) & "[48;2;" & arguments.p[ 1 ] & ";" & arguments.p[ 2 ] & ";" & arguments.p[ 3 ] & "m"; }
 
-	// Rows of [ r, g, b, a ] pixels as half blocks: the top pixel is the foreground, the bottom one the background.
+	/**
+	 * Draws rows of [ r, g, b, a ] pixels as half blocks: the top pixel is the foreground, the bottom one the background.
+	 *
+	 * @param px An array of pixel rows.
+	 * @param color True to add 24-bit colour; false for shapes only.
+	 *
+	 * @return An array of lines, without blank rows above and below.
+	 */
 	function blocksArt( px, color ) {
 		var out = [];
 		var h = arguments.px.len();
@@ -125,7 +166,14 @@ class extends="bxos.core.BaseModel" {
 		return trimRows( out );
 	}
 
-	// Rows of pixels as characters from a brightness ramp: one cell is two pixel rows (a cell is about twice as tall as it is wide).
+	/**
+	 * Draws rows of pixels as characters from a brightness ramp: one cell is two pixel rows (a cell is about twice as tall as it is wide).
+	 *
+	 * @param px An array of pixel rows.
+	 * @param color True to colour each character like the picture.
+	 *
+	 * @return An array of lines, without blank rows above and below.
+	 */
 	function asciiArt( px, color ) {
 		var ramp = " .:-=+*##%@";
 		var out = [];
@@ -152,7 +200,13 @@ class extends="bxos.core.BaseModel" {
 		return trimRows( out );
 	}
 
-	// The lines without the blank rows above and below the picture.
+	/**
+	 * Takes the blank rows off the top and the bottom of a picture.
+	 *
+	 * @param lines An array of lines (escapes do not count as content).
+	 *
+	 * @return The lines without the blank rows above and below.
+	 */
 	function trimRows( lines ) {
 		var out = arguments.lines;
 		var blank = function( l ) { return !len( trim( reReplace( arguments.l, chr( 27 ) & "\[[0-9;]*m", "", "all" ) ) ); };

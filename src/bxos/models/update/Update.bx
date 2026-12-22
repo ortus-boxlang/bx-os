@@ -46,6 +46,11 @@ class extends="bxos.core.BaseModel" {
 		return this;
 	}
 
+	/**
+	 * The file that holds the update settings.
+	 *
+	 * @return The path of update.json in the BxOS configuration folder.
+	 */
 	function file() { return variables.config.cfgHome() & "/bxos/update.json"; }
 
 	/**
@@ -66,11 +71,29 @@ class extends="bxos.core.BaseModel" {
 		return new bxos.util.JsonStore().read( file(), { channel: defaultChannel(), notify: false } );
 	}
 
+	/**
+	 * Saves the update settings.
+	 *
+	 * @param d The settings struct { channel, notify }.
+	 *
+	 * @return Nothing.
+	 */
 	function save( d ) {
 		new bxos.util.JsonStore().write( "update-settings", file(), arguments.d );
 	}
 
+	/**
+	 * The address the releases are downloaded from.
+	 *
+	 * @return The base URL: the baseUrl override, or the BxOS downloads address.
+	 */
 	function base() { return new bxos.util.Env().named( "baseUrl", new bxos.util.Urls().downloads() ); }
+
+	/**
+	 * The update channels.
+	 *
+	 * @return An array: stable and beta.
+	 */
 	function channels() { return [ "stable", "beta" ]; }
 
 	/**
@@ -142,12 +165,23 @@ class extends="bxos.core.BaseModel" {
 		return "";
 	}
 
+	/**
+	 * Computes the SHA-256 of a file with `sha256sum`.
+	 *
+	 * @param path The file.
+	 *
+	 * @return The hex digest, or "" when the program fails.
+	 */
 	function sha( path ) {
 		var r = variables.proc.exec( [ "sha256sum", arguments.path ], 120 );
 		return r.exitCode == 0 ? listFirst( trim( r.output ), " " ) : "";
 	}
 
-	// The public key file: BXOS_PUBKEY_FILE (tests; the value none turns the check off), else the key embedded in this build, else "" (no signature check, a development build).
+	/**
+	 * Finds the public key file that checks the release signatures: BXOS_PUBKEY_FILE (tests; the value none turns the check off), else the key embedded in this build.
+	 *
+	 * @return The path of a key file, or "" when there is no signature check (a development build, or none).
+	 */
 	function pubKeyFile() {
 		var f = new bxos.util.Env().named( "pubkeyFile", "" );
 		if ( f == "none" ) return "";
@@ -159,8 +193,15 @@ class extends="bxos.core.BaseModel" {
 		return tmp;
 	}
 
-	// The channel's version-latest.properties, verified with its .sig (Ed25519 via `openssl pkeyutl -verify -rawin`) when a public key is set.
-	// { ok, error, signed, ...properties }. With a key, a missing or bad signature is an error (a downgrade to unsigned is refused).
+	/**
+	 * Downloads a channel's version-latest.properties and verifies it with its .sig (Ed25519, `openssl pkeyutl -verify -rawin`) when a public key is set.
+	 *
+	 * With a key, a missing or bad signature is an error (a downgrade to unsigned is refused). The temporary files are removed.
+	 *
+	 * @param chan The channel name.
+	 *
+	 * @return A struct { ok, signed, ... } with the properties of the file, or { ok: false, error } where error is unreachable, unsigned or signature.
+	 */
 	function props( chan ) {
 		var dir = reReplace( getTempDirectory(), "/+$", "" ) & "/bxos-upd-" & left( createUUID(), 8 );
 		directoryCreate( dir, true );
@@ -199,12 +240,25 @@ class extends="bxos.core.BaseModel" {
 		return variables.out.say( "official", { error: "unreachable" }, false, [ "error: could not reach " & base() & "/" & arguments.chan & "/." & hint ] );
 	}
 
+	/**
+	 * Counts the pending system updates with `checkupdates`.
+	 *
+	 * @return The number of updates, 0 when checkupdates does not succeed, or -1 when checkupdates is not installed.
+	 */
 	function pendingSystem() {
 		if ( !variables.proc.has( "checkupdates" ) ) return -1;
 		var r = variables.proc.exec( [ "checkupdates" ], 120 );
 		return r.exitCode == 0 ? listToArray( r.output, chr( 10 ) ).len() : 0;
 	}
 
+	/**
+	 * Shows a desktop notification, through Noctalia when it answers, else through notify-send.
+	 *
+	 * @param title The title.
+	 * @param body The text.
+	 *
+	 * @return true when a notification was shown.
+	 */
 	function notify( title, body ) {
 		if ( variables.proc.has( "noctalia" ) && variables.proc.exec( [ "noctalia", "msg", "notification-show", arguments.title, arguments.body ], 15 ).exitCode == 0 ) return true;
 		if ( variables.proc.has( "notify-send" ) ) return variables.proc.exec( [ "notify-send", "-a", "BxOS", arguments.title, arguments.body ], 15 ).exitCode == 0;
@@ -454,8 +508,24 @@ class extends="bxos.core.BaseModel" {
 		}
 	}
 
+	/**
+	 * The path of a unit file of the daily update check.
+	 *
+	 * @param kind The unit type: "service" or "timer".
+	 *
+	 * @return The path of bxos-update-check.KIND in the systemd user folder.
+	 */
 	function unit( kind ) { return variables.config.cfgHome() & "/systemd/user/bxos-update-check." & arguments.kind; }
 
+	/**
+	 * Shows, turns on or turns off the daily update notification (`update notifications`).
+	 *
+	 * With the scheduler installed, its update-check task is turned on or off. Otherwise a systemd user timer and service are written and enabled, or the timer is disabled.
+	 *
+	 * @param action on, off or status.
+	 *
+	 * @return The recorded result: ok, failed (the timer could not start), or usage for another action.
+	 */
 	function notifications( action ) {
 		var d = load();
 		if ( arguments.action == "status" ) return variables.out.say( "ok", { enabled: d.notify }, false, [ "Update notifications: " & ( d.notify ? "on (daily)" : "off" ) ] );

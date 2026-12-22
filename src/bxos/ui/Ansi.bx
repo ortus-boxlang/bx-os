@@ -1,9 +1,20 @@
-// Styled text and everything that needs to know how wide text really is: ANSI escapes take no room, a wide character (日, 😀) takes two
-// columns, a combining mark none. All widths in the ui helpers come from here.
-//   style( text, "bold accent" )  style( text, "dim" )  style( text, "##ff8800" )  style( text, "bg:warn black" )
-// Words in a style: bold dim italic underline inverse strike blink conceal, a colour (role, name or hex), bg:COLOUR for the background.
-// With colour off every style call returns the text unchanged, so output piped to a file or run under NO_COLOR is plain.
+/**
+ * Styled text and everything that needs to know how wide text really is: ANSI escapes take no room, a wide character (日, 😀) takes two
+ * columns, a combining mark none. All widths in the ui helpers come from here.
+ *   style( text, "bold accent" )  style( text, "dim" )  style( text, "##ff8800" )  style( text, "bg:warn black" )
+ * Words in a style: bold dim italic underline inverse strike blink conceal, a colour (role, name or hex), bg:COLOUR for the background.
+ * With colour off every style call returns the text unchanged, so output piped to a file or run under NO_COLOR is plain.
+ * Made by bxos.ui.Ui from a terminal description (bxos.ui.Term) and a theme (bxos.ui.Theme).
+ */
 class Ansi {
+	/**
+	 * Creates the styler.
+	 *
+	 * @param term The terminal description: colour, truecolor and unicode support.
+	 * @param theme The theme that turns role names, colour names and hex values into rgb.
+	 *
+	 * @return The styler.
+	 */
 	function init( term, theme ) {
 		variables.term = arguments.term;
 		variables.theme = arguments.theme;
@@ -16,13 +27,40 @@ class Ansi {
 		return this;
 	}
 
+	/**
+	 * Gives the terminal description.
+	 *
+	 * @return The term given to the constructor.
+	 */
 	function term() { return variables.term; }
+	/**
+	 * Gives the theme.
+	 *
+	 * @return The theme given to the constructor.
+	 */
 	function theme() { return variables.theme; }
+	/**
+	 * Tells whether colour is on.
+	 *
+	 * @return True when the terminal takes colour.
+	 */
 	function enabled() { return variables.term.color(); }
+	/**
+	 * Gives the escape that ends all styles.
+	 *
+	 * @return The escape text.
+	 */
 	function reset() { return variables.esc & "[0m"; }
 
 	// ---- colour ----
-	// The escape that sets a colour (foreground, or background with bg true): truecolor where the terminal has it, else the nearest of 256.
+	/**
+	 * Gives the escape code that sets a colour: truecolor where the terminal has it, else the nearest of 256.
+	 *
+	 * @param color A role, colour name or hex value.
+	 * @param bg True for the background colour (default false: the foreground).
+	 *
+	 * @return The code text without the escape and the final m, or "" when the colour is unknown.
+	 */
 	function colorCode( color, bg = false ) {
 		var c = variables.theme.rgb( arguments.color );
 		if ( !c.len() ) return "";
@@ -30,6 +68,13 @@ class Ansi {
 		return ( arguments.bg ? "48" : "38" ) & ";5;" & nearest256( c );
 	}
 
+	/**
+	 * Finds the nearest colour of the 256-colour palette.
+	 *
+	 * @param c The colour as an array [ red, green, blue ], each 0 to 255.
+	 *
+	 * @return The palette number (16 to 255).
+	 */
 	function nearest256( c ) {
 		if ( c[ 1 ] == c[ 2 ] && c[ 2 ] == c[ 3 ] ) {
 			if ( c[ 1 ] < 8 ) return 16;
@@ -40,7 +85,13 @@ class Ansi {
 		return 16 + 36 * q( c[ 1 ] ) + 6 * q( c[ 2 ] ) + q( c[ 3 ] );
 	}
 
-	// The escape for a style spec ("" when the spec asks for nothing known).
+	/**
+	 * Gives the escape for a style spec.
+	 *
+	 * @param spec The style words separated by spaces, as the class describes.
+	 *
+	 * @return The escape text, or "" when the spec asks for nothing known.
+	 */
 	function codes( spec ) {
 		var out = [];
 		for ( var w in listToArray( arguments.spec, " " ) ) {
@@ -62,7 +113,14 @@ class Ansi {
 		return out.len() ? variables.esc & "[" & out.toList( ";" ) & "m" : "";
 	}
 
-	// `text` in a style; the text itself when colour is off.
+	/**
+	 * Puts text in a style.
+	 *
+	 * @param text The text.
+	 * @param spec The style words separated by spaces.
+	 *
+	 * @return The styled text, or the text itself when colour is off, the text is empty or the spec is unknown.
+	 */
 	function style( text, spec ) {
 		var t = arguments.text & "";
 		if ( !enabled() || !len( t ) ) return t;
@@ -70,13 +128,27 @@ class Ansi {
 		return len( c ) ? c & t & reset() : t;
 	}
 
-	// A hyperlink (OSC 8) on a terminal with colour; the text, and the address in brackets when it differs, otherwise.
+	/**
+	 * Makes a hyperlink (OSC 8) on a terminal with colour.
+	 *
+	 * @param text The text to show.
+	 * @param url The address.
+	 *
+	 * @return The link text; with colour off, the text, and the address in brackets when it differs.
+	 */
 	function link( text, url ) {
 		if ( !enabled() ) return arguments.text == arguments.url ? arguments.text : arguments.text & " (" & arguments.url & ")";
 		return variables.esc & "]8;;" & arguments.url & variables.bel & arguments.text & variables.esc & "]8;;" & variables.bel;
 	}
 
-	// Each character in a colour between the stops (roles or hex): a gradient across the text. Plain when colour is off or there is no truecolor.
+	/**
+	 * Puts each character in a colour between the stops: a gradient across the text.
+	 *
+	 * @param text The text.
+	 * @param stops The colours to go through, roles or hex (default accent and accent2). Fewer than two known colours gives plain text.
+	 *
+	 * @return The text with an escape in front of every character other than a space; the plain text when colour is off.
+	 */
 	function gradient( text, stops = [ "accent", "accent2" ] ) {
 		var t = arguments.text & "";
 		if ( !enabled() || !len( t ) ) return t;
@@ -101,8 +173,22 @@ class Ansi {
 	}
 
 	// ---- measuring ----
+	/**
+	 * Removes the ANSI escapes (styles and hyperlinks) from text.
+	 *
+	 * @param s The text.
+	 *
+	 * @return The text without escapes.
+	 */
 	function strip( s ) { return reReplace( arguments.s & "", variables.escRx, "", "all" ); }
 
+	/**
+	 * Gives the columns one character takes.
+	 *
+	 * @param ch One character.
+	 *
+	 * @return 0 for a combining or zero-width mark, 2 for a wide character, else 1.
+	 */
 	function charWidth( ch ) {
 		var cells = 1;
 		if ( reFind( "[" & variables.zeroCls & "]", arguments.ch ) ) cells = 0;
@@ -110,7 +196,13 @@ class Ansi {
 		return cells;
 	}
 
-	// Columns the text takes on screen (escapes none, wide characters two, combining marks none).
+	/**
+	 * Gives the columns the text takes on screen (escapes none, wide characters two, combining marks none).
+	 *
+	 * @param s The text.
+	 *
+	 * @return The width in columns.
+	 */
 	function width( s ) {
 		var t = strip( arguments.s );
 		if ( !reFind( variables.anyRx, t ) ) return len( t );
@@ -120,7 +212,14 @@ class Ansi {
 	}
 
 	// ---- cutting and padding ----
-	// [ head, tail ]: the first `w` columns of the text (escapes kept, and closed at the cut) and the rest.
+	/**
+	 * Cuts text after a number of columns.
+	 *
+	 * @param s The text.
+	 * @param w The columns to keep in the head.
+	 *
+	 * @return An array [ head, tail ]: the first w columns (escapes kept, and closed at the cut) and the rest.
+	 */
 	function slice( s, w ) {
 		var t = arguments.s & "";
 		var head = [];
@@ -141,7 +240,15 @@ class Ansi {
 		return [ head.toList( "" ) & ( opened ? reset() : "" ), mid( t, i, n ) ];
 	}
 
-	// The text cut to `w` columns with an ellipsis where it was cut (nothing is added when it fits).
+	/**
+	 * Cuts the text to a width with an ellipsis where it was cut (nothing is added when it fits).
+	 *
+	 * @param s The text.
+	 * @param w The most columns.
+	 * @param ellipsis The mark for the cut (default "…"; three dots when the terminal has no unicode).
+	 *
+	 * @return The text, or "" when w is 0 or less and the text does not fit.
+	 */
 	function truncate( s, w, ellipsis = "…" ) {
 		var t = arguments.s & "";
 		if ( width( t ) <= arguments.w ) return t;
@@ -151,7 +258,15 @@ class Ansi {
 		return slice( t, room )[ 1 ] & ell;
 	}
 
-	// The text in exactly `w` columns: padded with spaces, or truncated. how: left right center
+	/**
+	 * Gives the text in exactly w columns: padded with spaces, or truncated.
+	 *
+	 * @param s The text.
+	 * @param w The columns.
+	 * @param how left (default), right or center.
+	 *
+	 * @return The padded text.
+	 */
 	function align( s, w, how = "left" ) {
 		var t = width( arguments.s ) > arguments.w ? truncate( arguments.s, arguments.w ) : arguments.s & "";
 		var gap = max( 0, arguments.w - width( t ) );
@@ -160,8 +275,16 @@ class Ansi {
 		return t & repeatString( " ", gap );
 	}
 
-	// The text as lines no wider than `w` columns: breaks at spaces, keeps existing line breaks, splits a word that is longer than a line.
-	// Style after wrapping (a style that spans a line break is not carried over).
+	/**
+	 * Breaks text into lines no wider than a number of columns: breaks at spaces, keeps existing line breaks, splits a word that is longer than a line.
+	 *
+	 * Style after wrapping (a style that spans a line break is not carried over).
+	 *
+	 * @param s The text.
+	 * @param w The most columns of a line (at least 1).
+	 *
+	 * @return An array of lines.
+	 */
 	function wrap( s, w ) {
 		var out = [];
 		var lim = max( 1, arguments.w );

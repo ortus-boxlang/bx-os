@@ -1,18 +1,28 @@
-// Mac-style helpers: `emoji`, `forcequit`, `window minimize|restore|quake [send]|snap left|right|top|bottom`, `overview [setup]`, `nightshift ...`, `gpu doctor`,
-// `airplay on|off|status`. Each is a thin wrapper over a tool whose command is documented:
-//   emoji        `rofimoji` (picks an emoji and types or copies it; Omarchy uses Walker's symbols mode on Super+Ctrl+E)
-//   forcequit    Hyprland `hyprctl kill` (click the window to kill)
-//   window       Hyprland `hyprctl dispatch movetoworkspacesilent special:minimized` / `togglespecialworkspace minimized` (then the Lua form);
-//                snap left|right|top|bottom: floats the focused window onto half of its monitor (`hyprctl monitors -j`, then Lua dispatches);
-//                quake: `togglespecialworkspace qconsole` (the default terminal starts there the first time), quake send: `movetoworkspacesilent special:qconsole`
-//   overview     Hyprland `hyprctl dispatch hyprexpo:expo toggle` (the hyprexpo plugin, installed by `overview setup` with hyprpm);
-//   nightshift   Hyprland: a user service running `wlsunset -l LAT -L LON` (sunrise and sunset computed from your time zone's
-//                coordinates in /usr/share/zoneinfo/zone1970.tab, offline)
-//   gpu doctor   detects the GPU vendor with lspci and reports the missing driver packages
-//   airplay      UxPlay as a user service (an AirPlay receiver; needs avahi-daemon)
-// Not verified on a real machine: hyprexpo with the Lua config era, UxPlay flags. Exit: 0 done,
-// 4 a tool or precondition is missing, 6 a command failed.
+/**
+ * Mac-style helpers: `emoji`, `forcequit`, `window minimize|restore|quake [send]|snap left|right|top|bottom`, `overview [setup]`, `nightshift ...`, `gpu doctor`,
+ * `airplay on|off|status`. Each is a thin wrapper over a tool whose command is documented:
+ *   emoji        `rofimoji` (picks an emoji and types or copies it; Omarchy uses Walker's symbols mode on Super+Ctrl+E)
+ *   forcequit    Hyprland `hyprctl kill` (click the window to kill)
+ *   window       Hyprland `hyprctl dispatch movetoworkspacesilent special:minimized` / `togglespecialworkspace minimized` (then the Lua form);
+ *                snap left|right|top|bottom: floats the focused window onto half of its monitor (`hyprctl monitors -j`, then Lua dispatches);
+ *                quake: `togglespecialworkspace qconsole` (the default terminal starts there the first time), quake send: `movetoworkspacesilent special:qconsole`
+ *   overview     Hyprland `hyprctl dispatch hyprexpo:expo toggle` (the hyprexpo plugin, installed by `overview setup` with hyprpm);
+ *   nightshift   Hyprland: a user service running `wlsunset -l LAT -L LON` (sunrise and sunset computed from your time zone's
+ *                coordinates in /usr/share/zoneinfo/zone1970.tab, offline)
+ *   gpu doctor   detects the GPU vendor with lspci and reports the missing driver packages
+ *   airplay      UxPlay as a user service (an AirPlay receiver; needs avahi-daemon)
+ * Not verified on a real machine: hyprexpo with the Lua config era, UxPlay flags. Exit: 0 done,
+ * 4 a tool or precondition is missing, 6 a command failed.
+ */
 class MacExtras {
+	/**
+	 * Creates the helper.
+	 *
+	 * @param cli The bxos.util.Cli of this run, used to print and to give the exit code.
+	 * @param runner A command runner for tests (default "": run real programs).
+	 *
+	 * @return This object.
+	 */
 	function init( cli, runner = "" ) {
 		variables.cli = arguments.cli;
 		variables.runnerArg = arguments.runner;
@@ -23,21 +33,56 @@ class MacExtras {
 		return this;
 	}
 
+	/**
+	 * Prints that a tool is missing.
+	 *
+	 * @param command The command name, for the JSON envelope.
+	 * @param tool The program that was not found.
+	 * @param hint What to do about it.
+	 * @param asJson True to print the standard JSON envelope.
+	 *
+	 * @return The exit code of a precondition (4).
+	 */
 	function need( command, tool, hint, asJson ) {
 		return variables.cli.say( arguments.command, "precondition", { error: arguments.tool & " was not found" }, arguments.asJson, [ "error: " & arguments.tool & " was not found. " & arguments.hint ] );
 	}
 
+	/**
+	 * Runs a command and prints whether it worked.
+	 *
+	 * @param command The command name, for the JSON envelope.
+	 * @param argv The program and its arguments.
+	 * @param ok The line to print on success; "" prints no line.
+	 * @param asJson True to print the standard JSON envelope.
+	 * @param timeout The seconds to wait (default 600).
+	 *
+	 * @return The exit code: 0 when the program exits with 0, otherwise the code for a failure (6).
+	 */
 	function run( command, argv, ok, asJson, timeout = 600 ) {
 		var r = variables.proc.exec( arguments.argv, arguments.timeout );
 		if ( r.exitCode != 0 ) return variables.cli.say( arguments.command, "failed", { error: trim( r.output ) }, arguments.asJson, [ "error: " & arguments.argv[ 1 ] & " failed (exit " & r.exitCode & ")" ] );
 		return variables.cli.say( arguments.command, "ok", { argv: arguments.argv }, arguments.asJson, arguments.ok == "" ? [] : [ arguments.ok ] );
 	}
 
+	/**
+	 * Opens the emoji picker (rofimoji).
+	 *
+	 * @param asJson True to print the standard JSON envelope.
+	 *
+	 * @return The exit code: 0 done, 4 when rofimoji is missing, 6 when it fails.
+	 */
 	function emoji( asJson ) {
 		if ( !variables.proc.has( "rofimoji" ) ) return need( "emoji", "rofimoji", "Install it: bxos install rofimoji", arguments.asJson );
 		return run( "emoji", [ "rofimoji" ], "", arguments.asJson );
 	}
 
+	/**
+	 * Lets you click a window to kill it (`hyprctl kill`).
+	 *
+	 * @param asJson True to print the standard JSON envelope.
+	 *
+	 * @return The exit code: 0 done, 4 when hyprctl is missing, 6 when it fails.
+	 */
 	function forcequit( asJson ) {
 		if ( !variables.proc.has( "hyprctl" ) ) return need( "forcequit", "hyprctl", "This needs Hyprland.", arguments.asJson );
 		return run( "forcequit", [ "hyprctl", "kill" ], "", arguments.asJson );
@@ -125,7 +170,13 @@ class MacExtras {
 		return dispatch( "window restore", [ "movetoworkspace", "previous", "address:" & arguments.address ], 'hl.dsp.window.move({ workspace = "previous", follow = true, window = "address:' & arguments.address & '" })', arguments.asJson );
 	}
 
-	// `window close-all`: asks every window to close (apps with unsaved work still ask you), then goes to workspace 1.
+	/**
+	 * Closes every window for `window close-all`: asks each window to close (apps with unsaved work still ask you), then goes to workspace 1.
+	 *
+	 * @param asJson True to print the standard JSON envelope.
+	 *
+	 * @return The exit code: 0 with { closed }, or 6 when hyprctl cannot list the windows.
+	 */
 	function closeAll( asJson ) {
 		var r = variables.proc.exec( [ "hyprctl", "clients", "-j" ], 10 );
 		if ( r.exitCode != 0 ) return variables.cli.say( "window", "failed", { error: trim( r.output ) }, arguments.asJson, [ "error: hyprctl clients failed" ] );
@@ -141,7 +192,13 @@ class MacExtras {
 		return variables.cli.say( "window", "ok", { closed: n }, arguments.asJson, [] );
 	}
 
-	// `window tiled-fullscreen`: the app believes it is full screen (no tabs, no toolbars) while it keeps its tile; again to undo.
+	/**
+	 * Toggles tiled full screen for `window tiled-fullscreen`: the app believes it is full screen (no tabs, no toolbars) while it keeps its tile; again to undo.
+	 *
+	 * @param asJson True to print the standard JSON envelope.
+	 *
+	 * @return The exit code: 0 when the dispatch works, 6 when it fails.
+	 */
 	function tiledFullscreen( asJson ) {
 		var r = variables.proc.exec( [ "hyprctl", "activewindow", "-j" ], 10 );
 		var client = 0;
@@ -150,8 +207,17 @@ class MacExtras {
 		return dispatch( "window", [ "fullscreenstate", "0", "" & next ], "hl.dsp.window.fullscreen_state({ internal = 0, client = " & next & " })", arguments.asJson );
 	}
 
-	// `hyprctl dispatch` with the legacy dispatcher words, then, when that fails, the Lua form (a Hyprland 0.55+ Lua session reads
-	// `hyprctl dispatch ARG` as `hl.dispatch(ARG)`, wiki: using-hyprctl).
+	/**
+	 * Runs `hyprctl dispatch` with the legacy dispatcher words, then, when that fails, the Lua form (a Hyprland 0.55+ Lua session reads
+	 * `hyprctl dispatch ARG` as `hl.dispatch(ARG)`, wiki: using-hyprctl).
+	 *
+	 * @param command The command name, for the JSON envelope.
+	 * @param legacy The legacy dispatcher and its arguments, as an array of words.
+	 * @param lua The Lua dispatch text to try when the legacy form fails.
+	 * @param asJson True to print the standard JSON envelope.
+	 *
+	 * @return The exit code: 0 when one of the forms works, 6 when both fail.
+	 */
 	function dispatch( command, legacy, lua, asJson ) {
 		var argv = [ "hyprctl", "dispatch" ];
 		for ( var w in arguments.legacy ) argv.append( w );
@@ -162,7 +228,11 @@ class MacExtras {
 	}
 
 	// ---- snapping: the focused window floats onto the left, right, top or bottom half of its monitor ----
-	// The gap kept around and between the halves: the starter hyprland.lua's gaps_out.
+	/**
+	 * Gives the gap kept around and between the halves: the starter hyprland.lua's gaps_out.
+	 *
+	 * @return 12 (pixels).
+	 */
 	function snapGap() { return 12; }
 
 	/**
@@ -230,9 +300,18 @@ class MacExtras {
 	}
 
 	// ---- the quake console: the special workspace `qconsole` ----
+	/**
+	 * Gives the name of the special workspace of the quake console.
+	 *
+	 * @return "qconsole".
+	 */
 	function quakeWorkspace() { return "qconsole"; }
 
-	// True when a window lives on the special workspace (hyprctl workspaces -j).
+	/**
+	 * Says whether a window lives on the quake special workspace (hyprctl workspaces -j).
+	 *
+	 * @return True when it has at least one window; false when there is none or hyprctl fails.
+	 */
 	function quakeHasWindow() {
 		var r = variables.proc.exec( [ "hyprctl", "workspaces", "-j" ], 10 );
 		if ( r.exitCode != 0 ) return false;
@@ -269,6 +348,14 @@ class MacExtras {
 		return variables.cli.say( cmd, "ok", { argv: steps }, arguments.asJson, [] );
 	}
 
+	/**
+	 * Opens the workspace overview (hyprexpo), or with setup installs and enables the hyprexpo plugin with hyprpm.
+	 *
+	 * @param setup True to install and enable the plugin instead of toggling the overview.
+	 * @param asJson True to print the standard JSON envelope.
+	 *
+	 * @return The exit code: 0 done, 4 when hyprctl (or hyprpm for setup) is missing, 6 when a command fails.
+	 */
 	function overview( setup, asJson ) {
 		if ( !variables.proc.has( "hyprctl" ) ) return need( "overview", "hyprctl", "This needs Hyprland.", arguments.asJson );
 		if ( arguments.setup ) {
@@ -283,6 +370,11 @@ class MacExtras {
 	}
 
 	// ---- night shift ----
+	/**
+	 * Finds the time zone of this machine: from timedatectl, else from the /etc/localtime link.
+	 *
+	 * @return The zone name such as Europe/Paris, or "" when it is not known.
+	 */
 	function tz() {
 		var r = variables.proc.exec( [ "timedatectl", "show", "-p", "Timezone", "--value" ], 15 );
 		var z = r.exitCode == 0 ? trim( r.output ) : "";
@@ -290,9 +382,24 @@ class MacExtras {
 		return z;
 	}
 
+	/**
+	 * Gives one matched part of a regular expression result.
+	 *
+	 * @param iso The text that was matched.
+	 * @param m The result of a reFind with returnSubExpressions, with pos and len.
+	 * @param i The number of the part.
+	 *
+	 * @return The text of that part, or "" when it did not match.
+	 */
 	function seg( iso, m, i ) { return arguments.m.len[ arguments.i ] ? mid( arguments.iso, arguments.m.pos[ arguments.i ], arguments.m.len[ arguments.i ] ) : ""; }
 
-	// ISO 6709 "+DDMM+DDDMM" or "+DDMMSS+DDDMMSS" to [ lat, lon ] in degrees.
+	/**
+	 * Reads an ISO 6709 coordinate "+DDMM+DDDMM" or "+DDMMSS+DDDMMSS".
+	 *
+	 * @param iso The coordinate text.
+	 *
+	 * @return [ latitude, longitude ] in degrees rounded to two decimals, or an empty array when the text does not parse.
+	 */
 	function coords( iso ) {
 		var m = reFind( "^([+-])([0-9]{2})([0-9]{2})([0-9]{2})?([+-])([0-9]{3})([0-9]{2})([0-9]{2})?$", arguments.iso, 1, true );
 		if ( !m.pos[ 1 ] ) return [];
@@ -303,7 +410,13 @@ class MacExtras {
 		return [ round( latSign * lat * 100 ) / 100, round( lonSign * lon * 100 ) / 100 ];
 	}
 
-	// The coordinates of a time zone from zone1970.tab (or zone.tab), or [].
+	/**
+	 * Finds the coordinates of a time zone in zone.tab or zone1970.tab under the zoneinfo folder.
+	 *
+	 * @param zone The zone name such as Europe/Paris.
+	 *
+	 * @return [ latitude, longitude ] in degrees, or an empty array when the zone is not listed.
+	 */
 	function zoneCoords( zone ) {
 		var dir = new bxos.util.Env().named( "zoneinfo", "/usr/share/zoneinfo" );
 		for ( var f in [ "zone.tab", "zone1970.tab" ] ) {
@@ -317,6 +430,11 @@ class MacExtras {
 		return [];
 	}
 
+	/**
+	 * Gives the night shift user unit file: ~/.config/systemd/user/bxos-wlsunset.service.
+	 *
+	 * @return The path.
+	 */
 	function unitFile() { return variables.config.cfgHome() & "/systemd/user/bxos-wlsunset.service"; }
 
 	/**
@@ -378,6 +496,15 @@ class MacExtras {
 		return variables.cli.say( cmd, "ok", { active: false, schedule: st.schedule, from: st.from, to: st.to, temperature: st.temperature }, arguments.asJson, [ "Saved. It applies the next time the night light is turned on." ] );
 	}
 
+	/**
+	 * Turns the night shift on or off, toggles it, or shows its status. Turning it on writes the user unit (unless you changed it) and starts the service.
+	 *
+	 * @param action on, off, toggle or status.
+	 * @param location "LAT,LON" for the sunset to sunrise schedule; empty uses the coordinates of the machine's time zone.
+	 * @param asJson True to print the standard JSON envelope.
+	 *
+	 * @return The exit code: 0 done, 4 when wlsunset, the location or the coordinates are missing, 6 when the service cannot start.
+	 */
 	function nightshift( action, location, asJson ) {
 		var cmd = "nightshift";
 		if ( arguments.action == "status" ) {
@@ -410,6 +537,13 @@ class MacExtras {
 	}
 
 	// ---- GPU ----
+	/**
+	 * Runs `gpu doctor`: detects the GPU vendors with lspci and reports the driver packages that are missing.
+	 *
+	 * @param asJson True to print the standard JSON envelope.
+	 *
+	 * @return The exit code: 0 when nothing is missing, 4 when some driver packages are missing (the result carries { gpus, vendors, packages, missing }).
+	 */
 	function gpu( asJson ) {
 		var cmd = "gpu doctor";
 		var out = variables.proc.has( "lspci" ) ? variables.proc.exec( [ "lspci", "-nn" ], 20 ).output : "";
@@ -438,8 +572,21 @@ class MacExtras {
 	}
 
 	// ---- AirPlay ----
+	/**
+	 * Gives the AirPlay user unit file: ~/.config/systemd/user/bxos-airplay.service.
+	 *
+	 * @return The path.
+	 */
 	function airplayUnit() { return variables.config.cfgHome() & "/systemd/user/bxos-airplay.service"; }
 
+	/**
+	 * Turns the AirPlay receiver (UxPlay) on or off, or shows its status. Turning it on writes the user unit (unless you changed it) and starts the service.
+	 *
+	 * @param action on, off or status.
+	 * @param asJson True to print the standard JSON envelope.
+	 *
+	 * @return The exit code: 0 done, 2 for another action, 4 when uxplay is missing, 6 when the service cannot start.
+	 */
 	function airplay( action, asJson ) {
 		var cmd = "airplay";
 		if ( arguments.action == "status" ) {

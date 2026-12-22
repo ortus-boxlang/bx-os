@@ -6,6 +6,13 @@
  * plan until --yes. Exit: 0 done, 2 plan without --yes or bad usage, 4 nothing can do it here, 6 the command failed.
  */
 class extends="bxos.core.BaseModel" {
+	/**
+	 * Creates the model.
+	 *
+	 * @param runner A runner function for tests, given to Proc. Default "" runs commands for real.
+	 *
+	 * @return The model.
+	 */
 	function init( runner = "" ) {
 		variables.out = outcome();
 		variables.proc = new bxos.util.Proc( arguments.runner );
@@ -13,10 +20,28 @@ class extends="bxos.core.BaseModel" {
 		return this;
 	}
 
+	/**
+	 * Lists the session actions.
+	 *
+	 * @return An array: lock, suspend, logout, reboot, shutdown.
+	 */
 	function verbs() { return [ "lock", "suspend", "logout", "reboot", "shutdown" ]; }
+	/**
+	 * Tells whether an action ends your session, so it is only a plan until --yes.
+	 *
+	 * @param verb The action name.
+	 *
+	 * @return True for logout, reboot and shutdown.
+	 */
 	function needsYes( verb ) { return arrayFind( [ "logout", "reboot", "shutdown" ], arguments.verb ) > 0; }
 
-	// The command for a verb: through Noctalia when it is the running shell, else systemd. Returns { argv, via } or an empty struct.
+	/**
+	 * Chooses the command for an action: through Noctalia when it is the running shell, else systemd.
+	 *
+	 * @param verb The action name, one of verbs().
+	 *
+	 * @return A struct { argv, via } (via is "noctalia" or "systemd"), or an empty struct when nothing here can do it.
+	 */
 	function command( verb ) {
 		var v = arguments.verb;
 		var hypr = new bxos.util.Desktop().inHyprland();
@@ -30,6 +55,16 @@ class extends="bxos.core.BaseModel" {
 		return { argv: variables.systemd.powerArgv( v ), via: "systemd" };
 	}
 
+	/**
+	 * Does one session action, or shows its plan.
+	 * It is only a plan when dryRun is set, or when the action needs --yes and yes is not set.
+	 *
+	 * @param verb The action name, one of verbs().
+	 * @param yes True when --yes was given.
+	 * @param dryRun True when --dry-run was given.
+	 *
+	 * @return The exit code: 0 done, 2 plan or unknown action, 4 nothing can do it here, 6 the command failed.
+	 */
 	function perform( verb, yes, dryRun ) {
 		if ( !arrayFind( verbs(), arguments.verb ) ) return variables.out.say( "usage", { error: "unknown action " & arguments.verb }, false, [ new bxos.models.help.CommandSpec().usage( "system" ) ] );
 		var c = command( arguments.verb );

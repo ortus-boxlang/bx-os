@@ -1,20 +1,68 @@
-// Tasks: the BxOS scheduler's task manager. Reads the Scheduler model in this process.
-// Each row: whether the last run went well (✓ ok, ! needs attention, ✗ failed, · never ran, ‖ paused), the task, its group, when it runs,
-// the next run and the trend of its recent runs. Enter shows the task (stats, trend, recent runs and the last output), r runs it now,
-// p pauses or resumes it, g pauses or resumes its whole group, a adds a task (asks the name, when and command), x removes it.
-// When the scheduler is not installed the first row says so, and Enter installs it (its plan first).
+/**
+ * The Tasks page: the BxOS scheduler's task manager. Reads the bxos.models.scheduler.Scheduler model in this process.
+ * Each row: whether the last run went well (✓ ok, ! needs attention, ✗ failed, · never ran, ‖ paused), the task, its group, when it runs,
+ * the next run and the trend of its recent runs. Enter shows the task (stats, trend, recent runs and the last output), r runs it now,
+ * p pauses or resumes it, g pauses or resumes its whole group, a adds a task (asks the name, when and command), x removes it.
+ * When the scheduler is not installed the first row says so, and Enter installs it (its plan first).
+ */
 class extends="bxos.ui.BaseUi" {
+	/**
+	 * The id of this page.
+	 *
+	 * @return The page id, "tasks".
+	 */
 	function id() { return "tasks"; }
+
+	/**
+	 * The title of this page.
+	 *
+	 * @return The title text, "Tasks".
+	 */
 	function title() { return "Tasks"; }
+
+	/**
+	 * The line under the title.
+	 *
+	 * @return The hint text.
+	 */
 	function hint() { return "the scheduler: every timed job, how it went"; }
+
+	/**
+	 * What to say when there are no rows.
+	 *
+	 * @return The empty-state text.
+	 */
 	function emptyText() { return "No tasks yet. Press a to add one, or install the scheduler: bxos scheduler install --yes"; }
+
+	/**
+	 * The columns of the list.
+	 *
+	 * @return An array of column structs { key, label, w }: the row key, the heading and the width (0 takes the rest of the line).
+	 */
 	function columns() { return [ { key: "mark", label: "", w: 3 }, { key: "name", label: "task", w: 18 }, { key: "group", label: "group", w: 10 }, { key: "when", label: "when", w: 19 }, { key: "next", label: "next", w: 13 }, { key: "trend", label: "recent runs", w: 0 } ]; }
+
+	/**
+	 * Picks the colour of a row: the service row is "warn", a paused task is "dim", otherwise it follows the last run.
+	 *
+	 * @param r The row.
+	 *
+	 * @return "warn", "dim", "error" (last run failed or timed out), "warn" (needs attention), "ok", or "" for a task that never ran.
+	 */
 	function style( r ) {
 		if ( r.kind == "service" ) return "warn";
 		if ( !r.enabled ) return "dim";
 		return r.last_status == "failed" || r.last_status == "timeout" ? "error" : ( r.last_status == "attention" ? "warn" : ( r.last_status == "ok" ? "ok" : "" ) );
 	}
 
+	/**
+	 * The lines shown under the list for the selected row.
+	 *
+	 * For the service row it says the scheduler's state and that Enter installs it. For a task it gives its command and its run statistics.
+	 *
+	 * @param r The selected row.
+	 *
+	 * @return An array of text lines.
+	 */
 	function detail( r ) {
 		if ( r.kind == "service" ) return [ "The scheduler is " & r.service & ".", "Enter installs it: the BoxLang service, the update check, backups and the BoxLang check as tasks." ];
 		var s = r.stats;
@@ -23,6 +71,13 @@ class extends="bxos.ui.BaseUi" {
 		return lines;
 	}
 
+	/**
+	 * The one-key actions: show, run now, pause or resume, pause or resume the group, add and remove.
+	 *
+	 * Keys that make no sense for the service row (or for a task without a group, or a built-in task for x) return an empty intent.
+	 *
+	 * @return An array of structs { key, label, run }; each run closure takes the row and returns an intent struct.
+	 */
 	function actions() {
 		return [
 			{ key: "Enter", label: "show", run: function( r ) {
@@ -47,14 +102,30 @@ class extends="bxos.ui.BaseUi" {
 		];
 	}
 
-	// "2026-11-23T02:30:00" -> "11-23 02:30" (today's date is left out: "today 10:13").
+	/**
+	 * Shortens an ISO time such as "2026-11-23T02:30:00" to "11-23 02:30". Today's date is left out: "today 10:13".
+	 *
+	 * @param iso The time as ISO text, or "".
+	 * @param today Today's date as "yyyy-MM-dd".
+	 *
+	 * @return The short time text, or "" when iso is empty.
+	 */
 	function shortTime( iso, today ) {
 		if ( !len( arguments.iso ) ) return "";
 		var d = left( arguments.iso, 10 );
 		return ( d == arguments.today ? "today " : mid( arguments.iso, 6, 5 ) & " " ) & mid( arguments.iso, 12, 5 );
 	}
 
-	// The rows from `scheduler list --json` data (pure, for tests): a service row first when the scheduler is not running.
+	/**
+	 * Makes the rows from the data of `scheduler list --json`. It is pure, for tests.
+	 *
+	 * A service row comes first when the scheduler is not active. Each task row gets a kind, a status mark, its next run text and the sparkline of its recent runs.
+	 *
+	 * @param data The scheduler data: a struct with service (its state) and tasks (an array).
+	 * @param today Today's date as "yyyy-MM-dd", for the next run text.
+	 *
+	 * @return An array of row structs.
+	 */
 	function rowsFrom( data, today ) {
 		var rows = [];
 		var svc = arguments.data.service ?: "not installed";
@@ -85,6 +156,11 @@ class extends="bxos.ui.BaseUi" {
 		return rowsFrom( new bxos.models.scheduler.Scheduler().status( "" ).data, today );
 	}
 
+	/**
+	 * Made-up scheduler data for the demo mode (screenshots and tests).
+	 *
+	 * @return A struct { service, tasks } in the shape of the scheduler's status data.
+	 */
 	function demoData() {
 		var runs = function( list ) { return list.map( function( x ) { return { ms: x[ 1 ], status: x[ 2 ] }; } ); };
 		var task = function( name, group, when, next, status, trend, builtin ) {

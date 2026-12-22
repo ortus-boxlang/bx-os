@@ -15,6 +15,13 @@
  * Exit: 0 (also when something is waiting), 4 when pacman or checkupdates is missing or checkupdates failed (no network).
  */
 class extends="bxos.core.BaseModel" {
+	/**
+	 * Creates the model.
+	 *
+	 * @param runner A test runner (a function( argv, timeout )), or "" to run programs for real.
+	 *
+	 * @return The model.
+	 */
 	function init( runner = "" ) {
 		variables.out = outcome();
 		variables.proc = new bxos.util.Proc( arguments.runner );
@@ -27,8 +34,13 @@ class extends="bxos.core.BaseModel" {
 
 	// ---- the restart rule (pure) ----
 
-	// True for a kernel package: linux, or linux- plus a flavour (lts, zen, hardened, rt, cachyos, cachyos-lts, cachyos-bore, ...), but not
-	// the headers, docs, API headers, firmware or tools, and not the driver modules built for a kernel (nvidia, zfs, ...).
+	/**
+	 * Tells whether a package is a kernel: linux, or linux- plus a flavour (lts, zen, hardened, rt, cachyos, cachyos-lts, cachyos-bore, ...), but not the headers, docs, API headers, firmware or tools, and not the driver modules built for a kernel (nvidia, zfs, ...).
+	 *
+	 * @param name The package name.
+	 *
+	 * @return True for a kernel.
+	 */
 	function isKernel( name ) {
 		var n = arguments.name;
 		if ( compare( n, "linux" ) == 0 ) return true;
@@ -36,7 +48,13 @@ class extends="bxos.core.BaseModel" {
 		return !reFind( "-(headers|docs|api-headers|firmware|tools|nvidia|nvidia-open|nvidia-dkms|zfs|r8168|r8125|virtualbox-modules)$", n );
 	}
 
-	// Why updating this package needs a restart ("kernel", "systemd", "glibc", "firmware", "microcode", "nvidia driver") or "".
+	/**
+	 * Says why updating a package needs a restart.
+	 *
+	 * @param name The package name.
+	 *
+	 * @return "kernel", "systemd", "glibc", "firmware", "microcode", "nvidia driver", or "" when no restart is needed.
+	 */
 	function rebootKind( name ) {
 		var n = arguments.name;
 		if ( isKernel( n ) ) return "kernel";
@@ -48,7 +66,13 @@ class extends="bxos.core.BaseModel" {
 		return "";
 	}
 
-	// The restart reasons of a package list: [ "linux-cachyos (kernel)", "systemd" ].
+	/**
+	 * Works out the restart reasons of a package list: [ "linux-cachyos (kernel)", "systemd" ].
+	 *
+	 * @param packages An array of structs with a name.
+	 *
+	 * @return An array of reason texts; empty when no package needs a restart.
+	 */
 	function pendingReasons( packages ) {
 		var out = [];
 		for ( var p in arguments.packages ) {
@@ -60,7 +84,11 @@ class extends="bxos.core.BaseModel" {
 
 	// ---- the running kernel ----
 
-	// True when the kernel that runs was replaced on disk: its module folder is gone. False when it cannot be told.
+	/**
+	 * Tells whether the kernel that runs was replaced on disk: its module folder is gone.
+	 *
+	 * @return True when it is gone; false when it is there or cannot be told.
+	 */
 	function rebootStale() {
 		var r = variables.proc.exec( [ "uname", "-r" ], 10 );
 		var release = trim( r.output );
@@ -71,7 +99,13 @@ class extends="bxos.core.BaseModel" {
 
 	// ---- the last upgrade ----
 
-	// Seconds since 1970 of a pacman.log stamp: "[2026-11-15T21:42:10+0100]" or the old "[2026-11-15 21:42]". 0 when it is not a stamp.
+	/**
+	 * Reads a pacman.log stamp: "[2026-11-15T21:42:10+0100]" or the old "[2026-11-15 21:42]".
+	 *
+	 * @param line A log line that starts with a stamp.
+	 *
+	 * @return Epoch seconds, or 0 when it is not a stamp.
+	 */
 	function logEpoch( line ) {
 		var m = reFind( "^\[([0-9]{4}-[0-9]{2}-[0-9]{2})[T ]([0-9]{2}:[0-9]{2})(:[0-9]{2})?([+-][0-9]{4})?\]", arguments.line, 1, true );
 		if ( m.pos[ 1 ] == 0 ) return 0;
@@ -87,7 +121,11 @@ class extends="bxos.core.BaseModel" {
 		return e;
 	}
 
-	// The last full system upgrade: { text, epoch } (empty and 0 when the log has none).
+	/**
+	 * Finds the last full system upgrade in the pacman log (BXOS_PACMAN_LOG replaces /var/log/pacman.log).
+	 *
+	 * @return A struct { text, epoch }: the stamp text and epoch seconds (empty and 0 when the log has none).
+	 */
 	function lastUpgrade() {
 		var log = new bxos.util.Env().named( "pacmanLog", "/var/log/pacman.log" );
 		var r = variables.proc.exec( [ "grep", "-a", "starting full system upgrade", log ], 30 );
@@ -99,7 +137,11 @@ class extends="bxos.core.BaseModel" {
 
 	// ---- the report ----
 
-	// The whole answer, without printing it. A struct with `ok` false and `error` when the tools are missing or checkupdates failed.
+	/**
+	 * Gathers the whole answer of `system updates`, without printing it.
+	 *
+	 * @return A struct as the class describes, with ok true; or { ok: false, error } when the tools are missing or checkupdates failed.
+	 */
 	function report() {
 		if ( !variables.pacman.available() ) return { ok: false, error: variables.pacman.tool() & " was not found (BxOS supports " & new bxos.util.Distro().supportedText() & ")" };
 		if ( !variables.pacman.canCheckUpdates() ) return { ok: false, error: "checkupdates is not installed (sudo pacman -S pacman-contrib)" };
@@ -128,6 +170,11 @@ class extends="bxos.core.BaseModel" {
 			last_update_ago: last.epoch > 0 ? variables.fmt.age( now - last.epoch ) : "", aur_helper: helper, aur_error: aurError, snapshot_tool: snap };
 	}
 
+	/**
+	 * Does `system updates`: shows what is waiting to be updated, and whether a restart is needed. Read-only.
+	 *
+	 * @return The recorded result: ok with the report data (and lines for people), or precondition when the tools are missing or checkupdates failed.
+	 */
 	function updates() {
 		var d = report();
 		if ( !d.ok ) return variables.out.precondition( d.error );

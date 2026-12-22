@@ -9,7 +9,18 @@
 //   exitCode( result )         -> 0 | 5 | 6 | 7
 //
 // The runner, `function( argv, timeout )` returning { exitCode, timeout, output }, is injectable for tests.
+/**
+ * Turns the apps a request selected into install steps and runs them: one call of the distribution's package manager for its apps (pacman, zypper or apt), one Flatpak step, and AUR, PKGBUILD, vendor script and web app steps one app at a time.
+ * Commands are argument arrays, never shell strings. Apps that cannot be installed yet come back in `blocked`. The process runner is injectable for tests. See the notes above the class for the result shapes.
+ */
 class Installer {
+	/**
+	 * Creates the installer and its package manager, AUR and download helpers.
+	 *
+	 * @param runner A function( argv, timeout ) returning { exitCode, timeout, output }, to replace real processes (tests). Default: none, commands run for real.
+	 *
+	 * @return This object.
+	 */
 	function init( runner ) {
 		variables.custom = arguments.runner ?: "";
 		variables.procs = new bxos.util.Proc( variables.custom );
@@ -20,31 +31,68 @@ class Installer {
 	}
 
 	// The process runner this installer uses (same injected runner), for collaborators: `variables.proc = variables.inst.proc();`
+	/**
+	 * The process helper this installer uses (with the same injected runner), for collaborators.
+	 *
+	 * @return The bxos.util.Proc.
+	 */
 	function proc() {
 		return variables.procs;
 	}
 
 	// The injected runner, or "" when commands run for real (lets a collaborator share the same runner).
+	/**
+	 * The injected runner, so a collaborator can share it.
+	 *
+	 * @return The runner, or "" when commands run for real.
+	 */
 	function runner() {
 		return variables.custom;
 	}
 
 	// True when the effective user is root (uid 0).
+	/**
+	 * Tells whether the effective user is root (uid 0).
+	 *
+	 * @return true for root.
+	 */
 	function isRoot() {
 		return variables.procs.isRoot();
 	}
 
 	// True when a command is installed (`command -v`; use Proc.works for a version check).
+	/**
+	 * Tells whether a command is installed (`command -v`; use Proc.works for a version check).
+	 *
+	 * @param name The command name.
+	 *
+	 * @return true when it is found.
+	 */
 	function hasCommand( name ) {
 		return variables.procs.has( arguments.name );
 	}
 
 	// The https clone URL for a catalog pkgbuild repo ("owner/name" on GitHub).
+	/**
+	 * The https clone address of a catalog PKGBUILD repository.
+	 *
+	 * @param repo The repository as "owner/name" on GitHub.
+	 *
+	 * @return The address.
+	 */
 	function cloneUrl( repo ) {
 		return "https://github.com/" & repo & ".git";
 	}
 
 	// The launcher file for a web app: a .desktop entry that opens the URL in a frameless brave window.
+	/**
+	 * Builds the launcher file of a web app: a .desktop entry that opens the address in a frameless brave window.
+	 *
+	 * @param app The catalog app (id, name, url, description).
+	 * @param home The home folder.
+	 *
+	 * @return A struct { path, content }.
+	 */
 	function launcherFile( app, home ) {
 		var url = replace( app.url, "%", "%%", "all" );
 		var content = new bxos.util.DesktopEntry().render( [ "Type=Application", "Name=" & app.name, "Comment=" & ( app.description ?: app.name ),
@@ -53,6 +101,13 @@ class Installer {
 	}
 
 	// Writes one launcher: creates the folder, writes a temporary file beside it and moves it into place.
+	/**
+	 * Writes one launcher: creates the folder, writes a temporary file beside it and moves it into place.
+	 *
+	 * @param file A struct { path, content }.
+	 *
+	 * @return Nothing.
+	 */
 	function writeFile( file ) {
 		var dir = getDirectoryFromPath( file.path );
 		if ( !directoryExists( dir ) ) directoryCreate( dir, true );
@@ -62,6 +117,13 @@ class Installer {
 	}
 
 	// The build step for a pinned PKGBUILD entry, or a { blocked } struct when it cannot be built yet.
+	/**
+	 * Builds the step for a PKGBUILD entry.
+	 *
+	 * @param app The catalog app with a pkgbuild struct (repo, ref, path).
+	 *
+	 * @return A struct { step } with the clone, checkout and makepkg commands, or { blocked } when the ref is not a full 40 character commit.
+	 */
 	function pkgbuildStep( app ) {
 		var ref = app.pkgbuild.ref;
 		if ( !reFind( "^[0-9a-f]{40}$", ref ) ) {
@@ -77,6 +139,11 @@ class Installer {
 
 	// True on CachyOS (os-release ID; BXOS_OS_RELEASE overrides the file for tests). Its own repository (repo: cachyos in the
 	// catalog) exists only there; elsewhere those packages come from the AUR under the same names.
+	/**
+	 * Tells whether this is CachyOS (the os-release ID; BXOS_OS_RELEASE replaces the file for tests). Its own repository exists only there; elsewhere those packages come from the AUR under the same names.
+	 *
+	 * @return true on CachyOS.
+	 */
 	function onCachyos() {
 		if ( !structKeyExists( variables, "cachy" ) ) {
 			variables.cachy = false;
@@ -91,6 +158,17 @@ class Installer {
 	// Builds the steps for the selected apps, in catalog order within each kind: pacman, aur, pkgbuild.
 	// The pacman step installs all its packages in one transaction; `pkgs` maps each app to its packages so a failed transaction
 	// can be retried one app at a time (see run).
+	/**
+	 * Builds the steps for the selected apps, in catalog order within each kind: repository additions, the package manager, flatpak, aur, pkgbuild, script, web.
+	 *
+	 * The package manager step installs all its packages in one transaction; `pkgs` maps each app to its packages so a failed transaction can be retried one app at a time (see run).
+	 *
+	 * @param selected The catalog apps selected.
+	 * @param asRoot true when already root (no sudo in the commands).
+	 * @param home The home folder for web launchers. Default: "" (from the environment).
+	 *
+	 * @return A struct { steps: [ { kind, ids, commands, ... } ], blocked: [ { id, source, error } ] }.
+	 */
 	function steps( selected, asRoot, home = "" ) {
 		var homeDir = len( home ) ? home : new bxos.util.Env().named( "home", "" );
 		var pacmanIds = []; var pacmanTargets = []; var pkgs = {};
@@ -153,6 +231,13 @@ class Installer {
 
 	// Runs the steps in order. A failing step fails only its own apps; later steps still run.
 	// ": the line that says why" for a failed command, from what it printed ("" when it printed nothing).
+	/**
+	 * The line that says why a command failed.
+	 *
+	 * @param r The command result { exitCode, output, timeout }.
+	 *
+	 * @return ": " and the reason, or "" when the command printed nothing useful.
+	 */
 	function whyText( r ) {
 		var t = new bxos.util.Text().reason( variables.procs.why( arguments.r ) );
 		return len( t ) ? ": " & t : "";
@@ -162,6 +247,15 @@ class Installer {
 	// yay and the install scripts as they go instead of nothing until the whole step ends. The output goes to a file that is read and echoed
 	// every half second; stdin is closed (the package managers run with --noconfirm). A test runner replaces all of this and runs as before.
 	// Returns { exitCode, output, timeout }.
+	/**
+	 * Runs one command and prints what it prints while it runs, so a screen watching this process sees pacman, yay and the install scripts as they go. The output goes to a file that is read and echoed every half second; stdin is closed. With an injected runner it just runs the command.
+	 *
+	 * @param cmd The command as an argument array.
+	 * @param timeoutSeconds How long to wait, in seconds, before the process tree is killed.
+	 * @param echo A closure called with each piece of output. Default: print.
+	 *
+	 * @return A struct { exitCode, output, timeout }. The exit code is 127 when it could not start and 124 on a timeout.
+	 */
 	function execLive( cmd, timeoutSeconds, echo = "" ) {
 		var say = isSimpleValue( arguments.echo ) ? function( text ) { print( text ); } : arguments.echo;
 		if ( !isSimpleValue( variables.custom ) ) return variables.procs.exec( arguments.cmd, arguments.timeoutSeconds );
@@ -197,6 +291,13 @@ class Installer {
 		return { exitCode: code, output: text, timeout: timedOut };
 	}
 
+	/**
+	 * Runs the steps in order. A failing step fails only its own apps; later steps still run. When a package manager transaction with several apps fails, each app is tried again on its own.
+	 *
+	 * @param steps The steps from steps().
+	 *
+	 * @return A struct { done: [ { id, source } ], failed: [ { id, source, error } ] }.
+	 */
 	function run( steps ) {
 		var done = []; var failed = [];
 		for ( var step in steps ) {
@@ -234,6 +335,13 @@ class Installer {
 	}
 
 	// 0 nothing failed, 7 some done and some failed, else 5 when the package manager failed, 6 for AUR, PKGBUILD or Flatpak only.
+	/**
+	 * Turns a run result into an exit code.
+	 *
+	 * @param result The struct from run().
+	 *
+	 * @return ok when nothing failed, partial when some were done and some failed, official when only apps and the package manager failed, otherwise failed (AUR, PKGBUILD, Flatpak or script only), as bxos.util.Exit gives them.
+	 */
 	function exitCode( result ) {
 		if ( !result.failed.len() ) return new bxos.util.Exit().ok();
 		if ( result.done.len() ) return new bxos.util.Exit().partial();

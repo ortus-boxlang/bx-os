@@ -11,6 +11,11 @@
  * Errors are preconditions (exit 4): nothing runs when there is one. Used by bxos.models.setup.Setup and bxos.models.session.Session.
  */
 class extends="bxos.core.BaseModel" {
+	/**
+	 * Creates the planner with the native package manager, the AUR helper, systemd and the HTTP helpers.
+	 *
+	 * @return The SetupPlan.
+	 */
 	function init() {
 		variables.pacman = new bxos.util.Packages().native();
 		variables.aur = new bxos.util.Aur();
@@ -40,8 +45,14 @@ class extends="bxos.core.BaseModel" {
 			"greetd", "noctalia-greeter", "polkit", "accountsservice" ];
 	}
 
-	// The Arch-named packages that are not installed: each is looked up under this distribution's name (util.Packages), and one the
-	// distribution does not need (an empty name) never counts as missing.
+	/**
+	 * The Arch-named packages that are not installed: each is looked up under this distribution's name (util.Packages), and one the distribution does not need (an empty name) never counts as missing.
+	 *
+	 * @param list An array of Arch-named packages.
+	 * @param installed The set of installed package names, as a struct with a key per name.
+	 *
+	 * @return An array of the missing packages, without duplicates.
+	 */
 	function missingOf( list, installed ) {
 		var out = [];
 		for ( var p in arguments.list ) {
@@ -51,7 +62,14 @@ class extends="bxos.core.BaseModel" {
 		return out;
 	}
 
-	// The repositories the missing packages need (util.Repos), as steps before the install. Setup writes a step's file before its commands.
+	/**
+	 * The repositories the missing packages need (util.Repos), as steps before the install. Setup writes a step's file before its commands.
+	 *
+	 * @param missing An array of Arch-named packages that are missing.
+	 * @param workDir The work folder where the files are staged.
+	 *
+	 * @return An array of steps; a step that has files gets writeFirst set to its first file.
+	 */
 	function repoSteps( missing, workDir ) {
 		var out = [];
 		for ( var st in new bxos.util.Repos().steps( variables.pacman.pkgs( arguments.missing ), arguments.workDir ) ) {
@@ -61,8 +79,13 @@ class extends="bxos.core.BaseModel" {
 		return out;
 	}
 
-	// Why this OS is not supported, or "" when it is (facts.os and facts.osLike from os-release; facts.hasPacman means "has the
-	// distribution's package manager").
+	/**
+	 * Why this OS is not supported.
+	 *
+	 * @param facts The machine facts: os and osLike from os-release, and hasPacman, which means "has the distribution's package manager".
+	 *
+	 * @return The sentence for people, or "" when the OS is supported.
+	 */
 	function osProblem( facts ) {
 		var d = new bxos.util.Distro();
 		var fam = d.familyOf( arguments.facts.os, arguments.facts.osLike ?: "" );
@@ -103,7 +126,11 @@ class extends="bxos.core.BaseModel" {
 		for ( var w in s.warnings ) arguments.plan.warnings.append( w );
 	}
 
-	// The Bluetooth service the bar's Bluetooth panel and `bxos bluetooth status` need: bluez ships it, it is not enabled by itself.
+	/**
+	 * The Bluetooth service the bar's Bluetooth panel and `bxos bluetooth status` need: bluez ships it, it is not enabled by itself.
+	 *
+	 * @return "bluetooth.service".
+	 */
 	function bluetoothUnit() { return "bluetooth.service"; }
 
 	/**
@@ -119,7 +146,13 @@ class extends="bxos.core.BaseModel" {
 		return argv;
 	}
 
-	// The commands that install Arch-named packages with this distribution's package manager (apt refreshes its lists first).
+	/**
+	 * The commands that install Arch-named packages with this distribution's package manager (apt refreshes its lists first).
+	 *
+	 * @param pkgs An array of Arch-named packages.
+	 *
+	 * @return An array of argv arrays.
+	 */
 	function installCommands( pkgs ) {
 		var out = [];
 		if ( variables.pacman.tool() == "apt" ) out.append( variables.pacman.refreshArgv() );
@@ -128,7 +161,11 @@ class extends="bxos.core.BaseModel" {
 		return out;
 	}
 
-	// The packages that ship the Bluetooth service.
+	/**
+	 * The packages that ship the Bluetooth service.
+	 *
+	 * @return An array: "bluez", "bluez-utils".
+	 */
 	function bluetoothPackages() { return [ "bluez", "bluez-utils" ]; }
 
 	/**
@@ -146,15 +183,29 @@ class extends="bxos.core.BaseModel" {
 		return { id: "bluetooth-resume", title: "restart Bluetooth after the machine wakes up, so mice that stop responding come back (" & br.hookPath() & ")", kind: "sudo", writeFirst: { path: src, content: br.script() }, commands: [ br.installArgv( src ) ] };
 	}
 
-	// The plan step that turns the Bluetooth service on, now and at boot (the Systemd helper builds the argv).
+	/**
+	 * The plan step that turns the Bluetooth service on, now and at boot (the Systemd helper builds the argv).
+	 *
+	 * @return The step struct { id: "bluetooth", title, kind: "systemd", commands }.
+	 */
 	function bluetoothStep() {
 		return { id: "bluetooth", title: "turn on the Bluetooth service (" & bluetoothUnit() & ", now and at boot)", kind: "systemd", commands: [ variables.systemd.enableArgv( [ bluetoothUnit() ], false, true ) ] };
 	}
 
-	// The default window layouts `setup hyprland --layout` offers (HyprLayout).
+	/**
+	 * The default window layouts `setup hyprland --layout` offers (HyprLayout).
+	 *
+	 * @return An array of layout names.
+	 */
 	function layouts() { return new bxos.models.layout.HyprLayout().names(); }
 
-	// Preconditions for `setup hyprland`. Returns { errors, warnings }.
+	/**
+	 * Preconditions for `setup hyprland`: not root, a supported OS and CPU. A Quickshell variant of Noctalia that is installed gives a warning.
+	 *
+	 * @param facts The machine facts (see the header): isRoot, os, osLike, hasPacman, arch and installed are used.
+	 *
+	 * @return A struct { errors, warnings }, each an array of text.
+	 */
 	function hyprlandPreflight( facts ) {
 		var out = { errors: [], warnings: [] };
 		if ( facts.isRoot ) out.errors.append( "Run as a regular user; sudo is used only for the package steps shown in the plan" );
@@ -167,7 +218,14 @@ class extends="bxos.core.BaseModel" {
 		return out;
 	}
 
-	// The steps for `setup hyprland`: the missing packages in one sudo pacman call.
+	/**
+	 * The steps for `setup hyprland`: the missing packages in one sudo pacman call, the Bluetooth service and resume hook when missing, the BxOS assets, the starter configs, the login session and the shared shortcut files.
+	 *
+	 * @param facts The machine facts (see the header).
+	 * @param opts The options: terminal and layout, read by StarterOptions.
+	 *
+	 * @return The plan struct { target, errors, warnings, notes, steps, added, resumeAdded }; nothing is planned when there is an error.
+	 */
 	function hyprland( facts, opts ) {
 		var out = { target: "hyprland", errors: [], warnings: [], notes: [], steps: [], added: [], resumeAdded: false };
 		var pre = hyprlandPreflight( facts );
@@ -235,8 +293,14 @@ class extends="bxos.core.BaseModel" {
 		return out;
 	}
 
-	// The steps for `setup shell`: the missing packages (one sudo pacman call), the config files, and the login shell.
-	// opts.shell: zsh (default), fish or bash. Starship is installed and configured for whichever shell is chosen.
+	/**
+	 * The steps for `setup shell`: the missing packages (one sudo pacman call), the config files, and the login shell. Starship is installed and configured for whichever shell is chosen.
+	 *
+	 * @param facts The machine facts; isRoot, hasSudo, installed, loginShell and user are used.
+	 * @param opts The options: shell is zsh (the default of ShellConfig), fish or bash.
+	 *
+	 * @return The plan struct { target, errors, warnings, notes, steps, added }.
+	 */
 	function shell( facts, opts ) {
 		var sc = new bxos.models.shell.ShellConfig();
 		var sh = ( structKeyExists( arguments.opts, "shell" ) && len( arguments.opts.shell ) ) ? arguments.opts.shell : sc.defaultShell();
@@ -282,8 +346,14 @@ class extends="bxos.core.BaseModel" {
 		return out;
 	}
 
-	// The steps for `setup terminal`: installs the default terminal and any extras, writes their starter configs (font).
-	// opts.default (ghostty unless given) and opts.also (comma separated ids).
+	/**
+	 * The steps for `setup terminal`: installs the default terminal and any extras, writes their starter configs (font).
+	 *
+	 * @param facts The machine facts; isRoot, hasSudo and installed are used.
+	 * @param opts The options: default (ghostty unless given) and also (comma separated ids).
+	 *
+	 * @return The plan struct { target, errors, warnings, notes, steps, added }.
+	 */
 	function terminal( facts, opts ) {
 		var tc = new bxos.models.shell.TerminalConfig();
 		var def = ( structKeyExists( arguments.opts, "default" ) && len( arguments.opts.default ) ) ? arguments.opts.default : tc.defaultTerminal();
@@ -309,8 +379,13 @@ class extends="bxos.core.BaseModel" {
 		return out;
 	}
 
-	// The steps for `toolchain node`: nvm from its pinned official installer (box.json toolchain.nvm; an external script, shown and
-	// run, that adds nvm to your shell startup files), then Node.js through nvm and made the default. Skips what is already there.
+	/**
+	 * The steps for `toolchain node`: nvm from its pinned official installer (box.json toolchain.nvm; an external script, shown and run, that adds nvm to your shell startup files), then Node.js through nvm and made the default. Skips what is already there.
+	 *
+	 * @param facts The machine facts; isRoot, hasCurl, hasNvm, workDir, nvmDir and nodeVersion are used.
+	 *
+	 * @return The plan struct { target, errors, warnings, notes, steps }.
+	 */
 	function node( facts ) {
 		var pin = jsonDeserialize( new bxos.util.Res().trimmed( "box.json" ) ).toolchain.nvm;
 		var out = { target: "node", errors: [], warnings: [], notes: [], steps: [] };
@@ -332,7 +407,13 @@ class extends="bxos.core.BaseModel" {
 		return out;
 	}
 
-	// The steps for `setup undo hyprland`: removes only the packages a previous `setup hyprland` installed (never ones that were already there).
+	/**
+	 * The steps for `setup undo hyprland`: removes only the packages a previous `setup hyprland` installed (never ones that were already there), and the Bluetooth resume hook when setup added it and the file is still the one BxOS wrote.
+	 *
+	 * @param facts The machine facts; isRoot, hasSudo, installed, hyprlandAdded, hyprlandResumeAdded and bluetoothResumeOurs are used.
+	 *
+	 * @return The plan struct { target, errors, warnings, notes, steps }.
+	 */
 	function undoHyprland( facts ) {
 		var out = { target: "hyprland", errors: [], warnings: [], notes: [], steps: [] };
 		if ( facts.isRoot ) out.errors.append( "Run as a regular user" );
@@ -351,12 +432,20 @@ class extends="bxos.core.BaseModel" {
 		return out;
 	}
 
-	// The udev rule that lets the `input` group use /dev/uinput (xremap needs it).
+	/**
+	 * The udev rule that lets the `input` group use /dev/uinput (xremap needs it).
+	 *
+	 * @return The path of the rule file.
+	 */
 	function udevRulePath() {
 		return "/etc/udev/rules.d/99-bxos-input.rules";
 	}
 
-	// The rule text (one line).
+	/**
+	 * The rule text (one line).
+	 *
+	 * @return The text of the rule.
+	 */
 	function udevRule() {
 		return 'KERNEL=="uinput", GROUP="input", TAG+="uaccess"';
 	}
@@ -374,7 +463,14 @@ class extends="bxos.core.BaseModel" {
 		return arguments.arch == "aarch64" ? "bxos-xremap-" & arguments.build : "xremap-" & arguments.build & "-bin";
 	}
 
-	// The xremap build: always "hypr" (the BxOS shell is Hyprland).
+	/**
+	 * The xremap build: always "hypr" (the BxOS shell is Hyprland).
+	 *
+	 * @param facts The machine facts (not used).
+	 * @param opts The command options (not used).
+	 *
+	 * @return "hypr".
+	 */
 	function xremapBuild( facts, opts ) {
 		return "hypr";
 	}
@@ -432,7 +528,14 @@ class extends="bxos.core.BaseModel" {
 		return out;
 	}
 
-	// The steps for `setup undo xremap`: stops and removes what `setup xremap` added (the group only if it added it).
+	/**
+	 * The steps for `setup undo xremap`: stops and removes what `setup xremap` added (the group only if it added it).
+	 *
+	 * @param facts The machine facts; isRoot, hasSudo, installed and user are used.
+	 * @param state What `setup xremap` recorded: package, udev and group.
+	 *
+	 * @return The plan struct { target, errors, warnings, notes, steps }.
+	 */
 	function undoXremap( facts, state ) {
 		var out = { target: "xremap", errors: [], warnings: [], notes: [], steps: [] };
 		if ( facts.isRoot ) out.errors.append( "Run as a regular user" );
@@ -447,7 +550,11 @@ class extends="bxos.core.BaseModel" {
 		return out;
 	}
 
-	// The text of the BxOS login session (/usr/share/wayland-sessions/bxos.desktop): Hyprland through uwsm with the BxOS config and Noctalia.
+	/**
+	 * The text of the BxOS login session (/usr/share/wayland-sessions/bxos.desktop): Hyprland through uwsm with the BxOS config and Noctalia.
+	 *
+	 * @return The text of the .desktop file.
+	 */
 	function sessionFile() {
 		return "[Desktop Entry]" & chr( 10 ) & "Name=BxOS" & chr( 10 ) & "Comment=The BxOS shell" & chr( 10 ) & "Exec=uwsm start -e -D Hyprland hyprland.desktop" & chr( 10 )
 		& "Type=Application" & chr( 10 ) & "DesktopNames=Hyprland" & chr( 10 );
@@ -504,9 +611,14 @@ class extends="bxos.core.BaseModel" {
 		return { id: "session-clean", title: "remove the other login sessions (" & doomed.toList( ", " ) & "), leaving " & keep & " and BxOS", kind: "sudo", commands: doomed.map( function( p ) { return [ "sudo", "rm", "-f", p ]; } ) };
 	}
 
-	// The steps for `session set bxos`: makes the BxOS session the one the SDDM login screen preselects, by rewriting
-	// `Session=` under [Last] in SDDM's state file (the login screen still lets you pick). Pure: facts only.
-	// facts used: isRoot hasSudo sessions ([ { file, path } ]) stateFile stateLines (the current state file, one entry per line) autologin ("" or the Session= value)
+	/**
+	 * The steps for `session set bxos`: makes the BxOS session the one the SDDM login screen preselects, by rewriting `Session=` under [Last] in SDDM's state file (the login screen still lets you pick). Pure: facts only.
+	 *
+	 * @param facts The machine facts; isRoot, hasSudo, sessions ([ { file, path } ]), stateFile, stateLines (the current state file, one entry per line) and autologin ("" or the Session= value) are used.
+	 * @param target The session to set; only "bxos" is known.
+	 *
+	 * @return The plan struct { target, errors, warnings, notes, steps, chosen }; chosen is the path of the BxOS session file.
+	 */
 	function session( facts, target ) {
 		var out = { target: "session " & target, errors: [], warnings: [], notes: [], steps: [], chosen: "" };
 		if ( target != "bxos" ) out.errors.append( "Unknown session: " & target & " (bxos)" );

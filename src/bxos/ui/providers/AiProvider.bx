@@ -1,15 +1,53 @@
-// AI: local models on llama.cpp. Reads the AiLocal model (what `bxos ai status` and `bxos ai models recommend` show).
-// The first rows are this machine, the engine and the server; then the installed models (● the active one), then the picks for this
-// machine that are not downloaded yet. Enter on a model makes it the active one, Enter on a pick downloads it, Enter on the engine installs
-// it, Enter on the server starts or stops it. t tests a model (or all), u tunes it, h opens its Hugging Face page, x removes it,
-// p asks a question (the active model, or the one under the cursor), s sets up everything at once.
+/**
+ * The AI page: local models on llama.cpp. Reads the AiLocal model (what `bxos ai status` and `bxos ai models recommend` show).
+ * The first rows are this machine, the engine and the server; then the installed models (● the active one), then the picks for this
+ * machine that are not downloaded yet. Enter on a model makes it the active one, Enter on a pick downloads it, Enter on the engine installs
+ * it, Enter on the server starts or stops it. t tests a model (or all), u tunes it, h opens its Hugging Face page, x removes it,
+ * p asks a question (the active model, or the one under the cursor), s sets up everything at once.
+ */
 class extends="bxos.ui.BaseUi" {
+	/**
+	 * The id of this page.
+	 *
+	 * @return The page id, "ai".
+	 */
 	function id() { return "ai"; }
+
+	/**
+	 * The title of this page.
+	 *
+	 * @return The title text, "AI".
+	 */
 	function title() { return "AI"; }
+
+	/**
+	 * The line under the title.
+	 *
+	 * @return The hint text.
+	 */
 	function hint() { return "local models on llama.cpp, with OpenAI and Anthropic APIs on this machine"; }
+
+	/**
+	 * What to say when there are no rows.
+	 *
+	 * @return The empty-state text.
+	 */
 	function emptyText() { return "Press s to set up local AI: llama.cpp and models picked for this machine."; }
+
+	/**
+	 * The columns of the list.
+	 *
+	 * @return An array of column structs { key, label, w }: the row key, the heading and the width (0 takes the rest of the line).
+	 */
 	function columns() { return [ { key: "mark", label: "", w: 3 }, { key: "name", label: "", w: 22 }, { key: "role", label: "", w: 11 }, { key: "score", label: "score", w: 7 }, { key: "size", label: "size", w: 9 }, { key: "info", label: "", w: 0 } ]; }
 
+	/**
+	 * Picks the colour of a row by its kind: a missing engine or a stopped server is "warn", a running server and the active model are "ok".
+	 *
+	 * @param r The row.
+	 *
+	 * @return "ok", "warn", "dim" or "" for the normal colour.
+	 */
 	function style( r ) {
 		if ( r.kind == "engine" ) return r.ok ? "dim" : "warn";
 		if ( r.kind == "server" ) return r.ok ? "ok" : "warn";
@@ -18,6 +56,13 @@ class extends="bxos.ui.BaseUi" {
 		return r.active ? "ok" : "";
 	}
 
+	/**
+	 * The lines shown under the list for the selected row, by its kind (this machine, engine, server, pick or model).
+	 *
+	 * @param r The selected row.
+	 *
+	 * @return An array of text lines.
+	 */
 	function detail( r ) {
 		if ( r.kind == "hardware" ) return [ r.info, "Picks follow the budget: models that fit in it, fastest, balanced and most capable." ];
 		if ( r.kind == "engine" ) return r.ok ? [ "llama.cpp " & r.info & ". u updates it (official installs)." ] : [ "llama.cpp is not installed. Enter installs it with the official installer, which picks CUDA, ROCm, Vulkan or CPU for this machine." ];
@@ -26,6 +71,13 @@ class extends="bxos.ui.BaseUi" {
 		return [ r.label & ( r.active ? " (active)" : "" ) & ": " & r.info, "Enter makes it active, t tests it, u tunes it, h opens huggingface.co/" & r.repo & ", x removes it." ];
 	}
 
+	/**
+	 * The one-key actions: Enter uses the row (install the engine, start or stop the server, download a pick, make a model active), p asks, t tests, u tunes or updates, h opens Hugging Face, b benchmarks, x removes, s sets everything up.
+	 *
+	 * Keys that do not fit the kind of row return an empty intent.
+	 *
+	 * @return An array of structs { key, label, run }; each run closure takes the row and returns an intent struct.
+	 */
 	function actions() {
 		return [
 			{ key: "Enter", label: "use", run: function( r ) {
@@ -59,9 +111,25 @@ class extends="bxos.ui.BaseUi" {
 		];
 	}
 
+	/**
+	 * Writes a size in megabytes as "NNN MB", or as "N.N GB" from 1000 MB.
+	 *
+	 * @param n The size in megabytes.
+	 *
+	 * @return The size text.
+	 */
 	function mb( n ) { return arguments.n >= 1000 ? numberFormat( arguments.n / 1000, "0.0" ) & " GB" : arguments.n & " MB"; }
 
-	// The rows from the status and recommend data (pure, for tests).
+	/**
+	 * Makes the rows from the status and recommend data. It is pure, for tests.
+	 *
+	 * The rows are this machine, the engine, the server, the installed models (sorted by id) and then the picks that are not installed. When the status has no hardware the result is one warning row.
+	 *
+	 * @param status The data of `ai status`.
+	 * @param rec The data of `ai models recommend` (a struct with picks).
+	 *
+	 * @return An array of row structs; each has a kind ("hardware", "engine", "server", "model" or "pick"), mark, name, role, score, size and info.
+	 */
 	function rowsFrom( status, rec ) {
 		var cat = new bxos.models.ai.AiCatalog();
 		var s = arguments.status;
@@ -104,6 +172,11 @@ class extends="bxos.ui.BaseUi" {
 		return rowsFrom( new bxos.models.ai.AiLocal().status().data, new bxos.models.ai.AiLocal().recommend( false ).data );
 	}
 
+	/**
+	 * Made-up `ai status` data for the demo mode (screenshots and tests).
+	 *
+	 * @return A struct in the shape of the `ai status` data.
+	 */
 	function demoStatus() {
 		return {
 			hardware: { summary: "AMD Ryzen 7 7840U, 8 cores · 32 GB RAM · Radeon 780M (shared)", budget_mb: 16000, class: "high", backend: "vulkan" },
@@ -119,6 +192,11 @@ class extends="bxos.ui.BaseUi" {
 		};
 	}
 
+	/**
+	 * Made-up `ai models recommend` data for the demo mode (screenshots and tests).
+	 *
+	 * @return A struct { picks } in the shape of the `ai models recommend` data.
+	 */
 	function demoRecommend() {
 		return { picks: [
 				{ id: "gemma-4-e4b", role: "balanced", default: true, label: "Gemma 4 E4B", size_mb: 4980, score: 20, license: "Gemma" },

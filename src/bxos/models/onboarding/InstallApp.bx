@@ -4,7 +4,19 @@
 //   Ctrl+C       asks to stop; y stops (the running step is killed, the rest is not run), anything else goes on
 //   when it is over:  Enter or q leaves,  r runs the failed steps again,  v the log,  l logs out or b reboots (after y) when the steps made it worth it
 // outcome() is "running" until the person leaves after the run has finished.
+/**
+ * The install screen's state and keys, with no drawing: the log, the sudo password box, the stop question and the finish screen.
+ * InstallView draws it, TuiRunner runs the loop and InitRun does the work; the finish advice comes from InitFinish.
+ */
 class InstallApp {
+	/**
+	 * Creates the screen state around a run.
+	 *
+	 * @param run The InitRun object that does the work.
+	 * @param opts Options. keepAlive: a closure called now and then to keep sudo's ticket fresh. keepAliveTicks: ticks between those calls (default 600). verbose: true to show the log from the start. passwordNeeded and verify: ask for the sudo password first, checked by the verify closure. user: the user name to show. Default: none.
+	 *
+	 * @return This object.
+	 */
 	function init( run, opts = {} ) {
 		variables.run = arguments.run;
 		variables.keepAlive = arguments.opts.keepAlive ?: "";
@@ -32,18 +44,78 @@ class InstallApp {
 		return this;
 	}
 
+	/**
+	 * Tells the loop that this screen wants a call to onTick every frame.
+	 *
+	 * @return true.
+	 */
 	function hasTick() { return true; }
+	/**
+	 * Where the screen is.
+	 *
+	 * @return "password" while the sudo password is asked, otherwise "run".
+	 */
 	function phase() { return variables.phase; }
+	/**
+	 * The typed password as dots.
+	 *
+	 * @return One bullet per typed character.
+	 */
 	function maskedPassword() { return repeatString( "•", len( variables.password ) ); }
+	/**
+	 * The message under the password box.
+	 *
+	 * @return The message text ("" when none).
+	 */
 	function message() { return variables.message; }
+	/**
+	 * Tells whether the person gave up (password cancelled or too many wrong tries).
+	 *
+	 * @return true when cancelled.
+	 */
 	function cancelled() { return variables.cancelled; }
+	/**
+	 * The user name shown on the screen.
+	 *
+	 * @return The user name.
+	 */
 	function user() { return variables.user; }
+	/**
+	 * The run this screen shows.
+	 *
+	 * @return The InitRun object.
+	 */
 	function run() { return variables.run; }
+	/**
+	 * How the screen ends.
+	 *
+	 * @return "running" until the person leaves after the run has finished (or cancelled), then "done".
+	 */
 	function outcome() { return variables.outcome; }
+	/**
+	 * Tells whether the full log is shown.
+	 *
+	 * @return true when verbose.
+	 */
 	function verbose() { return variables.verbose; }
+	/**
+	 * How far the log is scrolled up.
+	 *
+	 * @return The number of lines above the bottom; 0 follows the newest line.
+	 */
 	function scroll() { return variables.scroll; }
+	/**
+	 * Tells whether the stop question is on the screen.
+	 *
+	 * @return true while it is.
+	 */
 	function confirming() { return variables.confirming; }
 	// The finish screen's offer: { relogin, reboot, action }. Worked out once the run is over, from the steps that were done.
+	/**
+	 * The finish screen's offer, worked out once the run is over from the steps that were done.
+	 *
+	 * @return A struct { relogin, reboot, action }; action is what was chosen and confirmed ("" for none).
+	 */
 	function advice() {
 		if ( !variables.advGiven && variables.run.finished() ) {
 			variables.advGiven = true;
@@ -55,13 +127,18 @@ class InstallApp {
 		}
 		return variables.adv;
 	}
-	/** True when the finish screen shows the step list instead of the summary (the d key toggles it). */
+	/**
+	 * Tells whether the finish screen shows the step list instead of the summary (the d key toggles it).
+	 *
+	 * @return true when the step list is shown.
+	 */
 	function details() { return variables.details; }
 
 	/**
 	 * What the summary page shows once the run is over: the next steps, and the skipped steps sorted into what was already in place,
 	 * what needs a decision and what was skipped (each with the command to do it later).
-	 * @return { next: [lines], inPlace: [], needsYou: [], skipped: [] }
+	 *
+	 * @return A struct { next, inPlace, needsYou, skipped }: next is an array of lines, the others are arrays of the skipped steps.
 	 */
 	function summary() {
 		var fin = new bxos.models.onboarding.InitFinish();
@@ -74,9 +151,21 @@ class InstallApp {
 	}
 
 	// "logout" or "reboot" while its question is on the screen, "" otherwise.
+	/**
+	 * The question on the screen about leaving the session.
+	 *
+	 * @return "logout" or "reboot" while its question is on the screen, "" otherwise.
+	 */
 	function asking() { return variables.asking; }
 
 	// Every frame: start the run, let it look at its steps, and keep sudo's ticket fresh so a long step never asks for the password on the screen.
+	/**
+	 * Runs every frame: starts the run, lets it look at its steps and keeps sudo's ticket fresh so a long step never asks for the password on the screen.
+	 *
+	 * @param tick The frame counter from the loop.
+	 *
+	 * @return This object.
+	 */
 	function onTick( tick ) {
 		variables.ticks++;
 		if ( variables.phase == "password" ) return this;
@@ -89,6 +178,13 @@ class InstallApp {
 	}
 
 	// The password box: typed characters are hidden, Enter checks it (up to three tries), Escape or Ctrl+C gives up.
+	/**
+	 * Handles a key in the password box: typed characters are hidden, Enter checks the password (up to three tries), Escape or Ctrl+C gives up.
+	 *
+	 * @param k The key name.
+	 *
+	 * @return This object.
+	 */
 	function passwordKey( k ) {
 		if ( k == "Escape" || k == "Ctrl+c" ) { variables.cancelled = true; variables.outcome = "done"; return this; }
 		if ( k == "Backspace" ) { variables.password = len( variables.password ) > 1 ? left( variables.password, len( variables.password ) - 1 ) : ""; return this; }
@@ -110,6 +206,13 @@ class InstallApp {
 		return this;
 	}
 
+	/**
+	 * Handles a key: the password box first, then the logout or reboot question, the stop question, Ctrl+C, the log keys and the finish keys (Enter or q leave, r retry, d details, l log out, b reboot, v verbose log, arrows scroll).
+	 *
+	 * @param key The key name.
+	 *
+	 * @return This object.
+	 */
 	function onKey( key ) {
 		var k = arguments.key;
 		if ( variables.phase == "password" ) return passwordKey( k );
@@ -150,6 +253,13 @@ class InstallApp {
 		return this;
 	}
 
+	/**
+	 * Scrolls the log by three lines when the log is shown.
+	 *
+	 * @param direction "up" or anything else for down.
+	 *
+	 * @return This object.
+	 */
 	function onScroll( direction ) {
 		if ( !variables.verbose ) return this;
 		if ( arguments.direction == "up" ) variables.scroll += 3;
@@ -158,5 +268,12 @@ class InstallApp {
 	}
 
 	// The install screen has nothing to click.
+	/**
+	 * Handles a click; the install screen has nothing to click.
+	 *
+	 * @param hit The region clicked.
+	 *
+	 * @return This object.
+	 */
 	function act( hit ) { return this; }
 }

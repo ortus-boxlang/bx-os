@@ -1,18 +1,40 @@
-// A first scale for each screen, so a high-density panel does not start too big. Hyprland's "auto" picks a large scale on a 2.8K laptop panel; this
-// aims at the room of a 1200 pixel high screen instead: 2880x1800 -> 1.5 (1920x1200), 3840x2160 -> 2 (1920x1080), 1920x1080 -> 1.
-// A tie goes to the larger scale. Only a scale that divides the resolution evenly is chosen (Hyprland warns about the others); when none is close the answer is "auto".
-//   connected()        the screens the kernel reports as connected, from /sys/class/drm: [ { name: "eDP-1", width, height } ]
-//   suggest( w, h )    the scale for a resolution, a number or "auto"
-//   monitorsLua()      hl.monitor lines for the starter hyprland.lua ("" when no screen is found)
-// BXOS_DRM_DIR replaces /sys/class/drm in tests.
+/**
+ * A first scale for each screen, so a high-density panel does not start too big. Hyprland's "auto" picks a large scale on a 2.8K laptop panel; this
+ * aims at the room of a 1200 pixel high screen instead: 2880x1800 -> 1.5 (1920x1200), 3840x2160 -> 2 (1920x1080), 1920x1080 -> 1.
+ * A tie goes to the larger scale. Only a scale that divides the resolution evenly is chosen (Hyprland warns about the others); when none is close the answer is "auto".
+ *   connected()        the screens the kernel reports as connected, from /sys/class/drm: [ { name: "eDP-1", width, height } ]
+ *   suggest( w, h )    the scale for a resolution, a number or "auto"
+ *   monitorsLua()      hl.monitor lines for the starter hyprland.lua ("" when no screen is found)
+ * BXOS_DRM_DIR replaces /sys/class/drm in tests.
+ */
 class DisplayScale {
+	/**
+	 * Creates the helper.
+	 *
+	 * @param dir The folder that lists the screens. Default: BXOS_DRM_DIR, or /sys/class/drm.
+	 *
+	 * @return This object.
+	 */
 	function init( dir = "" ) {
 		variables.dir = len( arguments.dir ) ? arguments.dir : new bxos.util.Env().get( "BXOS_DRM_DIR", "/sys/class/drm" );
 		return this;
 	}
 
+	/**
+	 * The scales that may be chosen.
+	 *
+	 * @return An array of numbers.
+	 */
 	function candidates() { return [ 1, 1.25, 1.5, 1.6, 1.75, 2, 2.5, 3 ]; }
 
+	/**
+	 * Picks the scale for a resolution.
+	 *
+	 * @param w The width in pixels.
+	 * @param h The height in pixels.
+	 *
+	 * @return A number from candidates(), or "auto" when no scale that divides the resolution evenly is close to the wanted one.
+	 */
 	function suggest( w, h ) {
 		var wish = arguments.h / 1200;
 		var best = "";
@@ -30,6 +52,11 @@ class DisplayScale {
 		return best < 1 ? 1 : best;
 	}
 
+	/**
+	 * Lists the screens the kernel reports as connected, with the first (preferred) mode of each.
+	 *
+	 * @return An array of structs { name, width, height } sorted by name; empty when the folder is missing.
+	 */
 	function connected() {
 		var out = [];
 		if ( !directoryExists( variables.dir ) ) return out;
@@ -47,6 +74,11 @@ class DisplayScale {
 		return out;
 	}
 
+	/**
+	 * Writes the hl.monitor lines for the starter hyprland.lua, one per connected screen.
+	 *
+	 * @return The lines joined with newlines, or "" when no screen is found.
+	 */
 	function monitorsLua() {
 		var rows = [];
 		for ( var s in connected() ) {

@@ -1,10 +1,22 @@
-// The package repositories a distribution adds before some packages (catalog/install/DISTRO.json `repos`): Noctalia's own apt repository on
-// Debian and Ubuntu, Debian's backports for Hyprland. A repo is { id, title, for: [ package names ], check: path under /etc, check_text?, release?, file?: { path,
-// content }, commands: [ argv ] }: it is added when a package in `for` is about to be installed and its `check` file does not exist yet.
-// "{work}" in a command or the file path is a temporary folder of the caller. Steps: [ { id, title, kind: "repo", commands, files } ].
-// check_text: text in an apt source that means the repository is already there (a system that set up backports itself). release: apt installs
-// the repo's packages with -t RELEASE, so the newer libraries they need come from it too.
+/**
+ * The package repositories a distribution adds before some packages (catalog/install/DISTRO.json `repos`): Noctalia's own apt repository on Debian and Ubuntu, Debian's backports for Hyprland.
+ * A repo is { id, title, for: [ package names ], check: path under /etc, check_text?, release?, file?: { path, content }, commands: [ argv ] }:
+ * it is added when a package in `for` is about to be installed and its `check` file does not exist yet.
+ * "{work}" in a command or the file path is a temporary folder of the caller. Steps: [ { id, title, kind: "repo", commands, files } ].
+ * check_text: text in an apt source that means the repository is already there (a system that set up backports itself).
+ * release: apt installs the repo's packages with -t RELEASE, so the newer libraries they need come from it too.
+ */
 class Repos {
+	/**
+	 * Lists the install steps that add the repositories needed by these packages.
+	 * A repo is skipped when none of its packages is wanted, when its check file exists under /etc, or when its check_text is already in an apt source.
+	 *
+	 * @param pkgs An array of the package names about to be installed.
+	 * @param workDir The temporary folder of the caller, put in place of "{work}" in commands and file paths.
+	 * @param distro The catalog name of the distribution. The default "" uses the running one.
+	 *
+	 * @return An array of steps { id, title, kind: "repo", commands, files }, empty when no repository is needed.
+	 */
 	function steps( pkgs, workDir, distro = "" ) {
 		var name = len( arguments.distro ) ? arguments.distro : new bxos.util.Distro().catalogName();
 		var inst = new bxos.models.catalog.Catalog().install( name );
@@ -23,7 +35,14 @@ class Repos {
 		return out;
 	}
 
-	// The target release for these packages (a repo's `release`, "trixie-backports"), "" for none: apt installs them with -t RELEASE.
+	/**
+	 * Gives the target release for these packages (a repo's `release`, for example "trixie-backports").
+	 *
+	 * @param pkgs An array of the package names about to be installed.
+	 * @param distro The catalog name of the distribution. The default "" uses the running one.
+	 *
+	 * @return The release of the first repo that lists one of the packages, or "" for none. apt installs them with -t RELEASE.
+	 */
 	function release( pkgs, distro = "" ) {
 		var name = len( arguments.distro ) ? arguments.distro : new bxos.util.Distro().catalogName();
 		for ( var r in ( new bxos.models.catalog.Catalog().install( name ).repos ?: [] ) ) {
@@ -33,7 +52,15 @@ class Repos {
 		return "";
 	}
 
-	// True when an apt source already names `text` (a backports suite the system set up itself, in sources.list or sources.list.d).
+	/**
+	 * Tells whether an apt source already names a text, such as a backports suite the system set up itself, in sources.list or sources.list.d.
+	 * Commented lines are ignored.
+	 *
+	 * @param text The text to look for. Empty means there is nothing to look for.
+	 * @param etc The folder that holds the apt configuration, normally /etc.
+	 *
+	 * @return True when a source line contains the text, false otherwise.
+	 */
 	function configured( text, etc ) {
 		if ( !len( arguments.text ) ) return false;
 		var files = [ arguments.etc & "/apt/sources.list" ];

@@ -39,9 +39,24 @@ class extends="bxos.core.BaseModel" {
 		return this;
 	}
 
+	/**
+	 * Gives the path of the automatic-timezoned unit file (BXOS_SYSTEMD_DIR replaces /etc/systemd/system in tests).
+	 *
+	 * @return The path.
+	 */
 	function unitFile() { return variables.environ.named( "systemdDir", "/etc/systemd/system" ) & "/automatic-timezoned.service"; }
+	/**
+	 * Gives the path of the GeoClue drop-in that lets the daemon run (BXOS_GEOCLUE_DIR replaces /etc/geoclue/conf.d in tests).
+	 *
+	 * @return The path.
+	 */
 	function geoclueFile() { return variables.environ.named( "geoclueDir", "/etc/geoclue/conf.d" ) & "/90-bxos-timezone.conf"; }
 
+	/**
+	 * Builds the text of the automatic-timezoned systemd unit.
+	 *
+	 * @return The unit file text.
+	 */
 	function unitText() {
 		return new bxos.util.SystemdUnit().render( [
 				{ name: "Unit", lines: [ "Description=Automatically update system timezone based on location", "Requires=geoclue.service", "After=geoclue.service" ] },
@@ -50,6 +65,11 @@ class extends="bxos.core.BaseModel" {
 			], "Written by `bxos time auto on`. Remove with `bxos time auto off`." );
 	}
 
+	/**
+	 * Builds the text of the GeoClue drop-in: an empty agent whitelist and the automatic-timezoned entry allowed as a system service for any user.
+	 *
+	 * @return The file text.
+	 */
 	function geoclueText() {
 		return "; Written by `bxos time auto on`. Remove with `bxos time auto off`." & chr( 10 )
 		& "[agent]" & chr( 10 ) & "whitelist=" & chr( 10 ) & chr( 10 )
@@ -57,9 +77,9 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * key=value lines of `timedatectl show`.
+	 * Reads the key=value lines of `timedatectl show`.
 	 *
-	 * @return The result.
+	 * @return A struct { timezone, ntp, synchronized, rtc_local, time }; the flags are false and the texts "" when timedatectl fails.
 	 */
 	function facts() {
 		var f = { timezone: "", ntp: false, synchronized: false, rtc_local: false, time: "" };
@@ -78,14 +98,29 @@ class extends="bxos.core.BaseModel" {
 		return f;
 	}
 
+	/**
+	 * Lists every time zone (`timedatectl list-timezones`).
+	 *
+	 * @return An array of zone names, empty when the command fails.
+	 */
 	function zones() {
 		var r = variables.proc.exec( [ "timedatectl", "list-timezones" ], 15 );
 		return r.exitCode == 0 ? listToArray( trim( r.output ), chr( 10 ) ) : [];
 	}
 
+	/**
+	 * Tells whether the automatic zone daemon runs.
+	 *
+	 * @return True when automatic-timezoned.service is active.
+	 */
 	function autoActive() { return variables.systemd.active( "automatic-timezoned.service" ); }
 
 	// ---- commands ----
+	/**
+	 * `time status`: the zone, the network time and whether the automatic zone daemon runs.
+	 *
+	 * @return The result recorded for the command to print (see bxos.core.Outcome).
+	 */
 	function statusCommand() {
 		var f = facts();
 		var auto = autoActive();
@@ -97,20 +132,30 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * Shows the plan, or runs the commands. cmds: [ argv ], title for the plan.
+	 * Shows the plan, or runs the commands in order when --yes was given.
 	 *
-	 * @param title The title.
-	 * @param cmds The cmds.
+	 * @param title The sentence for the plan.
+	 * @param cmds An array of argv arrays to run.
 	 * @param yes True when --yes was typed (apply the change).
 	 * @param dry True to show what would be done without changing anything.
-	 * @param data The data.
+	 * @param data The data struct for the JSON result. Default empty.
 	 *
-	 * @return The result.
+	 * @return The result recorded for the command to print (see bxos.core.Outcome).
 	 */
 	function runPlan( title, cmds, yes, dry, data = {} ) {
 		return new bxos.util.Mutation( variables.out, variables.proc ).run( arguments.title, arguments.cmds, arguments.yes, arguments.dry, false, arguments.data );
 	}
 
+	/**
+	 * `time zone [--list | ZONE]`: shows the zone, lists the zones, or sets the zone.
+	 * A place typed in your language ("Madrid") is looked up and its zone used. Setting is a plan until --yes.
+	 *
+	 * @param args The words after `zone`.
+	 * @param yes True when --yes was typed (apply the change).
+	 * @param dry True to show what would be done without changing anything.
+	 *
+	 * @return The result recorded for the command to print (see bxos.core.Outcome).
+	 */
 	function zoneCommand( args, yes, dry ) {
 		if ( !arguments.args.len() ) return variables.out.say( "ok", { timezone: facts().timezone }, false, [ facts().timezone ] );
 		if ( arguments.args[ 1 ] == "--list" || arguments.args[ 1 ] == "list" ) { var z = zones(); return variables.out.say( "ok", { zones: z }, false, z ); }
@@ -127,6 +172,14 @@ class extends="bxos.core.BaseModel" {
 		return runPlan( "set the time zone to " & want, [ [ "sudo", "timedatectl", "set-timezone", want ] ], arguments.yes, arguments.dry, { timezone: want } );
 	}
 
+	/**
+	 * `time sync`: sets the zone once from your IP address with `tzupdate`, installing it from the AUR first when it is missing.
+	 *
+	 * @param yes True when --yes was typed (apply the change).
+	 * @param dry True to show what would be done without changing anything.
+	 *
+	 * @return The result recorded for the command to print (see bxos.core.Outcome).
+	 */
 	function syncCommand( yes, dry ) {
 		var steps = [];
 		var before = facts().timezone;
@@ -143,6 +196,16 @@ class extends="bxos.core.BaseModel" {
 		return result;
 	}
 
+	/**
+	 * `time auto on|off|status`: follows your location by itself with automatic-timezoned and GeoClue, or turns that off.
+	 * `on` installs the packages, writes the service and the GeoClue drop-in and enables it; `off` disables it and removes both files.
+	 *
+	 * @param args The words after `auto`: on, off or status.
+	 * @param yes True when --yes was typed (apply the change).
+	 * @param dry True to show what would be done without changing anything.
+	 *
+	 * @return The result recorded for the command to print (see bxos.core.Outcome).
+	 */
 	function autoCommand( args, yes, dry ) {
 		var v = arguments.args.len() == 1 ? arguments.args[ 1 ] : "";
 		if ( v == "status" ) return variables.out.say( "ok", { automatic_zone: autoActive() }, false, [ "automatic zone: " & ( autoActive() ? "on" : "off" ) ] );
@@ -178,6 +241,15 @@ class extends="bxos.core.BaseModel" {
 		return result;
 	}
 
+	/**
+	 * `time ntp on|off`: turns network time sync on or off (timedatectl set-ntp).
+	 *
+	 * @param args The words after `ntp`: on or off.
+	 * @param yes True when --yes was typed (apply the change).
+	 * @param dry True to show what would be done without changing anything.
+	 *
+	 * @return The result recorded for the command to print (see bxos.core.Outcome).
+	 */
 	function ntpCommand( args, yes, dry ) {
 		var v = arguments.args.len() == 1 ? arguments.args[ 1 ] : "";
 		if ( v != "on" && v != "off" ) return variables.out.fail( "usage", "Usage: bxos time ntp ... (bxos help time lists every form)");
@@ -185,8 +257,23 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	// ---- world clock ----
+	/**
+	 * Gives the path of the world clock settings file.
+	 *
+	 * @return The path of worldclock.json in the BxOS config folder.
+	 */
 	function worldFile() { return variables.environ.config( "worldclock.json" ); }
+	/**
+	 * Gives the world clock settings used when there is no file.
+	 *
+	 * @return A struct { enabled, zones } with four zones.
+	 */
 	function worldDefaults() { return { enabled: true, zones: [ "America/Los_Angeles", "America/New_York", "Europe/London", "Europe/Madrid" ] }; }
+	/**
+	 * Reads the world clock settings from the file, over the defaults.
+	 *
+	 * @return A struct { enabled, zones, places }: places maps a zone to the place struct saved with it.
+	 */
 	function worldRead() {
 		var w = worldDefaults();
 		w.places = {};
@@ -198,6 +285,13 @@ class extends="bxos.core.BaseModel" {
 		}
 		return w;
 	}
+	/**
+	 * Saves the world clock settings. Only the places of the zones that are kept are written.
+	 *
+	 * @param w The settings struct { enabled, zones, places }.
+	 *
+	 * @return Nothing.
+	 */
 	function worldWrite( w ) {
 		directoryCreate( getDirectoryFromPath( worldFile() ), true, true );
 		var keep = {};
@@ -205,30 +299,30 @@ class extends="bxos.core.BaseModel" {
 		fileWrite( worldFile(), jsonSerialize( { enabled: arguments.w.enabled, zones: arguments.w.zones, places: keep } ) & chr( 10 ) );
 	}
 	/**
-	 * A zone is valid when the system has its zoneinfo file (BXOS_ZONEINFO overrides /usr/share/zoneinfo for tests).
+	 * Tells whether a zone is valid: the system has its zoneinfo file (BXOS_ZONEINFO overrides /usr/share/zoneinfo for tests).
 	 *
-	 * @param z The z.
+	 * @param z The zone name, for example Europe/Madrid.
 	 *
-	 * @return The result.
+	 * @return True when the file exists; false for an empty name or one with "..".
 	 */
 	function zoneKnown( z ) {
 		if ( !len( arguments.z ) || find( "..", arguments.z ) ) return false;
 		return fileExists( variables.environ.get( "BXOS_ZONEINFO", "/usr/share/zoneinfo" ) & "/" & arguments.z );
 	}
 	/**
-	 * The city part of a zone: Europe/Madrid -> Madrid, America/Argentina/Buenos_Aires -> Buenos Aires.
+	 * Gives the city part of a zone: Europe/Madrid -> Madrid, America/Argentina/Buenos_Aires -> Buenos Aires.
 	 *
-	 * @param z The z.
+	 * @param z The zone name.
 	 *
-	 * @return The result.
+	 * @return The city, with spaces in place of underscores.
 	 */
 	function zoneCity( z ) { return replace( listLast( arguments.z, "/" ), "_", " ", "all" ); }
 	/**
-	 * One `date` per zone, all at the same instant. Returns { zone: { hm, date, ymd, abbrev, offsetMin, minutes } }.
+	 * Reads the time in each zone, all at the same instant (one `date` per zone).
 	 *
-	 * @param zones The zones.
+	 * @param zones An array of zone names.
 	 *
-	 * @return The result.
+	 * @return A struct from zone to { hm, date, ymd, abbrev, offsetMin, minutes }; a zone that `date` cannot read is left out.
 	 */
 	function clockAt( zones ) {
 		var epoch = trim( variables.proc.exec( [ "date", "+%s" ], 5 ).output );
@@ -244,11 +338,11 @@ class extends="bxos.core.BaseModel" {
 		return out;
 	}
 	/**
-	 * "+6h", "-3h", "+5:30h", "same time".
+	 * Writes a difference in minutes as text: "+6h", "-3h", "+5:30h" or "same time".
 	 *
-	 * @param mins The mins.
+	 * @param mins The difference in minutes.
 	 *
-	 * @return The result.
+	 * @return The text.
 	 */
 	function offsetText( mins ) {
 		if ( arguments.mins == 0 ) return "same time";
@@ -256,6 +350,11 @@ class extends="bxos.core.BaseModel" {
 		var h = int( a / 60 ); var m = a - h * 60;
 		return ( arguments.mins > 0 ? "+" : "-" ) & h & ( m ? ":" & ( m < 10 ? "0" : "" ) & m : "" ) & "h";
 	}
+	/**
+	 * Builds the data of the world clock: your local time and each zone you follow (the data the bar's globe panel shows).
+	 *
+	 * @return A struct { enabled, here, zones }: here is { city, tz, time, date, abbrev }; each zone is { label, tz, time, date, relative_day, abbrev, offset, day_fraction, is_day }.
+	 */
 	function worldData() {
 		var w = worldRead();
 		var here = facts().timezone;
@@ -275,11 +374,11 @@ class extends="bxos.core.BaseModel" {
 		return data;
 	}
 	/**
-	 * "+4024-00341" or "+402406-0034112" as [ latitude, longitude ] in degrees (zone1970.tab).
+	 * Reads the coordinates of a zone1970.tab entry: "+4024-00341" or "+402406-0034112" as [ latitude, longitude ] in degrees.
 	 *
-	 * @param text The text.
+	 * @param text The coordinates text.
 	 *
-	 * @return The result.
+	 * @return An array [ latitude, longitude ], [ 0, 0 ] when the text cannot be split.
 	 */
 	function tabCoords( text ) {
 		var t = arguments.text;
@@ -302,7 +401,7 @@ class extends="bxos.core.BaseModel" {
 	/**
 	 * `time near LAT,LON`: the zone nearest to a point of the map (zone1970.tab), with its time.
 	 *
-	 * @param args The args.
+	 * @param args The coordinates, as "@LAT,LON" in one word or as two words.
 	 *
 	 * @return The result recorded for the command to print (see bxos.core.Outcome).
 	 */
@@ -339,7 +438,7 @@ class extends="bxos.core.BaseModel" {
 	/**
 	 * `time in PLACE`: the time there, how far from here, and its weather.
 	 *
-	 * @param args The args.
+	 * @param args The words of the place name.
 	 *
 	 * @return The result recorded for the command to print (see bxos.core.Outcome).
 	 */
@@ -362,6 +461,16 @@ class extends="bxos.core.BaseModel" {
 		return variables.out.say( "ok", data, false, lines );
 	}
 
+	/**
+	 * `time world [status|on|off|set|add|remove ...]`: shows the world clock, switches it, or changes the zones it follows.
+	 * Each name is a zone (Europe/Madrid) or a place in your language; a place is looked up and remembered with its coordinates for the weather. A change is a plan until --yes.
+	 *
+	 * @param args The words after `world`.
+	 * @param yes True when --yes was typed (apply the change).
+	 * @param dry True to show what would be done without changing anything.
+	 *
+	 * @return The result recorded for the command to print (see bxos.core.Outcome).
+	 */
 	function worldCommand( args, yes, dry ) {
 		var verb = arguments.args.len() ? arguments.args[ 1 ] : "";
 		if ( verb == "" || verb == "status" ) {

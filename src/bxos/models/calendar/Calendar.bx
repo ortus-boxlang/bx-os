@@ -28,16 +28,48 @@ class extends="bxos.core.BaseModel" {
 		return this;
 	}
 
+	/**
+	 * Gives the path of the calendar registry file (calendars.json in the BxOS config folder).
+	 *
+	 * @return The path.
+	 */
 	function registryFile() { return variables.env.config( "calendars.json" ); }
+	/**
+	 * Gives the path of BxOS's own vdirsyncer config.
+	 *
+	 * @return The path of vdirsyncer/config in the BxOS config folder.
+	 */
 	function configFile() { return variables.env.config( "vdirsyncer/config" ); }
+	/**
+	 * Gives the folder that holds the .ics files, one subfolder per calendar.
+	 *
+	 * @return The path of calendars in the BxOS data folder.
+	 */
 	function dataDir() { return variables.env.data( "calendars" ); }
+	/**
+	 * Gives the folder of the vdirsyncer status and token files.
+	 *
+	 * @return The path of vdirsyncer in the BxOS state folder.
+	 */
 	function stateDir() { return variables.env.state( "vdirsyncer" ); }
 
+	/**
+	 * Reads the registry of calendars.
+	 *
+	 * @return Array of structs { name, kind, url } for an iCal calendar or { name, kind, client_id, client_secret } for a Google one; empty when there is no registry.
+	 */
 	function load() {
 		var j = new bxos.util.Json().read( registryFile(), {} );
 		return isStruct( j ) && isArray( j.calendars ?: "" ) ? j.calendars : [];
 	}
 
+	/**
+	 * Writes the registry of calendars and the vdirsyncer config made from it.
+	 *
+	 * @param cals Array of calendar structs, as load() gives.
+	 *
+	 * @return Nothing.
+	 */
 	function save( cals ) {
 		directoryCreate( getDirectoryFromPath( registryFile() ), true, true );
 		fileWrite( registryFile(), jsonPrettify( serializeJSON( { calendars: arguments.cals } ) ) & chr( 10 ) );
@@ -45,21 +77,28 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * vdirsyncer names: letters, digits and underscores.
+	 * Turns a calendar name into a vdirsyncer pair name: letters and digits stay, every other character becomes an underscore.
 	 *
-	 * @param name The name.
+	 * @param name The calendar name.
 	 *
-	 * @return The result.
+	 * @return The pair name.
 	 */
 	function pairName( name ) { return reReplace( arguments.name, "[^A-Za-z0-9]", "_", "all" ); }
+	/**
+	 * Quotes a value as a JSON string, which is how the vdirsyncer config writes strings.
+	 *
+	 * @param s The value; it is turned into text first.
+	 *
+	 * @return The quoted text.
+	 */
 	function q( s ) { return serializeJSON( arguments.s & "" ); }
 
 	/**
-	 * The vdirsyncer config for the calendars (pure apart from the paths): a pair per calendar, a filesystem storage on this side. An iCal address is an http storage with collections = null (read only); Google is a google_calendar storage whose collections (one per calendar of the account) are discovered.
+	 * Builds the vdirsyncer config for the calendars (pure apart from the paths): a pair per calendar, a filesystem storage on this side. An iCal address is an http storage with collections = null (read only); Google is a google_calendar storage whose collections (one per calendar of the account) are discovered.
 	 *
-	 * @param cals The cals.
+	 * @param cals Array of calendar structs, as load() gives.
 	 *
-	 * @return The result.
+	 * @return The config text.
 	 */
 	function configText( cals ) {
 		var nl = chr( 10 );
@@ -77,11 +116,11 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * The config holds the Google client secret, so only you can read it.
+	 * Writes the vdirsyncer config (readable only by you with chmod 600, because it holds the Google client secret) and makes the data and status folders.
 	 *
-	 * @param cals The cals.
+	 * @param cals Array of calendar structs, as load() gives.
 	 *
-	 * @return The result.
+	 * @return Nothing.
 	 */
 	function writeConfig( cals ) {
 		directoryCreate( getDirectoryFromPath( configFile() ), true, true );
@@ -92,11 +131,11 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * webcal:// is https:// (vdirsyncer's advice).
+	 * Turns a webcal:// address into https:// (vdirsyncer's advice).
 	 *
-	 * @param url The url.
+	 * @param url The address.
 	 *
-	 * @return The result.
+	 * @return The trimmed address, with https:// in place of webcal://.
 	 */
 	function normalizeUrl( url ) {
 		var u = trim( arguments.url );
@@ -104,14 +143,21 @@ class extends="bxos.core.BaseModel" {
 		return u;
 	}
 
+	/**
+	 * Reports that no calendar has this name.
+	 *
+	 * @param name The name that was not found.
+	 *
+	 * @return Exit code 4 (precondition).
+	 */
 	function unknown( name ) { return variables.out.fail( "precondition", "no calendar named " & arguments.name & " (bxos calendar list)" ); }
 
 	/**
-	 * The .ics files of a calendar (a Google one has a folder per calendar of the account).
+	 * Lists the .ics files of a calendar (a Google one has a folder per calendar of the account).
 	 *
-	 * @param name The name.
+	 * @param name The calendar name.
 	 *
-	 * @return The result.
+	 * @return Array of file paths, empty when the calendar has no folder.
 	 */
 	function icsFiles( name ) {
 		var d = dataDir() & "/" & arguments.name;
@@ -119,6 +165,11 @@ class extends="bxos.core.BaseModel" {
 		return directoryList( d, true, "path", "*.ics" );
 	}
 
+	/**
+	 * Runs `calendar list`: prints each calendar with its kind, event count and address.
+	 *
+	 * @return The exit code of an ok result (0).
+	 */
 	function list() {
 		var rows = load().map( function( c ) {
 				var files = icsFiles( c.name );
@@ -130,6 +181,16 @@ class extends="bxos.core.BaseModel" {
 		return variables.out.say( "ok", { calendars: rows }, false, lines );
 	}
 
+	/**
+	 * Runs `calendar add`: adds an iCal or Google calendar to the registry and, when the scheduler is installed, adds the sync task.
+	 *
+	 * @param kind "ical" or "google".
+	 * @param name The calendar name: lower case letters, digits and dashes, up to 31 characters, starting with a letter or digit.
+	 * @param url The iCal address (https://, http:// or webcal://); not used for Google.
+	 * @param options Struct of the options; Google needs "client-id" and "client-secret-file" (the file is read and its text stored).
+	 *
+	 * @return Exit code: 0 added, 2 for a bad name, address or missing Google option, 4 when the secret file is missing, a conflict code when the name exists.
+	 */
 	function addCal( kind, name, url, options ) {
 		if ( !reFind( "^[a-z0-9][a-z0-9-]{0,30}$", arguments.name ) ) return variables.out.fail( "usage", "a calendar name is lower case letters, digits and dashes");
 		var cals = load();
@@ -158,6 +219,15 @@ class extends="bxos.core.BaseModel" {
 		return variables.out.say( "ok", { name: c.name, kind: c.kind }, false, lines );
 	}
 
+	/**
+	 * Runs `calendar remove`: forgets a calendar and deletes its local copy (the calendar itself stays where it is). Without yes it only shows the plan.
+	 *
+	 * @param name The calendar name.
+	 * @param yes true to apply.
+	 * @param dry true for a dry run.
+	 *
+	 * @return Exit code: 0 removed or dry run, 4 for an unknown name, 2 for the plan without yes.
+	 */
 	function remove( name, yes, dry ) {
 		var cals = load();
 		var keep = cals.filter( function( c ) { return c.name != name; } );
@@ -170,18 +240,18 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * The scheduler task that keeps the calendars in sync.
+	 * Gives the scheduler task that keeps the calendars in sync.
 	 *
-	 * @return The result.
+	 * @return The task struct from Scheduler.calendarTask().
 	 */
 	function task() { return new bxos.models.scheduler.Scheduler( variables.cli, variables.proc.runner() ).calendarTask(); }
 
 	/**
-	 * vdirsyncer with BxOS's config: discover answers yes to creating the local folders, then sync.
+	 * Builds the argv of vdirsyncer with BxOS's config: discover answers yes to creating the local folders, then sync.
 	 *
-	 * @param pair The pair.
+	 * @param pair The pair name to sync; "" syncs every pair.
 	 *
-	 * @return The result.
+	 * @return The argv array.
 	 */
 	function syncArgv( pair ) {
 		var a = [ "env", "VDIRSYNCER_CONFIG=" & configFile(), "sh", "-c", 'yes | vdirsyncer discover "$@" >/dev/null 2>&1; vdirsyncer sync "$@"', "_" ];
@@ -189,6 +259,13 @@ class extends="bxos.core.BaseModel" {
 		return a;
 	}
 
+	/**
+	 * Runs `calendar sync`: writes the config and runs vdirsyncer discover and sync, for every calendar or one.
+	 *
+	 * @param name The calendar name; "" for every calendar.
+	 *
+	 * @return Exit code: 0 synced (also when there are no calendars), 4 for an unknown name or when vdirsyncer is missing, 6 when vdirsyncer fails.
+	 */
 	function sync( name ) {
 		var cals = load();
 		if ( !cals.len() ) return variables.out.say( "ok", { synced: [] }, false, [ "No calendars to sync." ] );
@@ -201,9 +278,9 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * This machine's offset from UTC in minutes (from `date +%z`, e.g. -0500 -> -300).
+	 * Gives this machine's offset from UTC in minutes (from `date +%z`, for example -0500 gives -300).
 	 *
-	 * @return The result.
+	 * @return The offset in minutes, 0 when it cannot be read.
 	 */
 	function offsetMinutes() {
 		var z = trim( variables.proc.exec( [ "date", "+%z" ], 5 ).output );
@@ -213,12 +290,12 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * The events of the next `days` days, from the start of today: [ { calendar, summary, location, start, end, all_day, day } ].
+	 * Lists the events of the next days, from the start of the day.
 	 *
-	 * @param days The days.
-	 * @param from The from.
+	 * @param days The number of days.
+	 * @param from The date to start at, or "" for the start of today (default "").
 	 *
-	 * @return The result.
+	 * @return Array of structs { calendar, summary, location, start, end, all_day, day }.
 	 */
 	function upcoming( days, from = "" ) {
 		var start = isDate( arguments.from ) ? arguments.from : createDate( year( now() ), month( now() ), day( now() ) );
@@ -230,6 +307,13 @@ class extends="bxos.core.BaseModel" {
 			} );
 	}
 
+	/**
+	 * Runs `calendar agenda`: prints what is coming, today first.
+	 *
+	 * @param days The number of days to look ahead.
+	 *
+	 * @return The exit code of an ok result (0).
+	 */
 	function agenda( days ) {
 		var evs = upcoming( arguments.days );
 		var lines = [];

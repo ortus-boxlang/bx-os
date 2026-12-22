@@ -14,7 +14,11 @@
 class extends="bxos.core.BaseModel" {
 
 	/**
-	 * @runner Optional fake process runner for tests.
+	 * Creates the model.
+	 *
+	 * @param runner Optional fake process runner for tests. Default: "" (run real programs).
+	 *
+	 * @return This object.
 	 */
 	function init( runner = "" ) {
 		// the classes that still want a command line object only read facts from it
@@ -28,24 +32,32 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * Where the use counts are kept.
+	 * Tells where the use counts are kept.
+	 *
+	 * @return The path of launcher.json in the state folder.
 	 */
 	function stateFile() {
 		return variables.environ.xdgState( "bxos/launcher.json" );
 	}
 
 	/**
-	 * Seconds since 1970, used for frecency.
+	 * Counts the seconds since 1970, used for frecency.
+	 *
+	 * @return The number of seconds.
 	 */
 	function nowSeconds() {
 		return dateDiff( "s", createDateTime( 1970, 1, 1, 0, 0, 0 ), now() );
 	}
 
 	/**
-	 * Fuzzy score of a query against a text: 0 when it does not match. Every word of the query must match. A prefix beats a word start,
-	 * a word start beats a plain substring, a substring beats scattered letters.
-	 * @query The words typed.
-	 * @text The text to match.
+	 * Scores a query against a text.
+	 *
+	 * Every word of the query must match. A prefix beats a word start, a word start beats a plain substring, a substring beats scattered letters.
+	 *
+	 * @param query The words typed.
+	 * @param text The text to match.
+	 *
+	 * @return The sum of the scores of the words, or 0 when a word does not match.
 	 */
 	function fuzzy( query, text ) {
 		var t = lCase( arguments.text );
@@ -59,9 +71,12 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * Score of one word against a lower case text.
-	 * @w The word.
-	 * @t The text.
+	 * Scores one word against a lower case text.
+	 *
+	 * @param w The word, in lower case.
+	 * @param t The text, in lower case.
+	 *
+	 * @return The score: higher for a prefix, then a word start, then a substring, then letters scattered close together (only for words of 3 or more letters); 0 when there is no match.
 	 */
 	function fuzzyWord( w, t ) {
 		var at = find( arguments.w, arguments.t );
@@ -91,9 +106,12 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * The frecency bonus of a row id: grows with how often it ran, fades with days since the last run. 0 to 40.
-	 * @id The row id.
-	 * @counts The loaded state.
+	 * Gives the frecency bonus of a row id: it grows with how often the row ran and fades with the days since the last run.
+	 *
+	 * @param id The row id.
+	 * @param counts The loaded state, as counts() returns it.
+	 *
+	 * @return A number from 0 to 40.
 	 */
 	function frecency( id, counts ) {
 		if ( !structKeyExists( arguments.counts, arguments.id ) ) return 0;
@@ -103,7 +121,9 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * Loads the use counts: { id: { count, last } }.
+	 * Loads the use counts.
+	 *
+	 * @return A struct of row id to { count, last } (last is in seconds since 1970); empty when there is no state.
 	 */
 	function counts() {
 		var j = variables.store.load( stateFile(), {} );
@@ -111,8 +131,11 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * Records that a row ran.
-	 * @id The row id.
+	 * Records that a row ran: adds one to its count and sets its last time. A failure to write is ignored.
+	 *
+	 * @param id The row id.
+	 *
+	 * @return Nothing.
 	 */
 	function bump( id ) {
 		var c = counts();
@@ -125,8 +148,11 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * The calculator answer card for a query, or an empty array.
-	 * @q The query.
+	 * Makes the calculator answer card for a query.
+	 *
+	 * @param q The query.
+	 *
+	 * @return An array with one answer row, or an empty array when the query is not a calculation.
 	 */
 	function answers( q ) {
 		var r = variables.calc.eval( arguments.q );
@@ -135,7 +161,11 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * The menu actions as rows. A path "Trigger > Capture > Screenshot" gives the title Screenshot and the breadcrumb "Trigger › Capture".
+	 * Makes the menu actions into rows.
+	 *
+	 * A path "Trigger > Capture > Screenshot" gives the title Screenshot and the breadcrumb "Trigger › Capture".
+	 *
+	 * @return An array of row structs of kind "menu".
 	 */
 	function menuRows() {
 		var rows = [];
@@ -154,7 +184,9 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * The installed applications as rows.
+	 * Makes the installed applications into rows.
+	 *
+	 * @return An array of row structs of kind "app"; empty when the list cannot be read.
 	 */
 	function appRows() {
 		var rows = [];
@@ -165,7 +197,9 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * The colour themes as rows.
+	 * Makes the colour themes into rows.
+	 *
+	 * @return An array of row structs of kind "theme"; empty when the themes cannot be read.
 	 */
 	function themeRows() {
 		var rows = [];
@@ -177,8 +211,11 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * The web searches shown last for any query.
-	 * @q The query.
+	 * Makes the web searches that are shown last for any query.
+	 *
+	 * @param q The query.
+	 *
+	 * @return An array of row structs of kind "web", one for each search engine.
 	 */
 	function webRows( q ) {
 		var enc = replace( urlEncodedFormat( trim( arguments.q ) ), "+", "%20", "all" );
@@ -194,7 +231,9 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * Every row that is not an answer or a web search.
+	 * Collects every row that is not an answer or a web search: the clipboard mode, the menu actions, the themes and the applications.
+	 *
+	 * @return An array of row structs.
 	 */
 	function catalog() {
 		var rows = [];
@@ -206,10 +245,14 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * The ranked rows for a query.
-	 * @query What was typed ("" for the rows used most).
-	 * @limit The most rows to return.
-	 * @return Array of rows.
+	 * Ranks the rows for a query.
+	 *
+	 * The web searches take the last rows of the limit (up to four). With no query only the rows used before are returned, by frecency.
+	 *
+	 * @param query What was typed ("" for the rows used most).
+	 * @param limit The most rows to return. Default: 20.
+	 *
+	 * @return An array of rows { id, kind, title, subtitle, icon, glyph, tone, iconPath, breadcrumb, action, score }.
 	 */
 	function search( query, limit = 20 ) {
 		var q = trim( arguments.query );
@@ -239,9 +282,12 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * `launcher search QUERY`.
-	 * @query The words typed.
-	 * @limit The most rows.
+	 * Runs `launcher search QUERY`.
+	 *
+	 * @param query The words typed.
+	 * @param limit The most rows.
+	 *
+	 * @return The recorded result: ok, with data { query, results } and one line for each row.
 	 */
 	function show( query, limit ) {
 		var rows = search( arguments.query, arguments.limit );
@@ -251,11 +297,15 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * Does what a row says, and counts the use. Answers are copied, menu actions start like the menu starts them, applications and themes
-	 * start detached, web rows open in the browser.
-	 * @id The row id.
-	 * @query The words typed: needed for answer and web rows, which are made from the query.
-	 * @dry Show what would run and run nothing.
+	 * Does what a row says, and counts the use.
+	 *
+	 * Answers are copied, menu actions start like the menu starts them, applications and themes start detached, web rows open in the browser.
+	 *
+	 * @param id The row id.
+	 * @param query The words typed: needed for answer and web rows, which are made from the query.
+	 * @param dry True to show what would run and run nothing.
+	 *
+	 * @return The recorded result: ok, precondition (an unknown row id), or the exit code of the action that was started.
 	 */
 	function runRow( id, query, dry ) {
 		var hit = [];
@@ -274,8 +324,11 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * Starts an action. Returns the exit code.
-	 * @act The action struct of a row.
+	 * Starts the action of a row.
+	 *
+	 * @param act The action struct of a row (its type is exec, theme, url, mode or copy; a menu action has the menu entry's kind, argv, url and parent).
+	 *
+	 * @return The exit code: 0 when the action was started detached or does nothing, otherwise the code the menu returns.
 	 */
 	function start( act ) {
 		var menu = new bxos.models.menu.Menu( variables.legacyCli, variables.runnerArg );

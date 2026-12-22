@@ -5,24 +5,60 @@
  * Aur.bx. Never a shell string (COMMAND-CONTRACT rule 9). syncState() tells setup and init when the package database is too old to install from.
  */
 class Pacman {
+	/**
+	 * Creates the pacman helper.
+	 *
+	 * @param proc A bxos.util.Proc to run commands with, or a simple value that is passed to a new Proc as its runner (default "": a Proc that runs real commands).
+	 *
+	 * @return The Pacman object.
+	 */
 	function init( proc = "" ) {
 		variables.proc = isSimpleValue( arguments.proc ) ? new bxos.util.Proc( arguments.proc ) : arguments.proc;
 		return this;
 	}
 
+	/**
+	 * Gives the name of the tool.
+	 *
+	 * @return "pacman".
+	 */
 	function tool() { return "pacman"; }
-	// Package names as this distribution spells them: on Arch they are already right.
+
+	/**
+	 * Package names as this distribution spells them: on Arch they are already right.
+	 *
+	 * @param list The Arch package names to translate (an array, see PackageNames.translate).
+	 *
+	 * @return The array of names from PackageNames.translate with an empty map.
+	 */
 	function pkgs( list ) { return new bxos.util.PackageNames().translate( arguments.list, {} ); }
 
-	// True when pacman is on the PATH.
+	/**
+	 * Tells whether pacman is on the PATH.
+	 *
+	 * @return True when pacman is found.
+	 */
 	function available() { return variables.proc.has( "pacman" ); }
 
 	// ---- argv builders (pure) ----
 
-	// The start of a command that needs root: [ "pacman" ] as root, [ "sudo", "pacman" ] otherwise.
+	/**
+	 * The start of a command that needs root: [ "pacman" ] as root, [ "sudo", "pacman" ] otherwise.
+	 *
+	 * @param asRoot True when the process already runs as root (default false).
+	 *
+	 * @return An argv array.
+	 */
 	function base( asRoot = false ) { return arguments.asRoot ? [ "pacman" ] : [ "sudo", "pacman" ]; }
 
-	// sudo pacman -S --needed --noconfirm PKG...
+	/**
+	 * The argv of `sudo pacman -S --needed --noconfirm PKG...`.
+	 *
+	 * @param pkgs One package name or an array of names.
+	 * @param asRoot True to leave out sudo (default false).
+	 *
+	 * @return An argv array.
+	 */
 	function installArgv( pkgs, asRoot = false ) {
 		var argv = base( arguments.asRoot );
 		for ( var a in [ "-S", "--needed", "--noconfirm" ] ) argv.append( a );
@@ -30,7 +66,15 @@ class Pacman {
 		return argv;
 	}
 
-	// sudo pacman -Rns --noconfirm PKG... ; flags "-Rs" keeps the config files of the package.
+	/**
+	 * The argv of `sudo pacman -Rns --noconfirm PKG...`.
+	 *
+	 * @param pkgs One package name or an array of names.
+	 * @param flags The removal flags (default "-Rns"; "-Rs" keeps the config files of the package).
+	 * @param asRoot True to leave out sudo (default false).
+	 *
+	 * @return An argv array.
+	 */
 	function removeArgv( pkgs, flags = "-Rns", asRoot = false ) {
 		var argv = base( arguments.asRoot );
 		argv.append( arguments.flags );
@@ -39,7 +83,13 @@ class Pacman {
 		return argv;
 	}
 
-	// sudo pacman -Syu --noconfirm
+	/**
+	 * The argv of `sudo pacman -Syu --noconfirm`.
+	 *
+	 * @param asRoot True to leave out sudo (default false).
+	 *
+	 * @return An argv array.
+	 */
 	function upgradeArgv( asRoot = false ) {
 		var argv = base( arguments.asRoot );
 		argv.append( "-Syu" );
@@ -47,24 +97,44 @@ class Pacman {
 		return argv;
 	}
 
-	// The same install as a line for a plan: "sudo pacman -S --needed a b".
+	/**
+	 * The same install as a line for a plan: "sudo pacman -S --needed a b".
+	 *
+	 * @param pkgs One package name or an array of names.
+	 *
+	 * @return The command as text. It always has sudo.
+	 */
 	function installLine( pkgs ) {
 		return "sudo pacman -S --needed " & ( isArray( arguments.pkgs ) ? arguments.pkgs : [ arguments.pkgs ] ).toList( " " );
 	}
 
 	// ---- queries ----
 
-	// The installed package names as an array.
+	/**
+	 * The installed package names as an array (pacman -Qq).
+	 *
+	 * @return An array of names, empty when pacman fails.
+	 */
 	function installedNames() { return names( [ "-Qq" ], 30 ); }
 
-	// The installed package names as a set: { name: true }.
+	/**
+	 * The installed package names as a set.
+	 *
+	 * @return A struct { name: true } with a key per installed package.
+	 */
 	function installed() {
 		var s = {};
 		for ( var n in installedNames() ) s[ n ] = true;
 		return s;
 	}
 
-	// Installed packages with versions (pacman -Q, or -Qe for what you asked for): { ok, rows: [ { name, version } ] }.
+	/**
+	 * Installed packages with versions (pacman -Q, or -Qe for what you asked for).
+	 *
+	 * @param explicit True to list only what you asked for, not dependencies (default false).
+	 *
+	 * @return A struct { ok, rows }: ok is true when pacman exited 0, rows is an array of { name, version }.
+	 */
 	function versions( explicit = false ) {
 		var r = run( [ arguments.explicit ? "-Qe" : "-Q" ], 30 );
 		var rows = [];
@@ -72,16 +142,36 @@ class Pacman {
 		return { ok: r.exitCode == 0, rows: rows };
 	}
 
-	// What you asked for (not dependencies), as an array (pacman -Qqe).
+	/**
+	 * What you asked for (not dependencies), as an array (pacman -Qqe).
+	 *
+	 * @return An array of names, empty when pacman fails.
+	 */
 	function explicit() { return names( [ "-Qqe" ], 30 ); }
 
-	// The AUR and local packages, as an array (pacman -Qqm).
+	/**
+	 * The AUR and local packages, as an array (pacman -Qqm).
+	 *
+	 * @return An array of names, empty when pacman fails.
+	 */
 	function foreign() { return names( [ "-Qqm" ], 30 ); }
 
-	// True when the package is installed.
+	/**
+	 * Tells whether a package is installed.
+	 *
+	 * @param pkg The package name.
+	 *
+	 * @return True when `pacman -Q` finds it.
+	 */
 	function isInstalled( pkg ) { return run( [ "-Q", arguments.pkg ], 15 ).exitCode == 0; }
 
-	// The installed version of a package ("6.6.2-1"), or "".
+	/**
+	 * The installed version of a package ("6.6.2-1").
+	 *
+	 * @param pkg The package name.
+	 *
+	 * @return The version, or "" when the package is not installed.
+	 */
 	function version( pkg ) {
 		var r = run( [ "-Q", arguments.pkg ], 15 );
 		if ( r.exitCode != 0 ) return "";
@@ -89,19 +179,43 @@ class Pacman {
 		return parts.len() >= 2 ? parts[ 2 ] : "";
 	}
 
-	// True when a sync repository has the package.
+	/**
+	 * Tells whether a sync repository has the package.
+	 *
+	 * @param name The package name.
+	 *
+	 * @return True when `pacman -Si` finds it.
+	 */
 	function known( name ) { return run( [ "-Si", arguments.name ], 20 ).exitCode == 0; }
 
-	// The `pacman -Si` text of a repository package ("" when there is none).
+	/**
+	 * The `pacman -Si` text of a repository package.
+	 *
+	 * @param name The package name.
+	 *
+	 * @return The trimmed text, "" when there is none.
+	 */
 	function info( name ) { return trim( run( [ "-Si", arguments.name ], 20 ).output ); }
 
-	// The raw `pacman -Ss` output for a text: { ok, output }.
+	/**
+	 * The raw `pacman -Ss` output for a text.
+	 *
+	 * @param text The search text.
+	 *
+	 * @return A struct { ok, output }: ok is true when pacman exited 0.
+	 */
 	function search( text ) {
 		var r = run( [ "-Ss", "--color", "never", arguments.text ], 30 );
 		return { ok: r.exitCode == 0, output: r.output };
 	}
 
-	// pacman -Ss output ("repo/name version [group] [installed]" then an indented description line) as rows: [ { name, version, repo, description } ].
+	/**
+	 * Reads pacman -Ss output ("repo/name version [group] [installed]" then an indented description line) as rows.
+	 *
+	 * @param text The search text.
+	 *
+	 * @return An array of { name, version, repo, description }, empty when nothing matched. The description is "" when no description line followed.
+	 */
 	function searchRows( text ) {
 		var out = [];
 		var r = search( arguments.text );
@@ -119,15 +233,31 @@ class Pacman {
 		return out;
 	}
 
-	// Package names that match a pattern in the sync repositories (pacman -Ssq).
+	/**
+	 * Package names that match a pattern in the sync repositories (pacman -Ssq).
+	 *
+	 * @param pattern The search pattern given to pacman.
+	 *
+	 * @return An array of names, empty when pacman fails.
+	 */
 	function searchNames( pattern ) { return names( [ "-Ssq", arguments.pattern ], 30 ); }
 
 	// ---- pending updates ----
 
-	// True when `checkupdates` (pacman-contrib) is on the PATH.
+	/**
+	 * Tells whether `checkupdates` (pacman-contrib) is on the PATH.
+	 *
+	 * @return True when it is found.
+	 */
 	function canCheckUpdates() { return variables.proc.has( "checkupdates" ); }
 
-	// The text of `checkupdates` or `yay -Qua` ("name 1.0-1 -> 1.1-1" per line) as rows: [ { name, old, new } ]. Other lines are skipped.
+	/**
+	 * Reads the text of `checkupdates` or `yay -Qua` ("name 1.0-1 -> 1.1-1" per line) as rows. Other lines are skipped.
+	 *
+	 * @param text The command output.
+	 *
+	 * @return An array of { name, old, new }.
+	 */
 	function parseUpgrades( text ) {
 		var rows = [];
 		for ( var l in listToArray( arguments.text, chr( 10 ) ) ) {
@@ -137,8 +267,13 @@ class Pacman {
 		return rows;
 	}
 
-	// The repository packages that have a newer version: { ok, rows, error }. checkupdates syncs a temporary copy of the databases and
-	// exits 0 with updates, 2 with none, 1 on an error (no network). It never touches the real database, so no root is needed.
+	/**
+	 * The repository packages that have a newer version.
+	 *
+	 * checkupdates syncs a temporary copy of the databases and exits 0 with updates, 2 with none, 1 on an error (no network). It never touches the real database, so no root is needed.
+	 *
+	 * @return A struct { ok, rows, error }: rows as parseUpgrades() gives them, error the reason when ok is false and "" otherwise.
+	 */
 	function pendingUpdates() {
 		var r = variables.proc.exec( [ "checkupdates" ], 120 );
 		if ( r.exitCode == 0 ) return { ok: true, rows: parseUpgrades( r.output ), error: "" };
@@ -220,12 +355,29 @@ class Pacman {
 	}
 
 	// ---- inner ----
+
+	/**
+	 * Runs pacman with arguments.
+	 *
+	 * @param args An array of arguments after "pacman".
+	 * @param timeout The time limit in seconds (default 30).
+	 *
+	 * @return The result of Proc.exec: a struct with at least exitCode and output.
+	 */
 	function run( args, timeout = 30 ) {
 		var argv = [ "pacman" ];
 		for ( var a in arguments.args ) argv.append( a );
 		return variables.proc.exec( argv, arguments.timeout );
 	}
 
+	/**
+	 * Runs pacman and reads one name per line.
+	 *
+	 * @param args An array of arguments after "pacman".
+	 * @param timeout The time limit in seconds (default 30).
+	 *
+	 * @return An array of the trimmed, non-empty output lines. Empty when pacman exits with a non-zero code.
+	 */
 	function names( args, timeout = 30 ) {
 		var r = run( arguments.args, arguments.timeout );
 		if ( r.exitCode != 0 ) return [];

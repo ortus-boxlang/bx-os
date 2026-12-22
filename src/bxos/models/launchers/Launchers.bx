@@ -33,23 +33,74 @@ class extends="bxos.core.BaseModel" {
 		return this;
 	}
 
-	// The icon set in use (BxOS theme or Papirus alone): the BxOS-owned entries use the bxos-* names with the bxos set, the stock names (and the plain
-	// `bxos` icon in hicolor) otherwise, so an entry always shows something whichever theme is selected.
+	/**
+	 * The icon set in use (BxOS theme or Papirus alone): the BxOS-owned entries use the bxos-* names with the bxos set, the stock names (and the plain `bxos` icon in hicolor) otherwise, so an entry always shows something whichever theme is selected.
+	 *
+	 * @return A bxos.models.icons.IconChoice.
+	 */
 	function icons() { return new bxos.models.icons.IconChoice(); }
 
+	/**
+	 * The folder of the application-menu entries.
+	 *
+	 * @return The applications folder under the XDG data home.
+	 */
 	function appsDir() { return variables.environ.xdgData() & "/applications"; }
-	// The app icon files: [ { name: embedded name, file: where it goes } ] (every size and the scalable SVG).
+
+	/**
+	 * The app icon files (every size and the scalable SVG).
+	 *
+	 * @return An array of { name, file }: name is the embedded name, file is where it goes.
+	 */
 	function iconSet() {
 		var assets = new bxos.models.assets.Assets( variables.runner );
 		return assets.iconNames().map( function( n ) { return { name: n, file: assets.target( n ) }; } );
 	}
+
+	/**
+	 * The folder file of the BxOS submenu.
+	 *
+	 * @return The path of bxos.directory under the XDG data home.
+	 */
 	function directoryFile() { return variables.environ.xdgData() & "/desktop-directories/bxos.directory"; }
+
+	/**
+	 * The menu merge file that nests the BxOS submenu.
+	 *
+	 * @return The path of menus/applications-merged/bxos.menu under the XDG config home.
+	 */
 	function menuFile() { return variables.environ.xdgConfig( "menus/applications-merged/bxos.menu" ); }
+
+	/**
+	 * The entry file of a Control Center page.
+	 *
+	 * @param id The page id.
+	 *
+	 * @return The path of bxos-tui-ID.desktop in the applications folder.
+	 */
 	function fileFor( id ) { return appsDir() & "/bxos-tui-" & arguments.id & ".desktop"; }
+
+	/**
+	 * The entry file of an item that is not a page (the wizard, the runner menu, the Control Center, About).
+	 *
+	 * @param id The item id.
+	 *
+	 * @return The path of bxos-ID.desktop in the applications folder.
+	 */
 	function extraFile( id ) { return appsDir() & "/bxos-" & arguments.id & ".desktop"; }
+
+	/**
+	 * The folder of the submenu folder files.
+	 *
+	 * @return The desktop-directories folder under the XDG data home.
+	 */
 	function directoryDir() { return variables.environ.xdgData() & "/desktop-directories"; }
 
-	// The folders of the submenu: id, title, comment, icon (a freedesktop theme name), the pages in it. Anything not listed is at the top.
+	/**
+	 * The folders of the submenu. Anything not listed is at the top.
+	 *
+	 * @return An array of { id, title, comment, icon, pages }: icon is a freedesktop theme name, pages the ids of the pages in the folder.
+	 */
 	function folders() {
 		var ic = icons();
 		return [
@@ -59,14 +110,23 @@ class extends="bxos.core.BaseModel" {
 		];
 	}
 
-	// The category of a page: X-BxOS at the top, X-BxOS-Develop and so on inside a folder.
+	/**
+	 * The category of a page: X-BxOS at the top, X-BxOS-Develop and so on inside a folder.
+	 *
+	 * @param pageId The page id.
+	 *
+	 * @return The category text.
+	 */
 	function categoryFor( pageId ) {
 		for ( var f in folders() ) if ( arrayFind( f.pages, arguments.pageId ) ) return "X-BxOS-" & f.title;
 		return "X-BxOS";
 	}
 
-	// Everything that gets an entry: the wizard, the runner menu, the Control Center and About first, then one per page.
-	// { id, title, comment, argv (after the terminal, or the whole command when term is false), term, icon, category, file }
+	/**
+	 * Everything that gets an entry: the wizard, the runner menu, the Control Center and About first, then one per visible page.
+	 *
+	 * @return An array of { id, title, comment, argv, term, icon, category, file }: argv is what comes after the terminal (or the whole command when term is false).
+	 */
 	function items() {
 		var ic = icons();
 		var out = [
@@ -81,13 +141,26 @@ class extends="bxos.core.BaseModel" {
 		return out;
 	}
 
-	// A desktop Exec word: quoted when it holds a space or a quote.
+	/**
+	 * A desktop Exec word: quoted when it holds a space or a quote.
+	 *
+	 * @param w One word of the command.
+	 *
+	 * @return The word, quoted with backslashes escaped when needed.
+	 */
 	function word( w ) {
 		if ( !reFind( "[ ""'\\]", arguments.w ) ) return arguments.w;
 		return """" & replace( replace( arguments.w, chr( 92 ), chr( 92 ) & chr( 92 ), "all" ), """", chr( 92 ) & """", "all" ) & """";
 	}
 
-	// The entry text for one item and a terminal argv.
+	/**
+	 * The entry text for one item and a terminal argv.
+	 *
+	 * @param item An item from items().
+	 * @param termArgv The terminal's argv (ignored when the item does not need a terminal).
+	 *
+	 * @return The text of the .desktop file.
+	 */
 	function entryText( item, termArgv ) {
 		var words = [];
 		if ( arguments.item.term ) for ( var t in arguments.termArgv ) words.append( word( t ) );
@@ -97,7 +170,11 @@ class extends="bxos.core.BaseModel" {
 				"Exec=" & words.toList( " " ), "Icon=" & arguments.item.icon, "Terminal=false", "Categories=" & arguments.item.category & ";", "X-BxOS-Launcher=tui" ] );
 	}
 
-	// The files that make the "BxOS" submenu: one folder file per folder (name and icon) and the menu merge with the nested <Menu>.
+	/**
+	 * The files that make the "BxOS" submenu: one folder file per folder (name and icon) and the menu merge with the nested menus.
+	 *
+	 * @return An array of config entries { name, target, mode, content }.
+	 */
 	function extras() {
 		var nl = chr( 10 );
 		var dirText = function( title, comment, icon ) {
@@ -117,7 +194,13 @@ class extends="bxos.core.BaseModel" {
 		return out;
 	}
 
-	// [ { id, title, file, state } ] for the terminal argv (state: missing, clean, outdated, drifted, blocked).
+	/**
+	 * Lists the entries with their state.
+	 *
+	 * @param termArgv The terminal's argv, or an empty array when no terminal is known (then the content is empty and the state is only present or missing).
+	 *
+	 * @return An array of { id, title, file, state, entry }: state is missing, clean, outdated, drifted or blocked (with a terminal), or present or missing (without).
+	 */
 	function rows( termArgv ) {
 		var out = [];
 		for ( var p in items() ) {
@@ -128,23 +211,49 @@ class extends="bxos.core.BaseModel" {
 		return out;
 	}
 
+	/**
+	 * Drops the config entry from rows.
+	 *
+	 * @param rows The rows from rows().
+	 *
+	 * @return An array of { id, title, file, state }.
+	 */
 	function publicRows( rows ) {
 		return arguments.rows.map( function( r ) { return { id: r.id, title: r.title, file: r.file, state: r.state }; } );
 	}
 
+	/**
+	 * Tells whether BxOS wrote a file, by the X-BxOS-Launcher=tui marker.
+	 *
+	 * @param file The path of the file.
+	 *
+	 * @return True when the file exists and has the marker.
+	 */
 	function mine( file ) {
 		if ( !fileExists( arguments.file ) ) return false;
 		return find( "X-BxOS-Launcher=tui", fileRead( arguments.file ) ) > 0;
 	}
 
-	// SHA-256 of a file (a PNG is not text, so fileRead cannot hash it).
+	/**
+	 * The SHA-256 of a file (a PNG is not text, so fileRead cannot hash it).
+	 *
+	 * @param path The path of the file.
+	 *
+	 * @return The hash as hex text. Throws type Launchers.sha when sha256sum fails.
+	 */
 	function sha( path ) {
 		var r = variables.inst.proc().exec( [ "sha256sum", arguments.path ], 30 );
 		if ( r.exitCode != 0 ) throw( type = "Launchers.sha", message = "sha256sum failed" );
 		return listFirst( trim( r.output ), " " );
 	}
 
-	// The hash of one embedded icon, written to a scratch file first.
+	/**
+	 * The hash of one embedded icon, written to a scratch file first.
+	 *
+	 * @param name The embedded icon name.
+	 *
+	 * @return The SHA-256 as hex text.
+	 */
 	function embeddedIconHash( name ) {
 		var tmp = variables.config.stateDir() & "/launcher-icon.tmp";
 		new bxos.models.assets.Assets( variables.runner ).decode( arguments.name, tmp );
@@ -218,8 +327,13 @@ class extends="bxos.core.BaseModel" {
 		return variables.out.say( "ok", data, false, [ "Added " & plan.len() & " launchers to the application menu." & ( kept.len() ? " Kept " & kept.len() & " you edited." : "" ) ] );
 	}
 
-	// Rewrites the entries that are in the application menu (their icons follow the icon set; see `appearance icons`). No output; entries you edited are kept.
-	// Returns "off" when the launchers are not on, "none" when nothing had to change, else "rewrote N".
+	/**
+	 * Rewrites the entries that are in the application menu (their icons follow the icon set; see `appearance icons`).
+	 *
+	 * There is no output, and entries you edited are kept.
+	 *
+	 * @return "no terminal" when none is found, "off" when the launchers are not on, "none" when nothing had to change, else "rewrote N".
+	 */
 	function refresh() {
 		var term = new bxos.models.ai.Ai( variables.runner ).terminal();
 		if ( !structKeyExists( term, "argv" ) ) return "no terminal";

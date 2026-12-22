@@ -45,26 +45,119 @@ class TimeMachineApp {
 	}
 
 	// ---- reading the state ----
+	/**
+	 * Tells whether the app is still running.
+	 *
+	 * @return "running", or "quit" after the user asked to leave.
+	 */
 	function outcome() { return variables.outcome; }
-	// The screen: timeline, browse, pick, help, or the kind of the box that is open (confirm, result).
+	/**
+	 * Gives the screen that is shown: timeline, browse, pick, help, or the kind of the box that is open (confirm, result).
+	 *
+	 * @return The mode name.
+	 */
 	function mode() { return variables.dialog.open() ? variables.dialog.kind() : variables.mode; }
+	/**
+	 * Gives the message line (a hint after a key that could not do anything).
+	 *
+	 * @return The text, "" when there is none.
+	 */
 	function message() { return variables.message; }
+	/**
+	 * Gives the timeline the app shows.
+	 *
+	 * @return The timeline struct { now, total, rows }.
+	 */
 	function timeline() { return variables.tl; }
+	/**
+	 * Gives the rows of the timeline, one place each.
+	 *
+	 * @return Array of row structs { id, label, kind, target, points, error }.
+	 */
 	function rows() { return variables.tl.rows; }
+	/**
+	 * Gives the index of the chosen row.
+	 *
+	 * @return The 1-based index.
+	 */
 	function rowIndex() { return variables.rowIdx; }
+	/**
+	 * Gives the chosen row.
+	 *
+	 * @return The row struct, or an empty row when there are no rows.
+	 */
 	function row() { return variables.tl.rows.len() ? variables.tl.rows[ variables.rowIdx ] : { id: "", label: "", kind: "", target: "", points: [], error: "" }; }
+	/**
+	 * Gives the index of the chosen backup of a row.
+	 *
+	 * @param rowId The row id; the chosen row when empty (default "").
+	 *
+	 * @return The 1-based index into the row's points (newest first), 1 when none was chosen.
+	 */
 	function selIndex( rowId = "" ) { var id = len( arguments.rowId ) ? arguments.rowId : row().id; return structKeyExists( variables.sel, id ) ? variables.sel[ id ] : 1; }
+	/**
+	 * Gives the chosen backup of the chosen row.
+	 *
+	 * @return The point struct, or an empty struct when the row has none.
+	 */
 	function point() { var r = row(); return r.points.len() ? r.points[ min( selIndex(), r.points.len() ) ] : {}; }
+	/**
+	 * Tells whether a backup is chosen.
+	 *
+	 * @return true when the chosen row has a point, otherwise false.
+	 */
 	function hasPoint() { return !structIsEmpty( point() ); }
+	/**
+	 * Gives what the screen draws for the open box.
+	 *
+	 * @return A struct { title, lines, intent }, as Modal.box() gives.
+	 */
 	function modal() { return variables.dialog.box(); }
+	/**
+	 * Gives the state of the file browser.
+	 *
+	 * @return A struct { files, filter, cursor, top, loading, typing, title, error }.
+	 */
 	function browseState() { return variables.browse; }
+	/**
+	 * Gives the state of the destination picker.
+	 *
+	 * @return A struct { list, cursor }.
+	 */
 	function pickState() { return { list: variables.pickList, cursor: variables.pickCursor }; }
+	/**
+	 * Gives the time the timeline was made for.
+	 *
+	 * @return The epoch seconds of "now".
+	 */
 	function now() { return variables.tl.now; }
+	/**
+	 * Gives how long ago a backup was made.
+	 *
+	 * @param p A point struct with an epoch.
+	 *
+	 * @return The text from BackupTimeline.ago().
+	 */
 	function ago( p ) { return variables.helper.ago( variables.tl.now - arguments.p.epoch ); }
 
 	// ---- the time axis ----
+	/**
+	 * Lists the zoom levels of the time axis.
+	 *
+	 * @return Array of structs { name, span }; span is in seconds, 0 for "all".
+	 */
 	function zooms() { return [ { name: "1 day", span: 86400 }, { name: "1 week", span: 7 * 86400 }, { name: "1 month", span: 31 * 86400 }, { name: "3 months", span: 92 * 86400 }, { name: "1 year", span: 366 * 86400 }, { name: "all", span: 0 } ]; }
+	/**
+	 * Gives the current zoom level.
+	 *
+	 * @return A struct { name, span }.
+	 */
 	function zoom() { return zooms()[ variables.zoomIdx ]; }
+	/**
+	 * Gives the length of the time axis. For "all" it reaches back to the oldest backup, at least one day.
+	 *
+	 * @return Seconds.
+	 */
 	function span() {
 		var z = zoom();
 		if ( z.span > 0 ) return z.span;
@@ -72,23 +165,54 @@ class TimeMachineApp {
 		for ( var r in variables.tl.rows ) for ( var p in r.points ) if ( p.epoch < oldest ) oldest = p.epoch;
 		return max( 86400, variables.tl.now - oldest + 86400 );
 	}
+	/**
+	 * Gives the time at the left end of the axis.
+	 *
+	 * @return Epoch seconds.
+	 */
 	function windowStart() { return variables.tl.now - span(); }
 
-	// The column of a point inside a plot that starts at `left` and is `width` wide (newest on the right).
+	/**
+	 * Gives the column of a point inside a plot (newest on the right).
+	 *
+	 * @param epoch The time of the point, in epoch seconds.
+	 * @param left The first column of the plot.
+	 * @param width The width of the plot in columns.
+	 *
+	 * @return The column; a time outside the axis is put at the nearest end.
+	 */
 	function xFor( epoch, left, width ) {
 		var f = ( arguments.epoch - windowStart() ) / span();
 		return arguments.left + int( min( 1, max( 0, f ) ) * ( arguments.width - 1 ) );
 	}
 
+	/**
+	 * Tells whether a point is on the time axis.
+	 *
+	 * @param p A point struct with an epoch.
+	 *
+	 * @return true when it is not older than the left end of the axis, otherwise false.
+	 */
 	function inWindow( p ) { return arguments.p.epoch >= windowStart(); }
 
-	// Zooms out until the chosen point is on the axis.
+	/**
+	 * Zooms out until the chosen point is on the axis.
+	 *
+	 * @return Nothing.
+	 */
 	function ensureVisible() {
 		if ( !hasPoint() ) return;
 		while ( !inWindow( point() ) && variables.zoomIdx < zooms().len() ) variables.zoomIdx++;
 	}
 
 	// ---- moving ----
+	/**
+	 * Chooses a backup of the chosen row, and zooms out when it is off the axis.
+	 *
+	 * @param n The 1-based index of the point; it is kept between 1 and the number of points.
+	 *
+	 * @return Nothing.
+	 */
 	function setSelection( n ) {
 		var r = row();
 		if ( !r.points.len() ) return;
@@ -96,7 +220,13 @@ class TimeMachineApp {
 		ensureVisible();
 	}
 
-	// Keeps the time of the selection when changing place: the nearest point in the new row.
+	/**
+	 * Moves to another place, keeping the time of the selection: the nearest point in the new row.
+	 *
+	 * @param d How many rows to move, negative for up.
+	 *
+	 * @return Nothing.
+	 */
 	function moveRow( d ) {
 		if ( !variables.tl.rows.len() ) return;
 		var t = hasPoint() ? point().epoch : variables.tl.now;
@@ -110,36 +240,90 @@ class TimeMachineApp {
 		ensureVisible();
 	}
 
-	// Left is older, Right is newer; points are stored newest first.
+	/**
+	 * Moves through the backups of a place in time. Left is older, Right is newer; points are stored newest first.
+	 *
+	 * @param d How many backups to move; positive is newer.
+	 *
+	 * @return Nothing.
+	 */
 	function moveTime( d ) { setSelection( selIndex() - arguments.d ); }
 
+	/**
+	 * Chooses a row and a backup in it, as a click does. A row outside the list does nothing.
+	 *
+	 * @param rowIndex The 1-based row index.
+	 * @param pointIndex The 1-based point index.
+	 *
+	 * @return Nothing.
+	 */
 	function selectAt( rowIndex, pointIndex ) {
 		if ( arguments.rowIndex < 1 || arguments.rowIndex > variables.tl.rows.len() ) return;
 		variables.rowIdx = arguments.rowIndex;
 		setSelection( arguments.pointIndex );
 	}
 
+	/**
+	 * Changes the zoom level by steps and zooms out further if the chosen point is off the axis.
+	 *
+	 * @param d How many levels; positive goes to a longer time span.
+	 *
+	 * @return Nothing.
+	 */
 	function zoomBy( d ) {
 		variables.zoomIdx = min( zooms().len(), max( 1, variables.zoomIdx + arguments.d ) );
 		ensureVisible();
 	}
 
+	/**
+	 * Handles the mouse wheel: it moves through time on the timeline and through the files in the browser.
+	 *
+	 * @param direction "up" or any other value for down.
+	 *
+	 * @return Nothing.
+	 */
 	function onScroll( direction ) { if ( mode() == "timeline" ) moveTime( arguments.direction == "up" ? 1 : -1 ); else if ( mode() == "browse" ) moveFile( arguments.direction == "up" ? -3 : 3 ); }
 
 	// ---- browse ----
+	/**
+	 * Gives the files of the browser that match the filter (a part of the path, case ignored).
+	 *
+	 * @return Array of file structs.
+	 */
 	function filteredFiles() {
 		var f = variables.browse.filter;
 		if ( !len( f ) ) return variables.browse.files;
 		return variables.browse.files.filter( function( x ) { return findNoCase( f, x.path ) > 0; } );
 	}
 
+	/**
+	 * Moves the cursor of the file list.
+	 *
+	 * @param d How many files to move, negative for up.
+	 *
+	 * @return Nothing.
+	 */
 	function moveFile( d ) {
 		var n = filteredFiles().len();
 		variables.browse.cursor = min( max( 1, n ), max( 1, variables.browse.cursor + arguments.d ) );
 	}
 
+	/**
+	 * Gives the file under the cursor of the browser.
+	 *
+	 * @return The file struct, or an empty struct when there is none.
+	 */
 	function selectedFile() { var f = filteredFiles(); return f.len() ? f[ min( variables.browse.cursor, f.len() ) ] : {}; }
 
+	/**
+	 * Fills the file browser and switches to it.
+	 *
+	 * @param files Array of file structs, each with a path.
+	 * @param title The title of the browser (default "").
+	 * @param error The error text to show, or "" (default "").
+	 *
+	 * @return Nothing.
+	 */
 	function setFiles( files, title = "", error = "" ) {
 		variables.browse.files = arguments.files;
 		variables.browse.title = arguments.title;
@@ -150,7 +334,13 @@ class TimeMachineApp {
 		variables.mode = "browse";
 	}
 
-	// A click or tap on something the view drew (see TimeMachineView.hitAt).
+	/**
+	 * Handles a click or tap on something the view drew (see TimeMachineView.hitAt).
+	 *
+	 * @param h The hit struct { kind, n, m }; kind is point, row, zoom or file.
+	 *
+	 * @return Nothing.
+	 */
 	function act( h ) {
 		if ( mode() == "timeline" ) {
 			if ( arguments.h.kind == "point" ) selectAt( arguments.h.n, arguments.h.m );
@@ -159,7 +349,13 @@ class TimeMachineApp {
 		} else if ( mode() == "browse" && arguments.h.kind == "file" ) variables.browse.cursor = arguments.h.n;
 	}
 
-	// Takes a fresh timeline (after a backup was made) and keeps the place, the zoom and, where it still exists, the chosen backup.
+	/**
+	 * Takes a fresh timeline (after a backup was made) and keeps the place, the zoom and, where it still exists, the chosen backup.
+	 *
+	 * @param timeline The new timeline struct { now, total, rows }.
+	 *
+	 * @return Nothing.
+	 */
 	function reload( timeline ) {
 		var keepId = hasPoint() ? point().id : "";
 		var keepRow = row().id;
@@ -177,30 +373,68 @@ class TimeMachineApp {
 	}
 
 	// ---- the modal screens ----
+	/**
+	 * Shows the plan of a change in a confirm box.
+	 *
+	 * @param title The title of the box.
+	 * @param text The plan as text; it is split into lines.
+	 * @param intent The intent to run when the answer is yes.
+	 *
+	 * @return Nothing.
+	 */
 	function showPlan( title, text, intent ) {
 		variables.dialog.confirm( arguments.title, variables.dialog.split( arguments.text ), arguments.intent );
 	}
 
+	/**
+	 * Shows what a command printed in a result box.
+	 *
+	 * @param title The title of the box.
+	 * @param text The output as text; it is split into lines.
+	 *
+	 * @return Nothing.
+	 */
 	function showResult( title, text ) {
 		variables.dialog.result( arguments.title, variables.dialog.split( arguments.text ) );
 	}
 
+	/**
+	 * Sets the message line.
+	 *
+	 * @param text The message.
+	 *
+	 * @return Nothing.
+	 */
 	function flash( text ) { variables.message = arguments.text; }
 
+	/**
+	 * Closes the box and goes back to the browser when it was a confirm started from there, else to the timeline.
+	 *
+	 * @return Nothing.
+	 */
 	function leave() {
 		variables.mode = variables.browse.files.len() && variables.dialog.kind() == "confirm" && structKeyExists( variables.dialog.intent(), "fromBrowse" ) ? "browse" : "timeline";
 		variables.dialog.close();
 	}
 
-	// Data targets other than this row's, for send.
+	/**
+	 * Lists the places a backup can be sent to: the file backup places other than the chosen row's.
+	 *
+	 * @return Array of structs { label, target }.
+	 */
 	function sendChoices() {
 		var out = [];
 		for ( var r in variables.tl.rows ) if ( r.kind == "files" && r.target != row().target ) out.append( { label: r.label, target: r.target } );
 		return out;
 	}
 
-	// ---- keys ----
-	// Returns an intent struct (empty when the key only changed the screen).
+	/**
+	 * Handles one key and says what has to run. Ctrl+c leaves, any key leaves the help screen, an open box takes the key first.
+	 *
+	 * @param key The key name, for example "Enter", "Escape", "q" or "Ctrl+c".
+	 *
+	 * @return An intent struct { action, row, point, ... }, or an empty struct when the key only changed the screen.
+	 */
 	function onKey( key ) {
 		var k = arguments.key;
 		if ( k == "Ctrl+c" ) { variables.outcome = "quit"; return {}; }
@@ -218,11 +452,23 @@ class TimeMachineApp {
 		return onTimelineKey( k );
 	}
 
+	/**
+	 * Closes a confirm box that was answered no, back to the browser when it came from there, else to the timeline.
+	 *
+	 * @return Nothing.
+	 */
 	function leaveConfirm() {
 		variables.mode = structKeyExists( variables.dialog.intent(), "fromBrowse" ) ? "browse" : "timeline";
 		variables.dialog.close();
 	}
 
+	/**
+	 * Handles a key on the timeline screen: moves, zoom, help, quit, and the actions browse, diff, restore, export, send and now.
+	 *
+	 * @param k The key name.
+	 *
+	 * @return An intent struct, or an empty struct when the key only changed the screen.
+	 */
 	function onTimelineKey( k ) {
 		if ( k == "q" || k == "Escape" ) { variables.outcome = "quit"; return {}; }
 		if ( k == "Left" || k == "h" ) { moveTime( -1 ); return {}; }
@@ -248,6 +494,13 @@ class TimeMachineApp {
 		return {};
 	}
 
+	/**
+	 * Starts the send action: opens the destination picker. Only file backups can be sent, and there must be a second place.
+	 *
+	 * @param intent The send intent, to which the destination is added when one is picked.
+	 *
+	 * @return An empty struct (a hint is set on the message line when it cannot start).
+	 */
 	function startSend( intent ) {
 		if ( row().kind != "files" ) { variables.message = "Only file backups can be sent to another place (config snapshots travel inside them)."; return {}; }
 		var ch = sendChoices();
@@ -259,6 +512,13 @@ class TimeMachineApp {
 		return {};
 	}
 
+	/**
+	 * Handles a key on the destination picker: Up and Down move, Enter picks, Escape or q leaves.
+	 *
+	 * @param k The key name.
+	 *
+	 * @return The send intent with dest set when Enter was pressed, else an empty struct.
+	 */
 	function onPickKey( k ) {
 		if ( k == "Escape" || k == "q" ) { variables.mode = "timeline"; return {}; }
 		if ( k == "Up" || k == "k" ) variables.pickCursor = max( 1, variables.pickCursor - 1 );
@@ -267,6 +527,13 @@ class TimeMachineApp {
 		return {};
 	}
 
+	/**
+	 * Handles a key on the file browser: moves, the / filter box (while typing, keys edit the filter), and restore or export of the file under the cursor.
+	 *
+	 * @param k The key name.
+	 *
+	 * @return An intent struct, or an empty struct when the key only changed the screen.
+	 */
 	function onBrowseKey( k ) {
 		var b = variables.browse;
 		if ( b.typing ) {
@@ -291,8 +558,14 @@ class TimeMachineApp {
 		return {};
 	}
 
-	// ---- turning an intent into a bxos command (arguments only, without the program name) ----
-	// mode: "plan" adds --dry-run, "run" adds --yes where the command takes one.
+	/**
+	 * Turns an intent into a bxos command, as arguments without the program name.
+	 *
+	 * @param intent An intent from onKey().
+	 * @param mode "plan" adds --dry-run, "run" adds --yes where the command takes one (default "plan").
+	 *
+	 * @return Array of arguments; empty when the intent has no command.
+	 */
 	function commandFor( intent, mode = "plan" ) {
 		var it = arguments.intent;
 		var flag = arguments.mode == "run" ? "--yes" : "--dry-run";
@@ -341,6 +614,12 @@ class TimeMachineApp {
 		return [];
 	}
 
-	// Does this intent change something (so it needs the plan screen first)?
+	/**
+	 * Tells whether an intent changes something, so it needs the plan screen first.
+	 *
+	 * @param intent An intent struct with an action.
+	 *
+	 * @return true for restore, export, send and now, otherwise false.
+	 */
 	function changes( intent ) { return arrayFind( [ "restore", "export", "send", "now" ], arguments.intent.action ) > 0; }
 }

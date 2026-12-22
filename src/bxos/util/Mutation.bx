@@ -1,17 +1,38 @@
-// The mutation protocol of COMMAND-CONTRACT section 2, once: a list of argv commands is shown as a plan (exit 2) until --yes, as a dry run (exit 0)
-// with --dry-run, and otherwise run in order; the first failure stops the run (exit 6). The wording is part of the contract.
-//   new bxos.util.Mutation( out, proc ).run( title, cmds, yes, dry, asJson, data, shown, timeout ) -> exit code
-// out is an Out bound to the command (or Cli.scoped( "x" )), proc a Proc. `shown` adds lines (what will be written) before the commands in the plan.
+/**
+ * The mutation protocol of COMMAND-CONTRACT section 2, once: a list of argv commands is shown as a plan (exit 2) until --yes, as a dry run (exit 0)
+ * with --dry-run, and otherwise run in order; the first failure stops the run (exit 6). The wording is part of the contract.
+ *   new bxos.util.Mutation( out, proc ).run( title, cmds, yes, dry, asJson, data, shown, timeout ) -> the result of out.say
+ * out is an Out bound to the command (or Cli.scoped( "x" )), proc a Proc. `shown` adds lines (what will be written) before the commands in the plan.
+ */
 class Mutation {
+	/**
+	 * Creates the helper.
+	 *
+	 * @param out The Out (or outcome recorder) that says the results; needed by show and run.
+	 * @param proc The bxos.util.Proc that runs the commands; needed by run.
+	 *
+	 * @return The helper.
+	 */
 	function init( out = "", proc = "" ) {
 		variables.out = arguments.out;
 		variables.proc = arguments.proc;
 		return this;
 	}
 
-	// The plan a mutating command prints instead of changing anything: "Plan: TITLE" (or "Dry run: TITLE"), the extra lines, then the footer.
-	// The caller keeps its own test (`if ( !yes || dry ) return mutation.show( ... )`); the wording and the exit code (plan 2, dry run 0) live here only.
-	// `hint` is what to add to go on (the footer of a dry run never has one). data goes into the JSON envelope.
+	/**
+	 * Says the plan a mutating command prints instead of changing anything: "Plan: TITLE" (or "Dry run: TITLE"), the extra lines, then the footer.
+	 *
+	 * The caller keeps its own test (`if ( !yes || dry ) return mutation.show( ... )`); the wording and the exit code (plan 2, dry run 0) live here only.
+	 *
+	 * @param title What would be done.
+	 * @param data The data for the JSON envelope.
+	 * @param asJson True when the result is printed as JSON.
+	 * @param dry True for a dry run (code ok, and the footer has no hint).
+	 * @param extra Lines between the title and the footer.
+	 * @param hint What to add to go on (default "Add --yes to apply."); a dry run has none.
+	 *
+	 * @return The result of out.say: code plan, or ok for a dry run.
+	 */
 	function show( title, data, asJson, dry = false, extra = [], hint = "Add --yes to apply." ) {
 		var lines = [ trim( banner( arguments.dry ) & arguments.title ) ];
 		for ( var l in arguments.extra ) lines.append( l );
@@ -19,16 +40,43 @@ class Mutation {
 		return variables.out.say( arguments.dry ? "ok" : "plan", arguments.data, arguments.asJson, lines, arguments.dry );
 	}
 
-	// The first words of a plan line: "Plan: " or, for a dry run, "Dry run: ".
+	/**
+	 * Gives the first words of a plan line.
+	 *
+	 * @param dry True for a dry run.
+	 *
+	 * @return "Dry run: " or "Plan: ".
+	 */
 	function banner( dry = false ) {
 		return arguments.dry ? "Dry run: " : "Plan: ";
 	}
 
-	// The footer alone, for a plan a caller builds line by line (a list of files, a table): the lines to append after its own.
+	/**
+	 * Gives the footer alone, for a plan a caller builds line by line (a list of files, a table): the line to append after its own.
+	 *
+	 * @param dry True for a dry run (no hint).
+	 * @param hint What to add to go on (default "Add --yes to apply.").
+	 *
+	 * @return The footer line.
+	 */
 	function footer( dry = false, hint = "Add --yes to apply." ) {
 		return arguments.dry ? "Nothing was changed." : "Nothing was changed. " & arguments.hint;
 	}
 
+	/**
+	 * Shows the commands as a plan or dry run, or runs them in order and stops at the first one that fails.
+	 *
+	 * @param title What is being done.
+	 * @param cmds An array of commands, each an array of words (argv).
+	 * @param yes True to run them; without it only a plan is said.
+	 * @param dry True to say a dry run and run nothing.
+	 * @param asJson True when the result is printed as JSON.
+	 * @param data The data for the JSON envelope; a commands list is added to it.
+	 * @param shown Extra lines, shown before the commands in a plan.
+	 * @param timeout Seconds each command may take (default 600).
+	 *
+	 * @return The result of out.say: plan, ok for a dry run or for done, or failed with data { error, step } for the first command that exited non-zero.
+	 */
 	function run( title, cmds, yes, dry, asJson, data = {}, shown = [], timeout = 600 ) {
 		var d = arguments.data;
 		d.commands = arguments.cmds.map( function( c ) { return c.toList( " " ); } );

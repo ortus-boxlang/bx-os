@@ -19,6 +19,13 @@
  * Used by bxos.commands.setup.Boot and bxos.commands.setup.undo.Boot.
  */
 class extends="bxos.core.BaseModel" {
+	/**
+	 * Creates the model.
+	 *
+	 * @param runner A command runner for tests (default "": run real programs).
+	 *
+	 * @return The model.
+	 */
 	function init( runner = "" ) {
 		variables.environ = new bxos.util.Env();
 		variables.inst = new bxos.models.install.Installer( arguments.runner );
@@ -28,19 +35,58 @@ class extends="bxos.core.BaseModel" {
 		return this;
 	}
 
+	/**
+	 * The folder of the Plymouth themes.
+	 *
+	 * @return BXOS_PLYMOUTH_DIR, else /usr/share/plymouth/themes.
+	 */
 	function themesDir() { return variables.environ.get( "BXOS_PLYMOUTH_DIR", "/usr/share/plymouth/themes" ); }
+
+	/**
+	 * The folder of the BxOS theme.
+	 *
+	 * @return The bxos folder inside themesDir().
+	 */
 	function themeDir() { return themesDir() & "/bxos"; }
+
+	/**
+	 * The mkinitcpio config file.
+	 *
+	 * @return BXOS_MKINITCPIO, else /etc/mkinitcpio.conf.
+	 */
 	function mkinitcpio() { return variables.environ.get( "BXOS_MKINITCPIO", "/etc/mkinitcpio.conf" ); }
+
+	/**
+	 * The kernel command line of the running system.
+	 *
+	 * @return The trimmed text of BXOS_CMDLINE, else /proc/cmdline, or "" when the file does not exist.
+	 */
 	function cmdline() {
 		var f = variables.environ.get( "BXOS_CMDLINE", "/proc/cmdline" );
 		return fileExists( f ) ? trim( fileRead( f ) ) : "";
 	}
+
+	/**
+	 * The boot folder.
+	 *
+	 * @return BXOS_BOOT_DIR, else /boot.
+	 */
 	function bootDir() { return variables.environ.get( "BXOS_BOOT_DIR", "/boot" ); }
 	/** Where the loader defaults live (/etc/default; BXOS_ETC_DEFAULT_DIR in tests). @return The folder path. */
 	function etcDefaultDir() { return variables.environ.get( "BXOS_ETC_DEFAULT_DIR", "/etc/default" ); }
+
+	/**
+	 * The file that remembers the theme that was active before BxOS.
+	 *
+	 * @return The path of setup-boot.json in the BxOS state folder.
+	 */
 	function stateFile() { return new bxos.models.config.ConfigService().stateDir() & "/setup-boot.json"; }
 
-	// The HOOKS line has plymouth.
+	/**
+	 * Tells whether the HOOKS line of the mkinitcpio config has plymouth.
+	 *
+	 * @return True when it has; false also when the file does not exist.
+	 */
 	function hasHook() {
 		if ( !fileExists( mkinitcpio() ) ) return false;
 		for ( var line in listToArray( fileRead( mkinitcpio() ), chr( 10 ) ) ) {
@@ -48,12 +94,29 @@ class extends="bxos.core.BaseModel" {
 		}
 		return false;
 	}
+
+	/**
+	 * Tells whether the running kernel command line has `splash`.
+	 *
+	 * @return True when it has.
+	 */
 	function hasSplash() { return listFind( cmdline(), "splash", " " ) > 0; }
+
+	/**
+	 * The active Plymouth theme, from `plymouth-set-default-theme`.
+	 *
+	 * @return The theme name, or "" when the command fails.
+	 */
 	function currentTheme() {
 		var r = variables.proc.exec( [ "plymouth-set-default-theme" ], 10 );
 		return r.exitCode == 0 ? trim( r.output ) : "";
 	}
-	// Where to add `splash`, for the boot loader found.
+
+	/**
+	 * Says where to add `splash` for the boot loader found.
+	 *
+	 * @return One sentence for people: for Limine, GRUB or systemd-boot, else a general one.
+	 */
 	function splashHint() {
 		var b = bootDir();
 		if ( fileExists( b & "/limine.conf" ) || fileExists( b & "/limine/limine.conf" ) || fileExists( "/etc/default/limine" ) )
@@ -133,7 +196,11 @@ class extends="bxos.core.BaseModel" {
 		return { id: "cmdline", title: "add `quiet splash` to the " & arguments.ld.name & " kernel command line (" & arguments.ld.files.toList( ", " ) & "; backup: FILE.bxos-backup)", commands: cmds };
 	}
 
-	// The theme files written to a staging folder (copied into place with sudo by the plan).
+	/**
+	 * Writes the theme files (bxos.plymouth, bxos.script and the images) to a staging folder, to be copied into place with sudo by the plan.
+	 *
+	 * @param dir The staging folder; it is created when missing.
+	 */
 	function stage( dir ) {
 		directoryCreate( arguments.dir, true, true );
 		var td = new bxos.models.install.TemplateData();
@@ -143,7 +210,11 @@ class extends="bxos.core.BaseModel" {
 		for ( var img in [ "logo.png", "glow.png", "dot.png", "header-logo.png", "disk-locked.png", "disk-wrong.png", "disk-open-1.png", "disk-open-2.png", "disk-open-3.png", "field.png", "field-err.png" ] ) assets.decode( "plymouth/" & img, arguments.dir & "/" & img );
 	}
 
-	// sed: on the HOOKS= line without plymouth, put plymouth after systemd, else after udev (MatchBox literals drop backslashes: chr( 92 ))
+	/**
+	 * Builds the sed expression that adds the plymouth hook: on the HOOKS= line without plymouth, put plymouth after systemd, else after udev. Backslashes are made with chr( 92 ), because MatchBox literals drop them.
+	 *
+	 * @return The sed -E expression.
+	 */
 	function hookSed() {
 		var b = chr( 92 );
 		return "/^HOOKS=/{/plymouth/!{s/" & b & "b(systemd)" & b & "b/" & b & "1 plymouth/;t;s/" & b & "b(udev)" & b & "b/" & b & "1 plymouth/}}";

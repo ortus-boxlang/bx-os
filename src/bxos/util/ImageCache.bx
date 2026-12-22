@@ -1,17 +1,26 @@
-// Pictures from the network for the TUIs (app icons, screenshots), fetched in the background and kept on disk. It never blocks and never throws:
-//   cache = new bxos.util.ImageCache()
-//   path = cache.get( url, "icons" )    "" until the picture is on disk (a background download starts the first time), then the local path
-//   cache.status( url, kind )           "cached", "pending", "failed" (remembered for 6 hours) or "none" (never asked)
-// A page calls get() every frame and draws the letter tile while it answers "": the paint loop never waits for the network.
-// Safety rules, all of them enforced by the download script and covered by tests/image_cache_test.bxs:
-//   only https URLs (BXOS_IMAGE_ALLOW_HTTP=1 allows http for tests); curl with --connect-timeout 5, --max-time 15 (BXOS_IMAGE_MAX_TIME) and --max-filesize 5 MB, plus a size check after;
-//   the file must start with the magic bytes of a PNG, JPEG, WebP or GIF before it is accepted; it is written under a temporary name and renamed;
-//   a URL that failed is remembered for 6 hours (a marker file), so a page does not retry it every frame; a download that has been pending for more than 60 seconds is retried;
-//   the cache is capped at 200 MB, the oldest files go first; everything is wrapped in try/catch.
-// Where: ~/.cache/bxos/images/KIND/ (XDG_CACHE_HOME is honored; BXOS_CACHE_HOME replaces the base folder).
+/**
+ * Pictures from the network for the TUIs (app icons, screenshots), fetched in the background and kept on disk. It never blocks and never throws:
+ *   cache = new bxos.util.ImageCache()
+ *   path = cache.get( url, "icons" )    "" until the picture is on disk (a background download starts the first time), then the local path
+ *   cache.status( url, kind )           "cached", "pending", "failed" (remembered for 6 hours) or "none" (never asked)
+ * A page calls get() every frame and draws the letter tile while it answers "": the paint loop never waits for the network.
+ * Safety rules, all of them enforced by the download script and covered by tests/image_cache_test.bxs:
+ *   only https URLs (BXOS_IMAGE_ALLOW_HTTP=1 allows http for tests); curl with --connect-timeout 5, --max-time 15 (BXOS_IMAGE_MAX_TIME) and --max-filesize 5 MB, plus a size check after;
+ *   the file must start with the magic bytes of a PNG, JPEG, WebP or GIF before it is accepted; it is written under a temporary name and renamed;
+ *   a URL that failed is remembered for 6 hours (a marker file), so a page does not retry it every frame; a download that has been pending for more than 60 seconds is retried;
+ *   the cache is capped at 200 MB, the oldest files go first; everything is wrapped in try/catch.
+ * Where: ~/.cache/bxos/images/KIND/ (XDG_CACHE_HOME is honored; BXOS_CACHE_HOME replaces the base folder).
+ */
 class ImageCache {
-	// opts (tests and callers that know better): { base, allowHttp, maxTime, capKb, maxBytes }. The environment covers the same things:
-	// BXOS_CACHE_HOME, BXOS_IMAGE_ALLOW_HTTP=1, BXOS_IMAGE_MAX_TIME (seconds, default 15), BXOS_IMAGE_CAP_KB (default 204800).
+	/**
+	 * Creates the cache.
+	 *
+	 * The environment covers the same settings as the options: BXOS_CACHE_HOME, BXOS_IMAGE_ALLOW_HTTP=1, BXOS_IMAGE_MAX_TIME (seconds, default 15), BXOS_IMAGE_CAP_KB (default 204800).
+	 *
+	 * @param opts Options for tests and callers that know better: { base, allowHttp, maxTime, capKb, maxBytes }.
+	 *
+	 * @return The cache.
+	 */
 	function init( opts = {} ) {
 		variables.environ = new bxos.util.Env();
 		variables.opts = arguments.opts;
@@ -23,6 +32,11 @@ class ImageCache {
 		return this;
 	}
 
+	/**
+	 * Gives the folder the cache lives under.
+	 *
+	 * @return The base option when given, else BXOS_CACHE_HOME, else the XDG cache home (or ~/.cache) with bxos added.
+	 */
 	function base() {
 		if ( structKeyExists( variables.opts, "base" ) ) return variables.opts.base;
 		var home = variables.environ.named( "home", "" );
@@ -30,23 +44,63 @@ class ImageCache {
 		return variables.environ.named( "cacheHome", xdg & "/bxos" );
 	}
 
+	/**
+	 * Gives the folder of one kind of picture.
+	 *
+	 * @param kind The kind, for example icons; characters other than a-z, 0-9, underscore and dash are dropped.
+	 *
+	 * @return The path under base()/images.
+	 */
 	function dir( kind ) { return base() & "/images/" & reReplace( arguments.kind, "[^a-z0-9_-]", "", "all" ); }
+	/**
+	 * Gives the file name stem for an address.
+	 *
+	 * @param url The picture address.
+	 *
+	 * @return The lower case hash of the address.
+	 */
 	function key( url ) { return lCase( hash( arguments.url ) ); }
+	/**
+	 * Gives the current time.
+	 *
+	 * @return Epoch seconds.
+	 */
 	function now() { return new bxos.models.backup.BackupTimeline().nowEpoch(); }
 
+	/**
+	 * Tells whether an address may be downloaded: https, shorter than 2000 characters and with no white space or quotes. http is allowed only for tests.
+	 *
+	 * @param url The picture address.
+	 *
+	 * @return True when it may be fetched.
+	 */
 	function allowed( url ) {
 		var u = arguments.url;
 		if ( left( u, 8 ) == "https://" && len( u ) < 2000 && !reFind( "[\s'" & chr( 34 ) & "]", u ) ) return true;
 		return ( ( variables.opts.allowHttp ?: false ) || variables.environ.named( "imageAllowHttp", "" ) == "1" ) && left( u, 7 ) == "http://" && len( u ) < 2000 && !reFind( "[\s'" & chr( 34 ) & "]", u );
 	}
 
-	// The file that holds the picture once it is cached, or "".
+	/**
+	 * Gives the file that holds the picture once it is cached.
+	 *
+	 * @param url The picture address.
+	 * @param kind The kind, for example icons.
+	 *
+	 * @return The path of the png, jpg, webp or gif file, or "" when there is none.
+	 */
 	function cachedPath( url, kind ) {
 		var stem = dir( arguments.kind ) & "/" & key( arguments.url );
 		for ( var ext in [ "png", "jpg", "webp", "gif" ] ) if ( fileExists( stem & "." & ext ) ) return stem & "." & ext;
 		return "";
 	}
 
+	/**
+	 * Gives how old a marker file (.fail or .pending) is.
+	 *
+	 * @param file The marker file, which holds the epoch seconds it was written.
+	 *
+	 * @return The age in seconds; 0 when the file holds no time; -1 when the file is missing or cannot be read.
+	 */
 	function markerAge( file ) {
 		try {
 			if ( !fileExists( arguments.file ) ) return -1;
@@ -55,6 +109,14 @@ class ImageCache {
 		} catch ( any e ) { return -1; }
 	}
 
+	/**
+	 * Says where a picture stands.
+	 *
+	 * @param url The picture address.
+	 * @param kind The kind, for example icons.
+	 *
+	 * @return "cached", "failed" (a failure less than 6 hours ago), "pending" (a download started recently) or "none".
+	 */
 	function status( url, kind ) {
 		try {
 			if ( len( cachedPath( arguments.url, arguments.kind ) ) ) return "cached";
@@ -67,7 +129,14 @@ class ImageCache {
 		return "none";
 	}
 
-	// The path of the picture if it is on disk; otherwise "" and, the first time, a background download. Never blocks, never throws.
+	/**
+	 * Gives the path of the picture if it is on disk; otherwise "" and, the first time, starts a background download. Never blocks, never throws.
+	 *
+	 * @param url The picture address.
+	 * @param kind The kind, for example icons (default).
+	 *
+	 * @return The local path, or "" when it is not there yet, not allowed or has failed.
+	 */
 	function get( url, kind = "icons" ) {
 		try {
 			if ( !allowed( arguments.url ) ) return "";
@@ -80,7 +149,13 @@ class ImageCache {
 		return "";
 	}
 
-	// The download, as a shell script with positional arguments (nothing from the URL is ever part of the script text). ^ stands for a double quote.
+	/**
+	 * Gives the download script, a shell script with positional arguments (nothing from the URL is ever part of the script text). ^ stands for a double quote in the source.
+	 *
+	 * The arguments are the address, the folder, the file stem, the cap in kb, the largest file in bytes, the time and the curl time limit. The script checks size and magic bytes and trims the cache.
+	 *
+	 * @return The script text.
+	 */
 	function script() {
 		var lines = [
 			"url=$1; dir=$2; stem=$3; cap=$4; maxb=$5; now=$6; mt=$7; tmp=^$dir/.$stem.part^",
@@ -112,6 +187,14 @@ class ImageCache {
 		return replace( lines.toList( chr( 10 ) ), "^", chr( 34 ), "all" );
 	}
 
+	/**
+	 * Starts the download script detached, so this call returns at once.
+	 *
+	 * @param url The picture address.
+	 * @param kind The kind, for example icons.
+	 *
+	 * @return Nothing.
+	 */
 	function start( url, kind ) {
 		var d = dir( arguments.kind );
 		directoryCreate( d, true, true );

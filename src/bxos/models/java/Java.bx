@@ -16,7 +16,11 @@
 class extends="bxos.core.BaseModel" {
 
 	/**
-	 * @runner Optional fake process runner for tests.
+	 * Creates the model.
+	 *
+	 * @param runner An optional fake process runner, for tests.
+	 *
+	 * @return The model.
 	 */
 	function init( runner = "" ) {
 		variables.environ = new bxos.util.Env();
@@ -28,19 +32,39 @@ class extends="bxos.core.BaseModel" {
 		return this;
 	}
 
-	/** Where BxOS's own Temurin downloads live. */
+	/**
+	 * Gives the folder of BxOS's own Temurin downloads (BXOS_JAVA_DIR overrides it).
+	 *
+	 * @return The path, bxos/java under the XDG data folder by default.
+	 */
 	function dataDir() { return variables.environ.named( "javaDir", variables.environ.xdgData( "bxos/java" ) ); }
 
-	/** The system JDK folder. */
+	/**
+	 * Gives the system JDK folder (BXOS_JAVA_SYSTEM_DIR overrides it).
+	 *
+	 * @return The path, /usr/lib/jvm by default.
+	 */
 	function sysDir() { return variables.environ.named( "javaSystemDir", "/usr/lib/jvm" ); }
 
-	/** SDKMAN's Java candidates folder. */
+	/**
+	 * Gives SDKMAN's Java candidates folder.
+	 *
+	 * @return The path of candidates/java under the SDKMAN folder.
+	 */
 	function sdkDir() { return variables.environ.named( "sdkmanDir", variables.environ.home() & "/.sdkman" ) & "/candidates/java"; }
 
-	/** The Adoptium API root. */
+	/**
+	 * Gives the Adoptium API root (BXOS_ADOPTIUM_API overrides it).
+	 *
+	 * @return The address, https://api.adoptium.net by default.
+	 */
 	function api() { return variables.environ.named( "adoptiumApi", "https://api.adoptium.net" ); }
 
-	/** The files an older BxOS wrote (java.sh, java.fish). jenv replaces them, setup removes them. */
+	/**
+	 * Lists the files an older BxOS wrote (java.sh, java.fish). jenv replaces them and setup removes them.
+	 *
+	 * @return An array of two paths in the BxOS configuration folder.
+	 */
 	function oldFiles() {
 		var d = variables.config.cfgHome() & "/bxos";
 		return [ d & "/java.sh", d & "/java.fish" ];
@@ -48,9 +72,12 @@ class extends="bxos.core.BaseModel" {
 
 	// ---- reading homes ----
 	/**
-	 * The value of KEY="..." in a JDK's `release` file, or "".
-	 * @dir The JDK folder.
-	 * @key The key, like JAVA_VERSION.
+	 * Reads the value of KEY="..." in a JDK's `release` file.
+	 *
+	 * @param dir The JDK folder.
+	 * @param key The key, like JAVA_VERSION.
+	 *
+	 * @return The value without quotes, or "" when the file or the key is missing.
 	 */
 	function releaseValue( dir, key ) {
 		var f = arguments.dir & "/release";
@@ -60,10 +87,13 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * Describes a JDK folder, or an empty struct when it is not a JDK.
-	 * @dir The JDK folder.
-	 * @source bxos, sdkman or system.
-	 * @id The id to show.
+	 * Describes a JDK folder.
+	 *
+	 * @param dir The JDK folder.
+	 * @param source bxos, sdkman or system.
+	 * @param id The id to show.
+	 *
+	 * @return A struct { id, major, version, vendor, source, path, default, active, removable }, or an empty struct when the folder is not a JDK (no JAVA_VERSION or no bin/java). Only bxos and sdkman homes are removable.
 	 */
 	function homeFrom( dir, source, id ) {
 		var v = releaseValue( arguments.dir, "JAVA_VERSION" );
@@ -75,10 +105,13 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * Every JDK folder under a root.
-	 * @root The folder holding the JDKs.
-	 * @source bxos, sdkman or system.
-	 * @prefix Put before each folder name to make the id.
+	 * Describes every JDK folder under a root.
+	 *
+	 * @param root The folder holding the JDKs.
+	 * @param source bxos, sdkman or system.
+	 * @param prefix Put before each folder name to make the id.
+	 *
+	 * @return An array of home structs (see homeFrom); empty when the root does not exist.
 	 */
 	function scan( root, source, prefix ) {
 		var out = [];
@@ -92,7 +125,9 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * Every Java home, newest first, with the global one (from jenv) and the one this shell uses marked.
+	 * Lists every Java home, newest first, with the global one (from jenv) and the one this shell uses marked.
+	 *
+	 * @return An array of home structs (see homeFrom), sorted by major and then id, descending.
 	 */
 	function homes() {
 		var all = scan( dataDir(), "bxos", "" );
@@ -109,8 +144,11 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * The home that an id or a major number names, or an empty struct.
-	 * @ref An id like temurin-21.0.13_9 or a major like 21.
+	 * Finds the home that an id or a major number names.
+	 *
+	 * @param ref An id like temurin-21.0.13_9 or a major like 21 (the first home of that major).
+	 *
+	 * @return The home struct, or an empty struct when none matches.
 	 */
 	function find( ref ) {
 		var r = arguments.ref;
@@ -124,7 +162,9 @@ class extends="bxos.core.BaseModel" {
 
 	// ---- releases ----
 	/**
-	 * The Temurin releases Adoptium offers: { ok, releases, lts, latest } or { ok: false, error }.
+	 * Asks Adoptium which Temurin releases it offers.
+	 *
+	 * @return A struct { ok, releases, lts, latest }, or { ok: false, error } when Adoptium could not be reached or answered badly.
 	 */
 	function releases() {
 		var r = variables.http.get( api() & "/v3/info/available_releases", 20 );
@@ -136,8 +176,11 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * The download link of the latest Temurin JDK of a major.
-	 * @major The Java major.
+	 * Gives the download link of the latest Temurin JDK of a major (BXOS_JAVA_DOWNLOAD_URL replaces it).
+	 *
+	 * @param major The Java major.
+	 *
+	 * @return The link (Linux x64, hotspot).
 	 */
 	function downloadUrl( major ) {
 		var forced = variables.environ.named( "javaDownloadUrl", "" );
@@ -148,6 +191,7 @@ class extends="bxos.core.BaseModel" {
 	// ---- jenv bookkeeping ----
 	/**
 	 * Registers every home with jenv that it does not know yet. Does nothing when jenv is not installed.
+	 *
 	 * @return The number of homes added.
 	 */
 	function sync() {
@@ -158,7 +202,9 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * The failure answer for commands that need jenv when it is not installed.
+	 * Gives the failure answer for commands that need jenv when it is not installed.
+	 *
+	 * @return The recorded precondition error.
 	 */
 	function needJenv() {
 		return variables.out.fail( "precondition", "jenv is not installed. Run: bxos java setup --yes" );
@@ -166,7 +212,9 @@ class extends="bxos.core.BaseModel" {
 
 	// ---- commands ----
 	/**
-	 * Lists every home.
+	 * Does `java list`: shows every home, the global one and the one this shell uses marked.
+	 *
+	 * @return The recorded result (code ok) with data { homes, global }.
 	 */
 	function list() {
 		var hs = homes();
@@ -178,7 +226,9 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * jenv, the global version and what is installed.
+	 * Does `java status`: shows jenv, the global version and the installed majors.
+	 *
+	 * @return The recorded result (code ok) with data { jenv, root, global, majors }.
 	 */
 	function status() {
 		var hs = homes();
@@ -194,7 +244,9 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * Lists the Temurin releases Adoptium offers.
+	 * Does `java available`: lists the Temurin releases Adoptium offers, the long-term support ones marked.
+	 *
+	 * @return The recorded result: ok with data { releases, latest }, or failed when Adoptium could not be reached.
 	 */
 	function available() {
 		var r = releases();
@@ -207,8 +259,10 @@ class extends="bxos.core.BaseModel" {
 
 	/**
 	 * Downloads and unpacks the latest Temurin JDK of a major into BxOS's folder. Prints nothing.
-	 * @major The Java major.
-	 * @return { ok, error, id, path, version, already }
+	 *
+	 * @param major The Java major.
+	 *
+	 * @return A struct { ok, error, id, path, version, already }; already is true when that version was there.
 	 */
 	function fetchTemurin( major ) {
 		var m = int( val( arguments.major ) );
@@ -232,9 +286,11 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * Makes sure a Java major is installed (through SDKMAN when it is there, else a Temurin download) and returns the result. Prints nothing.
-	 * @major The Java major.
-	 * @return { ok, error, already }
+	 * Makes sure a Java major is installed (through SDKMAN when it is there, else a Temurin download). Prints nothing.
+	 *
+	 * @param major The Java major.
+	 *
+	 * @return A struct { ok, error, already }.
 	 */
 	function ensureMajor( major ) {
 		if ( structCount( find( arguments.major ) ) && find( arguments.major ).major == int( val( arguments.major ) ) ) return { ok: true, already: true };
@@ -250,10 +306,13 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * Installs a JDK and registers it with jenv.
-	 * @major A major like 21, or a SDKMAN identifier like 21.0.13.0+9-tem.
-	 * @yes Apply (without it, only the plan is shown).
-	 * @dry Show the plan and change nothing.
+	 * Does `java install`: installs a JDK and registers it with jenv.
+	 *
+	 * @param major A major like 21, or a SDKMAN identifier like 21.0.13.0+9-tem (that needs SDKMAN).
+	 * @param yes True to apply; without it only the plan is shown.
+	 * @param dry True to show the plan and change nothing.
+	 *
+	 * @return The recorded result: ok, a plan, usage (no major) or precondition (no such release or SDKMAN missing) or failed.
 	 */
 	function install( major, yes, dry ) {
 		var sdk = new bxos.models.sdk.Sdk();
@@ -282,10 +341,13 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * Installs jenv, writes its shell snippet, installs JDK 21 plus the extra majors, registers them and makes 21 global.
-	 * @extra Extra majors, like [ 25, 17 ]. 21 is always installed.
-	 * @yes Apply (without it, only the plan is shown).
-	 * @dry Show the plan and change nothing.
+	 * Does `java setup`: installs jenv, writes its shell snippet, installs JDK 21 plus the extra majors, registers them and makes 21 global.
+	 *
+	 * @param extra Extra majors, like [ 25, 17 ]. 21 is always installed.
+	 * @param yes True to apply; without it only the plan is shown.
+	 * @param dry True to show the plan and change nothing.
+	 *
+	 * @return The recorded result: ok with data { majors, jenv, failed, global }, a plan, or precondition (git missing) or failed (jenv or Java 21 could not be installed).
 	 */
 	function setup( extra, yes, dry ) {
 		var majors = [ 21 ];
@@ -332,11 +394,14 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * Makes a version global (every new shell) or local (this folder) through jenv.
-	 * @scope global or local.
-	 * @ref An id or a major.
-	 * @yes Apply (without it, only the plan is shown).
-	 * @dry Show the plan and change nothing.
+	 * Does `java global` and `java local`: makes a version the one every new shell uses, or the one of this folder, through jenv.
+	 *
+	 * @param scope global or local.
+	 * @param ref An id or a major.
+	 * @param yes True to apply; without it only the plan is shown.
+	 * @param dry True to show the plan and change nothing.
+	 *
+	 * @return The recorded result: ok with data { id, path, version, scope }, a plan, or precondition (jenv missing, no matching home) or failed.
 	 */
 	function choose( scope, ref, yes, dry ) {
 		if ( !variables.jenv.installed() ) return needJenv();
@@ -355,10 +420,13 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * Deletes a JDK that BxOS or SDKMAN installed and forgets it in jenv.
-	 * @ref An id or a major.
-	 * @yes Apply (without it, only the plan is shown).
-	 * @dry Show the plan and change nothing.
+	 * Does `java remove`: deletes a JDK that BxOS or SDKMAN installed and forgets it in jenv.
+	 *
+	 * @param ref An id or a major.
+	 * @param yes True to apply; without it only the plan is shown.
+	 * @param dry True to show the plan and change nothing.
+	 *
+	 * @return The recorded result: ok with data { id, removed }, a plan, or precondition (no matching home, or a home BxOS will not delete).
 	 */
 	function remove( ref, yes, dry ) {
 		var h = find( arguments.ref );
