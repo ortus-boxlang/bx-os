@@ -28,43 +28,93 @@ class extends="bxos.core.BaseModel" {
 		return this;
 	}
 
-	// The first x.y or x.y.z in a text, or "".
+	/**
+	 * Finds the first x.y or x.y.z version in a text.
+	 *
+	 * @param text The text, for example the output of `tool --version`.
+	 *
+	 * @return The version, or "".
+	 */
 	function firstVersion( text ) {
 		var m = reFind( "[0-9]+\.[0-9]+(\.[0-9]+)?", arguments.text & "", 1, true );
 		return m.pos[ 1 ] > 0 ? mid( arguments.text, m.pos[ 1 ], m.len[ 1 ] ) : "";
 	}
 
+	/**
+	 * Builds one row of the report.
+	 *
+	 * @param id The tool id.
+	 * @param group The group of the row: workstation, native, dev or system.
+	 * @param ok True when the tool is fine.
+	 * @param version The version found, or "".
+	 * @param detail A note for people, or "".
+	 * @param fix The command that fixes it, or "".
+	 *
+	 * @return A struct { id, group, ok, version, detail, fix }.
+	 */
 	function row( id, group, ok, version, detail, fix ) {
 		return { id: arguments.id, group: arguments.group, ok: arguments.ok, version: arguments.version, detail: arguments.detail, fix: arguments.fix };
 	}
 
-	// A tool run as `NAME --version` (or another argument): its first version number.
+	/**
+	 * Reads the version of a tool by running it as `NAME --version` (or with another argument).
+	 *
+	 * @param name The program to run.
+	 * @param arg The argument that makes it print its version (default "--version").
+	 *
+	 * @return Its first version number, or "".
+	 */
 	function versionOf( name, arg = "--version" ) {
 		var r = variables.proc.exec( [ arguments.name, arguments.arg ], 30 );
 		return firstVersion( r.output );
 	}
 
-	// How to install a package here: `sudo pacman -S NAME` on Arch, else this distribution's command and name (util.Packages).
+	/**
+	 * Tells how to install a package here: `sudo pacman -S NAME` on Arch, else this distribution's command and name (util.Packages).
+	 *
+	 * @param pkg The Arch package name.
+	 *
+	 * @return The install command as text.
+	 */
 	function installHint( pkg ) {
 		var pm = new bxos.util.Packages().native();
 		return pm.tool() == "pacman" ? "sudo pacman -S " & arguments.pkg : pm.installLine( [ arguments.pkg ] );
 	}
 
-	// A tool that must exist on the PATH. `pkg` is the (Arch) package that provides it; the hint uses this distribution's name and tool.
+	/**
+	 * Checks a tool that must exist on the PATH. The hint uses this distribution's package name and tool.
+	 *
+	 * @param id The program name.
+	 * @param group The group of the row.
+	 * @param pkg The (Arch) package that provides the tool.
+	 * @param arg The argument that makes the tool print its version (default "--version").
+	 *
+	 * @return A row: ok with the version, or not ok with the install command as fix.
+	 */
 	function tool( id, group, pkg, arg = "--version" ) {
 		if ( !variables.proc.has( arguments.id ) ) return row( arguments.id, arguments.group, false, "", "", installHint( arguments.pkg ) );
 		return row( arguments.id, arguments.group, true, versionOf( arguments.id, arguments.arg ), "", "" );
 	}
 
-	// A tool the toolchain stage of the installer provides.
+	/**
+	 * Checks a tool that the toolchain stage of the installer provides.
+	 *
+	 * @param id The program name.
+	 * @param group The group of the row.
+	 *
+	 * @return A row: ok with the version, or not ok with `install.sh toolchains --yes` as fix.
+	 */
 	function viaInstaller( id, group ) {
 		if ( !variables.proc.has( arguments.id ) ) return row( arguments.id, arguments.group, false, "", "", "install.sh toolchains --yes" );
 		return row( arguments.id, arguments.group, true, versionOf( arguments.id ), "", "" );
 	}
 
 	/**
-	 * The java check: any Java 21 or newer is fine (jenv may pick 25 globally).
-	 * @group The check group.
+	 * Checks Java: any Java 21 or newer is fine (jenv may pick 25 globally).
+	 *
+	 * @param group The group of the row.
+	 *
+	 * @return A row for java; not ok when java is missing or older than 21.
 	 */
 	function java( group ) {
 		var fix = installHint( "jdk21-openjdk" );
@@ -76,7 +126,13 @@ class extends="bxos.core.BaseModel" {
 		return row( "java", arguments.group, true, v, "", "" );
 	}
 
-	// BoxLang: BVM's `current` symlink names the active version (running `boxlang --version` would start the whole runtime and rewrite its logs).
+	/**
+	 * Checks BoxLang. BVM's `current` symlink names the active version (running `boxlang --version` would start the whole runtime and rewrite its logs).
+	 *
+	 * @param group The group of the row.
+	 *
+	 * @return A row for boxlang; its version comes from the BVM link, else from the program.
+	 */
 	function boxlang( group ) {
 		if ( !variables.proc.has( "boxlang" ) ) return row( "boxlang", arguments.group, false, "", "", "install.sh toolchains --yes" );
 		var link = variables.proc.exec( [ "readlink", new bxos.util.Env().home() & "/.bvm/current" ], 10 );
@@ -85,7 +141,11 @@ class extends="bxos.core.BaseModel" {
 		return row( "boxlang", arguments.group, true, v, "", "" );
 	}
 
-	// Can this MatchBox compile BxOS? Only a build with the terminal UI registers `tui.TUI`: a three line script creates one and draws a frame.
+	/**
+	 * Tells whether this MatchBox can compile BxOS. Only a build with the terminal UI registers `tui.TUI`: a three line script creates one and draws a frame.
+	 *
+	 * @return True when the probe script ran and printed its ok marker, false otherwise (also on any error).
+	 */
 	function compilesBxos() {
 		var dir = getTempDirectory() & "bxos-doctor-" & createUUID();
 		try {
@@ -101,6 +161,13 @@ class extends="bxos.core.BaseModel" {
 		}
 	}
 
+	/**
+	 * Checks MatchBox, including whether it can compile BxOS.
+	 *
+	 * @param group The group of the row.
+	 *
+	 * @return A row for matchbox with compiles_bxos set; not ok when it is missing or cannot compile BxOS.
+	 */
 	function matchbox( group ) {
 		var fix = "install.sh toolchains --yes";
 		if ( !variables.proc.has( "matchbox" ) ) return row( "matchbox", arguments.group, false, "", "", fix );
@@ -113,18 +180,40 @@ class extends="bxos.core.BaseModel" {
 		return r;
 	}
 
+	/**
+	 * Builds a row of the developer group that is advice only.
+	 *
+	 * @param id The check id.
+	 * @param ok True when the check passes.
+	 * @param version The version found, or "".
+	 * @param detail A note for people.
+	 * @param fix The command that fixes it.
+	 *
+	 * @return A row in group "dev" with advice set to true.
+	 */
 	function advice( id, ok, version, detail, fix ) {
 		var r = row( arguments.id, "dev", arguments.ok, arguments.version, arguments.detail, arguments.fix );
 		r.advice = true;
 		return r;
 	}
 
+	/**
+	 * Reads a global git setting.
+	 *
+	 * @param name The setting name, for example user.name.
+	 *
+	 * @return The value, or "" when it is not set.
+	 */
 	function gitGet( name ) {
 		var r = variables.proc.exec( [ "git", "config", "--global", "--get", arguments.name ], 10 );
 		return r.exitCode == 0 ? trim( r.output ) : "";
 	}
 
-	// The developer checks (`doctor --dev`).
+	/**
+	 * Builds the developer checks (`doctor --dev`): git identity, SSH key, SSH agent, commit signing, containers, scheduler and editor.
+	 *
+	 * @return An array of advice rows.
+	 */
 	function devRows() {
 		var rows = [];
 		var hasGit = variables.proc.has( "git" );
@@ -198,7 +287,13 @@ class extends="bxos.core.BaseModel" {
 		return say( code, { ok: !missing.len(), tools: rows }, lines );
 	}
 
-	// "ok   git 2.50.1", "miss jq (install: sudo pacman -S jq)", "ok   matchbox 0.14.0 (compiles BxOS)".
+	/**
+	 * Writes a row as one line, such as "ok   git 2.50.1", "miss jq (install: sudo pacman -S jq)" or "ok   matchbox 0.14.0 (compiles BxOS)".
+	 *
+	 * @param r A row.
+	 *
+	 * @return The line: ok, warn (advice) or miss, the id, the version and, in brackets, the detail and the fix.
+	 */
 	function line( r ) {
 		var text = ( r.ok ? "ok   " : ( r.advice ?: false ) ? "warn " : "miss " ) & r.id & ( len( r.version ) ? " " & r.version : "" );
 		var notes = [];

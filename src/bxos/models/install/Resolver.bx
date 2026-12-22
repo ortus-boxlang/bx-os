@@ -1,16 +1,26 @@
-// Turns a request (ids, profile, optional) and the catalog into the apps an install acts on.
-// Pure: no I/O. The caller passes `installed( app )` so tests can mock the system.
-//
-//   resolve( cat, { ids: [], profile: "", optional: false, installed: function( app ) {...} } )
-//     -> { mode, errors: [ text ], selected: [ app ], failed: [ { id, error } ], skipped: [ { id, reason } ] }
-//
-// mode: "ids" (named apps), "profile" (members of a profile) or "default" (the default tier).
-// Web apps pull in `brave` (see withBrowser). Skip reasons: optional, wrong_filesystem, unresolved, installed. Named apps ignore tier rules;
-// a named app that is `unresolved` is reported in `failed`. `errors` is non-empty on a usage problem
-// (unknown id or profile, ids together with a profile); nothing is selected then.
+/**
+ * Turns a request (ids, profile, optional) and the catalog into the apps an install acts on.
+ * Pure: no I/O. The caller passes `installed( app )` so tests can mock the system.
+ *
+ *   resolve( cat, { ids: [], profile: "", optional: false, installed: function( app ) {...} } )
+ *     -> { mode, errors: [ text ], selected: [ app ], failed: [ { id, error } ], skipped: [ { id, reason } ] }
+ *
+ * mode: "ids" (named apps), "profile" (members of a profile) or "default" (the default tier).
+ * Web apps pull in `brave` (see withBrowser). Skip reasons: optional, wrong_filesystem, unresolved, installed. Named apps ignore tier rules;
+ * a named app that is `unresolved` is reported in `failed`. `errors` is non-empty on a usage problem
+ * (unknown id or profile, ids together with a profile); nothing is selected then.
+ */
 class Resolver {
-	// Web apps run in the catalog app `brave`. When a selected app is a web app and brave is neither selected nor
-	// installed, brave is put first in the selection, so a plan and an install always include it.
+	/**
+	 * Puts the browser in front of the selection when a web app needs it. Web apps run in the catalog app `brave`. When a selected app is a web app and brave is neither selected nor
+	 * installed, brave is put first in the selection, so a plan and an install always include it.
+	 *
+	 * @param out The result struct being built (its selected array is changed).
+	 * @param byId The catalog apps by id.
+	 * @param isInstalled A function that takes an app and returns true when it is installed.
+	 *
+	 * @return The result struct, with brave added first to selected when it was needed.
+	 */
 	function withBrowser( out, byId, isInstalled ) {
 		var needsBrowser = false; var hasBrowser = false;
 		for ( var a in out.selected ) {
@@ -24,6 +34,14 @@ class Resolver {
 		return out;
 	}
 
+	/**
+	 * Resolves a request against the catalog.
+	 *
+	 * @param cat The catalog: a struct with apps and profiles.
+	 * @param req The request: ids, profile, optional, rootFs (the root filesystem, for apps limited to some filesystems) and installed (a function that takes an app and returns true when it is installed).
+	 *
+	 * @return A struct { mode, errors, selected, failed, skipped }; see the class comment.
+	 */
 	function resolve( cat, req ) {
 		var ids = req.ids ?: [];
 		var profile = req.profile ?: "";

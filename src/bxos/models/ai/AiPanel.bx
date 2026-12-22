@@ -10,7 +10,19 @@
 //   ai panel remove ID... [--yes]     hide it even when it is installed
 //   ai panel reset [--yes]            back to the installed ones only
 //   ai running [--json]               how many sessions of each agent run now (the island pill and the AI Center both read it)
+/**
+ * The logic of `bxos ai panel` and `bxos ai running`: the data the bar's agents panel shows (every agent BxOS knows, whether it is installed, its accounts and, where the agent keeps it on disk, its usage) and how many sessions of each agent run now.
+ * Only local files are read; nothing is sent anywhere. It works with bxos.models.ai.AiAgents and the bxos/agents Noctalia plugin.
+ */
 class AiPanel {
+	/**
+	 * Creates the model.
+	 *
+	 * @param cli The bxos.util.Cli of this run.
+	 * @param runner A command runner to replace real processes (tests). Default: "".
+	 *
+	 * @return This object.
+	 */
 	function init( cli, runner = "" ) {
 		variables.cli = arguments.cli;
 		variables.environ = new bxos.util.Env();
@@ -35,17 +47,43 @@ class AiPanel {
 	}
 
 	// ---- which agents the panel shows ----
+	/**
+	 * The file that holds which agents you added to or removed from the panel.
+	 *
+	 * @return The path of agents-panel.json in the BxOS configuration folder.
+	 */
 	function choiceFile() { return variables.environ.config( "agents-panel.json" ); }
+	/**
+	 * Reads your panel choices.
+	 *
+	 * @return A struct { added, removed }, two arrays of agent ids.
+	 */
 	function choices() {
 		var c = { added: [], removed: [] };
 		var j = readJson( choiceFile() );
 		for ( var k in [ "added", "removed" ] ) if ( structKeyExists( j, k ) && isArray( j[ k ] ) ) c[ k ] = j[ k ];
 		return c;
 	}
+	/**
+	 * Tells whether the panel shows an agent: one you added always, otherwise one that is installed and not removed.
+	 *
+	 * @param id The agent id.
+	 * @param isInstalled true when the agent is installed.
+	 * @param c The struct from choices().
+	 *
+	 * @return true when the agent is shown.
+	 */
 	function shown( id, isInstalled, c ) {
 		if ( arrayFindNoCase( arguments.c.added, arguments.id ) ) return true;
 		return arguments.isInstalled && !arrayFindNoCase( arguments.c.removed, arguments.id );
 	}
+	/**
+	 * Runs `ai panel list`: shows every known agent with whether it is installed, added, removed and shown.
+	 *
+	 * @param asJson true for the JSON envelope { agents, file }.
+	 *
+	 * @return The exit code from the output helper.
+	 */
 	function listCmd( asJson ) {
 		var c = choices();
 		var rows = [];
@@ -59,6 +97,17 @@ class AiPanel {
 		return variables.out.say( "ok", { agents: rows, file: choiceFile() }, arguments.asJson, lines );
 	}
 	// add | remove | reset
+	/**
+	 * Runs `ai panel add`, `remove` or `reset`: changes which agents the panel shows and saves the choice. Without yes it only shows the plan; with dry it changes nothing.
+	 *
+	 * @param verb add, remove or reset.
+	 * @param ids The agent ids to add or remove (not needed for reset).
+	 * @param yes true to save the change.
+	 * @param dry true to show what would happen and change nothing.
+	 * @param asJson true for the JSON envelope { added, removed, file }.
+	 *
+	 * @return The exit code: a usage error when ids are missing or an agent is unknown, otherwise ok or the plan code.
+	 */
 	function changeCmd( verb, ids, yes, dry, asJson ) {
 		var known = new bxos.models.ai.AiAgents().ids();
 		if ( arguments.verb != "reset" && !arguments.ids.len() ) return variables.out.fail( "usage", new bxos.models.help.CommandSpec().usage( "ai" ), arguments.asJson );
@@ -79,12 +128,26 @@ class AiPanel {
 		fileWrite( choiceFile(), jsonSerialize( c ) & chr( 10 ) );
 		return variables.out.say( "ok", data, arguments.asJson, [ title, "added: " & ( c.added.len() ? c.added.toList( ", " ) : "none" ) & "  removed: " & ( c.removed.len() ? c.removed.toList( ", " ) : "none" ) ] );
 	}
+	/**
+	 * Reads a JSON file that must hold an object.
+	 *
+	 * @param file The file path.
+	 *
+	 * @return The struct, or an empty struct when the file is missing or holds something else.
+	 */
 	function readJson( file ) {
 		var j = new bxos.util.Json().read( arguments.file );
 		return isStruct( j ) ? j : {};
 	}
 
 	// "3d 4h", "5h 12m", "40m"
+	/**
+	 * Writes the time until a limit resets.
+	 *
+	 * @param seconds The time in seconds.
+	 *
+	 * @return Text such as "3d 4h", "5h 12m", "40m", or "now" when zero or less.
+	 */
 	function resetText( seconds ) {
 		var s = int( arguments.seconds );
 		if ( s <= 0 ) return "now";
@@ -94,6 +157,13 @@ class AiPanel {
 		return m & "m";
 	}
 	// a window length in minutes as a label: 300 -> "5-hour", 10080 -> "Weekly", 1440 -> "Daily"
+	/**
+	 * Names a rate limit window by its length.
+	 *
+	 * @param minutes The window length in minutes.
+	 *
+	 * @return "Weekly", "Daily", "Monthly", a label such as "5-hour" for whole hours under a day, otherwise "N min" ("Limit" when not positive).
+	 */
 	function windowLabel( minutes ) {
 		var m = int( arguments.minutes );
 		if ( m == 10080 ) return "Weekly";
@@ -104,6 +174,11 @@ class AiPanel {
 	}
 
 	// Claude Code: tokens used today (input + output + cache) and the signed-in account.
+	/**
+	 * Reads Claude Code's signed-in account and the tokens used today (input, output and cache) from its local files.
+	 *
+	 * @return A struct { accounts, tokens }; accounts is an array of { name, plan, active, meters }.
+	 */
 	function claude() {
 		var out = { accounts: [], tokens: 0 };
 		var cfg = readJson( variables.environ.home() & "/.claude.json" );
@@ -130,6 +205,11 @@ class AiPanel {
 	}
 
 	// Codex: the newest rate_limits event of the newest session file, as meters.
+	/**
+	 * Reads Codex's account and its limits from the newest rate_limits event of the newest session file, as meters.
+	 *
+	 * @return An array with one account struct { name, plan, active, meters }; each meter is { label, used_fraction, resets_in }.
+	 */
 	function codex() {
 		var acct = { name: "No account data", plan: "", active: false, meters: [] };
 		var auth = readJson( variables.environ.home() & "/.codex/auth.json" );
@@ -152,6 +232,11 @@ class AiPanel {
 	}
 
 	// OpenCode: one account per signed-in provider; the OpenCode Go plan by name.
+	/**
+	 * Reads OpenCode's signed-in providers, one account each; the OpenCode Go plan by name.
+	 *
+	 * @return An array of account structs { name, plan, active, meters }; one "No account data" account when none is signed in.
+	 */
 	function opencode() {
 		var auth = readJson( variables.environ.xdgData( "opencode/auth.json" ) );
 		var out = [];
@@ -233,6 +318,13 @@ class AiPanel {
 		return variables.out.say( "ok", { agents: rows, total: total }, arguments.asJson, lines.len() ? lines : [ "No agent is running." ] );
 	}
 
+	/**
+	 * Runs `ai panel`: shows the panel data as lines.
+	 *
+	 * @param asJson true for the JSON envelope with the data() struct.
+	 *
+	 * @return The exit code from the output helper.
+	 */
 	function run( asJson ) {
 		var d = data();
 		var lines = [];

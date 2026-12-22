@@ -8,6 +8,13 @@
  * Without NetworkManager (nmcli) the router and the provider in use are left out. Exit: 0 done, 4 precondition (dig missing).
  */
 class extends="bxos.core.BaseModel" {
+	/**
+	 * Creates the benchmark.
+	 *
+	 * @param runner A runner for bxos.util.Proc, to fake the commands in tests (default "": run real programs).
+	 *
+	 * @return The DnsBench.
+	 */
 	function init( runner = "" ) {
 		variables.out = outcome();
 		variables.proc = new bxos.util.Proc( arguments.runner );
@@ -15,18 +22,40 @@ class extends="bxos.core.BaseModel" {
 		return this;
 	}
 
+	/**
+	 * The names every provider is asked for.
+	 *
+	 * @return An array of five host names.
+	 */
 	function names() { return [ "github.com", "google.com", "cloudflare.com", "wikipedia.org", "amazon.com" ]; }
 
+	/**
+	 * The display name of each provider id.
+	 *
+	 * @return A struct from the ids cloudflare, quad9, google, dhcp and custom to their names.
+	 */
 	function labels() { return { cloudflare: "Cloudflare", quad9: "Quad9", google: "Google", dhcp: "Your router", custom: "Your own servers" }; }
 
-	// dig's query time in ms from its output, or -1 when it did not answer.
+	/**
+	 * Reads dig's query time from its output.
+	 *
+	 * @param output The text dig printed.
+	 *
+	 * @return The query time in milliseconds ("Query time: N msec"), or -1 when it did not answer.
+	 */
 	function queryTime( output ) {
 		var m = reFindNoCase( "Query time:\s*([0-9]+)\s*msec", arguments.output, 1, true );
 		if ( !m.pos[ 1 ] ) return -1;
 		return val( mid( arguments.output, m.pos[ 2 ], m.len[ 2 ] ) );
 	}
 
-	// The median of the numbers that are not -1 (-1 when none are left).
+	/**
+	 * The median of the numbers that are not -1.
+	 *
+	 * @param values An array of numbers, where -1 means no answer.
+	 *
+	 * @return The median in milliseconds (the mean of the two middle ones when the count is even), or -1 when none are left.
+	 */
 	function median( values ) {
 		var v = arguments.values.filter( function( x ) { return x >= 0; } );
 		if ( !v.len() ) return -1;
@@ -35,7 +64,11 @@ class extends="bxos.core.BaseModel" {
 		return n % 2 ? v[ ( n + 1 ) / 2 ] : ( v[ n / 2 ] + v[ n / 2 + 1 ] ) / 2;
 	}
 
-	// The DNS servers DHCP gave a device ("domain_name_servers = 192.168.1.1 192.168.1.2" in DHCP4.OPTION), [] when none.
+	/**
+	 * The DNS servers DHCP gave a connected device ("domain_name_servers = 192.168.1.1 192.168.1.2" in DHCP4.OPTION), read with nmcli.
+	 *
+	 * @return An array of server addresses from the first connected device that has them, [] when none (also without nmcli).
+	 */
 	function routerServers() {
 		var r = variables.proc.exec( [ "nmcli", "-t", "-f", "DEVICE,STATE", "device", "status" ], 15 );
 		for ( var l in listToArray( r.output, chr( 10 ) ) ) {
@@ -47,7 +80,11 @@ class extends="bxos.core.BaseModel" {
 		return [];
 	}
 
-	// [ { id, name, server } ] to test, and the id in use.
+	/**
+	 * The providers to test, and the one in use.
+	 *
+	 * @return A struct { list, current }: list is an array of { id, name, server } (Cloudflare, Quad9 and Google with the first IPv4 server of each preset, then the router and your own servers when present) and current is the id of the provider of the first active connection, or "".
+	 */
 	function providers() {
 		var out = [];
 		var p = variables.tweaks.presets();
@@ -60,11 +97,25 @@ class extends="bxos.core.BaseModel" {
 		return { list: out, current: current };
 	}
 
+	/**
+	 * Asks one server for one name with dig (one try, a 2 second limit, statistics only).
+	 *
+	 * @param server The DNS server address.
+	 * @param name The host name to look up.
+	 *
+	 * @return The result of the process: a struct with at least exitCode and output.
+	 */
 	function dig( server, name ) {
 		return variables.proc.exec( [ "dig", "@" & arguments.server, "+tries=1", "+time=2", "+noall", "+stats", arguments.name ], 10 );
 	}
 
-	// Times one provider: the warm-up round, then the timed round's median.
+	/**
+	 * Times one provider: a warm-up round that is not counted, then the median of a timed round over names().
+	 *
+	 * @param server The DNS server address.
+	 *
+	 * @return The median in milliseconds, or -1 when no name was answered in the warm-up round.
+	 */
 	function timeServer( server ) {
 		var warm = 0;
 		for ( var n in names() ) if ( queryTime( dig( arguments.server, n ).output ) >= 0 ) warm++;
@@ -74,7 +125,13 @@ class extends="bxos.core.BaseModel" {
 		return median( times );
 	}
 
-	// Ranks a list of { id, ms } in place: answered ones fastest first, then the ones that did not answer. Returns the fastest id ("" if none).
+	/**
+	 * Ranks rows in place: answered ones fastest first, then the ones that did not answer. Sets a fastest flag on each row.
+	 *
+	 * @param rows An array of structs with id and ms (-1 for no answer).
+	 *
+	 * @return The id of the fastest provider, "" when none answered.
+	 */
 	function rank( rows ) {
 		arraySort( arguments.rows, function( a, b ) {
 				if ( a.ms < 0 && b.ms < 0 ) return 0;
@@ -87,6 +144,13 @@ class extends="bxos.core.BaseModel" {
 		return fastest;
 	}
 
+	/**
+	 * Times every provider and builds the result.
+	 *
+	 * The data is also kept as the last DNS result (SpeedResults, "dns").
+	 *
+	 * @return A say result: data { providers, current, fastest } where each provider is { id, name, server, ms, current, fastest }, and one line per provider; or a precondition failure when dig is missing.
+	 */
 	function run() {
 		var out = variables.out;
 		if ( !variables.proc.has( "dig" ) ) return out.precondition( "dig is not installed: " & new bxos.util.Packages().native( variables.proc ).installLine( [ "bind" ] ) );

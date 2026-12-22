@@ -19,10 +19,25 @@ class extends="bxos.core.BaseModel" {
 		return this;
 	}
 
+	/**
+	 * Gives the file that keeps the accessibility state: ~/.config/bxos/accessibility.json.
+	 *
+	 * @return The path.
+	 */
 	function stateFile() { return variables.config.cfgHome() & "/bxos/accessibility.json"; }
 
+	/**
+	 * Gives the state of a fresh machine: everything off.
+	 *
+	 * @return A struct { zoom, zoomLevel, zoomLast, reduceMotion, contrast, themeBefore }.
+	 */
 	function defaults() { return { zoom: "off", zoomLevel: 1, zoomLast: 2, reduceMotion: "off", contrast: "off", themeBefore: "" }; }
 
+	/**
+	 * Reads the saved state, with defaults for the keys that are missing.
+	 *
+	 * @return The state struct, with the keys of defaults().
+	 */
 	function readState() {
 		var s = new bxos.util.JsonStore().read( stateFile(), {} );
 		var d = defaults();
@@ -30,31 +45,53 @@ class extends="bxos.core.BaseModel" {
 		return s;
 	}
 
+	/**
+	 * Saves the state to the state file, creating its folder.
+	 *
+	 * @param s The state struct to write.
+	 *
+	 * @return Nothing.
+	 */
 	function writeState( s ) {
 		directoryCreate( getDirectoryFromPath( stateFile() ), true, true );
 		new bxos.util.JsonStore().write( "accessibility", stateFile(), arguments.s );
 	}
 
 	/**
-	 * The three contrast themes: id -> theme name.
+	 * Lists the three contrast themes.
 	 *
-	 * @return The result.
+	 * @return A struct that maps the id (dark, light, colorblind) to the theme name.
 	 */
 	function contrastThemes() { return { dark: "bxos-contrast-dark", light: "bxos-contrast-light", colorblind: "bxos-colorblind" }; }
 
 	// ---- zoom (pure parts) ----
+	/**
+	 * Gives the lowest zoom level.
+	 *
+	 * @return 1 (no zoom).
+	 */
 	function zoomMin() { return 1; }
+	/**
+	 * Gives the highest zoom level.
+	 *
+	 * @return 10.
+	 */
 	function zoomMax() { return 10; }
+	/**
+	 * Gives the size of one zoom step.
+	 *
+	 * @return 0.5.
+	 */
 	function zoomStepSize() { return 0.5; }
 
 	/**
-	 * The next zoom after a key: { level, last }. in and out move by half a step of magnification; toggle goes to 1 and back to the last zoom.
+	 * Works out the next zoom after a key. in and out move by half a step of magnification; toggle goes to 1 and back to the last zoom.
 	 *
-	 * @param level The level.
-	 * @param last The last.
-	 * @param action The action.
+	 * @param level The current zoom level (1 is no zoom).
+	 * @param last The zoom level to return to on toggle; below 1.5 counts as 2.
+	 * @param action in, out or toggle (any other value leaves the level as it is).
 	 *
-	 * @return The result.
+	 * @return A struct { level, last }: the new level and the level to return to.
 	 */
 	function zoomNext( level, last, action ) {
 		var l = arguments.level;
@@ -67,20 +104,20 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * The command that sets the zoom on Hyprland.
+	 * Builds the command that sets the zoom on Hyprland.
 	 *
-	 * @param level The level.
+	 * @param level The zoom level, shown with one decimal.
 	 *
-	 * @return The result.
+	 * @return The argv as an array of strings (hyprctl eval ...).
 	 */
 	function hyprZoomArgv( level ) {
 		return [ "hyprctl", "eval", "hl.config({ cursor = { zoom_factor = " & numberFormat( arguments.level, "0.0" ) & " } })" ];
 	}
 
 	/**
-	 * Where zoom runs: "hyprland" or "".
+	 * Finds where zoom runs.
 	 *
-	 * @return The result.
+	 * @return "hyprland" when a Hyprland session and hyprctl are there, otherwise "".
 	 */
 	function desktop() {
 		var d = new bxos.util.Desktop();
@@ -89,11 +126,11 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * The commands besides `appearance animations`: GTK.
+	 * Builds the commands that turn animations off or on besides `appearance animations`: GTK, through gsettings when it is installed.
 	 *
-	 * @param reduce The reduce.
+	 * @param reduce True to turn animations off, false to turn them on.
 	 *
-	 * @return The result.
+	 * @return An array of argv arrays (empty when gsettings is missing).
 	 */
 	function motionArgvs( reduce ) {
 		var out = [];
@@ -101,6 +138,14 @@ class extends="bxos.core.BaseModel" {
 		return out;
 	}
 
+	/**
+	 * Builds a list of lines for a dry run: a first line and the others indented by two spaces.
+	 *
+	 * @param first The first line.
+	 * @param rest An array of lines to indent.
+	 *
+	 * @return An array of lines.
+	 */
 	function join( first, rest ) {
 		var out = [ arguments.first ];
 		for ( var x in arguments.rest ) out.append( "  " & x );
@@ -108,6 +153,11 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	// ---- commands ----
+	/**
+	 * Shows the accessibility state: zoom, reduce motion and contrast.
+	 *
+	 * @return The result struct (ok) with data { zoom, zoom_level, reduce_motion, contrast }.
+	 */
 	function status() {
 		var s = readState();
 		var lines = [
@@ -118,6 +168,15 @@ class extends="bxos.core.BaseModel" {
 		return variables.out.say( "ok", { zoom: s.zoom, zoom_level: s.zoomLevel, reduce_motion: s.reduceMotion, contrast: s.contrast }, false, lines );
 	}
 
+	/**
+	 * Turns zoom on or off, or zooms in, out or toggles, or shows its status.
+	 * Zoom in, out and toggle while zoom is off only give a hint (ok, nothing changed). Changing the zoom level needs the BxOS Hyprland session.
+	 *
+	 * @param action on, off, status, in, out or toggle.
+	 * @param dry True to only show the commands.
+	 *
+	 * @return The result struct: ok with data { zoom, zoom_level, desktop, commands }, a usage error for another action, or a precondition or failure.
+	 */
 	function zoom( action, dry ) {
 		if ( !arrayFind( [ "on", "off", "status", "in", "out", "toggle" ], arguments.action ) ) return variables.out.usage( "bad action" );
 		var s = readState();
@@ -157,6 +216,14 @@ class extends="bxos.core.BaseModel" {
 		return variables.out.say( "ok", data, false, lines );
 	}
 
+	/**
+	 * Turns reduce motion on or off, or shows its status. It runs `bxos appearance animations` and the GTK setting.
+	 *
+	 * @param action on, off or status.
+	 * @param dry True to only show the commands.
+	 *
+	 * @return The result struct: ok with data { reduce_motion, commands }, a usage error for another action, or a failure.
+	 */
 	function reduceMotion( action, dry ) {
 		if ( !arrayFind( [ "on", "off", "status" ], arguments.action ) ) return variables.out.usage( "bad action" );
 		var s = readState();
@@ -175,6 +242,14 @@ class extends="bxos.core.BaseModel" {
 		return variables.out.say( "ok", data, false, [ reduce ? "Reduce motion is on: windows, the bar and apps stop animating." : "Reduce motion is off." ] );
 	}
 
+	/**
+	 * Switches a high-contrast theme on or off, or shows its status. It runs `bxos theme set` and remembers the theme to go back to.
+	 *
+	 * @param id dark, light, colorblind, off or status.
+	 * @param dry True to only show the command.
+	 *
+	 * @return The result struct: ok with data { contrast, theme, command }, a usage error for another id, or a failure.
+	 */
 	function contrast( id, dry ) {
 		var themes = contrastThemes();
 		if ( arguments.id != "off" && arguments.id != "status" && !structKeyExists( themes, arguments.id ) ) return variables.out.usage( "bad action" );

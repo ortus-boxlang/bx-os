@@ -2,6 +2,10 @@
 // Three tabs (Installed, Discover, Updates), a search box that is always there (typing searches), the list, and a preview with the app's icon and
 // screenshots next to it (under the list on a narrow terminal). Every change shows a plan in plain words first. The page only draws; AppsModel decides.
 //   id() title() icon() load() state() keys() paint( kit, x, y, w, h, tick, phase ) onKey( key ) act( hit ) onScroll( dir ) usesLeft()
+/**
+ * The Apps page of the Control Center: install and remove software through the Installed, Discover and Updates tabs, a search box and a preview of the selected app.
+ * The page only draws and passes keys on; bxos.models.apps.AppsModel decides what happens. It works with bxos.ui.app.ControlCenterApp.
+ */
 class extends="bxos.ui.BaseUi" {
 	/**
 	 * Makes the Apps page.
@@ -20,18 +24,79 @@ class extends="bxos.ui.BaseUi" {
 		return this;
 	}
 
+	/**
+	 * The page id used by the Control Center.
+	 *
+	 * @return "apps".
+	 */
 	function id() { return "apps"; }
+	/**
+	 * The page title shown in the sidebar.
+	 *
+	 * @return "Apps".
+	 */
 	function title() { return "Apps"; }
+	/**
+	 * The page icon.
+	 *
+	 * @return The icon from ControlCenterPages for "apps".
+	 */
 	function icon() { return new bxos.ui.app.ControlCenterPages().icon( "apps" ); }
+	/**
+	 * The model behind the page.
+	 *
+	 * @return The bxos.models.apps.AppsModel.
+	 */
 	function model() { return variables.model; }
 	// The search box takes letters, so every key goes to this page; the page asks for "quit" and "sidebar" itself.
+	/**
+	 * Tells the Control Center that this page takes every key, because the search box takes letters. The page asks for "quit" and "sidebar" itself.
+	 *
+	 * @return true.
+	 */
 	function usesLeft() { return true; }
+	/**
+	 * Loads the apps into the model.
+	 *
+	 * @return This object.
+	 */
 	function load() { variables.model.load(); return this; }
+	/**
+	 * The model state once it has settled for a moment.
+	 *
+	 * @return What the model's state() returns after settle( 6 ).
+	 */
 	function state() { return variables.model.settle( 6 ).state(); }
+	/**
+	 * Passes a key to the model.
+	 *
+	 * @param key The key name.
+	 *
+	 * @return The intent from the model.
+	 */
 	function onKey( key ) { return variables.model.onKey( arguments.key ); }
+	/**
+	 * Passes a click to the model.
+	 *
+	 * @param hit The region that was clicked.
+	 *
+	 * @return The intent from the model.
+	 */
 	function act( hit ) { return variables.model.act( arguments.hit ); }
+	/**
+	 * Passes a scroll to the model.
+	 *
+	 * @param dir The scroll direction.
+	 *
+	 * @return The intent from the model.
+	 */
 	function onScroll( dir ) { return variables.model.onScroll( arguments.dir ); }
 
+	/**
+	 * The key hints for the footer, depending on whether the search box has the focus and on the selected app's actions.
+	 *
+	 * @return An array of [ key, label ] pairs.
+	 */
 	function keys() {
 		var m = variables.model;
 		if ( m.focus() == "search" ) return [ [ "type", "search" ], [ "↓", "results" ], [ "←→", "tabs" ], [ "Esc", m.query() == "" ? "quit" : "clear" ] ];
@@ -44,9 +109,34 @@ class extends="bxos.ui.BaseUi" {
 	}
 
 	// ---- text helpers ----
+	/**
+	 * Fits text to a width: cut (leaving a trailing space) when too long, padded with spaces on the right when too short.
+	 *
+	 * @param s The text.
+	 * @param w The width in characters.
+	 *
+	 * @return The fitted text.
+	 */
 	function pad( s, w ) { var t = s & ""; return len( t ) >= w ? left( t, max( 0, w - 1 ) ) & " " : t & repeatString( " ", w - len( t ) ); }
+	/**
+	 * Pads text with spaces on the left up to a width.
+	 *
+	 * @param s The text.
+	 * @param w The width in characters.
+	 *
+	 * @return The padded text, or the text as it is when it is already that wide.
+	 */
 	function padLeft( s, w ) { var t = s & ""; return len( t ) >= w ? t : repeatString( " ", w - len( t ) ) & t; }
 
+	/**
+	 * Builds the text of one list row: a category row (name, group, app count), an update row (name, source, old and new version) or an app row (name, source, size).
+	 *
+	 * @param r The row struct.
+	 * @param iw The inner width of the list in characters.
+	 * @param kit The drawing kit, used to format sizes.
+	 *
+	 * @return The row text.
+	 */
 	function rowString( r, iw, kit ) {
 		var nameW = max( 12, arguments.iw - 22 );
 		if ( arguments.r.kind == "category" ) return pad( arguments.r.name, max( 12, arguments.iw - 33 ) ) & pad( arguments.r.groupTitle, 22 ) & padLeft( arguments.r.count & ( arguments.r.count == 1 ? " app" : " apps" ), 8 );
@@ -56,6 +146,14 @@ class extends="bxos.ui.BaseUi" {
 		return pad( mark & arguments.r.name, nameW ) & pad( arguments.r.source ?: "", 11 ) & sz;
 	}
 
+	/**
+	 * The colour of a source label.
+	 *
+	 * @param kit The drawing kit.
+	 * @param source The source name: AUR, Flatpak, web app, built here, or another repository.
+	 *
+	 * @return The kit colour for it.
+	 */
 	function sourceColor( kit, source ) {
 		var s = arguments.source;
 		if ( s == "AUR" ) return arguments.kit.color( "YELLOW" );
@@ -65,6 +163,13 @@ class extends="bxos.ui.BaseUi" {
 		return arguments.kit.color( "CYAN" );
 	}
 
+	/**
+	 * A plain sentence about where an app comes from.
+	 *
+	 * @param r The row struct; its source field is used.
+	 *
+	 * @return The sentence, or "" when the source is unknown.
+	 */
 	function sourceWords( r ) {
 		var s = arguments.r.source ?: "";
 		if ( s == "AUR" ) return "From the AUR: build scripts shared by the community. Look before you trust.";
@@ -77,6 +182,14 @@ class extends="bxos.ui.BaseUi" {
 
 	// ---- pictures ----
 	// The icon path for a row, found once and tried again every few seconds until the background download is done. Never throws.
+	/**
+	 * Finds the icon file of a row, once, and tries again every 60 ticks until the background download is done. Never throws.
+	 *
+	 * @param r The row struct.
+	 * @param tick The current tick of the screen.
+	 *
+	 * @return The icon path, or "" when there is none yet (always "" in demo mode).
+	 */
 	function iconPath( r, tick ) {
 		if ( variables.demo ) return "";
 		var key = ( arguments.r.kind ?: "" ) & ":" & ( arguments.r.id ?: "" ) & ":" & ( arguments.r.name ?: "" );
@@ -90,6 +203,14 @@ class extends="bxos.ui.BaseUi" {
 		return hold.path;
 	}
 
+	/**
+	 * Finds the screenshot files of an app, once, and tries again every 80 ticks.
+	 *
+	 * @param r The row struct; its file field names the desktop file.
+	 * @param tick The current tick of the screen.
+	 *
+	 * @return An array of screenshot paths (empty in demo mode or when there are none).
+	 */
 	function shotPaths( r, tick ) {
 		if ( variables.demo || !len( arguments.r.file ?: "" ) ) return [];
 		var id = replace( getFileFromPath( arguments.r.file ), ".desktop", "" );
@@ -104,6 +225,19 @@ class extends="bxos.ui.BaseUi" {
 	}
 
 	// ---- painting ----
+	/**
+	 * Draws the page: tabs, search box, status line, list and preview.
+	 *
+	 * @param kit The drawing kit.
+	 * @param x The left column of the page area.
+	 * @param y The top row of the page area.
+	 * @param w The width of the area.
+	 * @param h The height of the area.
+	 * @param tick The current tick of the screen.
+	 * @param phase The animation phase for panel borders.
+	 *
+	 * @return Nothing.
+	 */
 	function paint( kit, x, y, w, h, tick, phase ) {
 		var k = arguments.kit;
 		var m = variables.model;
@@ -164,6 +298,11 @@ class extends="bxos.ui.BaseUi" {
 		paintPreview( k, px, py, pw, ph, tk, arguments.phase );
 	}
 
+	/**
+	 * The status line under the search box for the open tab.
+	 *
+	 * @return The text ("" when there is nothing to say).
+	 */
 	function statusText() {
 		var m = variables.model;
 		if ( m.tab() == 1 ) return m.list().count() & " of " & m.installedCount() & " apps" & ( len( m.query() ) ? " match" : "" );
@@ -177,6 +316,11 @@ class extends="bxos.ui.BaseUi" {
 		return m.list().count() & " results: catalog first, then the repositories and the AUR.";
 	}
 
+	/**
+	 * The lines shown instead of an empty list, for the open tab and state.
+	 *
+	 * @return An array of lines.
+	 */
 	function emptyLines() {
 		var m = variables.model;
 		var q = trim( m.query() );
@@ -199,6 +343,19 @@ class extends="bxos.ui.BaseUi" {
 		return [ "Everything is up to date." ];
 	}
 
+	/**
+	 * Draws the preview panel of the selected app: icon, name, source, version, size, description, screenshots and action buttons.
+	 *
+	 * @param k The drawing kit.
+	 * @param x The left column of the panel.
+	 * @param y The top row of the panel.
+	 * @param w The width of the panel.
+	 * @param h The height of the panel.
+	 * @param tick The current tick of the screen.
+	 * @param phase The animation phase for panel borders.
+	 *
+	 * @return Nothing.
+	 */
 	function paintPreview( k, x, y, w, h, tick, phase ) {
 		var m = variables.model;
 		var C = function( n ) { return k.color( n ); };

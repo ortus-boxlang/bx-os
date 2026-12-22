@@ -6,6 +6,13 @@
  * Only BxOS's own entries are written; a file's old copy is kept as FILE.bxos-backup. See COMMAND-CONTRACT.md 13.70.
  */
 class extends="bxos.core.BaseModel" {
+	/**
+	 * Creates the model.
+	 *
+	 * @param runner A command runner for tests (default: run real programs).
+	 *
+	 * @return This object.
+	 */
 	function init( runner = "" ) {
 		variables.out = outcome();
 		variables.proc = new bxos.util.Proc( arguments.runner );
@@ -15,13 +22,27 @@ class extends="bxos.core.BaseModel" {
 		return this;
 	}
 
+	/**
+	 * The configuration folder of the user.
+	 *
+	 * @return XDG_CONFIG_HOME, or ~/.config, without a trailing slash.
+	 */
 	string function cfg() { return reReplace( variables.env.get( "XDG_CONFIG_HOME", variables.env.home() & "/.config" ), "/+$", "" ); }
+
+	/**
+	 * The data folder of the user.
+	 *
+	 * @return XDG_DATA_HOME, or ~/.local/share, without a trailing slash.
+	 */
 	string function dataDir() { return reReplace( variables.env.get( "XDG_DATA_HOME", variables.env.home() & "/.local/share" ), "/+$", "" ); }
 
 	// ---- the facts ----
 
-	// Per agent: where its model runs when it is not local (cloud), whether BxOS can point it at the local server (local: the
-	// way, or "" with why), its telemetry switch (telemetry: kind and where, or "" with how) and the folder of its chats.
+	/**
+	 * Lists the privacy facts about each agent: where its model runs when it is not local, whether BxOS can point it at the local server, its telemetry switch and the folder of its chats.
+	 *
+	 * @return A struct by agent id; each entry has cloud (where its model runs), local (the way BxOS links it to the local server, or "" with why), telemetry (kind and where, or "" with how) and chats (the folder).
+	 */
 	struct function facts() {
 		var h = variables.env.home();
 		var c = cfg();
@@ -49,10 +70,34 @@ class extends="bxos.core.BaseModel" {
 
 	// ---- telemetry ----
 
+	/**
+	 * Makes the comment line that marks BxOS's telemetry setting in a file.
+	 *
+	 * @param id The agent id.
+	 * @param c The comment style: "//" when it starts with a slash, otherwise "#". Default: "#".
+	 *
+	 * @return The comment line.
+	 */
 	string function mark( required string id, string c = "##" ) { return ( left( arguments.c, 1 ) == "/" ? "//" : "##" ) & " BxOS: telemetry off (bxos privacy telemetry on " & arguments.id & " undoes this)"; }
+
+	/**
+	 * Makes the comment line that ends BxOS's telemetry setting in a file.
+	 *
+	 * @param c The comment style: "//" when it starts with a slash, otherwise "#". Default: "#".
+	 *
+	 * @return The comment line.
+	 */
 	string function markEnd( string c = "##" ) { return ( left( arguments.c, 1 ) == "/" ? "//" : "##" ) & " end of BxOS telemetry"; }
 
-	// "off", "on" (as far as BxOS can tell: not turned off) or "" when there is no switch BxOS can read (pure but for reading).
+	/**
+	 * Reads the telemetry state of an agent from its file text. It is pure but for reading.
+	 *
+	 * @param id The agent id.
+	 * @param t The telemetry switch of the agent (from facts()).
+	 * @param text The text of the agent's settings file.
+	 *
+	 * @return "off", "on" (as far as BxOS can tell: not turned off), or "" when there is no switch BxOS can read.
+	 */
 	string function telemetryState( required string id, required struct t, required string text ) {
 		switch ( arguments.t.kind ) {
 			case "json":
@@ -68,7 +113,16 @@ class extends="bxos.core.BaseModel" {
 		return "";
 	}
 
-	// The file's new text to turn telemetry off (or back on): { text } or { error } (pure).
+	/**
+	 * Makes the new text of a file that turns telemetry off (or back on). It is pure.
+	 *
+	 * @param id The agent id.
+	 * @param t The telemetry switch of the agent (from facts()).
+	 * @param text The current text of the file.
+	 * @param on true to take BxOS's setting out, false to turn telemetry off.
+	 *
+	 * @return A struct { text } with the new text, or { error } when the file cannot be changed safely.
+	 */
 	struct function telemetryChange( required string id, required struct t, required string text, required boolean on ) {
 		var x = arguments.text;
 		var nl = chr( 10 );
@@ -103,7 +157,11 @@ class extends="bxos.core.BaseModel" {
 
 	// ---- the local model ----
 
-	// The local server and its chat models, or { error }.
+	/**
+	 * Reads BxOS's local AI server and its chat models.
+	 *
+	 * @return A struct { base, models, active } with the server address, the chat model names and the active model, or { error } when the server listens on the network or there is no chat model.
+	 */
 	struct function localServer() {
 		var ail = new bxos.models.ai.AiLocal();
 		var st = ail.load();
@@ -114,7 +172,13 @@ class extends="bxos.core.BaseModel" {
 		return { base: ail.baseUrl( st ), models: chats, active: st.active ?: chats[ 1 ] };
 	}
 
-	// Where each local way writes (pure but for paths).
+	/**
+	 * Tells where each local way writes its settings. It is pure but for paths.
+	 *
+	 * @param way The way an agent is linked to the local server (opencode, crush, pi, copilot or goose).
+	 *
+	 * @return The path of the file.
+	 */
 	string function localFile( required string way ) {
 		var h = variables.env.home();
 		switch ( arguments.way ) {
@@ -125,7 +189,16 @@ class extends="bxos.core.BaseModel" {
 		return new bxos.models.ai.AiAgentLink().file( arguments.way );
 	}
 
-	// The new text to add (or take out) BxOS's local server: { text } or { error } (pure).
+	/**
+	 * Makes the new text that adds BxOS's local server to an agent's settings, or takes it out. It is pure.
+	 *
+	 * @param way The way an agent is linked (opencode, crush, pi, copilot or goose).
+	 * @param text The current text of the file.
+	 * @param server The local server, as localServer() returns it.
+	 * @param off true to take the server out, false to add it.
+	 *
+	 * @return A struct { text } with the new text, or { error } when the file cannot be changed.
+	 */
 	struct function localChange( required string way, required string text, required struct server, required boolean off ) {
 		var s = arguments.server;
 		var al = new bxos.models.ai.AiAgentLink();
@@ -155,6 +228,14 @@ class extends="bxos.core.BaseModel" {
 		return { error: "not a local way" };
 	}
 
+	/**
+	 * Says whether BxOS's local server is in an agent's settings.
+	 *
+	 * @param way The way an agent is linked (opencode, crush, pi, copilot or goose).
+	 * @param text The text of the agent's settings file.
+	 *
+	 * @return true when it is there.
+	 */
 	boolean function localOn( required string way, required string text ) {
 		switch ( arguments.way ) {
 			case "opencode": return new bxos.models.ai.AiAgentLink().opencodeLinked( arguments.text );
@@ -168,7 +249,13 @@ class extends="bxos.core.BaseModel" {
 
 	// ---- the report ----
 
-	// The MCP servers in a JSON object of servers: [ { server, where } ] (pure).
+	/**
+	 * Lists the MCP servers in a JSON object of servers. It is pure.
+	 *
+	 * @param servers The object, or anything else for none.
+	 *
+	 * @return An array of structs { server, where }: where is "this machine" or "web: HOST".
+	 */
 	array function serversIn( required any servers ) {
 		if ( !isStruct( arguments.servers ) ) return [];
 		var out = [];
@@ -181,7 +268,13 @@ class extends="bxos.core.BaseModel" {
 		return out;
 	}
 
-	// Every agent's MCP servers that BxOS can read.
+	/**
+	 * Lists the MCP servers of one agent that BxOS can read.
+	 *
+	 * @param agent The agent: a struct with id, kind, file and path (from the AiMcpLink).
+	 *
+	 * @return An array of structs { server, where }.
+	 */
 	array function mcpServers( required struct agent ) {
 		var a = arguments.agent;
 		var text = variables.link.read( a.file );
@@ -200,6 +293,11 @@ class extends="bxos.core.BaseModel" {
 		return names;
 	}
 
+	/**
+	 * Collects the privacy report for the agents that are installed.
+	 *
+	 * @return A struct { speech, server, agents, keys, mcp, data, telemetry, cloud_agents }: Boxy's speech setting, the local server, one row per agent, the stored key names, the MCP servers, the chat folders, the telemetry state of each agent and the number of agents that use the cloud.
+	 */
 	struct function report() {
 		var f = facts();
 		var rows = [];
@@ -245,8 +343,21 @@ class extends="bxos.core.BaseModel" {
 		};
 	}
 
+	/**
+	 * Pads a text with spaces to a width, always leaving at least one space after it.
+	 *
+	 * @param s The text.
+	 * @param w The width in characters.
+	 *
+	 * @return The padded text.
+	 */
 	string function pad( required string s, required numeric w ) { return len( arguments.s ) >= arguments.w ? arguments.s & " " : left( arguments.s & repeatString( " ", arguments.w ), arguments.w ); }
 
+	/**
+	 * Writes the privacy report as lines for people: the AI table, key names, MCP servers, speech, telemetry and data folders.
+	 *
+	 * @return The recorded result: ok, with the report as data.
+	 */
 	function reportResult() {
 		var r = report();
 		var lines = [ pad( "AI", 26 ) & pad( "Local model", 13 ) & "Leaves this machine" ];
@@ -276,7 +387,20 @@ class extends="bxos.core.BaseModel" {
 
 	// ---- the switches ----
 
-	// Writes the planned file changes (a backup of each file first) or shows the plan.
+	/**
+	 * Writes the planned file changes (a backup of each file first), or shows the plan.
+	 *
+	 * A file's old copy is kept as FILE.bxos-backup. A change with a command (argv) runs the command instead.
+	 *
+	 * @param title The title of the plan.
+	 * @param changes The changes: structs { agent, file, text, removeEmpty } or { agent, argv }.
+	 * @param steps The lines that describe the plan, and the agents that stay as they are.
+	 * @param yes true to write; without it the plan is recorded.
+	 * @param dry true to only show the plan.
+	 * @param doneLine The start of the line that says what was done; the agent names follow it.
+	 *
+	 * @return The recorded result: ok, a plan, or failed when a command fails.
+	 */
 	function apply( required string title, required array changes, required array steps, required boolean yes, required boolean dry, required string doneLine ) {
 		if ( !arguments.changes.len() ) return variables.out.say( "ok", { changed: [] }, false, arguments.steps.len() ? arguments.steps : [ "Nothing to change." ] );
 		var shown = arguments.changes.map( function( c ) { return { agent: c.agent, file: c.file ?: "", command: ( c.argv ?: [] ) }; } );
@@ -300,6 +424,15 @@ class extends="bxos.core.BaseModel" {
 		return variables.out.say( "ok", { changed: done }, false, [ arguments.doneLine & named.toList( ", " ) & ".", "Restart a running agent or editor to see it." ] );
 	}
 
+	/**
+	 * Points the agents that can use a local model at BxOS's server (`privacy local-only`), or takes it out again.
+	 *
+	 * @param off true to take BxOS's server out.
+	 * @param yes true to write; without it the plan is recorded.
+	 * @param dry true to only show the plan.
+	 *
+	 * @return The recorded result: ok, a plan, or precondition when the local server is not ready.
+	 */
 	function localOnly( required boolean off, required boolean yes, required boolean dry ) {
 		var srv = { base: "", models: [], active: "" };
 		if ( !arguments.off ) {
@@ -333,6 +466,16 @@ class extends="bxos.core.BaseModel" {
 		return apply( arguments.off ? "local-only off" : "local-only", changes, doing, arguments.yes, arguments.dry, arguments.off ? "BxOS's local server taken out of: " : "Your local model is in: " );
 	}
 
+	/**
+	 * Turns telemetry off (or back on) for each agent that lets you (`privacy telemetry`).
+	 *
+	 * @param state "off" or "on".
+	 * @param ids The agent ids to change; empty for every installed agent.
+	 * @param yes true to write; without it the plan is recorded.
+	 * @param dry true to only show the plan.
+	 *
+	 * @return The recorded result: ok, a plan, usage (a wrong state or an unknown agent id), or failed when a command fails.
+	 */
 	function telemetry( required string state, required array ids, required boolean yes, required boolean dry ) {
 		if ( !arrayFind( [ "off", "on" ], arguments.state ) ) return variables.out.usage( "bxos privacy telemetry off|on [AGENT...] [--yes]" );
 		for ( var i in arguments.ids ) if ( !arrayFind( variables.link.ids(), i ) ) return variables.out.usage( i & " is not an agent BxOS knows; one of: " & variables.link.ids().toList( ", " ) );

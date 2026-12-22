@@ -1,20 +1,66 @@
-// Ports and Processes: what listens on which port, who owns it, and a way to stop it. The rows come from bxos.models.ports.PortScanner (ss and ps); kill and stop ask first.
-// Rows: { port, proto, process, pid, user, up, command, conflict, dev, system }. A port with two different owners is a conflict (shown red).
+/**
+ * Ports and Processes: what listens on which port, who owns it, and a way to stop it. The rows come from bxos.models.ports.PortScanner (ss and ps); kill and stop ask first.
+ * Rows: { port, proto, process, pid, user, up, command, conflict, dev, system }. A port with two different owners is a conflict (shown red).
+ */
 class extends="bxos.ui.BaseUi" {
+	/**
+	 * The id of this page.
+	 *
+	 * @return The page id, "ports".
+	 */
 	function id() { return "ports"; }
+	/**
+	 * The title of this page.
+	 *
+	 * @return The title text, "Ports".
+	 */
 	function title() { return "Ports"; }
+	/**
+	 * The line under the title.
+	 *
+	 * @return The hint text.
+	 */
 	function hint() { return "ports and processes: what listens where"; }
+	/**
+	 * What to say when there are no rows.
+	 *
+	 * @return The empty-state text.
+	 */
 	function emptyText() { return "Nothing is listening."; }
+	/**
+	 * The columns of the list.
+	 *
+	 * @return An array of column structs { key, label, w }: the row key, the heading and the width (0 takes the rest of the line).
+	 */
 	function columns() { return [ { key: "port", label: "port", w: 7 }, { key: "proto", label: "proto", w: 7 }, { key: "process", label: "process", w: 18 }, { key: "pid", label: "pid", w: 8 }, { key: "user", label: "user", w: 11 }, { key: "up", label: "up", w: 7 }, { key: "command", label: "command", w: 0 } ]; }
 
+	/**
+	 * Picks the colour of a row.
+	 *
+	 * @param r The row.
+	 *
+	 * @return "error" for a conflict, "dim" for a system service, "ok" for a development port, "" otherwise.
+	 */
 	function style( r ) { return r.conflict ? "error" : ( r.system ? "dim" : ( r.dev ? "ok" : "" ) ); }
 
+	/**
+	 * Gives the lines for the selected row.
+	 *
+	 * @param r The row.
+	 *
+	 * @return An array of two lines: the command, and a note about a conflict, a system service, or how long ago and by whom it was started.
+	 */
 	function detail( r ) {
 		var l = [ r.command ];
 		l.append( r.conflict ? "Another process also listens on " & r.port & ". Stop one of them." : ( r.system ? "A system service. Stopping it needs administrator rights." : "Started " & r.up & " ago by " & r.user & "." ) );
 		return l;
 	}
 
+	/**
+	 * Lists the keys of the page: x stops the process (SIGTERM), K kills it (SIGKILL), o opens the port in the browser.
+	 *
+	 * @return An array of structs { key, label, run }; each run takes the row and returns an "exec" intent with its plan lines.
+	 */
 	function actions() {
 		return [
 			{ key: "x", label: "stop", run: function( r ) { return { action: "exec", title: "Stop " & r.process, argv: [ "kill", r.pid & "" ], plan: [ "Plan: send SIGTERM to " & r.process & " (pid " & r.pid & ") on port " & r.port & ".", "The process can still save its work and exit." ] }; } },
@@ -101,6 +147,11 @@ class extends="bxos.ui.BaseUi" {
 		return scanner().scan();
 	}
 
+	/**
+	 * Gives made-up rows for the demo mode, including a conflict on port 5432.
+	 *
+	 * @return An array of port rows.
+	 */
 	function demoRows() {
 		var d = function( port, proc, pid, user, up, cmd, conflict = false ) { return { port: port, proto: "tcp", process: proc, pid: pid, user: user, up: up, command: cmd, address: "*", conflict: conflict, dev: isDev( port ), system: user == "root" }; };
 		return [ d( 22, "sshd", 611, "root", "3d", "/usr/bin/sshd -D" ), d( 3000, "node", 9921, "you", "41m", "node vite --port 3000" ), d( 5432, "postgres", 4102, "you", "3d", "podman: postgres:16", true ), d( 5432, "postgres", 8815, "postgres", "5d", "/usr/bin/postgres -D /var/lib/postgres/data", true ),

@@ -9,6 +9,13 @@
  * The Proc runner can be injected for tests.
  */
 class extends="bxos.core.BaseModel" {
+	/**
+	 * Creates the model.
+	 *
+	 * @param runner A command runner to replace real processes (tests). Default: "".
+	 *
+	 * @return This object.
+	 */
 	function init( runner = "" ) {
 		variables.out = outcome();
 		variables.proc = new bxos.util.Proc( arguments.runner );
@@ -16,10 +23,27 @@ class extends="bxos.core.BaseModel" {
 		return this;
 	}
 
+	/**
+	 * The public key used unless --key names another.
+	 *
+	 * @return The path ~/.ssh/id_ed25519.pub.
+	 */
 	function defaultKey() { return variables.env.home() & "/.ssh/id_ed25519.pub"; }
+	/**
+	 * The allowed signers file that lets `git log --show-signature` verify commits.
+	 *
+	 * @return The path of git/allowed_signers in the XDG configuration folder.
+	 */
 	function signersFile() { return variables.env.xdgConfig( "git/allowed_signers" ); }
 
 	// The public key file for a --key value: "" means the default; a private key path gets .pub.
+	/**
+	 * The public key file for a --key value.
+	 *
+	 * @param key The key path, "~/" allowed. A private key path gets .pub added. Default: "" (the default key).
+	 *
+	 * @return The public key file path.
+	 */
 	function publicKey( key = "" ) {
 		var k = len( arguments.key ) ? arguments.key : defaultKey();
 		if ( left( k, 2 ) == "~/" ) k = variables.env.home() & mid( k, 2, len( k ) );
@@ -27,12 +51,26 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	// A global git setting, or "" when it is not set.
+	/**
+	 * Reads a global git setting.
+	 *
+	 * @param name The setting name, for example commit.gpgsign.
+	 *
+	 * @return The value, or "" when it is not set.
+	 */
 	function get( name ) {
 		var r = variables.proc.exec( [ "git", "config", "--global", "--get", arguments.name ], 10 );
 		return r.exitCode == 0 ? trim( r.output ) : "";
 	}
 
 	// The settings `on` writes (pure, for tests).
+	/**
+	 * The git commands that `on` runs (pure, for tests).
+	 *
+	 * @param pub The public key file path.
+	 *
+	 * @return An array of argument arrays, one `git config --global` call each.
+	 */
 	function onArgvs( pub ) {
 		return [
 			[ "git", "config", "--global", "gpg.format", "ssh" ],
@@ -43,16 +81,34 @@ class extends="bxos.core.BaseModel" {
 		];
 	}
 
+	/**
+	 * The git commands that `off` runs.
+	 *
+	 * @return An array of two argument arrays that set commit.gpgsign and tag.gpgsign to false.
+	 */
 	function offArgvs() {
 		return [ [ "git", "config", "--global", "commit.gpgsign", "false" ], [ "git", "config", "--global", "tag.gpgsign", "false" ] ];
 	}
 
 	// The allowed signers line: `EMAIL namespaces="git" TYPE KEY` (the key's comment is dropped).
+	/**
+	 * Builds the allowed signers line for your key, without the key's comment.
+	 *
+	 * @param email The git user.email.
+	 * @param pubText The text of the public key file.
+	 *
+	 * @return The line `EMAIL namespaces="git" TYPE KEY`.
+	 */
 	function signersLine( email, pubText ) {
 		var parts = listToArray( trim( arguments.pubText ), " " );
 		return arguments.email & ' namespaces="git" ' & ( parts.len() >= 2 ? parts[ 1 ] & " " & parts[ 2 ] : trim( arguments.pubText ) );
 	}
 
+	/**
+	 * Reads the signing settings from git.
+	 *
+	 * @return A struct { signing, commits, tags, format, key, allowed_signers, email }. signing is "on", "off" or "on (FORMAT)" when the format is not ssh.
+	 */
 	function state() {
 		var signs = get( "commit.gpgsign" ) == "true";
 		var fmt = get( "gpg.format" );
@@ -62,6 +118,11 @@ class extends="bxos.core.BaseModel" {
 		};
 	}
 
+	/**
+	 * The logic of `git signing status`.
+	 *
+	 * @return The result struct (ok) with the state data.
+	 */
 	function status() {
 		var s = state();
 		var lines = [ "Signing: " & s.signing & ( s.commits ? " (commits" & ( s.tags ? " and tags" : "" ) & ")" : "" ) ];
@@ -70,6 +131,16 @@ class extends="bxos.core.BaseModel" {
 		return variables.out.say( "ok", s, false, lines );
 	}
 
+	/**
+	 * The logic of `git signing status|on|off`. on and off change ~/.gitconfig, so they only show a plan until yes is true.
+	 *
+	 * @param words The words after `git signing`: none or one of status, on, off.
+	 * @param key The key path given with --key, or "".
+	 * @param yes true to make the change.
+	 * @param dry true to show what would happen and change nothing.
+	 *
+	 * @return The result struct. Codes: usage for bad words, precondition when git, the public key or user.email is missing, failed when a git config call fails, plan without yes, ok when done.
+	 */
 	function run( words, key, yes, dry ) {
 		var v = arguments.words.len() ? arguments.words[ 1 ] : "status";
 		if ( arguments.words.len() > 1 || !arrayFind( [ "status", "on", "off" ], v ) ) return variables.out.fail( "usage", new bxos.models.help.CommandSpec().usage( "git" ) );

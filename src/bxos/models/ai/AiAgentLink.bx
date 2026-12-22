@@ -1,25 +1,55 @@
-// Points coding agents at BxOS's local AI server (`bxos ai link opencode|crush [--off]`). Only BxOS's own part of each
-// agent's config is written or removed; everything else in the file stays as it was. Formats from the agents' docs (read 2026-11-23):
-//   OpenCode  ~/.config/opencode/opencode.json: providers.bxos = { name, package "@opencode/ai/providers/openai-compatible",
-//             settings.baseURL, models { ID: {} } }; with --default also "model": "bxos/ID". A file with comments (JSONC) is refused, not rewritten.
-//   Crush     ~/.config/crush/crushrc (crushrc commands): a marked block `provider add bxos --type llamacpp --base-url URL`, which
-//             discovers the server's models itself.
-// The text changes are pure (tests feed them samples).
+/**
+ * Points coding agents at BxOS's local AI server (`bxos ai link opencode|crush [--off]`).
+ * Only BxOS's own part of each agent's config is written or removed; everything else in the file stays as it was. Formats from the agents' docs (read 2026-11-23):
+ *   OpenCode  ~/.config/opencode/opencode.json: providers.bxos = { name, package "@opencode/ai/providers/openai-compatible",
+ *             settings.baseURL, models { ID: {} } }; with --default also "model": "bxos/ID". A file with comments (JSONC) is refused, not rewritten.
+ *   Crush     ~/.config/crush/crushrc (crushrc commands): a marked block `provider add bxos --type llamacpp --base-url URL`, which
+ *             discovers the server's models itself.
+ * The text changes are pure (tests feed them samples).
+ */
 class AiAgentLink {
+	/**
+	 * Creates the linker.
+	 *
+	 * @return The AiAgentLink.
+	 */
 	function init() {
 		variables.env = new bxos.util.Env();
 		return this;
 	}
 
+	/**
+	 * Lists the agents that can be linked.
+	 *
+	 * @return An array: "opencode", "crush".
+	 */
 	array function agents() { return [ "opencode", "crush" ]; }
 
+	/**
+	 * The config file of an agent.
+	 *
+	 * @param agent "opencode" (~/.config/opencode/opencode.json under the XDG config home) or any other value, which gives the Crush file (crush/crushrc).
+	 *
+	 * @return The path of the file.
+	 */
 	string function file( required string agent ) {
 		return arguments.agent == "opencode" ? variables.env.xdgConfig( "opencode/opencode.json" ) : variables.env.xdgConfig( "crush/crushrc" );
 	}
 
 	// ---- OpenCode ----
 
-	// The config with BxOS's provider (and the default model when asked): { text } or { error }.
+	/**
+	 * The OpenCode config with BxOS's provider added (and the default model when asked).
+	 *
+	 * An empty text starts a new config with the OpenCode schema. Other keys of the config stay as they are.
+	 *
+	 * @param text The current content of opencode.json, "" when there is none.
+	 * @param baseUrl The base URL of the local AI server.
+	 * @param models The model ids to list under the provider.
+	 * @param defaultModel A model id to set as the default model as "bxos/ID" (default "": leave the model alone).
+	 *
+	 * @return A struct { text } with the new file content, or { error } when the text is not plain JSON (for example it has comments) or not a JSON object.
+	 */
 	struct function opencodeAdd( required string text, required string baseUrl, required array models, string defaultModel = "" ) {
 		var j = {};
 		if ( len( trim( arguments.text ) ) ) {
@@ -34,7 +64,13 @@ class AiAgentLink {
 		return { text: jsonPrettify( serializeJSON( j ) ) & chr( 10 ) };
 	}
 
-	// Without BxOS's provider, and without the default model when it was one of BxOS's.
+	/**
+	 * The OpenCode config without BxOS's provider, and without the default model when it was one of BxOS's (starts with "bxos/").
+	 *
+	 * @param text The current content of opencode.json.
+	 *
+	 * @return A struct { text } with the new file content, or { error } when the text is not plain JSON.
+	 */
 	struct function opencodeRemove( required string text ) {
 		var j = {};
 		try { j = jsonDeserialize( arguments.text ); } catch ( any e ) { return { error: "the OpenCode config is not plain JSON (it may have comments); remove the bxos provider by hand" }; }
@@ -43,15 +79,40 @@ class AiAgentLink {
 		return { text: jsonPrettify( serializeJSON( j ) ) & chr( 10 ) };
 	}
 
+	/**
+	 * Tells whether an OpenCode config has BxOS's provider.
+	 *
+	 * @param text The content of opencode.json.
+	 *
+	 * @return True when it is a JSON object with providers.bxos, false otherwise (also when the text is not valid JSON).
+	 */
 	boolean function opencodeLinked( required string text ) {
 		try { var j = jsonDeserialize( arguments.text ); return isStruct( j ) && isStruct( j.providers ?: "" ) && structKeyExists( j.providers, "bxos" ); } catch ( any e ) { return false; }
 	}
 
 	// ---- Crush ----
 
+	/**
+	 * The line that starts BxOS's block in the Crush config.
+	 *
+	 * @return The marker line.
+	 */
 	string function crushBegin() { return "## BxOS local AI (bxos ai link crush --off removes this block)"; }
+
+	/**
+	 * The line that ends BxOS's block in the Crush config.
+	 *
+	 * @return The marker line.
+	 */
 	string function crushEnd() { return "## end of BxOS local AI"; }
 
+	/**
+	 * The Crush config without BxOS's marked block.
+	 *
+	 * @param text The current content of crushrc.
+	 *
+	 * @return The text without the block and without trailing blank lines, ending in a newline, or "" when nothing else is left.
+	 */
 	string function crushRemove( required string text ) {
 		var out = [];
 		var inside = false;
@@ -64,6 +125,14 @@ class AiAgentLink {
 		return len( trim( t ) ) ? reReplace( t, "\n+$", "" ) & chr( 10 ) : "";
 	}
 
+	/**
+	 * The Crush config with BxOS's block added at the end (an old block is replaced).
+	 *
+	 * @param text The current content of crushrc.
+	 * @param baseUrl The base URL of the local AI server.
+	 *
+	 * @return The new content of crushrc.
+	 */
 	string function crushAdd( required string text, required string baseUrl ) {
 		var keep = crushRemove( arguments.text );
 		var nl = chr( 10 );
@@ -71,12 +140,33 @@ class AiAgentLink {
 		return ( len( keep ) ? keep & nl : "" ) & block;
 	}
 
+	/**
+	 * Tells whether a Crush config has BxOS's block.
+	 *
+	 * @param text The content of crushrc.
+	 *
+	 * @return True when the begin marker is in the text.
+	 */
 	boolean function crushLinked( required string text ) { return find( crushBegin(), arguments.text ) > 0; }
 
 	// ---- on disk ----
 
+	/**
+	 * Reads the config file of an agent.
+	 *
+	 * @param agent "opencode" or "crush".
+	 *
+	 * @return The content of the file, or "" when it does not exist.
+	 */
 	string function read( required string agent ) { return fileExists( file( arguments.agent ) ) ? fileRead( file( arguments.agent ) ) : ""; }
 
+	/**
+	 * Tells whether an agent's config on disk has BxOS's setup.
+	 *
+	 * @param agent "opencode" or "crush".
+	 *
+	 * @return True when the file has BxOS's provider (OpenCode) or block (Crush).
+	 */
 	boolean function linked( required string agent ) {
 		var t = read( arguments.agent );
 		return arguments.agent == "opencode" ? opencodeLinked( t ) : crushLinked( t );

@@ -1,6 +1,8 @@
-// Mail page of the Control Center: the messages your app sent to the mail catcher (`bxos mail`), refreshed every few seconds.
-// Rows: from, time, size, attachment mark, subject. The detail box shows the headers and the text body of the highlighted message.
-// d deletes it, c clears the inbox (both plan first), o opens it rendered in the browser, t sends a test message, r reloads.
+/**
+ * Mail page of the Control Center: the messages your app sent to the mail catcher (`bxos mail`), refreshed every few seconds.
+ * Rows: from, time, size, attachment mark, subject. The detail box shows the headers and the text body of the highlighted message.
+ * d deletes it, c clears the inbox (both plan first), o opens it rendered in the browser, t sends a test message, r reloads.
+ */
 class extends="bxos.ui.BaseUi" {
 	/**
 	 * Makes the Mail provider and its mail catcher model.
@@ -10,15 +12,64 @@ class extends="bxos.ui.BaseUi" {
 	 * @return This object.
 	 */
 	function init( demo = false ) { configure( arguments.demo ); variables.mail = new bxos.models.mail.Mail(); variables.up = true; variables.cacheId = ""; variables.cacheMsg = {}; return this; }
+	/**
+	 * The id of this page.
+	 *
+	 * @return "mail".
+	 */
 	function id() { return "mail"; }
+	/**
+	 * The title of this page.
+	 *
+	 * @return "Mail".
+	 */
 	function title() { return "Mail"; }
+	/**
+	 * The line under the title.
+	 *
+	 * @return The hint text, or a note on how to start the catcher when it is not running.
+	 */
 	function hint() { return variables.up ? "your app's mail, newest first · refreshes every 3 s" : "the catcher is not running. Start it: bxos mail start --yes"; }
+	/**
+	 * Tells how often the page reloads by itself.
+	 *
+	 * @return 3 (seconds).
+	 */
 	function refreshSeconds() { return 3; }
+	/**
+	 * Tells how many lines of detail the page shows under the list.
+	 *
+	 * @return 9.
+	 */
 	function detailLines() { return 9; }
+	/**
+	 * What to say when there are no rows.
+	 *
+	 * @return The empty-state text, which says how to start the catcher when it is not running.
+	 */
 	function emptyText() { return variables.up ? "The inbox is empty. Send mail to 127.0.0.1:1025 or press t for a test message." : "The mail catcher is not running. Start it with: bxos mail start --yes"; }
+	/**
+	 * Describes the columns of the list.
+	 *
+	 * @return An array of structs { key, label, w } (w is the column width).
+	 */
 	function columns() { return [ { key: "mark", label: "", w: 3 }, { key: "from", label: "from", w: 24 }, { key: "when", label: "received", w: 13 }, { key: "sizeText", label: "size", w: 9 }, { key: "att", label: "", w: 3 }, { key: "subject", label: "subject", w: 0 } ]; }
+	/**
+	 * Picks the style of a row.
+	 *
+	 * @param r The row.
+	 *
+	 * @return "dim" for a message that was read, otherwise "".
+	 */
 	function style( r ) { return r.read ? "dim" : ""; }
 
+	/**
+	 * Writes a message size for people.
+	 *
+	 * @param bytes The size in bytes.
+	 *
+	 * @return The size as "B", "KB" or "MB" text.
+	 */
 	function sizeText( bytes ) {
 		var b = arguments.bytes;
 		if ( b < 1024 ) return b & " B";
@@ -26,6 +77,13 @@ class extends="bxos.ui.BaseUi" {
 		return numberFormat( b / 1048576, "0.0" ) & " MB";
 	}
 
+	/**
+	 * Reads one message, keeping the last one in memory so moving the cursor does not read it twice.
+	 *
+	 * @param id The message id.
+	 *
+	 * @return The message struct (a demo message in demo mode).
+	 */
 	function fetchMessage( id ) {
 		if ( variables.cacheId == arguments.id ) return variables.cacheMsg;
 		variables.cacheMsg = variables.demo ? demoMessage( arguments.id ) : variables.mail.message( arguments.id );
@@ -33,6 +91,13 @@ class extends="bxos.ui.BaseUi" {
 		return variables.cacheMsg;
 	}
 
+	/**
+	 * Builds the detail lines under the list for a row.
+	 *
+	 * @param r The row.
+	 *
+	 * @return An array of lines: sender and recipients, date and subject, the attachments and the text body (or a note for an HTML-only or empty body). Only the subject when the message cannot be read.
+	 */
 	function detail( r ) {
 		var m = fetchMessage( r.id );
 		if ( !structCount( m ) ) return [ r.subject ];
@@ -42,6 +107,11 @@ class extends="bxos.ui.BaseUi" {
 		return out;
 	}
 
+	/**
+	 * Lists the keys of this page.
+	 *
+	 * @return An array of structs { key, label, run }: d deletes the message, c clears the inbox, o opens it in the browser, t sends a test message. run( r ) returns the intent to carry out.
+	 */
 	function actions() {
 		return [
 			{ key: "d", label: "delete", run: function( r ) { return { action: "cli", title: "Delete the message", args: [ "mail", "delete", r.id ] }; } },
@@ -51,11 +121,25 @@ class extends="bxos.ui.BaseUi" {
 		];
 	}
 
+	/**
+	 * Turns a message of the catcher into a list row.
+	 *
+	 * @param m The message struct from the mail catcher.
+	 *
+	 * @return A struct { id, mark, from, when, sizeText, att, subject, read, to }.
+	 */
 	function toRow( m ) {
 		var when = len( m.received ) >= 16 ? mid( m.received, 6, 11 ) : m.received;
 		return { id: m.mid, mark: m.seen ? " " : "●", from: m.sender, when: when, sizeText: sizeText( m.bytes ), att: m.attachment_count > 0 ? "+" : " ", subject: m.subject_line, read: m.seen, to: m.recipient };
 	}
 
+	/**
+	 * Reads the messages in the inbox (or the demo messages).
+	 *
+	 * @param q Not used (the page has no search).
+	 *
+	 * @return The rows, in the order the catcher lists them. An empty array, and the page notes that the catcher is down, when the catcher answers with an error.
+	 */
 	function load( q = "" ) {
 		var list = variables.demo ? demoMessages() : variables.mail.messages( 100 );
 		if ( isStruct( list ) && structKeyExists( list, "error" ) ) { variables.up = false; return []; }
@@ -66,11 +150,23 @@ class extends="bxos.ui.BaseUi" {
 		return rows;
 	}
 
+	/**
+	 * Makes the messages shown in demo mode.
+	 *
+	 * @return An array of message structs as the catcher lists them.
+	 */
 	function demoMessages() {
 		var m = function( id, from, subject, created, size, att, read ) { return { mid: id, sender: from, sender_address: lCase( replace( from, " ", ".", "all" ) ) & "@example.test", recipient: "you@example.test", subject_line: subject, received: created, bytes: size, attachment_count: att, seen: read, preview: "" }; };
 		return [ m( "msgA1b2c3", "Shop Orders", "Your order 4821 has shipped", "2026-11-14 09:42:10", 18240, 0, false ), m( "msgD4e5f6", "Ada Lovelace", "Welcome to the app", "2026-11-14 09:40:03", 5120, 0, false ), m( "msgG7h8i9", "Billing", "Invoice 2026-114 (PDF attached)", "2026-11-14 09:12:55", 90112, 1, true ), m( "msgJ0k1l2", "Password Reset", "Reset your password", "2026-11-13 17:30:00", 3072, 0, true ) ];
 	}
 
+	/**
+	 * Makes the full message shown in demo mode.
+	 *
+	 * @param id The message id.
+	 *
+	 * @return A message struct with sender, recipients, subject, date and text body.
+	 */
 	function demoMessage( id ) {
 		return { mid: arguments.id, sender: "Shop Orders <orders@example.test>", to_list: [ "you@example.test" ], cc_list: [], bcc_list: [], subject_line: "Your order 4821 has shipped", sent: "2026-11-14T09:42:10Z", body_text: "Hi," & chr( 10 ) & "Your order 4821 is on its way and should arrive on Tuesday. Track it with the link below, and reply to this message if anything looks wrong." & chr( 10 ) & "https://shop.example.test/orders/4821", body_html: "<p>Hi</p>", files: [] };
 	}

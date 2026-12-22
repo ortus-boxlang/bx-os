@@ -1,14 +1,16 @@
-// `bxos boxlang servers`: your BoxLang and CFML web apps, registered once and run from anywhere.
-//   list | status NAME                 every app: kind, port, running or stopped (a listening port, from `ss -ltnH`)
-//   add PATH [--name=NAME]             register a folder with a miniserver.json (BoxLang MiniServer) or a server.json (CommandBox)
-//   scan DIR [--depth=N] [--yes]       find those files below DIR (default depth 3) and register the new ones (a plan until --yes)
-//   remove NAME                        forget it (the folder is never touched)
-//   start | stop | restart NAME        MiniServer: `boxlang-miniserver miniserver.json` in the folder, detached, its output in
-//                                      ~/.local/state/bxos/servers/NAME.log; CommandBox: `box server start|stop directory=PATH`
-//   log NAME [--follow]                the log (MiniServer: that file; CommandBox: `box server log directory=PATH`)
-//   open NAME | folder NAME            the app in the browser (http://host:port), the folder in the file manager
-// The registry is ~/.config/bxos/servers.json: [ { name, path, kind } ]. Port, host and web root are read from the app's own file
-// each time, so editing it is enough. start and stop act at once; --dry-run shows the command. The Proc runner can be injected for tests.
+/**
+ * The logic of `bxos boxlang servers`: your BoxLang and CFML web apps, registered once and run from anywhere.
+ *   list | status NAME                 every app: kind, port, running or stopped (a listening port, from `ss -ltnH`)
+ *   add PATH [--name=NAME]             register a folder with a miniserver.json (BoxLang MiniServer) or a server.json (CommandBox)
+ *   scan DIR [--depth=N] [--yes]       find those files below DIR (default depth 3) and register the new ones (a plan until --yes)
+ *   remove NAME                        forget it (the folder is never touched)
+ *   start | stop | restart NAME        MiniServer: `boxlang-miniserver miniserver.json` in the folder, detached, its output in
+ *                                      ~/.local/state/bxos/servers/NAME.log; CommandBox: `box server start|stop directory=PATH`
+ *   log NAME [--follow]                the log (MiniServer: that file; CommandBox: `box server log directory=PATH`)
+ *   open NAME | folder NAME            the app in the browser (http://host:port), the folder in the file manager
+ * The registry is ~/.config/bxos/servers.json: [ { name, path, kind } ]. Port, host and web root are read from the app's own file
+ * each time, so editing it is enough. start and stop act at once; --dry-run shows the command. The Proc runner can be injected for tests.
+ */
 class Servers {
 	/**
 	 * Makes the model.
@@ -26,30 +28,78 @@ class Servers {
 		return this;
 	}
 
+	/**
+	 * Gives the path of the registry file.
+	 *
+	 * @return The path of servers.json in the BxOS config folder.
+	 */
 	function registryFile() { return variables.env.config( "servers.json" ); }
+	/**
+	 * Gives the folder of the logs and pid files.
+	 *
+	 * @return The path of servers in the BxOS state folder.
+	 */
 	function logDir() { return variables.env.state( "servers" ); }
+	/**
+	 * Gives the log file of an app.
+	 *
+	 * @param name The app name.
+	 *
+	 * @return The path of NAME.log in the logs folder.
+	 */
 	function logFile( name ) { return logDir() & "/" & arguments.name & ".log"; }
+	/**
+	 * Gives the pid file of an app.
+	 *
+	 * @param name The app name.
+	 *
+	 * @return The path of NAME.pid in the logs folder.
+	 */
 	function pidFile( name ) { return logDir() & "/" & arguments.name & ".pid"; }
 
 	// ---- the registry ----
 
+	/**
+	 * Reads the registry.
+	 *
+	 * @return Array of structs { name, path, kind }; empty when there is no registry.
+	 */
 	function readRegistry() {
 		var j = new bxos.util.Json().read( registryFile() );
 		return isStruct( j ) && isArray( j.servers ?: "" ) ? j.servers : [];
 	}
 
+	/**
+	 * Writes the registry, creating its folder if needed.
+	 *
+	 * @param rows Array of structs { name, path, kind }.
+	 *
+	 * @return Nothing.
+	 */
 	function writeRegistry( rows ) {
 		directoryCreate( getDirectoryFromPath( registryFile() ), true, true );
 		fileWrite( registryFile(), jsonPrettify( serializeJSON( { servers: arguments.rows } ) ) & chr( 10 ) );
 	}
 
-	// Not called find: a method of that name hides the find() built-in inside this class.
+	/**
+	 * Finds a registered app by name. Not called find: a method of that name hides the find() built-in inside this class.
+	 *
+	 * @param name The app name.
+	 *
+	 * @return The registry row, or an empty struct when there is none.
+	 */
 	function findApp( name ) {
 		for ( var r in readRegistry() ) if ( r.name == arguments.name ) return r;
 		return {};
 	}
 
-	// A folder's real path (symlinks resolved), so ~/code and the folder it points to are the same app; the path itself when it cannot be resolved.
+	/**
+	 * Gives a folder's real path (symlinks resolved), so ~/code and the folder it points to are the same app. A leading ~/ is the home folder and a relative path is made absolute.
+	 *
+	 * @param path The folder path.
+	 *
+	 * @return The resolved path, or the path itself when it cannot be resolved.
+	 */
 	function realPath( path ) {
 		var p = reReplace( arguments.path, "/+$", "" );
 		if ( left( p, 2 ) == "~/" ) p = variables.env.home() & mid( p, 2, len( p ) );
@@ -60,14 +110,26 @@ class Servers {
 
 	// ---- reading an app's own file (pure apart from the read) ----
 
-	// A name from text: lower case letters, digits and dashes.
+	/**
+	 * Makes a name from text: lower case letters, digits and dashes, up to 40 characters.
+	 *
+	 * @param text The text.
+	 *
+	 * @return The name, or "app" when nothing is left.
+	 */
 	function slug( text ) {
 		var s = lCase( reReplace( trim( arguments.text ), "[^A-Za-z0-9]+", "-", "all" ) );
 		s = reReplace( s, "^-+|-+$", "", "all" );
 		return len( s ) ? left( s, 40 ) : "app";
 	}
 
-	// What a folder is: { kind: miniserver|commandbox|"", file, name, port, host, webroot }. A miniserver.json wins when a folder has both.
+	/**
+	 * Detects what a folder is. A miniserver.json wins when a folder has both.
+	 *
+	 * @param path The folder path.
+	 *
+	 * @return A struct { kind, file, name, port, host, webroot }; kind is "miniserver", "commandbox" or "" when the folder has neither file.
+	 */
 	function detect( path ) {
 		var p = reReplace( arguments.path, "/+$", "" );
 		if ( fileExists( p & "/miniserver.json" ) ) return fromMiniserver( p, readJson( p & "/miniserver.json" ) );
@@ -75,19 +137,40 @@ class Servers {
 		return { kind: "", file: "", name: slug( listLast( p, "/" ) ), port: 0, host: "", webroot: p };
 	}
 
+	/**
+	 * Reads a JSON file as a struct.
+	 *
+	 * @param file The path of the file.
+	 *
+	 * @return The struct, or an empty struct when the file is missing or is not an object.
+	 */
 	function readJson( file ) {
 		var j = new bxos.util.Json().read( arguments.file );
 		return isStruct( j ) ? j : {};
 	}
 
-	// miniserver.json: port (8080 when missing), host (0.0.0.0), webRoot (the folder).
+	/**
+	 * Reads a miniserver.json: port (8080 when missing), host (0.0.0.0), webRoot (the folder).
+	 *
+	 * @param dir The folder of the app.
+	 * @param j The parsed miniserver.json.
+	 *
+	 * @return A struct { kind, file, name, port, host, webroot }, as detect() gives.
+	 */
 	function fromMiniserver( dir, j ) {
 		var wr = arguments.j.webRoot ?: "";
 		if ( len( wr ) && left( wr, 1 ) != "/" ) wr = arguments.dir & "/" & wr;
 		return { kind: "miniserver", file: arguments.dir & "/miniserver.json", name: slug( listLast( arguments.dir, "/" ) ), port: int( val( arguments.j.port ?: 8080 ) ), host: arguments.j.host ?: "0.0.0.0", webroot: len( wr ) ? wr : arguments.dir };
 	}
 
-	// server.json: name, web.http.port (0 when CommandBox picks one), web.host (127.0.0.1), web.webroot (the folder).
+	/**
+	 * Reads a server.json: name, web.http.port (0 when CommandBox picks one), web.host (127.0.0.1), web.webroot (the folder).
+	 *
+	 * @param dir The folder of the app.
+	 * @param j The parsed server.json.
+	 *
+	 * @return A struct { kind, file, name, port, host, webroot }, as detect() gives.
+	 */
 	function fromCommandbox( dir, j ) {
 		var web = isStruct( arguments.j.web ?: "" ) ? arguments.j.web : {};
 		var http = isStruct( web.http ?: "" ) ? web.http : {};
@@ -96,7 +179,13 @@ class Servers {
 		return { kind: "commandbox", file: arguments.dir & "/server.json", name: slug( len( arguments.j.name ?: "" ) ? arguments.j.name : listLast( arguments.dir, "/" ) ), port: int( val( http.port ?: ( web.port ?: 0 ) ) ), host: web.host ?: "127.0.0.1", webroot: len( wr ) ? wr : arguments.dir };
 	}
 
-	// The URL to open: a wildcard host is opened on this machine.
+	/**
+	 * Builds the URL to open an app: a wildcard host is opened on this machine.
+	 *
+	 * @param d A struct with host and port, as detect() gives.
+	 *
+	 * @return The URL, for example http://127.0.0.1:8080/.
+	 */
 	function url( d ) {
 		var h = arguments.d.host;
 		if ( !len( h ) || h == "0.0.0.0" || h == "::" ) h = "127.0.0.1";
@@ -105,7 +194,13 @@ class Servers {
 
 	// ---- running state ----
 
-	// The listening TCP ports of /proc/net/tcp and tcp6 text: { "8099": 0 } (state 0A is LISTEN; the port is the hex after the colon).
+	/**
+	 * Reads the listening TCP ports from the text of /proc/net/tcp and tcp6 (state 0A is LISTEN; the port is the hex after the colon).
+	 *
+	 * @param text The text of the files.
+	 *
+	 * @return A struct of port text to 0, for example { "8099": 0 }.
+	 */
 	function parseProcNet( text ) {
 		var out = {};
 		for ( var line in listToArray( arguments.text, chr( 10 ) ) ) {
@@ -116,7 +211,11 @@ class Servers {
 		return out;
 	}
 
-	// The listening TCP ports: { "8099": pid } from `ss -ltnpH`, or from /proc/net/tcp (pid 0) where ss is not installed.
+	/**
+	 * Reads the listening TCP ports from `ss -ltnpH`, or from /proc/net/tcp (pid 0) where ss is not installed.
+	 *
+	 * @return A struct of port text to pid, for example { "8099": 4242 }.
+	 */
 	function listening() {
 		var out = {};
 		if ( !variables.proc.has( "ss" ) ) return parseProcNet( variables.proc.exec( [ "cat", "/proc/net/tcp", "/proc/net/tcp6" ], 10 ).output );
@@ -129,7 +228,14 @@ class Servers {
 		return out;
 	}
 
-	// A registry row with what its file says and whether it runs.
+	/**
+	 * Builds a registry row with what its file says and whether it runs.
+	 *
+	 * @param reg A registry entry { name, path, kind }.
+	 * @param ports The listening ports, as listening() gives.
+	 *
+	 * @return A struct { name, path, kind, port, host, webroot, url, state, pid, log }; state is running, stopped or missing.
+	 */
 	function row( reg, ports ) {
 		var d = detect( arguments.reg.path );
 		var gone = !directoryExists( arguments.reg.path );
@@ -150,6 +256,13 @@ class Servers {
 
 	// ---- commands ----
 
+	/**
+	 * Runs `servers list`: prints every app with its kind, port and state.
+	 *
+	 * @param asJson true for JSON output instead of text.
+	 *
+	 * @return The exit code of an ok result (0).
+	 */
 	function list( asJson ) {
 		var all = rows();
 		var lines = all.map( function( r ) {
@@ -159,6 +272,14 @@ class Servers {
 		return variables.out.say( "ok", { servers: all, running: all.filter( function( r ) { return r.state == "running"; } ).len() }, arguments.asJson, lines );
 	}
 
+	/**
+	 * Runs `servers status NAME`: prints one app.
+	 *
+	 * @param name The app name.
+	 * @param asJson true for JSON output instead of text.
+	 *
+	 * @return Exit code: 0 ok, 4 for an unknown name.
+	 */
 	function status( name, asJson ) {
 		var reg = findApp( arguments.name );
 		if ( structIsEmpty( reg ) ) return unknown( arguments.name, arguments.asJson );
@@ -166,11 +287,26 @@ class Servers {
 		return variables.out.say( "ok", r, arguments.asJson, [ r.name & ": " & r.state & ( len( r.url ) ? " at " & r.url : "" ), "Kind:   " & r.kind, "Folder: " & r.path, "Web root: " & r.webroot ] );
 	}
 
+	/**
+	 * Reports that no app has this name.
+	 *
+	 * @param name The name that was not found.
+	 * @param asJson true for JSON output instead of text.
+	 *
+	 * @return Exit code 4 (precondition).
+	 */
 	function unknown( name, asJson ) {
 		return variables.out.fail( "precondition", "no app named " & arguments.name & " (bxos boxlang servers list)", arguments.asJson );
 	}
 
-	// Registers one folder without printing: { ok, error, added, name, path, kind, port }.
+	/**
+	 * Registers one folder without printing. A name that is already taken gets a number added.
+	 *
+	 * @param path The folder path.
+	 * @param name The name to use, or "" to take it from the folder's own file.
+	 *
+	 * @return A struct { ok, error } when it failed, else { ok, added, name, path, kind, port }; added is false when the folder was already registered.
+	 */
 	function register( path, name ) {
 		var p = realPath( arguments.path );
 		if ( !directoryExists( p ) ) return { ok: false, error: p & " is not a folder" };
@@ -187,6 +323,15 @@ class Servers {
 		return { ok: true, added: true, name: n, path: p, kind: d.kind, port: d.port };
 	}
 
+	/**
+	 * Runs `servers add PATH [--name=NAME]`.
+	 *
+	 * @param path The folder path.
+	 * @param name The name to use, or "".
+	 * @param asJson true for JSON output instead of text.
+	 *
+	 * @return Exit code: 0 registered or already registered, 4 when the folder is missing or has neither file.
+	 */
 	function add( path, name, asJson ) {
 		var r = register( arguments.path, arguments.name );
 		if ( !r.ok ) return variables.out.fail( "precondition", r.error, arguments.asJson );
@@ -194,7 +339,14 @@ class Servers {
 		return variables.out.say( "ok", r, arguments.asJson, [ "Registered " & r.name & " (" & ( r.kind == "miniserver" ? "MiniServer" : "CommandBox" ) & ( r.port > 0 ? ", port " & r.port : "" ) & "): " & r.path ] );
 	}
 
-	// The folders below dir with a miniserver.json or server.json, skipping dependency and hidden folders.
+	/**
+	 * Finds the folders below a folder with a miniserver.json or server.json, skipping dependency and hidden folders.
+	 *
+	 * @param dir The folder to search.
+	 * @param depth How many levels below it to search.
+	 *
+	 * @return Array of folder paths, sorted without regard to case.
+	 */
 	function findApps( dir, depth ) {
 		var argv = [ "find", "-H", arguments.dir, "-maxdepth", arguments.depth + 1, "(", "-name", "node_modules", "-o", "-name", "boxlang_modules", "-o", "-name", "modules", "-o", "-name", ".*", "-not", "-name", ".", ")", "-prune", "-o", "-type", "f", "(", "-name", "miniserver.json", "-o", "-name", "server.json", ")", "-print" ];
 		var r = variables.proc.exec( argv, 60 );
@@ -208,6 +360,17 @@ class Servers {
 		return out;
 	}
 
+	/**
+	 * Runs `servers scan DIR`: finds apps below a folder and registers the new ones. Without yes it only shows the plan.
+	 *
+	 * @param dir The folder to search.
+	 * @param depth How many levels below it to search.
+	 * @param yes true to register the new apps.
+	 * @param dry true for a dry run.
+	 * @param asJson true for JSON output instead of text.
+	 *
+	 * @return Exit code: 0 done, nothing found or all registered, 2 for the plan without yes, 4 when the folder is missing.
+	 */
 	function scan( dir, depth, yes, dry, asJson ) {
 		var p = realPath( arguments.dir );
 		if ( !directoryExists( p ) ) return variables.out.fail( "precondition", p & " is not a folder", arguments.asJson );
@@ -223,6 +386,14 @@ class Servers {
 		return variables.out.say( "ok", { found: found, added: names }, arguments.asJson, [ "Registered " & names.toList( ", " ) ] );
 	}
 
+	/**
+	 * Runs `servers remove NAME`: forgets an app; its folder is never touched.
+	 *
+	 * @param name The app name.
+	 * @param asJson true for JSON output instead of text.
+	 *
+	 * @return Exit code: 0 removed, 4 for an unknown name.
+	 */
 	function remove( name, asJson ) {
 		var all = readRegistry();
 		var keep = all.filter( function( r ) { return r.name != name; } );
@@ -231,18 +402,38 @@ class Servers {
 		return variables.out.say( "ok", { removed: arguments.name }, arguments.asJson, [ "Forgot " & arguments.name & " (its folder is untouched)" ] );
 	}
 
-	// The commands that start and stop an app (pure, for tests and --dry-run).
+	/**
+	 * Builds the command that starts an app (pure, for tests and --dry-run). A MiniServer is started detached with its output in the log and its pid printed.
+	 *
+	 * @param r A row from row().
+	 *
+	 * @return The argv array.
+	 */
 	function startArgv( r ) {
 		if ( arguments.r.kind == "miniserver" ) return [ "sh", "-c", 'cd "$1" && setsid boxlang-miniserver miniserver.json >>"$2" 2>&1 </dev/null & echo $!', "_", arguments.r.path, arguments.r.log ];
 		return [ "box", "server", "start", "directory=" & arguments.r.path, "--noOpenBrowser" ];
 	}
 
+	/**
+	 * Builds the command that stops an app (pure, for tests and --dry-run).
+	 *
+	 * @param r A row from row().
+	 * @param pid The process id to stop; used for a MiniServer.
+	 *
+	 * @return The argv array.
+	 */
 	function stopArgv( r, pid ) {
 		if ( arguments.r.kind == "miniserver" ) return [ "kill", "-TERM", arguments.pid & "" ];
 		return [ "box", "server", "stop", "directory=" & arguments.r.path ];
 	}
 
-	// The MiniServer's process: the pid it wrote, else the one listening on its port.
+	/**
+	 * Finds the MiniServer's process: the pid it wrote, else the one listening on its port.
+	 *
+	 * @param r A row from row().
+	 *
+	 * @return The process id, or 0 when none is known.
+	 */
 	function miniPid( r ) {
 		if ( fileExists( pidFile( arguments.r.name ) ) ) {
 			var p = int( val( trim( fileRead( pidFile( arguments.r.name ) ) ) ) );
@@ -251,6 +442,15 @@ class Servers {
 		return arguments.r.pid;
 	}
 
+	/**
+	 * Runs `servers start NAME`.
+	 *
+	 * @param name The app name.
+	 * @param dry true to show the command without running it.
+	 * @param asJson true for JSON output instead of text.
+	 *
+	 * @return Exit code: 0 started or already running, 4 for an unknown name, a missing folder or a missing tool, 6 when the start fails.
+	 */
 	function start( name, dry, asJson ) {
 		var reg = findApp( arguments.name );
 		if ( structIsEmpty( reg ) ) return unknown( arguments.name, arguments.asJson );
@@ -269,6 +469,15 @@ class Servers {
 		return variables.out.say( "ok", { name: r.name, url: r.url, log: r.kind == "miniserver" ? r.log : "" }, arguments.asJson, [ "Starting " & r.name & ( r.port > 0 ? " at " & r.url : "" ) & ( r.kind == "miniserver" ? " (log: " & r.log & ")" : "" ) ] );
 	}
 
+	/**
+	 * Runs `servers stop NAME`.
+	 *
+	 * @param name The app name.
+	 * @param dry true to show the command without running it.
+	 * @param asJson true for JSON output instead of text.
+	 *
+	 * @return Exit code: 0 stopped or not running, 4 for an unknown name or a port used by a process BxOS cannot see, 6 when the stop fails.
+	 */
 	function stop( name, dry, asJson ) {
 		var reg = findApp( arguments.name );
 		if ( structIsEmpty( reg ) ) return unknown( arguments.name, arguments.asJson );
@@ -284,6 +493,15 @@ class Servers {
 		return variables.out.say( "ok", { name: r.name, stopped: true }, arguments.asJson, [ "Stopped " & r.name ] );
 	}
 
+	/**
+	 * Runs `servers log NAME [--follow]`: shows the log of an app.
+	 *
+	 * @param name The app name.
+	 * @param follow true to keep following the log (not for JSON output).
+	 * @param asJson true for JSON output instead of text.
+	 *
+	 * @return Exit code: 0 ok, 4 for an unknown name; when it hands over to `box` or `tail -f`, the exit code of that program.
+	 */
 	function log( name, follow, asJson ) {
 		var reg = findApp( arguments.name );
 		if ( structIsEmpty( reg ) ) return unknown( arguments.name, arguments.asJson );
@@ -299,6 +517,15 @@ class Servers {
 		return variables.out.say( "ok", { log: r.log, lines: listToArray( tail, chr( 10 ) ) }, arguments.asJson, listToArray( tail, chr( 10 ) ) );
 	}
 
+	/**
+	 * Runs `servers open NAME` and `servers folder NAME`: opens the app in the browser or its folder in the file manager.
+	 *
+	 * @param name The app name.
+	 * @param what "folder" to open the folder, anything else opens the URL.
+	 * @param asJson true for JSON output instead of text.
+	 *
+	 * @return Exit code: 0 opened, 4 for an unknown name or an app without a fixed port.
+	 */
 	function open( name, what, asJson ) {
 		var reg = findApp( arguments.name );
 		if ( structIsEmpty( reg ) ) return unknown( arguments.name, arguments.asJson );
@@ -309,7 +536,15 @@ class Servers {
 		return variables.out.say( "ok", { opened: target }, arguments.asJson, [ "Opened " & target ] );
 	}
 
-	// Main's entry: words after `servers`.
+	/**
+	 * Runs the words after `servers`: list, add, scan, status, remove, start, stop, restart, log, open and folder.
+	 *
+	 * @param words Array of the words after `servers`.
+	 * @param opts Struct of the options (dry-run, name, depth, yes, follow).
+	 * @param asJson true for JSON output instead of text.
+	 *
+	 * @return The exit code of the command; 2 for a usage error.
+	 */
 	function run( words, opts, asJson ) {
 		var w = arguments.words;
 		var dry = structKeyExists( arguments.opts, "dry-run" );

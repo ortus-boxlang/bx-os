@@ -35,53 +35,62 @@ class extends="bxos.core.BaseModel" {
 
 	// ---- paths and settings ----
 	/**
-	 * Record dir.
+	 * The folder that holds the VM records.
 	 *
-	 * @return The result.
+	 * @return The path of the vms folder in the BxOS configuration folder.
 	 */
 	function recordDir() { return variables.config.cfgHome() & "/bxos/vms"; }
+
 	/**
-	 * Record file.
+	 * The record file of a VM.
 	 *
-	 * @param name The name.
-	 * @return The result.
+	 * @param name The VM name.
+	 *
+	 * @return The path of NAME.json in the records folder.
 	 */
 	function recordFile( name ) { return recordDir() & "/" & arguments.name & ".json"; }
+
 	/**
-	 * Data dir.
+	 * The data folder of a VM (the Windows disk, or the desktop's home folder).
 	 *
-	 * @param name The name.
-	 * @return The result.
+	 * @param name The VM name.
+	 *
+	 * @return The path of NAME in the vms data folder.
 	 */
 	function dataDir( name ) { return variables.environ.data() & "/vms/" & arguments.name; }
+
 	/**
-	 * Container name.
+	 * The name of the container of a VM.
 	 *
-	 * @param name The name.
-	 * @return The result.
+	 * @param name The VM name.
+	 *
+	 * @return "bxos-vm-NAME".
 	 */
 	function containerName( name ) { return "bxos-vm-" & arguments.name; }
+
 	/**
-	 * Secret key.
+	 * The name of the secret that holds the password of a VM.
 	 *
-	 * @param name The name.
-	 * @return The result.
+	 * @param name The VM name.
+	 *
+	 * @return "BXOS_VM_NAME_PASSWORD", with the name in upper case and its dashes turned into underscores.
 	 */
 	function secretKey( name ) { return "BXOS_VM_" & uCase( replace( arguments.name, "-", "_", "all" ) ) & "_PASSWORD"; }
 
 	/**
 	 * The container engine: podman (default) or docker, as chosen with `bxos db engine`.
 	 *
-	 * @return The result.
+	 * @return The engine program name.
 	 */
 	function engineCli() { return new bxos.models.db.Db( variables.proc.runner() ).engineCli(); }
 
 	/**
-	 * Engine exec.
+	 * Runs the container engine with some arguments.
 	 *
-	 * @param args The args.
-	 * @param timeout The timeout (default 600).
-	 * @return The result.
+	 * @param args The arguments after the engine program.
+	 * @param timeout The most seconds to wait. Default: 600.
+	 *
+	 * @return A struct { exitCode, output } as the process helper returns it.
 	 */
 	function engineExec( args, timeout = 600 ) {
 		var argv = [ engineCli() ];
@@ -90,17 +99,18 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * Engine available.
+	 * Says whether the container engine answers `--version`.
 	 *
-	 * @return The result.
+	 * @return true when it does.
 	 */
 	function engineAvailable() { return engineExec( [ "--version" ], 20 ).exitCode == 0; }
 
 	/**
-	 * "running", "exited", ... or "" when there is no such container.
+	 * Reads the state of a container ("running", "exited", ...).
 	 *
-	 * @param container The container.
-	 * @return The result.
+	 * @param container The container name.
+	 *
+	 * @return The state text, or "" when there is no such container.
 	 */
 	function stateOf( container ) {
 		var r = engineExec( [ "container", "inspect", "--format", "{{.State.Status}}", arguments.container ], 30 );
@@ -108,30 +118,38 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * Ipv6 dir.
+	 * The folder the kernel shows IPv6 in.
 	 *
-	 * @return The result.
+	 * @return The path from the ipv6Dir override, or /proc/sys/net/ipv6.
 	 */
 	function ipv6Dir() { return new bxos.util.Env().named( "ipv6Dir", "/proc/sys/net/ipv6" ); }
+
 	/**
-	 * True when this machine has no IPv6 (kernel built or booted without it): the webtop's nginx then cannot listen on [::] unless told with DISABLE_IPV6.
+	 * Says whether this machine has no IPv6 (kernel built or booted without it). The webtop's nginx then cannot listen on [::] unless told with DISABLE_IPV6.
 	 *
-	 * @return The result.
+	 * @return true when the IPv6 folder is missing.
 	 */
 	function noIpv6() { return variables.proc.exec( [ "sh", "-c", '[ ! -d "$1" ]', "_", ipv6Dir() ], 10 ).exitCode == 0; }
+
 	/**
-	 * Dri dir.
+	 * The folder of the graphics devices.
 	 *
-	 * @return The result.
+	 * @return The path from the driDir override, or /dev/dri.
 	 */
 	function driDir() { return new bxos.util.Env().named( "driDir", "/dev/dri" ); }
+
+	/**
+	 * Gets the secrets model, where the VM passwords are kept.
+	 *
+	 * @return A bxos.models.secrets.Secrets.
+	 */
 	function secrets() { return new bxos.models.secrets.Secrets(); }
 
 	// ---- host facts ----
 	/**
-	 * Host mem gb.
+	 * Reads the memory of this machine.
 	 *
-	 * @return The result.
+	 * @return The memory in whole gigabytes, or 8 when /proc/meminfo cannot be read.
 	 */
 	function hostMemGb() {
 		var f = new bxos.util.Env().named( "meminfoFile", "/proc/meminfo" );
@@ -142,9 +160,9 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * Host cores.
+	 * Counts the processor cores of this machine with `nproc`.
 	 *
-	 * @return The result.
+	 * @return The number of cores, or 4 when it cannot be read.
 	 */
 	function hostCores() {
 		var r = variables.proc.exec( [ "nproc" ], 10 );
@@ -152,10 +170,11 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * Free kb.
+	 * Reads the free space of the disk that holds a folder. The folder is created first when it is missing.
 	 *
-	 * @param path The path.
-	 * @return The result.
+	 * @param path The folder.
+	 *
+	 * @return The free space in kilobytes, or 0 when it cannot be read.
 	 */
 	function freeKb( path ) {
 		var r = variables.proc.exec( [ "sh", "-c", 'mkdir -p "$1" 2>/dev/null; df -Pk "$1" | tail -1 | awk "{print \$4}"', "_", arguments.path ], 15 );
@@ -163,10 +182,11 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * Du kb.
+	 * Reads how much disk a folder uses (`du -sk`).
 	 *
-	 * @param path The path.
-	 * @return The result.
+	 * @param path The folder.
+	 *
+	 * @return The size in kilobytes, or 0 when the folder is missing or du fails.
 	 */
 	function duKb( path ) {
 		if ( !directoryExists( arguments.path ) ) return 0;
@@ -175,21 +195,23 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * Port in use.
+	 * Says whether something listens on a TCP port.
 	 *
-	 * @param p The p.
-	 * @return The result.
+	 * @param p The port number.
+	 *
+	 * @return true when a socket listens on it.
 	 */
 	function portInUse( p ) {
 		return variables.proc.exec( [ "sh", "-c", 'ss -ltnH 2>/dev/null | grep -q ":$1 "', "_", arguments.p & "" ], 10 ).exitCode == 0;
 	}
 
 	/**
-	 * The first port from start that no recorded VM uses and nothing listens on.
+	 * Finds the first port from a start that no recorded VM uses and nothing listens on.
 	 *
-	 * @param start The start.
-	 * @param taken The taken.
-	 * @return The result.
+	 * @param start The port to try first.
+	 * @param taken An array of ports that are already used by VMs.
+	 *
+	 * @return The port number.
 	 */
 	function freePort( start, taken ) {
 		var p = arguments.start;
@@ -198,9 +220,9 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * Taken ports.
+	 * Collects the ports that the recorded VMs use.
 	 *
-	 * @return The result.
+	 * @return An array of port numbers.
 	 */
 	function takenPorts() {
 		var t = [];
@@ -209,9 +231,9 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * Tz.
+	 * Finds the time zone to give the Linux desktops.
 	 *
-	 * @return The result.
+	 * @return The tz override, or the zone that /etc/localtime points to, or "Etc/UTC".
 	 */
 	function tz() {
 		var env = new bxos.util.Env().named( "tz", "" );
@@ -221,9 +243,9 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * Ids.
+	 * Reads the user and group ids of the current user.
 	 *
-	 * @return The result.
+	 * @return A struct { uid, gid } of texts.
 	 */
 	function ids() {
 		var u = variables.proc.exec( [ "id", "-u" ], 10 );
@@ -232,9 +254,9 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * A random password (hex, 16 random bytes).
+	 * Makes a random password: 16 random bytes as hex text.
 	 *
-	 * @return The result.
+	 * @return The password (32 characters), or "" when it could not be made.
 	 */
 	function newSecret() {
 		return trim( variables.proc.exec( [ "sh", "-c", 'head -c 16 /dev/urandom | od -An -tx1 | tr -d "[:space:]"' ], 10 ).output );
@@ -242,29 +264,31 @@ class extends="bxos.core.BaseModel" {
 
 	// ---- records ----
 	/**
-	 * Read record.
+	 * Reads the record of a VM.
 	 *
-	 * @param name The name.
-	 * @return The result.
+	 * @param name The VM name.
+	 *
+	 * @return The record struct, or an empty struct when there is none.
 	 */
 	function readRecord( name ) {
 		return new bxos.util.JsonStore().load( recordFile( arguments.name ) );
 	}
 
 	/**
-	 * Write record.
+	 * Writes the record of a VM (a file readable by you only).
 	 *
-	 * @param rec The rec.
-	 * @return The result.
+	 * @param rec The record struct; its name is the file name.
+	 *
+	 * @return Nothing.
 	 */
 	function writeRecord( rec ) {
 		variables.config.writeAtomic( recordFile( arguments.rec.name ), jsonSerialize( arguments.rec ) & chr( 10 ), "600" );
 	}
 
 	/**
-	 * All records.
+	 * Reads every VM record, sorted by file name.
 	 *
-	 * @return The result.
+	 * @return An array of record structs.
 	 */
 	function allRecords() {
 		var out = [];
@@ -279,10 +303,11 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * Url.
+	 * Makes the address of the web viewer of a VM.
 	 *
-	 * @param rec The rec.
-	 * @return The result.
+	 * @param rec The record struct.
+	 *
+	 * @return "https://127.0.0.1:PORT/" for a Linux desktop, "http://127.0.0.1:PORT/" for Windows.
 	 */
 	function url( rec ) {
 		if ( arguments.rec.kind == "linux" ) return "https://127.0.0.1:" & arguments.rec.ports.web & "/";
@@ -291,10 +316,11 @@ class extends="bxos.core.BaseModel" {
 
 	// ---- tables ----
 	/**
-	 * Versions.
+	 * Shows the versions that can be created: the Linux desktop tags or the Windows versions.
 	 *
-	 * @param kind The kind.
-	 * @return The result.
+	 * @param kind linux or windows.
+	 *
+	 * @return The recorded result: ok with the list as data and as lines, or usage for another kind.
 	 */
 	function versions( kind ) {
 		var cmd = "vm versions";
@@ -316,20 +342,21 @@ class extends="bxos.core.BaseModel" {
 
 	// ---- doctor ----
 	/**
-	 * Check.
+	 * Makes one row of the doctor report.
 	 *
-	 * @param name The name.
-	 * @param ok The ok.
-	 * @param detail The detail.
-	 * @param hard The hard (default true).
-	 * @return The result.
+	 * @param name What was checked.
+	 * @param ok true when the check passed.
+	 * @param detail The text that explains the result.
+	 * @param hard true when a failure means VMs cannot work, false for a note. Default: true.
+	 *
+	 * @return A struct { check, ok, detail, hard }.
 	 */
 	function check( name, ok, detail, hard = true ) { return { check: arguments.name, ok: arguments.ok, detail: arguments.detail, hard: arguments.hard }; }
 
 	/**
-	 * Doctor.
+	 * Checks that this machine can run VMs (`vm doctor`): the container engine, KVM, /dev/net/tun, IPv6, memory, free disk, GPU devices and the FreeRDP client.
 	 *
-	 * @return The result.
+	 * @return The recorded result: ok when every hard check passed, otherwise precondition; data { checks, ready, engine }.
 	 */
 	function doctor() {
 		var cmd = "vm doctor";
@@ -368,9 +395,9 @@ class extends="bxos.core.BaseModel" {
 
 	// ---- choosing a Windows version ----
 	/**
-	 * Has terminal.
+	 * Says whether there is a terminal to ask on.
 	 *
-	 * @return The result.
+	 * @return true when the ttyIn override is set or /dev/tty can be read.
 	 */
 	function hasTerminal() {
 		if ( len( new bxos.util.Env().named( "ttyIn", "" ) ) ) return true;
@@ -378,11 +405,13 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * Shows the curated list and reads one answer (a number, or a version value). Returns { error, value }. With --json the list goes to the terminal device, never to stdout, so the JSON stays clean.
+	 * Shows the curated list of Windows versions and reads one answer (a number, or a version value). Empty input means the first one.
 	 *
-	 * @param json True when the JSON envelope will be printed, so the list goes to the terminal device.
+	 * With --json the list goes to the terminal device, never to stdout, so the JSON stays clean.
 	 *
-	 * @return The result.
+	 * @param json true when the JSON envelope will be printed, so the list goes to the terminal device. Default: false.
+	 *
+	 * @return A struct { error, value }: the chosen version value, or an error text and "".
 	 */
 	function askVersion( json = false ) {
 		var list = variables.data.curatedWindows();
@@ -408,11 +437,14 @@ class extends="bxos.core.BaseModel" {
 
 	// ---- GPU for Linux desktops ----
 	/**
-	 * Returns { error, args, mode }. none adds nothing; auto uses /dev/dri when it exists; intel and amd are the same device. nvidia (from the webtop docs): Docker takes --runtime nvidia --gpus all and /dev/nvidia-modeset; Podman has no --gpus, so CDI is used (--device nvidia.com/gpu=all, from nvidia-container-toolkit): that Podman form is not verified.
+	 * Works out the container arguments for the --gpu option of a Linux desktop.
 	 *
-	 * @param gpu The gpu.
-	 * @param tag The tag.
-	 * @return The result.
+	 * none adds nothing; auto uses /dev/dri when it exists; intel and amd are the same device. nvidia (from the webtop docs): Docker takes --runtime nvidia --gpus all and /dev/nvidia-modeset; Podman has no --gpus, so CDI is used (--device nvidia.com/gpu=all, from nvidia-container-toolkit): that Podman form is not verified.
+	 *
+	 * @param gpu The option: none, auto, intel, amd or nvidia ("" counts as none).
+	 * @param tag The Linux desktop tag; the Alpine tags do not support nvidia.
+	 *
+	 * @return A struct { error, args, mode }: the error text ("" when fine), the engine arguments and the mode that is recorded.
 	 */
 	function gpuArgs( gpu, tag ) {
 		var g = arguments.gpu;
@@ -433,21 +465,25 @@ class extends="bxos.core.BaseModel" {
 
 	// ---- run commands (pure) ----
 	/**
-	 * Labels.
+	 * Makes the labels that mark a container as a BxOS VM.
 	 *
-	 * @param rec The rec.
-	 * @return The result.
+	 * @param rec The record struct.
+	 *
+	 * @return An array of engine arguments.
 	 */
 	function labels( rec ) {
 		return [ "--label", "io.bxos.vm=true", "--label", "io.bxos.vm.kind=" & arguments.rec.kind, "--label", "io.bxos.vm.name=" & arguments.rec.name ];
 	}
 
 	/**
-	 * Windows run args.
+	 * Makes the engine arguments that create the container of a Windows VM.
 	 *
-	 * @param rec The rec.
-	 * @param envFile The envFile.
-	 * @return The result.
+	 * The ports listen on 127.0.0.1 only.
+	 *
+	 * @param rec The record struct (name, ports, share, version, ram, cpus, disk).
+	 * @param envFile The env file that holds the password.
+	 *
+	 * @return An array of engine arguments.
 	 */
 	function windowsRunArgs( rec, envFile ) {
 		var r = arguments.rec;
@@ -466,15 +502,18 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * Linux run args.
+	 * Makes the engine arguments that create the container of a Linux desktop VM.
 	 *
-	 * @param rec The rec.
-	 * @param envFile The envFile.
-	 * @param uid The uid.
-	 * @param gid The gid.
-	 * @param gpu The gpu.
-	 * @param noV6 The noV6 (default false).
-	 * @return The result.
+	 * The ports listen on 127.0.0.1 only.
+	 *
+	 * @param rec The record struct (name, ports, share, cpus, memory, imageTag).
+	 * @param envFile The env file that holds the password.
+	 * @param uid The user id the desktop runs as.
+	 * @param gid The group id the desktop runs as.
+	 * @param gpu An array of engine arguments for the GPU, from gpuArgs().
+	 * @param noV6 true to turn IPv6 off in the desktop (DISABLE_IPV6). Default: false.
+	 *
+	 * @return An array of engine arguments.
 	 */
 	function linuxRunArgs( rec, envFile, uid, gid, gpu, noV6 = false ) {
 		var r = arguments.rec;
@@ -495,24 +534,28 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * Valid size.
+	 * Says whether a size text is valid: a whole number that does not start with 0, with an optional G or M.
 	 *
-	 * @param s The s.
-	 * @return The result.
+	 * @param s The text, for example "8G".
+	 *
+	 * @return true when it is valid.
 	 */
 	function validSize( s ) { return reFind( "^[1-9][0-9]*[GgMm]?$", arguments.s ) > 0; }
 
 	// ---- create ----
 	/**
-	 * Create.
+	 * Creates a VM (`vm create`): checks the options, then, with --yes, makes the password, starts the container, and writes the record and the app-menu entry.
 	 *
-	 * @param kind The kind.
-	 * @param name The name.
-	 * @param opts The opts.
-	 * @param yes The yes.
-	 * @param dryRun The dryRun.
-	 * @param json True when the JSON envelope will be printed, so the version list goes to the terminal and not to stdout.
-	 * @return The result.
+	 * Without yes (or with dryRun) it only records the plan.
+	 *
+	 * @param kind windows or linux.
+	 * @param name The VM name; Windows defaults to "windows", a Linux desktop needs one.
+	 * @param opts A struct of the options: version, ram, cpus, disk (Windows), tag, cpus, memory, gpu (Linux) and share (both; "none" turns the shared folder off).
+	 * @param yes true to create it.
+	 * @param dryRun true to only show the plan.
+	 * @param json true when the JSON envelope will be printed, so the version list goes to the terminal and not to stdout. Default: false.
+	 *
+	 * @return The recorded result: ok, plan, usage, precondition (a bad option, a name that exists, no engine or no KVM) or failed (the password or the container could not be made).
 	 */
 	function create( kind, name, opts, yes, dryRun, json = false ) {
 		var cmd = "vm create";
@@ -603,20 +646,22 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * Desktop file.
+	 * Tells where the app-menu entry of a VM is.
 	 *
-	 * @param name The name.
-	 * @return The result.
+	 * @param name The VM name.
+	 *
+	 * @return The path of bxos-vm-NAME.desktop in the user's applications folder.
 	 */
 	function desktopFile( name ) {
 		return variables.environ.xdgData( "applications/bxos-vm-" ) & arguments.name & ".desktop";
 	}
 
 	/**
-	 * An app-menu entry that runs `bxos vm open NAME` (removed with the VM).
+	 * Writes an app-menu entry that runs `bxos vm open NAME` (removed with the VM).
 	 *
-	 * @param rec The rec.
-	 * @return The result.
+	 * @param rec The record struct.
+	 *
+	 * @return Nothing.
 	 */
 	function writeLauncher( rec ) {
 		var nl = chr( 10 );
@@ -626,18 +671,19 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * rootless Podman maps the container's root to you, so the webtop runs with PUID=PGID=0 there (files stay yours); Docker uses your ids.
+	 * Says whether the engine is rootless Podman, which maps the container's root to you, so the webtop runs with PUID=PGID=0 there (files stay yours). Docker uses your ids.
 	 *
-	 * @return The result.
+	 * @return true when the engine is podman.
 	 */
 	function rootless() { return engineCli() == "podman"; }
 
 	// ---- lifecycle ----
 	/**
-	 * Resolve.
+	 * Finds the record and the container of a VM, for the commands that act on one.
 	 *
-	 * @param name The name.
-	 * @return The result.
+	 * @param name The VM name.
+	 *
+	 * @return A struct { error, code, rec, container }. When error is not "", the code is 2 (a bad name) or 4 (no such VM).
 	 */
 	function resolve( name ) {
 		if ( !new bxos.util.Names().valid( "vm", arguments.name ) ) return { error: "Bad VM name " & arguments.name, code: 2 };
@@ -647,11 +693,12 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * Act.
+	 * Does start, stop or logs on a VM (a container command).
 	 *
-	 * @param verb The verb.
-	 * @param name The name.
-	 * @return The result.
+	 * @param verb start, stop or logs.
+	 * @param name The VM name.
+	 *
+	 * @return The recorded result: ok or failed with the outcome of the engine command, or a failure when the VM or the engine is missing.
 	 */
 	function act( verb, name ) {
 		var cmd = "vm " & arguments.verb;
@@ -674,11 +721,12 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * Wait for.
+	 * Waits until something answers on a local TCP port. It returns at once when the vmNoWait override is set.
 	 *
-	 * @param port The port.
-	 * @param seconds The seconds.
-	 * @return The result.
+	 * @param port The port number.
+	 * @param seconds The most seconds to wait.
+	 *
+	 * @return true when the port answered.
 	 */
 	function waitFor( port, seconds ) {
 		if ( len( new bxos.util.Env().named( "vmNoWait", "" ) ) ) return true;
@@ -686,12 +734,15 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * `open NAME`: starts it when stopped. Linux: the browser. Windows: FreeRDP (a password file mode 600 is read once and removed), or --web for the browser viewer.
+	 * Opens a VM (`vm open NAME`); it is started first when stopped.
 	 *
-	 * @param name The name.
-	 * @param web The web.
-	 * @param fullscreen The fullscreen.
-	 * @return The result.
+	 * Linux: the browser. Windows: FreeRDP (a password file mode 600 is read once and removed), or --web for the browser viewer.
+	 *
+	 * @param name The VM name.
+	 * @param web true to use the browser viewer for Windows.
+	 * @param fullscreen true to open the FreeRDP window full screen.
+	 *
+	 * @return The recorded result: ok, failed (the VM did not answer or the viewer did not start) or a failure when the VM, the engine, the FreeRDP client or the stored password is missing.
 	 */
 	function open( name, web, fullscreen ) {
 		var cmd = "vm open";
@@ -728,9 +779,9 @@ class extends="bxos.core.BaseModel" {
 
 	// ---- views ----
 	/**
-	 * List.
+	 * Lists the VMs with their state, size and address (`vm list`).
 	 *
-	 * @return The result.
+	 * @return The recorded result: ok, with data { vms }.
 	 */
 	function list() {
 		var cmd = "vm list";
@@ -748,10 +799,11 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * Status.
+	 * Shows the state of one VM (`vm status NAME`); without a name it lists them all.
 	 *
-	 * @param name The name.
-	 * @return The result.
+	 * @param name The VM name, or "".
+	 *
+	 * @return The recorded result: ok with the state, size and address, or a failure when there is no such VM.
 	 */
 	function status( name ) {
 		if ( !len( arguments.name ) ) return list( false );
@@ -764,10 +816,11 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * Size.
+	 * Shows how much disk the data of one VM, or of all VMs, uses (`vm size`).
 	 *
-	 * @param name The name.
-	 * @return The result.
+	 * @param name The VM name, or "" for all.
+	 *
+	 * @return The recorded result: ok, with data { vms, total_kb }, or a precondition failure when there is no such VM.
 	 */
 	function size( name ) {
 		var cmd = "vm size";
@@ -787,11 +840,12 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * Info.
+	 * Shows the details of one VM (`vm info NAME`).
 	 *
-	 * @param name The name.
-	 * @param showPassword The showPassword.
-	 * @return The result.
+	 * @param name The VM name.
+	 * @param showPassword true to show the stored password; otherwise only the command that shows it.
+	 *
+	 * @return The recorded result: ok, with the details as data, or a failure when there is no such VM.
 	 */
 	function info( name, showPassword ) {
 		var cmd = "vm info";
@@ -809,13 +863,14 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * `remove NAME [--keep-data]`: the container, and unless --keep-data the data folder, the password and the record.
+	 * Removes a VM (`vm remove NAME`): the container, and unless --keep-data the data folder, the password and the record. The shared folder is never touched.
 	 *
-	 * @param name The name.
-	 * @param keepData The keepData.
-	 * @param yes The yes.
-	 * @param dryRun The dryRun.
-	 * @return The result.
+	 * @param name The VM name.
+	 * @param keepData true to keep the data, the password and the record.
+	 * @param yes true to remove it; without it the plan is recorded.
+	 * @param dryRun true to only show the plan.
+	 *
+	 * @return The recorded result: ok, a plan, or failed (the container or the data could not be removed), or a failure when there is no such VM or no engine.
 	 */
 	function remove( name, keepData, yes, dryRun ) {
 		var cmd = "vm remove";

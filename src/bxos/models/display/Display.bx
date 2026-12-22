@@ -35,25 +35,71 @@ class extends="bxos.core.BaseModel" {
 		return this;
 	}
 
+	/**
+	 * Gives the config home folder (~/.config, or BXOS_CONFIG_HOME).
+	 *
+	 * @return The path.
+	 */
 	function cfg() { return variables.config.cfgHome(); }
+	/**
+	 * Gives the file that remembers what you set: ~/.config/bxos/display.json.
+	 *
+	 * @return The path.
+	 */
 	function stateFile() { return cfg() & "/bxos/display.json"; }
+	/**
+	 * Gives the generated Hyprland file: ~/.config/bxos/theme/monitors.lua.
+	 *
+	 * @return The path.
+	 */
 	function monitorsFile() { return cfg() & "/bxos/theme/monitors.lua"; }
 
+	/**
+	 * Says whether a Hyprland session with hyprctl is there.
+	 *
+	 * @return True when both are.
+	 */
 	function inHyprland() { return new bxos.util.Desktop().inHyprland() && variables.proc.has( "hyprctl" ); }
+	/**
+	 * Says whether a monitor name is a laptop panel (eDP, LVDS or DSI).
+	 *
+	 * @param name The monitor name, for example "eDP-1".
+	 *
+	 * @return True for a laptop panel.
+	 */
 	function internal( name ) { return reFind( "^(eDP|LVDS|DSI)-", arguments.name ) > 0; }
+	/**
+	 * Says whether a monitor name has only letters, digits, dot, underscore and dash.
+	 *
+	 * @param name The monitor name.
+	 *
+	 * @return True when it is safe to use in a file.
+	 */
 	function safeName( name ) { return reFind( "^[A-Za-z0-9._-]+$", arguments.name ) > 0; }
 
 	// ---- state ----
+	/**
+	 * Reads the saved display settings.
+	 *
+	 * @return A struct { monitors, mirror, laptop }; monitors and mirror are empty and laptop is "on" when nothing was saved.
+	 */
 	function readState() {
 		return new bxos.util.JsonStore().read( stateFile(), { monitors: {}, mirror: {}, laptop: "on" } );
 	}
 
+	/**
+	 * Gives the file that keeps the settings from before the last change: ~/.config/bxos/display-prev.json.
+	 *
+	 * @return The path.
+	 */
 	function prevFile() { return cfg() & "/bxos/display-prev.json"; }
 
 	/**
 	 * Saves the display settings. What was saved before is kept in display-prev.json, so `display revert` can go back.
 	 *
-	 * @param s The settings struct.
+	 * @param s The settings struct { monitors, mirror, laptop }.
+	 *
+	 * @return Nothing.
 	 */
 	function writeState( s ) {
 		var store = new bxos.util.JsonStore();
@@ -152,6 +198,13 @@ class extends="bxos.core.BaseModel" {
 		return arguments.m;
 	}
 
+	/**
+	 * Says whether a monitor name is one this machine has. When no monitors can be read, any safe name counts.
+	 *
+	 * @param name The monitor name.
+	 *
+	 * @return True when the monitor is known.
+	 */
 	function known( name ) {
 		var ms = monitors();
 		if ( !ms.len() ) return safeName( arguments.name );
@@ -160,6 +213,13 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	// ---- the generated Hyprland file ----
+	/**
+	 * Builds the text of monitors.lua from the saved settings: one hl.monitor table per monitor (disabled ones as disabled = true), then the mirror rows.
+	 *
+	 * @param s The settings struct { monitors, mirror, laptop }.
+	 *
+	 * @return The Lua file text.
+	 */
 	function lua( s ) {
 		var rows = [];
 		var names = structKeyArray( s.monitors );
@@ -185,11 +245,12 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * Writes monitors.lua and reloads Hyprland. Returns "reloaded", "written" (no Hyprland running) or "failed".
+	 * Writes monitors.lua through the config service and reloads Hyprland.
+	 * An edited file that cannot be written gives "failed".
 	 *
-	 * @param s The s.
+	 * @param s The settings struct { monitors, mirror, laptop }.
 	 *
-	 * @return The result.
+	 * @return "reloaded", "written" (no Hyprland running) or "failed".
 	 */
 	function applyHyprland( s ) {
 		var e = { name: "display-monitors", target: monitorsFile(), mode: "644", content: lua( arguments.s ) };
@@ -201,16 +262,27 @@ class extends="bxos.core.BaseModel" {
 	/**
 	 * Applies the saved state to the desktop in use. Returns a text for the "applied" map.
 	 *
-	 * @param s The s.
-	 * @param dry True to show what would be done without changing anything.
+	 * @param s The settings struct { monitors, mirror, laptop }.
+	 * @param dry True to show what would be done without changing anything (default false).
 	 *
-	 * @return The result.
+	 * @return The text: "would write ..." for a dry run, otherwise "reloaded", "written" or "failed".
 	 */
 	function applyAll( s, dry = false ) {
 		if ( arguments.dry ) return "would write " & monitorsFile() & ( inHyprland() ? " and run hyprctl reload" : "" );
 		return applyHyprland( arguments.s );
 	}
 
+	/**
+	 * Builds the successful result of a setting command.
+	 *
+	 * @param setting The setting name, for example "scale".
+	 * @param value What was set, for people.
+	 * @param applied A struct of what was applied, shown as lines "key: value".
+	 * @param notes An array of notes, each shown as "note: ...".
+	 * @param dry True for a dry run.
+	 *
+	 * @return The recorded result struct (ok) with data { setting, value, applied, notes }.
+	 */
 	function result( setting, value, applied, notes, dry ) {
 		var data = { setting: arguments.setting, value: arguments.value, applied: arguments.applied, notes: arguments.notes };
 		var lines = [ arguments.setting & ": " & arguments.value ];
@@ -220,6 +292,11 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	// ---- commands ----
+	/**
+	 * Lists the monitors and the saved settings for `display list` and `display status`.
+	 *
+	 * @return The recorded result struct (ok) with data { monitors, saved }.
+	 */
 	function listCommand() {
 		var ms = monitors();
 		var s = readState();
@@ -229,11 +306,28 @@ class extends="bxos.core.BaseModel" {
 		return variables.out.say( "ok", { monitors: ms, saved: s }, false, lines );
 	}
 
+	/**
+	 * Gets the saved entry of a monitor, adding an empty one when there is none.
+	 *
+	 * @param s The settings struct { monitors, mirror, laptop }.
+	 * @param name The monitor name.
+	 *
+	 * @return The entry struct, which changes the settings struct when it is edited.
+	 */
 	function entry( s, name ) {
 		if ( !structKeyExists( arguments.s.monitors, arguments.name ) ) arguments.s.monitors[ arguments.name ] = {};
 		return arguments.s.monitors[ arguments.name ];
 	}
 
+	/**
+	 * Handles `display scale|rotate|mode|vrr|hdr|position NAME VALUE`: checks the value, saves it and applies it.
+	 *
+	 * @param verb scale, rotate, mode, vrr, hdr or position.
+	 * @param args The words after the verb: the monitor name and the value.
+	 * @param dry True to show what would be done without saving.
+	 *
+	 * @return The recorded result struct: ok, a usage failure for a bad value, or a precondition for an unknown monitor.
+	 */
 	function monitorCommand( verb, args, dry ) {
 		if ( arguments.args.len() != 2 ) return variables.out.fail( "usage", "Usage: bxos display " & arguments.verb & " NAME VALUE (names: bxos display list)");
 		var name = arguments.args[ 1 ];
@@ -264,6 +358,14 @@ class extends="bxos.core.BaseModel" {
 		return result( arguments.verb, name & " " & value, { desktop: applyAll( s, arguments.dry ) }, [], arguments.dry );
 	}
 
+	/**
+	 * Handles `display mirror on|off`: mirrors the laptop panel onto every external monitor, or stops.
+	 *
+	 * @param args The words after `mirror`: on or off.
+	 * @param dry True to show what would be done without saving.
+	 *
+	 * @return The recorded result struct: ok, a usage failure, or a precondition when there is no laptop panel or no external monitor.
+	 */
 	function mirrorCommand( args, dry ) {
 		var v = arguments.args.len() == 1 ? arguments.args[ 1 ] : "";
 		if ( v != "on" && v != "off" ) return variables.out.fail( "usage", "Usage: bxos display mirror ... (bxos help display lists every form)");
@@ -282,6 +384,15 @@ class extends="bxos.core.BaseModel" {
 		return result( "mirror", v, { desktop: applyAll( s, arguments.dry ) }, [], arguments.dry );
 	}
 
+	/**
+	 * Handles `display laptop on|off`: turns the laptop panel off or back on.
+	 * Turning it off is refused when no other monitor would be left on.
+	 *
+	 * @param args The words after `laptop`: on or off.
+	 * @param dry True to show what would be done without saving.
+	 *
+	 * @return The recorded result struct: ok, a usage failure, or a precondition.
+	 */
 	function laptopCommand( args, dry ) {
 		var v = arguments.args.len() == 1 ? arguments.args[ 1 ] : "";
 		if ( v != "on" && v != "off" ) return variables.out.fail( "usage", "Usage: bxos display laptop ... (bxos help display lists every form)");
@@ -535,6 +646,11 @@ class extends="bxos.core.BaseModel" {
 		return variables.out.say( "ok", { screens: shown, seconds: secs }, false, [ "named " & shown.len() & " screens for " & secs & " s each" ], arguments.dry );
 	}
 
+	/**
+	 * Shows the same as `display list`.
+	 *
+	 * @return The recorded result struct (ok) with data { monitors, saved }.
+	 */
 	function status() { return listCommand(); }
 
 	/**

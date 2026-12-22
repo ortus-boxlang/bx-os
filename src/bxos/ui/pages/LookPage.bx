@@ -1,12 +1,14 @@
-// The Look page of the Control Center: how the desktop looks, as one list of settings with a picture of the bar on top.
-//   Bar     top bar layout (Minimal, Standard, Dense), battery percentage, clock format, the key that hides the bar
-//   Colors  the color theme (Enter opens the Themes page, the bigger selector)
-//   Apps    app grid style (Launchpad or Terminal-style) and the dock
-//   Screen  the screensaver on or off, and when it starts and the screen locks
-//   Fonts   the coding font (terminals), the interface font (bar, panels, GTK apps) and how text is drawn
-// Up and Down pick a setting, + and Right (or Space, or Enter) change it to the next value and - to the previous one (a text setting asks, a link opens its page). A change is a
-// bxos command like any other in the Control Center: the plan (the command with --dry-run) first, then a y runs it. Values come from LookData.
-//   id() title() icon() load() state() keys() paint( kit, x, y, w, h, tick, phase ) onKey( key ) act( hit ) onScroll( dir ) usesLeft()
+/**
+ * The Look page of the Control Center: how the desktop looks, as one list of settings with a picture of the bar on top.
+ *   Bar     top bar layout (Minimal, Standard, Dense), battery percentage, clock format, the key that hides the bar
+ *   Colors  the color theme (Enter opens the Themes page, the bigger selector)
+ *   Apps    app grid style (Launchpad or Terminal-style) and the dock
+ *   Screen  the screensaver on or off, and when it starts and the screen locks
+ *   Fonts   the coding font (terminals), the interface font (bar, panels, GTK apps) and how text is drawn
+ * Up and Down pick a setting, + and Right (or Space, or Enter) change it to the next value and - to the previous one (a text setting asks, a link opens its page). A change is a
+ * bxos command like any other in the Control Center: the plan (the command with --dry-run) first, then a y runs it. Values come from LookData.
+ *   id() title() icon() load() state() keys() paint( kit, x, y, w, h, tick, phase ) onKey( key ) act( hit ) onScroll( dir ) usesLeft()
+ */
 class extends="bxos.ui.BaseUi" {
 	/**
 	 * Makes the Look page.
@@ -27,11 +29,36 @@ class extends="bxos.ui.BaseUi" {
 		return this;
 	}
 
+	/**
+	 * The id of this page.
+	 *
+	 * @return The page id, "look".
+	 */
 	function id() { return "look"; }
+	/**
+	 * The title of this page.
+	 *
+	 * @return The title text, "Look".
+	 */
 	function title() { return "Look"; }
+	/**
+	 * The icon name of this page, from the registry of page icons.
+	 *
+	 * @return The icon name.
+	 */
 	function icon() { return new bxos.ui.app.ControlCenterPages().icon( "look" ); }
+	/**
+	 * Tells the Control Center whether the page uses the Left key itself. It does not: Left goes to the sidebar.
+	 *
+	 * @return False.
+	 */
 	function usesLeft() { return false; }
 
+	/**
+	 * Reads the current look settings from LookData.
+	 *
+	 * @return This object.
+	 */
 	function load() {
 		variables.look = variables.data.load();
 		variables.loaded = true;
@@ -66,20 +93,43 @@ class extends="bxos.ui.BaseUi" {
 		];
 	}
 
+	/**
+	 * Describes the page for `bxos tui look --json`.
+	 *
+	 * @return A struct { rows, items, cursor, look }: items is the list of { group, id, label, kind, value } and look the settings read (the defaults before load).
+	 */
 	function state() {
 		var items = rows().map( function( r ) { return { group: r.group, id: r.id, label: r.label, kind: r.kind, value: r.value }; } );
 		return { rows: items.len(), items: items, cursor: variables.cursor, look: variables.loaded ? variables.look : variables.data.defaults() };
 	}
 
+	/**
+	 * Builds the keys of the page: Up and Down (or k and j) move, - goes to the previous value, + and Right to the next, Enter and Space change, r refreshes.
+	 * Left is the Control Center's own (it goes to the sidebar).
+	 *
+	 * @return A bxos.ui.app.KeyMap.
+	 */
 	function keyMap() {
 		// Left is the Control Center's own (it goes to the sidebar), so the previous value is on - and the next on + and Right
 		return new bxos.ui.app.KeyMap().bind( "↑↓", [ "Up", "k" ], "move", "up" ).bind( "", [ "Down", "j" ], "", "down" ).bind( "-+", "-", "previous", "prev" ).bind( "", [ "+", "Right" ], "", "next" )
 		.bind( "Enter", [ "Enter", " " ], "change", "do" ).bind( "r", "r", "refresh", "refresh" );
 	}
 
+	/**
+	 * Gives the key hints shown under the page.
+	 *
+	 * @return The hints of the key map.
+	 */
 	function keys() { return keyMap().hints(); }
 
-	// The command for the next (d = 1) or previous (d = -1) value of a setting, as an intent the Control Center runs after the plan box.
+	/**
+	 * Builds the command for the next or previous value of the selected setting, as an intent the Control Center runs after the plan box.
+	 * A choice steps through its values and wraps round; a toggle flips; the clock format asks for text; the toggle shortcut and the theme go to their pages.
+	 *
+	 * @param d 1 for the next value, -1 for the previous one.
+	 *
+	 * @return An intent struct: { action: "cli", title, args }, { action: "ask", title, prompt, make }, { action: "goto", page }, or an empty struct.
+	 */
 	function change( d ) {
 		var l = variables.loaded ? variables.look : variables.data.defaults();
 		var r = rows()[ variables.cursor ];
@@ -127,15 +177,56 @@ class extends="bxos.ui.BaseUi" {
 		return {};
 	}
 
-	// The label (or the family itself) and id of a font family in a list.
+	/**
+	 * Gives the label of a font family in a list.
+	 *
+	 * @param family The font family.
+	 * @param list An array of fonts { family, id, label }.
+	 *
+	 * @return The label, or the family itself when it is not in the list.
+	 */
 	function fontLabel( family, list ) { for ( var f in arguments.list ) if ( f.family == arguments.family ) return f.label; return arguments.family; }
+	/**
+	 * Gives the id of a font family in a list.
+	 *
+	 * @param family The font family.
+	 * @param list An array of fonts { family, id, label }.
+	 *
+	 * @return The id, or the family itself when it is not in the list.
+	 */
 	function fontId( family, list ) { for ( var f in arguments.list ) if ( f.family == arguments.family ) return f.id; return arguments.family; }
 
-	// The screensaver timings the page steps through: [ screensaver, lock ] seconds.
+	/**
+	 * Lists the screensaver timings the page steps through.
+	 *
+	 * @return An array of [ screensaver, lock ] pairs, in seconds.
+	 */
 	function timings() { return [ [ 150, 300 ], [ 300, 600 ], [ 600, 1200 ], [ 900, 1800 ] ]; }
+	/**
+	 * Writes a number of seconds as minutes for the page.
+	 *
+	 * @param n The seconds; 0 means never.
+	 *
+	 * @return "never", or "N min".
+	 */
 	function minutes( n ) { return arguments.n == 0 ? "never" : ( arguments.n / 60 ) & " min"; }
+	/**
+	 * Writes a screensaver timing for people, such as "2.5 min, lock 5 min".
+	 *
+	 * @param screensaver The seconds until the screensaver starts, 0 for never.
+	 * @param lock The seconds until the screen locks, 0 for never.
+	 *
+	 * @return The text.
+	 */
 	function timingLabel( screensaver, lock ) { return minutes( arguments.screensaver ) & ", lock " & minutes( arguments.lock ); }
 
+	/**
+	 * Handles a key: moves the cursor, refreshes, or changes the selected setting.
+	 *
+	 * @param key The key name.
+	 *
+	 * @return An intent struct from change(), or an empty struct when the key only moved the cursor or did nothing.
+	 */
 	function onKey( key ) {
 		var what = keyMap().match( arguments.key );
 		var n = rows().len();
@@ -147,12 +238,26 @@ class extends="bxos.ui.BaseUi" {
 		return {};
 	}
 
+	/**
+	 * Handles a click: a click on a row selects it, a click on its value also changes it.
+	 *
+	 * @param hit The hit struct of the click: { kind: "row" or "do", n: the row number }.
+	 *
+	 * @return An intent struct from change(), or an empty struct.
+	 */
 	function act( hit ) {
 		if ( arguments.hit.kind == "row" ) { variables.cursor = arguments.hit.n; return {}; }
 		if ( arguments.hit.kind == "do" ) { variables.cursor = arguments.hit.n; return change( 1 ); }
 		return {};
 	}
 
+	/**
+	 * Handles the mouse wheel as the Up or Down key.
+	 *
+	 * @param dir "up" or anything else for down.
+	 *
+	 * @return An empty struct.
+	 */
 	function onScroll( dir ) { return onKey( arguments.dir == "up" ? "Up" : "Down" ); }
 
 	// ---------------------------------------------------------------- drawing

@@ -18,6 +18,13 @@
  * Overrides for tests: BXOS_MAIL_API (replaces http://127.0.0.1:UIPORT), BXOS_DATA_HOME.
  */
 class extends="bxos.core.BaseModel" {
+	/**
+	 * Creates the model.
+	 *
+	 * @param runner A command runner for tests (default "": run real programs).
+	 *
+	 * @return This object.
+	 */
 	function init( runner = "" ) {
 		variables.out = outcome();
 		variables.environ = new bxos.util.Env();
@@ -27,42 +34,109 @@ class extends="bxos.core.BaseModel" {
 		return this;
 	}
 
+	/**
+	 * Gives the container image of the catcher.
+	 *
+	 * @return "axllent/mailpit".
+	 */
 	function image() { return "axllent/mailpit"; }
+	/**
+	 * Gives the container name.
+	 *
+	 * @return "bxos-mail".
+	 */
 	function container() { return "bxos-mail"; }
+	/**
+	 * Gives the folder of the stored mail and the meta file: BXOS_DATA_HOME/mail, else ~/.local/share/bxos/mail.
+	 *
+	 * @return The path.
+	 */
 	function dir() { return variables.environ.data( "mail" ); }
+	/**
+	 * Gives the file that remembers how the catcher was started.
+	 *
+	 * @return The path of meta.json in the mail folder.
+	 */
 	function metaFile() { return dir() & "/meta.json"; }
 
+	/**
+	 * Reads what the last `start` remembered.
+	 *
+	 * @return A struct { smtp, ui, keep, image, created } as saved, or an empty struct when nothing was saved.
+	 */
 	function meta() {
 		return new bxos.util.JsonStore().load( metaFile() );
 	}
 
+	/**
+	 * Gives the SMTP port of the catcher.
+	 *
+	 * @return The saved port, or 1025.
+	 */
 	function smtpPort() { var m = meta(); return structKeyExists( m, "smtp" ) ? m.smtp : 1025; }
+	/**
+	 * Gives the port of the web inbox and API.
+	 *
+	 * @return The saved port, or 8025.
+	 */
 	function uiPort() { var m = meta(); return structKeyExists( m, "ui" ) ? m.ui : 8025; }
 
-	// The web UI and API address, without a trailing slash.
+	/**
+	 * Gives the web UI and API address, without a trailing slash: BXOS_MAIL_API when set, else http://127.0.0.1:UIPORT.
+	 *
+	 * @return The address.
+	 */
 	function base() {
 		var forced = new bxos.util.Env().named( "mailApi", "" );
 		return len( forced ) ? reReplace( forced, "/+$", "" ) : "http://127.0.0.1:" & uiPort();
 	}
 
 	// ---- HTTP to the catcher ----
-	// method GET|POST|DELETE, path starts with /. Returns { ok, status, body }.
+	/**
+	 * Sends an HTTP request to the catcher.
+	 *
+	 * @param method GET, POST or DELETE.
+	 * @param path The path on the catcher, starting with /.
+	 * @param body The request body text (default "").
+	 *
+	 * @return The struct of bxos.util.Http.request: { ok, status, body }.
+	 */
 	function api( method, path, body = "" ) {
 		return variables.http.request( arguments.method, base() & arguments.path, arguments.body );
 	}
 
-	// The parsed JSON of a GET, or { ok:false } when the catcher does not answer.
+	/**
+	 * Reads the JSON of a GET from the catcher.
+	 *
+	 * @param path The path on the catcher, starting with /.
+	 *
+	 * @return A struct { ok: true, data } with the parsed JSON, or { ok: false, status } when the catcher does not answer or the answer is not JSON.
+	 */
 	function getJson( path ) {
 		var r = api( "GET", arguments.path );
 		if ( !r.ok ) return { ok: false, status: r.status };
 		try { return { ok: true, data: jsonDeserialize( r.body ) }; } catch ( any e ) { return { ok: false, status: r.status }; }
 	}
 
+	/**
+	 * Records the failure for a catcher that does not answer.
+	 *
+	 * @param command The command name (not used).
+	 *
+	 * @return The failed result struct (precondition) that says how to start the catcher.
+	 */
 	function notRunning( command ) {
 		return variables.out.fail( "precondition", "The mail catcher is not answering at " & base() & ". Start it with: bxos mail start --yes" );
 	}
 
 	// ---- reading messages (the Control Center page uses these too) ----
+	/**
+	 * Formats a mail address struct as text.
+	 *
+	 * @param a A struct with Name and Address (anything else gives "").
+	 *
+	 * @return "Name <address>", or the address alone when there is no name.
+	 */
 	function addr( a ) {
 		if ( !isStruct( arguments.a ) ) return "";
 		var n = arguments.a.Name ?: "";
@@ -70,14 +144,27 @@ class extends="bxos.core.BaseModel" {
 		return len( n ) ? n & " <" & m & ">" : m;
 	}
 
+	/**
+	 * Formats a list of mail address structs as text.
+	 *
+	 * @param list An array of address structs (anything else gives an empty list).
+	 *
+	 * @return An array of address texts.
+	 */
 	function addrList( list ) {
 		var out = [];
 		if ( isArray( arguments.list ) ) for ( var x in arguments.list ) out.append( addr( x ) );
 		return out;
 	}
 
-	// Rows [ { mid, sender, sender_address, recipient, subject_line, received, bytes, attachment_count, seen, preview } ] newest first, or { error } when the catcher is down.
-	// (The names differ from the API's own On purpose: MatchBox keeps the capitalisation of the first spelling it sees, so `id` would come out as `ID`.)
+	/**
+	 * Lists the messages of the inbox, newest first.
+	 * The row names differ from the API's own on purpose: MatchBox keeps the capitalisation of the first spelling it sees, so `id` would come out as `ID`.
+	 *
+	 * @param limit The most messages to read (default 50).
+	 *
+	 * @return A struct { total, unread, messages } where messages is an array of { mid, sender, sender_address, recipient, subject_line, received, bytes, attachment_count, seen, preview }, or { error: true } when the catcher is down.
+	 */
 	function messages( limit = 50 ) {
 		var g = getJson( "/api/v1/messages?limit=" & int( val( arguments.limit ) ) );
 		if ( !g.ok ) return { error: true };
@@ -92,7 +179,13 @@ class extends="bxos.core.BaseModel" {
 		return { total: g.data.total ?: out.len(), unread: g.data.unread ?: 0, messages: out };
 	}
 
-	// One message: { mid, sender, to_list, cc_list, bcc_list, subject_line, sent, body_text, body_html, files:[{file_name,type,bytes}] } or {} when there is no such message.
+	/**
+	 * Reads one message.
+	 *
+	 * @param id The message id.
+	 *
+	 * @return A struct { mid, sender, to_list, cc_list, bcc_list, subject_line, sent, body_text, body_html, files } where files is an array of { file_name, type, bytes }, or an empty struct when there is no such message.
+	 */
 	function message( id ) {
 		var g = getJson( "/api/v1/message/" & arguments.id );
 		if ( !g.ok ) return {};
@@ -102,12 +195,43 @@ class extends="bxos.core.BaseModel" {
 		return { mid: m.ID ?: arguments.id, sender: addr( m.From ?: {} ), to_list: addrList( m.To ?: [] ), cc_list: addrList( m.Cc ?: [] ), bcc_list: addrList( m.Bcc ?: [] ), subject_line: m.Subject ?: "", sent: m.Date ?: "", body_text: m.Text ?: "", body_html: m.HTML ?: "", files: atts };
 	}
 
+	/**
+	 * Says whether text can be a message id (4 to 64 letters, digits, dashes and underscores).
+	 *
+	 * @param id The text to check.
+	 *
+	 * @return True when it is valid.
+	 */
 	function validId( id ) { return reFind( "^[A-Za-z0-9_-]{4,64}$", arguments.id ) > 0; }
+	/**
+	 * Gives the address that shows one message rendered as a page.
+	 *
+	 * @param id The message id.
+	 *
+	 * @return The address.
+	 */
 	function viewUrl( id ) { return base() & "/view/" & arguments.id & ".html"; }
 
 	// ---- container verbs ----
+	/**
+	 * Says whether a port number is valid for the catcher.
+	 *
+	 * @param p The port.
+	 *
+	 * @return True for a whole number from 1024 to 65535.
+	 */
 	function validPort( p ) { return isNumeric( arguments.p ) && int( val( arguments.p ) ) == val( arguments.p ) && val( arguments.p ) >= 1024 && val( arguments.p ) <= 65535; }
 
+	/**
+	 * Builds the arguments of the container engine's `run` for the catcher.
+	 * With keep the container restarts unless stopped and keeps its inbox in the mail folder; without it the container runs with --rm and no volume. Ports are published on 127.0.0.1 only.
+	 *
+	 * @param smtp The host port for SMTP.
+	 * @param ui The host port for the web inbox.
+	 * @param keep True to keep the inbox between stops.
+	 *
+	 * @return The arguments as an array of strings.
+	 */
 	function runArgs( smtp, ui, keep ) {
 		var a = [ "run", "-d", "--name", container(), "--label", "io.bxos.mail=true" ];
 		if ( arguments.keep ) { a.append( "--restart" ); a.append( "unless-stopped" ); a.append( "-v" ); a.append( dir() & ":/data:Z" ); a.append( "-e" ); a.append( "MP_DATABASE=/data/mailpit.db" ); }
@@ -119,6 +243,17 @@ class extends="bxos.core.BaseModel" {
 		return a;
 	}
 
+	/**
+	 * Starts the mail catcher: runs the container, or starts the stopped one (its mail is kept).
+	 *
+	 * @param smtp The SMTP port; empty for 1025.
+	 * @param ui The web inbox port; empty for 8025.
+	 * @param keep True to keep the inbox between stops.
+	 * @param yes True to apply; without it the plan is recorded.
+	 * @param dry True to show what would change.
+	 *
+	 * @return The result struct: ok (also when it already runs), plan, a precondition (bad ports, ports that are equal, no container engine) or failed.
+	 */
 	function start( smtp, ui, keep, yes, dry ) {
 		var cmd = "mail start";
 		var sp = len( toString( arguments.smtp ) ) ? arguments.smtp : 1025;
@@ -150,7 +285,14 @@ class extends="bxos.core.BaseModel" {
 		return variables.out.say( "ok", data, false, [ "Mail catcher started.", "  SMTP:  127.0.0.1:" & sp & "  (no TLS, any login is accepted)", "  Inbox: http://127.0.0.1:" & up, arguments.keep ? "  Mail is kept in " & dir() & " between stops." : "  Mail is thrown away when it stops. Use --keep to keep it.", "Settings for your app: bxos mail env" ] );
 	}
 
-	// A copy of base with the keys of extra added (the keys of extra win).
+	/**
+	 * Copies a struct and adds the keys of another (the keys of extra win).
+	 *
+	 * @param base The struct to copy.
+	 * @param extra The struct whose keys are added.
+	 *
+	 * @return The new struct.
+	 */
 	function structAppendNew( base, extra ) {
 		var out = {};
 		for ( var k in structKeyArray( arguments.base ) ) out[ k ] = arguments.base[ k ];
@@ -158,6 +300,11 @@ class extends="bxos.core.BaseModel" {
 		return out;
 	}
 
+	/**
+	 * Stops the catcher container. Without --keep its mail is gone with it.
+	 *
+	 * @return The result struct: ok with data { container, stopped, kept }, a precondition (no engine, no container) or failed.
+	 */
 	function stop() {
 		var cmd = "mail stop";
 		if ( !variables.db.engineAvailable() ) return variables.out.fail( "precondition", variables.db.engineCli() & " was not found" );
@@ -169,6 +316,11 @@ class extends="bxos.core.BaseModel" {
 		return variables.out.say( "ok", { container: container(), stopped: true, kept: keep }, false, [ "Stopped " & container() & ( keep ? ". Its mail is kept." : ". Its mail is gone." ) ] );
 	}
 
+	/**
+	 * Shows the container state, the addresses and the message counts.
+	 *
+	 * @return The result struct (ok) with data { container, state, engine, smtp, web, answering, total, unread, keep }.
+	 */
 	function status() {
 		var cmd = "mail status";
 		var engineOk = variables.db.engineAvailable();
@@ -182,6 +334,15 @@ class extends="bxos.core.BaseModel" {
 		return variables.out.say( "ok", data, false, lines );
 	}
 
+	/**
+	 * Removes the catcher container and, unless keepData is true, its stored mail.
+	 *
+	 * @param keepData True to keep the stored mail.
+	 * @param yes True to apply; without it the plan is recorded.
+	 * @param dry True to show what would change.
+	 *
+	 * @return The result struct: ok with data { container, removed, data_deleted }, a plan, a precondition or failed.
+	 */
 	function remove( keepData, yes, dry ) {
 		var cmd = "mail remove";
 		if ( !variables.db.engineAvailable() ) return variables.out.fail( "precondition", variables.db.engineCli() & " was not found" );
@@ -199,6 +360,13 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	// ---- messages ----
+	/**
+	 * Lists the messages for `bxos mail list`.
+	 *
+	 * @param limit The most messages to list; anything not a positive number gives 50.
+	 *
+	 * @return The result struct (ok) with the data of messages(), or a precondition when the catcher does not answer.
+	 */
 	function list( limit ) {
 		var cmd = "mail list";
 		var lim = isNumeric( arguments.limit ) && val( arguments.limit ) > 0 ? int( val( arguments.limit ) ) : 50;
@@ -211,6 +379,13 @@ class extends="bxos.core.BaseModel" {
 		return variables.out.say( "ok", m, false, lines );
 	}
 
+	/**
+	 * Shows one message for `bxos mail show`: headers, text body and attachments.
+	 *
+	 * @param id The message id.
+	 *
+	 * @return The result struct (ok) with the data of message(), a usage result for a bad id, or a precondition when the catcher is down or there is no such message.
+	 */
 	function show( id ) {
 		var cmd = "mail show";
 		if ( !validId( arguments.id ) ) return variables.out.say( "usage", { error: "usage" }, false, [ "Usage: bxos mail show ID   (the ID comes from: bxos mail list)" ] );
@@ -229,6 +404,14 @@ class extends="bxos.core.BaseModel" {
 		return variables.out.say( "ok", m, false, lines );
 	}
 
+	/**
+	 * Deletes every message of the inbox (the catcher keeps running).
+	 *
+	 * @param yes True to apply; without it the plan is recorded.
+	 * @param dry True to show what would change.
+	 *
+	 * @return The result struct: ok with data { deleted }, a plan, a precondition when the catcher is down, or failed.
+	 */
 	function clear( yes, dry ) {
 		var cmd = "mail clear";
 		var m = messages( 1 );
@@ -240,6 +423,15 @@ class extends="bxos.core.BaseModel" {
 		return variables.out.say( "ok", { deleted: m.total }, false, [ "Deleted " & m.total & " messages." ] );
 	}
 
+	/**
+	 * Deletes one message.
+	 *
+	 * @param id The message id.
+	 * @param yes True to apply; without it the plan is recorded.
+	 * @param dry True to show what would change.
+	 *
+	 * @return The result struct: ok with data { mid, deleted }, a plan, a usage result for a bad id, a precondition or failed.
+	 */
 	function deleteOne( id, yes, dry ) {
 		var cmd = "mail delete";
 		if ( !validId( arguments.id ) ) return variables.out.say( "usage", { error: "usage" }, false, [ new bxos.models.help.CommandSpec().usage( "mail delete" ) ] );
@@ -251,11 +443,24 @@ class extends="bxos.core.BaseModel" {
 		return variables.out.say( "ok", { mid: arguments.id, deleted: true }, false, [ "Deleted the message." ] );
 	}
 
-	// Deletes the given message ids (the Control Center uses this). Returns true on success.
+	/**
+	 * Deletes the given messages (the Control Center uses this).
+	 *
+	 * @param ids An array of message ids.
+	 *
+	 * @return True on success.
+	 */
 	function deleteIds( ids ) {
 		return api( "DELETE", "/api/v1/messages", jsonSerialize( { IDs: arguments.ids } ) ).ok;
 	}
 
+	/**
+	 * Opens the web inbox, or one message rendered as a page, in the browser with xdg-open.
+	 *
+	 * @param id The message id; empty opens the inbox.
+	 *
+	 * @return The result struct: ok with data { url }, a usage result for a bad id, or a precondition when xdg-open cannot run.
+	 */
 	function openUi( id ) {
 		var cmd = "mail open";
 		if ( len( arguments.id ) && !validId( arguments.id ) ) return variables.out.say( "usage", { error: "usage" }, false, [ new bxos.models.help.CommandSpec().usage( "mail open" ) ] );
@@ -266,6 +471,14 @@ class extends="bxos.core.BaseModel" {
 		return variables.out.say( "ok", { url: url }, false, [ "Opened " & url ] );
 	}
 
+	/**
+	 * Sends one sample message through the catcher's API so you can see the inbox work.
+	 *
+	 * @param to The recipient address; empty gives you@example.test.
+	 * @param subject The subject; empty gives "Test mail from BxOS".
+	 *
+	 * @return The result struct: ok with data { recipient, subject_line }, a precondition when the catcher is down, or failed.
+	 */
 	function test( to, subject ) {
 		var cmd = "mail test";
 		var probe = messages( 1 );
@@ -278,6 +491,11 @@ class extends="bxos.core.BaseModel" {
 		return variables.out.say( "ok", { recipient: rcpt, subject_line: subj }, false, [ "Sent a test message to " & rcpt & ". See it with: bxos mail list" ] );
 	}
 
+	/**
+	 * Lists the SMTP settings to put in an app, for several stacks.
+	 *
+	 * @return The result struct (ok) with data { host, port, web, settings } where settings is an array of { stack, lines }.
+	 */
 	function envLines() {
 		var port = smtpPort();
 		var settings = [

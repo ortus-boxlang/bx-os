@@ -1,14 +1,21 @@
-// The screensaver's effects: each paints one frame on the canvas through a TuiKit, from the frame number alone, so a frame can be drawn
-// again (and tested with tui.render_to_string) without any state. Everything follows the theme: the kit's palette and the About logo's.
-//   fx = new bxos.models.screensaver.ScreensaverEffects()
-//   fx.names()                      sweep laptop rain clock stars logo
-//   fx.paint( kit, name, frame )    frame: { tick, width, height, now, logo: { type, text, path }, pixels: [], colors: {} }
-//     tick    the frame number (about 15 a second)
-//     now     the time the clock shows
-//     logo    ScreensaverConfig's logo; pixels is the image logo read once as rows of [ r, g, b, a ] (empty for a text logo)
-//     colors  the theme's parsed colors.toml (Palette.colorsOf), for the laptop; {} gives the brand colours
-// Burn-in: every effect moves, and the still ones (the laptop, the BXOS sweep) drift a few cells over time.
+/**
+ * The screensaver's effects: each paints one frame on the canvas through a TuiKit, from the frame number alone, so a frame can be drawn
+ * again (and tested with tui.render_to_string) without any state. Everything follows the theme: the kit's palette and the About logo's.
+ *   fx = new bxos.models.screensaver.ScreensaverEffects()
+ *   fx.names()                      sweep laptop rain clock stars logo
+ *   fx.paint( kit, name, frame )    frame: { tick, width, height, now, logo: { type, text, path }, pixels: [], colors: {} }
+ *     tick    the frame number (about 15 a second)
+ *     now     the time the clock shows
+ *     logo    ScreensaverConfig's logo; pixels is the image logo read once as rows of [ r, g, b, a ] (empty for a text logo)
+ *     colors  the theme's parsed colors.toml (Palette.colorsOf), for the laptop; {} gives the brand colours
+ * Burn-in: every effect moves, and the still ones (the laptop, the BXOS sweep) drift a few cells over time.
+ */
 class ScreensaverEffects {
+	/**
+	 * Creates the effects, with an empty cache of figlet art and laptop cells.
+	 *
+	 * @return The effects.
+	 */
 	function init() {
 		variables.figlet = new bxos.ui.Figlet();
 		variables.art = {};
@@ -16,8 +23,25 @@ class ScreensaverEffects {
 		return this;
 	}
 
+	/**
+	 * Lists the effects.
+	 *
+	 * @return An array of effect names: sweep, laptop, rain, clock, stars, logo.
+	 */
 	function names() { return [ "sweep", "laptop", "rain", "clock", "stars", "logo" ]; }
+	/**
+	 * Tells whether a name is an effect.
+	 *
+	 * @param name The effect name.
+	 *
+	 * @return True when it is one of names().
+	 */
 	function known( name ) { return arrayFind( names(), arguments.name ) > 0; }
+	/**
+	 * Describes each effect in one line.
+	 *
+	 * @return A struct of effect name to its description.
+	 */
 	function describe() {
 		return {
 			sweep: "BXOS in DOS Rebel with a gradient sweeping across it",
@@ -29,6 +53,15 @@ class ScreensaverEffects {
 		};
 	}
 
+	/**
+	 * Paints one frame of an effect on the canvas, after clearing it to the background colour.
+	 *
+	 * @param kit The TuiKit to draw with.
+	 * @param name The effect name; an unknown name leaves the cleared canvas.
+	 * @param frame The frame struct { tick, width, height, now, logo, pixels, colors } described on the class.
+	 *
+	 * @return Nothing.
+	 */
 	function paint( kit, name, frame ) {
 		var f = arguments.frame;
 		arguments.kit.fillRect( 0, 0, f.width, f.height, arguments.kit.color( "CRUST" ) );
@@ -43,26 +76,63 @@ class ScreensaverEffects {
 	}
 
 	// ---- helpers ----
-	// A number from 0 to 1 for a seed, the same every time (so frames can be drawn again).
+	/**
+	 * Gives a number from 0 to 1 for a seed, the same every time (so frames can be drawn again).
+	 *
+	 * @param seed Any number.
+	 *
+	 * @return A number from 0 up to but not including 1.
+	 */
 	function rnd( seed ) {
 		var v = sin( arguments.seed * 12.9898 + 78.233 ) * 43758.5453;
 		return v - floor( v );
 	}
-	// A position that goes from 0 to range and back as t grows: what makes things bounce off the edges.
+	/**
+	 * Gives a position that goes from 0 to range and back as t grows: what makes things bounce off the edges.
+	 *
+	 * @param t The position along the way (grows with the frame).
+	 * @param range The furthest position.
+	 *
+	 * @return A whole number from 0 to range; 0 when range is 0 or less.
+	 */
 	function bounce( t, range ) {
 		if ( arguments.range <= 0 ) return 0;
 		var p = arguments.t % ( 2 * arguments.range );
 		return int( p <= arguments.range ? p : 2 * arguments.range - p );
 	}
-	// The text in DOS Rebel, cached.
+	/**
+	 * Gives the text drawn in the DOS Rebel font, cached.
+	 *
+	 * @param text The text.
+	 *
+	 * @return The art as an array of lines.
+	 */
 	function figletArt( text ) {
 		if ( !structKeyExists( variables.art, arguments.text ) ) variables.art[ arguments.text ] = variables.figlet.render( arguments.text, "dos-rebel" );
 		return variables.art[ arguments.text ];
 	}
+	/**
+	 * Gives the width of figlet art.
+	 *
+	 * @param art The art, an array of lines.
+	 *
+	 * @return The width in cells.
+	 */
 	function artWidth( art ) { return variables.figlet.width( arguments.art ); }
 
-	// Draws figlet art at x, y with the colour of each column from colourAt( i ) (i from 0). Runs of up to four solid characters are drawn as
-	// one gradient; the font's shade characters (its shadow) are dimmed toward the background.
+	/**
+	 * Draws figlet art at x, y with the colour of each column from colourAt( i ) (i from 0).
+	 *
+	 * Runs of up to four solid characters are drawn as one gradient; the font's shade characters (its shadow) are dimmed toward the background.
+	 *
+	 * @param kit The TuiKit to draw with.
+	 * @param x The column of the art's left edge.
+	 * @param y The row of the art's top edge.
+	 * @param art The art, an array of lines.
+	 * @param colourAt A function that takes a column number (from 0) and returns a colour.
+	 *
+	 * @return Nothing.
+	 */
 	function drawArt( kit, x, y, art, colourAt ) {
 		var bg = arguments.kit.color( "CRUST" );
 		var tui = arguments.kit.tui();
@@ -91,7 +161,20 @@ class ScreensaverEffects {
 		}
 	}
 
-	// Text centred under something drawn at x, w cells wide (kept on the screen).
+	/**
+	 * Draws text centred under something drawn at x and w cells wide (kept on the screen). Does nothing when y is off the screen.
+	 *
+	 * @param kit The TuiKit to draw with.
+	 * @param f The frame struct (its width and height are used).
+	 * @param x The column where the thing above starts.
+	 * @param w The width of the thing above, in cells.
+	 * @param y The row for the text.
+	 * @param text The text; it is cut to the screen width.
+	 * @param colour The text colour.
+	 * @param bold True for bold text (default false).
+	 *
+	 * @return Nothing.
+	 */
 	function under( kit, f, x, w, y, text, colour, bold = false ) {
 		if ( arguments.y < 0 || arguments.y >= arguments.f.height ) return;
 		var t = arguments.kit.trunc( arguments.text, arguments.f.width );
@@ -99,10 +182,25 @@ class ScreensaverEffects {
 		arguments.kit.put( tx, arguments.y, t, arguments.colour, "", arguments.bold );
 	}
 
-	// A slow drift of a few cells, so nothing stays on the same pixels for long.
+	/**
+	 * Gives a slow drift of a few cells, so nothing stays on the same pixels for long.
+	 *
+	 * @param tick The frame number.
+	 * @param cells The widest drift in columns; rows drift half as far.
+	 *
+	 * @return A struct { x, y } of offsets in cells.
+	 */
 	function drift( tick, cells ) { return { x: bounce( arguments.tick / 40, arguments.cells ), y: bounce( arguments.tick / 90, max( 1, int( arguments.cells / 2 ) ) ) }; }
 
 	// ---- sweep: BXOS with a gradient sweeping across it ----
+	/**
+	 * Paints the sweep effect: BXOS in DOS Rebel with a gradient and a white band sweeping across it, and the brand tagline under it.
+	 *
+	 * @param kit The TuiKit to draw with.
+	 * @param f The frame struct.
+	 *
+	 * @return Nothing.
+	 */
 	function sweep( kit, f ) {
 		var art = figletArt( "BXOS" );
 		var aw = artWidth( art );
@@ -123,6 +221,13 @@ class ScreensaverEffects {
 	}
 
 	// ---- laptop: the About laptop, a glint crossing its screen ----
+	/**
+	 * Gives the cells of the About laptop logo, cached per colour set.
+	 *
+	 * @param colors The theme's parsed colors.toml; an empty struct gives the brand colours.
+	 *
+	 * @return An array of rows, each an array of cells { ch, fg, bg }.
+	 */
 	function laptopCells( colors ) {
 		var key = structIsEmpty( arguments.colors ) ? "brand" : ( arguments.colors.accent ?: "" ) & ( arguments.colors.background ?: "" );
 		if ( !structKeyExists( variables.laptop, key ) ) {
@@ -132,6 +237,14 @@ class ScreensaverEffects {
 		return variables.laptop[ key ];
 	}
 
+	/**
+	 * Paints the laptop effect: the About laptop with a glint crossing its screen every few seconds, and a caption under it.
+	 *
+	 * @param kit The TuiKit to draw with.
+	 * @param f The frame struct (colors gives the theme).
+	 *
+	 * @return Nothing.
+	 */
 	function laptop( kit, f ) {
 		var k = arguments.kit;
 		var rows = laptopCells( arguments.f.colors ?: {} );
@@ -166,8 +279,21 @@ class ScreensaverEffects {
 	}
 
 	// ---- rain: BoxLang code falling in columns ----
+	/**
+	 * Gives the text that rains down, a line of BoxLang code.
+	 *
+	 * @return The text.
+	 */
 	function rainText() { return "class Dev { function init() { return this; } } println( 'Hello BoxLang' ); var dev = { os: true }; bxos.theme.set(); arrayMap( r => r * 2 ); matchbox native "; }
 
+	/**
+	 * Paints the rain effect: BoxLang code falling in columns of different speed and length, with a bright head and a fading tail.
+	 *
+	 * @param kit The TuiKit to draw with.
+	 * @param f The frame struct.
+	 *
+	 * @return Nothing.
+	 */
 	function rain( kit, f ) {
 		var k = arguments.kit;
 		var text = rainText();
@@ -195,6 +321,14 @@ class ScreensaverEffects {
 	}
 
 	// ---- clock: the time in DOS Rebel, drifting ----
+	/**
+	 * Paints the clock effect: the time in DOS Rebel bouncing around the screen, with the date under it.
+	 *
+	 * @param kit The TuiKit to draw with.
+	 * @param f The frame struct (now is the time shown).
+	 *
+	 * @return Nothing.
+	 */
 	function clock( kit, f ) {
 		var k = arguments.kit;
 		var art = figletArt( timeFormat( arguments.f.now, "HH:mm" ) );
@@ -212,8 +346,23 @@ class ScreensaverEffects {
 	}
 
 	// ---- stars: flying through a starfield ----
+	/**
+	 * Gives how many stars to draw for the screen size.
+	 *
+	 * @param f The frame struct (width and height).
+	 *
+	 * @return A number from 40 to 220.
+	 */
 	function starCount( f ) { return min( 220, max( 40, int( arguments.f.width * arguments.f.height / 28 ) ) ); }
 
+	/**
+	 * Paints the stars effect: flying through a starfield.
+	 *
+	 * @param kit The TuiKit to draw with.
+	 * @param f The frame struct.
+	 *
+	 * @return Nothing.
+	 */
 	function stars( kit, f ) {
 		var k = arguments.kit;
 		var cx = arguments.f.width / 2;
@@ -236,6 +385,14 @@ class ScreensaverEffects {
 	}
 
 	// ---- logo: your text or picture, drifting ----
+	/**
+	 * Paints the logo effect: the image logo in half blocks, or the logo text in DOS Rebel (BXOS when empty), bouncing around the screen.
+	 *
+	 * @param kit The TuiKit to draw with.
+	 * @param f The frame struct (logo says which, pixels holds the image).
+	 *
+	 * @return Nothing.
+	 */
 	function logo( kit, f ) {
 		var k = arguments.kit;
 		var l = arguments.f.logo ?: { type: "text", text: "BXOS" };

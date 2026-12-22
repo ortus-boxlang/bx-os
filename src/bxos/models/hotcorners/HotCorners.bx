@@ -26,16 +26,36 @@ class extends="bxos.core.BaseModel" {
 		return this;
 	}
 
+	/**
+	 * Lists the screen corners.
+	 *
+	 * @return The array top-left, top-right, bottom-left, bottom-right.
+	 */
 	function corners() { return [ "top-left", "top-right", "bottom-left", "bottom-right" ]; }
+	/**
+	 * Lists the actions a corner can run.
+	 *
+	 * @return The array of action names, "none" first.
+	 */
 	function actions() { return [ "none", "overview", "notifications", "desktop", "lock", "launcher", "agents", "themes" ]; }
 	/**
-	 * Mac-like defaults (owner decision 2026-11-15).
+	 * Gives the default action of each corner (Mac-like defaults, owner decision 2026-11-15).
 	 *
-	 * @return The result.
+	 * @return A struct from corner name to action.
 	 */
 	function defaults() { return { "top-left": "overview", "top-right": "notifications", "bottom-left": "desktop", "bottom-right": "lock" }; }
 
+	/**
+	 * Tells where the saved choice is kept.
+	 *
+	 * @return The path of hotcorners.json in the BxOS config folder.
+	 */
 	function file() { return variables.environ.config( "hotcorners.json" ); }
+	/**
+	 * Reads the saved corners.
+	 *
+	 * @return A struct from corner name to action: the defaults, with the saved action for each corner whose saved name is a known action.
+	 */
 	function read() {
 		var c = defaults();
 		if ( fileExists( file() ) ) {
@@ -44,6 +64,13 @@ class extends="bxos.core.BaseModel" {
 		}
 		return c;
 	}
+	/**
+	 * Saves the corners to hotcorners.json, making the folder when needed.
+	 *
+	 * @param c A struct from corner name to action, with every corner.
+	 *
+	 * @return Nothing.
+	 */
 	function write( c ) {
 		directoryCreate( getDirectoryFromPath( file() ), true, true );
 		var o = {};
@@ -52,11 +79,11 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * The command a corner runs under Noctalia, "" for none.
+	 * Gives the command a corner runs under Noctalia.
 	 *
-	 * @param action The action.
+	 * @param action The action name.
 	 *
-	 * @return The result.
+	 * @return The command text, or "" for none or an unknown action.
 	 */
 	function noctaliaCommand( action ) {
 		var m = {
@@ -71,11 +98,11 @@ class extends="bxos.core.BaseModel" {
 		return structKeyExists( m, arguments.action ) ? m[ arguments.action ] : "";
 	}
 	/**
-	 * [ [ path, TOML value ] ] for `noctalia msg config-set`.
+	 * Builds the Noctalia settings for the corners, for `noctalia msg config-set`.
 	 *
-	 * @param c The c.
+	 * @param c A struct from corner name to action, with every corner.
 	 *
-	 * @return The result.
+	 * @return An array of [ path, TOML value ] pairs: hot_corners.enabled, hot_corners.delay_ms (150) and the action (and command) of each corner.
 	 */
 	function noctaliaSettings( c ) {
 		var out = [ [ "hot_corners.enabled", "true" ], [ "hot_corners.delay_ms", "150" ] ];
@@ -89,9 +116,9 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * The [hot_corners] section of Noctalia's config.toml for the saved corners (the starter config carries it).
+	 * Builds the [hot_corners] section of Noctalia's config.toml for the saved corners (the starter config carries it).
 	 *
-	 * @return The result.
+	 * @return An array of the lines of the section.
 	 */
 	function noctaliaToml() {
 		var c = read();
@@ -106,16 +133,21 @@ class extends="bxos.core.BaseModel" {
 		return out;
 	}
 
+	/**
+	 * Tells which desktops can be set.
+	 *
+	 * @return A struct { noctalia }: true when the noctalia program is found.
+	 */
 	function desktops() {
 		return { noctalia: variables.proc.has( "noctalia" ) };
 	}
 
 	/**
-	 * Applies the saved corners; returns { noctalia, notes }.
+	 * Applies corners to the running Noctalia with `noctalia msg config-set`.
 	 *
-	 * @param c The c.
+	 * @param c A struct from corner name to action, with every corner.
 	 *
-	 * @return The result.
+	 * @return A struct { noctalia, notes }: noctalia is "applied", "not running" (a setting was refused) or "skipped" (no Noctalia); notes are lines for people.
 	 */
 	function apply( c ) {
 		var res = { noctalia: "skipped", notes: [] };
@@ -129,6 +161,11 @@ class extends="bxos.core.BaseModel" {
 		return res;
 	}
 
+	/**
+	 * `hotcorners status`: shows what each corner does.
+	 *
+	 * @return The result recorded for the command to print: data { corners, file, saved } and one line per corner.
+	 */
 	function statusCommand() {
 		var c = read();
 		var lines = [];
@@ -136,6 +173,15 @@ class extends="bxos.core.BaseModel" {
 		return variables.out.say( "ok", { corners: c, file: file(), saved: fileExists( file() ) }, false, lines );
 	}
 
+	/**
+	 * `hotcorners set CORNER=ACTION...`: changes the named corners and keeps the others.
+	 *
+	 * @param pairs An array of CORNER=ACTION texts.
+	 * @param yes True when --yes was typed (apply the change).
+	 * @param dry True to show what would be done without changing anything.
+	 *
+	 * @return The result recorded for the command to print; a usage error for no pairs, an unknown corner or an unknown action.
+	 */
 	function setCommand( pairs, yes, dry ) {
 		var c = read();
 		if ( !arguments.pairs.len() ) return variables.out.fail( "usage", "Usage: bxos hotcorners ... (bxos help hotcorners lists every form)");
@@ -149,6 +195,15 @@ class extends="bxos.core.BaseModel" {
 		return change( c, arguments.yes, arguments.dry );
 	}
 
+	/**
+	 * Shows the plan for new corners, or saves them and applies them to Noctalia.
+	 *
+	 * @param c A struct from corner name to action, with every corner.
+	 * @param yes True when --yes was typed (save and apply).
+	 * @param dry True to show what would be done without changing anything.
+	 *
+	 * @return The result recorded for the command to print: data { corners, file } and, once applied, { noctalia, notes }.
+	 */
 	function change( c, yes, dry ) {
 		var summary = [];
 		for ( var k in corners() ) summary.append( k & "=" & arguments.c[ k ] );

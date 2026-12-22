@@ -1,12 +1,21 @@
-// The local AI model catalog (catalog/ai-models.json, packed with BxOS): every model BxOS offers, with what BxOS measured for it
-// (score out of 20 on the BxOS tools test, reply time and speed on a reference 4-core CPU) and its file, size, checksum and licence.
-// `recommend` picks up to three chat models that fit a machine's budget, each with a role:
-//   fastest   the quickest with a score of at least 16
-//   balanced  the best score with a reference reply of at most 3 s (else the fastest of the best scores); offered as the default
-//   capable   the best score, the bigger model on a tie
-// Models BxOS has not tested (`verified: false`) are never picked; `all` lists them, marked, with everything else that fits.
-// BXOS_AI_CATALOG names a catalog file to use instead (the tests use it).
+/**
+ * The local AI model catalog (catalog/ai-models.json, packed with BxOS): every model BxOS offers, with what BxOS measured for it
+ * (score out of 20 on the BxOS tools test, reply time and speed on a reference 4-core CPU) and its file, size, checksum and licence.
+ * `recommend` picks up to three chat models that fit a machine's budget, each with a role:
+ *   fastest   the quickest with a score of at least 16
+ *   balanced  the best score with a reference reply of at most 3 s (else the fastest of the best scores); offered as the default
+ *   capable   the best score, the bigger model on a tie
+ * Models BxOS has not tested (`verified: false`) are never picked; `all` lists them, marked, with everything else that fits.
+ * BXOS_AI_CATALOG names a catalog file to use instead (the tests use it).
+ */
 class AiCatalog {
+	/**
+	 * Loads the catalog.
+	 *
+	 * @param json The catalog text; "" reads BXOS_AI_CATALOG when it names a file, else the catalog packed with BxOS.
+	 *
+	 * @return The catalog.
+	 */
 	function init( string json = "" ) {
 		// BXOS_AI_CATALOG: a catalog file of your own (same schema) in place of the one packed with BxOS
 		var own = new bxos.util.Env().named( "aiCatalog", "" );
@@ -15,30 +24,83 @@ class AiCatalog {
 		return this;
 	}
 
+	/**
+	 * Lists the models.
+	 *
+	 * @param kind A kind such as chat or embeddings; "" for every model.
+	 *
+	 * @return An array of model structs.
+	 */
 	array function models( string kind = "" ) {
 		return variables.data.models.filter( function( m ) { return !len( kind ) || m.kind == kind; } );
 	}
 
+	/**
+	 * Finds a model by id.
+	 *
+	 * @param id The model id.
+	 *
+	 * @return The model struct, or an empty struct when there is none.
+	 */
 	struct function find( required string id ) {
 		for ( var m in variables.data.models ) if ( m.id == arguments.id ) return m;
 		return {};
 	}
 
+	/**
+	 * Gives what the measurements were made with.
+	 *
+	 * @return The tested_with struct of the catalog.
+	 */
 	struct function testedWith() { return variables.data.tested_with; }
 
-	// The memory a model needs: what it used in BxOS's test, or its file, whichever is more, plus 512 MB for the context.
+	/**
+	 * Works out the memory a model needs: what it used in BxOS's test, or its file, whichever is more, plus 512 MB for the context.
+	 *
+	 * @param model A model struct.
+	 *
+	 * @return The memory in MB.
+	 */
 	numeric function needMb( required struct model ) {
 		return max( arguments.model.mem_mb ?: 0, arguments.model.size_mb ) + 512;
 	}
 
+	/**
+	 * Tells whether a model fits a memory budget.
+	 *
+	 * @param model A model struct.
+	 * @param budgetMb The memory available, in MB.
+	 *
+	 * @return True when needMb( model ) is not more than the budget.
+	 */
 	boolean function fits( required struct model, required numeric budgetMb ) {
 		return needMb( arguments.model ) <= arguments.budgetMb;
 	}
 
+	/**
+	 * Gives a model's score on the BxOS tools test.
+	 *
+	 * @param model A model struct.
+	 *
+	 * @return The total score out of 20, or 0 when it was not tested.
+	 */
 	numeric function score( required struct model ) { return ( arguments.model.score ?: {} ).total ?: 0; }
+	/**
+	 * Gives how long a model took to reply on the reference CPU.
+	 *
+	 * @param model A model struct.
+	 *
+	 * @return Seconds, or 999 when it was not measured.
+	 */
 	numeric function replySeconds( required struct model ) { return ( arguments.model.reference ?: {} ).reply_s ?: 999; }
 
-	// The picks for a budget: [ { id, role, default } ], at most three, no model twice (pure).
+	/**
+	 * Picks the models to offer for a budget (pure): the balanced, fastest and capable verified chat models that fit, none twice.
+	 *
+	 * @param budgetMb The memory available, in MB.
+	 *
+	 * @return An array of at most three structs { id, role, default } (default is true for balanced); empty when no verified chat model fits.
+	 */
 	array function recommend( required numeric budgetMb ) {
 		var me = this;
 		var budget = arguments.budgetMb;
@@ -62,7 +124,14 @@ class AiCatalog {
 		return picks.map( function( p ) { p.default = p.role == "balanced"; return p; } );
 	}
 
-	// The model for which better( a, b ) holds against every other one; {} for an empty list.
+	/**
+	 * Finds the model for which better( a, b ) holds against every other one.
+	 *
+	 * @param list An array of model structs.
+	 * @param better A function( a, b ) that is true when a is better than b.
+	 *
+	 * @return The best model, or an empty struct for an empty list.
+	 */
 	private struct function pickBy( required array list, required any better ) {
 		if ( !arguments.list.len() ) return {};
 		var top = arguments.list[ 1 ];
@@ -70,13 +139,23 @@ class AiCatalog {
 		return top;
 	}
 
-	// The default embedding model.
+	/**
+	 * Gives the default embedding model.
+	 *
+	 * @return The model struct, or an empty struct when none is marked default.
+	 */
 	struct function embedding() {
 		for ( var m in models( "embeddings" ) ) if ( m.default ?: false ) return m;
 		return {};
 	}
 
-	// The download URL of a model file on Hugging Face.
+	/**
+	 * Gives the download address of a model file on Hugging Face.
+	 *
+	 * @param model A model struct (repo, and remote_file or file).
+	 *
+	 * @return The address.
+	 */
 	string function url( required struct model ) {
 		return "https://huggingface.co/" & arguments.model.repo & "/resolve/main/" & ( arguments.model.remote_file ?: arguments.model.file );
 	}

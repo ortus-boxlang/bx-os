@@ -1,17 +1,34 @@
-// Tables: `ui.table( columns, rows, opts )` returns the lines.
-//   columns: [ { key, title, align: left|right|center, width (fixed), min, max, grow, wrap: true, format: function( value, row ), style: "accent" or function( value, row ) } ]
-//            A column can be just a key string. Rows are structs (by key) or arrays (by position).
-//   opts:    { border: rounded|plain|heavy|double|ascii|none, header: true, title: "", footer: row, zebra: false, rowLines: false,
-//              width: columns to fit (default: the terminal), padding: 1, empty: "(nothing)", headerStyle: "bold header" }
-// A table wider than the terminal shrinks its widest columns first (never below `min`, default 8 or the natural width) and cuts the text with an ellipsis,
-// or wraps it on a column with wrap: true.
+/**
+ * Tables: `ui.table( columns, rows, opts )` returns the lines.
+ *   columns: [ { key, title, align: left|right|center, width (fixed), min, max, grow, wrap: true, format: function( value, row ), style: "accent" or function( value, row ) } ]
+ *            A column can be just a key string. Rows are structs (by key) or arrays (by position).
+ *   opts:    { border: rounded|plain|heavy|double|ascii|none, header: true, title: "", footer: row, zebra: false, rowLines: false,
+ *              width: columns to fit (default: the terminal), padding: 1, empty: "(nothing)", headerStyle: "bold header" }
+ * A table wider than the terminal shrinks its widest columns first (never below `min`, default 8 or the natural width) and cuts the text with an ellipsis,
+ * or wraps it on a column with wrap: true.
+ * Made by bxos.ui.Ui, which hands its table() call on; bxos.ui.Print.table shapes CommandBox-style data for it.
+ */
 class Table {
+	/**
+	 * Creates the table drawer.
+	 *
+	 * @param ui The bxos.ui.Ui that styles and measures text.
+	 *
+	 * @return The drawer.
+	 */
 	function init( ui ) {
 		variables.ui = arguments.ui;
 		variables.a = arguments.ui.ansi();
 		return this;
 	}
 
+	/**
+	 * Fills in the defaults of the columns.
+	 *
+	 * @param columns An array of column structs or key strings.
+	 *
+	 * @return An array of column structs, each with key, title (default the key), align (default left) and wrap (default false).
+	 */
 	function cols( columns ) {
 		var out = [];
 		for ( var c in arguments.columns ) {
@@ -24,6 +41,17 @@ class Table {
 		return out;
 	}
 
+	/**
+	 * Gives the text of one cell.
+	 *
+	 * A cell can be { value, options }: the value is used. A boolean shows as a check or a dot glyph; a column format function wins.
+	 *
+	 * @param col The column struct.
+	 * @param row The row: a struct (by key) or an array (by position).
+	 * @param idx The column's position, counted from 1 (used for array rows).
+	 *
+	 * @return The cell text.
+	 */
 	function value( col, row, idx ) {
 		var v = "";
 		if ( isArray( arguments.row ) ) v = arguments.idx <= arguments.row.len() ? arguments.row[ arguments.idx ] : "";
@@ -34,7 +62,15 @@ class Table {
 		return isSimpleValue( v ) ? v & "" : serializeJSON( v );
 	}
 
-	// The format of one cell given as { value, options }: "" for a plain value.
+	/**
+	 * Gives the format of one cell given as { value, options }.
+	 *
+	 * @param row The row: a struct (by key) or an array (by position).
+	 * @param idx The column's position, counted from 1 (used for array rows).
+	 * @param col The column struct.
+	 *
+	 * @return The style spec, or "" for a plain value.
+	 */
 	function cellSpec( row, idx, col ) {
 		var v = "";
 		if ( isArray( arguments.row ) ) v = arguments.idx <= arguments.row.len() ? arguments.row[ arguments.idx ] : "";
@@ -43,6 +79,15 @@ class Table {
 		return "";
 	}
 
+	/**
+	 * Draws the table.
+	 *
+	 * @param columns An array of column structs or key strings.
+	 * @param rows An array of rows.
+	 * @param opts The table options listed on the class; drop true replaces the columns on the right by one "..." column on a narrow terminal, and fill true lets a column with grow take the spare width.
+	 *
+	 * @return An array of lines.
+	 */
 	function render( columns, rows, opts = {} ) {
 		var o = arguments.opts;
 		var cs = cols( arguments.columns );
@@ -195,7 +240,15 @@ class Table {
 		return out;
 	}
 
-	// On a terminal too narrow for the columns, the columns on the right are replaced by one "..." column (the others keep their text, shrunk).
+	/**
+	 * Replaces the columns on the right by one "..." column on a terminal too narrow for them (the others keep their text, shrunk).
+	 *
+	 * @param cs The columns, as cols() gives them.
+	 * @param rows The rows.
+	 * @param o The table options.
+	 *
+	 * @return The columns as they were when they fit, else the first ones that fit plus the "..." column.
+	 */
 	function dropColumns( cs, rows, o ) {
 		var border = o.border ?: "rounded";
 		var hasBorder = border != "none";
@@ -223,6 +276,13 @@ class Table {
 		return out;
 	}
 
+	/**
+	 * Flattens one level: a line that is an array is replaced by its lines.
+	 *
+	 * @param lines An array of lines and arrays of lines.
+	 *
+	 * @return An array of lines.
+	 */
 	function flat( lines ) {
 		var out = [];
 		for ( var l in arguments.lines ) { if ( isArray( l ) ) { for ( var m in l ) out.append( m ); } else out.append( l ); }

@@ -51,7 +51,13 @@ class WizardApp {
 		return this;
 	}
 
-	// Every answer back to its default, then the preset on top.
+	/**
+	 * Sets every answer back to its default, then puts the preset on top.
+	 *
+	 * @param preset A struct id -> value; ids that no question has are ignored.
+	 *
+	 * @return This wizard.
+	 */
 	function resetAnswers( preset ) {
 		variables.answers = {};
 		for ( var pg in variables.spec.pages ) {
@@ -66,7 +72,14 @@ class WizardApp {
 		return this;
 	}
 
-	// An imported value in the shape its question wants (a list question given one string, a choice given a list).
+	/**
+	 * Turns an imported value into the shape its question wants (a list question given one string, a choice given a list).
+	 *
+	 * @param id The question id.
+	 * @param value The imported value.
+	 *
+	 * @return The value in the question's shape: a multi question gets a list ("none" and empty text give an empty list), a choice gets the first item of a list; anything else is returned as it came.
+	 */
 	function coerce( id, value ) {
 		for ( var pg in variables.spec.pages ) for ( var q in pg.questions ) {
 			if ( ( q.id ?: "" ) != arguments.id ) continue;
@@ -78,7 +91,11 @@ class WizardApp {
 
 	// ---- the start screen: how to begin ----
 
-	// The ways to begin: the whole wizard, answers imported from a file, and (when there are some) the answers saved last time.
+	/**
+	 * Lists the ways to begin: the whole wizard, answers imported from a file, and (when there are some) the answers saved last time.
+	 *
+	 * @return An array of structs { id, label, help } with the ids new, import and saved.
+	 */
 	function startChoices() {
 		var out = [
 			{ id: "new", label: "New install", help: "Answer the whole wizard from the defaults." },
@@ -89,10 +106,35 @@ class WizardApp {
 		return out;
 	}
 
+	/**
+	 * Gives the highlighted line of the start screen.
+	 *
+	 * @return The 1 based number of the way to begin.
+	 */
 	function startIndex()   { return variables.startIndex; }
+	/**
+	 * Says whether the start screen is asking for the path of an answers file.
+	 *
+	 * @return True while the path is being typed.
+	 */
 	function importing()    { return variables.importing; }
+	/**
+	 * Gives the path typed so far on the import prompt.
+	 *
+	 * @return The path text.
+	 */
 	function importPath()   { return variables.importPath; }
+	/**
+	 * Gives the error of the last import, for the start screen.
+	 *
+	 * @return The text, or "" when there is none.
+	 */
 	function importError()  { return variables.importError; }
+	/**
+	 * Gives the notice line the screens show (where the answers came from, or why storing a key failed).
+	 *
+	 * @return The text, or "".
+	 */
 	function notice()       { return variables.notice; }
 
 	/**
@@ -102,6 +144,11 @@ class WizardApp {
 	 */
 	function warning() { return variables.warning; }
 
+	/**
+	 * Does the highlighted way to begin: a new install goes to the first page, saved answers go to the review, and an import asks for a file path.
+	 *
+	 * @return This wizard.
+	 */
 	function chooseStart() {
 		var c = startChoices()[ variables.startIndex ];
 		if ( c.id == "new" ) { resetAnswers( variables.presets.new ?: {} ); variables.notice = ""; gotoPage( nextVisible( 0 ) ); }
@@ -110,7 +157,12 @@ class WizardApp {
 		return this;
 	}
 
-	// Reads the file with the importer: its answers go on top of the new-install defaults and the review follows.
+	/**
+	 * Reads the file with the importer: its answers go on top of the new-install defaults and the review follows.
+	 * An empty path, a missing importer or a failed import leaves the prompt open with the reason in importError().
+	 *
+	 * @return This wizard.
+	 */
 	function doImport() {
 		var path = trim( variables.importPath );
 		if ( !len( path ) ) { variables.importError = "Type the path of your answers file."; return this; }
@@ -130,6 +182,14 @@ class WizardApp {
 		return this;
 	}
 
+	/**
+	 * Handles a key on the start screen or its import prompt.
+	 * Up and down (or k and j) move, Enter or space does the choice, Escape goes back to the welcome. On the import prompt keys type the path (Backspace and Ctrl+u edit it, Enter imports, Escape closes it).
+	 *
+	 * @param key The key name, or a single character.
+	 *
+	 * @return This wizard.
+	 */
 	function startKey( key ) {
 		if ( variables.importing ) {
 			if ( arguments.key == "Escape" ) { variables.importing = false; variables.importError = ""; }
@@ -212,7 +272,11 @@ class WizardApp {
 		return {};
 	}
 
-	// The answers of the questions that are shown (what the caller acts on).
+	/**
+	 * Gives the answers of the questions that are shown (what the caller acts on).
+	 *
+	 * @return A struct id -> answer, without info questions and hidden questions or pages.
+	 */
 	function finalAnswers() {
 		var out = {};
 		for ( var pg in variables.spec.pages ) {
@@ -222,37 +286,77 @@ class WizardApp {
 		return out;
 	}
 
-	// Whether page n is shown: a page may carry `when` like a question (the app pages appear only for "customize").
+	/**
+	 * Says whether page n is shown: a page may carry `when` like a question (the app pages appear only for "customize").
+	 *
+	 * @param n The 1 based page number.
+	 *
+	 * @return True when the page exists and is shown.
+	 */
 	function pageVisible( n ) { return arguments.n >= 1 && arguments.n <= pageCount() && isVisible( variables.spec.pages[ arguments.n ] ); }
 
-	// The numbers of the pages that are shown, in order.
+	/**
+	 * Lists the numbers of the pages that are shown, in order.
+	 *
+	 * @return An array of page numbers.
+	 */
 	function visiblePages() {
 		var out = [];
 		for ( var i = 1; i <= pageCount(); i++ ) if ( pageVisible( i ) ) out.append( i );
 		return out;
 	}
 
-	// Steps in the progress display: the shown pages plus the review.
+	/**
+	 * Counts the steps in the progress display: the shown pages plus the review.
+	 *
+	 * @return The number of steps.
+	 */
 	function stepCount() { return visiblePages().len() + 1; }
 
-	// The 1-based step of a page number among the shown pages (0 when it is hidden).
+	/**
+	 * Gives the 1-based step of a page number among the shown pages.
+	 *
+	 * @param n The page number.
+	 *
+	 * @return The step, or 0 when the page is hidden.
+	 */
 	function stepOf( n ) {
 		var v = visiblePages();
 		for ( var i = 1; i <= v.len(); i++ ) if ( v[ i ] == arguments.n ) return i;
 		return 0;
 	}
 
+	/**
+	 * Finds the next shown page after a page.
+	 *
+	 * @param from The page number to start after (0 for the beginning).
+	 *
+	 * @return The page number, or 0 when no shown page follows.
+	 */
 	function nextVisible( from ) {
 		for ( var i = arguments.from + 1; i <= pageCount(); i++ ) if ( pageVisible( i ) ) return i;
 		return 0;
 	}
 
+	/**
+	 * Finds the previous shown page before a page.
+	 *
+	 * @param from The page number to start before.
+	 *
+	 * @return The page number, or 0 when no shown page comes before.
+	 */
 	function prevVisible( from ) {
 		for ( var i = arguments.from - 1; i >= 1; i-- ) if ( pageVisible( i ) ) return i;
 		return 0;
 	}
 
-	// What a question starts as: its default, else the first option (choice), none (multi), empty, its default number, no.
+	/**
+	 * Gives what a question starts as: its default, else the first option (choice), none (multi), empty, its default number (else its min), no.
+	 *
+	 * @param q The question struct.
+	 *
+	 * @return The starting answer; "" for a secret or an unknown type.
+	 */
 	function defaultFor( q ) {
 		switch ( q.type ) {
 			case "choice":  return q.keyExists( "default" ) ? q.default : ( q.options.len() ? q.options[ 1 ].value : "" );
@@ -265,17 +369,63 @@ class WizardApp {
 		return "";
 	}
 
+	/**
+	 * Gives the spec the wizard was started with (with the BxOS version added).
+	 *
+	 * @return The spec struct.
+	 */
 	function spec()      { return variables.spec; }
+	/**
+	 * Gives the screen that is showing.
+	 *
+	 * @return welcome, start, page or review.
+	 */
 	function screen()    { return variables.screen; }
+	/**
+	 * Gives the number of the page that is showing.
+	 *
+	 * @return The 1 based page number.
+	 */
 	function pageIndex() { return variables.page; }
+	/**
+	 * Gives the furthest step reached: pages 1 to n, then n + 1 for the review.
+	 *
+	 * @return The step number, 0 before any page.
+	 */
 	function furthest()  { return variables.furthest; }
+	/**
+	 * Gives the focused row of the current page.
+	 *
+	 * @return The 1 based index into rows().
+	 */
 	function focus()     { return variables.focus; }
+	/**
+	 * Gives how the wizard stands.
+	 *
+	 * @return running, done or cancelled.
+	 */
 	function outcome()   { return variables.outcome; }
+	/**
+	 * Gives all answers, shown or not.
+	 *
+	 * @return A struct id -> value.
+	 */
 	function answers()   { return variables.answers; }
+	/**
+	 * Counts the pages of the spec.
+	 *
+	 * @return The number of pages, shown or not.
+	 */
 	function pageCount() { return variables.spec.pages.len(); }
 
-	// The rows of a page, in order: { kind: heading|group|opt|field|info|space, q, i, group }.
-	// q is the question number and i the option number (both 1 based) where they apply.
+	/**
+	 * Lists the rows of a page, in order: { kind: heading|group|opt|field|info|space, q, i, group }.
+	 * q is the question number and i the option number (both 1 based) where they apply.
+	 *
+	 * @param pg The page struct.
+	 *
+	 * @return An array of row structs; questions that are not shown have no rows.
+	 */
 	function rowsOf( pg ) {
 		var out = [];
 		var qn = 0;
@@ -306,22 +456,67 @@ class WizardApp {
 		return out;
 	}
 
-	// The rows of the current page ([] on other screens).
+	/**
+	 * Lists the rows of the current page.
+	 *
+	 * @return An array of rows; empty on other screens.
+	 */
 	function rows() {
 		return variables.screen == "page" ? rowsOf( variables.spec.pages[ variables.page ] ) : [];
 	}
 
+	/**
+	 * Says whether a row can take the focus.
+	 *
+	 * @param row A row struct.
+	 *
+	 * @return True for an option or a field.
+	 */
 	function isFocusable( row ) {
 		return row.kind == "opt" || row.kind == "field";
 	}
 
 	// Typed accessors for answers.
+	/**
+	 * Gives an answer as text.
+	 *
+	 * @param id The question id.
+	 *
+	 * @return The answer as text, or "" when there is none.
+	 */
 	function answerString( id ) { return variables.answers.keyExists( arguments.id ) ? toString( variables.answers[ arguments.id ] ) : ""; }
+	/**
+	 * Gives an answer as a list.
+	 *
+	 * @param id The question id.
+	 *
+	 * @return The answer, or an empty array when there is none.
+	 */
 	function answerList( id )   { return variables.answers.keyExists( arguments.id ) ? variables.answers[ arguments.id ] : []; }
+	/**
+	 * Gives an answer as a number.
+	 *
+	 * @param id The question id.
+	 *
+	 * @return The answer, or 0 when there is none.
+	 */
 	function answerNumber( id ) { return variables.answers.keyExists( arguments.id ) ? variables.answers[ arguments.id ] : 0; }
+	/**
+	 * Gives an answer as true or false.
+	 *
+	 * @param id The question id.
+	 *
+	 * @return True when the answer is true; false when it is not or there is none.
+	 */
 	function answerBool( id )   { return variables.answers.keyExists( arguments.id ) ? variables.answers[ arguments.id ] == true : false; }
 
-	// A readable value for the review screen.
+	/**
+	 * Gives a readable value of an answer for the review screen.
+	 *
+	 * @param q The question struct.
+	 *
+	 * @return The label of the chosen option, the labels of the chosen options joined by commas ("none" for no choice), the text (or its emptyLabel, default "not set"), a secret's "stored in your keyring" or "not set (add it later)" text, the number, or "yes" or "no".
+	 */
 	function display( q ) {
 		switch ( arguments.q.type ) {
 			case "choice":
@@ -350,8 +545,14 @@ class WizardApp {
 		return "";
 	}
 
-	// The row to focus first on a page: its first focusable one, or, when that is an option of a single choice, the option that is the answer now
-	// (so Enter keeps the default instead of picking the first option).
+	/**
+	 * Finds the row to focus first on a page: its first focusable one, or, when that is an option of a single choice, the option that is the answer now
+	 * (so Enter keeps the default instead of picking the first option).
+	 *
+	 * @param pg The page struct.
+	 *
+	 * @return The 1 based row index (1 when nothing can be focused).
+	 */
 	function firstFocus( pg ) {
 		var rs = rowsOf( arguments.pg );
 		for ( var i = 1; i <= rs.len(); i++ ) {
@@ -365,6 +566,13 @@ class WizardApp {
 		return 1;
 	}
 
+	/**
+	 * Goes to a page and focuses its first row. Nothing happens when the page is hidden.
+	 *
+	 * @param n The page number.
+	 *
+	 * @return This wizard.
+	 */
 	function gotoPage( n ) {
 		if ( !pageVisible( arguments.n ) ) return this;
 		variables.screen = "page";
@@ -374,6 +582,11 @@ class WizardApp {
 		return this;
 	}
 
+	/**
+	 * Goes to the review screen.
+	 *
+	 * @return This wizard.
+	 */
 	function gotoReview() {
 		variables.furthest = pageCount() + 1;
 		variables.screen = "review";
@@ -405,6 +618,11 @@ class WizardApp {
 		return this;
 	}
 
+	/**
+	 * Goes back one screen: a page to the previous shown page (or the start or welcome screen), the review to the last shown page.
+	 *
+	 * @return This wizard.
+	 */
 	function prevPage() {
 		if ( variables.screen == "page" ) { var pv = prevVisible( variables.page ); if ( pv ) gotoPage( pv ); else variables.screen = variables.start ? "start" : "welcome"; }
 		else if ( variables.screen == "review" ) gotoPage( prevVisible( pageCount() + 1 ) );
@@ -428,12 +646,21 @@ class WizardApp {
 		}
 	}
 
+	/**
+	 * Gives the focused row of the current page.
+	 *
+	 * @return The row struct, or a "space" row when there is none.
+	 */
 	function focusedRow() {
 		var rs = rows();
 		return variables.focus >= 1 && variables.focus <= rs.len() ? rs[ variables.focus ] : { kind: "space", q: 0, i: 0, group: "" };
 	}
 
-	// Select or toggle whatever has focus (space, or a click).
+	/**
+	 * Selects or toggles whatever has focus (space, or a click): sets a choice, toggles a multi option, flips a confirm.
+	 *
+	 * @return This wizard.
+	 */
 	function activate() {
 		if ( variables.screen != "page" ) return this;
 		var pg = variables.spec.pages[ variables.page ];
@@ -457,7 +684,11 @@ class WizardApp {
 		return this;
 	}
 
-	// Enter: finish this question and go to the next one, or to the next page after the last.
+	/**
+	 * Handles Enter: finishes this question (a typed key is stored, a choice is picked) and moves to the next question, or to the next page after the last.
+	 *
+	 * @return This wizard.
+	 */
 	function advance() {
 		if ( variables.screen != "page" ) return nextPage();
 		var pg = variables.spec.pages[ variables.page ];
@@ -472,6 +703,13 @@ class WizardApp {
 		return nextPage();
 	}
 
+	/**
+	 * Changes the focused number question by an amount, kept between its min and max.
+	 *
+	 * @param delta The amount to add (negative to lower it).
+	 *
+	 * @return This wizard.
+	 */
 	function adjustNumber( delta ) {
 		var row = focusedRow();
 		if ( row.kind != "field" ) return this;
@@ -481,7 +719,11 @@ class WizardApp {
 		return this;
 	}
 
-	// The id of the text question that has focus, or "".
+	/**
+	 * Finds the text question that has focus.
+	 *
+	 * @return The id of the focused text or secret question, or "".
+	 */
 	function textFieldId() {
 		if ( variables.screen != "page" ) return "";
 		var row = focusedRow();
@@ -530,14 +772,24 @@ class WizardApp {
 		variables.notice = "";
 	}
 
-	// Stores every key typed on the current page (called when the page is left).
+	/**
+	 * Stores every key typed on the current page (called when the page is left).
+	 *
+	 * @return Nothing.
+	 */
 	function commitSecrets() {
 		if ( variables.screen != "page" ) return;
 		for ( var q in variables.spec.pages[ variables.page ].questions ) if ( q.type == "secret" && isVisible( q ) ) commitSecret( q );
 	}
 
-	// A key event from poll_event: { key, ctrl, alt, shift }. Single characters are typed text or shortcuts; named keys
-	// (Enter, Escape, Tab, Up...) are longer than one character.
+	/**
+	 * Handles a key event from poll_event. Single characters are typed text or shortcuts; named keys (Enter, Escape, Tab, Up...) are longer than one character.
+	 * Ctrl+c cancels. The welcome, start and review screens have their own keys; on a page, typing goes to a focused text or secret question.
+	 *
+	 * @param key The key name, or a single character.
+	 *
+	 * @return This wizard.
+	 */
 	function onKey( key ) {
 		if ( arguments.key == "Ctrl+c" ) { variables.outcome = "cancelled"; return this; }
 		if ( variables.screen == "welcome" ) {
@@ -575,7 +827,13 @@ class WizardApp {
 		return this;
 	}
 
-	// A click on something the view drew: { kind: page|review|focus, n }. Sidebar entries only work once reached.
+	/**
+	 * Handles a click on something the view drew. Sidebar entries only work once reached.
+	 *
+	 * @param action A struct { kind, n } with kind page (go to page n), review or focus (focus row n and activate it).
+	 *
+	 * @return This wizard.
+	 */
 	function act( action ) {
 		if ( arguments.action.kind == "page" && arguments.action.n <= variables.furthest ) gotoPage( arguments.action.n );
 		else if ( arguments.action.kind == "review" && variables.furthest >= pageCount() + 1 ) variables.screen = "review";
@@ -583,13 +841,23 @@ class WizardApp {
 		return this;
 	}
 
-	// The mouse wheel moves focus.
+	/**
+	 * Handles the mouse wheel: it moves the focus.
+	 *
+	 * @param direction "down" moves the focus down; anything else moves it up.
+	 *
+	 * @return This wizard.
+	 */
 	function onScroll( direction ) {
 		if ( variables.screen == "page" ) moveFocus( arguments.direction == "down" );
 		return this;
 	}
 
-	// The answers as pretty JSON.
+	/**
+	 * Gives the shown answers as JSON text.
+	 *
+	 * @return The JSON text of finalAnswers().
+	 */
 	function answersJson() {
 		return jsonSerialize( finalAnswers() );
 	}

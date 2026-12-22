@@ -1,16 +1,40 @@
-// What the Control Center does with an intent a page returns: run a bxos command (the plan with --dry-run first, then --yes), run a program, or show output.
-// The app only holds the state (showPlan, showResult); this class does the running. `runCli` is also used by BxTimeMachine.
-//   intent actions: "cli" { title, args, preface }, "exec" { title, argv, plan }, "show" { title, args or argv }; "confirmed" is set after the y.
+/**
+ * What the Control Center does with an intent a page returns: run a bxos command (the plan with --dry-run first, then --yes), run a program, or show output.
+ * The app only holds the state (showPlan, showResult); this class does the running. `runCli` is also used by BxTimeMachine.
+ *   intent actions: "cli" { title, args, preface }, "exec" { title, argv, plan }, "show" { title, args or argv }; "confirmed" is set after the y.
+ */
 class IntentRunner {
+	/**
+	 * Creates the intent runner.
+	 *
+	 * @param proc The command runner for tests, or a bxos.util.Proc; "" runs the real commands (default).
+	 *
+	 * @return The intent runner.
+	 */
 	function init( proc = "" ) {
 		variables.proc = isSimpleValue( arguments.proc ) ? new bxos.util.Proc( arguments.proc ) : arguments.proc;
 		return this;
 	}
 
+	/**
+	 * Runs a bxos command with arguments, with a limit of 1800 seconds.
+	 *
+	 * @param args Array of the arguments for bxos.
+	 *
+	 * @return The result of Proc.self: a struct with exitCode and output.
+	 */
 	function runCli( args ) {
 		return variables.proc.self( arguments.args, 1800 );
 	}
 
+	/**
+	 * Copies an argument list and adds a flag at the end.
+	 *
+	 * @param args Array of arguments.
+	 * @param flag The flag to append, for example "--dry-run".
+	 *
+	 * @return A new array.
+	 */
 	function withFlag( args, flag ) {
 		var out = [];
 		for ( var a in arguments.args ) out.append( a );
@@ -18,7 +42,13 @@ class IntentRunner {
 		return out;
 	}
 
-	// Runs a program (argv array) and returns { exitCode, output }.
+	/**
+	 * Runs a program, with a limit of 1800 seconds.
+	 *
+	 * @param argv Array: the program and its arguments.
+	 *
+	 * @return A struct { exitCode, output }.
+	 */
 	function runArgv( argv ) {
 		return variables.proc.exec( arguments.argv, 1800 );
 	}
@@ -77,6 +107,14 @@ class IntentRunner {
 		return argv;
 	}
 
+	/**
+	 * Handles an intent and waits for it: a cli intent runs with --dry-run first and shows the plan, then with --yes once confirmed; an exec intent shows its own plan, then runs once confirmed; a show intent runs at once and shows the output.
+	 *
+	 * @param app The Control Center app, which receives showPlan or showResult.
+	 * @param intent The intent a page returned: { action: "cli" | "exec" | "show", title, args or argv, plan, preface, confirmed }. An empty intent or another action does nothing.
+	 *
+	 * @return Nothing.
+	 */
 	function handle( app, intent ) {
 		if ( !structCount( arguments.intent ) ) return;
 		// exec: any program, with a plan written by the page (no --dry-run exists for it). readonly: run at once and show the output.

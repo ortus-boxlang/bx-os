@@ -14,6 +14,13 @@
  * Exit: 0 ok, 2 plan shown without --yes or bad usage, 4 unknown candidate, version or missing prerequisite or SDKMAN not installed, 6 the sdk command failed.
  */
 class extends="bxos.core.BaseModel" {
+	/**
+	 * Creates the model.
+	 *
+	 * @param runner Not used; kept so the model is made like the others.
+	 *
+	 * @return The model.
+	 */
 	function init( runner = "" ) {
 		variables.proc = new bxos.util.Proc();
 		variables.http = new bxos.util.Http( variables.proc );
@@ -23,21 +30,76 @@ class extends="bxos.core.BaseModel" {
 		return this;
 	}
 
+	/**
+	 * Gives the SDKMAN folder (BXOS_SDKMAN_DIR overrides it).
+	 *
+	 * @return The path, ~/.sdkman by default.
+	 */
 	function dir() { return variables.environ.named( "sdkmanDir", variables.environ.home() & "/.sdkman" ); }
+	/**
+	 * Gives the address of the SDKMAN API (BXOS_SDKMAN_API overrides it).
+	 *
+	 * @return The address, https://api.sdkman.io/2 by default.
+	 */
 	function api() { return variables.environ.named( "sdkmanApi", "https://api.sdkman.io/2" ); }
+	/**
+	 * Gives the address of the SDKMAN installer script (BXOS_SDKMAN_INSTALLER overrides it).
+	 *
+	 * @return The address, https://get.sdkman.io?rcupdate=false by default.
+	 */
 	function installerUrl() { return variables.environ.named( "sdkmanInstaller", "https://get.sdkman.io?rcupdate=false" ); }
+	/**
+	 * Lists the SDKMAN candidates this command manages.
+	 *
+	 * @return The array java, maven, gradle.
+	 */
 	function candidates() { return [ "java", "maven", "gradle" ]; }
+	/**
+	 * Tells whether SDKMAN is installed.
+	 *
+	 * @return True when bin/sdkman-init.sh exists in the SDKMAN folder.
+	 */
 	function installed() { return fileExists( dir() & "/bin/sdkman-init.sh" ); }
+	/**
+	 * Gives the BxOS configuration folder.
+	 *
+	 * @return The path of the bxos folder under the configuration home.
+	 */
 	function cfgDir() { return variables.config.cfgHome() & "/bxos"; }
+	/**
+	 * Gives the path of the Maven and Gradle environment file for bash and zsh.
+	 *
+	 * @return The path of sdk.sh in the BxOS configuration folder.
+	 */
 	function shFile() { return cfgDir() & "/sdk.sh"; }
+	/**
+	 * Gives the path of the Maven and Gradle environment file for fish.
+	 *
+	 * @return The path of sdk.fish in the BxOS configuration folder.
+	 */
 	function fishFile() { return cfgDir() & "/sdk.fish"; }
 
+	/**
+	 * Runs bash with the given arguments and waits for it.
+	 *
+	 * @param args The arguments for bash, as an array (for example -c and a script).
+	 * @param timeout Seconds to wait (default 1800).
+	 *
+	 * @return A struct { exitCode, output }; exitCode is 127 with the error message as output when bash could not run.
+	 */
 	function sh( args, timeout = 1800 ) {
 		try { return systemExecute( "bash", arguments.args, arguments.timeout, true ); } catch ( any e ) { return { exitCode: 127, output: e.message }; }
 	}
 
 
 	// ---- what is on disk ----
+	/**
+	 * Lists the versions of a candidate installed in the SDKMAN folder, newest name first.
+	 *
+	 * @param cand The candidate: java, maven or gradle.
+	 *
+	 * @return An array of version names without the current link (empty when none).
+	 */
 	function installedVersions( cand ) {
 		var d = dir() & "/candidates/" & arguments.cand;
 		var out = [];
@@ -47,7 +109,13 @@ class extends="bxos.core.BaseModel" {
 		return out;
 	}
 
-	// The version the `current` link points at, or "".
+	/**
+	 * Gives the version the `current` link of a candidate points at.
+	 *
+	 * @param cand The candidate: java, maven or gradle.
+	 *
+	 * @return The version name, or "" when there is none.
+	 */
 	function defaultVersion( cand ) {
 		var f = dir() & "/candidates/" & arguments.cand & "/current";
 		try { if ( directoryExists( f ) ) { var real = getCanonicalPath( f ); return listLast( real, "/" ); } } catch ( any e ) {}
@@ -55,12 +123,25 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	// ---- what SDKMAN offers ----
+	/**
+	 * Downloads a text from the web.
+	 *
+	 * @param url The address.
+	 *
+	 * @return The text, or "" when the request did not succeed.
+	 */
 	function fetch( url ) {
 		var r = variables.http.get( arguments.url, 25 );
 		return r.ok ? r.output : "";
 	}
 
-	// `versions/list` text of Java -> [ { vendor, version, id } ]
+	/**
+	 * Reads the `versions/list` text of Java.
+	 *
+	 * @param text The text SDKMAN returns for Java.
+	 *
+	 * @return An array of structs { vendor, version, id }.
+	 */
 	function parseJava( text ) {
 		var out = [];
 		var vendor = "";
@@ -78,7 +159,15 @@ class extends="bxos.core.BaseModel" {
 		return out;
 	}
 
-	// `versions/list` text of Maven or Gradle -> [ version ], newest first. The list is printed in columns that run down, so the columns are read one after the other.
+	/**
+	 * Reads the `versions/list` text of Maven or Gradle.
+	 *
+	 * The list is printed in columns that run down, so the columns are read one after the other.
+	 *
+	 * @param text The text SDKMAN returns for the candidate.
+	 *
+	 * @return An array of version names, without repeats.
+	 */
 	function parseSimple( text ) {
 		var cols = [];
 		for ( var line in listToArray( arguments.text, chr( 10 ), true ) ) {
@@ -97,6 +186,13 @@ class extends="bxos.core.BaseModel" {
 		return out;
 	}
 
+	/**
+	 * Asks SDKMAN which versions of a candidate it offers (Linux x64).
+	 *
+	 * @param cand The candidate: java, maven or gradle.
+	 *
+	 * @return A struct { ok, rows, error } where rows is an array of { vendor, version, id } (vendor is "" outside Java) and error is set when SDKMAN could not be reached.
+	 */
 	function available( cand ) {
 		var txt = fetch( api() & "/candidates/" & arguments.cand & "/linuxx64/versions/list?current=&installed=" );
 		if ( !len( txt ) ) return { ok: false, rows: [], error: "could not reach " & api() };
@@ -106,9 +202,22 @@ class extends="bxos.core.BaseModel" {
 		return { ok: true, rows: rows };
 	}
 
+	/**
+	 * Asks SDKMAN for the default (newest) version of a candidate.
+	 *
+	 * @param cand The candidate: java, maven or gradle.
+	 *
+	 * @return The version text, or "" when it could not be fetched.
+	 */
 	function latest( cand ) { return trim( fetch( api() & "/candidates/default/" & arguments.cand ) ); }
 
-	// The newest Temurin identifier of a Java major, from the available list, or "".
+	/**
+	 * Finds the newest Temurin identifier of a Java major version in the available list.
+	 *
+	 * @param major The Java major version, for example "21".
+	 *
+	 * @return The identifier, for example 21.0.13.0+9-tem, or "" when there is none or SDKMAN could not be reached.
+	 */
 	function temurinFor( major ) {
 		var a = available( "java" );
 		if ( !a.ok ) return "";
@@ -117,9 +226,28 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	// ---- commands ----
+	/**
+	 * Tells whether a name is a candidate this command manages.
+	 *
+	 * @param c The name.
+	 *
+	 * @return True for java, maven or gradle.
+	 */
 	function validCand( c ) { return arrayFind( candidates(), arguments.c ) > 0; }
+	/**
+	 * Tells whether a text looks like a version or identifier (letters, digits, dot, plus, underscore and dash, starting with a letter or digit).
+	 *
+	 * @param v The text.
+	 *
+	 * @return True when it does.
+	 */
 	function validVer( v ) { return reFind( "^[A-Za-z0-9][A-Za-z0-9.+_-]*$", arguments.v ) > 0; }
 
+	/**
+	 * Does `sdk status`: shows whether SDKMAN is installed and, for each candidate, the installed versions and the default.
+	 *
+	 * @return The recorded result (code ok) with data { installed, dir, candidates } where each candidate is { versions, default }.
+	 */
 	function status() {
 		var data = { installed: installed(), dir: dir(), candidates: {} };
 		var lines = [ "SDKMAN: " & ( data.installed ? "installed in " & dir() : "not installed. Install it with: bxos sdk setup --yes" ) ];
@@ -132,6 +260,11 @@ class extends="bxos.core.BaseModel" {
 		return variables.out.say( "ok", data, false, lines );
 	}
 
+	/**
+	 * Writes sdk.sh and sdk.fish, which set SDKMAN_DIR and put the current Maven and Gradle on the PATH.
+	 *
+	 * @return Nothing.
+	 */
 	function writeEnv() {
 		directoryCreate( cfgDir(), true, true );
 		var d = dir();
@@ -148,7 +281,8 @@ class extends="bxos.core.BaseModel" {
 
 	/**
 	 * Installs SDKMAN (without touching shell files) and writes the Maven and Gradle shell files. Prints nothing.
-	 * @return { ok, error }
+	 *
+	 * @return A struct { ok, error }: error says what is missing or why the installer failed.
 	 */
 	function bootstrap() {
 		var missing = [];
@@ -160,6 +294,14 @@ class extends="bxos.core.BaseModel" {
 		return { ok: true, error: "" };
 	}
 
+	/**
+	 * Does `sdk setup`: installs SDKMAN, or only refreshes the shell files when it is already there.
+	 *
+	 * @param yes True to install; without it only a plan is recorded.
+	 * @param dry True to show the plan as a dry run.
+	 *
+	 * @return The recorded result: ok, a plan, precondition (curl, zip or unzip missing) or failed (the installer failed).
+	 */
 	function setup( yes, dry ) {
 		if ( installed() ) { writeEnv(); return variables.out.say( "ok", { installed: true, already: true }, false, [ "SDKMAN is already installed in " & dir() & ". The Maven and Gradle shell files are up to date." ] ); }
 		var planTitle = "install SDKMAN into " & dir() & " (from " & installerUrl() & ").";
@@ -179,6 +321,13 @@ class extends="bxos.core.BaseModel" {
 		return variables.out.say( "ok", { installed: true, dir: dir() }, false, [ "SDKMAN is installed in " & dir() & ".", "Next: bxos java install 21 --yes, bxos sdk install maven 3.9.9 --yes" ] );
 	}
 
+	/**
+	 * Does `sdk list`: shows the installed versions of a candidate, the default marked with a star.
+	 *
+	 * @param cand The candidate: java, maven or gradle.
+	 *
+	 * @return The recorded result (code ok) with data { candidate, versions, default }.
+	 */
 	function list( cand ) {
 		var vs = installedVersions( arguments.cand );
 		var def = defaultVersion( arguments.cand );
@@ -188,6 +337,13 @@ class extends="bxos.core.BaseModel" {
 		return variables.out.say( "ok", { candidate: arguments.cand, versions: vs, default: def }, false, lines );
 	}
 
+	/**
+	 * Does `sdk available`: shows what SDKMAN offers for a candidate, the installed ones marked with a star.
+	 *
+	 * @param cand The candidate: java, maven or gradle.
+	 *
+	 * @return The recorded result: ok with data { candidate, available } or failed when SDKMAN could not be reached.
+	 */
 	function listAvailable( cand ) {
 		var a = available( arguments.cand );
 		if ( !a.ok ) return variables.out.fail( "failed", a.error );
@@ -198,12 +354,31 @@ class extends="bxos.core.BaseModel" {
 		return variables.out.say( "ok", { candidate: arguments.cand, available: rows }, false, lines );
 	}
 
-	// Runs `sdk ACTION ...` in bash with SDKMAN loaded. stdin "n" answers the "make it the default?" question with no.
+	/**
+	 * Runs `sdk ACTION CANDIDATE VERSION` in bash with SDKMAN loaded. For install, "n" is sent on standard input to answer the "make it the default?" question with no.
+	 *
+	 * @param action install, default or remove (remove runs `sdk uninstall`).
+	 * @param cand The candidate: java, maven or gradle.
+	 * @param ver The version or identifier.
+	 *
+	 * @return A struct { exitCode, output }.
+	 */
 	function runSdk( action, cand, ver ) {
 		var verb = arguments.action == "remove" ? "uninstall" : arguments.action;
 		return sh( [ "-c", "export SDKMAN_DIR=" & chr( 34 ) & "$1" & chr( 34 ) & " && source " & chr( 34 ) & "$1/bin/sdkman-init.sh" & chr( 34 ) & " && " & ( arguments.action == "install" ? "echo n | " : "" ) & "sdk " & verb & " " & chr( 34 ) & "$2" & chr( 34 ) & " " & chr( 34 ) & "$3" & chr( 34 ) & " < /dev/null", "_", dir(), arguments.cand, arguments.ver ] );
 	}
 
+	/**
+	 * Does `sdk install`, `sdk default` and `sdk remove` for one version.
+	 *
+	 * @param action install, default or remove.
+	 * @param cand The candidate: java, maven or gradle.
+	 * @param ver The version or identifier.
+	 * @param yes True to run it; without it only a plan is recorded.
+	 * @param dry True to show the plan as a dry run.
+	 *
+	 * @return The recorded result: ok, a plan, usage (bad candidate or version) or precondition (SDKMAN not installed, version not installed) or failed (the sdk command failed).
+	 */
 	function act( action, cand, ver, yes, dry ) {
 		if ( !validCand( arguments.cand ) ) return variables.out.say( "usage", { error: "usage" }, false, [ "Usage: bxos sdk " & arguments.action & " java|maven|gradle VERSION [--yes] [--dry-run]" ] );
 		if ( !len( arguments.ver ) || !validVer( arguments.ver ) ) return variables.out.say( "usage", { error: "usage" }, false, [ "Usage: bxos sdk " & arguments.action & " " & arguments.cand & " VERSION   (see: bxos sdk available " & arguments.cand & ")" ] );

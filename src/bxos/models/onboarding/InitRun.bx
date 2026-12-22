@@ -1,16 +1,28 @@
-// Runs the steps of an install plan in the background, one after another, while a screen watches. A step is a command line that starts
-// detached (Proc.startTo): its output goes to a file, its exit code to another, and tick() reads both. Nothing here draws: InstallApp
-// and InstallView do. Every line a step prints, every start and end, and every exception goes to the InitLog.
-//
-//   run = new bxos.models.onboarding.InitRun( steps, log, proc, { appsTotal: 43 } );   steps: [ { id, title, argv, optional } ] with argv ready to run
-//   run.begin();  then run.tick() about every 50 ms until run.finished()
-//   run.state()   { steps, index, finished, stopped, lines, partial, ... } for the screen
-//   run.stop()    kills the running step and skips the rest;   run.retry()   starts the failed steps again
-//   run.result()  the same shape `bxos init` reports: { done, failed, skipped, code }
-//
-// A step is pending, running, done, failed (a non-optional step that did not exit 0), skipped (an optional one that could not run, or a step
-// after stop) or stopped.
+/**
+ * Runs the steps of an install plan in the background, one after another, while a screen watches. A step is a command line that starts
+ * detached (Proc.startTo): its output goes to a file, its exit code to another, and tick() reads both. Nothing here draws: InstallApp
+ * and InstallView do. Every line a step prints, every start and end, and every exception goes to the InitLog.
+ *
+ *   run = new bxos.models.onboarding.InitRun( steps, log, proc, { appsTotal: 43 } );   steps: [ { id, title, argv, optional } ] with argv ready to run
+ *   run.begin();  then run.tick() about every 50 ms until run.finished()
+ *   run.state()   { steps, index, finished, stopped, lines, partial, ... } for the screen
+ *   run.stop()    kills the running step and skips the rest;   run.retry()   starts the failed steps again
+ *   run.result()  the same shape `bxos init` reports: { done, failed, skipped, code }
+ *
+ * A step is pending, running, done, failed (a non-optional step that did not exit 0), skipped (an optional one that could not run, or a step
+ * after stop) or stopped.
+ */
 class InitRun {
+	/**
+	 * Creates the run. Nothing starts until begin().
+	 *
+	 * @param steps The steps: an array of structs { id, title, argv, optional } with argv ready to run.
+	 * @param log The bxos.models.onboarding.InitLog that gets every line, start, end and exception.
+	 * @param proc The bxos.util.Proc that starts the steps.
+	 * @param opts A struct, all keys optional: timeoutSeconds (the most a step may run, default 3600), appsTotal (the number of apps to install, for the screen, default 0), askpass (the sudo helper script: with it a sudo in a step reads its password from it), quietMs (how long a step may print nothing before the screen asks what it is running, default 5000). Default: an empty struct.
+	 *
+	 * @return This object.
+	 */
 	function init( steps, log, proc, opts = {} ) {
 		variables.log = arguments.log;
 		variables.proc = arguments.proc;
@@ -47,12 +59,41 @@ class InitRun {
 		return this;
 	}
 
+	/**
+	 * Sets the sudo helper script the steps use from now on.
+	 *
+	 * @param path The helper script, as bxos.util.Sudo makes it.
+	 *
+	 * @return This object.
+	 */
 	function setAskpass( path ) { variables.askpass = arguments.path; return this; }
+
+	/**
+	 * Reads the clock.
+	 *
+	 * @return The tick count in milliseconds.
+	 */
 	function nowMs() { return getTickCount(); }
+
+	/**
+	 * Says whether the run has ended.
+	 *
+	 * @return true when every step has ended or the run was stopped.
+	 */
 	function finished() { return variables.finished; }
+
+	/**
+	 * Says whether the run was stopped.
+	 *
+	 * @return true after stop().
+	 */
 	function stopped() { return variables.stopped; }
 
-	// Everything a screen needs, as copies of nothing: the live structs.
+	/**
+	 * Gives everything a screen needs. These are the live structs, not copies.
+	 *
+	 * @return A struct { steps, index, finished, stopped, lines, partial, startedAt, finishedAt, lastOutputAt, leaf, now, appsTotal, logFile }.
+	 */
 	function state() {
 		return {
 			steps: variables.steps, index: variables.index, finished: variables.finished, stopped: variables.stopped, lines: variables.lines, partial: variables.partial,
@@ -60,21 +101,42 @@ class InitRun {
 		};
 	}
 
+	/**
+	 * Finds the step that is running.
+	 *
+	 * @return The step struct, or an empty struct when none is running.
+	 */
 	function current() { return variables.index > 0 && variables.index <= variables.steps.len() ? variables.steps[ variables.index ] : {}; }
 
+	/**
+	 * Counts the steps in each state.
+	 *
+	 * @return A struct { pending, running, done, failed, skipped, stopped }.
+	 */
 	function counts() {
 		var c = { pending: 0, running: 0, done: 0, failed: 0, skipped: 0, stopped: 0 };
 		for ( var s in variables.steps ) c[ s.state ] = c[ s.state ] + 1;
 		return c;
 	}
 
+	/**
+	 * Starts the clock of the run and writes the header of the log.
+	 *
+	 * @return This object.
+	 */
 	function begin() {
 		variables.startedAt = nowMs();
 		variables.log.header( variables.steps );
 		return this;
 	}
 
-	// Starts the next pending step, or finishes the run when there is none.
+	/**
+	 * Starts the next pending step, or finishes the run when there is none.
+	 *
+	 * A step that cannot be started gets exit code 127.
+	 *
+	 * @return true when a step was started, false when the run finished.
+	 */
 	function startNext() {
 		for ( var i = 1; i <= variables.steps.len(); i++ ) {
 			if ( variables.steps[ i ].state == "pending" ) {
@@ -111,7 +173,13 @@ class InitRun {
 		return false;
 	}
 
-	// A line from a step, cleaned: the last carriage-return piece, no terminal colour codes.
+	/**
+	 * Cleans a line from a step: keeps the last carriage-return piece that has text, and drops the terminal colour codes.
+	 *
+	 * @param line The raw line.
+	 *
+	 * @return The cleaned line.
+	 */
 	function clean( line ) {
 		var t = arguments.line;
 		if ( find( chr( 13 ), t ) ) {
@@ -123,7 +191,15 @@ class InitRun {
 		return reReplace( t, chr( 27 ) & "\[[0-9;?]*[A-Za-z]", "", "all" );
 	}
 
-	// Reads what the running step printed since the last look: new complete lines go to the screen's list and to the log.
+	/**
+	 * Reads what the running step printed since the last look: new complete lines go to the screen's list and to the log.
+	 *
+	 * The unfinished last line is kept as the partial line (a progress bar). The list is cut to the newest 4000 lines.
+	 *
+	 * @param s The running step.
+	 *
+	 * @return Nothing.
+	 */
 	function readNew( s ) {
 		if ( !fileExists( arguments.s.outFile ) ) return;
 		var size = getFileInfo( arguments.s.outFile ).size;
@@ -153,7 +229,14 @@ class InitRun {
 		sub( arguments.s, variables.partial );
 	}
 
-	// pacman and zypper print "(12/43) installing foo": that is the step's own progress.
+	/**
+	 * Reads the step's own progress from a pacman or zypper line such as "(12/43) installing foo", and stores it in the step.
+	 *
+	 * @param s The running step; subDone and subTotal are set when the text has such a progress.
+	 * @param text The line of output.
+	 *
+	 * @return Nothing.
+	 */
 	function sub( s, text ) {
 		var m = reFind( "\(([0-9]+)/([0-9]+)\)\s+(installing|upgrading|reinstalling|Installing|Upgrading)", arguments.text, 1, true );
 		if ( isStruct( m ) && structKeyExists( m, "match" ) && m.match.len() >= 3 ) {
@@ -162,7 +245,13 @@ class InitRun {
 		}
 	}
 
-	// One look: finishes the step that ended, starts the next, keeps reading output. Call it every frame; it is cheap.
+	/**
+	 * Takes one look: finishes the step that ended, starts the next, and keeps reading output. Call it every frame; it is cheap.
+	 *
+	 * A step that runs longer than the timeout is stopped and ends with exit code 124. A step whose process is gone without an exit code ends with 137. When a step is quiet for a while, the command it is running is looked up and logged. An exception is written to the log.
+	 *
+	 * @return This object.
+	 */
 	function tick() {
 		if ( variables.finished ) return this;
 		try {
@@ -197,6 +286,16 @@ class InitRun {
 		return this;
 	}
 
+	/**
+	 * Ends a step with its exit code and moves on.
+	 *
+	 * Exit code 0 is done. Another code is skipped for an optional step (with a note on how to do it later) and failed otherwise. The next step starts, or the rest is marked stopped when the run was stopped.
+	 *
+	 * @param s The step.
+	 * @param code The exit code.
+	 *
+	 * @return Nothing.
+	 */
 	function endStep( s, code ) {
 		arguments.s.ended = nowMs();
 		arguments.s.exit = arguments.code;
@@ -216,10 +315,24 @@ class InitRun {
 		if ( variables.stopped ) markRest( "stopped" ); else startNext();
 	}
 
+	/**
+	 * Kills the process tree of a running step.
+	 *
+	 * @param s The step.
+	 *
+	 * @return Nothing.
+	 */
 	function stopRunning( s ) {
 		if ( fileExists( arguments.s.pidFile ) ) variables.proc.killTree( trim( fileRead( arguments.s.pidFile ) ) );
 	}
 
+	/**
+	 * Gives every pending step a state, and ends the run when no step is running.
+	 *
+	 * @param state The state to give, for example "stopped".
+	 *
+	 * @return Nothing.
+	 */
 	function markRest( state ) {
 		for ( var s in variables.steps ) if ( s.state == "pending" ) s.state = arguments.state;
 		if ( variables.index == 0 ) {
@@ -229,7 +342,11 @@ class InitRun {
 		}
 	}
 
-	// Stops the run: the running step is killed (and counted as failed with exit 130), the rest is not run.
+	/**
+	 * Stops the run: the running step is killed (and counted as failed with exit 130), the rest is not run.
+	 *
+	 * @return This object.
+	 */
 	function stop() {
 		if ( variables.finished ) return this;
 		variables.stopped = true;
@@ -250,7 +367,11 @@ class InitRun {
 		return this;
 	}
 
-	// Runs the failed steps (and the ones that were stopped) again, after the others.
+	/**
+	 * Runs the failed steps (and the ones that were stopped) again, after the others. It does nothing while the run is still going.
+	 *
+	 * @return This object.
+	 */
 	function retry() {
 		if ( !variables.finished ) return this;
 		var any = false;
@@ -263,7 +384,13 @@ class InitRun {
 		return this;
 	}
 
-	// What `bxos init` reports: the same lists and exit code as running the plan in the foreground.
+	/**
+	 * Reports what `bxos init` reports: the same lists and exit code as running the plan in the foreground.
+	 *
+	 * The code is 0 when nothing failed, 130 when steps were stopped, the code of the first failed step when none was done, and 7 when some steps failed and some were done.
+	 *
+	 * @return A struct { done, failed, skipped, stopped, code }: the lists of steps by outcome, and the exit code.
+	 */
 	function result() {
 		var data = { done: [], failed: [], skipped: [], stopped: [] };
 		var firstCode = 0;
@@ -281,7 +408,14 @@ class InitRun {
 		return data;
 	}
 
-	// The last lines (not empty) a step printed.
+	/**
+	 * Gets the last lines (not empty) a step printed.
+	 *
+	 * @param n The number of the step.
+	 * @param count How many lines at most. Default: 8.
+	 *
+	 * @return The lines joined with newlines.
+	 */
 	function lastLines( n, count = 8 ) {
 		var out = [];
 		for ( var i = variables.lines.len(); i >= 1 && out.len() < arguments.count; i-- ) {

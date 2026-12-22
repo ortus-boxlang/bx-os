@@ -1,34 +1,102 @@
-// The boxes every terminal screen shows over its page: the plan to confirm (confirm), a result to read (result) and a line of text to type (ask).
-// A Modal holds the box (kind, title, lines, the intent a confirm will run, the typed text) and the key rules; it never draws and never closes itself:
-// the app asks `key( k )` what the key meant and decides what happens next (`close()`). ControlCenterApp and TimeMachineApp use one each.
-//   confirm( title, lines, intent )   result( title, lines )   ask( title, prompt, make )   close()   kind() is "" while closed   open()   intent()   box()   field()
-//   key( k ) -> { answer, intent, value, make }
-//     result:  any key               answer "ok"
-//     confirm: y, Y, Enter           answer "yes" (intent is the confirm's intent with confirmed = true)
-//              n, N, Escape, q       answer "no"
-//     ask:     Enter                 answer "submit" (value is the trimmed text, make the callback that turns it into an intent)
-//              Escape                answer "cancel"; other keys edit the text
-//     any other key                  answer ""
+/**
+ * The boxes every terminal screen shows over its page: the plan to confirm (confirm), a result to read (result) and a line of text to type (ask).
+ * A Modal holds the box (kind, title, lines, the intent a confirm will run, the typed text) and the key rules; it never draws and never closes itself:
+ * the app asks `key( k )` what the key meant and decides what happens next (`close()`). ControlCenterApp and TimeMachineApp use one each.
+ *   confirm( title, lines, intent )   result( title, lines )   ask( title, prompt, make )   close()   kind() is "" while closed   open()   intent()   box()   field()
+ *   key( k ) -> { answer, intent, value, make }
+ *     result:  any key               answer "ok"
+ *     confirm: y, Y, Enter           answer "yes" (intent is the confirm's intent with confirmed = true)
+ *              n, N, Escape, q       answer "no"
+ *     ask:     Enter                 answer "submit" (value is the trimmed text, make the callback that turns it into an intent)
+ *              Escape                answer "cancel"; other keys edit the text
+ *     any other key                  answer ""
+ */
 class Modal {
+	/**
+	 * Creates the modal, closed.
+	 *
+	 * @return The modal.
+	 */
 	function init() {
 		close();
 		return this;
 	}
 
+	/**
+	 * Opens a box that asks to confirm a plan.
+	 *
+	 * @param title The title of the box.
+	 * @param body Array of the lines of the plan.
+	 * @param intent The intent that runs when the answer is yes.
+	 *
+	 * @return The modal.
+	 */
 	function confirm( title, body, intent ) { variables.st = { kind: "confirm", title: arguments.title, body: arguments.body, intent: arguments.intent, prompt: "", make: "", input: "" }; return this; }
+	/**
+	 * Opens a box that shows a result to read.
+	 *
+	 * @param title The title of the box.
+	 * @param body Array of the lines of the result.
+	 *
+	 * @return The modal.
+	 */
 	function result( title, body ) { variables.st = { kind: "result", title: arguments.title, body: arguments.body, intent: {}, prompt: "", make: "", input: "" }; return this; }
+	/**
+	 * Opens a box with a line of text to type.
+	 *
+	 * @param title The title of the box.
+	 * @param prompt The text shown before the input.
+	 * @param make The callback that turns the typed text into an intent.
+	 *
+	 * @return The modal.
+	 */
 	function ask( title, prompt, make ) { variables.st = { kind: "ask", title: arguments.title, body: [], intent: {}, prompt: arguments.prompt, make: arguments.make, input: "" }; return this; }
+	/**
+	 * Closes the box and clears its state.
+	 *
+	 * @return The modal.
+	 */
 	function close() { variables.st = { kind: "", title: "", body: [], intent: {}, prompt: "", make: "", input: "" }; return this; }
 
+	/**
+	 * Gives the kind of the open box.
+	 *
+	 * @return "confirm", "result" or "ask", or "" while closed.
+	 */
 	function kind() { return variables.st.kind; }
+	/**
+	 * Tells whether a box is open.
+	 *
+	 * @return true when a box is open, otherwise false.
+	 */
 	function open() { return len( variables.st.kind ) > 0; }
+	/**
+	 * Gives the intent of the open box.
+	 *
+	 * @return The intent struct; empty for a result and an ask.
+	 */
 	function intent() { return variables.st.intent; }
 
-	// What the screens draw for a confirm or a result: { title, lines, intent }.
+	/**
+	 * Gives what the screens draw for a confirm or a result.
+	 *
+	 * @return A struct { title, lines, intent }.
+	 */
 	function box() { return { title: variables.st.title, lines: variables.st.body, intent: variables.st.intent }; }
-	// What the screen draws for a text box: { title, prompt, input }.
+	/**
+	 * Gives what the screen draws for a text box.
+	 *
+	 * @return A struct { title, prompt, input }.
+	 */
 	function field() { return { title: variables.st.title, prompt: variables.st.prompt, input: variables.st.input }; }
 
+	/**
+	 * Tells what a key meant for the open box. A key typed into an ask box edits the text.
+	 *
+	 * @param key The key name, for example "y", "Enter", "Escape" or "Backspace".
+	 *
+	 * @return A struct { answer, intent, value, make }. answer is "ok", "yes", "no", "submit", "cancel" or ""; intent is set for a confirm (with confirmed = true on yes); value and make are set for a submit.
+	 */
 	function key( key ) {
 		var k = arguments.key;
 		var res = { answer: "", intent: {}, value: "", make: "" };
@@ -48,7 +116,13 @@ class Modal {
 		return res;
 	}
 
-	// "yes" for y, Y and Enter; "no" for n, N, Escape and q; "" for any other key.
+	/**
+	 * Maps a key to the answer of a confirm box.
+	 *
+	 * @param key The key name.
+	 *
+	 * @return "yes" for y, Y and Enter; "no" for n, N, Escape and q; "" for any other key.
+	 */
 	function answer( key ) {
 		var k = arguments.key;
 		if ( k == "y" || k == "Y" || k == "Enter" ) return "yes";
@@ -56,7 +130,16 @@ class Modal {
 		return "";
 	}
 
-	// The text after one key typed into an input: Backspace removes the last character, Space adds a blank, one character is added, any other key changes nothing.
+	/**
+	 * Applies one key typed into an input.
+	 *
+	 * Backspace removes the last character, Space adds a blank, one character is added, any other key changes nothing.
+	 *
+	 * @param text The text so far.
+	 * @param key The key name.
+	 *
+	 * @return The new text.
+	 */
 	function typed( text, key ) {
 		var k = arguments.key;
 		if ( k == "Backspace" ) return len( arguments.text ) > 1 ? left( arguments.text, len( arguments.text ) - 1 ) : "";
@@ -65,6 +148,12 @@ class Modal {
 		return arguments.text;
 	}
 
-	// The lines of a text for a box (split on newlines, empty lines kept).
+	/**
+	 * Splits a text into the lines of a box, on newlines, keeping empty lines.
+	 *
+	 * @param text The text to split.
+	 *
+	 * @return Array of lines.
+	 */
 	function split( text ) { return listToArray( arguments.text, chr( 10 ), true ); }
 }

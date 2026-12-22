@@ -1,11 +1,20 @@
-// What this machine can run: the processor, its cores and instruction sets, the memory, the graphics chips and their memory,
-// and the free disk where models go. From that, the budget a model may use and the class (tiny, medium, high) that picks the
-// models offered (`bxos ai models recommend`).
-//   budget   a dedicated graphics card: its memory minus 1 GB; otherwise (integrated graphics or none) half of the RAM
-//   class    tiny under 6 GB of budget, medium up to 14 GB, high above
-//   backends cpu always; vulkan with any graphics chip; cuda with an NVIDIA card; rocm with a dedicated AMD card
-// The readers are pure (they take the text of /proc/cpuinfo, /proc/meminfo, lspci and nvidia-smi) so the tests feed them saved samples.
+/**
+ * What this machine can run: the processor, its cores and instruction sets, the memory, the graphics chips and their memory,
+ * and the free disk where models go. From that, the budget a model may use and the class (tiny, medium, high) that picks the
+ * models offered (`bxos ai models recommend`).
+ *   budget   a dedicated graphics card: its memory minus 1 GB; otherwise (integrated graphics or none) half of the RAM
+ *   class    tiny under 6 GB of budget, medium up to 14 GB, high above
+ *   backends cpu always; vulkan with any graphics chip; cuda with an NVIDIA card; rocm with a dedicated AMD card
+ * The readers are pure (they take the text of /proc/cpuinfo, /proc/meminfo, lspci and nvidia-smi) so the tests feed them saved samples.
+ */
 class AiHardware {
+	/**
+	 * Creates the reader.
+	 *
+	 * @param runner A runner function for tests, given to Proc. Default "" runs commands for real.
+	 *
+	 * @return The reader.
+	 */
 	function init( runner = "" ) {
 		variables.proc = new bxos.util.Proc( arguments.runner );
 		return this;
@@ -13,7 +22,13 @@ class AiHardware {
 
 	// ---- pure readers ----
 
-	// /proc/cpuinfo -> { model, threads, cores, features }. Cores are the distinct (physical id, core id) pairs; without them, the threads.
+	/**
+	 * Reads /proc/cpuinfo. Cores are the distinct (physical id, core id) pairs; without them, the threads.
+	 *
+	 * @param text The text of /proc/cpuinfo.
+	 *
+	 * @return A struct { model, threads, cores, features }: features is the subset of avx2, avx512f, avx_vnni, neon (asimd) and sve that the flags list.
+	 */
 	struct function parseCpu( required string text ) {
 		var model = "";
 		var threads = 0;
@@ -35,13 +50,25 @@ class AiHardware {
 		return { model: model, threads: threads, cores: pairs.count() ? pairs.count() : threads, features: features };
 	}
 
-	// /proc/meminfo -> MB of RAM
+	/**
+	 * Reads the memory size from /proc/meminfo.
+	 *
+	 * @param text The text of /proc/meminfo.
+	 *
+	 * @return The MemTotal in MB, 0 when it is not there.
+	 */
 	numeric function parseRamMb( required string text ) {
 		var m = reFind( "MemTotal:\s+([0-9]+)\s*kB", arguments.text, 1, true );
 		return m.pos[ 1 ] ? int( mid( arguments.text, m.pos[ 2 ], m.len[ 2 ] ) / 1024 ) : 0;
 	}
 
-	// `lspci -mm` display controllers -> [ { vendor, name } ] (nvidia, amd, intel or other)
+	/**
+	 * Reads the display controllers (VGA, 3D, Display) from `lspci -mm`.
+	 *
+	 * @param text The output of `lspci -mm`.
+	 *
+	 * @return An array of { vendor, name }: vendor is nvidia, amd, intel or other.
+	 */
 	array function parseLspci( required string text ) {
 		var out = [];
 		for ( var line in listToArray( arguments.text, chr( 10 ) ) ) {
@@ -54,7 +81,13 @@ class AiHardware {
 		return out;
 	}
 
-	// `nvidia-smi --query-gpu=name,memory.total --format=csv,noheader,nounits` -> [ { name, vram_mb } ]
+	/**
+	 * Reads `nvidia-smi --query-gpu=name,memory.total --format=csv,noheader,nounits`.
+	 *
+	 * @param text The output of that command.
+	 *
+	 * @return An array of { name, vram_mb }.
+	 */
 	array function parseNvidiaSmi( required string text ) {
 		var out = [];
 		for ( var line in listToArray( arguments.text, chr( 10 ) ) ) {
@@ -64,7 +97,14 @@ class AiHardware {
 		return out;
 	}
 
-	// The budget, the class and the backends from what was found (pure).
+	/**
+	 * Works out the budget, the class and the backends from what was found (pure).
+	 *
+	 * @param ramMb The RAM in MB.
+	 * @param gpus An array of { vendor, name, vram_mb, shared }.
+	 *
+	 * @return A struct { budget_mb, class, backends, backend }: backend is cuda, else vulkan, else cpu.
+	 */
 	struct function summarize( required numeric ramMb, required array gpus ) {
 		var dedicated = arguments.gpus.filter( function( g ) { return !g.shared && g.vram_mb > 0; } );
 		var vram = 0;
@@ -84,10 +124,21 @@ class AiHardware {
 
 	// ---- this machine ----
 
+	/**
+	 * Reads a file if it exists.
+	 *
+	 * @param path The path of the file.
+	 *
+	 * @return The text, or "" when the file does not exist.
+	 */
 	function readText( path ) { return fileExists( arguments.path ) ? fileRead( arguments.path ) : ""; }
 
-	// The graphics chips with their memory: NVIDIA from nvidia-smi, AMD from the driver's mem_info_vram_total (an integrated AMD chip
-	// has a small carve-out and shares the RAM), Intel as shared.
+	/**
+	 * Lists the graphics chips with their memory: NVIDIA from nvidia-smi, AMD from the driver's mem_info_vram_total (an integrated AMD chip has a small carve-out and shares the RAM), Intel as shared.
+	 * An AMD chip counts as dedicated only with 4096 MB or more.
+	 *
+	 * @return An array of { vendor, name, vram_mb, shared }.
+	 */
 	array function gpus() {
 		var found = parseLspci( variables.proc.has( "lspci" ) ? variables.proc.exec( [ "lspci", "-mm" ], 10 ).output : "" );
 		var nv = variables.proc.has( "nvidia-smi" ) ? parseNvidiaSmi( variables.proc.exec( [ "nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader,nounits" ], 10 ).output ) : [];
@@ -109,6 +160,13 @@ class AiHardware {
 		return out;
 	}
 
+	/**
+	 * Gives the free disk space where a path is, using the nearest folder that exists (`df -Pm`).
+	 *
+	 * @param path The path to look at.
+	 *
+	 * @return The free space in MB, 0 when it cannot be read.
+	 */
 	numeric function diskFreeMb( required string path ) {
 		var p = arguments.path;
 		while ( len( p ) > 1 && !directoryExists( p ) ) p = getDirectoryFromPath( reReplace( p, "/+$", "" ) );
@@ -117,6 +175,13 @@ class AiHardware {
 		return lines.len() >= 2 ? int( val( listGetAt( reReplace( lines[ 2 ], "\s+", " ", "all" ), 4, " " ) ) ) : 0;
 	}
 
+	/**
+	 * Looks at this machine.
+	 *
+	 * @param modelsDir The folder where models go, to measure its free space. Default "" skips that.
+	 *
+	 * @return A struct { cpu (with arch), ram_mb, gpus, disk_free_mb, budget_mb, class, backends, backend }.
+	 */
 	struct function detect( string modelsDir = "" ) {
 		var cpu = parseCpu( readText( "/proc/cpuinfo" ) );
 		cpu.arch = trim( variables.proc.exec( [ "uname", "-m" ], 5 ).output );
@@ -127,7 +192,13 @@ class AiHardware {
 		return out;
 	}
 
-	// One line for people: "AMD Ryzen 7 7840U, 8 cores · 32 GB RAM · Radeon 780M (shared)"
+	/**
+	 * Writes the hardware as one line for people: "AMD Ryzen 7 7840U, 8 cores · 32 GB RAM · Radeon 780M (shared)".
+	 *
+	 * @param hw The struct from detect().
+	 *
+	 * @return The line.
+	 */
 	string function describe( required struct hw ) {
 		var g = arguments.hw.gpus.map( function( x ) { return x.name & ( x.shared ? " (shared)" : " (" & round( x.vram_mb / 1024 ) & " GB)" ); } );
 		return arguments.hw.cpu.model & ", " & arguments.hw.cpu.cores & " cores · " & round( arguments.hw.ram_mb / 1024 ) & " GB RAM"

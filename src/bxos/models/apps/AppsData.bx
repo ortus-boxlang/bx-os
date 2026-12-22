@@ -1,17 +1,27 @@
-// What the Apps manager knows, gathered from the machine. No drawing and no keys here: the model decides, the page draws, and a future desktop
-// app can use this class as it is.
-//   installed( all )      the apps you have: every package that owns a visible .desktop file (or every package with all = true), with source, version, size
-//   catalog()             the curated catalog as rows, searchLocal( text ) and categories()
-//   startSearch / pollSearch   repo and AUR results for a text, fetched in the background (never blocks)
-//   startUpdates / pollUpdates updates from checkupdates (and an AUR helper), fetched in the background
-//   details( row )        description, URL, dependencies and what needs it, read when a row is selected
-//   removalPreview( pkg ) what removing a package takes with it, in words
-//   demo()                made-up data for `bxos tui apps --demo`
-// Sources named in plain words: a repo name (core, extra, cachyos...), "AUR" (community build scripts), "Flatpak", "built here" (installed from
-// somewhere else) and "web app".
-// Test switches: BXOS_DESKTOP_DIRS (colon separated folders of .desktop files), BXOS_CACHE_HOME (where background results go).
-// Every external command is optional: a missing pacman, checkupdates, flatpak or network gives an empty list and a sentence in state().
+/**
+ * What the Apps manager knows, gathered from the machine. No drawing and no keys here: the model decides, the page draws, and a future desktop
+ * app can use this class as it is.
+ *   installed( all )      the apps you have: every package that owns a visible .desktop file (or every package with all = true), with source, version, size
+ *   catalog()             the curated catalog as rows, searchLocal( text ) and categories()
+ *   startSearch / pollSearch   repo and AUR results for a text, fetched in the background (never blocks)
+ *   startUpdates / pollUpdates updates from checkupdates (and an AUR helper), fetched in the background
+ *   details( row )        description, URL, dependencies and what needs it, read when a row is selected
+ *   removalPreview( pkg ) what removing a package takes with it, in words
+ *   demo()                made-up data for `bxos tui apps --demo`
+ * Sources named in plain words: a repo name (core, extra, cachyos...), "AUR" (community build scripts), "Flatpak", "built here" (installed from
+ * somewhere else) and "web app".
+ * Test switches: BXOS_DESKTOP_DIRS (colon separated folders of .desktop files), BXOS_CACHE_HOME (where background results go).
+ * Every external command is optional: a missing pacman, checkupdates, flatpak or network gives an empty list and a sentence in state().
+ */
 class AppsData {
+	/**
+	 * Creates the model.
+	 *
+	 * @param cli The bxos.util.Cli of this run. Default empty.
+	 * @param demo True to return made-up data instead of reading this machine. Default false.
+	 *
+	 * @return The model.
+	 */
 	function init( cli = {}, demo = false ) {
 		variables.desk = new bxos.util.DesktopEntry();
 		variables.proc = new bxos.util.Proc();
@@ -27,11 +37,38 @@ class AppsData {
 		return this;
 	}
 
+	/**
+	 * Tells whether the model returns made-up data.
+	 *
+	 * @return True in demo mode.
+	 */
 	function isDemo() { return variables.demo; }
+	/**
+	 * Gives the sentences collected about what could not be read (for example a missing pacman).
+	 *
+	 * @return An array of texts.
+	 */
 	function notes() { return variables.notes; }
+	/**
+	 * Adds a sentence to the notes, once.
+	 *
+	 * @param text The sentence.
+	 *
+	 * @return Nothing.
+	 */
 	function note( text ) { if ( !arrayFind( variables.notes, arguments.text ) ) variables.notes.append( arguments.text ); }
+	/**
+	 * Gives the path of the running bxos program.
+	 *
+	 * @return The path.
+	 */
 	function selfName() { return variables.proc.selfPath(); }
 
+	/**
+	 * Gives the folder where the background results are kept: BXOS_CACHE_HOME, else the XDG cache folder, else ~/.cache, then bxos/apps.
+	 *
+	 * @return The folder path.
+	 */
 	function cacheDir() {
 		var base = variables.environ.named( "cacheHome", len( new bxos.util.Env().named( "xdgCacheHome", "" ) ) ? new bxos.util.Env().named( "xdgCacheHome", "" ) & "/bxos" : variables.environ.home() & "/.cache/bxos" );
 		return base & "/apps";
@@ -41,7 +78,13 @@ class AppsData {
 
 	// ---- pacman ----
 
-	// "repo pkg version [installed]" for every sync repo: pkg -> repo. One call, kept for the life of this object.
+	/**
+	 * Gives the sync repository that has a package. `pacman -Sl` is read once and kept for the life of this object.
+	 *
+	 * @param pkg The package name.
+	 *
+	 * @return The repository name, or "" when no repository has it.
+	 */
 	function repoOf( pkg ) {
 		if ( !variables.repoMapLoaded ) {
 			variables.repoMapLoaded = true;
@@ -54,7 +97,13 @@ class AppsData {
 		return structKeyExists( variables.repoMap, arguments.pkg ) ? variables.repoMap[ arguments.pkg ] : "";
 	}
 
-	// `pacman -Qi` text (blocks separated by a blank line) -> { name: { version, description, size, installed, url, depends, requiredBy } }
+	/**
+	 * Reads the text of `pacman -Qi` (blocks separated by a blank line).
+	 *
+	 * @param text The output of `pacman -Qi`.
+	 *
+	 * @return A struct keyed by package name, each { name, version, description, size, installed, url, depends, requiredBy, repo }: size in bytes, depends the number of dependencies, requiredBy an array of names. Only the fields found are set.
+	 */
 	function parseQi( text ) {
 		var out = {};
 		var cur = {};
@@ -84,7 +133,13 @@ class AppsData {
 		return out;
 	}
 
-	// "1.5 MiB" -> bytes.
+	/**
+	 * Turns a size such as "1.5 MiB" into bytes (KiB, MiB and GiB are read by their first letter).
+	 *
+	 * @param text The size text, a number and a unit.
+	 *
+	 * @return The bytes, 0 when the text cannot be read.
+	 */
 	function sizeBytes( text ) {
 		var p = listToArray( trim( arguments.text ), " " );
 		if ( p.len() < 2 || !isNumeric( p[ 1 ] ) ) return 0;
@@ -93,7 +148,13 @@ class AppsData {
 		return int( val( p[ 1 ] ) * m );
 	}
 
-	// `pacman -Qo` output: "/usr/share/applications/x.desktop is owned by pkg 1.2-3" -> { file: pkg }
+	/**
+	 * Reads the text of `pacman -Qo`: "/usr/share/applications/x.desktop is owned by pkg 1.2-3".
+	 *
+	 * @param text The output of `pacman -Qo`.
+	 *
+	 * @return A struct from file path to package name.
+	 */
 	function parseQo( text ) {
 		var out = {};
 		for ( var line in listToArray( arguments.text, chr( 10 ) ) ) {
@@ -107,6 +168,14 @@ class AppsData {
 		return out;
 	}
 
+	/**
+	 * Gives where a package comes from, in plain words.
+	 *
+	 * @param pkg The package name.
+	 * @param foreign A struct whose keys are the packages that are not in a repository (`pacman -Qm`).
+	 *
+	 * @return "AUR" for a foreign package, else its repository name, else "built here".
+	 */
 	function sourceFor( pkg, foreign ) {
 		if ( structKeyExists( arguments.foreign, arguments.pkg ) ) return "AUR";
 		var r = repoOf( arguments.pkg );
@@ -114,7 +183,14 @@ class AppsData {
 	}
 
 	// ---- installed apps ----
-	// Rows: { kind: "installed", id, name, pkg, version, source, size, installed, description, exec, icon, file }. ONE `pacman -Qo` for all the desktop files.
+	/**
+	 * Lists the apps you have: one row per package that owns a visible .desktop file (the launcher named after the package wins, otherwise the one with the shortest file name), then the Flatpak apps.
+	 * It makes ONE `pacman -Qo` call for all the desktop files. Without pacman it adds a note and lists only Flatpak apps.
+	 *
+	 * @param all True to add every other installed package too. Default false.
+	 *
+	 * @return An array of rows { kind: "installed", id, name, pkg, version, source, size, installed, description, exec, icon, file }.
+	 */
 	function installed( all = false ) {
 		if ( variables.demo ) return demoInstalled();
 		var rows = [];
@@ -170,7 +246,11 @@ class AppsData {
 		return rows;
 	}
 
-	// Every installed package name, one `pacman -Qq` call: { name: true }.
+	/**
+	 * Lists every installed package name, with one `pacman -Qq` call.
+	 *
+	 * @return A struct whose keys are the package names, each true; empty without pacman.
+	 */
 	function installedNames() {
 		var out = {};
 		if ( variables.demo ) { for ( var r in demoInstalled() ) out[ r.pkg ] = true; out.thunderbird = true; return out; }
@@ -178,7 +258,11 @@ class AppsData {
 		return variables.pacman.installed();
 	}
 
-	// Flatpak apps, only when flatpak exists.
+	/**
+	 * Lists the Flatpak apps, only when flatpak exists.
+	 *
+	 * @return An array of rows like installed() gives, with source "Flatpak" and a `flatpak` key holding the application id.
+	 */
 	function flatpakRows() {
 		var out = [];
 		if ( !variables.proc.has( "flatpak" ) ) return out;
@@ -193,6 +277,11 @@ class AppsData {
 	}
 
 	// ---- the catalog ----
+	/**
+	 * Gives the curated catalog as rows.
+	 *
+	 * @return An array of rows { kind: "app", id, name, pkg, description, source, group, groupTitle, category, appKind, homepage, catalog, aur }.
+	 */
 	function catalog() {
 		var rows = [];
 		var data = new bxos.models.catalog.Catalog().load();
@@ -208,7 +297,14 @@ class AppsData {
 		return rows;
 	}
 
-	// Categories of the catalog: [ { key, name, group, count, blurb } ] in the catalog's own order. Web apps are left out of the counts (they are not installed with a package).
+	/**
+	 * Lists the categories of the catalog, in the catalog's own order. Web apps are left out of the counts (they are not installed with a package).
+	 * A category without apps in the rows is left out.
+	 *
+	 * @param rows The catalog rows from catalog().
+	 *
+	 * @return An array of { kind: "category", key, group, name, groupTitle, title, count, description, source }.
+	 */
 	function categories( rows ) {
 		var data = new bxos.models.catalog.Catalog().load();
 		var blurb = {};
@@ -230,7 +326,15 @@ class AppsData {
 		return out;
 	}
 
-	// Catalog rows matching every word of the text (id, name, description, category, group); a few words also match their usual synonym ("email" finds mail).
+	/**
+	 * Finds the catalog rows matching every word of the text (id, name, description, category, group); a few words also match their usual synonym ("email" finds mail).
+	 * Rows get a `score` (name matches count most) and the best come first.
+	 *
+	 * @param rows The catalog rows.
+	 * @param text The words typed.
+	 *
+	 * @return An array of the matching rows, empty when the text has no words.
+	 */
 	function searchLocal( rows, text ) {
 		var words = listToArray( lCase( trim( arguments.text ) ), " " );
 		var out = [];
@@ -255,7 +359,14 @@ class AppsData {
 	}
 
 	// ---- background work ----
-	// A detached shell script that writes OUT when it is done (the file appears only when complete). Nothing from the arguments is part of the script text.
+	/**
+	 * Starts a shell script in the background, detached. Nothing from the arguments is part of the script text: they are passed as $2, $3 and so on.
+	 *
+	 * @param script The shell script text; it gets the arguments as positional parameters.
+	 * @param args An array of arguments for the script.
+	 *
+	 * @return True when it was started, false when it could not be.
+	 */
 	function detached( script, args ) {
 		var shell = "nohup sh -c " & chr( 34 ) & "$1" & chr( 34 ) & " _";
 		for ( var j = 2; j <= arguments.args.len() + 1; j++ ) shell &= " " & chr( 34 ) & "$" & j & chr( 34 );
@@ -265,9 +376,22 @@ class AppsData {
 		try { systemExecute( "sh", argv, 10, false ); return true; } catch ( any e ) { return false; }
 	}
 
+	/**
+	 * Gives the base path of the result files of a package search (the text is hashed).
+	 *
+	 * @param text The search text.
+	 *
+	 * @return The path, without the .json or .run ending.
+	 */
 	function searchFile( text ) { return cacheDir() & "/search-" & lCase( hash( lCase( arguments.text ) ) ); }
 
-	// Starts `bxos pkg search TEXT` in the background. false when it was already started or the text is unusable.
+	/**
+	 * Starts `bxos pkg search TEXT` in the background; the answer is read with pollSearch.
+	 *
+	 * @param text The search text, 2 to 60 letters, digits or . _ + - and spaces.
+	 *
+	 * @return True when it started; false in demo mode, when the text is unusable or when the search was already started.
+	 */
 	function startSearch( text ) {
 		if ( variables.demo ) return false;
 		var t = trim( arguments.text );
@@ -279,7 +403,13 @@ class AppsData {
 		return detached( replace( script, "^", chr( 34 ), "all" ), [ f, variables.proc.selfPath(), t, "24" ] );
 	}
 
-	// The rows of a finished search: { done: bool, rows: [] }.
+	/**
+	 * Reads the rows of a finished search.
+	 *
+	 * @param text The search text.
+	 *
+	 * @return A struct { done, rows } (and `error` when the answer could not be read): done is false while the search runs; each row is { kind: "package", id, name, pkg, version, description, source, installed, aur, votes }.
+	 */
 	function pollSearch( text ) {
 		if ( variables.demo ) return demoSearch( arguments.text );
 		var f = searchFile( trim( arguments.text ) ) & ".json";
@@ -296,9 +426,18 @@ class AppsData {
 		return { done: true, rows: rows };
 	}
 
+	/**
+	 * Gives the base path of the update check's result files.
+	 *
+	 * @return The path, without the .txt or .run ending.
+	 */
 	function updatesFile() { return cacheDir() & "/updates"; }
 
-	// Starts the update check in the background (checkupdates syncs a temporary copy of the databases, so it can take a few seconds).
+	/**
+	 * Starts the update check in the background (checkupdates syncs a temporary copy of the databases, so it can take a few seconds), and an AUR helper (yay or paru) when there is one.
+	 *
+	 * @return True when it started; false in demo mode or when a check is already running.
+	 */
 	function startUpdates() {
 		if ( variables.demo ) return false;
 		var f = updatesFile();
@@ -309,9 +448,20 @@ class AppsData {
 		return detached( replace( script, "^", chr( 34 ), "all" ), [ f ] );
 	}
 
+	/**
+	 * Deletes a file if it exists; a failure is ignored.
+	 *
+	 * @param f The path.
+	 *
+	 * @return Nothing.
+	 */
 	function deleteFile( f ) { try { if ( fileExists( arguments.f ) ) fileDelete( arguments.f ); } catch ( any e ) {} }
 
-	// { done, rows, state } with rows { kind: "update", id, name, pkg, version, newVersion, source }.
+	/**
+	 * Reads the result of the update check.
+	 *
+	 * @return A struct { done, rows, ... } as parseUpdates gives when the check finished; { done: false, rows: [], missing: false } while it runs. Each row is { kind: "update", id, name, pkg, version, newVersion, source, description }.
+	 */
 	function pollUpdates() {
 		if ( variables.demo ) return demoUpdates();
 		var f = updatesFile() & ".txt";
@@ -319,7 +469,13 @@ class AppsData {
 		return parseUpdates( fileRead( f ) );
 	}
 
-	// Lines "repo NAME OLD -> NEW" or "aur NAME OLD -> NEW"; NOCHECKUPDATES when the tool is missing.
+	/**
+	 * Reads the lines of the update check: "repo NAME OLD -> NEW" or "aur NAME OLD -> NEW"; NOCHECKUPDATES when the tool is missing.
+	 *
+	 * @param text The text of the result file.
+	 *
+	 * @return A struct { done: true, rows, missing }: missing is true when checkupdates is not installed.
+	 */
 	function parseUpdates( text ) {
 		var rows = [];
 		var missing = false;
@@ -335,7 +491,13 @@ class AppsData {
 	}
 
 	// ---- selected row ----
-	// Detail for the preview: { description, url, depends, requiredBy, size, installed, version }; {} when nothing is known. One pacman call.
+	/**
+	 * Reads the details of a row for the preview. It makes one pacman call: -Qi for an installed or update row, else -Si.
+	 *
+	 * @param row The row struct; its `pkg` must be a valid package name.
+	 *
+	 * @return A struct { name, version, description, size, installed, url, depends, requiredBy, repo } as far as pacman tells, or an empty struct when nothing is known.
+	 */
 	function details( row ) {
 		if ( variables.demo ) return demoDetails( arguments.row );
 		var r = arguments.row;
@@ -347,7 +509,13 @@ class AppsData {
 		return structKeyExists( parsed, pkg ) ? parsed[ pkg ] : {};
 	}
 
-	// What removing a package does, in words: { lines: [], dependents: n, unused: n }. Reads `pacman -Qi` and `pacman -Rns --print`.
+	/**
+	 * Says in words what removing a package does. Reads `pacman -Qi` and `pacman -Rns --print`.
+	 *
+	 * @param pkg The package name.
+	 *
+	 * @return A struct { lines, dependents, unused, blocked }: lines are sentences, dependents the packages that need it (blocked is true when there are any), unused the dependencies that go with it.
+	 */
 	function removalPreview( pkg ) {
 		var out = { lines: [], dependents: 0, unused: 0, blocked: false };
 		var p = arguments.pkg;
@@ -376,6 +544,11 @@ class AppsData {
 	}
 
 	// ---- demo data ----
+	/**
+	 * Gives made-up installed apps for the demo mode.
+	 *
+	 * @return An array of rows like installed() gives.
+	 */
 	function demoInstalled() {
 		var d = function( name, pkg, version, source, size, desc ) { return { kind: "installed", id: pkg, name: name, pkg: pkg, version: version, source: source, size: size, installed: "2026-10-02", description: desc, exec: pkg, icon: "", file: "" }; };
 		return [
@@ -386,6 +559,13 @@ class AppsData {
 		];
 	}
 
+	/**
+	 * Gives made-up search results for the demo mode (mail clients, whatever the text is when it contains "mail").
+	 *
+	 * @param text The search text.
+	 *
+	 * @return A struct { done: true, rows }.
+	 */
 	function demoSearch( text ) {
 		var all = [
 			{ kind: "package", id: "thunderbird", name: "thunderbird", pkg: "thunderbird", version: "128.5.0-1", description: "Standalone mail and news reader from mozilla.org", source: "extra", installed: true, aur: false, votes: 0 },
@@ -399,6 +579,11 @@ class AppsData {
 		return { done: true, rows: out };
 	}
 
+	/**
+	 * Gives made-up updates for the demo mode.
+	 *
+	 * @return A struct { done: true, missing: false, rows }.
+	 */
 	function demoUpdates() {
 		return { done: true, missing: false, rows: [
 				{ kind: "update", id: "firefox", name: "firefox", pkg: "firefox", version: "133.0-1", newVersion: "133.0.3-1", source: "extra", description: "" },
@@ -407,6 +592,13 @@ class AppsData {
 			] };
 	}
 
+	/**
+	 * Gives made-up details for the demo mode.
+	 *
+	 * @param row The row struct.
+	 *
+	 * @return A struct { version, description, depends, requiredBy, size, installed }, empty for a row that is not installed.
+	 */
 	function demoDetails( row ) {
 		if ( ( arguments.row.kind ?: "" ) != "installed" && !( arguments.row.installed ?: false ) ) return {};
 		return { version: arguments.row.version ?: "", description: arguments.row.description ?: "", depends: 14, requiredBy: [], size: arguments.row.size ?: 52000000, installed: "2026-10-02" };

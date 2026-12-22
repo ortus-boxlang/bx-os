@@ -1,16 +1,26 @@
-// sudo's password for a screen that owns the terminal (the install screen). While it runs the terminal is in raw mode, so a sudo prompt on it
-// can neither be seen nor answered. So the screen asks for the password itself, once, checks it, and the steps run with no terminal and
-// SUDO_ASKPASS set: a sudo inside them reads the password from a helper script instead.
-//
-//   needed()             true when sudo is there, you are not root, and it would ask for a password now (no valid ticket, no NOPASSWD)
-//   verify( password )   checks it with `sudo -S -v`; { ok, askpass }. On ok the helper is ready: askpass is the script to give the steps
-//   cleanup()            removes the helper and the password file. Always call it when the install ends (it is also safe to call twice)
-//   wrap( askpass, argv ) argv run with no terminal (setsid) and SUDO_ASKPASS set, so a sudo in it reads the password from the helper
-//   takeFile( file )     the first line of a password file a screen wrote ("" when there is none), and deletes the file at once
-//
-// Where the password lives: one file, mode 600, in a folder made for this run (mode 700) under $XDG_RUNTIME_DIR (a per-user tmpfs, so it is
-// never on disk), written while the run needs it and deleted when it ends. It is never on a command line or in an environment variable.
+/**
+ * sudo's password for a screen that owns the terminal (the install screen). While it runs the terminal is in raw mode, so a sudo prompt on it
+ * can neither be seen nor answered. So the screen asks for the password itself, once, checks it, and the steps run with no terminal and
+ * SUDO_ASKPASS set: a sudo inside them reads the password from a helper script instead.
+ *
+ *   needed()             true when sudo is there, you are not root, and it would ask for a password now (no valid ticket, no NOPASSWD)
+ *   verify( password )   checks it with `sudo -S -v`; { ok, askpass }. On ok the helper is ready: askpass is the script to give the steps
+ *   cleanup()            removes the helper and the password file. Always call it when the install ends (it is also safe to call twice)
+ *   wrap( askpass, argv ) argv run with no terminal (setsid) and SUDO_ASKPASS set, so a sudo in it reads the password from the helper
+ *   takeFile( file )     the first line of a password file a screen wrote ("" when there is none), and deletes the file at once
+ *
+ * Where the password lives: one file, mode 600, in a folder made for this run (mode 700) under $XDG_RUNTIME_DIR (a per-user tmpfs, so it is
+ * never on disk), written while the run needs it and deleted when it ends. It is never on a command line or in an environment variable.
+ */
 class Sudo {
+	/**
+	 * Creates the helper.
+	 *
+	 * @param proc The bxos.util.Proc used to run commands. Default: a new Proc.
+	 * @param env The bxos.util.Env used to read the environment. Default: a new Env.
+	 *
+	 * @return The helper.
+	 */
 	function init( proc = "", env = "" ) {
 		variables.proc = isSimpleValue( arguments.proc ) ? new bxos.util.Proc() : arguments.proc;
 		variables.env = isSimpleValue( arguments.env ) ? new bxos.util.Env() : arguments.env;
@@ -18,22 +28,49 @@ class Sudo {
 		return this;
 	}
 
+	/**
+	 * Says whether sudo would ask for a password now.
+	 *
+	 * @return true when sudo is installed, this is not root, and `sudo -n true` fails (no valid ticket and no NOPASSWD).
+	 */
 	function needed() {
 		if ( variables.proc.isRoot() || !variables.proc.has( "sudo" ) ) return false;
 		return variables.proc.exec( [ "sudo", "-n", "true" ], 10 ).exitCode != 0;
 	}
 
-	// The per-user runtime folder ("" when there is none: then nothing is stored and the screen cannot ask).
+	/**
+	 * The per-user runtime folder where the password file is kept.
+	 *
+	 * @return The folder from XDG_RUNTIME_DIR without a trailing slash, or "" when there is none (then nothing is stored and the screen cannot ask).
+	 */
 	function runtimeDir() {
 		var d = variables.env.get( "XDG_RUNTIME_DIR", "" );
 		return len( d ) && directoryExists( d ) ? reReplace( d, "/+$", "" ) : "";
 	}
 
+	/**
+	 * Says whether the password can be asked for and stored.
+	 *
+	 * @return true when there is a runtime folder and setsid is installed.
+	 */
 	function available() { return len( runtimeDir() ) > 0 && variables.proc.has( "setsid" ); }
 
+	/**
+	 * The name of the current user.
+	 *
+	 * @return The user name from the environment.
+	 */
 	function user() { return variables.env.user(); }
 
-	// Makes the folder (700), the password file (600, created empty first so it is never readable by others) and the helper script (700).
+	/**
+	 * Makes the folder (700), the password file (600, created empty first so it is never readable by others) and the helper script (700).
+	 *
+	 * Any earlier run's files are removed first. The folder is remembered so cleanup() can delete it.
+	 *
+	 * @param password The password to store.
+	 *
+	 * @return A struct { dir, pw, askpass }: the folder, the password file and the helper script.
+	 */
 	function prepare( password ) {
 		cleanup();
 		var d = runtimeDir() & "/bxos-sudo-" & left( createUUID(), 8 );
@@ -50,6 +87,13 @@ class Sudo {
 		return { dir: d, pw: pw, askpass: ap };
 	}
 
+	/**
+	 * Checks a password with `sudo -S -v` and, when it is right, leaves the helper ready.
+	 *
+	 * @param password The password to check.
+	 *
+	 * @return A struct { ok, askpass, error }. On ok, askpass is the helper script to give wrap(). Otherwise error says why ("wrong password", or that there is no private folder or no setsid) and the files are removed.
+	 */
 	function verify( password ) {
 		if ( !available() ) return { ok: false, askpass: "", error: "no private folder for the password ($XDG_RUNTIME_DIR) or no setsid" };
 		var info = prepare( arguments.password );
@@ -87,6 +131,13 @@ class Sudo {
 		return wrapped;
 	}
 
+	/**
+	 * Removes the helper folder and the password file.
+	 *
+	 * It is safe to call twice. Call it when the install ends.
+	 *
+	 * @return The helper itself.
+	 */
 	function cleanup() {
 		if ( len( variables.dir ) && directoryExists( variables.dir ) ) {
 			try { directoryDelete( variables.dir, true ); } catch ( any e ) {}

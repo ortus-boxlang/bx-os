@@ -23,7 +23,7 @@ function split( reason ) {
 - Keep the `//` comments for the *why* inside a function. The DocBox block says what the function is; it is not a place for notes to yourself.
 - Tests (`*.bxs`) and generated classes are exempt; helper closures need no block.
 
-The existing code is being brought up to this rule in one pass of its own (a docs PR). Until then, do not leave a function you add or change without its block.
+`scripts/check-docbox.sh [FILE...]` lists every function or class without its block and every argument without an `@param`. CI runs it on all of `src/`, so a missing block fails the build.
 
 ## Names are spelled out
 

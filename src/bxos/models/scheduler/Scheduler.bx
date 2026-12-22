@@ -35,11 +35,50 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	// ---- where things are ----
+	/**
+	 * The file that holds the tasks.
+	 *
+	 * @return The path of schedule.json in the BxOS configuration folder.
+	 */
 	function scheduleFile() { return variables.env.config( "schedule.json" ); }
+
+	/**
+	 * The folder for what the scheduler records.
+	 *
+	 * @return The path of the scheduler folder in the state folder.
+	 */
 	function stateDir() { return variables.env.state( "scheduler" ); }
+
+	/**
+	 * The file the runner reads its tasks from.
+	 *
+	 * @return The path of tasks.json in the state folder.
+	 */
 	function compiledFile() { return stateDir() & "/tasks.json"; }
+
+	/**
+	 * The history file of a task.
+	 *
+	 * @param name The task name.
+	 *
+	 * @return The path of history/NAME.jsonl in the state folder.
+	 */
 	function historyFile( name ) { return stateDir() & "/history/" & arguments.name & ".jsonl"; }
+
+	/**
+	 * The stats file of a task, written by the runner after each run.
+	 *
+	 * @param name The task name.
+	 *
+	 * @return The path of stats/NAME.json in the state folder.
+	 */
 	function statsFile( name ) { return stateDir() & "/stats/" & arguments.name & ".json"; }
+
+	/**
+	 * The runner class the service runs.
+	 *
+	 * @return The path of Scheduler.bx in the scheduler data folder.
+	 */
 	function runnerFile() { return variables.env.data( "scheduler/Scheduler.bx" ); }
 	/**
 	 * The path of the event bus class, written beside the runner.
@@ -47,25 +86,56 @@ class extends="bxos.core.BaseModel" {
 	 * @return The path of EventBus.bx in the scheduler data folder.
 	 */
 	function busFile() { return getDirectoryFromPath( runnerFile() ) & "EventBus.bx"; }
+
+	/**
+	 * The name of the user service.
+	 *
+	 * @return "bxos-scheduler.service".
+	 */
 	function unitName() { return "bxos-scheduler.service"; }
+
+	/**
+	 * The file of the user service.
+	 *
+	 * @return The path of the unit in the systemd user folder.
+	 */
 	function unitFile() { return variables.env.xdgConfig( "systemd/user/" & unitName() ); }
 
 	// ---- WHEN, pure ----
 
+	/**
+	 * Turns a day name into a number.
+	 *
+	 * @param d The day: the first three letters are used, in any case (mon, Tuesday).
+	 *
+	 * @return 0 for Sunday to 6 for Saturday, or -1 when it is not a day.
+	 */
 	function dayNumber( d ) {
 		var days = [ "sun", "mon", "tue", "wed", "thu", "fri", "sat" ];
 		var i = arrayFind( days, left( lCase( arguments.d ), 3 ) );
 		return i ? i - 1 : -1;
 	}
 
-	// "HH:MM" -> [ hour, minute ], or [] when it is not a time.
+	/**
+	 * Reads a time of day.
+	 *
+	 * @param t The time as "HH:MM".
+	 *
+	 * @return An array [ hour, minute ], or [] when it is not a time.
+	 */
 	function clock( t ) {
 		if ( !reFind( "^[0-9]{1,2}:[0-9]{2}$", arguments.t ) ) return [];
 		var h = int( listFirst( arguments.t, ":" ) ); var m = int( listLast( arguments.t, ":" ) );
 		return h <= 23 && m <= 59 ? [ h, m ] : [];
 	}
 
-	// WHEN -> a 5-field cron expression, or "" when it cannot be read.
+	/**
+	 * Turns a WHEN into a 5-field cron expression.
+	 *
+	 * @param when The WHEN text: every N minutes or hours, hourly, daily HH:MM, weekdays HH:MM, weekly DAY HH:MM or cron M H DOM MON DOW.
+	 *
+	 * @return The cron expression, or "" when it cannot be read.
+	 */
 	function whenToCron( when ) {
 		var w = listToArray( lCase( trim( arguments.when ) ), " " );
 		if ( !w.len() ) return "";
@@ -90,7 +160,13 @@ class extends="bxos.core.BaseModel" {
 		return "";
 	}
 
-	// Five fields of numbers, *, */N, ranges and lists, each in its range.
+	/**
+	 * Says whether a cron expression is valid: five fields of numbers, stars, steps (a slash and a number), ranges and lists, each in its range.
+	 *
+	 * @param expr The cron expression.
+	 *
+	 * @return true when it is valid.
+	 */
 	function validCron( expr ) {
 		var f = listToArray( arguments.expr, " " );
 		if ( f.len() != 5 ) return false;
@@ -99,7 +175,15 @@ class extends="bxos.core.BaseModel" {
 		return true;
 	}
 
-	// The values one cron field allows: "*/15" in 0..59 -> [ 0, 15, 30, 45 ]; [] when the field is not valid.
+	/**
+	 * Lists the values one cron field allows: a step of 15 over 0..59 gives [ 0, 15, 30, 45 ].
+	 *
+	 * @param field The field text.
+	 * @param lo The lowest value of the field.
+	 * @param hi The highest value of the field.
+	 *
+	 * @return An array of numbers; empty when the field is not valid.
+	 */
 	function cronValues( field, lo, hi ) {
 		var out = [];
 		for ( var part in listToArray( arguments.field, "," ) ) {
@@ -116,7 +200,16 @@ class extends="bxos.core.BaseModel" {
 		return out;
 	}
 
-	// The next minute after `from` that a cron expression matches (within 400 days), as a date; "" when none.
+	/**
+	 * Finds the next minute after a time that a cron expression matches (within 400 days).
+	 *
+	 * When both day fields are restricted, either one matching is enough, as in cron.
+	 *
+	 * @param expr The cron expression.
+	 * @param from The time to start after.
+	 *
+	 * @return The date, or "" when the expression is not valid or nothing matches.
+	 */
 	function nextRun( expr, from ) {
 		if ( !validCron( arguments.expr ) ) return "";
 		var f = listToArray( arguments.expr, " " );
@@ -140,8 +233,15 @@ class extends="bxos.core.BaseModel" {
 		return "";
 	}
 
-	// WHEN -> the BoxLang scheduled-task call that runs it: ".every( 15, ""minutes"" )", ".everyDayAt( ""02:30"" )", ".onMondays( ""09:00"" )"...
-	// The fluent calls work on every BoxLang; a 5-field cron() did not fire on 1.19, so "cron ..." is the one form that needs a newer BoxLang.
+	/**
+	 * Turns a WHEN into the BoxLang scheduled-task call that runs it: ".every( 15, ""minutes"" )", ".everyDayAt( ""02:30"" )", ".onMondays( ""09:00"" )"...
+	 *
+	 * The fluent calls work on every BoxLang; a 5-field cron() did not fire on 1.19, so "cron ..." is the one form that needs a newer BoxLang.
+	 *
+	 * @param when The WHEN text.
+	 *
+	 * @return The call text, or "" when the WHEN cannot be read.
+	 */
 	function fluent( when ) {
 		var w = listToArray( lCase( trim( arguments.when ) ), " " );
 		var c = whenToCron( arguments.when );
@@ -157,17 +257,34 @@ class extends="bxos.core.BaseModel" {
 		return ".on" & days[ dayNumber( w[ 2 ] ) + 1 ] & "( " & q( hm( w[ 3 ] ) ) & " )";
 	}
 
-	// A WHEN for people: "every 15 minutes" stays, a cron is shown as it is.
+	/**
+	 * Writes a WHEN for people: "every 15 minutes" stays, a cron is shown as it is.
+	 *
+	 * @param when The WHEN text.
+	 *
+	 * @return The trimmed text.
+	 */
 	function describe( when ) { return trim( arguments.when ); }
 
 	// ---- the tasks ----
 
+	/**
+	 * Loads the tasks from schedule.json.
+	 *
+	 * @return An array of task structs; empty when the file is missing or not valid.
+	 */
 	function load() {
 		var j = new bxos.util.Json().read( scheduleFile(), {} );
 		return isStruct( j ) && isArray( j.tasks ?: "" ) ? j.tasks : [];
 	}
 
-	// Writes schedule.json and the runner's tasks.json (name, group, cron, timeout of the enabled tasks).
+	/**
+	 * Writes schedule.json and the runner's tasks.json (name, group, cron, timeout of the enabled tasks).
+	 *
+	 * @param tasks The array of task structs.
+	 *
+	 * @return Nothing.
+	 */
 	function save( tasks ) {
 		directoryCreate( getDirectoryFromPath( scheduleFile() ), true, true );
 		fileWrite( scheduleFile(), jsonPrettify( serializeJSON( { tasks: arguments.tasks } ) ) & chr( 10 ) );
@@ -178,6 +295,8 @@ class extends="bxos.core.BaseModel" {
 	 * Writes what the service runs: tasks.json, the runner (a BoxLang scheduler class) and EventBus.bx beside it.
 	 *
 	 * @param tasks The tasks of schedule.json; only the enabled ones with a readable WHEN are compiled.
+	 *
+	 * @return Nothing.
 	 */
 	function compile( tasks ) {
 		directoryCreate( stateDir(), true, true );
@@ -190,13 +309,28 @@ class extends="bxos.core.BaseModel" {
 		fileWrite( busFile(), new bxos.util.Res().text( "templates/events/EventBus.bx" ) );
 	}
 
+	/**
+	 * Finds a task by its name.
+	 *
+	 * @param name The task name.
+	 *
+	 * @return The task struct, or an empty struct.
+	 */
 	function findTask( name ) {
 		for ( var t in load() ) if ( t.name == arguments.name ) return t;
 		return {};
 	}
 
-	// The tasks BxOS adds when the scheduler is installed: the update check (it replaces bxos-update-check.timer), the file backup
-	// when one is set up (it replaces bxos-backup.timer) and the BoxLang check. Each one only when what it runs is there.
+	/**
+	 * Lists the tasks BxOS adds when the scheduler is installed: the update check (it replaces bxos-update-check.timer), the file backup
+	 * when one is set up (it replaces bxos-backup.timer) and the BoxLang check. Each one only when what it runs is there.
+	 * The calendar sync and the reminders are added when calendars or reminders were set up before the scheduler was installed.
+	 *
+	 * @param backupSchedule The schedule of the data backup: "hourly", "daily" or "off". Default: "off".
+	 * @param updateNotify true to include the update check. Default: true.
+	 *
+	 * @return An array of task structs.
+	 */
 	function builtins( backupSchedule = "off", updateNotify = true ) {
 		var out = [];
 		if ( arguments.updateNotify ) out.append( { name: "update-check", group: "system", when: "daily 11:47", run: [ "update", "check", "--notify" ], ok_codes: [ 0, 10 ], notify: "failure", builtin: true, enabled: true } );
@@ -211,19 +345,43 @@ class extends="bxos.core.BaseModel" {
 		return out;
 	}
 
-	// The tasks `bxos calendar` and `bxos remind` own: the calendar sync every 15 minutes, the reminders every minute.
+	/**
+	 * Makes the calendar sync task that `bxos calendar` owns: every 15 minutes.
+	 *
+	 * @return A task struct.
+	 */
 	function calendarTask() { return { name: "calendar-sync", group: "calendar", when: "every 15 minutes", run: [ "calendar", "sync" ], ok_codes: [ 0 ], notify: "failure", timeout: 600, builtin: true, enabled: true }; }
+
+	/**
+	 * Makes the reminders task that `bxos remind` owns: every minute.
+	 *
+	 * @return A task struct.
+	 */
 	function reminderTask() { return { name: "reminders", group: "calendar", when: "every 1 minutes", run: [ "remind", "due" ], ok_codes: [ 0 ], notify: "failure", timeout: 60, builtin: true, enabled: true }; }
 
 	// ---- running a task ----
 
-	// The argv of a task: BxOS words run with this BxOS, else the program as given.
+	/**
+	 * Makes the command line of a task: BxOS words run with this BxOS, else the program as given.
+	 *
+	 * @param t The task struct.
+	 *
+	 * @return An array: the program and its arguments, or [] when the task has none.
+	 */
 	function argvOf( t ) {
 		if ( isArray( arguments.t.run ?: "" ) ) { var a = [ variables.env.self() ]; for ( var w in arguments.t.run ) a.append( w & "" ); return a; }
 		return isArray( arguments.t.command ?: "" ) ? arguments.t.command : [];
 	}
 
-	// ok, attention (exit 10 when it is an ok code), failed, timeout.
+	/**
+	 * Classifies the end of a run.
+	 *
+	 * @param t The task struct; its ok_codes (default [ 0 ]) say which exit codes are fine.
+	 * @param exitCode The exit code of the run.
+	 * @param timedOut true when the run was stopped for taking too long.
+	 *
+	 * @return "ok", "attention" (exit 10 when it is an ok code), "failed" or "timeout".
+	 */
 	function classify( t, exitCode, timedOut ) {
 		if ( arguments.timedOut ) return "timeout";
 		var okc = isArray( arguments.t.ok_codes ?: "" ) ? arguments.t.ok_codes : [ 0 ];
@@ -231,6 +389,14 @@ class extends="bxos.core.BaseModel" {
 		return arguments.exitCode == 10 ? "attention" : "ok";
 	}
 
+	/**
+	 * Decides whether a run is announced with a notification.
+	 *
+	 * @param t The task struct; its notify (failure, attention, always or never; default failure) says when.
+	 * @param status The result of the run, as classify() returns it.
+	 *
+	 * @return true when a notification should be sent.
+	 */
 	function shouldNotify( t, status ) {
 		var n = arguments.t.notify ?: "failure";
 		if ( n == "never" ) return false;
@@ -239,6 +405,14 @@ class extends="bxos.core.BaseModel" {
 		return n == "attention" && arguments.status == "attention";
 	}
 
+	/**
+	 * Reads the recorded runs of a task.
+	 *
+	 * @param name The task name.
+	 * @param limit The most recent runs to return; 0 for all. Default: 0.
+	 *
+	 * @return An array of run structs, oldest first.
+	 */
 	function history( name, limit = 0 ) {
 		var f = historyFile( arguments.name );
 		if ( !fileExists( f ) ) return [];
@@ -249,7 +423,14 @@ class extends="bxos.core.BaseModel" {
 		return arguments.limit > 0 && out.len() > arguments.limit ? out.slice( out.len() - arguments.limit + 1 ) : out;
 	}
 
-	// Appends one run and keeps the last 500.
+	/**
+	 * Appends one run to the history of a task and keeps the last 500.
+	 *
+	 * @param name The task name.
+	 * @param run The run struct { started, ms, exit, status, output }.
+	 *
+	 * @return Nothing.
+	 */
 	function record( name, run ) {
 		var f = historyFile( arguments.name );
 		directoryCreate( getDirectoryFromPath( f ), true, true );
@@ -288,7 +469,13 @@ class extends="bxos.core.BaseModel" {
 
 	// ---- reading what happened ----
 
-	// Runs, failures, success rate, average and the last 30 durations (the trend), from the history.
+	/**
+	 * Works out the stats of a task from its runs: runs, failures, success rate, average and the last 30 durations (the trend).
+	 *
+	 * @param runs An array of run structs.
+	 *
+	 * @return A struct { runs, failures, success_rate, avg_ms, trend, last }.
+	 */
 	function statsFrom( runs ) {
 		var n = arguments.runs.len();
 		var fails = arguments.runs.filter( function( r ) { return r.status == "failed" || r.status == "timeout"; } ).len();
@@ -298,7 +485,13 @@ class extends="bxos.core.BaseModel" {
 		return { runs: n, failures: fails, success_rate: n ? round( ( n - fails ) * 100 / n ) : 0, avg_ms: n ? round( total / n ) : 0, trend: recent.map( function( r ) { return { ms: r.ms, status: r.status }; } ), last: n ? arguments.runs[ n ] : {} };
 	}
 
-	// The durations of runs as a sparkline (▁ to █, scaled to the slowest) and their results as marks (✓ ok, ! attention, ✗ failed or timed out).
+	/**
+	 * Draws the durations of runs as a sparkline (▁ to █, scaled to the slowest) and their results as marks (✓ ok, ! attention, ✗ failed or timed out).
+	 *
+	 * @param trend An array of structs { ms, status }.
+	 *
+	 * @return A struct { bars, marks }: two texts of one character for each run.
+	 */
 	function sparkline( trend ) {
 		var bars = [ "▁", "▂", "▃", "▄", "▅", "▆", "▇", "█" ];
 		var top = 1;
@@ -311,7 +504,13 @@ class extends="bxos.core.BaseModel" {
 		return { bars: line, marks: marks };
 	}
 
-	// A task as shown: its own fields, the cron, next run (the runner's stats, else computed), last run and its stats.
+	/**
+	 * Makes a task as shown: its own fields, the cron, next run (the runner's stats, else computed), last run and its stats.
+	 *
+	 * @param t The task struct.
+	 *
+	 * @return A copy of the task with cron, enabled, group, stats, last_status, last_run, next_run and command_text.
+	 */
 	function view( t ) {
 		var v = duplicate( arguments.t );
 		v.cron = whenToCron( v.when );
@@ -329,6 +528,11 @@ class extends="bxos.core.BaseModel" {
 		return v;
 	}
 
+	/**
+	 * Reads the state of the user service.
+	 *
+	 * @return "not installed" when there is no unit file, else the output of `systemctl --user is-active`, or "unknown".
+	 */
 	function serviceState() {
 		if ( !fileExists( unitFile() ) ) return "not installed";
 		var r = variables.proc.exec( [ "systemctl", "--user", "is-active", unitName() ], 10 );
@@ -421,6 +625,15 @@ class extends="bxos.core.BaseModel" {
 		return variables.out.say( "ok", view( t ), false, [ "Added " & t.name & ": " & t.when & ", next " & view( t ).next_run ] );
 	}
 
+	/**
+	 * Sets one field on each of the named tasks, and writes the tasks if any matched.
+	 *
+	 * @param names The task names.
+	 * @param field The field to set.
+	 * @param value The value to set.
+	 *
+	 * @return The number of tasks that matched.
+	 */
 	function setTasks( names, field, value ) {
 		var all = load();
 		var hit = 0;
@@ -528,11 +741,23 @@ class extends="bxos.core.BaseModel" {
 		return out.toList( nl ) & nl;
 	}
 
+	/**
+	 * Finds the BoxLang program.
+	 *
+	 * @return The path from the PATH, or "" when it is not found.
+	 */
 	function boxlangPath() {
 		var r = variables.proc.exec( [ "sh", "-c", "command -v boxlang" ], 5 );
 		return r.exitCode == 0 ? trim( r.output ) : "";
 	}
 
+	/**
+	 * Makes the text of the user service.
+	 *
+	 * @param boxlang The path of the BoxLang program.
+	 *
+	 * @return The unit text.
+	 */
 	function unitText( boxlang ) {
 		return new bxos.util.SystemdUnit().render( [
 				{ name: "Unit", lines: [ "Description=BxOS scheduler (BoxLang): the update check, backups, BoxLang checks and your own tasks", "After=network-online.target" ] },
@@ -541,7 +766,11 @@ class extends="bxos.core.BaseModel" {
 			], "Written by `bxos scheduler install`." );
 	}
 
-	// The old timers the scheduler replaces, and whether each is on.
+	/**
+	 * Lists the old timers the scheduler replaces that are still in place.
+	 *
+	 * @return An array of timer names: bxos-update-check.timer and bxos-backup.timer, for the ones that have a unit file.
+	 */
 	function oldTimers() {
 		var out = [];
 		for ( var t in [ "bxos-update-check.timer", "bxos-backup.timer" ] ) if ( fileExists( variables.env.xdgConfig( "systemd/user/" & t ) ) ) out.append( t );
@@ -597,9 +826,18 @@ class extends="bxos.core.BaseModel" {
 		return variables.out.say( "ok", { installed: false }, false, [ "The scheduler is off. Its tasks stay in " & scheduleFile() & "." ] );
 	}
 
+	/**
+	 * Says whether the scheduler is installed.
+	 *
+	 * @return true when the user service file exists.
+	 */
 	function isInstalled() { return fileExists( unitFile() ); }
 
-	// After a change: the runner reads its tasks when it starts, so a running scheduler is restarted.
+	/**
+	 * Restarts a running scheduler after a change, because the runner reads its tasks when it starts. It does nothing when the scheduler is not installed.
+	 *
+	 * @return Nothing.
+	 */
 	function reloadIfRunning() {
 		if ( isInstalled() ) variables.proc.exec( [ "systemctl", "--user", "try-restart", unitName() ], 30 );
 	}
@@ -616,7 +854,15 @@ class extends="bxos.core.BaseModel" {
 		return variables.out.say( r.exitCode == 0 ? "ok" : "failed", { restarted: r.exitCode == 0 }, false, [ r.exitCode == 0 ? "The scheduler restarted with " & load().len() & " tasks." : "error: could not restart " & unitName() ] );
 	}
 
-	// Used by `update notifications` and `backup data schedule` once the scheduler is installed: the task is turned on or off here.
+	/**
+	 * Turns a built-in task on or off, adding it when it is missing and being turned on. Used by `update notifications` and `backup data schedule` once the scheduler is installed.
+	 *
+	 * @param name The task name (update-check or backup-data).
+	 * @param on true to enable, false to pause.
+	 * @param when A new WHEN for the task. Default: "" (keep it).
+	 *
+	 * @return Nothing.
+	 */
 	function ensureBuiltin( name, on, when = "" ) {
 		var all = load();
 		var found = false;
@@ -629,7 +875,13 @@ class extends="bxos.core.BaseModel" {
 		reloadIfRunning();
 	}
 
-	// Used by other commands (calendar, remind) to own a task: added when missing, its when and command kept current, never duplicated.
+	/**
+	 * Adds a task that another command owns (calendar, remind), or brings the existing one up to date: its when and command are kept current, never duplicated.
+	 *
+	 * @param task The task struct (name, when, run and group).
+	 *
+	 * @return Nothing.
+	 */
 	function upsert( task ) {
 		var all = load();
 		var found = false;

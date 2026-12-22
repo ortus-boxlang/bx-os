@@ -6,6 +6,13 @@
  * Entries must stay under bxos/ (no absolute paths, no ..). Exit: 0 done, 2 plan without --yes, 4 precondition, 6 failed.
  */
 class extends="bxos.core.BaseModel" {
+	/**
+	 * Makes the model.
+	 *
+	 * @param runner A command runner for bxos.util.Proc (default: the real one; tests pass a fake).
+	 *
+	 * @return This object.
+	 */
 	function init( runner = "" ) {
 		variables.out = outcome();
 		variables.out = outcome();
@@ -14,9 +21,18 @@ class extends="bxos.core.BaseModel" {
 		return this;
 	}
 
+	/**
+	 * Tells where the config home is.
+	 *
+	 * @return The config home folder.
+	 */
 	function root() { return variables.config.cfgHome(); }
 
-	// The files under bxos/ to export (relative to the config home), no secrets, backups or state.
+	/**
+	 * Lists the files under bxos/ to export (relative to the config home), no secrets, backups or state.
+	 *
+	 * @return An array of relative paths such as bxos/answers.json.
+	 */
 	function files() {
 		var out = [];
 		var base = root() & "/bxos";
@@ -30,6 +46,14 @@ class extends="bxos.core.BaseModel" {
 		return out;
 	}
 
+	/**
+	 * Writes the tar.gz of the exportable settings.
+	 *
+	 * @param file The archive path to write.
+	 * @param force True to replace the file when it exists.
+	 *
+	 * @return The result struct: ok with { file, files }, precondition when there is nothing to export or the file exists, failed when tar fails.
+	 */
 	function exportFile( file, force ) {
 		var list = files();
 		if ( !list.len() ) return variables.out.say( "precondition", { error: "nothing to export" }, false, [ "error: there are no BxOS settings to export yet" ] );
@@ -41,6 +65,13 @@ class extends="bxos.core.BaseModel" {
 		return variables.out.say( "ok", { file: arguments.file, files: list }, false, [ "Exported " & list.len() & " files to " & arguments.file & ". Secrets are not included (bxos secrets export)." ] );
 	}
 
+	/**
+	 * Lists the files of a settings archive and checks that they are safe.
+	 *
+	 * @param file The archive path.
+	 *
+	 * @return A struct { ok, files } when every entry is a file under bxos/, or { ok: false, error } for an unreadable archive or an entry with an absolute path, .. or a place outside bxos/.
+	 */
 	function entries( file ) {
 		var r = variables.proc.exec( [ "tar", "-tzf", arguments.file ], 60 );
 		if ( r.exitCode != 0 ) return { ok: false, error: "not a readable archive" };
@@ -54,6 +85,14 @@ class extends="bxos.core.BaseModel" {
 		return { ok: true, files: list };
 	}
 
+	/**
+	 * Plans or does the import of a settings archive. Each existing file is first copied next to itself as NAME.bak-STAMP.
+	 *
+	 * @param file The archive path.
+	 * @param yes True to do it; false only gives the plan.
+	 *
+	 * @return The result struct: a plan without yes, ok after extracting, precondition for a missing or unsafe archive, failed when tar fails.
+	 */
 	function importFile( file, yes ) {
 		if ( !fileExists( arguments.file ) ) return variables.out.say( "precondition", { error: "no such file" }, false, [ "error: no such file: " & arguments.file ] );
 		var e = entries( arguments.file );

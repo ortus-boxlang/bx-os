@@ -1,15 +1,25 @@
-// `bxos login status|enable|disable|sync`: the BxOS login screen (an SDDM theme that follows the active BxOS theme).
-// status    what the machine has: SDDM, the installed sessions, the lockout rule from PAM faillock, and whether the root disk is encrypted.
-// enable    plan: install the theme, make it SDDM's theme, allow the one sync helper through sudo, preselect the BxOS session.
-// disable   plan: put SDDM's theme back and remove what enable added.
-// autologin on|off   (encrypted root only) log in without the SDDM password, because the disk password was just typed at boot.
-// sync      copy the active theme's colours and wallpaper into the login theme (run by `bxos theme set`).
-// A step runs only with --yes (plan exit 2, --dry-run exit 0).
-// The lockout line comes from the system (faillock.conf), never from a guess: deny, fail_interval and unlock_time, with the PAM defaults
-// (3 tries, 900 s window, 600 s lock) when the file leaves them out.
-// Test overrides: BXOS_FAILLOCK_CONF, BXOS_SDDM_CONF_DIR, BXOS_LOGIN_THEME_DIR, BXOS_LOGIN_LIBEXEC, BXOS_SUDOERS_DIR, BXOS_SESSION_DIRS, BXOS_SDDM_STATE.
-// Exit: 0 ok, 2 plan without --yes, 4 precondition (root, SDDM missing), 6 a step failed.
+/**
+ * `bxos login status|enable|disable|sync`: the BxOS login screen (an SDDM theme that follows the active BxOS theme).
+ * status    what the machine has: SDDM, the installed sessions, the lockout rule from PAM faillock, and whether the root disk is encrypted.
+ * enable    plan: install the theme, make it SDDM's theme, allow the one sync helper through sudo, preselect the BxOS session.
+ * disable   plan: put SDDM's theme back and remove what enable added.
+ * autologin on|off   (encrypted root only) log in without the SDDM password, because the disk password was just typed at boot.
+ * sync      copy the active theme's colours and wallpaper into the login theme (run by `bxos theme set`).
+ * A step runs only with --yes (plan exit 2, --dry-run exit 0).
+ * The lockout line comes from the system (faillock.conf), never from a guess: deny, fail_interval and unlock_time, with the PAM defaults
+ * (3 tries, 900 s window, 600 s lock) when the file leaves them out.
+ * Test overrides: BXOS_FAILLOCK_CONF, BXOS_SDDM_CONF_DIR, BXOS_LOGIN_THEME_DIR, BXOS_LOGIN_LIBEXEC, BXOS_SUDOERS_DIR, BXOS_SESSION_DIRS, BXOS_SDDM_STATE.
+ * Exit: 0 ok, 2 plan without --yes, 4 precondition (root, SDDM missing), 6 a step failed.
+ */
 class LoginScreen {
+	/**
+	 * Makes the model.
+	 *
+	 * @param cli The bxos.util.Cli of this run (the answers go through it).
+	 * @param runner A command runner for tests (default: run real programs).
+	 *
+	 * @return This object.
+	 */
 	function init( cli, runner = "" ) {
 		variables.cli = arguments.cli;
 		variables.environ = new bxos.util.Env();
@@ -19,14 +29,59 @@ class LoginScreen {
 		return this;
 	}
 
+	/**
+	 * Tells where the login theme is installed.
+	 *
+	 * @return BXOS_LOGIN_THEME_DIR, else /usr/share/sddm/themes/bxos.
+	 */
 	function themeDir() { return variables.environ.named( "loginThemeDir", "/usr/share/sddm/themes/bxos" ); }
+	/**
+	 * Tells where the SDDM drop-in files are.
+	 *
+	 * @return BXOS_SDDM_CONF_DIR, else /etc/sddm.conf.d.
+	 */
 	function sddmConfDir() { return variables.environ.named( "sddmConfDir", "/etc/sddm.conf.d" ); }
+	/**
+	 * Tells where the PAM faillock settings are.
+	 *
+	 * @return BXOS_FAILLOCK_CONF, else /etc/security/faillock.conf.
+	 */
 	function faillockConf() { return variables.environ.named( "faillockConf", "/etc/security/faillock.conf" ); }
+	/**
+	 * Tells which drop-in makes the BxOS theme SDDM's theme.
+	 *
+	 * @return The path of 10-bxos.conf in the SDDM drop-in folder.
+	 */
 	function dropIn() { return sddmConfDir() & "/10-bxos.conf"; }
+	/**
+	 * Tells where the root-owned helper programs are.
+	 *
+	 * @return BXOS_LOGIN_LIBEXEC, else /usr/libexec/bxos.
+	 */
 	function libexec() { return variables.environ.named( "loginLibexec", "/usr/libexec/bxos" ); }
+	/**
+	 * Tells where the sync helper is installed.
+	 *
+	 * @return The path of login-sync in the helper folder.
+	 */
 	function helper() { return libexec() & "/login-sync"; }
+	/**
+	 * Tells which sudoers file lets the user run only the sync helper.
+	 *
+	 * @return The path of bxos-login in the sudoers folder (BXOS_SUDOERS_DIR, else /etc/sudoers.d).
+	 */
 	function sudoersFile() { return variables.environ.named( "sudoersDir", "/etc/sudoers.d" ) & "/bxos-login"; }
+	/**
+	 * Lists the files of the login theme that are written from the templates.
+	 *
+	 * @return The array Main.qml, metadata.desktop, theme.conf.
+	 */
 	function themeFiles() { return [ "Main.qml", "metadata.desktop", "theme.conf" ]; }
+	/**
+	 * Tells the name of the current user.
+	 *
+	 * @return The USER variable, else `id -un`; "" when neither is available.
+	 */
 	function user() {
 		var u = variables.environ.get( "USER", "" );
 		if ( len( u ) ) return u;
@@ -34,7 +89,11 @@ class LoginScreen {
 		return r.exitCode == 0 ? trim( r.output ) : "";
 	}
 
-	// The SDDM theme in use: the last Current= under [Theme] in /etc/sddm.conf and the drop-ins in sddm.conf.d ("" when none sets it).
+	/**
+	 * Tells which SDDM theme is in use: the last Current= under [Theme] in /etc/sddm.conf and the drop-ins in sddm.conf.d.
+	 *
+	 * @return The theme name, or "" when none sets it.
+	 */
 	function activeTheme() {
 		var ini = new bxos.util.Ini();
 		var cur = "";
@@ -45,7 +104,11 @@ class LoginScreen {
 		return cur;
 	}
 
-	// The faillock rule, in seconds, from faillock.conf with the PAM defaults for what it does not set.
+	/**
+	 * Reads the faillock rule, in seconds, from faillock.conf with the PAM defaults for what it does not set.
+	 *
+	 * @return A struct { deny, fail_interval, unlock_time, source }: source is the file, or "pam defaults" when there is none.
+	 */
 	function lockout() {
 		var r = { deny: 3, fail_interval: 900, unlock_time: 600, source: "pam defaults" };
 		if ( !fileExists( faillockConf() ) ) return r;
@@ -59,7 +122,11 @@ class LoginScreen {
 		return r;
 	}
 
-	// Whether the root filesystem sits on a LUKS (crypt) device: true, false, or "" when it cannot be told.
+	/**
+	 * Tells whether the root filesystem sits on a LUKS (crypt) device.
+	 *
+	 * @return A struct { known, encrypted, source }: known is false when it cannot be told; source is the device of the root filesystem.
+	 */
 	function rootEncrypted() {
 		var src = variables.proc.exec( [ "findmnt", "-n", "-o", "SOURCE", "/" ], 10 );
 		if ( src.exitCode != 0 || !len( trim( src.output ) ) ) return { known: false, encrypted: false, source: "" };
@@ -70,8 +137,17 @@ class LoginScreen {
 		return { known: true, encrypted: arrayFind( listToArray( t.output, chr( 10 ) ).map( function( x ) { return trim( x ); } ), "crypt" ) > 0, source: dev };
 	}
 
+	/**
+	 * Tells where the BxOS automatic login drop-in is.
+	 *
+	 * @return The path of 20-bxos-autologin.conf in the SDDM drop-in folder.
+	 */
 	function autologinFile() { return sddmConfDir() & "/20-bxos-autologin.conf"; }
-	// SDDM's automatic login from /etc/sddm.conf.d (last value wins): { user, session, ours }.
+	/**
+	 * Reads SDDM's automatic login from /etc/sddm.conf.d (the last value wins).
+	 *
+	 * @return A struct { enabled, user, session, ours }: ours is true when the BxOS drop-in exists.
+	 */
 	function autologinInfo() {
 		var ini = new bxos.util.Ini();
 		var u = ""; var ss = "";
@@ -82,6 +158,11 @@ class LoginScreen {
 		return { enabled: len( u ) > 0, user: u, session: ss, ours: fileExists( autologinFile() ) };
 	}
 
+	/**
+	 * Gathers what the machine has, for `login status`.
+	 *
+	 * @return A struct { sddm_installed, theme_installed, theme_active, sessions, preselected, lockout, autologin, root }.
+	 */
 	function data() {
 		var sess = new bxos.models.session.Session();
 		var root = rootEncrypted();
@@ -97,8 +178,22 @@ class LoginScreen {
 		};
 	}
 
+	/**
+	 * Writes a number of seconds for people.
+	 *
+	 * @param s The seconds.
+	 *
+	 * @return "N min" for a whole number of minutes, otherwise "N s".
+	 */
 	function minutes( s ) { return s % 60 == 0 ? ( s / 60 ) & " min" : s & " s"; }
 
+	/**
+	 * `login status`: shows what the machine has for the login screen.
+	 *
+	 * @param asJson True to answer as JSON.
+	 *
+	 * @return The result of the answer (the data of data() and one line per fact).
+	 */
 	function status( asJson ) {
 		var d = data();
 		var l = d.lockout;
@@ -113,7 +208,13 @@ class LoginScreen {
 		return variables.out.say( "ok", d, arguments.asJson, lines );
 	}
 
-	// The files `enable` installs, written to a staging folder first (copied into place with sudo).
+	/**
+	 * Writes the files `enable` installs to a staging folder first (they are copied into place with sudo): the theme, the logos, the sync helper, the SDDM drop-in and the sudoers rule.
+	 *
+	 * @param dir The staging folder (made when missing).
+	 *
+	 * @return Nothing.
+	 */
 	function stage( dir ) {
 		directoryCreate( arguments.dir, true, true );
 		var td = new bxos.models.install.TemplateData();
@@ -125,7 +226,13 @@ class LoginScreen {
 		fileWrite( arguments.dir & "/sudoers", "## Written by bxos login enable. Lets " & user() & " run only the login-sync helper without a password." & chr( 10 ) & user() & " ALL=(root) NOPASSWD: " & helper() & chr( 10 ) );
 	}
 
-	// The steps `enable` takes, each with the commands it runs ("%STAGE%" is the staging folder).
+	/**
+	 * Lists the steps `enable` takes, each with the commands it runs.
+	 *
+	 * @param stg The staging folder the files were written to.
+	 *
+	 * @return An array of steps { id, title, commands } (or self, a bxos command to run, in place of commands; stage is true on the step that needs the staging).
+	 */
 	function enablePlan( stg ) {
 		var themeCmds = [ [ "sudo", "install", "-d", "-m", "755", themeDir() ] ];
 		for ( var f in themeFiles().append( "logo-for-dark.png" ).append( "logo-for-light.png" ) ) themeCmds.append( [ "sudo", "install", "-m", "644", arguments.stg & "/" & f, themeDir() & "/" & f ] );
@@ -140,12 +247,21 @@ class LoginScreen {
 		];
 	}
 
+	/**
+	 * Lists the steps `disable` takes.
+	 *
+	 * @return An array with one step { id, title, commands } that removes the drop-in, the sudoers rule, the helper and the theme.
+	 */
 	function disablePlan() {
 		return [ { id: "remove", title: "remove the login theme, the sync helper and the sudoers rule; SDDM goes back to its own theme",
 				commands: [ [ "sudo", "rm", "-f", dropIn(), sudoersFile(), helper() ], [ "sudo", "rm", "-rf", themeDir() ] ] } ];
 	}
 
-	// The seven theme values for the helper, from the active BxOS theme: { ok, args, wallpaper, theme } or { ok: false, error }.
+	/**
+	 * Reads the values for the helper from the active BxOS theme.
+	 *
+	 * @return A struct { ok, args, wallpaper, theme }: args are the colours, the lockout tries and the lock minutes as text; or { ok: false, error } when there is no usable active theme.
+	 */
 	function syncValues() {
 		var th = new bxos.models.theme.Theme();
 		var tc = new bxos.models.theme.ThemeColors();
@@ -208,7 +324,13 @@ class LoginScreen {
 		return { file: "", note: "the login screen keeps the theme's colours but has no picture: its wallpaper is WebP and needs ImageMagick or ffmpeg to convert (bxos install imagemagick)" };
 	}
 
-	// `sync`: runs the helper through `sudo -n` (never asks for a password; without the rule it says so). The wallpaper goes in on stdin.
+	/**
+	 * `sync`: runs the helper through `sudo -n` (never asks for a password; without the rule it says so). The wallpaper goes in on stdin.
+	 *
+	 * @param asJson True to answer as JSON.
+	 *
+	 * @return The result of the answer: ok with { theme, wallpaper, values }, a precondition error when the theme is not installed or no theme is set, or a failure when the helper failed.
+	 */
 	function sync( asJson ) {
 		if ( !directoryExists( themeDir() ) ) return variables.out.precondition( "the login theme is not installed: run bxos login enable", arguments.asJson );
 		var v = syncValues();
@@ -225,8 +347,17 @@ class LoginScreen {
 		return variables.out.say( "ok", d, arguments.asJson, done );
 	}
 
-	// `autologin on|off`. On is only offered when the root disk is encrypted: the disk password you type at boot is then the one lock, and the
-	// SDDM password prompt right after it adds nothing a person at the keyboard has not already passed.
+	/**
+	 * `autologin on|off`. On is only offered when the root disk is encrypted: the disk password you type at boot is then the one lock, and the
+	 * SDDM password prompt right after it adds nothing a person at the keyboard has not already passed.
+	 *
+	 * @param state on or off.
+	 * @param yes True to do it; false only gives the plan.
+	 * @param dry True to show the plan without doing anything.
+	 * @param asJson True to answer as JSON.
+	 *
+	 * @return The result of the answer: a plan, ok, a usage or precondition error, or a failure of a step.
+	 */
 	function autologin( state, yes, dry, asJson ) {
 		if ( !arrayFind( [ "on", "off" ], arguments.state ) ) return variables.out.usage( "usage: bxos login autologin on | off [--yes] [--dry-run] [--json]", arguments.asJson );
 		if ( variables.proc.isRoot() ) return variables.out.precondition( "Run as a regular user; sudo is used for the steps that need it", arguments.asJson );
@@ -269,6 +400,16 @@ class LoginScreen {
 		return variables.out.say( "ok", d, arguments.asJson, out );
 	}
 
+	/**
+	 * Runs one `bxos login` verb.
+	 *
+	 * @param verb status, enable, disable or sync.
+	 * @param yes True to do the steps; false only gives the plan.
+	 * @param dry True to show the plan without doing anything.
+	 * @param asJson True to answer as JSON.
+	 *
+	 * @return The result of the answer: the status, a plan, the steps done and failed, or a usage or precondition error.
+	 */
 	function run( verb, yes, dry, asJson ) {
 		if ( arguments.verb == "status" ) return status( arguments.asJson );
 		if ( !arrayFind( [ "enable", "disable", "sync" ], arguments.verb ) ) return variables.out.usage( "usage: bxos login status | enable | disable | sync [--yes] [--dry-run] [--json]", arguments.asJson );

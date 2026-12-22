@@ -39,15 +39,35 @@ class extends="bxos.core.BaseModel" {
 		return this;
 	}
 
+	/**
+	 * Gives the config home folder (~/.config, or BXOS_CONFIG_HOME).
+	 *
+	 * @return The path.
+	 */
 	function cfg() { return variables.config.cfgHome(); }
+	/**
+	 * Gives the folder of the generated theme files: ~/.config/bxos/theme.
+	 *
+	 * @return The path.
+	 */
 	function outDir() { return cfg() & "/bxos/theme"; }
+	/**
+	 * Gives the file that remembers the chosen theme and mode: ~/.config/bxos/theme.json.
+	 *
+	 * @return The path.
+	 */
 	function stateFile() { return cfg() & "/bxos/theme.json"; }
+	/**
+	 * Lists the theme modes.
+	 *
+	 * @return An array: theme, dark, light, auto.
+	 */
 	function modes() { return [ "theme", "dark", "light", "auto" ]; }
 
 	/**
-	 * Directories that hold themes, with where they come from.
+	 * Lists the folders that hold themes, with where they come from.
 	 *
-	 * @return The result.
+	 * @return An array of structs { origin, dir }: user, then the two Omarchy folders.
 	 */
 	function sources() {
 		return [ { origin: "user", dir: cfg() & "/bxos/themes" },
@@ -56,9 +76,9 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * name -> { name, origin, dir } (dir is "" for a bundled theme); the first source that has a name wins.
+	 * Finds every theme by name; the first source that has a name wins.
 	 *
-	 * @return The result.
+	 * @return A struct name -> { name, origin, dir }; dir is "" for a bundled theme.
 	 */
 	function discover() {
 		var found = {};
@@ -73,6 +93,11 @@ class extends="bxos.core.BaseModel" {
 		return found;
 	}
 
+	/**
+	 * Lists the names of all themes.
+	 *
+	 * @return An array of names, sorted without regard to case.
+	 */
 	function names() {
 		var out = [];
 		for ( var k in discover() ) out.append( k );
@@ -103,11 +128,11 @@ class extends="bxos.core.BaseModel" {
 		return arguments.t.wallpaper;
 	}
 	/**
-	 * The font a theme names ({} when it names none or an unknown one): { id, label, family, pkg, installed }.
+	 * Reads the font a theme names.
 	 *
-	 * @param t The t.
+	 * @param t The theme struct from find().
 	 *
-	 * @return The result.
+	 * @return A struct { id, label, family, pkg, installed }, or {} when the theme names no font or an unknown one.
 	 */
 	function fontPlan( t ) {
 		if ( !len( arguments.t.font ?: "" ) ) return {};
@@ -118,11 +143,11 @@ class extends="bxos.core.BaseModel" {
 		return row;
 	}
 	/**
-	 * "tokyo-night" -> "Tokyo Night", "bxos-light" -> "BxOS Light".
+	 * Turns a theme name into words: "tokyo-night" becomes "Tokyo Night", "bxos-light" becomes "BxOS Light".
 	 *
-	 * @param name The name.
+	 * @param name The theme name.
 	 *
-	 * @return The result.
+	 * @return The label.
 	 */
 	function label( name ) {
 		var words = listToArray( arguments.name, "-" ).map( function( x ) { return x == "bxos" ? "BxOS" : uCase( left( x, 1 ) ) & mid( x, 2, len( x ) ); } );
@@ -130,11 +155,11 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * { found, name, origin, colorsText, neovimText, wallpaper }.
+	 * Reads a theme by name.
 	 *
-	 * @param name The name.
+	 * @param name The theme name.
 	 *
-	 * @return The result.
+	 * @return A struct { found, name, origin, colorsText, neovimText, lookText, wallpaper, font }; only { found: false } when there is no such theme.
 	 */
 	function find( name ) {
 		var all = discover();
@@ -160,23 +185,36 @@ class extends="bxos.core.BaseModel" {
 		return out;
 	}
 
+	/**
+	 * Reads the saved theme name and mode.
+	 *
+	 * @return A struct { name, mode }; mode is "theme" when none (or an invalid one) is saved.
+	 */
 	function readState() {
 		var j = new bxos.util.JsonStore().read( stateFile(), { name: "", mode: "theme" } );
 		if ( !arrayFind( modes(), j.mode ) ) j.mode = "theme";
 		return { name: j.name, mode: j.mode };
 	}
 
+	/**
+	 * Saves the theme name and mode.
+	 *
+	 * @param name The theme name.
+	 * @param mode One of modes().
+	 *
+	 * @return Nothing.
+	 */
 	function writeState( name, mode ) {
 		new bxos.util.JsonStore().write( "theme-state", stateFile(), { name: arguments.name, mode: arguments.mode } );
 	}
 
 	/**
-	 * The mode Noctalia is set to: the theme's own unless pinned (or auto).
+	 * Works out the mode Noctalia is set to: the theme's own unless pinned (or auto).
 	 *
-	 * @param stateMode The state mode.
-	 * @param c The c.
+	 * @param stateMode The saved mode: theme, dark, light or auto.
+	 * @param c The parsed theme colours.
 	 *
-	 * @return The result.
+	 * @return "light" or "dark" for the theme mode, otherwise the saved mode (so also "auto").
 	 */
 	function resolveMode( stateMode, c ) {
 		if ( arguments.stateMode == "theme" ) return variables.tc.isLight( arguments.c ) ? "light" : "dark";
@@ -215,12 +253,13 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * The generated files for a parsed theme, in the config service entry shape.
+	 * Builds the generated files for a parsed theme, in the config service entry shape.
+	 * Entries for mpv (uosc) are added only when uosc is in place, and the Neovim file only when the theme has neovim text.
 	 *
-	 * @param c The c.
-	 * @param neovimText The neovim text.
+	 * @param c The parsed theme colours.
+	 * @param neovimText The theme's neovim.lua text, or "" for none.
 	 *
-	 * @return The result.
+	 * @return An array of entries { name, target, mode, content }.
 	 */
 	function files( c, neovimText ) {
 		var d = outDir();
@@ -290,11 +329,11 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * The `bxos about` laptop logo in the theme's colours.
+	 * Builds the `bxos about` laptop logo in the theme's colours.
 	 *
-	 * @param c The c.
+	 * @param c The parsed theme colours.
 	 *
-	 * @return The result.
+	 * @return The logo text with colour escapes.
 	 */
 	function aboutLogo( c ) {
 		var logo = new bxos.models.about.AboutLogo();
@@ -302,11 +341,11 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * btop.conf with color_theme = "bxos" and theme_background on: your file with those two lines set (or added), or a stub when you have none.
+	 * Builds btop.conf with color_theme = "bxos" and theme_background on: your file with those two lines set (or added), or a stub when you have none.
 	 *
-	 * @param path The path.
+	 * @param path The path of btop.conf.
 	 *
-	 * @return The result.
+	 * @return The file text.
 	 */
 	function btopConfig( path ) {
 		var want = { color_theme: '"bxos"', theme_background: "True" };
@@ -326,11 +365,11 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * What the managed hypr/bxos.lua reads: the focused border runs from the accent to the bright cyan, unfocused is muted.
+	 * Builds what the managed hypr/bxos.lua reads: the focused border runs from the accent to the bright cyan, unfocused is muted.
 	 *
-	 * @param c The c.
+	 * @param c The parsed theme colours.
 	 *
-	 * @return The result.
+	 * @return The Lua file text.
 	 */
 	function hyprAccent( c ) {
 		return "-- Generated by `bxos theme set`. Rewritten on every theme change; do not edit." & chr( 10 ) &
@@ -338,9 +377,9 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * Every theme's neovim.lua goes to ~/.config/bxos/nvim-themes/NAME.lua, where the Neovim layer's bxos-themes.lua reads them, so a switch never has to clone a colourscheme plugin. Returns how many files were written.
+	 * Copies every theme's neovim.lua to ~/.config/bxos/nvim-themes/NAME.lua, where the Neovim layer's bxos-themes.lua reads them, so a switch never has to clone a colourscheme plugin.
 	 *
-	 * @return The result.
+	 * @return The number of files that were written.
 	 */
 	function syncNvim() {
 		var n = 0;
@@ -354,9 +393,9 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * Writes the generated files of the current theme (the default `bxos` when none was set) that are missing, without telling the desktop or touching the state, so terminal starters that include them never point at nothing. Returns how many were written.
+	 * Writes the generated files of the current theme (the default `bxos` when none was set) that are missing, without telling the desktop or touching the state, so terminal starters that include them never point at nothing.
 	 *
-	 * @return The result.
+	 * @return The number of files that were written (0 when the theme does not parse).
 	 */
 	function ensure() {
 		var st = readState();
@@ -371,6 +410,11 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	// ---- commands ----
+	/**
+	 * Lists the themes, marking the current one, for `theme list`.
+	 *
+	 * @return The recorded result (ok) with data { themes, current }: for each theme name, label, origin, valid, light, current, wallpaper, font, and preview and thumb pictures when there are any.
+	 */
 	function list() {
 		var cur = readState().name;
 		var rows = [];
@@ -410,6 +454,13 @@ class extends="bxos.core.BaseModel" {
 		return variables.out.say( "ok", { fetched: got, failed: failed }, false, [ "fetched " & got.len() & " theme wallpapers" & ( failed.len() ? ", failed: " & failed.toList( ", " ) : "" ) ] );
 	}
 
+	/**
+	 * Shows the colours of one theme for `theme show`.
+	 *
+	 * @param name The theme name.
+	 *
+	 * @return The recorded result: ok with data { name, origin, light, accent, background, foreground, neovim, wallpaper }, or a precondition for an unknown or invalid theme.
+	 */
 	function show( name ) {
 		var t = find( arguments.name );
 		if ( !t.found ) return variables.out.say( "precondition", { error: "unknown theme " & arguments.name }, false, [ "error: unknown theme " & arguments.name & " (bxos theme list)" ] );
@@ -421,9 +472,9 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * One line per terminal or btop config of yours that does not use the generated theme yet (we never edit your files).
+	 * Lists one line per terminal, tmux or rofi config of yours that does not use the generated theme yet (we never edit your files).
 	 *
-	 * @return The result.
+	 * @return An array of hint texts.
 	 */
 	function hints() {
 		var d = outDir();
@@ -486,6 +537,11 @@ class extends="bxos.core.BaseModel" {
 		return out;
 	}
 
+	/**
+	 * Says whether Vicinae is the launcher BxOS uses.
+	 *
+	 * @return True when the runner provider is "vicinae"; false when it is not or cannot be read.
+	 */
 	function vicinaeIsLauncher() {
 		try { return new bxos.models.runner.Runner( variables.cli ).load().provider == "vicinae"; } catch ( any e ) { return false; }
 	}
@@ -590,7 +646,7 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * `vscode [--yes]`: puts the theme's colours into VS Code's settings.json (workbench.colorCustomizations). It edits your file, so it is a plan until --yes, takes a backup, and leaves a file it cannot read as plain JSON (comments, trailing commas) alone.
+	 * Runs `theme vscode [--yes]`: puts the theme's colours into VS Code's settings.json (workbench.colorCustomizations). It edits your file, so it is a plan until --yes, takes a backup, and leaves a file it cannot read as plain JSON (comments, trailing commas) alone.
 	 *
 	 * @param yes True when --yes was typed (apply the change).
 	 * @param dry True to show what would be done without changing anything.
@@ -636,9 +692,9 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * `mode`: how light or dark follows. theme = the theme's own; dark or light = pinned; auto = Noctalia switches by itself.
+	 * Runs `theme mode`: how light or dark follows. theme = the theme's own; dark or light = pinned; auto = Noctalia switches by itself.
 	 *
-	 * @param value The value.
+	 * @param value One of theme, dark, light or auto.
 	 * @param dry True to show what would be done without changing anything.
 	 *
 	 * @return The result recorded for the command to print (see bxos.core.Outcome).
@@ -655,6 +711,11 @@ class extends="bxos.core.BaseModel" {
 		return variables.out.say( "ok", { mode: arguments.value, applied_mode: m, noctalia: n.noctalia }, false, [ "Theme mode: " & arguments.value & " (applies " & m & "). Noctalia: " & n.noctalia ] );
 	}
 
+	/**
+	 * Shows the current theme, its mode and the state of each generated file.
+	 *
+	 * @return The recorded result (ok) with data { name, mode, files }; files holds { name, target, state } for each generated file.
+	 */
 	function status() {
 		var st = readState();
 		var data = { name: st.name, mode: st.mode, files: [] };
@@ -671,16 +732,21 @@ class extends="bxos.core.BaseModel" {
 		return variables.out.say( "ok", data, false, lines );
 	}
 
+	/**
+	 * Gives the folder of your own themes: ~/.config/bxos/themes.
+	 *
+	 * @return The path.
+	 */
 	function userDir() { return cfg() & "/bxos/themes"; }
 
 	// A theme name: lower case letters, digits and dashes (it becomes a folder name).
 
 	/**
-	 * omarchy-NAME-theme (the repository naming Omarchy asks for) becomes NAME.
+	 * Gets a theme name from a source: omarchy-NAME-theme (the repository naming Omarchy asks for) becomes NAME.
 	 *
-	 * @param src The src.
+	 * @param src The git address or folder path.
 	 *
-	 * @return The result.
+	 * @return The name in lower case, without a .git ending, an omarchy- start or a -theme ending.
 	 */
 	function nameFromSource( src ) {
 		var base = listLast( arguments.src, "/" );
@@ -692,12 +758,12 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * Copies a theme folder (colors.toml and friends, no .git, no symlinks) into the user themes. Returns the exit code.
+	 * Copies a theme folder (colors.toml and friends, no .git, no symlinks) into the user themes.
 	 *
-	 * @param dir The dir.
-	 * @param name The name.
-	 * @param force True when --force was typed.
-	 * @param via The via.
+	 * @param dir The folder that holds colors.toml.
+	 * @param name The theme name: lower case letters, digits and dashes.
+	 * @param force True when --force was typed (replace a theme of that name).
+	 * @param via Where the theme came from (a git address or a path), recorded in the result.
 	 *
 	 * @return The result recorded for the command to print (see bxos.core.Outcome).
 	 */
@@ -720,11 +786,11 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * `install URL`: a git repository (https only) with an Omarchy-format theme at its top.
+	 * Runs `theme install URL`: clones a git repository (https only) with an Omarchy-format theme at its top and adopts it.
 	 *
-	 * @param url The url.
-	 * @param name The name.
-	 * @param force True when --force was typed.
+	 * @param url The https git address.
+	 * @param name The theme name; empty takes it from the address (default "").
+	 * @param force True when --force was typed (default false).
 	 *
 	 * @return The result recorded for the command to print (see bxos.core.Outcome).
 	 */
@@ -740,14 +806,19 @@ class extends="bxos.core.BaseModel" {
 		return code;
 	}
 
+	/**
+	 * Gives a new temporary folder path for a theme clone, in the state folder.
+	 *
+	 * @return The path (nothing is created).
+	 */
 	function cfgTmp() { return variables.config.stateDir() & "/theme-clone-" & createUUID(); }
 
 	/**
-	 * `import PATH`: a local folder in the same format.
+	 * Runs `theme import PATH`: adopts a local folder in the same format.
 	 *
-	 * @param path The path.
-	 * @param name The name.
-	 * @param force True when --force was typed.
+	 * @param path The folder.
+	 * @param name The theme name; empty takes the folder name in lower case (default "").
+	 * @param force True when --force was typed (default false).
 	 *
 	 * @return The result recorded for the command to print (see bxos.core.Outcome).
 	 */
@@ -758,9 +829,9 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * `remove NAME`: only a theme in your own folder; bundled and Omarchy ones cannot be removed, and neither can the current one.
+	 * Runs `theme remove NAME`: only a theme in your own folder; bundled and Omarchy ones cannot be removed, and neither can the current one.
 	 *
-	 * @param name The name.
+	 * @param name The theme name.
 	 *
 	 * @return The result recorded for the command to print (see bxos.core.Outcome).
 	 */
@@ -777,8 +848,12 @@ class extends="bxos.core.BaseModel" {
 	/**
 	 * Changes only the wallpaper, to the next image (or a random other one) of the current theme's folders: the images of every installed
 	 * wallpaper pack for that theme, then the theme's own. `bxos assets wallpapers install omarchy --yes` brings a pack.
-	 * @how next or random.
-	 * @dry Show what would change and change nothing.
+	 * The last pick is remembered in the state folder, so next goes on from it.
+	 *
+	 * @param how next or random.
+	 * @param dry Show what would change and change nothing.
+	 *
+	 * @return The recorded result: ok with data { theme, wallpaper, choices }, a plan for a dry run, or a precondition when the theme has no wallpapers.
 	 */
 	function wallpaper( how, dry ) {
 		var cur = readState().name;
@@ -813,11 +888,11 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * The next theme after the current one (wrapping), or a random other one.
+	 * Picks the next theme after the current one (wrapping), or a random other one.
 	 *
-	 * @param how The how.
+	 * @param how next for the next theme; anything else for a random other one.
 	 *
-	 * @return The result.
+	 * @return The theme name.
 	 */
 	function pick( how ) {
 		var all = names();

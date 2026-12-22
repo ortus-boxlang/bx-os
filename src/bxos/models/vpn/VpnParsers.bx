@@ -1,25 +1,57 @@
-// The text of the VPN apps, read once (pure, no I/O): the parsers that catalog/vpn-providers.json names. Everything else about a provider is data.
-//   status( parser, text, exitCode )  { state, location, detail }   state: connected | connecting | disconnected | login | unavailable | unknown
-//   locations( parser, text )         [ { value, label } ]          value is what the connect command takes, label what people read
-// onoff( text, match )               "on", "off" or "" (unknown): a switch printed as enabled/disabled (settings of NordVPN, Mullvad)
-//   tailscaleMachines( text )          the machines of `tailscale status --json`: this one first, then the online ones, then by name
-// Parsers: nordvpn, nordlayer, tailscale, mullvad (status and locations), words (locations only). The wording of each tool's output is not
-// guaranteed by the vendors: an unknown line gives "unknown" or no entry, never an error.
+/**
+ * The text of the VPN apps, read once (pure, no I/O): the parsers that catalog/vpn-providers.json names. Everything else about a provider is data.
+ *   status( parser, text, exitCode )  { state, location, detail }   state: connected | connecting | disconnected | login | unavailable | unknown
+ *   locations( parser, text )         [ { value, label } ]          value is what the connect command takes, label what people read
+ *   onoff( text, match )              "on", "off" or "" (unknown): a switch printed as enabled/disabled (settings of NordVPN, Mullvad)
+ *   tailscaleMachines( text )         the machines of `tailscale status --json`: this one first, then the online ones, then by name
+ * Parsers: nordvpn, nordlayer, tailscale, mullvad (status and locations), words (locations only). The wording of each tool's output is not
+ * guaranteed by the vendors: an unknown line gives "unknown" or no entry, never an error.
+ */
 class VpnParsers {
+	/**
+	 * Creates the parsers.
+	 *
+	 * @return The VpnParsers.
+	 */
 	function init() {
 		return this;
 	}
 
+	/**
+	 * Splits text into lines (CR LF and CR end a line too), keeping empty ones.
+	 *
+	 * @param text The text to split.
+	 *
+	 * @return An array of lines.
+	 */
 	function lines( text ) {
 		var out = [];
 		for ( var l in listToArray( replace( arguments.text & "", chr( 13 ), chr( 10 ), "all" ), chr( 10 ), true ) ) out.append( l );
 		return out;
 	}
 
+	/**
+	 * Builds a status result.
+	 *
+	 * @param state One of connected, connecting, disconnected, login, unavailable, unknown.
+	 * @param location Where the VPN exits (default "").
+	 * @param detail A message for people, for example the command to log in (default "").
+	 *
+	 * @return A struct { state, location, detail }.
+	 */
 	function result( state, location = "", detail = "" ) {
 		return { state: arguments.state, location: arguments.location, detail: arguments.detail };
 	}
 
+	/**
+	 * Reads the status output of a VPN tool.
+	 *
+	 * @param parser The parser name: nordvpn, nordlayer, tailscale or mullvad.
+	 * @param text The output of the status command.
+	 * @param exitCode The exit code of the status command (default 0).
+	 *
+	 * @return A struct { state, location, detail } (see result()); state is "unknown" with a detail when no parser has that name.
+	 */
 	function status( parser, text, exitCode = 0 ) {
 		var t = arguments.text & "";
 		var p = arguments.parser;
@@ -30,6 +62,14 @@ class VpnParsers {
 		return result( "unknown", "", "no parser named " & p );
 	}
 
+	/**
+	 * Reads the list of places a VPN can connect to.
+	 *
+	 * @param parser The parser name: words, nordlayer, tailscale or mullvad.
+	 * @param text The output of the list command.
+	 *
+	 * @return An array of { value, label }: value is what the connect command takes, label is what people read. [] for an unknown parser.
+	 */
 	function locations( parser, text ) {
 		var t = arguments.text & "";
 		var p = arguments.parser;
@@ -40,7 +80,14 @@ class VpnParsers {
 		return [];
 	}
 
-	// The text after "Key:" on the first line that starts with the key (any case), trimmed, or "".
+	/**
+	 * Reads one "Key: value" line.
+	 *
+	 * @param lines An array of lines.
+	 * @param key The key without the colon, in any case.
+	 *
+	 * @return The trimmed text after "Key:" on the first line that starts with the key, or "".
+	 */
 	function field( lines, key ) {
 		var k = lcase( arguments.key ) & ":";
 		for ( var l in arguments.lines ) {
@@ -51,6 +98,15 @@ class VpnParsers {
 	}
 
 	// ---- NordVPN: "Status: Connected", "Country: Germany", "City: Berlin" ----
+
+	/**
+	 * Reads `nordvpn status` ("Status: Connected", "Country: Germany", "City: Berlin").
+	 *
+	 * @param text The output.
+	 * @param code The exit code of the command.
+	 *
+	 * @return A status result: login when it asks for a login, unavailable on a daemon problem or a non-zero code, otherwise by the Status line; the location is "City, Country".
+	 */
 	function nordvpnStatus( text, code ) {
 		var ls = lines( arguments.text );
 		var st = lcase( field( ls, "Status" ) );
@@ -69,6 +125,15 @@ class VpnParsers {
 	}
 
 	// ---- NordLayer: the text of status is not documented; read the words in it ----
+
+	/**
+	 * Reads the status of NordLayer. The text is not documented, so it reads the words in it.
+	 *
+	 * @param text The output.
+	 * @param code The exit code of the command.
+	 *
+	 * @return A status result; the location is the Gateway line when there is one.
+	 */
 	function nordlayerStatus( text, code ) {
 		var low = lcase( arguments.text );
 		var ls = lines( arguments.text );
@@ -83,6 +148,14 @@ class VpnParsers {
 	}
 
 	// ---- Tailscale: `tailscale status --json` ----
+
+	/**
+	 * The name of a Tailscale machine.
+	 *
+	 * @param peer One machine struct from the status JSON.
+	 *
+	 * @return Its HostName, else the first part of its DNSName, else "".
+	 */
 	function peerName( peer ) {
 		var p = arguments.peer;
 		if ( structKeyExists( p, "HostName" ) && len( p.HostName ) ) return p.HostName;
@@ -90,10 +163,26 @@ class VpnParsers {
 		return "";
 	}
 
+	/**
+	 * Tells whether a struct has a key that is the boolean true.
+	 *
+	 * @param s The struct.
+	 * @param key The key to look for.
+	 *
+	 * @return True when the key exists, is a boolean and is true.
+	 */
 	function flag( s, key ) {
 		return structKeyExists( arguments.s, arguments.key ) && isBoolean( arguments.s[ arguments.key ] ) && arguments.s[ arguments.key ];
 	}
 
+	/**
+	 * Reads `tailscale status --json`.
+	 *
+	 * @param text The JSON text.
+	 * @param code The exit code of the command (not used).
+	 *
+	 * @return A status result from BackendState; the location is "exit node NAME" when a peer is the exit node. unavailable when the text is not the status JSON.
+	 */
 	function tailscaleStatus( text, code ) {
 		var j = {};
 		try { j = jsonDeserialize( arguments.text ); } catch ( any e ) { j = {}; }
@@ -114,7 +203,13 @@ class VpnParsers {
 		return result( "unknown", "", st );
 	}
 
-	// The exit nodes: peers that offer to be one. Sorted by name; an offline one says so.
+	/**
+	 * The exit nodes: peers that offer to be one. Sorted by name; an offline one says so.
+	 *
+	 * @param text The JSON text of `tailscale status --json`.
+	 *
+	 * @return An array of { value, label }: value is the machine name, label adds " (offline)" for an offline machine.
+	 */
 	function tailscaleLocations( text ) {
 		var j = {};
 		try { j = jsonDeserialize( arguments.text ); } catch ( any e ) { j = {}; }
@@ -136,6 +231,15 @@ class VpnParsers {
 	}
 
 	// ---- Mullvad: "Connected to se-got-wg-001 in Gothenburg, Sweden", "Disconnected", "Connecting..." ----
+
+	/**
+	 * Reads `mullvad status` ("Connected to se-got-wg-001 in Gothenburg, Sweden", "Disconnected", "Connecting...").
+	 *
+	 * @param text The output.
+	 * @param code The exit code of the command.
+	 *
+	 * @return A status result; the location is the "Visible location" line, else the part after " in " of the first line.
+	 */
 	function mullvadStatus( text, code ) {
 		var ls = lines( arguments.text );
 		var first = "";
@@ -158,8 +262,13 @@ class VpnParsers {
 		return result( "unknown" );
 	}
 
-	// `mullvad relay list`: "Sweden (se)" at the left margin, then indented "Gothenburg (got) @ 57.7N, 11.9E", then the servers (no " @ ").
-	// value is what `mullvad relay set location` takes: "se" or "se got".
+	/**
+	 * Reads `mullvad relay list`: "Sweden (se)" at the left margin, then indented "Gothenburg (got) @ 57.7N, 11.9E", then the servers (no " @ ").
+	 *
+	 * @param text The output.
+	 *
+	 * @return An array of { value, label }: value is what `mullvad relay set location` takes, "se" or "se got".
+	 */
 	function mullvadLocations( text ) {
 		var out = [];
 		var cc = "";
@@ -184,7 +293,14 @@ class VpnParsers {
 	}
 
 	// ---- plain lists ----
-	// `nordvpn countries`: names separated by white space, spaces written as underscores (United_States).
+
+	/**
+	 * Reads `nordvpn countries`: names separated by white space, spaces written as underscores (United_States).
+	 *
+	 * @param text The output.
+	 *
+	 * @return An array of { value, label }: the name, and the name with spaces. Repeated names are listed once.
+	 */
 	function wordLocations( text ) {
 		var out = [];
 		var seen = {};
@@ -197,8 +313,13 @@ class VpnParsers {
 		return out;
 	}
 
-	// `nordlayer gateways`: its layout is not documented. One gateway per line: the first word is the id, the rest the name; a header,
-	// a rule or a line that does not start with an id-looking word is skipped.
+	/**
+	 * Reads `nordlayer gateways`. Its layout is not documented. One gateway per line: the first word is the id, the rest the name; a header, a rule or a line that does not start with an id-looking word is skipped.
+	 *
+	 * @param text The output.
+	 *
+	 * @return An array of { value, label }: value is the id, label is "NAME (ID)" or the id alone.
+	 */
 	function gatewayLocations( text ) {
 		var out = [];
 		for ( var l in lines( arguments.text ) ) {

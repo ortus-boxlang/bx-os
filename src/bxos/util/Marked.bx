@@ -1,10 +1,20 @@
-// BxOS's own part of a file someone else owns: a block between a begin line and an end line that BxOS writes and later takes
-// out again, leaving the rest of the file as it was. Used for agents' and editors' configs (`bxos mcp link`, `bxos privacy`).
-// All pure: text in, text out.
+/**
+ * BxOS's own part of a file someone else owns: a block between a begin line and an end line that BxOS writes and later takes
+ * out again, leaving the rest of the file as it was. Used for agents' and editors' configs (`bxos mcp link`, `bxos privacy`).
+ * All pure: text in, text out.
+ */
 class Marked {
 
-	// The text without the block that starts at `begin` and ends at `end` (lines compared trimmed, so an indented block counts).
-	// Trailing blank lines go; an otherwise empty file becomes "".
+	/**
+	 * Removes the block that starts at `begin` and ends at `end` (lines compared trimmed, so an indented block counts).
+	 * Trailing blank lines go; an otherwise empty file becomes "".
+	 *
+	 * @param text The file text.
+	 * @param begin The line that starts the block.
+	 * @param end The line that ends the block.
+	 *
+	 * @return The text without the block.
+	 */
 	string function cut( required string text, required string begin, required string end ) {
 		var out = [];
 		var inside = false;
@@ -18,7 +28,15 @@ class Marked {
 		return len( trim( joined ) ) ? reReplace( joined, "\n+$", "" ) & chr( 10 ) : "";
 	}
 
-	// The block's lines between begin and end, or "" when the text has no such block.
+	/**
+	 * Reads the inside of a block.
+	 *
+	 * @param text The file text.
+	 * @param begin The text that starts the block.
+	 * @param end The text that ends the block.
+	 *
+	 * @return The text between begin and end (up to the end of the text when end is missing), or "" when the text has no such block.
+	 */
 	string function inside( required string text, required string begin, required string end ) {
 		var at = find( arguments.begin, arguments.text );
 		if ( !at ) return "";
@@ -27,10 +45,24 @@ class Marked {
 		return stop ? left( after, stop - 1 ) : after;
 	}
 
+	/**
+	 * Tells whether the text has a block that starts with `begin`.
+	 *
+	 * @param text The file text.
+	 * @param begin The text that starts the block.
+	 *
+	 * @return True when begin is in the text.
+	 */
 	boolean function holds( required string text, required string begin ) { return find( arguments.begin, arguments.text ) > 0; }
 
-	// The text without // and /* */ comments, for checking only. A // that starts a line or follows a space, comma or bracket
-	// begins a comment; a URL's // follows a colon and stays.
+	/**
+	 * Removes line comments (//) and block comments, for checking only. A // that starts a line or follows a space, comma or bracket
+	 * begins a comment; a URL's // follows a colon and stays.
+	 *
+	 * @param text The file text.
+	 *
+	 * @return The text without the comments.
+	 */
 	string function uncomment( required string text ) {
 		var out = [];
 		for ( var line in listToArray( reReplace( arguments.text, "/\*.*?\*/", "", "all" ), chr( 10 ), true ) ) {
@@ -41,8 +73,18 @@ class Marked {
 		return out.toList( chr( 10 ) );
 	}
 
-	// A JSON file with comments keeps them: `"key": VALUE` goes in as a marked block after the line with the first `{`, so a
-	// comment on that line stays on it. { text }, or { error } when the file already has the key outside the block.
+	/**
+	 * Adds `"key": VALUE` to a JSON file that has comments, as a marked block after the line with the first `{`, so a
+	 * comment on that line stays on it.
+	 *
+	 * @param text The file text.
+	 * @param begin The line that starts the marked block.
+	 * @param end The line that ends the marked block.
+	 * @param key The JSON key to add.
+	 * @param valueJson The value as JSON text.
+	 *
+	 * @return A struct { text }, or { error } when the file already has the key outside the block or is not a JSON object.
+	 */
 	struct function jsoncInsert( required string text, required string begin, required string end, required string key, required string valueJson ) {
 		var keep = cut( arguments.text, arguments.begin, arguments.end );
 		if ( find( """" & arguments.key & """", uncomment( keep ) ) ) return { error: "the file has comments and already has " & arguments.key & "; change it by hand" };
@@ -58,7 +100,15 @@ class Marked {
 		return { text: head & block & mid( keep, lineEnd + 1, len( keep ) ) };
 	}
 
-	// A plain JSON object with `value` at path (the keys made when missing): { text } or { error }.
+	/**
+	 * Sets a value in a plain JSON object, making the keys on the path when they are missing.
+	 *
+	 * @param text The JSON text ("" for an empty file).
+	 * @param path An array of keys leading to the value.
+	 * @param value The value to set.
+	 *
+	 * @return A struct { text } with the pretty JSON, or { error } when the text is not a plain JSON object.
+	 */
 	struct function jsonSet( required string text, required array path, required any value ) {
 		var j = {};
 		if ( len( trim( arguments.text ) ) ) {
@@ -75,7 +125,14 @@ class Marked {
 		return { text: jsonPrettify( serializeJSON( j ) ) & chr( 10 ) };
 	}
 
-	// The JSON object without the last key of path (nothing else changes): { text } or { error }.
+	/**
+	 * Removes the last key of a path from a JSON object; nothing else changes.
+	 *
+	 * @param text The JSON text ("" gives "").
+	 * @param path An array of keys; the last one is removed.
+	 *
+	 * @return A struct { text }, or { error } when the text is not a plain JSON object. The text is given back as it was when the path is not there.
+	 */
 	struct function jsonUnset( required string text, required array path ) {
 		if ( !len( trim( arguments.text ) ) ) return { text: "" };
 		var j = {};
@@ -90,7 +147,15 @@ class Marked {
 		return { text: jsonPrettify( serializeJSON( j ) ) & chr( 10 ) };
 	}
 
-	// The value at path in a JSON text, or the fallback (also for text that is not JSON).
+	/**
+	 * Reads the value at a path in a JSON text.
+	 *
+	 * @param text The JSON text.
+	 * @param path An array of keys.
+	 * @param fallback What to return when the path is not there or the text is not JSON (default "").
+	 *
+	 * @return The value, or the fallback.
+	 */
 	any function jsonGet( required string text, required array path, any fallback = "" ) {
 		var at = {};
 		try { at = jsonDeserialize( arguments.text ); } catch ( any e ) { return arguments.fallback; }
@@ -101,6 +166,13 @@ class Marked {
 		return at;
 	}
 
+	/**
+	 * Tells whether a text is plain JSON.
+	 *
+	 * @param text The text to check.
+	 *
+	 * @return True for JSON or an empty text, false otherwise (for example a file with comments).
+	 */
 	boolean function plainJson( required string text ) {
 		if ( !len( trim( arguments.text ) ) ) return true;
 		try { jsonDeserialize( arguments.text ); return true; } catch ( any e ) { return false; }

@@ -7,7 +7,18 @@
 //                     alternatives, then folder, application-x-executable and bxos) found in that theme, the themes it Inherits (BxOS inherits Papirus-Dark) or hicolor; "" when none.
 // One `find` looks for every candidate at once, so a menu start costs one process whatever the theme size.
 // opts (tests): { home, share, noGsettings }. The folders searched: ~/.local/share/icons, ~/.icons, /usr/share/icons (BXOS_SHARE_DIR replaces /usr/share).
+/**
+ * The icon theme the runner (Rofi, Fuzzel) draws its icons from, and which icon names that theme really has.
+ * It picks the theme (name) and resolves wanted icon names to ones that exist (resolve); it is used by the runner commands and menus.
+ */
 class IconTheme {
+	/**
+	 * Creates the helper.
+	 *
+	 * @param opts Options for tests: home, share and noGsettings. Without home the real environment is used. Default: none.
+	 *
+	 * @return This object.
+	 */
 	function init( opts = {} ) {
 		variables.environ = new bxos.util.Env( structKeyExists( arguments.opts, "home" ) ? { HOME: arguments.opts.home, BXOS_CONFIG_HOME: "", XDG_CONFIG_HOME: "", XDG_DATA_HOME: "", XDG_CACHE_HOME: "", XDG_STATE_HOME: "" } : {} );
 		variables.opts = arguments.opts;
@@ -15,15 +26,54 @@ class IconTheme {
 		return this;
 	}
 
+	/**
+	 * The home folder.
+	 *
+	 * @return The opts home, else the home from the environment ("" when unknown).
+	 */
 	function home() { return variables.opts.home ?: variables.environ.named( "home", "" ); }
+	/**
+	 * The shared data folder that holds system icon themes.
+	 *
+	 * @return The opts share, else BXOS_SHARE_DIR, else /usr/share.
+	 */
 	function share() { return variables.opts.share ?: variables.environ.named( "shareDir", "/usr/share" ); }
+	/**
+	 * The user's data folder.
+	 *
+	 * @return home/.local/share when opts has a home, else XDG data home.
+	 */
 	function userShare() { return structKeyExists( variables.opts, "home" ) ? variables.opts.home & "/.local/share" : variables.environ.named( "xdgDataHome", home() & "/.local/share" ); }
+	/**
+	 * The user's configuration folder.
+	 *
+	 * @return home/.config when opts has a home, else the XDG config folder.
+	 */
 	function cfgHome() { return structKeyExists( variables.opts, "home" ) ? variables.opts.home & "/.config" : variables.environ.xdgConfig(); }
+	/**
+	 * The folders searched for icon themes.
+	 *
+	 * @return An array: the user's icons folder, ~/.icons and the system icons folder.
+	 */
 	function roots() { return [ userShare() & "/icons", home() & "/.icons", share() & "/icons" ]; }
 
+	/**
+	 * Tells whether a name is safe to use as a theme or icon name.
+	 *
+	 * @param n The name.
+	 *
+	 * @return true when it is not empty and holds only letters, digits, underscore, dot and hyphen.
+	 */
 	function valid( n ) { return len( arguments.n ) > 0 && reFind( "^[A-Za-z0-9_.-]+$", arguments.n ) > 0; }
 
 	// Is there an icon theme folder of this name?
+	/**
+	 * Tells whether there is an icon theme folder of this name.
+	 *
+	 * @param n The theme name.
+	 *
+	 * @return true when a folder of that name exists in one of the roots.
+	 */
 	function installed( n ) {
 		if ( !valid( arguments.n ) ) return false;
 		for ( var r in roots() ) if ( directoryExists( r & "/" & arguments.n ) ) return true;
@@ -31,6 +81,11 @@ class IconTheme {
 	}
 
 	// `icon_theme` of runner.json, "" when unset or "auto".
+	/**
+	 * The icon theme saved in runner.json.
+	 *
+	 * @return The icon_theme value, or "" when it is unset or "auto".
+	 */
 	function savedSetting() {
 		var f = cfgHome() & "/bxos/runner.json";
 		var cfg = new bxos.util.JsonStore().load( f, {} );
@@ -39,6 +94,11 @@ class IconTheme {
 	}
 
 	// gtk-icon-theme-name of the GTK settings.ini files.
+	/**
+	 * The gtk-icon-theme-name of the GTK settings.ini files (gtk-3.0, then gtk-4.0).
+	 *
+	 * @return The theme name, or "" when none is set.
+	 */
 	function gtkSetting() {
 		for ( var f in [ cfgHome() & "/gtk-3.0/settings.ini", cfgHome() & "/gtk-4.0/settings.ini" ] ) {
 			if ( !fileExists( f ) ) continue;
@@ -52,6 +112,11 @@ class IconTheme {
 	}
 
 	// org.gnome.desktop.interface icon-theme (GNOME, and what many desktops mirror); "" when gsettings is missing or slow.
+	/**
+	 * The org.gnome.desktop.interface icon-theme setting.
+	 *
+	 * @return The theme name, or "" when gsettings is missing, slow or turned off for tests.
+	 */
 	function gsettingsSetting() {
 		if ( structKeyExists( variables.opts, "noGsettings" ) ) return "";
 		try {
@@ -62,6 +127,13 @@ class IconTheme {
 	}
 
 	// Does a theme folder hold icons (a folder of its own, not just index.theme)?
+	/**
+	 * Tells whether a theme folder holds icons, that is a folder of its own and not just index.theme.
+	 *
+	 * @param n The theme name.
+	 *
+	 * @return true when a sub folder exists.
+	 */
 	function hasIcons( n ) {
 		for ( var r in roots() ) {
 			var d = r & "/" & arguments.n;
@@ -72,6 +144,13 @@ class IconTheme {
 	}
 
 	// The theme itself when it holds icons, else the first theme of its Inherits chain that does (Rofi does not follow Inherits).
+	/**
+	 * Finds a theme that has icons: the theme itself, else the first theme of its Inherits chain that has some (Rofi does not follow Inherits).
+	 *
+	 * @param n The theme name.
+	 *
+	 * @return The theme name that has icons, or the given name when none does.
+	 */
 	function usable( n ) {
 		if ( hasIcons( arguments.n ) ) return arguments.n;
 		for ( var t in chain( arguments.n ) ) if ( t != "hicolor" && hasIcons( t ) ) return t;
@@ -80,6 +159,7 @@ class IconTheme {
 
 	/**
 	 * Selects the installed icon theme using explicit settings, desktop settings and ordered fallbacks.
+	 *
 	 * @return The selected icon theme name, defaulting to hicolor.
 	 */
 	function name() {
@@ -98,6 +178,13 @@ class IconTheme {
 	}
 
 	// The theme and what it Inherits (breadth first, at most 12), then hicolor.
+	/**
+	 * Lists the theme and what it Inherits (breadth first, at most 12 themes), then hicolor.
+	 *
+	 * @param theme The theme name. Default: "" (the current theme from name()).
+	 *
+	 * @return An array of theme names.
+	 */
 	function chain( theme = "" ) {
 		var out = [];
 		var queue = [ len( arguments.theme ) ? arguments.theme : name() ];
@@ -123,6 +210,11 @@ class IconTheme {
 	}
 
 	// Other icons that say the same thing, for themes that lack the main name (the -symbolic twin of each is tried too).
+	/**
+	 * Other icons that say the same thing, for themes that lack the main name (the -symbolic twin of each is tried too).
+	 *
+	 * @return A struct of icon name to an array of alternative names.
+	 */
 	function alternatives() {
 		return {
 			"applications-other": [ "applications-all", "applications-utilities" ],
@@ -151,6 +243,13 @@ class IconTheme {
 	}
 
 	// Every name to try for one wanted icon, best first. The last three never leave a gap: a plain folder, an executable, the BxOS icon itself.
+	/**
+	 * Lists every name to try for one wanted icon, best first. The last three never leave a gap: a plain folder, an executable, the BxOS icon itself.
+	 *
+	 * @param want The wanted icon name.
+	 *
+	 * @return An array of icon names.
+	 */
 	function candidates( want ) {
 		var out = [];
 		var add = function( n ) { if ( !arrayFind( out, n ) ) out.append( n ); };
@@ -163,6 +262,13 @@ class IconTheme {
 	}
 
 	// { wanted name: the icon name that exists in the theme or "" } for a list of wanted names, with one `find`.
+	/**
+	 * Finds which icon names exist in the theme and the themes it inherits, using one `find` process whatever the theme size.
+	 *
+	 * @param names The wanted icon names.
+	 *
+	 * @return A struct of wanted name to the icon name that exists, or "" when none does.
+	 */
 	function resolve( names ) {
 		var wanted = [];
 		for ( var n in arguments.names ) if ( valid( n ) && !arrayFindNoCase( wanted, n ) ) wanted.append( n );

@@ -1,7 +1,18 @@
-// apt (Debian 13 and Ubuntu 26.04): the same methods as Pacman. Builders return argv arrays; queries run through Proc (dpkg-query for what is
-// installed, apt-cache for the repositories). Package names given in Arch spelling go through the `names` map (util.Packages).
-// A name may carry a release ("hyprland/trixie-backports"): apt installs that package from that release.
+/**
+ * apt (Debian 13 and Ubuntu 26.04): the same methods as Pacman. Builders return argv arrays; queries run through Proc (dpkg-query for what is
+ * installed, apt-cache for the repositories). Package names given in Arch spelling go through the `names` map (util.Packages).
+ * A name may carry a release ("hyprland/trixie-backports"): apt installs that package from that release.
+ */
 class Apt {
+	/**
+	 * Makes the apt helper.
+	 *
+	 * @param proc A command runner (a function( argv, timeout )) or a bxos.util.Proc; "" runs programs for real.
+	 * @param names The map from Arch package names to apt package names (default none).
+	 * @param distro The distribution id (default "debian").
+	 *
+	 * @return This object.
+	 */
 	function init( proc = "", names = {}, distro = "debian" ) {
 		variables.proc = isSimpleValue( arguments.proc ) ? new bxos.util.Proc( arguments.proc ) : arguments.proc;
 		variables.map = arguments.names;
@@ -9,16 +20,54 @@ class Apt {
 		return this;
 	}
 
+	/**
+	 * Names the package tool.
+	 *
+	 * @return "apt".
+	 */
 	function tool() { return "apt"; }
+	/**
+	 * Tells whether apt can be used on this machine.
+	 *
+	 * @return True when apt-get is installed.
+	 */
 	function available() { return variables.proc.has( "apt-get" ); }
+	/**
+	 * Translates package names from Arch spelling to the names of this distribution.
+	 *
+	 * @param list An array of package names.
+	 *
+	 * @return An array of apt package names.
+	 */
 	function pkgs( list ) { return new bxos.util.PackageNames().translate( arguments.list, variables.map ); }
-	// A name without its release ("hyprland/trixie-backports" -> "hyprland").
+	/**
+	 * Removes the release from a package name ("hyprland/trixie-backports" -> "hyprland").
+	 *
+	 * @param name The package name, with or without a release.
+	 *
+	 * @return The name without the release.
+	 */
 	function bare( name ) { return listFirst( arguments.name, "/" ); }
 
 	// ---- argv builders (pure) ----
+	/**
+	 * Starts the apt-get command line.
+	 *
+	 * @param asRoot True when the caller already runs as root, so no sudo is put in front (default false).
+	 *
+	 * @return The argv array: [ sudo ] env DEBIAN_FRONTEND=noninteractive apt-get.
+	 */
 	function base( asRoot = false ) { return arguments.asRoot ? [ "env", "DEBIAN_FRONTEND=noninteractive", "apt-get" ] : [ "sudo", "env", "DEBIAN_FRONTEND=noninteractive", "apt-get" ]; }
 
-	// release: a target release (-t trixie-backports), so a package and the newer libraries it needs come from it
+	/**
+	 * Builds the command line that installs packages. With a release (-t trixie-backports) a package and the newer libraries it needs come from it.
+	 *
+	 * @param list An array of package names.
+	 * @param asRoot True to leave out sudo (default false).
+	 * @param release A target release, or "" for the default one (default "").
+	 *
+	 * @return The argv array.
+	 */
 	function installArgv( list, asRoot = false, release = "" ) {
 		var argv = base( arguments.asRoot );
 		argv.append( "install" );
@@ -28,7 +77,15 @@ class Apt {
 		return argv;
 	}
 
-	// apt-get purge (pacman -Rns removes the config too) or remove for "-Rs" (keep the config), then autoremove.
+	/**
+	 * Builds the command line that removes packages and then removes what they pulled in. It purges (pacman -Rns removes the config too) or, for "-Rs", only removes (keeps the config).
+	 *
+	 * @param list An array of package names; a release is dropped from each name.
+	 * @param flags "-Rs" to keep the config; any other value purges (default "-Rns").
+	 * @param asRoot True to leave out sudo (default false).
+	 *
+	 * @return The argv array.
+	 */
 	function removeArgv( list, flags = "-Rns", asRoot = false ) {
 		var argv = base( arguments.asRoot );
 		argv.append( arguments.flags == "-Rs" ? "remove" : "purge" );
@@ -38,6 +95,13 @@ class Apt {
 		return argv;
 	}
 
+	/**
+	 * Builds the command line that upgrades every package.
+	 *
+	 * @param asRoot True to leave out sudo (default false).
+	 *
+	 * @return The argv array (apt-get full-upgrade -y).
+	 */
 	function upgradeArgv( asRoot = false ) {
 		var argv = base( arguments.asRoot );
 		argv.append( "full-upgrade" );
@@ -45,22 +109,48 @@ class Apt {
 		return argv;
 	}
 
+	/**
+	 * Builds the command line that refreshes the package lists.
+	 *
+	 * @param asRoot True to leave out sudo (default false).
+	 *
+	 * @return The argv array (apt-get update).
+	 */
 	function refreshArgv( asRoot = false ) {
 		var argv = base( arguments.asRoot );
 		argv.append( "update" );
 		return argv;
 	}
 
+	/**
+	 * Builds the install command as text, for a hint to people.
+	 *
+	 * @param list An array of package names.
+	 *
+	 * @return The text "sudo apt-get install" followed by the names.
+	 */
 	function installLine( list ) { return "sudo apt-get install " & pkgs( arguments.list ).toList( " " ); }
 
 	// ---- queries ----
+	/**
+	 * Runs dpkg-query.
+	 *
+	 * @param args An array of arguments for dpkg-query.
+	 * @param timeout The seconds to wait (default 30).
+	 *
+	 * @return The result of the command runner (exit code and output).
+	 */
 	function dpkg( args, timeout = 30 ) {
 		var argv = [ "dpkg-query" ];
 		for ( var a in arguments.args ) argv.append( a );
 		return variables.proc.exec( argv, arguments.timeout );
 	}
 
-	// "name version status" rows of what dpkg knows; only "install ok installed" ones count.
+	/**
+	 * Reads what dpkg knows. Only packages with the status "install ok installed" count.
+	 *
+	 * @return A struct { ok, rows }: ok is true when dpkg-query succeeded; rows is an array of { name, version }.
+	 */
 	function rows() {
 		var r = dpkg( [ "-W", "-f", "${Package} ${Version} ${db:Status-Abbrev}\n" ] );
 		var out = [];
@@ -71,14 +161,31 @@ class Apt {
 		return { ok: r.exitCode == 0, rows: out };
 	}
 
+	/**
+	 * Lists the names of the installed packages.
+	 *
+	 * @return An array of package names.
+	 */
 	function installedNames() { return rows().rows.map( function( r ) { return r.name; } ); }
 
+	/**
+	 * Lists the installed packages as a lookup.
+	 *
+	 * @return A struct with each installed package name as a key and true as the value.
+	 */
 	function installed() {
 		var s = {};
 		for ( var n in installedNames() ) s[ n ] = true;
 		return s;
 	}
 
+	/**
+	 * Reads the installed packages and their versions.
+	 *
+	 * @param explicit True to keep only the packages that were asked for (apt-mark showmanual); default false, every installed package.
+	 *
+	 * @return A struct { ok, rows } as rows() gives it.
+	 */
 	function versions( explicit = false ) {
 		if ( !arguments.explicit ) return rows();
 		var manual = {};
@@ -87,16 +194,31 @@ class Apt {
 		return { ok: r.ok, rows: r.rows.filter( function( x ) { return structKeyExists( manual, x.name ); } ) };
 	}
 
-	// What you asked for (apt-mark showmanual).
+	/**
+	 * Lists the packages you asked for (apt-mark showmanual).
+	 *
+	 * @return An array of package names; empty when apt-mark fails.
+	 */
 	function explicit() {
 		var r = variables.proc.exec( [ "apt-mark", "showmanual" ], 30 );
 		if ( r.exitCode != 0 ) return [];
 		return listToArray( trim( r.output ), chr( 10 ) ).map( function( n ) { return trim( n ); } ).filter( function( n ) { return len( n ) > 0; } );
 	}
 
-	// No AUR: nothing is foreign.
+	/**
+	 * Lists the packages that are not from a repository. There is no AUR on apt, so nothing is foreign.
+	 *
+	 * @return An empty array.
+	 */
 	function foreign() { return []; }
 
+	/**
+	 * Tells whether a package is installed.
+	 *
+	 * @param pkg The package name (Arch spelling is translated).
+	 *
+	 * @return True when dpkg says it is installed, and also when the name maps to no package on this distribution.
+	 */
 	function isInstalled( pkg ) {
 		var n = pkgs( arguments.pkg );
 		if ( !n.len() ) return true;
@@ -104,22 +226,55 @@ class Apt {
 		return r.exitCode == 0 && left( trim( r.output ), 2 ) == "ii";
 	}
 
+	/**
+	 * Reads the installed version of a package.
+	 *
+	 * @param pkg The package name (Arch spelling is translated).
+	 *
+	 * @return The version, or "" when the package is not installed or the name maps to no package.
+	 */
 	function version( pkg ) {
 		var n = pkgs( arguments.pkg );
 		if ( !n.len() || !isInstalled( arguments.pkg ) ) return "";
 		return trim( dpkg( [ "-W", "-f", "${Version}", bare( n[ 1 ] ) ], 15 ).output );
 	}
 
-	// True when a repository has the package (apt-cache show finds a candidate).
+	/**
+	 * Tells whether a repository has the package (apt-cache show finds a candidate).
+	 *
+	 * @param name The package name, with or without a release.
+	 *
+	 * @return True when apt-cache show succeeds.
+	 */
 	function known( name ) { return variables.proc.exec( [ "apt-cache", "show", "--no-all-versions", bare( arguments.name ) ], 30 ).exitCode == 0; }
+	/**
+	 * Reads what the repositories say about a package.
+	 *
+	 * @param name The package name, with or without a release.
+	 *
+	 * @return The text of apt-cache show, trimmed (empty when it fails).
+	 */
 	function info( name ) { return trim( variables.proc.exec( [ "apt-cache", "show", "--no-all-versions", bare( arguments.name ) ], 30 ).output ); }
 
+	/**
+	 * Searches the repositories.
+	 *
+	 * @param text The text to search for.
+	 *
+	 * @return A struct { ok, output }: ok is true when apt-cache succeeded; output is its text.
+	 */
 	function search( text ) {
 		var r = variables.proc.exec( [ "apt-cache", "search", arguments.text ], 60 );
 		return { ok: r.exitCode == 0, output: r.output };
 	}
 
-	// apt-cache search prints "name - description". Rows: [ { name, version, repo, description } ].
+	/**
+	 * Searches the repositories and parses the answer. apt-cache search prints "name - description".
+	 *
+	 * @param text The text to search for.
+	 *
+	 * @return An array of { name, version, repo, description }; version is empty and repo is "apt".
+	 */
 	function searchRows( text ) {
 		var out = [];
 		for ( var l in listToArray( search( arguments.text ).output, chr( 10 ) ) ) {
@@ -129,12 +284,30 @@ class Apt {
 		return out;
 	}
 
+	/**
+	 * Searches the repositories for package names.
+	 *
+	 * @param pattern The text to search for.
+	 *
+	 * @return An array of package names.
+	 */
 	function searchNames( pattern ) { return searchRows( arguments.pattern ).map( function( r ) { return r.name; } ); }
 
 	// ---- pending updates ----
+	/**
+	 * Tells whether pending updates can be listed.
+	 *
+	 * @return True when apt is available.
+	 */
 	function canCheckUpdates() { return available(); }
 
-	// apt list --upgradable: "name/suite new arch [upgradable from: old]".
+	/**
+	 * Parses `apt list --upgradable` text: "name/suite new arch [upgradable from: old]".
+	 *
+	 * @param text The command output.
+	 *
+	 * @return An array of { name, old, new } for each line that matches.
+	 */
 	function parseUpgrades( text ) {
 		var rows = [];
 		for ( var l in listToArray( arguments.text, chr( 10 ) ) ) {
@@ -145,7 +318,11 @@ class Apt {
 		return rows;
 	}
 
-	// The list from the last `apt update` (no root needed; a timer or the update command refreshes it).
+	/**
+	 * Reads the pending updates from the list of the last `apt update` (no root needed; a timer or the update command refreshes it).
+	 *
+	 * @return A struct { ok, rows, error }: rows are { name, old, new }; error is the reason when apt list fails (ok is false then).
+	 */
 	function pendingUpdates() {
 		var r = variables.proc.exec( [ "apt", "list", "--upgradable" ], 120 );
 		if ( r.exitCode != 0 ) return { ok: false, rows: [], error: trim( variables.proc.why( r ) ) };

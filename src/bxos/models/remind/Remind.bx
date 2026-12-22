@@ -25,26 +25,48 @@ class extends="bxos.core.BaseModel" {
 		return this;
 	}
 
+	/**
+	 * The file the reminders are kept in.
+	 *
+	 * @return The path of reminders.json in the BxOS config folder.
+	 */
 	function file() { return variables.env.config( "reminders.json" ); }
 
+	/**
+	 * Reads the reminders.
+	 *
+	 * @return An array of reminder structs { id, text, at, created, done, notified }, empty when the file is missing or not in the expected shape.
+	 */
 	function load() {
 		var j = new bxos.util.Json().read( file(), {} );
 		return isStruct( j ) && isArray( j.reminders ?: "" ) ? j.reminders : [];
 	}
 
+	/**
+	 * Writes the reminders, creating the folder when needed.
+	 *
+	 * @param list The array of reminder structs to keep.
+	 */
 	function save( list ) {
 		directoryCreate( getDirectoryFromPath( file() ), true, true );
 		fileWrite( file(), jsonPrettify( serializeJSON( { reminders: arguments.list } ) ) & chr( 10 ) );
 	}
 
+	/**
+	 * Formats a date the way reminders store times.
+	 *
+	 * @param d A date.
+	 *
+	 * @return The text "yyyy-MM-ddTHH:mm".
+	 */
 	function stamp( d ) { return dateTimeFormat( arguments.d, "yyyy-MM-dd'T'HH:mm" ); }
 
 	/**
-	 * "--in" text -> minutes: 30m, 2h, 1d, 1h30m, 90 (minutes). 0 when it is not one.
+	 * Turns the text of --in into minutes: 30m, 2h, 1d, 1h30m, or 90 (minutes).
 	 *
-	 * @param s The s.
+	 * @param s The text.
 	 *
-	 * @return The result.
+	 * @return The number of minutes, 0 when the text is not one.
 	 */
 	function inMinutes( s ) {
 		var t = lCase( trim( arguments.s ) );
@@ -91,6 +113,13 @@ class extends="bxos.core.BaseModel" {
 		return "";
 	}
 
+	/**
+	 * Gives the id for a new reminder.
+	 *
+	 * @param list The array of reminders.
+	 *
+	 * @return One more than the highest id, 1 for an empty list.
+	 */
 	function nextId( list ) {
 		var n = 0;
 		for ( var r in arguments.list ) n = max( n, int( r.id ) );
@@ -100,9 +129,9 @@ class extends="bxos.core.BaseModel" {
 	/**
 	 * The reminders still to do, soonest first, each with `due` (its time has come).
 	 *
-	 * @param nowDt The now dt.
+	 * @param nowDt The current time.
 	 *
-	 * @return The result.
+	 * @return An array of copies of the reminders that are not done, each with a due flag added.
 	 */
 	function pending( nowDt ) {
 		var n = stamp( arguments.nowDt );
@@ -111,6 +140,14 @@ class extends="bxos.core.BaseModel" {
 		return out;
 	}
 
+	/**
+	 * Says a reminder time in words.
+	 *
+	 * @param at A stored time ("yyyy-MM-ddTHH:mm").
+	 * @param nowDt The current time.
+	 *
+	 * @return "today HH:MM", "tomorrow HH:MM" or "YYYY-MM-DD HH:MM".
+	 */
 	function when( at, nowDt ) {
 		var d = left( arguments.at, 10 );
 		var today = dateTimeFormat( arguments.nowDt, "yyyy-MM-dd" );
@@ -118,6 +155,15 @@ class extends="bxos.core.BaseModel" {
 		return ( d == today ? "today" : ( d == tomorrow ? "tomorrow" : d ) ) & " " & mid( arguments.at, 12, 5 );
 	}
 
+	/**
+	 * Adds a reminder (`remind TEXT --at=... | --in=...`) and adds the scheduler task when the scheduler is installed.
+	 *
+	 * @param text What to remind you of.
+	 * @param options The typed options: at (a clock time, see atTime()) or in (a duration, see inMinutes()).
+	 * @param nowDt The current time (default: now).
+	 *
+	 * @return A say result with the new reminder as data, or a usage failure when the text is empty or the time is missing or not a time.
+	 */
 	function add( text, options, nowDt = now() ) {
 		if ( !len( trim( arguments.text ) ) ) return variables.out.fail( "usage", "what to remind you of: bxos remind ""Call Ana"" --in=30m");
 		var at = "";
@@ -139,10 +185,17 @@ class extends="bxos.core.BaseModel" {
 	/**
 	 * The scheduler task that pops reminders up.
 	 *
-	 * @return The result.
+	 * @return The task struct from Scheduler.reminderTask().
 	 */
 	function task() { return new bxos.models.scheduler.Scheduler( variables.cli, variables.proc.runner() ).reminderTask(); }
 
+	/**
+	 * Lists the reminders still to come, and the ones that are due and not yet done.
+	 *
+	 * @param nowDt The current time (default: now).
+	 *
+	 * @return A say result with data { reminders } and one line per reminder.
+	 */
 	function list( nowDt = now() ) {
 		var rows = pending( arguments.nowDt );
 		var lines = rows.map( function( r ) { return numberFormat( r.id, "00" ) & "  " & when( r.at, nowDt ) & "  " & r.text & ( r.due ? "  (due)" : "" ); } );
@@ -150,6 +203,13 @@ class extends="bxos.core.BaseModel" {
 		return variables.out.say( "ok", { reminders: rows }, false, lines );
 	}
 
+	/**
+	 * Marks a reminder done.
+	 *
+	 * @param id The reminder id.
+	 *
+	 * @return A say result, or a precondition failure when there is no such reminder.
+	 */
 	function setDone( id ) {
 		var list = load();
 		var hit = false;
@@ -175,6 +235,13 @@ class extends="bxos.core.BaseModel" {
 		return variables.out.say( "ok", { cleared: gone.len() }, false, [ "Cleared " & gone.len() & " reminder" & ( gone.len() == 1 ? "" : "s" ) & "." ] );
 	}
 
+	/**
+	 * Forgets one reminder.
+	 *
+	 * @param id The reminder id.
+	 *
+	 * @return A say result, or a precondition failure when there is no such reminder.
+	 */
 	function remove( id ) {
 		var list = load();
 		var keep = list.filter( function( r ) { return r.id & "" != id & ""; } );
@@ -184,11 +251,11 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * Pops up each reminder whose time has come, once. Done ones older than a week are tidied away.
+	 * Pops up each reminder whose time has come, once, with notify-send. Done ones older than a week are tidied away.
 	 *
-	 * @param nowDt The now dt.
+	 * @param nowDt The current time (default: now).
 	 *
-	 * @return The result recorded for the command to print (see bxos.core.Outcome).
+	 * @return A say result with data { shown }: the ids of the reminders shown.
 	 */
 	function due( nowDt = now() ) {
 		var n = stamp( arguments.nowDt );

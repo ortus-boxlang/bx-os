@@ -13,6 +13,13 @@
  * nothing to apply, tool missing and not installable), 6 a step failed.
  */
 class extends="bxos.core.BaseModel" {
+	/**
+	 * Creates the model with its installer, package manager and configuration helpers.
+	 *
+	 * @param runner A command runner handed to bxos.models.install.Installer (tests pass a fake one). Default: the real one.
+	 *
+	 * @return The model.
+	 */
 	function init( runner = "" ) {
 		variables.out = outcome();
 		variables.text = new bxos.util.Text();
@@ -23,13 +30,47 @@ class extends="bxos.core.BaseModel" {
 		return this;
 	}
 
+	/**
+	 * The ways a dotfiles repository can be applied.
+	 *
+	 * @return An array: chezmoi, yadm, stow, links.
+	 */
 	function methods() { return [ "chezmoi", "yadm", "stow", "links" ]; }
+	/**
+	 * The program a method needs.
+	 *
+	 * @param method One of the names from methods().
+	 *
+	 * @return The program name, or "" for links (which needs none).
+	 */
 	function toolFor( method ) { return arguments.method == "links" ? "" : arguments.method; }
+	/**
+	 * BxOS's data folder (the dataHome environment value, default ~/.local/share/bxos).
+	 *
+	 * @return The folder path.
+	 */
 	function dataHome() { return new bxos.util.Env().named( "dataHome", variables.environ.home() & "/.local/share/bxos" ); }
+	/**
+	 * The folder the dotfiles repository is cloned into.
+	 *
+	 * @return The path, dataHome()/dotfiles/repo.
+	 */
 	function cloneDir() { return dataHome() & "/dotfiles/repo"; }
+	/**
+	 * The file that records what the last apply did (links and backups) so undo can reverse it.
+	 *
+	 * @return The path of dotfiles.json in the state folder.
+	 */
 	function journalFile() { return variables.config.stateDir() & "/dotfiles.json"; }
 
 	// Names at the top of a repo that are about the repo, not your home directory.
+	/**
+	 * Tells whether a name at the top of a repository is about the repository itself and not for your home directory.
+	 *
+	 * @param name A file or folder name.
+	 *
+	 * @return true when the name is on the ignore list (.git, README, LICENSE, .stowrc and so on).
+	 */
 	function ignored( name ) {
 		return arrayFind( [ ".git", ".github", ".gitignore", ".gitmodules", ".gitattributes", "README", "README.md", "readme.md", "LICENSE", "LICENSE.md", "COPYING", ".stow-local-ignore", ".stowrc", ".chezmoiignore", ".chezmoiroot", ".chezmoi.toml.tmpl" ], arguments.name ) > 0;
 	}
@@ -37,6 +78,13 @@ class extends="bxos.core.BaseModel" {
 	// ---- reading the repo ----
 
 	// Names directly inside a folder, split into { dirs, files }.
+	/**
+	 * Lists the names directly inside a folder, split into folders and files.
+	 *
+	 * @param dir The folder to read.
+	 *
+	 * @return A struct { dirs, files }, two arrays of names.
+	 */
 	function entriesOf( dir ) {
 		var out = { dirs: [], files: [] };
 		for ( var n in directoryList( arguments.dir, false, "name" ) ) {
@@ -46,6 +94,13 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	// Every file under a folder as a path relative to it.
+	/**
+	 * Lists every file under a folder.
+	 *
+	 * @param dir The folder to read.
+	 *
+	 * @return An array of file paths relative to the folder.
+	 */
 	function filesUnder( dir ) {
 		var out = [];
 		var root = arguments.dir;
@@ -58,6 +113,15 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	// The method for a cloned repo.
+	/**
+	 * Works out which method a cloned repository is laid out for.
+	 *
+	 * Checks chezmoi markers first, then yadm, then stow, and falls back to links.
+	 *
+	 * @param dir The cloned repository folder.
+	 *
+	 * @return One of chezmoi, yadm, stow or links.
+	 */
 	function detect( dir ) {
 		var top = entriesOf( arguments.dir );
 		var all = [];
@@ -86,6 +150,13 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	// chezmoi's source names to the path they produce (dot_ becomes ".", attribute prefixes and .tmpl are dropped).
+	/**
+	 * Turns a chezmoi source path into the path it produces in the home directory.
+	 *
+	 * @param rel The source path relative to the repository.
+	 *
+	 * @return The target path: dot_ becomes ".", attribute prefixes such as private_ and the .tmpl ending are dropped.
+	 */
 	function chezmoiTarget( rel ) {
 		var parts = [];
 		for ( var seg in listToArray( arguments.rel, "/" ) ) {
@@ -105,6 +176,14 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	// The files this repo would put in the home directory with this method: [ { rel, source, target } ].
+	/**
+	 * Lists the files this repository would put in the home directory with a method.
+	 *
+	 * @param dir The cloned repository folder.
+	 * @param method The method: stow maps each package folder, the others map the repository files (yadm drops the ## suffix, chezmoi uses chezmoiTarget).
+	 *
+	 * @return An array of structs { rel, source, target }.
+	 */
 	function mapping( dir, method ) {
 		var out = [];
 		var d = arguments.dir;
@@ -128,18 +207,48 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	// ---- state of the targets ----
+	/**
+	 * Tells whether a path is a symbolic link that points at a given source.
+	 *
+	 * @param target The path to test.
+	 * @param source The path the link should point to.
+	 *
+	 * @return true when readlink gives exactly the source.
+	 */
 	function isLinkTo( target, source ) {
 		var r = variables.inst.proc().exec( [ "readlink", arguments.target ], 10 );
 		return r.exitCode == 0 && trim( r.output ) == arguments.source;
 	}
 
+	/**
+	 * Tells whether a path is a file, a folder or a symbolic link (also a broken one).
+	 *
+	 * @param path The path to test.
+	 *
+	 * @return true when something is there.
+	 */
 	function exists( path ) { return fileExists( arguments.path ) || directoryExists( arguments.path ) || isSymlink( arguments.path ); }
 
+	/**
+	 * Tells whether a path is a symbolic link.
+	 *
+	 * @param path The path to test.
+	 *
+	 * @return true for a link, false otherwise or when the test fails.
+	 */
 	function isSymlink( path ) {
 		try { return variables.inst.proc().exec( [ "test", "-L", arguments.path ], 10 ).exitCode == 0; } catch ( any e ) { return false; }
 	}
 
 	// Splits a mapping into what is already in place, what is new and what you already have (conflicts).
+	/**
+	 * Splits a mapping into what is new, what is already in place and what you already have (conflicts).
+	 *
+	 * @param map The array from mapping().
+	 * @param method The method; links and stow count a correct link as in place, and for methods other than chezmoi a file with the same content counts as in place.
+	 *
+	 * @return A struct { conflicts, fresh, same }, each an array of mapping entries.
+	 */
 	function classify( map, method ) {
 		var out = { conflicts: [], fresh: [], same: [] };
 		for ( var m in arguments.map ) {
@@ -159,6 +268,13 @@ class extends="bxos.core.BaseModel" {
 
 	// ---- getting the repo ----
 	// Clones (or updates) the repo into BxOS's data folder. Returns "" or an error message.
+	/**
+	 * Clones the repository into BxOS's data folder, or updates the clone that is already there.
+	 *
+	 * @param repo The repository address.
+	 *
+	 * @return "" when it worked, otherwise an error message (including when a different repository is already cloned).
+	 */
 	function fetch( repo ) {
 		var dir = cloneDir();
 		if ( directoryExists( dir & "/.git" ) ) {
@@ -175,6 +291,14 @@ class extends="bxos.core.BaseModel" {
 	// ---- the plan ----
 
 	// Builds the plan for a repo. opts: { method, repo }. Returns { error, code, method, detected, tool, packageNeeded, conflicts, fresh, same, clone }.
+	/**
+	 * Builds the plan for applying a repository: clones it, detects the method and classifies the files.
+	 *
+	 * @param repo The repository address.
+	 * @param method The method to use. Default: "" (the detected one).
+	 *
+	 * @return A struct { error, code, ... }. code is 0 on success, with repo, method, detected, tool, installTool, clone, conflicts, fresh, same and total; code is 4 with an error message when the clone fails, the method is unknown or there is nothing to apply.
+	 */
 	function plan( repo, method = "" ) {
 		var err = fetch( arguments.repo );
 		if ( len( err ) ) return { error: err, code: 4 };
@@ -191,6 +315,13 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	// Asks "replace these files?" at the terminal (a file stands in for it when BXOS_TTY_IN is set). Returns true on y/yes.
+	/**
+	 * Asks a yes or no question at the terminal.
+	 *
+	 * @param question The question text.
+	 *
+	 * @return true when the answer is y or yes.
+	 */
 	function confirm( question ) {
 		var tmp = reReplace( getTempDirectory(), "/+$", "" ) & "/bxos-yn-" & left( createUUID(), 8 );
 		var script = 'in="${BXOS_TTY_IN:-/dev/tty}"; if [ "$in" = /dev/tty ]; then printf "%s [y/N] " "$1" > /dev/tty; fi; IFS= read -r v < "$in" || v=""; printf "%s" "$v" > "$2"';
@@ -198,6 +329,13 @@ class extends="bxos.core.BaseModel" {
 		return a == "y" || a == "yes";
 	}
 
+	/**
+	 * Builds the lines that describe a plan for people.
+	 *
+	 * @param p The plan struct from plan().
+	 *
+	 * @return An array of lines.
+	 */
 	function summary( p ) {
 		var lines = [ "Dotfiles from " & p.repo, "  method: " & p.method & ( p.method != p.detected ? " (detected: " & p.detected & ")" : " (detected from the repo)" ), "  " & p.total & " files: " & p.fresh.len() & " new, " & p.same.len() & " already in place, " & p.conflicts.len() & " you already have" ];
 		if ( p.installTool ) lines.append( "  would install " & p.tool & " first (" & variables.pacman.installLine( [ p.tool ] ) & ")" );
@@ -208,11 +346,26 @@ class extends="bxos.core.BaseModel" {
 		return lines;
 	}
 
+	/**
+	 * Builds the JSON data of a plan.
+	 *
+	 * @param p The plan struct from plan().
+	 *
+	 * @return A struct { repo, method, detected, total, fresh, same, conflicts, install_tool, tool }, where fresh, same and conflicts are arrays of target paths.
+	 */
 	function planData( p ) {
 		return { repo: p.repo, method: p.method, detected: p.detected, total: p.total, fresh: p.fresh.map( function( m ) { return m.target; } ), same: p.same.map( function( m ) { return m.target; } ), conflicts: p.conflicts.map( function( m ) { return m.target; } ), install_tool: p.installTool, tool: p.tool };
 	}
 
 	// `dotfiles plan REPO [--method=M]`: clones the repo into BxOS's data folder (nothing in your home directory changes).
+	/**
+	 * The logic of `dotfiles plan`: clones the repository and shows what applying would do, without changing your home directory.
+	 *
+	 * @param repo The repository address.
+	 * @param method The method to use, or "" for the detected one.
+	 *
+	 * @return The result struct (ok, or the error code of the plan).
+	 */
 	function showPlan( repo, method ) {
 		var p = plan( arguments.repo, arguments.method );
 		if ( p.code != 0 ) return variables.out.say( p.code, { error: p.error }, false, [ "error: " & p.error ] );
@@ -223,9 +376,24 @@ class extends="bxos.core.BaseModel" {
 
 	// ---- apply ----
 
+	/**
+	 * The folder where replaced files are backed up.
+	 *
+	 * @return The path, backups/dotfiles in the state folder.
+	 */
 	function backupRoot() { return variables.config.stateDir() & "/backups/dotfiles"; }
 
 	// Moves the files you already have out of the way (into a timestamped backup folder). Returns [ { target, backup } ].
+	/**
+	 * Moves the files you already have into a timestamped backup folder.
+	 *
+	 * Throws an error when a move fails.
+	 *
+	 * @param conflicts The conflict entries from classify().
+	 * @param stamp The timestamp used as the backup folder name.
+	 *
+	 * @return An array of structs { target, backup }.
+	 */
 	function backUp( conflicts, stamp ) {
 		var done = [];
 		for ( var c in arguments.conflicts ) {
@@ -240,6 +408,13 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	// Puts backed-up files back where they were (only where nothing is there now).
+	/**
+	 * Puts backed-up files back where they were, only where nothing is there now.
+	 *
+	 * @param backups An array of structs { target, backup }.
+	 *
+	 * @return The number of files put back.
+	 */
 	function restoreBackups( backups ) {
 		var back = 0;
 		for ( var b in arguments.backups ) {
@@ -252,11 +427,32 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	// Packages (top-level folders) a stow repo uses.
+	/**
+	 * Lists the packages a stow repository uses.
+	 *
+	 * @param dir The cloned repository folder.
+	 *
+	 * @return An array of top-level folder names that are not hidden and not on the ignore list.
+	 */
 	function stowPackages( dir ) {
 		return entriesOf( arguments.dir ).dirs.filter( function( n ) { return left( n, 1 ) != "." && !ignored( n ); } );
 	}
 
 	// `dotfiles apply REPO [--method=M] [--overwrite] [--yes] [--dry-run]`
+	/**
+	 * The logic of `dotfiles apply`: plans, asks for approval of replaced files, backs them up, applies with the method and records a journal for undo.
+	 *
+	 * Without yes, or with dryRun, it only shows the plan (exit 2, or 0 for a dry run). Conflicts need overwrite or a yes from the approval question.
+	 *
+	 * @param repo The repository address.
+	 * @param method The method to use, or "" for the detected one.
+	 * @param overwrite true to replace the files you already have without asking.
+	 * @param yes true to apply (without it only the plan is shown).
+	 * @param dryRun true to show what would happen and change nothing.
+	 * @param approve A closure called with ( lines, question ) that returns true to approve replacing files; when it is not a function the question is asked at the terminal. Default: "".
+	 *
+	 * @return The result struct. Codes: ok, usage when replacing files was not approved, precondition when the tool could not be installed, failed when a step failed (backups are restored), or the plan's error code.
+	 */
 	function apply( repo, method, overwrite, yes, dryRun, approve = "" ) {
 		var cmd = "dotfiles apply";
 		var p = plan( arguments.repo, arguments.method );
@@ -310,6 +506,13 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	// Does the work for the method. Returns "" or an error message.
+	/**
+	 * Does the work of the method: links symlinks each file, stow runs stow, chezmoi runs chezmoi apply, yadm clones or pulls.
+	 *
+	 * @param p The plan struct from plan().
+	 *
+	 * @return "" when it worked, otherwise an error message.
+	 */
 	function runMethod( p ) {
 		var home = variables.environ.home();
 		if ( p.method == "links" ) {
@@ -339,10 +542,20 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	// ---- status and undo ----
+	/**
+	 * Reads the record of the last apply.
+	 *
+	 * @return The saved struct, or an empty struct when nothing was applied.
+	 */
 	function journal() {
 		return new bxos.util.JsonStore().load( journalFile() );
 	}
 
+	/**
+	 * The logic of `dotfiles status`: shows what BxOS has applied.
+	 *
+	 * @return The result struct (ok), with applied false when nothing was applied.
+	 */
 	function status() {
 		var j = journal();
 		if ( structIsEmpty( j ) ) return variables.out.say( "ok", { applied: false }, false, [ "No dotfiles have been applied by BxOS." ] );
@@ -351,6 +564,14 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	// `dotfiles undo --yes`: removes the links BxOS made (stow: `stow -D`) and puts the original files back.
+	/**
+	 * The logic of `dotfiles undo`: removes the links BxOS made (for stow with `stow -D`) and puts the original files back.
+	 *
+	 * @param yes true to do it (without it only what would happen is shown, exit 2).
+	 * @param dryRun true to show what would happen and change nothing.
+	 *
+	 * @return The result struct: precondition when nothing was applied, otherwise ok with { removed, restored }.
+	 */
 	function undo( yes, dryRun ) {
 		var cmd = "dotfiles undo";
 		var j = journal();

@@ -1,27 +1,48 @@
-// The embedded app catalog: what each app is (catalog/apps.json, schema 4) and how to install it on this distribution
-// (catalog/install/DISTRO.json, schema 1: arch, suse, debian, ubuntu). load() merges the two into the shape every caller reads:
-// each app gets the install entry's source, targets, repo, pkgbuild, aur_targets, script and verified_on (and its tier or note when the
-// entry overrides them). Web apps need no install entry. An app the distribution file does not list is left out of `apps` and named in
-// `unavailable`, so nothing offers what cannot be installed here.
-// Per CPU: an install entry may hold `cpus` (the CPUs it installs on; every CPU when absent) and an override object named after a CPU
-// (`"aarch64": { "source": "aur", "targets": [...] }`) whose keys replace the entry's on that CPU. An app with no build for this machine's
-// CPU is left out of `apps` and named in `unavailable` and `unavailable_cpu`.
-//   load( distro = "", cpu = "" )  the merged catalog for a distribution (util.Distro().catalogName() by default) and CPU (cpu() by default)
-//   cpu()                   this machine's CPU: x86_64 or aarch64 (BXOS_CPU overrides it)
-//   cpus()                  the CPUs an install entry may name
-//   install( distro )       the raw install file
-//   distros()               the distributions that have an install file
-//   checkAll()              check() on every distribution plus the install files themselves: { errors, warnings, coverage }
+/**
+ * The embedded app catalog: what each app is (catalog/apps.json, schema 4) and how to install it on this distribution
+ * (catalog/install/DISTRO.json, schema 1: arch, suse, debian, ubuntu). load() merges the two into the shape every caller reads:
+ * each app gets the install entry's source, targets, repo, pkgbuild, aur_targets, script and verified_on (and its tier or note when the
+ * entry overrides them). Web apps need no install entry. An app the distribution file does not list is left out of `apps` and named in
+ * `unavailable`, so nothing offers what cannot be installed here.
+ * Per CPU: an install entry may hold `cpus` (the CPUs it installs on; every CPU when absent) and an override object named after a CPU
+ * (`"aarch64": { "source": "aur", "targets": [...] }`) whose keys replace the entry's on that CPU. An app with no build for this machine's
+ * CPU is left out of `apps` and named in `unavailable` and `unavailable_cpu`.
+ *   load( distro = "", cpu = "" )  the merged catalog for a distribution (util.Distro().catalogName() by default) and CPU (cpu() by default)
+ *   cpu()                   this machine's CPU: x86_64 or aarch64 (BXOS_CPU overrides it)
+ *   cpus()                  the CPUs an install entry may name
+ *   install( distro )       the raw install file
+ *   distros()               the distributions that have an install file
+ *   checkAll()              check() on every distribution plus the install files themselves: { errors, warnings, coverage }
+ */
 class Catalog {
+	/**
+	 * Lists the distributions that have an install file.
+	 *
+	 * @return Array of distribution names: arch, suse, debian, ubuntu.
+	 */
 	function distros() { return [ "arch", "suse", "debian", "ubuntu" ]; }
 
-	// The sources an install entry may use on each distribution.
+	/**
+	 * Lists the sources an install entry may use on a distribution.
+	 *
+	 * @param distro The distribution name.
+	 *
+	 * @return Array of source names; empty for an unknown distribution.
+	 */
 	function sourcesFor( distro ) {
 		var m = { arch: [ "pacman", "aur", "pkgbuild", "script", "unresolved" ], suse: [ "zypper", "flatpak", "script" ], debian: [ "apt", "flatpak", "script" ], ubuntu: [ "apt", "flatpak", "script" ] };
 		return structKeyExists( m, arguments.distro ) ? m[ arguments.distro ] : [];
 	}
 
-	// The install file of a distribution, with an `extends` parent merged under it (ubuntu extends debian). {} when there is none.
+	/**
+	 * Reads the install file of a distribution, with an `extends` parent merged under it (ubuntu extends debian).
+	 *
+	 * The child's names, apps and defaults are merged over the parent's; an app whose source is "none" is dropped; the child's repos replace the parent's when it has any.
+	 *
+	 * @param distro The distribution name.
+	 *
+	 * @return The install file as a struct, or an empty struct when there is none.
+	 */
 	function install( distro ) {
 		var data = new bxos.models.catalog.CatalogData();
 		if ( !data.hasInstall( arguments.distro ) ) return {};
@@ -149,12 +170,24 @@ class Catalog {
 		return out;
 	}
 
+	/**
+	 * Finds an app of a catalog by id.
+	 *
+	 * @param cat A catalog with an `apps` array, as load() gives.
+	 * @param id The app id.
+	 *
+	 * @return The app struct, or an empty struct when there is none.
+	 */
 	function find( cat, id ) {
 		for ( a in cat.apps ) if ( a.id == id ) return a;
 		return {};
 	}
 
-	// check() on every distribution, the install files against the shared list, and how many apps each distribution offers.
+	/**
+	 * Runs check() on every distribution and CPU, checks the install files against the shared list, and counts how many apps each distribution offers.
+	 *
+	 * @return A struct { errors, warnings, coverage }. errors and warnings are arrays of texts that start with the distribution; coverage maps a distribution (and "distribution-cpu" for the other CPUs) to { offered, total, unavailable }.
+	 */
 	function checkAll() {
 		var errors = []; var warnings = []; var coverage = {};
 		var shared = jsonDeserialize( new bxos.models.catalog.CatalogData().json() );
@@ -188,7 +221,13 @@ class Catalog {
 		return { errors: errors, warnings: warnings, coverage: coverage };
 	}
 
-	// Offline validation: returns { errors: [], warnings: [] }.
+	/**
+	 * Validates a merged catalog offline: schema, ids, kinds, tiers, sources, groups, categories, targets, urls, script and pkgbuild fields, bundles and profiles.
+	 *
+	 * @param cat A merged catalog, as load() gives.
+	 *
+	 * @return A struct { errors, warnings }, each an array of texts.
+	 */
 	function check( cat ) {
 		errors = []; warnings = [];
 		if ( cat.schema != 4 ) errors.append( "schema must be 4, found " & cat.schema );
@@ -250,6 +289,13 @@ class Catalog {
 		}
 		return { errors: errors, warnings: warnings };
 	}
+	/**
+	 * Gives the one-line text of an app for a list.
+	 *
+	 * @param a The app struct.
+	 *
+	 * @return The id, tier, group and category, and name, in one line.
+	 */
 	function row( a ) {
 		return a.id & "  [" & a.tier & "]  " & a.group & "/" & a.category & "  " & a.name;
 	}

@@ -11,6 +11,13 @@
  * 2026-11-12: rclone (extra) ships /usr/bin/rclone and lists fuse3 as its optional dependency "for rclone mount"; fuse3 ships fusermount3.
  */
 class extends="bxos.core.BaseModel" {
+	/**
+	 * Creates the model.
+	 *
+	 * @param runner A command runner to replace real processes (tests). Default: "".
+	 *
+	 * @return This object.
+	 */
 	function init( runner = "" ) {
 		variables.out = outcome();
 		variables.text = new bxos.util.Text();
@@ -20,21 +27,57 @@ class extends="bxos.core.BaseModel" {
 		return this;
 	}
 
+	/**
+	 * The systemd user unit name of a mount.
+	 *
+	 * @param name The rclone remote name.
+	 *
+	 * @return "bxos-cloud-NAME.service".
+	 */
 	function unitName( name ) { return "bxos-cloud-" & arguments.name & ".service"; }
+	/**
+	 * The folder of systemd user units.
+	 *
+	 * @return The path of systemd/user in the configuration folder.
+	 */
 	function unitDir() { return variables.config.cfgHome() & "/systemd/user"; }
+	/**
+	 * The folder a remote is mounted at when no path is given.
+	 *
+	 * @param name The rclone remote name.
+	 *
+	 * @return The path ~/Cloud/NAME.
+	 */
 	function defaultDir( name ) { return new bxos.util.Env().named( "home", "" ) & "/Cloud/" & arguments.name; }
 
+	/**
+	 * Lists the remotes rclone knows (`rclone listremotes`).
+	 *
+	 * @return An array of remote names without the colon; empty when rclone fails.
+	 */
 	function remotes() {
 		var r = variables.proc.exec( [ "rclone", "listremotes" ], 20 );
 		if ( r.exitCode != 0 ) return [];
 		return listToArray( r.output, chr( 10 ) ).map( function( l ) { return reReplace( trim( l ), ":$", "" ); } ).filter( function( l ) { return len( l ) > 0; } );
 	}
 
+	/**
+	 * Checks that rclone is installed.
+	 *
+	 * @param cmd The command name (not used).
+	 *
+	 * @return "" when rclone is installed, otherwise the precondition result struct to return.
+	 */
 	function needRclone( cmd ) {
 		if ( variables.proc.has( "rclone" ) ) return "";
 		return variables.out.say( "precondition", { error: "rclone is not installed" }, false, [ "error: rclone is not installed. Install: bxos install rclone fuse3" ] );
 	}
 
+	/**
+	 * The logic of `cloud remotes`: shows the rclone remotes.
+	 *
+	 * @return The result struct, or the precondition result when rclone is missing.
+	 */
 	function listRemotes() {
 		var cmd = "cloud remotes";
 		var n = needRclone( cmd );
@@ -43,12 +86,25 @@ class extends="bxos.core.BaseModel" {
 		return variables.out.say( "ok", { remotes: rows }, false, rows.len() ? rows : [ "No remotes yet. Add one: bxos cloud configure" ] );
 	}
 
+	/**
+	 * The logic of `cloud configure`: runs `rclone config` on your terminal (rclone asks everything itself; BxOS never sees your logins). Throws a precondition error when rclone is missing.
+	 *
+	 * @return The exit code of `rclone config`.
+	 */
 	function configure() {
 		if ( !variables.proc.has( "rclone" ) ) preconditionError( "rclone is not installed. Install: bxos install rclone fuse3" );
 		var r = systemExecute( "rclone", [ "config" ], 0, false, ".", "", "", true, {}, true );
 		return r.exitCode;
 	}
 
+	/**
+	 * Builds the text of the systemd user unit that mounts a remote.
+	 *
+	 * @param name The rclone remote name.
+	 * @param dir The absolute folder to mount at.
+	 *
+	 * @return The unit file text (Type=notify, restarts on failure, starts at login).
+	 */
 	function unitText( name, dir ) {
 		var nl = chr( 10 );
 		return new bxos.util.SystemdUnit().render( [
@@ -60,6 +116,15 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	// `cloud mount NAME [--path=DIR] [--yes]`
+	/**
+	 * The logic of `cloud mount`: writes the user unit, enables it and starts it. Without yes it only shows the plan. A unit file you changed is never overwritten.
+	 *
+	 * @param name The rclone remote name (letters, digits, - and _).
+	 * @param path The folder to mount at: absolute, without spaces or quotes. "" for ~/Cloud/NAME.
+	 * @param yes true to write and start the unit.
+	 *
+	 * @return The result struct. Codes: usage for a bad name, precondition (rclone or fuse3 missing, unknown remote, bad path, unit changed by you), failed when a step fails, plan without yes, ok when mounted.
+	 */
 	function mount( name, path, yes ) {
 		var cmd = "cloud mount";
 		if ( !new bxos.util.Names().valid( "label", arguments.name ) ) return variables.out.say( "usage", { error: "Bad name" }, false, [ "error: a remote name is letters, digits, - and _" ] );
@@ -82,6 +147,14 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	// `cloud unmount NAME [--yes]`
+	/**
+	 * The logic of `cloud unmount`: stops and disables the unit and deletes its file, only while the file is still the one BxOS wrote. Without yes it only shows the plan.
+	 *
+	 * @param name The rclone remote name.
+	 * @param yes true to do it.
+	 *
+	 * @return The result struct. Codes: usage for a bad name, precondition when BxOS has no mount of that name, failed when disabling fails, plan without yes, ok with { remote, unit_removed }.
+	 */
 	function unmount( name, yes ) {
 		var cmd = "cloud unmount";
 		if ( !new bxos.util.Names().valid( "label", arguments.name ) ) return variables.out.say( "usage", { error: "Bad name" }, false, [ "error: bad name" ] );
@@ -100,6 +173,11 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	// `cloud status`
+	/**
+	 * The logic of `cloud status`: the mounts BxOS made and whether each is running.
+	 *
+	 * @return The result struct (ok) with { mounts: [ { remote, active } ] }.
+	 */
 	function status() {
 		var rows = [];
 		if ( directoryExists( unitDir() ) ) for ( var f in directoryList( unitDir(), false, "name" ) ) {

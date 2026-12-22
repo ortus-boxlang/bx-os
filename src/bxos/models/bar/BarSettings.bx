@@ -1,16 +1,26 @@
-// The settings of the Noctalia bar that BxOS writes into ~/.config/noctalia/config.toml: the bar layout, the dock, the app grid style, the battery
-// percentage and the clock format. They are remembered in ~/.config/bxos/appearance.json (the same file as `appearance`), and every change renders
-// config.toml again through the config service (backup, journal, drift) and tells a running Noctalia to reload it.
-//   appearance bar layout minimal|standard|dense|status      the three bars of DESKTOP-DECISIONS.md (Standard is the default)
-//   appearance dock on|off|toggle|status                     the dock is on by default; its first button is the Launchpad grid, which leaves the bar
-//   appearance appgrid launchpad|terminal|status             the launcher's grid style; `terminal` is only stored (nothing draws it yet)
-//   appearance battery-percent on|off|status                 the percentage next to the battery icon (laptops only: the widget is not written elsewhere)
-//   appearance tray [status|list] | pin NAME... | unpin NAME... | drawer on|off | reset     the chevron tray: which icons stay in the bar
-//   time format [FORMAT|default]                             the clock text; default `%b %-d - %H:%M` reads "Nov 5 - 04:00"
-// Like the other `appearance` settings these act at once (no --yes) and take --dry-run. The one exception: when config.toml has changes of your
-// own, a plan is shown (exit 2) and --yes replaces the file (a backup is kept). Exit: 0 done, 2 usage or a plan, 8 the file is a link or special,
-// 6 a write failed.
+/**
+ * The settings of the Noctalia bar that BxOS writes into ~/.config/noctalia/config.toml: the bar layout, the dock, the app grid style, the battery
+ * percentage and the clock format. They are remembered in ~/.config/bxos/appearance.json (the same file as `appearance`), and every change renders
+ * config.toml again through the config service (backup, journal, drift) and tells a running Noctalia to reload it.
+ *   appearance bar layout minimal|standard|dense|status      the three bars of DESKTOP-DECISIONS.md (Standard is the default)
+ *   appearance dock on|off|toggle|status                     the dock is on by default; its first button is the Launchpad grid, which leaves the bar
+ *   appearance appgrid launchpad|terminal|status             the launcher's grid style; `terminal` is only stored (nothing draws it yet)
+ *   appearance battery-percent on|off|status                 the percentage next to the battery icon (laptops only: the widget is not written elsewhere)
+ *   appearance tray [status|list] | pin NAME... | unpin NAME... | drawer on|off | reset     the chevron tray: which icons stay in the bar
+ *   time format [FORMAT|default]                             the clock text; default `%b %-d - %H:%M` reads "Nov 5 - 04:00"
+ * Like the other `appearance` settings these act at once (no --yes) and take --dry-run. The one exception: when config.toml has changes of your
+ * own, a plan is shown (exit 2) and --yes replaces the file (a backup is kept). Exit: 0 done, 2 usage or a plan, 8 the file is a link or special,
+ * 6 a write failed.
+ */
 class BarSettings {
+	/**
+	 * Creates the settings helper.
+	 *
+	 * @param cli The bxos.util.Cli of this run, which gives the scoped output of each command.
+	 * @param runner A command runner for tests (default "": run real programs).
+	 *
+	 * @return This object.
+	 */
 	function init( cli, runner = "" ) {
 		variables.environ = new bxos.util.Env();
 		variables.cli = arguments.cli;
@@ -20,11 +30,31 @@ class BarSettings {
 		return this;
 	}
 
+	/**
+	 * Gives the config home folder (~/.config, or BXOS_CONFIG_HOME).
+	 *
+	 * @return The path.
+	 */
 	function cfg() { return variables.config.cfgHome(); }
+	/**
+	 * Gives the file that remembers the appearance settings: ~/.config/bxos/appearance.json.
+	 *
+	 * @return The path.
+	 */
 	function stateFile() { return cfg() & "/bxos/appearance.json"; }
+	/**
+	 * Gives the Noctalia config file BxOS writes: ~/.config/noctalia/config.toml.
+	 *
+	 * @return The path.
+	 */
 	function configFile() { return cfg() & "/noctalia/config.toml"; }
 
 	// ---- state (appearance.json: bar.layout, bar.battery_percent, bar.time_format, dock.mode, dock.position, appgrid) ----
+	/**
+	 * Reads the saved appearance state, with the bar and dock parts as structs.
+	 *
+	 * @return A struct { font, bar, dock, windows, animations, layout, ... } as saved, with defaults for what is missing.
+	 */
 	function readState() {
 		var s = new bxos.util.JsonStore().read( stateFile(), { font: "", bar: {}, dock: {}, windows: {}, animations: "", layout: "" } );
 		if ( !isStruct( s.bar ) ) s.bar = {};
@@ -32,10 +62,24 @@ class BarSettings {
 		return s;
 	}
 
+	/**
+	 * Saves the appearance state.
+	 *
+	 * @param s The appearance state struct.
+	 *
+	 * @return What bxos.util.JsonStore.write returns: 0 when it was saved.
+	 */
 	function writeState( s ) {
 		return new bxos.util.JsonStore().write( "appearance-state", stateFile(), arguments.s );
 	}
 
+	/**
+	 * Reads the saved bar layout.
+	 *
+	 * @param s The appearance state already read, or "" to read the file.
+	 *
+	 * @return The layout name, or the default layout when none (or an invalid one) is saved.
+	 */
 	function layout( s = "" ) {
 		var st = isStruct( arguments.s ) ? arguments.s : readState();
 		return structKeyExists( st.bar, "layout" ) && variables.nc.validLayout( st.bar.layout ) ? st.bar.layout : variables.nc.defaultLayout();
@@ -102,16 +146,41 @@ class BarSettings {
 		for ( var k in pin ) if ( !structKeyExists( seen, k ) ) shown( k, 0, false );
 		return out;
 	}
-	// The dock is on unless dock.mode is off.
+	/**
+	 * Says whether the dock is on (it is unless dock.mode is off).
+	 *
+	 * @param s The appearance state already read, or "" to read the file.
+	 *
+	 * @return True when the dock is on.
+	 */
 	function dockOn( s = "" ) {
 		var st = isStruct( arguments.s ) ? arguments.s : readState();
 		return !( structKeyExists( st.dock, "mode" ) && compare( st.dock.mode, "off" ) == 0 );
 	}
+	/**
+	 * Reads the saved app grid style.
+	 *
+	 * @param s The appearance state already read, or "" to read the file.
+	 *
+	 * @return launchpad or terminal; launchpad when none is saved.
+	 */
 	function appgrid( s = "" ) {
 		var st = isStruct( arguments.s ) ? arguments.s : readState();
 		return structKeyExists( st, "appgrid" ) && arrayFind( appgrids(), st.appgrid ) ? st.appgrid : "launchpad";
 	}
+	/**
+	 * Lists the app grid styles.
+	 *
+	 * @return An array: launchpad, terminal.
+	 */
 	function appgrids() { return [ "launchpad", "terminal" ]; }
+	/**
+	 * Says whether the battery percentage shows next to the battery icon.
+	 *
+	 * @param s The appearance state already read, or "" to read the file.
+	 *
+	 * @return True unless bar.battery_percent is "off".
+	 */
 	function percent( s = "" ) {
 		var st = isStruct( arguments.s ) ? arguments.s : readState();
 		return !( structKeyExists( st.bar, "battery_percent" ) && compare( st.bar.battery_percent, "off" ) == 0 );
@@ -138,6 +207,13 @@ class BarSettings {
 		var st = isStruct( arguments.s ) ? arguments.s : readState();
 		return isStruct( st.bar.tray ?: "" ) && isArray( st.bar.tray.pinned ?: "" ) ? st.bar.tray.pinned : [];
 	}
+	/**
+	 * Reads the saved clock format.
+	 *
+	 * @param s The appearance state already read, or "" to read the file.
+	 *
+	 * @return The format text, or the default format when none is saved.
+	 */
 	function timeFormat( s = "" ) {
 		var st = isStruct( arguments.s ) ? arguments.s : readState();
 		return structKeyExists( st.bar, "time_format" ) && len( st.bar.time_format ) ? st.bar.time_format : variables.nc.defaultTimeFormat();
@@ -217,7 +293,13 @@ class BarSettings {
 	}
 
 	// ---- rendering ----
-	// The Noctalia config entry for the saved state (the theme and wallpaper of an existing file are kept).
+	/**
+	 * Builds the Noctalia config entry for the saved state (the theme and wallpaper of an existing file are kept).
+	 *
+	 * @param s The appearance state already read, or "" to read the file.
+	 *
+	 * @return The entry struct of the config service for config.toml.
+	 */
 	function entry( s = "" ) {
 		var home = variables.environ.home();
 		var d = { theme: "dark", wallpaper: "bxos" };
@@ -226,8 +308,15 @@ class BarSettings {
 		return e[ 1 ];
 	}
 
-	// Writes config.toml for the saved state. Returns { state, code, entry }: state is "unchanged", "written", "would-write" (dry run),
-	// "needs-yes" (the file has changes of yours and there is no --yes) or "failed"; code is the exit code to use when it is not 0.
+	/**
+	 * Writes config.toml for the saved state.
+	 *
+	 * @param dry True to only work out what would happen.
+	 * @param yes True to replace a config.toml that has changes of the user's own.
+	 * @param s The appearance state already read, or "" to read the file.
+	 *
+	 * @return A struct { state, code, entry, was }: state is "unchanged", "written", "would-write" (dry run), "needs-yes" (the file has changes of yours and there is no --yes) or "failed"; code is the exit code to use when it is not 0.
+	 */
 	function render( dry, yes, s = "" ) {
 		var e = entry( arguments.s );
 		var st = variables.config.configState( e );
@@ -245,14 +334,32 @@ class BarSettings {
 		return res;
 	}
 
-	// Asks a running Noctalia to read the file again; "reloaded", "not running" or "failed: why".
+	/**
+	 * Asks a running Noctalia to read the file again.
+	 *
+	 * @return "reloaded", or a text that says Noctalia was not found or is not running.
+	 */
 	function reload() {
 		if ( !variables.proc.has( "noctalia" ) ) return "Noctalia was not found: it reads the file when it starts";
 		var r = variables.proc.exec( [ "noctalia", "msg", "config-reload" ], 30 );
 		return r.exitCode == 0 ? "reloaded" : "not running (it reads the file when it starts)";
 	}
 
-	// The common tail of every setting: render, reload, say. what: the setting's label; value: what it is now; extra: more lines for people.
+	/**
+	 * Does the common tail of every setting: renders config.toml, reloads Noctalia and says what happened.
+	 *
+	 * @param out The scoped output of the command.
+	 * @param label The setting's label.
+	 * @param value What it is now.
+	 * @param s The appearance state to render.
+	 * @param dry True to show what would change without writing.
+	 * @param yes True to replace a config.toml that has changes of the user's own.
+	 * @param asJson True to print the JSON envelope.
+	 * @param notes More lines for people (default []).
+	 * @param data The data of the JSON envelope; setting, value and config are added to it (default {}).
+	 *
+	 * @return The result of the output object: ok, a plan that needs --yes, or a failure.
+	 */
 	function finish( out, label, value, s, dry, yes, asJson, notes = [], data = {} ) {
 		var r = render( arguments.dry, arguments.yes, arguments.s );
 		var d = arguments.data;
@@ -273,6 +380,13 @@ class BarSettings {
 		return arguments.out.say( "ok", d, arguments.asJson, lines, arguments.dry );
 	}
 
+	/**
+	 * Gives the scoped output of a command.
+	 *
+	 * @param name The command name, for example "appearance bar layout".
+	 *
+	 * @return The scoped output of the cli.
+	 */
 	function scoped( name ) { return variables.cli.scoped( arguments.name ); }
 
 	// ---- appearance bar layout ----
@@ -456,6 +570,16 @@ class BarSettings {
 	}
 
 	// ---- appearance appgrid launchpad|terminal|status ----
+	/**
+	 * Runs `appearance appgrid`: shows or sets the app grid style of the launcher.
+	 *
+	 * @param args The words after `appgrid`: launchpad, terminal or status.
+	 * @param dry True to show what would change without writing.
+	 * @param yes True to replace a config.toml that has changes of the user's own.
+	 * @param asJson True to print the JSON envelope.
+	 *
+	 * @return The exit code: 0 done, 2 usage or a plan that needs --yes, 6 a failed write, 8 the file is a link or special.
+	 */
 	function appgridCmd( args, dry, yes, asJson ) {
 		var out = scoped( "appearance appgrid" );
 		var v = arguments.args.len() == 1 ? arguments.args[ 1 ] : "";
@@ -470,6 +594,17 @@ class BarSettings {
 	}
 
 	// ---- appearance battery-percent on|off|status ----
+	/**
+	 * Runs `appearance battery-percent`: shows or sets the percentage next to the battery icon.
+	 * The choice is saved even when no battery is found; a running Noctalia is told at once on a laptop.
+	 *
+	 * @param args The words after `battery-percent`: on, off or status.
+	 * @param dry True to show what would change without writing.
+	 * @param yes True to replace a config.toml that has changes of the user's own.
+	 * @param asJson True to print the JSON envelope.
+	 *
+	 * @return The exit code: 0 done, 2 usage or a plan that needs --yes, 6 a failed write, 8 the file is a link or special.
+	 */
 	function batteryCmd( args, dry, yes, asJson ) {
 		var out = scoped( "appearance battery-percent" );
 		var v = arguments.args.len() == 1 ? arguments.args[ 1 ] : "";
@@ -574,24 +709,49 @@ class BarSettings {
 	}
 
 	// ---- time format ----
-	// The strftime pattern for what the user typed: a `{:%H:%M}` field is unwrapped; text with a % is used as it is (Noctalia date format tokens);
-	// text without a % is read as a pattern (yyyy yy MMMM MMM MM M dddd ddd dd d HH H hh h mm ss a), so `MMM d - HH:mm` works too.
-	// The pattern letters are case sensitive (MM month, mm minute), so they are kept in a list and compared with compare(), not in a struct.
+	/**
+	 * Lists the clock pattern letters and their strftime tokens, for a pattern the user typed: a `{:%H:%M}` field is unwrapped; text with a % is used as it is (Noctalia date format tokens);
+	 * text without a % is read as a pattern (yyyy yy MMMM MMM MM M dddd ddd dd d HH H hh h mm ss a), so `MMM d - HH:mm` works too.
+	 * The pattern letters are case sensitive (MM month, mm minute), so they are kept in a list and compared with compare(), not in a struct.
+	 *
+	 * @return An array of pairs [ pattern, token ].
+	 */
 	function patternTokens() {
 		return [ [ "yyyy", "%Y" ], [ "yy", "%y" ], [ "MMMM", "%B" ], [ "MMM", "%b" ], [ "MM", "%m" ], [ "M", "%-m" ], [ "dddd", "%A" ], [ "ddd", "%a" ], [ "dd", "%d" ], [ "d", "%-d" ],
 			[ "HH", "%H" ], [ "H", "%-H" ], [ "hh", "%I" ], [ "h", "%-I" ], [ "mm", "%M" ], [ "ss", "%S" ], [ "a", "%p" ] ];
 	}
 
+	/**
+	 * Finds the strftime token of a pattern word.
+	 *
+	 * @param word The pattern letters, for example "MMM".
+	 *
+	 * @return The token, for example "%b", or "" when the word is not known.
+	 */
 	function tokenFor( word ) {
 		for ( var t in patternTokens() ) if ( compare( t[ 1 ], arguments.word ) == 0 ) return t[ 2 ];
 		return "";
 	}
 
+	/**
+	 * Says whether a character is one of the pattern letters (y, M, d, H, h, m, s, a).
+	 *
+	 * @param ch The character.
+	 *
+	 * @return True when it is a pattern letter (case sensitive).
+	 */
 	function isPatternLetter( ch ) {
 		for ( var l in [ "y", "M", "d", "H", "h", "m", "s", "a" ] ) if ( compare( l, arguments.ch ) == 0 ) return true;
 		return false;
 	}
 
+	/**
+	 * Turns what the user typed into a strftime pattern.
+	 *
+	 * @param text A `{:%H:%M}` field (unwrapped), text with a % (used as it is), or a pattern such as `MMM d - HH:mm`.
+	 *
+	 * @return The strftime pattern.
+	 */
 	function strftime( text ) {
 		var t = trim( arguments.text );
 		if ( len( t ) > 3 && left( t, 2 ) == "{:" && right( t, 1 ) == "}" ) t = mid( t, 3, len( t ) - 3 );
@@ -616,17 +776,39 @@ class BarSettings {
 		return out;
 	}
 
-	// A line break or a tab would end the TOML string.
+	/**
+	 * Says whether a text has a line break or a tab, which would end the TOML string.
+	 *
+	 * @param text The text.
+	 *
+	 * @return True when it has one.
+	 */
 	function hasControl( text ) {
 		return find( chr( 10 ), arguments.text ) > 0 || find( chr( 13 ), arguments.text ) > 0 || find( chr( 9 ), arguments.text ) > 0;
 	}
 
-	// A sample of a pattern with the current time ("" when `date` cannot render it).
+	/**
+	 * Renders a sample of a pattern with the current time.
+	 *
+	 * @param pattern The strftime pattern.
+	 *
+	 * @return The text from `date`, or "" when `date` cannot render it.
+	 */
 	function sample( pattern ) {
 		var r = variables.proc.exec( [ "date", "+" & arguments.pattern ], 10 );
 		return r.exitCode == 0 ? trim( r.output ) : "";
 	}
 
+	/**
+	 * Runs `time format`: shows or sets the clock text of the bar.
+	 *
+	 * @param args The words after `format`: nothing or status to show it, default, or a format (1 to 80 characters).
+	 * @param dry True to show what would change without writing.
+	 * @param yes True to replace a config.toml that has changes of the user's own.
+	 * @param asJson True to print the JSON envelope.
+	 *
+	 * @return The exit code: 0 done, 2 usage or a plan that needs --yes, 6 a failed write, 8 the file is a link or special.
+	 */
 	function timeCmd( args, dry, yes, asJson ) {
 		var out = scoped( "time format" );
 		var s = readState();

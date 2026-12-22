@@ -1,8 +1,17 @@
-// The Dashboard page of the Control Center: a summary first (what needs attention), then system meters, what runs and how fresh your backups are.
-// A page is any class with the same five methods, so the Control Center can host it:
-//   id() title() load() keys() paint( kit, x, y, w, h, tick, phase ) onKey( key ) -> intent  act( hit ) -> intent  onScroll( dir ) -> intent
-// An intent is a struct: {} (nothing), { action: "goto", page }, { action: "launch", target } (leave the Control Center and run that screen: "timemachine", or "wizard" for the setup wizard, prefilled from this machine), { action: "cli", title, args } (plan first).
+/**
+ * The Dashboard page of the Control Center: a summary first (what needs attention), then system meters, what runs and how fresh your backups are.
+ * A page is any class with the same five methods, so the Control Center can host it:
+ *   id() title() load() keys() paint( kit, x, y, w, h, tick, phase ) onKey( key ) -> intent  act( hit ) -> intent  onScroll( dir ) -> intent
+ * An intent is a struct: {} (nothing), { action: "goto", page }, { action: "launch", target } (leave the Control Center and run that screen: "timemachine", or "wizard" for the setup wizard, prefilled from this machine), { action: "cli", title, args } (plan first).
+ */
 class DashboardPage {
+	/**
+	 * Creates the page.
+	 *
+	 * @param data The data provider: collect() gives the machine data and attention( data ) the list of things to look at.
+	 *
+	 * @return This object.
+	 */
 	function init( data ) {
 		variables.fmt = new bxos.util.Fmt();
 		variables.provider = arguments.data;
@@ -13,11 +22,36 @@ class DashboardPage {
 		return this;
 	}
 
+	/**
+	 * Names the page.
+	 *
+	 * @return The page id, "dashboard".
+	 */
 	function id() { return "dashboard"; }
+	/**
+	 * Gives the page icon from the Control Center pages.
+	 *
+	 * @return The icon.
+	 */
 	function icon() { return new bxos.ui.app.ControlCenterPages().icon( "dashboard" ); }
+	/**
+	 * Says whether the page uses the left panel of the Control Center.
+	 *
+	 * @return False.
+	 */
 	function usesLeft() { return false; }
+	/**
+	 * Gives the page title.
+	 *
+	 * @return The title text.
+	 */
 	function title() { return "Dashboard"; }
 
+	/**
+	 * Reads the machine data and what needs attention, and keeps the cursor inside the list.
+	 *
+	 * @return This page.
+	 */
 	function load() {
 		variables.data = variables.provider.collect();
 		variables.att = variables.provider.attention( variables.data );
@@ -26,14 +60,37 @@ class DashboardPage {
 		return this;
 	}
 
+	/**
+	 * Gives the page state, for tests.
+	 *
+	 * @return A struct { data, attention, cursor }.
+	 */
 	function state() { return { data: variables.data, attention: variables.att, cursor: variables.cursor }; }
+	/**
+	 * Builds the key map of the page: up and down, Enter to fix the selected item, r refresh, b backups, w wizard.
+	 *
+	 * @return A bxos.ui.app.KeyMap.
+	 */
 	function keyMap() {
 		return new bxos.ui.app.KeyMap().bind( "↑↓", [ "Up", "k" ], "move", "up" ).bind( "", [ "Down", "j" ], "", "down" ).bind( "Enter", "Enter", "fix it", "fix" )
 		.bind( "r", "r", "refresh", "refresh" ).bind( "b", "b", "backups", "backups" ).bind( "w", "w", "wizard", "wizard" );
 	}
 
+	/**
+	 * Gives the key hints of the page.
+	 *
+	 * @return The hints of the key map.
+	 */
 	function keys() { return keyMap().hints(); }
 
+	/**
+	 * Handles a key press.
+	 * Up and down move the cursor, r reloads, b opens backups, w opens the wizard, Enter (or the key of an item) does the fix of an item.
+	 *
+	 * @param key The key name.
+	 *
+	 * @return An intent struct; {} when nothing is to be done.
+	 */
 	function onKey( key ) {
 		var k = arguments.key;
 		var what = keyMap().match( k );
@@ -47,16 +104,51 @@ class DashboardPage {
 		return {};
 	}
 
+	/**
+	 * Handles a click.
+	 *
+	 * @param hit The hit struct: kind "att" (with n, the item number, which also moves the cursor) or "backups".
+	 *
+	 * @return An intent struct; {} for any other hit.
+	 */
 	function act( hit ) {
 		if ( arguments.hit.kind == "att" ) { variables.cursor = arguments.hit.n; return variables.att[ arguments.hit.n ].action; }
 		if ( arguments.hit.kind == "backups" ) return { action: "launch", target: "timemachine" };
 		return {};
 	}
 
+	/**
+	 * Handles scrolling as the up or down key.
+	 *
+	 * @param dir "up" for up, anything else for down.
+	 *
+	 * @return The intent of that key.
+	 */
 	function onScroll( dir ) { return onKey( arguments.dir == "up" ? "Up" : "Down" ); }
 
+	/**
+	 * Formats an age in seconds as short text.
+	 *
+	 * @param seconds The age in seconds.
+	 *
+	 * @return The short text, from bxos.util.Fmt.ageShort.
+	 */
 	function ago( seconds ) { return variables.fmt.ageShort( arguments.seconds ); }
 
+	/**
+	 * Draws the page: a header line with the host, a health badge, then the panels Needs attention, System, Running and Backups.
+	 * Shows "Reading the machine..." until load() has run. It registers click areas for the attention rows and the backups panel.
+	 *
+	 * @param kit The drawing kit that puts text and draws panels, meters and click areas.
+	 * @param x The left column of the page area.
+	 * @param y The top row of the page area.
+	 * @param w The width of the page area, in columns.
+	 * @param h The height of the page area, in rows.
+	 * @param tick The animation tick (not used by this page).
+	 * @param phase The phase passed on to the panels.
+	 *
+	 * @return Nothing.
+	 */
 	function paint( kit, x, y, w, h, tick, phase ) {
 		var p = arguments.kit;
 		var d = variables.data;

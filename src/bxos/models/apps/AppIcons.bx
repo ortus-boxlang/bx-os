@@ -1,22 +1,31 @@
-// Pictures for apps: an icon to put beside a name, and screenshots. Everything answers at once with a local file path or "" and never throws;
-// whatever has to come from the network is fetched in the background by ImageCache, so a page just asks again on the next frame.
-//   icons = new bxos.models.apps.AppIcons()
-//   icons.iconFor( "thunderbird", "dark" )   -> "/usr/share/icons/hicolor/128x128/apps/thunderbird.png" or "" (show a letter tile then)
-//   icons.screenshotsFor( "org.mozilla.thunderbird" ) -> [ local paths ] (empty until the lookup and the downloads are done)
-// Where an icon comes from, first match wins:
-//   1. the app is installed: its .desktop file names an icon (Icon=), found as a PNG in the icon themes (hicolor first, sizes 128 to 48) or /usr/share/pixmaps,
-//      or given as an absolute path; the current icon theme (and the themes it Inherits) is looked at before hicolor and the rest, and an Icon= name is
-//      used as it is (org.xfce.thunar keeps its dots);
-//   1b. only an SVG exists: it is rasterized once to a 128 px PNG in <cache>/images/svg with rsvg-convert (librsvg), else ImageMagick (magick or convert);
-//      with neither installed, or when the tool fails or takes more than 4 seconds, the icon is skipped and remembered as failed (a letter tile shows);
-//   2. AppStream icons of the repositories (archlinux-appstream-data): <share>/swcatalog/icons/ORIGIN/SIZE/*_NAME.png (or app-info/icons);
-//   3. Dashboard Icons (https://dashboardicons.com, Apache-2.0): PNG by kebab-case name from the jsDelivr CDN, with -light or -dark as the second try;
-//   4. "": the caller draws a letter tile.
-// Screenshots come from the AppStream collection XML (<share>/swcatalog/xml/*.xml.gz or
-// app-info/xmls/*.xml.gz) by component id: a background job scans the compressed XML with zcat and awk (it is never loaded whole) and writes the URLs to
-// <cache>/appstream/ID.urls; the pictures themselves are fetched by ImageCache (kind "shots").
-// opts (tests): { share, home, iconBase, cache: {ImageCache opts} }. Environment: BXOS_SHARE_DIR replaces /usr/share.
+/**
+ * Pictures for apps: an icon to put beside a name, and screenshots. Everything answers at once with a local file path or "" and never throws;
+ * whatever has to come from the network is fetched in the background by ImageCache, so a page just asks again on the next frame.
+ *   icons = new bxos.models.apps.AppIcons()
+ *   icons.iconFor( "thunderbird", "dark" )   -> "/usr/share/icons/hicolor/128x128/apps/thunderbird.png" or "" (show a letter tile then)
+ *   icons.screenshotsFor( "org.mozilla.thunderbird" ) -> [ local paths ] (empty until the lookup and the downloads are done)
+ * Where an icon comes from, first match wins:
+ *   1. the app is installed: its .desktop file names an icon (Icon=), found as a PNG in the icon themes (hicolor first, sizes 128 to 48) or /usr/share/pixmaps,
+ *      or given as an absolute path; the current icon theme (and the themes it Inherits) is looked at before hicolor and the rest, and an Icon= name is
+ *      used as it is (org.xfce.thunar keeps its dots);
+ *   1b. only an SVG exists: it is rasterized once to a 128 px PNG in <cache>/images/svg with rsvg-convert (librsvg), else ImageMagick (magick or convert);
+ *      with neither installed, or when the tool fails or takes more than 4 seconds, the icon is skipped and remembered as failed (a letter tile shows);
+ *   2. AppStream icons of the repositories (archlinux-appstream-data): <share>/swcatalog/icons/ORIGIN/SIZE/*_NAME.png (or app-info/icons);
+ *   3. Dashboard Icons (https://dashboardicons.com, Apache-2.0): PNG by kebab-case name from the jsDelivr CDN, with -light or -dark as the second try;
+ *   4. "": the caller draws a letter tile.
+ * Screenshots come from the AppStream collection XML (<share>/swcatalog/xml/*.xml.gz or
+ * app-info/xmls/*.xml.gz) by component id: a background job scans the compressed XML with zcat and awk (it is never loaded whole) and writes the URLs to
+ * <cache>/appstream/ID.urls; the pictures themselves are fetched by ImageCache (kind "shots").
+ * opts (tests): { share, home, iconBase, cache: {ImageCache opts} }. Environment: BXOS_SHARE_DIR replaces /usr/share.
+ */
 class AppIcons {
+	/**
+	 * Creates the icon finder.
+	 *
+	 * @param opts Options for tests: a struct { share, home, iconBase, cache } where cache holds the ImageCache options. Default: an empty struct.
+	 *
+	 * @return This object.
+	 */
 	function init( opts = {} ) {
 		variables.desk = new bxos.util.DesktopEntry();
 		variables.environ = new bxos.util.Env( structKeyExists( arguments.opts, "home" ) ? { HOME: arguments.opts.home, BXOS_CONFIG_HOME: "", XDG_CONFIG_HOME: "", XDG_DATA_HOME: "", XDG_CACHE_HOME: "", XDG_STATE_HOME: "" } : {} );
@@ -29,19 +38,54 @@ class AppIcons {
 		return this;
 	}
 
+	/**
+	 * The shared data folder that holds the icons and desktop files.
+	 *
+	 * @return The folder from the share option, BXOS_SHARE_DIR, or /usr/share.
+	 */
 	function share() { return variables.opts.share ?: variables.environ.named( "shareDir", "/usr/share" ); }
+
+	/**
+	 * The home folder.
+	 *
+	 * @return The folder from the home option, or from the environment.
+	 */
 	function home() { return variables.opts.home ?: variables.environ.named( "home", "" ); }
+
+	/**
+	 * The user's data folder.
+	 *
+	 * @return ~/.local/share (or the XDG data home) under the home option when one is given.
+	 */
 	function userShare() { return structKeyExists( variables.opts, "home" ) ? variables.opts.home & "/.local/share" : variables.environ.named( "xdgDataHome", home() & "/.local/share" ); }
+
+	/**
+	 * The address the Dashboard Icons PNG files are fetched from.
+	 *
+	 * @return The base URL, without a trailing slash.
+	 */
 	function iconBase() { return variables.opts.iconBase ?: "https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png"; }
 
-	// "Visual Studio Code" -> "visual-studio-code"
+	/**
+	 * Turns a name into a slug: "Visual Studio Code" becomes "visual-studio-code".
+	 *
+	 * @param name The app or package name.
+	 *
+	 * @return The lower case name with every run of other characters replaced by one dash.
+	 */
 	function slug( name ) {
 		var s = lCase( trim( arguments.name ) );
 		s = reReplace( s, "[^a-z0-9]+", "-", "all" );
 		return reReplace( s, "^-+|-+$", "", "all" );
 	}
 
-	// The names to try for a package or app name: itself, and without the usual packaging suffixes.
+	/**
+	 * Lists the names to try for a package or app name: itself, and without the usual packaging suffixes.
+	 *
+	 * @param name The package or app name.
+	 *
+	 * @return An array of slugs, the plain one first.
+	 */
 	function names( name ) {
 		var base = slug( arguments.name );
 		var out = [];
@@ -51,9 +95,24 @@ class AppIcons {
 		return out;
 	}
 
+	/**
+	 * Says whether a path names a picture file that can be shown.
+	 *
+	 * @param path The file path.
+	 *
+	 * @return true for the extensions png, jpg, jpeg, webp and gif.
+	 */
 	function isPicture( path ) { var e = lCase( listLast( arguments.path, "." ) ); return arrayFind( [ "png", "jpg", "jpeg", "webp", "gif" ], e ) > 0; }
 
-	// The icon theme names to look in, in this order: the current theme and what it Inherits, hicolor, then every other theme folder.
+	/**
+	 * Lists the icon theme names to look in, in this order: the current theme and what it Inherits, hicolor, then every other theme folder.
+	 *
+	 * The current theme comes from the environment, or else from the GTK settings.ini files.
+	 *
+	 * @param root The icons folder whose theme folders are added at the end.
+	 *
+	 * @return An array of theme names.
+	 */
 	function themeNames( root ) {
 		var names = [];
 		var cur = variables.environ.named( "iconTheme", "" );
@@ -82,9 +141,20 @@ class AppIcons {
 		return names;
 	}
 
+	/**
+	 * The folders that hold icon themes.
+	 *
+	 * @return An array: the user's icons folder, then the system one.
+	 */
 	function themeRoots() { return [ userShare() & "/icons", share() & "/icons" ]; }
 
-	// A picture of the named icon in the icon themes or pixmaps, or "".
+	/**
+	 * Finds a picture of the named icon in the icon themes or in the pixmaps folders.
+	 *
+	 * @param iconName The icon name from a desktop file, or an absolute path.
+	 *
+	 * @return The path of a PNG found, or "".
+	 */
 	function themed( iconName ) {
 		var ic = arguments.iconName;
 		if ( !len( ic ) ) return "";
@@ -101,7 +171,13 @@ class AppIcons {
 		return "";
 	}
 
-	// The SVG of an icon name (scalable folders first), or "".
+	/**
+	 * Finds the SVG of an icon name (scalable folders first).
+	 *
+	 * @param iconName The icon name, or an absolute path to an .svg file.
+	 *
+	 * @return The path of the SVG, or "".
+	 */
 	function svgOf( iconName ) {
 		var ic = arguments.iconName;
 		if ( !len( ic ) || left( ic, 1 ) == "/" || find( "/", ic ) || find( "..", ic ) ) return left( ic, 1 ) == "/" && lCase( right( ic, 4 ) ) == ".svg" && fileExists( ic ) ? ic : "";
@@ -113,10 +189,20 @@ class AppIcons {
 		return "";
 	}
 
-	// Tests: use this program (a path) to rasterize.
+	/**
+	 * Sets the program used to rasterize SVG files. For tests.
+	 *
+	 * @param path The program to run.
+	 *
+	 * @return This object.
+	 */
 	function useTool( path ) { variables.rasterTool = arguments.path; return this; }
 
-	// Which tool turns an SVG into a PNG: rsvg-convert (librsvg), magick or convert (ImageMagick), or "" when none is installed. Asked once.
+	/**
+	 * Finds which tool turns an SVG into a PNG: rsvg-convert (librsvg), magick or convert (ImageMagick). It is asked once.
+	 *
+	 * @return The program name, or "" when none is installed.
+	 */
 	function rasterTool() {
 		if ( variables.rasterTool == "?" ) {
 			variables.rasterTool = "";
@@ -128,7 +214,15 @@ class AppIcons {
 		return variables.rasterTool;
 	}
 
-	// The SVG as a 128 px PNG in the cache ("" when there is no tool, the tool fails or takes too long; a failure is remembered by a marker file).
+	/**
+	 * Turns an SVG into a 128 px PNG in the cache.
+	 *
+	 * A failure is remembered by a marker file, so the tool is not tried again. The tool is given 4 seconds.
+	 *
+	 * @param svg The path of the SVG file.
+	 *
+	 * @return The path of the PNG, or "" when there is no tool, the tool fails or takes too long.
+	 */
 	function rasterize( svg ) {
 		try {
 			var src = arguments.svg;
@@ -151,6 +245,13 @@ class AppIcons {
 		return "";
 	}
 
+	/**
+	 * Finds the icon of an installed app: the Icon= of its .desktop file (a PNG, or an SVG made into a PNG), or else a themed icon with the app's name.
+	 *
+	 * @param name The app or package name.
+	 *
+	 * @return The path of the picture, or "".
+	 */
 	function installed( name ) {
 		for ( var nm in names( arguments.name ) ) {
 			for ( var d in [ userShare() & "/applications/" & nm & ".desktop", share() & "/applications/" & nm & ".desktop" ] ) {
@@ -166,6 +267,13 @@ class AppIcons {
 		return "";
 	}
 
+	/**
+	 * Finds the app's icon in the AppStream icons of the repositories (swcatalog or app-info).
+	 *
+	 * @param name The app or package name.
+	 *
+	 * @return The path of the PNG, or "".
+	 */
 	function appstream( name ) {
 		for ( var nm in names( arguments.name ) ) {
 			for ( var root in [ share() & "/swcatalog/icons", share() & "/app-info/icons" ] ) {
@@ -184,7 +292,16 @@ class AppIcons {
 		return "";
 	}
 
-	// Dashboard Icons: the plain name first; when that is known to be missing the variant that suits the theme ("dark" background wants -light).
+	/**
+	 * Gets the app's icon from Dashboard Icons: the plain name first; when that is known to be missing, the variant that suits the theme ("dark" background wants -light).
+	 *
+	 * The picture is fetched in the background by ImageCache, so it may not be there yet.
+	 *
+	 * @param name The app or package name.
+	 * @param theme "dark" or "light".
+	 *
+	 * @return The local path of the picture, or "" when it is not there yet.
+	 */
 	function dashboard( name, theme ) {
 		for ( var nm in names( arguments.name ) ) {
 			var plain = iconBase() & "/" & nm & ".png";
@@ -199,7 +316,16 @@ class AppIcons {
 		return "";
 	}
 
-	// A local picture for the app, or "". Local lookups are remembered for the life of this object; the network step is asked again on every call.
+	/**
+	 * Finds a local picture for the app.
+	 *
+	 * Local lookups are remembered for the life of this object; the network step is asked again on every call. It never throws.
+	 *
+	 * @param name The app or package name.
+	 * @param theme "dark" or "light", for the Dashboard Icons variant. Default: "dark".
+	 *
+	 * @return The path of a picture, or "" (the caller then draws a letter tile).
+	 */
 	function iconFor( name, theme = "dark" ) {
 		try {
 			var key = lCase( arguments.name );
@@ -216,6 +342,11 @@ class AppIcons {
 	}
 
 	// ---- screenshots ----
+	/**
+	 * Lists the AppStream collection files (*.xml.gz) of the repositories.
+	 *
+	 * @return An array of file paths.
+	 */
 	function xmlFiles() {
 		var out = [];
 		for ( var d in [ share() & "/swcatalog/xml", share() & "/app-info/xmls" ] ) {
@@ -225,9 +356,20 @@ class AppIcons {
 		return out;
 	}
 
+	/**
+	 * The folder where the screenshot index files are kept.
+	 *
+	 * @return The folder in the cache.
+	 */
 	function indexDir() { return variables.cache.base() & "/appstream"; }
 
-	// The scan, as a shell script with positional arguments: ID, OUTFILE, NOW, then the XML files. ^ stands for a double quote.
+	/**
+	 * Builds the shell script that scans the AppStream XML for the screenshot URLs of one component.
+	 *
+	 * It takes positional arguments: ID, OUTFILE, NOW, then the XML files. The text has ^ in place of a double quote while it is built.
+	 *
+	 * @return The script text.
+	 */
 	function scanScript() {
 		var awk = "index($0, ^<id>^ id ^</id>^) { inside=1 } inside && /<image/ { u=substr($0, index($0, ^<image^)); u=substr(u, index(u, ^>^)+1); sub(/<.*$/, ^^, u); if (u != ^^) { t=($0 ~ /type=^thumbnail^/) ? ^t^ : ^s^; print t ^ ^ u } } inside && /<[/]component>/ { exit }";
 		var lines = [
@@ -244,6 +386,14 @@ class AppIcons {
 		return replace( lines.toList( chr( 10 ) ), "^", chr( 34 ), "all" );
 	}
 
+	/**
+	 * Starts the background scan that writes the screenshot URLs of a component to its index file.
+	 *
+	 * @param id The AppStream component id.
+	 * @param files The AppStream XML files to scan.
+	 *
+	 * @return Nothing.
+	 */
 	function startScan( id, files ) {
 		var idx = indexDir() & "/" & arguments.id & ".urls";
 		var outer = replace( "s=$1; shift; nohup sh -c ^$s^ _ ^$@^ >/dev/null 2>&1 </dev/null &", "^", chr( 34 ), "all" );
@@ -252,7 +402,13 @@ class AppIcons {
 		systemExecute( "sh", args, 10, false );
 	}
 
-	// The screenshot URLs for a component id from its index file ([] when it is not built yet). Thumbnails are preferred over full size images.
+	/**
+	 * Reads the screenshot URLs of a component from its index file. Thumbnails are preferred over full size images.
+	 *
+	 * @param id The AppStream component id.
+	 *
+	 * @return An array of URLs; empty when the index is not built yet.
+	 */
 	function screenshotUrls( id ) {
 		var idx = indexDir() & "/" & arguments.id & ".urls";
 		var thumbs = []; var sources = [];
@@ -265,7 +421,15 @@ class AppIcons {
 		return thumbs.len() ? thumbs : sources;
 	}
 
-	// Local paths of the screenshots of a component, up to 4. Starts the index scan and the downloads in the background; [] until they are done.
+	/**
+	 * Finds local paths of the screenshots of a component, up to 4.
+	 *
+	 * Starts the index scan and the downloads in the background, so it answers [] until they are done. It never throws.
+	 *
+	 * @param appstreamId The AppStream component id.
+	 *
+	 * @return An array of local file paths.
+	 */
 	function screenshotsFor( appstreamId ) {
 		var out = [];
 		try {

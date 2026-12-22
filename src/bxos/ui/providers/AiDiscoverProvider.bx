@@ -1,17 +1,60 @@
-// Discover: models to download. Downloads in progress first (refreshed every 2 seconds), then the staff picks for this machine (tested by
-// BxOS), then GGUF models on Hugging Face (/ searches it; not tested by BxOS). Enter queues a download in the background (its plan first),
-// c cancels a download, x clears finished ones, h opens the model on Hugging Face. Reads the AiLocal model (what `bxos ai discover` and
-// `bxos ai downloads` show).
+/**
+ * Discover: models to download. Downloads in progress first (refreshed every 2 seconds), then the staff picks for this machine (tested by
+ * BxOS), then GGUF models on Hugging Face (/ searches it; not tested by BxOS). Enter queues a download in the background (its plan first),
+ * c cancels a download, x clears finished ones, h opens the model on Hugging Face. Reads the AiLocal model (what `bxos ai discover` and
+ * `bxos ai downloads` show).
+ */
 class extends="bxos.ui.BaseUi" {
+	/**
+	 * The id of this page.
+	 *
+	 * @return The page id, "ai-discover".
+	 */
 	function id() { return "ai-discover"; }
+	/**
+	 * The title of this page.
+	 *
+	 * @return The title text, "Discover".
+	 */
 	function title() { return "Discover"; }
+	/**
+	 * The line under the title.
+	 *
+	 * @return The hint text.
+	 */
 	function hint() { return "models for this machine: staff picks tested by BxOS, and GGUF models on Hugging Face (/ searches)"; }
+	/**
+	 * What to say when there are no rows.
+	 *
+	 * @return The empty-state text.
+	 */
 	function emptyText() { return "Nothing found. / searches Hugging Face."; }
+	/**
+	 * Tells the page that it refreshes by itself.
+	 *
+	 * @return True.
+	 */
 	function live() { return true; }
-	// the queue changes quickly; the search itself is only asked again when the query changes
+	/**
+	 * Gives how often the page reads again. The queue changes quickly; the search itself is only asked again when the query changes.
+	 *
+	 * @return The seconds between refreshes, 2.
+	 */
 	function refreshSeconds() { var seconds = 2; return seconds; }
+	/**
+	 * The columns of the list.
+	 *
+	 * @return An array of column structs { key, label, w }: the row key, the heading and the width (0 takes the rest of the line).
+	 */
 	function columns() { return [ { key: "mark", label: "", w: 3 }, { key: "name", label: "", w: 40 }, { key: "role", label: "", w: 11 }, { key: "score", label: "score", w: 7 }, { key: "size", label: "size", w: 9 }, { key: "info", label: "", w: 0 } ]; }
 
+	/**
+	 * Picks the colour of a row.
+	 *
+	 * @param r The row.
+	 *
+	 * @return For a download "error" when it failed, "ok" when done, "dim" when cancelled, else "warn"; "dim" for a heading; "ok" for an installed model; "dim" for a model that does not fit this machine, else "".
+	 */
 	function style( r ) {
 		if ( r.kind == "download" ) return r.status == "failed" ? "error" : ( r.status == "done" ? "ok" : ( r.status == "cancelled" ? "dim" : "warn" ) );
 		if ( r.kind == "heading" ) return "dim";
@@ -19,6 +62,13 @@ class extends="bxos.ui.BaseUi" {
 		return ( r.fits ?: true ) ? "" : "dim";
 	}
 
+	/**
+	 * Gives the lines for the selected row.
+	 *
+	 * @param r The row.
+	 *
+	 * @return An array of lines: for a heading its info; for a download its status and the key that cancels or clears it; for a model its repo and license, and whether it was tested by BxOS, can be downloaded or is too big.
+	 */
 	function detail( r ) {
 		if ( r.kind == "heading" ) return [ r.info ];
 		if ( r.kind == "download" ) return [ r.name & ": " & r.info, r.status == "downloading" || r.status == "queued" ? "c cancels it." : "x clears finished downloads." ];
@@ -27,6 +77,12 @@ class extends="bxos.ui.BaseUi" {
 		return lines;
 	}
 
+	/**
+	 * Lists the keys of the page: Enter downloads a model in the background, c cancels a download, x clears finished downloads, h opens the model on Hugging Face.
+	 * A key that does not fit the row gives an empty struct.
+	 *
+	 * @return An array of structs { key, label, run }; each run takes the row and returns an intent struct for the page to carry out.
+	 */
 	function actions() {
 		return [
 			{ key: "Enter", label: "download", run: function( r ) {
@@ -44,9 +100,23 @@ class extends="bxos.ui.BaseUi" {
 		];
 	}
 
+	/**
+	 * Writes a size in megabytes as text.
+	 *
+	 * @param n The size in MB.
+	 *
+	 * @return "N MB", or "N.N GB" from 1000 MB.
+	 */
 	function mb( n ) { return arguments.n >= 1000 ? numberFormat( arguments.n / 1000, "0.0" ) & " GB" : arguments.n & " MB"; }
 
-	// The rows from the downloads and discover data (pure, for tests).
+	/**
+	 * Builds the rows from the downloads and discover data (pure, for tests).
+	 *
+	 * @param downloads The data of `ai downloads`: { downloads: [ { id, label, status, percent, done_mb, size_mb, error } ] }.
+	 * @param found The data of `ai discover`: { budget_mb, query, staff, results }.
+	 *
+	 * @return An array of row structs of kind "heading", "download", "staff" or "hf".
+	 */
 	function rowsFrom( downloads, found ) {
 		var rows = [];
 		var dl = arguments.downloads.downloads ?: [];
@@ -82,6 +152,11 @@ class extends="bxos.ui.BaseUi" {
 		return rowsFrom( new bxos.models.ai.AiLocal().downloads( "list", "" ).data, variables.found );
 	}
 
+	/**
+	 * Gives made-up downloads for the demo mode.
+	 *
+	 * @return A struct in the shape of the `ai downloads` data.
+	 */
 	function demoDownloads() {
 		return { downloads: [
 				{ id: "qwen3.5-4b", label: "Qwen3.5 4B", status: "downloading", percent: 70, done_mb: 1900, size_mb: 2740 },
@@ -91,6 +166,13 @@ class extends="bxos.ui.BaseUi" {
 			] };
 	}
 
+	/**
+	 * Gives made-up staff picks and Hugging Face results for the demo mode.
+	 *
+	 * @param q The query text, put in the result.
+	 *
+	 * @return A struct in the shape of the `ai discover` data.
+	 */
 	function demoFound( q ) {
 		return { budget_mb: 16000, query: arguments.q, staff: [
 				{ id: "gemma-4-e4b", role: "balanced", label: "Gemma 4 E4B", repo: "unsloth/gemma-4-E4B-it-GGUF", size_mb: 4980, score: 20, license: "apache-2.0", installed: true },

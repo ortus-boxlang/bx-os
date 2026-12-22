@@ -1,18 +1,32 @@
-// The top bar layouts as data (pure, no drawing): what the Control Center's Look page previews.
-// Three layouts, drawn as text chips so they work without an icon font (on the desktop the same items are the bar's icons):
-//   minimal   workspaces, active window, quick settings and the quiet status icons; no capture, no clipboard (DESKTOP-DECISIONS.md)
-//   standard  the recommended bar (default): everything used every day, the capture icon included
-//   dense     everything of Standard plus weather
-// The real bar is Noctalia's; `bxos appearance bar layout minimal|standard|dense` applies a layout (the backend owns what each one puts on it).
-//
-//   bl = new bxos.models.bar.BarLayouts()
-//   bl.order()                     [ "minimal", "standard", "dense" ]
-//   bl.layout( "standard" )        { key, name, tag, desc, detail, inc, note, L, C, R }   L, C, R: chip ids of the left, centre and right zones
-//   bl.rows( "dense", 70 )         the bar drawn in 70 columns: an array of rows, each { mode, l, c, r } of chips
-//   bl.carries( "minimal", "cap" )     whether a layout carries a chip
+/**
+ * The top bar layouts as data (pure, no drawing): what the Control Center's Look page previews.
+ * Three layouts, drawn as text chips so they work without an icon font (on the desktop the same items are the bar's icons):
+ *   minimal   workspaces, active window, quick settings and the quiet status icons; no capture, no clipboard (DESKTOP-DECISIONS.md)
+ *   standard  the recommended bar (default): everything used every day, the capture icon included
+ *   dense     everything of Standard plus weather
+ * The real bar is Noctalia's; `bxos appearance bar layout minimal|standard|dense` applies a layout (the backend owns what each one puts on it).
+ *
+ *   bl = new bxos.models.bar.BarLayouts()
+ *   bl.order()                     [ "minimal", "standard", "dense" ]
+ *   bl.layout( "standard" )        { key, name, tag, desc, detail, inc, note, L, C, R }   L, C, R: chip ids of the left, centre and right zones
+ *   bl.rows( "dense", 70 )         the bar drawn in 70 columns: an array of rows, each { mode, l, c, r } of chips
+ *   bl.carries( "minimal", "cap" )     whether a layout carries a chip
+ */
 class BarLayouts {
+	/**
+	 * The layout keys, in the order they are offered.
+	 *
+	 * @return An array: "minimal", "standard", "dense".
+	 */
 	function order() { return [ "minimal", "standard", "dense" ]; }
 
+	/**
+	 * Tells whether a key is a layout.
+	 *
+	 * @param key The layout key to test.
+	 *
+	 * @return True when it is in order().
+	 */
 	function valid( key ) { return arrayFind( order(), arguments.key ) > 0; }
 
 	/**
@@ -64,7 +78,14 @@ class BarLayouts {
 			"bxos-quick": "quick" };
 	}
 
-	// The chip ids of one zone of a layout, in the order NoctaliaConfig writes them (the battery chip is always listed: the preview says laptop only).
+	/**
+	 * The chip ids of one zone of a layout, in the order NoctaliaConfig writes them (the battery chip is always listed: the preview says laptop only).
+	 *
+	 * @param key A layout key.
+	 * @param zone "start", "center" or "end".
+	 *
+	 * @return An array of chip ids. Widgets without a chip are left out.
+	 */
 	function zoneChips( key, zone ) {
 		var z = new bxos.models.noctalia.NoctaliaConfig().zones( arguments.key, { dock: true, battery: true } )[ arguments.zone ];
 		var m = widgetChips();
@@ -89,6 +110,13 @@ class BarLayouts {
 		return out;
 	}
 
+	/**
+	 * Describes one layout.
+	 *
+	 * @param key A layout key; an unknown key gives "standard".
+	 *
+	 * @return A struct { key, name, tag, desc, detail, inc, note, L, C, R }: inc is the sentence listing what the bar carries, L, C and R are the chip ids of the left, centre and right zones.
+	 */
 	function layout( key ) {
 		var all = {
 			minimal: { name: "Minimal", tag: "", desc: "Quiet, like a Mac menu bar. The dock holds your apps.",
@@ -124,12 +152,27 @@ class BarLayouts {
 		return l;
 	}
 
+	/**
+	 * Tells whether a layout has a chip in any zone.
+	 *
+	 * @param key A layout key.
+	 * @param id A chip id, as chips() has them.
+	 *
+	 * @return True when the chip is in the left, centre or right zone.
+	 */
 	function carries( key, id ) {
 		var l = layout( arguments.key );
 		return arrayFind( l.L, arguments.id ) > 0 || arrayFind( l.C, arguments.id ) > 0 || arrayFind( l.R, arguments.id ) > 0;
 	}
 
-	// The chips of a zone, each with its text and width. pct adds the battery percentage ("▮▮▮▯ 78%").
+	/**
+	 * The chips of a zone, each with its text and width.
+	 *
+	 * @param ids Chip ids.
+	 * @param pct True to add the battery percentage to the battery chip ("▮▮▮▯ 78%") (default false).
+	 *
+	 * @return An array of the chip structs from chips(), each with id and w (the text width in columns) added.
+	 */
 	function zone( ids, pct = false ) {
 		var all = chips();
 		var out = [];
@@ -143,13 +186,27 @@ class BarLayouts {
 		return out;
 	}
 
+	/**
+	 * The width of a zone: the chips and one space between each two.
+	 *
+	 * @param z An array of chips from zone().
+	 *
+	 * @return The width in columns.
+	 */
 	function zoneWidth( z ) {
 		var w = 0;
 		for ( var c in arguments.z ) w += c.w;
 		return w + max( 0, arguments.z.len() - 1 );
 	}
 
-	// Chips packed into lines of at most `width` columns.
+	/**
+	 * Packs chips into lines of at most a width.
+	 *
+	 * @param z An array of chips from zone().
+	 * @param width The most columns in a line.
+	 *
+	 * @return An array of lines, each an array of chips. A chip that is wider than the width gets a line of its own.
+	 */
 	function pack( z, width ) {
 		var rows = [ [] ];
 		var cw = 0;
@@ -163,8 +220,15 @@ class BarLayouts {
 		return rows;
 	}
 
-	// The bar in a strip of `width` columns (two columns of padding are kept): one row when the three zones fit side by side, else the left and
-	// centre zones share a row and the right zone wraps below, else every zone wraps. A row is { mode: one|lc|l|c|r, l, c, r } (chip arrays).
+	/**
+	 * The bar in a strip of `width` columns (two columns of padding are kept): one row when the three zones fit side by side, else the left and centre zones share a row and the right zone wraps below, else every zone wraps.
+	 *
+	 * @param key A layout key.
+	 * @param width The width of the strip in columns (at least 12 is used).
+	 * @param pct True to show the battery percentage (default false).
+	 *
+	 * @return An array of rows { mode, l, c, r }: mode is one, lc, l, c or r, and l, c and r are chip arrays.
+	 */
 	function rows( key, width, pct = false ) {
 		var lay = layout( arguments.key );
 		var l = zone( lay.L, arguments.pct );
@@ -184,9 +248,22 @@ class BarLayouts {
 		return out;
 	}
 
+	/**
+	 * The number of rows the bar needs.
+	 *
+	 * @param key A layout key.
+	 * @param width The width of the strip in columns.
+	 * @param pct True to show the battery percentage (default false).
+	 *
+	 * @return The count of rows from rows().
+	 */
 	function height( key, width, pct = false ) { return rows( arguments.key, arguments.width, arguments.pct ).len(); }
 
-	// The dock: the grid button first, then the apps. [ { t, role } ].
+	/**
+	 * The dock preview: the grid button first, then the apps.
+	 *
+	 * @return An array of { t, role }.
+	 */
 	function dock() {
 		return [ { t: "◍", role: "cy" }, { t: "❯", role: "ok" }, { t: "▤", role: "y" }, { t: "◐", role: "m" }, { t: "▶", role: "r" } ];
 	}

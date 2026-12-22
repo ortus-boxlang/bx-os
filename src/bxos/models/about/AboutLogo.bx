@@ -1,33 +1,79 @@
-// The About logo: the BxOS laptop drawn as pixel art in half blocks (two pixels per text row), BX in the DOS Rebel font on its screen, and
-// "BXOS powered by BoxLang" with www.boxlang.io under it. 40 columns; 15 rows for the laptop plus 3 for the caption.
-// The laptop is drawn from code (a solid frame, never holes) and painted with a palette, so `bxos theme set` can recolour it:
-//   palette( colors ) a palette from a parsed theme (ThemeColors.parse().colors), or the brand palette when the struct is empty
-//   cells( palette )  the laptop as rows of { ch, fg, bg } cells ("" for no colour)
-//   lines( palette )  the logo as 24-bit ANSI lines (what fastfetch's file-raw logo reads); plainLines() is the same without colour
+/**
+ * The About logo: the BxOS laptop drawn as pixel art in half blocks (two pixels per text row), BX in the DOS Rebel font on its screen, and
+ * "BXOS powered by BoxLang" with www.boxlang.io under it. 40 columns; 15 rows for the laptop plus 3 for the caption.
+ * The laptop is drawn from code (a solid frame, never holes) and painted with a palette, so `bxos theme set` can recolour it:
+ *   palette( colors ) a palette from a parsed theme (ThemeColors.parse().colors), or the brand palette when the struct is empty
+ *   cells( palette )  the laptop as rows of { ch, fg, bg } cells ("" for no colour)
+ *   lines( palette )  the logo as 24-bit ANSI lines (what fastfetch's file-raw logo reads); plainLines() is the same without colour
+ * It is used by bxos.models.about.About.
+ */
 class AboutLogo {
+	/**
+	 * Creates the logo.
+	 *
+	 * @return The logo.
+	 */
 	function init() {
 		variables.tc = new bxos.models.theme.ThemeColors();
 		variables.esc = chr( 27 );
 		return this;
 	}
 
-	// Pixel size of the drawing: 40 x 29; the lid is the top 24 pixel rows.
+	/**
+	 * Gives the width of the drawing in pixels (and in text columns).
+	 *
+	 * @return 40.
+	 */
 	function width() { return 40; }
+	/**
+	 * Gives the height of the drawing in pixels.
+	 *
+	 * @return 29.
+	 */
 	function height() { return 29; }
+	/**
+	 * Gives the height of the lid, the top part of the drawing, in pixels.
+	 *
+	 * @return 24.
+	 */
 	function lidHeight() { return 24; }
+	/**
+	 * Gives the caption under the laptop.
+	 *
+	 * @return "BXOS powered by BoxLang".
+	 */
 	function caption() { return "BXOS powered by BoxLang"; }
+	/**
+	 * Gives the web address shown under the caption.
+	 *
+	 * @return "www.boxlang.io".
+	 */
 	function site() { return "www.boxlang.io"; }
 
-	// The screen inside the lid, in text cells (0-based, inclusive): columns 5..34, rows 1..10.
+	/**
+	 * Gives the screen inside the lid, in text cells (0-based, inclusive): columns 5..34, rows 1..10.
+	 *
+	 * @return A struct { x0, x1, y0, y1 }.
+	 */
 	function screen() { return { x0: 5, x1: 34, y0: 1, y1: 10 }; }
 
-	// The brand palette: the frame runs green, cyan, blue like the laptop icon; BX runs cyan to green.
+	/**
+	 * Gives the brand palette: the frame runs green, cyan, blue like the laptop icon; BX runs cyan to green.
+	 *
+	 * @return A struct { frame, text, screen, muted, foreground, link }: frame and text are arrays of colour stops, the rest single colours.
+	 */
 	function brand() {
 		return { frame: [ "##00ff78", "##00dbff", "##087cff" ], text: [ "##00dbff", "##00ff78" ], screen: "##06182c", muted: "##6b7a99", foreground: "##e6edf3", link: "##00edbb" };
 	}
 
-	// A palette for a theme: the frame and BX run from the accent to bright cyan (colour 14, else 6), and the screen is the theme's darker
-	// background (or the background darkened), so on the bxos theme it is the brand's green to cyan.
+	/**
+	 * Builds a palette for a theme: the frame and BX run from the accent to bright cyan (colour 14, else 6), and the screen is the theme's darker
+	 * background (or the background darkened), so on the bxos theme it is the brand's green to cyan.
+	 *
+	 * @param colors The colours of a parsed theme (ThemeColors.parse().colors). Default empty: the brand palette is returned, also when `accent` or `background` is missing.
+	 *
+	 * @return A palette struct as in brand().
+	 */
 	function palette( colors = {} ) {
 		var c = arguments.colors;
 		if ( !structKeyExists( c, "accent" ) || !structKeyExists( c, "background" ) ) return brand();
@@ -44,7 +90,14 @@ class AboutLogo {
 		};
 	}
 
-	// What the pixel at x, y (0-based) is: "F" frame, "S" screen, "N" trackpad notch or "" nothing.
+	/**
+	 * Tells what the pixel at x, y is.
+	 *
+	 * @param x The column of the pixel, 0-based.
+	 * @param y The row of the pixel, 0-based.
+	 *
+	 * @return "F" frame, "S" screen, "N" trackpad notch, or "" nothing.
+	 */
 	function pixel( x, y ) {
 		var w = width(); var lid = lidHeight();
 		if ( arguments.y < lid ) {
@@ -62,7 +115,14 @@ class AboutLogo {
 		return "F";
 	}
 
-	// The colour at t (0..1) along a list of stops.
+	/**
+	 * Gives the colour at a point along a list of colour stops.
+	 *
+	 * @param stops An array of colours.
+	 * @param t The point from 0 to 1; values outside are cut to that range.
+	 *
+	 * @return The colour, mixed from the two nearest stops.
+	 */
 	function along( stops, t ) {
 		var n = arguments.stops.len();
 		if ( n == 1 ) return arguments.stops[ 1 ];
@@ -71,6 +131,15 @@ class AboutLogo {
 		return variables.tc.mix( arguments.stops[ i + 1 ], arguments.stops[ i + 2 ], pos - i );
 	}
 
+	/**
+	 * Gives the colour of a pixel in a palette: the screen colour for the screen and notch, a diagonal gradient of the frame colours for the frame.
+	 *
+	 * @param pal The palette struct.
+	 * @param x The column of the pixel, 0-based.
+	 * @param y The row of the pixel, 0-based.
+	 *
+	 * @return The colour, or "" for no pixel.
+	 */
 	function pixelColour( pal, x, y ) {
 		var kind = pixel( arguments.x, arguments.y );
 		if ( kind == "" ) return "";
@@ -79,7 +148,13 @@ class AboutLogo {
 		return along( arguments.pal.frame, ( arguments.x / ( width() - 1 ) + arguments.y / ( height() - 1 ) ) / 2 );
 	}
 
-	// The laptop as rows of cells { ch, fg, bg }, with BX in DOS Rebel centred on the screen.
+	/**
+	 * Draws the laptop as rows of cells, with BX in DOS Rebel centred on the screen.
+	 *
+	 * @param pal The palette struct.
+	 *
+	 * @return An array of rows, each an array of { ch, fg, bg } cells; fg and bg are "" for no colour.
+	 */
 	function cells( pal ) {
 		var p = arguments.pal;
 		var rows = [];
@@ -119,12 +194,37 @@ class AboutLogo {
 		return rows;
 	}
 
+	/**
+	 * Gives the ANSI escape that sets the foreground to a colour (24-bit).
+	 *
+	 * @param hex The colour as hex text.
+	 *
+	 * @return The escape sequence.
+	 */
 	function fg( hex ) { var c = variables.tc.toRgb( arguments.hex ); return variables.esc & "[38;2;" & c[ 1 ] & ";" & c[ 2 ] & ";" & c[ 3 ] & "m"; }
+	/**
+	 * Gives the ANSI escape that sets the background to a colour (24-bit).
+	 *
+	 * @param hex The colour as hex text.
+	 *
+	 * @return The escape sequence.
+	 */
 	function bg( hex ) { var c = variables.tc.toRgb( arguments.hex ); return variables.esc & "[48;2;" & c[ 1 ] & ";" & c[ 2 ] & ";" & c[ 3 ] & "m"; }
+	/**
+	 * Gives the ANSI escape that resets the colours.
+	 *
+	 * @return The escape sequence.
+	 */
 	function reset() { return variables.esc & "[0m"; }
 
-	// The logo as ANSI lines: the laptop, a blank line, the caption and the site, each centred in 40 columns. An escape is written only when
-	// the colours change and every line ends with a reset.
+	/**
+	 * Draws the logo as ANSI lines: the laptop, a blank line, the caption and the site, each centred in 40 columns.
+	 * An escape is written only when the colours change and every line ends with a reset.
+	 *
+	 * @param pal The palette struct.
+	 *
+	 * @return An array of text lines.
+	 */
 	function lines( pal ) {
 		var out = [];
 		for ( var row in cells( arguments.pal ) ) {
@@ -149,10 +249,20 @@ class AboutLogo {
 		return out;
 	}
 
-	// The logo file's text (what `bxos theme set` writes to ~/.config/bxos/theme/fastfetch-logo.ans).
+	/**
+	 * Gives the logo file's text (what `bxos theme set` writes to ~/.config/bxos/theme/fastfetch-logo.ans).
+	 *
+	 * @param pal The palette struct.
+	 *
+	 * @return The lines joined with newlines, ending with a newline.
+	 */
 	function text( pal ) { return lines( arguments.pal ).toList( chr( 10 ) ) & chr( 10 ); }
 
-	// The same logo without colour: the frame's shape in blocks, the screen left blank and BX on it.
+	/**
+	 * Draws the same logo without colour: the frame's shape in blocks, the screen left blank and BX on it.
+	 *
+	 * @return An array of text lines.
+	 */
 	function plainLines() {
 		var out = [];
 		var drawn = cells( brand() );
@@ -176,6 +286,12 @@ class AboutLogo {
 		return out;
 	}
 
-	// Spaces that centre text in the logo's width.
+	/**
+	 * Gives the spaces that centre a text in the logo's width.
+	 *
+	 * @param text The text to centre.
+	 *
+	 * @return A string of spaces.
+	 */
 	function pad( text ) { return repeatString( " ", int( ( width() - len( arguments.text ) ) / 2 ) ); }
 }

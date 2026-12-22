@@ -1,15 +1,24 @@
-// The shared drawing kit for every BxOS terminal screen (wizard, BxTimeMachine, Control Center and its pages), on MatchBox's canvas.
-// Colours come from a Palette: Catppuccin Frappe neutrals with the Ortus brand gradient (cyan #00DBFF to green #00FF78) by default, or a theme's own colours.
-//
-// Shape (one kit per screen, made with the canvas):
-//   kit = new bxos.ui.TuiKit( tui )
-//   colours   kit.color( "GREEN" ), kit.setPalette( pal ), kit.mix( a, b, t ), kit.brand( t ), kit.shimmer( x, w, phase ), kit.setFade( 0..1 )
-//   drawing   kit.put( x, y, s, fg, bg, bold, dim ), kit.fillRect, kit.gtext( x, y, s, bold, phase, bg ), kit.trunc, kit.wrap, kit.panel
-//   clicks    kit.clearHits(), kit.hit( kind, x, y, w, h, n, m ), kit.hitAt( x, y ) -> { kind, n, m }
-//   widgets   kit.tabs, kit.listView, kit.modal, kit.confirmModal, kit.toast, kit.keybar, kit.meter, kit.badge, kit.spark, kit.size
-// A screen paints with the kit and records hits as it paints; a test reads the frame back with tui.render_to_string( w, h ).
-// The state of a list (cursor, scroll, filter) is kept by TuiList; the event loop is TuiRunner.
+/**
+ * The shared drawing kit for every BxOS terminal screen (wizard, BxTimeMachine, Control Center and its pages), on MatchBox's canvas.
+ * Colours come from a Palette: Catppuccin Frappe neutrals with the Ortus brand gradient (cyan #00DBFF to green #00FF78) by default, or a theme's own colours.
+ *
+ * Shape (one kit per screen, made with the canvas):
+ *   kit = new bxos.ui.TuiKit( tui )
+ *   colours   kit.color( "GREEN" ), kit.setPalette( pal ), kit.mix( a, b, t ), kit.brand( t ), kit.shimmer( x, w, phase ), kit.setFade( 0..1 )
+ *   drawing   kit.put( x, y, s, fg, bg, bold, dim ), kit.fillRect, kit.gtext( x, y, s, bold, phase, bg ), kit.trunc, kit.wrap, kit.panel
+ *   clicks    kit.clearHits(), kit.hit( kind, x, y, w, h, n, m ), kit.hitAt( x, y ) -> { kind, n, m }
+ *   widgets   kit.tabs, kit.listView, kit.modal, kit.confirmModal, kit.toast, kit.keybar, kit.meter, kit.badge, kit.spark, kit.size
+ * A screen paints with the kit and records hits as it paints; a test reads the frame back with tui.render_to_string( w, h ).
+ * The state of a list (cursor, scroll, filter) is kept by TuiList; the event loop is TuiRunner.
+ */
 class TuiKit {
+	/**
+	 * Creates the kit.
+	 *
+	 * @param tui The MatchBox canvas the kit draws on.
+	 *
+	 * @return This object.
+	 */
 	function init( tui ) {
 		variables.fmt = new bxos.util.Fmt();
 		variables.brandArt = new bxos.models.brand.Brand();
@@ -31,10 +40,25 @@ class TuiKit {
 		return this;
 	}
 
+	/**
+	 * The canvas the kit draws on.
+	 *
+	 * @return The canvas.
+	 */
 	function tui() { return variables.tui; }
 
-	// Star positions for a backdrop: [ { x, y, i } ], count of them from one small fixed generator (the same sky for the same size), skipping the
-	// rectangle `avoid` ({ x, y, w, h }, or {} for none). Callers cache the result per size and draw the stars their own way.
+	/**
+	 * Makes star positions for a backdrop, from one small fixed generator (the same sky for the same size), skipping a rectangle.
+	 *
+	 * Callers cache the result per size and draw the stars their own way.
+	 *
+	 * @param count How many stars to make.
+	 * @param width The width of the area in columns.
+	 * @param height The height of the area in rows.
+	 * @param avoid The rectangle to skip, a struct { x, y, w, h }. Default: an empty struct (none).
+	 *
+	 * @return An array of structs { x, y, i } (i is the number of the star).
+	 */
 	function starPositions( count, width, height, avoid = {} ) {
 		var out = [];
 		var seed = 2654435769;
@@ -48,15 +72,64 @@ class TuiKit {
 		}
 		return out;
 	}
+
+	/**
+	 * Looks up a colour of the palette.
+	 *
+	 * @param name The colour name in the palette, for example "GREEN".
+	 *
+	 * @return The colour as "#rrggbb".
+	 */
 	function color( name ) { return variables.pal[ arguments.name ]; }
-	// The colours of the screen: a Palette struct (see Palette.bx). The default is the BxOS theme; a screen switches to the active theme at start.
+
+	/**
+	 * Sets the colours of the screen: a Palette struct (see Palette.bx). The default is the BxOS theme; a screen switches to the active theme at start.
+	 *
+	 * @param pal The palette struct.
+	 *
+	 * @return This kit.
+	 */
 	function setPalette( pal ) { variables.pal = arguments.pal; return this; }
+
+	/**
+	 * The colours of the screen.
+	 *
+	 * @return The palette struct.
+	 */
 	function palette() { return variables.pal; }
+
+	/**
+	 * Sets how far the screen has faded in.
+	 *
+	 * @param f The fade, 0 (the background) to 1 (full colour).
+	 *
+	 * @return This kit.
+	 */
 	function setFade( f ) { variables.fade = arguments.f; return this; }
 
-	// Icons are Nerd Font glyphs, drawn only when switched on (a terminal without the font would show boxes). icon( name ) is "" when off or the name is unknown.
+	/**
+	 * Switches icons on or off. Icons are Nerd Font glyphs, drawn only when switched on (a terminal without the font would show boxes).
+	 *
+	 * @param on true to draw icons.
+	 *
+	 * @return This kit.
+	 */
 	function setIcons( on ) { variables.icons = arguments.on; return this; }
+
+	/**
+	 * Says whether icons are on.
+	 *
+	 * @return true when they are.
+	 */
 	function hasIcons() { return variables.icons; }
+
+	/**
+	 * Gets an icon glyph by name.
+	 *
+	 * @param name The icon name, for example "home" or "gear".
+	 *
+	 * @return The glyph, or "" when icons are off or the name is unknown.
+	 */
 	function icon( name ) { return variables.icons && structKeyExists( variables.glyphs, arguments.name ) ? chr( inputBaseN( variables.glyphs[ arguments.name ], 16 ) ) : ""; }
 
 	// ---- colours ----
@@ -87,10 +160,28 @@ class TuiKit {
 	function toHex( r, g, b ) {
 		return "##" & variables.hex2[ int( min( 255, max( 0, arguments.r ) ) ) + 1 ] & variables.hex2[ int( min( 255, max( 0, arguments.g ) ) ) + 1 ] & variables.hex2[ int( min( 255, max( 0, arguments.b ) ) ) + 1 ];
 	}
+
+	/**
+	 * Mixes two colours.
+	 *
+	 * @param a The first colour, "#rrggbb".
+	 * @param b The second colour, "#rrggbb".
+	 * @param t How far toward the second colour, 0 to 1 (values outside are held to it).
+	 *
+	 * @return The mixed colour, "#rrggbb".
+	 */
 	function mix( a, b, t ) {
 		var x = rgb( arguments.a ); var y = rgb( arguments.b ); var k = min( 1, max( 0, arguments.t ) );
 		return toHex( x[ 1 ] + ( y[ 1 ] - x[ 1 ] ) * k, x[ 2 ] + ( y[ 2 ] - x[ 2 ] ) * k, x[ 3 ] + ( y[ 3 ] - x[ 3 ] ) * k );
 	}
+
+	/**
+	 * Gives a colour of the brand gradient (cyan to green).
+	 *
+	 * @param t The position in the gradient, 0 to 1.
+	 *
+	 * @return The colour, "#rrggbb".
+	 */
 	function brand( t ) { return mix( variables.pal.CYAN, variables.pal.GREEN, arguments.t ); }
 	/**
 	 * The colour of one cell of the brand gradient with the shimmer band passing over it.
@@ -113,10 +204,30 @@ class TuiKit {
 		variables.shimmerMemo[ key ] = col;
 		return col;
 	}
-	// A colour as drawn: faded toward the background while a screen fades in.
+
+	/**
+	 * Gives a colour as drawn: faded toward the background while a screen fades in.
+	 *
+	 * @param hex The colour, "#rrggbb".
+	 *
+	 * @return The colour to draw with.
+	 */
 	function c( hex ) { return variables.fade >= 1 ? arguments.hex : mix( variables.pal.BASE, arguments.hex, variables.fade ); }
 
 	// ---- drawing ----
+	/**
+	 * Writes text at a position.
+	 *
+	 * @param x The column.
+	 * @param y The row.
+	 * @param s The text.
+	 * @param col The text colour, "#rrggbb".
+	 * @param bg The colour behind the text. Default: "" (none).
+	 * @param bold true for bold text. Default: false.
+	 * @param dim true for dim text. Default: false.
+	 *
+	 * @return The column after the text.
+	 */
 	function put( x, y, s, col, bg = "", bold = false, dim = false ) {
 		var style = { fg: c( arguments.col ), bold: arguments.bold, dim: arguments.dim };
 		if ( len( arguments.bg ) ) style.bg = c( arguments.bg );
@@ -124,9 +235,31 @@ class TuiKit {
 		return arguments.x + len( arguments.s );
 	}
 
+	/**
+	 * Fills a rectangle with a background colour. Nothing is drawn for an empty rectangle.
+	 *
+	 * @param x The column of the left edge.
+	 * @param y The row of the top edge.
+	 * @param w The width in columns.
+	 * @param h The height in rows.
+	 * @param bg The colour, "#rrggbb".
+	 *
+	 * @return Nothing.
+	 */
 	function fillRect( x, y, w, h, bg ) { if ( arguments.w > 0 && arguments.h > 0 ) variables.tui.fill( arguments.x, arguments.y, arguments.w, arguments.h, { bg: c( arguments.bg ) } ); }
 
-	// Text in the brand gradient, in short pieces so the shimmer can travel along it.
+	/**
+	 * Writes text in the brand gradient, in short pieces so the shimmer can travel along it.
+	 *
+	 * @param x The column.
+	 * @param y The row.
+	 * @param s The text.
+	 * @param bold true for bold text.
+	 * @param phase Where the shimmer band is, 0 to 1.4.
+	 * @param bg The colour behind the text. Default: "" (none).
+	 *
+	 * @return Nothing.
+	 */
 	function gtext( x, y, s, bold, phase, bg = "" ) {
 		var n = len( arguments.s );
 		var pos = 0;
@@ -154,6 +287,14 @@ class TuiKit {
 		return arguments.w == 1 ? "…" : left( arguments.s, arguments.w - 1 ) & "…";
 	}
 
+	/**
+	 * Wraps a text into lines that fit a width, breaking at spaces. A word longer than the width gets a line of its own.
+	 *
+	 * @param text The text.
+	 * @param width The width in columns.
+	 *
+	 * @return An array of lines.
+	 */
 	function wrap( text, width ) {
 		var lines = [];
 		var cur = "";
@@ -165,7 +306,19 @@ class TuiKit {
 		return lines;
 	}
 
-	// A rounded panel; `accent` draws the border in the brand gradient.
+	/**
+	 * Draws a rounded panel; accent draws the border in the brand gradient.
+	 *
+	 * @param x The column of the left edge.
+	 * @param y The row of the top edge.
+	 * @param w The width in columns.
+	 * @param h The height in rows.
+	 * @param title The title on the top border, or "".
+	 * @param accent true to draw the border in the brand gradient.
+	 * @param phase Where the shimmer band is, 0 to 1.4.
+	 *
+	 * @return Nothing.
+	 */
 	function panel( x, y, w, h, title, accent, phase ) {
 		var p = variables.pal;
 		variables.tui.border( arguments.x, arguments.y, arguments.w, arguments.h, { border: "rounded", fg: c( p.SURFACE1 ), bg: c( p.MANTLE ) } );
@@ -206,8 +359,16 @@ class TuiKit {
 		return ls.len();
 	}
 
-	// Colour pixel art (a { w, h, palette, rows } struct, see BrandPixels) drawn with half blocks: two pixel rows per text row. "." in a row is
-	// transparent (the cell keeps what is under it); `bg` is the colour behind a cell that is only half covered. Returns the height in text rows.
+	/**
+	 * Draws colour pixel art with half blocks: two pixel rows per text row. "." in a row is transparent (the cell keeps what is under it).
+	 *
+	 * @param x The column of the left edge.
+	 * @param y The row of the top edge.
+	 * @param art The art: a struct { w, h, palette, rows } (see BrandPixels).
+	 * @param bg The colour behind a cell that is only half covered.
+	 *
+	 * @return The height in text rows.
+	 */
 	function pixelArt( x, y, art, bg ) {
 		var chars = "0123456789abcdefghijklmnopqrstuvwxyz";
 		var pal = arguments.art.palette;
@@ -238,19 +399,50 @@ class TuiKit {
 	}
 
 	// ---- pictures ----
-	// Pictures (app icons, screenshots) go through the canvas's tui.image: real graphics in Kitty and Ghostty, half blocks everywhere else.
-	// They are on unless BXOS_IMAGES=off, or the canvas reports no support; BXOS_IMAGES=on forces them. Nothing here ever throws or blocks.
+	/**
+	 * Decides whether pictures are shown by default.
+	 *
+	 * Pictures (app icons, screenshots) go through the canvas's tui.image: real graphics in Kitty and Ghostty, half blocks everywhere else. They are on unless BXOS_IMAGES=off, or the canvas reports no support; BXOS_IMAGES=on forces them. Nothing here ever throws or blocks.
+	 *
+	 * @return true when pictures are on.
+	 */
 	function imagesDefault() {
 		var o = new bxos.util.Env().named( "images", "" );
 		if ( o == "off" ) return false;
 		if ( o == "on" ) return true;
 		try { var s = variables.tui.image_support(); return len( s ) && s != "none"; } catch ( any e ) { return false; }
 	}
+
+	/**
+	 * Switches pictures on or off.
+	 *
+	 * @param on true to draw pictures.
+	 *
+	 * @return This kit.
+	 */
 	function setImages( on ) { variables.images = arguments.on; return this; }
+
+	/**
+	 * Says whether pictures are on.
+	 *
+	 * @return true when they are.
+	 */
 	function hasImages() { return variables.images; }
 
-	// Draws the picture at `path` inside the cell rectangle; true when it was drawn. opts: { fit: "contain"|"cover", protocol }. A missing, bad or
-	// too big file, a canvas without images or any error gives false and draws nothing.
+	/**
+	 * Draws the picture at a path inside a rectangle of cells.
+	 *
+	 * A missing, bad or too big file, a canvas without images or any error gives false and draws nothing.
+	 *
+	 * @param x The column of the left edge.
+	 * @param y The row of the top edge.
+	 * @param w The width in columns.
+	 * @param h The height in rows.
+	 * @param path The picture file.
+	 * @param opts A struct for the canvas: fit ("contain" or "cover") and protocol. Default: an empty struct.
+	 *
+	 * @return true when the picture was drawn.
+	 */
 	function image( x, y, w, h, path, opts = {} ) {
 		try {
 			if ( !variables.images || !len( arguments.path ) || !fileExists( arguments.path ) || arguments.w < 1 || arguments.h < 1 ) return false;
@@ -258,7 +450,18 @@ class TuiKit {
 		} catch ( any e ) { return false; }
 	}
 
-	// A tile with the first letter of `name` on a colour taken from the name: what to show when there is no picture. Always draws something.
+	/**
+	 * Draws a tile with the first letter of a name on a colour taken from the name: what to show when there is no picture. It always draws something.
+	 *
+	 * @param x The column of the left edge.
+	 * @param y The row of the top edge.
+	 * @param w The width in columns.
+	 * @param h The height in rows.
+	 * @param name The name whose first letter is shown.
+	 * @param fg The letter colour. Default: "" (the colour of the tile).
+	 *
+	 * @return Nothing.
+	 */
 	function iconTile( x, y, w, h, name, fg = "" ) {
 		var p = variables.pal;
 		var tints = [ p.CYAN, p.GREEN, p.MAUVE, p.PEACH, p.SKY, p.YELLOW, p.RED ];
@@ -273,7 +476,18 @@ class TuiKit {
 		put( arguments.x + int( ( arguments.w - 1 ) / 2 ), arguments.y + int( ( arguments.h - 1 ) / 2 ), letter, len( arguments.fg ) ? arguments.fg : tint, back, true );
 	}
 
-	// The picture if there is one, otherwise the letter tile. true when a picture was drawn.
+	/**
+	 * Draws the picture if there is one, otherwise the letter tile.
+	 *
+	 * @param x The column of the left edge.
+	 * @param y The row of the top edge.
+	 * @param w The width in columns.
+	 * @param h The height in rows.
+	 * @param path The picture file.
+	 * @param name The name for the letter tile.
+	 *
+	 * @return true when a picture was drawn.
+	 */
 	function imageOrTile( x, y, w, h, path, name ) {
 		try {
 			if ( image( arguments.x, arguments.y, arguments.w, arguments.h, arguments.path ) ) return true;
@@ -283,9 +497,27 @@ class TuiKit {
 	}
 
 	// ---- clicks ----
+	/**
+	 * Forgets the click regions. Call it at the start of a frame.
+	 *
+	 * @return Nothing.
+	 */
 	function clearHits() { variables.hits = []; }
+
+	/**
+	 * Records a click region.
+	 *
+	 * @param kind What the region is, as the screen names it.
+	 * @param x The column of the left edge.
+	 * @param y The row of the top edge.
+	 * @param w The width in columns.
+	 * @param h The height in rows.
+	 * @param n A number the screen uses, for example the index of the item. Default: 0.
+	 * @param m A second number. Default: 0.
+	 *
+	 * @return Nothing.
+	 */
 	function hit( kind, x, y, w, h, n = 0, m = 0 ) { variables.hits.append( { kind: arguments.kind, x: arguments.x, y: arguments.y, w: arguments.w, h: arguments.h, n: arguments.n, m: arguments.m } ); }
-	// What a click at x, y does; the region painted last wins. kind "" when it hits nothing.
 	/**
 	 * The Brand this kit draws with. Views use it instead of a new Brand per frame, so the logo lines are made once.
 	 *
@@ -293,6 +525,14 @@ class TuiKit {
 	 */
 	function logoSource() { return variables.brandArt; }
 
+	/**
+	 * Finds what a click at a position hits. The region painted last wins.
+	 *
+	 * @param x The column.
+	 * @param y The row.
+	 *
+	 * @return A struct { kind, n, m } of the region, or kind "" when it hits nothing.
+	 */
 	function hitAt( x, y ) {
 		for ( var i = variables.hits.len(); i >= 1; i-- ) {
 			var h = variables.hits[ i ];
@@ -302,10 +542,27 @@ class TuiKit {
 	}
 
 	// ---- widgets ----
-	// "1.4 GB", "12 MB", "900 B" (see Fmt.bytes).
+	/**
+	 * Writes a size in bytes as text such as "1.4 GB", "12 MB" or "900 B" (see Fmt.bytes).
+	 *
+	 * @param bytes The size in bytes.
+	 *
+	 * @return The size text.
+	 */
 	function size( bytes ) { return variables.fmt.bytes( arguments.bytes ); }
 
-	// A row of tabs: names is an array of strings; each tab is a click region of kind `kind` with n = its index. Returns the x after the last tab.
+	/**
+	 * Draws a row of tabs. Each tab is a click region of the given kind with n set to its index.
+	 *
+	 * @param x The column of the first tab.
+	 * @param y The row.
+	 * @param names An array of tab names.
+	 * @param active The number of the active tab (the first is 1).
+	 * @param kind The kind of the click regions. Default: "tab".
+	 * @param phase Not used. Default: 0.
+	 *
+	 * @return The column after the last tab.
+	 */
 	function tabs( x, y, names, active, kind = "tab", phase = 0 ) {
 		var p = variables.pal;
 		var cx = arguments.x;
@@ -319,8 +576,22 @@ class TuiKit {
 		return cx;
 	}
 
-	// A scrolling list in a box. `list` is a TuiList; each visible row is drawn by rowText( item, selected ) -> string (the row is truncated to fit);
-	// rows are click regions of kind `kind` with n = the item's index in the list. Returns how many rows were visible.
+	/**
+	 * Draws a scrolling list in a box.
+	 *
+	 * Each visible row is drawn by rowText and truncated to fit. Rows are click regions of the given kind with n set to the item's index in the list.
+	 *
+	 * @param x The column of the left edge.
+	 * @param y The row of the top edge.
+	 * @param w The width in columns.
+	 * @param h The height in rows.
+	 * @param list The TuiList that keeps the cursor and the scroll.
+	 * @param kind The kind of the click regions.
+	 * @param rowText A function( item, selected ) that returns the text of a row.
+	 * @param bg The background colour. Default: "" (the palette's mantle colour).
+	 *
+	 * @return How many rows were visible.
+	 */
 	function listView( x, y, w, h, list, kind, rowText, bg = "" ) {
 		var p = variables.pal;
 		var back = len( arguments.bg ) ? arguments.bg : p.MANTLE;
@@ -343,7 +614,18 @@ class TuiKit {
 		return rows.len();
 	}
 
-	// A centered box with a title and lines of text. buttons is an array of { key, label, kind } drawn along the bottom as click regions (n = index).
+	/**
+	 * Draws a centered box with a title and lines of text. Buttons are drawn along the bottom as click regions (n is the button's number).
+	 *
+	 * @param width The width of the screen.
+	 * @param height The height of the screen.
+	 * @param title The title.
+	 * @param lines An array of text lines; lines that do not fit are replaced by a count.
+	 * @param buttons An array of structs { key, label, kind }. Default: none (the box says "press any key").
+	 * @param phase Where the shimmer band is, 0 to 1.4. Default: 0.
+	 *
+	 * @return Nothing.
+	 */
 	function modal( width, height, title, lines, buttons = [], phase = 0 ) {
 		var p = variables.pal;
 		var bw = min( arguments.width - 10, 100 );
@@ -368,12 +650,31 @@ class TuiKit {
 		if ( !arguments.buttons.len() ) put( bx + 2, by + bh - 2, "press any key", p.OVERLAY, p.CRUST );
 	}
 
-	// The usual plan-then-confirm box.
+	/**
+	 * Draws the usual plan-then-confirm box, with the buttons "y do it" and "n not now" (click kinds yes and no).
+	 *
+	 * @param width The width of the screen.
+	 * @param height The height of the screen.
+	 * @param title The title.
+	 * @param lines An array of text lines.
+	 * @param phase Where the shimmer band is, 0 to 1.4. Default: 0.
+	 *
+	 * @return Nothing.
+	 */
 	function confirmModal( width, height, title, lines, phase = 0 ) {
 		modal( arguments.width, arguments.height, arguments.title, arguments.lines, [ { key: "y", label: "do it", kind: "yes" }, { key: "n", label: "not now", kind: "no" } ], arguments.phase );
 	}
 
-	// One line at the bottom of a screen, centered, in a colour that says how it went (ok, warn, error, info).
+	/**
+	 * Draws one line at the bottom of a screen, centered, in a colour that says how it went.
+	 *
+	 * @param width The width of the screen.
+	 * @param y The row.
+	 * @param text The text.
+	 * @param level ok, warn, error or info. Default: "info".
+	 *
+	 * @return Nothing.
+	 */
 	function toast( width, y, text, level = "info" ) {
 		var p = variables.pal;
 		var col = arguments.level == "ok" ? p.GREEN : arguments.level == "error" ? p.RED : arguments.level == "warn" ? p.YELLOW : p.CYAN;
@@ -381,7 +682,16 @@ class TuiKit {
 		put( int( ( arguments.width - len( s ) ) / 2 ), arguments.y, s, p.CRUST, col, true );
 	}
 
-	// The key hints along the bottom: pairs of [ key, what ].
+	/**
+	 * Draws the key hints along the bottom.
+	 *
+	 * @param x The column of the left edge.
+	 * @param y The row.
+	 * @param w The width in columns; pairs that do not fit are left out.
+	 * @param pairs An array of pairs [ key, what ].
+	 *
+	 * @return Nothing.
+	 */
 	function keybar( x, y, w, pairs ) {
 		var p = variables.pal;
 		fillRect( arguments.x, arguments.y, arguments.w, 1, p.CRUST );
@@ -393,7 +703,18 @@ class TuiKit {
 		}
 	}
 
-	// A horizontal meter: value 0..1 drawn in the brand gradient on a dark track; the colour turns yellow and red when warnAt and critAt are passed.
+	/**
+	 * Draws a horizontal meter: the value in the brand gradient on a dark track; the colour turns yellow and red when warnAt and critAt are passed.
+	 *
+	 * @param x The column of the left edge.
+	 * @param y The row.
+	 * @param w The width in columns.
+	 * @param value How full, 0 to 1.
+	 * @param warnAt The value from which the colour is yellow. Default: 0.75.
+	 * @param critAt The value from which the colour is red. Default: 0.9.
+	 *
+	 * @return Nothing.
+	 */
 	function meter( x, y, w, value, warnAt = 0.75, critAt = 0.9 ) {
 		var p = variables.pal;
 		var v = min( 1, max( 0, arguments.value ) );
@@ -403,12 +724,31 @@ class TuiKit {
 		if ( filled > 0 ) put( arguments.x, arguments.y, repeatString( "━", filled ), col );
 	}
 
-	// A small coloured label, like " running ".
+	/**
+	 * Draws a small coloured label, like " running ".
+	 *
+	 * @param x The column.
+	 * @param y The row.
+	 * @param text The label text.
+	 * @param col The background colour of the label.
+	 *
+	 * @return The column after the label.
+	 */
 	function badge( x, y, text, col ) {
 		return put( arguments.x, arguments.y, " " & arguments.text & " ", variables.pal.CRUST, arguments.col, true );
 	}
 
-	// A sparkline of numbers (array) in w cells, scaled to the largest value.
+	/**
+	 * Draws a sparkline of numbers in a number of cells, scaled to the largest value. Only the last w values are drawn.
+	 *
+	 * @param x The column of the left edge.
+	 * @param y The row.
+	 * @param w The width in cells.
+	 * @param values An array of numbers.
+	 * @param col The colour.
+	 *
+	 * @return Nothing.
+	 */
 	function spark( x, y, w, values, col ) {
 		var bars = [ "▁", "▂", "▃", "▄", "▅", "▆", "▇", "█" ];
 		var top = 0;

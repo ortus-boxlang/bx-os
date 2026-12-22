@@ -1,12 +1,13 @@
-// The Themes page of the Control Center (`bxos tui themes`): the bigger theme selector. Not a plain table: a list of every theme with a color swatch,
-// and beside it a large preview of the highlighted one drawn in that theme's own colors: its wallpaper (the TuiKit image widget, a gradient tile without
-// images or without the file), the palette with the role names, and a sample terminal (prompt, ls and git diff).
-//   Keys   Up Down PgUp PgDn Home End move   / type to search (Enter keeps it, Escape clears it)   d dark only   l light only   a all (clears the filters)
-//          Enter shows the plan of `theme set NAME` and y applies it   r previews live: the whole Control Center is recoloured to the highlighted theme
-//          (nothing is applied; r again stops)   f installs the theme's font   m auto mode   v VS Code colors
-// The pane drops what does not fit: at 120x40 it shows wallpaper, palette and terminal; at 92x30 the same, narrower; at 76x24 the palette and a short terminal;
-// under 56 columns only the list. Data comes from ThemesProvider (`theme list`), colors from Palette.colorsOf (the theme's colors.toml, read once).
-//   id() title() icon() load() state() keys() paint( kit, x, y, w, h, tick, phase ) onKey( key ) act( hit ) onScroll( dir ) usesLeft() previewTheme()
+/**
+ * The Themes page of the Control Center (`bxos tui themes`): the bigger theme selector.
+ * Not a plain table: a list of every theme with a color swatch, and beside it a large preview of the highlighted one drawn in that theme's own colors: its wallpaper (the TuiKit image widget, a gradient tile without images or without the file), the palette with the role names, and a sample terminal (prompt, ls and git diff).
+ *   Keys   Up Down PgUp PgDn Home End move   / type to search (Enter keeps it, Escape clears it)   d dark only   l light only   a all (clears the filters)
+ *          Enter shows the plan of `theme set NAME` and y applies it   r previews live: the whole Control Center is recoloured to the highlighted theme
+ *          (nothing is applied; r again stops)   f installs the theme's font   m auto mode   v VS Code colors
+ * The pane drops what does not fit: at 120x40 it shows wallpaper, palette and terminal; at 92x30 the same, narrower; at 76x24 the palette and a short terminal; under 56 columns only the list.
+ * Data comes from ThemesProvider (`theme list`), colors from Palette.colorsOf (the theme's colors.toml, read once).
+ *   id() title() icon() load() state() keys() paint( kit, x, y, w, h, tick, phase ) onKey( key ) act( hit ) onScroll( dir ) usesLeft() previewTheme()
+ */
 class extends="bxos.ui.BaseUi" {
 	/**
 	 * Makes the Themes page.
@@ -32,24 +33,72 @@ class extends="bxos.ui.BaseUi" {
 		return this;
 	}
 
+	/**
+	 * The page id.
+	 *
+	 * @return "themes".
+	 */
 	function id() { return "themes"; }
+
+	/**
+	 * The page title.
+	 *
+	 * @return "Themes".
+	 */
 	function title() { return "Themes"; }
+
+	/**
+	 * The page icon.
+	 *
+	 * @return The icon name from the registry of page icons.
+	 */
 	function icon() { return new bxos.ui.app.ControlCenterPages().icon( "themes" ); }
+
+	/**
+	 * Tells whether the left and right keys belong to the page: true while a search is being typed.
+	 *
+	 * @return True while a search is being typed.
+	 */
 	function usesLeft() { return variables.mode != "list"; }
+
+	/**
+	 * The highlighted theme.
+	 *
+	 * @return The row struct, or a simple value when nothing matches.
+	 */
 	function selected() { return variables.list.selected(); }
 
-	// The theme the whole screen is drawn in while the live preview is on ("" otherwise).
+	/**
+	 * The theme the whole screen is drawn in while the live preview is on.
+	 *
+	 * @return The name of the highlighted theme, "" when the live preview is off or nothing is highlighted.
+	 */
 	function previewTheme() {
 		var sel = variables.list.selected();
 		return variables.live && !isSimpleValue( sel ) ? sel.name : "";
 	}
 
+	/**
+	 * The colors of a theme, read once and kept.
+	 *
+	 * @param name The theme name.
+	 *
+	 * @return The struct of colors from Palette.colorsOf (empty when the theme could not be read).
+	 */
 	function colorsOf( name ) {
 		if ( !structKeyExists( variables.colors, arguments.name ) ) variables.colors[ arguments.name ] = variables.pal.colorsOf( arguments.name );
 		return variables.colors[ arguments.name ];
 	}
 
 	// ---- data ----
+
+	/**
+	 * Reads the themes again, keeps the cursor on the same theme (else on the current one) and ends the live preview.
+	 *
+	 * If no theme was ever applied, the BxOS default is marked as the one that is on.
+	 *
+	 * @return This page.
+	 */
 	function load() {
 		var keep = variables.list.selected();
 		var keepName = isSimpleValue( keep ) ? "" : keep.name;
@@ -71,12 +120,19 @@ class extends="bxos.ui.BaseUi" {
 		return this;
 	}
 
+	/**
+	 * The name of the theme that is on.
+	 *
+	 * @return The name, or "" when none is marked current.
+	 */
 	function currentName() {
 		for ( var r in variables.all ) if ( r.current ) return r.name;
 		return "";
 	}
 
-	// The rows that pass the dark or light filter, then the typed text (TuiList).
+	/**
+	 * Filters the rows: those that pass the dark or light filter, then the typed text (TuiList).
+	 */
 	function refilter() {
 		var k = variables.kind;
 		var rows = variables.all.filter( function( r ) { return !len( k ) || r.mode == k; } );
@@ -85,6 +141,11 @@ class extends="bxos.ui.BaseUi" {
 		if ( len( q ) ) variables.list.filter( q );
 	}
 
+	/**
+	 * What the page shows, for tests and `tui themes --json`.
+	 *
+	 * @return A struct { rows, shown, cursor, mode, filter, kind, live, current, selected, items }.
+	 */
 	function state() {
 		var items = [];
 		for ( var r in variables.all ) { var c = {}; for ( var k in r ) if ( k != "__text" ) c[ k ] = r[ k ]; items.append( c ); }
@@ -94,6 +155,12 @@ class extends="bxos.ui.BaseUi" {
 	}
 
 	// ---- keys ----
+
+	/**
+	 * The keys of the page, for the footer and for dispatch. While a search is typed only Enter (keep) and Esc (clear) are bound.
+	 *
+	 * @return A bxos.ui.app.KeyMap.
+	 */
 	function keyMap() {
 		var m = new bxos.ui.app.KeyMap();
 		if ( variables.mode != "list" ) return m.bind( "Enter", "Enter", "keep", "keep" ).bind( "Esc", "Escape", "clear", "clear" );
@@ -103,8 +170,20 @@ class extends="bxos.ui.BaseUi" {
 		.bind( "m", "m", "auto mode", "auto" ).bind( "v", "v", "VS Code", "vscode" );
 	}
 
+	/**
+	 * The footer hints.
+	 *
+	 * @return The hints of keyMap().
+	 */
 	function keys() { return keyMap().hints(); }
 
+	/**
+	 * Handles a key.
+	 *
+	 * @param key The key name.
+	 *
+	 * @return An intent for the Control Center: an empty struct for none, or { action: "cli" } to apply the theme, install its font, set the auto mode or write the VS Code colours.
+	 */
 	function onKey( key ) {
 		var k = arguments.key;
 		if ( variables.mode != "list" ) {
@@ -134,18 +213,61 @@ class extends="bxos.ui.BaseUi" {
 		return {};
 	}
 
+	/**
+	 * Handles a click on something the page drew.
+	 *
+	 * @param hit The hit struct { kind, n }: kind "row" selects row n, "live" toggles the live preview.
+	 *
+	 * @return An empty struct (no intent).
+	 */
 	function act( hit ) {
 		if ( arguments.hit.kind == "row" ) { variables.list.select( arguments.hit.n ); return {}; }
 		if ( arguments.hit.kind == "live" ) { variables.live = !variables.live; return {}; }
 		return {};
 	}
 
+	/**
+	 * Handles the mouse wheel: three rows per step.
+	 *
+	 * @param dir "up" or any other value for down.
+	 *
+	 * @return An empty struct (no intent).
+	 */
 	function onScroll( dir ) { variables.list.move( arguments.dir == "up" ? -3 : 3 ); return {}; }
 
 	// ---- drawing ----
+
+	/**
+	 * Cuts or pads text to exactly w columns.
+	 *
+	 * @param s The text.
+	 * @param w The number of columns (0 or more).
+	 *
+	 * @return The text, cut or padded with spaces on the right.
+	 */
 	function padText( s, w ) { var t = s & ""; return len( t ) >= w ? left( t, max( 0, w ) ) : t & repeatString( " ", w - len( t ) ); }
+
+	/**
+	 * A color of a theme.
+	 *
+	 * @param c The colors struct of a theme.
+	 * @param key The color name.
+	 *
+	 * @return The color for the key, or the accent when the theme has none.
+	 */
 	function tone( c, key ) { return structKeyExists( arguments.c, arguments.key ) ? arguments.c[ key ] : arguments.c.accent; }
 
+	/**
+	 * Draws the page: the title, the filter, the list and (from 56 columns) the preview pane.
+	 *
+	 * @param kit The TuiKit.
+	 * @param x The left column.
+	 * @param y The top row.
+	 * @param w The width in columns.
+	 * @param h The height in rows.
+	 * @param tick The animation tick.
+	 * @param phase The animation phase.
+	 */
 	function paint( kit, x, y, w, h, tick, phase ) {
 		var k = arguments.kit;
 		var col = function( n ) { return k.color( n ); };
@@ -165,7 +287,16 @@ class extends="bxos.ui.BaseUi" {
 		if ( paneW >= 30 && ph >= 8 ) paintPane( k, arguments.x + listW + 1, top, paneW, ph );
 	}
 
-	// The list: a cursor, the current mark, the name, "dark" or "light" when there is room and four colors of the theme.
+	/**
+	 * The list: a cursor, the current mark, the name, "dark" or "light" when there is room and four colors of the theme.
+	 *
+	 * @param k The TuiKit.
+	 * @param x The left column.
+	 * @param y The top row.
+	 * @param w The width in columns.
+	 * @param h The height in rows.
+	 * @param phase The animation phase.
+	 */
 	function paintList( k, x, y, w, h, phase ) {
 		var kit = arguments.k;
 		kit.panel( arguments.x, arguments.y, arguments.w, arguments.h, "", false, arguments.phase );
@@ -195,7 +326,19 @@ class extends="bxos.ui.BaseUi" {
 		if ( variables.list.count() > rowsN ) kit.put( arguments.x + arguments.w - 12, arguments.y, " " & variables.list.cursor() & "/" & variables.list.count() & " ", kit.color( "OVERLAY" ), kit.color( "MANTLE" ) );
 	}
 
-	// A wallpaper thumbnail, or a gradient tile of the theme's colors when there is no picture to draw.
+	/**
+	 * A wallpaper thumbnail, or a gradient tile of the theme's colors when there is no picture to draw.
+	 *
+	 * @param k The TuiKit.
+	 * @param x The left column.
+	 * @param y The top row.
+	 * @param w The width in columns.
+	 * @param h The height in rows.
+	 * @param c The colors struct of the theme.
+	 * @param path The wallpaper file ("" for none).
+	 *
+	 * @return True when the picture was drawn, false when the gradient tile was drawn.
+	 */
 	function paintThumb( k, x, y, w, h, c, path ) {
 		var kit = arguments.k;
 		if ( kit.image( arguments.x, arguments.y, arguments.w, arguments.h, arguments.path ) ) return true;
@@ -209,6 +352,17 @@ class extends="bxos.ui.BaseUi" {
 		return false;
 	}
 
+	/**
+	 * Draws the role names of the palette, each with a colored chip (and its hex value when there is room).
+	 *
+	 * @param k The TuiKit.
+	 * @param x The left column.
+	 * @param y The top row.
+	 * @param w The width in columns.
+	 * @param rows The most rows to use.
+	 * @param c The colors struct of the theme.
+	 * @param cols The number of columns of chips.
+	 */
 	function paintPalette( k, x, y, w, rows, c, cols ) {
 		var kit = arguments.k;
 		var bg = arguments.c.background;
@@ -233,7 +387,16 @@ class extends="bxos.ui.BaseUi" {
 		}
 	}
 
-	// A prompt, ls colors and a git diff in the theme's colors, as many lines as there are rows.
+	/**
+	 * A prompt, ls colors and a git diff in the theme's colors, as many lines as there are rows.
+	 *
+	 * @param k The TuiKit.
+	 * @param x The left column.
+	 * @param y The top row.
+	 * @param w The width in columns.
+	 * @param rows The number of lines to draw.
+	 * @param c The colors struct of the theme.
+	 */
 	function paintTerminal( k, x, y, w, rows, c ) {
 		var kit = arguments.k;
 		var bg = structKeyExists( arguments.c, "darker_background" ) ? arguments.c.darker_background : arguments.c.background;

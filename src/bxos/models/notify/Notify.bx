@@ -161,7 +161,7 @@ class extends="bxos.core.BaseModel" {
 	 * @param mode "start" (a user service that keeps listening), "stop", "status" or "once".
 	 * @param seconds For "once": how long to listen; the service listens in short rounds of 3 seconds.
 	 *
-	 * @return The exit code.
+	 * @return The recorded result: ok with data { logged } or { running }, precondition (dbus-monitor or systemd-run missing) or failed. Mode "loop" never returns.
 	 */
 	function watch( mode, seconds ) {
 		if ( arguments.mode == "once" ) {
@@ -336,6 +336,13 @@ class extends="bxos.core.BaseModel" {
 		return variables.out.say( "precondition", { error: "nothing to open for " & n.app }, false, [ "error: no link, window or app found for " & n.app ] );
 	}
 
+	/**
+	 * Runs `noctalia msg` with the given words.
+	 *
+	 * @param words The words after `noctalia msg`, as an array.
+	 *
+	 * @return A struct { exitCode, output, timeout }.
+	 */
 	function msg( words ) {
 		var argv = [ "noctalia", "msg" ];
 		for ( var w in arguments.words ) argv.append( w );
@@ -343,11 +350,11 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * "30m", "2h", "90s" or "45" (minutes) to seconds; 0 when it is not a duration.
+	 * Turns a duration text into seconds: "30m", "2h", "90s" or "45" (minutes).
 	 *
-	 * @param text The text.
+	 * @param text The duration; "" means 30 minutes.
 	 *
-	 * @return The result.
+	 * @return The seconds, or 0 when it is not a duration.
 	 */
 	function seconds( text ) {
 		var t = lCase( trim( arguments.text ) );
@@ -359,6 +366,13 @@ class extends="bxos.core.BaseModel" {
 		return n * ( unit == "h" ? 3600 : ( unit == "s" ? 1 : 60 ) );
 	}
 
+	/**
+	 * Does `notify dnd`: reads, sets or toggles Noctalia's Do Not Disturb.
+	 *
+	 * @param action on, off, toggle or status.
+	 *
+	 * @return The recorded result: ok with data { action, output }, precondition (noctalia missing) or failed.
+	 */
 	function dnd( action ) {
 		if ( !variables.proc.has( "noctalia" ) ) return variables.out.say( "precondition", { error: "noctalia was not found" }, false, [ "error: noctalia was not found (this needs the Hyprland + Noctalia desktop)" ] );
 		var words = arguments.action == "status" ? [ "notification-dnd-status" ] : ( arguments.action == "toggle" ? [ "notification-dnd-toggle" ] : [ "notification-dnd-set", arguments.action ] );
@@ -368,6 +382,13 @@ class extends="bxos.core.BaseModel" {
 		return variables.out.say( "ok", { action: arguments.action, output: out }, false, [ arguments.action == "status" ? "Do Not Disturb: " & out : "Do Not Disturb: " & arguments.action ] );
 	}
 
+	/**
+	 * Does `notify snooze`: turns Do Not Disturb on now and sets a transient user timer that turns it off after the duration, or cancels that timer and turns it off.
+	 *
+	 * @param duration A duration such as 30m, 2h, 90s or minutes (empty means 30 minutes), or "off".
+	 *
+	 * @return The recorded result: ok with data { snooze_seconds } (or the dnd result for off), precondition (noctalia or systemd-run missing, bad duration) or failed.
+	 */
 	function snooze( duration ) {
 		if ( !variables.proc.has( "noctalia" ) ) return variables.out.say( "precondition", { error: "noctalia was not found" }, false, [ "error: noctalia was not found" ] );
 		if ( lCase( arguments.duration ) == "off" ) {
@@ -385,6 +406,13 @@ class extends="bxos.core.BaseModel" {
 		return variables.out.say( "ok", { snooze_seconds: secs }, false, [ "Do Not Disturb for " & secs & " seconds. Cancel: bxos notify snooze off" ] );
 	}
 
+	/**
+	 * Does `notify clear`: dismisses the visible notifications, and with history also empties the history.
+	 *
+	 * @param history True to empty the history as well.
+	 *
+	 * @return The recorded result: ok with data { cleared }, precondition (noctalia missing) or failed.
+	 */
 	function clear( history ) {
 		if ( !variables.proc.has( "noctalia" ) ) return variables.out.say( "precondition", { error: "noctalia was not found" }, false, [ "error: noctalia was not found" ] );
 		var r = msg( [ "notification-clear-active" ] );
@@ -422,7 +450,7 @@ class extends="bxos.core.BaseModel" {
 	 * @param key The setting name, or "" for all of them.
 	 * @param value The new value, or "" to only read.
 	 *
-	 * @return The exit code: 0 done, 2 unknown key or bad value, 4 noctalia missing, 6 Noctalia refused the change.
+	 * @return The recorded result: ok with data { settings }, usage (unknown key or bad value), precondition (noctalia missing) or failed (Noctalia refused the change).
 	 */
 	function settings( key = "", value = "" ) {
 		var cmd = "notify settings";
@@ -452,11 +480,11 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * [ { name, percent, state } ] for each battery under dir (default /sys/class/power_supply).
+	 * Reads the batteries.
 	 *
-	 * @param dir The dir.
+	 * @param dir The folder of the power supplies (default /sys/class/power_supply).
 	 *
-	 * @return The result.
+	 * @return An array of { name, percent, state } for each battery under it; empty when there is none.
 	 */
 	function batteries( dir = "/sys/class/power_supply" ) {
 		var out = [];
@@ -472,27 +500,35 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * The text of the battery notice, or "" when there is no battery.
+	 * Gives the text of the battery notice.
 	 *
-	 * @param dir The dir.
+	 * @param dir The folder of the power supplies (default /sys/class/power_supply).
 	 *
-	 * @return The result.
+	 * @return The percent and state of each battery, for example "64% (discharging)", joined by commas; "" when there is no battery.
 	 */
 	function batteryText( dir = "/sys/class/power_supply" ) {
 		var rows = batteries( arguments.dir ).map( function( b ) { return b.percent & "% (" & lCase( b.state ) & ")"; } );
 		return rows.toList( ", " );
 	}
 
+	/**
+	 * Shows one notice with notify-send, which Noctalia displays.
+	 *
+	 * @param title The notice title.
+	 * @param body The notice text.
+	 *
+	 * @return A struct { exitCode, output, timeout }.
+	 */
 	function notice( title, body ) {
 		return variables.proc.exec( [ "notify-send", "--app-name=bxos", arguments.title, arguments.body ], 15 );
 	}
 
 	/**
-	 * `notify time|battery|weather`.
+	 * Does `notify time|battery|weather`: shows one notice.
 	 *
-	 * @param what The what.
+	 * @param what time, battery or weather.
 	 *
-	 * @return The result recorded for the command to print (see bxos.core.Outcome).
+	 * @return The recorded result: ok with data { title, text }, usage (unknown notice), precondition (notify-send missing, no battery) or failed.
 	 */
 	function show( what ) {
 		var cmd = "notify " & arguments.what;

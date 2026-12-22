@@ -1,10 +1,21 @@
-// `bxos ai shell [toggle|status] [--backend=hyprland] [--dry-run]`: the pull-down AI shell. One shortcut shows and hides a
-// terminal that runs your default coding agent (or a plain shell when none is set); it keeps its session while hidden.
-//   hyprland  a terminal with its own window class (com.bxos.ai); the Hyprland module's window rule sends it to the special
-//             workspace `ai`; later calls toggle that workspace. Size and place are set at launch, best effort.
-// Exit: 0 done, 4 precondition (no backend, no terminal that can carry a window class, agent not installed), 6 a command failed.
-// The Hyprland calls follow their documentation but have not run on a real desktop yet (acceptance checklist).
+/**
+ * The logic of `bxos ai shell [toggle|status] [--backend=hyprland] [--dry-run]`: the pull-down AI shell. One shortcut shows and hides a
+ * terminal that runs your default coding agent (or a plain shell when none is set); it keeps its session while hidden.
+ *   hyprland  a terminal with its own window class (com.bxos.ai); the Hyprland module's window rule sends it to the special
+ *             workspace `ai`; later calls toggle that workspace. Size and place are set at launch, best effort.
+ * Exit: 0 done, 4 precondition (no backend, no terminal that can carry a window class, agent not installed), 6 a command failed.
+ * The Hyprland calls follow their documentation but have not run on a real desktop yet (acceptance checklist).
+ * Works with bxos.models.ai.Ai and AiAgents (the default agent), bxos.models.shell.TerminalConfig and bxos.util.DropDown.
+ */
 class AiShell {
+	/**
+	 * Creates the model.
+	 *
+	 * @param cli The bxos.util.Cli of this run, used for all output.
+	 * @param runner A command runner for tests; "" runs the real commands.
+	 *
+	 * @return The model.
+	 */
 	function init( cli, runner = "" ) {
 		variables.cli = arguments.cli;
 		variables.proc = new bxos.util.Proc( arguments.runner );
@@ -14,21 +25,49 @@ class AiShell {
 		return this;
 	}
 
+	/**
+	 * Gives the window class of the AI shell terminal.
+	 *
+	 * @return "com.bxos.ai".
+	 */
 	function windowClass() { return "com.bxos.ai"; }
+	/**
+	 * Gives the name of the special workspace of the AI shell.
+	 *
+	 * @return "ai".
+	 */
 	function workspaceName() { return "ai"; }
 
+	/**
+	 * Picks the backend that shows the AI shell.
+	 *
+	 * @param forced A backend to use instead of the detected one (default "").
+	 *
+	 * @return The forced backend, else "hyprland" when running in Hyprland, else "".
+	 */
 	function backend( forced = "" ) {
 		if ( len( arguments.forced ) ) return arguments.forced;
 		return new bxos.util.Desktop().inHyprland() ? "hyprland" : "";
 	}
 
+	/**
+	 * Starts a program detached from this process, with its output discarded.
+	 *
+	 * @param argv Array: the program and its arguments.
+	 *
+	 * @return The result of the `sh -c setsid ...` command: a struct with exitCode and output.
+	 */
 	function detach( argv ) {
 		var run = [ "sh", "-c", 'setsid "$@" >/dev/null 2>&1 &', "_" ];
 		for ( var p in arguments.argv ) run.append( p );
 		return variables.proc.exec( run, 10 );
 	}
 
-	// What the shell runs: the default agent through `secrets run`, else your login shell.
+	/**
+	 * Finds what the shell runs: the default agent through `secrets run`, else your login shell.
+	 *
+	 * @return A struct { argv, label }: the command as an array and its name ("your shell" for the shell).
+	 */
 	function inner() {
 		var id = variables.ai.defaultId();
 		if ( len( id ) ) {
@@ -38,7 +77,11 @@ class AiShell {
 		return { argv: [ new bxos.util.Env().named( "shell", "sh" ) ], label: "your shell" };
 	}
 
-	// A terminal that can give its window a class: the one named first in xdg-terminals.list when it can, else the first installed that can.
+	/**
+	 * Finds a terminal that can give its window a class: the one named first in xdg-terminals.list when it can, else the first installed that can.
+	 *
+	 * @return A struct { id, cmd, classArgs, execFlag } of the terminal, or an empty struct when none is found.
+	 */
 	function terminal() {
 		var tc = new bxos.models.shell.TerminalConfig( true );
 		var pref = variables.ai.terminal();
@@ -53,6 +96,11 @@ class AiShell {
 	}
 
 	// ---- Hyprland ----
+	/**
+	 * Tells whether the AI shell window exists, by asking `hyprctl clients -j` for a window with its class.
+	 *
+	 * @return true when the window exists, otherwise false (also when hyprctl fails).
+	 */
 	function hasWindow() {
 		var r = variables.proc.exec( [ "hyprctl", "clients", "-j" ], 10 );
 		if ( r.exitCode != 0 ) return false;
@@ -65,7 +113,7 @@ class AiShell {
 	 *
 	 * @param dryRun True to report the steps without running them.
 	 *
-	 * @return A struct { error, steps }: error is empty when it worked, steps are the commands run or planned.
+	 * @return A struct { code, ... }. code is 0 when it worked, with action ("opened" or "toggled"), label (what the terminal runs, "" when toggled) and steps (the commands run or planned); on a failure code is 4 or 6 and error says why.
 	 */
 	function hyprlandToggle( dryRun ) {
 		var steps = [];
@@ -107,12 +155,23 @@ class AiShell {
 		return { code: 0, action: "toggled", label: "", steps: steps };
 	}
 
-	// The command line to run: the argv, single-quoted word by word.
+	/**
+	 * Quotes a command line: the argv, single-quoted word by word.
+	 *
+	 * @param argv Array: the program and its arguments.
+	 *
+	 * @return The words joined by spaces, each in single quotes.
+	 */
 	function quoted( argv ) {
 		var q = chr( 39 );
 		return arguments.argv.map( function( w ) { return q & replace( w, q, q & chr( 92 ) & q & q, "all" ) & q; } ).toList( " " );
 	}
 
+	/**
+	 * Gives the path of the state file under the runtime directory.
+	 *
+	 * @return The path of bxos-ai-shell in XDG_RUNTIME_DIR, or "" when that is not set.
+	 */
 	function stateFile() {
 		var rt = new bxos.util.Env().named( "xdgRuntimeDir", "" );
 		return len( rt ) ? rt & "/bxos-ai-shell" : "";

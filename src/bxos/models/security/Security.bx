@@ -46,9 +46,26 @@ class extends="bxos.core.BaseModel" {
 	 * @return The path.
 	 */
 	function sudoersFile() { return new bxos.util.SignInFiles().sudoersFile(); }
+	/**
+	 * Tells where the registered security keys are kept.
+	 *
+	 * @return BXOS_U2F_FILE, else Yubico/u2f_keys in the XDG config home.
+	 */
 	function u2fFile() { return variables.environ.named( "u2fFile", variables.environ.xdgConfig( "Yubico/u2f_keys" ) ); }
+	/**
+	 * Tells the name of the current user.
+	 *
+	 * @return The user name.
+	 */
 	function user() { return new bxos.util.Env().user(); }
 
+	/**
+	 * Gives the PAM line of a sign-in method.
+	 *
+	 * @param kind fingerprint or fido2.
+	 *
+	 * @return The `auth sufficient` line for pam_fprintd (fingerprint) or pam_u2f (fido2), without the marker.
+	 */
 	function pamLine( kind ) { return arguments.kind == "fingerprint" ? "auth sufficient pam_fprintd.so" : "auth sufficient pam_u2f.so cue"; }
 	/**
 	 * The marker at the end of our PAM line (bxos.util.SignInFiles).
@@ -60,9 +77,24 @@ class extends="bxos.core.BaseModel" {
 	function pamMarker( kind ) { return new bxos.util.SignInFiles().pamMarker( arguments.kind ); }
 
 	// ---- PAM text (pure, so it is tested without touching /etc) ----
+	/**
+	 * Tells whether the PAM text has our line for a method.
+	 *
+	 * @param text The text of the PAM file.
+	 * @param kind fingerprint or fido2.
+	 *
+	 * @return True when the marker of that method is in the text.
+	 */
 	function pamHas( text, kind ) { return find( pamMarker( arguments.kind ), arguments.text ) > 0; }
 
-	// Adds our line before the first `auth` line. Returns "" when the file does not look like a sudo PAM file.
+	/**
+	 * Adds our line before the first `auth` line.
+	 *
+	 * @param text The text of the PAM file.
+	 * @param kind fingerprint or fido2.
+	 *
+	 * @return The new text; the text as it is when our line is already there; "" when the file does not look like a sudo PAM file (no auth line).
+	 */
 	function pamAdd( text, kind ) {
 		if ( pamHas( arguments.text, arguments.kind ) ) return arguments.text;
 		var lines = listToArray( arguments.text, chr( 10 ), true );
@@ -75,12 +107,27 @@ class extends="bxos.core.BaseModel" {
 		return done ? out.toList( chr( 10 ) ) : "";
 	}
 
+	/**
+	 * Removes our line for a method from the PAM text.
+	 *
+	 * @param text The text of the PAM file.
+	 * @param kind fingerprint or fido2.
+	 *
+	 * @return The text without the lines that have the marker of that method.
+	 */
 	function pamRemove( text, kind ) {
 		var out = [];
 		for ( var l in listToArray( arguments.text, chr( 10 ), true ) ) if ( find( pamMarker( arguments.kind ), l ) == 0 ) out.append( l );
 		return out.toList( chr( 10 ) );
 	}
 
+	/**
+	 * Tells whether our line for a method is in the PAM file of sudo.
+	 *
+	 * @param kind fingerprint or fido2.
+	 *
+	 * @return True when the file exists and has our line.
+	 */
 	function pamState( kind ) { return fileExists( pamFile() ) && pamHas( fileRead( pamFile() ), arguments.kind ); }
 
 	// ---- a plan, or the commands ----
@@ -100,6 +147,15 @@ class extends="bxos.core.BaseModel" {
 		return new bxos.util.Mutation( variables.out, variables.proc ).run( arguments.title, arguments.cmds, arguments.yes, arguments.dry, false, arguments.data, arguments.shown, 900 );
 	}
 
+	/**
+	 * Gives the commands that install the package a sign-in method needs, when its tool is missing.
+	 *
+	 * @param pkg fprintd (checks for fprintd-enroll) or any other package, which is checked as pamu2fcfg.
+	 * @param yes Not used.
+	 * @param dry Not used.
+	 *
+	 * @return An array with the install command, or an empty array when the tool is already there.
+	 */
 	function installFirst( pkg, yes, dry ) {
 		if ( variables.proc.has( arguments.pkg == "fprintd" ? "fprintd-enroll" : "pamu2fcfg" ) ) return [];
 		return [ variables.pacman.installArgv( [ arguments.pkg ] ) ];

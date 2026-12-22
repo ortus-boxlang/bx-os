@@ -8,7 +8,20 @@
 //               "hide": [ "trigger.capture.webcam-preview-on-or-off" ], "rename": { "system.lock": "Lock now" } }
 //             An added entry runs a program (`command`, detached, or in a terminal with "terminal": true) or BxOS (`bxos`: [ "theme", "next" ]).
 // BXOS_MENU_FACTS="laptop,touchpad" replaces the hardware and desktop detection (tests; a fact not listed is false).
+/**
+ * What the menu knows about this machine and about you, applied to the MenuTree before it is shown: stable ids, `when` conditions, ticks for the saved value and the additions, hiding and renaming from ~/.config/bxos/menu.json.
+ * It works with bxos.ui.app.MenuTree and `bxos menu`.
+ */
 class MenuState {
+	/**
+	 * Creates the helper.
+	 *
+	 * @param proc A bxos.util.Proc, or a runner to wrap in one. Default: "" (a real one).
+	 * @param cli The bxos.util.Cli of this run. Default: "".
+	 * @param env A bxos.util.Env. Default: "" (the real environment).
+	 *
+	 * @return This object.
+	 */
 	function init( proc = "", cli = "", env = "" ) {
 		variables.cli = arguments.cli;
 		variables.env = isSimpleValue( arguments.env ) ? new bxos.util.Env() : arguments.env;
@@ -16,9 +29,21 @@ class MenuState {
 		return this;
 	}
 
+	/**
+	 * The machine facts a `when` condition can use.
+	 *
+	 * @return An array: laptop, touchpad, touchscreen, webcam, hyprland, hybrid-gpu.
+	 */
 	function factNames() { return [ "laptop", "touchpad", "touchscreen", "webcam", "hyprland", "hybrid-gpu" ]; }
 
 	// ---- ids ----
+	/**
+	 * Makes an entry id segment from a label.
+	 *
+	 * @param label The menu label.
+	 *
+	 * @return The label in lower case with runs of other characters turned into one hyphen, or "entry" when nothing is left.
+	 */
 	function slug( label ) {
 		var s = lCase( reReplace( arguments.label, "[^A-Za-z0-9]+", "-", "all" ) );
 		s = reReplace( s, "^-+|-+$", "", "all" );
@@ -26,6 +51,14 @@ class MenuState {
 	}
 
 	// Sets `id` on every entry (an id already there is kept as the entry's own last segment).
+	/**
+	 * Sets an id on every entry: its labels as slugs joined by dots. An id already there without a dot is kept as the entry's own last segment.
+	 *
+	 * @param entries The array of menu entries (changed in place).
+	 * @param prefix The id of the parent entry. Default: "".
+	 *
+	 * @return The entries.
+	 */
 	function withIds( entries, prefix = "" ) {
 		for ( var e in arguments.entries ) {
 			var own = structKeyExists( e, "id" ) && len( e.id ) && !find( ".", e.id ) ? e.id : slug( e.label );
@@ -36,6 +69,11 @@ class MenuState {
 	}
 
 	// ---- facts ----
+	/**
+	 * Finds the facts about this machine, once per object. BXOS_MENU_FACTS replaces the detection (a fact not listed is false).
+	 *
+	 * @return A struct of fact name to true or false.
+	 */
 	function facts() {
 		if ( structKeyExists( variables, "factCache" ) ) return variables.factCache;
 		var out = {};
@@ -57,6 +95,13 @@ class MenuState {
 		return out;
 	}
 
+	/**
+	 * Tells whether a catalog app is installed.
+	 *
+	 * @param id The catalog app id.
+	 *
+	 * @return true when it is installed, false when it is not or not in the catalog.
+	 */
 	function installed( id ) {
 		if ( !structKeyExists( variables, "pk" ) ) {
 			variables.cat = new bxos.models.catalog.Catalog().load();
@@ -68,6 +113,13 @@ class MenuState {
 	}
 
 	// True when every part of a `when` holds ("laptop", "!laptop", "installed:handbrake", "hyprland,touchpad").
+	/**
+	 * Tells whether every part of a `when` condition holds, for example "laptop", "!laptop", "installed:handbrake" or "hyprland,touchpad".
+	 *
+	 * @param when The condition: comma-separated parts, each a fact or installed:ID, optionally started by "!".
+	 *
+	 * @return true when all parts hold.
+	 */
 	function holds( when ) {
 		var f = facts();
 		for ( var part in listToArray( arguments.when, "," ) ) {
@@ -81,6 +133,13 @@ class MenuState {
 	}
 
 	// The entries whose `when` holds; a submenu left empty goes too.
+	/**
+	 * Removes the entries whose `when` does not hold, and submenus left empty.
+	 *
+	 * @param entries The array of menu entries.
+	 *
+	 * @return The kept entries.
+	 */
 	function prune( entries ) {
 		var out = [];
 		for ( var e in arguments.entries ) {
@@ -158,6 +217,14 @@ class MenuState {
 		return structKeyExists( arguments.cur, k ) && arguments.cur[ k ] == argv[ argv.len() ];
 	}
 
+	/**
+	 * Sets checked on every entry that sets the value that is saved now.
+	 *
+	 * @param entries The array of menu entries (changed in place).
+	 * @param cur The values returned by current().
+	 *
+	 * @return The entries.
+	 */
 	function mark( entries, cur ) {
 		for ( var e in arguments.entries ) {
 			if ( e.kind == "sub" ) mark( e.children, arguments.cur );
@@ -167,8 +234,18 @@ class MenuState {
 	}
 
 	// ---- your file ----
+	/**
+	 * The path of your menu file.
+	 *
+	 * @return The path of menu.json in the BxOS configuration folder.
+	 */
 	function userFile() { return variables.env.config( "menu.json" ); }
 
+	/**
+	 * The commented example text that `bxos menu file` writes.
+	 *
+	 * @return The JSON text.
+	 */
 	function example() {
 		return '{' & chr( 10 )
 		& '	"_comment": "Your additions to `bxos menu`. `bxos menu ids` lists the ids. Delete the examples you do not want.",' & chr( 10 )
@@ -183,6 +260,14 @@ class MenuState {
 	}
 
 	// Finds the entry with this id (a struct reference inside entries), or {}.
+	/**
+	 * Finds the entry with an id.
+	 *
+	 * @param entries The array of menu entries.
+	 * @param id The entry id.
+	 *
+	 * @return The entry (a reference into the entries), or an empty struct.
+	 */
 	function findEntry( entries, id ) {
 		for ( var e in arguments.entries ) {
 			if ( e.id == arguments.id ) return e;
@@ -191,6 +276,14 @@ class MenuState {
 		return {};
 	}
 
+	/**
+	 * Removes the entry with an id from the entries and their sub menus.
+	 *
+	 * @param entries The array of menu entries.
+	 * @param id The entry id.
+	 *
+	 * @return The entries that are left.
+	 */
 	function without( entries, id ) {
 		var out = [];
 		for ( var e in arguments.entries ) {
@@ -202,6 +295,14 @@ class MenuState {
 	}
 
 	// Applies your file to entries that already have ids: { entries, errors }. A bad file or line is reported, never fatal.
+	/**
+	 * Applies your file to entries that already have ids: its additions, hidden entries and renames. A bad file or line is reported, never fatal.
+	 *
+	 * @param entries The array of menu entries with ids.
+	 * @param path The file to read. Default: "" (your menu.json).
+	 *
+	 * @return A struct { entries, errors }, where errors is an array of messages.
+	 */
 	function applyUser( entries, path = "" ) {
 		var file = len( arguments.path ) ? arguments.path : userFile();
 		var res = { entries: arguments.entries, errors: [] };
@@ -237,6 +338,14 @@ class MenuState {
 	}
 
 	// The whole pipeline: ids, your file, conditions, ticks. { entries, errors }
+	/**
+	 * The whole pipeline: ids, your file, conditions, then ticks.
+	 *
+	 * @param entries The array of menu entries.
+	 * @param path The user file to read. Default: "" (your menu.json).
+	 *
+	 * @return A struct { entries, errors }.
+	 */
 	function apply( entries, path = "" ) {
 		var res = applyUser( withIds( arguments.entries ), arguments.path );
 		res.entries = mark( prune( res.entries ), current() );

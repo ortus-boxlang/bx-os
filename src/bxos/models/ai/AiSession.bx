@@ -1,12 +1,23 @@
-// `bxos ai session`: coding agents that keep running when you close the terminal, as tmux sessions.
-//   start [ID] [--name=N] [--dir=PATH]   a detached session `bxos-AGENT[-N]` running the agent (the default one when no ID) in PATH
-//                                         (the current folder by default), with only its own API keys loaded (`secrets run`)
-//   list                                  your BxOS sessions
-//   attach NAME                           join one (needs a terminal); detach with the tmux prefix then d
-//   stop NAME --yes                       end one (plan without --yes)
-// NAME is the full session name or what follows `bxos-`. Exit: 0 done, 2 usage or plan without --yes, 4 precondition (tmux or the agent
-// missing, bad name, no such session), 6 a tmux command failed.
+/**
+ * `bxos ai session`: coding agents that keep running when you close the terminal, as tmux sessions.
+ *   start [ID] [--name=N] [--dir=PATH]   a detached session `bxos-AGENT[-N]` running the agent (the default one when no ID) in PATH
+ *                                         (the current folder by default), with only its own API keys loaded (`secrets run`)
+ *   list                                  your BxOS sessions
+ *   attach NAME                           join one (needs a terminal); detach with the tmux prefix then d
+ *   stop NAME --yes                       end one (plan without --yes)
+ * NAME is the full session name or what follows `bxos-`. Exit: 0 done, 2 usage or plan without --yes, 4 precondition (tmux or the agent
+ * missing, bad name, no such session), 6 a tmux command failed.
+ * Works with bxos.models.ai.Ai and bxos.models.ai.AiAgents; the commands call it.
+ */
 class AiSession {
+	/**
+	 * Creates the model.
+	 *
+	 * @param cli The bxos.util.Cli of this run, which prints the results.
+	 * @param runner A test runner (a function( argv, timeout )), or "" to run programs for real.
+	 *
+	 * @return The model.
+	 */
 	function init( cli, runner = "" ) {
 		variables.text = new bxos.util.Text();
 		variables.cli = arguments.cli;
@@ -16,29 +27,66 @@ class AiSession {
 		return this;
 	}
 
+	/**
+	 * Gives the start of every session name BxOS makes.
+	 *
+	 * @return "bxos-".
+	 */
 	function prefix() { return "bxos-"; }
 
 
-	// Full session name for what the user typed.
+	/**
+	 * Gives the full session name for what the user typed.
+	 *
+	 * @param name The full name, or what follows `bxos-`.
+	 *
+	 * @return The name with the prefix.
+	 */
 	function fullName( name ) {
 		return left( arguments.name, len( prefix() ) ) == prefix() ? arguments.name : prefix() & arguments.name;
 	}
 
-	// The names of BxOS's tmux sessions (empty when tmux has no server running).
+	/**
+	 * Lists the names of BxOS's tmux sessions.
+	 *
+	 * @return An array of session names that start with the prefix; empty when tmux has no server running.
+	 */
 	function names() {
 		var r = variables.proc.exec( [ "tmux", "list-sessions", "-F", "##{session_name}" ], 15 );
 		if ( r.exitCode != 0 ) return [];
 		return listToArray( r.output, chr( 10 ) ).map( function( n ) { return trim( n ); } ).filter( function( n ) { return left( n, len( prefix() ) ) == prefix(); } );
 	}
 
+	/**
+	 * Tells whether tmux is installed.
+	 *
+	 * @return True when it is on the PATH.
+	 */
 	function hasTmux() { return variables.proc.has( "tmux" ); }
 
+	/**
+	 * Joins words into one shell command line, each word in single quotes.
+	 *
+	 * @param argv The words, as an array.
+	 *
+	 * @return The command line text.
+	 */
 	function quoted( argv ) {
 		var q = chr( 39 );
 		return arguments.argv.map( function( w ) { return q & replace( w, q, q & chr( 92 ) & q & q, "all" ) & q; } ).toList( " " );
 	}
 
-	// `ai session start [ID] [--name=N] [--dir=PATH] [--dry-run]`
+	/**
+	 * Does `ai session start`: starts a detached tmux session that runs an agent.
+	 *
+	 * @param id The agent id; "" for the default agent.
+	 * @param name An extra name for the session, letters, digits, dash and underscore; "" for none.
+	 * @param dir The folder to run in; "" for the current folder.
+	 * @param dryRun True to show the tmux command and start nothing.
+	 * @param asJson True when the result is printed as JSON.
+	 *
+	 * @return The result of cli.say: ok (with data { session, agent, dir, command, existed }), usage (bad name), precondition (no agent, unknown agent, tmux or the agent missing, no such folder) or failed (tmux could not start it).
+	 */
 	function start( id, name, dir, dryRun, asJson ) {
 		var cmd = "ai session start";
 		var pick = len( arguments.id ) ? arguments.id : variables.ai.defaultId();
@@ -61,13 +109,26 @@ class AiSession {
 		return variables.cli.say( cmd, "ok", variables.text.merge( data, { existed: false } ), arguments.asJson, [ "Started " & session & " in " & folder & ". Join it: bxos ai session attach " & session ] );
 	}
 
-	// `ai session list`
+	/**
+	 * Does `ai session list`: lists the running sessions.
+	 *
+	 * @param asJson True when the result is printed as JSON.
+	 *
+	 * @return The result of cli.say (code ok) with data { sessions }.
+	 */
 	function list( asJson ) {
 		var all = names();
 		return variables.cli.say( "ai session list", "ok", { sessions: all }, arguments.asJson, all.len() ? all : [ "No agent sessions are running. Start one: bxos ai session start" ] );
 	}
 
-	// `ai session attach NAME`
+	/**
+	 * Does `ai session attach`: joins a session in this terminal.
+	 *
+	 * @param name The full name, or what follows `bxos-`.
+	 * @param asJson True when an error is printed as JSON.
+	 *
+	 * @return The exit code of tmux when it ran, else the result of cli.say: usage (bad name) or precondition (tmux missing, no such session).
+	 */
 	function attach( name, asJson ) {
 		var cmd = "ai session attach";
 		if ( !new bxos.util.Names().valid( "label", replace( arguments.name, prefix(), "" ) ) ) return variables.cli.say( cmd, "usage", { error: "Bad name" }, arguments.asJson, [ "error: bad session name" ] );
@@ -78,7 +139,15 @@ class AiSession {
 		return r.exitCode;
 	}
 
-	// `ai session stop NAME --yes`
+	/**
+	 * Does `ai session stop`: ends a session and whatever runs in it.
+	 *
+	 * @param name The full name, or what follows `bxos-`.
+	 * @param yes True to end it; without it only a plan is recorded.
+	 * @param asJson True when the result is printed as JSON.
+	 *
+	 * @return The result of cli.say: ok with data { session }, a plan, usage (bad name), precondition (no such session) or failed.
+	 */
 	function stop( name, yes, asJson ) {
 		var cmd = "ai session stop";
 		if ( !new bxos.util.Names().valid( "label", replace( arguments.name, prefix(), "" ) ) ) return variables.cli.say( cmd, "usage", { error: "Bad name" }, arguments.asJson, [ "error: bad session name" ] );

@@ -7,7 +7,18 @@
 //   hint() -> a line under the title      live() -> true when / sends the query to load() (a search) instead of filtering rows already loaded
 //   emptyText() -> what to say with no rows
 // Keys: Up Down PgUp PgDn Home End, / to filter or search (Enter keeps it, Escape clears it), r reloads, and the provider's own action keys.
+/**
+ * A Control Center page made of a table: rows, a cursor, a filter or search, a detail box and one-key actions. Most pages are this, so each only needs a provider (see the notes above the class for the provider methods).
+ * It works with bxos.ui.providers.ProviderSpec, bxos.ui.TuiList, bxos.ui.app.KeyMap and bxos.ui.app.ControlCenterApp.
+ */
 class ListPage {
+	/**
+	 * Creates the page around a provider.
+	 *
+	 * @param provider The provider object (id, title, columns, load, actions, detail, style, hint, emptyText and so on).
+	 *
+	 * @return This object.
+	 */
 	function init( provider ) {
 		variables.p = arguments.provider;
 		variables.spec = new bxos.ui.providers.ProviderSpec( arguments.provider );
@@ -23,19 +34,54 @@ class ListPage {
 		return this;
 	}
 
+	/**
+	 * The page id.
+	 *
+	 * @return The provider's id.
+	 */
 	function id() { return variables.p.id(); }
+	/**
+	 * The page title.
+	 *
+	 * @return The provider's title.
+	 */
 	function title() { return variables.p.title(); }
+	/**
+	 * The page icon.
+	 *
+	 * @return The provider's icon.
+	 */
 	function icon() { return variables.p.icon(); }
+	/**
+	 * A snapshot of the page for tests and the JSON view.
+	 *
+	 * @return A struct { rows, shown, cursor, mode, filter, query, items }, where items are the rows without their search text.
+	 */
 	function state() {
 		var items = [];
 		for ( var r in variables.rows ) { var c = {}; for ( var k in r ) if ( k != "__text" ) c[ k ] = r[ k ]; items.append( c ); }
 		return { rows: variables.rows.len(), shown: variables.list.count(), cursor: variables.list.cursor(), mode: variables.mode, filter: variables.list.query(), query: variables.query, items: items };
 	}
+	/**
+	 * The row under the cursor.
+	 *
+	 * @return The row struct, or a simple value when there is no row.
+	 */
 	function selected() { return variables.list.selected(); }
 
+	/**
+	 * Tells the Control Center whether this page is taking text (typing a filter or a search) and so wants every key.
+	 *
+	 * @return true while typing.
+	 */
 	function usesLeft() { return variables.mode != "list"; }
 
 	// The keys of the page: the table the footer shows and the keys dispatch from. Typing a filter or a search has its own two keys.
+	/**
+	 * The keys of the page: what the footer shows and what the keys do. Typing a filter or a search has its own two keys, Enter and Esc.
+	 *
+	 * @return A bxos.ui.app.KeyMap.
+	 */
 	function keyMap() {
 		var m = new bxos.ui.app.KeyMap();
 		if ( variables.mode != "list" ) return m.bind( "Enter", "Enter", "keep", "keep" ).bind( "Esc", "Escape", "clear", "clear" );
@@ -44,14 +90,33 @@ class ListPage {
 		return m.bind( "/", "/", variables.spec.live() ? "search" : "filter", "type" );
 	}
 
+	/**
+	 * The key hints for the footer.
+	 *
+	 * @return The hints from keyMap().
+	 */
 	function keys() { return keyMap().hints(); }
 
+	/**
+	 * The lower-case text a row is filtered on: the values of all its columns.
+	 *
+	 * @param r The row struct.
+	 *
+	 * @return The text.
+	 */
 	function searchText( r ) {
 		var t = "";
 		for ( var cd in variables.p.columns() ) t &= " " & ( r[ cd.key ] ?: "" );
 		return lCase( t );
 	}
 
+	/**
+	 * Sets the rows of the list and prepares their search text.
+	 *
+	 * @param rows An array of row structs; each gets a __text field.
+	 *
+	 * @return Nothing.
+	 */
 	function setRows( rows ) {
 		variables.rows = arguments.rows;
 		for ( var r in variables.rows ) r.__text = searchText( r );
@@ -59,6 +124,11 @@ class ListPage {
 		variables.loaded = true;
 	}
 
+	/**
+	 * Loads the rows from the provider (with the search query when the provider is live) and reapplies the filter.
+	 *
+	 * @return This object.
+	 */
 	function load() {
 		variables.lastLoad = variables.tickNow;
 		setRows( variables.p.load( variables.query ) );
@@ -67,6 +137,11 @@ class ListPage {
 	}
 
 	// Reloads the rows without losing the place: the cursor stays on the same row when it has an `id` that still exists.
+	/**
+	 * Reloads the rows without losing the place: the cursor stays on the same row when it has an id that still exists, otherwise on the same position.
+	 *
+	 * @return Nothing.
+	 */
 	function reloadKeepingCursor() {
 		var sel = variables.list.selected();
 		var keepId = !isSimpleValue( sel ) && structKeyExists( sel, "id" ) ? sel.id : "";
@@ -79,12 +154,26 @@ class ListPage {
 		variables.list.select( was );
 	}
 
+	/**
+	 * Finds the action bound to a key and runs it on the selected row.
+	 *
+	 * @param key The key name.
+	 *
+	 * @return The intent the action returns, or an empty struct when no action matches or no row is selected.
+	 */
 	function intentFor( key ) {
 		var row = variables.list.selected();
 		for ( var a in variables.p.actions() ) if ( compare( a.key, arguments.key ) == 0 ) return isSimpleValue( row ) ? {} : a.run( row );
 		return {};
 	}
 
+	/**
+	 * Handles a key: while typing it edits the filter or search; otherwise it moves the cursor, starts typing, reloads or runs an action.
+	 *
+	 * @param key The key name.
+	 *
+	 * @return An intent for the runner, or an empty struct.
+	 */
 	function onKey( key ) {
 		var k = arguments.key;
 		if ( variables.mode != "list" ) {
@@ -116,16 +205,51 @@ class ListPage {
 		return intentFor( k );
 	}
 
+	/**
+	 * Handles a click: a row selects it, an action button runs the action.
+	 *
+	 * @param hit The region clicked, a struct with kind ("row" or "action") and n.
+	 *
+	 * @return An intent for the runner, or an empty struct.
+	 */
 	function act( hit ) {
 		if ( arguments.hit.kind == "row" ) { variables.list.select( arguments.hit.n ); return {}; }
 		if ( arguments.hit.kind == "action" ) return intentFor( variables.p.actions()[ arguments.hit.n ].key );
 		return {};
 	}
 
+	/**
+	 * Moves the cursor three rows for a scroll.
+	 *
+	 * @param dir "up" or anything else for down.
+	 *
+	 * @return An empty struct.
+	 */
 	function onScroll( dir ) { variables.list.move( arguments.dir == "up" ? -3 : 3 ); return {}; }
 
+	/**
+	 * Fits text to a width: cut (leaving a trailing space) when too long, padded with spaces on the right when too short.
+	 *
+	 * @param s The text.
+	 * @param w The width in characters.
+	 *
+	 * @return The fitted text.
+	 */
 	function padText( s, w ) { var t = s & ""; return len( t ) >= w ? left( t, max( 0, w - 1 ) ) & " " : t & repeatString( " ", w - len( t ) ); }
 
+	/**
+	 * Draws the page: title and hint, the table, the filter text, the detail box and the action buttons. It also reloads the rows when the provider asks to refresh every so many seconds.
+	 *
+	 * @param kit The drawing kit.
+	 * @param x The left column of the page area.
+	 * @param y The top row of the page area.
+	 * @param w The width of the area.
+	 * @param h The height of the area.
+	 * @param tick The current tick of the screen.
+	 * @param phase The animation phase for panel borders.
+	 *
+	 * @return Nothing.
+	 */
 	function paint( kit, x, y, w, h, tick, phase ) {
 		var k = arguments.kit;
 		var C = function( n ) { return k.color( n ); };
