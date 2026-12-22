@@ -12,11 +12,11 @@ stage="$(mktemp -d)"
 trap 'rm -rf "$stage"' EXIT
 cp -r "$here/src/." "$stage/"
 sed -i "s/@@VERSION@@/$version/" "$stage/bxtry/Entry.bx"
-# MatchBox generates a cargo project under $TMPDIR/matchbox-fusion/app and builds it with --offline, so on a machine whose cargo cache
+# MatchBox generates a cargo project under $TMPDIR/matchbox-fusion/ENTRY/PID-N and builds it with --offline, so on a machine whose cargo cache
 # lacks its crates the first build fails: fetch them for that project and build once more
-fusion="${TMPDIR:-/tmp}/matchbox-fusion/app"
+fusion="${TMPDIR:-/tmp}/matchbox-fusion"
 if ! (cd "$stage" && "$mb" --target native --output bxos-try Main.bxs); then
-	proj="$(ls -td "$fusion"/*/ 2>/dev/null | head -1)"
+	proj="$(ls -td "$fusion"/*/*/ 2>/dev/null | head -1 || true)"
 	[[ -n "$proj" && -f "$proj/Cargo.toml" ]] || { echo "build: MatchBox failed and left no cargo project to fetch for" >&2; exit 1; }
 	echo "build: fetching the crates of $proj, then building again"
 	cargo fetch --manifest-path "$proj/Cargo.toml"
