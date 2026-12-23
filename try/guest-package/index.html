@@ -237,12 +237,12 @@
 		
 		
 		
-			<details class="bxsites-toc-mobile toc-mobile d-xl-none"><summary class="toc-mobile__summary"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4v16"/><path d="M6 8h6"/><path d="M6 14h9"/><path d="M6 20h4"/></svg> On this page</summary><ul class="list-unstyled"><li class="toc-level-2"><a href="#what-it-is-for">What it is for</a></li><li class="toc-level-2"><a href="#rules">Rules</a></li><li class="toc-level-2"><a href="#where-it-lives">Where it lives</a></li><li class="toc-level-2"><a href="#bxos-extension-points-it-needs">BxOS extension points it needs</a></li><li class="toc-level-2"><a href="#host-settings">Host settings</a></li><li class="toc-level-2"><a href="#ports">Ports</a></li><li class="toc-level-2"><a href="#messages">Messages</a></li><li class="toc-level-2"><a href="#updates">Updates</a></li><li class="toc-level-2"><a href="#units">Units</a></li><li class="toc-level-2"><a href="#testing">Testing</a></li><li class="toc-level-2"><a href="#open-points">Open points</a></li></ul></details>
+			<details class="bxsites-toc-mobile toc-mobile d-xl-none"><summary class="toc-mobile__summary"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4v16"/><path d="M6 8h6"/><path d="M6 14h9"/><path d="M6 20h4"/></svg> On this page</summary><ul class="list-unstyled"><li class="toc-level-2"><a href="#what-it-is-for">What it is for</a></li><li class="toc-level-2"><a href="#rules">Rules</a></li><li class="toc-level-2"><a href="#where-it-lives">Where it lives</a></li><li class="toc-level-2"><a href="#how-it-is-built">How it is built</a></li><li class="toc-level-3"><a href="#commands">Commands</a></li><li class="toc-level-2"><a href="#bxos-extension-points-it-needs">BxOS extension points it needs</a></li><li class="toc-level-2"><a href="#host-settings">Host settings</a></li><li class="toc-level-2"><a href="#ports">Ports</a></li><li class="toc-level-2"><a href="#messages">Messages</a></li><li class="toc-level-3"><a href="#messages-by-port">Messages by port</a></li><li class="toc-level-2"><a href="#updates">Updates</a></li><li class="toc-level-2"><a href="#units">Units</a></li><li class="toc-level-2"><a href="#testing">Testing</a></li><li class="toc-level-2"><a href="#credits">Credits</a></li></ul></details>
 		
 
 		
 		<h1 id="guest-package-bxos-try"><a href="#guest-package-bxos-try" id="guest-package-bxos-try" name="guest-package-bxos-try" class="anchor"></a>Guest package: <code>bxos-try</code></h1>
-<p>Status: <strong>design.</strong></p>
+<p>Status: <strong>built</strong> (version 1.0.0-1). The Try BxOS app, the host half, is not built yet; CI plays the host (see <a href="#testing">Testing</a>).</p>
 <h2 id="what-it-is-for"><a href="#what-it-is-for" id="what-it-is-for" name="what-it-is-for" class="anchor"></a>What it is for</h2>
 <p>A virtual machine is a computer inside a computer, and on its own the two cannot talk. Copy text on Windows and paste in the machine: nothing happens. Change the time zone on the Mac: the machine does not notice.</p>
 <p>Each connection has two halves:</p>
@@ -260,13 +260,65 @@
 <li><strong>The guest is untrusted.</strong> The host checks every message it receives. The guest checks the host's messages too, because a bug is enough to send a bad one.</li>
 </ul>
 <h2 id="where-it-lives"><a href="#where-it-lives" id="where-it-lives" name="where-it-lives" class="anchor"></a>Where it lives</h2>
-<pre><code class="language-text">bx-os/try/guest/
-├── PKGBUILD             the package, for x86_64 and aarch64
-├── bxos-try.install     install and upgrade hooks
-├── files/               what the package installs, laid out as on disk (usr/...)
-└── tests/               package checks and protocol tests
+<p>It lives in the app's repository, <a href="https://github.com/ortus-boxlang/bx-os-try"><code>bx-os-try</code></a>, next to the host side of the same bridges:</p>
+<pre><code class="language-text">bx-os-try/
+├── src/guest/             the binary: BoxLang (bxtry/) plus a small Rust I/O module (native/io.rs); VERSION is pkgver-pkgrel
+├── tests/guest/           BoxLang tests with a fake host, the binary against a fake host, the bash one-shots
+├── packaging/bxos-try/    PKGBUILD, install hook, and what the package installs, laid out as on disk (files/usr/...)
+└── tools/                 build-guest.sh (compiles the binary with MatchBox), gen-commands.sh (the command index)
 </code></pre>
-<p>The <code>bx-os</code> CI builds it for both architectures, publishes it with the BxOS release, and the factory installs it into each image. The host app also carries the current one (see <a href="#updates">updates</a>).</p>
+<p>The <code>bx-os-try</code> CI compiles and tests the binary on both architectures, packages it, and publishes its own signed pacman repository, <code>[bxos-try]</code>, at <code>https://downloads.ortussolutions.com/ortussolutions/bxos/try/packages/$arch/</code> (the same key as <code>[bxos]</code>). The BxOS image factory adds that repository to each Try image and installs the package (with <code>v4l2loopback-dkms</code> for the camera), so machines also update it with <code>bxos update</code>. The host app also carries the current one (see <a href="#updates">updates</a>).</p>
+<h2 id="how-it-is-built"><a href="#how-it-is-built" id="how-it-is-built" name="how-it-is-built" class="anchor"></a>How it is built</h2>
+<p>Everything is one native program, <code>bxos-try</code>, compiled from BoxLang with MatchBox like <code>bxos</code> itself. Bridges must wait on several things at once (the port, a child like <code>wl-paste --watch</code>, Hyprland's event socket, a local socket), and MatchBox's own file reads block the whole program, so a small Rust module compiled into the binary (MatchBox Native Fusion) adds non-blocking descriptors with <code>poll(2)</code>: ports and unix sockets, child processes with pipes, line and frame buffering, and the three V4L2 calls the camera needs. Protocol, checks and policy are all BoxLang. The one-shots that only run system commands are bash.</p>
+<p>The source in <code>src/guest</code> follows the same layout as <code>bxos</code> in <code>src/bxos</code>:</p>
+<div class="bxsites-table-wrap"><table class="table">
+<thead>
+<tr><th>Folder</th><th>What it holds</th></tr>
+</thead>
+<tbody>
+<tr><td><code>Main.bxs</code>, <code>bxtry/Entry.bx</code></td><td>The one-line launcher and the router: words and flags in, an exit code out</td></tr>
+<tr><td><code>bxtry/commands/</code></td><td>One thin class per command (<code>host/Get.bx</code> is <code>bxos-try host get</code>), each with <code>describe()</code> and <code>run()</code></td></tr>
+<tr><td><code>bxtry/CommandIndex.bx</code>, <code>CommandFactory.bx</code></td><td>Generated by <code>tools/gen-commands.sh</code> from the command classes (CI runs it with <code>--check</code>)</td></tr>
+<tr><td><code>bxtry/core/</code></td><td>The bases: <code>BaseCommand</code>, <code>BaseModel</code>, <code>CommandInput</code>, <code>CommandRouter</code>, <code>CommandSchema</code>, and the bridge families below</td></tr>
+<tr><td><code>bxtry/models/</code></td><td>The work behind the commands: host settings, package install, status report, time zone, sudo approval, the local bridge client</td></tr>
+<tr><td><code>bxtry/bridges/</code></td><td>One class per port, each a few hooks on a bridge family, and <code>BridgeFactory</code></td></tr>
+<tr><td><code>bxtry/sources/</code></td><td>Line sources a bridge can watch: a child process, a unix socket</td></tr>
+<tr><td><code>bxtry/util/</code></td><td><code>Io</code> (every system call, so tests swap in a fake), <code>Wire</code> (the message format), <code>Port</code> (one port: hello, versions, payloads), <code>Checks</code>, <code>Cli</code>, <code>Exit</code></td></tr>
+<tr><td><code>native/io.rs</code></td><td><code>poll</code>, non-blocking reads and writes, spawn, unix sockets, V4L2</td></tr>
+</tbody>
+</table></div>
+<p>Every bridge extends <code>bxtry.core.BaseBridge</code>, the event loop with retry while the host is away, through one of four families:</p>
+<div class="bxsites-table-wrap"><table class="table">
+<thead>
+<tr><th>Family</th><th>For bridges that</th><th>Bridges</th></tr>
+</thead>
+<tbody>
+<tr><td><code>ReportBridge</code></td><td>Send a snapshot on hello and when it changes</td><td><code>status</code>, <code>display</code>, <code>awake</code></td></tr>
+<tr><td><code>ApplyBridge</code></td><td>Check one message type from the host and apply it</td><td><code>timezone</code>, <code>keyboard</code>, <code>battery</code></td></tr>
+<tr><td><code>PayloadBridge</code></td><td>Move bytes (each type declares its size limit)</td><td><code>clipboard</code>, <code>camera</code></td></tr>
+<tr><td><code>LocalBridge</code></td><td>Answer local requests on <code>$XDG_RUNTIME_DIR/bxos-try/NAME.sock</code></td><td><code>audio-devices</code>, <code>open</code></td></tr>
+</tbody>
+</table></div>
+<p>A new command is a class under <code>commands/</code> plus <code>gen-commands.sh</code>; a new bridge is a class on a family plus a line in <code>BridgeFactory</code>.</p>
+<h3 id="commands"><a href="#commands" id="commands" name="commands" class="anchor"></a>Commands</h3>
+<div class="bxsites-table-wrap" x-data="{ q: '' }"><input type="search" class="bxsites-table-filter" x-model="q" placeholder="Filter table..." aria-label="Filter table"><table class="table">
+<thead>
+<tr><th>Command</th><th>Does</th></tr>
+</thead>
+<tbody>
+<tr x-show="!q || $el.textContent.toLowerCase().includes( q.toLowerCase() )"><td><code>bxos-try host [--from=FILE]</code></td><td>Reads the credential, writes <code>host.json</code> (boot, root)</td></tr>
+<tr x-show="!q || $el.textContent.toLowerCase().includes( q.toLowerCase() )"><td><code>bxos-try host get KEY</code></td><td>Prints one setting (the bash one-shots use it)</td></tr>
+<tr x-show="!q || $el.textContent.toLowerCase().includes( q.toLowerCase() )"><td><code>bxos-try package-install</code></td><td>Installs a newer package from the app (boot, root)</td></tr>
+<tr x-show="!q || $el.textContent.toLowerCase().includes( q.toLowerCase() )"><td><code>bxos-try status [--json]</code></td><td>The status report</td></tr>
+<tr x-show="!q || $el.textContent.toLowerCase().includes( q.toLowerCase() )"><td><code>bxos-try bridge NAME [--port=PATH]</code></td><td>Runs one bridge; systemd starts them. <code>PATH</code> may be <code>unix:SOCKET</code></td></tr>
+<tr x-show="!q || $el.textContent.toLowerCase().includes( q.toLowerCase() )"><td><code>bxos-try open TARGET</code></td><td>Opens a link or a shared file on the host</td></tr>
+<tr x-show="!q || $el.textContent.toLowerCase().includes( q.toLowerCase() )"><td><code>bxos-try audio [list \| use output\|input ID]</code></td><td>The host's sound devices</td></tr>
+<tr x-show="!q || $el.textContent.toLowerCase().includes( q.toLowerCase() )"><td><code>bxos-try timezone follow on\|off</code></td><td>Follow the host's zone or not (root)</td></tr>
+<tr x-show="!q || $el.textContent.toLowerCase().includes( q.toLowerCase() )"><td><code>bxos-try auth on\|off\|status</code></td><td><code>sudo</code> approval on the host (root, opt in)</td></tr>
+<tr x-show="!q || $el.textContent.toLowerCase().includes( q.toLowerCase() )"><td><code>bxos-try help [COMMAND]</code></td><td>The commands, or one command's usage. <code>--help</code> works on every command</td></tr>
+</tbody>
+</table></div>
+<p>Every command takes <code>--json</code> and then prints the <code>bxos</code> envelope (<code>{ schema, command, version, ok, exit, data, warnings }</code>). Exit codes follow <code>bxos</code>: 0 ok, 1 no (<code>host get</code> of an unset key, <code>auth pam</code> refused), 2 usage, 4 precondition (a bridge is not running, a broken PAM file), 6 failed, 9 internal.</p>
 <h2 id="bxos-extension-points-it-needs"><a href="#bxos-extension-points-it-needs" id="bxos-extension-points-it-needs" name="bxos-extension-points-it-needs" class="anchor"></a>BxOS extension points it needs</h2>
 <p>BxOS has to offer these so <code>bxos-try</code> can add to it without editing BxOS files. Each one is a small BxOS change, useful beyond Try:</p>
 <div class="bxsites-table-wrap"><table class="table">
@@ -326,7 +378,8 @@
 <p>Files and folders use a shared folder (virtio-9p), not a port. Audio uses QEMU's audio device. The <code>camera</code> port also needs a v4l2loopback device in the guest.</p>
 <h2 id="messages"><a href="#messages" id="messages" name="messages" class="anchor"></a>Messages</h2>
 <ul>
-<li>One JSON object per line, UTF-8, at most 1 MiB per line (the <code>camera</code> and <code>clipboard</code> ports use framed binary payloads, defined with those bridges).</li>
+<li>One JSON object per line, UTF-8, at most 1 MiB per line.</li>
+<li>A message may carry <code>bytes</code>: exactly that many raw bytes follow its line (clipboard images and files, camera frames). Each port allows payloads only on the messages that need them, up to a size it sets; anything else closes the port, because the stream cannot be read past an unknown payload.</li>
 <li>Every message has <code>v</code> (the port's protocol version) and <code>type</code>.</li>
 <li>Both sides ignore fields and types they do not know, so either side can be newer.</li>
 <li>The first message on every port, from each side, is <code>hello</code>:</li>
@@ -337,7 +390,26 @@
 <p>The <code>status</code> report, sent at boot and after each change:</p>
 <pre><code class="language-json">{&quot;v&quot;:1,&quot;type&quot;:&quot;status&quot;,&quot;bxos&quot;:&quot;1.4.0&quot;,&quot;package&quot;:&quot;1.2.0-1&quot;,&quot;image&quot;:&quot;1.0.0&quot;,&quot;snapshot&quot;:&quot;2026-12-01&quot;,&quot;kernel&quot;:{&quot;running&quot;:&quot;6.18.3-arch1-1&quot;,&quot;installed&quot;:&quot;6.18.3-arch1-1&quot;},&quot;install&quot;:{&quot;result&quot;:&quot;ok&quot;,&quot;at&quot;:&quot;2026-12-11T10:02:00Z&quot;},&quot;desktop&quot;:&quot;ready&quot;}
 </code></pre>
-<p>The app shows it on the start menu and in diagnostics.</p>
+<p>The app shows it on the start menu and in diagnostics. It also lists <code>ports</code> (the bxos-try ports this machine has) and is sent again whenever it changes.</p>
+<h3 id="messages-by-port"><a href="#messages-by-port" id="messages-by-port" name="messages-by-port" class="anchor"></a>Messages by port</h3>
+<div class="bxsites-table-wrap" x-data="{ q: '' }"><input type="search" class="bxsites-table-filter" x-model="q" placeholder="Filter table..." aria-label="Filter table"><table class="table">
+<thead>
+<tr><th>Port</th><th>Messages</th></tr>
+</thead>
+<tbody>
+<tr x-show="!q || $el.textContent.toLowerCase().includes( q.toLowerCase() )"><td><code>status</code></td><td>guest: <code>status</code> (above)</td></tr>
+<tr x-show="!q || $el.textContent.toLowerCase().includes( q.toLowerCase() )"><td><code>clipboard</code></td><td>both: <code>text</code> {text}; <code>image</code> {mime: image/png} + bytes (32 MiB); <code>file</code> {name, index, count} + bytes, one per file (32 files, 64 MiB). What the host just set is not sent back</td></tr>
+<tr x-show="!q || $el.textContent.toLowerCase().includes( q.toLowerCase() )"><td><code>display</code></td><td>guest: <code>outputs</code> {outputs: [{name, x, y, width, height, scale, focused}]}, on hello and on Hyprland's monitor events</td></tr>
+<tr x-show="!q || $el.textContent.toLowerCase().includes( q.toLowerCase() )"><td><code>timezone</code></td><td>host: <code>zone</code> {zone}; set with <code>timedatectl</code> when it is an installed zone and following is on</td></tr>
+<tr x-show="!q || $el.textContent.toLowerCase().includes( q.toLowerCase() )"><td><code>keyboard</code></td><td>host: <code>layout</code> {layout, variant, model}; applied with <code>hyprctl eval</code>, the saved config untouched</td></tr>
+<tr x-show="!q || $el.textContent.toLowerCase().includes( q.toLowerCase() )"><td><code>battery</code></td><td>host: <code>battery</code> {present, percent, charging, ac}; written into the kernel's <code>test_power</code> module, loaded only when the host has a battery</td></tr>
+<tr x-show="!q || $el.textContent.toLowerCase().includes( q.toLowerCase() )"><td><code>awake</code></td><td>guest: <code>awake</code> {on}, true while a logind idle inhibitor blocks</td></tr>
+<tr x-show="!q || $el.textContent.toLowerCase().includes( q.toLowerCase() )"><td><code>audio-devices</code></td><td>host: <code>devices</code> {outputs, inputs: [{id, name, default}]}; guest: <code>use</code> {kind, id}</td></tr>
+<tr x-show="!q || $el.textContent.toLowerCase().includes( q.toLowerCase() )"><td><code>camera</code></td><td>guest: <code>start</code> {width, height, format: nv12} when an app opens Host Camera, <code>stop</code> when the last closes; host: <code>frame</code> {width, height} + one NV12 frame, moved to <code>/dev/video42</code> without passing through BoxLang</td></tr>
+<tr x-show="!q || $el.textContent.toLowerCase().includes( q.toLowerCase() )"><td><code>auth</code></td><td>guest: <code>request</code> {id, user, service, tty}; host: <code>result</code> {id, ok}. Remote logins are never sent; anything but an approval falls back to the password</td></tr>
+<tr x-show="!q || $el.textContent.toLowerCase().includes( q.toLowerCase() )"><td><code>open</code></td><td>guest: <code>open</code> {url} (http, https, mailto) or {path} (relative to the shared folder)</td></tr>
+</tbody>
+</table></div>
 <h2 id="updates"><a href="#updates" id="updates" name="updates" class="anchor"></a>Updates</h2>
 <ul>
 <li>The machine updates itself, package included, with <code>bxos update</code>.</li>
@@ -361,27 +433,31 @@
 <tr x-show="!q || $el.textContent.toLowerCase().includes( q.toLowerCase() )"><td><code>bxos-try-grow-root.service</code></td><td>system</td><td>Grows the root filesystem to the disk's size on first boot</td></tr>
 <tr x-show="!q || $el.textContent.toLowerCase().includes( q.toLowerCase() )"><td><code>bxos-try-clipboard.service</code></td><td>user</td><td>The clipboard bridge (wl-clipboard)</td></tr>
 <tr x-show="!q || $el.textContent.toLowerCase().includes( q.toLowerCase() )"><td><code>bxos-try-display.service</code></td><td>user</td><td>Reports the outputs from Hyprland</td></tr>
+<tr x-show="!q || $el.textContent.toLowerCase().includes( q.toLowerCase() )"><td><code>bxos-try-keyboard.service</code></td><td>user</td><td>Follows the host's layout</td></tr>
+<tr x-show="!q || $el.textContent.toLowerCase().includes( q.toLowerCase() )"><td><code>bxos-try-awake.service</code></td><td>user</td><td>Keeps the host awake while the machine is</td></tr>
+<tr x-show="!q || $el.textContent.toLowerCase().includes( q.toLowerCase() )"><td><code>bxos-try-audio-devices.service</code></td><td>user</td><td>The host's sound devices</td></tr>
+<tr x-show="!q || $el.textContent.toLowerCase().includes( q.toLowerCase() )"><td><code>bxos-try-open.service</code></td><td>user</td><td>Opens links and shared files on the host</td></tr>
 <tr x-show="!q || $el.textContent.toLowerCase().includes( q.toLowerCase() )"><td><code>bxos-try-folder-link.service</code></td><td>user</td><td>Links <code>~/NAME</code> to the shared folder</td></tr>
 <tr x-show="!q || $el.textContent.toLowerCase().includes( q.toLowerCase() )"><td><code>bxos-try-camera.service</code></td><td>user</td><td>Feeds frames to the loopback camera while it is in use</td></tr>
 </tbody>
 </table></div>
+<p>Each bridge unit starts only when its port exists (<code>ConditionPathExists</code>), so on real hardware or another hypervisor nothing runs. Presets turn the units on at install; udev rules (<code>70-bxos-try.rules</code>) give root the system ports and the logged-in user the desktop ones. The battery uses the kernel's own <code>test_power</code> module instead of a DKMS module. The shared folder is the 9p tag <code>bxostry.share</code>; the app's package folder is <code>bxostry.packages</code>.</p>
+<p><code>sudo</code> approval is the one change to a file the package does not own: <code>bxos-try auth on</code> adds one line to <code>/etc/pam.d/sudo</code> on request, <code>bxos-try auth off</code> (or removing the package) takes it out.</p>
 <h2 id="testing"><a href="#testing" id="testing" name="testing" class="anchor"></a>Testing</h2>
 <ul>
-<li>Package checks: installs on a clean image, owns no file another package owns, upgrades and removes cleanly, works offline.</li>
-<li>Protocol tests: each bridge's guest side against a recorded host, both ways, with bad input.</li>
-<li>A boot test in the factory CI: the image boots, the units start, the <code>status</code> report arrives.</li>
+<li><strong>BoxLang tests</strong> (<code>tests/guest/*_test.bxs</code> in <code>bx-os-try</code>, run from <code>src/guest</code>): the protocol, every bridge and the commands against a fake host and a fake system, both ways, with bad input (junk lines, wrong versions, oversized or unexpected payloads, paths and strings that try to escape).</li>
+<li><strong>The binary against a fake host</strong> (<code>native-test.sh</code>): the compiled <code>bxos-try</code> on both CPUs, talking over a unix socket: hello, the status report, a local request through a bridge, a refused payload, and <code>sudo</code> approval both ways.</li>
+<li><strong>The bash one-shots</strong> (<code>oneshots-test.sh</code>) with every system command faked.</li>
+<li><strong>A boot test</strong> in CI job 9: the image boots under KVM with the credential and a status port, <code>host.json</code> has the settings, the status port says hello and sends the report.</li>
 </ul>
-<h2 id="open-points"><a href="#open-points" id="open-points" name="open-points" class="anchor"></a>Open points</h2>
-<ul>
-<li>The exact framing of the binary payloads (clipboard images, files, camera).</li>
-<li>Which bridges ship in version 1 (proposed: status, clipboard, display, timezone, keyboard, shared folder, SSH; the rest follow).</li>
-</ul>
+<h2 id="credits"><a href="#credits" id="credits" name="credits" class="anchor"></a>Credits</h2>
+<p>The shape of this package (one virtio-serial port per bridge, a credential for host settings, a loopback camera, <code>pam_exec</code> for <code>sudo</code> approval) follows <a href="https://github.com/omacom/try-omarchy">Try Omarchy</a> (MIT). No code was copied: <code>bxos-try</code> is BoxLang with a small Rust module, written for BxOS.</p>
 
 	
 
 	
 	
-		<div class="page-meta"><a href="https://github.com/ortus-boxlang/bx-os/edit/development/docs/try/guest-package.md" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg> Edit this page</a><a href="/try/guest-package.md" download><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="M8 15v-3l1.5 2 1.5-2v3"/><path d="M14.5 12v4M13 15.5l1.5 1.5 1.5-1.5"/></svg> Download Markdown</a><span class="page-meta__item"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg> Last updated Dec 22, 2026, 9&#x3a;55&#x3a;19 AM</span><a href="https://github.com/ortus-boxlang/bx-os/issues/new?title=Issue%20with%3A%20Guest%20package&amp;body=Found%20on%3A%20https%3A%2F%2Fbxos.boxlang.io%2Ftry%2Fguest-package%2Findex.html" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg> Report an issue</a></div>
+		<div class="page-meta"><a href="https://github.com/ortus-boxlang/bx-os/edit/development/docs/try/guest-package.md" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg> Edit this page</a><a href="/try/guest-package.md" download><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="M8 15v-3l1.5 2 1.5-2v3"/><path d="M14.5 12v4M13 15.5l1.5 1.5 1.5-1.5"/></svg> Download Markdown</a><span class="page-meta__item"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg> Last updated Dec 23, 2026, 2&#x3a;31&#x3a;24 PM</span><a href="https://github.com/ortus-boxlang/bx-os/issues/new?title=Issue%20with%3A%20Guest%20package&amp;body=Found%20on%3A%20https%3A%2F%2Fbxos.boxlang.io%2Ftry%2Fguest-package%2Findex.html" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg> Report an issue</a></div>
 	
 </article>
 
@@ -425,7 +501,7 @@
 			
 			
 				<aside class="col-xl-2 toc-sidebar d-none d-xl-block">
-					<nav class="toc bxsites-toc mb-4" aria-label="On this page"><div class="toc-title bxsites-toc__title"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4v16"/><path d="M6 8h6"/><path d="M6 14h9"/><path d="M6 20h4"/></svg> On this page</div><ul class="list-unstyled"><li class="toc-level-2"><a href="#what-it-is-for">What it is for</a></li><li class="toc-level-2"><a href="#rules">Rules</a></li><li class="toc-level-2"><a href="#where-it-lives">Where it lives</a></li><li class="toc-level-2"><a href="#bxos-extension-points-it-needs">BxOS extension points it needs</a></li><li class="toc-level-2"><a href="#host-settings">Host settings</a></li><li class="toc-level-2"><a href="#ports">Ports</a></li><li class="toc-level-2"><a href="#messages">Messages</a></li><li class="toc-level-2"><a href="#updates">Updates</a></li><li class="toc-level-2"><a href="#units">Units</a></li><li class="toc-level-2"><a href="#testing">Testing</a></li><li class="toc-level-2"><a href="#open-points">Open points</a></li></ul></nav>
+					<nav class="toc bxsites-toc mb-4" aria-label="On this page"><div class="toc-title bxsites-toc__title"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4v16"/><path d="M6 8h6"/><path d="M6 14h9"/><path d="M6 20h4"/></svg> On this page</div><ul class="list-unstyled"><li class="toc-level-2"><a href="#what-it-is-for">What it is for</a></li><li class="toc-level-2"><a href="#rules">Rules</a></li><li class="toc-level-2"><a href="#where-it-lives">Where it lives</a></li><li class="toc-level-2"><a href="#how-it-is-built">How it is built</a></li><li class="toc-level-3"><a href="#commands">Commands</a></li><li class="toc-level-2"><a href="#bxos-extension-points-it-needs">BxOS extension points it needs</a></li><li class="toc-level-2"><a href="#host-settings">Host settings</a></li><li class="toc-level-2"><a href="#ports">Ports</a></li><li class="toc-level-2"><a href="#messages">Messages</a></li><li class="toc-level-3"><a href="#messages-by-port">Messages by port</a></li><li class="toc-level-2"><a href="#updates">Updates</a></li><li class="toc-level-2"><a href="#units">Units</a></li><li class="toc-level-2"><a href="#testing">Testing</a></li><li class="toc-level-2"><a href="#credits">Credits</a></li></ul></nav>
 				</aside>
 			
 		</div>
