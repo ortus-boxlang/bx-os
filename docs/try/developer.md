@@ -19,7 +19,7 @@ Try BxOS is BxOS in a virtual machine: a disk image with BxOS already installed,
 | The image job (`.github/workflows/try-images.yml`) to S3 | `bx-os` | Nightly when development moved, monthly, by hand, and with every release ([Releases](../developer/release-and-docs.md)) |
 | Setup and Security screenshots of a booted image (CI job 9) | `bx-os` | Built, runs on pull requests |
 | Monthly package copy and lock file, image signatures | `bx-os` | Designed only |
-| The guest package `bxos-try` (bridges inside the machine) | `bx-os/try/guest/` | Designed only |
+| The guest package `bxos-try` (bridges inside the machine) | `bx-os-try/src/guest/` | Built and tested |
 | The host app | `bx-os-try` | Designed only (README) |
 | The QEMU runtimes | `bx-os-try-windows`, `bx-os-try-mac` | Designed only (README) |
 
@@ -58,8 +58,8 @@ Solid parts on the left exist. The app, the runtimes and `bxos-try` on the right
 
 | Repository | Holds |
 | --- | --- |
-| `bx-os` | BxOS itself, full OS mode, first boot, the image factory, the image job, these docs, later `try/guest/` |
-| `bx-os-try` | The host app, one source for Windows and macOS |
+| `bx-os` | BxOS itself, full OS mode, first boot, the image factory, the image job, these docs |
+| `bx-os-try` | The host app, one source for Windows and macOS, and the guest package `bxos-try` |
 | `bx-os-try-windows` | QEMU for the Windows Hypervisor Platform, its graphics renderer and firmware |
 | `bx-os-try-mac` | QEMU for Apple's Hypervisor framework, patched VirGL and firmware |
 
