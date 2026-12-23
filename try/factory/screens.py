@@ -11,7 +11,9 @@
 # that differs from the desktop is kept as OUTDIR/sNN-security.png, and the frames from then on make OUTDIR/security.mp4.
 # Once the desktop is up it also checks BxOS as a VM guest (docs/try/vm-guests.md) through the QEMU guest agent: the agent answers (udev
 # started it), `bxos vm guest status` says kvm with its tools installed, a 9p share is listed and mounts with the right content, the SPICE
-# agent's socket is active when QEMU has SPICE, and the session hook ran. The results go to OUTDIR/guest.json.
+# agent's socket is active when QEMU has SPICE, and the session hook ran. It also checks bxos-try (docs/try/guest-package.md) as the Try app
+# would use it: the host settings arrive as the bxostry.host credential (SMBIOS type 11) and land in /run/bxos-try/host.json, and the
+# status port says hello and sends the status report. The results go to OUTDIR/guest.json.
 # Needs qemu-system-x86_64, OVMF, python3-pil and ffmpeg. Exit 0 when it got to the last page and every guest check passed, 1 otherwise.
 import base64, json, os, shutil, socket, subprocess, sys, threading, time
 from PIL import Image, ImageChops, ImageStat
@@ -119,7 +121,71 @@ class Qga:
 		return 124, "timed out"
 
 
-def guest_checks(qga_path, token, spice, out):
+class TryPort:
+	"""The host side of one bxos-try port (a QEMU socket chardev): JSON lines both ways."""
+
+	def __init__(self, path, wait=120):
+		self.s, self.buf = None, b""
+		start = time.time()
+		while time.time() - start < wait:
+			try:
+				s = socket.socket(socket.AF_UNIX)
+				s.connect(path)
+				self.s = s
+				return
+			except OSError:
+				time.sleep(2)
+
+	def read(self, kind, wait=120):
+		"""The next message of this type from the guest, or None."""
+		start = time.time()
+		while time.time() - start < wait:
+			while b"\n" in self.buf:
+				line, self.buf = self.buf.split(b"\n", 1)
+				try:
+					m = json.loads(line)
+				except ValueError:
+					continue
+				if isinstance(m, dict) and m.get("type") == kind:
+					return m
+			self.s.settimeout(max(1, wait - (time.time() - start)))
+			try:
+				chunk = self.s.recv(65536)
+			except OSError:
+				return None
+			if not chunk:
+				return None
+			self.buf += chunk
+		return None
+
+	def send(self, msg):
+		self.s.sendall((json.dumps(msg) + "\n").encode())
+
+
+def try_checks(g, status_path, check):
+	"""bxos-try: the credential reached host.json, and the status port talks."""
+	code, text = g.run(["/usr/bin/pacman", "-Q", "bxos-try"])
+	check("bxos-try is installed", code == 0, text)
+	if code != 0:
+		return
+	code, text = g.run(["/usr/bin/cat", "/run/bxos-try/host.json"])
+	try:
+		host = json.loads(text)
+	except ValueError:
+		host = {}
+	check("bxos-try host: the credential is in host.json", host.get("host") == "windows" and host.get("timezone") == "America/Chicago" and host.get("keyboard") == "us-intl", text)
+	port = TryPort(status_path)
+	hello = port.read("hello") if port.s else None
+	check("bxos-try status port: the guest says hello", bool(hello) and hello.get("side") == "guest", json.dumps(hello))
+	if hello:
+		port.send({"v": 1, "type": "hello", "side": "host", "package": "screens", "protocols": {"status": [1]}})
+		st = port.read("status")
+		check("bxos-try status port: the report arrives", bool(st) and bool(st.get("kernel", {}).get("running")) and "status" in st.get("ports", []), json.dumps(st))
+	code, text = g.run(["/usr/bin/bxos-try", "status", "--json"])
+	check("bxos-try status --json lists the status port", code == 0 and '"status"' in text, text)
+
+
+def guest_checks(qga_path, token, spice, out, status_path=None):
 	"""The VM guest checks; writes OUTDIR/guest.json and returns True when every one passed."""
 	results = []
 
@@ -151,6 +217,8 @@ def guest_checks(qga_path, token, spice, out):
 			check("the SPICE agent's socket is active (udev started it)", text.strip() == "active", text)
 		code, text = g.run(["/usr/bin/sh", "-c", "ls /home/*/.local/state/bxos/vm-guest-animations"])
 		check("the session hook ran at login (animations off once)", code == 0, text)
+		if status_path:
+			try_checks(g, status_path, check)
 	with open(os.path.join(out, "guest.json"), "w") as f:
 		json.dump(results, f, indent="\t")
 	return bool(results) and all(r["ok"] for r in results)
@@ -292,8 +360,14 @@ def main():
 		f.write(token + "\n")
 	spice = has_spice()
 	print("SPICE: " + ("yes" if spice else "no (the SPICE agent check is skipped)"))
+	# bxos-try as the Try app drives it: the host settings as a credential, and the status port
+	status_path = os.path.join(work, "try-status.sock")
+	creds = "bxostry.host=windows bxostry.keyboard=us bxostry.keyboard_variant=intl bxostry.timezone=America/Chicago bxostry.ssh=0"
 	guest = ["-device", "virtio-serial-pci", "-chardev", f"socket,path={qga_path},server=on,wait=off,id=qga0",
 			 "-device", "virtserialport,chardev=qga0,name=org.qemu.guest_agent.0",
+			 "-chardev", f"socket,path={status_path},server=on,wait=off,id=trystatus",
+			 "-device", "virtserialport,chardev=trystatus,name=io.bxos.try.status",
+			 "-smbios", "type=11,value=io.systemd.credential:bxostry.host=" + creds,
 			 "-virtfs", f"local,path={share},mount_tag=hostshare,security_model=none,readonly=on,id=hs0"]
 	if spice:
 		guest += ["-spice", "addr=127.0.0.1,port=5930,disable-ticketing=on", "-chardev", "spicevmc,id=vdagent0,name=vdagent",
@@ -337,7 +411,7 @@ def main():
 			return 1
 		print("Setup opened %d s after the boot" % (time.time() - start))
 		try:
-			guest_ok = guest_checks(qga_path, token, spice, out)
+			guest_ok = guest_checks(qga_path, token, spice, out, status_path)
 		except (OSError, ValueError, KeyError) as e:
 			print("guest: FAIL the checks stopped: %s" % e)
 		time.sleep(5)

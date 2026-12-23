@@ -46,8 +46,8 @@ Try BxOS app (Tauri + MatchBox, one source, built for Windows and macOS)
 
 | Repository | Holds |
 | --- | --- |
-| [`bx-os`](https://github.com/ortus-boxlang/bx-os) | These docs. Full OS mode and the first-boot step (in `src/`). The guest package (`try/guest/`). The image factory and the monthly job (`try/factory/`). |
-| [`bx-os-try`](https://github.com/ortus-boxlang/bx-os-try) | The host app: one source for both systems, its tests, and its release pipeline. |
+| [`bx-os`](https://github.com/ortus-boxlang/bx-os) | These docs. Full OS mode and the first-boot step (in `src/`). The image factory and the monthly job (`try/factory/`). |
+| [`bx-os-try`](https://github.com/ortus-boxlang/bx-os-try) | The host app: one source for both systems, its tests, and its release pipeline. The guest package `bxos-try` (`src/guest/`) and its `[bxos-try]` pacman repository. |
 | [`bx-os-try-windows`](https://github.com/ortus-boxlang/bx-os-try-windows) | The Windows virtual machine runtime: QEMU for the Windows Hypervisor Platform, the WINQ-EMU graphics renderer, firmware, their patches and their build. |
 | [`bx-os-try-mac`](https://github.com/ortus-boxlang/bx-os-try-mac) | The macOS virtual machine runtime: QEMU for Apple's Hypervisor framework, the patched VirGL renderer, firmware, their patches and their build. |
 

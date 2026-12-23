@@ -14,6 +14,7 @@
 #                             live mirror (MIRROR_AARCH64) and records SNAP only as the date of the package set
 #   PKG_URL=URL               the BxOS package repository ([bxos] in pacman.conf; the image keeps it): ghostty and xremap on aarch64
 #   PKG_DIR=PATH              optional: a folder of freshly built packages (scripts/build-packages.sh) used for this build instead of PKG_URL
+#   TRY_PKG_URL=URL           the Try guest package repository ([bxos-try], published by bx-os-try, signed with the same key as [bxos])
 #   IMAGE=1.0.0-snapshot      the image version: the BxOS version it ships (box.json, plus -snapshot from development); EDITION=try; SIZE=48G (sparse)
 #   IMAGE_BUILD=57            the image build id (the Try images run number); IMAGE_BUILT=2026-12-21T04:17:00Z the build date (default: now)
 #   IMAGE_COMMIT=abc1234      the bx-os commit the image and its bxos come from; BXOS_BUILD=1.0.0-snapshot+412 the bxos build it ships
@@ -32,6 +33,7 @@ SNAP=${SNAP:-2026/12/01}; IMAGE=${IMAGE:-$(sed -n 's/^[[:space:]]*"version":[[:s
 IMAGE_BUILD=${IMAGE_BUILD:-}; IMAGE_BUILT=${IMAGE_BUILT:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}; IMAGE_COMMIT=${IMAGE_COMMIT:-}; BXOS_BUILD=${BXOS_BUILD:-}
 ARCH=$(uname -m); REPO_ENV=""; BUILD_USER=bxos-build; BUILD_HOME=/home/$BUILD_USER
 PKG_URL=${PKG_URL:-https://downloads.ortussolutions.com/ortussolutions/bxos/packages}; PKG_DIR=${PKG_DIR:-}
+TRY_PKG_URL=${TRY_PKG_URL:-https://downloads.ortussolutions.com/ortussolutions/bxos/try/packages}
 # what differs between the two CPUs: where packages come from, the kernel package and file, the keyring and the UEFI loader
 case "$ARCH" in
 	x86_64) MIRROR="https://archive.archlinux.org/repos/$SNAP/\$repo/os/\$arch"; KERNEL=linux; KERNEL_FILE=vmlinuz-linux; KEYRING=archlinux; EFI_FILE=BOOTX64.EFI ;;
@@ -177,6 +179,43 @@ guest_tools() {
 	local u
 	for u in "${units[@]}"; do chroot_run systemctl enable "$u" >/dev/null 2>&1 || { echo "install: $u could not be enabled" >&2; return 1; }; done
 	echo "install: guest tools ${pkgs[*]}${units[*]:+; enabled ${units[*]}}"
+	try_guest
+}
+
+# add_try_repo: [bxos-try], the Try guest package's own repository (bx-os-try publishes it), in the image's pacman.conf, so Try machines
+# update bxos-try with the rest of the system. It is signed with the BxOS package key, which add_bxos_repo already trusted.
+add_try_repo() {
+	local level="Optional TrustAll"
+	[[ -s "$SRC/src/resources/keys/bxos-pkg.fpr" ]] && level="Required DatabaseOptional"
+	if ! curl -fsSI -m 20 -o /dev/null "$TRY_PKG_URL/$ARCH/bxos-try.db"; then
+		echo "install: the Try guest repository is not published at $TRY_PKG_URL/$ARCH yet"
+		return 0
+	fi
+	echo "Server = $TRY_PKG_URL/\$arch" > "$mnt/etc/pacman.d/bxos-try-mirrorlist"
+	awk '/^\[bxos-try\]/ { skip = 1; next } /^\[/ { skip = 0 } !skip { print }' "$mnt/etc/pacman.conf" > /tmp/pacman.conf.try
+	printf '\n[bxos-try]\nSigLevel = %s\nInclude = /etc/pacman.d/bxos-try-mirrorlist\n' "$level" >> /tmp/pacman.conf.try
+	install -m 644 /tmp/pacman.conf.try "$mnt/etc/pacman.conf"
+	chroot_run pacman -Sy --noconfirm >/dev/null || { echo "install: pacman cannot read the [bxos-try] repository ($TRY_PKG_URL)" >&2; return 1; }
+	echo "install: [bxos-try] from $TRY_PKG_URL (SigLevel $level)"
+}
+
+# try_guest: bxos-try, the Try app's guest side (docs/try/guest-package.md), from [bxos-try]; its install hook presets its units on. The
+# camera needs v4l2loopback, a DKMS module built here for the image's kernel: when that build fails the image goes on without the camera.
+try_guest() {
+	add_try_repo || return 1
+	if ! chroot_run pacman -Si bxos-try >/dev/null 2>&1; then
+		echo "install: no bxos-try in the repositories; the image has no Try app integration"
+		return 0
+	fi
+	chroot_run pacman -S --noconfirm --needed bxos-try >/dev/null || { echo "install: bxos-try did not install" >&2; return 1; }
+	echo "install: $(chroot_run pacman -Q bxos-try)"
+	local headers=linux-headers
+	[[ "$ARCH" == aarch64 ]] && headers=linux-aarch64-headers
+	if chroot_run pacman -S --noconfirm --needed "$headers" v4l2loopback-dkms >/dev/null 2>&1; then
+		echo "install: v4l2loopback-dkms (the host camera)"
+	else
+		echo "install: v4l2loopback-dkms did not build; the image has no host camera" >&2
+	fi
 }
 
 # limine.conf on the mounted ESP. Written before `bxos init` runs (phase_install), so the boot splash step finds it and adds `splash` to
