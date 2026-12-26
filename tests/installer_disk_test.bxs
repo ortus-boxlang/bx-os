@@ -1,0 +1,144 @@
+// The disk installer's readers (bxos.models.installer): hardware profiles from saved /proc, /sys, lspci and device tree samples under a
+// fake root, and the disks from saved lsblk output (a Windows dual-boot NVMe disk, the live USB, a small disk, a mounted disk).
+// Run from src/: (cd src && matchbox ../tests/installer_disk_test.bxs)
+testkit = new lib.Check( "installer disk" );
+
+answers = {};
+runner = function( argv, timeout ) {
+	line = argv.toList( " " );
+	best = "";
+	for ( k in answers ) if ( find( k, line ) && len( k ) > len( best ) ) best = k;
+	return len( best ) ? { exitCode: answers[ best ].code, timeout: false, output: answers[ best ].out } : { exitCode: 127, timeout: false, output: "" };
+};
+// a fake root with the files a machine would have
+function machine( files ) {
+	var root = testkit.tmp();
+	for ( var path in files ) {
+		directoryCreate( getDirectoryFromPath( root & path ), true, true );
+		fileWrite( root & path, files[ path ] );
+	}
+	return root;
+}
+nl = chr( 10 );
+tab = chr( 9 );
+
+// ---- the readers ----
+hw = new bxos.models.installer.InstallerHardware( runner, "/nonexistent" );
+intel = hw.parseCpu( "processor	: 0" & nl & "vendor_id	: GenuineIntel" & nl & "model name	: Intel(R) Core(TM) i9-9880H CPU @ 2.30GHz" & nl );
+testkit.check( "an Intel CPU gets intel-ucode", intel.vendor == "intel" && intel.microcode == "intel-ucode" && find( "i9-9880H", intel.model ) );
+amd = hw.parseCpu( "vendor_id	: AuthenticAMD" & nl & "model name	: AMD Ryzen 7 7840U" & nl );
+testkit.check( "an AMD CPU gets amd-ucode", amd.vendor == "amd" && amd.microcode == "amd-ucode" );
+apple = hw.parseCpu( "processor	: 0" & nl & "CPU implementer	: 0x61" & nl & "CPU part	: 0x022" & nl );
+testkit.check( "an Apple core is vendor apple with no microcode", apple.vendor == "apple" && apple.microcode == "" );
+arm = hw.parseCpu( "CPU implementer	: 0x41" & nl );
+testkit.check( "another ARM core is vendor arm", arm.vendor == "arm" );
+
+macLspci = "00:02.0 VGA compatible controller [0300]: Intel Corporation CoffeeLake-H GT2 [UHD Graphics 630] [8086:3e9b] (rev 02)" & nl
+& tab & "Kernel driver in use: i915" & nl
+& "01:00.0 VGA compatible controller [0300]: Advanced Micro Devices, Inc. [AMD/ATI] Navi 14 [Radeon RX 5500/5500M] [1002:7340] (rev c1)" & nl
+& tab & "Kernel driver in use: amdgpu" & nl
+& "04:00.0 Network controller [0280]: Broadcom Inc. and subsidiaries BCM4364 802.11ac Wireless Network Adapter [14e4:4464] (rev 04)" & nl
+& "05:00.0 Mass storage controller [0180]: Apple Inc. ANS2 NVMe Controller [106b:2005] (rev 01)" & nl
+& "05:00.1 Multimedia controller [0480]: Apple Inc. T2 Bridge Controller [106b:1801] (rev 01)" & nl;
+pci = hw.parseLspci( macLspci );
+testkit.check( "lspci: two GPUs with their drivers", pci.gpus.len() == 2 && pci.gpus[ 1 ].vendor == "intel" && pci.gpus[ 1 ].driver == "i915" && pci.gpus[ 2 ].vendor == "amd" && pci.gpus[ 2 ].id == "1002:7340" );
+testkit.check( "lspci: the model is the text between the class and the ids", pci.gpus[ 1 ].model == "Intel Corporation CoffeeLake-H GT2 [UHD Graphics 630]" );
+testkit.check( "lspci: Broadcom Wi-Fi needs firmware", pci.wifi.len() == 1 && pci.wifi[ 1 ].vendor == "broadcom" && pci.wifi[ 1 ].firmware_needed );
+testkit.check( "lspci: the T2 bridge is found", pci.t2 );
+testkit.check( "lspci: no T2 on a PC", !hw.parseLspci( "00:02.0 VGA compatible controller [0300]: Intel Corporation UHD [8086:9bc4]" & nl ).t2 );
+
+testkit.check( "profile: a PC", hw.profileFor( "x86_64", "intel", "LENOVO" ) == "pc" );
+testkit.check( "profile: an Intel Mac", hw.profileFor( "x86_64", "intel", "Apple Inc." ) == "intel-mac" );
+testkit.check( "profile: a T2 Mac", hw.profileFor( "x86_64", "intel", "Apple Inc.", "", true ) == "intel-mac-t2" );
+testkit.check( "profile: an ARM VM", hw.profileFor( "aarch64", "arm" ) == "arm-uefi" );
+testkit.check( "profile: Apple Silicon by its core", hw.profileFor( "aarch64", "apple" ) == "apple-silicon" );
+testkit.check( "profile: Apple Silicon by its device tree", hw.profileFor( "aarch64", "arm", "", "apple,j314s,apple,t6000,apple,arm-platform" ) == "apple-silicon" );
+
+// ---- whole machines ----
+answers = { "uname -m": { code: 0, out: "x86_64" & nl }, "lspci -nnk": { code: 0, out: macLspci }, "mokutil --sb-state": { code: 0, out: "SecureBoot disabled" & nl } };
+t2 = new bxos.models.installer.InstallerHardware( runner, machine( {
+			"/proc/cpuinfo": "vendor_id	: GenuineIntel" & nl & "model name	: Intel(R) Core(TM) i9-9880H CPU @ 2.30GHz" & nl,
+			"/proc/meminfo": "MemTotal:       16384000 kB" & nl,
+			"/sys/firmware/efi/fw_platform_size": "64",
+			"/sys/class/dmi/id/sys_vendor": "Apple Inc." & nl,
+			"/sys/class/dmi/id/product_name": "MacBookPro16,1" & nl
+		} ) ).detect();
+testkit.check( "T2 Mac: profile, model and T2", t2.profile == "intel-mac-t2" && t2.mac.model == "MacBookPro16,1" && t2.mac.t2 );
+testkit.check( "T2 Mac: UEFI, Secure Boot off, no TPM", t2.firmware == "uefi" && t2.secure_boot == false && !t2.tpm2 );
+testkit.check( "T2 Mac: memory from meminfo", t2.ram_mb == 16000 );
+testkit.check( "T2 Mac: notes for Startup Security and Wi-Fi", t2.notes.some( function( n ) { return find( "Startup Security Utility", n ); } ) && t2.notes.some( function( n ) { return find( "Wi-Fi needs firmware", n ); } ) );
+
+answers = { "uname -m": { code: 0, out: "x86_64" }, "lspci -nnk": { code: 0, out: "00:02.0 VGA compatible controller [0300]: Intel Corporation Raptor Lake-P [Iris Xe Graphics] [8086:a7a0] (rev 04)" & nl & "01:00.0 Network controller [0280]: Intel Corporation Raptor Lake PCH CNVi WiFi [8086:51f1] (rev 01)" & nl }, "mokutil --sb-state": { code: 0, out: "SecureBoot enabled" } };
+pc = new bxos.models.installer.InstallerHardware( runner, machine( {
+			"/proc/cpuinfo": "vendor_id	: GenuineIntel" & nl,
+			"/sys/firmware/efi/fw_platform_size": "64",
+			"/sys/class/tpm/tpm0/tpm_version_major": "2" & nl,
+			"/sys/class/dmi/id/sys_vendor": "Framework" & nl,
+			"/sys/class/dmi/id/product_name": "Laptop 13" & nl
+		} ) ).detect();
+testkit.check( "PC: profile pc, TPM 2.0, no Mac model", pc.profile == "pc" && pc.tpm2 && pc.mac.model == "" );
+testkit.check( "PC: Secure Boot on gives a note", pc.secure_boot == true && pc.notes.some( function( n ) { return find( "Secure Boot is on", n ); } ) );
+testkit.check( "PC: Intel Wi-Fi needs no firmware step", pc.wifi.len() == 1 && !pc.wifi[ 1 ].firmware_needed );
+
+answers = { "uname -m": { code: 0, out: "x86_64" } };
+bios = new bxos.models.installer.InstallerHardware( runner, machine( { "/proc/cpuinfo": "vendor_id	: AuthenticAMD" & nl } ) ).detect();
+testkit.check( "BIOS: firmware bios with a note, no lspci or mokutil is fine", bios.firmware == "bios" && bios.secure_boot == "unknown" && bios.gpus.len() == 0 && bios.notes.some( function( n ) { return find( "needs UEFI", n ); } ) );
+
+answers = { "uname -m": { code: 0, out: "aarch64" }, "lspci -nnk": { code: 0, out: "00:01.0 VGA compatible controller [0300]: Red Hat, Inc. Virtio 1.0 GPU [1af4:1050] (rev 01)" & nl } };
+armVm = new bxos.models.installer.InstallerHardware( runner, machine( { "/proc/cpuinfo": "CPU implementer	: 0x41" & nl, "/sys/firmware/efi/fw_platform_size": "64" } ) ).detect();
+testkit.check( "ARM VM: arm-uefi with a virtual GPU", armVm.profile == "arm-uefi" && armVm.gpus[ 1 ].vendor == "virtual" );
+
+answers = { "uname -m": { code: 0, out: "aarch64" } };
+m1 = new bxos.models.installer.InstallerHardware( runner, machine( { "/proc/cpuinfo": "CPU implementer	: 0x61" & nl, "/proc/device-tree/compatible": "apple,j293" & chr( 0 ) & "apple,t8103" & chr( 0 ) } ) ).detect();
+testkit.check( "Apple Silicon: profile and the macOS route note", m1.profile == "apple-silicon" && m1.notes.some( function( n ) { return find( "installs from macOS", n ); } ) );
+testkit.check( "hardwareCommand: exit ok with the profile line", new bxos.models.installer.InstallerHardware( runner, machine( { "/proc/cpuinfo": "CPU implementer	: 0x61" & nl } ) ).hardwareCommand().code == "ok" );
+
+// ---- disks ----
+gib = 1024 * 1024 * 1024;
+lsblk = {
+	blockdevices: [
+		{ name: "nvme0n1", path: "/dev/nvme0n1", model: "Samsung SSD 980 PRO 1TB", size: 1000204886016, tran: "nvme", rm: false, type: "disk", fstype: javacast( "null", "" ), mountpoints: [ javacast( "null", "" ) ], children: [
+				{ name: "nvme0n1p1", path: "/dev/nvme0n1p1", size: 104857600, type: "part", fstype: "vfat", label: "SYSTEM", parttype: "c12a7328-f81f-11d2-ba4b-00a0c93ec93b", partn: 1, start: 2048, mountpoints: [ javacast( "null", "" ) ] },
+				{ name: "nvme0n1p2", path: "/dev/nvme0n1p2", size: 16777216, type: "part", parttype: "e3c9e316-0b5c-4db8-817d-f92df00215ae", partn: 2, start: 206848, mountpoints: [ javacast( "null", "" ) ] },
+				{ name: "nvme0n1p3", path: "/dev/nvme0n1p3", size: 500 * gib, type: "part", fstype: "ntfs", label: "Windows", parttype: "ebd0a0a2-b9e5-4433-87c0-68b6b72699c7", partn: 3, start: 239616, mountpoints: [ javacast( "null", "" ) ] }
+			] },
+		{ name: "sda", path: "/dev/sda", model: "SanDisk Ultra", size: 64 * gib, tran: "usb", rm: true, type: "disk", fstype: "iso9660", label: "BXOS_202612", mountpoints: [ javacast( "null", "" ) ], children: [
+				{ name: "sda1", path: "/dev/sda1", size: 1500000000, type: "part", fstype: "iso9660", parttype: "", partn: 1, start: 64, mountpoints: [ "/run/archiso/bootmnt" ] }
+			] },
+		{ name: "sdb", path: "/dev/sdb", model: "Tiny", size: 16 * gib, tran: "sata", rm: false, type: "disk", mountpoints: [ javacast( "null", "" ) ] },
+		{ name: "sdc", path: "/dev/sdc", model: "Data", size: 256 * gib, tran: "sata", rm: false, type: "disk", children: [
+				{ name: "sdc1", path: "/dev/sdc1", size: 256 * gib - 2 * 1024 * 1024, type: "part", fstype: "ext4", parttype: "0fc63daf-8483-4772-8e79-3d69d8477de4", partn: 1, start: 2048, mountpoints: [ "/mnt/data" ] }
+			] },
+		{ name: "loop0", path: "/dev/loop0", size: 900000000, type: "loop", mountpoints: [ "/run/archiso/airootfs" ] },
+		{ name: "vda", size: 64 * gib, type: "disk" }
+	]
+};
+disks = new bxos.models.installer.InstallerDisks( runner ).parse( jsonSerialize( lsblk ) );
+names = disks.disks.map( function( d ) { return d.device; } );
+testkit.check( "disks: loop devices are left out", names.toList() == "/dev/nvme0n1,/dev/sda,/dev/sdb,/dev/sdc,/dev/vda" );
+nvme = disks.disks[ 1 ];
+testkit.check( "nvme: usable, with three partitions", nvme.usable && nvme.reason == "" && nvme.partitions.len() == 3 && nvme.transport == "nvme" );
+testkit.check( "nvme: the ESP is marked", nvme.partitions[ 1 ].esp && !nvme.partitions[ 3 ].esp );
+testkit.check( "nvme: Windows on the NTFS and recovery partitions", nvme.partitions[ 3 ].os == "windows" && nvme.partitions[ 2 ].os == "windows" && nvme.partitions[ 1 ].os == "" );
+testkit.check( "nvme: start in bytes from 512-byte sectors", nvme.partitions[ 3 ].start_bytes == 239616 * 512 );
+testkit.check( "nvme: the space after Windows is free", nvme.free.len() == 1 && nvme.free[ 1 ].start_bytes == 239616 * 512 + 500 * gib && nvme.free[ 1 ].size_bytes > 400 * gib );
+testkit.check( "live USB: not usable, says why", !disks.disks[ 2 ].usable && disks.disks[ 2 ].live_medium && disks.disks[ 2 ].removable && disks.disks[ 2 ].reason == "the installer is running from this disk" );
+testkit.check( "a 16 GiB disk is too small", !disks.disks[ 3 ].usable && disks.disks[ 3 ].reason == "smaller than 32 GiB" );
+testkit.check( "a mounted disk is in use", !disks.disks[ 4 ].usable && disks.disks[ 4 ].mounted && disks.disks[ 4 ].partitions[ 1 ].os == "linux" );
+vda = disks.disks[ 5 ];
+testkit.check( "a blank virtio disk: path and transport filled in, one free gap", vda.device == "/dev/vda" && vda.transport == "virtio" && vda.usable && vda.free.len() == 1 && vda.free[ 1 ].start_bytes == 1024 * 1024 );
+testkit.check( "an NTFS data partition with the basic data type is windows; FAT32 with it is not", new bxos.models.installer.InstallerDisks().osFor( "EBD0A0A2-B9E5-4433-87C0-68B6B72699C7", "vfat" ) == "" );
+testkit.check( "bad lsblk output gives no disks", new bxos.models.installer.InstallerDisks().parse( "nope" ).disks.len() == 0 );
+
+answers = { "lsblk": { code: 0, out: jsonSerialize( lsblk ) } };
+listed = new bxos.models.installer.InstallerDisks( runner ).disksCommand();
+testkit.check( "disksCommand: ok, one line per disk", listed.code == "ok" && listed.data.disks.len() == 5 && listed.lines.len() == 5 && find( "has: windows", listed.lines[ 1 ] ) && find( "not usable: the installer is running from this disk", listed.lines[ 2 ] ) );
+answers = {};
+testkit.check( "disksCommand: no lsblk is a precondition", new bxos.models.installer.InstallerDisks( runner ).disksCommand().code == "precondition" );
+
+// ---- the commands ----
+index = bxos.CommandIndex::all();
+testkit.check( "the index has installer hardware and installer disks", structKeyExists( index, "installer hardware" ) && structKeyExists( index, "installer disks" ) );
+testkit.check( "hardware usage", new bxos.commands.installer.Hardware( "", "installer hardware" ).usageLine() == "Usage: bxos installer hardware" );
+
+testkit.done();
