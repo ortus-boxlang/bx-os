@@ -59,8 +59,11 @@ for _ in $(seq 1 60); do [[ -S "$tmp/run/bxos/events.sock" ]] && break; sleep 0.
 grep -q '^[0-9-]* [0-9:.]* \[INFO\] \[bxos\] events: started$' "$tmp/home/.local/share/bxos/home/logs/bxos.log" || fail "the bus logs its start: $(cat "$tmp/home/.local/share/bxos/home/logs/bxos.log" 2>&1)"
 
 # the sources report: hyprland (after 2 s), udev, dbus, and a new file (the half-written .part file is not news)
-touch "$tmp/home/Downloads/a.iso" "$tmp/home/Downloads/b.part"
+# (the files source can start watching a moment after the socket appears: a.iso is made again each round until it has seen it)
+touch "$tmp/home/Downloads/b.part"
 for _ in $(seq 1 120); do
+	files="$(run "$binary" events --json | jq -r '.data.sources.files.events // 0')"
+	[[ "$files" -ge 1 ]] || { rm -f "$tmp/home/Downloads/a.iso"; touch "$tmp/home/Downloads/a.iso"; }
 	n="$(run "$binary" events --json | jq -r '.data.events // 0')"; [[ "$n" -ge 8 ]] && break; sleep 0.5
 done
 [[ "$n" -ge 8 ]] || fail "the sources gave $n events, not 8: $(run "$binary" events --json | jq -c .data.sources)"
