@@ -1,0 +1,123 @@
+/**
+ * The installer's answers file (COMMAND-CONTRACT 13.89): the one input of `bxos installer plan` and `apply`.
+ *
+ *   { version: 1, disk: { device, mode: erase|alongside|manual, shrink: { device, to_bytes }, partitions: [] },
+ *     encryption: { enabled, unlock: [passphrase, tpm2, fido2], passphrase_file, recovery_key },
+ *     account: { name, user, password_file }, locale: { language, keyboard, timezone }, hostname, profile }
+ *
+ * Secrets are never in the file: passphrase_file and password_file name files under /run/bxos-installer/. This class reads and
+ * checks the file and fills in the defaults; it never reads the secret files themselves.
+ */
+class extends="bxos.core.BaseModel" {
+	/** Where the secret files must live (tmpfs on the live system). */
+	variables.SECRET_DIR = "/run/bxos-installer/";
+	/** The profiles a file may name ("auto" takes the detected one). */
+	variables.PROFILES = [ "auto", "pc", "intel-mac", "intel-mac-t2", "arm-uefi", "apple-silicon" ];
+
+	/**
+	 * Builds the model.
+	 *
+	 * @return This object.
+	 */
+	function init() {
+		variables.out = outcome();
+		return this;
+	}
+
+	/**
+	 * Reads and checks an answers file.
+	 *
+	 * @param path The file's path.
+	 *
+	 * @return { ok, answers, errors }: answers has the defaults filled in; errors are sentences naming the field.
+	 */
+	struct function read( required string path ) {
+		if ( !len( arguments.path ) ) return { ok: false, answers: {}, errors: [ "--answers=FILE is required" ] };
+		if ( !fileExists( arguments.path ) ) return { ok: false, answers: {}, errors: [ "no answers file at " & arguments.path ] };
+		var text = fileRead( arguments.path );
+		if ( !isJSON( text ) ) return { ok: false, answers: {}, errors: [ "the answers file is not JSON" ] };
+		var data = jsonDeserialize( text );
+		if ( !isStruct( data ) ) return { ok: false, answers: {}, errors: [ "the answers file must be a JSON object" ] };
+		return check( data );
+	}
+
+	/**
+	 * A text field of a struct, "" when missing or not text.
+	 *
+	 * @param holder The struct.
+	 * @param key The field name.
+	 *
+	 * @return The text.
+	 */
+	string function text( required struct holder, required string key ) {
+		var v = arguments.holder[ arguments.key ] ?: "";
+		return isSimpleValue( v ) ? trim( toString( v ) ) : "";
+	}
+
+	/**
+	 * Whether a path names a file in the secret folder (no "..").
+	 *
+	 * @param path The path.
+	 *
+	 * @return True when it is under /run/bxos-installer/.
+	 */
+	boolean function isSecretPath( required string path ) {
+		return left( arguments.path, len( variables.SECRET_DIR ) ) == variables.SECRET_DIR && !find( "..", arguments.path ) && len( arguments.path ) > len( variables.SECRET_DIR );
+	}
+
+	/**
+	 * Checks answers and fills in the defaults (encryption on with a recovery key, profile auto, mode erase).
+	 *
+	 * @param data The parsed answers.
+	 *
+	 * @return { ok, answers, errors }.
+	 */
+	struct function check( required struct data ) {
+		var errors = [];
+		var a = duplicate( arguments.data );
+		if ( ( a.version ?: "" ) != 1 ) errors.append( "version must be 1" );
+
+		var disk = isStruct( a.disk ?: "" ) ? a.disk : {};
+		disk.mode = len( text( disk, "mode" ) ) ? text( disk, "mode" ) : "erase";
+		if ( !reFind( "^/dev/[A-Za-z0-9/_-]+$", text( disk, "device" ) ) ) errors.append( "disk.device must be a device path such as /dev/nvme0n1" );
+		if ( !listFind( "erase,alongside,manual", disk.mode ) ) errors.append( "disk.mode must be erase, alongside or manual" );
+		if ( disk.mode == "alongside" && structKeyExists( disk, "shrink" ) ) {
+			if ( !isStruct( disk.shrink ) || !reFind( "^/dev/", text( disk.shrink, "device" ) ) || !isNumeric( disk.shrink.to_bytes ?: "" ) || disk.shrink.to_bytes <= 0 ) errors.append( "disk.shrink needs a device and to_bytes" );
+		}
+		if ( disk.mode == "manual" && ( !isArray( disk.partitions ?: "" ) || !disk.partitions.len() ) ) errors.append( "disk.partitions lists the partitions in manual mode" );
+		if ( !isArray( disk.partitions ?: "" ) ) disk.partitions = [];
+		a.disk = disk;
+
+		var enc = isStruct( a.encryption ?: "" ) ? a.encryption : {};
+		if ( !structKeyExists( enc, "enabled" ) ) enc.enabled = true;
+		if ( !isBoolean( enc.enabled ) ) errors.append( "encryption.enabled must be true or false" );
+		if ( !structKeyExists( enc, "recovery_key" ) ) enc.recovery_key = true;
+		if ( !isArray( enc.unlock ?: "" ) ) enc.unlock = [ "passphrase" ];
+		for ( var u in enc.unlock ) if ( !isSimpleValue( u ) || !listFind( "passphrase,tpm2,fido2", u ) ) errors.append( "encryption.unlock takes passphrase, tpm2 and fido2" );
+		if ( isBoolean( enc.enabled ) && enc.enabled ) {
+			if ( !arrayFind( enc.unlock, "passphrase" ) ) errors.append( "encryption.unlock must include passphrase (the way back in when the TPM or key is not there)" );
+			if ( !isSecretPath( text( enc, "passphrase_file" ) ) ) errors.append( "encryption.passphrase_file must be a file under " & variables.SECRET_DIR );
+		}
+		a.encryption = enc;
+
+		var account = isStruct( a.account ?: "" ) ? a.account : {};
+		if ( !reFind( "^[a-z_][a-z0-9_-]{0,31}$", text( account, "user" ) ) || listFind( "root,bin,daemon,nobody", text( account, "user" ) ) ) errors.append( "account.user must be a lower-case user name (not root)" );
+		if ( !len( text( account, "name" ) ) ) account.name = text( account, "user" );
+		if ( !isSecretPath( text( account, "password_file" ) ) ) errors.append( "account.password_file must be a file under " & variables.SECRET_DIR );
+		a.account = account;
+
+		var locale = isStruct( a.locale ?: "" ) ? a.locale : {};
+		if ( !len( text( locale, "language" ) ) ) locale.language = "en_US.UTF-8";
+		if ( !len( text( locale, "keyboard" ) ) ) locale.keyboard = "us";
+		if ( !len( text( locale, "timezone" ) ) ) locale.timezone = "UTC";
+		if ( !reFind( "^[A-Za-z_]+(\.UTF-8)?$", text( locale, "language" ) ) ) errors.append( "locale.language looks like en_US.UTF-8" );
+		if ( !reFind( "^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*$", text( locale, "timezone" ) ) ) errors.append( "locale.timezone looks like America/Chicago" );
+		a.locale = locale;
+
+		if ( !len( text( a, "hostname" ) ) ) a.hostname = "bxos";
+		if ( !reFind( "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$", text( a, "hostname" ) ) ) errors.append( "hostname takes lower-case letters, digits and dashes" );
+		if ( !len( text( a, "profile" ) ) ) a.profile = "auto";
+		if ( !arrayFind( variables.PROFILES, text( a, "profile" ) ) ) errors.append( "profile must be auto or one of " & variables.PROFILES.toList( ", " ) );
+		return { ok: !errors.len(), answers: a, errors: errors };
+	}
+}

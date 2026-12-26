@@ -141,4 +141,96 @@ index = bxos.CommandIndex::all();
 testkit.check( "the index has installer hardware and installer disks", structKeyExists( index, "installer hardware" ) && structKeyExists( index, "installer disks" ) );
 testkit.check( "hardware usage", new bxos.commands.installer.Hardware( "", "installer hardware" ).usageLine() == "Usage: bxos installer hardware" );
 
+// ---- the answers file ----
+ans = new bxos.models.installer.InstallerAnswers();
+good = { version: 1, disk: { device: "/dev/nvme0n1", mode: "erase" }, encryption: { enabled: true, unlock: [ "passphrase", "tpm2" ], passphrase_file: "/run/bxos-installer/disk-pass" }, account: { name: "Sam Demo", user: "sam", password_file: "/run/bxos-installer/user-pass" }, locale: { language: "en_US.UTF-8", keyboard: "us", timezone: "America/Chicago" }, hostname: "sam-bxos" };
+ok = ans.check( good );
+testkit.check( "answers: a good file passes", ok.ok && ok.errors.len() == 0 );
+testkit.check( "answers: defaults filled in (recovery key, profile auto)", ok.answers.encryption.recovery_key == true && ok.answers.profile == "auto" );
+minimal = ans.check( { version: 1, disk: { device: "/dev/vda" }, encryption: { passphrase_file: "/run/bxos-installer/p" }, account: { user: "sam", password_file: "/run/bxos-installer/u" } } );
+testkit.check( "answers: a minimal file gets erase, encryption on, locale and hostname defaults", minimal.ok && minimal.answers.disk.mode == "erase" && minimal.answers.encryption.enabled == true && minimal.answers.encryption.unlock.toList() == "passphrase" && minimal.answers.locale.timezone == "UTC" && minimal.answers.hostname == "bxos" && minimal.answers.account.name == "sam" );
+bad = duplicate( good );
+bad.version = 2;
+bad.account.user = "root";
+bad.account.password_file = "/tmp/pass";
+bad.encryption.unlock = [ "tpm2" ];
+bad.hostname = "Bad Name";
+bad.disk.mode = "wipe";
+errs = ans.check( bad ).errors.toList( "|" );
+testkit.check( "answers: version, user, secret path, passphrase required, hostname and mode are each named", find( "version must be 1", errs ) && find( "account.user", errs ) && find( "account.password_file", errs ) && find( "must include passphrase", errs ) && find( "hostname", errs ) && find( "disk.mode", errs ) );
+sneaky = duplicate( good );
+sneaky.encryption.passphrase_file = "/run/bxos-installer/../../etc/shadow";
+testkit.check( "answers: a secret path with .. is refused", !ans.check( sneaky ).ok );
+plain = duplicate( good );
+plain.encryption = { enabled: false };
+testkit.check( "answers: encryption off needs no passphrase file", ans.check( plain ).ok );
+testkit.check( "answers: a missing file is an error", !ans.read( "/nonexistent/answers.json" ).ok );
+
+// ---- the plan ----
+planner = new bxos.models.installer.InstallerPlan( runner, "/nonexistent" );
+pcHw = { firmware: "uefi", tpm2: true, profile: "pc", cpu: { vendor: "amd", microcode: "amd-ucode" }, gpus: [ { vendor: "amd" } ], wifi: [] };
+erase = planner.build( ok.answers, pcHw, disks.disks );
+testkit.check( "plan: erase on the NVMe disk", erase.ok && erase.plan.mode == "erase" && erase.plan.disk == "/dev/nvme0n1" && erase.plan.partitions_after.len() == 2 );
+testkit.check( "plan: erase makes a 1 GiB ESP at 1 MiB and an encrypted btrfs root", erase.plan.partitions_after[ 1 ].role == "esp" && erase.plan.partitions_after[ 1 ].start_bytes == 1048576 && erase.plan.partitions_after[ 1 ].size_bytes == gib && erase.plan.partitions_after[ 2 ].fstype == "btrfs" && erase.plan.partitions_after[ 2 ].encrypted );
+testkit.check( "plan: erase warns that Windows goes", erase.plan.warnings.some( function( w ) { return find( "including the other systems", w ); } ) );
+stepIds = erase.plan.steps.map( function( s ) { return s.id; } ).toList();
+testkit.check( "plan: the steps in order, with encrypt and enroll", stepIds == "partition,format,encrypt,mount,base,install,skel,bootloader,enroll,account,finish,unmount" );
+testkit.check( "plan: AMD gets microcode, Mesa, Vulkan and the TPM library", erase.plan.packages.profile.toList() == "amd-ucode,mesa,vulkan-radeon,tpm2-tss" && arrayFind( erase.plan.packages.base, "cryptsetup" ) && arrayFind( erase.plan.packages.base, "linux" ) );
+noEnc = planner.build( ans.check( plain ).answers, pcHw, disks.disks );
+testkit.check( "plan: without encryption no encrypt step, no cryptsetup, a warning", noEnc.ok && !noEnc.plan.steps.some( function( s ) { return s.id == "encrypt"; } ) && !arrayFind( noEnc.plan.packages.base, "cryptsetup" ) && noEnc.plan.warnings.some( function( w ) { return find( "not encrypted", w ); } ) );
+along = duplicate( ok.answers );
+along.disk.mode = "alongside";
+side = planner.build( along, pcHw, disks.disks );
+testkit.check( "plan: alongside keeps Windows and the ESP, adds root as partition 4 in the free space", side.ok && side.plan.partitions_after.len() == 4 && side.plan.partitions_after[ 3 ].keep && side.plan.partitions_after[ 4 ].role == "root" && side.plan.partitions_after[ 4 ].number == 4 && side.plan.partitions_after[ 4 ].start_bytes == nvme.free[ 1 ].start_bytes );
+testkit.check( "plan: alongside warns about a 100 MiB ESP", side.plan.warnings.some( function( w ) { return find( "EFI partition is small", w ); } ) );
+blank = duplicate( along );
+blank.disk.device = "/dev/vda";
+fresh = planner.build( blank, pcHw, disks.disks );
+testkit.check( "plan: alongside on a blank disk makes its own ESP", fresh.ok && fresh.plan.partitions_after[ 1 ].role == "esp" && !fresh.plan.partitions_after[ 1 ].keep && fresh.plan.partitions_after[ 2 ].role == "root" );
+t2Hw = { firmware: "uefi", tpm2: false, profile: "intel-mac-t2", cpu: { vendor: "intel", microcode: "intel-ucode" }, gpus: [ { vendor: "intel" }, { vendor: "amd" } ], wifi: [ { vendor: "broadcom" } ] };
+t2Ans = duplicate( ok.answers );
+t2Ans.encryption.unlock = [ "passphrase" ];
+t2Plan = planner.build( t2Ans, t2Hw, disks.disks );
+testkit.check( "plan: a T2 Mac gets linux-t2, its pieces and kernel options", t2Plan.ok && arrayFind( t2Plan.plan.packages.base, "linux-t2" ) && !arrayFind( t2Plan.plan.packages.base, "linux" ) && arrayFind( t2Plan.plan.packages.profile, "apple-t2-audio-config" ) && t2Plan.plan.kernel_options.toList( " " ) == "intel_iommu=on iommu=pt pm_async=off" );
+
+function refusal( answers, hwIn, msg ) {
+	var r = planner.build( answers, hwIn, disks.disks );
+	return !r.ok && r.code == "precondition" && find( msg, r.message );
+}
+testkit.check( "refused: tpm2 without a TPM", refusal( ok.answers, t2Hw, "no TPM 2.0" ) );
+biosHw = duplicate( pcHw );
+biosHw.firmware = "bios";
+testkit.check( "refused: BIOS", refusal( ok.answers, biosHw, "needs UEFI" ) );
+appleHw = duplicate( pcHw );
+appleHw.profile = "apple-silicon";
+testkit.check( "refused: Apple Silicon", refusal( ok.answers, appleHw, "install BxOS from macOS" ) );
+liveAns = duplicate( ok.answers );
+liveAns.disk.device = "/dev/sda";
+testkit.check( "refused: the live USB", refusal( liveAns, pcHw, "the installer is running from this disk" ) );
+noDisk = duplicate( ok.answers );
+noDisk.disk.device = "/dev/nvme9n9";
+testkit.check( "refused: an unknown disk", refusal( noDisk, pcHw, "no disk /dev/nvme9n9" ) );
+shrink = duplicate( along );
+shrink.disk.shrink = { device: "/dev/nvme0n1p3", to_bytes: 200 * gib };
+testkit.check( "refused: shrink is not available yet", refusal( shrink, pcHw, "shrinking a partition is not available yet" ) );
+manual = duplicate( ok.answers );
+manual.disk.mode = "manual";
+testkit.check( "refused: manual is not available yet", refusal( manual, pcHw, "manual partitioning is not available yet" ) );
+full = duplicate( lsblk );
+full.blockdevices[ 1 ].children[ 3 ].size = 1000204886016 - 239616 * 512 - 10 * gib;
+fullDisks = new bxos.models.installer.InstallerDisks( runner ).parse( jsonSerialize( full ) ).disks;
+testkit.check( "refused: alongside with too little free space", !planner.build( along, pcHw, fullDisks ).ok );
+
+// ---- plan as a command ----
+answersFile = testkit.tmp() & "/answers.json";
+fileWrite( answersFile, jsonSerialize( good ) );
+testkit.check( "planCommand: off the live system it is refused", new bxos.models.installer.InstallerPlan( runner, "/nonexistent" ).planCommand( answersFile ).code == "precondition" );
+fileWrite( answersFile & ".bad", "{" );
+testkit.check( "planCommand: a broken answers file is a usage error", new bxos.models.installer.InstallerPlan( runner, "/nonexistent" ).planCommand( answersFile & ".bad" ).code == "usage" );
+live = machine( { "/run/archiso/bootmnt/.keep": "", "/proc/cpuinfo": "vendor_id	: AuthenticAMD" & nl, "/sys/firmware/efi/fw_platform_size": "64", "/sys/class/tpm/tpm0/tpm_version_major": "2" } );
+answers = { "uname -m": { code: 0, out: "x86_64" }, "lsblk": { code: 0, out: jsonSerialize( lsblk ) }, "lspci -nnk": { code: 0, out: "00:02.0 VGA compatible controller [0300]: AMD Phoenix [1002:15bf]" & nl } };
+shown = new bxos.models.installer.InstallerPlan( runner, live ).planCommand( answersFile );
+testkit.check( "planCommand: on the live system, the plan with its lines", shown.code == "ok" && shown.data.disk == "/dev/nvme0n1" && find( "Install BxOS on /dev/nvme0n1", shown.lines[ 1 ] ) && find( "Nothing was changed", shown.lines[ shown.lines.len() ] ) );
+testkit.check( "plan declares its usage and the answers flag", new bxos.commands.installer.Plan( "", "installer plan" ).describe().usage[ 1 ] == "installer plan --answers=FILE [--json]" && new bxos.commands.installer.Plan( "", "installer plan" ).describe().flags[ 1 ].name == "answers" );
+
 testkit.done();

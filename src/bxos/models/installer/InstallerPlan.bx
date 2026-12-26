@@ -1,0 +1,212 @@
+/**
+ * `bxos installer plan --answers=FILE`: the partitions, packages and steps `apply` would run (COMMAND-CONTRACT 13.89). Changes nothing.
+ *
+ *   { profile, disk, mode, encrypted, steps: [{ id, title, destructive }], partitions_after: [{ number, role, start_bytes, size_bytes,
+ *     fstype, encrypted, keep }], packages: { base, profile }, kernel_options, warnings }
+ *
+ * build() is pure (answers, hardware and disks in, the plan or a refusal out), so the tests give it saved machines.
+ * Refusals (exit 4): not a live installer system, BIOS, Apple Silicon, an unknown or unusable disk, too little space, tpm2 without a TPM.
+ * Used by bxos.commands.installer.Plan; it reports results and never prints or exits.
+ */
+class extends="bxos.core.BaseModel" {
+	/** The smallest root partition: 30 GiB. */
+	variables.MIN_ROOT = 30 * 1024 * 1024 * 1024;
+	/** The ESP our layout makes: 1 GiB, after 1 MiB of alignment. */
+	variables.ESP_BYTES = 1024 * 1024 * 1024;
+	variables.ALIGN = 1024 * 1024;
+
+	/**
+	 * Builds the model.
+	 *
+	 * @param runner A test runner (a function( argv, timeout )), or "" to run programs for real.
+	 * @param root The folder system files are read under ("" for the real system; a fixture folder in tests).
+	 *
+	 * @return This object.
+	 */
+	function init( runner = "", root = "" ) {
+		variables.out = outcome();
+		variables.runner = arguments.runner;
+		variables.root = arguments.root;
+		return this;
+	}
+
+	/**
+	 * Whether this is the live installer system (archiso made /run/archiso).
+	 *
+	 * @return True on the live ISO.
+	 */
+	boolean function isLive() {
+		return directoryExists( variables.root & "/run/archiso" );
+	}
+
+	/**
+	 * The packages a hardware profile adds.
+	 *
+	 * @param profile The profile name.
+	 * @param hw The hardware struct (cpu, gpus, wifi).
+	 * @param unlock The disk unlock methods.
+	 *
+	 * @return { base, profile, kernel_options }: base is what every install gets, profile what this machine adds.
+	 */
+	struct function packagesFor( required string profile, required struct hw, array unlock = [] ) {
+		var kernel = arguments.profile == "intel-mac-t2" ? "linux-t2" : ( arguments.profile == "arm-uefi" ? "linux-aarch64" : "linux" );
+		var base = [ "base", kernel, "linux-firmware", "mkinitcpio", "btrfs-progs", "cryptsetup", "limine", "efibootmgr", "snapper", "networkmanager", "sudo" ];
+		var extra = [];
+		var options = [];
+		if ( len( arguments.hw.cpu.microcode ?: "" ) && arguments.profile != "arm-uefi" ) extra.append( arguments.hw.cpu.microcode );
+		var gpuVendors = ( arguments.hw.gpus ?: [] ).map( function( g ) { return g.vendor; } );
+		if ( gpuVendors.len() ) extra.append( "mesa" );
+		if ( arrayFind( gpuVendors, "intel" ) ) extra.append( "vulkan-intel" );
+		if ( arrayFind( gpuVendors, "amd" ) ) extra.append( "vulkan-radeon" );
+		if ( arrayFind( gpuVendors, "nvidia" ) ) extra.append( "nvidia-open" );
+		if ( arguments.profile == "intel-mac" && ( arguments.hw.wifi ?: [] ).some( function( w ) { return w.vendor == "broadcom"; } ) ) extra.append( "broadcom-wl" );
+		if ( arguments.profile == "intel-mac-t2" ) {
+			extra.append( [ "linux-t2-headers", "apple-t2-audio-config", "t2fanrd" ], true );
+			options = [ "intel_iommu=on", "iommu=pt", "pm_async=off" ];
+		}
+		if ( arrayFind( arguments.unlock, "tpm2" ) ) extra.append( "tpm2-tss" );
+		if ( arrayFind( arguments.unlock, "fido2" ) ) extra.append( "libfido2" );
+		return { base: base, profile: extra, kernel_options: options };
+	}
+
+	/**
+	 * The steps apply runs, in order.
+	 *
+	 * @param encrypted Whether the root is encrypted.
+	 * @param enroll Whether there is something to enroll (TPM2, FIDO2 or a recovery key).
+	 *
+	 * @return An array of { id, title, destructive }.
+	 */
+	array function steps( required boolean encrypted, required boolean enroll ) {
+		var list = [
+			{ id: "partition", title: "Partition the disk", destructive: true },
+			{ id: "format", title: "Format the new partitions", destructive: true }
+		];
+		if ( arguments.encrypted ) list.append( { id: "encrypt", title: "Encrypt the root partition (LUKS2)", destructive: true } );
+		list.append( [
+				{ id: "mount", title: "Mount the new system", destructive: false },
+				{ id: "base", title: "Install the base system", destructive: false },
+				{ id: "install", title: "Install BxOS", destructive: false },
+				{ id: "skel", title: "Set up the desktop", destructive: false },
+				{ id: "bootloader", title: "Install the Limine boot loader", destructive: false }
+			], true );
+		if ( arguments.encrypted && arguments.enroll ) list.append( { id: "enroll", title: "Add the TPM, security key and recovery key", destructive: false } );
+		list.append( [
+				{ id: "account", title: "Create your account", destructive: false },
+				{ id: "finish", title: "Finish", destructive: false },
+				{ id: "unmount", title: "Unmount", destructive: false }
+			], true );
+		return list;
+	}
+
+	/**
+	 * A refusal.
+	 *
+	 * @param message What is wrong, for people.
+	 *
+	 * @return { ok: false, code: "precondition", message }.
+	 */
+	struct function refuse( required string message ) {
+		return { ok: false, code: "precondition", message: arguments.message };
+	}
+
+	/**
+	 * Builds the plan.
+	 *
+	 * @param answers Checked answers (InstallerAnswers.check).
+	 * @param hw The hardware struct (InstallerHardware.detect).
+	 * @param disks The disks (InstallerDisks.parse().disks).
+	 *
+	 * @return { ok: true, plan } or { ok: false, code, message }.
+	 */
+	struct function build( required struct answers, required struct hw, required array disks ) {
+		var a = arguments.answers;
+		var profile = a.profile == "auto" ? arguments.hw.profile : a.profile;
+		if ( arguments.hw.firmware == "bios" ) return refuse( "this machine started in BIOS mode; BxOS needs UEFI" );
+		if ( profile == "apple-silicon" ) return refuse( "Apple Silicon Macs install BxOS from macOS, not from this installer" );
+		var found = arguments.disks.filter( function( d ) { return d.device == a.disk.device; } );
+		if ( !found.len() ) return refuse( "no disk " & a.disk.device & " (bxos installer disks lists them)" );
+		var disk = found[ 1 ];
+		if ( !disk.usable ) return refuse( disk.device & " cannot be used: " & disk.reason );
+		var enc = a.encryption.enabled;
+		if ( enc && arrayFind( a.encryption.unlock, "tpm2" ) && !arguments.hw.tpm2 ) return refuse( "tpm2 unlock was asked for, but this machine has no TPM 2.0" );
+
+		var parts = [];
+		var warnings = [];
+		if ( a.disk.mode == "erase" ) {
+			if ( disk.size_bytes - variables.ESP_BYTES - 2 * variables.ALIGN < variables.MIN_ROOT ) return refuse( disk.device & " is too small" );
+			parts.append( { number: 1, role: "esp", start_bytes: variables.ALIGN, size_bytes: variables.ESP_BYTES, fstype: "vfat", encrypted: false, keep: false } );
+			var rootStart = variables.ALIGN + variables.ESP_BYTES;
+			parts.append( { number: 2, role: "root", start_bytes: rootStart, size_bytes: disk.size_bytes - rootStart - variables.ALIGN, fstype: "btrfs", encrypted: enc, keep: false } );
+			if ( disk.partitions.some( function( p ) { return len( p.os ); } ) ) warnings.append( "erases everything on " & disk.device & ", including the other systems on it" );
+		} else if ( a.disk.mode == "alongside" ) {
+			var esps = disk.partitions.filter( function( p ) { return p.esp; } );
+			var gaps = duplicate( disk.free );
+			gaps.sort( function( x, y ) { return y.size_bytes > x.size_bytes ? 1 : ( y.size_bytes < x.size_bytes ? -1 : 0 ); } );
+			var gapNeed = variables.MIN_ROOT + ( esps.len() ? 0 : variables.ESP_BYTES );
+			if ( structKeyExists( a.disk, "shrink" ) ) return refuse( "shrinking a partition is not available yet: free some space first (Windows Disk Management, for example)" );
+			if ( !gaps.len() || gaps[ 1 ].size_bytes < gapNeed ) return refuse( "not enough free space on " & disk.device & " to install alongside (30 GiB needed)" );
+			var next = disk.partitions.reduce( function( acc, p ) { return max( acc, p.number ); }, 0 ) + 1;
+			for ( var p in disk.partitions ) parts.append( { number: p.number, role: p.esp ? "esp" : "other", start_bytes: p.start_bytes, size_bytes: p.size_bytes, fstype: p.fstype, encrypted: false, keep: true } );
+			var at = gaps[ 1 ].start_bytes;
+			var room = gaps[ 1 ].size_bytes;
+			if ( !esps.len() ) {
+				parts.append( { number: next++, role: "esp", start_bytes: at, size_bytes: variables.ESP_BYTES, fstype: "vfat", encrypted: false, keep: false } );
+				at += variables.ESP_BYTES;
+				room -= variables.ESP_BYTES;
+			} else if ( esps[ 1 ].size_bytes < 300 * 1024 * 1024 ) {
+				warnings.append( "the existing EFI partition is small (" & int( esps[ 1 ].size_bytes / 1048576 ) & " MiB): the kernel and boot files need about 150 MiB" );
+			}
+			parts.append( { number: next, role: "root", start_bytes: at, size_bytes: room, fstype: "btrfs", encrypted: enc, keep: false } );
+		} else {
+			return refuse( "manual partitioning is not available yet: use erase or alongside" );
+		}
+		var pk = packagesFor( profile, arguments.hw, enc ? a.encryption.unlock : [] );
+		if ( !enc ) pk.base = pk.base.filter( function( p ) { return p != "cryptsetup"; } );
+		var enroll = arrayFind( a.encryption.unlock, "tpm2" ) || arrayFind( a.encryption.unlock, "fido2" ) || a.encryption.recovery_key;
+		if ( !enc ) warnings.append( "the disk is not encrypted: anyone with the computer can read it" );
+		return {
+			ok: true,
+			plan: {
+				profile: profile,
+				disk: disk.device,
+				mode: a.disk.mode,
+				encrypted: enc,
+				unlock: enc ? a.encryption.unlock : [],
+				steps: steps( enc, enroll ),
+				partitions_after: parts,
+				packages: { base: pk.base, profile: pk.profile },
+				kernel_options: pk.kernel_options,
+				warnings: warnings
+			}
+		};
+	}
+
+	/**
+	 * `installer plan --answers=FILE`.
+	 *
+	 * @param answersPath The answers file.
+	 *
+	 * @return The recorded result: exit 0 with the plan, 2 for bad answers, 4 for a refusal.
+	 */
+	function planCommand( required string answersPath ) {
+		var read = new bxos.models.installer.InstallerAnswers().read( arguments.answersPath );
+		if ( !read.ok ) return variables.out.usage( "the answers file has problems: " & read.errors.toList( "; " ) );
+		if ( !isLive() ) return variables.out.precondition( "not a live installer system: start the BxOS installer from its USB stick" );
+		var hw = new bxos.models.installer.InstallerHardware( variables.runner, variables.root ).detect();
+		var disks = new bxos.models.installer.InstallerDisks( variables.runner ).list();
+		if ( !disks.available ) return variables.out.precondition( "lsblk did not answer, so the disks cannot be read" );
+		var built = build( read.answers, hw, disks.disks );
+		if ( !built.ok ) return variables.out.precondition( built.message );
+		var p = built.plan;
+		var lines = [ "Install BxOS on " & p.disk & " (" & p.mode & ", " & p.profile & ( p.encrypted ? ", encrypted" : ", not encrypted" ) & ")" ];
+		for ( var part in p.partitions_after ) {
+			if ( part.keep ) continue;
+			lines.append( "  new partition " & part.number & ": " & part.role & ", " & int( part.size_bytes / 1073741824 ) & " GiB" & ( part.encrypted ? ", LUKS2" : "" ) );
+		}
+		for ( var s in p.steps ) lines.append( "  " & ( s.destructive ? "! " : "- " ) & s.title );
+		for ( var w in p.warnings ) lines.append( "warning: " & w );
+		lines.append( "Nothing was changed. bxos installer apply --answers=FILE --yes runs it." );
+		return variables.out.say( "ok", p, false, lines );
+	}
+}
