@@ -1,0 +1,222 @@
+/**
+ * `bxos installer hardware`: what this machine is and which hardware profile the installer gives it (COMMAND-CONTRACT 13.89).
+ *
+ *   { arch, firmware: uefi|bios, secure_boot: true|false|"unknown", tpm2, cpu: { vendor, model, microcode },
+ *     gpus: [{ vendor, model, id, driver }], wifi: [{ vendor, model, id, driver, firmware_needed }],
+ *     mac: { model, t2 }, ram_mb, profile, notes }
+ *
+ * Profiles: pc, intel-mac, intel-mac-t2, arm-uefi, apple-silicon. The readers are pure (they take the text of /proc/cpuinfo,
+ * `lspci -nnk`, the DMI files and the device tree), and every file is read under a root folder, so the tests feed saved samples.
+ * Used by bxos.commands.installer.Hardware; it reports results and never prints or exits.
+ */
+class extends="bxos.core.BaseModel" {
+	/**
+	 * Builds the model.
+	 *
+	 * @param runner A test runner (a function( argv, timeout )), or "" to run programs for real.
+	 * @param root The folder the system files are read under ("" for the real /sys, /proc and /dev; a fixture folder in tests).
+	 *
+	 * @return This object.
+	 */
+	function init( runner = "", root = "" ) {
+		variables.out = outcome();
+		variables.proc = new bxos.util.Proc( arguments.runner );
+		variables.root = arguments.root;
+		return this;
+	}
+
+	/**
+	 * The text of a system file under the root folder.
+	 *
+	 * @param path The absolute path, for example /proc/cpuinfo.
+	 *
+	 * @return The text, or "" when the file does not exist or cannot be read.
+	 */
+	string function readSystem( required string path ) {
+		var full = variables.root & arguments.path;
+		try {
+			return fileExists( full ) ? fileRead( full ) : "";
+		} catch ( any e ) {
+			return "";
+		}
+	}
+
+	/**
+	 * Whether a system file or folder exists under the root folder.
+	 *
+	 * @param path The absolute path, for example /sys/firmware/efi.
+	 *
+	 * @return True when it exists.
+	 */
+	boolean function hasSystem( required string path ) {
+		var full = variables.root & arguments.path;
+		return fileExists( full ) || directoryExists( full );
+	}
+
+	/**
+	 * Reads the CPU vendor and model out of /proc/cpuinfo (x86_64 and aarch64).
+	 *
+	 * @param text The text of /proc/cpuinfo.
+	 *
+	 * @return { vendor: intel|amd|apple|arm|other, model, microcode: intel-ucode|amd-ucode|"" }.
+	 */
+	struct function parseCpu( required string text ) {
+		var cpu = { vendor: "other", model: "", microcode: "" };
+		for ( var line in listToArray( arguments.text, chr( 10 ) ) ) {
+			if ( !find( ":", line ) ) continue;
+			var key = trim( listFirst( line, ":" ) );
+			var value = trim( listRest( line, ":" ) );
+			if ( key == "vendor_id" && value == "GenuineIntel" ) cpu.vendor = "intel";
+			else if ( key == "vendor_id" && value == "AuthenticAMD" ) cpu.vendor = "amd";
+			else if ( key == "CPU implementer" ) cpu.vendor = lCase( value ) == "0x61" ? "apple" : "arm";
+			else if ( key == "model name" && !len( cpu.model ) ) cpu.model = value;
+		}
+		if ( cpu.vendor == "intel" ) cpu.microcode = "intel-ucode";
+		else if ( cpu.vendor == "amd" ) cpu.microcode = "amd-ucode";
+		return cpu;
+	}
+
+	/**
+	 * Names a PCI vendor id.
+	 *
+	 * @param id The four hex digits, for example 10de.
+	 *
+	 * @return nvidia, amd, intel, apple, broadcom, virtual (QEMU and virtio) or other.
+	 */
+	string function vendorName( required string id ) {
+		var names = { "10de": "nvidia", "1002": "amd", "8086": "intel", "106b": "apple", "14e4": "broadcom", "1af4": "virtual", "1234": "virtual", "1b36": "virtual", "15ad": "virtual" };
+		return names[ lCase( arguments.id ) ] ?: "other";
+	}
+
+	/**
+	 * Reads the devices of `lspci -nnk`: GPUs (classes 0300, 0302, 0380), Wi-Fi (0280) and the Apple T2 bridge (106b:1801 or 106b:1802).
+	 *
+	 * @param text The output of `lspci -nnk`.
+	 *
+	 * @return { gpus: [{ vendor, model, id, driver }], wifi: [{ vendor, model, id, driver, firmware_needed }], t2 }.
+	 */
+	struct function parseLspci( required string text ) {
+		var found = { gpus: [], wifi: [], t2: false };
+		var current = {};
+		for ( var line in listToArray( arguments.text, chr( 10 ) ) ) {
+			if ( left( line, 1 ) == chr( 9 ) || left( line, 1 ) == " " ) {
+				if ( structCount( current ) && findNoCase( "Kernel driver in use:", line ) ) current.driver = trim( listRest( line, ":" ) );
+				continue;
+			}
+			current = {};
+			var classMatch = reFind( "\[([0-9a-fA-F]{4})\]:", line, 1, true );
+			var idMatch = reFind( "\[([0-9a-fA-F]{4}):([0-9a-fA-F]{4})\]", line, 1, true );
+			if ( classMatch.pos[ 1 ] == 0 || idMatch.pos[ 1 ] == 0 ) continue;
+			var pciClass = mid( line, classMatch.pos[ 2 ], 4 );
+			var vendorId = lCase( mid( line, idMatch.pos[ 2 ], 4 ) );
+			var deviceId = lCase( mid( line, idMatch.pos[ 3 ], 4 ) );
+			var model = trim( reReplace( mid( line, classMatch.pos[ 1 ] + classMatch.len[ 1 ], idMatch.pos[ 1 ] - classMatch.pos[ 1 ] - classMatch.len[ 1 ] ), "\s+", " ", "all" ) );
+			if ( vendorId == "106b" && ( deviceId == "1801" || deviceId == "1802" ) ) found.t2 = true;
+			var row = { vendor: vendorName( vendorId ), model: model, id: vendorId & ":" & deviceId, driver: "" };
+			if ( listFind( "0300,0302,0380", pciClass ) ) {
+				found.gpus.append( row );
+				current = row;
+			} else if ( pciClass == "0280" ) {
+				row.firmware_needed = row.vendor == "broadcom";
+				found.wifi.append( row );
+				current = row;
+			}
+		}
+		return found;
+	}
+
+	/**
+	 * Picks the hardware profile.
+	 *
+	 * @param arch The CPU architecture (x86_64 or aarch64).
+	 * @param cpuVendor The vendor parseCpu() found.
+	 * @param sysVendor The DMI system vendor (/sys/class/dmi/id/sys_vendor), "" when there is none.
+	 * @param compatible The device tree's compatible string (/proc/device-tree/compatible), "" when there is none.
+	 * @param t2 Whether the Apple T2 bridge was found.
+	 *
+	 * @return pc, intel-mac, intel-mac-t2, arm-uefi or apple-silicon.
+	 */
+	string function profileFor( required string arch, required string cpuVendor, string sysVendor = "", string compatible = "", boolean t2 = false ) {
+		if ( arguments.arch == "aarch64" ) {
+			return ( arguments.cpuVendor == "apple" || findNoCase( "apple,", arguments.compatible ) ) ? "apple-silicon" : "arm-uefi";
+		}
+		if ( findNoCase( "Apple", arguments.sysVendor ) ) return arguments.t2 ? "intel-mac-t2" : "intel-mac";
+		return "pc";
+	}
+
+	/**
+	 * The plain lines the installer page shows under the hardware it found.
+	 *
+	 * @param hw The hardware struct (firmware, secure_boot, tpm2, profile, wifi).
+	 *
+	 * @return An array of sentences.
+	 */
+	array function notesFor( required struct hw ) {
+		var notes = [];
+		if ( arguments.hw.firmware == "bios" ) notes.append( "This machine started in legacy BIOS mode: BxOS needs UEFI. Turn on UEFI in the firmware settings." );
+		if ( arguments.hw.secure_boot == true ) notes.append( "Secure Boot is on: turn it off in the firmware settings to start BxOS." );
+		if ( !arguments.hw.tpm2 ) notes.append( "No TPM 2.0 found: the disk unlocks with a passphrase or a security key." );
+		if ( arguments.hw.profile == "intel-mac-t2" ) {
+			notes.append( "Mac with the T2 chip: in macOS Recovery, set Startup Security Utility to No Security and allow booting from external media." );
+			notes.append( "Wi-Fi needs firmware from macOS: use a cable or USB tethering until it is set up." );
+		} else if ( arguments.hw.profile == "intel-mac" && arguments.hw.wifi.some( function( w ) { return w.firmware_needed; } ) ) {
+			notes.append( "This Mac's Broadcom Wi-Fi needs its driver: it is installed with BxOS." );
+		} else if ( arguments.hw.profile == "apple-silicon" ) {
+			notes.append( "Apple Silicon Macs cannot start this installer: BxOS for these Macs installs from macOS." );
+		}
+		return notes;
+	}
+
+	/**
+	 * Reads this machine.
+	 *
+	 * @return The hardware struct described at the top of this class.
+	 */
+	struct function detect() {
+		var uname = variables.proc.exec( [ "uname", "-m" ], 10 );
+		var arch = uname.exitCode == 0 ? trim( uname.output ) : "unknown";
+		var cpu = parseCpu( readSystem( "/proc/cpuinfo" ) );
+		var lspci = variables.proc.exec( [ "lspci", "-nnk" ], 20 );
+		var pci = parseLspci( lspci.exitCode == 0 ? lspci.output : "" );
+		var secureBoot = "unknown";
+		var sb = variables.proc.exec( [ "mokutil", "--sb-state" ], 10 );
+		if ( findNoCase( "SecureBoot enabled", sb.output ) ) secureBoot = true;
+		else if ( findNoCase( "SecureBoot disabled", sb.output ) ) secureBoot = false;
+		var sysVendor = trim( readSystem( "/sys/class/dmi/id/sys_vendor" ) );
+		var product = trim( readSystem( "/sys/class/dmi/id/product_name" ) );
+		var compatible = replace( readSystem( "/proc/device-tree/compatible" ), chr( 0 ), ",", "all" );
+		var hw = {
+			arch: arch,
+			firmware: hasSystem( "/sys/firmware/efi" ) ? "uefi" : "bios",
+			secure_boot: secureBoot,
+			tpm2: trim( readSystem( "/sys/class/tpm/tpm0/tpm_version_major" ) ) == "2" || hasSystem( "/dev/tpmrm0" ),
+			cpu: cpu,
+			gpus: pci.gpus,
+			wifi: pci.wifi,
+			mac: { model: findNoCase( "Apple", sysVendor ) ? product : "", t2: pci.t2 },
+			ram_mb: new bxos.models.ai.AiHardware( variables.proc.runner() ).parseRamMb( readSystem( "/proc/meminfo" ) ),
+			profile: profileFor( arch, cpu.vendor, sysVendor, compatible, pci.t2 )
+		};
+		hw.notes = notesFor( hw );
+		return hw;
+	}
+
+	/**
+	 * `installer hardware`.
+	 *
+	 * @return The recorded result, exit 0.
+	 */
+	function hardwareCommand() {
+		var hw = detect();
+		var gpuNames = hw.gpus.map( function( g ) { return g.model; } );
+		var lines = [
+			"profile: " & hw.profile & ( len( hw.mac.model ) ? " (" & hw.mac.model & ")" : "" ),
+			"cpu: " & hw.arch & ", " & ( len( hw.cpu.model ) ? hw.cpu.model : hw.cpu.vendor ),
+			"firmware: " & hw.firmware & ", Secure Boot " & ( hw.secure_boot == true ? "on" : ( hw.secure_boot == false ? "off" : "unknown" ) ) & ", TPM 2.0 " & ( hw.tpm2 ? "yes" : "no" ),
+			"graphics: " & ( gpuNames.len() ? gpuNames.toList( "; " ) : "none found" ),
+			"memory: " & hw.ram_mb & " MB"
+		];
+		for ( var n in hw.notes ) lines.append( "note: " & n );
+		return variables.out.say( "ok", hw, false, lines );
+	}
+}

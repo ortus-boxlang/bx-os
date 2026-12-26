@@ -1,0 +1,227 @@
+/**
+ * `bxos installer disks`: the disks and partitions that could take BxOS (COMMAND-CONTRACT 13.89).
+ *
+ *   { disks: [{ device, model, size_bytes, transport, removable, live_medium, mounted,
+ *               partitions: [{ device, number, start_bytes, size_bytes, fstype, label, os, esp, resizable_to_bytes }],
+ *               free: [{ start_bytes, size_bytes }], usable, reason }] }
+ *
+ * From `lsblk -J -b`. The disk the live system started from, a mounted disk and a disk under 32 GiB are listed but not usable,
+ * each with its reason. Loop, ROM and zram devices are left out. resizable_to_bytes is filled in by the alongside mode later
+ * (it needs the resize tools); here it is always "".
+ * Used by bxos.commands.installer.Disks; it reports results and never prints or exits.
+ */
+class extends="bxos.core.BaseModel" {
+	/** The partition type GUIDs the installer recognizes. */
+	variables.ESP_TYPE = "c12a7328-f81f-11d2-ba4b-00a0c93ec93b";
+	variables.OS_TYPES = {
+		"ebd0a0a2-b9e5-4433-87c0-68b6b72699c7": "windows",
+		"de94bba4-06d1-4d40-a16a-bfd50179d6ac": "windows",
+		"e3c9e316-0b5c-4db8-817d-f92df00215ae": "windows",
+		"7c3457ef-0000-11aa-aa11-00306543ecac": "macos",
+		"48465300-0000-11aa-aa11-00306543ecac": "macos",
+		"0fc63daf-8483-4772-8e79-3d69d8477de4": "linux",
+		"4f68bce3-e8cd-4db1-96e7-fbcaf984b709": "linux",
+		"b921b045-1df0-41c3-af44-4c6f280d3fae": "linux",
+		"933ac7e1-2eb4-4f13-b844-0e14e2aef915": "linux"
+	};
+	/** The smallest disk the installer takes: 32 GiB. */
+	variables.MIN_BYTES = 32 * 1024 * 1024 * 1024;
+	/** Gaps smaller than this (1 MiB) are alignment, not free space. */
+	variables.MIN_GAP = 1024 * 1024;
+	/** Where archiso mounts the medium it started from. */
+	variables.LIVE_MOUNTS = [ "/run/archiso/bootmnt", "/run/archiso/img_dev" ];
+
+	/**
+	 * Builds the model.
+	 *
+	 * @param runner A test runner (a function( argv, timeout )), or "" to run programs for real.
+	 *
+	 * @return This object.
+	 */
+	function init( runner = "" ) {
+		variables.out = outcome();
+		variables.proc = new bxos.util.Proc( arguments.runner );
+		return this;
+	}
+
+	/**
+	 * A simple value of an lsblk field (lsblk writes null for empty ones).
+	 *
+	 * @param row The lsblk device.
+	 * @param key The field name.
+	 *
+	 * @return The value as a string, "" when it is missing or null.
+	 */
+	string function field( required struct row, required string key ) {
+		if ( !structKeyExists( arguments.row, arguments.key ) || isNull( arguments.row[ arguments.key ] ) ) return "";
+		var v = arguments.row[ arguments.key ];
+		return isSimpleValue( v ) ? toString( v ) : "";
+	}
+
+	/**
+	 * The mount points of an lsblk device (MOUNTPOINTS, or the older MOUNTPOINT).
+	 *
+	 * @param row The lsblk device.
+	 *
+	 * @return An array of paths.
+	 */
+	array function mounts( required struct row ) {
+		var list = [];
+		if ( isArray( arguments.row.mountpoints ?: "" ) ) {
+			for ( var m in arguments.row.mountpoints ) if ( !isNull( m ) && isSimpleValue( m ) && len( m ) ) list.append( m );
+		} else if ( len( field( arguments.row, "mountpoint" ) ) ) list.append( field( arguments.row, "mountpoint" ) );
+		return list;
+	}
+
+	/**
+	 * Names what a partition holds.
+	 *
+	 * @param partType The partition type GUID.
+	 * @param fstype The file system lsblk found.
+	 *
+	 * @return windows, macos, linux, or "" when it cannot be told.
+	 */
+	string function osFor( required string partType, string fstype = "" ) {
+		var t = lCase( arguments.partType );
+		if ( t == "ebd0a0a2-b9e5-4433-87c0-68b6b72699c7" && !listFindNoCase( "ntfs", arguments.fstype ) ) return "";
+		return variables.OS_TYPES[ t ] ?: "";
+	}
+
+	/**
+	 * The free gaps of a disk, from its partitions' start and size (GPT keeps 1 MiB at the start and 33 sectors at the end).
+	 *
+	 * @param sizeBytes The disk's size.
+	 * @param partitions The partitions, each with start_bytes and size_bytes.
+	 *
+	 * @return An array of { start_bytes, size_bytes }, gaps of 1 MiB or more.
+	 */
+	array function freeGaps( required numeric sizeBytes, required array partitions ) {
+		var sorted = duplicate( arguments.partitions );
+		sorted.sort( function( a, b ) { return compare( numberFormat( a.start_bytes, "000000000000000000" ), numberFormat( b.start_bytes, "000000000000000000" ) ); } );
+		var gaps = [];
+		var cursor = variables.MIN_GAP;
+		var last = arguments.sizeBytes - 33 * 512;
+		for ( var p in sorted ) {
+			if ( p.start_bytes - cursor >= variables.MIN_GAP ) gaps.append( { start_bytes: cursor, size_bytes: p.start_bytes - cursor } );
+			cursor = max( cursor, p.start_bytes + p.size_bytes );
+		}
+		if ( last - cursor >= variables.MIN_GAP ) gaps.append( { start_bytes: cursor, size_bytes: last - cursor } );
+		return gaps;
+	}
+
+	/**
+	 * Reads the disks out of `lsblk -J -b -o NAME,PATH,MODEL,SIZE,TRAN,RM,TYPE,FSTYPE,LABEL,PARTTYPE,PARTN,START,MOUNTPOINTS` output.
+	 *
+	 * @param text The JSON lsblk printed.
+	 *
+	 * @return { disks: [...] } as described at the top of this class.
+	 */
+	struct function parse( required string text ) {
+		var result = { disks: [] };
+		if ( !isJSON( arguments.text ) ) return result;
+		var j = jsonDeserialize( arguments.text );
+		if ( !isStruct( j ) || !isArray( j.blockdevices ?: "" ) ) return result;
+		for ( var d in j.blockdevices ) {
+			if ( !isStruct( d ) || field( d, "type" ) != "disk" ) continue;
+			var name = field( d, "name" );
+			if ( reFind( "^(loop|zram|sr|ram)", name ) ) continue;
+			var device = len( field( d, "path" ) ) ? field( d, "path" ) : "/dev/" & name;
+			var disk = {
+				device: device,
+				model: trim( field( d, "model" ) ),
+				size_bytes: val( field( d, "size" ) ),
+				transport: lCase( field( d, "tran" ) ),
+				removable: field( d, "rm" ) == "true" || field( d, "rm" ) == "1",
+				live_medium: false,
+				mounted: false,
+				partitions: [],
+				free: [],
+				usable: true,
+				reason: ""
+			};
+			if ( !len( disk.transport ) && reFind( "^vd", name ) ) disk.transport = "virtio";
+			if ( !len( disk.transport ) && reFind( "^mmcblk", name ) ) disk.transport = "mmc";
+			var all = [ d ];
+			if ( isArray( d.children ?: "" ) ) all.append( d.children, true );
+			for ( var row in all ) {
+				if ( !isStruct( row ) ) continue;
+				var mps = mounts( row );
+				for ( var m in mps ) {
+					if ( arrayFind( variables.LIVE_MOUNTS, m ) ) disk.live_medium = true;
+					else if ( m != "[SWAP]" ) disk.mounted = true;
+				}
+				if ( field( row, "fstype" ) == "iso9660" ) disk.live_medium = true;
+			}
+			for ( var c in ( isArray( d.children ?: "" ) ? d.children : [] ) ) {
+				if ( !isStruct( c ) || field( c, "type" ) != "part" ) continue;
+				var partType = lCase( field( c, "parttype" ) );
+				disk.partitions.append( {
+						device: len( field( c, "path" ) ) ? field( c, "path" ) : "/dev/" & field( c, "name" ),
+						number: val( field( c, "partn" ) ),
+						start_bytes: val( field( c, "start" ) ) * 512,
+						size_bytes: val( field( c, "size" ) ),
+						fstype: field( c, "fstype" ),
+						label: field( c, "label" ),
+						os: osFor( partType, field( c, "fstype" ) ),
+						esp: partType == variables.ESP_TYPE,
+						resizable_to_bytes: ""
+					} );
+			}
+			disk.free = freeGaps( disk.size_bytes, disk.partitions );
+			if ( disk.live_medium ) {
+				disk.usable = false;
+				disk.reason = "the installer is running from this disk";
+			} else if ( disk.mounted ) {
+				disk.usable = false;
+				disk.reason = "this disk is in use (mounted)";
+			} else if ( disk.size_bytes < variables.MIN_BYTES ) {
+				disk.usable = false;
+				disk.reason = "smaller than 32 GiB";
+			}
+			result.disks.append( disk );
+		}
+		return result;
+	}
+
+	/**
+	 * Reads this machine's disks.
+	 *
+	 * @return { available, disks } (available is false when lsblk is missing or fails).
+	 */
+	struct function list() {
+		var r = variables.proc.exec( [ "lsblk", "-J", "-b", "-o", "NAME,PATH,MODEL,SIZE,TRAN,RM,TYPE,FSTYPE,LABEL,PARTTYPE,PARTN,START,MOUNTPOINTS" ], 20 );
+		var d = parse( r.exitCode == 0 ? r.output : "" );
+		d.available = r.exitCode == 0;
+		return d;
+	}
+
+	/**
+	 * A size for people: GB with one decimal under 100, whole GB above.
+	 *
+	 * @param bytes The size in bytes.
+	 *
+	 * @return For example "512 GB" or "31.9 GB".
+	 */
+	string function sizeText( required numeric bytes ) {
+		var gb = arguments.bytes / 1000000000;
+		return ( gb < 100 ? numberFormat( gb, "0.0" ) : numberFormat( gb, "0" ) ) & " GB";
+	}
+
+	/**
+	 * `installer disks`.
+	 *
+	 * @return The recorded result, exit 0, or 4 when lsblk cannot be read.
+	 */
+	function disksCommand() {
+		var d = list();
+		if ( !d.available ) return variables.out.precondition( "lsblk did not answer, so the disks cannot be listed", false );
+		var lines = [];
+		if ( !d.disks.len() ) lines.append( "No disks found." );
+		for ( var disk in d.disks ) {
+			var oses = [];
+			for ( var p in disk.partitions ) if ( len( p.os ) && !arrayFind( oses, p.os ) ) oses.append( p.os );
+			lines.append( disk.device & "  " & sizeText( disk.size_bytes ) & "  " & ( len( disk.model ) ? disk.model : "disk" ) & ( len( disk.transport ) ? " (" & disk.transport & ")" : "" ) & ( oses.len() ? "  has: " & oses.toList( ", " ) : "" ) & ( disk.usable ? "" : "  not usable: " & disk.reason ) );
+		}
+		return variables.out.say( "ok", { disks: d.disks }, false, lines );
+	}
+}
