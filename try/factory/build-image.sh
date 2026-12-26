@@ -239,6 +239,40 @@ limine_conf() {
 	C
 }
 
+# After the install: the -debug packages (debug symbols only) and the packages that nothing needs any more (the build tools AUR builds
+# pulled in: go, nodejs, npm, yarn, cmake...) leave the image. Each round can free more, so it repeats until nothing is left.
+slim_packages() {
+	local dbg; dbg=$(chroot_run pacman -Qq | grep -- '-debug$' || true)
+	if [[ -n "$dbg" ]]; then echo "slim: removing debug packages: $(echo $dbg)"; chroot_run pacman -Rns --noconfirm $dbg >/dev/null || return 1; fi
+	local round orphans
+	for round in 1 2 3 4 5; do
+		orphans=$(chroot_run pacman -Qdtq || true)
+		[[ -z "$orphans" ]] && break
+		echo "slim: removing packages nothing needs: $(echo $orphans)"
+		chroot_run pacman -Rns --noconfirm $orphans >/dev/null || return 1
+	done
+}
+
+# The size report ($OUT/size-report.txt): the space used, the biggest packages and the biggest folders of the template home.
+# BUDGET_GB (default 8 for a Try image, 0 = no limit) fails the build when the image uses more, so it cannot grow unnoticed.
+size_report() {
+	local used_kb budget=${BUDGET_GB:-8} rep="$OUT/size-report.txt"
+	used_kb=$(df -k --output=used "$mnt" | tail -1 | tr -d ' ')
+	{
+		echo "BxOS $EDITION image $IMAGE (build $IMAGE_BUILD): $((used_kb / 1024)) MiB used on disk (compressed), $(chroot_run pacman -Q | wc -l) packages"
+		echo
+		echo "== the 40 biggest packages (installed size)"
+		chroot_run env LC_ALL=C pacman -Qi | awk '/^Name/{n=$3} /^Installed Size/{v=$4; u=$5; if(u=="KiB")v/=1024; if(u=="GiB")v*=1024; if(u=="B")v/=1048576; printf "%8.1f MiB  %s\n", v, n}' | sort -rn | head -40
+		echo
+		[[ -f "$OUT/size-home.txt" ]] && cat "$OUT/size-home.txt"
+	} > "$rep"
+	head -1 "$rep"
+	if [[ "$budget" != 0 ]] && (( used_kb > budget * 1024 * 1024 )); then
+		echo "finish: the image uses $((used_kb / 1024)) MiB, over the BUDGET_GB=$budget budget (see $rep)" >&2
+		return 1
+	fi
+}
+
 phase_install() {
 	log "install: the normal BxOS install and bxos init --defaults, as $BUILD_USER"
 	attach; mount_all
@@ -263,17 +297,22 @@ phase_install() {
 	local mbenv=""
 	if [[ -n "${MATCHBOX_FILE:-}" ]]; then install -m 755 "$MATCHBOX_FILE" "$mnt/var/tmp/bxos-src/matchbox"; mbenv="BXOS_MATCHBOX_FILE=/var/tmp/bxos-src/matchbox "; fi
 	chroot_run chown -R "$BUILD_USER:$BUILD_USER" /var/tmp/bxos-src
+	# AUR and PKGBUILD builds in the image make no -debug packages (they only hold debug symbols); finish removes this file again
+	install -d "$mnt/etc/makepkg.conf.d"; printf 'OPTIONS+=(!debug)\n' > "$mnt/etc/makepkg.conf.d/90-bxos-image.conf"
 	local inst=/var/tmp/bxos-src/bootstrap/install.sh
 	# the stages web-install.sh runs, in its order, then the wizard with the defaults
 	for st in "packages --yes" "toolchains --yes" "binary --yes --binary /var/tmp/bxos-src/bxos --force" "path --yes" "core --yes"; do
 		log "install.sh $st"
 		as_build "${REPO_ENV}${mbenv}bash $inst $st" > >(tee -a "$OUT/install.log" | tail -n 25) 2>&1 || { echo "install.sh $st failed (see $OUT/install.log)" >&2; return 1; }
 	done
-	log "bxos init --defaults --yes"
+	# a Try image (EDITION=try) leaves out the big apps Setup offers with one click (catalog image: false) and the extra JDKs
+	local initcmd="bxos init --defaults --yes"
+	[[ "$EDITION" == try ]] && initcmd="bxos init --defaults --edition=try --yes"
+	log "$initcmd"
 	# downloads from the archive can time out; a second run only redoes what failed. ALLOW_INIT_FAILURES=1 keeps going (test images only)
-	if ! as_build "${REPO_ENV}bxos init --defaults --yes" > >(tee -a "$OUT/init.log" | tail -n 40) 2>&1; then
+	if ! as_build "${REPO_ENV}$initcmd" > >(tee -a "$OUT/init.log" | tail -n 40) 2>&1; then
 		log "bxos init again (it failed once)"
-		if ! as_build "${REPO_ENV}bxos init --defaults --yes" > >(tee -a "$OUT/init.log" | tail -n 40) 2>&1; then
+		if ! as_build "${REPO_ENV}$initcmd" > >(tee -a "$OUT/init.log" | tail -n 40) 2>&1; then
 			echo "bxos init failed (see $OUT/init.log)" >&2
 			[[ "${ALLOW_INIT_FAILURES:-0}" == 1 ]] || return 1
 			echo "install: ALLOW_INIT_FAILURES=1, going on" >&2
@@ -282,6 +321,7 @@ phase_install() {
 	log "the full OS marker package"
 	as_build "cd /var/tmp/bxos-src/packaging/bxos-full-os && BXOS_EDITION=$EDITION BXOS_IMAGE=$IMAGE BXOS_SNAPSHOT=${SNAP//\//-} BXOS_IMAGE_BUILD=$IMAGE_BUILD BXOS_IMAGE_BUILT=$IMAGE_BUILT BXOS_IMAGE_COMMIT=$IMAGE_COMMIT BXOS_IMAGE_BXOS=$BXOS_BUILD PKGEXT=.pkg.tar.zst makepkg -f --noconfirm >/dev/null && sudo pacman -U --noconfirm ./bxos-full-os-*.pkg.tar.zst >/dev/null"
 	chroot_run cat /usr/lib/bxos/full-os.json
+	slim_packages || return 1
 	echo "install: $(chroot_run pacman -Q | wc -l) packages, $(df -h "$mnt" | tail -1 | awk '{print $3}') used"
 }
 
@@ -314,6 +354,7 @@ phase_skel() {
 	done < <(grep -rlI -e "$BUILD_USER" "$skel" 2>/dev/null)
 	sort -u -o "$list" "$list"
 	echo "skel: $(du -sh "$skel" | cut -f1), $(wc -l < "$list") files with @BXOS_HOME@ or @BXOS_USER@"
+	{ echo "== the template home (/etc/skel), biggest folders"; du -xh --max-depth=3 "$skel" 2>/dev/null | sort -rh | head -30 | sed "s#$skel#~#"; echo; } > "$OUT/size-home.txt"
 	# what still names the build user is a factory bug: list it and stop
 	local left; left=$(grep -rl -e "$BUILD_USER" "$skel" 2>/dev/null || true)
 	if [[ -n "$left" ]]; then echo "skel: these still name $BUILD_USER:"; echo "$left"; [[ "${ALLOW_LEFTOVERS:-0}" == 1 ]] || return 1; fi
@@ -356,7 +397,9 @@ phase_finish() {
 	Exec = /usr/bin/install -D -m 644 /usr/share/limine/$EFI_FILE /boot/EFI/BOOT/$EFI_FILE
 	H
 	[[ -s "$mnt/boot/$KERNEL_FILE" && -s "$mnt/boot/initramfs-linux.img" ]] || { echo "finish: no kernel or initramfs on the boot partition" >&2; return 1; }
+	rm -f "$mnt/etc/makepkg.conf.d/90-bxos-image.conf"
 	echo "finish: $(df -h "$mnt" | tail -1 | awk '{print $3}') used"
+	size_report || return 1
 	# the blocks of what the build deleted (the package cache, the build account, the sources) still hold their old bytes in the image file,
 	# and zstd would ship them: fstrim tells the loop device they are free, which punches holes in the sparse file (they compress to nothing)
 	sync

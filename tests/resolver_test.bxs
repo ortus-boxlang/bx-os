@@ -78,4 +78,17 @@ r = resolverClass.resolve( real, { rootFs: "ext4" } );
 testkit.check( "real: Btrfs Assistant is not in the default set on ext4, Timeshift is", !arrayFind( r.selected.map( function( a ) { return a.id; } ), "btrfs-assistant" ) && arrayFind( r.selected.map( function( a ) { return a.id; } ), "timeshift" ) );
 r = resolverClass.resolve( real, { rootFs: "btrfs" } );
 testkit.check( "real: on Btrfs both are", arrayFind( r.selected.map( function( a ) { return a.id; } ), "btrfs-assistant" ) && arrayFind( r.selected.map( function( a ) { return a.id; } ), "timeshift" ) );
+// edition try: apps marked image: false stay out of the default set and profiles, naming one still installs it
+imgFix = { profiles: [ { id: "containers" } ], apps: [ { id: "podman", tier: "default", source: "pacman", profiles: { containers: "default" } }, { id: "podman-desktop", tier: "default", source: "pacman", image: false, profiles: { containers: "default" } } ] };
+r = resolverClass.resolve( imgFix, { edition: "try" } );
+testkit.check( "image: a Try image leaves out image: false apps", idsOf( r ) == "podman" && reasonOf( r, "podman-desktop" ) == "not_in_image" );
+r = resolverClass.resolve( imgFix, {} );
+testkit.check( "image: a normal install keeps them", idsOf( r ) == "podman,podman-desktop" );
+r = resolverClass.resolve( imgFix, { profile: "containers", edition: "try" } );
+testkit.check( "image: profiles follow the same rule", idsOf( r ) == "podman" );
+r = resolverClass.resolve( imgFix, { ids: [ "podman-desktop" ], edition: "try" } );
+testkit.check( "image: naming the app installs it anyway", idsOf( r ) == "podman-desktop" );
+r = resolverClass.resolve( real, { edition: "try", rootFs: "btrfs" } );
+realIds = r.selected.map( function( a ) { return a.id; } );
+testkit.check( "real: a Try image keeps VS Code, Podman and Brave, leaves out OnlyOffice, Zoom, Slack, Beekeeper and Podman Desktop", arrayFind( realIds, "vscode" ) && arrayFind( realIds, "podman" ) && arrayFind( realIds, "brave" ) && !arrayFind( realIds, "onlyoffice" ) && !arrayFind( realIds, "zoom" ) && !arrayFind( realIds, "slack" ) && !arrayFind( realIds, "beekeeper-studio" ) && !arrayFind( realIds, "podman-desktop" ) );
 testkit.done( "resolver tests passed" );

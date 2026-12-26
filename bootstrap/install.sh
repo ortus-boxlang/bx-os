@@ -866,8 +866,11 @@ else
 	echo "yay: already installed"
 fi
 if tool_path rustup >/dev/null && [[ -z "$(tool_version rustc)" ]]; then
-	echo "Activating the stable Rust toolchain for your user"
+	echo "Activating the stable Rust toolchain for your user (minimal profile, plus rustfmt and clippy)"
+	# the minimal profile leaves out the offline docs (rust-docs, the biggest component); rustup doc is one `rustup component add rust-docs` away
+	rustup set profile minimal || true
 	rustup default "$RUST_CHANNEL" || { echo "rustup could not install the stable toolchain" >&2; exit 1; }
+	rustup component add rustfmt clippy || echo "rustup could not add rustfmt and clippy; add them later: rustup component add rustfmt clippy" >&2
 	[[ -n "$(tool_version rustc)" ]] || { echo "Rust is still not available after rustup default $RUST_CHANNEL" >&2; exit 1; }
 	changed=1
 else

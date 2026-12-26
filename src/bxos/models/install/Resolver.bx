@@ -6,8 +6,9 @@
  *     -> { mode, errors: [ text ], selected: [ app ], failed: [ { id, error } ], skipped: [ { id, reason } ] }
  *
  * mode: "ids" (named apps), "profile" (members of a profile) or "default" (the default tier).
- * Web apps pull in `brave` (see withBrowser). Skip reasons: optional, wrong_filesystem, unresolved, installed. Named apps ignore tier rules;
- * a named app that is `unresolved` is reported in `failed`. `errors` is non-empty on a usage problem
+ * Web apps pull in `brave` (see withBrowser). Skip reasons: optional, wrong_filesystem, not_in_image, unresolved, installed. Named apps ignore tier rules;
+ * a named app that is `unresolved` is reported in `failed`. `edition: "try"` (a Try image build) leaves out the apps marked `image: false`
+ * from the default set and profiles; naming one still installs it. `errors` is non-empty on a usage problem
  * (unknown id or profile, ids together with a profile); nothing is selected then.
  */
 class Resolver {
@@ -38,7 +39,7 @@ class Resolver {
 	 * Resolves a request against the catalog.
 	 *
 	 * @param cat The catalog: a struct with apps and profiles.
-	 * @param req The request: ids, profile, optional, rootFs (the root filesystem, for apps limited to some filesystems) and installed (a function that takes an app and returns true when it is installed).
+	 * @param req The request: ids, profile, optional, edition ("try" for a Try image, or ""), rootFs (the root filesystem, for apps limited to some filesystems) and installed (a function that takes an app and returns true when it is installed).
 	 *
 	 * @return A struct { mode, errors, selected, failed, skipped }; see the class comment.
 	 */
@@ -47,6 +48,7 @@ class Resolver {
 		var profile = req.profile ?: "";
 		var wantOptional = req.optional ?: false;
 		var rootFs = req.rootFs ?: "";
+		var edition = req.edition ?: "";
 		var out = { mode: "default", errors: [], selected: [], failed: [], skipped: [] };
 		if ( ids.len() && len( profile ) ) out.errors.append( "name apps or a profile, not both" );
 		var byId = {};
@@ -84,6 +86,8 @@ class Resolver {
 			}
 			// an app that only makes sense on some filesystems (Btrfs Assistant) is left out of the default sets elsewhere; naming it still installs it
 			if ( structKeyExists( app, "filesystems" ) && !arrayFind( app.filesystems, rootFs ) ) { out.skipped.append( { id: app.id, reason: "wrong_filesystem" } ); continue; }
+			// a Try image leaves out the big apps Setup offers with one click (catalog `image: false`)
+			if ( edition == "try" && structKeyExists( app, "image" ) && app.image == false ) { out.skipped.append( { id: app.id, reason: "not_in_image" } ); continue; }
 			if ( tier == "optional" && !wantOptional ) { out.skipped.append( { id: app.id, reason: "optional" } ); continue; }
 			if ( app.source == "unresolved" ) { out.skipped.append( { id: app.id, reason: "unresolved" } ); continue; }
 			if ( isInstalled( app ) ) { out.skipped.append( { id: app.id, reason: "installed" } ); continue; }

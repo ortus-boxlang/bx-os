@@ -109,7 +109,7 @@ testkit.check( "Customize installs what was ticked", cmd( p, "apps" ) == "bxos i
 p = ip.plan( { app_mode: "custom", default_browser: "brave", apps_everyday_browsers: [ "firefox" ] } );
 testkit.check( "the default browser is installed too (even when not ticked) and set as default, after the install", cmd( p, "apps" ) == "bxos install firefox brave" && cmd( p, "default-browser" ) == "bxos default browser brave" && ids( p ) == "apps,default-browser" );
 p = ip.plan( { app_mode: "defaults", file_manager: "strata", toolchains: [ "rust" ] } );
-testkit.check( "file manager: installed, then set as default; rust: rustup stable, optional", cmd( p, "apps" ) == "bxos install strata" && cmd( p, "default-filemanager" ) == "bxos default filemanager strata" && cmd( p, "toolchain-rust" ) == "rustup default stable" && cmd( p, "strata-integrations" ) == "bxos strata integrations" );
+testkit.check( "file manager: installed, then set as default; rust: rustup stable, optional", cmd( p, "apps" ) == "bxos install strata" && cmd( p, "default-filemanager" ) == "bxos default filemanager strata" && cmd( p, "toolchain-rust" ) == "sh -c rustup set profile minimal && rustup default stable && rustup component add rustfmt clippy" && cmd( p, "strata-integrations" ) == "bxos strata integrations" );
 p = ip.plan( { app_mode: "defaults" } );
 testkit.check( "Basic sets Gwenview for images and Okular for PDFs, after the install, optional", find( "apps-basic", ids( p ) ) < find( "default-images", ids( p ) ) && left( cmd( p, "default-images" ), 62 ) == "xdg-mime default org.kde.gwenview.desktop image/png image/jpeg" && cmd( p, "default-pdf" ) == "xdg-mime default org.kde.okular.desktop application/pdf" );
 p = ip.plan( { app_mode: "custom", apps_everyday_documents: [ "okular" ] } );
@@ -127,10 +127,14 @@ idl = p.steps.map( function( s ) { return s.id; } );
 testkit.check( "BoxLang is installed once, before the steps that run it", arrayFind( idl, "boxlang" ) > 0 && arrayFind( idl, "boxlang" ) < arrayFind( idl, "boxlang-vscode" ) && arrayFind( idl, "boxlang" ) < arrayFind( idl, "scheduler" ) && idl.filter( function( i ) { return i == "boxlang"; } ).len() == 1 );
 testkit.check( "Java comes right before BoxLang", arrayFind( idl, "java" ) > 0 && arrayFind( idl, "java" ) + 1 == arrayFind( idl, "boxlang" ) );
 p = ip.plan( { toolchains: [] } );
-testkit.check( "Java and Rust are always set up: jenv and 21 (plus the wizard default 25 only when answered), rustup stable", cmd( p, "java" ) == "bxos java setup --versions=25" && cmd( p, "toolchain-rust" ) == "rustup default stable" );
+testkit.check( "Java and Rust are always set up: jenv and 21 (plus the wizard default 25 only when answered), rustup stable", cmd( p, "java" ) == "bxos java setup --versions=25" && cmd( p, "toolchain-rust" ) == "sh -c rustup set profile minimal && rustup default stable && rustup component add rustfmt clippy" );
 p = ip.plan( { toolchains: [ "java" ], java_versions: [ "25", "17" ] } );
 testkit.check( "Java versions picked in the wizard go to java setup", cmd( p, "java" ) == "bxos java setup --versions=25,17" );
 testkit.check( "an empty Java versions answer is just 21", cmd( ip.plan( { toolchains: [], java_versions: [] } ), "java" ) == "bxos java setup" );
+// a Try image (edition try): the install leaves out the image: false apps and Java stays at the system JDK 21
+p = ip.plan( { app_mode: "defaults", toolchains: [], java_versions: [ "25" ], edition: "try" } );
+testkit.check( "edition try: the default apps install with --edition=try and Java is just 21", cmd( p, "apps-basic" ) == "bxos install --edition=try" && cmd( p, "java" ) == "bxos java setup" );
+testkit.check( "no edition: the default apps install as before", cmd( ip.plan( { app_mode: "defaults" } ), "apps-basic" ) == "bxos install" );
 testkit.check( "no BoxLang step when nothing needs it", arrayFind( ip.plan( { app_mode: "defaults" } ).steps.map( function( s ) { return s.id; } ), "boxlang" ) == 0 );
 p = ip.plan( { app_mode: "defaults", ai_agents: [] } );
 testkit.check( "agent skills are always one optional step, never asked", cmd( p, "agent-skills" ) == "bxos skills install bxos boxlang matchbox" );
