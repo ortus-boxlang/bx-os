@@ -5,6 +5,18 @@
 #   build-image.sh [PHASE...]   phases: base install skel finish (default: all four, in order). Each phase works on the same disk
 #                               file, so a failed phase can be run again alone. screens (only when named, after finish): first boot
 #                               answers itself, for the CI screenshots of Setup (try/factory/screens.py); never publish that image.
+#   FACTORY_LIB=1 . build-image.sh   loads the settings and functions only (tests/factory-target-test.sh)
+#
+# Where it builds (TARGET) and what (EDITION):
+#   TARGET=image              (default) a sparse disk file, $OUT/bxos-EDITION-ARCH.img, with its partitions on loop devices
+#   TARGET=disk               a real disk, for `bxos installer apply` (COMMAND-CONTRACT 13.89). The caller partitions it (and opens LUKS);
+#                             the factory never partitions a real disk. ESP_DEV=/dev/X is the EFI partition, ROOT_DEV=/dev/Y the root
+#                             (a partition, or /dev/mapper/NAME when encrypted); base formats ROOT_DEV as btrfs, and formats ESP_DEV only
+#                             with ESP_FORMAT=1 (the default; 0 keeps an existing ESP, for installing alongside another system)
+#   EDITION=try               (default) a Try image: guest tools, bxos-try, and `bxos init --edition=try` (the big apps stay out)
+#   EDITION=iso               an install from the live ISO: no guest tools, the full `bxos init --defaults`, no size budget
+#   EXTRA_PKGS="a b"          packages the hardware profile adds (microcode, GPU drivers...), installed in the install phase
+#   KERNEL_OPTIONS="a=b c"    words added to the kernel command line (the T2 Mac options, say)
 #
 # Inputs (environment):
 #   OUT=/out                  where the disk goes ($OUT/bxos-try-ARCH.img) and the logs
@@ -29,7 +41,8 @@
 #   DEBUG=1                   root without a password, for a test image; never for a published one
 set -euo pipefail
 OUT=${OUT:-/out}; SRC=${SRC:-/src}; BXOS_BINARY=${BXOS_BINARY:-/bxos}
-SNAP=${SNAP:-2026/12/01}; IMAGE=${IMAGE:-$(sed -n 's/^[[:space:]]*"version":[[:space:]]*"\([^"]*\)".*/\1/p' "$SRC/box.json" | head -1)-snapshot}; EDITION=${EDITION:-try}; SIZE=${SIZE:-48G}; DEBUG=${DEBUG:-0}
+SNAP=${SNAP:-2026/12/01}; IMAGE=${IMAGE:-$(sed -n 's/^[[:space:]]*"version":[[:space:]]*"\([^"]*\)".*/\1/p' "$SRC/box.json" 2>/dev/null | head -1)-snapshot}; EDITION=${EDITION:-try}; SIZE=${SIZE:-48G}; DEBUG=${DEBUG:-0}
+TARGET=${TARGET:-image}; ESP_DEV=${ESP_DEV:-}; ROOT_DEV=${ROOT_DEV:-}; ESP_FORMAT=${ESP_FORMAT:-1}; EXTRA_PKGS=${EXTRA_PKGS:-}; KERNEL_OPTIONS=${KERNEL_OPTIONS:-}
 IMAGE_BUILD=${IMAGE_BUILD:-}; IMAGE_BUILT=${IMAGE_BUILT:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}; IMAGE_COMMIT=${IMAGE_COMMIT:-}; BXOS_BUILD=${BXOS_BUILD:-}
 ARCH=$(uname -m); REPO_ENV=""; BUILD_USER=bxos-build; BUILD_HOME=/home/$BUILD_USER
 PKG_URL=${PKG_URL:-https://downloads.ortussolutions.com/ortussolutions/bxos/packages}; PKG_DIR=${PKG_DIR:-}
@@ -42,6 +55,31 @@ case "$ARCH" in
 esac
 img=$OUT/bxos-$EDITION-$ARCH.img; mnt=/mnt
 log() { printf '\n==> %s\n' "$*"; }
+# is_block PATH: whether PATH is a block device (a function, so the tests can stand in for real disks)
+is_block() { [[ -b "$1" ]]; }
+# check_inputs: the TARGET, EDITION and disk settings make sense together; prints the first problem and fails (exit 2 at the top)
+check_inputs() {
+	case "$EDITION" in try | iso) ;; *) echo "EDITION must be try or iso, not '$EDITION'" >&2; return 1 ;; esac
+	case "$TARGET" in
+		image) [[ -z "$ESP_DEV$ROOT_DEV" ]] || { echo "ESP_DEV and ROOT_DEV are for TARGET=disk" >&2; return 1; } ;;
+		disk)
+			[[ -n "$ESP_DEV" && -n "$ROOT_DEV" ]] || { echo "TARGET=disk needs ESP_DEV and ROOT_DEV" >&2; return 1; }
+			[[ "$ESP_DEV" != "$ROOT_DEV" ]] || { echo "ESP_DEV and ROOT_DEV must be different" >&2; return 1; }
+			is_block "$ESP_DEV" || { echo "ESP_DEV $ESP_DEV is not a block device" >&2; return 1; }
+			is_block "$ROOT_DEV" || { echo "ROOT_DEV $ROOT_DEV is not a block device" >&2; return 1; }
+			[[ "$ESP_FORMAT" == 0 || "$ESP_FORMAT" == 1 ]] || { echo "ESP_FORMAT must be 0 or 1" >&2; return 1; }
+			;;
+		*) echo "TARGET must be image or disk, not '$TARGET'" >&2; return 1 ;;
+	esac
+	[[ "$EXTRA_PKGS" =~ ^[a-z0-9@._+\ -]*$ ]] || { echo "EXTRA_PKGS holds package names only" >&2; return 1; }
+	[[ "$KERNEL_OPTIONS" =~ ^[A-Za-z0-9_.,=:/\ -]*$ ]] || { echo "KERNEL_OPTIONS holds kernel options only" >&2; return 1; }
+}
+# the size budget: a Try image is kept small (BUDGET_GB, default 8); an install from the ISO has none unless BUDGET_GB is given
+default_budget() { if [[ "$EDITION" == try ]]; then echo 8; else echo 0; fi; }
+# the bxos init line for the edition: a Try image leaves out the big apps Setup offers with one click (catalog image: false) and the extra JDKs
+init_command() { if [[ "$EDITION" == try ]]; then echo "bxos init --defaults --edition=try --yes"; else echo "bxos init --defaults --yes"; fi; }
+# where the build went, for the last log line
+target_name() { if [[ "$TARGET" == image ]]; then echo "$img"; else echo "$ROOT_DEV (boot $ESP_DEV)"; fi; }
 phases=("$@"); [[ ${#phases[@]} -gt 0 ]] || phases=(base install skel finish)
 
 # The fixed layout: a 4 GiB ESP (kernels, and the kernels kept for snapshot boot entries) and btrfs for the rest. No udev in a container,
@@ -49,9 +87,14 @@ phases=("$@"); [[ ${#phases[@]} -gt 0 ]] || phases=(base install skel finish)
 s1=2048; n1=$((4 * 1024 * 1024 * 2)); s2=$((s1 + n1))
 # the size sfdisk gave partition 2 (it rounds the end down to the alignment), so the filesystem never runs past it
 part2_sectors() { partx -g -o SECTORS -n 2 "$img" | tr -d ' '; }
+# attach: P1 (the ESP) and P2 (the root): loop devices over the image file, or the caller's ESP_DEV and ROOT_DEV on a real disk
 attach() {
-	P1=$(losetup -f --show -o $((s1 * 512)) --sizelimit $((n1 * 512)) "$img")
-	P2=$(losetup -f --show -o $((s2 * 512)) --sizelimit $(( $(part2_sectors) * 512 )) "$img")
+	if [[ "$TARGET" == disk ]]; then
+		P1=$ESP_DEV; P2=$ROOT_DEV
+	else
+		P1=$(losetup -f --show -o $((s1 * 512)) --sizelimit $((n1 * 512)) "$img")
+		P2=$(losetup -f --show -o $((s2 * 512)) --sizelimit $(( $(part2_sectors) * 512 )) "$img")
+	fi
 	trap release EXIT
 }
 mount_all() {
@@ -75,8 +118,19 @@ chroot_run() { arch-chroot "$mnt" env http_proxy="${http_proxy:-}" https_proxy="
 # as_build CMD: a shell line run as the build user, in its home, with a login environment
 as_build() { chroot_run runuser -u "$BUILD_USER" -- env HOME="$BUILD_HOME" USER="$BUILD_USER" LOGNAME="$BUILD_USER" http_proxy="${http_proxy:-}" https_proxy="${https_proxy:-}" HTTP_PROXY="${HTTP_PROXY:-}" HTTPS_PROXY="${HTTPS_PROXY:-}" GITHUB_TOKEN="${GITHUB_TOKEN:-}" bash -lc "cd ~ && $1"; }
 
-phase_base() {
-	log "base: disk, btrfs, Arch ($ARCH) from $MIRROR"
+# make_target: the disk file and its two partitions, formatted (TARGET=image); or the caller's partitions formatted (TARGET=disk): the
+# root always, the ESP only with ESP_FORMAT=1. An ESP that is kept must already be FAT.
+make_target() {
+	if [[ "$TARGET" == disk ]]; then
+		attach
+		if [[ "$ESP_FORMAT" == 1 ]]; then
+			mkfs.vfat -F32 -n ESP "$P1" >/dev/null
+		else
+			[[ "$(blkid -s TYPE -o value "$P1")" == vfat ]] || { echo "base: ESP_DEV $P1 is kept (ESP_FORMAT=0) but is not FAT" >&2; return 1; }
+		fi
+		mkfs.btrfs -q -f -L bxos "$P2"
+		return
+	fi
 	rm -f "$img"; truncate -s "$SIZE" "$img"
 	sfdisk -q "$img" <<-P
 	label: gpt
@@ -86,6 +140,11 @@ phase_base() {
 	attach
 	mkfs.vfat -F32 -n ESP "$P1" >/dev/null
 	mkfs.btrfs -q -L bxos "$P2"
+}
+
+phase_base() {
+	log "base: $TARGET ($EDITION), btrfs, Arch ($ARCH) from $MIRROR"
+	make_target || return 1
 	mount "$P2" "$mnt"; for s in @ @home @log @pkg @snapshots; do btrfs -q subvolume create "$mnt/$s"; done; umount "$mnt"
 	mount_all
 	# a stock pacman.conf: the container's own one has NoExtract lines that would leave locales and docs out of the image
@@ -232,7 +291,7 @@ limine_conf() {
 	    //Linux
 	    protocol: linux
 	    path: boot():/$KERNEL_FILE
-	    cmdline: root=UUID=$u rootflags=subvol=@ rw quiet console=ttyS0 console=tty1
+	    cmdline: root=UUID=$u rootflags=subvol=@ rw quiet console=ttyS0 console=tty1${KERNEL_OPTIONS:+ $KERNEL_OPTIONS}
 	    module_path: boot():/initramfs-linux.img
 
 	    //Snapshots
@@ -256,7 +315,7 @@ slim_packages() {
 # The size report ($OUT/size-report.txt): the space used, the biggest packages and the biggest folders of the template home.
 # BUDGET_GB (default 8 for a Try image, 0 = no limit) fails the build when the image uses more, so it cannot grow unnoticed.
 size_report() {
-	local used_kb budget=${BUDGET_GB:-8} rep="$OUT/size-report.txt"
+	local used_kb budget=${BUDGET_GB:-$(default_budget)} rep="$OUT/size-report.txt"
 	used_kb=$(df -k --output=used "$mnt" | tail -1 | tr -d ' ')
 	{
 		echo "BxOS $EDITION image $IMAGE (build $IMAGE_BUILD): $((used_kb / 1024)) MiB used on disk (compressed), $(chroot_run pacman -Q | wc -l) packages"
@@ -285,7 +344,12 @@ phase_install() {
 	[[ -f "$CA_FILE" ]] && { cp "$CA_FILE" "$mnt/etc/ca-certificates/trust-source/anchors/build-proxy.crt"; chroot_run update-ca-trust; }
 	add_bxos_repo || return 1
 	boot_snapshots || return 1
-	guest_tools || return 1
+	if [[ "$EDITION" == try ]]; then guest_tools || return 1; else echo "install: no guest tools (edition $EDITION)"; fi
+	if [[ -n "$EXTRA_PKGS" ]]; then
+		# shellcheck disable=SC2086 # a list of package names, checked in check_inputs
+		chroot_run pacman -S --noconfirm --needed $EXTRA_PKGS >/dev/null || { echo "install: the hardware packages did not install ($EXTRA_PKGS)" >&2; return 1; }
+		echo "install: hardware packages $EXTRA_PKGS"
+	fi
 	limine_conf
 	id -u "$BUILD_USER" >/dev/null 2>&1 || true
 	chroot_run bash -c "id -u $BUILD_USER >/dev/null 2>&1 || useradd -m -G wheel $BUILD_USER"
@@ -305,9 +369,7 @@ phase_install() {
 		log "install.sh $st"
 		as_build "${REPO_ENV}${mbenv}bash $inst $st" > >(tee -a "$OUT/install.log" | tail -n 25) 2>&1 || { echo "install.sh $st failed (see $OUT/install.log)" >&2; return 1; }
 	done
-	# a Try image (EDITION=try) leaves out the big apps Setup offers with one click (catalog image: false) and the extra JDKs
-	local initcmd="bxos init --defaults --yes"
-	[[ "$EDITION" == try ]] && initcmd="bxos init --defaults --edition=try --yes"
+	local initcmd; initcmd=$(init_command)
 	log "$initcmd"
 	# downloads from the archive can time out; a second run only redoes what failed. ALLOW_INIT_FAILURES=1 keeps going (test images only)
 	if ! as_build "${REPO_ENV}$initcmd" > >(tee -a "$OUT/init.log" | tail -n 40) 2>&1; then
@@ -400,9 +462,11 @@ phase_finish() {
 	rm -f "$mnt/etc/makepkg.conf.d/90-bxos-image.conf"
 	echo "finish: $(df -h "$mnt" | tail -1 | awk '{print $3}') used"
 	size_report || return 1
+	sync
+	# a real disk is done here (the installed system trims on its own schedule)
+	[[ "$TARGET" == image ]] || return 0
 	# the blocks of what the build deleted (the package cache, the build account, the sources) still hold their old bytes in the image file,
 	# and zstd would ship them: fstrim tells the loop device they are free, which punches holes in the sparse file (they compress to nothing)
-	sync
 	if fstrim "$mnt" 2>/dev/null; then echo "finish: trimmed the free space"; else echo "finish: fstrim is not supported here; the image keeps the deleted blocks"; fi
 	echo "finish: the image file holds $(du -h "$img" | cut -f1)"
 }
@@ -465,11 +529,15 @@ release() {
 		fuser -km "$mnt" >/dev/null 2>&1 || true
 		sync; umount -R "$mnt"
 	fi
-	losetup -d "$P1" "$P2" 2>/dev/null || true; trap - EXIT
+	# a real disk's partitions belong to the caller (bxos installer apply closes LUKS and the disk after the last phase)
+	[[ "$TARGET" == image ]] && { losetup -d "$P1" "$P2" 2>/dev/null || true; }
+	trap - EXIT
 }
+[[ "${FACTORY_LIB:-0}" == 1 ]] && return 0
+check_inputs || exit 2
 host_setup
 for p in "${phases[@]}"; do
 	case "$p" in base | install | skel | finish | screens) "phase_$p" ;; *) echo "unknown phase: $p" >&2; exit 2 ;; esac
 	release
 done
-log "done: $img"
+log "done: $(target_name)"
