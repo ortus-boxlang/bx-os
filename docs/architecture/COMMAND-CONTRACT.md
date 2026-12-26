@@ -1476,3 +1476,49 @@ The VPN panel becomes the Security center. Everything is under `bxos security` (
 - **ziggy.** uosc's helper: clipboard, subtitle download, opening a link and its updater. Playback does not need it.
 - **VLC.** Stays an optional app. It is a Qt app, so it should follow the qt6ct palette `bxos theme set` already writes. Not verified in a session.
 - **Not verified:** how uosc looks with the theme colours (no display here), that mpv honours `script-opts` only through `uosc.conf` (the file is read: uosc logs "Opened config file"), uosc's licence (see NOTICE).
+
+### 13.89 The disk installer: `bxos installer` (decided with the owner 2026-12-26)
+
+The engine behind the live ISO's installer pages: it reads the hardware and the disks, plans, and installs BxOS on a real disk. The pages only fill in an answers file and show progress; CI and scripted installs call the same commands with no pages. Plan and decisions: `docs/try/live-iso-plan.md`. `bxos install NAME` stays the app installer; this is a separate family.
+
+| Command | Does | Exit |
+| --- | --- | --- |
+| `installer hardware [--json]` | What this machine is and which profile it gets. | 0 |
+| `installer disks [--json]` | Disks and partitions that could take BxOS. | 0 |
+| `installer plan --answers=FILE [--json]` | The partitions, packages and steps `apply` would run. Changes nothing. | 0, 2, 4 |
+| `installer apply --answers=FILE --yes [--json]` | Wipes or resizes as planned, then installs. | 0, 2, 4, 6 |
+
+Exits follow section 3: 2 bad input, an unknown answers version or no `--yes` (the plan is printed), 4 a refused precondition (named below), 6 a step failed (the answer names it and what was already changed). Runs as root from the live system; anywhere else every command but `hardware` and `disks` exits 4 ("not a live installer system").
+
+- **`hardware`.** `{ arch, firmware: uefi|bios, secure_boot, tpm2, cpu: { vendor, model, microcode }, gpus: [{ vendor, model, driver }], wifi: [{ vendor, model, driver, firmware_needed }], mac: { model, t2 }, ram_mb, profile, notes }`. From `/sys/firmware/efi`, `mokutil --sb-state`, `/dev/tpmrm0`, `/proc/cpuinfo`, `lspci -nnk`, `dmidecode -s system-product-name`, and the T2 bridge (PCI `106b:1801` or `106b:1802`). `notes` are plain lines for the page ("Secure Boot is on: turn it off in the firmware", "Wi-Fi needs firmware from macOS"). BIOS (no UEFI) is reported; `plan` refuses it (4).
+- **Profiles.** `pc` (x86_64 UEFI), `intel-mac` (an Intel Mac without T2), `intel-mac-t2`, `arm-uefi` (aarch64 UEFI machines and VMs), `apple-silicon` (M-series Macs). A profile decides the extra packages and kernel options:
+  - `pc`: `intel-ucode` or `amd-ucode`, `linux-firmware`, Mesa, or NVIDIA by detection.
+  - `intel-mac`: as `pc`, plus the Broadcom Wi-Fi driver when found.
+  - `intel-mac-t2`: the `linux-t2` kernel and the T2 audio, fan and firmware pieces from the t2linux project, mirrored and signed by us (their repo is unsigned), and the kernel options `intel_iommu=on iommu=pt pm_async=off`. Wi-Fi firmware comes from macOS or a Recovery image (t2linux's `firmware.sh`), so the page offers wired network or USB tethering until then.
+  - `arm-uefi`: the Arch Linux ARM base, `linux-aarch64`, Mesa.
+  - `apple-silicon`: not installed from the ISO (these Macs cannot boot it). `hardware` reports it and the page points to the Apple Silicon route; see the plan.
+- **`disks`.** `{ disks: [{ device, model, size_bytes, transport: nvme|sata|usb|virtio|mmc, removable, live_medium, mounted, partitions: [{ device, number, start_bytes, size_bytes, fstype, label, os, esp, resizable_to_bytes }], free: [{ start_bytes, size_bytes }], usable, reason }] }`. From `lsblk -J -b -o NAME,PATH,MODEL,SIZE,TRAN,RM,TYPE,FSTYPE,LABEL,PARTTYPE,MOUNTPOINTS,PKNAME` and `sfdisk -J`. `os` names what a partition holds when it can be told (`windows`, `macos`, `linux`, else empty); `resizable_to_bytes` is the smallest size the resize tool reports (`ntfsresize --info`, `resize2fs -P`, btrfs used space), or empty when it can't be shrunk. The disk the live system booted from has `live_medium: true` and `usable: false`, as does a mounted disk and one under 32 GiB, each with its `reason`.
+- **The answers file.** One JSON file is the only input of `plan` and `apply`:
+
+  ```json
+  {
+    "version": 1,
+    "disk": { "device": "/dev/nvme0n1", "mode": "erase", "partitions": [] },
+    "encryption": { "enabled": true, "unlock": ["passphrase", "tpm2"], "passphrase_file": "/run/bxos-installer/disk-pass", "recovery_key": true },
+    "account": { "name": "Sam Demo", "user": "sam", "password_file": "/run/bxos-installer/user-pass" },
+    "locale": { "language": "en_US.UTF-8", "keyboard": "us", "timezone": "America/Chicago" },
+    "hostname": "sam-bxos",
+    "profile": "auto"
+  }
+  ```
+
+  - `disk.mode`: `erase` (the whole disk, our layout), `alongside` (free space, or shrink the partition named in `disk.shrink: { device, to_bytes }`; an existing ESP is reused and Limine gets an entry for the other OS), `manual` (`disk.partitions` lists every partition to keep, delete, resize or create, and which one is the ESP and which the root).
+  - Our layout, as in the Try image: the ESP (1 GiB, FAT32) mounted at `/boot`, the root as btrfs with `@ @home @log @pkg @snapshots`, Limine with limine-snapper-sync. With encryption on, only the root is LUKS2 (`sd-encrypt`); the kernel stays on the ESP.
+  - `encryption.unlock`: `passphrase` (always), `tpm2` (`systemd-cryptenroll --tpm2-device=auto --tpm2-pcrs=7`, only when `hardware.tpm2`), `fido2` (a key plugged in during the install). With `recovery_key` the key is made with `systemd-cryptenroll --recovery-key`, written to `/run/bxos-installer/recovery-key` for the Done page (shown and as a QR code) and never logged.
+  - Secrets travel as files under `/run/bxos-installer/` (tmpfs, mode 600), never in the answers file or on a command line; `apply` deletes them when it ends, done or failed. The same rule as `first-boot --answers`.
+  - `profile`: `auto` takes `hardware.profile`; a profile name overrides it (for tests, or a wrong guess).
+- **`plan`.** `{ profile, disk, steps: [{ id, title, destructive }], partitions_after: [...], packages: { base, profile }, size_bytes, warnings }`. Steps in order: `partition`, `format`, `encrypt`, `mount`, `base` (pacstrap), `install` (the factory's install phase, edition `iso`), `skel`, `bootloader`, `enroll` (TPM2, FIDO2, recovery key), `account`, `finish`, `unmount`. Refusals (4): BIOS firmware, the live medium, a disk too small, `alongside` with no free space and nothing that can shrink enough, `tpm2` asked on a machine without one, `apple-silicon`.
+- **`apply`.** Without `--yes` it prints the plan and exits 2. With `--json` it streams one JSON line per event on stdout and ends with the section 4 envelope: `{ "event": "step", "id": "base", "state": "running|done|failed", "progress": 0.42, "message": "..." }`. The pages draw from these lines. A log goes to `/var/log/bxos-installer.log` on the live system and is copied to `/var/log/` on the new system (secrets never written).
+- **Built on.** `try/factory/build-image.sh` with `TARGET=image|/dev/X` and `EDITION=try|iso`: the same phases as the Try image, so the image build stays identical (job 9 proves it).
+- **Tests.** `hardware` and `disks` against fake `lsblk`, `sfdisk`, `lspci`, `dmidecode` and `/sys` trees (a PC, an Intel Mac, a T2 Mac, an ARM VM, a Windows dual-boot disk, the live USB); `plan` on answers files for each mode and refusal; `apply` in CI on loop-device disks, then a whole install from the ISO under QEMU UEFI with swtpm (the I0 spike's job, grown up).
+- **Not verified yet:** T2 Macs and Apple Silicon (no hardware in CI); Limine on T2 Macs (standard UEFI, so expected to work); FIDO2 enrollment (no key in CI).
