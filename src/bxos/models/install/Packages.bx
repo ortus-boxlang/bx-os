@@ -146,12 +146,14 @@ class extends="bxos.core.BaseModel" {
 	 * @param ids The catalog ids named on the command line (empty for the default set or a profile).
 	 * @param profile The profile name (from the argument or --profile), or "". A bare --profile (true) is bad.
 	 * @param optional True for --optional (also the optional apps).
+	 * @param edition The --edition value: "try" for a Try image build (leaves out the catalog's `image: false` apps), or "" for a normal install.
 	 *
-	 * @return A struct { bad, req } where bad is true when the profile is not a plain name, and req is { ids, profile, optional }.
+	 * @return A struct { bad, req } where bad is true when the profile is not a plain name or the edition is unknown, and req is { ids, profile, optional, edition }.
 	 */
-	function request( ids, profile, optional ) {
+	function request( ids, profile, optional, edition = "" ) {
 		var bad = !isSimpleValue( arguments.profile ) || arguments.profile == true;
-		return { bad: bad, req: { ids: arguments.ids, profile: arguments.profile, optional: arguments.optional } };
+		if ( !isSimpleValue( arguments.edition ) || !arrayFind( [ "", "try" ], arguments.edition ) ) bad = true;
+		return { bad: bad, req: { ids: arguments.ids, profile: arguments.profile, optional: arguments.optional, edition: arguments.edition } };
 	}
 
 	/**
@@ -171,7 +173,7 @@ class extends="bxos.core.BaseModel" {
 	 * 7 some done and some failed.
 	 *
 	 * @param command install, optional-install or profile-install (the name in the JSON envelope).
-	 * @param req The request: { ids, profile, optional } (see request()).
+	 * @param req The request: { ids, profile, optional, edition } (see request()).
 	 * @param yes True to apply the plan.
 	 * @param dryRun True to show the plan without changing anything.
 	 * @param runner A command runner for tests (default: run real programs).
@@ -185,7 +187,7 @@ class extends="bxos.core.BaseModel" {
 		req.rootFs = rootFs();
 		var res = dropConflicts( new bxos.models.install.Resolver().resolve( variables.cat, req ), names );
 		if ( res.errors.len() ) return resolveErrors( res.errors );
-		var selection = { mode: res.mode, ids: req.ids, profile: req.profile, optional: req.optional };
+		var selection = { mode: res.mode, ids: req.ids, profile: req.profile, optional: req.optional, edition: req.edition ?: "" };
 		if ( res.failed.len() ) {
 			var failedLines = res.failed.map( function( f ) { return "Failed: " & f.id & " (" & f.error & "). Nothing was changed."; } );
 			return variables.out.say( "timeout", { selection: selection, would_install: [], done: [], failed: res.failed, skipped: res.skipped }, false, failedLines );
@@ -231,7 +233,7 @@ class extends="bxos.core.BaseModel" {
 	/**
 	 * plan and its aliases: the Resolver's answer, nothing installed. Exit 2 usage, 3 a named app has no source.
 	 *
-	 * @param req The request: { ids, profile, optional } (see request()).
+	 * @param req The request: { ids, profile, optional, edition } (see request()).
 	 *
 	 * @return A result for BaseCommand.show().
 	 */
@@ -246,7 +248,7 @@ class extends="bxos.core.BaseModel" {
 				return { id: a.id, source: a.source, targets: structKeyExists( a, "targets" ) ? a.targets : [] };
 			} );
 		var code = res.failed.len() ? 3 : 0;
-		var selection = { mode: res.mode, ids: req.ids, profile: req.profile, optional: req.optional };
+		var selection = { mode: res.mode, ids: req.ids, profile: req.profile, optional: req.optional, edition: req.edition ?: "" };
 		var data = { selection: selection, would_install: wouldInstall, done: [], failed: res.failed, skipped: res.skipped };
 		var label = res.mode == "default" ? "default tier" : ( res.mode == "profile" ? "profile " & req.profile : "named apps" );
 		var lines = [ "Plan (" & label & "): " & wouldInstall.len() & " to install, " & res.skipped.len() & " skipped" ];

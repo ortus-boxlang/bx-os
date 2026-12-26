@@ -236,10 +236,13 @@ class InitPlan {
 			if ( tc == "php" ) out.steps.append( { id: "laravel", title: "install the Laravel installer (composer global)", argv: [ "composer", "global", "require", "laravel/installer" ] } );
 		}
 		// Rust is always set up (part of the stack): rustup itself comes with the install; this picks the stable toolchain (a failure is skipped)
-		if ( structKeyExists( a, "toolchains" ) ) out.steps.append( { id: "toolchain-rust", title: "set up Rust (rustup, stable toolchain)", argv: [ "rustup", "default", "stable" ], optional: true } );
+		// the minimal profile (no offline docs) plus rustfmt and clippy: what MatchBox and everyday Rust work need
+		if ( structKeyExists( a, "toolchains" ) ) out.steps.append( { id: "toolchain-rust", title: "set up Rust (rustup, stable toolchain, rustfmt and clippy)", argv: [ "sh", "-c", "rustup set profile minimal && rustup default stable && rustup component add rustfmt clippy" ], optional: true } );
 		// Java is always set up: jenv, JDK 21 (BoxLang needs it) and the versions picked under toolchains, 21 global
 		var javaArgv = [ "bxos", "java", "setup" ];
-		var extraJava = pick( a, "java_versions", [ "25" ] );
+		// a Try image (edition "try") keeps only JDK 21; Setup adds more versions later
+		var tryEdition = pick( a, "edition" ) == "try";
+		var extraJava = tryEdition ? [] : pick( a, "java_versions", [ "25" ] );
 		if ( extraJava.len() ) { javaArgv.append( "--versions=" & extraJava.toList( "," ) ); }
 		// (only once the Toolchains page was answered: a plan without it does nothing here)
 		if ( structKeyExists( a, "toolchains" ) ) out.steps.append( { id: "java", title: "set up Java (jenv, JDK 21" & ( extraJava.len() ? ", " & extraJava.toList( ", " ) : "" ) & ")", argv: javaArgv, optional: true } );
@@ -268,6 +271,8 @@ class InitPlan {
 		var chosenApps = [];
 		if ( mode == "defaults" ) {
 			var bargv = [ "bxos", "install" ];
+			// a Try image leaves out the big apps Setup offers with one click (catalog image: false)
+			if ( tryEdition ) bargv.append( "--edition=try" );
 			out.steps.append( { id: "apps-basic", title: "install the recommended apps (the catalog's default set)", argv: bargv } );
 		} else if ( mode == "custom" ) {
 			for ( var cid in new bxos.models.apps.AppPages().selected( a ) ) chosenApps.append( cid );

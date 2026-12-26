@@ -5,6 +5,7 @@
 Install file (schema 1): `distro`, `title`, `packager`, optional `extends`, `defaults` (`terminal`), `names` (Arch package name to this distribution's, `""` when it needs none), `repos` (extra repositories added before a package in their `for` list), and `apps` (id to its install entry). `bxos catalog map DISTRO --write`, run on that distribution, proposes the entries.
 
 - `tier`: `default` (installed by a plain install) or `optional` (offered in the picker). Apps that are not listed are not part of the catalog.
+- `image` (optional): `false` leaves the app out of Try images. `bxos install --edition=try` (and `bxos init --defaults --edition=try`, which the image factory runs) skips it in the default set and in profiles; naming the app still installs it, and Setup offers it. Every other install ignores the field.
 - `source` (install file): on Arch `pacman` (official or CachyOS repo), `aur`, `pkgbuild` (build from a public PKGBUILD with `makepkg` as the normal user), `script`, `unresolved` (no installable package found yet); on openSUSE `zypper`, on Debian and Ubuntu `apt`; everywhere `flatpak` (Flathub, `--user`) and `script`.
 - `targets` (install file): package names, or Flathub application ids for `flatpak`.
 - `origin`: why the entry exists (`owner-pick`, `omarchy-desktop`, `omarchy-web`, `omarchy-shell-tool`, `gaming`, `owner-request`).

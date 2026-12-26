@@ -62,11 +62,19 @@ The build runs in a privileged Docker container of the target architecture, on a
 
 1. Create the sparse disk, partition it, format the ESP and btrfs, create the subvolumes.
 2. `pacstrap` the base system, the kernel, Limine, snapper and the tools BxOS needs, from the month's copy only.
-3. Install BxOS in **image mode** (see [full OS mode](full-os-mode.md)): `install.sh --yes --image` with the default answers. It installs the catalog's `default` apps and the system parts of the wizard, and records the user parts for first boot.
+3. Install BxOS the normal way (the `install.sh` stages), then `bxos init --defaults --edition=try --yes`: the catalog's `default` apps without the ones marked `"image": false` (see [A lean Try image](#a-lean-try-image)), and the system parts of the wizard. The user parts wait for Setup at first login.
 4. Install `bxos-full-os` (edition `try`) and `bxos-try`, and enable their units with presets.
 5. Configure Limine and snapper, and point pacman's mirror list at the normal mirrors for later updates.
 6. Clean up: package cache, logs, machine ID, SSH host keys (each machine makes its own).
 7. Zero free space, compress with zstd, write the manifest, sign.
+
+## A lean Try image
+
+A Try image is a full developer machine, but not every big desktop app is preinstalled. The factory runs `bxos init --defaults --edition=try --yes`:
+
+- **Left out** (Setup offers each with one click): the apps the catalog marks `"image": false`: OnlyOffice, Zoom, Slack, Podman Desktop, Beekeeper Studio, virt-manager, Remmina, KDE Connect, LocalSend, CUPS printing, Meld and Kompare.
+- **Kept:** VS Code, JDK 21 (the `jdk21-openjdk` package; no extra JDKs), BoxLang, MatchBox, Rust (minimal profile with rustfmt and clippy, no offline docs), Podman with `docker` through it, Brave, Neovim, the GitHub CLI and the security tools.
+- **Cleaned up:** AUR builds make no `-debug` packages, and the build tools they pulled in (Go, Node.js, npm, Yarn, CMake) are removed once nothing needs them.
 
 ## Checks
 
@@ -74,7 +82,7 @@ Every build, before it is published:
 
 - **Contract:** the lock file resolves, every package's SHA-256 matches, the image contains `full-os.json`, `bxos-try` and the expected units.
 - **Boot:** QEMU boots the image with a test credential that answers the [first-boot step](first-boot.md), and the check waits for the `status` report to say the desktop is ready. x86_64 uses KVM. aarch64 uses KVM where the runner offers it, otherwise emulation, with a longer timeout.
-- **Size:** the compressed image stays under the agreed limit (proposed: 4 GiB).
+- **Size:** the build fails when the installed image uses more than `BUDGET_GB` (default 8 GiB on disk, compressed; `BUDGET_GB=0` turns the check off). `size-report.txt` (the 40 biggest packages and the biggest folders of the template home) goes with the build logs, so growth is easy to trace.
 - **Setup screenshots (pull requests):** when a pull request changes Setup, CI job 9 builds an x86_64 image with the extra `screens` phase (first boot answers itself; that image is never published), boots it under KVM, lets Setup open by itself and clicks through every page with `try/factory/screens.py` (on the Administrator password page it types the password CI made for that run, `SCREENS_PASSWORD`). After Setup, a tour in the image (`bxos-ci-tour`) opens each Security center page in turn, so a change to the Security center runs the job too. The pictures (`NN-page.png`, `sNN-security.png`) and two videos (`setup.mp4`, `security.mp4`) are the `setup-screens` artifact of the run.
 
 ## Publishing
@@ -104,4 +112,4 @@ The app reads `latest.json` when it creates a new machine. Existing machines nev
 
 - The kernel package on aarch64 (`linux-aarch64` from Arch Linux ARM, or a generic arm64 kernel) and its graphics drivers under QEMU.
 - How long snapshot copies are kept on S3 (proposed: 12 months).
-- The image size limit once the `default` apps are measured.
+- Tighten `BUDGET_GB` once the first lean image is measured.
