@@ -357,6 +357,11 @@ phase_finish() {
 	H
 	[[ -s "$mnt/boot/$KERNEL_FILE" && -s "$mnt/boot/initramfs-linux.img" ]] || { echo "finish: no kernel or initramfs on the boot partition" >&2; return 1; }
 	echo "finish: $(df -h "$mnt" | tail -1 | awk '{print $3}') used"
+	# the blocks of what the build deleted (the package cache, the build account, the sources) still hold their old bytes in the image file,
+	# and zstd would ship them: fstrim tells the loop device they are free, which punches holes in the sparse file (they compress to nothing)
+	sync
+	if fstrim "$mnt" 2>/dev/null; then echo "finish: trimmed the free space"; else echo "finish: fstrim is not supported here; the image keeps the deleted blocks"; fi
+	echo "finish: the image file holds $(du -h "$img" | cut -f1)"
 }
 
 # phase_screens (CI only, never in a published image): first boot answers itself from a file, so the image boots unattended to the desktop
