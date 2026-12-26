@@ -6,7 +6,7 @@ summary: The plan for installing BxOS on a bare computer from a USB stick, built
 
 # Live ISO installer plan
 
-Status: planned, decisions recorded (2026-12-26). No code yet.
+Status: planned, decisions recorded (2026-12-26). The I0 spike passed; the `bxos installer` contract is written (COMMAND-CONTRACT.md 13.89). No installer code yet.
 
 ## Goal
 
@@ -15,10 +15,10 @@ Install BxOS as the whole OS on a bare computer from a USB stick. It reuses the 
 ## Shape
 
 ```
-USB stick (archiso, x86_64 and aarch64)
+USB stick (archiso: x86_64, and aarch64 built ourselves; Apple Silicon installs from macOS, see Hardware profiles)
   -> boots behind the BxOS splash into a full-screen graphical installer
   -> installer pages: Welcome, Language, Network, Disk (erase, alongside, manual), Encryption, Account, Summary, Installing, Done
-  -> bxos install disk --apply: partitions, formats, then runs the factory phases on the real disk
+  -> bxos installer apply: partitions, formats, then runs the factory phases on the real disk
   -> reboot into BxOS (Setup opens at first login, as in Try)
 ```
 
@@ -31,40 +31,56 @@ With encryption on, only the root partition is encrypted (LUKS2, `sd-encrypt`). 
 
 ## API first
 
-`bxos install disk` (a new command family; contract in COMMAND-CONTRACT.md before code):
+`bxos installer` (contract: COMMAND-CONTRACT.md section 13.89). `bxos install NAME` stays the app installer.
 
 | Command | Does | Exit |
 | --- | --- | --- |
-| `bxos install disk list [--json]` | Disks that can be wiped: model, size, transport. The live USB and mounted disks are marked and refused. | 0 |
-| `bxos install disk plan --disk D [--encrypt] [--json]` | The partitions and steps it would run. Changes nothing. | 0, 2 bad input |
-| `bxos install disk apply --disk D --answers F [--encrypt] --yes` | Wipes D and installs. `--answers` is the first-boot answers file (the same JSON CI uses for screenshots). Without `--yes` it refuses. | 0, 1 failed, 2 bad input, 4 refused |
+| `bxos installer hardware [--json]` | CPU, UEFI, Secure Boot, TPM, GPU, Wi-Fi, Mac model, and the hardware profile. | 0 |
+| `bxos installer disks [--json]` | Disks, partitions, free space and other OSes. The live USB, mounted disks and small disks are marked and refused. | 0 |
+| `bxos installer plan --answers=FILE [--json]` | The partitions, packages and steps. Changes nothing. | 0, 2, 4 |
+| `bxos installer apply --answers=FILE --yes [--json]` | Installs. With `--json` it streams one progress line per step for the pages. | 0, 2, 4, 6 |
+
+One answers file (disk and mode, encryption and unlock methods, account, locale, hostname, profile) drives `plan` and `apply`. The pages write it; CI and scripted installs pass it in. Secrets are files under `/run/bxos-installer/`, never in the answers file.
 
 The factory refactor behind it:
 - `try/factory/build-image.sh` gets a target: `TARGET=image` (today's loop devices on a sparse file) or `TARGET=/dev/X` (a real disk).
 - The phases (base, install, skel, finish) stay the same. The edition decides the extras:
   - `try`: guest tools and `bxos-try`.
-  - `iso`: microcode, `linux-firmware`, GPU drivers by detection; no guest tools.
+  - `iso`: microcode, `linux-firmware`, the hardware profile's packages; no guest tools.
 
-## Tasks
+## Hardware profiles (decided 2026-12-26)
 
-| # | Task |
-| --- | --- |
-| I0 | Spike: an archiso profile built in CI (Arch container), booted under QEMU UEFI. Measure its size, and check whether Limine and LUKS2 with `sd-encrypt` boot together. |
-| I1 | Contract: `bxos install disk` commands, JSON and exits, plus the answers file. |
-| I2 | Factory refactor: target image or disk, editions try and iso. The Try image build must stay identical (job 9 proves it). |
-| I3 | `bxos install disk list/plan/apply` in BoxLang, with tests against a fake disk tool (no real wiping in tests). |
-| I4 | Encryption: LUKS2 root, crypttab and `sd-encrypt`, and the passphrase asked once at boot. This also covers the S5 follow-up ("encrypt on reboot") for new installs. |
-| I5 | Hardware: microcode (Intel or AMD), firmware, NVIDIA or Mesa by detection; aarch64 base (Arch Linux ARM, UEFI machines). |
-| I5b | Disk modes: erase, alongside (shrink plus an existing ESP plus a Limine entry for the other OS), manual (the visual editor backed by `sfdisk` and the resize tools). Tests on loop-device disks with Windows-like and Linux-like layouts. |
-| I5c | Boot look: hidden Limine menu (hold Shift), silent kernel, Plymouth from the first frame, Esc for the console; on the ISO, installs and Try images. |
-| I6 | The graphical installer (UI technology open, see above): mockups first, for review; then the pages. |
-| I6b | Stand-out features 1 to 11 and the Done card, each behind its existing bxos command; spike Howdy (face, IR camera) and TPM2/FIDO2 unlock with Limine. |
-| I7 | CI: build the ISO, then install it under QEMU UEFI onto a blank virtual disk with an answers file. Reboot, reach the desktop and take screenshots (the job 9 tooling). |
-| I8 | Release: the ISO on S3 `bxos/iso/` with latest.json, the same snapshot and vX.Y.Z flow. Docs: install guide and the full-os-mode page. |
+| Profile | Machines | Route |
+| --- | --- | --- |
+| `pc` | x86_64 UEFI PCs and laptops | The ISO. Microcode, firmware, Mesa or NVIDIA by detection. |
+| `intel-mac` | Intel Macs without the T2 chip | The ISO, plus the Broadcom Wi-Fi driver when found. |
+| `intel-mac-t2` | Intel Macs with the T2 chip (2018 to 2020) | The ISO, with the `linux-t2` kernel and T2 pieces from the t2linux project, mirrored and signed by us. Needs Startup Security Utility set to "No Security" and external boot allowed. The internal keyboard, trackpad and Wi-Fi only work once the T2 kernel runs, so the live ISO ships that kernel; Wi-Fi firmware comes from macOS. |
+| `arm-uefi` | aarch64 UEFI machines and VMs | An aarch64 ISO. archiso is not in the Arch Linux ARM repositories (I0), so we build it ourselves. |
+| `apple-silicon` | M-series Macs | Not the ISO: these Macs boot through Asahi's chain (m1n1, U-Boot, GRUB) and install from macOS. |
+
+### Apple Silicon (research, 2026-12-26)
+
+- How it installs: Asahi's installer runs from macOS and makes a stub partition plus the Linux system; U-Boot gives a UEFI that loads `/EFI/BOOT/BOOTAA64.EFI` from the ESP. A distribution can host its own installer data and images. https://asahilinux.org/docs/alt/boot-process-guide/ and https://github.com/AsahiLinux/asahi-installer
+- Arch base: asahi-alarm (Arch Linux ARM for Apple Silicon) is maintained (PKGBUILDs updated 2026-12-22) and already offers Hyprland and btrfs installs. https://asahi-alarm.org/ and https://github.com/asahi-alarm
+- Chips: M1 and M2 supported; M3 partly (GPU in progress); M4 not installable yet. https://asahilinux.org/fedora/#device-support
+- Asahi's policy for distributions: package the Asahi kernel, m1n1, U-Boot and the audio pieces, ship upstream updates within 2 weeks, run their own hosting and support. https://asahilinux.org/docs/alt/policy/
+- Encryption: no TPM, and Asahi's installer has no LUKS option yet (https://github.com/AsahiLinux/asahi-installer/issues/137). A passphrase is the only unlock.
+- Gaps: no Touch ID, external displays over USB-C still in progress.
+- Limine on Apple Silicon is untested; GRUB is the default there.
+- Route proposed (not decided): BxOS for Apple Silicon as a layer on asahi-alarm, with our own installer data and a BxOS aarch64 image, GRUB kept, encryption as a later step. A separate project from the x86_64 ISO. Hardware to test on is needed.
+
+## I0 findings (2026-12-26, PR 178)
+
+- ISO A (stock archiso releng): 1226 MiB, built in 8 min. ISO B (plus Hyprland, Quickshell, Plymouth, Limine, TPM2 and FIDO2 tools): 1426 MiB, built in 12 min.
+- Live boot of B under QEMU UEFI with swtpm: ready in 30 s.
+- Install onto a blank disk (GPT, 1 GiB ESP, LUKS2 plus btrfs, Limine 12.12, `quiet: yes`, `timeout: 2`): 59 s, 134 packages, 1.2 GB.
+- TPM2 enrolled to PCR 7 plus a recovery key. The installed disk booted to its login prompt in 12 s with no passphrase typed: Limine plus `sd-encrypt` plus TPM2 works.
+- aarch64: archiso is not in the Arch Linux ARM repositories.
+- Not covered: FIDO2 (no key in CI), the live desktop, Plymouth, screenshots.
 
 ## Decisions (owner, 2026-12-26)
 
-1. Engine: our own `bxos install disk`. For reference, Omarchy's ISO runs its "Configurator", a front end to `archinstall` (Python), which lays down base Arch; then the Omarchy installer adds its packages from a mirror bundled on the ISO, in a chroot.
+1. Engine: our own `bxos installer`. For reference, Omarchy's ISO runs its "Configurator", a front end to `archinstall` (Python), which lays down base Arch; then the Omarchy installer adds its packages from a mirror bundled on the ISO, in a chroot.
 2. Online first: a small ISO that downloads packages. Offline later.
 3. Encryption on by default (LUKS2 root, off one click away).
 4. Disks, three ways on one page, the easy one first:

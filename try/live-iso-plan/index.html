@@ -238,19 +238,19 @@
 		
 		
 		
-			<details class="bxsites-toc-mobile toc-mobile d-xl-none"><summary class="toc-mobile__summary"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4v16"/><path d="M6 8h6"/><path d="M6 14h9"/><path d="M6 20h4"/></svg> On this page</summary><ul class="list-unstyled"><li class="toc-level-2"><a href="#goal">Goal</a></li><li class="toc-level-2"><a href="#shape">Shape</a></li><li class="toc-level-2"><a href="#api-first">API first</a></li><li class="toc-level-2"><a href="#tasks">Tasks</a></li><li class="toc-level-2"><a href="#decisions-owner-2026-12-26">Decisions &#x28;owner, 2026-12-26&#x29;</a></li><li class="toc-level-2"><a href="#look">Look</a></li><li class="toc-level-2"><a href="#what-makes-it-stand-out-security-and-ai-first-all-in">What makes it stand out &#x28;security and AI first, all in&#x29;</a></li><li class="toc-level-3"><a href="#face-sign-in">Face sign-in</a></li><li class="toc-level-2"><a href="#installer-ui-decided-2026-12-26">Installer UI &#x28;decided 2026-12-26&#x29;</a></li><li class="toc-level-2"><a href="#later">Later</a></li></ul></details>
+			<details class="bxsites-toc-mobile toc-mobile d-xl-none"><summary class="toc-mobile__summary"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4v16"/><path d="M6 8h6"/><path d="M6 14h9"/><path d="M6 20h4"/></svg> On this page</summary><ul class="list-unstyled"><li class="toc-level-2"><a href="#goal">Goal</a></li><li class="toc-level-2"><a href="#shape">Shape</a></li><li class="toc-level-2"><a href="#api-first">API first</a></li><li class="toc-level-2"><a href="#hardware-profiles-decided-2026-12-26">Hardware profiles &#x28;decided 2026-12-26&#x29;</a></li><li class="toc-level-3"><a href="#apple-silicon-research-2026-12-26">Apple Silicon &#x28;research, 2026-12-26&#x29;</a></li><li class="toc-level-2"><a href="#i0-findings-2026-12-26-pr-178">I0 findings &#x28;2026-12-26, PR 178&#x29;</a></li><li class="toc-level-2"><a href="#decisions-owner-2026-12-26">Decisions &#x28;owner, 2026-12-26&#x29;</a></li><li class="toc-level-2"><a href="#look">Look</a></li><li class="toc-level-2"><a href="#what-makes-it-stand-out-security-and-ai-first-all-in">What makes it stand out &#x28;security and AI first, all in&#x29;</a></li><li class="toc-level-3"><a href="#face-sign-in">Face sign-in</a></li><li class="toc-level-2"><a href="#installer-ui-decided-2026-12-26">Installer UI &#x28;decided 2026-12-26&#x29;</a></li><li class="toc-level-2"><a href="#later">Later</a></li></ul></details>
 		
 
 		
 		<h1 id="live-iso-installer-plan"><a href="#live-iso-installer-plan" id="live-iso-installer-plan" name="live-iso-installer-plan" class="anchor"></a>Live ISO installer plan</h1>
-<p>Status: planned, decisions recorded (2026-12-26). No code yet.</p>
+<p>Status: planned, decisions recorded (2026-12-26). The I0 spike passed; the <code>bxos installer</code> contract is written (COMMAND-CONTRACT.md 13.89). No installer code yet.</p>
 <h2 id="goal"><a href="#goal" id="goal" name="goal" class="anchor"></a>Goal</h2>
 <p>Install BxOS as the whole OS on a bare computer from a USB stick. It reuses the Try image factory, so Try images and real installs are built by one recipe.</p>
 <h2 id="shape"><a href="#shape" id="shape" name="shape" class="anchor"></a>Shape</h2>
-<pre><code>USB stick (archiso, x86_64 and aarch64)
+<pre><code>USB stick (archiso: x86_64, and aarch64 built ourselves; Apple Silicon installs from macOS, see Hardware profiles)
   -&gt; boots behind the BxOS splash into a full-screen graphical installer
   -&gt; installer pages: Welcome, Language, Network, Disk (erase, alongside, manual), Encryption, Account, Summary, Installing, Done
-  -&gt; bxos install disk --apply: partitions, formats, then runs the factory phases on the real disk
+  -&gt; bxos installer apply: partitions, formats, then runs the factory phases on the real disk
   -&gt; reboot into BxOS (Setup opens at first login, as in Try)
 </code></pre>
 <p>The disk layout is the same as the Try image:</p>
@@ -261,50 +261,65 @@
 </ul>
 <p>With encryption on, only the root partition is encrypted (LUKS2, <code>sd-encrypt</code>). The kernel and initramfs sit on the ESP, which Limine can read, so the Limine setup doesn't change.</p>
 <h2 id="api-first"><a href="#api-first" id="api-first" name="api-first" class="anchor"></a>API first</h2>
-<p><code>bxos install disk</code> (a new command family; contract in COMMAND-CONTRACT.md before code):</p>
+<p><code>bxos installer</code> (contract: COMMAND-CONTRACT.md section 13.89). <code>bxos install NAME</code> stays the app installer.</p>
 <div class="bxsites-table-wrap"><table class="table">
 <thead>
 <tr><th>Command</th><th>Does</th><th>Exit</th></tr>
 </thead>
 <tbody>
-<tr><td><code>bxos install disk list [--json]</code></td><td>Disks that can be wiped: model, size, transport. The live USB and mounted disks are marked and refused.</td><td>0</td></tr>
-<tr><td><code>bxos install disk plan --disk D [--encrypt] [--json]</code></td><td>The partitions and steps it would run. Changes nothing.</td><td>0, 2 bad input</td></tr>
-<tr><td><code>bxos install disk apply --disk D --answers F [--encrypt] --yes</code></td><td>Wipes D and installs. <code>--answers</code> is the first-boot answers file (the same JSON CI uses for screenshots). Without <code>--yes</code> it refuses.</td><td>0, 1 failed, 2 bad input, 4 refused</td></tr>
+<tr><td><code>bxos installer hardware [--json]</code></td><td>CPU, UEFI, Secure Boot, TPM, GPU, Wi-Fi, Mac model, and the hardware profile.</td><td>0</td></tr>
+<tr><td><code>bxos installer disks [--json]</code></td><td>Disks, partitions, free space and other OSes. The live USB, mounted disks and small disks are marked and refused.</td><td>0</td></tr>
+<tr><td><code>bxos installer plan --answers=FILE [--json]</code></td><td>The partitions, packages and steps. Changes nothing.</td><td>0, 2, 4</td></tr>
+<tr><td><code>bxos installer apply --answers=FILE --yes [--json]</code></td><td>Installs. With <code>--json</code> it streams one progress line per step for the pages.</td><td>0, 2, 4, 6</td></tr>
 </tbody>
 </table></div>
+<p>One answers file (disk and mode, encryption and unlock methods, account, locale, hostname, profile) drives <code>plan</code> and <code>apply</code>. The pages write it; CI and scripted installs pass it in. Secrets are files under <code>/run/bxos-installer/</code>, never in the answers file.</p>
 <p>The factory refactor behind it:</p>
 <ul>
 <li><code>try/factory/build-image.sh</code> gets a target: <code>TARGET=image</code> (today's loop devices on a sparse file) or <code>TARGET=/dev/X</code> (a real disk).</li>
 <li>The phases (base, install, skel, finish) stay the same. The edition decides the extras:
 <ul>
 <li><code>try</code>: guest tools and <code>bxos-try</code>.</li>
-<li><code>iso</code>: microcode, <code>linux-firmware</code>, GPU drivers by detection; no guest tools.</li>
+<li><code>iso</code>: microcode, <code>linux-firmware</code>, the hardware profile's packages; no guest tools.</li>
 </ul>
 </li>
 </ul>
-<h2 id="tasks"><a href="#tasks" id="tasks" name="tasks" class="anchor"></a>Tasks</h2>
-<div class="bxsites-table-wrap" x-data="{ q: '' }"><input type="search" class="bxsites-table-filter" x-model="q" placeholder="Filter table..." aria-label="Filter table"><table class="table">
+<h2 id="hardware-profiles-decided-2026-12-26"><a href="#hardware-profiles-decided-2026-12-26" id="hardware-profiles-decided-2026-12-26" name="hardware-profiles-decided-2026-12-26" class="anchor"></a>Hardware profiles (decided 2026-12-26)</h2>
+<div class="bxsites-table-wrap"><table class="table">
 <thead>
-<tr><th>#</th><th>Task</th></tr>
+<tr><th>Profile</th><th>Machines</th><th>Route</th></tr>
 </thead>
 <tbody>
-<tr x-show="!q || $el.textContent.toLowerCase().includes( q.toLowerCase() )"><td>I0</td><td>Spike: an archiso profile built in CI (Arch container), booted under QEMU UEFI. Measure its size, and check whether Limine and LUKS2 with <code>sd-encrypt</code> boot together.</td></tr>
-<tr x-show="!q || $el.textContent.toLowerCase().includes( q.toLowerCase() )"><td>I1</td><td>Contract: <code>bxos install disk</code> commands, JSON and exits, plus the answers file.</td></tr>
-<tr x-show="!q || $el.textContent.toLowerCase().includes( q.toLowerCase() )"><td>I2</td><td>Factory refactor: target image or disk, editions try and iso. The Try image build must stay identical (job 9 proves it).</td></tr>
-<tr x-show="!q || $el.textContent.toLowerCase().includes( q.toLowerCase() )"><td>I3</td><td><code>bxos install disk list/plan/apply</code> in BoxLang, with tests against a fake disk tool (no real wiping in tests).</td></tr>
-<tr x-show="!q || $el.textContent.toLowerCase().includes( q.toLowerCase() )"><td>I4</td><td>Encryption: LUKS2 root, crypttab and <code>sd-encrypt</code>, and the passphrase asked once at boot. This also covers the S5 follow-up (&quot;encrypt on reboot&quot;) for new installs.</td></tr>
-<tr x-show="!q || $el.textContent.toLowerCase().includes( q.toLowerCase() )"><td>I5</td><td>Hardware: microcode (Intel or AMD), firmware, NVIDIA or Mesa by detection; aarch64 base (Arch Linux ARM, UEFI machines).</td></tr>
-<tr x-show="!q || $el.textContent.toLowerCase().includes( q.toLowerCase() )"><td>I5b</td><td>Disk modes: erase, alongside (shrink plus an existing ESP plus a Limine entry for the other OS), manual (the visual editor backed by <code>sfdisk</code> and the resize tools). Tests on loop-device disks with Windows-like and Linux-like layouts.</td></tr>
-<tr x-show="!q || $el.textContent.toLowerCase().includes( q.toLowerCase() )"><td>I5c</td><td>Boot look: hidden Limine menu (hold Shift), silent kernel, Plymouth from the first frame, Esc for the console; on the ISO, installs and Try images.</td></tr>
-<tr x-show="!q || $el.textContent.toLowerCase().includes( q.toLowerCase() )"><td>I6</td><td>The graphical installer (UI technology open, see above): mockups first, for review; then the pages.</td></tr>
-<tr x-show="!q || $el.textContent.toLowerCase().includes( q.toLowerCase() )"><td>I6b</td><td>Stand-out features 1 to 11 and the Done card, each behind its existing bxos command; spike Howdy (face, IR camera) and TPM2/FIDO2 unlock with Limine.</td></tr>
-<tr x-show="!q || $el.textContent.toLowerCase().includes( q.toLowerCase() )"><td>I7</td><td>CI: build the ISO, then install it under QEMU UEFI onto a blank virtual disk with an answers file. Reboot, reach the desktop and take screenshots (the job 9 tooling).</td></tr>
-<tr x-show="!q || $el.textContent.toLowerCase().includes( q.toLowerCase() )"><td>I8</td><td>Release: the ISO on S3 <code>bxos/iso/</code> with latest.json, the same snapshot and vX.Y.Z flow. Docs: install guide and the full-os-mode page.</td></tr>
+<tr><td><code>pc</code></td><td>x86_64 UEFI PCs and laptops</td><td>The ISO. Microcode, firmware, Mesa or NVIDIA by detection.</td></tr>
+<tr><td><code>intel-mac</code></td><td>Intel Macs without the T2 chip</td><td>The ISO, plus the Broadcom Wi-Fi driver when found.</td></tr>
+<tr><td><code>intel-mac-t2</code></td><td>Intel Macs with the T2 chip (2018 to 2020)</td><td>The ISO, with the <code>linux-t2</code> kernel and T2 pieces from the t2linux project, mirrored and signed by us. Needs Startup Security Utility set to &quot;No Security&quot; and external boot allowed. The internal keyboard, trackpad and Wi-Fi only work once the T2 kernel runs, so the live ISO ships that kernel; Wi-Fi firmware comes from macOS.</td></tr>
+<tr><td><code>arm-uefi</code></td><td>aarch64 UEFI machines and VMs</td><td>An aarch64 ISO. archiso is not in the Arch Linux ARM repositories (I0), so we build it ourselves.</td></tr>
+<tr><td><code>apple-silicon</code></td><td>M-series Macs</td><td>Not the ISO: these Macs boot through Asahi's chain (m1n1, U-Boot, GRUB) and install from macOS.</td></tr>
 </tbody>
 </table></div>
+<h3 id="apple-silicon-research-2026-12-26"><a href="#apple-silicon-research-2026-12-26" id="apple-silicon-research-2026-12-26" name="apple-silicon-research-2026-12-26" class="anchor"></a>Apple Silicon (research, 2026-12-26)</h3>
+<ul>
+<li>How it installs: Asahi's installer runs from macOS and makes a stub partition plus the Linux system; U-Boot gives a UEFI that loads <code>/EFI/BOOT/BOOTAA64.EFI</code> from the ESP. A distribution can host its own installer data and images. <a href="https://asahilinux.org/docs/alt/boot-process-guide/">https://asahilinux.org/docs/alt/boot-process-guide/</a> and <a href="https://github.com/AsahiLinux/asahi-installer">https://github.com/AsahiLinux/asahi-installer</a></li>
+<li>Arch base: asahi-alarm (Arch Linux ARM for Apple Silicon) is maintained (PKGBUILDs updated 2026-12-22) and already offers Hyprland and btrfs installs. <a href="https://asahi-alarm.org/">https://asahi-alarm.org/</a> and <a href="https://github.com/asahi-alarm">https://github.com/asahi-alarm</a></li>
+<li>Chips: M1 and M2 supported; M3 partly (GPU in progress); M4 not installable yet. <a href="https://asahilinux.org/fedora/#device-support">https://asahilinux.org/fedora/#device-support</a></li>
+<li>Asahi's policy for distributions: package the Asahi kernel, m1n1, U-Boot and the audio pieces, ship upstream updates within 2 weeks, run their own hosting and support. <a href="https://asahilinux.org/docs/alt/policy/">https://asahilinux.org/docs/alt/policy/</a></li>
+<li>Encryption: no TPM, and Asahi's installer has no LUKS option yet (<a href="https://github.com/AsahiLinux/asahi-installer/issues/137">https://github.com/AsahiLinux/asahi-installer/issues/137</a>). A passphrase is the only unlock.</li>
+<li>Gaps: no Touch ID, external displays over USB-C still in progress.</li>
+<li>Limine on Apple Silicon is untested; GRUB is the default there.</li>
+<li>Route proposed (not decided): BxOS for Apple Silicon as a layer on asahi-alarm, with our own installer data and a BxOS aarch64 image, GRUB kept, encryption as a later step. A separate project from the x86_64 ISO. Hardware to test on is needed.</li>
+</ul>
+<h2 id="i0-findings-2026-12-26-pr-178"><a href="#i0-findings-2026-12-26-pr-178" id="i0-findings-2026-12-26-pr-178" name="i0-findings-2026-12-26-pr-178" class="anchor"></a>I0 findings (2026-12-26, PR 178)</h2>
+<ul>
+<li>ISO A (stock archiso releng): 1226 MiB, built in 8 min. ISO B (plus Hyprland, Quickshell, Plymouth, Limine, TPM2 and FIDO2 tools): 1426 MiB, built in 12 min.</li>
+<li>Live boot of B under QEMU UEFI with swtpm: ready in 30 s.</li>
+<li>Install onto a blank disk (GPT, 1 GiB ESP, LUKS2 plus btrfs, Limine 12.12, <code>quiet: yes</code>, <code>timeout: 2</code>): 59 s, 134 packages, 1.2 GB.</li>
+<li>TPM2 enrolled to PCR 7 plus a recovery key. The installed disk booted to its login prompt in 12 s with no passphrase typed: Limine plus <code>sd-encrypt</code> plus TPM2 works.</li>
+<li>aarch64: archiso is not in the Arch Linux ARM repositories.</li>
+<li>Not covered: FIDO2 (no key in CI), the live desktop, Plymouth, screenshots.</li>
+</ul>
 <h2 id="decisions-owner-2026-12-26"><a href="#decisions-owner-2026-12-26" id="decisions-owner-2026-12-26" name="decisions-owner-2026-12-26" class="anchor"></a>Decisions (owner, 2026-12-26)</h2>
 <ol>
-<li>Engine: our own <code>bxos install disk</code>. For reference, Omarchy's ISO runs its &quot;Configurator&quot;, a front end to <code>archinstall</code> (Python), which lays down base Arch; then the Omarchy installer adds its packages from a mirror bundled on the ISO, in a chroot.</li>
+<li>Engine: our own <code>bxos installer</code>. For reference, Omarchy's ISO runs its &quot;Configurator&quot;, a front end to <code>archinstall</code> (Python), which lays down base Arch; then the Omarchy installer adds its packages from a mirror bundled on the ISO, in a chroot.</li>
 <li>Online first: a small ISO that downloads packages. Offline later.</li>
 <li>Encryption on by default (LUKS2 root, off one click away).</li>
 <li>Disks, three ways on one page, the easy one first:
@@ -386,7 +401,7 @@
 
 	
 	
-		<div class="page-meta"><a href="https://github.com/ortus-boxlang/bx-os/edit/development/docs/try/live-iso-plan.md" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg> Edit this page</a><a href="/try/live-iso-plan.md" download><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="M8 15v-3l1.5 2 1.5-2v3"/><path d="M14.5 12v4M13 15.5l1.5 1.5 1.5-1.5"/></svg> Download Markdown</a><span class="page-meta__item"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg> Last updated Dec 26, 2026, 2&#x3a;30&#x3a;42 PM</span><a href="https://github.com/ortus-boxlang/bx-os/issues/new?title=Issue%20with%3A%20Live%20ISO%20plan&amp;body=Found%20on%3A%20https%3A%2F%2Fbxos.boxlang.io%2Ftry%2Flive-iso-plan%2F" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg> Report an issue</a></div>
+		<div class="page-meta"><a href="https://github.com/ortus-boxlang/bx-os/edit/development/docs/try/live-iso-plan.md" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg> Edit this page</a><a href="/try/live-iso-plan.md" download><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="M8 15v-3l1.5 2 1.5-2v3"/><path d="M14.5 12v4M13 15.5l1.5 1.5 1.5-1.5"/></svg> Download Markdown</a><span class="page-meta__item"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg> Last updated Dec 26, 2026, 2&#x3a;31&#x3a;19 PM</span><a href="https://github.com/ortus-boxlang/bx-os/issues/new?title=Issue%20with%3A%20Live%20ISO%20plan&amp;body=Found%20on%3A%20https%3A%2F%2Fbxos.boxlang.io%2Ftry%2Flive-iso-plan%2F" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg> Report an issue</a></div>
 	
 </article>
 
@@ -430,7 +445,7 @@
 			
 			
 				<aside class="col-xl-2 toc-sidebar d-none d-xl-block">
-					<nav class="toc bxsites-toc mb-4" aria-label="On this page"><div class="toc-title bxsites-toc__title"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4v16"/><path d="M6 8h6"/><path d="M6 14h9"/><path d="M6 20h4"/></svg> On this page</div><ul class="list-unstyled"><li class="toc-level-2"><a href="#goal">Goal</a></li><li class="toc-level-2"><a href="#shape">Shape</a></li><li class="toc-level-2"><a href="#api-first">API first</a></li><li class="toc-level-2"><a href="#tasks">Tasks</a></li><li class="toc-level-2"><a href="#decisions-owner-2026-12-26">Decisions &#x28;owner, 2026-12-26&#x29;</a></li><li class="toc-level-2"><a href="#look">Look</a></li><li class="toc-level-2"><a href="#what-makes-it-stand-out-security-and-ai-first-all-in">What makes it stand out &#x28;security and AI first, all in&#x29;</a></li><li class="toc-level-3"><a href="#face-sign-in">Face sign-in</a></li><li class="toc-level-2"><a href="#installer-ui-decided-2026-12-26">Installer UI &#x28;decided 2026-12-26&#x29;</a></li><li class="toc-level-2"><a href="#later">Later</a></li></ul></nav>
+					<nav class="toc bxsites-toc mb-4" aria-label="On this page"><div class="toc-title bxsites-toc__title"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4v16"/><path d="M6 8h6"/><path d="M6 14h9"/><path d="M6 20h4"/></svg> On this page</div><ul class="list-unstyled"><li class="toc-level-2"><a href="#goal">Goal</a></li><li class="toc-level-2"><a href="#shape">Shape</a></li><li class="toc-level-2"><a href="#api-first">API first</a></li><li class="toc-level-2"><a href="#hardware-profiles-decided-2026-12-26">Hardware profiles &#x28;decided 2026-12-26&#x29;</a></li><li class="toc-level-3"><a href="#apple-silicon-research-2026-12-26">Apple Silicon &#x28;research, 2026-12-26&#x29;</a></li><li class="toc-level-2"><a href="#i0-findings-2026-12-26-pr-178">I0 findings &#x28;2026-12-26, PR 178&#x29;</a></li><li class="toc-level-2"><a href="#decisions-owner-2026-12-26">Decisions &#x28;owner, 2026-12-26&#x29;</a></li><li class="toc-level-2"><a href="#look">Look</a></li><li class="toc-level-2"><a href="#what-makes-it-stand-out-security-and-ai-first-all-in">What makes it stand out &#x28;security and AI first, all in&#x29;</a></li><li class="toc-level-3"><a href="#face-sign-in">Face sign-in</a></li><li class="toc-level-2"><a href="#installer-ui-decided-2026-12-26">Installer UI &#x28;decided 2026-12-26&#x29;</a></li><li class="toc-level-2"><a href="#later">Later</a></li></ul></nav>
 				</aside>
 			
 		</div>
