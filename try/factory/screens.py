@@ -248,6 +248,12 @@ def panel_open(im):
 	return sum(near(p, PANEL, 12) for p in box) > len(box) * 0.45
 
 
+def password_pill(im):
+	"""The centre of Setup's password page Continue (a green pill centred under the field, higher than the page buttons), or None."""
+	pill = green_pill(im, top=200)
+	return pill if pill is not None and abs(pill[0] - W // 2) < 80 and pill[1] < 430 else None
+
+
 def green_pill(im, top=430):
 	"""The center of the lowest, rightmost solid green pill below `top` (the page's primary button), or None."""
 	px = im.load()
@@ -420,7 +426,7 @@ def main():
 		# each page: click its green button, wait for the next screen to settle, keep its picture
 		password = os.environ.get("SCREENS_PASSWORD", "")
 		for i in range(1, 25):
-			pill = green_pill(im)
+			pill = green_pill(im) or password_pill(im)
 			if pill is None:
 				break
 			# Setup's password page (its Continue is the only green pill centered under a field, after the first page): type sam's password
@@ -442,7 +448,8 @@ def main():
 			if same(im, before):
 				print("the screen did not change after the click: stopping")
 				break
-			if not panel_open(im):
+			# the password page is mostly an empty box, so it can fail the panel check: its centred Continue says the panel is open
+			if not panel_open(im) and password_pill(im) is None:
 				break
 			if green_pill(im) is None:
 				ok = True  # the final run: no button until it ends
