@@ -539,6 +539,9 @@ local function passwordView()
 	if str(a.note) ~= "" then
 		table.insert(kids, ui.label({ text = str(a.note), fontSize = 12, color = "error", maxLines = 2 }))
 	end
+	-- Continue sits centered under the field, not in the footer: the CI pictures (try/factory/screens.py) know this page by it.
+	-- align = "center" keeps the pill its own height (a row stretches its children by default, which made it a tall block)
+	table.insert(kids, ui.row({ justify = "center", align = "center" }, { kit.pill("pw-go", "lock-open", "Continue", function() unlock() end, "primary") }))
 	local footer = kit.footer({
 		hint = a.busy and "Checking the password..." or "",
 		leading = { kit.pill("pw-back", "chevron-left", "Back", function()
@@ -547,11 +550,9 @@ local function passwordView()
 			render()
 		end) },
 	})
-	-- Continue sits centered under the field, not in the footer: the CI pictures (try/factory/screens.py) know this page by it
 	panel.render(ui.column({ gap = 14, paddingH = 24, paddingV = 20, flexGrow = 1, fill = "surface", radius = 20 }, {
 		kit.header({ glyph = "lock", title = "Administrator password", caption = "Setup" }),
 		ui.column({ gap = 12, flexGrow = 1, justify = "center", paddingH = 60 }, kids),
-		ui.row({ justify = "center" }, { kit.pill("pw-go", "lock-open", "Continue", function() unlock() end, "primary") }),
 		footer,
 	}))
 end
