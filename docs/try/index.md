@@ -69,4 +69,5 @@ Try BxOS app (Tauri + MatchBox, one source, built for Windows and macOS)
 - [Runtimes](runtimes.md): the QEMU runtimes for Windows and macOS.
 - [VM guests](vm-guests.md): BxOS as a guest on QEMU/KVM, UTM, VMware, VirtualBox, Hyper-V and Parallels.
 - [Plan](plan.md): phases, tasks, risks and open questions.
+- [Live ISO plan](live-iso-plan.md): installing BxOS on a bare computer, the installer, and what makes it stand out.
 - [How Try BxOS works](developer.md): for developers, the whole flow in diagrams, and what is built today.
