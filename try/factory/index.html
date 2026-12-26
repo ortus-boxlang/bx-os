@@ -238,7 +238,7 @@
 		
 		
 		
-			<details class="bxsites-toc-mobile toc-mobile d-xl-none"><summary class="toc-mobile__summary"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4v16"/><path d="M6 8h6"/><path d="M6 14h9"/><path d="M6 20h4"/></svg> On this page</summary><ul class="list-unstyled"><li class="toc-level-2"><a href="#monthly-snapshots">Monthly snapshots</a></li><li class="toc-level-2"><a href="#inputs-and-outputs">Inputs and outputs</a></li><li class="toc-level-2"><a href="#disk-layout">Disk layout</a></li><li class="toc-level-2"><a href="#steps">Steps</a></li><li class="toc-level-2"><a href="#checks">Checks</a></li><li class="toc-level-2"><a href="#publishing">Publishing</a></li><li class="toc-level-2"><a href="#schedule">Schedule</a></li><li class="toc-level-2"><a href="#open-points">Open points</a></li></ul></details>
+			<details class="bxsites-toc-mobile toc-mobile d-xl-none"><summary class="toc-mobile__summary"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4v16"/><path d="M6 8h6"/><path d="M6 14h9"/><path d="M6 20h4"/></svg> On this page</summary><ul class="list-unstyled"><li class="toc-level-2"><a href="#monthly-snapshots">Monthly snapshots</a></li><li class="toc-level-2"><a href="#inputs-and-outputs">Inputs and outputs</a></li><li class="toc-level-2"><a href="#disk-layout">Disk layout</a></li><li class="toc-level-2"><a href="#steps">Steps</a></li><li class="toc-level-2"><a href="#a-lean-try-image">A lean Try image</a></li><li class="toc-level-2"><a href="#checks">Checks</a></li><li class="toc-level-2"><a href="#publishing">Publishing</a></li><li class="toc-level-2"><a href="#schedule">Schedule</a></li><li class="toc-level-2"><a href="#open-points">Open points</a></li></ul></details>
 		
 
 		
@@ -308,18 +308,25 @@
 <ol>
 <li>Create the sparse disk, partition it, format the ESP and btrfs, create the subvolumes.</li>
 <li><code>pacstrap</code> the base system, the kernel, Limine, snapper and the tools BxOS needs, from the month's copy only.</li>
-<li>Install BxOS in <strong>image mode</strong> (see <a href="/try/full-os-mode/index.html">full OS mode</a>): <code>install.sh --yes --image</code> with the default answers. It installs the catalog's <code>default</code> apps and the system parts of the wizard, and records the user parts for first boot.</li>
+<li>Install BxOS the normal way (the <code>install.sh</code> stages), then <code>bxos init --defaults --edition=try --yes</code>: the catalog's <code>default</code> apps without the ones marked <code>&quot;image&quot;: false</code> (see <a href="#a-lean-try-image">A lean Try image</a>), and the system parts of the wizard. The user parts wait for Setup at first login.</li>
 <li>Install <code>bxos-full-os</code> (edition <code>try</code>) and <code>bxos-try</code>, and enable their units with presets.</li>
 <li>Configure Limine and snapper, and point pacman's mirror list at the normal mirrors for later updates.</li>
 <li>Clean up: package cache, logs, machine ID, SSH host keys (each machine makes its own).</li>
 <li>Zero free space, compress with zstd, write the manifest, sign.</li>
 </ol>
+<h2 id="a-lean-try-image"><a href="#a-lean-try-image" id="a-lean-try-image" name="a-lean-try-image" class="anchor"></a>A lean Try image</h2>
+<p>A Try image is a full developer machine, but not every big desktop app is preinstalled. The factory runs <code>bxos init --defaults --edition=try --yes</code>:</p>
+<ul>
+<li><strong>Left out</strong> (Setup offers each with one click): the apps the catalog marks <code>&quot;image&quot;: false</code>: OnlyOffice, Zoom, Slack, Podman Desktop, Beekeeper Studio, virt-manager, Remmina, KDE Connect, LocalSend, CUPS printing, Meld and Kompare.</li>
+<li><strong>Kept:</strong> VS Code, JDK 21 (the <code>jdk21-openjdk</code> package; no extra JDKs), BoxLang, MatchBox, Rust (minimal profile with rustfmt and clippy, no offline docs), Podman with <code>docker</code> through it, Brave, Neovim, the GitHub CLI and the security tools.</li>
+<li><strong>Cleaned up:</strong> AUR builds make no <code>-debug</code> packages, and the build tools they pulled in (Go, Node.js, npm, Yarn, CMake) are removed once nothing needs them.</li>
+</ul>
 <h2 id="checks"><a href="#checks" id="checks" name="checks" class="anchor"></a>Checks</h2>
 <p>Every build, before it is published:</p>
 <ul>
 <li><strong>Contract:</strong> the lock file resolves, every package's SHA-256 matches, the image contains <code>full-os.json</code>, <code>bxos-try</code> and the expected units.</li>
 <li><strong>Boot:</strong> QEMU boots the image with a test credential that answers the <a href="/try/first-boot/index.html">first-boot step</a>, and the check waits for the <code>status</code> report to say the desktop is ready. x86_64 uses KVM. aarch64 uses KVM where the runner offers it, otherwise emulation, with a longer timeout.</li>
-<li><strong>Size:</strong> the compressed image stays under the agreed limit (proposed: 4 GiB).</li>
+<li><strong>Size:</strong> the build fails when the installed image uses more than <code>BUDGET_GB</code> (default 8 GiB on disk, compressed; <code>BUDGET_GB=0</code> turns the check off). <code>size-report.txt</code> (the 40 biggest packages and the biggest folders of the template home) goes with the build logs, so growth is easy to trace.</li>
 <li><strong>Setup screenshots (pull requests):</strong> when a pull request changes Setup, CI job 9 builds an x86_64 image with the extra <code>screens</code> phase (first boot answers itself; that image is never published), boots it under KVM, lets Setup open by itself and clicks through every page with <code>try/factory/screens.py</code> (on the Administrator password page it types the password CI made for that run, <code>SCREENS_PASSWORD</code>). After Setup, a tour in the image (<code>bxos-ci-tour</code>) opens each Security center page in turn, so a change to the Security center runs the job too. The pictures (<code>NN-page.png</code>, <code>sNN-security.png</code>) and two videos (<code>setup.mp4</code>, <code>security.mp4</code>) are the <code>setup-screens</code> artifact of the run.</li>
 </ul>
 <h2 id="publishing"><a href="#publishing" id="publishing" name="publishing" class="anchor"></a>Publishing</h2>
@@ -344,14 +351,14 @@
 <ul>
 <li>The kernel package on aarch64 (<code>linux-aarch64</code> from Arch Linux ARM, or a generic arm64 kernel) and its graphics drivers under QEMU.</li>
 <li>How long snapshot copies are kept on S3 (proposed: 12 months).</li>
-<li>The image size limit once the <code>default</code> apps are measured.</li>
+<li>Tighten <code>BUDGET_GB</code> once the first lean image is measured.</li>
 </ul>
 
 	
 
 	
 	
-		<div class="page-meta"><a href="https://github.com/ortus-boxlang/bx-os/edit/development/docs/try/factory.md" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg> Edit this page</a><a href="/try/factory.md" download><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="M8 15v-3l1.5 2 1.5-2v3"/><path d="M14.5 12v4M13 15.5l1.5 1.5 1.5-1.5"/></svg> Download Markdown</a><span class="page-meta__item"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg> Last updated Dec 26, 2026, 9&#x3a;34&#x3a;37 AM</span><a href="https://github.com/ortus-boxlang/bx-os/issues/new?title=Issue%20with%3A%20Image%20factory&amp;body=Found%20on%3A%20https%3A%2F%2Fbxos.boxlang.io%2Ftry%2Ffactory%2F" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg> Report an issue</a></div>
+		<div class="page-meta"><a href="https://github.com/ortus-boxlang/bx-os/edit/development/docs/try/factory.md" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg> Edit this page</a><a href="/try/factory.md" download><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="M8 15v-3l1.5 2 1.5-2v3"/><path d="M14.5 12v4M13 15.5l1.5 1.5 1.5-1.5"/></svg> Download Markdown</a><span class="page-meta__item"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg> Last updated Dec 26, 2026, 9&#x3a;59&#x3a;35 AM</span><a href="https://github.com/ortus-boxlang/bx-os/issues/new?title=Issue%20with%3A%20Image%20factory&amp;body=Found%20on%3A%20https%3A%2F%2Fbxos.boxlang.io%2Ftry%2Ffactory%2F" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg> Report an issue</a></div>
 	
 </article>
 
@@ -395,7 +402,7 @@
 			
 			
 				<aside class="col-xl-2 toc-sidebar d-none d-xl-block">
-					<nav class="toc bxsites-toc mb-4" aria-label="On this page"><div class="toc-title bxsites-toc__title"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4v16"/><path d="M6 8h6"/><path d="M6 14h9"/><path d="M6 20h4"/></svg> On this page</div><ul class="list-unstyled"><li class="toc-level-2"><a href="#monthly-snapshots">Monthly snapshots</a></li><li class="toc-level-2"><a href="#inputs-and-outputs">Inputs and outputs</a></li><li class="toc-level-2"><a href="#disk-layout">Disk layout</a></li><li class="toc-level-2"><a href="#steps">Steps</a></li><li class="toc-level-2"><a href="#checks">Checks</a></li><li class="toc-level-2"><a href="#publishing">Publishing</a></li><li class="toc-level-2"><a href="#schedule">Schedule</a></li><li class="toc-level-2"><a href="#open-points">Open points</a></li></ul></nav>
+					<nav class="toc bxsites-toc mb-4" aria-label="On this page"><div class="toc-title bxsites-toc__title"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4v16"/><path d="M6 8h6"/><path d="M6 14h9"/><path d="M6 20h4"/></svg> On this page</div><ul class="list-unstyled"><li class="toc-level-2"><a href="#monthly-snapshots">Monthly snapshots</a></li><li class="toc-level-2"><a href="#inputs-and-outputs">Inputs and outputs</a></li><li class="toc-level-2"><a href="#disk-layout">Disk layout</a></li><li class="toc-level-2"><a href="#steps">Steps</a></li><li class="toc-level-2"><a href="#a-lean-try-image">A lean Try image</a></li><li class="toc-level-2"><a href="#checks">Checks</a></li><li class="toc-level-2"><a href="#publishing">Publishing</a></li><li class="toc-level-2"><a href="#schedule">Schedule</a></li><li class="toc-level-2"><a href="#open-points">Open points</a></li></ul></nav>
 				</aside>
 			
 		</div>

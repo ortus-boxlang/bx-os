@@ -14,6 +14,7 @@ Type `value` is written `--flag=VALUE`, `bool` is written bare, and `any` was fo
 |---|---|---|---|---|
 | `init` | `--answers` | value | `answers.json` | Run every step (install and Setup) from this answers file |
 | `init` | `--defaults` | any |  | Install the base system; Setup asks the rest at first login |
+| `init` | `--edition` | value | `try` | With --defaults: try skips the apps a Try image leaves out |
 | `init` | `--export` | value |  | Write a copy of your saved answers to this file |
 | `init` | `--fresh` | bool |  | Start the wizard from the defaults, not your saved answers |
 | `init` | `--from` | value |  | Start the wizard from answers exported on another machine |
@@ -66,6 +67,7 @@ Type `value` is written `--flag=VALUE`, `bool` is written bare, and `any` was fo
 | `help` | `--h` | bool |  | Same as --help |
 | `install` | `--optional` | bool |  | Also include the optional apps of the selection |
 | `install` | `--profile` | any |  | Install the apps of this profile instead of the default set |
+| `install` | `--edition` | any | `try` | try: skip the apps a Try image leaves out (catalog image: false) |
 | `pkg` | `--aur` | bool |  | Install from the AUR, not the repositories |
 | `pkg` | `--explicit` | bool |  | List only packages you asked for, not dependencies |
 | `pkg` | `--limit` | value |  | Show at most this many search results (default 40) |
@@ -79,12 +81,17 @@ Type `value` is written `--flag=VALUE`, `bool` is written bare, and `any` was fo
 | `catalog` | `--tier` | value | `default` | Only list apps in this tier: default or optional |
 | `plan` | `--optional` | bool |  | Also include the optional apps of the selection |
 | `plan` | `--profile` | any |  | Plan the apps of this profile instead of the default set |
+| `plan` | `--edition` | any | `try` | try: skip the apps a Try image leaves out (catalog image: false) |
 | `install-plan` | `--optional` | bool |  | Also include the optional apps of the selection |
 | `install-plan` | `--profile` | any |  | Plan the apps of this profile instead of the default set |
+| `install-plan` | `--edition` | any | `try` | try: skip the apps a Try image leaves out (catalog image: false) |
 | `optional-plan` | `--shell` | value |  | Shell name is checked, but named apps are chosen anyway |
 | `profile-plan` | `--optional` | bool |  | Also include the optional apps of the selection |
+| `profile-plan` | `--edition` | any | `try` | try: skip the apps a Try image leaves out (catalog image: false) |
 | `profile-install-plan` | `--optional` | bool |  | Also include the optional apps of the selection |
+| `profile-install-plan` | `--edition` | any | `try` | try: skip the apps a Try image leaves out (catalog image: false) |
 | `profile-install` | `--optional` | bool |  | Also include the optional apps of the selection |
+| `profile-install` | `--edition` | any | `try` | try: skip the apps a Try image leaves out (catalog image: false) |
 | `optional-install` | `--shell` | value |  | Shell name is checked, but named apps are chosen anyway |
 | `web` | `--browser` | value |  | Browser that opens the web app: brave, chromium, edge, firefox... |
 | `setup` | `--also` | value | `a` | Extra terminals to install besides the default, comma separated |

@@ -68,7 +68,7 @@ Set up the machine, see where it stands, keep it current.
 The setup wizard: asks every Setup question ahead of time, shows a review, then installs on a progress screen (press v for the live log) and keeps a log file. The install itself asks nothing (--defaults).
 
 ```text
-bxos init [--from=FILE] [--fresh | --rerun] [--plain] | init --answers=FILE [--yes [--screen]] [--dry-run] [--json] | init --print-answers [--from-system] [--json] | init --export=FILE [--force]
+bxos init [--from=FILE] [--fresh | --rerun] [--plain] | init --answers=FILE [--yes [--screen]] [--dry-run] [--json] | init --print-answers [--from-system] [--json] | init --export=FILE [--force] | init --defaults [--edition=try] [--yes] [--dry-run]
 ```
 
 Changes the system: needs `--yes`. Without it you get the plan (exit 2); `--dry-run` shows it and exits 0.
@@ -367,7 +367,7 @@ Apps from the catalog, any package from the repositories or the AUR, and the rev
 Install catalog apps by id (or a whole group or profile).
 
 ```text
-bxos install [NAME] [--optional] [--json] [--yes] [--dry-run]
+bxos install [NAME] [--optional] [--edition=try] [--json] [--yes] [--dry-run]
 ```
 
 Changes the system: needs `--yes`. Without it you get the plan (exit 2); `--dry-run` shows it and exits 0.
@@ -433,7 +433,7 @@ bxos catalog show lazygit
 Show what installing would do, without doing it.
 
 ```text
-bxos plan [NAME] [--optional] [--json]
+bxos plan [NAME] [--optional] [--edition=try] [--json]
 ```
 
 ```bash
@@ -446,7 +446,7 @@ bxos plan --json
 The install plan for the selection (same as plan).
 
 ```text
-bxos install-plan [NAME] [--optional] [--json]
+bxos install-plan [NAME] [--optional] [--edition=try] [--json]
 ```
 
 ### `bxos optional-plan` {#bxos-optional-plan}
@@ -462,7 +462,7 @@ bxos optional-plan [--json]
 The plan for one profile.
 
 ```text
-bxos profile-plan NAME [--optional] [--json]
+bxos profile-plan NAME [--optional] [--edition=try] [--json]
 ```
 
 ```bash
@@ -474,7 +474,7 @@ bxos profile-plan jvm
 The install steps for one profile.
 
 ```text
-bxos profile-install-plan NAME [--optional] [--json]
+bxos profile-install-plan NAME [--optional] [--edition=try] [--json]
 ```
 
 ### `bxos profile-install` {#bxos-profile-install}
@@ -482,7 +482,7 @@ bxos profile-install-plan NAME [--optional] [--json]
 Install a profile (jvm, containers, terminal, editors, ...).
 
 ```text
-bxos profile-install NAME [--optional] [--json] [--yes] [--dry-run]
+bxos profile-install NAME [--optional] [--edition=try] [--json] [--yes] [--dry-run]
 ```
 
 Changes the system: needs `--yes`. Without it you get the plan (exit 2); `--dry-run` shows it and exits 0.
