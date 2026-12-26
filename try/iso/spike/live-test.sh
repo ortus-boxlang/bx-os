@@ -3,7 +3,8 @@
 # Installs a minimal Arch onto /dev/vda the way the BxOS installer would: ESP at /boot, LUKS2 root with btrfs, the systemd initramfs
 # with sd-encrypt, Limine with a hidden menu (quiet, short timeout), then binds the disk to the TPM2 (PCR 7) and adds a recovery key.
 # The host then boots the disk with no one typing a passphrase: reaching the login prompt proves the TPM2 unlock through Limine.
-# The passphrase is a throwaway for this test disk only.
+# The passphrase is random for each run and never printed; the test disk is thrown away with the run. No account gets a password:
+# the check only waits for the login prompt.
 set -uo pipefail
 say() { echo "spike: $*"; }
 fail() { say "FAIL $*"; sleep 2; systemctl poweroff; exit 1; }
@@ -12,7 +13,7 @@ say "live ready after $(cut -d. -f1 /proc/uptime)s of uptime"
 say "tpm: $(ls /dev/tpmrm0 2>/dev/null || echo none)"
 say "fido2 tool: $(systemd-cryptenroll --fido2-device=list 2>&1 | head -1)"
 
-D=/dev/vda; PASS=spike-only-passphrase
+D=/dev/vda; PASS=$(head -c 24 /dev/urandom | base64 | tr -d "/+=")
 [[ -b $D ]] || fail "no test disk $D"
 for _ in $(seq 1 60); do [[ "$(systemctl is-active pacman-init.service)" == active ]] && break; sleep 2; done
 for _ in $(seq 1 60); do curl -fsI https://geo.mirror.pkgbuild.com >/dev/null 2>&1 && break; sleep 2; done
@@ -38,7 +39,6 @@ echo "root UUID=$luks none tpm2-device=auto,discard" > /mnt/etc/crypttab.initram
 echo "KEYMAP=us" > /mnt/etc/vconsole.conf
 sed -i 's/^HOOKS=.*/HOOKS=(base systemd modconf kms keyboard sd-vconsole block sd-encrypt filesystems fsck)/' /mnt/etc/mkinitcpio.conf
 arch-chroot /mnt mkinitcpio -P > /root/mkinitcpio.log 2>&1 || { tail -20 /root/mkinitcpio.log; fail "mkinitcpio"; }
-arch-chroot /mnt bash -c 'echo root:spike | chpasswd'
 systemctl --root=/mnt enable serial-getty@ttyS0.service >/dev/null 2>&1
 
 install -D -m 644 /mnt/usr/share/limine/BOOTX64.EFI /mnt/boot/EFI/BOOT/BOOTX64.EFI
