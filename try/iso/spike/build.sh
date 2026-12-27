@@ -1,76 +1,128 @@
 #!/usr/bin/env bash
-# I0 spike (not product code): builds two live ISOs with archiso in a privileged Arch Linux container and measures them.
-#   A  the stock releng profile (the plain Arch install medium), for a baseline
-#   B  A plus the live-desktop and install pieces the BxOS installer needs (Hyprland, Quickshell, Plymouth, Limine, TPM2, FIDO2),
-#      a serial console, and a service that runs live-test.sh (the disk install test) at boot
-# Usage (CI): docker run --privileged -v /dev:/dev -v $PWD/out:/out -v $PWD:/src:ro archlinux:latest bash /src/try/iso/spike/build.sh
-# Writes /out/bxos-spike-A.iso, /out/bxos-spike-B.iso and /out/build-report.txt.
+# I7-0 spike (not product code): builds a live ISO with a desktop (Hyprland, Noctalia if the repositories have it) on this machine's
+# CPU, x86_64 in the archlinux image or aarch64 in Arch Linux ARM (scripts/alarm-container.sh), and reports what it took.
+#   - Arch Linux ARM does not package archiso, but archiso and mkinitcpio-archiso are "any" packages: they come from the Arch Linux
+#     x86_64 mirror into a local repository that both the build host and the ISO use.
+#   - Arch Linux ARM's kernel is linux-aarch64 and installs /boot/Image; mkarchiso looks for /boot/vmlinuz-<pkgbase>, so a pacman hook
+#     copies it.
+#   - the live system logs in a "live" user on tty1 and starts Hyprland; live-test.sh runs at boot and reports on the serial console.
+# Usage (CI): docker run --privileged -v /dev:/dev -v $PWD/out:/out -v $PWD:/src:ro IMAGE bash /src/try/iso/spike/build.sh
+# Writes /out/bxos-spike-ARCH.iso, /out/build-report-ARCH.txt and /out/mkarchiso-ARCH.log.
 set -euo pipefail
-OUT=${OUT:-/out}; SRC=${SRC:-/src}
-rep="$OUT/build-report.txt"
+OUT=${OUT:-/out}; SRC=${SRC:-/src}; arch=$(uname -m)
+rep="$OUT/build-report-$arch.txt"
 mkdir -p "$OUT"
-pacman -Syu --noconfirm --needed archiso >/dev/null
-echo "archiso $(pacman -Q archiso | cut -d' ' -f2), $(uname -m)" | tee "$rep"
+say() { echo "$*" | tee -a "$rep"; }
+: > "$rep"
+grep -q '^DisableSandbox' /etc/pacman.conf || sed -i '/^\[options\]/a DisableSandbox' /etc/pacman.conf
+pacman -Syu --noconfirm >/dev/null
 
-# the extra packages for B: only the ones the repositories have (the report lists what is missing)
-want=(hyprland quickshell plymouth limine tpm2-tss tpm2-tools libfido2 cryptsetup btrfs-progs xdg-desktop-portal-hyprland qt6-wayland foot)
-have=(); missing=()
-for p in "${want[@]}"; do if pacman -Si "$p" >/dev/null 2>&1; then have+=("$p"); else missing+=("$p"); fi; done
-echo "B adds: ${have[*]}" | tee -a "$rep"
-[[ ${#missing[@]} -gt 0 ]] && echo "not in the repositories: ${missing[*]}" | tee -a "$rep"
-
-build() { # $1 profile dir, $2 name
-	local work; work=$(mktemp -d /var/tmp/archiso-work.XXXX)
-	local t0=$SECONDS
-	mkarchiso -v -w "$work" -o "$OUT/iso-$2" "$1" > "$OUT/mkarchiso-$2.log" 2>&1 || { echo "mkarchiso $2 failed:"; tail -30 "$OUT/mkarchiso-$2.log"; return 1; }
-	mv "$OUT/iso-$2"/*.iso "$OUT/bxos-spike-$2.iso"; rmdir "$OUT/iso-$2"
-	rm -rf "$work"
-	echo "ISO $2: $(du -m "$OUT/bxos-spike-$2.iso" | cut -f1) MiB, built in $(( (SECONDS - t0) / 60 )) min" | tee -a "$rep"
-}
-
-# A: stock releng
-cp -r /usr/share/archiso/configs/releng /var/tmp/profile-A
-build /var/tmp/profile-A A
-
-# B: releng + packages + serial console + the live test service
-P=/var/tmp/profile-B
-cp -r /usr/share/archiso/configs/releng "$P"
-printf '%s\n' "${have[@]}" >> "$P/packages.x86_64"
-# every boot entry (systemd-boot, GRUB, syslinux) also talks on the serial port, so CI can read the boot
-grep -rl 'archisobasedir' "$P/efiboot" "$P/grub" "$P/syslinux" 2>/dev/null | while read -r f; do
-	sed -i -E '/archisobasedir/ s/$/ console=ttyS0,115200 console=tty0/' "$f"
+# the "any" packages from the Arch Linux mirror, as a local repository
+any=/var/tmp/anyrepo; mkdir -p "$any"
+idx=$(curl -fsSL https://geo.mirror.pkgbuild.com/extra/os/x86_64/)
+for p in archiso mkinitcpio-archiso edk2-shell; do
+	f=$(grep -oE "\"$p-[0-9][^\"]*-any\.pkg\.tar\.zst\"" <<<"$idx" | tr -d '"' | sort -V | tail -1)
+	[[ -n "$f" ]] || { say "any package $p: not found on the mirror"; continue; }
+	curl -fsSL -o "$any/$f" "https://geo.mirror.pkgbuild.com/extra/os/x86_64/$f"
+	say "any package: $f"
 done
-# the boot menus wait for no one
+repo-add -q "$any/any.db.tar.gz" "$any"/*.pkg.tar.zst
+if [[ "$arch" == aarch64 ]]; then
+	pacman -U --noconfirm --needed "$any"/archiso-*.pkg.tar.zst >/dev/null
+else
+	pacman -S --noconfirm --needed archiso >/dev/null
+fi
+say "arch $arch, $(pacman -Q archiso)"
+
+P=/var/tmp/profile
+rm -rf "$P"; cp -r /usr/share/archiso/configs/releng "$P"
+pk="$P/packages.$arch"
+# the ISO's pacman.conf: on Arch Linux ARM its own repositories (the host's), plus the local one
+if [[ "$arch" == aarch64 ]]; then
+	cp /etc/pacman.conf "$P/pacman.conf"
+	sed -i "s/^\[options\]/[options]\nDisableSandbox/" "$P/pacman.conf"
+	sed -i 's/^linux$/linux-aarch64/; /^linux-dtbs$/d' "$pk"
+	install -d "$P/airootfs/etc/pacman.d/hooks"
+	cat > "$P/airootfs/etc/pacman.d/hooks/00-vmlinuz.hook" <<-'H'
+	# remove from airootfs!
+	[Trigger]
+	Operation = Install
+	Operation = Upgrade
+	Type = Package
+	Target = linux-aarch64
+	[Action]
+	Description = Copying /boot/Image to /boot/vmlinuz-linux for mkarchiso...
+	When = PostTransaction
+	Exec = /bin/cp /boot/Image /boot/vmlinuz-linux
+	H
+fi
+printf '\n[any]\nSigLevel = Optional TrustAll\nServer = file://%s\n' "$any" >> "$P/pacman.conf"
+# pacman reads the local repository with the profile's pacman.conf
+cp "$P/pacman.conf" /var/tmp/pacman-build.conf
+
+# packages the profile names that this CPU's repositories lack are dropped (and reported)
+want=(hyprland noctalia quickshell foot mesa xdg-desktop-portal-hyprland qt6-wayland plymouth limine tpm2-tools cryptsetup btrfs-progs
+	ntfs-3g efibootmgr sbctl socat)
+missing=()
+mapfile -t base < <(grep -v '^#' "$pk" | sed '/^$/d')
+keep=()
+pacman --config /var/tmp/pacman-build.conf -Sy >/dev/null
+for p in "${base[@]}" "${want[@]}"; do
+	if pacman --config /var/tmp/pacman-build.conf -Si "$p" >/dev/null 2>&1; then keep+=("$p"); else missing+=("$p"); fi
+done
+printf '%s\n' "${keep[@]}" | sort -u > "$pk"
+say "desktop packages wanted: ${want[*]}"
+[[ ${#missing[@]} -gt 0 ]] && say "not in this CPU's repositories (dropped): ${missing[*]}"
+
+# serial console on every boot entry, and a one-second menu
+con=ttyS0; [[ "$arch" == aarch64 ]] && con=ttyAMA0
+grep -rl 'archisobasedir' "$P/efiboot" "$P/grub" "$P/syslinux" 2>/dev/null | while read -r f; do
+	sed -i -E "/archisobasedir/ s/\$/ console=$con,115200 console=tty0/" "$f"
+done
 sed -i 's/^timeout .*/timeout 1/' "$P/efiboot/loader/loader.conf" 2>/dev/null || true
-install -D -m 755 "$SRC/try/iso/spike/live-test.sh" "$P/airootfs/root/live-test.sh"
-mkdir -p "$P/airootfs/etc/systemd/system/multi-user.target.wants"
-cat > "$P/airootfs/etc/systemd/system/bxos-spike.service" <<'U'
+
+# the live user, logged in on tty1, starts Hyprland
+sed -i 's/--autologin root/--autologin live/' "$P/airootfs/etc/systemd/system/getty@tty1.service.d/autologin.conf"
+install -D -m 755 "$SRC/try/iso/spike/live-test.sh" "$P/airootfs/usr/local/bin/bxos-spike-live"
+install -d "$P/airootfs/etc/systemd/system/multi-user.target.wants"
+cat > "$P/airootfs/etc/systemd/system/bxos-spike-user.service" <<-'U'
 [Unit]
-Description=BxOS I0 spike: install onto the test disk with LUKS2, Limine and TPM2
-After=network-online.target pacman-init.service
-Wants=network-online.target
+Description=BxOS I7-0 spike: the live user
+Before=getty@tty1.service
 
 [Service]
 Type=oneshot
-ExecStart=/root/live-test.sh
-StandardOutput=tty
-StandardError=tty
-TTYPath=/dev/ttyS0
+ExecStart=/usr/local/bin/bxos-spike-live user
 
 [Install]
 WantedBy=multi-user.target
 U
-ln -sf /etc/systemd/system/bxos-spike.service "$P/airootfs/etc/systemd/system/multi-user.target.wants/bxos-spike.service"
-# archiso sets file modes from profiledef.sh; the test script must stay executable
-sed -i 's|^file_permissions=(|file_permissions=(\n  ["/root/live-test.sh"]="0:0:755"|' "$P/profiledef.sh"
-build "$P" B
+cat > "$P/airootfs/etc/systemd/system/bxos-spike.service" <<-'U'
+[Unit]
+Description=BxOS I7-0 spike: report on the serial console
+After=bxos-spike-user.service
 
-# what B's extra packages cost, installed (pacman -Si, so their dependencies already in A are not counted twice)
-{
-	echo
-	echo "== installed size of B's extra packages (each alone, without its dependencies)"
-	for p in "${have[@]}"; do LC_ALL=C pacman -Si "$p" | awk -v n="$p" '/^Installed Size/{printf "  %-30s %s %s\n", n, $4, $5}'; done
-	echo
-	echo "== B minus A: $(( $(du -m "$OUT/bxos-spike-B.iso" | cut -f1) - $(du -m "$OUT/bxos-spike-A.iso" | cut -f1) )) MiB on the ISO (squashfs, compressed)"
-} | tee -a "$rep"
-chmod -R a+rw "$OUT"
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/bxos-spike-live probe
+StandardOutput=journal+console
+StandardError=journal+console
+
+[Install]
+WantedBy=multi-user.target
+U
+ln -sf ../bxos-spike-user.service "$P/airootfs/etc/systemd/system/multi-user.target.wants/bxos-spike-user.service"
+ln -sf ../bxos-spike.service "$P/airootfs/etc/systemd/system/multi-user.target.wants/bxos-spike.service"
+sed -i 's|\["/usr/local/bin/choose-mirror"\]|["/usr/local/bin/bxos-spike-live"]="0:0:755"\n  ["/usr/local/bin/choose-mirror"]|' "$P/profiledef.sh"
+grep -h '^bootmodes\|^ *.uefi\|^ *.bios' "$P/profiledef.sh" | tr -s ' ' | tee -a "$rep"
+
+work=/var/tmp/archiso-work; rm -rf "$work"
+t0=$SECONDS
+if mkarchiso -v -C /var/tmp/pacman-build.conf -w "$work" -o "$OUT/iso" "$P" > "$OUT/mkarchiso-$arch.log" 2>&1; then
+	mv "$OUT/iso"/*.iso "$OUT/bxos-spike-$arch.iso"; rmdir "$OUT/iso"
+	say "ISO: $(du -m "$OUT/bxos-spike-$arch.iso" | cut -f1) MiB, built in $(( (SECONDS - t0) / 60 )) min"
+	say "boot files: $(ls "$work/iso/arch/boot/$arch" 2>/dev/null | tr '\n' ' ')"
+else
+	say "mkarchiso failed after $(( (SECONDS - t0) / 60 )) min:"; tail -30 "$OUT/mkarchiso-$arch.log" | tee -a "$rep"
+	exit 1
+fi

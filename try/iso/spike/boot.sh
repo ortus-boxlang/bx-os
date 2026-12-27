@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# I7-0 spike (not product code): boots the spike ISO twice under QEMU with a TPM (swtpm), answers in fw_cfg and a 2 GiB disk, and
+# keeps the same firmware variables, so the second boot shows whether the boot entry made on the first one survived.
+# Pictures come from QMP screendump when the live system says "desktop-shot-now", and every 20 s.
+#   try/iso/spike/boot.sh ARCH ISO OUTDIR
+# Needs qemu-system-ARCH, swtpm, socat, ffmpeg, OVMF (x86_64) or AAVMF (aarch64). KVM when /dev/kvm is usable, else TCG (reported).
+set -uo pipefail
+arch=$1; iso=$2; out=$3
+mkdir -p "$out" "$out/tpm"
+accel=tcg; [[ -w /dev/kvm ]] && accel=kvm
+echo "accel: $accel" | tee "$out/boot-report.txt"
+qemu-img create -q -f qcow2 "$out/disk.qcow2" 2G
+if [[ "$arch" == x86_64 ]]; then
+	cp /usr/share/OVMF/OVMF_VARS_4M.fd "$out/vars.fd"
+	cpu=(-machine q35 -accel "$accel" -cpu "$([[ $accel == kvm ]] && echo host || echo max)")
+	fw=(-drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd -drive "if=pflash,format=raw,file=$out/vars.fd")
+	cd=(-drive "file=$iso,media=cdrom,if=none,id=cd,readonly=on" -device ide-cd,drive=cd,bootindex=0)
+	tpm=(-device tpm-tis,tpmdev=tpm0); gpu=(-device virtio-vga); q=qemu-system-x86_64
+else
+	cp /usr/share/AAVMF/AAVMF_VARS.fd "$out/vars.fd"
+	cpu=(-machine virt -accel "$accel" -cpu "$([[ $accel == kvm ]] && echo host || echo max)")
+	fw=(-drive if=pflash,format=raw,readonly=on,file=/usr/share/AAVMF/AAVMF_CODE.fd -drive "if=pflash,format=raw,file=$out/vars.fd")
+	cd=(-device virtio-scsi-pci,id=scsi -drive "file=$iso,media=cdrom,if=none,id=cd,readonly=on" -device scsi-cd,drive=cd,bootindex=0)
+	tpm=(-device tpm-tis-device,tpmdev=tpm0); gpu=(-device virtio-gpu-pci -device qemu-xhci -device usb-kbd); q=qemu-system-aarch64
+fi
+shot() { { printf '{"execute":"qmp_capabilities"}\n{"execute":"screendump","arguments":{"filename":"%s"}}\n' "$1"; sleep 1; } | socat - "UNIX-CONNECT:$out/qmp.sock" >/dev/null 2>&1; }
+boot() { # $1 tag, $2 timeout in seconds
+	local tag=$1 limit=$2 t0=$SECONDS n=0 shotDone=0
+	pgrep -f "swtpm socket --tpmstate dir=$out/tpm" >/dev/null || swtpm socket --tpmstate "dir=$out/tpm" --ctrl "type=unixio,path=$out/tpm/sock" --tpm2 --daemon
+	rm -f "$out/qmp.sock"
+	"$q" "${cpu[@]}" -m 4096 -smp 2 "${fw[@]}" "${cd[@]}" \
+		-drive "file=$out/disk.qcow2,if=virtio,format=qcow2" \
+		-chardev "socket,id=chrtpm,path=$out/tpm/sock" -tpmdev emulator,id=tpm0,chardev=chrtpm "${tpm[@]}" \
+		"${gpu[@]}" -display none -netdev user,id=n0 -device virtio-net-pci,netdev=n0 \
+		-fw_cfg name=opt/bxos/answers,string=spike-answers-ok \
+		-serial "file:$out/serial-$tag.log" -qmp "unix:$out/qmp.sock,server,nowait" &
+	local pid=$!
+	while kill -0 "$pid" 2>/dev/null; do
+		sleep 5
+		if (( SECONDS - t0 > limit )); then echo "$tag: timed out after ${limit}s" | tee -a "$out/boot-report.txt"; kill "$pid"; break; fi
+		if (( !shotDone )) && grep -q 'spike: desktop-shot-now' "$out/serial-$tag.log" 2>/dev/null; then shot "$out/$tag-desktop.ppm"; shotDone=1; fi
+		if (( (SECONDS - t0) / 20 > n )); then n=$(( (SECONDS - t0) / 20 )); shot "$out/$tag-t$(printf %04d $((SECONDS - t0))).ppm"; fi
+	done
+	wait "$pid" 2>/dev/null
+	echo "$tag: ended after $((SECONDS - t0))s" | tee -a "$out/boot-report.txt"
+	grep -a 'spike:' "$out/serial-$tag.log" >> "$out/boot-report.txt"
+}
+limit=1200; [[ $accel == tcg ]] && limit=3600
+boot first "$limit"
+boot second "$limit"
+for f in "$out"/*.ppm; do [[ -f "$f" ]] && ffmpeg -loglevel error -y -i "$f" "${f%.ppm}.png" && rm -f "$f"; done
+pkill -f "swtpm socket --tpmstate dir=$out/tpm" || true
+cat "$out/boot-report.txt"
