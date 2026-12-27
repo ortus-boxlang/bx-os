@@ -28,9 +28,12 @@ if [[ "${1:-}" == user ]]; then
 	exit 0
 fi
 
-# straight to the serial port (the kernel's last console= is tty0, which is where journal+console goes)
+# Straight to the serial port, opened again for every line: the kernel's last console= is tty0 (where
+# journal+console goes), and the serial login prompt hangs the port up once, which kills a handle kept open.
 tty=/dev/ttyS0; [[ "$(uname -m)" == aarch64 ]] && tty=/dev/ttyAMA0
-[[ -c $tty ]] && exec > "$tty" 2>&1
+[[ -c $tty ]] || tty=/dev/stdout
+say() { echo "spike: $*" >> "$tty"; }
+lines() { while IFS= read -r line; do say "  $line"; done; }
 say "live ready after $(cut -d. -f1 /proc/uptime)s of uptime, $(uname -m), kernel $(uname -r)"
 say "virt: $(systemd-detect-virt 2>/dev/null || echo none)"
 say "tpm: $(ls /dev/tpmrm0 2>/dev/null || echo none)"
@@ -43,7 +46,7 @@ for i in $(seq 1 90); do pgrep -x Hyprland >/dev/null && break; sleep 2; done
 say "Hyprland: $(pgrep -x Hyprland >/dev/null && echo "running after $(cut -d. -f1 /proc/uptime)s" || echo 'not running')"
 sleep 20
 say "noctalia: $(pgrep -f noctalia >/dev/null && echo running || echo 'not running')"
-say "hyprland.log tail:"; tail -n 15 /home/live/hyprland.log 2>/dev/null | sed 's/^/spike:   /'
+say "hyprland.log tail:"; tail -n 15 /home/live/hyprland.log 2>/dev/null | lines
 say "renderer: $(grep -m1 -iE 'renderer|llvmpipe|virgl' /home/live/hyprland.log 2>/dev/null || echo unknown)"
 say "memory: $(free -m | awk '/Mem:/ {print $3 " MiB used of " $2}')"
 say "desktop-shot-now"
@@ -58,10 +61,10 @@ if [[ -b $D ]] && ! blkid "${D}1" >/dev/null 2>&1; then
 	name=BOOTX64.EFI; [[ "$(uname -m)" == aarch64 ]] && name=BOOTAA64.EFI
 	install -D "$efi" "/mnt/esp/EFI/BOOT/$name"; umount /mnt/esp
 	if efibootmgr -q --create --disk "$D" --part 1 --label BxOS-spike --loader "\\EFI\\BOOT\\$name"; then say "nvram: entry made"; else say "nvram: efibootmgr --create failed"; fi
-	efibootmgr | sed 's/^/spike:   /'
+	efibootmgr 2>&1 | lines
 	say "first boot done"
 else
-	say "second boot, entries:"; efibootmgr | sed 's/^/spike:   /'
+	say "second boot, entries:"; efibootmgr 2>&1 | lines
 	efibootmgr | grep -q 'BxOS-spike' && say "nvram: entry kept" || say "nvram: entry lost"
 	say "second boot done"
 fi
