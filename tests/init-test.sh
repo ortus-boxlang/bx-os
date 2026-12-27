@@ -28,7 +28,7 @@ run "$binary" init --answers="$tmp/a.json" --dry-run --json | jq -e '.ok and (.d
 
 # --yes: every step of both stages runs in order (Setup's packages first); our own commands get --yes, git does not
 [[ ! -e "$tmp/state/bxos/welcome-done" ]] || fail 'Setup is done before anything ran'
-run "$binary" init --answers="$tmp/a.json" --yes --json | jq -e '.ok and (.data.done | length == 31) and (.data.failed | length == 0)' >/dev/null || fail 'init --yes --json'
+run "$binary" init --answers="$tmp/a.json" --yes --json | jq -e '.ok and (.data.done | length == 32) and (.data.failed | length == 0)' >/dev/null || fail 'init --yes --json'
 [[ -e "$tmp/state/bxos/welcome-done" ]] || fail 'init --answers --yes applies Setup too, so it is marked done'
 expected='bxos install pane --yes
 bxos keys style mac --keyboard=pc --yes
@@ -53,6 +53,7 @@ git config --global user.name Ada Lovelace
 git config --global user.email ada@example.com
 bxos ssh key --email=ada@example.com --yes
 bxos input gestures --yes
+bxos setup sounds --yes
 bxos setup boot --yes
 bxos login enable --yes
 bxos profile-install security --yes
