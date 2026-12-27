@@ -44,6 +44,7 @@ One answers file (disk and mode, encryption and unlock methods, account, locale,
 
 The factory refactor behind it:
 - `try/factory/build-image.sh` gets a target: `TARGET=image` (today's loop devices on a sparse file) or `TARGET=disk` with `ESP_DEV` and `ROOT_DEV` (partitions `apply` made and opened; the factory never partitions a real disk). Done (I2).
+- `bxos installer apply` runs the plan: sfdisk, the new ESP formatted, the factory's four phases with `TARGET=disk EDITION=iso`, then the account written straight into the new system (first boot's account screen turned off). Done (I3), without encryption (I4) and without the shrink and manual modes (I5); tested with a recording runner, a real disk run comes with the ISO job (I7).
 - The phases (base, install, skel, finish) stay the same. The edition decides the extras:
   - `try`: guest tools and `bxos-try`.
   - `iso`: microcode, `linux-firmware`, the hardware profile's packages; no guest tools.
