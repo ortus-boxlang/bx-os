@@ -9,9 +9,9 @@ cfg="$tmp/.config"
 # without fastfetch: the logo, version and tagline, and the hint
 mkdir -p "$tmp/bin"
 out="$(run "$binary" about --plain)" || fail 'about without fastfetch'
-grep -q 'BXOS powered by BoxLang' <<<"$out" || fail 'the caption'
+grep -q 'BxOS powered by BoxLang' <<<"$out" || fail 'the caption'
 grep -q 'www.boxlang.io' <<<"$out" || fail 'the site'
-grep -q '███████████  █████ █████' <<<"$out" || fail 'BX in DOS Rebel on the screen'
+grep -q '██████ ▄████████▄▄▄▄' <<<"$out" || fail 'the BxOS mark'
 grep -q 'bxos install fastfetch' <<<"$out" || fail 'the install hint'
 [[ "$out" != *"$esc"* ]] || fail '--plain has no colour'
 [[ -s "$cfg/bxos/theme/fastfetch-logo.ans" ]] || fail 'the logo file is written'
@@ -27,7 +27,7 @@ run "$binary" about --json | jq -e '.ok and .data.name == "BxOS" and .data.power
 stub fastfetch 'echo "ARGS $*"'
 out="$(run "$binary" about)" || fail 'about with fastfetch'
 grep -q "ARGS --config $cfg/bxos/fastfetch.jsonc --pipe true --logo none" <<<"$out" || fail "fastfetch arguments: $out"
-grep -q 'BXOS powered by BoxLang' <<<"$out" || fail 'the plain logo after fastfetch'
+grep -q 'BxOS powered by BoxLang' <<<"$out" || fail 'the plain logo after fastfetch'
 run "$binary" about --json | jq -e '.data.fastfetch' >/dev/null || fail '--json sees fastfetch'
 
 # --wait reads a line before returning
