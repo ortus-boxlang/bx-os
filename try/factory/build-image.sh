@@ -21,6 +21,11 @@
 #                             finish writes /etc/crypttab.initramfs (NAME UUID=... none LUKS_OPTIONS) and the sd-encrypt initramfs hooks
 #   LUKS_OPTIONS=discard      the crypttab options (default discard; tpm2-device=auto,discard when the disk is bound to the TPM)
 #   KEYMAP=us                 the console keyboard (/etc/vconsole.conf), written before the initramfs so the passphrase prompt uses it
+#   EFI_DISK=/dev/X EFI_PART=N  TARGET=disk: finish adds a firmware boot entry "BxOS" for the loader on partition N of disk X (any older
+#                             "BxOS" entry is removed first). With another system's EFI partition on the disk, it is how BxOS starts.
+#   CHAIN_ENTRIES="Windows=PARTUUID:/EFI/Microsoft/Boot/bootmgfw.efi;..."  TARGET=disk: one Limine entry per other system (protocol efi,
+#                             path guid(PARTUUID):LOADER). With none, a disk install hides the boot menu (quiet, any key shows it);
+#                             with some, the menu shows for 5 seconds
 #
 # Inputs (environment):
 #   OUT=/out                  where the disk goes ($OUT/bxos-try-ARCH.img) and the logs
@@ -48,6 +53,7 @@ OUT=${OUT:-/out}; SRC=${SRC:-/src}; BXOS_BINARY=${BXOS_BINARY:-/bxos}
 SNAP=${SNAP:-2026/12/01}; IMAGE=${IMAGE:-$(sed -n 's/^[[:space:]]*"version":[[:space:]]*"\([^"]*\)".*/\1/p' "$SRC/box.json" 2>/dev/null | head -1)-snapshot}; EDITION=${EDITION:-try}; SIZE=${SIZE:-48G}; DEBUG=${DEBUG:-0}
 TARGET=${TARGET:-image}; ESP_DEV=${ESP_DEV:-}; ROOT_DEV=${ROOT_DEV:-}; ESP_FORMAT=${ESP_FORMAT:-1}; EXTRA_PKGS=${EXTRA_PKGS:-}; KERNEL_OPTIONS=${KERNEL_OPTIONS:-}
 LUKS_DEV=${LUKS_DEV:-}; LUKS_OPTIONS=${LUKS_OPTIONS:-discard}; KEYMAP=${KEYMAP:-}
+EFI_DISK=${EFI_DISK:-}; EFI_PART=${EFI_PART:-}; CHAIN_ENTRIES=${CHAIN_ENTRIES:-}
 IMAGE_BUILD=${IMAGE_BUILD:-}; IMAGE_BUILT=${IMAGE_BUILT:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}; IMAGE_COMMIT=${IMAGE_COMMIT:-}; BXOS_BUILD=${BXOS_BUILD:-}
 ARCH=$(uname -m); REPO_ENV=""; BUILD_USER=bxos-build; BUILD_HOME=/home/$BUILD_USER
 PKG_URL=${PKG_URL:-https://downloads.ortussolutions.com/ortussolutions/bxos/packages}; PKG_DIR=${PKG_DIR:-}
@@ -66,7 +72,7 @@ is_block() { [[ -b "$1" ]]; }
 check_inputs() {
 	case "$EDITION" in try | iso) ;; *) echo "EDITION must be try or iso, not '$EDITION'" >&2; return 1 ;; esac
 	case "$TARGET" in
-		image) [[ -z "$ESP_DEV$ROOT_DEV$LUKS_DEV" ]] || { echo "ESP_DEV, ROOT_DEV and LUKS_DEV are for TARGET=disk" >&2; return 1; } ;;
+		image) [[ -z "$ESP_DEV$ROOT_DEV$LUKS_DEV$EFI_DISK$EFI_PART$CHAIN_ENTRIES" ]] || { echo "ESP_DEV, ROOT_DEV, LUKS_DEV, EFI_DISK, EFI_PART and CHAIN_ENTRIES are for TARGET=disk" >&2; return 1; } ;;
 		disk)
 			[[ -n "$ESP_DEV" && -n "$ROOT_DEV" ]] || { echo "TARGET=disk needs ESP_DEV and ROOT_DEV" >&2; return 1; }
 			[[ "$ESP_DEV" != "$ROOT_DEV" ]] || { echo "ESP_DEV and ROOT_DEV must be different" >&2; return 1; }
@@ -78,6 +84,10 @@ check_inputs() {
 				[[ "$ROOT_DEV" =~ ^/dev/mapper/[A-Za-z0-9_-]+$ ]] || { echo "with LUKS_DEV, ROOT_DEV is the opened /dev/mapper/NAME" >&2; return 1; }
 				[[ "$LUKS_DEV" != "$ESP_DEV" ]] || { echo "LUKS_DEV and ESP_DEV must be different" >&2; return 1; }
 			fi
+			if [[ -n "$EFI_DISK$EFI_PART" ]]; then
+				is_block "$EFI_DISK" || { echo "EFI_DISK $EFI_DISK is not a block device" >&2; return 1; }
+				[[ "$EFI_PART" =~ ^[1-9][0-9]*$ ]] || { echo "EFI_PART is the ESP's partition number" >&2; return 1; }
+			fi
 			;;
 		*) echo "TARGET must be image or disk, not '$TARGET'" >&2; return 1 ;;
 	esac
@@ -85,6 +95,8 @@ check_inputs() {
 	[[ "$KERNEL_OPTIONS" =~ ^[A-Za-z0-9_.,=:/\ -]*$ ]] || { echo "KERNEL_OPTIONS holds kernel options only" >&2; return 1; }
 	[[ "$LUKS_OPTIONS" =~ ^[a-z0-9=,_-]+$ ]] || { echo "LUKS_OPTIONS holds crypttab options only" >&2; return 1; }
 	[[ "$KEYMAP" =~ ^[A-Za-z0-9_-]*$ ]] || { echo "KEYMAP is a console keymap name" >&2; return 1; }
+	local chain='[A-Za-z0-9._-]+=[0-9a-f-]{36}:/[A-Za-z0-9/._-]+'
+	[[ -z "$CHAIN_ENTRIES" || "$CHAIN_ENTRIES" =~ ^$chain(\;$chain)*$ ]] || { echo "CHAIN_ENTRIES is NAME=PARTUUID:/EFI/PATH, separated by ;" >&2; return 1; }
 }
 # crypttab_line UUID: the initramfs line that opens the root (the name is ROOT_DEV's, so it opens where fstab and Limine look)
 crypttab_line() { echo "${ROOT_DEV##*/} UUID=$1 none $LUKS_OPTIONS"; }
@@ -314,7 +326,7 @@ limine_conf() {
 	# The kernel and initramfs are on the ESP (mounted at /boot), where pacman keeps them current. /+BxOS opens by default; entry 2 is the
 	# kernel under it, and limine-snapper-sync fills //Snapshots with one entry per snapshot
 	cat > "$mnt/boot/limine.conf" <<-C
-	timeout: 3
+	$(boot_look)
 	default_entry: 2
 
 	/+BxOS
@@ -326,6 +338,40 @@ limine_conf() {
 
 	    //Snapshots
 	C
+	chain_entries >> "$mnt/boot/limine.conf"
+}
+
+# boot_look: the menu's timing. An image keeps a short visible menu; a disk install with no other system hides it (Limine's quiet mode:
+# any key during the 2 seconds shows it, for the snapshots); with another system the menu shows for 5 seconds (Limine CONFIG.md, read
+# 2026-12-27)
+boot_look() {
+	if [[ "$TARGET" != disk ]]; then echo "timeout: 3"
+	elif [[ -n "$CHAIN_ENTRIES" ]]; then echo "timeout: 5"
+	else printf 'timeout: 2\nquiet: yes\n'
+	fi
+}
+
+# chain_entries: one top-level Limine entry per other system, after BxOS's own (so default_entry 2 still names BxOS's kernel)
+chain_entries() {
+	local e name rest
+	[[ -n "$CHAIN_ENTRIES" ]] || return 0
+	IFS=';' read -ra list <<< "$CHAIN_ENTRIES"
+	for e in "${list[@]}"; do
+		name=${e%%=*}; rest=${e#*=}
+		printf '\n/%s\n    protocol: efi\n    path: guid(%s):%s\n' "$name" "${rest%%:*}" "${rest#*:}"
+	done
+}
+
+# efi_entry: the firmware boot entry for BxOS's loader (TARGET=disk with EFI_DISK). Called as `efi_entry || return 1`, so each command
+# checks its own result
+efi_entry() {
+	[[ -n "$EFI_DISK" ]] || return 0
+	local n
+	for n in $(efibootmgr | sed -n 's/^Boot\([0-9A-Fa-f]\{4\}\)\*\{0,1\} BxOS\([[:space:]].*\)\{0,1\}$/\1/p'); do
+		efibootmgr -q -b "$n" -B || { echo "finish: the old BxOS boot entry $n could not be removed" >&2; return 1; }
+	done
+	efibootmgr -q --create --disk "$EFI_DISK" --part "$EFI_PART" --label BxOS --loader "\\EFI\\BOOT\\$EFI_FILE" || { echo "finish: the firmware boot entry could not be made" >&2; return 1; }
+	echo "finish: firmware boot entry BxOS ($EFI_DISK partition $EFI_PART)"
 }
 
 # After the install: the -debug packages (debug symbols only) and the packages that nothing needs any more (the build tools AUR builds
@@ -475,6 +521,7 @@ phase_finish() {
 	chroot_run mkinitcpio -k "$kver" -g /boot/initramfs-linux.img -S autodetect > "$OUT/mkinitcpio.log" 2>&1 || { echo "finish: mkinitcpio failed (see $OUT/mkinitcpio.log)" >&2; return 1; }
 	rm -f "$mnt"/etc/machine-id; touch "$mnt/etc/machine-id"
 	install -D -m 644 "$mnt/usr/share/limine/$EFI_FILE" "$mnt/boot/EFI/BOOT/$EFI_FILE"
+	efi_entry || return 1
 	# a new limine package brings a new loader: copy it to the ESP, as the first one was
 	install -d "$mnt/etc/pacman.d/hooks"
 	cat > "$mnt/etc/pacman.d/hooks/90-bxos-limine.hook" <<-H

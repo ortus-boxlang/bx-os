@@ -1,7 +1,8 @@
 /**
  * The installer's answers file (COMMAND-CONTRACT 13.89): the one input of `bxos installer plan` and `apply`.
  *
- *   { version: 1, disk: { device, mode: erase|alongside|manual, shrink: { device, to_bytes }, partitions: [] },
+ *   { version: 1, disk: { device, mode: erase|alongside|manual, shrink: { device, to_bytes },
+ *                         partitions: [{ device, action: keep|delete|shrink|format|create, role: esp|root, to_bytes, size_bytes }] },
  *     encryption: { enabled, unlock: [passphrase, tpm2, fido2], passphrase_file, recovery_key },
  *     account: { name, user, password_file }, locale: { language, keyboard, timezone }, hostname, profile }
  *
@@ -66,6 +67,56 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
+	 * Checks manual mode's partition actions (COMMAND-CONTRACT 13.89): keep, delete, shrink (to_bytes), format (role root) name an
+	 * existing partition by device; create (role esp or root, size_bytes for the root only) makes one in free space. A kept partition
+	 * may be the ESP (role esp). There must be one root and one ESP, and no device twice.
+	 *
+	 * @param partitions The disk.partitions array.
+	 *
+	 * @return The errors, for people (empty when the list is good).
+	 */
+	array function manualErrors( required array partitions ) {
+		var errors = [];
+		var seen = {};
+		var roots = 0;
+		var esps = 0;
+		var i = 0;
+		for ( var p in arguments.partitions ) {
+			i++;
+			var where = "disk.partitions[" & i & "]";
+			if ( !isStruct( p ) ) {
+				errors.append( where & " must be an object" );
+				continue;
+			}
+			var action = text( p, "action" );
+			var role = text( p, "role" );
+			if ( !listFind( "keep,delete,shrink,format,create", action ) ) {
+				errors.append( where & ".action must be keep, delete, shrink, format or create" );
+				continue;
+			}
+			if ( action == "create" ) {
+				if ( structKeyExists( p, "device" ) ) errors.append( where & ": create makes a new partition, so it takes no device" );
+				if ( !listFind( "esp,root", role ) ) errors.append( where & ": create needs role esp or root" );
+				if ( structKeyExists( p, "size_bytes" ) && ( role != "root" || !isNumeric( p.size_bytes ) || p.size_bytes <= 0 ) ) errors.append( where & ": size_bytes is a positive number, for the root only (the ESP is always 4 GiB)" );
+			} else {
+				var dev = text( p, "device" );
+				if ( !reFind( "^/dev/[A-Za-z0-9/_-]+$", dev ) ) errors.append( where & ".device must be a partition such as /dev/nvme0n1p3" );
+				else if ( structKeyExists( seen, dev ) ) errors.append( where & ": " & dev & " is listed twice" );
+				seen[ dev ] = true;
+				if ( action == "shrink" && ( !isNumeric( p.to_bytes ?: "" ) || p.to_bytes <= 0 ) ) errors.append( where & ": shrink needs to_bytes" );
+				if ( action == "format" && role != "root" ) errors.append( where & ": format takes role root (the partition BxOS is installed on)" );
+				if ( action == "keep" && len( role ) && role != "esp" ) errors.append( where & ": a kept partition can only take role esp" );
+				if ( listFind( "delete,shrink", action ) && len( role ) ) errors.append( where & ": " & action & " takes no role" );
+			}
+			if ( role == "root" && listFind( "create,format", action ) ) roots++;
+			if ( role == "esp" && listFind( "create,keep", action ) ) esps++;
+		}
+		if ( roots != 1 ) errors.append( "disk.partitions needs exactly one root (create or format with role root)" );
+		if ( esps != 1 ) errors.append( "disk.partitions needs exactly one ESP (create with role esp, or keep an EFI partition with role esp)" );
+		return errors;
+	}
+
+	/**
 	 * Checks answers and fills in the defaults (encryption on with a recovery key, profile auto, mode erase).
 	 *
 	 * @param data The parsed answers.
@@ -86,6 +137,7 @@ class extends="bxos.core.BaseModel" {
 		}
 		if ( disk.mode == "manual" && ( !isArray( disk.partitions ?: "" ) || !disk.partitions.len() ) ) errors.append( "disk.partitions lists the partitions in manual mode" );
 		if ( !isArray( disk.partitions ?: "" ) ) disk.partitions = [];
+		if ( disk.mode == "manual" ) errors.append( manualErrors( disk.partitions ), true );
 		a.disk = disk;
 
 		var enc = isStruct( a.encryption ?: "" ) ? a.encryption : {};

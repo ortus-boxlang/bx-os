@@ -152,7 +152,7 @@ class extends="bxos.core.BaseModel" {
 	 *   opened /dev/mapper/bxos-root; otherwise luks is "".
 	 */
 	struct function targets( required struct plan ) {
-		var esp = arguments.plan.partitions_after.filter( function( p ) { return p.role == "esp"; } )[ 1 ];
+		var esp = ( arguments.plan.partitions_after ?: [] ).filter( function( p ) { return p.role == "esp"; } )[ 1 ];
 		var root = arguments.plan.partitions_after.filter( function( p ) { return p.role == "root"; } )[ 1 ];
 		var part = partDevice( arguments.plan.disk, root.number );
 		var enc = root.encrypted ?: false;
@@ -200,7 +200,7 @@ class extends="bxos.core.BaseModel" {
 	 * @return A struct of KEY: VALUE.
 	 */
 	struct function parseEnv( required string text ) {
-		var own = [ "TARGET", "EDITION", "ESP_DEV", "ROOT_DEV", "ESP_FORMAT", "EXTRA_PKGS", "KERNEL_OPTIONS", "OUT", "SRC", "BXOS_BINARY", "LUKS_DEV", "LUKS_OPTIONS", "KEYMAP" ];
+		var own = [ "TARGET", "EDITION", "ESP_DEV", "ROOT_DEV", "ESP_FORMAT", "EXTRA_PKGS", "KERNEL_OPTIONS", "OUT", "SRC", "BXOS_BINARY", "LUKS_DEV", "LUKS_OPTIONS", "KEYMAP", "EFI_DISK", "EFI_PART", "CHAIN_ENTRIES" ];
 		var out = {};
 		for ( var line in listToArray( arguments.text, chr( 10 ) ) ) {
 			var t = trim( line );
@@ -235,9 +235,13 @@ class extends="bxos.core.BaseModel" {
 		argv.append( [
 				"TARGET=disk", "EDITION=iso", "ESP_DEV=" & arguments.t.esp, "ROOT_DEV=" & arguments.t.root, "ESP_FORMAT=0",
 				"EXTRA_PKGS=" & ( len( arguments.t.luks ?: "" ) ? arguments.plan.packages.profile.filter( function( x ) { return x != "cryptsetup"; } ).append( "cryptsetup" ) : arguments.plan.packages.profile ).toList( " " ), "KERNEL_OPTIONS=" & arguments.plan.kernel_options.toList( " " ),
-				"OUT=" & factoryOut(), "SRC=" & sourceDir(), "BXOS_BINARY=" & variables.environ.get( "BXOS_BINARY", "/usr/local/bin/bxos" ),
-				"bash", factory(), arguments.phase
+				"OUT=" & factoryOut(), "SRC=" & sourceDir(), "BXOS_BINARY=" & variables.environ.get( "BXOS_BINARY", "/usr/local/bin/bxos" )
 			], true );
+		var esp = ( arguments.plan.partitions_after ?: [] ).filter( function( p ) { return p.role == "esp"; } );
+		if ( esp.len() ) argv.append( [ "EFI_DISK=" & arguments.plan.disk, "EFI_PART=" & whole( esp[ 1 ].number ) ], true );
+		var chain = ( arguments.plan.other_os ?: [] ).map( function( o ) { return o.name & "=" & o.partuuid & ":" & o.loader; } );
+		if ( chain.len() ) argv.append( "CHAIN_ENTRIES=" & chain.toList( ";" ) );
+		argv.append( [ "bash", factory(), arguments.phase ], true );
 		return argv;
 	}
 
@@ -352,6 +356,7 @@ class extends="bxos.core.BaseModel" {
 	 * @return "" or what went wrong.
 	 */
 	string function partitionStep( required struct plan ) {
+		if ( !arguments.plan.partitions_after.some( function( p ) { return !p.keep; } ) ) return "";
 		var script = at( secretDir() & "/partitions.sfdisk" );
 		try {
 			if ( !directoryExists( getDirectoryFromPath( script ) ) ) directoryCreate( getDirectoryFromPath( script ), true, true );
@@ -369,6 +374,80 @@ class extends="bxos.core.BaseModel" {
 		var err = runAll( cmds );
 		try { fileDelete( script ); } catch ( any ignored ) {}
 		return err;
+	}
+
+	/**
+	 * A whole number as plain digits, for a command line (never 3.2E11).
+	 *
+	 * @param n The number.
+	 *
+	 * @return The digits.
+	 */
+	string function whole( required numeric n ) { return numberFormat( int( arguments.n ), "0" ); }
+
+	/**
+	 * Shrinks the partitions the plan shrinks: the file system first (ntfsresize, e2fsck then resize2fs, or btrfs filesystem resize on
+	 * a temporary mount), then the partition (sfdisk -N, the new size in 512-byte sectors). Sizes are whole MiB, from the plan.
+	 *
+	 * @param plan The plan.
+	 *
+	 * @return "" or what went wrong.
+	 */
+	string function shrinkStep( required struct plan ) {
+		for ( var p in arguments.plan.partitions_after ) {
+			if ( p.action != "shrink" ) continue;
+			var dev = len( p.device ) ? p.device : partDevice( arguments.plan.disk, p.number );
+			var fs = lCase( p.fstype );
+			var cmds = [];
+			if ( fs == "ntfs" ) {
+				// no --force: ntfsresize refuses a volume Windows did not shut down cleanly; "y" answers its one question
+				cmds.append( { argv: [ "sh", "-c", 'echo y | ntfsresize --size "$1" "$2"', "_", whole( p.size_bytes ), dev ], timeout: 7200 } );
+			} else if ( listFind( "ext2,ext3,ext4", fs ) ) {
+				// e2fsck exits 1 when it fixed something, which is fine before a resize
+				cmds.append( { argv: [ "sh", "-c", 'e2fsck -f -y "$1"; [ $? -le 1 ]', "_", dev ], timeout: 3600 } );
+				cmds.append( { argv: [ "resize2fs", dev, whole( p.size_bytes / variables.MIB ) & "M" ], timeout: 7200 } );
+			} else if ( fs == "btrfs" ) {
+				cmds.append( { argv: [ "sh", "-c", 'd=$(mktemp -d) || exit 1; mount "$1" "$d" || { rmdir "$d"; exit 1; }; btrfs filesystem resize "$2" "$d"; r=$?; umount "$d"; rmdir "$d"; exit $r', "_", dev, whole( p.size_bytes ) ], timeout: 7200 } );
+			} else {
+				return "BxOS cannot shrink " & dev & " (" & p.fstype & ")";
+			}
+			cmds.append( { argv: [ "sh", "-c", 'echo "size=$2" | sfdisk -N "$3" "$1"', "_", arguments.plan.disk, whole( p.size_bytes / 512 ), whole( p.number ) ], timeout: 120 } );
+			var err = runAll( cmds );
+			if ( len( err ) ) return err;
+		}
+		return runAll( [ { argv: [ "partprobe", arguments.plan.disk ], optional: true }, { argv: [ "udevadm", "settle", "--timeout=30" ], timeout: 60, optional: true } ] );
+	}
+
+	/**
+	 * Deletes the partitions the plan deletes, in one sfdisk call.
+	 *
+	 * @param plan The plan.
+	 *
+	 * @return "" or what went wrong.
+	 */
+	string function deleteStep( required struct plan ) {
+		var numbers = arguments.plan.partitions_after.filter( function( p ) { return p.action == "delete"; } ).map( function( p ) { return p.number; } );
+		if ( !numbers.len() ) return "";
+		var argv = [ "sfdisk", "--delete", arguments.plan.disk ];
+		argv.append( numbers.map( function( n ) { return whole( n ); } ), true );
+		return runAll( [ { argv: argv, timeout: 120 }, { argv: [ "partprobe", arguments.plan.disk ], optional: true }, { argv: [ "udevadm", "settle", "--timeout=30" ], timeout: 60, optional: true } ] );
+	}
+
+	/**
+	 * Formats what is new: a new ESP (FAT32), and an existing partition reused as the root has its old file system signatures wiped
+	 * (the root itself is made by the encrypt step or the factory).
+	 *
+	 * @param plan The plan.
+	 * @param t From targets().
+	 *
+	 * @return "" or what went wrong.
+	 */
+	string function formatStep( required struct plan, required struct t ) {
+		var cmds = [];
+		if ( arguments.t.espNew ) cmds.append( { argv: [ "mkfs.vfat", "-F32", "-n", "ESP", arguments.t.esp ], timeout: 120 } );
+		var reused = arguments.plan.partitions_after.filter( function( p ) { return p.role == "root" && p.action == "format"; } );
+		if ( reused.len() ) cmds.append( { argv: [ "wipefs", "-a", len( arguments.t.luks ) ? arguments.t.luks : arguments.t.root ], timeout: 60 } );
+		return cmds.len() ? runAll( cmds ) : "";
 	}
 
 	/**
@@ -675,8 +754,10 @@ class extends="bxos.core.BaseModel" {
 			res.current = s.id;
 			emit( arguments.listener, s.id, "running", ( i - 1 ) / n, s.title );
 			var err = "";
-			if ( s.id == "partition" ) err = partitionStep( arguments.plan );
-			else if ( s.id == "format" ) err = t.espNew ? runCommand( [ "mkfs.vfat", "-F32", "-n", "ESP", t.esp ], 120 ) : "";
+			if ( s.id == "shrink" ) err = shrinkStep( arguments.plan );
+			else if ( s.id == "delete" ) err = deleteStep( arguments.plan );
+			else if ( s.id == "partition" ) err = partitionStep( arguments.plan );
+			else if ( s.id == "format" ) err = formatStep( arguments.plan, t );
 			else if ( s.id == "encrypt" ) err = encryptStep( arguments.answers, t );
 			else if ( s.id == "mount" ) err = "";
 			else if ( structKeyExists( phases, s.id ) ) err = runCommand( factoryArgv( phases[ s.id ][ 1 ], arguments.plan, t, settings, keymap ), phases[ s.id ][ 2 ] );
@@ -772,7 +853,7 @@ class extends="bxos.core.BaseModel" {
 		}
 		var data = { plan: p, done: res.done, failed: res.failed, error: res.error, log: logFile(), events: variables.events, recovery_key_file: "" };
 		if ( !res.ok ) {
-			var changed = res.done.filter( function( id ) { return listFind( "partition,format,encrypt,base,install,skel,bootloader,enroll,account", id ); } );
+			var changed = res.done.filter( function( id ) { return listFind( "shrink,delete,partition,format,encrypt,base,install,skel,bootloader,enroll,account", id ); } );
 			return variables.out.say( "failed", data, false, [
 					"error: the step " & res.failed & " failed: " & res.error,
 					changed.len() ? "Already changed on " & p.disk & ": " & changed.toList( ", " ) & ". Run the installer again to start over." : "Nothing on " & p.disk & " was changed.",

@@ -50,4 +50,34 @@ fake3="$tmp/m3"; mkdir -p "$fake3"
 (FACTORY_LIB=1 SRC="$root" OUT="$tmp" . "$root/try/factory/build-image.sh"; mnt=$fake3; KEYMAP=es; boot_crypto) >/dev/null 2>&1 && fail 'boot_crypto fails when vconsole.conf cannot be written (no /etc)'
 mkdir -p "$fake3/etc"
 (FACTORY_LIB=1 SRC="$root" OUT="$tmp" . "$root/try/factory/build-image.sh"; mnt=$fake3; blkid() { echo u; }; TARGET=disk ROOT_DEV=/dev/mapper/bxos-root LUKS_DEV=/dev/vdb2; chmod() { return 1; }; boot_crypto) >/dev/null 2>&1 && fail 'boot_crypto fails when crypttab.initramfs cannot be made root-only'
+# the firmware boot entry and the other systems' boot menu entries (TARGET=disk only)
+W=1a2b3c4d-0000-4000-8000-00000000aaaa
+export BLOCKS="/dev/vdb /dev/vdb4 /dev/vdb5"
+ok env TARGET=disk ESP_DEV=/dev/vdb4 ROOT_DEV=/dev/vdb5 EFI_DISK=/dev/vdb EFI_PART=4 "CHAIN_ENTRIES=Windows=$W:/EFI/Microsoft/Boot/bootmgfw.efi;Ubuntu=$W:/EFI/ubuntu/shimx64.efi" bash -c "$(declare -f blocks); root=$root tmp=$tmp; blocks check_inputs"
+for bad in "EFI_DISK=/dev/vdb EFI_PART=4" "CHAIN_ENTRIES=Windows=$W:/EFI/x.efi" "TARGET=disk ESP_DEV=/dev/vdb4 ROOT_DEV=/dev/vdb5 EFI_DISK=/dev/vdb9 EFI_PART=4" \
+	"TARGET=disk ESP_DEV=/dev/vdb4 ROOT_DEV=/dev/vdb5 EFI_DISK=/dev/vdb EFI_PART=x" "TARGET=disk ESP_DEV=/dev/vdb4 ROOT_DEV=/dev/vdb5 CHAIN_ENTRIES=Win=nope:/EFI/x.efi" \
+	"TARGET=disk ESP_DEV=/dev/vdb4 ROOT_DEV=/dev/vdb5 CHAIN_ENTRIES=Win=$W:/EFI/x.efi;\$(id)"; do
+	no env $bad bash -c "$(declare -f blocks); root=$root tmp=$tmp; blocks check_inputs"
+done
+[[ "$(load boot_look)" == "timeout: 3" ]] || fail 'an image keeps its short visible menu'
+[[ "$(TARGET=disk load boot_look)" == $'timeout: 2\nquiet: yes' ]] || fail "a disk install with no other system hides the menu: $(TARGET=disk load boot_look)"
+[[ "$(TARGET=disk CHAIN_ENTRIES=x load boot_look)" == "timeout: 5" ]] || fail 'with another system the menu shows for 5 seconds'
+want=$(printf '\n/Windows\n    protocol: efi\n    path: guid(%s):/EFI/Microsoft/Boot/bootmgfw.efi\n\n/Ubuntu\n    protocol: efi\n    path: guid(%s):/EFI/ubuntu/shimx64.efi' "$W" "$W")
+[[ "$(CHAIN_ENTRIES="Windows=$W:/EFI/Microsoft/Boot/bootmgfw.efi;Ubuntu=$W:/EFI/ubuntu/shimx64.efi" load chain_entries)" == "$want" ]] || fail "chain entries: $(CHAIN_ENTRIES="Windows=$W:/EFI/Microsoft/Boot/bootmgfw.efi;Ubuntu=$W:/EFI/ubuntu/shimx64.efi" load chain_entries)"
+# limine.conf: the hidden menu, BxOS's entries, then Windows after them (default_entry 2 still names BxOS's kernel)
+fake4="$tmp/m4"; mkdir -p "$fake4/boot"
+(FACTORY_LIB=1 SRC="$root" OUT="$tmp" . "$root/try/factory/build-image.sh"; mnt=$fake4; P2=/dev/vdb5; blkid() { echo rootuuid; }; TARGET=disk CHAIN_ENTRIES="Windows=$W:/EFI/Microsoft/Boot/bootmgfw.efi"; limine_conf) || fail 'limine_conf failed'
+conf=$(cat "$fake4/boot/limine.conf")
+[[ "$conf" == "timeout: 5"$'\n'"default_entry: 2"* && "$conf" == *"root=UUID=rootuuid "* && "$conf" == *"//Snapshots"*"/Windows"*"path: guid($W):/EFI/Microsoft/Boot/bootmgfw.efi" ]] || fail "limine.conf with Windows: $conf"
+(FACTORY_LIB=1 SRC="$root" OUT="$tmp" . "$root/try/factory/build-image.sh"; mnt=$fake4; P2=/dev/vdb5; blkid() { echo rootuuid; }; TARGET=disk; limine_conf) || fail 'limine_conf failed'
+[[ "$(head -3 "$fake4/boot/limine.conf")" == $'timeout: 2\nquiet: yes\ndefault_entry: 2' ]] || fail "limine.conf hidden: $(head -3 "$fake4/boot/limine.conf")"
+# efi_entry: removes the old BxOS entry, then makes one for the ESP's loader; a failure stops finish
+log="$tmp/efi.log"; : > "$log"
+efistub() { efibootmgr() { echo "efibootmgr $*" >> "$log"; [[ $# -eq 0 ]] && printf 'BootCurrent: 0001\nBoot0000* Windows Boot Manager\tHD(1)\nBoot0003* BxOS\tHD(4)\nBoot0004  BxOS Tools\tHD(4)\n'; return 0; }; }
+(FACTORY_LIB=1 SRC="$root" OUT="$tmp" . "$root/try/factory/build-image.sh"; efistub; EFI_DISK=/dev/vdb EFI_PART=4; efi_entry >/dev/null) || fail 'efi_entry failed'
+grep -qx 'efibootmgr -q -b 0003 -B' "$log" || fail "the old BxOS entry is removed: $(cat "$log")"
+grep -q 'efibootmgr -q -b 0004' "$log" && fail 'an entry that only starts with BxOS is kept'
+grep -qxF 'efibootmgr -q --create --disk /dev/vdb --part 4 --label BxOS --loader \EFI\BOOT\BOOTX64.EFI' "$log" || [[ "$(uname -m)" != x86_64 ]] || fail "the new entry: $(cat "$log")"
+(FACTORY_LIB=1 SRC="$root" OUT="$tmp" . "$root/try/factory/build-image.sh"; efibootmgr() { return 1; }; EFI_DISK=/dev/vdb EFI_PART=4; efi_entry) >/dev/null 2>&1 && fail 'efi_entry fails when the entry cannot be made'
+(FACTORY_LIB=1 SRC="$root" OUT="$tmp" . "$root/try/factory/build-image.sh"; efibootmgr() { echo called; }; efi_entry) | grep -q called && fail 'no EFI_DISK, no firmware entry'
 echo 'factory target tests passed'

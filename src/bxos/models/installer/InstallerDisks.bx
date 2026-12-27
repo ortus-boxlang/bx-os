@@ -2,12 +2,15 @@
  * `bxos installer disks`: the disks and partitions that could take BxOS (COMMAND-CONTRACT 13.89).
  *
  *   { disks: [{ device, model, size_bytes, transport, removable, live_medium, mounted,
- *               partitions: [{ device, number, start_bytes, size_bytes, fstype, label, os, esp, resizable_to_bytes }],
+ *               partitions: [{ device, number, start_bytes, size_bytes, fstype, label, partuuid, os, esp, resizable_to_bytes,
+ *                              resize_blocked, loaders: [{ name, path }] }],
  *               free: [{ start_bytes, size_bytes }], usable, reason }] }
  *
  * From `lsblk -J -b`. The disk the live system started from, a mounted disk and a disk under 32 GiB are listed but not usable,
- * each with its reason. Loop, ROM and zram devices are left out. resizable_to_bytes is filled in by the alongside mode later
- * (it needs the resize tools); here it is always "".
+ * each with its reason. Loop, ROM and zram devices are left out. On a usable disk, run as root, each partition is probed read-only
+ * (probe): resizable_to_bytes is the smallest size BxOS would shrink it to (the file system's own minimum, from ntfsresize, resize2fs
+ * or btrfs, plus 1 GiB, rounded up to 1 MiB), or "" with resize_blocked saying why it cannot shrink; an EFI partition's loaders are
+ * the other systems it starts (Windows Boot Manager, or a shim or GRUB in a folder of its own).
  * Used by bxos.commands.installer.Disks; it reports results and never prints or exits.
  */
 class extends="bxos.core.BaseModel" {
@@ -28,6 +31,10 @@ class extends="bxos.core.BaseModel" {
 	variables.MIN_BYTES = 32 * 1024 * 1024 * 1024;
 	/** Gaps smaller than this (1 MiB) are alignment, not free space. */
 	variables.MIN_GAP = 1024 * 1024;
+	/** The room a shrunk file system keeps above its own minimum: 1 GiB. */
+	variables.HEADROOM = 1024 * 1024 * 1024;
+	/** Alignment for sizes: 1 MiB. */
+	variables.MIB = 1024 * 1024;
 	/** Where archiso mounts the medium it started from. */
 	variables.LIVE_MOUNTS = [ "/run/archiso/bootmnt", "/run/archiso/img_dev" ];
 
@@ -110,7 +117,7 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * Reads the disks out of `lsblk -J -b -o NAME,PATH,MODEL,SIZE,TRAN,RM,TYPE,FSTYPE,LABEL,PARTTYPE,PARTN,START,MOUNTPOINTS` output.
+	 * Reads the disks out of `lsblk -J -b -o NAME,PATH,MODEL,SIZE,TRAN,RM,TYPE,FSTYPE,LABEL,PARTTYPE,PARTUUID,PARTN,START,MOUNTPOINTS` output.
 	 *
 	 * @param text The JSON lsblk printed.
 	 *
@@ -162,9 +169,12 @@ class extends="bxos.core.BaseModel" {
 						size_bytes: val( field( c, "size" ) ),
 						fstype: field( c, "fstype" ),
 						label: field( c, "label" ),
+						partuuid: lCase( field( c, "partuuid" ) ),
 						os: osFor( partType, field( c, "fstype" ) ),
 						esp: partType == variables.ESP_TYPE,
-						resizable_to_bytes: ""
+						resizable_to_bytes: "",
+						resize_blocked: "",
+						loaders: []
 					} );
 			}
 			disk.free = freeGaps( disk.size_bytes, disk.partitions );
@@ -189,10 +199,172 @@ class extends="bxos.core.BaseModel" {
 	 * @return { available, disks } (available is false when lsblk is missing or fails).
 	 */
 	struct function list() {
-		var r = variables.proc.exec( [ "lsblk", "-J", "-b", "-o", "NAME,PATH,MODEL,SIZE,TRAN,RM,TYPE,FSTYPE,LABEL,PARTTYPE,PARTN,START,MOUNTPOINTS" ], 20 );
+		var r = variables.proc.exec( [ "lsblk", "-J", "-b", "-o", "NAME,PATH,MODEL,SIZE,TRAN,RM,TYPE,FSTYPE,LABEL,PARTTYPE,PARTUUID,PARTN,START,MOUNTPOINTS" ], 20 );
 		var d = parse( r.exitCode == 0 ? r.output : "" );
 		d.available = r.exitCode == 0;
+		if ( d.available && variables.proc.isRoot() ) probe( d.disks );
 		return d;
+	}
+
+	/**
+	 * Fills in what only the tools can tell, on usable disks: how far each partition can shrink, and the loaders on each EFI partition.
+	 * Everything is read-only (file systems are mounted read-only, in a folder of their own, and unmounted again).
+	 *
+	 * @param disks The disks from parse(), changed in place.
+	 *
+	 * @return Nothing.
+	 */
+	function probe( required array disks ) {
+		for ( var disk in arguments.disks ) {
+			if ( !disk.usable ) continue;
+			for ( var p in disk.partitions ) {
+				structAppend( p, resizeInfo( p ), true );
+				if ( p.esp ) p.loaders = loadersIn( mountedRun( p.device, 'find . -maxdepth 4 -type f -iname "*.efi"' ) );
+			}
+		}
+	}
+
+	/**
+	 * Runs a command inside a partition mounted read-only in a new folder, then unmounts it and removes the folder.
+	 *
+	 * @param device The partition.
+	 * @param command The shell command, run in the mounted folder (its path is in $d).
+	 *
+	 * @return { exitCode, output } (exit 1 when it could not be mounted).
+	 */
+	struct function mountedRun( required string device, required string command ) {
+		var script = 'd=$(mktemp -d) || exit 1; if mount -o ro "$1" "$d"; then ( cd "$d" && ' & arguments.command & ' ); r=$?; umount "$d"; else r=1; fi; rmdir "$d"; exit $r';
+		var r = variables.proc.exec( [ "sh", "-c", script, "_", arguments.device ], 300 );
+		return { exitCode: r.exitCode, output: r.output };
+	}
+
+	/**
+	 * How far a partition's file system can shrink, from the tool for its type.
+	 *
+	 * @param part A partition from parse().
+	 *
+	 * @return { resizable_to_bytes, resize_blocked }.
+	 */
+	struct function resizeInfo( required struct part ) {
+		var fs = lCase( arguments.part.fstype );
+		if ( fs == "bitlocker" ) return blocked( "it is encrypted with BitLocker: turn BitLocker off in Windows first" );
+		if ( arguments.part.esp ) return blocked( "it is an EFI system partition" );
+		if ( fs == "ntfs" ) {
+			var n = variables.proc.exec( [ "ntfsresize", "--info", "--no-action", arguments.part.device ], 600 );
+			return withMinimum( arguments.part, parseNtfsresize( n.output, n.exitCode ) );
+		}
+		if ( listFind( "ext2,ext3,ext4", fs ) ) {
+			var e = variables.proc.exec( [ "resize2fs", "-P", arguments.part.device ], 300 );
+			var h = variables.proc.exec( [ "dumpe2fs", "-h", arguments.part.device ], 60 );
+			return withMinimum( arguments.part, parseResize2fs( e.output, h.output ) );
+		}
+		if ( fs == "btrfs" ) {
+			var b = mountedRun( arguments.part.device, 'btrfs inspect-internal min-dev-size "$d"' );
+			return withMinimum( arguments.part, b.exitCode == 0 ? parseBtrfsMin( b.output ) : { bytes: 0, reason: "it could not be mounted read-only to measure it" } );
+		}
+		return blocked( len( fs ) ? "BxOS cannot shrink " & fs & " partitions" : "it has no file system BxOS can shrink" );
+	}
+
+	/**
+	 * A partition that cannot shrink.
+	 *
+	 * @param reason Why, for people.
+	 *
+	 * @return { resizable_to_bytes: "", resize_blocked }.
+	 */
+	struct function blocked( required string reason ) { return { resizable_to_bytes: "", resize_blocked: arguments.reason }; }
+
+	/**
+	 * Turns a file system minimum into the size BxOS would shrink to: the minimum plus 1 GiB, rounded up to 1 MiB.
+	 *
+	 * @param part The partition.
+	 * @param minimum { bytes, reason } from a parse function.
+	 *
+	 * @return { resizable_to_bytes, resize_blocked }.
+	 */
+	struct function withMinimum( required struct part, required struct minimum ) {
+		if ( len( arguments.minimum.reason ) ) return blocked( arguments.minimum.reason );
+		var to = ceiling( ( arguments.minimum.bytes + variables.HEADROOM ) / variables.MIB ) * variables.MIB;
+		if ( to >= arguments.part.size_bytes ) return blocked( "it is too full to shrink" );
+		return { resizable_to_bytes: to, resize_blocked: "" };
+	}
+
+	/**
+	 * Reads `ntfsresize --info --no-action` (without --force, so a volume Windows did not shut down cleanly is refused, not measured).
+	 *
+	 * @param text What ntfsresize printed.
+	 * @param exitCode Its exit code.
+	 *
+	 * @return { bytes, reason }: the smallest size, or why it cannot shrink.
+	 */
+	struct function parseNtfsresize( required string text, numeric exitCode = 0 ) {
+		var m = reFind( "You might resize at ([0-9]+) bytes", arguments.text, 1, true );
+		if ( arguments.exitCode == 0 && m.pos[ 1 ] ) return { bytes: val( mid( arguments.text, m.pos[ 2 ], m.len[ 2 ] ) ), reason: "" };
+		if ( findNoCase( "hibernat", arguments.text ) || findNoCase( "unclean", arguments.text ) || findNoCase( "scheduled for check", arguments.text ) || findNoCase( "unsafe state", arguments.text ) )
+		return { bytes: 0, reason: "Windows did not shut down fully (it is hibernated, Fast Startup is on, or a disk check is pending): start Windows, then hold Shift while you choose Shut down" };
+		var e = reFind( "ERROR[^" & chr( 10 ) & "]*", arguments.text, 1, true );
+		return { bytes: 0, reason: "ntfsresize could not measure it" & ( e.pos[ 1 ] ? " (" & trim( mid( arguments.text, e.pos[ 1 ], e.len[ 1 ] ) ) & ")" : "" ) };
+	}
+
+	/**
+	 * Reads `resize2fs -P` (the minimum in blocks) with `dumpe2fs -h` (the block size).
+	 *
+	 * @param minText What resize2fs -P printed.
+	 * @param headerText What dumpe2fs -h printed.
+	 *
+	 * @return { bytes, reason }.
+	 */
+	struct function parseResize2fs( required string minText, required string headerText ) {
+		var m = reFind( "minimum size of the filesystem: ([0-9]+)", arguments.minText, 1, true );
+		var b = reFind( "(?m)^Block size:[ " & chr( 9 ) & "]*([0-9]+)", arguments.headerText, 1, true );
+		if ( !m.pos[ 1 ] || !b.pos[ 1 ] ) return { bytes: 0, reason: "resize2fs could not measure it" };
+		return { bytes: val( mid( arguments.minText, m.pos[ 2 ], m.len[ 2 ] ) ) * val( mid( arguments.headerText, b.pos[ 2 ], b.len[ 2 ] ) ), reason: "" };
+	}
+
+	/**
+	 * Reads `btrfs inspect-internal min-dev-size`, which prints "105906176 bytes (101.00MiB)".
+	 *
+	 * @param text What it printed.
+	 *
+	 * @return { bytes, reason }.
+	 */
+	struct function parseBtrfsMin( required string text ) {
+		var m = reFind( "([0-9]+) bytes", arguments.text, 1, true );
+		return m.pos[ 1 ] ? { bytes: val( mid( arguments.text, m.pos[ 2 ], m.len[ 2 ] ) ), reason: "" } : { bytes: 0, reason: "btrfs could not measure it" };
+	}
+
+	/**
+	 * The other systems an EFI partition starts, from the .efi files under it: Windows Boot Manager, or a shim (else GRUB) in a folder
+	 * of its own. The fallback folder (EFI/BOOT) and BxOS's own are left out.
+	 *
+	 * @param probe { exitCode, output } from `find . -maxdepth 4 -type f -iname "*.efi"` in the mounted partition.
+	 *
+	 * @return [{ name, path }] with paths such as /EFI/Microsoft/Boot/bootmgfw.efi.
+	 */
+	array function loadersIn( required struct probe ) {
+		var found = [];
+		if ( arguments.probe.exitCode != 0 ) return found;
+		var byDir = {};
+		for ( var raw in listToArray( arguments.probe.output, chr( 10 ) & chr( 13 ) ) ) {
+			var path = "/" & reReplace( trim( raw ), "^\./", "" );
+			var parts = listToArray( path, "/" );
+			if ( parts.len() < 3 || lCase( parts[ 1 ] ) != "efi" ) continue;
+			var dir = parts[ 2 ];
+			var file = lCase( parts[ parts.len() ] );
+			if ( listFindNoCase( "boot,bxos", dir ) ) continue;
+			if ( lCase( dir ) == "microsoft" ) {
+				if ( file == "bootmgfw.efi" ) byDir[ "Windows" ] = { name: "Windows", path: path, rank: 0 };
+				continue;
+			}
+			var rank = reFind( "^shim(x64|aa64)\.efi$", file ) ? 1 : ( reFind( "^grub(x64|aa64)\.efi$", file ) ? 2 : 0 );
+			if ( !rank || parts.len() != 3 ) continue;
+			var name = uCase( left( dir, 1 ) ) & mid( dir, 2, 100 );
+			if ( !structKeyExists( byDir, name ) || byDir[ name ].rank > rank ) byDir[ name ] = { name: name, path: path, rank: rank };
+		}
+		var names = structKeyArray( byDir );
+		names.sort( "textnocase" );
+		for ( var n in names ) found.append( { name: byDir[ n ].name, path: byDir[ n ].path } );
+		return found;
 	}
 
 	/**

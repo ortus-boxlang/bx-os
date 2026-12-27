@@ -1,8 +1,14 @@
 /**
  * `bxos installer plan --answers=FILE`: the partitions, packages and steps `apply` would run (COMMAND-CONTRACT 13.89). Changes nothing.
  *
- *   { profile, disk, mode, encrypted, steps: [{ id, title, destructive }], partitions_after: [{ number, role, start_bytes, size_bytes,
- *     fstype, encrypted, keep }], packages: { base, profile }, kernel_options, warnings }
+ *   { profile, disk, mode, encrypted, steps: [{ id, title, destructive }], partitions_after: [{ number, device, role, start_bytes,
+ *     size_bytes, fstype, encrypted, keep, action, from_size_bytes }], other_os: [{ name, partuuid, loader }], packages: { base, profile },
+ *     kernel_options, warnings }
+ *
+ * partitions_after lists every partition: action is create (keep false: sfdisk makes it), keep, shrink (from_size_bytes is the old size),
+ * delete (gone after the install) or format (an existing partition reused as the root). role is esp or root for the new system's two,
+ * other for the rest. Install alongside always makes BxOS its own 4 GiB EFI partition and leaves the other system's alone; other_os
+ * lists the systems on the EFI partitions that stay, for the boot menu.
  *
  * build() is pure (answers, hardware and disks in, the plan or a refusal out), so the tests give it saved machines.
  * Refusals (exit 4): not a live installer system, BIOS, Apple Silicon, an unknown or unusable disk, too little space, tpm2 without a TPM.
@@ -14,6 +20,8 @@ class extends="bxos.core.BaseModel" {
 	/** The ESP our layout makes: 4 GiB (room for the kernels of the snapshot boot entries), after 1 MiB of alignment. */
 	variables.ESP_BYTES = 4 * 1024 * 1024 * 1024;
 	variables.ALIGN = 1024 * 1024;
+	/** The smallest existing EFI partition manual mode reuses: 1 GiB (the kernel and its initramfs live there). */
+	variables.MIN_KEPT_ESP = 1024 * 1024 * 1024;
 
 	/**
 	 * Builds the model.
@@ -74,14 +82,19 @@ class extends="bxos.core.BaseModel" {
 	 *
 	 * @param encrypted Whether the root is encrypted.
 	 * @param enroll Whether there is something to enroll (TPM2, FIDO2 or a recovery key).
+	 * @param shrink Whether a partition is shrunk first.
+	 * @param remove Whether partitions are deleted first.
 	 *
 	 * @return An array of { id, title, destructive }.
 	 */
-	array function steps( required boolean encrypted, required boolean enroll ) {
-		var list = [
-			{ id: "partition", title: "Partition the disk", destructive: true },
-			{ id: "format", title: "Format the new partitions", destructive: true }
-		];
+	array function steps( required boolean encrypted, required boolean enroll, boolean shrink = false, boolean remove = false ) {
+		var list = [];
+		if ( arguments.shrink ) list.append( { id: "shrink", title: "Shrink a partition to make room", destructive: true } );
+		if ( arguments.remove ) list.append( { id: "delete", title: "Delete partitions", destructive: true } );
+		list.append( [
+				{ id: "partition", title: "Partition the disk", destructive: true },
+				{ id: "format", title: "Format the new partitions", destructive: true }
+			], true );
 		if ( arguments.encrypted ) list.append( { id: "encrypt", title: "Encrypt the root partition (LUKS2)", destructive: true } );
 		list.append( [
 				{ id: "mount", title: "Mount the new system", destructive: false },
@@ -111,6 +124,255 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
+	 * A partition entry for partitions_after.
+	 *
+	 * @param p The fields: number, start_bytes, size_bytes and the rest.
+	 * @param action create, keep, shrink, delete or format.
+	 * @param role esp, root or other.
+	 *
+	 * @return The entry, with every field filled in.
+	 */
+	struct function entry( required struct p, required string action, required string role ) {
+		return {
+			number: arguments.p.number,
+			device: arguments.p.device ?: "",
+			role: arguments.role,
+			start_bytes: arguments.p.start_bytes,
+			size_bytes: arguments.p.size_bytes,
+			fstype: arguments.p.fstype ?: "",
+			encrypted: arguments.p.encrypted ?: false,
+			keep: arguments.action != "create",
+			action: arguments.action,
+			from_size_bytes: arguments.p.from_size_bytes ?: ""
+		};
+	}
+
+	/**
+	 * The free gaps once some partitions are gone or smaller.
+	 *
+	 * @param disk The disk.
+	 * @param remaining The partitions that stay, with their new sizes.
+	 *
+	 * @return [{ start_bytes, size_bytes }], each start rounded up to 1 MiB.
+	 */
+	array function gapsAfter( required struct disk, required array remaining ) {
+		var gaps = new bxos.models.installer.InstallerDisks().freeGaps( arguments.disk.size_bytes, arguments.remaining );
+		var aligned = [];
+		for ( var g in gaps ) {
+			var start = ceiling( g.start_bytes / variables.ALIGN ) * variables.ALIGN;
+			var size = int( ( g.start_bytes + g.size_bytes - start ) / variables.ALIGN ) * variables.ALIGN;
+			if ( size >= variables.ALIGN ) aligned.append( { start_bytes: start, size_bytes: size } );
+		}
+		return aligned;
+	}
+
+	/**
+	 * Takes room out of the gaps: the first gap that fits, or the largest when size is 0.
+	 *
+	 * @param gaps The gaps, changed in place.
+	 * @param size The bytes wanted, or 0 for the whole largest gap.
+	 *
+	 * @return { start_bytes, size_bytes }, or start_bytes -1 when nothing fits.
+	 */
+	struct function take( required array gaps, required numeric size ) {
+		var pick = 0;
+		for ( var i = 1; i <= arguments.gaps.len(); i++ ) {
+			var g = arguments.gaps[ i ];
+			if ( arguments.size == 0 ? ( !pick || g.size_bytes > arguments.gaps[ pick ].size_bytes ) : ( !pick && g.size_bytes >= arguments.size ) ) pick = i;
+		}
+		if ( !pick ) return { start_bytes: -1, size_bytes: 0 };
+		var gap = arguments.gaps[ pick ];
+		var size = arguments.size == 0 ? gap.size_bytes : arguments.size;
+		var got = { start_bytes: gap.start_bytes, size_bytes: size };
+		gap.start_bytes += size;
+		gap.size_bytes -= size;
+		return got;
+	}
+
+	/**
+	 * The smallest partition number not in use, which is the one sfdisk --append gives the next new partition.
+	 *
+	 * @param used The numbers in use, changed in place (the new one is added).
+	 *
+	 * @return The number.
+	 */
+	numeric function nextNumber( required array used ) {
+		var n = 1;
+		while ( arrayFind( arguments.used, n ) ) n++;
+		arguments.used.append( n );
+		return n;
+	}
+
+	/**
+	 * Checks a shrink against what the disk probe found.
+	 *
+	 * @param disk The disk.
+	 * @param device The partition.
+	 * @param toBytes The size asked for.
+	 *
+	 * @return { ok: true, part, to } (to rounded down to 1 MiB) or a refusal.
+	 */
+	struct function shrinkCheck( required struct disk, required string device, required numeric toBytes ) {
+		var want = arguments.device;
+		var found = arguments.disk.partitions.filter( function( p ) { return p.device == want; } );
+		if ( !found.len() ) return refuse( "no partition " & arguments.device & " on " & arguments.disk.device );
+		var part = found[ 1 ];
+		if ( len( part.resize_blocked ?: "" ) ) return refuse( arguments.device & " cannot shrink: " & part.resize_blocked );
+		if ( !isNumeric( part.resizable_to_bytes ?: "" ) ) return refuse( "how far " & arguments.device & " can shrink is not known (the installer measures it as root on the live system)" );
+		var to = int( arguments.toBytes / variables.ALIGN ) * variables.ALIGN;
+		if ( to >= part.size_bytes ) return refuse( "shrinking " & arguments.device & " needs a size smaller than it is now" );
+		if ( to < part.resizable_to_bytes ) return refuse( arguments.device & " can shrink to " & ceiling( part.resizable_to_bytes / 1073741824 ) & " GiB at the least" );
+		return { ok: true, part: part, to: to };
+	}
+
+	/**
+	 * Erase: the whole disk gets our layout, a 4 GiB ESP and the root.
+	 *
+	 * @param disk The disk.
+	 * @param enc Whether the root is encrypted.
+	 *
+	 * @return { ok, parts, warnings } or a refusal.
+	 */
+	struct function eraseLayout( required struct disk, required boolean enc ) {
+		if ( arguments.disk.size_bytes - variables.ESP_BYTES - 2 * variables.ALIGN < variables.MIN_ROOT ) return refuse( arguments.disk.device & " is too small" );
+		var rootStart = variables.ALIGN + variables.ESP_BYTES;
+		var parts = [
+			entry( { number: 1, start_bytes: variables.ALIGN, size_bytes: variables.ESP_BYTES, fstype: "vfat" }, "create", "esp" ),
+			entry( { number: 2, start_bytes: rootStart, size_bytes: arguments.disk.size_bytes - rootStart - variables.ALIGN, fstype: "btrfs", encrypted: arguments.enc }, "create", "root" )
+		];
+		var warnings = [];
+		if ( arguments.disk.partitions.some( function( p ) { return len( p.os ); } ) ) warnings.append( "erases everything on " & arguments.disk.device & ", including the other systems on it" );
+		return { ok: true, parts: parts, warnings: warnings };
+	}
+
+	/**
+	 * Alongside: everything on the disk stays (one partition may shrink first), and BxOS gets its own 4 GiB ESP and the root in the
+	 * largest free gap. The other system's EFI partition is never touched.
+	 *
+	 * @param disk The disk.
+	 * @param answer The answers' disk struct (shrink: { device, to_bytes } is optional).
+	 * @param enc Whether the root is encrypted.
+	 *
+	 * @return { ok, parts, warnings } or a refusal.
+	 */
+	struct function alongsideLayout( required struct disk, required struct answer, required boolean enc ) {
+		var shrinkDev = "";
+		var to = 0;
+		if ( structKeyExists( arguments.answer, "shrink" ) ) {
+			var sc = shrinkCheck( arguments.disk, arguments.answer.shrink.device, arguments.answer.shrink.to_bytes );
+			if ( !sc.ok ) return sc;
+			shrinkDev = sc.part.device;
+			to = sc.to;
+		}
+		var parts = [];
+		var remaining = [];
+		var used = [];
+		for ( var p in arguments.disk.partitions ) {
+			var e = duplicate( p );
+			if ( p.device == shrinkDev ) {
+				e.from_size_bytes = p.size_bytes;
+				e.size_bytes = to;
+			}
+			parts.append( entry( e, p.device == shrinkDev ? "shrink" : "keep", "other" ) );
+			remaining.append( e );
+			used.append( p.number );
+		}
+		var need = variables.ESP_BYTES + variables.MIN_ROOT;
+		var gaps = gapsAfter( arguments.disk, remaining );
+		var room = take( gaps, 0 );
+		if ( room.size_bytes < need ) return refuse( "not enough free space on " & arguments.disk.device & " to install alongside (" & ceiling( need / 1073741824 ) & " GiB needed" & ( len( shrinkDev ) ? ", after shrinking " & shrinkDev : "" ) & ")" );
+		parts.append( entry( { number: nextNumber( used ), start_bytes: room.start_bytes, size_bytes: variables.ESP_BYTES, fstype: "vfat" }, "create", "esp" ) );
+		parts.append( entry( { number: nextNumber( used ), start_bytes: room.start_bytes + variables.ESP_BYTES, size_bytes: room.size_bytes - variables.ESP_BYTES, fstype: "btrfs", encrypted: arguments.enc }, "create", "root" ) );
+		return { ok: true, parts: parts, warnings: [] };
+	}
+
+	/**
+	 * Manual: each listed partition is kept, deleted, shrunk or formatted as the root, partitions not listed are kept, and new ones are
+	 * made in the free space that leaves, in the order listed.
+	 *
+	 * @param disk The disk.
+	 * @param actions The answers' disk.partitions (checked by InstallerAnswers.manualErrors).
+	 * @param enc Whether the root is encrypted.
+	 *
+	 * @return { ok, parts, warnings } or a refusal.
+	 */
+	struct function manualLayout( required struct disk, required array actions, required boolean enc ) {
+		var byDevice = {};
+		for ( var a in arguments.actions ) {
+			if ( a.action == "create" ) continue;
+			if ( !arguments.disk.partitions.some( function( p ) { return p.device == a.device; } ) ) return refuse( "no partition " & a.device & " on " & arguments.disk.device );
+			byDevice[ a.device ] = a;
+		}
+		var parts = [];
+		var remaining = [];
+		var used = [];
+		var warnings = [];
+		for ( var p in arguments.disk.partitions ) {
+			var act = structKeyExists( byDevice, p.device ) ? byDevice[ p.device ] : { action: "keep" };
+			var e = duplicate( p );
+			var name = p.device & ( len( p.os ) ? " (" & p.os & ")" : "" );
+			if ( act.action == "delete" ) {
+				parts.append( entry( e, "delete", "other" ) );
+				if ( len( p.os ) ) warnings.append( "deletes " & name );
+				continue;
+			}
+			if ( act.action == "shrink" ) {
+				var sc = shrinkCheck( arguments.disk, p.device, act.to_bytes );
+				if ( !sc.ok ) return sc;
+				e.from_size_bytes = p.size_bytes;
+				e.size_bytes = sc.to;
+				parts.append( entry( e, "shrink", "other" ) );
+			} else if ( act.action == "format" ) {
+				if ( p.esp ) return refuse( p.device & " is an EFI partition: choose another partition for the root" );
+				if ( p.size_bytes < variables.MIN_ROOT ) return refuse( p.device & " is too small for the root (" & ceiling( variables.MIN_ROOT / 1073741824 ) & " GiB needed)" );
+				e.fstype = "btrfs";
+				e.encrypted = arguments.enc;
+				parts.append( entry( e, "format", "root" ) );
+				warnings.append( "erases " & name & " to install BxOS on it" );
+			} else if ( ( act.role ?: "" ) == "esp" ) {
+				if ( !p.esp || lCase( p.fstype ) != "vfat" ) return refuse( p.device & " is not a FAT EFI partition" );
+				if ( p.size_bytes < variables.MIN_KEPT_ESP ) return refuse( p.device & " is too small for BxOS's kernels (1 GiB needed): create a new ESP instead" );
+				parts.append( entry( e, "keep", "esp" ) );
+				warnings.append( "BxOS's boot loader goes into the fallback folder (EFI/BOOT) on " & p.device & ", which other systems may use too" );
+			} else {
+				parts.append( entry( e, "keep", "other" ) );
+			}
+			remaining.append( e );
+			used.append( p.number );
+		}
+		var gaps = gapsAfter( arguments.disk, remaining );
+		for ( var c in arguments.actions ) {
+			if ( c.action != "create" ) continue;
+			var want = c.role == "esp" ? variables.ESP_BYTES : ( c.size_bytes ?: 0 );
+			if ( c.role == "root" && want > 0 ) want = int( want / variables.ALIGN ) * variables.ALIGN;
+			var got = take( gaps, want );
+			if ( got.start_bytes < 0 || ( c.role == "esp" && got.size_bytes < variables.ESP_BYTES ) ) return refuse( "no free space for the new " & ( c.role == "esp" ? "4 GiB ESP" : "root" ) & " on " & arguments.disk.device );
+			if ( c.role == "root" && got.size_bytes < variables.MIN_ROOT ) return refuse( "the new root needs " & ceiling( variables.MIN_ROOT / 1073741824 ) & " GiB of free space on " & arguments.disk.device );
+			parts.append( entry( { number: nextNumber( used ), start_bytes: got.start_bytes, size_bytes: got.size_bytes, fstype: c.role == "esp" ? "vfat" : "btrfs", encrypted: c.role == "root" && arguments.enc }, "create", c.role ) );
+		}
+		return { ok: true, parts: parts, warnings: warnings };
+	}
+
+	/**
+	 * The other systems the boot menu can start: the loaders on the EFI partitions that stay.
+	 *
+	 * @param disk The disk (its partitions carry partuuid and loaders from the probe).
+	 * @param parts partitions_after.
+	 *
+	 * @return [{ name, partuuid, loader }].
+	 */
+	array function otherOs( required struct disk, required array parts ) {
+		var list = [];
+		for ( var p in arguments.disk.partitions ) {
+			if ( !p.esp || !len( p.partuuid ?: "" ) ) continue;
+			var after = arguments.parts.filter( function( x ) { return x.number == p.number && x.action != "delete" && x.action != "create"; } );
+			if ( !after.len() ) continue;
+			for ( var l in ( p.loaders ?: [] ) ) list.append( { name: l.name, partuuid: p.partuuid, loader: l.path } );
+		}
+		return list;
+	}
+
+	/**
 	 * Builds the plan.
 	 *
 	 * @param answers Checked answers (InstallerAnswers.check).
@@ -131,36 +393,10 @@ class extends="bxos.core.BaseModel" {
 		var enc = a.encryption.enabled;
 		if ( enc && arrayFind( a.encryption.unlock, "tpm2" ) && !arguments.hw.tpm2 ) return refuse( "tpm2 unlock was asked for, but this machine has no TPM 2.0" );
 
-		var parts = [];
-		var warnings = [];
-		if ( a.disk.mode == "erase" ) {
-			if ( disk.size_bytes - variables.ESP_BYTES - 2 * variables.ALIGN < variables.MIN_ROOT ) return refuse( disk.device & " is too small" );
-			parts.append( { number: 1, role: "esp", start_bytes: variables.ALIGN, size_bytes: variables.ESP_BYTES, fstype: "vfat", encrypted: false, keep: false } );
-			var rootStart = variables.ALIGN + variables.ESP_BYTES;
-			parts.append( { number: 2, role: "root", start_bytes: rootStart, size_bytes: disk.size_bytes - rootStart - variables.ALIGN, fstype: "btrfs", encrypted: enc, keep: false } );
-			if ( disk.partitions.some( function( p ) { return len( p.os ); } ) ) warnings.append( "erases everything on " & disk.device & ", including the other systems on it" );
-		} else if ( a.disk.mode == "alongside" ) {
-			var esps = disk.partitions.filter( function( p ) { return p.esp; } );
-			var gaps = duplicate( disk.free );
-			gaps.sort( function( x, y ) { return y.size_bytes > x.size_bytes ? 1 : ( y.size_bytes < x.size_bytes ? -1 : 0 ); } );
-			var gapNeed = variables.MIN_ROOT + ( esps.len() ? 0 : variables.ESP_BYTES );
-			if ( structKeyExists( a.disk, "shrink" ) ) return refuse( "shrinking a partition is not available yet: free some space first (Windows Disk Management, for example)" );
-			if ( !gaps.len() || gaps[ 1 ].size_bytes < gapNeed ) return refuse( "not enough free space on " & disk.device & " to install alongside (" & ceiling( gapNeed / 1073741824 ) & " GiB needed)" );
-			var next = disk.partitions.reduce( function( acc, p ) { return max( acc, p.number ); }, 0 ) + 1;
-			for ( var p in disk.partitions ) parts.append( { number: p.number, role: p.esp ? "esp" : "other", start_bytes: p.start_bytes, size_bytes: p.size_bytes, fstype: p.fstype, encrypted: false, keep: true } );
-			var at = gaps[ 1 ].start_bytes;
-			var room = gaps[ 1 ].size_bytes;
-			if ( !esps.len() ) {
-				parts.append( { number: next++, role: "esp", start_bytes: at, size_bytes: variables.ESP_BYTES, fstype: "vfat", encrypted: false, keep: false } );
-				at += variables.ESP_BYTES;
-				room -= variables.ESP_BYTES;
-			} else if ( esps[ 1 ].size_bytes < 300 * 1024 * 1024 ) {
-				warnings.append( "the existing EFI partition is small (" & int( esps[ 1 ].size_bytes / 1048576 ) & " MiB): the kernel and boot files need about 150 MiB" );
-			}
-			parts.append( { number: next, role: "root", start_bytes: at, size_bytes: room, fstype: "btrfs", encrypted: enc, keep: false } );
-		} else {
-			return refuse( "manual partitioning is not available yet: use erase or alongside" );
-		}
+		var lay = a.disk.mode == "erase" ? eraseLayout( disk, enc ) : ( a.disk.mode == "alongside" ? alongsideLayout( disk, a.disk, enc ) : manualLayout( disk, a.disk.partitions, enc ) );
+		if ( !lay.ok ) return lay;
+		var parts = lay.parts;
+		var warnings = lay.warnings;
 		var pk = packagesFor( profile, arguments.hw, enc ? a.encryption.unlock : [] );
 		if ( !enc ) pk.base = pk.base.filter( function( p ) { return p != "cryptsetup"; } );
 		var enroll = arrayFind( a.encryption.unlock, "tpm2" ) || arrayFind( a.encryption.unlock, "fido2" ) || a.encryption.recovery_key;
@@ -173,8 +409,9 @@ class extends="bxos.core.BaseModel" {
 				mode: a.disk.mode,
 				encrypted: enc,
 				unlock: enc ? a.encryption.unlock : [],
-				steps: steps( enc, enroll ),
+				steps: steps( enc, enroll, parts.some( function( p ) { return p.action == "shrink"; } ), parts.some( function( p ) { return p.action == "delete"; } ) ),
 				partitions_after: parts,
+				other_os: otherOs( disk, parts ),
 				packages: { base: pk.base, profile: pk.profile },
 				kernel_options: pk.kernel_options,
 				warnings: warnings
@@ -201,9 +438,13 @@ class extends="bxos.core.BaseModel" {
 		var p = built.plan;
 		var lines = [ "Install BxOS on " & p.disk & " (" & p.mode & ", " & p.profile & ( p.encrypted ? ", encrypted" : ", not encrypted" ) & ")" ];
 		for ( var part in p.partitions_after ) {
-			if ( part.keep ) continue;
-			lines.append( "  new partition " & part.number & ": " & part.role & ", " & int( part.size_bytes / 1073741824 ) & " GiB" & ( part.encrypted ? ", LUKS2" : "" ) );
+			var gib = int( part.size_bytes / 1073741824 ) & " GiB";
+			if ( part.action == "create" ) lines.append( "  new partition " & part.number & ": " & part.role & ", " & gib & ( part.encrypted ? ", LUKS2" : "" ) );
+			else if ( part.action == "shrink" ) lines.append( "  shrink " & part.device & " from " & int( part.from_size_bytes / 1073741824 ) & " GiB to " & gib );
+			else if ( part.action == "delete" ) lines.append( "  delete " & part.device );
+			else if ( part.action == "format" ) lines.append( "  erase " & part.device & " for the root, " & gib & ( part.encrypted ? ", LUKS2" : "" ) );
 		}
+		for ( var o in p.other_os ) lines.append( "  boot menu: " & o.name );
 		for ( var s in p.steps ) lines.append( "  " & ( s.destructive ? "! " : "- " ) & s.title );
 		for ( var w in p.warnings ) lines.append( "warning: " & w );
 		lines.append( "Nothing was changed. bxos installer apply --answers=FILE --yes runs it." );
