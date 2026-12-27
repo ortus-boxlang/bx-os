@@ -4,7 +4,7 @@
  *
  * Usage (needs BoxLang on Java 21 and `bx-module install bx-audio`):
  *   boxlang tools/gen-chime.bxs                    writes every chime to assets/sounds/chimes/NAME.wav
- *   boxlang tools/gen-chime.bxs pure               writes only that one
+ *   boxlang tools/gen-chime.bxs nova               writes only that one
  *
  * BxOS ships all five; `bxos setup chime set NAME` picks the one that plays. Every chime is original: sine partials shaped with an envelope, mixed, given a little room and mastered to the same loudness.
  */
@@ -29,32 +29,42 @@ function note( freq, start, seconds, partials, attack = 0.01, decay = 2.5, gainD
 }
 
 /**
- * Mixes notes, makes them stereo, adds a room and masters the result.
+ * Mixes notes, makes them stereo, gives them space (an optional ping-pong echo, then a large room) and masters the result.
  *
  * @param notes An array of mono buffers from note().
  * @param room The reverb's room size, 0 to 1.
  * @param wet How much reverb, 0 to 1.
+ * @param tail Seconds the room gets to ring out.
+ * @param echo The ping-pong echo time in seconds, 0 for none.
+ * @param cutoff A lowpass corner in Hz that softens the top, 0 for none.
  *
- * @return The finished stereo chime (the room gets 0.5 s to ring out, then a 0.3 s fade).
+ * @return The finished stereo chime (a 0.6 s fade at the end).
  */
-function finish( notes, room = 0.6, wet = 0.25 ) {
-	var dry = audioChannels( audioMix( arguments.notes ), 2 );
-	var wetted = audioReverb( dry, arguments.room, 0.5, arguments.wet, 0.5 );
-	return audioNormalize( audioFade( wetted, 0, 0.3 ), -3 );
+function finish( notes, room = 0.85, wet = 0.4, tail = 1.2, echo = 0, cutoff = 0 ) {
+	var sound = audioChannels( audioMix( arguments.notes ), 2 );
+	if ( arguments.cutoff > 0 ) {
+		sound = audioFilter( sound, "lowpass", arguments.cutoff );
+	}
+	if ( arguments.echo > 0 ) {
+		sound = audioDelay( sound, arguments.echo, 0.35, 0.25, true, 0.6 );
+	}
+	sound = audioReverb( sound, arguments.room, 0.4, arguments.wet, arguments.tail );
+	return audioNormalize( audioFade( sound, 0, 0.6 ), -3 );
 }
 
-// Each chime is one note: the partials only colour it (a bell, glass, felt, a soft hum), they are not other notes.
+// Each chime is one note: the partials only colour it (slightly detuned copies shimmer, a quiet octave above sparkles), they are not
+// other notes. All five are "cosmic": airy, wide and with a long, soft tail.
 OPTIONS = {
-	// pure: a clear bell note (E5) with a soft octave, rings out evenly
-	pure: () => finish( [ note( audioFreq( "E5" ), 0, 1.4, [ [ 1, 1.0 ], [ 2, 0.18 ], [ 3, 0.05 ] ], 0.004, 3.2, -12 ) ], 0.5, 0.22 ),
-	// halo: the same note doubled a hair apart, so it shimmers gently while it fades (D5)
-	halo: () => finish( [ note( audioFreq( "D5" ), 0, 1.5, [ [ 1, 1.0 ], [ 1.004, 0.7 ], [ 2, 0.15 ], [ 2.008, 0.1 ] ], 0.006, 2.8, -13 ) ], 0.55, 0.25 ),
-	// glass: a high, light glass tone (A5) with the bright overtones of a struck glass
-	glass: () => finish( [ note( audioFreq( "A5" ), 0, 1.2, [ [ 1, 1.0 ], [ 2.76, 0.12 ], [ 5.4, 0.03 ] ], 0.002, 3.6, -13 ) ], 0.5, 0.25 ),
-	// felt: a warm, soft piano-like note (C5) with a gentle attack
-	felt: () => finish( [ note( audioFreq( "C5" ), 0, 1.4, [ [ 1, 1.0 ], [ 2, 0.4 ], [ 3, 0.15 ], [ 4, 0.06 ] ], 0.015, 3.0, -12 ) ], 0.45, 0.2 ),
-	// glow: a low, round tone (G4) that swells in softly and fades, more felt than heard
-	glow: () => finish( [ note( audioFreq( "G4" ), 0, 1.6, [ [ 1, 1.0 ], [ 2, 0.25 ], [ 0.5, 0.2 ] ], 0.12, 2.2, -12 ) ], 0.6, 0.25 )
+	// nova: a bright bell note (E5) that blooms into a wide, shimmering room
+	nova: () => finish( [ note( audioFreq( "E5" ), 0, 2.0, [ [ 1, 1.0 ], [ 1.003, 0.6 ], [ 2.004, 0.12 ], [ 4.01, 0.04 ] ], 0.004, 2.2, -12 ) ], 0.85, 0.42, 1.2 ),
+	// orbit: a soft note (D5) that swells in, with echoes drifting left and right
+	orbit: () => finish( [ note( audioFreq( "D5" ), 0, 1.8, [ [ 1, 1.0 ], [ 1.006, 0.5 ], [ 2, 0.1 ] ], 0.2, 2.0, -12 ) ], 0.8, 0.35, 1.0, 0.21 ),
+	// nebula: a deep, warm tone (A4) with a sub octave, floating in a large dark space
+	nebula: () => finish( [ note( audioFreq( "A4" ), 0, 2.2, [ [ 1, 1.0 ], [ 0.5, 0.35 ], [ 1.004, 0.5 ], [ 3, 0.04 ] ], 0.3, 1.6, -12 ) ], 0.92, 0.45, 1.4, 0, 3200 ),
+	// stardust: a high glass note (A5) that scatters into sparkling echoes
+	stardust: () => finish( [ note( audioFreq( "A5" ), 0, 1.4, [ [ 1, 1.0 ], [ 1.002, 0.4 ], [ 2.76, 0.08 ], [ 4.02, 0.03 ] ], 0.002, 3.0, -13 ) ], 0.8, 0.38, 1.1, 0.16 ),
+	// aurora: a calm note (C5) that slowly breathes, its copies drifting in and out of tune
+	aurora: () => finish( [ note( audioFreq( "C5" ), 0, 2.2, [ [ 1, 1.0 ], [ 1.002, 0.7 ], [ 0.998, 0.5 ], [ 2.004, 0.12 ] ], 0.12, 1.8, -12 ) ], 0.9, 0.42, 1.3, 0, 5000 )
 };
 
 root = expandPath( getDirectoryFromPath( getCurrentTemplatePath() ) & "../" );
