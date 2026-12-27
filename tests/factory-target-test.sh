@@ -73,10 +73,13 @@ conf=$(cat "$fake4/boot/limine.conf")
 [[ "$(head -3 "$fake4/boot/limine.conf")" == $'timeout: 2\nquiet: yes\ndefault_entry: 2' ]] || fail "limine.conf hidden: $(head -3 "$fake4/boot/limine.conf")"
 # efi_entry: removes the old BxOS entry, then makes one for the ESP's loader; a failure stops finish
 log="$tmp/efi.log"; : > "$log"
-efistub() { efibootmgr() { echo "efibootmgr $*" >> "$log"; [[ $# -eq 0 ]] && printf 'BootCurrent: 0001\nBoot0000* Windows Boot Manager\tHD(1)\nBoot0003* BxOS\tHD(4)\nBoot0004  BxOS Tools\tHD(4)\n'; return 0; }; }
+efistub() { efibootmgr() { echo "efibootmgr $*" >> "$log"; [[ $# -eq 0 ]] && printf 'BootCurrent: 0001\nBoot0000* Windows Boot Manager\tHD(1)\nBoot0003* BxOS\tHD(4)\nBoot0004  BxOS Tools\tHD(4)\nBoot0005  BxOS\tHD(4)\nBoot0006* BxOS Tools\tHD(4)\nBoot0007* BxOS\n'; return 0; }; }
 (FACTORY_LIB=1 SRC="$root" OUT="$tmp" . "$root/try/factory/build-image.sh"; efistub; EFI_DISK=/dev/vdb EFI_PART=4; efi_entry >/dev/null) || fail 'efi_entry failed'
 grep -qx 'efibootmgr -q -b 0003 -B' "$log" || fail "the old BxOS entry is removed: $(cat "$log")"
 grep -q 'efibootmgr -q -b 0004' "$log" && fail 'an entry that only starts with BxOS is kept'
+grep -qx 'efibootmgr -q -b 0005 -B' "$log" || fail "an inactive BxOS entry is removed too: $(cat "$log")"
+grep -q 'efibootmgr -q -b 0006' "$log" && fail 'an active entry named BxOS Tools is kept'
+grep -qx 'efibootmgr -q -b 0007 -B' "$log" || fail "a BxOS entry printed without its path (older efibootmgr) is removed: $(cat "$log")"
 grep -qxF 'efibootmgr -q --create --disk /dev/vdb --part 4 --label BxOS --loader \EFI\BOOT\BOOTX64.EFI' "$log" || [[ "$(uname -m)" != x86_64 ]] || fail "the new entry: $(cat "$log")"
 (FACTORY_LIB=1 SRC="$root" OUT="$tmp" . "$root/try/factory/build-image.sh"; efibootmgr() { return 1; }; EFI_DISK=/dev/vdb EFI_PART=4; efi_entry) >/dev/null 2>&1 && fail 'efi_entry fails when the entry cannot be made'
 (FACTORY_LIB=1 SRC="$root" OUT="$tmp" . "$root/try/factory/build-image.sh"; efibootmgr() { echo called; }; efi_entry) | grep -q called && fail 'no EFI_DISK, no firmware entry'

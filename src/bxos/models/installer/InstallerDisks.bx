@@ -35,6 +35,8 @@ class extends="bxos.core.BaseModel" {
 	variables.HEADROOM = 1024 * 1024 * 1024;
 	/** Alignment for sizes: 1 MiB. */
 	variables.MIB = 1024 * 1024;
+	/** The exit code mountedRun gives when the partition could not be unmounted again. */
+	variables.STILL_MOUNTED = 90;
 	/** Where archiso mounts the medium it started from. */
 	variables.LIVE_MOUNTS = [ "/run/archiso/bootmnt", "/run/archiso/img_dev" ];
 
@@ -46,6 +48,7 @@ class extends="bxos.core.BaseModel" {
 	 * @return This object.
 	 */
 	function init( runner = "" ) {
+		variables.stuck = [];
 		variables.out = outcome();
 		variables.proc = new bxos.util.Proc( arguments.runner );
 		return this;
@@ -219,7 +222,17 @@ class extends="bxos.core.BaseModel" {
 			if ( !disk.usable ) continue;
 			for ( var p in disk.partitions ) {
 				structAppend( p, resizeInfo( p ), true );
-				if ( p.esp ) p.loaders = loadersIn( mountedRun( p.device, 'find . -maxdepth 4 -type f -iname "*.efi"' ) );
+				if ( p.esp ) {
+					var found = mountedRun( p.device, 'find . -maxdepth 4 -type f -iname "*.efi"' );
+					if ( found.exitCode == variables.STILL_MOUNTED ) variables.stuck.append( p.device );
+					p.loaders = loadersIn( found );
+				}
+			}
+			for ( var p in disk.partitions ) {
+				if ( arrayFind( variables.stuck, p.device ) ) {
+					disk.usable = false;
+					disk.reason = p.device & " stayed mounted after the installer looked at it: restart the installer";
+				}
 			}
 		}
 	}
@@ -229,12 +242,14 @@ class extends="bxos.core.BaseModel" {
 	 *
 	 * @param device The partition.
 	 * @param command The shell command, run in the mounted folder (its path is in $d).
+	 * @param options The mount options: ro, or ro,rescue=nologreplay for btrfs (a read-only btrfs mount still replays its log, which
+	 *   writes to the disk, unless told not to).
 	 *
-	 * @return { exitCode, output } (exit 1 when it could not be mounted).
+	 * @return { exitCode, output }: exit 1 when it could not be mounted, STILL_MOUNTED (90) when it could not be unmounted again.
 	 */
-	struct function mountedRun( required string device, required string command ) {
-		var script = 'd=$(mktemp -d) || exit 1; if mount -o ro "$1" "$d"; then ( cd "$d" && ' & arguments.command & ' ); r=$?; umount "$d"; else r=1; fi; rmdir "$d"; exit $r';
-		var r = variables.proc.exec( [ "sh", "-c", script, "_", arguments.device ], 300 );
+	struct function mountedRun( required string device, required string command, string options = "ro" ) {
+		var script = 'd=$(mktemp -d) || exit 1; if mount -o "$2" "$1" "$d"; then ( cd "$d" && ' & arguments.command & ' ); r=$?; umount "$d" || exit 90; else r=1; fi; rmdir "$d"; exit $r';
+		var r = variables.proc.exec( [ "sh", "-c", script, "_", arguments.device, arguments.options ], 300 );
 		return { exitCode: r.exitCode, output: r.output };
 	}
 
@@ -259,7 +274,10 @@ class extends="bxos.core.BaseModel" {
 			return withMinimum( arguments.part, parseResize2fs( e.output, h.output ) );
 		}
 		if ( fs == "btrfs" ) {
-			var b = mountedRun( arguments.part.device, 'btrfs inspect-internal min-dev-size "$d"' );
+			// one device only: the device id is found rather than assumed (btrfs would measure device 1)
+			var b = mountedRun( arguments.part.device, 'id=$(btrfs filesystem show "$d" | awk ''$1=="devid"{n++; id=$2} END{if(n!=1) exit 3; print id}'') || exit 3; btrfs inspect-internal min-dev-size --id "$id" "$d"', "ro,rescue=nologreplay" );
+			if ( b.exitCode == variables.STILL_MOUNTED ) variables.stuck.append( arguments.part.device );
+			if ( b.exitCode == 3 ) return blocked( "it is part of a btrfs file system on more than one device" );
 			return withMinimum( arguments.part, b.exitCode == 0 ? parseBtrfsMin( b.output ) : { bytes: 0, reason: "it could not be mounted read-only to measure it" } );
 		}
 		return blocked( len( fs ) ? "BxOS cannot shrink " & fs & " partitions" : "it has no file system BxOS can shrink" );
@@ -301,7 +319,7 @@ class extends="bxos.core.BaseModel" {
 		var m = reFind( "You might resize at ([0-9]+) bytes", arguments.text, 1, true );
 		if ( arguments.exitCode == 0 && m.pos[ 1 ] ) return { bytes: val( mid( arguments.text, m.pos[ 2 ], m.len[ 2 ] ) ), reason: "" };
 		if ( findNoCase( "hibernat", arguments.text ) || findNoCase( "unclean", arguments.text ) || findNoCase( "scheduled for check", arguments.text ) || findNoCase( "unsafe state", arguments.text ) )
-		return { bytes: 0, reason: "Windows did not shut down fully (it is hibernated, Fast Startup is on, or a disk check is pending): start Windows, then hold Shift while you choose Shut down" };
+		return { bytes: 0, reason: "Windows did not shut down fully (it is hibernated, Fast Startup is on, or a disk check is pending): start Windows, run chkdsk /f on that drive and let it finish (it may ask to restart), then hold Shift while you choose Shut down" };
 		var e = reFind( "ERROR[^" & chr( 10 ) & "]*", arguments.text, 1, true );
 		return { bytes: 0, reason: "ntfsresize could not measure it" & ( e.pos[ 1 ] ? " (" & trim( mid( arguments.text, e.pos[ 1 ], e.len[ 1 ] ) ) & ")" : "" ) };
 	}
@@ -353,12 +371,14 @@ class extends="bxos.core.BaseModel" {
 			var file = lCase( parts[ parts.len() ] );
 			if ( listFindNoCase( "boot,bxos", dir ) ) continue;
 			if ( lCase( dir ) == "microsoft" ) {
-				if ( file == "bootmgfw.efi" ) byDir[ "Windows" ] = { name: "Windows", path: path, rank: 0 };
+				if ( file == "bootmgfw.efi" && reFind( "^[A-Za-z0-9/._-]+$", path ) ) byDir[ "Windows" ] = { name: "Windows", path: path, rank: 0 };
 				continue;
 			}
 			var rank = reFind( "^shim(x64|aa64)\.efi$", file ) ? 1 : ( reFind( "^grub(x64|aa64)\.efi$", file ) ? 2 : 0 );
 			if ( !rank || parts.len() != 3 ) continue;
 			var name = uCase( left( dir, 1 ) ) & mid( dir, 2, 100 );
+			// the boot menu takes plain names and paths only (letters, digits, dot, dash, underscore)
+			if ( !reFind( "^[A-Za-z0-9._-]+$", name ) || !reFind( "^[A-Za-z0-9/._-]+$", path ) ) continue;
 			if ( !structKeyExists( byDir, name ) || byDir[ name ].rank > rank ) byDir[ name ] = { name: name, path: path, rank: rank };
 		}
 		var names = structKeyArray( byDir );

@@ -367,7 +367,8 @@ chain_entries() {
 efi_entry() {
 	[[ -n "$EFI_DISK" ]] || return 0
 	local n
-	for n in $(efibootmgr | sed -n 's/^Boot\([0-9A-Fa-f]\{4\}\)\*\{0,1\} BxOS\([[:space:]].*\)\{0,1\}$/\1/p'); do
+	# efibootmgr prints BootXXXX, * (active) or a space, a space, the label, then a tab and the path (efibootmgr.c, show_vars)
+	for n in $(efibootmgr | sed -n "s/^Boot\([0-9A-Fa-f]\{4\}\)[* ] BxOS\($(printf '\t').*\)\{0,1\}\$/\1/p"); do
 		efibootmgr -q -b "$n" -B || { echo "finish: the old BxOS boot entry $n could not be removed" >&2; return 1; }
 	done
 	efibootmgr -q --create --disk "$EFI_DISK" --part "$EFI_PART" --label BxOS --loader "\\EFI\\BOOT\\$EFI_FILE" || { echo "finish: the firmware boot entry could not be made" >&2; return 1; }

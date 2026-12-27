@@ -387,7 +387,7 @@ class extends="bxos.core.BaseModel" {
 
 	/**
 	 * Shrinks the partitions the plan shrinks: the file system first (ntfsresize, e2fsck then resize2fs, or btrfs filesystem resize on
-	 * a temporary mount), then the partition (sfdisk -N, the new size in 512-byte sectors). Sizes are whole MiB, from the plan.
+	 * a temporary mount), then the partition (sfdisk -N, the new size in MiB). Sizes are whole MiB, from the plan.
 	 *
 	 * @param plan The plan.
 	 *
@@ -407,11 +407,12 @@ class extends="bxos.core.BaseModel" {
 				cmds.append( { argv: [ "sh", "-c", 'e2fsck -f -y "$1"; [ $? -le 1 ]', "_", dev ], timeout: 3600 } );
 				cmds.append( { argv: [ "resize2fs", dev, whole( p.size_bytes / variables.MIB ) & "M" ], timeout: 7200 } );
 			} else if ( fs == "btrfs" ) {
-				cmds.append( { argv: [ "sh", "-c", 'd=$(mktemp -d) || exit 1; mount "$1" "$d" || { rmdir "$d"; exit 1; }; btrfs filesystem resize "$2" "$d"; r=$?; umount "$d"; rmdir "$d"; exit $r', "_", dev, whole( p.size_bytes ) ], timeout: 7200 } );
+				cmds.append( { argv: [ "sh", "-c", 'd=$(mktemp -d) || exit 1; mount "$1" "$d" || { rmdir "$d"; exit 1; }; id=$(btrfs filesystem show "$d" | awk ''$1=="devid"{n++; id=$2} END{if(n!=1) exit 3; print id}''); r=$?; [ $r -eq 0 ] && { btrfs filesystem resize "$id:$2" "$d"; r=$?; }; umount "$d" || exit 1; rmdir "$d"; exit $r', "_", dev, whole( p.size_bytes ) ], timeout: 7200 } );
 			} else {
 				return "BxOS cannot shrink " & dev & " (" & p.fstype & ")";
 			}
-			cmds.append( { argv: [ "sh", "-c", 'echo "size=$2" | sfdisk -N "$3" "$1"', "_", arguments.plan.disk, whole( p.size_bytes / 512 ), whole( p.number ) ], timeout: 120 } );
+			// in MiB: a bare number is in logical sectors, 4096 bytes on a 4Kn disk
+			cmds.append( { argv: [ "sh", "-c", 'echo "size=$2MiB" | sfdisk -N "$3" "$1"', "_", arguments.plan.disk, whole( p.size_bytes / variables.MIB ), whole( p.number ) ], timeout: 120 } );
 			var err = runAll( cmds );
 			if ( len( err ) ) return err;
 		}
@@ -853,7 +854,10 @@ class extends="bxos.core.BaseModel" {
 		}
 		var data = { plan: p, done: res.done, failed: res.failed, error: res.error, log: logFile(), events: variables.events, recovery_key_file: "" };
 		if ( !res.ok ) {
-			var changed = res.done.filter( function( id ) { return listFind( "shrink,delete,partition,format,encrypt,base,install,skel,bootloader,enroll,account", id ); } );
+			var writes = "shrink,delete,partition,format,encrypt,base,install,skel,bootloader,enroll,account";
+			var changed = res.done.filter( function( id ) { return listFind( writes, id ); } );
+			// a step that writes can fail half way (a file system shrunk, its partition not yet), so it counts as a change too
+			if ( listFind( writes, res.failed ) ) changed.append( res.failed & " (partly, perhaps)" );
 			return variables.out.say( "failed", data, false, [
 					"error: the step " & res.failed & " failed: " & res.error,
 					changed.len() ? "Already changed on " & p.disk & ": " & changed.toList( ", " ) & ". Run the installer again to start over." : "Nothing on " & p.disk & " was changed.",
