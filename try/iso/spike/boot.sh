@@ -29,7 +29,7 @@ boot() { # $1 tag, $2 timeout in seconds
 	pgrep -f "swtpm socket --tpmstate dir=$out/tpm" >/dev/null || swtpm socket --tpmstate "dir=$out/tpm" --ctrl "type=unixio,path=$out/tpm/sock" --tpm2 --daemon
 	rm -f "$out/qmp.sock"
 	"$q" "${cpu[@]}" -m 4096 -smp 2 "${fw[@]}" "${cd[@]}" \
-		-drive "file=$out/disk.qcow2,if=virtio,format=qcow2" \
+		-drive "file=$out/disk.qcow2,if=none,id=hd,format=qcow2" -device virtio-blk-pci,drive=hd,bootindex=1 \
 		-chardev "socket,id=chrtpm,path=$out/tpm/sock" -tpmdev emulator,id=tpm0,chardev=chrtpm "${tpm[@]}" \
 		"${gpu[@]}" -display none -netdev user,id=n0 -device virtio-net-pci,netdev=n0 \
 		-fw_cfg name=opt/bxos/answers,string=spike-answers-ok \
@@ -45,6 +45,8 @@ boot() { # $1 tag, $2 timeout in seconds
 	echo "$tag: ended after $((SECONDS - t0))s" | tee -a "$out/boot-report.txt"
 	grep -a 'spike:' "$out/serial-$tag.log" >> "$out/boot-report.txt"
 }
+# The disk has a bootindex too: with a QEMU boot order, OVMF/AAVMF drop Boot#### entries for devices missing from it
+# (seen on the first run: the BxOS entry made on boot one was gone on boot two).
 limit=1200; [[ $accel == tcg ]] && limit=3600
 boot first "$limit"
 boot second "$limit"
