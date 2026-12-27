@@ -687,7 +687,8 @@ copy_icon_sets() {
 	done < <(find "$src" -type f -print0)
 	echo "Icon sets ready in $dest"
 }
-# The brand images travel in this bundle too (not in the binary): the logo, app icons, bar plates, BxOS icon theme, boot splash and login images,
+# The brand images travel in this bundle too (not in the binary): the logo, app icons, bar plates, BxOS icon theme, boot splash and login images
+# and the BxOS sound theme with its startup sound (bxos setup sounds),
 # copied with the layout of assets/ to ~/.local/share/bxos/assets (bxos.models.install.Bundle reads them there).
 copy_brand_assets() {
 	local src="$root/assets" dest="${XDG_DATA_HOME:-$HOME/.local/share}/bxos/assets"
@@ -698,7 +699,7 @@ copy_brand_assets() {
 		rel="${f#$src/}"; target="$dest/$rel"
 		mkdir -p "$(dirname "$target")" || return 1
 		cmp -s "$f" "$target" 2>/dev/null || cp -f "$f" "$target" || return 1
-	done < <(find "$src/logo.png" "$src/plymouth" "$src/login" "$src/icons/plates" "$src/icons/theme" "$src/icons/bxos.svg" "$src"/icons/[0-9]*.png -type f -print0)
+	done < <(find "$src/logo.png" "$src/plymouth" "$src/login" "$src/icons/plates" "$src/icons/theme" "$src/icons/bxos.svg" "$src"/icons/[0-9]*.png "$src/sounds/bxos" "$src/sounds/startup.wav" -type f -print0)
 	echo "Brand images ready in $dest"
 }
 # The mpv player files (uosc, thumbfast, their fonts and the uosc helper) travel in this bundle too: ~/.local/share/bxos/assets/mpv.

@@ -146,6 +146,18 @@ Noctalia runs it as an idle behavior, and a video or **Stay awake** holds it off
 
 `bxos setup boot --yes` puts the BxOS splash on the boot screen (Plymouth): the BxOS mark fades in over a soft glow while the dots pulse, and an encrypted disk asks for its password on the same screen. It shows the plan first, keeps a backup of `/etc/mkinitcpio.conf`, and adds `quiet splash` to the kernel command line of Limine, GRUB or systemd-boot (a copy of each file it edits is kept as `FILE.bxos-backup`; a loader it does not know is left alone and the plan says where to add the words). `bxos setup undo boot --yes` puts the previous theme and those files back. The installer runs this for you.
 
+### Sounds
+
+BxOS has its own sound theme, made from KDE's Ocean and Ubuntu's Yaru (CC-BY-SA-4.0, credits in `/usr/share/sounds/bxos/CREDITS.md`), and a startup sound that plays while the boot splash shows. `bxos setup sounds --yes` installs both and makes BxOS the sound theme; `bxos setup boot` turns the startup sound on too, unless you turned it off.
+
+- `bxos setup sounds status` shows the theme, the installed themes, the sound card and whether the startup sound is on.
+- `bxos setup sounds theme ocean --yes` switches theme (`bxos`, `ocean`, `freedesktop`, any installed theme, or `off` for no event sounds).
+- `bxos setup sounds startup off --yes` turns the startup sound off and keeps the theme.
+- `bxos setup sounds play dialog-error` plays one event; `play startup` plays the startup sound.
+- `bxos setup undo sounds --yes` puts the previous theme back and removes the startup sound.
+
+The startup sound plays straight through ALSA, so it needs no login. A machine without a sound card (most VMs) stays silent.
+
 <video src="../assets/clips/boot-splash.webm" poster="../assets/screenshots/boot-splash.webp" autoplay loop muted playsinline width="100%"></video>
 
 ### The disk unlock screen
