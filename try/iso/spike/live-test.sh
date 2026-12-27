@@ -39,13 +39,17 @@ say "virt: $(systemd-detect-virt 2>/dev/null || echo none)"
 say "tpm: $(ls /dev/tpmrm0 2>/dev/null || echo none)"
 modprobe qemu_fw_cfg 2>/dev/null || true
 if [[ -r "$fw/answers/raw" ]]; then say "fw_cfg answers: $(head -c 200 "$fw/answers/raw")"; else say "fw_cfg answers: none ($(ls /sys/firmware/qemu_fw_cfg 2>&1 | head -1))"; fi
+say "fw_cfg kernel: $( { zgrep -h 'FW_CFG' /proc/config.gz 2>/dev/null || echo 'no /proc/config.gz'; } | tr '\n' ' ')module: $(find /lib/modules/"$(uname -r)" -name 'qemu_fw_cfg*' 2>/dev/null | head -1 || true)"
+say "fw_cfg devices: $(ls /sys/bus/platform/devices 2>/dev/null | grep -i -m3 'fw.cfg\|QEMU0002' | tr '\n' ' ')"
 say "efivars: $(ls /sys/firmware/efi/efivars 2>/dev/null | wc -l) variables"
 
 # the desktop, up to 3 minutes
 for i in $(seq 1 90); do pgrep -x Hyprland >/dev/null && break; sleep 2; done
 say "Hyprland: $(pgrep -x Hyprland >/dev/null && echo "running after $(cut -d. -f1 /proc/uptime)s" || echo 'not running')"
-sleep 20
-say "noctalia: $(pgrep -f noctalia >/dev/null && echo running || echo 'not running')"
+# Noctalia: up to 10 more minutes (TCG on aarch64 is slow)
+for i in $(seq 1 120); do pgrep -f noctalia >/dev/null && break; sleep 5; done
+say "noctalia: $(pgrep -f noctalia >/dev/null && echo "running after $(cut -d. -f1 /proc/uptime)s" || echo 'not running')"
+sleep 30
 say "hyprland.log tail:"; tail -n 15 /home/live/hyprland.log 2>/dev/null | lines
 say "renderer: $(grep -m1 -iE 'renderer|llvmpipe|virgl' /home/live/hyprland.log 2>/dev/null || echo unknown)"
 say "memory: $(free -m | awk '/Mem:/ {print $3 " MiB used of " $2}')"
