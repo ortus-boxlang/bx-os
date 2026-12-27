@@ -44,6 +44,19 @@ After a machine is created it is an ordinary Arch system: `bxos update` moves it
 
 The image version is the BxOS version it ships ([Releases](../developer/release-and-docs.md)): `1.0.0` from a release on `main`, `1.0.0-snapshot` from `development`. A snapshot image replaces the previous one; the build id, build date and commit tell them apart, inside the image (`/usr/lib/bxos/full-os.json`, shown by `bxos about`) and in its manifest.
 
+## Targets and editions
+
+The same script builds a Try image and installs BxOS from the live ISO (`bxos installer apply`, [COMMAND-CONTRACT 13.89](../architecture/COMMAND-CONTRACT.md)).
+
+| Setting | Values |
+| --- | --- |
+| `TARGET` | `image` (default): the sparse disk file and its partitions on loop devices. `disk`: partitions the caller made, `ESP_DEV` and `ROOT_DEV` (a partition or an open LUKS mapping); the ESP is formatted only with `ESP_FORMAT=1` (default), so dual boot keeps the one Windows made |
+| `EDITION` | `try` (default): guest tools, `bxos-try`, `bxos init --edition=try`, the 8 GB budget. `iso`: no guest tools, the full `bxos init --defaults`, no budget |
+| `EXTRA_PKGS` | The hardware profile's packages (microcode, GPU drivers, T2 support) |
+| `KERNEL_OPTIONS` | Words added to the Limine `cmdline:` (the T2 options) |
+
+With no settings the Try image is built exactly as before. `tests/factory-target-test.sh` checks the settings and refusals.
+
 ## Disk layout
 
 | Partition | Size | Contents |

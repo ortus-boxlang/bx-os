@@ -43,7 +43,7 @@ With encryption on, only the root partition is encrypted (LUKS2, `sd-encrypt`). 
 One answers file (disk and mode, encryption and unlock methods, account, locale, hostname, profile) drives `plan` and `apply`. The pages write it; CI and scripted installs pass it in. Secrets are files under `/run/bxos-installer/`, never in the answers file.
 
 The factory refactor behind it:
-- `try/factory/build-image.sh` gets a target: `TARGET=image` (today's loop devices on a sparse file) or `TARGET=/dev/X` (a real disk).
+- `try/factory/build-image.sh` gets a target: `TARGET=image` (today's loop devices on a sparse file) or `TARGET=disk` with `ESP_DEV` and `ROOT_DEV` (partitions `apply` made and opened; the factory never partitions a real disk). Done (I2).
 - The phases (base, install, skel, finish) stay the same. The edition decides the extras:
   - `try`: guest tools and `bxos-try`.
   - `iso`: microcode, `linux-firmware`, the hardware profile's packages; no guest tools.
