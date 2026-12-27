@@ -243,13 +243,13 @@ bxos ascii image photo.jpg --style=ascii          # characters from a brightness
 
 ### About this machine
 
-`bxos about` shows the BxOS laptop, with BX in DOS Rebel on its screen, beside three panels drawn by [fastfetch](https://github.com/fastfetch-cli/fastfetch):
+`bxos about` shows the BxOS mark (the "bx" of the logo package) beside three panels drawn by [fastfetch](https://github.com/fastfetch-cli/fastfetch):
 
 - **sys:** host, CPU, GPU, memory, disk and display
 - **stack:** BoxLang and MatchBox, Java, Node and pnpm, Git and gh, your editor
 - **look:** OS, desktop, theme, shell and terminal
 
-Under the laptop: *BXOS powered by BoxLang* and www.boxlang.io. Open it from the BxOS menu (**About**), from the **BxOS About** launcher, or in any terminal:
+Under the mark: *BxOS powered by BoxLang* and www.boxlang.io. Open it from the BxOS menu (**About**), from the **BxOS About** launcher, or in any terminal:
 
 ```bash
 bxos about            # in your terminal
@@ -257,8 +257,8 @@ bxos about --plain    # no colour
 bxos about --json     # version, theme and links as data
 ```
 
-- **It follows your theme.** `bxos theme set` redraws the laptop in the theme's colours (`~/.config/bxos/theme/fastfetch-logo.ans`), and the panel labels use your terminal colours.
+- **It follows your theme.** `bxos theme set` redraws the mark in the theme's colours (`~/.config/bxos/theme/fastfetch-logo.ans`), and the panel labels use your terminal colours.
 - **Plain `fastfetch` works too.** `bxos setup shell` installs fastfetch and writes `~/.config/fastfetch/config.jsonc` once. After that it is yours to change; `bxos about` keeps using its own copy in `~/.config/bxos/fastfetch.jsonc`.
-- Without fastfetch, `bxos about` shows the laptop, the version and a hint to install it.
+- Without fastfetch, `bxos about` shows the mark, the version and a hint to install it.
 
 Next: [Accessibility](accessibility.md), [Boxy's look and voice](boxy-look.md), [Shortcuts](../desktop/shortcuts.md).

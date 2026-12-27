@@ -129,7 +129,7 @@ Actions: `none`, `overview`, `notifications`, `desktop`, `lock`, `launcher`, `ag
 
 ## Screensaver
 
-After 2.5 minutes idle, BXOS art in your theme's colours fills every monitor; after 5 minutes the screen locks. Any key or mouse move closes it. Six effects take turns, a minute each: a gradient sweeping across BXOS, the BxOS laptop with a glint, BoxLang code rain, a drifting clock, a starfield and your own logo.
+After 2.5 minutes idle, BXOS art in your theme's colours fills every monitor; after 5 minutes the screen locks. Any key or mouse move closes it. Six effects take turns, a minute each: a gradient sweeping across BXOS, the BxOS mark with a glint, BoxLang code rain, a drifting clock, a starfield and your own logo.
 
 ```bash
 bxos screensaver preview              # try it in this terminal (preview clock for one effect)
@@ -144,7 +144,7 @@ Noctalia runs it as an idle behavior, and a video or **Stay awake** holds it off
 
 ## Boot splash
 
-`bxos setup boot --yes` puts the BxOS splash on the boot screen (Plymouth): the laptop fades in over a soft glow while the dots pulse, and an encrypted disk asks for its password on the same screen. It shows the plan first, keeps a backup of `/etc/mkinitcpio.conf`, and adds `quiet splash` to the kernel command line of Limine, GRUB or systemd-boot (a copy of each file it edits is kept as `FILE.bxos-backup`; a loader it does not know is left alone and the plan says where to add the words). `bxos setup undo boot --yes` puts the previous theme and those files back. The installer runs this for you.
+`bxos setup boot --yes` puts the BxOS splash on the boot screen (Plymouth): the BxOS mark fades in over a soft glow while the dots pulse, and an encrypted disk asks for its password on the same screen. It shows the plan first, keeps a backup of `/etc/mkinitcpio.conf`, and adds `quiet splash` to the kernel command line of Limine, GRUB or systemd-boot (a copy of each file it edits is kept as `FILE.bxos-backup`; a loader it does not know is left alone and the plan says where to add the words). `bxos setup undo boot --yes` puts the previous theme and those files back. The installer runs this for you.
 
 <video src="../assets/clips/boot-splash.webm" poster="../assets/screenshots/boot-splash.webp" autoplay loop muted playsinline width="100%"></video>
 
