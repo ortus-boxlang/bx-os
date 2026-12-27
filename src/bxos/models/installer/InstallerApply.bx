@@ -1,0 +1,550 @@
+/**
+ * `bxos installer apply --answers=FILE --yes`: installs BxOS on a real disk as the plan says (COMMAND-CONTRACT 13.89).
+ *
+ * It builds the plan with bxos.models.installer.InstallerPlan, then runs the plan's steps in order:
+ *   partition   sfdisk writes the new partitions (erase: a new GPT; alongside: added to the free space), then udev settles
+ *   format      a new EFI partition is formatted FAT32 (a kept one is left alone)
+ *   mount       the factory mounts the new system for each of its phases
+ *   base, install, skel, bootloader   the image factory's phases base, install, skel and finish (try/factory/build-image.sh with
+ *               TARGET=disk EDITION=iso), which format the root as btrfs, pacstrap, run `bxos init --defaults` and install Limine
+ *   account     the account, language, keyboard, time zone and computer name are written into the new system, and the first-boot
+ *               screen is turned off (the password reaches chpasswd from a root-only file, never on a command line)
+ *   finish      the live system's Wi-Fi networks and the install log are copied in
+ *   unmount     the new system is unmounted
+ * The secret files under /run/bxos-installer/ are deleted when it ends, done or failed. Disk encryption is refused for now (I4).
+ *
+ * Paths can be moved for tests: root (a fixture folder every system file is read and written under), BXOS_FACTORY, BXOS_FACTORY_ENV,
+ * BXOS_SRC and BXOS_INSTALLER_MNT. It reports results and events and never prints or exits; bxos.commands.installer.Apply prints.
+ */
+class extends="bxos.core.BaseModel" {
+	/** One mebibyte: the partitions are written in whole MiB. */
+	variables.MIB = 1024 * 1024;
+
+	/**
+	 * Builds the model.
+	 *
+	 * @param runner A test runner (a function( argv, timeout )), or "" to run programs for real.
+	 * @param root The folder system files are read and written under ("" for the real system; a fixture folder in tests).
+	 * @param env A bxos.util.Env with test overrides, or "" for the real environment.
+	 *
+	 * @return This object.
+	 */
+	function init( runner = "", root = "", env = "" ) {
+		variables.out = outcome();
+		variables.runner = arguments.runner;
+		variables.root = arguments.root;
+		variables.proc = new bxos.util.Proc( arguments.runner );
+		variables.environ = isObject( arguments.env ) ? arguments.env : new bxos.util.Env();
+		variables.events = [];
+		return this;
+	}
+
+	// ---- paths
+
+	/**
+	 * A system path as this model reads and writes it: under the fixture folder in tests.
+	 *
+	 * @param path An absolute path such as /etc/hostname.
+	 *
+	 * @return The path under root.
+	 */
+	string function at( required string path ) { return variables.root & arguments.path; }
+
+	/**
+	 * The image factory script.
+	 *
+	 * @return BXOS_FACTORY, else /usr/share/bxos/factory/build-image.sh (the live ISO puts it there).
+	 */
+	string function factory() { return variables.environ.get( "BXOS_FACTORY", "/usr/share/bxos/factory/build-image.sh" ); }
+
+	/**
+	 * The settings file the live ISO gives the factory (KEY=VALUE lines: SNAP, PKG_URL, IMAGE and the like).
+	 *
+	 * @return BXOS_FACTORY_ENV, else /usr/share/bxos/factory/installer.env.
+	 */
+	string function factoryEnvFile() { return variables.environ.get( "BXOS_FACTORY_ENV", "/usr/share/bxos/factory/installer.env" ); }
+
+	/**
+	 * The bx-os sources the factory installs from.
+	 *
+	 * @return BXOS_SRC, else /usr/share/bxos/src.
+	 */
+	string function sourceDir() { return variables.environ.get( "BXOS_SRC", "/usr/share/bxos/src" ); }
+
+	/**
+	 * Where the new system is mounted for the account and finish steps (the factory mounts it there too).
+	 *
+	 * @return BXOS_INSTALLER_MNT, else /mnt.
+	 */
+	string function mountDir() { return variables.environ.get( "BXOS_INSTALLER_MNT", "/mnt" ); }
+
+	/**
+	 * The install log on the live system (copied to the new one at the end).
+	 *
+	 * @return /var/log/bxos-installer.log.
+	 */
+	string function logFile() { return "/var/log/bxos-installer.log"; }
+
+	/**
+	 * Where the factory writes its own logs.
+	 *
+	 * @return /var/log/bxos-installer (OUT for the factory).
+	 */
+	string function factoryOut() { return "/var/log/bxos-installer"; }
+
+	/**
+	 * The folder the secret files live in (tmpfs on the live system).
+	 *
+	 * @return /run/bxos-installer.
+	 */
+	string function secretDir() { return "/run/bxos-installer"; }
+
+	// ---- pure helpers
+
+	/**
+	 * The device of a partition: a disk whose name ends in a digit takes a "p" (nvme0n1p2, mmcblk0p1, loop0p2), the others not (sda2).
+	 *
+	 * @param disk The disk device, such as /dev/nvme0n1.
+	 * @param number The partition number.
+	 *
+	 * @return The partition device.
+	 */
+	string function partDevice( required string disk, required numeric number ) {
+		return arguments.disk & ( reFind( "[0-9]$", arguments.disk ) ? "p" : "" ) & arguments.number;
+	}
+
+	/**
+	 * The sfdisk script for the new partitions of a plan, in whole MiB: a start is rounded up and an end down, so a new partition never
+	 * reaches into its neighbours. Erase starts a new GPT and lets the root take the rest of the disk; alongside only adds lines (sfdisk --append).
+	 *
+	 * @param plan The plan (mode, partitions_after).
+	 *
+	 * @return The script text.
+	 */
+	string function sfdiskScript( required struct plan ) {
+		var lines = arguments.plan.mode == "erase" ? [ "label: gpt" ] : [];
+		for ( var p in arguments.plan.partitions_after ) {
+			if ( p.keep ) continue;
+			var startMib = int( ( p.start_bytes + variables.MIB - 1 ) / variables.MIB );
+			var endMib = int( ( p.start_bytes + p.size_bytes ) / variables.MIB );
+			var type = p.role == "esp" ? "uefi" : "linux";
+			var name = p.role == "esp" ? "ESP" : "bxos";
+			if ( arguments.plan.mode == "erase" && p.role == "root" ) lines.append( "start=" & startMib & "MiB, type=" & type & ", name=" & name );
+			else lines.append( "start=" & startMib & "MiB, size=" & ( endMib - startMib ) & "MiB, type=" & type & ", name=" & name );
+		}
+		return lines.toList( chr( 10 ) ) & chr( 10 );
+	}
+
+	/**
+	 * The new system's partitions: the EFI partition and the root, and whether the EFI partition is new.
+	 *
+	 * @param plan The plan.
+	 *
+	 * @return { esp, root, espNew }: devices such as /dev/nvme0n1p1.
+	 */
+	struct function targets( required struct plan ) {
+		var esp = arguments.plan.partitions_after.filter( function( p ) { return p.role == "esp"; } )[ 1 ];
+		var root = arguments.plan.partitions_after.filter( function( p ) { return p.role == "root"; } )[ 1 ];
+		return { esp: partDevice( arguments.plan.disk, esp.number ), root: partDevice( arguments.plan.disk, root.number ), espNew: !esp.keep };
+	}
+
+	/**
+	 * Reads the factory settings file: KEY=VALUE lines (blank lines and # comments skipped). Keys apply sets itself are ignored.
+	 *
+	 * @param text The file's text.
+	 *
+	 * @return A struct of KEY: VALUE.
+	 */
+	struct function parseEnv( required string text ) {
+		var own = [ "TARGET", "EDITION", "ESP_DEV", "ROOT_DEV", "ESP_FORMAT", "EXTRA_PKGS", "KERNEL_OPTIONS", "OUT", "SRC", "BXOS_BINARY" ];
+		var out = {};
+		for ( var line in listToArray( arguments.text, chr( 10 ) ) ) {
+			var t = trim( line );
+			if ( !len( t ) || left( t, 1 ) == "##" || !find( "=", t ) ) continue;
+			var k = trim( listFirst( t, "=" ) );
+			if ( !reFind( "^[A-Z_][A-Z0-9_]*$", k ) || arrayFind( own, k ) ) continue;
+			out[ k ] = mid( t, find( "=", t ) + 1, len( t ) );
+		}
+		return out;
+	}
+
+	/**
+	 * The command line that runs one factory phase on the new system's partitions.
+	 *
+	 * @param phase base, install, skel or finish.
+	 * @param plan The plan (packages, kernel options).
+	 * @param t From targets().
+	 * @param settings From parseEnv() (the live ISO's factory settings).
+	 *
+	 * @return The argv: env KEY=VALUE... bash FACTORY PHASE.
+	 */
+	array function factoryArgv( required string phase, required struct plan, required struct t, struct settings = {} ) {
+		var argv = [ "env" ];
+		for ( var k in arguments.settings ) argv.append( k & "=" & arguments.settings[ k ] );
+		argv.append( [
+				"TARGET=disk", "EDITION=iso", "ESP_DEV=" & arguments.t.esp, "ROOT_DEV=" & arguments.t.root, "ESP_FORMAT=0",
+				"EXTRA_PKGS=" & arguments.plan.packages.profile.toList( " " ), "KERNEL_OPTIONS=" & arguments.plan.kernel_options.toList( " " ),
+				"OUT=" & factoryOut(), "SRC=" & sourceDir(), "BXOS_BINARY=" & variables.environ.get( "BXOS_BINARY", "/usr/local/bin/bxos" ),
+				"bash", factory(), arguments.phase
+			], true );
+		return argv;
+	}
+
+	/**
+	 * The X11 keyboard file localectl would write (the login screen and X apps read it).
+	 *
+	 * @param layout The XKB layout, such as us.
+	 * @param variant The XKB variant, or "".
+	 *
+	 * @return The text of /etc/X11/xorg.conf.d/00-keyboard.conf.
+	 */
+	string function x11Keyboard( required string layout, string variant = "" ) {
+		var lines = [ 'Section "InputClass"', '        Identifier "system-keyboard"', '        MatchIsKeyboard "on"', '        Option "XkbLayout" "' & arguments.layout & '"' ];
+		if ( len( arguments.variant ) ) lines.append( '        Option "XkbVariant" "' & arguments.variant & '"' );
+		lines.append( "EndSection" );
+		return lines.toList( chr( 10 ) ) & chr( 10 );
+	}
+
+	/**
+	 * A keyboard id as an XKB layout and variant (the keyboard catalog first, else "us-intl" splits at the first dash).
+	 *
+	 * @param id The keyboard id from the answers.
+	 *
+	 * @return { layout, variant }.
+	 */
+	struct function keyboard( required string id ) {
+		var kb = {};
+		try { kb = new bxos.models.keys.KeyboardCatalog().all(); } catch ( any ignored ) {}
+		if ( structKeyExists( kb, arguments.id ) ) return { layout: kb[ arguments.id ].layout, variant: kb[ arguments.id ].variant };
+		return { layout: listFirst( arguments.id, "-" ), variant: listLen( arguments.id, "-" ) > 1 ? listRest( arguments.id, "-" ) : "" };
+	}
+
+	// ---- running
+
+	/**
+	 * Appends a line to the install log. Step titles and command lines only: no secret is ever passed here.
+	 *
+	 * @param text The line.
+	 *
+	 * @return Nothing.
+	 */
+	function logLine( required string text ) {
+		try {
+			var f = at( logFile() );
+			if ( !directoryExists( getDirectoryFromPath( f ) ) ) directoryCreate( getDirectoryFromPath( f ), true, true );
+			fileAppend( f, dateTimeFormat( now(), "yyyy-MM-dd'T'HH:mm:ss" ) & " " & arguments.text & chr( 10 ) );
+		} catch ( any ignored ) {}
+	}
+
+	/**
+	 * Records an event and hands it to the caller's listener.
+	 *
+	 * @param listener A function( event ), or "" for none.
+	 * @param id The step id.
+	 * @param state running, done or failed.
+	 * @param progress 0 to 1: how far the whole install is.
+	 * @param message A line for people.
+	 *
+	 * @return Nothing.
+	 */
+	function emit( listener, required string id, required string state, required numeric progress, string message = "" ) {
+		var e = { event: "step", id: arguments.id, state: arguments.state, progress: round( arguments.progress * 100 ) / 100, message: arguments.message };
+		variables.events.append( e );
+		logLine( "step " & arguments.id & " " & arguments.state & ( len( arguments.message ) ? ": " & arguments.message : "" ) );
+		if ( !isSimpleValue( arguments.listener ) ) arguments.listener( e );
+	}
+
+	/**
+	 * Runs one command, logging it and its output.
+	 *
+	 * @param argv The command.
+	 * @param timeout Seconds before it is stopped.
+	 *
+	 * @return "" when it worked, else what went wrong.
+	 */
+	string function runCommand( required array argv, numeric timeout = 300 ) {
+		logLine( "run: " & arguments.argv.toList( " " ) );
+		var r = variables.proc.exec( arguments.argv, arguments.timeout );
+		if ( len( r.output ?: "" ) ) logLine( r.output );
+		if ( r.timeout ?: false ) return arguments.argv[ 1 ] & " did not finish in " & arguments.timeout & " seconds";
+		if ( r.exitCode != 0 ) return arguments.argv[ 1 ] & " exited " & r.exitCode & ": " & variables.proc.why( r );
+		return "";
+	}
+
+	/**
+	 * Runs the commands of a step until one fails.
+	 *
+	 * @param commands Each { argv, timeout?, optional? }.
+	 *
+	 * @return "" when every required command worked, else what went wrong.
+	 */
+	string function runAll( required array commands ) {
+		for ( var c in arguments.commands ) {
+			var err = runCommand( c.argv, c.timeout ?: 300 );
+			if ( len( err ) && !( c.optional ?: false ) ) return err;
+			if ( len( err ) ) logLine( "optional, skipped: " & err );
+		}
+		return "";
+	}
+
+	/**
+	 * The partition step: wipes the old signatures (erase), writes the sfdisk script, and waits for the new partition devices.
+	 *
+	 * @param plan The plan.
+	 *
+	 * @return "" or what went wrong.
+	 */
+	string function partitionStep( required struct plan ) {
+		var script = at( secretDir() & "/partitions.sfdisk" );
+		try {
+			if ( !directoryExists( getDirectoryFromPath( script ) ) ) directoryCreate( getDirectoryFromPath( script ), true, true );
+			fileWrite( script, sfdiskScript( arguments.plan ) );
+		} catch ( any e ) {
+			return "could not write the partition table script: " & e.message;
+		}
+		logLine( "sfdisk script:" & chr( 10 ) & sfdiskScript( arguments.plan ) );
+		var cmds = [];
+		if ( arguments.plan.mode == "erase" ) cmds.append( { argv: [ "wipefs", "-a", arguments.plan.disk ] } );
+		var sf = arguments.plan.mode == "erase" ? 'sfdisk --wipe always --wipe-partitions always "$1" < "$2"' : 'sfdisk --append "$1" < "$2"';
+		cmds.append( { argv: [ "sh", "-c", sf, "_", arguments.plan.disk, secretDir() & "/partitions.sfdisk" ], timeout: 120 } );
+		cmds.append( { argv: [ "partprobe", arguments.plan.disk ], optional: true } );
+		cmds.append( { argv: [ "udevadm", "settle", "--timeout=30" ], timeout: 60, optional: true } );
+		var err = runAll( cmds );
+		try { fileDelete( script ); } catch ( any ignored ) {}
+		return err;
+	}
+
+	/**
+	 * The account step: the computer's language, keyboard, time zone and name (systemd-firstboot), the user and their password, the
+	 * template home's paths, and first boot marked as done so its account screen does not show.
+	 *
+	 * @param answers The checked answers.
+	 * @param t From targets().
+	 *
+	 * @return "" or what went wrong.
+	 */
+	string function accountStep( required struct answers, required struct t ) {
+		var a = arguments.answers;
+		var mnt = mountDir();
+		var user = a.account.user;
+		var kb = keyboard( a.locale.keyboard );
+		var err = runAll( [
+				{ argv: [ "mount", "-o", "compress=zstd,noatime,subvol=@", arguments.t.root, mnt ] },
+				{ argv: [ "mount", "-o", "compress=zstd,noatime,subvol=@home", arguments.t.root, mnt & "/home" ] },
+				{ argv: [ "mount", "-o", "compress=zstd,noatime,subvol=@log", arguments.t.root, mnt & "/var/log" ] },
+				{ argv: [ "systemd-firstboot", "--root=" & mnt, "--force", "--locale=" & a.locale.language, "--keymap=" & kb.layout, "--timezone=" & a.locale.timezone, "--hostname=" & a.hostname ] }
+			] );
+		if ( len( err ) ) return err;
+		// the language: on in locale.gen ("xx_YY.UTF-8 UTF-8"; a leading # means off), then locale-gen
+		try {
+			var gen = at( mnt & "/etc/locale.gen" );
+			var full = a.locale.language;
+			if ( !find( ".", full ) ) full &= ".UTF-8";
+			var text = fileExists( gen ) ? fileRead( gen ) : "";
+			var lines = listToArray( text, chr( 10 ), true ).map( function( l ) { return reFind( "^##?\s*" & replace( full, ".", "\.", "all" ) & " UTF-8\s*$", l ) ? full & " UTF-8" : l; } );
+			if ( !lines.some( function( l ) { return trim( l ) == full & " UTF-8"; } ) ) lines.append( full & " UTF-8" );
+			fileWrite( gen, lines.toList( chr( 10 ) ) );
+			var x11 = at( mnt & "/etc/X11/xorg.conf.d/00-keyboard.conf" );
+			if ( !directoryExists( getDirectoryFromPath( x11 ) ) ) directoryCreate( getDirectoryFromPath( x11 ), true, true );
+			fileWrite( x11, x11Keyboard( kb.layout, kb.variant ) );
+		} catch ( any e ) {
+			return "could not write the language and keyboard files: " & e.message;
+		}
+		err = runAll( [
+				{ argv: [ "arch-chroot", mnt, "locale-gen" ], timeout: 600 },
+				// useradd copies the whole template home, which takes minutes on a slow disk
+				{ argv: [ "arch-chroot", mnt, "useradd", "-m", "-G", "wheel", "-c", a.account.name, user ], timeout: 3600 }
+			] );
+		if ( len( err ) ) return err;
+		err = passwordStep( user, a.account.password_file );
+		if ( len( err ) ) return err;
+		// the template home names the build user's home with a marker; it becomes this user's home now (first boot does this otherwise)
+		var fb = new bxos.models.onboarding.FirstBoot( "", variables.runner );
+		var skelFile = at( mnt & "/usr/share/bxos/skel-paths.txt" );
+		var home = "/home/" & user;
+		var bad = [];
+		if ( fileExists( skelFile ) ) {
+			for ( var rel in listToArray( fileRead( skelFile ), chr( 10 ) ) ) {
+				rel = trim( rel );
+				var f = at( mnt & home & "/" & rel );
+				if ( !len( rel ) || !fileExists( f ) ) continue;
+				// written in place, so the file keeps the owner useradd gave it
+				try { fileWrite( f, fb.fillHome( fileRead( f ), home, user ) ); } catch ( any e ) { bad.append( rel ); }
+			}
+		}
+		if ( bad.len() ) return "could not update " & bad.toList( ", " ) & " in the new home";
+		try {
+			var done = at( mnt & "/var/lib/bxos/first-boot.json" );
+			if ( !directoryExists( getDirectoryFromPath( done ) ) ) directoryCreate( getDirectoryFromPath( done ), true, true );
+			fileWrite( done, jsonSerialize( { v: 1, time: dateTimeFormat( now(), "yyyy-MM-dd'T'HH:mm:ss" ), edition: "iso", user: user, by: "installer" } ) & chr( 10 ) );
+		} catch ( any e ) {
+			return "could not mark first boot as done: " & e.message;
+		}
+		var after = [ { argv: [ "arch-chroot", mnt, "systemctl", "disable", "bxos-first-boot.service" ], optional: true } ];
+		if ( a.locale.keyboard != "us" ) after.append( { argv: [ "arch-chroot", mnt, "runuser", "-u", user, "--", "bxos", "input", "layouts", a.locale.keyboard ], optional: true } );
+		return runAll( after );
+	}
+
+	/**
+	 * Sets the new user's password: "user:password" goes to chpasswd from a root-only file under the secret folder, deleted at once.
+	 *
+	 * @param user The user name.
+	 * @param passwordFile The secret file that holds the password (its first line).
+	 *
+	 * @return "" or what went wrong (never the password).
+	 */
+	string function passwordStep( required string user, required string passwordFile ) {
+		var src = at( arguments.passwordFile );
+		if ( !fileExists( src ) ) return "the password file " & arguments.passwordFile & " is missing";
+		var pw = listFirst( fileRead( src ), chr( 10 ) & chr( 13 ) );
+		var staged = secretDir() & "/chpasswd";
+		try {
+			variables.proc.exec( [ "sh", "-c", 'umask 077; : > "$1"', "_", staged ], 10 );
+			fileWrite( at( staged ), arguments.user & ":" & pw & chr( 10 ) );
+			return runCommand( [ "sh", "-c", 'arch-chroot "$1" chpasswd < "$2"', "_", mountDir(), staged ], 60 );
+		} finally {
+			try { if ( fileExists( at( staged ) ) ) fileDelete( at( staged ) ); } catch ( any ignored ) {}
+		}
+	}
+
+	/**
+	 * The finish step: the live system's saved networks (so Wi-Fi works at the first login) and the install log go into the new system.
+	 *
+	 * @return "" (each part is optional and only logged when it fails).
+	 */
+	string function finishStep() {
+		var mnt = mountDir();
+		var nm = "/etc/NetworkManager/system-connections";
+		if ( directoryExists( at( nm ) ) && directoryList( at( nm ), false, "name", "*.nmconnection" ).len() ) {
+			runAll( [
+					{ argv: [ "install", "-d", "-m", "700", mnt & nm ], optional: true },
+					{ argv: [ "sh", "-c", 'cp -p "$1"/*.nmconnection "$2"/ && chmod 600 "$2"/*.nmconnection', "_", nm, mnt & nm ], optional: true }
+				] );
+		}
+		try {
+			if ( fileExists( at( logFile() ) ) ) {
+				var dest = at( mnt & logFile() );
+				if ( !directoryExists( getDirectoryFromPath( dest ) ) ) directoryCreate( getDirectoryFromPath( dest ), true, true );
+				fileCopy( at( logFile() ), dest );
+			}
+		} catch ( any e ) {
+			logLine( "could not copy the log: " & e.message );
+		}
+		return "";
+	}
+
+	/**
+	 * Deletes the secret files the answers name and anything apply staged. Runs at the end, done or failed.
+	 *
+	 * @param answers The answers (account.password_file, encryption.passphrase_file).
+	 *
+	 * @return The paths deleted.
+	 */
+	array function cleanupSecrets( required struct answers ) {
+		var gone = [];
+		var paths = [ arguments.answers.account.password_file ?: "", arguments.answers.encryption.passphrase_file ?: "", secretDir() & "/chpasswd", secretDir() & "/partitions.sfdisk" ];
+		for ( var p in paths ) {
+			if ( !len( p ) ) continue;
+			try { if ( fileExists( at( p ) ) ) { fileDelete( at( p ) ); gone.append( p ); } } catch ( any ignored ) {}
+		}
+		return gone;
+	}
+
+	/**
+	 * Runs the plan's steps in order and stops at the first that fails.
+	 *
+	 * @param plan The plan.
+	 * @param answers The checked answers.
+	 * @param listener A function( event ) for progress, or "".
+	 *
+	 * @return { ok, done: [ step ids ], failed: step id or "", error }.
+	 */
+	struct function runSteps( required struct plan, required struct answers, listener = "" ) {
+		var res = { ok: true, done: [], failed: "", error: "" };
+		var t = targets( arguments.plan );
+		var settings = {};
+		if ( fileExists( at( factoryEnvFile() ) ) ) settings = parseEnv( fileRead( at( factoryEnvFile() ) ) );
+		var phases = { base: [ "base", 3600 ], install: [ "install", 10800 ], skel: [ "skel", 3600 ], bootloader: [ "finish", 3600 ] };
+		var n = arguments.plan.steps.len();
+		var i = 0;
+		for ( var s in arguments.plan.steps ) {
+			i++;
+			emit( arguments.listener, s.id, "running", ( i - 1 ) / n, s.title );
+			var err = "";
+			if ( s.id == "partition" ) err = partitionStep( arguments.plan );
+			else if ( s.id == "format" ) err = t.espNew ? runCommand( [ "mkfs.vfat", "-F32", "-n", "ESP", t.esp ], 120 ) : "";
+			else if ( s.id == "mount" ) err = "";
+			else if ( structKeyExists( phases, s.id ) ) err = runCommand( factoryArgv( phases[ s.id ][ 1 ], arguments.plan, t, settings ), phases[ s.id ][ 2 ] );
+			else if ( s.id == "account" ) err = accountStep( arguments.answers, t );
+			else if ( s.id == "finish" ) err = finishStep();
+			else if ( s.id == "unmount" ) err = runAll( [ { argv: [ "sync" ], optional: true }, { argv: [ "umount", "-R", mountDir() ] } ] );
+			else err = "this installer cannot run the step " & s.id & " yet";
+			if ( len( err ) ) {
+				emit( arguments.listener, s.id, "failed", ( i - 1 ) / n, err );
+				res.ok = false;
+				res.failed = s.id;
+				res.error = err;
+				// leave nothing mounted (the disk stays as far as it got; the answer says what was changed)
+				variables.proc.exec( [ "umount", "-R", mountDir() ], 60 );
+				return res;
+			}
+			res.done.append( s.id );
+			emit( arguments.listener, s.id, "done", i / n, s.title );
+		}
+		return res;
+	}
+
+	/**
+	 * `installer apply --answers=FILE [--yes]`.
+	 *
+	 * @param answersPath The answers file.
+	 * @param yes True to install; without it the plan is printed (exit 2).
+	 * @param listener A function( event ) called for each step event ({ event: "step", id, state, progress, message }), or "".
+	 *
+	 * @return The recorded result: 0 installed, 2 bad answers or no --yes, 4 refused, 6 a step failed (with what was done).
+	 */
+	function apply( required string answersPath, boolean yes = false, listener = "" ) {
+		var read = new bxos.models.installer.InstallerAnswers().read( arguments.answersPath );
+		if ( !read.ok ) return variables.out.usage( "the answers file has problems: " & read.errors.toList( "; " ) );
+		var a = read.answers;
+		if ( reFind( "[:#chr( 10 )##chr( 13 )#]", a.account.name ) ) return variables.out.usage( "account.name cannot hold a colon or a line break" );
+		var planner = new bxos.models.installer.InstallerPlan( variables.runner, variables.root );
+		if ( !planner.isLive() ) return variables.out.precondition( "not a live installer system: start the BxOS installer from its USB stick" );
+		if ( a.encryption.enabled ) {
+			cleanupSecrets( a );
+			return variables.out.precondition( "disk encryption is not available in this installer yet: set encryption.enabled to false for now" );
+		}
+		var hw = new bxos.models.installer.InstallerHardware( variables.runner, variables.root ).detect();
+		var disks = new bxos.models.installer.InstallerDisks( variables.runner ).list();
+		if ( !disks.available ) return variables.out.precondition( "lsblk did not answer, so the disks cannot be read" );
+		var built = planner.build( a, hw, disks.disks );
+		if ( !built.ok ) return variables.out.precondition( built.message );
+		var p = built.plan;
+		if ( !arguments.yes ) {
+			var lines = [];
+			for ( var s in p.steps ) lines.append( "  " & ( s.destructive ? "! " : "- " ) & s.title );
+			for ( var w in p.warnings ) lines.append( "warning: " & w );
+			return variables.out.plan( "Install BxOS on " & p.disk & " (" & p.mode & ", " & p.profile & ")", p, false, false, lines, "Add --yes to install: this changes " & p.disk & "." );
+		}
+		if ( !variables.proc.isRoot() ) return variables.out.precondition( "the installer runs as root" );
+		if ( !fileExists( at( factory() ) ) ) return variables.out.precondition( "the image factory is missing (" & factory() & ")" );
+		if ( !fileExists( at( a.account.password_file ) ) ) return variables.out.precondition( "the password file " & a.account.password_file & " is missing" );
+		logLine( "install on " & p.disk & " (" & p.mode & ", " & p.profile & ")" );
+		var res = {};
+		try {
+			res = runSteps( p, a, arguments.listener );
+		} finally {
+			cleanupSecrets( a );
+		}
+		var data = { plan: p, done: res.done, failed: res.failed, error: res.error, log: logFile(), events: variables.events };
+		if ( !res.ok ) {
+			var changed = res.done.filter( function( id ) { return listFind( "partition,format,base,install,skel,bootloader,account", id ); } );
+			return variables.out.say( "failed", data, false, [
+					"error: the step " & res.failed & " failed: " & res.error,
+					changed.len() ? "Already changed on " & p.disk & ": " & changed.toList( ", " ) & ". Run the installer again to start over." : "Nothing on " & p.disk & " was changed.",
+					"The log is " & logFile() & "."
+				] );
+		}
+		return variables.out.say( "ok", data, false, [ "BxOS is installed on " & p.disk & ". Take out the USB stick and restart." ] );
+	}
+}
