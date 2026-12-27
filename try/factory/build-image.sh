@@ -17,6 +17,10 @@
 #   EDITION=iso               an install from the live ISO: no guest tools, the full `bxos init --defaults`, no size budget
 #   EXTRA_PKGS="a b"          packages the hardware profile adds (microcode, GPU drivers...), installed in the install phase
 #   KERNEL_OPTIONS="a=b c"    words added to the kernel command line (the T2 Mac options, say)
+#   LUKS_DEV=/dev/Z           TARGET=disk with an encrypted root: the LUKS2 partition the caller opened as ROOT_DEV (/dev/mapper/NAME).
+#                             finish writes /etc/crypttab.initramfs (NAME UUID=... none LUKS_OPTIONS) and the sd-encrypt initramfs hooks
+#   LUKS_OPTIONS=discard      the crypttab options (default discard; tpm2-device=auto,discard when the disk is bound to the TPM)
+#   KEYMAP=us                 the console keyboard (/etc/vconsole.conf), written before the initramfs so the passphrase prompt uses it
 #
 # Inputs (environment):
 #   OUT=/out                  where the disk goes ($OUT/bxos-try-ARCH.img) and the logs
@@ -43,6 +47,7 @@ set -euo pipefail
 OUT=${OUT:-/out}; SRC=${SRC:-/src}; BXOS_BINARY=${BXOS_BINARY:-/bxos}
 SNAP=${SNAP:-2026/12/01}; IMAGE=${IMAGE:-$(sed -n 's/^[[:space:]]*"version":[[:space:]]*"\([^"]*\)".*/\1/p' "$SRC/box.json" 2>/dev/null | head -1)-snapshot}; EDITION=${EDITION:-try}; SIZE=${SIZE:-48G}; DEBUG=${DEBUG:-0}
 TARGET=${TARGET:-image}; ESP_DEV=${ESP_DEV:-}; ROOT_DEV=${ROOT_DEV:-}; ESP_FORMAT=${ESP_FORMAT:-1}; EXTRA_PKGS=${EXTRA_PKGS:-}; KERNEL_OPTIONS=${KERNEL_OPTIONS:-}
+LUKS_DEV=${LUKS_DEV:-}; LUKS_OPTIONS=${LUKS_OPTIONS:-discard}; KEYMAP=${KEYMAP:-}
 IMAGE_BUILD=${IMAGE_BUILD:-}; IMAGE_BUILT=${IMAGE_BUILT:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}; IMAGE_COMMIT=${IMAGE_COMMIT:-}; BXOS_BUILD=${BXOS_BUILD:-}
 ARCH=$(uname -m); REPO_ENV=""; BUILD_USER=bxos-build; BUILD_HOME=/home/$BUILD_USER
 PKG_URL=${PKG_URL:-https://downloads.ortussolutions.com/ortussolutions/bxos/packages}; PKG_DIR=${PKG_DIR:-}
@@ -61,18 +66,43 @@ is_block() { [[ -b "$1" ]]; }
 check_inputs() {
 	case "$EDITION" in try | iso) ;; *) echo "EDITION must be try or iso, not '$EDITION'" >&2; return 1 ;; esac
 	case "$TARGET" in
-		image) [[ -z "$ESP_DEV$ROOT_DEV" ]] || { echo "ESP_DEV and ROOT_DEV are for TARGET=disk" >&2; return 1; } ;;
+		image) [[ -z "$ESP_DEV$ROOT_DEV$LUKS_DEV" ]] || { echo "ESP_DEV, ROOT_DEV and LUKS_DEV are for TARGET=disk" >&2; return 1; } ;;
 		disk)
 			[[ -n "$ESP_DEV" && -n "$ROOT_DEV" ]] || { echo "TARGET=disk needs ESP_DEV and ROOT_DEV" >&2; return 1; }
 			[[ "$ESP_DEV" != "$ROOT_DEV" ]] || { echo "ESP_DEV and ROOT_DEV must be different" >&2; return 1; }
 			is_block "$ESP_DEV" || { echo "ESP_DEV $ESP_DEV is not a block device" >&2; return 1; }
 			is_block "$ROOT_DEV" || { echo "ROOT_DEV $ROOT_DEV is not a block device" >&2; return 1; }
 			[[ "$ESP_FORMAT" == 0 || "$ESP_FORMAT" == 1 ]] || { echo "ESP_FORMAT must be 0 or 1" >&2; return 1; }
+			if [[ -n "$LUKS_DEV" ]]; then
+				is_block "$LUKS_DEV" || { echo "LUKS_DEV $LUKS_DEV is not a block device" >&2; return 1; }
+				[[ "$ROOT_DEV" =~ ^/dev/mapper/[A-Za-z0-9_-]+$ ]] || { echo "with LUKS_DEV, ROOT_DEV is the opened /dev/mapper/NAME" >&2; return 1; }
+				[[ "$LUKS_DEV" != "$ESP_DEV" ]] || { echo "LUKS_DEV and ESP_DEV must be different" >&2; return 1; }
+			fi
 			;;
 		*) echo "TARGET must be image or disk, not '$TARGET'" >&2; return 1 ;;
 	esac
 	[[ "$EXTRA_PKGS" =~ ^[a-z0-9@._+\ -]*$ ]] || { echo "EXTRA_PKGS holds package names only" >&2; return 1; }
 	[[ "$KERNEL_OPTIONS" =~ ^[A-Za-z0-9_.,=:/\ -]*$ ]] || { echo "KERNEL_OPTIONS holds kernel options only" >&2; return 1; }
+	[[ "$LUKS_OPTIONS" =~ ^[a-z0-9=,_-]+$ ]] || { echo "LUKS_OPTIONS holds crypttab options only" >&2; return 1; }
+	[[ "$KEYMAP" =~ ^[A-Za-z0-9_-]*$ ]] || { echo "KEYMAP is a console keymap name" >&2; return 1; }
+}
+# crypttab_line UUID: the initramfs line that opens the root (the name is ROOT_DEV's, so it opens where fstab and Limine look)
+crypttab_line() { echo "${ROOT_DEV##*/} UUID=$1 none $LUKS_OPTIONS"; }
+# The initramfs hooks of an encrypted root: systemd-based, with the console keyboard (sd-vconsole) before sd-encrypt asks for the
+# passphrase. The I0 spike's line, plus microcode (the profile's microcode package)
+LUKS_HOOKS="base systemd autodetect microcode modconf kms keyboard sd-vconsole block sd-encrypt filesystems fsck"
+# boot_crypto: before the initramfs is built, the console keyboard (KEYMAP) and, for an encrypted root, crypttab.initramfs and its hooks
+boot_crypto() {
+	# called as `boot_crypto || return 1`, so set -e does not apply inside: every step checks its own result
+	if [[ -n "$KEYMAP" ]]; then echo "KEYMAP=$KEYMAP" > "$mnt/etc/vconsole.conf" || { echo "finish: vconsole.conf could not be written" >&2; return 1; }; fi
+	[[ -n "$LUKS_DEV" ]] || return 0
+	local u; u=$(blkid -s UUID -o value "$LUKS_DEV") || u=""
+	[[ -n "$u" ]] || { echo "finish: $LUKS_DEV has no LUKS UUID" >&2; return 1; }
+	crypttab_line "$u" > "$mnt/etc/crypttab.initramfs" || { echo "finish: crypttab.initramfs could not be written" >&2; return 1; }
+	chmod 600 "$mnt/etc/crypttab.initramfs" || { echo "finish: crypttab.initramfs could not be made root-only" >&2; return 1; }
+	sed -i "s/^HOOKS=.*/HOOKS=($LUKS_HOOKS)/" "$mnt/etc/mkinitcpio.conf" || { echo "finish: mkinitcpio.conf could not be changed" >&2; return 1; }
+	grep -q "^HOOKS=($LUKS_HOOKS)$" "$mnt/etc/mkinitcpio.conf" || { echo "finish: mkinitcpio.conf has no HOOKS line to set" >&2; return 1; }
+	echo "finish: encrypted root, opened by the initramfs as ${ROOT_DEV##*/}"
 }
 # the size budget: a Try image is kept small (BUDGET_GB, default 8); an install from the ISO has none unless BUDGET_GB is given
 default_budget() { if [[ "$EDITION" == try ]]; then echo 8; else echo 0; fi; }
@@ -438,6 +468,7 @@ phase_finish() {
 	if [[ -f "$mnt/usr/lib/systemd/system/bxos-first-boot.service" ]]; then chroot_run systemctl enable bxos-first-boot.service; else echo "finish: no bxos-first-boot.service in this bxos (first boot stays manual)"; fi
 	if [[ "$DEBUG" == 1 ]]; then chroot_run passwd -d root >/dev/null; echo "finish: DEBUG image, root has no password"; else chroot_run passwd -l root >/dev/null; fi
 	chroot_run pacman -Scc --noconfirm >/dev/null 2>&1 || true
+	boot_crypto || return 1
 	# autodetect would only keep the modules of the build machine; the first image boots on any VM (later kernels detect on the VM).
 	# -S is ignored with -P (presets), so the kernel and image are named
 	local kver; kver=$(ls "$mnt/usr/lib/modules" | head -1)
