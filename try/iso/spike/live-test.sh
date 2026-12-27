@@ -12,12 +12,13 @@ if [[ "${1:-}" == user ]]; then
 	id live >/dev/null 2>&1 || useradd -m -G video,input,wheel -s /bin/bash live
 	passwd -d live >/dev/null
 	install -d -o live -g live /home/live/.config/hypr
+	# Hyprland 0.55+ reads Lua (src/resources/templates/hyprland.lua has the same autostart form)
 	{
-		echo 'monitor = , preferred, auto, 1'
-		echo 'misc { disable_hyprland_logo = false }'
-		command -v noctalia >/dev/null && echo 'exec-once = noctalia'
-		command -v foot >/dev/null && echo 'exec-once = foot'
-	} > /home/live/.config/hypr/hyprland.conf
+		echo 'hl.on("hyprland.start", function()'
+		command -v noctalia >/dev/null && echo '	hl.exec_cmd("noctalia")'
+		command -v foot >/dev/null && echo '	hl.exec_cmd("foot")'
+		echo 'end)'
+	} > /home/live/.config/hypr/hyprland.lua
 	cat > /home/live/.bash_profile <<-'B'
 	if [[ "$(tty)" == /dev/tty1 ]]; then
 		if command -v start-hyprland >/dev/null; then exec start-hyprland > ~/hyprland.log 2>&1; else exec Hyprland > ~/hyprland.log 2>&1; fi
@@ -27,6 +28,9 @@ if [[ "${1:-}" == user ]]; then
 	exit 0
 fi
 
+# straight to the serial port (the kernel's last console= is tty0, which is where journal+console goes)
+tty=/dev/ttyS0; [[ "$(uname -m)" == aarch64 ]] && tty=/dev/ttyAMA0
+[[ -c $tty ]] && exec > "$tty" 2>&1
 say "live ready after $(cut -d. -f1 /proc/uptime)s of uptime, $(uname -m), kernel $(uname -r)"
 say "virt: $(systemd-detect-virt 2>/dev/null || echo none)"
 say "tpm: $(ls /dev/tpmrm0 2>/dev/null || echo none)"
