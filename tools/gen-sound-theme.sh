@@ -7,6 +7,7 @@
 # Usage: tools/gen-sound-theme.sh OCEAN_STEREO_DIR YARU_STEREO_DIR
 #   OCEAN_STEREO_DIR  usr/share/sounds/ocean/stereo from the ocean-sound-theme package (Arch extra)
 #   YARU_STEREO_DIR   usr/share/sounds/Yaru/stereo from the yaru-theme-sound package (Debian/Ubuntu)
+# Also writes assets/sounds/startup.wav, the theme's desktop-login as a WAV: the boot service plays it with aplay, which reads WAV only.
 # Needs sox with Ogg Vorbis support.
 set -euo pipefail
 
@@ -67,4 +68,6 @@ THEME
 	done
 } > "$out/CREDITS.md"
 
-echo "wrote $out: ${#taken[@]} sounds"
+sox -t ogg "$out/stereo/desktop-login.oga" -b 16 "$root/assets/sounds/startup.wav"
+
+echo "wrote $out: ${#taken[@]} sounds, and assets/sounds/startup.wav"
