@@ -270,7 +270,7 @@ bxos ascii image photo.jpg --style=ascii --width=80
 
 ### `bxos about` {#bxos-about}
 
-About this machine: the BxOS laptop logo beside the hardware, your dev stack and the look (fastfetch).
+About this machine: the BxOS logo beside the hardware, your dev stack and the look (fastfetch).
 
 ```text
 bxos about [--wait] [--plain] [--json]
@@ -968,7 +968,7 @@ bxos screensaver logo text ACME --yes
 bxos screensaver off --yes
 ```
 
-> Effects: sweep, laptop, rain, clock, stars, logo; they take turns, a minute each. Defaults: the screensaver after 150 s idle, the lock after 300 s (0 for never), both counted from the start of idle. On Hyprland, Noctalia runs them as idle behaviors (bxos screensaver start, with stop as the resume command). start opens a full-screen terminal per monitor; preview runs it in this terminal. Any key, click, scroll or mouse move closes it. Settings: ~/.config/bxos/screensaver.json.
+> Effects: sweep, mark, rain, clock, stars, logo; they take turns, a minute each. Defaults: the screensaver after 150 s idle, the lock after 300 s (0 for never), both counted from the start of idle. On Hyprland, Noctalia runs them as idle behaviors (bxos screensaver start, with stop as the resume command). start opens a full-screen terminal per monitor; preview runs it in this terminal. Any key, click, scroll or mouse move closes it. Settings: ~/.config/bxos/screensaver.json.
 
 ### `bxos hotcorners` {#bxos-hotcorners}
 

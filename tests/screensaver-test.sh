@@ -9,7 +9,7 @@ cfg="$tmp/.config/bxos/screensaver.json"
 
 # defaults, the effects, and usage errors
 run "$binary" screensaver --json | jq -e '.ok and .data.enabled and .data.screensaver == 150 and .data.lock == 300 and (.data.effects | length == 6) and .data.logo.text == "BXOS" and .data.running == 0' >/dev/null || fail 'defaults'
-run "$binary" screensaver effects --json | jq -e '[.data.effects[].name] == ["sweep","laptop","rain","clock","stars","logo"] and all(.data.effects[]; .on)' >/dev/null || fail 'effects'
+run "$binary" screensaver effects --json | jq -e '[.data.effects[].name] == ["sweep","mark","rain","clock","stars","logo"] and all(.data.effects[]; .on)' >/dev/null || fail 'effects'
 [[ "$(code "$binary" screensaver bogus)" == 2 ]] || fail 'unknown verb exits 2'
 [[ "$(code "$binary" screensaver set lock=30)" == 2 ]] || fail 'a lock before the screensaver exits 2'
 [[ "$(code "$binary" screensaver set screensaver=1.5 --yes)" == 2 ]] || fail 'seconds are whole'

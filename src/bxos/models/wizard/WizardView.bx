@@ -207,7 +207,7 @@ class WizardView {
 	}
 
 	/**
-	 * Draws the welcome splash: the laptop, the BXOS wordmark, the tagline, a prompt and the Powered by BoxLang credit.
+	 * Draws the welcome splash: the BxOS mark, the BXOS wordmark, the tagline, a prompt and the Powered by BoxLang credit.
 	 *
 	 * @param app The WizardApp.
 	 * @param tick The animation tick.
@@ -219,11 +219,11 @@ class WizardView {
 	 */
 	function welcome( app, tick, width, height, phase ) {
 		var markW = 0; for ( var l in variables.wordmark ) markW = max( markW, len( l ) );
-		// the laptop: the largest size that leaves room for the wordmark, tagline and the footer
+		// the mark: the largest size that leaves room for the wordmark, tagline and the footer
 		var brand = variables.kit.logoSource();
 		var art = {}; var artH = 0;
 		for ( var sz in [ "large", "medium", "small" ] ) {
-			var cand = brand.laptop( sz );
+			var cand = brand.mark( sz );
 			var rowsNeeded = int( cand.rows.len() / 2 );
 			if ( rowsNeeded + 1 + variables.wordmark.len() + 4 + 10 <= arguments.height && cand.w + 2 <= arguments.width ) { art = cand; artH = rowsNeeded; break; }
 		}
@@ -292,26 +292,26 @@ class WizardView {
 	}
 
 	/**
-	 * Samples the About logo down to 13 columns and 5 rows of half blocks, the whole picture with its proportions kept.
+	 * Samples the About logo (the BxOS mark) down to 13 columns and 5 rows of half blocks, the whole mark with its proportions kept.
 	 *
-	 * The picture is cut to what is drawn (columns 1 to 39 of 40), so it sits in the middle of its cells. Each half block covers a block of about
-	 * 3 by 3 pixels: it is filled when at least a third of the block is, with the colour of the middle one of its pixels, so thin edges (the lid's frame,
-	 * the base) keep their shape. Done once: sampling is the slow part of drawing the logo.
+	 * Only the mark is sampled (columns 2 to 37 of 40, all 30 rows), so it sits in the middle of its cells. Each half block covers a block of
+	 * about 3 by 3 pixels: it is filled when at least a third of the block is, with the colour of the middle one of its pixels, so thin strokes
+	 * keep their shape. Done once: sampling is the slow part of drawing the logo.
 	 *
 	 * @return An array of structs { c, r, glyph, fg, bg } with c and r counted from 0; bg is "" when the cell is only half covered.
 	 */
-	function laptopCells() {
-		if ( structKeyExists( variables, "laptopMemo" ) ) return variables.laptopMemo;
+	function markCells() {
+		if ( structKeyExists( variables, "markMemo" ) ) return variables.markMemo;
 		var logo = new bxos.models.about.AboutLogo();
 		var pal = logo.palette( {} );
-		var cols = 13; var halves = 10; var picW = 39; var picH = logo.height();
+		var cols = 13; var halves = 10; var left = 2; var picW = 36; var picH = logo.height();
 		var cells = [];
 		for ( var r = 0; r < halves / 2; r++ ) {
 			for ( var c = 0; c < cols; c++ ) {
 				var pair = [];
 				for ( var half = 0; half < 2; half++ ) {
-					var x0 = int( c * picW / cols ) + 1; var x1 = max( x0, int( ( c + 1 ) * picW / cols ) );
-					var y0 = int( ( r * 2 + half ) * picH / halves ) + 1; var y1 = max( y0, int( ( r * 2 + half + 1 ) * picH / halves ) );
+					var x0 = left + int( c * picW / cols ); var x1 = max( x0, left + int( ( c + 1 ) * picW / cols ) - 1 );
+					var y0 = int( ( r * 2 + half ) * picH / halves ); var y1 = max( y0, int( ( r * 2 + half + 1 ) * picH / halves ) - 1 );
 					var seen = []; var area = ( x1 - x0 + 1 ) * ( y1 - y0 + 1 );
 					for ( var yy = y0; yy <= y1; yy++ ) for ( var xx = x0; xx <= x1; xx++ ) { var colour = logo.pixelColour( pal, xx, yy ); if ( len( colour ) ) seen.append( colour ); }
 					pair.append( seen.len() * 3 >= area ? seen[ int( ( seen.len() + 1 ) / 2 ) ] : "" );
@@ -323,12 +323,12 @@ class WizardView {
 				else cells.append( { c: c, r: r, glyph: "▄", fg: low, bg: "" } );
 			}
 		}
-		variables.laptopMemo = cells;
+		variables.markMemo = cells;
 		return cells;
 	}
 
 	/**
-	 * Draws a small BxOS laptop (the About logo, 13 columns by 5 rows) when the sidebar has room.
+	 * Draws the BxOS mark small (the About logo, 13 columns by 5 rows) when the sidebar has room.
 	 *
 	 * @param x Column of the left edge.
 	 * @param y Row of the top edge.
@@ -336,14 +336,14 @@ class WizardView {
 	 *
 	 * @return Nothing.
 	 */
-	function miniLaptop( x, y, bg ) {
-		for ( var cell in laptopCells() ) {
+	function miniMark( x, y, bg ) {
+		for ( var cell in markCells() ) {
 			variables.kit.put( arguments.x + cell.c, arguments.y + cell.r, cell.glyph, variables.kit.c( cell.fg ), len( cell.bg ) ? variables.kit.c( cell.bg ) : arguments.bg );
 		}
 	}
 
 	/**
-	 * Draws the Steps list on the left: a mark and title for each page, the current one lit, then the laptop and Powered by BoxLang when there is room.
+	 * Draws the Steps list on the left: a mark and title for each page, the current one lit, then the mark and Powered by BoxLang when there is room.
 	 *
 	 * @param app The WizardApp.
 	 * @param x Column of the left edge.
@@ -359,8 +359,8 @@ class WizardView {
 		var cx = arguments.x + int( arguments.w / 2 );
 		poweredBy( cx, arguments.y + arguments.h - 4, arguments.phase, variables.MANTLE, variables.OVERLAY, variables.SURFACE1 );
 		var vis = app.visiblePages();
-		// the laptop sits in the middle of the sidebar, above Powered by BoxLang, when the step list leaves room for it
-		if ( vis.len() + 3 < arguments.h - 12 && arguments.w >= 17 ) miniLaptop( cx - 6, arguments.y + arguments.h - 10, variables.MANTLE );
+		// the mark sits in the middle of the sidebar, above Powered by BoxLang, when the step list leaves room for it
+		if ( vis.len() + 3 < arguments.h - 12 && arguments.w >= 17 ) miniMark( cx - 6, arguments.y + arguments.h - 10, variables.MANTLE );
 		var n = app.pageCount();
 		var current = app.screen() == "page" ? app.pageIndex() : 0;
 		var steps = [];
