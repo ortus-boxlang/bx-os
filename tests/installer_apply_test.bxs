@@ -10,7 +10,7 @@ recoveryKey = "cbdefghi-jklnrtuv-cbdefghi-jklnrtuv-cbdefghi-jklnrtuv-cbdefghi-jk
 state = { failOn: "", root: true };
 lsblk = { blockdevices: [
 		{ name: "nvme0n1", path: "/dev/nvme0n1", model: "Samsung SSD", size: 1000204886016, tran: "nvme", rm: false, type: "disk", children: [
-				{ name: "nvme0n1p1", path: "/dev/nvme0n1p1", size: 104857600, type: "part", fstype: "vfat", label: "SYSTEM", parttype: "c12a7328-f81f-11d2-ba4b-00a0c93ec93b", partn: 1, start: 2048 },
+				{ name: "nvme0n1p1", path: "/dev/nvme0n1p1", size: 104857600, type: "part", fstype: "vfat", label: "SYSTEM", parttype: "c12a7328-f81f-11d2-ba4b-00a0c93ec93b", partuuid: "1a2b3c4d-0000-4000-8000-00000000aaaa", partn: 1, start: 2048 },
 				{ name: "nvme0n1p2", path: "/dev/nvme0n1p2", size: 16777216, type: "part", parttype: "e3c9e316-0b5c-4db8-817d-f92df00215ae", partn: 2, start: 206848 },
 				{ name: "nvme0n1p3", path: "/dev/nvme0n1p3", size: 500 * gib, type: "part", fstype: "ntfs", label: "Windows", parttype: "ebd0a0a2-b9e5-4433-87c0-68b6b72699c7", partn: 3, start: 239616 }
 			] },
@@ -21,6 +21,8 @@ runner = function( argv, timeout ) {
 	calls.append( line );
 	if ( len( state.failOn ) && find( state.failOn, line ) ) return { exitCode: 1, timeout: false, output: "it broke" };
 	if ( find( "--recovery-key", line ) ) return { exitCode: 0, timeout: false, output: "A secret recovery key was generated:" & nl & nl & "    " & nl & recoveryKey & nl & nl & "Please save it." };
+	if ( find( "ntfsresize --info", line ) ) return { exitCode: 0, timeout: false, output: "You might resize at 214748364800 bytes or 214749 MB (freeing 300000 MB)." & nl };
+	if ( find( "-iname ""*.efi""", line ) ) return { exitCode: 0, timeout: false, output: "./EFI/Microsoft/Boot/bootmgfw.efi" & nl & "./EFI/Boot/bootx64.efi" & nl };
 	if ( arguments.argv[ 1 ] == "id" ) return { exitCode: 0, timeout: false, output: state.root ? "0" : "1000" };
 	if ( arguments.argv[ 1 ] == "lsblk" ) return { exitCode: 0, timeout: false, output: jsonSerialize( lsblk ) };
 	if ( arguments.argv[ 1 ] == "uname" ) return { exitCode: 0, timeout: false, output: "x86_64" };
@@ -139,7 +141,49 @@ root = liveSystem();
 calls = [];
 r = model( root ).apply( answersFile( root, along ), true );
 testkit.check( "alongside: installed, the disk is not wiped and sfdisk only appends", r.code == "ok" && !has( "wipefs" ) && has( "sfdisk --append" ) );
-testkit.check( "alongside: Windows' ESP is kept (not formatted) and the root is partition 4", !has( "mkfs.vfat" ) && has( "ESP_DEV=/dev/nvme0n1p1 ROOT_DEV=/dev/nvme0n1p4" ) );
+testkit.check( "alongside: Windows' ESP is left alone; BxOS's own ESP (4) is formatted and the root is 5", has( "mkfs.vfat -F32 -n ESP /dev/nvme0n1p4" ) && !has( "mkfs.vfat -F32 -n ESP /dev/nvme0n1p1" ) && has( "ESP_DEV=/dev/nvme0n1p4 ROOT_DEV=/dev/nvme0n1p5" ) );
+testkit.check( "alongside: the firmware boot entry is for partition 4, after the factory's own settings", has( "BXOS_BINARY=/usr/local/bin/bxos EFI_DISK=/dev/nvme0n1 EFI_PART=4 CHAIN_ENTRIES=Windows=" ) );
+
+// ---- shrink, delete, reuse, and the boot menu ----
+shrinkAns = duplicate( along );
+shrinkAns.disk.shrink = { device: "/dev/nvme0n1p3", to_bytes: 300 * gib };
+root = liveSystem();
+calls = [];
+r = model( root ).apply( answersFile( root, shrinkAns ), true );
+winStart = 239616 * 512;
+testkit.check( "shrink: installed, NTFS first (no --force, in bytes), then the partition in MiB", r.code == "ok" && indexOf( "echo y | ntfsresize --size ""$1"" ""$2"" _ 322122547200 /dev/nvme0n1p3" ) > 0 && indexOf( "ntfsresize --size" ) < indexOf( "echo ""size=$2MiB"" | sfdisk -N ""$3"" ""$1"" _ /dev/nvme0n1 307200 3" ) );
+testkit.check( "shrink: it all happens before the new partitions are added", indexOf( "sfdisk -N" ) < indexOf( "sfdisk --append" ) && !has( "ntfsresize --force" ) && !has( "--size 300G" ) );
+testkit.check( "shrink: the boot menu gets Windows from the ESP that stays", has( "CHAIN_ENTRIES=Windows=1a2b3c4d-0000-4000-8000-00000000aaaa:/EFI/Microsoft/Boot/bootmgfw.efi bash" ) );
+state.failOn = "ntfsresize --size";
+root = liveSystem();
+calls = [];
+r = model( root ).apply( answersFile( root, shrinkAns ), true );
+state.failOn = "";
+testkit.check( "shrink: a failed NTFS shrink stops before the partition is touched, and says it may have changed it", r.code == "failed" && r.data.failed == "shrink" && !has( "sfdisk -N" ) && !has( "sfdisk --append" ) && find( "Already changed on /dev/nvme0n1: shrink (partly, perhaps)", r.lines[ 2 ] ) );
+m = model( liveSystem() );
+calls = [];
+m.shrinkStep( { disk: "/dev/sdb", partitions_after: [ { number: 2, device: "/dev/sdb2", action: "shrink", fstype: "ext4", size_bytes: 100 * gib } ] } );
+testkit.check( "shrink ext4: e2fsck (exit 1 is fine), resize2fs in MiB, then the partition", indexOf( "e2fsck -f -y ""$1""; [ $? -le 1 ] _ /dev/sdb2" ) == 1 && calls[ 2 ] == "resize2fs /dev/sdb2 102400M" && find( "_ /dev/sdb 102400 2", calls[ 3 ] ) );
+calls = [];
+m.shrinkStep( { disk: "/dev/sdb", partitions_after: [ { number: 1, device: "/dev/sdb1", action: "shrink", fstype: "btrfs", size_bytes: 50 * gib } ] } );
+testkit.check( "shrink btrfs: its one device resized on a temporary mount, in bytes, unmounted, then the partition", find( "btrfs filesystem resize ""$id:$2"" ""$d""", calls[ 1 ] ) && find( "if(n!=1) exit 3", calls[ 1 ] ) && find( "umount ""$d"" || exit 1", calls[ 1 ] ) && find( "_ /dev/sdb1 53687091200", calls[ 1 ] ) && find( "sfdisk -N", calls[ 2 ] ) );
+testkit.check( "shrink: another file system is refused", find( "cannot shrink", m.shrinkStep( { disk: "/dev/sdb", partitions_after: [ { number: 1, device: "/dev/sdb1", action: "shrink", fstype: "xfs", size_bytes: gib } ] } ) ) );
+manualAns = duplicate( base );
+manualAns.disk = { device: "/dev/nvme0n1", mode: "manual", partitions: [ { device: "/dev/nvme0n1p3", action: "delete" }, { action: "create", role: "esp" }, { action: "create", role: "root" } ] };
+root = liveSystem();
+calls = [];
+r = model( root ).apply( answersFile( root, manualAns ), true );
+testkit.check( "manual delete: sfdisk --delete, then the ESP takes number 3 and the root 4", r.code == "ok" && has( "sfdisk --delete /dev/nvme0n1 3" ) && indexOf( "sfdisk --delete" ) < indexOf( "sfdisk --append" ) && has( "ESP_DEV=/dev/nvme0n1p3 ROOT_DEV=/dev/nvme0n1p4" ) );
+reuse = duplicate( base );
+reuse.disk = { device: "/dev/nvme0n1", mode: "manual", partitions: [ { device: "/dev/nvme0n1p3", action: "format", role: "root" }, { action: "create", role: "esp" } ] };
+root = liveSystem();
+calls = [];
+r = model( root ).apply( answersFile( root, reuse ), true );
+testkit.check( "manual reuse: Windows' partition is wiped and becomes the root; the new ESP is partition 4", r.code == "ok" && has( "wipefs -a /dev/nvme0n1p3" ) && has( "ESP_DEV=/dev/nvme0n1p4 ROOT_DEV=/dev/nvme0n1p3" ) && !has( "wipefs -a /dev/nvme0n1 " ) );
+root = liveSystem();
+calls = [];
+r = model( root ).apply( answersFile( root, base ), true );
+testkit.check( "erase: no boot menu entries, the firmware entry for the new ESP (partition 1)", !has( "CHAIN_ENTRIES" ) && has( "EFI_DISK=/dev/vda EFI_PART=1 bash" ) );
 
 // ---- a failed step ----
 root = liveSystem();

@@ -44,8 +44,9 @@ One answers file (disk and mode, encryption and unlock methods, account, locale,
 
 The factory refactor behind it:
 - `try/factory/build-image.sh` gets a target: `TARGET=image` (today's loop devices on a sparse file) or `TARGET=disk` with `ESP_DEV` and `ROOT_DEV` (partitions `apply` made and opened; the factory never partitions a real disk). Done (I2).
-- `bxos installer apply` runs the plan: sfdisk, the new ESP formatted, the factory's four phases with `TARGET=disk EDITION=iso`, then the account written straight into the new system (first boot's account screen turned off). Done (I3), without the shrink and manual modes (I5); tested with a recording runner, a real disk run comes with the ISO job (I7).
+- `bxos installer apply` runs the plan: sfdisk, the new ESP formatted, the factory's four phases with `TARGET=disk EDITION=iso`, then the account written straight into the new system (first boot's account screen turned off). Done (I3); the shrink and manual modes came in I5; tested with a recording runner, a real disk run comes with the ISO job (I7).
 - Encryption (I4): the root as LUKS2 opened as `bxos-root`, the factory's `LUKS_DEV`, `LUKS_OPTIONS` and `KEYMAP` (crypttab.initramfs, sd-encrypt hooks, the console keyboard before the initramfs), the TPM bound to PCR 7 and a recovery key saved root-only for the pages. A security key (FIDO2) is added after the install. Done (I4); a real encrypted boot is checked in I7.
+- Disk modes and boot look (I5): `installer disks` measures how far NTFS, ext4 and btrfs can shrink (real tool output as test fixtures) and finds the other systems on each EFI partition; alongside always makes BxOS its own 4 GiB ESP and can shrink a partition first; manual takes keep, delete, shrink, format (as the root) and create; apply shrinks the file system before the partition; the firmware gets a `BxOS` entry and Limine an entry per other system. The boot menu is hidden (any key shows it) unless another system is there, then it shows for 5 seconds. A real disk run comes with the ISO job (I7).
 - The phases (base, install, skel, finish) stay the same. The edition decides the extras:
   - `try`: guest tools and `bxos-try`.
   - `iso`: microcode, `linux-firmware`, the hardware profile's packages; no guest tools.
@@ -87,7 +88,7 @@ The factory refactor behind it:
 3. Encryption on by default (LUKS2 root, off one click away).
 4. Disks, three ways on one page, the easy one first:
    - **Erase the disk** (default): the whole disk, our layout.
-   - **Install alongside** (dual boot): uses free space, or shrinks the largest partition (NTFS with `ntfsresize`, ext4 with `resize2fs`, btrfs with `btrfs filesystem resize`). Reuses an existing ESP, and Limine gets a "Windows" or "Other OS" entry.
+   - **Install alongside** (dual boot): uses free space, or shrinks the largest partition (NTFS with `ntfsresize`, ext4 with `resize2fs`, btrfs with `btrfs filesystem resize`). BxOS gets its own 4 GiB ESP (the other system's is left alone), and Limine gets an entry for each other system it finds.
    - **Choose partitions** (manual): a visual partition editor of our own, a disk bar plus a list. Pick or make the ESP and the root partition, shrink, delete, create. It shows the plan and changes nothing until Install. GParted is not embedded: it's an X11 app with another look.
 5. A beautiful graphical installer (see "Look" below).
 6. x86_64 and aarch64 together.

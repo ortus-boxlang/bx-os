@@ -98,7 +98,7 @@ gib = 1024 * 1024 * 1024;
 lsblk = {
 	blockdevices: [
 		{ name: "nvme0n1", path: "/dev/nvme0n1", model: "Samsung SSD 980 PRO 1TB", size: 1000204886016, tran: "nvme", rm: false, type: "disk", fstype: javacast( "null", "" ), mountpoints: [ javacast( "null", "" ) ], children: [
-				{ name: "nvme0n1p1", path: "/dev/nvme0n1p1", size: 104857600, type: "part", fstype: "vfat", label: "SYSTEM", parttype: "c12a7328-f81f-11d2-ba4b-00a0c93ec93b", partn: 1, start: 2048, mountpoints: [ javacast( "null", "" ) ] },
+				{ name: "nvme0n1p1", path: "/dev/nvme0n1p1", size: 104857600, type: "part", fstype: "vfat", label: "SYSTEM", parttype: "c12a7328-f81f-11d2-ba4b-00a0c93ec93b", partuuid: "1A2B3C4D-0000-4000-8000-00000000AAAA", partn: 1, start: 2048, mountpoints: [ javacast( "null", "" ) ] },
 				{ name: "nvme0n1p2", path: "/dev/nvme0n1p2", size: 16777216, type: "part", parttype: "e3c9e316-0b5c-4db8-817d-f92df00215ae", partn: 2, start: 206848, mountpoints: [ javacast( "null", "" ) ] },
 				{ name: "nvme0n1p3", path: "/dev/nvme0n1p3", size: 500 * gib, type: "part", fstype: "ntfs", label: "Windows", parttype: "ebd0a0a2-b9e5-4433-87c0-68b6b72699c7", partn: 3, start: 239616, mountpoints: [ javacast( "null", "" ) ] }
 			] },
@@ -127,6 +127,50 @@ testkit.check( "a 16 GiB disk is too small", !disks.disks[ 3 ].usable && disks.d
 testkit.check( "a mounted disk is in use", !disks.disks[ 4 ].usable && disks.disks[ 4 ].mounted && disks.disks[ 4 ].partitions[ 1 ].os == "linux" );
 vda = disks.disks[ 5 ];
 testkit.check( "a blank virtio disk: path and transport filled in, one free gap", vda.device == "/dev/vda" && vda.transport == "virtio" && vda.usable && vda.free.len() == 1 && vda.free[ 1 ].start_bytes == 1024 * 1024 );
+testkit.check( "nvme: the PARTUUID is read, in lower case; resize fields start empty", nvme.partitions[ 1 ].partuuid == "1a2b3c4d-0000-4000-8000-00000000aaaa" && nvme.partitions[ 3 ].resizable_to_bytes == "" && nvme.partitions[ 3 ].resize_blocked == "" && nvme.partitions[ 1 ].loaders.len() == 0 );
+
+// ---- how far a partition can shrink: real tool output, captured from ntfsresize 2022.10.3, resize2fs 1.47.0 and btrfs-progs 6.6.3 ----
+fx = expandPath( "../tests/fixtures/installer" );
+dm = new bxos.models.installer.InstallerDisks( runner );
+mib = 1024 * 1024;
+ntfsMin = dm.parseNtfsresize( fileRead( fx & "/ntfsresize-info.txt" ), 0 );
+testkit.check( "ntfsresize: the smallest size from 'You might resize at'", ntfsMin.bytes == 2043904 && ntfsMin.reason == "" );
+sched = dm.parseNtfsresize( fileRead( fx & "/ntfsresize-info-scheduled.txt" ), 1 );
+testkit.check( "ntfsresize: a volume Windows did not shut down cleanly is refused, with what to do", sched.bytes == 0 && find( "did not shut down fully", sched.reason ) && find( "Shift", sched.reason ) );
+testkit.check( "ntfsresize: another error names it", find( "(ERROR: boom)", dm.parseNtfsresize( "ERROR: boom" & nl, 1 ).reason ) );
+ext = dm.parseResize2fs( fileRead( fx & "/resize2fs-P.txt" ), fileRead( fx & "/dumpe2fs-h.txt" ) );
+testkit.check( "resize2fs: the minimum in blocks times the block size", ext.bytes == 8999 * 4096 && ext.reason == "" );
+testkit.check( "resize2fs: no block size is a reason", len( dm.parseResize2fs( fileRead( fx & "/resize2fs-P.txt" ), "" ).reason ) );
+testkit.check( "btrfs: min-dev-size in bytes", dm.parseBtrfsMin( fileRead( fx & "/btrfs-min-dev-size.txt" ) ).bytes == 105906176 );
+w = dm.withMinimum( { size_bytes: 500 * gib }, { bytes: 2043904, reason: "" } );
+testkit.check( "the shrink floor is the minimum plus 1 GiB, rounded up to 1 MiB", w.resizable_to_bytes == gib + 2 * mib && w.resize_blocked == "" );
+testkit.check( "a file system too full to shrink is blocked", dm.withMinimum( { size_bytes: gib }, { bytes: 100 * mib, reason: "" } ).resize_blocked == "it is too full to shrink" );
+testkit.check( "BitLocker is blocked with what to do", find( "turn BitLocker off", dm.resizeInfo( { fstype: "BitLocker", esp: false, device: "/dev/x", size_bytes: gib } ).resize_blocked ) );
+testkit.check( "an EFI partition and an unknown file system are blocked", len( dm.resizeInfo( { fstype: "vfat", esp: true, device: "/dev/x", size_bytes: gib } ).resize_blocked ) && find( "cannot shrink xfs", dm.resizeInfo( { fstype: "xfs", esp: false, device: "/dev/x", size_bytes: gib } ).resize_blocked ) );
+loaders = dm.loadersIn( { exitCode: 0, output: "./EFI/Microsoft/Boot/bootmgfw.efi" & nl & "./EFI/Microsoft/Boot/memtest.efi" & nl & "./EFI/ubuntu/grubx64.efi" & nl & "./EFI/ubuntu/shimx64.efi" & nl & "./EFI/BOOT/BOOTX64.EFI" & nl & "./EFI/BxOS/BOOTX64.EFI" & nl & "./EFI/fedora/x/grubx64.efi" & nl } );
+testkit.check( "loaders: Windows Boot Manager and Ubuntu's shim; the fallback, BxOS and deeper files are left out", loaders.len() == 2 && loaders[ 1 ].name == "Ubuntu" && loaders[ 1 ].path == "/EFI/ubuntu/shimx64.efi" && loaders[ 2 ].name == "Windows" && loaders[ 2 ].path == "/EFI/Microsoft/Boot/bootmgfw.efi" );
+testkit.check( "loaders: a partition that would not mount has none", dm.loadersIn( { exitCode: 1, output: "" } ).len() == 0 );
+answers = { "ntfsresize --info --no-action /dev/nvme0n1p3": { code: 0, out: fileRead( fx & "/ntfsresize-info.txt" ).replace( "2043904", "214748364800" ) }, "-iname ""*.efi""": { code: 0, out: "./EFI/Microsoft/Boot/bootmgfw.efi" & nl } };
+probed = new bxos.models.installer.InstallerDisks( runner ).parse( jsonSerialize( lsblk ) );
+dm.probe( probed.disks );
+pn = probed.disks[ 1 ];
+testkit.check( "probe: Windows can shrink to 200 GiB + 1 GiB, the ESP lists Windows, the reserved partition is blocked", pn.partitions[ 3 ].resizable_to_bytes == 201 * gib && pn.partitions[ 1 ].loaders[ 1 ].name == "Windows" && len( pn.partitions[ 2 ].resize_blocked ) );
+testkit.check( "probe: an unusable disk is not probed", probed.disks[ 4 ].partitions[ 1 ].resize_blocked == "" );
+testkit.check( "ntfsresize: a pending disk check names chkdsk /f", find( "chkdsk /f", sched.reason ) );
+spaced = dm.loadersIn( { exitCode: 0, output: "./EFI/My Linux/grubx64.efi" & nl & "./EFI/arch;x/grubx64.efi" & nl & "./EFI/debian/shimx64.efi" & nl } );
+testkit.check( "loaders: names and paths the boot menu cannot take are left out", spaced.len() == 1 && spaced[ 1 ].name == "Debian" );
+btrfsPart = { device: "/dev/sdz1", fstype: "btrfs", esp: false, size_bytes: 100 * gib, os: "linux" };
+answers = { "min-dev-size": { code: 0, out: fileRead( fx & "/btrfs-min-dev-size.txt" ) } };
+seen = [];
+spy = function( argv, timeout ) { seen.append( argv.toList( " " ) ); return runner( argv, timeout ); };
+bt = new bxos.models.installer.InstallerDisks( spy ).resizeInfo( btrfsPart );
+testkit.check( "btrfs: measured on a read-only mount that does not replay the log, for its one device", bt.resizable_to_bytes > 0 && find( "ro,rescue=nologreplay", seen[ 1 ] ) && find( "min-dev-size --id ""$id""", seen[ 1 ] ) && find( "if(n!=1) exit 3", seen[ 1 ] ) );
+answers = { "min-dev-size": { code: 3, out: "" } };
+testkit.check( "btrfs: a file system on more than one device is blocked", find( "more than one device", new bxos.models.installer.InstallerDisks( runner ).resizeInfo( btrfsPart ).resize_blocked ) );
+answers = { "-iname ""*.efi""": { code: 90, out: "" } };
+stuckDisks = new bxos.models.installer.InstallerDisks( runner ).parse( jsonSerialize( lsblk ) );
+new bxos.models.installer.InstallerDisks( runner ).probe( stuckDisks.disks );
+testkit.check( "probe: a partition that stays mounted makes its disk unusable", !stuckDisks.disks[ 1 ].usable && find( "stayed mounted", stuckDisks.disks[ 1 ].reason ) );
 testkit.check( "an NTFS data partition with the basic data type is windows; FAT32 with it is not", new bxos.models.installer.InstallerDisks().osFor( "EBD0A0A2-B9E5-4433-87C0-68B6B72699C7", "vfat" ) == "" );
 testkit.check( "bad lsblk output gives no disks", new bxos.models.installer.InstallerDisks().parse( "nope" ).disks.len() == 0 );
 
@@ -165,6 +209,14 @@ plain = duplicate( good );
 plain.encryption = { enabled: false };
 testkit.check( "answers: encryption off needs no passphrase file", ans.check( plain ).ok );
 testkit.check( "answers: a missing file is an error", !ans.read( "/nonexistent/answers.json" ).ok );
+goodManual = [ { device: "/dev/nvme0n1p3", action: "shrink", to_bytes: 300 * gib }, { device: "/dev/nvme0n1p1", action: "keep" }, { action: "create", role: "esp" }, { action: "create", role: "root", size_bytes: 100 * gib } ];
+testkit.check( "answers: manual with shrink, keep and two creates passes", ans.manualErrors( goodManual ).len() == 0 );
+mErr = ans.manualErrors( [ { device: "/dev/sda1", action: "keep" }, { device: "/dev/sda1", action: "delete" }, { action: "create", role: "esp", size_bytes: 5 }, { device: "/dev/sda2", action: "shrink" }, { device: "/dev/sda3", action: "format" }, { action: "wipe" } ] ).toList( "|" );
+testkit.check( "answers: manual errors name a device twice, an ESP size, a shrink without to_bytes, format without role, a bad action, no root", find( "listed twice", mErr ) && find( "the ESP is always 4 GiB", mErr ) && find( "shrink needs to_bytes", mErr ) && find( "format takes role root", mErr ) && find( ".action must be", mErr ) && find( "exactly one root", mErr ) );
+testkit.check( "answers: two ESPs is an error", find( "exactly one ESP", ans.manualErrors( [ { action: "create", role: "esp" }, { device: "/dev/sda1", action: "keep", role: "esp" }, { action: "create", role: "root" } ] ).toList( "|" ) ) );
+testkit.check( "answers: manual errors come through check()", !ans.check( { version: 1, disk: { device: "/dev/vda", mode: "manual", partitions: [ { action: "create", role: "root" } ] }, encryption: { enabled: false }, account: { user: "sam", password_file: "/run/bxos-installer/u" } } ).ok );
+padded = [ { action: "create ", role: " root" }, { action: "create", role: "esp" }, { device: " /dev/sda1", action: "delete" } ];
+testkit.check( "answers: manual values are kept trimmed for the planner", ans.manualErrors( padded ).len() == 0 && padded[ 1 ].action == "create" && padded[ 1 ].role == "root" && padded[ 3 ].device == "/dev/sda1" );
 
 // ---- the plan ----
 planner = new bxos.models.installer.InstallerPlan( runner, "/nonexistent" );
@@ -181,8 +233,9 @@ testkit.check( "plan: without encryption no encrypt step, no cryptsetup, a warni
 along = duplicate( ok.answers );
 along.disk.mode = "alongside";
 side = planner.build( along, pcHw, disks.disks );
-testkit.check( "plan: alongside keeps Windows and the ESP, adds root as partition 4 in the free space", side.ok && side.plan.partitions_after.len() == 4 && side.plan.partitions_after[ 3 ].keep && side.plan.partitions_after[ 4 ].role == "root" && side.plan.partitions_after[ 4 ].number == 4 && side.plan.partitions_after[ 4 ].start_bytes == nvme.free[ 1 ].start_bytes );
-testkit.check( "plan: alongside warns about a 100 MiB ESP", side.plan.warnings.some( function( w ) { return find( "EFI partition is small", w ); } ) );
+testkit.check( "plan: alongside keeps Windows and its ESP, adds its own 4 GiB ESP (4) and the root (5) in the free space", side.ok && side.plan.partitions_after.len() == 5 && side.plan.partitions_after[ 3 ].keep && side.plan.partitions_after[ 3 ].action == "keep" && side.plan.partitions_after[ 4 ].role == "esp" && side.plan.partitions_after[ 4 ].number == 4 && side.plan.partitions_after[ 4 ].size_bytes == 4 * gib && side.plan.partitions_after[ 4 ].start_bytes == nvme.free[ 1 ].start_bytes && side.plan.partitions_after[ 5 ].role == "root" && side.plan.partitions_after[ 5 ].number == 5 );
+testkit.check( "plan: alongside never makes the other system's ESP BxOS's", side.plan.partitions_after[ 1 ].role == "other" && side.plan.partitions_after.filter( function( p ) { return p.role == "esp"; } ).len() == 1 );
+testkit.check( "plan: no shrink or delete step when nothing shrinks", side.plan.steps[ 1 ].id == "partition" );
 blank = duplicate( along );
 blank.disk.device = "/dev/vda";
 fresh = planner.build( blank, pcHw, disks.disks );
@@ -210,16 +263,58 @@ testkit.check( "refused: the live USB", refusal( liveAns, pcHw, "the installer i
 noDisk = duplicate( ok.answers );
 noDisk.disk.device = "/dev/nvme9n9";
 testkit.check( "refused: an unknown disk", refusal( noDisk, pcHw, "no disk /dev/nvme9n9" ) );
-shrink = duplicate( along );
-shrink.disk.shrink = { device: "/dev/nvme0n1p3", to_bytes: 200 * gib };
-testkit.check( "refused: shrink is not available yet", refusal( shrink, pcHw, "shrinking a partition is not available yet" ) );
-manual = duplicate( ok.answers );
-manual.disk.mode = "manual";
-testkit.check( "refused: manual is not available yet", refusal( manual, pcHw, "manual partitioning is not available yet" ) );
 full = duplicate( lsblk );
 full.blockdevices[ 1 ].children[ 3 ].size = 1000204886016 - 239616 * 512 - 10 * gib;
 fullDisks = new bxos.models.installer.InstallerDisks( runner ).parse( jsonSerialize( full ) ).disks;
-testkit.check( "refused: alongside with too little free space", !planner.build( along, pcHw, fullDisks ).ok );
+testkit.check( "refused: alongside with too little free space", find( "not enough free space on /dev/nvme0n1 to install alongside (31 GiB needed)", planner.build( along, pcHw, fullDisks ).message ) );
+
+// ---- shrink (alongside) ----
+winSize = fullDisks[ 1 ].partitions[ 3 ].size_bytes;
+fullDisks[ 1 ].partitions[ 3 ].resizable_to_bytes = 201 * gib;
+fullDisks[ 1 ].partitions[ 1 ].loaders = [ { name: "Windows", path: "/EFI/Microsoft/Boot/bootmgfw.efi" } ];
+shrink = duplicate( along );
+shrink.disk.shrink = { device: "/dev/nvme0n1p3", to_bytes: 300 * gib + 12345 };
+sh = planner.build( shrink, pcHw, fullDisks );
+testkit.check( "shrink: Windows to 300 GiB (rounded down to 1 MiB), BxOS's ESP and root right after it", sh.ok && sh.plan.partitions_after[ 3 ].action == "shrink" && sh.plan.partitions_after[ 3 ].size_bytes == 300 * gib && sh.plan.partitions_after[ 3 ].from_size_bytes == winSize && sh.plan.partitions_after[ 4 ].start_bytes == 239616 * 512 + 300 * gib && sh.plan.partitions_after[ 5 ].role == "root" );
+testkit.check( "shrink: the shrink step comes first, and the boot menu gets Windows", sh.plan.steps[ 1 ].id == "shrink" && sh.plan.steps[ 2 ].id == "partition" && sh.plan.other_os.len() == 1 && sh.plan.other_os[ 1 ].partuuid == "1a2b3c4d-0000-4000-8000-00000000aaaa" && sh.plan.other_os[ 1 ].loader == "/EFI/Microsoft/Boot/bootmgfw.efi" );
+shrink.disk.shrink.to_bytes = 150 * gib;
+testkit.check( "refused: shrinking below the floor says how far it can go", find( "/dev/nvme0n1p3 can shrink to 201 GiB at the least", planner.build( shrink, pcHw, fullDisks ).message ) );
+shrink.disk.shrink.to_bytes = winSize - 2 * gib;
+testkit.check( "refused: a shrink that frees too little", find( "after shrinking /dev/nvme0n1p3", planner.build( shrink, pcHw, fullDisks ).message ) );
+fullDisks[ 1 ].partitions[ 3 ].resize_blocked = "it is encrypted with BitLocker: turn BitLocker off in Windows first";
+shrink.disk.shrink.to_bytes = 300 * gib;
+testkit.check( "refused: a blocked partition gives its reason", find( "BitLocker", planner.build( shrink, pcHw, fullDisks ).message ) );
+fullDisks[ 1 ].partitions[ 3 ].resize_blocked = "";
+fullDisks[ 1 ].partitions[ 3 ].resizable_to_bytes = "";
+testkit.check( "refused: a partition not measured", find( "is not known", planner.build( shrink, pcHw, fullDisks ).message ) );
+fullDisks[ 1 ].partitions[ 3 ].resizable_to_bytes = 201 * gib;
+
+// ---- manual ----
+manual = duplicate( ok.answers );
+manual.disk.mode = "manual";
+manual.disk.partitions = [ { device: "/dev/nvme0n1p3", action: "delete" }, { action: "create", role: "esp" }, { action: "create", role: "root" } ];
+mp = planner.build( manual, pcHw, fullDisks );
+testkit.check( "manual: delete Windows, a new ESP (3) at its start and the root (4) after it", mp.ok && mp.plan.partitions_after[ 3 ].action == "delete" && mp.plan.partitions_after[ 4 ].number == 3 && mp.plan.partitions_after[ 4 ].role == "esp" && mp.plan.partitions_after[ 4 ].start_bytes == 239616 * 512 && mp.plan.partitions_after[ 5 ].number == 4 && mp.plan.partitions_after[ 5 ].start_bytes == 239616 * 512 + 4 * gib );
+testkit.check( "manual: the delete step and a warning", mp.plan.steps[ 1 ].id == "delete" && mp.plan.warnings.some( function( w ) { return find( "deletes /dev/nvme0n1p3 (windows)", w ); } ) );
+manual.disk.partitions = [ { device: "/dev/nvme0n1p3", action: "shrink", to_bytes: 400 * gib }, { action: "create", role: "esp" }, { action: "create", role: "root", size_bytes: 50 * gib } ];
+mp = planner.build( manual, pcHw, fullDisks );
+testkit.check( "manual: shrink and create a 50 GiB root; the kept ESP still boots Windows", mp.ok && mp.plan.steps[ 1 ].id == "shrink" && mp.plan.partitions_after[ 5 ].size_bytes == 50 * gib && mp.plan.other_os.len() == 1 );
+manual.disk.partitions = [ { device: "/dev/nvme0n1p3", action: "format", role: "root" }, { device: "/dev/nvme0n1p1", action: "keep", role: "esp" } ];
+testkit.check( "refused: manual keeps a 100 MiB ESP", refusal( manual, pcHw, "too small for BxOS's kernels" ) );
+packed = duplicate( lsblk );
+packed.blockdevices[ 1 ].children[ 3 ].size = 1000204886016 - 239616 * 512 - 2 * gib;
+packedDisks = new bxos.models.installer.InstallerDisks( runner ).parse( jsonSerialize( packed ) ).disks;
+manual.disk.partitions = [ { device: "/dev/nvme0n1p3", action: "format", role: "root" }, { action: "create", role: "esp" } ];
+testkit.check( "refused: manual creates an ESP with no free space", find( "no free space for the new 4 GiB ESP", planner.build( manual, pcHw, packedDisks ).message ) );
+manual.disk.partitions = [ { device: "/dev/nvme0n1p3", action: "format", role: "root" }, { action: "create", role: "esp" } ];
+fm = planner.build( manual, pcHw, disks.disks );
+testkit.check( "manual: format Windows as the root, the ESP in free space, both warned", fm.ok && fm.plan.partitions_after[ 3 ].action == "format" && fm.plan.partitions_after[ 3 ].role == "root" && fm.plan.partitions_after[ 3 ].keep && fm.plan.partitions_after[ 3 ].encrypted && fm.plan.warnings.some( function( w ) { return find( "erases /dev/nvme0n1p3 (windows)", w ); } ) );
+manual.disk.partitions = [ { device: "/dev/nvme0n1p2", action: "format", role: "root" }, { action: "create", role: "esp" } ];
+testkit.check( "refused: manual formats a 16 MiB partition as the root", find( "too small for the root", planner.build( manual, pcHw, disks.disks ).message ) );
+manual.disk.partitions = [ { device: "/dev/nvme0n1p9", action: "delete" }, { action: "create", role: "esp" }, { action: "create", role: "root" } ];
+testkit.check( "refused: manual names a partition that is not there", find( "no partition /dev/nvme0n1p9", planner.build( manual, pcHw, disks.disks ).message ) );
+manual.disk.partitions = [ { device: "/dev/nvme0n1p3", action: "delete" }, { action: "create", role: "esp" }, { action: "create", role: "root", size_bytes: 524288 } ];
+testkit.check( "refused: manual asks for a root under 1 MiB (not the whole gap)", find( "the new root needs", planner.build( manual, pcHw, fullDisks ).message ) );
 
 // ---- plan as a command ----
 answersFile = testkit.tmp() & "/answers.json";
