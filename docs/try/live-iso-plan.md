@@ -90,7 +90,10 @@ The factory refactor behind it:
 - Hyprland 0.55+ reads `hyprland.lua` only; the live session needs the Lua config (BxOS's template form).
 - Serial reports: write each line to the serial port, opened again per line (the serial login prompt hangs the port up once).
 - aarch64 (ubuntu-24.04-arm): no `/dev/kvm`, so TCG. archiso 92 and mkinitcpio-archiso (arch `any`) install on Arch Linux ARM from Arch's own mirror; with `linux-aarch64` and a hook that copies `/boot/Image` to `/boot/vmlinuz-linux`, the ISO builds in 11 min (1350 MiB). `ghostty-terminfo` and `stubble` are not in Arch Linux ARM. The kernel boots in about 30 s under TCG.
-- aarch64 first boot panicked: releng packs the image with `-Xbcj x86,arm64` and Arch Linux ARM's kernel cannot decode the x86 blocks. The spike now uses `-Xbcj arm64` there; the live desktop on aarch64 is still to be seen.
+- Second boots: the entry survives a reboot on both CPUs once there is no `bootindex`. AAVMF started `BxOS-spike` from the disk. OVMF kept it and tried it first, then failed to load it ("Not Found"); the spike had copied the wrong systemd-boot file there (ia32).
+- aarch64 under TCG: live ready at about 220 s, Hyprland at 232 s, Noctalia at 262 s, about 520 MiB used. Slow but usable for CI.
+- aarch64 fw_cfg: Arch Linux ARM's kernel is built without `CONFIG_FW_CFG_SYSFS` (x86_64: `=m`, module `qemu_fw_cfg`), so `/sys/firmware/qemu_fw_cfg` never appears there, though QEMU offers the device (`QEMU0002:00`). The answers need another way in on aarch64.
+- aarch64 first boot panicked: releng packs the image with `-Xbcj x86,arm64` and Arch Linux ARM's kernel cannot decode the x86 blocks. The spike now uses `-Xbcj arm64` there, and the image reads fine.
 - The codeberg 429 block (ghostty's Zig dependencies) can fail job 7 on aarch64; it passed on a later run.
 
 ## Decisions (owner, 2026-12-26)

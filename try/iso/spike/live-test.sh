@@ -61,9 +61,10 @@ D=/dev/vda
 if [[ -b $D ]] && ! blkid "${D}1" >/dev/null 2>&1; then
 	printf 'label: gpt\nsize=256MiB, type=uefi\n' | sfdisk -q "$D" && udevadm settle && mkfs.fat -F32 "${D}1" >/dev/null
 	mount --mkdir "${D}1" /mnt/esp
-	efi=$(ls /usr/lib/systemd/boot/efi/systemd-boot*.efi 2>/dev/null | head -1)
-	name=BOOTX64.EFI; [[ "$(uname -m)" == aarch64 ]] && name=BOOTAA64.EFI
-	install -D "$efi" "/mnt/esp/EFI/BOOT/$name"; umount /mnt/esp
+	# the CPU's own systemd-boot (a bare ls picks systemd-bootia32.efi first on x86_64: the firmware said "Not Found")
+	cpu=x64; name=BOOTX64.EFI; [[ "$(uname -m)" == aarch64 ]] && { cpu=aa64; name=BOOTAA64.EFI; }
+	install -D "/usr/lib/systemd/boot/efi/systemd-boot$cpu.efi" "/mnt/esp/EFI/BOOT/$name"
+	say "esp: $(cd /mnt/esp && find . -type f -printf '%p %s bytes ')"; umount /mnt/esp
 	if efibootmgr -q --create --disk "$D" --part 1 --label BxOS-spike --loader "\\EFI\\BOOT\\$name"; then say "nvram: entry made"; else say "nvram: efibootmgr --create failed"; fi
 	efibootmgr 2>&1 | lines
 	say "first boot done"
