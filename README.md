@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/brand/bxos-banner.png" alt="BxOS, your dev OS, beautiful by default." width="720"></p>
+<p align="center"><img src="docs/brand/bxos-banner.png" alt="BxOS, the AI-first developer OS." width="720"></p>
 
 # BxOS
 
