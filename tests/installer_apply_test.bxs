@@ -35,6 +35,7 @@ function liveSystem() {
 	var root = testkit.tmp();
 	var files = {
 		"/run/archiso/bootmnt/.keep": "", "/proc/cpuinfo": "vendor_id	: AuthenticAMD" & nl, "/sys/firmware/efi/fw_platform_size": "64", "/sys/class/tpm/tpm0/tpm_version_major": "2",
+		"/usr/share/systemd/kbd-model-map": "##  consolelayout xlayout xmodel xvariant xoptions" & nl & "us us pc105 - terminate:ctrl_alt_bksp" & nl & "es es pc105 - terminate:ctrl_alt_bksp" & nl & "dvorak us pc105 dvorak terminate:ctrl_alt_bksp" & nl,
 		"/usr/share/bxos/factory/build-image.sh": "##!/bin/bash" & nl,
 		"/usr/share/bxos/factory/installer.env": "##  the live ISO's factory settings" & nl & "SNAP=2026/12/01" & nl & "PKG_URL=https://pkg.example.com/bxos" & nl & "TARGET=image" & nl & "bad key=x" & nl,
 		"/run/bxos-installer/user-pass": "s3cret pass" & nl,
@@ -212,6 +213,58 @@ state.failOn = "";
 testkit.check( "a failed recovery key: exit 6 at enroll, the output is not in the error", r.code == "failed" && r.data.failed == "enroll" && !find( "it broke", r.data.error ) );
 missing = liveSystem();
 testkit.check( "encrypted without the passphrase file: refused", find( "passphrase file", model( missing ).apply( answersFile( missing, encAns ), true ).message ) );
+
+// ---- review fixes: preflight, secret files, keyboard, cleanup on an exception ----
+root = liveSystem();
+fileWrite( root & "/run/bxos-installer/disk-pass", nl );
+calls = [];
+r = model( root ).apply( answersFile( root, encAns ), true );
+testkit.check( "an empty passphrase file is refused before anything touches the disk", r.code == "precondition" && find( "missing or empty", r.message ) && !has( "wipefs" ) && !has( "sfdisk" ) );
+root = liveSystem();
+fileWrite( root & "/run/bxos-installer/user-pass", "" );
+calls = [];
+r = model( root ).apply( answersFile( root, base ), true );
+testkit.check( "an empty password file is refused before anything touches the disk", r.code == "precondition" && find( "password file", r.message ) && !has( "sfdisk" ) );
+root = liveSystem();
+fileWrite( root & "/run/bxos-installer/disk-pass", "correct horse battery" );
+calls = [];
+r = model( root ).apply( answersFile( root, encAns ), true );
+testkit.check( "secret files are made fresh and root-only, and their result is checked", has( 'rm -f -- "$1" && umask 077 && : > "$1" && chmod 600 "$1" _ ' & root & "/run/bxos-installer/luks.key" ) && has( "_ " & root & "/run/bxos-installer/recovery-key" ) && has( "_ " & root & "/run/bxos-installer/chpasswd" ) );
+root = liveSystem();
+fileWrite( root & "/run/bxos-installer/disk-pass", "correct horse battery" );
+state.failOn = "chmod 600";
+r = model( root ).apply( answersFile( root, encAns ), true );
+state.failOn = "";
+testkit.check( "a secret file that cannot be prepared stops the step and writes nothing", r.code == "failed" && r.data.failed == "encrypt" && !fileExists( root & "/run/bxos-installer/luks.key" ) );
+clash = duplicate( encAns );
+clash.encryption.passphrase_file = "/run/bxos-installer/recovery-key";
+root = liveSystem();
+testkit.check( "an answers file may not name a file the installer makes", model( root ).apply( answersFile( root, clash ), true ).code == "usage" );
+clash2 = duplicate( base );
+clash2.account.password_file = "/run/bxos-installer/luks.key";
+testkit.check( "...for the password either", model( root ).apply( answersFile( root, clash2 ), true ).code == "usage" );
+m = model( liveSystem() );
+testkit.check( "console keymap: from kbd-model-map, with the variant", m.consoleKeymap( "us", "dvorak" ) == "dvorak" && m.consoleKeymap( "es" ) == "es" && m.consoleKeymap( "fr" ) == "fr" && m.consoleKeymap( "us", "colemak" ) == "" );
+dv = duplicate( encAns );
+dv.locale.keyboard = "us-dvorak";
+root = liveSystem();
+fileWrite( root & "/run/bxos-installer/disk-pass", "correct horse battery" );
+calls = [];
+r = model( root ).apply( answersFile( root, dv ), true );
+testkit.check( "us-dvorak: the initramfs and the console get the dvorak keymap", r.code == "ok" && has( "KEYMAP=dvorak TARGET=disk" ) && has( "--keymap=dvorak" ) );
+cm = duplicate( encAns );
+cm.locale.keyboard = "us-colemak";
+root = liveSystem();
+fileWrite( root & "/run/bxos-installer/disk-pass", "correct horse battery" );
+calls = [];
+r = model( root ).apply( answersFile( root, cm ), true );
+testkit.check( "encrypted with a keyboard no console keymap matches: refused before the disk is touched", r.code == "precondition" && find( "passphrase prompt", r.message ) && !has( "sfdisk" ) );
+root = liveSystem();
+fileWrite( root & "/run/bxos-installer/disk-pass", "correct horse battery" );
+calls = [];
+boom = function( e ) { if ( e.id == "account" && e.state == "running" ) throw( message = "the page went away" ); };
+r = model( root ).apply( answersFile( root, encAns ), true, boom );
+testkit.check( "an exception mid-install: exit 6 at that step, the disk closed, the recovery key and staged key deleted", r.code == "failed" && r.data.failed == "account" && has( "cryptsetup close bxos-root" ) && !fileExists( root & "/run/bxos-installer/recovery-key" ) && !fileExists( root & "/run/bxos-installer/luks.key" ) && r.data.recovery_key_file == "" );
 
 // ---- the command ----
 cmd = new bxos.commands.installer.Apply( "", "installer apply" ).describe();

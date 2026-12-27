@@ -93,12 +93,14 @@ crypttab_line() { echo "${ROOT_DEV##*/} UUID=$1 none $LUKS_OPTIONS"; }
 LUKS_HOOKS="base systemd autodetect microcode modconf kms keyboard sd-vconsole block sd-encrypt filesystems fsck"
 # boot_crypto: before the initramfs is built, the console keyboard (KEYMAP) and, for an encrypted root, crypttab.initramfs and its hooks
 boot_crypto() {
-	if [[ -n "$KEYMAP" ]]; then echo "KEYMAP=$KEYMAP" > "$mnt/etc/vconsole.conf"; fi
+	# called as `boot_crypto || return 1`, so set -e does not apply inside: every step checks its own result
+	if [[ -n "$KEYMAP" ]]; then echo "KEYMAP=$KEYMAP" > "$mnt/etc/vconsole.conf" || { echo "finish: vconsole.conf could not be written" >&2; return 1; }; fi
 	[[ -n "$LUKS_DEV" ]] || return 0
-	local u; u=$(blkid -s UUID -o value "$LUKS_DEV")
+	local u; u=$(blkid -s UUID -o value "$LUKS_DEV") || u=""
 	[[ -n "$u" ]] || { echo "finish: $LUKS_DEV has no LUKS UUID" >&2; return 1; }
-	crypttab_line "$u" > "$mnt/etc/crypttab.initramfs"; chmod 600 "$mnt/etc/crypttab.initramfs"
-	sed -i "s/^HOOKS=.*/HOOKS=($LUKS_HOOKS)/" "$mnt/etc/mkinitcpio.conf"
+	crypttab_line "$u" > "$mnt/etc/crypttab.initramfs" || { echo "finish: crypttab.initramfs could not be written" >&2; return 1; }
+	chmod 600 "$mnt/etc/crypttab.initramfs" || { echo "finish: crypttab.initramfs could not be made root-only" >&2; return 1; }
+	sed -i "s/^HOOKS=.*/HOOKS=($LUKS_HOOKS)/" "$mnt/etc/mkinitcpio.conf" || { echo "finish: mkinitcpio.conf could not be changed" >&2; return 1; }
 	grep -q "^HOOKS=($LUKS_HOOKS)$" "$mnt/etc/mkinitcpio.conf" || { echo "finish: mkinitcpio.conf has no HOOKS line to set" >&2; return 1; }
 	echo "finish: encrypted root, opened by the initramfs as ${ROOT_DEV##*/}"
 }

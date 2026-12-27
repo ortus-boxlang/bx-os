@@ -40,6 +40,10 @@ class extends="bxos.core.BaseModel" {
 		variables.events = [];
 		variables.lastOutput = "";
 		variables.recoveryKeySaved = false;
+		variables.luksOpen = false;
+		variables.released = false;
+		variables.progress = { ok: true, done: [], failed: "", error: "", current: "" };
+		variables.consoleKeymap = "";
 		return this;
 	}
 
@@ -385,7 +389,7 @@ class extends="bxos.core.BaseModel" {
 				{ argv: [ "mount", "-o", "compress=zstd,noatime,subvol=@", arguments.t.root, mnt ] },
 				{ argv: [ "mount", "-o", "compress=zstd,noatime,subvol=@home", arguments.t.root, mnt & "/home" ] },
 				{ argv: [ "mount", "-o", "compress=zstd,noatime,subvol=@log", arguments.t.root, mnt & "/var/log" ] },
-				{ argv: [ "systemd-firstboot", "--root=" & mnt, "--force", "--locale=" & a.locale.language, "--keymap=" & kb.layout, "--timezone=" & a.locale.timezone, "--hostname=" & a.hostname ] }
+				{ argv: [ "systemd-firstboot", "--root=" & mnt, "--force", "--locale=" & a.locale.language, "--keymap=" & ( len( variables.consoleKeymap ) ? variables.consoleKeymap : kb.layout ), "--timezone=" & a.locale.timezone, "--hostname=" & a.hostname ] }
 			] );
 		if ( len( err ) ) return err;
 		// the language: on in locale.gen ("xx_YY.UTF-8 UTF-8"; a leading # means off), then locale-gen
@@ -439,6 +443,66 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
+	 * Makes an empty file only root can read, for a secret: any file already there is removed first (so no old, wider mode is kept),
+	 * then it is made under umask 077 and set to 0600.
+	 *
+	 * @param path The path under the secret folder.
+	 *
+	 * @return True when the file is ready to be written.
+	 */
+	boolean function secretFile( required string path ) {
+		var r = variables.proc.exec( [ "sh", "-c", 'rm -f -- "$1" && umask 077 && : > "$1" && chmod 600 "$1"', "_", at( arguments.path ) ], 10 );
+		return r.exitCode == 0 && !( r.timeout ?: false );
+	}
+
+	/**
+	 * Reads a secret file's first line, without its line break.
+	 *
+	 * @param path The secret file.
+	 *
+	 * @return The secret, or "" when the file is missing, unreadable or empty.
+	 */
+	string function readSecret( required string path ) {
+		try {
+			var f = at( arguments.path );
+			return fileExists( f ) ? listFirst( fileRead( f ), chr( 10 ) & chr( 13 ) ) : "";
+		} catch ( any e ) {
+			return "";
+		}
+	}
+
+	/**
+	 * The files apply makes under the secret folder: an answers file may not name one of them.
+	 *
+	 * @return The paths.
+	 */
+	array function ownFiles() { return [ keyFile(), recoveryKeyFile(), secretDir() & "/chpasswd", secretDir() & "/partitions.sfdisk" ]; }
+
+	/**
+	 * The console keymap for an XKB layout and variant, from systemd's kbd-model-map (the table localectl uses): its first column is the
+	 * console keymap, the second the XKB layout, the fourth the XKB variant ("-" for none).
+	 *
+	 * @param layout The XKB layout, such as us.
+	 * @param variant The XKB variant, such as dvorak, or "".
+	 *
+	 * @return The console keymap; with no variant and no row, the layout itself (most console keymaps share the layout's name); with a
+	 *   variant and no row, "".
+	 */
+	string function consoleKeymap( required string layout, string variant = "" ) {
+		var want = len( arguments.variant ) ? arguments.variant : "-";
+		var mapFile = at( "/usr/share/systemd/kbd-model-map" );
+		if ( fileExists( mapFile ) ) {
+			for ( var line in listToArray( fileRead( mapFile ), chr( 10 ) ) ) {
+				var t = trim( line );
+				if ( !len( t ) || left( t, 1 ) == "##" ) continue;
+				var cols = listToArray( t, " " & chr( 9 ) );
+				if ( cols.len() >= 4 && cols[ 2 ] == arguments.layout && cols[ 4 ] == want ) return cols[ 1 ];
+			}
+		}
+		return len( arguments.variant ) ? "" : arguments.layout;
+	}
+
+	/**
 	 * Stages the passphrase for cryptsetup and systemd-cryptenroll: its first line, without the line break (a key file is read byte for
 	 * byte, and the prompt at boot has no line break), in a root-only file.
 	 *
@@ -449,10 +513,10 @@ class extends="bxos.core.BaseModel" {
 	string function stageKey( required string passphraseFile ) {
 		var src = at( arguments.passphraseFile );
 		if ( !fileExists( src ) ) return "the passphrase file " & arguments.passphraseFile & " is missing";
-		var pass = listFirst( fileRead( src ), chr( 10 ) & chr( 13 ) );
+		var pass = readSecret( arguments.passphraseFile );
 		if ( !len( pass ) ) return "the passphrase file " & arguments.passphraseFile & " is empty";
+		if ( !secretFile( keyFile() ) ) return "the passphrase could not be staged";
 		try {
-			variables.proc.exec( [ "sh", "-c", 'umask 077; : > "$1"', "_", keyFile() ], 10 );
 			fileWrite( at( keyFile() ), pass );
 		} catch ( any e ) {
 			return "the passphrase could not be staged";
@@ -471,10 +535,11 @@ class extends="bxos.core.BaseModel" {
 	string function encryptStep( required struct answers, required struct t ) {
 		var err = stageKey( arguments.answers.encryption.passphrase_file );
 		if ( len( err ) ) return err;
-		return runAll( [
-				{ argv: [ "cryptsetup", "luksFormat", "--type", "luks2", "--batch-mode", "--key-file", keyFile(), arguments.t.luks ], timeout: 300 },
-				{ argv: [ "cryptsetup", "open", "--key-file", keyFile(), arguments.t.luks, mapperName() ], timeout: 120 }
-			] );
+		err = runCommand( [ "cryptsetup", "luksFormat", "--type", "luks2", "--batch-mode", "--key-file", keyFile(), arguments.t.luks ], 300 );
+		if ( len( err ) ) return err;
+		err = runCommand( [ "cryptsetup", "open", "--key-file", keyFile(), arguments.t.luks, mapperName() ], 120 );
+		if ( !len( err ) ) variables.luksOpen = true;
+		return err;
 	}
 
 	/**
@@ -498,8 +563,8 @@ class extends="bxos.core.BaseModel" {
 		var key = recoveryKeyIn( variables.lastOutput );
 		variables.lastOutput = "";
 		if ( !len( key ) ) return "systemd-cryptenroll gave no recovery key";
+		if ( !secretFile( recoveryKeyFile() ) ) return "the recovery key could not be saved";
 		try {
-			variables.proc.exec( [ "sh", "-c", 'umask 077; : > "$1"', "_", recoveryKeyFile() ], 10 );
 			fileWrite( at( recoveryKeyFile() ), key & chr( 10 ) );
 		} catch ( any e ) {
 			return "the recovery key could not be saved";
@@ -517,12 +582,11 @@ class extends="bxos.core.BaseModel" {
 	 * @return "" or what went wrong (never the password).
 	 */
 	string function passwordStep( required string user, required string passwordFile ) {
-		var src = at( arguments.passwordFile );
-		if ( !fileExists( src ) ) return "the password file " & arguments.passwordFile & " is missing";
-		var pw = listFirst( fileRead( src ), chr( 10 ) & chr( 13 ) );
+		var pw = readSecret( arguments.passwordFile );
+		if ( !len( pw ) ) return "the password file " & arguments.passwordFile & " is missing or empty";
 		var staged = secretDir() & "/chpasswd";
 		try {
-			variables.proc.exec( [ "sh", "-c", 'umask 077; : > "$1"', "_", staged ], 10 );
+			if ( !secretFile( staged ) ) return "the password could not be staged";
 			fileWrite( at( staged ), arguments.user & ":" & pw & chr( 10 ) );
 			return runCommand( [ "sh", "-c", 'arch-chroot "$1" chpasswd < "$2"', "_", mountDir(), staged ], 60 );
 		} finally {
@@ -574,6 +638,21 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
+	 * Leaves nothing of the new system in use after a failure: unmounts it and closes the encrypted root if apply opened it.
+	 *
+	 * @return Nothing.
+	 */
+	function releaseTarget() {
+		if ( variables.released ) return;
+		variables.released = true;
+		variables.proc.exec( [ "umount", "-R", mountDir() ], 60 );
+		if ( variables.luksOpen ) {
+			variables.proc.exec( [ "cryptsetup", "close", mapperName() ], 60 );
+			variables.luksOpen = false;
+		}
+	}
+
+	/**
 	 * Runs the plan's steps in order and stops at the first that fails.
 	 *
 	 * @param plan The plan.
@@ -583,16 +662,17 @@ class extends="bxos.core.BaseModel" {
 	 * @return { ok, done: [ step ids ], failed: step id or "", error }.
 	 */
 	struct function runSteps( required struct plan, required struct answers, listener = "" ) {
-		var res = { ok: true, done: [], failed: "", error: "" };
+		var res = variables.progress;
 		var t = targets( arguments.plan );
 		var settings = {};
 		if ( fileExists( at( factoryEnvFile() ) ) ) settings = parseEnv( fileRead( at( factoryEnvFile() ) ) );
-		var keymap = keyboard( arguments.answers.locale.keyboard ).layout;
+		var keymap = variables.consoleKeymap;
 		var phases = { base: [ "base", 3600 ], install: [ "install", 10800 ], skel: [ "skel", 3600 ], bootloader: [ "finish", 3600 ] };
 		var n = arguments.plan.steps.len();
 		var i = 0;
 		for ( var s in arguments.plan.steps ) {
 			i++;
+			res.current = s.id;
 			emit( arguments.listener, s.id, "running", ( i - 1 ) / n, s.title );
 			var err = "";
 			if ( s.id == "partition" ) err = partitionStep( arguments.plan );
@@ -605,7 +685,10 @@ class extends="bxos.core.BaseModel" {
 			else if ( s.id == "finish" ) err = finishStep();
 			else if ( s.id == "unmount" ) {
 				err = runAll( [ { argv: [ "sync" ], optional: true }, { argv: [ "umount", "-R", mountDir() ] } ] );
-				if ( !len( err ) && len( t.luks ) ) err = runCommand( [ "cryptsetup", "close", mapperName() ], 60 );
+				if ( !len( err ) && variables.luksOpen ) {
+					err = runCommand( [ "cryptsetup", "close", mapperName() ], 60 );
+					if ( !len( err ) ) variables.luksOpen = false;
+				}
 			}
 			else err = "this installer cannot run the step " & s.id & " yet";
 			if ( len( err ) ) {
@@ -614,8 +697,7 @@ class extends="bxos.core.BaseModel" {
 				res.failed = s.id;
 				res.error = err;
 				// leave nothing mounted (the disk stays as far as it got; the answer says what was changed)
-				variables.proc.exec( [ "umount", "-R", mountDir() ], 60 );
-				if ( len( t.luks ) ) variables.proc.exec( [ "cryptsetup", "close", mapperName() ], 60 );
+				releaseTarget();
 				return res;
 			}
 			res.done.append( s.id );
@@ -638,6 +720,9 @@ class extends="bxos.core.BaseModel" {
 		if ( !read.ok ) return variables.out.usage( "the answers file has problems: " & read.errors.toList( "; " ) );
 		var a = read.answers;
 		if ( reFind( "[:#chr( 10 )##chr( 13 )#]", a.account.name ) ) return variables.out.usage( "account.name cannot hold a colon or a line break" );
+		for ( var own in ownFiles() ) {
+			if ( a.account.password_file == own || ( a.encryption.passphrase_file ?: "" ) == own ) return variables.out.usage( own & " is a file the installer makes: name another file for the password or passphrase" );
+		}
 		var planner = new bxos.models.installer.InstallerPlan( variables.runner, variables.root );
 		if ( !planner.isLive() ) return variables.out.precondition( "not a live installer system: start the BxOS installer from its USB stick" );
 		if ( a.encryption.enabled && arrayFind( a.encryption.unlock, "fido2" ) ) {
@@ -658,19 +743,35 @@ class extends="bxos.core.BaseModel" {
 		}
 		if ( !variables.proc.isRoot() ) return variables.out.precondition( "the installer runs as root" );
 		if ( !fileExists( at( factory() ) ) ) return variables.out.precondition( "the image factory is missing (" & factory() & ")" );
-		if ( !fileExists( at( a.account.password_file ) ) ) return variables.out.precondition( "the password file " & a.account.password_file & " is missing" );
-		if ( p.encrypted && !fileExists( at( a.encryption.passphrase_file ) ) ) return variables.out.precondition( "the passphrase file " & a.encryption.passphrase_file & " is missing" );
+		if ( !len( readSecret( a.account.password_file ) ) ) return variables.out.precondition( "the password file " & a.account.password_file & " is missing or empty" );
+		if ( p.encrypted && !len( readSecret( a.encryption.passphrase_file ) ) ) return variables.out.precondition( "the passphrase file " & a.encryption.passphrase_file & " is missing or empty" );
+		var kb = keyboard( a.locale.keyboard );
+		variables.consoleKeymap = consoleKeymap( kb.layout, kb.variant );
+		if ( !len( variables.consoleKeymap ) ) {
+			if ( p.encrypted ) return variables.out.precondition( "no console keyboard matches " & a.locale.keyboard & ", so the disk passphrase prompt at boot would use another layout: choose a keyboard without a variant, or turn encryption off" );
+			variables.consoleKeymap = kb.layout;
+		}
 		logLine( "install on " & p.disk & " (" & p.mode & ", " & p.profile & ")" );
-		var res = {};
+		var res = variables.progress;
 		try {
 			res = runSteps( p, a, arguments.listener );
+		} catch ( any e ) {
+			res = variables.progress;
+			res.ok = false;
+			if ( !len( res.failed ) ) res.failed = len( res.current ) ? res.current : "install";
+			if ( !len( res.error ) ) res.error = e.message;
+			logLine( "stopped: " & e.message );
 		} finally {
 			cleanupSecrets( a );
+			if ( !variables.progress.ok || !res.ok ) {
+				releaseTarget();
+				// the disk did not get a working system, so its recovery key is no use
+				try { if ( fileExists( at( recoveryKeyFile() ) ) ) fileDelete( at( recoveryKeyFile() ) ); } catch ( any ignored ) {}
+				variables.recoveryKeySaved = false;
+			}
 		}
 		var data = { plan: p, done: res.done, failed: res.failed, error: res.error, log: logFile(), events: variables.events, recovery_key_file: "" };
 		if ( !res.ok ) {
-			// the disk did not get a working system, so its recovery key is no use
-			try { if ( fileExists( at( recoveryKeyFile() ) ) ) fileDelete( at( recoveryKeyFile() ) ); } catch ( any ignored ) {}
 			var changed = res.done.filter( function( id ) { return listFind( "partition,format,encrypt,base,install,skel,bootloader,enroll,account", id ); } );
 			return variables.out.say( "failed", data, false, [
 					"error: the step " & res.failed & " failed: " & res.error,

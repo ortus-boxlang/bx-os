@@ -45,4 +45,9 @@ grep -q '^HOOKS=(base systemd autodetect microcode modconf kms keyboard sd-vcons
 fake2="$tmp/m2"; mkdir -p "$fake2/etc"; printf 'HOOKS=(base udev block filesystems)\n' > "$fake2/etc/mkinitcpio.conf"
 (FACTORY_LIB=1 SRC="$root" OUT="$tmp" . "$root/try/factory/build-image.sh"; mnt=$fake2; KEYMAP=us; boot_crypto >/dev/null) || fail 'boot_crypto without LUKS failed'
 [[ ! -e "$fake2/etc/crypttab.initramfs" ]] && grep -q '^HOOKS=(base udev block filesystems)$' "$fake2/etc/mkinitcpio.conf" || fail 'an unencrypted root keeps its hooks'
+# a write that fails stops boot_crypto (it runs as `boot_crypto || return 1`, where set -e does not apply)
+fake3="$tmp/m3"; mkdir -p "$fake3"
+(FACTORY_LIB=1 SRC="$root" OUT="$tmp" . "$root/try/factory/build-image.sh"; mnt=$fake3; KEYMAP=es; boot_crypto) >/dev/null 2>&1 && fail 'boot_crypto fails when vconsole.conf cannot be written (no /etc)'
+mkdir -p "$fake3/etc"
+(FACTORY_LIB=1 SRC="$root" OUT="$tmp" . "$root/try/factory/build-image.sh"; mnt=$fake3; blkid() { echo u; }; TARGET=disk ROOT_DEV=/dev/mapper/bxos-root LUKS_DEV=/dev/vdb2; chmod() { return 1; }; boot_crypto) >/dev/null 2>&1 && fail 'boot_crypto fails when crypttab.initramfs cannot be made root-only'
 echo 'factory target tests passed'
