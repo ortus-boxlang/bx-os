@@ -14,7 +14,7 @@ Output (committed, embedded in the binary as resources, installed to ~/.local/sh
     assets/icons/theme/src/small/NAME.svg         the 16 and 22 px drawing: bold glyph, darker tile, less glow (source for those PNGs, not installed)
     assets/icons/theme/manifest.json              names, sizes and glyphs (read by the renderer and the tests)
 The glyphs are Phosphor Icons (MIT, https://github.com/phosphor-icons/core), vendored in assets/icons/phosphor/ (duotone for 24 px and up,
-bold for 16 and 22 px). `bxos` and `bxos-grid` are the existing BxOS laptop (assets/icons/bxos*.svg) and the Launchpad grid plate.
+bold for 16 and 22 px). `bxos` and `bxos-grid` are the BxOS icon (assets/icons/bxos.svg, from the logo package) and the Launchpad grid plate.
 Fetching a glyph: curl -O https://raw.githubusercontent.com/phosphor-icons/core/main/assets/duotone/NAME-duotone.svg (and .../bold/NAME-bold.svg)."""
 import json, math, os, re, subprocess, sys
 
@@ -82,7 +82,7 @@ ICONS = [
 ]
 # existing artwork reused as it is: name -> (scalable source, small source, where)
 REUSED = {
-	'bxos': ('assets/icons/bxos.svg', 'assets/icons/bxos-small.svg', 'apps'),
+	'bxos': ('assets/icons/bxos.svg', 'assets/icons/bxos.svg', 'apps'),
 	'bxos-grid': ('assets/icons/plates/bxos-grid.svg', 'assets/icons/plates/bxos-grid.svg', 'apps'),
 }
 

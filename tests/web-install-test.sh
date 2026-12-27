@@ -43,7 +43,7 @@ code() { set +e; run "$@" >/dev/null 2>&1; local c=$?; set -e; echo "$c"; }
 
 # the banner, the wordmark and the tagline; a dry run downloads nothing
 out="$(run --dry-run --yes 2>&1)"
-[[ "$out" == *'██╔══██╗ ██╗  ██╗'* && "$out" == *'Your dev OS. Beautiful by default.'* && "$out" == *'Powered by BoxLang'* ]] || fail 'banner'
+[[ "$out" == *'██╔══██╗ ██╗  ██╗'* && "$out" == *'The AI-First Developer OS'* && "$out" == *'Powered by BoxLang'* ]] || fail 'banner'
 [[ ! -s "$LOG" ]] || fail 'a dry run did something'
 # bad arguments
 [[ "$(code --channel nightly)" == 1 ]] || fail 'a bad channel is refused'

@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/brand/bxos-banner.png" alt="BxOS, your dev OS, beautiful by default." width="720"></p>
+<p align="center"><img src="docs/brand/bxos-banner.png" alt="BxOS, the AI-first developer OS." width="720"></p>
 
 # BxOS
 
@@ -8,7 +8,7 @@ BxOS turns a fresh Linux install into a polished developer OS: a themed desktop,
 
 **Supported: CachyOS, Arch Linux, openSUSE Tumbleweed and Slowroll, Ubuntu 26.04 LTS and Debian 13.** See [Distributions](docs/start/distributions.md) for what each one offers.
 
-> **Your dev OS. Beautiful by default.**
+> **The AI-First Developer OS**
 
 One command installs the toolchains, the desktop and your apps, then a setup wizard configures the rest. The desktop is BxOS's own shell, built on Hyprland and Noctalia.
 
