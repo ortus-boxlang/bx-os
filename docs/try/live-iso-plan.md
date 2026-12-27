@@ -81,6 +81,18 @@ The factory refactor behind it:
 - aarch64: archiso is not in the Arch Linux ARM repositories.
 - Not covered: FIDO2 (no key in CI), the live desktop, Plymouth, screenshots.
 
+## I7-0 findings (2026-12-27, PR 191)
+
+- x86_64 (ubuntu-latest, KVM works): the desktop ISO (releng plus Hyprland 0.57, `noctalia` 5.8 from Arch's own repositories, Quickshell, foot, Plymouth, Limine, TPM2, NTFS and btrfs tools, sbctl) is 1459 MiB, built in 12 min.
+- Live boot under OVMF with swtpm: the probe runs at 23 s, Hyprland at 32 s, Noctalia right after (its first-run welcome shows), about 750 MiB used of 4 GiB. Rendering is llvmpipe (no glamor), fine for CI.
+- fw_cfg: `-fw_cfg name=opt/bxos/answers,string=...` reads back from `/sys/firmware/qemu_fw_cfg/by_name/opt/bxos/answers/raw`. `/dev/tpmrm0` and the EFI variables are there.
+- `efibootmgr --create` works on OVMF. With a QEMU boot order (any `bootindex`), the firmware drops Boot#### entries for devices not in that order, so the disk needs a `bootindex` too, or the entry is gone on the next boot.
+- Hyprland 0.55+ reads `hyprland.lua` only; the live session needs the Lua config (BxOS's template form).
+- Serial reports: write each line to the serial port, opened again per line (the serial login prompt hangs the port up once).
+- aarch64 (ubuntu-24.04-arm): no `/dev/kvm`, so TCG. archiso 92 and mkinitcpio-archiso (arch `any`) install on Arch Linux ARM from Arch's own mirror; with `linux-aarch64` and a hook that copies `/boot/Image` to `/boot/vmlinuz-linux`, the ISO builds in 11 min (1350 MiB). `ghostty-terminfo` and `stubble` are not in Arch Linux ARM. The kernel boots in about 30 s under TCG.
+- aarch64 first boot panicked: releng packs the image with `-Xbcj x86,arm64` and Arch Linux ARM's kernel cannot decode the x86 blocks. The spike now uses `-Xbcj arm64` there; the live desktop on aarch64 is still to be seen.
+- The codeberg 429 block (ghostty's Zig dependencies) can fail job 7 on aarch64; it passed on a later run.
+
 ## Decisions (owner, 2026-12-26)
 
 1. Engine: our own `bxos installer`. For reference, Omarchy's ISO runs its "Configurator", a front end to `archinstall` (Python), which lays down base Arch; then the Omarchy installer adds its packages from a mirror bundled on the ISO, in a chroot.
