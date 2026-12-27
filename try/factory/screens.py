@@ -14,8 +14,9 @@
 # agent's socket is active when QEMU has SPICE, and the session hook ran. It also checks bxos-try (docs/try/guest-package.md) as the Try app
 # would use it: the host settings arrive as the bxostry.host credential (SMBIOS type 11) and land in /run/bxos-try/host.json, and the
 # status port says hello and sends the status report. The results go to OUTDIR/guest.json.
-# Needs qemu-system-x86_64, OVMF, python3-pil and ffmpeg. Exit 0 when it got to the last page and every guest check passed, 1 otherwise.
-import base64, json, os, shutil, socket, subprocess, sys, threading, time
+# Needs qemu-system-x86_64, OVMF, python3-pil and ffmpeg. Exit 0 when it got to the last page, every guest check passed and the
+# recorded audio (OUTDIR/audio.wav) holds the startup sound, 1 otherwise.
+import array, base64, json, os, shutil, socket, subprocess, sys, threading, time, wave
 from PIL import Image, ImageChops, ImageStat
 
 W, H = 1280, 800
@@ -183,6 +184,27 @@ def try_checks(g, status_path, check):
 		check("bxos-try status port: the report arrives", bool(st) and bool(st.get("kernel", {}).get("running")) and "status" in st.get("ports", []), json.dumps(st))
 	code, text = g.run(["/usr/bin/bxos-try", "status", "--json"])
 	check("bxos-try status --json lists the status port", code == 0 and '"status"' in text, text)
+
+
+def startup_sound(path):
+	"""The startup sound check (setup sounds): the guest's audio, recorded by QEMU's wav backend, holds sound and not only silence.
+
+	Returns (passed, detail)."""
+	try:
+		with wave.open(path, "rb") as w:
+			if w.getsampwidth() != 2:
+				return False, "the recording is not 16-bit (%d bytes a sample)" % w.getsampwidth()
+			frames, rate = w.getnframes(), w.getframerate()
+			samples = array.array("h", w.readframes(frames))
+	except (OSError, EOFError, wave.Error) as e:
+		return False, "no recording: %s" % e
+	if sys.byteorder == "big":
+		samples.byteswap()
+	peak = max((abs(v) for v in samples), default=0)
+	loud = sum(1 for v in samples if abs(v) > 1000)
+	detail = "%.1f s recorded, peak %d, %d loud samples" % (frames / float(rate or 1), peak, loud)
+	# startup.wav is about 2 s at -3 dB: well over a tenth of a second of samples above 1000 means it played
+	return loud > rate * w.getnchannels() // 10, detail
 
 
 def guest_checks(qga_path, token, spice, out, status_path=None):
@@ -384,6 +406,8 @@ def main():
 		"-drive", f"file={image},format=raw,if=virtio,snapshot=on", "-device", "virtio-vga", "-display", "none",
 		"-device", "qemu-xhci", "-device", "usb-tablet", "-netdev", "user,id=n0", "-device", "virtio-net-pci,netdev=n0",
 		"-serial", f"file:{os.path.join(out, 'serial.log')}", "-qmp", f"unix:{qmp_path},server=on,wait=off",
+		# a sound card whose output QEMU writes to a WAV, for the startup sound check
+		"-audiodev", f"wav,id=snd0,path={os.path.join(out, 'audio.wav')}", "-device", "intel-hda", "-device", "hda-output,audiodev=snd0",
 	] + guest)
 	q = Qmp(qmp_path)
 	stop = threading.Event()
@@ -469,7 +493,9 @@ def main():
 			subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-framerate", "2", "-start_number", str(tour_from), "-i", os.path.join(frames, "f%05d.png"),
 							"-vf", "format=yuv420p", "-c:v", "libx264", os.path.join(out, "security.mp4")])
 		shutil.rmtree(work, ignore_errors=True)
-	return 0 if ok and guest_ok else 1
+	sound_ok, detail = startup_sound(os.path.join(out, "audio.wav"))
+	print("startup sound: %s %s" % ("ok  " if sound_ok else "FAIL", detail))
+	return 0 if ok and guest_ok and sound_ok else 1
 
 
 if __name__ == "__main__":
