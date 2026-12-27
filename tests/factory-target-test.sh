@@ -24,4 +24,25 @@ for bad in "TARGET=disk" "TARGET=disk ESP_DEV=/dev/vdb1" "TARGET=disk ESP_DEV=/d
 	no env $bad bash -c "$(declare -f blocks); root=$root tmp=$tmp; blocks check_inputs"
 done
 ok env EXTRA_PKGS="intel-ucode vulkan-intel" KERNEL_OPTIONS="intel_iommu=on iommu=pt pm_async=off" bash -c "$(declare -f load); root=$root tmp=$tmp; load check_inputs"
+# an encrypted root: LUKS_DEV is the partition, ROOT_DEV the opened mapper; the crypttab line names it and carries the options
+export BLOCKS="/dev/vdb1 /dev/vdb2 /dev/mapper/bxos-root"
+ok env TARGET=disk ESP_DEV=/dev/vdb1 ROOT_DEV=/dev/mapper/bxos-root LUKS_DEV=/dev/vdb2 LUKS_OPTIONS=tpm2-device=auto,discard KEYMAP=es bash -c "$(declare -f blocks); root=$root tmp=$tmp; blocks check_inputs"
+[[ "$(ROOT_DEV=/dev/mapper/bxos-root blocks crypttab_line 1234-abcd)" == "bxos-root UUID=1234-abcd none discard" ]] || fail "crypttab line: $(ROOT_DEV=/dev/mapper/bxos-root blocks crypttab_line 1234-abcd)"
+[[ "$(ROOT_DEV=/dev/mapper/bxos-root LUKS_OPTIONS=tpm2-device=auto,discard blocks crypttab_line u)" == "bxos-root UUID=u none tpm2-device=auto,discard" ]] || fail 'crypttab line with the TPM'
+hooks=$(FACTORY_LIB=1 SRC="$root" OUT="$tmp" . "$root/try/factory/build-image.sh"; echo "$LUKS_HOOKS")
+[[ "$hooks" == *"sd-vconsole block sd-encrypt filesystems"* ]] || fail "the encrypted hooks ask with the console keyboard, then open the disk: $hooks"
+for bad in "LUKS_DEV=/dev/vdb2" "TARGET=disk ESP_DEV=/dev/vdb1 ROOT_DEV=/dev/vdb2 LUKS_DEV=/dev/vdb2" "TARGET=disk ESP_DEV=/dev/vdb1 ROOT_DEV=/dev/mapper/bxos-root LUKS_DEV=/dev/vdb9" \
+	"TARGET=disk ESP_DEV=/dev/vdb1 ROOT_DEV=/dev/mapper/bxos-root LUKS_DEV=/dev/vdb1" "TARGET=disk ESP_DEV=/dev/vdb1 ROOT_DEV=/dev/mapper/bxos-root LUKS_DEV=/dev/vdb2 LUKS_OPTIONS=a;b" "KEYMAP=es;id"; do
+	no env $bad bash -c "$(declare -f blocks); root=$root tmp=$tmp; blocks check_inputs"
+done
+# boot_crypto writes the keyboard, the crypttab line and the hooks into a fake mounted system
+fake="$tmp/m"; mkdir -p "$fake/etc"; printf 'MODULES=()\nHOOKS=(base udev autodetect modconf block filesystems fsck)\n' > "$fake/etc/mkinitcpio.conf"
+(FACTORY_LIB=1 SRC="$root" OUT="$tmp" . "$root/try/factory/build-image.sh"; mnt=$fake; blkid() { echo 1234-abcd; }; TARGET=disk ROOT_DEV=/dev/mapper/bxos-root LUKS_DEV=/dev/vdb2 KEYMAP=es; boot_crypto >/dev/null) || fail 'boot_crypto failed'
+[[ "$(cat "$fake/etc/vconsole.conf")" == "KEYMAP=es" ]] || fail 'the console keyboard is written'
+[[ "$(cat "$fake/etc/crypttab.initramfs")" == "bxos-root UUID=1234-abcd none discard" ]] || fail 'crypttab.initramfs is written'
+grep -q '^HOOKS=(base systemd autodetect microcode modconf kms keyboard sd-vconsole block sd-encrypt filesystems fsck)$' "$fake/etc/mkinitcpio.conf" || fail "the hooks: $(grep HOOKS "$fake/etc/mkinitcpio.conf")"
+# no LUKS_DEV: only the keyboard, the hooks stay as they were
+fake2="$tmp/m2"; mkdir -p "$fake2/etc"; printf 'HOOKS=(base udev block filesystems)\n' > "$fake2/etc/mkinitcpio.conf"
+(FACTORY_LIB=1 SRC="$root" OUT="$tmp" . "$root/try/factory/build-image.sh"; mnt=$fake2; KEYMAP=us; boot_crypto >/dev/null) || fail 'boot_crypto without LUKS failed'
+[[ ! -e "$fake2/etc/crypttab.initramfs" ]] && grep -q '^HOOKS=(base udev block filesystems)$' "$fake2/etc/mkinitcpio.conf" || fail 'an unencrypted root keeps its hooks'
 echo 'factory target tests passed'

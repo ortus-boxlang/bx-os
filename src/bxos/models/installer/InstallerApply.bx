@@ -11,7 +11,9 @@
  *               screen is turned off (the password reaches chpasswd from a root-only file, never on a command line)
  *   finish      the live system's Wi-Fi networks and the install log are copied in
  *   unmount     the new system is unmounted
- * The secret files under /run/bxos-installer/ are deleted when it ends, done or failed. Disk encryption is refused for now (I4).
+ * The secret files under /run/bxos-installer/ are deleted when it ends, done or failed. An encrypted root (I4) is LUKS2, opened as
+ * /dev/mapper/bxos-root for the factory, bound to the TPM (PCR 7) when asked, with a recovery key saved root-only for the pages to show.
+ * A security key (FIDO2) is refused for now: it is added after install.
  *
  * Paths can be moved for tests: root (a fixture folder every system file is read and written under), BXOS_FACTORY, BXOS_FACTORY_ENV,
  * BXOS_SRC and BXOS_INSTALLER_MNT. It reports results and events and never prints or exits; bxos.commands.installer.Apply prints.
@@ -36,6 +38,8 @@ class extends="bxos.core.BaseModel" {
 		variables.proc = new bxos.util.Proc( arguments.runner );
 		variables.environ = isObject( arguments.env ) ? arguments.env : new bxos.util.Env();
 		variables.events = [];
+		variables.lastOutput = "";
+		variables.recoveryKeySaved = false;
 		return this;
 	}
 
@@ -140,12 +144,48 @@ class extends="bxos.core.BaseModel" {
 	 *
 	 * @param plan The plan.
 	 *
-	 * @return { esp, root, espNew }: devices such as /dev/nvme0n1p1.
+	 * @return { esp, root, espNew, luks }: devices such as /dev/nvme0n1p1. With an encrypted root, luks is its partition and root the
+	 *   opened /dev/mapper/bxos-root; otherwise luks is "".
 	 */
 	struct function targets( required struct plan ) {
 		var esp = arguments.plan.partitions_after.filter( function( p ) { return p.role == "esp"; } )[ 1 ];
 		var root = arguments.plan.partitions_after.filter( function( p ) { return p.role == "root"; } )[ 1 ];
-		return { esp: partDevice( arguments.plan.disk, esp.number ), root: partDevice( arguments.plan.disk, root.number ), espNew: !esp.keep };
+		var part = partDevice( arguments.plan.disk, root.number );
+		var enc = root.encrypted ?: false;
+		return { esp: partDevice( arguments.plan.disk, esp.number ), root: enc ? "/dev/mapper/" & mapperName() : part, espNew: !esp.keep, luks: enc ? part : "" };
+	}
+
+	/**
+	 * The name the encrypted root is opened under, on the live system and by the new system's initramfs.
+	 *
+	 * @return bxos-root.
+	 */
+	string function mapperName() { return "bxos-root"; }
+
+	/**
+	 * Where the passphrase is staged for cryptsetup and systemd-cryptenroll: the text without its line break, root-only.
+	 *
+	 * @return The path under the secret folder.
+	 */
+	string function keyFile() { return secretDir() & "/luks.key"; }
+
+	/**
+	 * Where the recovery key is saved for the installer pages to show (root-only, on the live system's tmpfs, gone at reboot).
+	 *
+	 * @return The path under the secret folder.
+	 */
+	string function recoveryKeyFile() { return secretDir() & "/recovery-key"; }
+
+	/**
+	 * Finds the recovery key in systemd-cryptenroll's output: 8 groups of 8 letters joined by dashes.
+	 *
+	 * @param text The command's output.
+	 *
+	 * @return The key, or "" when there is none.
+	 */
+	string function recoveryKeyIn( required string text ) {
+		var m = reMatch( "(?m)^[a-z]{8}(-[a-z]{8}){7}$", arguments.text );
+		return m.len() ? m[ 1 ] : "";
 	}
 
 	/**
@@ -156,7 +196,7 @@ class extends="bxos.core.BaseModel" {
 	 * @return A struct of KEY: VALUE.
 	 */
 	struct function parseEnv( required string text ) {
-		var own = [ "TARGET", "EDITION", "ESP_DEV", "ROOT_DEV", "ESP_FORMAT", "EXTRA_PKGS", "KERNEL_OPTIONS", "OUT", "SRC", "BXOS_BINARY" ];
+		var own = [ "TARGET", "EDITION", "ESP_DEV", "ROOT_DEV", "ESP_FORMAT", "EXTRA_PKGS", "KERNEL_OPTIONS", "OUT", "SRC", "BXOS_BINARY", "LUKS_DEV", "LUKS_OPTIONS", "KEYMAP" ];
 		var out = {};
 		for ( var line in listToArray( arguments.text, chr( 10 ) ) ) {
 			var t = trim( line );
@@ -175,15 +215,22 @@ class extends="bxos.core.BaseModel" {
 	 * @param plan The plan (packages, kernel options).
 	 * @param t From targets().
 	 * @param settings From parseEnv() (the live ISO's factory settings).
+	 * @param keymap The console keyboard for the passphrase prompt and the console, or "".
 	 *
-	 * @return The argv: env KEY=VALUE... bash FACTORY PHASE.
+	 * @return The argv: env KEY=VALUE... bash FACTORY PHASE. An encrypted root adds LUKS_DEV, LUKS_OPTIONS (the TPM is tried at boot
+	 *   when it is one of the unlock methods) and cryptsetup to the packages (the factory's pacstrap does not have it).
 	 */
-	array function factoryArgv( required string phase, required struct plan, required struct t, struct settings = {} ) {
+	array function factoryArgv( required string phase, required struct plan, required struct t, struct settings = {}, string keymap = "" ) {
 		var argv = [ "env" ];
 		for ( var k in arguments.settings ) argv.append( k & "=" & arguments.settings[ k ] );
+		if ( len( arguments.t.luks ?: "" ) ) {
+			argv.append( "LUKS_DEV=" & arguments.t.luks );
+			argv.append( "LUKS_OPTIONS=" & ( arrayFind( arguments.plan.unlock ?: [], "tpm2" ) ? "tpm2-device=auto,discard" : "discard" ) );
+		}
+		if ( len( arguments.keymap ) ) argv.append( "KEYMAP=" & arguments.keymap );
 		argv.append( [
 				"TARGET=disk", "EDITION=iso", "ESP_DEV=" & arguments.t.esp, "ROOT_DEV=" & arguments.t.root, "ESP_FORMAT=0",
-				"EXTRA_PKGS=" & arguments.plan.packages.profile.toList( " " ), "KERNEL_OPTIONS=" & arguments.plan.kernel_options.toList( " " ),
+				"EXTRA_PKGS=" & ( len( arguments.t.luks ?: "" ) ? arguments.plan.packages.profile.filter( function( x ) { return x != "cryptsetup"; } ).append( "cryptsetup" ) : arguments.plan.packages.profile ).toList( " " ), "KERNEL_OPTIONS=" & arguments.plan.kernel_options.toList( " " ),
 				"OUT=" & factoryOut(), "SRC=" & sourceDir(), "BXOS_BINARY=" & variables.environ.get( "BXOS_BINARY", "/usr/local/bin/bxos" ),
 				"bash", factory(), arguments.phase
 			], true );
@@ -259,12 +306,18 @@ class extends="bxos.core.BaseModel" {
 	 *
 	 * @param argv The command.
 	 * @param timeout Seconds before it is stopped.
+	 * @param quiet True when the output may hold a secret: it is neither logged nor put in the error.
 	 *
 	 * @return "" when it worked, else what went wrong.
 	 */
-	string function runCommand( required array argv, numeric timeout = 300 ) {
+	string function runCommand( required array argv, numeric timeout = 300, boolean quiet = false ) {
 		logLine( "run: " & arguments.argv.toList( " " ) );
 		var r = variables.proc.exec( arguments.argv, arguments.timeout );
+		variables.lastOutput = r.output ?: "";
+		if ( arguments.quiet ) {
+			if ( r.timeout ?: false ) return arguments.argv[ 1 ] & " did not finish in " & arguments.timeout & " seconds";
+			return r.exitCode != 0 ? arguments.argv[ 1 ] & " exited " & r.exitCode : "";
+		}
 		if ( len( r.output ?: "" ) ) logLine( r.output );
 		if ( r.timeout ?: false ) return arguments.argv[ 1 ] & " did not finish in " & arguments.timeout & " seconds";
 		if ( r.exitCode != 0 ) return arguments.argv[ 1 ] & " exited " & r.exitCode & ": " & variables.proc.why( r );
@@ -386,6 +439,76 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
+	 * Stages the passphrase for cryptsetup and systemd-cryptenroll: its first line, without the line break (a key file is read byte for
+	 * byte, and the prompt at boot has no line break), in a root-only file.
+	 *
+	 * @param passphraseFile The secret file that holds the passphrase.
+	 *
+	 * @return "" or what went wrong (never the passphrase).
+	 */
+	string function stageKey( required string passphraseFile ) {
+		var src = at( arguments.passphraseFile );
+		if ( !fileExists( src ) ) return "the passphrase file " & arguments.passphraseFile & " is missing";
+		var pass = listFirst( fileRead( src ), chr( 10 ) & chr( 13 ) );
+		if ( !len( pass ) ) return "the passphrase file " & arguments.passphraseFile & " is empty";
+		try {
+			variables.proc.exec( [ "sh", "-c", 'umask 077; : > "$1"', "_", keyFile() ], 10 );
+			fileWrite( at( keyFile() ), pass );
+		} catch ( any e ) {
+			return "the passphrase could not be staged";
+		}
+		return "";
+	}
+
+	/**
+	 * The encrypt step: the root partition becomes LUKS2 with the passphrase, then is opened as /dev/mapper/bxos-root for the next steps.
+	 *
+	 * @param answers The checked answers (encryption.passphrase_file).
+	 * @param t From targets().
+	 *
+	 * @return "" or what went wrong.
+	 */
+	string function encryptStep( required struct answers, required struct t ) {
+		var err = stageKey( arguments.answers.encryption.passphrase_file );
+		if ( len( err ) ) return err;
+		return runAll( [
+				{ argv: [ "cryptsetup", "luksFormat", "--type", "luks2", "--batch-mode", "--key-file", keyFile(), arguments.t.luks ], timeout: 300 },
+				{ argv: [ "cryptsetup", "open", "--key-file", keyFile(), arguments.t.luks, mapperName() ], timeout: 120 }
+			] );
+	}
+
+	/**
+	 * The enroll step: binds the disk to the TPM (PCR 7, the Secure Boot state) when tpm2 is an unlock method, and adds a recovery key
+	 * when asked. The key is read from systemd-cryptenroll's output (never logged) and saved root-only for the installer pages.
+	 *
+	 * @param answers The checked answers (encryption.unlock, encryption.recovery_key).
+	 * @param t From targets().
+	 *
+	 * @return "" or what went wrong (never the key).
+	 */
+	string function enrollStep( required struct answers, required struct t ) {
+		var enc = arguments.answers.encryption;
+		if ( arrayFind( enc.unlock, "tpm2" ) ) {
+			var err = runCommand( [ "systemd-cryptenroll", "--unlock-key-file=" & keyFile(), "--tpm2-device=auto", "--tpm2-pcrs=7", arguments.t.luks ], 120 );
+			if ( len( err ) ) return err;
+		}
+		if ( !( enc.recovery_key ?: false ) ) return "";
+		var err2 = runCommand( [ "systemd-cryptenroll", "--unlock-key-file=" & keyFile(), "--recovery-key", arguments.t.luks ], 120, true );
+		if ( len( err2 ) ) return err2;
+		var key = recoveryKeyIn( variables.lastOutput );
+		variables.lastOutput = "";
+		if ( !len( key ) ) return "systemd-cryptenroll gave no recovery key";
+		try {
+			variables.proc.exec( [ "sh", "-c", 'umask 077; : > "$1"', "_", recoveryKeyFile() ], 10 );
+			fileWrite( at( recoveryKeyFile() ), key & chr( 10 ) );
+		} catch ( any e ) {
+			return "the recovery key could not be saved";
+		}
+		variables.recoveryKeySaved = true;
+		return "";
+	}
+
+	/**
 	 * Sets the new user's password: "user:password" goes to chpasswd from a root-only file under the secret folder, deleted at once.
 	 *
 	 * @param user The user name.
@@ -442,7 +565,7 @@ class extends="bxos.core.BaseModel" {
 	 */
 	array function cleanupSecrets( required struct answers ) {
 		var gone = [];
-		var paths = [ arguments.answers.account.password_file ?: "", arguments.answers.encryption.passphrase_file ?: "", secretDir() & "/chpasswd", secretDir() & "/partitions.sfdisk" ];
+		var paths = [ arguments.answers.account.password_file ?: "", arguments.answers.encryption.passphrase_file ?: "", secretDir() & "/chpasswd", secretDir() & "/partitions.sfdisk", keyFile() ];
 		for ( var p in paths ) {
 			if ( !len( p ) ) continue;
 			try { if ( fileExists( at( p ) ) ) { fileDelete( at( p ) ); gone.append( p ); } } catch ( any ignored ) {}
@@ -464,6 +587,7 @@ class extends="bxos.core.BaseModel" {
 		var t = targets( arguments.plan );
 		var settings = {};
 		if ( fileExists( at( factoryEnvFile() ) ) ) settings = parseEnv( fileRead( at( factoryEnvFile() ) ) );
+		var keymap = keyboard( arguments.answers.locale.keyboard ).layout;
 		var phases = { base: [ "base", 3600 ], install: [ "install", 10800 ], skel: [ "skel", 3600 ], bootloader: [ "finish", 3600 ] };
 		var n = arguments.plan.steps.len();
 		var i = 0;
@@ -473,11 +597,16 @@ class extends="bxos.core.BaseModel" {
 			var err = "";
 			if ( s.id == "partition" ) err = partitionStep( arguments.plan );
 			else if ( s.id == "format" ) err = t.espNew ? runCommand( [ "mkfs.vfat", "-F32", "-n", "ESP", t.esp ], 120 ) : "";
+			else if ( s.id == "encrypt" ) err = encryptStep( arguments.answers, t );
 			else if ( s.id == "mount" ) err = "";
-			else if ( structKeyExists( phases, s.id ) ) err = runCommand( factoryArgv( phases[ s.id ][ 1 ], arguments.plan, t, settings ), phases[ s.id ][ 2 ] );
+			else if ( structKeyExists( phases, s.id ) ) err = runCommand( factoryArgv( phases[ s.id ][ 1 ], arguments.plan, t, settings, keymap ), phases[ s.id ][ 2 ] );
+			else if ( s.id == "enroll" ) err = enrollStep( arguments.answers, t );
 			else if ( s.id == "account" ) err = accountStep( arguments.answers, t );
 			else if ( s.id == "finish" ) err = finishStep();
-			else if ( s.id == "unmount" ) err = runAll( [ { argv: [ "sync" ], optional: true }, { argv: [ "umount", "-R", mountDir() ] } ] );
+			else if ( s.id == "unmount" ) {
+				err = runAll( [ { argv: [ "sync" ], optional: true }, { argv: [ "umount", "-R", mountDir() ] } ] );
+				if ( !len( err ) && len( t.luks ) ) err = runCommand( [ "cryptsetup", "close", mapperName() ], 60 );
+			}
 			else err = "this installer cannot run the step " & s.id & " yet";
 			if ( len( err ) ) {
 				emit( arguments.listener, s.id, "failed", ( i - 1 ) / n, err );
@@ -486,6 +615,7 @@ class extends="bxos.core.BaseModel" {
 				res.error = err;
 				// leave nothing mounted (the disk stays as far as it got; the answer says what was changed)
 				variables.proc.exec( [ "umount", "-R", mountDir() ], 60 );
+				if ( len( t.luks ) ) variables.proc.exec( [ "cryptsetup", "close", mapperName() ], 60 );
 				return res;
 			}
 			res.done.append( s.id );
@@ -510,9 +640,9 @@ class extends="bxos.core.BaseModel" {
 		if ( reFind( "[:#chr( 10 )##chr( 13 )#]", a.account.name ) ) return variables.out.usage( "account.name cannot hold a colon or a line break" );
 		var planner = new bxos.models.installer.InstallerPlan( variables.runner, variables.root );
 		if ( !planner.isLive() ) return variables.out.precondition( "not a live installer system: start the BxOS installer from its USB stick" );
-		if ( a.encryption.enabled ) {
+		if ( a.encryption.enabled && arrayFind( a.encryption.unlock, "fido2" ) ) {
 			cleanupSecrets( a );
-			return variables.out.precondition( "disk encryption is not available in this installer yet: set encryption.enabled to false for now" );
+			return variables.out.precondition( "a security key (fido2) cannot be added during the install yet: leave it out of encryption.unlock and add it after the install in the Security center" );
 		}
 		var hw = new bxos.models.installer.InstallerHardware( variables.runner, variables.root ).detect();
 		var disks = new bxos.models.installer.InstallerDisks( variables.runner ).list();
@@ -529,6 +659,7 @@ class extends="bxos.core.BaseModel" {
 		if ( !variables.proc.isRoot() ) return variables.out.precondition( "the installer runs as root" );
 		if ( !fileExists( at( factory() ) ) ) return variables.out.precondition( "the image factory is missing (" & factory() & ")" );
 		if ( !fileExists( at( a.account.password_file ) ) ) return variables.out.precondition( "the password file " & a.account.password_file & " is missing" );
+		if ( p.encrypted && !fileExists( at( a.encryption.passphrase_file ) ) ) return variables.out.precondition( "the passphrase file " & a.encryption.passphrase_file & " is missing" );
 		logLine( "install on " & p.disk & " (" & p.mode & ", " & p.profile & ")" );
 		var res = {};
 		try {
@@ -536,15 +667,22 @@ class extends="bxos.core.BaseModel" {
 		} finally {
 			cleanupSecrets( a );
 		}
-		var data = { plan: p, done: res.done, failed: res.failed, error: res.error, log: logFile(), events: variables.events };
+		var data = { plan: p, done: res.done, failed: res.failed, error: res.error, log: logFile(), events: variables.events, recovery_key_file: "" };
 		if ( !res.ok ) {
-			var changed = res.done.filter( function( id ) { return listFind( "partition,format,base,install,skel,bootloader,account", id ); } );
+			// the disk did not get a working system, so its recovery key is no use
+			try { if ( fileExists( at( recoveryKeyFile() ) ) ) fileDelete( at( recoveryKeyFile() ) ); } catch ( any ignored ) {}
+			var changed = res.done.filter( function( id ) { return listFind( "partition,format,encrypt,base,install,skel,bootloader,enroll,account", id ); } );
 			return variables.out.say( "failed", data, false, [
 					"error: the step " & res.failed & " failed: " & res.error,
 					changed.len() ? "Already changed on " & p.disk & ": " & changed.toList( ", " ) & ". Run the installer again to start over." : "Nothing on " & p.disk & " was changed.",
 					"The log is " & logFile() & "."
 				] );
 		}
-		return variables.out.say( "ok", data, false, [ "BxOS is installed on " & p.disk & ". Take out the USB stick and restart." ] );
+		var lines = [ "BxOS is installed on " & p.disk & ". Take out the USB stick and restart." ];
+		if ( variables.recoveryKeySaved ) {
+			data.recovery_key_file = recoveryKeyFile();
+			lines.append( "Your recovery key is in " & recoveryKeyFile() & ": write it down or save it somewhere safe before you restart (it is gone after the restart)." );
+		}
+		return variables.out.say( "ok", data, false, lines );
 	}
 }

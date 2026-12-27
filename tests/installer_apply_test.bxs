@@ -6,6 +6,7 @@ nl = chr( 10 );
 gib = 1024 * 1024 * 1024;
 
 calls = [];
+recoveryKey = "cbdefghi-jklnrtuv-cbdefghi-jklnrtuv-cbdefghi-jklnrtuv-cbdefghi-jklnrtuv";
 state = { failOn: "", root: true };
 lsblk = { blockdevices: [
 		{ name: "nvme0n1", path: "/dev/nvme0n1", model: "Samsung SSD", size: 1000204886016, tran: "nvme", rm: false, type: "disk", children: [
@@ -19,6 +20,7 @@ runner = function( argv, timeout ) {
 	var line = arguments.argv.toList( " " );
 	calls.append( line );
 	if ( len( state.failOn ) && find( state.failOn, line ) ) return { exitCode: 1, timeout: false, output: "it broke" };
+	if ( find( "--recovery-key", line ) ) return { exitCode: 0, timeout: false, output: "A secret recovery key was generated:" & nl & nl & "    " & nl & recoveryKey & nl & nl & "Please save it." };
 	if ( arguments.argv[ 1 ] == "id" ) return { exitCode: 0, timeout: false, output: state.root ? "0" : "1000" };
 	if ( arguments.argv[ 1 ] == "lsblk" ) return { exitCode: 0, timeout: false, output: jsonSerialize( lsblk ) };
 	if ( arguments.argv[ 1 ] == "uname" ) return { exitCode: 0, timeout: false, output: "x86_64" };
@@ -32,7 +34,7 @@ indexOf = function( text ) { for ( var i = 1; i <= calls.len(); i++ ) if ( find(
 function liveSystem() {
 	var root = testkit.tmp();
 	var files = {
-		"/run/archiso/bootmnt/.keep": "", "/proc/cpuinfo": "vendor_id	: AuthenticAMD" & nl, "/sys/firmware/efi/fw_platform_size": "64",
+		"/run/archiso/bootmnt/.keep": "", "/proc/cpuinfo": "vendor_id	: AuthenticAMD" & nl, "/sys/firmware/efi/fw_platform_size": "64", "/sys/class/tpm/tpm0/tpm_version_major": "2",
 		"/usr/share/bxos/factory/build-image.sh": "##!/bin/bash" & nl,
 		"/usr/share/bxos/factory/installer.env": "##  the live ISO's factory settings" & nl & "SNAP=2026/12/01" & nl & "PKG_URL=https://pkg.example.com/bxos" & nl & "TARGET=image" & nl & "bad key=x" & nl,
 		"/run/bxos-installer/user-pass": "s3cret pass" & nl,
@@ -90,8 +92,9 @@ testkit.check( "without --yes: the secret files stay for the real run", fileExis
 enc = duplicate( base );
 enc.encryption = { enabled: true, unlock: [ "passphrase" ], passphrase_file: "/run/bxos-installer/disk-pass" };
 fileWrite( root & "/run/bxos-installer/disk-pass", "disk secret" );
+enc.encryption.unlock = [ "passphrase", "fido2" ];
 r = model( root ).apply( answersFile( root, enc ), true );
-testkit.check( "encryption is refused for now (exit 4), and its secrets deleted", r.code == "precondition" && find( "encryption", r.message ) && !fileExists( root & "/run/bxos-installer/disk-pass" ) );
+testkit.check( "a security key is refused for now (exit 4), and the secrets deleted", r.code == "precondition" && find( "fido2", r.message ) && find( "Security center", r.message ) && !fileExists( root & "/run/bxos-installer/disk-pass" ) );
 fileWrite( root & "/run/bxos-installer/user-pass", "s3cret pass" & nl );
 r = model( "/nonexistent" ).apply( answersFile( root, base ), true );
 testkit.check( "off the live system: refused", r.code == "precondition" && find( "not a live installer system", r.message ) );
@@ -147,6 +150,68 @@ state.failOn = "";
 testkit.check( "a failed step: exit 6, the step named, what was already changed listed", r.code == "failed" && r.data.failed == "install" && find( "partition, format, base", r.lines[ 2 ] ) );
 testkit.check( "a failed step: later steps do not run, the target is unmounted, the event says failed", !has( "build-image.sh skel" ) && find( "umount -R /mnt", calls[ calls.len() ] ) && events[ events.len() ].state == "failed" && events[ events.len() ].id == "install" );
 testkit.check( "a failed step: the secret files are deleted too", !fileExists( root & "/run/bxos-installer/user-pass" ) );
+
+// ---- an encrypted root: LUKS2, the TPM and a recovery key ----
+m = model( "" );
+testkit.check( "the recovery key is found in systemd-cryptenroll's output", m.recoveryKeyIn( "header" & nl & "  " & nl & recoveryKey & nl & "footer" ) == recoveryKey && m.recoveryKeyIn( "no key here" ) == "" );
+encPlan = { disk: "/dev/vda", partitions_after: [ { number: 1, role: "esp", keep: false }, { number: 2, role: "root", keep: false, encrypted: true } ] };
+et = m.targets( encPlan );
+testkit.check( "targets: the factory gets the opened mapper as the root, the partition as LUKS_DEV", et.root == "/dev/mapper/bxos-root" && et.luks == "/dev/vda2" && m.targets( { disk: "/dev/vda", partitions_after: [ { number: 1, role: "esp", keep: false }, { number: 2, role: "root", keep: false } ] } ).luks == "" );
+encAns = duplicate( base );
+encAns.encryption = { enabled: true, unlock: [ "passphrase", "tpm2" ], passphrase_file: "/run/bxos-installer/disk-pass", recovery_key: true };
+root = liveSystem();
+fileWrite( root & "/run/bxos-installer/disk-pass", "correct horse battery" & nl );
+calls = [];
+r = model( root ).apply( answersFile( root, encAns ), true );
+testkit.check( "encrypted: installed with the encrypt and enroll steps in the plan's order", r.code == "ok" && r.data.done.toList() == "partition,format,encrypt,mount,base,install,skel,bootloader,enroll,account,finish,unmount" );
+testkit.check( "encrypted: luksFormat with the staged key file, then opened as bxos-root, before the factory runs", indexOf( "cryptsetup luksFormat --type luks2 --batch-mode --key-file /run/bxos-installer/luks.key /dev/vda2" ) > 0 && indexOf( "cryptsetup open --key-file /run/bxos-installer/luks.key /dev/vda2 bxos-root" ) > indexOf( "luksFormat" ) && indexOf( "build-image.sh base" ) > indexOf( "cryptsetup open" ) );
+testkit.check( "encrypted: the factory builds on the mapper, knows the LUKS partition, tries the TPM at boot, and sets the console keyboard", has( "LUKS_DEV=/dev/vda2 LUKS_OPTIONS=tpm2-device=auto,discard KEYMAP=es TARGET=disk EDITION=iso ESP_DEV=/dev/vda1 ROOT_DEV=/dev/mapper/bxos-root" ) && has( "cryptsetup " ) );
+pkgLine = calls.filter( function( c ) { return find( "build-image.sh install", c ); } )[ 1 ];
+testkit.check( "encrypted: cryptsetup and the TPM library are among the packages", reFind( "EXTRA_PKGS=[^=]*\bcryptsetup\b", pkgLine ) && reFind( "EXTRA_PKGS=[^=]*\btpm2-tss\b", pkgLine ) );
+testkit.check( "enroll: the TPM bound to PCR 7 after the bootloader, then the recovery key", indexOf( "systemd-cryptenroll --unlock-key-file=/run/bxos-installer/luks.key --tpm2-device=auto --tpm2-pcrs=7 /dev/vda2" ) > indexOf( "build-image.sh finish" ) && indexOf( "--recovery-key /dev/vda2" ) > indexOf( "--tpm2-pcrs=7" ) );
+testkit.check( "the passphrase is on no command line", !has( "correct horse" ) );
+testkit.check( "account: the user is made in the opened root", has( "mount -o compress=zstd,noatime,subvol=@ /dev/mapper/bxos-root /mnt" ) );
+testkit.check( "unmount: the disk is closed after the new system is unmounted", indexOf( "cryptsetup close bxos-root" ) > indexOf( "umount -R /mnt" ) && find( "cryptsetup close bxos-root", calls[ calls.len() ] ) );
+keyPath = root & "/run/bxos-installer/recovery-key";
+testkit.check( "the recovery key is saved for the pages and the answer names the file, not the key", fileExists( keyPath ) && trim( fileRead( keyPath ) ) == recoveryKey && r.data.recovery_key_file == "/run/bxos-installer/recovery-key" && !find( recoveryKey, jsonSerialize( r.data ) ) && find( "recovery key is in", r.lines.toList( " " ) ) );
+testkit.check( "the recovery key and the passphrase are in neither the log nor the events", !find( recoveryKey, fileRead( root & "/var/log/bxos-installer.log" ) ) && !find( "correct horse", fileRead( root & "/var/log/bxos-installer.log" ) ) && !find( recoveryKey, jsonSerialize( r.data.events ) ) );
+testkit.check( "the staged key and the passphrase file are deleted after the install", !fileExists( root & "/run/bxos-installer/luks.key" ) && !fileExists( root & "/run/bxos-installer/disk-pass" ) );
+// the staged key: the passphrase without its line break, checked while the install runs
+root = liveSystem();
+fileWrite( root & "/run/bxos-installer/disk-pass", "correct horse battery" & chr( 13 ) & nl );
+staged = { text: "" };
+peek = function( argv, timeout ) {
+	if ( arguments.argv[ 1 ] == "cryptsetup" && arguments.argv[ 2 ] == "luksFormat" ) staged.text = fileRead( root & "/run/bxos-installer/luks.key" );
+	return runner( arguments.argv, arguments.timeout );
+};
+new bxos.models.installer.InstallerApply( peek, root, env ).apply( answersFile( root, encAns ), true );
+testkit.check( "the key file holds the passphrase byte for byte, with no line break", staged.text == "correct horse battery" );
+// no recovery key, no TPM: neither enrollment runs, LUKS_OPTIONS is plain discard
+plain = duplicate( encAns );
+plain.encryption.unlock = [ "passphrase" ];
+plain.encryption.recovery_key = false;
+root = liveSystem();
+fileWrite( root & "/run/bxos-installer/disk-pass", "correct horse battery" );
+calls = [];
+r = model( root ).apply( answersFile( root, plain ), true );
+testkit.check( "passphrase only: no enroll step, no cryptenroll, LUKS_OPTIONS=discard, no recovery key file", r.code == "ok" && !arrayFind( r.data.done, "enroll" ) && !has( "systemd-cryptenroll" ) && has( "LUKS_OPTIONS=discard KEYMAP" ) && r.data.recovery_key_file == "" );
+// a failed step after encrypt: the disk is closed and no recovery key is left
+root = liveSystem();
+fileWrite( root & "/run/bxos-installer/disk-pass", "correct horse battery" );
+calls = [];
+state.failOn = "build-image.sh skel";
+r = model( root ).apply( answersFile( root, encAns ), true );
+state.failOn = "";
+testkit.check( "encrypted, a failed step: exit 6, the disk closed, encrypt listed as changed, no key left", r.code == "failed" && find( "cryptsetup close bxos-root", calls[ calls.len() ] ) && find( "encrypt", r.lines[ 2 ] ) && !fileExists( root & "/run/bxos-installer/luks.key" ) && !fileExists( root & "/run/bxos-installer/recovery-key" ) );
+// the recovery key step fails: its output (which could hold a key) is not in the error
+root = liveSystem();
+fileWrite( root & "/run/bxos-installer/disk-pass", "correct horse battery" );
+state.failOn = "--recovery-key";
+r = model( root ).apply( answersFile( root, encAns ), true );
+state.failOn = "";
+testkit.check( "a failed recovery key: exit 6 at enroll, the output is not in the error", r.code == "failed" && r.data.failed == "enroll" && !find( "it broke", r.data.error ) );
+missing = liveSystem();
+testkit.check( "encrypted without the passphrase file: refused", find( "passphrase file", model( missing ).apply( answersFile( missing, encAns ), true ).message ) );
 
 // ---- the command ----
 cmd = new bxos.commands.installer.Apply( "", "installer apply" ).describe();
