@@ -42,6 +42,10 @@ if [[ "$arch" == aarch64 ]]; then
 	cp /etc/pacman.conf "$P/pacman.conf"
 	sed -i "s/^\[options\]/[options]\nDisableSandbox/" "$P/pacman.conf"
 	sed -i 's/^linux$/linux-aarch64/; /^linux-dtbs$/d' "$pk"
+	# releng packs the image with -Xbcj x86,arm64 (mksquashfs picks one per block); Arch Linux ARM's kernel cannot
+	# decode x86 BCJ blocks, so the first run panicked with "xz decompression failed" on the live image.
+	sed -i "s/'-Xbcj' 'x86,arm64'/'-Xbcj' 'arm64'/" "$P/profiledef.sh"
+	grep -q "'-Xbcj' 'arm64'" "$P/profiledef.sh" || { say "profiledef.sh: the -Xbcj option changed upstream, look again"; exit 1; }
 	install -d "$P/airootfs/etc/pacman.d/hooks"
 	cat > "$P/airootfs/etc/pacman.d/hooks/00-vmlinuz.hook" <<-'H'
 	# remove from airootfs!

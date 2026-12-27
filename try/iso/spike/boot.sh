@@ -38,6 +38,7 @@ boot() { # $1 tag, $2 timeout in seconds
 	while kill -0 "$pid" 2>/dev/null; do
 		sleep 5
 		if (( SECONDS - t0 > limit )); then echo "$tag: timed out after ${limit}s" | tee -a "$out/boot-report.txt"; kill "$pid"; break; fi
+		if grep -aq 'Kernel panic' "$out/serial-$tag.log" 2>/dev/null; then echo "$tag: kernel panic after $((SECONDS - t0))s" | tee -a "$out/boot-report.txt"; tr -d '\r' < "$out/serial-$tag.log" | grep -a -m5 -i 'error' >> "$out/boot-report.txt"; kill "$pid"; break; fi
 		if (( !shotDone )) && grep -q 'spike: desktop-shot-now' "$out/serial-$tag.log" 2>/dev/null; then shot "$out/$tag-desktop.ppm"; shotDone=1; fi
 		if (( (SECONDS - t0) / 20 > n )); then n=$(( (SECONDS - t0) / 20 )); shot "$out/$tag-t$(printf %04d $((SECONDS - t0))).ppm"; fi
 	done
