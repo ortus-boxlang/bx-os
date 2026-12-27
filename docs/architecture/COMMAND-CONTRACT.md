@@ -1513,7 +1513,7 @@ Exits follow section 3: 2 bad input, an unknown answers version or no `--yes` (t
   ```
 
   - `disk.mode`: `erase` (the whole disk, our layout), `alongside` (free space, or shrink the partition named in `disk.shrink: { device, to_bytes }`; an existing ESP is reused and Limine gets an entry for the other OS), `manual` (`disk.partitions` lists every partition to keep, delete, resize or create, and which one is the ESP and which the root).
-  - Our layout, as in the Try image: the ESP (1 GiB, FAT32) mounted at `/boot`, the root as btrfs with `@ @home @log @pkg @snapshots`, Limine with limine-snapper-sync. With encryption on, only the root is LUKS2 (`sd-encrypt`); the kernel stays on the ESP.
+  - Our layout, as in the Try image: the ESP (4 GiB, FAT32, room for the snapshot entries' kernels) mounted at `/boot`, the root as btrfs with `@ @home @log @pkg @snapshots`, Limine with limine-snapper-sync. With encryption on, only the root is LUKS2 (`sd-encrypt`); the kernel stays on the ESP.
   - `encryption.unlock`: `passphrase` (always), `tpm2` (`systemd-cryptenroll --tpm2-device=auto --tpm2-pcrs=7`, only when `hardware.tpm2`), `fido2` (a key plugged in during the install). With `recovery_key` the key is made with `systemd-cryptenroll --recovery-key`, written to `/run/bxos-installer/recovery-key` for the Done page (shown and as a QR code) and never logged.
   - Secrets travel as files under `/run/bxos-installer/` (tmpfs, mode 600), never in the answers file or on a command line; `apply` deletes them when it ends, done or failed. The same rule as `first-boot --answers`.
   - `profile`: `auto` takes `hardware.profile`; a profile name overrides it (for tests, or a wrong guess).
