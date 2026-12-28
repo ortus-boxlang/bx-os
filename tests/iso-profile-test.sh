@@ -8,7 +8,9 @@
 # a releng with the parts make_profile touches (archiso 92's layout)
 fake_releng() {
 	local r="$tmp/releng"; rm -rf "$r"
-	mkdir -p "$r/efiboot/loader/entries" "$r/grub" "$r/syslinux" "$r/airootfs/etc/systemd/system/getty@tty1.service.d"
+	mkdir -p "$r/efiboot/loader/entries" "$r/grub" "$r/syslinux" "$r/airootfs/etc/systemd/system/getty@tty1.service.d" "$r/airootfs/etc/mkinitcpio.conf.d"
+	printf 'HOOKS=(base udev microcode modconf memdisk archiso archiso_loop_mnt archiso_pxe_common block filesystems keyboard)\nCOMPRESSION="xz"\n' > "$r/airootfs/etc/mkinitcpio.conf.d/archiso.conf"
+	printf 'title Arch speech\nlinux /arch/boot/x86_64/vmlinuz-linux\noptions archisobasedir=arch archisosearchuuid=X accessibility=on\n' > "$r/efiboot/loader/entries/03-archiso-speech-linux.conf"
 	printf 'base\nlinux\nlinux-dtbs\nsyslinux\nmemtest86+\n' > "$r/packages.x86_64"; cp "$r/packages.x86_64" "$r/packages.aarch64"
 	cat > "$r/profiledef.sh" <<-'P'
 	iso_name="archlinux"
@@ -62,6 +64,19 @@ for f in "$P/efiboot/loader/entries/01-archiso-linux.conf" "$P/grub/grub.cfg" "$
 	line=$(grep archisobasedir "$f")
 	[[ "$line" == *"cow_spacesize=1G console=tty0 console=ttyS0,115200" ]] || fail "the serial console is not last in $f: $line"
 done
+for f in "$P/efiboot/loader/entries/01-archiso-linux.conf" "$P/grub/grub.cfg" "$P/syslinux/archiso_sys-linux.cfg"; do
+	grep archisobasedir "$f" | grep -q ' quiet splash cow_spacesize' || fail "the boot splash is not asked for in $f"
+done
+speech=$(grep archisobasedir "$P/efiboot/loader/entries/03-archiso-speech-linux.conf")
+[[ "$speech" != *splash* && "$speech" != *quiet* && "$speech" == *"console=ttyS0,115200" ]] || fail "the speech entry keeps the text console: $speech"
+grep -qx 'HOOKS=(base udev plymouth microcode modconf memdisk archiso archiso_loop_mnt archiso_pxe_common block filesystems keyboard)' "$P/airootfs/etc/mkinitcpio.conf.d/archiso.conf" || fail "plymouth is not after udev: $(cat "$P/airootfs/etc/mkinitcpio.conf.d/archiso.conf")"
+for f in bxos.plymouth bxos.script logo.png glow.png dot.png; do [[ -s "$P/airootfs/usr/share/plymouth/themes/bxos/$f" ]] || fail "the splash theme lacks $f"; done
+grep -qx 'Theme=bxos' "$P/airootfs/etc/plymouth/plymouthd.conf" || fail 'plymouthd.conf does not pick the BxOS theme'
+grep -qx plymouth "$P/packages.x86_64" || fail 'packages.x86_64 lacks plymouth'
+grep -q 'usr/share/plymouth/themes/bxos/bxos.script' "$P/live-only.txt" || fail 'the splash theme is not live-only'
+odd=$(fake_releng); sed -i 's/^HOOKS=(base udev /HOOKS=(base systemd /' "$odd/airootfs/etc/mkinitcpio.conf.d/archiso.conf"
+iso "${common[@]}" ARCH=x86_64 PROFILE="$tmp/odd" PKG_DIR="$tmp/pkgs" RELENG="$odd" -- make_profile >/dev/null 2>&1 && fail 'a releng whose HOOKS do not start with base udev is refused'
+fake=$(fake_releng)
 grep -q console "$P/efiboot/loader/entries/02-shell.conf" && fail 'the EFI shell entry has no kernel line to change'
 grep -qx 'timeout 1' "$P/efiboot/loader/loader.conf" || fail 'the boot menu waits one second'
 grep -q -- '--autologin live' "$P/airootfs/etc/systemd/system/getty@tty1.service.d/autologin.conf" || fail 'tty1 logs in the live user'

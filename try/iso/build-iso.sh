@@ -17,6 +17,8 @@
 #   - /usr/local/bin/bxos (BXOS_BINARY), the factory in /usr/share/bxos/factory with installer.env (its settings for
 #     `bxos installer apply`), the bx-os files the factory installs from in /usr/share/bxos/src, and with PKG_DIR the packages
 #     themselves in /usr/share/bxos/packages/ARCH
+#   - the BxOS boot splash (Plymouth, the theme `bxos setup boot` installs): the plymouth hook after udev in archiso's initramfs, the
+#     theme in /usr/share/plymouth/themes/bxos, and "quiet splash" on every boot entry but the speech one (it needs the text console)
 #   - every boot entry: cow_spacesize=1G (the factory's pacman runs on the live system) and the serial console last, so
 #     `bxos-auto:` lines (journal+console) reach it; the boot menu waits one second
 #   - aarch64: linux-aarch64, its /boot/Image copied where mkarchiso looks, and -Xbcj arm64 (I7-0 findings)
@@ -120,6 +122,17 @@ add_kernel_words() {
 	sed -i -E "/archisobasedir/ s|\$| $words|" "$@"
 }
 
+# boot_splash PROFILE: the BxOS theme and plymouthd.conf in the live system, and the plymouth hook in archiso's initramfs
+boot_splash() {
+	local P=$1 conf="$1/airootfs/etc/mkinitcpio.conf.d/archiso.conf" theme="$1/airootfs/usr/share/plymouth/themes/bxos"
+	grep -qE '^HOOKS=\(base udev ' "$conf" 2>/dev/null || { echo "iso: archiso.conf's HOOKS does not start with base udev, look again" >&2; return 1; }
+	grep -qE '^HOOKS=.* plymouth[ )]' "$conf" || sed -i -E '/^HOOKS=/ s/^HOOKS=\(base udev /HOOKS=(base udev plymouth /' "$conf"
+	install -d "$theme"
+	cp "$SRC/src/resources/templates/plymouth/bxos.plymouth" "$SRC/src/resources/templates/plymouth/bxos.script" "$SRC"/assets/plymouth/*.png "$theme/"
+	install -d "$P/airootfs/etc/plymouth"
+	printf '[Daemon]\nTheme=bxos\nShowDelay=0\n' > "$P/airootfs/etc/plymouth/plymouthd.conf"
+}
+
 # make_profile: releng copied to $PROFILE with the BxOS layer on top (no network, no root needed: tests run it)
 make_profile() {
 	local P=$PROFILE pk
@@ -155,12 +168,15 @@ make_profile() {
 	local entries
 	mapfile -t entries < <(grep -rl 'archisobasedir' "$P/efiboot" "$P/grub" "$P/syslinux" 2>/dev/null || true)
 	[[ ${#entries[@]} -gt 0 ]] || { echo "iso: no boot entries with archisobasedir in $P" >&2; return 1; }
+	# the splash on every entry but the speech one (accessibility=on reads the text console aloud); before the console words, which stay last
+	sed -i -E '/archisobasedir/ { /accessibility=on/! s|$| quiet splash| }' "${entries[@]}"
 	add_kernel_words "${entries[@]}"
 	[[ -f "$P/efiboot/loader/loader.conf" ]] && sed -i 's/^timeout .*/timeout 1/' "$P/efiboot/loader/loader.conf"
 
 	# the live user on tty1, and the BxOS units
 	sed -i 's/--autologin root/--autologin live/' "$P/airootfs/etc/systemd/system/getty@tty1.service.d/autologin.conf"
 	cp -r "$SRC/try/iso/profile/airootfs/." "$P/airootfs/"
+	boot_splash "$P" || return 1
 	install -d "$P/airootfs/etc/systemd/system/multi-user.target.wants"
 	local unit
 	for unit in bxos-live-user.service bxos-installer-auto.service; do
