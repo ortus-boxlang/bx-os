@@ -201,7 +201,11 @@ class extends="bxos.core.BaseModel" {
 		if ( !isStruct( data.account ?: "" ) ) return { ok: false, message: "the answers from " & arguments.found.where & " have no account", answers_file: "" };
 		var password = listFirst( arguments.found.password, char( 10 ) & char( 13 ) );
 		if ( !len( password ) ) return { ok: false, message: "no password came with the answers from " & arguments.found.where, answers_file: "" };
-		var encrypted = isStruct( data.encryption ?: "" ) && ( data.encryption.enabled ?: false ) == true;
+		// the same default as InstallerAnswers.check(): no encryption settings, or no enabled, means encrypted
+		if ( !isStruct( data.encryption ?: "" ) ) data.encryption = {};
+		var encrypted = !structKeyExists( data.encryption, "enabled" ) || data.encryption.enabled == true;
+		// the paths in the given answers are never used (apply deletes the secret files it is given when it ends)
+		structDelete( data.encryption, "passphrase_file" );
 		var passphrase = listFirst( arguments.found.passphrase, char( 10 ) & char( 13 ) );
 		if ( encrypted && !len( passphrase ) ) return { ok: false, message: "the answers ask for an encrypted disk but no passphrase came with them from " & arguments.found.where, answers_file: "" };
 
@@ -246,6 +250,27 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
+	 * Tells whether this is the live installer system (the ISO): only there may auto power the machine off.
+	 *
+	 * @return True when /run/archiso is there.
+	 */
+	boolean function isLive() { return new bxos.models.installer.InstallerPlan( variables.runner, variables.root ).isLive(); }
+
+	/**
+	 * Deletes the staged copies, whatever happened (apply deletes the secrets it is given, but not when it refuses early).
+	 *
+	 * @return The paths deleted.
+	 */
+	array function removeStaged() {
+		var gone = [];
+		for ( var name in [ "auto-password", "auto-passphrase", "auto-answers.json" ] ) {
+			var path = secretDir() & "/" & name;
+			try { if ( fileExists( at( path ) ) ) { fileDelete( at( path ) ); gone.append( path ); } } catch ( any ignored ) {}
+		}
+		return gone;
+	}
+
+	/**
 	 * Powers the machine off through systemd.
 	 *
 	 * @return The exec result { exitCode, output, timeout }.
@@ -257,20 +282,26 @@ class extends="bxos.core.BaseModel" {
 	 *
 	 * @param source A folder with answers.json, password and passphrase ("" to look at fw_cfg and then a BXOS-AUTO disk).
 	 * @param listener Called with each step event, as InstallerApply's listener ("" for none).
+	 * @param dry True to show the plan the answers give and change nothing (--dry-run).
 	 *
-	 * @return The outcome: ok with data { found: false } when there were no answers; usage (exit 2) for bad answers; otherwise what
-	 *         InstallerApply returned, with data.found, data.source and, after a good install, data.boot_entries.
+	 * @return The outcome: ok with data { found: false } when there were no answers; usage (exit 2) for bad answers; the plan when dry;
+	 *         otherwise what InstallerApply returned, with data.found, data.source and, after a good install, data.boot_entries.
 	 */
-	function auto( string source = "", listener = "" ) {
+	function auto( string source = "", listener = "", boolean dry = false ) {
 		var found = locate( arguments.source );
 		if ( !found.found ) {
 			if ( len( arguments.source ) ) return variables.out.usage( "no answers.json in " & arguments.source );
 			return variables.out.say( "ok", { found: false, source: "" }, false, [ "No install answers (fw_cfg or a " & variables.LABEL & " disk): nothing to do." ] );
 		}
-		var staged = stage( found );
-		if ( !staged.ok ) return variables.out.usage( staged.message );
-		var result = new bxos.models.installer.InstallerApply( variables.runner, variables.root, variables.env ).apply( at( staged.answers_file ), true, arguments.listener );
-		if ( result.call == "fail" ) return result;
+		var result = {};
+		try {
+			var staged = stage( found );
+			if ( !staged.ok ) return variables.out.usage( staged.message );
+			result = new bxos.models.installer.InstallerApply( variables.runner, variables.root, variables.env ).apply( at( staged.answers_file ), !arguments.dry, arguments.listener, arguments.dry );
+		} finally {
+			removeStaged();
+		}
+		if ( result.call == "fail" || arguments.dry ) return result;
 		result.data.found = true;
 		result.data.source = found.where;
 		result.data.boot_entries = [];

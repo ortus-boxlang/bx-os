@@ -25,6 +25,15 @@ class extends="bxos.core.BaseCommand" {
 	}
 
 	/**
+	 * Tells whether --no-poweroff was given: the parser stores it as poweroff=false.
+	 *
+	 * @param input The checked CommandInput.
+	 *
+	 * @return True to leave the machine on when the install ends.
+	 */
+	boolean function stayOn( input ) { return input.hasOption( "poweroff" ) && !input.flag( "poweroff" ); }
+
+	/**
 	 * Runs the command.
 	 *
 	 * @param input The checked CommandInput.
@@ -38,14 +47,17 @@ class extends="bxos.core.BaseCommand" {
 			else println( ( e.state == "running" ? "... " : ( e.state == "done" ? "ok  " : "FAIL" ) & " " ) & e.message );
 		};
 		var model = new bxos.models.installer.InstallerAuto();
-		var result = model.auto( input.option( "source" ), listener );
+		var dry = input.isDryRun();
+		var result = model.auto( input.option( "source" ), listener, dry );
 		var code = show( result, input );
+		if ( dry ) return code;
 		var line = model.resultLine( result );
 		if ( len( line ) ) {
 			// last, on its own line, for CI to wait on (with --json it is an event like the steps)
 			if ( asJson ) println( jsonSerialize( { id: "auto", state: line == "bxos-auto: ok" ? "done" : "failed", progress: 100, message: line } ) );
 			else println( line );
-			if ( !input.flag( "no-poweroff" ) ) model.powerOff();
+			// never off a machine that is not the live installer (a refusal on a desktop)
+			if ( !stayOn( input ) && model.isLive() ) model.powerOff();
 		}
 		return code;
 	}

@@ -709,7 +709,9 @@ class extends="bxos.core.BaseModel" {
 	 */
 	array function cleanupSecrets( required struct answers ) {
 		var gone = [];
-		var paths = [ arguments.answers.account.password_file ?: "", arguments.answers.encryption.passphrase_file ?: "", secretDir() & "/chpasswd", secretDir() & "/partitions.sfdisk", keyFile() ];
+		// the passphrase file only when the disk is encrypted: otherwise its path was never checked to be under the secret folder
+		var passphrase = ( arguments.answers.encryption.enabled ?: false ) == true ? ( arguments.answers.encryption.passphrase_file ?: "" ) : "";
+		var paths = [ arguments.answers.account.password_file ?: "", passphrase, secretDir() & "/chpasswd", secretDir() & "/partitions.sfdisk", keyFile() ];
 		for ( var p in paths ) {
 			if ( !len( p ) ) continue;
 			try { if ( fileExists( at( p ) ) ) { fileDelete( at( p ) ); gone.append( p ); } } catch ( any ignored ) {}
@@ -794,10 +796,11 @@ class extends="bxos.core.BaseModel" {
 	 * @param answersPath The answers file.
 	 * @param yes True to install; without it the plan is printed (exit 2).
 	 * @param listener A function( event ) called for each step event ({ event: "step", id, state, progress, message }), or "".
+	 * @param dry True when the plan is shown for --dry-run (it says so, and does not ask for --yes).
 	 *
 	 * @return The recorded result: 0 installed, 2 bad answers or no --yes, 4 refused, 6 a step failed (with what was done).
 	 */
-	function apply( required string answersPath, boolean yes = false, listener = "" ) {
+	function apply( required string answersPath, boolean yes = false, listener = "", boolean dry = false ) {
 		var read = new bxos.models.installer.InstallerAnswers().read( arguments.answersPath );
 		if ( !read.ok ) return variables.out.usage( "the answers file has problems: " & read.errors.toList( "; " ) );
 		var a = read.answers;
@@ -821,7 +824,7 @@ class extends="bxos.core.BaseModel" {
 			var lines = [];
 			for ( var s in p.steps ) lines.append( "  " & ( s.destructive ? "! " : "- " ) & s.title );
 			for ( var w in p.warnings ) lines.append( "warning: " & w );
-			return variables.out.plan( "Install BxOS on " & p.disk & " (" & p.mode & ", " & p.profile & ")", p, false, false, lines, "Add --yes to install: this changes " & p.disk & "." );
+			return variables.out.plan( "Install BxOS on " & p.disk & " (" & p.mode & ", " & p.profile & ")", p, false, arguments.dry, lines, "Add --yes to install: this changes " & p.disk & "." );
 		}
 		if ( !variables.proc.isRoot() ) return variables.out.precondition( "the installer runs as root" );
 		if ( !fileExists( at( factory() ) ) ) return variables.out.precondition( "the image factory is missing (" & factory() & ")" );
