@@ -43,6 +43,42 @@ for w in "file=/o/vars.fd" "file=/o/disk.qcow2" "tpm-tis,tpmdev=tpm0" "file:/o/s
 done
 [[ "$boot" == *"file:/o/serial-boot.log"* ]] || fail 'each boot has its own serial log'
 
+# aarch64 (I7-4): the virt machine, AAVMF, the TPM as a platform device, the CD on virtio-scsi; still no bootindex
+a_install=$(ARCH=aarch64 AAVMF_CODE=/fw/code.fd lib qemu_args /o install /iso/x.iso | tr '\n' ' ')
+a_boot=$(ARCH=aarch64 lib qemu_args /o boot | tr '\n' ' ')
+[[ "$a_install" == "qemu-system-aarch64 -machine virt "* ]] || fail "aarch64 uses the virt machine: $a_install"
+for w in "file=/fw/code.fd" "file=/o/vars.fd" "file=/o/disk.qcow2,if=none,id=hd" "virtio-blk-pci,drive=hd" "tpm-tis-device,tpmdev=tpm0" \
+	"virtio-scsi-pci,id=scsi0" "file=/iso/x.iso,media=cdrom" "scsi-cd,drive=cd,bus=scsi0.0" "virtio-gpu-pci" "file:/o/serial-install.log"; do
+	[[ "$a_install" == *"$w"* ]] || fail "the aarch64 install boot lacks $w"
+done
+[[ "$a_install$a_boot" == *bootindex* || "$a_install" == *ide-cd* || "$a_install" == *virtio-vga* || "$a_install" == *"tpm-tis,"* ]] && fail "aarch64 has no bootindex, IDE, VGA or ISA TPM: $a_install"
+[[ "$a_boot" == *cdrom* ]] && fail 'the aarch64 second boot has no CD'
+[[ "$(lib firmware aarch64 | tr '\n' ' ')" == "/usr/share/AAVMF/AAVMF_CODE.fd /usr/share/AAVMF/AAVMF_VARS.fd " ]] || fail "aarch64 firmware: $(lib firmware aarch64)"
+[[ "$(lib firmware x86_64 | head -1)" == /usr/share/OVMF/OVMF_CODE_4M.fd ]] || fail 'x86_64 firmware'
+[[ "$(lib limits aarch64)" == "16200 900" && "$(lib limits x86_64)" == "7200 300" ]] || fail "time limits: $(lib limits aarch64) / $(lib limits x86_64)"
+[[ "$(INSTALL_SECONDS=60 BOOT_SECONDS=5 lib limits aarch64)" == "60 5" ]] || fail 'INSTALL_SECONDS and BOOT_SECONDS override the limits'
+[[ "$(lib journal_image aarch64)" == bxos-alarm:latest && "$(lib journal_image x86_64)" == archlinux:latest ]] || fail 'journal images by CPU'
+[[ "$(JOURNAL_IMAGE=mine lib journal_image aarch64)" == mine ]] || fail 'JOURNAL_IMAGE overrides'
+# the answers disk: fakes record what goes on it (mkfs.vfat IMG with the label, mcopy -i IMG SRC ::NAME)
+stub mkfs.vfat 'echo "mkfs $*" >> "$tmp/disk.log"; touch "${@: -2:1}"'
+stub mcopy 'echo "mcopy $*" >> "$tmp/disk.log"'
+export tmp
+: > "$tmp/disk.log"; mkdir -p "$tmp/a1"
+args=$(PATH="$tmp/bin:$PATH" lib answer_args aarch64 "$root/try/iso/test/scenarios/erase-encrypted.json" "$tmp/s1" "$tmp/a1" | tr '\n' ' ')
+[[ "$args" == *"file=$tmp/a1/answers.img,format=raw,if=none,id=auto,readonly=on"*"scsi-hd,drive=auto,bus=scsi0.0"* ]] || fail "the answers disk is on the SCSI bus: $args"
+[[ "$args" == *fw_cfg* || "$args" == *"$(cat "$tmp/s1/password")"* ]] && fail "aarch64 has no fw_cfg and no secret on the command line: $args"
+grep -q "^mkfs -C -n BXOS-AUTO $tmp/a1/answers.img " "$tmp/disk.log" || fail "the disk is FAT labelled BXOS-AUTO: $(cat "$tmp/disk.log")"
+for w in "erase-encrypted.json ::answers.json" "$tmp/s1/password ::password" "$tmp/s1/passphrase ::passphrase"; do
+	grep -q -- "-i $tmp/a1/answers.img .*$w" "$tmp/disk.log" || fail "the answers disk gets $w: $(cat "$tmp/disk.log")"
+done
+[[ "$(stat -c %a "$tmp/a1/answers.img")" == 600 ]] || fail 'the answers disk is root-only'
+: > "$tmp/disk.log"; PATH="$tmp/bin:$PATH" lib answer_args aarch64 "$root/try/iso/test/scenarios/erase-plain.json" "$tmp/s2" "$tmp/a1" >/dev/null
+grep -q passphrase "$tmp/disk.log" && fail 'no passphrase on a plain answers disk'
+stub mkfs.vfat 'exit 1'
+PATH="$tmp/bin:$PATH" lib answer_args aarch64 "$root/try/iso/test/scenarios/erase-plain.json" "$tmp/s2" "$tmp/a1" >/dev/null 2>&1 && fail 'a failed mkfs.vfat fails answer_args'
+stub mkfs.vfat 'echo "mkfs $*" >> "$tmp/disk.log"; touch "${@: -2:1}"'
+[[ "$(lib answer_args x86_64 "$root/try/iso/test/scenarios/erase-plain.json" "$tmp/s2" "$tmp/a1")" == *"-fw_cfg"* ]] || fail 'x86_64 keeps fw_cfg'
+
 # the serial lines
 printf 'BdsDxe: loading Boot0001\r\n[  OK  ] Started x\nbxos-auto: failed partition\n' > "$tmp/s.log"
 [[ "$(lib install_result "$tmp/s.log")" == "failed partition" ]] || fail "a failed step is read: $(lib install_result "$tmp/s.log")"
@@ -76,6 +112,17 @@ set -e
 [[ $c == 1 ]] || fail "a failed install exits 1, not $c"
 [[ "$(tail -1 "$tmp/run1/report.txt")" == "scenario erase-encrypted: fail (install failed encrypt)" ]] || fail "the report names the step: $(tail -1 "$tmp/run1/report.txt")"
 [[ -e "$tmp/run1/secrets" ]] && fail 'the secrets are removed after a run'
+# a whole aarch64 run: the answers disk, then removed with the secrets
+stub qemu-system-aarch64 'for a in "$@"; do [[ "$a" == file:*serial* ]] && log=${a#file:}; [[ "$a" == file=*answers.img* ]] && echo "$a" >> "$tmp/qemu.log"; done; printf "%b" "$FAKE_SERIAL" > "$log"; sleep 1'
+printf 'vars' > "$tmp/avars.fd"
+set +e
+FAKE_SERIAL='bxos-auto: failed base\n' AAVMF_VARS="$tmp/avars.fd" AAVMF_CODE="$tmp/avars.fd" runs aarch64 "$tmp/x.iso" erase-encrypted "$tmp/run4" >/dev/null 2>&1; c=$?
+set -e
+[[ $c == 1 ]] || fail "a failed aarch64 install exits 1, not $c"
+grep -q 'erase-encrypted: x.iso, aarch64, accel' "$tmp/run4/report.txt" || fail "the report names the CPU: $(head -1 "$tmp/run4/report.txt")"
+[[ "$(tail -1 "$tmp/run4/report.txt")" == "scenario erase-encrypted: fail (install failed base)" ]] || fail "aarch64 report: $(tail -1 "$tmp/run4/report.txt")"
+grep -q "file=$tmp/run4/answers.img" "$tmp/qemu.log" || fail 'the aarch64 install boot gets the answers disk'
+[[ -e "$tmp/run4/answers.img" || -e "$tmp/run4/secrets" ]] && fail 'the answers disk and the secrets are removed after an aarch64 run'
 set +e
 FAKE_SERIAL='bxos-auto: ok\n' BOOT_SECONDS=1 runs x86_64 "$tmp/x.iso" erase-plain "$tmp/run2" >/dev/null 2>&1; c=$?
 set -e
@@ -88,9 +135,9 @@ set -e
 [[ $c == 1 ]] || fail "an install the disk check cannot read exits 1, not $c"
 grep -q 'scenario erase-plain: fail (a disk check failed)' "$tmp/rel/report.txt" || fail "the failed disk check is the verdict: $(tail -1 "$tmp/rel/report.txt")"
 set +e
-runs aarch64 "$tmp/x.iso" erase-plain "$tmp/run3" >/dev/null 2>&1; c1=$?
+runs riscv64 "$tmp/x.iso" erase-plain "$tmp/run3" >/dev/null 2>&1; c1=$?
 runs x86_64 "$tmp/none.iso" erase-plain "$tmp/run3" >/dev/null 2>&1; c2=$?
 runs x86_64 "$tmp/x.iso" nope "$tmp/run3" >/dev/null 2>&1; c3=$?
 set -e
-[[ "$c1$c2$c3" == 222 ]] || fail "bad input exits 2 (aarch64, no ISO, unknown scenario): $c1$c2$c3"
+[[ "$c1$c2$c3" == 222 ]] || fail "bad input exits 2 (riscv64, no ISO, unknown scenario): $c1$c2$c3"
 echo "iso-scenario-test: ok"
