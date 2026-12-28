@@ -110,6 +110,7 @@ Built: ghostty and xremap for aarch64 are in the `[bxos]` package repository (se
 
 - [x] `bxos` for aarch64: CI build, publish, installers and update.
 - [x] ghostty and xremap for aarch64: built by CI job 7 into the `[bxos]` package repository (both CPUs, on S3 under `ortussolutions/bxos/packages`) instead of a separate `bxos-alarm` repository.
+- [x] ghostty's Zig dependencies come from a BxOS mirror first (`ortussolutions/bxos/mirror/zig/HASH.EXT`, filled by CI job 13 with `scripts/mirror-zig-deps.sh`), then upstream (`packaging/ghostty/zig-deps.sh`): Codeberg blocks cloud runners (HTTP 429), and arocc lives only there, so its GitHub copy (`github.com/Vexu/arocc`, the same commit) fills the mirror. Zig checks every package against its hash in `build.zig.zon.json`, so a wrong file in the mirror fails the build instead of being used.
 - [ ] The macOS runtime: QEMU, VirGL and libslirp patches from Try Omarchy; entitlements; smoke tests; release to S3.
 - [ ] The app on macOS: permissions, sleep, the Cocoa window.
 - [ ] The bridges, then Touch ID.
