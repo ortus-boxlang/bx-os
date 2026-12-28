@@ -17,7 +17,8 @@ Install BxOS as the whole OS on a bare computer from a USB stick. It reuses the 
 ```
 USB stick (archiso: x86_64, and aarch64 built ourselves; Apple Silicon installs from macOS, see Hardware profiles)
   -> boots behind the BxOS splash into a full-screen graphical installer
-  -> installer pages: Welcome, Language, Network, Disk (erase, alongside, manual), Encryption, Account, Summary, Installing, Done
+  -> an entrance, then Try BxOS (the tour) or Install BxOS
+  -> installer pages: Hardware check, Language, Accessibility, Network or Offline, Disk (erase, alongside, manual), Encryption, Account, Extras, Summary, Installing, Done or Failed
   -> bxos installer apply: partitions, formats, then runs the factory phases on the real disk
   -> reboot into BxOS (Setup opens at first login, as in Try)
 ```
@@ -165,6 +166,26 @@ Finish: a "Secure and AI-ready" card on Done (encrypted, firewall, App guard, si
 ## Installer UI (decided 2026-12-26)
 
 A: the live ISO runs Hyprland and Noctalia, and the installer is a full-screen Noctalia panel (Luau) on Setup's page framework, so it has one look with Setup. B (a Tauri app in cage) stays the fallback if the live desktop makes the ISO too big or slow.
+
+## I6: the live entrance, the tour and the installer pages (mockups approved 2026-12-28)
+
+The mockups (a canvas of 21 boards) were approved by the owner on 2026-12-28. The live desktop opens on an entrance, then asks: Try BxOS or Install BxOS. Try opens the tour; the tour is the same one an installed system shows after Setup (Setup first, then the tour). Install opens the installer pages: Hardware check, Language and keyboard, Accessibility, Network (or Offline), Disk, Encryption, Account, Extras (fingerprint, local AI, security profile, team policy), Summary, Installing, Done or Failed. A Help and About panel replaces the fastfetch About.
+
+Decisions (owner, 2026-12-28):
+- Minimum hardware: 4 GB of memory and a 40 GB disk. UEFI is required.
+- Secure Boot on: warn and allow the install.
+- After a failed install: start over, keeping the answers.
+- Offline install and the extra accessibility switches are in I6-1.
+- Offline install copies the live system and finishes the rest of BxOS online at the first sign-in (not a full system on the ISO, which would add several GB).
+
+Steps:
+- **I6-0** mockups (done).
+- **I6-1** the APIs the pages call, in one PR (built 2026-12-28; COMMAND-CONTRACT 13.89, 13.91, 13.92): `installer hardware` checks, battery, fingerprint reader and infrared camera; `installer locales`, `check` and `log`; answers version 2 (extras, accessibility, offline) and the handoff file Setup reads; the offline install (the factory's `copy` phase and the live-only file list); `bxos tour`; `bxos live status`; the live sudo rule; `accessibility text-size`, `screen-reader`, `keyboard` and `pointer-size`. The ISO gains sudo, libfprint, NetworkManager, snapper, git, Orca and squeekboard: 75 packages with their dependencies, 240 MiB installed (measured 2026-12-28 with pactree against releng and the old list; the squashfs compresses it).
+- **I6-2** the entrance and the Try or Install choice (Noctalia panel), and Setup reading the handoff file and `finish-online.json`.
+- **I6-3** the tour panel.
+- **I6-4** the installer pages.
+- **I6-5** the Help and About panel (right-click on the start button too).
+- I7 adds an `offline` scenario to the ISO install test, so an offline install is booted in CI.
 
 ## Later
 
