@@ -5,7 +5,10 @@
 #   scenario.sh ARCH ISO NAME OUTDIR     ARCH x86_64 or aarch64; NAME a file try/iso/test/scenarios/NAME.json
 #   SCENARIO_LIB=1 . scenario.sh         loads the functions only (tests/iso-scenario-test.sh)
 #
-# 1. install: the ISO and a blank 40 GiB disk (/dev/vda); the answers, a password and (encrypted) a passphrase. x86_64: in QEMU fw_cfg
+# 0. fixture (alongside and manual scenarios): the scenario's "test.partitions" are made on the disk first, each with a real file system,
+#    a marker file of random bytes (its sha256 kept), and on an ESP the loader files of the system it stands for. Nothing there boots:
+#    the systems are stand-ins, enough for the installer's probe (shrink sizes, loaders) and for the checks after.
+# 1. install: the ISO and the disk (/dev/vda; blank 40 GiB, or "test.disk_size" with the fixture); the answers, a password and (encrypted) a passphrase. x86_64: in QEMU fw_cfg
 #    (opt/bxos/answers, opt/bxos/password, opt/bxos/passphrase; COMMAND-CONTRACT 13.89). aarch64 (Arch Linux ARM's kernel has no
 #    fw_cfg driver): on a small FAT disk labelled BXOS-AUTO (answers.json, password, passphrase), deleted when the install ends.
 #    bxos-installer-auto.service installs and writes "bxos-auto: ok" or "bxos-auto: failed STEP" on the serial console, then powers off.
@@ -14,22 +17,28 @@
 #    After BOOT_SECONDS the machine is asked to power off (ACPI), so the journal is written out.
 # 3. check: the disk on the host (qemu-nbd; cryptsetup with the passphrase when encrypted), read only: the account's home, Limine's
 #    config, and the installed system's own journal (journalctl in an Arch container: Ubuntu's may not read Arch's journal format).
-#    The boot passes when that journal shows the graphical target reached.
+#    The boot passes when that journal shows the graphical target reached. With a fixture, "test.expect" is checked too: the partitions
+#    kept still have their file system and marker (an ESP its loader files), the sizes ("size_bytes", by partition number), the
+#    partitions gone ("gone": no file system with their UUID left), and Limine's menu entries ("menu").
+# The answers handed to the installer are the scenario file without its "test" block.
 #
 # Writes OUTDIR/report.txt (the last line is "scenario NAME: pass" or "scenario NAME: fail (why)"), serial-install.log,
 # serial-boot.log, journal.txt, and PNG pictures (every 60 s and at the end of each boot). Exit 0 pass, 1 fail, 2 bad input.
 # aarch64 runs on QEMU's virt machine with AAVMF; with no /dev/kvm (GitHub's arm runners) the CPU is emulated (TCG), so its time limits
-# are longer. The journal is read in an Arch Linux ARM container there (scripts/alarm-container.sh makes bxos-alarm:latest).
+# are longer, and pointer authentication uses QEMU's own cheap algorithm (pauth-impdef) instead of QARMA, which is slow to emulate. The journal is read in an Arch Linux ARM container there (scripts/alarm-container.sh makes bxos-alarm:latest).
 # Needs (host): qemu-system-x86_64 or qemu-system-aarch64, qemu-img, qemu-nbd (sudo, nbd module), OVMF or AAVMF, swtpm, socat, jq,
-# ffmpeg, cryptsetup, docker; on aarch64 also mkfs.vfat (dosfstools) and mcopy (mtools).
+# ffmpeg, cryptsetup, docker; on aarch64 also mkfs.vfat (dosfstools) and mcopy (mtools); for a fixture sfdisk, mkfs.vfat, mkfs.ntfs
+# (ntfs-3g), mkfs.ext4 and mkfs.btrfs.
 set -uo pipefail
 SCENARIOS=${SCENARIOS:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/scenarios}
 OVMF_CODE=${OVMF_CODE:-/usr/share/OVMF/OVMF_CODE_4M.fd}; OVMF_VARS=${OVMF_VARS:-/usr/share/OVMF/OVMF_VARS_4M.fd}
 AAVMF_CODE=${AAVMF_CODE:-/usr/share/AAVMF/AAVMF_CODE.fd}; AAVMF_VARS=${AAVMF_VARS:-/usr/share/AAVMF/AAVMF_VARS.fd}
-DISK_SIZE=${DISK_SIZE:-40G}; MEMORY=${MEMORY:-6144}; CPUS=${CPUS:-4}
+DISK_SIZE=${DISK_SIZE:-}; MEMORY=${MEMORY:-6144}; CPUS=${CPUS:-4}
 # empty: limits and journal_image pick the CPU's default
 INSTALL_SECONDS=${INSTALL_SECONDS:-}; BOOT_SECONDS=${BOOT_SECONDS:-}; JOURNAL_IMAGE=${JOURNAL_IMAGE:-}
 ARCH=${ARCH:-x86_64}
+# the host block device the disk image is connected to (qemu-nbd)
+NBD_DEV=${NBD_DEV:-/dev/nbd0}
 
 # limits ARCH: the install and boot time limits in seconds, "INSTALL BOOT" (aarch64 is emulated on CI, so slower; a GitHub job has 6 h)
 limits() {
@@ -39,6 +48,16 @@ limits() {
 firmware() { if [[ "$1" == aarch64 ]]; then printf '%s\n' "$AAVMF_CODE" "$AAVMF_VARS"; else printf '%s\n' "$OVMF_CODE" "$OVMF_VARS"; fi; }
 # journal_image ARCH: the container that reads the installed system's journal (the official archlinux image is x86_64 only)
 journal_image() { if [[ -n "$JOURNAL_IMAGE" ]]; then echo "$JOURNAL_IMAGE"; elif [[ "$1" == aarch64 ]]; then echo bxos-alarm:latest; else echo archlinux:latest; fi; }
+
+# cpu ARCH ACCEL: the -cpu value (the host's with KVM; emulated aarch64 skips QARMA, the slow part of pointer authentication)
+cpu() {
+	if [[ "$2" == kvm ]]; then echo host; elif [[ "$1" == aarch64 ]]; then echo max,pauth-impdef=on; else echo max; fi
+}
+# disk_size FILE: the test disk's size (DISK_SIZE, else the scenario's test.disk_size, else 40G)
+disk_size() {
+	if [[ -n "$DISK_SIZE" ]]; then echo "$DISK_SIZE"; return; fi
+	local s; s=$(answer "$1" '.test.disk_size'); echo "${s:-40G}"
+}
 
 # answer FILE FILTER: one value from the answers file (jq), "" when missing
 answer() { jq -r "$2 // empty" "$1"; }
@@ -54,7 +73,73 @@ check_scenario() {
 	[[ -n "$(answer "$f" '.account.user')" ]] || { echo "scenario: account.user is missing" >&2; return 1; }
 	[[ -z "$(answer "$f" '.account.password_file')$(answer "$f" '.encryption.passphrase_file')" ]] \
 		|| { echo "scenario: the harness hands over the secrets, not *_file keys" >&2; return 1; }
+	jq -e '(.test.partitions // []) | all(.size_mib > 0 and (.fs | IN("vfat","ntfs","ext4","btrfs")))' "$f" >/dev/null \
+		|| { echo "scenario: each test partition needs size_mib and fs vfat, ntfs, ext4 or btrfs" >&2; return 1; }
+	jq -e '(.test.partitions // []) as $p | ((.test.expect.kept // []) + (.test.expect.gone // []) + ((.test.expect.size_bytes // {}) | keys | map(tonumber)))
+		| all(. >= 1 and . <= ($p | length))' "$f" >/dev/null || { echo "scenario: test.expect names a partition the fixture does not make" >&2; return 1; }
 	return 0
+}
+
+# installer_answers FILE OUT: the answers the installer gets, the scenario without its "test" block (mode 600, in OUT)
+installer_answers() { (umask 077; jq 'del(.test)' "$1" > "$2"); }
+
+# fixture_script FILE: the sfdisk script for the scenario's test partitions (GPT; an ESP, Microsoft basic data for NTFS, Linux else)
+fixture_script() {
+	echo "label: gpt"
+	jq -r '.test.partitions[] | "size=\(.size_mib)MiB, type=" + (if .esp then "U" elif .fs == "ntfs" then "EBD0A0A2-B9E5-4433-87C0-68B6B72699C7" else "L" end)' "$1"
+}
+
+# mkfs_for FS DEVICE: makes the file system (labels like the systems they stand for)
+mkfs_for() {
+	case $1 in
+		vfat) sudo mkfs.vfat -F 32 -n EFI "$2" >/dev/null ;;
+		ntfs) sudo mkfs.ntfs -Q -L Windows "$2" >/dev/null ;;
+		ext4) sudo mkfs.ext4 -q -L ubuntu "$2" ;;
+		btrfs) sudo mkfs.btrfs -q -f -L fedora "$2" >/dev/null ;;
+		*) return 1 ;;
+	esac
+}
+
+# mount_ro FS DEVICE DIR / mount_rw FS DEVICE DIR: NTFS through ntfs-3g; ext4 read only without replaying its journal
+mount_ro() {
+	case $1 in
+		ntfs) sudo mount -t ntfs-3g -o ro "$2" "$3" ;;
+		ext4) sudo mount -o ro,noload "$2" "$3" ;;
+		*) sudo mount -o ro "$2" "$3" ;;
+	esac
+}
+mount_rw() { if [[ "$1" == ntfs ]]; then sudo mount -t ntfs-3g "$2" "$3"; else sudo mount "$2" "$3"; fi; }
+
+# make_fixture FILE: the scenario's partitions on $OUT/disk.qcow2, each with its marker (an ESP with its loader files); writes
+# $OUT/fixture.txt, one line per partition: NUMBER FS UUID SHA256 (the marker's, or "-" on an ESP). 1 when any step fails.
+make_fixture() {
+	local f=$1 dev=$NBD_DEV mnt="$OUT/mnt" n=0 fs esp uuid sum file
+	[[ "$(jq '.test.partitions // [] | length' "$f")" -gt 0 ]] || return 0
+	sudo modprobe nbd max_part=8
+	sudo qemu-nbd --connect="$dev" "$OUT/disk.qcow2" || { report "fixture: qemu-nbd failed"; return 1; }
+	sleep 2
+	fixture_script "$f" | sudo sfdisk -q "$dev" >/dev/null || { report "fixture: sfdisk failed"; sudo qemu-nbd --disconnect "$dev" >/dev/null; return 1; }
+	sudo partprobe "$dev" 2>/dev/null || true; sleep 1
+	mkdir -p "$mnt"; : > "$OUT/fixture.txt"
+	# (fd 3: mkfs and sudo inside the loop must not read the list)
+	while read -r fs esp <&3; do
+		n=$((n + 1))
+		mkfs_for "$fs" "${dev}p$n" && mount_rw "$fs" "${dev}p$n" "$mnt" || { report "fixture: partition $n ($fs) failed"; sudo qemu-nbd --disconnect "$dev" >/dev/null; return 1; }
+		sum=-
+		if [[ "$esp" == true ]]; then
+			while read -r file <&4; do
+				sudo install -D -m 644 /dev/null "$mnt/$file" && head -c 4096 /dev/urandom | sudo tee "$mnt/$file" >/dev/null
+			done 4< <(jq -r --argjson i "$((n - 1))" '.test.partitions[$i].files[]?' "$f")
+		else
+			head -c 1048576 /dev/urandom | sudo tee "$mnt/bxos-test-marker" >/dev/null
+			sum=$(sudo sha256sum "$mnt/bxos-test-marker" | cut -d' ' -f1)
+		fi
+		sudo umount "$mnt"
+		uuid=$(sudo blkid -o value -s UUID "${dev}p$n")
+		echo "$n $fs $uuid $sum" >> "$OUT/fixture.txt"
+	done 3< <(jq -r '.test.partitions[] | "\(.fs) \(.esp // false)"' "$f")
+	sudo qemu-nbd --disconnect "$dev" >/dev/null
+	report "fixture: $n partitions ($(cut -d' ' -f2 "$OUT/fixture.txt" | tr '\n' ' ' | sed 's/ $//'))"
 }
 
 # make_secrets FILE DIR: a password (and a passphrase when encrypted) for this run only, mode 600, with no newline: the installer drops
@@ -100,13 +185,13 @@ answer_args() {
 # qemu_args OUT TAG [ISO]: the QEMU command line for $ARCH, one word per line. With ISO it is the install boot (the CD); without, the
 # disk alone. aarch64: the virt machine has no IDE, so the CD (and the answers disk) are on virtio-scsi.
 qemu_args() {
-	local out=$1 tag=$2 iso=${3:-} accel=tcg cpu=max code
-	[[ -w /dev/kvm ]] && { accel=kvm; cpu=host; }
+	local out=$1 tag=$2 iso=${3:-} accel=tcg code
+	[[ -w /dev/kvm ]] && accel=kvm
 	code=$(firmware "$ARCH" | head -1)
 	if [[ "$ARCH" == aarch64 ]]; then
-		printf '%s\n' qemu-system-aarch64 -machine virt -accel "$accel" -cpu "$cpu"
+		printf '%s\n' qemu-system-aarch64 -machine virt -accel "$accel" -cpu "$(cpu "$ARCH" "$accel")"
 	else
-		printf '%s\n' qemu-system-x86_64 -machine q35 -accel "$accel" -cpu "$cpu"
+		printf '%s\n' qemu-system-x86_64 -machine q35 -accel "$accel" -cpu "$(cpu "$ARCH" "$accel")"
 	fi
 	printf '%s\n' -m "$MEMORY" -smp "$CPUS" \
 		-drive "if=pflash,format=raw,readonly=on,file=$code" -drive "if=pflash,format=raw,file=$out/vars.fd" \
@@ -174,19 +259,91 @@ run_vm() {
 	report "$tag: QEMU ended after $((SECONDS - t0)) s"
 }
 
-# inspect: the disk on the host, read only; writes journal.txt and reports what it finds; 1 when any check fails
+# partitions DEV: the partitions of the connected disk, one device per line
+partitions() { local p; for p in "$1"p*; do [[ -b "$p" ]] && echo "$p"; done; return 0; }
+
+# find_esp DEV MNT: BxOS's ESP, the FAT partition with limine.conf (at its top or in EFI/BOOT), or ""
+find_esp() {
+	local p
+	for p in $(partitions "$1"); do
+		[[ "$(sudo blkid -o value -s TYPE "$p")" == vfat ]] || continue
+		sudo mount -o ro "$p" "$2" 2>/dev/null || continue
+		if sudo test -f "$2/limine.conf" || sudo test -f "$2/EFI/BOOT/limine.conf"; then sudo umount "$2"; echo "$p"; return 0; fi
+		sudo umount "$2"
+	done
+	return 0
+}
+
+# find_root DEV MNT: BxOS's root, the LUKS partition when encrypted, else the btrfs partition with an @ subvolume (a stand-in Fedora's
+# btrfs has none), or ""
+find_root() {
+	local p
+	for p in $(partitions "$1"); do
+		if encrypted "$ANSWERS"; then [[ "$(sudo blkid -o value -s TYPE "$p")" == crypto_LUKS ]] && { echo "$p"; return 0; }; continue; fi
+		[[ "$(sudo blkid -o value -s TYPE "$p")" == btrfs ]] || continue
+		sudo mount -o ro,subvol=@ "$p" "$2" 2>/dev/null || continue
+		sudo umount "$2"; echo "$p"; return 0
+	done
+	return 0
+}
+
+# check_fixture DEV MNT: test.expect against the disk after the install (fixture.txt has what make_fixture made, limine.conf the menu);
+# reports each check, 1 when any fails
+check_fixture() {
+	local dev=$1 mnt=$2 bad=0 ok n fs uuid sum now file size name
+	[[ -f "$OUT/fixture.txt" ]] || return 0
+	for n in $(jq -r '.test.expect.kept[]?' "$ANSWERS"); do
+		read -r _ fs uuid sum < <(awk -v n="$n" '$1 == n' "$OUT/fixture.txt")
+		now=$(sudo blkid -o value -s UUID "${dev}p$n" 2>/dev/null)
+		if [[ "$now" != "$uuid" ]]; then report "check: partition $n ($fs) is no longer there (UUID ${now:-none}, was $uuid)"; bad=1; continue; fi
+		if ! mount_ro "$fs" "${dev}p$n" "$mnt" 2>/dev/null; then report "check: partition $n ($fs) does not mount"; bad=1; continue; fi
+		ok=1
+		if [[ "$sum" == - ]]; then
+			while read -r file <&3; do
+				sudo test -f "$mnt/$file" || { report "check: partition $n lost $file"; ok=0; }
+			done 3< <(jq -r --argjson i "$((n - 1))" '.test.partitions[$i].files[]?' "$ANSWERS")
+		elif [[ "$(sudo sha256sum "$mnt/bxos-test-marker" 2>/dev/null | cut -d' ' -f1)" != "$sum" ]]; then
+			report "check: partition $n ($fs) lost its data"; ok=0
+		fi
+		sudo umount "$mnt"
+		if (( ok )); then report "check: partition $n ($fs) kept, with its data"; else bad=1; fi
+	done
+	while read -r n size <&3; do
+		now=$(sudo blockdev --getsize64 "${dev}p$n" 2>/dev/null)
+		if [[ "$now" == "$size" ]]; then report "check: partition $n is $size bytes"; else report "check: partition $n is ${now:-gone} bytes, not $size"; bad=1; fi
+	done 3< <(jq -r '.test.expect.size_bytes // {} | to_entries[] | "\(.key) \(.value)"' "$ANSWERS")
+	for n in $(jq -r '.test.expect.gone[]?' "$ANSWERS"); do
+		uuid=$(awk -v n="$n" '$1 == n { print $3 }' "$OUT/fixture.txt")
+		if partitions "$dev" | xargs -r sudo blkid -o value -s UUID | grep -qx "$uuid"; then report "check: partition $n's file system is still there"; bad=1; else report "check: partition $n's file system is gone"; fi
+	done
+	while read -r name <&3; do
+		[[ -n "$name" ]] || continue
+		if grep -qx "/$name" "$OUT/limine.conf" 2>/dev/null; then report "check: the boot menu starts $name"; else report "check: the boot menu has no $name entry"; bad=1; fi
+	done 3< <(jq -r '.test.expect.menu[]?' "$ANSWERS")
+	return "$bad"
+}
+
+# inspect: the disk on the host, read only; writes journal.txt and limine.conf and reports what it finds; 1 when any check fails
 inspect() {
-	local dev=/dev/nbd0 root mnt="$OUT/mnt" user bad=0
+	local dev=$NBD_DEV root esp mnt="$OUT/mnt" user bad=0
 	user=$(answer "$ANSWERS" '.account.user')
 	sudo modprobe nbd max_part=8
 	sudo qemu-nbd --read-only --connect="$dev" "$OUT/disk.qcow2" || { report "check: qemu-nbd failed"; return 1; }
 	sleep 2; sudo partprobe "$dev" 2>/dev/null || true; sleep 1
-	root="${dev}p2"
+	mkdir -p "$mnt"
+	esp=$(find_esp "$dev" "$mnt"); root=$(find_root "$dev" "$mnt")
+	if [[ -n "$esp" ]] && sudo mount -o ro "$esp" "$mnt"; then
+		report "check: limine.conf on the ESP ($esp)"
+		sudo cat "$mnt/limine.conf" "$mnt/EFI/BOOT/limine.conf" 2>/dev/null > "$OUT/limine.conf"
+		sudo umount "$mnt"
+	else
+		report "check: no ESP with limine.conf"; bad=1
+	fi
+	[[ -n "$root" ]] || { report "check: no BxOS root partition"; check_fixture "$dev" "$mnt" || true; sudo qemu-nbd --disconnect "$dev" >/dev/null; return 1; }
 	if encrypted "$ANSWERS"; then
 		sudo cryptsetup open --readonly --key-file "$OUT/secrets/passphrase" "$root" bxos-test-root || { report "check: the passphrase does not open the root"; sudo qemu-nbd --disconnect "$dev"; return 1; }
 		root=/dev/mapper/bxos-test-root
 	fi
-	mkdir -p "$mnt"
 	if sudo mount -o ro,subvol=@ "$root" "$mnt"; then
 		sudo test -d "$mnt/home/$user" 2>/dev/null || sudo mount -o ro,subvol=@home "$root" "$mnt/home" 2>/dev/null || true
 		if sudo test -d "$mnt/home/$user"; then report "check: /home/$user exists"; else report "check: /home/$user is missing"; bad=1; fi
@@ -200,13 +357,8 @@ inspect() {
 	else
 		report "check: the @log subvolume does not mount"; bad=1
 	fi
-	if sudo mount -o ro "${dev}p1" "$mnt" 2>/dev/null; then
-		if sudo test -f "$mnt/limine.conf" || sudo test -f "$mnt/EFI/BOOT/limine.conf"; then report "check: limine.conf on the ESP"; else report "check: no limine.conf on the ESP"; bad=1; fi
-		sudo umount "$mnt"
-	else
-		report "check: the ESP does not mount"; bad=1
-	fi
 	encrypted "$ANSWERS" && sudo cryptsetup close bxos-test-root
+	check_fixture "$dev" "$mnt" || bad=1
 	sudo qemu-nbd --disconnect "$dev" >/dev/null
 	return "$bad"
 }
@@ -222,13 +374,15 @@ check_scenario "$ANSWERS" || exit 2
 mkdir -p "$OUT/tpm"; OUT=$(cd "$OUT" && pwd); : > "$OUT/report.txt"
 read -r install_limit boot_limit < <(limits "$ARCH")
 report "scenario $NAME: $(basename "$ISO"), $ARCH, accel $([[ -w /dev/kvm ]] && echo kvm || echo tcg), encrypted $(encrypted "$ANSWERS" && echo yes || echo no)"
-qemu-img create -q -f qcow2 "$OUT/disk.qcow2" "$DISK_SIZE"
+qemu-img create -q -f qcow2 "$OUT/disk.qcow2" "$(disk_size "$ANSWERS")"
 cp "$(firmware "$ARCH" | tail -1)" "$OUT/vars.fd"
+make_fixture "$ANSWERS" || { report "scenario $NAME: fail (the fixture could not be made)"; exit 1; }
 make_secrets "$ANSWERS" "$OUT/secrets"
+installer_answers "$ANSWERS" "$OUT/secrets/answers.json"
 verdict=""
 fw=()
 # (a process substitution's exit status is lost: no options means it failed)
-mapfile -t fw < <(answer_args "$ARCH" "$ANSWERS" "$OUT/secrets" "$OUT")
+mapfile -t fw < <(answer_args "$ARCH" "$OUT/secrets/answers.json" "$OUT/secrets" "$OUT")
 if [[ ${#fw[@]} == 0 ]]; then
 	rm -rf "$OUT/secrets" "$OUT/answers.img"; report "scenario $NAME: fail (the answers could not be handed over)"; exit 1
 fi

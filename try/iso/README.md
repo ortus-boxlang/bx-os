@@ -8,7 +8,8 @@ Plan and decisions: [docs/try/live-iso-plan.md](../../docs/try/live-iso-plan.md)
 | `profile/packages.any` | Packages added to archiso's releng (`packages.ARCH` adds a CPU's own). |
 | `profile/airootfs/` | Files copied onto the live system: the unattended install unit and the live user. |
 | `test/scenario.sh` | The install test: one scenario installs from the ISO under QEMU, boots the result and checks the disk. Its header lists the steps and what the host needs. |
-| `test/scenarios/` | One answers file per scenario (`disk.device` is `/dev/vda`; the secrets come from the harness). |
+| `test/scenarios/` | One answers file per scenario (`disk.device` is `/dev/vda`; the secrets come from the harness). An optional `test` block describes the disk to prepare and what to check after; the installer never sees it. |
+| `test/sets.json` | Which scenarios run where: `pr` (BxOS CI job 12), `x86_64` and `aarch64` (the nightly, and the publish rule). |
 | `spike/` | The I7-0 spike (not product code). |
 
 Build it as CI does (job 11 in `.github/workflows/ci.yml`):

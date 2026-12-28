@@ -19,6 +19,83 @@ bad '{"disk":{"device":"/dev/vda"},"account":{}}'
 bad '{"disk":{"device":"/dev/vda"},"account":{"user":"sam","password_file":"/run/bxos-installer/p"}}'
 lib check_scenario "$tmp/none.json" 2>/dev/null && fail 'a missing scenario is refused'
 
+# the scenario sets (try/iso/test/sets.json): every name has a file and every file is in a set; job 12 runs the pr set
+sets="$root/try/iso/test/sets.json"
+for n in $(jq -r '.[][]' "$sets"); do [[ -f "$root/try/iso/test/scenarios/$n.json" ]] || fail "sets.json names $n, which has no file"; done
+for f in "$root"/try/iso/test/scenarios/*.json; do jq -e --arg n "$(basename "$f" .json)" '[.[][]] | index($n)' "$sets" >/dev/null || fail "$(basename "$f") is in no set"; done
+[[ "$(jq -c .x86_64 "$sets")" == "$(jq -c '[.[][]] | unique' "$sets" | jq -c --slurpfile s "$sets" '. as $u | $s[0].x86_64 | select((sort) == $u)')" ]] || fail 'x86_64 runs every scenario'
+[[ "$(jq -c .aarch64 "$sets")" == '["erase-plain","erase-encrypted"]' ]] || fail 'aarch64 runs only the erase scenarios (each emulated install takes hours)'
+job12=$(grep -A40 '^  iso-install:' "$root/.github/workflows/ci.yml" | grep -m1 'scenario: \[' | sed -E 's/.*\[(.*)\].*/\1/; s/ //g')
+[[ "$job12" == "$(jq -r '.pr | join(",")' "$sets")" ]] || fail "BxOS CI job 12 runs the pr set: $job12"
+# fixtures: the test block is checked, never handed to the installer, and becomes the sfdisk script and the disk size
+bad '{"disk":{"device":"/dev/vda"},"account":{"user":"sam"},"test":{"partitions":[{"size_mib":10,"fs":"zfs"}]}}'
+bad '{"disk":{"device":"/dev/vda"},"account":{"user":"sam"},"test":{"partitions":[{"fs":"ext4"}]}}'
+bad '{"disk":{"device":"/dev/vda"},"account":{"user":"sam"},"test":{"partitions":[{"size_mib":10,"fs":"ext4"}],"expect":{"kept":[2]}}}'
+bad '{"disk":{"device":"/dev/vda"},"account":{"user":"sam"},"test":{"partitions":[{"size_mib":10,"fs":"ext4"}],"expect":{"size_bytes":{"3":1}}}}'
+win="$root/try/iso/test/scenarios/alongside-windows.json"
+lib installer_answers "$win" "$tmp/answers.json"
+jq -e 'has("test") | not' "$tmp/answers.json" >/dev/null || fail 'the installer never sees the test block'
+[[ "$(jq -c .disk "$tmp/answers.json")" == "$(jq -c .disk "$win")" ]] || fail 'the answers are otherwise the scenario'
+[[ "$(stat -c %a "$tmp/answers.json")" == 600 ]] || fail 'the staged answers are root-only'
+[[ "$(lib fixture_script "$win" | tr '\n' '|')" == "label: gpt|size=512MiB, type=U|size=61440MiB, type=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7|" ]] || fail "the Windows fixture: $(lib fixture_script "$win")"
+[[ "$(lib fixture_script "$root/try/iso/test/scenarios/alongside-ubuntu.json" | tail -1)" == "size=61440MiB, type=L" ]] || fail 'ext4 is a Linux partition'
+[[ "$(lib disk_size "$win")" == 64G && "$(lib disk_size "$root/try/iso/test/scenarios/erase-plain.json")" == 40G ]] || fail 'disk sizes: the fixture asks for 64G, erase is 40G'
+[[ "$(DISK_SIZE=80G lib disk_size "$win")" == 80G ]] || fail 'DISK_SIZE overrides'
+# the emulated aarch64 CPU skips QARMA (pointer authentication's slow algorithm); KVM takes the host's CPU
+[[ "$(lib cpu aarch64 tcg)" == max,pauth-impdef=on && "$(lib cpu aarch64 kvm)" == host && "$(lib cpu x86_64 tcg)" == max && "$(lib cpu x86_64 kvm)" == host ]] || fail 'the -cpu values'
+
+# check_fixture against a fake disk: partitions are files under $FAKE, sudo runs the fakes (blkid reads uuid-*, mount copies fs-*)
+FAKE="$tmp/fake"; mkdir -p "$FAKE/mnt"; export FAKE
+stub sudo 'case $1 in
+	blkid) cat "$FAKE/uuid-$(basename "${@: -1}")" 2>/dev/null ;;
+	blockdev) cat "$FAKE/size-$(basename "${@: -1}")" ;;
+	mount) src=${@: -2:1}; [[ -d "$FAKE/fs-$(basename "$src")" ]] && cp -r "$FAKE/fs-$(basename "$src")/." "${@: -1}" ;;
+	umount) rm -rf "${@: -1:1}"/* ;;
+	*) "$@" ;;
+esac'
+fake_disk() { # the state after a good alongside-windows install: p1 the old ESP, p2 shrunk NTFS, p3 and p4 BxOS
+	rm -rf "$FAKE"/fs-* "$FAKE"/uuid-* "$FAKE"/size-*
+	mkdir -p "$FAKE/fs-nbd0p1/EFI/Microsoft/Boot" "$FAKE/fs-nbd0p2"
+	echo loader > "$FAKE/fs-nbd0p1/EFI/Microsoft/Boot/bootmgfw.efi"; echo data > "$FAKE/fs-nbd0p2/bxos-test-marker"
+	echo AAAA-1111 > "$FAKE/uuid-nbd0p1"; echo 2222 > "$FAKE/uuid-nbd0p2"; echo 25769803776 > "$FAKE/size-nbd0p2"
+	printf '1 vfat AAAA-1111 -\n2 ntfs 2222 %s\n' "$(echo data | sha256sum | cut -d' ' -f1)" > "$FAKE/out/fixture.txt"
+	printf 'timeout: 5\n/BxOS\n    protocol: linux\n\n/Windows\n    protocol: efi\n' > "$FAKE/out/limine.conf"
+}
+mkdir -p "$FAKE/out"
+checkfix() { PATH="$tmp/bin:$PATH" OUT="$FAKE/out" ANSWERS="$1" bash -c 'SCENARIO_LIB=1 . "$0"; partitions() { local p; for p in "$FAKE"/uuid-nbd0p*; do echo "/dev/${p##*uuid-}"; done; }; check_fixture /dev/nbd0 "$FAKE/mnt"' "$root/try/iso/test/scenario.sh"; }
+fake_disk; : > "$FAKE/out/report.txt"
+set +e; out=$(checkfix "$win"); c=$?; set -e
+[[ $c == 0 ]] || fail "a good alongside install passes the fixture checks: $out"
+for w in "partition 1 (vfat) kept" "partition 2 (ntfs) kept, with its data" "partition 2 is 25769803776 bytes" "the boot menu starts Windows"; do
+	[[ "$out" == *"$w"* ]] || fail "the fixture check reports: $w ($out)"
+done
+fake_disk; echo changed > "$FAKE/fs-nbd0p2/bxos-test-marker"
+set +e; out=$(checkfix "$win"); c=$?; set -e
+[[ $c == 1 && "$out" == *"partition 2 (ntfs) lost its data"* ]] || fail "changed data fails: $out"
+fake_disk; echo 64424509440 > "$FAKE/size-nbd0p2"
+set +e; out=$(checkfix "$win"); c=$?; set -e
+[[ $c == 1 && "$out" == *"partition 2 is 64424509440 bytes, not 25769803776"* ]] || fail "an unshrunk partition fails: $out"
+fake_disk; rm "$FAKE/fs-nbd0p1/EFI/Microsoft/Boot/bootmgfw.efi"
+set +e; out=$(checkfix "$win"); c=$?; set -e
+[[ $c == 1 && "$out" == *"partition 1 lost EFI/Microsoft/Boot/bootmgfw.efi"* ]] || fail "a lost loader fails: $out"
+fake_disk; echo 9999 > "$FAKE/uuid-nbd0p2"
+set +e; out=$(checkfix "$win"); c=$?; set -e
+[[ $c == 1 && "$out" == *"partition 2 (ntfs) is no longer there"* ]] || fail "a reformatted partition fails: $out"
+fake_disk; sed -i '/Windows/d' "$FAKE/out/limine.conf"
+set +e; out=$(checkfix "$win"); c=$?; set -e
+[[ $c == 1 && "$out" == *"the boot menu has no Windows entry"* ]] || fail "a missing menu entry fails: $out"
+# manual: the deleted partition's file system must be gone (its number is reused by the new root)
+man="$root/try/iso/test/scenarios/manual.json"
+fake_disk; echo 3333 > "$FAKE/uuid-nbd0p2"; rm -rf "$FAKE/fs-nbd0p2"
+set +e; out=$(checkfix "$man"); c=$?; set -e
+[[ $c == 0 && "$out" == *"partition 2's file system is gone"* ]] || fail "manual: the deleted partition is gone: $out"
+fake_disk
+set +e; out=$(checkfix "$man"); c=$?; set -e
+[[ $c == 1 && "$out" == *"partition 2's file system is still there"* ]] || fail "manual: a partition not deleted fails: $out"
+rm -f "$FAKE/out/fixture.txt"
+[[ "$(checkfix "$win")" == "" ]] || fail 'no fixture, no fixture checks'
+stub sudo 'exit 1'
+
 # secrets: a password always, a passphrase only when encrypted, root-only, never on the command line
 lib make_secrets "$root/try/iso/test/scenarios/erase-encrypted.json" "$tmp/s1"
 [[ -s "$tmp/s1/password" && -s "$tmp/s1/passphrase" ]] || fail 'an encrypted scenario gets a password and a passphrase'

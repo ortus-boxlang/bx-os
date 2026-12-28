@@ -31,7 +31,6 @@ concurrency:
   cancel-in-progress: true
 env:
   BASE: https://downloads.ortussolutions.com/ortussolutions/bxos/iso
-  SCENARIOS: erase-plain erase-encrypted
 jobs:
   plan:
     name: Pick the CI run, the version and the channel
@@ -49,8 +48,12 @@ jobs:
       build: ${{ github.run_number }}
       built: ${{ steps.d.outputs.built }}
       publish: ${{ steps.d.outputs.publish }}
+      matrix: ${{ steps.m.outputs.matrix }}
     steps:
+      # publish.sh and the scenario sets at the commit being built
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.plan.outputs.revision }}
       - id: p
         env:
           GH_TOKEN: ${{ github.token }}
@@ -69,6 +72,21 @@ jobs:
           echo "built=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
           # scheduled and release runs publish; a run by hand publishes when asked
           echo "publish=${{ github.event_name != 'workflow_dispatch' || inputs.publish }}" >> "$GITHUB_OUTPUT"
+      # the installs: each CPU's scenarios (try/iso/test/sets.json) at the commit being built
+      - uses: actions/checkout@v7
+        if: steps.p.outputs.skip != 'true'
+        with:
+          ref: ${{ steps.p.outputs.revision }}
+          path: rev
+          sparse-checkout: try/iso/test
+      - id: m
+        if: steps.p.outputs.skip != 'true'
+        run: |
+          # x86_64 under KVM; aarch64 emulated (no KVM on GitHub's arm runners): the harness stops the install at 4.5 h, a job has 6 h
+          jq -c '{include: ((.x86_64 | map({arch: "x86_64", scenario: ., runner: "ubuntu-latest", timeout: 180}))
+            + (.aarch64 | map({arch: "aarch64", scenario: ., runner: "ubuntu-24.04-arm", timeout: 345})))}' rev/try/iso/test/sets.json > matrix.json
+          cat matrix.json
+          echo "matrix=$(cat matrix.json)" >> "$GITHUB_OUTPUT"
   iso:
     name: Build the ${{ matrix.arch }} ISO
     needs: plan
@@ -141,19 +159,10 @@ jobs:
     # the publish job reads, so a failed install does not fail this job
     needs: [plan, iso]
     if: ${{ !cancelled() && needs.plan.outputs.skip != 'true' }}
+    # each CPU's scenarios (try/iso/test/sets.json): every one on x86_64, the erase pair on aarch64 (each emulated install takes hours)
     strategy:
       fail-fast: false
-      matrix:
-        arch: [x86_64, aarch64]
-        scenario: [erase-plain, erase-encrypted]
-        include:
-          - arch: x86_64
-            runner: ubuntu-latest
-            timeout: 180
-          - arch: aarch64
-            runner: ubuntu-24.04-arm
-            # emulated (no KVM): the harness stops the install at 4.5 h and the boot at 15 min; a GitHub job has 6 h
-            timeout: 345
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: ${{ matrix.timeout }}
     continue-on-error: true
@@ -170,9 +179,10 @@ jobs:
       - name: QEMU, the UEFI firmware, swtpm and the disk tools
         run: |
           set -euo pipefail
-          common="qemu-utils swtpm swtpm-tools socat jq ffmpeg cryptsetup-bin btrfs-progs"
+          # dosfstools, ntfs-3g: the alongside and manual scenarios make the other systems' partitions first
+          common="qemu-utils swtpm swtpm-tools socat jq ffmpeg cryptsetup-bin btrfs-progs dosfstools ntfs-3g"
           if [[ "${{ matrix.arch }}" == aarch64 ]]; then
-            sudo apt-get update -q && sudo apt-get install -y -q $common qemu-system-arm qemu-efi-aarch64 dosfstools mtools >/dev/null
+            sudo apt-get update -q && sudo apt-get install -y -q $common qemu-system-arm qemu-efi-aarch64 mtools >/dev/null
             # the installed system's journal is read in Arch Linux ARM
             bash scripts/alarm-container.sh bxos-alarm:latest >/dev/null
           else

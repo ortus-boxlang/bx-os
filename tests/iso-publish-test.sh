@@ -3,7 +3,9 @@
 # before any aarch64 install has passed (published, marked untested); the layout under VERSION/ and latest.json.
 # Usage: iso-publish-test.sh [binary] (not used)
 . "$(dirname "$0")/lib/harness.sh"
-lib() { (PUBLISH_LIB=1 SCENARIOS="erase-plain erase-encrypted"; . "$root/try/iso/publish.sh"; "$@"); }
+export SETS="$tmp/sets.json"
+printf '{"x86_64":["erase-plain","erase-encrypted"],"aarch64":["erase-plain","erase-encrypted"]}' > "$SETS"
+lib() { (PUBLISH_LIB=1; . "$root/try/iso/publish.sh"; "$@"); }
 
 # results DIR ARCH PLAIN ENCRYPTED: fake artifacts, each scenario's report ending pass or fail
 results() {
@@ -23,6 +25,14 @@ results "$tmp/r2" x86_64 pass "fail (install failed base)"
 rm "$tmp/r2/iso-install-x86_64-erase-encrypted/report.txt"; printf 'scenario erase-plain: pass\n' > "$tmp/r2/iso-install-x86_64-erase-plain/report.txt"
 [[ "$(lib install_result "$tmp/r2" x86_64)" == fail ]] || fail 'a missing report fails'
 [[ "$(lib install_result "$tmp/r1" aarch64)" == fail ]] || fail 'no reports at all fails'
+# each CPU has its own set: x86_64 also needs alongside-windows here, aarch64 only erase-plain
+printf '{"x86_64":["erase-plain","erase-encrypted","alongside-windows"],"aarch64":["erase-plain"]}' > "$tmp/sets2.json"
+results "$tmp/r3" x86_64 pass pass; results "$tmp/r3" aarch64 pass "fail (install failed base)"
+[[ "$(SETS="$tmp/sets2.json" lib install_result "$tmp/r3" x86_64)" == fail ]] || fail 'x86_64 needs every scenario in its set'
+[[ "$(SETS="$tmp/sets2.json" lib install_result "$tmp/r3" aarch64)" == pass ]] || fail 'aarch64 needs only its own set'
+[[ "$(SETS="$tmp/sets2.json" lib scenario_results "$tmp/r3" aarch64)" == '{"erase-plain":"pass"}' ]] || fail 'the manifest lists only the CPU set'
+# the repository's sets
+[[ "$(SETS= lib scenarios_for aarch64 | tr '\n' ' ')" == "erase-plain erase-encrypted " ]] || fail 'the default sets are try/iso/test/sets.json'
 
 # decide: x86_64 only on a pass; aarch64 untested until one of its installs has passed
 printf '{}' > "$tmp/none.json"
@@ -37,7 +47,7 @@ printf '{"beta":{"aarch64":{"install":"untested"}},"stable":{"aarch64":{"install
 
 # whole runs
 env_ok=(IMAGE=1.0.0-snapshot CHANNEL=beta SNAP=2026/12/01 BUILD=42 BUILT=2026-12-28T05:17:00Z REVISION=0123456789abcdef0123456789abcdef01234567
-	BXOS=1.0.0-snapshot+42 CI_RUN=99 BASE=https://downloads.test/iso SCENARIOS="erase-plain erase-encrypted")
+	BXOS=1.0.0-snapshot+42 CI_RUN=99 BASE=https://downloads.test/iso)
 pub() { env "${env_ok[@]}" LATEST="$1" bash "$root/try/iso/publish.sh" "$2" "$3"; }
 results "$tmp/a" x86_64 pass pass; results "$tmp/a" aarch64 "fail (install failed base)" pass
 o=$(pub "$tmp/none.json" "$tmp/a" "$tmp/out1")
@@ -83,4 +93,6 @@ set +e; env "${env_ok[@]}" CHANNEL=nightly LATEST="$tmp/none.json" bash "$root/t
 printf '[1]' > "$tmp/bad.json"
 set +e; pub "$tmp/bad.json" "$tmp/a" "$tmp/out7" >/dev/null 2>&1; c=$?; set -e
 [[ $c == 1 ]] || fail "a latest.json that is not an object exits 1, not $c"
+set +e; env "${env_ok[@]}" SETS="$tmp/no-sets.json" LATEST="$tmp/none.json" bash "$root/try/iso/publish.sh" "$tmp/a" "$tmp/out8" >/dev/null 2>&1; c=$?; set -e
+[[ $c == 2 ]] || fail "missing scenario sets exit 2, not $c"
 echo "iso-publish-test: ok"
