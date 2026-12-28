@@ -12,7 +12,13 @@ Plan and decisions: [docs/try/live-iso-plan.md](../../docs/try/live-iso-plan.md)
 Build it as CI does (job 11 in `.github/workflows/ci.yml`):
 
 ```bash
-sudo docker run --rm --privileged -v /dev:/dev -v "$PWD/out:/out" -v "$PWD:/src:ro" -v "$PWD/bxos:/bxos:ro" archlinux:latest bash /src/try/iso/build-iso.sh
+image=archlinux:latest; [[ "$(uname -m)" == aarch64 ]] && image=$(bash scripts/alarm-container.sh)
 ```
+
+```bash
+sudo docker run --rm --privileged -v /dev:/dev -v "$PWD/out:/out" -v "$PWD:/src:ro" -v "$PWD/bxos:/bxos:ro" "$image" bash /src/try/iso/build-iso.sh
+```
+
+The first line picks the build container: `archlinux:latest` on x86_64, Arch Linux ARM (made by `scripts/alarm-container.sh`) on aarch64.
 
 It writes `out/bxos-VERSION-ARCH.iso`, its `.sha256`, `out/iso-report-ARCH.txt` and `out/mkarchiso-ARCH.log`.

@@ -184,7 +184,9 @@ installer_env() {
 	echo "# The BxOS live ISO's factory settings (try/iso/build-iso.sh): read by bxos installer apply, passed to build-image.sh"
 	echo "SNAP=$SNAP"
 	echo "IMAGE=$IMAGE"
-	if [[ -n "$PKG_DIR" ]]; then echo "PKG_DIR=$LIVE_PKGS/$ARCH"; else echo "PKG_URL=$PKG_URL"; fi
+	# PKG_URL always: an install from bundled packages (PKG_DIR) still points the new system at it for updates
+	echo "PKG_URL=$PKG_URL"
+	[[ -n "$PKG_DIR" ]] && echo "PKG_DIR=$LIVE_PKGS/$ARCH"
 	[[ -n "$IMAGE_COMMIT" ]] && echo "IMAGE_COMMIT=$IMAGE_COMMIT"
 	[[ -n "$BXOS_BUILD" ]] && echo "BXOS_BUILD=$BXOS_BUILD"
 	return 0

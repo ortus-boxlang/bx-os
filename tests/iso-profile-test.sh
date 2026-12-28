@@ -41,7 +41,7 @@ common=(ISO_LIB=1 SRC="$root" OUT="$tmp/out" BXOS_BINARY="$tmp/bxos" RELENG="$fa
 
 # x86_64 with a local package folder
 P="$tmp/p64"
-iso "${common[@]}" ARCH=x86_64 PROFILE="$P" PKG_DIR="$tmp/pkgs" IMAGE=1.2.3-snapshot -- check_inputs make_profile >/dev/null || fail 'make_profile (x86_64) failed'
+iso "${common[@]}" ARCH=x86_64 PROFILE="$P" PKG_DIR="$tmp/pkgs" PKG_URL=https://example.com/bxos IMAGE=1.2.3-snapshot -- check_inputs make_profile >/dev/null || fail 'make_profile (x86_64) failed'
 for p in base linux hyprland noctalia limine cryptsetup efibootmgr arch-install-scripts socat; do
 	grep -qx "$p" "$P/packages.x86_64" || fail "packages.x86_64 lacks $p"
 done
@@ -73,6 +73,7 @@ cmp -s "$root/try/factory/build-image.sh" "$P/airootfs/usr/share/bxos/factory/bu
 envf="$P/airootfs/usr/share/bxos/factory/installer.env"
 grep -qx 'PKG_DIR=/usr/share/bxos/packages/x86_64' "$envf" || fail "installer.env points the install at the bundled packages: $(cat "$envf")"
 grep -qx 'IMAGE=1.2.3-snapshot' "$envf" || fail 'installer.env has the version'
+grep -qx 'PKG_URL=https://example.com/bxos' "$envf" || fail 'installer.env keeps PKG_URL with PKG_DIR (the installed system updates from it)'
 grep -qE '^(TARGET|EDITION|SRC|BXOS_BINARY|ESP_DEV|ROOT_DEV|OUT)=' "$envf" && fail 'installer.env sets keys apply owns'
 [[ -f "$P/airootfs/usr/share/bxos/packages/x86_64/ghostty-1-1-x86_64.pkg.tar.zst" ]] || fail 'the packages are bundled'
 for f in box.json bootstrap/install.sh packaging/bxos-full-os/PKGBUILD assets; do
