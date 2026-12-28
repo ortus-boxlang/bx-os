@@ -46,7 +46,15 @@ prepare() {
 	local zigdir="$srcdir/zig-global-cache" f d n
 	_zigpath
 	cd "$_archive"
-	ZIG_GLOBAL_CACHE_DIR="$zigdir/" ./nix/build-support/fetch-zig-cache.sh
+	# codeberg (arocc, the Zig compiler's own packages) often refuses CI runners for a while: up to 5 tries, waiting 30 s, 1, 2 and 4 min.
+	# A try that fails keeps what it fetched in the cache, so the next one only fetches the rest.
+	local try
+	for try in 1 2 3 4 5; do
+		ZIG_GLOBAL_CACHE_DIR="$zigdir/" ./nix/build-support/fetch-zig-cache.sh && break
+		(( try < 5 )) || return 1
+		echo "fetch-zig-cache: try $try failed, again in $(( 30 << (try - 1) )) s"
+		sleep $(( 30 << (try - 1) ))
+	done
 	for f in "$zigdir"/p/*.tar.gz; do
 		d="${f%.tar.gz}"
 		mkdir -- "$d"
