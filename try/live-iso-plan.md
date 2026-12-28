@@ -81,6 +81,21 @@ The factory refactor behind it:
 - aarch64: archiso is not in the Arch Linux ARM repositories.
 - Not covered: FIDO2 (no key in CI), the live desktop, Plymouth, screenshots.
 
+## I7-0 findings (2026-12-27, PR 191)
+
+- x86_64 (ubuntu-latest, KVM works): the desktop ISO (releng plus Hyprland 0.57, `noctalia` 5.8 from Arch's own repositories, Quickshell, foot, Plymouth, Limine, TPM2, NTFS and btrfs tools, sbctl) is 1459 MiB, built in 12 min.
+- Live boot under OVMF with swtpm: the probe runs at 23 s, Hyprland at 32 s, Noctalia right after (its first-run welcome shows), about 750 MiB used of 4 GiB. Rendering is llvmpipe (no glamor), fine for CI.
+- fw_cfg: `-fw_cfg name=opt/bxos/answers,string=...` reads back from `/sys/firmware/qemu_fw_cfg/by_name/opt/bxos/answers/raw`. `/dev/tpmrm0` and the EFI variables are there.
+- `efibootmgr --create` works on OVMF. With a QEMU boot order (any `bootindex`, even one on the disk), OVMF drops Boot#### entries whose path is not in that order, and efibootmgr's short `HD(...)` path never is: the entry is gone on the next boot. So the harness sets no `bootindex`: the first boot finds a blank disk and falls through to the ISO, the second has no ISO and must start the `BxOS` entry (OVMF logs `BdsDxe: starting BootNNNN "BxOS"` on the serial port).
+- Hyprland 0.55+ reads `hyprland.lua` only; the live session needs the Lua config (BxOS's template form).
+- Serial reports: write each line to the serial port, opened again per line (the serial login prompt hangs the port up once).
+- aarch64 (ubuntu-24.04-arm): no `/dev/kvm`, so TCG. archiso 92 and mkinitcpio-archiso (arch `any`) install on Arch Linux ARM from Arch's own mirror; with `linux-aarch64` and a hook that copies `/boot/Image` to `/boot/vmlinuz-linux`, the ISO builds in 11 min (1350 MiB). `ghostty-terminfo` and `stubble` are not in Arch Linux ARM. The kernel boots in about 30 s under TCG.
+- Second boots: the entry survives a reboot on both CPUs once there is no `bootindex`. AAVMF started `BxOS-spike` from the disk. OVMF kept it and tried it first, then failed to load it ("Not Found"), also with the right file (`systemd-bootx64.efi`, 189 KB, on a 256 MiB FAT32 ESP on virtio-blk). Open: I7-3 checks the same with the real install (4 GiB ESP, Limine) and digs in if OVMF still cannot read the disk.
+- aarch64 under TCG: live ready at about 220 s, Hyprland at 232 s, Noctalia at 262 s, about 520 MiB used. Slow but usable for CI.
+- aarch64 fw_cfg: Arch Linux ARM's kernel is built without `CONFIG_FW_CFG_SYSFS` (x86_64: `=m`, module `qemu_fw_cfg`), so `/sys/firmware/qemu_fw_cfg` never appears there, though QEMU offers the device (`QEMU0002:00`). The answers need another way in on aarch64.
+- aarch64 first boot panicked: releng packs the image with `-Xbcj x86,arm64` and Arch Linux ARM's kernel cannot decode the x86 blocks. The spike now uses `-Xbcj arm64` there, and the image reads fine.
+- The codeberg 429 block (ghostty's Zig dependencies) can fail job 7 on aarch64; it passed on a later run.
+
 ## Decisions (owner, 2026-12-26)
 
 1. Engine: our own `bxos installer`. For reference, Omarchy's ISO runs its "Configurator", a front end to `archinstall` (Python), which lays down base Arch; then the Omarchy installer adds its packages from a mirror bundled on the ISO, in a chroot.
