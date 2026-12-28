@@ -28,12 +28,14 @@ depends=(bzip2
 	pixman
 	wayland libwayland-client.so
 	zlib)
-makedepends=(blueprint-compiler)
+makedepends=(blueprint-compiler curl git jq)
 options=(!debug)
 _archive="$pkgbase-$pkgver"
 _zig=0.17.1
-source=("https://release.files.ghostty.org/$pkgver/$_archive.tar.gz")
-sha256sums=('cb188ac6c3a8278d5fd7bfef15d8c017104c87f638b5560eb38024a71ae0f005')
+source=("https://release.files.ghostty.org/$pkgver/$_archive.tar.gz"
+	zig-deps.sh)
+sha256sums=('cb188ac6c3a8278d5fd7bfef15d8c017104c87f638b5560eb38024a71ae0f005'
+	'a89d608e372029c0484dd8bd2cd769c0e396653da4f7f410eeeab57f4c8a369b')
 source_aarch64=("https://ziglang.org/download/$_zig/zig-aarch64-linux-$_zig.tar.xz")
 sha256sums_aarch64=('a1546d5646eb184437918d6635ca6b762a0e889eac09cef720ee7a1ed3fe7795')
 source_x86_64=("https://ziglang.org/download/$_zig/zig-x86_64-linux-$_zig.tar.xz")
@@ -46,15 +48,9 @@ prepare() {
 	local zigdir="$srcdir/zig-global-cache" f d n
 	_zigpath
 	cd "$_archive"
-	# codeberg (arocc, the Zig compiler's own packages) often refuses CI runners for a while: up to 5 tries, waiting 30 s, 1, 2 and 4 min.
-	# A try that fails keeps what it fetched in the cache, so the next one only fetches the rest.
-	local try
-	for try in 1 2 3 4 5; do
-		ZIG_GLOBAL_CACHE_DIR="$zigdir/" ./nix/build-support/fetch-zig-cache.sh && break
-		(( try < 5 )) || return 1
-		echo "fetch-zig-cache: try $try failed, again in $(( 30 << (try - 1) )) s"
-		sleep $(( 30 << (try - 1) ))
-	done
+	# The BxOS mirror first, then upstream (zig-deps.sh): Codeberg, arocc's only home, blocks cloud runners. Every package is checked
+	# against its Zig hash in build.zig.zon.json, wherever it came from.
+	ZIG_GLOBAL_CACHE_DIR="$zigdir/" bash "$srcdir/zig-deps.sh" fetch build.zig.zon.json
 	for f in "$zigdir"/p/*.tar.gz; do
 		d="${f%.tar.gz}"
 		mkdir -- "$d"
