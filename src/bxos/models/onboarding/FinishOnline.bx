@@ -90,6 +90,23 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
+	 * Gives the lock folder one finishing run holds: in the user's runtime folder, so a restart frees it.
+	 *
+	 * @return $XDG_RUNTIME_DIR/bxos-finish-online.lock (/tmp when that is not set).
+	 */
+	string function lockDir() { return new bxos.util.Env().get( "XDG_RUNTIME_DIR", "/tmp" ) & "/bxos-finish-online.lock"; }
+
+	/**
+	 * Takes the lock without waiting: mkdir is atomic, and a lock whose process is gone (its pid file) is taken over.
+	 *
+	 * @return True when this process holds the lock now.
+	 */
+	boolean function takeLock() {
+		var script = 'd=$1; if mkdir "$d" 2>/dev/null; then echo $PPID > "$d/pid"; exit 0; fi; p=$(cat "$d/pid" 2>/dev/null); if [ -n "$p" ] && kill -0 "$p" 2>/dev/null; then exit 1; fi; rm -rf -- "$d" && mkdir "$d" && echo $PPID > "$d/pid"';
+		return variables.proc.exec( [ "sh", "-c", script, "_", lockDir() ], 10 ).exitCode == 0;
+	}
+
+	/**
 	 * `welcome finish-online [status]`.
 	 *
 	 * @return The recorded result: ok { pending, online, packages, file }.
@@ -111,7 +128,7 @@ class extends="bxos.core.BaseModel" {
 	array function steps( array list = [] ) {
 		var out = [];
 		if ( arguments.list.len() ) {
-			out.append( { id: "packages", title: "Install the hardware packages", argv: new bxos.util.Pacman().installArgv( arguments.list ) } );
+			out.append( { id: "packages", title: "Install the hardware packages", argv: new bxos.util.Pacman().upgradeArgv().append( [ "--needed" ].append( arguments.list, true ), true ) } );
 		}
 		for ( var st in stages() ) out.append( { id: "install-" & st, title: "Install BxOS: " & st, argv: [ "bash", installScript(), st, "--yes" ] } );
 		out.append( { id: "init", title: "Set up BxOS", argv: [ variables.proc.selfPath(), "init", "--defaults", "--yes" ] } );
@@ -161,9 +178,12 @@ class extends="bxos.core.BaseModel" {
 		if ( len( pw ) ) v = sudo.verify( pw );
 		else if ( sudo.needed() ) return variables.out.precondition( "finishing needs your password: give it with --password-file" );
 		if ( !v.ok ) return variables.out.precondition( v.error );
+		if ( !takeLock() ) return variables.out.precondition( "BxOS is already being finished (" & lockDir() & "): wait for it" );
 		var n = 0;
 		var done = [];
 		try {
+			// another run may have finished while this one waited for the password
+			if ( structIsEmpty( load() ) ) return variables.out.precondition( "nothing to finish: there is no " & systemFile() );
 			for ( var s in list ) {
 				emit( arguments.listener, s, "running", n / list.len() );
 				var r = variables.proc.exec( len( v.askpass ) ? sudo.wrap( v.askpass, s.argv ) : s.argv, 3600 );
@@ -177,6 +197,7 @@ class extends="bxos.core.BaseModel" {
 			}
 		} finally {
 			sudo.cleanup();
+			try { if ( directoryExists( lockDir() ) ) directoryDelete( lockDir(), true ); } catch ( any ignored ) {}
 		}
 		return variables.out.say( "ok", { finished: true, steps: done }, false, [ "BxOS is finished: the offline install is now complete." ] );
 	}

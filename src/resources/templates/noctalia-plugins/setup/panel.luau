@@ -530,15 +530,25 @@ local function checkFinish()
 	finishing = finishing or {}
 	finishing.checking = true
 	render()
-	bxos.json({ "welcome", "finish-online", "--json" }, function(d, _err)
+	bxos.json({ "welcome", "finish-online", "--json" }, function(d, err)
 		if finishing == nil then
 			return
 		end
 		finishing.checking = false
-		if type(d) ~= "table" or d.pending ~= true then
+		-- the pages only on a clear "nothing to finish"; a failed check is shown, with Check again
+		if type(d) ~= "table" then
+			finishing.statusError = true
+			finishing.note = "Could not check whether BxOS still needs finishing: " .. str(err ~= nil and err or "no answer")
+			phase = "finish"
+			render()
+			return
+		end
+		if d.pending ~= true then
 			startPages()
 			return
 		end
+		finishing.statusError = false
+		finishing.note = ""
 		finishing.online = d.online == true
 		finishing.packages = d.packages or {}
 		phase = "finish"
@@ -548,7 +558,16 @@ end
 
 -- Finish now: the password page first when sudo wants one, then the run.
 local function finishNow()
+	-- one worker at a time: a second click while the admin check runs does nothing
+	if finishing == nil or finishing.starting or finishing.running then
+		return
+	end
+	finishing.starting = true
+	render()
 	bxos.json({ "admin", "status", "--json" }, function(info, _err)
+		if finishing ~= nil then
+			finishing.starting = false
+		end
 		if type(info) == "table" and info.needed == true and info.available == true then
 			admin = { user = str(info.user), dir = str(info.dir), typed = "", note = "", busy = false, mode = "finish" }
 			phase = "password"
@@ -951,8 +970,8 @@ local function finishView()
 		if #(f.packages or {}) > 0 then
 			table.insert(kids, ui.label({ text = "For this computer it also adds: " .. table.concat(f.packages, ", "), fontSize = 12, color = "on_surface_variant", maxLines = 3 }))
 		end
-		if online then
-			table.insert(buttons, kit.pill("fo-go", "download", "Finish now", function() finishNow() end, "primary"))
+		if online and not f.statusError then
+			table.insert(buttons, kit.pill("fo-go", "download", f.starting and "Starting..." or "Finish now", function() finishNow() end, "primary"))
 		else
 			table.insert(buttons, kit.pill("fo-check", "refresh", f.checking and "Checking..." or "Check again", function() checkFinish() end, "primary"))
 		end

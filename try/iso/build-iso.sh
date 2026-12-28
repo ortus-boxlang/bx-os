@@ -184,7 +184,11 @@ make_profile() {
 	done
 	# the live user's desktop (`bxos live home`, COMMAND-CONTRACT 13.92): bxos-live-user copies it into /home/live at every boot
 	rm -rf "$P/airootfs$LIVE_HOME"
-	BXOS_ASSETS_DIR="$SRC/assets" "$BXOS_BINARY" live home --target="$P/airootfs$LIVE_HOME" --wallpapers="$SRC/assets/wallpapers" >/dev/null || { echo "iso: bxos live home failed" >&2; return 1; }
+	# BXOS_BINARY may come without its execute bit (a CI artifact, mounted read-only): run a mode-755 copy outside the profile
+	local runner; runner=$(mktemp -d)/bxos
+	install -m 755 "$BXOS_BINARY" "$runner"
+	BXOS_ASSETS_DIR="$SRC/assets" "$runner" live home --target="$P/airootfs$LIVE_HOME" --wallpapers="$SRC/assets/wallpapers" >/dev/null || { echo "iso: bxos live home failed" >&2; return 1; }
+	rm -rf "$(dirname "$runner")"
 	[[ -s "$P/airootfs$LIVE_HOME/.config/hypr/hyprland.lua" ]] || { echo "iso: bxos live home wrote no hyprland.lua" >&2; return 1; }
 	# the live system's own files (releng's and the ones above): an offline install (the factory's copy phase) leaves them out of the new
 	# system. The account files stay: the factory and apply change them in place

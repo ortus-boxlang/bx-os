@@ -46,7 +46,7 @@ if [ "$1 $2" = "live home" ]; then
 	mkdir -p "$t/.config/hypr" && echo '-- live' > "$t/.config/hypr/hyprland.lua"
 fi
 B
-chmod +x "$tmp/bxos"
+chmod 644 "$tmp/bxos"  # as CI's artifact arrives: no execute bit (build-iso.sh runs a mode-755 copy)
 mkdir -p "$tmp/pkgs"; : > "$tmp/pkgs/bxos.db"; : > "$tmp/pkgs/ghostty-1-1-x86_64.pkg.tar.zst"
 common=(ISO_LIB=1 SRC="$root" OUT="$tmp/out" BXOS_BINARY="$tmp/bxos" RELENG="$fake" PATH="$PATH")
 
