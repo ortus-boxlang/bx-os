@@ -91,6 +91,8 @@ host_setup() {
 	grep -q '^DisableSandbox' /etc/pacman.conf || sed -i '/^\[options\]/a DisableSandbox' /etc/pacman.conf
 	pacman -Syu --noconfirm >/dev/null
 	if [[ -s "$SRC/src/resources/keys/bxos-pkg.fpr" && -s "$SRC/src/resources/keys/bxos-pkg.asc" ]]; then
+		# the archlinux container ships the keyring without its local signing key, which --lsign-key needs (--init makes it, once)
+		pacman-key --init >/dev/null 2>&1
 		pacman-key --add "$SRC/src/resources/keys/bxos-pkg.asc" >/dev/null
 		pacman-key --lsign-key "$(tr -d '[:space:]' < "$SRC/src/resources/keys/bxos-pkg.fpr")" >/dev/null
 	fi
