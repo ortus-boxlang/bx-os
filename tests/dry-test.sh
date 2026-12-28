@@ -35,6 +35,9 @@ for pat in 'XDG_CURRENT_DESKTOP' 'HYPRLAND_INSTANCE_SIGNATURE'; do
 done
 n="$(grep -rn '0\.11\.0\|"version" *=' "$root/src" --include='*.bx' | grep -v '/util/Version.bx' | wc -l)"
 (( n == 0 )) || { echo "FAIL: the version string is spelled outside util/Version.bx"; fails=$((fails+1)); }
+# BoxLang spells it char( ) (and ascii( )); chr( ) is CFML
+n="$(grep -rnE '\bchr\(' "$root/src" "$root/tests" "$root/tools" --include='*.bx' --include='*.bxs' --include='*.bxm' | wc -l)"
+(( n == 0 )) || { echo "FAIL: chr( ) is CFML, use char( )"; fails=$((fails+1)); }
 # root-owned files go through util/SystemFile, unit text through util/SystemdUnit, settings JSON through util/JsonStore
 n="$(grep -rn '"install", "-Dm' "$root/src" --include='*.bx' | grep -v '/util/' | wc -l)"
 (( n == 0 )) || { echo "FAIL: $n spelled sudo install argv lists outside src/bxos/util (use SystemFile.installArgv)"; fails=$((fails+1)); }
