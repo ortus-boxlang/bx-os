@@ -1,0 +1,156 @@
+// `bxos installer auto` (bxos.models.installer.InstallerAuto): where the answers come from (fw_cfg, a BXOS-AUTO disk, --source),
+// nothing found, bad or missing answers and secrets, the secrets staged root-only, a failed step, the boot entries and the line CI waits on.
+// A recording runner stands in for every program and a fake root for the live system, so nothing touches a disk.
+// Run from src/: (cd src && matchbox ../tests/installer_auto_test.bxs)
+testkit = new lib.Check( "installer auto" );
+nl = chr( 10 );
+gib = 1024 * 1024 * 1024;
+password = "s3cret pass";
+
+calls = [];
+state = { failOn: "", disk: "" };
+lsblk = { blockdevices: [ { name: "vda", path: "/dev/vda", size: 64 * gib, tran: "virtio", type: "disk" } ] };
+runner = function( argv, timeout ) {
+	var line = arguments.argv.toList( " " );
+	calls.append( line );
+	if ( len( state.failOn ) && find( state.failOn, line ) ) return { exitCode: 1, timeout: false, output: "it broke" };
+	if ( arguments.argv[ 1 ] == "blkid" ) return len( state.disk ) ? { exitCode: 0, timeout: false, output: state.disk & nl } : { exitCode: 2, timeout: false, output: "" };
+	if ( arguments.argv[ 1 ] == "efibootmgr" ) return { exitCode: 0, timeout: false, output: "BootCurrent: 0001" & nl & "Boot0001* BxOS	HD(1,GPT,abc,0x800,0x800000)/\EFI\BOOT\BOOTX64.EFI" & nl };
+	if ( arguments.argv[ 1 ] == "id" ) return { exitCode: 0, timeout: false, output: "0" };
+	if ( arguments.argv[ 1 ] == "lsblk" ) return { exitCode: 0, timeout: false, output: jsonSerialize( lsblk ) };
+	if ( arguments.argv[ 1 ] == "uname" ) return { exitCode: 0, timeout: false, output: "x86_64" };
+	return { exitCode: 0, timeout: false, output: "" };
+};
+has = function( text ) { return calls.filter( function( c ) { return find( text, c ) > 0; } ).len() > 0; };
+
+// a live system: archiso, a UEFI machine, the factory, and what the factory left on the new disk
+function liveSystem() {
+	var root = testkit.tmp();
+	var files = {
+		"/run/archiso/bootmnt/.keep": "", "/proc/cpuinfo": "vendor_id	: AuthenticAMD" & nl, "/sys/firmware/efi/fw_platform_size": "64",
+		"/usr/share/systemd/kbd-model-map": "us us pc105 - terminate:ctrl_alt_bksp" & nl,
+		"/usr/share/bxos/factory/build-image.sh": "##!/bin/bash" & nl,
+		"/mnt/etc/locale.gen": "##en_US.UTF-8 UTF-8" & nl
+	};
+	for ( var path in files ) {
+		directoryCreate( getDirectoryFromPath( root & path ), true, true );
+		fileWrite( root & path, files[ path ] );
+	}
+	return root;
+}
+// the answers as a person or CI writes them: the password files they name are replaced by the staged ones
+answers = {
+	version: 1,
+	disk: { device: "/dev/vda", mode: "erase" },
+	encryption: { enabled: false },
+	account: { name: "Sam Demo", user: "sam", password_file: "/run/bxos-installer/ignored" },
+	locale: { language: "en_US.UTF-8", keyboard: "us", timezone: "America/Chicago" },
+	hostname: "sam-bxos",
+	profile: "auto"
+};
+function put( root, folder, data, pass = password, phrase = "", answersName = "answers.json", passName = "password", phraseName = "passphrase" ) {
+	directoryCreate( root & folder, true, true );
+	fileWrite( root & folder & "/" & answersName, isSimpleValue( data ) ? data : jsonSerialize( data ) );
+	if ( len( pass ) ) fileWrite( root & folder & "/" & passName, pass & nl );
+	if ( len( phrase ) ) fileWrite( root & folder & "/" & phraseName, phrase & nl );
+}
+function putFwCfg( root, data, pass = password, phrase = "" ) {
+	var fw = "/sys/firmware/qemu_fw_cfg/by_name/opt/bxos";
+	put( root, fw & "/answers", data, "", "", "raw" );
+	if ( len( pass ) ) put( root, fw & "/password", "", pass, "", "unused", "raw" );
+	if ( len( phrase ) ) put( root, fw & "/passphrase", "", phrase, "", "unused", "raw" );
+}
+env = new bxos.util.Env( { BXOS_BINARY: "/usr/local/bin/bxos" } );
+model = function( root ) { return new bxos.models.installer.InstallerAuto( runner, root, env ); };
+
+// ---- nothing to do ----
+root = liveSystem();
+calls = [];
+r = model( root ).auto();
+testkit.check( "no fw_cfg and no BXOS-AUTO disk: nothing to do (exit 0), nothing installed", r.code == "ok" && !r.data.found && !has( "sfdisk" ) && !has( "build-image.sh" ) );
+testkit.check( "no answers: the fw_cfg driver is loaded and the label looked for", has( "modprobe qemu_fw_cfg" ) && has( "blkid -L BXOS-AUTO" ) );
+testkit.check( "no answers: no line for CI", model( root ).resultLine( r ) == "" );
+
+// ---- fw_cfg ----
+root = liveSystem();
+putFwCfg( root, answers );
+calls = [];
+m = model( root );
+r = m.auto();
+testkit.check( "fw_cfg: installs (ok) and says where the answers came from", r.code == "ok" && r.data.found && r.data.source == "fw_cfg" && find( "fw_cfg", r.lines[ 1 ] ) && has( "build-image.sh base" ) );
+testkit.check( "fw_cfg: no disk looked for once fw_cfg has the answers", !has( "blkid" ) );
+testkit.check( "fw_cfg: the line CI waits on", m.resultLine( r ) == "bxos-auto: ok" );
+testkit.check( "after a good install: the firmware boot entries are read back and listed", r.data.boot_entries.len() == 2 && find( "BxOS", r.data.boot_entries[ 2 ] ) && r.lines.filter( function( l ) { return find( "Boot0001* BxOS", l ); } ).len() == 1 );
+staged = deserializeJSON( fileRead( root & "/run/bxos-installer/auto-answers.json" ) );
+testkit.check( "the answers are pointed at the staged password file", staged.account.password_file == "/run/bxos-installer/auto-password" );
+testkit.check( "secrets are made root-only (umask 077, chmod 600) before they are written", has( "umask 077" ) && has( "chmod 600" ) );
+testkit.check( "the password never reaches a command line", !has( password ) );
+testkit.check( "the staged password file is deleted when the install ends", !fileExists( root & "/run/bxos-installer/auto-password" ) );
+
+// ---- a BXOS-AUTO disk ----
+root = liveSystem();
+state.disk = "/dev/vdb";
+put( root, "/run/bxos-auto-media", answers );
+calls = [];
+r = model( root ).auto();
+testkit.check( "disk: installs from the BXOS-AUTO file system and names it", r.code == "ok" && r.data.source == "/dev/vdb" );
+testkit.check( "disk: mounted read-only (and nodev, nosuid, noexec), then unmounted", has( "mount --mkdir -o ro,nodev,nosuid,noexec /dev/vdb " & root & "/run/bxos-auto-media" ) && has( "umount " & root & "/run/bxos-auto-media" ) );
+state.disk = "not-a-device";
+root = liveSystem();
+calls = [];
+r = model( root ).auto();
+testkit.check( "disk: blkid answering something that is not a /dev path is ignored", r.code == "ok" && !r.data.found && !has( "mount" ) );
+state.disk = "";
+
+// ---- --source ----
+root = liveSystem();
+put( root, "/answers-folder", answers );
+calls = [];
+r = model( root ).auto( root & "/answers-folder" );
+testkit.check( "--source: installs from the folder, fw_cfg and disks not looked at", r.code == "ok" && r.data.source == root & "/answers-folder" && !has( "modprobe" ) && !has( "blkid" ) );
+r = model( root ).auto( root & "/empty-folder" );
+testkit.check( "--source with no answers.json: a usage error (exit 2)", r.call == "fail" && r.code == "usage" && find( "no answers.json", r.message ) );
+testkit.check( "a usage error gives CI a failed line", model( root ).resultLine( r ) == "bxos-auto: failed usage" );
+
+// ---- bad answers and missing secrets ----
+root = liveSystem();
+put( root, "/a", "{ not json" );
+r = model( root ).auto( root & "/a" );
+testkit.check( "answers that are not JSON: a usage error", r.code == "usage" && find( "not JSON", r.message ) );
+root = liveSystem();
+put( root, "/a", answers, "" );
+calls = [];
+r = model( root ).auto( root & "/a" );
+testkit.check( "no password with the answers: a usage error, nothing installed", r.code == "usage" && find( "no password", r.message ) && !has( "sfdisk" ) );
+encrypted = duplicate( answers );
+encrypted.encryption = { enabled: true, unlock: [ "passphrase" ], passphrase_file: "/run/bxos-installer/ignored-too" };
+root = liveSystem();
+put( root, "/a", encrypted );
+r = model( root ).auto( root & "/a" );
+testkit.check( "an encrypted disk with no passphrase: a usage error", r.code == "usage" && find( "no passphrase", r.message ) );
+root = liveSystem();
+put( root, "/a", encrypted, password, "correct horse battery" );
+calls = [];
+r = model( root ).auto( root & "/a" );
+staged = deserializeJSON( fileRead( root & "/run/bxos-installer/auto-answers.json" ) );
+testkit.check( "an encrypted disk with a passphrase: staged and pointed at, the install runs", staged.encryption.passphrase_file == "/run/bxos-installer/auto-passphrase" && has( "cryptsetup" ) && !has( "correct horse battery" ) );
+
+// ---- a failed step and refusals ----
+root = liveSystem();
+put( root, "/a", answers );
+state.failOn = "sfdisk";
+calls = [];
+m = model( root );
+r = m.auto( root & "/a" );
+state.failOn = "";
+testkit.check( "a step fails: exit 6, CI's line names the step, no boot entries read", r.code == "failed" && m.resultLine( r ) == "bxos-auto: failed " & r.data.failed && len( r.data.failed ) && !has( "efibootmgr" ) );
+put( root, "/a", answers );
+r = model( "/nonexistent" ).auto( root & "/a" );
+testkit.check( "off the live system: refused (exit 4)", r.call == "fail" && r.code == "precondition" );
+
+// ---- the command ----
+cmd = new bxos.commands.installer.Auto( "", "installer auto" ).describe();
+testkit.check( "auto declares its usage and its two flags", cmd.usage[ 1 ] == "installer auto [--source=DIR] [--no-poweroff] [--json]" && cmd.flags[ 1 ].name == "source" && cmd.flags[ 2 ].name == "no-poweroff" && cmd.mutates );
+testkit.check( "power off goes through systemctl", model( "" ).powerOff().exitCode == 0 && calls[ calls.len() ] == "systemctl poweroff" );
+
+testkit.done();

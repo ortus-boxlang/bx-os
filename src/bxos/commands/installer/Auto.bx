@@ -1,0 +1,52 @@
+/**
+ * `bxos installer auto`: Installs BxOS from answers the machine was given (QEMU fw_cfg, a BXOS-AUTO disk or --source), then powers off.
+ * A thin handler: bxos.models.installer.InstallerAuto finds the answers and installs; this prints each step, the result, the line CI
+ * waits on (`bxos-auto: ok` or `bxos-auto: failed STEP`), and powers off unless --no-poweroff. With no answers it does nothing.
+ */
+class extends="bxos.core.BaseCommand" {
+
+	/**
+	 * Describes the command for help, the docs and input checking.
+	 *
+	 * @return The command description (see bxos.core.CommandSchema).
+	 */
+	function describe() {
+		return {
+			usage: [ "installer auto [--source=DIR] [--no-poweroff] [--json]" ],
+			flags: [
+				{ name: "source", type: "value", desc: "A folder with answers.json, password and passphrase (default: QEMU fw_cfg, then a BXOS-AUTO disk)" },
+				{ name: "no-poweroff", type: "bool", desc: "Stay on when it ends" }
+			],
+			summary: "Installs BxOS from answers the machine was given (fw_cfg, a BXOS-AUTO disk or --source), then powers off.",
+			mutates: true,
+			arguments: [  ],
+			examples: [ "bxos installer auto", "bxos installer auto --source=/run/media/answers --no-poweroff" ]
+		};
+	}
+
+	/**
+	 * Runs the command.
+	 *
+	 * @param input The checked CommandInput.
+	 *
+	 * @return The exit code.
+	 */
+	function run( input ) {
+		var asJson = input.isJson();
+		var listener = function( e ) {
+			if ( asJson ) println( jsonSerialize( e ) );
+			else println( ( e.state == "running" ? "... " : ( e.state == "done" ? "ok  " : "FAIL" ) & " " ) & e.message );
+		};
+		var model = new bxos.models.installer.InstallerAuto();
+		var result = model.auto( input.option( "source" ), listener );
+		var code = show( result, input );
+		var line = model.resultLine( result );
+		if ( len( line ) ) {
+			// last, on its own line, for CI to wait on (with --json it is an event like the steps)
+			if ( asJson ) println( jsonSerialize( { id: "auto", state: line == "bxos-auto: ok" ? "done" : "failed", progress: 100, message: line } ) );
+			else println( line );
+			if ( !input.flag( "no-poweroff" ) ) model.powerOff();
+		}
+		return code;
+	}
+}
