@@ -6,6 +6,11 @@
  *     encryption: { enabled, unlock: [passphrase, tpm2, fido2], passphrase_file, recovery_key },
  *     account: { name, user, password_file }, locale: { language, keyboard, timezone }, hostname, profile }
  *
+ * Version 2 adds (version 1 files are still read, with these at their defaults):
+ *   extras: { fingerprint, local_ai: MODEL_ID|"", security_profile: home|office|travel|lockdown|"", policy_file: a file under the secret folder|"" },
+ *   accessibility: { text_size: 100|125|150, contrast: off|dark|light|colorblind, reduce_motion, zoom, screen_reader, keyboard, pointer_size: 24|32|48 },
+ *   offline: true to copy the live system instead of downloading (the rest of BxOS installs at the first sign-in when online)
+ *
  * Secrets are never in the file: passphrase_file and password_file name files under /run/bxos-installer/. This class reads and
  * checks the file and fills in the defaults; it never reads the secret files themselves.
  */
@@ -14,6 +19,10 @@ class extends="bxos.core.BaseModel" {
 	variables.SECRET_DIR = "/run/bxos-installer/";
 	/** The profiles a file may name ("auto" takes the detected one). */
 	variables.PROFILES = [ "auto", "pc", "intel-mac", "intel-mac-t2", "arm-uefi", "apple-silicon" ];
+	/** The security profiles an answers file may pick (bxos security profile). */
+	variables.SECURITY_PROFILES = [ "home", "office", "travel", "lockdown" ];
+	/** The top-level fields an error can name. */
+	variables.FIELDS = [ "version", "disk", "encryption", "account", "locale", "hostname", "profile", "extras", "accessibility", "offline" ];
 
 	/**
 	 * Builds the model.
@@ -130,7 +139,8 @@ class extends="bxos.core.BaseModel" {
 	struct function check( required struct data ) {
 		var errors = [];
 		var a = duplicate( arguments.data );
-		if ( ( a.version ?: "" ) != 1 ) errors.append( "version must be 1" );
+		var version = a.version ?: "";
+		if ( !isNumeric( version ) || !listFind( "1,2", version ) ) errors.append( "version must be 1 or 2" );
 
 		var disk = isStruct( a.disk ?: "" ) ? a.disk : {};
 		disk.mode = len( text( disk, "mode" ) ) ? text( disk, "mode" ) : "erase";
@@ -174,6 +184,108 @@ class extends="bxos.core.BaseModel" {
 		if ( !reFind( "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$", text( a, "hostname" ) ) ) errors.append( "hostname takes lower-case letters, digits and dashes" );
 		if ( !len( text( a, "profile" ) ) ) a.profile = "auto";
 		if ( !arrayFind( variables.PROFILES, text( a, "profile" ) ) ) errors.append( "profile must be auto or one of " & variables.PROFILES.toList( ", " ) );
+		var v2 = isNumeric( version ) && version == 2;
+		for ( var k in [ "extras", "accessibility", "offline" ] ) {
+			if ( !v2 && structKeyExists( a, k ) ) errors.append( k & " needs version 2" );
+		}
+		a.extras = extrasOf( v2 ? ( a.extras ?: {} ) : {}, errors );
+		a.accessibility = accessibilityOf( v2 ? ( a.accessibility ?: {} ) : {}, errors );
+		if ( !structKeyExists( a, "offline" ) || !v2 ) a.offline = false;
+		if ( !isBoolean( a.offline ) ) errors.append( "offline must be true or false" );
 		return { ok: !errors.len(), answers: a, errors: errors };
+	}
+
+	/**
+	 * Checks the extras (version 2) and fills in the defaults: nothing extra.
+	 *
+	 * @param given The extras the file holds (anything; an object is expected).
+	 * @param errors The error list, added to in place.
+	 *
+	 * @return { fingerprint, local_ai, security_profile, policy_file }.
+	 */
+	struct function extrasOf( required any given, required array errors ) {
+		var e = { fingerprint: false, local_ai: "", security_profile: "", policy_file: "" };
+		if ( !isStruct( arguments.given ) ) {
+			arguments.errors.append( "extras must be an object" );
+			return e;
+		}
+		var g = arguments.given;
+		if ( structKeyExists( g, "fingerprint" ) ) {
+			if ( isBoolean( g.fingerprint ) ) e.fingerprint = g.fingerprint;
+			else arguments.errors.append( "extras.fingerprint must be true or false" );
+		}
+		e.local_ai = isNull( g.local_ai ) ? "" : text( g, "local_ai" );
+		if ( len( e.local_ai ) && !reFind( "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$", e.local_ai ) ) arguments.errors.append( "extras.local_ai must be a model id such as llama3.2:3b, or null" );
+		e.security_profile = isNull( g.security_profile ) ? "" : text( g, "security_profile" );
+		if ( len( e.security_profile ) && !arrayFind( variables.SECURITY_PROFILES, e.security_profile ) ) arguments.errors.append( "extras.security_profile must be " & variables.SECURITY_PROFILES.toList( ", " ) & ", or null" );
+		e.policy_file = isNull( g.policy_file ) ? "" : text( g, "policy_file" );
+		if ( len( e.policy_file ) && !isSecretPath( e.policy_file ) ) arguments.errors.append( "extras.policy_file must be a file under " & variables.SECRET_DIR & ", or null" );
+		return e;
+	}
+
+	/**
+	 * Checks the accessibility settings (version 2) and fills in the defaults: everything off, text 100%, pointer 24.
+	 *
+	 * @param given The settings the file holds (anything; an object is expected).
+	 * @param errors The error list, added to in place.
+	 *
+	 * @return { text_size, contrast, reduce_motion, zoom, screen_reader, keyboard, pointer_size }.
+	 */
+	struct function accessibilityOf( required any given, required array errors ) {
+		var x = { text_size: 100, contrast: "off", reduce_motion: false, zoom: false, screen_reader: false, keyboard: false, pointer_size: 24 };
+		if ( !isStruct( arguments.given ) ) {
+			arguments.errors.append( "accessibility must be an object" );
+			return x;
+		}
+		var g = arguments.given;
+		if ( structKeyExists( g, "text_size" ) ) {
+			if ( isNumeric( g.text_size ) && listFind( "100,125,150", g.text_size ) ) x.text_size = int( g.text_size );
+			else arguments.errors.append( "accessibility.text_size must be 100, 125 or 150" );
+		}
+		if ( structKeyExists( g, "pointer_size" ) ) {
+			if ( isNumeric( g.pointer_size ) && listFind( "24,32,48", g.pointer_size ) ) x.pointer_size = int( g.pointer_size );
+			else arguments.errors.append( "accessibility.pointer_size must be 24, 32 or 48" );
+		}
+		if ( structKeyExists( g, "contrast" ) ) {
+			if ( listFind( "off,dark,light,colorblind", text( g, "contrast" ) ) ) x.contrast = text( g, "contrast" );
+			else arguments.errors.append( "accessibility.contrast must be off, dark, light or colorblind" );
+		}
+		for ( var k in [ "reduce_motion", "zoom", "screen_reader", "keyboard" ] ) {
+			if ( !structKeyExists( g, k ) ) continue;
+			if ( isBoolean( g[ k ] ) ) x[ k ] = g[ k ];
+			else arguments.errors.append( "accessibility." & k & " must be true or false" );
+		}
+		return x;
+	}
+
+	/**
+	 * Splits an error sentence into the field it names and the sentence, for the installer pages.
+	 *
+	 * @param message An error from check() or read().
+	 *
+	 * @return { field (such as disk.device or disk.partitions[2]; "" when the error is about the whole file), message }.
+	 */
+	struct function fieldOf( required string message ) {
+		var m = reFind( "^([a-z_]+(\.[a-z_]+|\[[0-9]+\])*)[ :.]", arguments.message, 1, true );
+		if ( m.pos[ 1 ] ) {
+			var f = mid( arguments.message, m.pos[ 2 ], m.len[ 2 ] );
+			if ( arrayFind( variables.FIELDS, reReplace( f, "[.\[].*$", "" ) ) ) return { field: f, message: arguments.message };
+		}
+		return { field: "", message: arguments.message };
+	}
+
+	/**
+	 * `installer check --answers=FILE`: checks an answers file without looking at the disks, so a page can check as the user types.
+	 *
+	 * @param path The answers file.
+	 *
+	 * @return The recorded result: ok (exit 0) with { ok: true, errors: [] }, or a usage error (exit 2) with { ok: false, errors: [{ field, message }] }.
+	 */
+	function checkCommand( required string path ) {
+		var r = read( arguments.path );
+		var errs = r.errors.map( function( e ) { return fieldOf( e ); } );
+		if ( r.ok ) return variables.out.say( "ok", { ok: true, errors: [] }, false, [ "The answers are good." ] );
+		var lines = errs.map( function( e ) { return "error: " & e.message; } );
+		return variables.out.say( "usage", { ok: false, errors: errs }, false, lines );
 	}
 }

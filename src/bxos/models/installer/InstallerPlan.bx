@@ -1,7 +1,7 @@
 /**
  * `bxos installer plan --answers=FILE`: the partitions, packages and steps `apply` would run (COMMAND-CONTRACT 13.89). Changes nothing.
  *
- *   { profile, disk, mode, encrypted, steps: [{ id, title, destructive }], partitions_after: [{ number, device, role, start_bytes,
+ *   { profile, disk, mode, encrypted, offline, steps: [{ id, title, destructive }], partitions_after: [{ number, device, role, start_bytes,
  *     size_bytes, fstype, encrypted, keep, action, from_size_bytes }], other_os: [{ name, partuuid, loader }], packages: { base, profile },
  *     kernel_options, warnings }
  *
@@ -84,10 +84,11 @@ class extends="bxos.core.BaseModel" {
 	 * @param enroll Whether there is something to enroll (TPM2, FIDO2 or a recovery key).
 	 * @param shrink Whether a partition is shrunk first.
 	 * @param remove Whether partitions are deleted first.
+	 * @param offline Whether the live system is copied (copy) instead of downloaded (base, install and skel).
 	 *
 	 * @return An array of { id, title, destructive }.
 	 */
-	array function steps( required boolean encrypted, required boolean enroll, boolean shrink = false, boolean remove = false ) {
+	array function steps( required boolean encrypted, required boolean enroll, boolean shrink = false, boolean remove = false, boolean offline = false ) {
 		var list = [];
 		if ( arguments.shrink ) list.append( { id: "shrink", title: "Shrink a partition to make room", destructive: true } );
 		if ( arguments.remove ) list.append( { id: "delete", title: "Delete partitions", destructive: true } );
@@ -96,13 +97,17 @@ class extends="bxos.core.BaseModel" {
 				{ id: "format", title: "Format the new partitions", destructive: true }
 			], true );
 		if ( arguments.encrypted ) list.append( { id: "encrypt", title: "Encrypt the root partition (LUKS2)", destructive: true } );
-		list.append( [
-				{ id: "mount", title: "Mount the new system", destructive: false },
-				{ id: "base", title: "Install the base system", destructive: false },
-				{ id: "install", title: "Install BxOS", destructive: false },
-				{ id: "skel", title: "Set up the desktop", destructive: false },
-				{ id: "bootloader", title: "Install the Limine boot loader", destructive: false }
-			], true );
+		list.append( { id: "mount", title: "Mount the new system", destructive: false } );
+		if ( arguments.offline ) {
+			list.append( { id: "copy", title: "Copy the live system (the rest of BxOS installs when you are online)", destructive: false } );
+		} else {
+			list.append( [
+					{ id: "base", title: "Install the base system", destructive: false },
+					{ id: "install", title: "Install BxOS", destructive: false },
+					{ id: "skel", title: "Set up the desktop", destructive: false }
+				], true );
+		}
+		list.append( { id: "bootloader", title: "Install the Limine boot loader", destructive: false } );
 		if ( arguments.encrypted && arguments.enroll ) list.append( { id: "enroll", title: "Add the TPM, security key and recovery key", destructive: false } );
 		list.append( [
 				{ id: "account", title: "Create your account", destructive: false },
@@ -396,6 +401,8 @@ class extends="bxos.core.BaseModel" {
 		if ( !disk.usable ) return refuse( disk.device & " cannot be used: " & disk.reason );
 		var enc = a.encryption.enabled;
 		if ( enc && arrayFind( a.encryption.unlock, "tpm2" ) && !arguments.hw.tpm2 ) return refuse( "tpm2 unlock was asked for, but this machine has no TPM 2.0" );
+		var offline = ( a.offline ?: false ) == true;
+		if ( offline && !( arguments.hw.offline_available ?: false ) ) return refuse( "an offline install copies the live system, and this one cannot be copied: connect to the internet and install without offline" );
 
 		var lay = a.disk.mode == "erase" ? eraseLayout( disk, enc ) : ( a.disk.mode == "alongside" ? alongsideLayout( disk, a.disk, enc ) : manualLayout( disk, a.disk.partitions, enc ) );
 		if ( !lay.ok ) return lay;
@@ -405,6 +412,7 @@ class extends="bxos.core.BaseModel" {
 		if ( !enc ) pk.base = pk.base.filter( function( p ) { return p != "cryptsetup"; } );
 		var enroll = arrayFind( a.encryption.unlock, "tpm2" ) || arrayFind( a.encryption.unlock, "fido2" ) || a.encryption.recovery_key;
 		if ( !enc ) warnings.append( "the disk is not encrypted: anyone with the computer can read it" );
+		if ( offline ) warnings.append( "offline install: the live system is copied now, and the rest of BxOS (the apps and tools) installs at your first sign-in once you are online" );
 		return {
 			ok: true,
 			plan: {
@@ -412,8 +420,9 @@ class extends="bxos.core.BaseModel" {
 				disk: disk.device,
 				mode: a.disk.mode,
 				encrypted: enc,
+				offline: offline,
 				unlock: enc ? a.encryption.unlock : [],
-				steps: steps( enc, enroll, parts.some( function( p ) { return p.action == "shrink"; } ), parts.some( function( p ) { return p.action == "delete"; } ) ),
+				steps: steps( enc, enroll, parts.some( function( p ) { return p.action == "shrink"; } ), parts.some( function( p ) { return p.action == "delete"; } ), offline ),
 				partitions_after: parts,
 				other_os: otherOs( disk, parts ),
 				packages: { base: pk.base, profile: pk.profile },

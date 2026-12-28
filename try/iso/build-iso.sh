@@ -164,6 +164,10 @@ make_profile() {
 	for unit in bxos-live-user.service bxos-installer-auto.service; do
 		ln -sf "../$unit" "$P/airootfs/etc/systemd/system/multi-user.target.wants/$unit"
 	done
+	# the live system's own files (releng's and the ones above): an offline install (the factory's copy phase) leaves them out of the new
+	# system. The account files stay: the factory and apply change them in place
+	live_only > "$P/live-only.txt"
+	install -D -m 644 "$P/live-only.txt" "$P/airootfs/usr/share/bxos/live-only.txt"
 
 	# bxos, the factory and its settings, the sources it installs from, and with PKG_DIR the packages
 	install -D -m 755 "$BXOS_BINARY" "$P/airootfs/usr/local/bin/bxos"
@@ -175,10 +179,15 @@ make_profile() {
 	if [[ -n "$PKG_DIR" ]]; then install -d "$P/airootfs$LIVE_PKGS/$ARCH" && cp -a "$PKG_DIR"/. "$P/airootfs$LIVE_PKGS/$ARCH/"; fi
 
 	# mkarchiso copies airootfs without its modes: the programs are listed
-	local perm='  ["/usr/local/bin/bxos"]="0:0:755"\n  ["/usr/local/bin/bxos-live-user"]="0:0:755"\n'
+	local perm='  ["/usr/local/bin/bxos"]="0:0:755"\n  ["/usr/local/bin/bxos-live-user"]="0:0:755"\n  ["/etc/sudoers.d/bxos-live"]="0:0:440"\n'
 	grep -q '^file_permissions=(' "$P/profiledef.sh" || { echo "iso: profiledef.sh has no file_permissions, look again" >&2; return 1; }
 	sed -i "s|^file_permissions=(|file_permissions=(\n$perm|" "$P/profiledef.sh"
 	sed -i "s/^iso_name=.*/iso_name=\"bxos\"/; s/^iso_label=.*/iso_label=\"BXOS_$(date -u +%Y%m)\"/; s/^iso_version=.*/iso_version=\"$IMAGE\"/" "$P/profiledef.sh"
+}
+
+# live_only: the files of the profile's airootfs, one path per line from the top (etc/motd), the account files left out
+live_only() {
+	(cd "$P/airootfs" && find . \( -type f -o -type l \) ! -path ./etc/passwd ! -path ./etc/shadow ! -path ./etc/group ! -path ./etc/gshadow | sed 's#^\./##' | LC_ALL=C sort)
 }
 
 # installer_env: the factory settings the live system's `bxos installer apply` passes on (KEY=VALUE; InstallerApply.parseEnv)

@@ -45,9 +45,9 @@ Settings that only touch your own config (a theme, the bar, the font) act at onc
 
 ## All commands
 
-**Start here**: [`init`](#bxos-init), [`refresh`](#bxos-refresh), [`reinstall`](#bxos-reinstall), [`wizard`](#bxos-wizard), [`welcome`](#bxos-welcome), [`first-boot`](#bxos-first-boot), [`status`](#bxos-status), [`doctor`](#bxos-doctor), [`update`](#bxos-update), [`scheduler`](#bxos-scheduler), [`ascii`](#bxos-ascii), [`about`](#bxos-about), [`banner`](#bxos-banner), [`version`](#bxos-version), [`menu`](#bxos-menu), [`apps`](#bxos-apps), [`help`](#bxos-help)
+**Start here**: [`init`](#bxos-init), [`refresh`](#bxos-refresh), [`reinstall`](#bxos-reinstall), [`wizard`](#bxos-wizard), [`welcome`](#bxos-welcome), [`first-boot`](#bxos-first-boot), [`status`](#bxos-status), [`tour`](#bxos-tour), [`doctor`](#bxos-doctor), [`update`](#bxos-update), [`scheduler`](#bxos-scheduler), [`ascii`](#bxos-ascii), [`about`](#bxos-about), [`banner`](#bxos-banner), [`version`](#bxos-version), [`menu`](#bxos-menu), [`apps`](#bxos-apps), [`help`](#bxos-help)
 
-**Install and remove**: [`install`](#bxos-install), [`remove`](#bxos-remove), [`pkg`](#bxos-pkg), [`catalog`](#bxos-catalog), [`plan`](#bxos-plan), [`install-plan`](#bxos-install-plan), [`optional-plan`](#bxos-optional-plan), [`profile-plan`](#bxos-profile-plan), [`profile-install-plan`](#bxos-profile-install-plan), [`profile-install`](#bxos-profile-install), [`optional-install`](#bxos-optional-install), [`profile-list`](#bxos-profile-list), [`optional-list`](#bxos-optional-list), [`desktop-list`](#bxos-desktop-list), [`tui-list`](#bxos-tui-list), [`web-list`](#bxos-web-list), [`package-status`](#bxos-package-status), [`package-source`](#bxos-package-source), [`dev-plan`](#bxos-dev-plan), [`prerequisites`](#bxos-prerequisites), [`apps-doctor`](#bxos-apps-doctor), [`web`](#bxos-web), [`toolchain`](#bxos-toolchain)
+**Install and remove**: [`install`](#bxos-install), [`remove`](#bxos-remove), [`pkg`](#bxos-pkg), [`catalog`](#bxos-catalog), [`plan`](#bxos-plan), [`install-plan`](#bxos-install-plan), [`optional-plan`](#bxos-optional-plan), [`profile-plan`](#bxos-profile-plan), [`profile-install-plan`](#bxos-profile-install-plan), [`profile-install`](#bxos-profile-install), [`optional-install`](#bxos-optional-install), [`profile-list`](#bxos-profile-list), [`optional-list`](#bxos-optional-list), [`desktop-list`](#bxos-desktop-list), [`tui-list`](#bxos-tui-list), [`web-list`](#bxos-web-list), [`package-status`](#bxos-package-status), [`package-source`](#bxos-package-source), [`dev-plan`](#bxos-dev-plan), [`prerequisites`](#bxos-prerequisites), [`apps-doctor`](#bxos-apps-doctor), [`web`](#bxos-web), [`toolchain`](#bxos-toolchain), [`live`](#bxos-live)
 
 **Desktop setup**: [`setup`](#bxos-setup), [`session`](#bxos-session), [`login`](#bxos-login), [`keys`](#bxos-keys), [`runner`](#bxos-runner), [`launcher`](#bxos-launcher), [`default`](#bxos-default), [`layout`](#bxos-layout), [`assets`](#bxos-assets), [`launchers`](#bxos-launchers), [`config`](#bxos-config)
 
@@ -178,6 +178,23 @@ bxos status [--json]
 bxos status
 bxos status --json
 ```
+
+### `bxos tour` {#bxos-tour}
+
+Where you are in the BxOS tour (the same tour on the live system and after Setup).
+
+```text
+bxos tour [status] [--json]
+bxos tour step N [--json]
+bxos tour done [--json]
+bxos tour reset [--json]
+```
+
+```bash
+bxos tour
+```
+
+> The tour panel saves the page you are on (step), and done when you reach the end. reset starts it again. Kept in ~/.config/bxos/tour.json.
 
 ### `bxos doctor` {#bxos-doctor}
 
@@ -617,6 +634,18 @@ Changes the system: needs `--yes`. Without it you get the plan (exit 2); `--dry-
 
 ```bash
 bxos toolchain node --yes
+```
+
+### `bxos live` {#bxos-live}
+
+Whether this is the BxOS live system, whether an install is running, and the medium it started from.
+
+```text
+bxos live [status] [--json]
+```
+
+```bash
+bxos live
 ```
 
 ## Desktop setup
@@ -1213,13 +1242,17 @@ bxos remind clear --done --yes
 
 ### `bxos accessibility` {#bxos-accessibility}
 
-Zoom like a Mac, reduce motion, and three high-contrast themes. All off until you turn them on.
+Zoom like a Mac, reduce motion, three high-contrast themes, larger text, a screen reader, an on-screen keyboard and a larger pointer. All off until you turn them on.
 
 ```text
 bxos accessibility [status] [--json]
 bxos accessibility zoom on|off|status|in|out|toggle [--dry-run] [--json]
 bxos accessibility reduce-motion on|off|status [--dry-run] [--json]
 bxos accessibility contrast dark|light|colorblind|off|status [--dry-run] [--json]
+bxos accessibility text-size 100|125|150|status [--dry-run] [--json]
+bxos accessibility screen-reader on|off|status [--dry-run] [--json]
+bxos accessibility keyboard on|off|status [--dry-run] [--json]
+bxos accessibility pointer-size 24|32|48|status [--dry-run] [--json]
 ```
 
 Changes the system: needs `--yes`. Without it you get the plan (exit 2); `--dry-run` shows it and exits 0.
@@ -1229,9 +1262,11 @@ bxos accessibility
 bxos accessibility zoom on
 bxos accessibility reduce-motion on
 bxos accessibility contrast dark
+bxos accessibility text-size 125
+bxos accessibility screen-reader on
 ```
 
-> zoom on makes the zoom keys work: Option+Cmd+8 toggles, Option+Cmd+= zooms in, Option+Cmd+- zooms out (Option is Alt, Cmd is Super). While zoom is off the keys only say how to turn it on. Hyprland zooms around the pointer (cursor:zoom_factor). reduce-motion turns off window, bar and app animations. contrast picks bxos-contrast-dark, bxos-contrast-light or bxos-colorblind (every text colour at least 7:1, WCAG AAA); off goes back to your theme. Settings act at once; --dry-run shows the commands.
+> zoom on makes the zoom keys work: Option+Cmd+8 toggles, Option+Cmd+= zooms in, Option+Cmd+- zooms out (Option is Alt, Cmd is Super). While zoom is off the keys only say how to turn it on. Hyprland zooms around the pointer (cursor:zoom_factor). reduce-motion turns off window, bar and app animations. contrast picks bxos-contrast-dark, bxos-contrast-light or bxos-colorblind (every text colour at least 7:1, WCAG AAA); off goes back to your theme. text-size sets GTK's text-scaling-factor (GTK apps follow it; the BxOS panels do not yet), screen-reader starts Orca and keyboard starts squeekboard (each as a user unit), pointer-size sets the cursor size for GTK apps and Hyprland. Settings act at once; --dry-run shows the commands.
 
 ### `bxos toggle` {#bxos-toggle}
 

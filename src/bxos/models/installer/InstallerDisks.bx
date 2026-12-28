@@ -6,7 +6,7 @@
  *                              resize_blocked, loaders: [{ name, path }] }],
  *               free: [{ start_bytes, size_bytes }], usable, reason }] }
  *
- * From `lsblk -J -b`. The disk the live system started from, a mounted disk and a disk under 32 GiB are listed but not usable,
+ * From `lsblk -J -b`. The disk the live system started from, a mounted disk and a disk under 40 GB are listed but not usable,
  * each with its reason. Loop, ROM and zram devices are left out. On a usable disk, run as root, each partition is probed read-only
  * (probe): resizable_to_bytes is the smallest size BxOS would shrink it to (the file system's own minimum, from ntfsresize, resize2fs
  * or btrfs, plus 1 GiB, rounded up to 1 MiB), or "" with resize_blocked saying why it cannot shrink; an EFI partition's loaders are
@@ -27,8 +27,8 @@ class extends="bxos.core.BaseModel" {
 		"b921b045-1df0-41c3-af44-4c6f280d3fae": "linux",
 		"933ac7e1-2eb4-4f13-b844-0e14e2aef915": "linux"
 	};
-	/** The smallest disk the installer takes: 32 GiB. */
-	variables.MIN_BYTES = 32 * 1024 * 1024 * 1024;
+	/** The smallest disk the installer takes: 40 GB (as disks are sold, 40 000 000 000 bytes). */
+	variables.MIN_BYTES = 40 * 1000 * 1000 * 1000;
 	/** Gaps smaller than this (1 MiB) are alignment, not free space. */
 	variables.MIN_GAP = 1024 * 1024;
 	/** The room a shrunk file system keeps above its own minimum: 1 GiB. */
@@ -189,7 +189,7 @@ class extends="bxos.core.BaseModel" {
 				disk.reason = "this disk is in use (mounted)";
 			} else if ( disk.size_bytes < variables.MIN_BYTES ) {
 				disk.usable = false;
-				disk.reason = "smaller than 32 GiB";
+				disk.reason = "smaller than 40 GB";
 			}
 			result.disks.append( disk );
 		}
@@ -197,15 +197,24 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
+	 * Gives the smallest disk the installer takes.
+	 *
+	 * @return The size in bytes (40 GB).
+	 */
+	numeric function minBytes() { return variables.MIN_BYTES; }
+
+	/**
 	 * Reads this machine's disks.
+	 *
+	 * @param probeDisks False to skip the read-only probes of each partition (installer hardware only needs the sizes).
 	 *
 	 * @return { available, disks } (available is false when lsblk is missing or fails).
 	 */
-	struct function list() {
+	struct function list( boolean probeDisks = true ) {
 		var r = variables.proc.exec( [ "lsblk", "-J", "-b", "-o", "NAME,PATH,MODEL,SIZE,TRAN,RM,TYPE,FSTYPE,LABEL,PARTTYPE,PARTUUID,PARTN,START,MOUNTPOINTS" ], 20 );
 		var d = parse( r.exitCode == 0 ? r.output : "" );
 		d.available = r.exitCode == 0;
-		if ( d.available && variables.proc.isRoot() ) probe( d.disks );
+		if ( d.available && arguments.probeDisks && variables.proc.isRoot() ) probe( d.disks );
 		return d;
 	}
 

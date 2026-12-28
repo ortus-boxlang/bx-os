@@ -66,6 +66,14 @@ grep -qx 'ExecStart=/usr/local/bin/bxos installer auto' "$P/airootfs/etc/systemd
 grep -q '\["/usr/local/bin/bxos"\]="0:0:755"' "$P/profiledef.sh" || fail 'bxos keeps its mode (file_permissions)'
 grep -q '\["/usr/local/bin/bxos-live-user"\]="0:0:755"' "$P/profiledef.sh" || fail 'bxos-live-user keeps its mode'
 grep -q '\["/etc/shadow"\]="0:0:400"' "$P/profiledef.sh" || fail "releng's own file_permissions are kept"
+grep -q '\["/etc/sudoers.d/bxos-live"\]="0:0:440"' "$P/profiledef.sh" || fail 'the live sudo rule keeps mode 440'
+grep -qx 'live ALL=(root) NOPASSWD: /usr/local/bin/bxos installer \*' "$P/airootfs/etc/sudoers.d/bxos-live" || fail 'the live user runs bxos installer without a password, and nothing else'
+lo="$P/airootfs/usr/share/bxos/live-only.txt"
+grep -qx 'etc/sudoers.d/bxos-live' "$lo" || fail 'an offline install leaves the live sudo rule out'
+grep -qx 'etc/systemd/system/multi-user.target.wants/bxos-installer-auto.service' "$lo" || fail 'an offline install leaves the auto unit out'
+grep -qx 'etc/systemd/system/getty@tty1.service.d/autologin.conf' "$lo" || fail 'an offline install leaves the autologin out'
+grep -qxE 'etc/(passwd|shadow|group|gshadow)' "$lo" && fail 'the account files must stay in an offline install'
+grep -q 'usr/local/bin/bxos$' "$lo" && grep -qx 'usr/local/bin/bxos' "$lo" && fail 'bxos must stay in an offline install'
 grep -qx 'iso_name="bxos"' "$P/profiledef.sh" || fail 'the ISO is named bxos'
 grep -qx 'iso_version="1.2.3-snapshot"' "$P/profiledef.sh" || fail 'the ISO version is IMAGE'
 grep -q "'-Xbcj' 'x86,arm64'" "$P/profiledef.sh" || fail 'x86_64 keeps releng'"'"'s -Xbcj'

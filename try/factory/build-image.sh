@@ -5,6 +5,8 @@
 #   build-image.sh [PHASE...]   phases: base install skel finish (default: all four, in order). Each phase works on the same disk
 #                               file, so a failed phase can be run again alone. screens (only when named, after finish): first boot
 #                               answers itself, for the CI screenshots of Setup (try/factory/screens.py); never publish that image.
+#                               copy (only when named, in place of base install skel): the offline install from the live ISO copies
+#                               the live system (COPY_FROM=/run/archiso/airootfs, COPY_BOOT, LIVE_ONLY) and the rest installs online
 #   FACTORY_LIB=1 . build-image.sh   loads the settings and functions only (tests/factory-target-test.sh)
 #
 # Where it builds (TARGET) and what (EDITION):
@@ -411,6 +413,56 @@ size_report() {
 	fi
 }
 
+# phase_copy (the offline install, `bxos installer apply` with "offline": true): in place of base, install and skel, the live system's own
+# files (COPY_FROM, the squashfs archiso mounts at /run/archiso/airootfs) go onto the new root, so nothing is downloaded. The files only the
+# live system uses are left out: LIVE_ONLY lists them (try/iso/build-iso.sh writes it from the ISO profile). mkarchiso empties /boot in
+# the squashfs, so the kernel comes from the modules folder (else COPY_BOOT, the boot medium). The rest of BxOS (install.sh and bxos init)
+# runs once the new system is online: /var/lib/bxos/finish-online.json says so, with the hardware packages that were not on the live system.
+phase_copy() {
+	local from=${COPY_FROM:-/run/archiso/airootfs} bootfrom=${COPY_BOOT:-/run/archiso/bootmnt/arch/boot/$ARCH}
+	local list=${LIVE_ONLY:-$from/usr/share/bxos/live-only.txt}
+	log "copy: the live system ($from) onto $(target_name)"
+	[[ -x "$from/usr/bin/env" ]] || { echo "copy: no live system at $from" >&2; return 1; }
+	[[ -s "$list" ]] || { echo "copy: no list of the live system's own files at $list" >&2; return 1; }
+	make_target || return 1
+	mount "$P2" "$mnt"; for s in @ @home @log @pkg @snapshots; do btrfs -q subvolume create "$mnt/$s"; done; umount "$mnt"
+	mount_all
+	# each listed path is anchored at the top of the copy; the account files stay (the factory and apply change them in place)
+	sed -e '/^$/d' -e 's#^/*#/#' "$list" > /tmp/bxos-live-only.txt
+	rsync -aHAX --numeric-ids --exclude-from=/tmp/bxos-live-only.txt --exclude='/boot/*' --exclude='/dev/*' --exclude='/proc/*' \
+		--exclude='/sys/*' --exclude='/run/*' --exclude='/tmp/*' --exclude='/mnt/*' "$from/" "$mnt/" > "$OUT/copy.log" 2>&1 \
+		|| { echo "copy: rsync failed (see $OUT/copy.log)" >&2; return 1; }
+	local kver kernel=""
+	kver=$(ls "$mnt/usr/lib/modules" | head -1)
+	if [[ -s "$mnt/usr/lib/modules/$kver/vmlinuz" ]]; then kernel="$mnt/usr/lib/modules/$kver/vmlinuz"
+	elif [[ -s "$bootfrom/$KERNEL_FILE" ]]; then kernel="$bootfrom/$KERNEL_FILE"
+	elif [[ -s "$bootfrom/vmlinuz-linux" ]]; then kernel="$bootfrom/vmlinuz-linux"
+	fi
+	[[ -n "$kernel" ]] || { echo "copy: no kernel in $mnt/usr/lib/modules/$kver or $bootfrom" >&2; return 1; }
+	install -m 644 "$kernel" "$mnt/boot/$KERNEL_FILE"
+	# the kernel's mkinitcpio preset, as pacman's hook makes it (the live system's own one boots the ISO)
+	if [[ -f "$mnt/usr/share/mkinitcpio/hook.preset" ]]; then
+		install -d "$mnt/etc/mkinitcpio.d"
+		sed "s|%PKGBASE%|$KERNEL|g" "$mnt/usr/share/mkinitcpio/hook.preset" > "$mnt/etc/mkinitcpio.d/$KERNEL.preset"
+	fi
+	echo '%wheel ALL=(ALL:ALL) ALL' > "$mnt/etc/sudoers.d/10-wheel"; chmod 440 "$mnt/etc/sudoers.d/10-wheel"
+	local u; u=$(blkid -s UUID -o value "$P2")
+	for m in "@ /" "@home /home" "@log /var/log" "@pkg /var/cache/pacman/pkg" "@snapshots /.snapshots"; do set -- $m; echo "UUID=$u $2 btrfs rw,noatime,compress=zstd,subvol=/$1 0 0"; done > "$mnt/etc/fstab"
+	echo "UUID=$(blkid -s UUID -o value "$P1") /boot vfat rw,relatime,fmask=0077,dmask=0077 0 2" >> "$mnt/etc/fstab"
+	[[ -s "$mnt/etc/locale.gen" ]] && sed -i 's/^#en_US.UTF-8/en_US.UTF-8/' "$mnt/etc/locale.gen"
+	echo 'LANG=en_US.UTF-8' > "$mnt/etc/locale.conf"; echo bxos > "$mnt/etc/hostname"
+	chroot_run systemctl enable NetworkManager >/dev/null 2>&1 || echo "copy: NetworkManager is not on the live system (the network is set up online)"
+	# the hardware packages this machine wants that the live system does not have are installed online
+	local missing=() p
+	# shellcheck disable=SC2086 # a list of package names, checked in check_inputs
+	for p in $EXTRA_PKGS; do chroot_run pacman -Q "$p" >/dev/null 2>&1 || missing+=("$p"); done
+	install -d "$mnt/var/lib/bxos"
+	local names=""; [[ ${#missing[@]} -gt 0 ]] && names=$(printf '"%s",' "${missing[@]}" | sed 's/,$//')
+	printf '{"v":1,"by":"installer","reason":"offline","packages":[%s]}\n' "$names" > "$mnt/var/lib/bxos/finish-online.json"
+	limine_conf
+	echo "copy: $(chroot_run pacman -Q | wc -l) packages, $(df -h "$mnt" | tail -1 | awk '{print $3}') used${missing[*]:+; online later: ${missing[*]}}"
+}
+
 phase_install() {
 	log "install: the normal BxOS install and bxos init --defaults, as $BUILD_USER"
 	attach; mount_all
@@ -618,7 +670,7 @@ release() {
 check_inputs || exit 2
 host_setup
 for p in "${phases[@]}"; do
-	case "$p" in base | install | skel | finish | screens) "phase_$p" ;; *) echo "unknown phase: $p" >&2; exit 2 ;; esac
+	case "$p" in base | copy | install | skel | finish | screens) "phase_$p" ;; *) echo "unknown phase: $p" >&2; exit 2 ;; esac
 	release
 done
 log "done: $(target_name)"

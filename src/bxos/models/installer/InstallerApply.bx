@@ -517,9 +517,63 @@ class extends="bxos.core.BaseModel" {
 		} catch ( any e ) {
 			return "could not mark first boot as done: " & e.message;
 		}
+		err = handoff( a, home );
+		if ( len( err ) ) return err;
 		var after = [ { argv: [ "arch-chroot", mnt, "systemctl", "disable", "bxos-first-boot.service" ], optional: true } ];
 		if ( a.locale.keyboard != "us" ) after.append( { argv: [ "arch-chroot", mnt, "runuser", "-u", user, "--", "bxos", "input", "layouts", a.locale.keyboard ], optional: true } );
 		return runAll( after );
+	}
+
+	/**
+	 * Gives where the installer leaves the answers Setup acts on at the first sign-in, in the new home.
+	 *
+	 * @return The path under the home: .config/bxos/installer-handoff.json.
+	 */
+	string function handoffFile() { return ".config/bxos/installer-handoff.json"; }
+
+	/**
+	 * Builds what Setup reads at the first sign-in: the accessibility settings to turn on (with `bxos accessibility`), and the extras to
+	 * set up (`security fingerprint`, `security profile use`, `security policy apply`, the local AI model). Nothing in it is a secret.
+	 *
+	 * @param answers The checked answers (version 1 answers have the defaults: nothing to do).
+	 * @param policyCopied True when the team policy file was copied into the home.
+	 *
+	 * @return { v: 1, accessibility, extras: { fingerprint, local_ai, security_profile, policy_file }, offline }.
+	 */
+	struct function handoffData( required struct answers, boolean policyCopied = false ) {
+		var x = duplicate( arguments.answers.extras ?: { fingerprint: false, local_ai: "", security_profile: "", policy_file: "" } );
+		x.policy_file = arguments.policyCopied ? "~/.config/bxos/installer-policy.json" : "";
+		return { v: 1, accessibility: arguments.answers.accessibility ?: {}, extras: x, offline: ( arguments.answers.offline ?: false ) == true };
+	}
+
+	/**
+	 * Writes the handoff file (and a copy of the team policy file) in the new home, owned by the new user.
+	 *
+	 * @param answers The checked answers.
+	 * @param home The new home, such as /home/sam.
+	 *
+	 * @return "" when written, else what went wrong.
+	 */
+	string function handoff( required struct answers, required string home ) {
+		var mnt = mountDir();
+		var dir = mnt & arguments.home & "/.config/bxos";
+		var policy = arguments.answers.extras.policy_file ?: "";
+		var copied = false;
+		try {
+			if ( !directoryExists( at( dir ) ) ) directoryCreate( at( dir ), true, true );
+			if ( len( policy ) && fileExists( at( policy ) ) ) {
+				fileCopy( at( policy ), at( dir & "/installer-policy.json" ) );
+				copied = true;
+			}
+			fileWrite( at( mnt & arguments.home & "/" & handoffFile() ), jsonSerialize( handoffData( arguments.answers, copied ) ) & char( 10 ) );
+		} catch ( any e ) {
+			return "could not leave the settings for Setup: " & e.message;
+		}
+		var user = arguments.answers.account.user;
+		return runAll( [
+				{ argv: [ "arch-chroot", mnt, "chown", "-R", user & ":", arguments.home & "/.config" ] },
+				{ argv: [ "arch-chroot", mnt, "chmod", "700", arguments.home & "/.config/bxos" ] }
+			] );
 	}
 
 	/**
@@ -749,7 +803,7 @@ class extends="bxos.core.BaseModel" {
 		var settings = {};
 		if ( fileExists( at( factoryEnvFile() ) ) ) settings = parseEnv( fileRead( at( factoryEnvFile() ) ) );
 		var keymap = variables.consoleKeymap;
-		var phases = { base: [ "base", 3600 ], install: [ "install", 10800 ], skel: [ "skel", 3600 ], bootloader: [ "finish", 3600 ] };
+		var phases = { base: [ "base", 3600 ], copy: [ "copy", 3600 ], install: [ "install", 10800 ], skel: [ "skel", 3600 ], bootloader: [ "finish", 3600 ] };
 		var n = arguments.plan.steps.len();
 		var i = 0;
 		for ( var s in arguments.plan.steps ) {
@@ -836,9 +890,14 @@ class extends="bxos.core.BaseModel" {
 			if ( p.encrypted ) return variables.out.precondition( "no console keyboard matches " & a.locale.keyboard & ", so the disk passphrase prompt at boot would use another layout: choose a keyboard without a variant, or turn encryption off" );
 			variables.consoleKeymap = kb.layout;
 		}
-		logLine( "install on " & p.disk & " (" & p.mode & ", " & p.profile & ")" );
+		logLine( "install on " & p.disk & " (" & p.mode & ", " & p.profile & ( p.offline ? ", offline" : "" ) & ")" );
 		var res = variables.progress;
+		var lock = at( new bxos.models.live.Live( variables.runner, variables.root ).lockFile() );
 		try {
+			try {
+				if ( !directoryExists( getDirectoryFromPath( lock ) ) ) directoryCreate( getDirectoryFromPath( lock ), true, true );
+				fileWrite( lock, dateTimeFormat( now(), "yyyy-MM-dd'T'HH:mm:ss" ) & " " & p.disk & char( 10 ) );
+			} catch ( any ignored ) {}
 			res = runSteps( p, a, arguments.listener );
 		} catch ( any e ) {
 			res = variables.progress;
@@ -847,6 +906,7 @@ class extends="bxos.core.BaseModel" {
 			if ( !len( res.error ) ) res.error = e.message;
 			logLine( "stopped: " & e.message );
 		} finally {
+			try { if ( fileExists( lock ) ) fileDelete( lock ); } catch ( any ignored ) {}
 			cleanupSecrets( a );
 			if ( !variables.progress.ok || !res.ok ) {
 				releaseTarget();
@@ -857,7 +917,7 @@ class extends="bxos.core.BaseModel" {
 		}
 		var data = { plan: p, done: res.done, failed: res.failed, error: res.error, log: logFile(), events: variables.events, recovery_key_file: "" };
 		if ( !res.ok ) {
-			var writes = "shrink,delete,partition,format,encrypt,base,install,skel,bootloader,enroll,account";
+			var writes = "shrink,delete,partition,format,encrypt,base,copy,install,skel,bootloader,enroll,account";
 			var changed = res.done.filter( function( id ) { return listFind( writes, id ); } );
 			// a step that writes can fail half way (a file system shrunk, its partition not yet), so it counts as a change too
 			if ( listFind( writes, res.failed ) ) changed.append( res.failed & " (partly, perhaps)" );
@@ -868,6 +928,7 @@ class extends="bxos.core.BaseModel" {
 				] );
 		}
 		var lines = [ "BxOS is installed on " & p.disk & ". Take out the USB stick and restart." ];
+		if ( p.offline ) lines.append( "The rest of BxOS (the apps and tools) installs at your first sign-in, once you are online." );
 		if ( variables.recoveryKeySaved ) {
 			data.recovery_key_file = recoveryKeyFile();
 			lines.append( "Your recovery key is in " & recoveryKeyFile() & ": write it down or save it somewhere safe before you restart (it is gone after the restart)." );

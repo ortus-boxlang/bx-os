@@ -1,0 +1,61 @@
+/**
+ * The logic of `bxos live status`: whether this is the BxOS live system, whether an install is running, and the medium it started from
+ * (COMMAND-CONTRACT 13.92). The live desktop's entrance reads it to show "Try BxOS" and "Install BxOS".
+ *
+ *   { live, installer_running, medium, offline_available }
+ */
+class extends="bxos.core.BaseModel" {
+	/**
+	 * Builds the model.
+	 *
+	 * @param runner A test runner (a function( argv, timeout )), or "" to run programs for real.
+	 * @param root The folder the system files are read under ("" for the real ones; a fixture folder in tests).
+	 *
+	 * @return This object.
+	 */
+	function init( runner = "", root = "" ) {
+		variables.out = outcome();
+		variables.proc = new bxos.util.Proc( arguments.runner );
+		variables.root = arguments.root;
+		return this;
+	}
+
+	/**
+	 * Gives the file `installer apply` keeps while it runs.
+	 *
+	 * @return /run/bxos-installer/apply.lock.
+	 */
+	string function lockFile() { return "/run/bxos-installer/apply.lock"; }
+
+	/**
+	 * Reads the state.
+	 *
+	 * @return { live, installer_running, medium, offline_available }.
+	 */
+	struct function read() {
+		var live = directoryExists( variables.root & "/run/archiso" );
+		var medium = "";
+		if ( live ) {
+			var r = variables.proc.exec( [ "findmnt", "-n", "-o", "SOURCE", "/run/archiso/bootmnt" ], 10 );
+			if ( r.exitCode == 0 ) medium = trim( r.output );
+		}
+		return {
+			live: live,
+			installer_running: fileExists( variables.root & lockFile() ),
+			medium: medium,
+			offline_available: directoryExists( variables.root & "/run/archiso/airootfs/usr" )
+		};
+	}
+
+	/**
+	 * `live status`.
+	 *
+	 * @return The recorded result, exit 0.
+	 */
+	function status() {
+		var s = read();
+		var lines = [ s.live ? "This is the BxOS live system" & ( len( s.medium ) ? ", started from " & s.medium : "" ) & "." : "This is not the BxOS live system." ];
+		if ( s.installer_running ) lines.append( "An install is running." );
+		return variables.out.say( "ok", s, false, lines );
+	}
+}

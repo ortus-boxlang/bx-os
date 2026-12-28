@@ -62,6 +62,34 @@ keyRun = pv.actions().map( function( a ) { return a.run( rows[ 2 ] ).args.toList
 testkit.check( "page: the Enter and Space keys run (their closures reach switchIntent)", keyRun.len() == 2 && keyRun[ 1 ] == "accessibility reduce-motion on" && keyRun[ 2 ] == keyRun[ 1 ] );
 testkit.check( "page: registered with its icon", new bxos.ui.app.ControlCenterPages().icon( "accessibility" ) == "access" && new bxos.ui.TuiKit( createObject( "rust", "tui.TUI" ) ).setIcons( true ).icon( "access" ) == char( inputBaseN( "f29a", 16 ) ) );
 
+// ---- text size, pointer size, screen reader, on-screen keyboard (dry runs: nothing changes) ----
+axAnswers = { "_ gsettings": { code: 0, out: "/usr/bin/gsettings" }, "cursor-theme": { code: 0, out: "'Bibata-Modern-Classic'" } };
+axRunner = function( argv, timeout ) {
+	var line = argv.toList( " " );
+	var best = "";
+	for ( var k in axAnswers ) if ( find( k, line ) && len( k ) > len( best ) ) best = k;
+	return len( best ) ? { exitCode: axAnswers[ best ].code, timeout: false, output: axAnswers[ best ].out } : { exitCode: 1, timeout: false, output: "" };
+};
+ax2 = new bxos.models.accessibility.Accessibility( axRunner );
+d2 = ax2.defaults();
+testkit.check( "new switches are off by default: text 100%, pointer 24", d2.textSize == 100 && d2.pointerSize == 24 && d2.screenReader == "off" && d2.keyboard == "off" );
+ts = ax2.textSize( "125", true );
+testkit.check( "text-size 125: GTK's text-scaling-factor 1.25", ts.code == "ok" && ts.dry && ts.data.text_size == 125 && ts.data.commands[ 1 ] == "gsettings set org.gnome.desktop.interface text-scaling-factor 1.25" );
+testkit.check( "text-size takes 100, 125 or 150 only", ax2.textSize( "110", true ).call == "fail" && ax2.textSize( "big", true ).code == "usage" );
+ps = ax2.pointerSize( "48", true );
+testkit.check( "pointer-size 48: gsettings cursor-size", ps.code == "ok" && ps.data.pointer_size == 48 && ps.data.commands[ 1 ] == "gsettings set org.gnome.desktop.interface cursor-size 48" );
+testkit.check( "pointer-size takes 24, 32 or 48 only", ax2.pointerSize( "64", true ).code == "usage" );
+sr = ax2.helper( "screenReader", "on", true );
+testkit.check( "screen-reader on: Orca as a user unit, and the a11y key", sr.code == "ok" && sr.data.screen_reader == "on" && sr.data.commands[ 1 ] == "systemd-run --user --collect --unit=bxos-screen-reader orca --replace" && sr.data.commands[ 2 ] == "gsettings set org.gnome.desktop.a11y.applications screen-reader-enabled true" );
+kb = ax2.helper( "keyboard", "off", true );
+testkit.check( "keyboard off: stops squeekboard's unit, clears the key", kb.data.keyboard == "off" && kb.data.commands[ 1 ] == "systemctl --user stop bxos-keyboard.service" && kb.data.commands[ 2 ] == "gsettings set org.gnome.desktop.a11y.applications screen-keyboard-enabled false" );
+axAnswers[ "_ orca" ] = { code: 1, out: "" };
+axAnswers[ "_ systemd-run" ] = { code: 0, out: "/usr/bin/systemd-run" };
+testkit.check( "screen-reader on without Orca: says how to install it (exit 4)", ax2.helper( "screenReader", "on", false ).code == "precondition" );
+testkit.check( "screen-reader takes on, off and status", ax2.helper( "screenReader", "loud", true ).code == "usage" );
+st2 = ax2.status();
+testkit.check( "status lists the new switches", structKeyExists( st2.data, "text_size" ) && structKeyExists( st2.data, "screen_reader" ) && structKeyExists( st2.data, "keyboard" ) && structKeyExists( st2.data, "pointer_size" ) && st2.lines.len() == 7 );
+
 // ---- keys and menu ----
 keys = {};
 for ( r in new bxos.models.keys.Shortcuts( {} ).table() ) keys[ r.id ] = r;
