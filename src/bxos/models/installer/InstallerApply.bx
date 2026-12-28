@@ -232,6 +232,7 @@ class extends="bxos.core.BaseModel" {
 			argv.append( "LUKS_OPTIONS=" & ( arrayFind( arguments.plan.unlock ?: [], "tpm2" ) ? "tpm2-device=auto,discard" : "discard" ) );
 		}
 		if ( len( arguments.keymap ) ) argv.append( "KEYMAP=" & arguments.keymap );
+		if ( arguments.plan.offline ?: false ) argv.append( "OFFLINE=1" );
 		argv.append( [
 				"TARGET=disk", "EDITION=iso", "ESP_DEV=" & arguments.t.esp, "ROOT_DEV=" & arguments.t.root, "ESP_FORMAT=0",
 				"EXTRA_PKGS=" & ( len( arguments.t.luks ?: "" ) ? arguments.plan.packages.profile.filter( function( x ) { return x != "cryptsetup"; } ).append( "cryptsetup" ) : arguments.plan.packages.profile ).toList( " " ), "KERNEL_OPTIONS=" & arguments.plan.kernel_options.toList( " " ),
@@ -243,6 +244,19 @@ class extends="bxos.core.BaseModel" {
 		if ( chain.len() ) argv.append( "CHAIN_ENTRIES=" & chain.toList( ";" ) );
 		argv.append( [ "bash", factory(), arguments.phase ], true );
 		return argv;
+	}
+
+	/**
+	 * The full locale name, as locale.gen and LANG spell it: the UTF-8 charset goes before a modifier.
+	 *
+	 * @param language A locale.language answer, such as en_US, de_DE.UTF-8 or ca_ES@valencia.
+	 *
+	 * @return Such as en_US.UTF-8, de_DE.UTF-8 or ca_ES.UTF-8@valencia.
+	 */
+	string function localeName( required string language ) {
+		if ( find( ".", arguments.language ) ) return arguments.language;
+		var at = find( "@", arguments.language );
+		return at ? left( arguments.language, at - 1 ) & ".UTF-8" & mid( arguments.language, at, len( arguments.language ) ) : arguments.language & ".UTF-8";
 	}
 
 	/**
@@ -469,14 +483,13 @@ class extends="bxos.core.BaseModel" {
 				{ argv: [ "mount", "-o", "compress=zstd,noatime,subvol=@", arguments.t.root, mnt ] },
 				{ argv: [ "mount", "-o", "compress=zstd,noatime,subvol=@home", arguments.t.root, mnt & "/home" ] },
 				{ argv: [ "mount", "-o", "compress=zstd,noatime,subvol=@log", arguments.t.root, mnt & "/var/log" ] },
-				{ argv: [ "systemd-firstboot", "--root=" & mnt, "--force", "--locale=" & a.locale.language, "--keymap=" & ( len( variables.consoleKeymap ) ? variables.consoleKeymap : kb.layout ), "--timezone=" & a.locale.timezone, "--hostname=" & a.hostname ] }
+				{ argv: [ "systemd-firstboot", "--root=" & mnt, "--force", "--locale=" & localeName( a.locale.language ), "--keymap=" & ( len( variables.consoleKeymap ) ? variables.consoleKeymap : kb.layout ), "--timezone=" & a.locale.timezone, "--hostname=" & a.hostname ] }
 			] );
 		if ( len( err ) ) return err;
 		// the language: on in locale.gen ("xx_YY.UTF-8 UTF-8"; a leading # means off), then locale-gen
 		try {
 			var gen = at( mnt & "/etc/locale.gen" );
-			var full = a.locale.language;
-			if ( !find( ".", full ) ) full &= ".UTF-8";
+			var full = localeName( a.locale.language );
 			var text = fileExists( gen ) ? fileRead( gen ) : "";
 			var lines = listToArray( text, char( 10 ), true ).map( function( l ) { return reFind( "^##?\s*" & replace( full, ".", "\.", "all" ) & " UTF-8\s*$", l ) ? full & " UTF-8" : l; } );
 			if ( !lines.some( function( l ) { return trim( l ) == full & " UTF-8"; } ) ) lines.append( full & " UTF-8" );
@@ -561,7 +574,7 @@ class extends="bxos.core.BaseModel" {
 		var copied = false;
 		try {
 			if ( !directoryExists( at( dir ) ) ) directoryCreate( at( dir ), true, true );
-			if ( len( policy ) && fileExists( at( policy ) ) ) {
+			if ( len( policy ) ) {
 				fileCopy( at( policy ), at( dir & "/installer-policy.json" ) );
 				copied = true;
 			}
@@ -869,6 +882,10 @@ class extends="bxos.core.BaseModel" {
 			return variables.out.precondition( "a security key (fido2) cannot be added during the install yet: leave it out of encryption.unlock and add it after the install in the Security center" );
 		}
 		var hw = new bxos.models.installer.InstallerHardware( variables.runner, variables.root ).detect();
+		if ( !( hw.installable ?: true ) ) {
+			var failing = ( hw.checks ?: [] ).filter( function( c ) { return c.state == "fail"; } ).map( function( c ) { return c.message; } );
+			return variables.out.precondition( "this computer cannot take BxOS: " & failing.toList( " " ) );
+		}
 		var disks = new bxos.models.installer.InstallerDisks( variables.runner ).list();
 		if ( !disks.available ) return variables.out.precondition( "lsblk did not answer, so the disks cannot be read" );
 		var built = planner.build( a, hw, disks.disks );
@@ -883,6 +900,8 @@ class extends="bxos.core.BaseModel" {
 		if ( !variables.proc.isRoot() ) return variables.out.precondition( "the installer runs as root" );
 		if ( !fileExists( at( factory() ) ) ) return variables.out.precondition( "the image factory is missing (" & factory() & ")" );
 		if ( !len( readSecret( a.account.password_file ) ) ) return variables.out.precondition( "the password file " & a.account.password_file & " is missing or empty" );
+		var policyFile = a.extras.policy_file ?: "";
+		if ( len( policyFile ) && !fileExists( at( policyFile ) ) ) return variables.out.precondition( "the team policy file " & policyFile & " is missing" );
 		if ( p.encrypted && !len( readSecret( a.encryption.passphrase_file ) ) ) return variables.out.precondition( "the passphrase file " & a.encryption.passphrase_file & " is missing or empty" );
 		var kb = keyboard( a.locale.keyboard );
 		variables.consoleKeymap = consoleKeymap( kb.layout, kb.variant );
@@ -891,8 +910,9 @@ class extends="bxos.core.BaseModel" {
 			variables.consoleKeymap = kb.layout;
 		}
 		logLine( "install on " & p.disk & " (" & p.mode & ", " & p.profile & ( p.offline ? ", offline" : "" ) & ")" );
-		var res = variables.progress;
 		var lock = at( new bxos.models.live.Live( variables.runner, variables.root ).lockFile() );
+		if ( fileExists( lock ) ) return variables.out.precondition( "another install is running (" & lock & " is there): wait for it, or restart the live system if it stopped" );
+		var res = variables.progress;
 		try {
 			try {
 				if ( !directoryExists( getDirectoryFromPath( lock ) ) ) directoryCreate( getDirectoryFromPath( lock ), true, true );

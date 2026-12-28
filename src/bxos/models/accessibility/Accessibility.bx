@@ -283,8 +283,10 @@ class extends="bxos.core.BaseModel" {
 		}
 		var on = arguments.action == "on";
 		var cmds = [];
-		if ( on ) cmds.append( [ "systemd-run", "--user", "--collect", "--unit=" & h.unit ].append( h.argv, true ) );
-		else cmds.append( [ "systemctl", "--user", "stop", h.unit & ".service" ] );
+		// a helper that already runs stays on: systemd-run would refuse a second unit of the same name
+		var running = on && !arguments.dry && variables.proc.exec( [ "systemctl", "--user", "is-active", "--quiet", h.unit & ".service" ], 10 ).exitCode == 0;
+		if ( !on ) cmds.append( [ "systemctl", "--user", "stop", h.unit & ".service" ] );
+		else if ( !running ) cmds.append( [ "systemd-run", "--user", "--collect", "--unit=" & h.unit ].append( h.argv, true ) );
 		var settings = [];
 		if ( variables.proc.has( "gsettings" ) ) settings.append( [ "gsettings", "set", "org.gnome.desktop.a11y.applications", h.setting, on ? "true" : "false" ] );
 		var shown = cmds.map( function( c ) { return c.toList( " " ); } );

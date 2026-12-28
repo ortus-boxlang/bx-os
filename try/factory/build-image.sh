@@ -23,6 +23,7 @@
 #                             finish writes /etc/crypttab.initramfs (NAME UUID=... none LUKS_OPTIONS) and the sd-encrypt initramfs hooks
 #   LUKS_OPTIONS=discard      the crypttab options (default discard; tpm2-device=auto,discard when the disk is bound to the TPM)
 #   KEYMAP=us                 the console keyboard (/etc/vconsole.conf), written before the initramfs so the passphrase prompt uses it
+#   OFFLINE=1                 the offline install from the live ISO: no package refresh on the host (its tools are checked instead)
 #   EFI_DISK=/dev/X EFI_PART=N  TARGET=disk: finish adds a firmware boot entry "BxOS" for the loader on partition N of disk X (any older
 #                             "BxOS" entry is removed first). With another system's EFI partition on the disk, it is how BxOS starts.
 #   CHAIN_ENTRIES="Windows=PARTUUID:/EFI/Microsoft/Boot/bootmgfw.efi;..."  TARGET=disk: one Limine entry per other system (protocol efi,
@@ -154,6 +155,13 @@ mount_all() {
 	mount -t vfat -o fmask=0077,dmask=0077 "$P1" "$mnt/boot"
 }
 host_setup() {
+	if [[ "${OFFLINE:-0}" == 1 ]]; then
+		# the offline install: the live ISO carries these tools, and there may be no network to fetch them
+		local t missing=()
+		for t in arch-chroot mkfs.btrfs mkfs.fat mcopy findmnt rsync; do command -v "$t" >/dev/null || missing+=("$t"); done
+		[[ ${#missing[@]} -eq 0 ]] || { echo "offline: missing on this system: ${missing[*]}" >&2; exit 4; }
+		return 0
+	fi
 	if [[ -f "$CA_FILE" ]]; then cp "$CA_FILE" /etc/ca-certificates/trust-source/anchors/build-proxy.crt && update-ca-trust; fi
 	echo "Server = $MIRROR" > /etc/pacman.d/mirrorlist
 	pacman -Syy --noconfirm --needed arch-install-scripts btrfs-progs dosfstools mtools util-linux rsync >/dev/null
