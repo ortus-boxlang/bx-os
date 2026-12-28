@@ -1,0 +1,161 @@
+/**
+ * The logic of `bxos welcome handoff`: what the live installer left for Setup in ~/.config/bxos/installer-handoff.json (COMMAND-CONTRACT
+ * 13.93), and turning it on at the first sign-in. bxos.models.installer.InstallerApply writes the file; nothing in it is a secret.
+ *
+ *   status    { present, applied, file, accessibility, extras, offline }
+ *   apply     the accessibility settings (`bxos accessibility ...`), the security profile (`security profile use`) and the team policy
+ *             (`security policy apply`), as a plan without --yes. When all of it works the file becomes installer-handoff.done.json.
+ *   prefill   the Setup answers the installer's extras pick: fingerprint sign-in, local AI. WizardApi.state lays them under the
+ *             saved answers of the Welcome stage.
+ */
+class extends="bxos.core.BaseModel" {
+	/**
+	 * Builds the model.
+	 *
+	 * @param runner A test runner (a function( argv, timeout )), or "" to run programs for real.
+	 * @param configDir The bxos config folder, or "" for ~/.config/bxos.
+	 *
+	 * @return This object.
+	 */
+	function init( runner = "", configDir = "" ) {
+		variables.out = outcome();
+		variables.proc = new bxos.util.Proc( arguments.runner );
+		variables.configDir = len( arguments.configDir ) ? arguments.configDir : new bxos.util.Env().config();
+		return this;
+	}
+
+	/**
+	 * Gives the handoff file.
+	 *
+	 * @return The path of installer-handoff.json.
+	 */
+	string function file() { return variables.configDir & "/installer-handoff.json"; }
+
+	/**
+	 * Gives where the handoff file goes once it has been applied.
+	 *
+	 * @return The path of installer-handoff.done.json.
+	 */
+	string function doneFile() { return variables.configDir & "/installer-handoff.done.json"; }
+
+	/**
+	 * Reads the handoff file.
+	 *
+	 * @param path The file to read.
+	 *
+	 * @return The handoff struct, or {} when the file is missing or not version 1.
+	 */
+	struct function load( string path = file() ) {
+		var d = new bxos.util.JsonStore().load( arguments.path, "" );
+		if ( !isStruct( d ) || ( d.v ?: 0 ) != 1 ) return {};
+		return d;
+	}
+
+	/**
+	 * Gives the bxos arguments of the accessibility settings to turn on: only the ones that differ from the defaults.
+	 *
+	 * @param a The handoff's accessibility struct.
+	 *
+	 * @return An array of argument arrays, such as [ [ "accessibility", "text-size", "125" ] ].
+	 */
+	array function accessibilitySteps( struct a = {} ) {
+		var out = [];
+		var size = arguments.a.text_size ?: 100;
+		if ( isNumeric( size ) && size != 100 ) out.append( [ "accessibility", "text-size", int( size ) & "" ] );
+		var contrast = arguments.a.contrast ?: "off";
+		if ( contrast != "off" && len( contrast ) ) out.append( [ "accessibility", "contrast", contrast ] );
+		for ( var k in [ "reduce_motion", "zoom", "screen_reader", "keyboard" ] ) {
+			if ( ( arguments.a[ k ] ?: false ) == true ) out.append( [ "accessibility", replace( k, "_", "-", "all" ), "on" ] );
+		}
+		var pointer = arguments.a.pointer_size ?: 24;
+		if ( isNumeric( pointer ) && pointer != 24 ) out.append( [ "accessibility", "pointer-size", int( pointer ) & "" ] );
+		return out;
+	}
+
+	/**
+	 * Gives every step apply runs, in order.
+	 *
+	 * @param d The handoff struct.
+	 *
+	 * @return An array of { id, args }.
+	 */
+	array function steps( struct d = {} ) {
+		var out = [];
+		for ( var s in accessibilitySteps( arguments.d.accessibility ?: {} ) ) out.append( { id: s[ 2 ], args: s } );
+		var x = arguments.d.extras ?: {};
+		if ( len( x.security_profile ?: "" ) ) out.append( { id: "security-profile", args: [ "security", "profile", "use", x.security_profile, "--yes" ] } );
+		var policy = x.policy_file ?: "";
+		if ( len( policy ) ) {
+			if ( left( policy, 2 ) == "~/" ) policy = new bxos.util.Env().home() & mid( policy, 2, len( policy ) );
+			out.append( { id: "security-policy", args: [ "security", "policy", "apply", policy, "--yes" ] } );
+		}
+		return out;
+	}
+
+	/**
+	 * The Setup answers the installer's extras pick.
+	 *
+	 * @return A struct of Setup answers: fingerprint "all" when fingerprint sign-in was asked for; ai_local_when "now" and ai_local
+	 *   [ "llamacpp" ] when a local AI model was asked for. Empty when there is no handoff file.
+	 */
+	struct function prefill() {
+		var x = load().extras ?: {};
+		var out = {};
+		if ( ( x.fingerprint ?: false ) == true ) out.fingerprint = "all";
+		if ( len( x.local_ai ?: "" ) ) {
+			out.ai_local_when = "now";
+			out.ai_local = [ "llamacpp" ];
+		}
+		return out;
+	}
+
+	/**
+	 * `welcome handoff [status]`.
+	 *
+	 * @return The recorded result: ok { present, applied, file, accessibility, extras, offline, steps }.
+	 */
+	function status() {
+		var d = load();
+		var applied = structIsEmpty( d ) && !structIsEmpty( load( doneFile() ) );
+		var data = {
+			present: !structIsEmpty( d ),
+			applied: applied,
+			file: file(),
+			accessibility: d.accessibility ?: {},
+			extras: d.extras ?: {},
+			offline: ( d.offline ?: false ) == true,
+			steps: steps( d ).map( function( s ) { return s.args.toList( " " ); } )
+		};
+		var line = data.present ? "The installer left " & data.steps.len() & " settings to turn on (bxos welcome handoff apply)." : ( applied ? "The installer's settings are on." : "The installer left nothing for Setup." );
+		return variables.out.say( "ok", data, false, [ line ] );
+	}
+
+	/**
+	 * `welcome handoff apply [--yes] [--dry-run]`: turns on what the installer left, then marks the file done.
+	 *
+	 * @param yes True to apply; otherwise the plan is shown (exit 2).
+	 * @param dry True for a dry run.
+	 *
+	 * @return The recorded result: ok { applied, steps }, plan, precondition (exit 4, no file) or failed (exit 6, the file stays).
+	 */
+	function apply( boolean yes = false, boolean dry = false ) {
+		var d = load();
+		if ( structIsEmpty( d ) ) return variables.out.precondition( "there is no installer handoff file at " & file() );
+		var list = steps( d );
+		var cmds = list.map( function( s ) { return "bxos " & s.args.toList( " " ); } );
+		if ( arguments.dry || !arguments.yes ) return variables.out.plan( "Turn on the installer's settings", { steps: cmds }, false, arguments.dry, cmds );
+		var done = [];
+		for ( var s in list ) {
+			var r = variables.proc.self( s.args, 600 );
+			if ( r.exitCode != 0 ) return variables.out.failed( "bxos " & s.args.toList( " " ) & " failed (exit " & r.exitCode & "): " & left( trim( r.output ?: "" ), 300 ) );
+			done.append( s.id );
+		}
+		try {
+			if ( fileExists( doneFile() ) ) fileDelete( doneFile() );
+			fileMove( file(), doneFile() );
+		} catch ( any e ) {
+			return variables.out.failed( "the settings are on, but " & file() & " could not be marked done: " & e.message );
+		}
+		return variables.out.say( "ok", { applied: true, steps: done }, false, [ "Turned on " & done.len() & " of the installer's settings." ] );
+	}
+}

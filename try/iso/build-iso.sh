@@ -12,6 +12,8 @@
 #   - packages: try/iso/profile/packages.any and packages.ARCH (all must exist; releng's own names this CPU lacks are dropped)
 #   - the [bxos] repository in the build's pacman.conf (PKG_DIR, else PKG_URL)
 #   - try/iso/profile/airootfs: bxos-installer-auto.service (COMMAND-CONTRACT 13.89) and the live user, both turned on
+#   - the live user's desktop in /usr/share/bxos/live-home (`bxos live home`, run here with BXOS_BINARY: the BxOS look, the live bar,
+#     the Welcome card), copied into /home/live at every boot
 #   - /usr/local/bin/bxos (BXOS_BINARY), the factory in /usr/share/bxos/factory with installer.env (its settings for
 #     `bxos installer apply`), the bx-os files the factory installs from in /usr/share/bxos/src, and with PKG_DIR the packages
 #     themselves in /usr/share/bxos/packages/ARCH
@@ -38,7 +40,7 @@ PROFILE=${PROFILE:-/var/tmp/bxos-iso-profile}; RELENG=${RELENG:-/usr/share/archi
 ANY_REPO=${ANY_REPO:-/var/tmp/anyrepo}; BUILD_CONF=${BUILD_CONF:-/var/tmp/pacman-iso.conf}
 ARCH_MIRROR=https://geo.mirror.pkgbuild.com/extra/os/x86_64
 # the paths on the live system (InstallerApply reads them)
-LIVE_FACTORY=/usr/share/bxos/factory; LIVE_SRC=/usr/share/bxos/src; LIVE_PKGS=/usr/share/bxos/packages
+LIVE_FACTORY=/usr/share/bxos/factory; LIVE_SRC=/usr/share/bxos/src; LIVE_PKGS=/usr/share/bxos/packages; LIVE_HOME=/usr/share/bxos/live-home
 CA_FILE=${CA:-/ca.crt}
 phases=("$@"); [[ ${#phases[@]} -gt 0 ]] || phases=(host profile build)
 
@@ -164,6 +166,10 @@ make_profile() {
 	for unit in bxos-live-user.service bxos-installer-auto.service; do
 		ln -sf "../$unit" "$P/airootfs/etc/systemd/system/multi-user.target.wants/$unit"
 	done
+	# the live user's desktop (`bxos live home`, COMMAND-CONTRACT 13.92): bxos-live-user copies it into /home/live at every boot
+	rm -rf "$P/airootfs$LIVE_HOME"
+	BXOS_ASSETS_DIR="$SRC/assets" "$BXOS_BINARY" live home --target="$P/airootfs$LIVE_HOME" --wallpapers="$SRC/assets/wallpapers" >/dev/null || { echo "iso: bxos live home failed" >&2; return 1; }
+	[[ -s "$P/airootfs$LIVE_HOME/.config/hypr/hyprland.lua" ]] || { echo "iso: bxos live home wrote no hyprland.lua" >&2; return 1; }
 	# the live system's own files (releng's and the ones above): an offline install (the factory's copy phase) leaves them out of the new
 	# system. The account files stay: the factory and apply change them in place
 	live_only > "$P/live-only.txt"

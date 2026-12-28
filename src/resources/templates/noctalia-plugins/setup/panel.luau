@@ -7,6 +7,8 @@
 -- The final run installs with sudo and has no terminal, so when sudo wants a password the panel asks for it once (`bxos admin status`), checks
 -- it (`bxos admin check`), and hands it to `wizard apply --password-file=F` through a private file in the runtime folder that bxos deletes at
 -- once. The password is never kept by the panel after the run starts.
+-- An install made offline from the live USB (COMMAND-CONTRACT 13.93) comes first: while `welcome finish-online` says pending, the panel
+-- shows Finishing BxOS (connect, then the password, then `welcome finish-online run`), and the pages load once that is done.
 local kit = require("./kit.luau")
 local bxos = require("./bxos.luau")
 
@@ -25,7 +27,7 @@ local state = nil -- the last `wizard state` answer: { pages, answers, steps }
 local answers = {} -- what the person chose; sent back to `wizard state` to recompute what shows
 local secrets = {} -- typed API keys by env name, in memory only, until the page is left
 local current = 1 -- index into the visible pages
-local phase = "loading" -- loading | pages | password | applying | done
+local phase = "loading" -- loading | finish | pages | password | applying | done
 local openKey = nil -- the dropdown that is open
 local failure = nil -- a load error shown in place of the pages
 local pageNote = "" -- a short status under the page (a live apply running or failed)
@@ -35,7 +37,8 @@ local seq = kit.sequence()
 local intro = false -- the Welcome to BxOS card before the first page
 local introTick = 0 -- seconds since the card opened; each line of the card fades in on its own second
 local moreOpen = false -- the More chapter (optional pages) is opened in the side list, so Next goes through its pages
-local admin = nil -- the password page: { user, dir, upto, typed, note, busy }; typed is cleared as soon as the run starts
+local admin = nil -- the password page: { user, dir, upto, typed, note, busy, mode }; typed is cleared as soon as the run starts
+local finishing = nil -- Finishing BxOS: { online, packages, checking, running, steps, done, ok, note }
 
 local function str(v)
 	return kit.str(v)
@@ -54,7 +57,7 @@ end
 
 -- Removes what this run left in the plugin data folder (answers, progress, the final run's lines); keys were never in it.
 local function cleanup()
-	for _, f in ipairs({ "answers.json", "apply-answers.json", "progress.json", "apply.jsonl" }) do
+	for _, f in ipairs({ "answers.json", "apply-answers.json", "progress.json", "apply.jsonl", "finish.jsonl" }) do
 		noctalia.removeFile(dataFile(f))
 	end
 end
@@ -461,6 +464,101 @@ local function startApply(upto, pwFile)
 	noctalia.runAsync({ "sh", "-c", cmd })
 end
 
+-- Finishing BxOS: runs `welcome finish-online run` in a shell that outlives the panel (bxos init can reload Noctalia), its lines in finish.jsonl.
+local function startFinish(pwFile)
+	phase = "finish"
+	finishing = finishing or {}
+	finishing.running = true
+	finishing.steps = {}
+	finishing.done = false
+	finishing.note = ""
+	noctalia.removeFile(dataFile("finish.jsonl"))
+	writeProgress({ phase = "finishing" })
+	panel.setWantsSecondTicks(true)
+	render()
+	local pw = pwFile ~= nil and (" --password-file=" .. shellQuote(pwFile)) or ""
+	local cmd = shellQuote(bxos.command()) .. " welcome finish-online run" .. pw .. " --yes --json > " .. shellQuote(dataFile("finish.jsonl")) .. " 2>&1; " .. OPEN
+	noctalia.runAsync({ "sh", "-c", cmd })
+end
+
+-- Reads the lines the finishing run wrote: its steps, and once the closing line is there, whether it worked.
+local function readFinish()
+	if finishing == nil then
+		return
+	end
+	local text = noctalia.fileExists(dataFile("finish.jsonl")) and noctalia.readFile(dataFile("finish.jsonl")) or ""
+	local list = {}
+	for line in string.gmatch(text or "", "[^\n]+") do
+		local d = noctalia.json.decode(line)
+		if type(d) == "table" then
+			if d.event == "step" then
+				local found = false
+				for i, s in ipairs(list) do
+					if s.id == d.id then
+						list[i] = d
+						found = true
+					end
+				end
+				if not found then
+					table.insert(list, d)
+				end
+			elseif d.ok ~= nil then
+				finishing.done = true
+				finishing.running = false
+				finishing.ok = d.ok == true
+				local data = type(d.data) == "table" and d.data or {}
+				finishing.note = d.ok and "" or (str(data.error) ~= "" and str(data.error) or "Finishing did not work.")
+			end
+		end
+	end
+	finishing.steps = list
+end
+
+-- The Welcome card, then the pages (loaded fresh).
+local function startPages()
+	finishing = nil
+	phase = "loading"
+	intro = true
+	introTick = 0
+	panel.setWantsSecondTicks(true)
+	render()
+	reload(false)
+end
+
+-- Asks `welcome finish-online` again (Check again, and when the panel opens); with nothing to finish, the pages.
+local function checkFinish()
+	finishing = finishing or {}
+	finishing.checking = true
+	render()
+	bxos.json({ "welcome", "finish-online", "--json" }, function(d, _err)
+		if finishing == nil then
+			return
+		end
+		finishing.checking = false
+		if type(d) ~= "table" or d.pending ~= true then
+			startPages()
+			return
+		end
+		finishing.online = d.online == true
+		finishing.packages = d.packages or {}
+		phase = "finish"
+		render()
+	end, 20000)
+end
+
+-- Finish now: the password page first when sudo wants one, then the run.
+local function finishNow()
+	bxos.json({ "admin", "status", "--json" }, function(info, _err)
+		if type(info) == "table" and info.needed == true and info.available == true then
+			admin = { user = str(info.user), dir = str(info.dir), typed = "", note = "", busy = false, mode = "finish" }
+			phase = "password"
+			render()
+			return
+		end
+		startFinish(nil)
+	end, 20000)
+end
+
 -- The final run: when sudo wants a password (and it can be handed over safely) the password page comes first; otherwise the run starts now.
 local function applyAll(upto)
 	pageNote = "Checking administrator access..."
@@ -510,7 +608,12 @@ local function unlock()
 		end
 		local file = passwordFile(typed)
 		local upto = admin.upto
+		local mode = admin.mode
 		admin = nil
+		if mode == "finish" then
+			startFinish(file)
+			return
+		end
 		startApply(upto, file)
 	end, 40000)
 end
@@ -519,7 +622,7 @@ end
 local function passwordView()
 	local a = admin or {}
 	local kids = {
-		ui.label({ text = "Setup installs your apps and tools with sudo. Type the password for " .. str(a.user) .. " once. It is used for this run only and never saved.", fontSize = 13, color = "on_surface_variant", maxLines = 3 }),
+		ui.label({ text = (a.mode == "finish" and "Finishing BxOS installs the rest of it with sudo." or "Setup installs your apps and tools with sudo.") .. " Type the password for " .. str(a.user) .. " once. It is used for this run only and never saved.", fontSize = 13, color = "on_surface_variant", maxLines = 3 }),
 		ui.input({
 			key = "setup-adminpw",
 			value = str(a.typed),
@@ -545,8 +648,8 @@ local function passwordView()
 	local footer = kit.footer({
 		hint = a.busy and "Checking the password..." or "",
 		leading = { kit.pill("pw-back", "chevron-left", "Back", function()
+			phase = (admin ~= nil and admin.mode == "finish") and "finish" or "pages"
 			admin = nil
-			phase = "pages"
 			render()
 		end) },
 	})
@@ -818,7 +921,62 @@ local function introView()
 	}))
 end
 
+-- Finishing BxOS: what happened (installed offline), the network, then Finish now; the steps while it runs; Try again when it failed.
+local function finishView()
+	local f = finishing or {}
+	local kids = {
+		ui.label({ text = "BxOS was installed from the USB stick without the internet. The rest of it downloads now, then Setup goes on.", fontSize = 13, color = "on_surface_variant", maxLines = 3 }),
+	}
+	local buttons = {}
+	if f.running or f.done then
+		local rows = {}
+		for _, s in ipairs(f.steps or {}) do
+			table.insert(rows, stepRow(s))
+		end
+		table.insert(kids, ui.row({ flexGrow = 1 }, { ui.scroll({ flexGrow = 1, gap = 4 }, rows) }))
+		if f.done and f.ok then
+			table.insert(buttons, kit.pill("fo-go", "chevron-right", "Continue to Setup", function()
+				noctalia.removeFile(dataFile("finish.jsonl"))
+				startPages()
+			end, "primary"))
+		elseif f.done then
+			table.insert(buttons, kit.pill("fo-retry", "refresh", "Try again", function() finishNow() end, "primary"))
+		end
+	else
+		local online = f.online == true
+		table.insert(kids, ui.row({ gap = 10, align = "center" }, {
+			ui.glyph({ name = online and "wifi" or "wifi-off", size = 20, color = online and "primary" or "error" }),
+			ui.label({ text = online and "Connected to the internet." or "Not connected. Connect to Wi-Fi or a cable from the top bar.", fontSize = 13 }),
+		}))
+		if #(f.packages or {}) > 0 then
+			table.insert(kids, ui.label({ text = "For this computer it also adds: " .. table.concat(f.packages, ", "), fontSize = 12, color = "on_surface_variant", maxLines = 3 }))
+		end
+		if online then
+			table.insert(buttons, kit.pill("fo-go", "download", "Finish now", function() finishNow() end, "primary"))
+		else
+			table.insert(buttons, kit.pill("fo-check", "refresh", f.checking and "Checking..." or "Check again", function() checkFinish() end, "primary"))
+		end
+	end
+	if str(f.note) ~= "" then
+		table.insert(kids, ui.label({ text = str(f.note), fontSize = 12, color = "error", maxLines = 3 }))
+	end
+	local footer = kit.footer({
+		hint = f.running and "This can take a while." or "",
+		leading = (not f.running) and { kit.pill("fo-later", "clock", "Later", function() panel.close() end) } or {},
+		buttons = buttons,
+	})
+	panel.render(ui.column({ gap = 14, paddingH = 24, paddingV = 20, flexGrow = 1, fill = "surface", radius = 20 }, {
+		kit.header({ glyph = f.running and "loader" or "download", title = "Finishing BxOS", caption = "Setup" }),
+		ui.column({ gap = 12, flexGrow = 1 }, kids),
+		footer,
+	}))
+end
+
 function render()
+	if phase == "finish" then
+		finishView()
+		return
+	end
 	if intro and phase ~= "applying" and phase ~= "done" and (state ~= nil or phase == "loading") and failure == nil then
 		introView()
 		return
@@ -879,6 +1037,14 @@ function onOpen(_context)
 		-- reopened after a reload: carry on where the wizard was
 		local saved = noctalia.json.decode(noctalia.readFile(dataFile("answers.json")) or "")
 		answers = type(saved) == "table" and saved or {}
+		if back.phase == "finishing" then
+			phase = "finish"
+			finishing = { running = true, steps = {} }
+			panel.setWantsSecondTicks(true)
+			readFinish()
+			render()
+			return
+		end
 		if back.phase == "applying" then
 			phase = "applying"
 			panel.setWantsSecondTicks(true)
@@ -900,15 +1066,25 @@ function onOpen(_context)
 	end
 	current = 1
 	phase = "loading"
-	intro = true
-	introTick = 0
-	panel.setWantsSecondTicks(true)
+	intro = false
+	finishing = nil
 	render()
-	reload(false)
+	-- an offline install first: Finishing BxOS; otherwise the Welcome card and the pages
+	checkFinish()
 end
 
 -- Once a second while the final run is going: show the steps it has written.
 function update()
+	if phase == "finish" then
+		if finishing ~= nil and finishing.running then
+			readFinish()
+			if not finishing.running then
+				panel.setWantsSecondTicks(false)
+			end
+			render()
+		end
+		return
+	end
 	if intro then
 		introTick = introTick + 1
 		render()
@@ -926,7 +1102,7 @@ end
 function onClose()
 	secrets = {}
 	if phase == "password" then
+		phase = (admin ~= nil and admin.mode == "finish") and "finish" or "pages"
 		admin = nil
-		phase = "pages"
 	end
 end

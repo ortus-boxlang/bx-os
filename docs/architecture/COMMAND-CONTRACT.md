@@ -1589,13 +1589,37 @@ One tour, seven pages, the same on the live system (after "Try BxOS") and after 
 
 - **Verified by:** `tests/installer_pages_test.bxs`.
 
-### 13.92 The live system: `bxos live status` (decided with the owner 2026-12-28)
+### 13.92 The live system: `bxos live` (decided with the owner 2026-12-28)
 
-What the live desktop's entrance reads to show "Try BxOS" and "Install BxOS", and to keep the installer from starting twice.
+The live USB's desktop: its look, built into the ISO; the Welcome card (Try BxOS or Install BxOS) and the Install BxOS bar button, both in the Noctalia plugin `bxos/live`; and what they read, so the installer never starts twice.
 
 | Command | Does | Exit |
 | --- | --- | --- |
-| `live [status] [--json]` | `{ live, installer_running, medium, offline_available }`. | 0 |
+| `live [status] [--json]` | `{ live, installer_running, medium, offline_available, online, keyboard }`. | 0 |
+| `live welcome [--boot] [--json]` | Opens the Welcome card (`noctalia msg panel-open bxos/live:welcome`): `{ opened }`. With `--boot` (the live session at start) it waits for Noctalia to load `bxos/live` (`BXOS_WELCOME_WAIT` seconds, 180 by default) and opens the card once per boot (`$XDG_RUNTIME_DIR/bxos/live-welcome-opened`); again in the same boot it is `{ opened: false }`. | 0, 4 |
+| `live install [--json]` | What the Install BxOS buttons run: a terminal (foot, detached) with `sudo bxos installer hardware` until the installer pages exist (I6-4): `{ started, command }`. | 0, 4 |
+| `live home --target=DIR [--wallpapers=DIR] [--json]` | Writes the live user's desktop into DIR, an empty or new folder: `{ target, home, files, wallpaper }`. For the ISO build. | 0, 2, 6 |
 
-- `live`: `/run/archiso` is there. `installer_running`: `/run/bxos-installer/apply.lock` is there (`installer apply` keeps it while it runs). `medium`: the device the live system started from (`findmnt -n -o SOURCE /run/archiso/bootmnt`), empty when it cannot be told. `offline_available`: as in `installer hardware`.
-- **Verified by:** `tests/installer_pages_test.bxs`.
+- `live`: `/run/archiso` is there. `installer_running`: `/run/bxos-installer/apply.lock` is there (`installer apply` keeps it while it runs). `medium`: the device the live system started from (`findmnt -n -o SOURCE /run/archiso/bootmnt`), empty when it cannot be told. `offline_available`: as in `installer hardware`. `online`: `nmcli -t networking connectivity` says `full`. `keyboard`: the first layout `input layouts` picked, empty when none was.
+- `live welcome` and `live install` exit 4 off the live system; `live welcome` also without Noctalia or when the plugin does not load; `live install` also while an install runs or without foot.
+- `live home` writes, under DIR: `.config/hypr/hyprland.lua` (from `templates/live/hyprland.lua`: the BxOS look, Noctalia and `live welcome --boot` at start, Super+I installs, Super+W opens the card, and the loader of `~/.config/bxos/theme/desktop.lua` so the card's keyboard picker works), `.config/noctalia/config.toml` (from `templates/live/noctalia.toml`: a short bar with the logo, workspaces, Install BxOS, network, keyboard, volume and clock; the BxOS palette; Noctalia's own setup wizard and the dock off), `.config/noctalia/palettes/BxOS.json`, the plugins `live`, `connect` and `clock` in `.local/share/noctalia/plugins/`, the logo plates in `.local/share/bxos/plates/` (from the image bundle: `BXOS_ASSETS_DIR`, else `./assets`) and, with `--wallpapers` (the repository's `assets/wallpapers`), the BxOS theme's wallpaper in `.local/share/bxos/wallpapers/`. Every path in the files points at `/home/live`. Exit 2 for a relative target, a folder that is not empty or a missing wallpapers folder; 6 when a file cannot be written.
+- The ISO: `try/iso/build-iso.sh` runs `live home` (with the bxos it bundles, so on the build's own CPU) into `/usr/share/bxos/live-home`; `bxos-live-user` copies that into `/home/live` at every boot (an ISO without it keeps the old Noctalia and terminal session). The folder is in `live-only.txt`, so an offline install leaves it out.
+- The Language button of the card sets the keyboard only (`input layouts ID`); the language of the installed system is the installer's choice.
+- **Verified by:** `tests/live_welcome_test.bxs`, `tests/plugin_live_test.bxs`, `tests/installer_pages_test.bxs`, `tests/iso-profile-test.sh`.
+
+### 13.93 After a live install: `bxos welcome handoff` and `bxos welcome finish-online` (decided with the owner 2026-12-28)
+
+What Setup does at the first sign-in with what the live installer left (13.89).
+
+| Command | Does | Exit |
+| --- | --- | --- |
+| `welcome handoff [status] [--json]` | `{ present, applied, file, accessibility, extras, offline, steps }` from `~/.config/bxos/installer-handoff.json`; `applied` once it became `installer-handoff.done.json`. `steps` are the bxos commands apply runs. | 0 |
+| `welcome handoff apply [--yes] [--dry-run] [--json]` | Runs the steps through bxos itself, in order: the accessibility settings that differ from the defaults (`accessibility text-size`, `contrast`, `reduce-motion on`, `zoom on`, `screen-reader on`, `keyboard on`, `pointer-size`), `security profile use NAME --yes`, `security policy apply FILE --yes`. Then the file becomes `installer-handoff.done.json`: `{ applied, steps }`. Without `--yes`: the plan. | 0, 2, 4, 6 |
+| `welcome finish-online [status] [--json]` | `{ pending, online, packages, file }` from `/var/lib/bxos/finish-online.json` (an offline install leaves it). | 0 |
+| `welcome finish-online run [--yes] [--dry-run] [--password-file=FILE] [--json]` | Finishes an offline install the way the factory finishes an online one: `sudo pacman -S --needed --noconfirm PACKAGES` (the hardware packages the live system lacked; names only, none starting with `-`), `bash /usr/share/bxos/src/bootstrap/install.sh STAGE --yes` for packages, toolchains, path and core, `bxos init --defaults --yes`, then removes the file: `{ finished, steps }`. With `--json` each step prints `{ event: "step", id, title, status, progress, output }` as it runs (status running, done or failed: the shape `wizard apply` streams). Without `--yes`: the plan. | 0, 2, 4, 6 |
+
+- `handoff apply`: exit 4 with no file; 6 when a step fails, and the file stays for the next try. `bxos welcome --first-login` runs it before the Setup panel opens.
+- The handoff's extras pick Setup answers while Setup has not run (`wizard state --stage=welcome`, under the saved answers): `fingerprint: true` picks `fingerprint = all`; a `local_ai` model picks `ai_local_when = now` and `ai_local = [llamacpp]` (llama.cpp chooses the model; the installer's model name is not used).
+- `finish-online run`: exit 4 with nothing to finish, without the BxOS sources the live system carried, offline, or when sudo needs a password and none (or a wrong one) was given; 6 when a step fails (the rest is not run and the file stays). The password file is deleted once read (as `wizard apply --password-file`).
+- The Setup panel asks `welcome finish-online` first: while it is pending it shows Finishing BxOS (connect; Finish now asks for the password when sudo wants one; the steps as they run; Try again) before the Welcome card and the pages.
+- **Verified by:** `tests/live_welcome_test.bxs`.

@@ -1,0 +1,163 @@
+/**
+ * The logic of `bxos live home --target=DIR`: the live user's desktop, written into the ISO when it is built (COMMAND-CONTRACT 13.92).
+ * try/iso/build-iso.sh runs it into an empty folder; bxos-live-user copies that folder into /home/live at every boot. So the live desktop
+ * has the BxOS look with nothing to download and nothing to build at boot.
+ *
+ * What it writes under DIR (paths inside a home folder):
+ *   .config/hypr/hyprland.lua                    templates/live/hyprland.lua: the BxOS look, Noctalia and the Welcome card at start, a few keys
+ *   .config/noctalia/config.toml                 templates/live/noctalia.toml: a short bar with Install BxOS, the BxOS palette, the wallpaper
+ *   .config/noctalia/palettes/BxOS.json          the BxOS palette (bxos.models.noctalia.NoctaliaConfig)
+ *   .local/share/noctalia/plugins/{live,connect,clock}/   the three BxOS plugins the live bar uses
+ *   .local/share/bxos/plates/*                   the logo plates the bar points at
+ *   .local/share/bxos/wallpapers/FILE             the BxOS theme's wallpaper, when the wallpapers folder is given and has it
+ *
+ *   { target, home, files: [ paths under DIR ], wallpaper }
+ */
+class extends="bxos.core.BaseModel" {
+	/**
+	 * Builds the model.
+	 *
+	 * @param runner A test runner (a function( argv, timeout )), or "" to run programs for real.
+	 * @param assetsDir The BxOS image bundle (the repository's assets/ folder), or "" for where bxos.models.install.Bundle finds it
+	 *   (BXOS_ASSETS_DIR, the installed copy, or ./assets).
+	 *
+	 * @return This object.
+	 */
+	function init( runner = "", assetsDir = "" ) {
+		variables.out = outcome();
+		variables.proc = new bxos.util.Proc( arguments.runner );
+		variables.bundle = new bxos.models.install.Bundle( arguments.assetsDir );
+		return this;
+	}
+
+	/**
+	 * Gives the live user's home on the live system: the paths in the written files point there.
+	 *
+	 * @return /home/live.
+	 */
+	string function liveHome() { return "/home/live"; }
+
+	/**
+	 * Gives the plugins the live bar uses.
+	 *
+	 * @return The plugin folder names.
+	 */
+	array function plugins() { return [ "live", "connect", "clock" ]; }
+
+	/**
+	 * Gives the BxOS theme's wallpaper, as a path inside the wallpapers folder of the repository (assets/wallpapers).
+	 *
+	 * @return A path such as golden-horizons/04-the-last-light.webp, or "" when there is none.
+	 */
+	string function wallpaper() {
+		var data = new bxos.models.wallpaper.WallpaperData();
+		return data.path( data.defaultFor( "bxos" ) );
+	}
+
+	/**
+	 * The live hyprland.lua: the template with the loader of ~/.config/bxos/theme/desktop.lua, so `bxos input layouts` (the Welcome card's
+	 * keyboard picker) changes the live keyboard.
+	 *
+	 * @return The file text.
+	 */
+	string function hyprlandText() {
+		var t = new bxos.models.install.TemplateData().text( "live/hyprland.lua" );
+		var feel = [ "-- The keyboard the Welcome card picks: `bxos input layouts ID` writes ~/.config/bxos/theme/desktop.lua" ];
+		for ( var line in new bxos.util.LuaModule().optional( "desktop", "feel", "if feel.input then hl.config({ input = feel.input }) end" ) ) feel.append( line );
+		return replace( t, "-- BXOS-DESKTOP-FEEL", feel.toList( char( 10 ) ) );
+	}
+
+	/**
+	 * The live Noctalia config.toml.
+	 *
+	 * @param wallpaperFile The wallpaper's file name in ~/.local/share/bxos/wallpapers, or "" for none.
+	 *
+	 * @return The file text.
+	 */
+	string function noctaliaText( string wallpaperFile = "" ) {
+		var t = new bxos.models.install.TemplateData().text( "live/noctalia.toml" );
+		t = replace( t, "{{PALETTE}}", new bxos.models.noctalia.NoctaliaConfig().paletteName(), "all" );
+		t = replace( t, "{{HOME}}", liveHome(), "all" );
+		return replace( t, "{{WALLPAPER}}", arguments.wallpaperFile, "all" );
+	}
+
+	/**
+	 * Lists the plugin files for the live bar, by their path inside the home folder.
+	 *
+	 * @return An array of { rel, content }.
+	 */
+	array function pluginFiles() {
+		var td = new bxos.models.install.TemplateData();
+		var out = [];
+		for ( var n in td.names() ) {
+			if ( left( n, 17 ) != "noctalia-plugins/" ) continue;
+			var rel = mid( n, 18, len( n ) );
+			if ( !arrayFind( plugins(), listFirst( rel, "/" ) ) ) continue;
+			out.append( { rel: ".local/share/noctalia/plugins/" & rel, content: td.text( n ) } );
+		}
+		return out;
+	}
+
+	/**
+	 * Writes one text file under the target.
+	 *
+	 * @param target The target folder.
+	 * @param rel The path inside it.
+	 * @param content The text.
+	 * @param files The list of written paths, appended to.
+	 *
+	 * @return Nothing.
+	 */
+	function put( target, rel, content, files ) {
+		var path = arguments.target & "/" & arguments.rel;
+		directoryCreate( getDirectoryFromPath( path ), true, true );
+		fileWrite( path, arguments.content );
+		arguments.files.append( arguments.rel );
+	}
+
+	/**
+	 * `live home --target=DIR [--wallpapers=DIR]`.
+	 *
+	 * @param target The folder to write into: a full path to an empty folder, or one that does not exist yet.
+	 * @param wallpapers The repository's assets/wallpapers folder, or "" to write no wallpaper.
+	 *
+	 * @return The recorded result: ok, usage (exit 2) or failed (exit 6).
+	 */
+	function write( string target = "", string wallpapers = "" ) {
+		var dir = trim( arguments.target );
+		if ( !len( dir ) ) return variables.out.usage( "live home needs --target=DIR (a full path to an empty folder)" );
+		if ( left( dir, 1 ) != "/" ) return variables.out.usage( "--target must be a full path: " & dir );
+		if ( right( dir, 1 ) == "/" && len( dir ) > 1 ) dir = left( dir, len( dir ) - 1 );
+		if ( fileExists( dir ) ) return variables.out.usage( dir & " is a file, not a folder" );
+		if ( directoryExists( dir ) && directoryList( dir ).len() ) return variables.out.usage( dir & " is not empty" );
+		if ( len( arguments.wallpapers ) && !directoryExists( arguments.wallpapers ) ) return variables.out.usage( "no wallpapers folder at " & arguments.wallpapers );
+		var files = [];
+		var wallFile = "";
+		try {
+			directoryCreate( dir, true, true );
+			var wall = wallpaper();
+			if ( len( arguments.wallpapers ) && len( wall ) && fileExists( arguments.wallpapers & "/" & wall ) ) {
+				wallFile = listLast( wall, "/" );
+				var rel = ".local/share/bxos/wallpapers/" & wallFile;
+				directoryCreate( dir & "/.local/share/bxos/wallpapers", true, true );
+				fileCopy( arguments.wallpapers & "/" & wall, dir & "/" & rel );
+				files.append( rel );
+			}
+			put( dir, ".config/hypr/hyprland.lua", hyprlandText(), files );
+			put( dir, ".config/noctalia/config.toml", noctaliaText( wallFile ), files );
+			var nc = new bxos.models.noctalia.NoctaliaConfig();
+			put( dir, ".config/noctalia/palettes/" & nc.paletteName() & ".json", nc.palette(), files );
+			for ( var pf in pluginFiles() ) put( dir, pf.rel, pf.content, files );
+			directoryCreate( dir & "/.local/share/bxos/plates", true, true );
+			for ( var n in new bxos.models.assets.Assets().plateNames() ) {
+				var prel = ".local/share/bxos/plates/" & listLast( n, "/" );
+				fileWrite( dir & "/" & prel, variables.bundle.binary( n ) );
+				files.append( prel );
+			}
+		} catch ( any e ) {
+			return variables.out.failed( "could not write the live home in " & dir & ": " & e.message );
+		}
+		var data = { target: dir, home: liveHome(), files: files, wallpaper: wallFile };
+		return variables.out.say( "ok", data, false, [ "Wrote the live desktop (" & files.len() & " files) into " & dir & "." ] );
+	}
+}

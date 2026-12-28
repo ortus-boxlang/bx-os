@@ -35,7 +35,16 @@ iso() {
 	env "${envs[@]}" bash -c '. "$1/try/iso/build-iso.sh"; shift; for f in "$@"; do $f; done' _ "$root" "$@"
 }
 fake=$(fake_releng)
-printf 'fake bxos' > "$tmp/bxos"
+# a fake bxos: `live home --target=DIR` writes a hyprland.lua, as the real one does
+cat > "$tmp/bxos" <<'B'
+#!/bin/sh
+# fake bxos
+if [ "$1 $2" = "live home" ]; then
+	for a in "$@"; do case "$a" in --target=*) t=${a#--target=} ;; esac; done
+	mkdir -p "$t/.config/hypr" && echo '-- live' > "$t/.config/hypr/hyprland.lua"
+fi
+B
+chmod +x "$tmp/bxos"
 mkdir -p "$tmp/pkgs"; : > "$tmp/pkgs/bxos.db"; : > "$tmp/pkgs/ghostty-1-1-x86_64.pkg.tar.zst"
 common=(ISO_LIB=1 SRC="$root" OUT="$tmp/out" BXOS_BINARY="$tmp/bxos" RELENG="$fake" PATH="$PATH")
 
@@ -61,7 +70,9 @@ for u in bxos-live-user.service bxos-installer-auto.service; do
 	[[ -f "$P/airootfs/etc/systemd/system/$u" ]] || fail "$u is not in the profile"
 done
 grep -qx 'ExecStart=/usr/local/bin/bxos installer auto' "$P/airootfs/etc/systemd/system/bxos-installer-auto.service" || fail 'the auto unit runs bxos installer auto'
-[[ "$(cat "$P/airootfs/usr/local/bin/bxos")" == 'fake bxos' ]] || fail 'bxos is not on the live system'
+grep -q '^# fake bxos$' "$P/airootfs/usr/local/bin/bxos" || fail 'bxos is not on the live system'
+[[ -s "$P/airootfs/usr/share/bxos/live-home/.config/hypr/hyprland.lua" ]] || fail 'the live home (bxos live home) is not in the profile'
+grep -q 'cp -a /usr/share/bxos/live-home/. /home/live/' "$P/airootfs/usr/local/bin/bxos-live-user" || fail 'bxos-live-user does not copy the live home'
 [[ -x "$P/airootfs/usr/local/bin/bxos-live-user" ]] || fail 'bxos-live-user is not executable'
 grep -q '\["/usr/local/bin/bxos"\]="0:0:755"' "$P/profiledef.sh" || fail 'bxos keeps its mode (file_permissions)'
 grep -q '\["/usr/local/bin/bxos-live-user"\]="0:0:755"' "$P/profiledef.sh" || fail 'bxos-live-user keeps its mode'
@@ -70,6 +81,7 @@ grep -q '\["/etc/sudoers.d/bxos-live"\]="0:0:440"' "$P/profiledef.sh" || fail 't
 grep -qx 'live ALL=(root) NOPASSWD: /usr/local/bin/bxos installer \*' "$P/airootfs/etc/sudoers.d/bxos-live" || fail 'the live user runs bxos installer without a password, and nothing else'
 lo="$P/airootfs/usr/share/bxos/live-only.txt"
 grep -qx 'etc/sudoers.d/bxos-live' "$lo" || fail 'an offline install leaves the live sudo rule out'
+grep -qx 'usr/share/bxos/live-home/.config/hypr/hyprland.lua' "$lo" || fail 'an offline install leaves the live home out'
 grep -qx 'etc/systemd/system/multi-user.target.wants/bxos-installer-auto.service' "$lo" || fail 'an offline install leaves the auto unit out'
 grep -qx 'etc/systemd/system/getty@tty1.service.d/autologin.conf' "$lo" || fail 'an offline install leaves the autologin out'
 grep -qxE 'etc/(passwd|shadow|group|gshadow)' "$lo" && fail 'the account files must stay in an offline install'
