@@ -1,0 +1,237 @@
+#!/usr/bin/env bash
+# The BxOS live ISO (docs/try/live-iso-plan.md): archiso's releng profile plus the BxOS layer, built on this machine's CPU. Runs as root
+# inside a privileged Arch container: archlinux on x86_64, Arch Linux ARM on aarch64 (scripts/alarm-container.sh).
+#
+#   build-iso.sh [PHASE...]   phases: host profile build (default: all three, in order)
+#                               host     pacman and archiso on the build machine (archiso comes from Arch's mirror on aarch64)
+#                               profile  the archiso profile in $PROFILE: releng plus try/iso/profile and the files below
+#                               build    mkarchiso: $OUT/bxos-IMAGE-ARCH.iso
+#   ISO_LIB=1 . build-iso.sh     loads the settings and functions only (tests/iso-profile-test.sh)
+#
+# What the BxOS layer adds to releng:
+#   - packages: try/iso/profile/packages.any and packages.ARCH (all must exist; releng's own names this CPU lacks are dropped)
+#   - the [bxos] repository in the build's pacman.conf (PKG_DIR, else PKG_URL)
+#   - try/iso/profile/airootfs: bxos-installer-auto.service (COMMAND-CONTRACT 13.89) and the live user, both turned on
+#   - /usr/local/bin/bxos (BXOS_BINARY), the factory in /usr/share/bxos/factory with installer.env (its settings for
+#     `bxos installer apply`), the bx-os files the factory installs from in /usr/share/bxos/src, and with PKG_DIR the packages
+#     themselves in /usr/share/bxos/packages/ARCH
+#   - every boot entry: cow_spacesize=1G (the factory's pacman runs on the live system) and the serial console last, so
+#     `bxos-auto:` lines (journal+console) reach it; the boot menu waits one second
+#   - aarch64: linux-aarch64, its /boot/Image copied where mkarchiso looks, and -Xbcj arm64 (I7-0 findings)
+#
+# Inputs (environment):
+#   OUT=/out                  where the ISO, iso-report-ARCH.txt and mkarchiso-ARCH.log go
+#   SRC=/src                  a bx-os checkout
+#   BXOS_BINARY=/bxos         the bxos program for this CPU (the CI build)
+#   PKG_URL=URL               the BxOS package repository; PKG_DIR=PATH a folder of fresh packages (this CPU's) used instead
+#   SNAP=2026/12/01           the Arch Linux Archive snapshot the installs use (x86_64), written to installer.env
+#   IMAGE=1.0.0-snapshot      the ISO version (box.json plus -snapshot by default); IMAGE_COMMIT and BXOS_BUILD go to installer.env too
+#   PROFILE=/var/tmp/bxos-iso-profile   where the profile is assembled; RELENG the profile it starts from
+#   CA=/ca.crt                optional: a proxy CA trusted by the build machine only (never put in the ISO)
+set -euo pipefail
+OUT=${OUT:-/out}; SRC=${SRC:-/src}; BXOS_BINARY=${BXOS_BINARY:-/bxos}
+ARCH=${ARCH:-$(uname -m)}
+PKG_URL=${PKG_URL:-https://downloads.ortussolutions.com/ortussolutions/bxos/packages}; PKG_DIR=${PKG_DIR:-}
+SNAP=${SNAP:-2026/12/01}; IMAGE=${IMAGE:-$(sed -n 's/^[[:space:]]*"version":[[:space:]]*"\([^"]*\)".*/\1/p' "$SRC/box.json" 2>/dev/null | head -1)-snapshot}
+IMAGE_COMMIT=${IMAGE_COMMIT:-}; BXOS_BUILD=${BXOS_BUILD:-}
+PROFILE=${PROFILE:-/var/tmp/bxos-iso-profile}; RELENG=${RELENG:-/usr/share/archiso/configs/releng}
+ANY_REPO=${ANY_REPO:-/var/tmp/anyrepo}; BUILD_CONF=${BUILD_CONF:-/var/tmp/pacman-iso.conf}
+ARCH_MIRROR=https://geo.mirror.pkgbuild.com/extra/os/x86_64
+# the paths on the live system (InstallerApply reads them)
+LIVE_FACTORY=/usr/share/bxos/factory; LIVE_SRC=/usr/share/bxos/src; LIVE_PKGS=/usr/share/bxos/packages
+CA_FILE=${CA:-/ca.crt}
+phases=("$@"); [[ ${#phases[@]} -gt 0 ]] || phases=(host profile build)
+
+report() { mkdir -p "$OUT"; echo "$*" | tee -a "$OUT/iso-report-$ARCH.txt"; }
+# serial_tty: the serial console's device for this CPU
+serial_tty() { if [[ "$ARCH" == aarch64 ]]; then echo ttyAMA0; else echo ttyS0; fi; }
+# kernel_words: what every boot entry gets; the serial console is the last console=, so it is /dev/console (journal+console)
+kernel_words() { echo "cow_spacesize=1G console=tty0 console=$(serial_tty),115200"; }
+
+# check_inputs: the settings make sense before anything is built
+check_inputs() {
+	[[ "$ARCH" == x86_64 || "$ARCH" == aarch64 ]] || { echo "iso: ARCH must be x86_64 or aarch64, not $ARCH" >&2; return 1; }
+	[[ -f "$SRC/box.json" && -f "$SRC/try/factory/build-image.sh" ]] || { echo "iso: SRC=$SRC is not a bx-os checkout" >&2; return 1; }
+	[[ -s "$BXOS_BINARY" ]] || { echo "iso: BXOS_BINARY=$BXOS_BINARY is missing" >&2; return 1; }
+	[[ -z "$PKG_DIR" || -f "$PKG_DIR/bxos.db" ]] || { echo "iso: PKG_DIR=$PKG_DIR has no bxos.db" >&2; return 1; }
+	[[ "$IMAGE" =~ ^[0-9A-Za-z.+-]+$ ]] || { echo "iso: IMAGE=$IMAGE is not a version" >&2; return 1; }
+	[[ "$SNAP" =~ ^[0-9]{4}/[0-9]{2}/[0-9]{2}$ ]] || { echo "iso: SNAP=$SNAP is not YYYY/MM/DD" >&2; return 1; }
+	return 0
+}
+
+# wanted: the BxOS layer's package names for this CPU, one per line
+wanted() {
+	local f
+	for f in "$SRC/try/iso/profile/packages.any" "$SRC/try/iso/profile/packages.$ARCH"; do
+		[[ -f "$f" ]] && sed 's/#.*//; s/[[:space:]]//g; /^$/d' "$f"
+	done
+	return 0
+}
+
+# bxos_repo_section: the [bxos] section of the build's pacman.conf, or nothing when the repository is not there (x86_64 only: the
+# layer names no [bxos] package yet, so the build goes on). A local folder without a signed database is trusted for this build only.
+bxos_repo_section() {
+	local level="Optional TrustAll" server="$PKG_URL/\$arch"
+	[[ -s "$SRC/src/resources/keys/bxos-pkg.fpr" ]] && level="Required DatabaseOptional"
+	if [[ -n "$PKG_DIR" ]]; then
+		server="file://$PKG_DIR"
+		[[ -f "$PKG_DIR/bxos.db.sig" ]] || level="Optional TrustAll"
+	elif ! curl -fsSI -m 20 -o /dev/null "$PKG_URL/$ARCH/bxos.db"; then
+		echo "iso: the BxOS package repository is not published at $PKG_URL/$ARCH" >&2
+		[[ "$ARCH" == x86_64 ]] || return 1
+		return 0
+	fi
+	printf '\n[bxos]\nSigLevel = %s\nServer = %s\n' "$level" "$server"
+}
+
+# host_setup: the build machine's pacman, the BxOS package key, and archiso (Arch Linux ARM does not package it: archiso,
+# mkinitcpio-archiso and edk2-shell are "any" packages, fetched from Arch's mirror into a local repository the ISO also reads)
+host_setup() {
+	if [[ -f "$CA_FILE" ]]; then cp "$CA_FILE" /etc/ca-certificates/trust-source/anchors/build-proxy.crt && update-ca-trust; fi
+	grep -q '^DisableSandbox' /etc/pacman.conf || sed -i '/^\[options\]/a DisableSandbox' /etc/pacman.conf
+	pacman -Syu --noconfirm >/dev/null
+	if [[ -s "$SRC/src/resources/keys/bxos-pkg.fpr" && -s "$SRC/src/resources/keys/bxos-pkg.asc" ]]; then
+		pacman-key --add "$SRC/src/resources/keys/bxos-pkg.asc" >/dev/null
+		pacman-key --lsign-key "$(tr -d '[:space:]' < "$SRC/src/resources/keys/bxos-pkg.fpr")" >/dev/null
+	fi
+	if [[ "$ARCH" == aarch64 ]]; then
+		local idx f p
+		mkdir -p "$ANY_REPO"; idx=$(curl -fsSL "$ARCH_MIRROR/")
+		for p in archiso mkinitcpio-archiso edk2-shell; do
+			f=$(grep -oE "\"$p-[0-9][^\"]*-any\.pkg\.tar\.zst\"" <<<"$idx" | tr -d '"' | sort -V | tail -1)
+			[[ -n "$f" ]] || { echo "iso: $p is not on $ARCH_MIRROR" >&2; return 1; }
+			curl -fsSL -o "$ANY_REPO/$f" "$ARCH_MIRROR/$f"
+		done
+		repo-add -q "$ANY_REPO/any.db.tar.gz" "$ANY_REPO"/*.pkg.tar.zst
+		pacman -U --noconfirm --needed "$ANY_REPO"/archiso-*.pkg.tar.zst >/dev/null
+	else
+		pacman -S --noconfirm --needed archiso >/dev/null
+	fi
+	report "arch $ARCH, $(pacman -Q archiso)"
+}
+
+# add_kernel_words FILE...: the words at the end of each archiso kernel line (systemd-boot options, GRUB linux, syslinux APPEND)
+add_kernel_words() {
+	local words; words=$(kernel_words)
+	sed -i -E "/archisobasedir/ s|\$| $words|" "$@"
+}
+
+# make_profile: releng copied to $PROFILE with the BxOS layer on top (no network, no root needed: tests run it)
+make_profile() {
+	local P=$PROFILE pk
+	rm -rf "$P"; cp -r "$RELENG" "$P"
+	pk="$P/packages.$ARCH"
+	# the build's pacman.conf: releng's on x86_64; the build machine's own on Arch Linux ARM (its repositories) plus the "any" one
+	if [[ "$ARCH" == aarch64 ]]; then
+		cp "${HOST_PACMAN_CONF:-/etc/pacman.conf}" "$P/pacman.conf"
+		grep -q '^DisableSandbox' "$P/pacman.conf" || sed -i 's/^\[options\]/[options]\nDisableSandbox/' "$P/pacman.conf"
+		printf '\n[any]\nSigLevel = Optional TrustAll\nServer = file://%s\n' "$ANY_REPO" >> "$P/pacman.conf"
+		sed -i 's/^linux$/linux-aarch64/; /^linux-dtbs$/d' "$pk"
+		# releng packs the image with -Xbcj x86,arm64; Arch Linux ARM's kernel cannot decode the x86 blocks (it panicked in I7-0)
+		sed -i "s/'-Xbcj' 'x86,arm64'/'-Xbcj' 'arm64'/" "$P/profiledef.sh"
+		grep -q "'-Xbcj' 'arm64'" "$P/profiledef.sh" || { echo "iso: profiledef.sh's -Xbcj option changed upstream, look again" >&2; return 1; }
+		install -d "$P/airootfs/etc/pacman.d/hooks"
+		cat > "$P/airootfs/etc/pacman.d/hooks/00-vmlinuz.hook" <<-'H'
+		# remove from airootfs!
+		[Trigger]
+		Operation = Install
+		Operation = Upgrade
+		Type = Package
+		Target = linux-aarch64
+		[Action]
+		Description = Copying /boot/Image to /boot/vmlinuz-linux for mkarchiso...
+		When = PostTransaction
+		Exec = /bin/cp /boot/Image /boot/vmlinuz-linux
+		H
+	fi
+	bxos_repo_section >> "$P/pacman.conf"
+	{ cat "$pk"; wanted; } | sed '/^#/d; /^$/d' | sort -u > "$pk.new" && mv "$pk.new" "$pk"
+
+	# boot entries: the kernel words, and a one-second menu
+	local entries
+	mapfile -t entries < <(grep -rl 'archisobasedir' "$P/efiboot" "$P/grub" "$P/syslinux" 2>/dev/null || true)
+	[[ ${#entries[@]} -gt 0 ]] || { echo "iso: no boot entries with archisobasedir in $P" >&2; return 1; }
+	add_kernel_words "${entries[@]}"
+	[[ -f "$P/efiboot/loader/loader.conf" ]] && sed -i 's/^timeout .*/timeout 1/' "$P/efiboot/loader/loader.conf"
+
+	# the live user on tty1, and the BxOS units
+	sed -i 's/--autologin root/--autologin live/' "$P/airootfs/etc/systemd/system/getty@tty1.service.d/autologin.conf"
+	cp -r "$SRC/try/iso/profile/airootfs/." "$P/airootfs/"
+	install -d "$P/airootfs/etc/systemd/system/multi-user.target.wants"
+	local unit
+	for unit in bxos-live-user.service bxos-installer-auto.service; do
+		ln -sf "../$unit" "$P/airootfs/etc/systemd/system/multi-user.target.wants/$unit"
+	done
+
+	# bxos, the factory and its settings, the sources it installs from, and with PKG_DIR the packages
+	install -D -m 755 "$BXOS_BINARY" "$P/airootfs/usr/local/bin/bxos"
+	install -D -m 644 "$SRC/try/factory/build-image.sh" "$P/airootfs$LIVE_FACTORY/build-image.sh"
+	installer_env > "$P/airootfs$LIVE_FACTORY/installer.env"
+	install -d "$P/airootfs$LIVE_SRC/src/resources"
+	cp -r "$SRC/bootstrap" "$SRC/box.json" "$SRC/assets" "$SRC/packaging" "$P/airootfs$LIVE_SRC/"
+	[[ -d "$SRC/src/resources/keys" ]] && cp -r "$SRC/src/resources/keys" "$P/airootfs$LIVE_SRC/src/resources/"
+	if [[ -n "$PKG_DIR" ]]; then install -d "$P/airootfs$LIVE_PKGS/$ARCH" && cp -a "$PKG_DIR"/. "$P/airootfs$LIVE_PKGS/$ARCH/"; fi
+
+	# mkarchiso copies airootfs without its modes: the programs are listed
+	local perm='  ["/usr/local/bin/bxos"]="0:0:755"\n  ["/usr/local/bin/bxos-live-user"]="0:0:755"\n'
+	grep -q '^file_permissions=(' "$P/profiledef.sh" || { echo "iso: profiledef.sh has no file_permissions, look again" >&2; return 1; }
+	sed -i "s|^file_permissions=(|file_permissions=(\n$perm|" "$P/profiledef.sh"
+	sed -i "s/^iso_name=.*/iso_name=\"bxos\"/; s/^iso_label=.*/iso_label=\"BXOS_$(date -u +%Y%m)\"/; s/^iso_version=.*/iso_version=\"$IMAGE\"/" "$P/profiledef.sh"
+}
+
+# installer_env: the factory settings the live system's `bxos installer apply` passes on (KEY=VALUE; InstallerApply.parseEnv)
+installer_env() {
+	echo "# The BxOS live ISO's factory settings (try/iso/build-iso.sh): read by bxos installer apply, passed to build-image.sh"
+	echo "SNAP=$SNAP"
+	echo "IMAGE=$IMAGE"
+	if [[ -n "$PKG_DIR" ]]; then echo "PKG_DIR=$LIVE_PKGS/$ARCH"; else echo "PKG_URL=$PKG_URL"; fi
+	[[ -n "$IMAGE_COMMIT" ]] && echo "IMAGE_COMMIT=$IMAGE_COMMIT"
+	[[ -n "$BXOS_BUILD" ]] && echo "BXOS_BUILD=$BXOS_BUILD"
+	return 0
+}
+
+# check_packages: every BxOS layer name must exist in the build's repositories; releng's own names this CPU lacks are dropped
+check_packages() {
+	local pk="$PROFILE/packages.$ARCH" p missing=() dropped=() keep=() ours
+	ours=" $(wanted | tr '\n' ' ') "
+	pacman --config "$BUILD_CONF" -Sy >/dev/null
+	while IFS= read -r p; do
+		if pacman --config "$BUILD_CONF" -Si "$p" >/dev/null 2>&1; then keep+=("$p")
+		elif [[ "$ours" == *" $p "* ]]; then missing+=("$p")
+		else dropped+=("$p"); fi
+	done < "$pk"
+	[[ ${#dropped[@]} -eq 0 ]] || report "releng packages not in this CPU's repositories (dropped): ${dropped[*]}"
+	[[ ${#missing[@]} -eq 0 ]] || { report "BxOS packages not in this CPU's repositories: ${missing[*]}"; return 1; }
+	printf '%s\n' "${keep[@]}" > "$pk"
+	report "packages: ${#keep[@]}"
+}
+
+# build_iso: mkarchiso on the profile
+build_iso() {
+	local work=/var/tmp/archiso-work t0=$SECONDS iso="$OUT/bxos-$IMAGE-$ARCH.iso"
+	cp "$PROFILE/pacman.conf" "$BUILD_CONF"
+	check_packages
+	rm -rf "$work" "$OUT/iso"
+	if mkarchiso -v -C "$BUILD_CONF" -w "$work" -o "$OUT/iso" "$PROFILE" > "$OUT/mkarchiso-$ARCH.log" 2>&1; then
+		mv "$OUT/iso"/*.iso "$iso"; rmdir "$OUT/iso"
+		report "ISO: $iso, $(du -m "$iso" | cut -f1) MiB, built in $(( (SECONDS - t0) / 60 )) min"
+		(cd "$OUT" && sha256sum "$(basename "$iso")" > "$(basename "$iso").sha256")
+	else
+		report "mkarchiso failed after $(( (SECONDS - t0) / 60 )) min:"; tail -30 "$OUT/mkarchiso-$ARCH.log" | tee -a "$OUT/iso-report-$ARCH.txt"
+		return 1
+	fi
+}
+
+[[ "${ISO_LIB:-0}" == 1 ]] && return 0
+
+[[ "$ARCH" == "$(uname -m)" ]] || { echo "iso: builds on its own CPU only (ARCH=$ARCH on $(uname -m))" >&2; exit 2; }
+check_inputs || exit 2
+mkdir -p "$OUT"; : > "$OUT/iso-report-$ARCH.txt"
+for phase in "${phases[@]}"; do
+	case "$phase" in
+		host) host_setup ;;
+		profile) make_profile; report "profile: $PROFILE" ;;
+		build) build_iso ;;
+		*) echo "iso: unknown phase $phase (host, profile, build)" >&2; exit 2 ;;
+	esac
+done
