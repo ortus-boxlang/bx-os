@@ -93,4 +93,13 @@ grep -q "$(sha256sum "$script" | cut -d' ' -f1)" "$pkgb" || fail 'the PKGBUILD h
 grep -q 'zig-deps.sh" fetch build.zig.zon.json' "$pkgb" || fail 'prepare() fetches with zig-deps.sh'
 grep -q fetch-zig-cache "$pkgb" && fail 'fetch-zig-cache.sh is not used (it only knows upstream)'
 [[ $(code bash "$root/scripts/mirror-zig-deps.sh") == 2 ]] || fail 'mirror-zig-deps.sh needs OUTDIR'
+# mirror-zig-deps.sh downloads the Zig for the CPU it runs on (the PKGBUILD's arch=() must not override it); the fake curl refuses all
+reset
+for cpu in x86_64 aarch64; do
+	stub uname "echo $cpu"
+	set +e; o=$(PATH="$tmp/bin:$PATH" WORK="$tmp/w-$cpu" bash "$root/scripts/mirror-zig-deps.sh" "$tmp/m" 2>&1); c=$?; set -e
+	[[ $c == 1 ]] || fail "a download that fails exits 1 ($cpu): $c"
+	[[ "$o" == *"for $cpu, https://ziglang.org/download/"*"/zig-$cpu-linux-"* ]] || fail "the $cpu Zig is the one downloaded on $cpu: $o"
+	[[ "$o" == *"ghostty-"*"could not be downloaded"* ]] || fail "the failed download is named: $o"
+done
 echo "zig-deps-test: ok"

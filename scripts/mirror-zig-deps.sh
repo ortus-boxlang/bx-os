@@ -12,15 +12,18 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 pkg="$root/packaging/ghostty"
 work=${WORK:-$(mktemp -d)}
 mkdir -p "$work" "$out"
-arch=$(uname -m)
+cpu=$(uname -m)
 
-# the PKGBUILD's own names and sums (it only sets variables and defines functions)
-# shellcheck disable=SC1091
-. "$pkg/PKGBUILD"
-src="${source[0]}"; sum="${sha256sums[0]}"
-zsrc_var="source_$arch[0]"; zsum_var="sha256sums_$arch[0]"
-zsrc="${!zsrc_var:-}"; zsum="${!zsum_var:-}"
-[[ -n "$zsrc" && -n "$zsum" ]] || { echo "mirror-zig-deps: the PKGBUILD names no Zig for $arch" >&2; exit 1; }
+# the PKGBUILD's own names and sums, read in a subshell: sourcing it here would overwrite this script's variables (its arch=())
+pkgvars() {
+	# shellcheck disable=SC1091
+	( . "$pkg/PKGBUILD"; z="source_$1[0]"; zs="sha256sums_$1[0]"
+	  printf '%s\n' "${source[0]}" "${sha256sums[0]}" "${!z:-}" "${!zs:-}" "$_archive" "$_zig" )
+}
+mapfile -t v < <(pkgvars "$cpu")
+src=${v[0]}; sum=${v[1]}; zsrc=${v[2]}; zsum=${v[3]}; archive=${v[4]}; zigver=${v[5]}
+[[ -n "$zsrc" && -n "$zsum" ]] || { echo "mirror-zig-deps: the PKGBUILD names no Zig for $cpu" >&2; exit 1; }
+echo "mirror-zig-deps: $src and, for $cpu, $zsrc"
 
 # get URL SUM FILE: downloads URL to FILE and checks its sha256
 get() {
@@ -30,7 +33,7 @@ get() {
 
 get "$src" "$sum" "$work/${src##*/}"
 get "$zsrc" "$zsum" "$work/${zsrc##*/}"
-tar -xzf "$work/${src##*/}" -C "$work" "$_archive/build.zig.zon.json"
+tar -xzf "$work/${src##*/}" -C "$work" "$archive/build.zig.zon.json"
 tar -xJf "$work/${zsrc##*/}" -C "$work"
-ZIG="$work/zig-$arch-linux-$_zig/zig" bash "$pkg/zig-deps.sh" fill "$work/$_archive/build.zig.zon.json" "$out"
+ZIG="$work/zig-$cpu-linux-$zigver/zig" bash "$pkg/zig-deps.sh" fill "$work/$archive/build.zig.zon.json" "$out"
 echo "mirror-zig-deps: $(find "$out" -type f | wc -l) new file(s) in $out"

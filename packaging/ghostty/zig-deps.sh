@@ -52,7 +52,7 @@ alternates() {
 # fetched SOURCE HASH: zig fetch SOURCE into $ZIG_GLOBAL_CACHE_DIR (15 minutes at most); 0 only when Zig printed HASH
 fetched() {
 	local got
-	got=$(timeout 900 "$ZIG" fetch "$1" 2>/dev/null | tail -n 1) || return 1
+	got=$(timeout 900 "$ZIG" fetch "$1" 2>&1 | tail -n 1) || { echo "zig-deps: zig fetch $1: ${got:-failed}" >&2; return 1; }
 	[[ "$got" == "$2" ]] && return 0
 	echo "zig-deps: $1 is $got, not $2" >&2
 	return 1
