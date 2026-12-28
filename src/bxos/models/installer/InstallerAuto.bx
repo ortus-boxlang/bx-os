@@ -1,0 +1,316 @@
+/**
+ * `bxos installer auto`: installs BxOS with nobody at the keyboard, from answers the machine was given (COMMAND-CONTRACT 13.89).
+ *
+ * It looks for the answers in three places, the first that has them wins:
+ *   fw_cfg     QEMU's `-fw_cfg name=opt/bxos/answers,file=...` (with opt/bxos/password and opt/bxos/passphrase), read from
+ *              /sys/firmware/qemu_fw_cfg/by_name/opt/bxos/; the kernel needs the qemu_fw_cfg driver, which Arch Linux ARM's lacks
+ *   disk       a FAT file system labelled BXOS-AUTO (a second virtual disk, or a USB stick on a real machine), mounted read-only,
+ *              with answers.json, password and, for an encrypted disk, passphrase
+ *   source     a folder given with --source, with the same three files
+ * Nothing found is not an error: the live system was started by a person, so it does nothing. Found, the secrets are copied root-only
+ * into /run/bxos-installer/, the answers are pointed at them, and bxos.models.installer.InstallerApply installs as `installer apply
+ * --yes` would. The firmware boot entries are read back after a good install. The command prints `bxos-auto: ok` or `bxos-auto: failed
+ * STEP` last, for CI to wait on, and then powers off.
+ *
+ * Paths can be moved for tests: root (a fixture folder system files are read and written under) and the runner, as InstallerApply's.
+ * It reports results and never prints or exits; bxos.commands.installer.Auto prints.
+ */
+class extends="bxos.core.BaseModel" {
+	/** The file system label of an answers disk. */
+	variables.LABEL = "BXOS-AUTO";
+
+	/**
+	 * Builds the model.
+	 *
+	 * @param runner A test runner (a function( argv, timeout )), or "" to run programs for real.
+	 * @param root The folder system files are read and written under ("" for the real system; a fixture folder in tests).
+	 * @param env A bxos.util.Env with test overrides, or "" for the real environment.
+	 *
+	 * @return This object.
+	 */
+	function init( runner = "", root = "", env = "" ) {
+		variables.out = outcome();
+		variables.runner = arguments.runner;
+		variables.root = arguments.root;
+		variables.env = arguments.env;
+		variables.proc = new bxos.util.Proc( arguments.runner );
+		return this;
+	}
+
+	// ---- paths
+
+	/**
+	 * A system path as this model reads and writes it: under the fixture folder in tests.
+	 *
+	 * @param path An absolute path such as /run/bxos-installer.
+	 *
+	 * @return The path under root.
+	 */
+	string function at( required string path ) { return variables.root & arguments.path; }
+
+	/**
+	 * Where QEMU's fw_cfg entries for BxOS show up.
+	 *
+	 * @return /sys/firmware/qemu_fw_cfg/by_name/opt/bxos.
+	 */
+	string function fwCfgDir() { return "/sys/firmware/qemu_fw_cfg/by_name/opt/bxos"; }
+
+	/**
+	 * Where an answers disk is mounted while it is read.
+	 *
+	 * @return /run/bxos-auto-media.
+	 */
+	string function mediaDir() { return "/run/bxos-auto-media"; }
+
+	/**
+	 * The folder the secrets and the answers are copied into (tmpfs on the live system; InstallerApply deletes the secrets when it ends).
+	 *
+	 * @return /run/bxos-installer.
+	 */
+	string function secretDir() { return "/run/bxos-installer"; }
+
+	// ---- finding the answers
+
+	/**
+	 * Reads a file's text.
+	 *
+	 * @param path The file, already under root where that applies.
+	 *
+	 * @return The text, or "" when the file is missing or unreadable.
+	 */
+	string function readText( required string path ) {
+		try {
+			return fileExists( arguments.path ) ? fileRead( arguments.path ) : "";
+		} catch ( any e ) {
+			return "";
+		}
+	}
+
+	/**
+	 * Reads the three answer files from a folder.
+	 *
+	 * @param folder The folder, as a real path (under root already where that applies).
+	 * @param answers The answers file's name in it.
+	 * @param password The password file's name in it.
+	 * @param passphrase The passphrase file's name in it.
+	 *
+	 * @return A struct { found, answers, password, passphrase }: found is true when the answers file has text.
+	 */
+	struct function readFolder( required string folder, string answers = "answers.json", string password = "password", string passphrase = "passphrase" ) {
+		var text = readText( arguments.folder & "/" & arguments.answers );
+		return {
+			found: len( trim( text ) ) > 0,
+			answers: text,
+			password: readText( arguments.folder & "/" & arguments.password ),
+			passphrase: readText( arguments.folder & "/" & arguments.passphrase )
+		};
+	}
+
+	/**
+	 * Reads the answers QEMU gave through fw_cfg, loading the qemu_fw_cfg driver first (it is a module on Arch Linux).
+	 *
+	 * @return A struct { found, answers, password, passphrase, where }.
+	 */
+	struct function fromFwCfg() {
+		variables.proc.exec( [ "modprobe", "qemu_fw_cfg" ], 20 );
+		var base = at( fwCfgDir() );
+		var r = {
+			found: false,
+			answers: readText( base & "/answers/raw" ),
+			password: readText( base & "/password/raw" ),
+			passphrase: readText( base & "/passphrase/raw" ),
+			where: "fw_cfg"
+		};
+		r.found = len( trim( r.answers ) ) > 0;
+		return r;
+	}
+
+	/**
+	 * Reads the answers from a FAT file system labelled BXOS-AUTO: it is found with blkid, mounted read-only, read and unmounted.
+	 *
+	 * @return A struct { found, answers, password, passphrase, where }; where names the device.
+	 */
+	struct function fromDisk() {
+		var none = { found: false, answers: "", password: "", passphrase: "", where: "" };
+		var look = variables.proc.exec( [ "blkid", "-L", variables.LABEL ], 20 );
+		var device = trim( listFirst( look.output ?: "", char( 10 ) ) );
+		if ( look.exitCode != 0 || !len( device ) || left( device, 5 ) != "/dev/" ) return none;
+		var mount = variables.proc.exec( [ "mount", "--mkdir", "-o", "ro,nodev,nosuid,noexec", device, at( mediaDir() ) ], 30 );
+		if ( mount.exitCode != 0 ) return none;
+		var r = readFolder( at( mediaDir() ) );
+		variables.proc.exec( [ "umount", at( mediaDir() ) ], 30 );
+		r.where = device;
+		return r;
+	}
+
+	/**
+	 * Finds the answers: --source when given, else fw_cfg, else a BXOS-AUTO disk.
+	 *
+	 * @param source A folder given with --source ("" to look at fw_cfg and the disks).
+	 *
+	 * @return A struct { found, answers, password, passphrase, where }.
+	 */
+	struct function locate( string source = "" ) {
+		if ( len( arguments.source ) ) {
+			var r = readFolder( arguments.source );
+			r.where = arguments.source;
+			return r;
+		}
+		var fw = fromFwCfg();
+		if ( fw.found ) return fw;
+		return fromDisk();
+	}
+
+	// ---- staging
+
+	/**
+	 * Writes a secret file only root can read: any file already there is removed, then it is made under umask 077 and set to 0600.
+	 *
+	 * @param path The path under the secret folder.
+	 * @param text What it holds.
+	 *
+	 * @return True when it was written.
+	 */
+	boolean function writeSecret( required string path, required string text ) {
+		var r = variables.proc.exec( [ "sh", "-c", 'mkdir -p -m 700 "$(dirname "$1")" && rm -f -- "$1" && umask 077 && : > "$1" && chmod 600 "$1"', "_", at( arguments.path ) ], 10 );
+		if ( r.exitCode != 0 || ( r.timeout ?: false ) ) return false;
+		try {
+			directoryCreate( getDirectoryFromPath( at( arguments.path ) ), true, true );
+			fileWrite( at( arguments.path ), arguments.text );
+			return true;
+		} catch ( any e ) {
+			return false;
+		}
+	}
+
+	/**
+	 * Copies what was found into the secret folder: the password and passphrase as root-only files, and the answers pointed at them.
+	 *
+	 * @param found What locate() returned.
+	 *
+	 * @return A struct { ok, message, answers_file }: message says what is wrong when ok is false; answers_file is the path to give apply.
+	 */
+	struct function stage( required struct found ) {
+		var data = {};
+		try {
+			data = deserializeJSON( arguments.found.answers );
+		} catch ( any e ) {
+			return { ok: false, message: "the answers from " & arguments.found.where & " are not JSON", answers_file: "" };
+		}
+		if ( !isStruct( data ) ) return { ok: false, message: "the answers from " & arguments.found.where & " are not a JSON object", answers_file: "" };
+		if ( !isStruct( data.account ?: "" ) ) return { ok: false, message: "the answers from " & arguments.found.where & " have no account", answers_file: "" };
+		var password = listFirst( arguments.found.password, char( 10 ) & char( 13 ) );
+		if ( !len( password ) ) return { ok: false, message: "no password came with the answers from " & arguments.found.where, answers_file: "" };
+		// the same default as InstallerAnswers.check(): no encryption settings, or no enabled, means encrypted
+		if ( !isStruct( data.encryption ?: "" ) ) data.encryption = {};
+		var encrypted = !structKeyExists( data.encryption, "enabled" ) || data.encryption.enabled == true;
+		// the paths in the given answers are never used (apply deletes the secret files it is given when it ends)
+		structDelete( data.encryption, "passphrase_file" );
+		var passphrase = listFirst( arguments.found.passphrase, char( 10 ) & char( 13 ) );
+		if ( encrypted && !len( passphrase ) ) return { ok: false, message: "the answers ask for an encrypted disk but no passphrase came with them from " & arguments.found.where, answers_file: "" };
+
+		var passwordFile = secretDir() & "/auto-password";
+		if ( !writeSecret( passwordFile, password & char( 10 ) ) ) return { ok: false, message: "could not write " & passwordFile, answers_file: "" };
+		data.account.password_file = passwordFile;
+		if ( encrypted ) {
+			var passphraseFile = secretDir() & "/auto-passphrase";
+			if ( !writeSecret( passphraseFile, passphrase & char( 10 ) ) ) return { ok: false, message: "could not write " & passphraseFile, answers_file: "" };
+			data.encryption.passphrase_file = passphraseFile;
+		}
+		var answersFile = secretDir() & "/auto-answers.json";
+		if ( !writeSecret( answersFile, jsonSerialize( data ) ) ) return { ok: false, message: "could not write " & answersFile, answers_file: "" };
+		return { ok: true, message: "", answers_file: answersFile };
+	}
+
+	// ---- running
+
+	/**
+	 * The firmware's boot entries, as efibootmgr lists them.
+	 *
+	 * @return The lines, or one line saying efibootmgr did not answer.
+	 */
+	array function bootEntries() {
+		var r = variables.proc.exec( [ "efibootmgr" ], 20 );
+		if ( r.exitCode != 0 ) return [ "efibootmgr did not answer (exit " & r.exitCode & ")" ];
+		return listToArray( r.output ?: "", char( 10 ) ).map( function( line ) { return trim( line ); } ).filter( function( line ) { return len( line ) > 0; } );
+	}
+
+	/**
+	 * The line CI waits on: `bxos-auto: ok`, or `bxos-auto: failed STEP` with the step that failed (or the kind of refusal).
+	 *
+	 * @param result What auto() returned.
+	 *
+	 * @return The line, or "" when nothing was found to install (CI never sees one then).
+	 */
+	string function resultLine( required struct result ) {
+		if ( arguments.result.call == "fail" ) return "bxos-auto: failed " & arguments.result.code;
+		if ( !( arguments.result.data.found ?: true ) ) return "";
+		if ( arguments.result.code == "ok" ) return "bxos-auto: ok";
+		return "bxos-auto: failed " & ( len( arguments.result.data.failed ?: "" ) ? arguments.result.data.failed : arguments.result.code );
+	}
+
+	/**
+	 * Tells whether this is the live installer system (the ISO): only there may auto power the machine off.
+	 *
+	 * @return True when /run/archiso is there.
+	 */
+	boolean function isLive() { return new bxos.models.installer.InstallerPlan( variables.runner, variables.root ).isLive(); }
+
+	/**
+	 * Deletes the staged copies, whatever happened (apply deletes the secrets it is given, but not when it refuses early).
+	 *
+	 * @return The paths deleted.
+	 */
+	array function removeStaged() {
+		var gone = [];
+		for ( var name in [ "auto-password", "auto-passphrase", "auto-answers.json" ] ) {
+			var path = secretDir() & "/" & name;
+			try { if ( fileExists( at( path ) ) ) { fileDelete( at( path ) ); gone.append( path ); } } catch ( any ignored ) {}
+		}
+		return gone;
+	}
+
+	/**
+	 * Powers the machine off through systemd.
+	 *
+	 * @return The exec result { exitCode, output, timeout }.
+	 */
+	struct function powerOff() { return variables.proc.exec( new bxos.util.Systemd( variables.proc ).powerArgv( "poweroff" ), 30 ); }
+
+	/**
+	 * Finds the answers and installs from them.
+	 *
+	 * @param source A folder with answers.json, password and passphrase ("" to look at fw_cfg and then a BXOS-AUTO disk).
+	 * @param listener Called with each step event, as InstallerApply's listener ("" for none).
+	 * @param dry True to show the plan the answers give and change nothing (--dry-run).
+	 *
+	 * @return The outcome: ok with data { found: false } when there were no answers; usage (exit 2) for bad answers; the plan when dry;
+	 *         otherwise what InstallerApply returned, with data.found, data.source and, after a good install, data.boot_entries.
+	 */
+	function auto( string source = "", listener = "", boolean dry = false ) {
+		var found = locate( arguments.source );
+		if ( !found.found ) {
+			if ( len( arguments.source ) ) return variables.out.usage( "no answers.json in " & arguments.source );
+			return variables.out.say( "ok", { found: false, source: "" }, false, [ "No install answers (fw_cfg or a " & variables.LABEL & " disk): nothing to do." ] );
+		}
+		var result = {};
+		try {
+			var staged = stage( found );
+			if ( !staged.ok ) return variables.out.usage( staged.message );
+			result = new bxos.models.installer.InstallerApply( variables.runner, variables.root, variables.env ).apply( at( staged.answers_file ), !arguments.dry, arguments.listener, arguments.dry );
+		} finally {
+			removeStaged();
+		}
+		if ( result.call == "fail" || arguments.dry ) return result;
+		result.data.found = true;
+		result.data.source = found.where;
+		result.data.boot_entries = [];
+		if ( result.code == "ok" ) {
+			result.data.boot_entries = bootEntries();
+			result.lines.append( "Firmware boot entries:" );
+			for ( var line in result.data.boot_entries ) result.lines.append( "  " & line );
+		}
+		arrayPrepend( result.lines, "Install answers from " & found.where & "." );
+		return result;
+	}
+}
