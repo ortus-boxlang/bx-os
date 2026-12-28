@@ -158,7 +158,7 @@ host_setup() {
 	if [[ "${OFFLINE:-0}" == 1 ]]; then
 		# the offline install: the live ISO carries these tools, and there may be no network to fetch them
 		local t missing=()
-		for t in arch-chroot mkfs.btrfs mkfs.fat mcopy findmnt rsync; do command -v "$t" >/dev/null || missing+=("$t"); done
+		for t in arch-chroot mkfs.btrfs mkfs.fat findmnt rsync; do command -v "$t" >/dev/null || missing+=("$t"); done
 		[[ ${#missing[@]} -eq 0 ]] || { echo "offline: missing on this system: ${missing[*]}" >&2; exit 4; }
 		return 0
 	fi
