@@ -9,17 +9,22 @@
 #
 #   publish.sh RESULTS OUTDIR    RESULTS holds the run's artifacts: iso-image-ARCH/ (the ISO and .sha256) and iso-install-ARCH-NAME/
 #                                (report.txt). env: IMAGE, CHANNEL, SNAP, BUILD, BUILT, REVISION, BXOS, CI_RUN, BASE (the published URL),
-#                                SCENARIOS (the names, space separated), LATEST (a file with the published latest.json; else BASE's).
+#                                SETS (the scenarios each CPU runs; try/iso/test/sets.json), LATEST (a file with the published
+#                                latest.json; else BASE's).
 #                                Writes OUTDIR/IMAGE/... and OUTDIR/latest.json, prints one "ARCH: publish pass|publish untested|hold"
 #                                line each, and writes OUTDIR/held with the CPUs it held. Exit 0, 1 a file is missing or bad, 2 usage.
 #   PUBLISH_LIB=1 . publish.sh   loads the functions only (tests/iso-publish-test.sh)
 set -euo pipefail
 ARCHES=(x86_64 aarch64)
+SETS=${SETS:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/test/sets.json}
+
+# scenarios_for ARCH: the scenarios that CPU's installs run (SETS), one per line
+scenarios_for() { jq -r --arg a "$1" '.[$a][]' "$SETS"; }
 
 # install_result RESULTS ARCH: pass when every scenario's report for ARCH ends "scenario NAME: pass", else fail (a missing one is a fail)
 install_result() {
 	local dir=$1 arch=$2 name last
-	for name in $SCENARIOS; do
+	for name in $(scenarios_for "$arch"); do
 		last=$(tail -n 1 "$dir/iso-install-$arch-$name/report.txt" 2>/dev/null || true)
 		[[ "$last" == "scenario $name: pass" ]] || { echo fail; return 0; }
 	done
@@ -40,7 +45,7 @@ decide() {
 # scenario_results RESULTS ARCH: {"NAME": "pass" or "fail (why)"} for each scenario (the report's verdict), as JSON
 scenario_results() {
 	local dir=$1 arch=$2 name last out='{}'
-	for name in $SCENARIOS; do
+	for name in $(scenarios_for "$arch"); do
 		last=$(tail -n 1 "$dir/iso-install-$arch-$name/report.txt" 2>/dev/null || echo "no report")
 		last=${last#"scenario $name: "}
 		out=$(jq -c --arg n "$name" --arg r "$last" '. + {($n): $r}' <<<"$out")
@@ -65,7 +70,8 @@ latest_with() { jq --arg c "$2" --arg a "$3" --argjson m "$4" --arg u "$5" '.[$c
 
 [[ $# -eq 2 ]] || { echo "usage: publish.sh RESULTS OUTDIR" >&2; exit 2; }
 results=$1; out=$2
-for v in IMAGE CHANNEL SNAP REVISION BASE SCENARIOS; do [[ -n "${!v:-}" ]] || { echo "publish: $v is not set" >&2; exit 2; }; done
+[[ -f "$SETS" ]] || { echo "publish: no scenario sets at $SETS" >&2; exit 2; }
+for v in IMAGE CHANNEL SNAP REVISION BASE; do [[ -n "${!v:-}" ]] || { echo "publish: $v is not set" >&2; exit 2; }; done
 BUILD=${BUILD:-}; BUILT=${BUILT:-}; BXOS=${BXOS:-}; CI_RUN=${CI_RUN:-}
 [[ "$CHANNEL" == beta || "$CHANNEL" == stable ]] || { echo "publish: CHANNEL must be beta or stable, not $CHANNEL" >&2; exit 2; }
 mkdir -p "$out/$IMAGE"
@@ -82,7 +88,7 @@ for arch in "${ARCHES[@]}"; do
 	[[ -f "$iso" && -f "$iso.sha256" ]] || { echo "publish: $iso or its .sha256 is missing" >&2; exit 1; }
 	(cd "$(dirname "$iso")" && sha256sum -c --quiet "$(basename "$iso").sha256") || { echo "publish: $iso does not match its .sha256" >&2; exit 1; }
 	cp "$iso" "$iso.sha256" "$out/$IMAGE/"
-	for name in $SCENARIOS; do
+	for name in $(scenarios_for "$arch"); do
 		[[ -f "$results/iso-install-$arch-$name/report.txt" ]] && cp "$results/iso-install-$arch-$name/report.txt" "$out/$IMAGE/bxos-$IMAGE-$arch-$name.txt"
 	done
 	m=$(manifest "$iso" "$arch" "${what#publish }" "$(scenario_results "$results" "$arch")")
