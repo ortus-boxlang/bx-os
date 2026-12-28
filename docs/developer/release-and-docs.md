@@ -155,6 +155,18 @@ Every build says exactly which one it is, so a running program or VM can be matc
 | By hand (Actions tab) | the chosen run's version | from that version |
 | A release (BxOS CI succeeded on `main`) | `1.0.0` | `stable` |
 
+### Live ISO
+
+`.github/workflows/iso.yml` builds the live ISO for both CPUs from a finished CI run, the same way, installs each one under QEMU, and publishes those whose installs pass to `ortussolutions/bxos/iso/VERSION/`, with `latest.json` naming the newest of each channel ([Live ISO installer](../try/live-iso-plan.md)):
+
+| When | ISO | Channel |
+|---|---|---|
+| Nightly, 05:17 UTC, when `development` moved since the beta ISO | `1.0.0-snapshot`, replaces the last one | `beta` |
+| By hand (Actions tab) | the chosen run's version | from that version |
+| A release (BxOS CI succeeded on `main`) | `1.0.0` | `stable` |
+
+An ISO whose installs fail is held back and the run turns red; the aarch64 ISO is published marked `untested` until an aarch64 install has passed once.
+
 CI signs and publishes the binary and the one-line installer. Users pick a channel with `bxos update channel`. See [Updates and channels](../maintain/updates.md) and [Security](../maintain/security.md).
 
 ## Advanced
