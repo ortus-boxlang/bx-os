@@ -36,7 +36,7 @@ indexOf = function( text ) { for ( var i = 1; i <= calls.len(); i++ ) if ( find(
 function liveSystem() {
 	var root = testkit.tmp();
 	var files = {
-		"/run/archiso/bootmnt/.keep": "", "/proc/cpuinfo": "vendor_id	: AuthenticAMD" & nl, "/sys/firmware/efi/fw_platform_size": "64", "/sys/class/tpm/tpm0/tpm_version_major": "2",
+		"/run/archiso/bootmnt/.keep": "", "/proc/cpuinfo": "vendor_id	: AuthenticAMD" & nl, "/proc/meminfo": "MemTotal:       8000000 kB" & nl, "/sys/firmware/efi/fw_platform_size": "64", "/sys/class/tpm/tpm0/tpm_version_major": "2",
 		"/usr/share/systemd/kbd-model-map": "##  consolelayout xlayout xmodel xvariant xoptions" & nl & "us us pc105 - terminate:ctrl_alt_bksp" & nl & "es es pc105 - terminate:ctrl_alt_bksp" & nl & "dvorak us pc105 dvorak terminate:ctrl_alt_bksp" & nl,
 		"/usr/share/bxos/factory/build-image.sh": "##!/bin/bash" & nl,
 		"/usr/share/bxos/factory/installer.env": "##  the live ISO's factory settings" & nl & "SNAP=2026/12/01" & nl & "PKG_URL=https://pkg.example.com/bxos" & nl & "TARGET=image" & nl & "bad key=x" & nl,
@@ -84,6 +84,8 @@ settings = m.parseEnv( "## comment" & nl & "SNAP=2026/12/01" & nl & "TARGET=imag
 testkit.check( "factory settings: KEY=VALUE kept (a value may hold =), apply's own keys and bad keys dropped", settings.SNAP == "2026/12/01" && settings.PKG_URL == "https://a/b?c=d" && !structKeyExists( settings, "TARGET" ) && !structKeyExists( settings, "lower" ) );
 fa = m.factoryArgv( "base", { packages: { profile: [ "amd-ucode", "mesa" ] }, kernel_options: [] }, { esp: "/dev/vda1", root: "/dev/vda2" }, { SNAP: "2026/12/01" } ).toList( " " );
 testkit.check( "factory: TARGET=disk EDITION=iso on the two partitions, ESP kept as formatted, the profile's packages", find( "env SNAP=2026/12/01 TARGET=disk EDITION=iso ESP_DEV=/dev/vda1 ROOT_DEV=/dev/vda2 ESP_FORMAT=0 EXTRA_PKGS=amd-ucode mesa", fa ) == 1 && find( "bash /usr/share/bxos/factory/build-image.sh base", fa ) );
+testkit.check( "an offline plan tells the factory (no package refresh on the live system)", find( " OFFLINE=1 ", m.factoryArgv( "copy", { offline: true, packages: { profile: [] }, kernel_options: [] }, { esp: "/dev/vda1", root: "/dev/vda2" } ).toList( " " ) ) && !find( "OFFLINE", fa ) );
+testkit.check( "locale names: UTF-8 goes before a modifier", m.localeName( "en_US" ) == "en_US.UTF-8" && m.localeName( "de_DE.UTF-8" ) == "de_DE.UTF-8" && m.localeName( "ca_ES@valencia" ) == "ca_ES.UTF-8@valencia" );
 testkit.check( "the X11 keyboard file names the layout and the variant", find( 'Option "XkbLayout" "us"', m.x11Keyboard( "us", "intl" ) ) && find( 'Option "XkbVariant" "intl"', m.x11Keyboard( "us", "intl" ) ) && !find( "XkbVariant", m.x11Keyboard( "es" ) ) );
 
 // ---- refusals and the plan ----
@@ -257,6 +259,29 @@ state.failOn = "";
 testkit.check( "a failed recovery key: exit 6 at enroll, the output is not in the error", r.code == "failed" && r.data.failed == "enroll" && !find( "it broke", r.data.error ) );
 missing = liveSystem();
 testkit.check( "encrypted without the passphrase file: refused", find( "passphrase file", model( missing ).apply( answersFile( missing, encAns ), true ).message ) );
+
+// ---- review fixes: hardware checks, one install at a time, the policy file, locale modifiers ----
+root = liveSystem();
+fileWrite( root & "/proc/meminfo", "MemTotal:       2000000 kB" & nl );
+calls = [];
+r = model( root ).apply( answersFile( root, base ), true );
+testkit.check( "a failed hardware check (2 GB of memory) is refused before anything touches the disk", r.code == "precondition" && find( "4 GB", r.message ) && !has( "sfdisk" ) && !has( "wipefs" ) );
+root = liveSystem();
+directoryCreate( root & "/run", true, true );
+fileWrite( root & "/run/bxos-install.lock", "2026-12-28T10:00:00 /dev/vda" & nl );
+calls = [];
+r = model( root ).apply( answersFile( root, base ), true );
+testkit.check( "a second install while one runs is refused, and the first one's lock stays", r.code == "precondition" && find( "another install", r.message ) && !has( "sfdisk" ) && fileExists( root & "/run/bxos-install.lock" ) );
+root = liveSystem();
+withPolicy = duplicate( base );
+withPolicy.version = 2;
+withPolicy.extras = { policy_file: "/run/bxos-installer/team-policy.json" };
+calls = [];
+r = model( root ).apply( answersFile( root, withPolicy ), true );
+testkit.check( "a team policy file that is not there is refused before anything touches the disk", r.code == "precondition" && find( "team policy file", r.message ) && !has( "sfdisk" ) );
+valencia = duplicate( base );
+valencia.locale.language = "ca_ES@valencia";
+testkit.check( "answers: a locale with a modifier is accepted", new bxos.models.installer.InstallerAnswers().read( answersFile( liveSystem(), valencia ) ).ok );
 
 // ---- review fixes: preflight, secret files, keyboard, cleanup on an exception ----
 root = liveSystem();
