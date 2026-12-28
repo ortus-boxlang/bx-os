@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Plans one Try images run (.github/workflows/try-images.yml, docs/try/factory.md): which BxOS CI run to take bxos and the packages
+# Plans one Try images run (.github/workflows/try-images.yml, docs/try/factory.md) or one live ISO run (.github/workflows/iso.yml): which BxOS CI run to take bxos and the packages
 # from, the image version, the channel, and whether a nightly run has nothing new to build.
 #
 # The image version is the version of the BxOS it ships (the CI run's bxos-version artifact, scripts/release.py): X.Y.Z-snapshot from
@@ -10,7 +10,8 @@
 #                      Prints run=, snap=, image=, channel=, revision=, bxos=, skip= lines for $GITHUB_OUTPUT.
 #   PLAN_LIB=1 . plan.sh   loads the functions only (tests/try-plan-test.sh)
 set -euo pipefail
-NIGHTLY_CRON='17 4 * * *'
+# the nightly schedule that skips a build when nothing moved (the live ISO's workflow sets its own, .github/workflows/iso.yml)
+NIGHTLY_CRON=${NIGHTLY_CRON:-'17 4 * * *'}
 
 # decide EVENT SCHEDULE VERSION_JSON LATEST_JSON: the channel, the image version and skip, from the run's version.json and the
 # published latest.json ({} when there is none). Pure. Prints channel=, image=, revision=, bxos=, skip= lines; fails on a bad version.

@@ -14,6 +14,11 @@ out="$(decide workflow_run '' "$rel" '{}')"
 decide workflow_run '' "$snap" '{}' >/dev/null 2>&1 && fail 'a release run with a snapshot version is refused'
 [[ "$(decide schedule "$NIGHTLY_CRON" "$snap" "$same")" == *"skip=true"* ]] || fail 'the nightly skips when beta already has that commit'
 [[ "$(decide schedule "$NIGHTLY_CRON" "$snap" '{}')" == *"skip=false"* ]] || fail 'the nightly builds when nothing is published'
+# the live ISO's nightly (iso.yml) is another cron: NIGHTLY_CRON names it, and only that schedule skips
+export snap same
+iso() { NIGHTLY_CRON='17 5 * * *' PLAN_LIB=1 bash -c '. "$1/try/factory/plan.sh"; decide schedule "$2" "$snap" "$same"' _ "$root" "$1"; }
+[[ "$(iso '17 5 * * *')" == *"skip=true"* ]] || fail 'the ISO nightly skips when beta already has that commit'
+[[ "$(iso '17 4 * * *')" == *"skip=false"* ]] || fail "the Try images' schedule is not the ISO's nightly"
 [[ "$(decide schedule '23 7 1 * *' "$snap" "$same")" == *"skip=false"* ]] || fail 'the monthly run always builds (a new Arch snapshot)'
 decide workflow_dispatch '' '{"version":"1.0.0-dev","revision":"'"$a"'"}' '{}' >/dev/null 2>&1 && fail 'a version that is not semver is refused'
 echo 'try plan tests passed'
