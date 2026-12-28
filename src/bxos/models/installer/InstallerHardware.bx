@@ -3,13 +3,23 @@
  *
  *   { arch, firmware: uefi|bios, secure_boot: true|false|"unknown", tpm2, cpu: { vendor, model, microcode },
  *     gpus: [{ vendor, model, id, driver }], wifi: [{ vendor, model, id, driver, firmware_needed }],
- *     mac: { model, t2 }, ram_mb, profile, notes }
+ *     mac: { model, t2 }, ram_mb, profile, notes,
+ *     battery: { present, percent, charging }, fingerprint_reader: { present, supported, id }, ir_camera: { present, name, verified },
+ *     checks: [{ id: cpu|memory|disk|uefi|secure_boot|power, state: ok|warn|fail, have, need, message }], installable, offline_available }
  *
  * Profiles: pc, intel-mac, intel-mac-t2, arm-uefi, apple-silicon. The readers are pure (they take the text of /proc/cpuinfo,
  * `lspci -nnk`, the DMI files and the device tree), and every file is read under a root folder, so the tests feed saved samples.
  * Used by bxos.commands.installer.Hardware; it reports results and never prints or exits.
  */
 class extends="bxos.core.BaseModel" {
+	/** The least memory BxOS installs with: 4 GB. MemTotal is what is left after the firmware and kernel take theirs, so 3584 MB counts as 4 GB. */
+	variables.MIN_RAM_MB = 4096;
+	variables.MIN_RAM_SEEN_MB = 3584;
+	/** Below this charge, on battery, the installer asks for the charger. */
+	variables.LOW_BATTERY = 30;
+	/** libfprint's list of the readers it drives (udev hwdb; the live system has libfprint). */
+	variables.FPRINT_HWDB = "/usr/lib/udev/hwdb.d/60-autosuspend-libfprint-2.hwdb";
+
 	/**
 	 * Builds the model.
 	 *
@@ -167,6 +177,153 @@ class extends="bxos.core.BaseModel" {
 		return notes;
 	}
 
+
+	/**
+	 * Lists the entries of a system folder under the root folder.
+	 *
+	 * @param path The absolute folder path, for example /sys/class/power_supply.
+	 *
+	 * @return The entry names, sorted; empty when the folder is missing.
+	 */
+	array function listSystem( required string path ) {
+		var full = variables.root & arguments.path;
+		if ( !directoryExists( full ) ) return [];
+		try {
+			var names = directoryList( full, false, "name" );
+			names.sort( "textnocase" );
+			return names;
+		} catch ( any e ) {
+			return [];
+		}
+	}
+
+	/**
+	 * Reads the battery from /sys/class/power_supply: the first supply of type Battery.
+	 *
+	 * @return { present, percent (0 to 100, or "" when unknown), charging (true when charging, full or on a charger) }.
+	 */
+	struct function battery() {
+		var found = { present: false, percent: "", charging: false };
+		var onCharger = false;
+		for ( var name in listSystem( "/sys/class/power_supply" ) ) {
+			var dir = "/sys/class/power_supply/" & name;
+			var kind = trim( readSystem( dir & "/type" ) );
+			if ( kind == "Mains" && trim( readSystem( dir & "/online" ) ) == "1" ) onCharger = true;
+			if ( kind != "Battery" || found.present ) continue;
+			found.present = true;
+			var capacity = trim( readSystem( dir & "/capacity" ) );
+			if ( isNumeric( capacity ) ) found.percent = int( capacity );
+			found.charging = listFindNoCase( "Charging,Full", trim( readSystem( dir & "/status" ) ) ) > 0;
+		}
+		if ( found.present && onCharger ) found.charging = true;
+		return found;
+	}
+
+	/**
+	 * Reads the USB ids libfprint drives out of its udev hwdb file. Only the ids before the "Known unsupported devices" section count.
+	 *
+	 * @param text The text of 60-autosuspend-libfprint-2.hwdb.
+	 *
+	 * @return A struct of "vvvv:pppp" (lower case) to true.
+	 */
+	struct function parseFprintHwdb( required string text ) {
+		var ids = {};
+		for ( var line in listToArray( arguments.text, char( 10 ) ) ) {
+			if ( findNoCase( "Known unsupported devices", line ) ) break;
+			var m = reFind( "^usb:v([0-9A-Fa-f]{4})p([0-9A-Fa-f]{4})", trim( line ), 1, true );
+			if ( m.pos[ 1 ] ) ids[ lCase( mid( trim( line ), m.pos[ 2 ], 4 ) & ":" & mid( trim( line ), m.pos[ 3 ], 4 ) ) ] = true;
+		}
+		return ids;
+	}
+
+	/**
+	 * Lists the USB devices from /sys/bus/usb/devices (idVendor and idProduct).
+	 *
+	 * @return An array of "vvvv:pppp" ids, lower case.
+	 */
+	array function usbIds() {
+		var ids = [];
+		for ( var name in listSystem( "/sys/bus/usb/devices" ) ) {
+			var v = lCase( trim( readSystem( "/sys/bus/usb/devices/" & name & "/idVendor" ) ) );
+			var p = lCase( trim( readSystem( "/sys/bus/usb/devices/" & name & "/idProduct" ) ) );
+			if ( len( v ) == 4 && len( p ) == 4 ) ids.append( v & ":" & p );
+		}
+		return ids;
+	}
+
+	/**
+	 * Finds a fingerprint reader libfprint drives. Not yet checked on real readers: the ids come from libfprint's own list.
+	 *
+	 * @param usb The USB ids (usbIds()).
+	 * @param supported The ids libfprint drives (parseFprintHwdb()).
+	 *
+	 * @return { present, supported, id }: present and supported are the same today (an unknown reader cannot be told from other USB devices).
+	 */
+	struct function fingerprintReader( required array usb, required struct supported ) {
+		for ( var id in arguments.usb ) {
+			if ( structKeyExists( arguments.supported, id ) ) return { present: true, supported: true, id: id };
+		}
+		return { present: false, supported: false, id: "" };
+	}
+
+	/**
+	 * Finds an infrared camera (the kind face sign-in uses) by the names of the video devices. A guess, not yet checked on real cameras.
+	 *
+	 * @return { present, name, verified: false }.
+	 */
+	struct function irCamera() {
+		for ( var name in listSystem( "/sys/class/video4linux" ) ) {
+			var label = trim( readSystem( "/sys/class/video4linux/" & name & "/name" ) );
+			if ( reFindNoCase( "(\bIR\b|infrared)", label ) ) return { present: true, name: label, verified: false };
+		}
+		return { present: false, name: "", verified: false };
+	}
+
+	/**
+	 * One check row.
+	 *
+	 * @param id The check id.
+	 * @param state ok, warn or fail.
+	 * @param have What this machine has, for people.
+	 * @param need What BxOS needs, for people.
+	 * @param message The sentence the page shows ("" when all is well).
+	 *
+	 * @return { id, state, have, need, message }.
+	 */
+	struct function row( required string id, required string state, required string have, required string need, string message = "" ) {
+		return { id: arguments.id, state: arguments.state, have: arguments.have, need: arguments.need, message: arguments.message };
+	}
+
+	/**
+	 * The checks the installer's first page shows. A failed check stops the install; a warning does not.
+	 *
+	 * @param hw The hardware struct (arch, profile, ram_mb, firmware, secure_boot, battery).
+	 * @param largestDisk The size in bytes of the largest disk the installer can use (0 when there is none).
+	 * @param minDisk The smallest disk the installer takes, in bytes.
+	 *
+	 * @return An array of { id, state, have, need, message }.
+	 */
+	array function checksFor( required struct hw, required numeric largestDisk, required numeric minDisk ) {
+		var h = arguments.hw;
+		var out = [];
+		var cpuOk = listFind( "x86_64,aarch64", h.arch ) && h.profile != "apple-silicon";
+		out.append( row( "cpu", cpuOk ? "ok" : "fail", h.arch, "x86_64 or aarch64 (UEFI)", cpuOk ? "" : ( h.profile == "apple-silicon" ? "Apple Silicon Macs cannot start this installer: BxOS for these Macs installs from macOS." : "BxOS runs on x86_64 and aarch64 computers." ) ) );
+		var gb = numberFormat( h.ram_mb / 1024, "0.0" ) & " GB";
+		out.append( row( "memory", h.ram_mb >= variables.MIN_RAM_SEEN_MB ? "ok" : "fail", gb, "4 GB", h.ram_mb >= variables.MIN_RAM_SEEN_MB ? "" : "BxOS needs at least 4 GB of memory." ) );
+		var diskGb = numberFormat( arguments.largestDisk / 1000000000, "0" ) & " GB";
+		var minGb = numberFormat( arguments.minDisk / 1000000000, "0" ) & " GB";
+		out.append( row( "disk", arguments.largestDisk >= arguments.minDisk ? "ok" : "fail", arguments.largestDisk ? diskGb : "none", minGb, arguments.largestDisk >= arguments.minDisk ? "" : "BxOS needs a disk of " & minGb & " or more that is not in use." ) );
+		out.append( row( "uefi", h.firmware == "uefi" ? "ok" : "fail", h.firmware, "uefi", h.firmware == "uefi" ? "" : "This machine started in legacy BIOS mode: BxOS needs UEFI. Turn on UEFI in the firmware settings." ) );
+		var sb = h.secure_boot == true ? "on" : ( h.secure_boot == false ? "off" : "unknown" );
+		out.append( row( "secure_boot", h.secure_boot == true ? "warn" : "ok", sb, "off", h.secure_boot == true ? "Secure Boot is on: you can install, but turn it off in the firmware settings before BxOS can start." : "" ) );
+		var b = h.battery;
+		if ( b.present ) {
+			var low = !b.charging && isNumeric( b.percent ) && b.percent < variables.LOW_BATTERY;
+			out.append( row( "power", low ? "warn" : "ok", ( isNumeric( b.percent ) ? b.percent & "%" : "battery" ) & ( b.charging ? ", charging" : "" ), "the charger, or " & variables.LOW_BATTERY & "% or more", low ? "The battery is low: plug in the charger before you install." : "" ) );
+		}
+		return out;
+	}
+
 	/**
 	 * Reads this machine.
 	 *
@@ -198,6 +355,19 @@ class extends="bxos.core.BaseModel" {
 			profile: profileFor( arch, cpu.vendor, sysVendor, compatible, pci.t2 )
 		};
 		hw.notes = notesFor( hw );
+		hw.battery = battery();
+		hw.fingerprint_reader = fingerprintReader( usbIds(), parseFprintHwdb( readSystem( variables.FPRINT_HWDB ) ) );
+		hw.ir_camera = irCamera();
+		var disks = new bxos.models.installer.InstallerDisks( variables.proc.runner() );
+		var largest = 0;
+		var listed = disks.parse( "" );
+		try { listed = disks.list( false ); } catch ( any ignored ) {}
+		for ( var d in listed.disks ) {
+			if ( !d.live_medium && !d.mounted && d.size_bytes > largest ) largest = d.size_bytes;
+		}
+		hw.checks = checksFor( hw, largest, disks.minBytes() );
+		hw.installable = !hw.checks.some( function( c ) { return c.state == "fail"; } );
+		hw.offline_available = hasSystem( "/run/archiso/airootfs/usr" );
 		return hw;
 	}
 
@@ -217,6 +387,11 @@ class extends="bxos.core.BaseModel" {
 			"memory: " & hw.ram_mb & " MB"
 		];
 		for ( var n in hw.notes ) lines.append( "note: " & n );
+		if ( hw.battery.present ) lines.append( "battery: " & ( isNumeric( hw.battery.percent ) ? hw.battery.percent & "%" : "present" ) & ( hw.battery.charging ? ", charging" : "" ) );
+		if ( hw.fingerprint_reader.present ) lines.append( "fingerprint reader: " & hw.fingerprint_reader.id );
+		if ( hw.ir_camera.present ) lines.append( "infrared camera: " & hw.ir_camera.name );
+		for ( var c in hw.checks ) if ( c.state != "ok" ) lines.append( c.state & ": " & c.message );
+		lines.append( hw.installable ? "BxOS can be installed here." : "BxOS cannot be installed here yet: see the lines marked fail." );
 		return variables.out.say( "ok", hw, false, lines );
 	}
 }

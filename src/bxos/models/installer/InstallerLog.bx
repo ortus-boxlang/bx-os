@@ -1,0 +1,87 @@
+/**
+ * `bxos installer log [--save=DIR]`: where the install log is, or a copy of the logs in another folder (COMMAND-CONTRACT 13.89).
+ *
+ *   { path, exists, size_bytes, saved_to, files }
+ *
+ * The logs are /var/log/bxos-installer.log (apply's steps) and the factory's logs in /var/log/bxos-installer/. They hold step titles and
+ * command output, never a password or passphrase (apply never logs those). The live USB stick is read-only, so it cannot be the folder.
+ */
+class extends="bxos.core.BaseModel" {
+	/**
+	 * Builds the model.
+	 *
+	 * @param runner A test runner (a function( argv, timeout )), or "" to run programs for real.
+	 * @param root The folder the files are read and written under ("" for the real ones; a temporary folder in tests).
+	 *
+	 * @return This object.
+	 */
+	function init( runner = "", root = "" ) {
+		variables.out = outcome();
+		variables.proc = new bxos.util.Proc( arguments.runner );
+		variables.root = arguments.root;
+		variables.apply = new bxos.models.installer.InstallerApply( arguments.runner, arguments.root );
+		return this;
+	}
+
+	/**
+	 * The name of the folder a copy goes in, from the time.
+	 *
+	 * @param when The time.
+	 *
+	 * @return bxos-installer-log-YYYYMMDD-HHMMSS.
+	 */
+	string function folderName( required date when ) {
+		return "bxos-installer-log-" & dateTimeFormat( arguments.when, "yyyyMMdd-HHmmss" );
+	}
+
+	/**
+	 * Whether a folder is on the medium the live system started from.
+	 *
+	 * @param dir The folder.
+	 *
+	 * @return True for /run/archiso and the folders under it.
+	 */
+	boolean function onLiveMedium( required string dir ) {
+		return reFind( "^/run/archiso(/|$)", arguments.dir ) > 0;
+	}
+
+	/**
+	 * `installer log [--save=DIR]`.
+	 *
+	 * @param saveDir The folder to copy the logs into, or "" to only say where the log is.
+	 *
+	 * @return The recorded result: ok, usage (exit 2, a bad folder) or failed (exit 6, the copy did not work).
+	 */
+	function logCommand( string saveDir = "" ) {
+		var path = variables.apply.logFile();
+		var full = variables.root & path;
+		var exists = fileExists( full );
+		var size = exists ? getFileInfo( full ).size : 0;
+		var data = { path: path, exists: exists, size_bytes: size, saved_to: "", files: [] };
+		if ( !len( arguments.saveDir ) ) {
+			return variables.out.say( "ok", data, false, [ exists ? "The install log is " & path & " (" & size & " bytes)." : "There is no install log yet (" & path & ")." ] );
+		}
+		if ( !reFind( "^/", arguments.saveDir ) || find( "..", arguments.saveDir ) ) return variables.out.usage( "--save takes a full folder path, such as /run/media/live/USB" );
+		if ( onLiveMedium( arguments.saveDir ) ) return variables.out.usage( "the USB stick BxOS started from is read-only: choose another drive" );
+		if ( !directoryExists( variables.root & arguments.saveDir ) ) return variables.out.usage( "no folder at " & arguments.saveDir );
+		if ( !exists ) return variables.out.usage( "there is no install log yet (" & path & ")" );
+		var dest = reReplace( arguments.saveDir, "/+$", "" ) & "/" & folderName( now() );
+		try {
+			directoryCreate( variables.root & dest, true, true );
+			fileCopy( full, variables.root & dest & "/bxos-installer.log" );
+			data.files.append( dest & "/bxos-installer.log" );
+			var factoryDir = variables.root & variables.apply.factoryOut();
+			if ( directoryExists( factoryDir ) ) {
+				for ( var f in directoryList( factoryDir, false, "name", "*.log" ) ) {
+					fileCopy( factoryDir & "/" & f, variables.root & dest & "/" & f );
+					data.files.append( dest & "/" & f );
+				}
+			}
+		} catch ( any e ) {
+			return variables.out.failed( "could not copy the logs to " & arguments.saveDir & ": " & e.message );
+		}
+		data.saved_to = dest;
+		variables.proc.exec( [ "sync" ], 60 );
+		return variables.out.say( "ok", data, false, [ "Saved " & data.files.len() & " log files to " & dest & "." ] );
+	}
+}

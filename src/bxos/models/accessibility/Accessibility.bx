@@ -1,6 +1,9 @@
 /**
- * The logic of `bxos accessibility`: zoom like a Mac, reduce motion, and the three high-contrast themes. Everything is off until you turn it on.
+ * The logic of `bxos accessibility`: zoom like a Mac, reduce motion, the three high-contrast themes, larger text, a screen reader, an
+ * on-screen keyboard and a larger pointer. Everything is off until you turn it on.
  * Zoom on Hyprland sets cursor:zoom_factor with `hyprctl eval`, reduce motion goes through `appearance animations` and gsettings, contrast uses `theme set`.
+ * Text size sets GTK's text-scaling-factor (the BxOS panels do not follow it yet; it is kept as textSize in the state file), the screen reader is Orca and the keyboard
+ * squeekboard, each started as a user unit with systemd-run, and the pointer size goes to gsettings and `hyprctl setcursor`.
  * State is kept in ~/.config/bxos/accessibility.json. These are settings: they act at once (no --yes); a dry run shows the commands.
  * Used by the classes under bxos.commands.accessibility, bxos.ui.app.MenuState and the Accessibility page.
  */
@@ -29,9 +32,35 @@ class extends="bxos.core.BaseModel" {
 	/**
 	 * Gives the state of a fresh machine: everything off.
 	 *
-	 * @return A struct { zoom, zoomLevel, zoomLast, reduceMotion, contrast, themeBefore }.
+	 * @return A struct { zoom, zoomLevel, zoomLast, reduceMotion, contrast, themeBefore, textSize, screenReader, keyboard, pointerSize }.
 	 */
-	function defaults() { return { zoom: "off", zoomLevel: 1, zoomLast: 2, reduceMotion: "off", contrast: "off", themeBefore: "" }; }
+	function defaults() { return { zoom: "off", zoomLevel: 1, zoomLast: 2, reduceMotion: "off", contrast: "off", themeBefore: "", textSize: 100, screenReader: "off", keyboard: "off", pointerSize: 24 }; }
+
+	/**
+	 * Lists the text sizes, in percent.
+	 *
+	 * @return [ 100, 125, 150 ].
+	 */
+	function textSizes() { return [ 100, 125, 150 ]; }
+
+	/**
+	 * Lists the pointer sizes, in pixels.
+	 *
+	 * @return [ 24, 32, 48 ].
+	 */
+	function pointerSizes() { return [ 24, 32, 48 ]; }
+
+	/**
+	 * Gives the user units the screen reader and the on-screen keyboard run as.
+	 *
+	 * @return A struct { screenReader: { unit, argv, setting }, keyboard: { unit, argv, setting } }: setting is the GNOME a11y key that says it is on.
+	 */
+	function helpers() {
+		return {
+			screenReader: { unit: "bxos-screen-reader", argv: [ "orca", "--replace" ], setting: "screen-reader-enabled", program: "orca", name: "Orca" },
+			keyboard: { unit: "bxos-keyboard", argv: [ "squeekboard" ], setting: "screen-keyboard-enabled", program: "squeekboard", name: "squeekboard" }
+		};
+	}
 
 	/**
 	 * Reads the saved state, with defaults for the keys that are missing.
@@ -156,16 +185,126 @@ class extends="bxos.core.BaseModel" {
 	/**
 	 * Shows the accessibility state: zoom, reduce motion and contrast.
 	 *
-	 * @return The result struct (ok) with data { zoom, zoom_level, reduce_motion, contrast }.
+	 * @return The result struct (ok) with data { zoom, zoom_level, reduce_motion, contrast, text_size, screen_reader, keyboard, pointer_size }.
 	 */
 	function status() {
 		var s = readState();
 		var lines = [
 			"Zoom:          " & s.zoom & ( s.zoom == "on" ? " (now " & numberFormat( s.zoomLevel, "0.0" ) & "x; Option+Cmd+8 toggles, Option+Cmd+= and - zoom)" : "" ),
 			"Reduce motion: " & s.reduceMotion,
-			"Contrast:      " & ( s.contrast == "off" ? "off" : s.contrast & " (" & contrastThemes()[ s.contrast ] & ")" )
+			"Contrast:      " & ( s.contrast == "off" ? "off" : s.contrast & " (" & contrastThemes()[ s.contrast ] & ")" ),
+			"Text size:     " & s.textSize & "%",
+			"Screen reader: " & s.screenReader,
+			"Keyboard:      " & s.keyboard,
+			"Pointer size:  " & s.pointerSize
 		];
-		return variables.out.say( "ok", { zoom: s.zoom, zoom_level: s.zoomLevel, reduce_motion: s.reduceMotion, contrast: s.contrast }, false, lines );
+		return variables.out.say( "ok", { zoom: s.zoom, zoom_level: s.zoomLevel, reduce_motion: s.reduceMotion, contrast: s.contrast, text_size: s.textSize, screen_reader: s.screenReader, keyboard: s.keyboard, pointer_size: s.pointerSize }, false, lines );
+	}
+
+	/**
+	 * Sets the text size, or shows it. GTK apps follow text-scaling-factor; it is kept as textSize in the state file.
+	 *
+	 * @param size 100, 125, 150 or status.
+	 * @param dry True to only show the command.
+	 *
+	 * @return The result struct: ok with data { text_size, commands }, a usage error for another size, or a failure.
+	 */
+	function textSize( size, dry ) {
+		var s = readState();
+		if ( arguments.size == "status" ) return variables.out.say( "ok", { text_size: s.textSize }, false, [ "Text size: " & s.textSize & "%." ] );
+		if ( !isNumeric( arguments.size ) || !arrayFind( textSizes(), int( arguments.size ) ) ) return variables.out.usage( "text-size takes 100, 125 or 150" );
+		var pct = int( arguments.size );
+		var cmds = [];
+		if ( variables.proc.has( "gsettings" ) ) cmds.append( [ "gsettings", "set", "org.gnome.desktop.interface", "text-scaling-factor", numberFormat( pct / 100, "0.00" ) ] );
+		var data = { text_size: pct, commands: cmds.map( function( c ) { return c.toList( " " ); } ) };
+		if ( arguments.dry ) return variables.out.say( "ok", data, false, join( "Dry run: text size " & pct & "%", data.commands ), true );
+		for ( var c in cmds ) {
+			var r = variables.proc.exec( c, 15 );
+			if ( r.exitCode != 0 ) return variables.out.failed( c[ 1 ] & ": " & trim( variables.proc.why( r ) ) );
+		}
+		s.textSize = pct;
+		writeState( s );
+		return variables.out.say( "ok", data, false, [ "Text size: " & pct & "%." ] );
+	}
+
+	/**
+	 * Sets the pointer size, or shows it: gsettings for GTK apps, `hyprctl setcursor` for the desktop.
+	 *
+	 * @param size 24, 32, 48 or status.
+	 * @param dry True to only show the commands.
+	 *
+	 * @return The result struct: ok with data { pointer_size, commands }, a usage error for another size, or a failure.
+	 */
+	function pointerSize( size, dry ) {
+		var s = readState();
+		if ( arguments.size == "status" ) return variables.out.say( "ok", { pointer_size: s.pointerSize }, false, [ "Pointer size: " & s.pointerSize & "." ] );
+		if ( !isNumeric( arguments.size ) || !arrayFind( pointerSizes(), int( arguments.size ) ) ) return variables.out.usage( "pointer-size takes 24, 32 or 48" );
+		var px = int( arguments.size );
+		var cmds = [];
+		var theme = "";
+		if ( variables.proc.has( "gsettings" ) ) {
+			cmds.append( [ "gsettings", "set", "org.gnome.desktop.interface", "cursor-size", toString( px ) ] );
+			var t = variables.proc.exec( [ "gsettings", "get", "org.gnome.desktop.interface", "cursor-theme" ], 10 );
+			if ( t.exitCode == 0 ) theme = reReplace( trim( t.output ), "^'(.*)'$", "\1" );
+		}
+		if ( desktop() == "hyprland" ) cmds.append( [ "hyprctl", "setcursor", len( theme ) ? theme : "Adwaita", toString( px ) ] );
+		var data = { pointer_size: px, commands: cmds.map( function( c ) { return c.toList( " " ); } ) };
+		if ( arguments.dry ) return variables.out.say( "ok", data, false, join( "Dry run: pointer size " & px, data.commands ), true );
+		for ( var c in cmds ) {
+			var r = variables.proc.exec( c, 15 );
+			if ( r.exitCode != 0 ) return variables.out.failed( c[ 1 ] & ": " & trim( variables.proc.why( r ) ) );
+		}
+		s.pointerSize = px;
+		writeState( s );
+		return variables.out.say( "ok", data, false, [ "Pointer size: " & px & "." ] );
+	}
+
+	/**
+	 * Turns the screen reader (Orca) or the on-screen keyboard (squeekboard) on or off, or shows its status.
+	 * On starts the program as a user unit (systemd-run --user) and sets its GNOME a11y key; off stops the unit and clears the key.
+	 *
+	 * @param which screenReader or keyboard.
+	 * @param action on, off or status.
+	 * @param dry True to only show the commands.
+	 *
+	 * @return The result struct: ok with data { screen_reader or keyboard, commands }, a usage error, a precondition (the program or systemd-run is missing) or a failure.
+	 */
+	function helper( which, action, dry ) {
+		if ( !arrayFind( [ "on", "off", "status" ], arguments.action ) ) return variables.out.usage( "bad action" );
+		var h = helpers()[ arguments.which ];
+		var key = arguments.which == "screenReader" ? "screen_reader" : "keyboard";
+		var title = arguments.which == "screenReader" ? "Screen reader" : "On-screen keyboard";
+		var s = readState();
+		var data = { commands: [] };
+		if ( arguments.action == "status" ) {
+			data = {};
+			data[ key ] = s[ arguments.which ];
+			return variables.out.say( "ok", data, false, [ title & " is " & s[ arguments.which ] & "." ] );
+		}
+		var on = arguments.action == "on";
+		var cmds = [];
+		// a helper that already runs stays on: systemd-run would refuse a second unit of the same name
+		var running = on && !arguments.dry && variables.proc.exec( [ "systemctl", "--user", "is-active", "--quiet", h.unit & ".service" ], 10 ).exitCode == 0;
+		if ( !on ) cmds.append( [ "systemctl", "--user", "stop", h.unit & ".service" ] );
+		else if ( !running ) cmds.append( [ "systemd-run", "--user", "--collect", "--unit=" & h.unit ].append( h.argv, true ) );
+		var settings = [];
+		if ( variables.proc.has( "gsettings" ) ) settings.append( [ "gsettings", "set", "org.gnome.desktop.a11y.applications", h.setting, on ? "true" : "false" ] );
+		var shown = cmds.map( function( c ) { return c.toList( " " ); } );
+		for ( var x in settings ) shown.append( x.toList( " " ) );
+		data[ key ] = arguments.action;
+		data.commands = shown;
+		if ( arguments.dry ) return variables.out.say( "ok", data, false, join( "Dry run: " & lCase( title ) & " " & arguments.action, shown ), true );
+		if ( on && !variables.proc.has( h.program ) ) return variables.out.precondition( h.name & " is not installed: bxos pkg install " & h.program );
+		if ( !variables.proc.has( "systemd-run" ) ) return variables.out.precondition( "systemd-run was not found (this needs a systemd user session)" );
+		for ( var x2 in settings ) variables.proc.exec( x2, 15 );
+		for ( var c in cmds ) {
+			var r = variables.proc.exec( c, 30 );
+			// stopping a unit that is not running is not a failure
+			if ( r.exitCode != 0 && on ) return variables.out.failed( h.program & ": " & trim( variables.proc.why( r ) ) );
+		}
+		s[ arguments.which ] = arguments.action;
+		writeState( s );
+		return variables.out.say( "ok", data, false, [ title & " is " & arguments.action & "." ] );
 	}
 
 	/**

@@ -1,0 +1,119 @@
+/**
+ * The logic of `bxos tour`: where the user is in the BxOS tour, kept in ~/.config/bxos/tour.json (COMMAND-CONTRACT 13.91).
+ *
+ *   { done, step, steps, finished_at }
+ *
+ * The tour is the same on the live system (after "Try BxOS") and after Setup on an installed one; the panel reads and writes it through
+ * these commands, so either can pick up where the user stopped. step is the page the user is on (1 to steps); done marks it seen to the end.
+ */
+class extends="bxos.core.BaseModel" {
+	/** The number of tour pages. */
+	variables.STEPS = 7;
+
+	/**
+	 * Creates the model.
+	 *
+	 * @param file The state file for tests ("" for ~/.config/bxos/tour.json).
+	 *
+	 * @return The model.
+	 */
+	function init( file = "" ) {
+		variables.out = outcome();
+		variables.file = arguments.file;
+		return this;
+	}
+
+	/**
+	 * Gives the file that keeps the tour state.
+	 *
+	 * @return The path.
+	 */
+	function stateFile() {
+		return len( variables.file ) ? variables.file : new bxos.models.config.ConfigService().cfgHome() & "/bxos/tour.json";
+	}
+
+	/**
+	 * Reads the saved state, with the defaults for what is missing: not done, on page 1.
+	 *
+	 * @return { done, step, steps, finished_at }.
+	 */
+	struct function readState() {
+		var s = new bxos.util.JsonStore().read( stateFile(), {} );
+		var done = isBoolean( s.done ?: "" ) ? s.done : false;
+		var step = isNumeric( s.step ?: "" ) && s.step >= 1 && s.step <= variables.STEPS ? int( s.step ) : 1;
+		return { done: done, step: step, steps: variables.STEPS, finished_at: isSimpleValue( s.finished_at ?: "" ) ? ( s.finished_at ?: "" ) : "" };
+	}
+
+	/**
+	 * Saves the state, creating its folder.
+	 *
+	 * @param s The state struct.
+	 *
+	 * @return Nothing.
+	 */
+	function writeState( required struct s ) {
+		directoryCreate( getDirectoryFromPath( stateFile() ), true, true );
+		new bxos.util.JsonStore().write( "tour", stateFile(), { done: arguments.s.done, step: arguments.s.step, finished_at: arguments.s.finished_at } );
+	}
+
+	/**
+	 * The plain line for a state.
+	 *
+	 * @param s The state struct.
+	 *
+	 * @return A sentence.
+	 */
+	string function line( required struct s ) {
+		return arguments.s.done ? "The tour is done (" & arguments.s.finished_at & "). bxos tour reset starts it again." : "The tour is on page " & arguments.s.step & " of " & arguments.s.steps & ".";
+	}
+
+	/**
+	 * `tour status`.
+	 *
+	 * @return The recorded result, exit 0.
+	 */
+	function status() {
+		var s = readState();
+		return variables.out.say( "ok", s, false, [ line( s ) ] );
+	}
+
+	/**
+	 * `tour step N`: remembers the page the user is on.
+	 *
+	 * @param number The page, 1 to 7.
+	 *
+	 * @return The recorded result: ok, or a usage error (exit 2) for another number.
+	 */
+	function step( required string number ) {
+		if ( !isNumeric( arguments.number ) || arguments.number != int( arguments.number ) || arguments.number < 1 || arguments.number > variables.STEPS ) return variables.out.usage( "the tour has pages 1 to " & variables.STEPS );
+		var s = readState();
+		s.step = int( arguments.number );
+		writeState( s );
+		return variables.out.say( "ok", s, false, [ line( s ) ] );
+	}
+
+	/**
+	 * `tour done`: marks the tour seen to the end.
+	 *
+	 * @return The recorded result, exit 0.
+	 */
+	function done() {
+		var s = readState();
+		s.done = true;
+		s.step = variables.STEPS;
+		s.finished_at = dateTimeFormat( now(), "yyyy-MM-dd'T'HH:mm:ss" );
+		writeState( s );
+		return variables.out.say( "ok", s, false, [ line( s ) ] );
+	}
+
+	/**
+	 * `tour reset`: starts the tour again from page 1.
+	 *
+	 * @return The recorded result, exit 0.
+	 */
+	function reset() {
+		var s = { done: false, step: 1, steps: variables.STEPS, finished_at: "" };
+		writeState( s );
+		return variables.out.say( "ok", s, false, [ line( s ) ] );
+	}
+}
