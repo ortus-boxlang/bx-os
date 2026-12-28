@@ -880,7 +880,7 @@ jobs:
     name: 11 - Live ISO (${{ matrix.arch }}, build only)
     # The BxOS live ISO from this run's bxos and packages (try/iso/build-iso.sh). Only when the ISO, the factory or the installer
     # change, or by hand. Advisory: it never blocks a merge. I7-3 boots it and installs under QEMU; the report and the mkarchiso log
-    # are the artifact "iso-ARCH"; the x86_64 ISO is "iso-image-x86_64" for job 12.
+    # are the artifact "iso-ARCH"; the ISO itself is "iso-image-ARCH" for job 12.
     needs: [iso-plan, native, native-arm, hyprbars]
     # !cancelled(): one CPU's packages failing (job 7) must not skip the other CPU's ISO; a leg with no packages fails at its download
     if: ${{ !cancelled() && needs.iso-plan.outputs.run == 'true' }}
@@ -926,10 +926,9 @@ jobs:
           cat out/iso-report-*.txt 2>/dev/null || true
           mkdir -p iso && mv out/*.iso out/*.iso.sha256 iso/ 2>/dev/null || true
       - uses: actions/upload-artifact@v7
-        # the x86_64 ISO for job 12's installs (kept 3 days)
-        if: matrix.arch == 'x86_64'
+        # the ISO for job 12's installs (kept 3 days)
         with:
-          name: iso-image-x86_64
+          name: iso-image-${{ matrix.arch }}
           path: iso/
           retention-days: 3
           if-no-files-found: error
@@ -976,6 +975,46 @@ jobs:
         if: always()
         with:
           name: iso-install-${{ matrix.scenario }}
+          path: |
+            out/*.txt
+            out/*.log
+            out/*.png
+          if-no-files-found: ignore
+  iso-install-arm:
+    name: 12 - Live ISO install (aarch64, ${{ matrix.scenario }}; manual runs only)
+    # The same install test on aarch64 (I7-4). GitHub's arm runners have no KVM, so QEMU emulates the CPU and an install takes hours:
+    # it runs only when the workflow is started by hand (Actions, BxOS CI, Run workflow), never on a pull request; a nightly run
+    # comes with I7-5. The answers go on a BXOS-AUTO disk (no fw_cfg driver in Arch Linux ARM's kernel). Advisory.
+    needs: [iso-plan, iso]
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && needs.iso-plan.outputs.run == 'true' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [erase-plain, erase-encrypted]
+    runs-on: ubuntu-24.04-arm
+    # a GitHub job has 6 h; the harness stops the install at 4.5 h and the boot at 15 min
+    timeout-minutes: 345
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+      - name: Make room
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+      - uses: actions/download-artifact@v8
+        with:
+          name: iso-image-aarch64
+          path: iso
+      - name: QEMU, AAVMF, swtpm, the FAT and disk tools; the Arch Linux ARM container that reads the journal
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q && sudo apt-get install -y -q qemu-system-arm qemu-utils qemu-efi-aarch64 swtpm swtpm-tools socat jq ffmpeg cryptsetup-bin btrfs-progs dosfstools mtools >/dev/null
+          (cd iso && sha256sum -c ./*.sha256)
+          bash scripts/alarm-container.sh bxos-alarm:latest >/dev/null
+      - name: Install and boot (${{ matrix.scenario }})
+        run: bash try/iso/test/scenario.sh aarch64 "$(ls iso/*.iso)" "${{ matrix.scenario }}" out
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: iso-install-aarch64-${{ matrix.scenario }}
           path: |
             out/*.txt
             out/*.log
