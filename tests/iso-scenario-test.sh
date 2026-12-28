@@ -29,6 +29,7 @@ fw=$(lib fw_cfg_args "$root/try/iso/test/scenarios/erase-encrypted.json" "$tmp/s
 [[ "$fw" == *"name=opt/bxos/answers,file=$root/try/iso/test/scenarios/erase-encrypted.json"* ]] || fail "the answers go in fw_cfg: $fw"
 [[ "$fw" == *"name=opt/bxos/password,file=$tmp/s1/password"* && "$fw" == *"name=opt/bxos/passphrase,file=$tmp/s1/passphrase"* ]] || fail "the secrets go in fw_cfg as files: $fw"
 [[ "$fw" == *"$(cat "$tmp/s1/password")"* ]] && fail 'the password is not on the command line'
+[[ "$(tail -c 1 "$tmp/s1/passphrase" | od -An -c)" == *'\n'* ]] && fail 'the passphrase has no newline (cryptsetup --key-file reads every byte)'
 [[ "$(lib fw_cfg_args "$root/try/iso/test/scenarios/erase-plain.json" "$tmp/s2")" == *passphrase* ]] && fail 'no passphrase for a plain scenario'
 
 # the QEMU command line
@@ -78,9 +79,14 @@ set -e
 set +e
 FAKE_SERIAL='bxos-auto: ok\n' BOOT_SECONDS=1 runs x86_64 "$tmp/x.iso" erase-plain "$tmp/run2" >/dev/null 2>&1; c=$?
 set -e
-[[ $c == 1 ]] || fail "an install the disk check cannot read exits 1, not $c"
+[[ $c == 1 ]] || fail "a boot without the BxOS entry exits 1, not $c"
 grep -qx 'install: ok' "$tmp/run2/report.txt" || fail 'a good install is reported'
-grep -q 'scenario erase-plain: fail (the disk could not be read)' "$tmp/run2/report.txt" || fail "the failed disk check is the verdict: $(tail -1 "$tmp/run2/report.txt")"
+grep -q 'scenario erase-plain: fail (boot: the firmware did not start the BxOS entry)' "$tmp/run2/report.txt" || fail "the fallback boot is the verdict: $(tail -1 "$tmp/run2/report.txt")"
+set +e
+(cd "$tmp" && FAKE_SERIAL='BdsDxe: starting Boot0003 "BxOS" from HD(1)\r\nbxos-auto: ok\n' BOOT_SECONDS=1 runs x86_64 x.iso erase-plain rel >/dev/null 2>&1); c=$?
+set -e
+[[ $c == 1 ]] || fail "an install the disk check cannot read exits 1, not $c"
+grep -q 'scenario erase-plain: fail (a disk check failed)' "$tmp/rel/report.txt" || fail "the failed disk check is the verdict: $(tail -1 "$tmp/rel/report.txt")"
 set +e
 runs aarch64 "$tmp/x.iso" erase-plain "$tmp/run3" >/dev/null 2>&1; c1=$?
 runs x86_64 "$tmp/none.iso" erase-plain "$tmp/run3" >/dev/null 2>&1; c2=$?

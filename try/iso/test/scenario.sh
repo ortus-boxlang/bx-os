@@ -42,12 +42,13 @@ check_scenario() {
 	return 0
 }
 
-# make_secrets FILE DIR: a password (and a passphrase when encrypted) for this run only, mode 600
+# make_secrets FILE DIR: a password (and a passphrase when encrypted) for this run only, mode 600, with no newline: the installer drops
+# it when it stages the key, and cryptsetup --key-file on the host reads every byte
 make_secrets() {
 	local f=$1 dir=$2
 	install -d -m 700 "$dir"
-	(umask 077; head -c 18 /dev/urandom | base64 | tr -d '/+=' > "$dir/password")
-	if encrypted "$f"; then (umask 077; head -c 18 /dev/urandom | base64 | tr -d '/+=' > "$dir/passphrase"); fi
+	(umask 077; head -c 18 /dev/urandom | base64 | tr -d '/+=\n' > "$dir/password")
+	if encrypted "$f"; then (umask 077; head -c 18 /dev/urandom | base64 | tr -d '/+=\n' > "$dir/passphrase"); fi
 	return 0
 }
 
@@ -124,9 +125,9 @@ run_vm() {
 	report "$tag: QEMU ended after $((SECONDS - t0)) s"
 }
 
-# inspect: the disk on the host, read only; writes journal.txt and reports what it finds
+# inspect: the disk on the host, read only; writes journal.txt and reports what it finds; 1 when any check fails
 inspect() {
-	local dev=/dev/nbd0 root mnt="$OUT/mnt" user
+	local dev=/dev/nbd0 root mnt="$OUT/mnt" user bad=0
 	user=$(answer "$ANSWERS" '.account.user')
 	sudo modprobe nbd max_part=8
 	sudo qemu-nbd --read-only --connect="$dev" "$OUT/disk.qcow2" || { report "check: qemu-nbd failed"; return 1; }
@@ -139,22 +140,26 @@ inspect() {
 	mkdir -p "$mnt"
 	if sudo mount -o ro,subvol=@ "$root" "$mnt"; then
 		sudo test -d "$mnt/home/$user" 2>/dev/null || sudo mount -o ro,subvol=@home "$root" "$mnt/home" 2>/dev/null || true
-		if sudo test -d "$mnt/home/$user"; then report "check: /home/$user exists"; else report "check: /home/$user is missing"; fi
+		if sudo test -d "$mnt/home/$user"; then report "check: /home/$user exists"; else report "check: /home/$user is missing"; bad=1; fi
 		sudo umount -R "$mnt"
 	else
-		report "check: the root does not mount"
+		report "check: the root does not mount"; bad=1
 	fi
-	sudo mount -o ro,subvol=@log "$root" "$mnt" && {
+	if sudo mount -o ro,subvol=@log "$root" "$mnt"; then
 		sudo docker run --rm -v "$mnt:/log:ro" "$JOURNAL_IMAGE" journalctl -D /log/journal --no-pager -o short-monotonic > "$OUT/journal.txt" 2>&1 || true
 		sudo umount "$mnt"
-	}
-	sudo mount -o ro "${dev}p1" "$mnt" 2>/dev/null && {
-		if sudo test -f "$mnt/limine.conf" || sudo test -f "$mnt/EFI/BOOT/limine.conf"; then report "check: limine.conf on the ESP"; else report "check: no limine.conf on the ESP"; fi
+	else
+		report "check: the @log subvolume does not mount"; bad=1
+	fi
+	if sudo mount -o ro "${dev}p1" "$mnt" 2>/dev/null; then
+		if sudo test -f "$mnt/limine.conf" || sudo test -f "$mnt/EFI/BOOT/limine.conf"; then report "check: limine.conf on the ESP"; else report "check: no limine.conf on the ESP"; bad=1; fi
 		sudo umount "$mnt"
-	}
+	else
+		report "check: the ESP does not mount"; bad=1
+	fi
 	encrypted "$ANSWERS" && sudo cryptsetup close bxos-test-root
 	sudo qemu-nbd --disconnect "$dev" >/dev/null
-	return 0
+	return "$bad"
 }
 
 [[ "${SCENARIO_LIB:-0}" == 1 ]] && return 0
@@ -164,7 +169,8 @@ ARCH=$1; ISO=$2; NAME=$3; OUT=$4; ANSWERS="$SCENARIOS/$NAME.json"
 [[ "$ARCH" == x86_64 ]] || { echo "scenario: x86_64 only for now (aarch64 is I7-4)" >&2; exit 2; }
 [[ -f "$ISO" ]] || { echo "scenario: no ISO at $ISO" >&2; exit 2; }
 check_scenario "$ANSWERS" || exit 2
-mkdir -p "$OUT/tpm"; : > "$OUT/report.txt"
+# absolute, for the Docker mount in inspect (a relative -v source reads as a volume name)
+mkdir -p "$OUT/tpm"; OUT=$(cd "$OUT" && pwd); : > "$OUT/report.txt"
 report "scenario $NAME: $(basename "$ISO"), accel $([[ -w /dev/kvm ]] && echo kvm || echo tcg), encrypted $(encrypted "$ANSWERS" && echo yes || echo no)"
 qemu-img create -q -f qcow2 "$OUT/disk.qcow2" "$DISK_SIZE"
 cp "$OVMF_VARS" "$OUT/vars.fd"
@@ -180,7 +186,9 @@ if [[ -z "$verdict" ]]; then
 	run_vm boot "$BOOT_SECONDS" boot ""
 	entry=$(boot_entry "$OUT/serial-boot.log")
 	report "boot: the firmware started ${entry:+\"$entry\"}${entry:-no entry it named on the serial console}"
-	inspect || verdict="the disk could not be read"
+	# the factory's entry, not the firmware's fallback (EFI/BOOT/BOOTX64.EFI would boot too): the I7-0 regression
+	[[ "$entry" == BxOS ]] || verdict="boot: the firmware did not start the BxOS entry"
+	inspect || [[ -n "$verdict" ]] || verdict="a disk check failed"
 	j=$(journal_verdict "$OUT/journal.txt"); report "boot: $j"
 	[[ -z "$verdict" && "$j" != pass ]] && verdict="boot: $j"
 fi
