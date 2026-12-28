@@ -114,7 +114,7 @@ run_vm() {
 		if (( (SECONDS - t0) / 60 > n )); then n=$(( (SECONDS - t0) / 60 )); shot "$OUT/$tag-$(printf %03d "$n")m.ppm"; fi
 		if [[ $watch == install ]]; then
 			result=$(install_result "$OUT/serial-$tag.log")
-			[[ $result == failed* ]] && { shot "$OUT/$tag-failed.ppm"; sleep 3; kill "$pid"; break; }
+			[[ $result == failed* ]] && { shot "$OUT/$tag-failed.ppm"; sleep 3; kill "$pid" 2>/dev/null; break; }
 		elif (( !asked && SECONDS - t0 >= limit )); then
 			shot "$OUT/$tag-end.ppm"; qmp '{"execute":"system_powerdown"}'; asked=1; limit=$(( limit + 120 ))
 			continue

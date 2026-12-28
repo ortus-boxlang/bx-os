@@ -97,6 +97,8 @@ check_inputs() {
 	[[ "$KEYMAP" =~ ^[A-Za-z0-9_-]*$ ]] || { echo "KEYMAP is a console keymap name" >&2; return 1; }
 	local chain='[A-Za-z0-9._-]+=[0-9a-f-]{36}:/[A-Za-z0-9/._-]+'
 	[[ -z "$CHAIN_ENTRIES" || "$CHAIN_ENTRIES" =~ ^$chain(\;$chain)*$ ]] || { echo "CHAIN_ENTRIES is NAME=PARTUUID:/EFI/PATH, separated by ;" >&2; return 1; }
+	# the logs go to OUT: a Docker build mounts it, the installer on the live ISO names a directory that does not exist yet
+	mkdir -p "$OUT" || { echo "OUT $OUT cannot be created" >&2; return 1; }
 }
 # crypttab_line UUID: the initramfs line that opens the root (the name is ROOT_DEV's, so it opens where fstab and Limine look)
 crypttab_line() { echo "${ROOT_DEV##*/} UUID=$1 none $LUKS_OPTIONS"; }
