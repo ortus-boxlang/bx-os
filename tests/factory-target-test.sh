@@ -3,9 +3,9 @@
 # choices, TARGET=disk needs two different block devices, EDITION=iso runs the full init with no size budget, and bad values are refused.
 # Usage: factory-target-test.sh [binary] (the binary is not used; the harness asks for one)
 . "$(dirname "$0")/lib/harness.sh"
-load() { (FACTORY_LIB=1 SRC="$root" OUT="$tmp" . "$root/try/factory/build-image.sh"; "$@"); }
+load() { (FACTORY_LIB=1 SRC="$root" OUT="$tmp"; . "$root/try/factory/build-image.sh"; "$@"); }
 # the fake block devices: only the paths listed in BLOCKS are block devices
-blocks() { (FACTORY_LIB=1 SRC="$root" OUT="$tmp" . "$root/try/factory/build-image.sh"; is_block() { [[ " $BLOCKS " == *" $1 "* ]]; }; "$@"); }
+blocks() { (FACTORY_LIB=1 SRC="$root" OUT="$tmp"; . "$root/try/factory/build-image.sh"; is_block() { [[ " $BLOCKS " == *" $1 "* ]]; }; "$@"); }
 ok() { "$@" >/dev/null 2>&1 || fail "expected to pass: $*"; }
 no() { "$@" >/dev/null 2>&1 && fail "expected to be refused: $*"; return 0; }
 
@@ -13,6 +13,9 @@ no() { "$@" >/dev/null 2>&1 && fail "expected to be refused: $*"; return 0; }
 [[ "$(load default_budget)" == 8 ]] || fail 'a Try image keeps the 8 GB budget'
 [[ "$(load target_name)" == "$tmp/bxos-try-$(uname -m).img" ]] || fail "the default target is the image file: $(load target_name)"
 ok load check_inputs
+# the installer passes an OUT that does not exist yet (/var/log/bxos-installer on the live ISO); the factory creates it
+(FACTORY_LIB=1 SRC="$root" OUT="$tmp/logs/new"; . "$root/try/factory/build-image.sh"; check_inputs) >/dev/null 2>&1 || fail 'check_inputs with a new OUT failed'
+[[ -d "$tmp/logs/new" ]] || fail 'check_inputs creates OUT'
 [[ "$(EDITION=iso load init_command)" == "bxos init --defaults --yes" ]] || fail 'the iso edition runs the full init'
 [[ "$(EDITION=iso load default_budget)" == 0 ]] || fail 'the iso edition has no size budget'
 no env EDITION=server bash -c "$(declare -f load); root=$root tmp=$tmp; load check_inputs"
