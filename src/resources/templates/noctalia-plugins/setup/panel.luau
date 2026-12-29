@@ -875,16 +875,18 @@ local function stepRow(s)
 end
 
 -- Finish: a run with failures still counts as done (`welcome skip` writes the marker), so Setup does not open again at every login; a clean
--- run wrote it already.
+-- run wrote it already. Then the BxOS tour opens once (`tour open --unless-done`: not again once this user has seen it to the end).
 local function finish()
 	if result ~= nil and result.ok then
 		cleanup()
 		panel.close()
+		bxos.run({ "tour", "open", "--unless-done" })
 		return
 	end
 	bxos.run({ "welcome", "skip", "--json" }, function()
 		cleanup()
 		panel.close()
+		bxos.run({ "tour", "open", "--unless-done" })
 	end)
 end
 

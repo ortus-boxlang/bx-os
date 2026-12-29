@@ -26,7 +26,7 @@ for f in "$root"/try/iso/test/scenarios/*.json; do jq -e --arg n "$(basename "$f
 [[ "$(jq -c .x86_64 "$sets")" == "$(jq -c '[.[][]] | unique' "$sets" | jq -c --slurpfile s "$sets" '. as $u | $s[0].x86_64 | select((sort) == $u)')" ]] || fail 'x86_64 runs every scenario'
 [[ "$(jq -c .aarch64 "$sets")" == '["erase-plain","erase-encrypted"]' ]] || fail 'aarch64 runs only the erase scenarios (each emulated install takes hours)'
 job12=$(grep -A40 '^  iso-install:' "$root/.github/workflows/ci.yml" | grep -m1 'scenario: \[' | sed -E 's/.*\[(.*)\].*/\1/; s/ //g')
-[[ "$job12" == "$(jq -r '.pr | join(",")' "$sets"),pages" ]] || fail "BxOS CI job 12 runs the pr set, then the pages demo: $job12"
+[[ "$job12" == "$(jq -r '.pr | join(",")' "$sets"),pages,tour" ]] || fail "BxOS CI job 12 runs the pr set, then the pages and tour demos: $job12"
 # fixtures: the test block is checked, never handed to the installer, and becomes the sfdisk script and the disk size
 bad '{"disk":{"device":"/dev/vda"},"account":{"user":"sam"},"test":{"partitions":[{"size_mib":10,"fs":"zfs"}]}}'
 bad '{"disk":{"device":"/dev/vda"},"account":{"user":"sam"},"test":{"partitions":[{"fs":"ext4"}]}}'
@@ -213,8 +213,11 @@ set -e
 grep -q 'scenario erase-plain: fail (a disk check failed)' "$tmp/rel/report.txt" || fail "the failed disk check is the verdict: $(tail -1 "$tmp/rel/report.txt")"
 # the pages demo: fw_cfg opt/bxos/demo and no answers; a picture every second frame
 [[ "$(lib demo_args | tr '\n' ' ')" == "-fw_cfg name=opt/bxos/demo,string=pages " ]] || fail "the demo's QEMU options: $(lib demo_args)"
+[[ "$(lib demo_args tour | tr '\n' ' ')" == "-fw_cfg name=opt/bxos/demo,string=tour " ]] || fail "the tour demo's QEMU options: $(lib demo_args tour)"
 mkdir -p "$tmp/frames" "$tmp/pout"; for i in 1 2 3 4 5; do echo x > "$tmp/frames/0000$i.ppm"; done; : > "$tmp/frames/00006.ppm"
 [[ "$(PATH="$tmp/bin:$PATH" OUT="$tmp/pout" bash -c 'SCENARIO_LIB=1 . "$0"; keep_page_frames "$1" 2' "$root/try/iso/test/scenario.sh" "$tmp/frames")" == 3 ]] || fail 'every second frame is kept, empty ones skipped'
+# ffmpeg is a stub here: it echoes its output path, which names the picture
+[[ "$(PATH="$tmp/bin:$PATH" OUT="$tmp/pout" bash -c 'SCENARIO_LIB=1 . "$0"; ffmpeg() { echo "${@: -1}" >> "$OUT/made.txt"; }; keep_page_frames "$1" 2 tour' "$root/try/iso/test/scenario.sh" "$tmp/frames")" == 3 ]] && grep -q "/tour-000.png$" "$tmp/pout/made.txt" || fail 'the tour frames are named tour-NNN.png'
 stub qemu-system-x86_64 'for a in "$@"; do [[ "$a" == file:*serial* ]] && log=${a#file:}; done; echo "$*" >> "$tmp/qemu-pages.log"; : > "$log"; sleep 1'
 set +e
 PAGES_SECONDS=1 runs x86_64 "$tmp/x.iso" pages "$tmp/pages" >/dev/null 2>&1; c=$?
@@ -229,6 +232,19 @@ set +e
 runs aarch64 "$tmp/x.iso" pages "$tmp/pages2" >/dev/null 2>&1; c=$?
 set -e
 [[ $c == 2 ]] || fail "the pages demo is x86_64 only (exit 2), not $c"
+# the tour demo: the same run with demo=tour and its own time limit
+: > "$tmp/qemu-pages.log"
+set +e
+TOUR_SECONDS=1 runs x86_64 "$tmp/x.iso" tour "$tmp/tour" >/dev/null 2>&1; c=$?
+set -e
+[[ $c == 1 ]] || fail "a tour demo with no pictures exits 1, not $c"
+grep -q 'name=opt/bxos/demo,string=tour' "$tmp/qemu-pages.log" || fail 'the tour demo boot gets the fw_cfg demo tour'
+grep -q 'opt/bxos/answers\|opt/bxos/password' "$tmp/qemu-pages.log" && fail 'the tour demo boot gets no answers and no password'
+[[ "$(tail -1 "$tmp/tour/report.txt")" == "scenario tour: fail (no pictures)" ]] || fail "the tour demo's verdict: $(tail -1 "$tmp/tour/report.txt")"
+set +e
+runs aarch64 "$tmp/x.iso" tour "$tmp/tour2" >/dev/null 2>&1; c=$?
+set -e
+[[ $c == 2 ]] || fail "the tour demo is x86_64 only (exit 2), not $c"
 set +e
 runs riscv64 "$tmp/x.iso" erase-plain "$tmp/run3" >/dev/null 2>&1; c1=$?
 runs x86_64 "$tmp/none.iso" erase-plain "$tmp/run3" >/dev/null 2>&1; c2=$?

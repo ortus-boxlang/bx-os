@@ -1560,7 +1560,7 @@ Exits follow section 3: 2 bad input, an unknown answers version or no `--yes` (t
   - **`recovery-key`.** `{ present, file, key, qr }` from `/run/bxos-installer/recovery-key` (written by an encrypted install with `recovery_key`, kept until the restart). `--qr=FILE` writes a PNG of the key with `qrencode`, which reads the key file itself (the key is never on a command line), and gives the PNG to the user who ran sudo (`SUDO_UID`, `SUDO_GID`); FILE must be a full path in a folder that exists, else exit 2; a failed qrencode is exit 6. No key: `{ present: false }`, exit 0. The ISO gains `qrencode`.
   - **`locales --language=ID`** adds `guess: { timezone, keyboard }` (decided: no network lookup). The time zone is the first zone of the language's country in `zone1970.tab` (`en_US.UTF-8` gives the first `US` zone), else `UTC`; the keyboard is the country in lower case when the keyboard catalog has it (`de_DE` gives `de`), else `us`. Without `--language` the guess is for `$LANG`.
   - **`log --save=DIR`** gives the copied folder to the user who ran sudo, so the live user can open it (the Failed page saves to `/home/live`).
-  - **A demo for screenshots.** When QEMU fw_cfg has `opt/bxos/demo` (`pages`), `auto` writes `/run/bxos-demo.json` `{ demo: "pages" }` (mode 644) and installs nothing. `live welcome --boot` then shows every installer page in turn (`live install --demo --cycle`).
+  - **A demo for screenshots.** When QEMU fw_cfg has `opt/bxos/demo` (`pages` or `tour`), `auto` writes `/run/bxos-demo.json` `{ demo: NAME }` (mode 644) and installs nothing. `live welcome --boot` then shows every installer page in turn (`live install --demo --cycle`), or with `tour` the tour (`tour open --demo --cycle`).
 - **Not verified yet:** T2 Macs and Apple Silicon (no hardware in CI); Limine on T2 Macs (standard UEFI, so expected to work); FIDO2 enrollment (no key in CI). A real shrink, delete and dual boot on a disk, efibootmgr against real firmware variables, and whether limine-snapper-sync keeps the other systems' entries when it rewrites limine.conf: the ISO job (I7). The ntfsresize text for a hibernated volume (only "scheduled for check" was captured; the others are matched by words).
 
 ### 13.90 Sounds: `setup sounds` (decided with the owner 2026-12-27)
@@ -1585,7 +1585,7 @@ BxOS has its own sound theme and a startup sound that plays while the boot splas
 
 ### 13.91 The tour: `bxos tour` (decided with the owner 2026-12-28)
 
-One tour, seven pages, the same on the live system (after "Try BxOS") and after Setup on an installed one. The tour panel (I6-2) reads and writes where the user is through these commands, so either can pick up where the user stopped. State in `~/.config/bxos/tour.json`.
+One tour, seven pages, the same on the live system (after "Try BxOS") and after Setup on an installed one. The tour panel (I6-3) reads and writes where the user is through these commands, so either can pick up where the user stopped. State in `~/.config/bxos/tour.json`.
 
 | Command | Does | Exit |
 | --- | --- | --- |
@@ -1593,8 +1593,15 @@ One tour, seven pages, the same on the live system (after "Try BxOS") and after 
 | `tour step N [--json]` | Remembers the page the user is on (1 to 7). | 0, 2 |
 | `tour done [--json]` | Marks it seen to the end (step 7, `finished_at` the local time). | 0 |
 | `tour reset [--json]` | Back to page 1, not done. | 0 |
+| `tour open [--step=N] [--unless-done] [--demo] [--cycle=SECONDS] [--json]` | Opens the tour panel (`noctalia msg panel-open bxos/tour:panel`) at the saved page, or at page N (1 to 7): `{ opened, step, demo, pages }`. `--unless-done` opens it only while the tour is not done (Setup's first run). `--demo` never saves the page and Show me does nothing; `--demo --cycle=S` shows pages 1 to 7, then the end card, S seconds each (the CI screenshots), and presses Show me on page 2 so the pictures show the launcher beside the card. Usage (2) for another step, a cycle outside 1 to 600 or a cycle without `--demo`; precondition (4) without Noctalia or when it cannot open the panel. | 0, 2, 4 |
 
-- **Verified by:** `tests/installer_pages_test.bxs`.
+- **The tour panel (I6-3, built 2026-12-29):** the Noctalia plugin `bxos/tour`, on the live ISO and on every installed BxOS. A floating card, bottom centre, that stays on top when another panel opens (`dismiss_on_outside_click = false`). It writes the page it shows with `tour step N`; Skip and Finish run `tour done`. The open request is `$XDG_RUNTIME_DIR/bxos/tour-open.json` `{ step, end, demo, show, at }` (in a demo the panel reads it every second).
+  - **Pages:** 1 The desktop (the bar; the key style chip, Traditional or Mac, runs `keys style traditional|mac --yes`), 2 The launcher, 3 Boxy, 4 Security center, 5 Developer tools, 6 Updates and rollback, 7 Control Center and look. Each has a drawn picture of what it shows.
+  - **Show me** does what the page's key does: page 2 runs the launcher key's command (`bxos runner launch`, else Noctalia's launcher); pages 3, 4, 6 and 7 open `bxos/launcher:boxy`, `bxos/security:panel`, `bxos/system:panel` (its first tab is Updates) and `bxos/quick:panel`. A panel whose plugin is not in `~/.local/share/noctalia/plugins` (the live USB has only a few) shows "Show me works once BxOS is installed" in its place. Pages 1 and 5 have none (the terminal has no command of its own: the page names Super+Enter).
+  - **The end card** after Finish: on the live system (`live status` says live) "That's BxOS" with Install BxOS (`live install`) and Keep exploring; on an installed BxOS "You're all set" with Done and Replay the tour (`tour reset`, page 1).
+  - **Ways in:** Try BxOS on the Welcome card (`tour open --unless-done`); Take the tour on the installer's Installing page; Setup's last step on an installed BxOS (`tour open --unless-done`, once); the launcher entry BxOS Tour (`bxos-tour.desktop`, `tour open`).
+  - **CI pictures:** fw_cfg `opt/bxos/demo=tour` (as `pages`, nothing is installed): `live welcome --boot` opens the Welcome card, then `tour open --demo --cycle=8`. Job 12's `tour` leg keeps `tour-NNN.png` and `tour.mp4`.
+- **Verified by:** `tests/installer_pages_test.bxs`, `tests/tour_test.bxs`, `tests/plugin_tour_test.bxs`, `tests/iso-scenario-test.sh`.
 
 ### 13.92 The live system: `bxos live` (decided with the owner 2026-12-28)
 

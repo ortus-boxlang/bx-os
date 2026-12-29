@@ -4,6 +4,7 @@
 #
 #   scenario.sh ARCH ISO NAME OUTDIR     ARCH x86_64 or aarch64; NAME a file try/iso/test/scenarios/NAME.json
 #   scenario.sh x86_64 ISO pages OUTDIR  the installer pages demo: no install, pictures and a video of every page (below)
+#   scenario.sh x86_64 ISO tour OUTDIR   the tour demo: no install, pictures and a video of every tour page (below)
 #   SCENARIO_LIB=1 . scenario.sh         loads the functions only (tests/iso-scenario-test.sh)
 #
 # 0. fixture (alongside and manual scenarios): the scenario's "test.partitions" are made on the disk first, each with a real file system,
@@ -26,6 +27,9 @@
 #    /run/bxos-demo.json; the live session's `live welcome --boot` then shows the Welcome card and every installer page in turn with
 #    made-up data (`live install --demo --cycle`, COMMAND-CONTRACT 13.92). After PAGES_SECONDS (480) the machine is asked to power off.
 #    Writes pages-NNN.png (every second frame, so each page at least once), pages.mp4 and pages-start.png; it passes when it has pictures.
+# tour (x86_64): the same with opt/bxos/demo=tour: `live welcome --boot` shows the Welcome card, then the tour's seven pages and its end
+#    card (`tour open --demo --cycle`, COMMAND-CONTRACT 13.91; page 2 presses Show me, so the launcher opens beside the card). After
+#    TOUR_SECONDS (360) the machine is asked to power off. Writes tour-NNN.png, tour.mp4 and tour-start.png.
 #
 # Writes OUTDIR/report.txt (the last line is "scenario NAME: pass" or "scenario NAME: fail (why)"), serial-install.log,
 # serial-boot.log, journal.txt, PNG pictures (every 60 s and at the end of each boot), and for each run (install, boot) TAG.mp4, a video
@@ -236,15 +240,16 @@ journal_verdict() {
 
 report() { echo "$*" | tee -a "$OUT/report.txt"; }
 
-# demo_args: the QEMU options of the pages demo: fw_cfg opt/bxos/demo (a string, no file) and no answers, so nothing is installed
-demo_args() { printf '%s\n' -fw_cfg name=opt/bxos/demo,string=pages; }
+# demo_args NAME: the QEMU options of a demo (pages or tour): fw_cfg opt/bxos/demo (a string, no file) and no answers, so nothing is
+# installed
+demo_args() { printf '%s\n' -fw_cfg "name=opt/bxos/demo,string=${1:-pages}"; }
 
-# keep_page_frames DIR EVERY: every EVERYth frame of DIR becomes OUT/pages-NNN.png; prints how many were kept
+# keep_page_frames DIR EVERY [NAME]: every EVERYth frame of DIR becomes OUT/NAME-NNN.png (NAME: pages); prints how many were kept
 keep_page_frames() {
-	local d=$1 every=$2 i=0 n=0 f
+	local d=$1 every=$2 name=${3:-pages} i=0 n=0 f
 	for f in "$d"/*.ppm; do
 		[[ -s "$f" ]] || continue
-		if (( i % every == 0 )) && ffmpeg -loglevel error -y -i "$f" -vf "scale=1280:-2" "$OUT/pages-$(printf %03d "$n").png"; then n=$((n + 1)); fi
+		if (( i % every == 0 )) && ffmpeg -loglevel error -y -i "$f" -vf "scale=1280:-2" "$OUT/$name-$(printf %03d "$n").png"; then n=$((n + 1)); fi
 		i=$((i + 1))
 	done
 	echo "$n"
@@ -410,24 +415,26 @@ inspect() {
 ARCH=$1; ISO=$2; NAME=$3; OUT=$4; ANSWERS="$SCENARIOS/$NAME.json"
 [[ "$ARCH" == x86_64 || "$ARCH" == aarch64 ]] || { echo "scenario: ARCH must be x86_64 or aarch64, not $ARCH" >&2; exit 2; }
 [[ -f "$ISO" ]] || { echo "scenario: no ISO at $ISO" >&2; exit 2; }
-if [[ "$NAME" == pages ]]; then
+if [[ "$NAME" == pages || "$NAME" == tour ]]; then
 	# fw_cfg is x86_64 only here (Arch Linux ARM's kernel has no fw_cfg driver)
-	[[ "$ARCH" == x86_64 ]] || { echo "scenario: the pages demo runs on x86_64 only" >&2; exit 2; }
+	[[ "$ARCH" == x86_64 ]] || { echo "scenario: the $NAME demo runs on x86_64 only" >&2; exit 2; }
 	mkdir -p "$OUT/tpm"; OUT=$(cd "$OUT" && pwd); : > "$OUT/report.txt"
-	report "scenario pages: $(basename "$ISO"), $ARCH, accel $([[ -w /dev/kvm ]] && echo kvm || echo tcg)"
+	report "scenario $NAME: $(basename "$ISO"), $ARCH, accel $([[ -w /dev/kvm ]] && echo kvm || echo tcg)"
 	qemu-img create -q -f qcow2 "$OUT/disk.qcow2" 64G
 	cp "$(firmware "$ARCH" | tail -1)" "$OUT/vars.fd"
-	mapfile -t demo < <(demo_args)
-	run_vm pages "${PAGES_SECONDS:-480}" boot "$ISO" "${demo[@]}"
+	mapfile -t demo < <(demo_args "$NAME")
+	seconds=${PAGES_SECONDS:-480}
+	[[ "$NAME" == tour ]] && seconds=${TOUR_SECONDS:-360}
+	run_vm "$NAME" "$seconds" boot "$ISO" "${demo[@]}"
 	pkill -f "swtpm socket --tpmstate dir=$OUT/tpm" || true
 	kept=0
-	[[ -d "$OUT/frames-pages" ]] && kept=$(keep_page_frames "$OUT/frames-pages" 2)
+	[[ -d "$OUT/frames-$NAME" ]] && kept=$(keep_page_frames "$OUT/frames-$NAME" 2 "$NAME")
 	for f in "$OUT"/*.ppm; do [[ -f "$f" ]] && ffmpeg -loglevel error -y -i "$f" "${f%.ppm}.png" && rm -f "$f"; done
 	make_videos
 	rm -f "$OUT/disk.qcow2"
-	report "pages: $kept pictures"
-	if (( kept > 0 )); then report "scenario pages: pass"; exit 0; fi
-	report "scenario pages: fail (no pictures)"; exit 1
+	report "$NAME: $kept pictures"
+	if (( kept > 0 )); then report "scenario $NAME: pass"; exit 0; fi
+	report "scenario $NAME: fail (no pictures)"; exit 1
 fi
 check_scenario "$ANSWERS" || exit 2
 # absolute, for the Docker mount in inspect (a relative -v source reads as a volume name)

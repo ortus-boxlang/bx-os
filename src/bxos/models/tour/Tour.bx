@@ -5,6 +5,9 @@
  *
  * The tour is the same on the live system (after "Try BxOS") and after Setup on an installed one; the panel reads and writes it through
  * these commands, so either can pick up where the user stopped. step is the page the user is on (1 to steps); done marks it seen to the end.
+ *
+ *   open    opens the tour panel (the Noctalia plugin bxos/tour) at the saved page or one page; unless done; as a demo, or every page
+ *           and then the end card in turn for the CI screenshots (cycle)
  */
 class extends="bxos.core.BaseModel" {
 	/** The number of tour pages. */
@@ -14,13 +17,90 @@ class extends="bxos.core.BaseModel" {
 	 * Creates the model.
 	 *
 	 * @param file The state file for tests ("" for ~/.config/bxos/tour.json).
+	 * @param runner A test runner (a function( argv, timeout )), or "" to run programs for real.
+	 * @param runtimeDir The folder for the panel's open request, or "" for $XDG_RUNTIME_DIR/bxos.
 	 *
 	 * @return The model.
 	 */
-	function init( file = "" ) {
+	function init( file = "", runner = "", runtimeDir = "" ) {
 		variables.out = outcome();
 		variables.file = arguments.file;
+		variables.proc = new bxos.util.Proc( arguments.runner );
+		variables.runtimeDir = arguments.runtimeDir;
 		return this;
+	}
+
+	/**
+	 * Gives the file tour open writes for the panel: the page to show, the end card, and whether it is a demo. The panel reads it when
+	 * it opens and, in a demo, every second (so cycle can move an open panel).
+	 *
+	 * @return The path, in the runtime folder.
+	 */
+	string function openRequestFile() {
+		var dir = len( variables.runtimeDir ) ? variables.runtimeDir : new bxos.util.Env().runtime();
+		return dir & "/tour-open.json";
+	}
+
+	/**
+	 * Writes the panel's open request.
+	 *
+	 * @param step The page (1 to 7), or 0 for the saved one.
+	 * @param end True for the end card.
+	 * @param demo True for a demo.
+	 * @param show True to have the demo press Show me on this page (the CI run, on the launcher page).
+	 *
+	 * @return "" when written, else the error.
+	 */
+	string function writeOpenRequest( numeric step = 0, boolean end = false, boolean demo = false, boolean show = false ) {
+		var f = openRequestFile();
+		try {
+			directoryCreate( getDirectoryFromPath( f ), true, true );
+			fileWrite( f, jsonSerialize( { step: arguments.step, end: arguments.end, demo: arguments.demo, show: arguments.show, at: getTickCount() } ) );
+			return "";
+		} catch ( any e ) {
+			return e.message;
+		}
+	}
+
+	/**
+	 * `tour open`: opens the tour panel.
+	 *
+	 * @param step The page to open (1 to 7), or 0 for the saved page.
+	 * @param unlessDone True to open only while the tour is not done (Setup's first run, Try BxOS).
+	 * @param demo True for a demo: the panel saves nothing and Show me does nothing.
+	 * @param cycle With demo, the seconds each page shows: pages 1 to 7, then the end card (the CI screenshots); 0 for one page. The cycle
+	 *              presses Show me on page 2 (the launcher opens beside the card), so the pictures show the card staying on top.
+	 *
+	 * @return The recorded result: ok { opened, step, demo, pages }, usage (exit 2) for a bad step or cycle, or precondition (exit 4) without Noctalia.
+	 */
+	function open( numeric step = 0, boolean unlessDone = false, boolean demo = false, numeric cycle = 0 ) {
+		if ( arguments.step != int( arguments.step ) || arguments.step < 0 || arguments.step > variables.STEPS ) return variables.out.usage( "the tour has pages 1 to " & variables.STEPS );
+		if ( arguments.cycle < 0 || arguments.cycle > 600 ) return variables.out.usage( "--cycle takes seconds, 1 to 600" );
+		if ( arguments.cycle > 0 && !arguments.demo ) return variables.out.usage( "--cycle shows the tour as a demo: add --demo" );
+		if ( arguments.unlessDone && !arguments.demo && readState().done ) return variables.out.say( "ok", { opened: false, step: 0, demo: false, pages: [] }, false, [ "The tour is done already: bxos tour open shows it again." ] );
+		if ( !variables.proc.has( "noctalia" ) ) return variables.out.precondition( "Noctalia is not available, so the tour cannot open" );
+		var list = [];
+		if ( arguments.cycle > 0 ) {
+			for ( var n = 1; n <= variables.STEPS; n++ ) list.append( n );
+			list.append( "end" );
+		} else {
+			list.append( arguments.step );
+		}
+		var shown = [];
+		for ( var i = 1; i <= list.len(); i++ ) {
+			var isEnd = list[ i ] == "end";
+			var err = writeOpenRequest( isEnd ? 0 : list[ i ], isEnd, arguments.demo, arguments.cycle > 0 && !isEnd && list[ i ] == 2 );
+			if ( len( err ) ) return variables.out.failed( "could not write " & openRequestFile() & ": " & err );
+			// the panel is opened once; in a demo it follows the request file every second
+			if ( i == 1 ) {
+				var r = variables.proc.exec( [ "noctalia", "msg", "panel-open", "bxos/tour:panel" ], 10 );
+				if ( r.exitCode != 0 ) return variables.out.precondition( "Noctalia could not open the tour (exit " & r.exitCode & ")" );
+			}
+			shown.append( list[ i ] );
+			if ( arguments.cycle > 0 ) sleep( int( arguments.cycle * 1000 ) );
+		}
+		var line = arguments.cycle > 0 ? "Showed the " & variables.STEPS & " tour pages and the end card, " & arguments.cycle & " seconds each." : "Opened the tour" & ( arguments.step > 0 ? " at page " & arguments.step : "" ) & ( arguments.demo ? " (a demo: nothing is saved)." : "." );
+		return variables.out.say( "ok", { opened: true, step: arguments.step, demo: arguments.demo, pages: shown }, false, [ line ] );
 	}
 
 	/**

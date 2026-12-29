@@ -31,6 +31,7 @@ done
 run "$binary" appearance bar layout standard >/dev/null   # writes the dock entry through ensurePlates
 cmp "$tmp/home/.local/share/icons/hicolor/scalable/apps/bxos-grid.svg" "$root/assets/icons/plates/bxos-grid.svg" || fail 'the dock Apps icon is the teal grid'
 grep -qx 'Icon=bxos-grid' "$tmp/home/.local/share/applications/bxos-apps.desktop" || fail 'the dock entry uses the grid icon'
+grep -qx 'Exec=bxos tour open' "$tmp/home/.local/share/applications/bxos-tour.desktop" || fail 'the launcher entry BxOS Tour opens the tour'
 run "$binary" assets list | grep -q 'plates/bxos-grid.svg' || fail 'list shows the grid plate'
 # a file the user replaced in the managed library is kept
 echo mine > "$tmp/home/.local/share/bxos/wallpapers/bxos-themes/bxos.webp"

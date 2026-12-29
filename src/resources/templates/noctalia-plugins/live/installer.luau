@@ -16,6 +16,9 @@
 local kit = require("./kit.luau")
 local bxos = require("./bxos.luau")
 
+-- The main column's width with the side list: the panel's 1000, less the 200 side list and 40 for the padding and frame.
+local MAIN_WIDTH = 760
+
 local str = kit.str
 
 local BXOS_ROOT = "/usr/local/bin/bxos"
@@ -1726,6 +1729,12 @@ local function installingView()
 	if install ~= nil and install.details and str(install.last) ~= "" then
 		table.insert(kids, ui.label({ text = str(install.last), fontSize = 11, color = "on_surface_variant", wrap = true }))
 	end
+	-- the tour opens beside the installer; this page keeps going
+	table.insert(kids, action({ key = "i-tour", glyph = "help-circle", tone = "secondary", title = "While you wait: take the tour", sub = "Seven short pages about the desktop, the launcher, Boxy and more.", onClick = function()
+		if not demo then
+			bxos.run({ "tour", "open" })
+		end
+	end }))
 	return { ui.scroll({ key = "inst", flexGrow = 1, gap = 10 }, kids) }
 end
 
@@ -1768,7 +1777,8 @@ end
 
 local function failedView()
 	local kids = {
-		card({ h3("Where it stopped", "list"), ui.column({ gap = 2 }, stepList(true)) }, { flexGrow = 1 }),
+		-- the steps scroll inside the card, so a long error cannot push them over the footer
+		card({ h3("Where it stopped", "list"), ui.column({ height = 300 }, { ui.scroll({ flexGrow = 1 }, { ui.column({ gap = 2 }, stepList(true)) }) }) }, { flexGrow = 1, width = 360 }),
 	}
 	local right
 	if qrShown ~= nil then
@@ -1997,8 +2007,10 @@ render = function()
 		table.insert(content, ui.label({ text = note, fontSize = 12, color = "error", wrap = true }))
 	end
 	table.insert(content, footer())
-	local main = ui.column({ gap = 16, flexGrow = 1, paddingH = 24, paddingV = 22 }, content)
-	if stepIndex(page) ~= nil then
+	-- an explicit width: the panel row sizes to its content otherwise, which left a third of the card empty
+	local withSidebar = stepIndex(page) ~= nil
+	local main = ui.column({ gap = 16, flexGrow = 1, width = withSidebar and MAIN_WIDTH or MAIN_WIDTH + 200, paddingH = 24, paddingV = 22 }, content)
+	if withSidebar then
 		panel.render(ui.row({ gap = 0, flexGrow = 1, padding = 10, fill = "surface", radius = 22 }, { sidebar(), main }))
 	else
 		panel.render(ui.row({ gap = 0, flexGrow = 1, padding = 10, fill = "surface", radius = 22 }, { main }))

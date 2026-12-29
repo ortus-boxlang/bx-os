@@ -1,0 +1,92 @@
+// The BxOS Noctalia plugin bxos/tour (the tour card, COMMAND-CONTRACT 13.91): manifest, files, a structural check of the Luau, the pages,
+// the commands it runs, and where the tour is installed and opened from.
+// Run from src/: (cd src && matchbox ../tests/plugin_tour_test.bxs)
+testkit = new lib.Check( "tour plugin" );
+root = expandPath( "../src/resources/templates/noctalia-plugins" );
+dir = root & "/tour";
+function textOf( rel ) { return fileRead( root & "/" & rel ); }
+// Opens minus closes of Luau blocks, strings and comments ignored.
+function bare( text ) {
+	var out = "";
+	for ( var line in listToArray( text, char( 10 ), true ) ) {
+		var i = 1;
+		var res = "";
+		var q = "";
+		while ( i <= len( line ) ) {
+			var ch = mid( line, i, 1 );
+			if ( len( q ) ) {
+				if ( compare( ch, "\" ) == 0 ) { i += 2; continue; }
+				if ( compare( ch, q ) == 0 ) q = "";
+			} else if ( compare( ch, '"' ) == 0 || compare( ch, "'" ) == 0 ) { q = ch; res &= '""'; }
+			else if ( compare( ch, "-" ) == 0 && compare( mid( line, i, 2 ), "--" ) == 0 ) break;
+			else res &= ch;
+			i++;
+		}
+		out &= res & char( 10 );
+	}
+	return out;
+}
+function balance( text ) {
+	var words = listToArray( " " & reReplace( bare( text ), "[^A-Za-z_0-9]", " ", "all" ) & " ", " ", false );
+	var depth = 0;
+	var loopHead = 0;
+	for ( var w in words ) {
+		if ( compare( w, "function" ) == 0 || compare( w, "if" ) == 0 ) depth++;
+		else if ( compare( w, "for" ) == 0 || compare( w, "while" ) == 0 ) loopHead++;
+		else if ( compare( w, "do" ) == 0 ) { if ( loopHead > 0 ) loopHead--; depth++; }
+		else if ( compare( w, "end" ) == 0 ) depth--;
+	}
+	return depth;
+}
+
+
+testkit.check( "the folder exists", directoryExists( dir ) );
+manifest = textOf( "tour/plugin.toml" );
+testkit.check( "id bxos/tour, plugin_api 43, the bxos dependency, one floating panel that stays when you click outside", find( 'id = "bxos/tour"', manifest ) > 0 && find( "plugin_api = 43", manifest ) > 0 && find( 'dependencies = ["bxos"]', manifest ) > 0 && find( '[[panel]]' & char( 10 ) & 'id = "panel"', manifest ) > 0 && find( 'placement = "floating"', manifest ) > 0 && find( "dismiss_on_outside_click = false", manifest ) > 0 );
+ok = true;
+for ( line in listToArray( manifest, char( 10 ) ) ) if ( reFind( '^entry = "', trim( line ) ) && !fileExists( dir & "/" & listFirst( listRest( trim( line ), '"' ), '"' ) ) ) ok = false;
+testkit.check( "every entry script of the manifest exists", ok );
+testkit.check( "bxos.luau, kit.luau and framework.luau are the shared copies, byte for byte", textOf( "tour/bxos.luau" ) == textOf( "agents/bxos.luau" ) && textOf( "tour/kit.luau" ) == textOf( "agents/kit.luau" ) && textOf( "tour/framework.luau" ) == textOf( "agents/framework.luau" ) );
+tr = jsonDeserialize( textOf( "tour/translations/en.json" ) );
+testkit.check( "translations: the command setting texts and a title", structKeyExists( tr, "title" ) && structKeyExists( tr.settings, "command" ) );
+ok = true;
+for ( f in directoryList( dir, false, "name" ) ) if ( right( f, 5 ) == ".luau" ) {
+	t = textOf( "tour/" & f );
+	if ( compare( left( t, 12 ), "--!nonstrict" ) != 0 ) { ok = false; println( "  no --!nonstrict in " & f ); }
+	if ( balance( t ) != 0 ) { ok = false; println( "  unbalanced blocks in " & f & " (" & balance( t ) & ")" ); }
+}
+testkit.check( "every script is nonstrict and its blocks balance", ok );
+ok = true;
+for ( f in directoryList( dir, true, "path" ) ) if ( !directoryExists( f ) && find( char( 8212 ), fileRead( f ) ) ) { ok = false; println( "  em dash in " & f ); }
+testkit.check( "no em dash in any file", ok );
+
+pn = textOf( "tour/panel.luau" );
+titles = [ "The desktop", "The launcher", "Boxy, your AI", "Security center", "Developer tools", "Updates and rollback", "Control Center and look" ];
+ok = true;
+for ( t in titles ) if ( !find( 'title = "' & t & '"', pn ) ) { ok = false; println( "  no page " & t ); }
+testkit.check( "the seven pages, in the contract's order", ok && find( "local STEPS = 7", pn ) > 0 && find( 'title = "The desktop"', pn ) < find( 'title = "Control Center and look"', pn ) );
+testkit.check( "Show me opens the panels the keys open: Boxy, Security center, System, Control Center", find( 'show = { panel = "bxos/launcher:boxy", arg = "boxy", needs = "launcher" }', pn ) && find( 'show = { panel = "bxos/security:panel", needs = "security" }', pn ) && find( 'show = { panel = "bxos/system:panel", needs = "system" }', pn ) && find( 'show = { panel = "bxos/quick:panel", needs = "quick" }', pn ) );
+// the keys open the same panels: the tour's targets follow the shortcut table
+sc = fileRead( expandPath( "../src/bxos/models/keys/Shortcuts.bx" ) );
+testkit.check( "the shortcut table opens the same panels and the same launcher command", find( "noctalia msg panel-open bxos/launcher:boxy boxy", sc ) && find( "panel-toggle bxos/security:panel", sc ) && find( "panel-toggle bxos/quick:panel", sc ) && find( "bxos runner launch || noctalia msg panel-toggle launcher", sc ) && find( "bxos runner launch || noctalia msg panel-toggle launcher", pn ) );
+testkit.check( "Show me is hidden when its plugin is not on this computer, with a line in its place", find( '"~/.local/share/noctalia/plugins/" .. what.needs .. "/plugin.toml"', pn ) && find( "Show me works once BxOS is installed", pn ) );
+testkit.check( "the demo presses Show me only when the request asks (show), and closes the launcher at the next request", find( "req.show == true", pn ) && find( '{ "noctalia", "msg", "panel-toggle", "launcher" }', pn ) );
+testkit.check( "the page is saved with tour step; Skip and Finish run tour done; Replay runs tour reset", find( '{ "tour", "step", tostring(n) }', pn ) && find( '{ "tour", "done" }', pn ) && find( '{ "tour", "reset" }', pn ) );
+testkit.check( "the key style chip runs keys style ID --yes and reads keys style", find( '{ "keys", "style", style, "--yes" }', pn ) && find( '{ "keys", "style" }', pn ) && find( '"traditional"', pn ) && find( '"mac"', pn ) );
+testkit.check( "the end card: live (That's BxOS, Install BxOS runs live install) or installed (You're all set, Replay the tour)", find( "That's BxOS", pn ) && find( '{ "live", "install" }', pn ) && find( "You're all set", pn ) && find( "Replay the tour", pn ) && find( '{ "live", "status" }', pn ) );
+testkit.check( "it reads the open request tour open writes, and follows it every second in a demo", find( "/bxos/tour-open.json", pn ) && find( "panel.setWantsSecondTicks(true)", pn ) && find( "function update()", pn ) && find( 'req["end"]', pn ) && find( "req.show == true", pn ) );
+testkit.check( "a demo saves nothing: tour step and done are behind not demo", find( "if not P.state.demo then" & char( 10 ) & char( 9 ) & char( 9 ) & 'P:run({ "tour", "step"', pn ) && find( "if not P.state.demo then" & char( 10 ) & char( 9 ) & char( 9 ) & 'P:run({ "tour", "done" })', pn ) );
+
+// ---- the ways in ----
+wl = textOf( "live/welcome.luau" );
+testkit.check( "Welcome card: Try BxOS starts the tour unless it is done, then closes", find( 'P:run({ "tour", "open", "--unless-done" })' & char( 10 ) & char( 9 ) & char( 9 ) & char( 9 ) & char( 9 ) & char( 9 ) & "P:close()", wl ) > 0 );
+inst = textOf( "live/installer.luau" );
+testkit.check( "installer Installing page: While you wait, take the tour (bxos tour open, not in a demo)", find( "While you wait: take the tour", inst ) && find( 'bxos.run({ "tour", "open" })', inst ) );
+sp = textOf( "setup/panel.luau" );
+testkit.check( "Setup: Finish opens the tour once (tour open --unless-done), on both ways out", ( len( sp ) - len( replace( sp, 'bxos.run({ "tour", "open", "--unless-done" })', "", "all" ) ) ) / len( 'bxos.run({ "tour", "open", "--unless-done" })' ) == 2 );
+testkit.check( "installed desktop: bxos/tour is an enabled Noctalia plugin", find( '"bxos/tour"]', fileRead( expandPath( "../src/bxos/models/noctalia/NoctaliaConfig.bx" ) ) ) > 0 );
+liveHome = new bxos.models.live.LiveHome();
+testkit.check( "live desktop and an offline install's first desktop both carry the tour plugin", arrayFind( liveHome.plugins(), "tour" ) && arrayFind( liveHome.plugins( true ), "tour" ) && find( '"bxos/tour"]', fileRead( expandPath( "../src/resources/templates/live/noctalia.toml" ) ) ) > 0 );
+testkit.check( "the launcher entry BxOS Tour runs bxos tour open", find( '"Name=BxOS Tour"', fileRead( expandPath( "../src/bxos/models/assets/Assets.bx" ) ) ) && find( '"Exec=bxos tour open"', fileRead( expandPath( "../src/bxos/models/assets/Assets.bx" ) ) ) );
+
+testkit.done( "tour plugin passed" );

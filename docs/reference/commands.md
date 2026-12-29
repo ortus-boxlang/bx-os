@@ -187,6 +187,7 @@ Where you are in the BxOS tour (the same tour on the live system and after Setup
 
 ```text
 bxos tour [status] [--json]
+bxos tour open [--step=N] [--unless-done] [--demo] [--cycle=SECONDS] [--json]
 bxos tour step N [--json]
 bxos tour done [--json]
 bxos tour reset [--json]
@@ -194,9 +195,11 @@ bxos tour reset [--json]
 
 ```bash
 bxos tour
+bxos tour open
+bxos tour open --step=3
 ```
 
-> The tour panel saves the page you are on (step), and done when you reach the end. reset starts it again. Kept in ~/.config/bxos/tour.json.
+> open shows the tour panel (also the launcher entry BxOS Tour). The panel saves the page you are on (step), and done when you reach the end. reset starts it again. Kept in ~/.config/bxos/tour.json.
 
 ### `bxos doctor` {#bxos-doctor}
 
