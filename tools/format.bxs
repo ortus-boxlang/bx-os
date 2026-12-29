@@ -73,11 +73,35 @@ function filesUnder( folder, links ) {
 	return found;
 }
 
+/**
+ * Tells whether a file named on the command line is one a full run would format: not in a skipped folder, not a symbolic link, and of a known kind.
+ *
+ * Files of any other kind (images, archives) are never read, because reading one that is not UTF-8 text fails.
+ *
+ * @param path The path relative to the repository root.
+ * @param links The symbolic links of the repository, from symbolicLinks().
+ *
+ * @return true when the file is formatted by a full run.
+ */
+function isFormatted( path, links ) {
+	if ( structKeyExists( arguments.links, arguments.path ) ) return false;
+	for ( var skipped in skipPaths ) {
+		if ( arguments.path == skipped || left( arguments.path, len( skipped ) + 1 ) == skipped & "/" ) return false;
+	}
+	for ( var part in listToArray( arguments.path, "/" ) ) {
+		if ( arrayFind( skipDirectories, part ) ) return false;
+	}
+	return len( formatter.kind( arguments.path, formatter.needsFirstLine( arguments.path ) ? firstLineOf( arguments.path ) : "" ) ) > 0;
+}
+
 targets = [];
+links = symbolicLinks();
 if ( requested.len() ) {
-	for ( path in requested ) targets.append( path );
+	for ( path in requested ) {
+		if ( fileExists( path ) && isFormatted( path, links ) ) targets.append( path );
+	}
 } else {
-	targets = filesUnder( "", symbolicLinks() );
+	targets = filesUnder( "", links );
 }
 needFormatting = [];
 for ( path in targets ) {
