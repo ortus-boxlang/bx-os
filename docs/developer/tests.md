@@ -88,7 +88,7 @@ testkit.done();
 
 ### The ratchet
 
-`tests/dry-test.sh` counts banned patterns (a command class that defines its own `say`, `fail` or `has`, hand-written "Nothing was changed" footers, bare exit numbers, `getSystemSetting` outside `Env`, `pacman` or `curl` argv lists outside `util/`). Each has a maximum that only goes down. When a refactor removes copies, the script prints `note: ... lower the maximum` and you lower it. Never raise one. It also runs `scripts/format.sh --check`.
+`tests/dry-test.sh` counts banned patterns (a command class that defines its own `say`, `fail` or `has`, hand-written "Nothing was changed" footers, bare exit numbers, `getSystemSetting` outside `Env`, `pacman` or `curl` argv lists outside `util/`). Each has a maximum that only goes down. When a refactor removes copies, the script prints `note: ... lower the maximum` and you lower it. Never raise one. It also runs `scripts/format.sh --check --changed`.
 
 ### What every changing command should test
 

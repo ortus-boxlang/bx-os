@@ -60,7 +60,7 @@ bash tests/dry-test.sh               # the ratchet and the CI test list
 |---|---|
 | `scripts/setup-local.sh` | Picks a MatchBox, saves it in `.cache/dev.env`, builds, smoke-tests, provisions the machine. |
 | `scripts/dev-build.sh` | Rebuilds `dist/bxos` with the saved MatchBox. `MATCHBOX=/path/to/matchbox` overrides it. |
-| `scripts/format.sh` | Formats the repository. `--check` lists what is unformatted and exits 1 (CI runs it first). |
+| `scripts/format.sh` | Formats the repository. `--check` lists what is unformatted and exits 1 (CI runs it first). `--changed` limits it to the files that differ from `FORMAT_BASE` (default `origin/development`); a pull request checks only those. |
 | `tests/run-all.sh` | Runs every test. See [Tests](tests.md). |
 | `tests/dry-test.sh` | The ratchet: banned patterns, the CI list and the format check. |
 
