@@ -1,0 +1,117 @@
+// Help and About (COMMAND-CONTRACT 13.94): the computer in `about --json`, `about open [--menu]`, `about report [--open]` (personal
+// details replaced) and the commands' flags. A recording runner answers for every program; a fixture folder stands in for /sys and /proc.
+// Run from src/: (cd src && matchbox ../tests/about_help_test.bxs)
+testkit = new lib.Check( "about help" );
+
+calls = [];
+answers = {};
+runner = function( argv, timeout ) {
+	var line = arguments.argv.toList( " " );
+	calls.append( line );
+	var best = "";
+	for ( var k in answers ) if ( find( k, line ) && len( k ) > len( best ) ) best = k;
+	return len( best ) ? { exitCode: answers[ best ].code, timeout: false, output: answers[ best ].out } : { exitCode: 0, timeout: false, output: "" };
+};
+ran = function( text ) { return calls.filter( function( c ) { return find( text, c ) > 0; } ).len(); };
+function reset( table = {} ) {
+	calls.clear();
+	answers.clear();
+	for ( var k in table ) answers[ k ] = table[ k ];
+}
+
+// ---- the computer ----
+pc = new bxos.models.about.AboutComputer( runner );
+testkit.check( "model: the vendor and product", pc.modelName( "Framework", "Laptop 13 (AMD Ryzen 7040Series)" ) == "Framework Laptop 13 (AMD Ryzen 7040Series)" );
+testkit.check( "model: a product that names its vendor is not doubled", pc.modelName( "LENOVO", "LENOVO ThinkPad" ) == "LENOVO ThinkPad" );
+testkit.check( "model: firmware placeholders are skipped, the device tree names arm boards", pc.modelName( "To Be Filled By O.E.M.", "To Be Filled By O.E.M." ) == "" && pc.modelName( "", "", "Raspberry Pi 5 Model B Rev 1.0" & char( 0 ) ) == "Raspberry Pi 5 Model B Rev 1.0" );
+testkit.check( "memory: MemTotal rounds up to the GB on the box", pc.memoryGb( 15820 ) == 16 && pc.memoryGb( 32000 ) == 32 && pc.memoryGb( 0 ) == 0 );
+gib = 1024 * 1024 * 1024;
+disks = [
+	{ size_bytes: 64 * gib, mounted: false, live_medium: true },
+	{ size_bytes: 1000204886016, mounted: false, live_medium: false },
+	{ size_bytes: 512110190592, mounted: true, live_medium: false }
+];
+testkit.check( "disk: the mounted system disk wins, in GB as disks are sold", pc.diskGb( disks ) == 512 );
+testkit.check( "disk: on the live USB (nothing mounted) the largest disk that is not the USB", pc.diskGb( [ disks[ 1 ], disks[ 2 ] ] ) == 1000 && pc.diskGb( [ disks[ 1 ] ] ) == 0 && pc.diskGb( [] ) == 0 );
+testkit.check( "graphics: the first card as lspci names it", pc.gpuName( [ { vendor: "nvidia", model: "NVIDIA Corporation AD107M [GeForce RTX 4060]" }, { vendor: "intel", model: "Intel UHD" } ] ) == "NVIDIA Corporation AD107M [GeForce RTX 4060]" && pc.gpuName( [] ) == "" );
+
+root = testkit.tmp() & "/root";
+directoryCreate( root & "/proc", true, true );
+directoryCreate( root & "/sys/class/dmi/id", true, true );
+fileWrite( root & "/proc/cpuinfo", "vendor_id	: AuthenticAMD" & char( 10 ) & "model name	: AMD Ryzen 7 7840U w/ Radeon 780M Graphics" & char( 10 ) );
+fileWrite( root & "/proc/meminfo", "MemTotal:       32012345 kB" & char( 10 ) );
+fileWrite( root & "/sys/class/dmi/id/sys_vendor", "Framework" & char( 10 ) );
+fileWrite( root & "/sys/class/dmi/id/product_name", "Laptop 13" & char( 10 ) );
+lsblk = { blockdevices: [ { name: "nvme0n1", path: "/dev/nvme0n1", model: "WD SN850", size: 1000204886016, tran: "nvme", rm: false, type: "disk", children: [
+				{ name: "nvme0n1p2", path: "/dev/nvme0n1p2", size: 999000000000, type: "part", fstype: "btrfs", partn: 2, start: 2048, mountpoints: [ "/" ] } ] } ] };
+reset( {
+		"lspci": { code: 0, out: "c1:00.0 VGA compatible controller [0300]: Advanced Micro Devices, Inc. [AMD/ATI] Phoenix1 [1002:15bf] (rev c4)" & char( 10 ) },
+		"lsblk": { code: 0, out: jsonSerialize( lsblk ) }
+	} );
+c = new bxos.models.about.AboutComputer( runner, root ).data();
+testkit.check( "data: model, cpu, memory, disk and graphics from the fixture", c.model == "Framework Laptop 13" && c.cpu == "AMD Ryzen 7 7840U w/ Radeon 780M Graphics" && c.memory_gb == 31 && c.disk_gb == 1000 && find( "Phoenix1", c.gpu ) );
+reset( { "lspci": { code: 127, out: "" }, "lsblk": { code: 1, out: "" } } );
+e = new bxos.models.about.AboutComputer( runner, testkit.tmp() & "/empty" ).data();
+testkit.check( "data: nothing readable gives empty fields, never an error", e.model == "" && e.cpu == "" && e.memory_gb == 0 && e.disk_gb == 0 && e.gpu == "" );
+
+// ---- about open ----
+help = new bxos.models.about.AboutHelp( runner, testkit.tmp() );
+withNoctalia = { "command -v": { code: 0, out: "/usr/bin/noctalia" } };
+reset( withNoctalia );
+r = help.open();
+testkit.check( "open: the panel opens, exit 0", r.code == "ok" && r.data.opened && r.data.panel == "bxos/help:panel" && ran( "panel-open bxos/help:panel" ) == 1 );
+reset( withNoctalia );
+r = help.open( true );
+testkit.check( "open --menu: the start button menu opens", r.code == "ok" && r.data.panel == "bxos/help:menu" && ran( "panel-open bxos/help:menu" ) == 1 && ran( "bxos/help:panel" ) == 0 );
+reset( { "command -v": { code: 1, out: "" } } );
+testkit.check( "open: without Noctalia, exit 4", help.open().code == "precondition" );
+reset( { "command -v": { code: 0, out: "/usr/bin/noctalia" }, "panel-open": { code: 1, out: "" } } );
+testkit.check( "open: Noctalia refuses the panel, exit 4", help.open().code == "precondition" );
+
+// ---- the end of the tour demo (CI pictures) ----
+reset( withNoctalia );
+shown = new bxos.models.live.Live( runner, testkit.tmp(), testkit.tmp() ).helpDemo( 0 );
+order = calls.filter( function( c ) { return find( "noctalia msg", c ) > 0; } );
+testkit.check( "tour demo: the tour card closes, the start button menu shows, then Help and About", shown.toList() == "bxos/help:menu,bxos/help:panel" && order.len() == 4 && find( "panel-toggle bxos/tour:panel", order[ 1 ] ) && find( "panel-open bxos/help:menu", order[ 2 ] ) && find( "panel-toggle bxos/help:menu", order[ 3 ] ) && find( "panel-open bxos/help:panel", order[ 4 ] ) );
+
+// ---- redaction ----
+facts = { home: "/home/samdemo", user: "samdemo", host: "sams-laptop" };
+raw = "open /home/samdemo/.config/x by samdemo on sams-laptop, mail sam@example.com, ip 192.168.1.20, mac 3c:22:fb:01:ab:9e, ipv6 fe80::1:2:3:4, alsa ok";
+red = help.redact( raw, facts );
+testkit.check( "redact: home, user, host, email, IP and MAC are replaced", !find( "samdemo", red ) && !find( "sams-laptop", red ) && !find( "sam@example.com", red ) && !find( "192.168", red ) && !find( "3c:22", red ) && find( "~/.config/x", red ) && find( "by USER on HOST", red ) && find( "EMAIL", red ) && find( "ip IP", red ) && find( "mac MAC", red ) );
+testkit.check( "redact: whole words only, and a very short user name is kept", help.redact( "alsa al", { user: "al" } ) == "alsa al" && help.redact( "samuel sam", { user: "sam" } ) == "samuel USER" );
+testkit.check( "redact: regex characters in a name are plain text", help.redact( "box.host boxxhost", { host: "box.host" } ) == "HOST boxxhost" );
+
+// ---- the report ----
+text = help.reportText( [ { title: "bxos", lines: [ "version: 1.0.0" ] }, { title: "errors", lines: [ "(nothing)" ] } ] );
+testkit.check( "report text: a header, then each section", find( "BxOS problem report", text ) == 1 && find( "== bxos ==" & char( 10 ) & "version: 1.0.0", text ) && find( "== errors ==", text ) );
+testkit.check( "report file name: bxos-report-YYYYMMDD-HHMMSS.txt", help.fileName( createDateTime( 2026, 12, 29, 7, 5, 9 ) ) == "bxos-report-20261229-070509.txt" );
+issue = help.issueUrl( { version: "1.0.0", build: "42", computer: "Framework Laptop 13" }, "bxos-report-20261229-070509.txt" );
+testkit.check( "issue: a new bx-os issue with the version, computer and the report to attach", find( "https://github.com/ortus-boxlang/bx-os/issues/new?title=", issue ) == 1 && find( urlEncodedFormat( "1.0.0 (42)" ), issue ) && find( urlEncodedFormat( "Framework Laptop 13" ), issue ) && find( urlEncodedFormat( "bxos-report-20261229-070509.txt" ), issue ) );
+testkit.check( "computer line: only the parts that are known", help.computerLine( { model: "Framework Laptop 13", cpu: "", memory_gb: 32, disk_gb: 0, gpu: "" } ) == "Framework Laptop 13, 32 GB memory" );
+
+home = testkit.tmp() & "/home";
+directoryCreate( home, true, true );
+reporter = new bxos.models.about.AboutHelp( runner, home );
+computer = { model: "Framework Laptop 13", cpu: "AMD Ryzen 7", memory_gb: 32, disk_gb: 1000, gpu: "AMD Phoenix1" };
+reset( { "journalctl": { code: 0, out: "Dec 29 boom at " & home & "/x from 10.0.0.7" & char( 10 ) }, "uname -r": { code: 0, out: "6.18.4-arch1-1" }, "uname -m": { code: 0, out: "x86_64" } } );
+r = reporter.report( false, computer );
+written = fileRead( r.data.file );
+testkit.check( "report: written to the home folder with every section, exit 0", r.code == "ok" && find( home & "/bxos-report-", r.data.file ) == 1 && r.data.sections.toList() == "bxos,system,computer,doctor,bxos log,errors" && !r.data.opened && ran( "xdg-open" ) == 0 );
+testkit.check( "report: what was read is in it, with personal details replaced", find( "kernel: 6.18.4-arch1-1", written ) && find( "model: Framework Laptop 13", written ) && find( "boom at ~/x from IP", written ) && !find( home, written ) );
+reset( { "journalctl": { code: 1, out: "" } } );
+r = reporter.report( true, computer );
+testkit.check( "report --open: opens the new issue page; an unreadable log says so", r.data.opened && ran( "xdg-open https://github.com/ortus-boxlang/bx-os/issues/new" ) == 1 && find( "(could not read the system log)", fileRead( r.data.file ) ) );
+bad = new bxos.models.about.AboutHelp( runner, testkit.tmp() & "/missing/dir/that/is/not/there" );
+testkit.check( "report: a folder it cannot write to fails", bad.report( false, computer ).code == "failed" );
+
+// ---- the commands ----
+cli = new bxos.util.Cli();
+idx = new bxos.commands.about.Index( cli, "about" ).describe();
+testkit.check( "about: the family lists open and report, and its flags", arrayFind( idx.usage, "about open [--menu] [--json]" ) && arrayFind( idx.usage, "about report [--open] [--json]" ) && idx.flags.len() == 4 && len( idx.brief ) <= 60 );
+op = new bxos.commands.about.Open( cli, "about open" ).describe();
+rp = new bxos.commands.about.Report( cli, "about report" ).describe();
+testkit.check( "about open --menu and about report --open", op.flags.len() == 1 && op.flags[ 1 ].name == "menu" && rp.flags.len() == 1 && rp.flags[ 1 ].name == "open" );
+testkit.check( "the help links are spelled once", new bxos.util.Urls().patreon() == "https://patreon.com/ortussolutions" && new bxos.util.Urls().community() == "https://community.ortussolutions.com" && new bxos.util.Urls().slack() == "https://boxteam.ortussolutions.com" && new bxos.util.Urls().github() == "https://github.com/ortus-boxlang/bx-os" );
+
+testkit.done();

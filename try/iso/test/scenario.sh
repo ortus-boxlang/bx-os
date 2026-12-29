@@ -28,7 +28,8 @@
 #    made-up data (`live install --demo --cycle`, COMMAND-CONTRACT 13.92). After PAGES_SECONDS (480) the machine is asked to power off.
 #    Writes pages-NNN.png (every second frame, so each page at least once), pages.mp4 and pages-start.png; it passes when it has pictures.
 # tour (x86_64): the same with opt/bxos/demo=tour: `live welcome --boot` shows the Welcome card, then the tour's seven pages and its end
-#    card (`tour open --demo --cycle`, COMMAND-CONTRACT 13.91; page 2 presses Show me, so the launcher opens beside the card). After
+#    card (`tour open --demo --cycle`, COMMAND-CONTRACT 13.91; page 2 presses Show me, so the launcher opens beside the card), then the
+#    start button menu and the Help and About panel (13.94). After
 #    TOUR_SECONDS (360) the machine is asked to power off. Writes tour-NNN.png, tour.mp4 and tour-start.png.
 #
 # Writes OUTDIR/report.txt (the last line is "scenario NAME: pass" or "scenario NAME: fail (why)"), serial-install.log,

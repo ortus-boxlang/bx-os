@@ -21,7 +21,7 @@ assert 'keyboard_layout' in m['end'] and c['widget']['keyboard_layout']['hide_wh
 assert 'bxos-keyboard' not in m['end'] and 'bxos/keyboard' not in c['plugins']['enabled']
 assert c['widget']['bxos-clock']['type'] == 'bxos/clock:bar' and c['plugin_settings']['bxos/clock']['format'] == '%b %-d - %H:%M' and 'weather' not in c['plugin_settings']['bxos/clock']
 assert c['plugin_settings']['bxos/power']['command'] == '/usr/local/bin/bxos'
-assert c['widget']['bxos-menu']['type'] == 'custom_button' and c['widget']['bxos-menu']['actions']['left'] == 'panel-toggle bxos/launcher:menu'
+assert c['widget']['bxos-menu']['type'] == 'custom_button' and c['widget']['bxos-menu']['actions']['left'] == 'panel-toggle bxos/launcher:menu' and c['widget']['bxos-menu']['actions']['right'] == 'panel-toggle bxos/help:menu'
 assert c['widget']['bxos-minimized']['type'] == 'bxos/minimized:bar' and c['plugin_settings']['bxos/minimized']['command'] == '/usr/local/bin/bxos'
 assert c['widget']['bxos-menu']['custom_image'].endswith('/plates/bxos-menu.svg')
 assert m['capsule'] is False and 'capsule_border' not in m
@@ -35,7 +35,7 @@ assert c['widget']['bxos-boxy']['custom_image'].endswith('/bxos-boxy.svg')
 assert c['notification']['filter_order'] == ['screenshot_saved'] and c['notification']['filter']['screenshot_saved']['show_toast'] is False
 assert m['end'].index('bxos-dev') == m['end'].index('bxos-system') + 1 and c['widget']['bxos-dev']['type'] == 'bxos/dev:bar'
 assert m['end'].index('bxos-security') == m['end'].index('bxos-dev') + 1 and m['end'][0] == 'tray' and c['widget']['bxos-security']['type'] == 'bxos/security:bar'
-assert c['plugins']['enabled'] == ['bxos/clock', 'bxos/agents', 'bxos/system', 'bxos/quick', 'bxos/dev', 'bxos/power', 'bxos/minimized', 'bxos/active', 'bxos/security', 'bxos/launcher', 'bxos/capture', 'bxos/media', 'bxos/island', 'bxos/display', 'bxos/forcequit', 'bxos/connect', 'bxos/setup', 'bxos/tour']
+assert c['plugins']['enabled'] == ['bxos/clock', 'bxos/agents', 'bxos/system', 'bxos/quick', 'bxos/dev', 'bxos/power', 'bxos/minimized', 'bxos/active', 'bxos/security', 'bxos/launcher', 'bxos/capture', 'bxos/media', 'bxos/island', 'bxos/display', 'bxos/forcequit', 'bxos/connect', 'bxos/setup', 'bxos/tour', 'bxos/help']
 assert m['center'][0] == 'bxos-island' and c['widget']['bxos-island']['type'] == 'bxos/island:bar' and c['widget']['bxos-capture']['type'] == 'bxos/capture:bar'
 assert c['widget']['bxos-system']['type'] == 'bxos/system:bar' and m['end'].index('screenshot') + 1 == m['end'].index('bxos-system') and m['end'][0] == 'tray'
 assert c['notification']['group_by_app'] is True and c['notification']['border_color'] == 'primary'
