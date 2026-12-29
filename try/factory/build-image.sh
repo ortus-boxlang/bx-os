@@ -121,8 +121,8 @@ boot_crypto() {
 	grep -q "^HOOKS=($LUKS_HOOKS)$" "$mnt/etc/mkinitcpio.conf" || { echo "finish: mkinitcpio.conf has no HOOKS line to set" >&2; return 1; }
 	echo "finish: encrypted root, opened by the initramfs as ${ROOT_DEV##*/}"
 }
-# the size budget: a Try image is kept small (BUDGET_GB, default 8); an install from the ISO has none unless BUDGET_GB is given
-default_budget() { if [[ "$EDITION" == try ]]; then echo 8; else echo 0; fi; }
+# the size budget: a Try image is kept small (BUDGET_GB, default 6); an install from the ISO has none unless BUDGET_GB is given
+default_budget() { if [[ "$EDITION" == try ]]; then echo 6; else echo 0; fi; }
 # the bxos init line for the edition: a Try image leaves out the big apps Setup offers with one click (catalog image: false) and the extra JDKs
 init_command() { if [[ "$EDITION" == try ]]; then echo "bxos init --defaults --edition=try --yes"; else echo "bxos init --defaults --yes"; fi; }
 # where the build went, for the last log line
@@ -187,7 +187,9 @@ pac_retry() {
 	return "$rc"
 }
 # as_build CMD: a shell line run as the build user, in its home, with a login environment
-as_build() { chroot_run runuser -u "$BUILD_USER" -- env HOME="$BUILD_HOME" USER="$BUILD_USER" LOGNAME="$BUILD_USER" http_proxy="${http_proxy:-}" https_proxy="${https_proxy:-}" HTTP_PROXY="${HTTP_PROXY:-}" HTTPS_PROXY="${HTTPS_PROXY:-}" GITHUB_TOKEN="${GITHUB_TOKEN:-}" bash -lc "cd ~ && $1"; }
+# BXOS_EDITION tells install.sh which image it builds (a Try image gets no Rust toolchain); RUSTUP_AUTO_INSTALL=0 keeps a cargo or rustc
+# run during the build from fetching the toolchain the image leaves for first use
+as_build() { chroot_run runuser -u "$BUILD_USER" -- env HOME="$BUILD_HOME" USER="$BUILD_USER" LOGNAME="$BUILD_USER" BXOS_EDITION="$EDITION" RUSTUP_AUTO_INSTALL=0 http_proxy="${http_proxy:-}" https_proxy="${https_proxy:-}" HTTP_PROXY="${HTTP_PROXY:-}" HTTPS_PROXY="${HTTPS_PROXY:-}" GITHUB_TOKEN="${GITHUB_TOKEN:-}" bash -lc "cd ~ && $1"; }
 
 # make_target: the disk file and its two partitions, formatted (TARGET=image); or the caller's partitions formatted (TARGET=disk): the
 # root always, the ESP only with ESP_FORMAT=1. An ESP that is kept must already be FAT.
@@ -407,6 +409,7 @@ efi_entry() {
 # After the install: the -debug packages (debug symbols only) and the packages that nothing needs any more (the build tools AUR builds
 # pulled in: go, nodejs, npm, yarn, cmake...) leave the image. Each round can free more, so it repeats until nothing is left.
 slim_packages() {
+	[[ "$EDITION" == try ]] && { keep_camera_module || return 1; }
 	local dbg; dbg=$(chroot_run pacman -Qq | grep -- '-debug$' || true)
 	if [[ -n "$dbg" ]]; then echo "slim: removing debug packages: $(echo $dbg)"; chroot_run pacman -Rns --noconfirm $dbg >/dev/null || return 1; fi
 	local round orphans
@@ -418,8 +421,24 @@ slim_packages() {
 	done
 }
 
+# keep_camera_module: a Try image keeps the v4l2loopback module DKMS built (the host camera) and drops what built it, the kernel headers
+# and v4l2loopback-dkms (about 330 MB). Removing the DKMS package removes its module, so the module is copied out first and put back in
+# the kernel's extra/ folder (depmod finds it there). A later kernel update inside the VM leaves the camera off until the next image.
+keep_camera_module() {
+	local ko kver keep="$mnt/var/tmp/v4l2loopback.keep" name pkgs=()
+	ko=$(cd "$mnt" && ls usr/lib/modules/*/updates/dkms/v4l2loopback.ko* 2>/dev/null | head -1 || true)
+	[[ -n "$ko" ]] || { echo "slim: no v4l2loopback module was built; nothing to keep"; return 0; }
+	kver=${ko#usr/lib/modules/}; kver=${kver%%/*}; name=${ko##*/}
+	cp "$mnt/$ko" "$keep" || return 1
+	for p in v4l2loopback-dkms linux-headers linux-aarch64-headers; do chroot_run pacman -Q "$p" >/dev/null 2>&1 && pkgs+=("$p"); done
+	echo "slim: removing ${pkgs[*]}, keeping the camera module ($name, kernel $kver)"
+	chroot_run pacman -Rns --noconfirm "${pkgs[@]}" >/dev/null || { rm -f "$keep"; return 1; }
+	install -D -m 644 "$keep" "$mnt/usr/lib/modules/$kver/extra/$name" && rm -f "$keep" || return 1
+	chroot_run depmod -a "$kver" || return 1
+}
+
 # The size report ($OUT/size-report.txt): the space used, the biggest packages and the biggest folders of the template home.
-# BUDGET_GB (default 8 for a Try image, 0 = no limit) fails the build when the image uses more, so it cannot grow unnoticed.
+# BUDGET_GB (default 6 for a Try image, 0 = no limit) fails the build when the image uses more, so it cannot grow unnoticed.
 size_report() {
 	local used_kb budget=${BUDGET_GB:-$(default_budget)} rep="$OUT/size-report.txt"
 	used_kb=$(df -k --output=used "$mnt" | tail -1 | tr -d ' ')
@@ -672,6 +691,8 @@ phase_screens() {
 	logger -t bxos-ci-tour "done"
 	T
 	chmod 755 "$mnt/usr/local/bin/bxos-ci-tour"
+	# the installs on first use (screens.py runs it as root after the tour)
+	install -D -m 755 "$SRC/try/factory/first-use-check.sh" "$mnt/usr/local/sbin/bxos-ci-first-use"
 	# the tour's lines reach the serial console (screens.py keeps it as serial.log)
 	install -d "$mnt/etc/systemd/journald.conf.d"
 	printf '[Journal]\nForwardToConsole=yes\nTTYPath=/dev/ttyS0\nMaxLevelConsole=info\n' > "$mnt/etc/systemd/journald.conf.d/bxos-ci.conf"

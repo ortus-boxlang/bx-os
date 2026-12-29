@@ -98,16 +98,16 @@ rm -rf "$tmp/srv/beta"; [[ "$(code "$binary" update check)" == 5 ]] || fail 'unr
 # system update: a snapshot first when snapper is there
 [[ "$(code "$binary" system update)" == 2 ]] || fail 'system update without --yes exits 2'
 : > "$LOG"; run "$binary" system update --yes >/dev/null
-[[ "$(sed -n 1p "$LOG")" == sudo\ snapper* ]] && grep -q 'sudo pacman -Syu --noconfirm' "$LOG" && grep -q 'yay -Sua --noconfirm' "$LOG" || fail "system update order: $(cat "$LOG")"
+[[ "$(sed -n 1p "$LOG")" == sudo\ snapper* ]] && grep -q 'sudo pacman -Syu --noconfirm' "$LOG" && grep -q 'yay -Sua --noconfirm --removemake' "$LOG" || fail "system update order: $(cat "$LOG")"
 # scopes: --repo is the snapshot and pacman only, --aur the snapshot and the AUR helper only, --all (the default) both
 : > "$LOG"; run "$binary" system update --repo --yes >"$tmp/o.txt" 2>&1 || fail "repo run: $(cat "$tmp/o.txt")"
 [[ "$(sed -n 1p "$LOG")" == sudo\ snapper* ]] && grep -q 'sudo pacman -Syu --noconfirm' "$LOG" && ! grep -q 'yay' "$LOG" || fail "system update --repo: $(cat "$LOG")"
 : > "$LOG"; run "$binary" system update --aur --yes >/dev/null
-[[ "$(sed -n 1p "$LOG")" == sudo\ snapper* ]] && grep -q 'yay -Sua --noconfirm' "$LOG" && ! grep -q 'pacman -Syu' "$LOG" || fail "system update --aur: $(cat "$LOG")"
+[[ "$(sed -n 1p "$LOG")" == sudo\ snapper* ]] && grep -q 'yay -Sua --noconfirm --removemake' "$LOG" && ! grep -q 'pacman -Syu' "$LOG" || fail "system update --aur: $(cat "$LOG")"
 : > "$LOG"; run "$binary" system update --all --yes >/dev/null
 grep -q 'pacman -Syu' "$LOG" && grep -q 'yay -Sua' "$LOG" || fail "system update --all: $(cat "$LOG")"
 : > "$LOG"; [[ "$(code "$binary" system update --repo)" == 2 ]] || fail 'a scoped plan without --yes exits 2'
-{ run "$binary" system update --aur --json || true; } | jq -e '.exit == 2 and .data.scope == "aur" and .data.snapshot == true and (.data.steps | length == 2) and .data.steps[1] == "yay -Sua --noconfirm"' >/dev/null || fail "aur plan json: $(run "$binary" system update --aur --json || true)"
+{ run "$binary" system update --aur --json || true; } | jq -e '.exit == 2 and .data.scope == "aur" and .data.snapshot == true and (.data.steps | length == 2) and .data.steps[1] == "yay -Sua --noconfirm --removemake"' >/dev/null || fail "aur plan json: $(run "$binary" system update --aur --json || true)"
 [[ -z "$(cat "$LOG")" ]] || fail "a plan ran something: $(cat "$LOG")"
 [[ "$(code "$binary" system update --repo --dry-run)" == 0 ]] || fail '--dry-run exits 0'
 [[ "$(code "$binary" system update --repo --aur --yes)" == 2 ]] || fail 'two scopes are a usage error'
@@ -120,7 +120,7 @@ if command -v yay >/dev/null; then :; else [[ "$c" == 4 ]] || fail "--aur withou
 # a helper that is paru is used
 printf '#!/usr/bin/env bash\necho "paru $*" >> "$LOG"\n' > "$tmp/nohelper/paru"; chmod +x "$tmp/nohelper/paru"
 : > "$LOG"; nh "$binary" system update --aur --yes >/dev/null 2>&1 || true
-if command -v yay >/dev/null; then :; else grep -q 'paru -Sua --noconfirm' "$LOG" || fail "paru as the helper: $(cat "$LOG")"; fi
+if command -v yay >/dev/null; then :; else grep -q 'paru -Sua --noconfirm --removemake' "$LOG" || fail "paru as the helper: $(cat "$LOG")"; fi
 # the install bundle (images and wallpapers): check says which part is old, apply updates it, a local bundle is kept
 b="$tmp/bundle"; mkdir -p "$b/bootstrap" "$tmp/srv/beta" "$tmp/home/.local/share/bxos"
 printf '#!/usr/bin/env bash\n# stub install.sh: the bundle stage records what it was given\n[[ "$1" == bundle && "$2" == --yes ]] || exit 2\nmkdir -p "$HOME/.local/share/bxos"\nprintf "{\\"source\\":\\"release\\",\\"sha256\\":\\"%%s\\",\\"version\\":\\"%%s\\"}\\n" "$BXOS_BUNDLE_SHA256" "$BXOS_BUNDLE_VERSION" > "$HOME/.local/share/bxos/bundle.json"\n' > "$b/bootstrap/install.sh"
@@ -165,10 +165,10 @@ echo "before all" > "$tmp/inst/bxos"; chmod +x "$tmp/inst/bxos"
 : > "$LOG"; [[ "$(code "$binary" update all)" == 2 ]] || fail 'update all without --yes exits 2'
 [[ "$(code "$binary" update all --dry-run)" == 0 ]] || fail 'update all --dry-run exits 0'
 j="$(run "$binary" update all --json || true)"
-jq -e '.exit == 2 and .data.snapshot == true and .data.install_yay == false and .data.update_binary == true and (.data.steps | length == 4) and (.data.steps[0] | startswith("sudo snapper create")) and .data.steps[2] == "yay -Sua --noconfirm" and (.data.steps[3] | startswith("replace "))' <<<"$j" >/dev/null || fail "update all plan json: $j"
+jq -e '.exit == 2 and .data.snapshot == true and .data.install_yay == false and .data.update_binary == true and (.data.steps | length == 4) and (.data.steps[0] | startswith("sudo snapper create")) and .data.steps[2] == "yay -Sua --noconfirm --removemake" and (.data.steps[3] | startswith("replace "))' <<<"$j" >/dev/null || fail "update all plan json: $j"
 [[ -z "$(cat "$LOG")" ]] || fail "an update all plan ran something: $(cat "$LOG")"
 run "$binary" update all --yes >"$tmp/all.txt" 2>&1 || fail "update all: $(cat "$tmp/all.txt")"
-[[ "$(sed -n 1p "$LOG")" == "sudo snapper create --description before bxos update all" && "$(sed -n 2p "$LOG")" == "sudo pacman -Syu --noconfirm" && "$(sed -n 3p "$LOG")" == "yay -Sua --noconfirm" ]] || fail "update all order: $(cat "$LOG")"
+[[ "$(sed -n 1p "$LOG")" == "sudo snapper create --description before bxos update all" && "$(sed -n 2p "$LOG")" == "sudo pacman -Syu --noconfirm" && "$(sed -n 3p "$LOG")" == "yay -Sua --noconfirm --removemake" ]] || fail "update all order: $(cat "$LOG")"
 grep -q 'all build' "$tmp/inst/bxos" && grep -q 'before all' "$tmp/inst/bxos.previous" || fail 'update all replaced the program last and kept the old one'
 grep -q '\[4/4\]' "$tmp/all.txt" || fail "update all counts its steps: $(cat "$tmp/all.txt")"
 run "$binary" update all --yes | grep -q 'already on the latest' || fail 'update all says BxOS is current'
@@ -192,9 +192,9 @@ SUDO
 	chmod +x "$tmp/nohelper/pacman" "$tmp/nohelper/sudo"
 	nha() { env HOME="$tmp/home" BXOS_PUBKEY_FILE=none BXOS_CONFIG_HOME="$tmp/cfg" BXOS_BASE_URL=http://fake BXOS_SELF="$tmp/inst/bxos" PATH="$tmp/nohelper:$PATH" LOG="$LOG" "$@"; }
 	j="$(nha "$binary" update all --json || true)"
-	jq -e '.data.install_yay == true and (.data.steps[0] | startswith("install yay")) and .data.steps[3] == "yay -Sua --noconfirm"' <<<"$j" >/dev/null || fail "update all plans yay: $j"
+	jq -e '.data.install_yay == true and (.data.steps[0] | startswith("install yay")) and .data.steps[3] == "yay -Sua --noconfirm --removemake"' <<<"$j" >/dev/null || fail "update all plans yay: $j"
 	: > "$LOG"; nha "$binary" update all --yes >/dev/null 2>&1 || fail "update all with yay installed first: $(cat "$LOG")"
-	[[ "$(sed -n 1p "$LOG")" == "sudo pacman -S --needed --noconfirm yay" ]] && grep -q '^yay -Sua --noconfirm' "$LOG" || fail "update all installed yay, then used it: $(cat "$LOG")"
+	[[ "$(sed -n 1p "$LOG")" == "sudo pacman -S --needed --noconfirm yay" ]] && grep -q '^yay -Sua --noconfirm --removemake' "$LOG" || fail "update all installed yay, then used it: $(cat "$LOG")"
 fi
 
 # the launcher layout: BXOS_SELF is the `bxos` launcher script; an update replaces the program next to it (bxos-native), never the launcher

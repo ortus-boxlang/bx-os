@@ -10,7 +10,7 @@ ok() { "$@" >/dev/null 2>&1 || fail "expected to pass: $*"; }
 no() { "$@" >/dev/null 2>&1 && fail "expected to be refused: $*"; return 0; }
 
 [[ "$(load init_command)" == "bxos init --defaults --edition=try --yes" ]] || fail 'the default edition is try'
-[[ "$(load default_budget)" == 8 ]] || fail 'a Try image keeps the 8 GB budget'
+[[ "$(load default_budget)" == 6 ]] || fail 'a Try image keeps the 6 GB budget'
 [[ "$(load target_name)" == "$tmp/bxos-try-$(uname -m).img" ]] || fail "the default target is the image file: $(load target_name)"
 ok load check_inputs
 # the installer passes an OUT that does not exist yet (/var/log/bxos-installer on the live ISO); the factory creates it
@@ -19,6 +19,21 @@ ok load check_inputs
 [[ "$(EDITION=iso load init_command)" == "bxos init --defaults --yes" ]] || fail 'the iso edition runs the full init'
 [[ "$(EDITION=iso load default_budget)" == 0 ]] || fail 'the iso edition has no size budget'
 no env EDITION=server bash -c "$(declare -f load); root=$root tmp=$tmp; load check_inputs"
+# keep_camera_module (a Try image): the DKMS module is copied out, the headers and v4l2loopback-dkms are removed, the module goes back
+# in the kernel's extra/ folder and depmod runs; chroot_run is stubbed (it logs, and the fake pacman remove deletes the DKMS module)
+cam="$tmp/cam"; mkdir -p "$cam/usr/lib/modules/6.18.1-arch1-1/updates/dkms" "$cam/var/tmp"; echo module > "$cam/usr/lib/modules/6.18.1-arch1-1/updates/dkms/v4l2loopback.ko.zst"
+(FACTORY_LIB=1 SRC="$root" OUT="$tmp" . "$root/try/factory/build-image.sh"; mnt=$cam
+	chroot_run() { echo "$*" >> "$tmp/cam.log"; case "$1 $2" in "pacman -Q") [[ "$3" != linux-aarch64-headers ]] ;; "pacman -Rns") rm -rf "$mnt/usr/lib/modules/6.18.1-arch1-1/updates" ;; esac; }
+	keep_camera_module >/dev/null) || fail 'keep_camera_module failed'
+grep -qx 'pacman -Rns --noconfirm v4l2loopback-dkms linux-headers' "$tmp/cam.log" || fail "the headers and dkms are removed: $(cat "$tmp/cam.log")"
+grep -qx 'depmod -a 6.18.1-arch1-1' "$tmp/cam.log" || fail "depmod runs for the kernel: $(cat "$tmp/cam.log")"
+[[ "$(cat "$cam/usr/lib/modules/6.18.1-arch1-1/extra/v4l2loopback.ko.zst" 2>/dev/null)" == module && ! -e "$cam/var/tmp/v4l2loopback.keep" ]] || fail 'the camera module is kept in extra/'
+# no module built (no camera support): nothing is removed
+cam2="$tmp/cam2"; mkdir -p "$cam2/usr/lib/modules"; : > "$tmp/cam2.log"
+(FACTORY_LIB=1 SRC="$root" OUT="$tmp" . "$root/try/factory/build-image.sh"; mnt=$cam2; chroot_run() { echo "$*" >> "$tmp/cam2.log"; }; keep_camera_module >/dev/null) || fail 'keep_camera_module without a module failed'
+[[ ! -s "$tmp/cam2.log" ]] || fail "nothing is removed without a module: $(cat "$tmp/cam2.log")"
+# the Rust toolchain is left for first use: install.sh and init run with the edition and without rustup's auto-install
+grep -q 'BXOS_EDITION="$EDITION" RUSTUP_AUTO_INSTALL=0' "$root/try/factory/build-image.sh" || fail 'as_build passes the edition and turns off the rustup auto-install'
 export BLOCKS="/dev/vdb1 /dev/mapper/bxos-root"
 ok env TARGET=disk ESP_DEV=/dev/vdb1 ROOT_DEV=/dev/mapper/bxos-root EDITION=iso bash -c "$(declare -f blocks); root=$root tmp=$tmp; blocks check_inputs"
 [[ "$(TARGET=disk ESP_DEV=/dev/vdb1 ROOT_DEV=/dev/mapper/bxos-root blocks target_name)" == "/dev/mapper/bxos-root (boot /dev/vdb1)" ]] || fail 'a disk target names its partitions'

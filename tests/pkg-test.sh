@@ -63,13 +63,13 @@ run "$binary" pkg info hyprshot-git --json | jq -e '.data.source == "aur" and .d
 # install: a plan until --yes; repo with pacman, AUR with yay; installed ones skipped; unknown exits 4
 [[ "$(code "$binary" pkg install ripgrep hyprshot-git)" == 2 ]] || fail 'plan exits 2'
 plan="$(run "$binary" pkg install ripgrep hyprshot-git || true)"
-[[ "$plan" == *"sudo pacman -S --needed --noconfirm ripgrep"* && "$plan" == *"yay -S --needed --noconfirm hyprshot-git"* && "$plan" == *"yay -G NAME"* ]] || fail "plan text: $plan"
+[[ "$plan" == *"sudo pacman -S --needed --noconfirm ripgrep"* && "$plan" == *"yay -S --needed --noconfirm --removemake hyprshot-git"* && "$plan" == *"yay -G NAME"* ]] || fail "plan text: $plan"
 ! inst ripgrep || fail 'the plan installed something'
 run "$binary" pkg install ripgrep hyprshot-git --dry-run --json | jq -e '.dry_run and (.data.packages | map(.source) == ["repo","aur"])' >/dev/null || fail 'dry run json'
 [[ "$(code "$binary" pkg install nope-nope --yes)" == 4 ]] || fail 'unknown package exits 4'
 run "$binary" pkg install ripgrep hyprshot-git --yes --json | jq -e '.ok and (.data.done | length == 2)' >/dev/null || fail 'install --yes'
 inst ripgrep && inst hyprshot-git || fail 'installed'
-grep -q '^yay -S --needed --noconfirm hyprshot-git' "$LOG" || fail 'yay used for the AUR'
+grep -q '^yay -S --needed --noconfirm --removemake hyprshot-git' "$LOG" || fail 'yay used for the AUR'
 run "$binary" pkg install ripgrep --yes | grep -q 'already installed' || fail 'installed ones are skipped'
 [[ "$(FAKE_UID=0 code "$binary" pkg install some-aur --aur --yes)" == 4 ]] || fail 'AUR never as root'
 run "$binary" pkg installed --explicit --json | jq -e '.data.packages | map(.name) | index("ripgrep") != null' >/dev/null || fail 'installed list'
