@@ -24,7 +24,7 @@ SKIP_DIRS = {".git", ".cache", "artifacts", "dist", "node_modules", "site", "tar
 # src/resources and tests/resources only hold links to folders formatted on their own
 # assets/mpv is third-party code (uosc, thumbfast) copied unchanged, so it keeps its upstream layout
 SKIP_PATHS = {os.path.join("src", "resources"), os.path.join("tests", "resources"), os.path.join("assets", "mpv")}
-CODE = {".bx", ".bxs", ".bxm", ".cfc", ".cfm", ".js", ".lua", ".luau", ".py", ".sh", ".bash", ".zsh", ".fish",
+CODE = {".bxm", ".cfc", ".cfm", ".js", ".lua", ".luau", ".py", ".sh", ".bash", ".zsh", ".fish",
 		".toml", ".script", ".plymouth", ".service", ".desktop", ".conf", ".css", ".html"}
 KEEP_INDENT = {".md", ".yml", ".yaml", ".txt", ".pub", ".svg"}
 SHELLS = ("sh", "bash", "zsh", "dash")
