@@ -1,4 +1,4 @@
-// The BxOS Noctalia plugin bxos/live (COMMAND-CONTRACT 13.92): the live USB's Welcome card and the Install BxOS bar button. Files, a
+// The BxOS Noctalia plugin bxos/live (COMMAND-CONTRACT 13.92): the live USB's Welcome card, the Install BxOS bar button and the installer pages. Files, a
 // structural check of the Luau and the commands it runs. Run from src/: (cd src && matchbox ../tests/plugin_live_test.bxs)
 testkit = new lib.Check( "live plugin" );
 root = expandPath( "../src/resources/templates/noctalia-plugins" );
@@ -59,6 +59,7 @@ testkit.check( "no em dash in any file", ok );
 bar = textOf( "live/bar_install.luau" );
 testkit.check( "bar: reads live status, shown only on the live system while no install runs", find( '{ "live", "status", "--json" }', bar ) && find( "d.live == true", bar ) && find( "d.installer_running == true", bar ) && find( "if not live then", bar ) );
 testkit.check( "bar: click runs live install, right click opens the Welcome card", find( '{ "live", "install" }', bar ) && find( 'noctalia.togglePanel("bxos/live:welcome")', bar ) );
+testkit.check( "bar: during an install the click opens the pages too (no running guard)", find( "if live then", bar ) && !find( "not running", bar ) );
 wel = textOf( "live/welcome.luau" );
 testkit.check( "welcome: the choice, the keyboard and accessibility views", find( "choiceView", wel ) && find( "keyboardView", wel ) && find( "accessView", wel ) );
 testkit.check( "welcome: the mockup's words", find( "You're running BxOS live from the USB stick. Nothing on this computer has changed.", wel ) && find( '"Try BxOS"', wel ) && find( '"Install BxOS"', wel ) && find( "Your choices are shown before anything changes.", wel ) );
@@ -69,11 +70,46 @@ testkit.check( "welcome: a keyboard picked runs input layouts ID", find( '{ "inp
 testkit.check( "welcome: the accessibility switches the installer keeps", find( '"text-size"', wel ) && find( '"contrast"', wel ) && find( '"pointer-size"', wel ) && find( '"zoom"', wel ) && find( '"reduce-motion"', wel ) && find( '"screen-reader"', wel ) && find( '"keyboard", v and "on" or "off"', wel ) );
 testkit.check( "welcome: the online dot", find( "s.online == true", wel ) && find( '"Connected"', wel ) );
 testkit.check( "the panel runs no shell and no sudo itself", find( "os.execute", wel ) == 0 && find( "sudo", wel ) == 0 && find( "os.execute", bar ) == 0 );
+
+// ---- the installer pages (I6-4) ----
+testkit.check( "manifest: the floating installer panel that stays until closed", find( 'id = "installer"', manifest ) && find( 'entry = "installer.luau"', manifest ) && find( "width = 1000", manifest ) );
+inst = textOf( "live/installer.luau" );
+live = new bxos.models.live.Live();
+ok = true;
+for ( id in live.pages() ) if ( !find( '"' & id & '"', inst ) && !find( id & " = ", inst ) ) { ok = false; println( "  no page " & id ); }
+testkit.check( "installer: a view for every page id live install --page takes", ok );
+ok = true;
+for ( words in [ "Language and keyboard", "Connect to the internet", "No internet connection", "Where should BxOS go?", "Nothing is changed until you press Install on the Summary page.", "Erase the disk and install BxOS", "Choose partitions", "Keep your files safe", "Encryption is on by default.", "A recovery key is made for you. The last page shows it as a QR code.", "Who will use this computer?", "Make it yours", "Ready to install", "Check your choices. Nothing has changed yet.", "Plug in your computer first", "Install on battery anyway", "Installing BxOS", "BxOS is installed", "Secure from the first boot", "Restart now", "Keep exploring", "The install stopped", "Where it stopped", "Save the log", "Report the problem", "Get help", "Back to the live desktop", "Checking this computer", "Keep trying BxOS live", "Install anyway", "On a Mac with an Apple chip?", "Install without internet", "These stay on in the installer and carry over to your installed BxOS." ] ) {
+	if ( !find( words, inst ) ) { ok = false; println( "  missing: " & words ); }
+}
+testkit.check( "installer: the mockups' words", ok );
+testkit.check( "installer: the side list of the mockups", find( 'title = "Language"', inst ) && find( 'title = "Network"', inst ) && find( 'title = "Disk"', inst ) && find( 'title = "Encryption"', inst ) && find( 'title = "Account"', inst ) && find( 'title = "Summary"', inst ) && find( 'title = "Install"', inst ) );
+testkit.check( "installer: root commands only through the live sudo rule, by full path and never asking", find( 'local BXOS_ROOT = "/usr/local/bin/bxos"', inst ) && find( '{ "sudo", "-n", BXOS_ROOT }', inst ) && find( "sudo -n ]] .. BXOS_ROOT", inst ) );
+testkit.check( "installer: the root calls are hardware, disks, plan, recovery-key, log and auto", find( '{ "installer", "hardware" }', inst ) && find( '{ "installer", "disks" }', inst ) && find( '{ "installer", "plan", "--answers=" .. f }', inst ) && find( '"installer", "recovery-key", "--qr="', inst ) && find( '{ "installer", "log", "--save=/home/live" }', inst ) );
+testkit.check( "installer: install runs auto on the private folder, removes the secrets, never powers off, outlives the panel", find( 'installer auto --source="$1" --remove-secrets --no-poweroff --json', inst ) && find( '"setsid", "-f", "sh", "-c"', inst ) && find( 'rm -f -- "$1/password" "$1/passphrase" "$1/policy.json"', inst ) && find( '"event":"exit"', inst ) );
+testkit.check( "installer: the private folder is 700 and its files 600 before auto reads them", find( "umask 077; mkdir -p", inst ) && find( 'chmod 700 "$1"', inst ) && find( 'chmod 600 "$1"/*', inst ) );
+testkit.check( "installer: the answers checked as you go, without secrets (check runs as the live user)", find( '"installer", "check", "--answers=" .. f', inst ) && find( 'password_file = "/run/bxos-installer/user-pass"', inst ) && !find( "password = secret", inst ) );
+testkit.check( "installer: the guess for the language (time zone and keyboard) unless picked", find( '"--language=" .. language', inst ) && find( "not touched.timezone", inst ) && find( "not touched.keyboard", inst ) );
+testkit.check( "installer: the live keyboard and accessibility follow the pages", find( '{ "input", "layouts", id }', inst ) && find( '{ "accessibility", verb, value }', inst ) );
+testkit.check( "installer: Wi-Fi joined with a password file, never on the command line", find( '"--password-file=" .. f', inst ) && find( "noctalia.removeFile(f)", inst ) );
+testkit.check( "installer: Report and Get help as QR codes (no browser on the live system)", find( 'REPORT_URL = "https://github.com/ortus-boxlang/bx-os/issues/new"', inst ) && find( 'HELP_URL = "https://bxos.boxlang.io"', inst ) && find( '{ bxos.command(), "qr", url, "--out=" .. png, "--json" }', inst ) );
+testkit.check( "installer: offline install only when the USB stick can do it", find( "hw.offline_available == true", inst ) && find( "answers.offline = true", inst ) );
+testkit.check( "installer: a reload during the install comes back to Installing", find( 'writeProgress({ phase = "installing"', inst ) && find( 'prog.phase == "installing"', inst ) );
+testkit.check( "installer: the demo follows the open request and fills made-up data (Sam Demo)", find( '"/bxos/installer-open.json"', inst ) && find( 'name = "Sam Demo"', inst ) && find( "req.at ~= requestAt", inst ) );
+testkit.check( "installer: the tour is not offered until it exists", !find( "Take the tour", inst ) );
+testkit.check( "installer: the passwords leave memory when the panel closes (kept only while Try again may need them)", find( 'secret = { password = "", password2 = "", passphrase = "", passphrase2 = "" }', inst ) );
 // every verb the plugin runs is in the CLI's usage text
 spec = new bxos.models.help.CommandSpec();
 ok = true;
-for ( pair in [ [ "live", "live install" ], [ "live", "live [status]" ], [ "input", "input layouts" ], [ "accessibility", "accessibility text-size" ], [ "accessibility", "accessibility pointer-size" ], [ "accessibility", "accessibility screen-reader" ], [ "accessibility", "accessibility keyboard" ] ] ) {
+for ( pair in [ [ "live", "live install" ], [ "live", "live [status]" ], [ "input", "input layouts" ], [ "accessibility", "accessibility text-size" ], [ "accessibility", "accessibility pointer-size" ], [ "accessibility", "accessibility screen-reader" ], [ "accessibility", "accessibility keyboard" ], [ "accessibility", "accessibility [status]" ], [ "accessibility", "accessibility contrast" ], [ "accessibility", "accessibility reduce-motion" ], [ "accessibility", "accessibility zoom" ], [ "network", "network [status]" ], [ "network", "network list [--rescan]" ], [ "network", "network join SSID [--password-file=FILE]" ], [ "qr", "qr TEXT [--out=FILE.png]" ], [ "live", "live install [--page=ID] [--demo] [--cycle=SECONDS]" ] ] ) {
 	if ( !find( pair[ 2 ], spec.usage( pair[ 1 ] ) ) ) { ok = false; println( "  " & pair[ 1 ] & " usage lacks: " & pair[ 2 ] ); }
 }
-testkit.check( "the CLI knows every verb the card and the bar run", ok );
+testkit.check( "the CLI knows every verb the card, the bar and the installer pages run", ok );
+// the installer family has no cli.json entry: the flags are the commands' own
+function flagNames( cmd ) { return ( cmd.describe().flags ?: [] ).map( function( f ) { return f.name; } ).toList(); }
+ok = true;
+for ( pair in [ [ new bxos.commands.installer.Plan(), "answers" ], [ new bxos.commands.installer.Check(), "answers" ], [ new bxos.commands.installer.Log(), "save" ], [ new bxos.commands.installer.Locales(), "language" ], [ new bxos.commands.installer.RecoveryKey(), "qr" ], [ new bxos.commands.installer.Auto(), "source,remove-secrets,no-poweroff" ] ] ) {
+	for ( want in listToArray( pair[ 2 ] ) ) if ( !listFind( flagNames( pair[ 1 ] ), want ) ) { ok = false; println( "  a command lacks the flag " & want ); }
+}
+testkit.check( "the installer commands the pages run take the flags they pass", ok );
 testkit.done( "all passed" );

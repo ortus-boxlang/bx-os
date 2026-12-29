@@ -1,6 +1,7 @@
 --!nonstrict
--- The Install BxOS bar button on the live system. Reads `bxos live status --json` every 15 seconds: hidden off the live system and while an
--- install runs (installer_running). Click runs `bxos live install`; right click opens the Welcome card.
+-- The Install BxOS bar button on the live system. Reads `bxos live status --json` every 15 seconds: hidden off the live system, Installing
+-- while an install runs (installer_running). Click runs `bxos live install`, which opens the installer pages (during an install they show
+-- how far it is); right click opens the Welcome card.
 local bxos = require("./bxos.luau")
 
 local live = false
@@ -17,7 +18,7 @@ local function draw()
 			ui.glyph({ name = "loader-2", size = 16, color = "on_surface_variant" }),
 			ui.label({ text = "Installing", fontSize = 12, fontWeight = "bold", color = "on_surface_variant" }),
 		}))
-		barWidget.setTooltip("BxOS is being installed")
+		barWidget.setTooltip("BxOS is being installed. Click to see how far it is.")
 		return
 	end
 	barWidget.render(ui.row({ gap = 6, align = "center", paddingH = 12, paddingV = 4, radius = 10, fill = "primary" }, {
@@ -42,7 +43,7 @@ function update()
 end
 
 function onClick()
-	if live and not running then
+	if live then
 		bxos.run({ "live", "install" })
 	end
 end

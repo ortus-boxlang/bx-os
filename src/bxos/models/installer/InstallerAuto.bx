@@ -87,14 +87,15 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * Reads the three answer files from a folder.
+	 * Reads the answer files from a folder: the answers, the password, the passphrase and a team policy.
 	 *
 	 * @param folder The folder, as a real path (under root already where that applies).
 	 * @param answers The answers file's name in it.
 	 * @param password The password file's name in it.
 	 * @param passphrase The passphrase file's name in it.
 	 *
-	 * @return A struct { found, answers, password, passphrase }: found is true when the answers file has text.
+	 * @return A struct { found, answers, password, passphrase, policy }: found is true when the answers file has text; policy is the
+	 *   text of policy.json, or "".
 	 */
 	struct function readFolder( required string folder, string answers = "answers.json", string password = "password", string passphrase = "passphrase" ) {
 		var text = readText( arguments.folder & "/" & arguments.answers );
@@ -102,8 +103,43 @@ class extends="bxos.core.BaseModel" {
 			found: len( trim( text ) ) > 0,
 			answers: text,
 			password: readText( arguments.folder & "/" & arguments.password ),
-			passphrase: readText( arguments.folder & "/" & arguments.passphrase )
+			passphrase: readText( arguments.folder & "/" & arguments.passphrase ),
+			policy: readText( arguments.folder & "/policy.json" )
 		};
+	}
+
+	/**
+	 * Deletes the secret files of a --source folder once they are staged (--remove-secrets): the password, the passphrase and the policy.
+	 *
+	 * @param folder The --source folder.
+	 *
+	 * @return The paths deleted.
+	 */
+	array function removeSourceSecrets( required string folder ) {
+		var gone = [];
+		for ( var name in [ "password", "passphrase", "policy.json" ] ) {
+			var path = arguments.folder & "/" & name;
+			try { if ( fileExists( path ) ) { fileDelete( path ); gone.append( path ); } } catch ( any ignored ) {}
+		}
+		return gone;
+	}
+
+	/**
+	 * The file the demo request is written to, for the live session (world readable).
+	 *
+	 * @return /run/bxos-demo.json.
+	 */
+	string function demoFile() { return "/run/bxos-demo.json"; }
+
+	/**
+	 * Reads a demo request QEMU gave through fw_cfg (opt/bxos/demo): the CI screenshots of the installer pages.
+	 *
+	 * @return The demo's name (pages), or "" when there is none or it is not one BxOS knows.
+	 */
+	string function demoRequest() {
+		variables.proc.exec( [ "modprobe", "qemu_fw_cfg" ], 20 );
+		var name = trim( readText( at( fwCfgDir() ) & "/demo/raw" ) );
+		return name == "pages" ? name : "";
 	}
 
 	/**
@@ -217,6 +253,15 @@ class extends="bxos.core.BaseModel" {
 			if ( !writeSecret( passphraseFile, passphrase & char( 10 ) ) ) return { ok: false, message: "could not write " & passphraseFile, answers_file: "" };
 			data.encryption.passphrase_file = passphraseFile;
 		}
+		if ( len( trim( arguments.found.policy ?: "" ) ) ) {
+			if ( !isStruct( data.extras ?: "" ) ) data.extras = {};
+			var policyFile = secretDir() & "/auto-policy.json";
+			if ( !writeSecret( policyFile, arguments.found.policy ) ) return { ok: false, message: "could not write " & policyFile, answers_file: "" };
+			data.extras.policy_file = policyFile;
+		} else if ( isStruct( data.extras ?: "" ) ) {
+			// a policy path in the given answers is never used: the policy comes with them as policy.json, or there is none
+			structDelete( data.extras, "policy_file" );
+		}
 		var answersFile = secretDir() & "/auto-answers.json";
 		if ( !writeSecret( answersFile, jsonSerialize( data ) ) ) return { ok: false, message: "could not write " & answersFile, answers_file: "" };
 		return { ok: true, message: "", answers_file: answersFile };
@@ -280,7 +325,7 @@ class extends="bxos.core.BaseModel" {
 	 */
 	array function removeStaged() {
 		var gone = [];
-		for ( var name in [ "auto-password", "auto-passphrase", "auto-answers.json" ] ) {
+		for ( var name in [ "auto-password", "auto-passphrase", "auto-policy.json", "auto-answers.json" ] ) {
 			var path = secretDir() & "/" & name;
 			try { if ( fileExists( at( path ) ) ) { fileDelete( at( path ) ); gone.append( path ); } } catch ( any ignored ) {}
 		}
@@ -297,22 +342,42 @@ class extends="bxos.core.BaseModel" {
 	/**
 	 * Finds the answers and installs from them.
 	 *
-	 * @param source A folder with answers.json, password and passphrase ("" to look at fw_cfg and then a BXOS-AUTO disk).
+	 * @param source A folder with answers.json, password, passphrase and policy.json ("" to look at fw_cfg and then a BXOS-AUTO disk).
 	 * @param listener Called with each step event, as InstallerApply's listener ("" for none).
 	 * @param dry True to show the plan the answers give and change nothing (--dry-run).
+	 * @param removeSecrets True to delete the source folder's password, passphrase and policy once they are staged (--remove-secrets).
 	 *
-	 * @return The outcome: ok with data { found: false } when there were no answers; usage (exit 2) for bad answers; the plan when dry;
-	 *         otherwise what InstallerApply returned, with data.found, data.source and, after a good install, data.boot_entries.
+	 * @return The outcome: ok with data { found: false } when there were no answers, or { found: false, demo } after a demo request;
+	 *         usage (exit 2) for bad answers; the plan when dry; otherwise what InstallerApply returned, with data.found, data.source and,
+	 *         after a good install, data.boot_entries.
 	 */
-	function auto( string source = "", listener = "", boolean dry = false ) {
+	function auto( string source = "", listener = "", boolean dry = false, boolean removeSecrets = false ) {
+		if ( !len( arguments.source ) ) {
+			var demo = demoRequest();
+			if ( len( demo ) ) {
+				try {
+					fileWrite( at( demoFile() ), jsonSerialize( { demo: demo } ) & char( 10 ) );
+					variables.proc.exec( [ "chmod", "644", at( demoFile() ) ], 10 );
+				} catch ( any e ) {
+					return variables.out.failed( "could not write " & demoFile() & ": " & e.message );
+				}
+				return variables.out.say( "ok", { found: false, source: "", demo: demo }, false, [ "A demo of the installer pages was asked for: nothing is installed." ] );
+			}
+		}
 		var found = locate( arguments.source );
+		if ( arguments.removeSecrets && len( arguments.source ) && !found.found ) removeSourceSecrets( arguments.source );
 		if ( !found.found ) {
 			if ( len( arguments.source ) ) return variables.out.usage( "no answers.json in " & arguments.source );
 			return variables.out.say( "ok", { found: false, source: "" }, false, [ "No install answers (fw_cfg or a " & variables.LABEL & " disk): nothing to do." ] );
 		}
 		var result = {};
 		try {
-			var staged = stage( found );
+			var staged = {};
+			try {
+				staged = stage( found );
+			} finally {
+				if ( arguments.removeSecrets && len( arguments.source ) ) removeSourceSecrets( arguments.source );
+			}
 			if ( !staged.ok ) return variables.out.usage( staged.message );
 			result = new bxos.models.installer.InstallerApply( variables.runner, variables.root, variables.env ).apply( at( staged.answers_file ), !arguments.dry, arguments.listener, arguments.dry );
 		} finally {

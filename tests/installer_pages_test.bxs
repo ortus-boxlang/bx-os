@@ -117,6 +117,15 @@ built = loc.build( [ "es_ES", "en_US" ], { es_ES: "Spanish (Spain)", en_US: "" }
 testkit.check( "locales: languages by name, the id when there is no name", built.languages[ 1 ].id == "en_US" && built.languages[ 1 ].name == "en_US" && built.languages[ 2 ].name == "Spanish (Spain)" );
 testkit.check( "locales: keyboards carry their layout and variant", built.keyboards.len() == 2 && built.keyboards[ 2 ].id == "us-intl" && built.keyboards[ 2 ].variant == "intl" );
 testkit.check( "locales: time zones sorted", built.timezones.toList() == "Europe/Madrid,UTC" );
+guessTab = "#comment" & nl & "CH,DE	+4723+00832	Europe/Zurich	Swiss time" & nl & "US	+404251-0740023	America/New_York	Eastern (most areas)" & nl & "US	+415100-0873900	America/Chicago	Central" & nl & "ES	+4024-00341	Europe/Madrid	Spain (mainland)" & nl;
+testkit.check( "locales guess: the language's country", loc.countryOf( "en_US.UTF-8" ) == "US" && loc.countryOf( "sr_RS@latin" ) == "RS" && loc.countryOf( "C.UTF-8" ) == "" );
+g1 = loc.guess( "en_US.UTF-8", guessTab, [ "us", "de", "es" ] );
+testkit.check( "locales guess: en_US is the first US zone and the us keyboard", g1.timezone == "America/New_York" && g1.keyboard == "us" );
+g2 = loc.guess( "de_DE.UTF-8", guessTab, [ "us", "de", "es" ] );
+testkit.check( "locales guess: a zone shared by countries (CH,DE), the de keyboard", g2.timezone == "Europe/Zurich" && g2.keyboard == "de" );
+g3 = loc.guess( "pt_BR.UTF-8", guessTab, [ "us" ] );
+testkit.check( "locales guess: an unknown country is UTC and the us keyboard", g3.timezone == "UTC" && g3.keyboard == "us" );
+testkit.check( "locales guess: no country (C.UTF-8) and no zone table", loc.guess( "C.UTF-8" ).timezone == "UTC" && loc.guess( "es_ES.UTF-8" ).timezone == "UTC" );
 answers = { "timedatectl list-timezones": { code: 0, out: "Africa/Abidjan" & nl & "UTC" & nl } };
 testkit.check( "locales: time zones from timedatectl", loc.timezones().toList() == "Africa/Abidjan,UTC" );
 answers = {};
@@ -207,6 +216,33 @@ testkit.check( "log --save: the log and the factory logs are copied into a dated
 testkit.check( "log --save: not onto the live USB stick", lg.logCommand( "/run/archiso/bootmnt" ).code == "usage" );
 testkit.check( "log --save: a folder that is not there", lg.logCommand( "/run/media/live/GONE" ).code == "usage" && lg.logCommand( "relative/dir" ).code == "usage" );
 testkit.check( "log: no log yet", new bxos.models.installer.InstallerLog( runner, testkit.tmp() ).logCommand().data.exists == false );
+
+// the installer pages run these through sudo: what they write goes to the live user
+rkCalls = [];
+rkRunner = function( argv, timeout ) {
+	rkCalls.append( argv.toList( " " ) );
+	return { exitCode: 0, timeout: false, output: "" };
+};
+sudoEnv = new bxos.util.Env( { SUDO_UID: "1000", SUDO_GID: "1000" } );
+lgSudo = new bxos.models.installer.InstallerLog( rkRunner, logRoot, sudoEnv );
+savedSudo = lgSudo.logCommand( "/run/media/live/USB" );
+testkit.check( "log --save through sudo: the copy is given to the live user", savedSudo.code == "ok" && rkCalls.filter( function( c ) { return find( "chown -R 1000:1000 -- " & logRoot & savedSudo.data.saved_to, c ); } ).len() == 1 );
+rkCalls.clear();
+new bxos.models.installer.InstallerLog( rkRunner, logRoot, new bxos.util.Env( { SUDO_UID: "", SUDO_GID: "" } ) ).logCommand( "/run/media/live/USB" );
+testkit.check( "log --save as root without sudo: nothing chowned", rkCalls.filter( function( c ) { return find( "chown", c ); } ).len() == 0 );
+
+// ---- installer recovery-key ----
+rkRoot = machine( { "/run/bxos-installer/recovery-key": "abcdef-ghijkl-mnopqr" & nl, "/run/user/1000/bxos/.keep": "" } );
+rk = new bxos.models.installer.InstallerLog( rkRunner, rkRoot, sudoEnv );
+rkCalls.clear();
+plain = rk.recoveryKeyCommand();
+testkit.check( "recovery-key: the key, nothing run", plain.code == "ok" && plain.data.present && plain.data.key == "abcdef-ghijkl-mnopqr" && plain.data.qr == "" && rkCalls.len() == 0 );
+withQr = rk.recoveryKeyCommand( "/run/user/1000/bxos/recovery.png" );
+testkit.check( "recovery-key --qr: qrencode reads the key file (the key never on a command line), the PNG goes to the live user", withQr.code == "ok" && withQr.data.qr == "/run/user/1000/bxos/recovery.png" && rkCalls.filter( function( c ) { return find( "qrencode", c ) && find( rkRoot & "/run/bxos-installer/recovery-key", c ); } ).len() == 1 && rkCalls.filter( function( c ) { return find( "abcdef", c ); } ).len() == 0 && rkCalls.filter( function( c ) { return find( "chown 1000:1000 -- " & rkRoot & "/run/user/1000/bxos/recovery.png", c ); } ).len() == 1 );
+testkit.check( "recovery-key --qr: a relative path or a missing folder is exit 2", rk.recoveryKeyCommand( "recovery.png" ).code == "usage" && rk.recoveryKeyCommand( "/nowhere/recovery.png" ).code == "usage" && rk.recoveryKeyCommand( "/run/user/1000/../x.png" ).code == "usage" );
+testkit.check( "recovery-key: none made (or a restart since) is present false, exit 0", new bxos.models.installer.InstallerLog( rkRunner, testkit.tmp(), sudoEnv ).recoveryKeyCommand().data.present == false );
+failRunner = function( argv, timeout ) { return { exitCode: 1, timeout: false, output: "qrencode: not found" }; };
+testkit.check( "recovery-key --qr: qrencode failing is exit 6", new bxos.models.installer.InstallerLog( failRunner, rkRoot, sudoEnv ).recoveryKeyCommand( "/run/user/1000/bxos/recovery.png" ).code == "failed" );
 
 // ---- tour ----
 tourFile = testkit.tmp() & "/bxos/tour.json";

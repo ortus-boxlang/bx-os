@@ -4,7 +4,8 @@
  *
  *   status    { live, installer_running, medium, offline_available, online, keyboard }
  *   welcome   opens the Welcome card (the Noctalia panel bxos/live:welcome); with boot, once per boot and after Noctalia is ready
- *   install   what Install BxOS runs: for now a terminal with `sudo bxos installer hardware` (the installer pages come in I6-4)
+ *   install   what Install BxOS runs: opens the installer pages (the Noctalia panel bxos/live:installer), at a page, as a demo, or every
+ *             page in turn for the screenshots (cycle)
  */
 class extends="bxos.core.BaseModel" {
 	/**
@@ -130,7 +131,7 @@ class extends="bxos.core.BaseModel" {
 	 *
 	 * @param boot True when the session asks at start: only once per boot, and only after Noctalia has loaded the plugin.
 	 *
-	 * @return The recorded result: ok { opened }, or precondition (exit 4) off the live system or without Noctalia.
+	 * @return The recorded result: ok { opened } (after a boot demo request also { demo, pages }: every installer page in turn), or precondition (exit 4) off the live system or without Noctalia.
 	 */
 	function welcome( boolean boot = false ) {
 		if ( !read().live ) return variables.out.precondition( "this is not the BxOS live system" );
@@ -145,31 +146,134 @@ class extends="bxos.core.BaseModel" {
 				fileWrite( welcomeMarker(), "" );
 			} catch ( any e ) {}
 		}
+		if ( arguments.boot && demoWanted() ) {
+			// the CI screenshots of the installer pages: the card first, then every page in turn
+			sleep( 8000 );
+			var shown = install( "", true, demoSeconds() );
+			return variables.out.say( "ok", { opened: true, demo: "pages", pages: shown.data.pages ?: [] }, false, [ "Opened the Welcome card, then showed the installer pages (a demo)." ] );
+		}
 		return variables.out.say( "ok", { opened: true }, false, [ "Opened the Welcome card." ] );
 	}
 
 	/**
-	 * The command Install BxOS runs in a terminal (until the installer pages exist, I6-4).
+	 * Gives the installer pages' ids, in the order cycle shows them: the pages, and the states of a page --page can open.
 	 *
-	 * @return The shell line.
+	 * @return The page ids.
 	 */
-	string function installLine() {
-		return "sudo /usr/local/bin/bxos installer hardware; echo; echo 'The installer pages are coming. To install now: sudo bxos installer apply --answers=FILE'; printf 'Press Enter to close. '; read -r _";
+	array function pages() {
+		return [ "hardware", "language", "accessibility", "network", "offline", "disk", "disk-alongside", "disk-manual", "encryption", "account", "extras", "summary", "battery", "installing", "done", "failed" ];
 	}
 
 	/**
-	 * `live install`: starts the installer from the live desktop.
+	 * Gives the file live install writes for the panel: the page to open and whether it is a demo. The panel reads it when it opens and,
+	 * in a demo, every second (so cycle can move an open panel).
 	 *
-	 * @return The recorded result: ok { started, command }, or precondition (exit 4) off the live system, while an install runs, or with no terminal.
+	 * @return The path, in the runtime folder.
 	 */
-	function install() {
-		var s = read();
-		if ( !s.live ) return variables.out.precondition( "this is not the BxOS live system" );
-		if ( s.installer_running ) return variables.out.precondition( "an install is running already" );
-		if ( !variables.proc.has( "foot" ) ) return variables.out.precondition( "no terminal (foot) to start the installer in" );
-		var argv = [ "foot", "--title=Install BxOS", "sh", "-c", installLine() ];
-		var r = variables.proc.detach( argv );
-		if ( r.exitCode != 0 ) return variables.out.precondition( "could not start the terminal (exit " & r.exitCode & ")" );
-		return variables.out.say( "ok", { started: true, command: argv }, false, [ "Started the installer in a terminal." ] );
+	string function openRequestFile() {
+		var dir = len( variables.runtimeDir ) ? variables.runtimeDir : new bxos.util.Env().runtime();
+		return dir & "/installer-open.json";
+	}
+
+	/**
+	 * Gives the file installer auto writes when QEMU asked for a demo of the pages (the CI screenshots).
+	 *
+	 * @return /run/bxos-demo.json.
+	 */
+	string function demoFile() { return "/run/bxos-demo.json"; }
+
+	/**
+	 * Tells whether a demo of the pages was asked for at boot.
+	 *
+	 * @return True when /run/bxos-demo.json says pages.
+	 */
+	boolean function demoRequested() {
+		var f = variables.root & demoFile();
+		if ( !fileExists( f ) ) return false;
+		try {
+			var d = deserializeJSON( fileRead( f ) );
+			return isStruct( d ) && ( d.demo ?: "" ) == "pages";
+		} catch ( any e ) {
+			return false;
+		}
+	}
+
+	/**
+	 * Gives the seconds each installer page shows in the boot demo.
+	 *
+	 * @return 8.
+	 */
+	numeric function demoSeconds() { return 8; }
+
+	/**
+	 * Tells whether this boot should show the installer pages: in a QEMU guest (the fw_cfg folder is there) it waits up to 30 seconds for
+	 * installer auto to write the demo file, as the desktop can start first; elsewhere it only looks once.
+	 *
+	 * @return True when a demo of the pages was asked for.
+	 */
+	boolean function demoWanted() {
+		if ( demoRequested() ) return true;
+		if ( !directoryExists( variables.root & "/sys/firmware/qemu_fw_cfg" ) ) return false;
+		for ( var i = 1; i <= 30; i++ ) {
+			sleep( 1000 );
+			if ( demoRequested() ) return true;
+		}
+		return false;
+	}
+
+	/**
+	 * Writes the panel's open request, or removes a stale one.
+	 *
+	 * @param page The page id ("" for where the panel was).
+	 * @param demo True for a demo.
+	 *
+	 * @return "" when it was written, else why not.
+	 */
+	string function writeOpenRequest( string page = "", boolean demo = false ) {
+		var f = openRequestFile();
+		try {
+			if ( !len( arguments.page ) && !arguments.demo ) {
+				if ( fileExists( f ) ) fileDelete( f );
+				return "";
+			}
+			directoryCreate( getDirectoryFromPath( f ), true, true );
+			fileWrite( f, jsonSerialize( { page: arguments.page, demo: arguments.demo, at: getTickCount() } ) );
+			return "";
+		} catch ( any e ) {
+			return e.message;
+		}
+	}
+
+	/**
+	 * `live install [--page=ID] [--demo] [--cycle[=SECONDS]]`: opens the installer pages from the live desktop.
+	 *
+	 * @param page A page id from pages() ("" for where the panel was).
+	 * @param demo True to fill the pages with a made-up machine and never install (also off the live system, to look at the pages).
+	 * @param cycle Seconds between pages to show every page in turn (needs demo, 1 to 600), or 0.
+	 *
+	 * @return The recorded result: ok { opened, page, demo, pages }; usage (exit 2) for an unknown page or cycle without demo;
+	 *   precondition (exit 4) off the live system (unless demo), or without Noctalia.
+	 */
+	function install( string page = "", boolean demo = false, numeric cycle = 0 ) {
+		if ( len( arguments.page ) && !arrayFind( pages(), arguments.page ) ) return variables.out.usage( "no installer page " & arguments.page & " (the pages: " & pages().toList( ", " ) & ")" );
+		if ( arguments.cycle < 0 || arguments.cycle > 600 ) return variables.out.usage( "--cycle takes seconds, 1 to 600" );
+		if ( arguments.cycle > 0 && !arguments.demo ) return variables.out.usage( "--cycle shows made-up pages: add --demo" );
+		if ( !arguments.demo && !read().live ) return variables.out.precondition( "this is not the BxOS live system" );
+		if ( !variables.proc.has( "noctalia" ) ) return variables.out.precondition( "Noctalia is not available, so the installer pages cannot open" );
+		var shown = [];
+		var list = arguments.cycle > 0 ? pages() : [ arguments.page ];
+		for ( var i = 1; i <= list.len(); i++ ) {
+			var err = writeOpenRequest( list[ i ], arguments.demo );
+			if ( len( err ) ) return variables.out.failed( "could not write " & openRequestFile() & ": " & err );
+			// the panel is opened once; in a demo it follows the request file every second, so the next pages need no new open
+			if ( i == 1 ) {
+				var r = variables.proc.exec( [ "noctalia", "msg", "panel-open", "bxos/live:installer" ], 10 );
+				if ( r.exitCode != 0 ) return variables.out.precondition( "Noctalia could not open the installer pages (exit " & r.exitCode & ")" );
+			}
+			shown.append( list[ i ] );
+			if ( arguments.cycle > 0 ) sleep( int( arguments.cycle * 1000 ) );
+		}
+		var line = arguments.cycle > 0 ? "Showed the " & shown.len() & " installer pages, " & arguments.cycle & " seconds each." : "Opened the installer pages" & ( len( arguments.page ) ? " at " & arguments.page : "" ) & ( arguments.demo ? " (a demo: nothing is installed)." : "." );
+		return variables.out.say( "ok", { opened: true, page: arguments.page, demo: arguments.demo, pages: shown }, false, [ line ] );
 	}
 }

@@ -3,6 +3,7 @@
 # a TPM (swtpm), then a boot of the installed disk alone, then a look at the disk from the host.
 #
 #   scenario.sh ARCH ISO NAME OUTDIR     ARCH x86_64 or aarch64; NAME a file try/iso/test/scenarios/NAME.json
+#   scenario.sh x86_64 ISO pages OUTDIR  the installer pages demo: no install, pictures and a video of every page (below)
 #   SCENARIO_LIB=1 . scenario.sh         loads the functions only (tests/iso-scenario-test.sh)
 #
 # 0. fixture (alongside and manual scenarios): the scenario's "test.partitions" are made on the disk first, each with a real file system,
@@ -21,6 +22,10 @@
 #    kept still have their file system and marker (an ESP its loader files), the sizes ("size_bytes", by partition number), the
 #    partitions gone ("gone": no file system with their UUID left), and Limine's menu entries ("menu").
 # The answers handed to the installer are the scenario file without its "test" block.
+# pages (x86_64): the ISO boots with QEMU fw_cfg opt/bxos/demo=pages and no answers, so installer auto installs nothing and writes
+#    /run/bxos-demo.json; the live session's `live welcome --boot` then shows the Welcome card and every installer page in turn with
+#    made-up data (`live install --demo --cycle`, COMMAND-CONTRACT 13.92). After PAGES_SECONDS (480) the machine is asked to power off.
+#    Writes pages-NNN.png (every second frame, so each page at least once), pages.mp4 and pages-start.png; it passes when it has pictures.
 #
 # Writes OUTDIR/report.txt (the last line is "scenario NAME: pass" or "scenario NAME: fail (why)"), serial-install.log,
 # serial-boot.log, journal.txt, PNG pictures (every 60 s and at the end of each boot), and for each run (install, boot) TAG.mp4, a video
@@ -231,6 +236,20 @@ journal_verdict() {
 
 report() { echo "$*" | tee -a "$OUT/report.txt"; }
 
+# demo_args: the QEMU options of the pages demo: fw_cfg opt/bxos/demo (a string, no file) and no answers, so nothing is installed
+demo_args() { printf '%s\n' -fw_cfg name=opt/bxos/demo,string=pages; }
+
+# keep_page_frames DIR EVERY: every EVERYth frame of DIR becomes OUT/pages-NNN.png; prints how many were kept
+keep_page_frames() {
+	local d=$1 every=$2 i=0 n=0 f
+	for f in "$d"/*.ppm; do
+		[[ -s "$f" ]] || continue
+		if (( i % every == 0 )) && ffmpeg -loglevel error -y -i "$f" -vf "scale=1280:-2" "$OUT/pages-$(printf %03d "$n").png"; then n=$((n + 1)); fi
+		i=$((i + 1))
+	done
+	echo "$n"
+}
+
 # make_videos: each run's frames (OUT/frames-TAG, about one every 3 s) become TAG.mp4 (4 frames a second, so about 12 times real speed) and
 # TAG-start.png, the first 12 frames on one sheet (the boot splash, then the desktop); the frames are removed
 make_videos() {
@@ -391,6 +410,25 @@ inspect() {
 ARCH=$1; ISO=$2; NAME=$3; OUT=$4; ANSWERS="$SCENARIOS/$NAME.json"
 [[ "$ARCH" == x86_64 || "$ARCH" == aarch64 ]] || { echo "scenario: ARCH must be x86_64 or aarch64, not $ARCH" >&2; exit 2; }
 [[ -f "$ISO" ]] || { echo "scenario: no ISO at $ISO" >&2; exit 2; }
+if [[ "$NAME" == pages ]]; then
+	# fw_cfg is x86_64 only here (Arch Linux ARM's kernel has no fw_cfg driver)
+	[[ "$ARCH" == x86_64 ]] || { echo "scenario: the pages demo runs on x86_64 only" >&2; exit 2; }
+	mkdir -p "$OUT/tpm"; OUT=$(cd "$OUT" && pwd); : > "$OUT/report.txt"
+	report "scenario pages: $(basename "$ISO"), $ARCH, accel $([[ -w /dev/kvm ]] && echo kvm || echo tcg)"
+	qemu-img create -q -f qcow2 "$OUT/disk.qcow2" 64G
+	cp "$(firmware "$ARCH" | tail -1)" "$OUT/vars.fd"
+	mapfile -t demo < <(demo_args)
+	run_vm pages "${PAGES_SECONDS:-480}" boot "$ISO" "${demo[@]}"
+	pkill -f "swtpm socket --tpmstate dir=$OUT/tpm" || true
+	kept=0
+	[[ -d "$OUT/frames-pages" ]] && kept=$(keep_page_frames "$OUT/frames-pages" 2)
+	for f in "$OUT"/*.ppm; do [[ -f "$f" ]] && ffmpeg -loglevel error -y -i "$f" "${f%.ppm}.png" && rm -f "$f"; done
+	make_videos
+	rm -f "$OUT/disk.qcow2"
+	report "pages: $kept pictures"
+	if (( kept > 0 )); then report "scenario pages: pass"; exit 0; fi
+	report "scenario pages: fail (no pictures)"; exit 1
+fi
 check_scenario "$ANSWERS" || exit 2
 # absolute, for the Docker mount in inspect (a relative -v source reads as a volume name)
 mkdir -p "$OUT/tpm"; OUT=$(cd "$OUT" && pwd); : > "$OUT/report.txt"

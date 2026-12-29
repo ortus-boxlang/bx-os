@@ -96,6 +96,9 @@ Type `value` is written `--flag=VALUE`, `bool` is written bare, and `any` was fo
 | `optional-install` | `--shell` | value |  | Shell name is checked, but named apps are chosen anyway |
 | `web` | `--browser` | value |  | Browser that opens the web app: brave, chromium, edge, firefox... |
 | `live` | `--boot` | bool |  | live welcome: started by the session, once per boot |
+| `live` | `--page` | value |  | live install: the installer page to open (hardware ... failed) |
+| `live` | `--demo` | bool |  | live install: a made-up machine for screenshots; never installs |
+| `live` | `--cycle` | value |  | live install --demo: show every page in turn, this many seconds each |
 | `live` | `--target` | value |  | live home: an empty folder to write the live home into |
 | `live` | `--wallpapers` | value |  | live home: the repository's assets/wallpapers folder |
 | `setup` | `--also` | value | `a` | Extra terminals to install besides the default, comma separated |
