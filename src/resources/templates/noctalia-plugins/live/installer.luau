@@ -82,6 +82,9 @@ local manual = {} -- manual mode: device -> { action, to_bytes }; plus createEsp
 local manualCreate = { esp = true, root = true }
 local alongsidePart = nil -- the partition alongside shrinks
 local policyPath = "" -- the work policy file the person named
+local launching = false
+local restored = false -- the saved answers were read once (a later open keeps what is in memory)
+local restoreManual -- defined with start() -- an install was started and its shell has not written its exit line yet (no second launch)
 local batteryAnyway = false
 local install = nil -- { steps = { { id, state, progress, message } }, order, done, ok, failed, message, details }
 local recovery = nil -- { key, qr, busy }
@@ -294,6 +297,14 @@ local function online()
 	return netStatus ~= nil and (str(netStatus.ssid) ~= "" or (type(netStatus.ethernet) == "table" and netStatus.ethernet.plugged == true))
 end
 
+-- The page for the network step: Network while connected or while Wi-Fi networks are in range (to join one), else Offline.
+local function networkPage()
+	if demo or online() or nets == nil or #nets > 0 then
+		return "network"
+	end
+	return "offline"
+end
+
 local function onBattery()
 	if hw == nil or type(hw.battery) ~= "table" or hw.battery.present ~= true then
 		return false
@@ -338,6 +349,8 @@ local function localProblems(id)
 		end
 	elseif (id == "disk" or id == "disk-alongside" or id == "disk-manual") and str(answers.disk.device) == "" then
 		table.insert(out, "Pick a disk.")
+	elseif id == "extras" and answers.extras.policy_file ~= nil and (policyPath == "" or not noctalia.fileExists(policyPath)) then
+		table.insert(out, "Name your company's policy file, or turn off This is a work computer.")
 	end
 	return out
 end
@@ -436,8 +449,12 @@ local function loadLocales(language)
 			if not touched.timezone and str(g.timezone) ~= "" then
 				answers.locale.timezone = g.timezone
 			end
-			if not touched.keyboard and str(g.keyboard) ~= "" then
+			if not touched.keyboard and str(g.keyboard) ~= "" and g.keyboard ~= answers.locale.keyboard then
 				answers.locale.keyboard = g.keyboard
+				-- what is typed (the test field, the passwords) follows the layout shown and installed
+				if not demo then
+					bxos.run({ "input", "layouts", g.keyboard })
+				end
 			end
 			if language == nil and str(g.language) ~= "" then
 				answers.locale.language = g.language
@@ -457,7 +474,7 @@ local function loadNetwork()
 	bxos.json({ "network", "--json" }, function(d, _err)
 		if type(d) == "table" then
 			netStatus = d
-			if page == "network" and not online() then
+			if page == "network" and networkPage() == "offline" then
 				page = "offline"
 			elseif page == "offline" and online() then
 				page = "network"
@@ -468,6 +485,9 @@ local function loadNetwork()
 	bxos.json({ "network", "list", "--json" }, function(d, _err)
 		if type(d) == "table" then
 			nets = d.networks or {}
+			if page == "network" and networkPage() == "offline" then
+				page = "offline"
+			end
 		end
 		render()
 	end, 30000)
@@ -483,9 +503,10 @@ local function loadAccess()
 			a.text_size = tonumber(d.text_size) or a.text_size
 			a.contrast = str(d.contrast ~= nil and d.contrast or a.contrast)
 			a.pointer_size = tonumber(d.pointer_size) or a.pointer_size
+			-- accessibility status gives "on" or "off" for these (booleans are taken too)
 			for _, k in ipairs({ "reduce_motion", "zoom", "screen_reader", "keyboard" }) do
-				if type(d[k]) == "boolean" then
-					a[k] = d[k]
+				if d[k] ~= nil then
+					a[k] = d[k] == true or d[k] == "on"
 				end
 			end
 		end
@@ -542,7 +563,7 @@ local function go(id)
 	if id == "network" or id == "offline" then
 		loadNetwork()
 		if not demo then
-			id = online() and "network" or "offline"
+			id = networkPage()
 		end
 	elseif id == "disk" or id == "disk-alongside" or id == "disk-manual" then
 		if disks == nil then
@@ -600,6 +621,8 @@ local function readInstall()
 		if type(d) ~= "table" then
 			plain = noctalia.string.trim(line)
 		elseif d.event == "exit" then
+			-- the shell removed the secrets and ended: a new install may start
+			launching = false
 			if not install.done then
 				-- auto never printed its answer: sudo refused, or it was killed
 				install.done = true
@@ -669,14 +692,26 @@ local function startInstall()
 		go("installing")
 		return
 	end
+	-- one install at a time: a second launch would share (and remove) the first one's files
+	if launching then
+		return
+	end
+	if answers.extras.policy_file ~= nil and #localProblems("extras") > 0 then
+		note = localProblems("extras")[1]
+		go("extras")
+		return
+	end
 	if secret.password == "" or (answers.encryption.enabled and secret.passphrase == "") then
 		note = "Type the password and the passphrase again: they are not kept after a reload."
 		go(answers.encryption.enabled and "encryption" or "account")
 		return
 	end
 	local rd = runDir()
+	launching = true
+	render()
 	noctalia.runAsync({ "sh", "-c", 'umask 077; mkdir -p "$1" && chmod 700 "$1"', "_", rd }, function(res)
 		if res.exitCode ~= 0 then
+			launching = false
 			note = "Could not make the private folder for the install."
 			render()
 			return
@@ -686,11 +721,12 @@ local function startInstall()
 		if answers.encryption.enabled then
 			ok = ok and noctalia.writeFile(rd .. "/passphrase", secret.passphrase .. "\n")
 		end
-		if policyPath ~= "" then
+		if answers.extras.policy_file ~= nil then
 			local policy = noctalia.readFile(policyPath)
-			ok = ok and policy ~= nil and noctalia.writeFile(rd .. "/policy.json", policy)
+			ok = ok and policy ~= nil and noctalia.string.trim(policy) ~= "" and noctalia.writeFile(rd .. "/policy.json", policy)
 		end
 		if not ok then
+			launching = false
 			noctalia.runAsync({ "sh", "-c", 'rm -f -- "$1/password" "$1/passphrase" "$1/policy.json"', "_", rd })
 			note = "Could not write the install's files."
 			render()
@@ -1021,6 +1057,8 @@ local function accessibilityView()
 	}
 end
 
+local action -- a big clickable row (defined after the network view, which uses it)
+
 local function networkView()
 	local rows = {}
 	for _, n in ipairs(nets or {}) do
@@ -1069,6 +1107,10 @@ local function networkView()
 		ui.row({ gap = 16, flexGrow = 1, align = "start" }, {
 			card({ h3("Wi-Fi", "wifi"), ui.column({ height = 330 }, { ui.scroll({ key = "nets", flexGrow = 1, gap = 3 }, rows) }) }, { flexGrow = 3 }),
 			ui.column({ gap = 16, flexGrow = 2 }, {
+				not online() and action({ key = "net-offline", glyph = "wifi-off", title = "Other ways to connect", sub = "A cable, your phone, or install without internet", onClick = function()
+					page = "offline"
+					render()
+				end }) or ui.spacer({}),
 				card({ h3("Wired", "network"), ui.row({ gap = 8, align = "center" }, { ui.glyph({ name = wired and "check" or "x", size = 16, color = wired and "primary" or "on_surface_variant" }), muted(wired and "Connected by cable" or "No cable plugged in", 13) }) }),
 				card({ ui.row({ gap = 12, align = "start" }, { ui.glyph({ name = "download", size = 22, color = "secondary" }), ui.column({ gap = 4, flexGrow = 1 }, { ui.label({ text = "Why the installer needs the internet", fontSize = 13, fontWeight = "bold" }), muted("BxOS downloads its newest packages during the install, so your system starts up to date.") }) }) }),
 			}),
@@ -1076,7 +1118,7 @@ local function networkView()
 	}
 end
 
-local function action(opts)
+action = function(opts)
 	return ui.row({ key = opts.key, gap = 12, align = "center", padding = 14, radius = 14, fill = "on_surface/0.05", onClick = opts.onClick }, {
 		plate(opts.glyph, opts.tone or "secondary", 40),
 		ui.column({ gap = 2, flexGrow = 1 }, { ui.label({ text = opts.title, fontSize = 13, fontWeight = "bold" }), muted(opts.sub, 11) }),
@@ -1314,6 +1356,12 @@ local function diskView()
 			answers.disk.device = id
 			answers.disk.shrink = nil
 			manual = {}
+			manualCreate = { esp = true, root = true }
+			if answers.disk.mode == "manual" then
+				manualAnswers(currentDisk())
+			else
+				answers.disk.partitions = {}
+			end
 			changed()
 			render()
 		end }),
@@ -2001,6 +2049,23 @@ local function applyRequest(req)
 	end
 end
 
+-- Rebuilds the manual editor (per-partition choices and the two create switches) from answers.disk.partitions, after a reload.
+restoreManual = function()
+	manual = {}
+	manualCreate = { esp = false, root = false }
+	if answers.disk.mode ~= "manual" then
+		manualCreate = { esp = true, root = true }
+		return
+	end
+	for _, e in ipairs(answers.disk.partitions or {}) do
+		if e.action == "create" then
+			manualCreate[str(e.role)] = true
+		elseif str(e.device) ~= "" then
+			manual[e.device] = { action = str(e.action), to_bytes = e.to_bytes, esp = e.action == "keep" and e.role == "esp" }
+		end
+	end
+end
+
 local function readRequest()
 	if rt == nil then
 		return nil
@@ -2018,6 +2083,15 @@ local function start()
 			return
 		end
 	end
+	-- saved answers first, so a reload keeps every choice (Try again and Done use them too)
+	local saved = noctalia.json.decode(noctalia.readFile(file("answers.json")) or "")
+	if type(saved) == "table" and saved.version == 2 and not restored then
+		restored = true
+		answers = saved
+		restoreManual()
+		touched.keyboard = str(answers.locale.keyboard) ~= ""
+		touched.timezone = str(answers.locale.timezone) ~= ""
+	end
 	-- a reload during the install: back to Installing
 	local prog = readProgress()
 	if prog ~= nil and prog.phase == "installing" then
@@ -2032,13 +2106,11 @@ local function start()
 		render()
 		return
 	end
-	local saved = noctalia.json.decode(noctalia.readFile(file("answers.json")) or "")
-	if type(saved) == "table" and saved.version == 2 then
-		answers = saved
-	end
 	if locales == nil then
-		loadLocales(nil)
+		loadLocales(str(answers.locale.language) ~= "" and touched.keyboard and answers.locale.language or nil)
 	end
+	-- what was set on the Welcome card (text size, contrast, pointer, ...) carries into the install
+	loadAccess()
 	if hw == nil then
 		page = "hardware"
 		render()
