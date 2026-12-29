@@ -1646,3 +1646,27 @@ What Setup does at the first sign-in with what the live installer left (13.89).
 - `finish-online run`: one run at a time (`$XDG_RUNTIME_DIR/bxos-finish-online.lock`, taken over when its process is gone); exit 4 while another holds it, with nothing to finish, without the BxOS sources the live system carried, offline, or when sudo needs a password and none (or a wrong one) was given; 6 when a step fails (the rest is not run and the file stays). The password file is deleted once read (as `wizard apply --password-file`).
 - The Setup panel asks `welcome finish-online` first: while it is pending it shows Finishing BxOS (connect; Finish now asks for the password when sudo wants one; the steps as they run; Try again) before the Welcome card and the pages. A reload of Noctalia (bxos init makes one) keeps Finishing BxOS on screen: its record in `progress.json` does not expire and stays until the result has been shown; reopened with no result, the panel asks `finish-online` and offers Finish now again when `running` is false.
 - **Verified by:** `tests/live_welcome_test.bxs`.
+
+### 13.94 Help and About: `bxos about` (decided with the owner 2026-12-29)
+
+One panel for About BxOS and Help (I6-5, mockup boards 14 and 15). It replaces the fastfetch window the launcher's About entry opened; `bxos about` in a terminal still runs fastfetch.
+
+| Command | Does | Exit |
+| --- | --- | --- |
+| `about [--wait] [--plain] [--json]` | The BxOS logo beside the hardware (fastfetch), as before. `--json` adds `computer`: `{ model, cpu, memory_gb, disk_gb, gpu }` ("" or 0 when unknown). | 0, 1 |
+| `about open [--menu] [--json]` | Opens the Help and About panel (`noctalia msg panel-open bxos/help:panel`): `{ opened, panel }`. `--menu` opens the start button menu instead (`bxos/help:menu`, what a right click on the start button opens). | 0, 4 |
+| `about report [--open] [--json]` | Saves a problem report to `~/bxos-report-YYYYMMDD-HHMMSS.txt`: `{ file, issue_url, opened, sections }`. `--open` opens a new GitHub issue on bx-os (`xdg-open`) with the version, build and computer filled in and the report's name to attach. | 0, 1 |
+
+- **The computer:** the model from the firmware (`/sys/class/dmi/id/sys_vendor` and `product_name`, else `/proc/device-tree/model`), the processor (`/proc/cpuinfo`), memory in GB (`/proc/meminfo`), the first graphics card (`lspci`), and the size in GB of the disk that holds the system (else the largest disk that is not the live USB). The readers are the installer's (`installer hardware`).
+- **The report** (plain text, sections in this order): `bxos` (version, build line, channel, the full OS line), `system` (architecture, kernel), `computer`, `doctor` (every check: state, id, message), `bxos log` (the last 50 lines of the bxos log), `errors` (`journalctl -b -p err -n 30`, this boot). Before it is written, the home folder becomes `~`, and the user name, computer name, email addresses, IP addresses and MAC addresses are replaced (`USER`, `HOST`, `EMAIL`, `IP`, `MAC`). A section that cannot be read says so; the report is still written.
+- **Links** (`bxos.util.Urls`): GitHub `github.com/ortus-boxlang/bx-os` (star), its issues, docs `bxos.boxlang.io`, community `community.ortussolutions.com`, Slack (BoxTeam) `boxteam.ortussolutions.com`, Patreon `patreon.com/ortussolutions`.
+- **The panel (`bxos/help:panel`):** the Noctalia plugin `bxos/help`, on the live ISO and on every installed BxOS. A floating card, centre.
+  - **About:** the logo, BxOS and the version, the build line, the update channel and whether it is up to date (`update check --json`, read after the card opens; "Checking for updates" until then, "Could not check" offline), then the computer (`about --json`).
+  - **Ask Boxy:** opens Boxy (`bxos/launcher:boxy`). Hidden when the launcher plugin is not there (the live USB).
+  - **Help:** Take the tour (`tour open`), Shortcuts (Super+K, `bxos/launcher:keys`, else `keys sheet`), Docs, Check this computer (`doctor --json` shown in the card: how many checks are ok, and each one that is not), Report a problem (`about report --open`, then the card says which file to attach), Community, Slack.
+  - **Support BxOS:** Star on GitHub, Patreon.
+  - **Footer:** the credit line (Built on Hyprland and Noctalia) and Powered by BoxLang.
+- **The start button menu (`bxos/help:menu`):** a right click on the start button (the BxOS logo; on the live ISO the Welcome logo). A small list near the click: About BxOS (the panel); Help and support (the panel), Take the tour, Keyboard shortcuts, Check for updates (`update check --notify`), Report a problem (`about report --open`), Star on GitHub; Lock, Log out, Restart, Power off (`system lock|logout|reboot|shutdown --yes`). The left click is unchanged.
+- **Ways in:** the start button's right click; the launcher's About entry (`about open`); `bxos about open`.
+- **CI pictures:** the tour leg of job 12 (`opt/bxos/demo=tour`) opens the start button menu and then the panel after the tour's end card (8 seconds each), so `tour-NNN.png` and `tour.mp4` show them too.
+- **Verified by:** `tests/about_help_test.bxs`, `tests/plugin_help_test.bxs`, `tests/noctalia_config_test.bxs`, `tests/live_welcome_test.bxs`.

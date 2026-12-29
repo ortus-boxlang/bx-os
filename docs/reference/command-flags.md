@@ -67,6 +67,8 @@ Type `value` is written `--flag=VALUE`, `bool` is written bare, and `any` was fo
 | `ascii` | `--style` | value | `ascii` | Art style: blocks or ascii |
 | `about` | `--wait` | bool |  | Wait for Enter before returning |
 | `about` | `--plain` | bool |  | Leave the colour out |
+| `about` | `--menu` | bool |  | about open: the start button menu instead of the panel |
+| `about` | `--open` | bool |  | about report: open a new GitHub issue for the report |
 | `banner` | `--plain` | bool |  | Leave the colour out |
 | `help` | `--help` | bool |  | Show the help for the command |
 | `help` | `--h` | bool |  | Same as --help |
