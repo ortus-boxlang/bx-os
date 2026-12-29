@@ -46,6 +46,10 @@ Type `value` is written `--flag=VALUE`, `bool` is written bare, and `any` was fo
 | `welcome` | `--first-login` | bool |  | Started by the session: open only while not done or skipped |
 | `welcome` | `--password-file` | value |  | finish-online run: a file with your password (deleted once read) |
 | `first-boot` | `--answers` | value | `answers.json` | Take the answers from this JSON file, no screen |
+| `tour` | `--step` | value | `3` | tour open: the page to open, 1 to 7 |
+| `tour` | `--unless-done` | bool |  | tour open: only while the tour is not done |
+| `tour` | `--demo` | bool |  | tour open: save nothing, Show me does nothing |
+| `tour` | `--cycle` | value |  | tour open --demo: every page in turn, this many seconds each |
 | `doctor` | `--dev` | bool |  | Also check the developer setup (git, SSH, signing, containers) |
 | `update` | `--notify` | bool |  | Show a desktop notice when an update is available |
 | `update` | `--only` | value | `assets` | Update only binary (the program) or assets (the images and wallpapers) |

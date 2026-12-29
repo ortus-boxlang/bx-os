@@ -22,6 +22,7 @@ class extends="bxos.core.BaseModel" {
 		variables.proc = new bxos.util.Proc( arguments.runner );
 		variables.root = arguments.root;
 		variables.runtimeDir = arguments.runtimeDir;
+		variables.tour = new bxos.models.tour.Tour( "", arguments.runner, arguments.runtimeDir );
 		return this;
 	}
 
@@ -131,7 +132,7 @@ class extends="bxos.core.BaseModel" {
 	 *
 	 * @param boot True when the session asks at start: only once per boot, and only after Noctalia has loaded the plugin.
 	 *
-	 * @return The recorded result: ok { opened } (after a boot demo request also { demo, pages }: every installer page in turn), or precondition (exit 4) off the live system or without Noctalia.
+	 * @return The recorded result: ok { opened } (after a boot demo request also { demo, pages }: every installer page, or every tour page, in turn), or precondition (exit 4) off the live system or without Noctalia.
 	 */
 	function welcome( boolean boot = false ) {
 		if ( !read().live ) return variables.out.precondition( "this is not the BxOS live system" );
@@ -147,8 +148,12 @@ class extends="bxos.core.BaseModel" {
 			} catch ( any e ) {}
 		}
 		if ( arguments.boot && demoWanted() ) {
-			// the CI screenshots of the installer pages: the card first, then every page in turn
+			// the CI screenshots: the card first, then every installer page (pages) or every tour page (tour) in turn
 			sleep( 8000 );
+			if ( demoName() == "tour" ) {
+				var toured = variables.tour.open( 0, false, true, demoSeconds() );
+				return variables.out.say( "ok", { opened: true, demo: "tour", pages: toured.data.pages ?: [] }, false, [ "Opened the Welcome card, then showed the tour (a demo)." ] );
+			}
 			var shown = install( "", true, demoSeconds() );
 			return variables.out.say( "ok", { opened: true, demo: "pages", pages: shown.data.pages ?: [] }, false, [ "Opened the Welcome card, then showed the installer pages (a demo)." ] );
 		}
@@ -183,18 +188,26 @@ class extends="bxos.core.BaseModel" {
 	string function demoFile() { return "/run/bxos-demo.json"; }
 
 	/**
-	 * Tells whether a demo of the pages was asked for at boot.
+	 * Tells whether a demo (the installer pages or the tour) was asked for at boot.
 	 *
-	 * @return True when /run/bxos-demo.json says pages.
+	 * @return True when /run/bxos-demo.json says pages or tour.
 	 */
-	boolean function demoRequested() {
+	boolean function demoRequested() { return len( demoName() ) > 0; }
+
+	/**
+	 * Gives the demo asked for at boot: pages (the installer pages) or tour.
+	 *
+	 * @return pages, tour, or "" when /run/bxos-demo.json is missing or names neither.
+	 */
+	string function demoName() {
 		var f = variables.root & demoFile();
-		if ( !fileExists( f ) ) return false;
+		if ( !fileExists( f ) ) return "";
 		try {
 			var d = deserializeJSON( fileRead( f ) );
-			return isStruct( d ) && ( d.demo ?: "" ) == "pages";
+			var name = isStruct( d ) ? ( d.demo ?: "" ) & "" : "";
+			return arrayFind( [ "pages", "tour" ], name ) ? name : "";
 		} catch ( any e ) {
-			return false;
+			return "";
 		}
 	}
 

@@ -1,7 +1,8 @@
 --!nonstrict
 -- The live system's Welcome card (COMMAND-CONTRACT 13.92): Try BxOS or Install BxOS, with the keyboard and accessibility a click away.
 -- Three views in one card: choice (the two big cards), keyboard (`bxos input layouts`) and access (`bxos accessibility`). It reads
--- `bxos live status --json` when it opens. Try BxOS closes the card (the tour comes in I6-3); Install BxOS runs `bxos live install`.
+-- `bxos live status --json` when it opens. Try BxOS starts the tour (`bxos tour open --unless-done`: only while it is not done) and closes the card; Install BxOS runs
+-- `bxos live install`.
 local framework = require("./framework.luau")
 local kit = require("./kit.luau")
 
@@ -152,9 +153,10 @@ local function choiceView(self)
 		ui.row({ gap = 16, flexGrow = 1 }, {
 			choiceCard({
 				key = "try", glyph = "player-play", tone = "secondary", title = "Try BxOS",
-				body = "Explore the live desktop first. You can install at any time from the top bar.",
+				body = "Explore the live desktop first, with a short tour. You can install at any time from the top bar.",
 				action = "Start exploring",
 				onClick = function()
+					P:run({ "tour", "open", "--unless-done" })
 					P:close()
 				end,
 			}),
