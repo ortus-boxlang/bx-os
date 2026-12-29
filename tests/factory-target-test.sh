@@ -86,4 +86,15 @@ grep -qx 'efibootmgr -q -b 0007 -B' "$log" || fail "a BxOS entry printed without
 grep -qxF 'efibootmgr -q --create --disk /dev/vdb --part 4 --label BxOS --loader \EFI\BOOT\BOOTX64.EFI' "$log" || [[ "$(uname -m)" != x86_64 ]] || fail "the new entry: $(cat "$log")"
 (FACTORY_LIB=1 SRC="$root" OUT="$tmp" . "$root/try/factory/build-image.sh"; efibootmgr() { return 1; }; EFI_DISK=/dev/vdb EFI_PART=4; efi_entry) >/dev/null 2>&1 && fail 'efi_entry fails when the entry cannot be made'
 (FACTORY_LIB=1 SRC="$root" OUT="$tmp" . "$root/try/factory/build-image.sh"; efibootmgr() { echo called; }; efi_entry) | grep -q called && fail 'no EFI_DISK, no firmware entry'
+# A stalled mirror is tried again (3 runs at most); another failure is not; every pacman download in the factory goes through it.
+cnt="$tmp/pac-count"
+stall() { echo x >> "$cnt"; (( $(wc -l < "$cnt") <= STALLS )) && { echo "error: failed retrieving file 'a' : Operation too slow"; return 1; }; [[ "${OTHER:-0}" == 1 ]] && { echo 'error: conflicting files'; return 1; }; return 0; }
+export -f stall; export cnt
+: > "$cnt"; (FACTORY_LIB=1 SRC="$root" OUT="$tmp" . "$root/try/factory/build-image.sh"; PAC_RETRY_WAIT=0 STALLS=2 pac_retry stall) >/dev/null 2>&1 || fail 'two stalls then a good run passes'
+[[ "$(wc -l < "$cnt")" == 3 ]] || fail "two stalls: 3 runs, not $(wc -l < "$cnt")"
+: > "$cnt"; (FACTORY_LIB=1 SRC="$root" OUT="$tmp" . "$root/try/factory/build-image.sh"; PAC_RETRY_WAIT=0 STALLS=3 pac_retry stall) >/dev/null 2>&1 && fail 'three stalls fail'
+[[ "$(wc -l < "$cnt")" == 3 ]] || fail "three stalls: 3 runs at most, not $(wc -l < "$cnt")"
+: > "$cnt"; (FACTORY_LIB=1 SRC="$root" OUT="$tmp" . "$root/try/factory/build-image.sh"; PAC_RETRY_WAIT=0 STALLS=0 OTHER=1 pac_retry stall) >/dev/null 2>&1 && fail 'another failure fails'
+[[ "$(wc -l < "$cnt")" == 1 ]] || fail "another failure is not tried again: $(wc -l < "$cnt") runs"
+grep -nE 'pacman -S[yu]* ' "$root/try/factory/build-image.sh" | grep -v '^[0-9]*:[[:space:]]*#' | grep -v 'pac_retry' | grep -q . && fail "a pacman download without pac_retry: $(grep -nE 'pacman -S[yu]* ' "$root/try/factory/build-image.sh" | grep -v pac_retry | grep -v '^[0-9]*:[[:space:]]*#')"
 echo 'factory target tests passed'

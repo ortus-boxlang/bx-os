@@ -164,11 +164,28 @@ host_setup() {
 	fi
 	if [[ -f "$CA_FILE" ]]; then cp "$CA_FILE" /etc/ca-certificates/trust-source/anchors/build-proxy.crt && update-ca-trust; fi
 	echo "Server = $MIRROR" > /etc/pacman.d/mirrorlist
-	pacman -Syy --noconfirm --needed arch-install-scripts btrfs-progs dosfstools mtools util-linux rsync >/dev/null
+	pac_retry pacman -Syy --noconfirm --needed arch-install-scripts btrfs-progs dosfstools mtools util-linux rsync >/dev/null
 }
 CA_FILE=${CA:-/ca.crt}
 # chroot_run CMD...: a command in the image, with the build's proxy settings
 chroot_run() { arch-chroot "$mnt" env http_proxy="${http_proxy:-}" https_proxy="${https_proxy:-}" HTTP_PROXY="${HTTP_PROXY:-}" HTTPS_PROXY="${HTTPS_PROXY:-}" no_proxy="${no_proxy:-}" NO_PROXY="${NO_PROXY:-}" "$@"; }
+# pac_retry COMMAND...: a pacman download (sync or install), tried up to 3 times when the mirror stalls or fails ("Operation too slow",
+# "failed retrieving file"), waiting 10 s, then 20 s (PAC_RETRY_WAIT seconds, times the try); pacman keeps what it already has, so a
+# retry fetches only the rest. Any other failure returns at once. Output goes where the caller sends it.
+pac_retry() {
+	local try rc=0 log pause=${PAC_RETRY_WAIT:-10}
+	log=$(mktemp)
+	for try in 1 2 3; do
+		set +e; "$@" 2>&1 | tee "$log"; rc=${PIPESTATUS[0]}; set -e
+		(( rc == 0 )) && break
+		grep -qiE 'failed retrieving file|failed to retrieve some files|failed to synchroni[sz]e|operation too slow|could not resolve host|timed out' "$log" || break
+		(( try < 3 )) || break
+		echo "pacman: a download failed (try $try of 3); trying again in $(( pause * try )) s" >&2
+		sleep $(( pause * try ))
+	done
+	rm -f "$log"
+	return "$rc"
+}
 # as_build CMD: a shell line run as the build user, in its home, with a login environment
 as_build() { chroot_run runuser -u "$BUILD_USER" -- env HOME="$BUILD_HOME" USER="$BUILD_USER" LOGNAME="$BUILD_USER" http_proxy="${http_proxy:-}" https_proxy="${https_proxy:-}" HTTP_PROXY="${HTTP_PROXY:-}" HTTPS_PROXY="${HTTPS_PROXY:-}" GITHUB_TOKEN="${GITHUB_TOKEN:-}" bash -lc "cd ~ && $1"; }
 
@@ -254,7 +271,7 @@ add_bxos_repo() {
 	awk '/^\[bxos\]/ { skip = 1; next } /^\[/ { skip = 0 } !skip { print }' "$mnt/etc/pacman.conf" > /tmp/pacman.conf.bxos
 	printf '\n[bxos]\nSigLevel = %s\nInclude = /etc/pacman.d/bxos-mirrorlist\n' "$level" >> /tmp/pacman.conf.bxos
 	install -m 644 /tmp/pacman.conf.bxos "$mnt/etc/pacman.conf"
-	chroot_run pacman -Sy --noconfirm >/dev/null || { echo "install: pacman cannot read the [bxos] repository ($server)" >&2; return 1; }
+	pac_retry chroot_run pacman -Sy --noconfirm >/dev/null || { echo "install: pacman cannot read the [bxos] repository ($server)" >&2; return 1; }
 	echo "install: [bxos] from $server (SigLevel $level${fpr:+, key $fpr trusted})"
 }
 
@@ -269,7 +286,7 @@ boot_snapshots() {
 		mount -o compress=zstd,noatime,subvol=@snapshots "$P2" "$mnt/.snapshots"; chmod 750 "$mnt/.snapshots"
 	fi
 	if chroot_run pacman -Si limine-snapper-sync >/dev/null 2>&1; then
-		chroot_run pacman -S --noconfirm --needed limine-snapper-sync >/dev/null || { echo "install: limine-snapper-sync did not install" >&2; return 1; }
+		pac_retry chroot_run pacman -S --noconfirm --needed limine-snapper-sync >/dev/null || { echo "install: limine-snapper-sync did not install" >&2; return 1; }
 		# the entry names limine.conf uses (phase_finish), and snapshots that boot with a throwaway writable layer on top
 		printf 'TARGET_OS_NAME="BxOS"\nESP_PATH="/boot"\nSNAPSHOT_KERNEL_PARAMETERS+=systemd.volatile=overlay\n' > "$mnt/etc/default/limine"
 		chroot_run systemctl enable limine-snapper-sync.service >/dev/null 2>&1 || { echo "install: limine-snapper-sync.service could not be enabled" >&2; return 1; }
@@ -288,7 +305,7 @@ GUEST_PKGS_aarch64=(spice-vdagent qemu-guest-agent)
 GUEST_UNITS_aarch64=()
 guest_tools() {
 	local -n pkgs="GUEST_PKGS_$ARCH" units="GUEST_UNITS_$ARCH"
-	chroot_run pacman -S --noconfirm --needed "${pkgs[@]}" >/dev/null || { echo "install: the guest tools did not install (${pkgs[*]})" >&2; return 1; }
+	pac_retry chroot_run pacman -S --noconfirm --needed "${pkgs[@]}" >/dev/null || { echo "install: the guest tools did not install (${pkgs[*]})" >&2; return 1; }
 	local u
 	for u in "${units[@]}"; do chroot_run systemctl enable "$u" >/dev/null 2>&1 || { echo "install: $u could not be enabled" >&2; return 1; }; done
 	echo "install: guest tools ${pkgs[*]}${units[*]:+; enabled ${units[*]}}"
@@ -308,7 +325,7 @@ add_try_repo() {
 	awk '/^\[bxos-try\]/ { skip = 1; next } /^\[/ { skip = 0 } !skip { print }' "$mnt/etc/pacman.conf" > /tmp/pacman.conf.try
 	printf '\n[bxos-try]\nSigLevel = %s\nInclude = /etc/pacman.d/bxos-try-mirrorlist\n' "$level" >> /tmp/pacman.conf.try
 	install -m 644 /tmp/pacman.conf.try "$mnt/etc/pacman.conf"
-	chroot_run pacman -Sy --noconfirm >/dev/null || { echo "install: pacman cannot read the [bxos-try] repository ($TRY_PKG_URL)" >&2; return 1; }
+	pac_retry chroot_run pacman -Sy --noconfirm >/dev/null || { echo "install: pacman cannot read the [bxos-try] repository ($TRY_PKG_URL)" >&2; return 1; }
 	echo "install: [bxos-try] from $TRY_PKG_URL (SigLevel $level)"
 }
 
@@ -320,11 +337,11 @@ try_guest() {
 		echo "install: no bxos-try in the repositories; the image has no Try app integration"
 		return 0
 	fi
-	chroot_run pacman -S --noconfirm --needed bxos-try >/dev/null || { echo "install: bxos-try did not install" >&2; return 1; }
+	pac_retry chroot_run pacman -S --noconfirm --needed bxos-try >/dev/null || { echo "install: bxos-try did not install" >&2; return 1; }
 	echo "install: $(chroot_run pacman -Q bxos-try)"
 	local headers=linux-headers
 	[[ "$ARCH" == aarch64 ]] && headers=linux-aarch64-headers
-	if chroot_run pacman -S --noconfirm --needed "$headers" v4l2loopback-dkms >/dev/null 2>&1; then
+	if pac_retry chroot_run pacman -S --noconfirm --needed "$headers" v4l2loopback-dkms >/dev/null 2>&1; then
 		echo "install: v4l2loopback-dkms (the host camera)"
 	else
 		echo "install: v4l2loopback-dkms did not build; the image has no host camera" >&2
@@ -486,7 +503,7 @@ phase_install() {
 	if [[ "$EDITION" == try ]]; then guest_tools || return 1; else echo "install: no guest tools (edition $EDITION)"; fi
 	if [[ -n "$EXTRA_PKGS" ]]; then
 		# shellcheck disable=SC2086 # a list of package names, checked in check_inputs
-		chroot_run pacman -S --noconfirm --needed $EXTRA_PKGS >/dev/null || { echo "install: the hardware packages did not install ($EXTRA_PKGS)" >&2; return 1; }
+		pac_retry chroot_run pacman -S --noconfirm --needed $EXTRA_PKGS >/dev/null || { echo "install: the hardware packages did not install ($EXTRA_PKGS)" >&2; return 1; }
 		echo "install: hardware packages $EXTRA_PKGS"
 	fi
 	limine_conf
