@@ -202,7 +202,8 @@ install_mocks() {
 	reset_mocks; : > "$tmp/pacman.log"; : > "$tmp/state"
 	mock pacman 'case "$1" in
   -Qq) grep -qx -- "$2" "$STATE" ;;
-  -Syu) shift; echo "Syu $*" >> "$PLOG"; [[ "${MOCK_SYU_FAIL:-0}" == 1 ]] && exit 1; for p in "$@"; do [[ "$p" == --needed ]] || echo "$p" >> "$STATE"; done ;;
+  -Syu) shift; echo "Syu $*" >> "$PLOG"; [[ "${MOCK_SYU_FAIL:-0}" == 1 ]] && exit 1
+      if (( $(grep -c "^Syu" "$PLOG") <= ${MOCK_SYU_STALL:-0} )); then echo "error: failed retrieving file x.pkg.tar.zst from mirror : Operation too slow" >&2; exit 1; fi; for p in "$@"; do [[ "$p" == --needed ]] || echo "$p" >> "$STATE"; done ;;
   -S) shift; echo "S $*" >> "$PLOG"; [[ " $* " == *" yay "* && "${MOCK_YAY_FAIL:-0}" == 1 ]] && exit 1
       [[ " $* " == *" yay "* ]] && { printf "#!/usr/bin/env bash\nexit 0\n" > "$BINDIR/yay"; chmod +x "$BINDIR/yay"; }
       [[ " $* " == *" jq "* ]] && { ln -sf "$REALJQ" "$SYSDIR/jq"; echo jq >> "$STATE"; }
@@ -213,7 +214,7 @@ esac'
 	mock rustup '[[ "${MOCK_RUSTUP_FAIL:-0}" == 1 ]] && exit 1; if [[ "$1 $2" == "default stable" ]]; then echo "rustup $*" >> "$PLOG"; printf "#!/usr/bin/env bash\necho \"rustc 1.90.0\"\n" > "$BINDIR/rustc"; chmod +x "$BINDIR/rustc"; fi'
 	mock java 'echo "openjdk version \"21.0.13\" 2026-04-21" >&2'
 }
-irun() { env -i HOME="$home" BXOS_BIN_DIR="$home/.local/bin" PATH="$bin:$sys" BXOS_SKIP_NETWORK=1 BXOS_OS_RELEASE="$tmp/os-arch" STATE="$tmp/state" PLOG="$tmp/pacman.log" BINDIR="$bin" REALJQ="$REALJQ" SYSDIR="$sys" MOCK_UID="${MOCK_UID:-1000}" MOCK_YAY_FAIL="${MOCK_YAY_FAIL:-0}" MOCK_SYU_FAIL="${MOCK_SYU_FAIL:-0}" MOCK_RUSTUP_FAIL="${MOCK_RUSTUP_FAIL:-0}" "$@"; }
+irun() { env -i HOME="$home" BXOS_BIN_DIR="$home/.local/bin" PATH="$bin:$sys" BXOS_SKIP_NETWORK=1 BXOS_OS_RELEASE="$tmp/os-arch" STATE="$tmp/state" PLOG="$tmp/pacman.log" BINDIR="$bin" REALJQ="$REALJQ" SYSDIR="$sys" MOCK_UID="${MOCK_UID:-1000}" MOCK_YAY_FAIL="${MOCK_YAY_FAIL:-0}" MOCK_SYU_FAIL="${MOCK_SYU_FAIL:-0}" MOCK_SYU_STALL="${MOCK_SYU_STALL:-0}" BXOS_PM_RETRY_WAIT=0 MOCK_RUSTUP_FAIL="${MOCK_RUSTUP_FAIL:-0}" "$@"; }
 
 install_mocks; fresh_home
 out="$(irun bash "$repo/bootstrap/install.sh" packages --yes 2>&1)"
@@ -358,6 +359,20 @@ if out="$(irun bash "$repo/bootstrap/install.sh" packages --yes 2>&1)"; then ech
 install_mocks; fresh_home
 if out="$(MOCK_SYU_FAIL=1 irun bash "$repo/bootstrap/install.sh" packages --yes 2>&1)"; then echo 'FAIL: pacman failure ignored' >&2; exit 1; fi
 need "$out" 'pacman failed; nothing else was changed'; refuse "$(cat "$tmp/pacman.log")" 'S --noconfirm --needed yay'
+[[ "$(grep -c '^Syu' "$tmp/pacman.log")" == 1 ]] || { echo 'FAIL: a failure that is not a download was tried again' >&2; exit 1; }
+# A stalled mirror ("Operation too slow") is tried again, up to 3 times: two stalls then a good run installs; three stalls fail.
+install_mocks; fresh_home
+out="$(MOCK_SYU_STALL=2 irun bash "$repo/bootstrap/install.sh" packages --yes 2>&1)" || { echo "FAIL: two stalled downloads were not tried again: $out" >&2; exit 1; }
+[[ "$(grep -c '^Syu' "$tmp/pacman.log")" == 3 ]] || { echo 'FAIL: expected 3 pacman runs after 2 stalls' >&2; exit 1; }
+need "$out" 'a download failed (try 1 of 3)'; need "$out" 'a download failed (try 2 of 3)'
+install_mocks; fresh_home
+if out="$(MOCK_SYU_STALL=3 irun bash "$repo/bootstrap/install.sh" packages --yes 2>&1)"; then echo 'FAIL: three stalled downloads passed' >&2; exit 1; fi
+[[ "$(grep -c '^Syu' "$tmp/pacman.log")" == 3 ]] || { echo 'FAIL: more than 3 pacman runs' >&2; exit 1; }
+need "$out" 'pacman failed; nothing else was changed'
+# At a terminal a stall is not tried again: the person sees pacman's own answer.
+install_mocks; fresh_home
+if MOCK_SYU_STALL=1 irun env BXOS_INTERACTIVE=1 bash "$repo/bootstrap/install.sh" packages --yes >/dev/null 2>&1; then echo 'FAIL: interactive stall passed' >&2; exit 1; fi
+[[ "$(grep -c '^Syu' "$tmp/pacman.log")" == 1 ]] || { echo 'FAIL: an interactive run was tried again' >&2; exit 1; }
 install_mocks; fresh_home; echo jdk21-openjdk >> "$tmp/state"; for q in git curl unzip rustup base-devel gcc-libs jq; do echo $q >> "$tmp/state"; done; mock yay 'exit 0'
 if out="$(MOCK_RUSTUP_FAIL=1 irun bash "$repo/bootstrap/install.sh" packages --yes 2>&1)"; then echo 'FAIL: rustup failure ignored' >&2; exit 1; fi; need "$out" 'rustup could not install'
 

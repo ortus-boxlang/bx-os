@@ -185,8 +185,27 @@ pm_install() {  # PACKAGE...: installs them (pacman also upgrades the system, as
 	case "$os_fam" in
 		suse) sudo zypper "${zy_flags[@]}" install "$@" ;;
 		debian|ubuntu) sudo apt-get update && sudo apt-get install "${apt_flags[@]}" "$@" ;;
-		*) sudo pacman -Syu "${pm_flags[@]}" --needed "$@" ;;
+		*) pm_retry sudo pacman -Syu "${pm_flags[@]}" --needed "$@" ;;
 	esac
+}
+# pm_retry COMMAND...: runs an unattended pacman command up to 3 times when a download fails (a slow or unreachable mirror: "Operation
+# too slow", "failed retrieving file"), waiting 10 s, then 20 s (BXOS_PM_RETRY_WAIT seconds, times the try). pacman keeps what it
+# already downloaded, so a retry fetches only the rest. Any other failure, and every run at a terminal (the person sees pacman's own
+# answer, and may have said no), runs once.
+pm_retry() {
+	is_interactive && { "$@"; return; }
+	local try rc=0 log wait=${BXOS_PM_RETRY_WAIT:-10}
+	log=$(mktemp)
+	for try in 1 2 3; do
+		set +e; "$@" 2>&1 | tee "$log"; rc=${PIPESTATUS[0]}; set -e
+		(( rc == 0 )) && break
+		grep -qiE 'failed retrieving file|failed to retrieve some files|failed to synchroni[sz]e|operation too slow|could not resolve host|timed out' "$log" || break
+		(( try < 3 )) || break
+		echo "pacman: a download failed (try $try of 3); trying again in $(( wait * try )) s" >&2
+		sleep $(( wait * try ))
+	done
+	rm -f "$log"
+	return "$rc"
 }
 read -r -a packages <<<"$(base_packages)"   # the Java package is added from box.json
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." 2>/dev/null && pwd || true)"
@@ -834,7 +853,7 @@ apt_flags=(); is_interactive || apt_flags=(-y)
 if (( ! manifest_ok )) && ! command -v jq >/dev/null 2>&1; then
 	command -v sudo >/dev/null 2>&1 || { echo "sudo is required to install packages but was not found" >&2; exit 1; }
 	echo "Installing jq first (needed to read box.json)"
-	if [[ "$os_fam" == arch ]]; then sudo pacman -S "${pm_flags[@]}" --needed jq || { echo "Could not install jq; nothing else was changed" >&2; exit 1; }
+	if [[ "$os_fam" == arch ]]; then pm_retry sudo pacman -S "${pm_flags[@]}" --needed jq || { echo "Could not install jq; nothing else was changed" >&2; exit 1; }
 	else pm_install jq || { echo "Could not install jq; nothing else was changed" >&2; exit 1; }; fi
 	if load_manifest; then manifest_ok=1; else manifest_ok=0; fi
 fi
