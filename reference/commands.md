@@ -296,15 +296,18 @@ About this machine: the BxOS logo beside the hardware, your dev stack and the lo
 
 ```text
 bxos about [--wait] [--plain] [--json]
+bxos about open [--menu] [--json]
+bxos about report [--open] [--json]
 ```
 
 ```bash
 bxos about
-bxos about --plain
 bxos about --json
+bxos about open
+bxos about report --open
 ```
 
-> Runs fastfetch with ~/.config/bxos/fastfetch.jsonc; the logo (~/.config/bxos/theme/fastfetch-logo.ans) follows the theme and is rewritten by `bxos theme set`. A missing logo or config is written first. Without fastfetch the logo, version and tagline are shown. --wait asks for Enter before returning (the launcher's About window uses it).
+> open shows the Help and About panel (the launcher's About entry and the start button's right click open it too); report saves a problem report with personal details replaced. --json adds the computer (model, cpu, memory, disk, graphics). Runs fastfetch with ~/.config/bxos/fastfetch.jsonc; the logo (~/.config/bxos/theme/fastfetch-logo.ans) follows the theme and is rewritten by `bxos theme set`. A missing logo or config is written first. Without fastfetch the logo, version and tagline are shown. --wait asks for Enter before returning.
 
 ### `bxos banner` {#bxos-banner}
 
