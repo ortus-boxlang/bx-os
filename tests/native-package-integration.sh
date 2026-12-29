@@ -59,7 +59,7 @@ out="$("$binary" install git vscode --yes 2>&1)" || fail "install git vscode: $o
 grep -Fq 'Installed: git' <<<"$out" || fail 'git reported installed'
 grep -Fq 'Installed: vscode' <<<"$out" || fail 'vscode reported installed'
 grep -Fq -- 'pacman -S --needed --noconfirm git' "$INSTALL_TEST_LOG" || fail 'pacman call'
-grep -Fq -- 'yay -S --needed --noconfirm visual-studio-code-bin' "$INSTALL_TEST_LOG" || fail 'yay call'
+grep -Fq -- 'yay -S --needed --noconfirm --removemake visual-studio-code-bin' "$INSTALL_TEST_LOG" || fail 'yay call'
 
 # a profile installs its default members
 reset

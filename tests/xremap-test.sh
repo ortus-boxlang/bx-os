@@ -28,7 +28,7 @@ run() { env BXOS_SYSTEMD_RUN_DIR="$tmp/sysd" BXOS_OS_RELEASE="$tmp/os" BXOS_STAT
 [[ ! -s "$LOG" ]] || fail "plan or dry run ran something: $(cat "$LOG")"
 [[ "$(MOCK_UID=0 code "$binary" setup xremap --yes)" == 4 ]] || fail 'root exits 4'
 [[ "$(code "$binary" setup xremap --yes)" == 0 ]] || fail 'setup xremap --yes exits 0'
-grep -q 'yay -S --needed --noconfirm xremap-hypr-bin' "$LOG" || fail 'AUR install'
+grep -q 'yay -S --needed --noconfirm --removemake xremap-hypr-bin' "$LOG" || fail 'AUR install'
 grep -q 'gpasswd -a dev input' "$LOG" || fail 'input group'
 grep -q 'udevadm control --reload-rules' "$LOG" || fail 'udev reload'
 grep -q 'systemctl --user enable xremap.service' "$LOG" || fail "service enabled: $(cat "$LOG")"

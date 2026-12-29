@@ -211,15 +211,23 @@ install_mocks() {
   *) exit 9 ;;
 esac'
 	mock sudo '"$@"'
-	mock rustup '[[ "${MOCK_RUSTUP_FAIL:-0}" == 1 ]] && exit 1; if [[ "$1 $2" == "default stable" ]]; then echo "rustup $*" >> "$PLOG"; printf "#!/usr/bin/env bash\necho \"rustc 1.90.0\"\n" > "$BINDIR/rustc"; chmod +x "$BINDIR/rustc"; fi'
+	mock rustup '[[ "${MOCK_RUSTUP_FAIL:-0}" == 1 ]] && exit 1; if [[ "$1 $2" == "set profile" ]]; then mkdir -p "$HOME/.rustup"; printf "version = \"12\"\nprofile = \"%s\"\n\n[overrides]\n" "$3" > "$HOME/.rustup/settings.toml"; fi; if [[ "$1 $2" == "default stable" ]]; then echo "rustup $*" >> "$PLOG"; printf "#!/usr/bin/env bash\necho \"rustc 1.90.0\"\n" > "$BINDIR/rustc"; chmod +x "$BINDIR/rustc"; fi'
 	mock java 'echo "openjdk version \"21.0.13\" 2026-04-21" >&2'
 }
-irun() { env -i HOME="$home" BXOS_BIN_DIR="$home/.local/bin" PATH="$bin:$sys" BXOS_SKIP_NETWORK=1 BXOS_OS_RELEASE="$tmp/os-arch" STATE="$tmp/state" PLOG="$tmp/pacman.log" BINDIR="$bin" REALJQ="$REALJQ" SYSDIR="$sys" MOCK_UID="${MOCK_UID:-1000}" MOCK_YAY_FAIL="${MOCK_YAY_FAIL:-0}" MOCK_SYU_FAIL="${MOCK_SYU_FAIL:-0}" MOCK_SYU_STALL="${MOCK_SYU_STALL:-0}" BXOS_PM_RETRY_WAIT=0 MOCK_RUSTUP_FAIL="${MOCK_RUSTUP_FAIL:-0}" "$@"; }
+irun() { env -i HOME="$home" BXOS_BIN_DIR="$home/.local/bin" PATH="$bin:$sys" BXOS_SKIP_NETWORK=1 BXOS_OS_RELEASE="$tmp/os-arch" STATE="$tmp/state" PLOG="$tmp/pacman.log" BINDIR="$bin" REALJQ="$REALJQ" SYSDIR="$sys" MOCK_UID="${MOCK_UID:-1000}" MOCK_YAY_FAIL="${MOCK_YAY_FAIL:-0}" MOCK_SYU_FAIL="${MOCK_SYU_FAIL:-0}" MOCK_SYU_STALL="${MOCK_SYU_STALL:-0}" BXOS_PM_RETRY_WAIT=0 BXOS_EDITION="${BXOS_EDITION:-}" MOCK_RUSTUP_FAIL="${MOCK_RUSTUP_FAIL:-0}" "$@"; }
 
 install_mocks; fresh_home
 out="$(irun bash "$repo/bootstrap/install.sh" packages --yes 2>&1)"
 log="$(cat "$tmp/pacman.log")"
 need "$log" 'Syu --noconfirm --needed jdk21-openjdk git curl unzip rustup base-devel'; need "$log" 'S --noconfirm --needed yay'; need "$log" 'rustup default stable'
+# A Try image (BXOS_EDITION=try): rustup is pointed at stable without downloading it; the first cargo or rustc fetches it.
+install_mocks; fresh_home
+tout="$(BXOS_EDITION=try irun bash "$repo/bootstrap/install.sh" packages --yes 2>&1)" || { echo "FAIL: try edition packages: $tout" >&2; exit 1; }
+refuse "$(cat "$tmp/pacman.log")" 'rustup default'; need "$tout" 'the first time cargo or rustc runs'
+[[ "$(head -1 "$home/.rustup/settings.toml")" == 'default_toolchain = "stable"' ]] && grep -qx 'profile = "minimal"' "$home/.rustup/settings.toml" && grep -qx '\[overrides\]' "$home/.rustup/settings.toml" || { echo "FAIL: the try edition settings: $(cat "$home/.rustup/settings.toml")" >&2; exit 1; }
+install_mocks; fresh_home
+out="$(irun bash "$repo/bootstrap/install.sh" packages --yes 2>&1)"
+log="$(cat "$tmp/pacman.log")"
 refuse "$out" 'does not edit shell startup files'; need "$out" 'Next: install.sh toolchains --yes'
 before="$(wc -l < "$tmp/pacman.log")"
 out="$(irun bash "$repo/bootstrap/install.sh" packages --yes 2>&1)"

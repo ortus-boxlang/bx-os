@@ -246,6 +246,24 @@ def guest_checks(qga_path, token, spice, out, status_path=None):
 	return bool(results) and all(r["ok"] for r in results)
 
 
+def first_use(qga_path, out):
+	"""The installs on first use (bxos-ci-first-use, try/factory/first-use-check.sh) as sam; writes OUTDIR/first-use.txt.
+
+	@param qga_path The QEMU guest agent's socket.
+	@param out The output folder.
+	@return True when every check passed.
+	"""
+	g = Qga(qga_path)
+	if g.s is None:
+		text, code = "FAIL the QEMU guest agent does not answer\n", 1
+	else:
+		code, text = g.run(["/usr/local/sbin/bxos-ci-first-use", "sam"], timeout=4800)
+	with open(os.path.join(out, "first-use.txt"), "w") as f:
+		f.write(text)
+	print(text, end="")
+	return code == 0
+
+
 def has_spice():
 	"""Tells whether this QEMU has SPICE (Ubuntu ships it in qemu-system-modules-spice)."""
 	try:
@@ -424,6 +442,7 @@ def main():
 	tmp = os.path.join(work, "now.png")
 	ok = False
 	guest_ok = False
+	first_ok = False
 	tour_from = None
 	try:
 		# the first boot, the login and Setup opening by itself (no clicks: this is the first-login path)
@@ -482,6 +501,7 @@ def main():
 				break
 		if ok:
 			tour_from = tour(q, tmp, out, count)
+			first_ok = first_use(qga_path, out)
 	finally:
 		stop.set()
 		time.sleep(1)
@@ -495,7 +515,7 @@ def main():
 		shutil.rmtree(work, ignore_errors=True)
 	sound_ok, detail = startup_sound(os.path.join(out, "audio.wav"))
 	print("startup sound: %s %s" % ("ok  " if sound_ok else "FAIL", detail))
-	return 0 if ok and guest_ok and sound_ok else 1
+	return 0 if ok and guest_ok and sound_ok and first_ok else 1
 
 
 if __name__ == "__main__":

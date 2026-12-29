@@ -8,6 +8,8 @@ set -euo pipefail
 # snapshot contains all the BxOS changes (the snapshot has bif-tui now, but not the class-file sharing fix), so they cannot compile bxos
 # well enough: the binary stage probes the MatchBox it would use (mb_can_compile_bxos: bif-tui + class sharing).
 # BXOS_MVM_VERSION=x.y.z asks the MVM installer for a specific release.
+# BXOS_EDITION=try (the Try image factory): the packages stage points rustup at the stable toolchain without downloading it, so the
+# image carries no toolchain and the first cargo or rustc fetches it (rustup_default_on_first_use).
 # Free disk space in $HOME. A single stage needs MIN_FREE_GB; the whole install needs FULL_FREE_GB, checked up front so a machine that
 # passes stage 1 cannot run out of space in stage 2. Derived from a real Arch run (2026-11-16): the image had 6 GB free and Rust alone
 # took about 2.5 GB (4 GB left); packages about 1.3 GB (pacman reported 1334 MiB installed), the MatchBox branch build (cargo release
@@ -180,6 +182,17 @@ pm_install_line() {  # the command a plan shows
 		debian|ubuntu) echo "sudo apt-get update && sudo apt-get install $*" ;;
 		*) echo "sudo pacman -Syu --needed $*" ;;
 	esac
+}
+# rustup_default_on_first_use CHANNEL: names CHANNEL rustup's default toolchain without installing it (a Try image). rustup has no
+# command for that (rustup default downloads), so its settings file gets the line; the minimal profile is set first, which writes the
+# file. A rustup that sees a default it does not have installs it when cargo or rustc first runs (RUSTUP_AUTO_INSTALL=0 turns that
+# off, which the factory does while it builds).
+rustup_default_on_first_use() {
+	local channel=$1 settings="${RUSTUP_HOME:-$HOME/.rustup}/settings.toml" tmp
+	rustup set profile minimal >/dev/null || return 1
+	[[ -f "$settings" ]] || return 1
+	tmp=$(mktemp)
+	{ echo "default_toolchain = \"$channel\""; grep -v '^default_toolchain' "$settings"; } > "$tmp" && mv "$tmp" "$settings"
 }
 pm_install() {  # PACKAGE...: installs them (pacman also upgrades the system, as it always did)
 	case "$os_fam" in
@@ -885,7 +898,11 @@ elif ! tool_path yay >/dev/null; then
 else
 	echo "yay: already installed"
 fi
-if tool_path rustup >/dev/null && [[ -z "$(tool_version rustc)" ]]; then
+if [[ "${BXOS_EDITION:-}" == try ]] && tool_path rustup >/dev/null; then
+	rustup_default_on_first_use "$RUST_CHANNEL" || { echo "rustup could not be pointed at $RUST_CHANNEL" >&2; exit 1; }
+	echo "rust: rustup fetches the $RUST_CHANNEL toolchain the first time cargo or rustc runs (rustfmt and clippy: rustup component add rustfmt clippy)"
+	changed=1
+elif tool_path rustup >/dev/null && [[ -z "$(tool_version rustc)" ]]; then
 	echo "Activating the stable Rust toolchain for your user (minimal profile, plus rustfmt and clippy)"
 	# the minimal profile leaves out the offline docs (rust-docs, the biggest component); rustup doc is one `rustup component add rust-docs` away
 	rustup set profile minimal || true
