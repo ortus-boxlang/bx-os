@@ -1,0 +1,64 @@
+// BxOS release versions, build metadata and next-release preparation (docs/developer/release-and-docs.md). Run from the repository root:
+//
+//   release.bxs metadata [--snapshot] --build-id N --revision SHA [--json FILE]   key=value lines for $GITHUB_OUTPUT
+//   release.bxs finalize --released-version 1.0.0     CHANGELOG.md: Unreleased becomes [1.0.0] - DATE; release_notes.md gets its notes
+//   release.bxs bump --released-version 1.0.0         box.json and Version.bx move to the next minor; prints it
+//   release.bxs prepare-changelog --released-version 1.0.0 --original-changelog F --released-changelog F
+//                                                     development's CHANGELOG.md gets the released section, newer notes stay Unreleased
+//   --root DIR  the repository (default: the current folder)
+//
+// Run it with `matchbox scripts/release.bxs ...` (CI installs the snapshot MatchBox with ortus-boxlang/setup-matchbox).
+// The logic is in scripts/release/Release.bx; tests/release_test.bxs tests it. Exit 2 for a usage error, 1 for a failed check.
+release = new scripts.release.Release();
+options = {};
+words = [];
+valued = [ "--root", "--build-id", "--revision", "--json", "--released-version", "--original-changelog", "--released-changelog" ];
+argv = server.cli.args;
+for ( position = 1; position <= argv.len(); position++ ) {
+	word = argv[ position ];
+	if ( word == "--snapshot" ) options.snapshot = true;
+	else if ( arrayFind( valued, word ) ) {
+		if ( position == argv.len() ) usageError( word & " needs a value" );
+		position++;
+		options[ mid( word, 3, len( word ) ) ] = argv[ position ];
+	} else if ( left( word, 2 ) == "--" ) usageError( "unknown option " & word );
+	else words.append( word );
+}
+if ( words.len() != 1 || !listFind( "metadata,finalize,bump,prepare-changelog", words[ 1 ] ) ) usageError( "give one command: metadata, finalize, bump or prepare-changelog" );
+command = words[ 1 ];
+root = options.root ?: ".";
+try {
+	if ( command == "prepare-changelog" ) {
+		for ( need in [ "released-version", "original-changelog", "released-changelog" ] ) if ( !options.keyExists( need ) ) usageError( "prepare-changelog requires --released-version, --original-changelog and --released-changelog" );
+		path = root & "/CHANGELOG.md";
+		fileWrite( path, release.prepareChangelog( fileRead( path ), fileRead( options[ "original-changelog" ] ), fileRead( options[ "released-changelog" ] ), options[ "released-version" ] ) );
+	} else if ( command == "bump" ) {
+		if ( !options.keyExists( "released-version" ) ) usageError( "bump requires --released-version" );
+		println( release.bump( root, options[ "released-version" ] ) );
+	} else if ( command == "finalize" ) {
+		if ( !options.keyExists( "released-version" ) ) usageError( "finalize requires --released-version" );
+		if ( options[ "released-version" ] != release.readVersion( root ) ) usageError( "Released version must match box.json" );
+		path = root & "/CHANGELOG.md";
+		done = release.finalizeChangelog( fileRead( path ), options[ "released-version" ], dateFormat( now(), "yyyy-MM-dd" ) );
+		fileWrite( path, done.text );
+		fileWrite( root & "/release_notes.md", done.notes & char( 10 ) );
+	} else {
+		if ( !options.keyExists( "build-id" ) || !options.keyExists( "revision" ) ) usageError( "metadata requires --build-id and --revision" );
+		info = release.metadata( root, options.snapshot ?: false, options[ "build-id" ], options.revision );
+		if ( options.keyExists( "json" ) ) fileWrite( options.json, release.metadataJson( info ) );
+		for ( key in info ) println( key & "=" & info[ key ] );
+	}
+} catch ( any problem ) {
+	systemOutput( "release: " & problem.message, true, true );
+	CLIExit( 1 );
+}
+
+/**
+ * Prints a usage problem to the error stream and stops with exit code 2.
+ *
+ * @param message What was wrong with the command line.
+ */
+function usageError( message ) {
+	systemOutput( "release: " & arguments.message, true, true );
+	CLIExit( 2 );
+}

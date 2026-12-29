@@ -1,0 +1,50 @@
+// run-from: root
+// scripts/release/Release.bx: build metadata, the base version, bump and the changelog steps. Run from the repository root: matchbox tests/release_test.bxs
+testkit = new lib.Check( "release" );
+release = new scripts.release.Release();
+newline = char( 10 );
+box = '{' & newline & char( 9 ) & '"name": "bxos",' & newline & char( 9 ) & '"version": "1.0.0",' & newline & char( 9 ) & '"toolchain": {' & newline & char( 9 ) & char( 9 ) & '"java": {' & newline & char( 9 ) & char( 9 ) & char( 9 ) & '"version": "21"' & newline & char( 9 ) & char( 9 ) & '}' & newline & char( 9 ) & '}' & newline & '}' & newline;
+
+function fails( action ) {
+	try { arguments.action(); } catch ( any e ) { return true; }
+	return false;
+}
+
+root = testkit.tmp();
+fileWrite( root & "/box.json", box );
+moment = createDateTime( 2026, 12, 21, 4, 17, 0 );
+snapshot = release.metadata( root, true, "412", repeatString( "a", 40 ), moment );
+testkit.check( "snapshot version", snapshot.version == "1.0.0-snapshot" && snapshot.build_version == "1.0.0-snapshot+412" );
+testkit.check( "snapshot channel and tag", snapshot.channel == "beta" && snapshot.tag == "snapshot" );
+testkit.check( "build date is UTC ISO", snapshot.build_date == "2026-12-21T04:17:00Z" );
+testkit.check( "commit is the first seven characters", snapshot.commit == "aaaaaaa" );
+stable = release.metadata( root, false, "413", repeatString( "b", 40 ), moment );
+testkit.check( "stable version, channel, tag", stable.version == "1.0.0" && stable.build_version == "1.0.0+413" && stable.channel == "stable" && stable.tag == "v1.0.0" );
+testkit.check( "next version is the next minor", stable.next_version == "1.1.0" );
+testkit.check( "key order is kept", snapshot.keyList() == "base_version,version,build_version,build_id,build_date,revision,commit,channel,tag,next_version" );
+testkit.check( "a build id with letters is refused", fails( () => release.metadata( root, true, "12a", repeatString( "a", 40 ) ) ) );
+testkit.check( "a short revision is refused", fails( () => release.metadata( root, true, "1", "abc" ) ) );
+testkit.check( "metadata json has two space indent and a final newline", release.metadataJson( { a: "1", b: "2" } ) == '{' & newline & '  "a": "1",' & newline & '  "b": "2"' & newline & '}' & newline );
+
+other = testkit.tmp();
+fileWrite( other & "/box.json", replace( box, '"1.0.0"', '"1.0.0-dev"' ) );
+testkit.check( "box.json must hold a base version", fails( () => release.readVersion( other ) ) );
+
+testkit.check( "bump refuses another released version", fails( () => release.bump( root, "0.9.0", false ) ) );
+testkit.check( "bump returns the next minor", release.bump( root, "1.0.0", false ) == "1.1.0" );
+text = fileRead( root & "/box.json" );
+testkit.check( "bump moves only the package version", find( '"version": "1.1.0"', text ) > 0 && find( '"version": "21"', text ) > 0 );
+testkit.check( "bump keeps the file's final newline", right( text, 2 ) == "}" & newline );
+testkit.check( "metadata reads the bumped version", release.metadata( root, true, "500", repeatString( "c", 40 ), moment ).version == "1.1.0-snapshot" );
+
+original = char( 35 ) & " Changelog" & newline & newline & "#### [Unreleased]" & newline & newline & "###### Added" & newline & "- Release automation." & newline & newline & "#### [0.11.0] - 2026-11-01" & newline & newline & "- Earlier." & newline;
+done = release.finalizeChangelog( original, "1.0.0", "2026-12-21" );
+testkit.check( "finalize returns the notes", done.notes == "###### Added" & newline & "- Release automation." );
+testkit.check( "finalize moves Unreleased under the release heading", find( "#### [Unreleased]" & newline & newline & "#### [1.0.0] - 2026-12-21", done.text ) > 0 );
+testkit.check( "finalize refuses a release that exists", fails( () => release.finalizeChangelog( done.text, "1.0.0", "2026-12-21" ) ) );
+development = replace( original, "- Release automation." & newline, "- Release automation." & newline & "- Merged during the release." & newline );
+prepared = release.prepareChangelog( development, original, done.text, "1.0.0" );
+testkit.check( "prepare keeps a note merged during the release as Unreleased", find( "#### [Unreleased]" & newline & newline & "###### Added" & newline & "- Merged during the release." & newline & newline & "#### [1.0.0] - 2026-12-21", prepared ) > 0 );
+testkit.check( "prepare does not keep the published note as Unreleased", find( "- Release automation." & newline & newline & "#### [1.0.0]", listFirst( prepared, "##" ) ) == 0 );
+testkit.check( "without a time the build date is now, in UTC ISO", reFind( "^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$", release.metadata( root, true, "1", repeatString( "a", 40 ) ).build_date ) > 0 );
+testkit.done();

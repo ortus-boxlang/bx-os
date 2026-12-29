@@ -1,0 +1,1070 @@
+/**
+ * BxOS's one format: indent with tabs (shown 4 wide), LF line endings, one final newline, no trailing spaces.
+ *
+ * The rules (tools/format.bxs is the command line, tests/format_test.bxs the tests, scripts/format.sh the entry point):
+ * JSON gets the standard layout with tabs. In code only the leading whitespace of a line changes: each indent step becomes a tab
+ * and leftover alignment stays as spaces; text inside strings, heredocs and long strings that span lines is never touched
+ * (whitespace there is part of the value). BoxLang files are re-indented from their bracket depth. YAML (tabs are not allowed in
+ * YAML), Markdown (indentation changes the meaning) and pixel-art text files keep their indentation; they still get LF and one
+ * final newline.
+ *
+ * Line numbers inside this class are 0-based and match the lines of the text, like the original Python version this replaced.
+ */
+class {
+
+	variables.tab = char( 9 );
+	variables.lineFeed = char( 10 );
+	variables.hash = char( 35 );
+	variables.doubleQuote = char( 34 );
+	variables.singleQuote = char( 39 );
+	variables.backtick = char( 96 );
+	variables.backslash = char( 92 );
+	variables.codeKinds = ".bx,.bxs,.bxm,.cfc,.cfm,.js,.lua,.luau,.py,.sh,.bash,.zsh,.fish,.toml,.script,.plymouth,.service,.desktop,.conf,.css,.html";
+	variables.keepKinds = ".md,.yml,.yaml,.txt,.pub,.svg";
+	variables.skipDirectories = ".git,.cache,artifacts,dist,node_modules,site,target,.bxsites";
+	variables.skipPaths = "src/resources,tests/resources,assets/mpv";
+	variables.stringPattern = char( 34 ) & "[^" & char( 34 ) & char( 35 ) & "]*" & char( 34 ) & "|" & char( 39 ) & "[^" & char( 39 ) & char( 35 ) & "]*" & char( 39 );
+
+	/**
+	 * Tells which kind of file a path is, from its extension (or from the first line of a file with no extension).
+	 *
+	 * @param path The path of the file.
+	 * @param firstLine The first line of the file, used only when the path has no extension. Default "" (the file is not read).
+	 *
+	 * @return "json", an extension from the code list (".bx", ".sh", ...), "keep" (indentation is kept), ".sh" for an extensionless shell script, or "" for a file that is not formatted.
+	 */
+	function kind( path, firstLine = "" ) {
+		var extension = extensionOf( arguments.path );
+		if ( extension == ".json" ) return "json";
+		if ( listFind( variables.codeKinds, extension ) ) return extension;
+		if ( listFind( variables.keepKinds, extension ) ) return "keep";
+		if ( !len( extension ) && left( arguments.firstLine, 2 ) == variables.hash & "!" && reFind( "\b(sh|bash|zsh|dash)\b", arguments.firstLine ) ) return ".sh";
+		return "";
+	}
+
+	/**
+	 * Tells whether a path has an extension, which kind() has to read the file for when it has none.
+	 *
+	 * @param path The path of the file.
+	 *
+	 * @return true when the file name has no extension.
+	 */
+	function needsFirstLine( path ) {
+		return !len( extensionOf( arguments.path ) );
+	}
+
+	/**
+	 * Gives the lower case extension of a path the way Python's splitext does: a leading dot of the file name is not an extension.
+	 *
+	 * @param path The path of the file.
+	 *
+	 * @return The extension with its dot (".bx"), or "" when there is none.
+	 */
+	function extensionOf( path ) {
+		var name = listLast( arguments.path, "/" );
+		var dotAt = 0;
+		for ( var position = len( name ); position >= 1; position-- ) {
+			if ( mid( name, position, 1 ) == "." ) {
+				dotAt = position;
+				break;
+			}
+		}
+		if ( dotAt < 2 ) return "";
+		for ( var position = 1; position < dotAt; position++ ) {
+			if ( mid( name, position, 1 ) != "." ) return lCase( mid( name, dotAt, len( name ) ) );
+		}
+		return "";
+	}
+
+	/**
+	 * Formats the text of one file.
+	 *
+	 * @param path The name of the file, which decides the rules (its extension).
+	 * @param text The whole text of the file.
+	 * @param fileKind The kind of the file as kind() gives it. Default "": worked out from the path (no first line is read).
+	 *
+	 * @return The formatted text: "" for a file with no content, otherwise ending with one newline.
+	 */
+	function formatText( path, text, fileKind = "" ) {
+		var kindOfFile = len( arguments.fileKind ) ? arguments.fileKind : kind( arguments.path );
+		var content = replace( replace( arguments.text, char( 13 ) & char( 10 ), variables.lineFeed, "all" ), char( 13 ), variables.lineFeed, "all" );
+		if ( kindOfFile == "json" ) {
+			var layout = jsonLayout( content );
+			return layout.valid ? layout.text : content;
+		}
+		var lines = listToArray( content, variables.lineFeed, true );
+		var output = [];
+		if ( kindOfFile == "keep" ) {
+			var isMarkdown = right( arguments.path, 3 ) == ".md";
+			for ( var line in lines ) output.append( isMarkdown ? line : rightTrim( line ) );
+		} else {
+			var protectedLines = {};
+			var levels = {};
+			if ( listFind( ".bx,.bxs,.cfc", kindOfFile ) ) {
+				var scan = scanBoxLang( lines );
+				protectedLines = scan.protectedLines;
+				levels = scan.levels;
+			} else {
+				protectedLines = protectedLinesFor( kindOfFile, content );
+			}
+			var unit = 0;
+			for ( var index = 0; index < lines.len(); index++ ) {
+				var line = lines[ index + 1 ];
+				if ( structKeyExists( levels, index ) && !isBlank( line ) ) {
+					var level = levels[ index ];
+					var body = trimLine( line );
+					output.append( repeatString( variables.tab, level.level ) & ( level.comment && left( body, 1 ) == "*" ? " " : "" ) & body );
+					continue;
+				}
+				if ( structKeyExists( protectedLines, index ) ) {
+					output.append( line );
+					continue;
+				}
+				var body = leftTrim( line );
+				if ( !len( body ) ) {
+					output.append( "" );
+					continue;
+				}
+				if ( !unit ) unit = indentUnit( spaceIndentWidths( lines, protectedLines ) );
+				var lead = leadOf( line );
+				var width = 0;
+				for ( var character in lead.split( "" ) ) width += character == variables.tab ? unit : 1;
+				output.append( repeatString( variables.tab, int( width / unit ) ) & repeatString( " ", width mod unit ) & rightTrim( body ) );
+			}
+		}
+		var result = arrayToList( output, variables.lineFeed );
+		while ( len( result ) && right( result, 1 ) == variables.lineFeed ) result = left( result, len( result ) - 1 );
+		return len( result ) ? result & variables.lineFeed : "";
+	}
+
+	/**
+	 * Collects the widths of the space indents of the lines that are indented with spaces only (blank and protected lines do not count).
+	 *
+	 * @param lines The lines of the file.
+	 * @param protectedLines The protected lines, as a struct keyed by 0-based line number.
+	 *
+	 * @return An array with the width of the leading spaces of each such line.
+	 */
+	function spaceIndentWidths( lines, protectedLines ) {
+		var widths = [];
+		for ( var index = 0; index < arguments.lines.len(); index++ ) {
+			var line = arguments.lines[ index + 1 ];
+			if ( structKeyExists( arguments.protectedLines, index ) || isBlank( line ) ) continue;
+			var lead = leadOf( line );
+			if ( !find( variables.tab, lead ) ) widths.append( len( lead ) );
+		}
+		return widths;
+	}
+
+	/**
+	 * Removes both the leading and the trailing spaces and tabs of a line.
+	 *
+	 * @param line One line of text.
+	 *
+	 * @return The line without leading or trailing spaces and tabs.
+	 */
+	function trimLine( line ) {
+		return reReplace( arguments.line, "^[ " & variables.tab & "]+|[ " & variables.tab & "]+$", "", "all" );
+	}
+
+	/**
+	 * Gives the leading spaces and tabs of a line.
+	 *
+	 * @param line One line of text.
+	 *
+	 * @return The leading run of spaces and tabs ("" when there is none).
+	 */
+	function leadOf( line ) {
+		var lead = len( arguments.line ) - len( leftTrim( arguments.line ) );
+		return lead > 0 ? left( arguments.line, lead ) : "";
+	}
+
+	/**
+	 * Removes leading spaces and tabs (and only those).
+	 *
+	 * @param text The text to trim.
+	 *
+	 * @return The text without its leading spaces and tabs.
+	 */
+	function leftTrim( text ) {
+		return reReplace( arguments.text, "^[ " & variables.tab & "]+", "" );
+	}
+
+	/**
+	 * Removes trailing spaces and tabs (and only those).
+	 *
+	 * @param text The text to trim.
+	 *
+	 * @return The text without its trailing spaces and tabs.
+	 */
+	function rightTrim( text ) {
+		return reReplace( arguments.text, "[ " & variables.tab & "]+$", "" );
+	}
+
+	/**
+	 * Tells whether a line holds only white space, with the same set of characters Python's str.strip() removes.
+	 *
+	 * @param line One line of text.
+	 *
+	 * @return true when the line is empty or has only white space.
+	 */
+	function isBlank( line ) {
+		if ( reFind( "[\x21-\x7e]", arguments.line ) ) return false;
+		if ( reFind( "^[ " & variables.tab & "]*$", arguments.line ) ) return true;
+		for ( var character in arguments.line.split( "" ) ) {
+			if ( !find( character, " " & variables.tab & char( 11 ) & char( 12 ) & char( 28 ) & char( 29 ) & char( 30 ) & char( 31 ) & char( 133 ) & char( 160 ) & char( 5760 ) & char( 8192 ) & char( 8193 ) & char( 8194 ) & char( 8195 ) & char( 8196 ) & char( 8197 ) & char( 8198 ) & char( 8199 ) & char( 8200 ) & char( 8201 ) & char( 8202 ) & char( 8232 ) & char( 8233 ) & char( 8239 ) & char( 8287 ) & char( 12288 ) ) ) return false;
+		}
+		return true;
+	}
+
+	/**
+	 * Gives the indent step of a file indented with spaces: 4 when the indents are multiples of 4, 2 when multiples of 2, else 1.
+	 *
+	 * @param widths The widths of the space indents of the lines that have one.
+	 *
+	 * @return The step: 4, 2 or 1 (4 when no line is indented).
+	 */
+	function indentUnit( widths ) {
+		var used = arguments.widths.filter( function( width ) { return width != 0; } );
+		if ( !used.len() ) return 4;
+		var fours = used.filter( function( width ) { return width mod 4 == 0; } ).len();
+		var twos = used.filter( function( width ) { return width mod 2 == 0; } ).len();
+		if ( fours >= 0.9 * used.len() ) return 4;
+		if ( twos >= 0.9 * used.len() ) return 2;
+		return 1;
+	}
+
+	/**
+	 * Finds the lines whose leading white space belongs to a value (inside a string, heredoc or long string) for a kind of file.
+	 *
+	 * @param fileKind The kind of the file as kind() gives it.
+	 * @param text The whole text, with LF line endings.
+	 *
+	 * @return A struct whose keys are the 0-based numbers of the protected lines.
+	 */
+	function protectedLinesFor( fileKind, text ) {
+		if ( listFind( ".bx,.bxs,.bxm,.cfc,.cfm", arguments.fileKind ) ) return protectedCLike( arguments.text.split( "" ), true );
+		if ( listFind( ".js,.css,.script,.plymouth", arguments.fileKind ) ) return protectedCLike( arguments.text.split( "" ), false );
+		if ( listFind( ".lua,.luau", arguments.fileKind ) ) return protectedLua( arguments.text.split( "" ) );
+		if ( arguments.fileKind == ".py" ) return protectedPython( arguments.text.split( "" ) );
+		if ( listFind( ".sh,.bash,.zsh,.fish", arguments.fileKind ) ) return protectedShell( arguments.text );
+		if ( arguments.fileKind == ".toml" ) return protectedToml( arguments.text );
+		return {};
+	}
+
+	/**
+	 * Finds the 0-based position of the first character at or after a position that is one of two characters.
+	 *
+	 * @param characters The text as an array of characters.
+	 * @param first The first character to look for.
+	 * @param second The second character to look for ("" for none).
+	 * @param from The 0-based position to start at.
+	 *
+	 * @return The 0-based position, or -1 when neither is found.
+	 */
+	function indexOfEither( characters, first, second, from ) {
+		var count = arguments.characters.len();
+		for ( var position = arguments.from; position < count; position++ ) {
+			var character = arguments.characters[ position + 1 ];
+			if ( character == arguments.first || ( len( arguments.second ) && character == arguments.second ) ) return position;
+		}
+		return -1;
+	}
+
+	/**
+	 * Counts the line feeds in a range of characters.
+	 *
+	 * @param characters The text as an array of characters.
+	 * @param from The 0-based position of the first character.
+	 * @param until The 0-based position after the last character.
+	 *
+	 * @return How many line feeds are in the range.
+	 */
+	function countLines( characters, from, until ) {
+		var total = 0;
+		for ( var position = arguments.from; position < arguments.until; position++ ) {
+			if ( arguments.characters[ position + 1 ] == variables.lineFeed ) total++;
+		}
+		return total;
+	}
+
+	/**
+	 * Finds a two character sequence in a text.
+	 *
+	 * @param characters The text as an array of characters.
+	 * @param first The first character of the sequence.
+	 * @param second The second character of the sequence.
+	 * @param from The 0-based position to start at.
+	 *
+	 * @return The 0-based position where the sequence starts, or -1.
+	 */
+	function indexOfPair( characters, first, second, from ) {
+		var count = arguments.characters.len();
+		for ( var position = arguments.from; position < count - 1; position++ ) {
+			if ( arguments.characters[ position + 1 ] == arguments.first && arguments.characters[ position + 2 ] == arguments.second ) return position;
+		}
+		return -1;
+	}
+
+	/**
+	 * Finds the lines that start inside a string in BoxLang, JavaScript and CSS: '...' and "..." (doubled quote escapes), `...` (JavaScript) and the hash expressions of BoxLang strings.
+	 *
+	 * @param characters The text as an array of characters.
+	 * @param interpolate true for BoxLang (a hash expression inside a string is skipped whole), false for JavaScript.
+	 *
+	 * @return A struct whose keys are the 0-based numbers of the protected lines.
+	 */
+	function protectedCLike( characters, interpolate ) {
+		var protectedLines = {};
+		var line = 0;
+		var position = 0;
+		var count = arguments.characters.len();
+		var quote = "";
+		while ( position < count ) {
+			var character = arguments.characters[ position + 1 ];
+			if ( character == variables.lineFeed ) {
+				line++;
+				if ( len( quote ) ) protectedLines[ line ] = true;
+				position++;
+				continue;
+			}
+			if ( len( quote ) ) {
+				if ( character == variables.backslash && quote == variables.backtick ) {
+					position += 2;
+					continue;
+				}
+				if ( character == quote ) {
+					if ( quote != variables.backtick && position + 1 < count && arguments.characters[ position + 2 ] == quote ) {
+						position += 2;
+						continue;
+					}
+					quote = "";
+				} else if ( arguments.interpolate && character == variables.hash ) {
+					if ( position + 1 < count && arguments.characters[ position + 2 ] == variables.hash ) {
+						position += 2;
+						continue;
+					}
+					var nextHash = indexOfEither( arguments.characters, variables.hash, variables.lineFeed, position + 1 );
+					if ( nextHash >= 0 && arguments.characters[ nextHash + 1 ] == variables.hash ) {
+						position = nextHash + 1;
+						continue;
+					}
+				}
+				position++;
+				continue;
+			}
+			if ( character == "/" && position + 1 < count && arguments.characters[ position + 2 ] == "/" ) {
+				var lineEnd = indexOfEither( arguments.characters, variables.lineFeed, "", position );
+				position = lineEnd < 0 ? count : lineEnd;
+				continue;
+			}
+			if ( character == "/" && position + 1 < count && arguments.characters[ position + 2 ] == "*" ) {
+				var closing = indexOfPair( arguments.characters, "*", "/", position + 2 );
+				var commentEnd = closing < 0 ? count : closing + 2;
+				line += countLines( arguments.characters, position, commentEnd );
+				position = commentEnd;
+				continue;
+			}
+			if ( character == variables.singleQuote || character == variables.doubleQuote || ( character == variables.backtick && !arguments.interpolate ) ) quote = character;
+			position++;
+		}
+		return protectedLines;
+	}
+
+	/**
+	 * Reads a Lua long bracket opener ([[ or [==[) at a position.
+	 *
+	 * @param characters The text as an array of characters.
+	 * @param position The 0-based position of the first bracket.
+	 *
+	 * @return The number of equals signs in the opener, or -1 when there is no long bracket there.
+	 */
+	function longBracketLevel( characters, position ) {
+		var count = arguments.characters.len();
+		if ( arguments.position >= count || arguments.characters[ arguments.position + 1 ] != "[" ) return -1;
+		var at = arguments.position + 1;
+		while ( at < count && arguments.characters[ at + 1 ] == "=" ) at++;
+		if ( at < count && arguments.characters[ at + 1 ] == "[" ) return at - arguments.position - 1;
+		return -1;
+	}
+
+	/**
+	 * Finds where a Lua long bracket closes.
+	 *
+	 * @param characters The text as an array of characters.
+	 * @param level The number of equals signs of the opener.
+	 * @param from The 0-based position to start looking at.
+	 *
+	 * @return The 0-based position just after the closing bracket, or the length of the text when it never closes.
+	 */
+	function longBracketEnd( characters, level, from ) {
+		var count = arguments.characters.len();
+		for ( var position = arguments.from; position < count; position++ ) {
+			if ( arguments.characters[ position + 1 ] != "]" ) continue;
+			var at = position + 1;
+			var equals = 0;
+			while ( equals < arguments.level && at < count && arguments.characters[ at + 1 ] == "=" ) {
+				at++;
+				equals++;
+			}
+			if ( equals == arguments.level && at < count && arguments.characters[ at + 1 ] == "]" ) return at + 1;
+		}
+		return count;
+	}
+
+	/**
+	 * Finds the lines that start inside a Lua or Luau long string ([[ ]] or [==[ ]==]; long comments do not count) or a quoted string.
+	 *
+	 * @param characters The text as an array of characters.
+	 *
+	 * @return A struct whose keys are the 0-based numbers of the protected lines.
+	 */
+	function protectedLua( characters ) {
+		var protectedLines = {};
+		var line = 0;
+		var position = 0;
+		var count = arguments.characters.len();
+		while ( position < count ) {
+			var character = arguments.characters[ position + 1 ];
+			if ( character == variables.lineFeed ) {
+				line++;
+				position++;
+				continue;
+			}
+			if ( character == "-" && position + 1 < count && arguments.characters[ position + 2 ] == "-" ) {
+				var level = longBracketLevel( arguments.characters, position + 2 );
+				if ( level >= 0 ) {
+					var commentEnd = longBracketEnd( arguments.characters, level, position );
+					line += countLines( arguments.characters, position, commentEnd );
+					position = commentEnd;
+				} else {
+					var lineEnd = indexOfEither( arguments.characters, variables.lineFeed, "", position );
+					position = lineEnd < 0 ? count : lineEnd;
+				}
+				continue;
+			}
+			var level = longBracketLevel( arguments.characters, position );
+			if ( level >= 0 ) {
+				var stringEnd = longBracketEnd( arguments.characters, level, position );
+				var inside = countLines( arguments.characters, position, stringEnd );
+				for ( var step = 0; step < inside; step++ ) protectedLines[ line + step + 1 ] = true;
+				line += inside;
+				position = stringEnd;
+				continue;
+			}
+			if ( character == variables.singleQuote || character == variables.doubleQuote || character == variables.backtick ) {
+				var scan = position + 1;
+				while ( scan < count && arguments.characters[ scan + 1 ] != character && arguments.characters[ scan + 1 ] != variables.lineFeed ) {
+					scan += arguments.characters[ scan + 1 ] == variables.backslash ? 2 : 1;
+				}
+				position = scan + 1;
+				continue;
+			}
+			position++;
+		}
+		return protectedLines;
+	}
+
+	/**
+	 * Finds the lines that start inside a Python string (a triple quoted string or a string continued with a backslash).
+	 *
+	 * @param characters The text as an array of characters.
+	 *
+	 * @return A struct whose keys are the 0-based numbers of the protected lines.
+	 */
+	function protectedPython( characters ) {
+		var protectedLines = {};
+		var line = 0;
+		var position = 0;
+		var count = arguments.characters.len();
+		while ( position < count ) {
+			var character = arguments.characters[ position + 1 ];
+			if ( character == variables.lineFeed ) {
+				line++;
+				position++;
+				continue;
+			}
+			if ( character == variables.hash ) {
+				var lineEnd = indexOfEither( arguments.characters, variables.lineFeed, "", position );
+				position = lineEnd < 0 ? count : lineEnd;
+				continue;
+			}
+			if ( character == variables.singleQuote || character == variables.doubleQuote ) {
+				var triple = position + 2 < count && arguments.characters[ position + 2 ] == character && arguments.characters[ position + 3 ] == character;
+				var scan = position + ( triple ? 3 : 1 );
+				var startLine = line;
+				var closed = false;
+				while ( scan < count ) {
+					var inner = arguments.characters[ scan + 1 ];
+					if ( inner == variables.backslash ) {
+						if ( scan + 1 < count && arguments.characters[ scan + 2 ] == variables.lineFeed ) line++;
+						scan += 2;
+						continue;
+					}
+					if ( inner == variables.lineFeed ) {
+						if ( !triple ) break;
+						line++;
+						scan++;
+						continue;
+					}
+					if ( inner == character ) {
+						if ( !triple ) {
+							closed = true;
+							scan++;
+							break;
+						}
+						if ( scan + 2 < count && arguments.characters[ scan + 2 ] == character && arguments.characters[ scan + 3 ] == character ) {
+							closed = true;
+							scan += 3;
+							break;
+						}
+					}
+					scan++;
+				}
+				if ( !closed ) return allLines( arguments.characters );
+				for ( var inside = startLine + 1; inside <= line; inside++ ) protectedLines[ inside ] = true;
+				position = scan;
+				continue;
+			}
+			position++;
+		}
+		return protectedLines;
+	}
+
+	/**
+	 * Marks every line of a text as protected (used when a file cannot be read as its language).
+	 *
+	 * @param characters The text as an array of characters.
+	 *
+	 * @return A struct whose keys are the 0-based numbers of all the lines.
+	 */
+	function allLines( characters ) {
+		var all = {};
+		for ( var index = 0; index <= countLines( arguments.characters, 0, arguments.characters.len() ); index++ ) all[ index ] = true;
+		return all;
+	}
+
+	/**
+	 * Tries to read a here-document marker (<<WORD, <<-WORD, <<'WORD', <<"WORD") at a position of a shell line.
+	 *
+	 * @param characters One shell line as an array of characters.
+	 * @param position The 0-based position of the first less-than sign.
+	 *
+	 * @return A struct { found, stripTabs, word, end }; end is the 0-based position after the marker.
+	 */
+	function heredocAt( characters, position ) {
+		var none = { found: false, stripTabs: false, word: "", end: 0 };
+		var count = arguments.characters.len();
+		var at = arguments.position;
+		if ( at + 1 >= count || arguments.characters[ at + 1 ] != "<" || arguments.characters[ at + 2 ] != "<" ) return none;
+		if ( at > 0 && arguments.characters[ at ] == "<" ) return none;
+		at += 2;
+		var stripTabs = false;
+		if ( at < count && arguments.characters[ at + 1 ] == "-" ) {
+			stripTabs = true;
+			at++;
+		}
+		while ( at < count && ( arguments.characters[ at + 1 ] == " " || arguments.characters[ at + 1 ] == variables.tab ) ) at++;
+		var quote = "";
+		if ( at < count && ( arguments.characters[ at + 1 ] == variables.singleQuote || arguments.characters[ at + 1 ] == variables.doubleQuote ) ) {
+			quote = arguments.characters[ at + 1 ];
+			at++;
+		}
+		if ( at >= count || !reFind( "^[A-Za-z_]$", arguments.characters[ at + 1 ] ) ) return none;
+		var word = "";
+		while ( at < count && reFind( "^[A-Za-z0-9_]$", arguments.characters[ at + 1 ] ) ) {
+			word &= arguments.characters[ at + 1 ];
+			at++;
+		}
+		if ( len( quote ) ) {
+			if ( at >= count || arguments.characters[ at + 1 ] != quote ) return none;
+			at++;
+		}
+		return { found: true, stripTabs: stripTabs, word: word, end: at };
+	}
+
+	/**
+	 * Finds the lines that are the body of a heredoc, or start inside '...' or "..." (or $'...') in sh, bash, zsh and fish.
+	 *
+	 * @param text The whole text, with LF line endings.
+	 *
+	 * @return A struct whose keys are the 0-based numbers of the protected lines.
+	 */
+	function protectedShell( text ) {
+		var protectedLines = {};
+		var pending = [];
+		var lines = listToArray( arguments.text, variables.lineFeed, true );
+		var quote = "";
+		for ( var index = 0; index < lines.len(); index++ ) {
+			var raw = lines[ index + 1 ];
+			if ( pending.len() ) {
+				protectedLines[ index ] = true;
+				var candidate = pending[ 1 ].stripTabs ? reReplace( raw, "^" & variables.tab & "+", "" ) : raw;
+				if ( compare( candidate, pending[ 1 ].word ) == 0 ) pending.deleteAt( 1 );
+				continue;
+			}
+			if ( len( quote ) ) protectedLines[ index ] = true;
+			var characters = raw.split( "" );
+			var position = 0;
+			var count = characters.len();
+			while ( position < count ) {
+				var character = characters[ position + 1 ];
+				if ( quote == variables.singleQuote ) {
+					if ( character == variables.singleQuote ) quote = "";
+					position++;
+					continue;
+				}
+				if ( quote == variables.doubleQuote ) {
+					if ( character == variables.backslash ) {
+						position += 2;
+						continue;
+					}
+					if ( character == variables.doubleQuote ) quote = "";
+					position++;
+					continue;
+				}
+				if ( character == variables.backslash ) {
+					position += 2;
+					continue;
+				}
+				if ( character == variables.hash && ( position == 0 || find( characters[ position ], " " & variables.tab & ";|&(" ) ) ) break;
+				if ( character == variables.singleQuote || character == variables.doubleQuote ) {
+					quote = character;
+					position++;
+					continue;
+				}
+				var marker = heredocAt( characters, position );
+				if ( marker.found ) {
+					pending.append( marker );
+					position = marker.end;
+					continue;
+				}
+				position++;
+			}
+		}
+		return protectedLines;
+	}
+
+	/**
+	 * Finds the lines inside a TOML multi-line string (""" or ''').
+	 *
+	 * @param text The whole text, with LF line endings.
+	 *
+	 * @return A struct whose keys are the 0-based numbers of the protected lines.
+	 */
+	function protectedToml( text ) {
+		var protectedLines = {};
+		var inside = "";
+		var lines = listToArray( arguments.text, variables.lineFeed, true );
+		for ( var index = 0; index < lines.len(); index++ ) {
+			var raw = lines[ index + 1 ];
+			if ( len( inside ) ) protectedLines[ index ] = true;
+			for ( var quote in [ repeatString( variables.doubleQuote, 3 ), repeatString( variables.singleQuote, 3 ) ] ) {
+				var odd = countOccurrences( raw, quote ) mod 2 == 1;
+				if ( inside == quote ) {
+					if ( odd ) inside = "";
+				} else if ( !len( inside ) && odd ) {
+					inside = quote;
+				}
+			}
+		}
+		return protectedLines;
+	}
+
+	/**
+	 * Counts the non-overlapping occurrences of a text in another text.
+	 *
+	 * @param text The text to search.
+	 * @param needle The text to count.
+	 *
+	 * @return How many times the needle occurs.
+	 */
+	function countOccurrences( text, needle ) {
+		var total = 0;
+		var from = 1;
+		while ( true ) {
+			var found = find( arguments.needle, arguments.text, from );
+			if ( !found ) return total;
+			total++;
+			from = found + len( arguments.needle );
+		}
+	}
+
+	/**
+	 * Works out, in one pass over the lines of a BoxLang file, which lines start inside a string and the indent level of the others.
+	 *
+	 * The level comes from the bracket depth ({ ( [ outside strings and comments). A line that starts with closers is one level out per closer; the statements under case x: and default: are one level in.
+	 *
+	 * @param lines The lines of the file.
+	 *
+	 * @return A struct { protectedLines, levels }: protectedLines has the 0-based numbers of the lines that start inside a string as keys; levels is keyed by the 0-based number of every other line, each value { level, comment } (comment is true inside a block comment).
+	 */
+	function scanBoxLang( lines ) {
+		var protectedLines = {};
+		var levels = {};
+		var depth = 0;
+		var quote = "";
+		var comment = false;
+		var caseDepth = [];
+		var count = arguments.lines.len();
+		for ( var index = 0; index < count; index++ ) {
+			var raw = arguments.lines[ index + 1 ];
+			if ( len( quote ) ) {
+				protectedLines[ index ] = true;
+			} else {
+				var rest = leftTrim( raw );
+				var closers = len( rest ) - len( reReplace( rest, "^[})\]]+", "" ) );
+				var level = depth - closers;
+				while ( caseDepth.len() && caseDepth[ caseDepth.len() ] > depth ) caseDepth.deleteAt( caseDepth.len() );
+				var label = reFind( "^(case\b.*|default\s*):\s*($|//)", rest ) > 0;
+				if ( caseDepth.len() && caseDepth[ caseDepth.len() ] == depth && !label && left( rest, 1 ) != "}" ) level++;
+				if ( label && ( !caseDepth.len() || caseDepth[ caseDepth.len() ] != depth ) ) caseDepth.append( depth );
+				levels[ index ] = { level: max( level, 0 ), comment: comment };
+			}
+			var work = raw;
+			if ( comment ) {
+				// a comment line without its end changes nothing
+				var closeAt = find( "*/", work );
+				if ( !closeAt ) continue;
+				comment = false;
+				work = closeAt + 2 > len( work ) ? "" : mid( work, closeAt + 2, len( work ) );
+			}
+			if ( !len( quote ) ) {
+				// strings that hold no hash expression are taken out whole; when no quote or slash is left, only the brackets count
+				var reduced = reReplace( work, variables.stringPattern, "", "all" );
+				if ( !reFind( "[""'/]", reduced ) ) {
+					depth += len( reduced ) - len( reReplace( reduced, "[{(\[]", "", "all" ) );
+					depth -= len( reduced ) - len( reReplace( reduced, "[})\]]", "", "all" ) );
+					continue;
+				}
+			}
+			var characters = work.split( "" );
+			var width = characters.len();
+			var position = 0;
+			while ( position < width ) {
+				var character = characters[ position + 1 ];
+				if ( comment ) {
+					if ( character == "*" && position + 1 < width && characters[ position + 2 ] == "/" ) {
+						comment = false;
+						position += 2;
+					} else {
+						position++;
+					}
+					continue;
+				}
+				if ( len( quote ) ) {
+					if ( character == quote ) {
+						if ( position + 1 < width && characters[ position + 2 ] == quote ) {
+							position += 2;
+							continue;
+						}
+						quote = "";
+					} else if ( character == variables.hash ) {
+						if ( position + 1 < width && characters[ position + 2 ] == variables.hash ) {
+							position += 2;
+							continue;
+						}
+						var nextHash = indexOfEither( characters, variables.hash, "", position + 1 );
+						if ( nextHash >= 0 ) {
+							position = nextHash + 1;
+							continue;
+						}
+					}
+					position++;
+					continue;
+				}
+				if ( character == "/" && position + 1 < width && characters[ position + 2 ] == "/" ) break;
+				if ( character == "/" && position + 1 < width && characters[ position + 2 ] == "*" ) {
+					comment = true;
+					position += 2;
+					continue;
+				}
+				if ( character == variables.singleQuote || character == variables.doubleQuote ) quote = character;
+				else if ( find( character, "{([" ) ) depth++;
+				else if ( find( character, "})]" ) ) depth--;
+				position++;
+			}
+		}
+		return { protectedLines: protectedLines, levels: levels };
+	}
+
+	/**
+	 * Formats a JSON text with the standard layout (a tab per level, keys in their order, one final newline).
+	 *
+	 * A text that is not valid JSON (or uses a surrogate pair escape) is not valid here: nothing is changed.
+	 *
+	 * @param text The JSON text.
+	 *
+	 * @return A struct { valid, text }: valid is false when the text could not be read, then text is "".
+	 */
+	function jsonLayout( text ) {
+		var state = { characters: arguments.text.split( "" ), position: 1, failed: false };
+		var parsed = parseJsonValue( state );
+		skipJsonSpace( state );
+		if ( state.failed || state.position <= state.characters.len() ) return { valid: false, text: "" };
+		return { valid: true, text: dumpJson( parsed, 0 ) & variables.lineFeed };
+	}
+
+	/**
+	 * Skips JSON white space (space, tab, line feed, carriage return).
+	 *
+	 * @param state The parser state { characters, position, failed }.
+	 *
+	 * @return Nothing: the position in the state moves.
+	 */
+	function skipJsonSpace( state ) {
+		var count = arguments.state.characters.len();
+		while ( arguments.state.position <= count ) {
+			var character = arguments.state.characters[ arguments.state.position ];
+			if ( character == " " || character == variables.tab || character == variables.lineFeed || character == char( 13 ) ) arguments.state.position++;
+			else break;
+		}
+	}
+
+	/**
+	 * Reads one JSON value starting at the position in the state.
+	 *
+	 * @param state The parser state { characters, position, failed }; failed becomes true on a syntax error.
+	 *
+	 * @return A node struct { type, value }: type is object, array, string, number or literal.
+	 */
+	function parseJsonValue( state ) {
+		var failure = { type: "literal", value: "null" };
+		skipJsonSpace( arguments.state );
+		var characters = arguments.state.characters;
+		var count = characters.len();
+		if ( arguments.state.position > count ) {
+			arguments.state.failed = true;
+			return failure;
+		}
+		var character = characters[ arguments.state.position ];
+		if ( character == variables.doubleQuote ) return { type: "string", value: parseJsonString( arguments.state ) };
+		if ( character == "{" ) {
+			arguments.state.position++;
+			var object = { type: "object", keys: [], values: structNew( "casesensitive" ) };
+			skipJsonSpace( arguments.state );
+			if ( arguments.state.position <= count && characters[ arguments.state.position ] == "}" ) {
+				arguments.state.position++;
+				return object;
+			}
+			while ( !arguments.state.failed ) {
+				skipJsonSpace( arguments.state );
+				if ( arguments.state.position > count || characters[ arguments.state.position ] != variables.doubleQuote ) {
+					arguments.state.failed = true;
+					break;
+				}
+				var key = parseJsonString( arguments.state );
+				skipJsonSpace( arguments.state );
+				if ( arguments.state.failed || arguments.state.position > count || characters[ arguments.state.position ] != ":" ) {
+					arguments.state.failed = true;
+					break;
+				}
+				arguments.state.position++;
+				var member = parseJsonValue( arguments.state );
+				if ( arguments.state.failed ) break;
+				if ( !object.values.keyExists( key ) ) object.keys.append( key );
+				object.values[ key ] = member;
+				skipJsonSpace( arguments.state );
+				if ( arguments.state.position > count ) {
+					arguments.state.failed = true;
+					break;
+				}
+				var separator = characters[ arguments.state.position ];
+				arguments.state.position++;
+				if ( separator == "}" ) return object;
+				if ( separator != "," ) arguments.state.failed = true;
+			}
+			return failure;
+		}
+		if ( character == "[" ) {
+			arguments.state.position++;
+			var list = { type: "array", items: [] };
+			skipJsonSpace( arguments.state );
+			if ( arguments.state.position <= count && characters[ arguments.state.position ] == "]" ) {
+				arguments.state.position++;
+				return list;
+			}
+			while ( !arguments.state.failed ) {
+				var item = parseJsonValue( arguments.state );
+				if ( arguments.state.failed ) break;
+				list.items.append( item );
+				skipJsonSpace( arguments.state );
+				if ( arguments.state.position > count ) {
+					arguments.state.failed = true;
+					break;
+				}
+				var separator = characters[ arguments.state.position ];
+				arguments.state.position++;
+				if ( separator == "]" ) return list;
+				if ( separator != "," ) arguments.state.failed = true;
+			}
+			return failure;
+		}
+		var rest = "";
+		for ( var look = arguments.state.position; look <= min( count, arguments.state.position + 11 ); look++ ) rest &= characters[ look ];
+		for ( var word in [ "true", "false", "null", "NaN", "Infinity", "-Infinity" ] ) {
+			if ( left( rest, len( word ) ) == word && compare( left( rest, len( word ) ), word ) == 0 ) {
+				arguments.state.position += len( word );
+				return { type: "literal", value: word };
+			}
+		}
+		var start = arguments.state.position;
+		var at = start;
+		var digits = "0123456789";
+		if ( at <= count && characters[ at ] == "-" ) at++;
+		if ( at > count || !find( characters[ at ], digits ) ) {
+			arguments.state.failed = true;
+			return failure;
+		}
+		if ( characters[ at ] == "0" ) at++;
+		else while ( at <= count && find( characters[ at ], digits ) ) at++;
+		var fraction = "";
+		var exponent = false;
+		if ( at < count && characters[ at ] == "." && find( characters[ at + 1 ], digits ) ) {
+			at++;
+			while ( at <= count && find( characters[ at ], digits ) ) {
+				fraction &= characters[ at ];
+				at++;
+			}
+		}
+		if ( at <= count && ( characters[ at ] == "e" || characters[ at ] == "E" ) ) {
+			var probe = at + 1;
+			if ( probe <= count && ( characters[ probe ] == "+" || characters[ probe ] == "-" ) ) probe++;
+			if ( probe <= count && find( characters[ probe ], digits ) ) {
+				exponent = true;
+				at = probe;
+				while ( at <= count && find( characters[ at ], digits ) ) at++;
+			}
+		}
+		var numberText = "";
+		for ( var take = start; take < at; take++ ) numberText &= characters[ take ];
+		arguments.state.position = at;
+		return { type: "number", value: normalizeNumber( numberText, len( fraction ) > 0, exponent ) };
+	}
+
+	/**
+	 * Writes a JSON number the way Python prints it back (an integer without a sign for zero, a fraction without trailing zeros but with one digit).
+	 *
+	 * A number with an exponent is kept as written.
+	 *
+	 * @param numberText The number as it was written.
+	 * @param hasFraction true when it has a fraction part.
+	 * @param hasExponent true when it has an exponent.
+	 *
+	 * @return The number as text.
+	 */
+	function normalizeNumber( numberText, hasFraction, hasExponent ) {
+		if ( arguments.hasExponent ) return arguments.numberText;
+		if ( !arguments.hasFraction ) return arguments.numberText == "-0" ? "0" : arguments.numberText;
+		var trimmed = reReplace( arguments.numberText, "0+$", "" );
+		if ( right( trimmed, 1 ) == "." ) trimmed &= "0";
+		return trimmed;
+	}
+
+	/**
+	 * Reads a JSON string (the position is on its opening quote).
+	 *
+	 * @param state The parser state { characters, position, failed }; failed becomes true on a bad string.
+	 *
+	 * @return The decoded text of the string.
+	 */
+	function parseJsonString( state ) {
+		var characters = arguments.state.characters;
+		var count = characters.len();
+		var result = "";
+		var simple = { "n": variables.lineFeed, "t": variables.tab, "r": char( 13 ), "b": char( 8 ), "f": char( 12 ), "/": "/" };
+		arguments.state.position++;
+		while ( arguments.state.position <= count ) {
+			var character = characters[ arguments.state.position ];
+			arguments.state.position++;
+			if ( character == variables.doubleQuote ) return result;
+			if ( character == variables.backslash ) {
+				if ( arguments.state.position > count ) break;
+				var escape = characters[ arguments.state.position ];
+				arguments.state.position++;
+				if ( escape == variables.doubleQuote ) result &= variables.doubleQuote;
+				else if ( escape == variables.backslash ) result &= variables.backslash;
+				else if ( compare( escape, "u" ) == 0 ) {
+					var code = "";
+					for ( var take = 0; take < 4; take++ ) {
+						if ( arguments.state.position > count || !reFind( "^[0-9a-fA-F]$", characters[ arguments.state.position ] ) ) {
+							arguments.state.failed = true;
+							return "";
+						}
+						code &= characters[ arguments.state.position ];
+						arguments.state.position++;
+					}
+					var number = inputBaseN( code, 16 );
+					if ( number >= 55296 && number <= 57343 ) {
+						arguments.state.failed = true;
+						return "";
+					}
+					result &= char( number );
+				} else if ( structKeyExists( simple, escape ) && compare( escape, lCase( escape ) ) == 0 ) result &= simple[ escape ];
+				else {
+					arguments.state.failed = true;
+					return "";
+				}
+				continue;
+			}
+			if ( compare( character, " " ) < 0 ) {
+				arguments.state.failed = true;
+				return "";
+			}
+			result &= character;
+		}
+		arguments.state.failed = true;
+		return "";
+	}
+
+	/**
+	 * Writes a JSON string the way Python's json.dumps does with ensure_ascii off.
+	 *
+	 * @param value The text.
+	 *
+	 * @return The text in quotes with the escapes JSON requires (quote, backslash and control characters).
+	 */
+	function quoteJson( value ) {
+		var quoted = variables.doubleQuote;
+		var named = { "10": "n", "13": "r", "9": "t", "8": "b", "12": "f" };
+		for ( var character in arguments.value.split( "" ) ) {
+			if ( character == variables.doubleQuote ) quoted &= variables.backslash & variables.doubleQuote;
+			else if ( character == variables.backslash ) quoted &= variables.backslash & variables.backslash;
+			else if ( compare( character, " " ) < 0 ) {
+				var code = 0;
+				for ( var candidate = 0; candidate < 32; candidate++ ) {
+					if ( compare( character, char( candidate ) ) == 0 ) code = candidate;
+				}
+				if ( structKeyExists( named, code ) ) quoted &= variables.backslash & named[ code ];
+				else quoted &= variables.backslash & "u" & right( "0000" & lCase( formatBaseN( code, 16 ) ), 4 );
+			} else quoted &= character;
+		}
+		return quoted & variables.doubleQuote;
+	}
+
+	/**
+	 * Writes a parsed JSON value as text with one tab per level.
+	 *
+	 * @param node A node from parseJsonValue.
+	 * @param level How many tabs deep the value starts.
+	 *
+	 * @return The text of the value (no final newline).
+	 */
+	function dumpJson( node, level ) {
+		var nextLevel = arguments.level + 1;
+		var inner = repeatString( variables.tab, nextLevel );
+		var outer = repeatString( variables.tab, arguments.level );
+		if ( arguments.node.type == "string" ) return quoteJson( arguments.node.value );
+		if ( arguments.node.type == "number" || arguments.node.type == "literal" ) return arguments.node.value;
+		if ( arguments.node.type == "array" ) {
+			if ( !arguments.node.items.len() ) return "[]";
+			var parts = arguments.node.items.map( function( item ) { return inner & dumpJson( item, nextLevel ); } );
+			return "[" & variables.lineFeed & arrayToList( parts, "," & variables.lineFeed ) & variables.lineFeed & outer & "]";
+		}
+		if ( !arguments.node.keys.len() ) return "{}";
+		var values = arguments.node.values;
+		var members = arguments.node.keys.map( function( key ) { return inner & quoteJson( key ) & ": " & dumpJson( values[ key ], nextLevel ); } );
+		return "{" & variables.lineFeed & arrayToList( members, "," & variables.lineFeed ) & variables.lineFeed & outer & "}";
+	}
+
+}

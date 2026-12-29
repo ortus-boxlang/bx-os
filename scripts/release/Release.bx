@@ -1,0 +1,307 @@
+/**
+ * BxOS release versions, build metadata and next-release preparation (docs/developer/release-and-docs.md).
+ *
+ * The same flow as MatchBox's release tooling: box.json holds the base version (1.0.0); development builds 1.0.0-snapshot+BUILD for the
+ * beta channel, a merge to main releases 1.0.0+BUILD on the stable channel with tag v1.0.0, then development moves to the next minor
+ * (1.1.0). A patch release is a manual bump of box.json on development before merging to main.
+ *
+ * Used by scripts/release.bxs (the command line of CI) and tests/release_test.bxs. It runs under MatchBox: CI installs the snapshot
+ * MatchBox with ortus-boxlang/setup-matchbox in the job that stamps the build, before BxOS is built.
+ */
+class {
+
+	/**
+	 * Reads the base version from box.json's first "version" key (the package's own; toolchain versions come later).
+	 *
+	 * @param root The folder that holds box.json.
+	 *
+	 * @return The version, three numbers joined by dots.
+	 */
+	function readVersion( root ) {
+		var found = versionLine( fileRead( arguments.root & "/box.json" ) );
+		if ( !found.found || !reFind( "^\d+\.\d+\.\d+$", found.version ) ) throw( type = "ValueError", message = "box.json must contain a base major.minor.patch version" );
+		return found.version;
+	}
+
+	/**
+	 * Finds the first "version" line of a box.json text.
+	 *
+	 * @param text The text of box.json.
+	 *
+	 * @return A struct { found, line (the line number, 1 based), prefix, version, suffix } where prefix and suffix are the text around the version on its line.
+	 */
+	function versionLine( text ) {
+		var lines = splitLines( arguments.text );
+		for ( var number = 1; number <= lines.len(); number++ ) {
+			var match = reFind( '^(\s*"version":\s*")([^"]*)(".*)$', lines[ number ], 1, true );
+			if ( match.pos[ 1 ] > 0 ) return { found: true, line: number, prefix: match.match[ 2 ], version: match.match[ 3 ], suffix: match.match[ 4 ] };
+		}
+		return { found: false, line: 0, prefix: "", version: "", suffix: "" };
+	}
+
+	/**
+	 * Everything a build needs to stamp and publish itself.
+	 *
+	 * @param root The folder that holds box.json.
+	 * @param snapshot true for a development build (beta channel), false for a release (stable channel).
+	 * @param buildId The numeric build number, as text.
+	 * @param revision The full 40 character Git commit id.
+	 * @param builtAt The build time in UTC (a date value). Empty means the current time.
+	 *
+	 * @return An ordered struct { base_version, version, build_version, build_id, build_date, revision, commit, channel, tag, next_version }, all text.
+	 */
+	function metadata( root, snapshot, buildId, revision, builtAt = "" ) {
+		var base = readVersion( arguments.root );
+		if ( !reFind( "^[0-9]+$", arguments.buildId ) ) throw( type = "ValueError", message = "Build ID must be numeric" );
+		if ( !reFind( "^[a-f0-9]{40}$", arguments.revision ) ) throw( type = "ValueError", message = "Revision must be a full Git commit SHA" );
+		var version = base & ( arguments.snapshot ? "-snapshot" : "" );
+		var parts = listToArray( base, "." );
+		var moment = isDate( arguments.builtAt ) ? arguments.builtAt : dateConvert( "local2utc", now() );
+		var info = [:];
+		info[ "base_version" ] = base;
+		info[ "version" ] = version;
+		info[ "build_version" ] = version & "+" & arguments.buildId;
+		info[ "build_id" ] = arguments.buildId;
+		info[ "build_date" ] = dateTimeFormat( moment, "yyyy-MM-dd'T'HH:mm:ss'Z'" );
+		info[ "revision" ] = arguments.revision;
+		info[ "commit" ] = left( arguments.revision, 7 );
+		info[ "channel" ] = arguments.snapshot ? "beta" : "stable";
+		info[ "tag" ] = arguments.snapshot ? "snapshot" : "v" & base;
+		info[ "next_version" ] = parts[ 1 ] & "." & ( parts[ 2 ] + 1 ) & ".0";
+		return info;
+	}
+
+	/**
+	 * Renders the metadata as the JSON file CI uploads: two space indent, keys in order, newline at the end.
+	 *
+	 * @param info The struct from metadata().
+	 *
+	 * @return The JSON text.
+	 */
+	function metadataJson( info ) {
+		var lines = [];
+		for ( var key in arguments.info ) lines.append( '  "' & key & '": "' & arguments.info[ key ] & '"' );
+		return "{" & char( 10 ) & lines.toList( "," & char( 10 ) ) & char( 10 ) & "}" & char( 10 );
+	}
+
+	/**
+	 * Splits a text into its lines, keeping the empty last element a final newline leaves.
+	 *
+	 * @param text The text.
+	 *
+	 * @return An array of lines without their newline.
+	 */
+	function splitLines( text ) {
+		return listToArray( arguments.text, char( 10 ), true );
+	}
+
+	/**
+	 * Finds a section of a changelog: from its "## [name" heading line to the next "## " line, or to the end.
+	 *
+	 * @param text The changelog text.
+	 * @param heading The start of the heading line, for example "## [Unreleased]" or "## [1.0.0]".
+	 *
+	 * @return A struct { found, start, bodyStart, end } of character offsets (1 based, end exclusive), found false when there is no such heading.
+	 */
+	function section( text, heading ) {
+		var lines = splitLines( arguments.text );
+		var offset = 1;
+		var starts = [];
+		for ( var line in lines ) {
+			starts.append( offset );
+			offset += len( line ) + 1;
+		}
+		var total = len( arguments.text ) + 1;
+		for ( var number = 1; number <= lines.len(); number++ ) {
+			if ( left( lines[ number ], len( arguments.heading ) ) != arguments.heading ) continue;
+			var finish = total;
+			for ( var after = number + 1; after <= lines.len(); after++ ) {
+				if ( left( lines[ after ], 3 ) == "#### " ) { finish = starts[ after ]; break; }
+			}
+			return { found: true, start: starts[ number ], bodyStart: min( starts[ number ] + len( lines[ number ] ) + 1, total ), end: finish };
+		}
+		return { found: false, start: 0, bodyStart: 0, end: 0 };
+	}
+
+	/**
+	 * Finds the Unreleased section of a changelog, failing when there is none.
+	 *
+	 * @param text The changelog text.
+	 *
+	 * @return The struct from section().
+	 */
+	function unreleasedSection( text ) {
+		var found = section( arguments.text, "#### [Unreleased]" );
+		if ( !found.found ) throw( type = "ValueError", message = "Changelog must contain an [Unreleased] section" );
+		return found;
+	}
+
+	/**
+	 * Says whether a changelog already has a section for a version ("## [1.0.0]" or "## [v1.0.0]").
+	 *
+	 * @param text The changelog text.
+	 * @param version The version.
+	 *
+	 * @return true when the heading exists.
+	 */
+	function hasRelease( text, version ) {
+		return section( arguments.text, "#### [" & arguments.version & "]" ).found || section( arguments.text, "#### [v" & arguments.version & "]" ).found;
+	}
+
+	/**
+	 * Turns the Unreleased notes into the release's section.
+	 *
+	 * @param text The changelog text.
+	 * @param version The released version.
+	 * @param releasedOn The release date, yyyy-MM-dd.
+	 *
+	 * @return A struct { text (the new changelog), notes (the released notes) }.
+	 */
+	function finalizeChangelog( text, version, releasedOn ) {
+		if ( hasRelease( arguments.text, arguments.version ) ) throw( type = "ValueError", message = "Changelog already contains release " & arguments.version );
+		var found = unreleasedSection( arguments.text );
+		var notes = trim( mid( arguments.text, found.bodyStart, found.end - found.bodyStart ) );
+		var newline = char( 10 );
+		var replacement = "#### [Unreleased]" & newline & newline & "#### [" & arguments.version & "] - " & arguments.releasedOn & newline & newline & notes & newline & newline;
+		return { text: left( arguments.text, found.start - 1 ) & replacement & mid( arguments.text, found.end, len( arguments.text ) ), notes: notes };
+	}
+
+	/**
+	 * Gives the positions of an array of lines that are not in any common block with another array, like the insert and replace parts of Python's difflib.SequenceMatcher.
+	 *
+	 * It is the same longest-matching-block search (no junk), so the result is the same as the Python tool's for any input.
+	 *
+	 * @param old The old lines.
+	 * @param current The new lines.
+	 *
+	 * @return An array of 1 based positions in current that have no match in old.
+	 */
+	function addedPositions( old, current ) {
+		var positions = {};
+		for ( var index = 1; index <= arguments.current.len(); index++ ) {
+			var key = "k" & arguments.current[ index ];
+			if ( !positions.keyExists( key ) ) positions[ key ] = [];
+			positions[ key ].append( index );
+		}
+		var covered = {};
+		var queue = [ [ 1, arguments.old.len(), 1, arguments.current.len() ] ];
+		while ( queue.len() ) {
+			var range = queue.pop();
+			var best = longestMatch( arguments.old, positions, range[ 1 ], range[ 2 ], range[ 3 ], range[ 4 ] );
+			if ( best.size == 0 ) continue;
+			for ( var offset = 0; offset < best.size; offset++ ) covered[ best.b + offset ] = true;
+			if ( range[ 1 ] < best.a && range[ 3 ] < best.b ) queue.append( [ range[ 1 ], best.a - 1, range[ 3 ], best.b - 1 ] );
+			if ( best.a + best.size <= range[ 2 ] && best.b + best.size <= range[ 4 ] ) queue.append( [ best.a + best.size, range[ 2 ], best.b + best.size, range[ 4 ] ] );
+		}
+		var added = [];
+		for ( var position = 1; position <= arguments.current.len(); position++ ) if ( !covered.keyExists( position ) ) added.append( position );
+		return added;
+	}
+
+	/**
+	 * Finds the longest block of equal lines in a window of two arrays: the earliest in old, then the earliest in current (difflib's find_longest_match).
+	 *
+	 * @param old The old lines.
+	 * @param positions A struct from "k" and a line to the ascending positions of that line in the new lines.
+	 * @param oldLow First position in old (1 based).
+	 * @param oldHigh Last position in old.
+	 * @param newLow First position in the new lines.
+	 * @param newHigh Last position in the new lines.
+	 *
+	 * @return A struct { a, b, size }: the start in old, the start in the new lines and the length (0 when nothing matches).
+	 */
+	function longestMatch( old, positions, oldLow, oldHigh, newLow, newHigh ) {
+		var bestA = arguments.oldLow;
+		var bestB = arguments.newLow;
+		var bestSize = 0;
+		var previous = {};
+		for ( var i = arguments.oldLow; i <= arguments.oldHigh; i++ ) {
+			var current = {};
+			var key = "k" & arguments.old[ i ];
+			if ( arguments.positions.keyExists( key ) ) {
+				for ( var j in arguments.positions[ key ] ) {
+					if ( j < arguments.newLow ) continue;
+					if ( j > arguments.newHigh ) break;
+					var length = ( previous[ j - 1 ] ?: 0 ) + 1;
+					current[ j ] = length;
+					if ( length > bestSize ) { bestA = i - length + 1; bestB = j - length + 1; bestSize = length; }
+				}
+			}
+			previous = current;
+		}
+		return { a: bestA, b: bestB, size: bestSize };
+	}
+
+	/**
+	 * Moves only the published notes out of Unreleased, keeping notes merged to development while the release ran.
+	 *
+	 * @param development The changelog of development now.
+	 * @param original The changelog the release started from.
+	 * @param released The changelog the release finalized.
+	 * @param version The released version.
+	 *
+	 * @return The new changelog text for development.
+	 */
+	function prepareChangelog( development, original, released, version ) {
+		var current = unreleasedSection( arguments.development );
+		var baseline = unreleasedSection( arguments.original );
+		var oldLines = splitLines( mid( arguments.original, baseline.bodyStart, baseline.end - baseline.bodyStart ) );
+		var newLines = splitLines( mid( arguments.development, current.bodyStart, current.end - current.bodyStart ) );
+		// python's splitlines() has no empty last element when the text ends with a newline
+		if ( oldLines.len() && oldLines[ oldLines.len() ] == "" ) oldLines.deleteAt( oldLines.len() );
+		if ( newLines.len() && newLines[ newLines.len() ] == "" ) newLines.deleteAt( newLines.len() );
+		var headings = [];
+		var heading = "";
+		for ( var line in newLines ) {
+			if ( left( line, 4 ) == "###### " ) heading = line;
+			headings.append( heading );
+		}
+		var order = [];
+		var pending = {};
+		for ( var index in addedPositions( oldLines, newLines ) ) {
+			if ( left( newLines[ index ], 4 ) == "###### " ) continue;
+			var key = "h" & headings[ index ];
+			if ( !pending.keyExists( key ) ) { pending[ key ] = { heading: headings[ index ], lines: [] }; order.append( key ); }
+			pending[ key ].lines.append( newLines[ index ] );
+		}
+		var notes = [];
+		for ( var key in order ) {
+			var body = trim( pending[ key ].lines.toList( char( 10 ) ) );
+			if ( len( body ) ) notes.append( ( len( pending[ key ].heading ) ? pending[ key ].heading & char( 10 ) : "" ) & body );
+		}
+		var release = section( arguments.released, "#### [" & arguments.version & "]" );
+		if ( !release.found || section( arguments.development, "#### [" & arguments.version & "]" ).found ) throw( type = "ValueError", message = "Expected one new finalized changelog release" );
+		var newline = char( 10 );
+		var text = "#### [Unreleased]" & newline & newline & ( notes.len() ? notes.toList( newline & newline ) & newline & newline : "" );
+		var published = rTrim( mid( arguments.released, release.start, release.end - release.start ) );
+		return left( arguments.development, current.start - 1 ) & text & published & newline & newline & mid( arguments.development, current.end, len( arguments.development ) );
+	}
+
+	/**
+	 * Moves box.json to the next minor after a release, then regenerates Version.bx; refuses when development moved on already.
+	 *
+	 * @param root The folder that holds box.json and bootstrap/gen-version.sh.
+	 * @param releasedVersion The version that was just released.
+	 * @param regenerate false to leave Version.bx alone (tests).
+	 *
+	 * @return The next version.
+	 */
+	function bump( root, releasedVersion, regenerate = true ) {
+		var current = readVersion( arguments.root );
+		if ( current != arguments.releasedVersion ) throw( type = "ValueError", message = "development is at " & current & ", not released version " & arguments.releasedVersion & "; refusing to overwrite its version" );
+		var parts = listToArray( current, "." );
+		var nextVersion = parts[ 1 ] & "." & ( parts[ 2 ] + 1 ) & ".0";
+		var path = arguments.root & "/box.json";
+		var text = fileRead( path );
+		var found = versionLine( text );
+		var lines = splitLines( text );
+		lines[ found.line ] = found.prefix & nextVersion & found.suffix;
+		fileWrite( path, lines.toList( char( 10 ) ) );
+		if ( arguments.regenerate ) {
+			var result = systemExecute( "bash", [ arguments.root & "/bootstrap/gen-version.sh" ], 300, true );
+			if ( result.exitCode != 0 ) throw( type = "ProcessError", message = "gen-version.sh failed: " & result.output );
+		}
+		return nextVersion;
+	}
+
+}

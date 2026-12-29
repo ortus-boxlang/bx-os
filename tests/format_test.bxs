@@ -1,0 +1,71 @@
+// run-from: root
+// tools/format/Formatter.bx: the repository's one format. Every expected text below was produced by the Python formatter this class replaced,
+// so a change in behaviour shows up here. Run from the repository root: matchbox tests/format_test.bxs  (tests/run-all.sh does that).
+// In the texts ~n is a line feed, ~t a tab, ~r a carriage return and ~h a hash sign.
+testkit = new lib.Check( "format" );
+formatter = new tools.format.Formatter();
+
+/**
+ * Turns the ~n, ~t, ~r and ~h marks of a test text into the characters they stand for.
+ *
+ * @param text The text with marks.
+ *
+ * @return The text with real line feeds, tabs, carriage returns and hash signs.
+ */
+function decode( text ) {
+	return replace( replace( replace( replace( text, "~n", char( 10 ), "all" ), "~t", char( 9 ), "all" ), "~r", char( 13 ), "all" ), "~h", char( 35 ), "all" );
+}
+
+/**
+ * Formats a text and checks the result.
+ *
+ * @param label What the case shows.
+ * @param path The file name, which picks the rules.
+ * @param input The text to format (with marks).
+ * @param expected The expected result (with marks).
+ *
+ * @return Nothing: the result is printed by the check.
+ */
+function case( label, path, input, expected ) {
+	var got = formatter.formatText( path, decode( input ) );
+	var ok = compare( got, decode( expected ) ) == 0;
+	if ( !testkit.check( label, ok ) ) println( "  got: " & replace( replace( got, char( 10 ), "~n", "all" ), char( 9 ), "~t", "all" ) );
+}
+
+case( "sh: spaces become tabs, trailing spaces go, final newline added", "a.sh", "if x; then~n    echo a  ~n    if y; then~n        echo b~n    fi~nfi", "if x; then~n~techo a~n~tif y; then~n~t~techo b~n~tfi~nfi~n" );
+case( "sh: a two space file keeps its step, extra blank lines at the end go", "a.sh", "if x; then~n  echo a~n  if y; then~n    echo b~n  fi~nfi~n~n~n", "if x; then~n~techo a~n~tif y; then~n~t~techo b~n~tfi~nfi~n" );
+case( "sh: heredoc body is not touched", "a.sh", "cat <<EOF~n    keep  ~n  me~nEOF~n    after   ~n", "cat <<EOF~n    keep  ~n  me~nEOF~n~tafter~n" );
+case( "sh: quoted tab stripping heredoc", "a.sh", "cat <<-'EOT'~n~t    keep~n~tEOT~n  echo done~n", "cat <<-'EOT'~n~t    keep~n~tEOT~n~techo done~n" );
+case( "sh: lines inside a string are not touched", "a.sh", "echo ""multi~n    line~n  string""~n   echo x~n", "echo ""multi~n    line~n  string""~n~t~t~techo x~n" );
+case( "sh: CRLF becomes LF", "a.sh", "a~r~n  b~r~n", "a~n~tb~n" );
+case( "bx: indent comes from the brackets", "a.bx", "function f() {~nif ( x ) {~nreturn 1;~n}~n}~n", "function f() {~n~tif ( x ) {~n~t~treturn 1;~n~t}~n}~n" );
+case( "bx: lines inside a string keep their text", "a.bx", "x = ""first~n    second~n  third"";~n   y = 1;~n", "x = ""first~n    second~n  third"";~ny = 1;~n" );
+case( "bx: case and default", "a.bx", "switch ( a ) {~ncase 1:~nfoo();~nbreak;~ndefault:~nbar();~n}~n", "switch ( a ) {~n~tcase 1:~n~t~tfoo();~n~t~tbreak;~n~tdefault:~n~t~tbar();~n}~n" );
+case( "bx: block comment lines keep one space before the star", "a.bx", "/**~n * doc~n   * more~n */~nfunction g() {}~n", "/**~n * doc~n * more~n */~nfunction g() {}~n" );
+case( "bx: quotes, doubled quotes and hash expressions in strings", "a.bx", "x = [~n1,~n2~n];~ny = ""it's"";~nz = '~ha~h' & ""a""""b"";~n", "x = [~n~t1,~n~t2~n];~ny = ""it's"";~nz = '~ha~h' & ""a""""b"";~n" );
+case( "bx: brackets in comments and strings do not count", "a.bx", "// don't (open~nfoo( ""("" );~n  bar();~n", "// don't (open~nfoo( ""("" );~nbar();~n" );
+case( "json: layout, number, escapes, empty containers", "a.json", "{""b"": [1, 2.50, {""x"": null}], ""a"": {}, ""c"": [], ""d"": ""q\u00e9\n\/""}", "{~n~t""b"": [~n~t~t1,~n~t~t2.5,~n~t~t{~n~t~t~t""x"": null~n~t~t}~n~t],~n~t""a"": {},~n~t""c"": [],~n~t""d"": ""qé\n/""~n}~n" );
+case( "json: a repeated key keeps the first place and the last value, keys differ by case", "a.json", "{""k"": 1, ""k"": 2, ""K"": 3}", "{~n~t""k"": 2,~n~t""K"": 3~n}~n" );
+case( "json: invalid JSON is left as it is", "a.json", "{""bad"": [1, 2,]}", "{""bad"": [1, 2,]}" );
+case( "json: empty file", "a.json", "", "" );
+case( "md: indentation and trailing spaces are kept", "a.md", "~h T  ~n    code  ~n", "~h T  ~n    code  ~n" );
+case( "yml: indentation is kept, trailing spaces go", "a.yml", "a:  ~n    b: 1  ~n", "a:~n    b: 1~n" );
+case( "toml: a multi-line string is not touched", "a.toml", "x = """"""~n    keep~n""""""~n    y = 1  ~n", "x = """"""~n    keep~n""""""~n~ty = 1~n" );
+case( "lua: a long string is not touched", "a.lua", "local s = [[~n    keep~n]]~n    local t = 1~n", "local s = [[~n    keep~n]]~n~tlocal t = 1~n" );
+case( "js: a template literal is not touched", "a.js", "var a = `x~n    y`;~n    var b = 1;~n", "var a = `x~n    y`;~n~tvar b = 1;~n" );
+case( "py: a docstring is not touched", "a.py", "def f():~n    """"""doc~n      keep~n    """"""~n    return 1~n", "def f():~n~t""""""doc~n      keep~n    """"""~n~treturn 1~n" );
+case( "svg: trailing spaces go, indentation is kept", "a.svg", "<svg>~n    <g/>  ~n</svg>", "<svg>~n    <g/>~n</svg>~n" );
+
+// formatting twice changes nothing
+once = formatter.formatText( "a.bx", decode( "function f() {~nif ( x ) {~nreturn 1;~n}~n}~n" ) );
+testkit.check( "formatting is stable", compare( formatter.formatText( "a.bx", once ), once ) == 0 );
+
+// which files are formatted
+testkit.check( "kind: json", formatter.kind( "x/a.JSON" ) == "json" );
+testkit.check( "kind: a dot file has no extension", formatter.kind( ".bashrc" ) == "" );
+testkit.check( "kind: markdown keeps its indentation", formatter.kind( "README.md" ) == "keep" );
+testkit.check( "kind: a shell script with no extension", formatter.kind( "bin/run", char( 35 ) & "!/usr/bin/env bash" ) == ".sh" );
+testkit.check( "kind: a Python script with no extension is not a shell script", formatter.kind( "bin/run", char( 35 ) & "!/usr/bin/env python3" ) == "" );
+testkit.check( "kind: an unknown extension", formatter.kind( "a.png" ) == "" );
+
+testkit.done();

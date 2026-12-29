@@ -1,0 +1,101 @@
+/**
+ * BxOS's one format: indent with tabs (shown 4 wide), LF line endings, one final newline, no trailing spaces.
+ *
+ *     matchbox tools/format.bxs            rewrite every file that is not formatted
+ *     matchbox tools/format.bxs --check    list them and exit 1 (CI)
+ *     matchbox tools/format.bxs FILE...    only these files
+ *
+ * Run it from the repository root (scripts/format.sh does that). The rules are in tools/format/Formatter.bx.
+ * Exit codes: 0 formatted (or clean with --check), 1 files need formatting (--check).
+ */
+formatter = new tools.format.Formatter();
+root = getCanonicalPath( "." );
+skipDirectories = listToArray( ".git,.cache,artifacts,dist,node_modules,site,target,.bxsites" );
+skipPaths = listToArray( "src/resources,tests/resources,assets/mpv" );
+check = false;
+requested = [];
+for ( word in server.cli.args ) {
+	if ( word == "--check" ) check = true;
+	else if ( left( word, 2 ) != "--" ) requested.append( word );
+}
+
+/**
+ * Lists the symbolic links under the repository, which the formatter never follows or formats.
+ *
+ * @return A struct whose keys are the link paths relative to the repository root.
+ */
+function symbolicLinks() {
+	var links = {};
+	var found = systemExecute( "find", [ ".", "-path", "./.git", "-prune", "-o", "-type", "l", "-print" ], 120, true );
+	for ( var line in listToArray( found.output, char( 10 ) ) ) links[ reReplace( line, "^\./", "" ) ] = true;
+	return links;
+}
+
+/**
+ * Reads the first line of a file.
+ *
+ * @param path The path of the file.
+ *
+ * @return The first line (without its line feed), or "" when the file cannot be read.
+ */
+function firstLineOf( path ) {
+	try {
+		var text = fileRead( arguments.path );
+		return listFirst( text, char( 10 ), true );
+	} catch ( any problem ) {
+		return "";
+	}
+}
+
+/**
+ * Lists the files to format under a folder, in the same order as the original: the files of a folder (sorted) before its sub-folders (sorted).
+ *
+ * @param folder The folder relative to the repository root ("" for the root itself).
+ * @param links The symbolic links of the repository, from symbolicLinks().
+ *
+ * @return An array of file paths relative to the repository root.
+ */
+function filesUnder( folder, links ) {
+	var found = [];
+	var names = directoryList( len( arguments.folder ) ? arguments.folder : ".", false, "name" ).sort( function( first, second ) { return compare( first, second ); } );
+	var folders = [];
+	for ( var name in names ) {
+		var path = len( arguments.folder ) ? arguments.folder & "/" & name : name;
+		if ( structKeyExists( arguments.links, path ) ) continue;
+		if ( directoryExists( path ) ) {
+			if ( arrayFind( skipDirectories, name ) || arrayFind( skipPaths, path ) ) continue;
+			folders.append( path );
+		} else if ( len( formatter.kind( path, formatter.needsFirstLine( path ) ? firstLineOf( path ) : "" ) ) ) {
+			found.append( path );
+		}
+	}
+	for ( var path in folders ) found.append( filesUnder( path, arguments.links ), true );
+	return found;
+}
+
+targets = [];
+if ( requested.len() ) {
+	for ( path in requested ) targets.append( path );
+} else {
+	targets = filesUnder( "", symbolicLinks() );
+}
+needFormatting = [];
+for ( path in targets ) {
+	if ( !fileExists( path ) ) continue;
+	text = fileRead( path );
+	fileKind = formatter.kind( path, formatter.needsFirstLine( path ) ? listFirst( text, char( 10 ), true ) : "" );
+	formatted = formatter.formatText( path, text, fileKind );
+	if ( compare( formatted, text ) != 0 ) {
+		needFormatting.append( path );
+		if ( !check ) fileWrite( path, formatted );
+	}
+}
+if ( check ) {
+	for ( path in needFormatting ) println( "not formatted: " & path );
+	if ( needFormatting.len() ) {
+		println( "Run: scripts/format.sh  (tabs for indentation, LF, one final newline, no trailing spaces)" );
+		CLIExit( 1 );
+	}
+} else {
+	println( "formatted " & needFormatting.len() & " of " & targets.len() & " files" );
+}

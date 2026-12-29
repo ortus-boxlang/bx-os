@@ -2,7 +2,7 @@
 # Plans one Try images run (.github/workflows/try-images.yml, docs/try/factory.md) or one live ISO run (.github/workflows/iso.yml): which BxOS CI run to take bxos and the packages
 # from, the image version, the channel, and whether a nightly run has nothing new to build.
 #
-# The image version is the version of the BxOS it ships (the CI run's bxos-version artifact, scripts/release.py): X.Y.Z-snapshot from
+# The image version is the version of the BxOS it ships (the CI run's bxos-version artifact, scripts/release.bxs): X.Y.Z-snapshot from
 # development goes to the beta channel and overwrites the last snapshot image; X.Y.Z from a release on main goes to the stable channel.
 #
 #   plan.sh            env: EVENT (github.event_name), SCHEDULE (github.event.schedule), WR_ID and WR_CONCLUSION (workflow_run),

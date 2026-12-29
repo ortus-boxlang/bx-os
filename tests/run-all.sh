@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs every test by discovery: tests/*-test.sh (with the binary) and tests/*_test.bxs (with matchbox, from src/).
+# Runs every test by discovery: tests/*-test.sh (with the binary) and tests/*_test.bxs (with matchbox, from src/ unless the test's first line is "// run-from: root").
 # Usage: tests/run-all.sh [BINARY] [filter]     JOBS=3 sets the parallelism (default 3; wizard-test is timing-sensitive, run it alone with JOBS=1 if it fails).
 # BINARY defaults to dist/bxos; MATCHBOX to the one in .cache/dev.env (scripts/setup-local.sh) or `matchbox` on PATH. Skips native-package-integration.sh (needs a sandbox with strata).
 # Prints one line per test and a summary; exit 1 on any failure.
@@ -27,7 +27,11 @@ for item in "${queue[@]}"; do
 	t="${item#*:}"; n="$(basename "$t")"
 	if [[ "$item" == sh:* ]]; then
 		case "$n" in package-manager-test.sh|bootstrap-test.sh|web-install-test.sh|config-test.sh|setup-local-test.sh) run_one "$n" bash "$t" & ;; *) run_one "$n" bash "$t" "$binary" & ;; esac
-	else run_one "$n" bash -c "cd '$root/src' && '$mb' '$t'" & fi
+	else
+		# tests of the repository's own tooling (tools/, scripts/) say "// run-from: root" on their first line; the others run from src/
+		dir="$root/src"; head -1 "$t" | grep -q '^// run-from: root$' && dir="$root"
+		run_one "$n" bash -c "cd '$dir' && '$mb' '$t'" &
+	fi
 done
 wait
 pass=$(grep -l '^ok$' "$logdir"/*.result 2>/dev/null | wc -l)

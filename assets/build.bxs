@@ -1,0 +1,120 @@
+/**
+ * Generates the BxOS brand images from the official logo package (assets/brand/bxos/, "B4 Precision", see assets/brand/README.md).
+ *
+ * The package's SVG masters and PNG exports are used as they are; this script only copies them to the paths BxOS reads and draws
+ * the two bar plates around the mark. Run it from the repository root: matchbox assets/build.bxs && node assets/render.js
+ * Palette (the package): mint 00FF78, cyan 00DBFF, midnight 080F1C, white FFFFFF.
+ */
+hash = char( 35 );
+package = "assets/brand/bxos/";
+mint = hash & "00FF78";
+cyan = hash & "00DBFF";
+midnight = hash & "080F1C";
+newline = char( 10 );
+
+/**
+ * Reads a file of the logo package.
+ *
+ * @param path The path inside assets/brand/bxos/.
+ *
+ * @return The text of the file.
+ */
+function read( path ) {
+	return fileRead( package & arguments.path );
+}
+
+/**
+ * Formats a number with a fixed count of decimals the way Python's format does (round half to even on the exact value is the same for these inputs).
+ *
+ * @param value The number.
+ * @param decimals How many decimals to keep.
+ *
+ * @return The number as text.
+ */
+function fixed( value, decimals ) {
+	return numberFormat( arguments.value, "0." & repeatString( "0", arguments.decimals ) );
+}
+
+/**
+ * Draws the mark (the monogram) at a position and width, filled with a paint.
+ *
+ * @param x The left edge in the 64 unit plate.
+ * @param y The top edge in the 64 unit plate.
+ * @param width The width of the mark in plate units.
+ * @param fill The fill (a colour or a url(#id) paint).
+ *
+ * @return The SVG group.
+ */
+function mark( x, y, width, fill ) {
+	var scale = arguments.width / markWidth;
+	return '<g transform="translate(' & fixed( arguments.x, 2 ) & " " & fixed( arguments.y, 2 ) & ") scale(" & fixed( scale, 5 ) & ')" fill="' & arguments.fill & '">' & markPaths & "</g>";
+}
+
+/**
+ * Draws a bar plate: a midnight rounded tile with a gradient outline and a soft halo (stacked low-opacity rounded squares, no SVG filters).
+ *
+ * @param inner The SVG drawn inside the tile.
+ * @param label The accessible label of the image.
+ *
+ * @return The SVG document.
+ */
+function plateSvg( inner, label ) {
+	return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="' & arguments.label & '">'
+	& '<defs><linearGradient id="pg" x1="6" y1="6" x2="58" y2="58" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="' & mint & '"/><stop offset="1" stop-color="' & cyan & '"/></linearGradient>'
+	& '<linearGradient id="mg" x1="0" y1="0" x2="' & markWidth & '" y2="0" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="' & mint & '"/><stop offset="1" stop-color="' & cyan & '"/></linearGradient></defs>'
+	& '<rect x="1" y="1" width="62" height="62" rx="18" fill="url(' & hash & 'pg)" opacity=".16"/>'
+	& '<rect x="3" y="3" width="58" height="58" rx="16" fill="url(' & hash & 'pg)" opacity=".26"/>'
+	& '<rect x="5.5" y="5.5" width="53" height="53" rx="14" fill="' & midnight & '" stroke="url(' & hash & 'pg)" stroke-width="2.4"/>' & arguments.inner & "</svg>" & newline;
+}
+
+// The mark: the three paths of the monogram in its own 273 x 228 units (from the icon master), so the plates can place it at any size.
+icon = read( "SVG/icons/bxos-icon-gradient-dark.svg" );
+markPaths = arrayToList( reMatch( '<path d="[^"]+"/>', icon ), "" );
+markWidth = 273;
+markHeight = 228;
+
+// app icon: the package's icon master (square, transparent, the mark centred). The PNG sizes are the package's own exports.
+directoryCreate( "assets/icons", true, true );
+fileWrite( "assets/icons/bxos.svg", replace( replace( icon, 'aria-label="bxos-icon-gradient-dark"', 'aria-label="BxOS"' ), "<title>bxos-icon-gradient-dark</title>", "<title>BxOS</title>" ) );
+for ( size in [ 16, 24, 32, 48, 64, 128, 256 ] ) {
+	fileCopy( package & "PNG/icons/bxos-icon-gradient-dark-" & size & ".png", "assets/icons/" & size & ".png" );
+}
+
+// Bar plates (the hybrid style: plates only on the logo button and on the Launchpad grid in the dock). Rendered to PNG by render.js.
+gridSquares = "";
+rows = [ 5, 19.5, 34 ];
+columns = [ 5, 19.5, 34 ];
+for ( row = 1; row <= 3; row++ ) {
+	for ( column = 1; column <= 3; column++ ) {
+		x = columns[ column ];
+		y = rows[ row ];
+		if ( row == 1 && column == 3 ) {
+			gridSquares &= '<rect x="' & fixed( x + 0.75, 1 ) & '" y="' & fixed( y + 0.75, 1 ) & '" width="7.2" height="7.2" rx="2" fill="none" stroke="url(' & hash & 'pg)" stroke-width="1.5"/>';
+		} else {
+			gridSquares &= '<rect x="' & fixed( x, 1 ) & '" y="' & fixed( y, 1 ) & '" width="9" height="9" rx="2.4" fill="url(' & hash & 'pg)"/>';
+		}
+	}
+}
+plateGrid = plateSvg( '<g transform="translate(14 14) scale(.75)">' & gridSquares & "</g>", "Apps" );
+plateWidth = 34;
+plateLogo = plateSvg( mark( ( 64 - plateWidth ) / 2, ( 64 - plateWidth * markHeight / markWidth ) / 2, plateWidth, "url(" & hash & "mg)" ), "BxOS menu" );
+directoryCreate( "assets/icons/plates", true, true );
+fileWrite( "assets/icons/plates/bxos-grid.svg", plateGrid );
+fileWrite( "assets/icons/plates/bxos-menu.svg", plateLogo );
+
+// logo: the horizontal lockup for dark backgrounds (white wordmark), centred on a 720 x 200 canvas
+horizontal = read( "SVG/horizontal/bxos-horizontal-gradient-dark.svg" );
+openEnd = find( ">", horizontal );
+closeStart = 0;
+for ( at = len( horizontal ); at >= 1; at-- ) {
+	if ( mid( horizontal, at, 6 ) == "</svg>" ) {
+		closeStart = at;
+		break;
+	}
+}
+inner = mid( horizontal, openEnd + 1, closeStart - openEnd - 1 );
+height = 184;
+width = height * 609 / 212;
+fileWrite( "assets/logo.svg", '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 200" width="720" height="200" role="img" aria-label="BxOS">'
+	& '<svg x="' & fixed( ( 720 - width ) / 2, 2 ) & '" y="8" width="' & fixed( width, 2 ) & '" height="' & height & '" viewBox="0 0 609 212">' & inner & "</svg></svg>" & newline );
+// The wallpapers are photographs made per theme (assets/wallpapers/<theme>.jpg, see assets/wallpapers/README.md), not drawn here.
