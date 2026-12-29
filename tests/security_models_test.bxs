@@ -3,11 +3,17 @@
 testkit = new lib.Check( "security models" );
 
 // a runner that finds no program: every `command -v` fails, every command exits 127
-none = function( argv, timeout ) { return { exitCode: 127, output: "", timeout: false }; };
+none = function( argv, timeout ) {
+	return { exitCode: 127, output: "", timeout: false };
+};
 
 // throws a closure's error as its type, or "" when nothing is thrown
 thrownType = function( work ) {
-	try { work(); } catch ( any e ) { return e.type; }
+	try {
+		work();
+	} catch ( any e ) {
+		return e.type;
+	}
 	return "";
 };
 
@@ -41,21 +47,29 @@ testkit.check( "pamRemove takes exactly our line", security.pamRemove( security.
 fingerprint = new bxos.models.security.Fingerprint( none );
 parsed = fingerprint.parseList( "found 1 devices" & char( 10 ) & "Fingerprints for user dev on Goodix MOC Fingerprint Sensor (press):" & char( 10 ) & " - ##0: right-index-finger" );
 testkit.check( "the reader is parsed", parsed.present && parsed.name == "Goodix MOC Fingerprint Sensor" && parsed.type == "press" && parsed.fingers[ 1 ] == "right-index-finger" );
-testkit.check( "a bad place is a usage error", thrownType( function() { fingerprint.onOff( true, "login" ); } ) == "BxOS.Usage" );
+testkit.check(
+	"a bad place is a usage error",
+	thrownType( function() {
+			fingerprint.onOff( true, "login" );
+		} ) ==
+		"BxOS.Usage"
+);
 noFprintd = fingerprint.enroll( "", true, false );
 testkit.check( "enroll without fprintd is a precondition", noFprintd.call == "fail" && noFprintd.code == "precondition" );
 testkit.check( "the fingers have names", arrayFind( fingerprint.fingerNames(), "left-thumb" ) > 0 );
 
 // ---- SecurityDisk ----
 disk = new bxos.models.security.SecurityDisk( none );
-tree = '{"blockdevices":[{"name":"nvme0n1","type":"disk","fstype":null,"fsver":null,"mountpoints":[null],"pkname":null,"children":[{"name":"nvme0n1p2","type":"part","fstype":"crypto_LUKS","fsver":"2","mountpoints":[null],"pkname":"nvme0n1","children":[{"name":"root","type":"crypt","fstype":"ext4","fsver":"1.0","mountpoints":["/"],"pkname":"nvme0n1p2"}]}]}]}';
+tree = "{""blockdevices"":[{""name"":""nvme0n1"",""type"":""disk"",""fstype"":null,""fsver"":null,""mountpoints"":[null],""pkname"":null,""children"":[{""name"":""nvme0n1p2"",""type"":""part"",""fstype"":""crypto_LUKS"",""fsver"":""2"",""mountpoints"":[null],""pkname"":""nvme0n1"",""children"":[{""name"":""root"",""type"":""crypt"",""fstype"":""ext4"",""fsver"":""1.0"",""mountpoints"":[""/""],""pkname"":""nvme0n1p2""}]}]}]}";
 chain = disk.parse( tree );
 testkit.check( "an encrypted root is found through its parents", chain.root == "root" && chain.encrypted && chain.luks_version == "2" && chain.chain.len() == 3 );
-plain = disk.parse( replace( replace( tree, "crypto_LUKS", "ext4" ), '"type":"crypt"', '"type":"lvm"' ) );
+plain = disk.parse( replace( replace( tree, "crypto_LUKS", "ext4" ), """type"":""crypt""", """type"":""lvm""" ) );
 testkit.check( "an unencrypted root is not encrypted", !plain.encrypted );
 noLsblk = disk.statusCommand();
 testkit.check( "without lsblk the disk status is a precondition", noLsblk.call == "fail" && noLsblk.code == "precondition" );
-lsblk = function( argv, timeout ) { return { exitCode: 0, output: replace( replace( tree, "crypto_LUKS", "ext4" ), '"type":"crypt"', '"type":"lvm"' ), timeout: false }; };
+lsblk = function( argv, timeout ) {
+	return { exitCode: 0, output: replace( replace( tree, "crypto_LUKS", "ext4" ), """type"":""crypt""", """type"":""lvm""" ), timeout: false };
+};
 planned = new bxos.models.security.SecurityDisk( lsblk ).encryptCommand( false, false );
 testkit.check( "disk encrypt without --yes is a plan with the device", planned.call == "say" && planned.code == "plan" && planned.data.device == "/dev/nvme0n1p2" );
 refused = new bxos.models.security.SecurityDisk( lsblk ).encryptCommand( true, false );
@@ -75,8 +89,20 @@ badPort = firewall.allowCommand( "70000", "", "", false, false );
 testkit.check( "a bad port is a usage error", badPort.call == "fail" && badPort.code == "usage" );
 badFor = firewall.allowCommand( "8080", "", "soon", false, false );
 testkit.check( "a bad --for is a usage error", badFor.call == "fail" && badFor.code == "usage" );
-testkit.check( "an allowed port needs a running firewall (precondition thrown)", thrownType( function() { firewall.allowCommand( "8080", "", "", false, false ); } ) == "BxOS.Precondition" );
-testkit.check( "listing the zones needs a running firewall", thrownType( function() { firewall.listCommand(); } ) == "BxOS.Precondition" );
+testkit.check(
+	"an allowed port needs a running firewall (precondition thrown)",
+	thrownType( function() {
+			firewall.allowCommand( "8080", "", "", false, false );
+		} ) ==
+		"BxOS.Precondition"
+);
+testkit.check(
+	"listing the zones needs a running firewall",
+	thrownType( function() {
+			firewall.listCommand();
+		} ) ==
+		"BxOS.Precondition"
+);
 testkit.check( "the port command is built with sudo and the zone", firewall.portArgv( "add", "home", "8080/tcp", true, "" ).toList( " " ) == "sudo firewall-cmd --permanent --zone=home --add-port=8080/tcp" );
 
 // ---- SecurityExposure ----
@@ -92,7 +118,13 @@ testkit.check( "traffic is read per connection and grouped per app", conns.len()
 guard = new bxos.models.security.SecurityGuard( none );
 badMode = guard.modeCommand( "bogus", false, false );
 testkit.check( "a bad guard mode is a usage error", badMode.call == "fail" && badMode.code == "usage" );
-testkit.check( "guard rules need OpenSnitch (precondition thrown)", thrownType( function() { guard.forgetCommand( "x", false, false ); } ) != "BxOS.Usage" );
+testkit.check(
+	"guard rules need OpenSnitch (precondition thrown)",
+	thrownType( function() {
+			guard.forgetCommand( "x", false, false );
+		} ) !=
+		"BxOS.Usage"
+);
 
 // ---- SecurityPolicy ----
 policy = new bxos.models.security.SecurityPolicy( none );
@@ -107,10 +139,22 @@ privacy = new bxos.models.security.SecurityPrivacy( none );
 badMac = privacy.macCommand( "weird", false, false );
 testkit.check( "a bad MAC mode is a usage error", badMac.call == "fail" && badMac.code == "usage" );
 scan = new bxos.models.security.SecurityScan( none );
-testkit.check( "a bad scan area is a usage error (thrown)", thrownType( function() { scan.scanCommand( "everything", false, false ); } ) == "BxOS.Usage" );
+testkit.check(
+	"a bad scan area is a usage error (thrown)",
+	thrownType( function() {
+			scan.scanCommand( "everything", false, false );
+		} ) ==
+		"BxOS.Usage"
+);
 dry = scan.scanCommand( "downloads", false, true );
 testkit.check( "a dry scan lists what would run", dry.call == "say" && dry.code == "ok" && dry.dry && dry.data.areas[ 1 ] == "downloads" );
-testkit.check( "quarantine restore needs an id (thrown)", thrownType( function() { scan.quarantineCommand( "restore", "", false, false ); } ) == "BxOS.Usage" );
+testkit.check(
+	"quarantine restore needs an id (thrown)",
+	thrownType( function() {
+			scan.quarantineCommand( "restore", "", false, false );
+		} ) ==
+		"BxOS.Usage"
+);
 timeline = new bxos.models.security.SecurityTimeline( none );
 badCount = timeline.timelineCommand( "", "many" );
 testkit.check( "a bad --count is a usage error", badCount.call == "fail" && badCount.code == "usage" );

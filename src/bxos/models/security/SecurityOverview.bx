@@ -16,6 +16,7 @@
  * Test overrides: BXOS_SSH_DIR (default /etc/ssh), BXOS_PACMAN_LOG, BXOS_NOW_EPOCH. Exit: 0 ok, 2 usage, 6 the report could not be written.
  */
 class extends="bxos.core.BaseModel" {
+
 	/**
 	 * Builds the model.
 	 *
@@ -66,18 +67,25 @@ class extends="bxos.core.BaseModel" {
 			if ( directoryExists( dir & "/sshd_config.d" ) ) {
 				var more = directoryList( dir & "/sshd_config.d", false, "path", "*.conf" );
 				arraySort( more, "textnocase" );
-				for ( var f in more ) files.append( f );
+				for ( var f in more )
+					files.append( f );
 			}
-		} catch ( any e ) {}
+		} catch ( any e ) {
+
+		}
 		files.append( dir & "/sshd_config" );
 		for ( var f in files ) {
 			try {
-				if ( !fileExists( f ) ) continue;
+				if ( !fileExists( f ) )
+					continue;
 				for ( var l in listToArray( fileRead( f ), char( 10 ) ) ) {
 					var m = reFindNoCase( "^\s*PasswordAuthentication\s+(yes|no)", l, 1, true );
-					if ( m.pos[ 1 ] > 0 ) return lCase( mid( l, m.pos[ 2 ], m.len[ 2 ] ) );
+					if ( m.pos[ 1 ] > 0 )
+						return lCase( mid( l, m.pos[ 2 ], m.len[ 2 ] ) );
 				}
-			} catch ( any e ) {}
+			} catch ( any e ) {
+
+			}
 		}
 		return "yes";
 	}
@@ -91,9 +99,12 @@ class extends="bxos.core.BaseModel" {
 	 */
 	function leaked( results ) {
 		var p = arguments.results.projects ?: {};
-		if ( !isStruct( p ) || !structCount( p ) ) return { scanned: false, status: "", count: 0, at: "", fix: "bxos security scan projects" };
+		if ( !isStruct( p ) || !structCount( p ) )
+			return { scanned: false, status: "", count: 0, at: "", fix: "bxos security scan projects" };
 		var n = 0;
-		for ( var f in ( p.findings ?: [] ) ) if ( isStruct( f ) && ( f.kind ?: "" ) == "secret" ) n++;
+		for ( var f in ( p.findings ?: [] ) )
+			if ( isStruct( f ) && ( f.kind ?: "" ) == "secret" )
+				n++;
 		var ranLeaks = find( "gitleaks", p.engine ?: "" ) > 0 && ( p.status ?: "" ) != "skipped";
 		return { scanned: ranLeaks, status: p.status ?: "", count: n, at: p.at ?: "", fix: ranLeaks ? "" : ( len( p.fix ?: "" ) ? p.fix : "bxos security scan projects" ) };
 	}
@@ -111,7 +122,11 @@ class extends="bxos.core.BaseModel" {
 		f.lock = new bxos.models.screensaver.ScreensaverConfig().read().lock;
 		f.lock_max = lockMaxMinutes();
 		f.last = { text: "", epoch: 0 };
-		try { f.last = new bxos.models.system.SystemUpdates( variables.runner ).lastUpgrade(); } catch ( any e ) {}
+		try {
+			f.last = new bxos.models.system.SystemUpdates( variables.runner ).lastUpgrade();
+		} catch ( any e ) {
+
+		}
 		f.now = new bxos.util.Clock().nowEpoch();
 		f.vulns = new bxos.models.security.SecurityVulns( variables.runner ).cached();
 		f.ssh = variables.systemd.active( "sshd.service" );
@@ -157,13 +172,15 @@ class extends="bxos.core.BaseModel" {
 		c.append( check( "disk", "Disk is encrypted", dk.encrypted ?: false, "bxos security disk encrypt", !( dk.available ?: false ) ? "lsblk could not be read" : ( dk.encrypted ? "LUKS" & ( len( dk.luks_version ?: "" ) ? dk.luks_version : "" ) : "not encrypted" ) ) );
 		var lk = arguments.f.lock;
 		var lockOk = lk > 0 && lk <= arguments.f.lock_max * 60;
-		c.append( check( "screen_lock", "Screen locks within " & arguments.f.lock_max & " minutes", lockOk, "bxos screensaver set lock=" & min( 300, arguments.f.lock_max * 60 ) & " --yes", lk == 0 ? "never locks" : "locks after " & ( lk mod 60 == 0 ? int( lk / 60 ) & " min" : lk & " s" ) ) );
+		c.append( check( "screen_lock", "Screen locks within " & arguments.f.lock_max & " minutes", lockOk, "bxos screensaver set lock=" & min( 300, arguments.f.lock_max * 60 ) & " --yes", lk == 0 ? "never locks" : "locks after " & ( lk % 60 == 0 ? int( lk / 60 ) & " min" : lk & " s" ) ) );
 		var last = arguments.f.last;
 		var age = last.epoch > 0 ? arguments.f.now - last.epoch : -1;
 		c.append( check( "updates", "System updated in the last 7 days", age >= 0 && age <= 7 * 86400, "bxos system update", age < 0 ? "no upgrade found in the pacman log" : "last upgrade " & int( age / 86400 ) & " days ago" ) );
 		var v = arguments.f.vulns;
 		var fixable = 0;
-		for ( var r in ( v.rows ?: [] ) ) if ( !( isBoolean( r.fixed ?: false ) && !( r.fixed ?: false ) ) ) fixable++;
+		for ( var r in ( v.rows ?: [] ) )
+			if ( !( isBoolean( r.fixed ?: false ) && !( r.fixed ?: false ) ) )
+				fixable++;
 		var checked = structCount( v ) > 0;
 		c.append( check( "vulns", "No security updates waiting", checked && fixable == 0, checked ? "bxos system update" : "bxos security vulns", !checked ? "not checked yet" : ( fixable ? fixable & " packages have a fix waiting" : "none waiting (checked " & ( v.at ?: "" ) & ")" ) ) );
 		var sshOk = !arguments.f.ssh || arguments.f.ssh_passwords == "no";
@@ -185,7 +202,9 @@ class extends="bxos.core.BaseModel" {
 	 */
 	function score( checks ) {
 		var s = 100;
-		for ( var c in arguments.checks ) if ( !c.ok ) s -= c.weight;
+		for ( var c in arguments.checks )
+			if ( !c.ok )
+				s -= c.weight;
 		return max( 0, s );
 	}
 
@@ -202,17 +221,24 @@ class extends="bxos.core.BaseModel" {
 		t.guard = { installed: arguments.f.guard.installed, running: arguments.f.guard.running, mode: arguments.f.guard.mode, locked_by: arguments.f.guard.locked_by };
 		t.disk = { available: arguments.f.disk.available ?: false, encrypted: arguments.f.disk.encrypted ?: false, luks_version: arguments.f.disk.luks_version ?: "" };
 		var fixable = 0;
-		for ( var r in ( arguments.f.vulns.rows ?: [] ) ) if ( !( isBoolean( r.fixed ?: false ) && !( r.fixed ?: false ) ) ) fixable++;
+		for ( var r in ( arguments.f.vulns.rows ?: [] ) )
+			if ( !( isBoolean( r.fixed ?: false ) && !( r.fixed ?: false ) ) )
+				fixable++;
 		t.vulns = { checked: structCount( arguments.f.vulns ) > 0, at: arguments.f.vulns.at ?: "", count: ( arguments.f.vulns.rows ?: [] ).len(), fixable: fixable };
 		var areas = {};
 		for ( var a in arguments.f.scan ) {
 			var r = arguments.f.scan[ a ];
-			if ( isStruct( r ) ) areas[ a ] = { at: r.at ?: "", status: r.status ?: "", findings: ( r.findings ?: [] ).len() };
+			if ( isStruct( r ) )
+				areas[ a ] = { at: r.at ?: "", status: r.status ?: "", findings: ( r.findings ?: [] ).len() };
 		}
 		t.scan = { areas: areas, quarantine: arguments.f.quarantine };
 		t.signin = { fingerprint_sudo: arguments.f.pam.fingerprint, fido2_sudo: arguments.f.pam.fido2, ssh_server: arguments.f.ssh, passwordless_sudo: arguments.f.sudo };
 		var keys = 0;
-		try { keys = new bxos.models.secrets.Secrets().names().len(); } catch ( any e ) {}
+		try {
+			keys = new bxos.models.secrets.Secrets().names().len();
+		} catch ( any e ) {
+
+		}
 		t.secrets = { vault_keys: keys, leaked: arguments.f.leaks.count, scanned: arguments.f.leaks.scanned };
 		var pv = new bxos.models.security.SecurityPrivacy( variables.runner );
 		t.privacy = { dns: pv.dnsFacts().provider, mac: pv.macMode() };
@@ -229,7 +255,8 @@ class extends="bxos.core.BaseModel" {
 		var c = checks( f );
 		var d = { score: score( c ), profile: f.profile, checks: c, tiles: tiles( f ) };
 		var lines = [ "Security score: " & d.score & "/100" & ( len( f.profile ) ? " (profile " & f.profile & ")" : "" ) ];
-		for ( var x in c ) lines.append( ( x.ok ? "  ok    " : "  todo  " ) & x.title & ": " & x.detail & ( x.ok ? "" : "  (" & x.fix & ")" ) );
+		for ( var x in c )
+			lines.append( ( x.ok ? "  ok    " : "  todo  " ) & x.title & ": " & x.detail & ( x.ok ? "" : "  (" & x.fix & ")" ) );
 		return variables.out.say( "ok", d, false, lines );
 	}
 
@@ -239,18 +266,16 @@ class extends="bxos.core.BaseModel" {
 	 * @return An array of { id, name, installed, running }.
 	 */
 	function agents() {
-		var known = [
-			{ id: "mdatp", name: "Microsoft Defender for Endpoint", commands: [ "mdatp" ], dirs: [ "/opt/microsoft/mdatp" ], unit: "mdatp.service" },
-			{ id: "falcon-sensor", name: "CrowdStrike Falcon", commands: [ "falcon-sensor", "falconctl" ], dirs: [ "/opt/CrowdStrike" ], unit: "falcon-sensor.service" },
-			{ id: "sentinelone", name: "SentinelOne", commands: [ "sentinelctl" ], dirs: [ "/opt/sentinelone" ], unit: "sentinelone.service" },
-			{ id: "wazuh-agent", name: "Wazuh agent", commands: [ "wazuh-agentd", "wazuh-agent" ], dirs: [ "/var/ossec/bin" ], unit: "wazuh-agent.service" },
-			{ id: "osquery", name: "osquery", commands: [ "osqueryd" ], dirs: [], unit: "osqueryd.service" }
-		];
+		var known = [ { id: "mdatp", name: "Microsoft Defender for Endpoint", commands: [ "mdatp" ], dirs: [ "/opt/microsoft/mdatp" ], unit: "mdatp.service" }, { id: "falcon-sensor", name: "CrowdStrike Falcon", commands: [ "falcon-sensor", "falconctl" ], dirs: [ "/opt/CrowdStrike" ], unit: "falcon-sensor.service" }, { id: "sentinelone", name: "SentinelOne", commands: [ "sentinelctl" ], dirs: [ "/opt/sentinelone" ], unit: "sentinelone.service" }, { id: "wazuh-agent", name: "Wazuh agent", commands: [ "wazuh-agentd", "wazuh-agent" ], dirs: [ "/var/ossec/bin" ], unit: "wazuh-agent.service" }, { id: "osquery", name: "osquery", commands: [ "osqueryd" ], dirs: [], unit: "osqueryd.service" } ];
 		var out = [];
 		for ( var k in known ) {
 			var got = false;
-			for ( var c in k.commands ) if ( !got && variables.proc.has( c ) ) got = true;
-			for ( var d in k.dirs ) if ( !got && directoryExists( d ) ) got = true;
+			for ( var c in k.commands )
+				if ( !got && variables.proc.has( c ) )
+					got = true;
+			for ( var d in k.dirs )
+				if ( !got && directoryExists( d ) )
+					got = true;
 			out.append( { id: k.id, name: k.name, installed: got, running: got && variables.systemd.active( k.unit ) } );
 		}
 		return out;
@@ -274,9 +299,18 @@ class extends="bxos.core.BaseModel" {
 	function baselineCommand() {
 		var d = baseline();
 		var lines = [ "Baseline: " & d.score & "/100" & ( len( d.policy ) ? " (policy " & d.policy & ")" : "" ) ];
-		for ( var x in d.checks ) lines.append( ( x.ok ? "  pass  " : "  fail  " ) & x.title & ": " & x.detail );
-		var found = d.agents.filter( function( a ) { return a.installed; } );
-		lines.append( found.len() ? "Company agents: " & found.map( function( a ) { return a.name & ( a.running ? " (running)" : " (stopped)" ); } ).toList( ", " ) : "Company agents: none found" );
+		for ( var x in d.checks )
+			lines.append( ( x.ok ? "  pass  " : "  fail  " ) & x.title & ": " & x.detail );
+		var found = d.agents.filter( function( a ) {
+			return a.installed;
+		} );
+		lines.append(
+			found.len()
+				? "Company agents: " & found.map( function( a ) {
+					return a.name & ( a.running ? " (running)" : " (stopped)" );
+				} ).toList( ", " )
+				: "Company agents: none found"
+		);
 		return variables.out.say( "ok", d, false, lines );
 	}
 
@@ -293,15 +327,13 @@ class extends="bxos.core.BaseModel" {
 		var b = baseline();
 		var host = trim( variables.proc.exec( [ "uname", "-n" ], 10 ).output );
 		var path = len( arguments.outFile ) ? arguments.outFile : variables.environ.home() & "/bxos-security-report-" & dateTimeFormat( now(), "yyyy-MM-dd" ) & ".json";
-		if ( left( path, 1 ) != "/" ) path = expandPath( path );
-		var rep = {
-			generated_at: dateTimeFormat( now(), "yyyy-MM-dd'T'HH:mm:ss" ), hostname: host, score: b.score, policy: b.policy,
-			baseline: { checks: b.checks }, agents: b.agents,
-			vulns: { checked: v.ok, rows: v.rows, error: v.available ? v.error : "arch-audit is not installed" }
-		};
+		if ( left( path, 1 ) != "/" )
+			path = expandPath( path );
+		var rep = { generated_at: dateTimeFormat( now(), "yyyy-MM-dd'T'HH:mm:ss" ), hostname: host, score: b.score, policy: b.policy, baseline: { checks: b.checks }, agents: b.agents, vulns: { checked: v.ok, rows: v.rows, error: v.available ? v.error : "arch-audit is not installed" } };
 		try {
 			var dir = getDirectoryFromPath( path );
-			if ( !directoryExists( dir ) ) directoryCreate( dir, true );
+			if ( !directoryExists( dir ) )
+				directoryCreate( dir, true );
 			fileWrite( path, jsonSerialize( rep ) & char( 10 ) );
 		} catch ( any e ) {
 			return variables.out.failed( "could not write " & path & ": " & e.message, false );

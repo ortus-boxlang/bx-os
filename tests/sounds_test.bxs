@@ -6,27 +6,52 @@ state = { card: true, root: false, missing: "sound-theme-freedesktop", gsettings
 runner = function( argv, timeout ) {
 	var line = arguments.argv.toList( " " );
 	calls.append( line );
-	if ( arguments.argv[ 1 ] == "id" ) return { exitCode: 0, output: state.root ? "0" : "1000", timeout: false };
-	if ( arguments.argv[ 1 ] == "aplay" && arguments.argv[ 2 ] == "-l" ) return { exitCode: 0, output: state.card ? "**** List of PLAYBACK Hardware Devices ****" & char( 10 ) & "card 0: PCH [HDA Intel PCH], device 0: ALC" : "", timeout: false };
-	if ( arguments.argv[ 1 ] == "pacman" && arguments.argv[ 2 ] == "-Q" ) return { exitCode: arguments.argv[ 3 ] == state.missing || arguments.argv[ 3 ] == "ocean-sound-theme" ? 1 : 0, output: "", timeout: false };
-	if ( arguments.argv[ 1 ] == "sh" && find( "gsettings", line ) ) return { exitCode: state.gsettings ? 0 : 1, output: "", timeout: false };
-	if ( arguments.argv[ 1 ] == "sh" && find( "command -v aplay", line ) ) return { exitCode: 0, output: "/usr/bin/aplay", timeout: false };
-	if ( arguments.argv[ 1 ] == "systemctl" && arguments.argv[ 2 ] == "is-enabled" ) return { exitCode: 1, output: "disabled", timeout: false };
+	if ( arguments.argv[ 1 ] == "id" )
+		return { exitCode: 0, output: state.root ? "0" : "1000", timeout: false };
+	if ( arguments.argv[ 1 ] == "aplay" && arguments.argv[ 2 ] == "-l" )
+		return { exitCode: 0, output: state.card ? "**** List of PLAYBACK Hardware Devices ****" & char( 10 ) & "card 0: PCH [HDA Intel PCH], device 0: ALC" : "", timeout: false };
+	if ( arguments.argv[ 1 ] == "pacman" && arguments.argv[ 2 ] == "-Q" )
+		return { exitCode: arguments.argv[ 3 ] == state.missing || arguments.argv[ 3 ] == "ocean-sound-theme" ? 1 : 0, output: "", timeout: false };
+	if ( arguments.argv[ 1 ] == "sh" && find( "gsettings", line ) )
+		return { exitCode: state.gsettings ? 0 : 1, output: "", timeout: false };
+	if ( arguments.argv[ 1 ] == "sh" && find( "command -v aplay", line ) )
+		return { exitCode: 0, output: "/usr/bin/aplay", timeout: false };
+	if ( arguments.argv[ 1 ] == "systemctl" && arguments.argv[ 2 ] == "is-enabled" )
+		return { exitCode: 1, output: "disabled", timeout: false };
 	return { exitCode: 0, output: "", timeout: false };
 };
-env = new bxos.util.Env( {
-		BXOS_SOUNDS_DIR: dir & "/sounds", BXOS_SOUNDS_STARTUP: dir & "/share/startup.wav", BXOS_SOUNDS_CONFIG: dir & "/etc/sounds.json",
-		BXOS_SYSTEMD_DIR: dir & "/systemd", BXOS_CONFIG_HOME: dir & "/config", BXOS_STATE_HOME: dir & "/state", BXOS_CACHE_HOME: dir & "/cache",
-		BXOS_ASSETS_DIR: expandPath( "../assets" )
-	} );
-model = function() { return new bxos.models.setup.SoundSetup( runner, env ); };
-has = function( text ) { return calls.filter( function( c ) { return find( text, c ) > 0; } ).len() > 0; };
+env = new bxos.util.Env( { BXOS_SOUNDS_DIR: dir & "/sounds", BXOS_SOUNDS_STARTUP: dir & "/share/startup.wav", BXOS_SOUNDS_CONFIG: dir & "/etc/sounds.json", BXOS_SYSTEMD_DIR: dir & "/systemd", BXOS_CONFIG_HOME: dir & "/config", BXOS_STATE_HOME: dir & "/state", BXOS_CACHE_HOME: dir & "/cache", BXOS_ASSETS_DIR: expandPath( "../assets" ) } );
+model = function() {
+	return new bxos.models.setup.SoundSetup( runner, env );
+};
+has = function( text ) {
+	return calls.filter( function( c ) {
+			return find( text, c ) > 0;
+		} ).len() >
+		0;
+};
 
 // the plan: packages that are missing, the theme, the startup sound, the active theme
 p = model().plan( dir & "/staging" );
-ids = p.steps.map( function( s ) { return s.id; } );
+ids = p.steps.map( function( s ) {
+	return s.id;
+} );
 testkit.check( "plan: missing packages, theme, startup and active, in that order", ids.toList() == "packages,theme,startup,active" && find( "sound-theme-freedesktop", p.steps[ 1 ].title ) && !find( "libcanberra", p.steps[ 1 ].title ) );
-testkit.check( "plan: the startup step installs the WAV, script and unit, writes the config and enables the service", p.steps[ 3 ].commands.map( function( c ) { return c.toList( " " ); } ).toList( "|" ) contains dir & "/share/startup.wav" && p.steps[ 3 ].commands.map( function( c ) { return c.toList( " " ); } ).toList( "|" ) contains "systemctl enable bxos-startup-sound.service" && p.steps[ 3 ].commands.map( function( c ) { return c.toList( " " ); } ).toList( "|" ) contains dir & "/etc/sounds.json" );
+testkit.check(
+	"plan: the startup step installs the WAV, script and unit, writes the config and enables the service",
+	p.steps[ 3 ].commands.map( function( c ) {
+					return c.toList( " " );
+				} ).toList( "|" ) contains
+				dir & "/share/startup.wav" &&
+			p.steps[ 3 ].commands.map( function( c ) {
+					return c.toList( " " );
+				} ).toList( "|" ) contains
+				"systemctl enable bxos-startup-sound.service" &&
+		p.steps[ 3 ].commands.map( function( c ) {
+				return c.toList( " " );
+			} ).toList( "|" ) contains
+			dir & "/etc/sounds.json"
+);
 state.root = true;
 testkit.check( "plan: root is refused", model().plan( dir & "/staging" ).errors.len() > 0 );
 state.root = false;
@@ -67,7 +92,7 @@ testkit.check( "theme off turns event sounds off", r.code == "ok" && find( "gtk-
 
 // status
 directoryCreate( dir & "/etc", true, true );
-fileWrite( dir & "/etc/sounds.json", '{"v":1,"startup":true}' );
+fileWrite( dir & "/etc/sounds.json", "{""v"":1,""startup"":true}" );
 s = model().status();
 testkit.check( "status lists the installed themes, the card and the player", s.themes.toList() == "bxos,freedesktop" && s.installed && s.startup.on && s.startup.card == "card 0: PCH [HDA Intel PCH]" && s.startup.player == "/usr/bin/aplay" && !s.eventSounds );
 
@@ -81,7 +106,7 @@ calls = [];
 r = model().run( "startup", "off", true, false );
 testkit.check( "startup off disables the service and keeps the theme", r.code == "ok" && has( "systemctl disable bxos-startup-sound.service" ) && !has( "rm -rf" ) );
 testkit.check( "startup maybe is a usage error", model().run( "startup", "maybe", true, false ).code == "usage" );
-fileWrite( dir & "/etc/sounds.json", '{"v":1,"startup":false}' );
+fileWrite( dir & "/etc/sounds.json", "{""v"":1,""startup"":false}" );
 testkit.check( "a config that says off is a refusal setup boot respects", model().startupRefused() );
 fileDelete( dir & "/etc/sounds.json" );
 testkit.check( "no config is not a refusal", !model().startupRefused() );
@@ -98,7 +123,7 @@ testkit.check( "play without a sound card is a precondition", model().run( "play
 state.card = true;
 
 // undo: back to the saved theme, everything removed, the config keeps the startup sound off
-fileWrite( model().stateFile(), '{"previous":"freedesktop"}' );
+fileWrite( model().stateFile(), "{""previous"":""freedesktop""}" );
 calls = [];
 r = model().undo( true, false );
 testkit.check( "undo removes the unit, script, sound and theme", r.code == "ok" && has( "rm -f " & dir & "/systemd/bxos-startup-sound.service" ) && has( "rm -rf " & dir & "/sounds/bxos" ) && has( "systemctl disable bxos-startup-sound.service" ) );

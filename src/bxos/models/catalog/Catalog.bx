@@ -15,12 +15,15 @@
  *   checkAll()              check() on every distribution plus the install files themselves: { errors, warnings, coverage }
  */
 class Catalog {
+
 	/**
 	 * Lists the distributions that have an install file.
 	 *
 	 * @return Array of distribution names: arch, suse, debian, ubuntu.
 	 */
-	function distros() { return [ "arch", "suse", "debian", "ubuntu" ]; }
+	function distros() {
+		return [ "arch", "suse", "debian", "ubuntu" ];
+	}
 
 	/**
 	 * Lists the sources an install entry may use on a distribution.
@@ -45,18 +48,28 @@ class Catalog {
 	 */
 	function install( distro ) {
 		var data = new bxos.models.catalog.CatalogData();
-		if ( !data.hasInstall( arguments.distro ) ) return {};
+		if ( !data.hasInstall( arguments.distro ) )
+			return {};
 		var f = jsonDeserialize( data.installJson( arguments.distro ) );
 		if ( len( f.extends ?: "" ) ) {
 			var base = install( f.extends );
 			if ( !structIsEmpty( base ) ) {
-				var names = duplicate( base.names ?: {} ); structAppend( names, f.names ?: {}, true ); f.names = names;
-				var apps = duplicate( base.apps ?: {} ); structAppend( apps, f.apps ?: {}, true ); f.apps = apps;
+				var names = duplicate( base.names ?: {} );
+				structAppend( names, f.names ?: {}, true );
+				f.names = names;
+				var apps = duplicate( base.apps ?: {} );
+				structAppend( apps, f.apps ?: {}, true );
+				f.apps = apps;
 				// `"source": "none"` drops an app the parent has and this release lacks
-				for ( var k in structKeyArray( f.apps ) ) if ( ( f.apps[ k ].source ?: "" ) == "none" ) structDelete( f.apps, k );
+				for ( var k in structKeyArray( f.apps ) )
+					if ( ( f.apps[ k ].source ?: "" ) == "none" )
+						structDelete( f.apps, k );
 				// repos are per release (a Debian suite is not an Ubuntu one): the child's list replaces the parent's
-				if ( !structKeyExists( f, "repos" ) ) f.repos = duplicate( base.repos ?: [] );
-				var defaults = duplicate( base.defaults ?: {} ); structAppend( defaults, f.defaults ?: {}, true ); f.defaults = defaults;
+				if ( !structKeyExists( f, "repos" ) )
+					f.repos = duplicate( base.repos ?: [] );
+				var defaults = duplicate( base.defaults ?: {} );
+				structAppend( defaults, f.defaults ?: {}, true );
+				f.defaults = defaults;
 			}
 		}
 		return f;
@@ -81,7 +94,9 @@ class Catalog {
 	 *
 	 * @return The CPU names BxOS builds for.
 	 */
-	function cpus() { return [ "x86_64", "aarch64" ]; }
+	function cpus() {
+		return [ "x86_64", "aarch64" ];
+	}
 
 	/**
 	 * This machine's CPU, read once per Catalog: BXOS_CPU when set, else /proc/sys/kernel/arch, else `uname -m` (arm64 is read as aarch64).
@@ -89,10 +104,13 @@ class Catalog {
 	 * @return The CPU name, such as x86_64 or aarch64.
 	 */
 	function cpu() {
-		if ( len( variables.machineCpu ?: "" ) ) return variables.machineCpu;
+		if ( len( variables.machineCpu ?: "" ) )
+			return variables.machineCpu;
 		var m = new bxos.util.Env().named( "cpu", "" );
-		if ( !len( m ) && fileExists( "/proc/sys/kernel/arch" ) ) m = trim( fileRead( "/proc/sys/kernel/arch" ) );
-		if ( !len( m ) ) m = trim( new bxos.util.Proc().exec( [ "uname", "-m" ], 10 ).output );
+		if ( !len( m ) && fileExists( "/proc/sys/kernel/arch" ) )
+			m = trim( fileRead( "/proc/sys/kernel/arch" ) );
+		if ( !len( m ) )
+			m = trim( new bxos.util.Proc().exec( [ "uname", "-m" ], 10 ).output );
 		variables.machineCpu = m == "arm64" ? "aarch64" : m;
 		return variables.machineCpu;
 	}
@@ -107,8 +125,10 @@ class Catalog {
 	 */
 	function entryFor( entry, cpu ) {
 		var e = duplicate( arguments.entry );
-		if ( len( arguments.cpu ) && isStruct( e[ arguments.cpu ] ?: "" ) ) structAppend( e, e[ arguments.cpu ], true );
-		for ( var c in cpus() ) structDelete( e, c );
+		if ( len( arguments.cpu ) && isStruct( e[ arguments.cpu ] ?: "" ) )
+			structAppend( e, e[ arguments.cpu ], true );
+		for ( var c in cpus() )
+			structDelete( e, c );
 		return e;
 	}
 
@@ -129,11 +149,23 @@ class Catalog {
 		var gone = [];
 		var noCpu = [];
 		for ( var a in arguments.cat.apps ) {
-			if ( ( a.source ?: "" ) == "web" ) { keep.append( a ); continue; }
-			if ( !structKeyExists( entries, a.id ) ) { gone.append( a.id ); continue; }
+			if ( ( a.source ?: "" ) == "web" ) {
+				keep.append( a );
+				continue;
+			}
+			if ( !structKeyExists( entries, a.id ) ) {
+				gone.append( a.id );
+				continue;
+			}
 			var e = entryFor( entries[ a.id ], arguments.cpu );
-			if ( len( arguments.cpu ) && isArray( e.cpus ?: "" ) && !arrayFind( e.cpus, arguments.cpu ) ) { gone.append( a.id ); noCpu.append( a.id ); continue; }
-			for ( var k in [ "source", "targets", "repo", "pkgbuild", "aur_targets", "script", "verified_on", "tier", "note", "conflicts", "provides" ] ) if ( structKeyExists( e, k ) ) a[ k ] = e[ k ];
+			if ( len( arguments.cpu ) && isArray( e.cpus ?: "" ) && !arrayFind( e.cpus, arguments.cpu ) ) {
+				gone.append( a.id );
+				noCpu.append( a.id );
+				continue;
+			}
+			for ( var k in [ "source", "targets", "repo", "pkgbuild", "aur_targets", "script", "verified_on", "tier", "note", "conflicts", "provides" ] )
+				if ( structKeyExists( e, k ) )
+					a[ k ] = e[ k ];
 			keep.append( a );
 		}
 		arguments.cat.apps = keep;
@@ -156,16 +188,27 @@ class Catalog {
 		var out = [];
 		var known = cpus();
 		if ( structKeyExists( arguments.entry, "cpus" ) ) {
-			if ( !isArray( arguments.entry.cpus ) || !arguments.entry.cpus.len() ) out.append( "cpus must be a non-empty list" );
-			else for ( var c in arguments.entry.cpus ) if ( !isSimpleValue( c ) || !arrayFind( known, c ) ) out.append( "unknown cpu " & ( isSimpleValue( c ) ? c : "(not text)" ) & " (" & known.toList( ", " ) & ")" );
+			if ( !isArray( arguments.entry.cpus ) || !arguments.entry.cpus.len() )
+				out.append( "cpus must be a non-empty list" );
+			else
+				for ( var c in arguments.entry.cpus )
+					if ( !isSimpleValue( c ) || !arrayFind( known, c ) )
+						out.append( "unknown cpu " & ( isSimpleValue( c ) ? c : "(not text)" ) & " (" & known.toList( ", " ) & ")" );
 		}
 		var allowed = [ "source", "targets", "repo", "pkgbuild", "aur_targets", "script", "verified_on", "note", "conflicts", "provides" ];
 		for ( var c in known ) {
-			if ( !structKeyExists( arguments.entry, c ) ) continue;
+			if ( !structKeyExists( arguments.entry, c ) )
+				continue;
 			var o = arguments.entry[ c ];
-			if ( !isStruct( o ) ) { out.append( c & " must be an object" ); continue; }
-			for ( var k in structKeyArray( o ) ) if ( !arrayFind( allowed, k ) ) out.append( c & ": " & k & " cannot be set per CPU" );
-			if ( isArray( arguments.entry.cpus ?: "" ) && !arrayFind( arguments.entry.cpus, c ) ) out.append( c & " has an override but is not in cpus" );
+			if ( !isStruct( o ) ) {
+				out.append( c & " must be an object" );
+				continue;
+			}
+			for ( var k in structKeyArray( o ) )
+				if ( !arrayFind( allowed, k ) )
+					out.append( c & ": " & k & " cannot be set per CPU" );
+			if ( isArray( arguments.entry.cpus ?: "" ) && !arrayFind( arguments.entry.cpus, c ) )
+				out.append( c & " has an override but is not in cpus" );
 		}
 		return out;
 	}
@@ -179,7 +222,9 @@ class Catalog {
 	 * @return The app struct, or an empty struct when there is none.
 	 */
 	function find( cat, id ) {
-		for ( a in cat.apps ) if ( a.id == id ) return a;
+		for ( a in cat.apps )
+			if ( a.id == id )
+				return a;
 		return {};
 	}
 
@@ -189,32 +234,54 @@ class Catalog {
 	 * @return A struct { errors, warnings, coverage }. errors and warnings are arrays of texts that start with the distribution; coverage maps a distribution (and "distribution-cpu" for the other CPUs) to { offered, total, unavailable }.
 	 */
 	function checkAll() {
-		var errors = []; var warnings = []; var coverage = {};
+		var errors = [];
+		var warnings = [];
+		var coverage = {};
 		var shared = jsonDeserialize( new bxos.models.catalog.CatalogData().json() );
 		var ids = {};
-		for ( var a in shared.apps ) ids[ a.id ] = ( a.source ?: "" ) == "web";
+		for ( var a in shared.apps )
+			ids[ a.id ] = ( a.source ?: "" ) == "web";
 		for ( var d in distros() ) {
 			var inst = install( d );
-			if ( structIsEmpty( inst ) ) { warnings.append( d & ": no install file" ); continue; }
-			if ( ( inst.schema ?: 0 ) != 1 ) errors.append( d & ": install schema must be 1" );
+			if ( structIsEmpty( inst ) ) {
+				warnings.append( d & ": no install file" );
+				continue;
+			}
+			if ( ( inst.schema ?: 0 ) != 1 )
+				errors.append( d & ": install schema must be 1" );
 			for ( var id in structKeyArray( inst.apps ?: {} ) ) {
-				if ( !structKeyExists( ids, id ) ) errors.append( d & ": " & id & " is not in apps.json" );
-				else if ( ids[ id ] ) errors.append( d & ": " & id & " is a web app and needs no install entry" );
+				if ( !structKeyExists( ids, id ) )
+					errors.append( d & ": " & id & " is not in apps.json" );
+				else if ( ids[ id ] )
+					errors.append( d & ": " & id & " is a web app and needs no install entry" );
 			}
 			for ( var n in structKeyArray( inst.names ?: {} ) ) {
 				var v = inst.names[ n ];
-				if ( !isSimpleValue( v ) || ( len( v ) && !reFind( "^[a-zA-Z0-9@._+/:-]+$", v ) ) ) errors.append( d & ": unsafe package name for " & n );
+				if ( !isSimpleValue( v ) || ( len( v ) && !reFind( "^[a-zA-Z0-9@._+/:-]+$", v ) ) )
+					errors.append( d & ": unsafe package name for " & n );
 			}
-			for ( var id in structKeyArray( inst.apps ?: {} ) ) for ( var e in cpuErrors( inst.apps[ id ] ) ) errors.append( d & ": " & id & ": " & e );
-			var cat = {}; var seenErrors = []; var seenWarnings = [];
+			for ( var id in structKeyArray( inst.apps ?: {} ) )
+				for ( var e in cpuErrors( inst.apps[ id ] ) )
+					errors.append( d & ": " & id & ": " & e );
+			var cat = {};
+			var seenErrors = [];
+			var seenWarnings = [];
 			for ( var c in cpus() ) {
 				var cc = load( d, c );
 				var r = check( cc );
 				// the first CPU reports everything; another CPU only what differs from it
-				for ( var e in r.errors ) if ( c == "x86_64" || !arrayFind( seenErrors, e ) ) errors.append( d & ( c == "x86_64" ? "" : " (" & c & ")" ) & ": " & e );
-				for ( var w in r.warnings ) if ( c == "x86_64" || !arrayFind( seenWarnings, w ) ) warnings.append( d & ( c == "x86_64" ? "" : " (" & c & ")" ) & ": " & w );
-				if ( c == "x86_64" ) { cat = cc; seenErrors = r.errors; seenWarnings = r.warnings; }
-				else coverage[ d & "-" & c ] = { offered: cc.apps.len(), total: shared.apps.len(), unavailable: cc.unavailable };
+				for ( var e in r.errors )
+					if ( c == "x86_64" || !arrayFind( seenErrors, e ) )
+						errors.append( d & ( c == "x86_64" ? "" : " (" & c & ")" ) & ": " & e );
+				for ( var w in r.warnings )
+					if ( c == "x86_64" || !arrayFind( seenWarnings, w ) )
+						warnings.append( d & ( c == "x86_64" ? "" : " (" & c & ")" ) & ": " & w );
+				if ( c == "x86_64" ) {
+					cat = cc;
+					seenErrors = r.errors;
+					seenWarnings = r.warnings;
+				} else
+					coverage[ d & "-" & c ] = { offered: cc.apps.len(), total: shared.apps.len(), unavailable: cc.unavailable };
 			}
 			coverage[ d ] = { offered: cat.apps.len(), total: shared.apps.len(), unavailable: cat.unavailable };
 		}
@@ -229,67 +296,108 @@ class Catalog {
 	 * @return A struct { errors, warnings }, each an array of texts.
 	 */
 	function check( cat ) {
-		errors = []; warnings = [];
-		if ( cat.schema != 4 ) errors.append( "schema must be 4, found " & cat.schema );
+		errors = [];
+		warnings = [];
+		if ( cat.schema != 4 )
+			errors.append( "schema must be 4, found " & cat.schema );
 		sources = sourcesFor( cat.distro ?: "arch" );
 		sources.append( "web" );
-		groupIds = cat.groups.map( function( g ) { return g.id; } );
-		pairs = cat.categories.map( function( c ) { return c.group & "/" & c.title; } );
+		groupIds = cat.groups.map( function( g ) {
+			return g.id;
+		} );
+		pairs = cat.categories.map( function( c ) {
+			return c.group & "/" & c.title;
+		} );
 		profileIds = [];
-		if ( !structKeyExists( cat, "profiles" ) ) errors.append( "profiles are missing" );
-		else for ( pr in cat.profiles ) {
-			if ( !reFind( "^[a-z0-9][a-z0-9-]*$", pr.id ) ) errors.append( "profile " & pr.id & ": id must be lowercase letters, digits and dashes" );
-			if ( arrayFind( profileIds, pr.id ) ) errors.append( "profile " & pr.id & ": duplicate id" );
-			profileIds.append( pr.id );
-			if ( !len( pr.title ?: "" ) || !len( pr.blurb ?: "" ) ) errors.append( "profile " & pr.id & ": title and blurb are required" );
-		}
+		if ( !structKeyExists( cat, "profiles" ) )
+			errors.append( "profiles are missing" );
+		else
+			for ( pr in cat.profiles ) {
+				if ( !reFind( "^[a-z0-9][a-z0-9-]*$", pr.id ) )
+					errors.append( "profile " & pr.id & ": id must be lowercase letters, digits and dashes" );
+				if ( arrayFind( profileIds, pr.id ) )
+					errors.append( "profile " & pr.id & ": duplicate id" );
+				profileIds.append( pr.id );
+				if ( !len( pr.title ?: "" ) || !len( pr.blurb ?: "" ) )
+					errors.append( "profile " & pr.id & ": title and blurb are required" );
+			}
 		defaults = {};
 		seen = {};
 		for ( a in cat.apps ) {
 			who = a.id;
-			if ( structKeyExists( seen, a.id ) ) errors.append( who & ": duplicate id" );
-			seen[a.id] = true;
-			if ( !reFind( "^[a-z0-9][a-z0-9-]*$", a.id ) ) errors.append( who & ": id must be lowercase letters, digits and dashes" );
-			if ( !arrayFind( [ "desktop", "tui", "web" ], a.kind ) ) errors.append( who & ": unknown kind " & a.kind );
-			if ( !arrayFind( [ "default", "optional" ], a.tier ) ) errors.append( who & ": unknown tier " & a.tier );
-			if ( structKeyExists( a, "image" ) && !isBoolean( a.image ) ) errors.append( who & ": image must be true or false" );
-			if ( !arrayFind( sources, a.source ?: "" ) ) errors.append( who & ": unknown source " & ( a.source ?: "(none)" ) );
-			if ( !arrayFind( groupIds, a.group ) ) errors.append( who & ": unknown group " & a.group );
-			else if ( !arrayFind( pairs, a.group & "/" & a.category ) ) errors.append( who & ": category " & a.category & " is not in group " & a.group );
-			if ( !structKeyExists( a, "description" ) || !len( a.description ) ) errors.append( who & ": missing description" );
+			if ( structKeyExists( seen, a.id ) )
+				errors.append( who & ": duplicate id" );
+			seen[ a.id ] = true;
+			if ( !reFind( "^[a-z0-9][a-z0-9-]*$", a.id ) )
+				errors.append( who & ": id must be lowercase letters, digits and dashes" );
+			if ( !arrayFind( [ "desktop", "tui", "web" ], a.kind ) )
+				errors.append( who & ": unknown kind " & a.kind );
+			if ( !arrayFind( [ "default", "optional" ], a.tier ) )
+				errors.append( who & ": unknown tier " & a.tier );
+			if ( structKeyExists( a, "image" ) && !isBoolean( a.image ) )
+				errors.append( who & ": image must be true or false" );
+			if ( !arrayFind( sources, a.source ?: "" ) )
+				errors.append( who & ": unknown source " & ( a.source ?: "(none)" ) );
+			if ( !arrayFind( groupIds, a.group ) )
+				errors.append( who & ": unknown group " & a.group );
+			else if ( !arrayFind( pairs, a.group & "/" & a.category ) )
+				errors.append( who & ": category " & a.category & " is not in group " & a.group );
+			if ( !structKeyExists( a, "description" ) || !len( a.description ) )
+				errors.append( who & ": missing description" );
 			if ( arrayFind( [ "pacman", "aur", "pkgbuild", "unresolved", "zypper", "apt", "flatpak" ], a.source ) ) {
-				if ( !structKeyExists( a, "targets" ) || !a.targets.len() ) errors.append( who & ": " & a.source & " needs targets" );
-				else for ( t in a.targets ) if ( !reFind( "^[a-zA-Z0-9@._+-]+$", t ) ) errors.append( who & ": unsafe package name " & t );
+				if ( !structKeyExists( a, "targets" ) || !a.targets.len() )
+					errors.append( who & ": " & a.source & " needs targets" );
+				else
+					for ( t in a.targets )
+						if ( !reFind( "^[a-zA-Z0-9@._+-]+$", t ) )
+							errors.append( who & ": unsafe package name " & t );
 			}
 			if ( a.source == "web" ) {
-				if ( !structKeyExists( a, "url" ) || !reFind( "^https://[^/@\s]+(/\S*)?$", a.url ) ) errors.append( who & ": web url must be https without credentials" );
+				if ( !structKeyExists( a, "url" ) || !reFind( "^https://[^/@\s]+(/\S*)?$", a.url ) )
+					errors.append( who & ": web url must be https without credentials" );
 			}
-			if ( structKeyExists( a, "bundle" ) && !arrayFind( [ "google", "microsoft", "apple", "boxlang" ], a.bundle ) ) errors.append( who & ": unknown bundle " & a.bundle );
+			if ( structKeyExists( a, "bundle" ) && !arrayFind( [ "google", "microsoft", "apple", "boxlang" ], a.bundle ) )
+				errors.append( who & ": unknown bundle " & a.bundle );
 			if ( a.source == "script" ) {
-				if ( !structKeyExists( a, "script" ) || !structKeyExists( a.script, "url" ) || !reFind( "^https://[^/@\s]+(/\S*)?$", a.script.url ) ) errors.append( who & ": script needs an https url without credentials" );
-				if ( structKeyExists( a, "script" ) && structKeyExists( a.script, "shell" ) && !arrayFind( [ "sh", "bash" ], a.script.shell ) ) errors.append( who & ": script shell must be sh or bash" );
-				if ( structKeyExists( a, "script" ) && structKeyExists( a.script, "args" ) ) for ( sa in a.script.args ) if ( !reFind( "^[a-zA-Z0-9=._/:-]+$", sa ) ) errors.append( who & ": unsafe script argument " & sa );
+				if ( !structKeyExists( a, "script" ) || !structKeyExists( a.script, "url" ) || !reFind( "^https://[^/@\s]+(/\S*)?$", a.script.url ) )
+					errors.append( who & ": script needs an https url without credentials" );
+				if ( structKeyExists( a, "script" ) && structKeyExists( a.script, "shell" ) && !arrayFind( [ "sh", "bash" ], a.script.shell ) )
+					errors.append( who & ": script shell must be sh or bash" );
+				if ( structKeyExists( a, "script" ) && structKeyExists( a.script, "args" ) )
+					for ( sa in a.script.args )
+						if ( !reFind( "^[a-zA-Z0-9=._/:-]+$", sa ) )
+							errors.append( who & ": unsafe script argument " & sa );
 			}
 			if ( a.source == "pkgbuild" ) {
-				if ( !structKeyExists( a, "pkgbuild" ) || !structKeyExists( a.pkgbuild, "repo" ) || !structKeyExists( a.pkgbuild, "path" ) || !structKeyExists( a.pkgbuild, "ref" ) ) errors.append( who & ": pkgbuild needs repo, path and ref" );
-				else if ( !reFind( "^[0-9a-f]{40}$", a.pkgbuild.ref ) ) errors.append( who & ": pkgbuild ref must be a full 40-character commit, found " & a.pkgbuild.ref );
+				if ( !structKeyExists( a, "pkgbuild" ) || !structKeyExists( a.pkgbuild, "repo" ) || !structKeyExists( a.pkgbuild, "path" ) || !structKeyExists( a.pkgbuild, "ref" ) )
+					errors.append( who & ": pkgbuild needs repo, path and ref" );
+				else if ( !reFind( "^[0-9a-f]{40}$", a.pkgbuild.ref ) )
+					errors.append( who & ": pkgbuild ref must be a full 40-character commit, found " & a.pkgbuild.ref );
 			}
 			if ( structKeyExists( a, "profiles" ) ) {
 				for ( pid in structKeyArray( a.profiles ) ) {
-					if ( !arrayFind( profileIds, pid ) ) errors.append( who & ": unknown profile " & pid );
-					else if ( !arrayFind( [ "default", "optional" ], a.profiles[pid] ) ) errors.append( who & ": profile " & pid & " must be default or optional, found " & a.profiles[pid] );
-					else if ( a.profiles[pid] == "default" ) defaults[pid] = true;
+					if ( !arrayFind( profileIds, pid ) )
+						errors.append( who & ": unknown profile " & pid );
+					else if ( !arrayFind( [ "default", "optional" ], a.profiles[ pid ] ) )
+						errors.append( who & ": profile " & pid & " must be default or optional, found " & a.profiles[ pid ] );
+					else if ( a.profiles[ pid ] == "default" )
+						defaults[ pid ] = true;
 				}
 			}
-			if ( a.source == "unresolved" && a.tier == "default" ) warnings.append( who & ": default entry has no installable package yet" );
+			if ( a.source == "unresolved" && a.tier == "default" )
+				warnings.append( who & ": default entry has no installable package yet" );
 		}
 		// on Arch every profile needs a default app; elsewhere a profile can lose its only one (not packaged there), which is worth knowing only
-		for ( pid in profileIds ) if ( !structKeyExists( defaults, pid ) ) {
-			if ( ( cat.distro ?: "arch" ) == "arch" ) errors.append( "profile " & pid & ": needs at least one default app" );
-			else warnings.append( "profile " & pid & ": no default app on " & cat.distro );
-		}
+		for ( pid in profileIds )
+			if ( !structKeyExists( defaults, pid ) ) {
+				if ( ( cat.distro ?: "arch" ) == "arch" )
+					errors.append( "profile " & pid & ": needs at least one default app" );
+				else
+					warnings.append( "profile " & pid & ": no default app on " & cat.distro );
+			}
 		return { errors: errors, warnings: warnings };
 	}
+
 	/**
 	 * Gives the one-line text of an app for a list.
 	 *

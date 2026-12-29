@@ -9,27 +9,30 @@ proc = new bxos.util.Proc();
 function drive( run, seconds = 20 ) {
 	var n = 0;
 	run.begin();
-	while ( !run.finished() && n < seconds * 20 ) { run.tick(); sleep( 50 ); n++; }
+	while ( !run.finished() && n < seconds * 20 ) {
+		run.tick();
+		sleep( 50 );
+		n++;
+	}
 	return run;
 }
 
 log = new bxos.models.onboarding.InitLog( tmp );
-steps = [
-	{ id: "ok", title: "a step that works", argv: [ "sh", "-c", "echo hello; echo '(2/5) installing foo'; printf 'abc'; sleep 0.2; echo def; exit 0" ] },
-	{ id: "bad", title: "a step that fails", argv: [ "sh", "-c", "echo before; echo oops 1>&2; exit 3" ] },
-	{ id: "opt", title: "an optional step that fails", argv: [ "sh", "-c", "exit 4" ], optional: true },
-	{ id: "after", title: "runs after a failure", argv: [ "sh", "-c", "echo last" ] }
-];
+steps = [ { id: "ok", title: "a step that works", argv: [ "sh", "-c", "echo hello; echo '(2/5) installing foo'; printf 'abc'; sleep 0.2; echo def; exit 0" ] }, { id: "bad", title: "a step that fails", argv: [ "sh", "-c", "echo before; echo oops 1>&2; exit 3" ] }, { id: "opt", title: "an optional step that fails", argv: [ "sh", "-c", "exit 4" ], optional: true }, { id: "after", title: "runs after a failure", argv: [ "sh", "-c", "echo last" ] } ];
 run = drive( new bxos.models.onboarding.InitRun( steps, log, proc, { appsTotal: 5 } ) );
 st = run.state();
 testkit.check( "the run finishes", run.finished() );
-by = {}; for ( s in st.steps ) by[ s.id ] = s;
+by = {};
+for ( s in st.steps )
+	by[ s.id ] = s;
 testkit.check( "a step that works is done", by.ok.state == "done" && by.ok.exit == 0 );
 testkit.check( "its progress line is read: (2/5) installing", by.ok.subDone == 2 && by.ok.subTotal == 5 );
 testkit.check( "a failing step is failed with its exit code", by.bad.state == "failed" && by.bad.exit == 3 );
 testkit.check( "a failing optional step is skipped, with how to do it later", by.opt.state == "skipped" && find( "exit 4", by.opt.note ) > 0 );
 testkit.check( "the plan goes on after a failure", by.after.state == "done" );
-lines = st.lines.map( function( l ) { return l.id & ":" & l.text; } ).toList( "|" );
+lines = st.lines.map( function( l ) {
+	return l.id & ":" & l.text;
+} ).toList( "|" );
 testkit.check( "every line is kept with its step, errors too", find( "ok:hello", lines ) > 0 && find( "ok:abcdef", lines ) > 0 && find( "bad:oops", lines ) > 0 && find( "after:last", lines ) > 0 );
 r = run.result();
 testkit.check( "the result: done, failed with the last lines, skipped; exit 7 (some done, some failed)", r.done.len() == 2 && r.failed.len() == 1 && r.failed[ 1 ].exit == 3 && find( "oops", r.failed[ 1 ].output ) > 0 && r.skipped.len() == 1 && r.code == 7 );
@@ -45,12 +48,18 @@ testkit.check( "log: the finish line", find( "finished: 2 done, 1 failed, 1 skip
 log2 = new bxos.models.onboarding.InitLog( tmp );
 sleepy = new bxos.models.onboarding.InitRun( [ { id: "slow", title: "slow", argv: [ "sh", "-c", "echo start; sleep 30; echo never" ] }, { id: "next", title: "next", argv: [ "sh", "-c", "echo x" ] } ], log2, proc );
 sleepy.begin();
-for ( i = 1; i <= 30; i++ ) { sleepy.tick(); sleep( 50 ); }
+for ( i = 1; i <= 30; i++ ) {
+	sleepy.tick();
+	sleep( 50 );
+}
 testkit.check( "a long step is running", sleepy.current().state == "running" );
 // a quiet step: after a moment the run looks at what it is running
 sleepy2 = new bxos.models.onboarding.InitRun( [ { id: "quiet", title: "quiet", argv: [ "sh", "-c", "sleep 20" ] } ], new bxos.models.onboarding.InitLog( tmp ), proc, { quietMs: 400 } );
 sleepy2.begin();
-for ( i = 1; i <= 80 && !len( sleepy2.state().leaf ); i++ ) { sleepy2.tick(); sleep( 50 ); }
+for ( i = 1; i <= 80 && !len( sleepy2.state().leaf ); i++ ) {
+	sleepy2.tick();
+	sleep( 50 );
+}
 testkit.check( "a quiet step: what it is running now is known (its deepest child)", find( "sleep 20", sleepy2.state().leaf ) > 0 );
 sleepy2.stop();
 sleepy.stop();
@@ -69,24 +78,44 @@ nope = drive( new bxos.models.onboarding.InitRun( [ { id: "nope", title: "no suc
 testkit.check( "a program that does not exist fails with 127", nope.state().steps[ 1 ].state == "failed" && nope.state().steps[ 1 ].exit == 127 );
 
 // the log keeps the newest 20 runs
-for ( i = 1; i <= 24; i++ ) { fileWrite( tmp & "/init-2020010" & ( i mod 10 ) & "-0000" & right( "0" & i, 2 ) & ".log", "old" ); }
+for ( i = 1; i <= 24; i++ ) {
+	fileWrite( tmp & "/init-2020010" & ( i % 10 ) & "-0000" & right( "0" & i, 2 ) & ".log", "old" );
+}
 new bxos.models.onboarding.InitLog( tmp );
-n = 0; for ( f in directoryList( tmp, false, "name" ) ) if ( reFind( "^init-[0-9]{8}-[0-9]{6}\.log$", f ) ) n++;
+n = 0;
+for ( f in directoryList( tmp, false, "name" ) )
+	if ( reFind( "^init-[0-9]{8}-[0-9]{6}\.log$", f ) )
+		n++;
 testkit.check( "log: only the newest 20 are kept", n == 20 );
 
 // an exception is written with its message and where
 log4 = new bxos.models.onboarding.InitLog( tmp );
-try { throw( "boom" ); } catch ( any e ) { log4.error( "somewhere", e ); }
+try {
+	throw( "boom" );
+} catch ( any e ) {
+	log4.error( "somewhere", e );
+}
 t4 = fileRead( log4.file() );
 testkit.check( "log: an exception has where, message and a stack", find( "EXCEPTION in somewhere: boom", t4 ) > 0 );
 
 // a step with a sudo helper runs with no terminal and SUDO_ASKPASS set
 log5 = new bxos.models.onboarding.InitLog( tmp );
 ask = drive( new bxos.models.onboarding.InitRun( [ { id: "ask", title: "ask", argv: [ "sh", "-c", "echo ap=$SUDO_ASKPASS; tty; true" ] } ], log5, proc, { askpass: "/run/x/askpass.sh" } ) );
-askOut = ask.state().lines.map( function( l ) { return l.text; } ).toList( "|" );
+askOut = ask.state().lines.map( function( l ) {
+	return l.text;
+} ).toList( "|" );
 testkit.check( "askpass: the step has SUDO_ASKPASS and no terminal (so sudo uses the helper)", ask.state().steps[ 1 ].state == "done" && find( "ap=/run/x/askpass.sh", askOut ) > 0 && find( "not a tty", askOut ) > 0 );
 plain = drive( new bxos.models.onboarding.InitRun( [ { id: "plain", title: "plain", argv: [ "sh", "-c", "echo ap=[$SUDO_ASKPASS]" ] } ], new bxos.models.onboarding.InitLog( tmp ), proc, {} ) );
-testkit.check( "no askpass: the step is run as before", find( "ap=[]", plain.state().lines.map( function( l ) { return l.text; } ).toList( "|" ) ) > 0 );
+testkit.check(
+	"no askpass: the step is run as before",
+	find(
+			"ap=[]",
+			plain.state().lines.map( function( l ) {
+				return l.text;
+			} ).toList( "|" )
+		) >
+		0
+);
 
 // the line that says why
 tx = new bxos.util.Text();

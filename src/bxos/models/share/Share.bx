@@ -8,6 +8,7 @@
  * Reports through BaseModel (it never prints or exits). Used by bxos.commands.share (one class per verb).
  */
 class extends="bxos.core.BaseModel" {
+
 	/**
 	 * Creates the model.
 	 *
@@ -27,8 +28,7 @@ class extends="bxos.core.BaseModel" {
 	 * @return A sentence that says where to get it.
 	 */
 	function cliMissing() {
-		return "localsend-cli (LocalSend's command line, 1.18 and later) is not installed. Get it from the LocalSend releases page "
-		& "(github.com/localsend/localsend/releases, the CLI tarball) or with Homebrew (brew install localsend-cli). Meanwhile: bxos share receive opens the app";
+		return "localsend-cli (LocalSend's command line, 1.18 and later) is not installed. Get it from the LocalSend releases page " & "(github.com/localsend/localsend/releases, the CLI tarball) or with Homebrew (brew install localsend-cli). Meanwhile: bxos share receive opens the app";
 	}
 
 	// The paths a file chooser returns ([] when you cancel). folder picks one directory.
@@ -41,12 +41,23 @@ class extends="bxos.core.BaseModel" {
 	 */
 	function choose( folder ) {
 		var argv = [];
-		if ( variables.proc.has( "kdialog" ) ) argv = arguments.folder ? [ "kdialog", "--getexistingdirectory", "." ] : [ "kdialog", "--getopenfilename", ".", "--multiple", "--separate-output" ];
-		else if ( variables.proc.has( "zenity" ) ) argv = arguments.folder ? [ "zenity", "--file-selection", "--directory" ] : [ "zenity", "--file-selection", "--multiple", "--separator=" & char( 10 ) ];
-		else return { error: "no file chooser: give the path (bxos share file PATH), or install zenity", paths: [] };
+		if ( variables.proc.has( "kdialog" ) )
+			argv = arguments.folder ? [ "kdialog", "--getexistingdirectory", "." ] : [ "kdialog", "--getopenfilename", ".", "--multiple", "--separate-output" ];
+		else if ( variables.proc.has( "zenity" ) )
+			argv = arguments.folder ? [ "zenity", "--file-selection", "--directory" ] : [ "zenity", "--file-selection", "--multiple", "--separator=" & char( 10 ) ];
+		else
+			return { error: "no file chooser: give the path (bxos share file PATH), or install zenity", paths: [] };
 		var r = variables.proc.exec( argv, 600 );
-		if ( r.exitCode != 0 ) return { error: "", paths: [] };
-		return { error: "", paths: listToArray( trim( r.output ), char( 10 ) ).map( function( p ) { return trim( p ); } ).filter( function( p ) { return len( p ); } ) };
+		if ( r.exitCode != 0 )
+			return { error: "", paths: [] };
+		return {
+			error: "",
+			paths: listToArray( trim( r.output ), char( 10 ) ).map( function( p ) {
+				return trim( p );
+			} ).filter( function( p ) {
+				return len( p );
+			} )
+		};
 	}
 
 	// The argv that sends the paths.
@@ -60,8 +71,12 @@ class extends="bxos.core.BaseModel" {
 	 */
 	function sendArgv( paths, to ) {
 		var argv = [ "localsend-cli", "send" ];
-		if ( len( arguments.to ) ) { argv.append( "--to" ); argv.append( arguments.to ); }
-		for ( var p in arguments.paths ) argv.append( p );
+		if ( len( arguments.to ) ) {
+			argv.append( "--to" );
+			argv.append( arguments.to );
+		}
+		for ( var p in arguments.paths )
+			argv.append( p );
 		return argv;
 	}
 
@@ -77,35 +92,48 @@ class extends="bxos.core.BaseModel" {
 	function run( words, to, dry ) {
 		var verb = arguments.words.len() ? arguments.words[ 1 ] : "";
 		var rest = [];
-		for ( var i = 2; i <= arguments.words.len(); i++ ) rest.append( arguments.words[ i ] );
-		if ( verb == "receive" && !rest.len() ) return receive( arguments.dry );
-		if ( !arrayFind( [ "file", "folder", "clipboard" ], verb ) || ( verb == "clipboard" && rest.len() ) || ( verb == "folder" && rest.len() > 1 ) ) return variables.out.usage( "Usage: bxos share file [PATH...]|folder [PATH]|clipboard [--to=DEVICE] | receive" );
-		if ( !variables.proc.has( "localsend-cli" ) ) return variables.out.precondition( cliMissing() );
+		for ( var i = 2; i <= arguments.words.len(); i++ )
+			rest.append( arguments.words[ i ] );
+		if ( verb == "receive" && !rest.len() )
+			return receive( arguments.dry );
+		if ( !arrayFind( [ "file", "folder", "clipboard" ], verb ) || ( verb == "clipboard" && rest.len() ) || ( verb == "folder" && rest.len() > 1 ) )
+			return variables.out.usage( "Usage: bxos share file [PATH...]|folder [PATH]|clipboard [--to=DEVICE] | receive" );
+		if ( !variables.proc.has( "localsend-cli" ) )
+			return variables.out.precondition( cliMissing() );
 		var paths = rest;
 		if ( verb == "clipboard" ) {
-			if ( !variables.proc.has( "wl-paste" ) ) return variables.out.precondition( "wl-paste is not installed (wl-clipboard)" );
+			if ( !variables.proc.has( "wl-paste" ) )
+				return variables.out.precondition( "wl-paste is not installed (wl-clipboard)" );
 			var tmp = reReplace( getTempDirectory(), "/+$", "" ) & "/bxos-clipboard-" & dateTimeFormat( now(), "yyyyMMdd-HHmmss" ) & ".txt";
 			if ( !arguments.dry ) {
 				var c = variables.proc.exec( [ "wl-paste", "--no-newline" ], 10 );
-				if ( c.exitCode != 0 ) return variables.out.precondition( "the clipboard is empty" );
+				if ( c.exitCode != 0 )
+					return variables.out.precondition( "the clipboard is empty" );
 				fileWrite( tmp, c.output );
 			}
 			paths = [ tmp ];
 		} else if ( !paths.len() ) {
 			var ch = choose( verb == "folder" );
-			if ( len( ch.error ) ) return variables.out.precondition( ch.error );
-			if ( !ch.paths.len() ) return variables.out.say( "ok", { sent: false }, false, [ "Nothing chosen." ] );
+			if ( len( ch.error ) )
+				return variables.out.precondition( ch.error );
+			if ( !ch.paths.len() )
+				return variables.out.say( "ok", { sent: false }, false, [ "Nothing chosen." ] );
 			paths = ch.paths;
 		}
-		for ( var p in paths ) if ( !arguments.dry && verb != "clipboard" && !fileExists( p ) && !directoryExists( p ) ) return variables.out.precondition( p & " was not found" );
+		for ( var p in paths )
+			if ( !arguments.dry && verb != "clipboard" && !fileExists( p ) && !directoryExists( p ) )
+				return variables.out.precondition( p & " was not found" );
 		var argv = sendArgv( paths, arguments.to );
 		var data = { what: verb, paths: paths, to: arguments.to, command: argv.toList( " " ) };
-		if ( arguments.dry ) return variables.out.say( "ok", data, false, [ "Dry run: " & argv.toList( " " ), "Nothing was changed." ], true );
+		if ( arguments.dry )
+			return variables.out.say( "ok", data, false, [ "Dry run: " & argv.toList( " " ), "Nothing was changed." ], true );
 		// interactive: the device list and the progress are LocalSend's own, on this terminal
-		var run = [ "sh", "-c", 'exec "$@" < /dev/tty > /dev/tty 2>&1', "_" ];
-		for ( var a in argv ) run.append( a );
+		var run = [ "sh", "-c", "exec ""$@"" < /dev/tty > /dev/tty 2>&1", "_" ];
+		for ( var a in argv )
+			run.append( a );
 		var r = variables.proc.exec( run, 3600 );
-		if ( r.exitCode != 0 ) return variables.out.say( "failed", data, false, [ "error: localsend-cli exited " & r.exitCode ] );
+		if ( r.exitCode != 0 )
+			return variables.out.say( "failed", data, false, [ "error: localsend-cli exited " & r.exitCode ] );
 		return variables.out.say( "ok", data, false, [ "Sent." ] );
 	}
 
@@ -117,9 +145,11 @@ class extends="bxos.core.BaseModel" {
 	 * @return The recorded result (see bxos.core.Outcome): a struct whose call and code say how it ended.
 	 */
 	function receive( dry ) {
-		if ( !variables.proc.has( "localsend" ) ) return variables.out.precondition( "LocalSend is not installed: bxos install localsend" );
-		if ( arguments.dry ) return variables.out.say( "ok", {}, false, [ "Dry run: would open LocalSend to receive", "Nothing was changed." ], true );
-		variables.proc.exec( [ "sh", "-c", 'setsid localsend >/dev/null 2>&1 &' ], 10 );
+		if ( !variables.proc.has( "localsend" ) )
+			return variables.out.precondition( "LocalSend is not installed: bxos install localsend" );
+		if ( arguments.dry )
+			return variables.out.say( "ok", {}, false, [ "Dry run: would open LocalSend to receive", "Nothing was changed." ], true );
+		variables.proc.exec( [ "sh", "-c", "setsid localsend >/dev/null 2>&1 &" ], 10 );
 		return variables.out.say( "ok", { opened: true }, false, [ "LocalSend is open: send from the other device to this one." ] );
 	}
 }

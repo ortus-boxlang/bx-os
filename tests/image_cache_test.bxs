@@ -5,12 +5,32 @@ tmp = trim( testkit.sh( "mktemp -d" ).output );
 portFile = tmp & "/port";
 testkit.sh( "nohup python3 ../tests/image_server.py " & portFile & " >/dev/null 2>&1 </dev/null & echo $! > " & tmp & "/pid" );
 port = "";
-for ( i = 1; i <= 60 && !len( port ); i++ ) { if ( fileExists( portFile ) ) port = trim( fileRead( portFile ) ); else testkit.sh( "sleep 0.1" ); }
+for ( i = 1; i <= 60 && !len( port ); i++ ) {
+	if ( fileExists( portFile ) )
+		port = trim( fileRead( portFile ) );
+	else
+		testkit.sh( "sleep 0.1" );
+}
 testkit.check( "the local server is up", len( port ) > 0 );
-url = function( path ) { return "http://127.0.0.1:" & port & path; };
-function requests( path ) { var n = 0; for ( var l in listToArray( fileExists( portFile & ".log" ) ? fileRead( portFile & ".log" ) : "", char( 10 ) ) ) if ( trim( l ) == path ) n++; return n; }
+url = function( path ) {
+	return "http://127.0.0.1:" & port & path;
+};
+function requests( path ) {
+	var n = 0;
+	for ( var l in listToArray( fileExists( portFile & ".log" ) ? fileRead( portFile & ".log" ) : "", char( 10 ) ) )
+		if ( trim( l ) == path )
+			n++;
+	return n;
+}
 // wait until the status is not pending any more (max ~12 s)
-function settle( c, u, kind ) { for ( var i = 1; i <= 120; i++ ) { if ( c.status( u, kind ) != "pending" && c.status( u, kind ) != "none" ) return c.status( u, kind ); testkit.sh( "sleep 0.1" ); } return c.status( u, kind ); }
+function settle( c, u, kind ) {
+	for ( var i = 1; i <= 120; i++ ) {
+		if ( c.status( u, kind ) != "pending" && c.status( u, kind ) != "none" )
+			return c.status( u, kind );
+		testkit.sh( "sleep 0.1" );
+	}
+	return c.status( u, kind );
+}
 
 cache = new bxos.util.ImageCache( { base: tmp & "/cache", allowHttp: true, maxTime: 2, capKb: 100000 } );
 strict = new bxos.util.ImageCache( { base: tmp & "/cache-strict" } );
@@ -25,18 +45,26 @@ st = settle( cache, url( "/good.png" ), "icons" );
 p = cache.get( url( "/good.png" ), "icons" );
 testkit.check( "a good PNG ends up cached and get returns its path", st == "cached" && right( p, 4 ) == ".png" && fileExists( p ) );
 testkit.check( "the cached file is the picture, written under its final name only", testkit.sh( "head -c 4 " & p & " | od -An -tx1 | tr -d ' \\n'" ).output == "89504e47" || find( "89504e47", testkit.sh( "head -c 4 " & p & " | od -An -tx1" ).output ) > 0 );
-cache.get( url( "/good.png" ), "icons" ); cache.get( url( "/good.png" ), "icons" );
+cache.get( url( "/good.png" ), "icons" );
+cache.get( url( "/good.png" ), "icons" );
 testkit.check( "a cached picture is not fetched again", requests( "/good.png" ) == 1 );
 testkit.check( "no temporary file is left behind", trim( testkit.sh( "ls -a " & tmp & "/cache/images/icons | grep -c '\\.part' || true" ).output ) == "0" );
 
-for ( kind in [ "gif", "jpg", "webp" ] ) { cache.get( url( "/good." & kind ), "icons" ); settle( cache, url( "/good." & kind ), "icons" ); }
+for ( kind in [ "gif", "jpg", "webp" ] ) {
+	cache.get( url( "/good." & kind ), "icons" );
+	settle( cache, url( "/good." & kind ), "icons" );
+}
 testkit.check( "GIF, JPEG and WebP are accepted by their magic bytes", right( cache.get( url( "/good.gif" ), "icons" ), 4 ) == ".gif" && right( cache.get( url( "/good.jpg" ), "icons" ), 4 ) == ".jpg" && right( cache.get( url( "/good.webp" ), "icons" ), 5 ) == ".webp" );
 
-for ( bad in [ "/bad.png", "/empty.png", "/huge.png", "/huge-nolen.png", "/nope.png" ] ) { cache.get( url( bad ), "icons" ); settle( cache, url( bad ), "icons" ); }
+for ( bad in [ "/bad.png", "/empty.png", "/huge.png", "/huge-nolen.png", "/nope.png" ] ) {
+	cache.get( url( bad ), "icons" );
+	settle( cache, url( bad ), "icons" );
+}
 testkit.check( "text, an empty body and a 404 are rejected and marked failed", cache.status( url( "/bad.png" ), "icons" ) == "failed" && cache.status( url( "/empty.png" ), "icons" ) == "failed" && cache.status( url( "/nope.png" ), "icons" ) == "failed" );
 testkit.check( "a body over 5 MB is rejected, with a length and without one", cache.status( url( "/huge.png" ), "icons" ) == "failed" && cache.status( url( "/huge-nolen.png" ), "icons" ) == "failed" );
 testkit.check( "no rejected file is kept", !len( cache.cachedPath( url( "/bad.png" ), "icons" ) ) && !len( cache.cachedPath( url( "/huge.png" ), "icons" ) ) && !len( cache.cachedPath( url( "/huge-nolen.png" ), "icons" ) ) );
-for ( i = 1; i <= 6; i++ ) cache.get( url( "/bad.png" ), "icons" );
+for ( i = 1; i <= 6; i++ )
+	cache.get( url( "/bad.png" ), "icons" );
 testkit.check( "a failed URL is remembered: six more calls make no new request", requests( "/bad.png" ) == 1 );
 
 t1 = getTickCount();
@@ -53,14 +81,22 @@ testkit.check( "an old failure marker is ignored (retry allowed)", cache.status(
 // never throws
 junk = [ "", "   ", "https://", "https://" & repeatString( "a", 3000 ), "javascript:alert(1)", "http://127.0.0.1:1/a.png" ];
 allEmpty = true;
-for ( j in junk ) { r = cache.get( j, "icons" ); if ( r != "" ) allEmpty = false; }
+for ( j in junk ) {
+	r = cache.get( j, "icons" );
+	if ( r != "" )
+		allEmpty = false;
+}
 testkit.check( "junk URLs give an empty answer and no error", allEmpty );
 testkit.check( "a kind with path characters cannot leave the cache folder", find( "..", cache.dir( "../../etc" ) ) == 0 && cache.dir( "../../etc" ) == tmp & "/cache/images/etc" );
 testkit.check( "an unreadable cache folder is survived", new bxos.util.ImageCache( { base: "/proc/nope/x", allowHttp: true } ).get( url( "/good.png" ), "icons" ) == "" );
 
 // the cache is capped: oldest files go first
 small = new bxos.util.ImageCache( { base: tmp & "/cache-cap", allowHttp: true, maxTime: 3, capKb: 8 } );
-for ( n in [ "/good.png", "/good.gif", "/good.jpg", "/good.webp" ] ) { small.get( url( n ), "shots" ); settle( small, url( n ), "shots" ); testkit.sh( "sleep 1" ); }
+for ( n in [ "/good.png", "/good.gif", "/good.jpg", "/good.webp" ] ) {
+	small.get( url( n ), "shots" );
+	settle( small, url( n ), "shots" );
+	testkit.sh( "sleep 1" );
+}
 left = trim( testkit.sh( "ls " & tmp & "/cache-cap/images/shots | grep -vc '\\.fail' || true" ).output );
 testkit.check( "over the cap the oldest pictures are removed", int( val( left ) ) < 4 );
 

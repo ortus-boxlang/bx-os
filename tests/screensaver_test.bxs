@@ -9,11 +9,14 @@ fx = new bxos.models.screensaver.ScreensaverEffects();
 // ---- settings ----
 d = conf.read();
 testkit.check( "defaults: on, 150 s, lock at 300 s, every effect, the BXOS text logo", d.enabled && d.screensaver == 150 && d.lock == 300 && d.effects.len() == 6 && d.logo.type == "text" && d.logo.text == "BXOS" );
-d.screensaver = 60; d.lock = 0; d.effects = [ "clock", "stars" ]; d.enabled = false;
+d.screensaver = 60;
+d.lock = 0;
+d.effects = [ "clock", "stars" ];
+d.enabled = false;
 conf.write( d );
 r = conf.read();
 testkit.check( "written settings are read back", !r.enabled && r.screensaver == 60 && r.lock == 0 && r.effects.toList() == "clock,stars" );
-fileWrite( conf.file(), '{ "screensaver": -5, "lock": "soon", "effects": [ "nope", "rain", "rain" ], "logo": { "type": "image", "path": "relative.png" }, "enabled": "maybe" }' );
+fileWrite( conf.file(), "{ ""screensaver"": -5, ""lock"": ""soon"", ""effects"": [ ""nope"", ""rain"", ""rain"" ], ""logo"": { ""type"": ""image"", ""path"": ""relative.png"" }, ""enabled"": ""maybe"" }" );
 r = conf.read();
 testkit.check( "bad values keep their defaults; unknown and repeated effects are dropped", r.enabled && r.screensaver == 150 && r.lock == 300 && r.effects.toList() == "rain" && r.logo.type == "text" );
 fileWrite( conf.file(), "not json" );
@@ -25,24 +28,40 @@ testkit.check( "the lock must come after the screensaver (0 is never)", len( con
 
 // ---- Noctalia ----
 toml = conf.noctaliaToml( conf.defaults() ).toList( char( 10 ) );
-testkit.check( "the idle section has both behaviors in order", find( '[idle]', toml ) && find( 'behavior_order = ["bxos_screensaver", "bxos_lock"]', toml ) && find( "[idle.behavior.bxos_screensaver]", toml ) && find( "[idle.behavior.bxos_lock]", toml ) );
-testkit.check( "the screensaver is a command at 150 s that stop resumes", find( "timeout = 150", toml ) && find( 'action = "command"', toml ) && reFind( "command = ""'[^']*' screensaver start""", toml ) && reFind( "resume_command = ""'[^']*' screensaver stop""", toml ) );
-testkit.check( "the lock is Noctalia's own at 300 s", find( "timeout = 300", toml ) && find( 'action = "lock"', toml ) );
-off = conf.defaults(); off.enabled = false; off.lock = 0;
+testkit.check( "the idle section has both behaviors in order", find( "[idle]", toml ) && find( "behavior_order = [""bxos_screensaver"", ""bxos_lock""]", toml ) && find( "[idle.behavior.bxos_screensaver]", toml ) && find( "[idle.behavior.bxos_lock]", toml ) );
+testkit.check( "the screensaver is a command at 150 s that stop resumes", find( "timeout = 150", toml ) && find( "action = ""command""", toml ) && reFind( "command = ""'[^']*' screensaver start""", toml ) && reFind( "resume_command = ""'[^']*' screensaver stop""", toml ) );
+testkit.check( "the lock is Noctalia's own at 300 s", find( "timeout = 300", toml ) && find( "action = ""lock""", toml ) );
+off = conf.defaults();
+off.enabled = false;
+off.lock = 0;
 offToml = conf.noctaliaToml( off ).toList( char( 10 ) );
 testkit.check( "off, and lock 0, turn the behaviors off", !find( "enabled = true", offToml ) && find( "enabled = false", offToml ) );
 pairs = conf.noctaliaSettings( conf.defaults() );
-paths = pairs.map( function( p ) { return p[ 1 ]; } );
+paths = pairs.map( function( p ) {
+	return p[ 1 ];
+} );
 testkit.check( "config-set pairs for a running Noctalia", arrayFind( paths, "idle.behavior_order" ) && arrayFind( paths, "idle.behavior.bxos_screensaver.resume_command" ) && arrayFind( paths, "idle.behavior.bxos_lock.action" ) );
 testkit.check( "the starter Noctalia config carries the idle section", find( "[idle.behavior.bxos_screensaver]", new bxos.models.noctalia.NoctaliaConfig().configToml( "/home/u" ) ) );
-testkit.check( "the Hyprland module makes the screensaver full screen", find( 'class = "^io[.]bxos[.]screensaver$" }, fullscreen = true', new bxos.models.keys.Shortcuts( {} ).hyprland() ) );
+testkit.check( "the Hyprland module makes the screensaver full screen", find( "class = ""^io[.]bxos[.]screensaver$"" }, fullscreen = true", new bxos.models.keys.Shortcuts( {} ).hyprland() ) );
 
 // ---- effects ----
 tui = createObject( "rust", "tui.TUI" );
 kit = new bxos.ui.TuiKit( tui );
-frame = function( tick, w = 100, h = 30 ) { return { tick: tick, width: w, height: h, now: createDateTime( 2026, 11, 18, 9, 41, 0 ), logo: { type: "text", text: "ACME" }, pixels: [], colors: {} }; };
-draw = function( name, f ) { tui.begin_frame(); fx.paint( kit, name, f ); return tui.render_to_string( f.width, f.height ); };
-testkit.check( "six effects, each described", fx.names().len() == 6 && fx.names().every( function( n ) { return structKeyExists( fx.describe(), n ); } ) );
+frame = function( tick, w = 100, h = 30 ) {
+	return { tick: tick, width: w, height: h, now: createDateTime( 2026, 11, 18, 9, 41, 0 ), logo: { type: "text", text: "ACME" }, pixels: [], colors: {} };
+};
+draw = function( name, f ) {
+	tui.begin_frame();
+	fx.paint( kit, name, f );
+	return tui.render_to_string( f.width, f.height );
+};
+testkit.check(
+	"six effects, each described",
+	fx.names().len() == 6 &&
+		fx.names().every( function( n ) {
+			return structKeyExists( fx.describe(), n );
+		} )
+);
 sweep = draw( "sweep", frame( 10 ) );
 testkit.check( "sweep: BXOS in DOS Rebel and the tagline", find( "███████████  █████ █████", sweep ) && find( new bxos.models.brand.Brand().tagline(), sweep ) );
 lap = draw( "mark", frame( 10 ) );

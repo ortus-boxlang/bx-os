@@ -9,6 +9,7 @@
  * BXOS_AI_CATALOG names a catalog file to use instead (the tests use it).
  */
 class AiCatalog {
+
 	/**
 	 * Loads the catalog.
 	 *
@@ -32,7 +33,9 @@ class AiCatalog {
 	 * @return An array of model structs.
 	 */
 	array function models( string kind = "" ) {
-		return variables.data.models.filter( function( m ) { return !len( kind ) || m.kind == kind; } );
+		return variables.data.models.filter( function( m ) {
+			return !len( kind ) || m.kind == kind;
+		} );
 	}
 
 	/**
@@ -43,7 +46,9 @@ class AiCatalog {
 	 * @return The model struct, or an empty struct when there is none.
 	 */
 	struct function find( required string id ) {
-		for ( var m in variables.data.models ) if ( m.id == arguments.id ) return m;
+		for ( var m in variables.data.models )
+			if ( m.id == arguments.id )
+				return m;
 		return {};
 	}
 
@@ -52,7 +57,9 @@ class AiCatalog {
 	 *
 	 * @return The tested_with struct of the catalog.
 	 */
-	struct function testedWith() { return variables.data.tested_with; }
+	struct function testedWith() {
+		return variables.data.tested_with;
+	}
 
 	/**
 	 * Works out the memory a model needs: what it used in BxOS's test, or its file, whichever is more, plus 512 MB for the context.
@@ -84,7 +91,10 @@ class AiCatalog {
 	 *
 	 * @return The total score out of 20, or 0 when it was not tested.
 	 */
-	numeric function score( required struct model ) { return ( arguments.model.score ?: {} ).total ?: 0; }
+	numeric function score( required struct model ) {
+		return ( arguments.model.score ?: {} ).total ?: 0;
+	}
+
 	/**
 	 * Gives how long a model took to reply on the reference CPU.
 	 *
@@ -92,7 +102,9 @@ class AiCatalog {
 	 *
 	 * @return Seconds, or 999 when it was not measured.
 	 */
-	numeric function replySeconds( required struct model ) { return ( arguments.model.reference ?: {} ).reply_s ?: 999; }
+	numeric function replySeconds( required struct model ) {
+		return ( arguments.model.reference ?: {} ).reply_s ?: 999;
+	}
 
 	/**
 	 * Picks the models to offer for a budget (pure): the balanced, fastest and capable verified chat models that fit, none twice.
@@ -104,24 +116,44 @@ class AiCatalog {
 	array function recommend( required numeric budgetMb ) {
 		var me = this;
 		var budget = arguments.budgetMb;
-		var pool = models( "chat" ).filter( function( m ) { return m.verified && me.fits( m, budget ); } );
-		if ( !pool.len() ) return [];
+		var pool = models( "chat" ).filter( function( m ) {
+			return m.verified && me.fits( m, budget );
+		} );
+		if ( !pool.len() )
+			return [];
 		var picks = [];
 		var used = {};
 		var add = function( m, role ) {
-			if ( isStruct( m ) && !structIsEmpty( m ) && !structKeyExists( used, m.id ) ) { used[ m.id ] = true; picks.append( { id: m.id, role: role } ); }
+			if ( isStruct( m ) && !structIsEmpty( m ) && !structKeyExists( used, m.id ) ) {
+				used[ m.id ] = true;
+				picks.append( { id: m.id, role: role } );
+			}
 		};
 		var best = 0;
-		for ( var m in pool ) best = max( best, me.score( m ) );
+		for ( var m in pool )
+			best = max( best, me.score( m ) );
 		// balanced: the best score among the quick ones
-		var quick = pool.filter( function( m ) { return me.replySeconds( m ) <= 3; } );
-		var balanced = pickBy( quick.len() ? quick : pool, function( a, b ) { return me.score( a ) != me.score( b ) ? me.score( a ) > me.score( b ) : me.replySeconds( a ) < me.replySeconds( b ); } );
-		var fastest = pickBy( pool.filter( function( m ) { return me.score( m ) >= 16; } ), function( a, b ) { return me.replySeconds( a ) < me.replySeconds( b ); } );
-		var capable = pickBy( pool, function( a, b ) { return me.score( a ) != me.score( b ) ? me.score( a ) > me.score( b ) : a.size_mb > b.size_mb; } );
+		var quick = pool.filter( function( m ) {
+			return me.replySeconds( m ) <= 3;
+		} );
+		var balanced = pickBy( quick.len() ? quick : pool, function( a, b ) {
+			return me.score( a ) != me.score( b ) ? me.score( a ) > me.score( b ) : me.replySeconds( a ) < me.replySeconds( b );
+		} );
+		var fastest = pickBy( pool.filter( function( m ) {
+			return me.score( m ) >= 16;
+		} ), function( a, b ) {
+			return me.replySeconds( a ) < me.replySeconds( b );
+		} );
+		var capable = pickBy( pool, function( a, b ) {
+			return me.score( a ) != me.score( b ) ? me.score( a ) > me.score( b ) : a.size_mb > b.size_mb;
+		} );
 		add( balanced, "balanced" );
 		add( fastest, "fastest" );
 		add( capable, "capable" );
-		return picks.map( function( p ) { p.default = p.role == "balanced"; return p; } );
+		return picks.map( function( p ) {
+			p.default = p.role == "balanced";
+			return p;
+		} );
 	}
 
 	/**
@@ -133,9 +165,12 @@ class AiCatalog {
 	 * @return The best model, or an empty struct for an empty list.
 	 */
 	private struct function pickBy( required array list, required any better ) {
-		if ( !arguments.list.len() ) return {};
+		if ( !arguments.list.len() )
+			return {};
 		var top = arguments.list[ 1 ];
-		for ( var m in arguments.list ) if ( better( m, top ) ) top = m;
+		for ( var m in arguments.list )
+			if ( better( m, top ) )
+				top = m;
 		return top;
 	}
 
@@ -145,7 +180,9 @@ class AiCatalog {
 	 * @return The model struct, or an empty struct when none is marked default.
 	 */
 	struct function embedding() {
-		for ( var m in models( "embeddings" ) ) if ( m.default ?: false ) return m;
+		for ( var m in models( "embeddings" ) )
+			if ( m.default ?: false )
+				return m;
 		return {};
 	}
 

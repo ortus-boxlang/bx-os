@@ -16,13 +16,16 @@ runner = function( argv, timeout ) {
 	calls.append( line );
 	// the longest key that matches wins, so "command -v ... vmware-hgfsclient" beats "command -v"
 	best = "";
-	for ( k in answers ) if ( find( k, line ) && len( k ) > len( best ) ) best = k;
+	for ( k in answers )
+		if ( find( k, line ) && len( k ) > len( best ) )
+			best = k;
 	return len( best ) ? { exitCode: answers[ best ].code, timeout: false, output: answers[ best ].out } : { exitCode: 0, timeout: false, output: "" };
 };
 function guestOn( virt, arch = "x86_64", extra = {} ) {
 	calls.clear();
 	answers = { "systemd-detect-virt": { code: virt == "none" ? 1 : 0, out: virt }, "uname -m": { code: 0, out: arch }, "id -u": { code: 0, out: "1000" }, "id -g": { code: 0, out: "1000" }, "command -v": { code: 1, out: "" } };
-	for ( k in extra ) answers[ k ] = extra[ k ];
+	for ( k in extra )
+		answers[ k ] = extra[ k ];
 	return new bxos.models.vm.Guest( runner, environ );
 }
 
@@ -34,7 +37,12 @@ testkit.check( "status off a VM says so", guestOn( "none" ).status().data.vm == 
 
 // ---- catalog ----
 cat = guestOn( "kvm" ).catalog();
-testkit.check( "every hypervisor has a name, packages for both CPUs and a note", cat.every( function( k, v ) { return len( v.name ) && structKeyExists( v.packages, "x86_64" ) && structKeyExists( v.packages, "aarch64" ) && len( v.note ); } ) );
+testkit.check(
+	"every hypervisor has a name, packages for both CPUs and a note",
+	cat.every( function( k, v ) {
+		return len( v.name ) && structKeyExists( v.packages, "x86_64" ) && structKeyExists( v.packages, "aarch64" ) && len( v.note );
+	} )
+);
 testkit.check( "VMware, VirtualBox and Hyper-V are x86_64 only", !cat.vmware.packages.aarch64.len() && !cat.oracle.packages.aarch64.len() && !cat.microsoft.packages.aarch64.len() );
 
 // the image factory installs the same packages and enables the same units
@@ -44,10 +52,16 @@ function shellList( name ) {
 	return m.pos[ 1 ] ? listToArray( mid( script, m.pos[ 2 ], m.len[ 2 ] ), " " ) : [ "missing" ];
 }
 for ( arch in [ "x86_64", "aarch64" ] ) {
-	pk = []; un = [];
+	pk = [];
+	un = [];
 	for ( k in cat ) {
-		for ( p in cat[ k ].packages[ arch ] ) if ( !pk.contains( p ) ) pk.append( p );
-		if ( cat[ k ].packages[ arch ].len() ) for ( u in cat[ k ].units ) if ( !un.contains( u ) ) un.append( u );
+		for ( p in cat[ k ].packages[ arch ] )
+			if ( !pk.contains( p ) )
+				pk.append( p );
+		if ( cat[ k ].packages[ arch ].len() )
+			for ( u in cat[ k ].units )
+				if ( !un.contains( u ) )
+					un.append( u );
 	}
 	testkit.check( "factory packages for " & arch & " match the catalog", shellList( "GUEST_PKGS_" & arch ).sort( "text" ).toList() == pk.sort( "text" ).toList() );
 	testkit.check( "factory units for " & arch & " match the catalog", shellList( "GUEST_UNITS_" & arch ).sort( "text" ).toList() == un.sort( "text" ).toList() );
@@ -72,7 +86,13 @@ fl = guestOn( "kvm" ).list().data.folders;
 testkit.check( "virtiofs and 9p tags are read from /sys (NUL stripped)", fl.len() == 2 && fl[ 1 ].name == "code" && fl[ 1 ].type == "virtiofs" && fl[ 2 ].name == "share" && fl[ 2 ].type == "9p" );
 testkit.check( "VBoxControl lines give the names", guestOn( "oracle" ).parseVbox( "Shared folder mappings (2):" & char( 10 ) & " 01 - code" & char( 10 ) & " 02 - my files" ).toList( "|" ) == "code|my files" );
 vm = guestOn( "vmware", "x86_64", { "command -v ""$1"" _ vmware-hgfsclient": { code: 0, out: "" }, "vmware-hgfsclient": { code: 0, out: "projects" & char( 10 ) } } ).list().data.folders;
-testkit.check( "vmware-hgfsclient names are vmhgfs folders", vm.filter( function( f ) { return f.type == "vmhgfs" && f.name == "projects"; } ).len() == 1 );
+testkit.check(
+	"vmware-hgfsclient names are vmhgfs folders",
+	vm.filter( function( f ) {
+			return f.type == "vmhgfs" && f.name == "projects";
+		} ).len() ==
+		1
+);
 
 // ---- mount ----
 g = guestOn( "kvm", "x86_64", { "mountpoint": { code: 1, out: "" } } );
@@ -90,7 +110,13 @@ testkit.check( "already mounted is ok", guestOn( "kvm" ).mount( "code" ).data.ch
 mark = home & "/state/anim";
 s1 = guestOn( "vmware", "x86_64", { "command -v ""$1"" _ vmware-user-suid-wrapper": { code: 0, out: "" }, "pgrep": { code: 1, out: "" } } ).session( mark );
 testkit.check( "session starts the VMware helper and turns animations off once", s1.data.started.toList() == "vmware-user-suid-wrapper" && s1.data.animations && fileExists( mark ) );
-testkit.check( "the helper is started detached", calls.filter( function( c ) { return c contains "setsid" && c contains "vmware-user-suid-wrapper"; } ).len() == 1 );
+testkit.check(
+	"the helper is started detached",
+	calls.filter( function( c ) {
+			return c contains "setsid" && c contains "vmware-user-suid-wrapper";
+		} ).len() ==
+		1
+);
 s2 = guestOn( "vmware", "x86_64", { "command -v ""$1"" _ vmware-user-suid-wrapper": { code: 0, out: "" }, "pgrep": { code: 0, out: "42" } } ).session( mark );
 testkit.check( "a running helper is not started again, and animations stay as you set them", !s2.data.started.len() && !s2.data.animations );
 testkit.check( "session off a VM does nothing", guestOn( "none" ).session( mark ).data.started.len() == 0 );

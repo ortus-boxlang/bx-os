@@ -4,9 +4,9 @@
 // app at a time, commands are argument arrays (never a shell string). Apps that cannot be installed yet
 // (unpinned PKGBUILD ref, no source) come back in `blocked`, not as steps.
 //
-//   steps( selected, asRoot )  -> { steps: [ { kind, ids, commands: [ argv... ] } ], blocked: [ { id, source, error } ] }
-//   run( steps )               -> { done: [ { id, source } ], failed: [ { id, source, error } ] }
-//   exitCode( result )         -> 0 | 5 | 6 | 7
+// steps( selected, asRoot )  -> { steps: [ { kind, ids, commands: [ argv... ] } ], blocked: [ { id, source, error } ] }
+// run( steps )               -> { done: [ { id, source } ], failed: [ { id, source, error } ] }
+// exitCode( result )         -> 0 | 5 | 6 | 7
 //
 // The runner, `function( argv, timeout )` returning { exitCode, timeout, output }, is injectable for tests.
 /**
@@ -14,6 +14,7 @@
  * Commands are argument arrays, never shell strings. Apps that cannot be installed yet come back in `blocked`. The process runner is injectable for tests. See the notes above the class for the result shapes.
  */
 class Installer {
+
 	/**
 	 * Creates the installer and its package manager, AUR and download helpers.
 	 *
@@ -95,8 +96,7 @@ class Installer {
 	 */
 	function launcherFile( app, home ) {
 		var url = replace( app.url, "%", "%%", "all" );
-		var content = new bxos.util.DesktopEntry().render( [ "Type=Application", "Name=" & app.name, "Comment=" & ( app.description ?: app.name ),
-				"Exec=brave --app=" & url, "Icon=brave-browser", "Categories=Network;" ] );
+		var content = new bxos.util.DesktopEntry().render( [ "Type=Application", "Name=" & app.name, "Comment=" & ( app.description ?: app.name ), "Exec=brave --app=" & url, "Icon=brave-browser", "Categories=Network;" ] );
 		return { path: home & "/.local/share/applications/bxos-" & app.id & ".desktop", content: content };
 	}
 
@@ -110,7 +110,8 @@ class Installer {
 	 */
 	function writeFile( file ) {
 		var dir = getDirectoryFromPath( file.path );
-		if ( !directoryExists( dir ) ) directoryCreate( dir, true );
+		if ( !directoryExists( dir ) )
+			directoryCreate( dir, true );
 		var tmp = file.path & ".tmp" & left( createUUID(), 8 );
 		fileWrite( tmp, file.content );
 		fileMove( tmp, file.path );
@@ -130,11 +131,7 @@ class Installer {
 			return { blocked: { id: app.id, source: "pkgbuild", error: "the PKGBUILD ref is not a full commit" } };
 		}
 		var dir = reReplace( getTempDirectory(), "/+$", "" ) & "/bxos-pkg-" & app.id & "-" & left( createUUID(), 8 );
-		return { step: { kind: "pkgbuild", ids: [ app.id ], dir: dir, commands: [
-					[ "git", "clone", "--quiet", cloneUrl( app.pkgbuild.repo ), dir ],
-					[ "git", "-C", dir, "checkout", "--quiet", ref ],
-					[ "env", "-C", dir & "/" & app.pkgbuild.path, "makepkg", "-si", "--noconfirm", "--needed" ]
-				] } };
+		return { step: { kind: "pkgbuild", ids: [ app.id ], dir: dir, commands: [ [ "git", "clone", "--quiet", cloneUrl( app.pkgbuild.repo ), dir ], [ "git", "-C", dir, "checkout", "--quiet", ref ], [ "env", "-C", dir & "/" & app.pkgbuild.path, "makepkg", "-si", "--noconfirm", "--needed" ] ] } };
 	}
 
 	// True on CachyOS (os-release ID; BXOS_OS_RELEASE overrides the file for tests). Its own repository (repo: cachyos in the
@@ -148,9 +145,11 @@ class Installer {
 		if ( !structKeyExists( variables, "cachy" ) ) {
 			variables.cachy = false;
 			var f = new bxos.util.Env().named( "osRelease", "/etc/os-release" );
-			if ( fileExists( f ) ) for ( var line in listToArray( fileRead( f ), char( 10 ) ) ) {
-				if ( left( line, 3 ) == "ID=" ) variables.cachy = lCase( replace( mid( line, 4, len( line ) ), '"', "", "all" ) ) == "cachyos";
-			}
+			if ( fileExists( f ) )
+				for ( var line in listToArray( fileRead( f ), char( 10 ) ) ) {
+					if ( left( line, 3 ) == "ID=" )
+						variables.cachy = lCase( replace( mid( line, 4, len( line ) ), """", "", "all" ) ) == "cachyos";
+				}
 		}
 		return variables.cachy;
 	}
@@ -171,8 +170,16 @@ class Installer {
 	 */
 	function steps( selected, asRoot, home = "" ) {
 		var homeDir = len( home ) ? home : new bxos.util.Env().named( "home", "" );
-		var pacmanIds = []; var pacmanTargets = []; var pkgs = {};
-		var aur = []; var builds = []; var webs = []; var scripts = []; var blocked = []; var flatIds = []; var flatTargets = [];
+		var pacmanIds = [];
+		var pacmanTargets = [];
+		var pkgs = {};
+		var aur = [];
+		var builds = [];
+		var webs = [];
+		var scripts = [];
+		var blocked = [];
+		var flatIds = [];
+		var flatTargets = [];
 		var native = variables.pacman.tool();
 		var flat = new bxos.util.Flatpak( variables.procs );
 		for ( var app in selected ) {
@@ -181,21 +188,28 @@ class Installer {
 			// a CachyOS-repository package off CachyOS: the AUR (aur_targets when the AUR name differs)
 			if ( src == "pacman" && ( app.repo ?: "" ) == "cachyos" && !onCachyos() ) {
 				src = "aur";
-				if ( structKeyExists( app, "aur_targets" ) ) targets = app.aur_targets;
+				if ( structKeyExists( app, "aur_targets" ) )
+					targets = app.aur_targets;
 			}
 			if ( src == "pacman" || src == "zypper" || src == "apt" ) {
 				pacmanIds.append( app.id );
 				pkgs[ app.id ] = targets;
-				for ( var t in targets ) if ( !arrayFind( pacmanTargets, t ) ) pacmanTargets.append( t );
+				for ( var t in targets )
+					if ( !arrayFind( pacmanTargets, t ) )
+						pacmanTargets.append( t );
 			} else if ( src == "flatpak" ) {
 				flatIds.append( app.id );
-				for ( var ft in targets ) if ( !arrayFind( flatTargets, ft ) ) flatTargets.append( ft );
+				for ( var ft in targets )
+					if ( !arrayFind( flatTargets, ft ) )
+						flatTargets.append( ft );
 			} else if ( src == "aur" ) {
 				aur.append( { kind: "aur", ids: [ app.id ], commands: [ variables.aur.installArgv( targets ) ] } );
 			} else if ( app.source == "pkgbuild" ) {
 				var built = pkgbuildStep( app );
-				if ( structKeyExists( built, "blocked" ) ) blocked.append( built.blocked );
-				else builds.append( built.step );
+				if ( structKeyExists( built, "blocked" ) )
+					blocked.append( built.blocked );
+				else
+					builds.append( built.step );
 			} else if ( app.source == "script" ) {
 				// the vendor installer: downloaded and piped to its shell; URL and arguments travel as arguments, never interpolated
 				var shellName = structKeyExists( app.script, "shell" ) ? app.script.shell : "bash";
@@ -209,23 +223,31 @@ class Installer {
 		}
 		var out = [];
 		// Flatpak itself comes from the distribution, in the same transaction
-		if ( flatIds.len() && !flat.available() && !arrayFind( pacmanTargets, "flatpak" ) ) pacmanTargets.append( "flatpak" );
+		if ( flatIds.len() && !flat.available() && !arrayFind( pacmanTargets, "flatpak" ) )
+			pacmanTargets.append( "flatpak" );
 		// the repositories some packages come from (Noctalia's apt repository, Debian backports), added first
-		if ( pacmanTargets.len() ) for ( var rs in new bxos.util.Repos().steps( variables.pacman.pkgs( pacmanTargets ), reReplace( getTempDirectory(), "/+$", "" ) & "/bxos-repo-" & left( createUUID(), 8 ) ) ) {
-			out.append( { kind: "repo", ids: [], commands: rs.commands, files: rs.files } );
-		}
+		if ( pacmanTargets.len() )
+			for ( var rs in new bxos.util.Repos().steps( variables.pacman.pkgs( pacmanTargets ), reReplace( getTempDirectory(), "/+$", "" ) & "/bxos-repo-" & left( createUUID(), 8 ) ) ) {
+				out.append( { kind: "repo", ids: [], commands: rs.commands, files: rs.files } );
+			}
 		if ( pacmanIds.len() || ( flatIds.len() && arrayFind( pacmanTargets, "flatpak" ) ) ) {
 			var cmds = [];
 			// apt installs from the lists of the last `apt update`: refresh them first
-			if ( native == "apt" ) cmds.append( variables.pacman.refreshArgv( asRoot ) );
+			if ( native == "apt" )
+				cmds.append( variables.pacman.refreshArgv( asRoot ) );
 			cmds.append( native == "apt" ? variables.pacman.installArgv( pacmanTargets, asRoot, new bxos.util.Repos().release( variables.pacman.pkgs( pacmanTargets ) ) ) : variables.pacman.installArgv( pacmanTargets, asRoot ) );
 			out.append( { kind: native, ids: pacmanIds, pkgs: pkgs, asRoot: asRoot, commands: cmds } );
 		}
-		if ( flatIds.len() ) out.append( { kind: "flatpak", ids: flatIds, commands: [ flat.remoteArgv(), flat.installArgv( flatTargets ) ] } );
-		for ( var s in aur ) out.append( s );
-		for ( var s in builds ) out.append( s );
-		for ( var s in scripts ) out.append( s );
-		for ( var s in webs ) out.append( s );
+		if ( flatIds.len() )
+			out.append( { kind: "flatpak", ids: flatIds, commands: [ flat.remoteArgv(), flat.installArgv( flatTargets ) ] } );
+		for ( var s in aur )
+			out.append( s );
+		for ( var s in builds )
+			out.append( s );
+		for ( var s in scripts )
+			out.append( s );
+		for ( var s in webs )
+			out.append( s );
 		return { steps: out, blocked: blocked };
 	}
 
@@ -257,14 +279,22 @@ class Installer {
 	 * @return A struct { exitCode, output, timeout }. The exit code is 127 when it could not start and 124 on a timeout.
 	 */
 	function execLive( cmd, timeoutSeconds, echo = "" ) {
-		var say = isSimpleValue( arguments.echo ) ? function( text ) { print( text ); } : arguments.echo;
-		if ( !isSimpleValue( variables.custom ) ) return variables.procs.exec( arguments.cmd, arguments.timeoutSeconds );
+		var say = isSimpleValue( arguments.echo )
+			? function( text ) {
+				print( text );
+			}
+			: arguments.echo;
+		if ( !isSimpleValue( variables.custom ) )
+			return variables.procs.exec( arguments.cmd, arguments.timeoutSeconds );
 		var base = new bxos.util.Env().state( "run-" & left( createUUID(), 8 ) );
-		var out = base & ".out"; var st = base & ".exit"; var pid = base & ".pid";
+		var out = base & ".out";
+		var st = base & ".exit";
+		var pid = base & ".pid";
 		directoryCreate( getDirectoryFromPath( out ), true, true );
 		fileWrite( out, "" );
 		var started = variables.procs.startTo( arguments.cmd, out, st, pid );
-		if ( started.exitCode != 0 ) return { exitCode: 127, output: started.output ?: "could not start", timeout: false };
+		if ( started.exitCode != 0 )
+			return { exitCode: 127, output: started.output ?: "could not start", timeout: false };
 		var read = 0;
 		var t0 = getTickCount();
 		var timedOut = false;
@@ -275,19 +305,26 @@ class Installer {
 				// print the complete lines; the last piece waits for its newline (unless the command is done)
 				var fresh = mid( all, read + 1, len( all ) - read );
 				var cut = done ? len( fresh ) : ( find( char( 10 ), reverse( fresh ) ) ? len( fresh ) - find( char( 10 ), reverse( fresh ) ) + 1 : 0 );
-				if ( cut > 0 ) { say( left( fresh, cut ) & ( right( left( fresh, cut ), 1 ) == char( 10 ) ? "" : char( 10 ) ) ); read += cut; }
+				if ( cut > 0 ) {
+					say( left( fresh, cut ) & ( right( left( fresh, cut ), 1 ) == char( 10 ) ? "" : char( 10 ) ) );
+					read += cut;
+				}
 			}
-			if ( done ) break;
+			if ( done )
+				break;
 			if ( getTickCount() - t0 > arguments.timeoutSeconds * 1000 ) {
 				timedOut = true;
-				if ( fileExists( pid ) ) variables.procs.killTree( trim( fileRead( pid ) ) );
+				if ( fileExists( pid ) )
+					variables.procs.killTree( trim( fileRead( pid ) ) );
 				break;
 			}
 			sleep( 400 );
 		}
 		var code = timedOut ? 124 : int( val( trim( fileRead( st ) ) ) );
 		var text = fileExists( out ) ? fileRead( out ) : "";
-		for ( var f in [ out, st, pid ] ) if ( fileExists( f ) ) fileDelete( f );
+		for ( var f in [ out, st, pid ] )
+			if ( fileExists( f ) )
+				fileDelete( f );
 		return { exitCode: code, output: text, timeout: timedOut };
 	}
 
@@ -299,36 +336,53 @@ class Installer {
 	 * @return A struct { done: [ { id, source } ], failed: [ { id, source, error } ] }.
 	 */
 	function run( steps ) {
-		var done = []; var failed = [];
+		var done = [];
+		var failed = [];
 		for ( var step in steps ) {
 			var problem = "";
 			if ( structKeyExists( step, "files" ) ) {
 				for ( var f in step.files ) {
-					try { writeFile( f ); } catch ( any e ) { problem = "web launcher failed: " & e.message; }
+					try {
+						writeFile( f );
+					} catch ( any e ) {
+						problem = "web launcher failed: " & e.message;
+					}
 				}
 			}
 			for ( var cmd in step.commands ) {
-				if ( len( problem ) ) break;
+				if ( len( problem ) )
+					break;
 				var r = execLive( cmd, 1800 );
-				if ( r.timeout ) problem = step.kind & " timed out";
-				else if ( r.exitCode != 0 ) problem = step.kind & " failed (exit " & r.exitCode & ")" & whyText( r );
+				if ( r.timeout )
+					problem = step.kind & " timed out";
+				else if ( r.exitCode != 0 )
+					problem = step.kind & " failed (exit " & r.exitCode & ")" & whyText( r );
 			}
 			if ( structKeyExists( step, "dir" ) ) {
-				try { if ( directoryExists( step.dir ) ) directoryDelete( step.dir, true ); } catch ( any e ) {}
+				try {
+					if ( directoryExists( step.dir ) )
+						directoryDelete( step.dir, true );
+				} catch ( any e ) {
+
+				}
 			}
 			// one pacman transaction failed (one unknown or conflicting package fails them all): each app again on its own,
 			// so only the apps that really cannot be installed are reported failed
 			if ( len( problem ) && arrayFind( [ "pacman", "zypper", "apt" ], step.kind ) && step.ids.len() > 1 && structKeyExists( step, "pkgs" ) ) {
 				for ( var id in step.ids ) {
 					var one = execLive( variables.pacman.installArgv( step.pkgs[ id ], step.asRoot ), 1800 );
-					if ( one.timeout || one.exitCode != 0 ) failed.append( { id: id, source: step.kind, error: step.kind & " failed (exit " & ( one.timeout ? 124 : one.exitCode ) & ")" & whyText( one ) } );
-					else done.append( { id: id, source: step.kind } );
+					if ( one.timeout || one.exitCode != 0 )
+						failed.append( { id: id, source: step.kind, error: step.kind & " failed (exit " & ( one.timeout ? 124 : one.exitCode ) & ")" & whyText( one ) } );
+					else
+						done.append( { id: id, source: step.kind } );
 				}
 				continue;
 			}
 			for ( var id in step.ids ) {
-				if ( len( problem ) ) failed.append( { id: id, source: step.kind, error: problem } );
-				else done.append( { id: id, source: step.kind } );
+				if ( len( problem ) )
+					failed.append( { id: id, source: step.kind, error: problem } );
+				else
+					done.append( { id: id, source: step.kind } );
 			}
 		}
 		return { done: done, failed: failed };
@@ -343,9 +397,13 @@ class Installer {
 	 * @return ok when nothing failed, partial when some were done and some failed, official when only apps and the package manager failed, otherwise failed (AUR, PKGBUILD, Flatpak or script only), as bxos.util.Exit gives them.
 	 */
 	function exitCode( result ) {
-		if ( !result.failed.len() ) return new bxos.util.Exit().ok();
-		if ( result.done.len() ) return new bxos.util.Exit().partial();
-		for ( var f in result.failed ) if ( arrayFind( [ "pacman", "zypper", "apt" ], f.source ) ) return new bxos.util.Exit().official();
+		if ( !result.failed.len() )
+			return new bxos.util.Exit().ok();
+		if ( result.done.len() )
+			return new bxos.util.Exit().partial();
+		for ( var f in result.failed )
+			if ( arrayFind( [ "pacman", "zypper", "apt" ], f.source ) )
+				return new bxos.util.Exit().official();
 		return new bxos.util.Exit().failed();
 	}
 }
