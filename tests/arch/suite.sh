@@ -127,7 +127,7 @@ else
 	# --- Desktop setup on the real system: xremap plan (AUR build names exist), the whole `setup hyprland`, and what it wrote ---
 	step real-install-yay                 0               sudo pacman -S --needed --noconfirm yay
 	step_grep real-setup-xremap-plan      0 "Dry run"     "$BIN" setup xremap --dry-run
-	step real-setup-xremap-hypr-package   0               bash -c "'$BIN' setup xremap --dry-run --json | jq -e '.data.steps[0].commands[0][4] == \"xremap-hypr-bin\"'"
+	step real-setup-xremap-hypr-package   0               bash -c "'$BIN' setup xremap --dry-run --json | jq -e '.data.steps[0].commands[0][5] == \"xremap-hypr-bin\"'"
 	if [[ $NET == 1 ]]; then
 		step real-aur-xremap-hypr-exists    0               yay -Si xremap-hypr-bin
 	fi
