@@ -1,13 +1,13 @@
 // `bxos events`: the event bus of the running system. The BoxLang scheduler service listens to the OS (Hyprland, udev, files, D-Bus), keeps the
 // newest events in memory and runs your hooks. This command talks to it over the Unix socket $XDG_RUNTIME_DIR/bxos/events.sock.
-//   status                                  is the bus running, and what each source has seen
-//   tail [--kind=K] [--since=ID] [--count=N] [--wait=SECONDS]    follow new events (K may end in .*, like usb.*)
-//   pull [--since=ID] [--kind=K]            what is new since ID, once, and the newest id (no --since: only the newest id); the island's way in
-//   last KIND                               the newest event of a kind
-//   emit KIND [TEXT] [--data=JSON]          tell the bus something happened (scripts, other commands)
-//   hook add KIND COMMAND [--yes] | list | remove ID     run COMMAND (event JSON on stdin and in $BXOS_EVENT) when KIND happens; add is a plan until --yes
-//   source list | enable NAME | disable NAME            hyprland, udev, files, dbus, cache (a watched file of a cache changed: `cache.changed`, then `bxos cache warm`)
-//   reload                                  re-read hooks.json and events.json now
+// status                                  is the bus running, and what each source has seen
+// tail [--kind=K] [--since=ID] [--count=N] [--wait=SECONDS]    follow new events (K may end in .*, like usb.*)
+// pull [--since=ID] [--kind=K]            what is new since ID, once, and the newest id (no --since: only the newest id); the island's way in
+// last KIND                               the newest event of a kind
+// emit KIND [TEXT] [--data=JSON]          tell the bus something happened (scripts, other commands)
+// hook add KIND COMMAND [--yes] | list | remove ID     run COMMAND (event JSON on stdin and in $BXOS_EVENT) when KIND happens; add is a plan until --yes
+// source list | enable NAME | disable NAME            hyprland, udev, files, dbus, cache (a watched file of a cache changed: `cache.changed`, then `bxos cache warm`)
+// reload                                  re-read hooks.json and events.json now
 // Files: ~/.config/bxos/hooks.json (the hooks), ~/.config/bxos/events.json (which sources are on, which folders `files` watches).
 // The bus itself is templates/events/EventBus.bx, written next to the scheduler runner by `bxos scheduler`; there is no second service.
 // Exit: 0 done, 2 usage or a plan without --yes, 4 the bus is not running, 6 a write failed.
@@ -17,6 +17,7 @@
  * Also used by Announce (`emitQuiet`) so everything announced to the island reaches the bus too.
  */
 class extends="bxos.core.BaseModel" {
+
 	/**
 	 * Creates the command.
 	 *
@@ -38,14 +39,18 @@ class extends="bxos.core.BaseModel" {
 	 *
 	 * @return $XDG_RUNTIME_DIR/bxos/events.sock.
 	 */
-	function socketPath() { return variables.environ.runtime( "events.sock" ); }
+	function socketPath() {
+		return variables.environ.runtime( "events.sock" );
+	}
 
 	/**
 	 * The sources the bus can listen to.
 	 *
 	 * @return An array of names.
 	 */
-	function sourceNames() { return [ "hyprland", "udev", "files", "dbus", "cache" ]; }
+	function sourceNames() {
+		return [ "hyprland", "udev", "files", "dbus", "cache" ];
+	}
 
 	/**
 	 * Sends one request to the bus and reads the one-line answer.
@@ -56,10 +61,12 @@ class extends="bxos.core.BaseModel" {
 	 * @return A struct { up, reply }: up is false when there is no socket or no answer; reply is the parsed answer.
 	 */
 	function request( req, wait = 3 ) {
-		if ( !fileExists( socketPath() ) ) return { up: false, reply: {} };
-		var r = variables.proc.exec( [ "sh", "-c", 'printf "%s\n" "$1" | nc -U -w "$2" "$3"', "sh", jsonSerialize( arguments.req ), arguments.wait & "", socketPath() ], arguments.wait + 5 );
+		if ( !fileExists( socketPath() ) )
+			return { up: false, reply: {} };
+		var r = variables.proc.exec( [ "sh", "-c", "printf ""%s\n"" ""$1"" | nc -U -w ""$2"" ""$3""", "sh", jsonSerialize( arguments.req ), arguments.wait & "", socketPath() ], arguments.wait + 5 );
 		var text = trim( r.output ?: "" );
-		if ( r.exitCode != 0 || !len( text ) || !isJSON( text ) ) return { up: false, reply: {} };
+		if ( r.exitCode != 0 || !len( text ) || !isJSON( text ) )
+			return { up: false, reply: {} };
 		var reply = jsonDeserialize( text );
 		return { up: isStruct( reply ), reply: isStruct( reply ) ? reply : {} };
 	}
@@ -73,7 +80,8 @@ class extends="bxos.core.BaseModel" {
 	 */
 	function emitQuiet( ev ) {
 		try {
-			if ( len( variables.environ.get( "BXOS_IN_HOOK", "" ) ) || !fileExists( socketPath() ) ) return false;
+			if ( len( variables.environ.get( "BXOS_IN_HOOK", "" ) ) || !fileExists( socketPath() ) )
+				return false;
 			var r = request( { op: "emit", event: arguments.ev }, 1 );
 			return r.up && ( r.reply.ok ?: false );
 		} catch ( any e ) {
@@ -108,7 +116,8 @@ class extends="bxos.core.BaseModel" {
 	 */
 	function status() {
 		var r = request( { op: "status" } );
-		if ( !r.up ) return variables.out.say( "ok", { running: false, sources: configured() }, false, [ "The event bus is not running.", "It lives in the BoxLang scheduler: bxos scheduler install --yes (or reload if it is installed)." ] );
+		if ( !r.up )
+			return variables.out.say( "ok", { running: false, sources: configured() }, false, [ "The event bus is not running.", "It lives in the BoxLang scheduler: bxos scheduler install --yes (or reload if it is installed)." ] );
 		var s = r.reply;
 		var lines = [ "The event bus is running: up " & s.uptime & " s, " & s.events & " events, " & s.hooks & " hooks, " & s.tails & " tails." ];
 		for ( var n in sourceNames() ) {
@@ -128,9 +137,11 @@ class extends="bxos.core.BaseModel" {
 	 */
 	function last( kind ) {
 		var r = request( { op: "last", kind: arguments.kind } );
-		if ( !r.up ) return notRunning();
+		if ( !r.up )
+			return notRunning();
 		var e = r.reply.event ?: "";
-		if ( !isStruct( e ) ) return variables.out.say( "ok", { found: false }, false, [ "No " & arguments.kind & " event since the bus started." ] );
+		if ( !isStruct( e ) )
+			return variables.out.say( "ok", { found: false }, false, [ "No " & arguments.kind & " event since the bus started." ] );
 		return variables.out.say( "ok", { found: true, event: e }, false, [ line( e ) ] );
 	}
 
@@ -144,14 +155,17 @@ class extends="bxos.core.BaseModel" {
 	 * @return Exit 0, 2 for a bad kind or data, 4 when the bus is not running.
 	 */
 	function emit( kind, text, dataText ) {
-		if ( !reFind( "^[a-z0-9]+(\.[a-z0-9]+)*$", arguments.kind ) ) return variables.out.usage( "a kind is lower case words joined by dots, like usb.added" );
+		if ( !reFind( "^[a-z0-9]+(\.[a-z0-9]+)*$", arguments.kind ) )
+			return variables.out.usage( "a kind is lower case words joined by dots, like usb.added" );
 		var data = {};
 		if ( len( arguments.dataText ) ) {
-			if ( !isJSON( arguments.dataText ) || !isStruct( jsonDeserialize( arguments.dataText ) ) ) return variables.out.usage( "--data is a JSON object" );
+			if ( !isJSON( arguments.dataText ) || !isStruct( jsonDeserialize( arguments.dataText ) ) )
+				return variables.out.usage( "--data is a JSON object" );
 			data = jsonDeserialize( arguments.dataText );
 		}
 		var r = request( { op: "emit", event: { kind: arguments.kind, text: arguments.text, source: "cli", data: data } } );
-		if ( !r.up ) return notRunning();
+		if ( !r.up )
+			return notRunning();
 		return variables.out.say( "ok", { id: r.reply.id ?: 0, kind: arguments.kind }, false, [ "Emitted ##" & ( r.reply.id ?: 0 ) & " " & arguments.kind ] );
 	}
 
@@ -166,7 +180,8 @@ class extends="bxos.core.BaseModel" {
 	function tail( options, onEvent ) {
 		var o = arguments.options;
 		var st = request( { op: "status" } );
-		if ( !st.up ) return notRunning();
+		if ( !st.up )
+			return notRunning();
 		var last = len( o.since ?: "" ) && isNumeric( o.since ) ? int( o.since ) : st.reply.events;
 		var count = int( val( o.count ?: 0 ) );
 		var wait = int( val( o.wait ?: 0 ) );
@@ -174,15 +189,19 @@ class extends="bxos.core.BaseModel" {
 		var t0 = getTickCount();
 		while ( true ) {
 			var r = request( { op: "since", id: last, kind: o.kind ?: "" } );
-			if ( !r.up ) return notRunning();
+			if ( !r.up )
+				return notRunning();
 			for ( var e in r.reply.events ) {
 				last = e.id;
 				seen++;
 				arguments.onEvent( e );
-				if ( count > 0 && seen >= count ) return 0;
+				if ( count > 0 && seen >= count )
+					return 0;
 			}
-			if ( r.reply.last > last ) last = r.reply.last;
-			if ( wait > 0 && ( getTickCount() - t0 ) >= wait * 1000 ) return 0;
+			if ( r.reply.last > last )
+				last = r.reply.last;
+			if ( wait > 0 && ( getTickCount() - t0 ) >= wait * 1000 )
+				return 0;
 			sleep( 1000 );
 		}
 	}
@@ -198,11 +217,22 @@ class extends="bxos.core.BaseModel" {
 	 */
 	function pull( options ) {
 		var o = arguments.options;
-		if ( len( o.since ?: "" ) && !isNumeric( o.since ) ) return variables.out.usage( "--since is the id of the last event you saw" );
+		if ( len( o.since ?: "" ) && !isNumeric( o.since ) )
+			return variables.out.usage( "--since is the id of the last event you saw" );
 		var r = request( { op: "since", id: len( o.since ?: "" ) ? int( o.since ) : 999999999, kind: o.kind ?: "" } );
-		if ( !r.up ) return notRunning();
+		if ( !r.up )
+			return notRunning();
 		var fresh = r.reply.events ?: [];
-		return variables.out.say( "ok", { events: fresh, last: r.reply.last ?: 0 }, false, fresh.len() ? fresh.map( function( e ) { return line( e ); } ) : [ "Nothing new." ] );
+		return variables.out.say(
+			"ok",
+			{ events: fresh, last: r.reply.last ?: 0 },
+			false,
+			fresh.len()
+				? fresh.map( function( e ) {
+					return line( e );
+				} )
+				: [ "Nothing new." ]
+		);
 	}
 
 	// ---- hooks and sources: files the bus reads ----
@@ -212,14 +242,18 @@ class extends="bxos.core.BaseModel" {
 	 *
 	 * @return ~/.config/bxos/hooks.json.
 	 */
-	function hooksFile() { return variables.environ.config( "hooks.json" ); }
+	function hooksFile() {
+		return variables.environ.config( "hooks.json" );
+	}
 
 	/**
 	 * The path of the settings file (sources on or off, watched folders).
 	 *
 	 * @return ~/.config/bxos/events.json.
 	 */
-	function settingsFile() { return variables.environ.config( "events.json" ); }
+	function settingsFile() {
+		return variables.environ.config( "events.json" );
+	}
 
 	/**
 	 * Reads the hooks.
@@ -239,14 +273,17 @@ class extends="bxos.core.BaseModel" {
 	function configured() {
 		var j = variables.store.read( settingsFile(), { sources: {} } );
 		var out = {};
-		for ( var n in sourceNames() ) out[ n ] = isStruct( j ) && isStruct( j.sources ?: "" ) && structKeyExists( j.sources, n ) ? !!j.sources[ n ] : true;
+		for ( var n in sourceNames() )
+			out[ n ] = isStruct( j ) && isStruct( j.sources ?: "" ) && structKeyExists( j.sources, n ) ? !!j.sources[ n ] : true;
 		return out;
 	}
 
 	/**
 	 * Asks a running bus to re-read hooks.json and events.json; silent when it is not running.
 	 */
-	function reloadQuiet() { request( { op: "reload" } ); }
+	function reloadQuiet() {
+		request( { op: "reload" } );
+	}
 
 	/**
 	 * Runs `events reload`.
@@ -255,7 +292,8 @@ class extends="bxos.core.BaseModel" {
 	 */
 	function reload() {
 		var r = request( { op: "reload" } );
-		if ( !r.up ) return notRunning();
+		if ( !r.up )
+			return notRunning();
 		return variables.out.say( "ok", { reloaded: true }, false, [ "The bus read hooks.json and events.json again." ] );
 	}
 
@@ -272,26 +310,44 @@ class extends="bxos.core.BaseModel" {
 		var w = arguments.words;
 		var all = hooks();
 		if ( !w.len() || w[ 1 ] == "list" ) {
-			return variables.out.say( "ok", { hooks: all }, false, all.len() ? all.map( function( h ) { return h.id & "  " & left( h.kind & repeatString( " ", 14 ), 14 ) & h.command; } ) : [ "No hooks. Example: bxos events hook add usb.added notify-send --yes" ] );
+			return variables.out.say(
+				"ok",
+				{ hooks: all },
+				false,
+				all.len()
+					? all.map( function( h ) {
+						return h.id & "  " & left( h.kind & repeatString( " ", 14 ), 14 ) & h.command;
+					} )
+					: [ "No hooks. Example: bxos events hook add usb.added notify-send --yes" ]
+			);
 		}
 		if ( w[ 1 ] == "remove" && w.len() == 2 ) {
-			var keep = all.filter( function( h ) { return h.id != w[ 2 ]; } );
-			if ( keep.len() == all.len() ) return variables.out.precondition( "no hook " & w[ 2 ] & " (bxos events hook list)" );
-			if ( variables.store.write( "events-hooks", hooksFile(), { hooks: keep } ) != 0 ) return variables.out.failed( "could not write " & hooksFile() );
+			var keep = all.filter( function( h ) {
+				return h.id != w[ 2 ];
+			} );
+			if ( keep.len() == all.len() )
+				return variables.out.precondition( "no hook " & w[ 2 ] & " (bxos events hook list)" );
+			if ( variables.store.write( "events-hooks", hooksFile(), { hooks: keep } ) != 0 )
+				return variables.out.failed( "could not write " & hooksFile() );
 			reloadQuiet();
 			return variables.out.say( "ok", { removed: w[ 2 ] }, false, [ "Removed hook " & w[ 2 ] ] );
 		}
 		if ( w[ 1 ] == "add" && w.len() >= 3 ) {
 			var kind = lCase( w[ 2 ] );
 			var cmd = w.slice( 3 ).toList( " " );
-			if ( !reFind( "^(\*|[a-z0-9]+(\.[a-z0-9]+)*(\.\*)?)$", kind ) ) return variables.out.usage( "a kind is usb.added, usb.* or *" );
+			if ( !reFind( "^(\*|[a-z0-9]+(\.[a-z0-9]+)*(\.\*)?)$", kind ) )
+				return variables.out.usage( "a kind is usb.added, usb.* or *" );
 			var top = 0;
-			for ( var h in all ) if ( reFind( "^h[0-9]+$", h.id ) && int( mid( h.id, 2, 10 ) ) > top ) top = int( mid( h.id, 2, 10 ) );
+			for ( var h in all )
+				if ( reFind( "^h[0-9]+$", h.id ) && int( mid( h.id, 2, 10 ) ) > top )
+					top = int( mid( h.id, 2, 10 ) );
 			var hook = { id: "h" & ( top + 1 ), kind: kind, command: cmd, enabled: true };
 			var steps = [ "add hook " & hook.id & ": when " & kind & " happens, run: " & cmd, "The command runs as you, with the event JSON on stdin and in $BXOS_EVENT, whenever the event happens." ];
-			if ( !arguments.yes || arguments.dry ) return variables.out.plan( "add an event hook", { hook: hook }, false, arguments.dry, steps );
+			if ( !arguments.yes || arguments.dry )
+				return variables.out.plan( "add an event hook", { hook: hook }, false, arguments.dry, steps );
 			all.append( hook );
-			if ( variables.store.write( "events-hooks", hooksFile(), { hooks: all } ) != 0 ) return variables.out.failed( "could not write " & hooksFile() );
+			if ( variables.store.write( "events-hooks", hooksFile(), { hooks: all } ) != 0 )
+				return variables.out.failed( "could not write " & hooksFile() );
 			reloadQuiet();
 			return variables.out.say( "ok", { hook: hook }, false, [ "Added hook " & hook.id & " (" & kind & ")" ] );
 		}
@@ -310,15 +366,25 @@ class extends="bxos.core.BaseModel" {
 		var on = configured();
 		if ( !w.len() || w[ 1 ] == "list" ) {
 			var s = request( { op: "status" } );
-			return variables.out.say( "ok", { sources: on, running: s.up }, false, sourceNames().map( function( n ) { return left( n & repeatString( " ", 10 ), 10 ) & ( on[ n ] ? "on" : "off" ) & ( s.up ? "  " & s.reply.sources[ n ].state : "" ); } ) );
+			return variables.out.say(
+				"ok",
+				{ sources: on, running: s.up },
+				false,
+				sourceNames().map( function( n ) {
+					return left( n & repeatString( " ", 10 ), 10 ) & ( on[ n ] ? "on" : "off" ) & ( s.up ? "  " & s.reply.sources[ n ].state : "" );
+				} )
+			);
 		}
 		if ( ( w[ 1 ] == "enable" || w[ 1 ] == "disable" ) && w.len() == 2 ) {
-			if ( !arrayFind( sourceNames(), w[ 2 ] ) ) return variables.out.usage( "unknown source " & w[ 2 ] & " (" & sourceNames().toList( ", " ) & ")" );
+			if ( !arrayFind( sourceNames(), w[ 2 ] ) )
+				return variables.out.usage( "unknown source " & w[ 2 ] & " (" & sourceNames().toList( ", " ) & ")" );
 			on[ w[ 2 ] ] = w[ 1 ] == "enable";
 			var j = variables.store.read( settingsFile(), {} );
-			if ( !isStruct( j ) ) j = {};
+			if ( !isStruct( j ) )
+				j = {};
 			j.sources = on;
-			if ( variables.store.write( "events-settings", settingsFile(), j ) != 0 ) return variables.out.failed( "could not write " & settingsFile() );
+			if ( variables.store.write( "events-settings", settingsFile(), j ) != 0 )
+				return variables.out.failed( "could not write " & settingsFile() );
 			reloadQuiet();
 			return variables.out.say( "ok", { source: w[ 2 ], enabled: on[ w[ 2 ] ] }, false, [ w[ 2 ] & " is " & ( on[ w[ 2 ] ] ? "on" : "off" ) ] );
 		}

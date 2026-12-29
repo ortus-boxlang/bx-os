@@ -76,5 +76,9 @@ while IFS= read -r f; do
 done < <(git -C "$root" ls-files '*.sh' 2>/dev/null)
 # the formatting CI job 1 checks (tabs, LF, final newline, no trailing spaces): run scripts/format.sh before you commit
 bash "$root/scripts/format.sh" --check >/dev/null 2>&1 || { echo "FAIL: scripts/format.sh --check lists unformatted files (run scripts/format.sh)"; fails=$((fails+1)); }
+# BoxLang files are formatted by boxlang format (scripts/format-boxlang.sh); skipped when no BoxLang is installed (CI always runs it)
+if command -v "${BOXLANG:-boxlang}" >/dev/null 2>&1; then
+	bash "$root/scripts/format-boxlang.sh" --check --changed >/dev/null 2>&1 || { echo "FAIL: scripts/format-boxlang.sh --check lists unformatted BoxLang files (run scripts/format-boxlang.sh)"; fails=$((fails+1)); }
+fi
 (( fails == 0 )) || exit 1
 echo "dry-test: ok"

@@ -8,6 +8,7 @@
  * The readers are pure (they take the text of /proc/cpuinfo, /proc/meminfo, lspci and nvidia-smi) so the tests feed them saved samples.
  */
 class AiHardware {
+
 	/**
 	 * Creates the reader.
 	 *
@@ -38,15 +39,22 @@ class AiHardware {
 		for ( var line in listToArray( arguments.text, char( 10 ) ) ) {
 			var key = trim( listFirst( line, ":" ) );
 			var value = find( ":", line ) ? trim( listRest( line, ":" ) ) : "";
-			if ( key == "processor" ) threads++;
+			if ( key == "processor" )
+				threads++;
 			// BoxLang's == ignores case: "model" (a number on x86) must not match "Model" (the name on ARM)
-			else if ( ( key == "model name" || compare( key, "Model" ) == 0 ) && !len( model ) ) model = value;
-			else if ( key == "physical id" ) physical = value;
-			else if ( key == "core id" ) pairs[ physical & "-" & value ] = true;
-			else if ( ( key == "flags" || key == "Features" ) && !len( flags ) ) flags = " " & value & " ";
+			else if ( ( key == "model name" || compare( key, "Model" ) == 0 ) && !len( model ) )
+				model = value;
+			else if ( key == "physical id" )
+				physical = value;
+			else if ( key == "core id" )
+				pairs[ physical & "-" & value ] = true;
+			else if ( ( key == "flags" || key == "Features" ) && !len( flags ) )
+				flags = " " & value & " ";
 		}
 		var features = [];
-		for ( var f in [ "avx2", "avx512f", "avx_vnni", "asimd", "sve" ] ) if ( find( " " & f & " ", flags ) ) features.append( f == "asimd" ? "neon" : f );
+		for ( var f in [ "avx2", "avx512f", "avx_vnni", "asimd", "sve" ] )
+			if ( find( " " & f & " ", flags ) )
+				features.append( f == "asimd" ? "neon" : f );
 		return { model: model, threads: threads, cores: pairs.count() ? pairs.count() : threads, features: features };
 	}
 
@@ -72,8 +80,11 @@ class AiHardware {
 	array function parseLspci( required string text ) {
 		var out = [];
 		for ( var line in listToArray( arguments.text, char( 10 ) ) ) {
-			var parts = reMatch( '"[^"]*"', line ).map( function( s ) { return replace( s, '"', "", "all" ); } );
-			if ( parts.len() < 3 || !reFindNoCase( "VGA|3D|Display", parts[ 1 ] ) ) continue;
+			var parts = reMatch( """[^""]*""", line ).map( function( s ) {
+				return replace( s, """", "", "all" );
+			} );
+			if ( parts.len() < 3 || !reFindNoCase( "VGA|3D|Display", parts[ 1 ] ) )
+				continue;
 			var vendorName = parts[ 2 ];
 			var vendor = reFindNoCase( "nvidia", vendorName ) ? "nvidia" : ( reFindNoCase( "\bAMD\b|\bATI\b|Advanced Micro", vendorName ) ? "amd" : ( reFindNoCase( "intel", vendorName ) ? "intel" : "other" ) );
 			out.append( { vendor: vendor, name: parts[ 3 ] } );
@@ -91,7 +102,8 @@ class AiHardware {
 	array function parseNvidiaSmi( required string text ) {
 		var out = [];
 		for ( var line in listToArray( arguments.text, char( 10 ) ) ) {
-			if ( listLen( line ) < 2 ) continue;
+			if ( listLen( line ) < 2 )
+				continue;
 			out.append( { name: trim( listFirst( line ) ), vram_mb: int( val( trim( listLast( line ) ) ) ) } );
 		}
 		return out;
@@ -106,20 +118,29 @@ class AiHardware {
 	 * @return A struct { budget_mb, class, backends, backend }: backend is cuda, else vulkan, else cpu.
 	 */
 	struct function summarize( required numeric ramMb, required array gpus ) {
-		var dedicated = arguments.gpus.filter( function( g ) { return !g.shared && g.vram_mb > 0; } );
+		var dedicated = arguments.gpus.filter( function( g ) {
+			return !g.shared && g.vram_mb > 0;
+		} );
 		var vram = 0;
-		for ( var g in dedicated ) vram = max( vram, g.vram_mb );
+		for ( var g in dedicated )
+			vram = max( vram, g.vram_mb );
 		var budget = vram > 0 ? max( 0, vram - 1024 ) : int( arguments.ramMb / 2 );
 		var backends = [ "cpu" ];
-		if ( arguments.gpus.len() ) backends.append( "vulkan" );
-		if ( arguments.gpus.filter( function( g ) { return g.vendor == "nvidia"; } ).len() ) backends.append( "cuda" );
-		if ( dedicated.filter( function( g ) { return g.vendor == "amd"; } ).len() ) backends.append( "rocm" );
-		return {
-			budget_mb: budget,
-			class: budget < 6000 ? "tiny" : ( budget <= 14000 ? "medium" : "high" ),
-			backends: backends,
-			backend: arrayFind( backends, "cuda" ) ? "cuda" : ( arrayFind( backends, "vulkan" ) ? "vulkan" : "cpu" )
-		};
+		if ( arguments.gpus.len() )
+			backends.append( "vulkan" );
+		if (
+			arguments.gpus.filter( function( g ) {
+				return g.vendor == "nvidia";
+			} ).len()
+		)
+			backends.append( "cuda" );
+		if (
+			dedicated.filter( function( g ) {
+				return g.vendor == "amd";
+			} ).len()
+		)
+			backends.append( "rocm" );
+		return { budget_mb: budget, class: budget < 6000 ? "tiny" : ( budget <= 14000 ? "medium" : "high" ), backends: backends, backend: arrayFind( backends, "cuda" ) ? "cuda" : ( arrayFind( backends, "vulkan" ) ? "vulkan" : "cpu" ) };
 	}
 
 	// ---- this machine ----
@@ -131,7 +152,9 @@ class AiHardware {
 	 *
 	 * @return The text, or "" when the file does not exist.
 	 */
-	function readText( path ) { return fileExists( arguments.path ) ? fileRead( arguments.path ) : ""; }
+	function readText( path ) {
+		return fileExists( arguments.path ) ? fileRead( arguments.path ) : "";
+	}
 
 	/**
 	 * Lists the graphics chips with their memory: NVIDIA from nvidia-smi, AMD from the driver's mem_info_vram_total (an integrated AMD chip has a small carve-out and shares the RAM), Intel as shared.
@@ -145,7 +168,8 @@ class AiHardware {
 		var amdVram = 0;
 		for ( var f in directoryExists( "/sys/class/drm" ) ? directoryList( "/sys/class/drm", false, "path", "card*" ) : [] ) {
 			var t = trim( readText( f & "/device/mem_info_vram_total" ) );
-			if ( isNumeric( t ) ) amdVram = max( amdVram, int( t / 1048576 ) );
+			if ( isNumeric( t ) )
+				amdVram = max( amdVram, int( t / 1048576 ) );
 		}
 		var nvIndex = 0;
 		var out = [];
@@ -153,8 +177,15 @@ class AiHardware {
 			var r = { vendor: g.vendor, name: g.name, vram_mb: 0, shared: true };
 			if ( g.vendor == "nvidia" ) {
 				nvIndex++;
-				if ( nv.len() >= nvIndex ) { r.vram_mb = nv[ nvIndex ].vram_mb; r.shared = false; r.name = nv[ nvIndex ].name; }
-			} else if ( g.vendor == "amd" && amdVram >= 4096 ) { r.vram_mb = amdVram; r.shared = false; }
+				if ( nv.len() >= nvIndex ) {
+					r.vram_mb = nv[ nvIndex ].vram_mb;
+					r.shared = false;
+					r.name = nv[ nvIndex ].name;
+				}
+			} else if ( g.vendor == "amd" && amdVram >= 4096 ) {
+				r.vram_mb = amdVram;
+				r.shared = false;
+			}
 			out.append( r );
 		}
 		return out;
@@ -169,7 +200,8 @@ class AiHardware {
 	 */
 	numeric function diskFreeMb( required string path ) {
 		var p = arguments.path;
-		while ( len( p ) > 1 && !directoryExists( p ) ) p = getDirectoryFromPath( reReplace( p, "/+$", "" ) );
+		while ( len( p ) > 1 && !directoryExists( p ) )
+			p = getDirectoryFromPath( reReplace( p, "/+$", "" ) );
 		var r = variables.proc.exec( [ "df", "-Pm", len( p ) ? p : "/" ], 10 );
 		var lines = listToArray( r.output, char( 10 ) );
 		return lines.len() >= 2 ? int( val( listGetAt( reReplace( lines[ 2 ], "\s+", " ", "all" ), 4, " " ) ) ) : 0;
@@ -200,8 +232,9 @@ class AiHardware {
 	 * @return The line.
 	 */
 	string function describe( required struct hw ) {
-		var g = arguments.hw.gpus.map( function( x ) { return x.name & ( x.shared ? " (shared)" : " (" & round( x.vram_mb / 1024 ) & " GB)" ); } );
-		return arguments.hw.cpu.model & ", " & arguments.hw.cpu.cores & " cores · " & round( arguments.hw.ram_mb / 1024 ) & " GB RAM"
-		& ( g.len() ? " · " & g.toList( ", " ) : " · no graphics card" );
+		var g = arguments.hw.gpus.map( function( x ) {
+			return x.name & ( x.shared ? " (shared)" : " (" & round( x.vram_mb / 1024 ) & " GB)" );
+		} );
+		return arguments.hw.cpu.model & ", " & arguments.hw.cpu.cores & " cores · " & round( arguments.hw.ram_mb / 1024 ) & " GB RAM" & ( g.len() ? " · " & g.toList( ", " ) : " · no graphics card" );
 	}
 }

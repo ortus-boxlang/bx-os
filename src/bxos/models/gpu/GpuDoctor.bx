@@ -26,26 +26,42 @@ class extends="bxos.core.BaseModel" {
 	function doctor() {
 		var listing = variables.proc.has( "lspci" ) ? variables.proc.exec( [ "lspci", "-nn" ], 20 ).output : "";
 		var cards = [];
-		for ( var l in listToArray( listing, char( 10 ) ) ) if ( reFindNoCase( "VGA compatible|3D controller|Display controller", l ) ) cards.append( trim( reReplace( l, "^[^ ]+ ", "" ) ) );
+		for ( var l in listToArray( listing, char( 10 ) ) )
+			if ( reFindNoCase( "VGA compatible|3D controller|Display controller", l ) )
+				cards.append( trim( reReplace( l, "^[^ ]+ ", "" ) ) );
 		var vendors = [];
 		for ( var c in cards ) {
-			if ( reFindNoCase( "nvidia", c ) && !arrayFind( vendors, "nvidia" ) ) vendors.append( "nvidia" );
-			else if ( reFindNoCase( "(^|[^A-Za-z])(AMD|ATI)([^A-Za-z]|$)|Radeon", c ) && !arrayFind( vendors, "amd" ) ) vendors.append( "amd" );
-			else if ( reFindNoCase( "Intel", c ) && !arrayFind( vendors, "intel" ) ) vendors.append( "intel" );
+			if ( reFindNoCase( "nvidia", c ) && !arrayFind( vendors, "nvidia" ) )
+				vendors.append( "nvidia" );
+			else if ( reFindNoCase( "(^|[^A-Za-z])(AMD|ATI)([^A-Za-z]|$)|Radeon", c ) && !arrayFind( vendors, "amd" ) )
+				vendors.append( "amd" );
+			else if ( reFindNoCase( "Intel", c ) && !arrayFind( vendors, "intel" ) )
+				vendors.append( "intel" );
 		}
 		var have = variables.pacman.installed();
 		var want = { nvidia: [ "nvidia-utils", "libva-nvidia-driver" ], amd: [ "mesa", "vulkan-radeon", "libva-mesa-driver" ], intel: [ "mesa", "vulkan-intel", "intel-media-driver" ] };
-		var rows = []; var missing = [];
-		for ( var v in vendors ) for ( var pkg in want[ v ] ) {
-			var ok = structKeyExists( have, pkg );
-			rows.append( { vendor: v, package: pkg, installed: ok } );
-			if ( !ok && !arrayFind( missing, pkg ) ) missing.append( pkg );
-		}
-		var lines = cards.len() ? cards.map( function( c ) { return "GPU: " & c; } ) : [ "No GPU found by lspci." ];
-		for ( var r in rows ) lines.append( ( r.installed ? "ok    " : "FIX   " ) & r.vendor & ": " & r.package );
-		if ( arrayFind( vendors, "nvidia" ) ) lines.append( "note: bxos ai setup installs the CUDA build of llama.cpp for this card; CachyOS normally installs the NVIDIA driver itself (chwd)." );
-		if ( arrayFind( vendors, "amd" ) ) lines.append( "note: bxos ai setup installs the ROCm build of llama.cpp for this card." );
-		if ( missing.len() ) lines.append( "Install: " & variables.pacman.installLine( missing ) );
+		var rows = [];
+		var missing = [];
+		for ( var v in vendors )
+			for ( var pkg in want[ v ] ) {
+				var ok = structKeyExists( have, pkg );
+				rows.append( { vendor: v, package: pkg, installed: ok } );
+				if ( !ok && !arrayFind( missing, pkg ) )
+					missing.append( pkg );
+			}
+		var lines = cards.len()
+			? cards.map( function( c ) {
+				return "GPU: " & c;
+			} )
+			: [ "No GPU found by lspci." ];
+		for ( var r in rows )
+			lines.append( ( r.installed ? "ok    " : "FIX   " ) & r.vendor & ": " & r.package );
+		if ( arrayFind( vendors, "nvidia" ) )
+			lines.append( "note: bxos ai setup installs the CUDA build of llama.cpp for this card; CachyOS normally installs the NVIDIA driver itself (chwd)." );
+		if ( arrayFind( vendors, "amd" ) )
+			lines.append( "note: bxos ai setup installs the ROCm build of llama.cpp for this card." );
+		if ( missing.len() )
+			lines.append( "Install: " & variables.pacman.installLine( missing ) );
 		return variables.out.say( missing.len() ? "precondition" : "ok", { gpus: cards, vendors: vendors, packages: rows, missing: missing }, false, lines );
 	}
 }

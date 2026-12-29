@@ -42,12 +42,16 @@ class extends="bxos.core.BaseModel" {
 	 * @return { ok, answers, errors }: answers has the defaults filled in; errors are sentences naming the field.
 	 */
 	struct function read( required string path ) {
-		if ( !len( arguments.path ) ) return { ok: false, answers: {}, errors: [ "--answers=FILE is required" ] };
-		if ( !fileExists( arguments.path ) ) return { ok: false, answers: {}, errors: [ "no answers file at " & arguments.path ] };
+		if ( !len( arguments.path ) )
+			return { ok: false, answers: {}, errors: [ "--answers=FILE is required" ] };
+		if ( !fileExists( arguments.path ) )
+			return { ok: false, answers: {}, errors: [ "no answers file at " & arguments.path ] };
 		var text = fileRead( arguments.path );
-		if ( !isJSON( text ) ) return { ok: false, answers: {}, errors: [ "the answers file is not JSON" ] };
+		if ( !isJSON( text ) )
+			return { ok: false, answers: {}, errors: [ "the answers file is not JSON" ] };
 		var data = jsonDeserialize( text );
-		if ( !isStruct( data ) ) return { ok: false, answers: {}, errors: [ "the answers file must be a JSON object" ] };
+		if ( !isStruct( data ) )
+			return { ok: false, answers: {}, errors: [ "the answers file must be a JSON object" ] };
 		return check( data );
 	}
 
@@ -101,31 +105,46 @@ class extends="bxos.core.BaseModel" {
 			var role = text( p, "role" );
 			// the planner reads these fields as given, so they are kept trimmed
 			p.action = action;
-			if ( structKeyExists( p, "role" ) ) p.role = role;
-			if ( structKeyExists( p, "device" ) ) p.device = text( p, "device" );
+			if ( structKeyExists( p, "role" ) )
+				p.role = role;
+			if ( structKeyExists( p, "device" ) )
+				p.device = text( p, "device" );
 			if ( !listFind( "keep,delete,shrink,format,create", action ) ) {
 				errors.append( where & ".action must be keep, delete, shrink, format or create" );
 				continue;
 			}
 			if ( action == "create" ) {
-				if ( structKeyExists( p, "device" ) ) errors.append( where & ": create makes a new partition, so it takes no device" );
-				if ( !listFind( "esp,root", role ) ) errors.append( where & ": create needs role esp or root" );
-				if ( structKeyExists( p, "size_bytes" ) && ( role != "root" || !isNumeric( p.size_bytes ) || p.size_bytes <= 0 ) ) errors.append( where & ": size_bytes is a positive number, for the root only (the ESP is always 4 GiB)" );
+				if ( structKeyExists( p, "device" ) )
+					errors.append( where & ": create makes a new partition, so it takes no device" );
+				if ( !listFind( "esp,root", role ) )
+					errors.append( where & ": create needs role esp or root" );
+				if ( structKeyExists( p, "size_bytes" ) && ( role != "root" || !isNumeric( p.size_bytes ) || p.size_bytes <= 0 ) )
+					errors.append( where & ": size_bytes is a positive number, for the root only (the ESP is always 4 GiB)" );
 			} else {
 				var dev = text( p, "device" );
-				if ( !reFind( "^/dev/[A-Za-z0-9/_-]+$", dev ) ) errors.append( where & ".device must be a partition such as /dev/nvme0n1p3" );
-				else if ( structKeyExists( seen, dev ) ) errors.append( where & ": " & dev & " is listed twice" );
+				if ( !reFind( "^/dev/[A-Za-z0-9/_-]+$", dev ) )
+					errors.append( where & ".device must be a partition such as /dev/nvme0n1p3" );
+				else if ( structKeyExists( seen, dev ) )
+					errors.append( where & ": " & dev & " is listed twice" );
 				seen[ dev ] = true;
-				if ( action == "shrink" && ( !isNumeric( p.to_bytes ?: "" ) || p.to_bytes <= 0 ) ) errors.append( where & ": shrink needs to_bytes" );
-				if ( action == "format" && role != "root" ) errors.append( where & ": format takes role root (the partition BxOS is installed on)" );
-				if ( action == "keep" && len( role ) && role != "esp" ) errors.append( where & ": a kept partition can only take role esp" );
-				if ( listFind( "delete,shrink", action ) && len( role ) ) errors.append( where & ": " & action & " takes no role" );
+				if ( action == "shrink" && ( !isNumeric( p.to_bytes ?: "" ) || p.to_bytes <= 0 ) )
+					errors.append( where & ": shrink needs to_bytes" );
+				if ( action == "format" && role != "root" )
+					errors.append( where & ": format takes role root (the partition BxOS is installed on)" );
+				if ( action == "keep" && len( role ) && role != "esp" )
+					errors.append( where & ": a kept partition can only take role esp" );
+				if ( listFind( "delete,shrink", action ) && len( role ) )
+					errors.append( where & ": " & action & " takes no role" );
 			}
-			if ( role == "root" && listFind( "create,format", action ) ) roots++;
-			if ( role == "esp" && listFind( "create,keep", action ) ) esps++;
+			if ( role == "root" && listFind( "create,format", action ) )
+				roots++;
+			if ( role == "esp" && listFind( "create,keep", action ) )
+				esps++;
 		}
-		if ( roots != 1 ) errors.append( "disk.partitions needs exactly one root (create or format with role root)" );
-		if ( esps != 1 ) errors.append( "disk.partitions needs exactly one ESP (create with role esp, or keep an EFI partition with role esp)" );
+		if ( roots != 1 )
+			errors.append( "disk.partitions needs exactly one root (create or format with role root)" );
+		if ( esps != 1 )
+			errors.append( "disk.partitions needs exactly one ESP (create with role esp, or keep an EFI partition with role esp)" );
 		return errors;
 	}
 
@@ -140,58 +159,88 @@ class extends="bxos.core.BaseModel" {
 		var errors = [];
 		var a = duplicate( arguments.data );
 		var version = a.version ?: "";
-		if ( !isNumeric( version ) || !listFind( "1,2", version ) ) errors.append( "version must be 1 or 2" );
+		if ( !isNumeric( version ) || !listFind( "1,2", version ) )
+			errors.append( "version must be 1 or 2" );
 
 		var disk = isStruct( a.disk ?: "" ) ? a.disk : {};
 		disk.mode = len( text( disk, "mode" ) ) ? text( disk, "mode" ) : "erase";
-		if ( !reFind( "^/dev/[A-Za-z0-9/_-]+$", text( disk, "device" ) ) ) errors.append( "disk.device must be a device path such as /dev/nvme0n1" );
-		if ( !listFind( "erase,alongside,manual", disk.mode ) ) errors.append( "disk.mode must be erase, alongside or manual" );
+		if ( !reFind( "^/dev/[A-Za-z0-9/_-]+$", text( disk, "device" ) ) )
+			errors.append( "disk.device must be a device path such as /dev/nvme0n1" );
+		if ( !listFind( "erase,alongside,manual", disk.mode ) )
+			errors.append( "disk.mode must be erase, alongside or manual" );
 		if ( disk.mode == "alongside" && structKeyExists( disk, "shrink" ) ) {
-			if ( !isStruct( disk.shrink ) || !reFind( "^/dev/", text( disk.shrink, "device" ) ) || !isNumeric( disk.shrink.to_bytes ?: "" ) || disk.shrink.to_bytes <= 0 ) errors.append( "disk.shrink needs a device and to_bytes" );
+			if ( !isStruct( disk.shrink ) || !reFind( "^/dev/", text( disk.shrink, "device" ) ) || !isNumeric( disk.shrink.to_bytes ?: "" ) || disk.shrink.to_bytes <= 0 )
+				errors.append( "disk.shrink needs a device and to_bytes" );
 		}
-		if ( disk.mode == "manual" && ( !isArray( disk.partitions ?: "" ) || !disk.partitions.len() ) ) errors.append( "disk.partitions lists the partitions in manual mode" );
-		if ( !isArray( disk.partitions ?: "" ) ) disk.partitions = [];
-		if ( disk.mode == "manual" ) errors.append( manualErrors( disk.partitions ), true );
+		if ( disk.mode == "manual" && ( !isArray( disk.partitions ?: "" ) || !disk.partitions.len() ) )
+			errors.append( "disk.partitions lists the partitions in manual mode" );
+		if ( !isArray( disk.partitions ?: "" ) )
+			disk.partitions = [];
+		if ( disk.mode == "manual" )
+			errors.append( manualErrors( disk.partitions ), true );
 		a.disk = disk;
 
 		var enc = isStruct( a.encryption ?: "" ) ? a.encryption : {};
-		if ( !structKeyExists( enc, "enabled" ) ) enc.enabled = true;
-		if ( !isBoolean( enc.enabled ) ) errors.append( "encryption.enabled must be true or false" );
-		if ( !structKeyExists( enc, "recovery_key" ) ) enc.recovery_key = true;
-		if ( !isArray( enc.unlock ?: "" ) ) enc.unlock = [ "passphrase" ];
-		for ( var u in enc.unlock ) if ( !isSimpleValue( u ) || !listFind( "passphrase,tpm2,fido2", u ) ) errors.append( "encryption.unlock takes passphrase, tpm2 and fido2" );
+		if ( !structKeyExists( enc, "enabled" ) )
+			enc.enabled = true;
+		if ( !isBoolean( enc.enabled ) )
+			errors.append( "encryption.enabled must be true or false" );
+		if ( !structKeyExists( enc, "recovery_key" ) )
+			enc.recovery_key = true;
+		if ( !isArray( enc.unlock ?: "" ) )
+			enc.unlock = [ "passphrase" ];
+		for ( var u in enc.unlock )
+			if ( !isSimpleValue( u ) || !listFind( "passphrase,tpm2,fido2", u ) )
+				errors.append( "encryption.unlock takes passphrase, tpm2 and fido2" );
 		if ( isBoolean( enc.enabled ) && enc.enabled ) {
-			if ( !arrayFind( enc.unlock, "passphrase" ) ) errors.append( "encryption.unlock must include passphrase (the way back in when the TPM or key is not there)" );
-			if ( !isSecretPath( text( enc, "passphrase_file" ) ) ) errors.append( "encryption.passphrase_file must be a file under " & variables.SECRET_DIR );
+			if ( !arrayFind( enc.unlock, "passphrase" ) )
+				errors.append( "encryption.unlock must include passphrase (the way back in when the TPM or key is not there)" );
+			if ( !isSecretPath( text( enc, "passphrase_file" ) ) )
+				errors.append( "encryption.passphrase_file must be a file under " & variables.SECRET_DIR );
 		}
 		a.encryption = enc;
 
 		var account = isStruct( a.account ?: "" ) ? a.account : {};
-		if ( !reFind( "^[a-z_][a-z0-9_-]{0,31}$", text( account, "user" ) ) || listFind( "root,bin,daemon,nobody", text( account, "user" ) ) ) errors.append( "account.user must be a lower-case user name (not root)" );
-		if ( !len( text( account, "name" ) ) ) account.name = text( account, "user" );
-		if ( !isSecretPath( text( account, "password_file" ) ) ) errors.append( "account.password_file must be a file under " & variables.SECRET_DIR );
+		if ( !reFind( "^[a-z_][a-z0-9_-]{0,31}$", text( account, "user" ) ) || listFind( "root,bin,daemon,nobody", text( account, "user" ) ) )
+			errors.append( "account.user must be a lower-case user name (not root)" );
+		if ( !len( text( account, "name" ) ) )
+			account.name = text( account, "user" );
+		if ( !isSecretPath( text( account, "password_file" ) ) )
+			errors.append( "account.password_file must be a file under " & variables.SECRET_DIR );
 		a.account = account;
 
 		var locale = isStruct( a.locale ?: "" ) ? a.locale : {};
-		if ( !len( text( locale, "language" ) ) ) locale.language = "en_US.UTF-8";
-		if ( !len( text( locale, "keyboard" ) ) ) locale.keyboard = "us";
-		if ( !len( text( locale, "timezone" ) ) ) locale.timezone = "UTC";
-		if ( !reFind( "^[A-Za-z_]+(\.UTF-8)?(@[A-Za-z0-9]+)?$", text( locale, "language" ) ) ) errors.append( "locale.language looks like en_US.UTF-8" );
-		if ( !reFind( "^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*$", text( locale, "timezone" ) ) ) errors.append( "locale.timezone looks like America/Chicago" );
+		if ( !len( text( locale, "language" ) ) )
+			locale.language = "en_US.UTF-8";
+		if ( !len( text( locale, "keyboard" ) ) )
+			locale.keyboard = "us";
+		if ( !len( text( locale, "timezone" ) ) )
+			locale.timezone = "UTC";
+		if ( !reFind( "^[A-Za-z_]+(\.UTF-8)?(@[A-Za-z0-9]+)?$", text( locale, "language" ) ) )
+			errors.append( "locale.language looks like en_US.UTF-8" );
+		if ( !reFind( "^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*$", text( locale, "timezone" ) ) )
+			errors.append( "locale.timezone looks like America/Chicago" );
 		a.locale = locale;
 
-		if ( !len( text( a, "hostname" ) ) ) a.hostname = "bxos";
-		if ( !reFind( "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$", text( a, "hostname" ) ) ) errors.append( "hostname takes lower-case letters, digits and dashes" );
-		if ( !len( text( a, "profile" ) ) ) a.profile = "auto";
-		if ( !arrayFind( variables.PROFILES, text( a, "profile" ) ) ) errors.append( "profile must be auto or one of " & variables.PROFILES.toList( ", " ) );
+		if ( !len( text( a, "hostname" ) ) )
+			a.hostname = "bxos";
+		if ( !reFind( "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$", text( a, "hostname" ) ) )
+			errors.append( "hostname takes lower-case letters, digits and dashes" );
+		if ( !len( text( a, "profile" ) ) )
+			a.profile = "auto";
+		if ( !arrayFind( variables.PROFILES, text( a, "profile" ) ) )
+			errors.append( "profile must be auto or one of " & variables.PROFILES.toList( ", " ) );
 		var v2 = isNumeric( version ) && version == 2;
 		for ( var k in [ "extras", "accessibility", "offline" ] ) {
-			if ( !v2 && structKeyExists( a, k ) ) errors.append( k & " needs version 2" );
+			if ( !v2 && structKeyExists( a, k ) )
+				errors.append( k & " needs version 2" );
 		}
 		a.extras = extrasOf( v2 ? ( a.extras ?: {} ) : {}, errors );
 		a.accessibility = accessibilityOf( v2 ? ( a.accessibility ?: {} ) : {}, errors );
-		if ( !structKeyExists( a, "offline" ) || !v2 ) a.offline = false;
-		if ( !isBoolean( a.offline ) ) errors.append( "offline must be true or false" );
+		if ( !structKeyExists( a, "offline" ) || !v2 )
+			a.offline = false;
+		if ( !isBoolean( a.offline ) )
+			errors.append( "offline must be true or false" );
 		return { ok: !errors.len(), answers: a, errors: errors };
 	}
 
@@ -211,15 +260,20 @@ class extends="bxos.core.BaseModel" {
 		}
 		var g = arguments.given;
 		if ( structKeyExists( g, "fingerprint" ) ) {
-			if ( isBoolean( g.fingerprint ) ) e.fingerprint = g.fingerprint;
-			else arguments.errors.append( "extras.fingerprint must be true or false" );
+			if ( isBoolean( g.fingerprint ) )
+				e.fingerprint = g.fingerprint;
+			else
+				arguments.errors.append( "extras.fingerprint must be true or false" );
 		}
 		e.local_ai = isNull( g.local_ai ) ? "" : text( g, "local_ai" );
-		if ( len( e.local_ai ) && !reFind( "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$", e.local_ai ) ) arguments.errors.append( "extras.local_ai must be a model id such as llama3.2:3b, or null" );
+		if ( len( e.local_ai ) && !reFind( "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$", e.local_ai ) )
+			arguments.errors.append( "extras.local_ai must be a model id such as llama3.2:3b, or null" );
 		e.security_profile = isNull( g.security_profile ) ? "" : text( g, "security_profile" );
-		if ( len( e.security_profile ) && !arrayFind( variables.SECURITY_PROFILES, e.security_profile ) ) arguments.errors.append( "extras.security_profile must be " & variables.SECURITY_PROFILES.toList( ", " ) & ", or null" );
+		if ( len( e.security_profile ) && !arrayFind( variables.SECURITY_PROFILES, e.security_profile ) )
+			arguments.errors.append( "extras.security_profile must be " & variables.SECURITY_PROFILES.toList( ", " ) & ", or null" );
 		e.policy_file = isNull( g.policy_file ) ? "" : text( g, "policy_file" );
-		if ( len( e.policy_file ) && !isSecretPath( e.policy_file ) ) arguments.errors.append( "extras.policy_file must be a file under " & variables.SECRET_DIR & ", or null" );
+		if ( len( e.policy_file ) && !isSecretPath( e.policy_file ) )
+			arguments.errors.append( "extras.policy_file must be a file under " & variables.SECRET_DIR & ", or null" );
 		return e;
 	}
 
@@ -239,21 +293,30 @@ class extends="bxos.core.BaseModel" {
 		}
 		var g = arguments.given;
 		if ( structKeyExists( g, "text_size" ) ) {
-			if ( isNumeric( g.text_size ) && listFind( "100,125,150", g.text_size ) ) x.text_size = int( g.text_size );
-			else arguments.errors.append( "accessibility.text_size must be 100, 125 or 150" );
+			if ( isNumeric( g.text_size ) && listFind( "100,125,150", g.text_size ) )
+				x.text_size = int( g.text_size );
+			else
+				arguments.errors.append( "accessibility.text_size must be 100, 125 or 150" );
 		}
 		if ( structKeyExists( g, "pointer_size" ) ) {
-			if ( isNumeric( g.pointer_size ) && listFind( "24,32,48", g.pointer_size ) ) x.pointer_size = int( g.pointer_size );
-			else arguments.errors.append( "accessibility.pointer_size must be 24, 32 or 48" );
+			if ( isNumeric( g.pointer_size ) && listFind( "24,32,48", g.pointer_size ) )
+				x.pointer_size = int( g.pointer_size );
+			else
+				arguments.errors.append( "accessibility.pointer_size must be 24, 32 or 48" );
 		}
 		if ( structKeyExists( g, "contrast" ) ) {
-			if ( listFind( "off,dark,light,colorblind", text( g, "contrast" ) ) ) x.contrast = text( g, "contrast" );
-			else arguments.errors.append( "accessibility.contrast must be off, dark, light or colorblind" );
+			if ( listFind( "off,dark,light,colorblind", text( g, "contrast" ) ) )
+				x.contrast = text( g, "contrast" );
+			else
+				arguments.errors.append( "accessibility.contrast must be off, dark, light or colorblind" );
 		}
 		for ( var k in [ "reduce_motion", "zoom", "screen_reader", "keyboard" ] ) {
-			if ( !structKeyExists( g, k ) ) continue;
-			if ( isBoolean( g[ k ] ) ) x[ k ] = g[ k ];
-			else arguments.errors.append( "accessibility." & k & " must be true or false" );
+			if ( !structKeyExists( g, k ) )
+				continue;
+			if ( isBoolean( g[ k ] ) )
+				x[ k ] = g[ k ];
+			else
+				arguments.errors.append( "accessibility." & k & " must be true or false" );
 		}
 		return x;
 	}
@@ -269,7 +332,8 @@ class extends="bxos.core.BaseModel" {
 		var m = reFind( "^([a-z_]+(\.[a-z_]+|\[[0-9]+\])*)[ :.]", arguments.message, 1, true );
 		if ( m.pos[ 1 ] ) {
 			var f = mid( arguments.message, m.pos[ 2 ], m.len[ 2 ] );
-			if ( arrayFind( variables.FIELDS, reReplace( f, "[.\[].*$", "" ) ) ) return { field: f, message: arguments.message };
+			if ( arrayFind( variables.FIELDS, reReplace( f, "[.\[].*$", "" ) ) )
+				return { field: f, message: arguments.message };
 		}
 		return { field: "", message: arguments.message };
 	}
@@ -283,9 +347,14 @@ class extends="bxos.core.BaseModel" {
 	 */
 	function checkCommand( required string path ) {
 		var r = read( arguments.path );
-		var errs = r.errors.map( function( e ) { return fieldOf( e ); } );
-		if ( r.ok ) return variables.out.say( "ok", { ok: true, errors: [] }, false, [ "The answers are good." ] );
-		var lines = errs.map( function( e ) { return "error: " & e.message; } );
+		var errs = r.errors.map( function( e ) {
+			return fieldOf( e );
+		} );
+		if ( r.ok )
+			return variables.out.say( "ok", { ok: true, errors: [] }, false, [ "The answers are good." ] );
+		var lines = errs.map( function( e ) {
+			return "error: " & e.message;
+		} );
 		return variables.out.say( "usage", { ok: false, errors: errs }, false, lines );
 	}
 }

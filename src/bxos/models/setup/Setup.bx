@@ -41,9 +41,11 @@ class extends="bxos.core.BaseModel" {
 	 */
 	function osId() {
 		var file = new bxos.util.Env().named( "osRelease", "/etc/os-release" );
-		if ( !fileExists( file ) ) return "";
+		if ( !fileExists( file ) )
+			return "";
 		for ( var line in listToArray( fileRead( file ), char( 10 ) ) ) {
-			if ( left( line, 3 ) == "ID=" ) return lCase( replace( replace( mid( line, 4, len( line ) ), '"', "", "all" ), "'", "", "all" ) );
+			if ( left( line, 3 ) == "ID=" )
+				return lCase( replace( replace( mid( line, 4, len( line ) ), """", "", "all" ), "'", "", "all" ) );
 		}
 		return "";
 	}
@@ -64,8 +66,14 @@ class extends="bxos.core.BaseModel" {
 	 */
 	function hyprlandResumeAdded() {
 		var file = hyprlandStateFile();
-		if ( !fileExists( file ) ) return false;
-		try { var text = fileRead( file ); return ( jsonDeserialize( text ).bluetoothResume ?: false ) == true; } catch ( any e ) { return false; }
+		if ( !fileExists( file ) )
+			return false;
+		try {
+			var text = fileRead( file );
+			return ( jsonDeserialize( text ).bluetoothResume ?: false ) == true;
+		} catch ( any e ) {
+			return false;
+		}
 	}
 
 	/**
@@ -87,9 +95,10 @@ class extends="bxos.core.BaseModel" {
 	 * @return The version text from `node --version`, or "" when there is no nvm.sh or node does not answer.
 	 */
 	function nodeVersion( nvmDir ) {
-		if ( !fileExists( arguments.nvmDir & "/nvm.sh" ) ) return "";
+		if ( !fileExists( arguments.nvmDir & "/nvm.sh" ) )
+			return "";
 		try {
-			var r = variables.inst.proc().exec( [ "env", "NVM_DIR=" & arguments.nvmDir, "bash", "-c", '. "$NVM_DIR/nvm.sh" >/dev/null 2>&1; node --version' ], 30 );
+			var r = variables.inst.proc().exec( [ "env", "NVM_DIR=" & arguments.nvmDir, "bash", "-c", ". ""$NVM_DIR/nvm.sh"" >/dev/null 2>&1; node --version" ], 30 );
 			return r.exitCode == 0 ? trim( r.output ) : "";
 		} catch ( any e ) {
 			return "";
@@ -105,7 +114,8 @@ class extends="bxos.core.BaseModel" {
 	 */
 	function syncFacts() {
 		var none = { syncStale: false, syncWarnOnly: false, syncReason: "", syncFix: "" };
-		if ( variables.pacman.tool() != "pacman" ) return none;
+		if ( variables.pacman.tool() != "pacman" )
+			return none;
 		var s = variables.pacman.syncState();
 		return { syncStale: s.stale, syncWarnOnly: s.warnOnly, syncReason: s.reason, syncFix: s.fix };
 	}
@@ -126,9 +136,12 @@ class extends="bxos.core.BaseModel" {
 	 */
 	function sessionFiles() {
 		var dir = sessionInstallDir();
-		if ( !directoryExists( dir ) ) return [];
+		if ( !directoryExists( dir ) )
+			return [];
 		var out = [];
-		for ( var f in directoryList( dir, false, "name" ) ) if ( reFind( "\.desktop$", f ) ) out.append( f );
+		for ( var f in directoryList( dir, false, "name" ) )
+			if ( reFind( "\.desktop$", f ) )
+				out.append( f );
 		return out;
 	}
 
@@ -140,17 +153,26 @@ class extends="bxos.core.BaseModel" {
 	 */
 	function originalSessionFile() {
 		var raw = new bxos.util.Desktop().raw();
-		if ( !len( raw ) ) return "";
+		if ( !len( raw ) )
+			return "";
 		var desktops = listToArray( lCase( raw ), ":" );
 		for ( var f in sessionFiles() ) {
-			if ( f == "bxos.desktop" ) continue;
+			if ( f == "bxos.desktop" )
+				continue;
 			var names = "";
 			try {
 				for ( var line in listToArray( fileRead( sessionInstallDir() & "/" & f ), char( 10 ) ) ) {
-					if ( left( line, 12 ) == "DesktopNames" ) { names = lCase( trim( mid( line, 14, len( line ) ) ) ); break; }
+					if ( left( line, 12 ) == "DesktopNames" ) {
+						names = lCase( trim( mid( line, 14, len( line ) ) ) );
+						break;
+					}
 				}
-			} catch ( any e ) { continue; }
-			for ( var d in desktops ) if ( len( trim( d ) ) && listFindNoCase( names, trim( d ), ";" ) ) return f;
+			} catch ( any e ) {
+				continue;
+			}
+			for ( var d in desktops )
+				if ( len( trim( d ) ) && listFindNoCase( names, trim( d ), ";" ) )
+					return f;
 		}
 		return "";
 	}
@@ -163,36 +185,7 @@ class extends="bxos.core.BaseModel" {
 	function facts() {
 		var nvmDir = new bxos.util.Env().named( "nvmDir", new bxos.util.Env().named( "home", "" ) & "/.nvm" );
 		var sync = syncFacts();
-		return {
-			syncStale: sync.syncStale, syncWarnOnly: sync.syncWarnOnly, syncReason: sync.syncReason, syncFix: sync.syncFix,
-			nvmDir: nvmDir,
-			hasNvm: fileExists( nvmDir & "/nvm.sh" ),
-			nodeVersion: nodeVersion( nvmDir ),
-			hasCurl: variables.inst.hasCommand( "curl" ),
-			os: osId(),
-			osLike: new bxos.util.Distro().release().ID_LIKE ?: "",
-			arch: trim( variables.inst.proc().exec( [ "uname", "-m" ], 10 ).output ),
-			hasPacman: variables.pacman.available(),
-			hyprlandAdded: hyprlandAdded(),
-			hyprlandResumeAdded: hyprlandResumeAdded(),
-			bluetoothResume: new bxos.models.bluetooth.BluetoothResume().state().current,
-			bluetoothResumeOurs: new bxos.models.bluetooth.BluetoothResume().state().ours,
-			bluetoothEnabled: new bxos.util.Systemd( variables.inst.runner() ).enabled( new bxos.models.setup.SetupPlan().bluetoothUnit() ),
-			systemdRunning: new bxos.util.Systemd( variables.inst.runner() ).running(),
-			isRoot: variables.inst.isRoot(),
-			hasSudo: variables.inst.hasCommand( "sudo" ),
-			desktop: new bxos.util.Desktop().raw(),
-			sessionType: new bxos.util.Desktop().session(),
-			sessionFiles: sessionFiles(),
-			keepSession: originalSessionFile(),
-			installed: new bxos.models.install.Packages( {} ).installedNames(),
-			user: new bxos.util.Env().user(),
-			loginShell: new bxos.util.Env().named( "shell", "" ),
-			hasYay: variables.aur.available(),
-			groups: listToArray( trim( variables.inst.proc().exec( [ "id", "-nG" ], 10 ).output ), " " ),
-			udevRule: fileExists( new bxos.models.setup.SetupPlan().udevRulePath() ),
-			workDir: reReplace( getTempDirectory(), "/+$", "" ) & "/bxos-setup-" & left( createUUID(), 8 )
-		};
+		return { syncStale: sync.syncStale, syncWarnOnly: sync.syncWarnOnly, syncReason: sync.syncReason, syncFix: sync.syncFix, nvmDir: nvmDir, hasNvm: fileExists( nvmDir & "/nvm.sh" ), nodeVersion: nodeVersion( nvmDir ), hasCurl: variables.inst.hasCommand( "curl" ), os: osId(), osLike: new bxos.util.Distro().release().ID_LIKE ?: "", arch: trim( variables.inst.proc().exec( [ "uname", "-m" ], 10 ).output ), hasPacman: variables.pacman.available(), hyprlandAdded: hyprlandAdded(), hyprlandResumeAdded: hyprlandResumeAdded(), bluetoothResume: new bxos.models.bluetooth.BluetoothResume().state().current, bluetoothResumeOurs: new bxos.models.bluetooth.BluetoothResume().state().ours, bluetoothEnabled: new bxos.util.Systemd( variables.inst.runner() ).enabled( new bxos.models.setup.SetupPlan().bluetoothUnit() ), systemdRunning: new bxos.util.Systemd( variables.inst.runner() ).running(), isRoot: variables.inst.isRoot(), hasSudo: variables.inst.hasCommand( "sudo" ), desktop: new bxos.util.Desktop().raw(), sessionType: new bxos.util.Desktop().session(), sessionFiles: sessionFiles(), keepSession: originalSessionFile(), installed: new bxos.models.install.Packages( {} ).installedNames(), user: new bxos.util.Env().user(), loginShell: new bxos.util.Env().named( "shell", "" ), hasYay: variables.aur.available(), groups: listToArray( trim( variables.inst.proc().exec( [ "id", "-nG" ], 10 ).output ), " " ), udevRule: fileExists( new bxos.models.setup.SetupPlan().udevRulePath() ), workDir: reReplace( getTempDirectory(), "/+$", "" ) & "/bxos-setup-" & left( createUUID(), 8 ) };
 	}
 
 	/**
@@ -286,7 +279,9 @@ class extends="bxos.core.BaseModel" {
 		var exit = execute( "setup hyprland", plan, f, yes, dryRun, quiet );
 		if ( succeeded( exit ) && yes && !dryRun && ( plan.added.len() || plan.resumeAdded ) ) {
 			var merged = hyprlandAdded();
-			for ( var p in plan.added ) if ( !arrayFind( merged, p ) ) merged.append( p );
+			for ( var p in plan.added )
+				if ( !arrayFind( merged, p ) )
+					merged.append( p );
 			new bxos.models.config.ConfigService().writeAtomic( hyprlandStateFile(), jsonSerialize( { packages: merged, bluetoothResume: plan.resumeAdded || hyprlandResumeAdded(), time: now() & "" } ), "600" );
 		}
 		return exit;
@@ -304,7 +299,8 @@ class extends="bxos.core.BaseModel" {
 	function undoHyprland( yes, dryRun, quiet = false ) {
 		var f = facts();
 		var exit = execute( "setup undo hyprland", new bxos.models.setup.SetupPlan().undoHyprland( f ), f, yes, dryRun, quiet );
-		if ( succeeded( exit ) && yes && !dryRun && fileExists( hyprlandStateFile() ) ) fileDelete( hyprlandStateFile() );
+		if ( succeeded( exit ) && yes && !dryRun && fileExists( hyprlandStateFile() ) )
+			fileDelete( hyprlandStateFile() );
 		return exit;
 	}
 
@@ -333,9 +329,12 @@ class extends="bxos.core.BaseModel" {
 		var exit = execute( "setup xremap", plan, f, yes, dryRun, quiet );
 		if ( succeeded( exit ) && yes && !dryRun && plan.steps.len() ) {
 			var old = new bxos.util.JsonStore().load( xremapStateFile(), { package: "", group: false, udev: false } );
-			if ( len( plan.added.package ) ) old.package = plan.added.package;
-			if ( plan.added.group ) old.group = true;
-			if ( plan.added.udev ) old.udev = true;
+			if ( len( plan.added.package ) )
+				old.package = plan.added.package;
+			if ( plan.added.group )
+				old.group = true;
+			if ( plan.added.udev )
+				old.udev = true;
 			new bxos.models.config.ConfigService().writeAtomic( xremapStateFile(), jsonSerialize( old ), "600" );
 		}
 		return exit;
@@ -354,7 +353,8 @@ class extends="bxos.core.BaseModel" {
 		var f = facts();
 		var state = new bxos.util.JsonStore().load( xremapStateFile(), {} );
 		var exit = execute( "setup undo xremap", new bxos.models.setup.SetupPlan().undoXremap( f, state ), f, yes, dryRun, quiet );
-		if ( succeeded( exit ) && yes && !dryRun && fileExists( xremapStateFile() ) ) fileDelete( xremapStateFile() );
+		if ( succeeded( exit ) && yes && !dryRun && fileExists( xremapStateFile() ) )
+			fileDelete( xremapStateFile() );
 		return exit;
 	}
 
@@ -367,7 +367,9 @@ class extends="bxos.core.BaseModel" {
 		// in this distribution's spelling (fd-find on Debian; a package it does not need is left out)
 		var wanted = variables.pacman.pkgs( new bxos.models.setup.SetupPlan().hyprlandPackages() );
 		var have = new bxos.models.install.Packages( {} ).installedNames();
-		var present = wanted.filter( function( p ) { return structKeyExists( have, p ); } );
+		var present = wanted.filter( function( p ) {
+			return structKeyExists( have, p );
+		} );
 		var data = { hyprland: { installed: present.len(), wanted: wanted.len(), complete: present.len() == wanted.len() } };
 		return variables.out.say( "ok", data, false, [ "BxOS shell: " & data.hyprland.installed & " of " & data.hyprland.wanted & " packages installed" ] );
 	}
@@ -392,97 +394,159 @@ class extends="bxos.core.BaseModel" {
 		var data = { target: plan.target, errors: plan.errors, warnings: plan.warnings, notes: plan.notes, steps: plan.steps, done: [], failed: [], skipped: [] };
 		if ( plan.errors.len() ) {
 			var errorLines = [];
-			for ( var e in plan.errors ) errorLines.append( "error: " & e );
+			for ( var e in plan.errors )
+				errorLines.append( "error: " & e );
 			return variables.out.say( "precondition", data, false, errorLines );
 		}
 		// the systemd steps cannot run where systemd is not the running init (a container, a chroot): they are skipped with the reason, not failed
 		var noSystemd = structKeyExists( facts, "systemdRunning" ) && !facts.systemdRunning;
-		if ( noSystemd && plan.steps.filter( function( st ) { return st.kind == "systemd"; } ).len() ) plan.warnings.append( "systemd is not running here (no /run/systemd/system): the systemd steps are skipped" );
+		if (
+			noSystemd &&
+				plan.steps.filter( function( st ) {
+					return st.kind == "systemd";
+				} ).len()
+		)
+			plan.warnings.append( "systemd is not running here (no /run/systemd/system): the systemd steps are skipped" );
 		if ( !yes || dryRun ) {
 			var planLines = [ new bxos.util.Mutation().banner( dryRun ) & command & ", " & plan.steps.len() & " steps" ];
-			for ( var w in plan.warnings ) planLines.append( "  warning: " & w );
+			for ( var w in plan.warnings )
+				planLines.append( "  warning: " & w );
 			for ( var s in plan.steps ) {
 				planLines.append( "  " & s.id & ": " & s.title );
-				for ( var c in s.commands ) planLines.append( "    " & c.toList( " " ) );
+				for ( var c in s.commands )
+					planLines.append( "    " & c.toList( " " ) );
 			}
-			for ( var n in plan.notes ) planLines.append( "  note: " & n );
+			for ( var n in plan.notes )
+				planLines.append( "  note: " & n );
 			planLines.append( new bxos.util.Mutation().footer( dryRun ) );
 			return variables.out.say( dryRun ? 0 : 2, data, false, planLines, dryRun );
 		}
 		var lines = [];
 		// what the config service said while it wrote the files (printed before the step lines, as when it printed them itself)
 		var shown = [];
-		var stopped = false; var firstKind = "";
+		var stopped = false;
+		var firstKind = "";
 		for ( var step in plan.steps ) {
-			if ( stopped ) { data.skipped.append( { id: step.id, reason: "an earlier step failed" } ); continue; }
-			if ( noSystemd && step.kind == "systemd" ) { data.skipped.append( { id: step.id, reason: "systemd is not running here (no /run/systemd/system); on a real system run: " & step.commands[ 1 ].toList( " " ) } ); continue; }
+			if ( stopped ) {
+				data.skipped.append( { id: step.id, reason: "an earlier step failed" } );
+				continue;
+			}
+			if ( noSystemd && step.kind == "systemd" ) {
+				data.skipped.append( { id: step.id, reason: "systemd is not running here (no /run/systemd/system); on a real system run: " & step.commands[ 1 ].toList( " " ) } );
+				continue;
+			}
 			var problem = "";
 			var detail = "";
 			var failedCmd = [];
 			// a repository step may need a file of its own first (a sources file that sudo then installs)
 			if ( structKeyExists( step, "writeFirst" ) ) {
-				try { directoryCreate( getDirectoryFromPath( step.writeFirst.path ), true, true ); fileWrite( step.writeFirst.path, step.writeFirst.content ); } catch ( any e ) { problem = "failed: " & e.message; }
+				try {
+					directoryCreate( getDirectoryFromPath( step.writeFirst.path ), true, true );
+					fileWrite( step.writeFirst.path, step.writeFirst.content );
+				} catch ( any e ) {
+					problem = "failed: " & e.message;
+				}
 			}
-			if ( step.kind == "keys" && succeeded( new bxos.models.keys.KeysService( variables.inst.runner(), arguments.quiet ).apply( true, false, false ) ) == false ) problem = "failed";
+			if ( step.kind == "keys" && succeeded( new bxos.models.keys.KeysService( variables.inst.runner(), arguments.quiet ).apply( true, false, false ) ) == false )
+				problem = "failed";
 			if ( step.kind == "assets" ) {
-				try { new bxos.models.assets.Assets( variables.inst.runner() ).writeMissing(); } catch ( any e ) { problem = "failed: " & e.message; }
+				try {
+					new bxos.models.assets.Assets( variables.inst.runner() ).writeMissing();
+				} catch ( any e ) {
+					problem = "failed: " & e.message;
+				}
 			}
 			if ( step.kind == "shell" ) {
 				var shellConfig = new bxos.models.shell.ShellConfig( arguments.quiet );
 				var sh = shellConfig.apply( step.shell );
-				for ( var shellLine in shellConfig.progressLines() ) shown.append( shellLine );
-				if ( sh.failed.len() ) problem = "failed (" & sh.failed.toList( ", " ) & ")";
-				else lines.append( "shell config: wrote " & ( sh.written.len() ? sh.written.toList( ", " ) : "nothing" ) & "; kept " & ( sh.kept.len() ? sh.kept.toList( ", " ) : "nothing" ) );
+				for ( var shellLine in shellConfig.progressLines() )
+					shown.append( shellLine );
+				if ( sh.failed.len() )
+					problem = "failed (" & sh.failed.toList( ", " ) & ")";
+				else
+					lines.append( "shell config: wrote " & ( sh.written.len() ? sh.written.toList( ", " ) : "nothing" ) & "; kept " & ( sh.kept.len() ? sh.kept.toList( ", " ) : "nothing" ) );
 			}
 			if ( step.kind == "path" ) {
 				var pathSetup = new bxos.models.shell.PathSetup( arguments.quiet );
 				var pa = pathSetup.apply();
-				for ( var pathLine in pathSetup.progressLines() ) shown.append( pathLine );
-				if ( pa.failed.len() ) problem = "failed (" & pa.failed.toList( ", " ) & ")";
-				else lines.append( "PATH: wrote " & ( pa.written.len() ? pa.written.toList( ", " ) : "nothing" ) & "; kept " & ( pa.kept.len() ? pa.kept.toList( ", " ) : "nothing" ) );
+				for ( var pathLine in pathSetup.progressLines() )
+					shown.append( pathLine );
+				if ( pa.failed.len() )
+					problem = "failed (" & pa.failed.toList( ", " ) & ")";
+				else
+					lines.append( "PATH: wrote " & ( pa.written.len() ? pa.written.toList( ", " ) : "nothing" ) & "; kept " & ( pa.kept.len() ? pa.kept.toList( ", " ) : "nothing" ) );
 			}
 			if ( step.kind == "terminal" ) {
 				var terminalConfig = new bxos.models.shell.TerminalConfig( arguments.quiet );
 				var tr = terminalConfig.apply( step.terminals );
-				for ( var terminalLine in terminalConfig.progressLines() ) shown.append( terminalLine );
-				if ( tr.failed.len() ) problem = "failed (" & tr.failed.toList( ", " ) & ")";
-				else lines.append( "terminal configs: wrote " & ( tr.written.len() ? tr.written.toList( ", " ) : "nothing" ) & "; kept " & ( tr.kept.len() ? tr.kept.toList( ", " ) : "nothing" ) );
+				for ( var terminalLine in terminalConfig.progressLines() )
+					shown.append( terminalLine );
+				if ( tr.failed.len() )
+					problem = "failed (" & tr.failed.toList( ", " ) & ")";
+				else
+					lines.append( "terminal configs: wrote " & ( tr.written.len() ? tr.written.toList( ", " ) : "nothing" ) & "; kept " & ( tr.kept.len() ? tr.kept.toList( ", " ) : "nothing" ) );
 			}
 			if ( step.kind == "starter" ) {
 				var starterConfig = new bxos.models.install.Starter( arguments.quiet, structKeyExists( step, "opts" ) ? step.opts : {} );
 				var st = starterConfig.apply();
-				for ( var starterLine in starterConfig.progressLines() ) shown.append( starterLine );
-				if ( st.failed.len() ) problem = "failed (" & st.failed.toList( ", " ) & ")";
-				else lines.append( "starter configs: wrote " & ( st.written.len() ? st.written.toList( ", " ) : "nothing" ) & "; kept " & ( st.kept.len() ? st.kept.toList( ", " ) : "nothing" ) );
+				for ( var starterLine in starterConfig.progressLines() )
+					shown.append( starterLine );
+				if ( st.failed.len() )
+					problem = "failed (" & st.failed.toList( ", " ) & ")";
+				else
+					lines.append( "starter configs: wrote " & ( st.written.len() ? st.written.toList( ", " ) : "nothing" ) & "; kept " & ( st.kept.len() ? st.kept.toList( ", " ) : "nothing" ) );
 			}
 			for ( var cmd in step.commands ) {
-				if ( len( problem ) ) continue;
+				if ( len( problem ) )
+					continue;
 				var r = variables.inst.proc().exec( cmd, 1800 );
-				if ( r.timeout ) problem = "timed out";
-				else if ( r.exitCode != 0 ) { problem = "failed (exit " & r.exitCode & ")"; detail = variables.inst.proc().why( r ); }
-				if ( len( problem ) ) failedCmd = cmd;
+				if ( r.timeout )
+					problem = "timed out";
+				else if ( r.exitCode != 0 ) {
+					problem = "failed (exit " & r.exitCode & ")";
+					detail = variables.inst.proc().why( r );
+				}
+				if ( len( problem ) )
+					failedCmd = cmd;
 			}
 			if ( len( problem ) ) {
 				var bad = { id: step.id, error: step.title & " " & problem };
 				// the real error text (the last lines of what the command printed), in the text output and in --json
-				if ( len( detail ) ) bad.output = detail;
-				if ( failedCmd.len() ) bad.command = failedCmd.toList( " " );
+				if ( len( detail ) )
+					bad.output = detail;
+				if ( failedCmd.len() )
+					bad.command = failedCmd.toList( " " );
 				data.failed.append( bad );
-				stopped = true; firstKind = step.kind;
-			}
-			else data.done.append( { id: step.id } );
+				stopped = true;
+				firstKind = step.kind;
+			} else
+				data.done.append( { id: step.id } );
 		}
-		if ( directoryExists( facts.workDir ) ) { try { directoryDelete( facts.workDir, true ); } catch ( any e ) {} }
+		if ( directoryExists( facts.workDir ) ) {
+			try {
+				directoryDelete( facts.workDir, true );
+			} catch ( any e ) {
+
+			}
+		}
 		var exit = !data.failed.len() ? 0 : ( data.done.len() ? 7 : ( firstKind == "pacman" ? 5 : 6 ) );
-		for ( var d in data.done ) lines.append( "Done: " & d.id );
+		for ( var d in data.done )
+			lines.append( "Done: " & d.id );
 		for ( var f in data.failed ) {
 			lines.append( "Failed: " & f.id & ": " & f.error );
-			if ( structKeyExists( f, "command" ) ) lines.append( "  command: " & f.command );
-			if ( structKeyExists( f, "output" ) ) for ( var ol in new bxos.util.Text().lines( f.output ) ) lines.append( "  | " & ol );
+			if ( structKeyExists( f, "command" ) )
+				lines.append( "  command: " & f.command );
+			if ( structKeyExists( f, "output" ) )
+				for ( var ol in new bxos.util.Text().lines( f.output ) )
+					lines.append( "  | " & ol );
 		}
-		for ( var k in data.skipped ) lines.append( "Skipped: " & k.id & " (" & k.reason & ")" );
-		if ( !data.failed.len() ) for ( var n in plan.notes ) lines.append( "Note: " & n );
-		for ( var stepLine in lines ) shown.append( stepLine );
+		for ( var k in data.skipped )
+			lines.append( "Skipped: " & k.id & " (" & k.reason & ")" );
+		if ( !data.failed.len() )
+			for ( var n in plan.notes )
+				lines.append( "Note: " & n );
+		for ( var stepLine in lines )
+			shown.append( stepLine );
 		return variables.out.say( exit, data, false, shown );
 	}
 }
