@@ -645,7 +645,7 @@ Whether this is the BxOS live system, whether an install is running, and the med
 ```text
 bxos live [status] [--json]
 bxos live welcome [--boot] [--json]
-bxos live install [--json]
+bxos live install [--page=ID] [--demo] [--cycle=SECONDS] [--json]
 bxos live home --target=DIR [--wallpapers=DIR] [--json]
 ```
 

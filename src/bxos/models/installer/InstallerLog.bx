@@ -1,7 +1,11 @@
 /**
- * `bxos installer log [--save=DIR]`: where the install log is, or a copy of the logs in another folder (COMMAND-CONTRACT 13.89).
+ * `bxos installer log [--save=DIR]`: where the install log is, or a copy of the logs in another folder (COMMAND-CONTRACT 13.89); and
+ * `bxos installer recovery-key [--qr=FILE]`: the recovery key the last install made, for the Done page.
  *
  *   { path, exists, size_bytes, saved_to, files }
+ *   { present, file, key, qr }
+ *
+ * What these write goes to the user who ran sudo (SUDO_UID, SUDO_GID): the installer pages run them through sudo and must open the result.
  *
  * The logs are /var/log/bxos-installer.log (apply's steps) and the factory's logs in /var/log/bxos-installer/. They hold step titles and
  * command output, never a password or passphrase (apply never logs those). The live USB stick is read-only, so it cannot be the folder.
@@ -12,13 +16,15 @@ class extends="bxos.core.BaseModel" {
 	 *
 	 * @param runner A test runner (a function( argv, timeout )), or "" to run programs for real.
 	 * @param root The folder the files are read and written under ("" for the real ones; a temporary folder in tests).
+	 * @param env A bxos.util.Env (tests give SUDO_UID and SUDO_GID), or "" for the real environment.
 	 *
 	 * @return This object.
 	 */
-	function init( runner = "", root = "" ) {
+	function init( runner = "", root = "", env = "" ) {
 		variables.out = outcome();
 		variables.proc = new bxos.util.Proc( arguments.runner );
 		variables.root = arguments.root;
+		variables.environ = isObject( arguments.env ) ? arguments.env : new bxos.util.Env();
 		variables.apply = new bxos.models.installer.InstallerApply( arguments.runner, arguments.root );
 		return this;
 	}
@@ -81,7 +87,55 @@ class extends="bxos.core.BaseModel" {
 			return variables.out.failed( "could not copy the logs to " & arguments.saveDir & ": " & e.message );
 		}
 		data.saved_to = dest;
+		giveToCaller( dest, true );
 		variables.proc.exec( [ "sync" ], 60 );
 		return variables.out.say( "ok", data, false, [ "Saved " & data.files.len() & " log files to " & dest & "." ] );
+	}
+
+	/**
+	 * Gives a file or folder to the user who ran sudo, so the installer pages (the live user) can open it.
+	 *
+	 * @param path The path, without the root.
+	 * @param recursive True for a folder and everything in it.
+	 *
+	 * @return True when it was given (false when not run through sudo, or chown failed).
+	 */
+	boolean function giveToCaller( required string path, boolean recursive = false ) {
+		var uid = variables.environ.get( "SUDO_UID" );
+		var gid = variables.environ.get( "SUDO_GID" );
+		if ( !reFind( "^[0-9]+$", uid ) || !reFind( "^[0-9]+$", gid ) || uid == "0" ) return false;
+		var argv = [ "chown" ];
+		if ( arguments.recursive ) argv.append( "-R" );
+		argv.append( [ uid & ":" & gid, "--", variables.root & arguments.path ], true );
+		return variables.proc.exec( argv, 30 ).exitCode == 0;
+	}
+
+	/**
+	 * `installer recovery-key [--qr=FILE]`: the recovery key an encrypted install made (it stays in the root-only secret folder until the
+	 * restart), and with --qr a PNG QR code of it made by qrencode reading the key file itself, so the key is never on a command line.
+	 *
+	 * @param qrFile A full path for the PNG ("" for none); its folder must exist.
+	 *
+	 * @return The recorded result: ok { present, file, key, qr }; usage (exit 2) for a bad --qr path; failed (exit 6) when qrencode fails.
+	 */
+	function recoveryKeyCommand( string qrFile = "" ) {
+		var file = variables.apply.recoveryKeyFile();
+		var data = { present: false, file: file, key: "", qr: "" };
+		if ( len( arguments.qrFile ) ) {
+			if ( !reFind( "^/", arguments.qrFile ) || find( "..", arguments.qrFile ) || reFind( "/$", arguments.qrFile ) ) return variables.out.usage( "--qr takes a full file path, such as /run/user/1000/bxos/recovery.png" );
+			var parent = reReplace( arguments.qrFile, "/[^/]*$", "" );
+			if ( len( parent ) && !directoryExists( variables.root & parent ) ) return variables.out.usage( "no folder at " & parent );
+		}
+		var full = variables.root & file;
+		if ( !fileExists( full ) ) return variables.out.say( "ok", data, false, [ "There is no recovery key: the install did not make one, or the computer restarted since." ] );
+		data.present = true;
+		data.key = trim( fileRead( full ) );
+		if ( len( arguments.qrFile ) ) {
+			var r = variables.proc.exec( [ "sh", "-c", 'qrencode -o "$2" < "$1"', "_", full, variables.root & arguments.qrFile ], 30 );
+			if ( r.exitCode != 0 ) return variables.out.failed( "qrencode could not make the QR code (exit " & r.exitCode & "): " & left( trim( r.output ?: "" ), 200 ) );
+			giveToCaller( arguments.qrFile );
+			data.qr = arguments.qrFile;
+		}
+		return variables.out.say( "ok", data, false, [ "Your recovery key: " & data.key, "Keep it somewhere safe: it opens the disk if you forget the passphrase." ] );
 	}
 }

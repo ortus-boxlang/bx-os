@@ -83,13 +83,31 @@ testkit.check( "welcome: without Noctalia, exit 4", new bxos.models.live.Live( r
 installed = machine( { "/etc/hostname": "bxos" } );
 testkit.check( "welcome and install: refused off the live system", new bxos.models.live.Live( runner, installed, testkit.tmp() ).welcome().code == "precondition" && new bxos.models.live.Live( runner, installed ).install().code == "precondition" );
 
-reset( { "command -v": { code: 0, out: "/usr/bin/foot" } } );
+reset( { "command -v": { code: 0, out: "/usr/bin/noctalia" } } );
 inst = live.install();
-testkit.check( "install: a terminal with the installer, detached", inst.code == "ok" && inst.data.started && has( "setsid" ) && has( "foot --title=Install BxOS sh -c sudo /usr/local/bin/bxos installer hardware" ) );
+testkit.check( "install: opens the installer pages, no request file left", inst.code == "ok" && inst.data.opened && has( "noctalia msg panel-open bxos/live:installer" ) && !has( "foot" ) && !fileExists( live.openRequestFile() ) );
+reset( { "command -v": { code: 0, out: "/usr/bin/noctalia" } } );
+atDisk = live.install( "disk-alongside", true );
+req = deserializeJSON( fileRead( live.openRequestFile() ) );
+testkit.check( "install --page --demo: the request the panel reads (page, demo, a time)", atDisk.code == "ok" && req.page == "disk-alongside" && req.demo && isNumeric( req.at ) );
+live.install();
+testkit.check( "install with no page: a stale request is removed", !fileExists( live.openRequestFile() ) );
+testkit.check( "install: an unknown page, a cycle without --demo and a bad cycle are exit 2", live.install( "nope" ).code == "usage" && live.install( "", false, 5 ).code == "usage" && live.install( "", true, -1 ).code == "usage" && live.install( "", true, 601 ).code == "usage" );
 busy = machine( { "/run/archiso/airootfs/usr/bin/env": "", "/run/bxos-install.lock": "now" } );
-testkit.check( "install: refused while an install runs", new bxos.models.live.Live( runner, busy ).install().code == "precondition" );
+reset( { "command -v": { code: 0, out: "/usr/bin/noctalia" } } );
+testkit.check( "install: while an install runs it opens the pages (they show the install)", new bxos.models.live.Live( runner, busy, testkit.tmp() ).install().code == "ok" );
+reset( { "command -v": { code: 0, out: "/usr/bin/noctalia" } } );
+testkit.check( "install --demo: also off the live system (to look at the pages)", new bxos.models.live.Live( runner, installed, testkit.tmp() ).install( "summary", true ).code == "ok" );
+cycleDir = testkit.tmp();
+reset( { "command -v": { code: 0, out: "/usr/bin/noctalia" } } );
+cyc = new bxos.models.live.Live( runner, liveSys, cycleDir ).install( "", true, 0.01 );
+testkit.check( "install --demo --cycle: every page in order, the panel opened once (the open panel follows the request)", cyc.code == "ok" && cyc.data.pages.toList() == live.pages().toList() && calls.filter( function( c ) { return find( "panel-open bxos/live:installer", c ); } ).len() == 1 && deserializeJSON( fileRead( cycleDir & "/installer-open.json" ) ).page == "failed" );
 reset( { "command -v": { code: 1, out: "" } } );
-testkit.check( "install: no terminal, exit 4", live.install().code == "precondition" );
+testkit.check( "install: without Noctalia, exit 4", live.install().code == "precondition" );
+testkit.check( "the page ids: the pages and their states, Hardware first and Failed last", live.pages()[ 1 ] == "hardware" && live.pages()[ live.pages().len() ] == "failed" && arrayFind( live.pages(), "disk-manual" ) && arrayFind( live.pages(), "battery" ) );
+demoSys = machine( { "/run/archiso/airootfs/usr/bin/env": "", "/run/bxos-demo.json": '{"demo":"pages"}' } );
+testkit.check( "a boot demo request is read from /run/bxos-demo.json; anything else is no demo", new bxos.models.live.Live( runner, demoSys ).demoRequested() && !new bxos.models.live.Live( runner, liveSys ).demoRequested() && !new bxos.models.live.Live( runner, machine( { "/run/bxos-demo.json": "nope" } ) ).demoRequested() );
+testkit.check( "outside QEMU (no fw_cfg folder) the boot looks for a demo once, without waiting", !new bxos.models.live.Live( runner, liveSys ).demoWanted() && new bxos.models.live.Live( runner, demoSys ).demoWanted() );
 
 // ---- the installer handoff ----
 cfg = testkit.tmp();

@@ -1,7 +1,7 @@
 /**
  * `bxos installer locales`: the languages, keyboards and time zones the installer pages offer (COMMAND-CONTRACT 13.89).
  *
- *   { languages: [{ id, name }], keyboards: [{ id, name, layout, variant }], timezones: [ "America/Chicago", ... ] }
+ *   { languages: [{ id, name }], keyboards: [{ id, name, layout, variant }], timezones: [ "America/Chicago", ... ], guess: { language, timezone, keyboard } }
  *
  * Languages come from bxos.models.input.Locales (glibc's SUPPORTED list and the locale files' own names), keyboards from
  * bxos.models.keys.KeyboardCatalog (the ids the answers file takes), time zones from `timedatectl list-timezones`, else
@@ -79,11 +79,52 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * `installer locales`.
+	 * Gives a language's country: the part after the underscore, before any dot or at sign.
 	 *
-	 * @return The recorded result, exit 0.
+	 * @param language A locale id, such as en_US.UTF-8.
+	 *
+	 * @return The country code in upper case (US), or "" when the id has none.
 	 */
-	function localesCommand() {
+	string function countryOf( required string language ) {
+		var m = reFind( "^[a-zA-Z]+_([A-Za-z]{2})", arguments.language, 1, true );
+		return m.pos[ 1 ] > 0 ? uCase( mid( arguments.language, m.pos[ 2 ], m.len[ 2 ] ) ) : "";
+	}
+
+	/**
+	 * Guesses the time zone and keyboard for a language, with no network lookup (decided with the owner 2026-12-29).
+	 *
+	 * @param language A locale id, such as en_US.UTF-8.
+	 * @param zoneTab The text of zone1970.tab ("" when there is none).
+	 * @param keyboardIds The keyboard ids the catalog has.
+	 *
+	 * @return A struct { timezone, keyboard }: the first zone of the language's country, else UTC; the country in lower case when it is
+	 *   a keyboard id, else us.
+	 */
+	struct function guess( required string language, string zoneTab = "", array keyboardIds = [] ) {
+		var country = countryOf( arguments.language );
+		var zone = "UTC";
+		if ( len( country ) ) {
+			for ( var line in listToArray( arguments.zoneTab, char( 10 ) ) ) {
+				if ( left( trim( line ), 1 ) == "#" ) continue;
+				var cols = listToArray( line, char( 9 ), true );
+				if ( cols.len() >= 3 && arrayFindNoCase( listToArray( cols[ 1 ], "," ), country ) ) {
+					zone = trim( cols[ 3 ] );
+					break;
+				}
+			}
+		}
+		var keyboard = len( country ) && arrayFind( arguments.keyboardIds, lCase( country ) ) ? lCase( country ) : "us";
+		return { timezone: zone, keyboard: keyboard };
+	}
+
+	/**
+	 * `installer locales [--language=ID]`.
+	 *
+	 * @param language The language to guess the time zone and keyboard for ("" for $LANG).
+	 *
+	 * @return The recorded result, exit 0: data adds guess { language, timezone, keyboard }.
+	 */
+	function localesCommand( string language = "" ) {
 		var loc = new bxos.models.input.Locales( variables.proc.runner() );
 		var ids = [];
 		try { ids = loc.catalog(); } catch ( any ignored ) {}
@@ -94,6 +135,10 @@ class extends="bxos.core.BaseModel" {
 		var kb = {};
 		try { kb = new bxos.models.keys.KeyboardCatalog().all(); } catch ( any ignored ) {}
 		var data = build( ids, names, kb, timezones() );
+		var lang = len( arguments.language ) ? arguments.language : new bxos.util.Env().get( "LANG", "en_US.UTF-8" );
+		var tab = variables.root & "/usr/share/zoneinfo/zone1970.tab";
+		data.guess = guess( lang, fileExists( tab ) ? fileRead( tab ) : "", structKeyArray( kb ) );
+		data.guess.language = lang;
 		var lines = [ data.languages.len() & " languages, " & data.keyboards.len() & " keyboards, " & data.timezones.len() & " time zones (--json lists them)" ];
 		return variables.out.say( "ok", data, false, lines );
 	}

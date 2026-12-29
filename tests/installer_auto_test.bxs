@@ -124,6 +124,40 @@ r = model( root ).auto( root & "/empty-folder" );
 testkit.check( "--source with no answers.json: a usage error (exit 2)", r.call == "fail" && r.code == "usage" && find( "no answers.json", r.message ) );
 testkit.check( "a usage error gives CI a failed line", model( root ).resultLine( r ) == "bxos-auto: failed usage" );
 
+// ---- the installer pages: --source with a team policy and --remove-secrets ----
+root = liveSystem();
+v2 = duplicate( answers );
+v2.version = 2;
+v2.extras = { fingerprint: false, local_ai: javacast( "null", "" ), security_profile: "home", policy_file: "/home/live/elsewhere.json" };
+put( root, "/pages", v2 );
+fileWrite( root & "/pages/policy.json", '{"v":1,"rules":[]}' );
+calls = [];
+r = model( root ).auto( root & "/pages", "", false, true );
+testkit.check( "--remove-secrets: installs, then the folder keeps only the answers (password and policy deleted)", r.code == "ok" && fileExists( root & "/pages/answers.json" ) && !fileExists( root & "/pages/password" ) && !fileExists( root & "/pages/policy.json" ) );
+testkit.check( "--remove-secrets: the staged policy is gone when the install ends", !fileExists( root & "/run/bxos-installer/auto-policy.json" ) );
+policyRoot = liveSystem();
+policyStaged = model( policyRoot ).stage( { found: true, answers: jsonSerialize( v2 ), password: password, passphrase: "", policy: '{"v":1,"rules":[]}', where: "pages" } );
+policyAnswers = deserializeJSON( fileRead( policyRoot & policyStaged.answers_file ) );
+testkit.check( "policy.json is staged root-only and the answers point at it, not at the path they named", policyAnswers.extras.policy_file == "/run/bxos-installer/auto-policy.json" && fileRead( policyRoot & "/run/bxos-installer/auto-policy.json" ) == '{"v":1,"rules":[]}' );
+noPolicy = deserializeJSON( fileRead( policyRoot & model( policyRoot ).stage( { found: true, answers: jsonSerialize( v2 ), password: password, passphrase: "", policy: "", where: "pages" } ).answers_file ) );
+testkit.check( "without policy.json a policy path in the answers is dropped", !structKeyExists( noPolicy.extras, "policy_file" ) || isNull( noPolicy.extras.policy_file ) );
+root = liveSystem();
+put( root, "/bad", "not json" );
+r = model( root ).auto( root & "/bad", "", false, true );
+testkit.check( "--remove-secrets: bad answers still remove the password (exit 2)", r.code == "usage" && !fileExists( root & "/bad/password" ) );
+
+// ---- a demo of the pages (CI screenshots) ----
+root = liveSystem();
+directoryCreate( root & "/sys/firmware/qemu_fw_cfg/by_name/opt/bxos/demo", true, true );
+fileWrite( root & "/sys/firmware/qemu_fw_cfg/by_name/opt/bxos/demo/raw", "pages" );
+directoryCreate( root & "/run", true, true );
+calls = [];
+r = model( root ).auto();
+testkit.check( "fw_cfg demo=pages: /run/bxos-demo.json for the live session, nothing installed", r.code == "ok" && !r.data.found && r.data.demo == "pages" && deserializeJSON( fileRead( root & "/run/bxos-demo.json" ) ).demo == "pages" && !has( "build-image.sh" ) );
+testkit.check( "a demo is no line for CI", model( root ).resultLine( r ) == "" );
+fileWrite( root & "/sys/firmware/qemu_fw_cfg/by_name/opt/bxos/demo/raw", "rm -rf" );
+testkit.check( "an unknown demo name is ignored", model( root ).demoRequest() == "" );
+
 // ---- bad answers and missing secrets ----
 root = liveSystem();
 put( root, "/a", "{ not json" );
@@ -210,7 +244,7 @@ testkit.check( "--no-poweroff (parsed as poweroff=false) keeps the machine on; n
 
 // ---- the command ----
 cmd = new bxos.commands.installer.Auto( "", "installer auto" ).describe();
-testkit.check( "auto declares its usage and its two flags", cmd.usage[ 1 ] == "installer auto [--source=DIR] [--no-poweroff] [--json]" && cmd.flags[ 1 ].name == "source" && cmd.flags[ 2 ].name == "no-poweroff" && cmd.mutates );
+testkit.check( "auto declares its usage and its three flags", cmd.usage[ 1 ] == "installer auto [--source=DIR] [--remove-secrets] [--no-poweroff] [--json]" && cmd.flags[ 1 ].name == "source" && cmd.flags[ 2 ].name == "remove-secrets" && cmd.flags[ 3 ].name == "no-poweroff" && cmd.mutates );
 testkit.check( "power off goes through systemctl", model( "" ).powerOff().exitCode == 0 && calls[ calls.len() ] == "systemctl poweroff" );
 
 // ---- the factory log's end on the serial console after a failure ----

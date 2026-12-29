@@ -26,7 +26,7 @@ for f in "$root"/try/iso/test/scenarios/*.json; do jq -e --arg n "$(basename "$f
 [[ "$(jq -c .x86_64 "$sets")" == "$(jq -c '[.[][]] | unique' "$sets" | jq -c --slurpfile s "$sets" '. as $u | $s[0].x86_64 | select((sort) == $u)')" ]] || fail 'x86_64 runs every scenario'
 [[ "$(jq -c .aarch64 "$sets")" == '["erase-plain","erase-encrypted"]' ]] || fail 'aarch64 runs only the erase scenarios (each emulated install takes hours)'
 job12=$(grep -A40 '^  iso-install:' "$root/.github/workflows/ci.yml" | grep -m1 'scenario: \[' | sed -E 's/.*\[(.*)\].*/\1/; s/ //g')
-[[ "$job12" == "$(jq -r '.pr | join(",")' "$sets")" ]] || fail "BxOS CI job 12 runs the pr set: $job12"
+[[ "$job12" == "$(jq -r '.pr | join(",")' "$sets"),pages" ]] || fail "BxOS CI job 12 runs the pr set, then the pages demo: $job12"
 # fixtures: the test block is checked, never handed to the installer, and becomes the sfdisk script and the disk size
 bad '{"disk":{"device":"/dev/vda"},"account":{"user":"sam"},"test":{"partitions":[{"size_mib":10,"fs":"zfs"}]}}'
 bad '{"disk":{"device":"/dev/vda"},"account":{"user":"sam"},"test":{"partitions":[{"fs":"ext4"}]}}'
@@ -211,6 +211,24 @@ set +e
 set -e
 [[ $c == 1 ]] || fail "an install the disk check cannot read exits 1, not $c"
 grep -q 'scenario erase-plain: fail (a disk check failed)' "$tmp/rel/report.txt" || fail "the failed disk check is the verdict: $(tail -1 "$tmp/rel/report.txt")"
+# the pages demo: fw_cfg opt/bxos/demo and no answers; a picture every second frame
+[[ "$(lib demo_args | tr '\n' ' ')" == "-fw_cfg name=opt/bxos/demo,string=pages " ]] || fail "the demo's QEMU options: $(lib demo_args)"
+mkdir -p "$tmp/frames" "$tmp/pout"; for i in 1 2 3 4 5; do echo x > "$tmp/frames/0000$i.ppm"; done; : > "$tmp/frames/00006.ppm"
+[[ "$(PATH="$tmp/bin:$PATH" OUT="$tmp/pout" bash -c 'SCENARIO_LIB=1 . "$0"; keep_page_frames "$1" 2' "$root/try/iso/test/scenario.sh" "$tmp/frames")" == 3 ]] || fail 'every second frame is kept, empty ones skipped'
+stub qemu-system-x86_64 'for a in "$@"; do [[ "$a" == file:*serial* ]] && log=${a#file:}; done; echo "$*" >> "$tmp/qemu-pages.log"; : > "$log"; sleep 1'
+set +e
+PAGES_SECONDS=1 runs x86_64 "$tmp/x.iso" pages "$tmp/pages" >/dev/null 2>&1; c=$?
+set -e
+[[ $c == 1 ]] || fail "a demo with no pictures exits 1, not $c"
+grep -q 'name=opt/bxos/demo,string=pages' "$tmp/qemu-pages.log" || fail 'the demo boot gets the fw_cfg demo'
+grep -q 'opt/bxos/answers\|opt/bxos/password' "$tmp/qemu-pages.log" && fail 'the demo boot gets no answers and no password'
+grep -q "file=$tmp/x.iso,media=cdrom" "$tmp/qemu-pages.log" || fail 'the demo boots the ISO'
+[[ "$(tail -1 "$tmp/pages/report.txt")" == "scenario pages: fail (no pictures)" ]] || fail "the demo's verdict: $(tail -1 "$tmp/pages/report.txt")"
+[[ -e "$tmp/pages/disk.qcow2" ]] && fail 'the demo removes its blank disk'
+set +e
+runs aarch64 "$tmp/x.iso" pages "$tmp/pages2" >/dev/null 2>&1; c=$?
+set -e
+[[ $c == 2 ]] || fail "the pages demo is x86_64 only (exit 2), not $c"
 set +e
 runs riscv64 "$tmp/x.iso" erase-plain "$tmp/run3" >/dev/null 2>&1; c1=$?
 runs x86_64 "$tmp/none.iso" erase-plain "$tmp/run3" >/dev/null 2>&1; c2=$?
