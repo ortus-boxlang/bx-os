@@ -5,8 +5,9 @@
 -- live USB has only a few) shows a line in place of Show me. When it opens it reads `bxos tour status --json` (the saved page) and
 -- `bxos live status --json` (which end card), and the open request `bxos tour open` wrote ($XDG_RUNTIME_DIR/bxos/tour-open.json):
 --   { step, end, demo, at }   step 0 is the saved page; end opens the end card; a demo saves nothing and Show me does nothing
---   (except { show = true }, which the CI run uses to press Show me on the launcher page: the launcher opens beside the card, and the
---   next request closes it again), and the panel follows the file every second.
+--   (except { show = true }, which the CI run uses to press Show me on the launcher page: Noctalia shows one panel at a time, so the
+--   launcher takes the card's place until `tour open --cycle` opens the card again at the next page), and the panel follows the file
+--   every second.
 -- Next and Back save the page (`bxos tour step N`); Skip and Finish run `bxos tour done`. The key style chip on page 1 runs
 -- `bxos keys style traditional|mac --yes`.
 local framework = require("./framework.luau")
@@ -204,8 +205,8 @@ local function showMe(step)
 	end, 15000)
 end
 
--- The CI demo's Show me: Noctalia's launcher opens beside the card; the same toggle closes it at the next request.
-local function demoToggleLauncher()
+-- The CI demo's Show me: Noctalia's launcher opens in the card's place; the next page's panel-open brings the card back.
+local function demoShowLauncher()
 	noctalia.runAsync({ "noctalia", "msg", "panel-toggle", "launcher" }, function(_res) end, 10000)
 end
 
@@ -380,13 +381,12 @@ local function applyRequest(req)
 		P.state.step = n
 		P.state.finished = false
 	end
-	if P.state.demo and P.state.demoShown then
-		P.state.demoShown = false
-		demoToggleLauncher()
-	end
-	if P.state.demo and req.show == true and not P.state.finished then
+	-- once per Show me request: the panel reads the file every second, and a second toggle would close the launcher again
+	if P.state.demo and req.show == true and not P.state.finished and not P.state.demoShown then
 		P.state.demoShown = true
-		demoToggleLauncher()
+		demoShowLauncher()
+	elseif req.show ~= true then
+		P.state.demoShown = false
 	end
 	P:render()
 end

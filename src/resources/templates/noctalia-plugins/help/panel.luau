@@ -2,7 +2,7 @@
 -- Help and About (COMMAND-CONTRACT 13.94, mockup board 14): one panel, the same on the live USB and on an installed BxOS.
 --   About        the logo, BxOS and the version, the build line, the update channel and whether it is up to date, then the computer
 --   Ask Boxy     opens Boxy (bxos/launcher:boxy); hidden when the launcher plugin is not on this computer (the live USB)
---   Help         Take the tour, Shortcuts, Docs, Check this computer (`bxos doctor`, shown here), Report a problem, Community, Slack
+--   Help         Take the tour, Shortcuts, Docs, Check this PC (`bxos doctor`, shown here), Report a problem, Community, Slack
 --   Support      Star on GitHub, Patreon
 -- When it opens it reads `bxos about --json` (version, build, the computer), then `bxos update check --json` (the network; "Checking for
 -- updates" until it answers, "Could not check" when it cannot). Report a problem runs `bxos about report --open`: the report is saved with
@@ -50,7 +50,7 @@ local function askBoxy()
 	P:close()
 end
 
--- Check this computer: `bxos doctor --json`, shown in the card.
+-- Check this PC: `bxos doctor --json`, shown in the card.
 local function runCheck()
 	P:set({ check = { loading = true } })
 	P:fetch({ "doctor" }, function(d)
@@ -193,7 +193,7 @@ local function helpTiles(self)
 		tile("docs", "book", "Docs", "bxos.boxlang.io", function()
 			openUrl(LINKS.docs)
 		end),
-		tile("check", "stethoscope", "Check this computer", "Every tool BxOS needs", runCheck),
+		tile("check", "stethoscope", "Check this PC", "Every tool BxOS needs", runCheck),
 		tile("report", "bug", "Report a problem", self.state.reporting and "Saving the report" or "A report and a GitHub issue", function()
 			if not self.state.reporting then
 				report()
@@ -212,7 +212,7 @@ local function helpTiles(self)
 	})
 end
 
--- What Check this computer found: how many checks are ok, and each one that is not, with its fix.
+-- What Check this PC found: how many checks are ok, and each one that is not, with its fix.
 local function checkCard(self)
 	local c = self.state.check
 	if c == nil then
