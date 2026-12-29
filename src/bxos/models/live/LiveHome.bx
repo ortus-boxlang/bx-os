@@ -1,0 +1,234 @@
+/**
+ * The logic of `bxos live home --target=DIR`: the live user's desktop, written into the ISO when it is built (COMMAND-CONTRACT 13.92).
+ * try/iso/build-iso.sh runs it into an empty folder; bxos-live-user copies that folder into /home/live at every boot. So the live desktop
+ * has the BxOS look with nothing to download and nothing to build at boot.
+ *
+ * What it writes under DIR (paths inside a home folder):
+ *   .config/hypr/hyprland.lua                    templates/live/hyprland.lua: the BxOS look, Noctalia and the Welcome card at start, a few keys
+ *   .config/noctalia/config.toml                 templates/live/noctalia.toml: a short bar with Install BxOS, the BxOS palette, the wallpaper
+ *   .config/noctalia/palettes/BxOS.json          the BxOS palette (bxos.models.noctalia.NoctaliaConfig)
+ *   .local/share/noctalia/plugins/{live,connect,clock}/   the three BxOS plugins the live bar uses
+ *   .local/share/bxos/plates/*                   the logo plates the bar points at
+ *   .local/share/bxos/wallpapers/FILE             the BxOS theme's wallpaper, when the wallpapers folder is given and has it
+ *
+ * With --first-login (an offline install, written into the new user's home by `bxos installer apply`) the same desktop starts Setup
+ * (`bxos welcome --first-login`, which opens Finishing BxOS first) in place of the Welcome card: the bar has the setup, connect and clock
+ * plugins and no Install BxOS, the live keys (install, Welcome card) are gone, and .bash_profile starts Hyprland on tty1 until a display
+ * manager is turned on (the offline system has none until it is finished online).
+ *
+ *   { target, home, files: [ paths under DIR ], wallpaper, firstLogin }
+ */
+class extends="bxos.core.BaseModel" {
+	/**
+	 * Builds the model.
+	 *
+	 * @param runner A test runner (a function( argv, timeout )), or "" to run programs for real.
+	 * @param assetsDir The BxOS image bundle (the repository's assets/ folder), or "" for where bxos.models.install.Bundle finds it
+	 *   (BXOS_ASSETS_DIR, the installed copy, or ./assets).
+	 *
+	 * @return This object.
+	 */
+	function init( runner = "", assetsDir = "" ) {
+		variables.out = outcome();
+		variables.proc = new bxos.util.Proc( arguments.runner );
+		variables.bundle = new bxos.models.install.Bundle( arguments.assetsDir );
+		return this;
+	}
+
+	/**
+	 * Gives the live user's home on the live system: the paths in the written files point there.
+	 *
+	 * @return /home/live.
+	 */
+	string function liveHome() { return "/home/live"; }
+
+	/**
+	 * Gives the plugins the live bar uses.
+	 *
+	 * @param firstLogin True for the first desktop of an offline install: Setup in place of the live card.
+	 *
+	 * @return The plugin folder names.
+	 */
+	array function plugins( boolean firstLogin = false ) { return [ arguments.firstLogin ? "setup" : "live", "connect", "clock" ]; }
+
+	/**
+	 * Replaces a piece of a template that must be there: a template that changed under it fails loudly instead of writing a broken desktop.
+	 *
+	 * @param text The template text.
+	 * @param old The piece to find.
+	 * @param new What goes in its place.
+	 *
+	 * @return The changed text.
+	 */
+	string function swap( required string text, required string old, required string new ) {
+		if ( !find( arguments.old, arguments.text ) ) throw( type = "bxos.LiveHome", message = "the live template no longer has: " & arguments.old );
+		return replace( arguments.text, arguments.old, arguments.new, "all" );
+	}
+
+	/**
+	 * Gives the BxOS theme's wallpaper, as a path inside the wallpapers folder of the repository (assets/wallpapers).
+	 *
+	 * @return A path such as golden-horizons/04-the-last-light.webp, or "" when there is none.
+	 */
+	string function wallpaper() {
+		var data = new bxos.models.wallpaper.WallpaperData();
+		return data.path( data.defaultFor( "bxos" ) );
+	}
+
+	/**
+	 * The live hyprland.lua: the template with the loaders of ~/.config/bxos/theme/look.lua and desktop.lua, so the Welcome card's
+	 * Reduce motion (`bxos appearance`) and keyboard picker (`bxos input layouts`) change the live session, and the installed desktop's
+	 * zoom keys, so Zoom from the card can be used.
+	 *
+	 * @param firstLogin True for an offline install's first desktop: Setup at start in place of the Welcome card, without the live keys.
+	 *
+	 * @return The file text.
+	 */
+	string function hyprlandText( boolean firstLogin = false ) {
+		var t = new bxos.models.install.TemplateData().text( "live/hyprland.lua" );
+		if ( arguments.firstLogin ) {
+			t = swap( t, "the Welcome card opens once per boot (bxos live welcome --boot waits for Noctalia)", "Setup opens until it is done (bxos welcome --first-login waits for Noctalia)" );
+			t = swap( t, 'hl.exec_cmd("/usr/local/bin/bxos live welcome --boot")', 'hl.exec_cmd("/usr/local/bin/bxos welcome --first-login")' );
+			t = swap( t, 'hl.bind(mainMod .. " + I", hl.dsp.exec_cmd("/usr/local/bin/bxos live install"))' & char( 10 ), "" );
+			t = swap( t, 'hl.bind(mainMod .. " + W", hl.dsp.exec_cmd("noctalia msg panel-open bxos/live:welcome"))', 'hl.bind(mainMod .. " + W", hl.dsp.exec_cmd("noctalia msg panel-open bxos/setup:panel"))' );
+		}
+		var lua = new bxos.util.LuaModule();
+		var feel = [ "-- Look settings the Welcome card changes (Reduce motion turns animations off): ~/.config/bxos/theme/look.lua" ];
+		for ( var l1 in lua.optional( "look", "look", "hl.config(look)" ) ) feel.append( l1 );
+		feel.append( "-- The keyboard the Welcome card picks: `bxos input layouts ID` writes ~/.config/bxos/theme/desktop.lua" );
+		for ( var l2 in lua.optional( "desktop", "feel", "if feel.input then hl.config({ input = feel.input }) end" ) ) feel.append( l2 );
+		feel.append( "-- Zoom (turn it on in the Welcome card's Accessibility): the installed desktop's keys" );
+		var keys = new bxos.models.keys.Shortcuts( {} );
+		for ( var r in keys.table() ) if ( left( r.id, 5 ) == "zoom-" ) feel.append( keys.bindLine( r ) );
+		return replace( t, "-- BXOS-DESKTOP-FEEL", feel.toList( char( 10 ) ) );
+	}
+
+	/**
+	 * The live Noctalia config.toml.
+	 *
+	 * @param wallpaperFile The wallpaper's file name in ~/.local/share/bxos/wallpapers, or "" for none.
+	 * @param firstLogin True for an offline install's first desktop: the logo opens Setup, no Install BxOS, the setup plugin on.
+	 * @param home The home the paths point at, or "" for the live user's.
+	 *
+	 * @return The file text.
+	 */
+	string function noctaliaText( string wallpaperFile = "", boolean firstLogin = false, string home = "" ) {
+		var t = new bxos.models.install.TemplateData().text( "live/noctalia.toml" );
+		if ( arguments.firstLogin ) {
+			t = swap( t, 'tooltip = "Welcome to BxOS"', 'tooltip = "BxOS Setup"' );
+			t = swap( t, 'left = "panel-open bxos/live:welcome"', 'left = "panel-open bxos/setup:panel"' );
+			t = swap( t, 'center = ["bxos-install"]', "center = []" );
+			t = swap( t, '[widget.bxos-install]' & char( 10 ) & 'type = "bxos/live:install"' & char( 10 ), "" );
+			t = swap( t, '[plugin_settings."bxos/live"]', '[plugin_settings."bxos/setup"]' );
+			t = swap( t, 'enabled = ["bxos/live", "bxos/connect", "bxos/clock"]', 'enabled = ["bxos/setup", "bxos/connect", "bxos/clock"]' );
+		}
+		t = replace( t, "{{PALETTE}}", new bxos.models.noctalia.NoctaliaConfig().paletteName(), "all" );
+		t = replace( t, "{{HOME}}", len( arguments.home ) ? arguments.home : liveHome(), "all" );
+		return replace( t, "{{WALLPAPER}}", arguments.wallpaperFile, "all" );
+	}
+
+	/**
+	 * Lists the plugin files for the live bar, by their path inside the home folder.
+	 *
+	 * @param firstLogin True for an offline install's first desktop (the setup plugin in place of live).
+	 *
+	 * @return An array of { rel, content }.
+	 */
+	array function pluginFiles( boolean firstLogin = false ) {
+		var wanted = plugins( arguments.firstLogin );
+		var td = new bxos.models.install.TemplateData();
+		var out = [];
+		for ( var n in td.names() ) {
+			if ( left( n, 17 ) != "noctalia-plugins/" ) continue;
+			var rel = mid( n, 18, len( n ) );
+			if ( !arrayFind( wanted, listFirst( rel, "/" ) ) ) continue;
+			out.append( { rel: ".local/share/noctalia/plugins/" & rel, content: td.text( n ) } );
+		}
+		return out;
+	}
+
+	/**
+	 * The first desktop's .bash_profile: Hyprland on tty1, until a display manager is turned on (`bxos init` sets one up once BxOS is finished).
+	 *
+	 * @return The file text.
+	 */
+	string function bashProfileText() {
+		return arrayToList( [
+				"## BxOS: the first desktop of an offline install (bxos live home --first-login). Once BxOS is finished a display manager starts the desktop.",
+				"[[ -f ~/.bashrc ]] && . ~/.bashrc",
+				'if [[ "$(tty)" == /dev/tty1 && ! -e /etc/systemd/system/display-manager.service ]]; then',
+				"	if command -v start-hyprland >/dev/null; then exec start-hyprland > ~/.hyprland.log 2>&1; else exec Hyprland > ~/.hyprland.log 2>&1; fi",
+				"fi",
+				""
+			], char( 10 ) );
+	}
+
+	/**
+	 * Writes one text file under the target.
+	 *
+	 * @param target The target folder.
+	 * @param rel The path inside it.
+	 * @param content The text.
+	 * @param files The list of written paths, appended to.
+	 *
+	 * @return Nothing.
+	 */
+	function put( target, rel, content, files ) {
+		var path = arguments.target & "/" & arguments.rel;
+		directoryCreate( getDirectoryFromPath( path ), true, true );
+		fileWrite( path, arguments.content );
+		arguments.files.append( arguments.rel );
+	}
+
+	/**
+	 * `live home --target=DIR [--wallpapers=DIR] [--first-login --home=DIR]`.
+	 *
+	 * @param target The folder to write into: a full path to an empty folder, or one that does not exist yet.
+	 * @param wallpapers The repository's assets/wallpapers folder, or "" to write no wallpaper.
+	 * @param firstLogin True for an offline install's first desktop (Setup in place of the Welcome card, and a .bash_profile).
+	 * @param home The home the files will sit in (a full path, such as /home/sam), or "" for the live user's.
+	 *
+	 * @return The recorded result: ok, usage (exit 2) or failed (exit 6).
+	 */
+	function write( string target = "", string wallpapers = "", boolean firstLogin = false, string home = "" ) {
+		var where = trim( arguments.home );
+		if ( len( where ) && ( left( where, 1 ) != "/" || find( "..", where ) || reFind( "[\s""'\\]", where ) ) ) return variables.out.usage( "--home must be a plain full path: " & where );
+		if ( len( where ) && !arguments.firstLogin ) return variables.out.usage( "--home goes with --first-login" );
+		var dir = trim( arguments.target );
+		if ( !len( dir ) ) return variables.out.usage( "live home needs --target=DIR (a full path to an empty folder)" );
+		if ( left( dir, 1 ) != "/" ) return variables.out.usage( "--target must be a full path: " & dir );
+		if ( right( dir, 1 ) == "/" && len( dir ) > 1 ) dir = left( dir, len( dir ) - 1 );
+		if ( fileExists( dir ) ) return variables.out.usage( dir & " is a file, not a folder" );
+		if ( directoryExists( dir ) && directoryList( dir ).len() ) return variables.out.usage( dir & " is not empty" );
+		if ( len( arguments.wallpapers ) && !directoryExists( arguments.wallpapers ) ) return variables.out.usage( "no wallpapers folder at " & arguments.wallpapers );
+		var files = [];
+		var wallFile = "";
+		try {
+			directoryCreate( dir, true, true );
+			var wall = wallpaper();
+			if ( len( arguments.wallpapers ) && len( wall ) && fileExists( arguments.wallpapers & "/" & wall ) ) {
+				wallFile = listLast( wall, "/" );
+				var rel = ".local/share/bxos/wallpapers/" & wallFile;
+				directoryCreate( dir & "/.local/share/bxos/wallpapers", true, true );
+				fileCopy( arguments.wallpapers & "/" & wall, dir & "/" & rel );
+				files.append( rel );
+			}
+			put( dir, ".config/hypr/hyprland.lua", hyprlandText( arguments.firstLogin ), files );
+			put( dir, ".config/noctalia/config.toml", noctaliaText( wallFile, arguments.firstLogin, where ), files );
+			if ( arguments.firstLogin ) put( dir, ".bash_profile", bashProfileText(), files );
+			var nc = new bxos.models.noctalia.NoctaliaConfig();
+			put( dir, ".config/noctalia/palettes/" & nc.paletteName() & ".json", nc.palette(), files );
+			for ( var pf in pluginFiles( arguments.firstLogin ) ) put( dir, pf.rel, pf.content, files );
+			directoryCreate( dir & "/.local/share/bxos/plates", true, true );
+			for ( var n in new bxos.models.assets.Assets().plateNames() ) {
+				var prel = ".local/share/bxos/plates/" & listLast( n, "/" );
+				fileWrite( dir & "/" & prel, variables.bundle.binary( n ) );
+				files.append( prel );
+			}
+		} catch ( any e ) {
+			return variables.out.failed( "could not write the live home in " & dir & ": " & e.message );
+		}
+		var data = { target: dir, home: len( where ) ? where : liveHome(), files: files, wallpaper: wallFile, firstLogin: arguments.firstLogin };
+		return variables.out.say( "ok", data, false, [ "Wrote the " & ( arguments.firstLogin ? "first desktop" : "live desktop" ) & " (" & files.len() & " files) into " & dir & "." ] );
+	}
+}

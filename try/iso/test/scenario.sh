@@ -23,7 +23,8 @@
 # The answers handed to the installer are the scenario file without its "test" block.
 #
 # Writes OUTDIR/report.txt (the last line is "scenario NAME: pass" or "scenario NAME: fail (why)"), serial-install.log,
-# serial-boot.log, journal.txt, and PNG pictures (every 60 s and at the end of each boot). Exit 0 pass, 1 fail, 2 bad input.
+# serial-boot.log, journal.txt, PNG pictures (every 60 s and at the end of each boot), and for each run (install, boot) TAG.mp4, a video
+# sped up about 12 times, and TAG-start.png, its first frames on one sheet (FRAMES=0 skips both). Exit 0 pass, 1 fail, 2 bad input.
 # aarch64 runs on QEMU's virt machine with AAVMF; with no /dev/kvm (GitHub's arm runners) the CPU is emulated (TCG), so its time limits
 # are longer, and pointer authentication uses QEMU's own cheap algorithm (pauth-impdef) instead of QARMA, which is slow to emulate. The journal is read in an Arch Linux ARM container there (scripts/alarm-container.sh makes bxos-alarm:latest).
 # Needs (host): qemu-system-x86_64 or qemu-system-aarch64, qemu-img, qemu-nbd (sudo, nbd module), OVMF or AAVMF, swtpm, socat, jq,
@@ -229,6 +230,24 @@ journal_verdict() {
 }
 
 report() { echo "$*" | tee -a "$OUT/report.txt"; }
+
+# make_videos: each run's frames (OUT/frames-TAG, about one every 3 s) become TAG.mp4 (4 frames a second, so about 12 times real speed) and
+# TAG-start.png, the first 12 frames on one sheet (the boot splash, then the desktop); the frames are removed
+make_videos() {
+	local d tag n
+	for d in "$OUT"/frames-*; do
+		[[ -d "$d" ]] || continue
+		tag=${d##*/frames-}
+		n=$(find "$d" -name '*.ppm' -size +0 | wc -l)
+		if (( n > 0 )); then
+			ffmpeg -loglevel error -y -framerate 4 -pattern_type glob -i "$d/*.ppm" -vf "scale=1280:-2" -c:v libx264 -pix_fmt yuv420p "$OUT/$tag.mp4" \
+				|| echo "video: $tag.mp4 could not be made" >&2
+			ffmpeg -loglevel error -y -pattern_type glob -i "$d/*.ppm" -vf "select='lt(n,12)',scale=640:-2,tile=4x3" -frames:v 1 "$OUT/$tag-start.png" \
+				|| echo "video: $tag-start.png could not be made" >&2
+		fi
+		rm -rf "$d"
+	done
+}
 qmp() { { printf '{"execute":"qmp_capabilities"}\n%s\n' "$1"; sleep 1; } | socat - "UNIX-CONNECT:$OUT/qmp.sock" >/dev/null 2>&1; }
 shot() { qmp "{\"execute\":\"screendump\",\"arguments\":{\"filename\":\"$1\"}}"; }
 start_tpm() {
@@ -236,15 +255,18 @@ start_tpm() {
 	swtpm socket --tpmstate "dir=$OUT/tpm" --ctrl "type=unixio,path=$OUT/tpm/sock" --tpm2 --daemon
 }
 
-# run_vm TAG LIMIT WATCH [ISO] [FW_CFG...]: runs QEMU until it powers off or LIMIT seconds; WATCH is install or boot
+# run_vm TAG LIMIT WATCH [ISO] [FW_CFG...]: runs QEMU until it powers off or LIMIT seconds; WATCH is install or boot. With FRAMES=1 (the
+# default) a frame is kept every few seconds in OUT/frames-TAG, for the video (make_videos)
 run_vm() {
-	local tag=$1 limit=$2 watch=$3 iso=${4:-} t0=$SECONDS n=0 pid args=() result asked=0
+	local tag=$1 limit=$2 watch=$3 iso=${4:-} t0=$SECONDS n=0 k=0 pid args=() result asked=0
 	shift 4
 	mapfile -t args < <(qemu_args "$OUT" "$tag" "$iso")
 	start_tpm; rm -f "$OUT/qmp.sock"
+	[[ ${FRAMES:-1} == 1 ]] && mkdir -p "$OUT/frames-$tag"
 	"${args[@]}" "$@" & pid=$!
 	while kill -0 "$pid" 2>/dev/null; do
-		sleep 5
+		sleep 2
+		if [[ ${FRAMES:-1} == 1 ]]; then shot "$OUT/frames-$tag/$(printf %05d "$k").ppm"; k=$((k + 1)); fi
 		if (( (SECONDS - t0) / 60 > n )); then n=$(( (SECONDS - t0) / 60 )); shot "$OUT/$tag-$(printf %03d "$n")m.ppm"; fi
 		if [[ $watch == install ]]; then
 			result=$(install_result "$OUT/serial-$tag.log")
@@ -405,6 +427,7 @@ if [[ -z "$verdict" ]]; then
 fi
 pkill -f "swtpm socket --tpmstate dir=$OUT/tpm" || true
 for f in "$OUT"/*.ppm; do [[ -f "$f" ]] && ffmpeg -loglevel error -y -i "$f" "${f%.ppm}.png" && rm -f "$f"; done
+make_videos
 rm -rf "$OUT/secrets" "$OUT/mnt" "$OUT/answers.img"
 if [[ -z "$verdict" ]]; then report "scenario $NAME: pass"; exit 0; fi
 report "scenario $NAME: fail ($verdict)"; exit 1

@@ -12,9 +12,15 @@
 #   - packages: try/iso/profile/packages.any and packages.ARCH (all must exist; releng's own names this CPU lacks are dropped)
 #   - the [bxos] repository in the build's pacman.conf (PKG_DIR, else PKG_URL)
 #   - try/iso/profile/airootfs: bxos-installer-auto.service (COMMAND-CONTRACT 13.89) and the live user, both turned on
+#   - the live user's desktop in /usr/share/bxos/live-home (`bxos live home`, run here with BXOS_BINARY: the BxOS look, the live bar,
+#     the Welcome card), copied into /home/live at every boot
 #   - /usr/local/bin/bxos (BXOS_BINARY), the factory in /usr/share/bxos/factory with installer.env (its settings for
 #     `bxos installer apply`), the bx-os files the factory installs from in /usr/share/bxos/src, and with PKG_DIR the packages
 #     themselves in /usr/share/bxos/packages/ARCH
+#   - the BxOS boot splash (Plymouth, the theme `bxos setup boot` installs): the plymouth hook after udev in archiso's initramfs, the
+#     theme in /usr/share/plymouth/themes/bxos, and "quiet splash" on every boot entry but the speech one (it needs the text console)
+#   - NetworkManager runs the network (the Welcome card's Wi-Fi picker and online dot read it), with iwd as its Wi-Fi backend;
+#     releng's systemd-networkd and its wait-online are turned off (systemd-resolved stays: NetworkManager uses it)
 #   - every boot entry: cow_spacesize=1G (the factory's pacman runs on the live system) and the serial console last, so
 #     `bxos-auto:` lines (journal+console) reach it; the boot menu waits one second
 #   - aarch64: linux-aarch64, its /boot/Image copied where mkarchiso looks, and -Xbcj arm64 (I7-0 findings)
@@ -38,7 +44,7 @@ PROFILE=${PROFILE:-/var/tmp/bxos-iso-profile}; RELENG=${RELENG:-/usr/share/archi
 ANY_REPO=${ANY_REPO:-/var/tmp/anyrepo}; BUILD_CONF=${BUILD_CONF:-/var/tmp/pacman-iso.conf}
 ARCH_MIRROR=https://geo.mirror.pkgbuild.com/extra/os/x86_64
 # the paths on the live system (InstallerApply reads them)
-LIVE_FACTORY=/usr/share/bxos/factory; LIVE_SRC=/usr/share/bxos/src; LIVE_PKGS=/usr/share/bxos/packages
+LIVE_FACTORY=/usr/share/bxos/factory; LIVE_SRC=/usr/share/bxos/src; LIVE_PKGS=/usr/share/bxos/packages; LIVE_HOME=/usr/share/bxos/live-home
 CA_FILE=${CA:-/ca.crt}
 phases=("$@"); [[ ${#phases[@]} -gt 0 ]] || phases=(host profile build)
 
@@ -118,6 +124,35 @@ add_kernel_words() {
 	sed -i -E "/archisobasedir/ s|\$| $words|" "$@"
 }
 
+# boot_splash PROFILE: the BxOS theme and plymouthd.conf in the live system, and the plymouth hook in archiso's initramfs
+# live_network PROFILE: NetworkManager in place of releng's systemd-networkd (iwd stays on: it is NetworkManager's Wi-Fi backend here)
+live_network() {
+	local s="$1/airootfs/etc/systemd/system"
+	[[ -d "$s" ]] || { echo "iso: no $s, look again" >&2; return 1; }
+	rm -f "$s/multi-user.target.wants/systemd-networkd.service" "$s/sockets.target.wants/systemd-networkd.socket" \
+		"$s/network-online.target.wants/systemd-networkd-wait-online.service" "$s/dbus-org.freedesktop.network1.service"
+	install -d "$s/multi-user.target.wants" "$s/network-online.target.wants"
+	ln -sf /usr/lib/systemd/system/NetworkManager.service "$s/multi-user.target.wants/NetworkManager.service"
+	ln -sf /usr/lib/systemd/system/NetworkManager.service "$s/dbus-org.freedesktop.NetworkManager.service"
+	ln -sf /usr/lib/systemd/system/NetworkManager-dispatcher.service "$s/dbus-org.freedesktop.nm-dispatcher.service"
+	ln -sf /usr/lib/systemd/system/NetworkManager-wait-online.service "$s/network-online.target.wants/NetworkManager-wait-online.service"
+	install -D -m 644 /dev/stdin "$1/airootfs/etc/NetworkManager/conf.d/bxos-live.conf" <<-'C'
+	# BxOS live ISO (try/iso/build-iso.sh): iwd, which releng starts, is the Wi-Fi backend
+	[device]
+	wifi.backend=iwd
+	C
+}
+
+boot_splash() {
+	local P=$1 conf="$1/airootfs/etc/mkinitcpio.conf.d/archiso.conf" theme="$1/airootfs/usr/share/plymouth/themes/bxos"
+	grep -qE '^HOOKS=\(base udev ' "$conf" 2>/dev/null || { echo "iso: archiso.conf's HOOKS does not start with base udev, look again" >&2; return 1; }
+	grep -qE '^HOOKS=.* plymouth[ )]' "$conf" || sed -i -E '/^HOOKS=/ s/^HOOKS=\(base udev /HOOKS=(base udev plymouth /' "$conf"
+	install -d "$theme"
+	cp "$SRC/src/resources/templates/plymouth/bxos.plymouth" "$SRC/src/resources/templates/plymouth/bxos.script" "$SRC"/assets/plymouth/*.png "$theme/"
+	install -d "$P/airootfs/etc/plymouth"
+	printf '[Daemon]\nTheme=bxos\nShowDelay=0\n' > "$P/airootfs/etc/plymouth/plymouthd.conf"
+}
+
 # make_profile: releng copied to $PROFILE with the BxOS layer on top (no network, no root needed: tests run it)
 make_profile() {
 	local P=$PROFILE pk
@@ -153,17 +188,29 @@ make_profile() {
 	local entries
 	mapfile -t entries < <(grep -rl 'archisobasedir' "$P/efiboot" "$P/grub" "$P/syslinux" 2>/dev/null || true)
 	[[ ${#entries[@]} -gt 0 ]] || { echo "iso: no boot entries with archisobasedir in $P" >&2; return 1; }
+	# the splash on every entry but the speech one (accessibility=on reads the text console aloud); before the console words, which stay last
+	sed -i -E '/archisobasedir/ { /accessibility=on/! s|$| quiet splash| }' "${entries[@]}"
 	add_kernel_words "${entries[@]}"
 	[[ -f "$P/efiboot/loader/loader.conf" ]] && sed -i 's/^timeout .*/timeout 1/' "$P/efiboot/loader/loader.conf"
 
 	# the live user on tty1, and the BxOS units
 	sed -i 's/--autologin root/--autologin live/' "$P/airootfs/etc/systemd/system/getty@tty1.service.d/autologin.conf"
 	cp -r "$SRC/try/iso/profile/airootfs/." "$P/airootfs/"
+	boot_splash "$P" || return 1
+	live_network "$P" || return 1
 	install -d "$P/airootfs/etc/systemd/system/multi-user.target.wants"
 	local unit
 	for unit in bxos-live-user.service bxos-installer-auto.service; do
 		ln -sf "../$unit" "$P/airootfs/etc/systemd/system/multi-user.target.wants/$unit"
 	done
+	# the live user's desktop (`bxos live home`, COMMAND-CONTRACT 13.92): bxos-live-user copies it into /home/live at every boot
+	rm -rf "$P/airootfs$LIVE_HOME"
+	# BXOS_BINARY may come without its execute bit (a CI artifact, mounted read-only): run a mode-755 copy outside the profile
+	local runner; runner=$(mktemp -d)/bxos
+	install -m 755 "$BXOS_BINARY" "$runner"
+	BXOS_ASSETS_DIR="$SRC/assets" "$runner" live home --target="$P/airootfs$LIVE_HOME" --wallpapers="$SRC/assets/wallpapers" >/dev/null || { echo "iso: bxos live home failed" >&2; return 1; }
+	rm -rf "$(dirname "$runner")"
+	[[ -s "$P/airootfs$LIVE_HOME/.config/hypr/hyprland.lua" ]] || { echo "iso: bxos live home wrote no hyprland.lua" >&2; return 1; }
 	# the live system's own files (releng's and the ones above): an offline install (the factory's copy phase) leaves them out of the new
 	# system. The account files stay: the factory and apply change them in place
 	live_only > "$P/live-only.txt"

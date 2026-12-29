@@ -18,6 +18,7 @@ runner = function( argv, timeout ) {
 	if ( arguments.argv[ 1 ] == "efibootmgr" ) return { exitCode: 0, timeout: false, output: "BootCurrent: 0001" & nl & "Boot0001* BxOS	HD(1,GPT,abc,0x800,0x800000)/\EFI\BOOT\BOOTX64.EFI" & nl };
 	if ( arguments.argv[ 1 ] == "id" ) return { exitCode: 0, timeout: false, output: "0" };
 	if ( arguments.argv[ 1 ] == "lsblk" ) return { exitCode: 0, timeout: false, output: jsonSerialize( lsblk ) };
+	if ( arguments.argv[ 1 ] == "sh" && find( "ls -1t", line ) ) return { exitCode: 0, timeout: false, output: state.newestLog ?: "" };
 	if ( arguments.argv[ 1 ] == "uname" ) return { exitCode: 0, timeout: false, output: "x86_64" };
 	return { exitCode: 0, timeout: false, output: "" };
 };
@@ -211,5 +212,16 @@ testkit.check( "--no-poweroff (parsed as poweroff=false) keeps the machine on; n
 cmd = new bxos.commands.installer.Auto( "", "installer auto" ).describe();
 testkit.check( "auto declares its usage and its two flags", cmd.usage[ 1 ] == "installer auto [--source=DIR] [--no-poweroff] [--json]" && cmd.flags[ 1 ].name == "source" && cmd.flags[ 2 ].name == "no-poweroff" && cmd.mutates );
 testkit.check( "power off goes through systemctl", model( "" ).powerOff().exitCode == 0 && calls[ calls.len() ] == "systemctl poweroff" );
+
+// ---- the factory log's end on the serial console after a failure ----
+logDir = testkit.tmp() & "/log";
+directoryCreate( logDir, true, true );
+testkit.check( "failure tail: no log, nothing to print", model( root ).failureTail( 60, logDir ) == "" );
+fileWrite( logDir & "/mkinitcpio.log", "old" );
+state.newestLog = logDir & "/install.log" & nl;
+fileWrite( logDir & "/install.log", "line 1" & char( 10 ) & "line 2" & char( 10 ) & "curl: (22) The requested URL returned error: 403" );
+ft = model( root ).failureTail( 2, logDir );
+testkit.check( "failure tail: the newest log (ls -t) is the one read", has( "ls -1t" ) );
+testkit.check( "failure tail: the newest log's last lines, named", find( "install.log", ft ) && find( "403", ft ) && find( "line 2", ft ) && !find( "line 1", ft ) && !find( "old", ft ) );
 
 testkit.done();

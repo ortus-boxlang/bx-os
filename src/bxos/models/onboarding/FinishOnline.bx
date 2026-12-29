@@ -1,0 +1,235 @@
+/**
+ * The logic of `bxos welcome finish-online`: an install made offline (the live system copied, COMMAND-CONTRACT 13.89) leaves
+ * /var/lib/bxos/finish-online.json with the hardware packages the live system did not have. Once the computer is online Setup finishes it
+ * the way the factory finishes an online install (try/factory/build-image.sh phase_install): those packages, the install.sh stages from
+ * the copy of bx-os the live system carried (/usr/share/bxos/src), `bxos init --defaults --yes`, then the file goes (COMMAND-CONTRACT 13.93).
+ *
+ *   status   { pending, online, packages, file }
+ *   run      the steps above with the password from --password-file, streaming { event: "step", id, title, status, progress, output } lines
+ *            (status running, done or failed: the shape `wizard apply` streams, so the Setup panel shows both the same way)
+ */
+class extends="bxos.core.BaseModel" {
+	/**
+	 * Builds the model.
+	 *
+	 * @param runner A test runner (a function( argv, timeout )), or "" to run programs for real.
+	 * @param root A folder standing for / in tests, or "".
+	 *
+	 * @return This object.
+	 */
+	function init( runner = "", root = "" ) {
+		variables.out = outcome();
+		variables.runner = arguments.runner;
+		variables.proc = new bxos.util.Proc( arguments.runner );
+		variables.root = arguments.root;
+		return this;
+	}
+
+	/**
+	 * Gives the file the installer left, as the system sees it.
+	 *
+	 * @return /var/lib/bxos/finish-online.json.
+	 */
+	string function systemFile() { return "/var/lib/bxos/finish-online.json"; }
+
+	/**
+	 * Gives the file to read: under the test root when there is one.
+	 *
+	 * @return The path.
+	 */
+	string function file() { return variables.root & systemFile(); }
+
+	/**
+	 * Gives the install.sh the live system carried.
+	 *
+	 * @return /usr/share/bxos/src/bootstrap/install.sh.
+	 */
+	string function installScript() { return "/usr/share/bxos/src/bootstrap/install.sh"; }
+
+	/**
+	 * Gives the installer's handoff file in this user's home: while it is there, the finish turns its settings on too.
+	 *
+	 * @return The path, such as /home/sam/.config/bxos/installer-handoff.json.
+	 */
+	string function handoffFile() { return new bxos.models.onboarding.InstallerHandoff( variables.runner ).file(); }
+
+	/**
+	 * Gives the install.sh stages to run, in the factory's order (the binary stage is left out: bxos is there already).
+	 *
+	 * @return The stage names.
+	 */
+	array function stages() { return [ "packages", "toolchains", "path", "core" ]; }
+
+	/**
+	 * Reads the file.
+	 *
+	 * @return The struct { v, by, reason, packages }, or {} when there is none.
+	 */
+	struct function load() {
+		var d = new bxos.util.JsonStore().load( file(), "" );
+		return isStruct( d ) && ( d.v ?: 0 ) == 1 ? d : {};
+	}
+
+	/**
+	 * Gives the packages to install, checked: package names only (letters, digits and @._+-, not starting with -), so none reads as an option.
+	 *
+	 * @param d The file's struct.
+	 *
+	 * @return The package names.
+	 */
+	array function packages( struct d = {} ) {
+		var out = [];
+		for ( var p in ( isArray( arguments.d.packages ?: "" ) ? arguments.d.packages : [] ) ) {
+			if ( isSimpleValue( p ) && reFind( "^[a-zA-Z0-9@._+][a-zA-Z0-9@._+-]*$", p ) ) out.append( p );
+		}
+		return out;
+	}
+
+	/**
+	 * Whether the computer is online, as NetworkManager sees it.
+	 *
+	 * @return True when `nmcli networking connectivity` says full.
+	 */
+	boolean function online() {
+		if ( !variables.proc.has( "nmcli" ) ) return false;
+		var r = variables.proc.exec( [ "nmcli", "-t", "networking", "connectivity" ], 10 );
+		return r.exitCode == 0 && trim( r.output ) == "full";
+	}
+
+	/**
+	 * Gives the lock folder one finishing run holds: in the user's runtime folder, so a restart frees it.
+	 *
+	 * @return $XDG_RUNTIME_DIR/bxos-finish-online.lock (/tmp when that is not set).
+	 */
+	string function lockDir() { return new bxos.util.Env().get( "XDG_RUNTIME_DIR", "/tmp" ) & "/bxos-finish-online.lock"; }
+
+	/**
+	 * Tells whether a finishing run is going: the lock is there and the process in its pid file is alive.
+	 *
+	 * @return True while one runs.
+	 */
+	boolean function running() {
+		var script = 'p=$(cat "$1/pid" 2>/dev/null); [ -n "$p" ] && kill -0 "$p" 2>/dev/null';
+		return variables.proc.exec( [ "sh", "-c", script, "_", lockDir() ], 10 ).exitCode == 0;
+	}
+
+	/**
+	 * Takes the lock without waiting: mkdir is atomic, and a lock whose process is gone (its pid file) is taken over.
+	 *
+	 * @return True when this process holds the lock now.
+	 */
+	boolean function takeLock() {
+		var script = 'd=$1; if mkdir "$d" 2>/dev/null; then echo $PPID > "$d/pid"; exit 0; fi; p=$(cat "$d/pid" 2>/dev/null); if [ -n "$p" ] && kill -0 "$p" 2>/dev/null; then exit 1; fi; rm -rf -- "$d" && mkdir "$d" && echo $PPID > "$d/pid"';
+		return variables.proc.exec( [ "sh", "-c", script, "_", lockDir() ], 10 ).exitCode == 0;
+	}
+
+	/**
+	 * `welcome finish-online [status]`.
+	 *
+	 * @return The recorded result: ok { pending, online, packages, file, running }: running is true while a finishing run holds the lock
+	 *   and its process is alive (Setup shows it as running after a reload, and offers Finish now again when it died).
+	 */
+	function status() {
+		var d = load();
+		var data = { pending: !structIsEmpty( d ), online: online(), packages: packages( d ), file: systemFile(), running: running() };
+		var line = data.running ? "BxOS is being finished now." : ( !data.pending ? "Nothing to finish." : ( data.online ? "BxOS was installed offline: Setup can finish it now." : "BxOS was installed offline: connect to the internet to finish it." ) );
+		return variables.out.say( "ok", data, false, [ line ] );
+	}
+
+	/**
+	 * Gives the steps run takes, in order.
+	 *
+	 * @param list The packages.
+	 *
+	 * @return An array of { id, title, argv } (argv not yet wrapped for sudo).
+	 */
+	array function steps( array list = [] ) {
+		var out = [];
+		if ( arguments.list.len() ) {
+			out.append( { id: "packages", title: "Install the hardware packages", argv: new bxos.util.Pacman().upgradeArgv().append( [ "--needed" ].append( arguments.list, true ), true ) } );
+		}
+		for ( var st in stages() ) out.append( { id: "install-" & st, title: "Install BxOS: " & st, argv: [ "bash", installScript(), st, "--yes" ] } );
+		out.append( { id: "init", title: "Set up BxOS", argv: [ variables.proc.selfPath(), "init", "--defaults", "--yes" ] } );
+		// what the installer left that needed the network (a security profile, a team policy); its failure does not stop the finish
+		if ( fileExists( variables.root & handoffFile() ) ) {
+			out.append( { id: "first-login", title: "Turn on the installer's settings", argv: [ variables.proc.selfPath(), "welcome", "handoff", "apply", "--yes" ], optional: true } );
+		}
+		out.append( { id: "done", title: "Mark the install finished", argv: [ "sudo", "rm", "-f", "--", systemFile() ] } );
+		return out;
+	}
+
+	/**
+	 * Tells a listener about a step.
+	 *
+	 * @param listener A function( event ), or "".
+	 * @param step The step { id, title }.
+	 * @param status running, done or failed.
+	 * @param progress 0 to 1.
+	 * @param output What the step printed, when it failed.
+	 *
+	 * @return Nothing.
+	 */
+	function emit( listener, required struct step, required string status, required numeric progress, string output = "" ) {
+		if ( isSimpleValue( arguments.listener ) ) return;
+		arguments.listener( { event: "step", id: arguments.step.id, title: arguments.step.title, status: arguments.status, progress: round( arguments.progress * 100 ) / 100, output: arguments.output } );
+	}
+
+	/**
+	 * `welcome finish-online run --yes --password-file=FILE`.
+	 *
+	 * @param yes True to run; otherwise the plan is shown (exit 2).
+	 * @param passwordFile A file whose first line is the password (it is deleted once read), or "".
+	 * @param listener A function( event ) told about each step, or "".
+	 * @param dry True for a dry run.
+	 *
+	 * @return The recorded result: ok { finished, steps, left (the installer settings still off) }, plan, precondition (exit 4: nothing to finish, no sources, offline, a password
+	 *   sudo needs is missing or wrong)
+	 *   or failed (exit 6: a step failed; the file stays so it can be run again).
+	 */
+	function run( boolean yes = false, string passwordFile = "", any listener = "", boolean dry = false ) {
+		var sudo = new bxos.util.Sudo( new bxos.util.Proc( variables.runner ) );
+		var pw = sudo.takeFile( arguments.passwordFile );
+		var d = load();
+		if ( structIsEmpty( d ) ) return variables.out.precondition( "nothing to finish: there is no " & systemFile() );
+		var list = steps( packages( d ) );
+		var titles = list.map( function( s ) { return s.title; } );
+		if ( arguments.dry || !arguments.yes ) return variables.out.plan( "Finish the offline install", { steps: list.map( function( s ) { return s.id; } ) }, false, arguments.dry, titles );
+		if ( !fileExists( variables.root & installScript() ) ) return variables.out.precondition( "the BxOS sources are missing: no " & installScript() );
+		if ( !online() ) return variables.out.precondition( "this computer is not online: connect to the internet first" );
+		var v = { ok: true, askpass: "", error: "" };
+		if ( len( pw ) ) v = sudo.verify( pw );
+		else if ( sudo.needed() ) return variables.out.precondition( "finishing needs your password: give it with --password-file" );
+		if ( !v.ok ) return variables.out.precondition( v.error );
+		if ( !takeLock() ) return variables.out.precondition( "BxOS is already being finished (" & lockDir() & "): wait for it" );
+		var n = 0;
+		var done = [];
+		var notDone = [];
+		try {
+			// another run may have finished while this one waited for the password
+			if ( structIsEmpty( load() ) ) return variables.out.precondition( "nothing to finish: there is no " & systemFile() );
+			for ( var s in list ) {
+				emit( arguments.listener, s, "running", n / list.len() );
+				var r = variables.proc.exec( len( v.askpass ) ? sudo.wrap( v.askpass, s.argv ) : s.argv, 3600 );
+				n++;
+				if ( r.exitCode != 0 && ( s.optional ?: false ) ) {
+					// the install is finished either way; the handoff keeps what is left for the next try
+					emit( arguments.listener, s, "failed", n / list.len(), left( trim( r.output ?: "" ), 300 ) );
+					notDone.append( s.id );
+					continue;
+				}
+				if ( r.exitCode != 0 ) {
+					emit( arguments.listener, s, "failed", n / list.len(), left( trim( r.output ?: "" ), 300 ) );
+					return variables.out.failed( s.title & " failed (exit " & r.exitCode & "); run bxos welcome finish-online run again" );
+				}
+				emit( arguments.listener, s, "done", n / list.len() );
+				done.append( s.id );
+			}
+		} finally {
+			sudo.cleanup();
+			try { if ( directoryExists( lockDir() ) ) directoryDelete( lockDir(), true ); } catch ( any ignored ) {}
+		}
+		var lines = [ "BxOS is finished: the offline install is now complete." ];
+		if ( notDone.len() ) lines.append( "Some of the installer's settings are still off: bxos welcome handoff apply --yes tries them again." );
+		return variables.out.say( "ok", { finished: true, steps: done, left: notDone }, false, lines );
+	}
+}

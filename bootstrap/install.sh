@@ -157,7 +157,7 @@ base_packages() {
 	case "$os_fam" in
 		suse) echo "git curl unzip rustup gcc make jq" ;;
 		debian|ubuntu) echo "git curl unzip rustup build-essential jq" ;;
-		*) echo "git curl unzip rustup base-devel jq" ;;
+		*) echo "git curl unzip rustup base-devel gcc-libs jq" ;;  # gcc-libs: libatomic, which the nvm Node binary needs (Arch split it out of the base image)
 	esac
 }
 java_package() {  # MAJOR ARCH_PACKAGE

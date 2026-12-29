@@ -139,6 +139,8 @@ The Welcome setup for your first login, the Noctalia panel bxos/setup: theme, wi
 
 ```text
 bxos welcome [--first-login] | welcome --answers=FILE [--yes] [--dry-run] [--json] | welcome status [--json] | welcome skip [--json]
+bxos welcome handoff [status] [--json] | welcome handoff apply [--yes] [--dry-run] [--json]
+bxos welcome finish-online [status] [--json] | welcome finish-online run [--yes] [--dry-run] [--password-file=FILE] [--json]
 ```
 
 Changes the system: needs `--yes`. Without it you get the plan (exit 2); `--dry-run` shows it and exits 0.
@@ -642,6 +644,9 @@ Whether this is the BxOS live system, whether an install is running, and the med
 
 ```text
 bxos live [status] [--json]
+bxos live welcome [--boot] [--json]
+bxos live install [--json]
+bxos live home --target=DIR [--wallpapers=DIR] [--json]
 ```
 
 ```bash

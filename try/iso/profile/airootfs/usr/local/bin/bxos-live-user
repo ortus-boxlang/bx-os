@@ -1,17 +1,21 @@
 #!/usr/bin/env bash
 # BxOS live ISO: makes the "live" user (no password) and its Hyprland session, before tty1 logs it in (bxos-live-user.service).
-# Hyprland 0.55+ reads hyprland.lua only (src/resources/templates/hyprland.lua has the same autostart form). The installer pages
-# (I6) replace the terminal this session opens.
+# The desktop comes from /usr/share/bxos/live-home (`bxos live home`, written when the ISO was built): the BxOS look, the live bar and
+# the Welcome card. Without it (an ISO built before I6-2) the session starts Noctalia and a terminal, as before.
 set -euo pipefail
 id live >/dev/null 2>&1 || useradd -m -G video,input,wheel -s /bin/bash live
 passwd -d live >/dev/null
 install -d -o live -g live /home/live/.config/hypr
-{
-	echo 'hl.on("hyprland.start", function()'
-	command -v noctalia >/dev/null && echo '	hl.exec_cmd("noctalia")'
-	command -v foot >/dev/null && echo '	hl.exec_cmd("foot")'
-	echo 'end)'
-} > /home/live/.config/hypr/hyprland.lua
+if [[ -s /usr/share/bxos/live-home/.config/hypr/hyprland.lua ]]; then
+	cp -a /usr/share/bxos/live-home/. /home/live/
+else
+	{
+		echo 'hl.on("hyprland.start", function()'
+		command -v noctalia >/dev/null && echo '	hl.exec_cmd("noctalia")'
+		command -v foot >/dev/null && echo '	hl.exec_cmd("foot")'
+		echo 'end)'
+	} > /home/live/.config/hypr/hyprland.lua
+fi
 cat > /home/live/.bash_profile <<-'B'
 if [[ "$(tty)" == /dev/tty1 ]]; then
 	if command -v start-hyprland >/dev/null; then exec start-hyprland > ~/hyprland.log 2>&1; else exec Hyprland > ~/hyprland.log 2>&1; fi

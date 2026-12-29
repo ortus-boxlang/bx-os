@@ -44,6 +44,7 @@ Type `value` is written `--flag=VALUE`, `bool` is written bare, and `any` was fo
 | `wizard` | `--password-file` | value |  | On apply: file with the admin password for sudo (deleted after use) |
 | `welcome` | `--answers` | value | `answers.json` | Run the welcome steps from this answers file, no panel |
 | `welcome` | `--first-login` | bool |  | Started by the session: open only while not done or skipped |
+| `welcome` | `--password-file` | value |  | finish-online run: a file with your password (deleted once read) |
 | `first-boot` | `--answers` | value | `answers.json` | Take the answers from this JSON file, no screen |
 | `doctor` | `--dev` | bool |  | Also check the developer setup (git, SSH, signing, containers) |
 | `update` | `--notify` | bool |  | Show a desktop notice when an update is available |
@@ -94,6 +95,9 @@ Type `value` is written `--flag=VALUE`, `bool` is written bare, and `any` was fo
 | `profile-install` | `--edition` | any | `try` | try: skip the apps a Try image leaves out (catalog image: false) |
 | `optional-install` | `--shell` | value |  | Shell name is checked, but named apps are chosen anyway |
 | `web` | `--browser` | value |  | Browser that opens the web app: brave, chromium, edge, firefox... |
+| `live` | `--boot` | bool |  | live welcome: started by the session, once per boot |
+| `live` | `--target` | value |  | live home: an empty folder to write the live home into |
+| `live` | `--wallpapers` | value |  | live home: the repository's assets/wallpapers folder |
 | `setup` | `--also` | value | `a` | Extra terminals to install besides the default, comma separated |
 | `setup` | `--default` | value | `ghostty` | Terminal to make the default (ghostty if not given) |
 | `setup` | `--layout` | value |  | Starting Hyprland window layout, such as dwindle or master |

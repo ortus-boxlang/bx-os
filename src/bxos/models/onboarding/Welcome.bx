@@ -26,6 +26,7 @@ class Welcome {
 	 */
 	function init( cli, runner = "" ) {
 		variables.cli = arguments.cli;
+		variables.runner = arguments.runner;
 		variables.initCmd = new bxos.models.onboarding.Init( arguments.cli, arguments.runner );
 		variables.proc = new bxos.models.install.Installer( arguments.runner ).proc();
 		variables.config = new bxos.models.config.ConfigService();
@@ -150,6 +151,16 @@ class Welcome {
 		if ( arguments.firstLogin && !waitReady( readyWait() ) ) {
 			println( "bxos welcome: Noctalia did not load the Setup plugin within " & readyWait() & " seconds; open Setup from the menu" );
 			return new bxos.util.Exit().precondition();
+		}
+		// what the live installer left (accessibility, security profile, team policy) goes on before the panel opens
+		if ( arguments.firstLogin ) {
+			try {
+				var handoff = new bxos.models.onboarding.InstallerHandoff( variables.runner );
+				if ( fileExists( handoff.file() ) ) {
+					var applied = handoff.apply( true );
+					if ( ( applied.code ?: "" ) != "ok" ) println( "bxos welcome: the installer's settings: " & ( applied.message ?: "did not all go on" ) & " (bxos welcome handoff apply --yes)" );
+				}
+			} catch ( any e ) {}
 		}
 		var r = variables.proc.exec( [ "noctalia", "msg", "panel-open", "bxos/setup:panel" ], 10 );
 		if ( r.exitCode != 0 ) {

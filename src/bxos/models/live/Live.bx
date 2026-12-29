@@ -1,8 +1,10 @@
 /**
- * The logic of `bxos live status`: whether this is the BxOS live system, whether an install is running, and the medium it started from
- * (COMMAND-CONTRACT 13.92). The live desktop's entrance reads it to show "Try BxOS" and "Install BxOS".
+ * The logic of `bxos live`: whether this is the BxOS live system, whether an install is running, and the medium it started from
+ * (COMMAND-CONTRACT 13.92). The live desktop's Welcome card and its Install BxOS button read it.
  *
- *   { live, installer_running, medium, offline_available }
+ *   status    { live, installer_running, medium, offline_available, online, keyboard }
+ *   welcome   opens the Welcome card (the Noctalia panel bxos/live:welcome); with boot, once per boot and after Noctalia is ready
+ *   install   what Install BxOS runs: for now a terminal with `sudo bxos installer hardware` (the installer pages come in I6-4)
  */
 class extends="bxos.core.BaseModel" {
 	/**
@@ -10,14 +12,59 @@ class extends="bxos.core.BaseModel" {
 	 *
 	 * @param runner A test runner (a function( argv, timeout )), or "" to run programs for real.
 	 * @param root The folder the system files are read under ("" for the real ones; a fixture folder in tests).
+	 * @param runtimeDir The folder for the once-per-boot marker, or "" for $XDG_RUNTIME_DIR/bxos.
 	 *
 	 * @return This object.
 	 */
-	function init( runner = "", root = "" ) {
+	function init( runner = "", root = "", runtimeDir = "" ) {
 		variables.out = outcome();
 		variables.proc = new bxos.util.Proc( arguments.runner );
 		variables.root = arguments.root;
+		variables.runtimeDir = arguments.runtimeDir;
 		return this;
+	}
+
+	/**
+	 * Gives the file that says the Welcome card has opened in this boot: in the runtime folder, a tmpfs emptied at every boot.
+	 *
+	 * @return The marker path.
+	 */
+	string function welcomeMarker() {
+		var dir = len( variables.runtimeDir ) ? variables.runtimeDir : new bxos.util.Env().runtime();
+		return dir & "/live-welcome-opened";
+	}
+
+	/**
+	 * How long `welcome --boot` waits for Noctalia: BXOS_WELCOME_WAIT seconds, else 180 (a live USB on a slow machine is slow to start).
+	 *
+	 * @return Seconds, 0 or more.
+	 */
+	numeric function readyWait() {
+		var v = new bxos.util.Env().get( "BXOS_WELCOME_WAIT", "" );
+		return isNumeric( v ) && v >= 0 ? int( v ) : 180;
+	}
+
+	/**
+	 * Whether the machine is online, as NetworkManager sees it (`nmcli networking connectivity` says full).
+	 *
+	 * @return True when online.
+	 */
+	boolean function online() {
+		if ( !variables.proc.has( "nmcli" ) ) return false;
+		var r = variables.proc.exec( [ "nmcli", "-t", "networking", "connectivity" ], 10 );
+		return r.exitCode == 0 && trim( r.output ) == "full";
+	}
+
+	/**
+	 * The keyboard layout picked on the live system (`bxos input layouts`), "" when none was picked (the live default is us).
+	 *
+	 * @return A keyboard id such as us or de.
+	 */
+	string function keyboard() {
+		try {
+			var s = new bxos.models.input.DesktopFeel().readState();
+			return isStruct( s ) && isArray( s.layouts ?: "" ) && s.layouts.len() ? s.layouts[ 1 ] : "";
+		} catch ( any e ) { return ""; }
 	}
 
 	/**
@@ -30,7 +77,7 @@ class extends="bxos.core.BaseModel" {
 	/**
 	 * Reads the state.
 	 *
-	 * @return { live, installer_running, medium, offline_available }.
+	 * @return { live, installer_running, medium, offline_available, online, keyboard }.
 	 */
 	struct function read() {
 		var live = directoryExists( variables.root & "/run/archiso" );
@@ -43,7 +90,9 @@ class extends="bxos.core.BaseModel" {
 			live: live,
 			installer_running: fileExists( variables.root & lockFile() ),
 			medium: medium,
-			offline_available: directoryExists( variables.root & "/run/archiso/airootfs/usr" )
+			offline_available: directoryExists( variables.root & "/run/archiso/airootfs/usr" ),
+			online: online(),
+			keyboard: keyboard()
 		};
 	}
 
@@ -57,5 +106,70 @@ class extends="bxos.core.BaseModel" {
 		var lines = [ s.live ? "This is the BxOS live system" & ( len( s.medium ) ? ", started from " & s.medium : "" ) & "." : "This is not the BxOS live system." ];
 		if ( s.installer_running ) lines.append( "An install is running." );
 		return variables.out.say( "ok", s, false, lines );
+	}
+
+	/**
+	 * Waits until Noctalia answers and has loaded the live plugin (`noctalia msg plugins list` names bxos/live), checking every 2 seconds.
+	 *
+	 * @param seconds How long to wait at most; 0 checks once.
+	 *
+	 * @return True when Noctalia is ready.
+	 */
+	boolean function waitReady( numeric seconds ) {
+		var until = getTickCount() + arguments.seconds * 1000;
+		while ( true ) {
+			var r = variables.proc.exec( [ "noctalia", "msg", "plugins", "list" ], 10 );
+			if ( r.exitCode == 0 && find( "bxos/live", r.output ?: "" ) ) return true;
+			if ( getTickCount() >= until ) return false;
+			sleep( 2000 );
+		}
+	}
+
+	/**
+	 * `live welcome [--boot]`: opens the Welcome card.
+	 *
+	 * @param boot True when the session asks at start: only once per boot, and only after Noctalia has loaded the plugin.
+	 *
+	 * @return The recorded result: ok { opened }, or precondition (exit 4) off the live system or without Noctalia.
+	 */
+	function welcome( boolean boot = false ) {
+		if ( !read().live ) return variables.out.precondition( "this is not the BxOS live system" );
+		if ( arguments.boot && fileExists( welcomeMarker() ) ) return variables.out.say( "ok", { opened: false }, false, [ "The Welcome card has opened in this boot already." ] );
+		if ( !variables.proc.has( "noctalia" ) ) return variables.out.precondition( "Noctalia is not available, so the Welcome card cannot open" );
+		if ( arguments.boot && !waitReady( readyWait() ) ) return variables.out.precondition( "Noctalia did not load the live plugin within " & readyWait() & " seconds" );
+		var r = variables.proc.exec( [ "noctalia", "msg", "panel-open", "bxos/live:welcome" ], 10 );
+		if ( r.exitCode != 0 ) return variables.out.precondition( "Noctalia could not open the Welcome card (exit " & r.exitCode & ")" );
+		if ( arguments.boot ) {
+			try {
+				directoryCreate( getDirectoryFromPath( welcomeMarker() ), true, true );
+				fileWrite( welcomeMarker(), "" );
+			} catch ( any e ) {}
+		}
+		return variables.out.say( "ok", { opened: true }, false, [ "Opened the Welcome card." ] );
+	}
+
+	/**
+	 * The command Install BxOS runs in a terminal (until the installer pages exist, I6-4).
+	 *
+	 * @return The shell line.
+	 */
+	string function installLine() {
+		return "sudo /usr/local/bin/bxos installer hardware; echo; echo 'The installer pages are coming. To install now: sudo bxos installer apply --answers=FILE'; printf 'Press Enter to close. '; read -r _";
+	}
+
+	/**
+	 * `live install`: starts the installer from the live desktop.
+	 *
+	 * @return The recorded result: ok { started, command }, or precondition (exit 4) off the live system, while an install runs, or with no terminal.
+	 */
+	function install() {
+		var s = read();
+		if ( !s.live ) return variables.out.precondition( "this is not the BxOS live system" );
+		if ( s.installer_running ) return variables.out.precondition( "an install is running already" );
+		if ( !variables.proc.has( "foot" ) ) return variables.out.precondition( "no terminal (foot) to start the installer in" );
+		var argv = [ "foot", "--title=Install BxOS", "sh", "-c", installLine() ];
+		var r = variables.proc.detach( argv );
+		if ( r.exitCode != 0 ) return variables.out.precondition( "could not start the terminal (exit " & r.exitCode & ")" );
+		return variables.out.say( "ok", { started: true, command: argv }, false, [ "Started the installer in a terminal." ] );
 	}
 }

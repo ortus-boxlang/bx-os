@@ -1,0 +1,79 @@
+// The BxOS Noctalia plugin bxos/live (COMMAND-CONTRACT 13.92): the live USB's Welcome card and the Install BxOS bar button. Files, a
+// structural check of the Luau and the commands it runs. Run from src/: (cd src && matchbox ../tests/plugin_live_test.bxs)
+testkit = new lib.Check( "live plugin" );
+root = expandPath( "../src/resources/templates/noctalia-plugins" );
+dir = root & "/live";
+function textOf( rel ) { return fileRead( root & "/" & rel ); }
+// Opens minus closes of Luau blocks, strings and comments ignored.
+function bare( text ) {
+	var out = "";
+	for ( var line in listToArray( text, char( 10 ), true ) ) {
+		var i = 1;
+		var res = "";
+		var q = "";
+		while ( i <= len( line ) ) {
+			var ch = mid( line, i, 1 );
+			if ( len( q ) ) {
+				if ( compare( ch, "\" ) == 0 ) { i += 2; continue; }
+				if ( compare( ch, q ) == 0 ) q = "";
+			} else if ( compare( ch, '"' ) == 0 || compare( ch, "'" ) == 0 ) { q = ch; res &= '""'; }
+			else if ( compare( ch, "-" ) == 0 && compare( mid( line, i, 2 ), "--" ) == 0 ) break;
+			else res &= ch;
+			i++;
+		}
+		out &= res & char( 10 );
+	}
+	return out;
+}
+function balance( text ) {
+	var words = listToArray( " " & reReplace( bare( text ), "[^A-Za-z_0-9]", " ", "all" ) & " ", " ", false );
+	var depth = 0;
+	var loopHead = 0;
+	for ( var w in words ) {
+		if ( compare( w, "function" ) == 0 || compare( w, "if" ) == 0 ) depth++;
+		else if ( compare( w, "for" ) == 0 || compare( w, "while" ) == 0 ) loopHead++;
+		else if ( compare( w, "do" ) == 0 ) { if ( loopHead > 0 ) loopHead--; depth++; }
+		else if ( compare( w, "end" ) == 0 ) depth--;
+	}
+	return depth;
+}
+
+testkit.check( "the folder exists", directoryExists( dir ) );
+manifest = textOf( "live/plugin.toml" );
+testkit.check( "manifest: bxos/live, plugin API 43, the command setting", find( 'id = "bxos/live"', manifest ) && find( "plugin_api = 43", manifest ) && find( 'author = "bxos"', manifest ) && find( 'key = "command"', manifest ) );
+testkit.check( "manifest: the install bar widget and the floating welcome panel that stays until chosen", find( 'id = "install"', manifest ) && find( 'entry = "bar_install.luau"', manifest ) && find( 'id = "welcome"', manifest ) && find( 'entry = "welcome.luau"', manifest ) && find( 'placement = "floating"', manifest ) && find( 'position = "center"', manifest ) && find( "dismiss_on_outside_click = false", manifest ) );
+tr = jsonDeserialize( textOf( "live/translations/en.json" ) );
+testkit.check( "translations: the command setting and a title", structKeyExists( tr.settings, "command" ) && tr.title == "Live" );
+ok = true;
+for ( f in directoryList( dir, false, "name" ) ) if ( right( f, 5 ) == ".luau" ) {
+	t = textOf( "live/" & f );
+	if ( compare( left( t, 12 ), "--!nonstrict" ) != 0 ) { ok = false; println( "  no --!nonstrict in " & f ); }
+	if ( balance( t ) != 0 ) { ok = false; println( "  unbalanced blocks in " & f & " (" & balance( t ) & ")" ); }
+}
+testkit.check( "every script is nonstrict and its blocks balance", ok );
+testkit.check( "bxos.luau, kit.luau and framework.luau are the shared copies, byte for byte", textOf( "live/bxos.luau" ) == textOf( "agents/bxos.luau" ) && textOf( "live/kit.luau" ) == textOf( "agents/kit.luau" ) && textOf( "live/framework.luau" ) == textOf( "agents/framework.luau" ) );
+ok = true;
+for ( f in directoryList( dir, true, "path" ) ) if ( !directoryExists( f ) && find( char( 8212 ), fileRead( f ) ) ) { ok = false; println( "  em dash in " & f ); }
+testkit.check( "no em dash in any file", ok );
+
+bar = textOf( "live/bar_install.luau" );
+testkit.check( "bar: reads live status, shown only on the live system while no install runs", find( '{ "live", "status", "--json" }', bar ) && find( "d.live == true", bar ) && find( "d.installer_running == true", bar ) && find( "if not live then", bar ) );
+testkit.check( "bar: click runs live install, right click opens the Welcome card", find( '{ "live", "install" }', bar ) && find( 'noctalia.togglePanel("bxos/live:welcome")', bar ) );
+wel = textOf( "live/welcome.luau" );
+testkit.check( "welcome: the choice, the keyboard and accessibility views", find( "choiceView", wel ) && find( "keyboardView", wel ) && find( "accessView", wel ) );
+testkit.check( "welcome: the mockup's words", find( "You're running BxOS live from the USB stick. Nothing on this computer has changed.", wel ) && find( '"Try BxOS"', wel ) && find( '"Install BxOS"', wel ) && find( "Your choices are shown before anything changes.", wel ) );
+testkit.check( "welcome: BxOS with OS in the brand color", find( 'text = "OS"', wel ) && find( 'color = "primary"', wel ) );
+testkit.check( "welcome: Install runs live install; Try closes the card", find( '{ "live", "install" }', wel ) && find( "P:close()", wel ) );
+testkit.check( "welcome: reads live status, the keyboards and the accessibility settings", find( '{ "live", "status" }', wel ) && find( '{ "input", "layouts" }', wel ) && find( '{ "accessibility", "status" }', wel ) );
+testkit.check( "welcome: a keyboard picked runs input layouts ID", find( '{ "input", "layouts", id }', wel ) );
+testkit.check( "welcome: the accessibility switches the installer keeps", find( '"text-size"', wel ) && find( '"contrast"', wel ) && find( '"pointer-size"', wel ) && find( '"zoom"', wel ) && find( '"reduce-motion"', wel ) && find( '"screen-reader"', wel ) && find( '"keyboard", v and "on" or "off"', wel ) );
+testkit.check( "welcome: the online dot", find( "s.online == true", wel ) && find( '"Connected"', wel ) );
+testkit.check( "the panel runs no shell and no sudo itself", find( "os.execute", wel ) == 0 && find( "sudo", wel ) == 0 && find( "os.execute", bar ) == 0 );
+// every verb the plugin runs is in the CLI's usage text
+spec = new bxos.models.help.CommandSpec();
+ok = true;
+for ( pair in [ [ "live", "live install" ], [ "live", "live [status]" ], [ "input", "input layouts" ], [ "accessibility", "accessibility text-size" ], [ "accessibility", "accessibility pointer-size" ], [ "accessibility", "accessibility screen-reader" ], [ "accessibility", "accessibility keyboard" ] ] ) {
+	if ( !find( pair[ 2 ], spec.usage( pair[ 1 ] ) ) ) { ok = false; println( "  " & pair[ 1 ] & " usage lacks: " & pair[ 2 ] ); }
+}
+testkit.check( "the CLI knows every verb the card and the bar run", ok );
+testkit.done( "all passed" );

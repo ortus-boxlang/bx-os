@@ -8,7 +8,9 @@
 # a releng with the parts make_profile touches (archiso 92's layout)
 fake_releng() {
 	local r="$tmp/releng"; rm -rf "$r"
-	mkdir -p "$r/efiboot/loader/entries" "$r/grub" "$r/syslinux" "$r/airootfs/etc/systemd/system/getty@tty1.service.d"
+	mkdir -p "$r/efiboot/loader/entries" "$r/grub" "$r/syslinux" "$r/airootfs/etc/systemd/system/getty@tty1.service.d" "$r/airootfs/etc/mkinitcpio.conf.d"
+	printf 'HOOKS=(base udev microcode modconf memdisk archiso archiso_loop_mnt archiso_pxe_common block filesystems keyboard)\nCOMPRESSION="xz"\n' > "$r/airootfs/etc/mkinitcpio.conf.d/archiso.conf"
+	printf 'title Arch speech\nlinux /arch/boot/x86_64/vmlinuz-linux\noptions archisobasedir=arch archisosearchuuid=X accessibility=on\n' > "$r/efiboot/loader/entries/03-archiso-speech-linux.conf"
 	printf 'base\nlinux\nlinux-dtbs\nsyslinux\nmemtest86+\n' > "$r/packages.x86_64"; cp "$r/packages.x86_64" "$r/packages.aarch64"
 	cat > "$r/profiledef.sh" <<-'P'
 	iso_name="archlinux"
@@ -25,6 +27,14 @@ fake_releng() {
 	printf 'timeout 15\ndefault 01-archiso-linux.conf\n' > "$r/efiboot/loader/loader.conf"
 	printf 'menuentry "Arch" {\n    linux /arch/boot/x86_64/vmlinuz-linux archisobasedir=arch archisosearchuuid=X\n}\n' > "$r/grub/grub.cfg"
 	printf 'LABEL arch\nAPPEND archisobasedir=arch archisosearchuuid=X\n' > "$r/syslinux/archiso_sys-linux.cfg"
+	# releng's network: systemd-networkd and iwd
+	local s="$r/airootfs/etc/systemd/system"
+	mkdir -p "$s/multi-user.target.wants" "$s/sockets.target.wants" "$s/network-online.target.wants"
+	ln -s /usr/lib/systemd/system/systemd-networkd.service "$s/multi-user.target.wants/systemd-networkd.service"
+	ln -s /usr/lib/systemd/system/iwd.service "$s/multi-user.target.wants/iwd.service"
+	ln -s /usr/lib/systemd/system/systemd-networkd.socket "$s/sockets.target.wants/systemd-networkd.socket"
+	ln -s /usr/lib/systemd/system/systemd-networkd-wait-online.service "$s/network-online.target.wants/systemd-networkd-wait-online.service"
+	ln -s /usr/lib/systemd/system/systemd-networkd.service "$s/dbus-org.freedesktop.network1.service"
 	printf '[Service]\nExecStart=-/sbin/agetty -o "-p -f -- \\\\u" --noclear --autologin root - $TERM\n' > "$r/airootfs/etc/systemd/system/getty@tty1.service.d/autologin.conf"
 	echo "$r"
 }
@@ -35,7 +45,16 @@ iso() {
 	env "${envs[@]}" bash -c '. "$1/try/iso/build-iso.sh"; shift; for f in "$@"; do $f; done' _ "$root" "$@"
 }
 fake=$(fake_releng)
-printf 'fake bxos' > "$tmp/bxos"
+# a fake bxos: `live home --target=DIR` writes a hyprland.lua, as the real one does
+cat > "$tmp/bxos" <<'B'
+#!/bin/sh
+# fake bxos
+if [ "$1 $2" = "live home" ]; then
+	for a in "$@"; do case "$a" in --target=*) t=${a#--target=} ;; esac; done
+	mkdir -p "$t/.config/hypr" && echo '-- live' > "$t/.config/hypr/hyprland.lua"
+fi
+B
+chmod 644 "$tmp/bxos"  # as CI's artifact arrives: no execute bit (build-iso.sh runs a mode-755 copy)
 mkdir -p "$tmp/pkgs"; : > "$tmp/pkgs/bxos.db"; : > "$tmp/pkgs/ghostty-1-1-x86_64.pkg.tar.zst"
 common=(ISO_LIB=1 SRC="$root" OUT="$tmp/out" BXOS_BINARY="$tmp/bxos" RELENG="$fake" PATH="$PATH")
 
@@ -53,6 +72,31 @@ for f in "$P/efiboot/loader/entries/01-archiso-linux.conf" "$P/grub/grub.cfg" "$
 	line=$(grep archisobasedir "$f")
 	[[ "$line" == *"cow_spacesize=1G console=tty0 console=ttyS0,115200" ]] || fail "the serial console is not last in $f: $line"
 done
+for f in "$P/efiboot/loader/entries/01-archiso-linux.conf" "$P/grub/grub.cfg" "$P/syslinux/archiso_sys-linux.cfg"; do
+	grep archisobasedir "$f" | grep -q ' quiet splash cow_spacesize' || fail "the boot splash is not asked for in $f"
+done
+speech=$(grep archisobasedir "$P/efiboot/loader/entries/03-archiso-speech-linux.conf")
+[[ "$speech" != *splash* && "$speech" != *quiet* && "$speech" == *"console=ttyS0,115200" ]] || fail "the speech entry keeps the text console: $speech"
+grep -qx 'HOOKS=(base udev plymouth microcode modconf memdisk archiso archiso_loop_mnt archiso_pxe_common block filesystems keyboard)' "$P/airootfs/etc/mkinitcpio.conf.d/archiso.conf" || fail "plymouth is not after udev: $(cat "$P/airootfs/etc/mkinitcpio.conf.d/archiso.conf")"
+for f in bxos.plymouth bxos.script logo.png glow.png dot.png; do [[ -s "$P/airootfs/usr/share/plymouth/themes/bxos/$f" ]] || fail "the splash theme lacks $f"; done
+grep -qx 'Theme=bxos' "$P/airootfs/etc/plymouth/plymouthd.conf" || fail 'plymouthd.conf does not pick the BxOS theme'
+grep -qx plymouth "$P/packages.x86_64" || fail 'packages.x86_64 lacks plymouth'
+grep -q 'usr/share/plymouth/themes/bxos/bxos.script' "$P/live-only.txt" || fail 'the splash theme is not live-only'
+# the network: NetworkManager (with wait-online) in place of systemd-networkd; iwd stays as its Wi-Fi backend
+sd="$P/airootfs/etc/systemd/system"
+for l in multi-user.target.wants/systemd-networkd.service sockets.target.wants/systemd-networkd.socket network-online.target.wants/systemd-networkd-wait-online.service dbus-org.freedesktop.network1.service; do
+	[[ -e "$sd/$l" || -L "$sd/$l" ]] && fail "releng's systemd-networkd is still on: $l"
+done
+[[ "$(readlink "$sd/multi-user.target.wants/NetworkManager.service")" == /usr/lib/systemd/system/NetworkManager.service ]] || fail 'NetworkManager is not turned on'
+[[ "$(readlink "$sd/network-online.target.wants/NetworkManager-wait-online.service")" == /usr/lib/systemd/system/NetworkManager-wait-online.service ]] || fail 'network-online does not wait for NetworkManager (the auto installer needs the network)'
+[[ -L "$sd/dbus-org.freedesktop.NetworkManager.service" && -L "$sd/dbus-org.freedesktop.nm-dispatcher.service" ]] || fail "NetworkManager's D-Bus names are not linked"
+[[ -L "$sd/multi-user.target.wants/iwd.service" ]] || fail 'iwd (the Wi-Fi backend) was turned off'
+grep -qx 'wifi.backend=iwd' "$P/airootfs/etc/NetworkManager/conf.d/bxos-live.conf" || fail 'NetworkManager does not use iwd for Wi-Fi'
+grep -qx networkmanager "$P/packages.x86_64" || fail 'packages.x86_64 lacks networkmanager'
+grep -q 'etc/NetworkManager/conf.d/bxos-live.conf' "$P/live-only.txt" || fail 'the live network setting is not live-only'
+odd=$(fake_releng); sed -i 's/^HOOKS=(base udev /HOOKS=(base systemd /' "$odd/airootfs/etc/mkinitcpio.conf.d/archiso.conf"
+iso "${common[@]}" ARCH=x86_64 PROFILE="$tmp/odd" PKG_DIR="$tmp/pkgs" RELENG="$odd" -- make_profile >/dev/null 2>&1 && fail 'a releng whose HOOKS do not start with base udev is refused'
+fake=$(fake_releng)
 grep -q console "$P/efiboot/loader/entries/02-shell.conf" && fail 'the EFI shell entry has no kernel line to change'
 grep -qx 'timeout 1' "$P/efiboot/loader/loader.conf" || fail 'the boot menu waits one second'
 grep -q -- '--autologin live' "$P/airootfs/etc/systemd/system/getty@tty1.service.d/autologin.conf" || fail 'tty1 logs in the live user'
@@ -61,7 +105,9 @@ for u in bxos-live-user.service bxos-installer-auto.service; do
 	[[ -f "$P/airootfs/etc/systemd/system/$u" ]] || fail "$u is not in the profile"
 done
 grep -qx 'ExecStart=/usr/local/bin/bxos installer auto' "$P/airootfs/etc/systemd/system/bxos-installer-auto.service" || fail 'the auto unit runs bxos installer auto'
-[[ "$(cat "$P/airootfs/usr/local/bin/bxos")" == 'fake bxos' ]] || fail 'bxos is not on the live system'
+grep -q '^# fake bxos$' "$P/airootfs/usr/local/bin/bxos" || fail 'bxos is not on the live system'
+[[ -s "$P/airootfs/usr/share/bxos/live-home/.config/hypr/hyprland.lua" ]] || fail 'the live home (bxos live home) is not in the profile'
+grep -q 'cp -a /usr/share/bxos/live-home/. /home/live/' "$P/airootfs/usr/local/bin/bxos-live-user" || fail 'bxos-live-user does not copy the live home'
 [[ -x "$P/airootfs/usr/local/bin/bxos-live-user" ]] || fail 'bxos-live-user is not executable'
 grep -q '\["/usr/local/bin/bxos"\]="0:0:755"' "$P/profiledef.sh" || fail 'bxos keeps its mode (file_permissions)'
 grep -q '\["/usr/local/bin/bxos-live-user"\]="0:0:755"' "$P/profiledef.sh" || fail 'bxos-live-user keeps its mode'
@@ -70,6 +116,7 @@ grep -q '\["/etc/sudoers.d/bxos-live"\]="0:0:440"' "$P/profiledef.sh" || fail 't
 grep -qx 'live ALL=(root) NOPASSWD: /usr/local/bin/bxos installer \*' "$P/airootfs/etc/sudoers.d/bxos-live" || fail 'the live user runs bxos installer without a password, and nothing else'
 lo="$P/airootfs/usr/share/bxos/live-only.txt"
 grep -qx 'etc/sudoers.d/bxos-live' "$lo" || fail 'an offline install leaves the live sudo rule out'
+grep -qx 'usr/share/bxos/live-home/.config/hypr/hyprland.lua' "$lo" || fail 'an offline install leaves the live home out'
 grep -qx 'etc/systemd/system/multi-user.target.wants/bxos-installer-auto.service' "$lo" || fail 'an offline install leaves the auto unit out'
 grep -qx 'etc/systemd/system/getty@tty1.service.d/autologin.conf' "$lo" || fail 'an offline install leaves the autologin out'
 grep -qxE 'etc/(passwd|shadow|group|gshadow)' "$lo" && fail 'the account files must stay in an offline install'

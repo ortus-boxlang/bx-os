@@ -73,7 +73,7 @@ plan="$(run bash "$repo/bootstrap/install.sh" --dry-run)"
 for s in 'Nothing below has been run' '1. packages' 'sudo pacman -Syu --needed jdk21-openjdk git curl unzip rustup base-devel' 'upgrades the system' 'sudo pacman -S --needed yay' 'download and run https://install-bvm.boxlang.io' 'mvm install latest && mvm use latest' 'bvm install latest' 'rustup default stable' 'install.sh binary --yes' 'external script, shown and run'; do need "$plan" "$s"; done
 
 # 2. Everything present at the pinned versions: nothing to do.
-reset_mocks; MOCK_INSTALLED="jdk21-openjdk git curl unzip rustup base-devel jq"
+reset_mocks; MOCK_INSTALLED="jdk21-openjdk git curl unzip rustup base-devel gcc-libs jq"
 mock sudo 'exit 9'
 mock java 'echo "openjdk version \"21.0.13\" 2026-04-21" >&2'
 mock mvm 'echo "MVM version: 2.0.1"'
@@ -153,7 +153,7 @@ M
 echo "MARK-NVM-RAN" >> "$HOME/ran.log"'
 export MVM_FAKE BVM_FAKE NVM_FAKE
 fresh_home() { rm -rf "$home"; mkdir -p "$home/.local/bin"; : > "$tmp/curl.log"; }
-reset_mocks; MOCK_INSTALLED="jdk21-openjdk git curl unzip rustup base-devel jq"
+reset_mocks; MOCK_INSTALLED="jdk21-openjdk git curl unzip rustup base-devel gcc-libs jq"
 mock sudo 'exit 9'
 mock java 'echo "openjdk version \"21.0.13\" 2026-04-21" >&2'
 mock curl 'url=""; out=""; while [[ $# -gt 0 ]]; do case "$1" in -o) out="$2"; shift 2 ;; http*) url="$1"; shift ;; *) shift ;; esac; done
@@ -358,11 +358,11 @@ if out="$(irun bash "$repo/bootstrap/install.sh" packages --yes 2>&1)"; then ech
 install_mocks; fresh_home
 if out="$(MOCK_SYU_FAIL=1 irun bash "$repo/bootstrap/install.sh" packages --yes 2>&1)"; then echo 'FAIL: pacman failure ignored' >&2; exit 1; fi
 need "$out" 'pacman failed; nothing else was changed'; refuse "$(cat "$tmp/pacman.log")" 'S --noconfirm --needed yay'
-install_mocks; fresh_home; echo jdk21-openjdk >> "$tmp/state"; for q in git curl unzip rustup base-devel jq; do echo $q >> "$tmp/state"; done; mock yay 'exit 0'
+install_mocks; fresh_home; echo jdk21-openjdk >> "$tmp/state"; for q in git curl unzip rustup base-devel gcc-libs jq; do echo $q >> "$tmp/state"; done; mock yay 'exit 0'
 if out="$(MOCK_RUSTUP_FAIL=1 irun bash "$repo/bootstrap/install.sh" packages --yes 2>&1)"; then echo 'FAIL: rustup failure ignored' >&2; exit 1; fi; need "$out" 'rustup could not install'
 
 # Interrupted toolchain install: the MVM installer dies midway; a later run resumes and finishes.
-reset_mocks; MOCK_INSTALLED="jdk21-openjdk git curl unzip rustup base-devel jq"
+reset_mocks; MOCK_INSTALLED="jdk21-openjdk git curl unzip rustup base-devel gcc-libs jq"
 mock sudo 'exit 9'; mock java 'echo "openjdk version \"21.0.13\" 2026-04-21" >&2'
 mock curl 'url=""; out=""; while [[ $# -gt 0 ]]; do case "$1" in -o) out="$2"; shift 2 ;; http*) url="$1"; shift ;; *) shift ;; esac; done
 [[ -n "$out" ]] && echo "$url" >> "$CURL_LOG"
@@ -382,7 +382,7 @@ need "$out" 'Failed: bvm install latest'
 echo 'bootstrap failure-path tests passed'
 
 # ---- Routine probes must not start the BoxLang runtime (it rewrites its own logs on every start) ----
-reset_mocks; fresh_home; MOCK_INSTALLED="jdk21-openjdk git curl unzip rustup base-devel jq"
+reset_mocks; fresh_home; MOCK_INSTALLED="jdk21-openjdk git curl unzip rustup base-devel gcc-libs jq"
 mock java 'echo "openjdk version \"21.0.13\" 2026-04-21" >&2'
 mock boxlang 'echo ran >> "$HOME/boxlang-ran"; echo "Ortus BoxLang v9.9.9+1"'
 mkdir -p "$home/.bvm/versions/1.19.0"; ln -s "$home/.bvm/versions/1.19.0" "$home/.bvm/current"; ln -sf "$bin/boxlang" "$home/.bvm/bin-boxlang" 2>/dev/null || true
@@ -394,7 +394,7 @@ rm "$home/.bvm/current"; out="$(run bash "$repo/bootstrap/install.sh" check)"; n
 echo 'bootstrap probe tests passed'
 
 # ---- BoxLang follows the latest stable release; MatchBox stays pinned ----
-reset_mocks; MOCK_INSTALLED="jdk21-openjdk git curl unzip rustup base-devel jq"
+reset_mocks; MOCK_INSTALLED="jdk21-openjdk git curl unzip rustup base-devel gcc-libs jq"
 mock sudo 'exit 9'; mock java 'echo "openjdk version \"21.0.13\" 2026-04-21" >&2'
 mock curl 'url=""; out=""; while [[ $# -gt 0 ]]; do case "$1" in -o) out="$2"; shift 2 ;; http*) url="$1"; shift ;; *) shift ;; esac; done
 [[ -n "$out" ]] && echo "$url" >> "$CURL_LOG"
@@ -423,7 +423,7 @@ done
 # box.json holds the base version; the checked-in Version.bx is a local build of it, a snapshot (docs/developer/release-and-docs.md)
 [[ "BxOS $(jq -r .version "$root/box.json")-snapshot" == "$SRCVER" ]] || { echo 'FAIL: box.json version differs from src/bxos/util/Version.bx (run bootstrap/gen-version.sh)' >&2; exit 1; }
 # A different pin in box.json changes the plan (no copy of the version lives in the script).
-reset_mocks; MOCK_INSTALLED="jdk21-openjdk git curl unzip rustup base-devel jq"; mock sudo 'exit 9'
+reset_mocks; MOCK_INSTALLED="jdk21-openjdk git curl unzip rustup base-devel gcc-libs jq"; mock sudo 'exit 9'
 jq '.toolchain.rust.channel="beta" | .toolchain.java.package="jdk-test-openjdk"' "$repo/box.json" > "$tmp/box-other.json"
 plan="$(run env BXOS_MANIFEST="$tmp/box-other.json" bash "$repo/bootstrap/install.sh" --dry-run)"
 need "$plan" 'rustup default beta'; need "$plan" 'jdk-test-openjdk'
@@ -452,7 +452,7 @@ ln -sf "$REALJQ" "$sys/jq"
 echo 'bootstrap manifest tests passed'
 
 # ---- A rate-limited "mvm install" (GitHub 403) is retried; persistent failure is reported ----
-reset_mocks; MOCK_INSTALLED="jdk21-openjdk git curl unzip rustup base-devel jq"
+reset_mocks; MOCK_INSTALLED="jdk21-openjdk git curl unzip rustup base-devel gcc-libs jq"
 mock sudo 'exit 9'; mock java 'echo "openjdk version \"21.0.13\" 2026-04-21" >&2'
 mock curl 'url=""; out=""; while [[ $# -gt 0 ]]; do case "$1" in -o) out="$2"; shift 2 ;; http*) url="$1"; shift ;; *) shift ;; esac; done
 case "$url" in *matchbox-quick-installer*) printf "%s\n" "$MVM_FAKE" > "$out" ;; *install-bvm*) printf "%s\n" "$BVM_FAKE" > "$out" ;; *nvm-sh/nvm*) printf "%s\n" "$NVM_FAKE" > "$out" ;; *version-latest.properties*) printf "version=1.19.0+1\n" ;; *) exit 22 ;; esac'
@@ -526,7 +526,7 @@ rm -f "$tmp/all/bin/df"
 echo 'bootstrap whole-install tests passed'
 
 # ---- nvm and Node.js are not part of the required install (they are the optional JavaScript toolchain: `bxos toolchain node`) ----
-reset_mocks; MOCK_INSTALLED="jdk21-openjdk git curl unzip rustup base-devel jq"
+reset_mocks; MOCK_INSTALLED="jdk21-openjdk git curl unzip rustup base-devel gcc-libs jq"
 mock java 'echo "openjdk version \"21.0.13\" 2026-04-21" >&2'; mock mvm 'echo "MVM version: 2.0.1"'; mock matchbox 'echo "MatchBox 0.12.0"'
 mock bvm 'echo "bvm 1.40.0"'; mock boxlang 'echo "Ortus BoxLang v1.19.0+67"'; mock rustc 'echo "rustc 1.90.0"'; mock rustup 'exit 0'; mock yay 'exit 0'
 mock bxos '[[ "$1" == version ]] && echo "BxOS 0.11.0-dev"'
@@ -558,7 +558,7 @@ mbrepo="$tmp/mbrepo"; mkdir -p "$mbrepo/bootstrap"; cp "$root/bootstrap/install.
 jq '.toolchain.matchbox = { version: "0.14.0", repo: "https://github.com/ortus-boxlang/matchbox", ref: "develop" }' "$repo/box.json" > "$mbrepo/box.json"
 cp -rL "$root/src" "$mbrepo/src"
 mbmocks() {
-	reset_mocks; MOCK_INSTALLED="jdk21-openjdk git curl unzip rustup base-devel jq"
+	reset_mocks; MOCK_INSTALLED="jdk21-openjdk git curl unzip rustup base-devel gcc-libs jq"
 	mock sudo 'exit 9'; mock java 'echo "openjdk version \"21.0.13\" 2026-04-21" >&2'; mock bvm 'echo "bvm 1.40.0"'
 	mock boxlang 'echo "Ortus BoxLang v1.19.0+67"'; mock rustc 'echo "rustc 1.90.0"'; mock rustup 'exit 0'; mock yay 'exit 0'
 	mock curl 'exit 22'
