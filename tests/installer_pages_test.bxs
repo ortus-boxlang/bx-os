@@ -175,6 +175,28 @@ testkit.check( "handoff: no policy copied, no policy file", ap.handoffData( r2.a
 testkit.check( "handoff: nothing in it names a secret file", !find( "password", serializeJSON( hd ) ) );
 testkit.check( "handoff: lives in the new home's config", ap.handoffFile() == ".config/bxos/installer-handoff.json" );
 
+// ---- an offline install's first desktop (Setup opens Finishing BxOS at the first sign-in) ----
+fdCalls = [];
+fdRunner = function( argv, timeout ) { fdCalls.append( arguments.argv.toList( " " ) ); return { exitCode: 0, timeout: false, output: "" }; };
+fdRoot = testkit.tmp();
+fdAp = new bxos.models.installer.InstallerApply( fdRunner, fdRoot, new bxos.util.Env( { BXOS_ASSETS_DIR: expandPath( "../assets" ) } ) );
+directoryCreate( fdRoot & fdAp.mountDir() & "/home/sam", true, true );
+fdAnswers = duplicate( r2.answers );
+fdAnswers.extras.policy_file = "";
+fdAnswers.account = { user: "sam" };
+fdErr = fdAp.handoff( fdAnswers, "/home/sam" );
+fdStage = fdRoot & fdAp.mountDir() & fdAp.firstDesktopStage();
+fdHas = function( text ) { return fdCalls.filter( function( c ) { return find( text, c ) > 0; } ).len() > 0; };
+testkit.check( "first desktop: an offline handoff stages it and copies it into the home, owned by the user", fdErr == "" && fileExists( fdStage & "/.config/hypr/hyprland.lua" ) && fdHas( "cp -a -- /var/tmp/bxos-first-desktop/. /home/sam/" ) && fdHas( "rm -rf -- /var/tmp/bxos-first-desktop" ) && fdHas( "chown -R sam: /home/sam" ) );
+fdHypr = fileRead( fdStage & "/.config/hypr/hyprland.lua" );
+fdBar = fileRead( fdStage & "/.config/noctalia/config.toml" );
+testkit.check( "first desktop: Setup at start, not the Welcome card or the live install key", find( "bxos welcome --first-login", fdHypr ) && !find( "live welcome --boot", fdHypr ) && !find( "bxos live install", fdHypr ) );
+testkit.check( "first desktop: the bar has Setup and no Install BxOS, its paths in the new home", find( '"bxos/setup"', fdBar ) && !find( "bxos/live", fdBar ) && find( "/home/sam/.local/share/bxos", fdBar ) && !find( "/home/live", fdBar ) );
+testkit.check( "first desktop: the setup plugin in place of live, and a .bash_profile that starts Hyprland on tty1", fileExists( fdStage & "/.local/share/noctalia/plugins/setup/panel.luau" ) && !directoryExists( fdStage & "/.local/share/noctalia/plugins/live" ) && find( "/dev/tty1", fileRead( fdStage & "/.bash_profile" ) ) );
+fdCalls.clear();
+fdAnswers.offline = false;
+testkit.check( "first desktop: an online install leaves the home alone (bxos init writes the desktop)", fdAp.handoff( fdAnswers, "/home/sam" ) == "" && !fdHas( "bxos-first-desktop" ) );
+
 // ---- installer log ----
 logRoot = machine( { "/var/log/bxos-installer.log": "2026-12-28T10:00:00 install on /dev/vda" & nl, "/var/log/bxos-installer/install.log": "pacstrap" & nl, "/run/media/live/USB/.keep": "" } );
 lg = new bxos.models.installer.InstallerLog( runner, logRoot );

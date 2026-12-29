@@ -73,13 +73,27 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * Gives every step apply runs, in order.
+	 * Gives every step apply runs, in order: only the ones in `left` when an earlier apply recorded some that failed.
 	 *
 	 * @param d The handoff struct.
 	 *
 	 * @return An array of { id, args }.
 	 */
 	array function steps( struct d = {} ) {
+		var all = allSteps( arguments.d );
+		var left = arguments.d.left ?: [];
+		if ( !isArray( left ) || !left.len() ) return all;
+		return all.filter( function( s ) { return arrayFind( left, s.id ) > 0; } );
+	}
+
+	/**
+	 * Gives every step the handoff asks for, whatever an earlier apply did.
+	 *
+	 * @param d The handoff struct.
+	 *
+	 * @return An array of { id, args }.
+	 */
+	array function allSteps( struct d = {} ) {
 		var out = [];
 		for ( var s in accessibilitySteps( arguments.d.accessibility ?: {} ) ) out.append( { id: s[ 2 ], args: s } );
 		var x = arguments.d.extras ?: {};
@@ -115,7 +129,8 @@ class extends="bxos.core.BaseModel" {
 	/**
 	 * `welcome handoff [status]`.
 	 *
-	 * @return The recorded result: ok { present, applied, file, accessibility, extras, offline, steps }.
+	 * @return The recorded result: ok { present, applied, file, accessibility, extras, offline, steps, left }: left names the steps an
+	 *   earlier apply could not do (the next apply, and Finishing BxOS, runs only those).
 	 */
 	function status() {
 		var d = load();
@@ -127,7 +142,8 @@ class extends="bxos.core.BaseModel" {
 			accessibility: d.accessibility ?: {},
 			extras: d.extras ?: {},
 			offline: ( d.offline ?: false ) == true,
-			steps: steps( d ).map( function( s ) { return s.args.toList( " " ); } )
+			steps: steps( d ).map( function( s ) { return s.args.toList( " " ); } ),
+			left: isArray( d.left ?: "" ) ? d.left : []
 		};
 		var line = data.present ? "The installer left " & data.steps.len() & " settings to turn on (bxos welcome handoff apply)." : ( applied ? "The installer's settings are on." : "The installer left nothing for Setup." );
 		return variables.out.say( "ok", data, false, [ line ] );
@@ -139,7 +155,11 @@ class extends="bxos.core.BaseModel" {
 	 * @param yes True to apply; otherwise the plan is shown (exit 2).
 	 * @param dry True for a dry run.
 	 *
-	 * @return The recorded result: ok { applied, steps }, plan, precondition (exit 4, no file) or failed (exit 6, the file stays).
+	 * Every step runs even when one fails (a security profile can fail offline while the accessibility settings go on); the ones that failed
+	 * are written to the file as `left`, so the next apply (Finishing BxOS runs one) does only those.
+	 *
+	 * @return The recorded result: ok { applied, steps }, plan, precondition (exit 4, no file) or failed (exit 6, the file stays with
+	 *   left).
 	 */
 	function apply( boolean yes = false, boolean dry = false ) {
 		var d = load();
@@ -148,10 +168,25 @@ class extends="bxos.core.BaseModel" {
 		var cmds = list.map( function( s ) { return "bxos " & s.args.toList( " " ); } );
 		if ( arguments.dry || !arguments.yes ) return variables.out.plan( "Turn on the installer's settings", { steps: cmds }, false, arguments.dry, cmds );
 		var done = [];
+		var failedIds = [];
+		var why = [];
 		for ( var s in list ) {
 			var r = variables.proc.self( s.args, 600 );
-			if ( r.exitCode != 0 ) return variables.out.failed( "bxos " & s.args.toList( " " ) & " failed (exit " & r.exitCode & "): " & left( trim( r.output ?: "" ), 300 ) );
+			if ( r.exitCode != 0 ) {
+				failedIds.append( s.id );
+				why.append( "bxos " & s.args.toList( " " ) & " failed (exit " & r.exitCode & "): " & left( trim( r.output ?: "" ), 300 ) );
+				continue;
+			}
 			done.append( s.id );
+		}
+		if ( failedIds.len() ) {
+			d.left = failedIds;
+			try {
+				fileWrite( file(), jsonSerialize( d ) & char( 10 ) );
+			} catch ( any e ) {
+				why.append( "and the steps left could not be written to " & file() & ": " & e.message );
+			}
+			return variables.out.failed( why.toList( "; " ) );
 		}
 		try {
 			if ( fileExists( doneFile() ) ) fileDelete( doneFile() );

@@ -19,6 +19,8 @@
 #     themselves in /usr/share/bxos/packages/ARCH
 #   - the BxOS boot splash (Plymouth, the theme `bxos setup boot` installs): the plymouth hook after udev in archiso's initramfs, the
 #     theme in /usr/share/plymouth/themes/bxos, and "quiet splash" on every boot entry but the speech one (it needs the text console)
+#   - NetworkManager runs the network (the Welcome card's Wi-Fi picker and online dot read it), with iwd as its Wi-Fi backend;
+#     releng's systemd-networkd and its wait-online are turned off (systemd-resolved stays: NetworkManager uses it)
 #   - every boot entry: cow_spacesize=1G (the factory's pacman runs on the live system) and the serial console last, so
 #     `bxos-auto:` lines (journal+console) reach it; the boot menu waits one second
 #   - aarch64: linux-aarch64, its /boot/Image copied where mkarchiso looks, and -Xbcj arm64 (I7-0 findings)
@@ -123,6 +125,24 @@ add_kernel_words() {
 }
 
 # boot_splash PROFILE: the BxOS theme and plymouthd.conf in the live system, and the plymouth hook in archiso's initramfs
+# live_network PROFILE: NetworkManager in place of releng's systemd-networkd (iwd stays on: it is NetworkManager's Wi-Fi backend here)
+live_network() {
+	local s="$1/airootfs/etc/systemd/system"
+	[[ -d "$s" ]] || { echo "iso: no $s, look again" >&2; return 1; }
+	rm -f "$s/multi-user.target.wants/systemd-networkd.service" "$s/sockets.target.wants/systemd-networkd.socket" \
+		"$s/network-online.target.wants/systemd-networkd-wait-online.service" "$s/dbus-org.freedesktop.network1.service"
+	install -d "$s/multi-user.target.wants" "$s/network-online.target.wants"
+	ln -sf /usr/lib/systemd/system/NetworkManager.service "$s/multi-user.target.wants/NetworkManager.service"
+	ln -sf /usr/lib/systemd/system/NetworkManager.service "$s/dbus-org.freedesktop.NetworkManager.service"
+	ln -sf /usr/lib/systemd/system/NetworkManager-dispatcher.service "$s/dbus-org.freedesktop.nm-dispatcher.service"
+	ln -sf /usr/lib/systemd/system/NetworkManager-wait-online.service "$s/network-online.target.wants/NetworkManager-wait-online.service"
+	install -D -m 644 /dev/stdin "$1/airootfs/etc/NetworkManager/conf.d/bxos-live.conf" <<-'C'
+	# BxOS live ISO (try/iso/build-iso.sh): iwd, which releng starts, is the Wi-Fi backend
+	[device]
+	wifi.backend=iwd
+	C
+}
+
 boot_splash() {
 	local P=$1 conf="$1/airootfs/etc/mkinitcpio.conf.d/archiso.conf" theme="$1/airootfs/usr/share/plymouth/themes/bxos"
 	grep -qE '^HOOKS=\(base udev ' "$conf" 2>/dev/null || { echo "iso: archiso.conf's HOOKS does not start with base udev, look again" >&2; return 1; }
@@ -177,6 +197,7 @@ make_profile() {
 	sed -i 's/--autologin root/--autologin live/' "$P/airootfs/etc/systemd/system/getty@tty1.service.d/autologin.conf"
 	cp -r "$SRC/try/iso/profile/airootfs/." "$P/airootfs/"
 	boot_splash "$P" || return 1
+	live_network "$P" || return 1
 	install -d "$P/airootfs/etc/systemd/system/multi-user.target.wants"
 	local unit
 	for unit in bxos-live-user.service bxos-installer-auto.service; do

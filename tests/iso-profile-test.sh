@@ -27,6 +27,14 @@ fake_releng() {
 	printf 'timeout 15\ndefault 01-archiso-linux.conf\n' > "$r/efiboot/loader/loader.conf"
 	printf 'menuentry "Arch" {\n    linux /arch/boot/x86_64/vmlinuz-linux archisobasedir=arch archisosearchuuid=X\n}\n' > "$r/grub/grub.cfg"
 	printf 'LABEL arch\nAPPEND archisobasedir=arch archisosearchuuid=X\n' > "$r/syslinux/archiso_sys-linux.cfg"
+	# releng's network: systemd-networkd and iwd
+	local s="$r/airootfs/etc/systemd/system"
+	mkdir -p "$s/multi-user.target.wants" "$s/sockets.target.wants" "$s/network-online.target.wants"
+	ln -s /usr/lib/systemd/system/systemd-networkd.service "$s/multi-user.target.wants/systemd-networkd.service"
+	ln -s /usr/lib/systemd/system/iwd.service "$s/multi-user.target.wants/iwd.service"
+	ln -s /usr/lib/systemd/system/systemd-networkd.socket "$s/sockets.target.wants/systemd-networkd.socket"
+	ln -s /usr/lib/systemd/system/systemd-networkd-wait-online.service "$s/network-online.target.wants/systemd-networkd-wait-online.service"
+	ln -s /usr/lib/systemd/system/systemd-networkd.service "$s/dbus-org.freedesktop.network1.service"
 	printf '[Service]\nExecStart=-/sbin/agetty -o "-p -f -- \\\\u" --noclear --autologin root - $TERM\n' > "$r/airootfs/etc/systemd/system/getty@tty1.service.d/autologin.conf"
 	echo "$r"
 }
@@ -74,6 +82,18 @@ for f in bxos.plymouth bxos.script logo.png glow.png dot.png; do [[ -s "$P/airoo
 grep -qx 'Theme=bxos' "$P/airootfs/etc/plymouth/plymouthd.conf" || fail 'plymouthd.conf does not pick the BxOS theme'
 grep -qx plymouth "$P/packages.x86_64" || fail 'packages.x86_64 lacks plymouth'
 grep -q 'usr/share/plymouth/themes/bxos/bxos.script' "$P/live-only.txt" || fail 'the splash theme is not live-only'
+# the network: NetworkManager (with wait-online) in place of systemd-networkd; iwd stays as its Wi-Fi backend
+sd="$P/airootfs/etc/systemd/system"
+for l in multi-user.target.wants/systemd-networkd.service sockets.target.wants/systemd-networkd.socket network-online.target.wants/systemd-networkd-wait-online.service dbus-org.freedesktop.network1.service; do
+	[[ -e "$sd/$l" || -L "$sd/$l" ]] && fail "releng's systemd-networkd is still on: $l"
+done
+[[ "$(readlink "$sd/multi-user.target.wants/NetworkManager.service")" == /usr/lib/systemd/system/NetworkManager.service ]] || fail 'NetworkManager is not turned on'
+[[ "$(readlink "$sd/network-online.target.wants/NetworkManager-wait-online.service")" == /usr/lib/systemd/system/NetworkManager-wait-online.service ]] || fail 'network-online does not wait for NetworkManager (the auto installer needs the network)'
+[[ -L "$sd/dbus-org.freedesktop.NetworkManager.service" && -L "$sd/dbus-org.freedesktop.nm-dispatcher.service" ]] || fail "NetworkManager's D-Bus names are not linked"
+[[ -L "$sd/multi-user.target.wants/iwd.service" ]] || fail 'iwd (the Wi-Fi backend) was turned off'
+grep -qx 'wifi.backend=iwd' "$P/airootfs/etc/NetworkManager/conf.d/bxos-live.conf" || fail 'NetworkManager does not use iwd for Wi-Fi'
+grep -qx networkmanager "$P/packages.x86_64" || fail 'packages.x86_64 lacks networkmanager'
+grep -q 'etc/NetworkManager/conf.d/bxos-live.conf' "$P/live-only.txt" || fail 'the live network setting is not live-only'
 odd=$(fake_releng); sed -i 's/^HOOKS=(base udev /HOOKS=(base systemd /' "$odd/airootfs/etc/mkinitcpio.conf.d/archiso.conf"
 iso "${common[@]}" ARCH=x86_64 PROFILE="$tmp/odd" PKG_DIR="$tmp/pkgs" RELENG="$odd" -- make_profile >/dev/null 2>&1 && fail 'a releng whose HOOKS do not start with base udev is refused'
 fake=$(fake_releng)

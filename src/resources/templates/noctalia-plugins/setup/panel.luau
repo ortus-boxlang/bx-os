@@ -373,12 +373,16 @@ local function writeProgress(fields)
 	noctalia.writeFile(progressFile(), noctalia.json.encode(fields))
 end
 
--- The progress left by a panel that was closed by a reload, once: nil when there is none or it is old.
+-- The progress left by a panel that was closed by a reload, once: nil when there is none or it is old. Finishing BxOS can run for an hour,
+-- so its record neither expires nor goes when read: it stays until its result has been shown (readFinish) or the run is found dead.
 local function takeProgress()
 	if not noctalia.fileExists(progressFile()) then
 		return nil
 	end
 	local d = noctalia.json.decode(noctalia.readFile(progressFile()) or "")
+	if type(d) == "table" and d.phase == "finishing" then
+		return d
+	end
 	noctalia.removeFile(progressFile())
 	if type(d) ~= "table" or noctalia.nowMs() - (d.at or 0) > 180000 then
 		return nil
@@ -503,6 +507,8 @@ local function readFinish()
 					table.insert(list, d)
 				end
 			elseif d.ok ~= nil then
+				-- the result is on screen now: the record a reload would come back to is not needed any more
+				noctalia.removeFile(progressFile())
 				finishing.done = true
 				finishing.running = false
 				finishing.ok = d.ok == true
@@ -956,6 +962,7 @@ local function finishView()
 		if f.done and f.ok then
 			table.insert(buttons, kit.pill("fo-go", "chevron-right", "Continue to Setup", function()
 				noctalia.removeFile(dataFile("finish.jsonl"))
+				noctalia.removeFile(progressFile())
 				startPages()
 			end, "primary"))
 		elseif f.done then
@@ -1062,6 +1069,25 @@ function onOpen(_context)
 			panel.setWantsSecondTicks(true)
 			readFinish()
 			render()
+			if not finishing.done then
+				-- no result yet: is the run still going, or did it die (a restart, a crash)?
+				bxos.json({ "welcome", "finish-online", "--json" }, function(d, _err)
+					if finishing == nil or finishing.done or type(d) ~= "table" or d.running == true then
+						return
+					end
+					noctalia.removeFile(progressFile())
+					finishing.running = false
+					finishing.online = d.online == true
+					finishing.packages = d.packages or {}
+					finishing.note = "Finishing stopped before it ended. Finish now starts it again."
+					panel.setWantsSecondTicks(false)
+					if d.pending ~= true then
+						startPages()
+						return
+					end
+					render()
+				end, 20000)
+			end
 			return
 		end
 		if back.phase == "applying" then

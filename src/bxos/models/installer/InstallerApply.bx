@@ -583,9 +583,48 @@ class extends="bxos.core.BaseModel" {
 			return "could not leave the settings for Setup: " & e.message;
 		}
 		var user = arguments.answers.account.user;
-		return runAll( [
+		var err = runAll( [
 				{ argv: [ "arch-chroot", mnt, "chown", "-R", user & ":", arguments.home & "/.config" ] },
 				{ argv: [ "arch-chroot", mnt, "chmod", "700", arguments.home & "/.config/bxos" ] }
+			] );
+		if ( len( err ) ) return err;
+		return ( arguments.answers.offline ?: false ) == true ? firstDesktop( user, arguments.home ) : "";
+	}
+
+	/**
+	 * Gives where an offline install stages the new user's first desktop inside the new system before it goes into the home.
+	 *
+	 * @return /var/tmp/bxos-first-desktop.
+	 */
+	string function firstDesktopStage() { return "/var/tmp/bxos-first-desktop"; }
+
+	/**
+	 * An offline install's first desktop: the live system's packages are copied but its desktop files are not, and BxOS is not finished, so
+	 * the new user gets `bxos live home --first-login` (Hyprland and Noctalia with Setup, which opens Finishing BxOS) in the home, owned by them.
+	 *
+	 * @param user The new user.
+	 * @param home The new home, such as /home/sam.
+	 *
+	 * @return "" when it is in place, else what went wrong.
+	 */
+	string function firstDesktop( required string user, required string home ) {
+		var mnt = mountDir();
+		var stage = firstDesktopStage();
+		// BXOS_ASSETS_DIR (a test, or a build with the images elsewhere), else the bx-os sources on the live system
+		var assets = variables.environ.get( "BXOS_ASSETS_DIR", at( sourceDir() & "/assets" ) );
+		var walls = assets & "/wallpapers";
+		try {
+			if ( directoryExists( at( mnt & stage ) ) ) directoryDelete( at( mnt & stage ), true );
+		} catch ( any e ) {
+			return "could not clear " & stage & ": " & e.message;
+		}
+		var w = new bxos.models.live.LiveHome( variables.runner, directoryExists( assets ) ? assets : "" ).write( at( mnt & stage ), directoryExists( walls ) ? walls : "", true, arguments.home );
+		if ( ( w.code ?: "" ) != "ok" ) return "could not write the first desktop: " & ( w.message ?: w.code );
+		logLine( "first desktop: " & w.data.files.len() & " files into " & arguments.home );
+		return runAll( [
+				{ argv: [ "arch-chroot", mnt, "cp", "-a", "--", stage & "/.", arguments.home & "/" ] },
+				{ argv: [ "arch-chroot", mnt, "rm", "-rf", "--", stage ] },
+				{ argv: [ "arch-chroot", mnt, "chown", "-R", arguments.user & ":", arguments.home ] }
 			] );
 	}
 
