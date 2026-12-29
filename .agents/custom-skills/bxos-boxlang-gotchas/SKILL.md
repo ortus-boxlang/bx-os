@@ -10,6 +10,8 @@ description: BoxLang and MatchBox pitfalls hit while writing BxOS CLI classes, p
 - `getAbsolutePath` does not exist. Use `expandPath`.
 - A class method named `find` shadows the builtin. Name it `byId` or similar.
 - Build structs by assignment. Avoid `{ "#key#": v }`.
+- A `#` in a string starts an interpolation in BoxLang. Write `##` for a literal hash (`"##00ff78"`, `"##!/bin/sh"`). A lone `#` passes MatchBox but fails `boxlang check`, which CI runs. A class needs no name (`class {`): `class Name {` makes an annotation.
+- Do not write `a ?: function() {...}`: the BoxLang JVM rejects a function literal after `?:`. Put the function in a variable first.
 - The Luau structural test counts the word `do` (even as a field name) as a block opener. Do not use it as a field name in `.luau`.
 - Indent with tabs. `scripts/format.sh` rewrites and `--check` enforces tabs and trailing newlines.
 
