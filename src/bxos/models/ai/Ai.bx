@@ -1,9 +1,9 @@
 // `bxos ai`: your coding agents and the default one.
-//   list [--json]            the agents, whether each is installed, whether its API key is stored, and which one is the default
-//   default [ID] [--yes]     show the default agent, or set it (the agent must be installed)
-//   launch [ID] [--dry-run]  open an agent (the default one when no ID) in your default terminal, with its API key loaded from
-//                            `bxos secrets` for that program only. The terminal is the first line of ~/.config/xdg-terminals.list
-//                            when it names a terminal BxOS knows, else the first installed one of those.
+// list [--json]            the agents, whether each is installed, whether its API key is stored, and which one is the default
+// default [ID] [--yes]     show the default agent, or set it (the agent must be installed)
+// launch [ID] [--dry-run]  open an agent (the default one when no ID) in your default terminal, with its API key loaded from
+// `bxos secrets` for that program only. The terminal is the first line of ~/.config/xdg-terminals.list
+// when it names a terminal BxOS knows, else the first installed one of those.
 // Exit: 0 done, 2 usage or plan without --yes, 4 precondition (unknown or missing agent, no default, no terminal), 6 failed.
 /**
  * The logic of `bxos ai list|default|launch`: your coding agents, the default one and launching it in a terminal. Reports through BaseModel, never prints.
@@ -33,7 +33,9 @@ class extends="bxos.core.BaseModel" {
 	 *
 	 * @return The result.
 	 */
-	function file() { return variables.config.cfgHome() & "/bxos/ai.json"; }
+	function file() {
+		return variables.config.cfgHome() & "/bxos/ai.json";
+	}
 
 	/**
 	 * Default id.
@@ -41,8 +43,13 @@ class extends="bxos.core.BaseModel" {
 	 * @return The result.
 	 */
 	function defaultId() {
-		if ( !fileExists( file() ) ) return "";
-		try { return new bxos.util.JsonStore().load( file(), {} ).default ?: ""; } catch ( any e ) { return ""; }
+		if ( !fileExists( file() ) )
+			return "";
+		try {
+			return new bxos.util.JsonStore().load( file(), {} ).default ?: "";
+		} catch ( any e ) {
+			return "";
+		}
 	}
 
 	/**
@@ -54,13 +61,17 @@ class extends="bxos.core.BaseModel" {
 	 */
 	function executable( command ) {
 		try {
-			var r = variables.inst.proc().exec( [ "sh", "-c", 'command -v "$1"', "_", arguments.command ], 10 );
-			if ( r.exitCode == 0 && len( trim( r.output ) ) ) return trim( listFirst( r.output, char( 10 ) ) );
-		} catch ( any e ) {}
+			var r = variables.inst.proc().exec( [ "sh", "-c", "command -v ""$1""", "_", arguments.command ], 10 );
+			if ( r.exitCode == 0 && len( trim( r.output ) ) )
+				return trim( listFirst( r.output, char( 10 ) ) );
+		} catch ( any e ) {
+
+		}
 		var home = new bxos.util.Env().home();
 		for ( var dir in [ home & "/.opencode/bin", home & "/.local/bin", home & "/.cargo/bin" ] ) {
 			var path = dir & "/" & arguments.command;
-			if ( fileExists( path ) ) return path;
+			if ( fileExists( path ) )
+				return path;
 		}
 		return "";
 	}
@@ -85,9 +96,22 @@ class extends="bxos.core.BaseModel" {
 		var def = defaultId();
 		var sec = new bxos.models.secrets.Secrets( variables.cli );
 		var rows = variables.agents.all().map( function( a ) {
-				return { id: a.id, name: a.name, command: a.command, installed: installed( a.command ), keys: variables.agents.keys( a ).map( function( k ) { return { name: k, stored: len( sec.fetch( k ) ) > 0 }; } ), default: a.id == def };
-			} );
-		var lines = rows.map( function( r ) { return left( r.id & repeatString( " ", 12 ), 12 ) & " " & left( r.name & repeatString( " ", 11 ), 11 ) & ( r.installed ? "installed    " : "not installed" ) & "  keys " & r.keys.filter( function( k ) { return k.stored; } ).len() & "/" & r.keys.len() & " stored" & ( r.default ? "  (default)" : "" ); } );
+			return {
+				id       : a.id,
+				name     : a.name,
+				command  : a.command,
+				installed: installed( a.command ),
+				keys     : variables.agents.keys( a ).map( function( k ) {
+					return { name: k, stored: len( sec.fetch( k ) ) > 0 };
+				} ),
+				default  : a.id == def
+			};
+		} );
+		var lines = rows.map( function( r ) {
+			return left( r.id & repeatString( " ", 12 ), 12 ) & " " & left( r.name & repeatString( " ", 11 ), 11 ) & ( r.installed ? "installed    " : "not installed" ) & "  keys " & r.keys.filter( function( k ) {
+				return k.stored;
+			} ).len() & "/" & r.keys.len() & " stored" & ( r.default ? "  (default)" : "" );
+		} );
 		return variables.out.say( "ok", { default: def, agents: rows }, false, lines );
 	}
 
@@ -104,11 +128,15 @@ class extends="bxos.core.BaseModel" {
 			return variables.out.say( "ok", { default: cur }, false, [ len( cur ) ? "Default agent: " & cur : "No default agent is set. Set one: bxos ai default claude-code" ] );
 		}
 		var a = variables.agents.find( arguments.id );
-		if ( structIsEmpty( a ) ) return variables.out.say( "precondition", { error: "Unknown agent" }, false, [ "error: unknown agent " & arguments.id & " (use " & variables.agents.ids().toList( ", " ) & ")" ] );
-		if ( !installed( a.command ) ) return variables.out.say( "precondition", { error: a.id & " is not installed" }, false, [ "error: " & a.name & " is not installed (" & a.command & " was not found). Install it first: bxos install " & a.id ] );
-		if ( !arguments.yes ) return variables.out.plan( "make " & a.name & " your default coding agent.", { default: a.id }, false );
+		if ( structIsEmpty( a ) )
+			return variables.out.say( "precondition", { error: "Unknown agent" }, false, [ "error: unknown agent " & arguments.id & " (use " & variables.agents.ids().toList( ", " ) & ")" ] );
+		if ( !installed( a.command ) )
+			return variables.out.say( "precondition", { error: a.id & " is not installed" }, false, [ "error: " & a.name & " is not installed (" & a.command & " was not found). Install it first: bxos install " & a.id ] );
+		if ( !arguments.yes )
+			return variables.out.plan( "make " & a.name & " your default coding agent.", { default: a.id }, false );
 		var body = serializeJSON( { default: a.id } ) & char( 10 );
-		if ( variables.config.writeText( "ai-settings", file(), body ) != 0 ) return variables.out.say( "failed", { error: "Could not write " & file() }, false, [ "error: could not write " & file() ] );
+		if ( variables.config.writeText( "ai-settings", file(), body ) != 0 )
+			return variables.out.say( "failed", { error: "Could not write " & file() }, false, [ "error: could not write " & file() ] );
 		return variables.out.say( "ok", { default: a.id }, false, [ a.name & " is now your default coding agent." ] );
 	}
 
@@ -121,14 +149,26 @@ class extends="bxos.core.BaseModel" {
 		var tc = new bxos.models.shell.TerminalConfig( true );
 		var list = variables.config.cfgHome() & "/xdg-terminals.list";
 		var wanted = "";
-		if ( fileExists( list ) ) for ( var l in listToArray( fileRead( list ), char( 10 ) ) ) {
-			var t = trim( l );
-			if ( len( t ) && left( t, 1 ) != "##" ) { wanted = t; break; }
-		}
+		if ( fileExists( list ) )
+			for ( var l in listToArray( fileRead( list ), char( 10 ) ) ) {
+				var t = trim( l );
+				if ( len( t ) && left( t, 1 ) != "##" ) {
+					wanted = t;
+					break;
+				}
+			}
 		var found = {};
-		for ( var term in tc.terminals() ) if ( len( wanted ) && tc.desktopId( term.id ) == wanted && installed( term.cmd ) ) found = term;
-		if ( structIsEmpty( found ) ) for ( var term in tc.terminals() ) if ( installed( term.cmd ) ) { found = term; break; }
-		if ( structIsEmpty( found ) ) return {};
+		for ( var term in tc.terminals() )
+			if ( len( wanted ) && tc.desktopId( term.id ) == wanted && installed( term.cmd ) )
+				found = term;
+		if ( structIsEmpty( found ) )
+			for ( var term in tc.terminals() )
+				if ( installed( term.cmd ) ) {
+					found = term;
+					break;
+				}
+		if ( structIsEmpty( found ) )
+			return {};
 		// ghostty, alacritty and konsole take the command after -e; kitty and foot take it directly
 		return { id: found.id, argv: arrayFind( [ "ghostty", "alacritty", "konsole" ], found.id ) ? [ found.cmd, "-e" ] : [ found.cmd ] };
 	}
@@ -143,7 +183,8 @@ class extends="bxos.core.BaseModel" {
 	 */
 	function agentCommand( agent ) {
 		var out = [ new bxos.util.Env().named( "self", "bxos" ), "secrets", "run" ];
-		for ( var k in variables.agents.keys( arguments.agent ) ) out.append( k );
+		for ( var k in variables.agents.keys( arguments.agent ) )
+			out.append( k );
 		out.append( "--" );
 		out.append( executable( arguments.agent.command ) ?: arguments.agent.command );
 		return out;
@@ -158,19 +199,27 @@ class extends="bxos.core.BaseModel" {
 	 */
 	function launch( id, dryRun ) {
 		var pick = len( arguments.id ) ? arguments.id : defaultId();
-		if ( !len( pick ) ) return variables.out.say( "precondition", { error: "No default agent" }, false, [ "error: no agent given and no default set. Use: bxos ai launch claude-code, or bxos ai default claude-code --yes" ] );
+		if ( !len( pick ) )
+			return variables.out.say( "precondition", { error: "No default agent" }, false, [ "error: no agent given and no default set. Use: bxos ai launch claude-code, or bxos ai default claude-code --yes" ] );
 		var a = variables.agents.find( pick );
-		if ( structIsEmpty( a ) ) return variables.out.say( "precondition", { error: "Unknown agent" }, false, [ "error: unknown agent " & pick & " (use " & variables.agents.ids().toList( ", " ) & ")" ] );
-		if ( !installed( a.command ) ) return variables.out.say( "precondition", { error: a.id & " is not installed" }, false, [ "error: " & a.name & " is not installed. Install it first: bxos install " & a.id ] );
+		if ( structIsEmpty( a ) )
+			return variables.out.say( "precondition", { error: "Unknown agent" }, false, [ "error: unknown agent " & pick & " (use " & variables.agents.ids().toList( ", " ) & ")" ] );
+		if ( !installed( a.command ) )
+			return variables.out.say( "precondition", { error: a.id & " is not installed" }, false, [ "error: " & a.name & " is not installed. Install it first: bxos install " & a.id ] );
 		var term = terminal();
-		if ( structIsEmpty( term ) ) return variables.out.say( "precondition", { error: "No terminal found" }, false, [ "error: no supported terminal is installed (ghostty, kitty, alacritty, foot, konsole)" ] );
+		if ( structIsEmpty( term ) )
+			return variables.out.say( "precondition", { error: "No terminal found" }, false, [ "error: no supported terminal is installed (ghostty, kitty, alacritty, foot, konsole)" ] );
 		var argv = [];
-		for ( var p in term.argv ) argv.append( p );
-		for ( var p in agentCommand( a ) ) argv.append( p );
+		for ( var p in term.argv )
+			argv.append( p );
+		for ( var p in agentCommand( a ) )
+			argv.append( p );
 		var data = { agent: a.id, terminal: term.id, command: argv };
-		if ( arguments.dryRun ) return variables.out.say( "ok", data, false, [ "Dry run: would open " & a.name & " in " & term.id & ": " & argv.toList( " " ) ], true );
-		var run = [ "sh", "-c", 'setsid "$@" >/dev/null 2>&1 &', "_" ];
-		for ( var p in argv ) run.append( p );
+		if ( arguments.dryRun )
+			return variables.out.say( "ok", data, false, [ "Dry run: would open " & a.name & " in " & term.id & ": " & argv.toList( " " ) ], true );
+		var run = [ "sh", "-c", "setsid ""$@"" >/dev/null 2>&1 &", "_" ];
+		for ( var p in argv )
+			run.append( p );
 		variables.inst.proc().exec( run, 10 );
 		return variables.out.say( "ok", data, false, [ "Opened " & a.name & " in " & term.id & "." ] );
 	}

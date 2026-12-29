@@ -1,12 +1,13 @@
 // `bxos airplane [status|on|off|toggle] [--yes] [--dry-run]`: airplane mode for every radio (Wi-Fi, Bluetooth, WWAN) with rfkill.
-//   status   whether every radio is blocked (on), none (off) or some are (partial), and the radios found
-//   on       `rfkill block all`; off   `rfkill unblock all`; toggle   on when any radio is free, off when all are blocked
+// status   whether every radio is blocked (on), none (off) or some are (partial), and the radios found
+// on       `rfkill block all`; off   `rfkill unblock all`; toggle   on when any radio is free, off when all are blocked
 // Hardware switches win: a radio blocked by a switch stays blocked after `off`, and status says so (hard). Exit: 0 done, 2 plan without
 // --yes, 4 rfkill missing, 6 rfkill failed.
 /**
  * Airplane mode through rfkill: `bxos airplane status|on|off|toggle`. The quick settings tile and the island read `airplane status --json`.
  */
 class extends="bxos.core.BaseModel" {
+
 	/**
 	 * Sets up the helper.
 	 *
@@ -29,12 +30,16 @@ class extends="bxos.core.BaseModel" {
 	 */
 	function radios( text ) {
 		var rows = [];
-		if ( !isJSON( arguments.text ) ) return rows;
+		if ( !isJSON( arguments.text ) )
+			return rows;
 		var j = deserializeJSON( arguments.text );
-		if ( !isStruct( j ) ) return rows;
+		if ( !isStruct( j ) )
+			return rows;
 		for ( var k in j ) {
-			if ( !isArray( j[ k ] ) ) continue;
-			for ( var r in j[ k ] ) rows.append( { type: r.type ?: "", device: r.device ?: "", soft: r.soft ?: "unblocked", hard: r.hard ?: "unblocked" } );
+			if ( !isArray( j[ k ] ) )
+				continue;
+			for ( var r in j[ k ] )
+				rows.append( { type: r.type ?: "", device: r.device ?: "", soft: r.soft ?: "unblocked", hard: r.hard ?: "unblocked" } );
 		}
 		return rows;
 	}
@@ -50,8 +55,10 @@ class extends="bxos.core.BaseModel" {
 		var blocked = 0;
 		var hard = 0;
 		for ( var r in arguments.rows ) {
-			if ( r.soft == "blocked" || r.hard == "blocked" ) blocked++;
-			if ( r.hard == "blocked" ) hard++;
+			if ( r.soft == "blocked" || r.hard == "blocked" )
+				blocked++;
+			if ( r.hard == "blocked" )
+				hard++;
 		}
 		var state = !arguments.rows.len() || blocked == 0 ? "off" : ( blocked == arguments.rows.len() ? "on" : "partial" );
 		return { state: state, radios: arguments.rows, hard: hard };
@@ -64,7 +71,8 @@ class extends="bxos.core.BaseModel" {
 	 */
 	function read() {
 		var r = variables.proc.exec( [ "rfkill", "--json" ], 10 );
-		if ( r.exitCode != 0 ) return { ok: false, state: "off", radios: [], hard: 0 };
+		if ( r.exitCode != 0 )
+			return { ok: false, state: "off", radios: [], hard: 0 };
 		var s = summary( radios( r.output ) );
 		s.ok = true;
 		return s;
@@ -76,9 +84,12 @@ class extends="bxos.core.BaseModel" {
 	 * @return The exit code: 0, or 4 when rfkill is missing.
 	 */
 	function status() {
-		if ( !variables.proc.has( "rfkill" ) ) return variables.out.precondition( "rfkill was not found (install util-linux)" );
+		if ( !variables.proc.has( "rfkill" ) )
+			return variables.out.precondition( "rfkill was not found (install util-linux)" );
 		var s = read();
-		var names = s.radios.map( function( r ) { return r.type & ( r.soft == "blocked" || r.hard == "blocked" ? " (blocked)" : "" ); } );
+		var names = s.radios.map( function( r ) {
+			return r.type & ( r.soft == "blocked" || r.hard == "blocked" ? " (blocked)" : "" );
+		} );
 		return variables.out.say( "ok", s, false, [ "Airplane mode: " & s.state & ( names.len() ? "  |  " & names.toList( ", " ) : "" ) ] );
 	}
 
@@ -92,9 +103,11 @@ class extends="bxos.core.BaseModel" {
 	 * @return The exit code: 0 done, 2 plan, 4 rfkill missing, 6 rfkill failed.
 	 */
 	function set( action, yes, dryRun ) {
-		if ( !variables.proc.has( "rfkill" ) ) return variables.out.precondition( "rfkill was not found (install util-linux)" );
+		if ( !variables.proc.has( "rfkill" ) )
+			return variables.out.precondition( "rfkill was not found (install util-linux)" );
 		var want = arguments.action;
-		if ( want == "toggle" ) want = read().state == "on" ? "off" : "on";
+		if ( want == "toggle" )
+			want = read().state == "on" ? "off" : "on";
 		var argv = [ "rfkill", want == "on" ? "block" : "unblock", "all" ];
 		var title = want == "on" ? "turn airplane mode on (block every radio)" : "turn airplane mode off (unblock every radio)";
 		return new bxos.util.Mutation( variables.out, variables.proc ).run( title, [ argv ], arguments.yes, arguments.dryRun, false, { airplane: want }, [], 30 );

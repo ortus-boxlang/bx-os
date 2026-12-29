@@ -3,6 +3,7 @@
  * Pure: AiLocal sends the requests. The catalog's scores were measured with the same cases.
  */
 class AiBench {
+
 	/**
 	 * Loads the test cases.
 	 *
@@ -21,14 +22,18 @@ class AiBench {
 	 *
 	 * @return An array of case structs from the file (prompt, expect and calls among their keys).
 	 */
-	array function cases() { return variables.data.cases; }
+	array function cases() {
+		return variables.data.cases;
+	}
 
 	/**
 	 * Counts the test cases.
 	 *
 	 * @return The number of cases.
 	 */
-	numeric function count() { return variables.data.cases.len(); }
+	numeric function count() {
+		return variables.data.cases.len();
+	}
 
 	/**
 	 * The chat request for one case: the system prompt, the tools, temperature 0, thinking off.
@@ -39,8 +44,7 @@ class AiBench {
 	 * @return The request body as a struct, ready for JSON.
 	 */
 	struct function request( required string model, required struct c ) {
-		return { model: arguments.model, messages: [ { role: "system", content: variables.data.system }, { role: "user", content: arguments.c.prompt } ],
-			tools: variables.data.tools, temperature: 0, max_tokens: 400, chat_template_kwargs: { enable_thinking: false } };
+		return { model: arguments.model, messages: [ { role: "system", content: variables.data.system }, { role: "user", content: arguments.c.prompt } ], tools: variables.data.tools, temperature: 0, max_tokens: 400, chat_template_kwargs: { enable_thinking: false } };
 	}
 
 	/**
@@ -53,13 +57,24 @@ class AiBench {
 	array function calls( required string body ) {
 		var out = [];
 		var j = {};
-		try { j = jsonDeserialize( arguments.body ); } catch ( any e ) { return []; }
+		try {
+			j = jsonDeserialize( arguments.body );
+		} catch ( any e ) {
+			return [];
+		}
 		var msg = ( isArray( j.choices ?: "" ) && j.choices.len() ) ? j.choices[ 1 ].message ?: {} : {};
 		for ( var tc in isArray( msg.tool_calls ?: "" ) ? msg.tool_calls : [] ) {
 			var fn = tc.function ?: {};
 			var a = fn.arguments ?: {};
-			if ( isSimpleValue( a ) ) { try { a = len( trim( a ) ) ? jsonDeserialize( a ) : {}; } catch ( any e ) { a = {}; } }
-			if ( !isStruct( a ) ) a = {};
+			if ( isSimpleValue( a ) ) {
+				try {
+					a = len( trim( a ) ) ? jsonDeserialize( a ) : {};
+				} catch ( any e ) {
+					a = {};
+				}
+			}
+			if ( !isStruct( a ) )
+				a = {};
 			out.append( { name: fn.name ?: "", args: a } );
 		}
 		return out;
@@ -74,11 +89,14 @@ class AiBench {
 	 * @return True when the names are equal and every expected argument matches.
 	 */
 	boolean function matches( required struct want, required struct got ) {
-		if ( compare( arguments.want.name, arguments.got.name ) != 0 ) return false;
+		if ( compare( arguments.want.name, arguments.got.name ) != 0 )
+			return false;
 		for ( var k in arguments.want.args ) {
 			var v = structKeyExists( arguments.got.args, k ) ? arguments.got.args[ k ] : "";
-			if ( !isSimpleValue( v ) ) v = serializeJSON( v );
-			if ( !reFindNoCase( arguments.want.args[ k ], v & "" ) ) return false;
+			if ( !isSimpleValue( v ) )
+				v = serializeJSON( v );
+			if ( !reFindNoCase( arguments.want.args[ k ], v & "" ) )
+				return false;
 		}
 		return true;
 	}
@@ -92,12 +110,17 @@ class AiBench {
 	 * @return True when the case passes.
 	 */
 	boolean function passes( required struct c, required array got ) {
-		if ( arguments.c.expect == "none" ) return arguments.got.len() == 0;
-		if ( arguments.c.expect == "one" ) return arguments.got.len() >= 1 && matches( arguments.c.calls[ 1 ], arguments.got[ 1 ] );
+		if ( arguments.c.expect == "none" )
+			return arguments.got.len() == 0;
+		if ( arguments.c.expect == "one" )
+			return arguments.got.len() >= 1 && matches( arguments.c.calls[ 1 ], arguments.got[ 1 ] );
 		for ( var w in arguments.c.calls ) {
 			var hit = false;
-			for ( var g in arguments.got ) if ( matches( w, g ) ) hit = true;
-			if ( !hit ) return false;
+			for ( var g in arguments.got )
+				if ( matches( w, g ) )
+					hit = true;
+			if ( !hit )
+				return false;
 		}
 		return true;
 	}
@@ -110,10 +133,11 @@ class AiBench {
 	 * @return The middle value (the mean of the two middle ones when the count is even), 0 for an empty array.
 	 */
 	numeric function median( required array values ) {
-		if ( !arguments.values.len() ) return 0;
+		if ( !arguments.values.len() )
+			return 0;
 		var v = duplicate( arguments.values );
 		v.sort( "numeric" );
 		var n = v.len();
-		return n mod 2 ? v[ ( n + 1 ) / 2 ] : ( v[ n / 2 ] + v[ n / 2 + 1 ] ) / 2;
+		return n % 2 ? v[ ( n + 1 ) / 2 ] : ( v[ n / 2 ] + v[ n / 2 + 1 ] ) / 2;
 	}
 }

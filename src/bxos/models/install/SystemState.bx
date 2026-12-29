@@ -9,6 +9,7 @@
  * is left alone: those answers come from your saved answers or the defaults.
  */
 class SystemState {
+
 	/**
 	 * Creates the reader and loads the catalog.
 	 *
@@ -21,7 +22,8 @@ class SystemState {
 		// `installed` (a struct of package names) lets tests skip pacman
 		variables.names = isStruct( arguments.installed ) ? arguments.installed : new bxos.models.install.Packages().installedNames();
 		variables.byId = {};
-		for ( var a in variables.cat.apps ) variables.byId[ a.id ] = a;
+		for ( var a in variables.cat.apps )
+			variables.byId[ a.id ] = a;
 		return this;
 	}
 
@@ -30,14 +32,18 @@ class SystemState {
 	 *
 	 * @return A struct whose keys are package names.
 	 */
-	function names() { return variables.names; }
+	function names() {
+		return variables.names;
+	}
 
 	/**
 	 * The loaded catalog.
 	 *
 	 * @return The catalog data: a struct with apps and more.
 	 */
-	function catalogData() { return variables.cat; }
+	function catalogData() {
+		return variables.cat;
+	}
 
 	/**
 	 * Says whether a catalog app is installed.
@@ -49,11 +55,16 @@ class SystemState {
 	 * @return true when installed, false when not installed or unknown.
 	 */
 	function appInstalled( id ) {
-		if ( !structKeyExists( variables.byId, arguments.id ) ) return false;
+		if ( !structKeyExists( variables.byId, arguments.id ) )
+			return false;
 		var app = variables.byId[ arguments.id ];
-		if ( ( app.provides ?: "" ) != "" && ( fileExists( new bxos.util.Env().home() & "/.local/bin/" & app.provides ) || new bxos.util.Proc().has( app.provides ) ) ) return true;
-		if ( app.source == "web" || !structKeyExists( app, "targets" ) || !app.targets.len() ) return false;
-		for ( var t in app.targets ) if ( !structKeyExists( variables.names, t ) ) return false;
+		if ( ( app.provides ?: "" ) != "" && ( fileExists( new bxos.util.Env().home() & "/.local/bin/" & app.provides ) || new bxos.util.Proc().has( app.provides ) ) )
+			return true;
+		if ( app.source == "web" || !structKeyExists( app, "targets" ) || !app.targets.len() )
+			return false;
+		for ( var t in app.targets )
+			if ( !structKeyExists( variables.names, t ) )
+				return false;
 		return true;
 	}
 
@@ -67,8 +78,10 @@ class SystemState {
 	 */
 	function catalogId( qid, value ) {
 		var vpn = { tailscale: "tailscale", wireguard: "wireguard", openvpn: "openvpn", mullvad: "mullvad", proton: "proton-vpn", nordvpn: "nordvpn", nordlayer: "nordlayer" };
-		if ( arguments.qid == "vpn" ) return structKeyExists( vpn, arguments.value ) ? vpn[ arguments.value ] : "";
-		if ( arguments.qid == "launcher" || arguments.qid == "menu" ) return new bxos.models.runner.Runner().catalogId( arguments.value );
+		if ( arguments.qid == "vpn" )
+			return structKeyExists( vpn, arguments.value ) ? vpn[ arguments.value ] : "";
+		if ( arguments.qid == "launcher" || arguments.qid == "menu" )
+			return new bxos.models.runner.Runner().catalogId( arguments.value );
 		return structKeyExists( variables.byId, arguments.value ) ? arguments.value : "";
 	}
 
@@ -90,9 +103,13 @@ class SystemState {
 	 */
 	function defaultTerminal() {
 		var f = new bxos.models.config.ConfigService().cfgHome() & "/xdg-terminals.list";
-		if ( !fileExists( f ) ) return "";
+		if ( !fileExists( f ) )
+			return "";
 		var tc = new bxos.models.shell.TerminalConfig( true );
-		for ( var l in listToArray( fileRead( f ), char( 10 ) ) ) for ( var id in tc.ids() ) if ( trim( l ) == tc.desktopId( id ) ) return id;
+		for ( var l in listToArray( fileRead( f ), char( 10 ) ) )
+			for ( var id in tc.ids() )
+				if ( trim( l ) == tc.desktopId( id ) )
+					return id;
 		return "";
 	}
 
@@ -103,9 +120,15 @@ class SystemState {
 	 */
 	function defaultBrowser() {
 		var out = "";
-		try { out = trim( systemExecute( "xdg-settings", [ "get", "default-web-browser" ], 10, true ).output ); } catch ( any e ) { return ""; }
+		try {
+			out = trim( systemExecute( "xdg-settings", [ "get", "default-web-browser" ], 10, true ).output );
+		} catch ( any e ) {
+			return "";
+		}
 		var dft = new bxos.models.defaults.Defaults();
-		for ( var id in [ "firefox", "chromium", "brave", "google-chrome", "edge" ] ) if ( len( dft.browserDesktop( id ) ) && dft.browserDesktop( id ) == out ) return id;
+		for ( var id in [ "firefox", "chromium", "brave", "google-chrome", "edge" ] )
+			if ( len( dft.browserDesktop( id ) ) && dft.browserDesktop( id ) == out )
+				return id;
 		return "";
 	}
 
@@ -131,35 +154,55 @@ class SystemState {
 	 */
 	function question( q ) {
 		var res = { value: "", installed: [] };
-		if ( !structKeyExists( arguments.q, "options" ) ) return res;
+		if ( !structKeyExists( arguments.q, "options" ) )
+			return res;
 		var cfgHome = new bxos.models.config.ConfigService().cfgHome() & "/bxos";
 		for ( var o in arguments.q.options ) {
 			// llama.cpp is managed by BxOS, not a catalog app: it counts as installed when its program is there
 			if ( arguments.q.id == "ai_local" && o.value == "llamacpp" ) {
-				if ( llamaInstalled() ) res.installed.append( o.value );
+				if ( llamaInstalled() )
+					res.installed.append( o.value );
 				continue;
 			}
 			var cid = catalogId( arguments.q.id, o.value );
-			if ( len( cid ) && appInstalled( cid ) ) res.installed.append( o.value );
+			if ( len( cid ) && appInstalled( cid ) )
+				res.installed.append( o.value );
 		}
 		var id = arguments.q.id;
 		if ( id == "shell" ) {
 			var sh = listLast( new bxos.util.Env().named( "shell", "" ), "/" );
 			res.value = arrayFind( [ "zsh", "fish", "bash" ], sh ) ? sh : "";
-		} else if ( id == "terminal" ) res.value = defaultTerminal();
-		else if ( id == "default_browser" ) res.value = defaultBrowser();
-		else if ( id == "ai_default" ) res.value = readJson( cfgHome & "/ai.json" ).default ?: "";
-		else if ( id == "theme_name" ) res.value = new bxos.ui.Palette().activeName();
-		else if ( id == "launcher" ) res.value = readJson( cfgHome & "/runner.json" ).provider ?: "";
-		else if ( id == "menu" ) res.value = readJson( cfgHome & "/runner.json" ).menu_provider ?: "";
+		} else if ( id == "terminal" )
+			res.value = defaultTerminal();
+		else if ( id == "default_browser" )
+			res.value = defaultBrowser();
+		else if ( id == "ai_default" )
+			res.value = readJson( cfgHome & "/ai.json" ).default ?: "";
+		else if ( id == "theme_name" )
+			res.value = new bxos.ui.Palette().activeName();
+		else if ( id == "launcher" )
+			res.value = readJson( cfgHome & "/runner.json" ).provider ?: "";
+		else if ( id == "menu" )
+			res.value = readJson( cfgHome & "/runner.json" ).menu_provider ?: "";
 		else if ( id == "container_engine" ) {
 			var db = new bxos.models.db.Db().engineSetting();
 			res.value = arrayFind( [ "podman", "docker" ], db ) ? db : ( structKeyExists( variables.names, "podman" ) ? "podman" : ( structKeyExists( variables.names, "docker" ) ? "docker" : "" ) );
-		} else if ( q.type == "choice" && res.installed.len() == 1 && !arrayFind( [ "shell", "terminal", "default_browser", "ai_default", "launcher", "menu", "container_engine" ], id ) ) res.value = res.installed[ 1 ];
+		} else if ( q.type == "choice" && res.installed.len() == 1 && !arrayFind( [ "shell", "terminal", "default_browser", "ai_default", "launcher", "menu", "container_engine" ], id ) )
+			res.value = res.installed[ 1 ];
 		// no default set but exactly one terminal or browser installed: that is the one in use
-		if ( !len( res.value ) && res.installed.len() == 1 && arrayFind( [ "terminal", "default_browser" ], id ) ) res.value = res.installed[ 1 ];
+		if ( !len( res.value ) && res.installed.len() == 1 && arrayFind( [ "terminal", "default_browser" ], id ) )
+			res.value = res.installed[ 1 ];
 		// a detected value must be one of the options
-		if ( len( res.value ) && q.type == "choice" && !arrayFind( q.options.map( function( o ) { return o.value; } ), res.value ) ) res.value = "";
+		if (
+			len( res.value ) && q.type == "choice" &&
+				!arrayFind(
+					q.options.map( function( o ) {
+						return o.value;
+					} ),
+					res.value
+				)
+		)
+			res.value = "";
 		return res;
 	}
 
@@ -179,8 +222,14 @@ class SystemState {
 	 */
 	function inputDetected() {
 		var devs = new bxos.models.input.InputDevices().scan();
-		var apple = devs.filter( function( d ) { return compare( d.vendor, "apple" ) == 0; } ).len() > 0;
-		var logi = devs.filter( function( d ) { return compare( d.vendor, "logitech" ) == 0; } ).len() > 0;
+		var apple = devs.filter( function( d ) {
+				return compare( d.vendor, "apple" ) == 0;
+			} ).len() >
+			0;
+		var logi = devs.filter( function( d ) {
+				return compare( d.vendor, "logitech" ) == 0;
+			} ).len() >
+			0;
 		return apple && logi ? "both" : ( apple ? "apple" : ( logi ? "logitech" : "none" ) );
 	}
 
@@ -208,15 +257,26 @@ class SystemState {
 		// the laptop power tools (a fixed base answer, no longer a question): a yes on a laptop and a no (ignored) on a desktop
 		out.answers.power_setup = hasBattery();
 		// the Input page's hidden answer: which Apple Magic and Logitech devices are paired or plugged in (sysfs, no root)
-		for ( var pg1 in arguments.spec.pages ) for ( var q1 in pg1.questions ) if ( ( q1.id ?: "" ) == "input_detected" ) out.answers.input_detected = inputDetected();
-		for ( var pg2 in arguments.spec.pages ) for ( var q2 in pg2.questions ) if ( ( q2.id ?: "" ) == "fingerprint_detected" ) out.answers.fingerprint_detected = fingerprintDetected();
-		for ( var pg in arguments.spec.pages ) for ( var q in pg.questions ) {
-			if ( !arrayFind( [ "choice", "multi" ], q.type ) ) continue;
-			var r = question( q );
-			if ( r.installed.len() ) out.installed[ q.id ] = r.installed;
-			if ( q.type == "multi" && r.installed.len() ) out.answers[ q.id ] = r.installed;
-			else if ( q.type == "choice" && len( r.value ) ) out.answers[ q.id ] = r.value;
-		}
+		for ( var pg1 in arguments.spec.pages )
+			for ( var q1 in pg1.questions )
+				if ( ( q1.id ?: "" ) == "input_detected" )
+					out.answers.input_detected = inputDetected();
+		for ( var pg2 in arguments.spec.pages )
+			for ( var q2 in pg2.questions )
+				if ( ( q2.id ?: "" ) == "fingerprint_detected" )
+					out.answers.fingerprint_detected = fingerprintDetected();
+		for ( var pg in arguments.spec.pages )
+			for ( var q in pg.questions ) {
+				if ( !arrayFind( [ "choice", "multi" ], q.type ) )
+					continue;
+				var r = question( q );
+				if ( r.installed.len() )
+					out.installed[ q.id ] = r.installed;
+				if ( q.type == "multi" && r.installed.len() )
+					out.answers[ q.id ] = r.installed;
+				else if ( q.type == "choice" && len( r.value ) )
+					out.answers[ q.id ] = r.value;
+			}
 		return out;
 	}
 
@@ -236,26 +296,36 @@ class SystemState {
 		if ( arguments.mode == "fresh" ) {
 			var fresh = {};
 			// what the machine is, not what the user chose: the laptop answer and the input devices found
-			for ( var fk in hardwareKeys() ) if ( structKeyExists( arguments.detected, fk ) ) fresh[ fk ] = arguments.detected[ fk ];
+			for ( var fk in hardwareKeys() )
+				if ( structKeyExists( arguments.detected, fk ) )
+					fresh[ fk ] = arguments.detected[ fk ];
 			return fresh;
 		}
-		if ( arguments.mode == "rerun" ) return arguments.saved;
+		if ( arguments.mode == "rerun" )
+			return arguments.saved;
 		if ( arguments.mode == "pending" ) {
 			var mine = startingAnswers( arguments.saved, arguments.detected, "tune" );
-			for ( var sk in structKeyArray( arguments.saved ) ) if ( !isArray( arguments.saved[ sk ] ) && !arrayFind( hardwareKeys(), sk ) ) mine[ sk ] = arguments.saved[ sk ];
+			for ( var sk in structKeyArray( arguments.saved ) )
+				if ( !isArray( arguments.saved[ sk ] ) && !arrayFind( hardwareKeys(), sk ) )
+					mine[ sk ] = arguments.saved[ sk ];
 			return mine;
 		}
 		var out = {};
-		for ( var k in structKeyArray( arguments.saved ) ) out[ k ] = arguments.saved[ k ];
+		for ( var k in structKeyArray( arguments.saved ) )
+			out[ k ] = arguments.saved[ k ];
 		for ( var k2 in structKeyArray( arguments.detected ) ) {
 			var d = arguments.detected[ k2 ];
 			if ( isArray( d ) ) {
 				var cur = structKeyExists( out, k2 ) && isArray( out[ k2 ] ) ? out[ k2 ] : [];
 				var joined = [];
-				for ( var v in cur ) joined.append( v );
-				for ( var v2 in d ) if ( !arrayFind( joined, v2 ) ) joined.append( v2 );
+				for ( var v in cur )
+					joined.append( v );
+				for ( var v2 in d )
+					if ( !arrayFind( joined, v2 ) )
+						joined.append( v2 );
 				out[ k2 ] = joined;
-			} else out[ k2 ] = d;
+			} else
+				out[ k2 ] = d;
 		}
 		return out;
 	}
@@ -278,10 +348,14 @@ class SystemState {
 	 * @return The spec, with the options marked.
 	 */
 	function annotate( spec, installed ) {
-		for ( var pg in arguments.spec.pages ) for ( var q in pg.questions ) {
-			if ( q.type == "info" || !structKeyExists( arguments.installed, q.id ) || !structKeyExists( q, "options" ) ) continue;
-			for ( var o in q.options ) if ( arrayFind( arguments.installed[ q.id ], o.value ) ) o.installed = true;
-		}
+		for ( var pg in arguments.spec.pages )
+			for ( var q in pg.questions ) {
+				if ( q.type == "info" || !structKeyExists( arguments.installed, q.id ) || !structKeyExists( q, "options" ) )
+					continue;
+				for ( var o in q.options )
+					if ( arrayFind( arguments.installed[ q.id ], o.value ) )
+						o.installed = true;
+			}
 		return arguments.spec;
 	}
 }

@@ -3,7 +3,9 @@
 testkit = new lib.Check( "clock plugin" );
 root = expandPath( "../src/resources/templates/noctalia-plugins" );
 dir = root & "/clock";
-function textOf( rel ) { return fileRead( root & "/" & rel ); }
+function textOf( rel ) {
+	return fileRead( root & "/" & rel );
+}
 // Opens minus closes of Luau blocks, strings and comments ignored.
 function bare( text ) {
 	var out = "";
@@ -14,11 +16,19 @@ function bare( text ) {
 		while ( i <= len( line ) ) {
 			var ch = mid( line, i, 1 );
 			if ( len( q ) ) {
-				if ( compare( ch, "\" ) == 0 ) { i += 2; continue; }
-				if ( compare( ch, q ) == 0 ) q = "";
-			} else if ( compare( ch, '"' ) == 0 || compare( ch, "'" ) == 0 ) { q = ch; res &= '""'; }
-			else if ( compare( ch, "-" ) == 0 && compare( mid( line, i, 2 ), "--" ) == 0 ) break;
-			else res &= ch;
+				if ( compare( ch, "\" ) == 0 ) {
+					i += 2;
+					continue;
+				}
+				if ( compare( ch, q ) == 0 )
+					q = "";
+			} else if ( compare( ch, """" ) == 0 || compare( ch, "'" ) == 0 ) {
+				q = ch;
+				res &= """""";
+			} else if ( compare( ch, "-" ) == 0 && compare( mid( line, i, 2 ), "--" ) == 0 )
+				break;
+			else
+				res &= ch;
 			i++;
 		}
 		out &= res & char( 10 );
@@ -30,46 +40,74 @@ function balance( text ) {
 	var depth = 0;
 	var loopHead = 0;
 	for ( var w in words ) {
-		if ( compare( w, "function" ) == 0 || compare( w, "if" ) == 0 ) depth++;
-		else if ( compare( w, "for" ) == 0 || compare( w, "while" ) == 0 ) loopHead++;
-		else if ( compare( w, "do" ) == 0 ) { if ( loopHead > 0 ) loopHead--; depth++; }
-		else if ( compare( w, "end" ) == 0 ) depth--;
+		if ( compare( w, "function" ) == 0 || compare( w, "if" ) == 0 )
+			depth++;
+		else if ( compare( w, "for" ) == 0 || compare( w, "while" ) == 0 )
+			loopHead++;
+		else if ( compare( w, "do" ) == 0 ) {
+			if ( loopHead > 0 )
+				loopHead--;
+			depth++;
+		} else if ( compare( w, "end" ) == 0 )
+			depth--;
 	}
 	return depth;
 }
 
 testkit.check( "the folder exists", directoryExists( dir ) );
 manifest = textOf( "clock/plugin.toml" );
-testkit.check( "the Clock plugin has the format setting and no weather-in-bar setting", find( 'key = "format"', manifest ) > 0 && find( 'key = "weather"', manifest ) == 0 );
+testkit.check( "the Clock plugin has the format setting and no weather-in-bar setting", find( "key = ""format""", manifest ) > 0 && find( "key = ""weather""", manifest ) == 0 );
 tr = jsonDeserialize( textOf( "clock/translations/en.json" ) );
 testkit.check( "translations: no weather-in-bar setting texts", !structKeyExists( tr.settings, "weather" ) && structKeyExists( tr.settings, "format" ) );
 ok = true;
-for ( f in directoryList( dir, false, "name" ) ) if ( right( f, 5 ) == ".luau" ) {
-	t = textOf( "clock/" & f );
-	if ( compare( left( t, 12 ), "--!nonstrict" ) != 0 ) { ok = false; println( "  no --!nonstrict in " & f ); }
-	if ( balance( t ) != 0 ) { ok = false; println( "  unbalanced blocks in " & f & " (" & balance( t ) & ")" ); }
-}
+for ( f in directoryList( dir, false, "name" ) )
+	if ( right( f, 5 ) == ".luau" ) {
+		t = textOf( "clock/" & f );
+		if ( compare( left( t, 12 ), "--!nonstrict" ) != 0 ) {
+			ok = false;
+			println( "  no --!nonstrict in " & f );
+		}
+		if ( balance( t ) != 0 ) {
+			ok = false;
+			println( "  unbalanced blocks in " & f & " (" & balance( t ) & ")" );
+		}
+	}
 testkit.check( "every script is nonstrict and its blocks balance", ok );
 testkit.check( "bxos.luau, kit.luau and framework.luau are the shared copies, byte for byte", textOf( "clock/bxos.luau" ) == textOf( "agents/bxos.luau" ) && textOf( "clock/kit.luau" ) == textOf( "agents/kit.luau" ) && textOf( "clock/framework.luau" ) == textOf( "agents/framework.luau" ) );
 ok = true;
-for ( f in directoryList( dir, true, "path" ) ) if ( !directoryExists( f ) && find( char( 8212 ), fileRead( f ) ) ) { ok = false; println( "  em dash in " & f ); }
+for ( f in directoryList( dir, true, "path" ) )
+	if ( !directoryExists( f ) && find( char( 8212 ), fileRead( f ) ) ) {
+		ok = false;
+		println( "  em dash in " & f );
+	}
 testkit.check( "no em dash in any file", ok );
 
 bar = textOf( "clock/bar.luau" );
-testkit.check( "bar: shows only the clock text, with no weather setting or weather fetch", find( 'noctalia.getConfig("format")', bar ) > 0 && find( '"weather"', bar ) == 0 && find( "WEATHER_MS", bar ) == 0 );
+testkit.check( "bar: shows only the clock text, with no weather setting or weather fetch", find( "noctalia.getConfig(""format"")", bar ) > 0 && find( """weather""", bar ) == 0 && find( "WEATHER_MS", bar ) == 0 );
 pn = textOf( "clock/panel.luau" );
-testkit.check( "panel: five pages behind tabs (Clocks, Format, Zone, Map, Reminders)", find( '"format", "Format"', pn ) > 0 && find( '"computer", "Zone"', pn ) > 0 && find( '"map", "Map"', pn ) > 0 && find( '"reminders"', pn ) > 0 );
-testkit.check( "panel: reads the weather of the zones (`weather world`), the units and the machine zone, but no bar weather setting", find( '{ "weather", "world" }', pn ) > 0 && find( '{ "weather", "units" }', pn ) > 0 && find( '{ "time", "bar" }', pn ) == 0 && find( '{ "time", "status" }', pn ) > 0 );
-testkit.check( "panel: Format sets the clock text, locale and the units used by the cities", find( '"time", "format", f, "--yes"', pn ) > 0 && find( "LOCALES", pn ) > 0 && find( 'shell.lang', pn ) > 0 && find( '"weather", "units", id, "--yes"', pn ) > 0 && find( "barWeather", pn ) == 0 );
-testkit.check( "panel: the place search follows a place, sets your place, or sets the machine zone (in a terminal, because of sudo)", find( '"weather", "search", text', pn ) > 0 && find( '"time", "world", "add", name, "--yes"', pn ) > 0 && find( '"weather", "place", name, "--yes"', pn ) > 0 && find( "noctalia.runInTerminal", pn ) > 0 && find( '"time", "zone", str(pl.timezone), "--yes"', pn ) > 0 );
-testkit.check( "panel: the hour and date choices compose a Noctalia date format", find( 'composeFormat', pn ) > 0 && find( '%-I:%M', pn ) > 0 && find( '%a %-d %b', pn ) > 0 && find( "titleCaseMonth", bar ) > 0 );
+testkit.check( "panel: five pages behind tabs (Clocks, Format, Zone, Map, Reminders)", find( """format"", ""Format""", pn ) > 0 && find( """computer"", ""Zone""", pn ) > 0 && find( """map"", ""Map""", pn ) > 0 && find( """reminders""", pn ) > 0 );
+testkit.check( "panel: reads the weather of the zones (`weather world`), the units and the machine zone, but no bar weather setting", find( "{ ""weather"", ""world"" }", pn ) > 0 && find( "{ ""weather"", ""units"" }", pn ) > 0 && find( "{ ""time"", ""bar"" }", pn ) == 0 && find( "{ ""time"", ""status"" }", pn ) > 0 );
+testkit.check( "panel: Format sets the clock text, locale and the units used by the cities", find( """time"", ""format"", f, ""--yes""", pn ) > 0 && find( "LOCALES", pn ) > 0 && find( "shell.lang", pn ) > 0 && find( """weather"", ""units"", id, ""--yes""", pn ) > 0 && find( "barWeather", pn ) == 0 );
+testkit.check( "panel: the place search follows a place, sets your place, or sets the machine zone (in a terminal, because of sudo)", find( """weather"", ""search"", text", pn ) > 0 && find( """time"", ""world"", ""add"", name, ""--yes""", pn ) > 0 && find( """weather"", ""place"", name, ""--yes""", pn ) > 0 && find( "noctalia.runInTerminal", pn ) > 0 && find( """time"", ""zone"", str(pl.timezone), ""--yes""", pn ) > 0 );
+testkit.check( "panel: the hour and date choices compose a Noctalia date format", find( "composeFormat", pn ) > 0 && find( "%-I:%M", pn ) > 0 && find( "%a %-d %b", pn ) > 0 && find( "titleCaseMonth", bar ) > 0 );
 testkit.check( "panel runs no shell and no sudo itself", find( "os.execute", pn ) == 0 );
 // every verb the panel runs is in the CLI's usage text
 ut = new bxos.models.help.CommandSpec().usage( "time" );
 uw = new bxos.models.help.CommandSpec().usage( "weather" );
 ok = true;
-for ( verb in [ "time in PLACE", "time world" ] ) if ( !find( verb, ut ) ) { ok = false; println( "  time usage lacks: " & verb ); }
-if ( find( "time bar", ut ) ) { ok = false; println( "  time usage still offers bar weather" ); }
-for ( verb in [ "weather [in] PLACE", "weather place", "weather units", "weather search PLACE", "weather world" ] ) if ( !find( verb, uw ) ) { ok = false; println( "  weather usage lacks: " & verb ); }
+for ( verb in [ "time in PLACE", "time world" ] )
+	if ( !find( verb, ut ) ) {
+		ok = false;
+		println( "  time usage lacks: " & verb );
+	}
+if ( find( "time bar", ut ) ) {
+	ok = false;
+	println( "  time usage still offers bar weather" );
+}
+for ( verb in [ "weather [in] PLACE", "weather place", "weather units", "weather search PLACE", "weather world" ] )
+	if ( !find( verb, uw ) ) {
+		ok = false;
+		println( "  weather usage lacks: " & verb );
+	}
 testkit.check( "the CLI knows every time and weather verb the panel and the bar run", ok );
 testkit.done( "all passed" );

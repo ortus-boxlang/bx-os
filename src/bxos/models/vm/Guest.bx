@@ -38,15 +38,7 @@ class extends="bxos.core.BaseModel" {
 	function catalog() {
 		var spice = { x86_64: [ "spice-vdagent", "qemu-guest-agent" ], aarch64: [ "spice-vdagent", "qemu-guest-agent" ] };
 		var qemu = { name: "QEMU/KVM", packages: spice, units: [], session: [ "spice-vdagent" ], folders: [ "virtiofs", "9p" ], note: "Clipboard and resize from spice-vdagent need X11; in Try BxOS the app's bridge does them." };
-		return {
-			kvm: qemu,
-			qemu: qemu,
-			apple: { name: "Apple Virtualization", packages: { x86_64: [], aarch64: [ "spice-vdagent" ] }, units: [], session: [ "spice-vdagent" ], folders: [ "virtiofs" ], note: "Shared folders are virtiofs (UTM names the share 'share')." },
-			vmware: { name: "VMware", packages: { x86_64: [ "open-vm-tools" ], aarch64: [] }, units: [ "vmtoolsd.service", "vmware-vmblock-fuse.service" ], session: [ "vmware-user-suid-wrapper" ], folders: [ "vmhgfs" ], note: "VMware copy and paste needs X11 (Broadcom KB 74671)." },
-			oracle: { name: "VirtualBox", packages: { x86_64: [ "virtualbox-guest-utils" ], aarch64: [] }, units: [ "vboxservice.service" ], session: [ "VBoxClient-all" ], folders: [ "vboxsf" ], note: "VirtualBox 7.1+ shares the clipboard on Wayland, unreliably outside GNOME and KDE." },
-			microsoft: { name: "Hyper-V", packages: { x86_64: [ "hyperv" ], aarch64: [] }, units: [ "hv_kvp_daemon.service", "hv_vss_daemon.service" ], session: [], folders: [], note: "Hyper-V has no clipboard or resize outside an Xorg enhanced session; set the size with Set-VMVideo on the host." },
-			parallels: { name: "Parallels", packages: { x86_64: [], aarch64: [] }, units: [], session: [], folders: [], note: "Parallels Tools are not packaged for Arch: install them from the Parallels menu (Actions, Install Parallels Tools)." }
-		};
+		return { kvm: qemu, qemu: qemu, apple: { name: "Apple Virtualization", packages: { x86_64: [], aarch64: [ "spice-vdagent" ] }, units: [], session: [ "spice-vdagent" ], folders: [ "virtiofs" ], note: "Shared folders are virtiofs (UTM names the share 'share')." }, vmware: { name: "VMware", packages: { x86_64: [ "open-vm-tools" ], aarch64: [] }, units: [ "vmtoolsd.service", "vmware-vmblock-fuse.service" ], session: [ "vmware-user-suid-wrapper" ], folders: [ "vmhgfs" ], note: "VMware copy and paste needs X11 (Broadcom KB 74671)." }, oracle: { name: "VirtualBox", packages: { x86_64: [ "virtualbox-guest-utils" ], aarch64: [] }, units: [ "vboxservice.service" ], session: [ "VBoxClient-all" ], folders: [ "vboxsf" ], note: "VirtualBox 7.1+ shares the clipboard on Wayland, unreliably outside GNOME and KDE." }, microsoft: { name: "Hyper-V", packages: { x86_64: [ "hyperv" ], aarch64: [] }, units: [ "hv_kvp_daemon.service", "hv_vss_daemon.service" ], session: [], folders: [], note: "Hyper-V has no clipboard or resize outside an Xorg enhanced session; set the size with Set-VMVideo on the host." }, parallels: { name: "Parallels", packages: { x86_64: [], aarch64: [] }, units: [], session: [], folders: [], note: "Parallels Tools are not packaged for Arch: install them from the Parallels menu (Actions, Install Parallels Tools)." } };
 	}
 
 	/**
@@ -101,22 +93,53 @@ class extends="bxos.core.BaseModel" {
 	 */
 	function status() {
 		var virt = hypervisor();
-		if ( virt == "none" ) return variables.out.say( "ok", { vm: false, hypervisor: "none" }, false, [ "Not a virtual machine." ] );
+		if ( virt == "none" )
+			return variables.out.say( "ok", { vm: false, hypervisor: "none" }, false, [ "Not a virtual machine." ] );
 		var e = entry( virt );
 		var arch = cpu();
 		var names = structIsEmpty( e ) ? [] : ( e.packages[ arch ] ?: [] );
-		var pkgs = names.map( function( n ) { return { name: n, installed: installed( n ) }; } );
+		var pkgs = names.map( function( n ) {
+			return { name: n, installed: installed( n ) };
+		} );
 		var sd = new bxos.util.Systemd( variables.proc );
-		var units = structIsEmpty( e ) ? [] : e.units.map( function( u ) { return { name: u, enabled: sd.enabled( u ), active: sd.isActive( u ) }; } );
+		var units = structIsEmpty( e )
+			? []
+			: e.units.map( function( u ) {
+				return { name: u, enabled: sd.enabled( u ), active: sd.isActive( u ) };
+			} );
 		var shares = list().data.folders;
 		var data = { vm: true, hypervisor: virt, name: e.name ?: virt, cpu: arch, packaged: names.len() > 0, packages: pkgs, units: units, folders: shares, note: e.note ?: "" };
 		var lines = [ "Hypervisor: " & data.name & " (" & arch & ")" ];
-		if ( !names.len() ) lines.append( "Guest tools: none packaged for this hypervisor on " & arch & "." );
-		else lines.append( "Guest tools: " & pkgs.map( function( p ) { return p.name & ( p.installed ? " installed" : " missing" ); } ).toList( ", " ) );
-		for ( var u in units ) lines.append( "  " & u.name & ": " & ( u.active ? "running" : ( u.enabled ? "enabled, not running" : "off" ) ) );
-		lines.append( "Shared folders: " & ( shares.len() ? shares.map( function( f ) { return f.name & " (" & f.type & ")"; } ).toList( ", " ) : "none" ) );
-		if ( len( data.note ) ) lines.append( data.note );
-		if ( pkgs.filter( function( p ) { return !p.installed; } ).len() || units.filter( function( u ) { return !u.enabled; } ).len() ) lines.append( "Set up: bxos vm guest setup --yes" );
+		if ( !names.len() )
+			lines.append( "Guest tools: none packaged for this hypervisor on " & arch & "." );
+		else
+			lines.append(
+				"Guest tools: " & pkgs.map( function( p ) {
+					return p.name & ( p.installed ? " installed" : " missing" );
+				} ).toList( ", " )
+			);
+		for ( var u in units )
+			lines.append( "  " & u.name & ": " & ( u.active ? "running" : ( u.enabled ? "enabled, not running" : "off" ) ) );
+		lines.append(
+			"Shared folders: " & (
+				shares.len()
+					? shares.map( function( f ) {
+						return f.name & " (" & f.type & ")";
+					} ).toList( ", " )
+					: "none"
+			)
+		);
+		if ( len( data.note ) )
+			lines.append( data.note );
+		if (
+			pkgs.filter( function( p ) {
+					return !p.installed;
+				} ).len() ||
+				units.filter( function( u ) {
+					return !u.enabled;
+				} ).len()
+		)
+			lines.append( "Set up: bxos vm guest setup --yes" );
 		return variables.out.say( "ok", data, false, lines );
 	}
 
@@ -130,23 +153,34 @@ class extends="bxos.core.BaseModel" {
 	 */
 	function setup( yes, dry ) {
 		var virt = hypervisor();
-		if ( virt == "none" ) return variables.out.precondition( "this is not a virtual machine" );
+		if ( virt == "none" )
+			return variables.out.precondition( "this is not a virtual machine" );
 		var e = entry( virt );
 		var arch = cpu();
-		if ( structIsEmpty( e ) ) return variables.out.precondition( "no guest tools are known for " & virt );
+		if ( structIsEmpty( e ) )
+			return variables.out.precondition( "no guest tools are known for " & virt );
 		var names = e.packages[ arch ] ?: [];
-		if ( !names.len() ) return variables.out.precondition( "no guest tools are packaged for " & e.name & " on " & arch & ( len( e.note ) ? ". " & e.note : "" ) );
+		if ( !names.len() )
+			return variables.out.precondition( "no guest tools are packaged for " & e.name & " on " & arch & ( len( e.note ) ? ". " & e.note : "" ) );
 		var root = variables.proc.isRoot();
-		var missing = names.filter( function( n ) { return !installed( n ); } );
+		var missing = names.filter( function( n ) {
+			return !installed( n );
+		} );
 		var sd = new bxos.util.Systemd( variables.proc );
-		var off = e.units.filter( function( u ) { return !sd.enabled( u ); } );
+		var off = e.units.filter( function( u ) {
+			return !sd.enabled( u );
+		} );
 		var cmds = [];
-		if ( missing.len() ) cmds.append( new bxos.util.Pacman( variables.proc ).installArgv( missing, root ) );
-		if ( off.len() ) cmds.append( sd.enableArgv( off, false, !root ) );
+		if ( missing.len() )
+			cmds.append( new bxos.util.Pacman( variables.proc ).installArgv( missing, root ) );
+		if ( off.len() )
+			cmds.append( sd.enableArgv( off, false, !root ) );
 		var data = { hypervisor: virt, name: e.name, cpu: arch, install: missing, enable: off };
-		if ( !cmds.len() ) return variables.out.say( "ok", data, false, [ "The " & e.name & " guest tools are installed and on." ] );
+		if ( !cmds.len() )
+			return variables.out.say( "ok", data, false, [ "The " & e.name & " guest tools are installed and on." ] );
 		var result = new bxos.util.Mutation( variables.out, variables.proc ).run( "set up the " & e.name & " guest tools", cmds, arguments.yes, arguments.dry, false, data, [], 900 );
-		if ( isStruct( result ) && ( result.call ?: "" ) == "say" && result.code == "ok" && arguments.yes && !arguments.dry && e.session.len() ) result.lines.append( "Log out and back in to start " & e.session.toList( ", " ) & "." );
+		if ( isStruct( result ) && ( result.call ?: "" ) == "say" && result.code == "ok" && arguments.yes && !arguments.dry && e.session.len() )
+			result.lines.append( "Log out and back in to start " & e.session.toList( ", " ) & "." );
 		return result;
 	}
 
@@ -155,7 +189,9 @@ class extends="bxos.core.BaseModel" {
 	 *
 	 * @return The path.
 	 */
-	function sysDir() { return variables.env.named( "sysDir", "/sys" ); }
+	function sysDir() {
+		return variables.env.named( "sysDir", "/sys" );
+	}
 
 	/**
 	 * Reads every tag file found one level below a folder.
@@ -167,14 +203,19 @@ class extends="bxos.core.BaseModel" {
 	 */
 	function tagsIn( base, file ) {
 		var tags = [];
-		if ( !directoryExists( arguments.base ) ) return tags;
+		if ( !directoryExists( arguments.base ) )
+			return tags;
 		for ( var d in directoryList( arguments.base, false, "name" ) ) {
 			var f = arguments.base & "/" & d & "/" & arguments.file;
-			if ( !fileExists( f ) ) continue;
+			if ( !fileExists( f ) )
+				continue;
 			try {
 				var t = trim( replace( fileRead( f ), char( 0 ), "", "all" ) );
-				if ( len( t ) && !tags.contains( t ) ) tags.append( t );
-			} catch ( any e ) {}
+				if ( len( t ) && !tags.contains( t ) )
+					tags.append( t );
+			} catch ( any e ) {
+
+			}
 		}
 		return tags;
 	}
@@ -190,7 +231,8 @@ class extends="bxos.core.BaseModel" {
 		var found = [];
 		for ( var l in listToArray( arguments.text, char( 10 ) ) ) {
 			var m = reFind( "^\s*[0-9]+\s+-\s+(\S.*?)\s*$", l, 1, true );
-			if ( m.pos[ 1 ] ) found.append( trim( mid( l, m.pos[ 2 ], m.len[ 2 ] ) ) );
+			if ( m.pos[ 1 ] )
+				found.append( trim( mid( l, m.pos[ 2 ], m.len[ 2 ] ) ) );
 		}
 		return found;
 	}
@@ -203,17 +245,28 @@ class extends="bxos.core.BaseModel" {
 	function list() {
 		var found = [];
 		var sys = sysDir();
-		for ( var t in tagsIn( sys & "/fs/virtiofs", "tag" ) ) found.append( { name: t, type: "virtiofs" } );
-		for ( var t2 in tagsIn( sys & "/bus/virtio/drivers/9pnet_virtio", "mount_tag" ) ) found.append( { name: t2, type: "9p" } );
+		for ( var t in tagsIn( sys & "/fs/virtiofs", "tag" ) )
+			found.append( { name: t, type: "virtiofs" } );
+		for ( var t2 in tagsIn( sys & "/bus/virtio/drivers/9pnet_virtio", "mount_tag" ) )
+			found.append( { name: t2, type: "9p" } );
 		if ( variables.proc.has( "vmware-hgfsclient" ) ) {
 			var r = variables.proc.exec( [ "vmware-hgfsclient" ], 10 );
-			if ( r.exitCode == 0 ) for ( var n in listToArray( r.output, char( 10 ) ) ) if ( len( trim( n ) ) ) found.append( { name: trim( n ), type: "vmhgfs" } );
+			if ( r.exitCode == 0 )
+				for ( var n in listToArray( r.output, char( 10 ) ) )
+					if ( len( trim( n ) ) )
+						found.append( { name: trim( n ), type: "vmhgfs" } );
 		}
 		if ( variables.proc.has( "VBoxControl" ) ) {
 			var v = variables.proc.exec( [ "VBoxControl", "--nologo", "sharedfolder", "list" ], 10 );
-			if ( v.exitCode == 0 ) for ( var n2 in parseVbox( v.output ) ) found.append( { name: n2, type: "vboxsf" } );
+			if ( v.exitCode == 0 )
+				for ( var n2 in parseVbox( v.output ) )
+					found.append( { name: n2, type: "vboxsf" } );
 		}
-		var lines = found.len() ? found.map( function( f ) { return f.name & "  (" & f.type & ")"; } ) : [ "The host shares no folders." ];
+		var lines = found.len()
+			? found.map( function( f ) {
+				return f.name & "  (" & f.type & ")";
+			} )
+			: [ "The host shares no folders." ];
 		return variables.out.say( "ok", { folders: found }, false, lines );
 	}
 
@@ -227,7 +280,8 @@ class extends="bxos.core.BaseModel" {
 	 */
 	function sudo( argv, root = false ) {
 		var a = arguments.root ? [] : [ "sudo" ];
-		for ( var x in arguments.argv ) a.append( x );
+		for ( var x in arguments.argv )
+			a.append( x );
 		return a;
 	}
 
@@ -245,9 +299,12 @@ class extends="bxos.core.BaseModel" {
 		var t = arguments.target;
 		var mk = [ "mkdir", "-p", t ];
 		switch ( arguments.folder.type ) {
-			case "virtiofs": return [ mk, sudo( [ "mount", "-t", "virtiofs", n, t ], arguments.root ) ];
-			case "9p": return [ mk, sudo( [ "mount", "-t", "9p", "-o", "trans=virtio,version=9p2000.L,msize=524288", n, t ], arguments.root ) ];
-			case "vmhgfs": return [ mk, [ "vmhgfs-fuse", ".host:/" & n, t, "-o", "auto_unmount" ] ];
+			case "virtiofs":
+				return [ mk, sudo( [ "mount", "-t", "virtiofs", n, t ], arguments.root ) ];
+			case "9p":
+				return [ mk, sudo( [ "mount", "-t", "9p", "-o", "trans=virtio,version=9p2000.L,msize=524288", n, t ], arguments.root ) ];
+			case "vmhgfs":
+				return [ mk, [ "vmhgfs-fuse", ".host:/" & n, t, "-o", "auto_unmount" ] ];
 			case "vboxsf":
 				var uid = trim( variables.proc.exec( [ "id", "-u" ], 5 ).output );
 				var gid = trim( variables.proc.exec( [ "id", "-g" ], 5 ).output );
@@ -267,10 +324,14 @@ class extends="bxos.core.BaseModel" {
 	 * @return The result struct: usage without a name, precondition for an unknown folder, ok when it is mounted there already, otherwise the plan or the outcome.
 	 */
 	function mount( name, at = "", yes = false, dry = false ) {
-		if ( !len( arguments.name ) ) return variables.out.usage( "vm guest mount needs a folder name (list them: bxos vm guest folders)" );
+		if ( !len( arguments.name ) )
+			return variables.out.usage( "vm guest mount needs a folder name (list them: bxos vm guest folders)" );
 		var want = arguments.name;
-		var hits = list().data.folders.filter( function( f ) { return f.name == want; } );
-		if ( !hits.len() ) return variables.out.precondition( "the host shares no folder named " & want & " (list them: bxos vm guest folders)" );
+		var hits = list().data.folders.filter( function( f ) {
+			return f.name == want;
+		} );
+		if ( !hits.len() )
+			return variables.out.precondition( "the host shares no folder named " & want & " (list them: bxos vm guest folders)" );
 		var target = len( arguments.at ) ? arguments.at : variables.env.home() & "/Host/" & reReplace( want, "[^A-Za-z0-9._-]", "_", "all" );
 		var data = { name: want, type: hits[ 1 ].type, path: target };
 		if ( variables.proc.exec( [ "mountpoint", "-q", target ], 5 ).exitCode == 0 ) {
@@ -291,11 +352,14 @@ class extends="bxos.core.BaseModel" {
 	function session( marker = "" ) {
 		var virt = hypervisor();
 		var data = { hypervisor: virt, started: [], animations: false };
-		if ( virt == "none" ) return variables.out.say( "ok", data, false, [ "Not a virtual machine." ] );
+		if ( virt == "none" )
+			return variables.out.say( "ok", data, false, [ "Not a virtual machine." ] );
 		var e = entry( virt );
 		for ( var helper in ( e.session ?: [] ) ) {
-			if ( !variables.proc.has( helper ) ) continue;
-			if ( variables.proc.exec( [ "pgrep", "-u", variables.env.user(), "-x", left( helper, 15 ) ], 5 ).exitCode == 0 ) continue;
+			if ( !variables.proc.has( helper ) )
+				continue;
+			if ( variables.proc.exec( [ "pgrep", "-u", variables.env.user(), "-x", left( helper, 15 ) ], 5 ).exitCode == 0 )
+				continue;
 			variables.proc.detach( [ helper ] );
 			data.started.append( helper );
 		}
@@ -307,11 +371,14 @@ class extends="bxos.core.BaseModel" {
 				try {
 					directoryCreate( getDirectoryFromPath( mark ), true, true );
 					fileWrite( mark, "off" & char( 10 ) );
-				} catch ( any e2 ) {}
+				} catch ( any e2 ) {
+
+				}
 			}
 		}
 		var lines = [ data.started.len() ? "Started " & data.started.toList( ", " ) & "." : "No guest helper to start." ];
-		if ( data.animations ) lines.append( "Window animations are off in this VM (turn them on: bxos appearance animations on)." );
+		if ( data.animations )
+			lines.append( "Window animations are off in this VM (turn them on: bxos appearance animations on)." );
 		return variables.out.say( "ok", data, false, lines );
 	}
 }

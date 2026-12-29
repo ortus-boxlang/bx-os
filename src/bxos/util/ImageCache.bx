@@ -12,6 +12,7 @@
  * Where: ~/.cache/bxos/images/KIND/ (XDG_CACHE_HOME is honored; BXOS_CACHE_HOME replaces the base folder).
  */
 class ImageCache {
+
 	/**
 	 * Creates the cache.
 	 *
@@ -38,7 +39,8 @@ class ImageCache {
 	 * @return The base option when given, else BXOS_CACHE_HOME, else the XDG cache home (or ~/.cache) with bxos added.
 	 */
 	function base() {
-		if ( structKeyExists( variables.opts, "base" ) ) return variables.opts.base;
+		if ( structKeyExists( variables.opts, "base" ) )
+			return variables.opts.base;
 		var home = variables.environ.named( "home", "" );
 		var xdg = variables.environ.named( "xdgCacheHome", home & "/.cache" );
 		return variables.environ.named( "cacheHome", xdg & "/bxos" );
@@ -51,7 +53,10 @@ class ImageCache {
 	 *
 	 * @return The path under base()/images.
 	 */
-	function dir( kind ) { return base() & "/images/" & reReplace( arguments.kind, "[^a-z0-9_-]", "", "all" ); }
+	function dir( kind ) {
+		return base() & "/images/" & reReplace( arguments.kind, "[^a-z0-9_-]", "", "all" );
+	}
+
 	/**
 	 * Gives the file name stem for an address.
 	 *
@@ -59,13 +64,18 @@ class ImageCache {
 	 *
 	 * @return The lower case hash of the address.
 	 */
-	function key( url ) { return lCase( hash( arguments.url ) ); }
+	function key( url ) {
+		return lCase( hash( arguments.url ) );
+	}
+
 	/**
 	 * Gives the current time.
 	 *
 	 * @return Epoch seconds.
 	 */
-	function now() { return new bxos.models.backup.BackupTimeline().nowEpoch(); }
+	function now() {
+		return new bxos.models.backup.BackupTimeline().nowEpoch();
+	}
 
 	/**
 	 * Tells whether an address may be downloaded: https, shorter than 2000 characters and with no white space or quotes. http is allowed only for tests.
@@ -76,7 +86,8 @@ class ImageCache {
 	 */
 	function allowed( url ) {
 		var u = arguments.url;
-		if ( left( u, 8 ) == "https://" && len( u ) < 2000 && !reFind( "[\s'" & char( 34 ) & "]", u ) ) return true;
+		if ( left( u, 8 ) == "https://" && len( u ) < 2000 && !reFind( "[\s'" & char( 34 ) & "]", u ) )
+			return true;
 		return ( ( variables.opts.allowHttp ?: false ) || variables.environ.named( "imageAllowHttp", "" ) == "1" ) && left( u, 7 ) == "http://" && len( u ) < 2000 && !reFind( "[\s'" & char( 34 ) & "]", u );
 	}
 
@@ -90,7 +101,9 @@ class ImageCache {
 	 */
 	function cachedPath( url, kind ) {
 		var stem = dir( arguments.kind ) & "/" & key( arguments.url );
-		for ( var ext in [ "png", "jpg", "webp", "gif" ] ) if ( fileExists( stem & "." & ext ) ) return stem & "." & ext;
+		for ( var ext in [ "png", "jpg", "webp", "gif" ] )
+			if ( fileExists( stem & "." & ext ) )
+				return stem & "." & ext;
 		return "";
 	}
 
@@ -103,10 +116,13 @@ class ImageCache {
 	 */
 	function markerAge( file ) {
 		try {
-			if ( !fileExists( arguments.file ) ) return -1;
+			if ( !fileExists( arguments.file ) )
+				return -1;
 			var t = int( val( trim( fileRead( arguments.file ) ) ) );
 			return t > 0 ? now() - t : 0;
-		} catch ( any e ) { return -1; }
+		} catch ( any e ) {
+			return -1;
+		}
 	}
 
 	/**
@@ -119,13 +135,18 @@ class ImageCache {
 	 */
 	function status( url, kind ) {
 		try {
-			if ( len( cachedPath( arguments.url, arguments.kind ) ) ) return "cached";
+			if ( len( cachedPath( arguments.url, arguments.kind ) ) )
+				return "cached";
 			var stem = dir( arguments.kind ) & "/" & key( arguments.url );
 			var f = markerAge( stem & ".fail" );
-			if ( f >= 0 && f < variables.failSeconds ) return "failed";
+			if ( f >= 0 && f < variables.failSeconds )
+				return "failed";
 			var p = markerAge( stem & ".pending" );
-			if ( p >= 0 && p < variables.pendingSeconds ) return "pending";
-		} catch ( any e ) {}
+			if ( p >= 0 && p < variables.pendingSeconds )
+				return "pending";
+		} catch ( any e ) {
+
+		}
 		return "none";
 	}
 
@@ -139,13 +160,18 @@ class ImageCache {
 	 */
 	function get( url, kind = "icons" ) {
 		try {
-			if ( !allowed( arguments.url ) ) return "";
+			if ( !allowed( arguments.url ) )
+				return "";
 			var have = cachedPath( arguments.url, arguments.kind );
-			if ( len( have ) ) return have;
+			if ( len( have ) )
+				return have;
 			var st = status( arguments.url, arguments.kind );
-			if ( st == "failed" || st == "pending" ) return "";
+			if ( st == "failed" || st == "pending" )
+				return "";
 			start( arguments.url, arguments.kind );
-		} catch ( any e ) {}
+		} catch ( any e ) {
+
+		}
 		return "";
 	}
 
@@ -157,33 +183,7 @@ class ImageCache {
 	 * @return The script text.
 	 */
 	function script() {
-		var lines = [
-			"url=$1; dir=$2; stem=$3; cap=$4; maxb=$5; now=$6; mt=$7; tmp=^$dir/.$stem.part^",
-			"mkdir -p ^$dir^ || exit 0",
-			"echo $now > ^$dir/$stem.pending^",
-			"fail() { rm -f ^$tmp^ ^$dir/$stem.pending^; echo $now > ^$dir/$stem.fail^; exit 0; }",
-			"curl -fsSL --connect-timeout 5 --max-time $mt --max-filesize $maxb --proto '=https,http' --proto-redir '=https' -o ^$tmp^ ^$url^ >/dev/null 2>&1 || fail",
-			"size=$(wc -c < ^$tmp^ 2>/dev/null || echo 0)",
-			"[ ^$size^ -gt 0 ] && [ ^$size^ -le ^$maxb^ ] || fail",
-			"magic=$(head -c 12 ^$tmp^ | od -An -tx1 | tr -d '[:space:]')",
-			"case ^$magic^ in",
-			"  89504e47*) ext=png ;;",
-			"  ffd8ff*) ext=jpg ;;",
-			"  47494638*) ext=gif ;;",
-			"  52494646????????57454250) ext=webp ;;",
-			"  *) fail ;;",
-			"esac",
-			"mv -f ^$tmp^ ^$dir/$stem.$ext^ && rm -f ^$dir/$stem.pending^ ^$dir/$stem.fail^",
-			"root=$(dirname ^$dir^)",
-			"total=$(du -sk ^$root^ 2>/dev/null | cut -f1)",
-			"while [ ^${total:-0}^ -gt ^$cap^ ]; do",
-			"  oldest=$(find ^$root^ -type f ! -name '*.fail' ! -name '*.pending' -exec stat -c '%Y %n' {} + 2>/dev/null | sort -n | head -n 1 | cut -d' ' -f2-)",
-			"  [ -n ^$oldest^ ] || break",
-			"  rm -f ^$oldest^",
-			"  total=$(du -sk ^$root^ 2>/dev/null | cut -f1)",
-			"done",
-			"exit 0"
-		];
+		var lines = [ "url=$1; dir=$2; stem=$3; cap=$4; maxb=$5; now=$6; mt=$7; tmp=^$dir/.$stem.part^", "mkdir -p ^$dir^ || exit 0", "echo $now > ^$dir/$stem.pending^", "fail() { rm -f ^$tmp^ ^$dir/$stem.pending^; echo $now > ^$dir/$stem.fail^; exit 0; }", "curl -fsSL --connect-timeout 5 --max-time $mt --max-filesize $maxb --proto '=https,http' --proto-redir '=https' -o ^$tmp^ ^$url^ >/dev/null 2>&1 || fail", "size=$(wc -c < ^$tmp^ 2>/dev/null || echo 0)", "[ ^$size^ -gt 0 ] && [ ^$size^ -le ^$maxb^ ] || fail", "magic=$(head -c 12 ^$tmp^ | od -An -tx1 | tr -d '[:space:]')", "case ^$magic^ in", "  89504e47*) ext=png ;;", "  ffd8ff*) ext=jpg ;;", "  47494638*) ext=gif ;;", "  52494646????????57454250) ext=webp ;;", "  *) fail ;;", "esac", "mv -f ^$tmp^ ^$dir/$stem.$ext^ && rm -f ^$dir/$stem.pending^ ^$dir/$stem.fail^", "root=$(dirname ^$dir^)", "total=$(du -sk ^$root^ 2>/dev/null | cut -f1)", "while [ ^${total:-0}^ -gt ^$cap^ ]; do", "  oldest=$(find ^$root^ -type f ! -name '*.fail' ! -name '*.pending' -exec stat -c '%Y %n' {} + 2>/dev/null | sort -n | head -n 1 | cut -d' ' -f2-)", "  [ -n ^$oldest^ ] || break", "  rm -f ^$oldest^", "  total=$(du -sk ^$root^ 2>/dev/null | cut -f1)", "done", "exit 0" ];
 		return replace( lines.toList( char( 10 ) ), "^", char( 34 ), "all" );
 	}
 
