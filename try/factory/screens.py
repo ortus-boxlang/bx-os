@@ -7,8 +7,8 @@
 # panel to open by itself at the first login, then clicks the green button of each page (Get started, Next, then Apply on the last page; on
 # the Administrator password page it types SCREENS_PASSWORD and Enter instead) and
 # saves a picture of every page: OUTDIR/NN-*.png. It also keeps a frame every 2 seconds and makes OUTDIR/setup.mp4 from them, and saves the
-# serial console as OUTDIR/serial.log. After Setup, the image's tour (bxos-ci-tour) opens each Security center page: every settled screen
-# that differs from the desktop is kept as OUTDIR/sNN-security.png, and the frames from then on make OUTDIR/security.mp4.
+# serial console as OUTDIR/serial.log. After Setup, the image's tour (bxos-ci-tour) opens each Security center page and says in the serial
+# log when a page is ready: its picture is OUTDIR/security-NAME.png, and the frames from the first page to the end make OUTDIR/security.mp4.
 # Once the desktop is up it also checks BxOS as a VM guest (docs/try/vm-guests.md) through the QEMU guest agent: the agent answers (udev
 # started it), `bxos vm guest status` says kvm with its tools installed, a 9p share is listed and mounts with the right content, the SPICE
 # agent's socket is active when QEMU has SPICE, and the session hook ran. It also checks bxos-try (docs/try/guest-package.md) as the Try app
@@ -16,7 +16,7 @@
 # status port says hello and sends the status report. The results go to OUTDIR/guest.json.
 # Needs qemu-system-x86_64, OVMF, python3-pil and ffmpeg. Exit 0 when it got to the last page, every guest check passed and the
 # recorded audio (OUTDIR/audio.wav) holds the startup sound, 1 otherwise.
-import array, base64, json, os, shutil, socket, subprocess, sys, threading, time, wave
+import array, base64, json, os, re, shutil, socket, subprocess, sys, threading, time, wave
 from PIL import Image, ImageChops, ImageStat
 
 W, H = 1280, 800
@@ -333,22 +333,42 @@ def same(a, b):
 	return sum(1 for v in diff.getdata() if v > 24) < 40
 
 
-def desktop_like(a, desk):
-	"""True when a screen is the desktop with small changes (the clock, a tray icon): under 2 percent of a small copy differs."""
-	if a is None or desk is None:
-		return False
-	diff = ImageChops.difference(a.resize((320, 200)), desk.resize((320, 200))).convert("L")
-	return sum(1 for v in diff.getdata() if v > 24) < 1280
+def tour_lines(path, pos):
+	"""Reads the tour's lines (bxos-ci-tour) that reached the serial log since pos.
+
+	@param path The serial log.
+	@param pos Where the last read stopped: a byte offset just after a whole line.
+	@return (lines, pos): each new tour line without its color codes and prefix ("page: firewall"), and the offset to read from next.
+	"""
+	try:
+		with open(path, "rb") as f:
+			f.seek(pos)
+			data = f.read()
+	except OSError:
+		return [], pos
+	cut = data.rfind(b"\n")
+	if cut < 0:
+		return [], pos
+	lines = []
+	for raw in data[:cut].split(b"\n"):
+		line = re.sub(r"\x1b\[[0-9;]*m", "", raw.decode("utf-8", "replace"))
+		m = re.search(r"bxos-ci-tour\[\d+\]: (.*)", line)
+		if m:
+			lines.append(m.group(1).strip())
+	return lines, pos + cut + 1
 
 
 def tour(q, tmp, out, count):
-	"""Waits for the Security center tour after Setup and keeps each settled screen that is not the desktop.
+	"""Follows the Security center tour after Setup through its lines in the serial log, and takes a picture of each page when it says so.
+
+	The tour (bxos-ci-tour in the image) logs "page: NAME" when it opens a page and "shot: NAME" once the page has had time to load; the
+	picture is OUTDIR/security-NAME.png. Its "setup:" lines say how Setup's final run is going while the tour waits for it.
 
 	@param q The QMP connection.
 	@param tmp A path for the current screen.
 	@param out The output folder.
 	@param count The frame counter of the recorder (a one-item list).
-	@return (first, last): the frame numbers where the tour starts and where its screen last changed, or (None, None) when it never started.
+	@return (first, last): the frame numbers of the first page and of the tour's end, or (None, None) when it never started.
 	"""
 	# Setup ends on its Done page: click Finish (its green pill) so welcome-done is written and the tour starts about 20 seconds later
 	t0 = time.time()
@@ -363,38 +383,28 @@ def tour(q, tmp, out, count):
 		time.sleep(5)
 	else:
 		print("no Finish button within 15 minutes")
-	desk, t0 = None, time.time()
-	while time.time() - t0 < 600:
-		time.sleep(5)
-		cur = q.shot(tmp)
-		if same(cur, desk):
-			break
-		desk = cur
-	print("desktop settled %d s after Apply" % (time.time() - t0))
-	start, first, last, kept, last_change, prev = time.time(), None, None, [], time.time(), desk
-	while time.time() - start < 1800 and len(kept) < 40:
-		time.sleep(2)
-		cur = q.shot(tmp)
-		if cur is None:
-			continue
-		if not same(cur, prev):
-			last_change, prev = time.time(), cur
-			if first is not None:
+	serial, pos, first, last, shots, start = os.path.join(out, "serial.log"), 0, None, None, 0, time.time()
+	while time.time() - start < 2700:
+		time.sleep(1)
+		lines, pos = tour_lines(serial, pos)
+		for line in lines:
+			if line.startswith("page: ") and first is None:
+				first = max(0, count[0] - 2)
+				print("tour started %d s after Apply" % (time.time() - t0))
+			elif line.startswith("shot: "):
+				name = re.sub(r"[^a-z0-9-]", "", line[6:])
+				cur = q.shot(tmp)
+				if cur is not None and name:
+					cur.save(os.path.join(out, "security-%s.png" % name))
+					shots += 1
+					print("security page: %s" % name)
+			elif line.startswith("setup: "):
+				print(line)
+			elif line == "done":
 				last = count[0]
-			continue
-		# settled: keep it when it is new and not the desktop (the clock may have moved since the desktop shot)
-		if not blank(cur) and not desktop_like(cur, desk) and not any(same(cur, k) for k in kept[-3:]):
-			if first is None:
-				first = max(0, count[0] - 10)
-				print("tour started %d s after the desktop settled" % (time.time() - start))
-			kept.append(cur)
-			cur.save(os.path.join(out, "s%02d-security.png" % len(kept)))
-			print("security screen %d" % len(kept))
-		if first is not None and time.time() - last_change > 90:
-			break
-		if first is None and time.time() - start > 900:
-			print("the Security center tour did not start within 15 minutes")
-			break
+				print("tour done: %d pages" % shots)
+				return first, last
+	print("the Security center tour did not finish within 45 minutes (%d pages)" % shots)
 	return first, last
 
 
