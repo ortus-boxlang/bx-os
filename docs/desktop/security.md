@@ -8,6 +8,8 @@ summary: One panel for the firewall, profiles, App guard, exposure, encryption, 
 
 The shield on the bar opens the Security center (so does `Super+Alt+S`). A sidebar lists its pages in three groups; the **Overview** shows a score out of 100, the checks that failed with a **Fix** button, and a tile per area that opens its page.
 
+![The Overview page: the score out of 100, the failed checks with a Fix button, and the area tiles](../assets/screenshots/security-overview.webp)
+
 | Page | What it shows and does |
 |---|---|
 | Overview | The score, the profile in use, the failed checks and the area tiles (`bxos security overview`) |
@@ -28,6 +30,10 @@ The shield on the bar opens the Security center (so does `Super+Alt+S`). A sideb
 | Team policy | Apply a policy from a file or URL, turn on the recommended settings, export, forget |
 | Timeline and rules | What happened, and which events become a notification |
 | Compliance | The baseline, the company security agents found, and Export report |
+
+| | | |
+| --- | --- | --- |
+| ![Live traffic: the apps that talk to the network now](../assets/screenshots/security-traffic.webp)<br>**Live traffic** | ![Disk encryption: the device chain and Show the plan](../assets/screenshots/security-disk.webp)<br>**Disk encryption** | ![Privacy: DNS, the Wi-Fi MAC address, AI agents, camera and microphone](../assets/screenshots/security-privacy.webp)<br>**Privacy** |
 
 ## Face sign-in
 
