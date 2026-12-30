@@ -1,0 +1,104 @@
+/**
+ * Face off for a user after too many failed checks in a row: 5 failures lock that user's face for 10 minutes (the password always
+ * works). Kept in STATE/.lockout.json (root only) because the service exits when idle: { USER: { fails, until } }.
+ */
+class {
+
+	/**
+	 * Creates the lockout book.
+	 *
+	 * @param settings The bxface.core.Settings.
+	 * @param device The bxface.core.Device (time and root-only files).
+	 *
+	 * @return The lockout book.
+	 */
+	function init( settings, device ) {
+		variables.settings = arguments.settings;
+		variables.device = arguments.device;
+		return this;
+	}
+
+	/**
+	 * Whether a user's face is locked now.
+	 *
+	 * @param user The user name.
+	 *
+	 * @return True while the lock lasts.
+	 */
+	function isLocked( user ) {
+		var entry = read()[ arguments.user ] ?: {};
+		return ( entry.until ?: 0 ) > variables.device.now();
+	}
+
+	/**
+	 * Counts a failed check; the last one allowed starts the lock.
+	 *
+	 * @param user The user name.
+	 *
+	 * @return True when this failure locked the user.
+	 */
+	function fail( user ) {
+		var book = read();
+		var entry = book[ arguments.user ] ?: { fails: 0, until: 0 };
+		entry.fails = ( entry.fails ?: 0 ) + 1;
+		var locked = entry.fails >= variables.settings.get( "failsBeforeLock" );
+		if ( locked ) {
+			entry.until = variables.device.now() + variables.settings.get( "lockSeconds" );
+			entry.fails = 0;
+		}
+		book[ arguments.user ] = entry;
+		write( book );
+		return locked;
+	}
+
+	/**
+	 * Forgets a user's failures and lock (after a match, or when the templates are removed).
+	 *
+	 * @param user The user name.
+	 *
+	 * @return Nothing.
+	 */
+	function reset( user ) {
+		var book = read();
+		if ( !structKeyExists( book, arguments.user ) )
+			return;
+		structDelete( book, arguments.user );
+		write( book );
+	}
+
+	/**
+	 * The lockout file.
+	 *
+	 * @return The path.
+	 */
+	private function path() {
+		return variables.settings.get( "state" ) & "/.lockout.json";
+	}
+
+	/**
+	 * Reads the book.
+	 *
+	 * @return { USER: { fails, until } }, empty when there is none.
+	 */
+	private function read() {
+		if ( !fileExists( path() ) )
+			return {};
+		try {
+			var data = jsonDeserialize( fileRead( path() ) );
+			return isStruct( data ) ? data : {};
+		} catch ( any e ) {
+			return {};
+		}
+	}
+
+	/**
+	 * Writes the book (root only).
+	 *
+	 * @param book The struct to save.
+	 *
+	 * @return Nothing.
+	 */
+	private function write( book ) {
+		variables.device.writeSecret( path(), jsonSerialize( arguments.book ) );
+	}
+}

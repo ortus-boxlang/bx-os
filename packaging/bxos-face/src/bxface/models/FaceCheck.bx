@@ -1,0 +1,200 @@
+/**
+ * The face checks: verify (does the face in front of the camera match a user's templates, and is it alive) and enroll (take the
+ * five poses). A frame counts only when it is live: the face is clearly brighter with the IR light on than off. A match needs
+ * framesNeeded live frames at or above the threshold (bxface.core.Settings).
+ */
+class {
+
+	/**
+	 * Creates the checker.
+	 *
+	 * @param settings The bxface.core.Settings.
+	 * @param device The bxface.core.Device.
+	 *
+	 * @return The checker.
+	 */
+	function init( settings, device ) {
+		variables.settings = arguments.settings;
+		variables.device = arguments.device;
+		variables.templates = new bxface.models.TemplateStore( arguments.settings, arguments.device );
+		variables.steps = [ "look straight", "turn a little left", "turn a little right", "tilt your head up a little", "tilt your head down a little" ];
+		return this;
+	}
+
+	/**
+	 * Checks a user's face once. Nothing is saved.
+	 *
+	 * @param user The user name.
+	 * @param milliseconds How long the camera may take in all.
+	 *
+	 * @return { status, match, score, live, ms, message }: status is "match", "nomatch", "timeout" (no face seen in time),
+	 *         "precondition" (no templates) or "failed" (a camera or model error); score is the best cosine similarity seen.
+	 */
+	function verify( user, milliseconds ) {
+		var started = getTickCount();
+		var result = { status: "nomatch", match: false, score: 0, live: false, ms: 0, message: "" };
+		var poses = variables.templates.poses( arguments.user );
+		if ( !poses.len() )
+			return finish( result, "precondition", "no face is enrolled for " & arguments.user, started );
+		var deadline = started + arguments.milliseconds;
+		var faces = 0;
+		var good = 0;
+		var best = -1;
+		while ( faces < variables.settings.get( "framesMaximum" ) && good < variables.settings.get( "framesNeeded" ) ) {
+			var left = deadline - getTickCount();
+			if ( left <= 0 )
+				break;
+			var shot = variables.device.capture( variables.settings.modelsDirectory(), variables.settings.get( "emitter" ), left );
+			if ( shot.error == "timeout" )
+				break;
+			if ( len( shot.error ) ) {
+				variables.device.release();
+				return finish( result, "failed", shot.error, started );
+			}
+			if ( !shot.face )
+				continue;
+			faces++;
+			var score = similarity( poses, shot.embedding );
+			var live = isLive( shot );
+			if ( score > best )
+				best = score;
+			if ( live )
+				result.live = true;
+			if ( live && score >= variables.settings.get( "threshold" ) )
+				good++;
+		}
+		variables.device.release();
+		result.score = best < 0 ? 0 : round( best * 1000 ) / 1000;
+		if ( !faces )
+			return finish( result, "timeout", "no face in front of the camera in time", started );
+		result.match = good >= variables.settings.get( "framesNeeded" );
+		return finish( result, result.match ? "match" : "nomatch", "", started );
+	}
+
+	/**
+	 * Takes the five poses and saves them as the user's templates (replacing old ones). Each pose is the average of up to three live
+	 * frames.
+	 *
+	 * @param user The user name.
+	 * @param onStep A function called with each instruction ("look straight", ...) before its pose is taken.
+	 *
+	 * @return { status, user, poses, quality, message }: status is "ok", "timeout" (no live face for a pose in time) or "failed";
+	 *         quality is the mean face detection confidence (0 to 1).
+	 */
+	function enroll( user, onStep ) {
+		var poses = [];
+		var confidence = [];
+		for ( var instruction in variables.steps ) {
+			arguments.onStep( instruction );
+			var frames = [];
+			var deadline = getTickCount() + variables.settings.get( "poseMilliseconds" );
+			while ( frames.len() < 3 ) {
+				var left = deadline - getTickCount();
+				if ( left <= 0 )
+					break;
+				var shot = variables.device.capture( variables.settings.modelsDirectory(), variables.settings.get( "emitter" ), left );
+				if ( shot.error == "timeout" )
+					break;
+				if ( len( shot.error ) ) {
+					variables.device.release();
+					return { status: "failed", user: arguments.user, poses: 0, quality: 0, message: shot.error };
+				}
+				if ( !shot.face || !isLive( shot ) )
+					continue;
+				frames.append( shot.embedding );
+				confidence.append( shot.score );
+			}
+			if ( !frames.len() ) {
+				variables.device.release();
+				return { status: "timeout", user: arguments.user, poses: 0, quality: 0, message: "no live face for '" & instruction & "' in time" };
+			}
+			poses.append( { name: instruction, embedding: average( frames ) } );
+		}
+		variables.device.release();
+		variables.templates.save( arguments.user, poses );
+		var quality = 0;
+		for ( var c in confidence )
+			quality += c;
+		return { status: "ok", user: arguments.user, poses: poses.len(), quality: round( quality / confidence.len() * 100 ) / 100, message: "" };
+	}
+
+	/**
+	 * Whether a frame pair shows a live face: with the IR light on, the face is at least lightGain brighter and lightRatio times as
+	 * bright as with it off. Without light control there is no off frame (off is -1): never live.
+	 *
+	 * @param shot A capture result { on, off }.
+	 *
+	 * @return True when live.
+	 */
+	function isLive( shot ) {
+		if ( arguments.shot.off < 0 )
+			return false;
+		return arguments.shot.on - arguments.shot.off >= variables.settings.get( "lightGain" ) && arguments.shot.on >= arguments.shot.off * variables.settings.get( "lightRatio" );
+	}
+
+	/**
+	 * The best cosine similarity between an embedding and a user's poses (all are length 1, so it is the dot product).
+	 *
+	 * @param poses The poses, each { name, embedding }.
+	 * @param embedding The 128 numbers of the face seen.
+	 *
+	 * @return The best similarity, -1 to 1.
+	 */
+	function similarity( poses, embedding ) {
+		var best = -1;
+		for ( var pose in arguments.poses ) {
+			var template = pose.embedding;
+			if ( template.len() != arguments.embedding.len() )
+				continue;
+			var dot = 0;
+			for ( var i = 1; i <= template.len(); i++ )
+				dot += template[ i ] * arguments.embedding[ i ];
+			if ( dot > best )
+				best = dot;
+		}
+		return best;
+	}
+
+	/**
+	 * The mean of several embeddings, scaled back to length 1.
+	 *
+	 * @param embeddings The embeddings (arrays of the same length).
+	 *
+	 * @return The mean embedding.
+	 */
+	function average( embeddings ) {
+		var sum = [];
+		for ( var i = 1; i <= arguments.embeddings[ 1 ].len(); i++ )
+			sum.append( 0 );
+		for ( var embedding in arguments.embeddings ) {
+			for ( var i = 1; i <= embedding.len(); i++ )
+				sum[ i ] += embedding[ i ];
+		}
+		var length = 0;
+		for ( var x in sum )
+			length += x * x;
+		length = sqr( length );
+		if ( length == 0 )
+			return sum;
+		for ( var i = 1; i <= sum.len(); i++ )
+			sum[ i ] = sum[ i ] / length;
+		return sum;
+	}
+
+	/**
+	 * Completes a verify result.
+	 *
+	 * @param result The result so far.
+	 * @param status Its status.
+	 * @param message Why, for a status other than a match or a nomatch.
+	 * @param started When the check started (getTickCount()).
+	 *
+	 * @return The result.
+	 */
+	private function finish( result, status, message, started ) {
+		arguments.result.status = arguments.status;
+		arguments.result.message = arguments.message;
+		arguments.result.ms = getTickCount() - arguments.started;
+		return arguments.result;
+	}
+}

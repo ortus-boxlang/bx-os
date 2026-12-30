@@ -1,0 +1,143 @@
+/**
+ * The bxos-face service: one JSON line in, one out, on /run/bxos/face.sock (handed over by bxos-face.socket). Requests:
+ * { "op": "verify", "user": U, "service": S } from anyone, and "status", "enroll" { user } and "delete" { user } from root only.
+ * Rules: the caller is known from SO_PEERCRED; root may ask for any user, anyone else only for their own; a verify answers only
+ * { "result": "match" | "nomatch" | "unavailable" }, never a score; only the PAM services in Settings.services are answered; 5 failed
+ * checks in a row lock that user's face for 10 minutes (bxface.models.Lockout).
+ */
+class {
+
+	/**
+	 * Creates the service.
+	 *
+	 * @param settings The bxface.core.Settings.
+	 * @param device The bxface.core.Device.
+	 *
+	 * @return The service.
+	 */
+	function init( settings, device ) {
+		variables.settings = arguments.settings;
+		variables.device = arguments.device;
+		variables.templates = new bxface.models.TemplateStore( arguments.settings, arguments.device );
+		variables.models = new bxface.models.ModelStore( arguments.settings, arguments.device );
+		variables.lockout = new bxface.models.Lockout( arguments.settings, arguments.device );
+		variables.check = new bxface.models.FaceCheck( arguments.settings, arguments.device );
+		return this;
+	}
+
+	/**
+	 * Answers clients one at a time until none comes for idleSeconds.
+	 *
+	 * @return Nothing.
+	 */
+	function serve() {
+		var listener = variables.device.listen( variables.settings.get( "socket" ) );
+		while ( true ) {
+			var client = variables.device.accept( listener, variables.settings.get( "idleSeconds" ) * 1000 );
+			if ( isNull( client ) )
+				return;
+			try {
+				var line = variables.device.readLine( client.fd, 2000 );
+				if ( !isNull( line ) )
+					variables.device.write( client.fd, answer( line, client.uid ) & chr( 10 ) );
+			} catch ( any e ) {
+				variables.device.write( client.fd, "{""result"":""unavailable""}" & chr( 10 ) );
+			}
+			variables.device.close( client.fd );
+		}
+	}
+
+	/**
+	 * The answer to one request line.
+	 *
+	 * @param line The request, one line of JSON.
+	 * @param uid The caller's uid (SO_PEERCRED).
+	 *
+	 * @return The answer, one line of JSON without the newline.
+	 */
+	function answer( line, uid ) {
+		var request = "";
+		try {
+			request = jsonDeserialize( arguments.line );
+		} catch ( any e ) {
+			return result( "error" );
+		}
+		if ( !isStruct( request ) || !isSimpleValue( request.op ?: {} ) )
+			return result( "error" );
+		var user = request.user ?: "";
+		var isRoot = arguments.uid == 0;
+		switch ( request.op ) {
+			case "verify":
+				return verify( user, request.service ?: "", arguments.uid );
+			case "status":
+				if ( !isRoot )
+					return result( "denied" );
+				return jsonSerialize( { result: "ok", data: { camera: variables.device.camera( variables.settings.get( "emitter" ) ), models: variables.models.status(), users: variables.templates.users() } } );
+			case "enroll":
+				if ( !isRoot )
+					return result( "denied" );
+				if ( !variables.templates.isUserName( user ) )
+					return result( "error" );
+				var enrolled = variables.check.enroll( user, function( text ) {
+
+				} );
+				return enrolled.status == "ok" ? jsonSerialize( { result: "ok", data: { user: user, poses: enrolled.poses, quality: enrolled.quality } } ) : result( "error" );
+			case "delete":
+				if ( !isRoot )
+					return result( "denied" );
+				if ( !variables.templates.isUserName( user ) )
+					return result( "error" );
+				var removed = variables.templates.remove( user );
+				variables.lockout.reset( user );
+				return jsonSerialize( { result: "ok", data: { removed: removed ? [ user ] : [] } } );
+		}
+		return result( "error" );
+	}
+
+	/**
+	 * Answers a verify request: "match", "nomatch" (counted towards the lockout) or "unavailable" (anything else, also for a caller
+	 * that asks about another user, an unlisted service or a locked user, so the answer tells an attacker nothing more).
+	 *
+	 * @param user The user name asked about.
+	 * @param service The PAM service that asks.
+	 * @param uid The caller's uid.
+	 *
+	 * @return The answer line.
+	 */
+	function verify( user, service, uid ) {
+		if ( !isSimpleValue( arguments.user ) || !variables.templates.isUserName( arguments.user ) )
+			return result( "unavailable" );
+		if ( !isSimpleValue( arguments.service ) || !arrayFind( variables.settings.get( "services" ), arguments.service ) )
+			return result( "unavailable" );
+		if ( arguments.uid != 0 && variables.device.uid( arguments.user ) != arguments.uid )
+			return result( "unavailable" );
+		if ( variables.lockout.isLocked( arguments.user ) )
+			return result( "unavailable" );
+		if ( !variables.models.status().installed )
+			return result( "unavailable" );
+		var camera = variables.device.camera( variables.settings.get( "emitter" ) );
+		if ( !camera.present || !camera.ir )
+			return result( "unavailable" );
+		var checked = variables.check.verify( arguments.user, variables.settings.get( "serviceMilliseconds" ) );
+		if ( checked.status == "match" ) {
+			variables.lockout.reset( arguments.user );
+			return result( "match" );
+		}
+		if ( checked.status == "nomatch" ) {
+			variables.lockout.fail( arguments.user );
+			return result( "nomatch" );
+		}
+		return result( "unavailable" );
+	}
+
+	/**
+	 * A short answer.
+	 *
+	 * @param word The result word.
+	 *
+	 * @return { "result": WORD } as one line, exactly as the PAM module compares it.
+	 */
+	private function result( word ) {
+		return "{""result"":""" & arguments.word & """}";
+	}
+}

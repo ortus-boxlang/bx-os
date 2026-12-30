@@ -1,0 +1,37 @@
+# bxos-face, BxOS face sign-in (docs/desktop/face-sign-in.md, docs/build/bxos-face.md): the bxos-face program (the service and the CLI
+# that `bxos security face` runs, MatchBox Native Fusion with ONNX Runtime linked in), pam_bxos_face.so, the systemd socket and service,
+# and models.json, the pinned list of the two face models. The models themselves are downloaded by `bxos-face models fetch` on the first
+# Turn on, not shipped. Built by build.sh from this checkout: MATCHBOX=/path/to/matchbox picks the compiler, else scripts/get-matchbox.sh
+# fetches the one box.json names. Keep pkgver equal to the version in src/bxface/core/Out.bx (tests/face-cli-test.sh checks it).
+pkgname=bxos-face
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="BxOS face sign-in with an IR camera: service, PAM module and model list"
+arch=(x86_64 aarch64)
+url="https://github.com/ortus-boxlang/bx-os"
+license=(Apache-2.0 MIT)
+depends=(glibc gcc-libs pam systemd curl)
+makedepends=(cargo jq git)
+install=bxos-face.install
+options=(!strip !debug !lto)
+_root="$(cd "${startdir:-.}/../.." && pwd)"
+
+build() {
+	local mb="${MATCHBOX:-}"
+	if [[ -z "$mb" ]]; then
+		mb="$srcdir/matchbox"
+		bash "$_root/scripts/get-matchbox.sh" "$mb"
+	fi
+	MATCHBOX="$mb" bash "$_root/packaging/bxos-face/build.sh" "$srcdir/out"
+}
+
+package() {
+	local here="$_root/packaging/bxos-face"
+	install -Dm755 "$srcdir/out/bxos-face" "$pkgdir/usr/lib/bxos/bxos-face"
+	install -Dm755 "$srcdir/out/pam_bxos_face.so" "$pkgdir/usr/lib/security/pam_bxos_face.so"
+	install -Dm644 "$here/systemd/bxos-face.socket" "$pkgdir/usr/lib/systemd/system/bxos-face.socket"
+	install -Dm644 "$here/systemd/bxos-face.service" "$pkgdir/usr/lib/systemd/system/bxos-face.service"
+	install -Dm644 "$here/models.json" "$pkgdir/usr/share/bxos-face/models.json"
+	install -d -m755 "$pkgdir/usr/share/licenses/$pkgname"
+	install -m644 "$here"/licenses/*.txt "$pkgdir/usr/share/licenses/$pkgname/"
+}

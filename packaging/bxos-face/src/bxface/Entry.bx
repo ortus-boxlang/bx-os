@@ -1,0 +1,110 @@
+/**
+ * The bxos-face router: `bxos-face <command> ...` runs main( args ), started by Main.bxs. It splits the words and flags and hands them
+ * to the command class (bxface.commands). The commands and their JSON are in docs/build/bxos-face.md; the exit codes are
+ * bxface.core.Out's.
+ */
+class {
+
+	/**
+	 * Creates the router.
+	 *
+	 * @param settings The bxface.core.Settings; "" reads the environment.
+	 * @param device The bxface.core.Device (camera, models, socket); "" uses the Rust module.
+	 * @param out The bxface.core.Out; "" prints to stdout.
+	 *
+	 * @return The router.
+	 */
+	function init( settings = "", device = "", out = "" ) {
+		variables.settings = isSimpleValue( arguments.settings ) ? new bxface.core.Settings() : arguments.settings;
+		variables.device = isSimpleValue( arguments.device ) ? new bxface.core.Device() : arguments.device;
+		variables.out = isSimpleValue( arguments.out ) ? new bxface.core.Out() : arguments.out;
+		return this;
+	}
+
+	/**
+	 * Runs a command and exits with its code.
+	 *
+	 * @param rawWords The words after bxos-face.
+	 *
+	 * @return Nothing; it exits.
+	 */
+	function main( rawWords = [] ) {
+		CLIExit( route( arguments.rawWords ) );
+	}
+
+	/**
+	 * Runs a command (main() without the exit, so tests can call it).
+	 *
+	 * @param rawWords The words after bxos-face.
+	 *
+	 * @return The exit code.
+	 */
+	function route( rawWords ) {
+		var parsed = parse( arguments.rawWords );
+		var words = parsed.words;
+		var name = words.len() ? words[ 1 ] : "help";
+		if ( structKeyExists( parsed.options, "help" ) )
+			name = "help";
+		if ( structKeyExists( parsed.options, "version" ) )
+			name = "version";
+		if ( name == "models" && words.len() >= 2 && words[ 2 ] == "fetch" )
+			name = "models fetch";
+		var command = make( name );
+		if ( isSimpleValue( command ) ) {
+			return variables.out.fail( name, "usage", "unknown command " & name & " (bxos-face help lists the commands)", structKeyExists( parsed.options, "json" ) );
+		}
+		return command.run( words, parsed.options );
+	}
+
+	/**
+	 * Creates the command class for a command name.
+	 *
+	 * @param name The command, for example "verify" or "models fetch".
+	 *
+	 * @return The command, or "" when there is no such command.
+	 */
+	function make( name ) {
+		switch ( arguments.name ) {
+			case "status":
+				return new bxface.commands.Status( variables.settings, variables.device, variables.out, arguments.name );
+			case "models fetch":
+				return new bxface.commands.ModelsFetch( variables.settings, variables.device, variables.out, arguments.name );
+			case "enroll":
+				return new bxface.commands.Enroll( variables.settings, variables.device, variables.out, arguments.name );
+			case "verify":
+				return new bxface.commands.Verify( variables.settings, variables.device, variables.out, arguments.name );
+			case "delete":
+				return new bxface.commands.Delete( variables.settings, variables.device, variables.out, arguments.name );
+			case "serve":
+				return new bxface.commands.Serve( variables.settings, variables.device, variables.out, arguments.name );
+			case "help":
+				return new bxface.commands.Help( variables.settings, variables.device, variables.out, arguments.name );
+			case "version":
+				return new bxface.commands.Version( variables.settings, variables.device, variables.out, arguments.name );
+		}
+		return "";
+	}
+
+	/**
+	 * Splits the arguments: --name=value, --name (true) and words.
+	 *
+	 * @param rawWords The words after bxos-face.
+	 *
+	 * @return { words, options }.
+	 */
+	function parse( rawWords ) {
+		var result = { words: [], options: {} };
+		for ( var word in arguments.rawWords ) {
+			if ( left( word, 2 ) == "--" && len( word ) > 2 ) {
+				var key = mid( word, 3, len( word ) );
+				if ( find( "=", key ) )
+					result.options[ listFirst( key, "=" ) ] = listRest( key, "=" );
+				else
+					result.options[ key ] = true;
+			} else {
+				result.words.append( word );
+			}
+		}
+		return result;
+	}
+}

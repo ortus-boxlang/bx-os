@@ -1,0 +1,84 @@
+/**
+ * Where bxos-face keeps things and the numbers its checks use. The paths come from the environment so tests can move them:
+ * BXOS_FACE_STATE (templates and models, default /var/lib/bxos/face), BXOS_FACE_EMITTER (the IR light config, default
+ * /etc/bxos/face/emitter.json), BXOS_FACE_MODELS_JSON (the pinned model list, default /usr/share/bxos-face/models.json),
+ * BXOS_FACE_MODELS_URL (a mirror that holds the model files by name), BXOS_FACE_SOCKET (default /run/bxos/face.sock, used when systemd
+ * does not hand over the socket) and BXOS_FACE_IDLE (seconds without a request before the service exits, default 30).
+ * BXOS_FACE_FRAMES (recorded frames instead of the camera) is read by the Rust module itself.
+ */
+class {
+
+	/**
+	 * Reads the settings from the environment.
+	 *
+	 * @param environment A struct used in place of the process environment (tests); "" reads the real one.
+	 *
+	 * @return The settings.
+	 */
+	function init( environment = "" ) {
+		var source = isStruct( arguments.environment ) ? arguments.environment : server.system.environment;
+		variables.values = { state: pick( source, "BXOS_FACE_STATE", "/var/lib/bxos/face" ), emitter: pick( source, "BXOS_FACE_EMITTER", "/etc/bxos/face/emitter.json" ), modelsJson: pick( source, "BXOS_FACE_MODELS_JSON", "/usr/share/bxos-face/models.json" ), modelsUrl: pick( source, "BXOS_FACE_MODELS_URL", "" ), socket: pick( source, "BXOS_FACE_SOCKET", "/run/bxos/face.sock" ), idleSeconds: val( pick( source, "BXOS_FACE_IDLE", "30" ) ) };
+		// the checks (docs/desktop/face-sign-in.md): SFace's cosine similarity of 0.36 is about 1 false accept in 1,000 on LFW
+		variables.values.threshold = 0.36;
+		variables.values.framesNeeded = 3;
+		variables.values.framesMaximum = 10;
+		variables.values.serviceMilliseconds = 4000;
+		variables.values.verifyMilliseconds = 8000;
+		variables.values.poseMilliseconds = 15000;
+		variables.values.failsBeforeLock = 5;
+		variables.values.lockSeconds = 600;
+		// liveness: the face must be clearly brighter with the IR light on than off (a screen or a print does not change)
+		variables.values.lightGain = 20;
+		variables.values.lightRatio = 1.4;
+		variables.values.services = [ "greetd" ];
+		return this;
+	}
+
+	/**
+	 * One setting.
+	 *
+	 * @param name The setting: state, emitter, modelsJson, modelsUrl, socket, idleSeconds, threshold, framesNeeded, framesMaximum,
+	 *             serviceMilliseconds, verifyMilliseconds, poseMilliseconds, failsBeforeLock, lockSeconds, lightGain, lightRatio, services.
+	 *
+	 * @return Its value.
+	 */
+	function get( name ) {
+		return variables.values[ arguments.name ];
+	}
+
+	/**
+	 * The folder that holds the downloaded models.
+	 *
+	 * @return The path, under the state folder.
+	 */
+	function modelsDirectory() {
+		return variables.values.state & "/models";
+	}
+
+	/**
+	 * Changes a setting (tests).
+	 *
+	 * @param name The setting.
+	 * @param value The new value.
+	 *
+	 * @return This settings object.
+	 */
+	function set( name, value ) {
+		variables.values[ arguments.name ] = arguments.value;
+		return this;
+	}
+
+	/**
+	 * An environment value or its default.
+	 *
+	 * @param source The environment struct.
+	 * @param name The variable name.
+	 * @param fallback The default when it is missing or empty.
+	 *
+	 * @return The value.
+	 */
+	private function pick( source, name, fallback ) {
+		var value = arguments.source[ arguments.name ] ?: "";
+		return len( value ) ? value : arguments.fallback;
+	}
+}
