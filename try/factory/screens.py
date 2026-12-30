@@ -514,8 +514,9 @@ def main():
 			# the password page is mostly an empty box, so it can fail the panel check: its centred Continue says the panel is open
 			if not panel_open(im) and password_pill(im) is None:
 				break
-			if green_pill(im) is None:
-				ok = True  # the final run: no button until it ends
+			# the final run has no button until it ends; the password page has none low down either, only its centred Continue
+			if green_pill(im) is None and password_pill(im) is None:
+				ok = True
 				time.sleep(60)
 				q.shot(tmp).save(os.path.join(out, "%02d-applying.png" % (i + 1)))
 				break
