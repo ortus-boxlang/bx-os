@@ -1,0 +1,647 @@
+/**
+ * Runs the plugins inside the scheduler service, beside the event bus.
+ *
+ * It reads which plugins are on (~/.config/bxos/plugins.json, written by `bxos plugins`), checks that each is still the version that was reviewed,
+ * loads it, answers the shell adapter on the interface channels, gives events to the plugins, and turns a plugin off that keeps failing.
+ * Works with: EventBus (starts it), Channels, Plugin, bxos.models.plugins.Plugins (the command, through the `plugins` request on the socket).
+ */
+class {
+
+	/**
+	 * Creates the host. Nothing is loaded until start().
+	 *
+	 * @param bus The EventBus.
+	 * @param paths config (the BxOS config folder), state (the BxOS state folder), bin (the bxos program) and optionally timeLimit in milliseconds.
+	 *
+	 * @return The host.
+	 */
+	function init( bus, paths ) {
+		variables.bus = arguments.bus;
+		variables.channels = arguments.bus.getChannels();
+		variables.paths = arguments.paths;
+		variables.interfaceVersion = 1;
+		variables.timeLimit = arguments.paths.timeLimit ?: 5000;
+		variables.failureLimit = 5;
+		variables.plugins = createObject( "java", "java.util.concurrent.ConcurrentHashMap" ).init();
+		variables.failures = createObject( "java", "java.util.concurrent.ConcurrentHashMap" ).init();
+		variables.program = new bxos.plugins.Program();
+		variables.adapter = new bxos.plugins.NoctaliaShell();
+		variables.eventsForPlugins = new bxos.plugins.PluginEvents( arguments.bus );
+		variables.here = getDirectoryFromPath( getMetadata( this ).path );
+		variables.stopped = false;
+		return this;
+	}
+
+	/**
+	 * Takes the interface channels, loads the plugins that are on and starts the watch. Never throws.
+	 *
+	 * @return The host.
+	 */
+	function start() {
+		variables.channels.handle( "interface:", ( message ) => onInterface( message ), ( channel ) => limits( listLen( channel, ":" ) > 1 ? listGetAt( channel, 2, ":" ) : "" ) );
+		asyncRun( () => {
+			try { apply(); } catch ( any e ) { variables.bus.note( "plugins could not start: " & e.message, "ERROR" ); }
+			while ( !variables.stopped ) {
+				sleep( 1000 );
+				try { tick(); } catch ( any e ) {}
+			}
+		}, "io-tasks" );
+		return this;
+	}
+
+	/**
+	 * Stops every plugin.
+	 */
+	function stop() {
+		variables.stopped = true;
+		for ( var name in variables.plugins.keySet().toArray() ) unload( name );
+	}
+
+	/**
+	 * How a queue that runs a plugin's functions behaves: the time limit, and what happens to a function that fails.
+	 *
+	 * @param name The plugin's name.
+	 *
+	 * @return The options for Queue.
+	 */
+	private function limits( name ) {
+		var plugin = arguments.name;
+		return { timeLimit: variables.timeLimit, onProblem: ( message, code, text, error ) => onProblem( plugin, message, code, text, error ), onStuck: ( message ) => turnOff( plugin, "a function never ended and could not be interrupted", true ) };
+	}
+
+	// ---- files ----
+
+	/**
+	 * Reads which plugins are on.
+	 *
+	 * @return A struct of name to { enabled, folder, developed, fingerprint }.
+	 */
+	private function registry() {
+		var all = variables.bus.readJson( variables.paths.config & "/plugins.json", {} );
+		return isStruct( all ) && isStruct( all.plugins ?: "" ) ? all.plugins : {};
+	}
+
+	/**
+	 * Reads which plugins the host turned off itself, and why.
+	 *
+	 * @return A struct of name to { reason, time }.
+	 */
+	private function stoppedPlugins() {
+		var all = variables.bus.readJson( variables.paths.state & "/plugins/stopped.json", {} );
+		return isStruct( all ) ? all : {};
+	}
+
+	/**
+	 * The file with the user's settings of a plugin.
+	 *
+	 * @param name The plugin's name.
+	 *
+	 * @return The path.
+	 */
+	function settingsFile( name ) {
+		return variables.paths.config & "/plugins/" & arguments.name & ".json";
+	}
+
+	/**
+	 * The folder a plugin may keep files in.
+	 *
+	 * @param name The plugin's name.
+	 *
+	 * @return The path.
+	 */
+	function storageFolder( name ) {
+		return variables.paths.state & "/plugins/" & arguments.name;
+	}
+
+	/**
+	 * One line that changes when anything in a plugin's folder changes.
+	 *
+	 * @param folder The folder.
+	 *
+	 * @return The fingerprint, or an empty string when the folder cannot be read.
+	 */
+	private function fingerprint( folder ) {
+		var result = variables.program.run( [ "sh", variables.here & "fingerprint.sh", arguments.folder ], 20 );
+		return result.exitCode == 0 ? result.output : "";
+	}
+
+	/**
+	 * Reads a secret of the user.
+	 *
+	 * @param secret The secret's name.
+	 *
+	 * @return Its value, or an empty string.
+	 */
+	function readSecret( secret ) {
+		var result = variables.program.run( [ variables.paths.bin ?: "bxos", "secrets", "get", arguments.secret, "--show", "--json" ], 15 );
+		if ( result.exitCode != 0 || !isJSON( result.output ) ) return "";
+		return jsonDeserialize( result.output ).data?.value ?: "";
+	}
+
+	/**
+	 * Lets classes be found by name in a folder.
+	 *
+	 * @param prefix The beginning of the names, as a path: /bxosplugins/weather.
+	 * @param folder The folder.
+	 */
+	function map( prefix, folder ) {
+		var configuration = getBoxRuntime().getConfiguration();
+		configuration.registerMapping( arguments.prefix, arguments.folder );
+		configuration.registerMapping( "/bxos", getDirectoryFromPath( left( variables.here, len( variables.here ) - 1 ) ) );
+		// the running contexts keep a copy of the configuration: ask them to read it again
+		getBoxContext().clearConfigCache();
+	}
+
+	// ---- loading ----
+
+	/**
+	 * Makes what runs the same as what is on in plugins.json: stops what was turned off or changed, starts what is new.
+	 *
+	 * @param again The name of a plugin to start again even when nothing changed.
+	 *
+	 * @return The status, see status().
+	 */
+	function apply( again = "" ) {
+		lock name="bxos-plugins-apply" timeout="60" {
+			var wanted = registry();
+			var off = stoppedPlugins();
+			for ( var name in variables.plugins.keySet().toArray() ) {
+				var running = variables.plugins.get( name );
+				var entry = wanted[ name ] ?: {};
+				var stays = ( entry.enabled ?: false ) && !structKeyExists( off, name ) && running.fingerprint == ( entry.fingerprint ?: "" ) && running.folder == ( entry.folder ?: "" ) && name != arguments.again && running.state == "running";
+				if ( !stays ) unload( name );
+			}
+			for ( var fresh in wanted ) if ( ( wanted[ fresh ].enabled ?: false ) && !structKeyExists( off, fresh ) && !variables.plugins.containsKey( fresh ) ) load( fresh, wanted[ fresh ] );
+		}
+		return status();
+	}
+
+	/**
+	 * Loads one plugin. A plugin that cannot start is kept with its error, and the others go on.
+	 *
+	 * @param name The plugin's name.
+	 * @param entry Its entry in plugins.json.
+	 */
+	private function load( name, entry ) {
+		var record = { name: arguments.name, folder: arguments.entry.folder ?: "", developed: arguments.entry.developed ?: false, fingerprint: arguments.entry.fingerprint ?: "", manifest: {}, plugin: "", state: "failed", error: "", stamp: "" };
+		variables.plugins.put( arguments.name, record );
+		try {
+			record.manifest = readManifest( arguments.name, record.folder );
+			if ( !record.developed && record.fingerprint != fingerprint( record.folder ) ) throw( type = "bxos.failed", message = "it changed since its review. Review it again: bxos plugins review " & arguments.name );
+			if ( record.developed ) record.stamp = stampOf( record.folder );
+			var plugin = new bxos.plugins.Plugin( { name: record.name, folder: record.folder, developed: record.developed, manifest: record.manifest }, this );
+			within( 15, () => plugin.start() );
+			record.plugin = plugin;
+			record.state = "running";
+			listen( arguments.name, plugin );
+			for ( var view in plugin.getViews() ) if ( variables.channels.audience( "interface:" & arguments.name & ":" & view ) > 0 ) onQueue( arguments.name, view, ( one ) => one.view.$open() );
+			writeLine( arguments.name, "started", "INFO" );
+			variables.bus.emit( { kind: "plugin.enabled", text: arguments.name, source: "plugins", data: { name: arguments.name, version: record.manifest.version } } );
+		} catch ( any e ) {
+			record.error = explain( e, record.folder );
+			writeLine( arguments.name, "could not start: " & record.error, "ERROR" );
+			tellViewers( arguments.name, record.error );
+		}
+	}
+
+	/**
+	 * Stops one plugin: its queues, its listeners and its own onUnload().
+	 *
+	 * @param name The plugin's name.
+	 */
+	private function unload( name ) {
+		var record = variables.plugins.remove( arguments.name );
+		if ( isNull( record ) ) return;
+		variables.channels.silence( arguments.name );
+		for ( var part in [ "interface:", "listener:", "queue:" ] ) variables.channels.closeQueues( part & arguments.name & ":" );
+		variables.failures.remove( arguments.name );
+		if ( isObject( record.plugin ) ) {
+			try { within( 5, () => record.plugin.stop() ); } catch ( any e ) { writeLine( name, "onUnload failed: " & e.message, "WARN" ); }
+			writeLine( arguments.name, "stopped", "INFO" );
+			if ( !variables.stopped ) variables.bus.emit( { kind: "plugin.disabled", text: arguments.name, source: "plugins", data: { name: arguments.name } } );
+		}
+	}
+
+	/**
+	 * Runs something with a time limit, on a thread of its own.
+	 *
+	 * @param seconds The limit.
+	 * @param job The function.
+	 */
+	private function within( seconds, job ) {
+		var threads = createObject( "java", "java.util.concurrent.ConcurrentHashMap" ).init();
+		var problem = createObject( "java", "java.util.concurrent.ConcurrentHashMap" ).init();
+		var done = createObject( "java", "java.util.concurrent.CountDownLatch" ).init( javaCast( "int", 1 ) );
+		asyncRun( () => {
+			threads.put( "one", createObject( "java", "java.lang.Thread" ).currentThread() );
+			try { job(); } catch ( any e ) { problem.put( "error", e ); } finally { done.countDown(); }
+		}, "io-tasks" );
+		if ( !done.await( javaCast( "long", arguments.seconds ), createObject( "java", "java.util.concurrent.TimeUnit" ).SECONDS ) ) {
+			if ( threads.containsKey( "one" ) ) threads.get( "one" ).interrupt();
+			throw( type = "bxos.too-slow", message = "it took more than " & arguments.seconds & " seconds" );
+		}
+		if ( problem.containsKey( "error" ) ) throw( object = problem.get( "error" ) );
+	}
+
+	/**
+	 * Reads and checks plugin.json.
+	 *
+	 * @param name The plugin's name.
+	 * @param folder Its folder.
+	 *
+	 * @return The manifest.
+	 */
+	private function readManifest( name, folder ) {
+		var file = arguments.folder & "/plugin.json";
+		if ( !fileExists( file ) ) throw( type = "bxos.failed", message = "plugin.json is missing in " & arguments.folder );
+		var manifest = variables.bus.readJson( file, {} );
+		if ( !isStruct( manifest ) || ( manifest.name ?: "" ) != arguments.name ) throw( type = "bxos.failed", message = "plugin.json does not name the plugin " & arguments.name );
+		for ( var field in [ "title", "version", "interfaceVersion" ] ) if ( !len( manifest[ field ] ?: "" ) ) throw( type = "bxos.failed", message = "plugin.json has no " & field );
+		if ( val( manifest.interfaceVersion ) > variables.interfaceVersion ) throw( type = "bxos.failed", message = "it is written for the plugin interface " & manifest.interfaceVersion & "; this BxOS knows " & variables.interfaceVersion & ". Update BxOS: bxos update" );
+		for ( var program in ( manifest.requires ?: [] ) ) if ( !variables.program.isInstalled( program ) ) throw( type = "bxos.failed", message = "it needs the program " & program );
+		return manifest;
+	}
+
+	/**
+	 * Says what went wrong, with the file and the line when they are the plugin's own.
+	 *
+	 * @param problem The caught error.
+	 * @param folder The plugin's folder.
+	 *
+	 * @return One line.
+	 */
+	function explain( problem, folder ) {
+		var text = trim( listFirst( arguments.problem.message ?: "", char( 10 ) ) );
+		if ( !len( text ) ) text = "it failed without a message";
+		var home = createObject( "java", "java.io.File" ).init( arguments.folder ).getCanonicalPath();
+		for ( var step in ( arguments.problem.tagContext ?: [] ) ) {
+			var file = toString( step.template ?: "" );
+			for ( var root in [ arguments.folder, home ] ) if ( len( root ) && file.startsWith( root & "/" ) ) return text & " (" & mid( file, len( root ) + 2, len( file ) ) & ", line " & ( step.line ?: 0 ) & ")";
+		}
+		return text;
+	}
+
+	// ---- the shell ----
+
+	/**
+	 * Answers one message of the shell adapter. Runs on the queue of the view, so a view never does two things at once.
+	 *
+	 * @param message The Message.
+	 */
+	private function onInterface( message ) {
+		var channel = arguments.message.getChannel();
+		var name = listGetAt( channel, 2, ":" );
+		var view = locate( channel );
+		var data = arguments.message.getData();
+		var audience = variables.channels.audience( channel );
+		switch ( arguments.message.getType() ) {
+			case "open":
+				// the same panel on a second screen, or a widget on a second bar: show what is there
+				if ( !view.view.$isOpened() || ( view.kind == "panel" && audience < 2 ) ) view.view.$open();
+				break;
+			case "read":
+				if ( !view.view.$isOpened() ) view.view.$open();
+				break;
+			case "change":
+				if ( !view.view.$isOpened() ) view.view.$open();
+				view.view.$change( data.name, data.value );
+				break;
+			case "action":
+				if ( !view.view.$isOpened() ) view.view.$open();
+				view.view.$action( data.name, data.arguments ?: {} );
+				break;
+			case "close":
+				if ( audience < 2 ) view.view.$close();
+				return;
+			default:
+				throw( type = "bxos.unknown-type", message = "a view does not know " & arguments.message.getType() );
+		}
+		variables.channels.publish( channel, "render", { "content": view.view.$draw() }, "plugin:" & name, arguments.message.getIdentifier() );
+	}
+
+	/**
+	 * Finds the view of an interface channel.
+	 *
+	 * @param channel interface:NAME:VIEW.
+	 *
+	 * @return { name, kind, view, refreshed }.
+	 */
+	private function locate( channel ) {
+		if ( listLen( arguments.channel, ":" ) != 3 ) throw( type = "bxos.unknown-channel", message = "an interface channel is interface:PLUGIN:VIEW" );
+		var name = listGetAt( arguments.channel, 2, ":" );
+		var record = variables.plugins.get( name );
+		if ( isNull( record ) ) throw( type = "bxos.unknown-channel", message = "The plugin " & name & " is off" & ( structKeyExists( stoppedPlugins(), name ) ? ": " & stoppedPlugins()[ name ].reason : "" ) );
+		if ( record.state != "running" ) throw( type = "bxos.unknown-channel", message = record.error );
+		return record.plugin.view( listGetAt( arguments.channel, 3, ":" ) );
+	}
+
+	/**
+	 * Runs something with a view in turn with its clicks, then draws it for whoever looks at it.
+	 *
+	 * @param name The plugin's name.
+	 * @param view The view's channel name.
+	 * @param job A function that gets { name, kind, view, refreshed }.
+	 */
+	private function onQueue( name, view, job ) {
+		var channel = "interface:" & arguments.name & ":" & arguments.view;
+		var plugin = arguments.name;
+		var run = ( message ) => {
+			var one = locate( channel );
+			job( one );
+			if ( one.view.$isOpened() && variables.channels.audience( channel ) > 0 ) variables.channels.publish( channel, "render", { "content": one.view.$draw() }, "plugin:" & plugin );
+		};
+		variables.channels.enqueue( channel, run, new bxos.channels.Message( { channel: channel, type: "read", source: "bus" } ), limits( plugin ) );
+	}
+
+	/**
+	 * Draws a view again.
+	 *
+	 * @param name The plugin's name.
+	 * @param view The view's channel name.
+	 */
+	function update( name, view ) {
+		onQueue( arguments.name, arguments.view, ( one ) => true );
+	}
+
+	/**
+	 * Shows an error in every view of a plugin that is on the screen.
+	 *
+	 * @param name The plugin's name.
+	 * @param text The error.
+	 */
+	private function tellViewers( name, text ) {
+		for ( var channel in variables.channels.watched( "interface:" & arguments.name & ":" ) ) variables.channels.publish( channel, "error", { "code": "failed", "message": arguments.text }, "bus" );
+	}
+
+	// ---- events ----
+
+	/**
+	 * Lets a plugin hear the system, its own channel and the channels of other plugins it asked for.
+	 *
+	 * @param name The plugin's name.
+	 * @param plugin The Plugin.
+	 */
+	private function listen( name, plugin ) {
+		var channelNames = [ "system", "plugin:" & arguments.name ];
+		for ( var other in arguments.plugin.getListen() ) if ( left( other, 7 ) == "plugin:" && !channelNames.contains( other ) ) channelNames.append( other );
+		var one = arguments.plugin;
+		var own = arguments.name;
+		for ( var channel in channelNames ) variables.channels.listen( channel, ( message ) => tell( own, one, message ), own, limits( own ) );
+	}
+
+	/**
+	 * Gives one message to a plugin: usb.added runs onUsbAdded( message ) in its interceptors and in its open views.
+	 *
+	 * @param name The plugin's name.
+	 * @param plugin The Plugin.
+	 * @param message The Message.
+	 */
+	private function tell( name, plugin, message ) {
+		var method = "on" & listToArray( arguments.message.getType(), ".-_" ).map( ( word ) => uCase( left( word, 1 ) ) & mid( word, 2, len( word ) ) ).toList( "" );
+		var heard = arguments.message;
+		for ( var key in arguments.plugin.getViews() ) {
+			var one = arguments.plugin.getViews()[ key ];
+			if ( one.view.$isOpened() && structKeyExists( one.view, method ) ) onQueue( arguments.name, key, ( target ) => invoke( target.view, method, [ heard ] ) );
+		}
+		for ( var interceptor in arguments.plugin.getInterceptors() ) if ( structKeyExists( interceptor, method ) ) invoke( interceptor, method, [ heard ] );
+	}
+
+	/**
+	 * Sends a message on a plugin's channel.
+	 *
+	 * @param name The plugin's name.
+	 * @param type The message type.
+	 * @param data What it says.
+	 */
+	function broadcast( name, type, data = {} ) {
+		variables.channels.publish( "plugin:" & arguments.name, arguments.type, arguments.data, "plugin:" & arguments.name );
+	}
+
+	/**
+	 * Runs a job on a queue of a plugin and says how it ended on the plugin's channel.
+	 *
+	 * @param name The plugin's name.
+	 * @param queue The queue's name.
+	 * @param options workers and limit from PluginConfig.bx.
+	 * @param job The function to run.
+	 * @param data What the job was given, sent back with the answer.
+	 */
+	function enqueue( name, queue, options, job, data ) {
+		var plugin = arguments.name;
+		var line = arguments.queue;
+		var work = arguments.job;
+		var given = arguments.data;
+		var run = ( message ) => {
+			try {
+				var result = work();
+				broadcast( plugin, line & ".done", { "result": isNull( result ) ? "" : result, "data": given } );
+			} catch ( any e ) {
+				var record = variables.plugins.get( plugin );
+				broadcast( plugin, line & ".failed", { "message": explain( e, isNull( record ) ? "" : record.folder ), "data": given } );
+			}
+		};
+		var asked = { workers: val( arguments.options.workers ?: 1 ), limit: val( arguments.options.limit ?: 1000 ) };
+		if ( !variables.channels.enqueue( "queue:" & plugin & ":" & line, run, new bxos.channels.Message( { channel: "plugin:" & plugin, type: "job", source: "bus" } ), asked ) ) throw( type = "bxos.queue-full", message = "the queue " & line & " is full" );
+	}
+
+	// ---- problems ----
+
+	/**
+	 * Shows an error where it happened and counts it. A plugin that fails five times in a minute is turned off.
+	 *
+	 * @param name The plugin's name.
+	 * @param message The message whose handling failed.
+	 * @param code failed or too-slow, or another code.
+	 * @param text What went wrong.
+	 * @param error The caught error, or an empty string.
+	 */
+	private function onProblem( name, message, code, text, error ) {
+		var channel = arguments.message.getChannel();
+		var record = variables.plugins.get( arguments.name );
+		var said = arguments.code == "failed" && !isSimpleValue( arguments.error ) && !isNull( record ) ? explain( arguments.error, record.folder ) : arguments.text;
+		if ( left( channel, 10 ) == "interface:" ) {
+			var data = { "code": arguments.code, "message": said };
+			var sender = arguments.message.getSender();
+			variables.channels.publish( channel, "error", data, "bus", arguments.message.getIdentifier() );
+			if ( isObject( sender ) && !sender.wants( channel ) ) arguments.message.refuse( arguments.code, said );
+		}
+		if ( [ "failed", "too-slow" ].contains( arguments.code ) && !isNull( record ) ) countFailure( arguments.name, said );
+	}
+
+	/**
+	 * Counts one failure of a plugin.
+	 *
+	 * @param name The plugin's name.
+	 * @param text What went wrong.
+	 */
+	private function countFailure( name, text ) {
+		writeLine( arguments.name, arguments.text, "ERROR" );
+		var fresh = createObject( "java", "java.util.concurrent.ConcurrentLinkedDeque" ).init();
+		var times = variables.failures.putIfAbsent( arguments.name, fresh ) ?: fresh;
+		times.addLast( getTickCount() );
+		while ( times.size() > 0 && getTickCount() - times.peekFirst() > 60000 ) times.pollFirst();
+		if ( times.size() >= variables.failureLimit ) turnOff( arguments.name, "it failed " & variables.failureLimit & " times in a minute. Last: " & arguments.text );
+	}
+
+	/**
+	 * Turns a plugin off because it misbehaves, remembers why and tells the user.
+	 *
+	 * @param name The plugin's name.
+	 * @param reason Why, in plain words.
+	 * @param restart True to restart the service afterwards.
+	 */
+	private function turnOff( name, reason, restart = false ) {
+		var plugin = arguments.name;
+		var why = arguments.reason;
+		var again = arguments.restart;
+		lock name="bxos-plugins-stopped" timeout="10" {
+			var off = stoppedPlugins();
+			if ( structKeyExists( off, plugin ) ) return;
+			off[ plugin ] = { "reason": why, "time": variables.bus.epoch() };
+			directoryCreate( variables.paths.state & "/plugins", true, true );
+			fileWrite( variables.paths.state & "/plugins/stopped.json", jsonSerialize( off ) );
+		}
+		// on another thread: this one may belong to the plugin
+		asyncRun( () => {
+			var record = variables.plugins.get( plugin );
+			var title = isNull( record ) ? plugin : ( record.manifest.title ?: plugin );
+			writeLine( plugin, "turned off: " & why, "ERROR" );
+			tellViewers( plugin, "This plugin was turned off: " & why );
+			variables.adapter.notify( "BxOS", title & " was turned off", why & ". Turn it on again with: bxos plugins enable " & plugin, true );
+			if ( again ) variables.program.start( [ "systemctl", "--user", "restart", "bxos-scheduler.service" ] );
+			unload( plugin );
+		}, "io-tasks" );
+	}
+
+	/**
+	 * Writes a line for a plugin: to bxos.log, and on the channel log:NAME for its author.
+	 *
+	 * @param name The plugin's name.
+	 * @param text The line.
+	 * @param level INFO, WARN, ERROR or DEBUG.
+	 */
+	function writeLine( name, text, level ) {
+		variables.bus.note( arguments.name & ": " & arguments.text, arguments.level, "plugins" );
+		variables.channels.publish( "log:" & arguments.name, "line", { "level": arguments.level, "text": arguments.text }, "plugin:" & arguments.name );
+	}
+
+	// ---- every second ----
+
+	/**
+	 * Loads views again that asked for it with refreshSeconds, and restarts a linked folder whose files changed.
+	 */
+	private function tick() {
+		for ( var name in variables.plugins.keySet().toArray() ) {
+			var record = variables.plugins.get( name );
+			if ( isNull( record ) ) continue;
+			if ( record.developed && stampOf( record.folder ) != record.stamp ) {
+				// wait until the editor is done writing
+				var seen = stampOf( record.folder );
+				sleep( 150 );
+				if ( seen == stampOf( record.folder ) ) apply( name );
+				continue;
+			}
+			if ( record.state != "running" ) continue;
+			var views = record.plugin.getViews();
+			for ( var key in views ) {
+				var every = val( views[ key ].view.$describe().refreshSeconds );
+				if ( every < 1 || !views[ key ].view.$isOpened() || getTickCount() - views[ key ].refreshed < every * 1000 ) continue;
+				if ( variables.channels.audience( "interface:" & name & ":" & key ) < 1 ) continue;
+				views[ key ].refreshed = getTickCount();
+				onQueue( name, key, ( one ) => one.view.$refresh() );
+			}
+		}
+	}
+
+	/**
+	 * The names and times of the files of a linked folder, without git's own.
+	 *
+	 * @param folder The folder.
+	 *
+	 * @return One text that changes when a file is saved, added or removed.
+	 */
+	private function stampOf( folder ) {
+		if ( !directoryExists( arguments.folder ) ) return "";
+		var out = [];
+		var File = createObject( "java", "java.io.File" );
+		for ( var entry in directoryList( arguments.folder, false, "path" ) ) {
+			if ( left( getFileFromPath( entry ), 1 ) == "." ) continue;
+			out.append( entry & File.init( entry ).lastModified() );
+			if ( directoryExists( entry ) ) for ( var inner in directoryList( entry, true, "path" ) ) out.append( inner & File.init( inner ).lastModified() );
+		}
+		return hash( out.toList( "|" ) );
+	}
+
+	// ---- what the command asks ----
+
+	/**
+	 * The events object the plugins get.
+	 *
+	 * @return The PluginEvents.
+	 */
+	function events() {
+		return variables.eventsForPlugins;
+	}
+
+	/**
+	 * The adapter of the shell in use.
+	 *
+	 * @return The adapter.
+	 */
+	function shell() {
+		return variables.adapter;
+	}
+
+	/**
+	 * What runs now.
+	 *
+	 * @return An array of { name, title, version, folder, developed, state, error, views, events, settings }.
+	 */
+	function status() {
+		var out = [];
+		var names = [];
+		for ( var one in variables.plugins.keySet().toArray() ) names.append( one );
+		names.sort( "text" );
+		for ( var name in names ) {
+			var record = variables.plugins.get( name );
+			if ( isNull( record ) ) continue;
+			var running = record.state == "running";
+			out.append( {
+				"name": name, "title": record.manifest.title ?: name, "version": record.manifest.version ?: "", "folder": record.folder, "developed": record.developed, "state": record.state, "error": record.error,
+				"views": running ? record.plugin.describeViews() : [], "events": running ? record.plugin.describeEvents() : [], "settings": running ? record.plugin.getSettings().describe() : []
+			} );
+		}
+		return out;
+	}
+
+	/**
+	 * Answers the `plugins` request on the socket.
+	 *
+	 * @param request action (status, apply, restart, setting or reset), and name, key and value where they are needed.
+	 *
+	 * @return The answer, always with ok.
+	 */
+	function answer( request ) {
+		try {
+			switch ( arguments.request.action ?: "status" ) {
+				case "status": return { "ok": true, "plugins": status() };
+				case "apply": return { "ok": true, "plugins": apply() };
+				case "restart": return { "ok": true, "plugins": apply( arguments.request.name ) };
+				case "setting":
+				case "reset":
+					var record = variables.plugins.get( arguments.request.name );
+					if ( isNull( record ) || record.state != "running" ) return { "ok": false, "error": "the plugin " & arguments.request.name & " is not running" };
+					var settings = record.plugin.getSettings();
+					var value = arguments.request.action == "reset" ? settings.reset( arguments.request.key ) : settings.set( arguments.request.key, arguments.request.value );
+					record.plugin.settingsChanged();
+					broadcast( arguments.request.name, "setting.changed", { "name": arguments.request.key, "value": value } );
+					for ( var key in record.plugin.getViews() ) if ( record.plugin.getViews()[ key ].view.$isOpened() ) onQueue( arguments.request.name, key, ( one ) => one.view.$refresh() );
+					return { "ok": true, "value": value };
+			}
+			return { "ok": false, "error": "plugins does not know " & arguments.request.action };
+		} catch ( any e ) {
+			return { "ok": false, "error": e.message };
+		}
+	}
+
+}

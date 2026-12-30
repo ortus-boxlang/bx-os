@@ -1,0 +1,375 @@
+/**
+ * One running plugin: its classes found by folder, everything injected, its views and its queues.
+ *
+ * PluginHost creates it. The author's classes never see it: they use what BaseView and the injected objects offer.
+ */
+class {
+
+	/**
+	 * Creates the plugin. Nothing of its code runs until start().
+	 *
+	 * @param entry name, folder, developed (true for a folder linked with `bxos plugins develop`) and manifest (plugin.json).
+	 * @param host The PluginHost.
+	 *
+	 * @return The plugin.
+	 */
+	function init( entry, host ) {
+		variables.name = arguments.entry.name;
+		variables.folder = arguments.entry.folder;
+		variables.developed = arguments.entry.developed ?: false;
+		variables.manifest = arguments.entry.manifest;
+		variables.host = arguments.host;
+		variables.models = createObject( "java", "java.util.concurrent.ConcurrentHashMap" ).init();
+		variables.views = {};
+		variables.interceptors = [];
+		variables.queues = {};
+		variables.listen = [];
+		variables.settings = "";
+		variables.configuration = "";
+		variables.secrets = {};
+		variables.reserved = [];
+		return this;
+	}
+
+	// ---- starting and stopping ----
+
+	/**
+	 * Loads every class of the plugin, injects what they ask for and calls onLoad(). Throws when something is wrong.
+	 */
+	function start() {
+		variables.host.map( "/bxosplugins/" & variables.name, variables.folder );
+		variables.reserved = functionNames( new bxos.plugins.BaseView() );
+		if ( !fileExists( variables.folder & "/PluginConfig.bx" ) ) throw( type = "bxos.failed", message = "PluginConfig.bx is missing" );
+		variables.configuration = make( "PluginConfig" );
+		if ( !structKeyExists( variables.configuration, "$describe" ) ) throw( type = "bxos.failed", message = "PluginConfig.bx must extend bxos.plugins.BasePlugin" );
+		var described = variables.configuration.$describe();
+		variables.queues = described.queues;
+		variables.listen = described.listen;
+		variables.settings = new bxos.plugins.PluginSettings( variables.name, described.settings, variables.host.settingsFile( variables.name ), ( secret ) => readSecret( secret ) );
+		wire( variables.configuration );
+		for ( var interceptor in classes( "interceptors" ) ) variables.interceptors.append( wire( make( "interceptors." & interceptor ) ) );
+		for ( var kind in [ "widgets", "panels" ] ) {
+			for ( var found in classes( kind ) ) {
+				var key = lCase( found );
+				if ( structKeyExists( variables.views, key ) ) throw( type = "bxos.failed", message = "two views are called " & found & "; a widget and a panel need different names" );
+				var one = make( kind & "." & found );
+				if ( !structKeyExists( one, "$prepare" ) ) throw( type = "bxos.failed", message = kind & "/" & found & ".bx must extend bxos.plugins." & ( kind == "widgets" ? "BaseWidget" : "BasePanel" ) );
+				one.$prepare( this, key );
+				variables.views[ key ] = { name: found, kind: kind == "widgets" ? "widget" : "panel", view: wire( one ), refreshed: getTickCount() };
+			}
+		}
+		variables.configuration.onLoad();
+	}
+
+	/**
+	 * Calls onUnload().
+	 */
+	function stop() {
+		if ( isObject( variables.configuration ) ) variables.configuration.onUnload();
+	}
+
+	/**
+	 * The classes in one of the plugin's folders.
+	 *
+	 * @param kind widgets, panels, models, interceptors or handlers.
+	 *
+	 * @return An array of class names, sorted.
+	 */
+	private function classes( kind ) {
+		var path = variables.folder & "/" & arguments.kind;
+		if ( !directoryExists( path ) ) return [];
+		var out = directoryList( path, false, "name", "*.bx" ).map( ( file ) => left( file, len( file ) - 3 ) );
+		out.sort( "text" );
+		return out;
+	}
+
+	/**
+	 * Creates one class of the plugin.
+	 *
+	 * @param path The class under the plugin's folder: panels.Details.
+	 *
+	 * @return The object.
+	 */
+	private function make( path ) {
+		var full = "bxosplugins." & variables.name & "." & arguments.path;
+		return new "#full#"();
+	}
+
+	/**
+	 * The names of the functions of an object.
+	 *
+	 * @param object The object.
+	 *
+	 * @return An array of names in lower case.
+	 */
+	private function functionNames( object ) {
+		var out = [];
+		for ( var key in arguments.object ) out.append( lCase( key ) );
+		return out;
+	}
+
+	// ---- injection ----
+
+	/**
+	 * Gives an object what its properties ask for with inject="...".
+	 *
+	 * @param object The object.
+	 * @param onlySettings True to set only the settings again, after one changed.
+	 *
+	 * @return The object.
+	 */
+	private function wire( object, onlySettings = false ) {
+		var known = getMetadata( arguments.object );
+		while ( isStruct( known ) && !structIsEmpty( known ) ) {
+			for ( var one in ( known.properties ?: [] ) ) {
+				var wanted = one.annotations?.inject ?: ( one.inject ?: "" );
+				if ( !len( wanted ) ) continue;
+				if ( arguments.onlySettings && left( wanted, 13 ) != "bxos:setting:" ) continue;
+				invoke( arguments.object, "set" & one.name, [ resolve( wanted ) ] );
+			}
+			known = known.extends ?: {};
+		}
+		return arguments.object;
+	}
+
+	/**
+	 * Finds what an injection name stands for.
+	 *
+	 * @param wanted A model's class name, or bxos:setting:NAME, bxos:settings, bxos:events, bxos:log, bxos:storage or bxos:shell.
+	 *
+	 * @return The object or value.
+	 */
+	private function resolve( wanted ) {
+		if ( left( arguments.wanted, 13 ) == "bxos:setting:" ) return setting( mid( arguments.wanted, 14, len( arguments.wanted ) ) );
+		switch ( arguments.wanted ) {
+			case "bxos:settings": return variables.settings;
+			case "bxos:events": return variables.host.events();
+			case "bxos:log": return service( "log", () => new bxos.plugins.PluginLog( variables.name, ( text, level ) => variables.host.writeLine( variables.name, text, level ) ) );
+			case "bxos:storage": return service( "storage", () => new bxos.plugins.PluginStorage( variables.host.storageFolder( variables.name ) ) );
+			case "bxos:shell": return service( "shell", () => new bxos.plugins.PluginShell( variables.name, variables.manifest.title, variables.host.shell() ) );
+		}
+		if ( left( arguments.wanted, 5 ) == "bxos:" ) throw( type = "bxos.failed", message = "there is nothing called " & arguments.wanted & " to inject" );
+		return model( arguments.wanted );
+	}
+
+	/**
+	 * Gives an object that exists once per plugin, making it the first time.
+	 *
+	 * @param key Its name.
+	 * @param maker A function that makes it.
+	 *
+	 * @return The object.
+	 */
+	private function service( key, maker ) {
+		if ( !variables.models.containsKey( "bxos:" & arguments.key ) ) variables.models.put( "bxos:" & arguments.key, arguments.maker() );
+		return variables.models.get( "bxos:" & arguments.key );
+	}
+
+	/**
+	 * Gives a model or a handler of the plugin. Each is created once. Two that ask for each other get each other.
+	 *
+	 * @param wanted The class name, in models/ or handlers/.
+	 *
+	 * @return The object.
+	 */
+	function model( wanted ) {
+		if ( variables.models.containsKey( arguments.wanted ) ) return variables.models.get( arguments.wanted );
+		for ( var kind in [ "models", "handlers" ] ) {
+			if ( !classes( kind ).contains( arguments.wanted ) ) continue;
+			var made = make( kind & "." & arguments.wanted );
+			variables.models.put( arguments.wanted, made );
+			wire( made );
+			if ( structKeyExists( made, "onReady" ) ) made.onReady();
+			return made;
+		}
+		throw( type = "bxos.failed", message = "there is no class " & arguments.wanted & " in models/ or handlers/" );
+	}
+
+	/**
+	 * Reads a secret through `bxos secrets`, and remembers it for a minute.
+	 *
+	 * @param secret The secret's name.
+	 *
+	 * @return Its value, or an empty string.
+	 */
+	private function readSecret( secret ) {
+		var kept = variables.secrets[ arguments.secret ] ?: {};
+		if ( !structIsEmpty( kept ) && getTickCount() - kept.at < 60000 ) return kept.value;
+		var value = variables.host.readSecret( arguments.secret );
+		variables.secrets[ arguments.secret ] = { value: value, at: getTickCount() };
+		return value;
+	}
+
+	// ---- settings ----
+
+	/**
+	 * Reads one setting.
+	 *
+	 * @param wanted The setting's name.
+	 *
+	 * @return Its value.
+	 */
+	function setting( wanted ) {
+		return variables.settings.get( arguments.wanted );
+	}
+
+	/**
+	 * The settings object.
+	 *
+	 * @return The PluginSettings.
+	 */
+	function getSettings() {
+		return variables.settings;
+	}
+
+	/**
+	 * Gives every object the settings again, after one changed.
+	 */
+	function settingsChanged() {
+		variables.secrets = {};
+		wire( variables.configuration, true );
+		for ( var interceptor in variables.interceptors ) wire( interceptor, true );
+		for ( var key in variables.views ) wire( variables.views[ key ].view, true );
+		for ( var one in variables.models.keySet().toArray() ) if ( left( one, 5 ) != "bxos:" ) wire( variables.models.get( one ), true );
+	}
+
+	// ---- what the views use ----
+
+	/**
+	 * Says whether a click may not call a function because the base class owns it.
+	 *
+	 * @param wanted The function name.
+	 *
+	 * @return True when it is reserved.
+	 */
+	function isReserved( wanted ) {
+		return variables.reserved.contains( lCase( arguments.wanted ) );
+	}
+
+	/**
+	 * Draws a view again.
+	 *
+	 * @param view The view's channel name.
+	 */
+	function update( view ) {
+		variables.host.update( variables.name, arguments.view );
+	}
+
+	/**
+	 * Sends a message on the plugin's channel.
+	 *
+	 * @param type The message type.
+	 * @param data What it says.
+	 */
+	function broadcast( type, data = {} ) {
+		variables.host.broadcast( variables.name, arguments.type, arguments.data );
+	}
+
+	/**
+	 * Runs a function of a model on a queue.
+	 *
+	 * @param queue A queue named in PluginConfig.bx.
+	 * @param job Model.function.
+	 * @param data The arguments by name.
+	 */
+	function enqueue( queue, job, data = {} ) {
+		if ( !structKeyExists( variables.queues, arguments.queue ) ) throw( type = "bxos.failed", message = "PluginConfig.bx has no queue " & arguments.queue );
+		if ( listLen( arguments.job, "." ) != 2 ) throw( type = "bxos.failed", message = "a job is written as Model.function, not " & arguments.job );
+		var target = model( listFirst( arguments.job, "." ) );
+		var method = listLast( arguments.job, "." );
+		if ( !structKeyExists( target, method ) ) throw( type = "bxos.failed", message = listFirst( arguments.job, "." ) & " has no function " & method );
+		variables.host.enqueue( variables.name, arguments.queue, variables.queues[ arguments.queue ], () => invoke( target, method, data ), arguments.data );
+	}
+
+	// ---- what the host asks ----
+
+	/**
+	 * One view with its details.
+	 *
+	 * @param wanted The view's channel name.
+	 *
+	 * @return { name, kind, view, refreshed }.
+	 */
+	function view( wanted ) {
+		if ( !structKeyExists( variables.views, arguments.wanted ) ) throw( type = "bxos.unknown-channel", message = "the plugin " & variables.name & " has no view " & arguments.wanted );
+		return variables.views[ arguments.wanted ];
+	}
+
+	/**
+	 * All views.
+	 *
+	 * @return A struct of channel name to { name, kind, view, refreshed }.
+	 */
+	function getViews() {
+		return variables.views;
+	}
+
+	/**
+	 * The interceptors.
+	 *
+	 * @return An array of objects.
+	 */
+	function getInterceptors() {
+		return variables.interceptors;
+	}
+
+	/**
+	 * The channels of other plugins this one listens to.
+	 *
+	 * @return An array of channel names.
+	 */
+	function getListen() {
+		return variables.listen;
+	}
+
+	/**
+	 * The plugin's folder.
+	 *
+	 * @return The path.
+	 */
+	function getFolder() {
+		return variables.folder;
+	}
+
+	/**
+	 * Says whether the plugin is a folder linked with `bxos plugins develop`.
+	 *
+	 * @return True when it is.
+	 */
+	function isDeveloped() {
+		return variables.developed;
+	}
+
+	/**
+	 * The views as data, for the shell adapter and `bxos plugins show`.
+	 *
+	 * @return An array of { name, title, kind, size, placement, refreshSeconds }.
+	 */
+	function describeViews() {
+		var out = [];
+		var keys = structKeyArray( variables.views );
+		keys.sort( "text" );
+		for ( var key in keys ) {
+			var one = { "name": key, "title": variables.views[ key ].name, "kind": variables.views[ key ].kind };
+			one.append( variables.views[ key ].view.$describe() );
+			out.append( one );
+		}
+		return out;
+	}
+
+	/**
+	 * The names of the events the plugin has a function for.
+	 *
+	 * @return An array of function names, sorted.
+	 */
+	function describeEvents() {
+		var found = {};
+		var all = duplicate( variables.interceptors, false );
+		for ( var key in variables.views ) all.append( variables.views[ key ].view );
+		for ( var one in all ) for ( var member in one ) if ( reFind( "^on[A-Z]", member ) && ![ "onClose", "onLoad", "onUnload", "onReady" ].containsNoCase( member ) ) found[ member ] = true;
+		var out = structKeyArray( found );
+		out.sort( "text" );
+		return out;
+	}
+
+}

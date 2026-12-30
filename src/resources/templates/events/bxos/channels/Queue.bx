@@ -11,7 +11,7 @@ class {
 	 *
 	 * @param name The queue's name, for messages.
 	 * @param options workers (default 1, at most 8), limit (waiting jobs, default 1000), timeLimit (milliseconds a job may take, 0 for no limit),
-	 * onProblem( message, code, text ) for a job that failed or took too long, onStuck( message ) for a job that ignored its interruption.
+	 * onProblem( message, code, text, error ) for a job that failed or took too long, onStuck( message ) for a job that ignored its interruption.
 	 *
 	 * @return The queue.
 	 */
@@ -80,10 +80,13 @@ class {
 		variables.running.put( arguments.worker, run );
 		var code = "";
 		var text = "";
+		var problem = "";
 		try {
 			arguments.item.job( arguments.item.message );
 		} catch ( any e ) {
-			code = "failed";
+			problem = e;
+			// an error of the type bxos.CODE brings its own code
+			code = left( e.type ?: "", 5 ) == "bxos." ? mid( e.type, 6, len( e.type ) ) : "failed";
 			text = len( e.message ?: "" ) ? e.message : "it failed without a message";
 		} finally {
 			variables.running.remove( arguments.worker );
@@ -94,7 +97,7 @@ class {
 			text = "it took more than " & numberFormat( variables.timeLimit / 1000, "0.##" ) & " seconds";
 		}
 		try {
-			if ( len( code ) ) report( arguments.item.message, code, text );
+			if ( len( code ) ) report( arguments.item.message, code, text, problem );
 		} finally {
 			if ( isObject( arguments.item.message.getSender() ) ) arguments.item.message.getSender().finish();
 		}
@@ -106,10 +109,11 @@ class {
 	 * @param message The Message.
 	 * @param code failed or too-slow.
 	 * @param text What went wrong.
+	 * @param error The caught error, or an empty string.
 	 */
-	private function report( message, code, text ) {
+	private function report( message, code, text, error ) {
 		if ( isSimpleValue( variables.onProblem ) ) arguments.message.refuse( arguments.code, arguments.text );
-		else variables.onProblem( arguments.message, arguments.code, arguments.text );
+		else variables.onProblem( arguments.message, arguments.code, arguments.text, arguments.error );
 	}
 
 	/**

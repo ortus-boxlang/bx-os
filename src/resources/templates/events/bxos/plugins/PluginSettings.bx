@@ -1,0 +1,201 @@
+/**
+ * The settings of one plugin: what PluginConfig.bx declares, with the values of the user over it.
+ *
+ * The values are in ~/.config/bxos/plugins/NAME.json. A secret is never there: it is read through `bxos secrets`.
+ * Injected as bxos:settings.
+ */
+class {
+
+	/**
+	 * Reads the declarations and the saved values.
+	 *
+	 * @param plugin The plugin's name.
+	 * @param declared variables.settings of PluginConfig.bx: a plain value, or { type, label, default, choices }.
+	 * @param file The path of the user's file.
+	 * @param secret A function that gets a secret's name and returns its value.
+	 *
+	 * @return The settings.
+	 */
+	function init( plugin, declared, file, secret ) {
+		variables.plugin = arguments.plugin;
+		variables.file = arguments.file;
+		variables.secret = arguments.secret;
+		variables.types = [ "text", "number", "boolean", "choice", "color", "file", "folder", "secret" ];
+		variables.declared = structNew( "ordered" );
+		for ( var name in arguments.declared ) variables.declared[ name ] = declaration( name, arguments.declared[ name ] );
+		variables.saved = {};
+		if ( fileExists( arguments.file ) ) {
+			try { variables.saved = jsonDeserialize( fileRead( arguments.file ) ); } catch ( any e ) {}
+			if ( !isStruct( variables.saved ) ) variables.saved = {};
+		}
+		return this;
+	}
+
+	/**
+	 * Makes one declaration complete.
+	 *
+	 * @param name The setting's name.
+	 * @param given A plain default value, or a struct.
+	 *
+	 * @return A struct: type, label, default, choices.
+	 */
+	private function declaration( name, given ) {
+		var out = { "type": "text", "label": arguments.name, "default": "", "choices": [] };
+		if ( isStruct( arguments.given ) ) {
+			for ( var field in arguments.given ) out[ lCase( field ) ] = arguments.given[ field ];
+			if ( !structKeyExists( arguments.given, "type" ) ) out.type = kindOf( out.default );
+			if ( !structKeyExists( arguments.given, "default" ) && out.type == "boolean" ) out.default = false;
+			if ( !structKeyExists( arguments.given, "default" ) && out.type == "number" ) out.default = 0;
+		} else {
+			out.type = kindOf( arguments.given );
+			out.default = arguments.given;
+		}
+		if ( !variables.types.containsNoCase( out.type ) ) throw( type = "bxos.failed", message = "the setting " & arguments.name & " has the type " & out.type & "; use " & variables.types.toList( ", " ) );
+		if ( out.type == "choice" && !out.choices.len() ) throw( type = "bxos.failed", message = "the setting " & arguments.name & " is a choice without choices" );
+		return out;
+	}
+
+	/**
+	 * The type of a plain default value.
+	 *
+	 * @param value The value.
+	 *
+	 * @return number, boolean or text.
+	 */
+	private function kindOf( value ) {
+		if ( isInstanceOf( arguments.value, "java.lang.Boolean" ) ) return "boolean";
+		if ( isInstanceOf( arguments.value, "java.lang.Number" ) ) return "number";
+		return "text";
+	}
+
+	/**
+	 * Says whether the plugin declares a setting.
+	 *
+	 * @param name The setting's name.
+	 *
+	 * @return True when it does.
+	 */
+	function has( name ) {
+		return structKeyExists( variables.declared, arguments.name );
+	}
+
+	/**
+	 * Reads one setting.
+	 *
+	 * @param name The setting's name.
+	 *
+	 * @return The user's value, or the default.
+	 */
+	function get( name ) {
+		if ( !has( arguments.name ) ) throw( type = "bxos.failed", message = "PluginConfig.bx has no setting " & arguments.name );
+		var one = variables.declared[ arguments.name ];
+		if ( one.type == "secret" ) return variables.secret( secretName( arguments.name ) );
+		if ( !structKeyExists( variables.saved, arguments.name ) ) return one.default;
+		try { return accept( arguments.name, variables.saved[ arguments.name ] ); } catch ( any e ) { return one.default; }
+	}
+
+	/**
+	 * The name of a secret setting in `bxos secrets`.
+	 *
+	 * @param name The setting's name.
+	 *
+	 * @return PLUGIN_WEATHER_KEY for the setting key of the plugin weather.
+	 */
+	function secretName( name ) {
+		return uCase( reReplace( "PLUGIN_" & variables.plugin & "_" & arguments.name, "[^A-Za-z0-9]", "_", "all" ) );
+	}
+
+	/**
+	 * All values by name. A secret only says whether it is set.
+	 *
+	 * @return A struct.
+	 */
+	function all() {
+		var out = {};
+		for ( var name in variables.declared ) out[ name ] = variables.declared[ name ].type == "secret" ? len( get( name ) ) > 0 : get( name );
+		return out;
+	}
+
+	/**
+	 * Everything about every setting, for a settings screen.
+	 *
+	 * @return An array of { name, type, label, default, choices, value, changed, secret }.
+	 */
+	function describe() {
+		var out = [];
+		var values = all();
+		for ( var name in variables.declared ) {
+			var one = variables.declared[ name ];
+			out.append( { "name": name, "type": one.type, "label": one.label, "default": one.default, "choices": one.choices, "value": values[ name ], "changed": structKeyExists( variables.saved, name ), "secret": one.type == "secret" ? secretName( name ) : "" } );
+		}
+		return out;
+	}
+
+	/**
+	 * Checks a value and gives it the right type.
+	 *
+	 * @param name The setting's name.
+	 * @param value The value, maybe as text.
+	 *
+	 * @return The value.
+	 */
+	private function accept( name, value ) {
+		var one = variables.declared[ arguments.name ];
+		switch ( one.type ) {
+			case "number":
+				if ( !isNumeric( arguments.value ) ) throw( type = "bxos.invalid", message = arguments.name & " must be a number" );
+				return val( arguments.value );
+			case "boolean":
+				if ( !isBoolean( arguments.value ) ) throw( type = "bxos.invalid", message = arguments.name & " must be true or false" );
+				return !!arguments.value;
+			case "choice":
+				for ( var choice in one.choices ) if ( toString( choice ) == toString( arguments.value ) ) return choice;
+				throw( type = "bxos.invalid", message = arguments.name & " must be one of " & one.choices.toList( ", " ) );
+			case "color":
+				if ( !reFind( "^##([0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$", toString( arguments.value ) ) ) throw( type = "bxos.invalid", message = arguments.name & " must be a color such as ##FF8800" );
+				return toString( arguments.value );
+			default:
+				return toString( arguments.value );
+		}
+	}
+
+	/**
+	 * Saves one value.
+	 *
+	 * @param name The setting's name.
+	 * @param value The value, maybe as text.
+	 *
+	 * @return The value that was saved.
+	 */
+	function set( name, value ) {
+		if ( !has( arguments.name ) ) throw( type = "bxos.invalid", message = "there is no setting " & arguments.name );
+		if ( variables.declared[ arguments.name ].type == "secret" ) throw( type = "bxos.invalid", message = arguments.name & " is a secret; set it with: bxos secrets set " & secretName( arguments.name ) );
+		var good = accept( arguments.name, arguments.value );
+		variables.saved[ arguments.name ] = good;
+		write();
+		return good;
+	}
+
+	/**
+	 * Goes back to the default of one setting.
+	 *
+	 * @param name The setting's name.
+	 *
+	 * @return The default.
+	 */
+	function reset( name ) {
+		if ( !has( arguments.name ) ) throw( type = "bxos.invalid", message = "there is no setting " & arguments.name );
+		structDelete( variables.saved, arguments.name );
+		write();
+		return get( arguments.name );
+	}
+
+	/**
+	 * Writes the user's file.
+	 */
+	private function write() {
+		directoryCreate( getDirectoryFromPath( variables.file ), true, true );
+		fileWrite( variables.file, jsonSerialize( variables.saved ) & char( 10 ) );
+	}
+
+}

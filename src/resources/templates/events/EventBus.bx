@@ -10,6 +10,7 @@
  *        {"op":"since","id":N,"kind":K}                  the events after id N (kind optional, may end in .*)
  *        {"op":"tail","since":N,"kind":K}                keeps the connection open and writes each new event as one JSON line
  *        {"op":"status"}  {"op":"reload"}                the state of the sources and hooks; re-read events.json and hooks.json
+ *        {"op":"plugins","action":A}                     the plugins that run here, see bxos.plugins.PluginHost.answer
  *      A client whose first line has a `channel` and no `op` speaks in channels instead (bxos.channels.Channels): one connection, many named channels;
  *   3. watches the system, one virtual thread per source, each restarting itself after a failure: hyprland (window, workspace and monitor events from the
  *      compositor socket), udev (USB, disks, power, displays), files (new files in the watched folders) and dbus (sleep, wake, network);
@@ -21,7 +22,7 @@ class {
 	/**
 	 * Creates the bus (nothing runs until start()).
 	 *
-	 * @param paths A struct: socket, config (the BxOS config folder), home, runtime (the XDG runtime folder), and optionally log (the path of the shared bxos.log; lifecycle lines are appended there, none when empty), hyprland (a socket path, for tests), udev, dbus (program names) and watch (folders).
+	 * @param paths A struct: socket, config (the BxOS config folder), home, runtime (the XDG runtime folder), and optionally log (the path of the shared bxos.log; lifecycle lines are appended there, none when empty), hyprland (a socket path, for tests), udev, dbus (program names) and watch (folders). With state (the BxOS state folder) the plugins run too.
 	 *
 	 * @return The bus.
 	 */
@@ -40,6 +41,7 @@ class {
 		variables.lowBattery = false;
 		variables.startedAt = epoch();
 		variables.channels = new bxos.channels.Channels();
+		variables.pluginHost = "";
 		return this;
 	}
 
@@ -50,8 +52,9 @@ class {
 	 *
 	 * @param text The message, for example "source hyprland unavailable".
 	 * @param level INFO, WARN, ERROR or DEBUG. Default INFO.
+	 * @param area The part of BxOS that says it. Default events.
 	 */
-	function note( text, level = "INFO" ) {
+	function note( text, level = "INFO", area = "events" ) {
 		try {
 			if ( !len( variables.paths.log ?: "" ) ) return;
 			var Files = createObject( "java", "java.nio.file.Files" );
@@ -59,7 +62,7 @@ class {
 			var Option = createObject( "java", "java.nio.file.StandardOpenOption" );
 			var file = Paths.get( variables.paths.log, [] );
 			Files.createDirectories( file.getParent(), [] );
-			var line = dateTimeFormat( now(), "yyyy-MM-dd HH:nn:ss.SSS" ) & " [" & arguments.level & "] [bxos] events: " & arguments.text & char( 10 );
+			var line = dateTimeFormat( now(), "yyyy-MM-dd HH:mm:ss.SSS" ) & " [" & arguments.level & "] [bxos] " & arguments.area & ": " & arguments.text & char( 10 );
 			Files.write( file, line.getBytes( "UTF-8" ), [ Option.CREATE, Option.APPEND ] );
 		} catch ( any e ) {}
 	}
@@ -401,6 +404,7 @@ class {
 		}
 		if ( arguments.op == "since" ) return { ok: true, events: since( val( arguments.req.id ?: 0 ), arguments.req.kind ?: "" ), last: variables.seq.get() };
 		if ( arguments.op == "status" ) return status();
+		if ( arguments.op == "plugins" && isObject( variables.pluginHost ) ) return variables.pluginHost.answer( arguments.req );
 		if ( arguments.op == "reload" ) { reload(); return { ok: true }; }
 		return { ok: false, error: "unknown op " & arguments.op };
 	}
@@ -439,6 +443,8 @@ class {
 			listen();
 			applySources();
 			note( "started" );
+			// the plugins (bxos plugins) live in this same service
+			if ( len( variables.paths.state ?: "" ) ) variables.pluginHost = new bxos.plugins.PluginHost( this, variables.paths ).start();
 		} catch ( any e ) {
 			note( "could not start: " & left( e.message, 120 ), "ERROR" );
 			try { writeOutput( "bxos events: could not start: " & e.message & char( 10 ) ); } catch ( any e2 ) {}
@@ -832,6 +838,7 @@ class {
 	function stop() {
 		for ( var name in variables.stops.keySet().toArray() ) variables.stops.get( name ).set( true );
 		try { variables.listener.close(); } catch ( any e ) {}
+		if ( isObject( variables.pluginHost ) ) variables.pluginHost.stop();
 		variables.channels.stop();
 		if ( fileExists( variables.paths.socket ) ) try { fileDelete( variables.paths.socket ); } catch ( any e2 ) {}
 	}

@@ -66,9 +66,10 @@ class {
 	 * @param channel The channel name.
 	 * @param listener A function that gets the Message.
 	 * @param owner A name to stop it by with silence().
+	 * @param options The options of the queue it runs on, see Queue.
 	 */
-	function listen( channel, listener, owner = "" ) {
-		variables.listeners.add( { channel: arguments.channel, listener: arguments.listener, owner: arguments.owner } );
+	function listen( channel, listener, owner = "", options = {} ) {
+		variables.listeners.add( { channel: arguments.channel, listener: arguments.listener, owner: arguments.owner, options: arguments.options } );
 	}
 
 	/**
@@ -97,20 +98,34 @@ class {
 		var message = new bxos.channels.Message( { identifier: "bus-" & variables.sequence.incrementAndGet(), channel: arguments.channel, type: arguments.type, source: arguments.source, replyTo: arguments.replyTo, data: arguments.data } );
 		remember( message );
 		for ( var connection in variables.connections ) if ( connection.wants( arguments.channel ) ) connection.deliver( message );
-		for ( var entry in variables.listeners ) if ( entry.channel == arguments.channel ) enqueue( "listener:" & entry.owner & ":" & arguments.channel, entry.listener, message );
+		for ( var entry in variables.listeners ) if ( entry.channel == arguments.channel ) enqueue( "listener:" & entry.owner & ":" & arguments.channel, entry.listener, message, entry.options );
 		return message;
 	}
 
 	/**
-	 * Says whether any client listens to a channel now.
+	 * How many clients listen to a channel now.
 	 *
 	 * @param channel The channel name.
 	 *
-	 * @return True when one does.
+	 * @return The number.
 	 */
-	function hasAudience( channel ) {
-		for ( var connection in variables.connections ) if ( connection.wants( arguments.channel ) ) return true;
-		return false;
+	function audience( channel ) {
+		var count = 0;
+		for ( var connection in variables.connections ) if ( connection.wants( arguments.channel ) ) count++;
+		return count;
+	}
+
+	/**
+	 * The channels with a beginning that clients listen to by their full name.
+	 *
+	 * @param prefix The beginning of the names.
+	 *
+	 * @return An array of channel names, each once.
+	 */
+	function watched( prefix ) {
+		var found = {};
+		for ( var connection in variables.connections ) for ( var pattern in connection.getPatterns() ) if ( pattern.startsWith( arguments.prefix ) && right( pattern, 1 ) != "*" ) found[ pattern ] = true;
+		return structKeyArray( found );
 	}
 
 	/**
