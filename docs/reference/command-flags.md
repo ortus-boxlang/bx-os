@@ -157,7 +157,8 @@ Type `value` is written `--flag=VALUE`, `bool` is written bare, and `any` was fo
 | `system` | `--aur` | bool |  | Update only the AUR packages (needs yay or paru) |
 | `system` | `--all` | bool |  | Update repository and AUR packages (the default) |
 | `security` | `--finger` | value | `right-index-finger` | Which finger, for fingerprint enroll and delete (right-index-finger) |
-| `security` | `--all` | bool |  | With fingerprint delete: every enrolled finger |
+| `security` | `--all` | bool |  | With fingerprint or face delete: every finger or face |
+| `security` | `--user` | value |  | With face enroll, verify and delete: the user (default: you) |
 | `security` | `--zone` | value |  | The firewalld zone for allow and close (default: the active one) |
 | `security` | `--for` | value | `1h` | How long a rule or share lasts, for example 30m or 1h |
 | `security` | `--out` | value |  | The file for security report and policy export |
