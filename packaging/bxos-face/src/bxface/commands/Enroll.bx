@@ -1,0 +1,41 @@
+/**
+ * `bxos-face enroll USER [--json]`: downloads the models if they are missing, then takes five poses and saves them as USER's
+ * templates. Prints { "step": "look straight" } lines (with --json) before each pose, then the envelope with data { user, poses,
+ * quality }. Exit 4 without an IR camera or IR light control, 6 when a download or the camera failed, 124 when no live face came.
+ */
+class extends="bxface.core.BaseCommand" {
+
+	/**
+	 * Runs the command.
+	 *
+	 * @param words The command words.
+	 * @param options The parsed flags.
+	 *
+	 * @return The exit code.
+	 */
+	function run( words, options ) {
+		var asJson = isJson( arguments.options );
+		var user = userWord( arguments.words );
+		if ( !len( user ) )
+			return variables.out.fail( variables.name, "usage", "usage: bxos-face enroll USER", asJson );
+		var camera = variables.device.camera( variables.settings.get( "emitter" ) );
+		if ( !camera.present || !camera.ir )
+			return variables.out.fail( variables.name, "precondition", "face sign-in needs an IR camera", asJson );
+		if ( !camera.emitter )
+			return variables.out.fail( variables.name, "precondition", "no IR light control for this camera (" & variables.settings.get( "emitter" ) & ")", asJson );
+		if ( !variables.models.status().installed ) {
+			variables.out.step( "downloading the face models", asJson );
+			var fetched = variables.models.fetch();
+			if ( !fetched.ok )
+				return variables.out.fail( variables.name, "failed", fetched.error, asJson );
+		}
+		var printer = variables.out;
+		var result = new bxface.models.FaceCheck( variables.settings, variables.device ).enroll( user, function( text ) {
+			printer.step( text, asJson );
+		} );
+		if ( result.status != "ok" )
+			return variables.out.fail( variables.name, result.status == "timeout" ? "timeout" : "failed", result.message, asJson );
+		var data = { user: result.user, poses: result.poses, quality: result.quality };
+		return variables.out.say( variables.name, "ok", data, asJson, [ "enrolled " & user & ": " & result.poses & " poses, quality " & result.quality ] );
+	}
+}

@@ -1,0 +1,85 @@
+/**
+ * The two face models (YuNet finds faces, SFace turns one into 128 numbers): the pinned list in models.json (Hugging Face repo, commit,
+ * SHA-256, size and license of each file), what is installed in STATE/models, and the download. BXOS_FACE_MODELS_URL replaces the
+ * Hugging Face address with a mirror that holds the files by name.
+ */
+class {
+
+	/**
+	 * Creates the store.
+	 *
+	 * @param settings The bxface.core.Settings.
+	 * @param device The bxface.core.Device (download and checksum).
+	 *
+	 * @return The store.
+	 */
+	function init( settings, device ) {
+		variables.settings = arguments.settings;
+		variables.device = arguments.device;
+		return this;
+	}
+
+	/**
+	 * The pinned model list.
+	 *
+	 * @return { version, files: [ { name, repo, commit, sha256, size, license } ] }; files is empty when models.json is missing.
+	 */
+	function manifest() {
+		var path = variables.settings.get( "modelsJson" );
+		if ( !fileExists( path ) )
+			return { version: "", files: [] };
+		return jsonDeserialize( fileRead( path ) );
+	}
+
+	/**
+	 * Where a model file is downloaded from.
+	 *
+	 * @param file One entry of manifest().files.
+	 *
+	 * @return The URL: the mirror when BXOS_FACE_MODELS_URL is set, else the file at its pinned Hugging Face commit.
+	 */
+	function url( file ) {
+		var mirror = variables.settings.get( "modelsUrl" );
+		if ( len( mirror ) )
+			return reReplace( mirror, "/+$", "" ) & "/" & arguments.file.name;
+		return "https://huggingface.co/" & arguments.file.repo & "/resolve/" & arguments.file.commit & "/" & arguments.file.name;
+	}
+
+	/**
+	 * What is installed. A file counts when it has the pinned size (the SHA-256 is checked when it is downloaded).
+	 *
+	 * @return { installed, version, size_mb }.
+	 */
+	function status() {
+		var list = manifest();
+		var installed = list.files.len() > 0;
+		var bytes = 0;
+		for ( var file in list.files ) {
+			var path = variables.settings.modelsDirectory() & "/" & file.name;
+			if ( !fileExists( path ) || getFileInfo( path ).size != file.size )
+				installed = false;
+			bytes += file.size;
+		}
+		return { installed: installed, version: list.version, size_mb: round( bytes / 104857.6 ) / 10 };
+	}
+
+	/**
+	 * Downloads the models that are missing or wrong, each checked against its pinned SHA-256.
+	 *
+	 * @return { ok, error, status }: status is status() afterwards.
+	 */
+	function fetch() {
+		var list = manifest();
+		if ( !list.files.len() )
+			return { ok: false, error: "no model list at " & variables.settings.get( "modelsJson" ), status: status() };
+		for ( var file in list.files ) {
+			var path = variables.settings.modelsDirectory() & "/" & file.name;
+			if ( fileExists( path ) && getFileInfo( path ).size == file.size && variables.device.sha256( path ) == file.sha256 )
+				continue;
+			var result = variables.device.fetch( url( file ), path, file.sha256 );
+			if ( !result.ok )
+				return { ok: false, error: result.error, status: status() };
+		}
+		return { ok: true, error: "", status: status() };
+	}
+}

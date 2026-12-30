@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Lists BoxLang functions and classes that break the DocBox rule in AGENTS.md.
-#   scripts/check-docbox.sh [FILE...]    default: every .bx class under src/ (tests and generated classes are exempt)
+#   scripts/check-docbox.sh [FILE...]    default: every .bx class under src/ and packaging/*/src/ (tests and generated classes are exempt)
 # A named function needs a /** ... */ block right above it with an @param line for every argument. A class needs a block above `class`.
 # Prints "file:line: message" for each problem and exits 1 when there is any. Plain bash and awk, like the other scripts here.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
-if (( $# )); then files=("$@"); else mapfile -t files < <(git ls-files 'src/*.bx' | sort); fi
+if (( $# )); then files=("$@"); else mapfile -t files < <(git ls-files 'src/*.bx' 'packaging/*/src/*.bx' | sort); fi
 bad=0
 for f in "${files[@]}"; do
 	head -1 "$f" | grep -q '^// GENERATED' && continue
