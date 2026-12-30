@@ -443,7 +443,7 @@ echo 'bootstrap latest-BoxLang tests passed'
 for k in .name .version .toolchain.java.version .toolchain.java.package .toolchain.boxlang.version .toolchain.bvm.installer .toolchain.mvm.installer .toolchain.matchbox.version .toolchain.rust.channel; do
 	jq -e "$k" "$root/box.json" >/dev/null || { echo "FAIL: real box.json lacks $k" >&2; exit 1; }
 done
-# box.json holds the base version; the checked-in Version.bx is a local build of it, a snapshot (docs/developer/release-and-docs.md)
+# box.json holds the base version; the checked-in Version.bx is a local build of it, a snapshot (website/docs/developer/release-and-docs.md)
 [[ "BxOS $(jq -r .version "$root/box.json")-snapshot" == "$SRCVER" ]] || { echo 'FAIL: box.json version differs from src/bxos/util/Version.bx (run bootstrap/gen-version.sh)' >&2; exit 1; }
 # A different pin in box.json changes the plan (no copy of the version lives in the script).
 reset_mocks; MOCK_INSTALLED="jdk21-openjdk git curl unzip rustup base-devel gcc-libs jq"; mock sudo 'exit 9'

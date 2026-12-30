@@ -1,6 +1,6 @@
 # The BxOS live ISO
 
-Plan and decisions: [docs/try/live-iso-plan.md](../../docs/try/live-iso-plan.md). The installer it runs: `bxos installer` (COMMAND-CONTRACT.md 13.89).
+Plan and decisions: [website/docs/try/live-iso-plan.md](../../website/docs/try/live-iso-plan.md). The installer it runs: `bxos installer` (COMMAND-CONTRACT.md 13.89).
 
 | Path | What |
 | --- | --- |

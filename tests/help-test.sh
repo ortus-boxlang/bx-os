@@ -27,7 +27,7 @@ awk '/^    [a-z]/ { if (length($0) > 90) bad = bad $1 " " } END { exit bad != ""
 "$binary" --version --json | jq -e '.data.version != "" and .exit == 0' >/dev/null || fail '--version --json'
 "$binary" --help | grep -q 'bxos COMMAND --help' || fail '--help lists the commands'
 [[ "$("$binary" -h)" == "$("$binary" --help)" ]] || fail '-h is --help'
-for name in $(jq -r '.groups[].commands[].name' "$root/docs/reference/cli.json"); do
+for name in $(jq -r '.groups[].commands[].name' "$root/website/docs/reference/cli.json"); do
 	out="$("$binary" "$name" --help 2>&1)" || fail "$name --help exits 0"
 	grep -q "^bxos $name " <<<"$out" || fail "$name --help shows the command's page"
 	[[ "$("$binary" "$name" -h 2>&1)" == "$out" ]] || fail "$name -h is $name --help"
@@ -39,7 +39,7 @@ for pair in "time --demo" "init --bucket" "timemachine --host" "profile-list --s
 	[[ $c == 2 ]] || fail "$pair is rejected as an unknown option (got $c)"
 done
 # every flag in cli.json has a description of at most 70 characters
-jq -e '[.groups[].commands[].flags[]? | select((.desc // "") == "" or (.desc | length) > 70)] | length == 0' "$root/docs/reference/cli.json" >/dev/null || fail 'a flag has no description or one that is too long'
+jq -e '[.groups[].commands[].flags[]? | select((.desc // "") == "" or (.desc | length) > 70)] | length == 0' "$root/website/docs/reference/cli.json" >/dev/null || fail 'a flag has no description or one that is too long'
 # the docs page and the embedded data are current
-bash "$root/bootstrap/gen-docs.sh" --check >/dev/null || fail 'docs/reference/commands.md or CommandFlagData.bx is stale'
+bash "$root/bootstrap/gen-docs.sh" --check >/dev/null || fail 'website/docs/reference/commands.md or CommandFlagData.bx is stale'
 echo "help-test: ok"

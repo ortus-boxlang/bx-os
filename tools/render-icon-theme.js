@@ -1,4 +1,4 @@
-// Renders the PNGs of the BxOS icon theme (assets/icons/theme) and the contact sheet (docs/assets/bxos-icon-theme.png).
+// Renders the PNGs of the BxOS icon theme (assets/icons/theme) and the contact sheet (website/assets/bxos-icon-theme.png).
 // Run by tools/gen-icon-theme.py; needs playwright and a Chrome (CHROME=/path/to/chrome, default /usr/bin/google-chrome, else playwright's own).
 //   node tools/render-icon-theme.js [--sheet-only]
 // 16 and 22 px come from assets/icons/theme/src/small (bold glyph, darker tile, less glow), the others from the scalable SVG.
@@ -50,8 +50,8 @@ const theme = path.join(root, 'assets/icons/theme');
 	await p.goto('file://' + tmp);
 	await p.waitForLoadState('load');
 	fs.mkdirSync(path.join(root, 'docs/assets'), { recursive: true });
-	await p.screenshot({ path: path.join(root, 'docs/assets/bxos-icon-theme.png'), fullPage: true });
+	await p.screenshot({ path: path.join(root, 'website/assets/bxos-icon-theme.png'), fullPage: true });
 	fs.unlinkSync(tmp);
 	await b.close();
-	console.log('contact sheet: docs/assets/bxos-icon-theme.png');
+	console.log('contact sheet: website/assets/bxos-icon-theme.png');
 })();

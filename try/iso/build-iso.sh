@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The BxOS live ISO (docs/try/live-iso-plan.md): archiso's releng profile plus the BxOS layer, built on this machine's CPU. Runs as root
+# The BxOS live ISO (website/docs/try/live-iso-plan.md): archiso's releng profile plus the BxOS layer, built on this machine's CPU. Runs as root
 # inside a privileged Arch container: archlinux on x86_64, Arch Linux ARM on aarch64 (scripts/alarm-container.sh).
 #
 #   build-iso.sh [PHASE...]   phases: host profile build (default: all three, in order)
