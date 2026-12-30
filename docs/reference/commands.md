@@ -1368,7 +1368,7 @@ bxos system speedtest disk
 
 ### `bxos security` {#bxos-security}
 
-The Security center: firewall (firewalld), profiles, App guard (OpenSnitch), exposure, disk encryption, scans, vulnerabilities, privacy, secrets, team policy, timeline, plus fingerprint, security key, SSH server and sudo, with guards.
+The Security center: firewall (firewalld), profiles, App guard (OpenSnitch), exposure, disk encryption, scans, vulnerabilities, privacy, secrets, team policy, timeline, plus fingerprint, face sign-in (login only, IR camera), security key, SSH server and sudo, with guards.
 
 ```text
 bxos security status [--json]
@@ -1376,6 +1376,9 @@ bxos security fingerprint status | list | verify [--json]
 bxos security fingerprint enroll [--finger=NAME] [--yes]
 bxos security fingerprint delete --finger=NAME|--all [--yes]
 bxos security fingerprint on|off [sudo|polkit|lock|all] [--yes] [--dry-run]
+bxos security face status | verify [--user=NAME] [--json]
+bxos security face enroll | delete [--user=NAME] [--all] [--yes]
+bxos security face on|off [login] [--yes] [--dry-run]
 bxos security fido2 on|off|register [--yes]
 bxos security ssh-server on|off [--yes]
 bxos security passwordless-sudo on|off [--yes]
@@ -1415,7 +1418,7 @@ bxos security profile use travel --yes
 bxos security policy apply acme-dev.bxpolicy --dry-run
 ```
 
-> PAM changes are one `sufficient` line (sudo and polkit only, never login), with a backup; sudoers is checked with visudo first. `--dry-run` prints the exact line.
+> PAM changes are one `sufficient` line (fingerprint and keys: sudo and polkit, never login; face: the login screen only), with a backup; sudoers is checked with visudo first. `--dry-run` prints the exact line.
 
 ### `bxos dns` {#bxos-dns}
 

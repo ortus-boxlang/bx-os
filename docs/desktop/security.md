@@ -29,6 +29,17 @@ The shield on the bar opens the Security center (so does `Super+Alt+S`). A sideb
 | Timeline and rules | What happened, and which events become a notification |
 | Compliance | The baseline, the company security agents found, and Export report |
 
+## Face sign-in
+
+With an infrared (IR) camera, you can sign in at the login screen with your face. It is off by default and only for the login screen: never sudo, password prompts, the Security center's changes or the disk password, and your password always works. A plain webcam is refused, because a photo can fool it. The first set up downloads the face models (39 MB). The camera work is done by the bxos-face package, which comes separately; until it is installed, `bxos security face status` says so.
+
+```bash
+bxos security face status          # the camera, the models, the enrolled faces, login on or off
+bxos security face enroll --yes    # downloads the models if needed, then takes 5 poses
+bxos security face verify          # one test, nothing changes
+bxos security face on --yes        # the login screen takes a face (--dry-run shows the PAM line)
+```
+
 ## The right click menu
 
 A right click on the shield opens a short menu: the score and the profile in use at the top, then **Home**, **Office** and **Travel**, **Lockdown now**, **Connect** or **Disconnect** the profile's VPN (only when the profile names one), **Review waiting apps** (App guard), **Make all ports private** (Exposure), **Scan Downloads now**, **Ask Boxy about security** (only when Boxy is set up) and **Open Security center**. A profile switch or Lockdown opens the Profiles page with its plan, so you still confirm it there.

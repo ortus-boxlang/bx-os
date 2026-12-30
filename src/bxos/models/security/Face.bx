@@ -1,0 +1,497 @@
+/**
+ * Face sign-in with an infrared camera (`bxos security face ...`, COMMAND-CONTRACT 13.95).
+ *
+ *   status                           the camera, the models, the service, the enrolled users and whether login takes a face
+ *   enroll [--user=NAME]             downloads the models when they are missing, then takes 5 poses
+ *   verify [--user=NAME]             one test, nothing changes (runs at once)
+ *   delete [--user=NAME]|--all       removes the face templates
+ *   on|off [login]                   the PAM line in /etc/pam.d/greetd (only the login screen)
+ *
+ * The camera, the models and the templates belong to the `bxos-face` program (/usr/lib/bxos/bxos-face, from the bxos-face package): this model
+ * runs it as root through sudo (a panel wraps the whole command in `bxos admin run`) and adds the IR camera check, the PAM plan and the JSON.
+ * Only an infrared camera counts (the installer's `ir_camera` check, or bxos-face's own camera list): a plain webcam is refused.
+ * The PAM line is `sufficient`: the password always works. A plan (exit 2) until --yes, --dry-run prints the exact line.
+ * Test overrides: BXOS_PAM_DIR, BXOS_HARDWARE_ROOT (the folder /sys is read under), plus a fake bxos-face, sudo and systemctl on PATH.
+ * Exit: 0 ok, 1 no match (verify), 2 usage or a plan, 3 the camera timed out, 4 precondition (no IR camera, no package, no templates), 6 a step failed.
+ */
+class extends="bxos.core.BaseModel" {
+
+	/**
+	 * Creates the model.
+	 *
+	 * @param runner A test runner (a function( argv, timeout )), or "" to run programs for real.
+	 *
+	 * @return This object.
+	 */
+	function init( runner = "" ) {
+		variables.environ = new bxos.util.Env();
+		variables.out = outcome();
+		variables.proc = new bxos.util.Proc( arguments.runner );
+		variables.runner = arguments.runner;
+		return this;
+	}
+
+	/**
+	 * Gives the user name the face commands act for when --user is not given.
+	 *
+	 * @return The current user's name.
+	 */
+	function user() {
+		return variables.environ.user();
+	}
+
+	/**
+	 * Gives the folder of the PAM files (BXOS_PAM_DIR overrides it).
+	 *
+	 * @return The path, /etc/pam.d by default.
+	 */
+	function pamDir() {
+		return variables.environ.named( "pamDir", "/etc/pam.d" );
+	}
+
+	/**
+	 * Gives the PAM file of the login screen.
+	 *
+	 * @return The path of greetd's PAM file.
+	 */
+	function pamFile() {
+		return pamDir() & "/greetd";
+	}
+
+	/**
+	 * Lists the places a face can unlock. Only the login screen for now; the lock screen comes later.
+	 *
+	 * @return The array [ "login" ].
+	 */
+	function places() {
+		return [ "login" ];
+	}
+
+	/**
+	 * Gives the comment that marks a PAM line as written by BxOS.
+	 *
+	 * @return The text " # bxos face".
+	 */
+	function marker() {
+		return " ## bxos face";
+	}
+
+	/**
+	 * Gives the PAM line BxOS adds. The module asks the bxos-face service and checks the service name itself too.
+	 *
+	 * @return The text "auth sufficient pam_bxos_face.so services=greetd timeout=5".
+	 */
+	function line() {
+		return "auth sufficient pam_bxos_face.so services=greetd timeout=5";
+	}
+
+	/**
+	 * Gives the bxos-face program to run: the packaged one, else one on the PATH.
+	 *
+	 * @return The program path or name, or "" when the bxos-face package is not installed.
+	 */
+	function program() {
+		if ( fileExists( "/usr/lib/bxos/bxos-face" ) )
+			return "/usr/lib/bxos/bxos-face";
+		return variables.proc.has( "bxos-face" ) ? "bxos-face" : "";
+	}
+
+	/**
+	 * Tells whether a user name is safe to pass on (the same rule useradd uses).
+	 *
+	 * @param name The user name.
+	 *
+	 * @return True when it matches ^[a-z_][a-z0-9_-]*$ and is at most 32 characters.
+	 */
+	function validUser( name ) {
+		return len( arguments.name ) > 0 && len( arguments.name ) <= 32 && reFind( "^[a-z_][a-z0-9_-]*$", arguments.name ) > 0;
+	}
+
+	/**
+	 * Builds the argv that runs bxos-face as root.
+	 *
+	 * @param words The bxos-face arguments, for example [ "verify", "sam", "--json" ].
+	 * @param ask False to add sudo's -n, so a status read never waits for a password (default true).
+	 *
+	 * @return The argv: sudo, then the program and the words.
+	 */
+	function rootArgv( words, ask = true ) {
+		var argv = [ "sudo" ];
+		if ( !arguments.ask )
+			argv.append( "-n" );
+		argv.append( program() );
+		for ( var w in arguments.words )
+			argv.append( w );
+		return argv;
+	}
+
+	// ---- reading what bxos-face prints (pure) ----
+	/**
+	 * Finds the last JSON object line in a program's output (enroll prints progress lines before its result). It is pure.
+	 *
+	 * @param text The output.
+	 *
+	 * @return The parsed struct, or an empty struct when no line is a JSON object.
+	 */
+	function lastJson( text ) {
+		var lines = listToArray( arguments.text, char( 10 ) );
+		for ( var i = lines.len(); i >= 1; i-- ) {
+			var l = trim( lines[ i ] );
+			if ( left( l, 1 ) == "{" && isJSON( l ) ) {
+				var parsed = jsonDeserialize( l );
+				if ( isStruct( parsed ) )
+					return parsed;
+			}
+		}
+		return {};
+	}
+
+	/**
+	 * Reads the camera of `bxos-face status --json` and the installer's IR camera check into one camera struct. It is pure.
+	 *
+	 * @param hardware The installer's ir_camera struct { present, name }.
+	 * @param reported The camera struct bxos-face reported ({ present, name, device, ir, emitter }), or an empty struct.
+	 *
+	 * @return { present, name, device, ir, emitter }: present and ir are true only for an infrared camera.
+	 */
+	function mergeCamera( hardware, reported ) {
+		var r = arguments.reported;
+		var reportedIr = ( r.present ?: false ) == true && ( r.ir ?: false ) == true;
+		var present = reportedIr || ( arguments.hardware.present ?: false ) == true;
+		return { present: present, name: reportedIr ? ( r.name ?: "" ) : ( arguments.hardware.name ?: "" ), device: reportedIr ? ( r.device ?: "" ) : "", ir: present, emitter: reportedIr && ( r.emitter ?: false ) == true };
+	}
+
+	// ---- PAM text (pure) ----
+	/**
+	 * Tells whether a PAM text already has the line BxOS added (pure).
+	 *
+	 * @param text The PAM file text.
+	 *
+	 * @return True when the BxOS face marker is in it.
+	 */
+	function hasOurs( text ) {
+		return find( marker(), arguments.text ) > 0;
+	}
+
+	/**
+	 * Puts the BxOS face line before the first auth line (pure).
+	 *
+	 * @param text The PAM file text.
+	 *
+	 * @return The new text; the text as it was when it already has the line; "" when the file has no auth line.
+	 */
+	function addLine( text ) {
+		if ( hasOurs( arguments.text ) )
+			return arguments.text;
+		var result = [];
+		var done = false;
+		for ( var l in listToArray( arguments.text, char( 10 ), true ) ) {
+			if ( !done && reFind( "^auth[ \t]", l ) ) {
+				result.append( line() & marker() );
+				done = true;
+			}
+			result.append( l );
+		}
+		return done ? result.toList( char( 10 ) ) : "";
+	}
+
+	/**
+	 * Takes the BxOS face line out of a PAM text (pure). Every other line stays as it was.
+	 *
+	 * @param text The PAM file text.
+	 *
+	 * @return The text without the lines that carry the BxOS face marker.
+	 */
+	function removeLine( text ) {
+		var result = [];
+		for ( var l in listToArray( arguments.text, char( 10 ), true ) )
+			if ( find( marker(), l ) == 0 )
+				result.append( l );
+		return result.toList( char( 10 ) );
+	}
+
+	// ---- what is there ----
+	/**
+	 * Finds an infrared camera with the installer's hardware check (BXOS_HARDWARE_ROOT moves the /sys it reads).
+	 *
+	 * @return The installer's ir_camera struct { present, name, verified }.
+	 */
+	function irCamera() {
+		return new bxos.models.installer.InstallerHardware( variables.runner, variables.environ.named( "hardwareRoot", "" ) ).irCamera();
+	}
+
+	/**
+	 * Asks bxos-face for its status without waiting for a password.
+	 *
+	 * @return A struct { read, camera, models, users }: read is false when the program is missing or could not run (then the rest is empty).
+	 */
+	function reported() {
+		var empty = { read: false, camera: {}, models: { installed: false, version: "", size_mb: 0 }, users: [] };
+		if ( !len( program() ) )
+			return empty;
+		var r = variables.proc.exec( rootArgv( [ "status", "--json" ], false ), 20 );
+		var j = r.exitCode == 0 ? lastJson( r.output ) : {};
+		if ( !structCount( j ) )
+			return empty;
+		return { read: true, camera: isStruct( j.camera ?: "" ) ? j.camera : {}, models: isStruct( j.models ?: "" ) ? j.models : empty.models, users: isArray( j.users ?: "" ) ? j.users : [] };
+	}
+
+	/**
+	 * Tells whether the bxos-face socket is listening.
+	 *
+	 * @return True when systemctl says bxos-face.socket is active.
+	 */
+	function serviceRunning() {
+		if ( !variables.proc.has( "systemctl" ) )
+			return false;
+		return variables.proc.exec( [ "systemctl", "is-active", "--quiet", "bxos-face.socket" ], 10 ).exitCode == 0;
+	}
+
+	/**
+	 * Says whether the login screen takes a face.
+	 *
+	 * @return True when greetd's PAM file has the BxOS face line.
+	 */
+	function loginOn() {
+		var f = pamFile();
+		return fileExists( f ) && hasOurs( fileRead( f ) );
+	}
+
+	/**
+	 * Gives the poses enrolled for one user.
+	 *
+	 * @param users The users array of the status ({ user, poses }).
+	 * @param name The user name.
+	 *
+	 * @return The number of poses, 0 when the user has none.
+	 */
+	function posesOf( users, name ) {
+		for ( var u in arguments.users )
+			if ( isStruct( u ) && ( u.user ?: "" ) == arguments.name )
+				return val( u.poses ?: 0 );
+		return 0;
+	}
+
+	/**
+	 * Gathers the camera, the models, the service, the enrolled users and the places.
+	 *
+	 * @return A struct { installed, read, camera, models, service: { running }, users, places: { login } }.
+	 */
+	function summary() {
+		var rep = reported();
+		return { installed: len( program() ) > 0, read: rep.read, camera: mergeCamera( irCamera(), rep.camera ), models: rep.models, service: { running: serviceRunning() }, users: rep.users, places: { login: loginOn() } };
+	}
+
+	/**
+	 * What the camera, the models, the service and the login screen report right now.
+	 *
+	 * @return The recorded result: data is summary(), lines for people.
+	 */
+	function status() {
+		var d = summary();
+		var userLines = [];
+		for ( var u in d.users )
+			userLines.append( ( u.user ?: "" ) & " (" & ( u.poses ?: 0 ) & " poses)" );
+		var lines = [];
+		lines.append( "camera: " & ( d.camera.present ? d.camera.name & " (infrared)" : "no infrared camera found (face sign-in needs one)" ) );
+		if ( !d.installed )
+			lines.append( "bxos-face: not installed (the bxos-face package)" );
+		else if ( !d.read )
+			lines.append( "bxos-face: installed (run with sudo to see the models and the enrolled faces)" );
+		else
+			lines.append( "models: " & ( d.models.installed ? "installed" & ( len( d.models.version ?: "" ) ? " (" & d.models.version & ")" : "" ) : "not downloaded yet (enroll downloads them)" ) );
+		lines.append( "service: " & ( d.service.running ? "running" : "not running" ) );
+		lines.append( "faces: " & ( userLines.len() ? userLines.toList( ", " ) : "none enrolled" ) );
+		lines.append( "login screen: " & ( d.places.login ? "on" : "off" ) );
+		return variables.out.say( "ok", d, false, lines );
+	}
+
+	// ---- running bxos-face ----
+	/**
+	 * Turns a failed bxos-face run into the result BxOS reports.
+	 *
+	 * @param result The run result { exitCode, output, timeout }.
+	 * @param step The step, for people (for example "verify").
+	 *
+	 * @return The recorded error: precondition for exit 4, timeout for exit 124, failed for anything else.
+	 */
+	function failure( result, step ) {
+		var why = trim( variables.proc.why( arguments.result ) );
+		var j = lastJson( arguments.result.output ?: "" );
+		if ( len( j.error ?: "" ) )
+			why = j.error;
+		if ( arguments.result.exitCode == 4 )
+			return variables.out.precondition( arguments.step & ": " & why );
+		if ( arguments.result.exitCode == 124 || ( arguments.result.timeout ?: false ) )
+			return variables.out.fail( "timeout", arguments.step & ": the camera timed out" );
+		return variables.out.failed( arguments.step & " failed (exit " & arguments.result.exitCode & "): " & why );
+	}
+
+	/**
+	 * Checks what every camera step needs: a known user, the bxos-face package and an infrared camera.
+	 *
+	 * @param name The user name.
+	 *
+	 * @return The recorded error, or an empty struct when all is well.
+	 */
+	function cameraReady( name ) {
+		if ( !validUser( arguments.name ) )
+			return variables.out.usage( "not a user name: " & arguments.name );
+		if ( !len( program() ) )
+			return variables.out.precondition( "The bxos-face package is not installed, so there is no face sign-in yet" );
+		if ( !mergeCamera( irCamera(), reported().camera ).present )
+			return variables.out.precondition( "No infrared camera was found: face sign-in only works with an IR camera (a plain webcam can be fooled by a photo)" );
+		return {};
+	}
+
+	/**
+	 * Enrolls a face: downloads the models when they are missing, then takes 5 poses.
+	 *
+	 * @param name The user name ("" for the current user).
+	 * @param yes Whether --yes was given.
+	 * @param dry Whether to only show the plan.
+	 *
+	 * @return The recorded result: a plan, a dry run, data { user, poses, quality } when done, or an error.
+	 */
+	function enroll( name = "", yes = false, dry = false ) {
+		var who = len( arguments.name ) ? arguments.name : user();
+		var problem = cameraReady( who );
+		if ( structCount( problem ) )
+			return problem;
+		var rep = reported();
+		var steps = [];
+		var fetch = !rep.read || !( rep.models.installed ?: false );
+		if ( fetch )
+			steps.append( rootArgv( [ "models", "fetch", "--json" ] ) );
+		steps.append( rootArgv( [ "enroll", who, "--json" ] ) );
+		var shown = [];
+		if ( fetch )
+			shown.append( "downloads the face models (39 MB, checked against their SHA-256) when they are missing" );
+		shown.append( "takes 5 poses of " & who & ": look straight, then turn a little each way when asked" );
+		shown.append( "only a 128-number template per pose is kept (root only); no photos" );
+		if ( !arguments.yes || arguments.dry )
+			return new bxos.util.Mutation( variables.out, variables.proc ).run( "set up face sign-in for " & who, steps, false, arguments.dry, false, { user: who }, shown );
+		var fetched = false;
+		for ( var i = 1; i <= steps.len(); i++ ) {
+			var isFetch = fetch && i == 1;
+			var r = variables.proc.exec( steps[ i ], isFetch ? 900 : 180 );
+			if ( r.exitCode != 0 )
+				return failure( r, isFetch ? "downloading the face models" : "enroll" );
+			if ( isFetch )
+				fetched = true;
+			else {
+				var j = lastJson( r.output );
+				var d = { user: j.user ?: who, poses: val( j.poses ?: 0 ), quality: j.quality ?: "", models_fetched: fetched };
+				return variables.out.say( "ok", d, false, [ "face enrolled for " & d.user & ": " & d.poses & " poses" & ( len( d.quality ) ? ", quality " & d.quality : "" ), "Test it with: bxos security face verify" ] );
+			}
+		}
+		return variables.out.failed( "enroll did not run" );
+	}
+
+	/**
+	 * Tests a face once; nothing changes, so it runs without --yes.
+	 *
+	 * @param name The user name ("" for the current user).
+	 * @param dry Whether to only show the command.
+	 *
+	 * @return The recorded result: data { match, score, live, ms }; negative (exit 1) when the face did not match.
+	 */
+	function verify( name = "", dry = false ) {
+		var who = len( arguments.name ) ? arguments.name : user();
+		var problem = cameraReady( who );
+		if ( structCount( problem ) )
+			return problem;
+		var argv = rootArgv( [ "verify", who, "--json" ] );
+		if ( arguments.dry )
+			return new bxos.util.Mutation( variables.out, variables.proc ).run( "test the face of " & who, [ argv ], true, true, false, { user: who } );
+		var r = variables.proc.exec( argv, 60 );
+		if ( r.exitCode != 0 )
+			return failure( r, "verify" );
+		var j = lastJson( r.output );
+		var d = { match: ( j.match ?: false ) == true, score: j.score ?: 0, live: ( j.live ?: false ) == true, ms: j.ms ?: 0 };
+		var lines = [ d.match ? "match: the face is " & who & " (score " & d.score & ", " & d.ms & " ms)" : "no match" & ( d.live ? "" : ": the liveness check failed (the IR light did not light up a face)" ) ];
+		return variables.out.say( d.match ? "ok" : "negative", d, false, lines );
+	}
+
+	/**
+	 * Removes the face templates of one user, or of everyone.
+	 *
+	 * @param name The user name ("" for the current user); ignored with all.
+	 * @param all True to remove every enrolled face.
+	 * @param yes Whether --yes was given.
+	 * @param dry Whether to only show the plan.
+	 *
+	 * @return The recorded result: a plan, a dry run, data { removed } when done, or an error.
+	 */
+	function deleteFaces( name = "", all = false, yes = false, dry = false ) {
+		var who = len( arguments.name ) ? arguments.name : user();
+		if ( !arguments.all && !validUser( who ) )
+			return variables.out.usage( "not a user name: " & who );
+		if ( !len( program() ) )
+			return variables.out.precondition( "The bxos-face package is not installed, so there are no faces to remove" );
+		var argv = rootArgv( [ "delete", arguments.all ? "--all" : who, "--json" ] );
+		var title = arguments.all ? "remove every enrolled face" : "remove the face of " & who;
+		if ( !arguments.yes || arguments.dry )
+			return new bxos.util.Mutation( variables.out, variables.proc ).run( title, [ argv ], false, arguments.dry, false, { removed: [] } );
+		var r = variables.proc.exec( argv, 30 );
+		if ( r.exitCode != 0 )
+			return failure( r, "delete" );
+		var j = lastJson( r.output );
+		var removed = isArray( j.removed ?: "" ) ? j.removed : [];
+		return variables.out.say( "ok", { removed: removed }, false, [ removed.len() ? "removed: " & removed.toList( ", " ) : "there was no face to remove" ] );
+	}
+
+	/**
+	 * Turns face sign-in on or off for the login screen: one PAM line before the first auth line of greetd's file, a backup first.
+	 *
+	 * @param want True to turn it on, false to turn it off.
+	 * @param place login (the only place for now).
+	 * @param yes Whether --yes was given.
+	 * @param dry Whether to only show the plan.
+	 *
+	 * @return The recorded result: data { places: { login }, changed: [file] }; a plan, a dry run, done, or an error.
+	 */
+	function onOff( want, place = "login", yes = false, dry = false ) {
+		if ( !arrayFind( places(), arguments.place ) )
+			return variables.out.usage( "unknown place " & arguments.place & ": face sign-in is only for the login screen (login)" );
+		var file = pamFile();
+		var current = fileExists( file ) ? fileRead( file ) : "";
+		var isOn = hasOurs( current );
+		if ( arguments.want ) {
+			if ( !len( program() ) )
+				return variables.out.precondition( "The bxos-face package is not installed, so the login screen cannot take a face" );
+			if ( !mergeCamera( irCamera(), reported().camera ).present )
+				return variables.out.precondition( "No infrared camera was found: face sign-in only works with an IR camera" );
+		}
+		if ( isOn == arguments.want )
+			return variables.out.say( "ok", { places: { login: isOn }, changed: [] }, false, [ "the login screen already " & ( isOn ? "takes" : "does not take" ) & " a face" ] );
+		if ( !len( current ) )
+			return variables.out.precondition( file & " was not found (is greetd the login screen?)" );
+		var next = arguments.want ? addLine( current ) : removeLine( current );
+		if ( !len( next ) )
+			return variables.out.precondition( file & " has no auth line, so it was left alone" );
+		var systemFile = new bxos.util.SystemFile();
+		var temp = systemFile.tempPath( "pam-greetd" );
+		var steps = [];
+		var shown = [];
+		if ( arguments.want ) {
+			if ( !fileExists( file & ".bxos-backup" ) )
+				steps.append( [ "sudo", "cp", "-p", file, file & ".bxos-backup" ] );
+			shown.append( "login: adds `" & line() & marker() & "` before the first auth line of " & file );
+			shown.append( "sufficient: your password always works; a failed or slow face check falls through to it. Only the login screen is changed." );
+		} else
+			shown.append( "login: removes the bxos face line from " & file );
+		steps.append( systemFile.installArgv( temp, file ) );
+		var data = { places: { login: isOn }, changed: [ file ] };
+		if ( arguments.yes && !arguments.dry )
+			fileWrite( temp, next );
+		var result = new bxos.util.Mutation( variables.out, variables.proc ).run( "turn face sign-in " & ( arguments.want ? "on" : "off" ) & " for the login screen", steps, arguments.yes, arguments.dry, false, data, shown, 60 );
+		systemFile.cleanup( temp );
+		if ( result.code == "ok" && arguments.yes && !arguments.dry ) {
+			result.data.places.login = loginOn();
+			if ( arguments.want && posesOf( reported().users, user() ) == 0 )
+				result.lines.append( "Set up your face with: bxos security face enroll --yes" );
+		}
+		return result;
+	}
+}
