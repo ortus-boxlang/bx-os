@@ -135,23 +135,22 @@ testkit.check( "quick panel: Share Wi-Fi toggles the QR and its tile state", fin
 testkit.check( "quick panel: tiles and pickers are read once and explicitly refreshed after changes", find( "fetchTiles(false)", qp ) > 0 && find( "fetchPickers(false)", qp ) > 0 && find( "force ~= true", qp ) > 0 );
 testkit.check( "quick panel: footer has Themes, Wallpaper and Control with icons", find( """palette"", ""Themes""", qp ) > 0 && find( """photo"", ""Wallpaper""", qp ) > 0 && find( """layout-dashboard"", ""Control""", qp ) > 0 );
 testkit.check( "quick panel: volume and one brightness slider per monitor on top, throttled", find( """audio"", ""status"", ""--json""", qp ) > 0 && find( """display"", ""brightness"", ""status"", ""--json""", qp ) > 0 && find( """set-sink-volume""", qp ) > 0 && find( "local function slow()", qp ) > 0 && find( "fetchLevels()", qp ) > 0 );
-testkit.check( "quick panel: the clock format moved to the clock panel", find( """time"", ""format""", qp ) == 0 && find( """time"", ""format"", f, ""--yes""", textOf( "clock/panel.luau" ) ) > 0 );
+testkit.check( "quick panel: the clock format lives in the Date and time panel", find( """time"", ""format""", qp ) == 0 && find( """time"", ""format""", textOf( "connect/datetime.luau" ) ) > 0 );
 testkit.check( "quick panel runs no shell string built from tile text", find( "os.execute", qp ) == 0 && find( "sudo", qp ) == 0 );
 tp = textOf( "quick/themes.luau" );
 testkit.check( "quick themes page: Enter runs `theme set NAME --yes`, the list comes from `cache get themes --json`", find( """theme"", ""set"", name, ""--yes""", tp ) > 0 && find( """cache"", ""get"", ""themes"", ""--json""", tp ) > 0 );
 testkit.check( "quick bar widget is the toggle glyph in the common bar color and opens bxos/quick:panel", find( "toggle-right", textOf( "quick/bar.luau" ) ) > 0 && find( "color =", textOf( "quick/bar.luau" ) ) == 0 && find( "togglePanel(""bxos/quick:panel"")", textOf( "quick/bar.luau" ) ) > 0 );
 
-// ---- power ----
+// ---- power: the panel moved to bxos/connect:power; the old plugin only forwards ----
 pm = textOf( "power/plugin.toml" );
-testkit.check( "power: a panel only (no bar widget), attached and opens near the clicked widget", find( "[[panel]]", pm ) > 0 && find( "[[widget]]", pm ) == 0 && find( "placement = ""attached""", pm ) > 0 && find( "position = ""auto""", pm ) > 0 && find( "open_near_click = true", pm ) > 0 && find( "id = ""panel""", pm ) > 0 );
-pp = textOf( "power/panel.luau" );
-for ( c in [ """power"", ""status"", ""--json""", """power"", ""profile"", p.id", """power"", ""lid"", ""battery"", opt.id, ""--yes""", """power"", ""lid"", ""ac"", opt.id, ""--yes""", """system"", ""suspend""", """power"", ""hibernate"", ""--yes""", """power"", ""hibernate"", ""--dry-run"", ""--json""", """power"", ""charge-limit""" ] ) {
+old = textOf( "power/panel.luau" );
+testkit.check( "power: no bar widget, and the old panel only forwards to bxos/connect:power (and its window)", find( "[[widget]]", pm ) == 0 && find( "panel-open"", ""bxos/connect:power"" .. (window and ""-window""", old ) > 0 && len( old ) < 1200 );
+pp = textOf( "connect/power.luau" );
+for ( c in [ """power"", ""profile"", p[1]", """power"", ""lid"", scope, value, ""--yes""", """system"", ""suspend""", """power"", ""hibernate""", "charge-limit" ] ) {
 	testkit.check( "power panel runs " & c, find( c, pp ) > 0 );
 }
-testkit.check( "power panel owns the bar battery percentage switch", find( """appearance"", ""battery-percent"", ""status"", ""--json""", pp ) > 0 && find( """appearance"", ""battery-percent"", want", pp ) > 0 && find( "table.insert(argv, ""--yes"")", pp ) > 0 && find( "Show battery percentage", pp ) > 0 && find( "ui.toggle", pp ) > 0 );
-testkit.check( "power panel: refreshes every 15 s while open", find( "REFRESH_MS = 15000", pp ) > 0 && find( "setWantsSecondTicks(true)", pp ) > 0 && find( "function update()", pp ) > 0 );
-testkit.check( "power panel: Suspend and Hibernate ask first, the charge limit slider is shown only when supported", find( "confirm = ""suspend""", pp ) > 0 && find( "confirm = ""hibernate""", pp ) > 0 && find( "charge_limit_supported == true", pp ) > 0 && find( "ui.slider", pp ) > 0 );
-testkit.check( "power panel: sudo commands run in a terminal and the panel has details, history and automation tabs", find( "runInTerminal", pp ) > 0 && find( """details"", ""Details""", pp ) > 0 && find( """history"", ""History""", pp ) > 0 && find( """automation"", ""Automation""", pp ) > 0 && find( "Open Power page", pp ) == 0 );
+testkit.check( "power panel owns the bar battery percentage switch", find( """appearance"", ""battery-percent"", ""status"", ""--json""", pp ) > 0 && find( "Show battery percentage", pp ) > 0 && find( "kit.toggleRow", pp ) > 0 );
+testkit.check( "power panel: root actions go through the admin prompt, never sudo, and Detach makes it a window", find( "store.admin", pp ) > 0 && find( """sudo""", pp ) == 0 && find( "top.row(""power""", pp ) > 0 );
 // the JSON the panel reads: power status in a fake sysfs is checked in power-test.sh; here the keys it uses must be the ones the command writes
 ps = fileRead( expandPath( "../src/bxos/models/power/PowerModel.bx" ) );
 for ( k in [ "time_remaining_minutes", "health_percent", "cycles", "charge_limit_supported", "charge_limit", "on_ac", "lid_battery", "lid_ac", "state", "watts" ] ) {

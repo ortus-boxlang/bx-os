@@ -659,7 +659,7 @@ function onSubmit()
 	local kind = str(row.kind)
 	if kind == "mode" then
 		-- Opening a panel replaces the open one, so this does not close first.
-		noctalia.togglePanel("bxos/launcher:clipboard")
+		noctalia.togglePanel("bxos/connect:clipboard")
 		return
 	end
 	if kind == "boxy" then

@@ -51,6 +51,4 @@ Everything the panel does is this command, so they never disagree. All take `--j
 
 - Caffeine cannot report its state (Noctalia only switches it), so its tile shows what you last set.
 - Noctalia's panel UI has no right click or long press on a tile (checked on v5.6), so the settings of a tile are one tap away in edit mode.
-- The clock format used to be here; it is now at the bottom of the Clock panel.
-
-![The clock format in the Clock panel](../../assets/screenshots/clock-format.webp)
+- The clock format is on the Format tab of the Date and time panel (click the clock in the bar).

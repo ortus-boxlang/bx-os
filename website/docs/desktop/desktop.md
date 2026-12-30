@@ -53,7 +53,7 @@ Every bar panel (system, quick settings, themes, clock, power, Security center, 
 
 Panels that have a terminal version also get a terminal button: the system panel opens the Control Center dashboard, the agents panel its Agents page, and the theme switcher its Themes page, each with `bxos tui PAGE` in your terminal. A terminal is a normal window, so that one you can resize and tile.
 
-The window is a second entry of the same plugin (`panel-window`, `themes-window`), so it also opens from a key or a script: `noctalia msg panel-toggle bxos/clock:panel-window`. Noctalia fixes a panel's size in its manifest, so the window has one size and cannot be dragged to resize.
+The window is a second entry of the same plugin (`panel-window`, `themes-window`), so it also opens from a key or a script: `noctalia msg panel-toggle bxos/connect:datetime-window`. Noctalia fixes a panel's size in its manifest, so the window has one size and cannot be dragged to resize.
 
 ![The system panel as a window](../../assets/screenshots/panel-window-system.webp)
 
@@ -85,7 +85,7 @@ The shortcuts below are the Traditional style unless noted. Every key is a row o
 | Emoji | `bxos emoji` | `Super+Ctrl+E` |
 | Media player (mini, volume, mute) | `bxos media`; the panel is `noctalia msg panel-toggle bxos/media:mini` | `Super+Ctrl+M` |
 | Security center (firewall, profiles, scans, VPN, sign-in, privacy, team policy) | `bxos security`, `bxos vpn`; the panel is `noctalia msg panel-toggle bxos/security:panel [PAGE]` | the shield on the bar |
-| Displays and Cast (layouts, scale, brightness, TV) | `bxos display`, `bxos cast`; the panel is `noctalia msg panel-toggle bxos/display:panel` | `Super+Ctrl+D`, the Display tile in Quick settings |
+| Displays and Cast (layouts, scale, brightness, TV) | `bxos display`, `bxos cast`; the panel is `noctalia msg panel-toggle bxos/connect:display` | `Super+Ctrl+D`, the Display tile in Quick settings |
 | Clock, weather and time zones | `bxos weather`, `bxos time`; the panel is `noctalia msg panel-toggle bxos/connect:datetime` | click the clock, `Super+Alt+W` |
 | Ports and Force Quit | `bxos ports`, `bxos forcequit`; the panel is `noctalia msg panel-toggle bxos/forcequit:panel` | Security center Exposure page, `Super+Alt+Escape` |
 | Quick settings tiles (choose, order, your own) | `bxos quick`; the panel is `noctalia msg panel-toggle bxos/quick:panel` | the sliders icon on the bar |

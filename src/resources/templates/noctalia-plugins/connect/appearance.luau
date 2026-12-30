@@ -4,6 +4,7 @@
 -- `bxos appearance ... set` (or `theme set|mode`). The panel holds no look logic of its own.
 local kit = require("./kit.luau")
 local store = require("./store.luau")
+local top = require("./top.luau")
 local bxos = require("./bxos.luau")
 
 local lastRev = nil
@@ -212,26 +213,27 @@ local function islandTab()
 	return out
 end
 
+-- The Themes tab: the mode, the current theme, and Browse themes, which opens the theme switcher (bxos/quick:themes, Super+Ctrl+Shift+Space)
+-- so there is one theme list in BxOS.
 local function themesTab()
 	local list, cur = store.themes()
+	local current = nil
+	for _, t in ipairs(list.themes or {}) do
+		if t.name == cur.name then current = t end
+	end
 	local out = {
 		kit.section("Mode"),
 		pills("thm-", { "theme", "dark", "light", "auto" }, cur.mode or "theme", function(v) store.apply("theme.mode", { "theme", "mode", v }, function(done) store.refreshThemes(done) end) end),
-		kit.section("Themes"),
+		kit.section("Theme"),
 	}
-	for _, t in ipairs(list.themes or {}) do
-		local on = t.name == cur.name
-		table.insert(out, kit.listRow({
-			key = "th-" .. t.name,
-			glyph = t.light == true and "sun" or "moon",
-			title = t.label or t.name,
-			sub = t.origin or "",
-			thumb = t.thumb,
-			active = on,
-			trailing = on and ui.glyph({ name = "check", size = 16, color = "primary" }) or nil,
-			onClick = function() store.apply("theme.set", { "theme", "set", t.name }, function(done) store.refreshThemes(done) end) end,
-		}))
+	if current ~= nil then
+		table.insert(out, kit.listRow({ key = "th-current", glyph = current.light == true and "sun" or "moon", title = current.label or current.name, sub = current.origin or "", thumb = current.thumb, active = true }))
 	end
+	table.insert(out, ui.row({ justify = "center" }, { kit.pill("th-browse", "palette", "Browse themes", function()
+		panel.close()
+		noctalia.togglePanel("bxos/quick:themes")
+	end, "primary") }))
+	table.insert(out, ui.label({ text = "Search, preview and apply any theme. Super+Ctrl+Shift+Space opens it from anywhere.", fontSize = 10, color = "on_surface_variant", maxLines = 2 }))
 	return out
 end
 
@@ -239,7 +241,7 @@ function render()
 	local tab = store.str(store.get("ap_tab"), "bar")
 	local body = tab == "island" and islandTab() or (tab == "dock" and dockTab() or (tab == "themes" and themesTab() or barTab()))
 	local bar = kit.tabRow({ tabs = TABS, current = tab, onSelect = function(id) store.set("ap_tab", id) end })
-	panel.render(ui.column({ gap = 14, paddingH = 20, paddingV = 16, flexGrow = 1, fill = "surface", radius = 20 }, { bar, ui.scroll({ flexGrow = 1, gap = 12 }, body) }))
+	panel.render(ui.column({ gap = 14, paddingH = 20, paddingV = 16, flexGrow = 1, fill = "surface", radius = 20 }, { top.row("appearance", bar), ui.scroll({ flexGrow = 1, gap = 12 }, body) }))
 end
 
 function update()
