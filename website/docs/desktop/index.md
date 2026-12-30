@@ -1,10 +1,10 @@
 ---
-title: Daily desktop
+title: The desktop
 order: 20
 summary: The desktop you use every day: the bar, the menu, shortcuts, the launcher, your devices and your displays.
 ---
 
-# Daily desktop
+# The desktop
 
 Everything you touch after the first login: how the desktop is laid out, how to open things fast, and how to tune screens, power and devices. Read the pages in this order, or jump to the one you need.
 

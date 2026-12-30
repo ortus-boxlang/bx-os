@@ -1,10 +1,10 @@
 ---
-title: Build software
+title: Code and tools
 order: 40
 summary: BoxLang, developer tools, databases, virtual machines, a mail catcher and Android apps, all on your own machine.
 ---
 
-# Build software
+# Code and tools
 
 Everything you need to write and test software, set up with one command each. Every command that changes something shows a plan first and needs `--yes`.
 

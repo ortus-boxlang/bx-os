@@ -1,10 +1,10 @@
 ---
-title: Apps and your data
+title: Data and services
 order: 60
 summary: Install apps, back up your files and settings, use a NAS, schedule tasks, keep a calendar, and move to a new machine.
 ---
 
-# Apps and your data
+# Data and services
 
 Everything about the software you run and the data you keep: where apps come from, how your files are protected, and how timed work runs.
 

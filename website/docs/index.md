@@ -1,10 +1,10 @@
 ---
-title: Home
+title: The BxOS Manual
 order: 1
 summary: BxOS brings an opinionated, beautiful and efficient desktop to Linux, built for developers.
 ---
 
-# BxOS
+# The BxOS Manual
 
 **BxOS** brings an opinionated, beautiful and efficient desktop to Linux, built for developers. It turns a fresh CachyOS or Arch install into a finished developer OS: its own desktop shell (built on Hyprland and Noctalia), BoxLang and MatchBox, your apps, your shell, your AI agents, all chosen in one guided setup. It is a single native program written in [BoxLang](https://boxlang.io) and compiled with [MatchBox](https://matchbox.boxlang.io).
 
@@ -20,30 +20,12 @@ Twenty-four themes, each with its own wallpaper: see them all in [Themes](custom
 
 ## Pick your path
 
-```mermaid
-flowchart LR
-    A["New here"] --> B["Start here"]
-    B --> C["Daily desktop"]
-    C --> D["Customize"]
-    D --> E["Build, AI, data, maintain"]
-    E --> F["Developer: extend BxOS"]
-```
-
-::: card title="I am new" href="start/index.md"
-Install in one command, answer the wizard, take the first-hour tour.
-:::
-
-::: card title="Make it mine" href="customize/index.md"
-Themes, bar, fonts, shortcuts and your own config files, from the first tweak to deep tweaking.
-:::
-
-::: card title="Use it every day" href="desktop/index.md"
-The control center, shortcuts, launcher and system settings.
-:::
-
-::: card title="Extend BxOS" href="developer/index.md"
-Add a command, a theme, an app, a shortcut, a wizard page, a bar plugin or an agent skill.
-:::
+<div class="bxos-cards">
+<a href="start/"><strong>I am new</strong><span>Install in one command, answer the wizard, take the first-hour tour.</span></a>
+<a href="desktop/"><strong>Use it every day</strong><span>The menu, the launcher, Control Center, windows and the Security center.</span></a>
+<a href="customize/"><strong>Make it mine</strong><span>Themes, bar, fonts, shortcuts and your own config files.</span></a>
+<a href="hotkeys/"><strong>Learn the keys</strong><span>Every hotkey on one page, in both key styles.</span></a>
+</div>
 
 ## Install
 
@@ -55,17 +37,19 @@ It checks your machine, downloads and verifies the release, installs everything,
 
 ## What you get
 
-| Section | What is in it |
+| Chapter | What is in it |
 |---|---|
-| [Start here](start/index.md) | Install, the wizard, your first hour, troubleshooting |
-| [Daily desktop](desktop/index.md) | Hyprland and Noctalia, the menu, shortcuts, the launcher, monitors and power |
-| [Customize](customize/index.md) | Themes, bar and dock, fonts, accessibility, Boxy's look, your own config |
-| [Build software](build/index.md) | BoxLang and MatchBox, developer tools, databases, VMs, the mail catcher, Android |
-| [AI](ai/index.md) | Coding agents, local models, your own BoxLang agents, MCP and privacy |
-| [Apps and your data](data/index.md) | The app catalog, BxTimeMachine backups, NAS, the scheduler |
+| [Get BxOS](start/index.md) | Install, the wizard, your first hour, troubleshooting |
+| [The desktop](desktop/index.md) | Hyprland and Noctalia, the menu, shortcuts, the launcher, monitors, power and the Security center |
+| [Make it yours](customize/index.md) | Themes, bar and dock, fonts, accessibility, Boxy's look, your own config |
+| [Code and tools](build/index.md) | BoxLang and MatchBox, developer tools, databases, VMs, the mail catcher, Android |
+| [AI and Boxy](ai/index.md) | Coding agents, local models, your own BoxLang agents, MCP and privacy |
+| [Data and services](data/index.md) | The app catalog, BxTimeMachine backups, NAS, the scheduler |
 | [Keep it healthy](maintain/index.md) | Updates and channels, security, caches |
-| [Developer](developer/index.md) | Architecture, tutorials for every extension point, tests, releases |
-| [Reference](reference/commands.md) | Every command and flag, config files |
+| [Hotkeys](hotkeys.md) | Every key BxOS binds, on one page |
+| [Command reference](reference/index.md) | Every command and flag, config files |
+
+Building on BxOS? [Extend BxOS](developer/index.md) covers the architecture and a tutorial for every extension point.
 
 ## How it behaves
 

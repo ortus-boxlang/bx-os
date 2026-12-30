@@ -1,10 +1,10 @@
 ---
-title: Start here
+title: Get BxOS
 order: 10
 summary: From a fresh Linux install to a working desktop in four steps.
 ---
 
-# Start here
+# Get BxOS
 
 Four steps take you from a fresh install to a desktop you can work in.
 

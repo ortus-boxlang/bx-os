@@ -1,0 +1,347 @@
+<bx:include template="#variables.moduleAssetsDir#/icons.bxm">
+<bx:include template="#variables.moduleAssetsDir#/locale-flags.bxm">
+<bx:include template="includes/site-helpers.bxm">
+<bx:script>
+	// module spec section 7 - search is fully static/client-side (provider "local") by
+	// default, opt-out via bxsites.json's `search`; `searchProvider.provider` picks a
+	// different provider ("algolia"/"pagefind" built-in here, anything else left to a theme override)
+	variables.searchEnabled = ( variables.siteConfig.search ?: false ) ? true : false
+	variables.searchProviderName = lCase( trim( variables.siteConfig.searchProvider.provider ?: "local" ) )
+	variables.searchAlgolia = variables.siteConfig.searchProvider.algolia ?: {}
+	variables.repoUrl = trim( variables.siteConfig.repo.url ?: "" )
+	variables.socialLinks = variables.siteConfig.social ?: []
+	variables.footerEnabled = ( variables.siteConfig.footer ?: false ) ? true : false
+	variables.navCollapsible = ( variables.siteConfig.theme.options.navCollapsible ?: false ) ? true : false
+	variables.navExpandAll = ( variables.siteConfig.theme.options.navExpandAll ?: true ) ? true : false
+	variables.tocPosition = variables.siteConfig.theme.options.tocPosition ?: "top"
+	variables.mainContentClass = variables.tocPosition == "sticky" ? "col-xl-8" : "col-xl-10"
+	variables.pageMetaPosition = variables.siteConfig.theme.options.pageMetaPosition ?: "bottom"
+	variables.breadcrumbsEnabled = ( variables.siteConfig.theme.options.breadcrumbs ?: true ) ? true : false
+	variables.faviconUrl = trim( variables.siteConfig.theme.favicon ?: "" )
+	variables.ogImageUrl = len( trim( variables.page.ogImage ?: "" ) ) ? trim( variables.page.ogImage ) : trim( variables.siteConfig.ogImage ?: "" )
+	variables.ogDescription = len( variables.page.description ?: "" ) ? variables.page.description : ( variables.siteConfig.description ?: "" )
+	variables.analyticsProvider = trim( variables.siteConfig.analytics.provider ?: "" )
+	variables.analyticsId = trim( variables.siteConfig.analytics.id ?: "" )
+	variables.mermaidEnabled = ( variables.siteConfig.mermaid ?: false ) ? true : false
+	variables.mathEnabled = ( variables.siteConfig.math ?: false ) ? true : false
+	variables.openapiEnabled = ( variables.siteConfig.openapi ?: false ) ? true : false
+	variables.imageGalleryEnabled = ( variables.siteConfig.imageGallery ?: false ) ? true : false
+	variables.contentBlocksEnabled = ( variables.siteConfig.cloud.contentBlocks ?: false ) ? true : false
+	variables.pageActionsEnabled = ( variables.siteConfig.pageActions ?: false ) ? true : false
+	variables.pageActionsPosition = variables.siteConfig.theme.options.pageActionsPosition ?: "top"
+	variables.accentColor = trim( variables.siteConfig.theme.options.accentColor ?: "" )
+	variables.accentColorDark = trim( variables.siteConfig.theme.options.accentColorDark ?: "" )
+	variables.navAccentLine = ( variables.siteConfig.theme.options.navAccentLine ?: true ) ? true : false
+	variables.navAccentLineColor = trim( variables.siteConfig.theme.options.navAccentLineColor ?: "" )
+	// BxOS: a page under docs/ is a manual page. It gets the manual's own sidebar (only the manual's chapters, numbered)
+	// and the bxos-docs body class; every other page keeps the whole site's nav.
+	variables.isDocsPage = left( variables.page.urlPath, 5 ) == "docs/" || variables.page.urlPath == "docs"
+	variables.docsNav = []
+	variables.docsHome = {}
+	// theme.options.contributorSections: the manual's folders for people who build BxOS; they are listed after the numbered chapters
+	variables.contributorSections = variables.siteConfig.theme.options.contributorSections ?: []
+	variables.contributorNav = []
+	for ( var topNode in variables.nav ) {
+		if ( left( topNode.url, 5 ) == "docs/" && topNode.children.len() ) {
+			variables.docsHome = topNode
+			for ( var chapterNode in topNode.children ) {
+				var section = listFirst( mid( chapterNode.url, 6, len( chapterNode.url ) ), "/." )
+				if ( arrayFindNoCase( variables.contributorSections, section ) ) {
+					variables.contributorNav.append( chapterNode )
+				} else {
+					variables.docsNav.append( chapterNode )
+				}
+			}
+			break
+		}
+	}
+</bx:script>
+<bx:output>
+<!doctype html>
+<html lang="#encodeForHTML( variables.currentLocale.len() ? variables.currentLocale : 'en' )#" dir="#encodeForHTML( variables.currentLocaleDir )#">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>#renderTitle()#</title>
+	<meta property="og:type" content="#encodeForHTML( len( trim( variables.page.ogType ?: '' ) ) ? variables.page.ogType : 'website' )#">
+	<meta property="og:site_name" content="#encodeForHTML( variables.siteConfig.name )#">
+	<meta property="og:title" content="#encodeForHTML( variables.page.title )#">
+
+	<!--- Open Graph and meta tags for SEO --->
+	#renderArticleMeta()#
+
+	<!--- Canonical URL --->
+	<bx:if len( variables.page.canonicalUrl )>
+		<link rel="canonical" href="#encodeForHTML( variables.page.canonicalUrl )#">
+	</bx:if>
+
+	<!--- Meta description and Open Graph description --->
+	<bx:if len( variables.ogDescription )>
+		<meta name="description" content="#encodeForHTML( variables.ogDescription )#">
+		<meta property="og:description" content="#encodeForHTML( variables.ogDescription )#">
+	</bx:if>
+
+	<!--- Open Graph image and Twitter card --->
+	<bx:if len( variables.ogImageUrl )>
+		<meta property="og:image" content="#absoluteUrl( resolveAssetUrl( variables.ogImageUrl ) )#">
+		<meta name="twitter:card" content="summary_large_image">
+	</bx:if>
+
+	<!--- Favicon --->
+	<bx:if len( variables.faviconUrl )>
+		<link rel="icon" href="#resolveAssetUrl( variables.faviconUrl )#">
+	</bx:if>
+
+	<!--- Theme color and accent color --->
+	<script>
+		( function () {
+			var configuredMode = "#variables.siteConfig.theme.options.colorMode ?: 'auto'#";
+			var stored = localStorage.getItem( "bxsites-theme" );
+			var prefersDark = window.matchMedia( "(prefers-color-scheme: dark)" ).matches;
+			var wantsDark = stored ? stored === "dark" : ( configuredMode === "dark" || ( configuredMode === "auto" && prefersDark ) );
+			if ( wantsDark ) {
+				document.documentElement.setAttribute( "data-theme", "dark" );
+			}
+		} )();
+	</script>
+
+	<!--- Base CSS and theme CSS --->
+	<link rel="stylesheet" href="#variables.basePath#assets/vendor/bootstrap/bootstrap.min.css">
+	<link rel="stylesheet" href="#variables.basePath#assets/vendor/highlight/github.min.css">
+	<link rel="stylesheet" href="#themeAssetUrl( 'style.css' )#">
+	<link rel="stylesheet" href="#themeAssetUrl( 'bxos.css' )#">
+
+	<!--- Extra CSS --->
+	#renderExtraCss( variables.siteConfig.extraCss ?: [] )#
+
+	<!--- Accent color CSS --->
+	<bx:if len( variables.accentColor ) or len( variables.accentColorDark )>
+		<style>
+			<!--- Light mode accent color --->
+			<bx:if len( variables.accentColor )>
+				:root {
+					--bxsites-accent: #variables.accentColor#;
+					--bxsites-link: #variables.accentColor#;
+					--bxsites-link-hover: color-mix( in srgb, #variables.accentColor# 85%, black );
+				}
+			</bx:if>
+			<!--- Dark mode accent color --->
+			<bx:if len( variables.accentColorDark )>
+				[data-theme="dark"] {
+					--bxsites-accent: #variables.accentColorDark#;
+					--bxsites-link: #variables.accentColorDark#;
+					--bxsites-link-hover: color-mix( in srgb, #variables.accentColorDark# 85%, white );
+				}
+			</bx:if>
+		</style>
+	</bx:if>
+
+	<!--- Sidebar sub-menu accent line (theme.options.navAccentLine, default on) --->
+	<bx:if variables.navAccentLine>
+		<style>
+			.bxsites-nav-nested {
+				border-inline-start: 2px solid #len( variables.navAccentLineColor ) ? variables.navAccentLineColor : 'var(--bxsites-accent, var(--bxsites-border))'#;
+				margin-inline-start: 0.2rem;
+				padding-inline-start: 0.85rem;
+			}
+		</style>
+	</bx:if>
+
+	<!--- Math CSS --->
+	<bx:if variables.mathEnabled>
+		<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+	</bx:if>
+
+	<!--- OpenAPI CSS --->
+	<bx:if variables.openapiEnabled>
+		<link rel="stylesheet" href="#variables.basePath#assets/vendor/swagger-ui/swagger-ui.css">
+	</bx:if>
+
+	<!--- Google Analytics --->
+	<bx:if variables.analyticsProvider == 'google'>
+		<script async src="https://www.googletagmanager.com/gtag/js?id=#encodeForHTML( variables.analyticsId )#"></script>
+		<script>
+			window.dataLayer = window.dataLayer || [];
+			function gtag(){dataLayer.push(arguments);}
+			gtag('js', new Date());
+			gtag('config', '#variables.analyticsId#');
+		</script>
+	</bx:if>
+
+	<!--- Local search CSS and JS --->
+	<bx:if variables.searchEnabled and variables.searchProviderName eq 'local'>
+		<script>window.__BXSITES_BASE_PATH__ = "#variables.basePath#";</script>
+		<script>window.__BXSITES_SEARCH_NO_RESULTS__ = "#encodeForJavaScript( variables.strings.searchNoResults )#";</script>
+		<script src="#variables.basePath#assets/vendor/minisearch/minisearch.js"></script>
+		<script src="#moduleAssetUrl( 'search.js' )#" defer></script>
+	</bx:if>
+
+	<!--- Algolia search CSS --->
+	<bx:if variables.searchEnabled and variables.searchProviderName eq 'algolia'>
+		<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@docsearch/css@3">
+	</bx:if>
+
+	<!--- Pagefind search CSS --->
+	<bx:if variables.searchEnabled and variables.searchProviderName eq 'pagefind'>
+		<link rel="stylesheet" href="#variables.basePath#pagefind/pagefind-ui.css">
+	</bx:if>
+<!--- Alpine JS --->
+	<script src="#variables.basePath#assets/vendor/alpine/cdn.min.js" defer></script>
+#renderSeoLinks()#
+#renderSlot( "head-extra" )#</head>
+
+<!--- Body --->
+<body
+	x-data="{ dark: document.documentElement.getAttribute( 'data-theme' ) === 'dark', navOpen: window.matchMedia( '(min-width: 992px)' ).matches ? ( localStorage.getItem( 'bxsites-nav-open' ) !== null ? localStorage.getItem( 'bxsites-nav-open' ) === 'true' : true ) : false }"
+	x-init="$watch( 'dark', v => { document.documentElement.setAttribute( 'data-theme', v ? 'dark' : 'light' ); localStorage.setItem( 'bxsites-theme', v ? 'dark' : 'light' ) } ); $watch( 'navOpen', v => { if ( window.matchMedia( '(min-width: 992px)' ).matches ) localStorage.setItem( 'bxsites-nav-open', v ) } )"
+	class="#variables.isDocsPage ? 'bxos-docs' : 'bxos-site'#">#renderSlot( "announcement-bar" )#
+	<!--- Navigation bar --->
+	#renderSlot( "header" )#
+
+	<!--- Main content and sidebar layout --->
+	<div class="container-fluid">
+		<!--- Sidebar and main content row --->
+		<div class="row" :class="{ 'bxsites-nav-collapsed' : !navOpen }">
+			<!--- Sidebar --->
+			<aside class="col-lg-3 col-xl-2 sidebar" id="bxsites-sidebar" x-show="navOpen" x-cloak>
+				<!--- Version switcher (moved above the nav tree, matching the
+					  "version dropdown above the menu" layout of most docs
+					  sites, rather than cluttering the top navbar) --->
+				<bx:if variables.versions.len() gt 1>
+					#renderVersionSwitcher( variables.versions, variables.currentVersion, 'form-select form-select-sm sidebar-version-switcher' )#
+				</bx:if>
+				<bx:if variables.isDocsPage and variables.docsNav.len()>
+					<div class="bxos-manual-head">
+						<span class="bxos-manual-head__label">The BxOS Manual</span>
+						<a class="bxos-manual-head__home#variables.page.urlPath == variables.docsHome.url ? ' active' : ''#" href="#bxsitesNavHref( variables.docsHome.url, variables.basePath )#">Welcome</a>
+					</div>
+					<div class="bxos-chapters">#renderNavList( variables.docsNav )#</div>
+					<bx:if variables.contributorNav.len()>
+						<div class="bxos-contributors">
+							<span class="bxos-manual-head__label">For contributors</span>
+							#renderNavList( variables.contributorNav )#
+						</div>
+					</bx:if>
+				<bx:else>
+					#renderNavList( variables.nav )#
+				</bx:if>
+				#renderSlot( "sidebar-bottom" )#
+				<a class="bxsites-powered-by" href="https://bxsites.io" target="_blank" rel="noopener noreferrer">
+					<img class="bxsites-powered-by__logo" src="#moduleAssetUrl( 'bxsites-logo.svg' )#" alt="" aria-hidden="true"> <span>Powered by BxSites</span>
+				</a>
+			</aside>
+
+			<!--- Main content --->
+			<main class="col-lg-9 #variables.mainContentClass# content">
+				<bx:include template="#variables.themeDir#/#variables.bodyFile#">
+			</main>
+
+			<!--- Table of contents sidebar --->
+			<bx:if variables.tocPosition == 'sticky' and variables.page.toc.len() gt 0>
+				<aside class="col-xl-2 toc-sidebar d-none d-xl-block">
+					#renderToc( variables.page.toc )#
+				</aside>
+			</bx:if>
+		</div>
+		<!--- End of sidebar and main content row --->
+	</div>
+	<!--- End of main content and sidebar layout --->
+
+	<!--- Footer --->
+	#renderSlot( "footer" )#
+
+	<!--- Scripts --->
+	<script src="#variables.basePath#assets/vendor/bootstrap/bootstrap.bundle.min.js"></script>
+	<script src="#variables.basePath#assets/vendor/highlight/highlight.min.js"></script>
+	<script src="#moduleAssetUrl( 'highlight-boxlang.js' )#"></script>
+	<script>hljs.highlightAll();</script>
+	<script src="#moduleAssetUrl( 'code-lines.js' )#"></script>
+	<script src="#moduleAssetUrl( 'copy-code.js' )#" defer></script>
+	<script src="#moduleAssetUrl( 'admonition-collapse.js' )#" defer></script>
+	<script src="#moduleAssetUrl( 'nav-toggle.js' )#" defer></script>
+	<script src="#moduleAssetUrl( 'toc-collapse.js' )#" defer></script>
+	<script src="#moduleAssetUrl( 'tabs.js' )#" defer></script>
+	<script src="#moduleAssetUrl( 'conditional-content-init.js' )#" defer></script>
+	<script src="#moduleAssetUrl( 'course-progress.js' )#" defer></script>
+	<script src="#moduleAssetUrl( 'prompt-init.js' )#" defer></script>
+	<script src="#moduleAssetUrl( 'contact-form-init.js' )#" defer></script>
+	<script src="#themeAssetUrl( 'bxos.js' )#" defer></script>
+
+	<!--- Page Actions --->
+	<bx:if variables.pageActionsEnabled>
+		<script src="#moduleAssetUrl( 'page-actions-init.js' )#" defer></script>
+	</bx:if>
+
+	<!--- Mermaid --->
+	<bx:if variables.mermaidEnabled>
+		<script src="#variables.basePath#assets/vendor/mermaid/mermaid.min.js"></script>
+		<script src="#moduleAssetUrl( 'mermaid-init.js' )#"></script>
+	</bx:if>
+
+	<!--- Math --->
+	<bx:if variables.mathEnabled>
+		<script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+		<script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
+		<script src="#moduleAssetUrl( 'math-init.js' )#"></script>
+	</bx:if>
+
+	<!--- OpenAPI --->
+	<bx:if variables.openapiEnabled>
+		<script src="#variables.basePath#assets/vendor/swagger-ui/swagger-ui-bundle.js"></script>
+		<script src="#moduleAssetUrl( 'openapi-init.js' )#"></script>
+	</bx:if>
+
+	<!--- Image Gallery --->
+	<bx:if variables.imageGalleryEnabled>
+		<script src="#moduleAssetUrl( 'image-gallery-init.js' )#" defer></script>
+	</bx:if>
+
+	<!--- Cloud Content Blocks --->
+	<bx:if variables.contentBlocksEnabled>
+		<script src="#moduleAssetUrl( 'cloud-content-init.js' )#" defer></script>
+	</bx:if>
+
+	<!--- Search (Algolia) --->
+	<bx:if variables.searchEnabled and variables.searchProviderName eq 'algolia'>
+		<script src="https://cdn.jsdelivr.net/npm/@docsearch/js@3"></script>
+		<script>
+			document.addEventListener( "DOMContentLoaded", function () {
+				docsearch( {
+					container : "##bxsites-search-algolia",
+					appId     : "#encodeForJavaScript( variables.searchAlgolia.appId ?: '' )#",
+					apiKey    : "#encodeForJavaScript( variables.searchAlgolia.apiKey ?: '' )#",
+					indexName : "#encodeForJavaScript( variables.searchAlgolia.indexName ?: '' )#",
+					insights  : #( variables.searchAlgolia.insights ?: false ) ? "true" : "false"#
+				} );
+			} );
+		</script>
+	</bx:if>
+
+	<!--- Search (Pagefind) --->
+	<bx:if variables.searchEnabled and variables.searchProviderName eq 'pagefind'>
+		<script src="#variables.basePath#pagefind/pagefind-ui.js"></script>
+		<script>
+			document.addEventListener( "DOMContentLoaded", function () {
+				new PagefindUI( { element : "##bxsites-search-pagefind", showSubResults : true } );
+
+				// Cmd/Ctrl+K - same convention as the local/algolia providers;
+				// PagefindUI doesn't bind this itself, so wire it up here.
+				document.addEventListener( "keydown", function ( evt ) {
+					if ( !( evt.ctrlKey || evt.metaKey ) || evt.key.toLowerCase() !== "k" ) {
+						return;
+					}
+					var input = document.querySelector( "##bxsites-search-pagefind input" );
+					if ( input ) {
+						evt.preventDefault();
+						input.focus();
+					}
+				} );
+			} );
+		</script>
+	</bx:if>
+
+	<!--- Extra JS --->
+	#renderExtraJs( variables.siteConfig.extraJs ?: [] )#
+</body>
+</html>
+</bx:output>

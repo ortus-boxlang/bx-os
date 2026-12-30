@@ -1,10 +1,10 @@
 ---
-title: AI on your machine
+title: AI and Boxy
 order: 50
 summary: Coding agents, local models, your own BoxLang agents, MCP tools and a clear view of what leaves your machine.
 ---
 
-# AI on your machine
+# AI and Boxy
 
 BxOS installs the AI tools you use, runs models on your own hardware, and shows what each tool sends out. Keys stay in your keyring.
 

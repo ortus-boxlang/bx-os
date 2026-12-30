@@ -1,10 +1,10 @@
 ---
-title: Customize
+title: Make it yours
 order: 30
 summary: Make the desktop yours, from picking a theme to owning your config files.
 ---
 
-# Customize
+# Make it yours
 
 Start with the first step and stop whenever it looks right. Each step goes a little deeper than the one before.
 
