@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # `bxos security firewall|profile|exposure|traffic` with a fake firewall-cmd, nmcli, ss, ps, sudo, pacman and systemctl. Usage: security-firewall-test.sh BINARY
 . "$(dirname "$0")/lib/harness.sh"
-mkdir -p "$tmp/bin" "$tmp/fw" "$tmp/home/.config"; export LOG="$tmp/log"; : > "$LOG"
+mkdir -p "$tmp/bin" "$tmp/fw" "$tmp/home/.config" "$tmp/sysd"; export LOG="$tmp/log"; : > "$LOG"
 stub_sudo_log
 stub bxos 'echo "bxos $*" >> "$LOG"'
 stub_id
@@ -66,7 +66,7 @@ esac
 FAKE
 stub ps 'printf "  500 root 3600 /usr/bin/cupsd -l\n  611 root 3600 /usr/bin/sshd -D\n 9921 dev 600 node vite\n 7000 dev 60 java -jar x\n12044 dev 60 java app\n"'
 chmod +x "$tmp/bin"/*
-run() { env HOME="$tmp/home" USER=dev PATH="$tmp/bin:${FWDIR-$tmp/fw}:$PATH" LOG="$LOG" FW_RUNNING="${FW_RUNNING:-1}" FW_DENY="${FW_DENY:-0}" BXOS_FIREWALLD_DIR="$tmp/etcfw" BXOS_FIREWALLD_LIB_DIR="$tmp/libfw" UFW="${UFW:-3}" NOCONN="${NOCONN:-0}" XDG_RUNTIME_DIR="$tmp/run" "$@"; }
+run() { env BXOS_SYSTEMD_RUN_DIR="${SYSD_DIR:-$tmp/sysd}" HOME="$tmp/home" USER=dev PATH="$tmp/bin:${FWDIR-$tmp/fw}:$PATH" LOG="$LOG" FW_RUNNING="${FW_RUNNING:-1}" FW_DENY="${FW_DENY:-0}" BXOS_FIREWALLD_DIR="$tmp/etcfw" BXOS_FIREWALLD_LIB_DIR="$tmp/libfw" UFW="${UFW:-3}" NOCONN="${NOCONN:-0}" XDG_RUNTIME_DIR="$tmp/run" "$@"; }
 has() { grep -qF -- "$1" "$LOG"; }
 mutated() { grep -qE 'sudo |nmcli connection (modify|up)|pacman -S|bxos install' "$LOG"; }
 events="$tmp/home/.local/state/bxos/security-events.jsonl"
@@ -101,6 +101,10 @@ FWDIR="$tmp/none" UFW=0 run "$binary" security firewall on --dry-run | grep -q '
 : > "$LOG"; FWDIR="$tmp/none" UFW=0 run "$binary" security firewall on --yes >/dev/null
 has 'bxos install firewalld --yes' || fail "on installs firewalld: $(cat "$LOG")"
 has 'sudo systemctl disable --now ufw.service' || fail 'on turns ufw off'
+# in a chroot (no /run/systemd/system) is-active can exit 0 for anything: ufw is not taken for active there
+: > "$LOG"; FWDIR="$tmp/none" UFW=0 SYSD_DIR="$tmp/no-systemd" run "$binary" security firewall on --yes >/dev/null
+! has 'disable --now ufw.service' && has 'sudo systemctl enable --now firewalld.service' || fail 'in a chroot, on leaves ufw alone'
+SYSD_DIR="$tmp/no-systemd" UFW=0 run "$binary" security firewall status --json | jq -e '.data.ufw_active | not' >/dev/null || fail 'in a chroot, status does not report ufw active'
 has 'sudo systemctl enable --now firewalld.service' || fail 'on enables firewalld'
 [[ "$(grep -n 'disable --now ufw.service' "$LOG" | head -n 1 | cut -d: -f1)" -lt "$(grep -n 'enable --now firewalld' "$LOG" | head -n 1 | cut -d: -f1)" ]] || fail 'ufw goes off before firewalld starts'
 jq -e 'select(.kind == "firewall.on" and .source == "firewall")' "$events" >/dev/null || fail 'on is logged'
