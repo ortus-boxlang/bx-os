@@ -1,0 +1,171 @@
+/**
+ * One client of the channels: what it listens to, and the messages waiting to be sent to it.
+ *
+ * Every channel has its own outgoing queue, and one writer takes a message from each channel in turn. So a slow client never holds up the bus or
+ * another client, and a noisy channel never pushes out the messages of a quiet one.
+ */
+class {
+
+	/**
+	 * Creates a connection and starts its writer.
+	 *
+	 * @param out The Java output stream of the client.
+	 *
+	 * @return The connection.
+	 */
+	function init( out ) {
+		variables.out = arguments.out;
+		variables.limit = 256;
+		variables.partSize = 0;
+		variables.queues = createObject( "java", "java.util.concurrent.ConcurrentHashMap" ).init();
+		variables.ready = createObject( "java", "java.util.concurrent.Semaphore" ).init( javaCast( "int", 0 ) );
+		variables.patterns = createObject( "java", "java.util.concurrent.CopyOnWriteArraySet" ).init();
+		variables.dropped = createObject( "java", "java.util.concurrent.atomic.AtomicLong" ).init( 0 );
+		variables.working = createObject( "java", "java.util.concurrent.atomic.AtomicLong" ).init( 0 );
+		variables.waiting = createObject( "java", "java.util.concurrent.atomic.AtomicLong" ).init( 0 );
+		variables.open = true;
+		asyncRun( () => write(), "io-tasks" );
+		return this;
+	}
+
+	/**
+	 * Starts listening to channels.
+	 *
+	 * @param pattern A channel name, or a beginning followed by * (interface:weather:*).
+	 */
+	function subscribe( pattern ) {
+		variables.patterns.add( toString( arguments.pattern ) );
+	}
+
+	/**
+	 * Stops listening.
+	 *
+	 * @param pattern The text given to subscribe().
+	 */
+	function unsubscribe( pattern ) {
+		variables.patterns.remove( toString( arguments.pattern ) );
+	}
+
+	/**
+	 * Sets how long a line may get before it is sent in parts.
+	 *
+	 * @param size The most characters, or 0 to never cut.
+	 */
+	function setPartSize( size ) {
+		variables.partSize = max( 0, int( arguments.size ) );
+	}
+
+	/**
+	 * Says whether this client listens to a channel.
+	 *
+	 * @param channel The channel name.
+	 *
+	 * @return True when it does.
+	 */
+	function wants( channel ) {
+		for ( var pattern in variables.patterns ) {
+			if ( pattern == arguments.channel ) return true;
+			if ( right( pattern, 1 ) == "*" && arguments.channel.startsWith( pattern.substring( 0, pattern.length() - 1 ) ) ) return true;
+		}
+		return false;
+	}
+
+	/**
+	 * Puts a message in the outgoing queue of its channel. A full queue loses its oldest message, so the newest state always arrives.
+	 *
+	 * @param message The Message.
+	 */
+	function deliver( message ) {
+		if ( !variables.open ) return;
+		var fresh = createObject( "java", "java.util.concurrent.LinkedBlockingDeque" ).init( javaCast( "int", variables.limit ) );
+		var queue = variables.queues.putIfAbsent( arguments.message.getChannel(), fresh ) ?: fresh;
+		variables.waiting.incrementAndGet();
+		while ( !queue.offerLast( arguments.message ) ) {
+			if ( !isNull( queue.pollFirst() ) ) {
+				variables.dropped.incrementAndGet();
+				variables.waiting.decrementAndGet();
+			}
+		}
+		variables.ready.release();
+	}
+
+	/**
+	 * Sends the waiting messages, one per channel in turn, until the connection closes or the client is gone.
+	 */
+	private function write() {
+		try {
+			while ( variables.open ) {
+				if ( !variables.ready.tryAcquire( javaCast( "long", 1 ), createObject( "java", "java.util.concurrent.TimeUnit" ).SECONDS ) ) continue;
+				variables.ready.drainPermits();
+				var sent = true;
+				while ( sent ) {
+					sent = false;
+					for ( var channel in variables.queues.keySet().toArray() ) {
+						var next = variables.queues.get( channel ).pollFirst();
+						if ( isNull( next ) ) continue;
+						try {
+							for ( var line in next.toLines( variables.partSize ) ) variables.out.write( ( line & char( 10 ) ).getBytes( "UTF-8" ) );
+						} finally {
+							variables.waiting.decrementAndGet();
+						}
+						sent = true;
+					}
+				}
+				variables.out.flush();
+			}
+		} catch ( any e ) {
+			variables.open = false;
+		}
+	}
+
+	/**
+	 * Says that work for a message of this client began. finish() ends it.
+	 */
+	function begin() {
+		variables.working.incrementAndGet();
+	}
+
+	/**
+	 * Says that work for a message of this client ended.
+	 */
+	function finish() {
+		variables.working.decrementAndGet();
+	}
+
+	/**
+	 * Waits until everything this client asked for is done and sent. A client that sends one message and closes its side still gets its answer.
+	 *
+	 * @param milliseconds The longest wait.
+	 */
+	function settle( milliseconds ) {
+		var until = getTickCount() + arguments.milliseconds;
+		while ( variables.open && getTickCount() < until && ( variables.working.get() > 0 || variables.waiting.get() > 0 ) ) sleep( 5 );
+	}
+
+	/**
+	 * Says whether the client is still there.
+	 *
+	 * @return True until close(), or until writing to it failed.
+	 */
+	function isOpen() {
+		return variables.open;
+	}
+
+	/**
+	 * Closes the connection. The writer ends.
+	 */
+	function close() {
+		variables.open = false;
+		variables.ready.release();
+	}
+
+	/**
+	 * How many messages this client lost because it read too slowly.
+	 *
+	 * @return The number.
+	 */
+	function getDropped() {
+		return variables.dropped.get();
+	}
+
+}

@@ -1,0 +1,168 @@
+/**
+ * A named queue of jobs with its own workers.
+ *
+ * One worker keeps strict order: every channel has such a queue. More workers run jobs side by side. A full queue refuses a job and never makes the
+ * caller wait. Jobs live in memory only.
+ */
+class {
+
+	/**
+	 * Creates the queue and starts its workers.
+	 *
+	 * @param name The queue's name, for messages.
+	 * @param options workers (default 1, at most 8), limit (waiting jobs, default 1000), timeLimit (milliseconds a job may take, 0 for no limit),
+	 * onProblem( message, code, text ) for a job that failed or took too long, onStuck( message ) for a job that ignored its interruption.
+	 *
+	 * @return The queue.
+	 */
+	function init( name, options = {} ) {
+		variables.name = arguments.name;
+		variables.workers = max( 1, min( 8, int( arguments.options.workers ?: 1 ) ) );
+		variables.limit = max( 1, int( arguments.options.limit ?: 1000 ) );
+		variables.timeLimit = arguments.options.timeLimit ?: 0;
+		variables.onProblem = arguments.options.onProblem ?: "";
+		variables.onStuck = arguments.options.onStuck ?: "";
+		variables.line = createObject( "java", "java.util.concurrent.LinkedBlockingQueue" ).init( javaCast( "int", variables.limit ) );
+		variables.running = createObject( "java", "java.util.concurrent.ConcurrentHashMap" ).init();
+		variables.threads = createObject( "java", "java.util.concurrent.ConcurrentHashMap" ).init();
+		variables.closed = false;
+		for ( var i = 1; i <= variables.workers; i++ ) startWorker( i );
+		return this;
+	}
+
+	/**
+	 * Adds a job.
+	 *
+	 * @param job The function to run; it gets the message.
+	 * @param message The Message the job is about.
+	 *
+	 * @return False when the queue is full or closed.
+	 */
+	function offer( job, message ) {
+		if ( variables.closed ) return false;
+		var sender = arguments.message.getSender();
+		if ( isObject( sender ) ) sender.begin();
+		if ( variables.line.offer( { job: arguments.job, message: arguments.message } ) ) return true;
+		if ( isObject( sender ) ) sender.finish();
+		return false;
+	}
+
+	/**
+	 * Starts one worker on its own virtual thread.
+	 *
+	 * @param number The worker's number.
+	 */
+	private function startWorker( number ) {
+		var worker = arguments.number;
+		asyncRun( () => {
+			var Thread = createObject( "java", "java.lang.Thread" );
+			variables.threads.put( worker, Thread.currentThread() );
+			while ( !variables.closed ) {
+				try {
+					work( worker, variables.line.take() );
+				} catch ( any e ) {
+					// an interruption that arrived between two jobs
+				}
+				Thread.interrupted();
+			}
+			variables.threads.remove( worker );
+		}, "io-tasks" );
+	}
+
+	/**
+	 * Runs one job, and reports it when it fails or was interrupted for taking too long.
+	 *
+	 * @param worker The worker's number.
+	 * @param item { job, message }.
+	 */
+	private function work( worker, item ) {
+		var run = { message: arguments.item.message, since: getTickCount(), interrupted: false, stuck: false };
+		variables.running.put( arguments.worker, run );
+		var code = "";
+		var text = "";
+		try {
+			arguments.item.job( arguments.item.message );
+		} catch ( any e ) {
+			code = "failed";
+			text = len( e.message ?: "" ) ? e.message : "it failed without a message";
+		} finally {
+			variables.running.remove( arguments.worker );
+		}
+		createObject( "java", "java.lang.Thread" ).interrupted();
+		if ( run.interrupted ) {
+			code = "too-slow";
+			text = "it took more than " & numberFormat( variables.timeLimit / 1000, "0.##" ) & " seconds";
+		}
+		try {
+			if ( len( code ) ) report( arguments.item.message, code, text );
+		} finally {
+			if ( isObject( arguments.item.message.getSender() ) ) arguments.item.message.getSender().finish();
+		}
+	}
+
+	/**
+	 * Tells about a job that did not end well: through onProblem, or to the sender of the message.
+	 *
+	 * @param message The Message.
+	 * @param code failed or too-slow.
+	 * @param text What went wrong.
+	 */
+	private function report( message, code, text ) {
+		if ( isSimpleValue( variables.onProblem ) ) arguments.message.refuse( arguments.code, arguments.text );
+		else variables.onProblem( arguments.message, arguments.code, arguments.text );
+	}
+
+	/**
+	 * Interrupts the jobs that take longer than timeLimit. A job that still runs a timeLimit later is reported once through onStuck. Channels calls
+	 * this a few times a second.
+	 */
+	function watch() {
+		if ( variables.timeLimit < 1 ) return;
+		for ( var worker in variables.running.keySet().toArray() ) {
+			var run = variables.running.get( worker );
+			if ( isNull( run ) ) continue;
+			var spent = getTickCount() - run.since;
+			if ( spent > variables.timeLimit && !run.interrupted ) {
+				run.interrupted = true;
+				var thread = variables.threads.get( worker );
+				if ( !isNull( thread ) ) thread.interrupt();
+			} else if ( spent > variables.timeLimit * 2 && !run.stuck ) {
+				run.stuck = true;
+				if ( !isSimpleValue( variables.onStuck ) ) variables.onStuck( run.message );
+			}
+		}
+	}
+
+	/**
+	 * How many jobs wait.
+	 *
+	 * @return The number, without the ones running now.
+	 */
+	function size() {
+		return variables.line.size();
+	}
+
+	/**
+	 * Says whether nothing waits and nothing runs.
+	 *
+	 * @return True when idle.
+	 */
+	function isIdle() {
+		return variables.line.isEmpty() && variables.running.isEmpty();
+	}
+
+	/**
+	 * Stops the workers and forgets the waiting jobs.
+	 */
+	function close() {
+		variables.closed = true;
+		var rest = variables.line.poll();
+		while ( !isNull( rest ) ) {
+			if ( isObject( rest.message.getSender() ) ) rest.message.getSender().finish();
+			rest = variables.line.poll();
+		}
+		var current = createObject( "java", "java.lang.Thread" ).currentThread();
+		for ( var thread in variables.threads.values().toArray() ) if ( !thread.equals( current ) ) thread.interrupt();
+	}
+
+}

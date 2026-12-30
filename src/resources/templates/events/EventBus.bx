@@ -10,6 +10,7 @@
  *        {"op":"since","id":N,"kind":K}                  the events after id N (kind optional, may end in .*)
  *        {"op":"tail","since":N,"kind":K}                keeps the connection open and writes each new event as one JSON line
  *        {"op":"status"}  {"op":"reload"}                the state of the sources and hooks; re-read events.json and hooks.json
+ *      A client whose first line has a `channel` and no `op` speaks in channels instead (bxos.channels.Channels): one connection, many named channels;
  *   3. watches the system, one virtual thread per source, each restarting itself after a failure: hyprland (window, workspace and monitor events from the
  *      compositor socket), udev (USB, disks, power, displays), files (new files in the watched folders) and dbus (sleep, wake, network);
  *   4. runs the hooks (hooks.json): when an event matches a hook's kind the command runs with the event as JSON on stdin and in BXOS_EVENT.
@@ -38,6 +39,7 @@ class {
 		variables.settings = { sources: { hyprland: true, udev: true, files: true, dbus: true, cache: true }, watch: [], reactions: true };
 		variables.lowBattery = false;
 		variables.startedAt = epoch();
+		variables.channels = new bxos.channels.Channels();
 		return this;
 	}
 
@@ -60,6 +62,15 @@ class {
 			var line = dateTimeFormat( now(), "yyyy-MM-dd HH:nn:ss.SSS" ) & " [" & arguments.level & "] [bxos] events: " & arguments.text & char( 10 );
 			Files.write( file, line.getBytes( "UTF-8" ), [ Option.CREATE, Option.APPEND ] );
 		} catch ( any e ) {}
+	}
+
+	/**
+	 * The named channels of the bus.
+	 *
+	 * @return The bxos.channels.Channels.
+	 */
+	function getChannels() {
+		return variables.channels;
 	}
 
 	// ---- small helpers ----
@@ -152,6 +163,7 @@ class {
 			if ( !matches( s.kind, e.kind ) ) continue;
 			try { writeLine( s.out, line ); } catch ( any err ) { variables.subs.remove( s ); }
 		}
+		variables.channels.publish( "system", e.kind, { "identifier": e.id, "text": e.text, "details": e.data }, e.source );
 		runHooks( e );
 		return e;
 	}
@@ -347,8 +359,10 @@ class {
 				writeLine( out, jsonSerialize( { ok: false, error: "send one JSON line" } ) );
 			} else {
 				var req = jsonDeserialize( line );
-				var op = req.op ?: "";
-				if ( op == "tail" ) {
+				var op = isStruct( req ) ? req.op ?: "" : "";
+				if ( isStruct( req ) && !len( op ) && structKeyExists( req, "channel" ) ) {
+					variables.channels.serve( line, reader, out );
+				} else if ( op == "tail" ) {
 					var sub = { out: out, kind: req.kind ?: "" };
 					for ( var e in since( val( req.since ?: variables.seq.get() ), req.kind ?: "" ) ) writeLine( out, jsonSerialize( e ) );
 					variables.subs.add( sub );
@@ -394,7 +408,7 @@ class {
 	/**
 	 * The state of the bus.
 	 *
-	 * @return A struct: ok, pid, uptime, events (the last id), cached (objects in the cache), tails, sources (state and count per source), hooks.
+	 * @return A struct: ok, pid, uptime, events (the last id), cached (objects in the cache), tails, sources (state and count per source), hooks, channels (see Channels.status).
 	 */
 	function status() {
 		var src = {};
@@ -407,7 +421,7 @@ class {
 		}
 		return {
 			ok: true, running: true, uptime: epoch() - variables.startedAt, events: variables.seq.get(), cached: variables.cache.getSize(),
-			tails: variables.subs.size(), sources: src, announce: variables.counts.getOrDefault( "announce", 0 ), hooks: variables.hooks.len()
+			tails: variables.subs.size(), sources: src, announce: variables.counts.getOrDefault( "announce", 0 ), hooks: variables.hooks.len(), channels: variables.channels.status()
 		};
 	}
 
@@ -818,6 +832,7 @@ class {
 	function stop() {
 		for ( var name in variables.stops.keySet().toArray() ) variables.stops.get( name ).set( true );
 		try { variables.listener.close(); } catch ( any e ) {}
+		variables.channels.stop();
 		if ( fileExists( variables.paths.socket ) ) try { fileDelete( variables.paths.socket ); } catch ( any e2 ) {}
 	}
 }
