@@ -262,6 +262,9 @@ need_manifest() {  # for modes that cannot work without it
 
 # ---- Read-only inspection (used by --check and --plan; never changes the system) ----
 BIN_DIR="${BXOS_BIN_DIR:-/usr/local/bin}"
+# core_edition_flag: " --edition=try" for the Try image factory (BXOS_EDITION=try), so the core profile leaves out the apps the catalog
+# marks "image": false (Dolphin is in the core profile); nothing otherwise
+core_edition_flag() { if [[ "${BXOS_EDITION:-}" == try ]]; then printf ' %s' --edition=try; fi; }
 BVM_HOME="${BVM_HOME:-$HOME/.bvm}"
 MVM_HOME="${MVM_HOME:-$HOME/.mvm}"
 probe_path="$BVM_HOME/bin:$BVM_HOME/current/bin:$MVM_HOME/bin:$HOME/.cargo/bin:$BIN_DIR:$PATH"
@@ -574,7 +577,7 @@ if [[ "$mode" == full ]]; then
 	if (( ! dry && ! disk_ok && ${#steps[@]} )); then
 		echo "Not enough free disk space: ${free_gb} GB free in $HOME, need $FULL_FREE_GB GB for the whole install. Nothing was changed." >&2; exit 1
 	fi
-	echo "Last: bxos profile-install core --yes installs the core apps with pacman (a re-run installs nothing that is already there)."
+	echo "Last: bxos profile-install core --yes$(core_edition_flag) installs the core apps with pacman (a re-run installs nothing that is already there)."
 	if (( dry )); then echo "Dry run: nothing was changed."; exit 0; fi
 	if (( ! yes )); then
 		if is_interactive; then
@@ -621,7 +624,8 @@ if [[ "$mode" == --core ]]; then
 	[[ "$(id -u)" != 0 ]] || { echo "Run as a regular user; sudo is used only for pacman steps" >&2; exit 1; }
 	core_bin="$BIN_DIR/bxos"
 	[[ -x "$core_bin" ]] || { echo "bxos is not installed at $core_bin (run install.sh binary --yes first)" >&2; exit 1; }
-	exec "$core_bin" profile-install core --yes
+	# shellcheck disable=SC2046 # core_edition_flag prints one word or nothing
+	exec "$core_bin" profile-install core --yes $(core_edition_flag)
 fi
 
 if [[ "$mode" == --install-toolchains ]]; then
