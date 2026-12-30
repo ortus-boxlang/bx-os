@@ -678,29 +678,49 @@ phase_screens() {
 	[[ -n "$cmd" ]] || cmd="uwsm start -e -D Hyprland hyprland.desktop"
 	[[ -f "$mnt/etc/greetd/config.toml" ]] || { echo "screens: no /etc/greetd/config.toml" >&2; exit 1; }
 	grep -q '^\[initial_session\]' "$mnt/etc/greetd/config.toml" || printf '\n[initial_session]\ncommand = "%s"\nuser = "sam"\n' "$cmd" >> "$mnt/etc/greetd/config.toml"
-	# after Setup, a tour opens each Security center page in turn (screens.py keeps a picture of each and security.mp4)
+	# after Setup, a tour opens each Security center page in turn (screens.py takes a picture of each when the tour says so, and security.mp4)
 	install -d "$mnt/etc/systemd/user/graphical-session.target.wants" "$mnt/usr/local/bin"
 	cat > "$mnt/usr/local/bin/bxos-ci-tour" <<-'T'
 	#!/bin/bash
-	# CI only: waits for Setup to finish (welcome-done, or 30 minutes: a Setup run with a failed step writes no marker), then opens each
-	# Security center page for 12 seconds
-	m="$HOME/.local/state/bxos/welcome-done"
-	for _ in $(seq 1 360); do [[ -e $m ]] && break; sleep 5; done
-	sleep 20
+	# CI only: waits for Setup to finish (welcome-done, or 30 minutes: a Setup run with a failed step writes no marker), logging how its final
+	# run goes every 30 seconds, then opens each Security center page. After 25 seconds on a page it logs "shot: PAGE" and keeps the page open
+	# 5 seconds more: screens.py reads that line in the serial log and takes the picture then.
 	export PATH="$HOME/.local/bin:/usr/local/bin:$PATH"
-	# how long each Security center read takes on this machine (in the serial log through the journal)
+	say() { logger -t bxos-ci-tour "$*"; }
+	# Setup's final run writes its step lines to apply.jsonl in the plugin's data folder, then reopens the panel (a reload closes it)
+	setup_state() {
+		local a shells
+		shells=$(pgrep -c -f 'noctalia|quickshell' || true)
+		a=$(find "$HOME/.local" "$HOME/.config" -name apply.jsonl -path '*setup*' 2>/dev/null | head -n 1)
+		if [[ -n $a ]]; then
+			say "setup: shell processes ${shells:-0}, apply.jsonl $(wc -l < "$a") lines, last: $(tail -n 1 "$a" | tr -d '\r' | cut -c1-200)"
+		else
+			say "setup: shell processes ${shells:-0}, no apply.jsonl"
+		fi
+	}
+	m="$HOME/.local/state/bxos/welcome-done"
+	for i in $(seq 1 360); do
+		[[ -e $m ]] && break
+		(( i % 6 == 0 )) && setup_state
+		sleep 5
+	done
+	if [[ -e $m ]]; then say "setup: done"; else setup_state; say "setup: no welcome-done after 30 minutes"; fi
+	sleep 20
+	# how long each Security center read takes on this machine
 	for c in "security overview" "security firewall status" "security exposure" "security baseline" "security disk status"; do
 		s=$(date +%s%N); bxos $c --json >/dev/null 2>&1; e=$?
-		logger -t bxos-ci-tour "time: bxos $c took $(( ($(date +%s%N) - s) / 1000000 )) ms, exit $e"
+		say "time: bxos $c took $(( ($(date +%s%N) - s) / 1000000 )) ms, exit $e"
 	done
 	for p in overview profiles firewall guard agents traffic exposure disk malware vpn signin secrets privacy vulns policy timeline compliance; do
-		logger -t bxos-ci-tour "page: $p"
-		noctalia msg panel-open bxos/security:panel "$p" || logger -t bxos-ci-tour "page: $p did not open"
-		sleep 12
+		say "page: $p"
+		noctalia msg panel-open bxos/security:panel "$p" >/dev/null 2>&1 || say "page: $p did not open"
+		sleep 25
+		say "shot: $p"
+		sleep 5
 		noctalia msg panel-toggle bxos/security:panel >/dev/null 2>&1 || true
 		sleep 3
 	done
-	logger -t bxos-ci-tour "done"
+	say "done"
 	T
 	chmod 755 "$mnt/usr/local/bin/bxos-ci-tour"
 	# the installs on first use (screens.py runs it as root after the tour)
