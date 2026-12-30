@@ -191,12 +191,21 @@ function ELEMENTS.button(p, kids, click, key)
 	return kit.pill(key, kit.str(p.icon) ~= "" and p.icon or nil, kit.str(p.text), click, style)
 end
 
+-- Noctalia keeps the text of a field that has the focus, whatever we draw. When the plugin changed the text itself (a form that is emptied after
+-- Enter), the field gets a new key: Noctalia then makes a new field, with the plugin's text and the focus.
+local function fieldKey(properties, key, context)
+	local changes = context.fields and context.fields[properties.bind or ""] or 0
+	return (properties.bind or key) .. (changes > 0 and "-" .. changes or ""), changes > 0
+end
+
 function ELEMENTS.input(p, kids, click, key, context)
-	return ui.input({ key = p.bind or key, value = kit.str(p.value), placeholder = kit.str(p.hint), fontSize = 13, enabled = not p.disabled, onChange = changeOf(p, context), onSubmit = click })
+	local name, focus = fieldKey(p, key, context)
+	return ui.input({ key = name, focus = focus, value = kit.str(p.value), placeholder = kit.str(p.hint), fontSize = 13, enabled = not p.disabled, onChange = changeOf(p, context), onSubmit = click })
 end
 
 function ELEMENTS.search(p, kids, click, key, context)
-	return kit.searchRow({ key = p.bind or key, value = p.value, placeholder = p.hint, fontSize = 14, radius = 14, fill = "on_surface/0.06", onChange = changeOf(p, context), onSubmit = click or function() end })
+	local name = fieldKey(p, key, context)
+	return kit.searchRow({ key = name, value = p.value, placeholder = p.hint, fontSize = 14, radius = 14, fill = "on_surface/0.06", onChange = changeOf(p, context), onSubmit = click or function() end })
 end
 
 function ELEMENTS.toggle(p, kids, click, key, context)
@@ -373,7 +382,26 @@ local function connect(options)
 	local typed = {}
 	local parts = {}
 	local tree = nil
-	local self = {}
+	-- the last text sent for each field, and how often the plugin put another text in its place
+	local sent = {}
+	local self = { fields = {} }
+
+	local function noteFields(node)
+		local bind = node.properties and node.properties.bind
+		if bind ~= nil and (node.element == "input" or node.element == "search") then
+			local isTyping = false
+			for _, change in ipairs(typed) do
+				isTyping = isTyping or change.name == bind
+			end
+			if sent[bind] ~= nil and not isTyping and kit.str(node.properties.value) ~= sent[bind] then
+				self.fields[bind] = (self.fields[bind] or 0) + 1
+				sent[bind] = nil
+			end
+		end
+		for _, child in ipairs(node.children or {}) do
+			noteFields(child)
+		end
+	end
 
 	local function flush()
 		if writing or pipe == nil or #outbox == 0 then
@@ -409,6 +437,9 @@ local function connect(options)
 	end
 
 	function self.send(type, data)
+		if type == "change" then
+			sent[data.name] = kit.str(data.value)
+		end
 		if type == "change" and isWaiting() then
 			for index, change in ipairs(typed) do
 				if change.name == data.name then
@@ -490,6 +521,7 @@ local function connect(options)
 			options.show(tree, kit.str(message.data.message))
 		else
 			tree = message.data.content
+			noteFields(tree)
 			options.show(tree, nil)
 		end
 		if #typed > 0 and waiting == nil then
@@ -588,6 +620,7 @@ function M.panel(options)
 		end,
 		show = show,
 	})
+	context.fields = client.fields
 
 	return {
 		open = function()

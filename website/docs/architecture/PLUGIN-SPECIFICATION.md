@@ -6,7 +6,7 @@ summary: How BxOS plugins look, run, talk to BxOS and get reviewed. The author g
 
 # BxOS plugin specification
 
-Status: draft 2, 2026-12-30. The decisions in section 18 are agreed with the owner. Nothing here is built yet, except where a section says **proven**: that part ran in the spike on the branch `spike-plugins`.
+Status: release 1 is built, 2026-12-30. The decisions in section 18 are agreed with the owner. **Proven** marks what the first spike tried; section 19 says what is tested now and what is not. Authors start with [Write a plugin](../developer/plugins.md).
 
 ## 1. What this is
 
@@ -57,8 +57,8 @@ class extends="bxos.plugins.BaseWidget" {
  (draws)            (translates)       (channels)            event bus, plugin host, your plugins
 ```
 
-- Plugins run on the BoxLang runtime inside `bxos-scheduler.service`, beside the event bus. There is no second service. **Proven** with a copy of the event bus; not yet inside the real service.
-- The service is optional today. Enabling the first plugin includes installing it in the plan.
+- Plugins run on the BoxLang runtime inside `bxos-scheduler.service`, beside the event bus. There is no second service.
+- The service is optional today. Without it `bxos plugins enable` stops and names the command that installs it.
 - A plugin returns a description of what to show. The shell adapter draws it and sends clicks back.
 - The adapter is the only code that knows the shell.
 
@@ -208,6 +208,8 @@ class extends="bxos.plugins.BasePanel" {
 - One view has one `state`. The same panel on two screens shows the same thing.
 - Clicks, typing and events for one view run one after another, in order. A view never needs a lock. **Proven.**
 - A function starting with `$`, and anything `BaseView` defines, cannot be called by a click.
+- A widget may set `variables.refreshSeconds`. The host then runs `load()` and draws again that often, while somebody looks at it.
+- `onClick` on an input runs when Enter is pressed. When the plugin changes the text of a field itself, the field shows it and keeps the focus.
 - Panels set their size with `variables.size = "small" | "medium" | "large"`, and may set `variables.placement = "center" | "bar"`.
 
 ## 8. Interface elements
@@ -225,9 +227,8 @@ Authors choose meaning, never colors or pixels, so every theme and shell looks r
 | Data | `list`, `listRow`, `progress`, `chart` |
 | Whole pieces | `panel`, `footer`, `emptyState`, `loading`, `confirm` |
 
-**Proven in the spike:** `column`, `row`, `card`, `scroll`, `separator`, `text`, `icon`, `button`, `input`, `toggle`, `statistic`, `listRow`, `panel`. The rest match pieces our own panels already use, or are simple combinations.
 
-Every element has `add()`, `onClick()`, `bind()`, `set()`, `visible()` and `disabled()`.
+Every element has `add()`, `onClick()`, `openPanel()`, `bind()`, `tooltip()`, `set()`, `visible()` and `disabled()`. In a panel the header, the first tabs and the footer stay in place; the middle scrolls.
 
 - **Your own element:** a class in `models/` that returns elements. Any view of the plugin can use it.
 - **Long lists:** `interface.list( rows )` shows 100 rows at first and adds more when asked.
@@ -271,7 +272,8 @@ Every message is one line of JSON with the same outer fields. Everything specifi
 
 | Type | Channel | `data` |
 |---|---|---|
-| `subscribe`, `unsubscribe` | `control` | `channels` |
+| `subscribe`, `unsubscribe` | `control` | `channels`, `partSize` (optional: longer lines arrive in parts) |
+| `part` | any | `of`, `index`, `count`, `text` |
 | `open` | `interface` | empty |
 | `read` | `interface` | empty. Asks for the current drawing |
 | `action` | `interface` | `name`, `arguments` (optional) |
@@ -394,14 +396,16 @@ Result: be careful
 4. Boxy cannot remove or soften a finding from step 1.
 5. A report that is missing, cut short or not in the expected form counts as "not reviewed", never as "Looks fine".
 6. A plugin too large to read completely gets "Be careful", with the list of files that were not read.
-7. A local model keeps the code on this computer. With a cloud model BxOS says first that the code will be sent, and asks. `bxos privacy` local-only mode is respected.
+7. Boxy reviews with the model on this computer, so the code is never sent anywhere. Offering a cloud model, after asking, is later work.
 8. With no model set up, step 1 still runs and the report says "Boxy did not review this plugin".
 
 ### Keeping a review
 
 - A report belongs to one commit and is stored with it. A changed file makes it invalid, and the plugin does not start until it is reviewed again.
 - An update is reviewed with the changes first. New permissions are always shown and always need a new confirmation.
-- A folder linked with `develop` is your own code. Step 1 shows its findings but does not block.
+- The first `enable --yes` or `update --yes` on files without a review shows the review and stops. The next one acts. `--force` skips that pause.
+- An update that cannot start is taken back: the version before runs again.
+- A folder linked with `develop` is your own code. `bxos plugins validate` shows what step 1 finds. Nothing blocks.
 - Nothing updates by itself. The private socket has no web port. **Proven.**
 
 ### What the review does not do
@@ -418,7 +422,7 @@ When a plugin misbehaves:
 | A click takes over 5 seconds | The panel says so, and the job is interrupted |
 | A job ignores the interruption | The plugin is turned off and the service restarts |
 
-The time and failure limits are proposals. The restart is there because an endless calculation cannot be stopped safely from inside the service.
+The restart is there because an endless calculation cannot be stopped safely from inside the service.
 
 ## 15. The shell adapter
 
@@ -434,10 +438,11 @@ This is ours, not the plugin author's. A shell adapter must:
 
 ### The Noctalia adapter
 
-- Receives on one live stream per view, and sends each message to the private socket through a small helper process. **Proven:** clicks 25 to 29 milliseconds, live updates 2 to 4.
-- Noctalia drops any line over 64 kilobytes. The adapter asks for drawings in parts and joins them. Not tested yet.
-- `bxos` itself becomes the helper process, in place of `nc`.
-- Streams must end when the shell ends. The spike found leftovers and fixed them.
+- Keeps one connection for each view: a small shell loop holds `nc` open and reads what to send from a named pipe. It ends with the shell and connects again when the service restarts.
+- Noctalia drops any line over 64 kilobytes, so the adapter asks for parts of 16,000 characters and joins them.
+- Answers older than the last thing sent are ignored. What is typed while an answer is on its way is sent as one change.
+- Shows an error above the panel, with "Try again", and says so when the service does not run.
+- `bxos plugins enable` writes its files to `noctalia/plugins/bxos-plugin-NAME` and puts the widgets beside the tray in the bar's file.
 
 ## 16. Naming rule found in the spike
 
@@ -445,15 +450,13 @@ A function named like a BoxLang built-in function, for example `find`, can be re
 
 ## 17. Releases and tasks
 
-Each task is one pull request with tests, documentation and screenshots.
-
-**Release 1: a plugin works from start to end**
+**Release 1: a plugin works from start to end (built, one pull request)**
 
 1. Channels, messages and queues in the real event bus. All existing event tests must pass.
 2. Plugin host: loading, injection, life cycle, limits, reload on save.
 3. Interface elements and the Noctalia adapter, with drawings in parts.
 4. `bxos plugins` commands, and settings.
-5. The review: permissions, fixed checks, and Boxy's report. Tested with harmless plugins and with plugins written to trick it. Until this is merged, only linked local folders can be enabled.
+5. The review: permissions, fixed checks, and Boxy's report.
 6. `new`, `develop`, `validate`, the author guide, and one real example plugin.
 
 **Release 2: everywhere else in BxOS**
@@ -478,6 +481,8 @@ Each task is one pull request with tests, documentation and screenshots.
 | 4 | A plugin may listen to another plugin's channel when it lists it in `PluginConfig.bx` |
 | 5 | Plugin commands and timed tasks come in release 2 |
 
-## 19. Not tested yet
+## 19. What is tested
 
-Hyprland, the real scheduler service, many plugins at once, drawings in parts, the limits and the review in section 14, and every element not marked proven in section 8.
+Tests: `channels-test.sh`, `plugin-host-test.sh`, `plugin-adapter-test.sh` and `plugins-test.sh`. They run the real service, the real commands with local git repositories, every limit in section 14 and a review with a pretended model, including reports that are cut, wrong or milder than the fixed checks. In a real Noctalia (under the compositor sway) every element, typing, clicks, 350 rows and a service restart were tried by hand.
+
+Not tested yet: Hyprland itself, widgets on a bar at the side, the same panel on two real screens, and how well a real model finds a hidden attack.

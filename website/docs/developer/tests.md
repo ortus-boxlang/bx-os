@@ -1,6 +1,6 @@
 ---
 title: Tests
-order: 11
+order: 12
 summary: How BxOS tests work, how to run one or all of them, and how to write a new one.
 ---
 

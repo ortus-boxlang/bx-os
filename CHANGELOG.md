@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Plugins**: `bxos plugins` adds widgets, panels and answers to system events from a git repository. They are written in BoxLang against BxOS's own classes and run in the scheduler service. Fixed checks and Boxy review every plugin and every update before it runs. `bxos plugins new`, `develop` and `validate` help to write one (docs/customize/plugins.md, docs/developer/plugins.md).
+- **Event bus channels**: one connection to the event bus carries many named channels with fixed messages, and work runs on parallel queues.
 - **bxos-face package**: face sign-in for the login screen with an IR camera: a socket-activated service (one native program, BoxLang with a Rust module for V4L2 capture, the IR light and ONNX Runtime), `pam_bxos_face.so`, liveness from IR light on/off frames, 5-failure lockout, root-only templates and the YuNet and SFace models downloaded on first use with pinned checksums (docs/desktop/face-sign-in.md).
 - **Release flow**: development builds `1.0.0-snapshot+BUILD` for the beta channel; a merge to `main` releases `1.0.0` on the stable channel with tag `v1.0.0` and a GitHub release, then development moves to the next minor.
 - **Build identity**: `bxos version` and `bxos about` show the build id, the commit and the build date; a Try image records its own build id, date and commit, and the bxos build it ships, in `/usr/lib/bxos/full-os.json`.

@@ -14,6 +14,9 @@ description: BoxLang and MatchBox pitfalls hit while writing BxOS CLI classes, p
 - Do not write `a ?: function() {...}`: the BoxLang JVM rejects a function literal after `?:`. Put the function in a variable first.
 - The Luau structural test counts the word `do` (even as a field name) as a block opener. Do not use it as a field name in `.luau`.
 - Indent with tabs. `scripts/format.sh` rewrites and `--check` enforces tabs and trailing newlines.
+- In MatchBox, `new Neighbour()` for a class in the same package can fail with "Can only instantiate classes" (seen inside `try` in `Plugins.bx`). Write the full path: `new bxos.models.plugins.PluginFolder()`.
+- MatchBox regular expressions have no look-ahead or look-behind.
+- An error thrown with only a message has no `type` key in MatchBox. Read it as `e.type ?: ""`.
 
 ## Conventions
 

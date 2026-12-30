@@ -24,6 +24,12 @@ for name, table in {"tone": "TONE", "size": "TEXT_SIZE"}.items():
 	known = set(re.findall(r"(\w+) =", re.search(r"^local %s = \{(.*)\}" % table, adapter, re.M).group(1)))
 	check("every %s has a look" % name, allowed == known, allowed ^ known)
 
+# Noctalia keeps the text of a focused field, so a field that the plugin emptied needs a new key and the focus (seen in the real shell)
+for name in ("input", "search"):
+	body = re.search(r"^function ELEMENTS\.%s\(.*?^end" % name, adapter, re.M | re.S).group(0)
+	check("the plugin can empty a field: %s" % name, "fieldKey(" in body and "key = name" in body, body)
+check("changed fields are noted before drawing", re.search(r"noteFields\(tree\)\n\s*options\.show\(tree, nil\)", adapter))
+
 
 # the loop that keeps the connection
 sockets = folder / "run/bxos"
