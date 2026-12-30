@@ -17,7 +17,7 @@ export BXOS_ASSETS_DIR="${BXOS_ASSETS_DIR:-$root/assets}"
 export BXOS_SESSION_INSTALL_DIR="$tmp/wayland-sessions"
 # `setup hyprland` installs the Bluetooth resume hook under /usr/lib/systemd/system-sleep (through sudo): tests use a scratch folder instead.
 export BXOS_SLEEP_HOOK_DIR="$tmp/system-sleep"; mkdir -p "$BXOS_SLEEP_HOOK_DIR"
-fail() { echo "FAIL: $*" >&2; exit 1; }
+. "$root/tests/lib/fail.sh"
 # stub NAME 'bash body': an executable $tmp/bin/NAME (put $tmp/bin first on PATH in run()).
 stub() { mkdir -p "$tmp/bin"; printf '#!/usr/bin/env bash\n%s\n' "$2" > "$tmp/bin/$1"; chmod +x "$tmp/bin/$1"; }
 code() { set +e; run "$@" >/dev/null 2>&1; local c=$?; set -e; echo "$c"; }

@@ -5,7 +5,7 @@
 # Needs pamtester and cargo, and root or sudo to write two files in /etc/pam.d (removed at the end). Skips when pamtester is missing.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
-fail() { echo "FAIL: $*" >&2; exit 1; }
+. "$root/tests/lib/fail.sh"
 command -v pamtester >/dev/null || { echo 'face pam: pamtester is not installed, skipped'; exit 0; }
 command -v cargo >/dev/null || fail 'cargo is required'
 if [[ "$(id -u)" == 0 ]]; then as_root=(); else as_root=(sudo -n); fi
