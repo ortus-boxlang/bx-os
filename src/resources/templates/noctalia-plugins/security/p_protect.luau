@@ -370,7 +370,7 @@ M.traffic = {
 				end
 				table.insert(hosts, str(c.remote) .. ":" .. str(c.port))
 			end
-			table.insert(out, S.row("app-" .. i, "app-window", str(a.app), table.concat(hosts, "  "), { S.badge(tostring(S.num(a.count))) }, "primary"))
+			table.insert(out, S.row("app-" .. i, "app-window", str(a.app) == "?" and "system (no process)" or str(a.app), table.concat(hosts, "  "), { S.badge(tostring(S.num(a.count))) }, "primary"))
 		end
 		return out
 	end,
@@ -467,7 +467,7 @@ M.disk = {
 		end
 		if not enc then
 			table.insert(out, S.section("Encrypt"))
-			table.insert(out, ui.label({ text = "BxOS encrypts in place at the next boot, after a snapshot and a backup check, and shows a recovery key once. See the plan first.", fontSize = 11, color = "on_surface_variant", maxLines = 3 }))
+			table.insert(out, ui.label({ text = "Encrypting is not available yet: BxOS refuses to run it. The plan shows what it will do: encrypt in place at the next boot, after a snapshot and a backup check.", fontSize = 11, color = "on_surface_variant", maxLines = 3 }))
 			table.insert(out, ui.row({}, { S.button("dk-plan", "Show the plan", "list-check", function()
 				S.ask("Encrypt the disk", { "security", "disk", "encrypt" }, nil)
 			end, "primary") }))
