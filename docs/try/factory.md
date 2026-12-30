@@ -51,7 +51,7 @@ The same script builds a Try image and installs BxOS from the live ISO (`bxos in
 | Setting | Values |
 | --- | --- |
 | `TARGET` | `image` (default): the sparse disk file and its partitions on loop devices. `disk`: partitions the caller made, `ESP_DEV` and `ROOT_DEV` (a partition or an open LUKS mapping); the ESP is formatted only with `ESP_FORMAT=1` (default), so dual boot keeps the one Windows made |
-| `EDITION` | `try` (default): guest tools, `bxos-try`, `bxos init --edition=try`, the 6 GB budget. `iso`: no guest tools, the full `bxos init --defaults`, no budget |
+| `EDITION` | `try` (default): guest tools, `bxos-try`, `bxos init --edition=try`, the 6.5 GB budget. `iso`: no guest tools, the full `bxos init --defaults`, no budget |
 | `EXTRA_PKGS` | The hardware profile's packages (microcode, GPU drivers, T2 support) |
 | `KERNEL_OPTIONS` | Words added to the Limine `cmdline:` (the T2 options) |
 
@@ -89,7 +89,8 @@ A Try image is a full developer machine, but not every big desktop app is preins
 - **Rust on first use:** `rustup` is in the image and points at the stable toolchain, but the toolchain (about 600 MB) is not: the first `cargo` or `rustc` downloads it (minimal profile). `rustup component add rustfmt clippy` adds the two components. The factory builds with `BXOS_EDITION=try` (so `install.sh` writes the default without downloading it) and `RUSTUP_AUTO_INSTALL=0` (so nothing in the build fetches it).
 - **Camera:** the factory builds the `v4l2loopback` module with DKMS, keeps the module in the kernel's `extra/` folder and removes the kernel headers and `v4l2loopback-dkms` (about 330 MB). After a kernel update inside the VM, the camera stays off until the next image.
 - **Kept:** JDK 21 (the `jdk21-openjdk` package; no extra JDKs), BoxLang, MatchBox, Podman with `docker` through it, Brave (the web apps run in it), the KDE apps (Okular, Gwenview, Ark, Filelight), the Papirus and Breeze icons, `base-devel`, Maven, ripgrep, Neovim, the GitHub CLI and the security tools.
-- **Cleaned up:** AUR builds make no `-debug` packages, and yay runs with `--removemake`, so the build tools a build pulled in (Go, CMake) leave with it; what is left over (Node.js, npm, Yarn) is removed once nothing needs them.
+- **Debugger on first use:** gdb leaves a Try image when nothing needs it (`sudo pacman -S gdb` brings it back).
+- **Cleaned up:** AUR builds make no `-debug` packages, and yay runs with `--removemake`, so the build tools a build pulled in (Go, CMake) leave with it; what is left over (Node.js, npm, Yarn) is removed once nothing needs them. The template home leaves out download caches (`~/.cache`, `~/.npm/_cacache`, `~/.bvm/cache`).
 
 ## Checks
 
@@ -97,7 +98,7 @@ Every build, before it is published:
 
 - **Contract:** the lock file resolves, every package's SHA-256 matches, the image contains `full-os.json`, `bxos-try` and the expected units.
 - **Boot:** QEMU boots the image with a test credential that answers the [first-boot step](first-boot.md), and the check waits for the `status` report to say the desktop is ready. x86_64 uses KVM. aarch64 uses KVM where the runner offers it, otherwise emulation, with a longer timeout.
-- **Size:** the build fails when the installed image uses more than `BUDGET_GB` (default 6 GiB on disk, compressed; `BUDGET_GB=0` turns the check off). `size-report.txt` (the 40 biggest packages and the biggest folders of the template home) goes with the build logs, so growth is easy to trace.
+- **Size:** the build fails when the installed image uses more than `BUDGET_GB` (default 6.5 GiB on disk, compressed, decimals allowed; `BUDGET_GB=0` turns the check off). `size-report.txt` (the 40 biggest packages and the biggest folders of the template home) goes with the build logs, so growth is easy to trace.
 - **Setup screenshots (pull requests):** when a pull request changes Setup, CI job 9 builds an x86_64 image with the extra `screens` phase (first boot answers itself; that image is never published), boots it under KVM, lets Setup open by itself and clicks through every page with `try/factory/screens.py` (on the Administrator password page it types the password CI made for that run, `SCREENS_PASSWORD`). After Setup, a tour in the image (`bxos-ci-tour`) opens each Security center page in turn, so a change to the Security center runs the job too. Then `bxos-ci-first-use` (`try/factory/first-use-check.sh`) checks the installs on first use as `sam`: the left-out apps, Go, CMake, the headers and DKMS are not in the image, the camera module loads, the first `cargo` fetches Rust, and `bxos install` brings in Dolphin (a repository app) and VS Code (an AUR app). A change to the catalog, `install.sh`, `Aur.bx`, the factory or the CI workflow runs the job too. The pictures (`NN-page.png`, `sNN-security.png`), two videos (`setup.mp4`, `security.mp4`) and `first-use.txt` are the `setup-screens` artifact of the run.
 
 ## Publishing

@@ -10,7 +10,7 @@ ok() { "$@" >/dev/null 2>&1 || fail "expected to pass: $*"; }
 no() { "$@" >/dev/null 2>&1 && fail "expected to be refused: $*"; return 0; }
 
 [[ "$(load init_command)" == "bxos init --defaults --edition=try --yes" ]] || fail 'the default edition is try'
-[[ "$(load default_budget)" == 6 ]] || fail 'a Try image keeps the 6 GB budget'
+[[ "$(load default_budget)" == 6.5 ]] || fail 'a Try image keeps the 6.5 GB budget'
 [[ "$(load target_name)" == "$tmp/bxos-try-$(uname -m).img" ]] || fail "the default target is the image file: $(load target_name)"
 ok load check_inputs
 # the installer passes an OUT that does not exist yet (/var/log/bxos-installer on the live ISO); the factory creates it
@@ -32,6 +32,16 @@ grep -qx 'depmod -a 6.18.1-arch1-1' "$tmp/cam.log" || fail "depmod runs for the 
 cam2="$tmp/cam2"; mkdir -p "$cam2/usr/lib/modules"; : > "$tmp/cam2.log"
 (FACTORY_LIB=1 SRC="$root" OUT="$tmp" . "$root/try/factory/build-image.sh"; mnt=$cam2; chroot_run() { echo "$*" >> "$tmp/cam2.log"; }; keep_camera_module >/dev/null) || fail 'keep_camera_module without a module failed'
 [[ ! -s "$tmp/cam2.log" ]] || fail "nothing is removed without a module: $(cat "$tmp/cam2.log")"
+# drop_debugger (a Try image): gdb goes when pacman lets it (nothing depends on it), and stays when pacman refuses
+: > "$tmp/gdb.log"
+out=$(FACTORY_LIB=1 SRC="$root" OUT="$tmp" . "$root/try/factory/build-image.sh"; chroot_run() { echo "$*" >> "$tmp/gdb.log"; }; drop_debugger) || fail 'drop_debugger failed'
+grep -qx 'pacman -Rns --noconfirm gdb gdb-common' "$tmp/gdb.log" && [[ "$out" == *"removed gdb gdb-common"* ]] || fail "gdb is removed: $out $(cat "$tmp/gdb.log")"
+out=$(FACTORY_LIB=1 SRC="$root" OUT="$tmp" . "$root/try/factory/build-image.sh"; chroot_run() { [[ "$2" != -Rns ]]; }; drop_debugger) || fail 'drop_debugger failed when gdb is needed'
+[[ "$out" == *"kept gdb gdb-common"* ]] || fail "gdb stays when another package needs it: $out"
+out=$(FACTORY_LIB=1 SRC="$root" OUT="$tmp" . "$root/try/factory/build-image.sh"; chroot_run() { [[ "$1 $2" != "pacman -Q" ]]; }; drop_debugger) || fail 'drop_debugger failed without gdb'
+[[ -z "$out" ]] || fail "nothing happens without gdb: $out"
+# the template home leaves out the BoxLang version manager's download cache
+grep -q -- '--exclude=.bvm/cache/' "$root/try/factory/build-image.sh" || fail 'the skel copy leaves out ~/.bvm/cache'
 # the Rust toolchain is left for first use: install.sh and init run with the edition and without rustup's auto-install
 grep -q 'BXOS_EDITION="$EDITION" RUSTUP_AUTO_INSTALL=0' "$root/try/factory/build-image.sh" || fail 'as_build passes the edition and turns off the rustup auto-install'
 export BLOCKS="/dev/vdb1 /dev/mapper/bxos-root"
