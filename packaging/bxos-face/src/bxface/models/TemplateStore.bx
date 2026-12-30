@@ -1,0 +1,111 @@
+/**
+ * The enrolled faces: one root-only file per user, STATE/USER.json (0600), holding a 128-number template for each pose and no
+ * pictures: { schema, user, created, poses: [ { name, embedding } ] }.
+ */
+class {
+
+	/**
+	 * Creates the store.
+	 *
+	 * @param settings The bxface.core.Settings.
+	 * @param device The bxface.core.Device (it writes the root-only files).
+	 *
+	 * @return The store.
+	 */
+	function init( settings, device ) {
+		variables.settings = arguments.settings;
+		variables.device = arguments.device;
+		return this;
+	}
+
+	/**
+	 * Whether a name is safe as a user name and a file name: letters, digits, dot, dash and underscore, 64 at most, not starting with a
+	 * dot or a dash (the PAM module uses the same rule).
+	 *
+	 * @param name The user name.
+	 *
+	 * @return True when it is safe.
+	 */
+	function isUserName( name ) {
+		return isSimpleValue( arguments.name ) && reFind( "^[A-Za-z0-9_][A-Za-z0-9._-]{0,63}$", arguments.name ) > 0;
+	}
+
+	/**
+	 * The template file of a user.
+	 *
+	 * @param user The user name (checked by isUserName).
+	 *
+	 * @return The path.
+	 */
+	function path( user ) {
+		return variables.settings.get( "state" ) & "/" & arguments.user & ".json";
+	}
+
+	/**
+	 * Reads a user's templates.
+	 *
+	 * @param user The user name.
+	 *
+	 * @return The poses (an array of { name, embedding }), empty when the user has none or the file is unreadable.
+	 */
+	function poses( user ) {
+		if ( !isUserName( arguments.user ) || !fileExists( path( arguments.user ) ) )
+			return [];
+		try {
+			var data = jsonDeserialize( fileRead( path( arguments.user ) ) );
+			return isStruct( data ) && isArray( data.poses ?: "" ) ? data.poses : [];
+		} catch ( any e ) {
+			return [];
+		}
+	}
+
+	/**
+	 * Saves a user's templates, replacing the old ones.
+	 *
+	 * @param user The user name.
+	 * @param poses The poses: an array of { name, embedding }.
+	 *
+	 * @return Nothing.
+	 */
+	function save( user, poses ) {
+		var data = { schema: 1, user: arguments.user, created: variables.device.now(), poses: arguments.poses };
+		variables.device.writeSecret( path( arguments.user ), jsonSerialize( data ) );
+	}
+
+	/**
+	 * Removes a user's templates.
+	 *
+	 * @param user The user name.
+	 *
+	 * @return True when there was a file to remove.
+	 */
+	function remove( user ) {
+		if ( !isUserName( arguments.user ) || !fileExists( path( arguments.user ) ) )
+			return false;
+		fileDelete( path( arguments.user ) );
+		return true;
+	}
+
+	/**
+	 * The enrolled users.
+	 *
+	 * @return An array of { user, poses }, sorted by name; a file without poses is not a user.
+	 */
+	function users() {
+		var result = [];
+		var folder = variables.settings.get( "state" );
+		if ( !directoryExists( folder ) )
+			return result;
+		var names = directoryList( folder, false, "name", "*.json" );
+		names.sort( "textnocase" );
+		for ( var file in names ) {
+			var user = left( file, len( file ) - 5 );
+			if ( !isUserName( user ) )
+				continue;
+			var count = poses( user ).len();
+			if ( count )
+				result.append( { user: user, poses: count } );
+		}
+		return result;
+	}
+}

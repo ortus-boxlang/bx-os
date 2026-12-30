@@ -1,0 +1,38 @@
+/**
+ * `bxos-face verify USER [--timeout=MS] [--json]`: one face check for USER; nothing changes and no lockout is counted. data:
+ * { match, score, live, ms }. Exit 0 when the check ran (match or not), 4 without an IR camera, models or templates, 6 when the camera
+ * failed, 124 when no face came in time.
+ */
+class extends="bxface.core.BaseCommand" {
+
+	/**
+	 * Runs the command.
+	 *
+	 * @param words The command words.
+	 * @param options The parsed flags.
+	 *
+	 * @return The exit code.
+	 */
+	function run( words, options ) {
+		var asJson = isJson( arguments.options );
+		var user = userWord( arguments.words );
+		if ( !len( user ) )
+			return variables.out.fail( variables.name, "usage", "usage: bxos-face verify USER", asJson );
+		if ( !variables.templates.poses( user ).len() )
+			return variables.out.fail( variables.name, "precondition", "no face is enrolled for " & user, asJson );
+		var reason = missing();
+		if ( len( reason ) )
+			return variables.out.fail( variables.name, "precondition", reason, asJson );
+		var timeout = val( arguments.options.timeout ?: variables.settings.get( "verifyMilliseconds" ) );
+		if ( timeout <= 0 )
+			timeout = variables.settings.get( "verifyMilliseconds" );
+		var result = new bxface.models.FaceCheck( variables.settings, variables.device ).verify( user, timeout );
+		if ( result.status == "timeout" )
+			return variables.out.fail( variables.name, "timeout", result.message, asJson );
+		if ( result.status == "failed" || result.status == "precondition" )
+			return variables.out.fail( variables.name, result.status, result.message, asJson );
+		var data = { match: result.match, score: result.score, live: result.live, ms: result.ms };
+		var line = ( result.match ? "match" : "no match" ) & " (score " & result.score & ", " & ( result.live ? "live" : "not live" ) & ", " & result.ms & " ms)";
+		return variables.out.say( variables.name, "ok", data, asJson, [ line ] );
+	}
+}

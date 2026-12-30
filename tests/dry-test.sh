@@ -20,7 +20,7 @@ count 'function env('              src/bxos 0
 count 'function self()'            src/bxos 1
 count '"Usage: bxos'              src/bxos/Entry.bx 0
 count '"Usage: bxos'              src/bxos 104
-count 'fail() { echo "FAIL'        tests 4
+count 'fail() { echo "FAIL'        tests 3
 count 'function check( label, ok )' tests 2
 count 'jsonDeserialize( fileRead(' src/bxos 25
 # external tools have one home each (src/bxos/util): pacman, the AUR helper, systemctl and curl are only ever spelled there
