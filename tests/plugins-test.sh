@@ -16,7 +16,8 @@ plugins() { run "$binary" plugins "$@"; }
 json() { local test="$1" what="$2"; shift 2; local answer; answer="$(plugins "$@" --json || true)"; jq -e "$test" >/dev/null <<<"$answer" || fail "$what: $(head -c 1500 <<<"$answer")"; }
 gives() { local wanted="$1" what="$2"; shift 2; local got; got="$(code "$binary" plugins "$@")"; [[ "$got" == "$wanted" ]] || fail "$what: exit $got, wanted $wanted. Again: $(plugins "$@" 2>&1 | head -c 900)"; }
 pids=""
-cleanup() { for p in $pids; do kill "$p" 2>/dev/null || true; done; rm -rf "${tmp:?}"; }
+# boxlang is a script that starts Java: the path of this run finds both, and nothing else
+cleanup() { for p in $pids; do kill "$p" 2>/dev/null || true; done; pkill -f "$tmp/data/bxos/scheduler/Scheduler.bx" || true; sleep 0.5; rm -rf "${tmp:?}"; }
 trap cleanup EXIT
 # repository NAME FOLDER: a git repository with a copy of a plugin
 repository() { cp -r "$2" "$tmp/repositories/$1"; ( cd "$tmp/repositories/$1"; git init -q; save first ); }
