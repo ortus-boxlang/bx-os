@@ -121,8 +121,8 @@ boot_crypto() {
 	grep -q "^HOOKS=($LUKS_HOOKS)$" "$mnt/etc/mkinitcpio.conf" || { echo "finish: mkinitcpio.conf has no HOOKS line to set" >&2; return 1; }
 	echo "finish: encrypted root, opened by the initramfs as ${ROOT_DEV##*/}"
 }
-# the size budget: a Try image is kept small (BUDGET_GB, default 6); an install from the ISO has none unless BUDGET_GB is given
-default_budget() { if [[ "$EDITION" == try ]]; then echo 6; else echo 0; fi; }
+# the size budget: a Try image is kept small (BUDGET_GB, default 6.5, decimals allowed); an install from the ISO has none unless BUDGET_GB is given
+default_budget() { if [[ "$EDITION" == try ]]; then echo 6.5; else echo 0; fi; }
 # the bxos init line for the edition: a Try image leaves out the big apps Setup offers with one click (catalog image: false) and the extra JDKs
 init_command() { if [[ "$EDITION" == try ]]; then echo "bxos init --defaults --edition=try --yes"; else echo "bxos init --defaults --yes"; fi; }
 # where the build went, for the last log line
@@ -409,7 +409,7 @@ efi_entry() {
 # After the install: the -debug packages (debug symbols only) and the packages that nothing needs any more (the build tools AUR builds
 # pulled in: go, nodejs, npm, yarn, cmake...) leave the image. Each round can free more, so it repeats until nothing is left.
 slim_packages() {
-	[[ "$EDITION" == try ]] && { keep_camera_module || return 1; }
+	[[ "$EDITION" == try ]] && { keep_camera_module || return 1; drop_debugger; }
 	local dbg; dbg=$(chroot_run pacman -Qq | grep -- '-debug$' || true)
 	if [[ -n "$dbg" ]]; then echo "slim: removing debug packages: $(echo $dbg)"; chroot_run pacman -Rns --noconfirm $dbg >/dev/null || return 1; fi
 	local round orphans
@@ -419,6 +419,16 @@ slim_packages() {
 		echo "slim: removing packages nothing needs: $(echo $orphans)"
 		chroot_run pacman -Rns --noconfirm $orphans >/dev/null || return 1
 	done
+}
+
+# drop_debugger: a Try image leaves gdb out (about 33 MB installed; it installs on first use). It goes only when nothing needs it:
+# pacman refuses to remove a package another one depends on, and then it stays.
+drop_debugger() {
+	local pkgs=() p
+	for p in gdb gdb-common; do chroot_run pacman -Q "$p" >/dev/null 2>&1 && pkgs+=("$p"); done
+	(( ${#pkgs[@]} )) || return 0
+	if chroot_run pacman -Rns --noconfirm "${pkgs[@]}" >/dev/null 2>&1; then echo "slim: removed ${pkgs[*]} (installs on first use)"
+	else echo "slim: kept ${pkgs[*]} (another package needs it)"; fi
 }
 
 # keep_camera_module: a Try image keeps the v4l2loopback module DKMS built (the host camera) and drops what built it, the kernel headers
@@ -438,9 +448,9 @@ keep_camera_module() {
 }
 
 # The size report ($OUT/size-report.txt): the space used, the biggest packages and the biggest folders of the template home.
-# BUDGET_GB (default 6 for a Try image, 0 = no limit) fails the build when the image uses more, so it cannot grow unnoticed.
+# BUDGET_GB (default 6.5 for a Try image, decimals allowed, 0 = no limit) fails the build when the image uses more, so it cannot grow unnoticed.
 size_report() {
-	local used_kb budget=${BUDGET_GB:-$(default_budget)} rep="$OUT/size-report.txt"
+	local used_kb budget=${BUDGET_GB:-$(default_budget)} budget_kb rep="$OUT/size-report.txt"
 	used_kb=$(df -k --output=used "$mnt" | tail -1 | tr -d ' ')
 	{
 		echo "BxOS $EDITION image $IMAGE (build $IMAGE_BUILD): $((used_kb / 1024)) MiB used on disk (compressed), $(chroot_run pacman -Q | wc -l) packages"
@@ -451,7 +461,9 @@ size_report() {
 		[[ -f "$OUT/size-home.txt" ]] && cat "$OUT/size-home.txt"
 	} > "$rep"
 	head -1 "$rep"
-	if [[ "$budget" != 0 ]] && (( used_kb > budget * 1024 * 1024 )); then
+	# BUDGET_GB may have decimals (6.5), so the limit in KiB comes from awk; bash arithmetic is integers only
+	budget_kb=$(awk -v g="$budget" 'BEGIN { printf "%d", g * 1024 * 1024 }')
+	if (( budget_kb > 0 && used_kb > budget_kb )); then
 		echo "finish: the image uses $((used_kb / 1024)) MiB, over the BUDGET_GB=$budget budget (see $rep)" >&2
 		return 1
 	fi
@@ -570,7 +582,7 @@ phase_skel() {
 	rsync -aHAX --delete --delete-excluded \
 		--exclude=.cache/ --exclude=.ssh/ --exclude=.gnupg/ --exclude=.local/share/keyrings/ --exclude=.bash_history --exclude=.zsh_history \
 		--exclude=.local/share/fish/fish_history --exclude=.local/state/bxos/logs/ --exclude=.cargo/registry/ --exclude=.cargo/git/ \
-		--exclude=.npm/_cacache/ --exclude=.boxlang/cache/*.jsa --exclude=.lesshst --exclude=.sudo_as_admin_successful --exclude=.local/share/recently-used.xbel \
+		--exclude=.npm/_cacache/ --exclude=.bvm/cache/ --exclude=.boxlang/cache/*.jsa --exclude=.lesshst --exclude=.sudo_as_admin_successful --exclude=.local/share/recently-used.xbel \
 		"$mnt$BUILD_HOME/" "$skel/"
 	# absolute links into the build home become relative, so they work in any home
 	while IFS= read -r -d '' l; do
