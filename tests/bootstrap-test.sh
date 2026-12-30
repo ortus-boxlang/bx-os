@@ -501,9 +501,12 @@ fresh_home
 if out="$(MVM_FAKE="$FLAKY_MVM" trun env BXOS_RETRY_WAITS="0 0 0" MVM_FAIL_TIMES=9 MVM_ERR='Could not contact GitHub: HTTP request failed: error sending request' bash "$repo/bootstrap/install.sh" toolchains --yes </dev/null 2>&1)"; then echo 'FAIL: proxy failure treated as success' >&2; exit 1; fi
 need "$out" 'Could not contact GitHub: HTTP request failed: error sending request'; need "$out" 'Could not reach GitHub. Behind a corporate proxy or a TLS-inspecting firewall?'
 need "$out" 'install.sh toolchains --yes --matchbox-branch develop'; refuse "$out" 'rate limit'
+# ... and a network check that names each host's answer (the mock curl fails every other URL) without printing proxy values.
+need "$out" 'Network check at '; need "$out" 'dns api.github.com: '; need "$out" 'https://api.github.com/rate_limit: failed'
+need "$out" 'https://github.com/: failed'; need "$out" 'proxy variables set: none'
 fresh_home
 if out="$(MVM_FAKE="$FLAKY_MVM" trun env BXOS_RETRY_WAITS="0 0 0" MVM_FAIL_TIMES=9 MVM_ERR='error: HTTP 429 Too Many Requests' bash "$repo/bootstrap/install.sh" toolchains --yes </dev/null 2>&1)"; then echo 'FAIL: 429 treated as success' >&2; exit 1; fi
-need "$out" 'rate limit'; refuse "$out" 'Could not reach GitHub'
+need "$out" 'rate limit'; refuse "$out" 'Could not reach GitHub'; refuse "$out" 'Network check'
 echo 'bootstrap retry tests passed'
 
 # ---- the whole install: every stage in order, stops at the first failing stage ----

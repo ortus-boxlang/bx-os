@@ -285,6 +285,24 @@ preflight_common() {  # [NEED_GB]: free space needed, default one stage
 	(( free_gb >= need_gb )) || { echo "Not enough free disk space: ${free_gb} GB free in $HOME, need at least $need_gb GB" >&2; exit 1; }
 }
 step_run() { local what="$1"; shift; "$@" || { echo "Failed: $what" >&2; exit 1; }; }
+# After a failed GitHub call: what the name lookup and a plain HTTPS request to each host give, so a log tells DNS, TLS, a refused
+# connection and a GitHub outage apart (mvm says "error sending request" for all of them). Proxy variables by name only: a value can hold a password.
+net_check() {
+	local host url res rc proxies=""
+	echo "Network check at $(date -u '+%Y-%m-%d %H:%M:%S') UTC:"
+	for host in api.github.com github.com; do
+		res=""; command -v getent >/dev/null 2>&1 && res="$(getent hosts "$host" 2>/dev/null | head -n 3 | while read -r ip _; do printf '%s ' "$ip"; done)"
+		res="${res% }"; echo "  dns $host: ${res:-no answer}"
+	done
+	if command -v curl >/dev/null 2>&1; then
+		for url in https://api.github.com/rate_limit https://github.com/; do
+			if res="$(curl -sS -o /dev/null -m 15 -w 'HTTP %{http_code} in %{time_total}s' "$url" 2>&1)"; then echo "  $url: $res"
+			else rc=$?; res="$(tail -n 1 <<<"$res")"; echo "  $url: failed (${res:-curl exit $rc})"; fi
+		done
+	else echo "  curl: not installed"; fi
+	for host in HTTPS_PROXY https_proxy HTTP_PROXY http_proxy ALL_PROXY all_proxy NO_PROXY no_proxy; do [[ -n "${!host:-}" ]] && proxies+="$host "; done
+	proxies="${proxies% }"; echo "  proxy variables set: ${proxies:-none}"
+}
 # Like step_run, but tries up to three times (0s, 10s, 30s apart): GitHub answers 403 to anonymous API calls
 # when a shared address is rate limited, and that is usually brief. The command's own output is shown (and kept to pick the hint):
 # the rate-limit hint only for real 403/429 output; anything else is most often a proxy or a TLS-inspecting firewall.
@@ -302,6 +320,7 @@ step_retry() {
 	if grep -qiE '(^|[^0-9])(403|429)([^0-9]|$)|rate.?limit' <<<"$last"; then
 		echo "GitHub reports a rate limit (HTTP 403/429): wait a while and rerun." >&2
 	else
+		net_check >&2
 		echo "Could not reach GitHub. Behind a corporate proxy or a TLS-inspecting firewall? mvm may not trust its certificate. You can use the branch build instead: install.sh toolchains --yes --matchbox-branch develop" >&2
 	fi
 	exit 1
