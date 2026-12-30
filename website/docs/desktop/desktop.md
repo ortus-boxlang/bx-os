@@ -80,13 +80,13 @@ The shortcuts below are the Traditional style unless noted. Every key is a row o
 | Dictation | `bxos dictation toggle` | `Alt+Space` |
 | Do Not Disturb | `bxos notify dnd toggle`, `notify snooze 30m` | `Super+Ctrl+Alt+Comma` |
 | Time, battery, weather | `bxos notify time\|battery\|weather` | `Super+Ctrl+Alt+T` / `B` / `W` |
-| Night shift | `bxos nightshift on\|off\|toggle` | menu only |
+| Night light (night shift) | `bxos nightshift on\|off\|toggle`, `nightshift schedule`, `nightshift temp` | the Night light tile in Quick settings, the Night light tab of the Display panel (click the display icon on the bar) |
 | Hide or show the bar; autohide or show the dock | `bxos appearance bar toggle`, `appearance dock toggle` | `Super+Ctrl+Alt+F`, `Super+Alt+D` |
 | Emoji | `bxos emoji` | `Super+Ctrl+E` |
 | Media player (mini, volume, mute) | `bxos media`; the panel is `noctalia msg panel-toggle bxos/media:mini` | `Super+Ctrl+M` |
 | Security center (firewall, profiles, scans, VPN, sign-in, privacy, team policy) | `bxos security`, `bxos vpn`; the panel is `noctalia msg panel-toggle bxos/security:panel [PAGE]` | the shield on the bar |
 | Displays and Cast (layouts, scale, brightness, TV) | `bxos display`, `bxos cast`; the panel is `noctalia msg panel-toggle bxos/display:panel` | `Super+Ctrl+D`, the Display tile in Quick settings |
-| Clock, weather and time zones | `bxos weather`, `bxos time`; the panel is `noctalia msg panel-toggle bxos/clock:panel` | click the clock, `Super+Alt+W` |
+| Clock, weather and time zones | `bxos weather`, `bxos time`; the panel is `noctalia msg panel-toggle bxos/connect:datetime` | click the clock, `Super+Alt+W` |
 | Ports and Force Quit | `bxos ports`, `bxos forcequit`; the panel is `noctalia msg panel-toggle bxos/forcequit:panel` | Security center Exposure page, `Super+Alt+Escape` |
 | Quick settings tiles (choose, order, your own) | `bxos quick`; the panel is `noctalia msg panel-toggle bxos/quick:panel` | the sliders icon on the bar |
 | Force quit | `bxos forcequit` | `Super+Alt+Escape` |

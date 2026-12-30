@@ -85,8 +85,8 @@ The keys you will use most, in the Traditional style unless noted:
 | `Super+Alt+Space` | BxOS menu (browse by section) |
 | `Super+Alt+A` | All apps: the app grid |
 | `Super+Alt+B` | Ask Boxy: the launcher in chat mode |
-| `Super+K` | Shortcut viewer (filter, change keys) |
-| `Super+K` | Shortcut cheat sheet |
+| `Super+K` | Shortcut cheat sheet (filter, change keys) |
+| `Super+Ctrl+G` | Coding agents panel (launch an agent, see its limits) |
 | `Print` (Mac style also `Super+Shift+3` / `4` / `5`) | Screenshot: region (Mac style: screen / region / menu) |
 | `Super+Print` | Color picker |
 | `Super+Shift+R` | Screen recording (`Super+Alt+Shift+R`: a region, `Alt+Print`: with desktop audio; the microphone variant is in the Capture menu) |
