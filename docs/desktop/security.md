@@ -10,6 +10,10 @@ The shield on the bar opens the Security center (so does `Super+Alt+S`). A sideb
 
 ![The Overview page: the score out of 100, the failed checks with a Fix button, and the area tiles](../../assets/screenshots/security-overview.webp)
 
+A walk through every page, at twice the real speed:
+
+<video src="../../assets/clips/security-tour.webm" poster="../../assets/screenshots/security-overview.webp" autoplay loop muted playsinline width="100%"></video>
+
 | Page | What it shows and does |
 |---|---|
 | Overview | The score, the profile in use, the failed checks and the area tiles (`bxos security overview`) |
@@ -31,9 +35,15 @@ The shield on the bar opens the Security center (so does `Super+Alt+S`). A sideb
 | Timeline and rules | What happened, and which events become a notification |
 | Compliance | The baseline, the company security agents found, and Export report |
 
+## Every page at a glance
+
 | | | |
 | --- | --- | --- |
-| ![Live traffic: the apps that talk to the network now](../../assets/screenshots/security-traffic.webp)<br>**Live traffic** | ![Disk encryption: the device chain and Show the plan](../../assets/screenshots/security-disk.webp)<br>**Disk encryption** | ![Privacy: DNS, the Wi-Fi MAC address, AI agents, camera and microphone](../../assets/screenshots/security-privacy.webp)<br>**Privacy** |
+| ![Profiles: Home, Office, Travel and Lockdown, and which Wi-Fi uses which](../../assets/screenshots/security-profiles.webp)<br>**Profiles** | ![Firewall: on or off, and Turn on](../../assets/screenshots/security-firewall.webp)<br>**Firewall** | ![App guard: the mode (ask, learn, block) and the rules](../../assets/screenshots/security-guard.webp)<br>**App guard** |
+| ![Agent guard: the hosts each coding agent may reach](../../assets/screenshots/security-agents.webp)<br>**Agent guard** | ![Live traffic: the apps that talk to the network now](../../assets/screenshots/security-traffic.webp)<br>**Live traffic** | ![Exposure: what listens on a port and who can reach it](../../assets/screenshots/security-exposure.webp)<br>**Exposure** |
+| ![Disk encryption: the device chain and Show the plan](../../assets/screenshots/security-disk.webp)<br>**Disk encryption** | ![Malware and integrity: scan Downloads, Projects or the system](../../assets/screenshots/security-malware.webp)<br>**Malware and integrity** | ![Sign-in: fingerprint, security key, SSH server, passwordless sudo](../../assets/screenshots/security-signin.webp)<br>**Sign-in** |
+| ![Secrets: vault keys, SSH keys, commit signing, keys found in files](../../assets/screenshots/security-secrets.webp)<br>**Secrets** | ![Privacy: DNS, the Wi-Fi MAC address, AI agents, camera and microphone](../../assets/screenshots/security-privacy.webp)<br>**Privacy** | ![Vulnerabilities: packages with known issues, and Update now](../../assets/screenshots/security-vulns.webp)<br>**Vulnerabilities** |
+| ![Timeline and rules: which events become a notification](../../assets/screenshots/security-timeline.webp)<br>**Timeline and rules** | ![Compliance: the baseline checks and Export report](../../assets/screenshots/security-compliance.webp)<br>**Compliance** |  |
 
 ## Face sign-in
 
