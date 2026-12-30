@@ -526,6 +526,10 @@ if env PATH="$tmp/all/bin:$PATH" ALL_FAIL=toolchains ALL_LOG="$tmp/all/log" BXOS
 if bash "$root/bootstrap/install.sh" </dev/null >/dev/null 2>&1; then echo 'FAIL: the whole install without --yes accepted' >&2; exit 1; fi
 out="$(env PATH="$tmp/all/bin:$PATH" ALL_LOG="$tmp/all/log" BXOS_ALL_SCRIPT="$tmp/all/stage.sh" bash "$root/bootstrap/install.sh" --dry-run 2>&1)" || { echo 'FAIL: --dry-run exited non-zero' >&2; exit 1; }
 [[ "$out" == *'bxos profile-install core --yes'* && "$out" == *'Dry run: nothing was changed.'* ]] || { echo "FAIL: --dry-run plan lacks the core step: $out" >&2; exit 1; }
+[[ "$out" != *'--edition=try'* ]] || { echo "FAIL: the core step names the try edition outside the Try image factory: $out" >&2; exit 1; }
+# the Try image factory (BXOS_EDITION=try): the core profile leaves out the apps marked "image": false (Dolphin is in the core profile)
+out="$(env BXOS_EDITION=try PATH="$tmp/all/bin:$PATH" ALL_LOG="$tmp/all/log" BXOS_ALL_SCRIPT="$tmp/all/stage.sh" bash "$root/bootstrap/install.sh" --dry-run 2>&1)" || { echo 'FAIL: --dry-run with BXOS_EDITION=try exited non-zero' >&2; exit 1; }
+[[ "$out" == *'bxos profile-install core --yes --edition=try'* ]] || { echo "FAIL: the try edition's core step lacks --edition=try: $out" >&2; exit 1; }
 : > "$tmp/all/log"
 out="$(printf 'n\n' | env BXOS_INTERACTIVE=1 PATH="$tmp/all/bin:$PATH" ALL_LOG="$tmp/all/log" BXOS_ALL_SCRIPT="$tmp/all/stage.sh" bash "$root/bootstrap/install.sh" 2>&1)" && { echo 'FAIL: answering n went on' >&2; exit 1; }
 [[ ! -s "$tmp/all/log" ]] || { echo 'FAIL: a stage ran after answering n' >&2; exit 1; }
