@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# bxos-ci-first-use USER: checks, in a booted Try image, what the slim image leaves for first use (docs/try/factory.md, "Installs on
+# bxos-ci-first-use USER: checks, in a booted Try image, what the slim image leaves for first use (website/docs/try/factory.md, "Installs on
 # first use"). The image must not carry the apps that install on demand, the build tools or the kernel headers; the camera module must
 # still load; and as USER, the first cargo fetches the Rust toolchain and bxos install brings in a repository app (Dolphin) and an AUR app
 # (VS Code). Run as root (screens.py runs it through the QEMU guest agent). USER gets passwordless sudo for this run only.

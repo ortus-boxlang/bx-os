@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/brand/bxos-banner.png" alt="BxOS, the AI-first developer OS." width="720"></p>
+<p align="center"><img src="website/docs/brand/bxos-banner.png" alt="BxOS, the AI-first developer OS." width="720"></p>
 
 # BxOS
 
@@ -6,7 +6,7 @@ BxOS brings an opinionated, beautiful and efficient desktop to Linux, built for 
 
 BxOS turns a fresh Linux install into a polished developer OS: a themed desktop, the languages and tools you use, and one terminal screen to manage it all.
 
-**Supported: CachyOS, Arch Linux, openSUSE Tumbleweed and Slowroll, Ubuntu 26.04 LTS and Debian 13.** See [Distributions](docs/start/distributions.md) for what each one offers.
+**Supported: CachyOS, Arch Linux, openSUSE Tumbleweed and Slowroll, Ubuntu 26.04 LTS and Debian 13.** See [Distributions](website/docs/start/distributions.md) for what each one offers.
 
 > **The AI-First Developer OS**
 
@@ -14,7 +14,7 @@ One command installs the toolchains, the desktop and your apps, then a setup wiz
 
 BxOS is a [BoxLang](https://boxlang.io) program compiled to a native executable with [MatchBox](https://github.com/ortus-boxlang/matchbox).
 
-Docs: <https://bxos.boxlang.io> (built with bxSites from `docs/`).
+Docs: <https://bxos.ai/docs/> (the site is built with bxSites from `website/`; the manual is `website/docs/`).
 
 ## Install
 
@@ -45,7 +45,7 @@ curl -fsSL https://downloads.ortussolutions.com/ortussolutions/bxos/install.sh |
 curl -fsSL https://downloads.ortussolutions.com/ortussolutions/bxos/install.sh | bash -s -- --matchbox-branch develop
 ```
 
-Details: [getting started](docs/start/install.md).
+Details: [getting started](website/docs/start/install.md).
 
 ## What you get
 
@@ -93,7 +93,7 @@ bxos skills install --yes    # BxOS, BoxLang and MatchBox skills for your agents
 bxos update check
 ```
 
-The full list (114 commands) is in the [command reference](https://bxos.boxlang.io/reference/commands/). Every command supports `--json`, and mutating commands support `--dry-run`. A command that only touches your own settings or starts a program (themes, the bar, `window quake`, `webcam toggle`) acts at once and needs no `--yes`.
+The full list (114 commands) is in the [command reference](https://bxos.ai/docs/reference/commands/). Every command supports `--json`, and mutating commands support `--dry-run`. A command that only touches your own settings or starts a program (themes, the bar, `window quake`, `webcam toggle`) acts at once and needs no `--yes`.
 
 ## Exit codes
 
@@ -118,18 +118,18 @@ Layout:
 | Path | Contents |
 |---|---|
 | `src/Main.bxs` | The program MatchBox compiles: a launcher for `bxos.Entry` (a class entry leaks memory in MatchBox 0.14) |
-| `src/bxos/Entry.bx` | The CLI and its routes (the flags and usage of each command come from `docs/reference/cli.json`, the command registry) |
+| `src/bxos/Entry.bx` | The CLI and its routes (the flags and usage of each command come from `website/docs/reference/cli.json`, the command registry) |
 | `src/bxos/` | One class per feature (`Vm`, `Theme`, `Db`, `Shortcuts`, `Skills`, ...) |
 | `src/bxos/util/` | The shared helpers: `Cli` and `Out` (output and the `--json` envelope), `Exit` (exit code names), `Mutation` (plan, dry run, run), `Proc`, `Env`, `JsonStore`, `Pacman`, `Aur`, `Systemd`, `Http`, ... |
 | `src/resources/catalog/apps.json` | The app catalog |
 | `src/resources/templates/`, `assets/`, `skills/` | Starter configs, themes, wizard data, images, and the agent skills that ship with BxOS |
 | `bootstrap/` | The one-line installer and the `gen-*.sh` scripts that embed data into generated classes |
-| `docs/` | The documentation site; `docs/architecture/COMMAND-CONTRACT.md` is the design record |
+| `docs/` | The documentation site; `website/docs/architecture/COMMAND-CONTRACT.md` is the design record |
 | `tests/` | 75 script tests (`*-test.sh`, with fake tools) and 35 unit tests (`*_test.bxs`); `tests/lib/` holds the shared harness |
 
-Data files (the catalog, templates, assets, skills, wizard pages, brand images, the release key, `cli.json`, `box.json`) are packed into the binary as MatchBox resources: `src/resources/` links to them, `bxos.util.Res` reads them, and running from source reads the same files from disk. Only `Version`, `WallpaperData` and `CommandFlagData` and `docs/reference/commands.md` and `command-flags.md` are still generated, by the matching `bootstrap/gen-*.sh`; CI runs each with `--check`.
+Data files (the catalog, templates, assets, skills, wizard pages, brand images, the release key, `cli.json`, `box.json`) are packed into the binary as MatchBox resources: `src/resources/` links to them, `bxos.util.Res` reads them, and running from source reads the same files from disk. Only `Version`, `WallpaperData` and `CommandFlagData` and `website/docs/reference/commands.md` and `command-flags.md` are still generated, by the matching `bootstrap/gen-*.sh`; CI runs each with `--check`.
 
-Changes follow the contract in `docs/architecture/COMMAND-CONTRACT.md`: plan before `--yes`, `--dry-run`, the `--json` envelope, argument arrays instead of shell strings, and the exit codes above.
+Changes follow the contract in `website/docs/architecture/COMMAND-CONTRACT.md`: plan before `--yes`, `--dry-run`, the `--json` envelope, argument arrays instead of shell strings, and the exit codes above.
 
 ## Status
 

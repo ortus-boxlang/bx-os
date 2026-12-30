@@ -1,6 +1,6 @@
 # Image factory
 
-`build-image.sh` builds the Try BxOS disk: Arch Linux with BxOS installed and set up with the wizard's defaults. First boot only asks for language, keyboard, time zone and the account ([first boot](../../docs/try/first-boot.md)). The design is in [docs/try/factory.md](../../docs/try/factory.md).
+`build-image.sh` builds the Try BxOS disk: Arch Linux with BxOS installed and set up with the wizard's defaults. First boot only asks for language, keyboard, time zone and the account ([first boot](../../website/docs/try/first-boot.md)). The design is in [website/docs/try/factory.md](../../website/docs/try/factory.md).
 
 ## Run it
 

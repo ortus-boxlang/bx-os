@@ -1,6 +1,6 @@
 # Factory spike
 
-Throwaway scripts from Phase 1 of the [Try BxOS plan](../../../docs/try/plan.md). They prove the approach; the real factory replaces them.
+Throwaway scripts from Phase 1 of the [Try BxOS plan](../../../website/docs/try/plan.md). They prove the approach; the real factory replaces them.
 
 - `build-image.sh`: builds an 8 GiB x86_64 disk from an Arch Linux Archive snapshot (`SNAP=2026/12/01`) in a privileged `archlinux` container: GPT, ESP, btrfs subvolumes, `pacstrap`, Limine, `full-os.json`.
 - `add-probe.sh`: adds a unit that reads the `bxostry.host` credential and sends a `hello` on `io.bxos.try.status`, then powers off.

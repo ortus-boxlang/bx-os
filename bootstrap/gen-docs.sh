@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds the command reference from the describe() of the command classes (see tools/gen_docs.bxs, BoxLang):
-#   docs/reference/cli.json, commands.md, command-flags.md and src/bxos/CommandFlagData.bx
+#   website/docs/reference/cli.json, commands.md, command-flags.md and src/bxos/CommandFlagData.bx
 # It also fails when a command has no entry, an example names a command that does not exist, or a summary, brief or flag text breaks the rules.
 # Run tools/gen-commands.sh first when a command class changed (it refreshes src/bxos/CommandIndex.bx).
 #   gen-docs.sh           rewrite the files

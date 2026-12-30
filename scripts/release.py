@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""BxOS release versions, build metadata and next-release preparation (docs/developer/release-and-docs.md).
+"""BxOS release versions, build metadata and next-release preparation (website/docs/developer/release-and-docs.md).
 
 The same flow as MatchBox's scripts/release.py: box.json holds the base version (1.0.0); development builds 1.0.0-snapshot+BUILD
 for the beta channel, a merge to main releases 1.0.0+BUILD on the stable channel with tag v1.0.0, then development moves to the

@@ -15,7 +15,7 @@ local str = kit.str
 
 -- The links, as bxos.util.Urls spells them (tests/plugin_help_test.bxs checks they match).
 local LINKS = {
-	docs = "https://bxos.boxlang.io/",
+	docs = "https://bxos.ai/docs/",
 	github = "https://github.com/ortus-boxlang/bx-os",
 	community = "https://community.ortussolutions.com",
 	slack = "https://boxteam.ortussolutions.com",
@@ -190,7 +190,7 @@ local function helpTiles(self)
 	local tiles = {
 		tile("tour", "player-play", "Take the tour", "Seven short pages", openTour),
 		tile("keys", "keyboard", "Shortcuts", "Super+K shows them all", openShortcuts),
-		tile("docs", "book", "Docs", "bxos.boxlang.io", function()
+		tile("docs", "book", "Docs", "bxos.ai/docs", function()
 			openUrl(LINKS.docs)
 		end),
 		tile("check", "stethoscope", "Check this PC", "Every tool BxOS needs", runCheck),

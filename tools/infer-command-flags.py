@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""One-off helper: writes a "flags" list for every command of docs/reference/cli.json (run again after adding a command).
+"""One-off helper: writes a "flags" list for every command of website/docs/reference/cli.json (run again after adding a command).
 A command accepts: the flags named in its usage lines and examples, plus the flags of the old global whitelist (src/bxos/Entry.bx history,
 passed with --whitelist) that its code can read: the string "flag" in the command's classes (and the classes those create), or in its case block.
 When unsure the flag is kept. Types: value (written --flag=X somewhere), bool (written bare), any (found in code only).

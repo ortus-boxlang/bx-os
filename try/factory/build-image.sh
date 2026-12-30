@@ -1,5 +1,5 @@
 #!/bin/bash
-# The Try BxOS image factory (docs/try/factory.md, docs/try/full-os-mode.md): a disk with everything installed and set up with the wizard's
+# The Try BxOS image factory (website/docs/try/factory.md, website/docs/try/full-os-mode.md): a disk with everything installed and set up with the wizard's
 # defaults; first boot only creates the account. Runs as root inside a privileged Arch container (see try/factory/README.md).
 #
 #   build-image.sh [PHASE...]   phases: base install skel finish (default: all four, in order). Each phase works on the same disk
@@ -298,7 +298,7 @@ boot_snapshots() {
 	fi
 }
 
-# guest_tools: every hypervisor's guest tools packaged for this CPU, as Fedora ships them (docs/try/vm-guests.md). Each unit runs only on
+# guest_tools: every hypervisor's guest tools packaged for this CPU, as Fedora ships them (website/docs/try/vm-guests.md). Each unit runs only on
 # its own hypervisor (ConditionVirtualization=vmware|oracle, /dev/vmbus for Hyper-V; udev starts the SPICE and QEMU agents when their
 # virtio port exists), so they cost nothing elsewhere. The lists match bxos.models.vm.Guest's catalog (tests/vm_guest_test.bxs checks).
 GUEST_PKGS_x86_64=(spice-vdagent qemu-guest-agent open-vm-tools virtualbox-guest-utils hyperv)
@@ -331,7 +331,7 @@ add_try_repo() {
 	echo "install: [bxos-try] from $TRY_PKG_URL (SigLevel $level)"
 }
 
-# try_guest: bxos-try, the Try app's guest side (docs/try/guest-package.md), from [bxos-try]; its install hook presets its units on. The
+# try_guest: bxos-try, the Try app's guest side (website/docs/try/guest-package.md), from [bxos-try]; its install hook presets its units on. The
 # camera needs v4l2loopback, a DKMS module built here for the image's kernel: when that build fails the image goes on without the camera.
 try_guest() {
 	add_try_repo || return 1

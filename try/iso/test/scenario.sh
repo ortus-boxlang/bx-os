@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The live ISO's install test (docs/try/live-iso-plan.md, I7-3 and I7-4): one scenario is one unattended install under QEMU UEFI with
+# The live ISO's install test (website/docs/try/live-iso-plan.md, I7-3 and I7-4): one scenario is one unattended install under QEMU UEFI with
 # a TPM (swtpm), then a boot of the installed disk alone, then a look at the disk from the host.
 #
 #   scenario.sh ARCH ISO NAME OUTDIR     ARCH x86_64 or aarch64; NAME a file try/iso/test/scenarios/NAME.json

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds bxos-face for the CPU it runs on (docs/build/bxos-face.md): the program (src/, BoxLang plus the Rust module in src/native,
+# Builds bxos-face for the CPU it runs on (website/docs/build/bxos-face.md): the program (src/, BoxLang plus the Rust module in src/native,
 # compiled by MatchBox Native Fusion) and the PAM module (pam/, cargo), both stripped.
 #   packaging/bxos-face/build.sh OUTDIR     writes OUTDIR/bxos-face and OUTDIR/pam_bxos_face.so
 # MATCHBOX=/path/to/matchbox picks the compiler (default: matchbox on PATH). Needs cargo, and the network for the crates and for the
