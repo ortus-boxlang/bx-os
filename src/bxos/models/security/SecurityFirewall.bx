@@ -296,6 +296,16 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
+	 * Whether ufw runs. Only asked when systemd is the running init: in a chroot (the image factory, the installer) `systemctl is-active`
+	 * answers "Running in chroot, ignoring request" with exit 0, which would read as active and make `firewall on` disable a ufw that is not there.
+	 *
+	 * @return true when systemd runs and ufw.service is active.
+	 */
+	function ufwActive() {
+		return variables.systemd.running() && variables.systemd.active( "ufw.service" );
+	}
+
+	/**
 	 * Whether firewalld is running.
 	 *
 	 * @return true when `firewall-cmd --state` says running.
@@ -409,7 +419,7 @@ class extends="bxos.core.BaseModel" {
 	 *         firewalld, or files when firewalld would not answer a normal user (then runtime-only rules, such as a share for an hour, are not shown).
 	 */
 	function status() {
-		var d = { installed: installed(), running: false, default_zone: "", active_zones: [], ufw_active: variables.systemd.active( "ufw.service" ), read_from: "firewalld" };
+		var d = { installed: installed(), running: false, default_zone: "", active_zones: [], ufw_active: ufwActive(), read_from: "firewalld" };
 		if ( !d.installed )
 			return d;
 		d.running = running();
@@ -546,7 +556,7 @@ class extends="bxos.core.BaseModel" {
 	function onCommand( yes, dry ) {
 		var cmds = [];
 		var got = installed();
-		var ufw = variables.systemd.active( "ufw.service" );
+		var ufw = ufwActive();
 		if ( got && !ufw && running() )
 			return variables.out.say( "ok", { already: true, running: true }, false, [ "The firewall is already on." ] );
 		// through the catalog (`bxos install`), so the package name is the right one on every distro
