@@ -169,7 +169,7 @@ A: the live ISO runs Hyprland and Noctalia, and the installer is a full-screen N
 
 ## I6: the live entrance, the tour and the installer pages (mockups approved 2026-12-28)
 
-The mockups (a canvas of 21 boards) were approved by the owner on 2026-12-28. The live desktop opens on an entrance, then asks: Try BxOS or Install BxOS. Try opens the tour; the tour is the same one an installed system shows after Setup (Setup first, then the tour). Install opens the installer pages: Hardware check, Language and keyboard, Accessibility, Network (or Offline), Disk, Encryption, Account, Extras (fingerprint, local AI, security profile, team policy), Summary, Installing, Done or Failed. A Help and About panel replaces the fastfetch About.
+The mockups (a canvas of 21 boards) were approved by the owner on 2026-12-28. The live desktop opens on an entrance, then asks: Try BxOS or Install BxOS. Try opens the tour; the tour is the same one an installed system shows after Setup (Setup first, then the tour). Install opens the installer pages: Hardware check, Language and keyboard, Accessibility, Network (or Offline), Disk, Encryption, Account, Extras (fingerprint, face, local AI, security profile, team policy), Summary, Installing, Done or Failed. A Help and About panel replaces the fastfetch About.
 
 Decisions (owner, 2026-12-28):
 - Minimum hardware: 4 GB of memory and a 40 GB disk. UEFI is required.

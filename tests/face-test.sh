@@ -35,14 +35,15 @@ args=(); skip=0
 for a in "$@"; do if (( skip )); then skip=0; continue; fi; case "$a" in -o|-g) skip=1 ;; *) args+=("$a") ;; esac; done
 exec /usr/bin/install "${args[@]}"'
 stub cp 'echo "cp $*" >> "$LOG"; exec /bin/cp "$@"'
-run() { env HOME="$tmp/home" USER=dev BXOS_PAM_DIR="$tmp/pam" BXOS_HARDWARE_ROOT="${HW:-$tmp/hw}" PATH="${BIN:-$tmp/bin}:$PATH" LOG="$LOG" "$@"; }
+stub pacman 'echo "pacman $*" >> "$LOG"'
+run() { env HOME="$tmp/home" USER=dev BXOS_DISTRO=arch BXOS_PAM_DIR="$tmp/pam" BXOS_HARDWARE_ROOT="${HW:-$tmp/hw}" PATH="${BIN:-$tmp/bin}:$PATH" LOG="$LOG" "$@"; }
 has() { grep -qF -- "$1" "$LOG"; }
 # the same fakes without the bxos-face program (the package is not installed)
 mkdir -p "$tmp/nobin"; cp "$tmp/bin"/* "$tmp/nobin/"; mv "$tmp/nobin/bxos-face" "$tmp/bxos-face.unused"
 
 # ---- status: the camera, the models, the service, the faces, login off ----
 out="$(run "$binary" security face status --json)"
-jq -e '.data.installed and .data.camera.present and .data.camera.ir and .data.camera.name == "Integrated IR Camera" and .data.camera.device == "/dev/video2" and .data.camera.emitter and .data.models.installed and .data.models.size_mb == 39 and .data.service.running and .data.users == [{"user":"dev","poses":5}] and (.data.places.login | not)' <<<"$out" >/dev/null || fail "status: $out"
+jq -e '.data.user == "dev" and .data.installed and .data.camera.present and .data.camera.ir and .data.camera.name == "Integrated IR Camera" and .data.camera.device == "/dev/video2" and .data.camera.emitter and .data.models.installed and .data.models.size_mb == 39 and .data.service.running and .data.users == [{"user":"dev","poses":5}] and (.data.places.login | not)' <<<"$out" >/dev/null || fail "status: $out"
 has 'sudo -n bxos-face status --json' || fail "status reads bxos-face without waiting for a password: $(cat "$LOG")"
 run "$binary" security face | grep -q 'camera: Integrated IR Camera (infrared)' || fail 'status text names the camera'
 FAKE_SERVICE=off run "$binary" security face status --json | jq -e '(.data.service.running | not)' >/dev/null || fail 'status: service off'
@@ -57,7 +58,6 @@ export FAKE_IR=no
 HW="$tmp/nohw" run "$binary" security face status --json | jq -e '(.data.camera.present | not) and (.data.camera.ir | not)' >/dev/null || fail 'status: a plain webcam is not an IR camera'
 cmp -s "$tmp/pam/greetd" "$tmp/greetd.original" || fail 'a refused on changed the PAM file'
 unset FAKE_IR
-[[ "$(BIN="$tmp/nobin" code "$binary" security face on --yes)" == 4 ]] || fail 'on without the package exits 4'
 [[ "$(BIN="$tmp/nobin" code "$binary" security face enroll --yes)" == 4 ]] || fail 'enroll without the package exits 4'
 
 # ---- on: a plan first, --dry-run prints the line, --yes writes it before the first auth line with a backup ----
@@ -88,6 +88,26 @@ run "$binary" security face on --yes >/dev/null; HW="$tmp/nohw" BIN="$tmp/nobin"
 printf '#%%PAM-1.0\naccount include system-local-login\n' > "$tmp/pam/greetd"
 [[ "$(code "$binary" security face on --yes)" == 4 ]] || fail 'a file with no auth line exits 4'
 cp "$tmp/greetd.original" "$tmp/pam/greetd"
+
+# ---- on without the package: installing bxos-face is part of the plan, then the PAM line ----
+: > "$LOG"; [[ "$(BIN="$tmp/nobin" code "$binary" security face on)" == 2 ]] || fail 'on without the package is still a plan'
+! has 'pacman' || fail "the plan installed something: $(cat "$LOG")"
+out="$(BIN="$tmp/nobin" run "$binary" security face on --dry-run 2>&1)"
+[[ "$out" == *"pacman -S --needed --noconfirm bxos-face"* && "$out" == *"installs the bxos-face package"* && "$out" == *"pam_bxos_face.so"* ]] || fail "the plan shows the install: $out"
+cmp -s "$tmp/pam/greetd" "$tmp/greetd.original" || fail 'a plan without the package changed the PAM file'
+: > "$LOG"; BIN="$tmp/nobin" run "$binary" security face on --yes --json | jq -e '.data.places.login == true' >/dev/null || fail "on --yes without the package: $(cat "$LOG")"
+has 'sudo pacman -S --needed --noconfirm bxos-face' || fail "on installs bxos-face: $(cat "$LOG")"
+[[ "$(grep -n 'pacman' "$LOG" | head -1 | cut -d: -f1)" -lt "$(grep -n 'install ' "$LOG" | grep -v pacman | head -1 | cut -d: -f1)" ]] || fail 'the package comes before the PAM line'
+# the line is there but the package is gone: on installs it and leaves the PAM file as it is
+: > "$LOG"; BIN="$tmp/nobin" run "$binary" security face on --yes --json | jq -e '.data.changed == [] and .data.places.login' >/dev/null || fail 'on with the line but no package'
+has 'pacman -S --needed --noconfirm bxos-face' || fail 'the missing package is installed again'
+[[ "$(grep -c pam_bxos_face "$tmp/pam/greetd")" == 1 ]] || fail 'installing again added a second line'
+# with the package there, nothing is installed
+run "$binary" security face off --yes >/dev/null; : > "$LOG"; run "$binary" security face on --yes >/dev/null; ! has 'pacman' || fail 'on installed a package that was there'
+run "$binary" security face off --yes >/dev/null; cmp -s "$tmp/pam/greetd" "$tmp/greetd.original" || fail 'off after the install did not restore the file'
+# no IR camera: refused before any install
+: > "$LOG"; [[ "$(FAKE_IR=no HW="$tmp/nohw" BIN="$tmp/nobin" code "$binary" security face on --yes)" == 4 ]] || fail 'on without the package or an IR camera exits 4'
+! has 'pacman' || fail 'no IR camera: nothing installed'
 
 # ---- enroll: downloads the models when missing, then takes the poses ----
 [[ "$(code "$binary" security face enroll)" == 2 ]] || fail 'enroll without --yes is a plan'

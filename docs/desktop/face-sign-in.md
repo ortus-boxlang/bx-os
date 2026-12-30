@@ -8,6 +8,8 @@ summary: How the bxos-face service, its PAM module, the IR light check and the f
 
 Face sign-in lets you sign in on the login screen by looking at an IR camera. You set it up with `bxos security face` (see [Security center](security.md)). This page shows what runs underneath. It is off by default, and the password always works.
 
+`bxos security face on` installs the bxos-face package when it is missing. The installer's Extras page ("Sign in with your face") and Setup's Input extras page offer it only with an IR camera. They turn it on for the login screen, and you set up your face after the first sign-in, in the Security center.
+
 ```mermaid
 flowchart LR
   G["Login screen (greetd)"] --> P["pam_bxos_face.so"]

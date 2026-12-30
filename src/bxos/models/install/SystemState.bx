@@ -244,6 +244,15 @@ class SystemState {
 	}
 
 	/**
+	 * Finds out whether there is an infrared camera for face sign-in (the installer's check, read from /sys). It needs no root.
+	 *
+	 * @return "camera" when an infrared camera is found, else "none".
+	 */
+	function faceDetected() {
+		return new bxos.models.security.Face().irCamera().present ? "camera" : "none";
+	}
+
+	/**
 	 * Reads the system and returns the answers that match it.
 	 *
 	 * Only questions the system has something to say about appear.
@@ -256,15 +265,18 @@ class SystemState {
 		var out = { answers: {}, installed: {} };
 		// the laptop power tools (a fixed base answer, no longer a question): a yes on a laptop and a no (ignored) on a desktop
 		out.answers.power_setup = hasBattery();
-		// the Input page's hidden answer: which Apple Magic and Logitech devices are paired or plugged in (sysfs, no root)
+		// the hidden answers of the Input pages (sysfs and fprintd-list, no root): the Apple Magic and Logitech devices paired or plugged in,
+		// the fingerprint reader and the infrared camera
 		for ( var pg1 in arguments.spec.pages )
-			for ( var q1 in pg1.questions )
-				if ( ( q1.id ?: "" ) == "input_detected" )
+			for ( var q1 in pg1.questions ) {
+				var hidden = q1.id ?: "";
+				if ( hidden == "input_detected" )
 					out.answers.input_detected = inputDetected();
-		for ( var pg2 in arguments.spec.pages )
-			for ( var q2 in pg2.questions )
-				if ( ( q2.id ?: "" ) == "fingerprint_detected" )
+				else if ( hidden == "fingerprint_detected" )
 					out.answers.fingerprint_detected = fingerprintDetected();
+				else if ( hidden == "face_detected" )
+					out.answers.face_detected = faceDetected();
+			}
 		for ( var pg in arguments.spec.pages )
 			for ( var q in pg.questions ) {
 				if ( !arrayFind( [ "choice", "multi" ], q.type ) )
@@ -336,7 +348,7 @@ class SystemState {
 	 * @return An array of question ids.
 	 */
 	function hardwareKeys() {
-		return [ "power_setup", "input_detected", "fingerprint_detected" ];
+		return [ "power_setup", "input_detected", "fingerprint_detected", "face_detected" ];
 	}
 
 	/**

@@ -138,7 +138,7 @@ testkit.check( "outside QEMU (no fw_cfg folder) the boot looks for a demo once, 
 
 // ---- the installer handoff ----
 cfg = testkit.tmp();
-handoffData = { v: 1, accessibility: { text_size: 125, contrast: "dark", reduce_motion: true, zoom: false, screen_reader: false, keyboard: true, pointer_size: 32 }, extras: { fingerprint: true, local_ai: "small", security_profile: "travel", policy_file: "~/.config/bxos/installer-policy.json" }, offline: true };
+handoffData = { v: 1, accessibility: { text_size: 125, contrast: "dark", reduce_motion: true, zoom: false, screen_reader: false, keyboard: true, pointer_size: 32 }, extras: { fingerprint: true, face: true, local_ai: "small", security_profile: "travel", policy_file: "~/.config/bxos/installer-policy.json" }, offline: true };
 fileWrite( cfg & "/installer-handoff.json", jsonSerialize( handoffData ) );
 reset();
 ho = new bxos.models.onboarding.InstallerHandoff( runner, cfg );
@@ -147,7 +147,7 @@ testkit.check( "handoff status: present, not applied, the offline flag", hs.code
 expected = "accessibility text-size 125,accessibility contrast dark,accessibility reduce-motion on,accessibility keyboard on,accessibility pointer-size 32,security profile use travel --yes";
 testkit.check( "handoff: only the settings that differ from the defaults, then the profile and the policy", hs.data.steps.len() == 7 && hs.data.steps.slice( 1, 6 ).toList() == expected && find( "security policy apply ", hs.data.steps[ 7 ] ) && find( "/.config/bxos/installer-policy.json --yes", hs.data.steps[ 7 ] ) && !find( "~", hs.data.steps[ 7 ] ) );
 pf = ho.prefill();
-testkit.check( "handoff prefill: fingerprint sign-in, and local AI now with llama.cpp", pf.fingerprint == "all" && pf.ai_local_when == "now" && pf.ai_local.toList() == "llamacpp" );
+testkit.check( "handoff prefill: fingerprint and face sign-in, and local AI now with llama.cpp", pf.fingerprint == "all" && pf.face == "login" && pf.ai_local_when == "now" && pf.ai_local.toList() == "llamacpp" );
 pl = ho.apply( false );
 testkit.check( "handoff apply without --yes: the plan (exit 2), nothing run, the file kept", pl.code == "plan" && calls.len() == 0 && fileExists( ho.file() ) );
 reset( { "security profile use": { code: 1, out: "no connection" } } );
@@ -163,7 +163,7 @@ after = ho.status();
 testkit.check( "handoff status after: applied, nothing left, and Setup still gets the installer's choices", !after.data.present && after.data.applied && ho.prefill().fingerprint == "all" );
 testkit.check( "handoff apply with no file: exit 4", ho.apply( true ).code == "precondition" );
 plain = testkit.tmp();
-fileWrite( plain & "/installer-handoff.json", jsonSerialize( { v: 1, accessibility: { text_size: 100, contrast: "off", pointer_size: 24 }, extras: { fingerprint: false, local_ai: "", security_profile: "", policy_file: "" }, offline: false } ) );
+fileWrite( plain & "/installer-handoff.json", jsonSerialize( { v: 1, accessibility: { text_size: 100, contrast: "off", pointer_size: 24 }, extras: { fingerprint: false, face: false, local_ai: "", security_profile: "", policy_file: "" }, offline: false } ) );
 testkit.check( "handoff: the defaults have no steps and pick no answers", new bxos.models.onboarding.InstallerHandoff( runner, plain ).status().data.steps.len() == 0 && structIsEmpty( new bxos.models.onboarding.InstallerHandoff( runner, plain ).prefill() ) );
 fileWrite( plain & "/installer-handoff.json", jsonSerialize( { v: 9 } ) );
 testkit.check( "handoff: another version is not read", !new bxos.models.onboarding.InstallerHandoff( runner, plain ).status().data.present );

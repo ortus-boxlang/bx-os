@@ -143,7 +143,7 @@ testkit.check( "locales: without timedatectl or zone1970.tab, UTC", loc.timezone
 ia = new bxos.models.installer.InstallerAnswers();
 v1 = { version: 1, disk: { device: "/dev/nvme0n1" }, encryption: { enabled: false }, account: { user: "sam", name: "Sam Demo", password_file: "/run/bxos-installer/password" } };
 r1 = ia.check( v1 );
-testkit.check( "v1: still good, with the version 2 defaults", r1.ok && r1.answers.offline == false && r1.answers.extras.fingerprint == false && r1.answers.accessibility.text_size == 100 && r1.answers.accessibility.pointer_size == 24 );
+testkit.check( "v1: still good, with the version 2 defaults", r1.ok && r1.answers.offline == false && r1.answers.extras.fingerprint == false && r1.answers.extras.face == false && r1.answers.accessibility.text_size == 100 && r1.answers.accessibility.pointer_size == 24 );
 v1x = duplicate( v1 );
 v1x.offline = true;
 testkit.check(
@@ -156,13 +156,23 @@ testkit.check(
 v2 = duplicate( v1 );
 v2.version = 2;
 v2.offline = true;
-v2.extras = { fingerprint: true, local_ai: "llama3.2:3b", security_profile: "travel", policy_file: "/run/bxos-installer/policy.json" };
+v2.extras = { fingerprint: true, face: true, local_ai: "llama3.2:3b", security_profile: "travel", policy_file: "/run/bxos-installer/policy.json" };
 v2.accessibility = { text_size: 125, contrast: "dark", reduce_motion: true, screen_reader: true, pointer_size: 48 };
 r2 = ia.check( v2 );
-testkit.check( "v2: extras, accessibility and offline are read", r2.ok && r2.answers.offline && r2.answers.extras.local_ai == "llama3.2:3b" && r2.answers.extras.security_profile == "travel" && r2.answers.accessibility.contrast == "dark" && r2.answers.accessibility.keyboard == false && r2.answers.accessibility.pointer_size == 48 );
+testkit.check( "v2: extras, accessibility and offline are read", r2.ok && r2.answers.offline && r2.answers.extras.face && r2.answers.extras.local_ai == "llama3.2:3b" && r2.answers.extras.security_profile == "travel" && r2.answers.accessibility.contrast == "dark" && r2.answers.accessibility.keyboard == false && r2.answers.accessibility.pointer_size == 48 );
 nulls = duplicate( v2 );
 nulls.extras = { local_ai: javaCast( "null", "" ), security_profile: javaCast( "null", "" ), policy_file: javaCast( "null", "" ) };
 testkit.check( "v2: null extras are nothing", ia.check( nulls ).ok && ia.check( nulls ).answers.extras.local_ai == "" );
+badFace = duplicate( v2 );
+badFace.extras = { face: "camera" };
+testkit.check(
+	"v2: extras.face must be true or false",
+	!ia.check( badFace ).ok &&
+		ia.check( badFace ).errors.some( function( e ) {
+			return e == "extras.face must be true or false";
+		} )
+);
+testkit.check( "v2: no face key means face sign-in off", ia.check( nulls ).answers.extras.face == false );
 bad = duplicate( v2 );
 bad.extras = { security_profile: "party", policy_file: "/etc/passwd", local_ai: "rm -rf /" };
 bad.accessibility = { text_size: 300, pointer_size: 20, contrast: "neon", zoom: "sometimes" };
@@ -206,7 +216,7 @@ testkit.check( "plan: offline copies the live system instead", offline == "parti
 // ---- what apply leaves for Setup ----
 ap = new bxos.models.installer.InstallerApply( runner, testkit.tmp() );
 hd = ap.handoffData( r2.answers, true );
-testkit.check( "handoff: accessibility, extras and offline, the policy as the home copy", hd.v == 1 && hd.offline && hd.accessibility.text_size == 125 && hd.extras.fingerprint && hd.extras.policy_file == "~/.config/bxos/installer-policy.json" );
+testkit.check( "handoff: accessibility, extras and offline, the policy as the home copy", hd.v == 1 && hd.offline && hd.accessibility.text_size == 125 && hd.extras.fingerprint && hd.extras.face && hd.extras.policy_file == "~/.config/bxos/installer-policy.json" );
 testkit.check( "handoff: no policy copied, no policy file", ap.handoffData( r2.answers, false ).extras.policy_file == "" );
 testkit.check( "handoff: nothing in it names a secret file", !find( "password", serializeJSON( hd ) ) );
 testkit.check( "handoff: lives in the new home's config", ap.handoffFile() == ".config/bxos/installer-handoff.json" );
