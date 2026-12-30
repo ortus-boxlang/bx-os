@@ -1,0 +1,32 @@
+// Native host: plugins are .bxb bundles from the modules home. File names come from the bundle builder (here: fixed).
+port = getSystemSetting( "PORT" );
+keep = new keep.KBasePanel();
+keep2 = new keep.KBaseBarWidget();
+keep3 = new keep.KBasePlugin();
+host = new bxos.sdk.Host( ( id, cls ) => {
+	var path = "bxModules." & id & "." & cls;
+	return new "#path#"();
+} );
+p = host.loadPlugin( "weather", { widgets: [ "Bar" ], panels: [ "Details" ], models: [ "WeatherService" ], interceptors: [ "ThemeWatcher" ], injects: { "models.WeatherService": { city: "bxos:setting:city" }, "interceptors.ThemeWatcher": { weather: "WeatherService" }, "widgets.Bar": { weather: "WeatherService" }, "panels.Details": { weather: "WeatherService" } } } );
+if ( len( p.error ) ) println( "plugin weather failed: " & p.error );
+host.loadPlugin( "slow", { widgets: [], panels: [ "Main" ], models: [], interceptors: [] } );
+listener = socketNew( "tcp" ).bind( "127.0.0.1", val( port ) ).listen();
+println( "ready" );
+while ( true ) {
+	client = listener.accept( 0 );
+	try {
+		size = 0;
+		while ( true ) {
+			line = client.readLine( 2000 );
+			if ( isNull( line ) || !len( trim( line ) ) ) break;
+			if ( findNoCase( "content-length:", line ) == 1 ) size = val( trim( listLast( line, ":" ) ) );
+		}
+		body = "";
+		while ( len( body ) < size ) body &= toString( client.read( size - len( body ), 2000 ) );
+		out = jsonSerialize( host.dispatch( jsonDeserialize( body ) ) );
+		client.write( "HTTP/1.1 200 OK" & chr( 13 ) & chr( 10 ) & "Content-Type: application/json" & chr( 13 ) & chr( 10 ) & "Connection: close" & chr( 13 ) & chr( 10 ) & "Content-Length: " & arrayLen( charsetDecode( out, "utf-8" ) ) & chr( 13 ) & chr( 10 ) & chr( 13 ) & chr( 10 ) & out );
+	} catch ( any e ) {
+		println( "error: " & e.message );
+	}
+	client.close();
+}

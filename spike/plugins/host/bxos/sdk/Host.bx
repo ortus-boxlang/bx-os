@@ -1,0 +1,94 @@
+// Loads plugins by convention, wires inject="...", and answers the shell adapter. `make( plugin, "panels.Details" )` is the only runtime-specific part.
+class {
+
+	function init( make ) {
+		variables.make = arguments.make;
+		variables.plugins = {};
+		return this;
+	}
+
+	// files: the class names found by convention, { widgets: [], panels: [], models: [], interceptors: [] }
+	function loadPlugin( id, files ) {
+		var p = { id: arguments.id, host: this, models: {}, views: {}, listeners: [], files: arguments.files, error: "" };
+		variables.plugins[ arguments.id ] = p;
+		try {
+			p.config = variables.make( arguments.id, "PluginConfig" );
+			p.settings = p.config.$settings();
+			for ( var i in arguments.files.interceptors ) p.listeners.append( wire( p, variables.make( arguments.id, "interceptors." & i ), "interceptors." & i ) );
+			for ( var kind in [ "widgets", "panels" ] ) {
+				for ( var v in arguments.files[ kind ] ) {
+					var o = variables.make( arguments.id, kind & "." & v );
+					o.$boot( p, v );
+					p.views[ kind & "." & v ] = wire( p, o, kind & "." & v );
+				}
+			}
+			p.config.onLoad();
+		} catch ( any e ) {
+			p.error = e.message;
+		}
+		return p;
+	}
+
+	function wire( p, o, cls = "" ) {
+		var known = arguments.p.files.injects ?: {};
+		if ( structKeyExists( known, arguments.cls ) ) {
+			for ( var name in known[ arguments.cls ] ) invoke( arguments.o, "set" & name, [ resolve( arguments.p, known[ arguments.cls ][ name ] ) ] );
+			return arguments.o;
+		}
+		var meta = getMetadata( arguments.o );
+		while ( isStruct( meta ) && !meta.isEmpty() ) {
+			for ( var prop in ( meta.properties ?: [] ) ) {
+				var dsl = prop.annotations.inject ?: ( prop.inject ?: "" );
+				if ( !len( dsl ) ) continue;
+				invoke( arguments.o, "set" & prop.name, [ resolve( arguments.p, dsl ) ] );
+			}
+			meta = meta.extends ?: {};
+		}
+		return arguments.o;
+	}
+
+	function resolve( p, dsl ) {
+		if ( left( arguments.dsl, 13 ) == "bxos:setting:" ) return arguments.p.settings[ mid( arguments.dsl, 14 ) ] ?: "";
+		if ( arguments.dsl == "bxos:host" ) return this;
+		if ( !structKeyExists( arguments.p.models, arguments.dsl ) ) {
+			if ( !arguments.p.files.models.contains( arguments.dsl ) ) throw( type: "bxos.plugin.inject", message: "nothing to inject for " & arguments.dsl );
+			arguments.p.models[ arguments.dsl ] = wire( arguments.p, variables.make( arguments.p.id, "models." & arguments.dsl ), "models." & arguments.dsl );
+		}
+		return arguments.p.models[ arguments.dsl ];
+	}
+
+	function announce( point, data = {} ) {
+		var n = 0;
+		for ( var id in variables.plugins ) {
+			for ( var l in variables.plugins[ id ].listeners ) {
+				if ( structKeyExists( l, arguments.point ) ) {
+					invoke( l, arguments.point, [ arguments.data ] );
+					n++;
+				}
+			}
+		}
+		return n;
+	}
+
+	// { plugin, view, op: open|change|action|render, key, value, name, args } -> { ok, tree | error }
+	function dispatch( req ) {
+		try {
+			if ( req.op == "ping" ) return { "ok": true };
+			if ( req.op == "announce" ) return { "ok": true, "heard": announce( req.point, req.data ?: {} ) };
+			var p = variables.plugins[ req.plugin ];
+			if ( len( p.error ) ) return { "ok": false, "error": p.error };
+			var v = p.views[ req.view ];
+			var tree = "";
+			switch ( req.op ) {
+				case "open": tree = v.$open(); break;
+				case "change": tree = v.$change( req.key, req.value ); break;
+				case "action": tree = v.$action( req.name, req.args ?: {} ); break;
+				default: tree = v.$render();
+			}
+			return { "ok": true, "tree": tree };
+		} catch ( any e ) {
+			return { "ok": false, "error": e.message };
+		}
+	}
+
+}

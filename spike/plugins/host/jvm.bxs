@@ -1,0 +1,25 @@
+// JVM host: plugins are plain source folders, compiled by BoxLang when first used.
+t0 = getTickCount();
+root = getSystemSetting( "PLUGINS" );
+port = getSystemSetting( "PORT" );
+names = ( dir ) => directoryExists( dir ) ? directoryList( dir, false, "name", "*.bx" ).map( ( f ) => left( f, len( f ) - 3 ) ) : [];
+host = new bxos.sdk.Host( ( id, cls ) => { var path = "plugins." & id & "." & cls; return new "#path#"(); } );
+for ( id in directoryList( root, false, "name" ) ) {
+	d = root & "/" & id;
+	p = host.loadPlugin( id, { widgets: names( d & "/widgets" ), panels: names( d & "/panels" ), models: names( d & "/models" ), interceptors: names( d & "/interceptors" ) } );
+	if ( len( p.error ) ) println( "plugin " & id & " failed: " & p.error );
+}
+addr = createObject( "java", "java.net.InetSocketAddress" ).init( "127.0.0.1", javaCast( "int", port ) );
+web = createObject( "java", "com.sun.net.httpserver.HttpServer" ).create( addr, 0 );
+handler = ( ex ) => {
+	var body = createObject( "java", "java.lang.String" ).init( ex.getRequestBody().readAllBytes(), "UTF-8" );
+	var out = jsonSerialize( host.dispatch( jsonDeserialize( body ) ) ).getBytes( "UTF-8" );
+	ex.sendResponseHeaders( 200, javaCast( "long", arrayLen( out ) ) );
+	ex.getResponseBody().write( out );
+	ex.close();
+};
+web.createContext( "/", handler );
+web.setExecutor( createObject( "java", "java.util.concurrent.Executors" ).newVirtualThreadPerTaskExecutor() );
+web.start();
+println( "ready in " & ( getTickCount() - t0 ) & " ms" );
+while ( true ) sleep( 1000000 );
