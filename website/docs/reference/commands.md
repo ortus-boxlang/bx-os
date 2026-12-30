@@ -57,7 +57,7 @@ Settings that only touch your own config (a theme, the bar, the font) act at onc
 
 **Develop**: [`boxlang`](#bxos-boxlang), [`editor`](#bxos-editor), [`db`](#bxos-db), [`containers`](#bxos-containers), [`vm`](#bxos-vm), [`android`](#bxos-android), [`boxy`](#bxos-boxy), [`ai`](#bxos-ai), [`mcp`](#bxos-mcp), [`skills`](#bxos-skills)
 
-**Everyday tools**: [`screenshot`](#bxos-screenshot), [`qr`](#bxos-qr), [`share`](#bxos-share), [`record`](#bxos-record), [`media`](#bxos-media), [`browser`](#bxos-browser), [`files`](#bxos-files), [`webcam`](#bxos-webcam), [`clipboard`](#bxos-clipboard), [`emoji`](#bxos-emoji), [`forcequit`](#bxos-forcequit), [`window`](#bxos-window), [`overview`](#bxos-overview), [`quicklook`](#bxos-quicklook), [`dictation`](#bxos-dictation), [`announce`](#bxos-announce), [`events`](#bxos-events), [`timer`](#bxos-timer), [`admin`](#bxos-admin), [`network`](#bxos-network), [`airplane`](#bxos-airplane), [`usb`](#bxos-usb), [`downloads`](#bxos-downloads), [`cache`](#bxos-cache), [`strata`](#bxos-strata), [`gpu`](#bxos-gpu), [`input`](#bxos-input), [`audio`](#bxos-audio), [`bluetooth`](#bxos-bluetooth), [`wifi`](#bxos-wifi), [`airplay`](#bxos-airplay)
+**Everyday tools**: [`screenshot`](#bxos-screenshot), [`qr`](#bxos-qr), [`share`](#bxos-share), [`record`](#bxos-record), [`media`](#bxos-media), [`browser`](#bxos-browser), [`files`](#bxos-files), [`webcam`](#bxos-webcam), [`clipboard`](#bxos-clipboard), [`emoji`](#bxos-emoji), [`forcequit`](#bxos-forcequit), [`window`](#bxos-window), [`overview`](#bxos-overview), [`quicklook`](#bxos-quicklook), [`dictation`](#bxos-dictation), [`announce`](#bxos-announce), [`events`](#bxos-events), [`timer`](#bxos-timer), [`admin`](#bxos-admin), [`network`](#bxos-network), [`airplane`](#bxos-airplane), [`usb`](#bxos-usb), [`downloads`](#bxos-downloads), [`cache`](#bxos-cache), [`strata`](#bxos-strata), [`gpu`](#bxos-gpu), [`input`](#bxos-input), [`audio`](#bxos-audio), [`bluetooth`](#bxos-bluetooth), [`wifi`](#bxos-wifi), [`airplay`](#bxos-airplay), [`plugins`](#bxos-plugins)
 
 ## Start here
 
@@ -2669,4 +2669,18 @@ bxos airplay on|off|status [--json]
 
 ```bash
 bxos airplay on
+```
+
+### `bxos plugins` {#bxos-plugins}
+
+Extensions written in BoxLang: widgets, panels and answers to system events.
+
+```text
+bxos plugins list | show NAME | add ADDRESS [--yes] | review NAME | enable NAME [--force] [--yes] | disable NAME [--yes] | update [NAME] [--yes] | remove NAME [--settings] [--yes] | settings NAME [KEY] [VALUE] [--reset] | new NAME [--folder=FOLDER] [--yes] | develop FOLDER [--wait=SECONDS] [--yes] | validate FOLDER [--json]
+```
+
+```bash
+bxos plugins
+bxos plugins add owner/bxos-weather --yes
+bxos plugins enable weather --yes
 ```

@@ -1,0 +1,731 @@
+// `bxos plugins`: extensions written in BoxLang (widgets, panels and answers to system events) that run inside the BxOS scheduler service.
+// list | show NAME                          what is installed, whether it runs, what it contains
+// add ADDRESS [--yes]                       clones owner/repository or a git address; never runs its code
+// review NAME                               fixed checks and Boxy's opinion of exactly these files
+// enable NAME [--force] [--yes]             shows the review, then starts it; dangerous needs --force --yes
+// disable NAME | update [NAME] | remove NAME [--settings]     [--yes]
+// settings NAME [KEY] [VALUE] [--reset]     reads or changes a setting
+// new NAME | develop FOLDER | validate FOLDER     for authors, see PluginAuthor
+// Files: ~/.config/bxos/plugins.json (which are on), ~/.config/bxos/plugins/NAME.json (settings), ~/.local/share/bxos/plugins/NAME (the code),
+// ~/.local/state/bxos/plugins (reviews, what plugins keep, which ones the service turned off).
+// Exit: 0 done, 2 usage or a plan without --yes, 4 the service is not running, 6 it failed, 8 blocked as dangerous.
+/**
+ * The logic of `bxos plugins`. It never runs a plugin's code itself: the scheduler service does (templates/events/bxos/plugins/PluginHost.bx),
+ * and this class asks it over the socket of the event bus.
+ */
+class extends="bxos.core.BaseModel" {
+
+	/**
+	 * Creates the model.
+	 *
+	 * @param runner Optional command runner, for tests.
+	 *
+	 * @return The model.
+	 */
+	function init( runner = "" ) {
+		variables.runner = arguments.runner;
+		variables.out = outcome();
+		variables.proc = new bxos.util.Proc( arguments.runner );
+		variables.env = new bxos.util.Env();
+		variables.registry = new bxos.models.plugins.PluginRegistry( arguments.runner );
+		variables.reviews = new bxos.models.plugins.PluginReview( arguments.runner );
+		variables.adapter = new bxos.models.plugins.NoctaliaAdapter();
+		variables.events = new bxos.models.events.Events( arguments.runner );
+		return this;
+	}
+
+	// ---- the service ----
+
+	/**
+	 * Asks the service about plugins.
+	 *
+	 * @param action status, apply, restart, setting, reset or log.
+	 * @param more name, key, value and since where they are needed.
+	 * @param wait Seconds to wait for the answer.
+	 *
+	 * @return { up, ok, error, ... }: up is false when the service does not run.
+	 */
+	private function ask( action, more = {}, wait = 60 ) {
+		var request = { "op": "plugins", "action": arguments.action };
+		for ( var key in arguments.more )
+			request[ lCase( key ) ] = arguments.more[ key ];
+		var result = variables.events.request( request, arguments.wait );
+		// the service answers a little earlier than its plugins do
+		for ( var i = 1; i <= 40 && result.up && ( result.reply.starting ?: false ); i++ ) {
+			sleep( 250 );
+			result = variables.events.request( request, arguments.wait );
+		}
+		if ( !result.up )
+			return { up: false, ok: false, error: "the BxOS service is not running (bxos scheduler install --yes)" };
+		result.reply.up = true;
+		if ( !( result.reply.ok ?: false ) && left( result.reply.error ?: "", 10 ) == "unknown op" )
+			return { up: false, ok: false, error: "the BxOS service is from an older BxOS (bxos scheduler reload)" };
+		return result.reply;
+	}
+
+	/**
+	 * Throws unless the service runs and knows plugins.
+	 */
+	private function needService() {
+		var state = ask( "status", {}, 5 );
+		if ( !state.up )
+			preconditionError( state.error );
+	}
+
+	/**
+	 * What the service says about one plugin.
+	 *
+	 * @param answer An answer of ask() with plugins.
+	 * @param name The plugin's name.
+	 *
+	 * @return Its status, or an empty struct.
+	 */
+	private function statusOf( answer, name ) {
+		for ( var one in ( arguments.answer.plugins ?: [] ) )
+			if ( one.name == arguments.name )
+				return one;
+		return {};
+	}
+
+	// ---- looking ----
+
+	/**
+	 * Every plugin with its state.
+	 *
+	 * @return The recorded result.
+	 */
+	function list() {
+		var known = variables.registry.all();
+		var answer = structIsEmpty( known ) ? { up: true } : ask( "status", {}, 5 );
+		var names = structKeyArray( known );
+		names.sort( "text" );
+		var rows = [];
+		var lines = [];
+		for ( var name in names ) {
+			var row = describe( name, known[ name ], answer );
+			rows.append( row );
+			lines.append( left( name & repeatString( " ", 20 ), max( 20, len( name ) + 1 ) ) & left( row.state & repeatString( " ", 10 ), 10 ) & row.version & "  " & row.title );
+			if ( len( row.error ) )
+				lines.append( repeatString( " ", 20 ) & variables.reviews.plain( row.error, 300 ) );
+		}
+		if ( !rows.len() )
+			lines = [ "No plugins are installed.", "Add one: bxos plugins add owner/repository", "Write one: bxos plugins new my-plugin" ];
+		else if ( !answer.up )
+			lines.append( "Plugins do not run now: " & answer.error & "." );
+		return variables.out.say( "ok", { plugins: rows, running: answer.up }, false, lines );
+	}
+
+	/**
+	 * The facts about one plugin.
+	 *
+	 * @param name Its name.
+	 * @param entry Its entry in the registry.
+	 * @param answer What the service said.
+	 *
+	 * @return { name, title, version, description, state (running, off, stopped, failed or waiting), error, folder, address, commit, developed }.
+	 */
+	private function describe( name, entry, answer ) {
+		var about = new bxos.models.plugins.PluginFolder( arguments.entry.folder, variables.runner ).manifest();
+		var status = statusOf( arguments.answer, arguments.name );
+		var stopped = variables.registry.stoppedReason( arguments.name );
+		var state = "off";
+		var error = "";
+		if ( arguments.entry.enabled ?: false ) {
+			state = len( stopped ) ? "stopped" : ( structIsEmpty( status ) ? "waiting" : status.state );
+			error = len( stopped ) ? stopped : ( status.error ?: "" );
+		}
+		return { "name": arguments.name, "title": variables.reviews.plain( about.title ?: arguments.name, 100 ), "version": variables.reviews.plain( about.version ?: "", 40 ), "description": variables.reviews.plain( about.description ?: "", 300 ), "state": state, "error": error, "folder": arguments.entry.folder, "address": arguments.entry.address ?: "", "commit": arguments.entry.commit ?: "", "developed": arguments.entry.developed ?: false };
+	}
+
+	/**
+	 * What one plugin contains, needs and listens to.
+	 *
+	 * @param name The plugin's name.
+	 *
+	 * @return The recorded result.
+	 */
+	function show( name ) {
+		var entry = variables.registry.require( arguments.name );
+		var answer = ask( "status", {}, 5 );
+		var data = describe( arguments.name, entry, answer );
+		var folder = new bxos.models.plugins.PluginFolder( entry.folder, variables.runner );
+		var about = folder.manifest();
+		var running = statusOf( answer, arguments.name );
+		var kept = variables.registry.review( arguments.name, variables.registry.fingerprint( entry.folder ) );
+		data.classes = folder.classes();
+		data.permissions = isArray( about.permissions ?: "" ) ? about.permissions : [];
+		data.requires = isArray( about.requires ?: "" ) ? about.requires : [];
+		data.events = running.events ?: [];
+		data.review = structIsEmpty( kept ) ? "" : kept.result;
+		var lines = [ data.title & " " & data.version & " (" & data.name & "): " & data.state ];
+		if ( len( data.description ) )
+			lines.append( data.description );
+		if ( len( data.error ) )
+			lines.append( "Problem: " & variables.reviews.plain( data.error, 300 ) );
+		lines.append( "" );
+		for ( var kind in [ "widgets", "panels", "models", "handlers", "interceptors" ] )
+			if ( data.classes[ kind ].len() )
+				lines.append( left( kind & repeatString( " ", 14 ), 14 ) & data.classes[ kind ].toList( ", " ) );
+		if ( data.events.len() )
+			lines.append( "answers to    " & data.events.toList( ", " ) );
+		lines.append( "permissions   " & ( data.permissions.len() ? variables.reviews.plain( data.permissions.toList( ", " ), 600 ) : "none" ) );
+		if ( data.requires.len() )
+			lines.append( "programs      " & variables.reviews.plain( data.requires.toList( ", " ), 300 ) );
+		lines.append( "folder        " & variables.env.tilde( data.folder ) & ( data.developed ? " (linked: it loads again when you save)" : "" ) );
+		if ( len( data.address ) )
+			lines.append( "from          " & data.address & " at " & left( data.commit, 7 ) );
+		lines.append( "review        " & ( len( data.review ) ? variables.reviews.word( data.review ) : "none for these files (bxos plugins review " & data.name & ")" ) );
+		return variables.out.say( "ok", data, false, lines );
+	}
+
+	// ---- getting ----
+
+	/**
+	 * Turns what the user typed into a git address.
+	 *
+	 * @param text owner/repository, an https, ssh or git@ address, or the path of a local repository.
+	 *
+	 * @return The address. Throws BxOS.Usage for anything else.
+	 */
+	private function addressOf( text ) {
+		var value = trim( arguments.text );
+		if ( reFind( "^[A-Za-z0-9][A-Za-z0-9_.\-]*/[A-Za-z0-9_.\-]+$", value ) )
+			return "https://github.com/" & value;
+		if ( reFind( "^(https|ssh)://[^\s]+$", value ) || reFind( "^git@[A-Za-z0-9.\-]+:[^\s]+$", value ) )
+			return value;
+		if ( ( left( value, 1 ) == "/" || left( value, 1 ) == "." ) && directoryExists( value ) )
+			return createCanonical( value );
+		usageError( "an address is owner/repository, https://..., ssh://..., git@host:path or the path of a local repository" );
+	}
+
+	/**
+	 * The full path of a folder.
+	 *
+	 * @param path The path, maybe relative.
+	 *
+	 * @return The path from the root, without links.
+	 */
+	private function createCanonical( path ) {
+		var result = variables.proc.exec( [ "realpath", "--", arguments.path ], 10 );
+		return result.exitCode == 0 ? trim( result.output ) : arguments.path;
+	}
+
+	/**
+	 * Clones a repository into a new folder of its own. Git runs nothing from it.
+	 *
+	 * @param address The git address.
+	 *
+	 * @return { work, folder, commit }: work is the folder to delete afterwards. Throws when git fails.
+	 */
+	private function clone( address ) {
+		var made = variables.proc.exec( [ "sh", "-c", "mkdir -p ""$1"" && mktemp -d ""$1/.getting-XXXXXX""", "sh", variables.env.data( "plugins" ) ], 10 );
+		if ( made.exitCode != 0 )
+			throw( message = "could not write in " & variables.env.data( "plugins" ) );
+		var work = trim( made.output );
+		var result = variables.proc.exec( [ "git", "-c", "protocol.ext.allow=never", "-c", "core.symlinks=true", "clone", "--quiet", "--depth", "1", "--no-recurse-submodules", "--", arguments.address, work & "/plugin" ], 300 );
+		if ( result.exitCode != 0 ) {
+			drop( work );
+			throw( message = "could not get " & arguments.address & ": " & variables.proc.why( result ) );
+		}
+		return { work: work, folder: work & "/plugin", commit: trim( variables.proc.exec( [ "git", "-C", work & "/plugin", "rev-parse", "HEAD" ], 10 ).output ) };
+	}
+
+	/**
+	 * Deletes a folder this class made: a clone on its way, or an installed plugin.
+	 *
+	 * @param folder The folder. Anything outside the plugins folder is left alone.
+	 */
+	private function drop( folder ) {
+		var root = variables.env.data( "plugins" ) & "/";
+		if ( left( arguments.folder, len( root ) ) == root && len( arguments.folder ) > len( root ) && !find( "..", arguments.folder ) && directoryExists( arguments.folder ) )
+			variables.proc.exec( [ "rm", "-rf", "--", arguments.folder ], 60 );
+	}
+
+	/**
+	 * Gets a plugin. Its code is not run.
+	 *
+	 * @param text The address the user typed.
+	 * @param yes True to do it.
+	 * @param dry True to only show the plan.
+	 *
+	 * @return The recorded result.
+	 */
+	function add( text, yes, dry ) {
+		var address = addressOf( arguments.text );
+		if ( !variables.proc.has( "git" ) )
+			preconditionError( "git is missing" );
+		if ( !arguments.yes || arguments.dry )
+			return variables.out.plan( "get the plugin at " & address, { address: address }, false, arguments.dry, [ "  Its code is not run. You review it and turn it on afterwards." ] );
+		var got = clone( address );
+		var reader = new bxos.models.plugins.PluginFolder( got.folder, variables.runner );
+		var found = reader.problems();
+		if ( found.errors.len() ) {
+			drop( got.work );
+			return variables.out.fail( "failed", "this is not a BxOS plugin: " & found.errors.toList( "; " ) );
+		}
+		var about = reader.manifest();
+		if ( !structIsEmpty( variables.registry.get( about.name ) ) ) {
+			drop( got.work );
+			usageError( "a plugin called " & about.name & " is installed already (bxos plugins update " & about.name & ")" );
+		}
+		var target = variables.registry.installFolder( about.name );
+		drop( target );
+		move( got.folder, target );
+		drop( got.work );
+		variables.registry.save( about.name, { "enabled": false, "folder": target, "developed": false, "address": address, "commit": got.commit, "fingerprint": "", "title": about.title, "views": [] } );
+		return variables.out.say( "ok", { name: about.name, version: about.version, folder: target, commit: got.commit }, false, [ about.name & " " & variables.reviews.plain( about.version, 40 ) & " is installed and off.", "Review it and turn it on: bxos plugins enable " & about.name ] );
+	}
+
+	/**
+	 * Moves a folder.
+	 *
+	 * @param from The folder.
+	 * @param to Its new path.
+	 */
+	private function move( from, to ) {
+		var result = variables.proc.exec( [ "mv", "-T", "--", arguments.from, arguments.to ], 30 );
+		if ( result.exitCode != 0 )
+			throw( message = "could not move the plugin to " & arguments.to & ": " & variables.proc.why( result ) );
+	}
+
+	// ---- reviewing ----
+
+	/**
+	 * Reviews the files of a folder and keeps the report.
+	 *
+	 * @param name The plugin's name.
+	 * @param folder The folder.
+	 * @param commit The git commit, or an empty string.
+	 *
+	 * @return The report. Throws when the files changed meanwhile.
+	 */
+	private function examine( name, folder, commit ) {
+		var before = variables.registry.fingerprint( arguments.folder );
+		if ( !len( before ) )
+			throw( message = "could not read " & arguments.folder );
+		var report = variables.reviews.review( new bxos.models.plugins.PluginFolder( arguments.folder, variables.runner ), before, arguments.commit );
+		if ( variables.registry.fingerprint( arguments.folder ) != before )
+			throw( message = "the files changed during the review; try again" );
+		variables.registry.saveReview( arguments.name, report );
+		return report;
+	}
+
+	/**
+	 * Reviews an installed plugin and shows the report.
+	 *
+	 * @param name The plugin's name.
+	 *
+	 * @return The recorded result.
+	 */
+	function review( name ) {
+		var entry = variables.registry.require( arguments.name );
+		var report = examine( arguments.name, entry.folder, entry.commit ?: "" );
+		return variables.out.say( "ok", report, false, variables.reviews.lines( report ) );
+	}
+
+	// ---- on and off ----
+
+	/**
+	 * Turns a plugin on after its review.
+	 *
+	 * @param name The plugin's name.
+	 * @param force True to accept a dangerous result.
+	 * @param yes True to do it.
+	 * @param dry True to only show the plan.
+	 *
+	 * @return The recorded result.
+	 */
+	function enable( name, force, yes, dry ) {
+		var entry = variables.registry.require( arguments.name );
+		needService();
+		var warning = [ "", "A plugin runs as you, with your rights. The review lowers the risk; it does not prove that a plugin is safe." ];
+		if ( !( entry.developed ?: false ) ) {
+			var report = variables.registry.review( arguments.name, variables.registry.fingerprint( entry.folder ) );
+			var isNew = structIsEmpty( report );
+			if ( isNew )
+				report = examine( arguments.name, entry.folder, entry.commit ?: "" );
+			var shown = variables.reviews.lines( report );
+			shown.append( "" );
+			if ( report.result == "dangerous" && !( arguments.force && arguments.yes ) ) {
+				shown.append( "Blocked. To turn it on anyway: bxos plugins enable " & arguments.name & " --force --yes" );
+				return variables.out.say( "conflict", report, false, shown );
+			}
+			if ( !arguments.yes || arguments.dry || ( isNew && !arguments.force ) ) {
+				for ( var line in warning )
+					shown.append( line );
+				return variables.out.plan( "turn on " & arguments.name, report, false, arguments.dry, shown, isNew && arguments.yes ? "Read the review, then run it again to turn it on." : "Add --yes to turn it on." );
+			}
+			entry.fingerprint = report.fingerprint;
+		} else if ( !arguments.yes || arguments.dry )
+			return variables.out.plan( "turn on " & arguments.name, { name: arguments.name }, false, arguments.dry, [ "  It is your own folder, so no review is needed." ], "Add --yes to turn it on." );
+		return start( arguments.name, entry );
+	}
+
+	/**
+	 * Starts a plugin in the service, gives the shell its files and puts its widgets on the bar. One that cannot start is turned off again.
+	 *
+	 * @param name The plugin's name.
+	 * @param entry Its entry, with the reviewed fingerprint.
+	 *
+	 * @return The recorded result.
+	 */
+	private function start( name, entry ) {
+		var next = arguments.entry;
+		next.enabled = true;
+		variables.registry.clearStopped( arguments.name );
+		variables.registry.save( arguments.name, next );
+		var answer = ask( "restart", { name: arguments.name } );
+		var status = statusOf( answer, arguments.name );
+		if ( ( status.state ?: "" ) != "running" ) {
+			var why = answer.ok ?: false ? ( status.error ?: "it did not start" ) : ( answer.error ?: "the service did not answer" );
+			if ( !( next.developed ?: false ) ) {
+				next.enabled = false;
+				variables.registry.save( arguments.name, next );
+				ask( "apply" );
+			}
+			return variables.out.fail( "failed", arguments.name & " could not start: " & variables.reviews.plain( why, 400 ) );
+		}
+		var note = connect( arguments.name, next, status );
+		var lines = [ status.title & " is on." ];
+		for ( var view in status.views )
+			lines.append( "  " & ( view.kind == "widget" ? "on the bar: " : "panel: " ) & view.title );
+		if ( len( note ) )
+			lines.append( note );
+		return variables.out.say( "ok", { name: arguments.name, state: status.state, views: status.views, events: status.events }, false, lines );
+	}
+
+	/**
+	 * Gives the shell the files of a running plugin and shows it on the bar.
+	 *
+	 * @param name The plugin's name.
+	 * @param entry Its entry.
+	 * @param status What the service says about it.
+	 *
+	 * @return A line for the user, or an empty string.
+	 */
+	private function connect( name, entry, status ) {
+		var next = arguments.entry;
+		var before = next.views ?: [];
+		next.views = arguments.status.views;
+		next.title = arguments.status.title;
+		variables.registry.save( arguments.name, next );
+		var folder = variables.adapter.folder( arguments.name );
+		var about = new bxos.models.plugins.PluginFolder( next.folder, variables.runner ).manifest();
+		if ( directoryExists( folder ) )
+			variables.proc.exec( [ "rm", "-rf", "--", folder ], 30 );
+		if ( !next.views.len() )
+			return before.len() ? showOnBar() : "";
+		directoryCreate( folder, true, true );
+		for ( var file in variables.adapter.files( { name: arguments.name, title: arguments.status.title, version: arguments.status.version, description: about.description ?: "", license: about.license ?: "", views: next.views } ) )
+			fileWrite( folder & "/" & file.name, file.content );
+		return showOnBar();
+	}
+
+	/**
+	 * Gives the shell new files after a developed plugin got, lost or renamed a view.
+	 *
+	 * @param name The plugin's name.
+	 *
+	 * @return True when something changed.
+	 */
+	function refresh( name ) {
+		var entry = variables.registry.get( arguments.name );
+		var status = statusOf( ask( "status", {}, 5 ), arguments.name );
+		if ( structIsEmpty( entry ) || ( status.state ?: "" ) != "running" || jsonSerialize( entry.views ) == jsonSerialize( status.views ) )
+			return false;
+		connect( arguments.name, entry, status );
+		return true;
+	}
+
+	/**
+	 * The new log lines of a plugin.
+	 *
+	 * @param name The plugin's name.
+	 * @param since Only lines after this time in milliseconds.
+	 *
+	 * @return An array of { time, level, text }. Empty when the service does not run.
+	 */
+	function logLines( name, since ) {
+		return ask( "log", { name: arguments.name, since: arguments.since }, 5 ).lines ?: [];
+	}
+
+	/**
+	 * Writes the bar's file again, with the widgets of the plugins that are on, and lets the shell read it.
+	 *
+	 * @return A line for the user when that was not possible, or an empty string.
+	 */
+	private function showOnBar() {
+		var bar = new bxos.models.bar.BarSettings( new bxos.util.Cli( new bxos.util.Version().current() ), variables.runner );
+		if ( !fileExists( bar.configFile() ) )
+			return "";
+		var written = bar.render( false, false );
+		if ( written.state == "needs-yes" )
+			return "The bar's file has changes of your own, so it was left alone. To write it again: bxos appearance bar refresh --yes";
+		if ( written.state == "failed" )
+			return "The bar's file could not be written: " & bar.configFile();
+		bar.reload();
+		return "";
+	}
+
+	/**
+	 * Turns a plugin off.
+	 *
+	 * @param name The plugin's name.
+	 * @param yes True to do it.
+	 * @param dry True to only show the plan.
+	 *
+	 * @return The recorded result.
+	 */
+	function disable( name, yes, dry ) {
+		var entry = variables.registry.require( arguments.name );
+		if ( !( entry.enabled ?: false ) )
+			return variables.out.say( "ok", { name: arguments.name, state: "off" }, false, [ arguments.name & " is off already." ] );
+		if ( !arguments.yes || arguments.dry )
+			return variables.out.plan( "turn off " & arguments.name, { name: arguments.name }, false, arguments.dry );
+		var note = stop( arguments.name, entry );
+		return variables.out.say( "ok", { name: arguments.name, state: "off" }, false, len( note ) ? [ arguments.name & " is off.", note ] : [ arguments.name & " is off." ] );
+	}
+
+	/**
+	 * Stops a plugin in the service and takes it off the bar and out of the shell.
+	 *
+	 * @param name The plugin's name.
+	 * @param entry Its entry.
+	 *
+	 * @return A line for the user, or an empty string.
+	 */
+	private function stop( name, entry ) {
+		var next = arguments.entry;
+		var hadViews = isArray( next.views ?: "" ) && next.views.len() > 0;
+		next.enabled = false;
+		next.views = [];
+		variables.registry.save( arguments.name, next );
+		variables.registry.clearStopped( arguments.name );
+		ask( "apply" );
+		var note = hadViews ? showOnBar() : "";
+		var folder = variables.adapter.folder( arguments.name );
+		if ( directoryExists( folder ) )
+			variables.proc.exec( [ "rm", "-rf", "--", folder ], 30 );
+		return note;
+	}
+
+	/**
+	 * Removes a plugin. The settings stay unless asked otherwise, and a linked folder is never deleted.
+	 *
+	 * @param name The plugin's name.
+	 * @param settings True to delete its settings and what it kept too.
+	 * @param yes True to do it.
+	 * @param dry True to only show the plan.
+	 *
+	 * @return The recorded result.
+	 */
+	function remove( name, settings, yes, dry ) {
+		var entry = variables.registry.require( arguments.name );
+		var steps = [ ( entry.developed ?: false ) ? "  unlink " & entry.folder & " (your folder stays)" : "  delete " & entry.folder ];
+		if ( arguments.settings ) {
+			steps.append( "  delete " & variables.registry.settingsFile( arguments.name ) );
+			steps.append( "  delete " & variables.registry.storageFolder( arguments.name ) );
+		} else
+			steps.append( "  its settings stay (add --settings to delete them)" );
+		if ( !arguments.yes || arguments.dry )
+			return variables.out.plan( "remove " & arguments.name, { name: arguments.name, folder: entry.folder }, false, arguments.dry, steps );
+		if ( entry.enabled ?: false )
+			stop( arguments.name, entry );
+		if ( !( entry.developed ?: false ) )
+			drop( entry.folder );
+		if ( arguments.settings ) {
+			if ( fileExists( variables.registry.settingsFile( arguments.name ) ) )
+				fileDelete( variables.registry.settingsFile( arguments.name ) );
+			if ( directoryExists( variables.registry.storageFolder( arguments.name ) ) )
+				directoryDelete( variables.registry.storageFolder( arguments.name ), true );
+		}
+		variables.registry.forget( arguments.name );
+		return variables.out.say( "ok", { name: arguments.name, removed: true }, false, [ arguments.name & " is removed." ] );
+	}
+
+	// ---- updating ----
+
+	/**
+	 * Gets the newest version of one plugin or of all, shows what changed with its review, and updates.
+	 *
+	 * @param name The plugin's name, or an empty string for all.
+	 * @param force True to accept a dangerous result.
+	 * @param yes True to do it.
+	 * @param dry True to only show the plan.
+	 *
+	 * @return The recorded result.
+	 */
+	function update( name, force, yes, dry ) {
+		var names = [];
+		if ( len( arguments.name ) ) {
+			var asked = variables.registry.require( arguments.name );
+			if ( asked.developed ?: false )
+				usageError( arguments.name & " is a linked folder; it loads again when you save" );
+			names.append( arguments.name );
+		} else {
+			var known = variables.registry.all();
+			for ( var one in known )
+				if ( !( known[ one ].developed ?: false ) )
+					names.append( one );
+			names.sort( "text" );
+		}
+		var rows = [];
+		var lines = [];
+		var waits = false;
+		var failed = false;
+		for ( var each in names ) {
+			var row = {};
+			try {
+				row = updateOne( each, arguments.force, arguments.yes && !arguments.dry );
+			} catch ( any e ) {
+				row = { name: each, state: "failed", lines: [ each & ": " & e.message ] };
+			}
+			waits = waits || row.state == "waiting";
+			failed = failed || row.state == "failed" || row.state == "blocked";
+			for ( var line in row.lines )
+				lines.append( line );
+			structDelete( row, "lines" );
+			rows.append( row );
+		}
+		if ( !names.len() )
+			lines.append( "No plugins to update." );
+		if ( waits && !failed )
+			return variables.out.plan( "update plugins", { plugins: rows }, false, arguments.dry, lines, arguments.yes ? "Read the review, then run it again to update." : "Add --yes to update." );
+		return variables.out.say( failed ? "failed" : "ok", { plugins: rows }, false, lines, arguments.dry );
+	}
+
+	/**
+	 * Updates one plugin when there is a new version and its review was seen.
+	 *
+	 * @param name The plugin's name.
+	 * @param force True to accept a dangerous result.
+	 * @param yes True to do it.
+	 *
+	 * @return { name, state (current, waiting, updated, blocked or failed), from, to, permissions, files, review, lines }.
+	 */
+	private function updateOne( name, force, yes ) {
+		var entry = variables.registry.require( arguments.name );
+		var got = clone( entry.address );
+		try {
+			if ( got.commit == ( entry.commit ?: "" ) )
+				return { name: arguments.name, state: "current", lines: [ arguments.name & " is up to date." ] };
+			var reader = new bxos.models.plugins.PluginFolder( got.folder, variables.runner );
+			var found = reader.problems();
+			if ( found.errors.len() || reader.manifest().name != arguments.name )
+				return { name: arguments.name, state: "failed", lines: [ arguments.name & ": the new version cannot be used: " & ( found.errors.len() ? found.errors.toList( "; " ) : "it has another name" ) ] };
+			// the review of the new version waits under its own name, so the running version keeps its own
+			var waiting = arguments.name & ".update";
+			var fingerprint = variables.registry.fingerprint( got.folder );
+			var report = variables.registry.review( waiting, fingerprint );
+			var isNew = structIsEmpty( report );
+			if ( isNew )
+				report = examine( waiting, got.folder, got.commit );
+			var old = new bxos.models.plugins.PluginFolder( entry.folder, variables.runner ).manifest();
+			var added = [];
+			for ( var permission in report.permissions )
+				if ( !arrayFind( isArray( old.permissions ?: "" ) ? old.permissions : [], permission ) )
+					added.append( permission );
+			var changed = differences( entry.folder, got.folder );
+			var lines = [ arguments.name & ": " & variables.reviews.plain( old.version ?: "", 40 ) & " to " & variables.reviews.plain( report.version, 40 ), "Changed files: " & variables.reviews.plain( changed.toList( ", " ), 600 ) ];
+			if ( added.len() )
+				lines.append( "New permissions: " & variables.reviews.plain( added.toList( ", " ), 600 ) );
+			for ( var line in variables.reviews.lines( report ) )
+				lines.append( line );
+			var row = { name: arguments.name, state: "waiting", from: entry.commit, to: got.commit, permissions: added, files: changed, review: report, lines: lines };
+			if ( report.result == "dangerous" && !( arguments.force && arguments.yes ) ) {
+				row.state = "blocked";
+				lines.append( "Blocked. To update anyway: bxos plugins update " & arguments.name & " --force --yes" );
+				return row;
+			}
+			if ( !arguments.yes || ( isNew && !arguments.force ) )
+				return row;
+			var previous = got.work & "/previous";
+			move( entry.folder, previous );
+			move( got.folder, entry.folder );
+			variables.registry.saveReview( arguments.name, report );
+			if ( fileExists( variables.registry.reviewFile( waiting ) ) )
+				fileDelete( variables.registry.reviewFile( waiting ) );
+			var next = duplicate( entry );
+			next.commit = got.commit;
+			next.fingerprint = report.fingerprint;
+			variables.registry.save( arguments.name, next );
+			if ( entry.enabled ?: false ) {
+				var started = start( arguments.name, next );
+				if ( started.call == "fail" ) {
+					// the new version does not start: go back to the one that did
+					move( entry.folder, got.work & "/broken" );
+					move( previous, entry.folder );
+					entry.enabled = true;
+					start( arguments.name, entry );
+					return { name: arguments.name, state: "failed", lines: [ started.message, "The version you had is back." ] };
+				}
+			}
+			row.state = "updated";
+			row.lines = [ arguments.name & " is updated to " & variables.reviews.plain( report.version, 40 ) & "." ];
+			return row;
+		} finally {
+			drop( got.work );
+		}
+	}
+
+	/**
+	 * The files that are different between two folders.
+	 *
+	 * @param before The folder now.
+	 * @param after The new folder.
+	 *
+	 * @return An array of paths.
+	 */
+	private function differences( before, after ) {
+		var result = variables.proc.exec( [ "sh", "-c", "for d in ""$1"" ""$2""; do ( cd ""$d"" && find . -path ./.git -prune -o ! -type d -print0 | xargs -0 -r sha256sum 2>/dev/null ); done | sort | uniq -u | cut -c 69- | sort -u", "sh", arguments.before, arguments.after ], 30 );
+		return listToArray( result.output, char( 10 ) );
+	}
+
+	// ---- settings ----
+
+	/**
+	 * Reads or changes the settings of a plugin that runs.
+	 *
+	 * @param name The plugin's name.
+	 * @param key The setting, or an empty string for all.
+	 * @param value The new value.
+	 * @param change True when a value was given.
+	 * @param reset True to go back to the default.
+	 * @param yes True to do it.
+	 * @param dry True to only show the plan.
+	 *
+	 * @return The recorded result.
+	 */
+	function settings( name, key, value, change, reset, yes, dry ) {
+		variables.registry.require( arguments.name );
+		var answer = ask( "status", {}, 5 );
+		if ( !answer.up )
+			preconditionError( answer.error );
+		var status = statusOf( answer, arguments.name );
+		if ( ( status.state ?: "" ) != "running" )
+			preconditionError( arguments.name & " must run to know its settings (bxos plugins enable " & arguments.name & ")" );
+		if ( arguments.reset || arguments.change ) {
+			if ( !len( arguments.key ) )
+				usageError( "say which setting (bxos plugins settings " & arguments.name & ")" );
+			if ( !arguments.yes || arguments.dry )
+				return variables.out.plan( ( arguments.reset ? "go back to the default of " : "set " ) & arguments.key & ( arguments.reset ? "" : " to " & arguments.value ), { name: arguments.name, key: arguments.key }, false, arguments.dry );
+			var changed = ask( arguments.reset ? "reset" : "setting", { name: arguments.name, key: arguments.key, value: arguments.value } );
+			if ( !changed.ok )
+				usageError( changed.error );
+			return variables.out.say( "ok", { name: arguments.name, key: arguments.key, value: changed.value }, false, [ arguments.key & " is now " & changed.value ] );
+		}
+		var rows = [];
+		var lines = [];
+		for ( var one in status.settings ) {
+			if ( len( arguments.key ) && one.name != arguments.key )
+				continue;
+			rows.append( one );
+			lines.append( left( one.name & repeatString( " ", 16 ), max( 16, len( one.name ) + 1 ) ) & left( toString( one.value ) & repeatString( " ", 16 ), max( 16, len( toString( one.value ) ) + 1 ) ) & variables.reviews.plain( one.label, 100 ) );
+		}
+		if ( len( arguments.key ) && !rows.len() )
+			usageError( "there is no setting " & arguments.key );
+		if ( !rows.len() )
+			lines.append( arguments.name & " has no settings." );
+		return variables.out.say( "ok", { name: arguments.name, settings: rows }, false, lines );
+	}
+}

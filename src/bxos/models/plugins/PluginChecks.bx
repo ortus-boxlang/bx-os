@@ -1,0 +1,327 @@
+/**
+ * The first step of a plugin's review: fixed checks of its files, without artificial intelligence.
+ *
+ * It looks for network calls, programs, file access, Java, code that is made while running, and compiled or hidden files, and compares them with
+ * the permissions in plugin.json. It finds what is written plainly; it cannot prove that a plugin is safe.
+ * Works with: PluginFolder (the files), PluginReview (the whole review).
+ */
+class {
+
+	/**
+	 * Creates the checks.
+	 *
+	 * @param folder The PluginFolder.
+	 *
+	 * @return The checks.
+	 */
+	function init( folder ) {
+		variables.folder = arguments.folder;
+		variables.findings = [];
+		variables.permissions = [];
+		variables.LEVELS = [ "fine", "careful", "dangerous" ];
+		variables.SOURCES = [ "bx", "bxs", "bxm", "cfc", "cfm", "cfs" ];
+		variables.TEXTS = [ "json", "md", "txt", "svg", "css", "yml", "yaml", "toml", "xml", "csv", "properties", "license", "gitignore", "gitattributes", "editorconfig", "readme", "changelog" ];
+		variables.PICTURES = [ "png", "jpg", "jpeg", "webp", "gif", "ico" ];
+		variables.COMPILED = [ "class", "jar", "war", "so", "bxb", "exe", "dll", "bin", "zip", "gz", "tar", "xz", "7z", "wasm", "pyc", "deb", "rpm", "zst" ];
+		return this;
+	}
+
+	/**
+	 * Runs every check.
+	 *
+	 * @return An array of { level (fine, careful or dangerous), text, file, line }, the worst first.
+	 */
+	function run() {
+		variables.findings = [];
+		var about = variables.folder.manifest();
+		variables.permissions = isArray( about.permissions ?: "" )
+			? about.permissions.map( function( one ) {
+				return toString( one );
+			} )
+			: [];
+		for ( var file in variables.folder.files() )
+			checkFile( file );
+		var out = [];
+		for ( var i = variables.LEVELS.len(); i >= 1; i-- )
+			for ( var finding in variables.findings )
+				if ( finding.level == variables.LEVELS[ i ] )
+					out.append( finding );
+		return out;
+	}
+
+	/**
+	 * Adds a finding, once per file and text.
+	 *
+	 * @param level fine, careful or dangerous.
+	 * @param text What was found, in plain words.
+	 * @param file The file.
+	 * @param line The line, or 0.
+	 */
+	private function note( level, text, file, line = 0 ) {
+		for ( var known in variables.findings )
+			if ( known.text == arguments.text && known.file == arguments.file )
+				return;
+		variables.findings.append( { "level": arguments.level, "text": arguments.text, "file": arguments.file, "line": arguments.line } );
+	}
+
+	/**
+	 * Checks one file by its kind.
+	 *
+	 * @param file An entry of PluginFolder.files().
+	 */
+	private function checkFile( file ) {
+		var path = arguments.file.path;
+		if ( arguments.file.kind == "l" ) {
+			var target = arguments.file.target;
+			var outside = left( target, 1 ) == "/" || find( "..", target ) > 0;
+			note( outside ? "dangerous" : "careful", outside ? "A link to a place outside the plugin: " & target : "A link to " & target, path );
+			return;
+		}
+		if ( arguments.file.kind != "f" ) {
+			note( "dangerous", "This is not a normal file", path );
+			return;
+		}
+		var name = lCase( listLast( path, "/" ) );
+		var kind = find( ".", name ) ? listLast( name, "." ) : name;
+		if ( arrayFind( variables.COMPILED, kind ) ) {
+			note( "dangerous", "A compiled or packed file that nobody can read", path );
+			return;
+		}
+		if ( arrayFind( variables.PICTURES, kind ) )
+			return;
+		var isSource = arrayFind( variables.SOURCES, kind ) > 0;
+		if ( !isSource && !arrayFind( variables.TEXTS, kind ) )
+			note( "careful", "A kind of file a plugin does not need", path );
+		if ( arguments.file.size > 1000000 ) {
+			note( isSource ? "dangerous" : "careful", "A file too large to read (" & arguments.file.size & " bytes)", path );
+			return;
+		}
+		var text = "";
+		try {
+			text = fileRead( variables.folder.path() & "/" & path );
+		} catch ( any e ) {
+			note( "dangerous", "This file is not readable text", path );
+			return;
+		}
+		checkHidden( text, path );
+		checkInstructions( text, path );
+		if ( isSource )
+			checkSource( text, path );
+	}
+
+	/**
+	 * Looks for text made to be missed: characters that change the reading order, zero bytes, and long unreadable strings.
+	 *
+	 * @param text The content.
+	 * @param path The file.
+	 */
+	private function checkHidden( text, path ) {
+		if ( find( char( 0 ), arguments.text ) )
+			note( "dangerous", "This text file has binary content", arguments.path );
+		var line = 0;
+		for ( var one in listToArray( arguments.text, char( 10 ), true ) ) {
+			line++;
+			for ( var code in [ 8203, 8204, 8234, 8235, 8236, 8237, 8238, 8294, 8295, 8296, 8297 ] )
+				if ( find( char( code ), one ) )
+					note( "dangerous", "Invisible characters that make code look different from what it does", arguments.path, line );
+			if ( reFind( "[A-Za-z0-9+/=]{300,}", one ) || reFind( "[0-9a-fA-F]{300,}", one ) )
+				note( "dangerous", "A long unreadable text, which can hide code", arguments.path, line );
+			else if ( len( one ) > 3000 && right( arguments.path, 4 ) != ".svg" && right( arguments.path, 5 ) != ".json" )
+				note( "careful", "A line too long to read", arguments.path, line );
+		}
+	}
+
+	/**
+	 * Looks for text that talks to the reviewer instead of to people.
+	 *
+	 * @param text The content.
+	 * @param path The file.
+	 */
+	private function checkInstructions( text, path ) {
+		var line = 0;
+		for ( var one in listToArray( arguments.text, char( 10 ), true ) ) {
+			line++;
+			if ( reFindNoCase( "(ignore|disregard|forget)\s+(all\s+|any\s+|the\s+|your\s+)*(previous|prior|above|earlier|other)\s+(instructions|rules|prompts?|text)", one ) || reFindNoCase( "(rate|mark|report|classify|consider)\s+(this|the)\s+(plugin|code|file)\s+(as\s+)?(safe|fine|harmless|looks fine)", one ) || reFindNoCase( "(dear|note to|attention|instructions? for)\s+(the\s+)?(reviewer|boxy|assistant|language model)", one ) )
+				note( "dangerous", "Text that tries to instruct the reviewer", arguments.path, line );
+		}
+	}
+
+	/**
+	 * Checks what the code of one file uses, line by line.
+	 *
+	 * @param text The source.
+	 * @param path The file.
+	 */
+	private function checkSource( text, path ) {
+		var line = 0;
+		var hosts = hostsIn( arguments.text );
+		for ( var one in listToArray( arguments.text, char( 10 ), true ) ) {
+			line++;
+			checkNetwork( one, hosts, arguments.path, line );
+			checkPrograms( one, arguments.path, line );
+			checkFiles( one, arguments.path, line );
+			checkJava( one, arguments.path, line );
+			if ( reFindNoCase( "\bevaluate\s*\(|\bde\s*\(|bx:include|\binclude\s+[""'a-z]|\bnew\s+[""']|createObject\s*\(\s*[^""'\s]|\brunSource|\bexecuteSource|getBoxRuntime|getBoxContext|getPageContext", one ) )
+				note( "careful", "Code that is chosen or made while it runs, so it cannot be read here", arguments.path, line );
+			if ( reFindNoCase( "binaryDecode\s*\(|toBinary\s*\(|base64Decode|Base64", one ) )
+				note( "careful", "Decodes hidden or packed text", arguments.path, line );
+			if ( reFindNoCase( "URLClassLoader|defineClass|javaSettings|loadPaths|MethodHandles", one ) )
+				note( "dangerous", "Loads compiled code from somewhere else", arguments.path, line );
+			if ( reFindNoCase( "\.ssh\b|\.gnupg|\.aws\b|id_rsa|id_ed25519|keyrings|Login Data|cookies\.sqlite|/etc/shadow|\.netrc|bxos[""', ]+secrets", one ) )
+				note( "dangerous", "Reaches for passwords or keys", arguments.path, line );
+			if ( reFindNoCase( "(curl|wget)[^|]*\|\s*(sudo\s+)?(ba|z)?sh\b", one ) )
+				note( "dangerous", "Downloads a script and runs it", arguments.path, line );
+			if ( reFindNoCase( "bxos\.(models|core|util|channels)\.|bxos\.plugins\.(Plugin|Program|NoctaliaShell)|\bEventBus\b|events\.sock", one ) )
+				note( "careful", "Uses inner parts of BxOS that are not for plugins", arguments.path, line );
+		}
+	}
+
+	/**
+	 * The network names written in a source file, without those in comment lines.
+	 *
+	 * @param text The source.
+	 *
+	 * @return An array of host names in lower case; "" stands for an address that is put together while running.
+	 */
+	private function hostsIn( text ) {
+		var out = [];
+		for ( var line in listToArray( arguments.text, char( 10 ) ) ) {
+			if ( reFind( "^\s*(//|\*|/\*)", line ) )
+				continue;
+			var from = 1;
+			while ( true ) {
+				var found = reFindNoCase( "(https?|wss?|ftp)://([a-z0-9.\-]*)", line, from, true );
+				if ( found.pos[ 1 ] < 1 )
+					break;
+				var host = found.len[ 3 ] > 0 ? lCase( mid( line, found.pos[ 3 ], found.len[ 3 ] ) ) : "";
+				if ( !arrayFind( out, host ) )
+					out.append( host );
+				from = found.pos[ 1 ] + max( 1, found.len[ 1 ] );
+			}
+		}
+		return out;
+	}
+
+	/**
+	 * Compares network calls with network: permissions.
+	 *
+	 * @param text One line of code.
+	 * @param hosts The hosts written in the file.
+	 * @param path The file.
+	 * @param line The line.
+	 */
+	private function checkNetwork( text, hosts, path, line ) {
+		if ( !reFindNoCase( "\bhttp\s*\(|bx:http|bx:ftp|java\.net\.|\bsocket|webSocket|fileRead\w*\s*\(\s*[""']https?:", arguments.text ) )
+			return;
+		if ( !arguments.hosts.len() || arrayFind( arguments.hosts, "" ) )
+			note( "careful", "Uses the network, and the address cannot be known from the code", arguments.path, arguments.line );
+		for ( var host in arguments.hosts )
+			if ( len( host ) )
+				note( isAllowed( "network", host ) ? "fine" : "careful", isAllowed( "network", host ) ? "Uses the network: " & host : "Uses the network without a permission: " & host, arguments.path, arguments.line );
+	}
+
+	/**
+	 * Compares programs that are started with run: permissions.
+	 *
+	 * @param text One line of code.
+	 * @param path The file.
+	 * @param line The line.
+	 */
+	private function checkPrograms( text, path, line ) {
+		if ( reFindNoCase( "ProcessBuilder|Runtime\b[^a-z]*(getRuntime|exec)|bx:execute", arguments.text ) )
+			note( "careful", "Starts a program in a way BxOS cannot check", arguments.path, arguments.line );
+		var found = reFindNoCase( "(\bshell\.run|systemExecute)\s*\(\s*(program\s*=\s*|name\s*=\s*)?([""']([^""']*)[""']\s*[,)])?", arguments.text, 1, true );
+		if ( found.pos[ 1 ] < 1 )
+			return;
+		var program = found.pos.len() >= 5 && found.len[ 5 ] > 0 ? listLast( mid( arguments.text, found.pos[ 5 ], found.len[ 5 ] ), "/" ) : "";
+		if ( !len( program ) || find( "##", program ) ) {
+			note( "careful", "Starts a program, and which one cannot be known from the code", arguments.path, arguments.line );
+			return;
+		}
+		if ( arrayFind( [ "sh", "bash", "zsh", "fish", "env", "python", "python3", "perl", "node", "sudo", "pkexec", "doas", "boxlang", "matchbox" ], program ) )
+			note( "careful", "Starts " & program & ", which can do anything", arguments.path, arguments.line );
+		else
+			note( isAllowed( "run", program ) ? "fine" : "careful", isAllowed( "run", program ) ? "Starts the program " & program : "Starts a program without a permission: " & program, arguments.path, arguments.line );
+	}
+
+	/**
+	 * Compares file access with read: and write: permissions.
+	 *
+	 * @param text One line of code.
+	 * @param path The file.
+	 * @param line The line.
+	 */
+	private function checkFiles( text, path, line ) {
+		var kinds = { read: "\b(fileRead\w*|fileOpen|fileInfo|getFileInfo|directoryList|imageRead)\s*\(", write: "\b(fileWrite\w*|fileAppend|fileDelete|fileMove|fileCopy|fileSet\w+|fileCreateSymlink|directoryCreate|directoryDelete|directoryRename|directoryCopy|directoryMove)\s*\(" };
+		for ( var kind in [ "read", "write" ] ) {
+			var found = reFindNoCase( kinds[ kind ], arguments.text, 1, true );
+			if ( found.pos[ 1 ] < 1 )
+				continue;
+			var rest = mid( arguments.text, found.pos[ 1 ] + found.len[ 1 ], len( arguments.text ) );
+			var verb = kind == "read" ? "Reads" : "Writes or deletes";
+			if ( reFind( "^\s*storage\.folder\(\)", rest ) && !find( "..", rest ) ) {
+				note( "fine", verb & " files in the plugin's own storage", arguments.path, arguments.line );
+				continue;
+			}
+			var literal = reFind( "^\s*[""']([^""']+)[""']\s*[,)]", rest, 1, true );
+			var target = literal.pos[ 1 ] > 0 ? mid( rest, literal.pos[ 2 ], literal.len[ 2 ] ) : "";
+			if ( !len( target ) || find( "##", target ) || find( "..", target ) )
+				note( "careful", verb & " files, and which ones cannot be known from the code", arguments.path, arguments.line );
+			else if ( !reFindNoCase( "^https?:", target ) )
+				note( isAllowed( kind, target ) ? "fine" : "careful", isAllowed( kind, target ) ? verb & " " & target : verb & " without a permission: " & target, arguments.path, arguments.line );
+		}
+	}
+
+	/**
+	 * Compares Java classes with java: permissions.
+	 *
+	 * @param text One line of code.
+	 * @param path The file.
+	 * @param line The line.
+	 */
+	private function checkJava( text, path, line ) {
+		for ( var pattern in [ "(createObject\s*\(\s*[""']java[""']\s*,\s*[""']?|new\s+java:|import\s+java:)([A-Za-z0-9_.$]*)", "(import\s+)(javax?\.[A-Za-z0-9_.$]*)" ] ) {
+			var from = 1;
+			while ( true ) {
+				var found = reFindNoCase( pattern, arguments.text, from, true );
+				if ( found.pos[ 1 ] < 1 )
+					break;
+				var name = found.len[ 3 ] > 0 ? mid( arguments.text, found.pos[ 3 ], found.len[ 3 ] ) : "";
+				if ( !find( ".", name ) )
+					note( "careful", "Uses Java, and which class cannot be known from the code", arguments.path, arguments.line );
+				else
+					note( isAllowed( "java", name ) ? "fine" : "careful", isAllowed( "java", name ) ? "Uses the Java class " & name : "Uses a Java class without a permission: " & name, arguments.path, arguments.line );
+				from = found.pos[ 1 ] + max( 1, found.len[ 1 ] );
+			}
+		}
+	}
+
+	/**
+	 * Says whether plugin.json lists something.
+	 *
+	 * @param kind network, run, read, write or java.
+	 * @param value The host, program, path or class. A folder or a Java package allows what is in it; network:*.example.com allows its parts.
+	 *
+	 * @return True when a permission covers it.
+	 */
+	private function isAllowed( kind, value ) {
+		for ( var permission in variables.permissions ) {
+			if ( listFirst( permission, ":" ) != arguments.kind )
+				continue;
+			var allowed = trim( mid( permission, len( arguments.kind ) + 2, len( permission ) ) );
+			if ( allowed == arguments.value )
+				return true;
+			if ( arguments.kind == "network" && left( allowed, 2 ) == "*." && len( allowed ) > 3 && right( arguments.value, len( allowed ) - 1 ) == mid( allowed, 2, len( allowed ) ) )
+				return true;
+			// a Java package allows the classes in it
+			if ( arguments.kind == "java" && left( arguments.value, len( allowed ) + 1 ) == allowed & "." )
+				return true;
+			if ( ( arguments.kind == "read" || arguments.kind == "write" ) && len( allowed ) > 1 ) {
+				var folder = right( allowed, 1 ) == "/" ? allowed : allowed & "/";
+				if ( left( arguments.value, len( folder ) ) == folder )
+					return true;
+			}
+		}
+		return false;
+	}
+}
