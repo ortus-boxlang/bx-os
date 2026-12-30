@@ -5,7 +5,7 @@
  *   enroll [--user=NAME]             downloads the models when they are missing, then takes 5 poses
  *   verify [--user=NAME]             one test, nothing changes (runs at once)
  *   delete [--user=NAME]|--all       removes the face templates
- *   on|off [login]                   the PAM line in /etc/pam.d/greetd (only the login screen)
+ *   on|off [login]                   the PAM line in /etc/pam.d/greetd (only the login screen); on installs the bxos-face package when missing
  *
  * The camera, the models and the templates belong to the `bxos-face` program (/usr/lib/bxos/bxos-face, from the bxos-face package): this model
  * runs it as root through sudo (a panel wraps the whole command in `bxos admin run`) and adds the IR camera check, the PAM plan and the JSON.
@@ -27,6 +27,7 @@ class extends="bxos.core.BaseModel" {
 		variables.environ = new bxos.util.Env();
 		variables.out = outcome();
 		variables.proc = new bxos.util.Proc( arguments.runner );
+		variables.packages = new bxos.util.Packages().native( variables.proc );
 		variables.runner = arguments.runner;
 		return this;
 	}
@@ -275,11 +276,11 @@ class extends="bxos.core.BaseModel" {
 	/**
 	 * Gathers the camera, the models, the service, the enrolled users and the places.
 	 *
-	 * @return A struct { installed, read, camera, models, service: { running }, users, places: { login } }.
+	 * @return A struct { user, installed, read, camera, models, service: { running }, users, places: { login } }: user is you (the name --user defaults to).
 	 */
 	function summary() {
 		var rep = reported();
-		return { installed: len( program() ) > 0, read: rep.read, camera: mergeCamera( irCamera(), rep.camera ), models: rep.models, service: { running: serviceRunning() }, users: rep.users, places: { login: loginOn() } };
+		return { user: user(), installed: len( program() ) > 0, read: rep.read, camera: mergeCamera( irCamera(), rep.camera ), models: rep.models, service: { running: serviceRunning() }, users: rep.users, places: { login: loginOn() } };
 	}
 
 	/**
@@ -295,7 +296,7 @@ class extends="bxos.core.BaseModel" {
 		var lines = [];
 		lines.append( "camera: " & ( d.camera.present ? d.camera.name & " (infrared)" : "no infrared camera found (face sign-in needs one)" ) );
 		if ( !d.installed )
-			lines.append( "bxos-face: not installed (the bxos-face package)" );
+			lines.append( "bxos-face: not installed (bxos security face on installs it)" );
 		else if ( !d.read )
 			lines.append( "bxos-face: installed (run with sudo to see the models and the enrolled faces)" );
 		else
@@ -338,7 +339,7 @@ class extends="bxos.core.BaseModel" {
 		if ( !validUser( arguments.name ) )
 			return variables.out.usage( "not a user name: " & arguments.name );
 		if ( !len( program() ) )
-			return variables.out.precondition( "The bxos-face package is not installed, so there is no face sign-in yet" );
+			return variables.out.precondition( "The bxos-face package is not installed, so there is no face sign-in yet (bxos security face on --yes installs it)" );
 		if ( !mergeCamera( irCamera(), reported().camera ).present )
 			return variables.out.precondition( "No infrared camera was found: face sign-in only works with an IR camera (a plain webcam can be fooled by a photo)" );
 		return {};
@@ -442,7 +443,17 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
+	 * Gives the install step for the bxos-face package when it is missing (the same way `security fingerprint on` installs fprintd).
+	 *
+	 * @return An array of command arrays: the package install command, or empty when bxos-face is already there.
+	 */
+	function installFirst() {
+		return len( program() ) ? [] : [ variables.packages.installArgv( [ "bxos-face" ] ) ];
+	}
+
+	/**
 	 * Turns face sign-in on or off for the login screen: one PAM line before the first auth line of greetd's file, a backup first.
+	 * On installs the bxos-face package first when it is missing; that install is part of the plan.
 	 *
 	 * @param want True to turn it on, false to turn it off.
 	 * @param place login (the only place for now).
@@ -457,35 +468,44 @@ class extends="bxos.core.BaseModel" {
 		var file = pamFile();
 		var current = fileExists( file ) ? fileRead( file ) : "";
 		var isOn = hasOurs( current );
+		var installs = [];
 		if ( arguments.want ) {
-			if ( !len( program() ) )
-				return variables.out.precondition( "The bxos-face package is not installed, so the login screen cannot take a face" );
 			if ( !mergeCamera( irCamera(), reported().camera ).present )
 				return variables.out.precondition( "No infrared camera was found: face sign-in only works with an IR camera" );
+			installs = installFirst();
 		}
-		if ( isOn == arguments.want )
+		if ( isOn == arguments.want && !installs.len() )
 			return variables.out.say( "ok", { places: { login: isOn }, changed: [] }, false, [ "the login screen already " & ( isOn ? "takes" : "does not take" ) & " a face" ] );
-		if ( !len( current ) )
-			return variables.out.precondition( file & " was not found (is greetd the login screen?)" );
-		var next = arguments.want ? addLine( current ) : removeLine( current );
-		if ( !len( next ) )
-			return variables.out.precondition( file & " has no auth line, so it was left alone" );
+		var changePam = isOn != arguments.want;
+		var next = "";
+		if ( changePam ) {
+			if ( !len( current ) )
+				return variables.out.precondition( file & " was not found (is greetd the login screen?)" );
+			next = arguments.want ? addLine( current ) : removeLine( current );
+			if ( !len( next ) )
+				return variables.out.precondition( file & " has no auth line, so it was left alone" );
+		}
 		var systemFile = new bxos.util.SystemFile();
 		var temp = systemFile.tempPath( "pam-greetd" );
 		var steps = [];
 		var shown = [];
-		if ( arguments.want ) {
+		for ( var installStep in installs )
+			steps.append( installStep );
+		if ( installs.len() )
+			shown.append( "installs the bxos-face package (the face service and the PAM module) because it is missing" );
+		if ( changePam && arguments.want ) {
 			if ( !fileExists( file & ".bxos-backup" ) )
 				steps.append( [ "sudo", "cp", "-p", file, file & ".bxos-backup" ] );
 			shown.append( "login: adds `" & line() & marker() & "` before the first auth line of " & file );
 			shown.append( "sufficient: your password always works; a failed or slow face check falls through to it. Only the login screen is changed." );
-		} else
+		} else if ( changePam )
 			shown.append( "login: removes the bxos face line from " & file );
-		steps.append( systemFile.installArgv( temp, file ) );
-		var data = { places: { login: isOn }, changed: [ file ] };
-		if ( arguments.yes && !arguments.dry )
+		if ( changePam )
+			steps.append( systemFile.installArgv( temp, file ) );
+		var data = { places: { login: isOn }, changed: changePam ? [ file ] : [] };
+		if ( changePam && arguments.yes && !arguments.dry )
 			fileWrite( temp, next );
-		var result = new bxos.util.Mutation( variables.out, variables.proc ).run( "turn face sign-in " & ( arguments.want ? "on" : "off" ) & " for the login screen", steps, arguments.yes, arguments.dry, false, data, shown, 60 );
+		var result = new bxos.util.Mutation( variables.out, variables.proc ).run( "turn face sign-in " & ( arguments.want ? "on" : "off" ) & " for the login screen", steps, arguments.yes, arguments.dry, false, data, shown, installs.len() ? 900 : 60 );
 		systemFile.cleanup( temp );
 		if ( result.code == "ok" && arguments.yes && !arguments.dry ) {
 			result.data.places.login = loginOn();

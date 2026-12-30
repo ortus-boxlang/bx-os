@@ -107,7 +107,7 @@ local function freshAnswers()
 		locale = { language = "en_US.UTF-8", keyboard = "us", timezone = "UTC" },
 		hostname = "",
 		profile = "auto",
-		extras = { fingerprint = false, local_ai = nil, security_profile = nil, policy_file = nil },
+		extras = { fingerprint = false, face = false, local_ai = nil, security_profile = nil, policy_file = nil },
 		accessibility = { text_size = 100, contrast = "off", reduce_motion = false, zoom = false, screen_reader = false, keyboard = false, pointer_size = 24 },
 		offline = false,
 	}
@@ -187,7 +187,7 @@ local DEMO = {
 		cpu = { vendor = "AMD", model = "Ryzen 7 7840U" },
 		battery = { present = true, percent = 23, charging = false },
 		fingerprint_reader = { present = true, supported = true, id = "27c6:6594" },
-		ir_camera = { present = false, name = "" },
+		ir_camera = { present = true, name = "Integrated IR Camera", verified = false },
 		checks = {
 			{ id = "cpu", state = "ok", have = "Ryzen 7 7840U, 64-bit", need = "x86_64 or aarch64" },
 			{ id = "memory", state = "ok", have = "16 GB", need = "Needs 4 GB" },
@@ -238,7 +238,7 @@ local function demoAnswers()
 	answers.account = { name = "Sam Demo", user = "sam", password_file = "/run/bxos-installer/user-pass" }
 	answers.hostname = "sam-bxos"
 	answers.locale = { language = "en_US.UTF-8", keyboard = "us", timezone = "America/New_York" }
-	answers.extras = { fingerprint = true, local_ai = LOCAL_AI_MODEL, security_profile = "home", policy_file = nil }
+	answers.extras = { fingerprint = true, face = true, local_ai = LOCAL_AI_MODEL, security_profile = "home", policy_file = nil }
 	secret = { password = "demo-password", password2 = "demo-password", passphrase = "correct horse battery", passphrase2 = "correct horse battery" }
 	alongsidePart = "/dev/nvme0n1p3"
 	touched = { keyboard = true, timezone = true, user = true, hostname = true }
@@ -1510,7 +1510,11 @@ local function extrasView()
 			changed()
 			render()
 		end }),
-		toggleLine({ key = "x-face", glyph = "face-id", title = "Sign in with your face", sub = ir and "An infrared camera may be there. Face sign-in comes in a later BxOS." or "Needs an infrared camera. None was found on this computer.", checked = false, enabled = false, meta = "Not available" }),
+		toggleLine({ key = "x-face", glyph = "face-id", title = "Sign in with your face", sub = ir and "An infrared camera was found. You set up your face after the first sign-in." or "No infrared camera found", checked = x.face, enabled = ir, meta = ir and "Camera found" or "Not available", metaTone = ir and "primary" or nil, onChange = function(v)
+			x.face = v
+			changed()
+			render()
+		end }),
 		toggleLine({ key = "x-ai", glyph = "sparkles", title = "Run Boxy on this computer", sub = "Downloads a local AI model after the install, so Boxy works offline and nothing leaves the computer.", checked = x.local_ai ~= nil, meta = answers.offline and "Needs the internet later" or "", onChange = function(v)
 			x.local_ai = v and LOCAL_AI_MODEL or nil
 			changed()
