@@ -69,7 +69,7 @@ rm -f "$FAKE/n" "$FAKE/spawn.log" "$FAKE/terminal.log"; : > "$FAKE/answers"; run
 play 0 0 "$EXIT"; wait_for "$FAKE/spawn.log"; grep -q 'bxos apps' "$FAKE/spawn.log" || fail 'search: the first flat entry is Apps'
 i="$(flatidx 'Appearance > Next theme')"; [[ "$i" =~ ^[0-9]+$ ]] || fail 'flatidx'
 play 0 "$i" "$EXIT"; wait_for "$FAKE/spawn.log"; grep -q 'bxos theme next' "$FAKE/spawn.log" || fail "search runs the chosen entry: $(cat "$FAKE/spawn.log" 2>/dev/null)"
-j="$(flatidx 'Learn > BxOS docs')"; play 0 "$j" "$EXIT"; wait_for "$FAKE/open.log"; grep -q 'xdg-open https://bxos.boxlang.io/' "$FAKE/open.log" || fail 'an open entry runs xdg-open'
+j="$(flatidx 'Learn > BxOS docs')"; play 0 "$j" "$EXIT"; wait_for "$FAKE/open.log"; grep -q 'xdg-open https://bxos.ai/docs/' "$FAKE/open.log" || fail 'an open entry runs xdg-open'
 
 # ---- Appearance (4) -> Theme (0) opens the Noctalia theme viewer ----
 play 4 0 "$EXIT"; wait_for "$FAKE/noctalia.log"; grep -q '^noctalia msg panel-toggle bxos/quick:themes$' "$FAKE/noctalia.log" || fail "theme viewer: $(cat "$FAKE/noctalia.log" 2>/dev/null)"

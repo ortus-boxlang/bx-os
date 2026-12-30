@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Decides which live ISOs a nightly or release run publishes (.github/workflows/iso.yml, docs/try/live-iso-plan.md, I7-5) and lays them
+# Decides which live ISOs a nightly or release run publishes (.github/workflows/iso.yml, website/docs/try/live-iso-plan.md, I7-5) and lays them
 # out for S3 (ortussolutions/bxos/iso): VERSION/bxos-VERSION-ARCH.iso, its .sha256, its manifest (.json) and the install reports, plus
 # latest.json, which names the newest ISO of each CPU on each channel (beta: X.Y.Z-snapshot, stable: X.Y.Z).
 #

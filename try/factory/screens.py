@@ -9,9 +9,9 @@
 # saves a picture of every page: OUTDIR/NN-*.png. It also keeps a frame every 2 seconds and makes OUTDIR/setup.mp4 from them, and saves the
 # serial console as OUTDIR/serial.log. After Setup, the image's tour (bxos-ci-tour) opens each Security center page and says in the serial
 # log when a page is ready: its picture is OUTDIR/security-NAME.png, and the frames from the first page to the end make OUTDIR/security.mp4.
-# Once the desktop is up it also checks BxOS as a VM guest (docs/try/vm-guests.md) through the QEMU guest agent: the agent answers (udev
+# Once the desktop is up it also checks BxOS as a VM guest (website/docs/try/vm-guests.md) through the QEMU guest agent: the agent answers (udev
 # started it), `bxos vm guest status` says kvm with its tools installed, a 9p share is listed and mounts with the right content, the SPICE
-# agent's socket is active when QEMU has SPICE, and the session hook ran. It also checks bxos-try (docs/try/guest-package.md) as the Try app
+# agent's socket is active when QEMU has SPICE, and the session hook ran. It also checks bxos-try (website/docs/try/guest-package.md) as the Try app
 # would use it: the host settings arrive as the bxostry.host credential (SMBIOS type 11) and land in /run/bxos-try/host.json, and the
 # status port says hello and sends the status report. The results go to OUTDIR/guest.json.
 # Needs qemu-system-x86_64, OVMF, python3-pil and ffmpeg. Exit 0 when it got to the last page, every guest check passed and the

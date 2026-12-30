@@ -7,10 +7,10 @@ Writes:
     assets/plymouth/header-logo.png   the disk password screen's corner logo (the horizontal lockup, 300 px wide)
     assets/login/logo-for-dark.png    the login screen logo on dark themes (white wordmark), 889 x 277
     assets/login/logo-for-light.png   the same on light themes (midnight wordmark)
-    docs/assets/favicon.png           the site icon, 256 px
-    docs/assets/bxos-logo.svg         the site logo (the horizontal lockup for dark backgrounds)
-    docs/assets/bxos-icon.svg         the icon master
-    docs/brand/bxos-banner.png        the README banner: the lockup with the tagline on white with soft colour corners"""
+    website/assets/favicon.png           the site icon, 256 px
+    website/assets/bxos-logo.svg         the site logo (the horizontal lockup for dark backgrounds)
+    website/assets/bxos-icon.svg         the icon master
+    website/docs/brand/bxos-banner.png        the README banner: the lockup with the tagline on white with soft colour corners"""
 import os, shutil
 from PIL import Image, ImageDraw, ImageFilter
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -41,9 +41,9 @@ save(width(png('symbols/bxos-symbol-gradient-dark-1024.png'), 240), 'assets/plym
 save(width(png('horizontal/bxos-horizontal-gradient-dark-2560.png'), 300), 'assets/plymouth/header-logo.png')
 save(fit(png('horizontal/bxos-horizontal-gradient-dark-2560.png'), 889, 277), 'assets/login/logo-for-dark.png')
 save(fit(png('horizontal/bxos-horizontal-gradient-light-2560.png'), 889, 277), 'assets/login/logo-for-light.png')
-save(Image.open(os.path.join(PKG, 'PNG/icons/bxos-icon-gradient-dark-256.png')).convert('RGBA'), 'docs/assets/favicon.png')
-shutil.copyfile(os.path.join(PKG, 'SVG/horizontal/bxos-horizontal-gradient-dark.svg'), os.path.join(root, 'docs/assets/bxos-logo.svg'))
-shutil.copyfile(os.path.join(PKG, 'SVG/icons/bxos-icon-gradient-dark.svg'), os.path.join(root, 'docs/assets/bxos-icon.svg'))
+save(Image.open(os.path.join(PKG, 'PNG/icons/bxos-icon-gradient-dark-256.png')).convert('RGBA'), 'website/assets/favicon.png')
+shutil.copyfile(os.path.join(PKG, 'SVG/horizontal/bxos-horizontal-gradient-dark.svg'), os.path.join(root, 'website/assets/bxos-logo.svg'))
+shutil.copyfile(os.path.join(PKG, 'SVG/icons/bxos-icon-gradient-dark.svg'), os.path.join(root, 'website/assets/bxos-icon.svg'))
 
 # the README banner: white, two soft colour corners, the tagline lockup for light backgrounds in the middle
 W, H = 2172, 724
@@ -54,4 +54,4 @@ for box, colour in (((-420, -520, 420, 160), (120, 240, 210)), ((W - 520, H - 18
 	bg.paste(Image.new('RGB', (W, H), colour), (0, 0), m.filter(ImageFilter.GaussianBlur(40)))  # colour through a blurred mask: no dark fringe
 lockup = fit(png('horizontal/bxos-horizontal-tagline-gradient-light-2560.png'), 1700, 520)
 bg.paste(lockup, ((W - lockup.size[0]) // 2, (H - lockup.size[1]) // 2), lockup)
-save(bg, 'docs/brand/bxos-banner.png')
+save(bg, 'website/docs/brand/bxos-banner.png')

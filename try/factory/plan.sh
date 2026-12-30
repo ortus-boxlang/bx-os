@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Plans one Try images run (.github/workflows/try-images.yml, docs/try/factory.md) or one live ISO run (.github/workflows/iso.yml): which BxOS CI run to take bxos and the packages
+# Plans one Try images run (.github/workflows/try-images.yml, website/docs/try/factory.md) or one live ISO run (.github/workflows/iso.yml): which BxOS CI run to take bxos and the packages
 # from, the image version, the channel, and whether a nightly run has nothing new to build.
 #
 # The image version is the version of the BxOS it ships (the CI run's bxos-version artifact, scripts/release.py): X.Y.Z-snapshot from

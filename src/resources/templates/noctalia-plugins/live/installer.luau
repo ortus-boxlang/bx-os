@@ -23,7 +23,7 @@ local str = kit.str
 
 local BXOS_ROOT = "/usr/local/bin/bxos"
 local REPORT_URL = "https://github.com/ortus-boxlang/bx-os/issues/new"
-local HELP_URL = "https://bxos.boxlang.io"
+local HELP_URL = "https://bxos.ai/docs"
 local GIB = 1024 * 1024 * 1024
 local ROOT_MIN = 31 * GIB -- alongside needs 31 GiB in one gap: the 4 GiB ESP and a 27 GiB root
 

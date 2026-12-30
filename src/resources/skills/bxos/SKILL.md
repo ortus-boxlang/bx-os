@@ -5,7 +5,7 @@ description: "Use this skill when the user asks about BxOS, the developer OS: an
 
 # BxOS
 
-BxOS brings an opinionated, beautiful and efficient desktop to Linux, built for developers. Supported today: CachyOS and Arch Linux (Debian, Ubuntu and Fedora are the direction, not yet supported). It turns a CachyOS or Arch install into a finished developer OS: its own desktop shell (built on Hyprland and Noctalia), BoxLang and MatchBox, apps, shell, AI agents. It is one native binary, `bxos`, written in BoxLang and compiled with MatchBox. Docs: https://bxos.boxlang.io
+BxOS brings an opinionated, beautiful and efficient desktop to Linux, built for developers. Supported today: CachyOS and Arch Linux (Debian, Ubuntu and Fedora are the direction, not yet supported). It turns a CachyOS or Arch install into a finished developer OS: its own desktop shell (built on Hyprland and Noctalia), BoxLang and MatchBox, apps, shell, AI agents. It is one native binary, `bxos`, written in BoxLang and compiled with MatchBox. Docs: https://bxos.ai/docs/
 
 ## Rules every command follows
 

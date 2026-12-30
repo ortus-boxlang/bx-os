@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # One version source: box.json (the base version, 1.0.0). The generated Version.bx (1.0.0-snapshot for a local build), `bxos version`
 # (plain and --json) and the docs must all agree with it, and no page file or constant may carry a version of its own.
-# Usage: [BXOS_EXPECT_BUILD=1.0.0-snapshot+412] version-test.sh [binary]   (CI sets the build it stamped, docs/developer/release-and-docs.md)
+# Usage: [BXOS_EXPECT_BUILD=1.0.0-snapshot+412] version-test.sh [binary]   (CI sets the build it stamped, website/docs/developer/release-and-docs.md)
 . "$(dirname "$0")/lib/harness.sh"
 want="$(jq -r .version "$root/box.json")"
 [[ -n "$want" && "$want" != null ]] || fail 'box.json has no version'
