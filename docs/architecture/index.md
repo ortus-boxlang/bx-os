@@ -9,6 +9,7 @@ summary: The decisions and contracts behind BxOS, for people working on it.
 These are the long-form records behind BxOS {{ version }}. To build something, start with the [Developer section](../developer/index.md); come here for the why.
 
 - [Command contract](COMMAND-CONTRACT.md): every command, exit code and file.
+- [Plugin specification](PLUGIN-SPECIFICATION.md): draft for review. How plugins look, run and talk to BxOS.
 - [Shortcut decisions](SHORTCUTS-DECISIONS.md): two key styles, one table.
 - [Desktop decisions](DESKTOP-DECISIONS.md): top bar, dock, icons, themes.
 - [Window styles plan](WINDOW-STYLES.md): floating windows, title bars, snapping, and reuse before fork.
