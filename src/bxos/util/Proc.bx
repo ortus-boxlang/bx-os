@@ -45,12 +45,12 @@ class Proc {
 	/**
 	 * Runs one program with its arguments and never throws.
 	 *
-	 * A program that cannot start gives exit 127 and the reason as output. A failed start is written to the BxOS log as a warning and a non-zero exit as a debug line, with the program name only.
+	 * A program that cannot start gives exit 127 and the reason as output. A run that times out has no exit code of its own, so it gets exit 124 (as `timeout(1)` gives) and `timeout: true`; any other result without one gets exit 1. A failed start is written to the BxOS log as a warning and a non-zero exit as a debug line, with the program name only.
 	 *
 	 * @param argv The program and its arguments, an array of strings (never a shell string).
 	 * @param timeout Seconds to wait. Default 30.
 	 *
-	 * @return A struct { exitCode, output, timeout }.
+	 * @return A struct that always has exitCode (124 after a timeout), output and timeout (true or false), plus whatever else the run gave.
 	 */
 	function exec( argv, timeout = 30 ) {
 		var result = {};
@@ -60,10 +60,30 @@ class Proc {
 			new bxos.util.Log().write( "could not start " & arguments.argv[ 1 ], "warning" );
 			return { exitCode: 127, timeout: false, output: e.message };
 		}
+		result = complete( result );
 		// the program name and exit code only, at debug level: a failed `command -v` is normal, not news
 		if ( ( result.exitCode ?: 0 ) != 0 )
 			new bxos.util.Log().write( "run " & arguments.argv[ 1 ] & " exit " & result.exitCode, "debug" );
 		return result;
+	}
+
+	/**
+	 * Fills in the keys every run result must have. A timed-out systemExecute result has pid, error, timeout, output and terminated but no exitCode.
+	 *
+	 * @param result The struct from raw().
+	 *
+	 * @return The same struct with exitCode (124 after a timeout, 1 when missing otherwise), timeout (true or false) and output.
+	 */
+	private function complete( result ) {
+		var timedOut = structKeyExists( arguments.result, "timeout" ) && isBoolean( arguments.result.timeout ) && arguments.result.timeout;
+		if ( !timedOut && structKeyExists( arguments.result, "terminated" ) && isBoolean( arguments.result.terminated ) && arguments.result.terminated )
+			timedOut = true;
+		arguments.result.timeout = timedOut;
+		if ( !structKeyExists( arguments.result, "exitCode" ) || !isNumeric( arguments.result.exitCode ) )
+			arguments.result.exitCode = timedOut ? 124 : 1;
+		if ( !structKeyExists( arguments.result, "output" ) )
+			arguments.result.output = "";
+		return arguments.result;
 	}
 
 	/**

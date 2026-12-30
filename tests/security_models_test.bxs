@@ -114,6 +114,39 @@ testkit.check( "traffic without ss is a precondition", traffic.call == "fail" &&
 conns = exposure.parseTraffic( "tcp ESTAB 0 0 10.0.0.2:5555 93.184.216.34:443 users:((""curl"",pid=42,fd=3))" );
 testkit.check( "traffic is read per connection and grouped per app", conns.len() == 1 && conns[ 1 ].app == "curl" && exposure.byApp( conns )[ 1 ].count == 1 );
 
+// ---- a firewall-cmd that times out (polkit holds it for a password) ----
+// firewall-cmd and ss are installed, the firewalld service runs, every firewall-cmd read times out the way systemExecute reports it (no exitCode)
+slowFirewall = function( argv, timeout ) {
+	var line = argv.toList( " " );
+	if ( argv[ 1 ] == "firewall-cmd" )
+		return { pid: 7, error: "", timeout: true, output: "", terminated: true };
+	if ( argv[ 1 ] == "sh" && ( argv[ argv.len() ] == "firewall-cmd" || argv[ argv.len() ] == "ss" ) )
+		return { exitCode: 0, output: "/usr/bin/" & argv[ argv.len() ], timeout: false };
+	if ( argv[ 1 ] == "systemctl" && find( "firewalld.service", line ) )
+		return { exitCode: 0, output: "", timeout: false };
+	if ( argv[ 1 ] == "ss" )
+		return { exitCode: 0, output: "", timeout: false };
+	return { exitCode: 127, output: "", timeout: false };
+};
+slowStatus = new bxos.models.security.SecurityFirewall( slowFirewall ).status();
+testkit.check( "a timed-out firewall-cmd: status still says running and reads from the files", slowStatus.running && slowStatus.read_from == "files" && len( slowStatus.default_zone ) > 0 );
+slowExposure = "";
+exposureError = "";
+try {
+	slowExposure = new bxos.models.security.SecurityExposure( slowFirewall ).exposureCommand();
+} catch ( any e ) {
+	exposureError = e.message;
+}
+testkit.check( "a timed-out firewall-cmd: exposure still answers" & ( len( exposureError ) ? " (" & exposureError & ")" : "" ), !len( exposureError ) && slowExposure.call == "say" && slowExposure.code == "ok" );
+slowBaseline = "";
+baselineError = "";
+try {
+	slowBaseline = new bxos.models.security.SecurityOverview( slowFirewall ).baselineCommand();
+} catch ( any e ) {
+	baselineError = e.message;
+}
+testkit.check( "a timed-out firewall-cmd: baseline still answers" & ( len( baselineError ) ? " (" & baselineError & ")" : "" ), !len( baselineError ) && slowBaseline.call == "say" && slowBaseline.code == "ok" );
+
 // ---- SecurityGuard ----
 guard = new bxos.models.security.SecurityGuard( none );
 badMode = guard.modeCommand( "bogus", false, false );

@@ -670,10 +670,10 @@ phase_screens() {
 	install -d "$mnt/etc/systemd/user/graphical-session.target.wants" "$mnt/usr/local/bin"
 	cat > "$mnt/usr/local/bin/bxos-ci-tour" <<-'T'
 	#!/bin/bash
-	# CI only: waits for Setup to finish (welcome-done, or 12 minutes: a Setup run with a failed step writes no marker), then opens each
+	# CI only: waits for Setup to finish (welcome-done, or 30 minutes: a Setup run with a failed step writes no marker), then opens each
 	# Security center page for 12 seconds
 	m="$HOME/.local/state/bxos/welcome-done"
-	for _ in $(seq 1 144); do [[ -e $m ]] && break; sleep 5; done
+	for _ in $(seq 1 360); do [[ -e $m ]] && break; sleep 5; done
 	sleep 20
 	export PATH="$HOME/.local/bin:/usr/local/bin:$PATH"
 	# how long each Security center read takes on this machine (in the serial log through the journal)

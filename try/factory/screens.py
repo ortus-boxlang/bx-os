@@ -333,6 +333,14 @@ def same(a, b):
 	return sum(1 for v in diff.getdata() if v > 24) < 40
 
 
+def desktop_like(a, desk):
+	"""True when a screen is the desktop with small changes (the clock, a tray icon): under 2 percent of a small copy differs."""
+	if a is None or desk is None:
+		return False
+	diff = ImageChops.difference(a.resize((320, 200)), desk.resize((320, 200))).convert("L")
+	return sum(1 for v in diff.getdata() if v > 24) < 1280
+
+
 def tour(q, tmp, out, count):
 	"""Waits for the Security center tour after Setup and keeps each settled screen that is not the desktop.
 
@@ -340,7 +348,7 @@ def tour(q, tmp, out, count):
 	@param tmp A path for the current screen.
 	@param out The output folder.
 	@param count The frame counter of the recorder (a one-item list).
-	@return The first frame number of the tour, or None when it never started.
+	@return (first, last): the frame numbers where the tour starts and where its screen last changed, or (None, None) when it never started.
 	"""
 	# Setup ends on its Done page: click Finish (its green pill) so welcome-done is written and the tour starts about 20 seconds later
 	t0 = time.time()
@@ -363,7 +371,7 @@ def tour(q, tmp, out, count):
 			break
 		desk = cur
 	print("desktop settled %d s after Apply" % (time.time() - t0))
-	start, first, kept, last_change, prev = time.time(), None, [], time.time(), desk
+	start, first, last, kept, last_change, prev = time.time(), None, None, [], time.time(), desk
 	while time.time() - start < 1800 and len(kept) < 40:
 		time.sleep(2)
 		cur = q.shot(tmp)
@@ -371,9 +379,11 @@ def tour(q, tmp, out, count):
 			continue
 		if not same(cur, prev):
 			last_change, prev = time.time(), cur
+			if first is not None:
+				last = count[0]
 			continue
-		# settled: keep it when it is new and not the desktop
-		if not blank(cur) and not same(cur, desk) and not any(same(cur, k) for k in kept[-3:]):
+		# settled: keep it when it is new and not the desktop (the clock may have moved since the desktop shot)
+		if not blank(cur) and not desktop_like(cur, desk) and not any(same(cur, k) for k in kept[-3:]):
 			if first is None:
 				first = max(0, count[0] - 10)
 				print("tour started %d s after the desktop settled" % (time.time() - start))
@@ -385,7 +395,7 @@ def tour(q, tmp, out, count):
 		if first is None and time.time() - start > 900:
 			print("the Security center tour did not start within 15 minutes")
 			break
-	return first
+	return first, last
 
 
 def main():
@@ -443,7 +453,7 @@ def main():
 	ok = False
 	guest_ok = False
 	first_ok = False
-	tour_from = None
+	tour_from, tour_to = None, None
 	try:
 		# the first boot, the login and Setup opening by itself (no clicks: this is the first-login path)
 		start = time.time()
@@ -500,7 +510,7 @@ def main():
 				q.shot(tmp).save(os.path.join(out, "%02d-applying.png" % (i + 1)))
 				break
 		if ok:
-			tour_from = tour(q, tmp, out, count)
+			tour_from, tour_to = tour(q, tmp, out, count)
 			first_ok = first_use(qga_path, out)
 	finally:
 		stop.set()
@@ -510,8 +520,10 @@ def main():
 		subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-framerate", "4", "-i", os.path.join(frames, "f%05d.png"),
 						"-vf", "format=yuv420p", "-c:v", "libx264", os.path.join(out, "setup.mp4")])
 		if tour_from is not None:
-			subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-framerate", "2", "-start_number", str(tour_from), "-i", os.path.join(frames, "f%05d.png"),
-							"-vf", "format=yuv420p", "-c:v", "libx264", os.path.join(out, "security.mp4")])
+			# the clip ends a few frames after the tour's last page change, not after the idle desktop that follows
+			length = ["-frames:v", str(tour_to - tour_from + 3)] if tour_to is not None else []
+			subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-framerate", "2", "-start_number", str(tour_from), "-i", os.path.join(frames, "f%05d.png")] + length +
+							["-vf", "format=yuv420p", "-c:v", "libx264", os.path.join(out, "security.mp4")])
 		shutil.rmtree(work, ignore_errors=True)
 	sound_ok, detail = startup_sound(os.path.join(out, "audio.wav"))
 	print("startup sound: %s %s" % ("ok  " if sound_ok else "FAIL", detail))

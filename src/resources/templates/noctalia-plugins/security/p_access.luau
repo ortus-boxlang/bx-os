@@ -276,7 +276,7 @@ M.vulns = {
 				fixable += 1
 			end
 		end
-		table.insert(out, S.row("vu-sum", rows[1] and "alert-triangle" or "circle-check", #rows == 0 and "No known issues" or (tostring(#rows) .. " packages have known issues"), tostring(fixable) .. " are fixed by updating.", {
+		table.insert(out, S.row("vu-sum", rows[1] and "alert-triangle" or "circle-check", #rows == 0 and "No known issues" or (tostring(#rows) .. " packages have known issues"), fixable > 0 and (tostring(fixable) .. " are fixed by updating.") or "", {
 			S.button("vu-update", "Update now", "refresh", function()
 				S.terminal({ "update", "all", "--yes" })
 			end, fixable > 0 and "primary" or "outline"),
