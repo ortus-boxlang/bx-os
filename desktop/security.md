@@ -23,7 +23,7 @@ The shield on the bar opens the Security center (so does `Super+Alt+S`). A sideb
 | Disk encryption | Whether the disk is encrypted, and the plan to encrypt it (running it is not available yet) |
 | Malware and integrity | Scan Downloads, Projects or the system; the findings; the quarantine |
 | VPN | The VPN list that used to be its own panel: profiles and apps, places, Tailscale machines ([VPN](vpn.md)) |
-| Sign-in | Fingerprint (moved here from the System panel), security key, SSH server, passwordless sudo |
+| Sign-in | Fingerprint (moved here from the System panel), face, security key, SSH server, passwordless sudo |
 | Secrets | Vault keys, SSH keys, commit signing, keys in `.env` files and shell history: names only, never values |
 | Privacy | DNS (Change DNS opens the Network panel, where the DNS list and its test now live), the Wi-Fi MAC address, what the AI agents send, apps using the camera, microphone or screen |
 | Vulnerabilities | Installed packages with known issues, and Update now |
@@ -37,13 +37,21 @@ The shield on the bar opens the Security center (so does `Super+Alt+S`). A sideb
 
 ## Face sign-in
 
-With an infrared (IR) camera, you can sign in at the login screen with your face. It is off by default and only for the login screen: never sudo, password prompts, the Security center's changes or the disk password, and your password always works. A plain webcam is refused, because a photo can fool it. The first set up downloads the face models (39 MB). The camera work is done by the bxos-face package, which comes separately; until it is installed, `bxos security face status` says so.
+With an infrared (IR) camera, you can sign in at the login screen with your face. It is off by default and only for the login screen: never sudo, password prompts, the Security center's changes or the disk password, and your password always works. A plain webcam is refused, because a photo can fool it. The first set up downloads the face models (39 MB). The camera work is done by the bxos-face package. Turning face sign-in on installs it when it is missing, and the plan shows that step.
+
+On the Sign-in page, the Face section comes after Fingerprint:
+
+- Without an IR camera it is one muted row: "No infrared camera found".
+- With one, it shows the camera and **Set up** when you have no face yet. Set up takes 5 poses while you look at the camera. It waits until bxos-face is installed.
+- Each enrolled face shows its poses, **Test** and **Remove**. Test opens a terminal, because sudo asks for your password there.
+- The switch **Use your face at the login screen** turns it on or off. It shows its plan first.
+- Reading the enrolled faces needs your password. When it was not given, a note says so.
 
 ```bash
 bxos security face status          # the camera, the models, the enrolled faces, login on or off
 bxos security face enroll --yes    # downloads the models if needed, then takes 5 poses
 bxos security face verify          # one test, nothing changes
-bxos security face on --yes        # the login screen takes a face (--dry-run shows the PAM line)
+bxos security face on --yes        # the login screen takes a face; installs bxos-face when missing (--dry-run shows the PAM line)
 ```
 
 ## The right click menu
