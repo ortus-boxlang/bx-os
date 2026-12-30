@@ -18,7 +18,7 @@ The shield on the bar opens the Security center (so does `Super+Alt+S`). A sideb
 | Agent guard | The hosts each coding agent may reach |
 | Live traffic | The apps that talk to the network now, read every 10 seconds |
 | Exposure | What listens on a port and who can reach it: share for an hour, make private, stop (this was the Developer panel's Ports tab) |
-| Disk encryption | Whether the disk is encrypted; the plan to encrypt it |
+| Disk encryption | Whether the disk is encrypted, and the plan to encrypt it (running it is not available yet) |
 | Malware and integrity | Scan Downloads, Projects or the system; the findings; the quarantine |
 | VPN | The VPN list that used to be its own panel: profiles and apps, places, Tailscale machines ([VPN](vpn.md)) |
 | Sign-in | Fingerprint (moved here from the System panel), security key, SSH server, passwordless sudo |
@@ -62,6 +62,21 @@ bxos install --profile=security --optional
 ```
 
 The page names are `overview`, `boxy`, `profiles`, `firewall`, `guard`, `agents`, `traffic`, `exposure`, `disk`, `malware`, `vpn`, `signin`, `secrets`, `privacy`, `vulns`, `policy`, `timeline` and `compliance`. The command line is [`bxos security`](../reference/commands.md#bxos-security).
+
+## From the command line
+
+Every page has a `bxos security` command behind it. Reads take `--json`; changes print their plan until you add `--yes`.
+
+```bash
+bxos security overview                       # the score and the failed checks
+bxos security firewall status                # on or off, the zones, what each allows
+bxos security firewall allow 8080 --for=1h --yes
+bxos security exposure                       # what listens on a port and who can reach it
+bxos security traffic --json                 # the apps that talk to the network now
+bxos security profile use travel --yes
+bxos security scan downloads                 # ClamAV on ~/Downloads
+bxos security disk encrypt --dry-run         # the plan only: running it is refused for now
+```
 
 ## Known limits
 

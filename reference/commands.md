@@ -1389,7 +1389,7 @@ bxos security guard allow|block PATH [HOST] [--yes] | forget NAME [--yes]
 bxos security agents [--json] | allow|block AGENT HOST [--yes]
 bxos security traffic [--json]
 bxos security exposure [--json] | share PORT [--for=1h] [--yes] | private PORT [--yes]
-bxos security disk [status] | encrypt [--dry-run]
+bxos security disk [status] | encrypt [--yes] [--dry-run]
 bxos security scan [downloads|projects|system|all] [--yes] | results | quarantine [list] | quarantine restore|delete ID [--yes]
 bxos security vulns [--json]
 bxos security privacy [--json] | mac random|stable|off [--yes] | devices
@@ -1398,7 +1398,7 @@ bxos security baseline [--json]
 bxos security report [--out=FILE]
 bxos security policy status | apply FILE|URL [--yes] | export [--out=FILE] | defaults [--yes] | clear [--yes]
 bxos security timeline [--since=TIME] [--count=N] [--json]
-bxos security rules [list] | on NAME | off NAME
+bxos security rules [list] | on|off NAME [--yes]
 ```
 
 Changes the system: needs `--yes`. Without it you get the plan (exit 2); `--dry-run` shows it and exits 0.
