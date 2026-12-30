@@ -57,6 +57,96 @@ class {
 		return arguments.p.models[ arguments.dsl ];
 	}
 
+	// ---- channels ----
+
+	function setChannels( channels ) {
+		variables.channels = arguments.channels;
+		variables.channels.handle( "interface:", ( message ) => onInterface( message ) );
+		variables.channels.listen( "system", ( message ) => tell( message, "" ) );
+		for ( var id in variables.plugins ) listenTo( id );
+		return this;
+	}
+
+	private function listenTo( id ) {
+		variables.channels.listen( "plugin:" & id, ( message ) => tell( message, id ) );
+	}
+
+	// "interface:weather:details" -> its plugin and view
+	function locate( channel ) {
+		var id = listGetAt( arguments.channel, 2, ":" );
+		var name = listGetAt( arguments.channel, 3, ":" );
+		if ( !structKeyExists( variables.plugins, id ) ) throw( message: "no plugin " & id );
+		var p = variables.plugins[ id ];
+		if ( len( p.error ) ) throw( message: p.error );
+		for ( var kind in [ "panels.", "widgets." ] ) if ( structKeyExists( p.views, kind & name ) ) return { plugin: p, view: p.views[ kind & name ] };
+		throw( message: "no view " & name );
+	}
+
+	function onInterface( message ) {
+		var target = locate( arguments.message.getChannel() );
+		var data = arguments.message.getData();
+		var content = "";
+		switch ( arguments.message.getType() ) {
+			case "open": content = target.view.$open(); break;
+			case "change": content = target.view.$change( data.name, data.value ); break;
+			case "action": content = target.view.$action( data.name, data.arguments ?: {} ); break;
+			case "read": content = target.view.$read(); break;
+			default: throw( message: "a view does not know " & arguments.message.getType() );
+		}
+		variables.channels.publish( arguments.message.getChannel(), "render", { content: content }, "plugin:" & target.plugin.id, arguments.message.getIdentifier() );
+	}
+
+	function push( id, view ) {
+		later( arguments.id, arguments.view, ( v ) => true );
+	}
+
+	// Runs job( view ) in order with that view's clicks, then draws it.
+	private function later( id, view, job ) {
+		var channel = "interface:" & arguments.id & ":" & lCase( arguments.view );
+		var run = ( m ) => {
+			var target = locate( channel );
+			job( target.view );
+			variables.channels.publish( channel, "render", { content: target.view.$render() }, "plugin:" & target.plugin.id );
+		};
+		variables.channels.queue( channel, run, new bxos.bus.Message( { channel: channel, type: "render" } ) );
+	}
+
+	// Runs a method of a model on one of the plugin's queues. The answer arrives as a message on the plugin's channel: <queue>.done or <queue>.failed
+	function enqueue( id, queue, model, method, data ) {
+		var p = variables.plugins[ arguments.id ];
+		var settings = p.config.$queues()[ arguments.queue ] ?: { workers: 1 };
+		var target = resolve( p, arguments.model );
+		var job = arguments;
+		var run = ( m ) => {
+			try {
+				broadcast( job.id, job.queue & ".done", { result: invoke( target, job.method, job.data ) } );
+			} catch ( any e ) {
+				broadcast( job.id, job.queue & ".failed", { message: e.message } );
+			}
+		};
+		variables.channels.queue( "queue:" & arguments.id & ":" & arguments.queue, run, new bxos.bus.Message( { channel: "plugin:" & arguments.id, type: "job" } ), settings.workers ?: 1, settings.limit ?: 1000 );
+	}
+
+	function broadcast( id, type, data ) {
+		variables.channels.publish( "plugin:" & arguments.id, arguments.type, arguments.data, "plugin:" & arguments.id );
+	}
+
+	// usb.added -> onUsbAdded( message ), on interceptors and on views (a view draws again afterwards)
+	function tell( message, only ) {
+		var method = "on" & arguments.message.getType().listToArray( "." ).map( ( w ) => uCase( left( w, 1 ) ) & mid( w, 2 ) ).toList( "" );
+		for ( var id in variables.plugins ) {
+			if ( len( arguments.only ) && id != arguments.only ) continue;
+			for ( var l in variables.plugins[ id ].listeners ) if ( structKeyExists( l, method ) ) invoke( l, method, [ arguments.message ] );
+			for ( var name in variables.plugins[ id ].views ) {
+				if ( structKeyExists( variables.plugins[ id ].views[ name ], method ) ) tellView( id, listLast( name, "." ), method, arguments.message );
+			}
+		}
+	}
+
+	private function tellView( id, view, method, message ) {
+		later( id, view, ( v ) => invoke( v, method, [ message ] ) );
+	}
+
 	function announce( point, data = {} ) {
 		var n = 0;
 		for ( var id in variables.plugins ) {

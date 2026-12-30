@@ -1,19 +1,21 @@
 --!nonstrict
 -- The Noctalia side of the BxOS plugin API: draws a BxOS UI tree and sends events back. The only file that knows Noctalia.
 local M = { panels = { ["panels.Details"] = "bxos-plugin/weather:details" } } -- generated from the manifest
-local URL = "http://127.0.0.1:" .. (noctalia.getenv("BXOS_PLUGIN_PORT") or "7101") .. "/"
+local HOME = noctalia.getenv("BXOS_RUN") or "/spike/run"
+local SEND = noctalia.getenv("BXOS_SEND") or "http"
+local URL = "http://127.0.0.1:7101/"
 local TONE = { normal = "on_surface", muted = "on_surface_variant", accent = "primary", danger = "error" }
 local SIZE = { small = 11, medium = 13, large = 20 }
 
 local function draw(node, send)
-	local p, kids = node.p or {}, {}
-	for i, k in ipairs(node.c or {}) do kids[i] = draw(k, send) end
+	local p, kids = node.properties or {}, {}
+	for i, k in ipairs(node.children or {}) do kids[i] = draw(k, send) end
 	local click = p.action and function()
 		if string.sub(p.action, 1, 5) == "open:" then return noctalia.togglePanel(M.panels[string.sub(p.action, 6)]) end
-		send({ op = "action", name = p.action, args = p.args })
+		send("action", { name = p.action, arguments = p.arguments })
 	end or nil
-	local change = p.bind and function(v) send({ op = "change", key = p.bind, value = v }) end or nil
-	local t = node.t
+	local change = p.bind and function(v) send("change", { name = p.bind, value = v }) end or nil
+	local t = node.element
 	if t == "column" then return ui.column({ gap = 10, onClick = click }, kids) end
 	if t == "row" then return ui.row({ gap = 8, align = "center", onClick = click }, kids) end
 	if t == "card" then return ui.column({ gap = 2, padding = 10, radius = 10, fill = "surface_container", flexGrow = 1, onClick = click }, kids) end
@@ -29,38 +31,65 @@ local function draw(node, send)
 	return ui.label({ text = "This shell cannot draw " .. tostring(t), color = "error" })
 end
 
+-- One live stream for this surface (everything comes in here) and small sends going out.
 local function client(plugin, view, render, height)
-	local seq = 0
-	local function send(req)
-		seq += 1
-		local mine, t0 = seq, noctalia.nowMs()
-		req.plugin, req.view = plugin, view
-		noctalia.http({ url = URL, method = "POST", headers = { "Content-Type: application/json" }, body = noctalia.json.encode(req) }, function(res)
-			if mine ~= seq then noctalia.log("SPIKE stale " .. req.op) return end
-			local t1 = noctalia.nowMs()
-			local d = res.ok and noctalia.json.decode(res.body) or nil
-			if not d then return render(ui.label({ text = "The plugin host is not running", color = "error" })) end
-			if not d.ok then return render(ui.label({ text = "This plugin failed: " .. d.error, color = "error" })) end
-			local tree = draw(d.tree, send)
-			if height then tree = ui.column({ height = height, align = "stretch" }, { ui.column({ flexGrow = 1, gap = 10, height = height, align = "stretch" }, tree.children) }) end
-			render(tree)
-			noctalia.log(string.format("SPIKE %s %s wait=%d draw=%d total=%d", view, req.op, t1 - t0, noctalia.nowMs() - t1, noctalia.nowMs() - t0))
-		end)
+	local channel = "interface:" .. plugin .. ":" .. view
+	local count, waiting, sentAt, kind = 0, nil, 0, ""
+
+	local function send(type, data)
+		count += 1
+		waiting, sentAt, kind = view .. "-" .. noctalia.nowMs() .. "-" .. count, noctalia.nowMs(), type
+		local line = noctalia.json.encode({ identifier = waiting, channel = channel, type = type, data = data })
+		if SEND == "socket" then
+			noctalia.runAsync("printf '%s\n' '" .. string.gsub(line, "'", "'\\''") .. "' | nc -NU " .. HOME .. "/events.sock", function() end)
+		else
+			noctalia.http({ url = URL, method = "POST", headers = { "X-Bxos-Token: " .. (noctalia.readFile(HOME .. "/token") or "") }, body = line }, function() end)
+		end
 	end
+
+	local function receive(line)
+		local message = noctalia.json.decode(line)
+		if not message or message.channel ~= channel then return end
+		if message.type == "reply" then return end
+		if message.replyTo and message.replyTo ~= waiting then return noctalia.log("SPIKE stale") end
+		if not message.replyTo and waiting and noctalia.nowMs() - sentAt < 1000 then return noctalia.log("SPIKE held") end -- our own answer is on its way and is newer
+		local arrived = noctalia.nowMs()
+		if message.type == "error" then return render(ui.label({ text = "This plugin failed: " .. message.data.message, color = "error" })) end
+		local tree = draw(message.data.content, send)
+		if height then tree = ui.column({ height = height, align = "stretch" }, { ui.column({ flexGrow = 1, gap = 10, height = height, align = "stretch" }, tree.children) }) end
+		render(tree)
+		local now = noctalia.nowMs()
+		if message.replyTo then
+			waiting = nil
+			noctalia.log(string.format("SPIKE %s %s total=%d draw=%d bytes=%d", view, kind, now - sentAt, now - arrived, #line))
+		else
+			noctalia.log(string.format("SPIKE %s live total=%d draw=%d bytes=%d", view, now - message.time, now - arrived, #line))
+		end
+	end
+
+	local hello = noctalia.json.encode({ identifier = "hello", channel = "control", type = "subscribe", data = { channels = { channel } } })
+	-- comes back by itself when the service restarts
+	noctalia.runStream("P=$PPID; while kill -0 $P 2>/dev/null; do printf '%s\n' '" .. hello .. "' '" .. noctalia.json.encode({ identifier = "first", channel = channel, type = "read" }) .. "' | nc -U " .. HOME .. "/events.sock & while kill -0 $! 2>/dev/null; do kill -0 $P 2>/dev/null || kill $!; sleep 1; done; done", function(line)
+		if string.find(line, '"replyTo":"first"', 1, true) then
+			waiting = nil -- a new connection: an answer we were waiting for is not coming
+			line = string.gsub(line, '"replyTo":"first",', "", 1)
+		end
+		receive(line)
+	end)
 	return send
 end
 
 function M.widget(plugin, view)
-	client(plugin, view, barWidget.render)({ op = "open" })
+	client(plugin, view, barWidget.render)("open", nil)
 end
 
 function M.panel(plugin, view)
 	local send = client(plugin, view, panel.render, 494)
 	return {
-		open = function() send({ op = "open" }) end,
+		open = function() send("open", nil) end,
 		ipc = function(event, payload)
-			if event == "type" then send({ op = "change", key = "q", value = payload or "" }) end
-			if event == "click" then send({ op = "action", name = "refresh", args = { by = 1 } }) end
+			if event == "live" then send("action", { name = "startLive" }) end
+			if event == "many" then send("action", { name = "many", arguments = { rows = tonumber(payload) } }) end
 		end,
 	}
 end

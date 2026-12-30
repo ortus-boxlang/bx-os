@@ -1,0 +1,110 @@
+// Many named channels over one connection. Each channel handles its messages in order, on its own worker, with its own history.
+class {
+
+	function init() {
+		variables.connections = createObject( "java", "java.util.concurrent.CopyOnWriteArrayList" ).init();
+		variables.handlers = createObject( "java", "java.util.concurrent.ConcurrentHashMap" ).init();
+		variables.workers = createObject( "java", "java.util.concurrent.ConcurrentHashMap" ).init();
+		variables.histories = createObject( "java", "java.util.concurrent.ConcurrentHashMap" ).init();
+		variables.listeners = createObject( "java", "java.util.concurrent.CopyOnWriteArrayList" ).init();
+		variables.sequence = createObject( "java", "java.util.concurrent.atomic.AtomicLong" ).init( 0 );
+		return this;
+	}
+
+	// handler( message ) runs for messages sent to channels that start with prefix
+	function handle( prefix, handler ) { variables.handlers.put( arguments.prefix, arguments.handler ); }
+
+	// listener( message ) runs inside the service for messages published on a channel
+	function listen( channel, listener ) { variables.listeners.add( { channel: arguments.channel, listener: arguments.listener } ); }
+
+	function publish( channel, type, data = {}, source = "bus", replyTo = "" ) {
+		var message = new bxos.bus.Message( { identifier: "bus-" & variables.sequence.incrementAndGet(), channel: arguments.channel, type: arguments.type, source: arguments.source, replyTo: arguments.replyTo, data: arguments.data } );
+		remember( message );
+		for ( var c in variables.connections ) {
+			if ( !c.isOpen() ) variables.connections.remove( c );
+			else if ( c.wants( arguments.channel ) ) c.deliver( message );
+		}
+		for ( var l in variables.listeners ) if ( l.channel == arguments.channel ) queue( "listener:" & arguments.channel, l.listener, message );
+		return message;
+	}
+
+	function remember( message ) {
+		var fresh = createObject( "java", "java.util.concurrent.ConcurrentLinkedDeque" ).init();
+		var history = variables.histories.putIfAbsent( arguments.message.getChannel(), fresh ) ?: fresh;
+		history.addLast( arguments.message );
+		while ( history.size() > 200 ) history.pollFirst();
+	}
+
+	function history( channel ) { return variables.histories.containsKey( arguments.channel ) ? variables.histories.get( arguments.channel ).size() : 0; }
+
+	// A named queue. One worker keeps strict order (every channel gets such a queue); more workers run jobs side by side. A full queue refuses the job, it never blocks the sender.
+	function queue( key, job, message, workers = 1, limit = 1000 ) {
+		var fresh = createObject( "java", "java.util.concurrent.LinkedBlockingQueue" ).init( javaCast( "int", arguments.limit ) );
+		var known = variables.workers.putIfAbsent( arguments.key, fresh );
+		if ( isNull( known ) ) for ( var i = 1; i <= arguments.workers; i++ ) startWorker( fresh );
+		if ( !( known ?: fresh ).offer( { job: arguments.job, message: arguments.message } ) ) throw( type: "bxos.queue.full", message: "the queue " & arguments.key & " is full" );
+	}
+
+	private function startWorker( line ) {
+		asyncRun( () => {
+			while ( true ) {
+				var item = line.take();
+				try {
+					item.job( item.message );
+				} catch ( any e ) {
+					item.message.reply( { code: "failed", message: e.message }, "error" );
+				}
+			}
+		}, "io-tasks" );
+	}
+
+	// Serves one connection: first is the line the event bus already read.
+	function serve( first, reader, out ) {
+		var connection = new bxos.bus.Connection( arguments.out );
+		variables.connections.add( connection );
+		var line = arguments.first;
+		while ( !isNull( line ) ) {
+			accept( line, connection );
+			line = arguments.reader.readLine();
+		}
+		sleep( 50 );
+		connection.close();
+		variables.connections.remove( connection );
+	}
+
+	function accept( line, connection ) {
+		var message = "";
+		try {
+			message = new bxos.bus.Message( jsonDeserialize( arguments.line ), arguments.connection );
+		} catch ( any e ) {
+			arguments.connection.deliver( new bxos.bus.Message( { channel: "control", type: "error", data: { code: "unreadable", message: "send one JSON object per line" } } ) );
+			return;
+		}
+		var wrong = message.problem();
+		if ( len( wrong ) ) return message.reply( { code: "invalid", message: wrong }, "error" );
+		if ( message.getChannel() == "control" ) return control( message, arguments.connection );
+		for ( var prefix in variables.handlers.keySet().toArray() ) {
+			if ( left( message.getChannel(), len( prefix ) ) == prefix ) return queue( message.getChannel(), variables.handlers.get( prefix ), message );
+		}
+		message.reply( { code: "unknown-channel", message: "nothing listens on " & message.getChannel() }, "error" );
+	}
+
+	function control( message, connection ) {
+		var data = arguments.message.getData();
+		switch ( arguments.message.getType() ) {
+			case "subscribe": for ( var c in data.channels ) arguments.connection.subscribe( c ); arguments.message.reply( { subscribed: data.channels } ); break;
+			case "unsubscribe": for ( var u in data.channels ) arguments.connection.unsubscribe( u ); arguments.message.reply( { unsubscribed: data.channels } ); break;
+			case "status": arguments.message.reply( status() ); break;
+			default: arguments.message.reply( { code: "unknown-type", message: "control does not know " & arguments.message.getType() }, "error" );
+		}
+	}
+
+	function status() {
+		var out = { connections: variables.connections.size(), history: {}, dropped: 0, waiting: {} };
+		for ( var q in variables.workers.keySet().toArray() ) out.waiting[ q ] = variables.workers.get( q ).size();
+		for ( var c in variables.histories.keySet().toArray() ) out.history[ c ] = history( c );
+		for ( var k in variables.connections ) out.dropped += k.getDropped();
+		return out;
+	}
+
+}

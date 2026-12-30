@@ -1,1 +1,1 @@
-require("./adapter.luau").widget("weather", "widgets.Bar")
+require("./adapter.luau").widget("weather", "bar")

@@ -1,0 +1,66 @@
+// One message on a channel. The outer fields are always the same; everything specific to a type lives in data.
+class {
+
+	property name="identifier";
+	property name="replyTo";
+	property name="channel";
+	property name="type";
+	property name="source";
+	property name="time";
+	property name="data";
+
+	function init( fields, sender = "" ) {
+		variables.outer = [ "identifier", "replyTo", "channel", "type", "source", "time", "data" ];
+		// what data must hold, per type: field name -> kind, a leading ? means optional
+		variables.contracts = {
+			"subscribe": { channels: "array" },
+			"unsubscribe": { channels: "array" },
+			"open": {},
+			"change": { name: "string", value: "any" },
+			"action": { name: "string", arguments: "?struct" },
+			"render": { content: "struct" },
+			"error": { code: "string", message: "string" }
+		};
+		for ( var name in variables.outer ) variables[ name ] = arguments.fields[ name ] ?: ( name == "data" ? {} : "" );
+		if ( !len( variables.time ) ) variables.time = createObject( "java", "java.lang.System" ).currentTimeMillis();
+		if ( !len( variables.source ) ) variables.source = "shell";
+		variables.sender = arguments.sender;
+		variables.unknown = arguments.fields.keyArray().filter( ( k ) => !variables.outer.containsNoCase( k ) );
+		return this;
+	}
+
+	// The first problem with this message, or an empty string.
+	function problem() {
+		if ( variables.unknown.len() ) return "unknown field " & variables.unknown[ 1 ] & " (put it in data)";
+		if ( !len( variables.channel ) ) return "a message needs a channel";
+		if ( !len( variables.type ) ) return "a message needs a type";
+		if ( !isStruct( variables.data ) ) return "data must be a struct";
+		var contract = variables.contracts[ variables.type ] ?: {};
+		for ( var field in contract ) {
+			var optional = left( contract[ field ], 1 ) == "?";
+			var kind = replace( contract[ field ], "?", "" );
+			if ( !structKeyExists( variables.data, field ) ) {
+				if ( optional ) continue;
+				return variables.type & " needs data." & field;
+			}
+			var value = variables.data[ field ];
+			if ( kind == "array" && !isArray( value ) || kind == "struct" && !isStruct( value ) || kind == "string" && !isSimpleValue( value ) ) return "data." & field & " must be a " & kind;
+		}
+		return "";
+	}
+
+	// Answers the sender of this message only.
+	function reply( data, type = "reply" ) {
+		if ( isObject( variables.sender ) ) variables.sender.deliver( new bxos.bus.Message( { channel: variables.channel, type: arguments.type, replyTo: variables.identifier, source: "bus", data: arguments.data } ) );
+	}
+
+	function toLine() {
+		var out = structNew( "ordered" );
+		for ( var name in variables.outer ) {
+			if ( name == "replyTo" && !len( variables.replyTo ) ) continue;
+			out[ name ] = variables[ name ];
+		}
+		return jsonSerialize( out );
+	}
+
+}

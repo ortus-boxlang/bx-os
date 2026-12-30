@@ -4,20 +4,49 @@ class extends="bxos.sdk.BasePanel" {
 
 	function load() {
 		var now = variables.weather.current();
-		return { city: now.city, temp: now.temp, reads: now.reads, metric: setting( "metric" ), q: "", clicks: 0 };
+		return { city: now.city, temp: now.temp, reads: now.reads, metric: setting( "metric" ), q: "", clicks: 0, device: "none", live: 0 };
 	}
 
 	function view() {
 		var temp = state.metric ? state.temp & " °C" : round( state.temp * 9 / 5 + 32 ) & " °F";
-		var list = ui.scroll();
-		for ( var c in variables.weather.cities( state.q ) ) list.add( ui.listRow( "map-pin", c, "saved" ) );
-		return ui.panel( "Weather" )
-			.add( ui.row( [ ui.stat( state.city, temp ), ui.stat( "Clicks", state.clicks ), ui.stat( "Reads", state.reads ) ] ) )
-			.add( ui.toggle( "Celsius" ).bind( "metric" ) )
-			.add( ui.input( "Search a city" ).bind( "q" ) )
+		var list = interface.scroll();
+		for ( var c in variables.weather.cities( state.q ) ) list.add( interface.listRow( "map-pin", c, "saved" ) );
+		for ( var i = 41; i <= ( variables.rows ?: 0 ); i++ ) list.add( interface.listRow( "map-pin", "City " & i, "saved" ) );
+		return interface.panel( "Weather" )
+			.add( interface.row( [ interface.stat( state.city, temp ), interface.stat( "Clicks", state.clicks ), interface.stat( "Live", state.live ), interface.stat( "Last device", state.device ) ] ) )
+			.add( interface.toggle( "Celsius" ).bind( "metric" ) )
+			.add( interface.input( "Search a city" ).bind( "q" ) )
 			.add( list )
-			.add( ui.button( "Refresh", "primary" ).onClick( "refresh", { by: 1 } ) );
+			.add( interface.button( "Refresh", "primary" ).onClick( "refresh", { by: 1 } ) );
 	}
+
+	// a system event: the panel draws again by itself
+	function onUsbAdded( message ) {
+		state.device = message.getData().text;
+	}
+
+	// this plugin's own channel
+	function onForecastArrived( message ) {
+		state.live = message.getData().count;
+	}
+
+	function startLive() {
+		asyncRun( () => {
+			for ( var i = 1; i <= 40; i++ ) {
+				broadcast( "forecast.arrived", { count: i } );
+				sleep( 50 );
+			}
+		}, "io-tasks" );
+	}
+
+	function fetchAll( queue = "downloads", from = 1, times = 12 ) {
+		for ( var i = arguments.from; i < arguments.from + arguments.times; i++ ) enqueue( arguments.queue, "WeatherService.fetch", { number: i } );
+	}
+
+	// each finished download shows up by itself
+	function onDownloadsDone( message ) { state.live++; }
+
+	function many( rows = 40 ) { state.q = ""; variables.rows = arguments.rows; }
 
 	function refresh( by = 1 ) {
 		state.clicks += arguments.by;

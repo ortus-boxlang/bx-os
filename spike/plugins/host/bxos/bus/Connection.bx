@@ -1,0 +1,63 @@
+// One client. Its own bounded outgoing queue and writer, so a slow client never holds up the bus or other clients.
+class {
+
+	function init( out ) {
+		variables.out = arguments.out;
+		variables.queues = createObject( "java", "java.util.concurrent.ConcurrentHashMap" ).init();
+		variables.ready = createObject( "java", "java.util.concurrent.Semaphore" ).init( javaCast( "int", 0 ) );
+		variables.patterns = createObject( "java", "java.util.concurrent.CopyOnWriteArraySet" ).init();
+		variables.dropped = 0;
+		variables.open = true;
+		asyncRun( () => write(), "io-tasks" );
+		return this;
+	}
+
+	function subscribe( pattern ) { variables.patterns.add( arguments.pattern ); }
+	function unsubscribe( pattern ) { variables.patterns.remove( arguments.pattern ); }
+
+	function wants( channel ) {
+		for ( var p in variables.patterns ) {
+			if ( p == arguments.channel || right( p, 1 ) == "*" && left( arguments.channel, len( p ) - 1 ) == left( p, len( p ) - 1 ) ) return true;
+		}
+		return false;
+	}
+
+	// Every channel has its own outgoing queue. When one is full its oldest message goes, so the newest state always arrives and channels never push each other out.
+	function deliver( message ) {
+		var fresh = createObject( "java", "java.util.concurrent.LinkedBlockingDeque" ).init( javaCast( "int", 256 ) );
+		var queue = variables.queues.putIfAbsent( arguments.message.getChannel(), fresh ) ?: fresh;
+		while ( !queue.offerLast( arguments.message ) ) {
+			queue.pollFirst();
+			variables.dropped++;
+		}
+		variables.ready.release();
+	}
+
+	// Takes one message per channel in turn.
+	function write() {
+		try {
+			while ( variables.open ) {
+				if ( !variables.ready.tryAcquire( javaCast( "long", 1 ), createObject( "java", "java.util.concurrent.TimeUnit" ).SECONDS ) ) continue;
+				variables.ready.drainPermits();
+				var sent = true;
+				while ( sent ) {
+					sent = false;
+					for ( var channel in variables.queues.keySet().toArray() ) {
+						var next = variables.queues.get( channel ).pollFirst();
+						if ( isNull( next ) ) continue;
+						variables.out.write( ( next.toLine() & char( 10 ) ).getBytes( "UTF-8" ) );
+						sent = true;
+					}
+				}
+				variables.out.flush();
+			}
+		} catch ( any e ) {
+			variables.open = false;
+		}
+	}
+
+	function isOpen() { return variables.open; }
+	function close() { variables.open = false; }
+	function getDropped() { return variables.dropped; }
+
+}

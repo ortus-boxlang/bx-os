@@ -1,0 +1,4 @@
+. /spike/env; q() { printf '%s\n' '{"identifier":"p","channel":"interface:weather:details","type":"render"}' | nc -U -w1 /spike/run/events.sock; }
+noctalia msg panel-open bxos-plugin/weather:details >/dev/null; sleep .8; bad=0
+for r in $(seq 12); do wtype -d 3 abcdefghijkl; sleep .35; printf '%s\n' '{"identifier":"s","channel":"control","type":"subscribe","data":{"channels":["interface:weather:details"]}}' '{"identifier":"p","channel":"interface:weather:details","type":"render"}' > /tmp/in; v=$(nc -U -w1 /spike/run/events.sock < /tmp/in | grep '"replyTo":"p"' | grep -o '"value":"[a-z]*"' | head -1); [ "$v" = '"value":"abcdefghijkl"' ] || { bad=$((bad+1)); echo "service has $v"; }; for i in $(seq 12); do wtype -k BackSpace; done; sleep .2; done; echo "wrong after fast typing: $bad of 12"
+echo "nc processes: $(pgrep -xc nc)  shells: $(pgrep -fc 'while :; do printf')"

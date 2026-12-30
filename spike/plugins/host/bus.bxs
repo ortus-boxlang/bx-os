@@ -1,0 +1,31 @@
+// The event bus of BxOS (a copy, 6 lines added) with channels and the plugin host in the same process.
+root = getSystemSetting( "PLUGINS" ); run = getSystemSetting( "RUN" );
+names = ( dir ) => directoryExists( dir ) ? directoryList( dir, false, "name", "*.bx" ).map( ( f ) => left( f, len( f ) - 3 ) ) : [];
+host = new bxos.sdk.Host( ( id, cls ) => { var path = "plugins." & id & "." & cls; return new "#path#"(); } );
+for ( id in directoryList( root, false, "name" ) ) {
+	d = root & "/" & id;
+	p = host.loadPlugin( id, { widgets: names( d & "/widgets" ), panels: names( d & "/panels" ), models: names( d & "/models" ), interceptors: names( d & "/interceptors" ) } );
+	if ( len( p.error ) ) println( "plugin " & id & " failed: " & left( p.error, 80 ) );
+}
+channels = new bxos.bus.Channels();
+host.setChannels( channels );
+bus = new bxos.bus.EventBus( { socket: run & "/events.sock", config: run, home: run, runtime: run } ).setChannels( channels ).start();
+// the way in for shells that cannot write to a socket: one message per request, with the token only this user can read
+token = createUUID(); fileWrite( run & "/token", token );
+createObject( "java", "java.nio.file.Files" ).setPosixFilePermissions( createObject( "java", "java.nio.file.Paths" ).get( run & "/token", [] ), createObject( "java", "java.nio.file.attribute.PosixFilePermissions" ).fromString( "rw-------" ) );
+web = createObject( "java", "com.sun.net.httpserver.HttpServer" ).create( createObject( "java", "java.net.InetSocketAddress" ).init( "127.0.0.1", 7101 ), 0 );
+handler = ( ex ) => {
+	var body = createObject( "java", "java.lang.String" ).init( ex.getRequestBody().readAllBytes(), "UTF-8" );
+	var allowed = ( ex.getRequestHeaders().getFirst( "X-Bxos-Token" ) ?: "" ) == token;
+	if ( allowed ) {
+		var out = createObject( "java", "java.io.ByteArrayOutputStream" ).init();
+		channels.accept( body, new bxos.bus.Connection( out ) );
+	}
+	ex.sendResponseHeaders( allowed ? 202 : 403, javaCast( "long", -1 ) );
+	ex.close();
+};
+web.createContext( "/", handler );
+web.setExecutor( createObject( "java", "java.util.concurrent.Executors" ).newVirtualThreadPerTaskExecutor() );
+web.start();
+println( "ready" );
+while ( true ) sleep( 1000000 );
