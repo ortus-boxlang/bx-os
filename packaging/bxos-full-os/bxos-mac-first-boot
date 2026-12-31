@@ -1,0 +1,36 @@
+#!/bin/bash
+# bxos-mac-first-boot (the Mac image, COMMAND-CONTRACT 13.98): runs once, on the first boot of a Mac that Asahi's installer set up.
+# 1. Grows the root btrfs into the partition the installer expanded, leaving the last 32 MiB free for the LUKS2 header of the
+#    in-place encryption (MAC-4). It never shrinks the filesystem.
+# 2. Makes this Mac's own pacman keyring (the image ships none, so no two Macs share a private key).
+# Then it writes the done file and is not run again. BXOS_MAC_STATE and BXOS_MAC_GNUPG move the done file and the keyring (tests).
+set -euo pipefail
+RESERVE=$((32 * 1024 * 1024))
+state=${BXOS_MAC_STATE:-/var/lib/bxos}
+done_file="$state/mac-first-boot.done"
+gnupg=${BXOS_MAC_GNUPG:-/etc/pacman.d/gnupg}
+[[ ! -e "$done_file" ]] || { echo "bxos-mac-first-boot: already done"; exit 0; }
+
+# the root partition, without btrfs's [/@] subvolume suffix
+dev=$(findmnt -n -o SOURCE / | sed 's/\[.*\]$//')
+[[ -n "$dev" ]] || { echo "bxos-mac-first-boot: no root device" >&2; exit 1; }
+part=$(blockdev --getsize64 "$dev")
+have=$(btrfs filesystem usage -b / | awk '/Device size:/ { print $3; exit }')
+[[ "$part" =~ ^[0-9]+$ && "$have" =~ ^[0-9]+$ ]] || { echo "bxos-mac-first-boot: could not read the sizes of $dev" >&2; exit 1; }
+# the new size: the partition less the reserve, down to whole 4 KiB blocks
+want=$(( (part - RESERVE) / 4096 * 4096 ))
+if (( want > have )); then
+	btrfs filesystem resize "1:$want" /
+	echo "bxos-mac-first-boot: root grown from $((have / 1048576)) MiB to $((want / 1048576)) MiB, the last 32 MiB of $dev kept free"
+else
+	echo "bxos-mac-first-boot: root already uses the partition ($((have / 1048576)) MiB)"
+fi
+
+if [[ ! -d "$gnupg" ]]; then
+	pacman-key --gpgdir "$gnupg" --init
+	pacman-key --gpgdir "$gnupg" --populate
+	echo "bxos-mac-first-boot: pacman keyring made for this Mac"
+fi
+
+mkdir -p "$state"
+date -u +%Y-%m-%dT%H:%M:%SZ > "$done_file"
