@@ -7,7 +7,7 @@ function textOf( rel ) {
 	return fileRead( root & "/" & rel );
 }
 
-plugins = [ { name: "system", id: "bxos/system", tui: "dashboard" }, { name: "agents", id: "bxos/agents", tui: "ai-agents" }, { name: "clock", id: "bxos/clock", tui: "" }, { name: "power", id: "bxos/power", tui: "" }, { name: "security", id: "bxos/security", tui: "" }, { name: "dev", id: "bxos/dev", tui: "" }, { name: "quick", id: "bxos/quick", tui: "" }, { name: "capture", id: "bxos/capture", tui: "" } ];
+plugins = [ { name: "system", id: "bxos/system", tui: "dashboard" }, { name: "agents", id: "bxos/agents", tui: "ai-agents" }, { name: "security", id: "bxos/security", tui: "" }, { name: "dev", id: "bxos/dev", tui: "" }, { name: "quick", id: "bxos/quick", tui: "" }, { name: "capture", id: "bxos/capture", tui: "" } ];
 shared = textOf( "agents/bxos.luau" );
 testkit.check( "bxos.luau has isWindow, swapWindow and windowButtons", find( "function M.isWindow()", shared ) > 0 && find( "function M.swapWindow(plugin, panelId)", shared ) > 0 && find( "function M.windowButtons(opts)", shared ) > 0 );
 testkit.check( "the window buttons are Detach or Dock, and a terminal button only for a tui page", find( """Detach into a window""", shared ) > 0 && find( """Dock back to the bar""", shared ) > 0 && find( "if opts.tui ~= nil then", shared ) > 0 && find( """ tui "" .. shellQuote(opts.tui)", shared ) > 0 );
@@ -60,7 +60,7 @@ for ( pc in pieces )
 		println( "  kit lacks " & pc );
 	}
 testkit.check( "the kit has its pieces: str, sequence, once, clamp, searchRow, tabRow, footer, grid, screenSize, windowButton, swap", okKit );
-users = [ "launcher/emoji", "launcher/apps", "launcher/keys", "launcher/clipboard", "launcher/menu", "launcher/aitext", "launcher/panel", "quick/themes", "quick/icons" ];
+users = [ "launcher/emoji", "launcher/apps", "launcher/keys", "launcher/menu", "launcher/aitext", "launcher/panel", "quick/themes", "quick/icons" ];
 okUse = true;
 for ( u in users ) {
 	t = textOf( u & ".luau" );
@@ -89,13 +89,20 @@ for ( pc in fwPieces )
 	}
 testkit.check( "the framework has its pieces: panel, open, render, set, fetch, run, move, submitOnce, swap, close, windowButton, key, submit, stack, body", okFw );
 testkit.check( "the framework fetch adds --json, guards late answers per channel, and drives state.loading and state.error only on the main channel", find( "table.insert(full, ""--json"")", fwText ) > 0 && find( "channel.isCurrent(mine)", fwText ) > 0 && find( "if isMain then", fwText ) > 0 );
-for ( fp in [ "launcher/emoji", "launcher/clipboard" ] ) {
+for ( fp in [ "launcher/emoji" ] ) {
 	t = textOf( fp & ".luau" );
 	testkit.check( fp & ": built on framework.panel with the host globals onOpen and onKey bound to it", find( "framework.panel({", t ) > 0 && find( "function onOpen(context)", t ) > 0 && find( "P:open(context)", t ) > 0 && find( "function onKey(chord, pressed)", t ) > 0 && find( "P:key(chord, pressed)", t ) > 0 );
 }
 captureToml = textOf( "capture/plugin.toml" );
 testkit.check( "capture: the full panel opens near the clicked widget and the compact card floats top right", find( "id = ""panel""", captureToml ) > 0 && find( "placement = ""attached""", captureToml ) > 0 && find( "position = ""auto""", captureToml ) > 0 && find( "open_near_click = true", captureToml ) > 0 && find( "id = ""card""", captureToml ) > 0 && find( "position = ""top_right""", captureToml ) > 0 && find( "persistent = true", captureToml ) > 0 && find( "dismiss_on_outside_click = false", captureToml ) > 0 && find( "entry = ""bar.luau""", captureToml ) > 0 && fileExists( expandPath( "../src/resources/templates/noctalia-plugins/capture/card.luau" ) ) );
-clockText = textOf( "clock/panel.luau" );
 testkit.check( "backgrounds: the theme switcher and quick settings open the Noctalia wallpaper panel, and the key does too", find( """panel-open"", ""wallpaper""", textOf( "quick/themes.luau" ) ) > 0 && find( """panel-open"", ""wallpaper""", textOf( "quick/panel.luau" ) ) > 0 && find( "panel-toggle wallpaper", fileRead( "../src/bxos/models/keys/Shortcuts.bx" ) ) > 0 );
-testkit.check( "clock: on the framework with two icon tabs (Clocks, Reminders), opens on Reminders from the context, and the key opens it there", find( "framework.panel({", clockText ) > 0 && find( "{ ""clocks"", ""Clocks"", ""clock"" }", clockText ) > 0 && find( "{ ""reminders""", clockText ) > 0 && find( "context == ""reminders""", clockText ) > 0 && find( "panel-open bxos/clock:panel reminders", fileRead( "../src/bxos/models/keys/Shortcuts.bx" ) ) > 0 );
+// the Connect panels: each popup has a floating window twin that stays open, and the tab bar carries Detach or Dock
+connectToml = textOf( "connect/plugin.toml" );
+connectTop = textOf( "connect/top.luau" );
+testkit.check( "connect: top.row puts the window buttons beside a panel's tab bar", find( "bxos.windowButtons({ plugin = ""bxos/connect"", panel = panelId })", connectTop ) > 0 );
+for ( cp in [ "network", "bluetooth", "volume", "power", "clipboard", "appearance", "display", "datetime", "notifications" ] ) {
+	testkit.check( "connect: " & cp & " has a " & cp & "-window twin and puts the window buttons in its header", find( "id = """ & cp & "-window""", connectToml ) > 0 && find( "entry = """ & cp & ".luau""", connectToml ) > 0 && find( "top.row(""" & cp & """", textOf( "connect/" & cp & ".luau" ) ) > 0 );
+}
+testkit.check( "connect: the window setting has a label in en.json", find( """window""", textOf( "connect/translations/en.json" ) ) > 0 && find( "dismiss_on_outside_click = false", connectToml ) > 0 );
+testkit.check( "date and time: four tabs, opens on Reminders from the context, and the key opens it there", find( "{ ""reminders"", ""Reminders"", ""bell"" }", textOf( "connect/datetime.luau" ) ) > 0 && find( "function onOpen(context)", textOf( "connect/datetime.luau" ) ) > 0 && find( "panel-open bxos/connect:datetime reminders", fileRead( "../src/bxos/models/keys/Shortcuts.bx" ) ) > 0 );
 testkit.done( "all passed" );

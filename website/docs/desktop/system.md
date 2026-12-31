@@ -62,7 +62,7 @@ bxos power doctor                    # daemons, the lid, zram, swap, resume and 
 
 The lid setting is a logind drop-in and applies from the next login. Hibernation is not configured for you: `power hibernate` and `doctor` tell you what is missing (disk swap at least the size of RAM, zram does not count; `resume=` on the kernel command line, with `resume_offset=` for a swap file; a kernel without secure boot lockdown). The charge limit uses the kernel attribute `charge_control_end_threshold`, kept across reboots and suspends by a small systemd unit; many laptops (ThinkPad, ASUS, Framework and others) have it, some do not, and then the command exits 4. The charge limit and hibernation are not verified on real hardware yet.
 
-The bar's battery widget opens a Power panel with these settings (see Quick settings and Power in the appearance guide).
+The bar's battery widget (and `Super+Ctrl+P`) opens the Power panel with these settings (see Quick settings and Power in the appearance guide).
 
 ## Time zone and travel
 

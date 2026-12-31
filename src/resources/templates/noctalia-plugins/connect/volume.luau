@@ -3,6 +3,7 @@
 -- `bxos audio ...` commands (store.act, or store.setVolume for sliders). The sound server is the single source of truth.
 local kit = require("./kit.luau")
 local store = require("./store.luau")
+local top = require("./top.luau")
 local bxos = require("./bxos.luau")
 
 local lastRev = nil
@@ -243,7 +244,7 @@ function render()
 	local bar = kit.tabRow({ tabs = { { "out", "Output", "volume" }, { "in", "Input", "microphone" }, { "apps", "Apps", "adjustments-horizontal" }, { "eq", "Equalizer", "chart-bar" }, { "adv", "Advanced", "settings" } }, current = tab, onSelect = function(id)
 		store.set("vol_tab", id)
 	end })
-	panel.render(ui.column({ gap = 14, paddingH = 20, paddingV = 16, flexGrow = 1, fill = "surface", radius = 20 }, { bar, ui.scroll({ flexGrow = 1, gap = 16 }, body) }))
+	panel.render(ui.column({ gap = 14, paddingH = 20, paddingV = 16, flexGrow = 1, fill = "surface", radius = 20 }, { top.row("volume", bar), ui.scroll({ flexGrow = 1, gap = 16 }, body) }))
 end
 
 function update()

@@ -22,7 +22,7 @@ Status: **decided** means the owner chose it; **planned** means it is agreed and
 | Last two icons | Quick settings, then control center (control center is last) | decided |
 | Caffeine | A switch inside quick settings | decided |
 | Quick settings | The `bxos/quick` plugin (evolved from the theme switcher): a popover of switches and pickers (Caffeine, Do Not Disturb, Dark/Light/Auto, Dock, Battery percentage, App grid style, Top bar layout, Clock format, Night light note, Control Center button), with the theme list and preview as its second page (Themes row) | decided |
-| Battery and power | One panel: the built-in battery widget stays; left click opens the `bxos/power` panel (profile, lid on battery and AC, Suspend, Hibernate, charge limit when supported), right click the control center Power tab; the `power_profile` widget stays off the bar | decided |
+| Battery and power | One panel: the built-in battery widget stays; left and right click open the `bxos/connect:power` panel (profile, lid on battery and AC, Suspend, Hibernate, charge limit when supported, battery percentage); the `power_profile` widget stays off the bar | decided |
 | Brightness | Noctalia built-in, not on the bar | decided |
 | Weather | Noctalia's built-in weather widget sits in the middle of the Dense bar, next to the island; BxOS's Clock panel shows weather for the followed cities | decided |
 | VPN | Its own bar icon; NordVPN, NordLayer, Tailscale, Mullvad and NetworkManager profiles in one pick-one list with data-driven adapters; an allow-several toggle (built: `bxos vpn`; since 2026-12-19 the VPN page of the Security center, plugin `bxos/security`) | decided |

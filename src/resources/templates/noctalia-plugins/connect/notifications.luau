@@ -3,6 +3,7 @@
 -- collapsed "More options"). Everything runs `bxos notify ...` (dnd, snooze, clear, settings, list, dismiss, pin, mute, open); the panel holds no notification logic of its own.
 local kit = require("./kit.luau")
 local store = require("./store.luau")
+local top = require("./top.luau")
 
 local lastRev = nil
 local BASIC = { position = true, max_visible = true, width = true, group_by_app = true }
@@ -274,7 +275,7 @@ function render()
 	local tab = store.str(store.get("nt_tab"), "main")
 	local body = tab == "settings" and settingsTab(d) or (tab == "pinned" and pinnedTab() or mainTab(on))
 	local bar = kit.tabRow({ tabs = { { "main", "Notifications", "bell" }, { "pinned", "Pinned", "pinned" }, { "settings", "Settings", "settings" } }, current = tab, onSelect = function(id) store.set("nt_tab", id) end })
-	panel.render(ui.column({ gap = 14, paddingH = 20, paddingV = 16, flexGrow = 1, fill = "surface", radius = 20 }, { bar, ui.scroll({ flexGrow = 1, gap = 12 }, body) }))
+	panel.render(ui.column({ gap = 14, paddingH = 20, paddingV = 16, flexGrow = 1, fill = "surface", radius = 20 }, { top.row("notifications", bar), ui.scroll({ flexGrow = 1, gap = 12 }, body) }))
 end
 
 function update()

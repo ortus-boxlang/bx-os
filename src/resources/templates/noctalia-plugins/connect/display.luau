@@ -1,11 +1,16 @@
 --!nonstrict
--- The Display panel, three tabs: Screens (pick a screen, then brightness, resolution, scale, rotation, refresh rate; the rare settings sit under a collapsed More), Arrangement (drag the screens to place them) and Night light (schedule and warmth).
+-- The Display panel, four tabs: Screens (pick a screen, then brightness, resolution, scale, rotation, refresh rate; the rare settings sit under a collapsed More), Arrangement (drag the screens to place them), Night light (schedule and warmth) and Cast (TVs, Present, AirPlay receive).
+-- Open it on a tab: `noctalia msg panel-open bxos/connect:display screens|arrange|night|cast`. Its window twin is `display-window`.
 -- A change to resolution, scale or rotation starts "Keep these settings?" with a 15 second countdown: Keep ends it, Revert, no answer or closing the panel runs `display revert`.
 -- Data: `bxos display status --json` (screens with modes, scale, rotation, VRR, HDR), `display brightness [status] --json`, `nightshift status --json`, `display identify`.
 -- Changes: `display scale|mode|rotate|vrr|hdr NAME ...`, `display brightness [NAME] set N`, `display layout extend|mirror`, `nightshift on|off|schedule|temp`, `display identify`.
+-- Cast: `cast list --json` (TVs found, the tools, AirPlay receive), `cast present`, `cast play --to=NAME` (the file chooser first), `cast stop --to=NAME`,
+-- `cast receive on|off`. A missing tool shows how to install it.
 -- Each change applies at once; Hyprland keeps the result (`display revert` goes back).
 local kit = require("./kit.luau")
 local store = require("./store.luau")
+local top = require("./top.luau")
+local bxos = require("./bxos.luau")
 
 local lastRev = nil
 
@@ -304,6 +309,11 @@ local function moreSection(m)
 	if m.supports_hdr == true then
 		table.insert(out, kit.toggleRow({ label = "HDR", hint = "Automatic follows the content", checked = m.hdr == true, onChange = function(v) set("hdr" .. m.name, { "display", "hdr", m.name, v and "on" or "off" }) end }))
 	end
+	-- the laptop panel can be turned off while another screen is on (`display laptop on|off`); it starts the keep countdown
+	local n = store.str(m.name, "")
+	if (m.internal == true or string.sub(n, 1, 3) == "eDP" or string.sub(n, 1, 4) == "LVDS") and #(status().monitors or {}) > 1 then
+		table.insert(out, kit.toggleRow({ label = "Laptop screen", hint = "Turn it off to use only the other screens", checked = m.disabled ~= true, onChange = function(v) setKeep("laptop", { "display", "laptop", v and "on" or "off" }) end }))
+	end
 	return out
 end
 
@@ -338,23 +348,120 @@ end
 local function footer(ms)
 	local foot = {}
 	if #ms > 1 then
+		-- the one click layouts: Laptop only and External only show when one of the screens is a laptop panel (eDP or LVDS)
+		local laptop = false
+		for _, m in ipairs(ms) do
+			local n = store.str(m.name, "")
+			if m.internal == true or string.sub(n, 1, 3) == "eDP" or string.sub(n, 1, 4) == "LVDS" then laptop = true end
+		end
+		if laptop then table.insert(foot, kit.pill("dlap", "device-laptop", "Laptop only", function() setKeep("layout", { "display", "layout", "laptop" }) end)) end
 		table.insert(foot, kit.pill("dmir", "copy", "Mirror", function() set("layout", { "display", "layout", "mirror" }) end))
 		table.insert(foot, kit.pill("dext", "arrows-maximize", "Extend", function() set("layout", { "display", "layout", "extend" }) end, "primary"))
+		if laptop then table.insert(foot, kit.pill("dexto", "device-desktop", "External only", function() setKeep("layout", { "display", "layout", "external" }) end)) end
 	end
 	table.insert(foot, kit.pill("drev", "arrow-back-up", "Revert", function() set("revert", { "display", "revert" }) end))
 	return { ui.separator({}), ui.row({ gap = 8, justify = "center" }, foot) }
 end
 
+-- ---- Cast ----
+local castBusy = nil -- what is running, nil when nothing
+
+local function castData() return store.data("d_cast", nil) end
+local function refreshCast() store.fetch("d_cast", { "cast", "list", "--json" }, nil, 60000) end
+
+-- Runs `bxos cast ARGS` (Play a file waits for the file chooser, so the timeout is long) and toasts a failure.
+local function castRun(label, args, after)
+	if castBusy ~= nil then return end
+	castBusy = label
+	render()
+	local argv = { "cast" }
+	for _, a in ipairs(args) do table.insert(argv, a) end
+	bxos.run(argv, function(ok, msg)
+		castBusy = nil
+		if not ok then store.toast(label .. ": " .. (msg ~= "" and msg or "did not work"), "alert-circle", 8) end
+		if after ~= nil then after() end
+		render()
+	end, 600000)
+end
+
+local function installNote(row)
+	if row == nil or row.installed == true then return nil end
+	return ui.label({ text = store.str(row.tool) .. " is not installed. Install " .. store.str(row.install), fontSize = 10, color = "on_surface_variant", maxLines = 3 })
+end
+
+local function deviceRow(cast, d)
+	local isCast = store.str(d.kind) == "chromecast"
+	local tool = cast.tools ~= nil and (isCast and cast.tools.chromecast or cast.tools.airplay) or nil
+	local usable = castBusy == nil and (tool == nil or tool.installed == true)
+	local name = store.str(d.name)
+	local sub = store.str(d.label) .. (store.str(d.model) ~= "" and ("  ·  " .. store.str(d.model)) or "") .. "  ·  " .. store.str(d.address)
+	if not isCast then sub = sub .. "  ·  plays files, cannot mirror the screen" end
+	return kit.listRow({ key = "cdev-" .. name, glyph = isCast and "cast" or "brand-apple", title = name, sub = sub, trailing = ui.row({ gap = 4, align = "center" }, {
+		kit.pill("cplay-" .. name, "player-play", "Play a file", function() if usable then castRun("Play on " .. name, { "play", "--to=" .. name }) end end),
+		kit.pill("cstop-" .. name, "player-stop", "Stop", function() if usable then castRun("Stop on " .. name, { "stop", "--to=" .. name }) end end),
+	}) })
+end
+
+local function castTab()
+	local cast = castData()
+	if cast == nil then
+		local err = store.error("d_cast")
+		return { ui.label({ text = err ~= "" and err or "Looking for TVs…", fontSize = 12, color = err ~= "" and "error" or "on_surface_variant", maxLines = 3 }) }
+	end
+	local kids = {}
+	local present = cast.tools ~= nil and cast.tools.present or nil
+	table.insert(kids, kit.section("Show this screen on a TV"))
+	table.insert(kids, kit.listRow({ key = "cpresent", glyph = "screen-share", title = "Present", sub = "Opens GNOME Network Displays: pick your Chromecast or Miracast TV there", trailing = kit.pill("cpres", "screen-share", "Present", function()
+		if castBusy == nil and (present == nil or present.installed == true) then castRun("Present", { "present" }) end
+	end, "primary") }))
+	local note = installNote(present)
+	if note ~= nil then table.insert(kids, note) end
+	table.insert(kids, kit.section("TVs and Apple TVs on this network", kit.pill("cscan", "refresh", "Look again", refreshCast)))
+	local devs = cast.devices or {}
+	if #devs == 0 then
+		local dis = cast.tools ~= nil and cast.tools.discover or nil
+		table.insert(kids, ui.label({ text = (dis ~= nil and dis.installed ~= true) and "avahi-browse is not installed, so TVs cannot be found (install avahi and start avahi-daemon)." or "No TV or Apple TV was found on this network.", fontSize = 12, color = "on_surface_variant", maxLines = 3 }))
+	end
+	local anyCast, anyAir = false, false
+	for _, d in ipairs(devs) do
+		table.insert(kids, deviceRow(cast, d))
+		if store.str(d.kind) == "chromecast" then anyCast = true else anyAir = true end
+	end
+	for _, n in ipairs({ anyCast and installNote(cast.tools ~= nil and cast.tools.chromecast or nil) or nil, anyAir and installNote(cast.tools ~= nil and cast.tools.airplay or nil) or nil }) do
+		if n ~= nil then table.insert(kids, n) end
+	end
+	table.insert(kids, kit.section("Show your iPhone, iPad or Mac on this computer"))
+	local rec = cast.receive ~= nil and store.str(cast.receive.airplay) or "unknown"
+	table.insert(kids, kit.toggleRow({ label = "AirPlay receiver", hint = "This computer shows as BxOS in Screen Mirroring on your Apple devices", checked = rec == "on", onChange = function(v)
+		castRun("AirPlay receiver", { "receive", v and "on" or "off" }, refreshCast)
+	end }))
+	table.insert(kids, ui.label({ text = "Google Cast from a phone or tablet to this computer is not possible yet: no Linux program receives it.", fontSize = 10, color = "on_surface_variant", maxLines = 3 }))
+	if castBusy ~= nil then table.insert(kids, ui.label({ text = castBusy .. "…", fontSize = 11, color = "primary", maxLines = 1 })) end
+	return kids
+end
+
+local TABS = { { "screens", "Screens", "device-desktop" }, { "arrange", "Arrangement", "layout-grid" }, { "night", "Night light", "moon" }, { "cast", "Cast", "cast" } }
+
+local function selectTab(id)
+	if id == "cast" and castData() == nil then refreshCast() end
+	store.set("dp_tab", id)
+end
+
 function render()
 	local m, ms = selected()
+	local tab = store.str(store.get("dp_tab"), "screens")
+	local tabs = top.row("display", kit.tabRow({ tabs = TABS, current = tab, onSelect = selectTab }))
+	if tab == "cast" then
+		panel.render(ui.column({ gap = 14, paddingH = 20, paddingV = 16, flexGrow = 1, fill = "surface", radius = 20 }, { tabs, ui.scroll({ flexGrow = 1, gap = 12 }, castTab()) }))
+		return
+	end
 	if m == nil then
 		panel.render(ui.column({ gap = 14, paddingH = 20, paddingV = 16, flexGrow = 1, fill = "surface", radius = 20 }, {
+			tabs,
 			ui.label({ text = "No screens found. Display settings need Hyprland.", fontSize = 13, color = "on_surface_variant", maxLines = 3 }),
 		}))
 		return
 	end
-	local tab = store.str(store.get("dp_tab"), "screens")
-	local tabs = kit.tabRow({ tabs = { { "screens", "Screens", "device-desktop" }, { "arrange", "Arrangement", "layout-grid" }, { "night", "Night light", "moon" } }, current = tab, onSelect = function(id) store.set("dp_tab", id) end })
 	local frame = { tabs }
 	local kb = keepBar()
 	if kb ~= nil then table.insert(frame, kb) end
@@ -405,11 +512,17 @@ function update()
 	end
 end
 
-function onOpen(_context)
+function onOpen(context)
 	kit.frostOn("connect:display")
 	panel.setWantsSecondTicks(true)
+	-- a context opens a tab: screens, arrange, night or cast
+	local want = type(context) == "string" and noctalia.string.trim(context) or ""
+	for _, t in ipairs(TABS) do
+		if t[1] == want then store.quiet("dp_tab", want) end
+	end
 	render()
 	refreshAll()
+	if store.str(store.get("dp_tab"), "screens") == "cast" then refreshCast() end
 end
 
 function onClose()

@@ -69,7 +69,7 @@ J quick toggle dark | jq -e '.data.on == true' >/dev/null || fail 'dark: off (au
 [[ "$(code "$binary" quick toggle nonesuch)" == 4 ]] || fail 'an unknown tile is exit 4'
 [[ "$(code "$binary" quick toggle touchscreen)" == 4 ]] || fail 'a tile that does not apply here is exit 4'
 J quick toggle wifi-qr | jq -e '.ok == true' >/dev/null && grep -q '^bxos wifi qr --yes$' "$LOG" || fail 'an action tile runs its command'
-: > "$LOG"; J quick toggle display | jq -e '.ok == true' >/dev/null && grep -qxF 'noctalia msg panel-open bxos/display:panel' "$LOG" || fail "the Displays tile opens its panel: $(cat "$LOG")"
+: > "$LOG"; J quick toggle display | jq -e '.ok == true' >/dev/null && grep -qxF 'noctalia msg panel-open bxos/connect:display' "$LOG" || fail "the Displays tile opens its panel: $(cat "$LOG")"
 J quick list | jq -e '[.data.available[].id] | (index("mirror") != null and index("caffeine") != null)' >/dev/null || fail 'Mirror and Caffeine can be added'
 # a tile that cannot report its state remembers what you set
 : > "$LOG"; J quick toggle caffeine | jq -e '.data.on == true' >/dev/null || fail 'caffeine remembers on'

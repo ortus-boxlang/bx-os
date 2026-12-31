@@ -6,7 +6,7 @@ summary: One Displays window for layouts, scale, resolution, rotation and bright
 
 # Displays and Cast
 
-`Super+Ctrl+D` (or the Display tile in Quick settings, or `noctalia msg panel-toggle bxos/display:panel`) opens the Displays window. It replaces the Monitor tab of Noctalia's Control Center, which BxOS hides (brightness lives here now).
+`Super+Ctrl+D` (or the Display tile in Quick settings, or `noctalia msg panel-toggle bxos/connect:display`) opens the Displays window. It replaces the Monitor tab of Noctalia's Control Center, which BxOS hides (brightness lives here now).
 
 ## Screens
 

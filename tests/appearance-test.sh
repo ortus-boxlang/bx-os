@@ -244,7 +244,7 @@ nopower "$binary" appearance bar refresh --json | jq -e '.ok and .data.refreshed
 [[ "$(code "$binary" appearance bar refresh now)" == 2 ]] || fail 'refresh takes no words'
 withpower "$binary" appearance bar size large >/dev/null
 [[ "$(tomlget widget.battery.show_label)" == True && "$(tomlget widget.battery.label_content)" == percent ]] || fail 'the laptop battery shows the percentage'
-[[ "$(tomlget widget.battery.actions.left)" == "panel-toggle bxos/power:panel" && "$(tomlget widget.battery.actions.right)" == "panel-toggle bxos/power:panel" ]] || fail 'the laptop battery opens the power panel (right click: the same)'
+[[ "$(tomlget widget.battery.actions.left)" == "panel-toggle bxos/connect:power" && "$(tomlget widget.battery.actions.right)" == "panel-toggle bxos/connect:power" ]] || fail 'the laptop battery opens the power panel (right click: the same)'
 nopower "$binary" appearance bar layout standard >/dev/null; ! grep -q '^\[widget.battery\]' "$cfgtoml" || fail 'a desktop has no battery widget'
 # the theme and wallpaper of the file survive a bar change
 sed -i 's/^mode = "dark"/mode = "light"/' "$cfgtoml"

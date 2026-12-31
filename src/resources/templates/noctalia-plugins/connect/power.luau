@@ -1,9 +1,11 @@
 --!nonstrict
--- The Power panel: Overview, Charging, History, Automation, Details. Reads `bxos power status|history|automation`; changes go through
--- `bxos power ...` (store.act), and the ones that write system files (lid action, charge limit and start, charge once) go through the
--- administrator prompt (store.admin).
+-- The Power panel (the battery on the bar and Super+Ctrl+P open it; its window twin is `power-window`): Overview, Charging, History,
+-- Automation, Details. Overview also has Suspend, Lock and the "Show battery percentage" switch (`appearance battery-percent on|off`).
+-- Reads `bxos power status|history|automation`; changes go through `bxos power ...` (store.act), and the ones that write system files
+-- (lid action, charge limit and start, charge once) go through the administrator prompt (store.admin).
 local kit = require("./kit.luau")
 local store = require("./store.luau")
+local top = require("./top.luau")
 
 local lastRev = nil
 
@@ -116,6 +118,10 @@ local function overview()
 		kit.pill("sus", "moon", "Suspend", function() noctalia.runAsync({ store.cmd(), "system", "suspend" }) end),
 		kit.pill("lck", "lock", "Lock", function() noctalia.runAsync({ store.cmd(), "system", "lock" }) end),
 	}))
+	local bp = store.data("d_bpct", nil)
+	table.insert(kids, kit.toggleRow({ label = "Show battery percentage", hint = "The percentage next to the battery icon on the bar", checked = bp ~= nil and store.str(bp.battery_percent) == "on", onChange = function(v)
+		store.act({ "appearance", "battery-percent", v and "on" or "off" }, { refresh = function() store.fetch("d_bpct", { "appearance", "battery-percent", "status", "--json" }) end })
+	end }))
 	local adv = store.get("pw_adv") == true
 	table.insert(kids, kit.section("Advanced", ui.toggle({ checked = adv, onChange = function(v) store.set("pw_adv", v) end })))
 	if adv then
@@ -262,7 +268,7 @@ function render()
 	local tab = store.str(store.get("pw_tab"), "overview")
 	local body = tab == "details" and details() or (tab == "history" and history() or (tab == "automation" and automation() or (tab == "charging" and charging() or overview())))
 	local bar = kit.tabRow({ tabs = { { "overview", "Overview", "battery-3" }, { "charging", "Charging", "plug" }, { "history", "History", "chart-bar" }, { "automation", "Automation", "robot" }, { "details", "Details", "heart-rate-monitor" } }, current = tab, onSelect = function(id) store.set("pw_tab", id) end })
-	panel.render(ui.column({ gap = 14, paddingH = 20, paddingV = 16, flexGrow = 1, fill = "surface", radius = 20 }, { bar, ui.scroll({ flexGrow = 1, gap = 16 }, body) }))
+	panel.render(ui.column({ gap = 14, paddingH = 20, paddingV = 16, flexGrow = 1, fill = "surface", radius = 20 }, { top.row("power", bar), ui.scroll({ flexGrow = 1, gap = 16 }, body) }))
 end
 
 function update()
@@ -287,6 +293,7 @@ function onOpen(_context)
 	render()
 	store.refreshPower()
 	store.refreshPowerExtras()
+	store.fetch("d_bpct", { "appearance", "battery-percent", "status", "--json" })
 end
 
 function onClose()

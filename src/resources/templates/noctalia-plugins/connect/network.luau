@@ -7,6 +7,7 @@
 -- Open it on a tab or the DNS part: `noctalia msg panel-open bxos/connect:network wifi|eth|hotspot|speed|dns|diag`.
 local kit = require("./kit.luau")
 local store = require("./store.luau")
+local top = require("./top.luau")
 local bxos = require("./bxos.luau")
 
 local hiddenSsid = ""
@@ -510,7 +511,7 @@ function render()
 		store.set("net_tab", id)
 		store.set("net_extra", "")
 	end })
-	panel.render(ui.column({ gap = 14, paddingH = 20, paddingV = 16, flexGrow = 1, fill = "surface", radius = 20 }, { tabBar, ui.scroll({ flexGrow = 1, gap = 16 }, body), ui.separator({}), footer }))
+	panel.render(ui.column({ gap = 14, paddingH = 20, paddingV = 16, flexGrow = 1, fill = "surface", radius = 20 }, { top.row("network", tabBar), ui.scroll({ flexGrow = 1, gap = 16 }, body), ui.separator({}), footer }))
 end
 
 function update()

@@ -10,10 +10,10 @@ Noctalia v5 plugins (author id `bxos`). Each folder is one plugin.
 | `dev/` | `bxos/dev` | bar widget `bar` (a code glyph and the number running), panel `panel` (tabs Databases, Containers, VMs) | `bxos db list --json`, `bxos containers list --json`, `bxos vm list --json`; every 15 s while open, every 2 min for the badge |
 | `security/` | `bxos/security` | bar widget `bar` (a shield glyph: a lock in primary while a VPN is connected, a half shield when the score is under 80), panel `panel` and its window `panel-window` (the Security center: a sidebar of 18 pages, the VPN page is the old VPN panel) | `bxos security ... --json`, one page at a time; changes are `bxos security ...` plans confirmed with `--yes` (admin steps through `bxos admin run`); the VPN page `bxos vpn list --json` every 10 s while it is open |
 | `quick/` | `bxos/quick` | bar widget `bar`, panel `panel` (switches and pickers), panel `themes` (theme switcher) | the `status` of each setting on open; each control runs its bxos command with `--yes`; themes: `bxos theme list --json` on open, Enter runs `bxos theme set <name> --yes` |
-| `power/` | `bxos/power` | panel `panel` only, no bar widget: the battery widget opens it | `bxos power status --json`, every 15 s while open; profile `bxos power profile`, lid `bxos power lid battery|ac ACTION --yes`, `bxos system suspend`, `bxos power hibernate --yes`, `bxos power charge-limit N --yes` |
-| `launcher/` | `bxos/launcher` | panel `panel` (the launcher, with a Boxy chat mode on Tab), panel `menu` (the drill-down menu), panel `clipboard` (clipboard history); no bar widget | `bxos launcher search QUERY --limit=30 --json` on every keystroke, Enter runs `bxos launcher run ID QUERY`; Boxy: `bxos ai agents ask TEXT --thread=ID --json`, `ai agents approve|reject THREAD`; menu: `bxos menu level [PATH] --json`, a leaf runs `launcher run menu:ID`; clipboard: `bxos clipboard list QUERY --limit=60 --json`, `clipboard show ID --json`, `clipboard copy ID`, `clipboard clear --yes` |
+| `power/` | `bxos/power` | retired: `panel` and `panel-window` only forward to `bxos/connect:power` for one release | none |
+| `launcher/` | `bxos/launcher` | panel `panel` (the launcher, with a Boxy chat mode on Tab), panel `menu` (the drill-down menu), panel `clipboard` (retired: forwards to `bxos/connect:clipboard`); no bar widget | `bxos launcher search QUERY --limit=30 --json` on every keystroke, Enter runs `bxos launcher run ID QUERY`; Boxy: `bxos ai agents ask TEXT --thread=ID --json`, `ai agents approve|reject THREAD`; menu: `bxos menu level [PATH] --json`, a leaf runs `launcher run menu:ID`; clipboard: `bxos clipboard list QUERY --limit=60 --json`, `clipboard show ID --json`, `clipboard copy ID`, `clipboard clear --yes` |
 | `live/` | `bxos/live` | bar widget `install` (Install BxOS, shown only on the live USB while no install runs), panel `welcome` (the live Welcome card: Try BxOS or Install BxOS, the keyboard, accessibility) | `bxos live status --json`, every 15 s; Install runs `bxos live install`; the keyboard `bxos input layouts`; accessibility `bxos accessibility ...`. Only the live ISO enables it: `bxos live home` writes its config (COMMAND-CONTRACT 13.92) |
-| `connect/` | `bxos/connect` | bar widgets `net`, `eth`, `bt`, `vol`, `upd`; panels `network`, `bluetooth`, `volume`, `power`, `display`, `datetime`, `notifications`, `clipboard`, `appearance`, right click menus `netmenu` and `btmenu`, and `admin` (the shared admin prompt) | `bxos network`, `bluetooth`, `audio`, `power`, `display`, `nightshift`, `time`, `notify`, `clipboard` and `appearance` commands with `--json`; changes run the same commands with `--yes` |
+| `connect/` | `bxos/connect` | bar widgets `net`, `eth`, `bt`, `vol`, `upd`; panels `network`, `bluetooth`, `volume`, `power`, `display`, `datetime`, `notifications`, `clipboard`, `appearance` (each with a `-window` twin: Detach and Dock), right click menus `netmenu` and `btmenu`, and `admin` (the shared admin prompt) | `bxos network`, `bluetooth`, `audio`, `power`, `display`, `nightshift`, `time`, `notify`, `clipboard` and `appearance` commands with `--json`; changes run the same commands with `--yes` |
 | `capture/` | `bxos/capture` | bar widget `bar` (a red timer pill while a recording runs), panel `panel` and its window `panel-window` (Super+Shift+5 in the Mac style), panels `card` (screenshot preview), `record-card` (recording result) and `progress` | `bxos screenshot ...`, `bxos record ...`, `bxos screenshot settings` |
 | `display/` | `bxos/display` | bar widget `bar`, panel `panel` and its window `panel-window` (tabs Screens and Cast) | `bxos display ...` with a 15 second "Keep these settings?" revert (`bxos display revert`), `bxos cast ...` |
 | `media/` | `bxos/media` | bar widget `bar`, panels `mini` (Super+Ctrl+M) and `panel` | `bxos media status --json`, `media play-pause\|next\|previous\|seek\|volume\|mute`, `media players` |
@@ -62,23 +62,24 @@ Noctalia hot-reloads edited `.luau` files. If you replace a whole plugin folder 
 ## Open the panels (for keybinds)
 
 ```sh
-noctalia msg panel-toggle bxos/clock:panel
+noctalia msg panel-toggle bxos/connect:datetime [TAB]   # TAB: overview, zones, format, reminders
 noctalia msg panel-toggle bxos/agents:panel
 noctalia msg panel-toggle bxos/system:panel
 noctalia msg panel-toggle bxos/dev:panel
 noctalia msg panel-toggle bxos/quick:panel
 noctalia msg panel-toggle bxos/quick:themes
-noctalia msg panel-toggle bxos/power:panel
+noctalia msg panel-toggle bxos/connect:power
+noctalia msg panel-toggle bxos/connect:display [TAB]    # TAB: screens, arrange, night, cast
 noctalia msg panel-toggle bxos/security:panel [PAGE]   # PAGE: overview, firewall, exposure, vpn, signin, ... (panel.luau lists them)
 noctalia msg panel-toggle bxos/launcher:panel
 noctalia msg panel-toggle bxos/launcher:menu
-noctalia msg panel-toggle bxos/launcher:clipboard
+noctalia msg panel-toggle bxos/connect:clipboard
 ```
 
 Example Hyprland binds:
 
 ```
-bind = SUPER, W, exec, noctalia msg panel-toggle bxos/clock:panel
+bind = SUPER, W, exec, noctalia msg panel-toggle bxos/connect:datetime
 bind = SUPER, A, exec, noctalia msg panel-toggle bxos/agents:panel
 bind = SUPER CTRL, T, exec, noctalia msg panel-toggle bxos/quick:themes
 ```
@@ -127,8 +128,8 @@ The battery widget is the built-in one (written only on a laptop). A left click 
 type = "battery"
 
 [widget.battery.actions]
-left = "panel-toggle bxos/power:panel"     # a plugin panel is addressed <author>/<plugin>:<entry>
-right = "panel-toggle control-center power"
+left = "panel-toggle bxos/connect:power"     # a plugin panel is addressed <author>/<plugin>:<entry>
+right = "panel-toggle bxos/connect:power"
 ```
 
 `noctalia config validate` checks the config without loading any plugins. It therefore warns `unrecognized widget type "bxos/…:bar"` and `no loaded plugin with this id`, but it still reports the config as valid. The running shell resolves the widget types once the plugins are enabled.
@@ -154,9 +155,6 @@ command = "~/.local/bin/bxos"
 command = "~/.local/bin/bxos"
 
 [plugin_settings."bxos/quick"]
-command = "~/.local/bin/bxos"
-
-[plugin_settings."bxos/power"]
 command = "~/.local/bin/bxos"
 
 [plugin_settings."bxos/dev"]

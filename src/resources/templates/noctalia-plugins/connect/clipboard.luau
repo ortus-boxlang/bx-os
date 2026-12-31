@@ -1,12 +1,18 @@
 --!nonstrict
 -- The Clipboard panel: a wide panel with the history on the left and a preview of the chosen entry on the right (text in full, images as
 -- pictures). Reads `bxos clipboard list|show`; Copy, Pin, Save and Delete run the same CLI verbs. Nothing about the history lives here.
+-- Keys: type to search, Up/Down/PageUp/PageDown move, Enter copies the entry back to the clipboard and closes, F3 detaches or docks, Esc closes.
+-- Clear history (`clipboard clear --yes`) asks twice. Super+Ctrl+V opens it; its window twin is `clipboard-window`.
 local kit = require("./kit.luau")
 local store = require("./store.luau")
+local top = require("./top.luau")
+
+local bxos = require("./bxos.luau")
 
 local lastRev = nil
 local query = ""
 local armedDelete = nil
+local armedClear = false
 
 local FILTERS = { { "all", "All" }, { "pinned", "Pinned" }, { "image", "Images" }, { "link", "Links" }, { "code", "Code" } }
 local KIND_GLYPH = { text = "file-text", link = "link", code = "code", image = "photo" }
@@ -161,6 +167,41 @@ local function previewColumn()
 	})
 end
 
+-- Moves the highlight by delta inside the filtered list and loads the preview.
+local function move(delta)
+	local list = filtered()
+	if #list == 0 then return end
+	local cur = selected()
+	local at = 1
+	for i, e in ipairs(list) do
+		if cur ~= nil and tostring(e.id) == tostring(cur.id) then at = i end
+	end
+	choose(list[kit.clamp(at, delta, #list)])
+end
+
+-- Copies the highlighted entry back to the clipboard and closes (Enter).
+local function copyAndClose()
+	local e = selected()
+	if e == nil then return end
+	bxos.run({ "clipboard", "copy", tostring(e.id) }, function(ok, msg)
+		if not ok then store.toast("Could not copy the entry" .. (msg ~= "" and (": " .. msg) or ""), "alert-circle", 8) end
+	end, 30000)
+	panel.close()
+end
+
+local function clearButton()
+	return kit.pill("cbclear", "trash", armedClear and "Click again to clear" or "Clear history", function()
+		if #entries() == 0 then return end
+		if not armedClear then
+			armedClear = true
+			render()
+			return
+		end
+		armedClear = false
+		store.act({ "clipboard", "clear" }, { ok = "Clipboard history cleared", glyph = "trash", after = afterChange })
+	end, armedClear and "danger" or nil)
+end
+
 function render()
 	local cur = store.str(store.get("cb_filter"), "all")
 	local pills = {}
@@ -171,13 +212,13 @@ function render()
 		end, cur == f[1] and "primary" or nil))
 	end
 	local head = kit.header({ glyph = "clipboard", title = "Clipboard", caption = #entries() .. " entries", tone = "primary" })
-	local search = ui.input({ key = "cbq", placeholder = "Search the history", flexGrow = 1, value = query, onChange = function(t)
+	local search = ui.input({ key = "cbq", placeholder = "Search the history", focus = true, flexGrow = 1, value = query, onChange = function(t)
 		query = t or ""
 		refreshList()
 	end })
 	panel.render(ui.column({ gap = 12, paddingH = 20, paddingV = 16, flexGrow = 1, fill = "surface", radius = 20 }, {
-		head,
-		ui.row({ gap = 8, align = "center" }, { search }),
+		top.row("clipboard", head),
+		ui.row({ gap = 8, align = "center" }, { search, clearButton() }),
 		ui.row({ gap = 6 }, pills),
 		ui.row({ gap = 14, flexGrow = 1 }, { listColumn(), ui.separator({ orientation = "vertical" }), previewColumn() }),
 	}))
@@ -196,9 +237,22 @@ function onOpen(_context)
 	panel.setWantsSecondTicks(true)
 	query = ""
 	armedDelete = nil
+	armedClear = false
 	store.quiet("cb_detail_id", "")
 	render()
 	refreshList()
+end
+
+function onKey(chord, pressed)
+	if not pressed then return end
+	if chord == "Up" then move(-1)
+	elseif chord == "Down" then move(1)
+	elseif chord == "Page_Up" then move(-8)
+	elseif chord == "Page_Down" then move(8)
+	elseif chord == "Return" or chord == "KP_Enter" then copyAndClose()
+	elseif chord == "F3" then bxos.swapWindow("bxos/connect", "clipboard")
+	elseif chord == "Escape" then panel.close()
+	end
 end
 
 function onClose()
