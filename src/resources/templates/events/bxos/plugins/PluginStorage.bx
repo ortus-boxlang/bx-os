@@ -1,0 +1,81 @@
+/**
+ * Small values of a plugin that survive a restart, in ~/.local/state/bxos/plugins/storage/NAME/storage.json. Injected as bxos:storage.
+ */
+class {
+
+	/**
+	 * Opens the storage.
+	 *
+	 * @param folder The plugin's own folder for files.
+	 *
+	 * @return The storage.
+	 */
+	function init( folder ) {
+		variables.home = arguments.folder;
+		variables.file = arguments.folder & "/storage.json";
+		variables.values = {};
+		if ( fileExists( variables.file ) ) {
+			try { variables.values = jsonDeserialize( fileRead( variables.file ) ); } catch ( any e ) {}
+			if ( !isStruct( variables.values ) ) variables.values = {};
+		}
+		return this;
+	}
+
+	/**
+	 * Reads a value.
+	 *
+	 * @param name Its name.
+	 * @param fallback What to give when there is none.
+	 *
+	 * @return The value.
+	 */
+	function get( name, fallback = "" ) {
+		return structKeyExists( variables.values, arguments.name ) ? variables.values[ arguments.name ] : arguments.fallback;
+	}
+
+	/**
+	 * Keeps a value.
+	 *
+	 * @param name Its name.
+	 * @param value Anything that can be written as JSON.
+	 */
+	function set( name, value ) {
+		lock name="bxos-storage-#variables.file#" timeout="5" {
+			variables.values[ arguments.name ] = arguments.value;
+			write();
+		}
+	}
+
+	/**
+	 * Forgets a value.
+	 *
+	 * @param name Its name.
+	 */
+	function delete( name ) {
+		lock name="bxos-storage-#variables.file#" timeout="5" {
+			structDelete( variables.values, arguments.name );
+			write();
+		}
+	}
+
+	/**
+	 * The plugin's own folder for files. It is created when it is not there.
+	 *
+	 * @return Its path.
+	 */
+	function folder() {
+		directoryCreate( variables.home, true, true );
+		return variables.home;
+	}
+
+	/**
+	 * Writes the file in one step, so a crash never leaves half of it.
+	 */
+	private function write() {
+		var target = folder() & "/storage.json";
+		fileWrite( target & ".new", jsonSerialize( variables.values ) );
+		var Paths = createObject( "java", "java.nio.file.Paths" );
+		createObject( "java", "java.nio.file.Files" ).move( Paths.get( target & ".new", [] ), Paths.get( target, [] ), [ createObject( "java", "java.nio.file.StandardCopyOption" ).REPLACE_EXISTING ] );
+	}
+
+}

@@ -1,0 +1,69 @@
+// The service of channels-test.sh: a real event bus with a few handlers to talk to.
+folder = getSystemSetting( "FOLDER" );
+bus = new EventBus( { socket: folder & "/run/events.sock", config: folder & "/config", home: folder, runtime: folder & "/run" } ).start();
+channels = bus.getChannels();
+stuck = createObject( "java", "java.util.concurrent.CopyOnWriteArrayList" ).init();
+
+// Adds the jobs of one message to a queue.
+addJobs = ( message, wanted ) => {
+	var job = ( m ) => {
+		sleep( wanted.pause );
+		channels.publish( "plugin:test", "job.done", { queue: wanted.queue }, "plugin:test" );
+	};
+	for ( var i = 1; i <= wanted.count; i++ ) {
+		if ( !channels.enqueue( "queue:test:" & wanted.queue, job, message, { workers: wanted.workers, limit: wanted.limit ?: 1000 } ) )
+			channels.publish( "plugin:test", "job.refused", {}, "plugin:test" );
+	}
+	message.reply( { accepted: true } );
+};
+
+handler = ( message ) => {
+	var data = message.getData();
+	var channel = message.getChannel();
+	var answer = ( fields ) => channels.publish( channel, "render", fields, "test", message.getIdentifier() );
+	switch ( message.getType() ) {
+		case "read":
+			answer( { content: { rows: [ 1, 2 ] } } );
+			break;
+		case "change":
+			sleep( randRange( 0, 4 ) );
+			answer( { value: data.value } );
+			break;
+		case "action":
+			if ( data.name == "fail" )
+				throw( message = "this one fails" );
+			if ( data.name == "sleep" )
+				sleep( 60000 );
+			if ( data.name == "spin" ) {
+				var until = getTickCount() + 2500;
+				while ( getTickCount() < until ) {
+
+				}
+			}
+			if ( data.name == "large" )
+				answer( { text: repeatString( "a""é😀", 40000 ) } );
+			if ( data.name == "jobs" )
+				addJobs( message, data.arguments );
+			if ( data.name == "noise" ) {
+				for ( var n = 1; n <= data.arguments.count; n++ )
+					channels.publish( "plugin:noise", "noise", { number: n }, "plugin:noise" );
+				message.reply( { sent: true } );
+			}
+			if ( data.name == "stuck" )
+				message.reply( { stuck: stuck.size() } );
+			if ( data.name == "close" ) {
+				channels.closeQueues( "queue:test:" );
+				message.reply( { closed: true } );
+			}
+			break;
+		default:
+			message.refuse( "unknown-type", "a view does not know " & message.getType() );
+	}
+};
+channels.handle( "interface:", handler, ( channel ) => {
+	return { timeLimit: 1000, onStuck: ( m ) => stuck.add( m.getIdentifier() ) };
+} );
+channels.listen( "system", ( message ) => channels.publish( "plugin:listener", "heard", { type: message.getType(), text: message.getData().text }, "plugin:listener" ), "listener" );
+println( "ready" );
+while ( true )
+	sleep( 100000 );

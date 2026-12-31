@@ -1,0 +1,170 @@
+/**
+ * One message on a channel of the event bus.
+ *
+ * The outer fields are the same for every message: identifier, replyTo, channel, type, source, time and data. Everything that belongs to one
+ * type of message lives in data. On the socket a message is one line of JSON.
+ */
+class {
+
+	property name="identifier";
+	property name="replyTo";
+	property name="channel";
+	property name="type";
+	property name="source";
+	property name="time";
+	property name="data";
+
+	/**
+	 * Creates a message.
+	 *
+	 * @param fields The outer fields as a struct; channel and type are needed, the others get a default.
+	 * @param sender The Connection the message came from, so reply() can answer it. Empty for a message made inside the service.
+	 *
+	 * @return The message.
+	 */
+	function init( fields, sender = "" ) {
+		variables.outer = [ "identifier", "replyTo", "channel", "type", "source", "time", "data" ];
+		for ( var name in [ "identifier", "replyTo", "channel", "type", "source" ] ) variables[ name ] = isSimpleValue( arguments.fields[ name ] ?: "" ) ? toString( arguments.fields[ name ] ?: "" ) : "";
+		variables.time = arguments.fields.time ?: createObject( "java", "java.lang.System" ).currentTimeMillis();
+		variables.data = arguments.fields.data ?: {};
+		if ( !len( variables.source ) ) variables.source = "shell";
+		variables.sender = arguments.sender;
+		var known = variables.outer;
+		variables.unknown = arguments.fields.keyArray().filter( ( field ) => !known.containsNoCase( field ) );
+		return this;
+	}
+
+	/**
+	 * What data must hold for each type the shell or a program may send: field name to kind. A leading question mark means the field is optional.
+	 *
+	 * @return A struct of type to its fields.
+	 */
+	function contracts() {
+		return {
+			"subscribe": { channels: "array", partSize: "?number" },
+			"unsubscribe": { channels: "array" },
+			"status": {},
+			"history": { channel: "text" },
+			"open": {},
+			"read": {},
+			"close": {},
+			"change": { name: "text", value: "any" },
+			"action": { name: "text", arguments: "?struct" }
+		};
+	}
+
+	/**
+	 * Checks the message.
+	 *
+	 * @return The first problem in plain words, or an empty string when the message is good.
+	 */
+	function problem() {
+		if ( variables.unknown.len() ) return "unknown field " & variables.unknown[ 1 ] & " (put it in data)";
+		if ( !len( variables.channel ) ) return "a message needs a channel";
+		if ( !len( variables.type ) ) return "a message needs a type";
+		if ( !isStruct( variables.data ) ) return "data must be an object";
+		var contract = contracts()[ variables.type ] ?: {};
+		for ( var field in contract ) {
+			var optional = left( contract[ field ], 1 ) == "?";
+			var kind = replace( contract[ field ], "?", "" );
+			if ( !structKeyExists( variables.data, field ) || isNull( variables.data[ field ] ) ) {
+				if ( optional ) continue;
+				return variables.type & " needs data." & field;
+			}
+			if ( !isKind( variables.data[ field ], kind ) ) return "data." & field & " must be " & ( kind == "array" ? "a list" : ( kind == "struct" ? "an object" : "a " & kind ) );
+		}
+		return "";
+	}
+
+	/**
+	 * Says whether a value is of a kind.
+	 *
+	 * @param value The value.
+	 * @param kind array, struct, text, number or any.
+	 *
+	 * @return True when it is.
+	 */
+	private function isKind( value, kind ) {
+		if ( arguments.kind == "array" ) return isArray( arguments.value );
+		if ( arguments.kind == "struct" ) return isStruct( arguments.value );
+		if ( arguments.kind == "text" ) return isSimpleValue( arguments.value );
+		if ( arguments.kind == "number" ) return isNumeric( arguments.value );
+		return true;
+	}
+
+	/**
+	 * Answers the sender of this message, and nobody else. Does nothing for a message made inside the service.
+	 *
+	 * @param data The data of the answer.
+	 * @param type The type of the answer. Default: reply.
+	 */
+	function reply( data, type = "reply" ) {
+		if ( isObject( variables.sender ) ) variables.sender.deliver( new bxos.channels.Message( { channel: variables.channel, type: arguments.type, replyTo: variables.identifier, source: "bus", data: arguments.data } ) );
+	}
+
+	/**
+	 * Answers the sender with an error.
+	 *
+	 * @param code unreadable, invalid, unknown-channel, unknown-type, failed, queue-full or too-slow.
+	 * @param text What went wrong, in plain words.
+	 */
+	function refuse( code, text ) {
+		reply( { "code": arguments.code, "message": arguments.text }, "error" );
+	}
+
+	/**
+	 * The Connection this message came from.
+	 *
+	 * @return The connection, or an empty string.
+	 */
+	function getSender() {
+		return variables.sender;
+	}
+
+	/**
+	 * The message as an ordered struct, ready for JSON. replyTo is left out when it is empty.
+	 *
+	 * @return The struct.
+	 */
+	function toStruct() {
+		var out = structNew( "ordered" );
+		for ( var name in variables.outer ) if ( name != "replyTo" || len( variables.replyTo ) ) out[ name ] = variables[ name ];
+		return out;
+	}
+
+	/**
+	 * The message as one line of JSON, without the line break.
+	 *
+	 * @return The line.
+	 */
+	function toLine() {
+		return jsonSerialize( toStruct() );
+	}
+
+	/**
+	 * The lines to send for this message. A line longer than partSize is cut into messages of the type "part", each holding a piece of the
+	 * line's text: { of, index, count, text }. The receiver joins the texts and reads the result as the message.
+	 *
+	 * @param partSize The most characters of the line in one part, or 0 to never cut.
+	 *
+	 * @return An array of lines.
+	 */
+	function toLines( partSize = 0 ) {
+		var line = toLine();
+		if ( arguments.partSize < 1 || len( line ) <= arguments.partSize ) return [ line ];
+		var Character = createObject( "java", "java.lang.Character" );
+		var pieces = [];
+		var start = 0;
+		while ( start < line.length() ) {
+			var end = min( start + arguments.partSize, line.length() );
+			// never cut a character that takes two places in half
+			if ( end < line.length() && end - start > 1 && Character.isHighSurrogate( line.charAt( javaCast( "int", end - 1 ) ) ) ) end--;
+			pieces.append( line.substring( javaCast( "int", start ), javaCast( "int", end ) ) );
+			start = end;
+		}
+		var out = [];
+		for ( var i = 1; i <= pieces.len(); i++ ) out.append( new bxos.channels.Message( { identifier: variables.identifier & "/" & i, channel: variables.channel, type: "part", source: variables.source, data: { "of": variables.identifier, "index": i, "count": pieces.len(), "text": pieces[ i ] } } ).toLine() );
+		return out;
+	}
+
+}

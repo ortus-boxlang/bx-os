@@ -1,0 +1,145 @@
+/**
+ * Writes what the Noctalia shell needs to show the views of a BxOS plugin: a Noctalia plugin with one small file per view and the shared adapter.
+ *
+ * Another shell gets a class with the same functions: files(), folder(), widgetId() and widgetLines().
+ * Works with: Plugins (calls it when a plugin is enabled or disabled), NoctaliaConfig (puts the widgets on the bar), templates/plugin-adapters/noctalia.
+ */
+class {
+
+	/**
+	 * Creates the adapter.
+	 *
+	 * @param env Optional environment helper, for tests.
+	 *
+	 * @return The adapter.
+	 */
+	function init( env = "" ) {
+		variables.env = isObject( arguments.env ) ? arguments.env : new bxos.util.Env();
+		variables.resources = new bxos.util.Res();
+		return this;
+	}
+
+	/**
+	 * The folder of the generated Noctalia plugin.
+	 *
+	 * @param name The plugin's name.
+	 *
+	 * @return The path. Its last folder starts with bxos-plugin-, so it never meets a Noctalia plugin of the user.
+	 */
+	function folder( name ) {
+		return variables.env.xdgData( "noctalia/plugins" ) & "/bxos-plugin-" & arguments.name;
+	}
+
+	/**
+	 * The identifier Noctalia knows the generated plugin by.
+	 *
+	 * @param name The plugin's name.
+	 *
+	 * @return bxos-plugin/weather.
+	 */
+	function identifier( name ) {
+		return "bxos-plugin/" & arguments.name;
+	}
+
+	/**
+	 * The name of a widget in the bar of config.toml.
+	 *
+	 * @param name The plugin's name.
+	 * @param view The widget's name.
+	 *
+	 * @return bxos-plugin-weather-bar.
+	 */
+	function widgetId( name, view ) {
+		return "bxos-plugin-" & arguments.name & "-" & arguments.view;
+	}
+
+	/**
+	 * The lines of config.toml that describe a widget.
+	 *
+	 * @param name The plugin's name.
+	 * @param view The widget's name.
+	 *
+	 * @return An array of TOML lines.
+	 */
+	function widgetLines( name, view ) {
+		return [ "[widget." & widgetId( arguments.name, arguments.view ) & "]", "type = """ & identifier( arguments.name ) & ":" & arguments.view & """", "" ];
+	}
+
+	/**
+	 * The files of the generated Noctalia plugin.
+	 *
+	 * @param plugin A struct: name, title, version and views, an array of { name, kind, size, placement }.
+	 *
+	 * @return An array of { name, content }.
+	 */
+	function files( plugin ) {
+		var kit = "templates/noctalia-plugins/quick/";
+		var out = [ { name: "plugin.toml", content: manifest( arguments.plugin ) }, { name: "adapter.luau", content: variables.resources.text( "templates/plugin-adapters/noctalia/adapter.luau" ) }, { name: "kit.luau", content: variables.resources.text( kit & "kit.luau" ) }, { name: "bxos.luau", content: variables.resources.text( kit & "bxos.luau" ) } ];
+		for ( var view in arguments.plugin.views ) {
+			var options = "{ plugin = " & quote( arguments.plugin.name ) & ", view = " & quote( view.name ) & ", title = " & quote( arguments.plugin.title ) & " }";
+			var text = "-- Written by bxos plugins for the plugin " & arguments.plugin.name & "." & char( 10 );
+			if ( view.kind == "widget" )
+				text &= "require(""./adapter.luau"").widget(" & options & ")" & char( 10 );
+			else
+				text &= "local view = require(""./adapter.luau"").panel(" & options & ")" & char( 10 ) & char( 10 ) & "function onOpen()" & char( 10 ) & "	view.open()" & char( 10 ) & "end" & char( 10 ) & char( 10 ) & "function onClose()" & char( 10 ) & "	view.close()" & char( 10 ) & "end" & char( 10 );
+			out.append( { name: entryFile( view.name ), content: text } );
+		}
+		return out;
+	}
+
+	/**
+	 * The file of a view. The beginning keeps a view called Kit or Adapter away from the shared files.
+	 *
+	 * @param view The view's name.
+	 *
+	 * @return view-bar.luau.
+	 */
+	private function entryFile( view ) {
+		return "view-" & arguments.view & ".luau";
+	}
+
+	/**
+	 * The plugin.toml of the generated Noctalia plugin.
+	 *
+	 * @param plugin The struct of files().
+	 *
+	 * @return The text.
+	 */
+	private function manifest( plugin ) {
+		var widths = { small: 340, medium: 440, large: 720 };
+		var heights = { small: 420, medium: 640, large: 760 };
+		var lines = [ "## Written by bxos plugins from the BxOS plugin " & arguments.plugin.name & ". Change the plugin, not this file.", "id = " & quote( identifier( arguments.plugin.name ) ), "name = " & quote( arguments.plugin.title & " (BxOS plugin)" ), "version = " & quote( arguments.plugin.version ), "plugin_api = 43", "author = ""bxos-plugin""", "license = " & quote( arguments.plugin.license ?: "" ), "icon = ""puzzle""", "description = " & quote( arguments.plugin.description ?: "" ), "" ];
+		for ( var view in arguments.plugin.views ) {
+			lines.append( view.kind == "widget" ? "[[widget]]" : "[[panel]]" );
+			lines.append( "id = " & quote( view.name ) );
+			lines.append( "entry = " & quote( entryFile( view.name ) ) );
+			if ( view.kind != "widget" ) {
+				var size = structKeyExists( widths, view.size ) ? view.size : "medium";
+				lines.append( "width = " & widths[ size ] );
+				lines.append( "height = ""content""" );
+				lines.append( "max_height = " & heights[ size ] );
+				var center = view.placement == "center";
+				lines.append( "placement = " & quote( center ? "floating" : "attached" ) );
+				lines.append( "position = " & quote( center ? "center" : "auto" ) );
+				if ( !center )
+					lines.append( "open_near_click = true" );
+			}
+			lines.append( "" );
+		}
+		return lines.toList( char( 10 ) );
+	}
+
+	/**
+	 * Quotes a text for TOML and for Luau, which agree on these characters.
+	 *
+	 * @param text The text.
+	 *
+	 * @return The quoted text, on one line.
+	 */
+	private function quote( text ) {
+		var out = replace( toString( arguments.text ), "\", "\\", "all" );
+		out = replace( out, """", "\""", "all" );
+		out = replace( replace( out, char( 13 ), "", "all" ), char( 10 ), " ", "all" );
+		return """" & reReplace( out, "[[:cntrl:]]", " ", "all" ) & """";
+	}
+}

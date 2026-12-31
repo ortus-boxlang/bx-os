@@ -1,0 +1,174 @@
+/**
+ * Reads a plugin's folder without running anything in it: plugin.json, the classes by folder, and what is wrong with them.
+ *
+ * Works with: Plugins (show, add and validate), PluginChecks and PluginReview (the files).
+ */
+class {
+
+	/**
+	 * Creates the reader.
+	 *
+	 * @param folder The plugin's folder.
+	 * @param runner Optional command runner, for tests.
+	 *
+	 * @return The reader.
+	 */
+	function init( folder, runner = "" ) {
+		variables.folder = arguments.folder;
+		variables.proc = new bxos.util.Proc( arguments.runner );
+		variables.KINDS = [ "widgets", "panels", "models", "interceptors", "handlers" ];
+		variables.INTERFACE_VERSION = 1;
+		return this;
+	}
+
+	/**
+	 * The folder.
+	 *
+	 * @return The path.
+	 */
+	function path() {
+		return variables.folder;
+	}
+
+	/**
+	 * Reads plugin.json.
+	 *
+	 * @return Its content, or an empty struct when it is missing or is not an object.
+	 */
+	function manifest() {
+		var found = new bxos.util.JsonStore().load( variables.folder & "/plugin.json", {} );
+		return isStruct( found ) ? found : {};
+	}
+
+	/**
+	 * Says whether a text can be a plugin's name.
+	 *
+	 * @param name The text.
+	 *
+	 * @return True for lower case letters, digits and dashes, starting with a letter, at most 40 characters.
+	 */
+	function isName( name ) {
+		return len( arguments.name ) <= 40 && reFind( "^[a-z][a-z0-9]*(-[a-z0-9]+)*$", arguments.name ) == 1;
+	}
+
+	/**
+	 * The classes of the plugin by folder.
+	 *
+	 * @return A struct: widgets, panels, models, interceptors, handlers, each an array of class names.
+	 */
+	function classes() {
+		var out = {};
+		for ( var kind in variables.KINDS ) {
+			out[ kind ] = [];
+			if ( !directoryExists( variables.folder & "/" & kind ) )
+				continue;
+			for ( var file in directoryList( variables.folder & "/" & kind, false, "name" ) )
+				if ( right( file, 3 ) == ".bx" )
+					out[ kind ].append( left( file, len( file ) - 3 ) );
+			out[ kind ].sort( "text" );
+		}
+		return out;
+	}
+
+	/**
+	 * Every file of the plugin, without git's own.
+	 *
+	 * @return An array of { path, kind (f file, l link, or another letter of find), size, target }, sorted by path.
+	 */
+	function files() {
+		var result = variables.proc.exec( [ "find", variables.folder, "-path", variables.folder & "/.git", "-prune", "-o", "!", "-type", "d", "-printf", "%y\t%s\t%P\t%l\n" ], 30 );
+		var out = [];
+		for ( var line in listToArray( result.output, char( 10 ) ) ) {
+			var parts = listToArray( line, char( 9 ), true );
+			if ( parts.len() >= 3 )
+				out.append( { path: parts[ 3 ], kind: parts[ 1 ], size: val( parts[ 2 ] ), target: parts.len() > 3 ? parts[ 4 ] : "" } );
+		}
+		out.sort( function( a, b ) {
+			return compare( a.path, b.path );
+		} );
+		return out;
+	}
+
+	/**
+	 * What stops the plugin from starting, and what its author should look at.
+	 *
+	 * @param builtIns Names of BoxLang's own functions in lower case, to warn about functions with the same name. Default: not checked.
+	 *
+	 * @return { errors, warnings }, two arrays of lines.
+	 */
+	function problems( builtIns = [] ) {
+		var errors = [];
+		var warnings = [];
+		if ( !fileExists( variables.folder & "/plugin.json" ) )
+			errors.append( "plugin.json is missing" );
+		var about = manifest();
+		if ( !errors.len() && structIsEmpty( about ) )
+			errors.append( "plugin.json is not a JSON object" );
+		if ( !errors.len() ) {
+			for ( var field in [ "name", "title", "version", "interfaceVersion" ] )
+				if ( !len( toString( about[ field ] ?: "" ) ) )
+					errors.append( "plugin.json has no " & field );
+			if ( len( about.name ?: "" ) && !isName( about.name ) )
+				errors.append( "the name " & about.name & " may only have lower case letters, digits and dashes, and starts with a letter" );
+			if ( val( about.interfaceVersion ?: 0 ) > variables.INTERFACE_VERSION )
+				errors.append( "it is written for the plugin interface " & about.interfaceVersion & "; this BxOS knows " & variables.INTERFACE_VERSION );
+			for ( var list in [ "requires", "permissions" ] )
+				if ( structKeyExists( about, list ) && !isArray( about[ list ] ) )
+					errors.append( list & " in plugin.json must be a list" );
+			if ( isArray( about.permissions ?: "" ) )
+				for ( var permission in about.permissions )
+					if ( !reFind( "^(network|run|read|write|java):.+$", toString( permission ) ) )
+						errors.append( "the permission " & permission & " must start with network:, run:, read:, write: or java:" );
+			if ( !len( about.description ?: "" ) )
+				warnings.append( "plugin.json has no description" );
+		}
+		if ( !fileExists( variables.folder & "/PluginConfig.bx" ) )
+			errors.append( "PluginConfig.bx is missing" );
+		else if ( !reFind( "extends\s*=\s*[""']bxos\.plugins\.BasePlugin[""']", fileRead( variables.folder & "/PluginConfig.bx" ) ) )
+			errors.append( "PluginConfig.bx must extend bxos.plugins.BasePlugin" );
+		var found = classes();
+		if ( !found.widgets.len() && !found.panels.len() && !found.interceptors.len() )
+			warnings.append( "it has no widgets, panels or interceptors, so it does nothing" );
+		var views = {};
+		for ( var kind in [ "widgets", "panels" ] ) {
+			for ( var name in found[ kind ] ) {
+				if ( structKeyExists( views, lCase( name ) ) )
+					errors.append( "two views are called " & name & "; a widget and a panel need different names" );
+				views[ lCase( name ) ] = true;
+				var base = kind == "widgets" ? "BaseWidget" : "BasePanel";
+				var text = fileRead( variables.folder & "/" & kind & "/" & name & ".bx" );
+				if ( !reFind( "extends\s*=\s*[""']bxos\.plugins\." & base & "[""']", text ) )
+					errors.append( kind & "/" & name & ".bx must extend bxos.plugins." & base );
+				if ( !reFindNoCase( "function\s+view\s*\(", text ) )
+					errors.append( kind & "/" & name & ".bx has no function view()" );
+			}
+		}
+		for ( var folder in variables.KINDS ) {
+			for ( var className in found[ folder ] ) {
+				if ( !reFind( "^[A-Z][A-Za-z0-9]*$", className ) )
+					warnings.append( folder & "/" & className & ".bx: a class name starts with a capital letter and has only letters and digits" );
+				for ( var functionName in functionNames( fileRead( variables.folder & "/" & folder & "/" & className & ".bx" ) ) )
+					if ( arrayFind( arguments.builtIns, lCase( functionName ) ) )
+						warnings.append( folder & "/" & className & ".bx: " & functionName & "() has the name of a BoxLang function, which wins inside closures; call it something else" );
+			}
+		}
+		return { errors: errors, warnings: warnings };
+	}
+
+	/**
+	 * The names of the functions declared in a class file.
+	 *
+	 * @param text The source.
+	 *
+	 * @return An array of names.
+	 */
+	private function functionNames( text ) {
+		var out = [];
+		for ( var line in listToArray( arguments.text, char( 10 ) ) ) {
+			var found = reFind( "^\s*(private |public |remote )?(\w+ )?function\s+([A-Za-z_]\w*)\s*\(", line, 1, true );
+			if ( found.pos[ 1 ] > 0 && found.pos.len() >= 4 && found.pos[ 4 ] > 0 )
+				out.append( mid( line, found.pos[ 4 ], found.len[ 4 ] ) );
+		}
+		return out;
+	}
+}

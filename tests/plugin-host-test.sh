@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# The plugin host (bxos.plugins) inside the event bus: loading by folder, injection, state, clicks, events, queues, settings, storage, the limits for a
+# plugin that misbehaves, and reload on save. Uses tests/lib/plugins/weather and plugins the test writes. Skipped without boxlang or python3.
+# Usage: plugin-host-test.sh
+set -euo pipefail
+root="$(cd "$(dirname "$0")/.." && pwd)"
+for need in boxlang python3; do command -v "$need" >/dev/null || { echo "plugin-host-test skipped (needs $need)"; exit 0; }; done
+tmp="$(mktemp -d)"; pid=""
+trap '[[ -z "$pid" ]] || kill "$pid" 2>/dev/null || true; rm -rf "${tmp:?}"' EXIT
+cp -r "$root"/src/resources/templates/events/. "$tmp/"
+mkdir -p "$tmp/config" "$tmp/run" "$tmp/state" "$tmp/bin" "$tmp/installed"
+echo '{"sources":{"hyprland":false,"udev":false,"files":false,"dbus":false,"cache":false}}' > "$tmp/config/events.json"
+cp -r "$root/tests/lib/plugins/weather" "$tmp/installed/"
+cp "$root/tests/lib/plugins-service.bxs" "$tmp/service.bxs"
+# what a plugin and the host call: each writes down how it was called
+for name in notify-send noctalia systemctl; do printf '#!/bin/sh\necho "%s $*" >> "%s/calls"\n' "$name" "$tmp" > "$tmp/bin/$name"; done
+printf '#!/bin/sh\n[ "$3" = PLUGIN_WEATHER_KEY ] && echo "{\\"data\\":{\\"value\\":\\"s3cret\\"}}" || exit 4\n' > "$tmp/bin/bxos"
+chmod +x "$tmp"/bin/*
+unset JAVA_TOOL_OPTIONS _JAVA_OPTIONS
+export FOLDER="$tmp" PATH="$tmp/bin:$PATH" PYTHONPATH="$root/tests/lib"
+python3 "$root/tests/plugin_host_test.py" prepare
+( cd "$tmp" && exec boxlang service.bxs ) > "$tmp/log" 2>&1 & pid=$!
+for _ in $(seq 1 100); do grep -q '^ready' "$tmp/log" && break; sleep 0.2; done
+python3 "$root/tests/plugin_host_test.py" run || { head -20 "$tmp/log"; tail -30 "$tmp/bxos.log"; exit 1; }
+echo "plugin-host-test ok"

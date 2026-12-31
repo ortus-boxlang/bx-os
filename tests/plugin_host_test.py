@@ -1,0 +1,272 @@
+"""The checks of plugin-host-test.sh. FOLDER is the scratch folder. Usage: plugin_host_test.py prepare|run"""
+import json, os, pathlib, subprocess, sys, threading, time
+from channel_client import Client, once, request
+
+folder = pathlib.Path(os.environ["FOLDER"])
+path = str(folder / "run/events.sock")
+registry = folder / "config/plugins.json"
+failures = 0
+
+
+def check(name, good, seen=""):
+	global failures
+	if not good:
+		failures += 1
+		print("FAIL: %s %s" % (name, str(seen)[:700]))
+
+
+def write(name, files, version=1):
+	"""Writes a small plugin."""
+	home = folder / "installed" / name
+	manifest = {"name": name, "title": name.title(), "version": "1.0.0", "interfaceVersion": version}
+	for file, text in {"plugin.json": json.dumps(manifest), "PluginConfig.bx": 'class extends="bxos.plugins.BasePlugin" {}', **files}.items():
+		(home / file).parent.mkdir(parents=True, exist_ok=True)
+		(home / file).write_text(text)
+	return home
+
+
+def fingerprint(home):
+	return subprocess.run(["sh", str(folder / "bxos/plugins/fingerprint.sh"), str(home)], capture_output=True, text=True, check=True).stdout.strip()
+
+
+def register(name, home=None, **more):
+	"""Puts a plugin in plugins.json as `bxos plugins enable` does."""
+	known = json.loads(registry.read_text())["plugins"] if registry.exists() else {}
+	home = home or folder / "installed" / name
+	known[name] = {"enabled": True, "folder": str(home), "developed": False, "fingerprint": fingerprint(home), **more}
+	registry.write_text(json.dumps({"plugins": known}))
+
+
+def panel(body):
+	return 'class extends="bxos.plugins.BasePanel" {\n%s\n}' % body
+
+
+def prepare():
+	register("weather")
+	write("calendar", {"panels/Day.bx": panel('function load() { return {}; }\nfunction view() { return interface.text( "day" ); }\nfunction meet() { broadcast( "meeting.started", { title: "Standup" } ); }')})
+	write("broken", {"panels/Bad.bx": panel("function view() { return interface.text( ; }")})
+	write("future", {}, version=9)
+	write("needy", {"plugin.json": json.dumps({"name": "needy", "title": "Needy", "version": "1", "interfaceVersion": 1, "requires": ["no-such-program"]})})
+	write("tampered", {})
+	write("sleeper", {"PluginConfig.bx": 'class extends="bxos.plugins.BasePlugin" {\nfunction configure() { variables.settings = { size: { type: "elephant" } }; }\n}'})
+	write("asker", {"panels/Ask.bx": panel('property name="x" inject="NoSuchModel";')})
+	write("spinner", {"panels/Spin.bx": panel('function view() { return interface.text( "spin" ); }\nfunction spin() { var n = 0; var until = getTickCount() + 4500; while ( getTickCount() < until ) n++; }')})
+	write("stubborn", {"PluginConfig.bx": 'class extends="bxos.plugins.BasePlugin" {\nfunction onLoad() { var n = 0; var until = getTickCount() + 25000; while ( getTickCount() < until ) n++; }\n}'})
+	write("counter", {"models/Shared.bx": 'class { property name="log" inject="bxos:log"; variables.ready = false; function onReady() { sleep( 300 ); variables.ready = true; } function say() { return variables.ready & " " & createObject( "java", "java.lang.System" ).identityHashCode( this ); } }', **{"panels/%s.bx" % n: panel('function view() { return interface.text( "x" ); }\nfunction ask() { broadcast( "said", { text: variables.$plugin.model( "Shared" ).say() } ); }') for n in ["One", "Two"]}})
+	for name in ["counter", "calendar", "broken", "future", "needy", "tampered", "sleeper", "asker", "spinner"]:
+		register(name)
+	(folder / "installed/tampered/extra.bx").write_text("class {}")
+
+
+def find(tree, element, **wanted):
+	"""The first element of a kind in a drawing."""
+	if tree["element"] == element and all(tree["properties"].get(k) == v for k, v in wanted.items()):
+		return tree
+	for child in tree["children"]:
+		found = find(child, element, **wanted)
+		if found:
+			return found
+	return None
+
+
+def run():
+	for _ in range(100):
+		state = {p["name"]: p for p in request(path, {"op": "plugins", "action": "status"})["plugins"]}
+		if len(state) == 10 and all(p["state"] == "running" or p["error"] for p in state.values()):
+			break
+		time.sleep(0.2)
+
+	# loading: the good ones run, every bad one says why and stops nobody
+	check("the good plugins run", [n for n, p in state.items() if p["state"] == "running"] == ["calendar", "counter", "spinner", "weather"], {n: p["error"] for n, p in state.items()})
+	for name, words in {"broken": "panels/Bad.bx", "future": "written for the plugin interface 9", "needy": "no-such-program", "tampered": "changed since its review", "sleeper": "elephant", "asker": "NoSuchModel"}.items():
+		check("%s says why it is off" % name, words in state[name]["error"], state[name]["error"])
+	weather = state["weather"]
+	check("views are found by folder", [(v["name"], v["kind"], v["size"]) for v in weather["views"]] == [("bar", "widget", "medium"), ("details", "panel", "large")], weather["views"])
+	check("events are found by name", weather["events"] == ["onDownloadsDone", "onDownloadsFailed", "onForecastArrived", "onMeetingStarted", "onUsbAdded"], weather["events"])
+	check("settings are described", {s["name"]: s["type"] for s in weather["settings"]} == {"city": "text", "celsius": "boolean", "style": "choice", "days": "number", "key": "secret"}, weather["settings"])
+
+	details = "interface:weather:details"
+	shell = Client(path)
+	shell.subscribe(details, "interface:weather:bar", "log:weather")
+
+	def draw(type, data=None):
+		answer = shell.answer(shell.send(details, type, data))
+		return answer["data"].get("content") or answer["data"]
+
+	def click(name, **values):
+		return draw("action", {"name": name, "arguments": values})
+
+	def live(matches, seconds=6):
+		return shell.wait(lambda m: m["channel"] == details and m["type"] == "render" and "replyTo" not in m and matches(m["data"]["content"]), seconds)["data"]["content"]
+
+	# a view: load, view, bind, visible, click, injection in both directions
+	tree = draw("open")
+	check("a panel opens", tree["element"] == "panel" and tree["properties"]["title"] == "Weather" and find(tree, "statistic", label="Miami", text="25°"), tree)
+	check("a hidden element is not sent", not find(tree, "text", text="hidden"))
+	check("a handler is injected", find(tree, "keyValue", label="Note", text="Hello Miami"), tree)
+	check("typing comes back in the state", find(draw("change", {"name": "search", "value": "Mad"}), "input")["properties"]["value"] == "Mad")
+	check("a toggle keeps true and false", find(draw("change", {"name": "celsius", "value": False}), "toggle")["properties"]["value"] is False)
+	check("a click runs a function with its arguments", find(click("choose", city="Madrid"), "statistic", label="Madrid"))
+	check("two models that need each other, a number and a secret", find(click("inspect"), "keyValue", label="Note")["properties"]["text"] == "wired true, days 5, key s3cret", find(click("inspect"), "keyValue", label="Note"))
+	for name in ["$draw", "load", "setting", "nothing", "size", "toString"]:
+		check("a click cannot call %s" % name, click(name).get("code") == "unknown-type", click(name))
+	listed = click("many", rows=25)
+	check("a long list shows its first rows", len(find(listed, "list")["children"]) == 10 and find(listed, "list")["properties"]["total"] == 25)
+	check("and more when asked", len(find(click("$more", list="list1"), "list")["children"]) == 20)
+
+	# events, messages and queues reach the open panel by themselves
+	request(path, {"op": "emit", "event": {"kind": "usb.added", "text": "Stick"}})
+	live(lambda t: find(t, "keyValue", label="Drive", text="Stick"))
+	storage = folder / "state/plugins/storage/weather/storage.json"
+	for _ in range(20):
+		if json.loads(storage.read_text()).get("drive"):
+			break
+		time.sleep(0.1)
+	check("an interceptor hears the event and keeps a value", json.loads(storage.read_text())["drive"] == "Stick/Stick")
+	click("announce")
+	live(lambda t: find(t, "keyValue", label="Forecast", text="sunny"))
+	calendar = Client(path)
+	calendar.ask("interface:calendar:day", "read") if calendar.subscribe("interface:calendar:day") else None
+	calendar.ask("interface:calendar:day", "action", {"name": "meet"})
+	live(lambda t: find(t, "keyValue", label="Note", text="meeting Standup"))
+	started = time.time()
+	click("download", cities=["A", "B", "C", "D", "Nowhere"])
+	check("jobs do not hold up the click", time.time() - started < 0.15, time.time() - started)
+	done = live(lambda t: find(t, "keyValue", label="Finished", text="4"))
+	done = done if find(done, "keyValue", label="Problem", text="no such city") else draw("read")
+	check("a failed job says why", "no such city" in find(done, "keyValue", label="Problem")["properties"]["text"] and "for Nowhere" in find(done, "keyValue", label="Problem")["properties"]["text"], done)
+	check("a full queue refuses", click("flood").get("code") == "queue-full")
+
+	# the shell interface: programs are started without a shell in between
+	told = click("tell")
+	check("a program gets its arguments as they are", find(told, "keyValue", label="Note", text="a b $HOME"), find(told, "keyValue", label="Note"))
+	time.sleep(0.3)
+	calls = (folder / "calls").read_text()
+	check("a notification and a panel", "notify-send -a Weather -u normal -- Rain Take an umbrella" in calls and "noctalia msg panel-open bxos-plugin/weather:details" in calls, calls)
+
+	# settings
+	wrong = request(path, {"op": "plugins", "action": "setting", "name": "weather", "key": "style", "value": "huge"})
+	check("a wrong choice is refused", not wrong["ok"] and "small, large" in wrong["error"], wrong)
+	check("a wrong number is refused", not request(path, {"op": "plugins", "action": "setting", "name": "weather", "key": "days", "value": "many"})["ok"])
+	check("a secret is set elsewhere", "bxos secrets set PLUGIN_WEATHER_KEY" in request(path, {"op": "plugins", "action": "setting", "name": "weather", "key": "key", "value": "x"})["error"])
+	hidden = request(path, {"op": "plugins", "action": "reset", "name": "weather", "key": "key"})
+	check("a reset never gives a secret", not hidden["ok"] and "s3cret" not in json.dumps(hidden) and "bxos secrets unset" in hidden["error"], hidden)
+	check("a text becomes a number", request(path, {"op": "plugins", "action": "setting", "name": "weather", "key": "days", "value": "7"}) == {"ok": True, "value": 7})
+	request(path, {"op": "plugins", "action": "setting", "name": "weather", "key": "city", "value": "Rome"})
+	live(lambda t: find(t, "statistic", label="Rome", text="24°"))
+	check("the settings are a small file", json.loads((folder / "config/plugins/weather.json").read_text()) == {"days": 7, "city": "Rome"})
+	check("a reset gives the default", request(path, {"op": "plugins", "action": "reset", "name": "weather", "key": "city"})["value"] == "Miami")
+
+	# a widget loads itself again while it is on the bar
+	first = shell.ask("interface:weather:bar", "open")["data"]["content"]["properties"]["loads"]
+	shell.wait(lambda m: m["channel"] == "interface:weather:bar" and "replyTo" not in m and m["data"]["content"]["properties"]["loads"] >= first + 2, 5)
+
+	# the same panel on a second screen shows the same state; the last one to close it closes it
+	draw("change", {"name": "search", "value": "shared"})
+	second = Client(path)
+	second.subscribe(details, "plugin:weather")
+	check("a second screen shows the same state", find(second.ask(details, "open")["data"]["content"], "input")["properties"]["value"] == "shared")
+	second.send(details, "close")
+	time.sleep(0.3)
+	check("closing one screen keeps the other", find(draw("read"), "input")["properties"]["value"] == "shared")
+	# a screen that leaves sends both at once: the one that stays keeps its panel, and coming back at once is not a close
+	second.send(details, "open")
+	second.send(details, "close")
+	second.ask("control", "unsubscribe", {"channels": [details]})
+	time.sleep(0.3)
+	check("leaving with both messages keeps the other", find(draw("read"), "input")["properties"]["value"] == "shared")
+	alone = once(path, {"identifier": "alone", "channel": details, "type": "read"})
+	check("one that does not listen gets its drawing once", [(m["type"], m["replyTo"]) for m in alone] == [("render", "alone")], alone)
+	shell.send(details, "close")
+	second.wait(lambda m: m["type"] == "details.closed")
+	check("opening again starts fresh", find(draw("open"), "input")["properties"]["value"] == "")
+
+	# problems stay where they are
+	failed = click("fail")
+	check("a failing click says where", failed["code"] == "failed" and failed["message"].startswith("this click fails (panels/Details.bx, line "), failed)
+	check("a failing view says why, and comes back", draw("change", {"name": "search", "value": "explode"})["message"].startswith("the view exploded") and draw("change", {"name": "search", "value": ""})["element"] == "panel")
+	started = time.time()
+	check("a slow click is interrupted", click("wait")["code"] == "too-slow" and time.time() - started < 3, time.time() - started)
+	check("its author reads it in the log", shell.wait(lambda m: m["channel"] == "log:weather" and "this click fails" in m["data"]["text"])["data"]["level"] == "ERROR")
+	for _ in range(3):
+		click("fail")
+	shell.wait(lambda m: m["channel"] == details and m["type"] == "error" and "turned off" in m["data"]["message"])
+	off = json.loads((folder / "state/plugins/stopped.json").read_text())
+	check("five failures in a minute turn it off", "failed 5 times" in off["weather"]["reason"], off)
+	time.sleep(0.5)
+	check("onUnload ran", (folder / "state/plugins/storage/weather/unloaded.txt").exists())
+	check("the user is told", "notify-send -a BxOS -u critical -- Weather was turned off" in (folder / "calls").read_text())
+	check("its panel says it is off", "is off" in draw("open")["message"], draw("open"))
+	check("the others go on", {p["name"]: p["state"] for p in request(path, {"op": "plugins", "action": "status"})["plugins"]}.get("calendar") == "running")
+	check("it stays off", "weather" not in [p["name"] for p in request(path, {"op": "plugins", "action": "apply"})["plugins"]])
+	(folder / "state/plugins/stopped.json").write_text("{}")
+	again = {p["name"]: p for p in request(path, {"op": "plugins", "action": "apply"})["plugins"]}
+	check("and starts again when it is turned on", again["weather"]["state"] == "running" and json.loads(storage.read_text())["starts"] == 2, again["weather"])
+
+	# two views that need a model for the first time at the same moment get the same one, ready to use
+	pair = Client(path)
+	pair.subscribe("plugin:counter")
+	for view in ["one", "two"]:
+		pair.send("interface:counter:" + view, "action", {"name": "ask"})
+	said = [pair.wait(lambda m: m["type"] == "said")["data"]["text"] for _ in range(2)]
+	check("a model is made once, also for two views at a time", said[0] == said[1] and said[0].startswith("true "), said)
+
+	# an endless calculation: turned off, and the service restarts
+	calendar.subscribe("interface:spinner:spin")
+	calendar.ask("interface:spinner:spin", "open")
+	calendar.send("interface:spinner:spin", "action", {"name": "spin"})
+	calendar.wait(lambda m: m["channel"] == "interface:spinner:spin" and m["type"] == "error" and "turned off" in m["data"]["message"], 8)
+	time.sleep(0.4)
+	check("the service restarts to end it", "systemctl --user restart bxos-scheduler.service" in (folder / "calls").read_text())
+
+	# the same in onLoad(): nothing else can end it
+	(folder / "calls").write_text("")
+	register("stubborn")
+	threading.Thread(target=request, args=(path, {"op": "plugins", "action": "apply"}), daemon=True).start()
+	for _ in range(120):
+		if "restart bxos-scheduler.service" in (folder / "calls").read_text():
+			break
+		time.sleep(0.2)
+	stopped = json.loads((folder / "state/plugins/stopped.json").read_text())
+	check("an onLoad() that never ends turns it off and restarts the service", "restart bxos-scheduler.service" in (folder / "calls").read_text() and "could not be interrupted" in stopped.get("stubborn", {}).get("reason", ""), stopped)
+
+	# a linked folder reloads on save, also after a mistake, and only the changed code
+	home = write("draft", {"panels/Page.bx": panel('function view() { return interface.text( helper() ); }\nfunction helper() { return "one"; }'), "models/Base.bx": 'class { function say() { return "base one"; } }', "models/Child.bx": 'class extends="Base" {}', "panels/Heir.bx": panel('property name="child" inject="Child";\nfunction view() { return interface.text( child.say() ); }')})
+	register("draft", home, developed=True, fingerprint="")
+	request(path, {"op": "plugins", "action": "apply"})
+	author = Client(path)
+	author.subscribe("interface:draft:page", "interface:draft:heir")
+	check("a linked folder runs without a review", author.ask("interface:draft:page", "open")["data"]["content"]["properties"]["text"] == "one")
+	author.ask("interface:draft:heir", "open")
+	page = home / "panels/Page.bx"
+	good = page.read_text()
+	page.write_text(good.replace('"one"', '"two"'))
+	author.wait(lambda m: m["type"] == "render" and m["data"]["content"]["properties"]["text"] == "two", 8)
+	page.write_text(good.replace('"one"', '"one'))
+	check("a mistake shows in the open panel", "Page.bx" in author.wait(lambda m: m["channel"] == "interface:draft:page" and m["type"] == "error", 8)["data"]["message"])
+	page.write_text(good.replace('"one"', '"three"'))
+	author.wait(lambda m: m["type"] == "render" and m["data"]["content"]["properties"]["text"] == "three", 8)
+	(home / "models/Base.bx").write_text('class { function say() { return "base two"; } }')
+	author.wait(lambda m: m["channel"] == "interface:draft:heir" and m["type"] == "render" and m["data"]["content"]["properties"]["text"] == "base two", 8)
+
+	# turning off and removing
+	known = json.loads(registry.read_text())
+	known["plugins"]["calendar"]["enabled"] = False
+	registry.write_text(json.dumps(known))
+	names = [p["name"] for p in request(path, {"op": "plugins", "action": "apply"})["plugins"]]
+	check("a plugin that is turned off stops", "calendar" not in names and "weather" in names, names)
+	check("the bus says so", request(path, {"op": "last", "kind": "plugin.disabled"})["event"]["text"] == "calendar")
+	waiting = shell.ask("control", "status")["data"]["waiting"]
+	check("nothing of it is left", not [q for q in waiting if ":calendar:" in q], waiting)
+
+
+if sys.argv[1] == "prepare":
+	prepare()
+else:
+	try:
+		run()
+	except AssertionError as problem:
+		import traceback
+		traceback.print_exc()
+		failures += 1
+	sys.exit(1 if failures else 0)

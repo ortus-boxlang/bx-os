@@ -78,7 +78,7 @@ These are the keys BxOS binds out of the box. `Super` is the Windows key (Comman
 <div><dt><kbd>Super</kbd> <kbd>Ctrl</kbd> <kbd>W</kbd></dt><dd>Wallpaper picker</dd></div>
 <div><dt><kbd>Super</kbd> <kbd>Shift</kbd> <kbd>3</kbd></dt><dd>Screenshot: the whole screen <small>Mac style only</small></dd></div>
 <div><dt><kbd>Super</kbd> <kbd>Shift</kbd> <kbd>4</kbd></dt><dd>Screenshot: a region <small>Mac style only</small></dd></div>
-<div><dt><kbd>Super</kbd> <kbd>Shift</kbd> <kbd>5</kbd></dt><dd>Capture panel <small>Mac style only</small></dd></div>
+<div><dt><kbd>Super</kbd> <kbd>Shift</kbd> <kbd>S</kbd></dt><dd>Capture panel <small>Mac style: <kbd>Super</kbd> <kbd>Shift</kbd> <kbd>5</kbd></small></dd></div>
 <div><dt><kbd>Print</kbd></dt><dd>Screenshot: a region</dd></div>
 <div><dt><kbd>Super</kbd> <kbd>Print</kbd></dt><dd>Color picker</dd></div>
 <div><dt><kbd>Super</kbd> <kbd>Shift</kbd> <kbd>R</kbd></dt><dd>Start or stop a screen recording</dd></div>

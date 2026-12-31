@@ -1,0 +1,172 @@
+/**
+ * One interface element: what it is, what it holds and which elements are inside it. Every function returns the element, so calls can be chained.
+ */
+class {
+
+	/**
+	 * Creates an element. Authors use `interface` instead.
+	 *
+	 * @param element The kind of element.
+	 * @param properties What it holds.
+	 * @param children The elements inside.
+	 *
+	 * @return The element.
+	 */
+	function init( element, properties = {}, children = [] ) {
+		variables.element = arguments.element;
+		variables.properties = arguments.properties;
+		variables.children = [];
+		variables.shown = true;
+		add( arguments.children );
+		return this;
+	}
+
+	/**
+	 * Puts elements inside this one.
+	 *
+	 * @param children One element or an array of them.
+	 *
+	 * @return This element.
+	 */
+	function add( children ) {
+		for ( var child in ( isArray( arguments.children ) ? arguments.children : [ arguments.children ] ) ) {
+			if ( isSimpleValue( child ) ) child = new bxos.plugins.Elements().text( child );
+			if ( !isObject( child ) || !structKeyExists( child, "toStruct" ) ) throw( type = "bxos.failed", message = "only elements and texts can be added to " & variables.element );
+			variables.children.append( child );
+		}
+		return this;
+	}
+
+	/**
+	 * Runs a function of the view on a click.
+	 *
+	 * @param name The function's name.
+	 * @param values Its arguments, by name.
+	 *
+	 * @return This element.
+	 */
+	function onClick( name, values = {} ) {
+		variables.properties[ "action" ] = arguments.name;
+		variables.properties[ "arguments" ] = arguments.values;
+		return this;
+	}
+
+	/**
+	 * Runs a function of the view when a question is answered with no. Only for confirm.
+	 *
+	 * @param name The function's name.
+	 *
+	 * @return This element.
+	 */
+	function onCancel( name ) {
+		variables.properties[ "cancel" ] = arguments.name;
+		return this;
+	}
+
+	/**
+	 * Opens a panel of this plugin on a click, next to where it was clicked. A second click closes it.
+	 *
+	 * @param name The panel's class name.
+	 *
+	 * @return This element.
+	 */
+	function openPanel( name ) {
+		variables.properties[ "panel" ] = lCase( arguments.name );
+		return this;
+	}
+
+	/**
+	 * Keeps a control and state.NAME equal, both ways.
+	 *
+	 * @param name The name in the state.
+	 *
+	 * @return This element.
+	 */
+	function bind( name ) {
+		variables.properties[ "bind" ] = arguments.name;
+		return this;
+	}
+
+	/**
+	 * Shows a small text while the pointer is over the element. On the outermost element of a widget it is the text of the whole widget.
+	 *
+	 * @param text The text.
+	 *
+	 * @return This element.
+	 */
+	function tooltip( text ) {
+		variables.properties[ "tooltip" ] = arguments.text;
+		return this;
+	}
+
+	/**
+	 * Sets one property.
+	 *
+	 * @param name The property's name.
+	 * @param value Its value.
+	 *
+	 * @return This element.
+	 */
+	function set( name, value ) {
+		variables.properties[ arguments.name ] = arguments.value;
+		return this;
+	}
+
+	/**
+	 * Shows or hides the element.
+	 *
+	 * @param shown True to show it.
+	 *
+	 * @return This element.
+	 */
+	function visible( shown = true ) {
+		variables.shown = !!arguments.shown;
+		return this;
+	}
+
+	/**
+	 * Greys a control out.
+	 *
+	 * @param off True to turn it off.
+	 *
+	 * @return This element.
+	 */
+	function disabled( off = true ) {
+		variables.properties[ "disabled" ] = !!arguments.off;
+		return this;
+	}
+
+	/**
+	 * Says whether the element is shown.
+	 *
+	 * @return True unless visible( false ) was called.
+	 */
+	function isShown() {
+		return variables.shown;
+	}
+
+	/**
+	 * The element as data for the shell.
+	 *
+	 * @param context state (the view's state), shown (how often "more" was asked, per list) and lists (how many lists were drawn so far).
+	 *
+	 * @return A struct: element, properties, children.
+	 */
+	function toStruct( context ) {
+		var own = duplicate( variables.properties );
+		if ( structKeyExists( own, "bind" ) && structKeyExists( arguments.context.state, own.bind ) ) own[ "value" ] = arguments.context.state[ own.bind ];
+		var inside = variables.children.filter( ( child ) => child.isShown() );
+		if ( variables.element == "list" ) {
+			arguments.context.lists++;
+			var name = "list" & arguments.context.lists;
+			var most = own.limit * ( 1 + ( arguments.context.shown[ name ] ?: 0 ) );
+			own[ "total" ] = inside.len();
+			own[ "name" ] = name;
+			if ( inside.len() > most ) inside = inside.slice( 1, most );
+		}
+		var out = { "element": variables.element, "properties": own, "children": [] };
+		for ( var child in inside ) out.children.append( child.toStruct( arguments.context ) );
+		return out;
+	}
+
+}

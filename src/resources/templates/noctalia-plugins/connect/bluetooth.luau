@@ -3,6 +3,7 @@
 -- Reads `bxos bluetooth list`; every change is a `bxos bluetooth ...` command through store.act.
 local kit = require("./kit.luau")
 local store = require("./store.luau")
+local top = require("./top.luau")
 local bxos = require("./bxos.luau")
 
 local renameText = ""
@@ -116,7 +117,7 @@ function render()
 	local on = b.powered == true
 	local n = store.btConnected()
 	local items = {}
-	table.insert(items, kit.header({ glyph = on and (n > 0 and "bluetooth-connected" or "bluetooth") or "bluetooth-off", title = "Bluetooth", caption = on and (n > 0 and (n .. " connected") or "On  nothing connected") or "Off", stat = on and n or nil, statLabel = "connected", tone = on and "primary" or "muted" }))
+	table.insert(items, top.row("bluetooth", kit.header({ glyph = on and (n > 0 and "bluetooth-connected" or "bluetooth") or "bluetooth-off", title = "Bluetooth", caption = on and (n > 0 and (n .. " connected") or "On  nothing connected") or "Off", stat = on and n or nil, statLabel = "connected", tone = on and "primary" or "muted" })))
 	local power = ui.toggle({ checked = on, onChange = function(v)
 		store.act({ "bluetooth", "power", v and "on" or "off" }, { ok = v and "Bluetooth on" or "Bluetooth off", glyph = v and "bluetooth" or "bluetooth-off", refresh = refresh })
 	end })

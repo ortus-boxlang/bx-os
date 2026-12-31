@@ -1,0 +1,178 @@
+/**
+ * What widgets and panels share: state, settings, the interface elements, and the ways to draw again, tell others and run work on a queue.
+ *
+ * An author writes load() (the first state) and view() (what to show). Any other public function can be called by a click. The host runs the
+ * functions of one view one after another, so a view never needs a lock.
+ */
+class {
+
+	/**
+	 * Prepares the view. Called by the host.
+	 *
+	 * @param plugin The bxos.plugins.Plugin this view belongs to.
+	 * @param name The view's channel name (details).
+	 *
+	 * @return The view.
+	 */
+	function $prepare( plugin, name ) {
+		variables.$plugin = arguments.plugin;
+		variables.$name = arguments.name;
+		variables.$opened = false;
+		variables.$shown = {};
+		variables.interface = new bxos.plugins.Elements();
+		variables.state = {};
+		return this;
+	}
+
+	// ---- what an author writes ----
+
+	/**
+	 * Gives the first state. Runs when the view opens.
+	 *
+	 * @return A struct.
+	 */
+	function load() {
+		return {};
+	}
+
+	/**
+	 * Says what to show. Runs after every change.
+	 *
+	 * @return An element made with `interface`.
+	 */
+	function view() {
+		return variables.interface.emptyState( "Nothing to show", "This view has no view() function yet." );
+	}
+
+	/**
+	 * Runs when the view closes.
+	 */
+	function onClose() {
+	}
+
+	// ---- what an author calls ----
+
+	/**
+	 * Reads one setting of the plugin.
+	 *
+	 * @param name The setting's name.
+	 *
+	 * @return Its value.
+	 */
+	function setting( name ) {
+		return variables.$plugin.setting( arguments.name );
+	}
+
+	/**
+	 * Draws the view again now. Can be called from anywhere, also from a job.
+	 */
+	function update() {
+		variables.$plugin.update( variables.$name );
+	}
+
+	/**
+	 * Sends a message on this plugin's channel. The type forecast.arrived reaches onForecastArrived in every part of the plugin.
+	 *
+	 * @param type The message type.
+	 * @param data What it says.
+	 */
+	function broadcast( type, data = {} ) {
+		variables.$plugin.broadcast( arguments.type, arguments.data );
+	}
+
+	/**
+	 * Runs a function of a model on one of the plugin's queues. When it ends the plugin hears QUEUE.done with { result, data }, or QUEUE.failed with
+	 * { message, data }: the queue downloads reaches onDownloadsDone and onDownloadsFailed.
+	 *
+	 * @param queue A queue named in PluginConfig.bx.
+	 * @param job The model and its function: WeatherService.download.
+	 * @param data The arguments of the function, by name.
+	 */
+	function enqueue( queue, job, data = {} ) {
+		variables.$plugin.enqueue( arguments.queue, arguments.job, arguments.data );
+	}
+
+	// ---- what the host calls ----
+
+	/**
+	 * Says whether somebody opened the view.
+	 *
+	 * @return True between opening and closing.
+	 */
+	function $isOpened() {
+		return variables.$opened;
+	}
+
+	/**
+	 * How large the view wants to be, where it opens and how often it loads again.
+	 *
+	 * @return A struct: size (small, medium or large), placement (center or bar), refreshSeconds (0 for never).
+	 */
+	function $describe() {
+		return { "size": variables.size ?: "medium", "placement": variables.placement ?: "bar", "refreshSeconds": variables.refreshSeconds ?: 0 };
+	}
+
+	/**
+	 * Opens the view: loads its state.
+	 */
+	function $open() {
+		var first = load();
+		variables.state = isNull( first ) ? {} : first;
+		variables.$shown = {};
+		variables.$opened = true;
+	}
+
+	/**
+	 * Loads the state again and keeps what load() does not give.
+	 */
+	function $refresh() {
+		var again = load();
+		if ( isStruct( again ?: "" ) ) variables.state.append( again, true );
+	}
+
+	/**
+	 * Closes the view.
+	 */
+	function $close() {
+		variables.$opened = false;
+		onClose();
+	}
+
+	/**
+	 * Takes a new value from a control.
+	 *
+	 * @param name The state name the control is bound to.
+	 * @param value The value.
+	 */
+	function $change( name, value ) {
+		variables.state[ arguments.name ] = arguments.value;
+	}
+
+	/**
+	 * Runs the function of a click.
+	 *
+	 * @param name The function name.
+	 * @param values Its arguments, by name.
+	 */
+	function $action( name, values = {} ) {
+		if ( arguments.name == "$more" ) {
+			variables.$shown[ arguments.values.list ] = ( variables.$shown[ arguments.values.list ] ?: 0 ) + 1;
+			return;
+		}
+		var known = structKeyExists( this, arguments.name ) && ( isCustomFunction( this[ arguments.name ] ) || isClosure( this[ arguments.name ] ) );
+		if ( !known || left( arguments.name, 1 ) == "$" || variables.$plugin.isReserved( arguments.name ) ) throw( type = "bxos.unknown-type", message = "this view has no public function " & arguments.name );
+		invoke( this, arguments.name, arguments.values );
+	}
+
+	/**
+	 * What the view shows now.
+	 *
+	 * @return The drawing: a struct of elements for the shell.
+	 */
+	function $draw() {
+		var shown = view();
+		if ( isNull( shown ) || !isObject( shown ) || !structKeyExists( shown, "toStruct" ) ) throw( type = "bxos.failed", message = "view() must return an element made with interface" );
+		return shown.toStruct( { state: variables.state, shown: variables.$shown, lists: 0 } );
+	}
+
+}

@@ -1,20 +1,27 @@
 --!nonstrict
--- The Date and time panel (the bar clock opens it). Three tabs, all on live data:
+-- The Date and time panel (the bar clock opens it). Four tabs, all on live data:
 --   Overview  the time, up to 5 world clocks in one row, then the month (left) and today's agenda (right). With no agenda the month takes the row.
---   Time zones  a dot map with the night side shaded, a card per zone (Remove), add a city, and this computer's automatic zone and network time
+--   Time zones  a dot map with the night side shaded, a card per zone with its weather (Remove), add a city, and this computer's automatic zone and network time
 --               (both need admin: they go through the shared admin prompt).
 --   Format    the bar clock text (hours, seconds, date style), temperature units and language.
--- Data: `bxos time world --json`, `calendar agenda --days=31 --json`, `time status --json`, `time format status --json`, `weather world --json` (for the
--- map coordinates). Changes: `time world add|remove NAME --yes`, `time zone ZONE --yes`, `time auto|ntp on|off --yes`, `time format F --yes`, `weather units`.
+--   Reminders a text field and a time (in 10 min, in 1 h, tonight 20:00, tomorrow 09:00, or at HH:MM), the reminders still to come with Done
+--             and Remove, and Clear all (asks twice). `bxos remind TEXT --in=1h|--at=20:00|--at="tomorrow 09:00"`, `remind list --json`,
+--             `remind done|remove ID`, `remind clear --yes`.
+-- Open it on a tab: `noctalia msg panel-open bxos/connect:datetime overview|zones|format|reminders` (Super+Ctrl+R opens Reminders). Its window
+-- twin is `datetime-window`.
+-- Data: `bxos time world --json`, `calendar agenda --days=31 --json`, `time status --json`, `time format status --json`, `weather world --json` (the
+-- weather of each zone and the map coordinates). Changes: `time world add|remove NAME --yes`, `time zone ZONE --yes`, `time auto|ntp on|off --yes`, `time format F --yes`, `weather units`.
 local kit = require("./kit.luau")
 local store = require("./store.luau")
+local top = require("./top.luau")
+local bxos = require("./bxos.luau")
 
 local lastRev = nil
 local lastMinute = ""
 local REFRESH_MS = 30000
 local MAX_ROW = 5
 
-local TABS = { { "overview", "Overview", "clock" }, { "zones", "Time zones", "world" }, { "format", "Format", "adjustments" } }
+local TABS = { { "overview", "Overview", "clock" }, { "zones", "Time zones", "world" }, { "format", "Format", "adjustments" }, { "reminders", "Reminders", "bell" } }
 
 local DATE_STYLES = { { "mdy", "Dec 5", "%b %-d" }, { "dmy", "5 Dec", "%-d %b" }, { "day", "Sat 5 Dec", "%a %-d %b" }, { "off", "None", "" } }
 
@@ -34,6 +41,7 @@ local function refreshAll()
 	store.fetch("d_tfmt", { "time", "format", "status", "--json" })
 	store.fetch("d_twx", { "weather", "world", "--json" })
 	store.fetch("d_tunits", { "weather", "units", "--json" })
+	store.fetch("d_trem", { "remind", "list", "--json" })
 	store.quiet("t_at", noctalia.nowMs())
 end
 
@@ -262,6 +270,25 @@ local function legendDot(fill, text, radius)
 	return ui.row({ gap = 5, align = "center" }, { ui.box({ width = 8, height = 8, radius = radius, fill = fill }), ui.label({ text = text, fontSize = 10, color = "on_surface_variant" }) })
 end
 
+-- "11°C  Clear  ·  6° / 14°" for a zone, from `weather world` (here for this computer); nil while the weather is not known
+local function weatherOf(z)
+	local d = wxData()
+	if z.here and type(d.here) == "table" and type(d.here.weather) == "table" and d.here.weather.temp ~= nil then return d.here.weather end
+	for _, w in ipairs(d.zones or {}) do
+		if type(w) == "table" and tostring(w.tz) == tostring(z.tz) and type(w.weather) == "table" and w.weather.temp ~= nil then return w.weather end
+	end
+	return nil
+end
+
+local function weatherLine(z)
+	local w = weatherOf(z)
+	if w == nil then return ui.box({ width = 0, height = 0 }) end
+	return ui.row({ gap = 6, align = "center" }, {
+		ui.glyph({ name = store.str(w.glyph, "cloud"), size = 13, color = w.is_day and "primary" or "on_surface_variant" }),
+		ui.label({ text = store.str(w.temp, "") .. "°" .. store.str(w.unit, "") .. "  " .. store.str(w.text, "") .. "  ·  " .. store.str(w.low, "") .. "° / " .. store.str(w.high, "") .. "°", fontSize = 11, color = "on_surface_variant", maxLines = 1 }),
+	})
+end
+
 local function zoneCard(z, i)
 	return ui.column({ key = "zc" .. i, gap = 8, paddingH = 14, paddingV = 12, radius = 16, fill = z.here and "primary/0.14" or "on_surface/0.06" }, {
 		ui.row({ gap = 10, align = "center" }, {
@@ -271,6 +298,7 @@ local function zoneCard(z, i)
 			}),
 			ui.label({ text = tostring(z.time or ""), fontSize = 24, fontWeight = "bold" }),
 		}),
+		weatherLine(z),
 		ui.row({ gap = 8, align = "center" }, {
 			ui.glyph({ name = "moon", size = 12, color = "on_surface_variant" }),
 			ui.progress({ progress = tonumber(z.day_fraction) or 0.5, fill = z.is_day and "primary" or "tertiary", track = "on_surface/0.12", height = 5, radius = 3, flexGrow = 1 }),
@@ -386,13 +414,154 @@ local function formatTab()
 	}
 end
 
+-- ---- Reminders ----
+
+-- The times a reminder can be set for: `delay` or `at` is what `bxos remind` takes, `say` is what the line under the chips shows.
+local CHOICES = {
+	{ id = "10m", label = "10 min", delay = "10m", say = "in 10 minutes" },
+	{ id = "1h", label = "1 hour", delay = "1h", say = "in 1 hour" },
+	{ id = "tonight", label = "Tonight", at = "20:00", say = "tonight at 20:00" },
+	{ id = "tomorrow", label = "Tomorrow", at = "tomorrow 09:00", say = "tomorrow at 09:00" },
+	{ id = "custom", label = "At…", custom = true },
+}
+
+local draft = ""
+local customTime = ""
+local draftKey = 0
+local armedClear = false
+
+local function reminders()
+	local d = store.data("d_trem", { reminders = {} })
+	return type(d.reminders) == "table" and d.reminders or {}
+end
+
+-- Reads the reminders again; done (optional) runs after the answer (the store coalescer's next step).
+local function refreshReminders(done) store.fetch("d_trem", { "remind", "list", "--json" }, function() if done then done() end end) end
+
+local function choice()
+	local id = store.str(store.get("dt_rchoice"), "10m")
+	for _, c in ipairs(CHOICES) do
+		if c.id == id then return c end
+	end
+	return CHOICES[1]
+end
+
+-- HH:MM (00:00 to 23:59), or nil.
+local function validTime(text)
+	local h, m = store.str(text, ""):match("^%s*(%d%d?):(%d%d)%s*$")
+	if h == nil or tonumber(h) > 23 or tonumber(m) > 59 then return nil end
+	return string.format("%02d:%s", tonumber(h), m)
+end
+
+local function sayWhen()
+	local c = choice()
+	if c.custom then
+		local t = validTime(customTime)
+		return t ~= nil and ("at " .. t) or nil
+	end
+	return c.say
+end
+
+-- Adds the reminder from the field and the chosen time (Enter, or the + button).
+local function addReminder()
+	local text = noctalia.string.trim(draft)
+	if text == "" then
+		store.toast("Type what to be reminded about", "bell", 4)
+		return
+	end
+	local when = sayWhen()
+	if when == nil then
+		store.toast("Type a time as HH:MM, for example 14:30", "clock", 4)
+		return
+	end
+	local c = choice()
+	local args = { "remind", text, c.custom and ("--at=" .. validTime(customTime)) or (c.delay ~= nil and ("--in=" .. c.delay) or ("--at=" .. c.at)) }
+	bxos.run(args, function(ok, msg)
+		if ok then
+			draft = ""
+			draftKey = draftKey + 1
+			store.toast("Reminder set " .. when .. ": " .. text, "bell", 4)
+		else
+			store.toast("Could not add the reminder" .. (msg ~= "" and (": " .. msg) or ""), "alert-circle", 8)
+		end
+		refreshReminders()
+	end, 30000)
+end
+
+local function reminderRow(r)
+	local id = store.str(r.id)
+	local due = r.due == true
+	local at = store.str(r.at)
+	local when = string.sub(at, 1, 10) == noctalia.formatTime("%Y-%m-%d") and string.sub(at, 12, 16) or (string.sub(at, 6, 10) .. " " .. string.sub(at, 12, 16))
+	return ui.row({ key = "rem-" .. id, align = "center", gap = 10, paddingH = 12, paddingV = 9, radius = 14, fill = due and "error_container" or "on_surface/0.05" }, {
+		ui.glyph({ name = due and "bell-ringing" or "bell", size = 16, color = due and "error" or "secondary" }),
+		ui.label({ text = when, fontSize = 12, fontWeight = "bold", width = 82 }),
+		ui.label({ text = store.str(r.text), fontSize = 13, flexGrow = 1, maxLines = 1 }),
+		ui.button({ key = "rdone-" .. id, glyph = "check", variant = "ghost", controlSize = "sm", tooltip = "Done", onClick = function()
+			store.apply("remind.done." .. id, { "remind", "done", id }, refreshReminders)
+		end }),
+		ui.button({ key = "rrm-" .. id, glyph = "x", variant = "ghost", controlSize = "sm", tooltip = "Remove", onClick = function()
+			store.apply("remind.rm." .. id, { "remind", "remove", id }, refreshReminders)
+		end }),
+	})
+end
+
+local function remindersTab()
+	local list = reminders()
+	local cur = choice()
+	local hour = tonumber(noctalia.formatTime("%H")) or 0
+	local chips = {}
+	for _, c in ipairs(CHOICES) do
+		if not (c.id == "tonight" and hour >= 20) then
+			table.insert(chips, kit.pill("rch-" .. c.id, nil, c.label, function() store.set("dt_rchoice", c.id) end, c.id == cur.id and "primary" or nil))
+		end
+	end
+	local out = {
+		ui.row({ align = "center", gap = 8, paddingH = 10, paddingV = 4, radius = 12, fill = "on_surface/0.07" }, {
+			ui.input({ key = "rdraft-" .. draftKey, value = draft, placeholder = "Remind me to…", fontSize = 15, frameVisible = false, focus = true, flexGrow = 1,
+				onChange = function(t) draft = t or "" end, onSubmit = addReminder }),
+			ui.button({ key = "radd", glyph = "plus", variant = "primary", controlSize = "sm", tooltip = "Add reminder (Enter)", onClick = addReminder }),
+		}),
+		ui.row({ gap = 6 }, chips),
+	}
+	if cur.custom then
+		table.insert(out, ui.row({ align = "center", gap = 8, paddingH = 14, paddingV = 4, radius = 12, fill = "on_surface/0.07" }, {
+			ui.glyph({ name = "clock", size = 16, color = "on_surface_variant" }),
+			ui.input({ key = "rtime-" .. draftKey, value = customTime, placeholder = "Time, for example 14:30", fontSize = 14, frameVisible = false, flexGrow = 1,
+				onChange = function(t) customTime = t or "" end, onSubmit = addReminder }),
+		}))
+	end
+	local say = sayWhen()
+	table.insert(out, ui.label({ text = say ~= nil and ("Will pop up " .. say) or "Pick a time", fontSize = 11, color = "on_surface_variant" }))
+	table.insert(out, kit.section("Coming up", kit.pill("rclear", "trash", armedClear and "Click again to clear all" or "Clear all", function()
+		if #list == 0 then return end
+		if not armedClear then
+			armedClear = true
+			render()
+			return
+		end
+		armedClear = false
+		store.apply("remind.clear", { "remind", "clear", "--yes" }, refreshReminders)
+	end, armedClear and "danger" or nil)))
+	if #list == 0 then
+		table.insert(out, ui.label({ text = "No reminders yet", fontSize = 12, color = "on_surface_variant" }))
+	end
+	for _, r in ipairs(list) do
+		if type(r) == "table" then table.insert(out, reminderRow(r)) end
+	end
+	return out
+end
+
 -- ---- panel ----
 
 function render()
 	local tab = store.str(store.get("dt_tab"), "overview")
-	local body = tab == "zones" and zonesTab() or (tab == "format" and formatTab() or overview())
-	local bar = kit.tabRow({ tabs = TABS, current = tab, onSelect = function(id) store.set("dt_tab", id) end })
-	panel.render(ui.column({ gap = 14, paddingH = 20, paddingV = 16, flexGrow = 1, fill = "surface", radius = 20 }, { bar, ui.scroll({ flexGrow = 1, gap = 16 }, body) }))
+	local body = tab == "zones" and zonesTab() or (tab == "format" and formatTab() or (tab == "reminders" and remindersTab() or overview()))
+	local bar = kit.tabRow({ tabs = TABS, current = tab, onSelect = function(id)
+		armedClear = false
+		store.set("dt_tab", id)
+	end })
+	panel.render(ui.column({ gap = 14, paddingH = 20, paddingV = 16, flexGrow = 1, fill = "surface", radius = 20 }, { top.row("datetime", bar), ui.scroll({ flexGrow = 1, gap = 16 }, body) }))
 end
 
 function update()
@@ -408,9 +577,15 @@ function update()
 	end
 end
 
-function onOpen(_context)
+function onOpen(context)
 	kit.frostOn("connect:datetime")
 	panel.setWantsSecondTicks(true)
+	armedClear = false
+	-- a context opens a tab: overview, zones, format or reminders
+	local want = type(context) == "string" and noctalia.string.trim(context) or ""
+	for _, t in ipairs(TABS) do
+		if t[1] == want then store.quiet("dt_tab", want) end
+	end
 	render()
 	refreshAll()
 end

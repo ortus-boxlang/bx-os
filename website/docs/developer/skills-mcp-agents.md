@@ -1,6 +1,6 @@
 ---
 title: Skills, MCP and agents
-order: 9
+order: 10
 summary: Three recipes to teach agents about BxOS: write a skill, expose a tool over MCP, and build a BoxLang agent.
 ---
 

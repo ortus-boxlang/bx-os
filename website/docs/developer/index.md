@@ -41,7 +41,8 @@ flowchart LR
 | An app in the catalog | [Add an app](add-an-app.md) | `src/resources/catalog/apps.json` |
 | A keyboard shortcut | [Add a shortcut](add-a-shortcut.md) | one row in `src/bxos/models/keys/Shortcuts.bx` |
 | A page in the setup wizard | [Wizard pages](wizard-pages.md) | `src/resources/wizard/` (see the page) |
-| A panel or widget in the bar | [Noctalia plugins](noctalia-plugins.md) | a folder in `src/resources/templates/noctalia-plugins/` |
+| A plugin of your own | [Write a plugin](plugins.md) | your own git repository |
+| A panel or widget that ships with BxOS | [Noctalia plugins](noctalia-plugins.md) | a folder in `src/resources/templates/noctalia-plugins/` |
 | An agent skill, MCP server or agent | [Skills, MCP and agents](skills-mcp-agents.md) | `skills/` |
 | Tables, badges, progress in terminal output | [The terminal UI toolkit](ui-toolkit.md) | calls to `bxos.ui` |
 | A boot-splash or login-screen check in a VM | [VM testing](vm-testing.md) | QEMU, an ISO and `COMMAND-CONTRACT.md` |
