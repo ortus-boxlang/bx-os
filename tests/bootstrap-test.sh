@@ -104,11 +104,15 @@ printf 'CPU implementer\t: 0x61\n' > "$tmp/apple/root/proc/cpuinfo"; printf 'app
 printf '[core]\n' > "$tmp/apple/root/etc/pacman.conf"
 arun() { env -i HOME="$home" BXOS_BIN_DIR="$home/.local/bin" PATH="$tmp/apple/bin:$home/.local/bin:$bin:$sys" BXOS_SKIP_NETWORK=1 BXOS_OS_RELEASE="$tmp/os-arch" BXOS_PLATFORM_ROOT="$tmp/apple/root" FAKE_KREL="${FAKE_KREL:-}" MOCK_INSTALLED="$MOCK_INSTALLED" bash "$repo/bootstrap/install.sh" "$@" 2>&1; }
 out="$(arun check)"; need "$out" 'platform: apple-silicon (no Asahi Alarm: install it from macOS first, see https://bxos.ai/docs/start/apple-silicon/)'
-out="$(arun packages --yes || true)"; need "$out" 'This Apple Silicon Mac does not run Asahi Alarm'
+for stage in packages binary path core bundle; do out="$(arun "$stage" --yes || true)"; need "$out" 'This Apple Silicon Mac does not run Asahi Alarm'; done
+out="$(arun wizard || true)"; need "$out" 'This Apple Silicon Mac does not run Asahi Alarm'   # every stage that changes the system refuses it
 printf '[asahi-alarm]\nInclude = /etc/pacman.d/mirrorlist.asahi-alarm\n' >> "$tmp/apple/root/etc/pacman.conf"
 out="$(arun check)"; need "$out" 'platform: apple-silicon (Asahi Alarm)'
 printf '[core]\n' > "$tmp/apple/root/etc/pacman.conf"
 out="$(FAKE_KREL=6.14.2-asahi-1-1-ARCH arun check)"; need "$out" 'platform: apple-silicon (Asahi Alarm)'
+mkdir -p "$tmp/apple/root/var/lib/pacman/local/linux-asahi-6.14.2.asahi1-1"   # the linux-asahi package alone, with the repository in an Include file
+out="$(arun check)"; need "$out" 'platform: apple-silicon (Asahi Alarm)'
+rm -rf "$tmp/apple/root/var/lib/pacman"
 out="$(run bash "$repo/bootstrap/install.sh" check)"; refuse "$out" 'platform:'   # any other machine prints no platform line
 
 # 3. Wrong versions are planned for replacement, right ones are left alone.

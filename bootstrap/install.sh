@@ -450,6 +450,22 @@ boxlang_want() {
 	curl -fsS -m 8 "$BOXLANG_LATEST_URL" 2>/dev/null | sed -n 's/^version=\([0-9][0-9.]*\).*/\1/p' | head -n 1 || true
 }
 
+# detect_platform: cpu, apple_silicon and asahi. An Apple Silicon Mac (Apple's CPU implementer 0x61, or an apple, device tree) needs Asahi
+# Alarm under BxOS: its kernel, GPU driver and boot chain come from there. Asahi Alarm is the [asahi-alarm] repository in pacman.conf, the
+# linux-asahi package, or a kernel release naming asahi (the same three signs as bxos.util.Platform). BXOS_PLATFORM_ROOT reads the files
+# under a fake root, for tests.
+detect_platform() {
+	cpu="$(uname -m)"; [[ "$cpu" != arm64 ]] || cpu=aarch64
+	apple_silicon=0; asahi=0; local proot="${BXOS_PLATFORM_ROOT:-}"
+	[[ "$cpu" == aarch64 ]] || return 0
+	if grep -qiE '^CPU implementer[[:space:]]*:[[:space:]]*0x61' "$proot/proc/cpuinfo" 2>/dev/null || tr '\0' ',' < "$proot/proc/device-tree/compatible" 2>/dev/null | grep -q 'apple,'; then apple_silicon=1; fi
+	if grep -qx '\[asahi-alarm\]' "$proot/etc/pacman.conf" 2>/dev/null || [[ "$(uname -r)" == *asahi* ]] || compgen -G "$proot/var/lib/pacman/local/linux-asahi-[0-9]*" >/dev/null; then asahi=1; fi
+}
+# platform_guard: every stage that changes the system refuses an Apple Silicon Mac without Asahi Alarm (check stays read-only).
+platform_guard() {
+	detect_platform
+	(( ! apple_silicon || asahi )) || { echo "This Apple Silicon Mac does not run Asahi Alarm. Install Asahi Alarm from macOS first, then BxOS on top of it: $APPLE_SILICON_DOCS" >&2; exit 1; }
+}
 inspect() {
 	missing_pkgs=()
 	for pkg in "${packages[@]}"; do pm_has "$pkg" || missing_pkgs+=("$pkg"); done
@@ -460,14 +476,7 @@ inspect() {
 		ubuntu) [[ "$os_version" == 26.04 ]] && os_ok=1 || os_ok=0 ;;
 		*) os_ok=0 ;;
 	esac
-	cpu="$(uname -m)"; [[ "$cpu" != arm64 ]] || cpu=aarch64
-	# An Apple Silicon Mac (Apple's CPU implementer 0x61, or an apple, device tree) needs Asahi Alarm under BxOS: its kernel, GPU driver and
-	# boot chain come from there. BXOS_PLATFORM_ROOT reads the files under a fake root, for tests.
-	apple_silicon=0; asahi=0; local proot="${BXOS_PLATFORM_ROOT:-}"
-	if [[ "$cpu" == aarch64 ]]; then
-		if grep -qiE '^CPU implementer[[:space:]]*:[[:space:]]*0x61' "$proot/proc/cpuinfo" 2>/dev/null || tr '\0' ',' < "$proot/proc/device-tree/compatible" 2>/dev/null | grep -q 'apple,'; then apple_silicon=1; fi
-		if grep -qx '\[asahi-alarm\]' "$proot/etc/pacman.conf" 2>/dev/null || [[ "$(uname -r)" == *asahi* ]]; then asahi=1; fi
-	fi
+	detect_platform
 	if [[ "$(id -u)" == 0 ]]; then is_root=1; else is_root=0; fi
 	have_sudo=0; command -v sudo >/dev/null 2>&1 && have_sudo=1
 	free_kb="$(df -Pk "$HOME" 2>/dev/null | sed -n 2p | tr -s ' ' | cut -d' ' -f4)"; free_gb=$(( ${free_kb:-0} / 1048576 ))
@@ -637,11 +646,13 @@ if [[ "$mode" == full ]]; then
 fi
 
 if [[ "$mode" == --wizard ]]; then
+	platform_guard
 	wiz_bin="$BIN_DIR/bxos"
 	[[ -x "$wiz_bin" ]] || { echo "bxos is not installed at $wiz_bin (run install.sh binary --yes first)" >&2; exit 1; }
 	exec "$wiz_bin" init
 fi
 if [[ "$mode" == --path ]]; then
+	platform_guard
 	# Puts the install folders on PATH for your shells: `bxos setup path` (a managed init and one marked block per rc file, backups kept).
 	[[ "$(id -u)" != 0 ]] || { echo "Run as a regular user: PATH is set up for your own shell files" >&2; exit 1; }
 	path_bin="$BIN_DIR/bxos"
@@ -649,6 +660,7 @@ if [[ "$mode" == --path ]]; then
 	exec "$path_bin" setup path --yes
 fi
 if [[ "$mode" == --core ]]; then
+	platform_guard
 	# The core profile through the installed binary (it names the apps, installs them with pacman, and re-runs safely).
 	[[ "$(id -u)" != 0 ]] || { echo "Run as a regular user; sudo is used only for pacman steps" >&2; exit 1; }
 	core_bin="$BIN_DIR/bxos"
@@ -797,12 +809,14 @@ record_bundle() {
 install_bundle() { copy_wallpapers && copy_icon_sets && copy_brand_assets && copy_mpv_assets && record_bundle; }
 
 if [[ "$mode" == --bundle ]]; then
+	platform_guard
 	[[ "$(id -u)" != 0 ]] || { echo "Run as a regular user; no sudo is needed" >&2; exit 1; }
 	install_bundle || { echo "Could not copy the install bundle" >&2; exit 1; }
 	exit 0
 fi
 
 if [[ "$mode" == --install-binary ]]; then
+	platform_guard
 	# Build (or accept) the bxos binary, verify it BEFORE touching the installed copy, then replace atomically.
 	[[ "$(id -u)" != 0 ]] || { echo "Run as a regular user; no sudo is needed" >&2; exit 1; }
 	need_manifest
