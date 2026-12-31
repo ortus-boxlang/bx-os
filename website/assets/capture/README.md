@@ -12,8 +12,10 @@ Done with `bxos tui PAGE --demo`: the Control Center page pictures (accessibilit
 
 `scripts/capture-panels.sh` opens each Noctalia panel (`noctalia msg panel-toggle ID`), takes it with `grim`, and crops to what changed against the desktop. It needs a running Noctalia session. In the cloud capture desktop that is Sway on the headless backend (`WLR_BACKENDS=headless WLR_RENDERER=pixman`) with the BxOS config from `bxos setup hyprland` and `bootstrap/install.sh bundle`. Hyprland itself does not start there (no GPU or DRM), so panels that read Hyprland (Display, Force Quit) show an error and are not captured. Noctalia locks the screen after a few minutes idle: restart the session before a run.
 
-Done: capture-panel, quick-tiles, clock-clocks, notifications, notification-center, launcher-search, launcher-clipboard, menu-panel-root, keys-viewer-all, emoji-picker, panel-agents, panel-theme-switcher, security-overview, wizard-welcome. These are empty states (no clipboard, notifications, agents or media on the capture desktop).
+Done: launcher-answer, launcher-theme, launcher-ask-boxy and keys-viewer-filter (typed with `wtype`), capture-panel, quick-tiles, clock-clocks, notifications, notification-center, launcher-search, launcher-clipboard, menu-panel-root, keys-viewer-all, emoji-picker, panel-agents, panel-theme-switcher, security-overview, wizard-welcome. These are empty states (no clipboard, notifications, agents or media on the capture desktop).
 
 Not yet: displays-screens and force-quit (need Hyprland), media-big and media-mini (need a player), panel-window-system, every other panel, the boot splash, the login screen and the clips.
 
-Not capturable with this setup: pictures that need typed input or clicks (launcher-answer, launcher-ask-boxy, wizard pages, security pages, quick-edit), a connected service (vpn-*, media-*), or the floating panel windows (panel-window-*, which come out as a small window on a wide wallpaper). The clips need a screen recorder on the headless session and are not done.
+Not capturable with this setup: pictures that need clicks (wizard pages beyond the first, security pages, quick-edit), a connected service (vpn-*, media-*), or the floating panel windows (panel-window-*, which come out as a small window on a wide wallpaper). The clips need a screen recorder on the headless session and are not done.
+
+The whole procedure, for every release, is the skill `.agents/custom-skills/bxos-site-captures/SKILL.md`. `scripts/capture-session-start.sh` starts the headless desktop.

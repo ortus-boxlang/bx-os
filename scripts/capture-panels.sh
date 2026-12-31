@@ -5,11 +5,11 @@
 #
 #   capture-panels.sh [NAME...]     only these pictures (default: all of them)
 #
-# One line per picture below: NAME, the panel id (`noctalia msg panel-toggle ID`) and the seconds to wait for it to draw. Each panel is
+# One line per picture below: NAME, the panel id (`noctalia msg panel-toggle ID`), the seconds to wait for it to draw and, optionally, text to type into it (wtype). Each panel is
 # opened, photographed with grim, and closed. The pictures land in $CAPTURE_OUT (default ~/capture) as NAME.webp.
 # Exit codes: 0 done, 1 a picture failed, 4 a tool is missing.
 set -uo pipefail
-for tool in noctalia grim convert; do
+for tool in noctalia grim convert wtype; do
 	command -v "$tool" >/dev/null || { echo "$tool is required" >&2; exit 4; }
 done
 out="${CAPTURE_OUT:-$HOME/capture}"; mkdir -p "$out"
@@ -31,10 +31,14 @@ panel-agents|bxos/agents:panel|3
 panel-theme-switcher|bxos/quick:themes|3
 security-overview|bxos/security:panel|3
 wizard-welcome|bxos/setup:panel|6
+launcher-answer|bxos/launcher:panel|3|12*7
+launcher-theme|bxos/launcher:panel|3|nord
+launcher-ask-boxy|bxos/launcher:panel|3|what is boxlang
+keys-viewer-filter|bxos/launcher:keys|3|screen
 '
 
 failed=0
-while IFS='|' read -r name panel wait; do
+while IFS='|' read -r name panel wait keys; do
 	[[ -n "$name" ]] || continue
 	if (( $# )); then
 		wanted=0
@@ -44,6 +48,7 @@ while IFS='|' read -r name panel wait; do
 	grim "$base"
 	noctalia msg panel-toggle "$panel" >/dev/null 2>&1 || { echo "failed to open $panel" >&2; failed=1; continue; }
 	sleep "$wait"
+	if [[ -n "$keys" ]]; then wtype "$keys"; sleep 2; fi
 	if grim "$out/$name.png" 2>/dev/null; then
 		box="$(convert "$base" "$out/$name.png" -compose difference -composite -crop 1920x960+0+50 +repage -colorspace Gray -threshold 10% -format "%@" info: 2>/dev/null)"
 		[[ "$box" =~ ^([0-9]+)x([0-9]+)\+([0-9]+)\+([0-9]+)$ ]] && convert "$out/$name.png" -crop "$(( BASH_REMATCH[1] + 32 ))x$(( BASH_REMATCH[2] + 32 ))+$(( BASH_REMATCH[3] > 16 ? BASH_REMATCH[3] - 16 : 0 ))+$(( BASH_REMATCH[4] + 50 > 16 ? BASH_REMATCH[4] + 50 - 16 : 0 ))" +repage "$out/$name.png"
