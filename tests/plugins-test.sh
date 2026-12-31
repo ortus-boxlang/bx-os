@@ -8,7 +8,7 @@ unset JAVA_TOOL_OPTIONS _JAVA_OPTIONS
 mkdir -p "$tmp/home" "$tmp/bin" "$tmp/run" "$tmp/cfg/bxos" "$tmp/repositories"
 export CALLS="$tmp/calls"
 stub noctalia 'echo "noctalia $*" >> "$CALLS"'
-stub notify-send 'echo "notice $*" >> "$CALLS"'
+stub notify-send 'exit 0'
 stub systemctl 'exit 0'
 run() { env HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/cfg" XDG_DATA_HOME="$tmp/data" BXOS_DATA_HOME="$tmp/data/bxos" XDG_STATE_HOME="$tmp/state" BXOS_SELF="$binary" XDG_RUNTIME_DIR="$tmp/run" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 PATH="$tmp/bin:$PATH" "$@"; }
 plugins() { run "$binary" plugins "$@"; }
@@ -178,7 +178,7 @@ json '.data.plugins[] | select(.name == "weather") | .version == "1.0.0" and .av
 # the daily task tells each new version once, and only of plugins that are on
 gives 2 'a notice needs --check' update --notify
 : > "$CALLS"; plugins update --check --notify >/dev/null; plugins update --check --notify >/dev/null
-[[ "$(grep -c 'notice .*Plugin updates weather 1.1.0 is ready' "$CALLS")" == 1 ]] || fail "the notice of a new version: $(cat "$CALLS")"
+[[ "$(grep -c 'noctalia msg notification-show Plugin updates weather 1.1.0 is ready' "$CALLS")" == 1 ]] || fail "the notice of a new version: $(cat "$CALLS")"
 [[ "$(jq -r .plugins.weather.commit "$registry")" == "$before" && ! -e "$tmp/state/bxos/plugins/reviews/weather.update.json" ]] || fail 'looking changed something'
 gives 2 'the first look at an update shows the review, also with --yes' update weather --yes
 [[ "$(jq -r .plugins.weather.commit "$registry")" == "$before" ]] || fail 'updated without a review'
