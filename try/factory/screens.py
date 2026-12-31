@@ -60,12 +60,18 @@ class Qmp:
 			time.sleep(0.1)
 		return None
 
+	def tap(self, qcode):
+		"""Presses and releases one key in a single event batch. send-key holds a key for 100 ms, and while the guest is busy a late
+		release passes the compositor's repeat delay, so one key turns into several (the password page saw 26 characters for 20)."""
+		key = {"type": "qcode", "data": qcode}
+		self.cmd("input-send-event", events=[{"type": "key", "data": {"down": True, "key": key}}, {"type": "key", "data": {"down": False, "key": key}}])
+
 	def type(self, text):
 		"""Types lowercase letters and digits, then Enter, on the virtual keyboard."""
 		for ch in text:
-			self.cmd("send-key", keys=[{"type": "qcode", "data": ch}])
-			time.sleep(0.05)
-		self.cmd("send-key", keys=[{"type": "qcode", "data": "ret"}])
+			self.tap(ch)
+			time.sleep(0.08)
+		self.tap("ret")
 
 	def click(self, x, y):
 		ax, ay = int(x * 32767 / (W - 1)), int(y * 32767 / (H - 1))
