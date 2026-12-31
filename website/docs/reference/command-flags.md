@@ -369,5 +369,7 @@ Type `value` is written `--flag=VALUE`, `bool` is written bare, and `any` was fo
 | `plugins` | `--force` | bool |  | On enable and update: accept a dangerous result, together with --yes |
 | `plugins` | `--settings` | bool |  | On remove: delete its settings and what it kept too |
 | `plugins` | `--reset` | bool |  | On settings: go back to the default |
+| `plugins` | `--ai` | value |  | On checks: on or off, whether Boxy reads the code |
+| `plugins` | `--profile` | value |  | On checks: bxos or boxy-cloud, the model Boxy uses |
 | `plugins` | `--folder` | value |  | On new: where to write it |
 | `plugins` | `--wait` | value |  | On develop: stop showing the log after this many seconds |

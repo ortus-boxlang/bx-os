@@ -341,6 +341,7 @@ These follow the BxOS command contract: anything that changes the system is a pl
 | `bxos plugins show NAME` | What it contains, needs and listens to |
 | `bxos plugins add ADDRESS` | Clones a git address or `owner/repository`. Never runs its code |
 | `bxos plugins review NAME` | Runs the review in section 14 and shows the report |
+| `bxos plugins checks [--ai=on\|off] [--profile=NAME]` | Shows or changes whether Boxy reads the code, and with which model |
 | `bxos plugins enable NAME`, `disable NAME` | Starts or stops it. Enabling needs a review of this exact version |
 | `bxos plugins update [NAME]` | Reviews the new version, shows what changed, then updates |
 | `bxos plugins remove NAME` | Removes it. Keeps your settings unless `--settings` |
@@ -368,7 +369,7 @@ From release 2, `commands/Now.bx` in the plugin `weather` becomes `bxos plugins 
 | The detail cannot be known, for example an address built from pieces | Be careful |
 | Compiled files, or code hidden on purpose | Dangerous |
 
-**Step 2: Boxy reads the code.** Boxy says in plain words what the plugin does, whether that fits its description, and what looks wrong, with the file and line of each finding.
+**Step 2: Boxy reads the code**, when AI checks are on (`bxos plugins checks`; Setup asks after Boxy's model). Boxy gives a yes or a no, and says in plain words what the plugin does, whether that fits its description, and what looks wrong, with the file and line of each finding.
 
 **Step 3: the result.** The stricter of the two steps wins.
 
@@ -376,7 +377,7 @@ From release 2, `commands/Now.bx` in the plugin `weather` becomes `bxos plugins 
 |---|---|
 | Looks fine | You confirm, and it turns on |
 | Be careful | You see the reasons and decide |
-| Dangerous | Blocked. Only `bxos plugins enable NAME --force --yes` in the terminal overrides it |
+| Dangerous, or Boxy says no | Blocked. Only `bxos plugins enable NAME --force --yes` in the terminal overrides it |
 
 ```text
 Boxy's review of weather 1.0.0 (commit 4f2a91c)
@@ -396,8 +397,9 @@ Result: be careful
 4. Boxy cannot remove or soften a finding from step 1.
 5. A report that is missing, cut short or not in the expected form counts as "not reviewed", never as "Looks fine".
 6. A plugin too large to read completely gets "Be careful", with the list of files that were not read.
-7. Boxy reviews with the model on this computer, so the code is never sent anywhere. Offering a cloud model, after asking, is later work.
-8. With no model set up, step 1 still runs and the report says "Boxy did not review this plugin".
+7. The user chooses the profile: `bxos` (the model on this computer, the default) or `boxy-cloud` (Boxy's online model, which receives the plugin's code). BxOS never falls back from one to the other.
+8. With AI checks off, or no model that answers, step 1 still runs and the report says "Boxy did not check this plugin".
+9. A yes counts only when Boxy read every file and its own findings do not speak against it. A review made with another setting does not count.
 
 ### Keeping a review
 

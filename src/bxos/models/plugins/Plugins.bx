@@ -2,6 +2,7 @@
 // list | show NAME                          what is installed, whether it runs, what it contains
 // add ADDRESS [--yes]                       clones owner/repository or a git address; never runs its code
 // review NAME                               fixed checks and Boxy's opinion of exactly these files
+// checks [--ai=on|off] [--profile=NAME] [--yes]     whether Boxy reads the code of plugins, and with which model
 // enable NAME [--force] [--yes]             shows the review, then starts it; dangerous needs --force --yes
 // disable NAME | update [NAME] | remove NAME [--settings]     [--yes]
 // settings NAME [KEY] [VALUE] [--reset]     reads or changes a setting
@@ -323,6 +324,42 @@ class extends="bxos.core.BaseModel" {
 		return variables.out.say( "ok", report, false, variables.reviews.lines( report ) );
 	}
 
+	/**
+	 * Shows or changes whether Boxy reads the code of plugins and says yes or no.
+	 *
+	 * @param ai on, off, or an empty string to keep it.
+	 * @param profile bxos, boxy-cloud, or an empty string to keep it.
+	 * @param yes True to do it.
+	 * @param dry True to only show the plan.
+	 *
+	 * @return The recorded result.
+	 */
+	function checks( ai, profile, yes, dry ) {
+		var reviewer = new bxos.models.plugins.PluginReviewer( variables.runner );
+		var now = reviewer.load();
+		if ( len( arguments.ai ) && !arrayFind( [ "on", "off" ], arguments.ai ) )
+			usageError( "--ai is on or off" );
+		if ( len( arguments.profile ) && !arrayFind( reviewer.profiles(), arguments.profile ) )
+			usageError( "--profile is " & reviewer.profiles().toList( " or " ) );
+		var next = { ai: len( arguments.ai ) ? arguments.ai == "on" : now.ai, profile: len( arguments.profile ) ? arguments.profile : now.profile };
+		var isChange = len( arguments.ai ) || len( arguments.profile );
+		var state = reviewer.check( next.profile );
+		if ( isChange && next.ai && next.profile == "boxy-cloud" && !len( state.place ) )
+			preconditionError( state.reason );
+		var where = next.profile == "bxos" ? "The model on this computer reads it. The code stays here." : "The code of plugins is sent to " & state.place & ( len( state.model ) ? " (" & state.model & ")" : "" ) & ".";
+		var data = { "ai": next.ai, "profile": next.profile, "ready": state.ready, "reason": state.reason, "place": state.place, "model": state.model, "profiles": reviewer.profiles() };
+		var lines = [ next.ai ? "Boxy reads the code of a plugin before it runs, and says yes or no." : "Only the fixed safety rules check plugins. Turn Boxy on: bxos plugins checks --ai=on --yes", "profile " & next.profile & ": " & where ];
+		if ( next.ai && !state.ready )
+			lines.append( "Not ready yet: " & state.reason & ". Until then you decide yourself." );
+		if ( !isChange )
+			return variables.out.say( "ok", data, false, lines );
+		if ( !arguments.yes || arguments.dry )
+			return variables.out.plan( "change how plugins are checked", data, false, arguments.dry, lines );
+		if ( !reviewer.save( next.ai, next.profile ) )
+			return variables.out.fail( "failed", "could not write " & reviewer.file() );
+		return variables.out.say( "ok", data, false, lines );
+	}
+
 	// ---- on and off ----
 
 	/**
@@ -341,7 +378,7 @@ class extends="bxos.core.BaseModel" {
 		var warning = [ "", "A plugin runs as you, with your rights. The review lowers the risk; it does not prove that a plugin is safe." ];
 		if ( !( entry.developed ?: false ) ) {
 			var report = variables.registry.review( arguments.name, variables.registry.fingerprint( entry.folder ) );
-			var isNew = structIsEmpty( report );
+			var isNew = !variables.reviews.isCurrent( report );
 			if ( isNew )
 				report = examine( arguments.name, entry.folder, entry.commit ?: "" );
 			var shown = variables.reviews.lines( report );
@@ -619,7 +656,7 @@ class extends="bxos.core.BaseModel" {
 			var waiting = arguments.name & ".update";
 			var fingerprint = variables.registry.fingerprint( got.folder );
 			var report = variables.registry.review( waiting, fingerprint );
-			var isNew = structIsEmpty( report );
+			var isNew = !variables.reviews.isCurrent( report );
 			if ( isNew )
 				report = examine( waiting, got.folder, got.commit );
 			var old = new bxos.models.plugins.PluginFolder( entry.folder, variables.runner ).manifest();

@@ -25,15 +25,32 @@ Plugins run inside the BxOS scheduler service. Install it once with `bxos schedu
 **A plugin runs as you, with your rights.** So BxOS reviews its files before they run, and again before every update.
 
 1. Fixed checks look for network calls, programs, files, Java, code made while it runs, and compiled or hidden files. They compare them with the permissions the plugin lists.
-2. Boxy reads the code and says in plain words what it does. Boxy uses the model on this computer (`bxos ai setup --yes`), so the code is not sent anywhere. Without a model the report says that Boxy did not review the plugin.
-3. The stricter result counts. Boxy can block a plugin, never approve one.
+2. When AI checks are on, Boxy reads the code, says in plain words what it does, and gives a **yes** or a **no**.
+3. The stricter result counts. A no from Boxy blocks the plugin. A yes never overrides the fixed checks, and you still turn the plugin on yourself.
 
 | Result | What happens |
 |---|---|
 | Looks fine, Be careful | You read the reasons and decide with `--yes` |
-| Dangerous | Blocked. Only `bxos plugins enable NAME --force --yes` turns it on |
+| Dangerous, or Boxy says no | Blocked. Only `bxos plugins enable NAME --force --yes` turns it on |
 
 The review lowers the risk. It does not prove that a plugin is safe, and BxOS does not enforce the permissions while a plugin runs. A review belongs to exactly the files it read: change one and the plugin does not start until it is reviewed again.
+
+### Let Boxy check plugins
+
+Setup asks about this right after Boxy's model. Change it any time:
+
+```bash
+bxos plugins checks                                  # what is on now
+bxos plugins checks --ai=on --profile=bxos --yes     # the model on this computer
+bxos plugins checks --ai=off --yes                   # only the fixed checks
+```
+
+| Profile | Who reads the code |
+|---|---|
+| `bxos` | The model on this computer (`bxos ai setup --yes`). The code stays here |
+| `boxy-cloud` | Boxy's online model (`bxos boxy model cloud PROVIDER --yes`). The plugin's code is sent to that provider |
+
+BxOS never changes from one profile to the other by itself. When the model does not answer, or a plugin is too large to read completely, that is not a yes: BxOS says so and you decide. Boxy can be wrong.
 
 ## Every day
 

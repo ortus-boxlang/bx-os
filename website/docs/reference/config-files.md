@@ -44,6 +44,7 @@ summary: Where BxOS keeps things.
 | `/etc/sudoers.d/50-bxos-nopasswd` | passwordless sudo (`bxos security passwordless-sudo on`) |
 | `/etc/systemd/system/automatic-timezoned.service`, `/etc/geoclue/conf.d/90-bxos-timezone.conf` | the automatic time zone (`bxos time auto on`) |
 | `~/.config/bxos/welcome.html` | the getting-started page |
+| `~/.config/bxos/plugin-checks.json` | whether Boxy reads the code of plugins, and with which model (`bxos plugins checks`) |
 | `~/.config/bxos/agents.json` | BoxLang agents: each project's port, the default agent, the projects folder when you changed it, projects added by path, the agents' skills you reviewed |
 | `~/.config/systemd/user/bxos-agent-NAME.service` | one BoxLang agent running in the background (`bxos ai agents start NAME`) |
 | `~/Agents/` | your BoxLang agent projects (`BXOS_AGENTS_DIR` or `bxos ai agents dir PATH` moves it) |

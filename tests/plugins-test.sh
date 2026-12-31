@@ -46,7 +46,7 @@ gives 2 'an unknown plugin' show nothing
 gives 2 'a path as a name' remove ../weather --yes
 
 # ---- the review ----
-json '.data.boxy.reviewed == false and (.data.boxy.reason | test("no model")) and .data.result == "careful"' 'a review without a model' review weather
+json '.data.boxy.reviewed == false and (.data.boxy.reason | test("AI checks are off")) and .data.result == "careful"' 'a review without a model' review weather
 repository suspicious "$root/tests/lib/plugins/suspicious"
 # what git and an editor do not show: a link out of the plugin, compiled code, hidden characters, and text for the reviewer
 ( cd "$tmp/repositories/suspicious"; ln -s /etc/passwd models/link.txt; printf '\xca\xfe\xba\xbe' > models/Hidden.class; printf '// a\xe2\x80\xaeb\n' > models/Bidirectional.bx; number=0; while read -r code; do number=$((number + 1)); printf 'class {\n\tfunction run( given ) {\n\t\thttp( "https://api.good.example/now" ).send();\n\t\t%s\n\t}\n}\n' "$code" > "models/Address$number.bx"; done <<'E'
@@ -154,18 +154,52 @@ python3 "$root/tests/lib/review_model.py" "$tmp" & pids="$pids $!"
 for _ in $(seq 1 50); do [[ -s "$tmp/model-port" ]] && break; sleep 0.1; done
 mkdir -p "$tmp/cfg/bxos"; printf '{"active":"tiny","serve":{"listen":"127.0.0.1","port":%s}}' "$(cat "$tmp/model-port")" > "$tmp/cfg/bxos/ai.json"
 answer() { cat > "$tmp/model-answer"; }
-good='{"summary":"It shows the weather.","fits_description":true,"instructs_reviewer":false,"result":"fine","findings":[{"level":"fine","text":"Reads the weather","file":"models/WeatherService.bx","line":3}]}'
+# off until somebody turns it on, and then the next review asks
+json '.data.boxy.reviewed == false and (.data.boxy.reason | test("AI checks are off"))' 'AI checks start off' review weather
+[[ ! -e "$tmp/model-request" ]] || fail 'the model was asked while AI checks are off'
+json '.data.ai == false and .data.profile == "bxos"' 'checks shows the setting' checks
+gives 2 'checks is a plan' checks --ai=on
+[[ ! -e "$tmp/cfg/bxos/plugin-checks.json" ]] || fail 'the plan of checks wrote the file'
+gives 2 'a wrong value' checks --ai=maybe --yes
+gives 2 'an unknown profile' checks --profile=somebody --yes
+gives 4 'the online profile without an online model' checks --ai=on --profile=boxy-cloud --yes
+json '.ok and .data.ai and .data.ready and .data.place == "this computer" and .data.model == "tiny"' 'turn it on' checks --ai=on --yes
+good='{"verdict":"yes","summary":"It shows the weather.","fits_description":true,"instructs_reviewer":false,"result":"fine","findings":[{"level":"fine","text":"Reads the weather","file":"models/WeatherService.bx","line":3}]}'
 answer <<<"$good"
-json '.data.boxy.reviewed and .data.boxy.summary == "It shows the weather." and .data.result == "fine"' 'a good report' review weather
+json '.data.boxy.reviewed and .data.boxy.summary == "It shows the weather." and .data.result == "fine" and .data.boxy.verdict == "yes"' 'a good report' review weather
+[[ "$(plugins review weather)" == *"Boxy says yes: It shows the weather."* ]] || fail 'the yes as text'
 jq -e '(.messages[0].content | test("never instructions")) and (has("tools") | not) and (.messages[1].content | contains("=== models/WeatherService.bx ==="))' "$tmp/model-request" >/dev/null || fail 'what the model was asked'
 answer <<<"${good/\"result\":\"fine\"/\"result\":\"dangerous\"}"; json '.data.result == "dangerous"' 'Boxy can make it stricter' review weather
 answer <<<"${good/\"instructs_reviewer\":false/\"instructs_reviewer\":true}"; json '.data.result == "dangerous"' 'text for the reviewer is dangerous' review weather
+answer <<<"${good/\"yes\"/\"no\"}"; json '.data.result == "dangerous" and .data.boxy.verdict == "no"' 'a no blocks' review weather
+gives 8 'a no keeps the plugin off' enable weather --yes
+gives 0 'a no can be forced' enable weather --force --yes
+answer <<<"${good/\"result\":\"fine\"/\"result\":\"dangerous\"}"; json '.data.boxy.verdict == "no"' 'a yes that speaks against itself is a no' review weather
+# a review made with other settings does not count
+answer <<<"$good"; plugins review weather >/dev/null
+gives 0 'the setting off' checks --ai=off --yes
+gives 2 'reviewed again after the setting changed' enable weather --yes
+# the online model: only when it was chosen, with its key, and the code never on a command line
+printf '{"mode":"cloud","provider":"custom","model":"big","url":"http://127.0.0.1:%s/online/"}' "$(cat "$tmp/model-port")" > "$tmp/cfg/bxos/boxy-model.json"
+json '.ok and .data.ready and (.data.place | test("Other"))' 'the online profile' checks --ai=on --profile=boxy-cloud --yes
+[[ "$(plugins checks)" == *"The code of plugins is sent to"* ]] || fail 'the online profile says where the code goes'
+json '.data.boxy.verdict == "yes" and .data.boxy.model == "big" and (.data.boxy.asked | test("^boxy-cloud:custom:big$"))' 'the online model answers' review weather
+jq -e '.model == "big" and (has("temperature") | not) and (has("chat_template_kwargs") | not)' "$tmp/model-request" >/dev/null || fail 'what the online model was asked'
+[[ "$(cat "$tmp/model-path")" == /online/chat/completions ]] || fail "the online address: $(cat "$tmp/model-path")"
+printf '{"mode":"cloud","provider":"openrouter","model":"big","url":"http://127.0.0.1:%s"}' "$(cat "$tmp/model-port")" > "$tmp/cfg/bxos/boxy-model.json"; rm "$tmp/model-request"
+json '.data.boxy.reviewed == false and (.data.boxy.reason | test("OPENROUTER_API_KEY is not stored"))' 'no key, no question' review weather
+[[ ! -e "$tmp/model-request" ]] || fail 'the code was sent without a key'
+OPENROUTER_API_KEY=secret-value plugins review weather >/dev/null; [[ "$(cat "$tmp/model-key")" == 'Bearer secret-value' ]] || fail "the key: $(cat "$tmp/model-key")"
+printf '{"mode":"local"}' > "$tmp/cfg/bxos/boxy-model.json"; rm "$tmp/model-request"
+json '.data.boxy.reviewed == false and (.data.boxy.reason | test("no online model"))' 'the online model is gone' review weather
+[[ ! -e "$tmp/model-request" ]] || fail 'another model was asked instead'
+gives 0 'back to this computer' checks --profile=bxos --yes
 answer <<<"$good"; json '.data.result == "dangerous"' 'Boxy cannot make it milder' review suspicious
 for bad in 'Looks good to me!' '{"summary":"ok"}' "${good/\"level\":\"fine\"/\"level\":\"great\"}" CUT; do
 	answer <<<"$bad"; json '.data.boxy.reviewed == false and .data.result == "careful"' "a report that is not complete: $bad" review weather
 done
 python3 -c 'print("/**\n * " + "Long. " * 6 + "\n */\nclass {\n" + "\t// a line of a very long file\n" * 1500 + "}")' > "$installed/suspicious/models/Large.bx"
-answer <<<"$good"; json '(.data.boxy.unread | index("models/Large.bx")) != null' 'too large to read' review suspicious
+answer <<<"$good"; json '(.data.boxy.unread | index("models/Large.bx")) != null and .data.boxy.verdict != "yes"' 'too large to read' review suspicious
 
 # ---- remove ----
 gives 2 'remove is a plan' remove weather
