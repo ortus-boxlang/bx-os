@@ -57,6 +57,8 @@ bxos privacy
 
 For each AI on this machine: where its model runs (here or in the cloud, and whose), whether it could use your local model, the keys you stored (by name, never a value), the MCP servers each agent can reach and where they are, each agent's telemetry, and the folders where agents keep your chats.
 
+The report also lists your [plugins](../customize/plugins.md): the websites found in each plugin's code, and the last time it contacted one through BxOS. A plugin can also open a connection without BxOS. The review warns about that, but BxOS does not stop it.
+
 The **Privacy** page (`bxos tui privacy`) shows the same report as rows: a cloud agent that could be local and a web MCP server are flagged. `l` turns local-only on (`L` off), `t` turns telemetry off (`T` back on). The bar's Agents panel has a **Privacy** button that opens it.
 
 ![The Privacy page of the Control Center](../../assets/screenshots/privacy-page.webp)

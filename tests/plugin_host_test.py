@@ -1,5 +1,5 @@
 """The checks of plugin-host-test.sh. FOLDER is the scratch folder. Usage: plugin_host_test.py prepare|run"""
-import json, os, pathlib, subprocess, sys, threading, time
+import http.server, json, os, pathlib, subprocess, sys, threading, time
 from channel_client import Client, once, request
 
 folder = pathlib.Path(os.environ["FOLDER"])
@@ -51,9 +51,10 @@ def prepare():
 	write("sleeper", {"PluginConfig.bx": 'class extends="bxos.plugins.BasePlugin" {\nfunction configure() { variables.settings = { size: { type: "elephant" } }; }\n}'})
 	write("asker", {"panels/Ask.bx": panel('property name="x" inject="NoSuchModel";')})
 	write("spinner", {"panels/Spin.bx": panel('function view() { return interface.text( "spin" ); }\nfunction spin() { var n = 0; var until = getTickCount() + 4500; while ( getTickCount() < until ) n++; }')})
+	write("surfer", {"plugin.json": json.dumps({"name": "surfer", "title": "Surfer", "version": "1.0.0", "interfaceVersion": 1, "permissions": ["network:127.0.0.1"]}), "panels/Web.bx": panel('property name="web" inject="bxos:http";\nfunction view() { return interface.text( "x" ); }\nfunction ask( address ) { try { var a = web.post( address, { hello: "you" }, { headers: { "X-Key": "k1" } } ); broadcast( "answer", { text: a.status & " " & a.ok & " " & ( a.data.seen ?: a.text ) } ); } catch ( any e ) { broadcast( "answer", { text: e.type & " " & e.message } ); } }')})
 	write("stubborn", {"PluginConfig.bx": 'class extends="bxos.plugins.BasePlugin" {\nfunction onLoad() { var n = 0; var until = getTickCount() + 25000; while ( getTickCount() < until ) n++; }\n}'})
 	write("counter", {"models/Shared.bx": 'class { property name="log" inject="bxos:log"; variables.ready = false; function onReady() { sleep( 300 ); variables.ready = true; } function say() { return variables.ready & " " & createObject( "java", "java.lang.System" ).identityHashCode( this ); } }', **{"panels/%s.bx" % n: panel('function view() { return interface.text( "x" ); }\nfunction ask() { broadcast( "said", { text: variables.$plugin.model( "Shared" ).say() } ); }') for n in ["One", "Two"]}})
-	for name in ["counter", "calendar", "broken", "future", "needy", "tampered", "sleeper", "asker", "spinner"]:
+	for name in ["counter", "calendar", "broken", "future", "needy", "tampered", "sleeper", "asker", "spinner", "surfer"]:
 		register(name)
 	(folder / "installed/tampered/extra.bx").write_text("class {}")
 
@@ -72,12 +73,12 @@ def find(tree, element, **wanted):
 def run():
 	for _ in range(100):
 		state = {p["name"]: p for p in request(path, {"op": "plugins", "action": "status"})["plugins"]}
-		if len(state) == 10 and all(p["state"] == "running" or p["error"] for p in state.values()):
+		if len(state) == 11 and all(p["state"] == "running" or p["error"] for p in state.values()):
 			break
 		time.sleep(0.2)
 
 	# loading: the good ones run, every bad one says why and stops nobody
-	check("the good plugins run", [n for n, p in state.items() if p["state"] == "running"] == ["calendar", "counter", "spinner", "weather"], {n: p["error"] for n, p in state.items()})
+	check("the good plugins run", [n for n, p in state.items() if p["state"] == "running"] == ["calendar", "counter", "spinner", "surfer", "weather"], {n: p["error"] for n, p in state.items()})
 	for name, words in {"broken": "panels/Bad.bx", "future": "written for the plugin interface 9", "needy": "no-such-program", "tampered": "changed since its review", "sleeper": "elephant", "asker": "NoSuchModel"}.items():
 		check("%s says why it is off" % name, words in state[name]["error"], state[name]["error"])
 	weather = state["weather"]
@@ -136,6 +137,51 @@ def run():
 	done = done if find(done, "keyValue", label="Problem", text="no such city") else draw("read")
 	check("a failed job says why", "no such city" in find(done, "keyValue", label="Problem")["properties"]["text"] and "for Nowhere" in find(done, "keyValue", label="Problem")["properties"]["text"], done)
 	check("a full queue refuses", click("flood").get("code") == "queue-full")
+
+	# the internet for plugins: only listed websites, also after a redirect, and each contact is written down
+	class Site(http.server.BaseHTTPRequestHandler):
+		def do_POST(self):
+			sent = self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode()
+			if self.path in ("/away", "/here"):
+				self.send_response(302)
+				self.send_header("Location", "http://localhost:%d/x" % port if self.path == "/away" else "/end")
+				self.send_header("Content-Length", "0")
+				self.end_headers()
+				return
+			body = json.dumps({"seen": "%s %s %s %s" % (self.command, sent, self.headers.get("X-Key"), self.headers.get("Content-Type"))}).encode()
+			self.send_response(200)
+			self.send_header("Content-Length", str(len(body)))
+			self.end_headers()
+			self.wfile.write(body)
+		do_GET = do_POST
+
+		def log_message(self, *_):
+			pass
+
+	site = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Site)
+	port = site.server_address[1]
+	threading.Thread(target=site.serve_forever, daemon=True).start()
+	surfer = Client(path)
+	surfer.subscribe("interface:surfer:web", "plugin:surfer")
+	surfer.ask("interface:surfer:web", "read")
+
+	def surf(address):
+		surfer.ask("interface:surfer:web", "action", {"name": "ask", "arguments": {"address": address}})
+		return surfer.wait(lambda m: m["type"] == "answer", 8)["data"]["text"]
+
+	answer = surf("http://127.0.0.1:%d/plain" % port)
+	check("a listed website answers", answer == '200 true POST {"hello":"you"} k1 application/json', answer)
+	answer = surf("http://127.0.0.1:%d/here" % port)
+	check("a redirect on the same website is followed", answer.startswith("200 true GET  k1"), answer)
+	for address in ["http://127.0.0.1:%d/away" % port, "http://localhost:%d/x" % port, "http://127.0.0.1@localhost:%d/x" % port]:
+		answer = surf(address)
+		check("a website that is not listed is blocked: " + address, answer.startswith("bxos.blocked localhost was blocked"), answer)
+	check("only web addresses", surf("file:///etc/passwd").startswith("bxos.failed not a web address"))
+	contacts = json.loads((folder / "state/plugins/contacts/surfer.json").read_text())
+	check("the contacts are written down", contacts["127.0.0.1"]["times"] == 4 and contacts["localhost"]["blocked"] == 3 and contacts["localhost"]["times"] == 0 and abs(contacts["localhost"]["last"] - time.time()) < 60, contacts)
+	time.sleep(0.3)
+	told = [line for line in (folder / "calls").read_text().splitlines() if "Surfer" in line]
+	check("the user is told once for each website", len(told) == 2 and "It contacts 127.0.0.1" in told[0] and "tried to contact localhost" in told[1], told)
 
 	# the shell interface: programs are started without a shell in between
 	told = click("tell")

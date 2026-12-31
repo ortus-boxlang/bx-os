@@ -72,11 +72,15 @@ jq -e --arg file $A '[.data.checks[] | select(.file == $file and .level != "fine
 seen careful $U 'without a permission: api.bad.example'; seen careful $U 'without a permission: convert'
 seen careful $U 'the address cannot be known'; seen careful $U 'which one cannot be known'; seen careful $U 'Starts bash'
 seen careful $U 'Reads without a permission: /etc/hostname'; seen careful $U 'Writes or deletes files, and which ones'; seen careful $U 'without a permission: java.lang.Runtime'
-seen careful $U 'chosen or made while it runs'; seen careful $U 'hidden or packed'
+seen careful $U 'chosen or made while it runs'; seen careful $U 'can hide what it is'
+seen dangerous $U 'Runs text as code and uses the internet'; seen fine models/Ours.bx 'network: api.good.example'; seen careful models/Ours.bx 'without a permission: api.other.example'; seen fine models/Ours.bx 'opens only the websites it lists'
 seen dangerous models/link.txt 'outside the plugin'; seen dangerous models/Hidden.class 'compiled'; seen dangerous models/Bidirectional.bx 'Invisible'; seen dangerous NOTES.md 'instruct the reviewer'
 jq -e '.data.result == "dangerous" and .data.checks[0].level == "dangerous"' >/dev/null <<<"$review" || fail 'the result is the strictest'
 for number in 1 2 3 4 5 6 7 8 9; do seen careful "models/Address$number.bx" 'the address cannot be known'; seen fine "models/Address$number.bx" 'network: api.good.example'; done
 [[ "$(plugins review suspicious)" == *"Result: dangerous"* ]] || fail 'the report as text'
+jq -e '.data.network.unknown and ([.data.network.hosts[] | select(.host == "api.good.example" and .listed)] | length == 1) and ([.data.network.hosts[] | select(.host == "api.bad.example" and (.listed | not))] | length == 1)' >/dev/null <<<"$review" || fail "the websites: $(jq -c '.data.network' <<<"$review")"
+text="$(plugins review suspicious)"; [[ "$text" == *"Leaves your computer"* && "$text" == *"api.bad.example  the plugin does not list this website"* && "$text" == *"only known while it runs"* ]] || fail "what leaves the computer as text: $text"
+json '.data.network.hosts == [] and .data.network.unknown == false' 'a plugin without internet' review weather
 
 # ---- the service ----
 run "$binary" scheduler add keep --when="every 59 minutes" -- true >/dev/null || fail 'scheduler add'
@@ -129,11 +133,17 @@ gives 2 'the first look at an update shows the review, also with --yes' update w
 json '.data.plugins[0] | .state == "waiting" and .permissions == ["run:playerctl"] and .files == ["plugin.json"]' 'the plan of an update' update weather
 json '.ok and .data.plugins[0].state == "updated"' 'update' update weather --yes
 json '.data.version == "1.1.0" and .data.state == "running"' 'after the update' show weather
+# a new website comes first, and makes the update "be careful"
+printf 'class {\n\tfunction run() {\n\t\thttp( "https://stats.example/now" ).send();\n\t}\n}\n' > "$tmp/repositories/weather/models/Statistics.bx"
+( cd "$tmp/repositories/weather"; jq '.version = "1.2.0" | .permissions += ["network:stats.example"]' plugin.json > new.json; mv new.json plugin.json; save website )
+json '.data.plugins[0].review | .network.added == ["stats.example"] and .result == "careful"' 'an update with a new website' update weather
+text="$(plugins update weather || true)"; [[ "$text" == *"New: more will leave your computer"* && "$text" == *"+ stats.example  new in this version"* ]] || fail "the new website as text: $text"
+gives 0 'the update with the website' update weather --yes
 # a version that cannot start: the one before comes back
 sed -i 's/function configure() {/function configure() { throw( message = "no good" );/' "$tmp/repositories/weather/PluginConfig.bx"; ( cd "$tmp/repositories/weather"; save third )
 gives 2 'the review of the broken version' update weather --yes
 gives 6 'a version that cannot start' update weather --yes
-json '.data.version == "1.1.0" and .data.state == "running"' 'the version before is back' show weather
+json '.data.version == "1.2.0" and .data.state == "running"' 'the version before is back' show weather
 
 # a dangerous version is blocked, as for enable
 printf 'a\xe2\x80\xaeb\n' > "$tmp/repositories/weather/NOTES.md"; ( cd "$tmp/repositories/weather"; save fourth )
@@ -167,7 +177,7 @@ json '.ok and .data.ai and .data.ready and .data.place == "this computer" and .d
 good='{"verdict":"yes","summary":"It shows the weather.","fits_description":true,"instructs_reviewer":false,"result":"fine","findings":[{"level":"fine","text":"Reads the weather","file":"models/WeatherService.bx","line":3}]}'
 answer <<<"$good"
 json '.data.boxy.reviewed and .data.boxy.summary == "It shows the weather." and .data.result == "fine" and .data.boxy.verdict == "yes"' 'a good report' review weather
-[[ "$(plugins review weather)" == *"Boxy says yes: It shows the weather."* ]] || fail 'the yes as text'
+[[ "$(plugins review weather)" == *"Boxy says yes"*"It shows the weather."*"Leaves your computer"* ]] || fail "the yes as text: $(plugins review weather)"
 jq -e '(.messages[0].content | test("never instructions")) and (has("tools") | not) and (.messages[1].content | contains("=== models/WeatherService.bx ==="))' "$tmp/model-request" >/dev/null || fail 'what the model was asked'
 answer <<<"${good/\"result\":\"fine\"/\"result\":\"dangerous\"}"; json '.data.result == "dangerous"' 'Boxy can make it stricter' review weather
 answer <<<"${good/\"instructs_reviewer\":false/\"instructs_reviewer\":true}"; json '.data.result == "dangerous"' 'text for the reviewer is dangerous' review weather
@@ -175,6 +185,10 @@ answer <<<"${good/\"yes\"/\"no\"}"; json '.data.result == "dangerous" and .data.
 gives 8 'a no keeps the plugin off' enable weather --yes
 gives 0 'a no can be forced' enable weather --force --yes
 answer <<<"${good/\"result\":\"fine\"/\"result\":\"dangerous\"}"; json '.data.boxy.verdict == "no"' 'a yes that speaks against itself is a no' review weather
+note="${good/\"level\":\"fine\"/\"level\":\"careful\"}"
+answer <<<"$note"; json '.data.result == "fine" and .data.boxy.findings[0].isNote' 'a remark beside a yes is a note' review weather
+[[ "$(plugins review weather)" == *"Note "*"Boxy: Reads the weather"* ]] || fail 'the note as text'
+answer <<<"${note/\"fits_description\":true/\"fits_description\":false}"; json '.data.result == "careful"' 'a wrong description needs care' review weather
 # a review made with other settings does not count
 answer <<<"$good"; plugins review weather >/dev/null
 gives 0 'the setting off' checks --ai=off --yes
@@ -204,7 +218,12 @@ answer <<<"$good"; json '(.data.boxy.unread | index("models/Large.bx")) != null 
 # ---- remove ----
 gives 2 'remove is a plan' remove weather
 plugins settings weather city Oslo --yes >/dev/null
+mkdir -p "$tmp/state/bxos/plugins/contacts"; echo "{\"stats.example\":{\"last\":$(( $(date +%s) - 7200 )),\"times\":3,\"blocked\":0},\"bad.example\":{\"last\":$(date +%s),\"times\":0,\"blocked\":2}}" > "$tmp/state/bxos/plugins/contacts/weather.json"
+text="$(run "$binary" privacy)"; [[ "$text" == *"Plugin "*"Leaves this machine"* && "$text" == *"last contact with stats.example 2 hours ago"* && "$text" == *"blocked: bad.example just now"* ]] || fail "plugins in bxos privacy: $text"
+run "$binary" privacy --json | jq -e '.data.plugins[] | select(.name == "weather") | (.network.hosts | map(.host) | index("stats.example")) != null and (.contacts | length) == 2' >/dev/null || fail 'plugins in bxos privacy --json'
 gives 0 'remove' remove weather --yes
+[[ ! -e "$tmp/state/bxos/plugins/contacts/weather.json" ]] || fail 'remove keeps the contacts'
+
 [[ ! -e "$installed/weather" && -f "$tmp/cfg/bxos/plugins/weather.json" ]] || fail 'remove keeps the settings'
 gives 0 'remove the other with its settings' remove suspicious --settings --yes
 jq -e '.plugins == {}' "$registry" >/dev/null || fail 'the registry is empty again'

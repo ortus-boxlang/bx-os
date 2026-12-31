@@ -1,0 +1,162 @@
+/**
+ * The internet for a plugin. It opens only the websites in the plugin's permissions, and writes down each website it contacts, for `bxos privacy`.
+ * Injected as bxos:http.
+ */
+class {
+
+	/**
+	 * Creates the connection. Nothing is contacted yet.
+	 *
+	 * @param permissions The permissions in plugin.json: network:api.example.com or network:*.example.com.
+	 * @param file Where to write down the contacts.
+	 * @param tell A function that gets a website and true when it was blocked. It is called the first time only.
+	 *
+	 * @return The connection.
+	 */
+	function init( permissions, file, tell ) {
+		variables.allowed = arguments.permissions.filter( ( one ) => left( one, 8 ) == "network:" ).map( ( one ) => lCase( trim( mid( one, 9, len( one ) ) ) ) );
+		variables.file = arguments.file;
+		variables.tell = arguments.tell;
+		variables.Client = createObject( "java", "java.net.http.HttpClient" );
+		variables.Never = createObject( "java", "java.net.http.HttpClient$Redirect" ).NEVER;
+		variables.Duration = createObject( "java", "java.time.Duration" );
+		// redirects are followed here, so that each new address is checked too
+		variables.client = variables.Client.newBuilder().followRedirects( variables.Never ).connectTimeout( variables.Duration.ofSeconds( 10 ) ).build();
+		return this;
+	}
+
+	/**
+	 * Gets a page.
+	 *
+	 * @param address The address, starting with https:// or http://.
+	 * @param options headers (a struct) and seconds to wait (10).
+	 *
+	 * @return { status, ok, text, data (the parsed JSON, or an empty struct), headers }.
+	 */
+	function get( address, options = {} ) {
+		return send( "GET", arguments.address, "", arguments.options );
+	}
+
+	/**
+	 * Sends something to a website.
+	 *
+	 * @param address The address, starting with https:// or http://.
+	 * @param body A text, or a struct or array that is sent as JSON.
+	 * @param options headers (a struct) and seconds to wait (10).
+	 *
+	 * @return The same as get().
+	 */
+	function post( address, body = "", options = {} ) {
+		return send( "POST", arguments.address, arguments.body, arguments.options );
+	}
+
+	/**
+	 * Sends a request with any method.
+	 *
+	 * @param method GET, POST, PUT, PATCH or DELETE.
+	 * @param address The address, starting with https:// or http://.
+	 * @param body A text, or a struct or array that is sent as JSON.
+	 * @param options headers (a struct) and seconds to wait (10).
+	 *
+	 * @return The same as get().
+	 */
+	function send( method, address, body = "", options = {} ) {
+		var how = uCase( arguments.method );
+		var isText = isSimpleValue( arguments.body );
+		var text = isText ? toString( arguments.body ) : jsonSerialize( arguments.body );
+		var headers = {};
+		if ( !isText ) headers[ "Content-Type" ] = "application/json";
+		headers.append( arguments.options.headers ?: {} );
+		var place = createObject( "java", "java.net.URI" ).create( arguments.address );
+		for ( var step = 1; step <= 6; step++ ) {
+			var host = check( place );
+			var answer = once( how, place, headers, text, val( arguments.options.seconds ?: 10 ) );
+			var next = answer.headers().firstValue( "location" ).orElse( "" );
+			if ( !arrayFind( [ 301, 302, 303, 307, 308 ], answer.statusCode() ) || !len( next ) ) return shape( answer );
+			place = place.resolve( next );
+			// a key for one website is not for the next one
+			if ( lCase( place.getHost() ?: "" ) != host ) headers = {};
+			if ( answer.statusCode() == 303 || ( answer.statusCode() < 303 && how == "POST" ) ) {
+				how = "GET";
+				text = "";
+			}
+		}
+		throw( type = "bxos.failed", message = arguments.address & " sends the request around in a circle" );
+	}
+
+	/**
+	 * Stops a request to a website the plugin does not list, and writes down every try.
+	 *
+	 * @param place The address, a java.net.URI.
+	 *
+	 * @return The website's name.
+	 */
+	private function check( place ) {
+		var host = lCase( arguments.place.getHost() ?: "" );
+		if ( !arrayFind( [ "https", "http" ], lCase( arguments.place.getScheme() ?: "" ) ) || !len( host ) ) throw( type = "bxos.failed", message = "not a web address: " & arguments.place.toString() );
+		var good = variables.allowed.some( ( one ) => one == host || ( left( one, 2 ) == "*." && len( one ) > 3 && right( host, len( one ) - 1 ) == mid( one, 2, len( one ) ) ) );
+		if ( remember( host, !good ) ) variables.tell( host, !good );
+		if ( !good ) throw( type = "bxos.blocked", message = host & " was blocked: add network:" & host & " to the permissions in plugin.json" );
+		return host;
+	}
+
+	/**
+	 * Writes down a contact.
+	 *
+	 * @param host The website.
+	 * @param isBlocked True when it was stopped.
+	 *
+	 * @return True the first time it is contacted, or blocked.
+	 */
+	private function remember( host, isBlocked ) {
+		lock name="bxos-contacts-#variables.file#" timeout="5" {
+			var known = {};
+			try { if ( fileExists( variables.file ) ) known = jsonDeserialize( fileRead( variables.file ) ); } catch ( any e ) {}
+			if ( !isStruct( known ) ) known = {};
+			var one = known[ arguments.host ] ?: { "last": 0, "times": 0, "blocked": 0 };
+			var counter = arguments.isBlocked ? "blocked" : "times";
+			var isFirst = one[ counter ] == 0;
+			one[ counter ]++;
+			one[ "last" ] = createObject( "java", "java.time.Instant" ).now().getEpochSecond();
+			known[ arguments.host ] = one;
+			directoryCreate( getDirectoryFromPath( variables.file ), true, true );
+			fileWrite( variables.file & ".new", jsonSerialize( known ) );
+			fileMove( variables.file & ".new", variables.file );
+			return isFirst;
+		}
+	}
+
+	/**
+	 * Sends one request, without following a redirect.
+	 *
+	 * @param method The method.
+	 * @param place The address, a java.net.URI.
+	 * @param headers A struct of name to value.
+	 * @param text The body, or an empty string.
+	 * @param seconds How long to wait.
+	 *
+	 * @return The java.net.http.HttpResponse.
+	 */
+	private function once( method, place, headers, text, seconds ) {
+		var Publishers = createObject( "java", "java.net.http.HttpRequest$BodyPublishers" );
+		var question = createObject( "java", "java.net.http.HttpRequest" ).newBuilder( arguments.place ).timeout( variables.Duration.ofSeconds( javaCast( "long", max( 1, arguments.seconds ) ) ) );
+		for ( var name in arguments.headers ) question.setHeader( toString( name ), toString( arguments.headers[ name ] ) );
+		question.method( arguments.method, len( arguments.text ) ? Publishers.ofString( arguments.text ) : Publishers.noBody() );
+		return variables.client.send( question.build(), createObject( "java", "java.net.http.HttpResponse$BodyHandlers" ).ofString() );
+	}
+
+	/**
+	 * Makes a struct of an answer.
+	 *
+	 * @param answer The java.net.http.HttpResponse.
+	 *
+	 * @return { status, ok, text, data, headers }.
+	 */
+	private function shape( answer ) {
+		var text = arguments.answer.body();
+		var headers = {};
+		for ( var one in arguments.answer.headers().map().entrySet().toArray() ) headers[ one.getKey() ] = one.getValue().get( 0 );
+		return { status: arguments.answer.statusCode(), ok: arguments.answer.statusCode() >= 200 && arguments.answer.statusCode() < 300, text: text, data: isJSON( text ) ? jsonDeserialize( text ) : {}, headers: headers };
+	}
+
+}

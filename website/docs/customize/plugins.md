@@ -26,7 +26,7 @@ Plugins run inside the BxOS scheduler service. Install it once with `bxos schedu
 
 1. Fixed checks look for network calls, programs, files, Java, code made while it runs, and compiled or hidden files. They compare them with the permissions the plugin lists.
 2. When AI checks are on, Boxy reads the code, says in plain words what it does, and gives a **yes** or a **no**.
-3. The stricter result counts. A no from Boxy blocks the plugin. A yes never overrides the fixed checks, and you still turn the plugin on yourself.
+3. The stricter result counts. A no from Boxy blocks the plugin. A yes never overrides the fixed checks, and you still turn the plugin on yourself. Boxy's small remarks beside a yes are shown as notes.
 
 | Result | What happens |
 |---|---|
@@ -34,6 +34,14 @@ Plugins run inside the BxOS scheduler service. Install it once with `bxos schedu
 | Dangerous, or Boxy says no | Blocked. Only `bxos plugins enable NAME --force --yes` turns it on |
 
 The review lowers the risk. It does not prove that a plugin is safe, and BxOS does not enforce the permissions while a plugin runs. A review belongs to exactly the files it read: change one and the plugin does not start until it is reviewed again.
+
+### What leaves your computer
+
+The review has its own box for this, before you turn a plugin on. It lists every website found in the code, and warns when the plugin does not list one itself, or when an address is only known while it runs.
+
+An update that contacts a new website shows it first, marked as new, and the result is "be careful".
+
+`bxos privacy` lists the same for all your plugins, with the last contact. This covers plugins that use the internet through BxOS. BxOS blocks those from every website they do not list. A plugin that opens its own connection goes around this, so read the review.
 
 ### Let Boxy check plugins
 

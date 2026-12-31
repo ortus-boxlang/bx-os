@@ -116,9 +116,35 @@ An element of your own is a class in `models/` that returns elements.
 | `Counter` | Your class `models/Counter.bx` |
 | `bxos:setting:step`, `bxos:settings` | One setting, or all |
 | `bxos:storage` | Values that survive a restart: `get`, `set`, `delete`, and `folder()` for files |
+| `bxos:http` | The internet: `get`, `post`, `send`. Only the websites in your permissions |
 | `bxos:shell` | `notify`, `openPanel`, `closePanel`, `copy`, `openLink`, `run` |
 | `bxos:events` | The event bus |
 | `bxos:log` | `info`, `warn`, `error` lines, shown by `develop` and kept in `bxos.log` |
+
+## The internet
+
+List each website in `plugin.json`, then ask for `bxos:http`:
+
+```json
+"permissions": [ "network:api.open-meteo.com" ]
+```
+
+```java
+class {
+	property name="web" inject="bxos:http";
+
+	function now() {
+		var answer = web.get( "https://api.open-meteo.com/v1/forecast?latitude=25&longitude=-80" );
+		return answer.ok ? answer.data : {};
+	}
+}
+```
+
+- `web.get( address, options )`, `web.post( address, body, options )` and `web.send( method, address, body, options )`. `options` has `headers` and `seconds` (how long to wait, 10).
+- The answer has `status`, `ok`, `text`, `data` (the parsed JSON) and `headers`.
+- A struct or array as the body is sent as JSON.
+- A website you did not list is blocked, also when a listed one redirects to it. The error type is `bxos.blocked`.
+- The user gets one notice for each new website, and `bxos privacy` shows when you contacted it last.
 
 ## Settings
 

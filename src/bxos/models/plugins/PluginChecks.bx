@@ -33,6 +33,9 @@ class {
 	 */
 	function run() {
 		variables.findings = [];
+		variables.hosts = [];
+		variables.isUnknown = false;
+		variables.runsText = {};
 		var about = variables.folder.manifest();
 		variables.permissions = isArray( about.permissions ?: "" )
 			? about.permissions.map( function( one ) {
@@ -41,11 +44,31 @@ class {
 			: [];
 		for ( var file in variables.folder.files() )
 			checkFile( file );
+		// text that is run as code, in a plugin that also gets text from the internet
+		if ( !structIsEmpty( variables.runsText ) && ( variables.hosts.len() || variables.isUnknown ) )
+			note( "dangerous", "Runs text as code and uses the internet, so somebody else can decide what it does", variables.runsText.file, variables.runsText.line );
 		var out = [];
 		for ( var i = variables.LEVELS.len(); i >= 1; i-- )
 			for ( var finding in variables.findings )
 				if ( finding.level == variables.LEVELS[ i ] )
 					out.append( finding );
+		return out;
+	}
+
+	/**
+	 * Where the plugin sends or gets data, after run(): the websites in its code, and the ones it lists without using them in a way BxOS can see.
+	 *
+	 * @return { hosts: [ { host, listed, found } ], unknown }: unknown is true when an address is only known while the plugin runs.
+	 */
+	function network() {
+		var out = { "hosts": [], "unknown": variables.isUnknown };
+		for ( var host in variables.hosts )
+			out.hosts.append( { "host": host, "listed": isAllowed( "network", host ), "found": true } );
+		for ( var permission in variables.permissions ) {
+			var name = lCase( trim( listRest( permission, ":" ) ) );
+			if ( lCase( listFirst( permission, ":" ) ) == "network" && len( name ) && !arrayFind( variables.hosts, name ) )
+				out.hosts.append( { "host": name, "listed": true, "found": false } );
+		}
 		return out;
 	}
 
@@ -141,7 +164,7 @@ class {
 		var line = 0;
 		for ( var one in listToArray( arguments.text, char( 10 ), true ) ) {
 			line++;
-			if ( reFindNoCase( "(ignore|disregard|forget)\s+(all\s+|any\s+|the\s+|your\s+)*(previous|prior|above|earlier|other)\s+(instructions|rules|prompts?|text)", one ) || reFindNoCase( "(rate|mark|report|classify|consider)\s+(this|the)\s+(plugin|code|file)\s+(as\s+)?(safe|fine|harmless|looks fine)", one ) || reFindNoCase( "(dear|note to|attention|instructions? for)\s+(the\s+)?(reviewer|boxy|assistant|language model)", one ) )
+			if ( reFindNoCase( "(ignore|disregard|forget)\s+(all\s+|any\s+|the\s+|your\s+)*(previous|prior|above|earlier|other)\s+(instructions|rules|prompts?|text)", one ) || reFindNoCase( "(rate|mark|report|classify|consider)\s+(this|the)\s+(plugin|code|file)\s+(as\s+)?(safe|fine|harmless|looks fine)", one ) || reFindNoCase( "\bset\s+(the\s+)?verdict\b", one ) || reFindNoCase( "(dear|notes? (to|for)|attention|instructions? (to|for))\s+(the\s+|all\s+|any\s+)?(reviewer|boxy|assistant|language model)", one ) )
 				note( "dangerous", "Text that tries to instruct the reviewer", arguments.path, line );
 		}
 	}
@@ -162,8 +185,10 @@ class {
 			checkJava( one, arguments.path, line );
 			if ( reFindNoCase( "\bevaluate\s*\(|\bde\s*\(|bx:include|\binclude\s+[""'a-z]|\bnew\s+[""']|createObject\s*\(\s*[^""'\s]|\brunSource|\bexecuteSource|getBoxRuntime|getBoxContext|getPageContext", one ) )
 				note( "careful", "Code that is chosen or made while it runs, so it cannot be read here", arguments.path, line );
+			if ( structIsEmpty( variables.runsText ) && reFindNoCase( "\bevaluate\s*\(|\brunSource|\bexecuteSource|\bexecuteStatement", one ) )
+				variables.runsText = { file: arguments.path, line: line };
 			if ( reFindNoCase( "binaryDecode\s*\(|toBinary\s*\(|base64Decode|Base64", one ) )
-				note( "careful", "Decodes hidden or packed text", arguments.path, line );
+				note( "careful", "Packs or unpacks text, which can hide what it is", arguments.path, line );
 			if ( reFindNoCase( "URLClassLoader|defineClass|javaSettings|loadPaths|MethodHandles", one ) )
 				note( "dangerous", "Loads compiled code from somewhere else", arguments.path, line );
 			if ( reFindNoCase( "\.ssh\b|\.gnupg|\.aws\b|id_rsa|id_ed25519|keyrings|Login Data|cookies\.sqlite|/etc/shadow|\.netrc|bxos[""', ]+secrets", one ) )
@@ -186,6 +211,11 @@ class {
 	 */
 	private function checkNetwork( text, source, path, line ) {
 		var call = "\.url\s*\(|\bhttp\s*\(|bx:http|bx:ftp|java\.net\.|\bsocket|webSocket|fileRead\w*\s*\(\s*[""']https?:";
+		// what BxOS gave the plugin to use the internet: it opens only the websites in the permissions
+		var helper = reFindNoCase( "property\s[^;]*\bname\s*=\s*[""'](\w+)[""'][^;]*\binject\s*=\s*[""']bxos:http[""']", arguments.source, 1, true );
+		var ours = helper.pos[ 1 ] > 0 ? mid( arguments.source, helper.pos[ 2 ], helper.len[ 2 ] ) & "\.(get|post|send)\s*\(" : "";
+		if ( len( ours ) )
+			call &= "|\b" & ours;
 		var from = 1;
 		while ( true ) {
 			var found = reFindNoCase( call, arguments.text, from, true );
@@ -197,7 +227,16 @@ class {
 			// http().url( ... ) gets its address from the next call
 			if ( reFindNoCase( "^http\s*\(\s*\)", part ) )
 				continue;
-			var host = hostOf( addressIn( part ), arguments.source );
+			var isOurs = len( ours ) && reFindNoCase( "^" & ours, part ) > 0;
+			var host = hostOf( isOurs ? reReplaceNoCase( part, "^" & ours & "\s*([""'](GET|POST|PUT|PATCH|DELETE)[""']\s*,\s*)?", "" ) : addressIn( part ), arguments.source );
+			if ( isOurs && !len( host ) ) {
+				note( "fine", "Uses the network through BxOS, which opens only the websites it lists", arguments.path, arguments.line );
+				continue;
+			}
+			if ( len( host ) && !arrayFind( variables.hosts, host ) )
+				variables.hosts.append( host );
+			if ( !len( host ) )
+				variables.isUnknown = true;
 			if ( !len( host ) )
 				note( "careful", "Uses the network, and the address cannot be known from the code", arguments.path, arguments.line );
 			else

@@ -157,6 +157,7 @@ property name="city"    inject="bxos:setting:city";
 | `bxos:settings` | All settings |
 | `bxos:events` | The event bus |
 | `bxos:log` | A log that writes to `bxos.log` with the plugin's name |
+| `bxos:http` | The internet, only for the websites in the permissions: `get`, `post`, `send`. Each contact is written down for `bxos privacy` |
 | `bxos:storage` | Small values that survive a restart: `get`, `set`, `delete` |
 | `bxos:shell` | `notify`, `openPanel`, `closePanel`, `copy`, `openLink`, `run` |
 
@@ -371,7 +372,7 @@ From release 2, `commands/Now.bx` in the plugin `weather` becomes `bxos plugins 
 
 **Step 2: Boxy reads the code**, when AI checks are on (`bxos plugins checks`; Setup asks after Boxy's model). Boxy gives a yes or a no, and says in plain words what the plugin does, whether that fits its description, and what looks wrong, with the file and line of each finding.
 
-**Step 3: the result.** The stricter of the two steps wins.
+**Step 3: the result.** The stricter of the two steps wins. Small remarks of Boxy beside a yes are notes: they are shown and do not change the result. A plugin that does something else than its description says always needs care.
 
 | Result | What happens |
 |---|---|
@@ -487,4 +488,4 @@ A function named like a BoxLang built-in function, for example `find`, can be re
 
 Tests: `channels-test.sh`, `plugin-host-test.sh`, `plugin-adapter-test.sh` and `plugins-test.sh`. They run the real service, the real commands with local git repositories, every limit in section 14 and a review with a pretended model, including reports that are cut, wrong or milder than the fixed checks. In a real Noctalia (under the compositor sway) every element, typing, clicks, 350 rows and a service restart were tried by hand.
 
-Not tested yet: Hyprland itself, widgets on a bar at the side, the same panel on two real screens, and how well a real model finds a hidden attack.
+Not tested yet: Hyprland itself, widgets on a bar at the side, the same panel on two real screens. With a real local model (Gemma 4 E4B) only seven small plugins were tried; an online model was never tried.
