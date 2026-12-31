@@ -26,7 +26,6 @@ class {
 		variables.failures = createObject( "java", "java.util.concurrent.ConcurrentHashMap" ).init();
 		variables.program = new bxos.plugins.Program();
 		variables.adapter = new bxos.plugins.NoctaliaShell();
-		variables.eventsForPlugins = new bxos.plugins.PluginEvents( arguments.bus );
 		variables.here = getDirectoryFromPath( getMetadata( this ).path );
 		variables.stopped = false;
 		return this;
@@ -479,6 +478,21 @@ class {
 	}
 
 	/**
+	 * Tells a plugin that a setting has a new value: it hears setting.changed, and its open views load again.
+	 *
+	 * @param name The plugin's name.
+	 * @param plugin The Plugin.
+	 * @param key The setting's name.
+	 * @param value The new value.
+	 */
+	private function settingChanged( name, plugin, key, value ) {
+		var views = arguments.plugin.getViews();
+		arguments.plugin.settingsChanged();
+		broadcast( arguments.name, "setting.changed", { "name": arguments.key, "value": arguments.value } );
+		for ( var view in views ) if ( views[ view ].view.$isOpened() ) onQueue( arguments.name, view, ( one ) => one.view.$refresh() );
+	}
+
+	/**
 	 * Runs a timed task on a queue of its own and says how it ended on the plugin's channel: task.done or task.failed.
 	 *
 	 * @param name The plugin's name.
@@ -690,10 +704,12 @@ class {
 	/**
 	 * The events object the plugins get.
 	 *
+	 * @param send A function that sends a message on the plugin's channel. It gets the type and the data.
+	 *
 	 * @return The PluginEvents.
 	 */
-	function events() {
-		return variables.eventsForPlugins;
+	function events( send ) {
+		return new bxos.plugins.PluginEvents( variables.bus, arguments.send );
 	}
 
 	/**
@@ -766,9 +782,7 @@ class {
 					if ( isNull( record ) || record.state != "running" ) return { "ok": false, "error": "the plugin " & arguments.request.name & " is not running" };
 					var settings = record.plugin.getSettings();
 					var value = arguments.request.action == "reset" ? settings.reset( arguments.request.key ) : settings.set( arguments.request.key, arguments.request.value );
-					record.plugin.settingsChanged();
-					broadcast( arguments.request.name, "setting.changed", { "name": arguments.request.key, "value": value } );
-					for ( var key in record.plugin.getViews() ) if ( record.plugin.getViews()[ key ].view.$isOpened() ) onQueue( arguments.request.name, key, ( one ) => one.view.$refresh() );
+					settingChanged( arguments.request.name, record.plugin, arguments.request.key, value );
 					return { "ok": true, "value": value };
 			}
 			return { "ok": false, "error": "plugins does not know " & arguments.request.action };

@@ -1,4 +1,5 @@
 class extends="bxos.plugins.BasePluginTest" {
+
 	function run() {
 		describe( "Pretending", () => {
 			beforeEach( () => pretendWebsite( "https://api.station.example/now*", { degrees: 21 } ) );
@@ -18,6 +19,19 @@ class extends="bxos.plugins.BasePluginTest" {
 				pretendWebsite( "https://api.station.example/now*", "gone", 500 );
 				expect( openPanel( "Now" ).text() ).toInclude( "no answer" );
 			} );
+			it( "has no internet", () => {
+				var panel = openPanel( "Now" );
+				pretendNoInternet();
+				expect( () => getModel( "Weather" ).read() ).toThrow( "bxos.unreachable", "api.station.example did not answer" );
+				expect( () => runTask( "look" ) ).toThrow( "bxos.unreachable" );
+				expect( panel.text() ).toInclude( "job api.station.example did not answer" ).toInclude( "21" );
+			} );
+			it( "tells the open views what a task found", () => {
+				var panel = openPanel( "Now" );
+				pretendWebsite( "https://api.station.example/now*", { degrees: 35 } );
+				expect( runTask( "look" ) ).toBe( 35 );
+				expect( panel.text() ).toInclude( "35" ).toInclude( "job look done" );
+			} );
 			it( "blocks a website that is not listed", () => {
 				pretendWebsite( "https://other.example/", "x" );
 				expect( () => getModel( "Weather" ).elsewhere() ).toThrow( "bxos.blocked" );
@@ -31,6 +45,8 @@ class extends="bxos.plugins.BasePluginTest" {
 				var panel = openPanel( "Now" );
 				setSetting( "place", "Oslo" );
 				expect( panel.text() ).toInclude( "Now in Oslo" );
+				expect( getNotifications()[ 1 ] ).toBe( { title: "place", text: "Oslo", important: false } );
+				expect( getRequests().last().address ).toInclude( "place=Oslo" );
 				expect( () => setSetting( "unit", "kelvin" ) ).toThrow( "bxos.invalid" );
 			} );
 		} );

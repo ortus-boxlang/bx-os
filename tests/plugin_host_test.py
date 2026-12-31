@@ -226,12 +226,14 @@ def run():
 	check("a redirect with encryption is followed", answer.startswith("200 true GET  k1"), answer)
 	answer = surf("https://127.0.0.1:%d/open" % secure.server_address[1])
 	check("a redirect that drops the encryption is stopped", answer == "bxos.blocked 127.0.0.1 sends the request on without encryption, so it was stopped", answer)
+	answer = surf("http://127.0.0.1:1/nobody")
+	check("a website that does not answer", answer.startswith("bxos.unreachable 127.0.0.1 did not answer"), answer)
 	for address in ["http://127.0.0.1:%d/away" % port, "http://localhost:%d/x" % port, "http://127.0.0.1@localhost:%d/x" % port]:
 		answer = surf(address)
 		check("a website that is not listed is blocked: " + address, answer.startswith("bxos.blocked localhost was blocked"), answer)
 	check("only web addresses", surf("file:///etc/passwd").startswith("bxos.failed not a web address"))
 	contacts = json.loads((folder / "state/plugins/contacts/surfer.json").read_text())
-	check("the contacts are written down", contacts["127.0.0.1"]["times"] == 9 and contacts["localhost"]["blocked"] == 3 and contacts["localhost"]["times"] == 0 and abs(contacts["localhost"]["last"] - time.time()) < 60, contacts)
+	check("the contacts are written down", contacts["127.0.0.1"]["times"] == 10 and contacts["localhost"]["blocked"] == 3 and contacts["localhost"]["times"] == 0 and abs(contacts["localhost"]["last"] - time.time()) < 60, contacts)
 	time.sleep(0.3)
 	told = [line for line in (folder / "calls").read_text().splitlines() if "Surfer" in line]
 	check("the user is told once for each website", len(told) == 2 and "It contacts 127.0.0.1" in told[0] and "tried to contact localhost" in told[1], told)

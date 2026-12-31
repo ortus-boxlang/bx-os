@@ -232,6 +232,11 @@ echo '// changed' >> "$installed/weather/widgets/Bar.bx"
 json '.data.review == ""' 'a changed file has no review' show weather
 gives 2 'a changed file needs a new review' enable weather --yes
 gives 0 'and then it runs' enable weather --yes
+# a bar file with changes of your own is left alone, and the answer says so for the panel too
+plugins disable weather --yes >/dev/null; cp "$bar" "$tmp/bar.before"; echo '# mine' >> "$bar"
+json '.ok and (.data.note | test("changes of your own"))' 'the panel hears that the bar was left alone' enable weather --yes
+grep -q '^# mine$' "$bar" || fail 'a bar file of your own was written over'
+cp "$tmp/bar.before" "$bar"; plugins disable weather --yes >/dev/null; json '.ok and .data.note == ""' 'nothing to add when the bar was written' enable weather --yes
 
 # ---- Boxy's report from a fake model ----
 python3 "$root/tests/lib/review_model.py" "$tmp" & pids="$pids $!"

@@ -50,7 +50,7 @@ plugins test "$tmp/first" --json > "$tmp/bad.json" && fail 'tests that fail give
 wait "$todo" || fail "the example: $(head -c 1500 "$tmp/todo.json")"
 wait "$station" || fail "everything a test can pretend: $(head -c 1500 "$tmp/station.json")"
 jq -e '.data.passed >= 10 and .data.failed == 0' "$tmp/todo.json" >/dev/null || fail 'the example has fewer tests'
-jq -e '.data.passed == 15' "$tmp/station.json" >/dev/null || fail 'station has fewer tests'
+jq -e '.data.passed == 17' "$tmp/station.json" >/dev/null || fail 'station has fewer tests'
 jq -e '.ok == false and .data.passed == 3 and .data.failed == 2 and .data.skipped == 1 and (.data.problems | length) == 1 and (.data.problems[0] | test("^tests/specs/BrokenTest.bx: "))' "$tmp/bad.json" >/dev/null || fail "tests that fail: $(head -c 1800 "$tmp/bad.json")"
 jq -e '[.data.tests[] | select(.message != "" and .status != "passed") | .place] | . == ["tests/specs/BadTest.bx:4", "tests/specs/BadTest.bx:5"]' "$tmp/bad.json" >/dev/null || fail "where a test fails: $(jq -c .data.tests "$tmp/bad.json")"
 text="$(plugins test "$tmp/first" || true)"

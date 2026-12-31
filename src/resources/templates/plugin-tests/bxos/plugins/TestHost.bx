@@ -118,8 +118,8 @@ class extends="bxos.plugins.PluginHost" {
 	function change( key, value ) {
 		variables.given[ arguments.key ] = arguments.value;
 		if ( isSimpleValue( variables.running ) ) return;
-		if ( !isSecret( arguments.key ) ) variables.running.getSettings().set( arguments.key, arguments.value );
-		variables.running.settingsChanged();
+		if ( isSecret( arguments.key ) ) variables.running.settingsChanged();
+		else settingChanged( variables.name, variables.running, arguments.key, variables.running.getSettings().set( arguments.key, arguments.value ) );
 		settle();
 	}
 
@@ -160,6 +160,39 @@ class extends="bxos.plugins.PluginHost" {
 	}
 
 	/**
+	 * Runs a timed task now. The plugin hears how it ended, as for real.
+	 *
+	 * @param name The task's name.
+	 *
+	 * @return What its function returned. Throws what it threw.
+	 */
+	function runTaskNow( name ) {
+		for ( var task in plugin().getTasks() ) {
+			if ( task.getName() != arguments.name ) continue;
+			try {
+				var result = variables.running.runTask( task );
+			} catch ( any e ) {
+				broadcast( variables.name, "task.failed", { "task": arguments.name, "message": e.message } );
+				settle();
+				rethrow;
+			}
+			broadcast( variables.name, "task.done", { "task": arguments.name, "result": isNull( result ) || isObject( result ) ? "" : result } );
+			settle();
+			return isNull( result ) ? "" : result;
+		}
+		throw( type = "bxos.test", message = "config/Scheduler.bx has no task " & arguments.name );
+	}
+
+	/**
+	 * Says that a website cannot be reached.
+	 *
+	 * @param address The full address. A * at the end stands for anything.
+	 */
+	function pretendNoInternet( address ) {
+		variables.websites.prepend( { address: arguments.address, status: 0, text: "" } );
+	}
+
+	/**
 	 * Answers a request of the plugin.
 	 *
 	 * @param method The method.
@@ -171,7 +204,10 @@ class extends="bxos.plugins.PluginHost" {
 	 */
 	function answerOf( method, address, headers, text ) {
 		variables.requests.append( { method: arguments.method, address: arguments.address, headers: arguments.headers, text: arguments.text } );
-		for ( var one in variables.websites ) if ( one.address == arguments.address || ( right( one.address, 1 ) == "*" && left( arguments.address, len( one.address ) - 1 ) == left( one.address, len( one.address ) - 1 ) ) ) return one;
+		for ( var one in variables.websites ) if ( one.address == arguments.address || one.address == "*" || ( right( one.address, 1 ) == "*" && left( arguments.address, len( one.address ) - 1 ) == left( one.address, len( one.address ) - 1 ) ) ) {
+			if ( one.status == 0 ) throw( type = "bxos.unreachable", message = createObject( "java", "java.net.URI" ).create( arguments.address ).getHost() & " did not answer" );
+			return one;
+		}
 		throw( type = "bxos.test", message = "the plugin asked " & arguments.address & ". Say what it answers: pretendWebsite( """ & arguments.address & """, ... )" );
 	}
 

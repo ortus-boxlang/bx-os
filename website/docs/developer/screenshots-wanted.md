@@ -1,6 +1,6 @@
 ---
 title: Screenshots wanted
-order: 15
+order: 17
 summary: Desktop screenshots the docs still need, with where each goes.
 ---
 

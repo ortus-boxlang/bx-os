@@ -1,6 +1,6 @@
 ---
 title: Code rules
-order: 13
+order: 15
 summary: The fifteen rules that keep BxOS code DRY, grouped so you can scan them before a change.
 ---
 
