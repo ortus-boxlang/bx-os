@@ -5,6 +5,8 @@
 #   build-image.sh [PHASE...]   phases: base install skel finish (default: all four, in order). Each phase works on the same disk
 #                               file, so a failed phase can be run again alone. screens (only when named, after finish): first boot
 #                               answers itself, for the CI screenshots of Setup (try/factory/screens.py); never publish that image.
+#                               package (EDITION=mac, after finish; in its default phases): the release checks, then the zip, root.img,
+#                               installer_data.json and the records in $OUT/mac (try/factory/mac-package.sh)
 #                               copy (only when named, in place of base install skel): the offline install from the live ISO copies
 #                               the live system (COPY_FROM=/run/archiso/airootfs, COPY_BOOT, LIVE_ONLY) and the rest installs online
 #   FACTORY_LIB=1 . build-image.sh   loads the settings and functions only (tests/factory-target-test.sh)
@@ -17,6 +19,10 @@
 #                             with ESP_FORMAT=1 (the default; 0 keeps an existing ESP, for installing alongside another system)
 #   EDITION=try               (default) a Try image: guest tools, bxos-try, and `bxos init --edition=try` (the big apps stay out)
 #   EDITION=iso               an install from the live ISO: no guest tools, the full `bxos init --defaults`, no size budget
+#   EDITION=mac               the Apple Silicon image for Asahi's installer (COMMAND-CONTRACT 13.98): aarch64 and TARGET=image only,
+#                             Asahi Alarm's linux-asahi, m1n1 and U-Boot under Limine, the full init; run the package phase after finish.
+#                             ASAHI_REPO (its pacman Server line) and ASAHI_KEY (the key's fingerprint, checked against the copy in
+#                             src/resources/keys/asahi-alarm.asc) default to Asahi Alarm's own. SIZE is 48G as for the others
 #   EXTRA_PKGS="a b"          packages the hardware profile adds (microcode, GPU drivers...), installed in the install phase
 #   KERNEL_OPTIONS="a=b c"    words added to the kernel command line (the T2 Mac options, say)
 #   LUKS_DEV=/dev/Z           TARGET=disk with an encrypted root: the LUKS2 partition the caller opened as ROOT_DEV (/dev/mapper/NAME).
@@ -53,27 +59,41 @@
 #   DEBUG=1                   root without a password, for a test image; never for a published one
 set -euo pipefail
 OUT=${OUT:-/out}; SRC=${SRC:-/src}; BXOS_BINARY=${BXOS_BINARY:-/bxos}
-SNAP=${SNAP:-2026/12/01}; IMAGE=${IMAGE:-$(sed -n 's/^[[:space:]]*"version":[[:space:]]*"\([^"]*\)".*/\1/p' "$SRC/box.json" 2>/dev/null | head -1)-snapshot}; EDITION=${EDITION:-try}; SIZE=${SIZE:-48G}; DEBUG=${DEBUG:-0}
+SNAP=${SNAP:-2026/12/01}; IMAGE=${IMAGE:-$(sed -n 's/^[[:space:]]*"version":[[:space:]]*"\([^"]*\)".*/\1/p' "$SRC/box.json" 2>/dev/null | head -1)-snapshot}; EDITION=${EDITION:-try}; SIZE=${SIZE:-}; DEBUG=${DEBUG:-0}
 TARGET=${TARGET:-image}; ESP_DEV=${ESP_DEV:-}; ROOT_DEV=${ROOT_DEV:-}; ESP_FORMAT=${ESP_FORMAT:-1}; EXTRA_PKGS=${EXTRA_PKGS:-}; KERNEL_OPTIONS=${KERNEL_OPTIONS:-}
 LUKS_DEV=${LUKS_DEV:-}; LUKS_OPTIONS=${LUKS_OPTIONS:-discard}; KEYMAP=${KEYMAP:-}
 EFI_DISK=${EFI_DISK:-}; EFI_PART=${EFI_PART:-}; CHAIN_ENTRIES=${CHAIN_ENTRIES:-}
 IMAGE_BUILD=${IMAGE_BUILD:-}; IMAGE_BUILT=${IMAGE_BUILT:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}; IMAGE_COMMIT=${IMAGE_COMMIT:-}; BXOS_BUILD=${BXOS_BUILD:-}
-ARCH=$(uname -m); REPO_ENV=""; BUILD_USER=bxos-build; BUILD_HOME=/home/$BUILD_USER
+ARCH=${FACTORY_ARCH:-$(uname -m)}; REPO_ENV=""; BUILD_USER=bxos-build; BUILD_HOME=/home/$BUILD_USER
 PKG_URL=${PKG_URL:-https://downloads.ortussolutions.com/ortussolutions/bxos/packages}; PKG_DIR=${PKG_DIR:-}
 TRY_PKG_URL=${TRY_PKG_URL:-https://downloads.ortussolutions.com/ortussolutions/bxos/try/packages}
+# the Mac image (EDITION=mac): Asahi Alarm's repository and its signing key
+ASAHI_REPO=${ASAHI_REPO:-https://github.com/asahi-alarm/asahi-alarm/releases/download/\$arch}; ASAHI_KEY=${ASAHI_KEY:-12CE6799A94A3F1B5DDFFE88F576553597FB8FEB}
+# what the Mac image adds to the base system: the Asahi kernel and boot chain (m1n1, U-Boot), firmware, audio and the Apple GPU
+MAC_PKGS=(linux-asahi m1n1 uboot-asahi asahi-meta asahi-scripts asahi-alarm-keyring asahi-fwextract speakersafetyd asahi-audio alsa-ucm-conf-asahi mesa vulkan-asahi)
+SIZE=${SIZE:-48G}
 # what differs between the two CPUs: where packages come from, the kernel package and file, the keyring and the UEFI loader
 case "$ARCH" in
 	x86_64) MIRROR="https://archive.archlinux.org/repos/$SNAP/\$repo/os/\$arch"; KERNEL=linux; KERNEL_FILE=vmlinuz-linux; KEYRING=archlinux; EFI_FILE=BOOTX64.EFI ;;
 	aarch64) MIRROR="${MIRROR_AARCH64:-http://mirror.archlinuxarm.org/\$arch/\$repo}"; KERNEL=linux-aarch64; KERNEL_FILE=Image; KEYRING=archlinuxarm; EFI_FILE=BOOTAA64.EFI ;;
 	*) echo "no image for $ARCH (x86_64 and aarch64)" >&2; exit 2 ;;
 esac
+# the initramfs the kernel's mkinitcpio preset makes (pacman rebuilds it there on every kernel update)
+INITRAMFS_FILE=initramfs-linux.img
+if [[ "$EDITION" == mac ]]; then KERNEL=linux-asahi; KERNEL_FILE=vmlinuz-linux-asahi; INITRAMFS_FILE=initramfs-linux-asahi.img; fi
 img=$OUT/bxos-$EDITION-$ARCH.img; mnt=/mnt
 log() { printf '\n==> %s\n' "$*"; }
 # is_block PATH: whether PATH is a block device (a function, so the tests can stand in for real disks)
 is_block() { [[ -b "$1" ]]; }
 # check_inputs: the TARGET, EDITION and disk settings make sense together; prints the first problem and fails (exit 2 at the top)
 check_inputs() {
-	case "$EDITION" in try | iso) ;; *) echo "EDITION must be try or iso, not '$EDITION'" >&2; return 1 ;; esac
+	case "$EDITION" in try | iso | mac) ;; *) echo "EDITION must be try, iso or mac, not '$EDITION'" >&2; return 1 ;; esac
+	if [[ "$EDITION" == mac ]]; then
+		[[ "$ARCH" == aarch64 ]] || { echo "EDITION=mac builds on aarch64 only, not $ARCH" >&2; return 1; }
+		[[ "$TARGET" == image ]] || { echo "EDITION=mac builds TARGET=image only" >&2; return 1; }
+		[[ "$ASAHI_KEY" =~ ^[0-9A-F]{40}$ ]] || { echo "ASAHI_KEY is a key fingerprint (40 hex digits, upper case)" >&2; return 1; }
+		[[ "$ASAHI_REPO" =~ ^https://[A-Za-z0-9./_\$-]+$ ]] || { echo "ASAHI_REPO is an https URL" >&2; return 1; }
+	fi
 	case "$TARGET" in
 		image) [[ -z "$ESP_DEV$ROOT_DEV$LUKS_DEV$EFI_DISK$EFI_PART$CHAIN_ENTRIES" ]] || { echo "ESP_DEV, ROOT_DEV, LUKS_DEV, EFI_DISK, EFI_PART and CHAIN_ENTRIES are for TARGET=disk" >&2; return 1; } ;;
 		disk)
@@ -128,6 +148,7 @@ init_command() { if [[ "$EDITION" == try ]]; then echo "bxos init --defaults --e
 # where the build went, for the last log line
 target_name() { if [[ "$TARGET" == image ]]; then echo "$img"; else echo "$ROOT_DEV (boot $ESP_DEV)"; fi; }
 phases=("$@"); [[ ${#phases[@]} -gt 0 ]] || phases=(base install skel finish)
+[[ $# -gt 0 || "$EDITION" != mac ]] || phases+=(package)
 
 # The fixed layout: a 4 GiB ESP (kernels, and the kernels kept for snapshot boot entries) and btrfs for the rest. No udev in a container,
 # so each partition gets its own loop device at its offset.
@@ -154,6 +175,25 @@ mount_all() {
 	mount -o $o,subvol=@snapshots "$P2" "$mnt/.snapshots"
 	mount -t vfat -o fmask=0077,dmask=0077 "$P1" "$mnt/boot"
 }
+# asahi_section CONF: Asahi Alarm's repository in a pacman.conf, before [core] as Asahi Alarm asks, so its kernel and boot packages win
+asahi_section() {
+	local conf=$1 tmp r
+	grep -q '^\[asahi-alarm\]' "$conf" && return 0
+	tmp=$(mktemp)
+	awk -v repo="$ASAHI_REPO" '/^\[core\]/ && !done { print "[asahi-alarm]"; print "Server = " repo; print ""; done = 1 } { print }' "$conf" > "$tmp"
+	r=$?; grep -q '^\[asahi-alarm\]' "$tmp" || r=1
+	(( r == 0 )) && cat "$tmp" > "$conf"
+	rm -f "$tmp"
+	(( r == 0 )) || { echo "base: $conf has no [core] section to put [asahi-alarm] before" >&2; return 1; }
+}
+# trust_asahi_key [GPGDIR]: the Asahi Alarm key from src/resources/keys, trusted only when its fingerprint is ASAHI_KEY
+trust_asahi_key() {
+	local dir=${1:-/etc/pacman.d/gnupg} asc="$SRC/src/resources/keys/asahi-alarm.asc" fpr
+	fpr=$(tr -d '[:space:]' < "$SRC/src/resources/keys/asahi-alarm.fpr" 2>/dev/null) || fpr=""
+	[[ -s "$asc" && "$fpr" == "$ASAHI_KEY" ]] || { echo "the Asahi Alarm key in src/resources/keys is not $ASAHI_KEY" >&2; return 1; }
+	pacman-key --gpgdir "$dir" --add "$asc" >/dev/null 2>&1 && pacman-key --gpgdir "$dir" --lsign-key "$ASAHI_KEY" >/dev/null 2>&1 \
+		|| { echo "the Asahi Alarm key $ASAHI_KEY could not be trusted" >&2; return 1; }
+}
 host_setup() {
 	if [[ "${OFFLINE:-0}" == 1 ]]; then
 		# the offline install: the live ISO carries these tools, and there may be no network to fetch them
@@ -165,6 +205,11 @@ host_setup() {
 	if [[ -f "$CA_FILE" ]]; then cp "$CA_FILE" /etc/ca-certificates/trust-source/anchors/build-proxy.crt && update-ca-trust; fi
 	echo "Server = $MIRROR" > /etc/pacman.d/mirrorlist
 	pac_retry pacman -Syy --noconfirm --needed arch-install-scripts btrfs-progs dosfstools mtools util-linux rsync >/dev/null
+	# the Mac image: pacstrap checks Asahi Alarm's packages with this keyring, and the package phase zips
+	if [[ "$EDITION" == mac ]]; then
+		trust_asahi_key || exit 1
+		pac_retry pacman -S --noconfirm --needed zip jq >/dev/null
+	fi
 }
 CA_FILE=${CA:-/ca.crt}
 # chroot_run CMD...: a command in the image, with the build's proxy settings
@@ -222,10 +267,12 @@ phase_base() {
 	mount_all
 	# a stock pacman.conf: the container's own one has NoExtract lines that would leave locales and docs out of the image
 	sed '/^NoExtract/d' /etc/pacman.conf > /tmp/pacman.conf
+	local extra=()
+	if [[ "$EDITION" == mac ]]; then asahi_section /tmp/pacman.conf || return 1; extra=("${MAC_PKGS[@]}"); fi
 	# downloads through a proxy can drop; the package cache keeps what arrived, so a retry picks up where it stopped
 	local try
 	for try in 1 2 3 4 5; do
-		pacstrap -C /tmp/pacman.conf -K "$mnt" base "$KEYRING-keyring" "$KERNEL" btrfs-progs limine snapper sudo networkmanager base-devel git rsync > "$OUT/pacstrap.log" 2>&1 && break
+		pacstrap -C /tmp/pacman.conf -K "$mnt" base "$KEYRING-keyring" "$KERNEL" btrfs-progs limine snapper sudo networkmanager base-devel git rsync ${extra[@]+"${extra[@]}"} > "$OUT/pacstrap.log" 2>&1 && break
 		echo "base: pacstrap try $try failed: $(grep -m1 -i error "$OUT/pacstrap.log")"; [[ $try == 5 ]] && return 1; sleep 5
 	done
 	install -m 644 /tmp/pacman.conf "$mnt/etc/pacman.conf"
@@ -364,13 +411,16 @@ limine_conf() {
 	    //Linux
 	    protocol: linux
 	    path: boot():/$KERNEL_FILE
-	    cmdline: root=UUID=$u rootflags=subvol=@ rw quiet console=ttyS0 console=tty1${KERNEL_OPTIONS:+ $KERNEL_OPTIONS}
-	    module_path: boot():/initramfs-linux.img
+	    cmdline: root=UUID=$u rootflags=subvol=@ rw quiet$(console_options)${KERNEL_OPTIONS:+ $KERNEL_OPTIONS}
+	    module_path: boot():/$INITRAMFS_FILE
 
 	    //Snapshots
 	C
 	chain_entries >> "$mnt/boot/limine.conf"
 }
+
+# console_options: the serial console for VMs; a Mac has no ttyS0 (and U-Boot hands Limine the device tree, so no dtb_path either)
+console_options() { [[ "$EDITION" == mac ]] || echo " console=ttyS0 console=tty1"; }
 
 # boot_look: the menu's timing. An image keeps a short visible menu; a disk install with no other system hides it (Limine's quiet mode:
 # any key during the 2 seconds shows it, for the snapshots); with another system the menu shows for 5 seconds (Limine CONFIG.md, read
@@ -609,6 +659,25 @@ phase_skel() {
 	if [[ -n "$left" ]]; then echo "skel: these still name $BUILD_USER:"; echo "$left"; [[ "${ALLOW_LEFTOVERS:-0}" == 1 ]] || return 1; fi
 }
 
+# mac_boot (EDITION=mac, in finish): no GRUB; the asahi initramfs hook; m1n1/boot.bin on the ESP (m1n1 stage 2, the device trees,
+# U-Boot; update-m1n1's pacman hook keeps it current); Asahi's own first-boot.service masked (it rewrites fstab for /boot/efi and runs
+# update-grub); ours enabled; the pacman keyring and any SSH host keys removed, so each Mac makes its own on the first boot
+mac_boot() {
+	[[ "$EDITION" == mac ]] || return 0
+	if compgen -G "$mnt/var/lib/pacman/local/grub-[0-9]*" >/dev/null; then echo "finish: grub is installed; the Mac image boots with Limine only" >&2; return 1; fi
+	grep -q '^HOOKS=(base asahi ' "$mnt/etc/mkinitcpio.conf" || sed -i 's/^HOOKS=(base /HOOKS=(base asahi /' "$mnt/etc/mkinitcpio.conf" || return 1
+	grep -q '^HOOKS=(base asahi ' "$mnt/etc/mkinitcpio.conf" || { echo "finish: mkinitcpio.conf has no HOOKS=(base ...) line for the asahi hook" >&2; return 1; }
+	install -d "$mnt/boot/m1n1" || return 1
+	chroot_run update-m1n1 /boot/m1n1/boot.bin > "$OUT/update-m1n1.log" 2>&1 || { echo "finish: update-m1n1 failed (see $OUT/update-m1n1.log)" >&2; return 1; }
+	[[ -s "$mnt/boot/m1n1/boot.bin" ]] || { echo "finish: no m1n1/boot.bin on the boot partition" >&2; return 1; }
+	ln -sfn /dev/null "$mnt/etc/systemd/system/first-boot.service" || return 1
+	[[ -f "$mnt/usr/lib/systemd/system/bxos-mac-first-boot.service" ]] || { echo "finish: bxos-full-os has no bxos-mac-first-boot.service" >&2; return 1; }
+	chroot_run systemctl enable bxos-mac-first-boot.service >/dev/null 2>&1 || { echo "finish: bxos-mac-first-boot.service could not be enabled" >&2; return 1; }
+	chroot_run gpgconf --homedir /etc/pacman.d/gnupg --kill all >/dev/null 2>&1 || true
+	rm -rf "$mnt/etc/pacman.d/gnupg"
+	rm -f "$mnt"/etc/ssh/ssh_host_*key "$mnt"/etc/ssh/ssh_host_*key.pub
+	echo "finish: Mac boot chain (m1n1, U-Boot, Limine, $KERNEL), Asahi's first-boot.service masked, keyring left for the first boot"
+}
 phase_finish() {
 	log "finish: build user out, first boot in, bootloader"
 	attach; mount_all
@@ -626,10 +695,11 @@ phase_finish() {
 	if [[ "$DEBUG" == 1 ]]; then chroot_run passwd -d root >/dev/null; echo "finish: DEBUG image, root has no password"; else chroot_run passwd -l root >/dev/null; fi
 	chroot_run pacman -Scc --noconfirm >/dev/null 2>&1 || true
 	boot_crypto || return 1
+	mac_boot || return 1
 	# autodetect would only keep the modules of the build machine; the first image boots on any VM (later kernels detect on the VM).
 	# -S is ignored with -P (presets), so the kernel and image are named
 	local kver; kver=$(ls "$mnt/usr/lib/modules" | head -1)
-	chroot_run mkinitcpio -k "$kver" -g /boot/initramfs-linux.img -S autodetect > "$OUT/mkinitcpio.log" 2>&1 || { echo "finish: mkinitcpio failed (see $OUT/mkinitcpio.log)" >&2; return 1; }
+	chroot_run mkinitcpio -k "$kver" -g "/boot/$INITRAMFS_FILE" -S autodetect > "$OUT/mkinitcpio.log" 2>&1 || { echo "finish: mkinitcpio failed (see $OUT/mkinitcpio.log)" >&2; return 1; }
 	rm -f "$mnt"/etc/machine-id; touch "$mnt/etc/machine-id"
 	install -D -m 644 "$mnt/usr/share/limine/$EFI_FILE" "$mnt/boot/EFI/BOOT/$EFI_FILE"
 	efi_entry || return 1
@@ -647,7 +717,7 @@ phase_finish() {
 	When = PostTransaction
 	Exec = /usr/bin/install -D -m 644 /usr/share/limine/$EFI_FILE /boot/EFI/BOOT/$EFI_FILE
 	H
-	[[ -s "$mnt/boot/$KERNEL_FILE" && -s "$mnt/boot/initramfs-linux.img" ]] || { echo "finish: no kernel or initramfs on the boot partition" >&2; return 1; }
+	[[ -s "$mnt/boot/$KERNEL_FILE" && -s "$mnt/boot/$INITRAMFS_FILE" ]] || { echo "finish: no kernel or initramfs on the boot partition" >&2; return 1; }
 	rm -f "$mnt/etc/makepkg.conf.d/90-bxos-image.conf"
 	echo "finish: $(df -h "$mnt" | tail -1 | awk '{print $3}') used"
 	size_report || return 1
@@ -735,6 +805,53 @@ phase_screens() {
 	echo "screens: first boot answers itself (a CI image for screenshots; never publish it)"
 }
 
+# image_channel: beta for a snapshot image (X.Y.Z-snapshot), stable for a release (try/factory/plan.sh names them the same way)
+image_channel() { if [[ "$IMAGE" == *-snapshot ]]; then echo beta; else echo stable; fi; }
+# package_list: name version repository for every installed package, sorted; the repository from the sync databases, "local" for
+# what the build made itself (AUR builds, bxos-full-os)
+package_list() {
+	local sl q
+	sl=$(chroot_run pacman -Sl) || return 1
+	q=$(chroot_run pacman -Q) || return 1
+	awk 'NR == FNR { repo[$2] = $1; next } { print $1, $2, ($1 in repo ? repo[$1] : "local") }' <(printf '%s\n' "$sl") <(printf '%s\n' "$q") | LC_ALL=C sort
+}
+# shrink_root FILE: the root btrfs shrunk to its smallest size plus room for the first boot (MAC_ROOT_ROOM_MB, default 1024), then the
+# partition's first bytes up to that size copied to FILE. Asahi's installer writes FILE to a bigger partition; the first boot grows it.
+shrink_root() {
+	local file=$1 min size room=$(( ${MAC_ROOT_ROOM_MB:-1024} * 1048576 )) try
+	mount -o compress=zstd,noatime "$P2" "$mnt" || return 1
+	for try in 1 2 3 4; do
+		min=$(btrfs inspect-internal min-dev-size "$mnt" | awk '{print $1}') || min=""
+		[[ "$min" =~ ^[0-9]+$ ]] || { umount "$mnt"; echo "package: btrfs could not say its smallest size" >&2; return 1; }
+		size=$(( (min + room * try + 1048575) / 1048576 * 1048576 ))
+		btrfs filesystem resize "$size" "$mnt" >/dev/null 2>&1 && break
+		(( try < 4 )) || { umount "$mnt"; echo "package: btrfs would not shrink to $size bytes" >&2; return 1; }
+	done
+	sync; umount "$mnt" || return 1
+	dd if="$P2" of="$file" bs=1M count=$(( size / 1048576 )) conv=sparse status=none || return 1
+	echo "package: root.img $(( size / 1048576 )) MiB (btrfs needs $(( min / 1048576 )) MiB)"
+}
+# phase_package (EDITION=mac, after finish): the release checks on the finished system, then the package for Asahi's installer in
+# $OUT/mac (try/factory/mac-package.sh, COMMAND-CONTRACT 13.98): the ESP as a tree, the root shrunk to root.img, installer_data.json,
+# IMAGE, PACKAGES and BUILD
+phase_package() {
+	[[ "$EDITION" == mac ]] || { echo "package: only for EDITION=mac" >&2; return 1; }
+	log "package: release checks, then the Mac package in $OUT/mac"
+	attach; mount_all
+	local pk="$SRC/try/factory/mac-package.sh" stage="$OUT/mac-stage" root_uuid esp_uuid
+	root_uuid=$(blkid -s UUID -o value "$P2"); esp_uuid=$(blkid -s UUID -o value "$P1")
+	[[ "$(blkid -s TYPE -o value "$P2")" == btrfs ]] || { echo "package: the root is not plain btrfs" >&2; return 1; }
+	rm -rf "$stage" "$OUT/mac"; mkdir -p "$stage/esp" "$OUT/mac"
+	package_list > "$stage/PACKAGES" || { echo "package: pacman could not list the packages" >&2; return 1; }
+	ROOT_UUID=$root_uuid ESP_UUID=$esp_uuid PACKAGES="$stage/PACKAGES" bash "$pk" check "$mnt" "$mnt/boot" || return 1
+	cp -r "$mnt/boot/." "$stage/esp/" || return 1
+	release; attach
+	shrink_root "$stage/root.img" || return 1
+	IMAGE=$IMAGE CHANNEL=$(image_channel) COMMIT=$IMAGE_COMMIT BUILT=$IMAGE_BUILT ESP_UUID=$esp_uuid PACKAGES="$stage/PACKAGES" \
+		bash "$pk" pack "$stage/esp" "$stage/root.img" "$OUT/mac" || return 1
+	rm -rf "$stage"
+	ls -l "$OUT/mac"
+}
 # release: stops what the chroot left running (gpg-agent from pacman-key), flushes and unmounts, then frees this build's loop devices
 release() {
 	if mountpoint -q "$mnt"; then
@@ -750,7 +867,7 @@ release() {
 check_inputs || exit 2
 host_setup
 for p in "${phases[@]}"; do
-	case "$p" in base | copy | install | skel | finish | screens) "phase_$p" ;; *) echo "unknown phase: $p" >&2; exit 2 ;; esac
+	case "$p" in base | copy | install | skel | finish | screens | package) "phase_$p" ;; *) echo "unknown phase: $p" >&2; exit 2 ;; esac
 	release
 done
 log "done: $(target_name)"

@@ -26,6 +26,14 @@ for bad in BXOS_IMAGE_BUILD=x BXOS_IMAGE_BUILT=yesterday BXOS_IMAGE_COMMIT=nothe
 	[[ "$(build BXOS_EDITION=try BXOS_IMAGE=1.0.0 BXOS_SNAPSHOT=2026-12-01 "$bad")" != 0 ]] || fail "a bad build identity is refused: $bad"
 done
 [[ "$(build BXOS_EDITION=iso BXOS_IMAGE=2027.1.2 BXOS_SNAPSHOT=2027-01-01 BXOS_ARCH=aarch64)" == 0 ]] && jq -e '.edition == "iso" and .arch == "aarch64"' "$marker" >/dev/null || fail 'iso on aarch64'
+# the mac edition (aarch64 only) adds the Mac first boot: the script and its unit, once, before the first boot screen
+[[ "$(build BXOS_EDITION=mac BXOS_IMAGE=1.1.0 BXOS_SNAPSHOT=2027-01-01 BXOS_ARCH=aarch64)" == 0 ]] && jq -e '.edition == "mac" and .arch == "aarch64"' "$marker" >/dev/null || fail 'mac on aarch64'
+cmp -s "$tmp/pkg/usr/lib/bxos/bxos-mac-first-boot" "$root/packaging/bxos-full-os/bxos-mac-first-boot" && [[ -x "$tmp/pkg/usr/lib/bxos/bxos-mac-first-boot" ]] || fail 'the Mac first boot script is installed'
+u="$tmp/pkg/usr/lib/systemd/system/bxos-mac-first-boot.service"
+grep -qx 'ExecStart=/usr/lib/bxos/bxos-mac-first-boot' "$u" && grep -qx 'ConditionPathExists=!/var/lib/bxos/mac-first-boot.done' "$u" && grep -qx 'Type=oneshot' "$u" \
+	&& grep -q '^Before=bxos-first-boot.service' "$u" && grep -qx 'WantedBy=multi-user.target' "$u" || fail "the Mac first boot unit: $(cat "$u" 2>/dev/null)"
+[[ "$(build BXOS_EDITION=mac BXOS_IMAGE=1.1.0 BXOS_SNAPSHOT=2027-01-01 BXOS_ARCH=x86_64)" != 0 ]] || fail 'the mac edition is refused on x86_64'
+[[ "$(build BXOS_EDITION=try BXOS_IMAGE=1.1.0 BXOS_SNAPSHOT=2027-01-01 BXOS_ARCH=aarch64)" == 0 && ! -e "$tmp/pkg/usr/lib/systemd/system/bxos-mac-first-boot.service" ]] || fail 'only the mac edition has the Mac first boot'
 [[ "$(build BXOS_EDITION=usb BXOS_IMAGE=2026.12.1 BXOS_SNAPSHOT=2026-12-01)" != 0 ]] || fail 'an unknown edition is refused'
 [[ "$(build BXOS_EDITION=try BXOS_IMAGE=latest BXOS_SNAPSHOT=2026-12-01)" != 0 ]] || fail 'a bad image version is refused'
 [[ "$(build BXOS_EDITION=try BXOS_IMAGE=2026.12.1 BXOS_SNAPSHOT=december)" != 0 ]] || fail 'a bad snapshot date is refused'
