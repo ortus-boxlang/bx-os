@@ -1,7 +1,7 @@
 ---
 title: Calendar and reminders
 order: 5
-summary: Your calendars on this machine, an agenda in the terminal and in the Clock panel, and reminders that pop up when it is time.
+summary: Your calendars on this machine, an agenda in the terminal and in the Date and time panel, and reminders that pop up when it is time.
 ---
 
 # Calendar and reminders
@@ -24,7 +24,7 @@ flowchart LR
   A["Google or iCal calendar"] --> B["vdirsyncer sync"]
   B --> C["Local .ics files"]
   C --> D["bxos calendar agenda"]
-  C --> E["Clock panel"]
+  C --> E["Date and time panel"]
   S["Scheduler: calendar-sync"] --> B
 ```
 
@@ -61,21 +61,17 @@ bxos remind clear --yes                         # forget all of them
 
 ![bxos remind list](../../assets/screenshots/remind-list.webp)
 
-## See it in the Clock panel
+## See it in the Date and time panel
 
-The Clock panel has two tabs, **Clocks** and **Reminders**.
+Click the clock in the bar. **Overview** shows the month and today's agenda; **Reminders** holds your reminders. See [Clock, weather and time zones](../desktop/clock.md) for the other tabs.
 
-![The Clock panel with the Clocks tab](../../assets/screenshots/clock-clocks.webp)
-
-On **Clocks**, under the world clocks, you see today's and tomorrow's events and the next three reminders, with **New** and **All** to jump to the Reminders tab. A reminder whose time has come is highlighted; its check button marks it done.
-
-On **Reminders**, type what to be reminded about, pick a time (in 10 min, in 1 h, tonight 20:00, tomorrow 09:00, or **at…** for a time such as 14:30) and press Enter or **Add reminder**. "Tonight" hides itself after 20:00. Each reminder has a check button (done) and a cross (remove). **Clear all** asks twice before it forgets them.
+On **Reminders**, type what to be reminded about, pick a time (in 10 min, in 1 h, tonight 20:00, tomorrow 09:00, or **at…** for a time such as 14:30) and press Enter or **Add reminder**. "Tonight" hides itself after 20:00. Each reminder has **Done** and **Remove**. **Clear all** asks twice before it forgets them.
 
 <video src="../../assets/clips/reminders.webm" poster="../../assets/screenshots/clock-reminders.webp" autoplay loop muted playsinline width="100%"></video>
 
 ![The Reminders tab](../../assets/screenshots/clock-reminders.webp)
 
-The key `Super+Ctrl+R` opens the Clock panel on the Reminders tab. Boxy can add, finish, remove and clear reminders too; finishing, removing and clearing ask for your approval first.
+The key `Super+Ctrl+R` opens the Date and time panel on the Reminders tab. Boxy can add, finish, remove and clear reminders too; finishing, removing and clearing ask for your approval first.
 
 ## Keep it up to date
 
