@@ -534,7 +534,7 @@ A function named like a BoxLang built-in function, for example `find`, can be re
 **Release 2: everywhere else in BxOS**
 
 7. Commands, timed tasks, menu rows, themes and translations. **Built.**
-8. Control Center page and System panel tab.
+8. Control Center page and System panel tab. **Built.**
 9. Test helpers, and an assistant skill that writes plugins.
 
 **Later**

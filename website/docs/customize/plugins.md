@@ -10,7 +10,26 @@ A plugin adds something to BxOS: a widget on the bar, a panel, or an answer to a
 
 ![The to-do example plugin: a count on the bar and a list in a panel](../../assets/screenshots/plugin-todo.webp)
 
-## Try it
+## In the bar
+
+Click the System icon in the bar and open the **Plugins** tab. Everything is there, without a terminal:
+
+![The Plugins tab: a card for each plugin with its switch, and a field to add one](../../assets/screenshots/plugins-tab.webp)
+
+- **Add** gets a plugin from `owner/repository` or a git address, checks its code and shows you the result. Nothing runs before you say so.
+- The **switch** turns a plugin on or off. A plugin whose review you have not seen shows it first.
+- **Review** appears when a new version is ready. You see what changed for you, such as a new website, before it is updated.
+- **Log** appears when BxOS stopped a plugin, and **Why** when the review blocked it.
+- The **gear** has its settings, its log and Remove. An access key goes into your keyring.
+- **Plugin checks** at the bottom decides whether Boxy reads the code, and with which model.
+
+![A review: Boxy says no, what would leave the computer, and why](../../assets/screenshots/plugins-review.webp)
+
+A plugin that the review calls dangerous cannot be turned on here.
+
+The [Control Center](../desktop/control-center.md) has the same as a page: `bxos tui plugins`.
+
+## In a terminal
 
 ```bash
 bxos plugins add owner/repository --yes     # get it; its code is not run
@@ -66,9 +85,12 @@ BxOS never changes from one profile to the other by itself. When the model does 
 |---|---|
 | See what is installed and whether it runs | `bxos plugins` |
 | See what one contains and may use | `bxos plugins show NAME` |
+| See what it wrote, and why it stopped | `bxos plugins log NAME` |
 | Change a setting | `bxos plugins settings NAME KEY VALUE --yes` |
 | See its commands, then run one | `bxos plugins run NAME`, then `bxos plugins run NAME COMMAND` |
-| See what is new, then update | `bxos plugins update`, then `bxos plugins update --yes` |
+| Set everything back to its default (not the secrets) | `bxos plugins settings NAME --reset --yes` |
+| Look for new versions | `bxos plugins update --check` |
+| Read what changes, then update | `bxos plugins update`, then `bxos plugins update --yes` |
 | Turn one off | `bxos plugins disable NAME --yes` |
 | Remove one | `bxos plugins remove NAME --yes` (add `--settings` to forget its settings too) |
 

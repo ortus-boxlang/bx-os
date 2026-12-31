@@ -55,6 +55,7 @@ ICONS = [
 	('bxos-about', 'info', 'control', 'apps', 'About', 'the About launcher'),
 	('bxos-boxlang', 'cube', 'develop', 'apps', 'BoxLang', 'the BoxLang page'),
 	('bxos-modules', 'stack', 'develop', 'apps', 'BoxLang modules', 'the BoxLang modules page'),
+	('bxos-plugins', 'puzzle-piece', 'system', 'apps', 'Plugins', 'the Plugins page (BxOS plugins)'),
 	('bxos-servers', 'globe', 'develop', 'apps', 'Servers', 'the Servers page'),
 	('bxos-tasks', 'list-checks', 'system', 'apps', 'Tasks', 'the Tasks page'),
 	('bxos-ai', 'cpu', 'develop', 'apps', 'AI', 'the AI page (local models)'),

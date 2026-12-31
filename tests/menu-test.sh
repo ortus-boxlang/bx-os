@@ -106,13 +106,13 @@ rm -f "$FAKE/n" "$FAKE/spawn.log"; printf '3\n2\n0\n0\n6\n%s\n' "$EXIT" > "$FAKE
 # ---- Control Center (13): entry 0 opens the whole thing, entry 12 is Databases solo; both open in a terminal, detached ----
 play "$CC" 0 "$EXIT"; wait_for "$FAKE/terminal.log" || fail 'the Control Center entry did not open a terminal'
 grep -q "terminal -e $tmp/self tui$" "$FAKE/terminal.log" || fail "control center: $(cat "$FAKE/terminal.log")"
-play "$CC" 20 "$EXIT"; wait_for "$FAKE/terminal.log" || fail 'a page entry did not open a terminal'
+play "$CC" 21 "$EXIT"; wait_for "$FAKE/terminal.log" || fail 'a page entry did not open a terminal'
 grep -q "terminal -e $tmp/self tui databases$" "$FAKE/terminal.log" || fail "databases solo: $(cat "$FAKE/terminal.log")"
 mkdir -p "$tmp/fp-yes" "$tmp/fp-none"
 printf '#!/bin/sh\necho "found 1 devices"\necho "Fingerprints for user $1 on Goodix MOC Fingerprint Sensor (press):"\n' > "$tmp/fp-yes/fprintd-list"
 printf '#!/bin/sh\necho "No devices available"\n' > "$tmp/fp-none/fprintd-list"; chmod +x "$tmp/fp-yes/fprintd-list" "$tmp/fp-none/fprintd-list"
-PATH="$tmp/fp-yes:$PATH" run "$binary" menu items --json | jq -e '[.data.menu[] | select(.label == "Control Center") | .children[] | .argv[1]] | length == 32' >/dev/null || fail 'Control Center lists the top entry and the 31 pages (a reader found)'
-PATH="$tmp/fp-none:$PATH" run "$binary" menu items --json | jq -e '[.data.menu[] | select(.label == "Control Center") | .children[] | .argv[1]] | length == 31' >/dev/null || fail 'Control Center leaves the Fingerprint page out when no reader is found'
+PATH="$tmp/fp-yes:$PATH" run "$binary" menu items --json | jq -e '[.data.menu[] | select(.label == "Control Center") | .children[] | .argv[1]] | length == 33' >/dev/null || fail 'Control Center lists the top entry and the 32 pages (a reader found)'
+PATH="$tmp/fp-none:$PATH" run "$binary" menu items --json | jq -e '[.data.menu[] | select(.label == "Control Center") | .children[] | .argv[1]] | length == 32' >/dev/null || fail 'Control Center leaves the Fingerprint page out when no reader is found'
 
 # ---- a provider that cannot take typed text (Wofi) opens a terminal that asks the same questions ----
 printf '#!/usr/bin/env bash\ncat > /dev/null\nn=$(( $(cat "$FAKE/n" 2>/dev/null || echo 0) + 1 )); echo $n > "$FAKE/n"\nsed -n "${n}p" "$FAKE/answers"\n' > "$tmp/bin/wofi"; chmod +x "$tmp/bin/wofi"

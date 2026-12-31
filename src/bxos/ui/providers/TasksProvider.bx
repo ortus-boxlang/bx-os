@@ -3,6 +3,7 @@
  * Each row: whether the last run went well (✓ ok, ! needs attention, ✗ failed, · never ran, ‖ paused), the task, its group, when it runs,
  * the next run and the trend of its recent runs. Enter shows the task (stats, trend, recent runs and the last output), r runs it now,
  * p pauses or resumes it, g pauses or resumes its whole group, a adds a task (asks the name, when and command), x removes it.
+ * The timed tasks of plugins are listed too, but belong to their plugin: they can be looked at here, not run, paused or removed.
  * When the scheduler is not installed the first row says so, and Enter installs it (its plan first).
  */
 class extends="bxos.ui.BaseUi" {
@@ -79,6 +80,8 @@ class extends="bxos.ui.BaseUi" {
 	function detail( r ) {
 		if ( r.kind == "service" )
 			return [ "The scheduler is " & r.service & ".", "Enter installs it: the BoxLang service, the update check, backups and the BoxLang check as tasks." ];
+		if ( r.kind == "plugin" )
+			return [ r.name & " belongs to the plugin " & r.plugin & ". Turn the plugin off to stop it: bxos plugins disable " & r.plugin, len( r.last_run ) ? "Last run " & replace( r.last_run, "T", " " ) & ": " & ( len( r.problem ) ? r.problem : "ok" ) & "." : "It has not run yet." ];
 		var s = r.stats;
 		var lines = [ r.name & ": " & r.command_text ];
 		lines.append( s.runs ? s.runs & " runs, " & s.failures & " failed, " & s.success_rate & "% ok, " & numberFormat( s.avg_ms / 1000, "0.0" ) & " s on average. Last: " & r.last_status & " " & replace( r.last_run, "T", " " ) & "." : "It has not run yet. r runs it now." );
@@ -100,6 +103,8 @@ class extends="bxos.ui.BaseUi" {
 				run  : function( r ) {
 					if ( r.kind == "service" )
 						return { action: "cli", title: "Install the scheduler", args: [ "scheduler", "install" ] };
+					if ( r.kind == "plugin" )
+						return { action: "show", title: "Log of " & r.plugin, args: [ "plugins", "log", r.plugin ] };
 					return { action: "show", title: r.name, args: [ "scheduler", "show", r.name ] };
 				}
 			},
@@ -107,21 +112,21 @@ class extends="bxos.ui.BaseUi" {
 				key  : "r",
 				label: "run now",
 				run  : function( r ) {
-					return r.kind == "service" ? {} : { action: "show", title: "Run " & r.name, args: [ "scheduler", "run", r.name ] };
+					return r.kind != "task" ? {} : { action: "show", title: "Run " & r.name, args: [ "scheduler", "run", r.name ] };
 				}
 			},
 			{
 				key  : "p",
 				label: "pause",
 				run  : function( r ) {
-					return r.kind == "service" ? {} : { action: "show", title: ( r.enabled ? "Pause " : "Resume " ) & r.name, args: [ "scheduler", r.enabled ? "disable" : "enable", r.name ] };
+					return r.kind != "task" ? {} : { action: "show", title: ( r.enabled ? "Pause " : "Resume " ) & r.name, args: [ "scheduler", r.enabled ? "disable" : "enable", r.name ] };
 				}
 			},
 			{
 				key  : "g",
 				label: "group",
 				run  : function( r ) {
-					return r.kind == "service" || !len( r.group ) ? {} : { action: "show", title: ( r.enabled ? "Pause the group " : "Resume the group " ) & r.group, args: [ "scheduler", r.enabled ? "pause" : "resume", r.group ] };
+					return r.kind != "task" || !len( r.group ) ? {} : { action: "show", title: ( r.enabled ? "Pause the group " : "Resume the group " ) & r.group, args: [ "scheduler", r.enabled ? "pause" : "resume", r.group ] };
 				}
 			},
 			{
@@ -159,7 +164,7 @@ class extends="bxos.ui.BaseUi" {
 				key  : "x",
 				label: "remove",
 				run  : function( r ) {
-					return r.kind == "service" || ( r.builtin ?: false ) ? {} : { action: "cli", title: "Remove " & r.name, args: [ "scheduler", "remove", r.name ] };
+					return r.kind != "task" || ( r.builtin ?: false ) ? {} : { action: "cli", title: "Remove " & r.name, args: [ "scheduler", "remove", r.name ] };
 				}
 			}
 		];
@@ -185,7 +190,7 @@ class extends="bxos.ui.BaseUi" {
 	 *
 	 * A service row comes first when the scheduler is not active. Each task row gets a kind, a status mark, its next run text and the sparkline of its recent runs.
 	 *
-	 * @param data The scheduler data: a struct with service (its state) and tasks (an array).
+	 * @param data The scheduler data: a struct with service (its state), tasks (an array) and plugin_tasks (an array, optional).
 	 * @param today Today's date as "yyyy-MM-dd", for the next run text.
 	 *
 	 * @return An array of row structs.
@@ -204,6 +209,14 @@ class extends="bxos.ui.BaseUi" {
 			r.next = ( t.enabled ?: true ) ? shortTime( t.next_run ?: "", arguments.today ) : "paused";
 			r.trend = t.stats.runs ? sc.sparkline( t.stats.trend ).bars : "";
 			rows.append( r );
+		}
+		for ( var ofPlugin in arguments.data.plugin_tasks ?: [] ) {
+			var row = duplicate( ofPlugin );
+			row.kind = "plugin";
+			row.mark = row.last_status == "ok" ? "✓" : ( row.last_status == "never" ? "·" : "✗" );
+			row.next = shortTime( row.next_run, arguments.today );
+			row.trend = row.problem;
+			rows.append( row );
 		}
 		return rows;
 	}
@@ -242,6 +255,6 @@ class extends="bxos.ui.BaseUi" {
 				total += x.ms;
 			return { name: name, group: group, when: when, enabled: status != "paused", next_run: next, last_status: status == "paused" ? "ok" : status, last_run: "2026-11-22T09:40:00", builtin: builtin, command_text: "bxos " & name, stats: { runs: trend.len(), failures: fails, success_rate: trend.len() ? round( ( trend.len() - fails ) * 100 / trend.len() ) : 0, avg_ms: trend.len() ? round( total / trend.len() ) : 0, trend: trend } };
 		};
-		return { service: "active", tasks: [ task( "photos-to-nas", "sync", "daily 23:00", "2026-11-22T23:00:00", "failed", runs( [ [ 41000, "ok" ], [ 38000, "ok" ], [ 52000, "ok" ], [ 3000, "failed" ], [ 2000, "failed" ] ] ), false ), task( "calendar-sync", "sync", "every 10 minutes", "2026-11-22T10:20:00", "ok", runs( [ [ 900, "ok" ], [ 1200, "ok" ], [ 800, "ok" ], [ 1500, "ok" ], [ 1100, "ok" ], [ 950, "ok" ], [ 1000, "ok" ], [ 1300, "ok" ] ] ), false ), task( "backup-data", "backups", "daily 02:30", "2026-11-23T02:30:00", "ok", runs( [ [ 182000, "ok" ], [ 175000, "ok" ], [ 240000, "ok" ], [ 168000, "ok" ] ] ), true ), task( "update-check", "system", "daily 11:47", "2026-11-22T11:47:00", "attention", runs( [ [ 4200, "ok" ], [ 3900, "ok" ], [ 5100, "attention" ] ] ), true ), task( "boxlang-check", "boxlang", "daily 10:13", "2026-11-22T10:13:00", "ok", runs( [ [ 6800, "ok" ], [ 7100, "ok" ] ] ), true ), task( "tidy-downloads", "mine", "weekly sun 10:00", "", "paused", runs( [ [ 300, "ok" ] ] ), false ) ] };
+		return { service: "active", tasks: [ task( "photos-to-nas", "sync", "daily 23:00", "2026-11-22T23:00:00", "failed", runs( [ [ 41000, "ok" ], [ 38000, "ok" ], [ 52000, "ok" ], [ 3000, "failed" ], [ 2000, "failed" ] ] ), false ), task( "calendar-sync", "sync", "every 10 minutes", "2026-11-22T10:20:00", "ok", runs( [ [ 900, "ok" ], [ 1200, "ok" ], [ 800, "ok" ], [ 1500, "ok" ], [ 1100, "ok" ], [ 950, "ok" ], [ 1000, "ok" ], [ 1300, "ok" ] ] ), false ), task( "backup-data", "backups", "daily 02:30", "2026-11-23T02:30:00", "ok", runs( [ [ 182000, "ok" ], [ 175000, "ok" ], [ 240000, "ok" ], [ 168000, "ok" ] ] ), true ), task( "update-check", "system", "daily 11:47", "2026-11-22T11:47:00", "attention", runs( [ [ 4200, "ok" ], [ 3900, "ok" ], [ 5100, "attention" ] ] ), true ), task( "boxlang-check", "boxlang", "daily 10:13", "2026-11-22T10:13:00", "ok", runs( [ [ 6800, "ok" ], [ 7100, "ok" ] ] ), true ), task( "tidy-downloads", "mine", "weekly sun 10:00", "", "paused", runs( [ [ 300, "ok" ] ] ), false ) ], plugin_tasks: [ { name: "weather:refresh", group: "plugins", plugin: "weather", when: "every 30 minutes", enabled: true, next_run: "2026-11-22T10:30:00", last_run: "2026-11-22T10:00:00", last_status: "ok", problem: "" } ] };
 	}
 }

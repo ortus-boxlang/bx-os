@@ -2676,7 +2676,7 @@ bxos airplay on
 Extensions written in BoxLang: widgets, panels and answers to system events.
 
 ```text
-bxos plugins list | show NAME | add ADDRESS [--yes] | review NAME | checks [--ai=on|off] [--profile=NAME] [--yes] | enable NAME [--force] [--yes] | disable NAME [--yes] | update [NAME] [--yes] | remove NAME [--settings] [--yes] | settings NAME [KEY] [VALUE] [--reset] | run NAME [COMMAND] [WORDS] | new NAME [--folder=FOLDER] [--yes] | develop FOLDER [--wait=SECONDS] [--yes] | validate FOLDER [--json]
+bxos plugins list | show NAME | add ADDRESS [--yes] | review NAME | checks [--ai=on|off] [--profile=NAME] [--yes] | enable NAME [--force] [--yes] | disable NAME [--yes] | update [NAME] [--check] [--yes] | remove NAME [--settings] [--yes] | settings NAME [KEY] [VALUE] [--value=TEXT] [--reset] | log NAME [--lines=N] | run NAME [COMMAND] [WORDS] | new NAME [--folder=FOLDER] [--yes] | develop FOLDER [--wait=SECONDS] [--yes] | validate FOLDER [--json]
 ```
 
 ```bash

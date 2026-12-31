@@ -8,7 +8,7 @@ run() { env HOME="$tmp/home" XDG_DATA_HOME="$tmp/data" BXOS_CONFIG_HOME="$tmp/cf
 apps="$tmp/data/applications"; icon="$tmp/data/icons/hicolor/256x256/apps/bxos.png"
 
 # nothing exists until you ask
-run "$binary" launchers status --json | jq -e '.data.enabled == false and .data.present == 0 and .data.total == 34' >/dev/null || fail 'status before'
+run "$binary" launchers status --json | jq -e '.data.enabled == false and .data.present == 0 and .data.total == 35' >/dev/null || fail 'status before'
 [[ "$(code "$binary" launchers on)" == 2 ]] || fail 'on without --yes is a plan (exit 2)'
 [[ "$(code "$binary" launchers on --dry-run)" == 0 ]] || fail 'dry run exits 0'
 [[ ! -e "$apps" && ! -e "$icon" ]] || fail 'a plan or dry run wrote files'
@@ -20,7 +20,7 @@ run "$binary" launchers status --json | jq -e '.data.enabled == false and .data.
 printf 'com.mitchellh.ghostty.desktop\n' > "$tmp/cfg/xdg-terminals.list"
 run "$binary" launchers on --dry-run | grep -q "write $apps/bxos-tui-databases.desktop" || fail 'plan names the files'
 [[ "$(code "$binary" launchers on --yes)" == 0 ]] || fail 'on --yes exits 0'
-[[ "$(ls "$apps"/bxos-tui-*.desktop | wc -l)" == 30 ]] || fail 'one entry per page'
+[[ "$(ls "$apps"/bxos-tui-*.desktop | wc -l)" == 31 ]] || fail 'one entry per page'
 f="$apps/bxos-tui-databases.desktop"
 grep -qx 'Name=BxOS Databases' "$f" || fail "name: $(cat "$f")"
 grep -qx 'Icon=bxos' "$f" || fail 'icon name'
@@ -52,8 +52,8 @@ cmp "$icon" "$root/assets/icons/256.png" || fail 'the icon is the embedded one'
 for sz in 16 24 32 48 64 128 256; do cmp "$tmp/data/icons/hicolor/${sz}x${sz}/apps/bxos.png" "$root/assets/icons/$sz.png" || fail "icon size $sz"; done
 cmp "$tmp/data/icons/hicolor/scalable/apps/bxos.svg" "$root/assets/icons/bxos.svg" || fail 'scalable icon'
 run "$binary" launchers status --json | jq -e '.data.icons == 8 and .data.icon == true' >/dev/null || fail 'status counts the icon files'
-run "$binary" launchers status --json | jq -e '.data.enabled and .data.present == 34 and .data.icon and .data.terminal == "ghostty"' >/dev/null || fail 'status after'
-run "$binary" launchers status | grep -q '34 of 34 launchers' || fail 'status text'
+run "$binary" launchers status --json | jq -e '.data.enabled and .data.present == 35 and .data.icon and .data.terminal == "ghostty"' >/dev/null || fail 'status after'
+run "$binary" launchers status | grep -q '35 of 35 launchers' || fail 'status text'
 
 # again: nothing to do
 [[ "$(code "$binary" launchers on --yes)" == 0 ]] || fail 'on twice is fine'
@@ -77,7 +77,7 @@ rm "$icon"
 [[ "$(code "$binary" launchers on --yes)" == 0 ]] || fail 'on again'
 cmp "$icon" "$root/assets/icons/256.png" || fail 'the icon is written again when it is missing'
 [[ "$(code "$binary" remove launchers)" == 2 ]] || fail 'remove launchers without --yes is a plan'
-[[ "$(ls "$apps"/bxos-tui-*.desktop | wc -l)" == 30 ]] || fail 'the plan removed files'
+[[ "$(ls "$apps"/bxos-tui-*.desktop | wc -l)" == 31 ]] || fail 'the plan removed files'
 [[ "$(code "$binary" remove launchers --yes)" == 0 ]] || fail 'remove launchers --yes'
 [[ -z "$(ls "$apps"/bxos-tui-*.desktop 2>/dev/null)" && ! -e "$icon" ]] || fail 'remove launchers left files behind'
 run "$binary" launchers off --yes | grep -q 'No launchers' || fail 'off with nothing there says so'

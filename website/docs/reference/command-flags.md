@@ -368,7 +368,10 @@ Type `value` is written `--flag=VALUE`, `bool` is written bare, and `any` was fo
 | `wifi` | `--out` | value | `wifi.png` | Write the Wi-Fi QR code to this PNG file instead of the terminal |
 | `plugins` | `--force` | bool |  | On enable and update: accept a dangerous result, together with --yes |
 | `plugins` | `--settings` | bool |  | On remove: delete its settings and what it kept too |
+| `plugins` | `--value` | value |  | settings: the new value, for text that starts with a dash or is empty |
 | `plugins` | `--reset` | bool |  | On settings: go back to the default |
+| `plugins` | `--check` | bool |  | On update: only look for new versions |
+| `plugins` | `--lines` | value |  | On log: how many lines, the newest ones |
 | `plugins` | `--ai` | value |  | On checks: on or off, whether Boxy reads the code |
 | `plugins` | `--profile` | value |  | On checks: bxos or boxy-cloud, the model Boxy uses |
 | `plugins` | `--folder` | value |  | On new: where to write it |

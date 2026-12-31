@@ -131,6 +131,16 @@ assert "bxos-plugin-weather-bar" in bar["widget"], bar["widget"].keys()
 P
 grep -q 'config-reload' "$CALLS" || fail 'the shell read the bar again'
 
+# ---- what the screens read ----
+json '.data.plugins[] | select(.name == "weather") | (.adds | test("^widget, panel, 2 commands, 4 tasks, menu rows, theme")) and .review == "careful" and .accepted and .hasSettings and .available == {} and .icon == "puzzle" and .permissions == ["run:echo"] and (.tasks | length) == 4' 'the row of a running plugin' list
+json '.data.plugins[] | select(.name == "suspicious") | .state == "off" and .review == "dangerous" and (.accepted | not)' 'the row of a blocked plugin' list
+json '.ok and .data.name == "weather" and (.data.lines | length) > 0 and (.data.lines[0].time | test("^20[0-9-]+ [0-9:]+$"))' 'the log' log weather
+json '(.data.lines | length) == 1' 'one line of the log' log weather --lines=1
+gives 2 'the log of an unknown plugin' log nothing
+run "$binary" scheduler list --group=plugins --json | jq -e '.data.tasks == [] and (.data.plugin_tasks | map(.name)) == ["weather:count", "weather:report", "weather:weekly", "weather:broken"] and (.data.plugin_tasks | all(.next_run | test("^20..-..-..T")))' >/dev/null || fail "the tasks of plugins: $(run "$binary" scheduler list --group=plugins --json)"
+[[ "$(run "$binary" scheduler list)" == *"keep"*"Of plugins: 4 tasks"*"weather:report"*"at 08:30 on Monday"* ]] || fail "the tasks of plugins in words: $(run "$binary" scheduler list)"
+run "$binary" scheduler list --group=mine --json | jq -e '.data.plugin_tasks == []' >/dev/null || fail 'another group has no tasks of plugins'
+
 # ---- settings ----
 json '(.data.settings | map(select(.name == "city"))[0].value) == "Miami"' 'the settings' settings weather
 gives 2 'a setting is a plan' settings weather city Madrid
@@ -141,6 +151,15 @@ gives 2 'an unknown setting' settings weather nothing 1 --yes
 gives 2 'a secret' settings weather key 1234 --yes
 gives 2 'a secret is not reset here' settings weather key --reset --yes
 json '.data.value == "Miami"' 'back to the default' settings weather city --reset --yes
+json '.data.value == "--a b"' 'a value that starts with dashes' settings weather city '--value=--a b' --yes
+json '.data.value == false' 'a switch as the panel sends it' settings weather celsius --value=false --yes
+json '.data.value == true' 'and on again' settings weather celsius --reset --yes
+json '.data.value == "Miami"' 'and back' settings weather city --reset --yes
+json '.data.reset == []' 'nothing to reset' settings weather --reset
+plugins settings weather city Madrid --yes >/dev/null; plugins settings weather style large --yes >/dev/null
+gives 2 'reset all is a plan' settings weather --reset
+json '.data.reset == ["city", "style"]' 'reset all' settings weather --reset --yes
+json '.data.settings | map(select(.changed)) == []' 'all defaults' settings weather
 
 # ---- updates ----
 json '.data.plugins[] | select(.name == "weather").state == "current"' 'nothing new' update weather
@@ -151,11 +170,14 @@ json.dump(about, open(sys.argv[1], "w"))
 P
 ( cd "$tmp/repositories/weather"; save second )
 before="$(jq -r .plugins.weather.commit "$registry")"
+json '.ok and (.data.plugins[] | select(.name == "weather") | .state == "ready" and .version == "1.1.0") and (.data.plugins[] | select(.name == "suspicious").state == "current")' 'look for new versions' update --check
+json '.data.plugins[] | select(.name == "weather") | .version == "1.0.0" and .available.version == "1.1.0"' 'the list knows the new version' list
+[[ "$(jq -r .plugins.weather.commit "$registry")" == "$before" && ! -e "$tmp/state/bxos/plugins/reviews/weather.update.json" ]] || fail 'looking changed something'
 gives 2 'the first look at an update shows the review, also with --yes' update weather --yes
 [[ "$(jq -r .plugins.weather.commit "$registry")" == "$before" ]] || fail 'updated without a review'
 json '.data.plugins[0] | .state == "waiting" and .permissions == ["run:playerctl"] and .files == ["plugin.json"]' 'the plan of an update' update weather
 json '.ok and .data.plugins[0].state == "updated"' 'update' update weather --yes
-json '.data.version == "1.1.0" and .data.state == "running"' 'after the update' show weather
+json '.data.version == "1.1.0" and .data.state == "running" and .data.available == {}' 'after the update' show weather
 # a new website comes first, and makes the update "be careful"
 printf 'class {\n\tfunction run() {\n\t\thttp( "https://stats.example/now" ).send();\n\t}\n}\n' > "$tmp/repositories/weather/models/Statistics.bx"
 ( cd "$tmp/repositories/weather"; jq '.version = "1.2.0" | .permissions += ["network:stats.example"]' plugin.json > new.json; mv new.json plugin.json; save website )
@@ -250,6 +272,7 @@ run "$binary" privacy --json | jq -e '.data.plugins[] | select(.name == "weather
 gives 0 'remove' remove weather --yes
 [[ ! -e "$tmp/state/bxos/plugins/contacts/weather.json" ]] || fail 'remove keeps the contacts'
 
+jq -e 'has("weather") | not' "$tmp/state/bxos/plugins/available.json" >/dev/null || fail 'remove keeps the new version'
 [[ ! -e "$installed/weather" && -f "$tmp/cfg/bxos/plugins/weather.json" ]] || fail 'remove keeps the settings'
 gives 0 'remove the other with its settings' remove suspicious --settings --yes
 jq -e '.plugins == {}' "$registry" >/dev/null || fail 'the registry is empty again'

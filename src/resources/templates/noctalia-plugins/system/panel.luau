@@ -1,5 +1,5 @@
 --!nonstrict
--- BxOS System panel: four tabs, Updates, Backups, BoxLang and Tasks. The fingerprint reader is on the Security center's Sign-in page; Share
+-- BxOS System panel: five tabs, Updates, Backups, Tasks, BoxLang and Plugins (plugins.luau). The fingerprint reader is on the Security center's Sign-in page; Share
 -- Wi-Fi, the speed test and the DNS picker and test moved to the Network panel (bxos/connect:network).
 --
 -- Updates (`bxos system updates --json`, every 60 s while open): the number waiting and the repo / AUR split, a banner when a restart is
@@ -23,6 +23,7 @@
 
 local bxos = require("./bxos.luau")
 local kit = require("./kit.luau")
+local plugins = require("./plugins.luau")
 
 local REFRESH_MS = 60000
 local UPDATES_TIMEOUT_MS = 240000
@@ -43,6 +44,8 @@ local bkErr = nil
 local bkLoading = false
 local bkFetchedMs = -REFRESH_MS
 
+
+local pluginsFetchedMs = -REFRESH_MS -- the data itself is in plugins.luau
 
 local tk = nil -- data of `scheduler --json`
 local tkErr = nil
@@ -211,6 +214,11 @@ local function fetchCurrent()
 		fetchTasks()
 		return
 	end
+	if tab == "plugins" then
+		pluginsFetchedMs = noctalia.nowMs()
+		plugins.fetch()
+		return
+	end
 	if tab == "updates" then
 		fetchUpdates()
 		if noctalia.nowMs() - buFetchedMs >= BU_REFRESH_MS then
@@ -230,6 +238,8 @@ local function fetchedFor(name)
 		return bkFetchedMs
 	elseif name == "tasks" then
 		return tkFetchedMs
+	elseif name == "plugins" then
+		return pluginsFetchedMs
 	end
 	-- the BoxLang check asks ForgeBox, so it is refreshed every 10 minutes, not every minute
 	return blFetchedMs + BL_REFRESH_MS - REFRESH_MS
@@ -619,7 +629,7 @@ local function tasksBody(items)
 		ui.box({ width = 10, height = 10, radius = 5, fill = up and "primary" or "error" }),
 		ui.column({ flexGrow = 1, gap = 1 }, {
 			ui.label({ text = up and "Scheduler running" or ("Scheduler " .. svc), fontSize = 14, fontWeight = "semibold" }),
-			ui.label({ text = #tasks .. " tasks" .. (num(tk.failing) > 0 and (", " .. num(tk.failing) .. " failing") or ""), fontSize = 11, color = "on_surface_variant" }),
+			ui.label({ text = (#tasks + #list(tk.plugin_tasks)) .. " tasks" .. (num(tk.failing) > 0 and (", " .. num(tk.failing) .. " failing") or ""), fontSize = 11, color = "on_surface_variant" }),
 		}),
 	}
 	if svc == "not installed" then
@@ -668,8 +678,30 @@ local function tasksBody(items)
 		end
 	end
 
+	-- the timed tasks of plugins belong to their plugin: a failed one is shown with a way to its plugin, not to run or pause it here
+	local ofPlugins = list(tk.plugin_tasks)
+	for _, t in ipairs(ofPlugins) do
+		if str(t.last_status) == "failed" then
+			table.insert(items, ui.row({ key = "fail-" .. str(t.name), align = "center", gap = 8, paddingH = 12, paddingV = 10, radius = 12, fill = "error/0.10" }, {
+				ui.glyph({ name = "puzzle", size = 18, color = "error" }),
+				ui.column({ flexGrow = 1, gap = 1 }, {
+					ui.label({ text = str(t.name) .. " failed", fontSize = 13, fontWeight = "semibold", maxLines = 1 }),
+					ui.label({ text = str(t.problem), fontSize = 11, color = "error", maxLines = 2 }),
+				}),
+				ui.button({ text = "Plugins", variant = "outline", controlSize = "sm", onClick = function()
+					selectTab("plugins")
+				end }),
+			}))
+		end
+	end
+
 	-- the next runs, soonest first
 	local upcoming = {}
+	for _, t in ipairs(ofPlugins) do
+		if str(t.next_run) ~= "" then
+			table.insert(upcoming, t)
+		end
+	end
 	for _, t in ipairs(tasks) do
 		if t.enabled ~= false and str(t.next_run) ~= "" then
 			table.insert(upcoming, t)
@@ -805,6 +837,7 @@ table.insert(header, ui.button({ glyph = "close", variant = "ghost", controlSize
 		{ "backups", "Backups", badge or "device-floppy" },
 		{ "tasks", (tk ~= nil and num(tk.failing) > 0) and ("Tasks " .. num(tk.failing) .. " ✗") or "Tasks", "list-check" },
 		{ "boxlang", (bl ~= nil and (bl.boxlang or {}).update == true or num((bl or {}).outdated) > 0) and "BoxLang •" or "BoxLang", "brand-java" },
+		{ "plugins", plugins.updates() > 0 and ("Plugins " .. plugins.updates()) or "Plugins", "puzzle" },
 	}
 	local sections = {
 		ui.row({ align = "center", gap = 10 }, header),
@@ -824,6 +857,8 @@ table.insert(header, ui.button({ glyph = "close", variant = "ghost", controlSize
 		backupsFooter(sections)
 	elseif tab == "boxlang" then
 		boxlangBody(sections)
+	elseif tab == "plugins" then
+		plugins.body(sections)
 	else
 		tasksBody(sections)
 	end
@@ -842,12 +877,14 @@ function onOpen(context)
 	kit.frostOn("system:panel")
 	closeButton = noctalia.getSetting("shell.show_close_buttons") ~= false
 	-- `noctalia msg panel-toggle bxos/system:panel tasks` opens straight on a tab (network, DNS and speed are in bxos/connect:network)
-	if type(context) == "string" and (context == "updates" or context == "backups" or context == "boxlang" or context == "tasks") then
+	if type(context) == "string" and (context == "updates" or context == "backups" or context == "boxlang" or context == "tasks" or context == "plugins") then
 		tab = context
 	end
 	panel.setWantsSecondTicks(true)
 	render()
 	fetchCurrent()
+	plugins.setup(render, inTerminal)
+	plugins.open()
 end
 
 function onClose()
@@ -856,6 +893,7 @@ function onClose()
 end
 
 function update()
+	plugins.tick(tab == "plugins")
 	if noctalia.nowMs() - fetchedFor(tab) >= REFRESH_MS then
 		fetchCurrent()
 	end

@@ -668,9 +668,11 @@ class extends="bxos.core.BaseModel" {
 	/**
 	 * The service state and every task with its group, schedule, next run and last result.
 	 *
-	 * @param group Only the tasks in this group ("" for all).
+	 * The timed tasks of plugins are a list of their own: the plugins start them, not the scheduler, so they cannot be paused or run from here.
 	 *
-	 * @return A say result with data { service, tasks, failing } and one line per task.
+	 * @param group Only the tasks in this group ("" for all; "plugins" for those of plugins).
+	 *
+	 * @return A say result with data { service, tasks, plugin_tasks, failing } and one line per task.
 	 */
 	function status( group ) {
 		var all = load().map( function( t ) {
@@ -688,7 +690,15 @@ class extends="bxos.core.BaseModel" {
 		for ( var t in all ) {
 			lines.append( ( t.enabled ? ( t.last_status == "failed" || t.last_status == "timeout" ? "✗ " : ( t.last_status == "ok" ? "✓ " : "· " ) ) : "‖ " ) & t.name & repeatString( " ", max( 1, 18 - len( t.name ) ) ) & ( len( t.group ) ? t.group : "-" ) & repeatString( " ", max( 1, 10 - len( t.group ) ) ) & t.when & repeatString( " ", max( 1, 20 - len( t.when ) ) ) & ( t.enabled ? "next " & ( len( t.next_run ) ? replace( mid( t.next_run, 6, 11 ), "T", " " ) : "?" ) : "paused" ) );
 		}
-		return variables.out.say( "ok", { service: svc, tasks: all, failing: failing.len() }, false, lines );
+		var ofPlugins = len( arguments.group ) && arguments.group != "plugins" ? [] : new bxos.models.plugins.Plugins( variables.proc.runner() ).timedTasks();
+		if ( ofPlugins.len() ) {
+			if ( all.len() )
+				lines.append( "" );
+			lines.append( "Of plugins: " & ofPlugins.len() & " task" & ( ofPlugins.len() == 1 ? "" : "s" ) );
+		}
+		for ( var p in ofPlugins )
+			lines.append( ( p.last_status == "failed" ? "✗ " : ( p.last_status == "ok" ? "✓ " : "· " ) ) & p.name & repeatString( " ", max( 1, 28 - len( p.name ) ) ) & p.when & repeatString( " ", max( 1, 20 - len( p.when ) ) ) & "next " & replace( mid( p.next_run, 6, 11 ), "T", " " ) & "  " & ( len( p.last_run ) ? "last " & replace( mid( p.last_run, 6, 11 ), "T", " " ) & " " & p.last_status : "has not run yet" ) );
+		return variables.out.say( "ok", { service: svc, tasks: all, plugin_tasks: ofPlugins, failing: failing.len() }, false, lines );
 	}
 
 	/**
