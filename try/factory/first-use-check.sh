@@ -21,18 +21,22 @@ check() {
 	fi
 }
 installed() { pacman -Q "$1" >/dev/null; }
-absent() { ! pacman -Q "$1" >/dev/null 2>&1; }
+# the image's own packages, listed when it was built (build-image.sh phase_screens): Setup has run by now and installed more
+image_list=/etc/bxos-ci/image-packages.txt
+in_image() { grep -qxF -- "$1" "$image_list"; }
+not_in_image() { ! grep -qxF -- "$1" "$image_list"; }
 
 id "$user" >/dev/null 2>&1 || { echo "FAIL no user $user"; exit 1; }
+[[ -s "$image_list" ]] || { echo "FAIL no list of the image's packages ($image_list)"; exit 1; }
 trap 'rm -f "$sudoers"' EXIT
 printf '%s ALL=(ALL) NOPASSWD: ALL\n' "$user" > "$sudoers" && chmod 440 "$sudoers" || { echo "FAIL sudoers for $user"; exit 1; }
 
 # what the image leaves out (catalog image: false, the build tools yay --removemake takes away, the camera's build inputs)
 for p in pane-bin dolphin ufw timeshift cups cups-pdf visual-studio-code-bin go cmake linux-headers v4l2loopback-dkms dkms; do
-	check "not in the image: $p" absent "$p"
+	check "not in the image: $p" not_in_image "$p"
 done
 for p in ripgrep okular gwenview brave-bin rustup; do
-	check "in the image: $p" installed "$p"
+	check "in the image: $p" in_image "$p"
 done
 check "no Rust toolchain in the image" bash -c "! compgen -G '/home/$user/.rustup/toolchains/*' >/dev/null"
 check "the camera module is kept" modinfo v4l2loopback
