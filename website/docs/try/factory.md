@@ -51,11 +51,20 @@ The same script builds a Try image and installs BxOS from the live ISO (`bxos in
 | Setting | Values |
 | --- | --- |
 | `TARGET` | `image` (default): the sparse disk file and its partitions on loop devices. `disk`: partitions the caller made, `ESP_DEV` and `ROOT_DEV` (a partition or an open LUKS mapping); the ESP is formatted only with `ESP_FORMAT=1` (default), so dual boot keeps the one Windows made |
-| `EDITION` | `try` (default): guest tools, `bxos-try`, `bxos init --edition=try`, the 6.5 GB budget. `iso`: no guest tools, the full `bxos init --defaults`, no budget |
+| `EDITION` | `try` (default): guest tools, `bxos-try`, `bxos init --edition=try`, the 6.5 GB budget. `iso`: no guest tools, the full `bxos init --defaults`, no budget. `mac`: the Apple Silicon image for Asahi's installer (aarch64, `TARGET=image` only), see [The Mac image](#the-mac-image) |
 | `EXTRA_PKGS` | The hardware profile's packages (microcode, GPU drivers, T2 support) |
 | `KERNEL_OPTIONS` | Words added to the Limine `cmdline:` (the T2 options) |
 
 With no settings the Try image is built exactly as before. `tests/factory-target-test.sh` checks the settings and refusals.
+
+## The Mac image
+
+`EDITION=mac` builds the package [the Mac installer](https://github.com/ortus-boxlang/bx-os-installer-mac) hands to Asahi's installer ([COMMAND-CONTRACT 13.98](../architecture/COMMAND-CONTRACT.md)):
+
+- Arch Linux ARM plus the Asahi Alarm repository (its key pinned), kernel `linux-asahi`, the full `bxos init --defaults`, no GRUB.
+- Boot: m1n1, U-Boot, then Limine at `EFI/BOOT/BOOTAA64.EFI` on a 1 GiB ESP at `/boot`, then the kernel. `update-m1n1` keeps `m1n1/boot.bin` current.
+- Output in `$OUT/mac/`: `bxos-mac-CHANNEL-VERSION.zip` (`esp/` and a shrunk `root.img`), `installer_data.json`, and the records `IMAGE`, `PACKAGES` and `BUILD`. The build fails a release check (wrong Limine, missing kernel or m1n1, GRUB, build secrets, an encrypted root, versions that disagree).
+- On the first boot the root grows into the space the installer gave it, keeping the last 32 MiB free for disk encryption.
 
 ## Disk layout
 
