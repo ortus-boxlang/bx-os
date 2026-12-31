@@ -723,7 +723,7 @@ phase_screens() {
 	say "done"
 	T
 	chmod 755 "$mnt/usr/local/bin/bxos-ci-tour"
-	# the installs on first use (screens.py runs it as root after the tour)
+	# the installs on first use (screens.py runs it as root, before Setup and after the tour)
 	install -D -m 755 "$SRC/try/factory/first-use-check.sh" "$mnt/usr/local/sbin/bxos-ci-first-use"
 	# the tour's lines reach the serial console (screens.py keeps it as serial.log)
 	install -d "$mnt/etc/systemd/journald.conf.d"
