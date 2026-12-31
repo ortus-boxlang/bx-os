@@ -168,7 +168,7 @@ local function eqTab()
 		end, e.on and e.preset == name and "primary" or nil))
 	end
 	return {
-		kit.section("Equalizer", ui.toggle({ checked = e.on == true, onChange = function(v)
+		kit.section("Equalizer", kit.toggle({ checked = e.on == true, onChange = function(v)
 			store.act({ "audio", "eq", v and "on" or "off" }, { ok = v and "Equalizer on" or "Equalizer off", glyph = "chart-bar", refresh = store.refreshEq })
 		end })),
 		ui.row({ gap = 6, justify = "center" }, pills),

@@ -204,7 +204,7 @@ local function providerRow(item, index)
 			end,
 		}))
 	end
-	table.insert(children, ui.toggle({
+	table.insert(children, kit.toggle({
 		key = "switch-" .. index .. "-" .. id,
 		checked = item.connected == true or state == "connecting",
 		enabled = busyId == nil and usable,
@@ -262,7 +262,7 @@ local function severalRow()
 			ui.label({ text = "Allow more than one at the same time", fontSize = 12, fontWeight = "semibold", maxLines = 1 }),
 			ui.label({ text = "Advanced. Off: choosing one disconnects the current one first.", fontSize = 10, color = "on_surface_variant", maxLines = 2 }),
 		}),
-		ui.toggle({
+		kit.toggle({
 			checked = data ~= nil and data.allowSeveral == true,
 			enabled = data ~= nil and busyId == nil,
 			onChange = function(value)

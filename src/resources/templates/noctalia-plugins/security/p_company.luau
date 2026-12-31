@@ -7,6 +7,7 @@
 --   Compliance   `security baseline`: the checks, the company security agents found (Defender, CrowdStrike, SentinelOne, Wazuh, osquery) and the
 --                policy; Export report writes `security report --out=FILE` (JSON for an auditor).
 
+local kit = require("./kit.luau")
 local S = require("./sec.luau")
 
 local M = {}
@@ -125,7 +126,7 @@ M.timeline = {
 		for i, rule in ipairs(r and S.list(r.rules) or {}) do
 			local name = str(rule.name)
 			table.insert(out, S.row("rule-" .. i, "bell", str(rule.title), name .. (rule.default == true and "" or ", off by default"), {
-				ui.toggle({ key = "rule-t-" .. name, checked = rule.on == true, enabled = S.plan == nil, onChange = function(v)
+				kit.toggle({ key = "rule-t-" .. name, checked = rule.on == true, enabled = S.plan == nil, onChange = function(v)
 					local want = S.truthy(v)
 					S.ask((want and "Turn on" or "Turn off") .. " the rule " .. name, { "security", "rules", want and "on" or "off", name }, reload("rules"))
 				end }),
