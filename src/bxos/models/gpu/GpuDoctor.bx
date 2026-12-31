@@ -1,5 +1,6 @@
 /**
- * The GPU check behind `bxos gpu doctor`: the cards lspci finds and the driver packages each vendor needs.
+ * The GPU check behind `bxos gpu doctor`: the cards lspci finds and the driver packages each vendor needs. An Apple Silicon Mac has no PCI
+ * graphics card: its GPU is named from the device tree (bxos.util.Platform), and its driver comes with Asahi Alarm's kernel and Mesa.
  * Works with bxos.util.Packages (which packages are installed) and bxos.commands.gpu.Doctor.
  */
 class extends="bxos.core.BaseModel" {
@@ -13,6 +14,7 @@ class extends="bxos.core.BaseModel" {
 	 */
 	function init( runner = "" ) {
 		variables.out = outcome();
+		variables.runner = arguments.runner;
 		variables.proc = new bxos.util.Proc( arguments.runner );
 		variables.pacman = new bxos.util.Packages().native( variables.proc );
 		return this;
@@ -38,8 +40,16 @@ class extends="bxos.core.BaseModel" {
 			else if ( reFindNoCase( "Intel", c ) && !arrayFind( vendors, "intel" ) )
 				vendors.append( "intel" );
 		}
+		var apple = {};
+		if ( !cards.len() ) {
+			apple = new bxos.util.Platform( "", variables.runner ).data();
+			if ( apple.profile == "apple-silicon" ) {
+				cards.append( "Apple " & ( len( apple.chip ) ? apple.chip : "Silicon" ) & " GPU (device tree)" );
+				vendors.append( "apple" );
+			}
+		}
 		var have = variables.pacman.installed();
-		var want = { nvidia: [ "nvidia-utils", "libva-nvidia-driver" ], amd: [ "mesa", "vulkan-radeon", "libva-mesa-driver" ], intel: [ "mesa", "vulkan-intel", "intel-media-driver" ] };
+		var want = { nvidia: [ "nvidia-utils", "libva-nvidia-driver" ], amd: [ "mesa", "vulkan-radeon", "libva-mesa-driver" ], intel: [ "mesa", "vulkan-intel", "intel-media-driver" ], apple: [ "mesa" ] };
 		var rows = [];
 		var missing = [];
 		for ( var v in vendors )
@@ -60,6 +70,8 @@ class extends="bxos.core.BaseModel" {
 			lines.append( "note: bxos ai setup installs the CUDA build of llama.cpp for this card; CachyOS normally installs the NVIDIA driver itself (chwd)." );
 		if ( arrayFind( vendors, "amd" ) )
 			lines.append( "note: bxos ai setup installs the ROCm build of llama.cpp for this card." );
+		if ( arrayFind( vendors, "apple" ) )
+			lines.append( apple.asahi ? "note: the Apple GPU driver comes with Asahi Alarm's kernel (linux-asahi) and Mesa." : "note: this Apple Silicon Mac does not run Asahi Alarm, so the Apple GPU has no driver here." );
 		if ( missing.len() )
 			lines.append( "Install: " & variables.pacman.installLine( missing ) );
 		return variables.out.say( missing.len() ? "precondition" : "ok", { gpus: cards, vendors: vendors, packages: rows, missing: missing }, false, lines );

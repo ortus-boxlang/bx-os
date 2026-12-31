@@ -275,6 +275,26 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
+	 * The Apple Silicon check: shown only on an Apple Silicon Mac. It fails when Asahi Alarm is missing, and is advice (never the exit code)
+	 * when the chip has partial or no Asahi support.
+	 *
+	 * @param p A bxos.util.Platform data() result; {} to read this machine.
+	 *
+	 * @return A row in group "system" (id platform), or {} on any other machine.
+	 */
+	function platformRow( struct p = {} ) {
+		var plat = new bxos.util.Platform();
+		var d = arguments.p.count() ? arguments.p : plat.data();
+		if ( d.profile != "apple-silicon" )
+			return {};
+		var chip = len( d.chip ) ? d.chip : "unknown chip";
+		var detail = chip & ", " & ( d.asahi ? "Asahi Alarm" : "no Asahi Alarm" ) & ", " & d.loader & " boot, Asahi support " & d.support;
+		var r = row( "apple-silicon", "system", d.asahi && d.support == "full", "Apple Silicon", detail, d.asahi ? "see the Apple Silicon page: " & new bxos.util.Urls().docs() & "start/apple-silicon/" : "install Asahi Alarm from macOS first: " & new bxos.util.Urls().docs() & "start/apple-silicon/" );
+		r.advice = d.asahi;
+		return r;
+	}
+
+	/**
 	 * Checks every tool BxOS needs, one row each.
 	 *
 	 * @param dev True to add the developer advice rows (git identity, SSH, signing, containers, scheduler, editor).
@@ -297,6 +317,9 @@ class extends="bxos.core.BaseModel" {
 		var fos = fullOsRow();
 		if ( fos.count() )
 			rows.append( fos );
+		var plat = platformRow();
+		if ( plat.count() )
+			rows.append( plat );
 		var missing = rows.filter( function( r ) {
 			return !r.ok && !( r.advice ?: false );
 		} );

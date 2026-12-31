@@ -60,6 +60,14 @@ run "$binary" nightshift on --location=10,20 >/dev/null; grep -q 'ExecStart=wlsu
 { run "$binary" gpu doctor --json || true; } | jq -e '(.data.vendors | index("nvidia") != null) and (.data.vendors | index("intel") != null) and (.data.missing | index("libva-nvidia-driver") != null)' >/dev/null || fail "gpu: $(run "$binary" gpu doctor --json)"
 { run "$binary" gpu doctor || true; } | grep -q 'CUDA build of llama.cpp' || fail 'gpu note for local AI'
 [[ "$(code "$binary" gpu doctor)" == 4 ]] || fail 'missing packages exit 4'
+# an Apple Silicon Mac on Asahi Alarm: no PCI card, the GPU comes from the device tree, and mesa is all it needs
+mkdir -p "$tmp/applebin" "$tmp/apple/proc/device-tree" "$tmp/apple/etc"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$tmp/applebin/lspci"
+printf '#!/usr/bin/env bash\ncase "$1" in -m) echo aarch64 ;; -r) echo 6.14.2-asahi-1-1-ARCH ;; *) echo Linux ;; esac\n' > "$tmp/applebin/uname"
+chmod +x "$tmp/applebin/lspci" "$tmp/applebin/uname"
+printf 'CPU implementer\t: 0x61\n' > "$tmp/apple/proc/cpuinfo"; printf 'apple,j413\0apple,t8112\0' > "$tmp/apple/proc/device-tree/compatible"
+aout="$(env HOME="$tmp/home" BXOS_CONFIG_HOME="$tmp/cfg" BXOS_PLATFORM_ROOT="$tmp/apple" PATH="$tmp/applebin:$tmp/bin:$PATH" LOG="$LOG" "$binary" gpu doctor --json || true)"
+jq -e '(.data.vendors == ["apple"]) and (.data.gpus[0] | startswith("Apple M2 GPU")) and (.data.missing == [])' <<<"$aout" >/dev/null || fail "gpu doctor on Apple Silicon: $aout"
 
 # input: doctor and gestures
 run "$binary" input doctor --json | jq -e '.data.libinput_gestures == true and .data.in_input_group == false' >/dev/null || fail 'input doctor'

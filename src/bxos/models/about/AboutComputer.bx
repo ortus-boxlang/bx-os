@@ -20,6 +20,7 @@ class extends="bxos.core.BaseModel" {
 	function init( runner = "", root = "" ) {
 		variables.runner = arguments.runner;
 		variables.hardware = new bxos.models.installer.InstallerHardware( arguments.runner, arguments.root );
+		variables.root = arguments.root;
 		return this;
 	}
 
@@ -126,6 +127,29 @@ class extends="bxos.core.BaseModel" {
 		} catch ( any ignored ) {
 
 		}
-		return { model: modelName( hw.readSystem( "/sys/class/dmi/id/sys_vendor" ), hw.readSystem( "/sys/class/dmi/id/product_name" ), hw.readSystem( "/proc/device-tree/model" ) ), cpu: cpu.model ?: "", memory_gb: memoryGb( ramMb ), disk_gb: diskGb( disks ), gpu: gpuName( pci.gpus ) };
+		var out = { model: modelName( hw.readSystem( "/sys/class/dmi/id/sys_vendor" ), hw.readSystem( "/sys/class/dmi/id/product_name" ), hw.readSystem( "/proc/device-tree/model" ) ), cpu: cpu.model ?: "", memory_gb: memoryGb( ramMb ), disk_gb: diskGb( disks ), gpu: gpuName( pci.gpus ) };
+		return appleChip( out, cpu.vendor );
+	}
+
+	/**
+	 * Fills the CPU and GPU of an Apple Silicon Mac, which has neither a model name in /proc/cpuinfo nor a PCI graphics card: both come
+	 * from the chip the device tree names (for example "Apple M2" and "Apple M2 GPU").
+	 *
+	 * @param computer The { model, cpu, memory_gb, disk_gb, gpu } so far.
+	 * @param cpuVendor The vendor InstallerHardware.parseCpu found.
+	 *
+	 * @return The same struct, with cpu and gpu filled when they were empty on an Apple chip.
+	 */
+	struct function appleChip( required struct computer, string cpuVendor = "" ) {
+		var compatible = replace( variables.hardware.readSystem( "/proc/device-tree/compatible" ), char( 0 ), ",", "all" );
+		if ( arguments.cpuVendor != "apple" && !findNoCase( "apple,", compatible ) )
+			return arguments.computer;
+		var chip = new bxos.util.Platform( variables.root ).chipFor( compatible ).chip;
+		var name = "Apple" & ( len( chip ) ? " " & chip : " Silicon" );
+		if ( !len( arguments.computer.cpu ) )
+			arguments.computer.cpu = name;
+		if ( !len( arguments.computer.gpu ) )
+			arguments.computer.gpu = name & " GPU";
+		return arguments.computer;
 	}
 }

@@ -97,6 +97,23 @@ out="$(env -i HOME="$home" BXOS_BIN_DIR="$home/.local/bin" PATH="$home/.local/bi
 need "$out" 'summary: ready'
 plan="$(env -i HOME="$home" BXOS_BIN_DIR="$home/.local/bin" PATH="$home/.local/bin:$bin:$sys" BXOS_SKIP_NETWORK=1 BXOS_OS_RELEASE="$tmp/os-arch" MOCK_INSTALLED="$MOCK_INSTALLED" bash "$repo/bootstrap/install.sh" --dry-run)"
 need "$plan" 'Nothing to do'
+# An Apple Silicon Mac: the check names the platform, and the stages refuse it without Asahi Alarm (a fake uname and a fake root)
+mkdir -p "$tmp/apple/bin" "$tmp/apple/root/proc/device-tree" "$tmp/apple/root/etc"
+printf '#!/usr/bin/env bash\ncase "$1" in -m) echo aarch64 ;; -r) echo "${FAKE_KREL:-6.14.2-1-aarch64-ARCH}" ;; *) echo Linux ;; esac\n' > "$tmp/apple/bin/uname"; chmod +x "$tmp/apple/bin/uname"
+printf 'CPU implementer\t: 0x61\n' > "$tmp/apple/root/proc/cpuinfo"; printf 'apple,j413\0apple,t8112\0' > "$tmp/apple/root/proc/device-tree/compatible"
+printf '[core]\n' > "$tmp/apple/root/etc/pacman.conf"
+arun() { env -i HOME="$home" BXOS_BIN_DIR="$home/.local/bin" PATH="$tmp/apple/bin:$home/.local/bin:$bin:$sys" BXOS_SKIP_NETWORK=1 BXOS_OS_RELEASE="$tmp/os-arch" BXOS_PLATFORM_ROOT="$tmp/apple/root" FAKE_KREL="${FAKE_KREL:-}" MOCK_INSTALLED="$MOCK_INSTALLED" bash "$repo/bootstrap/install.sh" "$@" 2>&1; }
+out="$(arun check)"; need "$out" 'platform: apple-silicon (no Asahi Alarm: install it from macOS first, see https://bxos.ai/docs/start/apple-silicon/)'
+for stage in packages binary path core bundle; do out="$(arun "$stage" --yes || true)"; need "$out" 'This Apple Silicon Mac does not run Asahi Alarm'; done
+out="$(arun wizard || true)"; need "$out" 'This Apple Silicon Mac does not run Asahi Alarm'   # every stage that changes the system refuses it
+printf '[asahi-alarm]\nInclude = /etc/pacman.d/mirrorlist.asahi-alarm\n' >> "$tmp/apple/root/etc/pacman.conf"
+out="$(arun check)"; need "$out" 'platform: apple-silicon (Asahi Alarm)'
+printf '[core]\n' > "$tmp/apple/root/etc/pacman.conf"
+out="$(FAKE_KREL=6.14.2-asahi-1-1-ARCH arun check)"; need "$out" 'platform: apple-silicon (Asahi Alarm)'
+mkdir -p "$tmp/apple/root/var/lib/pacman/local/linux-asahi-6.14.2.asahi1-1"   # the linux-asahi package alone, with the repository in an Include file
+out="$(arun check)"; need "$out" 'platform: apple-silicon (Asahi Alarm)'
+rm -rf "$tmp/apple/root/var/lib/pacman"
+out="$(run bash "$repo/bootstrap/install.sh" check)"; refuse "$out" 'platform:'   # any other machine prints no platform line
 
 # 3. Wrong versions are planned for replacement, right ones are left alone.
 mock boxlang 'echo "Ortus BoxLang v1.18.0+10"'; mock matchbox 'echo "MatchBox 0.11.0"'
