@@ -31,6 +31,15 @@ for name in ("input", "search"):
 check("changed fields are noted before drawing", re.search(r"noteFields\(tree\)\n\s*options\.show\(tree, nil\)", adapter))
 
 
+# two screens with the same view: identifiers of their own, and what the other one did is drawn too
+check("every screen has its own identifiers", "own = options.view" in adapter and "shell%-(%d+)%.pipe$" in adapter and "identifier = own .. count" in adapter)
+check("only an old answer to this screen is dropped", re.search(r"if isOwn then\n\s*if replyTo ~= waiting then", adapter))
+# without XDG_RUNTIME_DIR the socket is where the service puts it: /tmp/bxos-USER (bxos.util.Env.runtime)
+places = re.search(r'^D=.*?(?=; S=)', adapter, re.M).group(0)
+for wanted, settings in {"/tmp/bxos-ana": {"USER": "ana"}, "/tmp/bxos-eva": {"LOGNAME": "eva"}, "/run/user/7/bxos": {"XDG_RUNTIME_DIR": "/run/user/7", "USER": "ana"}}.items():
+	place = subprocess.run(["sh", "-c", places + '; printf %s "$D"'], env={"PATH": os.environ["PATH"], **settings}, capture_output=True, text=True).stdout
+	check("the socket is found in %s" % wanted, place == wanted, place)
+
 # the loop that keeps the connection
 sockets = folder / "run/bxos"
 

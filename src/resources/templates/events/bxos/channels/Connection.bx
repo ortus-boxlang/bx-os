@@ -15,11 +15,13 @@ class {
 	 */
 	function init( out ) {
 		variables.out = arguments.out;
+		variables.identifier = createUUID();
 		variables.limit = 256;
 		variables.partSize = 0;
 		variables.queues = createObject( "java", "java.util.concurrent.ConcurrentHashMap" ).init();
 		variables.ready = createObject( "java", "java.util.concurrent.Semaphore" ).init( javaCast( "int", 0 ) );
 		variables.patterns = createObject( "java", "java.util.concurrent.CopyOnWriteArraySet" ).init();
+		variables.closed = createObject( "java", "java.util.concurrent.ConcurrentHashMap" ).newKeySet();
 		variables.dropped = createObject( "java", "java.util.concurrent.atomic.AtomicLong" ).init( 0 );
 		variables.working = createObject( "java", "java.util.concurrent.atomic.AtomicLong" ).init( 0 );
 		variables.waiting = createObject( "java", "java.util.concurrent.atomic.AtomicLong" ).init( 0 );
@@ -68,6 +70,38 @@ class {
 			if ( right( pattern, 1 ) == "*" && arguments.channel.startsWith( pattern.substring( 0, pattern.length() - 1 ) ) ) return true;
 		}
 		return false;
+	}
+
+	/**
+	 * What tells this client from the others.
+	 *
+	 * @return The identifier.
+	 */
+	function getIdentifier() {
+		return variables.identifier;
+	}
+
+	/**
+	 * Remembers whether this client still shows a view. It is set in turn with the clicks of the view, so it is right when the client closed
+	 * the view and opened it again quickly.
+	 *
+	 * @param channel The channel of the view.
+	 * @param shows False after the client closed it.
+	 */
+	function setShows( channel, shows ) {
+		if ( arguments.shows ) variables.closed.remove( arguments.channel );
+		else variables.closed.add( arguments.channel );
+	}
+
+	/**
+	 * Says whether this client shows a view: it listens to it and did not close it.
+	 *
+	 * @param channel The channel of the view.
+	 *
+	 * @return True when it does.
+	 */
+	function shows( channel ) {
+		return wants( arguments.channel ) && !variables.closed.contains( arguments.channel );
 	}
 
 	/**

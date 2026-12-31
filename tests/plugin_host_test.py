@@ -1,6 +1,6 @@
 """The checks of plugin-host-test.sh. FOLDER is the scratch folder. Usage: plugin_host_test.py prepare|run"""
-import json, os, pathlib, subprocess, sys, time
-from channel_client import Client, request
+import json, os, pathlib, subprocess, sys, threading, time
+from channel_client import Client, once, request
 
 folder = pathlib.Path(os.environ["FOLDER"])
 path = str(folder / "run/events.sock")
@@ -51,7 +51,9 @@ def prepare():
 	write("sleeper", {"PluginConfig.bx": 'class extends="bxos.plugins.BasePlugin" {\nfunction configure() { variables.settings = { size: { type: "elephant" } }; }\n}'})
 	write("asker", {"panels/Ask.bx": panel('property name="x" inject="NoSuchModel";')})
 	write("spinner", {"panels/Spin.bx": panel('function view() { return interface.text( "spin" ); }\nfunction spin() { var n = 0; var until = getTickCount() + 4500; while ( getTickCount() < until ) n++; }')})
-	for name in ["calendar", "broken", "future", "needy", "tampered", "sleeper", "asker", "spinner"]:
+	write("stubborn", {"PluginConfig.bx": 'class extends="bxos.plugins.BasePlugin" {\nfunction onLoad() { var n = 0; var until = getTickCount() + 25000; while ( getTickCount() < until ) n++; }\n}'})
+	write("counter", {"models/Shared.bx": 'class { property name="log" inject="bxos:log"; variables.ready = false; function onReady() { sleep( 300 ); variables.ready = true; } function say() { return variables.ready & " " & createObject( "java", "java.lang.System" ).identityHashCode( this ); } }', **{"panels/%s.bx" % n: panel('function view() { return interface.text( "x" ); }\nfunction ask() { broadcast( "said", { text: variables.$plugin.model( "Shared" ).say() } ); }') for n in ["One", "Two"]}})
+	for name in ["counter", "calendar", "broken", "future", "needy", "tampered", "sleeper", "asker", "spinner"]:
 		register(name)
 	(folder / "installed/tampered/extra.bx").write_text("class {}")
 
@@ -70,12 +72,12 @@ def find(tree, element, **wanted):
 def run():
 	for _ in range(100):
 		state = {p["name"]: p for p in request(path, {"op": "plugins", "action": "status"})["plugins"]}
-		if len(state) == 9 and all(p["state"] == "running" or p["error"] for p in state.values()):
+		if len(state) == 10 and all(p["state"] == "running" or p["error"] for p in state.values()):
 			break
 		time.sleep(0.2)
 
 	# loading: the good ones run, every bad one says why and stops nobody
-	check("the good plugins run", [n for n, p in state.items() if p["state"] == "running"] == ["calendar", "spinner", "weather"], {n: p["error"] for n, p in state.items()})
+	check("the good plugins run", [n for n, p in state.items() if p["state"] == "running"] == ["calendar", "counter", "spinner", "weather"], {n: p["error"] for n, p in state.items()})
 	for name, words in {"broken": "panels/Bad.bx", "future": "written for the plugin interface 9", "needy": "no-such-program", "tampered": "changed since its review", "sleeper": "elephant", "asker": "NoSuchModel"}.items():
 		check("%s says why it is off" % name, words in state[name]["error"], state[name]["error"])
 	weather = state["weather"]
@@ -115,7 +117,7 @@ def run():
 	# events, messages and queues reach the open panel by themselves
 	request(path, {"op": "emit", "event": {"kind": "usb.added", "text": "Stick"}})
 	live(lambda t: find(t, "keyValue", label="Drive", text="Stick"))
-	storage = folder / "state/plugins/weather/storage.json"
+	storage = folder / "state/plugins/storage/weather/storage.json"
 	for _ in range(20):
 		if json.loads(storage.read_text()).get("drive"):
 			break
@@ -147,6 +149,8 @@ def run():
 	check("a wrong choice is refused", not wrong["ok"] and "small, large" in wrong["error"], wrong)
 	check("a wrong number is refused", not request(path, {"op": "plugins", "action": "setting", "name": "weather", "key": "days", "value": "many"})["ok"])
 	check("a secret is set elsewhere", "bxos secrets set PLUGIN_WEATHER_KEY" in request(path, {"op": "plugins", "action": "setting", "name": "weather", "key": "key", "value": "x"})["error"])
+	hidden = request(path, {"op": "plugins", "action": "reset", "name": "weather", "key": "key"})
+	check("a reset never gives a secret", not hidden["ok"] and "s3cret" not in json.dumps(hidden) and "bxos secrets unset" in hidden["error"], hidden)
 	check("a text becomes a number", request(path, {"op": "plugins", "action": "setting", "name": "weather", "key": "days", "value": "7"}) == {"ok": True, "value": 7})
 	request(path, {"op": "plugins", "action": "setting", "name": "weather", "key": "city", "value": "Rome"})
 	live(lambda t: find(t, "statistic", label="Rome", text="24°"))
@@ -165,7 +169,14 @@ def run():
 	second.send(details, "close")
 	time.sleep(0.3)
 	check("closing one screen keeps the other", find(draw("read"), "input")["properties"]["value"] == "shared")
+	# a screen that leaves sends both at once: the one that stays keeps its panel, and coming back at once is not a close
+	second.send(details, "open")
+	second.send(details, "close")
 	second.ask("control", "unsubscribe", {"channels": [details]})
+	time.sleep(0.3)
+	check("leaving with both messages keeps the other", find(draw("read"), "input")["properties"]["value"] == "shared")
+	alone = once(path, {"identifier": "alone", "channel": details, "type": "read"})
+	check("one that does not listen gets its drawing once", [(m["type"], m["replyTo"]) for m in alone] == [("render", "alone")], alone)
 	shell.send(details, "close")
 	second.wait(lambda m: m["type"] == "details.closed")
 	check("opening again starts fresh", find(draw("open"), "input")["properties"]["value"] == "")
@@ -183,7 +194,7 @@ def run():
 	off = json.loads((folder / "state/plugins/stopped.json").read_text())
 	check("five failures in a minute turn it off", "failed 5 times" in off["weather"]["reason"], off)
 	time.sleep(0.5)
-	check("onUnload ran", (folder / "state/plugins/weather/unloaded.txt").exists())
+	check("onUnload ran", (folder / "state/plugins/storage/weather/unloaded.txt").exists())
 	check("the user is told", "notify-send -a BxOS -u critical -- Weather was turned off" in (folder / "calls").read_text())
 	check("its panel says it is off", "is off" in draw("open")["message"], draw("open"))
 	check("the others go on", {p["name"]: p["state"] for p in request(path, {"op": "plugins", "action": "status"})["plugins"]}.get("calendar") == "running")
@@ -192,6 +203,14 @@ def run():
 	again = {p["name"]: p for p in request(path, {"op": "plugins", "action": "apply"})["plugins"]}
 	check("and starts again when it is turned on", again["weather"]["state"] == "running" and json.loads(storage.read_text())["starts"] == 2, again["weather"])
 
+	# two views that need a model for the first time at the same moment get the same one, ready to use
+	pair = Client(path)
+	pair.subscribe("plugin:counter")
+	for view in ["one", "two"]:
+		pair.send("interface:counter:" + view, "action", {"name": "ask"})
+	said = [pair.wait(lambda m: m["type"] == "said")["data"]["text"] for _ in range(2)]
+	check("a model is made once, also for two views at a time", said[0] == said[1] and said[0].startswith("true "), said)
+
 	# an endless calculation: turned off, and the service restarts
 	calendar.subscribe("interface:spinner:spin")
 	calendar.ask("interface:spinner:spin", "open")
@@ -199,6 +218,17 @@ def run():
 	calendar.wait(lambda m: m["channel"] == "interface:spinner:spin" and m["type"] == "error" and "turned off" in m["data"]["message"], 8)
 	time.sleep(0.4)
 	check("the service restarts to end it", "systemctl --user restart bxos-scheduler.service" in (folder / "calls").read_text())
+
+	# the same in onLoad(): nothing else can end it
+	(folder / "calls").write_text("")
+	register("stubborn")
+	threading.Thread(target=request, args=(path, {"op": "plugins", "action": "apply"}), daemon=True).start()
+	for _ in range(120):
+		if "restart bxos-scheduler.service" in (folder / "calls").read_text():
+			break
+		time.sleep(0.2)
+	stopped = json.loads((folder / "state/plugins/stopped.json").read_text())
+	check("an onLoad() that never ends turns it off and restarts the service", "restart bxos-scheduler.service" in (folder / "calls").read_text() and "could not be interrupted" in stopped.get("stubborn", {}).get("reason", ""), stopped)
 
 	# a linked folder reloads on save, also after a mistake, and only the changed code
 	home = write("draft", {"panels/Page.bx": panel('function view() { return interface.text( helper() ); }\nfunction helper() { return "one"; }'), "models/Base.bx": 'class { function say() { return "base one"; } }', "models/Child.bx": 'class extends="Base" {}', "panels/Heir.bx": panel('property name="child" inject="Child";\nfunction view() { return interface.text( child.say() ); }')})

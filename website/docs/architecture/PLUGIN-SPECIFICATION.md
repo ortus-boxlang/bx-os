@@ -86,7 +86,7 @@ Everything except `plugin.json` and `PluginConfig.bx` is optional.
 |---|---|
 | Installed plugins | `~/.local/share/bxos/plugins/NAME` |
 | Your settings for a plugin | `~/.config/bxos/plugins/NAME.json` |
-| Files a plugin stores | `~/.local/state/bxos/plugins/NAME/` |
+| Files a plugin stores | `~/.local/state/bxos/plugins/storage/NAME/` |
 
 ## 4. `plugin.json`
 
@@ -268,7 +268,7 @@ Every message is one line of JSON with the same outer fields. Everything specifi
 }
 ```
 
-`identifier` is text chosen by the sender. `time` is in milliseconds. `replyTo` appears only on replies.
+`identifier` is text chosen by the sender. Two screens that show the same view must use different ones. `time` is in milliseconds. `replyTo` appears only on replies.
 
 | Type | Channel | `data` |
 |---|---|---|

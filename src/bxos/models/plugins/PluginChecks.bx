@@ -154,10 +154,9 @@ class {
 	 */
 	private function checkSource( text, path ) {
 		var line = 0;
-		var hosts = hostsIn( arguments.text );
 		for ( var one in listToArray( arguments.text, char( 10 ), true ) ) {
 			line++;
-			checkNetwork( one, hosts, arguments.path, line );
+			checkNetwork( one, arguments.text, arguments.path, line );
 			checkPrograms( one, arguments.path, line );
 			checkFiles( one, arguments.path, line );
 			checkJava( one, arguments.path, line );
@@ -177,47 +176,84 @@ class {
 	}
 
 	/**
-	 * The network names written in a source file, without those in comment lines.
-	 *
-	 * @param text The source.
-	 *
-	 * @return An array of host names in lower case; "" stands for an address that is put together while running.
-	 */
-	private function hostsIn( text ) {
-		var out = [];
-		for ( var line in listToArray( arguments.text, char( 10 ) ) ) {
-			if ( reFind( "^\s*(//|\*|/\*)", line ) )
-				continue;
-			var from = 1;
-			while ( true ) {
-				var found = reFindNoCase( "(https?|wss?|ftp)://([a-z0-9.\-]*)", line, from, true );
-				if ( found.pos[ 1 ] < 1 )
-					break;
-				var host = found.len[ 3 ] > 0 ? lCase( mid( line, found.pos[ 3 ], found.len[ 3 ] ) ) : "";
-				if ( !arrayFind( out, host ) )
-					out.append( host );
-				from = found.pos[ 1 ] + max( 1, found.len[ 1 ] );
-			}
-		}
-		return out;
-	}
-
-	/**
-	 * Compares network calls with network: permissions.
+	 * Compares network calls with network: permissions. Every call is judged by its own address: one that cannot be read from the code is never
+	 * excused by another address in the file.
 	 *
 	 * @param text One line of code.
-	 * @param hosts The hosts written in the file.
+	 * @param source The whole file, to look up a variable that holds the address.
 	 * @param path The file.
 	 * @param line The line.
 	 */
-	private function checkNetwork( text, hosts, path, line ) {
-		if ( !reFindNoCase( "\bhttp\s*\(|bx:http|bx:ftp|java\.net\.|\bsocket|webSocket|fileRead\w*\s*\(\s*[""']https?:", arguments.text ) )
-			return;
-		if ( !arguments.hosts.len() || arrayFind( arguments.hosts, "" ) )
-			note( "careful", "Uses the network, and the address cannot be known from the code", arguments.path, arguments.line );
-		for ( var host in arguments.hosts )
-			if ( len( host ) )
+	private function checkNetwork( text, source, path, line ) {
+		var call = "\.url\s*\(|\bhttp\s*\(|bx:http|bx:ftp|java\.net\.|\bsocket|webSocket|fileRead\w*\s*\(\s*[""']https?:";
+		var from = 1;
+		while ( true ) {
+			var found = reFindNoCase( call, arguments.text, from, true );
+			if ( found.pos[ 1 ] < 1 )
+				return;
+			from = found.pos[ 1 ] + found.len[ 1 ];
+			var next = reFindNoCase( call, arguments.text, from );
+			var part = mid( arguments.text, found.pos[ 1 ], ( next > 0 ? next : len( arguments.text ) + 1 ) - found.pos[ 1 ] );
+			// http().url( ... ) gets its address from the next call
+			if ( reFindNoCase( "^http\s*\(\s*\)", part ) )
+				continue;
+			var host = hostOf( addressIn( part ), arguments.source );
+			if ( !len( host ) )
+				note( "careful", "Uses the network, and the address cannot be known from the code", arguments.path, arguments.line );
+			else
 				note( isAllowed( "network", host ) ? "fine" : "careful", isAllowed( "network", host ) ? "Uses the network: " & host : "Uses the network without a permission: " & host, arguments.path, arguments.line );
+		}
+	}
+
+	/**
+	 * The code that gives a network call its address: the first argument, or url= and server= of a component.
+	 *
+	 * @param part The code from the call on.
+	 *
+	 * @return The code after the opening bracket or the equals sign, or an empty string.
+	 */
+	private function addressIn( part ) {
+		var patterns = [ "^\.url\s*\(\s*", "^bx:\w+[^>]*?\b(url|server)\s*=\s*", "^java\.net\.[^(]*?\.init\s*\(\s*", "^java\.net\.\w+[""']?\s*\)\s*\.init\s*\(\s*", "^(http|fileRead\w*|\w*socket\w*|java\.net\.\w+)\s*\(\s*(url\s*=\s*)?" ];
+		for ( var pattern in patterns ) {
+			var found = reFindNoCase( pattern, arguments.part, 1, true );
+			if ( found.pos[ 1 ] > 0 )
+				return mid( arguments.part, found.pos[ 1 ] + found.len[ 1 ], len( arguments.part ) );
+		}
+		return "";
+	}
+
+	/**
+	 * The network name an address goes to.
+	 *
+	 * @param code The code of the address: a text, or a variable of the file that only ever gets texts with the same network name.
+	 * @param source The whole file, or an empty string to accept only a text.
+	 *
+	 * @return The host name in lower case, or an empty string when it cannot be known.
+	 */
+	private function hostOf( code, source = "" ) {
+		// the name must end inside the text: "https://good.example" & other and https://good.example@bad.example go elsewhere
+		var written = reFindNoCase( "^[""'](https?|wss?|ftp)://([a-z0-9.\-]+)(:[0-9]+)?([/?]|[""']\s*([,;)>]|\s[a-z]|$))", arguments.code, 1, true );
+		if ( written.pos[ 1 ] > 0 )
+			return lCase( mid( arguments.code, written.pos[ 3 ], written.len[ 3 ] ) );
+		var name = reFindNoCase( "^([a-z_]\w*)\s*([&,;)]|$)", arguments.code, 1, true );
+		if ( !len( arguments.source ) || name.pos[ 1 ] < 1 )
+			return "";
+		var variable = mid( arguments.code, name.pos[ 2 ], name.len[ 2 ] );
+		if ( reFindNoCase( "(function\s*\w*\s*\([^)]*\b" & variable & "\b|\bfor\s*\(\s*(var\s+)?" & variable & "\s+in\b|\b" & variable & "\s*(&=|\+=)|\([^()]*\b" & variable & "\b[^()]*\)\s*[=-]>|\b" & variable & "\s*=>)", arguments.source ) )
+			return "";
+		var host = "";
+		var from = 1;
+		while ( true ) {
+			var set = reFindNoCase( "\b" & variable & "\s*=([^=]|$)", arguments.source, from, true );
+			if ( set.pos[ 1 ] < 1 )
+				return host;
+			// the pattern took one character of the value
+			from = set.pos[ 1 ] + set.len[ 1 ] - set.len[ 2 ];
+			var one = hostOf( trim( listFirst( mid( arguments.source, from, 500 ), char( 10 ) ) ) );
+			if ( !len( one ) || ( len( host ) && host != one ) )
+				return "";
+			host = one;
+		}
 	}
 
 	/**

@@ -110,7 +110,7 @@ class {
 	 * @return The path.
 	 */
 	function storageFolder( name ) {
-		return variables.paths.state & "/plugins/" & arguments.name;
+		return variables.paths.state & "/plugins/storage/" & arguments.name;
 	}
 
 	/**
@@ -190,7 +190,7 @@ class {
 			if ( !record.developed && record.fingerprint != fingerprint( record.folder ) ) throw( type = "bxos.failed", message = "it changed since its review. Review it again: bxos plugins review " & arguments.name );
 			if ( record.developed ) record.stamp = stampOf( record.folder );
 			var plugin = new bxos.plugins.Plugin( { name: record.name, folder: record.folder, developed: record.developed, manifest: record.manifest }, this );
-			within( 15, () => plugin.start() );
+			within( record.name, 15, () => plugin.start() );
 			record.plugin = plugin;
 			record.state = "running";
 			listen( arguments.name, plugin );
@@ -216,19 +216,21 @@ class {
 		for ( var part in [ "interface:", "listener:", "queue:" ] ) variables.channels.closeQueues( part & arguments.name & ":" );
 		variables.failures.remove( arguments.name );
 		if ( isObject( record.plugin ) ) {
-			try { within( 5, () => record.plugin.stop() ); } catch ( any e ) { writeLine( name, "onUnload failed: " & e.message, "WARN" ); }
+			try { within( name, 5, () => record.plugin.stop() ); } catch ( any e ) { writeLine( name, "onUnload failed: " & e.message, "WARN" ); }
 			writeLine( arguments.name, "stopped", "INFO" );
 			if ( !variables.stopped ) variables.bus.emit( { kind: "plugin.disabled", text: arguments.name, source: "plugins", data: { name: arguments.name } } );
 		}
 	}
 
 	/**
-	 * Runs something with a time limit, on a thread of its own.
+	 * Runs something of a plugin with a time limit, on a thread of its own. Code that also ignores its interruption can only be ended with the
+	 * service: the plugin is turned off and the service restarts, as for a click that never ends.
 	 *
+	 * @param name The plugin's name.
 	 * @param seconds The limit.
 	 * @param job The function.
 	 */
-	private function within( seconds, job ) {
+	private function within( name, seconds, job ) {
 		var threads = createObject( "java", "java.util.concurrent.ConcurrentHashMap" ).init();
 		var problem = createObject( "java", "java.util.concurrent.ConcurrentHashMap" ).init();
 		var done = createObject( "java", "java.util.concurrent.CountDownLatch" ).init( javaCast( "int", 1 ) );
@@ -236,8 +238,10 @@ class {
 			threads.put( "one", createObject( "java", "java.lang.Thread" ).currentThread() );
 			try { job(); } catch ( any e ) { problem.put( "error", e ); } finally { done.countDown(); }
 		}, "io-tasks" );
-		if ( !done.await( javaCast( "long", arguments.seconds ), createObject( "java", "java.util.concurrent.TimeUnit" ).SECONDS ) ) {
+		var Unit = createObject( "java", "java.util.concurrent.TimeUnit" );
+		if ( !done.await( javaCast( "long", arguments.seconds ), Unit.SECONDS ) ) {
 			if ( threads.containsKey( "one" ) ) threads.get( "one" ).interrupt();
+			if ( !done.await( javaCast( "long", 2 ), Unit.SECONDS ) && !variables.stopped ) turnOff( arguments.name, "it did not start or stop in time and could not be interrupted", true );
 			throw( type = "bxos.too-slow", message = "it took more than " & arguments.seconds & " seconds" );
 		}
 		if ( problem.containsKey( "error" ) ) throw( object = problem.get( "error" ) );
@@ -293,11 +297,12 @@ class {
 		var name = listGetAt( channel, 2, ":" );
 		var view = locate( channel );
 		var data = arguments.message.getData();
-		var audience = variables.channels.audience( channel );
+		var sender = arguments.message.getSender();
+		sender.setShows( channel, arguments.message.getType() != "close" );
 		switch ( arguments.message.getType() ) {
 			case "open":
 				// the same panel on a second screen, or a widget on a second bar: show what is there
-				if ( !view.view.$isOpened() || ( view.kind == "panel" && audience < 2 ) ) view.view.$open();
+				if ( !view.view.$isOpened() || ( view.kind == "panel" && !variables.channels.isShownElsewhere( channel, sender ) ) ) view.view.$open();
 				break;
 			case "read":
 				if ( !view.view.$isOpened() ) view.view.$open();
@@ -311,12 +316,15 @@ class {
 				view.view.$action( data.name, data.arguments ?: {} );
 				break;
 			case "close":
-				if ( audience < 2 ) view.view.$close();
+				if ( view.view.$isOpened() && !variables.channels.isShownElsewhere( channel, sender ) ) view.view.$close();
 				return;
 			default:
 				throw( type = "bxos.unknown-type", message = "a view does not know " & arguments.message.getType() );
 		}
-		variables.channels.publish( channel, "render", { "content": view.view.$draw() }, "plugin:" & name, arguments.message.getIdentifier() );
+		var drawing = { "content": view.view.$draw() };
+		variables.channels.publish( channel, "render", drawing, "plugin:" & name, arguments.message.getIdentifier() );
+		// one that asked without listening gets its answer too
+		if ( !sender.wants( channel ) ) arguments.message.reply( drawing, "render" );
 	}
 
 	/**
@@ -496,7 +504,11 @@ class {
 		var again = arguments.restart;
 		lock name="bxos-plugins-stopped" timeout="10" {
 			var off = stoppedPlugins();
-			if ( structKeyExists( off, plugin ) ) return;
+			// already off, and its onUnload() never ends: only the restart is left to do
+			if ( structKeyExists( off, plugin ) ) {
+				if ( again ) restartService();
+				return;
+			}
 			off[ plugin ] = { "reason": why, "time": variables.bus.epoch() };
 			directoryCreate( variables.paths.state & "/plugins", true, true );
 			fileWrite( variables.paths.state & "/plugins/stopped.json", jsonSerialize( off ) );
@@ -508,9 +520,16 @@ class {
 			writeLine( plugin, "turned off: " & why, "ERROR" );
 			tellViewers( plugin, "This plugin was turned off: " & why );
 			variables.adapter.notify( "BxOS", title & " was turned off", why & ". Turn it on again with: bxos plugins enable " & plugin, true );
-			if ( again ) variables.program.start( [ "systemctl", "--user", "restart", "bxos-scheduler.service" ] );
+			if ( again ) restartService();
 			unload( plugin );
 		}, "io-tasks" );
+	}
+
+	/**
+	 * Starts the service again, to end code that nothing else can end.
+	 */
+	private function restartService() {
+		variables.program.start( [ "systemctl", "--user", "restart", "bxos-scheduler.service" ] );
 	}
 
 	/**

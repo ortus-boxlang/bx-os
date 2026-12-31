@@ -20,6 +20,8 @@ class {
 		variables.manifest = arguments.entry.manifest;
 		variables.host = arguments.host;
 		variables.models = createObject( "java", "java.util.concurrent.ConcurrentHashMap" ).init();
+		// one thread at a time makes and wires an object; the same thread may come back for a model that needs another
+		variables.making = createObject( "java", "java.util.concurrent.locks.ReentrantLock" ).init();
 		variables.views = {};
 		variables.interceptors = [];
 		variables.queues = {};
@@ -161,8 +163,13 @@ class {
 	 * @return The object.
 	 */
 	private function service( key, maker ) {
-		if ( !variables.models.containsKey( "bxos:" & arguments.key ) ) variables.models.put( "bxos:" & arguments.key, arguments.maker() );
-		return variables.models.get( "bxos:" & arguments.key );
+		variables.making.lockInterruptibly();
+		try {
+			if ( !variables.models.containsKey( "bxos:" & arguments.key ) ) variables.models.put( "bxos:" & arguments.key, arguments.maker() );
+			return variables.models.get( "bxos:" & arguments.key );
+		} finally {
+			variables.making.unlock();
+		}
 	}
 
 	/**
@@ -173,14 +180,25 @@ class {
 	 * @return The object.
 	 */
 	function model( wanted ) {
-		if ( variables.models.containsKey( arguments.wanted ) ) return variables.models.get( arguments.wanted );
-		for ( var kind in [ "models", "handlers" ] ) {
-			if ( !classes( kind ).contains( arguments.wanted ) ) continue;
-			var made = make( kind & "." & arguments.wanted );
-			variables.models.put( arguments.wanted, made );
-			wire( made );
-			if ( structKeyExists( made, "onReady" ) ) made.onReady();
-			return made;
+		variables.making.lockInterruptibly();
+		try {
+			if ( variables.models.containsKey( arguments.wanted ) ) return variables.models.get( arguments.wanted );
+			for ( var kind in [ "models", "handlers" ] ) {
+				if ( !classes( kind ).contains( arguments.wanted ) ) continue;
+				var made = make( kind & "." & arguments.wanted );
+				variables.models.put( arguments.wanted, made );
+				try {
+					wire( made );
+					if ( structKeyExists( made, "onReady" ) ) made.onReady();
+				} catch ( any e ) {
+					// never keep one that is only half ready
+					variables.models.remove( arguments.wanted );
+					rethrow;
+				}
+				return made;
+			}
+		} finally {
+			variables.making.unlock();
 		}
 		throw( type = "bxos.failed", message = "there is no class " & arguments.wanted & " in models/ or handlers/" );
 	}

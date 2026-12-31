@@ -5,7 +5,7 @@
 --   adapter.widget({ plugin, view, title })   a widget on the bar
 --   adapter.panel({ plugin, view, title })    a panel; returns open() and close() for onOpen and onClose
 --
--- Each view has one connection to $XDG_RUNTIME_DIR/bxos/events.sock, kept by a small shell loop. What the plugin says arrives as the lines of that
+-- Each view has one connection to $XDG_RUNTIME_DIR/bxos/events.sock (/tmp/bxos-USER without that folder), kept by a small shell loop. What the plugin says arrives as the lines of that
 -- loop; what the user does is written to a named pipe the loop reads, so everything stays in order.
 
 local kit = require("./kit.luau")
@@ -24,7 +24,7 @@ local HOLD_MS = 1000
 
 -- The loop that keeps the connection. It prints {"adapter":"up","file":F} when a connection starts and {"adapter":"down"} when it ends.
 local LOOP = [[
-D="${XDG_RUNTIME_DIR:-/tmp}/bxos"; S="$D/events.sock"; P=$PPID; N=
+D="${XDG_RUNTIME_DIR:+$XDG_RUNTIME_DIR/bxos}"; D="${D:-/tmp/bxos-${USER:-${LOGNAME:-$(id -un)}}}"; S="$D/events.sock"; P=$PPID; N=
 mkdir -p -m 700 "$D"
 for old in "$D"/shell-*.pipe; do id="${old##*/shell-}"; [ ! -p "$old" ] || kill -0 "${id%.pipe}" 2>/dev/null || rm -f "$old"; done
 F="$D/shell-$$.pipe"; rm -f "$F"; mkfifo -m 600 "$F" || exit 1
@@ -377,6 +377,8 @@ local function connect(options)
 	local outbox = {}
 	local writing = false
 	local count = 0
+	-- the beginning of this view's identifiers: another screen that shows the same view has another one
+	local own = options.view .. "-"
 	local waiting = nil
 	local sentAt = 0
 	local typed = {}
@@ -418,7 +420,7 @@ local function connect(options)
 
 	local function say(where, type, data)
 		count += 1
-		local identifier = options.view .. "-" .. count
+		local identifier = own .. count
 		table.insert(outbox, noctalia.json.encode({ identifier = identifier, channel = where, type = type, data = data }))
 		return identifier
 	end
@@ -479,6 +481,7 @@ local function connect(options)
 		end
 		if message.adapter == "up" then
 			pipe = message.file
+			own = options.view .. "-" .. (string.match(pipe, "shell%-(%d+)%.pipe$") or "0") .. "-"
 			outbox = {}
 			writing = false
 			waiting = nil
@@ -509,13 +512,18 @@ local function connect(options)
 		if message.channel ~= channel or (message.type ~= "render" and message.type ~= "error") then
 			return
 		end
-		if message.replyTo ~= nil and message.replyTo ~= "" then
-			if message.replyTo ~= waiting then
+		local replyTo = kit.str(message.replyTo)
+		local isOwn = string.sub(replyTo, 1, #own) == own
+		if replyTo ~= "" and not isOwn and message.type == "error" then
+			return -- the problem of a click on another screen
+		end
+		if isOwn then
+			if replyTo ~= waiting then
 				return -- an answer to something older: a newer one is coming
 			end
 			waiting = nil
 		elseif waiting ~= nil and noctalia.nowMs() - sentAt < HOLD_MS then
-			return -- the answer to the user's own click is on its way and is newer
+			return -- the answer to the user's own click is on its way and is newer than this one
 		end
 		if message.type == "error" then
 			options.show(tree, kit.str(message.data.message))
