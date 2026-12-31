@@ -49,6 +49,7 @@ grep -q '^thickness = 42' "$tmp/cfg/noctalia/config.toml" || fail 'a dry run wri
 run "$binary" scheduler add keep --when="every 59 minutes" -- true >/dev/null || fail 'scheduler add'
 [[ -f "$tmp/data/scheduler/EventBus.bx" ]] || fail 'EventBus.bx is written beside the runner'
 grep -q 'new EventBus(' "$tmp/data/scheduler/Scheduler.bx" || fail 'the runner starts the bus'
+diff -r "$root/src/resources/templates/events/bxos" "$tmp/data/scheduler/bxos" >&2 || fail 'the classes of the bus are written beside the runner'
 python3 "$tmp/fakehypr.py" "$tmp/run/hypr/sig1/.socket2.sock" & pids="$pids $!"
 run boxlang schedule "$tmp/data/scheduler/Scheduler.bx" >"$tmp/boxlang.log" 2>&1 & pids="$pids $!"
 for _ in $(seq 1 60); do [[ -S "$tmp/run/bxos/events.sock" ]] && break; sleep 0.5; done
@@ -56,8 +57,8 @@ for _ in $(seq 1 60); do [[ -S "$tmp/run/bxos/events.sock" ]] && break; sleep 0.
 [[ "$(stat -c %a "$tmp/run/bxos/events.sock")" == 600 ]] || fail 'the socket is 0600'
 [[ "$(stat -c %a "$tmp/run/bxos")" == 700 ]] || fail 'the socket folder is 0700'
 # the bus writes its lifecycle into the shared BxOS log (names only, never a command); it writes the line just after it opens the socket
-for _ in $(seq 1 20); do grep -q '^[0-9-]* [0-9:.]* \[INFO\] \[bxos\] events: started$' "$tmp/home/.local/share/bxos/home/logs/bxos.log" 2>/dev/null && break; sleep 0.5; done
-grep -q '^[0-9-]* [0-9:.]* \[INFO\] \[bxos\] events: started$' "$tmp/home/.local/share/bxos/home/logs/bxos.log" || fail "the bus logs its start: $(cat "$tmp/home/.local/share/bxos/home/logs/bxos.log" 2>&1)"
+for _ in $(seq 1 20); do grep -q '^[0-9-]* [0-9]*:[0-9][0-9]:[0-9][0-9][.][0-9]* \[INFO\] \[bxos\] events: started$' "$tmp/home/.local/share/bxos/home/logs/bxos.log" 2>/dev/null && break; sleep 0.5; done
+grep -q '^[0-9-]* [0-9]*:[0-9][0-9]:[0-9][0-9][.][0-9]* \[INFO\] \[bxos\] events: started$' "$tmp/home/.local/share/bxos/home/logs/bxos.log" || fail "the bus logs its start: $(cat "$tmp/home/.local/share/bxos/home/logs/bxos.log" 2>&1)"
 
 # the sources report: hyprland (after 2 s), udev, dbus, and a new file (the half-written .part file is not news)
 # (the files source can start watching a moment after the socket appears: a.iso is made again each round until it has seen it)
@@ -114,4 +115,12 @@ run "$binary" events --json | jq -e '.data.sources.dbus.enabled == false and .da
 run "$binary" events source enable dbus >/dev/null
 run "$binary" events hook remove h1 >/dev/null || fail 'hook remove'
 run "$binary" events --json | jq -e '.data.hooks == 0 and .data.sources.dbus.enabled == true' >/dev/null || fail 'reload: hooks gone, dbus on'
+# the same socket speaks in channels: subscribe to `system`, then an event emitted by the command arrives as a message
+mkfifo "$tmp/ask"; ( nc -U "$tmp/run/bxos/events.sock" < "$tmp/ask" > "$tmp/channel.txt" ) & pids="$pids $!"
+exec 9> "$tmp/ask"; echo '{"identifier":"t1","channel":"control","type":"subscribe","data":{"channels":["system"]}}' >&9
+for _ in $(seq 1 40); do grep -q subscribed "$tmp/channel.txt" && break; sleep 0.1; done
+run "$binary" events emit custom.channel "over a channel" >/dev/null || fail 'emit for the channel'
+for _ in $(seq 1 40); do grep -q custom.channel "$tmp/channel.txt" && break; sleep 0.1; done
+exec 9>&-
+jq -es 'map(select(.channel == "system" and .type == "custom.channel"))[0].data.text == "over a channel"' "$tmp/channel.txt" >/dev/null || fail "a system event on its channel: $(cat "$tmp/channel.txt")"
 echo "events-test ok"

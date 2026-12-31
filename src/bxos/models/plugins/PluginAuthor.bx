@@ -1,0 +1,157 @@
+/**
+ * The commands for people who write plugins: `bxos plugins new`, `validate` and `develop`.
+ *
+ * Works with: Plugins (turns the linked folder on), PluginFolder and PluginChecks (what is wrong), templates/plugin-new (the first files).
+ */
+class extends="bxos.core.BaseModel" {
+
+	/**
+	 * Creates the model.
+	 *
+	 * @param runner Optional command runner, for tests.
+	 *
+	 * @return The model.
+	 */
+	function init( runner = "" ) {
+		variables.runner = arguments.runner;
+		variables.out = outcome();
+		variables.proc = new bxos.util.Proc( arguments.runner );
+		variables.registry = new bxos.models.plugins.PluginRegistry( arguments.runner );
+		return this;
+	}
+
+	/**
+	 * Writes a small plugin to start from.
+	 *
+	 * @param name Its name.
+	 * @param folder Where to write it, or an empty string for a folder with its name in the current one.
+	 * @param yes True to do it.
+	 * @param dry True to only show the plan.
+	 *
+	 * @return The recorded result.
+	 */
+	function create( name, folder, yes, dry ) {
+		if ( !new bxos.models.plugins.PluginFolder( "" ).isName( arguments.name ) )
+			usageError( "a name has lower case letters, digits and dashes, and starts with a letter" );
+		var target = fullPath( len( arguments.folder ) ? arguments.folder : arguments.name );
+		if ( directoryExists( target ) || fileExists( target ) )
+			usageError( target & " exists already" );
+		var resources = new bxos.util.Res();
+		var files = resources.list( "templates/plugin-new" );
+		var title = uCase( left( arguments.name, 1 ) ) & replace( mid( arguments.name, 2, len( arguments.name ) ), "-", " ", "all" );
+		if ( !arguments.yes || arguments.dry )
+			return variables.out.plan(
+				"write a new plugin in " & target,
+				{ name: arguments.name, folder: target, files: files },
+				false,
+				arguments.dry,
+				files.map( function( file ) {
+					return "  " & file;
+				} )
+			);
+		for ( var file in files ) {
+			directoryCreate( getDirectoryFromPath( target & "/" & file ), true, true );
+			fileWrite( target & "/" & file, replace( replace( resources.text( "templates/plugin-new/" & file ), "@NAME@", arguments.name, "all" ), "@TITLE@", title, "all" ) );
+		}
+		return variables.out.say( "ok", { name: arguments.name, folder: target, files: files }, false, [ "The plugin is in " & target, "Try it: bxos plugins develop " & target & " --yes" ] );
+	}
+
+	/**
+	 * The full path of a folder that may not exist yet.
+	 *
+	 * @param path The path, maybe relative.
+	 *
+	 * @return The path from the root.
+	 */
+	private function fullPath( path ) {
+		var result = variables.proc.exec( [ "realpath", "-m", "--", arguments.path ], 10 );
+		return result.exitCode == 0 ? trim( result.output ) : arguments.path;
+	}
+
+	/**
+	 * Checks a plugin's folder without running it.
+	 *
+	 * @param folder The folder.
+	 *
+	 * @return The recorded result: failed when something stops the plugin from starting.
+	 */
+	function validate( folder ) {
+		var reader = readerOf( arguments.folder );
+		var found = reader.problems( listToArray( new bxos.util.Res().trimmed( "templates/events/bxos/plugins/built-in-functions.txt" ), char( 10 ) ) );
+		var lines = [];
+		for ( var error in found.errors )
+			lines.append( "error: " & error );
+		for ( var warning in found.warnings )
+			lines.append( "warning: " & warning );
+		var checks = structIsEmpty( reader.manifest() ) ? [] : new bxos.models.plugins.PluginChecks( reader ).run();
+		for ( var finding in checks )
+			if ( finding.level != "fine" )
+				lines.append( "review: " & finding.text & " (" & finding.file & ( finding.line > 0 ? ", line " & finding.line : "" ) & ")" );
+		lines.append( found.errors.len() ? "This plugin cannot start yet." : "This plugin is ready." );
+		return variables.out.say( found.errors.len() ? "failed" : "ok", { folder: reader.path(), errors: found.errors, warnings: found.warnings, checks: checks }, false, lines );
+	}
+
+	/**
+	 * The reader of a folder that must exist.
+	 *
+	 * @param folder The folder the user typed.
+	 *
+	 * @return A PluginFolder with the full path.
+	 */
+	private function readerOf( folder ) {
+		var path = fullPath( arguments.folder );
+		if ( !directoryExists( path ) )
+			usageError( "there is no folder " & path );
+		return new bxos.models.plugins.PluginFolder( path, variables.runner );
+	}
+
+	/**
+	 * Links the author's folder and turns it on. The service loads it again on every save.
+	 *
+	 * @param folder The folder.
+	 * @param yes True to do it.
+	 * @param dry True to only show the plan.
+	 *
+	 * @return The recorded result.
+	 */
+	function develop( folder, yes, dry ) {
+		var reader = readerOf( arguments.folder );
+		var found = reader.problems();
+		if ( found.errors.len() )
+			return variables.out.fail( "failed", "this plugin cannot start yet: " & found.errors.toList( "; " ) );
+		var name = reader.manifest().name;
+		var known = variables.registry.get( name );
+		if ( !structIsEmpty( known ) && !( known.developed ?: false ) )
+			usageError( "a plugin called " & name & " is installed; remove it first (bxos plugins remove " & name & ")" );
+		if ( !arguments.yes || arguments.dry )
+			return variables.out.plan( "link " & reader.path() & " and turn on " & name, { name: name, folder: reader.path() }, false, arguments.dry, [ "  It loads again on every save. Your code runs as you, without a review." ] );
+		variables.registry.save( name, { "enabled": false, "folder": reader.path(), "developed": true, "address": "", "commit": "", "fingerprint": "", "title": reader.manifest().title, "views": known.views ?: [] } );
+		return new bxos.models.plugins.Plugins( variables.runner ).enable( name, false, true, false );
+	}
+
+	/**
+	 * Shows the log of a plugin while its author works on it.
+	 *
+	 * @param name The plugin's name.
+	 * @param wait Stop after this many seconds; 0 goes on until Ctrl+C.
+	 * @param onLine A function that gets each line.
+	 *
+	 * @return Exit code 0.
+	 */
+	function follow( name, wait, onLine ) {
+		var plugins = new bxos.models.plugins.Plugins( variables.runner );
+		var started = getTickCount();
+		var last = 0;
+		arguments.onLine( "Its log follows. Ctrl+C stops the log; the plugin stays on (bxos plugins disable " & arguments.name & ")." );
+		while ( arguments.wait <= 0 || getTickCount() - started < arguments.wait * 1000 ) {
+			for ( var line in plugins.logLines( arguments.name, last ) ) {
+				last = line.time;
+				arguments.onLine( line.level & "  " & line.text );
+			}
+			if ( plugins.refresh( arguments.name ) )
+				arguments.onLine( "Its widgets or panels changed; the bar was written again." );
+			sleep( 1000 );
+		}
+		return 0;
+	}
+}

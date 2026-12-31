@@ -1,0 +1,68 @@
+/**
+ * Runs a program and reads what it says.
+ */
+class {
+
+	/**
+	 * Runs a program and waits for it.
+	 *
+	 * @param command The program and its arguments, one per place.
+	 * @param seconds How long it may take before it is stopped.
+	 * @param folder Where to run it, or empty for the service's own folder.
+	 *
+	 * @return A struct: exitCode (-1 when it did not start or took too long) and output (what it printed, errors included).
+	 */
+	function run( command, seconds = 10, folder = "" ) {
+		var process = "";
+		var File = createObject( "java", "java.io.File" );
+		var out = File.createTempFile( "bxos-plugin", ".out" );
+		try {
+			var builder = createObject( "java", "java.lang.ProcessBuilder" ).init( arguments.command.map( ( part ) => toString( part ) ) );
+			if ( len( arguments.folder ) ) builder.directory( File.init( arguments.folder ) );
+			builder.redirectErrorStream( true );
+			builder.redirectInput( File.init( "/dev/null" ) );
+			builder.redirectOutput( out );
+			process = builder.start();
+			if ( !process.waitFor( javaCast( "long", arguments.seconds ), createObject( "java", "java.util.concurrent.TimeUnit" ).SECONDS ) ) {
+				process.destroyForcibly();
+				return { exitCode: -1, output: "it took more than " & arguments.seconds & " seconds" };
+			}
+			return { exitCode: process.exitValue(), output: trim( fileRead( out.getPath() ) ) };
+		} catch ( any e ) {
+			if ( !isSimpleValue( process ) ) process.destroyForcibly();
+			return { exitCode: -1, output: e.message };
+		} finally {
+			out.delete();
+		}
+	}
+
+	/**
+	 * Starts a program and leaves it alone.
+	 *
+	 * @param command The program and its arguments, one per place.
+	 *
+	 * @return True when it started.
+	 */
+	function start( command ) {
+		try {
+			var Discard = createObject( "java", "java.lang.ProcessBuilder$Redirect" ).DISCARD;
+			createObject( "java", "java.lang.ProcessBuilder" ).init( arguments.command.map( ( part ) => toString( part ) ) ).redirectOutput( Discard ).redirectError( Discard ).start();
+			return true;
+		} catch ( any e ) {
+			return false;
+		}
+	}
+
+	/**
+	 * Says whether a program is installed.
+	 *
+	 * @param name The program's name.
+	 *
+	 * @return True when it is on the PATH.
+	 */
+	function isInstalled( name ) {
+		for ( var folder in listToArray( createObject( "java", "java.lang.System" ).getenv( "PATH" ) ?: "", ":" ) ) if ( createObject( "java", "java.io.File" ).init( folder & "/" & arguments.name ).canExecute() ) return true;
+		return false;
+	}
+
+}

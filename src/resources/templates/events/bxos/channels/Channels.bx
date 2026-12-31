@@ -1,0 +1,310 @@
+/**
+ * Many named channels over one connection to the event bus.
+ *
+ *   control               subscribe, unsubscribe, status and history, answered here
+ *   system                everything the event bus hears
+ *   plugin:NAME           a plugin's own messages and its finished queue work
+ *   interface:NAME:VIEW   clicks and typing going in, drawings coming out
+ *
+ * Every channel handles its messages in order on its own worker, and keeps its own history.
+ * Works with: EventBus (gives it the connections that speak in channels), bxos.plugins.PluginHost (handles the interface channels).
+ */
+class {
+
+	/**
+	 * Creates the channels and starts the watch over slow jobs.
+	 *
+	 * @return The channels.
+	 */
+	function init() {
+		variables.historyLimit = 200;
+		variables.connections = createObject( "java", "java.util.concurrent.CopyOnWriteArrayList" ).init();
+		variables.handlers = createObject( "java", "java.util.concurrent.ConcurrentHashMap" ).init();
+		variables.queues = createObject( "java", "java.util.concurrent.ConcurrentHashMap" ).init();
+		variables.histories = createObject( "java", "java.util.concurrent.ConcurrentHashMap" ).init();
+		variables.listeners = createObject( "java", "java.util.concurrent.CopyOnWriteArrayList" ).init();
+		variables.sequence = createObject( "java", "java.util.concurrent.atomic.AtomicLong" ).init( 0 );
+		variables.stopped = false;
+		startWatch();
+		return this;
+	}
+
+	/**
+	 * Starts the watch. It has a thread of the operating system for itself: jobs that never pause could keep every virtual thread waiting.
+	 */
+	private function startWatch() {
+		var watch = () => {
+			while ( !variables.stopped ) {
+				sleep( 200 );
+				for ( var queue in variables.queues.values().toArray() ) {
+					try { queue.watch(); } catch ( any e ) {}
+				}
+			}
+		};
+		var thread = createObject( "java", "java.lang.Thread" ).init( watch );
+		thread.setDaemon( true );
+		thread.setName( "bxos-channels-watch" );
+		thread.start();
+	}
+
+	// ---- who answers and who listens ----
+
+	/**
+	 * Sets who handles the messages sent to the channels with a beginning.
+	 *
+	 * @param prefix The beginning of the channel names (interface:).
+	 * @param handler A function that gets the Message, and returns nothing.
+	 * @param options The queue options for these channels: a struct as Queue takes, or a function that gets the channel name and returns it.
+	 */
+	function handle( prefix, handler, options = {} ) {
+		variables.handlers.put( arguments.prefix, { handler: arguments.handler, options: arguments.options } );
+	}
+
+	/**
+	 * Runs a function inside the service for every message published on a channel, in order.
+	 *
+	 * @param channel The channel name.
+	 * @param listener A function that gets the Message.
+	 * @param owner A name to stop it by with silence().
+	 * @param options The options of the queue it runs on, see Queue.
+	 */
+	function listen( channel, listener, owner = "", options = {} ) {
+		variables.listeners.add( { channel: arguments.channel, listener: arguments.listener, owner: arguments.owner, options: arguments.options } );
+	}
+
+	/**
+	 * Removes the listeners of an owner.
+	 *
+	 * @param owner The name given to listen().
+	 */
+	function silence( owner ) {
+		for ( var entry in variables.listeners ) if ( entry.owner == arguments.owner ) variables.listeners.remove( entry );
+	}
+
+	// ---- sending ----
+
+	/**
+	 * Sends a message to everyone who listens to a channel.
+	 *
+	 * @param channel The channel name.
+	 * @param type The message type.
+	 * @param data The data.
+	 * @param source Who says it.
+	 * @param replyTo The identifier of the message this answers.
+	 *
+	 * @return The Message.
+	 */
+	function publish( channel, type, data = {}, source = "bus", replyTo = "" ) {
+		var message = new bxos.channels.Message( { identifier: "bus-" & variables.sequence.incrementAndGet(), channel: arguments.channel, type: arguments.type, source: arguments.source, replyTo: arguments.replyTo, data: arguments.data } );
+		remember( message );
+		for ( var connection in variables.connections ) if ( connection.wants( arguments.channel ) ) connection.deliver( message );
+		for ( var entry in variables.listeners ) if ( entry.channel == arguments.channel ) enqueue( "listener:" & entry.owner & ":" & arguments.channel, entry.listener, message, entry.options );
+		return message;
+	}
+
+	/**
+	 * How many clients listen to a channel now.
+	 *
+	 * @param channel The channel name.
+	 *
+	 * @return The number.
+	 */
+	function audience( channel ) {
+		var count = 0;
+		for ( var connection in variables.connections ) if ( connection.wants( arguments.channel ) ) count++;
+		return count;
+	}
+
+	/**
+	 * Says whether another client shows a view.
+	 *
+	 * @param channel The channel of the view.
+	 * @param sender The Connection that does not count.
+	 *
+	 * @return True when at least one other does.
+	 */
+	function isShownElsewhere( channel, sender ) {
+		for ( var connection in variables.connections ) if ( connection.getIdentifier() != arguments.sender.getIdentifier() && connection.shows( arguments.channel ) ) return true;
+		return false;
+	}
+
+	/**
+	 * The channels with a beginning that clients listen to by their full name.
+	 *
+	 * @param prefix The beginning of the names.
+	 *
+	 * @return An array of channel names, each once.
+	 */
+	function watched( prefix ) {
+		var found = {};
+		for ( var connection in variables.connections ) for ( var pattern in connection.getPatterns() ) if ( pattern.startsWith( arguments.prefix ) && right( pattern, 1 ) != "*" ) found[ pattern ] = true;
+		return structKeyArray( found );
+	}
+
+	/**
+	 * Keeps a message in the history of its channel: the newest 200, and only the newest drawing of a view because one can be large.
+	 *
+	 * @param message The Message.
+	 */
+	private function remember( message ) {
+		var fresh = createObject( "java", "java.util.concurrent.ConcurrentLinkedDeque" ).init();
+		var history = variables.histories.putIfAbsent( arguments.message.getChannel(), fresh ) ?: fresh;
+		history.addLast( arguments.message );
+		var most = left( arguments.message.getChannel(), 10 ) == "interface:" ? 1 : variables.historyLimit;
+		while ( history.size() > most ) history.pollFirst();
+	}
+
+	/**
+	 * The messages a channel still remembers, oldest first.
+	 *
+	 * @param channel The channel name.
+	 *
+	 * @return An array of Message objects.
+	 */
+	function history( channel ) {
+		var out = [];
+		if ( variables.histories.containsKey( arguments.channel ) ) for ( var message in variables.histories.get( arguments.channel ).toArray() ) out.append( message );
+		return out;
+	}
+
+	// ---- queues ----
+
+	/**
+	 * Adds a job to a named queue, creating the queue the first time.
+	 *
+	 * @param name The queue name.
+	 * @param job The function to run; it gets the message.
+	 * @param message The Message the job is about.
+	 * @param options How to create the queue, see Queue. Only the first call counts.
+	 *
+	 * @return False when the queue is full.
+	 */
+	function enqueue( name, job, message, options = {} ) {
+		var queue = variables.queues.get( arguments.name );
+		if ( isNull( queue ) ) {
+			var fresh = new bxos.channels.Queue( arguments.name, arguments.options );
+			queue = variables.queues.putIfAbsent( arguments.name, fresh );
+			if ( isNull( queue ) ) queue = fresh;
+			else fresh.close();
+		}
+		return queue.offer( arguments.job, arguments.message );
+	}
+
+	/**
+	 * Closes the queues whose names have a beginning, and forgets the history of the channels with that beginning.
+	 *
+	 * @param prefix The beginning of the names.
+	 */
+	function closeQueues( prefix ) {
+		for ( var name in variables.queues.keySet().toArray() ) {
+			if ( !name.startsWith( arguments.prefix ) ) continue;
+			var queue = variables.queues.remove( name );
+			if ( !isNull( queue ) ) queue.close();
+		}
+		for ( var channel in variables.histories.keySet().toArray() ) if ( channel.startsWith( arguments.prefix ) ) variables.histories.remove( channel );
+	}
+
+	// ---- clients ----
+
+	/**
+	 * Serves one client until it hangs up.
+	 *
+	 * @param first The line the event bus already read.
+	 * @param reader The Java BufferedReader for the following lines.
+	 * @param out The client's Java output stream.
+	 */
+	function serve( first, reader, out ) {
+		var connection = new bxos.channels.Connection( arguments.out );
+		variables.connections.add( connection );
+		try {
+			var line = arguments.first;
+			while ( !isNull( line ) ) {
+				if ( len( trim( line ) ) ) accept( line, connection );
+				line = arguments.reader.readLine();
+			}
+			connection.settle( 15000 );
+		} finally {
+			connection.close();
+			variables.connections.remove( connection );
+		}
+	}
+
+	/**
+	 * Takes one line from a client: checks it and gives it to whoever handles its channel.
+	 *
+	 * @param line The JSON line.
+	 * @param connection The client's Connection.
+	 */
+	function accept( line, connection ) {
+		var fields = "";
+		try { fields = jsonDeserialize( arguments.line ); } catch ( any e ) {}
+		if ( !isStruct( fields ) ) {
+			new bxos.channels.Message( { channel: "control", type: "read" }, arguments.connection ).refuse( "unreadable", "send one JSON object on each line" );
+			return;
+		}
+		var message = new bxos.channels.Message( fields, arguments.connection );
+		var wrong = message.problem();
+		if ( len( wrong ) ) return message.refuse( "invalid", wrong );
+		if ( message.getChannel() == "control" ) return control( message, arguments.connection );
+		for ( var prefix in variables.handlers.keySet().toArray() ) {
+			if ( !message.getChannel().startsWith( prefix ) ) continue;
+			var known = variables.handlers.get( prefix );
+			var options = isStruct( known.options ) ? known.options : known.options( message.getChannel() );
+			if ( !enqueue( message.getChannel(), known.handler, message, options ) ) message.refuse( "queue-full", "too many messages wait on " & message.getChannel() );
+			return;
+		}
+		message.refuse( "unknown-channel", "nothing takes messages on " & message.getChannel() );
+	}
+
+	/**
+	 * Answers the messages of the control channel.
+	 *
+	 * @param message The Message.
+	 * @param connection The client's Connection.
+	 */
+	private function control( message, connection ) {
+		var data = arguments.message.getData();
+		switch ( arguments.message.getType() ) {
+			case "subscribe":
+				if ( structKeyExists( data, "partSize" ) ) arguments.connection.setPartSize( data.partSize );
+				for ( var wanted in data.channels ) arguments.connection.subscribe( wanted );
+				arguments.message.reply( { "subscribed": data.channels } );
+				break;
+			case "unsubscribe":
+				for ( var unwanted in data.channels ) arguments.connection.unsubscribe( unwanted );
+				arguments.message.reply( { "unsubscribed": data.channels } );
+				break;
+			case "status":
+				arguments.message.reply( status() );
+				break;
+			case "history":
+				arguments.message.reply( { "messages": history( data.channel ).map( ( kept ) => kept.toStruct() ) } );
+				break;
+			default:
+				arguments.message.refuse( "unknown-type", "control does not know " & arguments.message.getType() );
+		}
+	}
+
+	/**
+	 * The state of the channels.
+	 *
+	 * @return connections, dropped (messages lost by slow clients), waiting (jobs per queue) and history (messages kept per channel).
+	 */
+	function status() {
+		var out = { "connections": variables.connections.size(), "dropped": 0, "waiting": {}, "history": {} };
+		for ( var name in variables.queues.keySet().toArray() ) out.waiting[ name ] = variables.queues.get( name )?.size() ?: 0;
+		for ( var channel in variables.histories.keySet().toArray() ) out.history[ channel ] = history( channel ).len();
+		for ( var connection in variables.connections ) out.dropped += connection.getDropped();
+		return out;
+	}
+
+	/**
+	 * Closes every client and queue.
+	 */
+	function stop() {
+		variables.stopped = true;
+		for ( var connection in variables.connections ) connection.close();
+		closeQueues( "" );
+	}
+
+}

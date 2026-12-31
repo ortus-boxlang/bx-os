@@ -1,0 +1,163 @@
+/**
+ * The panel: every kind of thing a view can do.
+ */
+class extends="bxos.plugins.BasePanel" {
+	property name="weather" inject="WeatherService";
+
+	property name="places" inject="Places";
+
+	property name="shared" inject="Shared";
+
+	property name="shell" inject="bxos:shell";
+
+	property name="settings" inject="bxos:settings";
+	variables.size = "large";
+
+	/**
+	 * The first state.
+	 *
+	 * @return The state.
+	 */
+	function load() {
+		return { city: weather.current().city, search: "", drive: "", finished: 0, problem: "", note: shared.greet(), rows: 0, forecast: "" };
+	}
+
+	/**
+	 * What to show.
+	 *
+	 * @return An element.
+	 */
+	function view() {
+		if ( state.search == "explode" )
+			throw( message = "the view exploded" );
+		var rows = [];
+		for ( var i = 1; i <= state.rows; i++ )
+			rows.append( interface.listRow( "Row " & i ).onClick( "pick", { row: i } ) );
+		return interface.panel( "Weather", "sun" ).add( interface.statistic( state.city, weather.current().degrees & "°" ) ).add( interface.input( "Search a city" ).bind( "search" ) ).add( interface.toggle( "Celsius" ).bind( "celsius" ) ).add( interface.text( "hidden" ).visible( false ) ).add( [ interface.keyValue( "Drive", state.drive ), interface.keyValue( "Finished", state.finished ), interface.keyValue( "Problem", state.problem ), interface.keyValue( "Note", state.note ), interface.keyValue( "Forecast", state.forecast ) ] ).add( interface.list( rows, 10 ) ).add( interface.footer( [ interface.button( "Refresh", "primary" ).onClick( "refresh" ) ] ) );
+	}
+
+	/**
+	 * Takes a city.
+	 *
+	 * @param city The city.
+	 */
+	function choose( city ) {
+		state.city = arguments.city;
+	}
+
+	/**
+	 * Shows many rows.
+	 *
+	 * @param rows How many.
+	 */
+	function many( rows ) {
+		state.rows = arguments.rows;
+	}
+
+	/**
+	 * Says what it knows about itself.
+	 */
+	function inspect() {
+		state.note = "wired " & places.isWired() & ", days " & setting( "days" ) & ", key " & ( len( setting( "key" ) ) ? setting( "key" ) : "none" );
+	}
+
+	/**
+	 * Downloads on a queue.
+	 *
+	 * @param cities The cities.
+	 */
+	function download( cities ) {
+		for ( var one in arguments.cities )
+			enqueue( "downloads", "WeatherService.download", { city: one } );
+	}
+
+	/**
+	 * Fills the tiny queue.
+	 */
+	function flood() {
+		for ( var i = 1; i <= 5; i++ )
+			enqueue( "tiny", "WeatherService.download", { city: "Miami" } );
+	}
+
+	/**
+	 * A download ended.
+	 *
+	 * @param message The message.
+	 */
+	function onDownloadsDone( message ) {
+		state.finished++;
+	}
+
+	/**
+	 * A download failed.
+	 *
+	 * @param message The message.
+	 */
+	function onDownloadsFailed( message ) {
+		state.problem = message.getData().message & " for " & message.getData().data.city;
+	}
+
+	/**
+	 * A drive was connected.
+	 *
+	 * @param message The message.
+	 */
+	function onUsbAdded( message ) {
+		state.drive = message.getData().text;
+	}
+
+	/**
+	 * Tells the whole plugin about a forecast.
+	 */
+	function announce() {
+		broadcast( "forecast.arrived", { text: "sunny" } );
+	}
+
+	/**
+	 * Hears the forecast.
+	 *
+	 * @param message The message.
+	 */
+	function onForecastArrived( message ) {
+		state.forecast = message.getData().text;
+	}
+
+	/**
+	 * Hears the calendar plugin.
+	 *
+	 * @param message The message.
+	 */
+	function onMeetingStarted( message ) {
+		state.note = "meeting " & message.getData().title;
+	}
+
+	/**
+	 * Fails on purpose.
+	 */
+	function fail() {
+		throw( message = "this click fails" );
+	}
+
+	/**
+	 * Waits too long.
+	 */
+	function wait() {
+		sleep( 60000 );
+	}
+
+	/**
+	 * Uses the shell.
+	 */
+	function tell() {
+		shell.notify( "Rain", "Take an umbrella" );
+		shell.openPanel( "Details" );
+		state.note = shell.run( "echo", [ "a b", "$HOME" ] ).output;
+	}
+
+	/**
+	 * Leaves a trace.
+	 */
+	function onClose() {
+		broadcast( "details.closed" );
+	}
+}

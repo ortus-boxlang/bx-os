@@ -366,3 +366,8 @@ Type `value` is written `--flag=VALUE`, `bool` is written bare, and `any` was fo
 | `input` | `--scroll-speed` | value | `0..63` | Set Magic Mouse and Trackpad scroll speed, 0 to 63 (default 32) |
 | `audio` | `--value` | value |  | A number, for a negative one (a bare -4 reads as an option) |
 | `wifi` | `--out` | value | `wifi.png` | Write the Wi-Fi QR code to this PNG file instead of the terminal |
+| `plugins` | `--force` | bool |  | On enable and update: accept a dangerous result, together with --yes |
+| `plugins` | `--settings` | bool |  | On remove: delete its settings and what it kept too |
+| `plugins` | `--reset` | bool |  | On settings: go back to the default |
+| `plugins` | `--folder` | value |  | On new: where to write it |
+| `plugins` | `--wait` | value |  | On develop: stop showing the log after this many seconds |

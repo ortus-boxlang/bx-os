@@ -1,0 +1,176 @@
+---
+title: Write a plugin
+order: 9
+summary: Write a widget and a panel in BoxLang, with your own model, settings and storage, and see them on the bar on every save.
+---
+
+# Write a plugin
+
+A plugin is a folder with BoxLang classes. BxOS finds them by folder, as ColdBox does. You never write code for the desktop shell: you return elements such as `interface.button( "Save" )`, and BxOS draws them.
+
+You will make a counter, see it on the bar, and change it while it runs. The finished example in `examples/plugins/todo` is a to-do list.
+
+![The to-do example plugin](../../assets/screenshots/plugin-todo.webp)
+
+## Start
+
+```bash
+bxos scheduler install --yes          # once: plugins run in this service
+bxos plugins new my-counter --yes
+bxos plugins develop my-counter --yes
+```
+
+The widget is on the bar now. `develop` shows the log, and loads the plugin again whenever you save a file.
+
+## Files
+
+| Path | What it holds |
+|---|---|
+| `plugin.json` | Name, title, version, permissions. Read without running any code |
+| `PluginConfig.bx` | Settings and queues, `onLoad()` and `onUnload()` |
+| `widgets/` | One class for each widget on the bar |
+| `panels/` | One class for each panel |
+| `models/` | Your services, created once and injected by name |
+| `interceptors/` | Classes that answer events |
+| `handlers/` | Actions that several views share |
+
+## A widget
+
+```java
+class extends="bxos.plugins.BaseWidget" {
+
+	property name="counter" inject="Counter";
+
+	function load() {
+		return { count : counter.current() };
+	}
+
+	function view() {
+		return interface.row( [ interface.icon( "plus", "accent" ), interface.text( state.count ) ] )
+			.tooltip( "Clicks" )
+			.openPanel( "Main" );
+	}
+
+	function onCountChanged( message ) {
+		state.count = message.getData().count;
+	}
+
+}
+```
+
+- `load()` returns the first `state`. `view()` returns what to show, and runs again after every click and every event.
+- `onCountChanged` hears the event `count.changed`. System events work the same way: `usb.added` is `onUsbAdded`. `bxos events` lists them.
+- A widget that must look again by itself sets `variables.refreshSeconds = 60`. Then `load()` runs that often.
+
+## A panel
+
+```java
+class extends="bxos.plugins.BasePanel" {
+
+	property name="counter" inject="Counter";
+	variables.size = "small";
+
+	function load() {
+		return { name : "", count : counter.current() };
+	}
+
+	function view() {
+		return interface.panel( "Counter", "plus" )
+			.add( interface.input( "Your name" ).bind( "name" ).onClick( "increase" ) )
+			.add( interface.statistic( "Clicks", state.count ) )
+			.add( interface.button( "Add", "primary" ).onClick( "increase" ) );
+	}
+
+	function increase() {
+		counter.add( setting( "step" ) );
+		state.count = counter.current();
+		broadcast( "count.changed", { count : state.count } );
+	}
+
+}
+```
+
+- `.onClick( "increase" )` runs that public function. Give it values with `.onClick( "remove", { id : task.id } )`. On an input it runs when Enter is pressed.
+- `.bind( "name" )` keeps the field and `state.name` equal.
+- `broadcast()` tells the other views of your plugin.
+- `variables.size` is `small`, `medium` or `large`. `variables.placement` is `center` or `bar`.
+
+## Elements
+
+| Group | Elements |
+|---|---|
+| Layout | `column`, `row`, `grid`, `card`, `section`, `scroll`, `separator`, `spacer` |
+| Text and pictures | `text`, `icon`, `image`, `badge`, `keyValue`, `statistic` |
+| Controls | `button`, `input`, `search`, `toggle`, `slider`, `dropdown`, `tabs` |
+| Data | `list`, `listRow`, `progress`, `chart` |
+| Whole pieces | `panel`, `footer`, `emptyState`, `loading`, `confirm` |
+
+Each one has `add()`, `onClick()`, `bind()`, `openPanel()`, `tooltip()`, `visible()` and `disabled()`. Choose a tone (`normal`, `muted`, `accent`, `primary`, `success`, `warning`, `danger`) and a size (`small`, `medium`, `large`), never a color or pixels, so every theme fits. Icon names are the [Tabler](https://tabler.io/icons) names.
+
+An element of your own is a class in `models/` that returns elements.
+
+## What you can inject
+
+| Name | Gives you |
+|---|---|
+| `Counter` | Your class `models/Counter.bx` |
+| `bxos:setting:step`, `bxos:settings` | One setting, or all |
+| `bxos:storage` | Values that survive a restart: `get`, `set`, `delete`, and `folder()` for files |
+| `bxos:shell` | `notify`, `openPanel`, `closePanel`, `copy`, `openLink`, `run` |
+| `bxos:events` | The event bus |
+| `bxos:log` | `info`, `warn`, `error` lines, shown by `develop` and kept in `bxos.log` |
+
+## Settings
+
+```java
+function configure() {
+	variables.settings = {
+		city  : "Miami",
+		style : { type : "choice", label : "Style", choices : [ "small", "large" ], default : "small" },
+		key   : { type : "secret", label : "Access key" }
+	};
+}
+```
+
+Types are `text`, `number`, `boolean`, `choice`, `color`, `file`, `folder` and `secret`. People change them with `bxos plugins settings NAME KEY VALUE --yes`. A secret is stored with `bxos secrets set PLUGIN_NAME_KEY`.
+
+## Slow work
+
+A click has 5 seconds. Put slow work on a queue, so the panel stays quick:
+
+```java
+variables.queues = { downloads : { workers : 4 } };          // PluginConfig.bx
+
+enqueue( "downloads", "WeatherService.download", { city : "Miami" } );   // a view
+
+function onDownloadsDone( message ) { state.finished++; }
+function onDownloadsFailed( message ) { state.problem = message.getData().message; }
+```
+
+One worker keeps the order. Jobs live in memory, so a restart loses them.
+
+## Permissions
+
+List what the plugin does outside its own storage. The review compares the list with the code.
+
+```json
+"permissions": [ "network:api.open-meteo.com", "run:playerctl", "read:~/Downloads", "java:java.nio.file" ]
+```
+
+Write addresses, program names and paths as plain text in the code. The review marks one that is put together while running as "Be careful", because nobody can read it there.
+
+## Check and publish
+
+```bash
+bxos plugins validate my-counter     # mistakes, and what the review would say
+```
+
+Push the folder to a git repository, with `plugin.json` at its root. Anyone can add it with `bxos plugins add owner/repository --yes`. Raise `version` in `plugin.json` when you change it.
+
+## Rules worth knowing
+
+- Do not give a function the name of a BoxLang function, such as `find` or `log`. Inside a closure the BoxLang one wins. `validate` warns about it.
+- Clicks and events of one view run one after another, so a view needs no lock. Models are shared by all views and queues.
+- The same panel on two screens shows the same state.
+
+The complete description is the [plugin specification](../architecture/PLUGIN-SPECIFICATION.md).

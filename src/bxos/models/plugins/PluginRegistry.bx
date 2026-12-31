@@ -1,0 +1,243 @@
+/**
+ * Which plugins are installed and which are on: ~/.config/bxos/plugins.json, the folders under ~/.local/share/bxos/plugins, and the kept reviews.
+ *
+ * The service reads the same file (bxos.plugins.PluginHost). Works with: Plugins, PluginReview, BarSettings (the widgets on the bar).
+ */
+class extends="bxos.core.BaseModel" {
+
+	/**
+	 * Creates the registry.
+	 *
+	 * @param runner Optional command runner, for tests.
+	 *
+	 * @return The registry.
+	 */
+	function init( runner = "" ) {
+		variables.proc = new bxos.util.Proc( arguments.runner );
+		variables.env = new bxos.util.Env();
+		variables.store = new bxos.util.JsonStore();
+		return this;
+	}
+
+	/**
+	 * The file that says which plugins are on.
+	 *
+	 * @return The path.
+	 */
+	function file() {
+		return variables.env.config( "plugins.json" );
+	}
+
+	/**
+	 * The folder a plugin is installed in.
+	 *
+	 * @param name The plugin's name.
+	 *
+	 * @return The path.
+	 */
+	function installFolder( name ) {
+		return variables.env.data( "plugins" ) & "/" & arguments.name;
+	}
+
+	/**
+	 * The file with the user's settings of a plugin.
+	 *
+	 * @param name The plugin's name.
+	 *
+	 * @return The path.
+	 */
+	function settingsFile( name ) {
+		return variables.env.config( "plugins/" & arguments.name & ".json" );
+	}
+
+	/**
+	 * The folder where a plugin keeps its values.
+	 *
+	 * @param name The plugin's name.
+	 *
+	 * @return The path.
+	 */
+	function storageFolder( name ) {
+		return variables.env.state( "plugins/storage/" & arguments.name );
+	}
+
+	/**
+	 * Every known plugin.
+	 *
+	 * @return A struct of name to { enabled, folder, developed, address, commit, fingerprint, title, views }.
+	 */
+	function all() {
+		var saved = variables.store.load( file(), {} );
+		return isStruct( saved ) && isStruct( saved.plugins ?: "" ) ? saved.plugins : {};
+	}
+
+	/**
+	 * One plugin.
+	 *
+	 * @param name The plugin's name.
+	 *
+	 * @return Its entry, or an empty struct.
+	 */
+	function get( name ) {
+		var known = all();
+		return structKeyExists( known, arguments.name ) ? known[ arguments.name ] : {};
+	}
+
+	/**
+	 * One plugin that must be there.
+	 *
+	 * @param name The plugin's name.
+	 *
+	 * @return Its entry. Throws BxOS.Usage when it is not installed.
+	 */
+	function require( name ) {
+		var entry = get( arguments.name );
+		if ( structIsEmpty( entry ) )
+			usageError( "there is no plugin " & arguments.name & " (bxos plugins list)" );
+		return entry;
+	}
+
+	/**
+	 * Saves one plugin's entry.
+	 *
+	 * @param name The plugin's name.
+	 * @param entry The whole entry.
+	 */
+	function save( name, entry ) {
+		var known = all();
+		known[ arguments.name ] = arguments.entry;
+		write( known );
+	}
+
+	/**
+	 * Forgets one plugin.
+	 *
+	 * @param name The plugin's name.
+	 */
+	function forget( name ) {
+		var known = all();
+		structDelete( known, arguments.name );
+		write( known );
+		if ( fileExists( reviewFile( arguments.name ) ) )
+			fileDelete( reviewFile( arguments.name ) );
+		clearStopped( arguments.name );
+	}
+
+	/**
+	 * Writes the registry in one step, so the service never reads half a file.
+	 *
+	 * @param known The struct of all().
+	 */
+	private function write( known ) {
+		replaceFile( file(), jsonPrettify( jsonSerialize( { "plugins": arguments.known } ) ) & char( 10 ) );
+	}
+
+	/**
+	 * Writes a file beside its place and moves it there.
+	 *
+	 * @param path The path.
+	 * @param text The content.
+	 */
+	private function replaceFile( path, text ) {
+		directoryCreate( getDirectoryFromPath( arguments.path ), true, true );
+		fileWrite( arguments.path & ".new", arguments.text );
+		if ( variables.proc.exec( [ "mv", "-f", arguments.path & ".new", arguments.path ], 10 ).exitCode != 0 )
+			throw( message = "could not write " & arguments.path );
+	}
+
+	/**
+	 * Why the service turned a plugin off itself.
+	 *
+	 * @param name The plugin's name.
+	 *
+	 * @return The reason, or an empty string.
+	 */
+	function stoppedReason( name ) {
+		var stopped = variables.store.load( variables.env.state( "plugins/stopped.json" ), {} );
+		return isStruct( stopped ) && structKeyExists( stopped, arguments.name ) ? stopped[ arguments.name ].reason : "";
+	}
+
+	/**
+	 * Forgets that the service turned a plugin off.
+	 *
+	 * @param name The plugin's name.
+	 */
+	function clearStopped( name ) {
+		var path = variables.env.state( "plugins/stopped.json" );
+		var stopped = variables.store.load( path, {} );
+		if ( !isStruct( stopped ) || !structKeyExists( stopped, arguments.name ) )
+			return;
+		structDelete( stopped, arguments.name );
+		replaceFile( path, jsonSerialize( stopped ) );
+	}
+
+	/**
+	 * The file with the kept review of a plugin.
+	 *
+	 * @param name The plugin's name.
+	 *
+	 * @return The path.
+	 */
+	function reviewFile( name ) {
+		return variables.env.state( "plugins/reviews/" & arguments.name & ".json" );
+	}
+
+	/**
+	 * The kept review of a plugin.
+	 *
+	 * @param name The plugin's name.
+	 * @param fingerprint The fingerprint it must belong to.
+	 *
+	 * @return The review, or an empty struct when there is none for exactly these files.
+	 */
+	function review( name, fingerprint ) {
+		var kept = variables.store.load( reviewFile( arguments.name ), {} );
+		return isStruct( kept ) && len( arguments.fingerprint ) && ( kept.fingerprint ?: "" ) == arguments.fingerprint ? kept : {};
+	}
+
+	/**
+	 * Keeps a review.
+	 *
+	 * @param name The plugin's name.
+	 * @param report The review.
+	 */
+	function saveReview( name, report ) {
+		replaceFile( reviewFile( arguments.name ), jsonPrettify( jsonSerialize( arguments.report ) ) & char( 10 ) );
+	}
+
+	/**
+	 * One line that changes when anything in a folder changes, made by the same script the service uses.
+	 *
+	 * @param folder The folder.
+	 *
+	 * @return The fingerprint, or an empty string when the folder cannot be read.
+	 */
+	function fingerprint( folder ) {
+		var script = new bxos.util.Res().text( "templates/events/bxos/plugins/fingerprint.sh" );
+		var result = variables.proc.exec( [ "sh", "-c", script, "sh", arguments.folder ], 30 );
+		return result.exitCode == 0 ? trim( result.output ) : "";
+	}
+
+	/**
+	 * The plugins that are on and have something to show, for the bar and the shell.
+	 *
+	 * @return An array of { name, widgets }, sorted by name; widgets is an array of widget names.
+	 */
+	function shown() {
+		var known = all();
+		var names = structKeyArray( known );
+		names.sort( "text" );
+		var out = [];
+		for ( var name in names ) {
+			var entry = known[ name ];
+			if ( !( entry.enabled ?: false ) || !isArray( entry.views ?: "" ) || !entry.views.len() )
+				continue;
+			var widgets = [];
+			for ( var view in entry.views )
+				if ( view.kind == "widget" )
+					widgets.append( view.name );
+			out.append( { name: name, widgets: widgets } );
+		}
+		return out;
+	}
+}
