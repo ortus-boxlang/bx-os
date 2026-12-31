@@ -123,7 +123,7 @@ local function overview()
 		store.act({ "appearance", "battery-percent", v and "on" or "off" }, { refresh = function() store.fetch("d_bpct", { "appearance", "battery-percent", "status", "--json" }) end })
 	end }))
 	local adv = store.get("pw_adv") == true
-	table.insert(kids, kit.section("Advanced", ui.toggle({ checked = adv, onChange = function(v) store.set("pw_adv", v) end })))
+	table.insert(kids, kit.section("Advanced", kit.toggle({ checked = adv, onChange = function(v) store.set("pw_adv", v) end })))
 	if adv then
 		local actions = { { "suspend", "Suspend" }, { "hibernate", "Hibernate" }, { "lock", "Lock" }, { "ignore", "Nothing" } }
 		local function lid(scope, value)

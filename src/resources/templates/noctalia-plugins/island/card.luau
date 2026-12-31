@@ -1282,7 +1282,7 @@ local function sourcesBlock()
 			table.insert(kids, iconBtn("up-" .. id, "chevron-up", i > 1 and function() moveSource(on, i, -1) end or nil, 16))
 			table.insert(kids, iconBtn("dn-" .. id, "chevron-down", i < #on and function() moveSource(on, i, 1) end or nil, 16))
 		end
-		table.insert(kids, ui.toggle({ checked = enabled, onChange = function(v)
+		table.insert(kids, kit.toggle({ checked = enabled, onChange = function(v)
 			local next = {}
 			for _, x in ipairs(on) do
 				if x ~= id then
@@ -1310,7 +1310,7 @@ local function peeksBlock()
 		table.insert(rows, ui.row({ key = "pk-" .. id, gap = 10, align = "center", paddingH = 12, paddingV = 6, radius = 14, fill = "on_surface/0.05" }, {
 			ui.glyph({ name = meta[2], size = 17, color = "on_surface_variant" }),
 			ui.label({ text = id == "downloads" and "Downloads" or (id == "timer" and "Timer" or (id == "recording" and "Recording" or meta[1])), fontSize = 13, flexGrow = 1 }),
-			ui.toggle({ checked = listHas(row.value, id), onChange = function(v)
+			kit.toggle({ checked = listHas(row.value, id), onChange = function(v)
 				local next = {}
 				for _, x in ipairs(row.value or {}) do
 					if x ~= id then

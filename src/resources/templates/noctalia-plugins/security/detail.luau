@@ -79,7 +79,7 @@ local function stateBlock(item, env)
 			ui.label({ text = item.connected == true and "Connected" or (state == "connecting" and "Connecting…" or "Off"), fontSize = 14, fontWeight = "bold" }),
 			ui.label({ text = str(item.location) ~= "" and str(item.location) or (not usable and str(item.detail) or ""), fontSize = 11, color = "on_surface_variant", maxLines = 2 }),
 		}),
-		ui.toggle({
+		kit.toggle({
 			key = "detail-switch",
 			checked = item.connected == true or state == "connecting",
 			enabled = env.busyId() == nil and usable,
@@ -125,7 +125,7 @@ local function switchRows(item, env)
 				ui.label({ text = str(s.label), fontSize = 12, fontWeight = "semibold", maxLines = 1 }),
 				ui.label({ text = str(s.hint), fontSize = 10, color = "on_surface_variant", maxLines = 2 }),
 			}),
-			ui.toggle({
+			kit.toggle({
 				key = "setting-toggle-" .. i,
 				checked = s.value == true,
 				enabled = env.busyId() == nil,

@@ -390,13 +390,25 @@ function M.sliderRow(opts)
 	})
 end
 
+-- A switch. Noctalia hands the new state over as the text "true" or "false", and in Luau any text counts as yes, so onChange gets a
+-- real true or false here. Panels use this one, never ui.toggle. opts { checked, onChange, key, enabled, ... }
+function M.toggle(opts)
+	local props = table.clone(opts)
+	if opts.onChange then
+		props.onChange = function(v)
+			opts.onChange(v == true or v == "true")
+		end
+	end
+	return ui.toggle(props)
+end
+
 -- A label with a hint on the left and a toggle on the right. opts { label, hint, checked, onChange }
 function M.toggleRow(opts)
 	local mid = { ui.label({ text = opts.label, fontSize = 13 }) }
 	if opts.hint then
 		table.insert(mid, ui.label({ text = opts.hint, fontSize = 10, color = "on_surface_variant" }))
 	end
-	return ui.row({ align = "center", gap = 8 }, { ui.column({ flexGrow = 1, gap = 1 }, mid), ui.toggle({ checked = opts.checked, onChange = opts.onChange }) })
+	return ui.row({ align = "center", gap = 8 }, { ui.column({ flexGrow = 1, gap = 1 }, mid), M.toggle({ checked = opts.checked, onChange = opts.onChange }) })
 end
 
 -- A card: a soft rounded block. kids is a list of nodes. opts { gap, flexGrow, tone }

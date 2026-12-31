@@ -146,10 +146,10 @@ local function switchRow(key, glyph, title, hint, checked, name)
 			ui.label({ text = title, fontSize = 13, fontWeight = "semibold" }),
 			ui.label({ text = hint, fontSize = 11, color = "on_surface_variant", maxLines = 1 }),
 		}),
-		ui.toggle({
+		kit.toggle({
 			checked = checked,
 			onChange = function(value)
-				setSwitch(name, value == true or value == "true")
+				setSwitch(name, value)
 			end,
 		}),
 	})
