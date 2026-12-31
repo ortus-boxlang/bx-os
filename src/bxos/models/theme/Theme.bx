@@ -86,7 +86,18 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * Finds every theme by name; the first source that has a name wins.
+	 * Lists the theme folders of the plugins that are on.
+	 *
+	 * @return An array of structs { origin, dir }.
+	 */
+	function pluginSources() {
+		return new bxos.models.plugins.PluginRegistry().active().map( function( plugin ) {
+			return { origin: "plugin", dir: plugin.folder & "/themes" };
+		} );
+	}
+
+	/**
+	 * Finds every theme by name; the first source that has a name wins, and a theme of a plugin never replaces another one.
 	 *
 	 * @return A struct name -> { name, origin, dir }; dir is "" for a bundled theme.
 	 */
@@ -103,7 +114,15 @@ class extends="bxos.core.BaseModel" {
 		}
 		for ( var b in variables.td.names() )
 			if ( !structKeyExists( found, b ) )
-				found[ b ] = { name: b, origin: variables.td.origin( b ) == "bxos" ? "bundled" : "bundled", dir: "" };
+				found[ b ] = { name: b, origin: "bundled", dir: "" };
+		var names = new bxos.util.Names();
+		for ( var p in pluginSources() ) {
+			if ( !directoryExists( p.dir ) )
+				continue;
+			for ( var added in directoryList( p.dir, false, "name" ) )
+				if ( !structKeyExists( found, added ) && names.valid( "theme", added ) && fileExists( p.dir & "/" & added & "/colors.toml" ) )
+					found[ added ] = { name: added, origin: p.origin, dir: p.dir & "/" & added };
+		}
 		return found;
 	}
 
@@ -973,6 +992,8 @@ class extends="bxos.core.BaseModel" {
 		var all = discover();
 		if ( !new bxos.util.Names().valid( "theme", arguments.name ) || !structKeyExists( all, arguments.name ) )
 			return variables.out.say( "precondition", { error: "unknown theme" }, false, [ "error: unknown theme " & arguments.name ] );
+		if ( all[ arguments.name ].origin == "plugin" )
+			return variables.out.say( "precondition", { error: "belongs to a plugin" }, false, [ "error: " & arguments.name & " belongs to a plugin; it goes when you turn the plugin off (bxos plugins)" ] );
 		if ( all[ arguments.name ].origin != "user" || all[ arguments.name ].dir != userDir() & "/" & arguments.name )
 			return variables.out.say( "precondition", { error: "not one of your themes" }, false, [ "error: " & arguments.name & " is " & all[ arguments.name ].origin & ", not one you installed, so it cannot be removed here" ] );
 		if ( readState().name == arguments.name )

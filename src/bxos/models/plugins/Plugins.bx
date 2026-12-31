@@ -6,6 +6,7 @@
 // enable NAME [--force] [--yes]             shows the review, then starts it; dangerous needs --force --yes
 // disable NAME | update [NAME] | remove NAME [--settings]     [--yes]
 // settings NAME [KEY] [VALUE] [--reset]     reads or changes a setting
+// run NAME [COMMAND] [WORDS] [--name=value]     runs a command of a plugin; also as bxos NAME COMMAND when BxOS has no command of that name
 // new NAME | develop FOLDER | validate FOLDER     for authors, see PluginAuthor
 // Files: ~/.config/bxos/plugins.json (which are on), ~/.config/bxos/plugins/NAME.json (settings), ~/.local/share/bxos/plugins/NAME (the code),
 // ~/.local/state/bxos/plugins (reviews, what plugins keep, which ones the service turned off).
@@ -40,8 +41,8 @@ class extends="bxos.core.BaseModel" {
 	/**
 	 * Asks the service about plugins.
 	 *
-	 * @param action status, apply, restart, setting, reset or log.
-	 * @param more name, key, value and since where they are needed.
+	 * @param action status, apply, restart, run, setting, reset or log.
+	 * @param more name, key, value, since, command, words and options where they are needed.
 	 * @param wait Seconds to wait for the answer.
 	 *
 	 * @return { up, ok, error, ... }: up is false when the service does not run.
@@ -154,6 +155,9 @@ class extends="bxos.core.BaseModel" {
 		var running = statusOf( answer, arguments.name );
 		var kept = variables.registry.review( arguments.name, variables.registry.fingerprint( entry.folder ) );
 		data.classes = folder.classes();
+		data.extras = folder.extras();
+		data.commands = running.commands ?: [];
+		data.tasks = running.tasks ?: [];
 		data.permissions = isArray( about.permissions ?: "" ) ? about.permissions : [];
 		data.requires = isArray( about.requires ?: "" ) ? about.requires : [];
 		data.events = running.events ?: [];
@@ -164,9 +168,17 @@ class extends="bxos.core.BaseModel" {
 		if ( len( data.error ) )
 			lines.append( "Problem: " & variables.reviews.plain( data.error, 300 ) );
 		lines.append( "" );
-		for ( var kind in [ "widgets", "panels", "models", "handlers", "interceptors" ] )
+		for ( var kind in [ "widgets", "panels", "models", "handlers", "interceptors", "commands" ] )
 			if ( data.classes[ kind ].len() )
 				lines.append( left( kind & repeatString( " ", 14 ), 14 ) & data.classes[ kind ].toList( ", " ) );
+		for ( var task in data.tasks )
+			lines.append( "task          " & task.name & ", " & task.when & ( len( task.last.problem ?: "" ) ? " (last time: " & variables.reviews.plain( task.last.problem, 200 ) & ")" : "" ) );
+		if ( data.extras.menu.len() )
+			lines.append( "in the menu   " & variables.reviews.plain( data.extras.menu.toList( ", " ), 300 ) );
+		if ( data.extras.themes.len() )
+			lines.append( "themes        " & variables.reviews.plain( data.extras.themes.toList( ", " ), 300 ) );
+		if ( data.extras.languages.len() )
+			lines.append( "languages     " & variables.reviews.plain( data.extras.languages.toList( ", " ), 300 ) );
 		if ( data.events.len() )
 			lines.append( "answers to    " & data.events.toList( ", " ) );
 		lines.append( "permissions   " & ( data.permissions.len() ? variables.reviews.plain( data.permissions.toList( ", " ), 600 ) : "none" ) );
@@ -426,6 +438,10 @@ class extends="bxos.core.BaseModel" {
 		var lines = [ status.title & " is on." ];
 		for ( var view in status.views )
 			lines.append( "  " & ( view.kind == "widget" ? "on the bar: " : "panel: " ) & view.title );
+		for ( var command in ( status.commands ?: [] ) )
+			lines.append( "  command: " & command.usage );
+		for ( var theme in new bxos.models.plugins.PluginFolder( next.folder, variables.runner ).extras().themes )
+			lines.append( "  theme: bxos theme set " & theme & " --yes" );
 		if ( len( note ) )
 			lines.append( note );
 		return variables.out.say( "ok", { name: arguments.name, state: status.state, views: status.views, events: status.events }, false, lines );
@@ -534,6 +550,10 @@ class extends="bxos.core.BaseModel" {
 	private function stop( name, entry ) {
 		var next = arguments.entry;
 		var hadViews = isArray( next.views ?: "" ) && next.views.len() > 0;
+		var themes = new bxos.models.theme.Theme( variables.runner );
+		var theme = themes.readState().name;
+		var known = len( theme ) ? themes.discover() : {};
+		var isTheirs = structKeyExists( known, theme ) && known[ theme ].dir == next.folder & "/themes/" & theme;
 		next.enabled = false;
 		next.views = [];
 		variables.registry.save( arguments.name, next );
@@ -543,6 +563,8 @@ class extends="bxos.core.BaseModel" {
 		var folder = variables.adapter.folder( arguments.name );
 		if ( directoryExists( folder ) )
 			variables.proc.exec( [ "rm", "-rf", "--", folder ], 30 );
+		if ( isTheirs )
+			note &= ( len( note ) ? " " : "" ) & "Your theme " & theme & " belongs to it. Your colors stay until you pick another one: bxos theme set bxos --yes";
 		return note;
 	}
 
@@ -566,8 +588,7 @@ class extends="bxos.core.BaseModel" {
 			steps.append( "  its settings stay (add --settings to delete them)" );
 		if ( !arguments.yes || arguments.dry )
 			return variables.out.plan( "remove " & arguments.name, { name: arguments.name, folder: entry.folder }, false, arguments.dry, steps );
-		if ( entry.enabled ?: false )
-			stop( arguments.name, entry );
+		var note = ( entry.enabled ?: false ) ? stop( arguments.name, entry ) : "";
 		if ( !( entry.developed ?: false ) )
 			drop( entry.folder );
 		if ( arguments.settings ) {
@@ -577,7 +598,7 @@ class extends="bxos.core.BaseModel" {
 				directoryDelete( variables.registry.storageFolder( arguments.name ), true );
 		}
 		variables.registry.forget( arguments.name );
-		return variables.out.say( "ok", { name: arguments.name, removed: true }, false, [ arguments.name & " is removed." ] );
+		return variables.out.say( "ok", { name: arguments.name, removed: true }, false, len( note ) ? [ arguments.name & " is removed.", note ] : [ arguments.name & " is removed." ] );
 	}
 
 	// ---- updating ----
@@ -721,6 +742,93 @@ class extends="bxos.core.BaseModel" {
 	private function differences( before, after ) {
 		var result = variables.proc.exec( [ "sh", "-c", "for d in ""$1"" ""$2""; do ( cd ""$d"" && find . -path ./.git -prune -o ! -type d -print0 | xargs -0 -r sha256sum 2>/dev/null ); done | sort | uniq -u | cut -c 69- | sort -u", "sh", arguments.before, arguments.after ], 30 );
 		return listToArray( result.output, char( 10 ) );
+	}
+
+	// ---- commands ----
+
+	/**
+	 * Runs a command of a plugin in the service, or lists its commands.
+	 *
+	 * @param name The plugin's name.
+	 * @param typed Everything typed after the name: the command, its words, --name=value, and -- before words that start with dashes.
+	 *
+	 * @return The recorded result. Its data is what the command gave.
+	 */
+	function run( name, typed = [] ) {
+		var entry = variables.registry.require( arguments.name );
+		if ( !( entry.enabled ?: false ) )
+			preconditionError( arguments.name & " is off (bxos plugins enable " & arguments.name & " --yes)" );
+		var words = [];
+		var options = {};
+		var isPlain = false;
+		for ( var word in arguments.typed ) {
+			if ( isPlain || left( word, 2 ) != "--" )
+				words.append( word );
+			else if ( word == "--" )
+				isPlain = true;
+			else if ( word != "--json" ) {
+				var at = find( "=", word );
+				options[ at ? mid( word, 3, at - 3 ) : mid( word, 3, len( word ) ) ] = at ? mid( word, at + 1, len( word ) ) : true;
+			}
+		}
+		var command = structKeyExists( options, "help" ) || !words.len() ? "" : words[ 1 ];
+		var answer = ask( "run", { name: arguments.name, command: command, words: words.len() > 1 ? words.slice( 2 ) : [], options: options }, 70 );
+		if ( !answer.up )
+			preconditionError( answer.error );
+		if ( !answer.ok )
+			return variables.out.fail( answer.code ?: "failed", variables.reviews.plain( answer.error, 600 ) );
+		if ( !len( command ) ) {
+			var lines = [];
+			for ( var one in answer.commands )
+				if ( !words.len() || one.name == words[ 1 ] )
+					lines.append( one.usage & ( len( one.summary ) ? "  " & variables.reviews.plain( one.summary, 200 ) : "" ) );
+			if ( !lines.len() )
+				lines.append( arguments.name & " has no " & ( words.len() ? "command " & words[ 1 ] : "commands" ) & "." );
+			return variables.out.say( "ok", { name: arguments.name, commands: answer.commands }, false, lines );
+		}
+		return variables.out.say( "ok", { name: arguments.name, command: command, result: answer.value }, false, printed( answer.value ) );
+	}
+
+	/**
+	 * What a command gave, as lines for a terminal.
+	 *
+	 * @param value A text, a list or a struct.
+	 *
+	 * @return An array of lines without control characters.
+	 */
+	private function printed( value ) {
+		var out = [];
+		if ( isStruct( arguments.value ) ) {
+			var width = 0;
+			for ( var key in arguments.value )
+				width = max( width, len( key ) );
+			for ( var key in arguments.value )
+				out.append( key & repeatString( " ", width - len( key ) + 2 ) & oneLine( arguments.value[ key ] ) );
+		} else if ( isArray( arguments.value ) ) {
+			for ( var one in arguments.value )
+				out.append( oneLine( one ) );
+		} else if ( len( arguments.value ) ) {
+			for ( var line in listToArray( toString( arguments.value ), char( 10 ), true ) )
+				out.append( oneLine( line ) );
+		}
+		return out;
+	}
+
+	/**
+	 * One value on one line.
+	 *
+	 * @param value The value.
+	 *
+	 * @return The line.
+	 */
+	private function oneLine( value ) {
+		if ( isStruct( arguments.value ) ) {
+			var parts = [];
+			for ( var key in arguments.value )
+				parts.append( oneLine( arguments.value[ key ] ) );
+			return parts.toList( "  " );
+		}
+		return variables.reviews.plain( isSimpleValue( arguments.value ) ? arguments.value : jsonSerialize( arguments.value ), 2000 );
 	}
 
 	// ---- settings ----

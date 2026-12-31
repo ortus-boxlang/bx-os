@@ -16,7 +16,7 @@ class {
 	function init( folder, runner = "" ) {
 		variables.folder = arguments.folder;
 		variables.proc = new bxos.util.Proc( arguments.runner );
-		variables.KINDS = [ "widgets", "panels", "models", "interceptors", "handlers" ];
+		variables.KINDS = [ "widgets", "panels", "models", "interceptors", "handlers", "commands" ];
 		variables.INTERFACE_VERSION = 1;
 		return this;
 	}
@@ -54,7 +54,7 @@ class {
 	/**
 	 * The classes of the plugin by folder.
 	 *
-	 * @return A struct: widgets, panels, models, interceptors, handlers, each an array of class names.
+	 * @return A struct: widgets, panels, models, interceptors, handlers, commands, each an array of class names.
 	 */
 	function classes() {
 		var out = {};
@@ -66,6 +66,74 @@ class {
 				if ( right( file, 3 ) == ".bx" )
 					out[ kind ].append( left( file, len( file ) - 3 ) );
 			out[ kind ].sort( "text" );
+		}
+		return out;
+	}
+
+	/**
+	 * What the plugin has besides classes.
+	 *
+	 * @return { tasks, menu, themes, languages }: tasks is true with config/Scheduler.bx, menu an array of row labels, the others arrays of names.
+	 */
+	function extras() {
+		var out = { tasks: fileExists( variables.folder & "/config/Scheduler.bx" ), menu: [], themes: [], languages: [] };
+		for ( var row in new bxos.models.plugins.PluginMenu().read( manifest().name ?: "", variables.folder ).entries )
+			out.menu.append( row.label );
+		if ( directoryExists( variables.folder & "/themes" ) )
+			for ( var theme in directoryList( variables.folder & "/themes", false, "name" ) )
+				if ( fileExists( variables.folder & "/themes/" & theme & "/colors.toml" ) )
+					out.themes.append( theme );
+		if ( directoryExists( variables.folder & "/translations" ) )
+			for ( var file in directoryList( variables.folder & "/translations", false, "name" ) )
+				if ( right( file, 5 ) == ".json" )
+					out.languages.append( left( file, len( file ) - 5 ) );
+		out.themes.sort( "text" );
+		out.languages.sort( "text" );
+		return out;
+	}
+
+	/**
+	 * What is wrong with the commands, the timed tasks, the menu rows, the themes and the translations.
+	 *
+	 * @param found The classes, see classes().
+	 *
+	 * @return An array of lines.
+	 */
+	private function extraProblems( found ) {
+		var out = [];
+		for ( var name in arguments.found.commands ) {
+			var text = fileRead( variables.folder & "/commands/" & name & ".bx" );
+			if ( !reFind( "extends\s*=\s*[""']bxos\.plugins\.BaseCommand[""']", text ) )
+				out.append( "commands/" & name & ".bx must extend bxos.plugins.BaseCommand" );
+			if ( !reFindNoCase( "function\s+run\s*\(", text ) )
+				out.append( "commands/" & name & ".bx has no function run()" );
+		}
+		var scheduler = variables.folder & "/config/Scheduler.bx";
+		if ( fileExists( scheduler ) && !reFind( "extends\s*=\s*[""']bxos\.plugins\.BaseScheduler[""']", fileRead( scheduler ) ) )
+			out.append( "config/Scheduler.bx must extend bxos.plugins.BaseScheduler" );
+		for ( var problem in new bxos.models.plugins.PluginMenu().read( manifest().name ?: "", variables.folder ).problems )
+			out.append( problem );
+		var more = extras();
+		var colors = new bxos.models.theme.ThemeColors();
+		if ( directoryExists( variables.folder & "/themes" ) )
+			for ( var folder in directoryList( variables.folder & "/themes", false, "name" ) ) {
+				var file = "themes/" & folder & "/colors.toml";
+				if ( !fileExists( variables.folder & "/" & file ) )
+					out.append( file & " is missing" );
+				else if ( !new bxos.util.Names().valid( "theme", folder ) )
+					out.append( "themes/" & folder & " is not a name for a theme" );
+				else {
+					var parsed = colors.parse( fileRead( variables.folder & "/" & file ) );
+					if ( !parsed.ok )
+						out.append( file & ": " & parsed.errors.toList( ", " ) );
+				}
+			}
+		for ( var language in more.languages ) {
+			var text = fileRead( variables.folder & "/translations/" & language & ".json" );
+			if ( !reFind( "^[a-z]{2,3}(_[A-Za-z0-9]+)?$", language ) )
+				out.append( "translations/" & language & ".json: name it after a language, such as es.json or es_MX.json" );
+			if ( !isJSON( text ) || !isStruct( jsonDeserialize( text ) ) )
+				out.append( "translations/" & language & ".json is not a JSON object" );
 		}
 		return out;
 	}
@@ -127,8 +195,11 @@ class {
 		else if ( !reFind( "extends\s*=\s*[""']bxos\.plugins\.BasePlugin[""']", fileRead( variables.folder & "/PluginConfig.bx" ) ) )
 			errors.append( "PluginConfig.bx must extend bxos.plugins.BasePlugin" );
 		var found = classes();
-		if ( !found.widgets.len() && !found.panels.len() && !found.interceptors.len() )
-			warnings.append( "it has no widgets, panels or interceptors, so it does nothing" );
+		var more = extras();
+		if ( !found.widgets.len() && !found.panels.len() && !found.interceptors.len() && !found.commands.len() && !more.tasks && !more.menu.len() && !more.themes.len() )
+			warnings.append( "it has no widgets, panels, interceptors, commands, timed tasks, menu rows or themes, so it does nothing" );
+		for ( var problem in extraProblems( found ) )
+			errors.append( problem );
 		var views = {};
 		for ( var kind in [ "widgets", "panels" ] ) {
 			for ( var name in found[ kind ] ) {

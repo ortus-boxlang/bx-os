@@ -22,7 +22,17 @@ class {
 		var xit = new bxos.util.Exit();
 		// A command that hands its own flags to another program (secrets run, ai agents NAME VERB, scheduler add ... --) says so in its
 		// describe() with passthrough: true; its flags are not checked and --help or --version stay with the program.
-		var passes = bxos.core.CommandRouter::resolve( words ).description.passthrough ?: false;
+		var found = bxos.core.CommandRouter::resolve( words );
+		// `bxos NAME ...` runs a command of the plugin NAME, only when BxOS has no command of that name
+		if ( found.path == "" ) {
+			var pluginWords = new bxos.models.plugins.PluginRegistry().commandWords( words );
+			if ( pluginWords.len() ) {
+				var typed = [ "plugins", "run" ];
+				typed.append( rawArgs.len() ? rawArgs : ( server.cli.args ?: [] ), true );
+				CLIExit( bxos.core.CommandRouter::dispatch( pluginWords, args.options, cli, typed ) );
+			}
+		}
+		var passes = found.description.passthrough ?: false;
 		// bxos --version (-v) and bxos [COMMAND] --help (-h) work everywhere, before anything looks at the other flags.
 		if ( !passes && !p.len() && ( structKeyExists( args.options, "version" ) || structKeyExists( args.options, "v" ) || structKeyExists( args.options, "V" ) ) ) {
 			if ( asJson )

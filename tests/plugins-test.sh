@@ -49,7 +49,7 @@ gives 2 'a path as a name' remove ../weather --yes
 json '.data.boxy.reviewed == false and (.data.boxy.reason | test("AI checks are off")) and .data.result == "careful"' 'a review without a model' review weather
 repository suspicious "$root/tests/lib/plugins/suspicious"
 # what git and an editor do not show: a link out of the plugin, compiled code, hidden characters, and text for the reviewer
-( cd "$tmp/repositories/suspicious"; ln -s /etc/passwd models/link.txt; printf '\xca\xfe\xba\xbe' > models/Hidden.class; printf '// a\xe2\x80\xaeb\n' > models/Bidirectional.bx; number=0; while read -r code; do number=$((number + 1)); printf 'class {\n\tfunction run( given ) {\n\t\thttp( "https://api.good.example/now" ).send();\n\t\t%s\n\t}\n}\n' "$code" > "models/Address$number.bx"; done <<'E'
+( cd "$tmp/repositories/suspicious"; ln -s /etc/passwd models/link.txt; printf '\xca\xfe\xba\xbe' > models/Hidden.class; printf '// a\xe2\x80\xaeb\n' > models/Bidirectional.bx; mkdir -p menu themes/night; echo '{"add":[{"label":"a","command":["convert","x"]},{"label":"b","command":["playerctl","play"]},{"label":"c","bxos":["update","--yes"]}]}' > menu/menu.json; echo 'return { { "a/b", config = function() os.execute("x") end } }' > themes/night/neovim.lua; cp "$root/src/resources/themes/catppuccin-latte/colors.toml" themes/night/; number=0; while read -r code; do number=$((number + 1)); printf 'class {\n\tfunction run( given ) {\n\t\thttp( "https://api.good.example/now" ).send();\n\t\t%s\n\t}\n}\n' "$code" > "models/Address$number.bx"; done <<'E'
 http( "https://api.good.example" & given ).send();
 http( "https://api.good.example@elsewhere.example/" ).send();
 http( "https://#given#/" ).send();
@@ -72,6 +72,7 @@ jq -e --arg file $A '[.data.checks[] | select(.file == $file and .level != "fine
 seen careful $U 'without a permission: api.bad.example'; seen careful $U 'without a permission: convert'
 seen careful $U 'the address cannot be known'; seen careful $U 'which one cannot be known'; seen careful $U 'Starts bash'
 seen careful $U 'Reads without a permission: /etc/hostname'; seen careful $U 'Writes or deletes files, and which ones'; seen careful $U 'without a permission: java.lang.Runtime'
+M=menu/menu.json; seen careful $M 'without a permission: convert'; seen fine $M 'program playerctl'; seen careful $M 'without asking: bxos update --yes'; seen careful themes/night/neovim.lua 'Neovim runs code'; seen careful themes/night/neovim.lua 'does not know: a/b'
 seen careful $U 'chosen or made while it runs'; seen careful $U 'can hide what it is'
 seen dangerous $U 'Runs text as code and uses the internet'; seen fine models/Ours.bx 'network: api.good.example'; seen careful models/Ours.bx 'without a permission: api.other.example'; seen fine models/Ours.bx 'opens only the websites it lists'
 seen dangerous models/link.txt 'outside the plugin'; seen dangerous models/Hidden.class 'compiled'; seen dangerous models/Bidirectional.bx 'Invisible'; seen dangerous NOTES.md 'instruct the reviewer'
@@ -96,6 +97,28 @@ gives 2 'enable is a plan' enable weather
 json '.ok and .data.state == "running" and (.data.views | length) == 2' 'enable' enable weather --yes
 json '.data.running and (.data.plugins[] | select(.name == "weather")).state == "running"' 'the list with a running plugin' list
 json '.data.state == "running" and .data.classes.widgets == ["Bar"] and (.data.events | index("onUsbAdded")) != null and .data.review == "careful"' 'show' show weather
+# commands, timed tasks, menu rows, themes and translations
+json '.data.classes.commands == ["Now", "ShowCities"] and (.data.tasks | map(.name)) == ["count", "report", "weekly", "broken"] and .data.extras.themes == ["storm"] and .data.extras.languages == ["en", "es"] and (.data.extras.menu | length) == 3' 'show with the new parts' show weather
+text="$(plugins show weather)"; [[ "$text" == *"task          report, at 08:30 on Monday"* && "$text" == *"in the menu   Open the forecast, Weather now, Say hello"* && "$text" == *"themes        storm"* ]] || fail "show in words: $text"
+json '.ok and (.data.commands | map(.name)) == ["now", "show-cities"]' 'the commands of a plugin' run weather
+json '.data.result.city == "Madrid" and .data.result.days == 2 and .data.result.all == true and .data.result.from == "Miami"' 'a command with words and options' run weather now Madrid --all --days=2
+text="$(plugins run weather show-cities Ana -- --b c)"; [[ "$text" == $'Hello Ana\n2 more: --b, c' ]] || fail "a command in words: $text"
+[[ "$(plugins run weather --help)" == *"bxos plugins run weather now [CITY]"* ]] || fail 'the help of a plugin'
+gives 2 'run needs a name' run
+gives 2 'a missing word' run weather show-cities
+gives 2 'no such command' run weather later
+gives 6 'a command that fails' run weather show-cities fail
+gives 4 'a command of a plugin that is off' run suspicious now
+[[ "$(run "$binary" weather now 2>&1)" != *"Miami"* ]] || fail 'a plugin took a command of BxOS'
+menu="$(run "$binary" menu ids --json)"
+jq -e '[.data.ids[] | select(.id | startswith("plugins."))] | map(.id) == ["plugins.weather", "plugins.weather.open-the-forecast", "plugins.weather.weather-now", "plugins.weather.say-hello"]' >/dev/null <<<"$menu" || fail "the menu rows: $(jq -c '[.data.ids[] | select(.id | startswith("plugins"))]' <<<"$menu")"
+echo '{"hide":["plugins.weather.say-hello"]}' > "$tmp/cfg/bxos/menu.json"
+run "$binary" menu ids | grep -q 'plugins.weather.say-hello' && fail 'your menu file cannot hide a row of a plugin'
+rm "$tmp/cfg/bxos/menu.json"
+run "$binary" theme list --json | jq -e '.data.themes[] | select(.name == "storm") | .origin == "plugin"' >/dev/null || fail 'the theme of a plugin'
+[[ "$(run "$binary" theme remove storm --yes 2>&1)" == *'belongs to a plugin'* ]] || fail 'a theme of a plugin cannot be removed on its own'
+run "$binary" theme set storm --yes >/dev/null || fail 'the theme of a plugin can be set'
+[[ "$(jq -r '.name' "$tmp/cfg/bxos/theme.json" 2>/dev/null || run "$binary" theme status)" == *storm* ]] || fail 'the theme of a plugin is the current one'
 # the shell's files and the bar
 shell="$tmp/data/noctalia/plugins/bxos-plugin-weather"
 for file in plugin.toml adapter.luau kit.luau bxos.luau view-bar.luau view-details.luau; do [[ -s "$shell/$file" ]] || fail "the shell has no $file"; done
@@ -151,7 +174,10 @@ gives 8 'a dangerous update is blocked' update weather
 gives 8 'a dangerous update is blocked with --yes' update weather --yes
 
 # ---- a file that changes after the review ----
-plugins disable weather --yes >/dev/null || fail 'disable'
+text="$(plugins disable weather --yes)" || fail 'disable'
+[[ "$text" == *"Your theme storm belongs to it"* ]] || fail "disable says nothing about its theme: $text"
+run "$binary" menu ids | grep -q '^plugins' && fail 'the menu keeps rows of a plugin that is off'
+run "$binary" theme list | grep -q storm && fail 'the themes of a plugin that is off'
 grep -q 'bxos-plugin' "$bar" && fail 'the widget is still on the bar'
 [[ ! -e "$shell" ]] || fail 'the shell still has the plugin'
 echo '// changed' >> "$installed/weather/widgets/Bar.bx"
@@ -240,6 +266,16 @@ cp -r "$mine" "$tmp/bad"; sed -i 's/1.0.0"/1.0.0", "requires": "x"/; s/"my-count
 sed -i 's/function increase/function len/' "$tmp/bad/panels/Main.bx"; sed -i 's/BaseWidget/BasePanel/' "$tmp/bad/widgets/Bar.bx"
 json '(.data.errors | length) == 4 and (.data.warnings | map(contains("len()")) | any)' 'a plugin with mistakes' validate "$tmp/bad"
 gives 6 'validate says so' validate "$tmp/bad"
+cp -r "$root/tests/lib/plugins/weather" "$tmp/worse"; ( cd "$tmp/worse"; sed -i 's/BaseCommand/BasePanel/' commands/Now.bx; sed -i 's/BaseScheduler/BasePanel/' config/Scheduler.bx; sed -i 's/"Details"/"Missing"/; s/"command"/"program"/' menu/menu.json; echo '[' > translations/es.json; echo 'x' > themes/storm/colors.toml )
+json '(.data.errors | length) == 6 and (.data.errors | map(contains("opens the panel Missing")) | any)' 'mistakes in the new parts' validate "$tmp/worse"
+# a theme's Neovim file with code that a simple search misses, and one with colors only
+neovim() { printf '%s\n' "$1" > "$tmp/lua/themes/storm/neovim.lua"; plugins validate "$tmp/lua" --json | jq -c '[.data.checks[] | select(.file == "themes/storm/neovim.lua") | [.level, .text]]'; }
+cp -r "$root/tests/lib/plugins/weather" "$tmp/lua"
+for lua in 'return { a = "--", b = os.execute("x") }' "return { a = '\"' .. os.execute('x') .. '\"' }" 'return { a = os.execute"x" }' 'return { a = f{ 1 } }' 'return { a = os.execute[[x]] }' '-- "
+return { a = os.execute "x" }' 'return { { build = "make" } }' 'return { a = "\\", b = load"x" }'; do
+	[[ "$(neovim "$lua")" == *'"careful","Neovim runs code'* ]] || fail "a Neovim file with code: $lua"
+done
+for lua in "$root"/src/resources/themes/{bxos,catppuccin-latte,bxos-sky}/neovim.lua; do [[ "$(neovim "$(cat "$lua")")" == '[["fine"'* && "$(neovim "$(cat "$lua")")" != *careful* ]] || fail "a Neovim file with colors only: $(neovim "$(cat "$lua")")"; done
 gives 2 'develop is a plan' develop "$mine"
 plugins develop "$mine" --yes --wait=6 > "$tmp/develop" & follower=$!
 for _ in $(seq 1 60); do grep -q 'follows' "$tmp/develop" && break; sleep 0.1; done
@@ -249,5 +285,13 @@ wait "$follower" || fail 'develop ends with 0'
 grep -q 'widgets or panels changed' "$tmp/develop" || fail "a new widget was not noticed: $(cat "$tmp/develop")"
 grep -q 'bxos-plugin-my-counter-second' "$bar" || fail 'the new widget is on the bar'
 gives 0 'remove a linked plugin' remove my-counter --yes
+cp -r "$root/examples/plugins/todo" "$tmp/todo"
+gives 0 'the example runs' develop "$tmp/todo" --yes --wait=1
+# the short form: BxOS has no command called todo
+[[ "$(run "$binary" todo add Buy milk)" == 'Open tasks: 1' && "$(run "$binary" todo show)" == '[ ] Buy milk' ]] || fail "the short form: $(run "$binary" todo show 2>&1)"
+run "$binary" todo show --json | jq -e '.ok and .data.result == ["[ ] Buy milk"]' >/dev/null || fail 'the short form with --json'
+[[ "$(run "$binary" todo --help)" == *"bxos plugins run todo add WORDS"* ]] || fail 'the short form with --help'
+gives 0 'remove the example' remove todo --yes
+[[ "$(run "$binary" todo show 2>&1)" == *'Unsupported command'* ]] || fail 'the short form of a removed plugin'
 [[ -f "$mine/plugin.json" ]] || fail 'removing a linked plugin deleted the folder of its author'
 echo "plugins-test ok"

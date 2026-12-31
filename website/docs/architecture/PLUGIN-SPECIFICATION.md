@@ -75,11 +75,11 @@ Everything except `plugin.json` and `PluginConfig.bx` is optional.
 | `models/` | Your services, created once and injected by name | 1 |
 | `interceptors/` | Reactions to events | 1 |
 | `handlers/` | Actions shared by several widgets, panels and commands | 1 |
-| `commands/` | Commands for the terminal | 2 |
-| `config/Scheduler.bx` | Timed tasks | 2 |
-| `menu/menu.json` | Rows for the BxOS menu | 2 |
-| `themes/` | Themes | 2 |
-| `translations/` | Texts per language | 2 |
+| `commands/` | Commands for the terminal, section 13 | 2 |
+| `config/Scheduler.bx` | Timed tasks, section 12 | 2 |
+| `menu/menu.json` | Rows for the BxOS menu, under Plugins | 2 |
+| `themes/NAME/` | Themes in the BxOS format: `colors.toml`, `neovim.lua`, `look.toml`, `backgrounds/` | 2 |
+| `translations/es.json` | Texts for each language | 2 |
 | `tests/` | Tests | 2 |
 
 | Where | Path |
@@ -139,6 +139,7 @@ class extends="bxos.plugins.BasePlugin" {
 - A setting is a plain default value, or a struct with `type`, `label`, `default`. Types: `text`, `number`, `boolean`, `choice`, `color`, `file`, `folder`, `secret`.
 - BxOS builds the settings screen from this. A plugin author writes no settings screen.
 - A `secret` is stored through `bxos secrets`, never in the settings file.
+- `translate()` works in `configure()`, so labels can follow the user's language.
 - `onUnload()` runs on disable, update, removal and service stop.
 
 ## 6. Injection
@@ -159,6 +160,7 @@ property name="city"    inject="bxos:setting:city";
 | `bxos:log` | A log that writes to `bxos.log` with the plugin's name |
 | `bxos:http` | The internet, only for the websites in the permissions: `get`, `post`, `send`. Each contact is written down for `bxos privacy` |
 | `bxos:storage` | Small values that survive a restart: `get`, `set`, `delete` |
+| `bxos:translations` | `translate( name, values )`, the same as `translate()` in views, commands and `PluginConfig.bx` |
 | `bxos:shell` | `notify`, `openPanel`, `closePanel`, `copy`, `openLink`, `run` |
 
 `bxos:shell` is our interface. The adapter implements it.
@@ -332,6 +334,27 @@ function onDownloadsFailed( message ) {
 - A full queue refuses the job with `queue-full`. It never blocks the caller.
 - Jobs live in memory. A service restart loses them.
 
+### Timed tasks
+
+`config/Scheduler.bx` names work that runs by itself:
+
+```java
+class extends="bxos.plugins.BaseScheduler" {
+
+	function configure() {
+		task( "refresh" ).call( "Forecast.refresh" ).everyMinutes( 30 ).startNow();
+		task( "report" ).call( "Forecast.report", { days : 3 } ).everyDayAt( "08:30" ).onWeekdays();
+	}
+
+}
+```
+
+- When: `everySeconds` (5 or more), `everyMinutes`, `everyHours`, `everyDayAt`, `everyWeekOn( day, time )` with Monday as 1. `onWeekdays()`, `onWeekends()` and `startNow()` (also when the plugin starts) can follow.
+- A task has a queue of its own and never runs twice at once. A run that is due meanwhile is skipped.
+- The plugin hears `task.done` with `{ task, result }` or `task.failed` with `{ task, message }`. A failure is logged and does not count towards turning the plugin off.
+- A time that passes while the computer sleeps runs when it wakes. One that passes while it is off is not made up for.
+- A task that names a missing class or function stops the plugin from starting, so the author sees it at once.
+
 ## 13. Commands for plugin authors and users
 
 These follow the BxOS command contract: anything that changes the system is a plan until `--yes`.
@@ -347,11 +370,54 @@ These follow the BxOS command contract: anything that changes the system is a pl
 | `bxos plugins update [NAME]` | Reviews the new version, shows what changed, then updates |
 | `bxos plugins remove NAME` | Removes it. Keeps your settings unless `--settings` |
 | `bxos plugins settings NAME [KEY] [VALUE]` | Reads or changes settings |
+| `bxos plugins run NAME [COMMAND] [WORDS]` | Runs a command of the plugin, or lists its commands |
 | `bxos plugins new NAME` | Creates a working plugin to start from |
 | `bxos plugins develop FOLDER` | Links a folder, reloads on save, shows its log |
 | `bxos plugins validate FOLDER` | Checks the manifest, folders, class names and messages |
 
-From release 2, `commands/Now.bx` in the plugin `weather` becomes `bxos plugins run weather now`. The short form `bxos weather now` works only when BxOS has no command with that name. BxOS always wins.
+### Commands of a plugin
+
+```java
+class extends="bxos.plugins.BaseCommand" {
+	property name="tasks" inject="TaskService";
+
+	/** Adds a task. */
+	function run( required array words ) {
+		tasks.add( words.toList( " " ) );
+		return "Open tasks: " & tasks.open();
+	}
+
+}
+```
+
+- `commands/Add.bx` in the plugin `todo` is `bxos plugins run todo add Buy milk`. `ShowAll.bx` is `show-all`.
+- The short form `bxos todo add Buy milk` works only when BxOS has no command with that name. BxOS always wins: `bxos weather` is a command of BxOS, so a plugin called `weather` has only the long form.
+- Words fill the arguments of `run()` in order. `--name=value` fills one by name, `--name` sets it to true. A last argument of the type `array` takes the words that are left. After `--`, words may start with dashes.
+- BxOS checks what is missing, unknown or not a number before `run()` starts, and builds the help from the comment above it.
+- `run()` returns a text, a list or a struct. `--json` gives it as data. It runs in the service and has 60 seconds.
+
+### Menu rows
+
+`menu/menu.json` has the format of the user's own menu file, with two more kinds of row:
+
+```json
+{
+	"add": [
+		{ "label": "Show the forecast", "panel": "Details" },
+		{ "label": "Weather now", "run": [ "now", "Madrid" ], "terminal": true },
+		{ "label": "Open my notes", "command": [ "xdg-open", "~/Notes" ] }
+	]
+}
+```
+
+The rows show in `bxos menu` under Plugins, then the plugin's title. A plugin can only add rows. The user's own menu file can hide and rename them.
+
+### Themes and translations
+
+- A theme in `themes/NAME/` shows in the theme list and picker while the plugin is on. It never replaces a theme of BxOS or of the user with the same name.
+- Turning the plugin off while its theme is in use keeps the colors. BxOS says so and shows how to pick another theme.
+- `translations/es.json` is a flat object: `{ "hello": "Hola {name}" }`. `translate( "hello", { name : "Ana" } )` looks in `es_MX`, `es`, then `en`, and gives the name itself when none has it. The language is that of the session.
+- Menu labels and the texts in `plugin.json` are not translated.
 
 ## 14. Safety
 
@@ -368,6 +434,9 @@ From release 2, `commands/Now.bx` in the plugin `weather` becomes `bxos plugins 
 | Used and listed | Shown as information |
 | Used and not listed | Be careful |
 | The detail cannot be known, for example an address built from pieces | Be careful |
+| A menu row that starts a program | Compared with `run:` permissions, like the code |
+| A menu row that changes something in BxOS without asking (`--yes`) | Be careful |
+| A theme whose `neovim.lua` has code, or installs a Neovim plugin that no theme of BxOS uses | Be careful. Neovim runs both |
 | Compiled files, or code hidden on purpose | Dangerous |
 
 **Step 2: Boxy reads the code**, when AI checks are on (`bxos plugins checks`; Setup asks after Boxy's model). Boxy gives a yes or a no, and says in plain words what the plugin does, whether that fits its description, and what looks wrong, with the file and line of each finding.
@@ -464,7 +533,7 @@ A function named like a BoxLang built-in function, for example `find`, can be re
 
 **Release 2: everywhere else in BxOS**
 
-7. Commands, timed tasks, menu rows, themes and translations.
+7. Commands, timed tasks, menu rows, themes and translations. **Built.**
 8. Control Center page and System panel tab.
 9. Test helpers, and an assistant skill that writes plugins.
 

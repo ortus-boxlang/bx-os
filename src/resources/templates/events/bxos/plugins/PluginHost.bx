@@ -237,7 +237,7 @@ class {
 		var record = variables.plugins.remove( arguments.name );
 		if ( isNull( record ) ) return;
 		variables.channels.silence( arguments.name );
-		for ( var part in [ "interface:", "listener:", "queue:" ] ) variables.channels.closeQueues( part & arguments.name & ":" );
+		for ( var part in [ "interface:", "listener:", "queue:", "task:" ] ) variables.channels.closeQueues( part & arguments.name & ":" );
 		variables.failures.remove( arguments.name );
 		if ( isObject( record.plugin ) ) {
 			try { within( name, 5, () => record.plugin.stop() ); } catch ( any e ) { writeLine( name, "onUnload failed: " & e.message, "WARN" ); }
@@ -265,7 +265,7 @@ class {
 		var Unit = createObject( "java", "java.util.concurrent.TimeUnit" );
 		if ( !done.await( javaCast( "long", arguments.seconds ), Unit.SECONDS ) ) {
 			if ( threads.containsKey( "one" ) ) threads.get( "one" ).interrupt();
-			if ( !done.await( javaCast( "long", 2 ), Unit.SECONDS ) && !variables.stopped ) turnOff( arguments.name, "it did not start or stop in time and could not be interrupted", true );
+			if ( !done.await( javaCast( "long", 2 ), Unit.SECONDS ) && !variables.stopped ) turnOff( arguments.name, "it did not end in time and could not be interrupted", true );
 			throw( type = "bxos.too-slow", message = "it took more than " & arguments.seconds & " seconds" );
 		}
 		if ( problem.containsKey( "error" ) ) throw( object = problem.get( "error" ) );
@@ -476,6 +476,73 @@ class {
 		if ( !variables.channels.enqueue( "queue:" & plugin & ":" & line, run, new bxos.channels.Message( { channel: "plugin:" & plugin, type: "job", source: "bus" } ), asked ) ) throw( type = "bxos.queue-full", message = "the queue " & line & " is full" );
 	}
 
+	/**
+	 * Runs a timed task on a queue of its own and says how it ended on the plugin's channel: task.done or task.failed.
+	 *
+	 * @param name The plugin's name.
+	 * @param plugin The Plugin.
+	 * @param task The ScheduledTask.
+	 */
+	private function runTask( name, plugin, task ) {
+		// still busy with the last run
+		if ( !arguments.task.begin() ) return;
+		var owner = arguments.plugin;
+		var one = arguments.task;
+		var called = arguments.name;
+		var run = ( message ) => {
+			var problem = "";
+			try {
+				var result = owner.runTask( one );
+				broadcast( called, "task.done", { "task": one.getName(), "result": isNull( result ) || isObject( result ) ? "" : result } );
+			} catch ( any e ) {
+				problem = explain( e, owner.getFolder() );
+				writeLine( called, "the task " & one.getName() & " failed: " & problem, "ERROR" );
+				broadcast( called, "task.failed", { "task": one.getName(), "message": problem } );
+			} finally {
+				one.end( milliseconds(), problem );
+			}
+		};
+		if ( !variables.channels.enqueue( "task:" & called & ":" & one.getName(), run, new bxos.channels.Message( { channel: "plugin:" & called, type: "job", source: "bus" } ) ) ) one.end( milliseconds(), "the queue is full" );
+	}
+
+	/**
+	 * The time.
+	 *
+	 * @return Milliseconds since 1970.
+	 */
+	private function milliseconds() {
+		return createObject( "java", "java.lang.System" ).currentTimeMillis();
+	}
+
+	/**
+	 * Runs a command of a plugin for `bxos plugins run`.
+	 *
+	 * @param request name, command, words and options.
+	 *
+	 * @return { ok, value } or { ok, code, error }; without a command { ok, commands }. code is usage or failed.
+	 */
+	private function runCommand( request ) {
+		var record = variables.plugins.get( arguments.request.name );
+		if ( isNull( record ) || record.state != "running" ) return { "ok": false, "code": "precondition", "error": "the plugin " & arguments.request.name & " is not running" };
+		if ( !len( arguments.request.command ?: "" ) ) return { "ok": true, "commands": record.plugin.describeCommands() };
+		var answer = { "ok": true, "value": "" };
+		try {
+			var work = record.plugin.command( arguments.request.command, arguments.request.words ?: [], arguments.request.options ?: {} );
+			within( arguments.request.name, variables.paths.commandSeconds ?: 60, () => {
+				var result = work();
+				if ( isNull( result ) ) return;
+				if ( isObject( result ) ) throw( type = "bxos.failed", message = "run() must return a text, a list or a struct" );
+				answer.value = result;
+			} );
+			return answer;
+		} catch ( any e ) {
+			if ( ( e.type ?: "" ) == "bxos.usage" ) return { "ok": false, "code": "usage", "error": e.message };
+			var problem = explain( e, record.folder );
+			writeLine( arguments.request.name, "the command " & arguments.request.command & " failed: " & problem, "ERROR" );
+			return { "ok": false, "code": "failed", "error": problem };
+		}
+	}
+
 	// ---- problems ----
 
 	/**
@@ -571,7 +638,7 @@ class {
 	// ---- every second ----
 
 	/**
-	 * Loads views again that asked for it with refreshSeconds, and restarts a linked folder whose files changed.
+	 * Loads views again that asked for it with refreshSeconds, starts the timed tasks that are due, and restarts a linked folder whose files changed.
 	 */
 	private function tick() {
 		for ( var name in variables.plugins.keySet().toArray() ) {
@@ -585,6 +652,7 @@ class {
 				continue;
 			}
 			if ( record.state != "running" ) continue;
+			for ( var task in record.plugin.getTasks() ) if ( task.isDue( milliseconds() ) ) runTask( name, record.plugin, task );
 			var views = record.plugin.getViews();
 			for ( var key in views ) {
 				var every = val( views[ key ].view.$describe().refreshSeconds );
@@ -638,7 +706,7 @@ class {
 	/**
 	 * What runs now.
 	 *
-	 * @return An array of { name, title, version, folder, developed, state, error, views, events, settings }.
+	 * @return An array of { name, title, version, folder, developed, state, error, views, events, settings, commands, tasks }.
 	 */
 	function status() {
 		var out = [];
@@ -651,7 +719,8 @@ class {
 			var running = record.state == "running";
 			out.append( {
 				"name": name, "title": record.manifest.title ?: name, "version": record.manifest.version ?: "", "folder": record.folder, "developed": record.developed, "state": record.state, "error": record.error,
-				"views": running ? record.plugin.describeViews() : [], "events": running ? record.plugin.describeEvents() : [], "settings": running ? record.plugin.getSettings().describe() : []
+				"views": running ? record.plugin.describeViews() : [], "events": running ? record.plugin.describeEvents() : [], "settings": running ? record.plugin.getSettings().describe() : [],
+				"commands": running ? record.plugin.describeCommands() : [], "tasks": running ? record.plugin.getTasks().map( ( one ) => one.describe() ) : []
 			} );
 		}
 		return out;
@@ -677,7 +746,7 @@ class {
 	/**
 	 * Answers the `plugins` request on the socket.
 	 *
-	 * @param request action (status, apply, restart, log, setting or reset), and name, key, value and since where they are needed.
+	 * @param request action (status, apply, restart, run, log, setting or reset), and name, key, value, since, command, words and options where they are needed.
 	 *
 	 * @return The answer, always with ok.
 	 */
@@ -687,6 +756,7 @@ class {
 				case "status": return { "ok": true, "plugins": status() };
 				case "apply": return { "ok": true, "plugins": apply() };
 				case "restart": return { "ok": true, "plugins": apply( arguments.request.name ) };
+				case "run": return runCommand( arguments.request );
 				case "log": return { "ok": true, "lines": linesOf( arguments.request.name, val( arguments.request.since ?: 0 ) ) };
 				case "setting":
 				case "reset":

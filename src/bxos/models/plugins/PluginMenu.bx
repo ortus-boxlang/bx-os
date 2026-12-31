@@ -1,0 +1,126 @@
+/**
+ * The rows a plugin adds to `bxos menu`: menu/menu.json in its folder, in the format of the user's own menu.json.
+ *
+ * { "add": [ { "label": "Forecast", "panel": "Details" }, { "label": "Weather now", "run": [ "now" ], "terminal": true } ] }
+ *
+ * A row has a label and one of: panel (a panel of the plugin), run (a command of the plugin), command (a program) or bxos (a BxOS command).
+ * A plugin only adds rows, under Plugins. It cannot hide or rename others.
+ * Works with: Menu (shows them), MenuRow (makes the entries), PluginFolder (validate), PluginChecks (reads what they start).
+ */
+class {
+
+	/**
+	 * Creates the reader.
+	 *
+	 * @return The reader.
+	 */
+	function init() {
+		return this;
+	}
+
+	/**
+	 * Reads the rows as written.
+	 *
+	 * @param folder The plugin's folder.
+	 *
+	 * @return { rows, problem }: problem says why the file cannot be read, or is empty.
+	 */
+	function rows( folder ) {
+		var file = arguments.folder & "/menu/menu.json";
+		if ( !fileExists( file ) )
+			return { rows: [], problem: "" };
+		var found = new bxos.util.JsonStore().load( file, "" );
+		if ( !isStruct( found ) || !isArray( found.add ?: "" ) )
+			return { rows: [], problem: "menu/menu.json must be an object with a list called add" };
+		return { rows: found.add, problem: "" };
+	}
+
+	/**
+	 * Reads the rows as menu entries. A row with a mistake is left out.
+	 *
+	 * @param name The plugin's name.
+	 * @param folder The plugin's folder.
+	 *
+	 * @return { entries, problems }: the entries as MenuTree makes them, and what is wrong.
+	 */
+	function read( name, folder ) {
+		var written = rows( arguments.folder );
+		var out = { entries: [], problems: len( written.problem ) ? [ written.problem ] : [] };
+		for ( var row in written.rows ) {
+			if ( !isStruct( row ) || !isSimpleValue( row.label ?: [] ) || !len( trim( row.label ) ) ) {
+				out.problems.append( "menu/menu.json: every row needs a label" );
+				continue;
+			}
+			var entry = entryOf( row, arguments.name );
+			if ( ( row.panel ?: "" ) != "" && !fileExists( arguments.folder & "/panels/" & row.panel & ".bx" ) ) {
+				out.problems.append( "menu/menu.json: " & plain( row.label ) & " opens the panel " & plain( row.panel ) & ", which is not in panels/" );
+				continue;
+			}
+			if ( structIsEmpty( entry ) ) {
+				out.problems.append( "menu/menu.json: " & plain( row.label ) & " needs a panel, or run, command or bxos as a list of words" );
+				continue;
+			}
+			entry.label = plain( row.label );
+			out.entries.append( entry );
+		}
+		return out;
+	}
+
+	/**
+	 * Adds the rows of the plugins that are on, each plugin in a submenu of its own under Plugins. Your own file can hide and rename them.
+	 *
+	 * @param entries The top entries of the menu, before they have ids.
+	 *
+	 * @return The entries.
+	 */
+	function addTo( entries ) {
+		var groups = [];
+		for ( var plugin in new bxos.models.plugins.PluginRegistry().active() ) {
+			var rows = read( plugin.name, plugin.folder ).entries;
+			if ( rows.len() )
+				groups.append( { label: plain( plugin.title ), kind: "sub", id: plugin.name, children: rows } );
+		}
+		if ( !groups.len() )
+			return arguments.entries;
+		var out = [];
+		var section = { label: "Plugins", kind: "sub", themeIcon: "application-x-addon", children: groups };
+		for ( var e in arguments.entries ) {
+			if ( e.label == "Learn" )
+				out.append( section );
+			out.append( e );
+		}
+		return out;
+	}
+
+	/**
+	 * Makes the menu entry of one row.
+	 *
+	 * @param row The row.
+	 * @param name The plugin's name.
+	 *
+	 * @return The entry, or an empty struct.
+	 */
+	private function entryOf( row, name ) {
+		if ( isSimpleValue( arguments.row.panel ?: [] ) && len( arguments.row.panel ) )
+			return { label: arguments.row.label, kind: "exec", argv: new bxos.models.plugins.NoctaliaAdapter().openPanel( arguments.name, arguments.row.panel ) };
+		var given = arguments.row;
+		if ( isArray( given.run ?: "" ) && given.run.len() ) {
+			var words = [ "plugins", "run", arguments.name ];
+			for ( var word in given.run )
+				words.append( word );
+			given = { label: given.label, bxos: words, terminal: given.terminal ?: false };
+		}
+		return new bxos.ui.app.MenuRow().entry( given );
+	}
+
+	/**
+	 * A label without control characters.
+	 *
+	 * @param text The text.
+	 *
+	 * @return One line of at most 60 characters.
+	 */
+	function plain( text ) {
+		return left( trim( reReplace( toString( arguments.text ), "[[:cntrl:]]+", " ", "all" ) ), 60 );
+	}
+}

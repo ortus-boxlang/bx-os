@@ -67,11 +67,18 @@ BxOS never changes from one profile to the other by itself. When the model does 
 | See what is installed and whether it runs | `bxos plugins` |
 | See what one contains and may use | `bxos plugins show NAME` |
 | Change a setting | `bxos plugins settings NAME KEY VALUE --yes` |
+| See its commands, then run one | `bxos plugins run NAME`, then `bxos plugins run NAME COMMAND` |
 | See what is new, then update | `bxos plugins update`, then `bxos plugins update --yes` |
 | Turn one off | `bxos plugins disable NAME --yes` |
 | Remove one | `bxos plugins remove NAME --yes` (add `--settings` to forget its settings too) |
 
 Nothing updates by itself.
+
+A plugin can also bring:
+
+- **Menu rows**, in `bxos menu` under Plugins. Your own [menu file](your-own-config.md) can hide or rename them.
+- **Themes**, in the theme picker while the plugin is on. They never replace a theme you have. If you turn the plugin off while you use its theme, your colors stay until you pick another one.
+- **Timed tasks**, such as a reminder in the morning. `bxos plugins show NAME` lists them.
 
 ## When a plugin misbehaves
 

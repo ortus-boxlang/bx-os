@@ -54,7 +54,11 @@ def prepare():
 	write("surfer", {"plugin.json": json.dumps({"name": "surfer", "title": "Surfer", "version": "1.0.0", "interfaceVersion": 1, "permissions": ["network:127.0.0.1"]}), "panels/Web.bx": panel('property name="web" inject="bxos:http";\nfunction view() { return interface.text( "x" ); }\nfunction ask( address ) { try { var a = web.post( address, { hello: "you" }, { headers: { "X-Key": "k1" } } ); broadcast( "answer", { text: a.status & " " & a.ok & " " & ( a.data.seen ?: a.text ) } ); } catch ( any e ) { broadcast( "answer", { text: e.type & " " & e.message } ); } }')})
 	write("stubborn", {"PluginConfig.bx": 'class extends="bxos.plugins.BasePlugin" {\nfunction onLoad() { var n = 0; var until = getTickCount() + 25000; while ( getTickCount() < until ) n++; }\n}'})
 	write("counter", {"models/Shared.bx": 'class { property name="log" inject="bxos:log"; variables.ready = false; function onReady() { sleep( 300 ); variables.ready = true; } function say() { return variables.ready & " " & createObject( "java", "java.lang.System" ).identityHashCode( this ); } }', **{"panels/%s.bx" % n: panel('function view() { return interface.text( "x" ); }\nfunction ask() { broadcast( "said", { text: variables.$plugin.model( "Shared" ).say() } ); }') for n in ["One", "Two"]}})
-	for name in ["counter", "calendar", "broken", "future", "needy", "tampered", "sleeper", "asker", "spinner", "surfer"]:
+	scheduler = 'class extends="bxos.plugins.BaseScheduler" { function configure() { %s } }'
+	write("forgetful", {"config/Scheduler.bx": scheduler % 'task( "a" ).everyMinutes( 5 );'})
+	write("hasty", {"config/Scheduler.bx": scheduler % 'task( "a" ).call( "Nobody.home" ).everyMinutes( 5 );'})
+	write("lazy", {"commands/Now.bx": 'class extends="bxos.plugins.BaseCommand" {}'})
+	for name in ["counter", "calendar", "broken", "future", "needy", "tampered", "sleeper", "asker", "spinner", "surfer", "forgetful", "hasty", "lazy"]:
 		register(name)
 	(folder / "installed/tampered/extra.bx").write_text("class {}")
 
@@ -73,18 +77,52 @@ def find(tree, element, **wanted):
 def run():
 	for _ in range(100):
 		state = {p["name"]: p for p in request(path, {"op": "plugins", "action": "status"})["plugins"]}
-		if len(state) == 11 and all(p["state"] == "running" or p["error"] for p in state.values()):
+		if len(state) == 14 and all(p["state"] == "running" or p["error"] for p in state.values()):
 			break
 		time.sleep(0.2)
 
 	# loading: the good ones run, every bad one says why and stops nobody
 	check("the good plugins run", [n for n, p in state.items() if p["state"] == "running"] == ["calendar", "counter", "spinner", "surfer", "weather"], {n: p["error"] for n, p in state.items()})
-	for name, words in {"broken": "panels/Bad.bx", "future": "written for the plugin interface 9", "needy": "no-such-program", "tampered": "changed since its review", "sleeper": "elephant", "asker": "NoSuchModel"}.items():
+	for name, words in {"broken": "panels/Bad.bx", "future": "written for the plugin interface 9", "needy": "no-such-program", "tampered": "changed since its review", "sleeper": "elephant", "asker": "NoSuchModel", "forgetful": "does not say what to run", "hasty": "no class Nobody", "lazy": "has no function run()"}.items():
 		check("%s says why it is off" % name, words in state[name]["error"], state[name]["error"])
 	weather = state["weather"]
 	check("views are found by folder", [(v["name"], v["kind"], v["size"]) for v in weather["views"]] == [("bar", "widget", "medium"), ("details", "panel", "large")], weather["views"])
 	check("events are found by name", weather["events"] == ["onDownloadsDone", "onDownloadsFailed", "onForecastArrived", "onMeetingStarted", "onUsbAdded"], weather["events"])
 	check("settings are described", {s["name"]: s["type"] for s in weather["settings"]} == {"city": "text", "celsius": "boolean", "style": "choice", "days": "number", "key": "secret"}, weather["settings"])
+
+	check("commands are found by folder", [(c["name"], c["summary"], c["usage"]) for c in weather["commands"]] == [("now", "Shows the weather now.", "bxos plugins run weather now [CITY] [DAYS] [--all]"), ("show-cities", "Gives the words back.", "bxos plugins run weather show-cities FIRST [OTHERS]")], weather["commands"])
+
+	def command(name, *words, **options):
+		return request(path, {"op": "plugins", "action": "run", "name": "weather", "command": name, "words": list(words), "options": options})
+
+	check("a command runs with its defaults", command("now").get("value") == {"city": "Oslo", "days": 1, "all": False, "from": "Miami", "title": "El tiempo", "unit": True}, command("now"))
+	check("words and options fill the arguments", command("now", "Madrid", all=True, days="3")["value"] | {"days": 3} == command("now")["value"] | {"city": "Madrid", "all": True, "days": 3}, command("now", "Madrid", all=True, days="3"))
+	check("the last list takes the rest", command("show-cities", "Ana", "b", "c")["value"] == ["Hola Ana", "2 more: b, c"], command("show-cities", "Ana", "b", "c"))
+	check("a command may give nothing", command("show-cities", "nothing") == {"ok": True, "value": ""}, command("show-cities", "nothing"))
+	for words, options, said in [(["show-cities"], {}, "first is missing"), (["now", "a", "2", "true", "x"], {}, "too many words"), (["now"], {"wind": "1"}, "does not take --wind"), (["now", "a", "b"], {}, "days must be a number"), (["later"], {}, "has no command later")]:
+		answer = command(*words, **options)
+		check("usage: %s" % said, answer.get("code") == "usage" and said in answer["error"], answer)
+	answer = command("show-cities", "fail")
+	check("a command that fails says why", answer.get("code") == "failed" and "no such city" in answer["error"] and "commands/ShowCities.bx" in answer["error"], answer)
+	answer = command("show-cities", "slow")
+	check("a slow command is ended", answer.get("code") == "failed" and "more than 3 seconds" in answer["error"], answer)
+	check("a command needs a running plugin", request(path, {"op": "plugins", "action": "run", "name": "broken", "command": "x"})["code"] == "precondition")
+
+	tasks = {t["name"]: t for t in weather["tasks"]}
+	check("tasks say when they run", {n: t["when"] for n, t in tasks.items()} == {"count": "every 5 seconds", "report": "at 08:30 on Monday, Tuesday, Wednesday, Thursday, Friday", "weekly": "at 23:59 on Sunday", "broken": "every 2 hours"}, tasks)
+	check("the next times are right", time.strftime("%H:%M", time.localtime(tasks["report"]["next"] / 1000)) == "08:30" and time.localtime(tasks["report"]["next"] / 1000).tm_wday < 5 and time.localtime(tasks["weekly"]["next"] / 1000).tm_wday == 6 and 0 < tasks["weekly"]["next"] / 1000 - time.time() <= 7 * 86400, tasks)
+
+	def now():
+		return {t["name"]: t for t in next(p for p in request(path, {"op": "plugins", "action": "status"})["plugins"] if p["name"] == "weather")["tasks"]}
+
+	storage = folder / "state/plugins/storage/weather"
+	kept = lambda: max([json.loads(f.read_text()).get("count", 0) for f in storage.glob("*.json")] or [0])
+	for _ in range(60):
+		if kept() >= 4:
+			break
+		time.sleep(0.2)
+	check("a task starts with the plugin and runs again", kept() >= 4, kept())
+	check("a task that fails says why and the plugin stays", "the printer is on fire" in now()["broken"]["last"]["problem"] and now()["count"]["last"]["problem"] == "", now())
 
 	details = "interface:weather:details"
 	shell = Client(path)
