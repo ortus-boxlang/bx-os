@@ -201,6 +201,7 @@ def run():
 	neighbour = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Site)
 	secure = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Site)
 	certificate = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+	certificate.minimum_version = ssl.TLSVersion.TLSv1_2
 	certificate.load_cert_chain(folder / "site.pem", folder / "site.key")
 	secure.socket = certificate.wrap_socket(secure.socket, server_side=True)
 	places = {"/away": "http://localhost:%d/x" % port, "/here": "/end", "/neighbour": "http://127.0.0.1:%d/end" % neighbour.server_address[1], "/open": "http://127.0.0.1:%d/end" % port}
