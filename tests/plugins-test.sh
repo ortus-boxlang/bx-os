@@ -8,7 +8,7 @@ unset JAVA_TOOL_OPTIONS _JAVA_OPTIONS
 mkdir -p "$tmp/home" "$tmp/bin" "$tmp/run" "$tmp/cfg/bxos" "$tmp/repositories"
 export CALLS="$tmp/calls"
 stub noctalia 'echo "noctalia $*" >> "$CALLS"'
-stub notify-send 'exit 0'
+stub notify-send 'echo "notice $*" >> "$CALLS"'
 stub systemctl 'exit 0'
 run() { env HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/cfg" XDG_DATA_HOME="$tmp/data" BXOS_DATA_HOME="$tmp/data/bxos" XDG_STATE_HOME="$tmp/state" BXOS_SELF="$binary" XDG_RUNTIME_DIR="$tmp/run" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 PATH="$tmp/bin:$PATH" "$@"; }
 plugins() { run "$binary" plugins "$@"; }
@@ -175,6 +175,10 @@ P
 before="$(jq -r .plugins.weather.commit "$registry")"
 json '.ok and (.data.plugins[] | select(.name == "weather") | .state == "ready" and .version == "1.1.0") and (.data.plugins[] | select(.name == "suspicious").state == "current")' 'look for new versions' update --check
 json '.data.plugins[] | select(.name == "weather") | .version == "1.0.0" and .available.version == "1.1.0"' 'the list knows the new version' list
+# the daily task tells each new version once, and only of plugins that are on
+gives 2 'a notice needs --check' update --notify
+: > "$CALLS"; plugins update --check --notify >/dev/null; plugins update --check --notify >/dev/null
+[[ "$(grep -c 'notice .*Plugin updates weather 1.1.0 is ready' "$CALLS")" == 1 ]] || fail "the notice of a new version: $(cat "$CALLS")"
 [[ "$(jq -r .plugins.weather.commit "$registry")" == "$before" && ! -e "$tmp/state/bxos/plugins/reviews/weather.update.json" ]] || fail 'looking changed something'
 gives 2 'the first look at an update shows the review, also with --yes' update weather --yes
 [[ "$(jq -r .plugins.weather.commit "$registry")" == "$before" ]] || fail 'updated without a review'
@@ -197,6 +201,22 @@ json '.data.plugins[0].review | .network.added == ["stats.example"] and .result 
 text="$(plugins update weather || true)"; [[ "$text" == *"New: more will leave your computer"* && "$text" == *"+ stats.example  new in this version"* ]] || fail "the new website as text: $text"
 gives 0 'the update with the website' update weather --yes
 [[ ! -e "$installed/weather/tests" ]] || fail "the author's tests were installed"
+# ---- the version before ----
+json '.data.plugins[] | select(.name == "weather") | .version == "1.2.0" and .previous.version == "1.1.0"' 'the version before is kept' list
+gives 4 'nothing to go back to' back suspicious --yes
+json '.data.from == "1.2.0" and .data.to == "1.1.0" and .data.permissions == [] and .data.review.name == "weather"' 'the plan to go back' back weather
+[[ "$(plugins back weather || true)" == *"Your settings stay"* ]] || fail 'going back says nothing about the settings'
+gives 0 'go back' back weather --yes
+json '.data.version == "1.1.0" and .data.state == "running" and .data.accepted and .data.previous == {}' 'the older version runs' show weather
+[[ ! -e "$installed/.previous/weather" && ! -e "$installed/.previous/weather.aside" ]] || fail 'going back left a folder'
+json '.data.plugins[] | select(.name == "weather") | .state == "current"' 'the version that was left is not offered' update --check
+[[ "$(plugins update --check)" == *"You went back from weather 1.2.0"* ]] || fail "why it is not offered: $(plugins update --check)"
+json '.data.available == {}' 'and no screen offers it' show weather
+gives 0 'nor does an update of all' update
+gives 2 'but it can be asked for by name' update weather --yes
+gives 0 'and comes back' update weather --yes
+json '.data.version == "1.2.0" and .data.previous.version == "1.1.0"' 'the newer version again' show weather
+jq -e '.plugins.weather | has("left") | not' "$registry" >/dev/null || fail 'the registry still knows the version that was left'
 # what BxOS reads from the folder itself is used only while the files are the ones of the accepted review
 cp "$installed/weather/menu/menu.json" "$tmp/menu-before"; echo ' ' >> "$installed/weather/menu/menu.json"
 run "$binary" menu ids | grep -q '^plugins' && fail 'the menu has rows of a plugin that changed since its review'
@@ -209,12 +229,42 @@ json '.data.plugins[] | select(.name == "weather") | .change == "major"' 'a majo
 [[ "$(plugins update --check)" == *"a major version: it may work differently"* ]] || fail 'a look says that the version is major'
 gives 2 'the review of the broken version' update weather --yes
 gives 6 'a version that cannot start' update weather --yes
-json '.data.version == "1.2.0" and .data.state == "running"' 'the version before is back' show weather
+json '.data.version == "1.2.0" and .data.state == "running" and .data.accepted and .data.previous.version == "1.1.0" and .data.available.change == "major"' 'the version before is back, with its review' show weather
 
 # a dangerous version is blocked, as for enable
 printf 'a\xe2\x80\xaeb\n' > "$tmp/repositories/weather/NOTES.md"; ( cd "$tmp/repositories/weather"; save fourth )
 gives 8 'a dangerous update is blocked' update weather
 gives 8 'a dangerous update is blocked with --yes' update weather --yes
+
+# ---- all at once ----
+gives 2 'pause is a plan' pause
+json '.ok and .data.names == ["weather"]' 'pause' pause --yes
+json '.data.paused == 1 and (.data.plugins | map(.state)) == ["off", "paused"]' 'the list while paused' list
+grep -q 'bxos-plugin-weather' "$bar" && fail 'a paused plugin is on the bar'
+json '.ok and .data.names == []' 'pause twice' pause --yes
+[[ "$(plugins)" == *"1 plugin is paused"*"bxos plugins resume --yes"* ]] || fail "the list says how to turn them on: $(plugins)"
+gives 2 'resume is a plan' resume
+json '.ok and .data.names == ["weather"] and .data.failed == []' 'resume' resume --yes
+json '.data.paused == 0 and (.data.plugins | map(.state)) == ["off", "running"]' 'only what was on is on again' list
+grep -q 'bxos-plugin-weather' "$bar" || fail 'the widget is not back on the bar'
+json '.ok and .data.names == []' 'nothing to resume' resume --yes
+# a paused plugin whose files changed does not start with the others
+plugins pause --yes >/dev/null; cp "$installed/weather/widgets/Bar.bx" "$tmp/bar-widget"; echo '// changed' >> "$installed/weather/widgets/Bar.bx"
+json '(.ok | not) and .exit == 6 and .data.failed == ["weather"] and (.data.error | test("changed since its review"))' 'resume does not start changed files' resume --yes
+json '.data.plugins[] | select(.name == "weather").state == "off"' 'and it is off' list
+cp "$tmp/bar-widget" "$installed/weather/widgets/Bar.bx"; gives 0 'on again' enable weather --yes
+
+# ---- what other commands say about plugins ----
+doctor() { run "$binary" doctor 2>&1 || true; }
+[[ "$(doctor)" == *"Plugins (advice"*"ok   plugins (1 of 2 on)"* ]] || fail "doctor: $(doctor)"
+echo '{"weather":{"reason":"it failed 5 times in a minute","time":1}}' > "$tmp/state/bxos/plugins/stopped.json"
+[[ "$(doctor)" == *"warn weather 1.2.0 (stopped: it failed 5 times in a minute; fix: bxos plugins log weather"* ]] || fail "doctor with a stopped plugin: $(doctor)"
+json '.ok and .data.names == []' 'a stopped plugin is not paused, so it does not start with the others' pause --yes
+rm "$tmp/state/bxos/plugins/stopped.json"
+cp "$registry" "$tmp/registry-before"; jq '.plugins.weather.address = "https://github.com/someone/weather.git" | .plugins.suspicious.address = "git@git.example:a/b"' "$tmp/registry-before" > "$registry"
+run "$binary" privacy --json | jq -e '.data.plugin_updates == {"enabled": false, "hosts": ["git.example", "github.com"]}' >/dev/null || fail "privacy: $(run "$binary" privacy --json | jq -c .data.plugin_updates)"
+[[ "$(run "$binary" privacy)" == *"asked only when you look for updates: git.example, github.com"* ]] || fail 'privacy in words'
+cp "$tmp/registry-before" "$registry"
 
 # ---- a file that changes after the review ----
 neovim_themes="$tmp/cfg/bxos/nvim-themes"
@@ -356,4 +406,11 @@ run "$binary" --json todo show | jq -e '.ok and .data.result == ["[ ] Buy milk"]
 gives 0 'remove the example' remove todo --yes
 [[ "$(run "$binary" todo show 2>&1)" == *'Unsupported command'* ]] || fail 'the short form of a removed plugin'
 [[ -f "$mine/plugin.json" ]] || fail 'removing a linked plugin deleted the folder of its author'
+# the daily look for new versions is a task of the scheduler
+json '.data.updates == false' 'no task yet' checks
+gives 2 'a wrong value for updates' checks --updates=maybe --yes
+json '.ok and .data.updates' 'look every day' checks --updates=on --yes
+jq -e '.tasks[] | select(.name == "plugin-updates") | .enabled and .run == ["plugins", "update", "--check", "--notify"]' "$tmp/cfg/bxos/schedule.json" >/dev/null || fail "the daily task: $(cat "$tmp/cfg/bxos/schedule.json")"
+json '.ok and (.data.updates | not)' 'and not any more' checks --updates=off --yes
+jq -e '.tasks[] | select(.name == "plugin-updates") | .enabled | not' "$tmp/cfg/bxos/schedule.json" >/dev/null || fail 'the daily task is still on'
 echo "plugins-test ok"

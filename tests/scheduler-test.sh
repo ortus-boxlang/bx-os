@@ -45,7 +45,7 @@ mkdir -p "$tmp/cfg/bxos"; echo '{"targets":{},"data":{"schedule":"hourly"}}' > "
 : > "$LOG"; run "$binary" scheduler install --yes >/dev/null || fail "install: $(run "$binary" scheduler install --yes 2>&1)"
 grep -q "ExecStart=$tmp/bin/boxlang schedule $tmp/data/scheduler/Scheduler.bx" "$tmp/cfg/systemd/user/bxos-scheduler.service" || fail "the unit: $(cat "$tmp/cfg/systemd/user/bxos-scheduler.service")"
 grep -q 'systemctl --user disable --now bxos-update-check.timer' "$LOG" && grep -q 'systemctl --user disable --now bxos-backup.timer' "$LOG" && grep -q 'systemctl --user enable --now bxos-scheduler.service' "$LOG" || fail "install: $(cat "$LOG")"
-jq -e '[.tasks[].name] == ["hello","boom","update-check","backup-data","boxlang-check"] and (.tasks[3].when == "hourly")' "$tmp/cfg/bxos/schedule.json" >/dev/null || fail "built-ins: $(jq -c '[.tasks[].name]' "$tmp/cfg/bxos/schedule.json")"
+jq -e '[.tasks[].name] == ["hello","boom","update-check","backup-data","boxlang-check","plugin-updates"] and (.tasks[3].when == "hourly")' "$tmp/cfg/bxos/schedule.json" >/dev/null || fail "built-ins: $(jq -c '[.tasks[].name]' "$tmp/cfg/bxos/schedule.json")"
 run "$binary" scheduler --json | jq -e '.data.service == "active"' >/dev/null || fail 'service state'
 # a change restarts the running scheduler
 : > "$LOG"; run "$binary" scheduler disable hello >/dev/null; grep -q 'systemctl --user try-restart bxos-scheduler.service' "$LOG" || fail 'a change restarts it'

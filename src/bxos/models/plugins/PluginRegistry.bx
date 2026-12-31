@@ -40,6 +40,17 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
+	 * The folder with the version of a plugin from before its last update.
+	 *
+	 * @param name The plugin's name.
+	 *
+	 * @return The path.
+	 */
+	function previousFolder( name ) {
+		return variables.env.data( "plugins" ) & "/.previous/" & arguments.name;
+	}
+
+	/**
 	 * The file with the user's settings of a plugin.
 	 *
 	 * @param name The plugin's name.
@@ -64,7 +75,8 @@ class extends="bxos.core.BaseModel" {
 	/**
 	 * Every known plugin.
 	 *
-	 * @return A struct of name to { enabled, folder, developed, address, commit, fingerprint, title, views }.
+	 * @return A struct of name to { enabled, folder, developed, address, commit, fingerprint, title, views }, and where they apply: paused (turned off with all
+	 *   others), previous { version, commit } (the version before the last update) and left (the version the user went back from).
 	 */
 	function all() {
 		var saved = variables.store.load( file(), {} );
@@ -147,8 +159,8 @@ class extends="bxos.core.BaseModel" {
 		var known = all();
 		structDelete( known, arguments.name );
 		write( known );
-		if ( fileExists( reviewFile( arguments.name ) ) )
-			fileDelete( reviewFile( arguments.name ) );
+		for ( var kept in [ "", ".update", ".previous" ] )
+			forgetReview( arguments.name & kept );
 		if ( fileExists( contactsFile( arguments.name ) ) )
 			fileDelete( contactsFile( arguments.name ) );
 		clearStopped( arguments.name );
@@ -242,9 +254,36 @@ class extends="bxos.core.BaseModel" {
 			known = {};
 		if ( !len( arguments.commit ) && !structKeyExists( known, arguments.name ) )
 			return;
+		var told = structKeyExists( known, arguments.name ) ? ( known[ arguments.name ].told ?: "" ) : "";
 		structDelete( known, arguments.name );
 		if ( len( arguments.commit ) )
-			known[ arguments.name ] = { "version": arguments.version, "commit": arguments.commit, "change": arguments.change, "time": dateTimeFormat( now(), "yyyy-MM-dd HH:mm" ) };
+			known[ arguments.name ] = { "version": arguments.version, "commit": arguments.commit, "change": arguments.change, "time": dateTimeFormat( now(), "yyyy-MM-dd HH:mm" ), "told": told };
+		replaceFile( path, jsonSerialize( known ) );
+	}
+
+	/**
+	 * The new version the user already got a notice about.
+	 *
+	 * @param name The plugin's name.
+	 *
+	 * @return The version, or an empty string.
+	 */
+	function told( name ) {
+		return lastSeen( arguments.name ).told ?: "";
+	}
+
+	/**
+	 * Remembers that the user got a notice about a new version.
+	 *
+	 * @param name The plugin's name.
+	 * @param version The version.
+	 */
+	function markTold( name, version ) {
+		var path = variables.env.state( "plugins/available.json" );
+		var known = variables.store.load( path, {} );
+		if ( !isStruct( known ) || !structKeyExists( known, arguments.name ) )
+			return;
+		known[ arguments.name ].told = arguments.version;
 		replaceFile( path, jsonSerialize( known ) );
 	}
 
@@ -270,6 +309,16 @@ class extends="bxos.core.BaseModel" {
 	function review( name, fingerprint ) {
 		var kept = variables.store.load( reviewFile( arguments.name ), {} );
 		return isStruct( kept ) && len( arguments.fingerprint ) && ( kept.fingerprint ?: "" ) == arguments.fingerprint ? kept : {};
+	}
+
+	/**
+	 * Forgets a kept review.
+	 *
+	 * @param name The plugin's name, or its name with .update or .previous.
+	 */
+	function forgetReview( name ) {
+		if ( fileExists( reviewFile( arguments.name ) ) )
+			fileDelete( reviewFile( arguments.name ) );
 	}
 
 	/**

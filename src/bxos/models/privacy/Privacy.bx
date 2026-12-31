@@ -367,6 +367,29 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
+	 * Which servers the daily look for new plugin versions asks.
+	 *
+	 * @return { enabled, hosts }: hosts is empty when no plugin came from a server.
+	 */
+	struct function pluginUpdates() {
+		var known = new bxos.models.plugins.PluginRegistry().all();
+		var reviews = new bxos.models.plugins.PluginReview();
+		var hosts = [];
+		for ( var name in known ) {
+			var address = known[ name ].address ?: "";
+			if ( ( known[ name ].developed ?: false ) || !reFind( "^([a-z]+://|git@)", address ) )
+				continue;
+			// https://github.com/owner/name, ssh://git@host/name or git@host:name
+			var host = reviews.plain( listFirst( listLast( listFirst( reReplace( address, "^[a-z]+://", "" ), "/" ), "@" ), ":" ), 200 );
+			if ( !arrayFind( hosts, host ) )
+				hosts.append( host );
+		}
+		hosts.sort( "text" );
+		var task = new bxos.models.scheduler.Scheduler( new bxos.util.Cli( new bxos.util.Version().current() ), variables.proc.runner() ).findTask( "plugin-updates" );
+		return { "enabled": task.enabled ?: false, "hosts": hosts };
+	}
+
+	/**
 	 * How long ago something was, in words.
 	 *
 	 * @param time Seconds since 1970.
@@ -444,15 +467,16 @@ class extends="bxos.core.BaseModel" {
 
 		}
 		return {
-			plugins     : pluginRows(),
-			speech      : speech,
-			server      : structKeyExists( srv, "error" ) ? { ready: false, note: srv.error } : { ready: true, address: srv.base, models: srv.models },
-			agents      : rows,
-			keys        : keys,
-			mcp         : servers,
-			data        : chats,
-			telemetry   : tele,
-			cloud_agents: rows.filter( function( r ) {
+			plugins       : pluginRows(),
+			plugin_updates: pluginUpdates(),
+			speech        : speech,
+			server        : structKeyExists( srv, "error" ) ? { ready: false, note: srv.error } : { ready: true, address: srv.base, models: srv.models },
+			agents        : rows,
+			keys          : keys,
+			mcp           : servers,
+			data          : chats,
+			telemetry     : tele,
+			cloud_agents  : rows.filter( function( r ) {
 				return r.cloud;
 			} ).len()
 		};
@@ -506,6 +530,8 @@ class extends="bxos.core.BaseModel" {
 		}
 		if ( !r.plugins.len() )
 			lines.append( "No plugins are installed." );
+		if ( r.plugin_updates.hosts.len() )
+			lines.append( pad( "New versions of plugins", 26 ) & ( r.plugin_updates.enabled ? "asked once a day: " : "asked only when you look for updates: " ) & r.plugin_updates.hosts.toList( ", " ) );
 		lines.append( "" );
 		if ( r.speech.enabled ) {
 			lines.append( pad( "Boxy's speech", 26 ) & ( r.speech.where == "this machine" ? "this machine" : "its answers are sent to " & r.speech.where ) );
