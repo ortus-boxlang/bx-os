@@ -1,0 +1,197 @@
+/**
+ * The platform BxOS runs on: the hardware profile (the same names as `bxos installer hardware`), and on an Apple Silicon Mac whether it runs
+ * Asahi Alarm, which chip it has and how well Asahi supports that chip. `bxos about`, `bxos status --json` and `bxos doctor` report it, and
+ * the any-machine installer refuses an Apple Silicon Mac without Asahi Alarm. website/docs/start/apple-silicon.md has the route.
+ *
+ * Every file is read under a root folder (BXOS_PLATFORM_ROOT, or the init argument), so tests feed a fake /proc, /etc and /var/lib/pacman.
+ * The readers are pure and take text. Asahi Alarm is recognised by its pacman repository ([asahi-alarm] in /etc/pacman.conf), the
+ * linux-asahi package in the pacman database, or a running kernel whose release names asahi.
+ */
+class {
+	/** Apple's SoC ids (the device tree's apple,tNNNN) and the chip each one is. */
+	variables.CHIPS = { "t8103": "M1", "t6000": "M1 Pro", "t6001": "M1 Max", "t6002": "M1 Ultra", "t8112": "M2", "t6020": "M2 Pro", "t6021": "M2 Max", "t6022": "M2 Ultra", "t8122": "M3", "t6030": "M3 Pro", "t6031": "M3 Max", "t6034": "M3 Max", "t8132": "M4", "t6040": "M4 Pro", "t6041": "M4 Max" };
+
+	/**
+	 * Builds the reader.
+	 *
+	 * @param root The folder the system files are read under ("" for the real system, or BXOS_PLATFORM_ROOT when set).
+	 * @param runner A test runner (a function( argv, timeout )), or "" to run programs for real.
+	 *
+	 * @return This instance.
+	 */
+	function init( root = "", runner = "" ) {
+		variables.root = len( arguments.root ) ? arguments.root : new bxos.util.Env().get( "BXOS_PLATFORM_ROOT", "" );
+		variables.proc = new bxos.util.Proc( arguments.runner );
+		return this;
+	}
+
+	/**
+	 * The text of a system file under the root folder.
+	 *
+	 * @param path The absolute path, for example /proc/device-tree/compatible.
+	 *
+	 * @return The text, or "" when the file is missing or unreadable.
+	 */
+	string function readSystem( required string path ) {
+		var full = variables.root & arguments.path;
+		try {
+			return fileExists( full ) ? fileRead( full ) : "";
+		} catch ( any e ) {
+			return "";
+		}
+	}
+
+	/**
+	 * Whether a system file or folder exists under the root folder.
+	 *
+	 * @param path The absolute path.
+	 *
+	 * @return True when it exists.
+	 */
+	boolean function hasSystem( required string path ) {
+		var full = variables.root & arguments.path;
+		return fileExists( full ) || directoryExists( full );
+	}
+
+	/**
+	 * The chip an Apple device tree names, and how well Asahi supports it.
+	 *
+	 * @param compatible The device tree's compatible string, with its NUL separators turned into commas.
+	 *
+	 * @return { chip: "M1".."M4 Max" or "" when unknown, support: full (M1, M2) | partial (M3) | none (M4 and unknown) }.
+	 */
+	struct function chipFor( required string compatible ) {
+		var text = lCase( arguments.compatible ) & ",";
+		for ( var id in variables.CHIPS ) {
+			if ( find( "apple," & lCase( id ) & ",", text ) ) {
+				var chip = variables.CHIPS[ id ];
+				var family = listFirst( chip, " " );
+				return { chip: chip, support: listFind( "M1,M2", family ) ? "full" : ( family == "M3" ? "partial" : "none" ) };
+			}
+		}
+		return { chip: "", support: "none" };
+	}
+
+	/**
+	 * Whether a system runs Asahi Alarm.
+	 *
+	 * @param pacmanConf The text of /etc/pacman.conf.
+	 * @param kernelRelease The running kernel's release (`uname -r`).
+	 * @param kernelPackage Whether the linux-asahi package is installed.
+	 *
+	 * @return True when the [asahi-alarm] repository is configured, linux-asahi is installed, or the kernel release names asahi.
+	 */
+	boolean function asahiFrom( required string pacmanConf, string kernelRelease = "", boolean kernelPackage = false ) {
+		for ( var line in listToArray( arguments.pacmanConf, char( 10 ) ) ) {
+			if ( trim( line ) == "[asahi-alarm]" )
+				return true;
+		}
+		return arguments.kernelPackage || findNoCase( "asahi", arguments.kernelRelease ) > 0;
+	}
+
+	/**
+	 * The boot loader a system uses, from the files it keeps.
+	 *
+	 * @return limine, grub, systemd-boot or "unknown".
+	 */
+	string function loader() {
+		if ( hasSystem( "/etc/default/limine" ) || hasSystem( "/boot/limine.conf" ) )
+			return "limine";
+		if ( hasSystem( "/etc/default/grub" ) || hasSystem( "/boot/grub/grub.cfg" ) )
+			return "grub";
+		if ( hasSystem( "/boot/loader/entries" ) )
+			return "systemd-boot";
+		return "unknown";
+	}
+
+	/**
+	 * Whether the linux-asahi package is in the pacman database under the root folder.
+	 *
+	 * @return True when a linux-asahi-VERSION folder exists in /var/lib/pacman/local.
+	 */
+	boolean function kernelPackage() {
+		var dir = variables.root & "/var/lib/pacman/local";
+		if ( !directoryExists( dir ) )
+			return false;
+		for ( var name in directoryList( dir, false, "name" ) ) {
+			if ( reFind( "^linux-asahi-[0-9]", name ) )
+				return true;
+		}
+		return false;
+	}
+
+	/**
+	 * The CPU architecture.
+	 *
+	 * @return BXOS_CPU when set, else `uname -m` (arm64 counts as aarch64), else "unknown".
+	 */
+	string function arch() {
+		var forced = new bxos.util.Env().get( "BXOS_CPU", "" );
+		if ( len( forced ) )
+			return forced;
+		var r = variables.proc.exec( [ "uname", "-m" ], 10 );
+		var a = r.exitCode == 0 ? trim( r.output ) : "unknown";
+		return a == "arm64" ? "aarch64" : a;
+	}
+
+	/**
+	 * What this machine is.
+	 *
+	 * @return { profile: pc|intel-mac|intel-mac-t2|arm-uefi|apple-silicon, arch, model, chip, support: full|partial|none|"" (only on Apple
+	 *   Silicon), asahi, loader, notes: [ sentences ] }.
+	 */
+	struct function data() {
+		var hw = new bxos.models.installer.InstallerHardware();
+		var a = arch();
+		var cpu = hw.parseCpu( readSystem( "/proc/cpuinfo" ) );
+		var compatible = replace( readSystem( "/proc/device-tree/compatible" ), char( 0 ), ",", "all" );
+		var sysVendor = trim( readSystem( "/sys/class/dmi/id/sys_vendor" ) );
+		var profile = hw.profileFor( a, cpu.vendor, sysVendor, compatible, false );
+		var model = trim( replace( readSystem( "/proc/device-tree/model" ), char( 0 ), "", "all" ) );
+		var out = { profile: profile, arch: a, model: model, chip: "", support: "", asahi: false, loader: loader(), notes: [] };
+		if ( profile != "apple-silicon" )
+			return out;
+		var c = chipFor( compatible );
+		var release = variables.proc.exec( [ "uname", "-r" ], 10 );
+		out.chip = c.chip;
+		out.support = c.support;
+		out.asahi = asahiFrom( readSystem( "/etc/pacman.conf" ), release.exitCode == 0 ? trim( release.output ) : "", kernelPackage() );
+		out.notes = notesFor( out );
+		return out;
+	}
+
+	/**
+	 * The plain sentences about an Apple Silicon Mac.
+	 *
+	 * @param p A data() result.
+	 *
+	 * @return An array of sentences (empty for other machines).
+	 */
+	array function notesFor( required struct p ) {
+		var notes = [];
+		if ( arguments.p.profile != "apple-silicon" )
+			return notes;
+		if ( !arguments.p.asahi )
+			notes.append( "This Apple Silicon Mac does not run Asahi Alarm. Install Asahi Alarm from macOS first, then BxOS on top of it." );
+		if ( arguments.p.support == "partial" )
+			notes.append( "Asahi supports the " & arguments.p.chip & " only in part: the GPU and some devices are still in progress." );
+		else if ( arguments.p.support == "none" )
+			notes.append( "Asahi does not support " & ( len( arguments.p.chip ) ? "the " & arguments.p.chip : "this chip" ) & " yet." );
+		notes.append( "No TPM, no Touch ID, and external displays over USB-C are still in progress on Asahi." );
+		return notes;
+	}
+
+	/**
+	 * One line for people, or "" when there is nothing special to say (any machine that is not an Apple Silicon Mac).
+	 *
+	 * @param given A data() result; {} to read this machine.
+	 *
+	 * @return For example "Apple Silicon (M2) on Asahi Alarm, GRUB".
+	 */
+	string function summary( struct given = {} ) {
+		var p = arguments.given.count() ? arguments.given : data();
+		if ( p.profile != "apple-silicon" )
+			return "";
+		return "Apple Silicon" & ( len( p.chip ) ? " (" & p.chip & ")" : "" ) & ( p.asahi ? " on Asahi Alarm" : ", without Asahi Alarm" ) & ( p.loader != "unknown" ? ", " & ( { limine: "Limine", grub: "GRUB", "systemd-boot": "systemd-boot" }[ p.loader ] ) : "" );
+	}
+}
