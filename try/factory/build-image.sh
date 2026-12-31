@@ -811,8 +811,9 @@ image_channel() { if [[ "$IMAGE" == *-snapshot ]]; then echo snapshot; else echo
 # what the build made itself (AUR builds, bxos-full-os)
 # The Mac image leaves no pacman keyring (mac_boot: each Mac makes its own at first boot), so the sync databases cannot be checked here:
 # -Sl reads them with a copy of pacman.conf that sets SigLevel = Never. It only reads repository names; nothing is installed with it.
+# The copy is in /var/tmp: arch-chroot mounts an empty tmpfs on /tmp and /run, which would hide it.
 package_list() {
-	local sl q rc conf=/tmp/bxos-package-list.conf
+	local sl q rc conf=/var/tmp/bxos-package-list.conf
 	sed -E 's/^[[:space:]]*SigLevel[[:space:]]*=.*/SigLevel = Never/' "$mnt/etc/pacman.conf" > "$mnt$conf" || return 1
 	sl=$(chroot_run pacman --config "$conf" -Sl); rc=$?
 	rm -f "$mnt$conf"
