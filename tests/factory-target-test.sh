@@ -130,6 +130,13 @@ mac check_inputs >/dev/null 2>&1 || fail 'EDITION=mac on aarch64 is accepted'
 [[ "$(mac eval 'echo "$KERNEL $KERNEL_FILE $INITRAMFS_FILE $SIZE"')" == "linux-asahi vmlinuz-linux-asahi initramfs-linux-asahi.img 48G" ]] \
 	|| fail "the Mac kernel, initramfs and size: $(mac eval 'echo "$KERNEL $KERNEL_FILE $INITRAMFS_FILE $SIZE"')"
 [[ "$(mac console_options)" == "" ]] || fail 'the Mac image has no VM serial console'
+# package_list works with no keyring: -Sl gets a pacman.conf copy with SigLevel = Never, and the copy is removed afterwards
+mkdir -p "$tmp/plroot/etc" "$tmp/plroot/tmp"
+printf '[options]\nSigLevel = Required DatabaseOptional\nLocalFileSigLevel = Optional\n[core]\n  SigLevel = Required\nInclude = /etc/pacman.d/mirrorlist\n' > "$tmp/plroot/etc/pacman.conf"
+pl=$(mac eval 'mnt='"$tmp/plroot"'; chroot_run() { if [[ "$2" == --config ]]; then grep -c "^SigLevel = Never$" "$mnt$3" > "$mnt/never"; grep -q "^LocalFileSigLevel = Optional$" "$mnt$3" && echo "core zlib 1.3-1"; echo "asahi-alarm m1n1 2.0.1-1"; else printf "m1n1 2.0.1-1\nbxos-full-os 1.0-1\nzlib 1.3-1\n"; fi; }; package_list')
+[[ "$pl" == $'bxos-full-os 1.0-1 local\nm1n1 2.0.1-1 asahi-alarm\nzlib 1.3-1 core' ]] || fail "package_list: $pl"
+[[ "$(cat "$tmp/plroot/never")" == 2 && ! -e "$tmp/plroot/tmp/bxos-package-list.conf" ]] || fail 'package_list sets every SigLevel to Never in a copy and removes it'
+grep -q '^SigLevel = Required DatabaseOptional$' "$tmp/plroot/etc/pacman.conf" || fail "package_list leaves the image's pacman.conf alone"
 [[ "$(load console_options)" == " console=ttyS0 console=tty1" ]] || fail 'a Try image keeps the serial console'
 [[ "$(load eval 'echo "$INITRAMFS_FILE $SIZE"')" == "initramfs-linux.img 48G" ]] || fail 'a Try image keeps its initramfs name and 48G'
 [[ "$(mac image_channel)" == snapshot && "$(IMAGE=1.1.0 mac image_channel)" == stable ]] || fail 'snapshot images go to the snapshot channel, releases to stable'

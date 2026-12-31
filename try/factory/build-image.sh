@@ -809,9 +809,14 @@ phase_screens() {
 image_channel() { if [[ "$IMAGE" == *-snapshot ]]; then echo snapshot; else echo stable; fi; }
 # package_list: name version repository for every installed package, sorted; the repository from the sync databases, "local" for
 # what the build made itself (AUR builds, bxos-full-os)
+# The Mac image leaves no pacman keyring (mac_boot: each Mac makes its own at first boot), so the sync databases cannot be checked here:
+# -Sl reads them with a copy of pacman.conf that sets SigLevel = Never. It only reads repository names; nothing is installed with it.
 package_list() {
-	local sl q
-	sl=$(chroot_run pacman -Sl) || return 1
+	local sl q rc conf=/tmp/bxos-package-list.conf
+	sed -E 's/^[[:space:]]*SigLevel[[:space:]]*=.*/SigLevel = Never/' "$mnt/etc/pacman.conf" > "$mnt$conf" || return 1
+	sl=$(chroot_run pacman --config "$conf" -Sl); rc=$?
+	rm -f "$mnt$conf"
+	[[ $rc -eq 0 ]] || return 1
 	q=$(chroot_run pacman -Q) || return 1
 	awk 'NR == FNR { repo[$2] = $1; next } { print $1, $2, ($1 in repo ? repo[$1] : "local") }' <(printf '%s\n' "$sl") <(printf '%s\n' "$q") | LC_ALL=C sort
 }
