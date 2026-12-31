@@ -35,6 +35,20 @@ ai-discover|110x24|bxos ai discover --help
 ai-recommend|110x24|bxos ai models recommend
 ai-pull|110x24|bxos ai models pull --help
 ai-ask|110x24|bxos ai models ;; bxos ai ask --help
+accessibility-page|120x34|WAIT=6 bxos tui accessibility --demo
+ai-page|120x34|WAIT=6 bxos tui ai --demo
+ai-boxlang-page|120x34|WAIT=6 bxos tui ai-boxlang --demo
+android-page|120x34|WAIT=6 bxos tui android --demo
+boxy-page|120x34|WAIT=6 bxos tui boxy --demo
+control-center-dashboard|120x34|WAIT=6 bxos tui dashboard --demo
+control-center-apps|120x34|WAIT=6 bxos tui apps --demo
+control-center-maven|120x34|WAIT=6 bxos tui maven --demo
+modules-page|120x34|WAIT=6 bxos tui modules --demo
+privacy-page|120x34|WAIT=6 bxos tui privacy --demo
+servers-page|120x34|WAIT=6 bxos tui servers --demo
+tasks-page|120x34|WAIT=6 bxos tui tasks --demo
+look-fonts|120x34|WAIT=6 bxos tui look --demo
+themes|120x34|WAIT=6 bxos tui themes --demo
 '
 
 failed=0
@@ -47,6 +61,8 @@ while IFS='|' read -r name size commands; do
 	fi
 	arguments=()
 	while IFS= read -r piece; do arguments+=( "$piece" ); done < <(printf '%s\n' "$commands" | sed 's/ ;; /\n/g')
-	"$capture" "$name" "--size=$size" "${arguments[@]}" || { echo "failed: $name" >&2; failed=1; }
+	wait=3
+	if [[ "${arguments[0]}" == WAIT=* ]]; then wait="${arguments[0]%% *}"; wait="${wait#WAIT=}"; arguments[0]="${arguments[0]#* }"; fi
+	"$capture" "$name" "--size=$size" "--wait=$wait" "${arguments[@]}" || { echo "failed: $name" >&2; failed=1; }
 done <<< "$list"
 exit "$failed"
