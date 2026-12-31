@@ -290,19 +290,35 @@ class extends="bxos.core.BaseModel" {
 	 * @return The longer words, or an empty array when the first one is not a plugin that is on and has commands.
 	 */
 	function commandWords( words ) {
-		for ( var plugin in active() ) {
-			if ( compare( plugin.name, arguments.words[ 1 ] ) != 0 || !directoryExists( plugin.folder & "/commands" ) )
-				continue;
-			var out = [ "plugins", "run" ];
-			for ( var word in arguments.words )
-				out.append( word );
-			return out;
-		}
-		return [];
+		var entry = get( arguments.words[ 1 ] );
+		if ( structIsEmpty( entry ) || !directoryExists( ( entry.folder ?: "" ) & "/commands" ) || !isActive( arguments.words[ 1 ], entry ) )
+			return [];
+		var out = [ "plugins", "run" ];
+		for ( var word in arguments.words )
+			out.append( word );
+		return out;
 	}
 
 	/**
-	 * The plugins that are on, for what BxOS reads from their folders itself: menu rows and themes. One the service turned off is not among them.
+	 * Tells whether BxOS may use what is in a plugin's folder: it is on, the service did not turn it off, and its files are the ones of the accepted
+	 * review. A linked folder of its author changes all the time and needs no review.
+	 *
+	 * @param name The plugin's name.
+	 * @param entry Its entry.
+	 *
+	 * @return True when it may.
+	 */
+	private function isActive( name, entry ) {
+		if ( !( arguments.entry.enabled ?: false ) || !len( arguments.entry.folder ?: "" ) || len( stoppedReason( arguments.name ) ) )
+			return false;
+		if ( arguments.entry.developed ?: false )
+			return true;
+		return len( arguments.entry.fingerprint ?: "" ) && fingerprint( arguments.entry.folder ) == arguments.entry.fingerprint;
+	}
+
+	/**
+	 * The plugins that are on, for what BxOS reads from their folders itself: menu rows and themes. One the service turned off, or whose files
+	 * changed since the review, is not among them.
 	 *
 	 * @return An array of { name, title, folder }, sorted by name.
 	 */
@@ -312,7 +328,7 @@ class extends="bxos.core.BaseModel" {
 		names.sort( "text" );
 		var out = [];
 		for ( var name in names )
-			if ( ( known[ name ].enabled ?: false ) && len( known[ name ].folder ?: "" ) && !len( stoppedReason( name ) ) )
+			if ( isActive( name, known[ name ] ) )
 				out.append( { name: name, title: len( known[ name ].title ?: "" ) ? known[ name ].title : name, folder: known[ name ].folder } );
 		return out;
 	}

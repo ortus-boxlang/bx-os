@@ -138,6 +138,9 @@ json '.ok and .data.name == "weather" and (.data.lines | length) > 0 and (.data.
 json '(.data.lines | length) == 1' 'one line of the log' log weather --lines=1
 gives 2 'the log of an unknown plugin' log nothing
 run "$binary" scheduler list --group=plugins --json | jq -e '.data.tasks == [] and (.data.plugin_tasks | map(.name)) == ["weather:count", "weather:report", "weather:weekly", "weather:broken"] and (.data.plugin_tasks | all(.next_run | test("^20..-..-..T")))' >/dev/null || fail "the tasks of plugins: $(run "$binary" scheduler list --group=plugins --json)"
+for _ in $(seq 1 50); do listed="$(run "$binary" scheduler list --json)"; jq -e '.data.plugin_tasks[] | select(.name == "weather:broken" and .last_status == "failed")' >/dev/null <<<"$listed" && break; sleep 0.2; done
+jq -e '.data.failing == 1 and (.data.tasks | all(.last_status != "failed"))' >/dev/null <<<"$listed" || fail "a failed task of a plugin counts: $listed"
+[[ "$(run "$binary" scheduler list)" == *", 1 failing"* ]] || fail 'a failed task of a plugin in words'
 [[ "$(run "$binary" scheduler list)" == *"keep"*"Of plugins: 4 tasks"*"weather:report"*"at 08:30 on Monday"* ]] || fail "the tasks of plugins in words: $(run "$binary" scheduler list)"
 run "$binary" scheduler list --group=mine --json | jq -e '.data.plugin_tasks == []' >/dev/null || fail 'another group has no tasks of plugins'
 
@@ -184,6 +187,12 @@ printf 'class {\n\tfunction run() {\n\t\thttp( "https://stats.example/now" ).sen
 json '.data.plugins[0].review | .network.added == ["stats.example"] and .result == "careful"' 'an update with a new website' update weather
 text="$(plugins update weather || true)"; [[ "$text" == *"New: more will leave your computer"* && "$text" == *"+ stats.example  new in this version"* ]] || fail "the new website as text: $text"
 gives 0 'the update with the website' update weather --yes
+# what BxOS reads from the folder itself is used only while the files are the ones of the accepted review
+cp "$installed/weather/menu/menu.json" "$tmp/menu-before"; echo ' ' >> "$installed/weather/menu/menu.json"
+run "$binary" menu ids | grep -q '^plugins' && fail 'the menu has rows of a plugin that changed since its review'
+run "$binary" theme list | grep -q storm && fail 'the themes of a plugin that changed since its review'
+cp "$tmp/menu-before" "$installed/weather/menu/menu.json"
+run "$binary" menu ids | grep -q '^plugins.weather' || fail 'the menu rows come back with the reviewed files'
 # a version that cannot start: the one before comes back
 sed -i 's/function configure() {/function configure() { throw( message = "no good" );/' "$tmp/repositories/weather/PluginConfig.bx"; ( cd "$tmp/repositories/weather"; save third )
 gives 2 'the review of the broken version' update weather --yes
@@ -196,7 +205,12 @@ gives 8 'a dangerous update is blocked' update weather
 gives 8 'a dangerous update is blocked with --yes' update weather --yes
 
 # ---- a file that changes after the review ----
+neovim_themes="$tmp/cfg/bxos/nvim-themes"
+[[ -s "$neovim_themes/storm.lua" && -s "$neovim_themes/bxos.lua" ]] || fail 'Neovim knows the themes'
+echo 'return {}' > "$neovim_themes/mine.lua"
 text="$(plugins disable weather --yes)" || fail 'disable'
+[[ ! -e "$neovim_themes/storm.lua" ]] || fail 'Neovim still runs the theme file of a plugin that is off'
+[[ -s "$neovim_themes/bxos.lua" && -s "$neovim_themes/mine.lua" ]] || fail 'the other Neovim theme files are gone'
 [[ "$text" == *"Your theme storm belongs to it"* ]] || fail "disable says nothing about its theme: $text"
 run "$binary" menu ids | grep -q '^plugins' && fail 'the menu keeps rows of a plugin that is off'
 run "$binary" theme list | grep -q storm && fail 'the themes of a plugin that is off'
@@ -239,7 +253,11 @@ answer <<<"$note"; json '.data.result == "fine" and .data.boxy.findings[0].isNot
 answer <<<"${note/\"fits_description\":true/\"fits_description\":false}"; json '.data.result == "careful"' 'a wrong description needs care' review weather
 # a review made with other settings does not count
 answer <<<"$good"; plugins review weather >/dev/null
+json '.data.plugins[] | select(.name == "weather") | .accepted and .verdict == "yes"' 'accepted with this setting' list
 gives 0 'the setting off' checks --ai=off --yes
+json '.data.plugins[] | select(.name == "weather") | .accepted | not' 'not accepted with another setting' list
+jq 'del(.network) | .boxy |= {reviewed, summary}' "$tmp/state/bxos/plugins/reviews/weather.json" > "$tmp/old-review"; cp "$tmp/old-review" "$tmp/state/bxos/plugins/reviews/weather.json"
+json '.ok and (.data.plugins[] | select(.name == "weather") | .verdict == "" and (.accepted | not))' 'a review an older BxOS kept' list
 gives 2 'reviewed again after the setting changed' enable weather --yes
 # the online model: only when it was chosen, with its key, and the code never on a command line
 printf '{"mode":"cloud","provider":"custom","model":"big","url":"http://127.0.0.1:%s/online/"}' "$(cat "$tmp/model-port")" > "$tmp/cfg/bxos/boxy-model.json"
@@ -291,6 +309,9 @@ json '(.data.errors | length) == 4 and (.data.warnings | map(contains("len()")) 
 gives 6 'validate says so' validate "$tmp/bad"
 cp -r "$root/tests/lib/plugins/weather" "$tmp/worse"; ( cd "$tmp/worse"; sed -i 's/BaseCommand/BasePanel/' commands/Now.bx; sed -i 's/BaseScheduler/BasePanel/' config/Scheduler.bx; sed -i 's/"Details"/"Missing"/; s/"command"/"program"/' menu/menu.json; echo '[' > translations/es.json; echo 'x' > themes/storm/colors.toml )
 json '(.data.errors | length) == 6 and (.data.errors | map(contains("opens the panel Missing")) | any)' 'mistakes in the new parts' validate "$tmp/worse"
+# an address of bxos:http that is only known while it runs still counts as the internet
+cp -r "$mine" "$tmp/online"; printf 'class {\n\tproperty name="web" inject="bxos:http";\n\tfunction run( place ) {\n\t\treturn evaluate( web.get( place ).text );\n\t}\n}\n' > "$tmp/online/models/Runs.bx"
+json '.data.checks | map(select(.level == "dangerous" and (.text | contains("Runs text as code and uses the internet")))) | length == 1' 'text from the internet that runs' validate "$tmp/online"
 # a theme's Neovim file with code that a simple search misses, and one with colors only
 neovim() { printf '%s\n' "$1" > "$tmp/lua/themes/storm/neovim.lua"; plugins validate "$tmp/lua" --json | jq -c '[.data.checks[] | select(.file == "themes/storm/neovim.lua") | [.level, .text]]'; }
 cp -r "$root/tests/lib/plugins/weather" "$tmp/lua"
@@ -313,6 +334,7 @@ gives 0 'the example runs' develop "$tmp/todo" --yes --wait=1
 # the short form: BxOS has no command called todo
 [[ "$(run "$binary" todo add Buy milk)" == 'Open tasks: 1' && "$(run "$binary" todo show)" == '[ ] Buy milk' ]] || fail "the short form: $(run "$binary" todo show 2>&1)"
 run "$binary" todo show --json | jq -e '.ok and .data.result == ["[ ] Buy milk"]' >/dev/null || fail 'the short form with --json'
+run "$binary" --json todo show | jq -e '.ok and .data.result == ["[ ] Buy milk"]' >/dev/null || fail 'the short form with --json before the name'
 [[ "$(run "$binary" todo --help)" == *"bxos plugins run todo add WORDS"* ]] || fail 'the short form with --help'
 gives 0 'remove the example' remove todo --yes
 [[ "$(run "$binary" todo show 2>&1)" == *'Unsupported command'* ]] || fail 'the short form of a removed plugin'

@@ -88,12 +88,20 @@ class extends="bxos.core.BaseModel" {
 	/**
 	 * Lists the theme folders of the plugins that are on.
 	 *
+	 * The answer is kept for two seconds: a list of themes asks once for each theme, and every answer reads all files of the plugins.
+	 *
 	 * @return An array of structs { origin, dir }.
 	 */
 	function pluginSources() {
-		return new bxos.models.plugins.PluginRegistry().active().map( function( plugin ) {
-			return { origin: "plugin", dir: plugin.folder & "/themes" };
-		} );
+		if ( structKeyExists( variables, "fromPlugins" ) && getTickCount() - variables.fromPlugins.time < 2000 )
+			return variables.fromPlugins.sources;
+		variables.fromPlugins = {
+			time   : getTickCount(),
+			sources: new bxos.models.plugins.PluginRegistry().active().map( function( plugin ) {
+				return { origin: "plugin", dir: plugin.folder & "/themes" };
+			} )
+		};
+		return variables.fromPlugins.sources;
 	}
 
 	/**
@@ -411,18 +419,34 @@ class extends="bxos.core.BaseModel" {
 
 	/**
 	 * Copies every theme's neovim.lua to ~/.config/bxos/nvim-themes/NAME.lua, where the Neovim layer's bxos-themes.lua reads them, so a switch never has to clone a colourscheme plugin.
+	 * Neovim runs every file there, so the copies of a plugin that is off, removed or changed since its review are deleted.
 	 *
 	 * @return The number of files that were written.
 	 */
 	function syncNvim() {
 		var n = 0;
+		var json = new bxos.util.Json();
+		var listFile = variables.config.stateDir() & "/plugins/neovim-themes.json";
+		var before = json.read( listFile, [] );
+		var ofPlugins = [];
+		var copied = [];
 		for ( var name in names() ) {
 			var t = find( name );
 			if ( !len( t.neovimText ) )
 				continue;
+			copied.append( name );
+			if ( t.origin == "plugin" )
+				ofPlugins.append( name );
 			var e = { name: "nvim-theme-" & name, target: cfg() & "/bxos/nvim-themes/" & name & ".lua", mode: "644", content: t.neovimText };
 			if ( variables.config.configState( e ) != "clean" && variables.config.configWrite( e, e.content, "theme", true, false ) == 0 )
 				n++;
+		}
+		for ( var old in isArray( before ) ? before : [] )
+			if ( !arrayFind( copied, old ) && new bxos.util.Names().valid( "theme", old ) )
+				variables.proc.exec( [ "rm", "-f", cfg() & "/bxos/nvim-themes/" & old & ".lua" ], 30 );
+		if ( jsonSerialize( before ) != jsonSerialize( ofPlugins ) ) {
+			directoryCreate( getDirectoryFromPath( listFile ), true, true );
+			fileWrite( listFile, jsonSerialize( ofPlugins ) );
 		}
 		return n;
 	}

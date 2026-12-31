@@ -69,13 +69,15 @@ class {
 		headers.append( arguments.options.headers ?: {} );
 		var place = createObject( "java", "java.net.URI" ).create( arguments.address );
 		for ( var step = 1; step <= 6; step++ ) {
-			var host = check( place );
+			check( place );
 			var answer = once( how, place, headers, text, val( arguments.options.seconds ?: 10 ) );
 			var next = answer.headers().firstValue( "location" ).orElse( "" );
 			if ( !arrayFind( [ 301, 302, 303, 307, 308 ], answer.statusCode() ) || !len( next ) ) return shape( answer );
+			var from = place;
 			place = place.resolve( next );
-			// a key for one website is not for the next one
-			if ( lCase( place.getHost() ?: "" ) != host ) headers = {};
+			if ( lCase( from.getScheme() ) == "https" && lCase( place.getScheme() ?: "" ) == "http" ) throw( type = "bxos.blocked", message = from.getHost() & " sends the request on without encryption, so it was stopped" );
+			// a key for one website is not for the next one, nor for another port or protocol of the same computer
+			if ( origin( place ) != origin( from ) ) headers = {};
 			if ( answer.statusCode() == 303 || ( answer.statusCode() < 303 && how == "POST" ) ) {
 				how = "GET";
 				text = "";
@@ -85,11 +87,22 @@ class {
 	}
 
 	/**
-	 * Stops a request to a website the plugin does not list, and writes down every try.
+	 * The protocol, the website and the port of an address: what a key belongs to.
 	 *
 	 * @param place The address, a java.net.URI.
 	 *
-	 * @return The website's name.
+	 * @return A text such as https://api.example.com:443.
+	 */
+	private function origin( place ) {
+		var scheme = lCase( arguments.place.getScheme() ?: "" );
+		var port = arguments.place.getPort();
+		return scheme & "://" & lCase( arguments.place.getHost() ?: "" ) & ":" & ( port > 0 ? port : ( scheme == "https" ? 443 : 80 ) );
+	}
+
+	/**
+	 * Stops a request to a website the plugin does not list, and writes down every try.
+	 *
+	 * @param place The address, a java.net.URI.
 	 */
 	private function check( place ) {
 		var host = lCase( arguments.place.getHost() ?: "" );
@@ -97,7 +110,6 @@ class {
 		var good = variables.allowed.some( ( one ) => one == host || ( left( one, 2 ) == "*." && len( one ) > 3 && right( host, len( one ) - 1 ) == mid( one, 2, len( one ) ) ) );
 		if ( remember( host, !good ) ) variables.tell( host, !good );
 		if ( !good ) throw( type = "bxos.blocked", message = host & " was blocked: add network:" & host & " to the permissions in plugin.json" );
-		return host;
 	}
 
 	/**

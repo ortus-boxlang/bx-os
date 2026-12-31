@@ -130,7 +130,7 @@ class extends="bxos.core.BaseModel" {
 	 *
 	 * @return { name, title, version, description, icon, state (running, off, stopped, failed or waiting), error, folder, address, commit, developed,
 	 *   adds (in words), permissions, tasks, commands, hasSettings, review (fine, careful, dangerous or empty), verdict (yes, no or empty),
-	 *   accepted (true when the user saw the review of exactly these files), available: { version, commit } or empty }.
+	 *   accepted (true when the user saw the review of exactly these files, made the way the setting asks for now), available: { version, commit } or empty }.
 	 */
 	private function describe( name, entry, answer ) {
 		var folder = new bxos.models.plugins.PluginFolder( arguments.entry.folder, variables.runner );
@@ -149,7 +149,7 @@ class extends="bxos.core.BaseModel" {
 		var ready = variables.registry.available( arguments.name );
 		if ( isLinked || ( ready.commit ?: "" ) == ( arguments.entry.commit ?: "" ) )
 			ready = {};
-		return { "name": arguments.name, "title": variables.reviews.plain( about.title ?: arguments.name, 100 ), "version": variables.reviews.plain( about.version ?: "", 40 ), "description": variables.reviews.plain( about.description ?: "", 300 ), "state": state, "error": error, "folder": arguments.entry.folder, "address": arguments.entry.address ?: "", "commit": arguments.entry.commit ?: "", "developed": isLinked, "icon": reFind( "^[a-z0-9-]{1,60}$", toString( about.icon ?: "" ) ) ? about.icon : "puzzle", "adds": adds( folder.classes(), folder.extras(), status.tasks ?: [] ), "permissions": permissionsOf( about ), "tasks": status.tasks ?: [], "commands": status.commands ?: [], "hasSettings": ( status.settings ?: [] ).len() > 0, "review": kept.result ?: "", "verdict": structIsEmpty( kept ) ? "" : kept.boxy.verdict, "accepted": isLinked || ( len( fingerprint ) && ( arguments.entry.fingerprint ?: "" ) == fingerprint ), "available": structIsEmpty( ready ) ? {} : { "version": variables.reviews.plain( ready.version, 40 ), "commit": ready.commit } };
+		return { "name": arguments.name, "title": variables.reviews.plain( about.title ?: arguments.name, 100 ), "version": variables.reviews.plain( about.version ?: "", 40 ), "description": variables.reviews.plain( about.description ?: "", 300 ), "state": state, "error": error, "folder": arguments.entry.folder, "address": arguments.entry.address ?: "", "commit": arguments.entry.commit ?: "", "developed": isLinked, "icon": reFind( "^[a-z0-9-]{1,60}$", toString( about.icon ?: "" ) ) ? about.icon : "puzzle", "adds": adds( folder.classes(), folder.extras(), status.tasks ?: [] ), "permissions": permissionsOf( about ), "tasks": status.tasks ?: [], "commands": status.commands ?: [], "hasSettings": ( status.settings ?: [] ).len() > 0, "review": kept.result ?: "", "verdict": kept.boxy.verdict ?: "", "accepted": isLinked || ( len( fingerprint ) && variables.reviews.isCurrent( kept ) && ( arguments.entry.fingerprint ?: "" ) == fingerprint ), "available": structIsEmpty( ready ) ? {} : { "version": variables.reviews.plain( ready.version, 40 ), "commit": ready.commit } };
 	}
 
 	/**
@@ -484,6 +484,7 @@ class extends="bxos.core.BaseModel" {
 			return variables.out.fail( "failed", arguments.name & " could not start: " & variables.reviews.plain( why, 400 ) );
 		}
 		var note = connect( arguments.name, next, status );
+		new bxos.models.theme.Theme( variables.runner ).syncNvim();
 		var lines = [ status.title & " is on." ];
 		for ( var view in status.views )
 			lines.append( "  " & ( view.kind == "widget" ? "on the bar: " : "panel: " ) & view.title );
@@ -608,6 +609,7 @@ class extends="bxos.core.BaseModel" {
 		variables.registry.save( arguments.name, next );
 		variables.registry.clearStopped( arguments.name );
 		ask( "apply" );
+		new bxos.models.theme.Theme( variables.runner ).syncNvim();
 		var note = hadViews ? showOnBar() : "";
 		var folder = variables.adapter.folder( arguments.name );
 		if ( directoryExists( folder ) )

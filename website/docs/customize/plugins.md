@@ -99,7 +99,7 @@ Nothing updates by itself.
 A plugin can also bring:
 
 - **Menu rows**, in `bxos menu` under Plugins. Your own [menu file](your-own-config.md) can hide or rename them.
-- **Themes**, in the theme picker while the plugin is on. They never replace a theme you have. If you turn the plugin off while you use its theme, your colors stay until you pick another one.
+- **Themes**, in the theme picker while the plugin is on. They never replace a theme you have. Its Neovim colors are copied for Neovim, and deleted again when you turn the plugin off. If you turn the plugin off while you use its theme, your colors stay until you pick another one.
 - **Timed tasks**, such as a reminder in the morning. `bxos plugins show NAME` lists them.
 
 ## When a plugin misbehaves

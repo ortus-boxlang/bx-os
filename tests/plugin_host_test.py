@@ -1,5 +1,5 @@
 """The checks of plugin-host-test.sh. FOLDER is the scratch folder. Usage: plugin_host_test.py prepare|run"""
-import http.server, json, os, pathlib, subprocess, sys, threading, time
+import http.server, json, os, pathlib, ssl, subprocess, sys, threading, time
 from channel_client import Client, once, request
 
 folder = pathlib.Path(os.environ["FOLDER"])
@@ -180,9 +180,9 @@ def run():
 	class Site(http.server.BaseHTTPRequestHandler):
 		def do_POST(self):
 			sent = self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode()
-			if self.path in ("/away", "/here"):
+			if self.path in places:
 				self.send_response(302)
-				self.send_header("Location", "http://localhost:%d/x" % port if self.path == "/away" else "/end")
+				self.send_header("Location", places[self.path])
 				self.send_header("Content-Length", "0")
 				self.end_headers()
 				return
@@ -198,7 +198,14 @@ def run():
 
 	site = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Site)
 	port = site.server_address[1]
-	threading.Thread(target=site.serve_forever, daemon=True).start()
+	neighbour = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Site)
+	secure = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Site)
+	certificate = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+	certificate.load_cert_chain(folder / "site.pem", folder / "site.key")
+	secure.socket = certificate.wrap_socket(secure.socket, server_side=True)
+	places = {"/away": "http://localhost:%d/x" % port, "/here": "/end", "/neighbour": "http://127.0.0.1:%d/end" % neighbour.server_address[1], "/open": "http://127.0.0.1:%d/end" % port}
+	for one in (site, neighbour, secure):
+		threading.Thread(target=one.serve_forever, daemon=True).start()
 	surfer = Client(path)
 	surfer.subscribe("interface:surfer:web", "plugin:surfer")
 	surfer.ask("interface:surfer:web", "read")
@@ -211,12 +218,18 @@ def run():
 	check("a listed website answers", answer == '200 true POST {"hello":"you"} k1 application/json', answer)
 	answer = surf("http://127.0.0.1:%d/here" % port)
 	check("a redirect on the same website is followed", answer.startswith("200 true GET  k1"), answer)
+	answer = surf("http://127.0.0.1:%d/neighbour" % port)
+	check("another port of the same computer does not get the key", answer.startswith("200 true GET  None"), answer)
+	answer = surf("https://127.0.0.1:%d/here" % secure.server_address[1])
+	check("a redirect with encryption is followed", answer.startswith("200 true GET  k1"), answer)
+	answer = surf("https://127.0.0.1:%d/open" % secure.server_address[1])
+	check("a redirect that drops the encryption is stopped", answer == "bxos.blocked 127.0.0.1 sends the request on without encryption, so it was stopped", answer)
 	for address in ["http://127.0.0.1:%d/away" % port, "http://localhost:%d/x" % port, "http://127.0.0.1@localhost:%d/x" % port]:
 		answer = surf(address)
 		check("a website that is not listed is blocked: " + address, answer.startswith("bxos.blocked localhost was blocked"), answer)
 	check("only web addresses", surf("file:///etc/passwd").startswith("bxos.failed not a web address"))
 	contacts = json.loads((folder / "state/plugins/contacts/surfer.json").read_text())
-	check("the contacts are written down", contacts["127.0.0.1"]["times"] == 4 and contacts["localhost"]["blocked"] == 3 and contacts["localhost"]["times"] == 0 and abs(contacts["localhost"]["last"] - time.time()) < 60, contacts)
+	check("the contacts are written down", contacts["127.0.0.1"]["times"] == 9 and contacts["localhost"]["blocked"] == 3 and contacts["localhost"]["times"] == 0 and abs(contacts["localhost"]["last"] - time.time()) < 60, contacts)
 	time.sleep(0.3)
 	told = [line for line in (folder / "calls").read_text().splitlines() if "Surfer" in line]
 	check("the user is told once for each website", len(told) == 2 and "It contacts 127.0.0.1" in told[0] and "tried to contact localhost" in told[1], told)

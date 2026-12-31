@@ -150,6 +150,7 @@ class {
 - The answer has `status`, `ok`, `text`, `data` (the parsed JSON) and `headers`.
 - A struct or array as the body is sent as JSON.
 - A website you did not list is blocked, also when a listed one redirects to it. The error type is `bxos.blocked`.
+- A redirect from `https://` to `http://` is stopped too. Your headers are sent on only to the same protocol, website and port, so a key stays where it belongs.
 - The user gets one notice for each new website, and `bxos privacy` shows when you contacted it last.
 
 ## Settings

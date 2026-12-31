@@ -210,6 +210,8 @@ local function change(name, args, doneText)
 	toList()
 end
 
+local showReview
+
 -- Reads the answer of a command that ended while no panel was there, or while this one was. Once.
 function M.resume()
 	local file = resultFile()
@@ -220,8 +222,26 @@ function M.resume()
 	noctalia.removeFile(file)
 	-- the plan again: the files or the way to check them changed after the review was shown
 	if answer ~= nil and answer.exit == 2 then
-		note = { text = "Something changed since the review. Please read it again.", tone = "tertiary" }
 		acting = nil
+		local found = answer.data or {}
+		local isNewVersion = found.plugins ~= nil
+		if isNewVersion then
+			found = (list(found.plugins)[1] or {}).review or {}
+		end
+		note = { text = "Something changed since the review. Please read it again.", tone = "tertiary" }
+		if found.result ~= nil and found.name ~= nil then
+			local row = { name = found.name, title = found.name, version = found.version }
+			for _, one in ipairs(list((data or {}).plugins)) do
+				if one.name == found.name then
+					row = one
+				end
+			end
+			work.next()
+			current = row
+			isUpdate = isNewVersion
+			oldVersion = str(row.version)
+			showReview(row, found)
+		end
 	else
 		finish(answer, noctalia.readFile(file .. ".text") or "Done.")
 	end
@@ -231,7 +251,7 @@ end
 
 -- ---- the review ----
 
-local function showReview(row, newReport)
+function showReview(row, newReport)
 	-- the list may have been read meanwhile: its row knows the title and icon of a plugin that was just added
 	if current == nil or current.name ~= row.name then
 		current = row
