@@ -76,7 +76,8 @@ docker exec -u abc -e XDG_RUNTIME_DIR=/tmp/xdg-abc -e WAYLAND_DISPLAY=wayland-1 
 - Needs Hyprland: `displays-screens`, `force-quit`.
 - Floating panel windows (`panel-window-*`) come out as a small window on a wide wallpaper.
 - Most of the clips under `website/assets/clips`: only the five typed panel clips are re-recorded (`scripts/capture-clips.sh`, `wf-recorder` on the panel region). The long click-through clips and the terminal and TUI clips are still the old ones. `capture-panel` is not recorded: the panel then shows "a recording is running" because the recorder is running. Clicks do not work: `swaymsg seat - cursor press` did not reach the Noctalia panel, and the AUR `wlrctl` build was not run.
-- Boot splash and login screen: need a Plymouth or login session.
+- Boot splash: Plymouth starts in the webtop (`pacman -S plymouth`, theme from `src/resources/templates/plymouth` and `assets/plymouth` copied to `/usr/share/plymouth/themes/bxos`, `plymouthd --no-daemon --mode=boot`, `DISPLAY=:1`) and answers `plymouth --ping`, but it draws nothing on X: `plymouth --has-active-vt` is 1 (no console VT). Needs a VM with a real console.
+- Login screen: `noctalia-greeter` starts inside the headless Sway session, but without greetd it shows "Login service is unavailable" on a plain dark background. Needs a real greetd session.
 
 Keep `website/assets/capture/README.md` in step with this list.
 
