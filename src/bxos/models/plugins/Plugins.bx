@@ -130,7 +130,7 @@ class extends="bxos.core.BaseModel" {
 	 *
 	 * @return { name, title, version, description, icon, state (running, off, stopped, failed or waiting), error, folder, address, commit, developed,
 	 *   adds (in words), permissions, tasks, commands, hasSettings, review (fine, careful, dangerous or empty), verdict (yes, no or empty),
-	 *   accepted (true when the user saw the review of exactly these files, made the way the setting asks for now), available: { version, commit } or empty }.
+	 *   accepted (true when the user saw the review of exactly these files, made the way the setting asks for now), available: { version, commit, change } or empty }.
 	 */
 	private function describe( name, entry, answer ) {
 		var folder = new bxos.models.plugins.PluginFolder( arguments.entry.folder, variables.runner );
@@ -273,7 +273,7 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * Clones a repository into a new folder of its own. Git runs nothing from it.
+	 * Clones a repository into a new folder of its own, without its tests. Git runs nothing from it.
 	 *
 	 * @param address The git address.
 	 *
@@ -289,6 +289,8 @@ class extends="bxos.core.BaseModel" {
 			drop( work );
 			throw( message = "could not get " & arguments.address & ": " & variables.proc.why( result ) );
 		}
+		// tests are for authors. They are not installed, so nothing can wait there unseen
+		variables.proc.exec( [ "rm", "-rf", "--", work & "/plugin/tests" ], 30 );
 		return { work: work, folder: work & "/plugin", commit: trim( variables.proc.exec( [ "git", "-C", work & "/plugin", "rev-parse", "HEAD" ], 10 ).output ) };
 	}
 
@@ -714,7 +716,7 @@ class extends="bxos.core.BaseModel" {
 	 *
 	 * @param name The plugin's name.
 	 *
-	 * @return { name, state (current or ready), version, lines }.
+	 * @return { name, state (current or ready), version, change, lines }.
 	 */
 	private function lookOne( name ) {
 		var entry = variables.registry.require( arguments.name );
@@ -722,19 +724,64 @@ class extends="bxos.core.BaseModel" {
 		if ( result.exitCode != 0 )
 			throw( message = "could not look at " & entry.address & ": " & variables.proc.why( result ) );
 		var commit = left( trim( result.output ), 40 );
-		var ready = variables.registry.available( arguments.name );
+		var ready = variables.registry.lastSeen( arguments.name );
 		if ( !len( commit ) || commit == ( entry.commit ?: "" ) ) {
 			variables.registry.saveAvailable( arguments.name );
 			return { name: arguments.name, state: "current", version: "", lines: [ arguments.name & " is up to date." ] };
 		}
 		if ( ( ready.commit ?: "" ) != commit ) {
 			var got = clone( entry.address );
-			ready = { version: toString( new bxos.models.plugins.PluginFolder( got.folder, variables.runner ).manifest().version ?: "" ), commit: got.commit };
+			var version = toString( new bxos.models.plugins.PluginFolder( got.folder, variables.runner ).manifest().version ?: "" );
+			ready = { version: version, commit: got.commit, change: changeOf( versionOf( entry ), version ) };
 			drop( got.work );
-			variables.registry.saveAvailable( arguments.name, ready.version, ready.commit );
+			variables.registry.saveAvailable( arguments.name, ready.version, ready.commit, ready.change );
 		}
-		var version = variables.reviews.plain( ready.version, 40 );
-		return { name: arguments.name, state: "ready", version: version, lines: [ arguments.name & " " & version & " is ready: bxos plugins update " & arguments.name ] };
+		if ( !len( ready.change ?: "" ) )
+			return { name: arguments.name, state: "current", version: "", change: "", lines: [ notOffered( arguments.name, versionOf( entry ), ready.version ) ] };
+		var newest = variables.reviews.plain( ready.version, 40 );
+		return { name: arguments.name, state: "ready", version: newest, change: ready.change, lines: [ arguments.name & " " & newest & " is ready" & ( ready.change == "major" ? " (a major version: it may work differently)" : "" ) & ": bxos plugins update " & arguments.name ] };
+	}
+
+	/**
+	 * The version of an installed plugin.
+	 *
+	 * @param entry Its entry in the registry.
+	 *
+	 * @return The version in its plugin.json.
+	 */
+	private function versionOf( entry ) {
+		return toString( new bxos.models.plugins.PluginFolder( arguments.entry.folder, variables.runner ).manifest().version ?: "" );
+	}
+
+	/**
+	 * How much changed between the installed version and the one in the repository.
+	 *
+	 * @param before The installed version.
+	 * @param after The version in the repository.
+	 *
+	 * @return major, minor, patch or prerelease; empty when the other one is not newer or not a semantic version.
+	 */
+	private function changeOf( before, after ) {
+		var versions = new bxos.util.SemanticVersion();
+		if ( !versions.isValid( arguments.after ) )
+			return "";
+		return versions.isValid( arguments.before ) ? versions.change( arguments.before, arguments.after ) : "major";
+	}
+
+	/**
+	 * Says why changed files are not offered as an update.
+	 *
+	 * @param name The plugin's name.
+	 * @param before The installed version.
+	 * @param after The version in the repository.
+	 *
+	 * @return One line.
+	 */
+	private function notOffered( name, before, after ) {
+		var shown = variables.reviews.plain( arguments.after, 40 );
+		if ( !new bxos.util.SemanticVersion().isValid( arguments.after ) )
+			return arguments.name & " changed, but its version " & shown & " is not a semantic version, so it is not offered.";
+		return arguments.name & " changed, but its version " & shown & " is not higher than yours (" & variables.reviews.plain( arguments.before, 40 ) & "). It is offered when its author raises the version.";
 	}
 
 	/**
@@ -744,7 +791,7 @@ class extends="bxos.core.BaseModel" {
 	 * @param force True to accept a dangerous result.
 	 * @param yes True to do it.
 	 *
-	 * @return { name, state (current, waiting, updated, blocked or failed), from, to, permissions, files, review, lines }.
+	 * @return { name, state (current, waiting, updated, blocked or failed), from, to, change, permissions, files, review, lines }.
 	 */
 	private function updateOne( name, force, yes ) {
 		var entry = variables.registry.require( arguments.name );
@@ -756,9 +803,13 @@ class extends="bxos.core.BaseModel" {
 			}
 			var reader = new bxos.models.plugins.PluginFolder( got.folder, variables.runner );
 			var found = reader.problems();
-			variables.registry.saveAvailable( arguments.name, toString( reader.manifest().version ?: "" ), got.commit );
+			var version = toString( reader.manifest().version ?: "" );
+			var change = changeOf( versionOf( entry ), version );
+			variables.registry.saveAvailable( arguments.name, version, got.commit, change );
 			if ( found.errors.len() || reader.manifest().name != arguments.name )
 				return { name: arguments.name, state: "failed", lines: [ arguments.name & ": the new version cannot be used: " & ( found.errors.len() ? found.errors.toList( "; " ) : "it has another name" ) ] };
+			if ( !len( change ) )
+				return { name: arguments.name, state: "current", lines: [ notOffered( arguments.name, versionOf( entry ), version ) ] };
 			// the review of the new version waits under its own name, so the running version keeps its own
 			var waiting = arguments.name & ".update";
 			var fingerprint = variables.registry.fingerprint( got.folder );
@@ -776,11 +827,13 @@ class extends="bxos.core.BaseModel" {
 					added.append( permission );
 			var changed = differences( entry.folder, got.folder );
 			var lines = [ arguments.name & ": " & variables.reviews.plain( old.version ?: "", 40 ) & " to " & variables.reviews.plain( report.version, 40 ), "Changed files: " & variables.reviews.plain( changed.toList( ", " ), 600 ) ];
+			if ( change == "major" )
+				lines.append( "This is a major version: it may work differently than before." );
 			if ( added.len() )
 				lines.append( "New permissions: " & variables.reviews.plain( added.toList( ", " ), 600 ) );
 			for ( var line in variables.reviews.lines( report ) )
 				lines.append( line );
-			var row = { name: arguments.name, state: "waiting", from: entry.commit, to: got.commit, permissions: added, files: changed, review: report, lines: lines };
+			var row = { name: arguments.name, state: "waiting", from: entry.commit, to: got.commit, change: change, permissions: added, files: changed, review: report, lines: lines };
 			if ( report.result == "dangerous" && !( arguments.force && arguments.yes ) ) {
 				row.state = "blocked";
 				lines.append( "Blocked. To update anyway: bxos plugins update " & arguments.name & " --force --yes" );

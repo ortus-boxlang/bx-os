@@ -46,7 +46,8 @@ def prepare():
 	write("calendar", {"panels/Day.bx": panel('function load() { return {}; }\nfunction view() { return interface.text( "day" ); }\nfunction meet() { broadcast( "meeting.started", { title: "Standup" } ); }')})
 	write("broken", {"panels/Bad.bx": panel("function view() { return interface.text( ; }")})
 	write("future", {}, version=9)
-	write("needy", {"plugin.json": json.dumps({"name": "needy", "title": "Needy", "version": "1", "interfaceVersion": 1, "requires": ["no-such-program"]})})
+	write("unversioned", {"plugin.json": json.dumps({"name": "unversioned", "title": "Unversioned", "version": "1.0", "interfaceVersion": 1})})
+	write("needy", {"plugin.json": json.dumps({"name": "needy", "title": "Needy", "version": "1.0.0", "interfaceVersion": 1, "requires": ["no-such-program"]})})
 	write("tampered", {})
 	write("sleeper", {"PluginConfig.bx": 'class extends="bxos.plugins.BasePlugin" {\nfunction configure() { variables.settings = { size: { type: "elephant" } }; }\n}'})
 	write("asker", {"panels/Ask.bx": panel('property name="x" inject="NoSuchModel";')})
@@ -58,7 +59,7 @@ def prepare():
 	write("forgetful", {"config/Scheduler.bx": scheduler % 'task( "a" ).everyMinutes( 5 );'})
 	write("hasty", {"config/Scheduler.bx": scheduler % 'task( "a" ).call( "Nobody.home" ).everyMinutes( 5 );'})
 	write("lazy", {"commands/Now.bx": 'class extends="bxos.plugins.BaseCommand" {}'})
-	for name in ["counter", "calendar", "broken", "future", "needy", "tampered", "sleeper", "asker", "spinner", "surfer", "forgetful", "hasty", "lazy"]:
+	for name in ["counter", "calendar", "broken", "future", "unversioned", "needy", "tampered", "sleeper", "asker", "spinner", "surfer", "forgetful", "hasty", "lazy"]:
 		register(name)
 	(folder / "installed/tampered/extra.bx").write_text("class {}")
 
@@ -83,7 +84,7 @@ def run():
 
 	# loading: the good ones run, every bad one says why and stops nobody
 	check("the good plugins run", [n for n, p in state.items() if p["state"] == "running"] == ["calendar", "counter", "spinner", "surfer", "weather"], {n: p["error"] for n, p in state.items()})
-	for name, words in {"broken": "panels/Bad.bx", "future": "written for the plugin interface 9", "needy": "no-such-program", "tampered": "changed since its review", "sleeper": "elephant", "asker": "NoSuchModel", "forgetful": "does not say what to run", "hasty": "no class Nobody", "lazy": "has no function run()"}.items():
+	for name, words in {"broken": "panels/Bad.bx", "future": "written for the plugin interface 9", "needy": "no-such-program", "unversioned": "1.0 is not a semantic version", "tampered": "changed since its review", "sleeper": "elephant", "asker": "NoSuchModel", "forgetful": "does not say what to run", "hasty": "no class Nobody", "lazy": "has no function run()"}.items():
 		check("%s says why it is off" % name, words in state[name]["error"], state[name]["error"])
 	weather = state["weather"]
 	check("views are found by folder", [(v["name"], v["kind"], v["size"]) for v in weather["views"]] == [("bar", "widget", "medium"), ("details", "panel", "large")], weather["views"])

@@ -488,7 +488,8 @@ local function pluginCard(row)
 		action = button("why-" .. row.name, "Why", function() check(row, false) end)
 	elseif ready ~= "" then
 		tone = "tertiary"
-		sub = ready .. " is ready. Read the review first"
+		-- semantic versions: a higher first number says that something works differently
+		sub = ready .. (str(row.available.change) == "major" and " is ready, a major version. Read the review first" or " is ready. Read the review first")
 		action = button("update-" .. row.name, "Review", function() check(row, true) end, "primary")
 	elseif state == "waiting" then
 		sub = "Waits for the BxOS service"
