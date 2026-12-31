@@ -59,11 +59,6 @@ local function sentence(text)
 	return string.upper(string.sub(s, 1, 1)) .. string.sub(s, 2)
 end
 
--- A switch of the shell hands over the text "true" or "false"; as a condition both would count as yes.
-local function isYes(v)
-	return v == true or v == "true"
-end
-
 -- One word of a shell command line, single quoted.
 local function quoted(s)
 	return "'" .. (string.gsub(str(s), "'", "'\\''")) .. "'"
@@ -522,8 +517,8 @@ local function pluginCard(row)
 		table.insert(kids, action)
 	end
 	table.insert(kids, ui.button({ key = "gear-" .. row.name, glyph = "settings", variant = "ghost", controlSize = "sm", tooltip = "Settings and remove", onClick = function() openSettings(row) end }))
-	table.insert(kids, ui.toggle({ key = "on-" .. row.name, checked = isOn, enabled = acting == nil, onChange = function(v)
-		if isYes(v) then
+	table.insert(kids, kit.toggle({ key = "on-" .. row.name, checked = isOn, enabled = acting == nil, onChange = function(v)
+		if v then
 			turnOn(row)
 		else
 			change(row.name, { "plugins", "disable", row.name }, str(row.title) .. " is off.")
@@ -809,7 +804,7 @@ local function settingRow(one)
 	if one.type == "boolean" then
 		return ui.row({ key = key, align = "center", gap = 10, paddingV = 2 }, {
 			ui.label({ text = str(one.label), fontSize = 13, flexGrow = 1, maxLines = 2 }),
-			ui.toggle({ checked = one.value == true, onChange = function(v) save(one, isYes(v) and "true" or "false") end }),
+			kit.toggle({ checked = one.value == true, onChange = function(v) save(one, v and "true" or "false") end }),
 		})
 	end
 	if one.type == "choice" then
@@ -978,7 +973,7 @@ local function checksBody(items)
 		return
 	end
 	table.insert(items, kit.toggleRow({ label = "Let AI check plugins", hint = "Boxy reads the code and says yes or no", checked = checks.ai == true, onChange = function(v)
-		setChecks(isYes(v) and "--ai=on" or "--ai=off")
+		setChecks(v and "--ai=on" or "--ai=off")
 	end }))
 	if checks.ai == true then
 		table.insert(items, heading("AI profile"))
