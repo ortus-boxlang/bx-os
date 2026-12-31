@@ -64,7 +64,7 @@ manifest() {
 }
 
 # latest_with LATEST CHANNEL ARCH MANIFEST URL: LATEST with CHANNEL.ARCH set to MANIFEST plus its url (the other entries kept)
-latest_with() { jq --arg c "$2" --arg a "$3" --argjson m "$4" --arg u "$5" '.[$c] = ((.[$c] // {}) + {($a): ($m + {url: $u})})' "$1"; }
+latest_with() { jq --arg c "$2" --arg a "$3" --argjson m "$4" --arg u "$5" 'del(.beta) | .[$c] = ((.[$c] // {}) + {($a): ($m + {url: $u})})' "$1"; }
 
 [[ "${PUBLISH_LIB:-0}" == 1 ]] && return 0
 

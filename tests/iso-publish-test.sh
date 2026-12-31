@@ -65,14 +65,15 @@ l="$tmp/out1/latest.json"
 [[ "$(jq -r '.snapshot.x86_64.url' "$l")" == https://downloads.test/iso/1.0.0-snapshot/bxos-1.0.0-snapshot-x86_64.iso && "$(jq -r '.snapshot.x86_64.install' "$l")" == pass ]] || fail "latest.json snapshot x86_64: $(cat "$l")"
 [[ "$(jq -r '.snapshot.aarch64.install' "$l")" == untested ]] || fail 'latest.json marks aarch64 untested'
 
-# x86_64 failed: held, and latest.json keeps the last published one; stable entries are untouched
-printf '{"snapshot":{"x86_64":{"version":"0.9.0-snapshot","install":"pass"}},"stable":{"x86_64":{"version":"0.9.0"}}}' > "$tmp/old.json"
+# x86_64 failed: held, and latest.json keeps the last published one; stable entries are untouched; the old beta key is dropped
+printf '{"beta":{"x86_64":{"version":"0.8.0-snapshot"}},"snapshot":{"x86_64":{"version":"0.9.0-snapshot","install":"pass"}},"stable":{"x86_64":{"version":"0.9.0"}}}' > "$tmp/old.json"
 results "$tmp/b" x86_64 pass "fail (boot: multi-user reached, the graphical target not)"; results "$tmp/b" aarch64 pass pass
 o=$(pub "$tmp/old.json" "$tmp/b" "$tmp/out2")
 [[ "$o" == $'x86_64: hold\naarch64: publish pass' ]] || fail "x86_64 failed: $o"
 [[ "$(cat "$tmp/out2/held")" == x86_64 ]] || fail 'the held CPU is written'
 [[ ! -e "$tmp/out2/1.0.0-snapshot/bxos-1.0.0-snapshot-x86_64.iso" ]] || fail 'a held ISO is not laid out'
 [[ "$(jq -r '.snapshot.x86_64.version, .stable.x86_64.version, .snapshot.aarch64.install' "$tmp/out2/latest.json" | tr '\n' ' ')" == "0.9.0-snapshot 0.9.0 pass " ]] || fail "latest.json keeps the old x86_64: $(cat "$tmp/out2/latest.json")"
+[[ "$(jq -r 'has("beta")' "$tmp/out2/latest.json")" == false ]] || fail "latest.json drops the old beta channel: $(cat "$tmp/out2/latest.json")"
 
 # a stable run writes the stable channel
 o=$(env "${env_ok[@]}" CHANNEL=stable IMAGE=1.0.0 LATEST="$tmp/old.json" bash "$root/try/iso/publish.sh" "$tmp/b" "$tmp/out3" 2>&1) && fail 'a stable run whose ISO name does not match fails'
