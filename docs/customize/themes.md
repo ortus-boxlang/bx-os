@@ -108,7 +108,7 @@ Ours: BxOS, BxOS Cyan, BxOS Forest, BxOS Midnight and BxOS Ember (dark), BxOS Li
 
 ## Your own themes
 
-`bxos theme install https://github.com/someone/name-theme` installs a theme repository in the same format (https only). Theme folders you already have from other setups are found automatically. A theme is a folder with `colors.toml`, an optional `neovim.lua` and an optional `backgrounds/` folder:
+`bxos theme install https://github.com/someone/name-theme` installs a theme repository in the same format (https only). Theme folders you already have from other setups are found automatically, and a [plugin](plugins.md) can bring themes too. A theme is a folder with `colors.toml`, an optional `neovim.lua` and an optional `backgrounds/` folder:
 
 ```bash
 bxos theme import ~/my-theme --name=mine
