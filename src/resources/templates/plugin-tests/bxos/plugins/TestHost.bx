@@ -1,0 +1,241 @@
+/**
+ * Runs one plugin for one test, in an empty folder, without the service, the desktop or the internet.
+ *
+ * It is the real PluginHost with a pretend bus, so events, queues and settings do what they do for real, but one after the other.
+ * Works with: BasePluginTest (creates it for each test), TestPlugin, TestBus, TestPrograms.
+ */
+class extends="bxos.plugins.PluginHost" {
+
+	/**
+	 * Creates the host. The plugin starts at the first call of plugin().
+	 *
+	 * @param folder The plugin's folder.
+	 * @param work An empty folder for its settings and its storage.
+	 *
+	 * @return The host.
+	 */
+	function init( folder, work ) {
+		super.init( new bxos.plugins.TestBus(), { config: arguments.work & "/config", state: arguments.work & "/state", bin: "bxos" } );
+		variables.folder = arguments.folder;
+		variables.program = new bxos.plugins.TestPrograms();
+		variables.websites = [];
+		variables.requests = [];
+		variables.notifications = [];
+		variables.opened = [];
+		variables.given = {};
+		variables.running = "";
+		return this;
+	}
+
+	/**
+	 * The plugin. It starts at the first call, so a test can set things before.
+	 *
+	 * @return The Plugin.
+	 */
+	function plugin() {
+		if ( isSimpleValue( variables.running ) ) {
+			var name = variables.bus.readJson( variables.folder & "/plugin.json", {} ).name ?: "";
+			var manifest = readManifest( name, variables.folder );
+			var made = new bxos.plugins.TestPlugin( { name: name, folder: variables.folder, developed: true, manifest: manifest }, this );
+			var secrets = structKeyArray( variables.given );
+			directoryCreate( getDirectoryFromPath( settingsFile( name ) ), true, true );
+			fileWrite( settingsFile( name ), jsonSerialize( variables.given ) );
+			variables.name = name;
+			made.start();
+			variables.running = made;
+			// says so when the plugin does not have the setting, or does not take the value
+			for ( var key in secrets ) if ( !isSecret( key ) ) made.getSettings().set( key, variables.given[ key ] );
+			settle();
+		}
+		return variables.running;
+	}
+
+	/**
+	 * Stops the plugin.
+	 */
+	function stop() {
+		if ( !isSimpleValue( variables.running ) ) variables.running.stop();
+	}
+
+	/**
+	 * Gives the plugin the messages and jobs that wait, until there are none.
+	 */
+	function settle() {
+		for ( var count = 1; count <= 1000; count++ ) {
+			var next = variables.bus.next();
+			if ( structIsEmpty( next ) ) return;
+			if ( structKeyExists( next, "run" ) ) {
+				var run = next.run;
+				run( next.message );
+			} else {
+				tell( variables.name, variables.running, next.message );
+			}
+		}
+		throw( type = "bxos.test", message = "the plugin keeps sending messages to itself" );
+	}
+
+	/**
+	 * Gives the plugin an event of the system.
+	 *
+	 * @param type The kind: usb.added.
+	 * @param data What it says.
+	 */
+	function send( type, data ) {
+		var target = plugin();
+		variables.bus.remember( arguments.type, arguments.data );
+		tell( variables.name, target, new bxos.channels.Message( { channel: "system", type: arguments.type, data: arguments.data, source: "test" } ) );
+		settle();
+	}
+
+	/**
+	 * Runs something with a view now. The real host puts it on the queue of the view.
+	 *
+	 * @param name The plugin's name.
+	 * @param view The view's channel name.
+	 * @param job A function that gets { name, kind, view, refreshed }.
+	 */
+	private function onQueue( name, view, job ) {
+		var run = arguments.job;
+		run( variables.running.view( arguments.view ) );
+	}
+
+	/**
+	 * Draws a view again. A test always reads the view as it is, so there is nothing to do.
+	 *
+	 * @param name The plugin's name.
+	 * @param view The view's channel name.
+	 */
+	function update( name, view ) {}
+
+	// ---- what the test pretends ----
+
+	/**
+	 * Changes a setting, also before the plugin starts.
+	 *
+	 * @param key The setting's name.
+	 * @param value Its value. For a secret, the secret itself.
+	 */
+	function change( key, value ) {
+		variables.given[ arguments.key ] = arguments.value;
+		if ( isSimpleValue( variables.running ) ) return;
+		if ( !isSecret( arguments.key ) ) variables.running.getSettings().set( arguments.key, arguments.value );
+		variables.running.settingsChanged();
+		settle();
+	}
+
+	/**
+	 * Says whether a setting of the running plugin is a secret.
+	 *
+	 * @param key The setting's name.
+	 *
+	 * @return True when it is.
+	 */
+	private function isSecret( key ) {
+		var wanted = arguments.key;
+		return variables.running.getSettings().describe().some( ( one ) => one.name == wanted && one.type == "secret" );
+	}
+
+	/**
+	 * Reads a secret the test gave with setSetting().
+	 *
+	 * @param secret The secret's name.
+	 *
+	 * @return Its value, or an empty string.
+	 */
+	function readSecret( secret ) {
+		for ( var key in variables.given ) if ( uCase( reReplace( "PLUGIN_" & variables.name & "_" & key, "[^A-Za-z0-9]", "_", "all" ) ) == arguments.secret ) return toString( variables.given[ key ] );
+		return "";
+	}
+
+	/**
+	 * Says what a website answers.
+	 *
+	 * @param address The full address. A * at the end stands for anything.
+	 * @param answer A text, or a struct or array that is sent as JSON.
+	 * @param status The status.
+	 */
+	function pretendWebsite( address, answer, status ) {
+		// the newest wins, so a test can change an answer
+		variables.websites.prepend( { address: arguments.address, status: arguments.status, text: isSimpleValue( arguments.answer ) ? toString( arguments.answer ) : jsonSerialize( arguments.answer ) } );
+	}
+
+	/**
+	 * Answers a request of the plugin.
+	 *
+	 * @param method The method.
+	 * @param address The address.
+	 * @param headers A struct of name to value.
+	 * @param text The body.
+	 *
+	 * @return { status, text }.
+	 */
+	function answerOf( method, address, headers, text ) {
+		variables.requests.append( { method: arguments.method, address: arguments.address, headers: arguments.headers, text: arguments.text } );
+		for ( var one in variables.websites ) if ( one.address == arguments.address || ( right( one.address, 1 ) == "*" && left( arguments.address, len( one.address ) - 1 ) == left( one.address, len( one.address ) - 1 ) ) ) return one;
+		throw( type = "bxos.test", message = "the plugin asked " & arguments.address & ". Say what it answers: pretendWebsite( """ & arguments.address & """, ... )" );
+	}
+
+	// ---- what the plugin did ----
+
+	/**
+	 * The adapter of the shell.
+	 *
+	 * @return This object: it writes down what the plugin asks.
+	 */
+	function shell() {
+		return this;
+	}
+
+	/**
+	 * Writes down a notification.
+	 *
+	 * @param from The plugin's title.
+	 * @param title Its first line.
+	 * @param text The rest.
+	 * @param important True when it stays on the screen.
+	 */
+	function notify( from, title, text, important = false ) {
+		variables.notifications.append( { title: arguments.title, text: arguments.text, important: arguments.important } );
+	}
+
+	/**
+	 * Writes down a panel that is opened.
+	 *
+	 * @param plugin The plugin's name.
+	 * @param view The panel.
+	 */
+	function openPanel( plugin, view ) {
+		// says so when the plugin has no such panel
+		variables.opened.append( variables.running.view( lCase( arguments.view ) ).name );
+	}
+
+	/**
+	 * Takes a panel out of the open ones.
+	 *
+	 * @param plugin The plugin's name.
+	 * @param view The panel.
+	 */
+	function closePanel( plugin, view ) {
+		var wanted = arguments.view;
+		variables.opened = variables.opened.filter( ( one ) => compareNoCase( one, wanted ) != 0 );
+	}
+
+	/**
+	 * The pretend programs.
+	 *
+	 * @return The TestPrograms.
+	 */
+	function getPrograms() {
+		return variables.program;
+	}
+
+	/**
+	 * What was written down.
+	 *
+	 * @return { notifications, requests, opened }.
+	 */
+	function record() {
+		return { notifications: variables.notifications, requests: variables.requests, opened: variables.opened };
+	}
+
+}

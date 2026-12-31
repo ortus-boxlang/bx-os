@@ -1,0 +1,201 @@
+/**
+ * The base of a plugin's tests: `class extends="bxos.plugins.BasePluginTest"` in tests/specs. It is a TestBox specification (https://testbox.ortusbooks.com)
+ * with functions to use the plugin the way a person does. `bxos plugins test FOLDER` runs them.
+ *
+ * Every test starts the plugin again in an empty folder. It cannot reach the internet, the desktop, your settings or your secrets through BxOS.
+ */
+class extends="testbox.system.BaseSpec" {
+
+	// ---- using the plugin ----
+
+	/**
+	 * Opens a panel.
+	 *
+	 * @param name Its class name: Tasks.
+	 *
+	 * @return A TestView.
+	 */
+	function openPanel( name ) {
+		return $view( arguments.name, "panel" );
+	}
+
+	/**
+	 * Shows a widget.
+	 *
+	 * @param name Its class name: Open.
+	 *
+	 * @return A TestView.
+	 */
+	function openWidget( name ) {
+		return $view( arguments.name, "widget" );
+	}
+
+	/**
+	 * Runs a command, as `bxos plugins run PLUGIN NAME WORDS` does.
+	 *
+	 * @param name The command's name: add.
+	 * @param words The words after it.
+	 * @param options What is typed as --name=value, by name.
+	 *
+	 * @return What the command gives.
+	 */
+	function runCommand( name, words = [], options = {} ) {
+		var work = $host().plugin().command( arguments.name, arguments.words, arguments.options );
+		var result = work();
+		$host().settle();
+		return isNull( result ) ? "" : result;
+	}
+
+	/**
+	 * Runs a timed task now.
+	 *
+	 * @param name Its name in config/Scheduler.bx.
+	 *
+	 * @return What its function gives.
+	 */
+	function runTask( name ) {
+		var plugin = $host().plugin();
+		for ( var task in plugin.getTasks() ) {
+			if ( task.getName() != arguments.name ) continue;
+			var result = plugin.runTask( task );
+			$host().settle();
+			return isNull( result ) ? "" : result;
+		}
+		throw( type = "bxos.test", message = "config/Scheduler.bx has no task " & arguments.name );
+	}
+
+	/**
+	 * Lets something happen on the computer. The plugin hears it: usb.added runs onUsbAdded( message ).
+	 *
+	 * @param name The event's name.
+	 * @param data What it says.
+	 */
+	function sendEvent( name, data = {} ) {
+		$host().send( arguments.name, arguments.data );
+	}
+
+	/**
+	 * Gives a model or a handler of the plugin, the same one the plugin uses.
+	 *
+	 * @param name Its class name.
+	 *
+	 * @return The object.
+	 */
+	function getModel( name ) {
+		return $host().plugin().model( arguments.name );
+	}
+
+	// ---- pretending ----
+
+	/**
+	 * Changes a setting. Before the plugin is used, it starts with it. For a secret, give the secret itself.
+	 *
+	 * @param key The setting's name.
+	 * @param value Its value.
+	 */
+	function setSetting( key, value ) {
+		$host().change( arguments.key, arguments.value );
+	}
+
+	/**
+	 * Says what a website answers to bxos:http. Without this a request fails: a test never uses the internet.
+	 *
+	 * @param address The full address. A * at the end stands for anything.
+	 * @param answer A text, or a struct or array that is sent as JSON.
+	 * @param status The status, such as 404.
+	 */
+	function pretendWebsite( address, answer, status = 200 ) {
+		$host().pretendWebsite( arguments.address, arguments.answer, arguments.status );
+	}
+
+	/**
+	 * Says what a program answers to shell.run(). Without this it fails: a test never starts a program through BxOS.
+	 *
+	 * @param name The program, or the program with its arguments when it answers different things.
+	 * @param output What it prints.
+	 * @param exitCode How it ends. 0 means that it worked.
+	 */
+	function pretendProgram( name, output = "", exitCode = 0 ) {
+		$host().getPrograms().pretend( arguments.name, arguments.output, arguments.exitCode );
+	}
+
+	// ---- what the plugin did ----
+
+	/**
+	 * The notifications it showed.
+	 *
+	 * @return An array of { title, text, important }, oldest first.
+	 */
+	function getNotifications() {
+		return $host().record().notifications;
+	}
+
+	/**
+	 * The requests it sent.
+	 *
+	 * @return An array of { method, address, headers, text }, oldest first.
+	 */
+	function getRequests() {
+		return $host().record().requests;
+	}
+
+	/**
+	 * The programs it ran.
+	 *
+	 * @return An array of command lines, oldest first.
+	 */
+	function getPrograms() {
+		return $host().getPrograms().getStarted();
+	}
+
+	/**
+	 * The panels it opened.
+	 *
+	 * @return An array of class names.
+	 */
+	function getOpenedPanels() {
+		return $host().record().opened;
+	}
+
+	// ---- inside ----
+
+	/**
+	 * The host of this test.
+	 *
+	 * @return The TestHost.
+	 */
+	function $host() {
+		if ( !structKeyExists( variables, "$current" ) ) {
+			var work = getSystemSetting( "BXOS_TEST_WORK" ) & "/" & createUUID();
+			directoryCreate( work, true, true );
+			variables.$current = new bxos.plugins.TestHost( getSystemSetting( "BXOS_TEST_FOLDER" ), work );
+		}
+		return variables.$current;
+	}
+
+	/**
+	 * Opens a view.
+	 *
+	 * @param name Its class name.
+	 * @param kind panel or widget.
+	 *
+	 * @return A TestView.
+	 */
+	private function $view( name, kind ) {
+		var shown = $host().plugin().view( lCase( arguments.name ) );
+		if ( shown.kind != arguments.kind ) throw( type = "bxos.test", message = arguments.name & " is a " & shown.kind & ": use open" & ( shown.kind == "panel" ? "Panel" : "Widget" ) & "()" );
+		return new bxos.plugins.TestView( $host(), shown );
+	}
+
+	/**
+	 * Stops the plugin after each test, so the next one starts with nothing.
+	 */
+	@afterEach
+	function $finish() {
+		if ( !structKeyExists( variables, "$current" ) ) return;
+		var host = variables.$current;
+		structDelete( variables, "$current" );
+		host.stop();
+	}
+
+}

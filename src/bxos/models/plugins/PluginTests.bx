@@ -1,0 +1,179 @@
+/**
+ * Runs the tests of a plugin: `bxos plugins test FOLDER`.
+ *
+ * It writes the classes of the plugin host and the test helpers into an empty folder and starts BoxLang there, so nothing of the running service is used.
+ * TestBox is downloaded the first time, in the version named here, and only used when its checksum is right.
+ * Works with: templates/events/bxos (the real plugin host), templates/plugin-tests (BasePluginTest and run.bxs), PluginFolder (what is wrong).
+ */
+class extends="bxos.core.BaseModel" {
+
+	/**
+	 * Creates the model.
+	 *
+	 * @param runner Optional command runner, for tests.
+	 *
+	 * @return The model.
+	 */
+	function init( runner = "" ) {
+		variables.runner = arguments.runner;
+		variables.out = outcome();
+		variables.env = new bxos.util.Env();
+		variables.proc = new bxos.util.Proc( arguments.runner );
+		variables.VERSION = "7.3.1";
+		// TestBox, and the two libraries of its box.json that its tests use. ForgeBox gives the address of globber, which has no fixed one
+		variables.PARTS = [
+			{ name: "TestBox", folder: "", address: "https://downloads.ortussolutions.com/ortussolutions/testbox/7.3.1/testbox-7.3.1.zip", checksum: "9c9f4b7c464074284426814daf8ffd9cf3f128bd77926e41c5573593c6088139" },
+			{ name: "globber", folder: "system/modules/globber", address: variables.env.named( "forgeboxApi", "https://forgebox.io/api/v1" ) & "/storage/globber/3.2.0", checksum: "fba10418bbfde62c393c58bacaddf4cdcface75843b1e1c735034713d8619048" },
+			{ name: "cbMockData", folder: "system/modules/cbMockData", address: "https://downloads.ortussolutions.com/ortussolutions/coldbox-modules/cbMockData/4.1.0/cbMockData-4.1.0.zip", checksum: "70fb5aeb061f0ef59194ecb139ced86797aefb29159f1bba72148fe897fe8b54" }
+		];
+		return this;
+	}
+
+	/**
+	 * Runs every test in tests/specs of a plugin.
+	 *
+	 * @param folder The plugin's folder, as the user typed it.
+	 *
+	 * @return The recorded result: failed when a test fails.
+	 */
+	function run( folder ) {
+		var path = trim( variables.proc.exec( [ "realpath", "-m", "--", arguments.folder ], 10 ).output );
+		if ( !directoryExists( path ) )
+			usageError( "there is no folder " & path );
+		var found = new bxos.models.plugins.PluginFolder( path, variables.runner, false ).problems();
+		if ( found.errors.len() )
+			return variables.out.fail( "failed", "this plugin cannot start yet: " & found.errors.toList( "; " ) );
+		var files = variables.proc.exec( [ "find", path & "/tests/specs", "-type", "f", "(", "-name", "*Test.bx", "-o", "-name", "*Spec.bx", ")" ], 10 );
+		if ( files.exitCode != 0 || !len( trim( files.output ) ) )
+			return variables.out.say( "ok", { folder: path, passed: 0, failed: 0, skipped: 0, tests: [], problems: [] }, false, [ "This plugin has no tests. Write one in tests/specs/MainTest.bx." ] );
+		if ( !variables.proc.has( "boxlang" ) )
+			preconditionError( "boxlang was not found (bxos boxlang update --yes)" );
+		var testbox = ensureTestBox();
+		var work = temporary( "bxos-plugin-test" );
+		try {
+			return report( path, start( path, testbox, work ) );
+		} finally {
+			variables.proc.exec( [ "rm", "-rf", "--", work ], 30 );
+		}
+	}
+
+	/**
+	 * Makes an empty folder.
+	 *
+	 * @param name The beginning of its name.
+	 *
+	 * @return Its path.
+	 */
+	private function temporary( name ) {
+		var made = variables.proc.exec( [ "mktemp", "-d", "-t", arguments.name & "-XXXXXX" ], 10 );
+		if ( made.exitCode != 0 )
+			throw( message = "could not make a temporary folder: " & variables.proc.why( made ) );
+		return trim( made.output );
+	}
+
+	/**
+	 * Starts BoxLang with the tests and waits for it.
+	 *
+	 * @param path The plugin's folder.
+	 * @param testbox The folder of TestBox.
+	 * @param work An empty folder.
+	 *
+	 * @return { tests, problems, printed (what the plugin and its tests printed) }.
+	 */
+	private function start( path, testbox, work ) {
+		var resources = new bxos.util.Res();
+		for ( var place in [ { from: "templates/events/bxos", to: "/bxos/" }, { from: "templates/plugin-tests", to: "/" } ] ) {
+			for ( var file in resources.list( place.from ) ) {
+				var target = arguments.work & place.to & file;
+				directoryCreate( getDirectoryFromPath( target ), true, true );
+				fileWrite( target, resources.text( place.from & "/" & file ) );
+			}
+		}
+		var answer = arguments.work & "/answer.json";
+		var result = variables.proc.exec( [ "env", "BXOS_TEST_FOLDER=" & arguments.path, "BXOS_TESTBOX=" & arguments.testbox, "BXOS_TEST_WORK=" & arguments.work & "/work", "BXOS_TEST_ANSWER=" & answer, "boxlang", arguments.work & "/run.bxs" ], 600 );
+		var found = new bxos.util.JsonStore().load( answer, {} );
+		if ( !isStruct( found ) || !structKeyExists( found, "tests" ) )
+			found = { tests: [], problems: [ "the tests stopped: " & variables.proc.why( result ) ] };
+		found.printed = trim( result.output );
+		return found;
+	}
+
+	/**
+	 * Says how the tests went.
+	 *
+	 * @param path The plugin's folder.
+	 * @param found { tests, problems, printed }.
+	 *
+	 * @return The recorded result.
+	 */
+	private function report( path, found ) {
+		var lines = len( arguments.found.printed ) ? listToArray( arguments.found.printed, char( 10 ) ) : [];
+		var count = { passed: 0, failed: 0, skipped: 0 };
+		for ( var one in arguments.found.tests ) {
+			var state = one.status == "passed" ? "passed" : ( one.status == "skipped" ? "skipped" : "failed" );
+			count[ state ]++;
+			lines.append( state & "  " & one.name );
+			if ( state == "failed" )
+				lines.append( "        " & one.message & ( len( one.place ) ? " (" & one.place & ")" : "" ) );
+		}
+		for ( var problem in arguments.found.problems )
+			lines.append( "failed  " & problem );
+		var isGood = !count.failed && !arguments.found.problems.len();
+		lines.append( count.passed & " passed, " & ( count.failed + arguments.found.problems.len() ) & " failed" & ( count.skipped ? ", " & count.skipped & " skipped" : "" ) );
+		return variables.out.say( isGood ? "ok" : "failed", { folder: arguments.path, passed: count.passed, failed: count.failed, skipped: count.skipped, tests: arguments.found.tests, problems: arguments.found.problems }, false, lines );
+	}
+
+	/**
+	 * The folder of TestBox. The first time it is downloaded, without a question: `bxos plugins test` is the only thing that uses it.
+	 *
+	 * @return The path.
+	 */
+	private function ensureTestBox() {
+		var target = variables.env.cache( "testbox/" & variables.VERSION );
+		if ( directoryExists( target ) )
+			return target;
+		for ( var need in [ "curl", "unzip", "sha256sum" ] )
+			if ( !variables.proc.has( need ) )
+				preconditionError( need & " is missing" );
+		var work = temporary( "bxos-testbox" );
+		try {
+			for ( var part in variables.PARTS )
+				unpack( part, work );
+			directoryCreate( getDirectoryFromPath( target ), true, true );
+			var moved = variables.proc.exec( [ "mv", "-T", "--", work & "/testbox", target ], 60 );
+			// another run was faster: its copy is as good
+			if ( moved.exitCode != 0 && !directoryExists( target ) )
+				throw( message = "could not write " & target & ": " & variables.proc.why( moved ) );
+		} finally {
+			variables.proc.exec( [ "rm", "-rf", "--", work ], 30 );
+		}
+		return target;
+	}
+
+	/**
+	 * Downloads one part of TestBox, checks it and unpacks it.
+	 *
+	 * @param part { name, folder, address, checksum }.
+	 * @param work The folder to work in.
+	 */
+	private function unpack( part, work ) {
+		var http = new bxos.util.Http( variables.proc );
+		var address = arguments.part.address;
+		if ( find( "/storage/", address ) ) {
+			var asked = http.get( address );
+			if ( asked.ok && isJSON( asked.output ) )
+				address = toString( jsonDeserialize( asked.output ).data ?: "" );
+		}
+		var file = arguments.work & "/" & arguments.part.name & ".zip";
+		var got = http.download( address, file, 120 );
+		if ( !got.ok )
+			throw( message = "could not download " & arguments.part.name & ", which the tests need: " & variables.proc.why( got ) );
+		if ( listFirst( variables.proc.exec( [ "sha256sum", "--", file ], 30 ).output, " " ) != arguments.part.checksum )
+			throw( message = "the download of " & arguments.part.name & " is not the file BxOS knows, so it was not used" );
+		var target = arguments.work & "/testbox" & ( len( arguments.part.folder ) ? "/" & arguments.part.folder : "" );
+		directoryCreate( target, true, true );
+		var result = variables.proc.exec( [ "unzip", "-q", "-o", file, "-d", target ], 60 );
+		if ( result.exitCode != 0 )
+			throw( message = "could not unpack " & arguments.part.name & ": " & variables.proc.why( result ) );
+	}
+}
