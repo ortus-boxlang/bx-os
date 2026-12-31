@@ -62,9 +62,9 @@ With no settings the Try image is built exactly as before. `tests/factory-target
 `EDITION=mac` builds the package [the Mac installer](https://github.com/ortus-boxlang/bx-os-installer-mac) hands to Asahi's installer ([COMMAND-CONTRACT 13.98](../architecture/COMMAND-CONTRACT.md)):
 
 - Arch Linux ARM plus the Asahi Alarm repository (its key pinned), kernel `linux-asahi`, the full `bxos init --defaults`, no GRUB.
-- Boot: m1n1, U-Boot, then Limine at `EFI/BOOT/BOOTAA64.EFI` on a 1 GiB ESP at `/boot`, then the kernel. `update-m1n1` keeps `m1n1/boot.bin` current.
+- Boot: m1n1, U-Boot, then Limine at `EFI/BOOT/BOOTAA64.EFI` on a 4 GiB ESP at `/boot`, then the kernel. `update-m1n1` keeps `m1n1/boot.bin` current.
 - Output in `$OUT/mac/`: `bxos-mac-CHANNEL-VERSION.zip` (`esp/` and a shrunk `root.img`), `installer_data.json`, and the records `IMAGE`, `PACKAGES` and `BUILD`. The build fails a release check (wrong Limine, missing kernel or m1n1, GRUB, build secrets, an encrypted root, versions that disagree).
-- On the first boot the root grows into the space the installer gave it, keeping the last 32 MiB free for disk encryption.
+- On the first boot `bxos-mac-first-boot.service` grows the root into the space the installer gave it, keeping the last 32 MiB free for disk encryption, and makes the Mac's own pacman keyring.
 
 ## Disk layout
 

@@ -122,4 +122,41 @@ export -f stall; export cnt
 : > "$cnt"; (FACTORY_LIB=1 SRC="$root" OUT="$tmp" . "$root/try/factory/build-image.sh"; PAC_RETRY_WAIT=0 STALLS=0 OTHER=1 pac_retry stall) >/dev/null 2>&1 && fail 'another failure fails'
 [[ "$(wc -l < "$cnt")" == 1 ]] || fail "another failure is not tried again: $(wc -l < "$cnt") runs"
 grep -nE 'pacman -S[yu]* ' "$root/try/factory/build-image.sh" | grep -v '^[0-9]*:[[:space:]]*#' | grep -v 'pac_retry' | grep -q . && fail "a pacman download without pac_retry: $(grep -nE 'pacman -S[yu]* ' "$root/try/factory/build-image.sh" | grep -v pac_retry | grep -v '^[0-9]*:[[:space:]]*#')"
+# The Mac image (EDITION=mac, COMMAND-CONTRACT 13.98): aarch64 and TARGET=image only; Asahi Alarm's kernel and initramfs names, the full
+# init, no budget, no VM serial console, 16G by default, and the package phase after finish when no phases are named
+mac() { (FACTORY_LIB=1 SRC="$root" OUT="$tmp" EDITION=mac FACTORY_ARCH=aarch64; . "$root/try/factory/build-image.sh"; "$@"); }
+mac check_inputs >/dev/null 2>&1 || fail 'EDITION=mac on aarch64 is accepted'
+[[ "$(mac init_command)" == "bxos init --defaults --yes" && "$(mac default_budget)" == 0 ]] || fail 'the Mac image runs the full init with no budget'
+[[ "$(mac eval 'echo "$KERNEL $KERNEL_FILE $INITRAMFS_FILE $SIZE"')" == "linux-asahi vmlinuz-linux-asahi initramfs-linux-asahi.img 16G" ]] \
+	|| fail "the Mac kernel, initramfs and size: $(mac eval 'echo "$KERNEL $KERNEL_FILE $INITRAMFS_FILE $SIZE"')"
+[[ "$(mac console_options)" == "" ]] || fail 'the Mac image has no VM serial console'
+[[ "$(load console_options)" == " console=ttyS0 console=tty1" ]] || fail 'a Try image keeps the serial console'
+[[ "$(load eval 'echo "$INITRAMFS_FILE $SIZE"')" == "initramfs-linux.img 48G" ]] || fail 'a Try image keeps its initramfs name and 48G'
+[[ "$(mac image_channel)" == beta && "$(IMAGE=1.1.0 mac image_channel)" == stable ]] || fail 'snapshot images are beta, releases stable'
+for bad in "FACTORY_ARCH=x86_64" "TARGET=disk ESP_DEV=/dev/vdb1 ROOT_DEV=/dev/vdb2" "ASAHI_KEY=12ce6799" "ASAHI_REPO=http://example.com/x"; do
+	(FACTORY_LIB=1 SRC="$root" OUT="$tmp" EDITION=mac FACTORY_ARCH=aarch64; export $bad; . "$root/try/factory/build-image.sh"; is_block() { true; }; check_inputs) >/dev/null 2>&1 && fail "EDITION=mac refuses $bad"
+done
+phs=$(FACTORY_LIB=1 SRC="$root" OUT="$tmp" EDITION=mac FACTORY_ARCH=aarch64; set --; . "$root/try/factory/build-image.sh"; echo "${phases[*]}")
+[[ "$phs" == "base install skel finish package" ]] || fail "the Mac image's default phases: $phs"
+phs=$(FACTORY_LIB=1 SRC="$root" OUT="$tmp"; set --; . "$root/try/factory/build-image.sh"; echo "${phases[*]}")
+[[ "$phs" == "base install skel finish" ]] || fail "a Try image's default phases: $phs"
+# asahi_section: [asahi-alarm] goes before [core], once; a pacman.conf without [core] is refused
+printf '[options]\nArchitecture = auto\n\n[core]\nInclude = /etc/pacman.d/mirrorlist\n\n[extra]\nInclude = /etc/pacman.d/mirrorlist\n' > "$tmp/pacman.conf"
+mac asahi_section "$tmp/pacman.conf" || fail 'asahi_section failed'
+mac asahi_section "$tmp/pacman.conf" || fail 'asahi_section again failed'
+[[ "$(grep -c '^\[asahi-alarm\]' "$tmp/pacman.conf")" == 1 ]] || fail 'asahi_section adds the section once'
+[[ "$(grep -n '^\[' "$tmp/pacman.conf" | tr '\n' ' ')" == "1:[options] 4:[asahi-alarm] 7:[core] 10:[extra] " ]] || fail "[asahi-alarm] comes before [core]: $(cat "$tmp/pacman.conf")"
+grep -qx 'Server = https://github.com/asahi-alarm/asahi-alarm/releases/download/$arch' "$tmp/pacman.conf" || fail "the Asahi Alarm server: $(cat "$tmp/pacman.conf")"
+printf '[options]\n' > "$tmp/nocore.conf"; mac asahi_section "$tmp/nocore.conf" >/dev/null 2>&1 && fail 'asahi_section needs [core]'
+grep -q 'asahi' "$tmp/nocore.conf" && fail 'a refused pacman.conf is left as it was'
+# the vendored Asahi Alarm key: its fingerprint file matches the key, and a different ASAHI_KEY is refused before pacman-key runs
+if command -v gpg >/dev/null; then
+	fp=$(gpg --batch --with-colons --show-keys "$root/src/resources/keys/asahi-alarm.asc" 2>/dev/null | awk -F: '$1 == "fpr" { print $10; exit }')
+	[[ "$fp" == "$(tr -d '[:space:]' < "$root/src/resources/keys/asahi-alarm.fpr")" && "$fp" == 12CE6799A94A3F1B5DDFFE88F576553597FB8FEB ]] || fail "the Asahi Alarm key's fingerprint: $fp"
+fi
+(FACTORY_LIB=1 SRC="$root" OUT="$tmp" EDITION=mac FACTORY_ARCH=aarch64 ASAHI_KEY=0000000000000000000000000000000000000000; . "$root/try/factory/build-image.sh"; pacman-key() { echo called; }; trust_asahi_key) 2>/dev/null | grep -q called && fail 'a different ASAHI_KEY is refused before pacman-key'
+# mac_boot runs only for the Mac image, and refuses GRUB
+(FACTORY_LIB=1 SRC="$root" OUT="$tmp"; . "$root/try/factory/build-image.sh"; mac_boot) || fail 'mac_boot does nothing outside the Mac image'
+mkdir -p "$tmp/grubroot/var/lib/pacman/local/grub-2:2.16-3"
+(FACTORY_LIB=1 SRC="$root" OUT="$tmp" EDITION=mac FACTORY_ARCH=aarch64; . "$root/try/factory/build-image.sh"; mnt="$tmp/grubroot"; mac_boot) >/dev/null 2>&1 && fail 'mac_boot refuses GRUB'
 echo 'factory target tests passed'
