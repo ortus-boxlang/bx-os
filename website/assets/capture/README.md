@@ -16,6 +16,6 @@ Done: launcher-answer, launcher-theme, launcher-ask-boxy and keys-viewer-filter 
 
 Not yet: displays-screens and force-quit (need Hyprland), media-big and media-mini (need a player), panel-window-system, every other panel, the boot splash, the login screen and the clips.
 
-Not capturable with this setup: pictures that need clicks (wizard pages beyond the first, security pages, quick-edit), a connected service (vpn-*, media-*), or the floating panel windows (panel-window-*, which come out as a small window on a wide wallpaper). The clips need a screen recorder on the headless session and are not done.
+Not capturable with this setup: pictures that need clicks (wizard pages beyond the first, security pages, quick-edit), a connected service (vpn-*, media-*), or the floating panel windows (panel-window-*, which come out as a small window on a wide wallpaper). Clips: `scripts/capture-clips.sh` records the typed panel clips with `wf-recorder` (launcher-panel, keys-viewer, menu-panel, quick-settings, theme-switcher); the other clips (click-through walkthroughs, terminal and TUI recordings) are still the old ones.
 
 The whole procedure, for every release, is the skill `.agents/custom-skills/bxos-site-captures/SKILL.md`. `scripts/capture-session-start.sh` starts the headless desktop.
