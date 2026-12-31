@@ -66,7 +66,7 @@ local function devRow(d)
 				ui.label({ text = "Trust this device", fontSize = 12 }),
 				ui.label({ text = "Connects without asking next time", fontSize = 10, color = "on_surface_variant" }),
 			}),
-			ui.toggle({ checked = d.trusted == true, onChange = function(v)
+			kit.toggle({ checked = d.trusted == true, onChange = function(v)
 				store.act({ "bluetooth", v and "trust" or "untrust", d.address }, { refresh = refresh })
 			end }),
 		}))
@@ -118,7 +118,7 @@ function render()
 	local n = store.btConnected()
 	local items = {}
 	table.insert(items, top.row("bluetooth", kit.header({ glyph = on and (n > 0 and "bluetooth-connected" or "bluetooth") or "bluetooth-off", title = "Bluetooth", caption = on and (n > 0 and (n .. " connected") or "On  nothing connected") or "Off", stat = on and n or nil, statLabel = "connected", tone = on and "primary" or "muted" })))
-	local power = ui.toggle({ checked = on, onChange = function(v)
+	local power = kit.toggle({ checked = on, onChange = function(v)
 		store.act({ "bluetooth", "power", v and "on" or "off" }, { ok = v and "Bluetooth on" or "Bluetooth off", glyph = v and "bluetooth" or "bluetooth-off", refresh = refresh })
 	end })
 	if on then

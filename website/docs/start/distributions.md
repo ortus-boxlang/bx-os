@@ -15,6 +15,8 @@ BxOS runs on:
 | Ubuntu 26.04 LTS | apt | Noctalia from its own apt repository. Flatpak for apps apt lacks. |
 | Debian 13 (trixie) | apt | Hyprland from trixie-backports, Noctalia from its own apt repository. kitty is the default terminal (Debian has no ghostty). |
 
+On an Apple Silicon Mac, Arch Linux means [Asahi Alarm](apple-silicon.md).
+
 BxOS works out which one you are on from `/etc/os-release`. Other systems are not supported.
 
 ## The catalog per distribution

@@ -891,7 +891,7 @@ local function toggleLine(opts)
 		table.insert(kids, kit.badge(opts.meta, opts.metaTone))
 	end
 	if opts.enabled ~= false then
-		table.insert(kids, ui.toggle({ key = opts.key, checked = opts.checked == true, onChange = opts.onChange }))
+		table.insert(kids, kit.toggle({ key = opts.key, checked = opts.checked == true, onChange = opts.onChange }))
 	end
 	return ui.row({ gap = 12, align = "center", paddingH = 12, paddingV = 10, radius = 14, fill = "on_surface/0.04" }, kids)
 end
@@ -1390,7 +1390,7 @@ local function encryptionView()
 		card({ ui.row({ gap = 12, align = "center" }, {
 			plate("lock", "primary", 44),
 			ui.column({ gap = 2, flexGrow = 1 }, { ui.label({ text = "Encrypt BxOS", fontSize = 14, fontWeight = "bold" }), muted("If this computer is lost or stolen, nobody can read your files without the passphrase.") }),
-			ui.toggle({ key = "enc-on", checked = e.enabled, onChange = function(v)
+			kit.toggle({ key = "enc-on", checked = e.enabled, onChange = function(v)
 				e.enabled = v
 				changed()
 				render()
@@ -1414,7 +1414,7 @@ local function encryptionView()
 			ui.row({ gap = 12, align = "center" }, {
 				ui.glyph({ name = "shield-lock", size = 20, color = "secondary" }),
 				ui.column({ gap = 2, flexGrow = 1 }, { ui.label({ text = "Unlock with this computer's security chip (TPM)", fontSize = 13, fontWeight = "bold" }), muted(tpm and "Found on this computer. You only type the passphrase if something about the computer changes." or "No TPM found on this computer: you type the passphrase at every start.", 11) }),
-				tpm and ui.toggle({ key = "enc-tpm", checked = contains(e.unlock, "tpm2"), onChange = function(v)
+				tpm and kit.toggle({ key = "enc-tpm", checked = contains(e.unlock, "tpm2"), onChange = function(v)
 					e.unlock = v and { "passphrase", "tpm2" } or { "passphrase" }
 					changed()
 					render()

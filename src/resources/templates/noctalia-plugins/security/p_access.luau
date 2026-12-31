@@ -13,6 +13,7 @@
 --             using the camera, microphone or screen right now.
 --   Vulnerabilities `security vulns`: installed packages with known issues (arch-audit) and Update now (`bxos update all` in a terminal).
 
+local kit = require("./kit.luau")
 local S = require("./sec.luau")
 
 local M = {}
@@ -31,7 +32,7 @@ end
 
 local function switchRow(key, glyph, title, sub, on, planTitle, args)
 	return S.row(key, glyph, title, sub, {
-		ui.toggle({ key = key .. "-t", checked = on, enabled = S.busy == nil and S.plan == nil, onChange = function(v)
+		kit.toggle({ key = key .. "-t", checked = on, enabled = S.busy == nil and S.plan == nil, onChange = function(v)
 			local want = S.truthy(v)
 			local full = {}
 			for _, a in ipairs(args) do
@@ -82,7 +83,7 @@ local function fingerprintBlock(out, fp)
 			sub = "on by default"
 		end
 		table.insert(out, S.row("fp-p-" .. pl.id, "point", "Finger for " .. pl.name, sub, {
-			ui.toggle({ key = "fp-t-" .. pl.id, checked = st.on == true, enabled = not system and S.plan == nil, onChange = function(v)
+			kit.toggle({ key = "fp-t-" .. pl.id, checked = st.on == true, enabled = not system and S.plan == nil, onChange = function(v)
 				local want = S.truthy(v)
 				S.ask((want and "Use a finger for " or "Stop using a finger for ") .. pl.name, { "security", "fingerprint", want and "on" or "off", pl.id }, reload("signin"))
 			end }),
@@ -138,7 +139,7 @@ local function faceBlock(out)
 	end
 	local places = type(fc.places) == "table" and fc.places or {}
 	table.insert(out, S.row("face-login", "point", "Use your face at the login screen", "Your password always works too.", {
-		ui.toggle({ key = "face-t-login", checked = places.login == true, enabled = S.busy == nil and S.plan == nil, onChange = function(v)
+		kit.toggle({ key = "face-t-login", checked = places.login == true, enabled = S.busy == nil and S.plan == nil, onChange = function(v)
 			local want = S.truthy(v)
 			S.ask((want and "Use your face" or "Stop using your face") .. " at the login screen", { "security", "face", want and "on" or "off", "login" }, reload("face"))
 		end }),

@@ -164,7 +164,7 @@ local function netRow(n)
 		table.insert(opts, ui.row({ align = "center", gap = 8 }, {
 			ui.glyph({ name = "refresh", size = 14, color = "on_surface_variant" }),
 			ui.label({ text = "Connect automatically", fontSize = 12, flexGrow = 1 }),
-			ui.toggle({ checked = n.auto == true, onChange = function(v)
+			kit.toggle({ checked = n.auto == true, onChange = function(v)
 				store.act({ "network", "auto", n.ssid, v and "on" or "off" }, { refresh = store.refreshNets })
 			end }),
 		}))
@@ -174,7 +174,7 @@ local function netRow(n)
 				ui.label({ text = "Metered connection", fontSize = 12 }),
 				ui.label({ text = "Limited data: updates and syncs wait", fontSize = 10, color = "on_surface_variant" }),
 			}),
-			ui.toggle({ checked = active and store.net().metered == true, onChange = function(v)
+			kit.toggle({ checked = active and store.net().metered == true, onChange = function(v)
 				store.act({ "network", "metered", n.ssid, v and "on" or "off" }, { refresh = store.refreshNet })
 			end }),
 		}))
@@ -259,7 +259,7 @@ local function wifiTab()
 	else
 		table.insert(body, kit.header({ glyph = "wifi-off", title = on and "Not connected" or "Wi-Fi is off", caption = on and "Pick a network below" or "Turn Wi-Fi on to see networks", tone = "muted" }))
 	end
-	local wifiToggle = ui.toggle({ checked = on, onChange = function(v)
+	local wifiToggle = kit.toggle({ checked = on, onChange = function(v)
 		store.act({ "network", "radio", v and "on" or "off" }, { ok = v and "Wi-Fi on" or "Wi-Fi off", glyph = v and "wifi" or "wifi-off", refresh = function() refreshAll(false) end })
 	end })
 	if not on then
@@ -324,7 +324,7 @@ local function hotspotTab()
 	table.insert(body, kit.header({ glyph = "access-point", title = on and hs.ssid or "Hotspot", caption = on and "Sharing this connection" or "Off", tone = on and "primary" or "muted" }))
 	table.insert(body, ui.row({ align = "center", gap = 8 }, {
 		ui.label({ text = "Share this connection", fontSize = 13, fontWeight = "bold", flexGrow = 1 }),
-		ui.toggle({ checked = on, onChange = function(v)
+		kit.toggle({ checked = on, onChange = function(v)
 			if v then
 				local args = { "network", "hotspot", "on" }
 				if hotspotName ~= "" then table.insert(args, "--ssid=" .. hotspotName) end

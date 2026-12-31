@@ -12,6 +12,29 @@
 class InitPlan {
 
 	/**
+	 * Builds the planner.
+	 *
+	 * @param cpu The CPU the plan is for (x86_64 or aarch64); "" reads this machine's (bxos.models.catalog.Catalog.cpu, BXOS_CPU overrides it).
+	 *
+	 * @return This instance.
+	 */
+	function init( cpu = "" ) {
+		variables.planCpu = arguments.cpu;
+		return this;
+	}
+
+	/**
+	 * The CPU the plan is for, read once.
+	 *
+	 * @return x86_64, aarch64 or what the machine reports.
+	 */
+	function cpu() {
+		if ( !len( variables.planCpu ?: "" ) )
+			variables.planCpu = new bxos.models.catalog.Catalog().cpu();
+		return variables.planCpu;
+	}
+
+	/**
 	 * The ids of the steps only the install runs: the base system, which no Setup page asks about.
 	 *
 	 * @return An array of step ids.
@@ -304,7 +327,8 @@ class InitPlan {
 			out.steps.append( { id: "containers", title: "install Podman and its tools", argv: [ "bxos", "profile-install", "containers" ] } );
 		if ( engine == "podman" && pick( a, "docker_compat", false ) == true )
 			out.steps.append( { id: "docker-compat", title: "make docker and docker compose run on Podman (podman-docker, podman-compose)", argv: [ "bxos", "containers", "docker-compat" ], optional: true } );
-		if ( pick( a, "gaming" ) == "bundle" )
+		// the CachyOS gaming bundle is x86_64 only (Steam and Proton need it): an ARM machine, such as an Apple Silicon Mac, skips it
+		if ( pick( a, "gaming" ) == "bundle" && cpu() == "x86_64" )
 			out.steps.append( { id: "gaming", title: "install the CachyOS gaming bundle", argv: [ "bxos", "profile-install", "gaming" ] } );
 		// apps: Basic installs the catalog's recommended set for the chosen desktop(s); Customize installs what was ticked
 		var mode = pick( a, "app_mode" );

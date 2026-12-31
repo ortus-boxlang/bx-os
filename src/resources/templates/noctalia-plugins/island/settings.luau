@@ -7,6 +7,7 @@
 -- It reads `appearance island --json` and writes one setting at a time with `appearance island set KEY VALUE`; the pill and the card pick the change
 -- up within 30 seconds (the pill) or when they next open (the card).
 
+local kit = require("./kit.luau")
 local bxos = require("./bxos.luau")
 
 local TABS = { { "layout", "Layout" }, { "content", "Content" }, { "activity", "Activity" }, { "behavior", "Behavior" } }
@@ -91,14 +92,14 @@ local function listEditor(key, field)
 	local rows = {}
 	local function row(id, enabled, i)
 		local kids = {
-			ui.toggle({ key = key .. "-on-" .. id, checked = enabled, onChange = function(v)
+			kit.toggle({ key = key .. "-on-" .. id, checked = enabled, onChange = function(v)
 				local out = {}
 				for _, x in ipairs(on) do
 					if x ~= id then
 						table.insert(out, x)
 					end
 				end
-				if v == true or v == "true" then
+				if v then
 					table.insert(out, id)
 				end
 				save(key, joined(out))

@@ -666,8 +666,8 @@ local function formPage()
 	end
 	table.insert(kids, ui.row({ align = "center", gap = 10 }, {
 		ui.label({ text = "A button that runs once, not a switch", fontSize = 12, flexGrow = 1 }),
-		ui.toggle({ checked = form.action == true, onChange = function(v)
-			form.action = v == "true"
+		kit.toggle({ checked = form.action == true, onChange = function(v)
+			form.action = v
 			formKey = formKey + 1
 			render()
 		end }),
