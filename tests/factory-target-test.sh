@@ -123,11 +123,11 @@ export -f stall; export cnt
 [[ "$(wc -l < "$cnt")" == 1 ]] || fail "another failure is not tried again: $(wc -l < "$cnt") runs"
 grep -nE 'pacman -S[yu]* ' "$root/try/factory/build-image.sh" | grep -v '^[0-9]*:[[:space:]]*#' | grep -v 'pac_retry' | grep -q . && fail "a pacman download without pac_retry: $(grep -nE 'pacman -S[yu]* ' "$root/try/factory/build-image.sh" | grep -v pac_retry | grep -v '^[0-9]*:[[:space:]]*#')"
 # The Mac image (EDITION=mac, COMMAND-CONTRACT 13.98): aarch64 and TARGET=image only; Asahi Alarm's kernel and initramfs names, the full
-# init, no budget, no VM serial console, 16G by default, and the package phase after finish when no phases are named
+# init, no budget, no VM serial console, 48G by default (sparse; the package phase shrinks the root), and the package phase after finish when no phases are named
 mac() { (FACTORY_LIB=1 SRC="$root" OUT="$tmp" EDITION=mac FACTORY_ARCH=aarch64; . "$root/try/factory/build-image.sh"; "$@"); }
 mac check_inputs >/dev/null 2>&1 || fail 'EDITION=mac on aarch64 is accepted'
 [[ "$(mac init_command)" == "bxos init --defaults --yes" && "$(mac default_budget)" == 0 ]] || fail 'the Mac image runs the full init with no budget'
-[[ "$(mac eval 'echo "$KERNEL $KERNEL_FILE $INITRAMFS_FILE $SIZE"')" == "linux-asahi vmlinuz-linux-asahi initramfs-linux-asahi.img 16G" ]] \
+[[ "$(mac eval 'echo "$KERNEL $KERNEL_FILE $INITRAMFS_FILE $SIZE"')" == "linux-asahi vmlinuz-linux-asahi initramfs-linux-asahi.img 48G" ]] \
 	|| fail "the Mac kernel, initramfs and size: $(mac eval 'echo "$KERNEL $KERNEL_FILE $INITRAMFS_FILE $SIZE"')"
 [[ "$(mac console_options)" == "" ]] || fail 'the Mac image has no VM serial console'
 [[ "$(load console_options)" == " console=ttyS0 console=tty1" ]] || fail 'a Try image keeps the serial console'

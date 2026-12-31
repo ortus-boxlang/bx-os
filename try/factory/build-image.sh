@@ -22,7 +22,7 @@
 #   EDITION=mac               the Apple Silicon image for Asahi's installer (COMMAND-CONTRACT 13.98): aarch64 and TARGET=image only,
 #                             Asahi Alarm's linux-asahi, m1n1 and U-Boot under Limine, the full init; run the package phase after finish.
 #                             ASAHI_REPO (its pacman Server line) and ASAHI_KEY (the key's fingerprint, checked against the copy in
-#                             src/resources/keys/asahi-alarm.asc) default to Asahi Alarm's own. SIZE defaults to 16G
+#                             src/resources/keys/asahi-alarm.asc) default to Asahi Alarm's own. SIZE is 48G as for the others
 #   EXTRA_PKGS="a b"          packages the hardware profile adds (microcode, GPU drivers...), installed in the install phase
 #   KERNEL_OPTIONS="a=b c"    words added to the kernel command line (the T2 Mac options, say)
 #   LUKS_DEV=/dev/Z           TARGET=disk with an encrypted root: the LUKS2 partition the caller opened as ROOT_DEV (/dev/mapper/NAME).
@@ -71,7 +71,7 @@ TRY_PKG_URL=${TRY_PKG_URL:-https://downloads.ortussolutions.com/ortussolutions/b
 ASAHI_REPO=${ASAHI_REPO:-https://github.com/asahi-alarm/asahi-alarm/releases/download/\$arch}; ASAHI_KEY=${ASAHI_KEY:-12CE6799A94A3F1B5DDFFE88F576553597FB8FEB}
 # what the Mac image adds to the base system: the Asahi kernel and boot chain (m1n1, U-Boot), firmware, audio and the Apple GPU
 MAC_PKGS=(linux-asahi m1n1 uboot-asahi asahi-meta asahi-scripts asahi-alarm-keyring asahi-fwextract speakersafetyd asahi-audio alsa-ucm-conf-asahi mesa vulkan-asahi)
-if [[ -z "$SIZE" ]]; then if [[ "$EDITION" == mac ]]; then SIZE=16G; else SIZE=48G; fi; fi
+SIZE=${SIZE:-48G}
 # what differs between the two CPUs: where packages come from, the kernel package and file, the keyring and the UEFI loader
 case "$ARCH" in
 	x86_64) MIRROR="https://archive.archlinux.org/repos/$SNAP/\$repo/os/\$arch"; KERNEL=linux; KERNEL_FILE=vmlinuz-linux; KEYRING=archlinux; EFI_FILE=BOOTX64.EFI ;;
