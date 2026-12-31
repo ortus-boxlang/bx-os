@@ -1,6 +1,6 @@
 ---
 title: Troubleshooting
-order: 6
+order: 7
 summary: Doctors that print a fix for each problem.
 ---
 

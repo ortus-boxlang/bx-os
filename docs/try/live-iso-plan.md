@@ -76,6 +76,7 @@ The factory refactor behind it:
 - Gaps: no Touch ID, external displays over USB-C still in progress.
 - Limine on Apple Silicon is untested; GRUB is the default there.
 - Route proposed (not decided): BxOS for Apple Silicon as a layer on asahi-alarm, with our own installer data and a BxOS aarch64 image, GRUB kept, encryption as a later step. A separate project from the x86_64 ISO. Hardware to test on is needed.
+- Decided (2026-12-31): BxOS installs on Asahi Alarm with the any-machine installer, GRUB kept. A BxOS entry in Asahi's own installer and encryption are later steps. See [Install on an Apple Silicon Mac](../start/apple-silicon.md).
 
 ## I0 findings (2026-12-26, PR 178)
 
