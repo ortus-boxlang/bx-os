@@ -20,7 +20,7 @@ flowchart LR
 The diagram shows the two kinds of updates: BxOS itself, verified by signature, and the system, protected by a snapshot.
 
 ::: card title="Updates and channels" href="updates.md"
-Stable and beta, update checks, notifications and system updates.
+Stable and snapshot, update checks, notifications and system updates.
 :::
 
 ::: card title="Security" href="security.md"

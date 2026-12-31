@@ -32,7 +32,7 @@ After a machine is created it is an ordinary Arch system: `bxos update` moves it
 | --- | --- |
 | Architecture | `x86_64`, `aarch64` |
 | Snapshot | `2026-12-01` (its lock file) |
-| BxOS | The release and channel to install (`stable`, `beta`) |
+| BxOS | The release and channel to install (`stable`, `snapshot`) |
 | Answers | The wizard's defaults: the catalog's `default` tier |
 | Disk size | 64 GiB, sparse (it grows to that on the host only as it fills) |
 
@@ -63,7 +63,7 @@ With no settings the Try image is built exactly as before. `tests/factory-target
 
 - Arch Linux ARM plus the Asahi Alarm repository (its key pinned), kernel `linux-asahi`, the full `bxos init --defaults`, no GRUB.
 - Boot: m1n1, U-Boot, then Limine at `EFI/BOOT/BOOTAA64.EFI` on a 4 GiB ESP at `/boot`, then the kernel. `update-m1n1` keeps `m1n1/boot.bin` current.
-- Output in `$OUT/mac/`: `bxos-mac-CHANNEL-VERSION.zip` (`esp/` and a shrunk `root.img`), `installer_data.json`, and the records `IMAGE`, `PACKAGES` and `BUILD`. The build fails a release check (wrong Limine, missing kernel or m1n1, GRUB, build secrets, an encrypted root, versions that disagree).
+- Output in `$OUT/mac/`: `bxos-mac-VERSION.zip` (`esp/` and a shrunk `root.img`), `installer_data.json`, and the records `IMAGE`, `PACKAGES` and `BUILD`. The build fails a release check (wrong Limine, missing kernel or m1n1, GRUB, build secrets, an encrypted root, versions that disagree).
 - On the first boot `bxos-mac-first-boot.service` grows the root into the space the installer gave it, keeping the last 32 MiB free for disk encryption, and makes the Mac's own pacman keyring.
 
 ## Disk layout
@@ -119,7 +119,7 @@ https://downloads.ortussolutions.com/ortussolutions/bxos/try/images/
 ├── 1.0.0/                  a release (stable), never replaced
 │   ├── bxos-try-1.0.0-x86_64.img.zst (.sig, .json)
 │   └── bxos-try-1.0.0-aarch64.img.zst (.sig, .json)
-├── 1.1.0-snapshot/         the current snapshot (beta), replaced by the next one
+├── 1.1.0-snapshot/         the current snapshot (snapshot channel), replaced by the next one
 ├── latest.json          the current image per architecture and channel
 └── snapshots/2026-12-01/  the month's package copy and lock files
 ```
@@ -129,8 +129,8 @@ The app reads `latest.json` when it creates a new machine. Existing machines nev
 ## Schedule
 
 - **Release:** when BxOS CI succeeds on `main`, the images are built from that run and published to the `stable` channel.
-- **Nightly:** at 04:17 UTC, a snapshot image when `development` moved since the beta image (`try/factory/plan.sh` compares the commits), published to `beta`.
-- **Monthly:** on the 1st, a snapshot image on that month's Arch snapshot, always, published to `beta`.
+- **Nightly:** at 04:17 UTC, a snapshot image when `development` moved since the snapshot image (`try/factory/plan.sh` compares the commits), published to `snapshot`.
+- **Monthly:** on the 1st, a snapshot image on that month's Arch snapshot, always, published to `snapshot`.
 - **On demand:** a manual run from the Actions tab, from the newest development run or a chosen CI run.
 
 ## Open points

@@ -117,14 +117,14 @@ One version for everything: `box.json` holds the base version (`1.0.0`), the sam
 
 | What you do | Version | What ships |
 |---|---|---|
-| Push to `development` | `1.0.0-snapshot+BUILD` | The `beta` channel, and a rolling `snapshot` GitHub prerelease. |
+| Push to `development` | `1.0.0-snapshot+BUILD` | The `snapshot` channel, and a rolling `snapshot` GitHub prerelease. |
 | Merge `development` into `main` | `1.0.0+BUILD` | The `stable` channel, tag `v1.0.0`, a GitHub release with the CHANGELOG notes, and the stable Try images. |
 
 BUILD is the CI run number. After a release, CI moves `development` to the next minor (`1.1.0`) and keeps any notes merged meanwhile under Unreleased. For a patch release, set `box.json` to `1.0.1` on `development` by hand, then merge to `main`.
 
 ```mermaid
 flowchart LR
-  D["push to development"] --> S["1.0.0-snapshot+BUILD, beta"]
+  D["push to development"] --> S["1.0.0-snapshot+BUILD, snapshot channel"]
   M["merge to main"] --> R["1.0.0, stable, tag v1.0.0"]
   R --> N["development bumped to 1.1.0"]
   R --> T["stable Try images 1.0.0"]
@@ -150,8 +150,8 @@ Every build says exactly which one it is, so a running program or VM can be matc
 
 | When | Image | Channel |
 |---|---|---|
-| Nightly, 04:17 UTC, when `development` moved since the beta image | `1.0.0-snapshot`, replaces the last one | `beta` |
-| The 1st of each month (a new Arch snapshot) | `1.0.0-snapshot` | `beta` |
+| Nightly, 04:17 UTC, when `development` moved since the snapshot image | `1.0.0-snapshot`, replaces the last one | `snapshot` |
+| The 1st of each month (a new Arch snapshot) | `1.0.0-snapshot` | `snapshot` |
 | By hand (Actions tab) | the chosen run's version | from that version |
 | A release (BxOS CI succeeded on `main`) | `1.0.0` | `stable` |
 
@@ -161,7 +161,7 @@ Every build says exactly which one it is, so a running program or VM can be matc
 
 | When | ISO | Channel |
 |---|---|---|
-| Nightly, 05:17 UTC, when `development` moved since the beta ISO | `1.0.0-snapshot`, replaces the last one | `beta` |
+| Nightly, 05:17 UTC, when `development` moved since the snapshot ISO | `1.0.0-snapshot`, replaces the last one | `snapshot` |
 | By hand (Actions tab) | the chosen run's version | from that version |
 | A release (BxOS CI succeeded on `main`) | `1.0.0` | `stable` |
 

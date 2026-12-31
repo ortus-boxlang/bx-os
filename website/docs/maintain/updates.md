@@ -1,7 +1,7 @@
 ---
 title: Updates and channels
 order: 1
-summary: Stable and beta channels, update checks, notifications, and system updates.
+summary: Stable and snapshot channels, update checks, notifications, and system updates.
 ---
 
 # Updates and channels
@@ -18,11 +18,11 @@ bxos system update --yes       # snapshot first, then the system packages
 bxos update all --yes          # everything in one step: snapshot, packages, then BxOS
 ```
 
-The channel you installed from is remembered (`bxos update channel` shows and changes it). Until the first stable release the default is **beta**; a stable build is signed, a beta build is checked by SHA-256.
+The channel you installed from is remembered (`bxos update channel` shows and changes it). Until the first stable release the default is **snapshot**; a stable build is signed, a snapshot build is checked by SHA-256.
 
 ```mermaid
 flowchart LR
-  A["Channel: stable or beta"] --> B["Version info and checksums"]
+  A["Channel: stable or snapshot"] --> B["Version info and checksums"]
   B --> C["bxos update check"]
   C -->|"exit 10"| D["bxos update apply"]
   D --> E["Verify signature and SHA-256"]
@@ -39,11 +39,11 @@ The diagram shows the flows: BxOS updates itself from its channel after verifyin
 | Channel | What it is |
 |---|---|
 | `stable` | Tagged releases |
-| `beta` | The bleeding edge: a build of every push to `development` |
+| `snapshot` | The bleeding edge: a build of every push to `development` |
 
 ```bash
 bxos update channel            # show
-bxos update channel beta       # switch
+bxos update channel snapshot       # switch
 ```
 
 Both are also in the control center (Settings, Updates).
@@ -55,9 +55,9 @@ bxos update check              # exit 10 means an update is available
 bxos update apply --yes        # download, verify, replace atomically
 ```
 
-On the stable channel the release information is signed (Ed25519) and the binary's SHA-256 is checked against it; a bad signature or checksum changes nothing. The beta channel is checked by SHA-256 only.
+On the stable channel the release information is signed (Ed25519) and the binary's SHA-256 is checked against it; a bad signature or checksum changes nothing. The snapshot channel is checked by SHA-256 only.
 
-`bxos update check` looks at two parts: the program, and the images and wallpapers (the install bundle: brand images, icon sets, wallpapers). `update apply` updates both; `--only=binary` or `--only=assets` picks one. The check shows the download size of the images before anything is fetched. The images are checked against the release's signed hash; a beta build is checked by SHA-256 only. If you installed with `setup-local.sh` the images came from your checkout, so `update check` never offers a release bundle over them (the program is still checked). MatchBox (the toolchain) is not touched; move it with `mvm update`, or run the installer again with `--snapshot` or `--matchbox-branch REF` (see [getting started](../start/install.md#which-matchbox)).
+`bxos update check` looks at two parts: the program, and the images and wallpapers (the install bundle: brand images, icon sets, wallpapers). `update apply` updates both; `--only=binary` or `--only=assets` picks one. The check shows the download size of the images before anything is fetched. The images are checked against the release's signed hash; a snapshot build is checked by SHA-256 only. If you installed with `setup-local.sh` the images came from your checkout, so `update check` never offers a release bundle over them (the program is still checked). MatchBox (the toolchain) is not touched; move it with `mvm update`, or run the installer again with `--snapshot` or `--matchbox-branch REF` (see [getting started](../start/install.md#which-matchbox)).
 
 ## Roll back BxOS
 
