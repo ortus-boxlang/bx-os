@@ -8,4 +8,10 @@ Needs data the capture desktop does not have yet (installed bx-agents, models, s
 
 Done with `bxos tui PAGE --demo`: the Control Center page pictures (accessibility, ai, ai-boxlang, android, boxy, apps, dashboard, maven, look-fonts, modules, privacy, servers, tasks, themes). Not yet: the interaction variants (ai-page-agents-row, ai-page-answer, ai-page-model, ai-page-pick, ai-page-plan, ai-page-search) and the tui clips.
 
-Needs a Hyprland and Noctalia session: panels, launcher, menu, keys viewer, wizard, boot splash, login screen, notifications, wallpaper and theme pictures, and the clips.
+## Panels
+
+`scripts/capture-panels.sh` opens each Noctalia panel (`noctalia msg panel-toggle ID`), takes it with `grim`, and crops to what changed against the desktop. It needs a running Noctalia session. In the cloud capture desktop that is Sway on the headless backend (`WLR_BACKENDS=headless WLR_RENDERER=pixman`) with the BxOS config from `bxos setup hyprland` and `bootstrap/install.sh bundle`. Hyprland itself does not start there (no GPU or DRM), so panels that read Hyprland (Display, Force Quit) show an error and are not captured. Noctalia locks the screen after a few minutes idle: restart the session before a run.
+
+Done: quick-tiles, clock-clocks, notifications, notification-center, launcher-search, launcher-clipboard, menu-panel-root, keys-viewer-all, emoji-picker, panel-agents, panel-theme-switcher, security-overview, wizard-welcome. These are empty states (no clipboard, notifications, agents or media on the capture desktop).
+
+Not yet: capture-panel (cropped at the bottom), displays-screens and force-quit (need Hyprland), media-big and media-mini (need a player), panel-window-system, every other panel, the boot splash, the login screen and the clips.
