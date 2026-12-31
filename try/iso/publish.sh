@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Decides which live ISOs a nightly or release run publishes (.github/workflows/iso.yml, website/docs/try/live-iso-plan.md, I7-5) and lays them
 # out for S3 (ortussolutions/bxos/iso): VERSION/bxos-VERSION-ARCH.iso, its .sha256, its manifest (.json) and the install reports, plus
-# latest.json, which names the newest ISO of each CPU on each channel (beta: X.Y.Z-snapshot, stable: X.Y.Z).
+# latest.json, which names the newest ISO of each CPU on each channel (snapshot: X.Y.Z-snapshot, stable: X.Y.Z).
 #
 # The rule (decided 2026-12-28): an ISO is published only when every install scenario passed on it. The one exception: until an aarch64
 # install has passed once (no published aarch64 manifest says "install": "pass"), the aarch64 ISO is published anyway, marked
@@ -64,7 +64,7 @@ manifest() {
 }
 
 # latest_with LATEST CHANNEL ARCH MANIFEST URL: LATEST with CHANNEL.ARCH set to MANIFEST plus its url (the other entries kept)
-latest_with() { jq --arg c "$2" --arg a "$3" --argjson m "$4" --arg u "$5" '.[$c] = ((.[$c] // {}) + {($a): ($m + {url: $u})})' "$1"; }
+latest_with() { jq --arg c "$2" --arg a "$3" --argjson m "$4" --arg u "$5" 'del(.beta) | .[$c] = ((.[$c] // {}) + {($a): ($m + {url: $u})})' "$1"; }
 
 [[ "${PUBLISH_LIB:-0}" == 1 ]] && return 0
 
@@ -73,7 +73,7 @@ results=$1; out=$2
 [[ -f "$SETS" ]] || { echo "publish: no scenario sets at $SETS" >&2; exit 2; }
 for v in IMAGE CHANNEL SNAP REVISION BASE; do [[ -n "${!v:-}" ]] || { echo "publish: $v is not set" >&2; exit 2; }; done
 BUILD=${BUILD:-}; BUILT=${BUILT:-}; BXOS=${BXOS:-}; CI_RUN=${CI_RUN:-}
-[[ "$CHANNEL" == beta || "$CHANNEL" == stable ]] || { echo "publish: CHANNEL must be beta or stable, not $CHANNEL" >&2; exit 2; }
+[[ "$CHANNEL" == snapshot || "$CHANNEL" == stable ]] || { echo "publish: CHANNEL must be snapshot or stable, not $CHANNEL" >&2; exit 2; }
 mkdir -p "$out/$IMAGE"
 latest="$out/latest.json"
 if [[ -n "${LATEST:-}" ]]; then cp "$LATEST" "$latest"; else curl -fsSL "$BASE/latest.json" -o "$latest" 2>/dev/null || echo '{}' > "$latest"; fi

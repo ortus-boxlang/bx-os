@@ -5,7 +5,7 @@
 #   mac-package.sh check ROOT ESP          the release checks on a finished system (ROOT, its ESP mounted or copied at ESP). Every
 #                                          failed check is printed; exit 1 when any failed. Needs ROOT_UUID and ESP_UUID (blkid's
 #                                          values) and PACKAGES (name version repository lines)
-#   mac-package.sh pack ESP ROOTIMG OUT    the package: OUT/bxos-mac-CHANNEL-IMAGE.zip (esp/ and root.img), installer_data.json, IMAGE,
+#   mac-package.sh pack ESP ROOTIMG OUT    the package: OUT/bxos-mac-IMAGE.zip (esp/ and root.img), installer_data.json, IMAGE,
 #                                          PACKAGES and BUILD. Needs IMAGE, CHANNEL, ESP_UUID and PACKAGES; COMMIT and BUILT optional
 set -euo pipefail
 KERNEL_FILE=vmlinuz-linux-asahi; INITRAMFS_FILE=initramfs-linux-asahi.img; EFI_FILE=BOOTAA64.EFI
@@ -78,13 +78,13 @@ pack() {
 	local esp=$1 rootimg=$2 out=$3 zip vol bytes stage
 	[[ -d "$esp" && -s "$rootimg" ]] || { echo "pack: ESP must be a folder and ROOTIMG a file" >&2; return 2; }
 	[[ "${IMAGE:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-snapshot)?$ ]] || { echo "pack: IMAGE must look like 1.0.0 or 1.0.0-snapshot" >&2; return 2; }
-	[[ "${CHANNEL:-}" =~ ^(beta|stable)$ ]] || { echo "pack: CHANNEL must be beta or stable" >&2; return 2; }
+	[[ "${CHANNEL:-}" =~ ^(snapshot|stable)$ ]] || { echo "pack: CHANNEL must be snapshot or stable" >&2; return 2; }
 	[[ "${ESP_UUID:-}" =~ ^[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}$ ]] || { echo "pack: ESP_UUID must be a FAT serial like 1A2B-3C4D" >&2; return 2; }
 	[[ -s "${PACKAGES:-}" ]] || { echo "pack: PACKAGES is needed" >&2; return 2; }
 	[[ -z "${COMMIT:-}" || "$COMMIT" =~ ^[0-9a-f]{7,40}$ ]] || { echo "pack: COMMIT must be a git commit id" >&2; return 2; }
 	[[ -n "$(pkg_version linux-asahi)" && -n "$(pkg_version m1n1)" ]] || { echo "pack: PACKAGES has no linux-asahi or m1n1" >&2; return 2; }
 	mkdir -p "$out"
-	zip="bxos-mac-$CHANNEL-$IMAGE.zip"
+	zip="bxos-mac-$IMAGE.zip"
 	# Asahi's installer formats the ESP with this serial (volume_id), so fstab finds it on the Mac
 	vol="0x$(tr -d '-' <<<"$ESP_UUID" | tr 'A-F' 'a-f')"
 	bytes=$(stat -c %s "$rootimg")

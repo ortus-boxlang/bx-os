@@ -22,7 +22,7 @@ Docs: <https://bxos.ai/docs/> (the site is built with bxSites from `website/`; t
 curl -fsSL https://downloads.ortussolutions.com/ortussolutions/bxos/install.sh | bash
 ```
 
-It shows the plan, asks once, installs, puts `bxos` on your `PATH`, and starts the wizard. Until the first stable release it installs the beta channel (checked by SHA-256); stable releases are signed (Ed25519) and checked before anything is installed.
+It shows the plan, asks once, installs, puts `bxos` on your `PATH`, and starts the wizard. Until the first stable release it installs the snapshot channel (checked by SHA-256); stable releases are signed (Ed25519) and checked before anything is installed.
 
 Unattended, with saved answers:
 
@@ -30,7 +30,7 @@ Unattended, with saved answers:
 curl -fsSL https://downloads.ortussolutions.com/ortussolutions/bxos/install.sh | bash -s -- --yes --answers answers.json
 ```
 
-The installer uses the beta channel until the first stable release is tagged (then `--channel stable` is the signed one). `bxos update` follows the channel you installed from. Update later with `bxos update apply --yes`.
+The installer uses the snapshot channel until the first stable release is tagged (then `--channel stable` is the signed one). `bxos update` follows the channel you installed from. Update later with `bxos update apply --yes`.
 
 Testing a branch (unsigned, for developers: it builds whatever that branch holds; it needs `--yes` or the typed word `unsigned`):
 

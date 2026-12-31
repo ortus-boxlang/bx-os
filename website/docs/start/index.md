@@ -33,5 +33,5 @@ What you got and six things to try.
 
 ## Also in this section
 
-- [Install options](install-advanced.md): unattended, beta channel, MatchBox choices, testing a branch.
+- [Install options](install-advanced.md): unattended, snapshot channel, MatchBox choices, testing a branch.
 - [Troubleshooting](troubleshooting.md): doctors that print a fix for each problem.

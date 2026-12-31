@@ -9,7 +9,7 @@ permissions:
   contents: read
 # One group per branch or pull request, one run at a time: a new push cancels the older run of the same pull request or branch, so a
 # development snapshot never waits for an outdated one (the newer run publishes again). A release (a push to main) is never cancelled.
-# Releases (website/docs/developer/release-and-docs.md): development builds X.Y.Z-snapshot+BUILD for the beta channel; a merge to main releases X.Y.Z on the stable
+# Releases (website/docs/developer/release-and-docs.md): development builds X.Y.Z-snapshot+BUILD for the snapshot channel; a merge to main releases X.Y.Z on the stable
 # channel, tags vX.Y.Z, makes the GitHub release, then moves development to the next minor (job 10).
 concurrency:
   group: bxos-ci-${{ github.ref }}
@@ -640,7 +640,7 @@ jobs:
           useradd -m tester
           su tester -c "bxos setup hyprland --dry-run"
   publish:
-    name: 6 - Publish BxOS to S3 (beta from development, stable from main)
+    name: 6 - Publish BxOS to S3 (snapshot from development, stable from main)
     if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/development' || github.ref == 'refs/heads/main')
     needs: [version, native, native-arm, arch-real]
     runs-on: ubuntu-latest
@@ -656,7 +656,7 @@ jobs:
         with:
           name: bxos-linux-aarch64
           path: dist-arm
-      - name: Lay out the S3 folders (channels stable and beta, snapshots, the one-line installer)
+      - name: Lay out the S3 folders (channels stable and snapshot, numbered snapshots, the one-line installer)
         run: |
           set -euo pipefail
           CHANNEL="${{ needs.version.outputs.channel }}"; VERSION="${{ needs.version.outputs.version }}"
@@ -675,7 +675,7 @@ jobs:
             printf 'version=%s\ncommit=%s\nsha256=%s\nsha256_x86_64=%s\nsha256_aarch64=%s\nbootstrap_sha256=%s\nbootstrap_size=%s\nchannel=%s\nbuildId=%s\nbuiltAt=%s\n' "$BUILD" "${GITHUB_SHA::7}" "$sum" "$sum" "$asum" "$bsum" "$bsize" "$CHANNEL" "$BUILD_ID" "$BUILT" > "$1/version-latest.properties"
           }
           layout "build/s3/$CHANNEL"
-          if [[ "$CHANNEL" == beta ]]; then layout "build/s3/snapshots/${VERSION}-${GITHUB_SHA::7}"; else layout "build/s3/releases/${VERSION}"; fi
+          if [[ "$CHANNEL" == snapshot ]]; then layout "build/s3/snapshots/${VERSION}-${GITHUB_SHA::7}"; else layout "build/s3/releases/${VERSION}"; fi
           cp bootstrap/web-install.sh build/s3/install.sh
           # the theme wallpapers, shared by every channel: bxos fetches a missing one and checks it against the SHA-256 it carries
           mkdir -p build/s3/wallpapers && cp -a assets/wallpapers/. build/s3/wallpapers/
@@ -686,12 +686,12 @@ jobs:
         run: |
           set -euo pipefail
           if [[ -z "${SIGNING_KEY:-}" || ! -f src/resources/keys/release.pub ]]; then
-            # a stable release (from main) is the signed one: never publish it without the key. Beta may go out unsigned, with a loud warning.
+            # a stable release (from main) is the signed one: never publish it without the key. Snapshot may go out unsigned, with a loud warning.
             if [[ "$GITHUB_REF" == refs/heads/main ]]; then
               echo "::error::BXOS_SIGNING_KEY (a repository or organization secret shared with this repository) or src/resources/keys/release.pub is missing: a stable release is never published unsigned"
               exit 1
             fi
-            echo "::warning::BXOS_SIGNING_KEY or src/resources/keys/release.pub is missing: publishing the beta channel UNSIGNED (clients without a key check SHA-256 only; clients with a key refuse it)"
+            echo "::warning::BXOS_SIGNING_KEY or src/resources/keys/release.pub is missing: publishing the snapshot channel UNSIGNED (clients without a key check SHA-256 only; clients with a key refuse it)"
             exit 0
           fi
           umask 077
@@ -1179,7 +1179,7 @@ jobs:
         if: env.SNAPSHOT == 'true'
         run: |
           head="$(git ls-remote origin refs/heads/development | cut -f1)"
-          # a newer push builds its own snapshot: leave the GitHub snapshot to it (S3 beta already took this build)
+          # a newer push builds its own snapshot: leave the GitHub snapshot to it (S3 snapshot already took this build)
           if [[ "$head" != "$GITHUB_SHA" ]]; then echo "::notice::A newer development commit supersedes this snapshot"; echo "SUPERSEDED=true" >> "$GITHUB_ENV"; fi
       - name: Snapshot notes, and move the snapshot tag to this commit
         if: env.SNAPSHOT == 'true' && env.SUPERSEDED != 'true'
@@ -1187,7 +1187,7 @@ jobs:
           set -euo pipefail
           printf '%s\n' "Snapshot $BUILD_VERSION" "Revision: $GITHUB_SHA" '' \
             'bxos-linux-x86_64 and bxos-linux-aarch64 are the programs; SHA256SUMS and version.json describe this build.' \
-            'The beta channel (bxos update) serves the same build.' > release_notes.md
+            'The snapshot channel (bxos update) serves the same build.' > release_notes.md
           if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/snapshot" >/dev/null 2>&1; then
             gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/snapshot" -f sha="$GITHUB_SHA" -F force=true >/dev/null
           else

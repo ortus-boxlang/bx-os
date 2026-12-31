@@ -6,17 +6,17 @@ summary: Unattended installs, channels, which MatchBox to use and how to test a 
 
 # Install options
 
-The [normal install](install.md) is one command. This page is for when you need more: no one at the keyboard, the beta channel, a specific MatchBox, or a branch you want to test.
+The [normal install](install.md) is one command. This page is for when you need more: no one at the keyboard, the snapshot channel, a specific MatchBox, or a branch you want to test.
 
 ```mermaid
 flowchart TD
     A["Which install do you need?"] --> B["Normal"]
     A --> C["Unattended"]
-    A --> D["Beta channel"]
+    A --> D["Snapshot channel"]
     A --> E["Test a branch"]
     B --> B1["curl ... | bash"]
     C --> C1["--yes --answers answers.json"]
-    D --> D1["--channel beta"]
+    D --> D1["--channel snapshot"]
     E --> E1["--source github:OWNER/REPO@REF"]
 ```
 
@@ -26,7 +26,7 @@ flowchart TD
 curl -fsSL {{ installUrl }} | bash -s -- --yes --answers answers.json
 ```
 
-`--yes` never asks (it needs passwordless sudo). Without `--answers`, the wizard's default answers are applied. More options: `--channel stable|beta`, `--no-wizard`, `--dry-run`, `--source`, `--snapshot` and `--matchbox-branch` (below).
+`--yes` never asks (it needs passwordless sudo). Without `--answers`, the wizard's default answers are applied. More options: `--channel stable|snapshot`, `--no-wizard`, `--dry-run`, `--source`, `--snapshot` and `--matchbox-branch` (below).
 
 ### Which MatchBox
 
@@ -60,10 +60,10 @@ curl -fsSL https://downloads.ortussolutions.com/ortussolutions/bxos/install.sh |
 
 | SPEC | Meaning |
 |---|---|
-| `stable` | The signed release. It exists once the first stable version is tagged; until then asking for it stops with a message that points at `beta` |
-| `beta` | The same as `--channel beta` |
+| `stable` | The signed release. It exists once the first stable version is tagged; until then asking for it stops with a message that points at `snapshot` |
+| `snapshot` | The same as `--channel snapshot` |
 | `github:OWNER/REPO@REF` | A branch, tag or commit of a GitHub repository. `github:@REF` and `github:REF` mean `ortus-boxlang/BxOS` |
 
 A GitHub source is **unsigned**: no release signature and no checksum from the BxOS downloads. The installer prints a warning, and continues only with `--yes` or after you type the word `unsigned` (without either it stops with exit 2 and changes nothing). It downloads `https://codeload.github.com/OWNER/REPO/tar.gz/REF` (public repositories; for a private one set `GITHUB_TOKEN` or `GH_TOKEN`, which is sent to GitHub only as a request header and never printed or logged), unpacks it, and runs that tree's own `bootstrap/install.sh` stages: packages, toolchains, the program built from the tree's `src/Main.bx` with a MatchBox that has the terminal UI (the `develop` branch unless you chose another, see above), the core apps, then the wizard from the freshly built program. `--dry-run` downloads and unpacks the tree, prints the commit and the tree's plan (including the MatchBox build), and installs nothing.
 
-The source (`github:OWNER/REPO@REF`) and the resolved commit are written to `~/.local/share/bxos/home/logs/install.log` and to `~/.local/share/bxos/install-source`. `bxos update` does not read them: it compares the program with the channel's release, so after a GitHub install `bxos update check` reports an update, and `bxos update apply --yes` replaces your build with the stable (or beta) one. Skip `update apply` while you test the branch.
+The source (`github:OWNER/REPO@REF`) and the resolved commit are written to `~/.local/share/bxos/home/logs/install.log` and to `~/.local/share/bxos/install-source`. `bxos update` does not read them: it compares the program with the channel's release, so after a GitHub install `bxos update check` reports an update, and `bxos update apply --yes` replaces your build with the stable (or snapshot) one. Skip `update apply` while you test the branch.

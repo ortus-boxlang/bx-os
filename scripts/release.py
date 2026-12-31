@@ -2,7 +2,7 @@
 """BxOS release versions, build metadata and next-release preparation (website/docs/developer/release-and-docs.md).
 
 The same flow as MatchBox's scripts/release.py: box.json holds the base version (1.0.0); development builds 1.0.0-snapshot+BUILD
-for the beta channel, a merge to main releases 1.0.0+BUILD on the stable channel with tag v1.0.0, then development moves to the
+for the snapshot channel, a merge to main releases 1.0.0+BUILD on the stable channel with tag v1.0.0, then development moves to the
 next minor (1.1.0). A patch release is a manual bump of box.json on development before merging to main.
 
   release.py metadata [--snapshot] --build-id N --revision SHA [--json FILE]   key=value lines for $GITHUB_OUTPUT
@@ -47,7 +47,7 @@ def metadata(root, snapshot, build_id, revision, now=None):
 		"build_date": (now or datetime.now(timezone.utc)).strftime("%Y-%m-%dT%H:%M:%SZ"),
 		"revision": revision,
 		"commit": revision[:7],
-		"channel": "beta" if snapshot else "stable",
+		"channel": "snapshot" if snapshot else "stable",
 		"tag": "snapshot" if snapshot else f"v{base}",
 		"next_version": f"{major}.{minor + 1}.0",
 	}

@@ -18,7 +18,7 @@ class ReleaseTest(unittest.TestCase):
 			snapshot = metadata(root, True, "412", "a" * 40, now)
 			self.assertEqual(snapshot["version"], "1.0.0-snapshot")
 			self.assertEqual(snapshot["build_version"], "1.0.0-snapshot+412")
-			self.assertEqual(snapshot["channel"], "beta")
+			self.assertEqual(snapshot["channel"], "snapshot")
 			self.assertEqual(snapshot["tag"], "snapshot")
 			self.assertEqual(snapshot["build_date"], "2026-12-21T04:17:00Z")
 			self.assertEqual(snapshot["commit"], "aaaaaaa")

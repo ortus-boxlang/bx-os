@@ -110,7 +110,7 @@ flowchart LR
   A --> Z2["zstd + manifest .json"]
   Z1 --> U["upload to S3<br/>try/images/VERSION/"]
   Z2 --> U
-  U --> L["latest.json<br/>beta or stable"]
+  U --> L["latest.json<br/>snapshot or stable"]
 ```
 
 The job takes `bxos` and the packages from a finished BxOS CI run, so it never rebuilds them. The image version is the BxOS version it ships: `1.0.0` from a release, `1.0.0-snapshot` from development.
