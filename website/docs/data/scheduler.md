@@ -52,6 +52,8 @@ bxos scheduler show backup-data     # its command, stats (runs, failures, succes
 
 `Enter` shows the task: its command, runs, failures, success rate, average time, the trend of its last 30 runs, recent runs and the last output. `r` runs it now, `p` pauses or resumes it, `g` pauses or resumes its group, `a` adds a task (name, when, command), `x` removes one of yours (the built-in ones can be paused, not removed).
 
+Timed tasks of [plugins](../customize/plugins.md) are listed too (`bxos scheduler list --group=plugins` shows only those). They belong to their plugin, so you cannot run, pause or remove them here; turn the plugin off instead.
+
 The **System panel** has a Tasks tab: whether the scheduler runs (with Install when it does not), a card for each failing task with its last output, Run again, Show and Pause, and the next runs. While a task is failing, the System icon in the bar has a red dot.
 
 `bxos doctor --dev` has a scheduler row, and the setup wizard offers to install the scheduler.

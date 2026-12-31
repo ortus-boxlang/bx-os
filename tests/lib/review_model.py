@@ -1,5 +1,5 @@
 """A fake local model for plugins-test.sh. Answers with the text in FOLDER/model-answer; the text CUT means an answer that was cut short.
-Writes its port to FOLDER/model-port and the last question to FOLDER/model-request. Usage: review_model.py FOLDER"""
+Writes its port to FOLDER/model-port and the last question to FOLDER/model-request, its path to model-path and its key to model-key. Usage: review_model.py FOLDER"""
 import http.server, json, pathlib, sys
 
 folder = pathlib.Path(sys.argv[1])
@@ -18,6 +18,8 @@ class Model(http.server.BaseHTTPRequestHandler):
 		self.reply({"status": "ok"})
 
 	def do_POST(self):
+		(folder / "model-path").write_text(self.path)
+		(folder / "model-key").write_text(self.headers.get("Authorization", ""))
 		(folder / "model-request").write_bytes(self.rfile.read(int(self.headers["Content-Length"])))
 		text = (folder / "model-answer").read_text().strip()
 		cut = text == "CUT"

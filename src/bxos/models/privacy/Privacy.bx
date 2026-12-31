@@ -337,6 +337,53 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
+	 * What each installed plugin contacts: the websites in its code and permissions, and what it really contacted through bxos:http.
+	 *
+	 * @return An array of { name, title, enabled, network: { hosts, unknown }, contacts, lines }.
+	 */
+	array function pluginRows() {
+		var registry = new bxos.models.plugins.PluginRegistry();
+		var reviews = new bxos.models.plugins.PluginReview();
+		var out = [];
+		var known = registry.all();
+		var names = structKeyArray( known );
+		names.sort( "text" );
+		for ( var name in names ) {
+			var row = { "name": name, "title": reviews.plain( known[ name ].title ?: name, 60 ), "enabled": known[ name ].enabled ?: false, "network": { "hosts": [], "unknown": false }, "contacts": registry.contacts( name ), "lines": [] };
+			try {
+				var checker = new bxos.models.plugins.PluginChecks( new bxos.models.plugins.PluginFolder( known[ name ].folder, variables.proc ) );
+				checker.run();
+				row.network = checker.network();
+				for ( var line in reviews.networkLines( row.network ) )
+					row.lines.append( trim( line ) );
+			} catch ( any e ) {
+				row.lines.append( "Its folder cannot be read, so this is not known." );
+			}
+			for ( var contact in row.contacts )
+				row.lines.append( ( contact.times ? "last contact with " : "blocked: " ) & reviews.plain( contact.host, 200 ) & " " & ago( contact.last ) & ( contact.times && contact.blocked ? ", also blocked " & contact.blocked & " times" : "" ) );
+			out.append( row );
+		}
+		return out;
+	}
+
+	/**
+	 * How long ago something was, in words.
+	 *
+	 * @param time Seconds since 1970.
+	 *
+	 * @return Such as "5 minutes ago".
+	 */
+	string function ago( required numeric time ) {
+		var seconds = max( 0, new bxos.util.Clock().nowEpoch() - arguments.time );
+		for ( var unit in [ [ 86400, "day" ], [ 3600, "hour" ], [ 60, "minute" ] ] ) {
+			var many = int( seconds / unit[ 1 ] );
+			if ( many > 0 )
+				return many & " " & unit[ 2 ] & ( many == 1 ? "" : "s" ) & " ago";
+		}
+		return "just now";
+	}
+
+	/**
 	 * Collects the privacy report for the agents that are installed.
 	 *
 	 * @return A struct { speech, server, agents, keys, mcp, data, telemetry, cloud_agents }: Boxy's speech setting, the local server, one row per agent, the stored key names, the MCP servers, the chat folders, the telemetry state of each agent and the number of agents that use the cloud.
@@ -397,6 +444,7 @@ class extends="bxos.core.BaseModel" {
 
 		}
 		return {
+			plugins     : pluginRows(),
 			speech      : speech,
 			server      : structKeyExists( srv, "error" ) ? { ready: false, note: srv.error } : { ready: true, address: srv.base, models: srv.models },
 			agents      : rows,
@@ -447,6 +495,17 @@ class extends="bxos.core.BaseModel" {
 			lines.append( pad( m.server, 26 ) & pad( m.agent, 26 ) & m.where );
 		if ( !r.mcp.len() )
 			lines.append( "none" );
+		lines.append( "" );
+		lines.append( pad( "Plugin", 26 ) & "Leaves this machine" );
+		for ( var plugin in r.plugins ) {
+			var isFirst = true;
+			for ( var place in plugin.lines ) {
+				lines.append( pad( isFirst ? plugin.title & ( plugin.enabled ? "" : " (off)" ) : "", 26 ) & place );
+				isFirst = false;
+			}
+		}
+		if ( !r.plugins.len() )
+			lines.append( "No plugins are installed." );
 		lines.append( "" );
 		if ( r.speech.enabled ) {
 			lines.append( pad( "Boxy's speech", 26 ) & ( r.speech.where == "this machine" ? "this machine" : "its answers are sent to " & r.speech.where ) );

@@ -98,6 +98,35 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
+	 * The file with the websites a plugin contacted through bxos:http.
+	 *
+	 * @param name The plugin's name.
+	 *
+	 * @return The path.
+	 */
+	function contactsFile( name ) {
+		return variables.env.state( "plugins/contacts/" & arguments.name & ".json" );
+	}
+
+	/**
+	 * The websites a plugin contacted through bxos:http.
+	 *
+	 * @param name The plugin's name.
+	 *
+	 * @return An array of { host, last (seconds since 1970), times, blocked }, the latest first.
+	 */
+	function contacts( name ) {
+		var known = variables.store.load( contactsFile( arguments.name ), {} );
+		var out = [];
+		for ( var host in isStruct( known ) ? structKeyArray( known ) : [] )
+			out.append( { "host": host, "last": val( known[ host ].last ?: 0 ), "times": val( known[ host ].times ?: 0 ), "blocked": val( known[ host ].blocked ?: 0 ) } );
+		out.sort( function( a, b ) {
+			return b.last - a.last;
+		} );
+		return out;
+	}
+
+	/**
 	 * Saves one plugin's entry.
 	 *
 	 * @param name The plugin's name.
@@ -120,7 +149,10 @@ class extends="bxos.core.BaseModel" {
 		write( known );
 		if ( fileExists( reviewFile( arguments.name ) ) )
 			fileDelete( reviewFile( arguments.name ) );
+		if ( fileExists( contactsFile( arguments.name ) ) )
+			fileDelete( contactsFile( arguments.name ) );
 		clearStopped( arguments.name );
+		saveAvailable( arguments.name );
 	}
 
 	/**
@@ -172,6 +204,38 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
+	 * The newer version of a plugin that the last look for updates found.
+	 *
+	 * @param name The plugin's name.
+	 *
+	 * @return { version, commit, time }, or an empty struct.
+	 */
+	function available( name ) {
+		var known = variables.store.load( variables.env.state( "plugins/available.json" ), {} );
+		return isStruct( known ) && structKeyExists( known, arguments.name ) ? known[ arguments.name ] : {};
+	}
+
+	/**
+	 * Remembers the newer version of a plugin, or forgets it when the plugin is up to date.
+	 *
+	 * @param name The plugin's name.
+	 * @param version The new version. Without a commit there is none.
+	 * @param commit Its git commit.
+	 */
+	function saveAvailable( name, version = "", commit = "" ) {
+		var path = variables.env.state( "plugins/available.json" );
+		var known = variables.store.load( path, {} );
+		if ( !isStruct( known ) )
+			known = {};
+		if ( !len( arguments.commit ) && !structKeyExists( known, arguments.name ) )
+			return;
+		structDelete( known, arguments.name );
+		if ( len( arguments.commit ) )
+			known[ arguments.name ] = { "version": arguments.version, "commit": arguments.commit, "time": dateTimeFormat( now(), "yyyy-MM-dd HH:mm" ) };
+		replaceFile( path, jsonSerialize( known ) );
+	}
+
+	/**
 	 * The file with the kept review of a plugin.
 	 *
 	 * @param name The plugin's name.
@@ -216,6 +280,57 @@ class extends="bxos.core.BaseModel" {
 		var script = new bxos.util.Res().text( "templates/events/bxos/plugins/fingerprint.sh" );
 		var result = variables.proc.exec( [ "sh", "-c", script, "sh", arguments.folder ], 30 );
 		return result.exitCode == 0 ? trim( result.output ) : "";
+	}
+
+	/**
+	 * The words of `bxos plugins run` for the short form `bxos NAME COMMAND`.
+	 *
+	 * @param words The words typed after bxos.
+	 *
+	 * @return The longer words, or an empty array when the first one is not a plugin that is on and has commands.
+	 */
+	function commandWords( words ) {
+		var entry = get( arguments.words[ 1 ] );
+		if ( structIsEmpty( entry ) || !directoryExists( ( entry.folder ?: "" ) & "/commands" ) || !isActive( arguments.words[ 1 ], entry ) )
+			return [];
+		var out = [ "plugins", "run" ];
+		for ( var word in arguments.words )
+			out.append( word );
+		return out;
+	}
+
+	/**
+	 * Tells whether BxOS may use what is in a plugin's folder: it is on, the service did not turn it off, and its files are the ones of the accepted
+	 * review. A linked folder of its author changes all the time and needs no review.
+	 *
+	 * @param name The plugin's name.
+	 * @param entry Its entry.
+	 *
+	 * @return True when it may.
+	 */
+	private function isActive( name, entry ) {
+		if ( !( arguments.entry.enabled ?: false ) || !len( arguments.entry.folder ?: "" ) || len( stoppedReason( arguments.name ) ) )
+			return false;
+		if ( arguments.entry.developed ?: false )
+			return true;
+		return len( arguments.entry.fingerprint ?: "" ) && fingerprint( arguments.entry.folder ) == arguments.entry.fingerprint;
+	}
+
+	/**
+	 * The plugins that are on, for what BxOS reads from their folders itself: menu rows and themes. One the service turned off, or whose files
+	 * changed since the review, is not among them.
+	 *
+	 * @return An array of { name, title, folder }, sorted by name.
+	 */
+	function active() {
+		var known = all();
+		var names = structKeyArray( known );
+		names.sort( "text" );
+		var out = [];
+		for ( var name in names )
+			if ( isActive( name, known[ name ] ) )
+				out.append( { name: name, title: len( known[ name ].title ?: "" ) ? known[ name ].title : name, folder: known[ name ].folder } );
+		return out;
 	}
 
 	/**

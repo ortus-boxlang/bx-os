@@ -1,5 +1,5 @@
 /**
- * One running plugin: its classes found by folder, everything injected, its views and its queues.
+ * One running plugin: its classes found by folder, everything injected, its views, commands and timed tasks, and its queues.
  *
  * PluginHost creates it. The author's classes never see it: they use what BaseView and the injected objects offer.
  */
@@ -30,6 +30,9 @@ class {
 		variables.configuration = "";
 		variables.secrets = {};
 		variables.reserved = [];
+		variables.commands = {};
+		variables.tasks = [];
+		variables.translations = "";
 		return this;
 	}
 
@@ -42,8 +45,10 @@ class {
 		variables.host.map( "/bxosplugins/" & variables.name, variables.folder );
 		variables.reserved = functionNames( new bxos.plugins.BaseView() );
 		if ( !fileExists( variables.folder & "/PluginConfig.bx" ) ) throw( type = "bxos.failed", message = "PluginConfig.bx is missing" );
+		variables.translations = new bxos.plugins.Translations( variables.folder & "/translations" );
 		variables.configuration = make( "PluginConfig" );
 		if ( !structKeyExists( variables.configuration, "$describe" ) ) throw( type = "bxos.failed", message = "PluginConfig.bx must extend bxos.plugins.BasePlugin" );
+		variables.configuration.$belongsTo( this );
 		var described = variables.configuration.$describe();
 		variables.queues = described.queues;
 		variables.listen = described.listen;
@@ -60,7 +65,37 @@ class {
 				variables.views[ key ] = { name: found, kind: kind == "widgets" ? "widget" : "panel", view: wire( one ), refreshed: getTickCount() };
 			}
 		}
+		for ( var command in classes( "commands" ) ) {
+			var about = describeCommand( command, make( "commands." & command ) );
+			variables.commands[ about.name ] = about;
+		}
 		variables.configuration.onLoad();
+		if ( fileExists( variables.folder & "/config/Scheduler.bx" ) ) prepareTasks();
+	}
+
+	/**
+	 * Reads config/Scheduler.bx.
+	 */
+	private function prepareTasks() {
+		var scheduler = make( "config.Scheduler" );
+		if ( !structKeyExists( scheduler, "$describe" ) || !structKeyExists( scheduler, "task" ) ) throw( type = "bxos.failed", message = "config/Scheduler.bx must extend bxos.plugins.BaseScheduler" );
+		wire( scheduler.$belongsTo( this ) );
+		var found = scheduler.$describe();
+		for ( var one in found ) {
+			one.prepare( milliseconds() );
+			// a wrong name shows when the plugin starts, not at night
+			findJob( one.getJob() );
+		}
+		variables.tasks = found;
+	}
+
+	/**
+	 * The time.
+	 *
+	 * @return Milliseconds since 1970.
+	 */
+	private function milliseconds() {
+		return createObject( "java", "java.lang.System" ).currentTimeMillis();
 	}
 
 	/**
@@ -73,7 +108,7 @@ class {
 	/**
 	 * The classes in one of the plugin's folders.
 	 *
-	 * @param kind widgets, panels, models, interceptors or handlers.
+	 * @param kind widgets, panels, models, interceptors, handlers or commands.
 	 *
 	 * @return An array of class names, sorted.
 	 */
@@ -137,7 +172,7 @@ class {
 	/**
 	 * Finds what an injection name stands for.
 	 *
-	 * @param wanted A model's class name, or bxos:setting:NAME, bxos:settings, bxos:events, bxos:log, bxos:storage or bxos:shell.
+	 * @param wanted A model's class name, or bxos:setting:NAME, bxos:settings, bxos:events, bxos:log, bxos:storage, bxos:http, bxos:shell or bxos:translations.
 	 *
 	 * @return The object or value.
 	 */
@@ -146,8 +181,10 @@ class {
 		switch ( arguments.wanted ) {
 			case "bxos:settings": return variables.settings;
 			case "bxos:events": return variables.host.events();
+			case "bxos:translations": return variables.translations;
 			case "bxos:log": return service( "log", () => new bxos.plugins.PluginLog( variables.name, ( text, level ) => variables.host.writeLine( variables.name, text, level ) ) );
 			case "bxos:storage": return service( "storage", () => new bxos.plugins.PluginStorage( variables.host.storageFolder( variables.name ) ) );
+			case "bxos:http": return service( "http", () => new bxos.plugins.PluginHttp( variables.manifest.permissions ?: [], variables.host.contactsFile( variables.name ), ( website, isBlocked ) => variables.host.onContact( variables.name, variables.manifest.title, website, isBlocked ) ) );
 			case "bxos:shell": return service( "shell", () => new bxos.plugins.PluginShell( variables.name, variables.manifest.title, variables.host.shell() ) );
 		}
 		if ( left( arguments.wanted, 5 ) == "bxos:" ) throw( type = "bxos.failed", message = "there is nothing called " & arguments.wanted & " to inject" );
@@ -292,11 +329,127 @@ class {
 	 */
 	function enqueue( queue, job, data = {} ) {
 		if ( !structKeyExists( variables.queues, arguments.queue ) ) throw( type = "bxos.failed", message = "PluginConfig.bx has no queue " & arguments.queue );
+		var found = findJob( arguments.job );
+		variables.host.enqueue( variables.name, arguments.queue, variables.queues[ arguments.queue ], () => invoke( found.target, found.method, data ), arguments.data );
+	}
+
+	/**
+	 * Finds the function a job names.
+	 *
+	 * @param job Model.function.
+	 *
+	 * @return { target, method }.
+	 */
+	private function findJob( job ) {
 		if ( listLen( arguments.job, "." ) != 2 ) throw( type = "bxos.failed", message = "a job is written as Model.function, not " & arguments.job );
 		var target = model( listFirst( arguments.job, "." ) );
 		var method = listLast( arguments.job, "." );
 		if ( !structKeyExists( target, method ) ) throw( type = "bxos.failed", message = listFirst( arguments.job, "." ) & " has no function " & method );
-		variables.host.enqueue( variables.name, arguments.queue, variables.queues[ arguments.queue ], () => invoke( target, method, data ), arguments.data );
+		return { target: target, method: method };
+	}
+
+	// ---- commands and timed tasks ----
+
+	/**
+	 * Reads what a command is called and takes.
+	 *
+	 * @param className Its class name.
+	 * @param object An instance.
+	 *
+	 * @return { name, className, summary, usage, parameters }.
+	 */
+	private function describeCommand( className, object ) {
+		if ( !structKeyExists( arguments.object, "$belongsTo" ) || !structKeyExists( arguments.object, "run" ) ) throw( type = "bxos.failed", message = "commands/" & arguments.className & ".bx must extend bxos.plugins.BaseCommand" );
+		var known = getMetadata( arguments.object );
+		var runs = ( known.functions ?: [] ).filter( ( one ) => compareNoCase( one.name, "run" ) == 0 );
+		if ( !runs.len() ) throw( type = "bxos.failed", message = "commands/" & arguments.className & ".bx has no function run()" );
+		var parameters = runs[ 1 ].parameters.map( ( one ) => ( { "name": one.name, "type": lCase( one.type ?: "any" ), "required": one.required ?: false } ) );
+		var name = lCase( reReplace( arguments.className, "([a-z0-9])([A-Z])", "\1-\2", "all" ) );
+		var usage = "bxos plugins run " & variables.name & " " & name;
+		for ( var one in parameters ) usage &= one.required ? " " & uCase( one.name ) : " [" & ( one.type == "boolean" ? "--" & one.name : uCase( one.name ) ) & "]";
+		return { "name": name, "className": arguments.className, "summary": runs[ 1 ].documentation?.hint ?: ( known.documentation?.hint ?: "" ), "usage": usage, "parameters": parameters };
+	}
+
+	/**
+	 * The commands as data.
+	 *
+	 * @return An array of { name, summary, usage }, sorted by name.
+	 */
+	function describeCommands() {
+		var names = structKeyArray( variables.commands );
+		names.sort( "text" );
+		return names.map( ( name ) => ( { "name": name, "summary": variables.commands[ name ].summary, "usage": variables.commands[ name ].usage } ) );
+	}
+
+	/**
+	 * Finds what a command must do with what the user typed. Nothing runs yet.
+	 *
+	 * @param wanted The command's name.
+	 * @param words The words after it.
+	 * @param options What was typed as --name=value, by name.
+	 *
+	 * @return A function that runs it and gives its result. Throws bxos.usage when the words do not fit.
+	 */
+	function command( wanted, words = [], options = {} ) {
+		if ( !structKeyExists( variables.commands, arguments.wanted ) ) throw( type = "bxos.usage", message = "the plugin " & variables.name & " has no command " & arguments.wanted & ( structIsEmpty( variables.commands ) ? "" : ". It has: " & describeCommands().map( ( one ) => one.name ).toList( ", " ) ) );
+		var about = variables.commands[ arguments.wanted ];
+		var given = {};
+		for ( var option in arguments.options ) {
+			var fitting = about.parameters.filter( ( one ) => compareNoCase( one.name, replace( option, "-", "", "all" ) ) == 0 );
+			if ( !fitting.len() ) throw( type = "bxos.usage", message = arguments.wanted & " does not take --" & option & ". Usage: " & about.usage );
+			given[ fitting[ 1 ].name ] = arguments.options[ option ];
+		}
+		var open = about.parameters.filter( ( one ) => !structKeyExists( given, one.name ) );
+		for ( var place = 1; place <= arguments.words.len(); place++ ) {
+			if ( place > open.len() ) throw( type = "bxos.usage", message = "too many words. Usage: " & about.usage );
+			// a last argument that is an array takes every word that is left
+			if ( open[ place ].type == "array" ) {
+				given[ open[ place ].name ] = arguments.words.slice( place );
+				break;
+			}
+			given[ open[ place ].name ] = arguments.words[ place ];
+		}
+		for ( var one in about.parameters ) {
+			if ( !structKeyExists( given, one.name ) ) {
+				if ( one.required ) throw( type = "bxos.usage", message = one.name & " is missing. Usage: " & about.usage );
+				continue;
+			}
+			var value = given[ one.name ];
+			if ( [ "numeric", "integer" ].contains( one.type ) && !isNumeric( value ) ) throw( type = "bxos.usage", message = one.name & " must be a number, not " & value );
+			if ( one.type == "boolean" && !isBoolean( value ) ) throw( type = "bxos.usage", message = one.name & " is true or false, not " & value );
+			if ( one.type == "array" && !isArray( value ) ) given[ one.name ] = [ value ];
+		}
+		return () => wire( make( "commands." & about.className ).$belongsTo( this ) ).run( argumentCollection = given );
+	}
+
+	/**
+	 * The timed tasks.
+	 *
+	 * @return An array of ScheduledTask.
+	 */
+	function getTasks() {
+		return variables.tasks;
+	}
+
+	/**
+	 * Runs the function of a timed task now.
+	 *
+	 * @param task The ScheduledTask.
+	 *
+	 * @return What the function gives.
+	 */
+	function runTask( task ) {
+		var found = findJob( arguments.task.getJob() );
+		return invoke( found.target, found.method, arguments.task.getData() );
+	}
+
+	/**
+	 * The texts in the user's language.
+	 *
+	 * @return The Translations.
+	 */
+	function getTranslations() {
+		return variables.translations;
 	}
 
 	// ---- what the host asks ----

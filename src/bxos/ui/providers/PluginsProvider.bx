@@ -1,0 +1,274 @@
+/**
+ * The Plugins page of the Control Center: every plugin of BxOS, whether it runs, what the review said and what it adds. It reads `plugins list` in this process and changes things through `bxos plugins` commands, each shown as a plan first: turning a plugin on or updating it shows the review as that plan.
+ * It is a provider for bxos.ui.pages.ListPage. A dangerous plugin cannot be turned on here; only `bxos plugins enable NAME --force --yes` can.
+ */
+class extends="bxos.ui.BaseUi" {
+
+	/**
+	 * The page id.
+	 *
+	 * @return "plugins".
+	 */
+	function id() {
+		return "plugins";
+	}
+
+	/**
+	 * The page title.
+	 *
+	 * @return "Plugins".
+	 */
+	function title() {
+		return "Plugins";
+	}
+
+	/**
+	 * The line under the title.
+	 *
+	 * @return The hint text.
+	 */
+	function hint() {
+		return "widgets, panels and commands from git repositories";
+	}
+
+	/**
+	 * What to say when there are no rows.
+	 *
+	 * @return The text.
+	 */
+	function emptyText() {
+		return "No plugins yet. Press a to add one from a git repository.";
+	}
+
+	/**
+	 * How many lines detail() may return.
+	 *
+	 * @return The number of lines.
+	 */
+	function detailLines() {
+		return 5;
+	}
+
+	/**
+	 * The table columns.
+	 *
+	 * @return An array of structs { key, label, w }; w 0 takes the rest of the width.
+	 */
+	function columns() {
+		return [ { key: "mark", label: "", w: 3 }, { key: "name", label: "plugin", w: 20 }, { key: "version", label: "version", w: 10 }, { key: "verdictText", label: "review", w: 14 }, { key: "addsText", label: "what it adds", w: 0 } ];
+	}
+
+	/**
+	 * The colour of a row.
+	 *
+	 * @param r The row struct.
+	 *
+	 * @return "error" for a stopped plugin, "warn" when a new version is ready, "ok" for one that runs, otherwise "dim".
+	 */
+	function style( r ) {
+		if ( r.kind == "updates" || r.isReady )
+			return "warn";
+		if ( r.state == "stopped" || r.state == "failed" )
+			return "error";
+		return r.state == "running" ? "ok" : "dim";
+	}
+
+	/**
+	 * The detail lines for a row: what it is, what it may use, its timed tasks and where it comes from.
+	 *
+	 * @param r The row struct.
+	 *
+	 * @return An array of lines.
+	 */
+	function detail( r ) {
+		if ( r.kind == "updates" )
+			return [ "u shows the review of each new version first. y then updates them.", "A new version that contacts a new website says so in the review." ];
+		var lines = [];
+		if ( len( r.error ) )
+			lines.append( ( r.state == "stopped" ? "Stopped: " : "Does not run: " ) & r.error );
+		else if ( r.isReady )
+			lines.append( r.available.version & " is ready. u shows its review." );
+		else if ( len( r.description ) )
+			lines.append( r.description );
+		lines.append( r.permissions.len() ? "may use " & r.permissions.toList( ", " ) : "asks for no permissions" );
+		for ( var task in r.tasks ) {
+			if ( lines.len() > 3 )
+				break;
+			var last = task.last ?: {};
+			lines.append( "timed task " & task.name & ", " & task.when & ( structIsEmpty( last ) ? ", has not run yet" : ( len( last.problem ?: "" ) ? ", failed: " & last.problem : ", last run ok" ) ) );
+		}
+		lines.append( "from " & ( r.developed ? r.folder : r.address ) );
+		return lines;
+	}
+
+	/**
+	 * The one-key actions of the page.
+	 *
+	 * @return An array of structs { key, label, run, alone }; each run takes the row and returns an intent, or an empty struct when the key does nothing there.
+	 */
+	function actions() {
+		var me = this;
+		return [
+			{
+				key  : "Space",
+				label: "on/off",
+				run  : function( r ) {
+					return me.switchIntent( r );
+				}
+			},
+			{
+				key  : "Enter",
+				label: "show",
+				run  : function( r ) {
+					return r.kind == "plugin" ? { action: "show", title: r.name, args: [ "plugins", "show", r.name ] } : { action: "cli", title: "Update plugins", args: [ "plugins", "update" ] };
+				}
+			},
+			{
+				key  : "s",
+				label: "settings",
+				run  : function( r ) {
+					return r.kind == "plugin" ? me.settingsIntent( r.name ) : {};
+				}
+			},
+			{
+				key  : "r",
+				label: "review",
+				run  : function( r ) {
+					return r.kind == "plugin" ? { action: "show", title: "Review of " & r.name, args: [ "plugins", "review", r.name ] } : {};
+				}
+			},
+			{
+				key  : "l",
+				label: "log",
+				run  : function( r ) {
+					return r.kind == "plugin" ? { action: "show", title: "Log of " & r.name, args: [ "plugins", "log", r.name ] } : {};
+				}
+			},
+			{
+				key  : "u",
+				label: "update",
+				run  : function( r ) {
+					return { action: "cli", title: r.kind == "plugin" ? "Update " & r.name : "Update plugins", args: r.kind == "plugin" ? [ "plugins", "update", r.name ] : [ "plugins", "update" ] };
+				}
+			},
+			{
+				key  : "a",
+				label: "add",
+				// it needs no row, so it works in an empty list too
+				alone: true,
+				run  : function( r ) {
+					return {
+						action: "ask",
+						title : "Add a plugin",
+						prompt: "owner/repository or a git address (it does not run yet)",
+						make  : function( address ) {
+							return { action: "cli", title: "Add " & address, args: [ "plugins", "add", address ] };
+						}
+					};
+				}
+			},
+			{
+				key  : "x",
+				label: "remove",
+				run  : function( r ) {
+					return r.kind == "plugin" ? { action: "cli", title: "Remove " & r.name, args: [ "plugins", "remove", r.name ] } : {};
+				}
+			}
+		];
+	}
+
+	/**
+	 * The intent that turns a plugin on (its plan is the review) or off.
+	 *
+	 * @param r The row struct.
+	 *
+	 * @return A "cli" intent, or an empty struct for the updates row.
+	 */
+	function switchIntent( r ) {
+		if ( r.kind != "plugin" )
+			return {};
+		var isOn = arrayFind( [ "running", "waiting", "failed" ], r.state ) > 0;
+		return { action: "cli", title: ( isOn ? "Turn off " : "Turn on " ) & r.name, args: [ "plugins", isOn ? "disable" : "enable", r.name ] };
+	}
+
+	/**
+	 * Asks for a setting and its value. An empty name shows all settings with their values.
+	 *
+	 * @param name The plugin's name.
+	 *
+	 * @return An "ask" intent.
+	 */
+	function settingsIntent( name ) {
+		var plugin = arguments.name;
+		return {
+			action: "ask",
+			title : "Settings of " & plugin,
+			prompt: "Setting to change (type list to see them all)",
+			make  : function( key ) {
+				if ( key == "list" )
+					return { action: "show", title: "Settings of " & plugin, args: [ "plugins", "settings", plugin ] };
+				return {
+					action: "ask",
+					title : "Settings of " & plugin,
+					prompt: "New value for " & key,
+					make  : function( value ) {
+						return { action: "cli", title: "Change " & key, args: [ "plugins", "settings", plugin, key, "--value=" & value ] };
+					}
+				};
+			}
+		};
+	}
+
+	/**
+	 * Builds the rows from the data of `plugins list` (pure, for tests). The first row says how many new versions are ready, when there are any.
+	 *
+	 * @param data The list data: plugins and running.
+	 *
+	 * @return An array of row structs.
+	 */
+	function rowsFrom( data ) {
+		var rows = [];
+		var ready = 0;
+		for ( var plugin in arguments.data.plugins ?: [] ) {
+			var r = duplicate( plugin );
+			r.kind = "plugin";
+			r.isReady = !structIsEmpty( plugin.available );
+			ready += r.isReady ? 1 : 0;
+			var isOff = r.state == "off" || r.state == "waiting";
+			r.mark = r.state == "stopped" || r.state == "failed" ? "✗" : ( r.isReady ? "↑" : ( isOff ? "○" : "●" ) );
+			r.verdictText = r.review == "dangerous" ? "dangerous" : ( len( r.verdict ) ? "Boxy: " & r.verdict : ( len( r.review ) ? r.review : ( r.developed ? "your folder" : "not reviewed" ) ) );
+			r.addsText = r.adds;
+			rows.append( r );
+		}
+		if ( ready )
+			rows.prepend( { kind: "updates", mark: "↑", name: "Update " & ready & ( ready == 1 ? " plugin" : " plugins" ), version: "", verdictText: "", addsText: "u shows the review first", state: "", isReady: true } );
+		return rows;
+	}
+
+	/**
+	 * Reads the rows of this page: made-up rows in demo mode, otherwise what the Plugins model lists.
+	 *
+	 * @param q Not used (the page has no search).
+	 *
+	 * @return An array of row structs.
+	 */
+	function load( q = "" ) {
+		if ( variables.demo )
+			return rowsFrom( demoData() );
+		return rowsFrom( new bxos.models.plugins.Plugins().list().data );
+	}
+
+	/**
+	 * Made-up plugins for the demo mode (screenshots and tests).
+	 *
+	 * @return A struct in the shape of the data of `plugins list`.
+	 */
+	function demoData() {
+		var one = function( name, version, state, adds, about ) {
+			var row = { name: name, title: name, version: version, state: state, adds: adds, description: "", error: "", folder: "", address: "https://github.com/example/bxos-" & name, developed: false, permissions: [], tasks: [], review: "fine", verdict: "yes", available: {} };
+			row.append( about );
+			return row;
+		};
+		return { running: true, plugins: [ one( "clipboard-sync", "2.0.0", "off", "answers to events", { review: "dangerous", verdict: "no" } ), one( "pomodoro", "0.9.1", "running", "widget, 2 commands, 1 task", { available: { version: "1.1.0", commit: "b" } } ), one( "radio", "0.3.0", "stopped", "widget", { error: "it failed 5 times in a minute. Last: no such station" } ), one( "todo", "1.1.0", "running", "widget, panel", {} ), one( "weather", "1.2.0", "running", "widget, panel, 1 task", { description: "The weather for one city on your bar.", permissions: [ "network:api.open-meteo.com" ], tasks: [ { name: "refresh", when: "every 30 minutes", last: { time: 1, problem: "" } } ] } ) ] };
+	}
+}

@@ -2,12 +2,16 @@
 // list | show NAME                          what is installed, whether it runs, what it contains
 // add ADDRESS [--yes]                       clones owner/repository or a git address; never runs its code
 // review NAME                               fixed checks and Boxy's opinion of exactly these files
+// checks [--ai=on|off] [--profile=NAME] [--yes]     whether Boxy reads the code of plugins, and with which model
 // enable NAME [--force] [--yes]             shows the review, then starts it; dangerous needs --force --yes
 // disable NAME | update [NAME] | remove NAME [--settings]     [--yes]
-// settings NAME [KEY] [VALUE] [--reset]     reads or changes a setting
+// update [NAME] --check                     only looks for new versions and remembers them, for the screens
+// log NAME [--lines=N]                      what a plugin wrote since the service started
+// settings NAME [KEY] [VALUE] [--reset]     reads or changes a setting; --reset without a key resets all but secrets
+// run NAME [COMMAND] [WORDS] [--name=value]     runs a command of a plugin; also as bxos NAME COMMAND when BxOS has no command of that name
 // new NAME | develop FOLDER | validate FOLDER     for authors, see PluginAuthor
 // Files: ~/.config/bxos/plugins.json (which are on), ~/.config/bxos/plugins/NAME.json (settings), ~/.local/share/bxos/plugins/NAME (the code),
-// ~/.local/state/bxos/plugins (reviews, what plugins keep, which ones the service turned off).
+// ~/.local/state/bxos/plugins (reviews, what plugins keep, which ones the service turned off, which new versions are ready).
 // Exit: 0 done, 2 usage or a plan without --yes, 4 the service is not running, 6 it failed, 8 blocked as dangerous.
 /**
  * The logic of `bxos plugins`. It never runs a plugin's code itself: the scheduler service does (templates/events/bxos/plugins/PluginHost.bx),
@@ -39,8 +43,8 @@ class extends="bxos.core.BaseModel" {
 	/**
 	 * Asks the service about plugins.
 	 *
-	 * @param action status, apply, restart, setting, reset or log.
-	 * @param more name, key, value and since where they are needed.
+	 * @param action status, apply, restart, run, setting, reset or log.
+	 * @param more name, key, value, since, command, words and options where they are needed.
 	 * @param wait Seconds to wait for the answer.
 	 *
 	 * @return { up, ok, error, ... }: up is false when the service does not run.
@@ -107,6 +111,8 @@ class extends="bxos.core.BaseModel" {
 			lines.append( left( name & repeatString( " ", 20 ), max( 20, len( name ) + 1 ) ) & left( row.state & repeatString( " ", 10 ), 10 ) & row.version & "  " & row.title );
 			if ( len( row.error ) )
 				lines.append( repeatString( " ", 20 ) & variables.reviews.plain( row.error, 300 ) );
+			if ( !structIsEmpty( row.available ) )
+				lines.append( repeatString( " ", 20 ) & row.available.version & " is ready: bxos plugins update " & name );
 		}
 		if ( !rows.len() )
 			lines = [ "No plugins are installed.", "Add one: bxos plugins add owner/repository", "Write one: bxos plugins new my-plugin" ];
@@ -122,10 +128,13 @@ class extends="bxos.core.BaseModel" {
 	 * @param entry Its entry in the registry.
 	 * @param answer What the service said.
 	 *
-	 * @return { name, title, version, description, state (running, off, stopped, failed or waiting), error, folder, address, commit, developed }.
+	 * @return { name, title, version, description, icon, state (running, off, stopped, failed or waiting), error, folder, address, commit, developed,
+	 *   adds (in words), permissions, tasks, commands, hasSettings, review (fine, careful, dangerous or empty), verdict (yes, no or empty),
+	 *   accepted (true when the user saw the review of exactly these files, made the way the setting asks for now), available: { version, commit } or empty }.
 	 */
 	private function describe( name, entry, answer ) {
-		var about = new bxos.models.plugins.PluginFolder( arguments.entry.folder, variables.runner ).manifest();
+		var folder = new bxos.models.plugins.PluginFolder( arguments.entry.folder, variables.runner );
+		var about = folder.manifest();
 		var status = statusOf( arguments.answer, arguments.name );
 		var stopped = variables.registry.stoppedReason( arguments.name );
 		var state = "off";
@@ -134,7 +143,54 @@ class extends="bxos.core.BaseModel" {
 			state = len( stopped ) ? "stopped" : ( structIsEmpty( status ) ? "waiting" : status.state );
 			error = len( stopped ) ? stopped : ( status.error ?: "" );
 		}
-		return { "name": arguments.name, "title": variables.reviews.plain( about.title ?: arguments.name, 100 ), "version": variables.reviews.plain( about.version ?: "", 40 ), "description": variables.reviews.plain( about.description ?: "", 300 ), "state": state, "error": error, "folder": arguments.entry.folder, "address": arguments.entry.address ?: "", "commit": arguments.entry.commit ?: "", "developed": arguments.entry.developed ?: false };
+		var isLinked = arguments.entry.developed ?: false;
+		var fingerprint = isLinked ? "" : variables.registry.fingerprint( arguments.entry.folder );
+		var kept = variables.registry.review( arguments.name, fingerprint );
+		var ready = variables.registry.available( arguments.name );
+		if ( isLinked || ( ready.commit ?: "" ) == ( arguments.entry.commit ?: "" ) )
+			ready = {};
+		return { "name": arguments.name, "title": variables.reviews.plain( about.title ?: arguments.name, 100 ), "version": variables.reviews.plain( about.version ?: "", 40 ), "description": variables.reviews.plain( about.description ?: "", 300 ), "state": state, "error": error, "folder": arguments.entry.folder, "address": arguments.entry.address ?: "", "commit": arguments.entry.commit ?: "", "developed": isLinked, "icon": reFind( "^[a-z0-9-]{1,60}$", toString( about.icon ?: "" ) ) ? about.icon : "puzzle", "adds": adds( folder.classes(), folder.extras(), status.tasks ?: [] ), "permissions": permissionsOf( about ), "tasks": status.tasks ?: [], "commands": status.commands ?: [], "hasSettings": ( status.settings ?: [] ).len() > 0, "review": kept.result ?: "", "verdict": kept.boxy.verdict ?: "", "accepted": isLinked || ( len( fingerprint ) && variables.reviews.isCurrent( kept ) && ( arguments.entry.fingerprint ?: "" ) == fingerprint ), "available": structIsEmpty( ready ) ? {} : { "version": variables.reviews.plain( ready.version, 40 ), "commit": ready.commit } };
+	}
+
+	/**
+	 * The permissions a plugin asks for, each on one line without control characters.
+	 *
+	 * @param about Its plugin.json.
+	 *
+	 * @return An array of texts.
+	 */
+	private function permissionsOf( about ) {
+		var reviews = variables.reviews;
+		return ( isArray( arguments.about.permissions ?: "" ) ? arguments.about.permissions : [] ).map( function( one ) {
+			return reviews.plain( isSimpleValue( one ) ? one : jsonSerialize( one ), 200 );
+		} );
+	}
+
+	/**
+	 * What a plugin adds to the computer, in words.
+	 *
+	 * @param classes PluginFolder.classes().
+	 * @param extras PluginFolder.extras().
+	 * @param tasks The timed tasks the service knows. A plugin that is off only says that it has some.
+	 *
+	 * @return A text such as "widget, panel, 2 commands, 1 task".
+	 */
+	private function adds( classes, extras, tasks ) {
+		var out = [];
+		for ( var kind in [ "widgets", "panels" ] )
+			if ( arguments.classes[ kind ].len() )
+				out.append( arguments.classes[ kind ].len() == 1 ? left( kind, len( kind ) - 1 ) : arguments.classes[ kind ].len() & " " & kind );
+		if ( arguments.classes.commands.len() )
+			out.append( arguments.classes.commands.len() & ( arguments.classes.commands.len() == 1 ? " command" : " commands" ) );
+		if ( arguments.extras.tasks )
+			out.append( arguments.tasks.len() ? arguments.tasks.len() & ( arguments.tasks.len() == 1 ? " task" : " tasks" ) : "timed tasks" );
+		if ( arguments.extras.menu.len() )
+			out.append( "menu rows" );
+		if ( arguments.extras.themes.len() )
+			out.append( arguments.extras.themes.len() == 1 ? "theme" : arguments.extras.themes.len() & " themes" );
+		if ( arguments.classes.handlers.len() || arguments.classes.interceptors.len() )
+			out.append( "answers to events" );
+		return out.toList( ", " );
 	}
 
 	/**
@@ -151,21 +207,27 @@ class extends="bxos.core.BaseModel" {
 		var folder = new bxos.models.plugins.PluginFolder( entry.folder, variables.runner );
 		var about = folder.manifest();
 		var running = statusOf( answer, arguments.name );
-		var kept = variables.registry.review( arguments.name, variables.registry.fingerprint( entry.folder ) );
 		data.classes = folder.classes();
-		data.permissions = isArray( about.permissions ?: "" ) ? about.permissions : [];
+		data.extras = folder.extras();
 		data.requires = isArray( about.requires ?: "" ) ? about.requires : [];
 		data.events = running.events ?: [];
-		data.review = structIsEmpty( kept ) ? "" : kept.result;
 		var lines = [ data.title & " " & data.version & " (" & data.name & "): " & data.state ];
 		if ( len( data.description ) )
 			lines.append( data.description );
 		if ( len( data.error ) )
 			lines.append( "Problem: " & variables.reviews.plain( data.error, 300 ) );
 		lines.append( "" );
-		for ( var kind in [ "widgets", "panels", "models", "handlers", "interceptors" ] )
+		for ( var kind in [ "widgets", "panels", "models", "handlers", "interceptors", "commands" ] )
 			if ( data.classes[ kind ].len() )
 				lines.append( left( kind & repeatString( " ", 14 ), 14 ) & data.classes[ kind ].toList( ", " ) );
+		for ( var task in data.tasks )
+			lines.append( "task          " & task.name & ", " & task.when & ( len( task.last.problem ?: "" ) ? " (last time: " & variables.reviews.plain( task.last.problem, 200 ) & ")" : "" ) );
+		if ( data.extras.menu.len() )
+			lines.append( "in the menu   " & variables.reviews.plain( data.extras.menu.toList( ", " ), 300 ) );
+		if ( data.extras.themes.len() )
+			lines.append( "themes        " & variables.reviews.plain( data.extras.themes.toList( ", " ), 300 ) );
+		if ( data.extras.languages.len() )
+			lines.append( "languages     " & variables.reviews.plain( data.extras.languages.toList( ", " ), 300 ) );
 		if ( data.events.len() )
 			lines.append( "answers to    " & data.events.toList( ", " ) );
 		lines.append( "permissions   " & ( data.permissions.len() ? variables.reviews.plain( data.permissions.toList( ", " ), 600 ) : "none" ) );
@@ -323,6 +385,42 @@ class extends="bxos.core.BaseModel" {
 		return variables.out.say( "ok", report, false, variables.reviews.lines( report ) );
 	}
 
+	/**
+	 * Shows or changes whether Boxy reads the code of plugins and says yes or no.
+	 *
+	 * @param ai on, off, or an empty string to keep it.
+	 * @param profile bxos, boxy-cloud, or an empty string to keep it.
+	 * @param yes True to do it.
+	 * @param dry True to only show the plan.
+	 *
+	 * @return The recorded result.
+	 */
+	function checks( ai, profile, yes, dry ) {
+		var reviewer = new bxos.models.plugins.PluginReviewer( variables.runner );
+		var now = reviewer.load();
+		if ( len( arguments.ai ) && !arrayFind( [ "on", "off" ], arguments.ai ) )
+			usageError( "--ai is on or off" );
+		if ( len( arguments.profile ) && !arrayFind( reviewer.profiles(), arguments.profile ) )
+			usageError( "--profile is " & reviewer.profiles().toList( " or " ) );
+		var next = { ai: len( arguments.ai ) ? arguments.ai == "on" : now.ai, profile: len( arguments.profile ) ? arguments.profile : now.profile };
+		var isChange = len( arguments.ai ) || len( arguments.profile );
+		var state = reviewer.check( next.profile );
+		if ( isChange && next.ai && next.profile == "boxy-cloud" && !len( state.place ) )
+			preconditionError( state.reason );
+		var where = next.profile == "bxos" ? "The model on this computer reads it. The code stays here." : "The code of plugins is sent to " & state.place & ( len( state.model ) ? " (" & state.model & ")" : "" ) & ".";
+		var data = { "ai": next.ai, "profile": next.profile, "ready": state.ready, "reason": state.reason, "place": state.place, "model": state.model, "profiles": reviewer.profiles() };
+		var lines = [ next.ai ? "Boxy reads the code of a plugin before it runs, and says yes or no." : "Only the fixed safety rules check plugins. Turn Boxy on: bxos plugins checks --ai=on --yes", "profile " & next.profile & ": " & where ];
+		if ( next.ai && !state.ready )
+			lines.append( "Not ready yet: " & state.reason & ". Until then you decide yourself." );
+		if ( !isChange )
+			return variables.out.say( "ok", data, false, lines );
+		if ( !arguments.yes || arguments.dry )
+			return variables.out.plan( "change how plugins are checked", data, false, arguments.dry, lines );
+		if ( !reviewer.save( next.ai, next.profile ) )
+			return variables.out.fail( "failed", "could not write " & reviewer.file() );
+		return variables.out.say( "ok", data, false, lines );
+	}
+
 	// ---- on and off ----
 
 	/**
@@ -341,7 +439,7 @@ class extends="bxos.core.BaseModel" {
 		var warning = [ "", "A plugin runs as you, with your rights. The review lowers the risk; it does not prove that a plugin is safe." ];
 		if ( !( entry.developed ?: false ) ) {
 			var report = variables.registry.review( arguments.name, variables.registry.fingerprint( entry.folder ) );
-			var isNew = structIsEmpty( report );
+			var isNew = !variables.reviews.isCurrent( report );
 			if ( isNew )
 				report = examine( arguments.name, entry.folder, entry.commit ?: "" );
 			var shown = variables.reviews.lines( report );
@@ -386,9 +484,14 @@ class extends="bxos.core.BaseModel" {
 			return variables.out.fail( "failed", arguments.name & " could not start: " & variables.reviews.plain( why, 400 ) );
 		}
 		var note = connect( arguments.name, next, status );
+		new bxos.models.theme.Theme( variables.runner ).syncNvim();
 		var lines = [ status.title & " is on." ];
 		for ( var view in status.views )
 			lines.append( "  " & ( view.kind == "widget" ? "on the bar: " : "panel: " ) & view.title );
+		for ( var command in ( status.commands ?: [] ) )
+			lines.append( "  command: " & command.usage );
+		for ( var theme in new bxos.models.plugins.PluginFolder( next.folder, variables.runner ).extras().themes )
+			lines.append( "  theme: bxos theme set " & theme & " --yes" );
 		if ( len( note ) )
 			lines.append( note );
 		return variables.out.say( "ok", { name: arguments.name, state: status.state, views: status.views, events: status.events }, false, lines );
@@ -497,15 +600,22 @@ class extends="bxos.core.BaseModel" {
 	private function stop( name, entry ) {
 		var next = arguments.entry;
 		var hadViews = isArray( next.views ?: "" ) && next.views.len() > 0;
+		var themes = new bxos.models.theme.Theme( variables.runner );
+		var theme = themes.readState().name;
+		var known = len( theme ) ? themes.discover() : {};
+		var isTheirs = structKeyExists( known, theme ) && known[ theme ].dir == next.folder & "/themes/" & theme;
 		next.enabled = false;
 		next.views = [];
 		variables.registry.save( arguments.name, next );
 		variables.registry.clearStopped( arguments.name );
 		ask( "apply" );
+		new bxos.models.theme.Theme( variables.runner ).syncNvim();
 		var note = hadViews ? showOnBar() : "";
 		var folder = variables.adapter.folder( arguments.name );
 		if ( directoryExists( folder ) )
 			variables.proc.exec( [ "rm", "-rf", "--", folder ], 30 );
+		if ( isTheirs )
+			note &= ( len( note ) ? " " : "" ) & "Your theme " & theme & " belongs to it. Your colors stay until you pick another one: bxos theme set bxos --yes";
 		return note;
 	}
 
@@ -529,8 +639,7 @@ class extends="bxos.core.BaseModel" {
 			steps.append( "  its settings stay (add --settings to delete them)" );
 		if ( !arguments.yes || arguments.dry )
 			return variables.out.plan( "remove " & arguments.name, { name: arguments.name, folder: entry.folder }, false, arguments.dry, steps );
-		if ( entry.enabled ?: false )
-			stop( arguments.name, entry );
+		var note = ( entry.enabled ?: false ) ? stop( arguments.name, entry ) : "";
 		if ( !( entry.developed ?: false ) )
 			drop( entry.folder );
 		if ( arguments.settings ) {
@@ -540,7 +649,7 @@ class extends="bxos.core.BaseModel" {
 				directoryDelete( variables.registry.storageFolder( arguments.name ), true );
 		}
 		variables.registry.forget( arguments.name );
-		return variables.out.say( "ok", { name: arguments.name, removed: true }, false, [ arguments.name & " is removed." ] );
+		return variables.out.say( "ok", { name: arguments.name, removed: true }, false, len( note ) ? [ arguments.name & " is removed.", note ] : [ arguments.name & " is removed." ] );
 	}
 
 	// ---- updating ----
@@ -552,10 +661,11 @@ class extends="bxos.core.BaseModel" {
 	 * @param force True to accept a dangerous result.
 	 * @param yes True to do it.
 	 * @param dry True to only show the plan.
+	 * @param check True to only look for new versions: nothing is reviewed or changed.
 	 *
 	 * @return The recorded result.
 	 */
-	function update( name, force, yes, dry ) {
+	function update( name, force, yes, dry, check = false ) {
 		var names = [];
 		if ( len( arguments.name ) ) {
 			var asked = variables.registry.require( arguments.name );
@@ -577,7 +687,7 @@ class extends="bxos.core.BaseModel" {
 		for ( var each in names ) {
 			var row = {};
 			try {
-				row = updateOne( each, arguments.force, arguments.yes && !arguments.dry );
+				row = arguments.check ? lookOne( each ) : updateOne( each, arguments.force, arguments.yes && !arguments.dry );
 			} catch ( any e ) {
 				row = { name: each, state: "failed", lines: [ each & ": " & e.message ] };
 			}
@@ -591,9 +701,40 @@ class extends="bxos.core.BaseModel" {
 		}
 		if ( !names.len() )
 			lines.append( "No plugins to update." );
+		// without internet a look finds nothing; that is not a failure of the plugins
+		if ( arguments.check )
+			return variables.out.say( "ok", { plugins: rows }, false, lines );
 		if ( waits && !failed && !blocked )
 			return variables.out.plan( "update plugins", { plugins: rows }, false, arguments.dry, lines, arguments.yes ? "Read the review, then run it again to update." : "Add --yes to update." );
 		return variables.out.say( failed ? "failed" : ( blocked ? "conflict" : "ok" ), { plugins: rows }, false, lines, arguments.dry );
+	}
+
+	/**
+	 * Looks whether there is a new version of one plugin, and remembers it. The whole repository is only fetched when its newest commit is another one.
+	 *
+	 * @param name The plugin's name.
+	 *
+	 * @return { name, state (current or ready), version, lines }.
+	 */
+	private function lookOne( name ) {
+		var entry = variables.registry.require( arguments.name );
+		var result = variables.proc.exec( [ "env", "GIT_TERMINAL_PROMPT=0", "git", "-c", "protocol.ext.allow=never", "ls-remote", "--", entry.address, "HEAD" ], 30 );
+		if ( result.exitCode != 0 )
+			throw( message = "could not look at " & entry.address & ": " & variables.proc.why( result ) );
+		var commit = left( trim( result.output ), 40 );
+		var ready = variables.registry.available( arguments.name );
+		if ( !len( commit ) || commit == ( entry.commit ?: "" ) ) {
+			variables.registry.saveAvailable( arguments.name );
+			return { name: arguments.name, state: "current", version: "", lines: [ arguments.name & " is up to date." ] };
+		}
+		if ( ( ready.commit ?: "" ) != commit ) {
+			var got = clone( entry.address );
+			ready = { version: toString( new bxos.models.plugins.PluginFolder( got.folder, variables.runner ).manifest().version ?: "" ), commit: got.commit };
+			drop( got.work );
+			variables.registry.saveAvailable( arguments.name, ready.version, ready.commit );
+		}
+		var version = variables.reviews.plain( ready.version, 40 );
+		return { name: arguments.name, state: "ready", version: version, lines: [ arguments.name & " " & version & " is ready: bxos plugins update " & arguments.name ] };
 	}
 
 	/**
@@ -609,20 +750,26 @@ class extends="bxos.core.BaseModel" {
 		var entry = variables.registry.require( arguments.name );
 		var got = clone( entry.address );
 		try {
-			if ( got.commit == ( entry.commit ?: "" ) )
+			if ( got.commit == ( entry.commit ?: "" ) ) {
+				variables.registry.saveAvailable( arguments.name );
 				return { name: arguments.name, state: "current", lines: [ arguments.name & " is up to date." ] };
+			}
 			var reader = new bxos.models.plugins.PluginFolder( got.folder, variables.runner );
 			var found = reader.problems();
+			variables.registry.saveAvailable( arguments.name, toString( reader.manifest().version ?: "" ), got.commit );
 			if ( found.errors.len() || reader.manifest().name != arguments.name )
 				return { name: arguments.name, state: "failed", lines: [ arguments.name & ": the new version cannot be used: " & ( found.errors.len() ? found.errors.toList( "; " ) : "it has another name" ) ] };
 			// the review of the new version waits under its own name, so the running version keeps its own
 			var waiting = arguments.name & ".update";
 			var fingerprint = variables.registry.fingerprint( got.folder );
 			var report = variables.registry.review( waiting, fingerprint );
-			var isNew = structIsEmpty( report );
+			var isNew = !variables.reviews.isCurrent( report );
 			if ( isNew )
 				report = examine( waiting, got.folder, got.commit );
 			var old = new bxos.models.plugins.PluginFolder( entry.folder, variables.runner ).manifest();
+			var oldCode = new bxos.models.plugins.PluginChecks( new bxos.models.plugins.PluginFolder( entry.folder, variables.runner ) );
+			oldCode.run();
+			report = variables.reviews.compareNetwork( report, oldCode.network() );
 			var added = [];
 			for ( var permission in report.permissions )
 				if ( !arrayFind( isArray( old.permissions ?: "" ) ? old.permissions : [], permission ) )
@@ -662,6 +809,7 @@ class extends="bxos.core.BaseModel" {
 					return { name: arguments.name, state: "failed", lines: [ started.message, "The version you had is back." ] };
 				}
 			}
+			variables.registry.saveAvailable( arguments.name );
 			row.state = "updated";
 			row.lines = [ arguments.name & " is updated to " & variables.reviews.plain( report.version, 40 ) & "." ];
 			return row;
@@ -681,6 +829,93 @@ class extends="bxos.core.BaseModel" {
 	private function differences( before, after ) {
 		var result = variables.proc.exec( [ "sh", "-c", "for d in ""$1"" ""$2""; do ( cd ""$d"" && find . -path ./.git -prune -o ! -type d -print0 | xargs -0 -r sha256sum 2>/dev/null ); done | sort | uniq -u | cut -c 69- | sort -u", "sh", arguments.before, arguments.after ], 30 );
 		return listToArray( result.output, char( 10 ) );
+	}
+
+	// ---- commands ----
+
+	/**
+	 * Runs a command of a plugin in the service, or lists its commands.
+	 *
+	 * @param name The plugin's name.
+	 * @param typed Everything typed after the name: the command, its words, --name=value, and -- before words that start with dashes.
+	 *
+	 * @return The recorded result. Its data is what the command gave.
+	 */
+	function run( name, typed = [] ) {
+		var entry = variables.registry.require( arguments.name );
+		if ( !( entry.enabled ?: false ) )
+			preconditionError( arguments.name & " is off (bxos plugins enable " & arguments.name & " --yes)" );
+		var words = [];
+		var options = {};
+		var isPlain = false;
+		for ( var word in arguments.typed ) {
+			if ( isPlain || left( word, 2 ) != "--" )
+				words.append( word );
+			else if ( word == "--" )
+				isPlain = true;
+			else if ( word != "--json" ) {
+				var at = find( "=", word );
+				options[ at ? mid( word, 3, at - 3 ) : mid( word, 3, len( word ) ) ] = at ? mid( word, at + 1, len( word ) ) : true;
+			}
+		}
+		var command = structKeyExists( options, "help" ) || !words.len() ? "" : words[ 1 ];
+		var answer = ask( "run", { name: arguments.name, command: command, words: words.len() > 1 ? words.slice( 2 ) : [], options: options }, 70 );
+		if ( !answer.up )
+			preconditionError( answer.error );
+		if ( !answer.ok )
+			return variables.out.fail( answer.code ?: "failed", variables.reviews.plain( answer.error, 600 ) );
+		if ( !len( command ) ) {
+			var lines = [];
+			for ( var one in answer.commands )
+				if ( !words.len() || one.name == words[ 1 ] )
+					lines.append( one.usage & ( len( one.summary ) ? "  " & variables.reviews.plain( one.summary, 200 ) : "" ) );
+			if ( !lines.len() )
+				lines.append( arguments.name & " has no " & ( words.len() ? "command " & words[ 1 ] : "commands" ) & "." );
+			return variables.out.say( "ok", { name: arguments.name, commands: answer.commands }, false, lines );
+		}
+		return variables.out.say( "ok", { name: arguments.name, command: command, result: answer.value }, false, printed( answer.value ) );
+	}
+
+	/**
+	 * What a command gave, as lines for a terminal.
+	 *
+	 * @param value A text, a list or a struct.
+	 *
+	 * @return An array of lines without control characters.
+	 */
+	private function printed( value ) {
+		var out = [];
+		if ( isStruct( arguments.value ) ) {
+			var width = 0;
+			for ( var key in arguments.value )
+				width = max( width, len( key ) );
+			for ( var key in arguments.value )
+				out.append( key & repeatString( " ", width - len( key ) + 2 ) & oneLine( arguments.value[ key ] ) );
+		} else if ( isArray( arguments.value ) ) {
+			for ( var one in arguments.value )
+				out.append( oneLine( one ) );
+		} else if ( len( arguments.value ) ) {
+			for ( var line in listToArray( toString( arguments.value ), char( 10 ), true ) )
+				out.append( oneLine( line ) );
+		}
+		return out;
+	}
+
+	/**
+	 * One value on one line.
+	 *
+	 * @param value The value.
+	 *
+	 * @return The line.
+	 */
+	private function oneLine( value ) {
+		if ( isStruct( arguments.value ) ) {
+			var parts = [];
+			for ( var key in arguments.value )
+				parts.append( oneLine( arguments.value[ key ] ) );
+			return parts.toList( "  " );
+		}
+		return variables.reviews.plain( isSimpleValue( arguments.value ) ? arguments.value : jsonSerialize( arguments.value ), 2000 );
 	}
 
 	// ---- settings ----
@@ -707,6 +942,8 @@ class extends="bxos.core.BaseModel" {
 		if ( ( status.state ?: "" ) != "running" )
 			preconditionError( arguments.name & " must run to know its settings (bxos plugins enable " & arguments.name & ")" );
 		if ( arguments.reset || arguments.change ) {
+			if ( arguments.reset && !len( arguments.key ) )
+				return resetAll( arguments.name, status.settings, arguments.yes && !arguments.dry, arguments.dry );
 			if ( !len( arguments.key ) )
 				usageError( "say which setting (bxos plugins settings " & arguments.name & ")" );
 			if ( !arguments.yes || arguments.dry )
@@ -729,5 +966,94 @@ class extends="bxos.core.BaseModel" {
 		if ( !rows.len() )
 			lines.append( arguments.name & " has no settings." );
 		return variables.out.say( "ok", { name: arguments.name, settings: rows }, false, lines );
+	}
+
+	/**
+	 * Goes back to the default of every setting that was changed. Secrets stay in the keyring.
+	 *
+	 * @param name The plugin's name.
+	 * @param settings What the service says about them.
+	 * @param yes True to do it.
+	 * @param dry True for a dry run.
+	 *
+	 * @return The recorded result.
+	 */
+	private function resetAll( name, settings, yes, dry ) {
+		var changed = [];
+		for ( var one in arguments.settings )
+			if ( one.changed && one.type != "secret" )
+				changed.append( one.name );
+		if ( !changed.len() )
+			return variables.out.say( "ok", { name: arguments.name, reset: [] }, false, [ "Every setting of " & arguments.name & " has its default already." ], arguments.dry );
+		if ( !arguments.yes )
+			return variables.out.plan( "go back to the defaults of " & arguments.name, { name: arguments.name, reset: changed }, false, arguments.dry, [ "  " & changed.toList( ", " ) ] );
+		for ( var key in changed ) {
+			var answer = ask( "reset", { name: arguments.name, key: key, value: "" } );
+			if ( !answer.ok )
+				return variables.out.fail( "failed", "could not reset " & key & ": " & answer.error );
+		}
+		return variables.out.say( "ok", { name: arguments.name, reset: changed }, false, [ "Back to the default: " & changed.toList( ", " ) ] );
+	}
+
+	// ---- the log ----
+
+	/**
+	 * What a plugin wrote and what went wrong in it, since the service started.
+	 *
+	 * @param name The plugin's name.
+	 * @param most The most lines, the newest ones.
+	 *
+	 * @return The recorded result.
+	 */
+	function log( name, most = 100 ) {
+		variables.registry.require( arguments.name );
+		var answer = ask( "log", { name: arguments.name, since: 0 }, 5 );
+		if ( !answer.up )
+			preconditionError( answer.error );
+		var all = answer.lines ?: [];
+		var rows = [];
+		var lines = [];
+		for ( var i = max( 1, all.len() - max( 1, arguments.most ) + 1 ); i <= all.len(); i++ ) {
+			var row = { "time": clock( all[ i ].time ), "level": all[ i ].level, "text": variables.reviews.plain( all[ i ].text, 2000 ) };
+			rows.append( row );
+			lines.append( row.time & "  " & left( row.level & "        ", 8 ) & row.text );
+		}
+		var reason = variables.reviews.plain( variables.registry.stoppedReason( arguments.name ), 300 );
+		if ( len( reason ) )
+			lines.append( "Stopped: " & reason );
+		if ( !lines.len() )
+			lines.append( arguments.name & " wrote nothing since the service started." );
+		return variables.out.say( "ok", { name: arguments.name, stopped: reason, lines: rows }, false, lines );
+	}
+
+	/**
+	 * A time of the service as text.
+	 *
+	 * @param milliseconds Milliseconds since 1970.
+	 *
+	 * @return The local time, such as 2026-12-31 14:30:05.
+	 */
+	private function clock( milliseconds ) {
+		return dateTimeFormat( dateAdd( "s", int( arguments.milliseconds / 1000 ) - new bxos.util.Clock().nowEpoch(), now() ), "yyyy-MM-dd HH:mm:ss" );
+	}
+
+	/**
+	 * The timed tasks of the plugins that run, in the form of the scheduler's own tasks.
+	 *
+	 * @return An array of { name (plugin:task), group (plugins), plugin, when, enabled, next_run, last_run, last_status, problem }.
+	 */
+	function timedTasks() {
+		var out = [];
+		if ( !variables.registry.active().len() )
+			return out;
+		var answer = ask( "status", {}, 5 );
+		for ( var plugin in ( answer.plugins ?: [] ) )
+			for ( var task in ( plugin.tasks ?: [] ) ) {
+				var last = task.last ?: {};
+				var hasRun = !structIsEmpty( last );
+				var problem = variables.reviews.plain( last.problem ?: "", 300 );
+				out.append( { "name": plugin.name & ":" & task.name, "group": "plugins", "plugin": plugin.name, "when": task.when, "enabled": true, "next_run": val( task.next ) > 0 ? replace( clock( task.next ), " ", "T" ) : "", "last_run": hasRun ? replace( clock( last.time ), " ", "T" ) : "", "last_status": hasRun ? ( len( problem ) ? "failed" : "ok" ) : "never", "problem": problem } );
+			}
+		return out;
 	}
 }

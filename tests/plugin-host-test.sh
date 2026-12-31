@@ -19,7 +19,10 @@ chmod +x "$tmp"/bin/*
 unset JAVA_TOOL_OPTIONS _JAVA_OPTIONS
 export FOLDER="$tmp" PATH="$tmp/bin:$PATH" PYTHONPATH="$root/tests/lib"
 python3 "$root/tests/plugin_host_test.py" prepare
-( cd "$tmp" && exec boxlang service.bxs ) > "$tmp/log" 2>&1 & pid=$!
+# a website with https:// that only this service trusts
+openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=127.0.0.1 -addext subjectAltName=IP:127.0.0.1 -keyout "$tmp/site.key" -out "$tmp/site.pem" 2>/dev/null
+keytool -importcert -noprompt -alias site -file "$tmp/site.pem" -keystore "$tmp/trusted.p12" -storetype PKCS12 -storepass changeit 2>/dev/null
+( cd "$tmp" && export LC_ALL=es_MX.UTF-8 JDK_JAVA_OPTIONS="-Djavax.net.ssl.trustStore=$tmp/trusted.p12 -Djavax.net.ssl.trustStorePassword=changeit"; exec boxlang service.bxs ) > "$tmp/log" 2>&1 & pid=$!
 for _ in $(seq 1 100); do grep -q '^ready' "$tmp/log" && break; sleep 0.2; done
 python3 "$root/tests/plugin_host_test.py" run || { head -20 "$tmp/log"; tail -30 "$tmp/bxos.log"; exit 1; }
 echo "plugin-host-test ok"

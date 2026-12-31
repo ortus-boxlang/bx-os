@@ -1,0 +1,185 @@
+/**
+ * Who reads the code of a plugin before it runs: nobody, or Boxy with one of the AI profiles BxOS writes.
+ *
+ * The choice is kept in ~/.config/bxos/plugin-checks.json: { ai, profile }. The profile `bxos` is the model on this computer, `boxy-cloud` the online
+ * model of `bxos boxy model cloud`. Nothing falls back from one to the other, so code never leaves the computer when the local model was chosen.
+ * Works with: PluginReview (asks), AiLocal (the local server), BoxyModel (the online provider), Secrets (its key).
+ */
+class {
+
+	/**
+	 * Creates the reviewer.
+	 *
+	 * @param runner Optional command runner, for tests.
+	 *
+	 * @return The reviewer.
+	 */
+	function init( runner = "" ) {
+		variables.runner = arguments.runner;
+		variables.env = new bxos.util.Env();
+		variables.proc = new bxos.util.Proc( arguments.runner );
+		variables.store = new bxos.util.JsonStore();
+		variables.PROFILES = [ "bxos", "boxy-cloud" ];
+		// providers with an address of their own in bx-ai; these are their addresses for the chat format every other provider speaks
+		variables.ADDRESSES = { anthropic: "https://api.anthropic.com/v1", openai: "https://api.openai.com/v1", google: "https://generativelanguage.googleapis.com/v1beta/openai", openrouter: "https://openrouter.ai/api/v1" };
+		return this;
+	}
+
+	/**
+	 * The profiles that can be chosen.
+	 *
+	 * @return An array of names.
+	 */
+	function profiles() {
+		return variables.PROFILES;
+	}
+
+	/**
+	 * The file with the choice.
+	 *
+	 * @return The path.
+	 */
+	function file() {
+		return variables.env.config( "plugin-checks.json" );
+	}
+
+	/**
+	 * The choice. AI is off until somebody turns it on.
+	 *
+	 * @return { ai, profile }.
+	 */
+	function load() {
+		var kept = variables.store.read( file(), { ai: false, profile: "bxos" } );
+		var isOn = isBoolean( kept.ai ?: "" ) && kept.ai;
+		// an unknown profile turns the check off instead of sending code to a place nobody chose
+		if ( !arrayFind( variables.PROFILES, kept.profile ?: "" ) )
+			return { ai: false, profile: "bxos" };
+		return { ai: isOn, profile: kept.profile };
+	}
+
+	/**
+	 * Keeps the choice.
+	 *
+	 * @param ai True when Boxy reads the code.
+	 * @param profile bxos or boxy-cloud.
+	 *
+	 * @return True when the file was written.
+	 */
+	function save( ai, profile ) {
+		return variables.store.write( "plugin checks", file(), { "ai": arguments.ai, "profile": arguments.profile } ) == 0;
+	}
+
+	/**
+	 * Names who would read the code now. A kept review counts only while this stays the same.
+	 *
+	 * @return An empty string when AI is off, else the profile, and for the online one its provider and model.
+	 */
+	function who() {
+		var choice = load();
+		if ( !choice.ai )
+			return "";
+		if ( choice.profile == "bxos" )
+			return "bxos";
+		var state = new bxos.models.boxy.BoxyModel( variables.runner ).state();
+		return "boxy-cloud:" & ( state.provider ?: "" ) & ":" & ( state.model ?: "" );
+	}
+
+	/**
+	 * Finds out whether a profile can be used now.
+	 *
+	 * @param profile bxos or boxy-cloud.
+	 *
+	 * @return { ready, reason, place, model }: place is "this computer" or the provider's name.
+	 */
+	function check( profile ) {
+		if ( arguments.profile == "bxos" ) {
+			var local = new bxos.models.ai.AiLocal( variables.runner );
+			var state = local.load();
+			if ( !len( state.active ) )
+				return { ready: false, reason: "there is no model on this computer yet (bxos ai setup --yes)", place: "this computer", model: "" };
+			if ( !local.call( state, "GET", "/health", "", 3 ).ok )
+				return { ready: false, reason: "the model is not running (bxos ai serve start)", place: "this computer", model: state.active };
+			return { ready: true, reason: "", place: "this computer", model: state.active };
+		}
+		var online = cloud();
+		return { ready: !len( online.reason ), reason: online.reason, place: online.name, model: online.model };
+	}
+
+	/**
+	 * The online model of Boxy.
+	 *
+	 * @return { name, model, address, key, provider, reason }: reason says what is missing, or is empty.
+	 */
+	private function cloud() {
+		var boxy = new bxos.models.boxy.BoxyModel( variables.runner );
+		var state = boxy.state();
+		var provider = boxy.provider( state.provider ?: "" );
+		var out = { name: provider.name ?: "", model: state.model ?: "", address: "", key: "", provider: provider.id ?: "", reason: "" };
+		if ( ( state.mode ?: "" ) != "cloud" || structIsEmpty( provider ) ) {
+			out.reason = "Boxy has no online model (bxos boxy model cloud PROVIDER --yes)";
+			return out;
+		}
+		out.address = reReplace( len( state.url ?: "" ) ? state.url : ( variables.ADDRESSES[ provider.id ] ?: provider.url ), "/+$", "" );
+		if ( len( provider.env ) ) {
+			out.key = new bxos.models.boxy.Boxy( variables.runner ).keyValue( provider.env );
+			if ( !len( out.key ) )
+				out.reason = "the key " & provider.env & " is not stored (bxos secrets set " & provider.env & ")";
+		}
+		return out;
+	}
+
+	/**
+	 * Sends the question to the chosen profile.
+	 *
+	 * @param profile bxos or boxy-cloud.
+	 * @param messages The messages.
+	 * @param schema The JSON schema of the answer.
+	 *
+	 * @return { ok, body, reason }.
+	 */
+	function ask( profile, messages, schema ) {
+		var body = { "messages": arguments.messages, "response_format": { "type": "json_schema", "json_schema": { "name": "review", "strict": true, "schema": arguments.schema } } };
+		if ( arguments.profile == "bxos" ) {
+			var local = new bxos.models.ai.AiLocal( variables.runner );
+			var state = local.load();
+			body[ "model" ] = state.active;
+			body[ "temperature" ] = 0;
+			body[ "max_tokens" ] = 1500;
+			body[ "chat_template_kwargs" ] = { "enable_thinking": false };
+			var answer = local.call( state, "POST", "/v1/chat/completions", jsonSerialize( body ), 300 );
+			return { ok: answer.ok, body: answer.body, reason: answer.ok ? "" : "the model did not answer" };
+		}
+		var online = cloud();
+		if ( len( online.reason ) )
+			return { ok: false, body: "", reason: online.reason };
+		body[ "model" ] = online.model;
+		// room for models that think before they answer; the two newest formats name it differently, and refuse a temperature
+		body[ arrayFind( [ "anthropic", "openai" ], online.provider ) ? "max_completion_tokens" : "max_tokens" ] = 8000;
+		return post( online, jsonSerialize( body ) );
+	}
+
+	/**
+	 * Posts to the online provider. The key and the code travel in private files, never on the command line where other programs see them.
+	 *
+	 * @param online The struct of cloud().
+	 * @param body The JSON text.
+	 *
+	 * @return { ok, body, reason }.
+	 */
+	private function post( online, body ) {
+		var made = variables.proc.exec( [ "mktemp", "-d" ], 10 );
+		if ( made.exitCode != 0 )
+			return { ok: false, body: "", reason: "no temporary folder could be made" };
+		var folder = trim( made.output );
+		try {
+			fileWrite( folder & "/body", arguments.body );
+			fileWrite( folder & "/head", len( arguments.online.key ) ? "header = ""Authorization: Bearer " & arguments.online.key & """" & char( 10 ) : "" );
+			var result = new bxos.util.Http( variables.proc ).postFile( arguments.online.address & "/chat/completions", "@" & folder & "/body", folder & "/answer", folder & "/head", 300 );
+			if ( !result.ok || !fileExists( folder & "/answer" ) )
+				return { ok: false, body: "", reason: arguments.online.name & " did not answer" };
+			return { ok: true, body: fileRead( folder & "/answer" ), reason: "" };
+		} finally {
+			variables.proc.exec( [ "rm", "-rf", "--", folder ], 10 );
+		}
+	}
+}

@@ -1,5 +1,5 @@
 """The checks of plugin-host-test.sh. FOLDER is the scratch folder. Usage: plugin_host_test.py prepare|run"""
-import json, os, pathlib, subprocess, sys, threading, time
+import http.server, json, os, pathlib, ssl, subprocess, sys, threading, time
 from channel_client import Client, once, request
 
 folder = pathlib.Path(os.environ["FOLDER"])
@@ -51,9 +51,14 @@ def prepare():
 	write("sleeper", {"PluginConfig.bx": 'class extends="bxos.plugins.BasePlugin" {\nfunction configure() { variables.settings = { size: { type: "elephant" } }; }\n}'})
 	write("asker", {"panels/Ask.bx": panel('property name="x" inject="NoSuchModel";')})
 	write("spinner", {"panels/Spin.bx": panel('function view() { return interface.text( "spin" ); }\nfunction spin() { var n = 0; var until = getTickCount() + 4500; while ( getTickCount() < until ) n++; }')})
+	write("surfer", {"plugin.json": json.dumps({"name": "surfer", "title": "Surfer", "version": "1.0.0", "interfaceVersion": 1, "permissions": ["network:127.0.0.1"]}), "panels/Web.bx": panel('property name="web" inject="bxos:http";\nfunction view() { return interface.text( "x" ); }\nfunction ask( address ) { try { var a = web.post( address, { hello: "you" }, { headers: { "X-Key": "k1" } } ); broadcast( "answer", { text: a.status & " " & a.ok & " " & ( a.data.seen ?: a.text ) } ); } catch ( any e ) { broadcast( "answer", { text: e.type & " " & e.message } ); } }')})
 	write("stubborn", {"PluginConfig.bx": 'class extends="bxos.plugins.BasePlugin" {\nfunction onLoad() { var n = 0; var until = getTickCount() + 25000; while ( getTickCount() < until ) n++; }\n}'})
 	write("counter", {"models/Shared.bx": 'class { property name="log" inject="bxos:log"; variables.ready = false; function onReady() { sleep( 300 ); variables.ready = true; } function say() { return variables.ready & " " & createObject( "java", "java.lang.System" ).identityHashCode( this ); } }', **{"panels/%s.bx" % n: panel('function view() { return interface.text( "x" ); }\nfunction ask() { broadcast( "said", { text: variables.$plugin.model( "Shared" ).say() } ); }') for n in ["One", "Two"]}})
-	for name in ["counter", "calendar", "broken", "future", "needy", "tampered", "sleeper", "asker", "spinner"]:
+	scheduler = 'class extends="bxos.plugins.BaseScheduler" { function configure() { %s } }'
+	write("forgetful", {"config/Scheduler.bx": scheduler % 'task( "a" ).everyMinutes( 5 );'})
+	write("hasty", {"config/Scheduler.bx": scheduler % 'task( "a" ).call( "Nobody.home" ).everyMinutes( 5 );'})
+	write("lazy", {"commands/Now.bx": 'class extends="bxos.plugins.BaseCommand" {}'})
+	for name in ["counter", "calendar", "broken", "future", "needy", "tampered", "sleeper", "asker", "spinner", "surfer", "forgetful", "hasty", "lazy"]:
 		register(name)
 	(folder / "installed/tampered/extra.bx").write_text("class {}")
 
@@ -72,18 +77,52 @@ def find(tree, element, **wanted):
 def run():
 	for _ in range(100):
 		state = {p["name"]: p for p in request(path, {"op": "plugins", "action": "status"})["plugins"]}
-		if len(state) == 10 and all(p["state"] == "running" or p["error"] for p in state.values()):
+		if len(state) == 14 and all(p["state"] == "running" or p["error"] for p in state.values()):
 			break
 		time.sleep(0.2)
 
 	# loading: the good ones run, every bad one says why and stops nobody
-	check("the good plugins run", [n for n, p in state.items() if p["state"] == "running"] == ["calendar", "counter", "spinner", "weather"], {n: p["error"] for n, p in state.items()})
-	for name, words in {"broken": "panels/Bad.bx", "future": "written for the plugin interface 9", "needy": "no-such-program", "tampered": "changed since its review", "sleeper": "elephant", "asker": "NoSuchModel"}.items():
+	check("the good plugins run", [n for n, p in state.items() if p["state"] == "running"] == ["calendar", "counter", "spinner", "surfer", "weather"], {n: p["error"] for n, p in state.items()})
+	for name, words in {"broken": "panels/Bad.bx", "future": "written for the plugin interface 9", "needy": "no-such-program", "tampered": "changed since its review", "sleeper": "elephant", "asker": "NoSuchModel", "forgetful": "does not say what to run", "hasty": "no class Nobody", "lazy": "has no function run()"}.items():
 		check("%s says why it is off" % name, words in state[name]["error"], state[name]["error"])
 	weather = state["weather"]
 	check("views are found by folder", [(v["name"], v["kind"], v["size"]) for v in weather["views"]] == [("bar", "widget", "medium"), ("details", "panel", "large")], weather["views"])
 	check("events are found by name", weather["events"] == ["onDownloadsDone", "onDownloadsFailed", "onForecastArrived", "onMeetingStarted", "onUsbAdded"], weather["events"])
 	check("settings are described", {s["name"]: s["type"] for s in weather["settings"]} == {"city": "text", "celsius": "boolean", "style": "choice", "days": "number", "key": "secret"}, weather["settings"])
+
+	check("commands are found by folder", [(c["name"], c["summary"], c["usage"]) for c in weather["commands"]] == [("now", "Shows the weather now.", "bxos plugins run weather now [CITY] [DAYS] [--all]"), ("show-cities", "Gives the words back.", "bxos plugins run weather show-cities FIRST [OTHERS]")], weather["commands"])
+
+	def command(name, *words, **options):
+		return request(path, {"op": "plugins", "action": "run", "name": "weather", "command": name, "words": list(words), "options": options})
+
+	check("a command runs with its defaults", command("now").get("value") == {"city": "Oslo", "days": 1, "all": False, "from": "Miami", "title": "El tiempo", "unit": True}, command("now"))
+	check("words and options fill the arguments", command("now", "Madrid", all=True, days="3")["value"] | {"days": 3} == command("now")["value"] | {"city": "Madrid", "all": True, "days": 3}, command("now", "Madrid", all=True, days="3"))
+	check("the last list takes the rest", command("show-cities", "Ana", "b", "c")["value"] == ["Hola Ana", "2 more: b, c"], command("show-cities", "Ana", "b", "c"))
+	check("a command may give nothing", command("show-cities", "nothing") == {"ok": True, "value": ""}, command("show-cities", "nothing"))
+	for words, options, said in [(["show-cities"], {}, "first is missing"), (["now", "a", "2", "true", "x"], {}, "too many words"), (["now"], {"wind": "1"}, "does not take --wind"), (["now", "a", "b"], {}, "days must be a number"), (["later"], {}, "has no command later")]:
+		answer = command(*words, **options)
+		check("usage: %s" % said, answer.get("code") == "usage" and said in answer["error"], answer)
+	answer = command("show-cities", "fail")
+	check("a command that fails says why", answer.get("code") == "failed" and "no such city" in answer["error"] and "commands/ShowCities.bx" in answer["error"], answer)
+	answer = command("show-cities", "slow")
+	check("a slow command is ended", answer.get("code") == "failed" and "more than 3 seconds" in answer["error"], answer)
+	check("a command needs a running plugin", request(path, {"op": "plugins", "action": "run", "name": "broken", "command": "x"})["code"] == "precondition")
+
+	tasks = {t["name"]: t for t in weather["tasks"]}
+	check("tasks say when they run", {n: t["when"] for n, t in tasks.items()} == {"count": "every 5 seconds", "report": "at 08:30 on Monday, Tuesday, Wednesday, Thursday, Friday", "weekly": "at 23:59 on Sunday", "broken": "every 2 hours"}, tasks)
+	check("the next times are right", time.strftime("%H:%M", time.localtime(tasks["report"]["next"] / 1000)) == "08:30" and time.localtime(tasks["report"]["next"] / 1000).tm_wday < 5 and time.localtime(tasks["weekly"]["next"] / 1000).tm_wday == 6 and 0 < tasks["weekly"]["next"] / 1000 - time.time() <= 7 * 86400, tasks)
+
+	def now():
+		return {t["name"]: t for t in next(p for p in request(path, {"op": "plugins", "action": "status"})["plugins"] if p["name"] == "weather")["tasks"]}
+
+	storage = folder / "state/plugins/storage/weather"
+	kept = lambda: max([json.loads(f.read_text()).get("count", 0) for f in storage.glob("*.json")] or [0])
+	for _ in range(60):
+		if kept() >= 4:
+			break
+		time.sleep(0.2)
+	check("a task starts with the plugin and runs again", kept() >= 4, kept())
+	check("a task that fails says why and the plugin stays", "the printer is on fire" in now()["broken"]["last"]["problem"] and now()["count"]["last"]["problem"] == "", now())
 
 	details = "interface:weather:details"
 	shell = Client(path)
@@ -136,6 +175,65 @@ def run():
 	done = done if find(done, "keyValue", label="Problem", text="no such city") else draw("read")
 	check("a failed job says why", "no such city" in find(done, "keyValue", label="Problem")["properties"]["text"] and "for Nowhere" in find(done, "keyValue", label="Problem")["properties"]["text"], done)
 	check("a full queue refuses", click("flood").get("code") == "queue-full")
+
+	# the internet for plugins: only listed websites, also after a redirect, and each contact is written down
+	class Site(http.server.BaseHTTPRequestHandler):
+		def do_POST(self):
+			sent = self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode()
+			if self.path in places:
+				self.send_response(302)
+				self.send_header("Location", places[self.path])
+				self.send_header("Content-Length", "0")
+				self.end_headers()
+				return
+			body = json.dumps({"seen": "%s %s %s %s" % (self.command, sent, self.headers.get("X-Key"), self.headers.get("Content-Type"))}).encode()
+			self.send_response(200)
+			self.send_header("Content-Length", str(len(body)))
+			self.end_headers()
+			self.wfile.write(body)
+		do_GET = do_POST
+
+		def log_message(self, *_):
+			pass
+
+	site = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Site)
+	port = site.server_address[1]
+	neighbour = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Site)
+	secure = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Site)
+	certificate = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+	certificate.minimum_version = ssl.TLSVersion.TLSv1_2
+	certificate.load_cert_chain(folder / "site.pem", folder / "site.key")
+	secure.socket = certificate.wrap_socket(secure.socket, server_side=True)
+	places = {"/away": "http://localhost:%d/x" % port, "/here": "/end", "/neighbour": "http://127.0.0.1:%d/end" % neighbour.server_address[1], "/open": "http://127.0.0.1:%d/end" % port}
+	for one in (site, neighbour, secure):
+		threading.Thread(target=one.serve_forever, daemon=True).start()
+	surfer = Client(path)
+	surfer.subscribe("interface:surfer:web", "plugin:surfer")
+	surfer.ask("interface:surfer:web", "read")
+
+	def surf(address):
+		surfer.ask("interface:surfer:web", "action", {"name": "ask", "arguments": {"address": address}})
+		return surfer.wait(lambda m: m["type"] == "answer", 8)["data"]["text"]
+
+	answer = surf("http://127.0.0.1:%d/plain" % port)
+	check("a listed website answers", answer == '200 true POST {"hello":"you"} k1 application/json', answer)
+	answer = surf("http://127.0.0.1:%d/here" % port)
+	check("a redirect on the same website is followed", answer.startswith("200 true GET  k1"), answer)
+	answer = surf("http://127.0.0.1:%d/neighbour" % port)
+	check("another port of the same computer does not get the key", answer.startswith("200 true GET  None"), answer)
+	answer = surf("https://127.0.0.1:%d/here" % secure.server_address[1])
+	check("a redirect with encryption is followed", answer.startswith("200 true GET  k1"), answer)
+	answer = surf("https://127.0.0.1:%d/open" % secure.server_address[1])
+	check("a redirect that drops the encryption is stopped", answer == "bxos.blocked 127.0.0.1 sends the request on without encryption, so it was stopped", answer)
+	for address in ["http://127.0.0.1:%d/away" % port, "http://localhost:%d/x" % port, "http://127.0.0.1@localhost:%d/x" % port]:
+		answer = surf(address)
+		check("a website that is not listed is blocked: " + address, answer.startswith("bxos.blocked localhost was blocked"), answer)
+	check("only web addresses", surf("file:///etc/passwd").startswith("bxos.failed not a web address"))
+	contacts = json.loads((folder / "state/plugins/contacts/surfer.json").read_text())
+	check("the contacts are written down", contacts["127.0.0.1"]["times"] == 9 and contacts["localhost"]["blocked"] == 3 and contacts["localhost"]["times"] == 0 and abs(contacts["localhost"]["last"] - time.time()) < 60, contacts)
+	time.sleep(0.3)
+	told = [line for line in (folder / "calls").read_text().splitlines() if "Surfer" in line]
+	check("the user is told once for each website", len(told) == 2 and "It contacts 127.0.0.1" in told[0] and "tried to contact localhost" in told[1], told)
 
 	# the shell interface: programs are started without a shell in between
 	told = click("tell")

@@ -33,6 +33,11 @@ The widget is on the bar now. `develop` shows the log, and loads the plugin agai
 | `models/` | Your services, created once and injected by name |
 | `interceptors/` | Classes that answer events |
 | `handlers/` | Actions that several views share |
+| `commands/` | One class for each command in the terminal |
+| `config/Scheduler.bx` | Work at certain times |
+| `menu/menu.json` | Rows in `bxos menu`, under Plugins |
+| `themes/NAME/` | Themes: `colors.toml` and what else [a theme](../customize/themes.md) has |
+| `translations/es.json` | Texts for each language |
 
 ## A widget
 
@@ -116,9 +121,37 @@ An element of your own is a class in `models/` that returns elements.
 | `Counter` | Your class `models/Counter.bx` |
 | `bxos:setting:step`, `bxos:settings` | One setting, or all |
 | `bxos:storage` | Values that survive a restart: `get`, `set`, `delete`, and `folder()` for files |
+| `bxos:http` | The internet: `get`, `post`, `send`. Only the websites in your permissions |
 | `bxos:shell` | `notify`, `openPanel`, `closePanel`, `copy`, `openLink`, `run` |
+| `bxos:translations` | `translate( name, values )` for models |
 | `bxos:events` | The event bus |
 | `bxos:log` | `info`, `warn`, `error` lines, shown by `develop` and kept in `bxos.log` |
+
+## The internet
+
+List each website in `plugin.json`, then ask for `bxos:http`:
+
+```json
+"permissions": [ "network:api.open-meteo.com" ]
+```
+
+```java
+class {
+	property name="web" inject="bxos:http";
+
+	function now() {
+		var answer = web.get( "https://api.open-meteo.com/v1/forecast?latitude=25&longitude=-80" );
+		return answer.ok ? answer.data : {};
+	}
+}
+```
+
+- `web.get( address, options )`, `web.post( address, body, options )` and `web.send( method, address, body, options )`. `options` has `headers` and `seconds` (how long to wait, 10).
+- The answer has `status`, `ok`, `text`, `data` (the parsed JSON) and `headers`.
+- A struct or array as the body is sent as JSON.
+- A website you did not list is blocked, also when a listed one redirects to it. The error type is `bxos.blocked`.
+- A redirect from `https://` to `http://` is stopped too. Your headers are sent on only to the same protocol, website and port, so a key stays where it belongs.
+- The user gets one notice for each new website, and `bxos privacy` shows when you contacted it last.
 
 ## Settings
 
@@ -148,6 +181,65 @@ function onDownloadsFailed( message ) { state.problem = message.getData().messag
 ```
 
 One worker keeps the order. Jobs live in memory, so a restart loses them.
+
+## A command
+
+`commands/Add.bx` is `bxos plugins run todo add Buy milk`:
+
+```java
+class extends="bxos.plugins.BaseCommand" {
+	property name="tasks" inject="TaskService";
+
+	/** Adds a task. */
+	function run( required array words ) {
+		tasks.add( words.toList( " " ) );
+		return "Open tasks: " & tasks.open();
+	}
+
+}
+```
+
+- Words fill the arguments in order, `--name=value` fills one by name. A last `array` argument takes the rest.
+- Return a text, a list or a struct. `--json` gives it as data.
+- `bxos todo add Buy milk` works too, when BxOS has no command with the plugin's name.
+
+## Timed tasks
+
+```java
+class extends="bxos.plugins.BaseScheduler" {                // config/Scheduler.bx
+
+	function configure() {
+		task( "refresh" ).call( "Forecast.refresh" ).everyMinutes( 30 ).startNow();
+		task( "report" ).call( "Forecast.report" ).everyDayAt( "08:30" ).onWeekdays();
+	}
+
+}
+```
+
+Also `everySeconds`, `everyHours`, `everyWeekOn( 1, "08:30" )` (Monday) and `onWeekends`. The plugin hears `onTaskDone` and `onTaskFailed`. `bxos plugins show NAME` lists the tasks and the last problem of each.
+
+## Menu rows
+
+```json
+{
+	"add": [
+		{ "label": "Show the forecast", "panel": "Details" },
+		{ "label": "Weather now", "run": [ "now" ], "terminal": true }
+	]
+}
+```
+
+A row opens a `panel`, runs a command of the plugin (`run`), a program (`command`, which needs a `run:` permission) or a BxOS command (`bxos`). Add `"terminal": true` to see what it prints.
+
+## Translations
+
+`translations/en.json` and `translations/es.json` hold texts by name:
+
+```json
+{ "open": "Tareas abiertas: {count}" }
+```
+
+`translate( "open", { count : 3 } )` works in widgets, panels, commands and `PluginConfig.bx`. A model asks for `bxos:translations`. A missing text falls back to English.
 
 ## Permissions
 

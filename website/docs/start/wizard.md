@@ -49,7 +49,7 @@ At your first login Setup opens by itself, once Noctalia is up. It is the Noctal
 |---|---|
 | Look and feel | Theme, Desktop feel (tiling or floating windows, workspaces, scroll direction, keyboard layouts, Mac-style keys), Input extras (night shift, fingerprint, face sign-in, hot corners, mouse and trackpad helpers) |
 | Your tools | Developer (git, shell, terminal, SSH key, editor, your dotfiles), Toolchains, Containers (engine, databases, mail catcher), Apps (browser, file manager, VPN, password manager, gaming and the rest) |
-| AI | Coding agents, Local AI, Boxy |
+| AI | Coding agents, Local AI, Boxy (its model, and whether it checks plugins) |
 | More (optional) | Backups and NAS, VMs and Android. Closed by default: Next skips them until you open More in the side list. |
 
 The last page, **You're set**, lists the keys to remember (read from your real shortcuts, so a key you changed shows as you set it) and applies everything. **Skip the rest** (from the second page on) applies the pages you went through and ends Setup; the pages after it run nothing. **Skip setup** ends it with nothing applied.

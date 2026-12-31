@@ -1,0 +1,256 @@
+/**
+ * One timed task of a plugin: which function it calls and when. Made with task() in config/Scheduler.bx.
+ *
+ * It never runs twice at once: a run that is due while the last one still works is skipped. Times are the computer's own. A time that passed while
+ * the computer slept runs when it wakes up; one that passed while it was off is not made up for.
+ */
+class {
+
+	/**
+	 * Creates the task.
+	 *
+	 * @param name Its name.
+	 *
+	 * @return The task.
+	 */
+	function init( name ) {
+		variables.name = arguments.name;
+		variables.job = "";
+		variables.data = {};
+		variables.seconds = 0;
+		variables.time = "";
+		variables.days = [ 1, 2, 3, 4, 5, 6, 7 ];
+		variables.startsNow = false;
+		variables.next = 0;
+		variables.last = {};
+		variables.working = createObject( "java", "java.util.concurrent.atomic.AtomicBoolean" ).init( false );
+		return this;
+	}
+
+	// ---- what an author writes ----
+
+	/**
+	 * Says what to run.
+	 *
+	 * @param job A model and its function: Forecast.refresh.
+	 * @param data The arguments of the function, by name.
+	 *
+	 * @return The task.
+	 */
+	function call( job, data = {} ) {
+		variables.job = arguments.job;
+		variables.data = arguments.data;
+		return this;
+	}
+
+	/**
+	 * Runs it again and again.
+	 *
+	 * @param seconds The seconds between two runs, 5 or more.
+	 *
+	 * @return The task.
+	 */
+	function everySeconds( seconds ) {
+		if ( !isNumeric( arguments.seconds ) || arguments.seconds < 5 ) refuse( "runs every 5 seconds or less often" );
+		variables.seconds = arguments.seconds;
+		variables.time = "";
+		return this;
+	}
+
+	/**
+	 * Runs it every few minutes.
+	 *
+	 * @param minutes The minutes between two runs.
+	 *
+	 * @return The task.
+	 */
+	function everyMinutes( minutes ) {
+		return everySeconds( arguments.minutes * 60 );
+	}
+
+	/**
+	 * Runs it every few hours.
+	 *
+	 * @param hours The hours between two runs.
+	 *
+	 * @return The task.
+	 */
+	function everyHours( hours ) {
+		return everySeconds( arguments.hours * 3600 );
+	}
+
+	/**
+	 * Runs it once a day.
+	 *
+	 * @param time The time, as 08:30.
+	 *
+	 * @return The task.
+	 */
+	function everyDayAt( time ) {
+		if ( !reFind( "^([01][0-9]|2[0-3]):[0-5][0-9]$", arguments.time ) ) refuse( "needs a time such as 08:30, not " & arguments.time );
+		variables.time = arguments.time;
+		variables.seconds = 0;
+		return this;
+	}
+
+	/**
+	 * Runs it once a week.
+	 *
+	 * @param day The day: 1 is Monday, 7 is Sunday.
+	 * @param time The time, as 08:30.
+	 *
+	 * @return The task.
+	 */
+	function everyWeekOn( day, time ) {
+		if ( !isNumeric( arguments.day ) || arguments.day < 1 || arguments.day > 7 || arguments.day != int( arguments.day ) ) refuse( "needs a day from 1 (Monday) to 7 (Sunday)" );
+		variables.days = [ int( arguments.day ) ];
+		return everyDayAt( arguments.time );
+	}
+
+	/**
+	 * Runs it only from Monday to Friday.
+	 *
+	 * @return The task.
+	 */
+	function onWeekdays() {
+		variables.days = [ 1, 2, 3, 4, 5 ];
+		return this;
+	}
+
+	/**
+	 * Runs it only on Saturday and Sunday.
+	 *
+	 * @return The task.
+	 */
+	function onWeekends() {
+		variables.days = [ 6, 7 ];
+		return this;
+	}
+
+	/**
+	 * Runs it also when the plugin starts.
+	 *
+	 * @return The task.
+	 */
+	function startNow() {
+		variables.startsNow = true;
+		return this;
+	}
+
+	/**
+	 * Says what is wrong with the task.
+	 *
+	 * @param text The rest of the sentence.
+	 */
+	private function refuse( text ) {
+		throw( type = "bxos.failed", message = "the task " & variables.name & " " & arguments.text );
+	}
+
+	// ---- what the host uses ----
+
+	/**
+	 * The name.
+	 *
+	 * @return The name.
+	 */
+	function getName() {
+		return variables.name;
+	}
+
+	/**
+	 * What to run.
+	 *
+	 * @return Model.function.
+	 */
+	function getJob() {
+		return variables.job;
+	}
+
+	/**
+	 * The arguments of the function.
+	 *
+	 * @return A struct.
+	 */
+	function getData() {
+		return variables.data;
+	}
+
+	/**
+	 * Checks that the task is complete and sets its first time.
+	 *
+	 * @param now The time in milliseconds.
+	 */
+	function prepare( now ) {
+		if ( !len( variables.job ) ) refuse( "does not say what to run: add .call( ""Model.function"" )" );
+		if ( !variables.seconds && !len( variables.time ) ) refuse( "does not say when: add everyMinutes(), everyDayAt() or another time" );
+		variables.next = variables.startsNow ? arguments.now : following( arguments.now );
+	}
+
+	/**
+	 * Says whether it must run now, and sets the time after this one.
+	 *
+	 * @param now The time in milliseconds.
+	 *
+	 * @return True when it must run.
+	 */
+	function isDue( now ) {
+		if ( arguments.now < variables.next ) return false;
+		variables.next = following( arguments.now );
+		return true;
+	}
+
+	/**
+	 * The next time after a moment.
+	 *
+	 * @param now The moment in milliseconds.
+	 *
+	 * @return The time in milliseconds.
+	 */
+	private function following( now ) {
+		var moment = createObject( "java", "java.time.Instant" ).ofEpochMilli( javaCast( "long", arguments.now ) ).atZone( createObject( "java", "java.time.ZoneId" ).systemDefault() );
+		if ( len( variables.time ) ) {
+			var at = createObject( "java", "java.time.LocalTime" ).parse( variables.time );
+			var day = moment.with( at );
+			if ( !day.isAfter( moment ) ) day = day.plusDays( javaCast( "long", 1 ) ).with( at );
+			while ( !variables.days.contains( day.getDayOfWeek().getValue() ) ) day = day.plusDays( javaCast( "long", 1 ) ).with( at );
+			return day.toInstant().toEpochMilli();
+		}
+		var later = moment.plusSeconds( javaCast( "long", variables.seconds ) );
+		// on a day it does not run: the first moment of the next day it does
+		while ( !variables.days.contains( later.getDayOfWeek().getValue() ) ) later = later.toLocalDate().plusDays( javaCast( "long", 1 ) ).atStartOfDay( later.getZone() );
+		return later.toInstant().toEpochMilli();
+	}
+
+	/**
+	 * Takes the task for one run.
+	 *
+	 * @return False when it still works on the last one.
+	 */
+	function begin() {
+		return variables.working.compareAndSet( false, true );
+	}
+
+	/**
+	 * Remembers how a run ended.
+	 *
+	 * @param now The time in milliseconds.
+	 * @param problem What went wrong, or an empty string.
+	 */
+	function end( now, problem = "" ) {
+		variables.last = { "time": arguments.now, "problem": arguments.problem };
+		variables.working.set( false );
+	}
+
+	/**
+	 * The task as data.
+	 *
+	 * @return { name, job, when, next, last }: next in milliseconds; last is empty or { time, problem }.
+	 */
+	function describe() {
+		var when = len( variables.time ) ? "at " & variables.time : "every " & ( variables.seconds % 3600 == 0 ? variables.seconds / 3600 & " hours" : ( variables.seconds % 60 == 0 ? variables.seconds / 60 & " minutes" : variables.seconds & " seconds" ) );
+		var names = [ "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday" ];
+		if ( variables.days.len() < 7 ) when &= " on " & variables.days.map( ( day ) => names[ day ] ).toList( ", " );
+		return { "name": variables.name, "job": variables.job, "when": when, "next": variables.next, "last": variables.last };
+	}
+
+}
