@@ -18,6 +18,7 @@ base="$(mktemp --suffix=.png)"; trap 'rm -f "$base"' EXIT
 
 list='
 quick-tiles|bxos/quick:panel|3
+capture-panel|bxos/capture:panel|4
 clock-clocks|bxos/clock:panel|3
 notifications|bxos/connect:notifications|3
 notification-center|bxos/connect:notifications|3
@@ -44,7 +45,7 @@ while IFS='|' read -r name panel wait; do
 	noctalia msg panel-toggle "$panel" >/dev/null 2>&1 || { echo "failed to open $panel" >&2; failed=1; continue; }
 	sleep "$wait"
 	if grim "$out/$name.png" 2>/dev/null; then
-		box="$(convert "$base" "$out/$name.png" -compose difference -composite -crop 1920x930+0+50 +repage -colorspace Gray -threshold 10% -format "%@" info: 2>/dev/null)"
+		box="$(convert "$base" "$out/$name.png" -compose difference -composite -crop 1920x960+0+50 +repage -colorspace Gray -threshold 10% -format "%@" info: 2>/dev/null)"
 		[[ "$box" =~ ^([0-9]+)x([0-9]+)\+([0-9]+)\+([0-9]+)$ ]] && convert "$out/$name.png" -crop "$(( BASH_REMATCH[1] + 32 ))x$(( BASH_REMATCH[2] + 32 ))+$(( BASH_REMATCH[3] > 16 ? BASH_REMATCH[3] - 16 : 0 ))+$(( BASH_REMATCH[4] + 50 > 16 ? BASH_REMATCH[4] + 50 - 16 : 0 ))" +repage "$out/$name.png"
 		convert "$out/$name.png" -quality 88 "$out/$name.webp" 2>/dev/null && rm -f "$out/$name.png" && echo "$out/$name.webp"
 	else
