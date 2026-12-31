@@ -671,6 +671,8 @@ phase_screens() {
 	{"full_name":"Sam Demo","username":"sam","password":"$pw","password_again":"$pw","locale":"en_US.UTF-8","keyboard":"us","timezone":"UTC","hostname":"bxos","git_name":"Sam Demo","git_email":"sam@example.com","ssh_key":"no","git_signing":"no"}
 	J
 	chmod 600 "$mnt/etc/bxos-ci/first-boot.json"
+	# the packages of the image as built: Setup installs more at the first login, so first-use-check.sh reads "in the image" from this list
+	chroot_run pacman -Qq > "$mnt/etc/bxos-ci/image-packages.txt" || { echo "screens: could not list the image's packages" >&2; exit 1; }
 	install -d "$mnt/etc/systemd/system/bxos-first-boot.service.d"
 	printf '[Service]\nExecStart=\nExecStart=/usr/local/bin/bxos first-boot --answers=/etc/bxos-ci/first-boot.json\n' > "$mnt/etc/systemd/system/bxos-first-boot.service.d/screens.conf"
 	# the first login is automatic, as `bxos login autologin on` would write it (greetd runs initial_session once, at its first start)
