@@ -132,7 +132,7 @@ mac check_inputs >/dev/null 2>&1 || fail 'EDITION=mac on aarch64 is accepted'
 [[ "$(mac console_options)" == "" ]] || fail 'the Mac image has no VM serial console'
 [[ "$(load console_options)" == " console=ttyS0 console=tty1" ]] || fail 'a Try image keeps the serial console'
 [[ "$(load eval 'echo "$INITRAMFS_FILE $SIZE"')" == "initramfs-linux.img 48G" ]] || fail 'a Try image keeps its initramfs name and 48G'
-[[ "$(mac image_channel)" == beta && "$(IMAGE=1.1.0 mac image_channel)" == stable ]] || fail 'snapshot images are beta, releases stable'
+[[ "$(mac image_channel)" == snapshot && "$(IMAGE=1.1.0 mac image_channel)" == stable ]] || fail 'snapshot images go to the snapshot channel, releases to stable'
 for bad in "FACTORY_ARCH=x86_64" "TARGET=disk ESP_DEV=/dev/vdb1 ROOT_DEV=/dev/vdb2" "ASAHI_KEY=12ce6799" "ASAHI_REPO=http://example.com/x"; do
 	(FACTORY_LIB=1 SRC="$root" OUT="$tmp" EDITION=mac FACTORY_ARCH=aarch64; export $bad; . "$root/try/factory/build-image.sh"; is_block() { true; }; check_inputs) >/dev/null 2>&1 && fail "EDITION=mac refuses $bad"
 done

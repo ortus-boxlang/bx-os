@@ -17,7 +17,7 @@ summary: Where BxOS keeps things.
 | `~/.config/xremap/config.yml` | generated xremap remaps (Cmd-style keys, and the Alt/Win swap in the Mac style on a PC keyboard); never edit |
 | `~/.config/systemd/user/xremap.service` | runs xremap with that file |
 | `~/.config/bxos/runner.json` | launcher and menu program |
-| `~/.config/bxos/update.json` | update channel (the one you installed from; beta until the first stable release) and notification setting |
+| `~/.config/bxos/update.json` | update channel (the one you installed from; snapshot until the first stable release) and notification setting |
 | `~/.config/bxos/path.sh` | managed init that puts `~/.local/bin`, the `mvm`, `bvm`, Cargo and BoxLang folders on `PATH` (bash and zsh); `bxos setup path` writes it, a changed copy is kept |
 | `~/.config/fish/conf.d/bxos-path.fish` | the same for fish |
 | `~/.bashrc`, `~/.zshrc` | each gets one marked block (`>>> bxos path >>>`) that loads `path.sh`; the file keeps everything else |

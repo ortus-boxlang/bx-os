@@ -118,7 +118,7 @@ local function updateBadges(self)
 	local u = self.state.update or { state = "checking" }
 	local badges = {}
 	if u.channel ~= nil and u.channel ~= "" then
-		table.insert(badges, kit.badge(u.channel == "beta" and "Beta channel" or "Stable channel", nil, "git-branch"))
+		table.insert(badges, kit.badge(u.channel == "snapshot" and "Snapshot channel" or "Stable channel", nil, "git-branch"))
 	end
 	if u.state == "current" then
 		table.insert(badges, kit.badge("Up to date", "primary", "check"))

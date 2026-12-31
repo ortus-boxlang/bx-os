@@ -5,7 +5,7 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 script="$root/bootstrap/web-install.sh"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 . "$root/tests/lib/fail.sh"
-mkdir -p "$tmp/bin" "$tmp/home" "$tmp/srv/stable" "$tmp/srv/beta" "$tmp/bundle/bootstrap" "$tmp/binhome"; export LOG="$tmp/log"; : > "$LOG"
+mkdir -p "$tmp/bin" "$tmp/home" "$tmp/srv/stable" "$tmp/srv/snapshot" "$tmp/bundle/bootstrap" "$tmp/binhome"; export LOG="$tmp/log"; : > "$LOG"
 bash -n "$script" || fail 'syntax'
 # fake tools
 cat > "$tmp/bin/curl" <<'CURL'
@@ -37,7 +37,7 @@ tar -czf "$tmp/srv/stable/bootstrap.tar.gz" -C "$tmp/bundle" bootstrap
 printf '#!/usr/bin/env bash\necho "bxos $*" >> "$LOG"\n' > "$tmp/srv/stable/bxos-linux-x86_64"
 for f in bxos-linux-x86_64 bootstrap.tar.gz; do echo "$(sha256sum "$tmp/srv/stable/$f" | cut -d' ' -f1)  $f" > "$tmp/srv/stable/$f.sha256"; done
 printf 'version=0.12.0\ncommit=abc\nsha256=x\nbuiltAt=now\n' > "$tmp/srv/stable/version-latest.properties"
-cp -r "$tmp/srv/stable/." "$tmp/srv/beta/"
+cp -r "$tmp/srv/stable/." "$tmp/srv/snapshot/"
 run() { env HOME="$tmp/home" BXOS_BIN_DIR="$tmp/binhome" BXOS_BASE_URL=http://fake BXOS_INSTALL_ALLOW_ROOT=1 PATH="$tmp/bin:$PATH" LOG="$LOG" NO_COLOR=1 bash "$script" "$@"; }
 code() { set +e; run "$@" >/dev/null 2>&1; local c=$?; set -e; echo "$c"; }
 
@@ -54,13 +54,13 @@ out="$(run --yes 2>&1)" || fail "install: $out"
 [[ "$(grep -c '^stage' "$LOG")" == 5 ]] || fail "five stages: $(cat "$LOG")"
 [[ "$(grep '^stage' "$LOG" | cut -d' ' -f2 | tr '\n' ' ')" == "packages toolchains binary path core " ]] || fail "stage order: $(cat "$LOG")"
 grep -q '^bxos init --defaults --yes' "$LOG" || fail "the wizard runs with defaults: $(cat "$LOG")"
-# with no --channel the installer takes the beta channel (stable has no release yet) and tells bxos update which one it was
-grep -q '^bxos update channel beta' "$LOG" || fail "the install channel is recorded: $(cat "$LOG")"
+# with no --channel the installer takes the snapshot channel (stable has no release yet) and tells bxos update which one it was
+grep -q '^bxos update channel snapshot' "$LOG" || fail "the install channel is recorded: $(cat "$LOG")"
 [[ -x "$tmp/binhome/bxos" ]] || fail 'the binary was installed'
-# stable has no release yet (nothing under stable/): the installer says so and points at beta, instead of failing with a bare 404
+# stable has no release yet (nothing under stable/): the installer says so and points at snapshot, instead of failing with a bare 404
 mv "$tmp/srv/stable" "$tmp/srv/stable.off"; : > "$LOG"
 if out="$(run --yes --channel stable 2>&1)"; then fail 'a missing stable release was accepted'; fi
-[[ "$out" == *'no stable release published yet'* && "$out" == *'--channel beta'* ]] || fail "the missing stable release is explained: $out"
+[[ "$out" == *'no stable release published yet'* && "$out" == *'--channel snapshot'* ]] || fail "the missing stable release is explained: $out"
 ! grep -q '^stage' "$LOG" || fail 'a stage ran without a stable release'
 mv "$tmp/srv/stable.off" "$tmp/srv/stable"
 # asking for stable records stable for bxos update
@@ -70,9 +70,9 @@ mv "$tmp/srv/stable.off" "$tmp/srv/stable"
 grep -q "^bxos init --answers $tmp/answers.json --yes" "$LOG" || fail 'the wizard runs with your answers'
 # no wizard
 : > "$LOG"; run --yes --no-wizard >/dev/null 2>&1; ! grep -q '^bxos init' "$LOG" || fail '--no-wizard'
-# the beta channel downloads from beta/
-echo "beta-build" >> "$tmp/srv/beta/bxos-linux-x86_64"; echo "$(sha256sum "$tmp/srv/beta/bxos-linux-x86_64" | cut -d' ' -f1)  bxos-linux-x86_64" > "$tmp/srv/beta/bxos-linux-x86_64.sha256"
-: > "$LOG"; run --yes --channel beta --no-wizard >/dev/null 2>&1; grep -q beta-build "$tmp/binhome/bxos" || fail 'the beta binary'
+# the snapshot channel downloads from snapshot/
+echo "snapshot-build" >> "$tmp/srv/snapshot/bxos-linux-x86_64"; echo "$(sha256sum "$tmp/srv/snapshot/bxos-linux-x86_64" | cut -d' ' -f1)  bxos-linux-x86_64" > "$tmp/srv/snapshot/bxos-linux-x86_64.sha256"
+: > "$LOG"; run --yes --channel snapshot --no-wizard >/dev/null 2>&1; grep -q snapshot-build "$tmp/binhome/bxos" || fail 'the snapshot binary'
 # a tampered download stops before any stage
 echo "deadbeef  bxos-linux-x86_64" > "$tmp/srv/stable/bxos-linux-x86_64.sha256"
 : > "$LOG"; [[ "$(code --yes --channel stable)" == 1 ]] || fail 'a checksum mismatch fails'
@@ -111,14 +111,14 @@ if command -v openssl >/dev/null; then
 	printf '#!/usr/bin/env bash\necho x86_64\n' > "$tmp/bin/uname"
 	[[ "$(pcode --yes --no-wizard)" == 0 ]] && grep -q 'good build' "$tmp/binhome/bxos" || fail 'x86_64 takes sha256_x86_64'
 fi
-# ---- --source: stable, beta and the unsigned github source (fake codeload, API and git; nothing touches the network) ----
+# ---- --source: stable, snapshot and the unsigned github source (fake codeload, API and git; nothing touches the network) ----
 REALGIT="$(command -v git)"
-echo "beta-build" > "$tmp/srv/beta/bxos-linux-x86_64"; echo "$(sha256sum "$tmp/srv/beta/bxos-linux-x86_64" | cut -d' ' -f1)  bxos-linux-x86_64" > "$tmp/srv/beta/bxos-linux-x86_64.sha256"
-printf 'version=0.12.0\ncommit=abc\nsha256=x\n' > "$tmp/srv/beta/version-latest.properties"
-echo "$(sha256sum "$tmp/srv/beta/bxos-linux-x86_64" | cut -d' ' -f1)" > /dev/null
-: > "$LOG"; run --yes --source beta --no-wizard >/dev/null 2>&1; grep -q beta-build "$tmp/binhome/bxos" || fail '--source beta downloads from beta/'
+echo "snapshot-build" > "$tmp/srv/snapshot/bxos-linux-x86_64"; echo "$(sha256sum "$tmp/srv/snapshot/bxos-linux-x86_64" | cut -d' ' -f1)  bxos-linux-x86_64" > "$tmp/srv/snapshot/bxos-linux-x86_64.sha256"
+printf 'version=0.12.0\ncommit=abc\nsha256=x\n' > "$tmp/srv/snapshot/version-latest.properties"
+echo "$(sha256sum "$tmp/srv/snapshot/bxos-linux-x86_64" | cut -d' ' -f1)" > /dev/null
+: > "$LOG"; run --yes --source snapshot --no-wizard >/dev/null 2>&1; grep -q snapshot-build "$tmp/binhome/bxos" || fail '--source snapshot downloads from snapshot/'
 rm -f "$tmp/binhome/bxos"
-: > "$LOG"; env BXOS_SOURCE=beta HOME="$tmp/home" BXOS_BIN_DIR="$tmp/binhome" BXOS_BASE_URL=http://fake BXOS_INSTALL_ALLOW_ROOT=1 PATH="$tmp/bin:$PATH" LOG="$LOG" NO_COLOR=1 bash "$script" --yes --no-wizard >/dev/null 2>&1; grep -q beta-build "$tmp/binhome/bxos" || fail 'BXOS_SOURCE=beta'
+: > "$LOG"; env BXOS_SOURCE=snapshot HOME="$tmp/home" BXOS_BIN_DIR="$tmp/binhome" BXOS_BASE_URL=http://fake BXOS_INSTALL_ALLOW_ROOT=1 PATH="$tmp/bin:$PATH" LOG="$LOG" NO_COLOR=1 bash "$script" --yes --no-wizard >/dev/null 2>&1; grep -q snapshot-build "$tmp/binhome/bxos" || fail 'BXOS_SOURCE=snapshot'
 # a source tree: git archive records the commit in the tarball
 mktree() {  # DIR PREFIX: a BxOS-looking repository archived the way codeload does
 	mkdir -p "$1/r/bootstrap" "$1/r/src"; echo '{}' > "$1/r/box.json"; echo 'x' > "$1/r/src/Main.bxs"
@@ -150,8 +150,8 @@ gcode() { set +e; grun bash "$script" "$@" >/dev/null 2>&1; local c=$?; set -e; 
 for bad in nightly github: 'github:acme/proj@' 'github:acme/pr oj@x' 'github:acme/proj@-x' 'github:acme/proj@a..b' 'github:../proj@x' 'github:acme/a/b@x' 'github:acme/proj@x y' 'github:acme/proj@$(id)' 'github:acme/proj@x;ls' 'github:@' 'github:acme/proj@/x' 'github:acme/proj@x/' 'GITHUB:acme/proj@x'; do
 	[[ "$(gcode --yes --source "$bad")" == 1 ]] || fail "--source '$bad' is refused"
 done
-[[ "$(gcode --yes --source github:acme/proj@feat/x --channel beta)" == 1 ]] || fail '--channel with a github source is refused'
-[[ "$(gcode --yes --source stable --channel beta)" == 1 ]] || fail 'conflicting --source and --channel'
+[[ "$(gcode --yes --source github:acme/proj@feat/x --channel snapshot)" == 1 ]] || fail '--channel with a github source is refused'
+[[ "$(gcode --yes --source stable --channel snapshot)" == 1 ]] || fail 'conflicting --source and --channel'
 [[ "$(gcode --yes --matchbox-branch '-x')" == 1 && "$(gcode --yes --matchbox-branch 'a b')" == 1 && "$(gcode --yes --matchbox-branch '$(id)')" == 1 ]] || fail 'a bad --matchbox-branch is refused'
 [[ "$(gcode --yes --matchbox-branch '')" == 1 ]] || fail 'an empty --matchbox-branch is refused'
 [[ "$(gcode --yes --matchbox-branch ok --matchbox-repo '-a/b')" == 1 && "$(gcode --yes --matchbox-branch ok --matchbox-repo 'a b/c')" == 1 && "$(gcode --yes --matchbox-branch ok --matchbox-repo 'a')" == 1 && "$(gcode --yes --matchbox-branch ok --matchbox-repo '$(id)/x')" == 1 && "$(gcode --yes --matchbox-branch ok --matchbox-repo 'a/b/c')" == 1 ]] || fail 'a bad --matchbox-repo is refused'

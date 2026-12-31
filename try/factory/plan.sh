@@ -3,7 +3,7 @@
 # from, the image version, the channel, and whether a nightly run has nothing new to build.
 #
 # The image version is the version of the BxOS it ships (the CI run's bxos-version artifact, scripts/release.py): X.Y.Z-snapshot from
-# development goes to the beta channel and overwrites the last snapshot image; X.Y.Z from a release on main goes to the stable channel.
+# development goes to the snapshot channel and overwrites the last snapshot image; X.Y.Z from a release on main goes to the stable channel.
 #
 #   plan.sh            env: EVENT (github.event_name), SCHEDULE (github.event.schedule), WR_ID and WR_CONCLUSION (workflow_run),
 #                      IN_RUN (a CI run id typed by hand), IN_SNAP, BASE (the images URL), GITHUB_REPOSITORY, GH_TOKEN.
@@ -20,9 +20,9 @@ decide() {
 	version="$(jq -r '.version // ""' <<<"$ver")"; revision="$(jq -r '.revision // ""' <<<"$ver")"; bxos="$(jq -r '.build_version // ""' <<<"$ver")"
 	[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-snapshot)?$ ]] || { echo "the CI run's version '$version' is not X.Y.Z or X.Y.Z-snapshot" >&2; return 1; }
 	[[ "$revision" =~ ^[0-9a-f]{40}$ ]] || { echo "the CI run's revision '$revision' is not a commit id" >&2; return 1; }
-	if [[ "$version" == *-snapshot ]]; then channel=beta; else channel=stable; fi
+	if [[ "$version" == *-snapshot ]]; then channel=snapshot; else channel=stable; fi
 	if [[ "$event" == workflow_run && "$channel" != stable ]]; then echo "a release run must carry a release version, not $version" >&2; return 1; fi
-	# the nightly run builds only when development moved since the image on the beta channel
+	# the nightly run builds only when development moved since the image on the snapshot channel
 	if [[ "$event" == schedule && "$schedule" == "$NIGHTLY_CRON" ]]; then
 		local x86 arm
 		x86="$(jq -r --arg c "$channel" '.[$c].x86_64.revision // ""' <<<"$latest")"; arm="$(jq -r --arg c "$channel" '.[$c].aarch64.revision // ""' <<<"$latest")"

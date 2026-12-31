@@ -805,8 +805,8 @@ phase_screens() {
 	echo "screens: first boot answers itself (a CI image for screenshots; never publish it)"
 }
 
-# image_channel: beta for a snapshot image (X.Y.Z-snapshot), stable for a release (try/factory/plan.sh names them the same way)
-image_channel() { if [[ "$IMAGE" == *-snapshot ]]; then echo beta; else echo stable; fi; }
+# image_channel: snapshot for a snapshot image (X.Y.Z-snapshot), stable for a release (try/factory/plan.sh names them the same way)
+image_channel() { if [[ "$IMAGE" == *-snapshot ]]; then echo snapshot; else echo stable; fi; }
 # package_list: name version repository for every installed package, sorted; the repository from the sync databases, "local" for
 # what the build made itself (AUR builds, bxos-full-os)
 package_list() {

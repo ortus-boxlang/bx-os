@@ -2,10 +2,10 @@
 # BxOS installer (published as install.sh): one line, then the setup wizard.
 #   curl -fsSL https://downloads.ortussolutions.com/ortussolutions/bxos/install.sh | bash
 # No human input:
-#   curl -fsSL .../install.sh | bash -s -- --yes [--answers answers.json] [--channel beta]
-# Options: --yes|-y (never ask), --answers FILE (the wizard answers to apply), --channel stable|beta (beta until the first stable release), --no-wizard, --dry-run,
+#   curl -fsSL .../install.sh | bash -s -- --yes [--answers answers.json] [--channel snapshot]
+# Options: --yes|-y (never ask), --answers FILE (the wizard answers to apply), --channel stable|snapshot (snapshot until the first stable release), --no-wizard, --dry-run,
 #          --base-url URL (default https://downloads.ortussolutions.com/ortussolutions/bxos; BXOS_BASE_URL), -h|--help.
-#          --source stable|beta|github:OWNER/REPO@REF (BXOS_SOURCE; the github source is for testing a branch: UNSIGNED, needs --yes
+#          --source stable|snapshot|github:OWNER/REPO@REF (BXOS_SOURCE; the github source is for testing a branch: UNSIGNED, needs --yes
 #          or the typed word "unsigned"; github:@REF and github:REF mean the default repository ortus-boxlang/BxOS),
 #          MatchBox: stable by default (the prebuilt bxos only needs it as the toolchain); --snapshot (BXOS_MATCHBOX_CHANNEL=snapshot) installs the
 #          snapshot build; --matchbox-branch REF [--matchbox-repo OWNER/NAME] (BXOS_MATCHBOX_BRANCH, BXOS_MATCHBOX_REPO) builds that branch with cargo
@@ -16,9 +16,9 @@
 set -Eeuo pipefail
 
 BASE="${BXOS_BASE_URL:-https://downloads.ortussolutions.com/ortussolutions/bxos}"
-# The channel when none is asked for. The stable channel only exists once a v* tag has been published, so until the first one it is beta;
+# The channel when none is asked for. The stable channel only exists once a v* tag has been published, so until the first one it is snapshot;
 # flip this to stable (and the same default in src/bxos/models/update/Update.bx) with the first release.
-DEFAULT_CHANNEL=beta
+DEFAULT_CHANNEL=snapshot
 CHANNEL="${BXOS_CHANNEL:-$DEFAULT_CHANNEL}"
 YES=no; ANSWERS=""; WIZARD=yes; DRY=no; MB_REPO_FLAG=no; MB_SNAPSHOT_FLAG=no; MB_BRANCH_FLAG=no
 TOKEN=""; SOURCE="${BXOS_SOURCE:-}"; CHANNEL_SET=no; SRC_KIND=channel; GH_OWNER=""; GH_REPO=""; GH_REF=""; GH_SHA=""; TREE=""
@@ -43,9 +43,9 @@ parse_args() {
 			--yes|-y) YES=yes ;;
 			--answers) [[ $# -ge 2 ]] || die "--answers needs a file"; ANSWERS="$2"; shift ;;
 			--answers=*) ANSWERS="${1#*=}" ;;
-			--channel) [[ $# -ge 2 ]] || die "--channel needs stable or beta"; CHANNEL="$2"; CHANNEL_SET=yes; shift ;;
+			--channel) [[ $# -ge 2 ]] || die "--channel needs stable or snapshot"; CHANNEL="$2"; CHANNEL_SET=yes; shift ;;
 			--channel=*) CHANNEL="${1#*=}"; CHANNEL_SET=yes ;;
-			--source) [[ $# -ge 2 ]] || die "--source needs stable, beta or github:OWNER/REPO@REF"; SOURCE="$2"; shift ;;
+			--source) [[ $# -ge 2 ]] || die "--source needs stable, snapshot or github:OWNER/REPO@REF"; SOURCE="$2"; shift ;;
 			--source=*) SOURCE="${1#*=}" ;;
 			--matchbox-branch) [[ $# -ge 2 ]] || die "--matchbox-branch needs a branch name"; MB_BRANCH_ARG="$2"; MB_BRANCH_FLAG=yes; shift ;;
 			--matchbox-branch=*) MB_BRANCH_ARG="${1#*=}"; MB_BRANCH_FLAG=yes ;;
@@ -62,7 +62,7 @@ parse_args() {
 		esac
 		shift
 	done
-	[[ "$CHANNEL" == stable || "$CHANNEL" == beta ]] || die "the channel must be stable or beta"
+	[[ "$CHANNEL" == stable || "$CHANNEL" == snapshot ]] || die "the channel must be stable or snapshot"
 	[[ -z "$ANSWERS" || -f "$ANSWERS" ]] || die "answers file not found: $ANSWERS"
 	parse_source
 	# the MatchBox options go to install.sh as they are; it validates them again, this stops a bad one before anything is downloaded
@@ -88,12 +88,12 @@ printable() { printf '%s' "${1//[^[:print:]]/?}"; }
 valid_ref() { [[ "$1" =~ ^[A-Za-z0-9._/@+-]+$ && "$1" != -* && "$1" != *..* && "$1" != /* && "$1" != */ ]]; }
 valid_repo() { [[ "$1" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ && "$1" != -* && "$1" != *..* && "$1" != */-* ]]; }   # OWNER/NAME of the MatchBox repository
 valid_name() { [[ "$1" =~ ^[A-Za-z0-9._-]+$ && ! "$1" =~ ^\.+$ && "$1" != -* ]]; }
-# --source SPEC: stable (today's behaviour), beta (= --channel beta), github:OWNER/REPO@REF | github:@REF | github:REF.
+# --source SPEC: stable (today's behaviour), snapshot (= --channel snapshot), github:OWNER/REPO@REF | github:@REF | github:REF.
 parse_source() {
 	local spec="$SOURCE" rest slug
 	[[ -n "$spec" ]] || return 0
 	case "$spec" in
-		stable|beta)
+		stable|snapshot)
 			[[ $CHANNEL_SET == no || "$CHANNEL" == "$spec" ]] || die "--channel $CHANNEL and --source $spec disagree; use one of them"
 			CHANNEL="$spec" ;;
 		github:*)
@@ -106,7 +106,7 @@ parse_source() {
 			valid_name "$GH_OWNER" && valid_name "$GH_REPO" && [[ "$GH_REPO" != */* ]] || die "bad repository in --source '$(printable "$spec")': OWNER and REPO may use letters, digits and . _ - only"
 			valid_ref "$GH_REF" || die "bad ref in --source '$(printable "$spec")': a branch, tag or commit with letters, digits and . _ / @ + - only, no leading dash"
 			SRC_KIND=github ;;
-		*) die "bad --source '$(printable "$spec")': use stable, beta or github:OWNER/REPO@REF" ;;
+		*) die "bad --source '$(printable "$spec")': use stable, snapshot or github:OWNER/REPO@REF" ;;
 	esac
 }
 
@@ -373,7 +373,7 @@ main() {
 	TMP="$(mktemp -d)"
 	section "Downloading"
 	if [[ $CHANNEL == stable ]] && ! curl -fsSI "$BASE/stable/version-latest.properties" >/dev/null 2>&1; then
-		die "there is no stable release published yet. Install the beta channel instead: re-run with --channel beta"
+		die "there is no stable release published yet. Install the snapshot channel instead: re-run with --channel snapshot"
 	fi
 	run_task "the $CHANNEL release information" fetch "$BASE/$CHANNEL/version-latest.properties" "$TMP/version.properties"
 	if [[ "$PUBKEY_B64" != "@@PUBKEY_B64@@" && -n "$PUBKEY_B64" ]]; then

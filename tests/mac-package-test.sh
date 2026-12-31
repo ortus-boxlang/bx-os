@@ -86,26 +86,26 @@ rc=0; bash "$pk" >/dev/null 2>&1 || rc=$?; [[ $rc == 2 ]] || fail "no command is
 
 # the package
 head -c 3145728 /dev/urandom > "$tmp/root.img"
-pack() { IMAGE=1.1.0-snapshot CHANNEL=beta ESP_UUID=$EU PACKAGES="$tmp/PACKAGES" COMMIT=abc1234 BUILT=2026-12-31T10:00:00Z bash "$pk" pack "$E" "$tmp/root.img" "$tmp/out" 2>&1; }
+pack() { IMAGE=1.1.0-snapshot CHANNEL=snapshot ESP_UUID=$EU PACKAGES="$tmp/PACKAGES" COMMIT=abc1234 BUILT=2026-12-31T10:00:00Z bash "$pk" pack "$E" "$tmp/root.img" "$tmp/out" 2>&1; }
 out=$(pack) || fail "pack failed: $out"
-z="$tmp/out/bxos-mac-beta-1.1.0-snapshot.zip"
+z="$tmp/out/bxos-mac-1.1.0-snapshot.zip"
 [[ -s "$z" ]] || fail "no zip: $(ls "$tmp/out")"
 list=$(unzip -Z1 "$z" | LC_ALL=C sort | tr '\n' ' ')
 [[ "$list" == *"esp/EFI/BOOT/BOOTAA64.EFI "* && "$list" == *"esp/m1n1/boot.bin "* && "$list" == *"esp/vmlinuz-linux-asahi "* && "$list" == *"root.img "* ]] || fail "the zip holds esp/ and root.img at its top: $list"
 unzip -p "$z" root.img | cmp -s - "$tmp/root.img" || fail 'root.img in the zip is the image'
 d="$tmp/out/installer_data.json"
-jq -e --arg b "$(stat -c %s "$tmp/root.img")B" '.os_list | length == 1 and (.[0] | .name == "BxOS" and .default_os_name == "BxOS" and .boot_object == "m1n1.bin" and .next_object == "m1n1/boot.bin" and .package == "bxos-mac-beta-1.1.0-snapshot.zip" and .icon == "bxos.icns" and (has("supported_fw") | not)
+jq -e --arg b "$(stat -c %s "$tmp/root.img")B" '.os_list | length == 1 and (.[0] | .name == "BxOS" and .default_os_name == "BxOS" and .boot_object == "m1n1.bin" and .next_object == "m1n1/boot.bin" and .package == "bxos-mac-1.1.0-snapshot.zip" and .icon == "bxos.icns" and (has("supported_fw") | not)
 	and .partitions[0] == { name: "EFI", type: "EFI", format: "fat", size: "4294967296B", volume_id: "0x1a2b3c4d", copy_firmware: true, copy_installer_data: true, source: "esp" }
 	and .partitions[1] == { name: "Root", type: "Linux", size: $b, expand: true, image: "root.img" })' "$d" >/dev/null || fail "installer_data.json: $(cat "$d")"
-[[ "$(cat "$tmp/out/BUILD")" == $'version=1.1.0-snapshot\nchannel=beta\ncommit=abc1234\nbuilt=2026-12-31T10:00:00Z\nkernel=7.3.9.asahi1-3\nm1n1=2.0.1-1' ]] || fail "BUILD: $(cat "$tmp/out/BUILD")"
+[[ "$(cat "$tmp/out/BUILD")" == $'version=1.1.0-snapshot\nchannel=snapshot\ncommit=abc1234\nbuilt=2026-12-31T10:00:00Z\nkernel=7.3.9.asahi1-3\nm1n1=2.0.1-1' ]] || fail "BUILD: $(cat "$tmp/out/BUILD")"
 cmp -s "$tmp/out/PACKAGES" <(LC_ALL=C sort "$tmp/PACKAGES") || fail 'PACKAGES is the sorted list'
-grep -q "^$(sha256sum "$z" | cut -d' ' -f1)  bxos-mac-beta-1.1.0-snapshot.zip$" "$tmp/out/IMAGE" || fail "IMAGE has the zip's sha256: $(cat "$tmp/out/IMAGE")"
+grep -q "^$(sha256sum "$z" | cut -d' ' -f1)  bxos-mac-1.1.0-snapshot.zip$" "$tmp/out/IMAGE" || fail "IMAGE has the zip's sha256: $(cat "$tmp/out/IMAGE")"
 grep -q "^$(sha256sum "$tmp/root.img" | cut -d' ' -f1)  root.img$" "$tmp/out/IMAGE" || fail 'IMAGE has root.img'
 grep -q "^$(sha256sum "$E/m1n1/boot.bin" | cut -d' ' -f1)  esp/m1n1/boot.bin$" "$tmp/out/IMAGE" || fail 'IMAGE has every ESP file'
 [[ "$(wc -l < "$tmp/out/IMAGE")" == $(( 2 + $(find "$E" -type f | wc -l) )) ]] || fail "IMAGE: one line per file: $(cat "$tmp/out/IMAGE")"
 # a stable package and bad inputs
 out=$(IMAGE=1.1.0 CHANNEL=stable ESP_UUID=$EU PACKAGES="$tmp/PACKAGES" bash "$pk" pack "$E" "$tmp/root.img" "$tmp/out2" 2>&1) || fail "a stable package: $out"
-[[ -s "$tmp/out2/bxos-mac-stable-1.1.0.zip" ]] && grep -qx 'commit=' "$tmp/out2/BUILD" || fail 'the stable zip, with an empty commit'
+[[ -s "$tmp/out2/bxos-mac-1.1.0.zip" ]] && grep -qx 'commit=' "$tmp/out2/BUILD" || fail 'the stable zip, with an empty commit'
 for bad in "IMAGE=latest" "CHANNEL=nightly" "ESP_UUID=1A2B3C4D" "COMMIT=xyz"; do
 	(IMAGE=1.1.0 CHANNEL=stable ESP_UUID=$EU PACKAGES="$tmp/PACKAGES"; export IMAGE CHANNEL ESP_UUID PACKAGES; export "${bad?}"; bash "$pk" pack "$E" "$tmp/root.img" "$tmp/out3") >/dev/null 2>&1 && fail "pack refuses $bad"
 done

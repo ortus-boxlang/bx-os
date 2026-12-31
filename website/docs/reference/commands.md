@@ -222,7 +222,7 @@ bxos doctor --json
 Check for a BxOS update (the program, the images and wallpapers), apply it or roll it back, update the whole machine in one step, pick a channel, turn the daily notification on or off.
 
 ```text
-bxos update check [--notify] | apply [--yes] [--only=binary|assets] | channel [stable|beta] | notifications on|off|status [--json]
+bxos update check [--notify] | apply [--yes] [--only=binary|assets] | channel [stable|snapshot] | notifications on|off|status [--json]
 bxos update all [--yes] [--dry-run] | rollback [--yes] [--dry-run] [--json]
 ```
 
@@ -234,7 +234,7 @@ bxos update apply --yes
 bxos update all --yes
 bxos update rollback --yes
 bxos update apply --yes --only=assets
-bxos update channel beta
+bxos update channel snapshot
 bxos update notifications on
 ```
 
