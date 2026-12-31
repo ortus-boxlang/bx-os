@@ -74,7 +74,7 @@ Every message from the guest is checked before it is used, and no message can ch
 
 | Part | How it updates |
 | --- | --- |
-| The app | Itself, like BxLens Desktop: checks at start and every few hours, downloads, checks the signature, restarts. Stable and beta channels |
+| The app | Itself, like BxLens Desktop: checks at start and every few hours, downloads, checks the signature, restarts. Stable and snapshot channels |
 | The runtime | With the app: each app release pins one runtime version per system |
 | The guest package | With the app: each app release carries the matching `bxos-try`, installed at the next boot when newer |
 | The image | Only for new machines. An existing machine updates itself with `bxos update` |

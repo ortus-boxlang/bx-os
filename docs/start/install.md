@@ -43,7 +43,7 @@ flowchart LR
 
 > **Tip:** The install log is `~/.local/share/bxos/home/logs/install.log`. Send it when you ask for help.
 
-> **Note:** Until the first stable release the installer uses the **beta** channel, and `bxos update` follows the channel you installed from. Beta builds are checked by SHA-256 only. Stable releases are signed. See [Install options](install-advanced.md) and [Security](../maintain/security.md).
+> **Note:** Until the first stable release the installer uses the **snapshot** channel, and `bxos update` follows the channel you installed from. Snapshot builds are checked by SHA-256 only. Stable releases are signed. See [Install options](install-advanced.md) and [Security](../maintain/security.md).
 
 ## When it is done
 
@@ -59,7 +59,7 @@ You land in the wizard. When it ends, try the [first hour](first-hour.md).
 
 ## Other ways to install
 
-Unattended installs, the beta channel, a specific MatchBox or a branch you want to test are on [Install options](install-advanced.md). Something went wrong? See [Troubleshooting](troubleshooting.md).
+Unattended installs, the snapshot channel, a specific MatchBox or a branch you want to test are on [Install options](install-advanced.md). Something went wrong? See [Troubleshooting](troubleshooting.md).
 
 ## Next
 
