@@ -76,11 +76,17 @@ def find(tree, element, **wanted):
 
 
 def run():
+	# wait until every registered plugin has settled (running, or off with a reason); the host starts them one by one
+	expected = set(json.loads(registry.read_text())["plugins"])
 	for _ in range(100):
 		state = {p["name"]: p for p in request(path, {"op": "plugins", "action": "status"})["plugins"]}
-		if len(state) == 14 and all(p["state"] == "running" or p["error"] for p in state.values()):
+		if set(state) >= expected and all(state[n]["state"] == "running" or state[n]["error"] for n in expected):
 			break
 		time.sleep(0.2)
+	settled = set(state) >= expected and all(state[n]["state"] == "running" or state[n]["error"] for n in expected)
+	check("every plugin settles within 20 seconds", settled, {n: state.get(n, {}).get("state", "missing") for n in sorted(expected)})
+	if not settled:
+		sys.exit(1)  # the checks below read every plugin's state
 
 	# loading: the good ones run, every bad one says why and stops nobody
 	check("the good plugins run", [n for n, p in state.items() if p["state"] == "running"] == ["calendar", "counter", "spinner", "surfer", "weather"], {n: p["error"] for n, p in state.items()})
