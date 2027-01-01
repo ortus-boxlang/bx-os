@@ -27,4 +27,4 @@ BxOS brings an opinionated, beautiful and efficient desktop to Linux, built for 
 - `bxos menu`: the control center (`Super+Space`; `menu open ROUTE` opens one section, such as `capture` or `hardware`). `bxos keys sheet`: every shortcut (`Super+K`).
 - `bxos doctor`, `bxos gpu doctor`, `bxos input doctor`, `bxos dolphin doctor`: checks that print a fix for each problem.
 - `bxos help` lists every command by group, `bxos help NAME` shows its usage and examples (the same text as the docs site's command reference).
-- More: skills `bxos-install-update`, `bxos-desktop`, `bxos-system`, `bxos-apps`, `bxos-ai`.
+- More: skills `bxos-install-update`, `bxos-desktop`, `bxos-system`, `bxos-apps`, `bxos-ai`, `bxos-plugins` (write a plugin).

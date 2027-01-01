@@ -147,14 +147,19 @@ class {
 	 * @param text The body, or an empty string.
 	 * @param seconds How long to wait.
 	 *
-	 * @return The java.net.http.HttpResponse.
+	 * @return The java.net.http.HttpResponse. Throws bxos.unreachable when there is no answer.
 	 */
 	private function once( method, place, headers, text, seconds ) {
 		var Publishers = createObject( "java", "java.net.http.HttpRequest$BodyPublishers" );
 		var question = createObject( "java", "java.net.http.HttpRequest" ).newBuilder( arguments.place ).timeout( variables.Duration.ofSeconds( javaCast( "long", max( 1, arguments.seconds ) ) ) );
 		for ( var name in arguments.headers ) question.setHeader( toString( name ), toString( arguments.headers[ name ] ) );
 		question.method( arguments.method, len( arguments.text ) ? Publishers.ofString( arguments.text ) : Publishers.noBody() );
-		return variables.client.send( question.build(), createObject( "java", "java.net.http.HttpResponse$BodyHandlers" ).ofString() );
+		try {
+			return variables.client.send( question.build(), createObject( "java", "java.net.http.HttpResponse$BodyHandlers" ).ofString() );
+		} catch ( "java.io.IOException" e ) {
+			// no internet, no such website, or no answer in time
+			throw( type = "bxos.unreachable", message = arguments.place.getHost() & " did not answer" );
+		}
 	}
 
 	/**

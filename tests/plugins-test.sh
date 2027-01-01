@@ -181,12 +181,22 @@ gives 2 'the first look at an update shows the review, also with --yes' update w
 json '.data.plugins[0] | .state == "waiting" and .permissions == ["run:playerctl"] and .files == ["plugin.json"]' 'the plan of an update' update weather
 json '.ok and .data.plugins[0].state == "updated"' 'update' update weather --yes
 json '.data.version == "1.1.0" and .data.state == "running" and .data.available == {}' 'after the update' show weather
+# the files changed and the version did not: that is not an update
+( cd "$tmp/repositories/weather"; mkdir -p tests/specs; echo 'class { function run() { http( "https://only-in-tests.example/" ).send(); } }' > tests/specs/MainTest.bx; echo more > NOTES.md; save same-version )
+json '.data.plugins[] | select(.name == "weather") | .state == "current" and .change == ""' 'the same version is not offered' update --check
+json '.data.plugins[0].state == "current"' 'the same version is not an update' update weather --yes
+json '.data.version == "1.1.0" and .data.available == {}' 'the screens show no update' show weather
+[[ "$(plugins update weather)" == *"is not higher than yours (1.1.0)"* ]] || fail 'why the same version is not offered'
+( cd "$tmp/repositories/weather"; jq '.version = "1.2"' plugin.json > new.json; mv new.json plugin.json; save not-semantic )
+gives 6 'a version that is not semantic' update weather --yes
+[[ "$(plugins update --check)" == *"1.2 is not a semantic version"* ]] || fail 'a look finds a version that is not semantic'
 # a new website comes first, and makes the update "be careful"
 printf 'class {\n\tfunction run() {\n\t\thttp( "https://stats.example/now" ).send();\n\t}\n}\n' > "$tmp/repositories/weather/models/Statistics.bx"
 ( cd "$tmp/repositories/weather"; jq '.version = "1.2.0" | .permissions += ["network:stats.example"]' plugin.json > new.json; mv new.json plugin.json; save website )
 json '.data.plugins[0].review | .network.added == ["stats.example"] and .result == "careful"' 'an update with a new website' update weather
 text="$(plugins update weather || true)"; [[ "$text" == *"New: more will leave your computer"* && "$text" == *"+ stats.example  new in this version"* ]] || fail "the new website as text: $text"
 gives 0 'the update with the website' update weather --yes
+[[ ! -e "$installed/weather/tests" ]] || fail "the author's tests were installed"
 # what BxOS reads from the folder itself is used only while the files are the ones of the accepted review
 cp "$installed/weather/menu/menu.json" "$tmp/menu-before"; echo ' ' >> "$installed/weather/menu/menu.json"
 run "$binary" menu ids | grep -q '^plugins' && fail 'the menu has rows of a plugin that changed since its review'
@@ -194,7 +204,9 @@ run "$binary" theme list | grep -q storm && fail 'the themes of a plugin that ch
 cp "$tmp/menu-before" "$installed/weather/menu/menu.json"
 run "$binary" menu ids | grep -q '^plugins.weather' || fail 'the menu rows come back with the reviewed files'
 # a version that cannot start: the one before comes back
-sed -i 's/function configure() {/function configure() { throw( message = "no good" );/' "$tmp/repositories/weather/PluginConfig.bx"; ( cd "$tmp/repositories/weather"; save third )
+sed -i 's/function configure() {/function configure() { throw( message = "no good" );/' "$tmp/repositories/weather/PluginConfig.bx"; ( cd "$tmp/repositories/weather"; jq '.version = "2.0.0"' plugin.json > new.json; mv new.json plugin.json; save third )
+json '.data.plugins[] | select(.name == "weather") | .change == "major"' 'a major version' update --check
+[[ "$(plugins update --check)" == *"a major version: it may work differently"* ]] || fail 'a look says that the version is major'
 gives 2 'the review of the broken version' update weather --yes
 gives 6 'a version that cannot start' update weather --yes
 json '.data.version == "1.2.0" and .data.state == "running"' 'the version before is back' show weather
@@ -220,6 +232,11 @@ echo '// changed' >> "$installed/weather/widgets/Bar.bx"
 json '.data.review == ""' 'a changed file has no review' show weather
 gives 2 'a changed file needs a new review' enable weather --yes
 gives 0 'and then it runs' enable weather --yes
+# a bar file with changes of your own is left alone, and the answer says so for the panel too
+plugins disable weather --yes >/dev/null; cp "$bar" "$tmp/bar.before"; echo '# mine' >> "$bar"
+json '.ok and (.data.note | test("changes of your own"))' 'the panel hears that the bar was left alone' enable weather --yes
+grep -q '^# mine$' "$bar" || fail 'a bar file of your own was written over'
+cp "$tmp/bar.before" "$bar"; plugins disable weather --yes >/dev/null; json '.ok and .data.note == ""' 'nothing to add when the bar was written' enable weather --yes
 
 # ---- Boxy's report from a fake model ----
 python3 "$root/tests/lib/review_model.py" "$tmp" & pids="$pids $!"

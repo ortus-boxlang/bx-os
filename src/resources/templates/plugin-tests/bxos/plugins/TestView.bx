@@ -1,0 +1,260 @@
+/**
+ * A panel or a widget as a person sees it: read its text, type in it and click on it by the words on the screen.
+ *
+ * openPanel() and openWidget() of BasePluginTest give it. Every function that does something returns the view, so calls can be chained.
+ */
+class {
+
+	/**
+	 * Creates it and opens the view.
+	 *
+	 * @param host The TestHost.
+	 * @param shown { name, kind, view }.
+	 *
+	 * @return The view.
+	 */
+	function init( host, shown ) {
+		variables.host = arguments.host;
+		variables.shown = arguments.shown;
+		if ( !variables.shown.view.$isOpened() ) variables.shown.view.$open();
+		variables.host.settle();
+		return this;
+	}
+
+	// ---- looking ----
+
+	/**
+	 * Every word on the screen, one line for each.
+	 *
+	 * @return The text.
+	 */
+	function text() {
+		var lines = [];
+		for ( var one in elements() ) for ( var word in words( one ) ) lines.append( word );
+		return lines.toList( char( 10 ) );
+	}
+
+	/**
+	 * The elements of one kind.
+	 *
+	 * @param element The kind: button, input, listRow, chart ...
+	 *
+	 * @return An array of structs with what each holds: text, title, note, icon, tone, value, disabled ...
+	 */
+	function find( element ) {
+		var wanted = arguments.element;
+		return elements().filter( ( one ) => compareNoCase( one.element, wanted ) == 0 ).map( ( one ) => one.properties );
+	}
+
+	/**
+	 * Says whether something on the screen can be clicked or changed.
+	 *
+	 * @param label Its words.
+	 *
+	 * @return True when it is there and is not greyed out.
+	 */
+	function isEnabled( label ) {
+		return !( target( arguments.label ).properties.disabled ?: false );
+	}
+
+	// ---- doing ----
+
+	/**
+	 * Clicks on something. For a text field it is the Enter key.
+	 *
+	 * @param label Its words: the text of a button, the title of a row, the hint of a text field, a tab, or the name of an icon.
+	 *
+	 * @return This view.
+	 */
+	function click( label ) {
+		var one = target( arguments.label, "click" );
+		refuseDisabled( one, arguments.label );
+		var about = one.properties;
+		if ( one.element == "tabs" ) return choose( arguments.label );
+		if ( one.element == "confirm" && arguments.label == "Cancel" ) {
+			if ( len( about.cancel ?: "" ) ) variables.shown.view.$action( about.cancel );
+		} else if ( len( about.panel ?: "" ) ) {
+			variables.host.openPanel( "", about.panel );
+		} else if ( len( about.action ?: "" ) ) {
+			variables.shown.view.$action( about.action, about.arguments ?: {} );
+		}
+		variables.host.settle();
+		return this;
+	}
+
+	/**
+	 * Types in a text field.
+	 *
+	 * @param label The hint of the field, or the name it is bound to.
+	 * @param words What to type. It replaces what was there.
+	 *
+	 * @return This view.
+	 */
+	function type( label, words ) {
+		return put( arguments.label, arguments.words, [ "input", "search" ] );
+	}
+
+	/**
+	 * Changes a switch, a slider or a list of choices, or picks a tab.
+	 *
+	 * @param label Its words, or the name it is bound to. For tabs, the tab.
+	 * @param value true or false, a number, or one of the choices. Not needed for tabs.
+	 *
+	 * @return This view.
+	 */
+	function choose( label, value ) {
+		var one = target( arguments.label, "choose" );
+		if ( one.element == "tabs" && isNull( arguments.value ) ) return put( arguments.label, choiceOf( one.properties, arguments.label ), [ "tabs" ] );
+		if ( isNull( arguments.value ) ) throw( type = "bxos.test", message = "choose( """ & arguments.label & """, ... ) needs a value" );
+		return put( arguments.label, [ "dropdown", "tabs" ].contains( one.element ) ? choiceOf( one.properties, arguments.value ) : arguments.value, [ "toggle", "slider", "dropdown", "tabs" ] );
+	}
+
+	/**
+	 * Loads the view again, as its timer does.
+	 *
+	 * @return This view.
+	 */
+	function refresh() {
+		variables.shown.view.$refresh();
+		variables.host.settle();
+		return this;
+	}
+
+	/**
+	 * Closes the view.
+	 */
+	function close() {
+		variables.shown.view.$close();
+		variables.host.settle();
+	}
+
+	// ---- inside ----
+
+	/**
+	 * Gives a control a new value.
+	 *
+	 * @param label The words of the control.
+	 * @param value The value.
+	 * @param kinds The elements that take it.
+	 *
+	 * @return This view.
+	 */
+	private function put( label, value, kinds ) {
+		var one = target( arguments.label, "put" );
+		if ( !arguments.kinds.contains( one.element ) ) throw( type = "bxos.test", message = """" & arguments.label & """ is a " & one.element & ", not a " & arguments.kinds.toList( " or " ) );
+		refuseDisabled( one, arguments.label );
+		if ( !len( one.properties.bind ?: "" ) ) throw( type = "bxos.test", message = "the " & one.element & " """ & arguments.label & """ keeps nothing: add .bind( ""name"" )" );
+		variables.shown.view.$change( one.properties.bind, arguments.value );
+		variables.host.settle();
+		return this;
+	}
+
+	/**
+	 * Stops when something is greyed out.
+	 *
+	 * @param one The element.
+	 * @param label Its words.
+	 */
+	private function refuseDisabled( one, label ) {
+		if ( arguments.one.properties.disabled ?: false ) throw( type = "bxos.test", message = """" & arguments.label & """ is greyed out" );
+	}
+
+	/**
+	 * Every element that is drawn now, from top to bottom.
+	 *
+	 * @return An array of { element, properties, parents (the elements around it, the nearest first) }.
+	 */
+	private function elements() {
+		var out = [];
+		collect( variables.shown.view.$draw(), [], out );
+		return out;
+	}
+
+	/**
+	 * Adds an element and the ones inside it.
+	 *
+	 * @param node The element as data.
+	 * @param parents The elements around it.
+	 * @param out The array to add to.
+	 */
+	private function collect( node, parents, out ) {
+		var one = { element: arguments.node.element, properties: arguments.node.properties, parents: arguments.parents };
+		arguments.out.append( one );
+		for ( var child in arguments.node.children ) {
+			var around = [ one ];
+			around.append( arguments.parents, true );
+			collect( child, around, arguments.out );
+		}
+	}
+
+	/**
+	 * The words of one element.
+	 *
+	 * @param one The element.
+	 *
+	 * @return An array of texts.
+	 */
+	private function words( one ) {
+		var about = arguments.one.properties;
+		var out = [];
+		for ( var field in [ "title", "label", "text", "note" ] ) if ( len( toString( about[ field ] ?: "" ) ) ) out.append( toString( about[ field ] ) );
+		if ( [ "input", "search" ].contains( arguments.one.element ) ) out.append( len( toString( about.value ?: "" ) ) ? toString( about.value ) : about.hint );
+		if ( arguments.one.element == "tabs" ) for ( var choice in about.choices ) out.append( choice.label );
+		if ( arguments.one.element == "dropdown" ) for ( var choice in about.choices ) if ( toString( choice.id ) == toString( about.value ?: "" ) ) out.append( choice.label );
+		if ( arguments.one.element == "confirm" ) out.append( "Cancel" );
+		return out;
+	}
+
+	/**
+	 * Finds an element by its words.
+	 *
+	 * @param label The words, or the name of an icon, or the name a control is bound to.
+	 * @param what What the test wants: click asks for something with a function behind it, around the words when they have none themselves.
+	 *
+	 * @return The element. Throws and says what is there when there is none.
+	 */
+	private function target( label, what = "" ) {
+		var wanted = arguments.label;
+		var all = elements();
+		var found = all.filter( ( one ) => words( one ).some( ( word ) => word == wanted ) || ( one.properties.hint ?: "" ) == wanted || ( one.properties.tooltip ?: "" ) == wanted || ( one.properties.bind ?: "" ) == wanted || ( one.element == "icon" && one.properties.name == wanted ) );
+		for ( var one in found ) {
+			if ( arguments.what == "click" ) {
+				var around = [ one ];
+				around.append( one.parents, true );
+				for ( var each in around ) if ( isClickable( each ) ) return each;
+			} else if ( len( one.properties.bind ?: "" ) || [ "button", "input", "search", "toggle", "slider", "dropdown", "tabs" ].contains( one.element ) ) {
+				return one;
+			}
+		}
+		if ( !len( arguments.what ) && found.len() ) return found[ 1 ];
+		var here = [];
+		for ( var each in all ) if ( arguments.what == "click" ? isClickable( each ) : len( each.properties.bind ?: "" ) ) here.append( words( each ).len() ? words( each )[ 1 ] : ( each.properties.tooltip ?: ( each.properties.bind ?: each.element ) ) );
+		var problem = found.len() ? """" & wanted & """ is on the screen, but nothing happens on a click" : "there is no """ & wanted & """ on the screen";
+		throw( type = "bxos.test", message = problem & ". You can " & ( arguments.what == "click" ? "click: " : "change: " ) & ( here.len() ? here.toList( ", " ) : "nothing" ) );
+	}
+
+	/**
+	 * Says whether an element does something on a click.
+	 *
+	 * @param one The element.
+	 *
+	 * @return True when it does.
+	 */
+	private function isClickable( one ) {
+		return len( arguments.one.properties.action ?: "" ) > 0 || len( arguments.one.properties.panel ?: "" ) > 0 || [ "tabs", "confirm" ].contains( arguments.one.element );
+	}
+
+	/**
+	 * The value of a choice.
+	 *
+	 * @param about What the control holds.
+	 * @param wanted The words or the value of the choice.
+	 *
+	 * @return Its value.
+	 */
+	private function choiceOf( about, wanted ) {
+		for ( var choice in arguments.about.choices ) if ( choice.label == toString( arguments.wanted ) || toString( choice.id ) == toString( arguments.wanted ) ) return choice.id;
+		throw( type = "bxos.test", message = "there is no choice """ & arguments.wanted & """. It has: " & arguments.about.choices.map( ( choice ) => choice.label ).toList( ", " ) );
+	}
+
+}
