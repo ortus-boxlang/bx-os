@@ -1595,7 +1595,7 @@ BxOS has its own sound theme and a startup sound that plays while the boot splas
 - **`setup sounds startup off` before `setup sounds`:** only writes the config with `"startup": false` (there is no service yet), so a later `setup boot` keeps it off. `startup on` before `setup sounds` runs the whole `setup sounds`.
 - **Exit:** 0 done, 2 plan without `--yes` or an unknown theme, 4 precondition (root, no systemd; `play` without a card or player), 5 pacman, 6 a step failed.
 - **Test overrides:** `BXOS_SOUNDS_DIR` (/usr/share/sounds), `BXOS_SOUNDS_STARTUP`, `BXOS_SOUNDS_CONFIG`, `BXOS_SYSTEMD_DIR`, `BXOS_CONFIG_HOME` or `XDG_CONFIG_HOME`, `BXOS_ASSETS_DIR`, and the usual runner stubs for `aplay`, `canberra-gtk-play`, `gsettings`, `systemctl` and `pacman`.
-- **Verified by:** `tests/sounds_test.bxs` (plan, apply, undo, theme, startup, status, play with stubs), and the `setup-screenshots.yml` workflow (`try/factory/screens.py`) boots the Try image in QEMU with an `intel-hda` card on `-audiodev wav` and fails unless the recorded `audio.wav` holds over a tenth of a second of sound (the startup sound, not silence).
+- **Verified by:** `tests/sounds_test.bxs` (plan, apply, undo, theme, startup, status, play with stubs). (The by-hand screenshots workflow that also recorded the startup sound in QEMU was removed on 2027-01-01.)
 - **Not verified:** which events Noctalia and Hyprland play themselves (GTK apps play them through libcanberra); a spike checks the Noctalia notification and volume sounds before the Setup page promises them. Real speakers, and how early the sound plays on real hardware.
 
 ### 13.91 The tour: `bxos tour` (decided with the owner 2026-12-28)

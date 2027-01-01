@@ -3,8 +3,7 @@
 # defaults; first boot only creates the account. Runs as root inside a privileged Arch container (see try/factory/README.md).
 #
 #   build-image.sh [PHASE...]   phases: base install skel finish (default: all four, in order). Each phase works on the same disk
-#                               file, so a failed phase can be run again alone. screens (only when named, after finish): first boot
-#                               answers itself, for the CI screenshots of Setup (try/factory/screens.py); never publish that image.
+#                               file, so a failed phase can be run again alone.
 #                               package (EDITION=mac, after finish; in its default phases): the release checks, then the zip, root.img,
 #                               installer_data.json and the records in $OUT/mac (try/factory/mac-package.bxs)
 #                               copy (only when named, in place of base install skel): the offline install from the live ISO copies
@@ -731,81 +730,6 @@ phase_finish() {
 	echo "finish: the image file holds $(du -h "$img" | cut -f1)"
 }
 
-# phase_screens (CI only, never in a published image): first boot answers itself from a file, so the image boots unattended to the desktop
-# and Setup opens by itself at the first login (try/factory/screens.py takes the pictures). Account sam, with the password SCREENS_PASSWORD (the first login is automatic; Setup asks for it once).
-phase_screens() {
-	attach; mount_all
-	install -d -m 700 "$mnt/etc/bxos-ci"
-	# SCREENS_PASSWORD (CI makes one per run, lowercase hex): screens.py types it on Setup's password page; random when it is not given
-	local pw="${SCREENS_PASSWORD:-}"; [[ -n "$pw" ]] || pw=$(head -c 18 /dev/urandom | base64 | tr -d '/+=')
-	cat > "$mnt/etc/bxos-ci/first-boot.json" <<-J
-	{"full_name":"Sam Demo","username":"sam","password":"$pw","password_again":"$pw","locale":"en_US.UTF-8","keyboard":"us","timezone":"UTC","hostname":"bxos","git_name":"Sam Demo","git_email":"sam@example.com","ssh_key":"no","git_signing":"no"}
-	J
-	chmod 600 "$mnt/etc/bxos-ci/first-boot.json"
-	# the packages of the image as built: Setup installs more at the first login, so first-use-check.sh reads "in the image" from this list
-	chroot_run pacman -Qq > "$mnt/etc/bxos-ci/image-packages.txt" || { echo "screens: could not list the image's packages" >&2; exit 1; }
-	install -d "$mnt/etc/systemd/system/bxos-first-boot.service.d"
-	printf '[Service]\nExecStart=\nExecStart=/usr/local/bin/bxos first-boot --answers=/etc/bxos-ci/first-boot.json\n' > "$mnt/etc/systemd/system/bxos-first-boot.service.d/screens.conf"
-	# the first login is automatic, as `bxos login autologin on` would write it (greetd runs initial_session once, at its first start)
-	local cmd; cmd=$(sed -n 's/^Exec=//p' "$mnt/usr/share/wayland-sessions/bxos.desktop" 2>/dev/null | head -1)
-	[[ -n "$cmd" ]] || cmd="uwsm start -e -D Hyprland hyprland.desktop"
-	[[ -f "$mnt/etc/greetd/config.toml" ]] || { echo "screens: no /etc/greetd/config.toml" >&2; exit 1; }
-	grep -q '^\[initial_session\]' "$mnt/etc/greetd/config.toml" || printf '\n[initial_session]\ncommand = "%s"\nuser = "sam"\n' "$cmd" >> "$mnt/etc/greetd/config.toml"
-	# after Setup, a tour opens each Security center page in turn (screens.py takes a picture of each when the tour says so, and security.mp4)
-	install -d "$mnt/etc/systemd/user/graphical-session.target.wants" "$mnt/usr/local/bin"
-	cat > "$mnt/usr/local/bin/bxos-ci-tour" <<-'T'
-	#!/bin/bash
-	# CI only: waits for Setup to finish (welcome-done, or 30 minutes: a Setup run with a failed step writes no marker), logging how its final
-	# run goes every 30 seconds, then opens each Security center page. After 25 seconds on a page it logs "shot: PAGE" and keeps the page open
-	# 5 seconds more: screens.py reads that line in the serial log and takes the picture then.
-	export PATH="$HOME/.local/bin:/usr/local/bin:$PATH"
-	say() { logger -t bxos-ci-tour "$*"; }
-	# Setup's final run writes its step lines to apply.jsonl in the plugin's data folder, then reopens the panel (a reload closes it)
-	setup_state() {
-		local a shells
-		shells=$(pgrep -c -f 'noctalia|quickshell' || true)
-		a=$(find "$HOME/.local" "$HOME/.config" -name apply.jsonl -path '*setup*' 2>/dev/null | head -n 1)
-		if [[ -n $a ]]; then
-			say "setup: shell processes ${shells:-0}, apply.jsonl $(wc -l < "$a") lines, last: $(tail -n 1 "$a" | tr -d '\r' | cut -c1-200)"
-		else
-			say "setup: shell processes ${shells:-0}, no apply.jsonl"
-		fi
-	}
-	m="$HOME/.local/state/bxos/welcome-done"
-	for i in $(seq 1 360); do
-		[[ -e $m ]] && break
-		(( i % 6 == 0 )) && setup_state
-		sleep 5
-	done
-	if [[ -e $m ]]; then say "setup: done"; else setup_state; say "setup: no welcome-done after 30 minutes"; fi
-	sleep 20
-	# how long each Security center read takes on this machine
-	for c in "security overview" "security firewall status" "security exposure" "security baseline" "security disk status"; do
-		s=$(date +%s%N); bxos $c --json >/dev/null 2>&1; e=$?
-		say "time: bxos $c took $(( ($(date +%s%N) - s) / 1000000 )) ms, exit $e"
-	done
-	for p in overview profiles firewall guard agents traffic exposure disk malware vpn signin secrets privacy vulns policy timeline compliance; do
-		say "page: $p"
-		noctalia msg panel-open bxos/security:panel "$p" >/dev/null 2>&1 || say "page: $p did not open"
-		sleep 25
-		say "shot: $p"
-		sleep 5
-		noctalia msg panel-toggle bxos/security:panel >/dev/null 2>&1 || true
-		sleep 3
-	done
-	say "done"
-	T
-	chmod 755 "$mnt/usr/local/bin/bxos-ci-tour"
-	# the installs on first use (screens.py runs it as root after the tour)
-	install -D -m 755 "$SRC/try/factory/first-use-check.sh" "$mnt/usr/local/sbin/bxos-ci-first-use"
-	# the tour's lines reach the serial console (screens.py keeps it as serial.log)
-	install -d "$mnt/etc/systemd/journald.conf.d"
-	printf '[Journal]\nForwardToConsole=yes\nTTYPath=/dev/ttyS0\nMaxLevelConsole=info\n' > "$mnt/etc/systemd/journald.conf.d/bxos-ci.conf"
-	printf '[Unit]\nDescription=BxOS CI Security center tour\nAfter=graphical-session.target\n\n[Service]\nType=oneshot\nExecStart=/usr/local/bin/bxos-ci-tour\n\n[Install]\nWantedBy=graphical-session.target\n' > "$mnt/etc/systemd/user/bxos-ci-tour.service"
-	ln -sf ../bxos-ci-tour.service "$mnt/etc/systemd/user/graphical-session.target.wants/bxos-ci-tour.service"
-	echo "screens: first boot answers itself (a CI image for screenshots; never publish it)"
-}
-
 # image_channel: snapshot for a snapshot image (X.Y.Z-snapshot), stable for a release (try/factory/plan.sh names them the same way)
 image_channel() { if [[ "$IMAGE" == *-snapshot ]]; then echo snapshot; else echo stable; fi; }
 # package_list: name version repository for every installed package, sorted; the repository from the sync databases, "local" for
@@ -875,7 +799,7 @@ release() {
 check_inputs || exit 2
 host_setup
 for p in "${phases[@]}"; do
-	case "$p" in base | copy | install | skel | finish | screens | package) "phase_$p" ;; *) echo "unknown phase: $p" >&2; exit 2 ;; esac
+	case "$p" in base | copy | install | skel | finish | package) "phase_$p" ;; *) echo "unknown phase: $p" >&2; exit 2 ;; esac
 	release
 done
 log "done: $(target_name)"

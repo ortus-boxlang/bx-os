@@ -17,7 +17,6 @@ Try BxOS is BxOS in a virtual machine: a disk image with BxOS already installed,
 | `bxos` for aarch64, ghostty and xremap packages for aarch64 | `bx-os` CI, `packaging/` | Built |
 | The image factory (`try/factory/build-image.sh`) | `bx-os` | Built. x86_64 tested in CI under KVM up to the desktop and Setup. aarch64 not tested |
 | The image job (`.github/workflows/try-images.yml`) to S3 | `bx-os` | Nightly when development moved, monthly, by hand, and with every release ([Releases](../developer/release-and-docs.md)) |
-| Setup and Security screenshots of a booted image (workflow `setup-screenshots.yml`) | `bx-os` | Built, runs by hand only (Actions, Setup screenshots, Run workflow) |
 | Monthly package copy and lock file, image signatures | `bx-os` | Designed only |
 | The guest package `bxos-try` (bridges inside the machine) | `bx-os-try/src/guest/` | Built and tested |
 | The host app | `bx-os-try` | Designed only (README) |
@@ -210,6 +209,5 @@ A machine never replaces its disk. After creation it is an ordinary Arch system:
 | What | How |
 | --- | --- |
 | Full OS mode, first boot | Unit tests (`tests/full_os_test.bxs`, `tests/first_boot_test.bxs`) in CI |
-| The image boots to the desktop and Setup works | the `setup-screenshots.yml` workflow boots an x86_64 image under KVM, clicks through Setup with `try/factory/screens.py`, and keeps screenshots and videos (artifact `setup-screens`) |
 | aarch64 image | Not tested yet |
 | App, runtimes, bridges | Not built yet; the plan is in [host app](host-app.md) |
