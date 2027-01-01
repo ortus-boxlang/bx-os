@@ -272,9 +272,21 @@ Push the folder to a git repository, with `plugin.json` at its root. Anyone can 
 | Something new, the rest works as before | The middle one | `1.4.3` to `1.5.0` |
 | Something works differently or is gone | The first one | `1.5.0` to `2.0.0` |
 
-- **An update is offered only when the version is higher.** So you can push work in between, and nobody gets it before you raise the number.
+- **An update is offered only when the version is higher.**
 - People see it when a version is a major one, before they update.
-- `2.0.0-beta.1` comes before `2.0.0`. BxOS reads the default branch of the repository, so put a trial version on another branch if not everybody should get it.
+
+Mark each version with a git tag, so that people can choose one:
+
+```bash
+git tag v1.4.3
+git push origin v1.4.3
+```
+
+- The tag is the version, with or without a `v` in front. `plugin.json` must have the same version in that commit, or BxOS refuses it.
+- From the first tag on, people get the highest tag. What you push in between reaches nobody, so tag every version from then on.
+- Without tags people get the newest files of the default branch, when the version in them is higher.
+- `2.0.0-beta.1` is a test version. Nobody is offered it, but people can choose it. When you mark only test versions, people must choose one to add your plugin.
+- On GitHub, make a release from the tag. People see its date and its text before they update. Tick **Set as a pre-release** for a test version. BxOS never uses files attached to a release.
 
 
 ## Rules worth knowing

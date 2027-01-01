@@ -16,11 +16,11 @@ Click the System icon in the bar and open the **Plugins** tab. Everything is the
 
 ![The Plugins tab: a card for each plugin with its switch, and a field to add one](../../assets/screenshots/plugins-tab.webp)
 
-- **Add** gets a plugin from `owner/repository` or a git address, checks its code and shows you the result. Nothing runs before you say so.
+- **Add** gets a plugin from `owner/repository` or a git address, or one version of it with `owner/repository@1.2.0`, checks its code and shows you the result. Nothing runs before you say so.
 - The **switch** turns a plugin on or off. A plugin whose review you have not seen shows it first.
 - **Review** appears when a new version is ready. You see what changed for you, such as a new website, before it is updated.
 - **Log** and **Try again** appear when BxOS stopped a plugin, with the reason. **Why** appears when the review blocked it.
-- The **gear** has its settings, its log, the way back to the version before, and Remove. An access key goes into your keyring.
+- The **gear** has its settings, its versions, its log, the way back to the version before, and Remove. An access key goes into your keyring.
 - **Turn all off** stops every plugin, also after a restart. It becomes **Turn back on**, which starts only the ones that were on.
 - **Plugin checks** at the bottom decides whether Boxy reads the code and with which model, and whether BxOS looks for new versions once a day.
 
@@ -92,6 +92,9 @@ BxOS never changes from one profile to the other by itself. When the model does 
 | Set everything back to its default (not the secrets) | `bxos plugins settings NAME --reset --yes` |
 | Look for new versions | `bxos plugins update --check` |
 | Read what changes, then update | `bxos plugins update`, then `bxos plugins update --yes` |
+| See all versions, or what the author wrote about one | `bxos plugins versions NAME`, `bxos plugins versions NAME 1.3.0` |
+| Get one version, newer or older | `bxos plugins update NAME@1.2.0`, then the same with `--yes` |
+| Stay on a version, then get new ones again | `bxos plugins keep NAME --yes`, `bxos plugins keep NAME --off --yes` |
 | Go back to the version before the last update | `bxos plugins back NAME`, then the same with `--yes` |
 | Turn one off | `bxos plugins disable NAME --yes` |
 | Turn all off, then the same ones on again | `bxos plugins pause --yes`, `bxos plugins resume --yes` |
@@ -102,7 +105,24 @@ Nothing updates by itself. An update is offered when the plugin has a higher ver
 
 ### New versions
 
-Once a day BxOS looks for new versions and shows one notice for each. It asks only the places your plugins came from, and `bxos privacy` lists them. Turn it off in **Plugin checks**, or with `bxos plugins checks --updates=off --yes`.
+Once a day BxOS looks for new versions and shows one notice for each. It asks only the places your plugins came from, and for a plugin on GitHub also `api.github.com`, which has the release notes. `bxos privacy` lists them. Turn it off in **Plugin checks**, or with `bxos plugins checks --updates=off --yes`.
+
+The review of an update also shows what is new, in the author's words:
+
+![The review of an update: what is new, and what leaves the computer](../../assets/screenshots/plugins-update.webp)
+
+### Choose a version
+
+Click the gear, then **Versions**. Click a version to read its notes, then review it:
+
+![All versions of a plugin with their notes, and the switch that keeps the version you have](../../assets/screenshots/plugins-versions.webp)
+
+- You can choose any version, newer or older. Each one goes through the review first.
+- **Keep this version** stops the offers and notices for this plugin. You can still choose another version yourself.
+- After you choose an older version, the one you left is not offered again, only a higher one.
+- A **test version** is never offered. You can choose it in the list.
+- The notes come from the author. BxOS shows them as plain text and does not check them.
+- A plugin that is not on GitHub has versions without notes. When its author marks no versions, there are only the newest files.
 
 ### Go back a version
 
