@@ -1,0 +1,356 @@
+// The Mac image's package step (try/factory/mac-package.bxs, COMMAND-CONTRACT 13.98) on a fake finished system: the release checks pass,
+// then each one fails on its own; the package (zip, installer_data.json, IMAGE, PACKAGES, BUILD) and its inputs.
+// Run from src/: (cd src && matchbox ../tests/mac_package_test.bxs). MATCHBOX names the binary that runs the script (default: matchbox).
+testkit = new lib.Check( "mac package" );
+script = getCanonicalPath( expandPath( "../try/factory/mac-package.bxs" ) );
+matchbox = getSystemSetting( "MATCHBOX", "matchbox" );
+rootUuid = "725346d2-f127-47bc-b464-9dd46155e8d6";
+espUuid = "1A2B-3C4D";
+work = testkit.tmp();
+rootFolder = work & "/root";
+espFolder = work & "/esp";
+packagesFile = work & "/PACKAGES";
+newline = char( 10 );
+
+/**
+ * Quotes a value for the shell line the test runs.
+ *
+ * @param value The value.
+ *
+ * @return The value in single quotes.
+ */
+function quoted( value ) {
+	return "'" & replace( arguments.value, "'", "'\''", "all" ) & "'";
+}
+
+/**
+ * Runs the script with environment variables and arguments.
+ *
+ * @param environment A struct of environment variables (name: value).
+ * @param words The script's arguments.
+ *
+ * @return A struct { exitCode, output } with stderr merged into output.
+ */
+function runScript( environment, words ) {
+	var line = "env";
+	for ( var name in arguments.environment )
+		line &= " " & name & "=" & quoted( arguments.environment[ name ] );
+	line &= " " & quoted( matchbox ) & " " & quoted( script );
+	for ( var word in arguments.words )
+		line &= " " & quoted( word );
+	return testkit.sh( line & " 2>&1" );
+}
+
+/**
+ * Writes a pacman desc file for an installed package.
+ *
+ * @param name The package name.
+ * @param version The package version.
+ *
+ * @return Nothing.
+ */
+function installPackage( name, version ) {
+	testkit.text( rootFolder & "/var/lib/pacman/local/" & arguments.name & "-" & arguments.version & "/desc", "%NAME%" & newline & arguments.name & newline & newline & "%VERSION%" & newline & arguments.version & newline );
+}
+
+/**
+ * Makes a finished Mac system, ROOT and its ESP, as the factory leaves them, and its PACKAGES list.
+ *
+ * @return Nothing.
+ */
+function makeSystem() {
+	for ( var folder in [ rootFolder, espFolder ] )
+		if ( directoryExists( folder ) )
+			directoryDelete( folder, true );
+	for ( var folder in [ rootFolder & "/etc/systemd/system/multi-user.target.wants", rootFolder & "/etc/ssh", espFolder & "/EFI/BOOT", espFolder & "/m1n1" ] )
+		directoryCreate( folder, true, true );
+	installPackage( "linux-asahi", "7.3.9.asahi1-3" );
+	installPackage( "m1n1", "2.0.1-1" );
+	installPackage( "uboot-asahi", "2026.07.asahi2-1" );
+	installPackage( "limine", "12.12.0-1" );
+	testkit.text( rootFolder & "/usr/share/limine/BOOTAA64.EFI", "loader" & newline );
+	testkit.text( espFolder & "/EFI/BOOT/BOOTAA64.EFI", "loader" & newline );
+	testkit.text( espFolder & "/vmlinuz-linux-asahi", "kernel" & newline );
+	testkit.text( espFolder & "/initramfs-linux-asahi.img", "initramfs" & newline );
+	testkit.text( espFolder & "/m1n1/boot.bin", "m1n1" & newline );
+	testkit.text( espFolder & "/limine.conf", [ "timeout: 3", "default_entry: 2", "", "/+BxOS", "    //Linux", "    protocol: linux", "    path: boot():/vmlinuz-linux-asahi", "    cmdline: root=UUID=" & rootUuid & " rootflags=subvol=@ rw quiet splash", "    module_path: boot():/initramfs-linux-asahi.img", "", "    //Snapshots", "" ].toList( newline ) );
+	testkit.text( rootFolder & "/etc/passwd", "root:x:0:0::/root:/bin/bash" & newline );
+	testkit.text( rootFolder & "/etc/shadow", "root:!*:20000::::::" & newline );
+	testkit.text( rootFolder & "/etc/machine-id", "" );
+	testkit.text( rootFolder & "/etc/fstab", "UUID=" & rootUuid & " / btrfs rw,noatime,compress=zstd,subvol=/@ 0 0" & newline & "UUID=" & espUuid & " /boot vfat rw,relatime,fmask=0077,dmask=0077 0 2" & newline );
+	fileCreateSymlink( rootFolder & "/etc/systemd/system/first-boot.service", "/dev/null" );
+	fileCreateSymlink( rootFolder & "/etc/systemd/system/multi-user.target.wants/bxos-mac-first-boot.service", "/usr/lib/systemd/system/bxos-mac-first-boot.service" );
+	testkit.text( packagesFile, [ "limine 12.12.0-1 extra", "linux-asahi 7.3.9.asahi1-3 asahi-alarm", "m1n1 2.0.1-1 asahi-alarm", "uboot-asahi 2026.07.asahi2-1 asahi-alarm", "bxos-full-os 1.1.0_snapshot-1 local", "" ].toList( newline ) );
+}
+
+/**
+ * Replaces a text in a file.
+ *
+ * @param path The file.
+ * @param find The text to find.
+ * @param replacement The text to put in its place (every occurrence).
+ *
+ * @return Nothing.
+ */
+function edit( path, find, replacement ) {
+	fileWrite( arguments.path, replace( fileRead( arguments.path ), arguments.find, arguments.replacement, "all" ) );
+}
+
+/**
+ * Runs the check command on the fake system.
+ *
+ * @return A struct { exitCode, output }.
+ */
+function check() {
+	return runScript( { ROOT_UUID: rootUuid, ESP_UUID: espUuid, PACKAGES: packagesFile }, [ "check", rootFolder, espFolder ] );
+}
+
+/**
+ * The SHA-256 of a file.
+ *
+ * @param path The file.
+ *
+ * @return The digest as lowercase hex.
+ */
+function sha256( path ) {
+	return lCase( hash( arguments.path, "SHA-256", "utf-8", 1, true ) );
+}
+
+// ---- the release checks ----
+makeSystem();
+result = check();
+testkit.check( "a good system passes the release checks", result.exitCode == 0 );
+testkit.check( "the check names the kernel and m1n1", find( "linux-asahi 7.3.9.asahi1-3, m1n1 2.0.1-1", result.output ) > 0 );
+
+// each problem alone fails the check, with its own line
+breaks = [
+	{
+		line: "EFI/BOOT/BOOTAA64.EFI is not the limine package's loader",
+		make: function() {
+			testkit.text( espFolder & "/EFI/BOOT/BOOTAA64.EFI", "other" );
+		}
+	},
+	{
+		line: "no vmlinuz-linux-asahi on the ESP",
+		make: function() {
+			fileDelete( espFolder & "/vmlinuz-linux-asahi" );
+		}
+	},
+	{
+		line: "no initramfs-linux-asahi.img on the ESP",
+		make: function() {
+			fileDelete( espFolder & "/initramfs-linux-asahi.img" );
+		}
+	},
+	{
+		line: "no m1n1/boot.bin on the ESP",
+		make: function() {
+			fileDelete( espFolder & "/m1n1/boot.bin" );
+		}
+	},
+	{
+		line: "limine.conf does not boot vmlinuz-linux-asahi",
+		make: function() {
+			edit( espFolder & "/limine.conf", "vmlinuz-linux-asahi", "Image" );
+		}
+	},
+	{
+		line: "limine.conf has the VM serial console",
+		make: function() {
+			edit( espFolder & "/limine.conf", "rw quiet", "rw quiet console=ttyS0" );
+		}
+	},
+	{
+		line: "limine.conf sets dtb_path",
+		make: function() {
+			fileAppend( espFolder & "/limine.conf", "    dtb_path: boot():/apple.dtb" & newline );
+		}
+	},
+	{
+		line: "limine.conf does not name the root",
+		make: function() {
+			edit( espFolder & "/limine.conf", rootUuid, "00000000-0000-0000-0000-000000000000" );
+		}
+	},
+	{
+		line: "no limine.conf on the ESP",
+		make: function() {
+			fileDelete( espFolder & "/limine.conf" );
+		}
+	},
+	{
+		line: "grub is installed",
+		make: function() {
+			installPackage( "grub", "2:2.16-3" );
+		}
+	},
+	{
+		line: "a GRUB loader is on the ESP",
+		make: function() {
+			testkit.text( espFolder & "/EFI/arch/grubaa64.efi", "x" );
+		}
+	},
+	{
+		line: "PACKAGES lists grub",
+		make: function() {
+			fileAppend( packagesFile, "grub 2:2.16-3 asahi-alarm" & newline );
+		}
+	},
+	{
+		line: "m1n1 is not installed",
+		make: function() {
+			directoryDelete( rootFolder & "/var/lib/pacman/local/m1n1-2.0.1-1", true );
+		}
+	},
+	{
+		line: "PACKAGES says linux-asahi 7.3.8.asahi1-1, pacman has 7.3.9.asahi1-3",
+		make: function() {
+			edit( packagesFile, "linux-asahi 7.3.9.asahi1-3", "linux-asahi 7.3.8.asahi1-1" );
+		}
+	},
+	{
+		line: "the build user is in /etc/passwd",
+		make: function() {
+			fileAppend( rootFolder & "/etc/passwd", "bxos-build:x:1000:1000::/home/bxos-build:/bin/bash" & newline );
+		}
+	},
+	{
+		line: "the build user's home or sudo rule is left",
+		make: function() {
+			testkit.touch( rootFolder & "/etc/sudoers.d/90-bxos-build" );
+		}
+	},
+	{
+		line: "the build proxy CA is left",
+		make: function() {
+			testkit.touch( rootFolder & "/etc/ca-certificates/trust-source/anchors/build-proxy.crt" );
+		}
+	},
+	{
+		line: "the build sources are left in /var/tmp",
+		make: function() {
+			directoryCreate( rootFolder & "/var/tmp/bxos-src", true, true );
+		}
+	},
+	{
+		line: "root has a password or none at all",
+		make: function() {
+			testkit.text( rootFolder & "/etc/shadow", "root::20000::::::" & newline );
+		}
+	},
+	{
+		line: "root has a password or none at all",
+		make: function() {
+			testkit.text( rootFolder & "/etc/shadow", "root:$6$salt$hash:20000::::::" & newline );
+		}
+	},
+	{
+		line: "SSH host keys are left",
+		make: function() {
+			testkit.touch( rootFolder & "/etc/ssh/ssh_host_ed25519_key" );
+		}
+	},
+	{
+		line: "the machine ID is set",
+		make: function() {
+			testkit.text( rootFolder & "/etc/machine-id", "0123456789abcdef" & newline );
+		}
+	},
+	{
+		line: "the pacman keyring is left",
+		make: function() {
+			directoryCreate( rootFolder & "/etc/pacman.d/gnupg", true, true );
+		}
+	},
+	{
+		line: "fstab does not mount the btrfs root",
+		make: function() {
+			edit( rootFolder & "/etc/fstab", " / btrfs", " /mnt btrfs" );
+		}
+	},
+	{
+		line: "fstab does not mount the ESP 1A2B-3C4D at /boot",
+		make: function() {
+			edit( rootFolder & "/etc/fstab", "UUID=" & espUuid, "UUID=FFFF-0000" );
+		}
+	},
+	{
+		line: "the root is encrypted",
+		make: function() {
+			testkit.touch( rootFolder & "/etc/crypttab.initramfs" );
+		}
+	},
+	{
+		line: "Asahi's first-boot.service is not masked",
+		make: function() {
+			fileDelete( rootFolder & "/etc/systemd/system/first-boot.service" );
+		}
+	},
+	{
+		line: "bxos-mac-first-boot.service is not enabled",
+		make: function() {
+			fileDelete( rootFolder & "/etc/systemd/system/multi-user.target.wants/bxos-mac-first-boot.service" );
+		}
+	}
+];
+for ( problem in breaks ) {
+	makeSystem();
+	problem.make();
+	result = check();
+	testkit.check( "the check fails with: " & problem.line, result.exitCode == 1 && find( "FAIL " & problem.line, result.output ) > 0 );
+}
+
+// the check needs its inputs; no command is a usage error
+makeSystem();
+result = runScript( { PACKAGES: packagesFile }, [ "check", rootFolder, espFolder ] );
+testkit.check( "the check needs ROOT_UUID and ESP_UUID (exit 2)", result.exitCode == 2 );
+testkit.check( "no command is a usage error (exit 2)", runScript( {}, [] ).exitCode == 2 );
+testkit.check( "check with a missing folder is a usage error (exit 2)", runScript( { ROOT_UUID: rootUuid, ESP_UUID: espUuid, PACKAGES: packagesFile }, [ "check", work & "/none", espFolder ] ).exitCode == 2 );
+
+// ---- the package ----
+rootImage = work & "/root.img";
+fileWrite( rootImage, repeatString( "bxos root image ", 196608 ) );
+packEnvironment = { IMAGE: "1.1.0-snapshot", CHANNEL: "snapshot", ESP_UUID: espUuid, PACKAGES: packagesFile, COMMIT: "abc1234", BUILT: "2026-12-31T10:00:00Z" };
+result = runScript( packEnvironment, [ "pack", espFolder, rootImage, work & "/out" ] );
+testkit.check( "pack succeeds", result.exitCode == 0 );
+zipFile = work & "/out/bxos-mac-1.1.0-snapshot.zip";
+testkit.check( "the zip is made", fileExists( zipFile ) );
+unpacked = work & "/unpacked";
+extract( "zip", zipFile, unpacked );
+testkit.check( "the zip holds esp/ and root.img at its top", fileExists( unpacked & "/esp/EFI/BOOT/BOOTAA64.EFI" ) && fileExists( unpacked & "/esp/m1n1/boot.bin" ) && fileExists( unpacked & "/esp/vmlinuz-linux-asahi" ) && fileExists( unpacked & "/root.img" ) );
+testkit.check( "root.img in the zip is the image", sha256( unpacked & "/root.img" ) == sha256( rootImage ) );
+
+data = deserializeJSON( fileRead( work & "/out/installer_data.json" ) );
+entry = data.os_list[ 1 ];
+testkit.check( "installer_data.json: one BxOS entry", data.os_list.len() == 1 && entry.name == "BxOS" && entry.default_os_name == "BxOS" && entry.boot_object == "m1n1.bin" && entry.next_object == "m1n1/boot.bin" && entry.package == "bxos-mac-1.1.0-snapshot.zip" && entry.icon == "bxos.icns" && !structKeyExists( entry, "supported_fw" ) );
+efi = entry.partitions[ 1 ];
+testkit.check( "installer_data.json: the EFI partition", efi.name == "EFI" && efi.type == "EFI" && efi.format == "fat" && efi.size == "4294967296B" && efi.volume_id == "0x1a2b3c4d" && efi.copy_firmware == true && efi.copy_installer_data == true && efi.source == "esp" && efi.count() == 8 );
+rootPartition = entry.partitions[ 2 ];
+testkit.check( "installer_data.json: the root partition", rootPartition.name == "Root" && rootPartition.type == "Linux" && rootPartition.size == getFileInfo( rootImage ).size & "B" && rootPartition.expand == true && rootPartition.image == "root.img" && rootPartition.count() == 5 );
+testkit.check( "BUILD", fileRead( work & "/out/BUILD" ) == "version=1.1.0-snapshot#newline#channel=snapshot#newline#commit=abc1234#newline#built=2026-12-31T10:00:00Z#newline#kernel=7.3.9.asahi1-3#newline#m1n1=2.0.1-1#newline#" );
+testkit.check( "PACKAGES is the sorted list", fileRead( work & "/out/PACKAGES" ) == "bxos-full-os 1.1.0_snapshot-1 local#newline#limine 12.12.0-1 extra#newline#linux-asahi 7.3.9.asahi1-3 asahi-alarm#newline#m1n1 2.0.1-1 asahi-alarm#newline#uboot-asahi 2026.07.asahi2-1 asahi-alarm#newline#" );
+imageLines = fileRead( work & "/out/IMAGE" ).listToArray( newline );
+testkit.check( "IMAGE starts with the zip's SHA-256", imageLines[ 1 ] == sha256( zipFile ) & "  bxos-mac-1.1.0-snapshot.zip" );
+testkit.check( "IMAGE has root.img", arrayFind( imageLines, sha256( rootImage ) & "  root.img" ) > 0 );
+testkit.check( "IMAGE has every ESP file", arrayFind( imageLines, sha256( espFolder & "/m1n1/boot.bin" ) & "  esp/m1n1/boot.bin" ) > 0 );
+testkit.check( "IMAGE: one line per file", imageLines.len() == 2 + directoryList( espFolder, true, "path", "", "name", "file" ).len() );
+testkit.check( "IMAGE lists the files in byte order", imageLines[ 2 ] == sha256( espFolder & "/EFI/BOOT/BOOTAA64.EFI" ) & "  esp/EFI/BOOT/BOOTAA64.EFI" && imageLines[ imageLines.len() ] == sha256( rootImage ) & "  root.img" );
+firstZip = sha256( zipFile );
+result = runScript( packEnvironment, [ "pack", espFolder, rootImage, work & "/out" ] );
+testkit.check( "the same build gives the same zip (BUILT fixes the times)", result.exitCode == 0 && sha256( zipFile ) == firstZip );
+
+// a stable package and bad inputs
+result = runScript( { IMAGE: "1.1.0", CHANNEL: "stable", ESP_UUID: espUuid, PACKAGES: packagesFile }, [ "pack", espFolder, rootImage, work & "/out2" ] );
+testkit.check( "a stable package, with an empty commit", result.exitCode == 0 && fileExists( work & "/out2/bxos-mac-1.1.0.zip" ) && arrayFind( fileRead( work & "/out2/BUILD" ).listToArray( newline ), "commit=" ) > 0 );
+for ( bad in [ { IMAGE: "latest" }, { CHANNEL: "nightly" }, { ESP_UUID: "1A2B3C4D" }, { COMMIT: "xyz" } ] ) {
+	environment = { IMAGE: "1.1.0", CHANNEL: "stable", ESP_UUID: espUuid, PACKAGES: packagesFile };
+	environment.append( bad );
+	result = runScript( environment, [ "pack", espFolder, rootImage, work & "/out3" ] );
+	testkit.check( "pack refuses " & serializeJSON( bad ), result.exitCode == 2 );
+}
+testkit.text( work & "/nom1n1", reReplace( fileRead( packagesFile ), "m1n1 [^#newline#]*#newline#", "" ) );
+result = runScript( { IMAGE: "1.1.0", CHANNEL: "stable", ESP_UUID: espUuid, PACKAGES: work & "/nom1n1" }, [ "pack", espFolder, rootImage, work & "/out3" ] );
+testkit.check( "pack needs m1n1 in PACKAGES", result.exitCode == 2 );
+testkit.check( "pack with a missing image is a usage error", runScript( packEnvironment, [ "pack", espFolder, work & "/none.img", work & "/out3" ] ).exitCode == 2 );
+
+testkit.done();
