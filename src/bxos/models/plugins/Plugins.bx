@@ -1,11 +1,14 @@
 // `bxos plugins`: extensions written in BoxLang (widgets, panels and answers to system events) that run inside the BxOS scheduler service.
 // list | show NAME                          what is installed, whether it runs, what it contains
-// add ADDRESS [--yes]                       clones owner/repository or a git address; never runs its code
+// add ADDRESS[@VERSION] [--yes]             gets owner/repository or a git address, its newest release or that version; never runs its code
 // review NAME                               fixed checks and Boxy's opinion of exactly these files
 // checks [--ai=on|off] [--profile=NAME] [--updates=on|off] [--yes]     whether Boxy reads the code of plugins, with which model, and the daily look for new versions
 // enable NAME [--force] [--yes]             shows the review, then starts it; dangerous needs --force --yes
 // disable NAME | update [NAME] | remove NAME [--settings]     [--yes]
 // update [NAME] --check [--notify]          only looks for new versions and remembers them, for the screens; the daily task adds --notify
+// update NAME@VERSION                       the same for one version, newer or older
+// versions NAME [VERSION]                   all versions with their dates, or what the author wrote about one (PluginVersions)
+// keep NAME [--off] [--yes]                 stay on this version: newer ones are not offered
 // pause | resume [--yes]                    all plugins off at once, and the same ones on again
 // back NAME [--force] [--yes]               the version before the last update
 // log NAME [--lines=N]                      what a plugin wrote since the service started
@@ -36,6 +39,7 @@ class extends="bxos.core.BaseModel" {
 		variables.env = new bxos.util.Env();
 		variables.registry = new bxos.models.plugins.PluginRegistry( arguments.runner );
 		variables.reviews = new bxos.models.plugins.PluginReview( arguments.runner );
+		variables.versions = new bxos.models.plugins.PluginVersions( arguments.runner );
 		variables.adapter = new bxos.models.plugins.NoctaliaAdapter();
 		variables.events = new bxos.models.events.Events( arguments.runner );
 		return this;
@@ -111,7 +115,7 @@ class extends="bxos.core.BaseModel" {
 		for ( var name in names ) {
 			var row = describe( name, known[ name ], answer );
 			rows.append( row );
-			lines.append( left( name & repeatString( " ", 20 ), max( 20, len( name ) + 1 ) ) & left( row.state & repeatString( " ", 10 ), 10 ) & row.version & "  " & row.title );
+			lines.append( left( name & repeatString( " ", 20 ), max( 20, len( name ) + 1 ) ) & left( row.state & repeatString( " ", 10 ), 10 ) & row.version & "  " & row.title & ( row.kept ? " (kept at this version)" : "" ) );
 			if ( len( row.error ) )
 				lines.append( repeatString( " ", 20 ) & variables.reviews.plain( row.error, 300 ) );
 			if ( !structIsEmpty( row.available ) )
@@ -134,7 +138,7 @@ class extends="bxos.core.BaseModel" {
 	 * @param entry Its entry in the registry.
 	 * @param answer What the service said.
 	 *
-	 * @return { name, title, version, description, icon, state (running, off, paused, stopped, failed or waiting), error, folder, address, commit, developed,
+	 * @return { name, title, version, description, icon, state (running, off, paused, stopped, failed or waiting), error, folder, address, commit, developed, kept,
 	 *   adds (in words), permissions, tasks, commands, hasSettings, review (fine, careful, dangerous or empty), verdict (yes, no or empty),
 	 *   accepted (true when the user saw the review of exactly these files, made the way the setting asks for now), available: { version, commit, change } or empty, previous: { version } or empty }.
 	 */
@@ -154,9 +158,10 @@ class extends="bxos.core.BaseModel" {
 		var fingerprint = isLinked ? "" : variables.registry.fingerprint( arguments.entry.folder );
 		var kept = variables.registry.review( arguments.name, fingerprint );
 		var ready = variables.registry.available( arguments.name );
-		if ( isLinked || ( ready.commit ?: "" ) == ( arguments.entry.commit ?: "" ) )
+		var isKept = arguments.entry.kept ?: false;
+		if ( isLinked || isKept || ( ready.commit ?: "" ) == ( arguments.entry.commit ?: "" ) )
 			ready = {};
-		return { "name": arguments.name, "title": variables.reviews.plain( about.title ?: arguments.name, 100 ), "version": variables.reviews.plain( about.version ?: "", 40 ), "description": variables.reviews.plain( about.description ?: "", 300 ), "state": state, "error": error, "folder": arguments.entry.folder, "address": arguments.entry.address ?: "", "commit": arguments.entry.commit ?: "", "developed": isLinked, "icon": reFind( "^[a-z0-9-]{1,60}$", toString( about.icon ?: "" ) ) ? about.icon : "puzzle", "adds": adds( folder.classes(), folder.extras(), status.tasks ?: [] ), "permissions": permissionsOf( about ), "tasks": status.tasks ?: [], "commands": status.commands ?: [], "hasSettings": ( status.settings ?: [] ).len() > 0, "review": kept.result ?: "", "verdict": kept.boxy.verdict ?: "", "accepted": isLinked || ( len( fingerprint ) && variables.reviews.isCurrent( kept ) && ( arguments.entry.fingerprint ?: "" ) == fingerprint ), "available": structIsEmpty( ready ) ? {} : { "version": variables.reviews.plain( ready.version, 40 ), "commit": ready.commit, "change": ready.change ?: "" }, "previous": hasPrevious( arguments.name, arguments.entry ) ? { "version": variables.reviews.plain( arguments.entry.previous.version, 40 ) } : {} };
+		return { "name": arguments.name, "title": variables.reviews.plain( about.title ?: arguments.name, 100 ), "version": variables.reviews.plain( about.version ?: "", 40 ), "description": variables.reviews.plain( about.description ?: "", 300 ), "state": state, "error": error, "folder": arguments.entry.folder, "address": arguments.entry.address ?: "", "commit": arguments.entry.commit ?: "", "developed": isLinked, "kept": isKept, "icon": reFind( "^[a-z0-9-]{1,60}$", toString( about.icon ?: "" ) ) ? about.icon : "puzzle", "adds": adds( folder.classes(), folder.extras(), status.tasks ?: [] ), "permissions": permissionsOf( about ), "tasks": status.tasks ?: [], "commands": status.commands ?: [], "hasSettings": ( status.settings ?: [] ).len() > 0, "review": kept.result ?: "", "verdict": kept.boxy.verdict ?: "", "accepted": isLinked || ( len( fingerprint ) && variables.reviews.isCurrent( kept ) && ( arguments.entry.fingerprint ?: "" ) == fingerprint ), "available": structIsEmpty( ready ) ? {} : { "version": variables.reviews.plain( ready.version, 40 ), "commit": ready.commit, "change": ready.change ?: "" }, "previous": hasPrevious( arguments.name, arguments.entry ) ? { "version": variables.reviews.plain( arguments.entry.previous.version, 40 ) } : {} };
 	}
 
 	/**
@@ -245,6 +250,8 @@ class extends="bxos.core.BaseModel" {
 			lines.append( "from          " & data.address & " at " & left( data.commit, 7 ) );
 		if ( !structIsEmpty( data.previous ) )
 			lines.append( "before        " & data.previous.version & " (go back: bxos plugins back " & data.name & ")" );
+		if ( data.kept )
+			lines.append( "kept          newer versions are not offered (bxos plugins keep " & data.name & " --off)" );
 		lines.append( "review        " & ( len( data.review ) ? variables.reviews.word( data.review ) : "none for these files (bxos plugins review " & data.name & ")" ) );
 		return variables.out.say( "ok", data, false, lines );
 	}
@@ -282,21 +289,32 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * Clones a repository into a new folder of its own, without its tests. Git runs nothing from it.
+	 * Gets a repository into a new folder of its own, without its tests. Git runs nothing from it.
 	 *
 	 * @param address The git address.
+	 * @param tag The tag to get, or an empty string for its newest files.
 	 *
 	 * @return { work, folder, commit }: work is the folder to delete afterwards. Throws when git fails.
 	 */
-	private function clone( address ) {
+	private function clone( address, tag = "" ) {
 		var made = variables.proc.exec( [ "sh", "-c", "mkdir -p ""$1"" && mktemp -d ""$1/.getting-XXXXXX""", "sh", variables.env.data( "plugins" ) ], 10 );
 		if ( made.exitCode != 0 )
 			throw( message = "could not write in " & variables.env.data( "plugins" ) );
 		var work = trim( made.output );
-		var result = variables.proc.exec( [ "git", "-c", "protocol.ext.allow=never", "-c", "core.symlinks=true", "clone", "--quiet", "--depth", "1", "--no-recurse-submodules", "--", arguments.address, work & "/plugin" ], 300 );
-		if ( result.exitCode != 0 ) {
-			drop( work );
-			throw( message = "could not get " & arguments.address & ": " & variables.proc.why( result ) );
+		var folder = work & "/plugin";
+		var steps = [ [ "clone", "--quiet", "--depth", "1", "--no-recurse-submodules", "--", arguments.address, folder ] ];
+		// exactly this tag: clone --branch would take a branch of the same name
+		if ( len( arguments.tag ) )
+			steps = [ [ "init", "--quiet", "--", folder ], [ "-C", folder, "fetch", "--quiet", "--depth", "1", "--no-tags", "--no-recurse-submodules", "--", arguments.address, "refs/tags/" & arguments.tag ], [ "-C", folder, "checkout", "--quiet", "--detach", "FETCH_HEAD" ] ];
+		for ( var step in steps ) {
+			var command = [ "git", "-c", "protocol.ext.allow=never", "-c", "core.symlinks=true" ];
+			for ( var word in step )
+				command.append( word );
+			var result = variables.proc.exec( command, 300 );
+			if ( result.exitCode != 0 ) {
+				drop( work );
+				throw( message = "could not get " & arguments.address & ": " & variables.proc.why( result ) );
+			}
 		}
 		// tests are for authors. They are not installed, so nothing can wait there unseen
 		variables.proc.exec( [ "rm", "-rf", "--", work & "/plugin/tests" ], 30 );
@@ -315,28 +333,40 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * Gets a plugin. Its code is not run.
+	 * Gets a plugin: the version the user asked for, or the newest release, or the newest files when it has no releases. Its code is not run.
 	 *
-	 * @param text The address the user typed.
+	 * @param text The address the user typed, maybe with @VERSION.
 	 * @param yes True to do it.
 	 * @param dry True to only show the plan.
 	 *
 	 * @return The recorded result.
 	 */
 	function add( text, yes, dry ) {
-		var address = addressOf( arguments.text );
+		// a folder may have an @ in its name
+		var typed = directoryExists( arguments.text ) ? { text: arguments.text, version: "", isWrong: false } : variables.versions.separate( arguments.text );
+		if ( typed.isWrong )
+			usageError( "a version is three numbers, such as owner/repository@1.2.0" );
+		var address = addressOf( typed.text );
 		if ( !variables.proc.has( "git" ) )
 			preconditionError( "git is missing" );
 		if ( !arguments.yes || arguments.dry )
-			return variables.out.plan( "get the plugin at " & address, { address: address }, false, arguments.dry, [ "  Its code is not run. You review it and turn it on afterwards." ] );
-		var got = clone( address );
+			return variables.out.plan( "get " & ( len( typed.version ) ? "version " & typed.version & " of " : "" ) & "the plugin at " & address, { address: address, version: typed.version }, false, arguments.dry, [ "  Its code is not run. You review it and turn it on afterwards." ] );
+		var found = variables.versions.look( address );
+		var wanted = len( typed.version ) ? variables.versions.exactly( found, typed.version ) : variables.versions.newest( found, address );
+		if ( structIsEmpty( wanted ) )
+			return variables.out.fail( "failed", noSuch( typed.version, found ) );
+		var got = clone( address, wanted.tag );
 		var reader = new bxos.models.plugins.PluginFolder( got.folder, variables.runner );
-		var found = reader.problems();
-		if ( found.errors.len() ) {
+		var problems = reader.problems();
+		if ( problems.errors.len() ) {
 			drop( got.work );
-			return variables.out.fail( "failed", "this is not a BxOS plugin: " & found.errors.toList( "; " ) );
+			return variables.out.fail( "failed", "this is not a BxOS plugin: " & problems.errors.toList( "; " ) );
 		}
 		var about = reader.manifest();
+		if ( isMislabelled( wanted, about.version ) ) {
+			drop( got.work );
+			return variables.out.fail( "failed", mislabelled( wanted, about.version ) );
+		}
 		if ( !structIsEmpty( variables.registry.get( about.name ) ) ) {
 			drop( got.work );
 			usageError( "a plugin called " & about.name & " is installed already (bxos plugins update " & about.name & ")" );
@@ -347,6 +377,44 @@ class extends="bxos.core.BaseModel" {
 		drop( got.work );
 		variables.registry.save( about.name, { "enabled": false, "folder": target, "developed": false, "address": address, "commit": got.commit, "fingerprint": "", "title": about.title, "views": [] } );
 		return variables.out.say( "ok", { name: about.name, version: about.version, folder: target, commit: got.commit }, false, [ about.name & " " & variables.reviews.plain( about.version, 40 ) & " is installed and off.", "Review it and turn it on: bxos plugins enable " & about.name ] );
+	}
+
+	/**
+	 * Says that a repository does not have a version.
+	 *
+	 * @param version The version the user asked for.
+	 * @param found The answer of PluginVersions.look().
+	 *
+	 * @return One line.
+	 */
+	private function noSuch( version, found ) {
+		if ( !arguments.found.versions.len() )
+			return "there is no version " & arguments.version & ": its author did not mark any versions, so there are only the newest files";
+		return "there is no version " & arguments.version & "; the newest ones are " & arguments.found.versions.slice( 1, min( 5, arguments.found.versions.len() ) ).map( ( one ) => one.version ).toList( ", " );
+	}
+
+	/**
+	 * Tells whether a tag and the plugin.json under it name different versions.
+	 *
+	 * @param wanted The version, from PluginVersions.
+	 * @param version The version in its plugin.json.
+	 *
+	 * @return True when they differ. Files without a tag are never mislabelled.
+	 */
+	private function isMislabelled( wanted, version ) {
+		return len( arguments.wanted.tag ) > 0 && compare( arguments.wanted.version, toString( arguments.version ) ) != 0;
+	}
+
+	/**
+	 * Says that a tag and the plugin.json under it name different versions.
+	 *
+	 * @param wanted The version, from PluginVersions.
+	 * @param version The version in its plugin.json.
+	 *
+	 * @return One line.
+	 */
+	private function mislabelled( wanted, version ) {
+		return "its author marked these files as " & arguments.wanted.version & ", but its plugin.json says " & variables.reviews.plain( arguments.version, 40 );
 	}
 
 	/**
@@ -791,6 +859,7 @@ class extends="bxos.core.BaseModel" {
 				directoryDelete( variables.registry.storageFolder( arguments.name ), true );
 		}
 		variables.registry.forget( arguments.name );
+		variables.versions.forget( entry.address ?: "" );
 		return variables.out.say( "ok", { name: arguments.name, removed: true, note: note }, false, len( note ) ? [ arguments.name & " is removed.", note ] : [ arguments.name & " is removed." ] );
 	}
 
@@ -799,7 +868,7 @@ class extends="bxos.core.BaseModel" {
 	/**
 	 * Gets the newest version of one plugin or of all, shows what changed with its review, and updates.
 	 *
-	 * @param name The plugin's name, or an empty string for all.
+	 * @param name The plugin's name, maybe with @VERSION, or an empty string for all.
 	 * @param force True to accept a dangerous result.
 	 * @param yes True to do it.
 	 * @param dry True to only show the plan.
@@ -811,6 +880,12 @@ class extends="bxos.core.BaseModel" {
 	function update( name, force, yes, dry, check = false, notify = false ) {
 		if ( arguments.notify && !arguments.check )
 			usageError( "--notify goes with --check" );
+		var typed = variables.versions.separate( arguments.name );
+		if ( typed.isWrong )
+			usageError( "a version is three numbers, such as NAME@1.2.0 (bxos plugins versions NAME)" );
+		if ( len( typed.version ) && arguments.check )
+			usageError( "--check looks for the newest version" );
+		arguments.name = typed.text;
 		var names = [];
 		if ( len( arguments.name ) ) {
 			var asked = variables.registry.require( arguments.name );
@@ -832,7 +907,7 @@ class extends="bxos.core.BaseModel" {
 		for ( var each in names ) {
 			var row = {};
 			try {
-				row = arguments.check ? lookOne( each ) : updateOne( each, arguments.force, arguments.yes && !arguments.dry, len( arguments.name ) > 0 );
+				row = arguments.check ? lookOne( each ) : updateOne( each, arguments.force, arguments.yes && !arguments.dry, len( arguments.name ) > 0, typed.version );
 			} catch ( any e ) {
 				row = { name: each, state: "failed", lines: [ each & ": " & e.message ] };
 			}
@@ -882,34 +957,79 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * Looks whether there is a new version of one plugin, and remembers it. The whole repository is only fetched when its newest commit is another one.
+	 * Looks whether there is a new version of one plugin, and remembers it. The files are only fetched when its author marks no versions and its newest
+	 * commit is another one.
 	 *
 	 * @param name The plugin's name.
 	 *
-	 * @return { name, state (current or ready), version, change, lines }.
+	 * @return { name, state (current, kept or ready), version, change, lines }.
 	 */
 	private function lookOne( name ) {
 		var entry = variables.registry.require( arguments.name );
-		var result = variables.proc.exec( [ "env", "GIT_TERMINAL_PROMPT=0", "git", "-c", "protocol.ext.allow=never", "ls-remote", "--", entry.address, "HEAD" ], 30 );
-		if ( result.exitCode != 0 )
-			throw( message = "could not look at " & entry.address & ": " & variables.proc.why( result ) );
-		var commit = left( trim( result.output ), 40 );
+		if ( entry.kept ?: false )
+			return { name: arguments.name, state: "kept", version: "", change: "", lines: [ staysAt( arguments.name, entry ) ] };
+		var found = variables.versions.look( entry.address );
+		var newest = variables.versions.newest( found, entry.address, versionOf( entry ) );
 		var ready = variables.registry.lastSeen( arguments.name );
-		if ( !len( commit ) || commit == ( entry.commit ?: "" ) ) {
+		if ( !len( newest.commit ) || newest.commit == ( entry.commit ?: "" ) || isOld( entry, newest ) ) {
 			variables.registry.saveAvailable( arguments.name );
 			return { name: arguments.name, state: "current", version: "", lines: [ arguments.name & " is up to date." ] };
 		}
-		if ( ( ready.commit ?: "" ) != commit ) {
-			var got = clone( entry.address );
-			var version = toString( new bxos.models.plugins.PluginFolder( got.folder, variables.runner ).manifest().version ?: "" );
-			ready = { version: version, commit: got.commit, change: offered( entry, version ) };
-			drop( got.work );
+		if ( ( ready.commit ?: "" ) != newest.commit ) {
+			var version = newest.version;
+			if ( !len( newest.tag ) ) {
+				var got = clone( entry.address );
+				version = toString( new bxos.models.plugins.PluginFolder( got.folder, variables.runner ).manifest().version ?: "" );
+				newest.commit = got.commit;
+				drop( got.work );
+			}
+			ready = { version: version, commit: newest.commit, change: offered( entry, version ) };
 			variables.registry.saveAvailable( arguments.name, ready.version, ready.commit, ready.change );
 		}
 		if ( !len( ready.change ?: "" ) )
 			return { name: arguments.name, state: "current", version: "", change: "", lines: [ notOffered( arguments.name, entry, ready.version ) ] };
-		var newest = variables.reviews.plain( ready.version, 40 );
-		return { name: arguments.name, state: "ready", version: newest, change: ready.change, lines: [ arguments.name & " " & newest & " is ready" & ( ready.change == "major" ? " (a major version: it may work differently)" : "" ) & ": bxos plugins update " & arguments.name ] };
+		var shown = variables.reviews.plain( ready.version, 40 );
+		return { name: arguments.name, state: "ready", version: shown, change: ready.change, lines: [ arguments.name & " " & shown & " is ready" & ( ready.change == "major" ? " (a major version: it may work differently)" : "" ) & ": bxos plugins update " & arguments.name ] };
+	}
+
+	/**
+	 * Says that a plugin stays at its version.
+	 *
+	 * @param name The plugin's name.
+	 * @param entry Its entry in the registry.
+	 *
+	 * @return One line.
+	 */
+	private function staysAt( name, entry ) {
+		return arguments.name & " is kept at " & variables.reviews.plain( versionOf( arguments.entry ), 40 ) & ". To get new versions again: bxos plugins keep " & arguments.name & " --off --yes";
+	}
+
+	/**
+	 * Tells whether a marked version is not higher than the installed one, so there is nothing to get.
+	 *
+	 * @param entry The plugin's entry.
+	 * @param wanted The version, from PluginVersions.
+	 *
+	 * @return True when it is the same or older. Files without a tag are never old.
+	 */
+	private function isOld( entry, wanted ) {
+		return len( arguments.wanted.tag ) > 0 && !len( changeOf( versionOf( arguments.entry ), arguments.wanted.version ) );
+	}
+
+	/**
+	 * The version that is not offered again after a plugin moved to another version: the highest one the user left for an older one.
+	 *
+	 * @param entry The plugin's entry from before.
+	 * @param from The version it had.
+	 * @param to The version it gets.
+	 *
+	 * @return The version, or an empty string when every higher version is offered.
+	 */
+	private function leftAfter( entry, from, to ) {
+		var gone = arguments.entry.left ?: "";
+		if ( len( changeOf( arguments.to, arguments.from ) ) && !( len( gone ) && len( changeOf( arguments.from, gone ) ) ) )
+			gone = arguments.from;
+		return len( gone ) && len( changeOf( arguments.to, gone ) ) ? gone : "";
 	}
 
 	/**
@@ -983,32 +1103,56 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * Updates one plugin when there is a new version and its review was seen.
+	 * Brings one plugin to another version when its review was seen: the newest one, or the one the user asked for, which may be older.
 	 *
 	 * @param name The plugin's name.
 	 * @param force True to accept a dangerous result.
 	 * @param yes True to do it.
 	 * @param isAsked True when the user named this plugin: then a version they went back from is offered too.
+	 * @param version The version the user asked for, or an empty string for the newest.
 	 *
-	 * @return { name, state (current, waiting, updated, blocked or failed), from, to, change, permissions, files, review, lines }.
+	 * @return { name, state (current, waiting, updated, blocked or failed), from, to, version, tag, change (major, minor, patch, prerelease or older),
+	 *   news: [ { version, notes } ], permissions, files, review, lines }.
 	 */
-	private function updateOne( name, force, yes, isAsked ) {
+	private function updateOne( name, force, yes, isAsked, version = "" ) {
 		var entry = variables.registry.require( arguments.name );
-		var got = clone( entry.address );
+		var isChosen = len( arguments.version ) > 0;
+		var now = versionOf( entry );
+		if ( ( entry.kept ?: false ) && !isChosen )
+			return { name: arguments.name, state: "current", lines: [ staysAt( arguments.name, entry ) ] };
+		if ( isChosen && compare( now, arguments.version ) == 0 )
+			return { name: arguments.name, state: "current", lines: [ arguments.name & " is " & now & " already." ] };
+		var found = variables.versions.look( entry.address );
+		var wanted = isChosen ? variables.versions.exactly( found, arguments.version ) : variables.versions.newest( found, entry.address, now );
+		if ( structIsEmpty( wanted ) )
+			return { name: arguments.name, state: "failed", lines: [ arguments.name & ": " & noSuch( arguments.version, found ) ] };
+		if ( !isChosen && isOld( entry, wanted ) ) {
+			variables.registry.saveAvailable( arguments.name );
+			return { name: arguments.name, state: "current", lines: [ arguments.name & " is up to date." ] };
+		}
+		var got = clone( entry.address, wanted.tag );
 		try {
-			if ( got.commit == ( entry.commit ?: "" ) ) {
+			if ( !isChosen && got.commit == ( entry.commit ?: "" ) ) {
 				variables.registry.saveAvailable( arguments.name );
 				return { name: arguments.name, state: "current", lines: [ arguments.name & " is up to date." ] };
 			}
 			var reader = new bxos.models.plugins.PluginFolder( got.folder, variables.runner );
-			var found = reader.problems();
+			var problems = reader.problems();
 			var version = toString( reader.manifest().version ?: "" );
-			var change = changeOf( versionOf( entry ), version );
-			variables.registry.saveAvailable( arguments.name, version, got.commit, offered( entry, version ) );
+			var change = changeOf( now, version );
+			if ( isMislabelled( wanted, version ) ) {
+				if ( !isChosen )
+					variables.registry.saveAvailable( arguments.name, wanted.version, got.commit );
+				return { name: arguments.name, state: "failed", lines: [ arguments.name & ": " & mislabelled( wanted, version ) & ", so BxOS does not use them" ] };
+			}
+			if ( !isChosen )
+				variables.registry.saveAvailable( arguments.name, version, got.commit, offered( entry, version ) );
+			if ( isChosen && !len( change ) )
+				change = "older";
 			if ( !arguments.isAsked )
 				change = offered( entry, version );
-			if ( found.errors.len() || reader.manifest().name != arguments.name )
-				return { name: arguments.name, state: "failed", lines: [ arguments.name & ": the new version cannot be used: " & ( found.errors.len() ? found.errors.toList( "; " ) : "it has another name" ) ] };
+			if ( problems.errors.len() || reader.manifest().name != arguments.name )
+				return { name: arguments.name, state: "failed", lines: [ arguments.name & ": " & ( change == "older" ? "that" : "the new" ) & " version cannot be used: " & ( problems.errors.len() ? problems.errors.toList( "; " ) : "it has another name" ) ] };
 			if ( !len( change ) )
 				return { name: arguments.name, state: "current", lines: [ notOffered( arguments.name, entry, version ) ] };
 			// the review of the new version waits under its own name, so the running version keeps its own
@@ -1025,14 +1169,25 @@ class extends="bxos.core.BaseModel" {
 			var lines = [ arguments.name & ": " & variables.reviews.plain( old.version ?: "", 40 ) & " to " & variables.reviews.plain( report.version, 40 ), "Changed files: " & variables.reviews.plain( changed.toList( ", " ), 600 ) ];
 			if ( change == "major" )
 				lines.append( "This is a major version: it may work differently than before." );
+			if ( change == "older" )
+				lines.append( "This is an older version. Your settings stay, but it may not understand a setting that is new." );
+			var news = change == "older" || arguments.yes ? [] : variables.versions.news( found, entry.address, now, version );
+			if ( news.len() )
+				lines.append( "What is new, from the author:" );
+			for ( var one in news ) {
+				if ( news.len() > 1 )
+					lines.append( "  " & one.version );
+				for ( var line in one.notes )
+					lines.append( "  " & line );
+			}
 			if ( added.len() )
 				lines.append( "New permissions: " & variables.reviews.plain( added.toList( ", " ), 600 ) );
 			for ( var line in variables.reviews.lines( report ) )
 				lines.append( line );
-			var row = { name: arguments.name, state: "waiting", from: entry.commit, to: got.commit, change: change, permissions: added, files: changed, review: report, lines: lines };
+			var row = { name: arguments.name, state: "waiting", from: entry.commit, to: got.commit, version: version, tag: wanted.tag, change: change, news: news, permissions: added, files: changed, review: report, lines: lines };
 			if ( report.result == "dangerous" && !( arguments.force && arguments.yes ) ) {
 				row.state = "blocked";
-				lines.append( "Blocked. To update anyway: bxos plugins update " & arguments.name & " --force --yes" );
+				lines.append( "Blocked. To " & ( change == "older" ? "use it" : "update" ) & " anyway: bxos plugins update " & arguments.name & ( isChosen ? "@" & version : "" ) & " --force --yes" );
 				return row;
 			}
 			if ( !arguments.yes || ( isNew && !arguments.force ) )
@@ -1040,6 +1195,9 @@ class extends="bxos.core.BaseModel" {
 			var next = duplicate( entry );
 			next.commit = got.commit;
 			next.fingerprint = report.fingerprint;
+			next.left = leftAfter( entry, now, version );
+			if ( !len( next.left ) )
+				structDelete( next, "left" );
 			var before = variables.registry.review( arguments.name, entry.fingerprint ?: "" );
 			var swapped = swap( arguments.name, entry, next, got.folder, got.work & "/previous", report );
 			variables.registry.forgetReview( waiting );
@@ -1049,7 +1207,10 @@ class extends="bxos.core.BaseModel" {
 			keepPrevious( arguments.name, got.work & "/previous", entry, toString( old.version ?: "" ), before );
 			variables.registry.saveAvailable( arguments.name );
 			row.state = "updated";
-			row.lines = [ arguments.name & " is updated to " & variables.reviews.plain( report.version, 40 ) & "." ];
+			var shown = variables.reviews.plain( report.version, 40 );
+			row.lines = [ arguments.name & ( change == "older" ? " is now " : " is updated to " ) & shown & "." ];
+			if ( change == "older" )
+				row.lines.append( variables.reviews.plain( now, 40 ) & " is not offered again, only a higher version. To get it anyway: bxos plugins update " & arguments.name & "@" & variables.reviews.plain( now, 40 ) );
 			if ( len( note ) ) {
 				row.note = note;
 				row.lines.append( note );
@@ -1123,6 +1284,125 @@ class extends="bxos.core.BaseModel" {
 		return { ok: false, note: "", message: started.message };
 	}
 
+	// ---- choosing a version ----
+
+	/**
+	 * The entry of a plugin whose versions can be chosen.
+	 *
+	 * @param name The plugin's name.
+	 *
+	 * @return Its entry. Throws for a linked folder.
+	 */
+	private function versioned( name ) {
+		var entry = variables.registry.require( arguments.name );
+		if ( entry.developed ?: false )
+			usageError( arguments.name & " is a linked folder; its version is the one in your files" );
+		return entry;
+	}
+
+	/**
+	 * Lists the versions of a plugin, or shows what its author wrote about one of them. Nothing changes.
+	 *
+	 * @param name The plugin's name.
+	 * @param version The version to read about, or an empty string for the list.
+	 *
+	 * @return The recorded result: data { name, title, version, kept, source (github, elsewhere or silent), note, versions } with the rows of PluginVersions.rows().
+	 */
+	function versions( name, version = "" ) {
+		var entry = versioned( arguments.name );
+		var now = versionOf( entry );
+		var found = {};
+		try {
+			found = variables.versions.look( entry.address );
+		} catch ( any e ) {
+			return variables.out.fail( "failed", e.message );
+		}
+		var source = variables.versions.releases( entry.address ).source;
+		var rows = variables.versions.rows( found, entry.address, now );
+		var title = variables.reviews.plain( entry.title ?: arguments.name, 100 );
+		var shown = variables.reviews.plain( now, 40 );
+		var hasNotes = false;
+		for ( var row in rows )
+			hasNotes = hasNotes || row.notes.len() > 0;
+		var note = "";
+		if ( !found.versions.len() )
+			note = "Its author did not mark any versions, so there are only the newest files.";
+		else if ( source == "elsewhere" )
+			note = "This plugin is not on GitHub, so there are no release notes.";
+		else if ( source == "silent" )
+			note = "GitHub did not answer, so there are no release notes now.";
+		else if ( hasNotes )
+			note = "The notes come from the author. BxOS does not check them.";
+		var wanted = left( arguments.version, 1 ) == "v" ? mid( arguments.version, 2, len( arguments.version ) ) : arguments.version;
+		if ( len( wanted ) ) {
+			rows = rows.filter( ( one ) => compare( one.version, wanted ) == 0 );
+			if ( !rows.len() )
+				usageError( noSuch( wanted, found ) );
+		}
+		var data = { "name": arguments.name, "title": title, "version": shown, "kept": entry.kept ?: false, "source": source, "note": note, "versions": rows };
+		var lines = [];
+		if ( len( wanted ) ) {
+			var one = rows[ 1 ];
+			lines.append( title & " " & one.version & ( len( one.day ) ? ", " & one.day : "" ) & ( len( markOf( one ) ) ? " (" & markOf( one ) & ")" : "" ) );
+			for ( var line in ( one.notes.len() ? one.notes : [ "No release notes." ] ) )
+				lines.append( "  " & line );
+			if ( one.notes.len() )
+				lines.append( note );
+			if ( !one.on )
+				lines.append( "Read its review: bxos plugins update " & arguments.name & "@" & one.version );
+			return variables.out.say( "ok", data, false, lines );
+		}
+		lines.append( title & ": " & shown & " is on" & ( data.kept ? " and kept" : "" ) );
+		for ( var row in rows )
+			lines.append( "  " & left( row.version & repeatString( " ", 15 ), max( 15, len( row.version ) + 1 ) ) & left( row.day & repeatString( " ", 20 ), 20 ) & markOf( row ) );
+		if ( hasNotes )
+			lines.append( "Read the notes: bxos plugins versions " & arguments.name & " VERSION" );
+		else if ( len( note ) )
+			lines.append( note );
+		if ( found.versions.len() )
+			lines.append( "Get one, newer or older: bxos plugins update " & arguments.name & "@VERSION" );
+		return variables.out.say( "ok", data, false, lines );
+	}
+
+	/**
+	 * The word beside a version in a list.
+	 *
+	 * @param row A row of PluginVersions.rows().
+	 *
+	 * @return on now, test version, new or an empty string.
+	 */
+	private function markOf( row ) {
+		if ( arguments.row.on )
+			return "on now";
+		return arguments.row.test ? "test version" : ( arguments.row.new ? "new" : "" );
+	}
+
+	/**
+	 * Keeps a plugin at its version: newer ones are not offered until this is turned off. Another version can still be chosen with NAME@VERSION.
+	 *
+	 * @param name The plugin's name.
+	 * @param isOff True to offer new versions again.
+	 * @param yes True to do it.
+	 * @param dry True to only show the plan.
+	 *
+	 * @return The recorded result.
+	 */
+	function keep( name, isOff, yes, dry ) {
+		var entry = versioned( arguments.name );
+		var version = variables.reviews.plain( versionOf( entry ), 40 );
+		var data = { "name": arguments.name, "version": version, "kept": !arguments.isOff };
+		if ( ( entry.kept ?: false ) != arguments.isOff )
+			return variables.out.say( "ok", data, false, [ arguments.isOff ? arguments.name & " gets new versions already." : arguments.name & " is kept at " & version & " already." ] );
+		if ( !arguments.yes || arguments.dry )
+			return variables.out.plan( arguments.isOff ? "offer new versions of " & arguments.name & " again" : "keep " & arguments.name & " at " & version, data, false, arguments.dry, arguments.isOff ? [] : [ "  BxOS stops telling you about new versions of it." ] );
+		if ( arguments.isOff )
+			structDelete( entry, "kept" );
+		else
+			entry.kept = true;
+		variables.registry.save( arguments.name, entry );
+		return variables.out.say( "ok", data, false, [ arguments.isOff ? "New versions of " & arguments.name & " are offered again." : arguments.name & " stays at " & version & ". To get new versions again: bxos plugins keep " & arguments.name & " --off --yes" ] );
+	}
+
 	// ---- the version before ----
 
 	/**
@@ -1157,7 +1437,6 @@ class extends="bxos.core.BaseModel" {
 			variables.registry.saveReview( arguments.name & ".previous", arguments.report );
 		var now = variables.registry.require( arguments.name );
 		now.previous = { "version": arguments.version, "commit": arguments.entry.commit ?: "" };
-		structDelete( now, "left" );
 		variables.registry.save( arguments.name, now );
 	}
 
@@ -1169,7 +1448,7 @@ class extends="bxos.core.BaseModel" {
 	 * @param yes True to do it.
 	 * @param dry True to only show the plan.
 	 *
-	 * @return The recorded result: data { name, from, to, permissions, review } for a plan, { name, version, note } when it is done.
+	 * @return The recorded result: data { name, from, to, change, permissions, review } for a plan, { name, version, note } when it is done.
 	 */
 	function back( name, force, yes, dry ) {
 		var entry = variables.registry.require( arguments.name );
@@ -1186,10 +1465,13 @@ class extends="bxos.core.BaseModel" {
 		var added = addedPermissions( report, entry.folder );
 		var older = variables.reviews.plain( report.version, 40 );
 		var data = { name: arguments.name, from: variables.reviews.plain( now, 40 ), to: older, permissions: added, review: shown };
+		// after moving to an older version with NAME@VERSION, the version before is the newer one
+		var isOlder = !len( changeOf( now, report.version ) );
+		data.change = isOlder ? "older" : changeOf( now, report.version );
 		var lines = [ arguments.name & ": " & data.from & " back to " & older ];
 		if ( added.len() )
 			lines.append( "Permissions the version now does not have: " & variables.reviews.plain( added.toList( ", " ), 600 ) );
-		lines.append( "Your settings stay. The older version may not understand a setting that is new." );
+		lines.append( "Your settings stay." & ( isOlder ? " The older version may not understand a setting that is new." : "" ) );
 		for ( var line in variables.reviews.lines( shown ) )
 			lines.append( line );
 		if ( report.result == "dangerous" && !( arguments.force && arguments.yes ) ) {
@@ -1201,7 +1483,9 @@ class extends="bxos.core.BaseModel" {
 		var next = duplicate( entry );
 		next.commit = entry.previous.commit;
 		next.fingerprint = report.fingerprint;
-		next.left = now;
+		next.left = leftAfter( entry, now, report.version );
+		if ( !len( next.left ) )
+			structDelete( next, "left" );
 		structDelete( next, "previous" );
 		var aside = folder & ".aside";
 		drop( aside );
@@ -1211,7 +1495,9 @@ class extends="bxos.core.BaseModel" {
 		drop( aside );
 		variables.registry.forgetReview( kept );
 		variables.registry.saveAvailable( arguments.name );
-		var done = [ arguments.name & " is " & older & " again.", data.from & " is not offered again, only a higher version. To get it anyway: bxos plugins update " & arguments.name ];
+		var done = [ arguments.name & " is " & older & " again." ];
+		if ( isOlder )
+			done.append( data.from & " is not offered again, only a higher version. To get it anyway: bxos plugins update " & arguments.name );
 		if ( len( swapped.note ) )
 			done.append( swapped.note );
 		return variables.out.say( "ok", { name: arguments.name, version: older, note: swapped.note }, false, done );

@@ -6,6 +6,7 @@
 --   busy      while the code is checked: Boxy reads all files in one go, so this shows the seconds, not a share of the work
 --   review    Boxy's yes or no, what leaves the computer, why, what it may also do; nothing is turned on or updated before this was shown
 --   settings  the settings a plugin declares (`bxos plugins settings`), its log, the way back to the version before (`back`), and Remove
+--   versions  all versions, newest first, with the author's notes (`bxos plugins versions`), and the switch that keeps the one it has (`keep`)
 --   log       what it wrote (`bxos plugins log`)
 --   checks    whether Boxy reads the code, with which model, and the daily look for new versions (`bxos plugins checks`)
 -- A dangerous plugin cannot be turned on here; only the terminal can (`--force --yes`).
@@ -41,6 +42,9 @@ local busySince = 0
 local isUpdate = false
 local isBack = false -- the review is of the older version
 local report = nil -- the review on screen
+local isOlder = false -- the other version is lower than the one it has
+local wanted = "" -- the version that was chosen from the list, or empty for the newest
+local news = {} -- what the author wrote about the versions in between: { version, notes }
 local oldVersion = ""
 
 local settings = nil
@@ -48,6 +52,9 @@ local drafts = {}
 local settingsKey = 0
 local openSecret = nil
 local isRemoving = false
+
+local versions = nil -- `plugins versions NAME --json`
+local openVersion = nil -- the version whose notes are shown
 
 local logData = nil
 local checks = nil
@@ -233,8 +240,9 @@ function M.resume()
 		local found = answer.data or {}
 		local isNewVersion = found.plugins ~= nil
 		local isOldVersion = found.review ~= nil
+		local first = isNewVersion and (list(found.plugins)[1] or {}) or found
 		if isNewVersion then
-			found = (list(found.plugins)[1] or {}).review or {}
+			found = first.review or {}
 		elseif isOldVersion then
 			found = found.review
 		end
@@ -250,6 +258,9 @@ function M.resume()
 			current = row
 			isUpdate = isNewVersion
 			isBack = isOldVersion
+			isOlder = first.change == "older"
+			wanted = isNewVersion and str(first.tag) ~= "" and str(first.version) or ""
+			news = list(first.news)
 			oldVersion = str(row.version)
 			showReview(row, found)
 		end
@@ -273,12 +284,15 @@ function showReview(row, newReport)
 end
 
 -- Checks the code, then shows the review. The review is kept by bxos, so opening it again is quick.
--- what: enable, update (the new version) or back (the version before).
-local function check(row, what)
+-- what: enable, update (the new version, or the one in `version`) or back (the version before).
+local function check(row, what, version)
 	local wantsUpdate = what == "update"
 	current = row
 	isUpdate = wantsUpdate
 	isBack = what == "back"
+	isOlder = false
+	wanted = str(version)
+	news = {}
 	oldVersion = str(row.version)
 	report = nil
 	note = nil
@@ -286,7 +300,7 @@ local function check(row, what)
 	view = "busy"
 	local mine = work.next()
 	redraw()
-	ask({ "plugins", what, row.name }, function(answer, why)
+	ask({ "plugins", what, wanted ~= "" and (row.name .. "@" .. wanted) or row.name }, function(answer, why)
 		if not work.isCurrent(mine) then
 			return
 		end
@@ -294,12 +308,17 @@ local function check(row, what)
 		if wantsUpdate and found ~= nil then
 			local first = list(found.plugins)[1] or {}
 			found = first.review
+			isOlder = first.change == "older"
+			news = list(first.news)
+			-- exactly the version that was reviewed is installed, also when a newer one appears meanwhile
+			wanted = str(first.tag) ~= "" and str(first.version) or wanted
 			if first.state == "current" then
 				why = "It is up to date."
 			elseif first.state == "failed" then
-				why = "The new version could not be read."
+				why = "That version could not be read. Run bxos plugins update " .. row.name .. (wanted ~= "" and ("@" .. wanted) or "") .. " in a terminal to see why."
 			end
 		elseif what == "back" and found ~= nil then
+			isOlder = found.change == "older"
 			found = found.review
 		end
 		if type(found) == "table" and found.result ~= nil then
@@ -430,10 +449,10 @@ local function noteRow()
 	})
 end
 
--- The line with a way back that starts every view but the list.
-local function back(title, sub, glyph)
+-- The line with a way back that starts every view but the list. It goes to the list, or runs onBack.
+local function back(title, sub, glyph, onBack)
 	return ui.row({ key = "plug-back", align = "center", gap = 10 }, {
-		ui.button({ key = "plug-back-button", glyph = "arrow-left", variant = "ghost", controlSize = "sm", tooltip = "Back to the plugins", onClick = toList }),
+		ui.button({ key = "plug-back-button", glyph = "arrow-left", variant = "ghost", controlSize = "sm", tooltip = onBack ~= nil and "Back" or "Back to the plugins", onClick = onBack or toList }),
 		tile(glyph, "primary"),
 		ui.column({ flexGrow = 1, gap = 1 }, {
 			ui.label({ text = title, fontSize = 15, fontWeight = "bold", maxLines = 1 }),
@@ -537,6 +556,10 @@ local function pluginCard(row)
 	if row.developed == true then
 		table.insert(name, badge("Your folder"))
 	end
+	if row.kept == true then
+		table.insert(name, ui.glyph({ name = "pin", size = 14, color = "primary" }))
+		table.insert(name, badge("Kept"))
+	end
 	local kids = {
 		tile(str(row.icon) ~= "" and row.icon or "puzzle", tone),
 		ui.column({ flexGrow = 1, gap = 2 }, {
@@ -614,6 +637,7 @@ local function listBody(items)
 		end, onSubmit = add }),
 		button("plug-add-button", acting == "+" and "Getting it" or "Add", add, "primary", "plus", acting == nil),
 	}))
+	table.insert(items, ui.label({ key = "plug-add-hint", text = "Add @1.2.0 for one version. Without it you get the newest.", fontSize = 11, color = "on_surface_variant", maxLines = 1 }))
 	table.insert(items, ui.row({ key = "plug-more", align = "center", gap = 6 }, {
 		button("plug-checks", "Plugin checks", function()
 			note = nil
@@ -639,7 +663,7 @@ local function busyBody(items)
 	table.insert(items, ui.column({ key = "plug-busy", align = "center", gap = 10, paddingV = 22 }, {
 		ui.column({ width = 76, height = 76, radius = 38, align = "center", justify = "center", fill = "secondary/0.18" }, { ui.glyph({ name = reads and "robot" or "shield-search", size = 36, color = "secondary" }) }),
 		ui.label({ text = reads and "Boxy is reading the code" or "Checking the code", fontSize = 19, fontWeight = "bold" }),
-		ui.label({ text = str(current.title) .. " " .. (isUpdate and str(list(current.available).version) or isBack and str(list(current.previous).version) or str(current.version)) .. (seconds > 2 and (", " .. seconds .. " seconds") or ""), fontSize = 13, color = "on_surface_variant" }),
+		ui.label({ text = str(current.title) .. " " .. (wanted ~= "" and wanted or isUpdate and str(list(current.available).version) or isBack and str(list(current.previous).version) or str(current.version)) .. (seconds > 2 and (", " .. seconds .. " seconds") or ""), fontSize = 13, color = "on_surface_variant" }),
 		ui.label({ text = reads and "This can take a few minutes. The result is kept, so you can close this panel." or "Nothing runs before you have seen the result.", fontSize = 12, color = "on_surface_variant", textAlign = "center", maxLines = 2 }),
 	}))
 	table.insert(items, ui.button({ key = "plug-cancel", text = "Cancel", variant = "outline", onClick = toList }))
@@ -676,6 +700,22 @@ local ALLOWS = {
 	java = { "package", "Use the Java package " },
 }
 
+-- Lines of release notes, with a title when there is one.
+local function noteLines(lines, title, most)
+	local out = {}
+	if title ~= "" then
+		table.insert(out, ui.label({ text = title, fontSize = 12, fontWeight = "bold" }))
+	end
+	for i, line in ipairs(list(lines)) do
+		if i > most then
+			table.insert(out, ui.label({ text = "...", fontSize = 12, color = "on_surface_variant" }))
+			break
+		end
+		table.insert(out, ui.label({ text = str(line), fontSize = 12, maxLines = 4 }))
+	end
+	return out
+end
+
 local function reviewBody(items)
 	local r = report
 	local boxy = list(r.boxy)
@@ -690,8 +730,16 @@ local function reviewBody(items)
 		ui.label({ text = v.text, fontSize = 13, color = "on_surface_variant", textAlign = "center", maxLines = 6 }),
 	}))
 
-	if isBack then
-		table.insert(rows, fact({ key = "rev-settings", glyph = "settings", tone = "tertiary", title = "Your settings stay", sub = "This older version may not understand a setting that is new" }))
+	if isBack or isOlder then
+		table.insert(rows, fact({ key = "rev-settings", glyph = "settings", tone = "tertiary", title = "Your settings stay", sub = isOlder and "This older version may not understand a setting that is new" or "They are used by the other version too" }))
+	end
+
+	-- what the author wrote, as plain text
+	if #news > 0 then
+		table.insert(rows, heading("What is new, from the author"))
+		for i, one in ipairs(news) do
+			table.insert(rows, ui.column({ key = "news-" .. i, gap = 4, paddingH = 12, paddingV = 10, radius = 12, fill = "on_surface/0.05" }, noteLines(one.notes, #news > 1 and str(one.version) or "", 12)))
+		end
 	end
 
 	-- what leaves the computer comes first, and what is new in an update before what was there
@@ -705,7 +753,7 @@ local function reviewBody(items)
 				local listed = h.listed == true
 				local sub = "The plugin lists this website"
 				if h.new == true then
-					sub = isBack and "The version you have does not contact it" or "A website it did not contact before"
+					sub = (isBack or isOlder) and "The version you have does not contact it" or "A website it did not contact before"
 				elseif isUpdate then
 					sub = "As before"
 				end
@@ -767,10 +815,11 @@ local function reviewBody(items)
 		ui.label({ text = reader, fontSize = 11, color = "on_surface_variant", maxLines = 2 }),
 	}))
 
-	table.insert(items, back(str(r.name) == str(current.title) and str(r.name) or str(current.title), (isUpdate or isBack) and ("Version " .. oldVersion .. (isBack and " back to " or " to ") .. str(r.version)) or ("Version " .. str(r.version)), str(current.icon) ~= "" and current.icon or "puzzle"))
+	table.insert(items, back(str(r.name) == str(current.title) and str(r.name) or str(current.title), (isUpdate or isBack) and ("Version " .. oldVersion .. ((isBack or isOlder) and " back to " or " to ") .. str(r.version)) or ("Version " .. str(r.version)), str(current.icon) ~= "" and current.icon or "puzzle"))
 	table.insert(items, ui.scroll({ key = "rev-scroll", flexGrow = 1, gap = 8 }, rows))
 	local buttons = {}
 	local code = codeAt("", 0)
+	local left = isOlder and (" " .. oldVersion .. " is not offered again, only a higher version.") or ""
 	if blocked then
 		if code ~= nil then
 			table.insert(buttons, ui.button({ key = "rev-code", text = "Show the code", variant = "outline", flexGrow = 1, onClick = code }))
@@ -778,17 +827,140 @@ local function reviewBody(items)
 		table.insert(buttons, ui.button({ key = "rev-keep", text = (isUpdate or isBack) and ("Keep " .. oldVersion) or "Keep it off", variant = "primary", flexGrow = 1, onClick = toList }))
 	else
 		table.insert(buttons, ui.button({ key = "rev-not", text = (isUpdate or isBack) and ("Keep " .. oldVersion) or "Not now", variant = "outline", flexGrow = 1, onClick = toList }))
-		table.insert(buttons, ui.button({ key = "rev-yes", text = isUpdate and ("Update to " .. str(r.version)) or isBack and ("Go back to " .. str(r.version)) or ("Turn on " .. str(current.title)), variant = "primary", flexGrow = 1, onClick = function()
+		table.insert(buttons, ui.button({ key = "rev-yes", text = isUpdate and ((isOlder and "Use " or "Update to ") .. str(r.version)) or isBack and ("Go back to " .. str(r.version)) or ("Turn on " .. str(current.title)), variant = "primary", flexGrow = 1, onClick = function()
 			if isUpdate then
-				change(current.name, { "plugins", "update", current.name }, str(current.title) .. " is updated to " .. str(r.version) .. ".")
+				change(current.name, { "plugins", "update", wanted ~= "" and (current.name .. "@" .. wanted) or current.name }, str(current.title) .. (isOlder and " is now " or " is updated to ") .. str(r.version) .. "." .. left)
 			elseif isBack then
-				change(current.name, { "plugins", "back", current.name }, str(current.title) .. " is " .. str(r.version) .. " again. " .. oldVersion .. " is not offered again, only a higher version.")
+				change(current.name, { "plugins", "back", current.name }, str(current.title) .. " is " .. str(r.version) .. " again." .. left)
 			else
 				change(current.name, { "plugins", "enable", current.name }, str(current.title) .. " is on.")
 			end
 		end }))
 	end
 	table.insert(items, ui.row({ key = "rev-buttons", gap = 8 }, buttons))
+end
+
+-- ---- the versions on screen ----
+
+local function openVersions(row)
+	current = row
+	versions = nil
+	openVersion = nil
+	note = nil
+	view = "versions"
+	local mine = work.next()
+	redraw()
+	ask({ "plugins", "versions", row.name }, function(answer, why)
+		if not work.isCurrent(mine) then
+			return
+		end
+		if answer == nil or answer.ok ~= true then
+			note = { text = sentence(why or "the versions could not be read"), tone = "error" }
+			versions = { versions = {} }
+		else
+			versions = answer.data
+			-- the notes of the newest version are what people come for
+			for _, one in ipairs(list(versions.versions)) do
+				if one.new == true and #list(one.notes) > 0 then
+					openVersion = one.version
+					break
+				end
+			end
+		end
+		redraw()
+	end, 60000)
+end
+
+-- Stays on this version, or not any more.
+local function setKept(on)
+	local row = current
+	local args = { "plugins", "keep", row.name, "--yes" }
+	if not on then
+		table.insert(args, "--off")
+	end
+	versions.kept = on
+	redraw()
+	ask(args, function(answer, why)
+		if answer == nil or answer.ok ~= true then
+			if versions ~= nil then
+				versions.kept = not on
+			end
+			note = { text = sentence(why or "that did not work"), tone = "error" }
+		end
+		M.fetch()
+		redraw()
+	end)
+end
+
+local function versionCard(one)
+	local version = str(one.version)
+	local hasNotes = #list(one.notes) > 0
+	local isOpen = openVersion == version
+	local isOn = one.on == true
+	local glyph, tone = "history", "on_surface_variant"
+	local mark = nil
+	if isOn then
+		glyph, tone, mark = "circle-check", "primary", badge("On now")
+	elseif one.test == true then
+		glyph, tone, mark = "flask", "secondary", badge("Test version", "secondary")
+	elseif one.new == true then
+		glyph, tone, mark = "sparkles", "tertiary", badge("New", "tertiary")
+	end
+	local function review()
+		check(current, "update", version)
+	end
+	local day = str(one.day)
+	local top = {
+		ui.glyph({ name = glyph, size = 18, color = tone }),
+		ui.column({ flexGrow = 1, gap = 1 }, {
+			ui.label({ text = version, fontSize = 13, fontWeight = "semibold", maxLines = 1 }),
+			ui.label({ text = hasNotes and day or (day ~= "" and (day .. ", no release notes") or "No release notes"), fontSize = 11, color = "on_surface_variant", maxLines = 1 }),
+		}),
+	}
+	if mark ~= nil then
+		table.insert(top, mark)
+	end
+	if hasNotes then
+		table.insert(top, ui.glyph({ name = isOpen and "chevron-up" or "chevron-down", size = 16, color = "on_surface_variant" }))
+	elseif not isOn then
+		table.insert(top, button("version-review-" .. version, "Review", review, "outline", nil, acting == nil))
+	end
+	local kids = { ui.row({ align = "center", gap = 12 }, top) }
+	if isOpen and hasNotes then
+		table.insert(kids, ui.column({ gap = 4, paddingH = 30 }, noteLines(one.notes, "", 12)))
+		local actions = { button("version-page-" .. version, "All notes on GitHub", function()
+			noctalia.runAsync({ "xdg-open", str(one.page) })
+		end, "ghost", "external-link"), ui.spacer({ flexGrow = 1 }) }
+		if not isOn then
+			table.insert(actions, button("version-get-" .. version, one.new == true and "Review and update" or ("Review " .. version), review, "primary", nil, acting == nil))
+		end
+		table.insert(kids, ui.row({ align = "center", gap = 6 }, actions))
+	end
+	return ui.column({ key = "version-" .. version, gap = 8, paddingH = 12, paddingV = 10, radius = 12, fill = isOn and "primary/0.12" or "on_surface/0.05", onClick = hasNotes and function()
+		openVersion = not isOpen and version or nil
+		redraw()
+	end or nil }, kids)
+end
+
+local function versionsBody(items)
+	table.insert(items, back(str(current.title), "Versions", str(current.icon) ~= "" and current.icon or "puzzle", function() openSettings(current) end))
+	if versions == nil then
+		table.insert(items, ui.label({ key = "versions-wait", text = "Asking for its versions...", fontSize = 13, color = "on_surface_variant" }))
+		return
+	end
+	if str(versions.version) == "" then
+		return
+	end
+	table.insert(items, kit.toggleRow({ label = "Keep this version", hint = versions.kept == true and ("You stay on " .. str(versions.version) .. " until you turn this off") or "BxOS stops telling you about new versions", checked = versions.kept == true, onChange = setKept }))
+	table.insert(items, heading("All versions"))
+	local cards = {}
+	for _, one in ipairs(list(versions.versions)) do
+		table.insert(cards, versionCard(one))
+	end
+	table.insert(items, ui.scroll({ key = "versions-list", flexGrow = 1, gap = 8 }, cards))
+	if str(versions.note) ~= "" then
+		table.insert(items, ui.label({ key = "versions-note", text = str(versions.note), fontSize = 11, color = "on_surface_variant", textAlign = "center", maxLines = 2 }))
+	end
 end
 
 -- ---- the settings on screen ----
@@ -917,6 +1089,11 @@ local function settingsBody(items)
 		table.insert(items, ui.scroll({ key = "set-scroll", flexGrow = 1, gap = 12 }, rows))
 	else
 		table.insert(items, ui.column({ key = "set-rows", gap = 12 }, rows))
+	end
+	if current.developed ~= true and not isRemoving then
+		local ready = str(list(current.available).version)
+		local sub = str(current.version) .. " is on." .. (ready ~= "" and (" " .. ready .. " is new.") or current.kept == true and " You keep this version." or "")
+		table.insert(items, fact({ key = "set-versions", glyph = "versions", tone = "secondary", title = "Versions", sub = sub, onClick = function() openVersions(current) end }))
 	end
 	local older = str(list(current.previous).version)
 	if older ~= "" and not isRemoving then
@@ -1087,6 +1264,8 @@ function M.body(items)
 		reviewBody(items)
 	elseif view == "settings" and current ~= nil then
 		settingsBody(items)
+	elseif view == "versions" and current ~= nil then
+		versionsBody(items)
 	elseif view == "log" and current ~= nil then
 		logBody(items)
 	elseif view == "checks" then

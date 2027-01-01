@@ -271,8 +271,8 @@ echo '{"weather":{"reason":"it failed 5 times in a minute","time":1}}' > "$tmp/s
 json '.ok and .data.names == []' 'a stopped plugin is not paused, so it does not start with the others' pause --yes
 rm "$tmp/state/bxos/plugins/stopped.json"
 cp "$registry" "$tmp/registry-before"; jq '.plugins.weather.address = "https://github.com/someone/weather.git" | .plugins.suspicious.address = "git@git.example:a/b"' "$tmp/registry-before" > "$registry"
-run "$binary" privacy --json | jq -e '.data.plugin_updates == {"enabled": false, "hosts": ["git.example", "github.com"]}' >/dev/null || fail "privacy: $(run "$binary" privacy --json | jq -c .data.plugin_updates)"
-[[ "$(run "$binary" privacy)" == *"asked only when you look for updates: git.example, github.com"* ]] || fail 'privacy in words'
+run "$binary" privacy --json | jq -e '.data.plugin_updates == {"enabled": false, "hosts": ["api.github.com", "git.example", "github.com"]}' >/dev/null || fail "privacy: $(run "$binary" privacy --json | jq -c .data.plugin_updates)"
+[[ "$(run "$binary" privacy)" == *"asked only when you look for updates: api.github.com, git.example, github.com"* ]] || fail 'privacy in words'
 cp "$tmp/registry-before" "$registry"
 
 # ---- a file that changes after the review ----

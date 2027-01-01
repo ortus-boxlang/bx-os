@@ -1,0 +1,319 @@
+/**
+ * The versions of a plugin and what their author wrote about them.
+ *
+ * Versions are git tags such as v1.4.0 or 1.4.0, so they work with every git server. When the plugin is on GitHub, the release of a tag adds its date,
+ * its notes and whether the author calls it a test version. Code never comes from a release: Plugins gets it from git at the tag.
+ *
+ * Works with: Plugins, and SemanticVersion for the order. Files: ~/.local/state/bxos/plugins/releases (the last answer of GitHub for each repository).
+ */
+class extends="bxos.core.BaseModel" {
+
+	/**
+	 * Creates the class.
+	 *
+	 * @param runner Optional command runner, for tests.
+	 *
+	 * @return The object.
+	 */
+	function init( runner = "" ) {
+		variables.proc = new bxos.util.Proc( arguments.runner );
+		variables.http = new bxos.util.Http( arguments.runner );
+		variables.env = new bxos.util.Env();
+		variables.store = new bxos.util.JsonStore();
+		variables.semantic = new bxos.util.SemanticVersion();
+		// GitHub answers 60 questions an hour for one internet address
+		variables.freshSeconds = 3600;
+		variables.asked = {};
+		return this;
+	}
+
+	/**
+	 * Takes the version off a text such as weather@1.2.0.
+	 *
+	 * @param text The text the user typed.
+	 *
+	 * @return { text, version, isWrong }: version is empty when there is none, isWrong is true when what follows the @ is not a semantic version.
+	 */
+	function separate( text ) {
+		var value = trim( arguments.text );
+		var version = find( "@", value ) ? listLast( value, "@" ) : "";
+		// git@host:path and a folder with an @ in its name have no version
+		if ( !len( version ) || find( "/", version ) || find( ":", version ) )
+			return { text: value, version: "", isWrong: right( value, 1 ) == "@" };
+		var front = left( value, len( value ) - len( version ) - 1 );
+		if ( left( version, 1 ) == "v" )
+			version = mid( version, 2, len( version ) );
+		return { text: front, version: version, isWrong: !variables.semantic.isValid( version ) };
+	}
+
+	/**
+	 * Asks a repository for its versions, with one request and without getting its files.
+	 *
+	 * @param address The git address.
+	 *
+	 * @return { head, versions }: head is the newest commit; versions are { version, tag, commit, isTest }, the highest first. Throws when git fails.
+	 */
+	function look( address ) {
+		var result = variables.proc.exec( [ "env", "GIT_TERMINAL_PROMPT=0", "git", "-c", "protocol.ext.allow=never", "ls-remote", "--", arguments.address, "HEAD", "refs/tags/*" ], 30 );
+		if ( result.exitCode != 0 )
+			throw( message = "could not look at " & arguments.address & ": " & variables.proc.why( result ) );
+		var head = "";
+		var known = {};
+		for ( var line in listToArray( result.output, char( 10 ) ) ) {
+			var commit = trim( listFirst( line, char( 9 ) ) );
+			var reference = trim( listLast( line, char( 9 ) ) );
+			if ( !reFind( "^[0-9a-f]{40,64}$", commit ) )
+				continue;
+			if ( reference == "HEAD" )
+				head = commit;
+			if ( left( reference, 10 ) != "refs/tags/" )
+				continue;
+			// a tag with a message of its own comes twice; the line with ^{} has the commit
+			var tag = replace( mid( reference, 11, len( reference ) ), "^{}", "" );
+			var version = left( tag, 1 ) == "v" ? mid( tag, 2, len( tag ) ) : tag;
+			if ( variables.semantic.isValid( version ) && ( !structKeyExists( known, version ) || known[ version ].tag == tag ) )
+				known[ version ] = { version: version, tag: tag, commit: commit, isTest: find( "-", listFirst( version, "+" ) ) > 0 };
+		}
+		return { head: head, versions: sorted( known ) };
+	}
+
+	/**
+	 * Puts versions in order.
+	 *
+	 * @param known A struct of version to its facts.
+	 *
+	 * @return An array of the facts, the highest version first.
+	 */
+	private function sorted( known ) {
+		var out = [];
+		for ( var version in arguments.known ) {
+			var place = 1;
+			while ( place <= out.len() && variables.semantic.compareVersions( out[ place ].version, version ) > 0 )
+				place++;
+			if ( place > out.len() )
+				out.append( arguments.known[ version ] );
+			else
+				arrayInsertAt( out, place, arguments.known[ version ] );
+		}
+		return out;
+	}
+
+	/**
+	 * The version to offer: the highest one that is not a test version. GitHub is only asked when that is higher than the version now.
+	 *
+	 * @param found The answer of look().
+	 * @param address The git address.
+	 * @param now The installed version, or an empty string.
+	 *
+	 * @return { version, tag, commit }. Without releases the version and the tag are empty and the commit is the newest one of the repository.
+	 */
+	function newest( found, address, now = "" ) {
+		for ( var one in arguments.found.versions ) {
+			if ( one.isTest )
+				continue;
+			if ( variables.semantic.isValid( arguments.now ) && variables.semantic.compareVersions( one.version, arguments.now ) <= 0 )
+				return one;
+			var release = releases( arguments.address ).byTag[ one.tag ] ?: {};
+			if ( !( release.test ?: false ) )
+				return one;
+		}
+		return { version: "", tag: "", commit: arguments.found.head };
+	}
+
+	/**
+	 * One version of a repository.
+	 *
+	 * @param found The answer of look().
+	 * @param version The version.
+	 *
+	 * @return { version, tag, commit, isTest }, or an empty struct.
+	 */
+	function exactly( found, version ) {
+		for ( var one in arguments.found.versions )
+			if ( compare( one.version, arguments.version ) == 0 )
+				return one;
+		return {};
+	}
+
+	/**
+	 * The name of a repository on GitHub.
+	 *
+	 * @param address The git address.
+	 *
+	 * @return owner/repository, or an empty string when it is on another server.
+	 */
+	function repositoryOf( address ) {
+		var value = reReplace( arguments.address, "^(https://github\.com/|ssh://git@github\.com/|git@github\.com:)", "" );
+		value = reReplace( reReplace( value, "/$", "" ), "\.git$", "" );
+		return value != arguments.address && reFind( "^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+$", value ) ? value : "";
+	}
+
+	/**
+	 * What the author wrote on GitHub about the versions. The answer is kept for an hour; an older one is used when GitHub does not answer.
+	 *
+	 * @param address The git address.
+	 *
+	 * @return { source, byTag }: source is github, elsewhere (the plugin is not on GitHub) or silent (GitHub did not answer); byTag has { date, test, notes } for each tag.
+	 */
+	function releases( address ) {
+		var repository = repositoryOf( arguments.address );
+		if ( !len( repository ) )
+			return { source: "elsewhere", byTag: {} };
+		if ( structKeyExists( variables.asked, repository ) )
+			return variables.asked[ repository ];
+		var path = fileOf( repository );
+		var kept = variables.store.load( path, {} );
+		var hasKept = isStruct( kept ) && isStruct( kept.releases ?: "" );
+		var now = new bxos.util.Clock().nowEpoch();
+		var out = { source: hasKept ? "github" : "silent", byTag: hasKept ? kept.releases : {} };
+		if ( !hasKept || abs( now - val( kept.time ?: 0 ) ) > variables.freshSeconds ) {
+			var answer = variables.http.get( "https://api.github.com/repos/" & repository & "/releases?per_page=100", 10 );
+			var rows = "";
+			try {
+				rows = answer.ok ? jsonDeserialize( answer.output ) : "";
+			} catch ( any e ) {
+				// not JSON: the same as no answer
+			}
+			if ( isArray( rows ) ) {
+				out = { source: "github", byTag: {} };
+				for ( var row in rows ) {
+					var tag = toString( row.tag_name ?: "" );
+					if ( len( tag ) && !( row.draft ?: false ) )
+						out.byTag[ tag ] = { "date": left( toString( row.published_at ?: "" ), 10 ), "test": row.prerelease ?: false, "notes": linesOf( toString( row.body ?: "" ) ) };
+				}
+				directoryCreate( getDirectoryFromPath( path ), true, true );
+				fileWrite( path, jsonSerialize( { "time": now, "releases": out.byTag } ) );
+			}
+		}
+		variables.asked[ repository ] = out;
+		return out;
+	}
+
+	/**
+	 * Deletes what is kept about the releases of a repository.
+	 *
+	 * @param address The git address.
+	 */
+	function forget( address ) {
+		var repository = repositoryOf( arguments.address );
+		if ( len( repository ) && fileExists( fileOf( repository ) ) )
+			fileDelete( fileOf( repository ) );
+	}
+
+	/**
+	 * The file with the kept answer of GitHub.
+	 *
+	 * @param repository owner/repository.
+	 *
+	 * @return The path.
+	 */
+	private function fileOf( repository ) {
+		return variables.env.state( "plugins/releases/" & replace( lCase( arguments.repository ), "/", "," ) & ".json" );
+	}
+
+	/**
+	 * Turns release notes into plain lines: no formatting, no pictures, no control characters and no characters that change the direction of text.
+	 *
+	 * @param text The notes, in Markdown.
+	 *
+	 * @return An array of at most 60 lines.
+	 */
+	function linesOf( text ) {
+		var value = left( replace( arguments.text, char( 13 ), "", "all" ), 20000 );
+		value = reReplace( value, "<!--[\s\S]*?-->", "", "all" );
+		value = reReplace( value, "!\[[^\]]*\]\([^)]*\)", "", "all" );
+		// [text](address) becomes its text. Not with \1 in a replacement: MatchBox does not know it
+		for ( var i = 1; i <= 500; i++ ) {
+			var link = reFind( "\[[^\]]*\]\([^)]*\)", value );
+			if ( !link )
+				break;
+			var after = mid( value, link, len( value ) );
+			value = left( value, link - 1 ) & mid( after, 2, find( "](", after ) - 2 ) & mid( after, find( ")", after, find( "](", after ) ) + 1, len( after ) );
+		}
+		value = reReplace( value, "</?[a-zA-Z][^>]*>", "", "all" );
+		for ( var code in [ 8203, 8204, 8205, 8206, 8207, 8234, 8235, 8236, 8237, 8238, 8294, 8295, 8296, 8297, 65279 ] )
+			value = replace( value, char( code ), "", "all" );
+		var out = [];
+		for ( var line in listToArray( value, char( 10 ) ) ) {
+			var shown = trim( reReplace( line, "[[:cntrl:]\s]+", " ", "all" ) );
+			shown = reReplace( shown, "^[##]{1,6}\s+", "" );
+			shown = reReplace( shown, "^[*+-]\s+", char( 8226 ) & " " );
+			shown = trim( reReplace( shown, "\*\*|__|`", "", "all" ) );
+			if ( !reFind( "[[:alnum:]]", shown ) && !reFind( "[^\x00-\x7f]", reReplace( shown, char( 8226 ), "", "all" ) ) )
+				continue;
+			if ( out.len() == 60 ) {
+				out[ 60 ] = "...";
+				break;
+			}
+			out.append( len( shown ) > 400 ? left( shown, 400 ) & "..." : shown );
+		}
+		return out;
+	}
+
+	/**
+	 * What is new between two versions, the newest first.
+	 *
+	 * @param found The answer of look().
+	 * @param address The git address.
+	 * @param before The installed version.
+	 * @param after The version to get.
+	 *
+	 * @return An array of { version, notes } for the versions that have notes. Test versions in between are left out.
+	 */
+	function news( found, address, before, after ) {
+		var out = [];
+		if ( !variables.semantic.isValid( arguments.before ) || !variables.semantic.isValid( arguments.after ) )
+			return out;
+		for ( var one in arguments.found.versions ) {
+			var isWanted = compare( one.version, arguments.after ) == 0;
+			if ( variables.semantic.compareVersions( one.version, arguments.before ) <= 0 || variables.semantic.compareVersions( one.version, arguments.after ) > 0 )
+				continue;
+			var release = releases( arguments.address ).byTag[ one.tag ] ?: {};
+			if ( ( release.notes ?: [] ).len() && ( isWanted || !( one.isTest || ( release.test ?: false ) ) ) )
+				out.append( { "version": one.version, "notes": release.notes } );
+		}
+		return out;
+	}
+
+	/**
+	 * All versions with their dates and notes, for a person to choose from.
+	 *
+	 * @param found The answer of look().
+	 * @param address The git address.
+	 * @param now The installed version.
+	 *
+	 * @return An array of { version, date, day, test, on, new, older, notes, page }, the highest first. The installed version is always there; page is the release on GitHub or empty.
+	 */
+	function rows( found, address, now ) {
+		var out = [];
+		var published = releases( arguments.address ).byTag;
+		var repository = repositoryOf( arguments.address );
+		var isComparable = variables.semantic.isValid( arguments.now );
+		var known = {};
+		for ( var one in arguments.found.versions )
+			known[ one.version ] = one;
+		if ( isComparable && !structKeyExists( known, arguments.now ) )
+			known[ arguments.now ] = { version: arguments.now, tag: "", isTest: find( "-", listFirst( arguments.now, "+" ) ) > 0 };
+		for ( var one in sorted( known ) ) {
+			var release = len( one.tag ) ? ( published[ one.tag ] ?: {} ) : {};
+			var isTest = one.isTest || ( release.test ?: false );
+			var order = isComparable ? variables.semantic.compareVersions( one.version, arguments.now ) : 1;
+			out.append( { "version": one.version, "date": release.date ?: "", "day": dayOf( release.date ?: "" ), "test": isTest, "on": compare( one.version, arguments.now ) == 0, "new": order > 0 && !isTest, "older": order < 0, "notes": release.notes ?: [], "page": structIsEmpty( release ) ? "" : "https://github.com/" & repository & "/releases/tag/" & one.tag } );
+		}
+		return out;
+	}
+
+	/**
+	 * A date as people read it.
+	 *
+	 * @param date Such as 2026-12-22.
+	 *
+	 * @return Such as December 22, 2026; empty for anything else.
+	 */
+	private function dayOf( date ) {
+		if ( !reFind( "^[0-9]{4}-(0[1-9]|1[0-2])-[0-9]{2}$", arguments.date ) )
+			return "";
+		var months = [ "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December" ];
+		return months[ val( mid( arguments.date, 6, 2 ) ) ] & " " & val( right( arguments.date, 2 ) ) & ", " & left( arguments.date, 4 );
+	}
+}
