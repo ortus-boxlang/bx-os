@@ -37,6 +37,11 @@ run "$binary" accessibility reduce-motion on --dry-run --json | jq -e '.dry_run 
 grep -q 'gsettings set org.gnome.desktop.interface enable-animations false' "$LOG" || fail "gsettings: $(cat "$LOG")"
 grep -q 'noctalia msg config-set shell.animation.enabled false' "$LOG" || fail "noctalia animations: $(cat "$LOG")"
 run "$binary" accessibility --json | jq -e '.data.reduce_motion == "on"' >/dev/null || fail 'reduce motion saved'
+# pointer size: Hyprland gets the cursor theme by its name, without the quotes of gsettings
+stub gsettings 'echo "gsettings $*" >> "$LOG"; [[ "$1" != get ]] || echo "'"'Bibata-Modern-Classic'"'"; exit 0'
+: > "$LOG"
+[[ "$(code "$binary" accessibility pointer-size 48)" == 0 ]] || fail 'pointer size'
+grep -qx 'hyprctl setcursor Bibata-Modern-Classic 48' "$LOG" || fail "cursor theme: $(cat "$LOG")"
 # contrast: the plan names the theme
 run "$binary" accessibility contrast colorblind --dry-run --json | jq -e '.dry_run and .data.theme == "bxos-colorblind" and .data.command == "bxos theme set bxos-colorblind"' >/dev/null || fail 'contrast dry run'
 [[ "$(code "$binary" accessibility contrast purple)" == 2 ]] || fail 'unknown contrast exits 2'
