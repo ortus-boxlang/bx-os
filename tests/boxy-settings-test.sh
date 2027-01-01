@@ -14,15 +14,16 @@ args=(); for a in "$@"; do [[ "$a" == --projectRoot=* ]] || args+=("$a"); done
 set -- "${args[@]}"
 echo "$*" >> "$LOG"
 case "$*" in
-*"settings list"*) echo '{"file":"/x/Agent.yml","layers":[{"path":"/x/Agent.yml","exists":true}],"values":{"profile":"boxy-cloud","defaultProfile":"bxos","profiles.bxos.model":"gemma","profiles.boxy-cloud.model":"claude-sonnet-5-5","profiles.boxy-cloud.apiKeyEnv":"ANTHROPIC_API_KEY","middleware.humanInTheLoop.mode":"approve","agentApi.host":"127.0.0.1"}}' ;;
+*"settings list"*) echo '{"file":"/x/Agent.yml","scope":"agent","layers":[{"layer":"project","path":"/x/Agent.yml","exists":true}],"values":{"profile":"boxy-cloud","defaultProfile":"bxos","profiles.bxos.model":"gemma","profiles.boxy-cloud.model":"claude-sonnet-5-5","profiles.boxy-cloud.apiKeyEnv":"ANTHROPIC_API_KEY","middleware":[{"humanInTheLoop":{"tools":["theme_set"],"mode":"web"}}]},"sources":{},"hidden":[]}' ;;
 *"settings set params.bad"*) echo '{"error":"flow-style block","hint":"edit by hand"}'; exit 2 ;;
-*"settings set"*) echo '{"ok":true,"backup":"Agent.yml.20270101-093015"}' ;;
-*"settings restore"*) echo '{"ok":true,"backup":"Agent.yml.20270102-000000"}' ;;
-*"settings backups"*) echo '{"backups":["Agent.yml.20270101-093015"]}' ;;
+*"settings set"*) echo '{"ok":true,"key":"k","value":"v","file":"/x/Agent.yml","scope":"agent","action":"changed","backup":"/x/backups/Agent.yml.20270101-093015","applies":"the next time the agent starts"}' ;;
+*"settings restore"*) echo '{"ok":true,"file":"/x/Agent.yml","scope":"agent","restored":"Agent.yml.20270101-093015","backup":"/x/backups/Agent.yml.20270102-000000"}' ;;
+*"settings backups"*) echo '{"file":"/x/Agent.yml","backups":[{"name":"Agent.yml.20270101-093015","path":"/x/backups/Agent.yml.20270101-093015","bytes":10,"madeAt":"2027-01-01T09:30:15"}]}' ;;
 *"vault list"*) echo '{"secrets":[{"name":"GITHUB_TOKEN","uses":3,"value":"ghp_SHOULDNEVERSHOW1234"}]}' ;;
 *"vault status"*) echo '{"cipher":"AES-256-GCM","sealed":true,"keyBesideDatabase":true}' ;;
 *"vault audit"*) echo '{"events":[]}' ;;
-*"users list"*) echo '{"users":[{"name":"ada","role":"admin","passwordHash":"pbkdf2$x"}]}' ;;
+*"users list"*) echo '{"users":[{"username":"ada","role":"admin","active":true,"passwordHash":"pbkdf2$x"}]}' ;;
+*"inspect"*) echo '{"gateways":[],"agent":{"mcpServers":[]},"connectors":{}}' ;;
 *"token list"*) echo '{"tokens":[]}' ;;
 *"data"*) echo '{"chatDbBytes":1}' ;;
 *) echo '{"error":"unknown verb","hint":"Needs bx-agents"}'; exit 1 ;;
@@ -33,9 +34,9 @@ run() { env HOME="$H" LOG="$LOG" BXOS_BXAGENTS="$tmp/bxAgents" "$@"; }
 bx() { run "$binary" boxy settings "$@"; }
 
 bx model get --json | jq -e '.data.available and .data.profile == "boxy-cloud" and (.data.profiles | length) == 2' >/dev/null || fail "model get: $(bx model get --json)"
-bx tools get --json | jq -e '.data.asksFirst.on and .data.asksFirst.mode == "approve"' >/dev/null || fail 'tools get'
+bx tools get --json | jq -e '.data.asksFirst.on and .data.asksFirst.mode == "web" and (.data.asksFirst | has("allowForChat") | not)' >/dev/null || fail 'tools get'
 bx knowledge get --json | jq -e '.data.available == false' >/dev/null || fail 'knowledge is not built yet'
-bx web get --json | jq -e '.data.exposure == "this-computer" and (.data.security | length) > 0 and (.data.users[0] | has("passwordHash") | not)' >/dev/null || fail "web get: $(bx web get --json)"
+bx web get --json | jq -e '.data.exposure == "sign-in" and (.data.security | length) > 0 and (.data.users[0] | has("passwordHash") | not)' >/dev/null || fail "web get: $(bx web get --json)"
 bx secrets get --json | jq -e '.data.secrets[0].name == "GITHUB_TOKEN" and (.data.secrets[0] | has("value") | not)' >/dev/null || fail 'secrets get shows names only'
 bx secrets get --json | grep -q SHOULDNEVERSHOW && fail 'a secret value reached the output'
 bx look get --json | jq -e '.data.name != null and (.data.outfits | length) > 0' >/dev/null || fail 'look get'
@@ -46,7 +47,7 @@ bx routines get --json | jq -e '.data.available == false and (.data.hint | lengt
 [[ "$(code "$binary" boxy settings model set --key=params.temperature --value=0.3)" == 2 ]] || fail 'set without --yes is a plan (exit 2)'
 grep -q 'settings set' "$LOG" && fail 'a plan must not write'
 bx model set --key=params.temperature --value=0.3 --yes --json | jq -e '.ok and .data.backup == "Agent.yml.20270101-093015"' >/dev/null || fail 'set --yes reports the backup'
-grep -q 'settings set params.temperature 0.3' "$LOG" || fail "the write goes to bxAgents settings set: $(cat "$LOG")"
+grep -q 'settings set params.temperature --value=0.3' "$LOG" || fail "the write goes to bxAgents settings set: $(cat "$LOG")"
 [[ "$(code "$binary" boxy settings model set --key=params.bad --value=1 --yes)" == 6 ]] || fail 'a refused write is exit 6'
 [[ "$(code "$binary" boxy settings model set --key=profiles.x.apiKey --value=abc --yes)" == 2 ]] || fail 'a key that holds a secret is refused'
 [[ "$(code "$binary" boxy settings model set --key=profile --value=sk-abcdefghijklmnop --yes)" == 2 ]] || fail 'a value that looks like a key is refused'

@@ -179,9 +179,9 @@ class extends="bxos.core.BaseModel" {
 		var checked = variables.map.checkWrite( arguments.key, arguments.value );
 		if ( !checked.ok )
 			return { ok: false, key: arguments.key, backup: "", error: checked.error, hint: "" };
-		var result = variables.client.call( [ "settings", "set", arguments.key, variables.map.valueText( arguments.value ) ] );
+		var result = variables.client.call( [ "settings", "set", arguments.key, "--value=" & variables.map.valueText( arguments.value ) ] );
 		var data = isStruct( result.data ) ? result.data : {};
-		return { ok: result.ok, key: arguments.key, backup: result.ok ? toString( data.backup ?: "" ) : "", error: result.error, hint: result.hint };
+		return { ok: result.ok, key: arguments.key, backup: result.ok ? variables.map.backupFileName( data.backup ?: "" ) : "", error: result.error, hint: result.hint };
 	}
 
 	/**
@@ -208,22 +208,19 @@ class extends="bxos.core.BaseModel" {
 			return { ok: false, file: arguments.file, backup: "", error: "not a settings backup name: " & arguments.file, hint: "bxos boxy settings advanced get --json lists them" };
 		var result = variables.client.call( [ "settings", "restore", arguments.file ] );
 		var data = isStruct( result.data ) ? result.data : {};
-		return { ok: result.ok, file: arguments.file, backup: result.ok ? toString( data.backup ?: "" ) : "", error: result.error, hint: result.hint };
+		return { ok: result.ok, file: arguments.file, backup: result.ok ? variables.map.backupFileName( data.backup ?: "" ) : "", error: result.error, hint: result.hint };
 	}
 
 	/**
-	 * Lists what differs from the defaults BxOS ships: the settings the person changed, added or removed.
+	 * Lists what the person changed: the settings their own files set, with the file each comes from. `bxAgents settings list --changed --json`.
 	 *
-	 * @return { available, changes } where changes is an array of { key, value, shipped, change } (see BoxySettingsMap.diffValues()).
+	 * @return { available, changes } where changes is an array of { key, value, source } (see BoxySettingsMap.changedRows()); a secret shows "(hidden)".
 	 */
 	struct function diffAgainstDefaults() {
-		var shipped = variables.client.call( [ "settings", "list" ], "agent" );
-		var merged = variables.client.call( [ "settings", "list" ] );
-		if ( !shipped.ok )
-			return unavailable( shipped );
-		if ( !merged.ok )
-			return unavailable( merged );
-		return { available: true, changes: variables.map.diffValues( flatValues( shipped.data ), flatValues( merged.data ) ) };
+		var changed = variables.client.call( [ "settings", "list", "--changed" ] );
+		if ( !changed.ok )
+			return unavailable( changed );
+		return { available: true, changes: variables.map.changedRows( changed.data ) };
 	}
 
 	/**
@@ -245,10 +242,16 @@ class extends="bxos.core.BaseModel" {
 	/**
 	 * Reads the web app and its data, and checks how safe it is set up.
 	 *
+	 * The facts come from what bx-agents documents: `agentApi` (access, tokens, tokenEnvVar, allowedIPs, rateLimit { requests, perSeconds }) in the settings, the
+	 * accounts of `users list`, the access tokens of `token list`, the vault state, the `middleware` list and the gateways of `inspect`. The address the server
+	 * listens on is not an Agent.yml setting (`bxAgents serve --host`): BxOS's own service always binds 127.0.0.1, so that is the default here.
+	 *
+	 * @param listenHost The address the web app listens on. Default "127.0.0.1", what the BxOS service uses.
+	 *
 	 * @return { available, data, users, tokens, exposure, exposures, security, worst, vault } where vault is { available:false, error, hint } when the vault status could not be read (the check then says so and claims nothing about it), and security is from BoxyWebSecurity.check().
 	 *         Accounts and tokens come without hashes or token values.
 	 */
-	struct function webApp() {
+	struct function webApp( string listenHost = "127.0.0.1" ) {
 		var settings = variables.client.call( [ "settings", "list" ] );
 		if ( !settings.ok )
 			return unavailable( settings );
@@ -257,6 +260,7 @@ class extends="bxos.core.BaseModel" {
 		var users = variables.client.call( [ "users", "list" ] );
 		var tokens = variables.client.call( [ "token", "list" ] );
 		var vault = variables.client.call( [ "vault", "status" ] );
+		var inspected = variables.client.call( [ "inspect" ] );
 		var userRows = users.ok ? variables.map.withoutSecrets( variables.map.listOf( users.data, "users" ) ) : [];
 		var tokenRows = tokens.ok ? variables.map.withoutSecrets( variables.map.listOf( tokens.data, "tokens" ) ) : [];
 		var adminCount = 0;
@@ -264,24 +268,33 @@ class extends="bxos.core.BaseModel" {
 			if ( lCase( toString( row.role ?: "" ) ) == "admin" )
 				adminCount++;
 		var gateways = [];
-		for ( var gateway in variables.map.gatewaysPanel( values ) )
+		var inspectedGateways = inspected.ok && isStruct( inspected.data ) ? ( inspected.data.gateways ?: [] ) : [];
+		for ( var gateway in variables.map.gatewaysPanel( inspectedGateways ) )
 			if ( gateway.on && gateway.id != "web" )
 				gateways.append( gateway.id );
+		// agentApi.access is open or token; a tokenEnvVar or tokens: true means token when access is left out
+		var access = lCase( toString( variables.map.valueOf( values, "agentApi.access", "" ) ) );
+		var gated = access == "token" || ( !len( access ) && ( len( toString( variables.map.valueOf( values, "agentApi.tokenEnvVar", "" ) ) ) || variables.map.isOn( values, "agentApi.tokens" ) ) );
+		var perSeconds = val( variables.map.valueOf( values, "agentApi.rateLimit.perSeconds", 0 ) );
 		var facts = {
-			listenHost            : toString( variables.map.valueOf( values, "agentApi.host", "" ) ),
-			signInRequired        : variables.map.isOn( values, "agentApi.webui.auth" ) || variables.map.isOn( values, "agentApi.webui.users" ),
+			listenHost            : arguments.listenHost,
+			signInRequired        : userRows.len() > 0,
+			apiGated              : gated,
 			userCount             : userRows.len(),
 			adminCount            : adminCount,
-			tokens                : tokenRows.map( function( row ) {
-				return { name: row.name ?: "", expiresDays: row.expiresDays ?: 0 };
+			// only tokens that still work count; a token with no expires date never stops working
+			tokens                : tokenRows.filter( function( row ) {
+				return lCase( toString( row.status ?: "active" ) ) == "active";
+			} ).map( function( row ) {
+				return { name: row.name ?: "", expiresDays: len( toString( row.expires ?: "" ) ) ? 1 : 0 };
 			} ),
-			allowedIps            : variables.map.asArray( variables.map.valueOf( values, "agentApi.allowedIps", [] ) ),
-			requestsPerMinute     : val( variables.map.valueOf( values, "agentApi.rateLimit", 0 ) ),
+			allowedIps            : variables.map.asArray( variables.map.valueOf( values, "agentApi.allowedIPs", [] ) ),
+			requestsPerMinute     : perSeconds > 0 ? val( variables.map.valueOf( values, "agentApi.rateLimit.requests", 0 ) ) * 60 / perSeconds : 0,
 			vaultVerified         : vault.ok && isStruct( vault.data ) && structKeyExists( vault.data, "sealed" ),
 			vaultKeyBesideDatabase: vault.ok && isStruct( vault.data ) ? ( vault.data.keyBesideDatabase ?: false ) : false,
 			secretsSealed         : vault.ok && isStruct( vault.data ) ? ( vault.data.sealed ?: true ) : true,
-			approvalsOn           : variables.map.isOn( values, "middleware.humanInTheLoop" ),
-			inputGuardOn          : variables.map.isOn( values, "middleware.inputSanitizer" ),
+			approvalsOn           : variables.map.middlewareEntry( values, "humanInTheLoop" ).present,
+			inputGuardOn          : variables.map.middlewareEntry( values, "inputSanitizer" ).present,
 			gatewaysOn            : gateways
 		};
 		var findings = variables.security.check( facts );
@@ -323,7 +336,7 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
-	 * Reads the logs. `bxAgents logs --level=LEVEL --tail=N [--area=AREA] --json`.
+	 * Reads the logs. `bxAgents logs [AREA] --level=LEVEL --tail=N --json`.
 	 *
 	 * @param area agent, gateways, routines, api or all. Default "all".
 	 * @param level debug, info, warn or error: the lowest level to show. Default "warn".
@@ -338,9 +351,12 @@ class extends="bxos.core.BaseModel" {
 			usageError( arguments.level & " is not a log level (debug, info, warn, error)" );
 		if ( arguments.tail < 1 || arguments.tail > 1000 || arguments.tail != int( arguments.tail ) )
 			usageError( "--tail is a whole number from 1 to 1000" );
-		var words = [ "logs", "--level=" & arguments.level, "--tail=" & arguments.tail ];
+		// the area is a word after the verb, as in `bxAgents logs gateways --tail=50`
+		var words = [ "logs" ];
 		if ( arguments.area != "all" )
-			words.append( "--area=" & arguments.area );
+			words.append( arguments.area );
+		words.append( "--level=" & arguments.level );
+		words.append( "--tail=" & arguments.tail );
 		var result = variables.client.call( words );
 		if ( !result.ok )
 			return unavailable( result );
@@ -350,7 +366,7 @@ class extends="bxos.core.BaseModel" {
 	/**
 	 * The Connections page: the outside tools and the gateways that are on.
 	 *
-	 * @return { available, gateways, mcp, extensions }: mcp and extensions come from `inspect --json` when it has them.
+	 * @return { available, gateways, mcp, connectors, error, hint }: all from `bxAgents inspect --json` (`gateways`, the root agent\'s `mcpServers`, `connectors`); available is false when inspect failed.
 	 */
 	struct function connections() {
 		var settings = variables.client.call( [ "settings", "list" ] );
@@ -358,7 +374,8 @@ class extends="bxos.core.BaseModel" {
 			return unavailable( settings );
 		var inspected = variables.client.call( [ "inspect" ] );
 		var info = inspected.ok && isStruct( inspected.data ) ? inspected.data : {};
-		return { available: true, gateways: variables.map.gatewaysPanel( flatValues( settings.data ) ), mcp: variables.map.listOf( info.mcp ?: [], "servers" ), extensions: variables.map.listOf( info.extensions ?: [], "extensions" ) };
+		var agent = isStruct( info.agent ?: "" ) ? info.agent : {};
+		return { available: inspected.ok, gateways: variables.map.gatewaysPanel( info.gateways ?: [] ), mcp: agent.mcpServers ?: [], connectors: info.connectors ?: {}, error: inspected.error, hint: inspected.hint };
 	}
 
 	/**

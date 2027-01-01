@@ -46,14 +46,14 @@ class {
 	string function exposureOf( required struct facts ) {
 		if ( !isLoopback( arguments.facts.listenHost ?: "" ) )
 			return "network";
-		return ( arguments.facts.signInRequired ?: false ) ? "sign-in" : "this-computer";
+		return ( ( arguments.facts.signInRequired ?: false ) || ( arguments.facts.apiGated ?: false ) ) ? "sign-in" : "this-computer";
 	}
 
 	/**
 	 * Checks how safe the web app is as set up.
 	 *
 	 * @param facts A struct with these keys, all optional (a missing one counts as the safe default unless noted):
-	 *        listenHost (string), signInRequired (boolean), adminCount (number of admin accounts), userCount (number of accounts),
+	 *        listenHost (string), signInRequired (boolean: the web page has accounts), apiGated (boolean: agentApi asks for a token), adminCount (number of admin accounts), userCount (number of accounts),
 	 *        tokens (array of { name, expiresDays } where expiresDays is 0 or missing for a token that never expires),
 	 *        allowedIps (array, empty means any), requestsPerMinute (0 means no limit), vaultKeyBesideDatabase (boolean),
 	 *        vaultVerified (boolean, default true: false when the vault status could not be read, so nothing is claimed about it), secretsSealed (boolean, default true), approvalsOn (boolean, default true: Boxy asks before it acts),
@@ -67,6 +67,8 @@ class {
 		var level = exposureOf( f );
 		var tokens = f.tokens ?: [];
 		var users = f.userCount ?: 0;
+		// the web page has accounts, or the agent API asks for a token (agentApi.access token): either closes the door
+		var gated = ( f.signInRequired ?: false ) || ( f.apiGated ?: false );
 
 		if ( level == "this-computer" )
 			found.append( finding( "listen", "ok", "Only listening on this computer", "" ) );
@@ -75,9 +77,9 @@ class {
 		else
 			found.append( finding( "listen", "warn", "Reachable from other computers on your network", "Keep sign-in and tokens on, and limit the allowed addresses." ) );
 
-		if ( level == "network" && !( f.signInRequired ?: false ) )
+		if ( level == "network" && !gated )
 			found.append( finding( "network-no-sign-in", "bad", "Anyone on your network can use Boxy and its tools", "Turn sign-in on, or go back to only this computer." ) );
-		else if ( level == "this-computer" )
+		else if ( level == "this-computer" && !gated )
 			found.append( finding( "no-sign-in", "warn", "No sign-in: anyone on this computer can use Boxy", "Turn sign-in on if others use this computer." ) );
 
 		if ( ( f.signInRequired ?: false ) && users > 0 && ( f.adminCount ?: 0 ) == 0 )

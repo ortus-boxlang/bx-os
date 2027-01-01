@@ -22,7 +22,7 @@ class {
 	 * @return An array of top-level key names.
 	 */
 	array function writableRoots() {
-		return [ "profile", "defaultProfile", "profiles", "params", "options", "speech", "notes", "skills", "memory", "middleware", "blockedTools", "toolOptions", "routines", "agentApi", "gateways", "mcp", "chat", "telemetry", "knowledge" ];
+		return [ "model", "params", "options", "providers", "profile", "defaultProfile", "profiles", "tools", "middleware", "toolOptions", "memory", "notes", "skills", "routines", "agentApi", "usage", "speech", "knowledge" ];
 	}
 
 	/**
@@ -224,44 +224,97 @@ class {
 	}
 
 	/**
+	 * Finds one entry of the `middleware` list. bx-agents writes it as a list whose entries are a name or a one-key mapping `{ name: options }`
+	 * (`- humanInTheLoop: { tools: [ shell_run ] }`), and `settings list` gives the whole list as one value.
+	 *
+	 * @param values The flat values struct.
+	 * @param name The middleware name, for example "humanInTheLoop".
+	 *
+	 * @return { present, options }: options is the mapping written after the name (an empty struct when none).
+	 */
+	struct function middlewareEntry( required struct values, required string name ) {
+		var list = asArray( valueOf( arguments.values, "middleware", [] ) );
+		for ( var entry in list ) {
+			if ( isSimpleValue( entry ) && entry == arguments.name )
+				return { present: true, options: {} };
+			if ( isStruct( entry ) && structKeyExists( entry, arguments.name ) )
+				return { present: true, options: isStruct( entry[ arguments.name ] ) ? entry[ arguments.name ] : {} };
+		}
+		return { present: false, options: {} };
+	}
+
+	/**
 	 * The values of the Tools and safety page.
 	 *
-	 * @param values The flat values struct (`middleware.humanInTheLoop.*`, `middleware.inputSanitizer`, `middleware.outputGuard`,
-	 *        `middleware.llmGuard`, `middleware.flightRecorder`, `middleware.runControl.maxToolCalls`, `middleware.retry`, `blockedTools`,
-	 *        `toolOptions.bxai.allowedPaths`).
+	 * @param values The flat values struct: the `middleware` list (humanInTheLoop, inputSanitizer, outputGuard, llmGuard, flightRecorder, maxToolCalls, guardrail,
+	 *        retry; runControl is accepted by bx-agents but attaches nothing, so it is not shown) and `toolOptions.bxai.allowedPaths`.
 	 *
-	 * @return A struct: asksFirst { on, tools, mode, allowForChat }, cleanInput, checkAnswers, askJudge, flightRecorder (booleans),
-	 *         maxToolCalls, retryOnErrors, blockedTools (array), allowedPaths (array).
+	 * @return A struct: asksFirst { on, tools, mode (cli or web, default web), showArguments (default true) }, cleanInput, checkAnswers, askJudge, flightRecorder
+	 *         (booleans), judge { provider, model, apiKeyEnv } of the llmGuard, maxToolCalls (from the maxToolCalls middleware, "" when it is not there),
+	 *         retryOnErrors, blockedTools (array, from the guardrail middleware), allowedPaths (array).
 	 */
 	struct function toolsPanel( required struct values ) {
 		var v = arguments.values;
-		return { asksFirst: { on: isOn( v, "middleware.humanInTheLoop" ), tools: asArray( valueOf( v, "middleware.humanInTheLoop.tools", [] ) ), mode: toString( valueOf( v, "middleware.humanInTheLoop.mode", "" ) ), allowForChat: isOn( v, "middleware.humanInTheLoop.allowForChat" ) }, cleanInput: isOn( v, "middleware.inputSanitizer" ), checkAnswers: isOn( v, "middleware.outputGuard" ), askJudge: isOn( v, "middleware.llmGuard" ), flightRecorder: isOn( v, "middleware.flightRecorder" ), maxToolCalls: valueOf( v, "middleware.runControl.maxToolCalls", "" ), retryOnErrors: isOn( v, "middleware.retry" ), blockedTools: asArray( valueOf( v, "blockedTools", [] ) ), allowedPaths: asArray( valueOf( v, "toolOptions.bxai.allowedPaths", [] ) ) };
+		var ask = middlewareEntry( v, "humanInTheLoop" );
+		var limit = middlewareEntry( v, "maxToolCalls" );
+		var guard = middlewareEntry( v, "guardrail" );
+		var judge = middlewareEntry( v, "llmGuard" ).options.judge ?: {};
+		return { asksFirst: { on: ask.present, tools: asArray( ask.options.tools ?: [] ), mode: toString( ask.options.mode ?: "web" ), showArguments: ask.options.showArguments ?: true }, cleanInput: middlewareEntry( v, "inputSanitizer" ).present, checkAnswers: middlewareEntry( v, "outputGuard" ).present, askJudge: middlewareEntry( v, "llmGuard" ).present, judge: { provider: toString( judge.provider ?: "" ), model: toString( judge.model ?: "" ), apiKeyEnv: toString( judge.apiKeyEnv ?: "" ) }, flightRecorder: middlewareEntry( v, "flightRecorder" ).present, maxToolCalls: limit.present ? ( limit.options.maxCalls ?: 10 ) : "", retryOnErrors: middlewareEntry( v, "retry" ).present, blockedTools: asArray( guard.options.blockedTools ?: [] ), allowedPaths: asArray( valueOf( v, "toolOptions.bxai.allowedPaths", [] ) ) };
 	}
 
 	/**
 	 * The values of the Memory and skills page.
 	 *
-	 * @param values The flat values struct (`memory.messages`, `notes.user.limit`, `skills.agentCanSave`, `skills.autoApprove`).
+	 * @param values The flat values struct (`memory`, `notes`, `skills.agentCanSave`, `skills.autoApprove`).
 	 *
-	 * @return { rememberMessages, notesLimit, skillsAgentCanSave, skillsAutoApprove }.
+	 * @return { memory, notesOn, skillsAgentCanSave (default true), skillsAutoApprove (default false) }: memory is the type ("" for the chat database default).
 	 */
 	struct function memoryPanel( required struct values ) {
 		var v = arguments.values;
-		return { rememberMessages: valueOf( v, "memory.messages", "" ), notesLimit: valueOf( v, "notes.user.limit", "" ), skillsAgentCanSave: isOn( v, "skills.agentCanSave" ), skillsAutoApprove: isOn( v, "skills.autoApprove" ) };
+		var kind = structKeyExists( v, "memory" ) ? v.memory : valueOf( v, "memory.type", "" );
+		return { memory: isSimpleValue( kind ) ? toString( kind ) : "", notesOn: structKeyExists( v, "notes" ) || isOn( v, "notes" ), skillsAgentCanSave: structKeyExists( v, "skills.agentCanSave" ) ? isOn( v, "skills.agentCanSave" ) : true, skillsAutoApprove: isOn( v, "skills.autoApprove" ) };
 	}
 
 	/**
-	 * The values of the Connections page that live in the settings: which gateways are on.
+	 * The gateways of the Connections page: which of the known chat platforms and the web app the project has.
 	 *
-	 * @param values The flat values struct (`gateways.NAME` or anything below it).
+	 * @param gateways The `gateways` array of `bxAgents inspect --json`: { name, file, kind, summary, path } for each entry of the project's gateways folder.
 	 * @param known The gateways the page lists. Default: the eight of the mockup.
 	 *
-	 * @return An array of { id, on } in the order of known.
+	 * @return An array of { id, on } in the order of known: on when a gateway has that id as its name or kind ("webui" counts for "web").
 	 */
-	array function gatewaysPanel( required struct values, array known = [ "web", "telegram", "slack", "discord", "email", "whatsapp", "teams", "signal" ] ) {
+	array function gatewaysPanel( required array gateways, array known = [ "web", "telegram", "slack", "discord", "email", "whatsapp", "teams", "signal" ] ) {
 		var out = [];
-		for ( var id in arguments.known )
-			out.append( { id: id, on: isOn( arguments.values, "gateways." & id ) } );
+		for ( var id in arguments.known ) {
+			var on = false;
+			for ( var gateway in arguments.gateways ) {
+				var names = [ lCase( toString( gateway.name ?: "" ) ), lCase( toString( gateway.kind ?: "" ) ) ];
+				if ( arrayFind( names, id ) || ( id == "web" && arrayFind( names, "webui" ) ) )
+					on = true;
+			}
+			out.append( { id: id, on: on } );
+		}
+		return out;
+	}
+
+	/**
+	 * Turns a `settings list --changed` answer into rows: what the person set, and in which file.
+	 *
+	 * @param data The parsed answer { values, sources }.
+	 *
+	 * @return An array of { key, value, source } by key, where source is project, global, agent or flag. Values bx-agents hid show as "(hidden)".
+	 */
+	array function changedRows( required any data ) {
+		if ( !isStruct( arguments.data ) || !isStruct( arguments.data.values ?: "" ) )
+			return [];
+		var sources = isStruct( arguments.data.sources ?: "" ) ? arguments.data.sources : {};
+		var keys = [];
+		for ( var k in arguments.data.values )
+			keys.append( k );
+		keys.sort( "textnocase" );
+		var out = [];
+		for ( var k in keys )
+			out.append( { key: k, value: arguments.data.values[ k ], source: toString( sources[ k ] ?: "" ) } );
 		return out;
 	}
 
@@ -292,35 +345,16 @@ class {
 	}
 
 	/**
-	 * Compares the shipped settings with the current ones.
+	 * Gives the file name of a backup from what bx-agents answers: a path, or null when the file did not exist yet.
 	 *
-	 * @param shipped The flat values of the shipped project file.
-	 * @param current The flat values of the merged settings (shipped plus the user's choices).
+	 * @param path The `backup` value of a `settings set` or `restore` answer.
 	 *
-	 * @return An array of { key, value, shipped, change } by key: change is "changed" (both have it), "added" (only the user has it)
-	 *         or "removed" (only the shipped file has it). Equal keys are left out.
+	 * @return The bare file name, or "".
 	 */
-	array function diffValues( required struct shipped, required struct current ) {
-		var keys = [];
-		for ( var k in arguments.current )
-			keys.append( k );
-		for ( var k in arguments.shipped )
-			if ( !arrayFind( keys, k ) )
-				keys.append( k );
-		keys.sort( "textnocase" );
-		var out = [];
-		for ( var k in keys ) {
-			var inShipped = structKeyExists( arguments.shipped, k );
-			var inCurrent = structKeyExists( arguments.current, k );
-			if ( inShipped && inCurrent ) {
-				if ( compare( valueText( arguments.shipped[ k ] ), valueText( arguments.current[ k ] ) ) != 0 )
-					out.append( { key: k, value: arguments.current[ k ], shipped: arguments.shipped[ k ], change: "changed" } );
-			} else if ( inCurrent )
-				out.append( { key: k, value: arguments.current[ k ], shipped: "", change: "added" } );
-			else
-				out.append( { key: k, value: "", shipped: arguments.shipped[ k ], change: "removed" } );
-		}
-		return out;
+	string function backupFileName( any path = "" ) {
+		if ( !isSimpleValue( arguments.path ) || !len( trim( arguments.path ) ) )
+			return "";
+		return listLast( trim( arguments.path ), "/" );
 	}
 
 	/**
@@ -380,11 +414,11 @@ class {
 	}
 
 	/**
-	 * Turns the answer of `settings backups --json` into rows, newest first. Accepts an array or { backups: [...] }, each row a name or a struct.
+	 * Turns the answer of `settings backups --json` ({ file, backups[{ name, path, bytes, madeAt }] }, newest first) into rows. A plain array of names is read too.
 	 *
 	 * @param raw The parsed JSON.
 	 *
-	 * @return An array of { file, size, created } where file is the bare file name; names that are not backup names are dropped.
+	 * @return An array of { file, size, created } (name, bytes, madeAt) where file is the bare file name; names that are not backup names are dropped.
 	 */
 	array function backupRows( required any raw ) {
 		var list = arguments.raw;
@@ -394,10 +428,10 @@ class {
 			return [];
 		var rows = [];
 		for ( var item in list ) {
-			var file = isStruct( item ) ? toString( item.file ?: item.name ?: "" ) : toString( item );
+			var file = isStruct( item ) ? toString( item.name ?: item.file ?: "" ) : toString( item );
 			file = listLast( file, "/" );
 			if ( isBackupName( file ) )
-				rows.append( { file: file, size: isStruct( item ) ? ( item.size ?: 0 ) : 0, created: isStruct( item ) ? toString( item.created ?: "" ) : "" } );
+				rows.append( { file: file, size: isStruct( item ) ? ( item.bytes ?: 0 ) : 0, created: isStruct( item ) ? toString( item.madeAt ?: "" ) : "" } );
 		}
 		rows.sort( function( a, b ) {
 			return compare( b.file, a.file );
