@@ -987,14 +987,16 @@ jobs:
             -bios /usr/lib/u-boot/qemu_arm64/u-boot.bin \
             -drive file=out/bxos-mac-aarch64.img,format=raw,if=virtio,snapshot=on > out/mac-boot.log 2>&1 &
           qemu=$!
+          # Limine draws its menu one letter at a time with cursor moves, so the escape codes are removed before searching
+          menu() { sed 's/\x1b\[[0-9;?]*[A-Za-z]//g' out/mac-boot.log | grep -aq 'BxOS'; }
           for _ in $(seq 1 120); do
-            if grep -aq 'BxOS' out/mac-boot.log; then break; fi
+            if menu; then break; fi
             kill -0 "$qemu" 2>/dev/null || break
             sleep 2
           done
           kill "$qemu" 2>/dev/null || true; wait "$qemu" 2>/dev/null || true
           tail -c 4000 out/mac-boot.log | tr -cd '[:print:]\n' | tail -40
-          grep -aq 'BxOS' out/mac-boot.log || { echo "::error::U-Boot did not reach the BxOS menu (Limine at EFI/BOOT/BOOTAA64.EFI)"; exit 1; }
+          menu || { echo "::error::U-Boot did not reach the BxOS menu (Limine at EFI/BOOT/BOOTAA64.EFI)"; exit 1; }
           echo "U-Boot started Limine, and Limine showed the BxOS menu"
       - uses: actions/upload-artifact@v7
         if: always() && steps.touch.outputs.run == 'true'
