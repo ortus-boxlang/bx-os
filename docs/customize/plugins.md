@@ -19,9 +19,10 @@ Click the System icon in the bar and open the **Plugins** tab. Everything is the
 - **Add** gets a plugin from `owner/repository` or a git address, checks its code and shows you the result. Nothing runs before you say so.
 - The **switch** turns a plugin on or off. A plugin whose review you have not seen shows it first.
 - **Review** appears when a new version is ready. You see what changed for you, such as a new website, before it is updated.
-- **Log** appears when BxOS stopped a plugin, and **Why** when the review blocked it.
-- The **gear** has its settings, its log and Remove. An access key goes into your keyring.
-- **Plugin checks** at the bottom decides whether Boxy reads the code, and with which model.
+- **Log** and **Try again** appear when BxOS stopped a plugin, with the reason. **Why** appears when the review blocked it.
+- The **gear** has its settings, its log, the way back to the version before, and Remove. An access key goes into your keyring.
+- **Turn all off** stops every plugin, also after a restart. It becomes **Turn back on**, which starts only the ones that were on.
+- **Plugin checks** at the bottom decides whether Boxy reads the code and with which model, and whether BxOS looks for new versions once a day.
 
 ![A review: Boxy says no, what would leave the computer, and why](../../assets/screenshots/plugins-review.webp)
 
@@ -91,10 +92,28 @@ BxOS never changes from one profile to the other by itself. When the model does 
 | Set everything back to its default (not the secrets) | `bxos plugins settings NAME --reset --yes` |
 | Look for new versions | `bxos plugins update --check` |
 | Read what changes, then update | `bxos plugins update`, then `bxos plugins update --yes` |
+| Go back to the version before the last update | `bxos plugins back NAME`, then the same with `--yes` |
 | Turn one off | `bxos plugins disable NAME --yes` |
+| Turn all off, then the same ones on again | `bxos plugins pause --yes`, `bxos plugins resume --yes` |
+| See which ones have a problem | `bxos doctor` |
 | Remove one | `bxos plugins remove NAME --yes` (add `--settings` to forget its settings too) |
 
 Nothing updates by itself. An update is offered when the plugin has a higher version. When the first number is higher, such as `1.5.0` to `2.0.0`, something may work differently, and BxOS says so.
+
+### New versions
+
+Once a day BxOS looks for new versions and shows one notice for each. It asks only the places your plugins came from, and `bxos privacy` lists them. Turn it off in **Plugin checks**, or with `bxos plugins checks --updates=off --yes`.
+
+### Go back a version
+
+BxOS keeps the version before the last update. Click the gear, then **Go back**:
+
+![Going back: the review of the older version, and that your settings stay](../../assets/screenshots/plugins-back.webp)
+
+- You see the review of the older version first, and what it may do that the newer one does not.
+- Your settings stay. The older version may not understand a setting that is new.
+- The version you left is not offered again, only a higher one. `bxos plugins update NAME` still gets it.
+- When an update does not start, BxOS puts the version you had back by itself.
 
 A plugin can also bring:
 

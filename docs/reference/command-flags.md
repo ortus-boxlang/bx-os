@@ -366,7 +366,7 @@ Type `value` is written `--flag=VALUE`, `bool` is written bare, and `any` was fo
 | `input` | `--scroll-speed` | value | `0..63` | Set Magic Mouse and Trackpad scroll speed, 0 to 63 (default 32) |
 | `audio` | `--value` | value |  | A number, for a negative one (a bare -4 reads as an option) |
 | `wifi` | `--out` | value | `wifi.png` | Write the Wi-Fi QR code to this PNG file instead of the terminal |
-| `plugins` | `--force` | bool |  | On enable and update: accept a dangerous result, together with --yes |
+| `plugins` | `--force` | bool |  | On enable, update, back: accept a dangerous result, with --yes |
 | `plugins` | `--settings` | bool |  | On remove: delete its settings and what it kept too |
 | `plugins` | `--value` | value |  | settings: the new value, for text that starts with a dash or is empty |
 | `plugins` | `--reset` | bool |  | On settings: go back to the default |
@@ -374,5 +374,7 @@ Type `value` is written `--flag=VALUE`, `bool` is written bare, and `any` was fo
 | `plugins` | `--lines` | value |  | On log: how many lines, the newest ones |
 | `plugins` | `--ai` | value |  | On checks: on or off, whether Boxy reads the code |
 | `plugins` | `--profile` | value |  | On checks: bxos or boxy-cloud, the model Boxy uses |
+| `plugins` | `--updates` | value |  | On checks: on or off, whether BxOS looks for new versions once a day |
+| `plugins` | `--notify` | bool |  | On update --check: show a notice about a new version, once |
 | `plugins` | `--folder` | value |  | On new: where to write it |
 | `plugins` | `--wait` | value |  | On develop: stop showing the log after this many seconds |
