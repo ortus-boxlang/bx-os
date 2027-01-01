@@ -26,6 +26,8 @@ class MachineHomes {
 		arguments.testkit.sh( "cp -r '#arguments.commands#' '#variables.work#/bin' && chmod +x '#variables.work#/bin'/*" );
 		arguments.testkit.text( logFile() );
 		directoryCreate( disk(), true, true );
+		// the notes of a save are kept in memory; each test has its own place, so two tests can run at the same time
+		variables.memory = arguments.testkit.tmp( "/dev/shm" );
 		variables.last = {};
 		return this;
 	}
@@ -58,6 +60,15 @@ class MachineHomes {
 	}
 
 	/**
+	 * The folder in memory that the computers use.
+	 *
+	 * @return The path.
+	 */
+	function memory() {
+		return variables.memory;
+	}
+
+	/**
 	 * The disk the computers share.
 	 *
 	 * @return The path.
@@ -78,7 +89,7 @@ class MachineHomes {
 	function runAs( home, words, more = [] ) {
 		var name = listLast( arguments.home, "/" );
 		var commands = variables.work & "/bin";
-		var argv = [ "-c", "exec ""$@"" 2>&1", "sh", "env", "HOME=" & arguments.home, "USER=" & name, "PATH=" & commands & ":" & getSystemSetting( "PATH" ), "LOG=" & logFile(), "BXOS_SELF=" & commands & "/bxos", "BXOS_DISTRO=arch", "PACKAGES=" & variables.work & "/packages-" & name, "DCONF=" & variables.work & "/dconf-" & name, "RESTIC_CACHE_DIR=" & variables.work & "/cache", "REAL_RESTIC=" & variables.restic, "XDG_CONFIG_HOME=", "XDG_STATE_HOME=", "XDG_DATA_HOME=" ];
+		var argv = [ "-c", "exec ""$@"" 2>&1", "sh", "env", "HOME=" & arguments.home, "USER=" & name, "PATH=" & commands & ":" & getSystemSetting( "PATH" ), "LOG=" & logFile(), "BXOS_SELF=" & commands & "/bxos", "BXOS_DISTRO=arch", "PACKAGES=" & variables.work & "/packages-" & name, "DCONF=" & variables.work & "/dconf-" & name, "RESTIC_CACHE_DIR=" & variables.work & "/cache", "REAL_RESTIC=" & variables.restic, "XDG_RUNTIME_DIR=" & variables.memory, "XDG_CONFIG_HOME=", "XDG_STATE_HOME=", "XDG_DATA_HOME=" ];
 		for ( var one in arguments.more )
 			argv.append( one );
 		for ( var word in arguments.words )
@@ -139,7 +150,7 @@ class MachineHomes {
 	 *
 	 * @return Nothing.
 	 */
-	function check( label, ok ) {
+	function checkAnswer( label, ok ) {
 		if ( !variables.testkit.check( arguments.label, arguments.ok ) )
 			println( "     exit " & ( variables.last.exitCode ?: "" ) & ": " & right( variables.last.output ?: "", 1500 ) );
 	}
