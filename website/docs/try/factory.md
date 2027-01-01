@@ -66,6 +66,21 @@ With no settings the Try image is built exactly as before. `tests/factory-target
 - Output in `$OUT/mac/`: `bxos-mac-VERSION.zip` (`esp/` and a shrunk `root.img`), `installer_data.json`, and the records `IMAGE`, `PACKAGES` and `BUILD`. The build fails a release check (wrong Limine, missing kernel or m1n1, GRUB, build secrets, an encrypted root, versions that disagree).
 - On the first boot `bxos-mac-first-boot.service` grows the root into the space the installer gave it, keeping the last 32 MiB free for disk encryption, and makes the Mac's own pacman keyring.
 
+### Publishing the Mac image
+
+`.github/workflows/mac.yml` builds the Mac image (the same build and boot check as CI job 9b, in `.github/actions/mac-image`) and publishes it to `https://downloads.ortussolutions.com/ortussolutions/bxos/mac/` ([installer-mac contract](https://github.com/ortus-boxlang/bx-os-installer-mac/blob/development/docs/CONTRACT.md), section 5). It runs nightly at 06:37 UTC when development has moved, after each release from `main`, and by hand.
+
+| Path | Holds |
+|---|---|
+| `VERSION/` | `bxos-mac-VERSION.zip`, `installer_data.json`, `IMAGE`, `PACKAGES`, `BUILD`. A snapshot replaces the last one; a stable version never changes |
+| `engine/installer-vX.Y.Z.tar.gz` | Asahi's engine, copied from `cdn.asahilinux.org` after it matched the pin in `try/factory/mac-engine.json` |
+| `stable/` and `snapshot/` | `catalog.json` and `catalog.json.sig`, signed with the BxOS release key (`BXOS_SIGNING_KEY`). Never unsigned |
+| `latest.json` | the newest image per channel, with its commit, so the nightly run skips when nothing moved |
+
+The steps: `mac-publish.bxs stage` lays out the image and the checked engine, `mac-catalog.bxs build` signs the catalog (its `sequence` is one above the published catalog's, whose signature must check), `mac-catalog.bxs verify` and `mac-publish.bxs check` check the catalog and that every file it names is in the folder with its size and SHA-256, and `mac-publish.bxs record` writes `latest.json`. The image and engine go up first, the catalog last. Tested by `tests/mac_catalog_test.bxs` and `tests/mac_publish_test.bxs`.
+
+To move to a new engine, update `try/factory/mac-engine.json` (version, URL, size, SHA-256) and the same pin in the Mac installer's `install.bxs`: the installer refuses a catalog whose engine is not the one it carries.
+
 ## Disk layout
 
 | Partition | Size | Contents |
