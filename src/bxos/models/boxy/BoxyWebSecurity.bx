@@ -21,11 +21,19 @@ class {
 	 *
 	 * @param host The address the web app listens on, for example "127.0.0.1", "localhost", "::1" or "0.0.0.0". Empty means the default (this computer).
 	 *
-	 * @return True for a loopback address or an empty one.
+	 * @return True for an IPv4 literal in 127.0.0.0/8, ::1, localhost or an empty value; any other name or address is not loopback.
 	 */
 	boolean function isLoopback( required string host ) {
 		var name = lCase( trim( arguments.host ) );
-		return !len( name ) || name == "localhost" || name == "::1" || name == "[::1]" || left( name, 4 ) == "127.";
+		if ( !len( name ) || name == "localhost" || name == "::1" || name == "[::1]" )
+			return true;
+		// only an IPv4 literal in 127.0.0.0/8: a name such as 127.desktop.example can point anywhere
+		if ( !reFind( "^127\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$", name ) )
+			return false;
+		for ( var i = 2; i <= 4; i++ )
+			if ( val( listGetAt( name, i, "." ) ) > 255 )
+				return false;
+		return true;
 	}
 
 	/**
@@ -48,7 +56,7 @@ class {
 	 *        listenHost (string), signInRequired (boolean), adminCount (number of admin accounts), userCount (number of accounts),
 	 *        tokens (array of { name, expiresDays } where expiresDays is 0 or missing for a token that never expires),
 	 *        allowedIps (array, empty means any), requestsPerMinute (0 means no limit), vaultKeyBesideDatabase (boolean),
-	 *        secretsSealed (boolean, default true), approvalsOn (boolean, default true: Boxy asks before it acts),
+	 *        vaultVerified (boolean, default true: false when the vault status could not be read, so nothing is claimed about it), secretsSealed (boolean, default true), approvalsOn (boolean, default true: Boxy asks before it acts),
 	 *        inputGuardOn (boolean, default true), gatewaysOn (array of outside chat gateways turned on, such as "telegram").
 	 *
 	 * @return An array of findings { id, level, text, fix }, worst first. Always has at least one entry.
@@ -89,11 +97,13 @@ class {
 		if ( level == "network" && ( f.requestsPerMinute ?: 0 ) <= 0 )
 			found.append( finding( "no-rate-limit", "warn", "No limit on requests a minute", "Set a limit, for example 60." ) );
 
-		if ( f.secretsSealed ?: true )
+		if ( !( f.vaultVerified ?: true ) )
+			found.append( finding( "vault-unverified", "warn", "Could not check the vault: its state is unknown", "Update bx-agents, then check again." ) );
+		else if ( f.secretsSealed ?: true )
 			found.append( finding( "vault-sealed", "ok", "Secrets sealed in the vault", "" ) );
 		else
 			found.append( finding( "vault-open", "bad", "Secrets are not sealed", "Turn the vault on before you add secrets." ) );
-		if ( f.vaultKeyBesideDatabase ?: false )
+		if ( ( f.vaultVerified ?: true ) && ( f.vaultKeyBesideDatabase ?: false ) )
 			found.append( finding( "vault-key-file", level == "network" ? "bad" : "warn", "Vault key is a file beside the database", "Keep the key in the BxOS keyring instead." ) );
 
 		if ( !( f.approvalsOn ?: true ) )

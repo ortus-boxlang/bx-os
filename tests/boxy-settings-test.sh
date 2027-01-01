@@ -5,8 +5,13 @@
 . "$(dirname "$0")/lib/harness.sh"
 export LOG="$tmp/log"; : > "$LOG"
 H="$tmp/home"; mkdir -p "$H"
+N="$tmp/nohome"; mkdir -p "$N"
+# Boxy is a bx-agents project in ~/Agents/Boxy; without it nothing runs (another agent's folder must never be used)
+mkdir -p "$H/Agents/Boxy"; printf 'name: Boxy\n' > "$H/Agents/Boxy/Agent.yml"
 cat > "$tmp/bxAgents" <<'FAKE'
 #!/usr/bin/env bash
+args=(); for a in "$@"; do [[ "$a" == --projectRoot=* ]] || args+=("$a"); done
+set -- "${args[@]}"
 echo "$*" >> "$LOG"
 case "$*" in
 *"settings list"*) echo '{"file":"/x/Agent.yml","layers":[{"path":"/x/Agent.yml","exists":true}],"values":{"profile":"boxy-cloud","defaultProfile":"bxos","profiles.bxos.model":"gemma","profiles.boxy-cloud.model":"claude-sonnet-5-5","profiles.boxy-cloud.apiKeyEnv":"ANTHROPIC_API_KEY","middleware.humanInTheLoop.mode":"approve","agentApi.host":"127.0.0.1"}}' ;;
@@ -49,6 +54,14 @@ grep -q 'settings set params.temperature 0.3' "$LOG" || fail "the write goes to 
 [[ "$(code "$binary" boxy settings nope get)" == 2 ]] || fail 'an unknown area is exit 2'
 [[ "$(code "$binary" boxy settings model set --key=profile)" == 2 ]] || fail 'set needs a value'
 grep -q 'sk-abc\|ghp_' <(grep -v '^vault' "$LOG") && fail 'no secret on a bxAgents command line'
+
+# ---- no Boxy project: bxAgents is never run ----
+: > "$LOG"
+[[ "$(env HOME="$N" LOG="$LOG" BXOS_BXAGENTS="$tmp/bxAgents" "$binary" boxy settings model set --key=profile --value=bxos --yes >/dev/null 2>&1; echo $?)" == 6 ]] || fail 'a write with no Boxy project fails'
+env HOME="$N" LOG="$LOG" BXOS_BXAGENTS="$tmp/bxAgents" "$binary" boxy settings model get --json | jq -e '.data.available == false and (.data.hint | test("setup"))' >/dev/null || fail 'a read with no Boxy project says how to make it'
+[[ ! -s "$LOG" ]] || fail "bxAgents ran with no Boxy project: $(cat "$LOG")"
+# a secret inside a value, given as JSON, is refused before any call
+[[ "$(code "$binary" boxy settings model set --key=profiles.x --value='{"apiKey":"abc"}' --yes)" == 2 ]] || fail 'a nested secret is refused'
 
 # ---- restore ----
 [[ "$(code "$binary" boxy settings advanced restore --file=../../etc/passwd --yes)" == 2 ]] || fail 'restore takes a backup name only'

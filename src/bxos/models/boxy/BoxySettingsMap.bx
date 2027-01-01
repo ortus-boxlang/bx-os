@@ -43,15 +43,71 @@ class {
 		if ( !arrayFind( writableRoots(), listFirst( key, "." ) ) )
 			return { ok: false, error: listFirst( key, "." ) & " is not a Boxy setting BxOS writes" };
 		var last = lCase( listLast( key, "." ) );
-		for ( var ending in [ "apikey", "token", "secret", "password" ] )
-			if ( right( last, len( ending ) ) == ending )
-				return { ok: false, error: key & " would hold a secret: store it in the vault and write only the name of its variable" };
+		if ( secretKeyName( last ) )
+			return { ok: false, error: key & " would hold a secret: store it in the vault and write only the name of its variable" };
+		var inside = secretIn( arguments.value );
+		if ( len( inside ) )
+			return { ok: false, error: inside };
 		var text = valueText( arguments.value );
-		if ( looksLikeSecret( text ) )
-			return { ok: false, error: "that value looks like a key or token: store it in the vault, not in the settings" };
-		if ( find( char( 10 ), text ) || find( char( 0 ), text ) )
+		if ( find( char( 10 ), text ) || find( char( 13 ), text ) || find( char( 0 ), text ) )
 			return { ok: false, error: "a setting is one line" };
 		return { ok: true, error: "" };
+	}
+
+	/**
+	 * Says whether the last word of a key names a place that holds a secret (apiKey, token, secret, password), not the name of a variable such as apiKeyEnv.
+	 *
+	 * @param name A key word, in any case.
+	 *
+	 * @return True when it ends in apikey, token, secret or password.
+	 */
+	boolean function secretKeyName( required string name ) {
+		var word = lCase( arguments.name );
+		for ( var ending in [ "apikey", "token", "secret", "password" ] )
+			if ( right( word, len( ending ) ) == ending )
+				return true;
+		return false;
+	}
+
+	/**
+	 * Looks inside a value for a secret: a scalar that looks like a key, or a nested key that would hold one. A string that holds JSON is read as JSON.
+	 *
+	 * @param value A string, number, boolean, array or struct.
+	 *
+	 * @return "" when nothing is found, else the reason.
+	 */
+	string function secretIn( required any value ) {
+		var item = arguments.value;
+		if ( isSimpleValue( item ) ) {
+			var text = trim( toString( item ) );
+			if ( looksLikeSecret( text ) )
+				return "that value looks like a key or token: store it in the vault, not in the settings";
+			var first = left( text, 1 );
+			if ( first == "{" || first == "[" )
+				try {
+					return secretIn( jsonDeserialize( text ) );
+				} catch ( any e ) {
+					return "";
+				}
+			return "";
+		}
+		if ( isArray( item ) ) {
+			for ( var element in item ) {
+				var found = secretIn( element );
+				if ( len( found ) )
+					return found;
+			}
+			return "";
+		}
+		if ( isStruct( item ) )
+			for ( var k in item ) {
+				if ( secretKeyName( k ) && ( !isSimpleValue( item[ k ] ) || len( toString( item[ k ] ) ) ) )
+					return k & " would hold a secret: store it in the vault and write only the name of its variable";
+				var inner = secretIn( item[ k ] );
+				if ( len( inner ) )
+					return inner;
+			}
+		return "";
 	}
 
 	/**
@@ -119,6 +175,9 @@ class {
 			}
 			return true;
 		}
+		// an explicit switch below the feature wins: gateways.telegram.enabled = false is off
+		if ( structKeyExists( arguments.values, arguments.key & ".enabled" ) )
+			return isOn( arguments.values, arguments.key & ".enabled" );
 		for ( var k in arguments.values )
 			if ( left( k, len( arguments.key ) + 1 ) == arguments.key & "." )
 				return true;
@@ -254,7 +313,7 @@ class {
 			var inShipped = structKeyExists( arguments.shipped, k );
 			var inCurrent = structKeyExists( arguments.current, k );
 			if ( inShipped && inCurrent ) {
-				if ( valueText( arguments.shipped[ k ] ) != valueText( arguments.current[ k ] ) )
+				if ( compare( valueText( arguments.shipped[ k ] ), valueText( arguments.current[ k ] ) ) != 0 )
 					out.append( { key: k, value: arguments.current[ k ], shipped: arguments.shipped[ k ], change: "changed" } );
 			} else if ( inCurrent )
 				out.append( { key: k, value: arguments.current[ k ], shipped: "", change: "added" } );

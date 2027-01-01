@@ -245,7 +245,7 @@ class extends="bxos.core.BaseModel" {
 	/**
 	 * Reads the web app and its data, and checks how safe it is set up.
 	 *
-	 * @return { available, data, users, tokens, exposure, exposures, security, worst } where security is from BoxyWebSecurity.check().
+	 * @return { available, data, users, tokens, exposure, exposures, security, worst, vault } where vault is { available:false, error, hint } when the vault status could not be read (the check then says so and claims nothing about it), and security is from BoxyWebSecurity.check().
 	 *         Accounts and tokens come without hashes or token values.
 	 */
 	struct function webApp() {
@@ -277,6 +277,7 @@ class extends="bxos.core.BaseModel" {
 			} ),
 			allowedIps            : variables.map.asArray( variables.map.valueOf( values, "agentApi.allowedIps", [] ) ),
 			requestsPerMinute     : val( variables.map.valueOf( values, "agentApi.rateLimit", 0 ) ),
+			vaultVerified         : vault.ok && isStruct( vault.data ) && structKeyExists( vault.data, "sealed" ),
 			vaultKeyBesideDatabase: vault.ok && isStruct( vault.data ) ? ( vault.data.keyBesideDatabase ?: false ) : false,
 			secretsSealed         : vault.ok && isStruct( vault.data ) ? ( vault.data.sealed ?: true ) : true,
 			approvalsOn           : variables.map.isOn( values, "middleware.humanInTheLoop" ),
@@ -284,7 +285,7 @@ class extends="bxos.core.BaseModel" {
 			gatewaysOn            : gateways
 		};
 		var findings = variables.security.check( facts );
-		return { available: true, data: data.ok ? data.data : {}, users: userRows, tokens: tokenRows, exposure: variables.security.exposureOf( facts ), exposures: variables.security.exposures(), security: findings, worst: variables.security.worst( findings ) };
+		return { available: true, data: data.ok ? data.data : {}, users: userRows, tokens: tokenRows, exposure: variables.security.exposureOf( facts ), exposures: variables.security.exposures(), security: findings, worst: variables.security.worst( findings ), vault: vault.ok ? {} : unavailable( vault ) };
 	}
 
 	/**
@@ -472,20 +473,44 @@ class extends="bxos.core.BaseModel" {
 	 * Writes a BxOS-owned setting of the look or the voice through the existing Boxy model.
 	 *
 	 * @param area look or voice.
-	 * @param key The setting: name, color, outfit, holidays or birthday for the look; url, model, voice, key or format for the voice.
-	 * @param value The new value.
+	 * @param key The setting: name, color, outfit, holidays or birthday for the look; for a speech server url, model, voice, key or format; for local speech lang, accent, speed or voice.
+	 * @param value The new value. A list of holidays may be an array: it is written as the comma list or "none" that the look takes.
 	 *
 	 * @return { ok, key, backup, error, hint }; backup is always "" here (BxOS's own file is written by the config service, which keeps its own backup).
 	 */
 	private struct function writeOwn( required string area, required string key, required any value ) {
-		var allowed = arguments.area == "look" ? [ "name", "color", "outfit", "holidays", "birthday" ] : [ "url", "model", "voice", "key", "format" ];
+		var allowed = arguments.area == "look" ? [ "name", "color", "outfit", "holidays", "birthday" ] : [ "url", "model", "voice", "key", "format", "lang", "accent", "speed" ];
 		if ( !arrayFind( allowed, arguments.key ) )
 			return { ok: false, key: arguments.key, backup: "", error: arguments.key & " is not a " & arguments.area & " setting (" & allowed.toList( ", " ) & ")", hint: "" };
-		if ( arguments.area == "voice" && arguments.key == "key" && variables.map.looksLikeSecret( toString( arguments.value ) ) )
+		var text = variables.map.valueText( arguments.value );
+		if ( variables.map.looksLikeSecret( text ) )
 			return { ok: false, key: arguments.key, backup: "", error: "store the key with bxos secrets set NAME and give only the name here", hint: "" };
 		var given = {};
-		given[ arguments.key ] = variables.map.valueText( arguments.value );
-		var outcome = arguments.area == "look" ? ownBoxy().changeLook( given ) : ownBoxy().voice( [ "set" ], given );
+		var outcome = {};
+		if ( arguments.area == "look" ) {
+			if ( arguments.key == "holidays" ) {
+				var list = variables.map.asArray( arguments.value );
+				text = list.len() ? list.toList( "," ) : "none";
+			}
+			given[ arguments.key ] = text;
+			outcome = ownBoxy().changeLook( given );
+		} else {
+			var current = ownBoxy().config().voice;
+			var local = arrayFind( [ "lang", "accent", "speed", "voice" ], arguments.key ) && current.engine == "bx-audio";
+			if ( arrayFind( [ "lang", "accent", "speed" ], arguments.key ) && current.engine != "bx-audio" )
+				return { ok: false, key: arguments.key, backup: "", error: "speech is not local: bxos boxy voice local --yes turns local speech on first", hint: "" };
+			if ( current.engine == "bx-audio" && !local )
+				return { ok: false, key: arguments.key, backup: "", error: "speech is local: a server setting would switch it off. Switch on purpose with bxos boxy voice set", hint: "" };
+			given[ arguments.key ] = text;
+			if ( local ) {
+				// the local handler keeps the engine; a voice name belongs to the language being set
+				given.yes = true;
+				if ( arguments.key == "voice" && !structKeyExists( given, "lang" ) )
+					given.lang = current.lang;
+				outcome = ownBoxy().voice( [ "local" ], given );
+			} else
+				outcome = ownBoxy().voice( [ "set" ], given );
+		}
 		if ( outcome.call == "fail" )
 			return { ok: false, key: arguments.key, backup: "", error: outcome.message, hint: "" };
 		return { ok: true, key: arguments.key, backup: "", error: "", hint: "" };

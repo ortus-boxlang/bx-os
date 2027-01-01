@@ -235,4 +235,91 @@ testkit.check( "run restore: a plan first, then done", rp.code == "plan" && ry.c
 act = settings.run( "activity", "get", { source: "api", level: "info", tail: "10" } );
 testkit.check( "run activity get with log options", act.data.logs.available && find( "logs --level=info --tail=10 --area=api", calls[ calls.len() ] ) );
 
+// ---- review fixes ----
+// a nested or JSON-given secret never reaches a process argument
+before = calls.len();
+testkit.check( "secret guard: a struct with an apiKey inside is refused", !settings.write( "profiles.x", { apiKey: "abc" } ).ok && !settings.write( "profiles.x", { a: { provider: "claude", token: "t" } } ).ok );
+testkit.check( "secret guard: a key-looking scalar inside a struct or array is refused", !settings.write( "profiles.x", { note: "sk-abcdefghijklmnop" } ).ok && !settings.write( "blockedTools", [ "ghp_abcdefghijklmnop" ] ).ok );
+testkit.check( "secret guard: JSON given as text is read too", !settings.write( "profiles.x", "{""apiKey"":""abc""}" ).ok && !settings.write( "profiles.x", "{""a"":[""sk-abcdefghijklmnop""]}" ).ok );
+testkit.check( "secret guard: nothing was sent to bx-agents", calls.len() == before );
+testkit.check( "secret guard: a harmless struct and the variable name pass", map.checkWrite( "profiles.x", { provider: "claude", apiKeyEnv: "ANTHROPIC_API_KEY" } ).ok && map.checkWrite( "blockedTools", "[""a"",""b""]" ).ok && map.checkWrite( "profiles.x", { apiKey: "" } ).ok );
+// a bare carriage return is a line break in YAML
+testkit.check( "one line: a bare carriage return is refused", !map.checkWrite( "profile", "a" & char( 13 ) & "b" ).ok );
+// explicit enabled wins
+testkit.check( "isOn: an explicit .enabled false is off, true is on", !map.isOn( { "gateways.telegram.enabled": false }, "gateways.telegram" ) && map.isOn( { "gateways.telegram.enabled": true }, "gateways.telegram" ) && !map.isOn( { "gateways.telegram.enabled": "false", "gateways.telegram.token": "x" }, "gateways.telegram" ) );
+testkit.check( "gateways: a disabled one is off", !map.gatewaysPanel( { "gateways.telegram.enabled": false } )[ 2 ].on && map.gatewaysPanel( { "gateways.slack.chat": "x" } )[ 3 ].on );
+// the diff is case sensitive
+testkit.check( "diff: a change of case in a variable name shows", map.diffValues( { "profiles.c.apiKeyEnv": "OPENAI_API_KEY" }, { "profiles.c.apiKeyEnv": "OpenAI_API_KEY" } ).len() == 1 && map.diffValues( { "a": "x" }, { "a": "x" } ).len() == 0 );
+// loopback is an IPv4 literal in 127/8
+testkit.check( "loopback: a name that starts with 127. is not loopback", !security.isLoopback( "127.desktop.example" ) && !security.isLoopback( "127.0.0.1.evil.com" ) && !security.isLoopback( "127.0.0.300" ) && !security.isLoopback( "127.1" ) );
+testkit.check( "loopback: the whole 127/8 block is", security.isLoopback( "127.0.0.1" ) && security.isLoopback( "127.1.2.3" ) && security.isLoopback( "127.255.255.255" ) );
+testkit.check( "loopback: such a name is the network, and without sign-in a bad one", security.exposureOf( { listenHost: "127.desktop.example" } ) == "network" && security.worst( security.check( { listenHost: "127.desktop.example" } ) ) == "bad" );
+// the vault could not be read: unverified, not reassuring
+unverified = security.check( { vaultVerified: false, vaultKeyBesideDatabase: true } );
+testkit.check( "vault: unverified says so and claims nothing", find( "vault-unverified:warn", ids( unverified ) ) && !find( "vault-sealed", ids( unverified ) ) && !find( "vault-key-file", ids( unverified ) ) );
+novault = new bxos.models.boxy.BoxySettings(
+	new bxos.models.boxy.BxAgentsClient(
+		function( argv, timeout ) {
+			words = replace( argv.toList( " " ), " --projectRoot=/p", "" );
+			if ( find( "vault status", words ) )
+				return { exitCode: 1, output: "unknown verb" };
+			if ( find( "settings list", words ) )
+				return { exitCode: 0, output: jsonSerialize( { file: "f", layers: [], values: {} } ) };
+			return { exitCode: 1, output: "unknown verb" };
+		},
+		"bxAgents",
+		"/p"
+	)
+);
+nv = novault.webApp();
+testkit.check( "vault: status failing gives an unverified finding and the hint", find( "vault-unverified:warn", ids( nv.security ) ) && !find( "vault-sealed", ids( nv.security ) ) && !nv.vault.available && len( nv.vault.hint ) );
+// no Boxy project: nothing runs
+ran = [];
+lost = new bxos.models.boxy.BoxySettings(
+	new bxos.models.boxy.BxAgentsClient(
+		function( argv, timeout ) {
+			ran.append( argv.toList( " " ) );
+			return { exitCode: 0, output: "{}" };
+		},
+		"bxAgents",
+		""
+	)
+);
+lostResult = lost.write( "params.temperature", 1 );
+testkit.check( "no project: a write runs nothing and says to make Boxy", !lostResult.ok && ran.len() == 0 && find( "not made", lostResult.error ) && lost.restore( "Agent.yml.20270101-093015" ).ok == false && ran.len() == 0 );
+testkit.check( "no project: a read is unavailable with the hint", !lost.read( "model" ).available && find( "setup", lost.read( "model" ).hint ) && ran.len() == 0 );
+// look and voice go through Boxy's own handlers
+seen = [];
+fakeBoxy = {
+	voiceState: { enabled: true, engine: "bx-audio", lang: "es", accent: "latam", speed: 1, url: "", model: "", voice: "", key: "", format: "wav" },
+	config    : function() {
+		return { name: "Boxy", color: "theme", outfit: "auto", holidays: [], birthday: "", voice: fakeBoxy.voiceState };
+	},
+	changeLook: function( given ) {
+		seen.append( "look " & jsonSerialize( given ) );
+		return { call: "say", code: "ok", data: {}, lines: [] };
+	},
+	voice: function( words, given ) {
+		seen.append( "voice " & words.toList( "," ) & " " & jsonSerialize( given ) );
+		return { call: "say", code: "ok", data: {}, lines: [] };
+	}
+};
+own = new bxos.models.boxy.BoxySettings( fakeClient, fakeBoxy );
+own.write( "holidays", [ "christmas", "halloween" ], "look" );
+own.write( "holidays", [], "look" );
+own.write( "holidays", "[""newyear""]", "look" );
+testkit.check( "look: holiday arrays become the comma list or none", find( """holidays"":""christmas,halloween""", seen[ 1 ] ) && find( """holidays"":""none""", seen[ 2 ] ) && find( """holidays"":""newyear""", seen[ 3 ] ) );
+seen = [];
+own.write( "voice", "dora", "voice" );
+own.write( "speed", 1.25, "voice" );
+testkit.check( "voice: a local edit goes to the local handler with the language, and never to set", find( "voice local", seen[ 1 ] ) && find( """voice"":""dora""", seen[ 1 ] ) && find( """lang"":""es""", seen[ 1 ] ) && find( "voice local", seen[ 2 ] ) && find( """speed"":""1.25""", seen[ 2 ] ) && !find( "voice set", seen.toList( "|" ) ) );
+seen = [];
+refusedServer = own.write( "url", "https://x.example/v1/audio/speech", "voice" );
+testkit.check( "voice: a server setting on local speech is refused, the engine is kept", !refusedServer.ok && seen.len() == 0 );
+fakeBoxy.voiceState.engine = "http";
+seen = [];
+own.write( "model", "tts-1", "voice" );
+refusedLocal = own.write( "speed", 1, "voice" );
+testkit.check( "voice: a server setting on a server goes to set, a local one is refused", find( "voice set", seen[ 1 ] ) && !refusedLocal.ok && seen.len() == 1 );
+
 testkit.done();
