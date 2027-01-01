@@ -1629,9 +1629,15 @@ bxos nas use synology backups
 
 ### `bxos backup` {#bxos-backup}
 
-Backups of your BxOS setup, of the system and of your files, and a way to move them around.
+Backups of the whole machine, of your BxOS setup, of the system and of your files, and a way to move them around.
 
 ```text
+bxos backup machine [--json]
+bxos backup machine setup --place=FOLDER|NAME [--without=PARTS] [--passphrase-file=FILE] [--yes]
+bxos backup machine now [--to=FILE] [--yes]
+bxos backup machine list [--from=PLACE|FILE]
+bxos backup machine restore [ID] [--from=PLACE|FILE] [--only=PARTS] [--files] [--existing=both|replace|skip] [--continue] [--yes]
+bxos backup machine schedule daily|weekly|off [--yes]
 bxos backup config now [--reason=TEXT] [--with-secrets]
 bxos backup config list
 bxos backup config show ID
@@ -1662,6 +1668,8 @@ bxos backup data verify [--deep]
 bxos backup data forget [--yes]
 bxos backup data retention [--daily=N --weekly=N --monthly=N]
 bxos backup data schedule hourly|daily|off|status [--yes]
+bxos backup data folders [PATH] [--hidden] [--files] [--search=TEXT] [--sizes]
+bxos backup data tick|untick PATH...
 bxos backup data include|exclude add|remove PATH_OR_PATTERN
 bxos backup send ID|all --to=TARGET [--from=TARGET] [--yes]
 bxos backup export data ID --to=FILE.tar|FILE.zip [--path=/PATH] [--target=NAME] [--yes]
@@ -1673,6 +1681,8 @@ bxos backup timeline [--local] [--json]
 Changes the system: needs `--yes`. Without it you get the plan (exit 2); `--dry-run` shows it and exits 0.
 
 ```bash
+bxos backup machine setup --place=/run/media/me/disk --yes
+bxos backup machine restore --from=/run/media/me/disk
 bxos backup status --json
 bxos backup config now
 bxos backup config list

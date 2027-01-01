@@ -81,7 +81,7 @@ has "restic restore aaaaaaaa --target $tmp/out --include /home/dev/Projects/app"
 : > "$LOG"; run "$binary" backup data verify --target=do >/dev/null; has 'restic check' || fail 'verify'
 run "$binary" backup data verify --target=do --deep >/dev/null; has 'restic check --read-data-subset 5%' || fail 'verify --deep'
 [[ "$(code "$binary" backup data forget --target=do)" == 2 ]] || fail 'forget without --yes is a plan'
-: > "$LOG"; run "$binary" backup data forget --target=do --yes >/dev/null; has 'restic forget --tag bxos --keep-daily 7 --keep-weekly 4 --keep-monthly 6 --prune' || fail 'retention flags'
+: > "$LOG"; run "$binary" backup data forget --target=do --yes >/dev/null; has 'restic forget --tag bxos --tag bxos-machine --keep-daily 7 --keep-weekly 4 --keep-monthly 6 --prune' || fail 'retention flags'
 
 run "$binary" backup data retention --daily=14 --monthly=12 --json | jq -e '.data.retention == {"daily":14,"weekly":4,"monthly":12}' >/dev/null || fail 'retention'
 [[ "$(code "$binary" backup data retention --daily=lots)" == 2 ]] || fail 'bad retention exits 2'

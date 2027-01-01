@@ -1,0 +1,206 @@
+/**
+ * Gathers what goes into a backup of the whole machine: the real folders, and a small folder of notes with everything that is not a file.
+ * The notes: machine.json (which machine, its parts, its apps and plugins), desktop.dconf (the settings of GTK apps) and keys.env (bxos secrets).
+ * Keys are only ever written to memory (XDG_RUNTIME_DIR or /dev/shm), never to a disk; without one of those they are left out, and the backup says so.
+ * Call gather(), save, then forget(). Works with MachineParts, MachineApps, MachinePlugins and BackupMachine.
+ */
+class extends="bxos.core.BaseModel" {
+
+	/**
+	 * Creates the model.
+	 *
+	 * @param runner A command runner for tests (default: run real programs).
+	 *
+	 * @return The model.
+	 */
+	function init( runner = "" ) {
+		variables.runner = arguments.runner;
+		variables.environ = new bxos.util.Env();
+		variables.proc = new bxos.util.Proc( arguments.runner );
+		variables.parts = new bxos.models.backup.MachineParts();
+		return this;
+	}
+
+	/**
+	 * The name of the notes folder. A snapshot is recognized by it.
+	 *
+	 * @return The folder's name.
+	 */
+	function notesName() {
+		return "bxos-machine-notes";
+	}
+
+	/**
+	 * A folder that only exists in memory.
+	 *
+	 * @return The path, or an empty string when this system has none.
+	 */
+	function memory() {
+		for ( var folder in [ variables.environ.get( "XDG_RUNTIME_DIR", "" ), "/dev/shm" ] )
+			if ( len( folder ) && directoryExists( folder ) && variables.proc.exec( [ "sh", "-c", "[ -w ""$1"" ] && [ ""$(stat -f -c %T ""$1"")"" = tmpfs ]", "sh", folder ], 5 ).exitCode == 0 )
+				return folder;
+		return "";
+	}
+
+	/**
+	 * The folder for the notes. In /dev/shm, which everybody can read, it has your name in it.
+	 *
+	 * @param memory The answer of memory().
+	 *
+	 * @return The path.
+	 */
+	private function notesFolder( memory ) {
+		if ( !len( arguments.memory ) )
+			return variables.environ.state( notesName() );
+		return arguments.memory & "/bxos-" & variables.environ.user() & "/" & notesName();
+	}
+
+	/**
+	 * Gathers everything that is saved.
+	 *
+	 * @param without The ids of the parts to leave out.
+	 *
+	 * @return { notes, paths, exclude, about, warnings }: notes is the folder of the notes, paths the absolute paths to save (the notes too), exclude
+	 *   patterns for restic, about the content of machine.json. Call forget() afterwards.
+	 */
+	function gather( without = [] ) {
+		var home = variables.environ.home();
+		var kept = variables.parts.ids().filter( function( id ) {
+			return !arrayFind( without, id );
+		} );
+		var has = {};
+		for ( var id in kept )
+			has[ id ] = true;
+		var warnings = [];
+		var under = [];
+		if ( structKeyExists( has, "settings" ) ) {
+			for ( var tracked in new bxos.models.backup.BackupConfig( variables.runner ).trackedPaths() )
+				under.append( tracked );
+			for ( var more in variables.parts.moreSettings() )
+				under.append( more );
+		}
+		for ( var group in [ "themes", "wallpapers", "plugins" ] )
+			if ( structKeyExists( has, group ) )
+				for ( var path in ( group == "themes" ? variables.parts.themes() : ( group == "wallpapers" ? variables.parts.wallpapers() : variables.parts.plugins() ) ) )
+					under.append( path );
+		var plugins = structKeyExists( has, "plugins" ) ? new bxos.models.backup.MachinePlugins( variables.runner ) : "";
+		var pluginRows = structKeyExists( has, "plugins" ) ? plugins.here() : [];
+		if ( structKeyExists( has, "plugins" ) )
+			for ( var own in plugins.ownFolders( pluginRows ) )
+				under.append( own );
+		var memory = memory();
+		var notes = notesFolder( memory );
+		forget( notes );
+		if ( variables.proc.exec( [ "sh", "-c", "umask 077; above=$(dirname ""$1""); mkdir -p ""$1"" && [ -O ""$above"" ] && [ ! -L ""$above"" ] && [ -O ""$1"" ] && chmod 700 ""$1""", "sh", notes ], 10 ).exitCode != 0 )
+			throw( message = "could not write in " & notes );
+		var found = { notes: notes, paths: existing( under, home ), exclude: excluded( home, has ), warnings: warnings };
+		var about = { "format": 1, "made": new bxos.util.Clock().iso( new bxos.util.Clock().nowEpoch() ), "computer": trim( variables.proc.exec( [ "uname", "-n" ], 5 ).output ), "user": variables.environ.user(), "home": home, "distribution": new bxos.util.Distro().prettyName(), "parts": kept, "keys": 0, "plugins": pluginRows, "apps": {}, "folders": found.paths };
+		try {
+			if ( structKeyExists( has, "apps" ) )
+				about.apps = new bxos.models.backup.MachineApps( variables.runner ).here();
+			if ( structKeyExists( has, "settings" ) && variables.proc.has( "dconf" ) ) {
+				var desktop = variables.proc.exec( [ "dconf", "dump", "/" ], 30 );
+				if ( desktop.exitCode == 0 && len( trim( desktop.output ) ) )
+					fileWrite( notes & "/desktop.dconf", desktop.output );
+			}
+			if ( structKeyExists( has, "keys" ) ) {
+				if ( !len( memory ) )
+					warnings.append( "Passwords and keys were left out: this system has no folder in memory to put them in." );
+				else
+					about.keys = saveKeys( notes & "/keys.env" );
+			}
+			fileWrite( notes & "/machine.json", jsonSerialize( about ) );
+		} catch ( any e ) {
+			// the keys must not stay behind when a later step fails
+			forget( notes );
+			rethrow;
+		}
+		found.paths.append( notes );
+		found.about = about;
+		return found;
+	}
+
+	/**
+	 * Writes the stored passwords and keys into the notes.
+	 *
+	 * @param file The file, in memory.
+	 *
+	 * @return How many there are.
+	 */
+	private function saveKeys( file ) {
+		var text = new bxos.models.secrets.Secrets().exportText();
+		if ( !len( text ) )
+			return 0;
+		variables.proc.exec( [ "sh", "-c", "umask 077; : > ""$1""", "sh", arguments.file ], 5 );
+		fileWrite( arguments.file, text );
+		return new bxos.util.Props().exports( text ).len();
+	}
+
+	/**
+	 * Deletes the notes.
+	 *
+	 * @param notes The folder gather() gave. Any other folder is left alone.
+	 *
+	 * @return Nothing.
+	 */
+	function forget( notes ) {
+		if ( listLast( arguments.notes, "/" ) == notesName() && !find( "..", arguments.notes ) )
+			variables.proc.exec( [ "rm", "-rf", "--", arguments.notes ], 30 );
+	}
+
+	/**
+	 * The paths that exist, and the real place of a folder that is a link, so settings kept in a dotfiles folder are saved too.
+	 *
+	 * @param under Paths under your home.
+	 * @param home Your home.
+	 *
+	 * @return Absolute paths, each once, without one that is inside another.
+	 */
+	private function existing( under, home ) {
+		var all = [];
+		for ( var path in arguments.under ) {
+			var full = arguments.home & "/" & path;
+			if ( !fileExists( full ) && !directoryExists( full ) )
+				continue;
+			all.append( full );
+			var target = trim( variables.proc.exec( [ "readlink", "-f", "--", full ], 5 ).output );
+			if ( len( target ) && target != full && left( target, len( arguments.home ) + 1 ) == arguments.home & "/" )
+				all.append( target );
+		}
+		arraySort( all, "text" );
+		var kept = [];
+		for ( var one in all ) {
+			var isInside = false;
+			for ( var outer in kept )
+				if ( one == outer || left( one, len( outer ) + 1 ) == outer & "/" )
+					isInside = true;
+			if ( !isInside )
+				kept.append( one );
+		}
+		return kept;
+	}
+
+	/**
+	 * What restic leaves out: what belongs to this computer, the parts that are off but sit inside the settings folder, and what can be made again.
+	 *
+	 * @param home Your home.
+	 * @param has The ids of the parts that are saved, as a set.
+	 *
+	 * @return An array of restic patterns.
+	 */
+	private function excluded( home, has ) {
+		var patterns = [ "node_modules", "*.log", arguments.home & "/.config/**/.git" ];
+		var out = [];
+		for ( var own in variables.parts.ofThisComputer() )
+			out.append( own );
+		if ( !structKeyExists( arguments.has, "themes" ) )
+			for ( var theme in variables.parts.themes() )
+				out.append( theme );
+		if ( !structKeyExists( arguments.has, "plugins" ) )
+			for ( var plugin in variables.parts.plugins() )
+				out.append( plugin );
+		for ( var path in out )
+			patterns.append( arguments.home & "/" & path );
+		return patterns;
+	}
+}

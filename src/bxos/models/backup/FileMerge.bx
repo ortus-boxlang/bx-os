@@ -1,0 +1,169 @@
+/**
+ * Puts a folder that came out of a backup into your home without losing anything that is there.
+ * A folder that is not there yet is moved as a whole, so a new computer is quick; inside a folder that is there, each file is looked at.
+ * Works with MachineRestore.
+ */
+class extends="bxos.core.BaseModel" {
+
+	/**
+	 * Creates the merge.
+	 *
+	 * @param existing What happens to a file that is here already with other content: both (keep it, and add the backup's one with the date in its name),
+	 *   replace or skip.
+	 * @param date The date of the backup, for the name of a second file.
+	 * @param runner A command runner for tests (default: run real programs).
+	 *
+	 * @return The merge.
+	 */
+	function init( existing, date, runner = "" ) {
+		variables.existing = arguments.existing;
+		variables.date = arguments.date;
+		variables.proc = new bxos.util.Proc( arguments.runner );
+		variables.counts = { "added": 0, "same": 0, "both": 0, "replaced": 0, "skipped": 0 };
+		variables.failed = [];
+		return this;
+	}
+
+	/**
+	 * What happened so far.
+	 *
+	 * @return { added (files, and folders moved as a whole), same, both, replaced, skipped, failed: [ path ] }.
+	 */
+	function result() {
+		var answer = duplicate( variables.counts );
+		answer.failed = variables.failed;
+		return answer;
+	}
+
+	/**
+	 * Moves one file or folder to its place.
+	 *
+	 * @param source Where it is now.
+	 * @param target Where it belongs.
+	 *
+	 * @return Nothing; see result().
+	 */
+	function put( source, target ) {
+		var here = kind( arguments.target );
+		var there = kind( arguments.source );
+		if ( !len( there ) )
+			return;
+		if ( !len( here ) ) {
+			directoryCreate( getDirectoryFromPath( arguments.target ), true, true );
+			move( arguments.source, arguments.target, "added" );
+			return;
+		}
+		if ( there == "d" && here == "d" ) {
+			for ( var name in names( arguments.source ) )
+				put( arguments.source & "/" & name, arguments.target & "/" & name );
+			return;
+		}
+		if ( isSame( arguments.source, arguments.target, there, here ) ) {
+			variables.counts.same++;
+			return;
+		}
+		// a folder never replaces a file, and a file never replaces a folder
+		if ( variables.existing == "replace" && there != "d" && here != "d" ) {
+			move( arguments.source, arguments.target, "replaced", true );
+			return;
+		}
+		if ( variables.existing == "skip" ) {
+			variables.counts.skipped++;
+			return;
+		}
+		var second = secondName( arguments.target );
+		var n = 2;
+		while ( len( kind( second ) ) ) {
+			if ( isSame( arguments.source, second, there, kind( second ) ) ) {
+				// this restore was here before
+				variables.counts.same++;
+				return;
+			}
+			second = secondName( arguments.target, n );
+			n++;
+		}
+		move( arguments.source, second, "both" );
+	}
+
+	/**
+	 * The name of the backup's file next to yours: report.txt becomes report (2026-12-30).txt.
+	 *
+	 * @param path The path of your file.
+	 * @param number 2 or more when that name is taken too.
+	 *
+	 * @return The path of the second file.
+	 */
+	function secondName( path, number = 1 ) {
+		var name = listLast( arguments.path, "/" );
+		var folder = left( arguments.path, len( arguments.path ) - len( name ) );
+		var mark = " (" & variables.date & ( arguments.number > 1 ? " " & arguments.number : "" ) & ")";
+		var ending = "";
+		// .bashrc has no ending, and archive.tar.gz keeps both
+		var found = reFind( "(\.tar)?\.[A-Za-z0-9]{1,8}$", name );
+		if ( found > 1 ) {
+			ending = mid( name, found, len( name ) );
+			name = left( name, found - 1 );
+		}
+		return folder & name & mark & ending;
+	}
+
+	/**
+	 * What a path is, without following a link.
+	 *
+	 * @param path The path.
+	 *
+	 * @return f, d, l (a link), another letter for special files, or an empty string when there is nothing.
+	 */
+	private function kind( path ) {
+		var run = variables.proc.exec( [ "find", arguments.path, "-maxdepth", "0", "-printf", "%y" ], 10 );
+		return run.exitCode == 0 ? trim( run.output ) : "";
+	}
+
+	/**
+	 * The names in a folder, hidden ones too.
+	 *
+	 * @param folder The folder.
+	 *
+	 * @return An array of names.
+	 */
+	private function names( folder ) {
+		var run = variables.proc.exec( [ "find", arguments.folder, "-mindepth", "1", "-maxdepth", "1", "-printf", "%f/" ], 60 );
+		return listToArray( run.output, "/" );
+	}
+
+	/**
+	 * Tells whether two files have the same content.
+	 *
+	 * @param one A path.
+	 * @param two Another path.
+	 * @param oneKind What the first one is (see kind()).
+	 * @param twoKind What the second one is.
+	 *
+	 * @return True when they are the same.
+	 */
+	private function isSame( one, two, oneKind, twoKind ) {
+		if ( arguments.oneKind != arguments.twoKind )
+			return false;
+		if ( arguments.oneKind == "l" )
+			return variables.proc.exec( [ "readlink", "--", arguments.one ], 5 ).output == variables.proc.exec( [ "readlink", "--", arguments.two ], 5 ).output;
+		return arguments.oneKind == "f" && variables.proc.exec( [ "cmp", "-s", "--", arguments.one, arguments.two ], 600 ).exitCode == 0;
+	}
+
+	/**
+	 * Moves a file or folder and counts it.
+	 *
+	 * @param source Where it is.
+	 * @param target Where it goes.
+	 * @param count The name of the counter.
+	 * @param isReplacing True to replace what is there.
+	 *
+	 * @return Nothing.
+	 */
+	private function move( source, target, count, isReplacing = false ) {
+		var run = variables.proc.exec( [ "mv", arguments.isReplacing ? "-f" : "-n", "-T", "--", arguments.source, arguments.target ], 3600 );
+		if ( run.exitCode == 0 )
+			variables.counts[ arguments.count ]++;
+		else
+			variables.failed.append( arguments.target );
+	}
+}

@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Save and restore your whole machine**: `bxos backup machine` saves your settings, themes, wallpapers, plugins with their exact versions, the list of your apps (Flatpak too), and your passwords and keys, encrypted with one passphrase, every day, to a disk, a NAS or the cloud, or into one file. `bxos backup machine restore` brings it back on the same computer or a new one: it shows the plan, saves what you have first, goes on after a stop with `--continue`, and lists what it could not bring back.
+- **Choose what is saved of your files**: `bxos backup data folders`, `tick` and `untick`, for folders and single files, hidden ones too.
 - **Plugins**: `bxos plugins` adds widgets, panels and answers to system events from a git repository. They are written in BoxLang against BxOS's own classes and run in the scheduler service. Fixed checks and Boxy review every plugin and every update before it runs. `bxos plugins new`, `develop` and `validate` help to write one (docs/customize/plugins.md, docs/developer/plugins.md).
 - **Plugin versions**: see all versions of a plugin with their release notes, get any one of them, newer or older, and stay on it. `bxos plugins versions`, `update NAME@VERSION`, `keep` and `add owner/repository@VERSION`, and **Versions** behind the gear in the System panel.
 - **Event bus channels**: one connection to the event bus carries many named channels with fixed messages, and work runs on parallel queues.
@@ -19,4 +21,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **bxos-try, the Try guest package**: one native program (BoxLang with a small Rust I/O module, compiled by MatchBox) and bash one-shots that connect a Try BxOS machine to its host over virtio-serial ports: host settings at boot, newer-package install from the app, status report, clipboard (text, images, files), display layout, time zone, keyboard layout, battery, keep awake, sound devices, opening links and shared files, the host camera, opt-in `sudo` approval with Touch ID or Windows Hello, shared folder, SSH for one boot and root growth. It lives in `bx-os-try`, which publishes it as the `[bxos-try]` repository; the factory adds that repository to Try images and installs it.
 
 ### Changed
+- **Backups**: a backup that failed now says why. restic writes its reason to the error output, which was not read.
 - **Channels**: the bleeding-edge channel is now `snapshot` (it was `beta`) everywhere: `bxos update channel`, the installer's `--channel` and `--source`, the S3 folder `bxos/snapshot/`, and the `latest.json` key of the Try images and the ISO. `beta` is no longer accepted. The Mac package is `bxos-mac-VERSION.zip`.

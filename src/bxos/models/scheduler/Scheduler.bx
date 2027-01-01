@@ -417,6 +417,10 @@ class extends="bxos.core.BaseModel" {
 			out.append( { name: "update-check", group: "system", when: "daily 11:47", run: [ "update", "check", "--notify" ], ok_codes: [ 0, 10 ], notify: "failure", builtin: true, enabled: true } );
 		if ( arguments.backupSchedule == "hourly" || arguments.backupSchedule == "daily" )
 			out.append( { name: "backup-data", group: "backups", when: arguments.backupSchedule == "hourly" ? "hourly" : "daily 02:30", run: [ "backup", "data", "run", "--all", "--yes", "--scheduled" ], ok_codes: [ 0 ], notify: "failure", timeout: 14400, builtin: true, enabled: true } );
+		// the machine backup set up before the scheduler was installed
+		var machine = new bxos.util.JsonStore().load( variables.env.config( "backup.json" ), {} );
+		if ( isStruct( machine ) && isStruct( machine.machine ?: "" ) && len( machine.machine.place ?: "" ) && arrayFind( [ "daily", "weekly" ], machine.machine.schedule ?: "" ) )
+			out.append( machineTask() );
 		out.append( { name: "boxlang-check", group: "boxlang", when: "daily 10:13", run: [ "boxlang", "check" ], ok_codes: [ 0, 10 ], notify: "attention", builtin: true, enabled: true } );
 		out.append( { name: "plugin-updates", group: "system", when: "daily 12:17", run: [ "plugins", "update", "--check", "--notify" ], ok_codes: [ 0 ], notify: "failure", timeout: 1800, builtin: true, enabled: true } );
 		// calendars and reminders added before the scheduler was installed
@@ -428,6 +432,16 @@ class extends="bxos.core.BaseModel" {
 		if ( isStruct( rem ) && isArray( rem.reminders ?: "" ) && rem.reminders.len() )
 			out.append( reminderTask() );
 		return out;
+	}
+
+	/**
+	 * Makes the task that saves the whole machine, which `bxos backup machine` owns. It asks every hour, and the command does nothing when the last save
+	 * is new enough, so a computer that was off at night is saved soon after it starts. The command tells about a failure itself, once a day.
+	 *
+	 * @return A task struct.
+	 */
+	function machineTask() {
+		return { name: "backup-machine", group: "backups", when: "hourly", run: [ "backup", "machine", "now", "--yes", "--scheduled" ], ok_codes: [ 0 ], notify: "never", timeout: 57600, builtin: true, enabled: true };
 	}
 
 	/**

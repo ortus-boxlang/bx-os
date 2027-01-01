@@ -79,9 +79,12 @@ class extends="bxos.core.BaseModel" {
 			s.data = {};
 		var d = s.data;
 		if ( !structKeyExists( d, "include" ) )
-			d.include = [ "Projects", "code", "dev", "Documents", ".ssh", ".local/share/bxos/backups/config" ];
+			d.include = [ "Projects", "code", "dev", "Documents", "Pictures", ".ssh", ".local/share/bxos/backups/config" ];
 		if ( !structKeyExists( d, "exclude" ) )
 			d.exclude = [ "node_modules", "target", ".gradle", "__pycache__", ".venv", "venv", ".cache", ".next", "*.tmp" ];
+		// folders and files you left out of a folder that is saved, as paths under your home (FileChoices)
+		if ( !structKeyExists( d, "left_out" ) )
+			d.left_out = [];
 		if ( !structKeyExists( d, "retention" ) )
 			d.retention = { daily: 7, weekly: 4, monthly: 6 };
 		if ( !structKeyExists( d, "schedule" ) )
@@ -247,15 +250,23 @@ class extends="bxos.core.BaseModel" {
 	 * @param environment The environment variables (see envFor).
 	 * @param args The restic arguments.
 	 * @param timeout Seconds to wait (default 3600).
+	 * @param input Text for its standard input, such as a new password (default none).
 	 *
 	 * @return A struct { exitCode, output } (exit code 127 when restic could not be started).
 	 */
-	function restic( environment, args, timeout = 3600 ) {
+	function restic( environment, args, timeout = 3600, input = "" ) {
 		var rest = arguments.args;
 		var e = duplicate( arguments.environment );
 		structDelete( e, "__unmounted" );
 		try {
-			return systemExecute( "restic", rest, arguments.timeout, true, ".", "", "", true, e, false );
+			var run = len( arguments.input ) ? systemExecute( "restic", rest, arguments.timeout, true, ".", "", "", true, e, false, arguments.input ) : systemExecute( "restic", rest, arguments.timeout, true, ".", "", "", true, e, false );
+			// a stopped run has no exit code
+			if ( !isNumeric( run.exitCode ?: "" ) )
+				return { exitCode: 124, output: "it took too long" };
+			// restic says why it failed on its error stream; an answer that worked stays as it is, because it can be JSON
+			if ( run.exitCode != 0 )
+				run.output = trim( ( run.output ?: "" ) & char( 10 ) & ( run.error ?: "" ) );
+			return { exitCode: run.exitCode, output: run.output ?: "" };
 		} catch ( any x ) {
 			return { exitCode: 127, output: x.message };
 		}
@@ -494,6 +505,36 @@ class extends="bxos.core.BaseModel" {
 	}
 
 	/**
+	 * Writes a path as a restic pattern that means exactly that path: a name may have a star or a bracket in it.
+	 *
+	 * @param path The path.
+	 *
+	 * @return The pattern.
+	 */
+	function patternOf( path ) {
+		var slash = char( 92 );
+		var text = replace( arguments.path, slash, slash & slash, "all" );
+		for ( var sign in [ "*", "?", "[" ] )
+			text = replace( text, sign, slash & sign, "all" );
+		return text;
+	}
+
+	/**
+	 * The choices of what is saved, as rules.
+	 *
+	 * @param s The settings (see readAll).
+	 *
+	 * @return The FileRules. A path in your home folder is relative to it, another one starts with a slash.
+	 */
+	function rulesOf( s ) {
+		var home = variables.environ.home() & "/";
+		var include = arguments.s.data.include.map( function( path ) {
+			return left( path, len( home ) ) == home ? mid( path, len( home ) + 1, len( path ) ) : path;
+		} );
+		return new bxos.models.backup.FileRules( include, arguments.s.data.left_out );
+	}
+
+	/**
 	 * The absolute paths in the include list that exist.
 	 *
 	 * @param s The settings (see readAll).
@@ -502,7 +543,8 @@ class extends="bxos.core.BaseModel" {
 	 */
 	function sources( s ) {
 		var out = [];
-		for ( var i in arguments.s.data.include ) {
+		// one that is inside another one comes with it
+		for ( var i in rulesOf( arguments.s ).roots() ) {
 			var abs = left( i, 1 ) == "/" ? i : variables.environ.home() & "/" & i;
 			if ( fileExists( abs ) || directoryExists( abs ) )
 				out.append( abs );
@@ -532,6 +574,11 @@ class extends="bxos.core.BaseModel" {
 		if ( !src.len() )
 			return variables.out.fail( "precondition", "nothing to back up: none of " & s.data.include.toList( ", " ) & " exists (bxos backup data include add PATH)" );
 		var argv = [ "backup", "--tag", "bxos", "--exclude-caches", "--one-file-system" ];
+		// the last pattern that fits wins, so what is skipped everywhere comes after the choices
+		for ( var step in rulesOf( s ).steps() ) {
+			argv.append( "--exclude" );
+			argv.append( ( step.kind == "back" ? "!" : "" ) & patternOf( variables.environ.home() & "/" & step.path ) & ( step.kind == "inside" ? "/*" : "" ) );
+		}
 		for ( var x in s.data.exclude ) {
 			argv.append( "--exclude" );
 			argv.append( x );
@@ -546,7 +593,7 @@ class extends="bxos.core.BaseModel" {
 			return variables.out.fail( "precondition", "the NAS share is not mounted (bxos nas mount " & pt.target.nas & " " & pt.target.share & " --yes)" );
 		if ( !len( environment.RESTIC_PASSWORD ) )
 			return variables.out.fail( "precondition", "this target is not initialized (bxos backup data init " & pt.name & " --yes)" );
-		var r = restic( environment, argv );
+		var r = restic( environment, argv, 43200 );
 		markRun( pt.name, r.exitCode == 0 );
 		if ( r.exitCode != 0 ) {
 			if ( arguments.scheduled )
@@ -647,7 +694,7 @@ class extends="bxos.core.BaseModel" {
 		var pt = pickTarget( s, arguments.target );
 		if ( structKeyExists( pt, "error" ) )
 			return variables.out.fail( "precondition", pt.error );
-		var r = restic( envFor( pt.name, pt.target ), [ "snapshots", "--json" ], 300 );
+		var r = restic( envFor( pt.name, pt.target ), [ "snapshots", "--tag", "bxos", "--json" ], 300 );
 		if ( r.exitCode != 0 )
 			return variables.out.say( "failed", { error: trim( r.output ) }, false, [ "error: " & trim( r.output ) ] );
 		var snaps = [];
@@ -694,6 +741,9 @@ class extends="bxos.core.BaseModel" {
 		if ( structKeyExists( pt, "error" ) )
 			return variables.out.fail( "precondition", pt.error );
 		var argv = [ "ls", "--json", arguments.id ];
+		// the newest one of your files, not of the whole machine, which may be in the same place
+		if ( arguments.id == "latest" )
+			argv = [ "ls", "--json", "--tag", "bxos", "latest" ];
 		if ( len( arguments.path ) ) {
 			if ( left( arguments.path, 1 ) != "/" || find( "..", arguments.path ) > 0 )
 				return variables.out.fail( "usage", "PATH is absolute, as it was when backed up" );
@@ -752,6 +802,8 @@ class extends="bxos.core.BaseModel" {
 		if ( structKeyExists( pt, "error" ) )
 			return variables.out.fail( "precondition", pt.error );
 		var argv = [ "restore", arguments.id, "--target", destination ];
+		if ( arguments.id == "latest" )
+			argv = [ "restore", "latest", "--tag", "bxos", "--target", destination ];
 		if ( len( arguments.include ) ) {
 			if ( left( arguments.include, 1 ) != "/" || find( "..", arguments.include ) > 0 )
 				return variables.out.fail( "usage", "--include is an absolute path as it was backed up" );
@@ -811,7 +863,7 @@ class extends="bxos.core.BaseModel" {
 		if ( structKeyExists( pt, "error" ) )
 			return variables.out.fail( "precondition", pt.error );
 		var rt = s.data.retention;
-		var argv = [ "forget", "--tag", "bxos", "--keep-daily", rt.daily & "", "--keep-weekly", rt.weekly & "", "--keep-monthly", rt.monthly & "", "--prune" ];
+		var argv = [ "forget", "--tag", "bxos", "--tag", "bxos-machine", "--keep-daily", rt.daily & "", "--keep-weekly", rt.weekly & "", "--keep-monthly", rt.monthly & "", "--prune" ];
 		var p = confirmPlan( "apply the retention to " & pt.name & ": keep " & rt.daily & " daily, " & rt.weekly & " weekly, " & rt.monthly & " monthly, and delete the older backups for good", [ "restic forget --prune" ], arguments.yes, arguments.dry, { target: pt.name, retention: rt } );
 		if ( !p.done )
 			return p.result;

@@ -1,0 +1,862 @@
+/**
+ * Brings a saved machine back, on the same computer or on a new one: the logic of `bxos backup machine restore`.
+ * It shows the plan, saves what is here now, and then does one step after the other: settings, themes, wallpapers, keys, apps, plugins, your files.
+ * Every step is written down in ~/.local/state/bxos/machine-restore/state.json, so a restore that was stopped goes on with --continue, and a screen can
+ * show how far it is. What cannot come back is listed with the reason, and never stops the rest.
+ * Works with BackupMachine and MachinePlace (the place), MachineParts, MachineApps, MachinePlugins, FileMerge and BackupConfig (the undo).
+ */
+class extends="bxos.core.BaseModel" {
+
+	/**
+	 * Creates the model.
+	 *
+	 * @param runner A command runner for tests (default: run real programs).
+	 *
+	 * @return The model.
+	 */
+	function init( runner = "" ) {
+		variables.runner = arguments.runner;
+		variables.environ = new bxos.util.Env();
+		variables.proc = new bxos.util.Proc( arguments.runner );
+		variables.parts = new bxos.models.backup.MachineParts();
+		variables.places = new bxos.models.backup.MachinePlace( arguments.runner );
+		variables.home = variables.environ.home();
+		variables.tell = "";
+		variables.opened = "";
+		variables.passphraseFile = "";
+		// a save must not read the settings while they come back, and two restores share a folder
+		variables.lock = new bxos.util.RunLock( "machine-backup", arguments.runner );
+		return this;
+	}
+
+	/**
+	 * Gives a function that gets a line of progress while the restore runs.
+	 *
+	 * @param listener The function, with one argument: the line.
+	 *
+	 * @return Nothing.
+	 */
+	function onProgress( listener ) {
+		variables.tell = arguments.listener;
+	}
+
+	/**
+	 * Passes a line of progress on.
+	 *
+	 * @param line The line.
+	 *
+	 * @return Nothing.
+	 */
+	private function progress( line ) {
+		if ( isSimpleValue( variables.tell ) )
+			return;
+		var listener = variables.tell;
+		listener( arguments.line );
+	}
+
+	/**
+	 * A folder or file of this restore.
+	 *
+	 * @param name Its name; empty for the folder itself.
+	 *
+	 * @return The path.
+	 */
+	private function own( name = "" ) {
+		return variables.environ.state( "machine-restore" ) & ( len( arguments.name ) ? "/" & arguments.name : "" );
+	}
+
+	/**
+	 * Reads how far the last restore is.
+	 *
+	 * @return The state, or an empty struct when there was none.
+	 */
+	private function load() {
+		var found = new bxos.util.JsonStore().load( own( "state.json" ), {} );
+		return isStruct( found ) && isArray( found.steps ?: "" ) ? found : {};
+	}
+
+	/**
+	 * Writes how far the restore is. The file is replaced in one go, so a screen never reads half of it.
+	 *
+	 * @param state The state.
+	 *
+	 * @return Nothing.
+	 */
+	private function write( state ) {
+		directoryCreate( own(), true, true );
+		fileWrite( own( "state.json.new" ), jsonSerialize( arguments.state ) );
+		variables.proc.exec( [ "mv", "-f", own( "state.json.new" ), own( "state.json" ) ], 10 );
+	}
+
+	/**
+	 * The last restore, for `backup machine` and the screens.
+	 *
+	 * @return { known, unfinished, id, computer, started, undo, steps: [ { id, label, status, text, left } ] }.
+	 */
+	function summary() {
+		var state = load();
+		if ( structIsEmpty( state ) )
+			return { "known": false, "unfinished": false, "steps": [] };
+		return { "known": true, "unfinished": isOpen( state ), "id": state.id, "computer": state.computer, "started": state.started, "undo": state.undo, "steps": state.steps };
+	}
+
+	/**
+	 * Tells whether a step is still to do.
+	 *
+	 * @param state The state.
+	 *
+	 * @return True when one is not done.
+	 */
+	private function isOpen( state ) {
+		for ( var step in arguments.state.steps )
+			if ( step.status != "done" )
+				return true;
+		return false;
+	}
+
+	/**
+	 * Brings a saved machine back, for `backup machine restore`.
+	 *
+	 * @param options { id, from, only, files, existing, passphraseFile, isContinued, yes, dry }: only is a list of parts with commas, files is true to copy
+	 *   your files too, existing is both, replace or skip for a file that is here already.
+	 *
+	 * @return The result: the plan, or what came back and what did not.
+	 */
+	function restore( options ) {
+		var missing = new bxos.models.backup.BackupData( variables.runner ).needRestic();
+		if ( structCount( missing ) )
+			return missing;
+		variables.passphraseFile = arguments.options.passphraseFile;
+		if ( arguments.options.isContinued )
+			return goOn( arguments.options );
+		if ( !arrayFind( [ "both", "replace", "skip" ], arguments.options.existing ) )
+			usageError( "--existing is both, replace or skip" );
+		var only = len( arguments.options.only ) ? variables.parts.read( arguments.options.only, "only" ) : [];
+		var machine = new bxos.models.backup.BackupMachine( variables.runner );
+		variables.opened = machine.open( arguments.options.from, arguments.options.passphraseFile );
+		try {
+			var row = variables.places.choose( variables.places.snapshots( variables.opened.environment ), arguments.options.id );
+			var about = variables.places.about( variables.opened.environment, row );
+			var saved = about.parts ?: [];
+			var chosen = variables.parts.ids().filter( function( id ) {
+				return arrayFind( saved, id ) && ( !only.len() || arrayFind( only, id ) );
+			} );
+			var withFiles = arguments.options.files || arrayFind( only, "files" ) > 0;
+			if ( withFiles )
+				chosen.append( "files" );
+			if ( !chosen.len() )
+				return fail( "precondition", "that backup has none of these parts. It has " & saved.toList( ", " ) );
+			var facts = describe( row, about, chosen );
+			if ( !arguments.options.yes || arguments.options.dry )
+				return plan( "bring back " & row.computer & " as it was on " & replace( row.time, "T", " " ), facts, arguments.options.dry, planLines( facts, chosen, withFiles, arguments.options.existing ) );
+			if ( variables.proc.isRoot() )
+				return fail( "precondition", "run this as yourself, not as root" );
+			var state = { "id": row.id, "from": arguments.options.from, "computer": row.computer, "time": row.time, "started": new bxos.util.Clock().iso( new bxos.util.Clock().nowEpoch() ), "undo": "", "existing": arguments.options.existing, "row": row, "about": about, "isReady": false, "steps": [] };
+			for ( var id in chosen )
+				state.steps.append( { "id": id, "label": variables.parts.label( id ), "status": "waiting", "text": "", "left": [] } );
+			if ( arrayFind( chosen, "settings" ) || arrayFind( chosen, "themes" ) )
+				state.steps.append( { "id": "apply", "label": "Turning everything on", "status": "waiting", "text": "", "left": [] } );
+			return run( state );
+		} finally {
+			machine.close( variables.opened );
+		}
+	}
+
+	/**
+	 * Goes on with a restore that was stopped, or tries the steps again that did not work.
+	 *
+	 * @param options The options of restore().
+	 *
+	 * @return The result.
+	 */
+	private function goOn( options ) {
+		var state = load();
+		if ( structIsEmpty( state ) || !isOpen( state ) )
+			return fail( "precondition", "there is no restore to go on with" );
+		if ( !arguments.options.yes || arguments.options.dry ) {
+			var lines = [];
+			for ( var step in state.steps )
+				lines.append( ( step.status == "done" ? "  done   " : "  to do  " ) & step.label );
+			return plan( "go on bringing back " & state.computer, summary(), arguments.options.dry, lines );
+		}
+		if ( variables.proc.isRoot() )
+			return fail( "precondition", "run this as yourself, not as root" );
+		try {
+			return run( state );
+		} finally {
+			if ( !isSimpleValue( variables.opened ) )
+				new bxos.models.backup.BackupMachine( variables.runner ).close( variables.opened );
+		}
+	}
+
+	/**
+	 * What a restore would bring back.
+	 *
+	 * @param row The chosen backup.
+	 * @param about The content of its machine.json.
+	 * @param chosen The ids of the parts.
+	 *
+	 * @return { id, time, computer, distribution, parts, apps, plugins, keys, never }: apps and plugins are the ones that are missing here.
+	 */
+	private function describe( row, about, chosen ) {
+		var facts = { "id": arguments.row.id, "time": arguments.row.time, "computer": arguments.row.computer, "distribution": arguments.about.distribution ?: "", "parts": arguments.chosen, "keys": val( arguments.about.keys ?: 0 ), "apps": {}, "plugins": [], "never": variables.parts.never() };
+		if ( arrayFind( arguments.chosen, "apps" ) )
+			facts.apps = new bxos.models.backup.MachineApps( variables.runner ).missing( arguments.about.apps );
+		if ( arrayFind( arguments.chosen, "plugins" ) )
+			facts.plugins = new bxos.models.backup.MachinePlugins( variables.runner ).missing( arguments.about.plugins ?: [] );
+		return facts;
+	}
+
+	/**
+	 * The plan for people.
+	 *
+	 * @param facts The answer of describe().
+	 * @param chosen The ids of the parts.
+	 * @param withFiles True when your files come back too.
+	 * @param existing What happens to a file that is here already.
+	 *
+	 * @return An array of lines.
+	 */
+	private function planLines( facts, chosen, withFiles, existing ) {
+		var lines = [];
+		for ( var id in arguments.chosen ) {
+			var line = "  " & variables.parts.label( id );
+			if ( id == "apps" ) {
+				var apps = arguments.facts.apps;
+				var count = apps.packages.len() + apps.foreign.len() + apps.flatpaks.len() + apps.catalog.len();
+				line &= ": " & ( count ? count & " to install" : "all here already" );
+				if ( apps.foreign.len() )
+					line &= ", " & apps.foreign.len() & " of them built from the AUR";
+				if ( apps.hardware.len() )
+					line &= ". Left out, they belong to the other computer: " & apps.hardware.toList( " " );
+				if ( apps.other.len() )
+					line &= ". " & apps.other.len() & " have another name on this distribution and are listed for you";
+			} else if ( id == "plugins" )
+				line &= ": " & (
+					arguments.facts.plugins.len()
+						? arguments.facts.plugins.map( function( row ) {
+							return row.name & ( len( row.version ?: "" ) ? " " & row.version : "" );
+						} ).toList( ", " ) & ". They are downloaded and reviewed again"
+						: "all here already"
+				);
+			else if ( id == "keys" )
+				line &= ": " & arguments.facts.keys & ". One that has another value here stays as it is";
+			else if ( id == "files" )
+				line &= ". A file that is here already: " & ( arguments.existing == "both" ? "both are kept, the one from the backup gets its date in the name" : ( arguments.existing == "replace" ? "the one from the backup replaces it" : "it stays, and the one from the backup is left out" ) );
+			lines.append( line );
+		}
+		if ( !arguments.withFiles )
+			lines.append( "  Not your files. Add them with --files" );
+		lines.append( "  Never: " & arguments.facts.never.toList( ", " ) & "." );
+		lines.append( "  The settings you have now are saved first, so you can go back to them. Apps that were installed stay." );
+		return lines;
+	}
+
+	// ---- the steps ----
+	/**
+	 * Does every step that is not done, and reports.
+	 *
+	 * @param state The state.
+	 *
+	 * @return The result.
+	 */
+	private function run( state ) {
+		if ( !variables.lock.take() )
+			return fail( "precondition", "another save or restore of this machine is running" );
+		try {
+			return runSteps( arguments.state );
+		} finally {
+			variables.lock.free();
+		}
+	}
+
+	/**
+	 * Does every step that is not done. The caller holds the lock.
+	 *
+	 * @param state The state.
+	 *
+	 * @return The result.
+	 */
+	private function runSteps( state ) {
+		if ( !( arguments.state.isReady ?: false ) ) {
+			progress( "Reading the backup" );
+			write( arguments.state );
+			prepare( arguments.state );
+			arguments.state.isReady = true;
+			write( arguments.state );
+		}
+		for ( var step in arguments.state.steps ) {
+			if ( step.status == "done" )
+				continue;
+			progress( step.label );
+			step.status = "running";
+			step.left = [];
+			write( arguments.state );
+			try {
+				var answer = doStep( step.id, arguments.state );
+				step.text = answer.text;
+				step.left = answer.left;
+				// what did not work is tried again with --continue. What cannot come back, such as an app that is gone, is only listed
+				step.status = canRetry( answer.left ) ? "failed" : "done";
+			} catch ( any e ) {
+				step.status = "failed";
+				step.text = e.message;
+			}
+			write( arguments.state );
+		}
+		// what is left to do needs the copy; without it there is nothing to go on with
+		if ( !isOpen( arguments.state ) )
+			variables.proc.exec( [ "rm", "-rf", "--", own( "work" ) ], 300 );
+		return report( arguments.state );
+	}
+
+	/**
+	 * Tells whether something in the list could work at another try.
+	 *
+	 * @param left What did not come back: [ { name, why, retry } ].
+	 *
+	 * @return True when one of them has retry.
+	 */
+	private function canRetry( left ) {
+		for ( var one in arguments.left )
+			if ( one.retry ?: false )
+				return true;
+		return false;
+	}
+
+	/**
+	 * Does one step.
+	 *
+	 * @param id The step: a part, or apply.
+	 * @param state The state.
+	 *
+	 * @return { text, left: [ { name, why, retry } ] }: retry is true when another try can help.
+	 */
+	private function doStep( id, state ) {
+		var about = arguments.state.about;
+		// this runs inside another class, where the functions of this one are not known
+		var listener = variables.tell;
+		var line = function( text ) {
+			if ( !isSimpleValue( listener ) )
+				listener( "  " & text );
+		};
+		switch ( arguments.id ) {
+			case "settings":
+				return settings( arguments.state );
+			case "themes":
+
+			case "wallpapers":
+				return { text: "", left: copyPart( arguments.id, about ) };
+			case "keys":
+				return keys( arguments.state );
+			case "apps":
+				var installer = new bxos.models.backup.MachineApps( variables.runner );
+				var wanted = installer.missing( about.apps );
+				var apps = installer.install( wanted, line );
+				return { text: apps.installed & " installed" & ( wanted.hardware.len() ? "; " & wanted.hardware.len() & " belong to the other computer and were left out" : "" ), left: apps.left };
+			case "plugins":
+				var left = copyPart( "plugins", about );
+				var helper = new bxos.models.backup.MachinePlugins( variables.runner );
+				var plugins = helper.install( helper.missing( about.plugins ?: [] ), line );
+				for ( var one in plugins.left )
+					left.append( one );
+				return { text: plugins.installed & " installed", left: left };
+			case "files":
+				return files( arguments.state );
+			default:
+				return apply();
+		}
+	}
+
+	/**
+	 * Takes the files of the chosen parts out of the backup, sorts them by part, and saves what they are going to replace.
+	 *
+	 * @param state The state. Its undo gets the id of the config snapshot.
+	 *
+	 * @return Nothing. Throws when the backup cannot be read.
+	 */
+	private function prepare( state ) {
+		var about = arguments.state.about;
+		var chosen = {};
+		for ( var step in arguments.state.steps )
+			chosen[ step.id ] = true;
+		var work = own( "work" );
+		variables.proc.exec( [ "rm", "-rf", "--", work ], 300 );
+		variables.proc.exec( [ "sh", "-c", "umask 077; mkdir -p ""$1/all"" ""$1/parts""", "sh", work ], 10 );
+		var wanted = pathsOf( about, chosen );
+		if ( wanted.len() ) {
+			var data = new bxos.models.backup.BackupData( variables.runner );
+			var argv = [ "restore", arguments.state.row.id, "--target", work & "/all" ];
+			for ( var path in wanted ) {
+				argv.append( "--include" );
+				argv.append( data.patternOf( path ) );
+			}
+			if ( structKeyExists( chosen, "settings" ) ) {
+				argv.append( "--include" );
+				argv.append( data.patternOf( arguments.state.row.notes & "/desktop.dconf" ) );
+			}
+			var run = data.restic( place( arguments.state ).environment, argv, 14400 );
+			// a file that is damaged or missing must not replace a good one, so nothing is copied from half a backup
+			if ( run.exitCode != 0 )
+				throw( message = "could not read the whole backup, so nothing was changed: " & variables.proc.why( run ) );
+			sortParts( arguments.state, work, chosen );
+			var changed = [];
+			for ( var part in [ "settings", "themes", "wallpapers", "plugins" ] )
+				if ( structKeyExists( chosen, part ) )
+					for ( var file in changedFiles( work & "/parts/" & part ) )
+						changed.append( file );
+			var safety = new bxos.models.backup.BackupConfig( variables.runner ).take( "before bringing back " & arguments.state.computer, false, changed );
+			if ( safety.code != 0 )
+				throw( message = "could not save the settings you have now, so nothing was changed: " & safety.error );
+			arguments.state.undo = safety.id;
+		}
+	}
+
+	/**
+	 * The open place of this restore. After a stop it is opened again.
+	 *
+	 * @param state The state.
+	 *
+	 * @return The answer of BackupMachine.open().
+	 */
+	private function place( state ) {
+		if ( isSimpleValue( variables.opened ) )
+			variables.opened = new bxos.models.backup.BackupMachine( variables.runner ).open( arguments.state.from, variables.passphraseFile );
+		return variables.opened;
+	}
+
+	/**
+	 * The saved paths of the chosen parts.
+	 *
+	 * @param about The content of machine.json.
+	 * @param chosen The ids of the steps, as a set.
+	 *
+	 * @return An array of absolute paths, as they were on the other computer.
+	 */
+	private function pathsOf( about, chosen ) {
+		var wanted = [];
+		for ( var part in [ "themes", "wallpapers", "plugins" ] )
+			if ( structKeyExists( arguments.chosen, part ) )
+				for ( var path in specialPaths( part, arguments.about ) )
+					wanted.append( arguments.about.home & "/" & path );
+		if ( structKeyExists( arguments.chosen, "settings" ) )
+			for ( var folder in arguments.about.folders )
+				if ( !isSpecial( folder, arguments.about ) )
+					wanted.append( folder );
+		return wanted;
+	}
+
+	/**
+	 * The paths of a part that is not the settings.
+	 *
+	 * @param part themes, wallpapers or plugins.
+	 * @param about The content of machine.json.
+	 *
+	 * @return An array of paths under your home.
+	 */
+	private function specialPaths( part, about ) {
+		if ( arguments.part == "themes" )
+			return variables.parts.themes();
+		if ( arguments.part == "wallpapers" )
+			return variables.parts.wallpapers();
+		var paths = variables.parts.plugins();
+		for ( var folder in new bxos.models.backup.MachinePlugins( variables.runner ).ownFolders( arguments.about.plugins ?: [] ) )
+			if ( !find( "..", folder ) )
+				paths.append( folder );
+		return paths;
+	}
+
+	/**
+	 * Tells whether a saved folder belongs to another part than the settings.
+	 *
+	 * @param path The absolute path on the other computer.
+	 * @param about The content of machine.json.
+	 *
+	 * @return True when it does.
+	 */
+	private function isSpecial( path, about ) {
+		for ( var part in [ "themes", "wallpapers", "plugins" ] )
+			for ( var special in specialPaths( part, arguments.about ) )
+				if ( arguments.path == arguments.about.home & "/" & special )
+					return true;
+		return false;
+	}
+
+	/**
+	 * Sorts the files that came out of the backup into one folder per part, and takes out what must not be copied as it is.
+	 *
+	 * @param state The state.
+	 * @param work The working folder.
+	 * @param chosen The ids of the steps, as a set.
+	 *
+	 * @return Nothing.
+	 */
+	private function sortParts( state, work, chosen ) {
+		var about = arguments.state.about;
+		var from = arguments.work & "/all" & about.home;
+		for ( var part in [ "themes", "wallpapers", "plugins" ] )
+			for ( var path in specialPaths( part, about ) ) {
+				if ( !fileExists( from & "/" & path ) && !directoryExists( from & "/" & path ) )
+					continue;
+				// some of them are inside the settings folder; without their part they are not wanted
+				if ( structKeyExists( arguments.chosen, part ) )
+					shift( from & "/" & path, arguments.work & "/parts/" & part & "/" & path );
+				else
+					variables.proc.exec( [ "rm", "-rf", "--", from & "/" & path ], 60 );
+			}
+		if ( structKeyExists( arguments.chosen, "settings" ) && directoryExists( from ) ) {
+			shift( from, arguments.work & "/parts/settings" );
+			var configuration = arguments.work & "/parts/settings/.config/bxos";
+			// the plugins step writes this list again, for the plugins that really are here
+			variables.proc.exec( [ "rm", "-f", "--", configuration & "/plugins.json" ], 5 );
+			for ( var own in variables.parts.ofThisComputer() )
+				variables.proc.exec( [ "rm", "-f", "--", arguments.work & "/parts/settings/" & own ], 5 );
+			if ( fileExists( configuration & "/backup.json" ) )
+				shift( configuration & "/backup.json", arguments.work & "/backup.json" );
+			keepBackend( configuration );
+			if ( fileExists( arguments.work & "/all" & arguments.state.row.notes & "/desktop.dconf" ) )
+				shift( arguments.work & "/all" & arguments.state.row.notes & "/desktop.dconf", arguments.work & "/desktop.dconf" );
+		}
+		variables.proc.exec( [ "rm", "-rf", "--", arguments.work & "/all" ], 300 );
+		if ( about.home != variables.home )
+			for ( var moved in [ arguments.work & "/parts", arguments.work & "/desktop.dconf", arguments.work & "/backup.json" ] )
+				moveHome( moved, about.home );
+	}
+
+	/**
+	 * Keeps how this computer stores its keys: the other one may have had a keyring where this one has private files.
+	 *
+	 * @param configuration The BxOS configuration folder from the backup.
+	 *
+	 * @return Nothing.
+	 */
+	private function keepBackend( configuration ) {
+		var secrets = new bxos.models.secrets.Secrets();
+		var file = arguments.configuration & "/" & listLast( secrets.settingsFile(), "/" );
+		var saved = new bxos.util.JsonStore().load( file, {} );
+		if ( !isStruct( saved ) || structIsEmpty( saved ) )
+			return;
+		saved.backend = secrets.readSettings().backend;
+		fileWrite( file, jsonSerialize( saved ) );
+	}
+
+	/**
+	 * Moves a file or folder inside the working folder.
+	 *
+	 * @param source Where it is.
+	 * @param target Where it goes.
+	 *
+	 * @return Nothing.
+	 */
+	private function shift( source, target ) {
+		directoryCreate( getDirectoryFromPath( arguments.target ), true, true );
+		variables.proc.exec( [ "mv", "-T", "--", arguments.source, arguments.target ], 300 );
+	}
+
+	/**
+	 * Writes your new home folder in text files where the old one was named, when your user name was another one.
+	 *
+	 * @param path A file or folder in the working folder.
+	 * @param old The old home folder.
+	 *
+	 * @return Nothing.
+	 */
+	private function moveHome( path, old ) {
+		if ( !fileExists( arguments.path ) && !directoryExists( arguments.path ) )
+			return;
+		var found = variables.proc.exec( [ "grep", "-rIlF", "--null", "-e", arguments.old, "--", arguments.path ], 300 );
+		for ( var file in listToArray( found.output & "", char( 0 ) ) ) {
+			if ( !fileExists( file ) )
+				continue;
+			var text = fileRead( file );
+			var changed = replace( text, arguments.old & "/", variables.home & "/", "all" );
+			for ( var ending in [ """", char( 39 ), char( 10 ) ] )
+				changed = replace( changed, arguments.old & ending, variables.home & ending, "all" );
+			if ( compare( text, changed ) != 0 )
+				fileWrite( file, changed );
+		}
+		// a link that points into the old home points to the same place in the new one; it is changed itself, not what it points to
+		var links = variables.proc.exec( [ "find", arguments.path, "-type", "l", "-printf", "%p" & char( 9 ) & "%l" & char( 10 ) ], 120 );
+		for ( var line in listToArray( links.output & "", char( 10 ) ) ) {
+			var target = listRest( line, char( 9 ) );
+			if ( target == arguments.old || left( target, len( arguments.old ) + 1 ) == arguments.old & "/" )
+				variables.proc.exec( [ "ln", "-sfn", "--", variables.home & mid( target, len( arguments.old ) + 1, len( target ) ), listFirst( line, char( 9 ) ) ], 5 );
+		}
+	}
+
+	/**
+	 * The files of a part that are here with other content, so the undo must have them.
+	 *
+	 * @param folder The folder of the part.
+	 *
+	 * @return An array of paths under your home.
+	 */
+	private function changedFiles( folder ) {
+		var changed = [];
+		if ( !directoryExists( arguments.folder ) )
+			return changed;
+		var run = variables.proc.exec( [ "find", arguments.folder, "-type", "f", "-printf", "%P" & char( 10 ) ], 120 );
+		for ( var file in listToArray( run.output & "", char( 10 ) ) )
+			if ( fileExists( variables.home & "/" & file ) && variables.proc.exec( [ "cmp", "-s", "--", arguments.folder & "/" & file, variables.home & "/" & file ], 60 ).exitCode != 0 )
+				changed.append( file );
+		return changed;
+	}
+
+	/**
+	 * Copies the files of a part to your home.
+	 *
+	 * @param part The part.
+	 * @param about The content of machine.json.
+	 *
+	 * @return What could not be copied: [ { name, why } ].
+	 */
+	private function copyPart( part, about ) {
+		var missed = [];
+		var from = own( "work/parts/" & arguments.part );
+		var paths = arguments.part == "settings" ? [] : specialPaths( arguments.part, arguments.about );
+		if ( arguments.part == "settings" )
+			for ( var folder in arguments.about.folders )
+				if ( !isSpecial( folder, arguments.about ) && left( folder, len( arguments.about.home ) + 1 ) == arguments.about.home & "/" )
+					paths.append( mid( folder, len( arguments.about.home ) + 2, len( folder ) ) );
+		for ( var path in paths ) {
+			if ( variables.proc.exec( [ "sh", "-c", "[ -e ""$1"" ] || [ -L ""$1"" ]", "sh", from & "/" & path ], 5 ).exitCode != 0 )
+				continue;
+			directoryCreate( getDirectoryFromPath( variables.home & "/" & path ), true, true );
+			var run = variables.proc.exec( [ "cp", "-a", "--remove-destination", "-T", "--", from & "/" & path, variables.home & "/" & path ], 1800 );
+			if ( run.exitCode != 0 )
+				missed.append( { "name": "~/" & path, "why": variables.proc.why( run ), "retry": true } );
+		}
+		return missed;
+	}
+
+	/**
+	 * Brings the settings back: the files, the settings of GTK apps and the list of backup places.
+	 *
+	 * @param state The state.
+	 *
+	 * @return { text, left }.
+	 */
+	private function settings( state ) {
+		var left = copyPart( "settings", arguments.state.about );
+		if ( fileExists( own( "work/desktop.dconf" ) ) ) {
+			var run = variables.proc.has( "dconf" ) ? variables.proc.exec( [ "sh", "-c", "dconf load / < ""$1""", "sh", own( "work/desktop.dconf" ) ], 30 ) : { exitCode: 1, output: "dconf is not installed" };
+			if ( run.exitCode != 0 )
+				left.append( { "name": "The settings of GTK apps", "why": variables.proc.why( run ), "retry": variables.proc.has( "dconf" ) } );
+		}
+		if ( fileExists( own( "work/backup.json" ) ) )
+			joinPlaces( new bxos.util.JsonStore().load( own( "work/backup.json" ), {} ) );
+		return { text: "", left: left };
+	}
+
+	/**
+	 * Takes over the backup settings of the other computer, without losing the places this one has.
+	 *
+	 * @param saved The saved backup.json.
+	 *
+	 * @return Nothing.
+	 */
+	private function joinPlaces( saved ) {
+		if ( !isStruct( arguments.saved ) || structIsEmpty( arguments.saved ) )
+			return;
+		var data = new bxos.models.backup.BackupData( variables.runner );
+		var now = data.readAll();
+		var joined = arguments.saved;
+		if ( !isStruct( joined.targets ?: "" ) )
+			joined.targets = {};
+		for ( var name in now.targets )
+			joined.targets[ name ] = now.targets[ name ];
+		// nothing was saved from this computer yet
+		if ( isStruct( joined.machine ?: "" ) )
+			joined.machine.run = {};
+		data.writeAll( joined );
+	}
+
+	/**
+	 * Brings the passwords and keys back. They go from the backup into the keyring and are never written to a file on the way.
+	 *
+	 * @param state The state.
+	 *
+	 * @return { text, left }.
+	 */
+	private function keys( state ) {
+		if ( val( arguments.state.about.keys ?: 0 ) == 0 )
+			return { text: "there were none", left: [] };
+		var text = variables.places.note( place( arguments.state ).environment, arguments.state.row, "keys.env" );
+		if ( !len( text ) )
+			throw( message = "could not read them from the backup" );
+		var answer = new bxos.models.secrets.Secrets().importText( text );
+		var left = answer.failed.map( function( row ) {
+			return { "name": row.name, "why": row.why, "retry": true };
+		} );
+		for ( var name in answer.kept )
+			left.append( { "name": name, "why": "it has another value here, which was kept" } );
+		return { text: answer.added & " stored", left: left };
+	}
+
+	/**
+	 * Copies your files back, one folder after the other, so the disk needs little extra room.
+	 *
+	 * @param state The state.
+	 *
+	 * @return { text, left }.
+	 */
+	private function files( state ) {
+		var environment = place( arguments.state ).environment;
+		var about = arguments.state.about;
+		var row = newestFiles( variables.places.snapshots( environment, "bxos" ), arguments.state );
+		if ( structIsEmpty( row ) )
+			return { text: "", left: [ { "name": "Your files", "why": "there are none of " & arguments.state.computer & " in this place" } ] };
+		var data = new bxos.models.backup.BackupData( variables.runner );
+		var merge = new bxos.models.backup.FileMerge( arguments.state.existing, left( row.time, 10 ), variables.runner );
+		var missed = [];
+		for ( var path in row.paths ) {
+			if ( left( path, len( about.home ) + 1 ) != about.home & "/" ) {
+				missed.append( { "name": path, "why": "it is not in your home folder. Get it with: bxos backup data restore " & row.id & " --to=FOLDER --include=" & path } );
+				continue;
+			}
+			var name = mid( path, len( about.home ) + 2, len( path ) );
+			progress( "  " & name );
+			var work = own( "files" );
+			variables.proc.exec( [ "rm", "-rf", "--", work ], 600 );
+			variables.proc.exec( [ "sh", "-c", "umask 077; mkdir -p ""$1""", "sh", work ], 10 );
+			var run = data.restic( environment, [ "restore", row.id, "--target", work, "--include", data.patternOf( path ) ], 43200 );
+			if ( run.exitCode != 0 ) {
+				var broken = dropBroken( run.output, work );
+				if ( !broken.len() ) {
+					missed.append( { "name": "~/" & name, "why": variables.proc.why( run ), "retry": true } );
+					continue;
+				}
+				for ( var file in broken )
+					missed.append( { "name": file, "why": "the backup of it cannot be read", "retry": true } );
+			}
+			merge.put( work & path, variables.home & "/" & name );
+			variables.proc.exec( [ "rm", "-rf", "--", work ], 600 );
+		}
+		var done = merge.result();
+		for ( var failed in done.failed )
+			missed.append( { "name": failed, "why": "it could not be written", "retry": true } );
+		var words = [ done.added & " new" ];
+		if ( done.same )
+			words.append( done.same & " the same" );
+		if ( done.both )
+			words.append( done.both & " next to yours, with the date in the name" );
+		if ( done.replaced )
+			words.append( done.replaced & " replaced" );
+		if ( done.skipped )
+			words.append( done.skipped & " left out because you have another one" );
+		return { text: words.toList( ", " ), left: missed };
+	}
+
+	/**
+	 * Takes the files that restic could not read out of a folder it restored: they may be there in part, and must not look like good ones.
+	 *
+	 * @param output What restic said.
+	 * @param work The folder it restored to.
+	 *
+	 * @return The paths of those files. Empty when restic did not name every one, and then nothing of the folder can be trusted.
+	 */
+	private function dropBroken( output, work ) {
+		var paths = [];
+		var count = 0;
+		var total = -1;
+		for ( var line in listToArray( arguments.output, char( 10 ) ) ) {
+			var found = reFind( "There were [0-9]+ errors", line );
+			if ( found )
+				total = val( mid( line, found + 11, 12 ) );
+			if ( left( line, 19 ) != "ignoring error for " )
+				continue;
+			count++;
+			var path = mid( line, 20, len( line ) );
+			var ending = find( ": ", path );
+			if ( left( path, 1 ) != "/" || find( "/../", path ) || !ending )
+				return [];
+			// a name can have a colon too. When such a longer name is there, it is not clear which file is meant
+			for ( var longer = find( ": ", path, ending + 1 ); longer; longer = find( ": ", path, longer + 1 ) )
+				if ( fileExists( arguments.work & left( path, longer - 1 ) ) )
+					return [];
+			path = left( path, ending - 1 );
+			if ( !arrayFind( paths, path ) )
+				paths.append( path );
+		}
+		if ( !count || count != total )
+			return [];
+		for ( var one in paths )
+			variables.proc.exec( [ "rm", "-rf", "--", arguments.work & one ], 60 );
+		return paths;
+	}
+
+	/**
+	 * The save of your files that belongs to a save of the machine.
+	 *
+	 * @param rows The saves of files, newest first.
+	 * @param state The state.
+	 *
+	 * @return The newest one of that computer, but none that is more than a day younger than the machine: a fresh computer with the same name may have
+	 *   saved its empty folders since. An empty struct when there is none.
+	 */
+	private function newestFiles( rows, state ) {
+		for ( var row in arguments.rows )
+			if ( row.computer == arguments.state.computer && row.epoch <= arguments.state.row.epoch + 86400 )
+				return row;
+		return {};
+	}
+
+	/**
+	 * Makes the desktop use what came back.
+	 *
+	 * @return { text, left }.
+	 */
+	private function apply() {
+		var left = [];
+		var run = variables.proc.self( [ "refresh", "all", "--yes" ], 900 );
+		if ( run.exitCode != 0 )
+			left.append( { "name": "The desktop does not show all of it yet", "why": "sign out and in again, or run: bxos refresh all --yes" } );
+		var scheduler = new bxos.models.scheduler.Scheduler( "", variables.runner );
+		if ( scheduler.isInstalled() ) {
+			// the service runs what it was compiled from, so the tasks that came back are compiled again
+			if ( new bxos.models.backup.BackupMachine( variables.runner ).settings().schedule != "off" )
+				scheduler.upsert( scheduler.machineTask() );
+			if ( scheduler.reload().code != "ok" )
+				left.append( { "name": "The timed tasks", "why": "the scheduler did not start again", "retry": true } );
+		}
+		return { text: "", left: left };
+	}
+
+	/**
+	 * Says what came back and what did not.
+	 *
+	 * @param state The state.
+	 *
+	 * @return The result: failed when a step did not work, else ok.
+	 */
+	private function report( state ) {
+		var lines = [];
+		var left = [];
+		var isFailed = false;
+		var again = [];
+		for ( var step in arguments.state.steps ) {
+			if ( step.status == "done" && step.left.len() )
+				again.append( step.id );
+			isFailed = isFailed || step.status == "failed";
+			lines.append( ( step.status == "failed" ? "  failed  " : "  done    " ) & step.label & ( len( step.text ) ? ": " & step.text : "" ) );
+			for ( var one in step.left )
+				left.append( one );
+		}
+		if ( left.len() ) {
+			lines.append( "" );
+			lines.append( "Not brought back:" );
+			for ( var item in left )
+				lines.append( "  " & item.name & ": " & item.why );
+		}
+		lines.append( "" );
+		if ( len( arguments.state.undo ) )
+			lines.append( "To go back to the settings you had: bxos backup config restore " & arguments.state.undo & " --yes" );
+		for ( var kind in [ "apps", "plugins" ] )
+			if ( arrayFind( again, kind ) )
+				lines.append( "To try the " & kind & " again: bxos backup machine restore " & arguments.state.id & ( len( arguments.state.from ) ? " --from=" & ( find( " ", arguments.state.from ) ? """" & arguments.state.from & """" : arguments.state.from ) : "" ) & " --only=" & kind & " --yes" );
+		lines.append( isFailed ? "To try the rest again: bxos backup machine restore --continue --yes" : "Sign out and in again, so every app sees its settings." );
+		var facts = summary();
+		facts.left = left;
+		return say( isFailed ? "failed" : "ok", facts, lines );
+	}
+}

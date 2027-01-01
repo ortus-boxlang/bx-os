@@ -3,6 +3,7 @@
  * Rows (one per place):
  *   system      snapshots of the whole system (snapper)
  *   config      snapshots of your BxOS setup
+ *   machine     saves of the whole machine, in any of the places (only when one is set up or there are some)
  *   files-NAME  restic snapshots of one target (a NAS, a USB disk, a cloud bucket ...)
  *   mirror-NAME plain copies made with `nas sync` (when and where; no versions)
  * Each point: { id, time (ISO, UTC where the tool says), epoch, label, tier, size }. The tier says how old it is, the way a thinning schedule
@@ -179,6 +180,7 @@ class extends="bxos.core.BaseModel" {
 	 */
 	function filesRows( now, localOnly ) {
 		var rows = [];
+		var machines = [];
 		var data = new bxos.models.backup.BackupData( variables.runner );
 		var s = data.readAll();
 		var names = structKeyArray( s.targets );
@@ -215,14 +217,20 @@ class extends="bxos.core.BaseModel" {
 				continue;
 			}
 			try {
-				for ( var x in jsonDeserialize( r.output ) )
-					row.points.append( point( x.short_id ?: left( x.id, 8 ), left( replace( x.time ?: "", "Z", "" ), 19 ), ( x.paths ?: [] ).toList( ", " ), arguments.now, 0, { host: x.hostname ?: "", paths: x.paths ?: [] } ) );
+				for ( var x in jsonDeserialize( r.output ) ) {
+					// a place can hold saves of the whole machine too; they have a row of their own
+					var isMachine = arrayFind( x.tags ?: [], "bxos-machine" ) > 0;
+					( isMachine ? machines : row.points ).append( point( x.short_id ?: left( x.id, 8 ), left( replace( x.time ?: "", "Z", "" ), 19 ), ( x.paths ?: [] ).toList( ", " ), arguments.now, 0, { host: x.hostname ?: "", paths: x.paths ?: [], target: n } ) );
+				}
 			} catch ( any e ) {
 				row.error = "could not read the snapshot list";
 			}
 			row.points = sortNewestFirst( row.points );
 			rows.append( row );
 		}
+		var place = ( s.machine ?: {} ).place ?: "";
+		if ( machines.len() || len( place ) )
+			rows.prepend( { id: "machine", label: "Whole machine", kind: "machine", target: place, points: sortNewestFirst( machines ), error: "" } );
 		return rows;
 	}
 
