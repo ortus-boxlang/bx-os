@@ -6,7 +6,7 @@
 #                               file, so a failed phase can be run again alone. screens (only when named, after finish): first boot
 #                               answers itself, for the CI screenshots of Setup (try/factory/screens.py); never publish that image.
 #                               package (EDITION=mac, after finish; in its default phases): the release checks, then the zip, root.img,
-#                               installer_data.json and the records in $OUT/mac (try/factory/mac-package.sh)
+#                               installer_data.json and the records in $OUT/mac (try/factory/mac-package.bxs)
 #                               copy (only when named, in place of base install skel): the offline install from the live ISO copies
 #                               the live system (COPY_FROM=/run/archiso/airootfs, COPY_BOOT, LIVE_ONLY) and the rest installs online
 #   FACTORY_LIB=1 . build-image.sh   loads the settings and functions only (tests/factory-target-test.sh)
@@ -51,6 +51,7 @@
 #                             (all four go into /usr/lib/bxos/full-os.json, so a running machine can be matched to its download)
 #   CA=/ca.crt                optional: a proxy CA trusted during the build only, removed before the image is finished
 #   MATCHBOX_FILE=PATH        optional: a local MatchBox for install.sh (BXOS_MATCHBOX_FILE) where GitHub downloads are not reachable
+#   PACKAGE_MATCHBOX=PATH     the MatchBox that runs the package phase's try/factory/mac-package.bxs (default: matchbox on PATH)
 #   GITHUB_TOKEN=TOKEN        optional: given to the build user's commands (never written to the image), so mvm's GitHub API calls are not rate limited
 #   ALLOW_INIT_FAILURES=1     keep going when bxos init still fails after a retry (test images only)
 #
@@ -838,23 +839,24 @@ shrink_root() {
 	echo "package: root.img $(( size / 1048576 )) MiB (btrfs needs $(( min / 1048576 )) MiB)"
 }
 # phase_package (EDITION=mac, after finish): the release checks on the finished system, then the package for Asahi's installer in
-# $OUT/mac (try/factory/mac-package.sh, COMMAND-CONTRACT 13.98): the ESP as a tree, the root shrunk to root.img, installer_data.json,
+# $OUT/mac (try/factory/mac-package.bxs run with PACKAGE_MATCHBOX, COMMAND-CONTRACT 13.98): the ESP as a tree, the root shrunk to root.img, installer_data.json,
 # IMAGE, PACKAGES and BUILD
 phase_package() {
 	[[ "$EDITION" == mac ]] || { echo "package: only for EDITION=mac" >&2; return 1; }
 	log "package: release checks, then the Mac package in $OUT/mac"
 	attach; mount_all
-	local pk="$SRC/try/factory/mac-package.sh" stage="$OUT/mac-stage" root_uuid esp_uuid
+	local pk="$SRC/try/factory/mac-package.bxs" stage="$OUT/mac-stage" root_uuid esp_uuid mb="${PACKAGE_MATCHBOX:-matchbox}"
+	command -v "$mb" >/dev/null || { echo "package: no MatchBox at '$mb' (set PACKAGE_MATCHBOX)" >&2; return 1; }
 	root_uuid=$(blkid -s UUID -o value "$P2"); esp_uuid=$(blkid -s UUID -o value "$P1")
 	[[ "$(blkid -s TYPE -o value "$P2")" == btrfs ]] || { echo "package: the root is not plain btrfs" >&2; return 1; }
 	rm -rf "$stage" "$OUT/mac"; mkdir -p "$stage/esp" "$OUT/mac"
 	package_list > "$stage/PACKAGES" || { echo "package: pacman could not list the packages" >&2; return 1; }
-	ROOT_UUID=$root_uuid ESP_UUID=$esp_uuid PACKAGES="$stage/PACKAGES" bash "$pk" check "$mnt" "$mnt/boot" || return 1
+	ROOT_UUID=$root_uuid ESP_UUID=$esp_uuid PACKAGES="$stage/PACKAGES" "$mb" "$pk" check "$mnt" "$mnt/boot" || return 1
 	cp -r "$mnt/boot/." "$stage/esp/" || return 1
 	release; attach
 	shrink_root "$stage/root.img" || return 1
 	IMAGE=$IMAGE CHANNEL=$(image_channel) COMMIT=$IMAGE_COMMIT BUILT=$IMAGE_BUILT ESP_UUID=$esp_uuid PACKAGES="$stage/PACKAGES" \
-		bash "$pk" pack "$stage/esp" "$stage/root.img" "$OUT/mac" || return 1
+		"$mb" "$pk" pack "$stage/esp" "$stage/root.img" "$OUT/mac" || return 1
 	rm -rf "$stage"
 	ls -l "$OUT/mac"
 }
