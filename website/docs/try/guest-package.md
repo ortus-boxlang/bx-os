@@ -217,7 +217,6 @@ Each bridge unit starts only when its port exists (`ConditionPathExists`), so on
 - **BoxLang tests** (`tests/guest/*_test.bxs` in `bx-os-try`, run from `src/guest`): the protocol, every bridge and the commands against a fake host and a fake system, both ways, with bad input (junk lines, wrong versions, oversized or unexpected payloads, paths and strings that try to escape).
 - **The binary against a fake host** (`native-test.sh`): the compiled `bxos-try` on both CPUs, talking over a unix socket: hello, the status report, a local request through a bridge, a refused payload, and `sudo` approval both ways.
 - **The bash one-shots** (`oneshots-test.sh`) with every system command faked.
-- **A boot test** in the `setup-screenshots.yml` workflow (by hand): the image boots under KVM with the credential and a status port, `host.json` has the settings, the status port says hello and sends the report.
 
 ## Credits
 
