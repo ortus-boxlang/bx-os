@@ -198,33 +198,43 @@ Type `value` is written `--flag=VALUE`, `bool` is written bare, and `any` was fo
 | `backup` | `--ask-keys` | bool |  | Type the target's access keys at a hidden prompt |
 | `backup` | `--bucket` | value | `mybackups` | Bucket name for an s3, b2 or gs target |
 | `backup` | `--container` | value |  | Container name for an azure target |
+| `backup` | `--continue` | bool |  | Go on with a restore of a machine that was stopped |
 | `backup` | `--credentials` | value |  | Service account JSON key file for a gs target |
 | `backup` | `--daily` | value |  | Number of daily backups to keep |
 | `backup` | `--deep` | bool |  | Also read a sample (5%) of the stored data to check it |
 | `backup` | `--description` | value |  | Text to describe the new snapshot |
 | `backup` | `--endpoint` | value | `https` | Custom server address for an s3 target |
-| `backup` | `--from` | value | `usb` | Target to copy the backup from (default target if omitted) |
+| `backup` | `--existing` | value |  | A file that is here already: both, replace or skip |
+| `backup` | `--files` | bool |  | Also your own files (restore), or the files in home (folders) |
+| `backup` | `--from` | value | `usb` | The target, folder or file to read the backup from |
+| `backup` | `--hidden` | bool |  | Show hidden folders and files too |
 | `backup` | `--home` | bool |  | Also snapshot /home |
 | `backup` | `--host` | value |  | Server name for an sftp target |
 | `backup` | `--include` | value |  | Restore only this path, as it was backed up |
 | `backup` | `--keep` | value |  | Number of newest config snapshots to keep |
 | `backup` | `--keys-file` | value |  | File with KEY=VALUE lines holding the target's access keys |
+| `backup` | `--limit` | value |  | How many names at most |
 | `backup` | `--local` | bool |  | Skip targets that are read over the network |
 | `backup` | `--monthly` | value |  | Number of monthly backups to keep |
-| `backup` | `--only` | value | `.config` | Restore only this path under your home |
+| `backup` | `--only` | value | `.config` | Only this path under your home, or these parts of the machine |
 | `backup` | `--packages` | bool |  | Also install packages from the snapshot that are missing |
+| `backup` | `--passphrase-file` | value |  | File whose first line is the passphrase of a machine backup |
 | `backup` | `--path` | value |  | Folder of a local or sftp target; with export, path inside the backup |
+| `backup` | `--place` | value |  | Where the machine is saved: a folder, a disk, or the name of a target |
 | `backup` | `--project` | value |  | Google Cloud project ID for a gs target |
 | `backup` | `--reason` | value |  | Label stored with the config snapshot |
 | `backup` | `--region` | value |  | Region for an s3 target |
 | `backup` | `--remote` | value |  | Name of the rclone remote for an rclone target |
 | `backup` | `--scheduled` | any |  | Marks a scheduled run: a failure sends a desktop notification |
+| `backup` | `--search` | value |  | Only names with this text |
+| `backup` | `--sizes` | bool |  | Measure the folders and everything that is saved |
 | `backup` | `--target` | value |  | Backup target to use (default target if omitted) |
 | `backup` | `--to` | value | `do` | Where to put it: folder, target name or export file |
 | `backup` | `--type` | value | `s3` | Kind of target: local, sftp, rest, s3, b2, azure, gs or rclone |
 | `backup` | `--url` | value |  | Address of the rest server target |
 | `backup` | `--user` | value |  | User name for an sftp target |
 | `backup` | `--weekly` | value |  | Number of weekly backups to keep |
+| `backup` | `--without` | value |  | Parts of the machine that are not saved, or none |
 | `backup` | `--with-secrets` | bool |  | Include the encrypted secrets in the snapshot |
 | `timemachine` | `--demo` | bool |  | Show made-up backups; nothing is run |
 | `timemachine` | `--local` | bool |  | Skip targets that are read over the network |

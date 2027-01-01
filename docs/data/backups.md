@@ -1,7 +1,7 @@
 ---
 title: Backups and BxTimeMachine
 order: 2
-summary: Three layers of backups, a NAS or the cloud to keep them, and one screen to look through all of them.
+summary: Save the whole machine and bring it back, keep layers of backups on a disk, a NAS or the cloud, and look through all of them on one screen.
 ---
 
 # Backups and BxTimeMachine
@@ -11,6 +11,7 @@ Use this page to protect your setup, your system and your files, and to browse e
 ## Try it
 
 ```bash
+bxos backup machine         # what is saved of this whole machine, where and when
 bxos backup status          # one line per kind: health, last run, next run, size
 bxos timemachine            # every backup on one timeline
 bxos backup config now      # a snapshot of your BxOS setup, right now
@@ -38,6 +39,49 @@ The diagram shows the three layers and that BxTimeMachine shows them together. C
 
 Everything shows a plan first and needs `--yes`. The setup wizard has a **NAS** page and a **Backups** page (local layers, backup apps and the copy somewhere else together).
 
+## Save your whole machine
+
+```bash
+bxos backup machine setup --place=/run/media/me/disk --yes   # asks for a passphrase, then saves every day
+bxos backup machine now --yes
+bxos backup machine list
+bxos backup machine now --to=~/my-machine.bxos --yes         # or everything except your files in one file
+```
+
+The place is a folder, a disk, or the name of a place you added (see [Back up your files](#back-up-your-files)). The passphrase is the only thing you need on a new computer, besides the place itself.
+
+> **Warning:** BxOS cannot recover the passphrase. Keep it somewhere that is not this computer.
+
+| Saved | Never saved |
+|---|---|
+| Settings, also the ones of GTK apps | Screens and disks |
+| Themes and wallpapers | Drivers |
+| Plugins: their address, exact version and settings; the code of the ones you are writing | Fingerprints |
+| The list of apps and packages, Flatpak too | Passwords that other apps keep in the desktop keyring |
+| Passwords and keys that BxOS keeps | |
+| Your files, the folders you ticked | |
+
+`--without=wallpapers,keys` leaves parts out, and `bxos backup machine schedule daily|weekly|off --yes` changes when it saves. A computer that was off catches up. Old saves stay until you run `bxos backup data forget --yes`, which keeps 7 daily, 4 weekly and 6 monthly ones.
+
+## Restore your machine
+
+```bash
+bxos backup machine restore --from=/run/media/me/disk                # shows the plan, changes nothing
+bxos backup machine restore --from=/run/media/me/disk --files --yes  # with your files
+bxos backup machine restore --only=plugins,themes --yes
+bxos backup machine restore --continue --yes                         # after a stop, or to try failed steps again
+```
+
+What you have now is saved first, and the last lines say how to go back to it. Going back brings your settings back; apps that were installed stay.
+
+- Plugins are downloaded and reviewed again. One with a danger, or with other code than you had, is not turned on.
+- A key that has another value here stays as it is.
+- When a file is here already with other content, both are kept: the one from the backup gets its date in the name. Use `--existing=replace` or `--existing=skip` to change that.
+- When the backup is damaged, nothing is replaced. In your own files, only the damaged ones are missing, and they are listed.
+- What could not come back, for example an app that is no longer in the repositories, is listed with the reason.
+
+Sign out and in again when it is done.
+
 ## See the status
 
 ```bash
@@ -45,7 +89,7 @@ bxos backup status
 bxos backup status --json   # the same as data (the System panel in the bar reads it)
 ```
 
-There is one row for each kind of backup: **config** snapshots, **system** snapshots (snapper) and **files** (restic). Each shows when it last ran, when it runs next (from its timer, or "before the next update" for config snapshots), its size (known for config snapshots only) and a health:
+There is one row for each kind of backup: the **whole machine**, **config** snapshots, **system** snapshots (snapper) and **files** (restic). Each shows when it last ran, when it runs next (from its timer, or "before the next update" for config snapshots), its size (known for config snapshots only) and a health:
 
 | Health | Meaning |
 |---|---|
@@ -53,7 +97,7 @@ There is one row for each kind of backup: **config** snapshots, **system** snaps
 | `warn` | It is older than the limit, the last run failed, or restic is missing. |
 | `none` | Nothing to judge yet: not set up, or never run. |
 
-There is no separate "back up now" command: the row's own command does it, `backup config now`, `backup snapshots create --yes` or `backup data run --all --yes` (the JSON says which in `action`).
+There is no separate "back up now" command: the row's own command does it, `backup machine now --yes`, `backup config now`, `backup snapshots create --yes` or `backup data run --all --yes` (the JSON says which in `action`).
 
 ## Browse the timeline
 
@@ -63,7 +107,7 @@ bxos timemachine --local  # skip the network places so it opens at once
 bxos timemachine --demo   # made-up data, nothing runs
 ```
 
-Places are rows (system, config, each place your files go to, plain NAS copies) and time runs left to right, newest on the right. Points are coloured by how old they are (hourly, daily, weekly, monthly, yearly). The backup you choose is a card with older ones stacked behind it. Open one to browse its files, filter them, restore, export or send it to another place. Every change shows its plan first and runs only when you press `y`. Press `?` for the keys.
+Places are rows (the whole machine, system, config, each place your files go to, plain NAS copies) and time runs left to right, newest on the right. Points are coloured by how old they are (hourly, daily, weekly, monthly, yearly). The backup you choose is a card with older ones stacked behind it. Open one to browse its files, filter them, restore, export or send it to another place. Every change shows its plan first and runs only when you press `y`. Press `?` for the keys.
 
 ## Back up and restore your BxOS setup
 
@@ -103,6 +147,18 @@ Access keys are typed hidden and go to your keyring; the repository password is 
 > **Warning:** Losing the repository password loses the backups. Keep a copy somewhere safe.
 
 The schedule is a user timer: it skips on battery power, catches up after the computer was off, and tells you when a backup fails. `backup data restore ID --to=DIR` restores into a folder you name, never over your files by itself. `backup send ID --from=PLACE --to=PLACE` copies a snapshot to a second place (a NAS and the cloud, for a 3-2-1 setup), and `backup export data ID --to=FILE.zip` writes one as an archive.
+
+### Choose folders and files
+
+```bash
+bxos backup data folders                       # your home folder, with what is saved of it
+bxos backup data folders Documents --sizes     # inside a folder, with sizes
+bxos backup data folders --hidden              # hidden ones too
+bxos backup data tick Music ~/notes.txt
+bxos backup data untick Documents/old
+```
+
+`[x]` is saved with everything in it, also what you add later. `[-]` is saved in part, `[ ]` is not saved. When you untick something inside a saved folder, only that is left out. When you tick something inside a folder that is left out, only that is saved. Caches and `node_modules` are always skipped. Your SSH keys have a row of their own.
 
 To keep files on a NAS, see [Your NAS](nas.md).
 
