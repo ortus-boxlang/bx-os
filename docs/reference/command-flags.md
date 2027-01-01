@@ -201,7 +201,6 @@ Type `value` is written `--flag=VALUE`, `bool` is written bare, and `any` was fo
 | `backup` | `--continue` | bool |  | Go on with a restore of a machine that was stopped |
 | `backup` | `--credentials` | value |  | Service account JSON key file for a gs target |
 | `backup` | `--daily` | value |  | Number of daily backups to keep |
-| `backup` | `--deep` | bool |  | Also read a sample (5%) of the stored data to check it |
 | `backup` | `--description` | value |  | Text to describe the new snapshot |
 | `backup` | `--endpoint` | value | `https` | Custom server address for an s3 target |
 | `backup` | `--models` | value |  | AI models to download again: all, or ids |
@@ -217,6 +216,7 @@ Type `value` is written `--flag=VALUE`, `bool` is written bare, and `any` was fo
 | `backup` | `--limit` | value |  | How many names at most |
 | `backup` | `--local` | bool |  | Skip targets that are read over the network |
 | `backup` | `--monthly` | value |  | Number of monthly backups to keep |
+| `backup` | `--monthly-reading` | value |  | on or off: read a part of places on the internet every month |
 | `backup` | `--only` | value | `.config` | Only this path under your home, or these parts of the machine |
 | `backup` | `--packages` | bool |  | Also install packages from the snapshot that are missing |
 | `backup` | `--passphrase-file` | value |  | File whose first line is the passphrase of a machine backup |
