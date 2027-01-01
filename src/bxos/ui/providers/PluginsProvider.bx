@@ -88,9 +88,13 @@ class extends="bxos.ui.BaseUi" {
 			lines.append( ( r.state == "stopped" ? "Stopped: " : "Does not run: " ) & r.error );
 		else if ( r.isReady )
 			lines.append( r.available.version & " is ready" & ( ( r.available.change ?: "" ) == "major" ? " (a major version: it may work differently)" : "" ) & ". u shows its review." );
+		else if ( r.state == "paused" )
+			lines.append( "Paused with your other plugins. p turns them back on." );
 		else if ( len( r.description ) )
 			lines.append( r.description );
 		lines.append( r.permissions.len() ? "may use " & r.permissions.toList( ", " ) : "asks for no permissions" );
+		if ( !structIsEmpty( r.previous ) )
+			lines.append( "b goes back to " & r.previous.version );
 		for ( var task in r.tasks ) {
 			if ( lines.len() > 3 )
 				break;
@@ -149,6 +153,20 @@ class extends="bxos.ui.BaseUi" {
 				label: "update",
 				run  : function( r ) {
 					return { action: "cli", title: r.kind == "plugin" ? "Update " & r.name : "Update plugins", args: r.kind == "plugin" ? [ "plugins", "update", r.name ] : [ "plugins", "update" ] };
+				}
+			},
+			{
+				key  : "b",
+				label: "back",
+				run  : function( r ) {
+					return r.kind == "plugin" && !structIsEmpty( r.previous ) ? { action: "cli", title: "Go back to " & r.name & " " & r.previous.version, args: [ "plugins", "back", r.name ] } : {};
+				}
+			},
+			{
+				key  : "p",
+				label: "all off/on",
+				run  : function( r ) {
+					return { action: "cli", title: r.isAnyPaused ? "Turn the paused plugins back on" : "Turn all plugins off", args: [ "plugins", r.isAnyPaused ? "resume" : "pause" ] };
 				}
 			},
 			{
@@ -229,19 +247,21 @@ class extends="bxos.ui.BaseUi" {
 	function rowsFrom( data ) {
 		var rows = [];
 		var ready = 0;
+		var isAnyPaused = ( arguments.data.paused ?: 0 ) > 0;
 		for ( var plugin in arguments.data.plugins ?: [] ) {
 			var r = duplicate( plugin );
 			r.kind = "plugin";
 			r.isReady = !structIsEmpty( plugin.available );
+			r.isAnyPaused = isAnyPaused;
 			ready += r.isReady ? 1 : 0;
-			var isOff = r.state == "off" || r.state == "waiting";
+			var isOff = r.state == "off" || r.state == "paused" || r.state == "waiting";
 			r.mark = r.state == "stopped" || r.state == "failed" ? "✗" : ( r.isReady ? "↑" : ( isOff ? "○" : "●" ) );
 			r.verdictText = r.review == "dangerous" ? "dangerous" : ( len( r.verdict ) ? "Boxy: " & r.verdict : ( len( r.review ) ? r.review : ( r.developed ? "your folder" : "not reviewed" ) ) );
 			r.addsText = r.adds;
 			rows.append( r );
 		}
 		if ( ready )
-			rows.prepend( { kind: "updates", mark: "↑", name: "Update " & ready & ( ready == 1 ? " plugin" : " plugins" ), version: "", verdictText: "", addsText: "u shows the review first", state: "", isReady: true } );
+			rows.prepend( { kind: "updates", mark: "↑", name: "Update " & ready & ( ready == 1 ? " plugin" : " plugins" ), version: "", verdictText: "", addsText: "u shows the review first", state: "", isReady: true, isAnyPaused: isAnyPaused } );
 		return rows;
 	}
 
@@ -265,10 +285,10 @@ class extends="bxos.ui.BaseUi" {
 	 */
 	function demoData() {
 		var one = function( name, version, state, adds, about ) {
-			var row = { name: name, title: name, version: version, state: state, adds: adds, description: "", error: "", folder: "", address: "https://github.com/example/bxos-" & name, developed: false, permissions: [], tasks: [], review: "fine", verdict: "yes", available: {} };
+			var row = { name: name, title: name, version: version, state: state, adds: adds, description: "", error: "", folder: "", address: "https://github.com/example/bxos-" & name, developed: false, permissions: [], tasks: [], review: "fine", verdict: "yes", available: {}, previous: {} };
 			row.append( about );
 			return row;
 		};
-		return { running: true, plugins: [ one( "clipboard-sync", "2.0.0", "off", "answers to events", { review: "dangerous", verdict: "no" } ), one( "pomodoro", "0.9.1", "running", "widget, 2 commands, 1 task", { available: { version: "1.1.0", commit: "b" } } ), one( "radio", "0.3.0", "stopped", "widget", { error: "it failed 5 times in a minute. Last: no such station" } ), one( "todo", "1.1.0", "running", "widget, panel", {} ), one( "weather", "1.2.0", "running", "widget, panel, 1 task", { description: "The weather for one city on your bar.", permissions: [ "network:api.open-meteo.com" ], tasks: [ { name: "refresh", when: "every 30 minutes", last: { time: 1, problem: "" } } ] } ) ] };
+		return { running: true, plugins: [ one( "clipboard-sync", "2.0.0", "off", "answers to events", { review: "dangerous", verdict: "no" } ), one( "pomodoro", "0.9.1", "running", "widget, 2 commands, 1 task", { available: { version: "1.1.0", commit: "b" } } ), one( "radio", "0.3.0", "stopped", "widget", { error: "it failed 5 times in a minute. Last: no such station" } ), one( "todo", "1.1.0", "running", "widget, panel", { previous: { version: "1.0.2" } } ), one( "weather", "1.2.0", "running", "widget, panel, 1 task", { description: "The weather for one city on your bar.", permissions: [ "network:api.open-meteo.com" ], tasks: [ { name: "refresh", when: "every 30 minutes", last: { time: 1, problem: "" } } ] } ) ] };
 	}
 }

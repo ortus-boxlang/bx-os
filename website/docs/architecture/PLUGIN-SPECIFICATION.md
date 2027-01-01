@@ -367,9 +367,11 @@ These follow the BxOS command contract: anything that changes the system is a pl
 | `bxos plugins show NAME` | What it contains, needs and listens to |
 | `bxos plugins add ADDRESS` | Clones a git address or `owner/repository`. Never runs its code |
 | `bxos plugins review NAME` | Runs the review in section 14 and shows the report |
-| `bxos plugins checks [--ai=on\|off] [--profile=NAME]` | Shows or changes whether Boxy reads the code, and with which model |
+| `bxos plugins checks [--ai=on\|off] [--profile=NAME] [--updates=on\|off]` | Shows or changes whether Boxy reads the code, with which model, and whether the scheduler looks for new versions once a day |
 | `bxos plugins enable NAME`, `disable NAME` | Starts or stops it. Enabling needs a review of this exact version |
+| `bxos plugins pause`, `resume` | Stops all plugins, and starts the same ones again |
 | `bxos plugins update [NAME]` | Reviews the new version, shows what changed, then updates |
+| `bxos plugins back NAME` | Goes back to the version before the last update, after its review. Settings stay |
 | `bxos plugins remove NAME` | Removes it. Keeps your settings unless `--settings` |
 | `bxos plugins settings NAME [KEY] [VALUE]` | Reads or changes settings |
 | `bxos plugins run NAME [COMMAND] [WORDS]` | Runs a command of the plugin, or lists its commands |

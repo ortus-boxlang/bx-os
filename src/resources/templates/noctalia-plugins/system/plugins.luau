@@ -1,12 +1,13 @@
 --!nonstrict
 -- The Plugins tab of the System panel: everything about the plugins of BxOS without a terminal.
 --   list      a card per plugin (`bxos plugins list --json`): what it adds, a switch, and the one thing to do about it: Review (a new version is
---             ready), Log (the service stopped it) or Why (the review blocked it); a field to add one from a git repository
+--             ready), Try again and Log (the service stopped it) or Why (the review blocked it); a field to add one from a git repository; a button that
+--             turns all of them off (`bxos plugins pause`) and the same ones on again (`resume`)
 --   busy      while the code is checked: Boxy reads all files in one go, so this shows the seconds, not a share of the work
 --   review    Boxy's yes or no, what leaves the computer, why, what it may also do; nothing is turned on or updated before this was shown
---   settings  the settings a plugin declares (`bxos plugins settings`), its log, and Remove
+--   settings  the settings a plugin declares (`bxos plugins settings`), its log, the way back to the version before (`back`), and Remove
 --   log       what it wrote (`bxos plugins log`)
---   checks    whether Boxy reads the code, and with which model (`bxos plugins checks`)
+--   checks    whether Boxy reads the code, with which model, and the daily look for new versions (`bxos plugins checks`)
 -- A dangerous plugin cannot be turned on here; only the terminal can (`--force --yes`).
 -- Turning a plugin on or off changes the bar, and the shell then closes every panel. So those commands run in a shell that outlives the panel,
 -- write their answer to a file and open the panel again on this tab.
@@ -38,6 +39,7 @@ local addressKey = 0
 local work = kit.sequence()
 local busySince = 0
 local isUpdate = false
+local isBack = false -- the review is of the older version
 local report = nil -- the review on screen
 local oldVersion = ""
 
@@ -135,7 +137,11 @@ function M.fetch()
 end
 
 -- Asks the repositories for new versions, at most once an hour; the answer is remembered by bxos and read from the list.
-local function look()
+-- Who turned the daily look off is not surprised here either: then only the button asks.
+local function look(isAsked)
+	if not isAsked and (checks == nil or checks.updates ~= true) then
+		return
+	end
 	if #list((data or {}).plugins) == 0 or noctalia.nowMs() - lookedMs < LOOK_MS then
 		return
 	end
@@ -211,6 +217,7 @@ local function change(name, args, doneText)
 end
 
 local showReview
+local allButton
 
 -- Reads the answer of a command that ended while no panel was there, or while this one was. Once.
 function M.resume()
@@ -225,8 +232,11 @@ function M.resume()
 		acting = nil
 		local found = answer.data or {}
 		local isNewVersion = found.plugins ~= nil
+		local isOldVersion = found.review ~= nil
 		if isNewVersion then
 			found = (list(found.plugins)[1] or {}).review or {}
+		elseif isOldVersion then
+			found = found.review
 		end
 		note = { text = "Something changed since the review. Please read it again.", tone = "tertiary" }
 		if found.result ~= nil and found.name ~= nil then
@@ -239,6 +249,7 @@ function M.resume()
 			work.next()
 			current = row
 			isUpdate = isNewVersion
+			isBack = isOldVersion
 			oldVersion = str(row.version)
 			showReview(row, found)
 		end
@@ -262,9 +273,12 @@ function showReview(row, newReport)
 end
 
 -- Checks the code, then shows the review. The review is kept by bxos, so opening it again is quick.
-local function check(row, wantsUpdate)
+-- what: enable, update (the new version) or back (the version before).
+local function check(row, what)
+	local wantsUpdate = what == "update"
 	current = row
 	isUpdate = wantsUpdate
+	isBack = what == "back"
 	oldVersion = str(row.version)
 	report = nil
 	note = nil
@@ -272,7 +286,7 @@ local function check(row, wantsUpdate)
 	view = "busy"
 	local mine = work.next()
 	redraw()
-	ask({ "plugins", wantsUpdate and "update" or "enable", row.name }, function(answer, why)
+	ask({ "plugins", what, row.name }, function(answer, why)
 		if not work.isCurrent(mine) then
 			return
 		end
@@ -285,6 +299,8 @@ local function check(row, wantsUpdate)
 			elseif first.state == "failed" then
 				why = "The new version could not be read."
 			end
+		elseif what == "back" and found ~= nil then
+			found = found.review
 		end
 		if type(found) == "table" and found.result ~= nil then
 			showReview(row, found)
@@ -301,7 +317,7 @@ local function turnOn(row)
 	if row.accepted == true and row.review ~= "dangerous" then
 		change(row.name, { "plugins", "enable", row.name }, str(row.title) .. " is on.")
 	else
-		check(row, false)
+		check(row, "enable")
 	end
 end
 
@@ -323,12 +339,16 @@ local function add()
 		address = ""
 		addressKey += 1
 		M.fetch()
-		check({ name = answer.data.name, title = answer.data.name, version = answer.data.version, folder = answer.data.folder }, false)
+		check({ name = answer.data.name, title = answer.data.name, version = answer.data.version, folder = answer.data.folder }, "enable")
 	end, 320000)
 end
 
 -- Where the code can be read: the file on this computer, or the new version on the website it comes from.
 local function codeAt(file, line)
+	-- the older version waits in a folder of bxos; its code was readable before the update
+	if isBack then
+		return nil
+	end
 	if isUpdate then
 		local site = string.match(str(current.address), "^https://[^/]+/[^/]+/[^/]+")
 		if site == nil then
@@ -487,15 +507,20 @@ local function pluginCard(row)
 	if state == "stopped" or state == "failed" then
 		tone = "error"
 		sub = sentence((state == "stopped" and "stopped: " or "it does not run: ") .. str(row.error))
-		action = button("log-" .. row.name, "Log", function() openLog(row) end)
+		action = ui.row({ key = "stopped-" .. row.name, gap = 6 }, {
+			button("log-" .. row.name, "Log", function() openLog(row) end),
+			button("again-" .. row.name, "Try again", function() turnOn(row) end, "primary", nil, acting == nil),
+		})
 	elseif blocked then
 		sub = "Off: blocked by the review"
-		action = button("why-" .. row.name, "Why", function() check(row, false) end)
+		action = button("why-" .. row.name, "Why", function() check(row, "enable") end)
 	elseif ready ~= "" then
 		tone = "tertiary"
 		-- semantic versions: a higher first number says that something works differently
 		sub = ready .. (str(row.available.change) == "major" and " is ready, a major version. Read the review first" or " is ready. Read the review first")
-		action = button("update-" .. row.name, "Review", function() check(row, true) end, "primary")
+		action = button("update-" .. row.name, "Review", function() check(row, "update") end, "primary")
+	elseif state == "paused" then
+		sub = "Paused with your other plugins"
 	elseif state == "waiting" then
 		sub = "Waits for the BxOS service"
 	end
@@ -531,6 +556,24 @@ local function pluginCard(row)
 		end
 	end }))
 	return ui.row({ key = "plugin-" .. row.name, align = "center", gap = 12, paddingH = 12, paddingV = 10, radius = 14, fill = "on_surface/0.06" }, kids)
+end
+
+-- Turns all plugins off, or the ones that were on back on.
+function allButton(rows)
+	if (tonumber(data.paused) or 0) > 0 then
+		return button("plug-resume", "Turn back on", function()
+			change("*", { "plugins", "resume" }, "Your plugins are on again.")
+		end, "primary", "player-play", acting == nil)
+	end
+	local on = 0
+	for _, row in ipairs(rows) do
+		if row.state == "running" or row.state == "waiting" or row.state == "failed" then
+			on += 1
+		end
+	end
+	return button("plug-pause", "Turn all off", function()
+		change("*", { "plugins", "pause" }, "All plugins are off, also after a restart. Turn back on starts the same ones.")
+	end, "ghost", "player-pause", acting == nil and on > 0)
 end
 
 local function listBody(items)
@@ -578,9 +621,10 @@ local function listBody(items)
 			readChecks()
 		end, "ghost", "shield-check"),
 		ui.spacer({ flexGrow = 1 }),
+		allButton(rows),
 		button("plug-look", "Look for updates", function()
 			lookedMs = -LOOK_MS
-			look()
+			look(true)
 			note = { text = "Asking the repositories for new versions.", tone = "secondary" }
 			redraw()
 		end, "ghost", "refresh", #rows > 0),
@@ -595,7 +639,7 @@ local function busyBody(items)
 	table.insert(items, ui.column({ key = "plug-busy", align = "center", gap = 10, paddingV = 22 }, {
 		ui.column({ width = 76, height = 76, radius = 38, align = "center", justify = "center", fill = "secondary/0.18" }, { ui.glyph({ name = reads and "robot" or "shield-search", size = 36, color = "secondary" }) }),
 		ui.label({ text = reads and "Boxy is reading the code" or "Checking the code", fontSize = 19, fontWeight = "bold" }),
-		ui.label({ text = str(current.title) .. (isUpdate and (" " .. str(list(current.available).version)) or (" " .. str(current.version))) .. (seconds > 2 and (", " .. seconds .. " seconds") or ""), fontSize = 13, color = "on_surface_variant" }),
+		ui.label({ text = str(current.title) .. " " .. (isUpdate and str(list(current.available).version) or isBack and str(list(current.previous).version) or str(current.version)) .. (seconds > 2 and (", " .. seconds .. " seconds") or ""), fontSize = 13, color = "on_surface_variant" }),
 		ui.label({ text = reads and "This can take a few minutes. The result is kept, so you can close this panel." or "Nothing runs before you have seen the result.", fontSize = 12, color = "on_surface_variant", textAlign = "center", maxLines = 2 }),
 	}))
 	table.insert(items, ui.button({ key = "plug-cancel", text = "Cancel", variant = "outline", onClick = toList }))
@@ -646,6 +690,10 @@ local function reviewBody(items)
 		ui.label({ text = v.text, fontSize = 13, color = "on_surface_variant", textAlign = "center", maxLines = 6 }),
 	}))
 
+	if isBack then
+		table.insert(rows, fact({ key = "rev-settings", glyph = "settings", tone = "tertiary", title = "Your settings stay", sub = "This older version may not understand a setting that is new" }))
+	end
+
 	-- what leaves the computer comes first, and what is new in an update before what was there
 	local network = list(r.network)
 	local hosts = list(network.hosts)
@@ -657,7 +705,7 @@ local function reviewBody(items)
 				local listed = h.listed == true
 				local sub = "The plugin lists this website"
 				if h.new == true then
-					sub = "A website it did not contact before"
+					sub = isBack and "The version you have does not contact it" or "A website it did not contact before"
 				elseif isUpdate then
 					sub = "As before"
 				end
@@ -719,7 +767,7 @@ local function reviewBody(items)
 		ui.label({ text = reader, fontSize = 11, color = "on_surface_variant", maxLines = 2 }),
 	}))
 
-	table.insert(items, back(str(r.name) == str(current.title) and str(r.name) or str(current.title), isUpdate and ("Version " .. oldVersion .. " to " .. str(r.version)) or ("Version " .. str(r.version)), str(current.icon) ~= "" and current.icon or "puzzle"))
+	table.insert(items, back(str(r.name) == str(current.title) and str(r.name) or str(current.title), (isUpdate or isBack) and ("Version " .. oldVersion .. (isBack and " back to " or " to ") .. str(r.version)) or ("Version " .. str(r.version)), str(current.icon) ~= "" and current.icon or "puzzle"))
 	table.insert(items, ui.scroll({ key = "rev-scroll", flexGrow = 1, gap = 8 }, rows))
 	local buttons = {}
 	local code = codeAt("", 0)
@@ -727,12 +775,14 @@ local function reviewBody(items)
 		if code ~= nil then
 			table.insert(buttons, ui.button({ key = "rev-code", text = "Show the code", variant = "outline", flexGrow = 1, onClick = code }))
 		end
-		table.insert(buttons, ui.button({ key = "rev-keep", text = isUpdate and ("Keep " .. oldVersion) or "Keep it off", variant = "primary", flexGrow = 1, onClick = toList }))
+		table.insert(buttons, ui.button({ key = "rev-keep", text = (isUpdate or isBack) and ("Keep " .. oldVersion) or "Keep it off", variant = "primary", flexGrow = 1, onClick = toList }))
 	else
-		table.insert(buttons, ui.button({ key = "rev-not", text = isUpdate and ("Keep " .. oldVersion) or "Not now", variant = "outline", flexGrow = 1, onClick = toList }))
-		table.insert(buttons, ui.button({ key = "rev-yes", text = isUpdate and ("Update to " .. str(r.version)) or ("Turn on " .. str(current.title)), variant = "primary", flexGrow = 1, onClick = function()
+		table.insert(buttons, ui.button({ key = "rev-not", text = (isUpdate or isBack) and ("Keep " .. oldVersion) or "Not now", variant = "outline", flexGrow = 1, onClick = toList }))
+		table.insert(buttons, ui.button({ key = "rev-yes", text = isUpdate and ("Update to " .. str(r.version)) or isBack and ("Go back to " .. str(r.version)) or ("Turn on " .. str(current.title)), variant = "primary", flexGrow = 1, onClick = function()
 			if isUpdate then
 				change(current.name, { "plugins", "update", current.name }, str(current.title) .. " is updated to " .. str(r.version) .. ".")
+			elseif isBack then
+				change(current.name, { "plugins", "back", current.name }, str(current.title) .. " is " .. str(r.version) .. " again. " .. oldVersion .. " is not offered again, only a higher version.")
 			else
 				change(current.name, { "plugins", "enable", current.name }, str(current.title) .. " is on.")
 			end
@@ -868,6 +918,10 @@ local function settingsBody(items)
 	else
 		table.insert(items, ui.column({ key = "set-rows", gap = 12 }, rows))
 	end
+	local older = str(list(current.previous).version)
+	if older ~= "" and not isRemoving then
+		table.insert(items, fact({ key = "set-back", glyph = "history", tone = "secondary", title = "Go back to " .. older, sub = "The version before the last update", onClick = acting == nil and function() check(current, "back") end or nil }))
+	end
 	if isRemoving then
 		table.insert(items, ui.row({ key = "set-remove", align = "center", gap = 8, paddingH = 12, paddingV = 10, radius = 12, fill = "error/0.12" }, {
 			ui.label({ text = current.developed == true and "Unlink it? Your folder stays." or "Delete this plugin? Its settings stay for later.", fontSize = 12, flexGrow = 1, maxLines = 2 }),
@@ -973,7 +1027,7 @@ local function profileRow(id, glyph, tone, sub)
 end
 
 local function checksBody(items)
-	table.insert(items, back("Plugin checks", "Before a plugin runs", "shield-check"))
+	table.insert(items, back("Plugin checks", "Before a plugin runs, and new versions", "shield-check"))
 	if checks == nil then
 		table.insert(items, ui.label({ key = "checks-wait", text = "Reading the setting...", fontSize = 12, color = "on_surface_variant" }))
 		return
@@ -992,6 +1046,10 @@ local function checksBody(items)
 			}))
 		end
 	end
+	table.insert(items, heading("New versions"))
+	table.insert(items, kit.toggleRow({ label = "Look once a day", hint = "BxOS tells you about a new version. It never updates by itself", checked = checks.updates == true, onChange = function(v)
+		setChecks(v and "--updates=on" or "--updates=off")
+	end }))
 	table.insert(items, heading("Always on"))
 	table.insert(items, fact({ key = "checks-rules", glyph = "list-check", tone = "primary", title = "Fixed safety rules", sub = "They run without AI. A yes from Boxy never overrides them" }))
 end

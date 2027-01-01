@@ -1,0 +1,67 @@
+/**
+ * How plugins are checked: whether Boxy reads their code and with which model, and whether the scheduler looks for new versions once a day (its task
+ * plugin-updates). Not part of Plugins, because the scheduler itself uses that class. Used by bxos.commands.plugins.Checks.
+ */
+class extends="bxos.core.BaseModel" {
+
+	/**
+	 * Creates the model.
+	 *
+	 * @param runner Optional command runner, for tests.
+	 *
+	 * @return The model.
+	 */
+	function init( runner = "" ) {
+		variables.runner = arguments.runner;
+		variables.out = outcome();
+		return this;
+	}
+
+	/**
+	 * Shows or changes whether Boxy reads the code of plugins and says yes or no.
+	 *
+	 * @param ai on, off, or an empty string to keep it.
+	 * @param profile bxos, boxy-cloud, or an empty string to keep it.
+	 * @param updates on, off, or an empty string to keep it: whether the scheduler looks for new versions once a day.
+	 * @param yes True to do it.
+	 * @param dry True to only show the plan.
+	 *
+	 * @return The recorded result.
+	 */
+	function checks( ai, profile, updates, yes, dry ) {
+		var reviewer = new bxos.models.plugins.PluginReviewer( variables.runner );
+		var now = reviewer.load();
+		if ( len( arguments.ai ) && !arrayFind( [ "on", "off" ], arguments.ai ) )
+			usageError( "--ai is on or off" );
+		if ( len( arguments.profile ) && !arrayFind( reviewer.profiles(), arguments.profile ) )
+			usageError( "--profile is " & reviewer.profiles().toList( " or " ) );
+		if ( len( arguments.updates ) && !arrayFind( [ "on", "off" ], arguments.updates ) )
+			usageError( "--updates is on or off" );
+		var scheduler = new bxos.models.scheduler.Scheduler( new bxos.util.Cli( new bxos.util.Version().current() ), variables.runner );
+		var task = scheduler.findTask( "plugin-updates" );
+		var looks = task.enabled ?: false;
+		var willLook = len( arguments.updates ) ? arguments.updates == "on" : looks;
+		var next = { ai: len( arguments.ai ) ? arguments.ai == "on" : now.ai, profile: len( arguments.profile ) ? arguments.profile : now.profile };
+		var isReviewer = len( arguments.ai ) || len( arguments.profile );
+		var isChange = isReviewer || len( arguments.updates );
+		var state = reviewer.check( next.profile );
+		if ( isReviewer && next.ai && next.profile == "boxy-cloud" && !len( state.place ) )
+			preconditionError( state.reason );
+		var where = next.profile == "bxos" ? "The model on this computer reads it. The code stays here." : "The code of plugins is sent to " & state.place & ( len( state.model ) ? " (" & state.model & ")" : "" ) & ".";
+		var data = { "ai": next.ai, "profile": next.profile, "ready": state.ready, "reason": state.reason, "place": state.place, "model": state.model, "profiles": reviewer.profiles(), "updates": willLook };
+		var lines = [ next.ai ? "Boxy reads the code of a plugin before it runs, and says yes or no." : "Only the fixed safety rules check plugins. Turn Boxy on: bxos plugins checks --ai=on --yes", "profile " & next.profile & ": " & where ];
+		if ( next.ai && !state.ready )
+			lines.append( "Not ready yet: " & state.reason & ". Until then you decide yourself." );
+		lines.append( willLook ? "BxOS looks for new versions once a day and tells you. It never updates by itself." : "BxOS does not look for new versions by itself. Turn it on: bxos plugins checks --updates=on --yes" );
+		if ( !isChange )
+			return variables.out.say( "ok", data, false, lines );
+		if ( !arguments.yes || arguments.dry )
+			return variables.out.plan( "change how plugins are checked", data, false, arguments.dry, lines );
+		if ( isReviewer && !reviewer.save( next.ai, next.profile ) )
+			return variables.out.fail( "failed", "could not write " & reviewer.file() );
+		// off is kept too when there is no task yet, or installing the scheduler would turn it on
+		if ( willLook != looks || ( len( arguments.updates ) && structIsEmpty( task ) ) )
+			scheduler.ensureBuiltin( name = "plugin-updates", on = willLook, isKept = true );
+		return variables.out.say( "ok", data, false, lines );
+	}
+}

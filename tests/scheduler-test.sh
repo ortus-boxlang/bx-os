@@ -45,8 +45,12 @@ mkdir -p "$tmp/cfg/bxos"; echo '{"targets":{},"data":{"schedule":"hourly"}}' > "
 : > "$LOG"; run "$binary" scheduler install --yes >/dev/null || fail "install: $(run "$binary" scheduler install --yes 2>&1)"
 grep -q "ExecStart=$tmp/bin/boxlang schedule $tmp/data/scheduler/Scheduler.bx" "$tmp/cfg/systemd/user/bxos-scheduler.service" || fail "the unit: $(cat "$tmp/cfg/systemd/user/bxos-scheduler.service")"
 grep -q 'systemctl --user disable --now bxos-update-check.timer' "$LOG" && grep -q 'systemctl --user disable --now bxos-backup.timer' "$LOG" && grep -q 'systemctl --user enable --now bxos-scheduler.service' "$LOG" || fail "install: $(cat "$LOG")"
-jq -e '[.tasks[].name] == ["hello","boom","update-check","backup-data","boxlang-check"] and (.tasks[3].when == "hourly")' "$tmp/cfg/bxos/schedule.json" >/dev/null || fail "built-ins: $(jq -c '[.tasks[].name]' "$tmp/cfg/bxos/schedule.json")"
+jq -e '[.tasks[].name] == ["hello","boom","update-check","backup-data","boxlang-check","plugin-updates"] and (.tasks[3].when == "hourly")' "$tmp/cfg/bxos/schedule.json" >/dev/null || fail "built-ins: $(jq -c '[.tasks[].name]' "$tmp/cfg/bxos/schedule.json")"
 run "$binary" scheduler --json | jq -e '.data.service == "active"' >/dev/null || fail 'service state'
+# installing again adds a new built-in task, and restarts the service only then
+: > "$LOG"; run "$binary" scheduler install --yes >/dev/null; ! grep -q 'try-restart' "$LOG" || fail 'installing again with nothing new restarts it'
+run "$binary" scheduler remove plugin-updates >/dev/null; : > "$LOG"; run "$binary" scheduler install --yes >/dev/null
+grep -q 'systemctl --user try-restart bxos-scheduler.service' "$LOG" || fail "a new built-in task does not run until a restart: $(cat "$LOG")"
 # a change restarts the running scheduler
 : > "$LOG"; run "$binary" scheduler disable hello >/dev/null; grep -q 'systemctl --user try-restart bxos-scheduler.service' "$LOG" || fail 'a change restarts it'
 # the update and backup commands use the scheduler now
@@ -61,4 +65,9 @@ run "$binary" backup data schedule off --yes >/dev/null; jq -e '(.tasks[] | sele
 run "$binary" scheduler uninstall --yes >/dev/null; [[ ! -f "$tmp/cfg/systemd/user/bxos-scheduler.service" && -f "$tmp/cfg/bxos/schedule.json" ]] || fail 'uninstall keeps schedule.json'
 rm "$tmp/bin/boxlang"; [[ "$(code env PATH="$tmp/bin:/usr/bin:/bin" "$binary" scheduler install --yes)" == 4 ]] || fail 'install without boxlang exits 4'
 [[ "$(code "$binary" scheduler frob)" == 2 ]] || fail 'usage exits 2'
+# the daily look for plugin versions, turned off before the scheduler is installed, stays off, and the other built-in tasks still come
+rm -rf "$tmp/cfg" "$tmp/state" "$tmp/data"; logger boxlang; chmod +x "$tmp/bin/boxlang"
+run "$binary" plugins checks --updates=off --yes >/dev/null || fail 'turn the daily look off'
+run "$binary" scheduler install --yes >/dev/null || fail 'install after that'
+jq -e '[.tasks[] | [.name, .enabled]] == [["plugin-updates",false],["update-check",true],["boxlang-check",true]]' "$tmp/cfg/bxos/schedule.json" >/dev/null || fail "the choice was lost: $(cat "$tmp/cfg/bxos/schedule.json")"
 echo "scheduler-test ok"

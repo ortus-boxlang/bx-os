@@ -403,7 +403,7 @@ class extends="bxos.core.BaseModel" {
 
 	/**
 	 * Lists the tasks BxOS adds when the scheduler is installed: the update check (it replaces bxos-update-check.timer), the file backup
-	 * when one is set up (it replaces bxos-backup.timer) and the BoxLang check. Each one only when what it runs is there.
+	 * when one is set up (it replaces bxos-backup.timer), the BoxLang check and the look for new plugin versions. Each one only when what it runs is there.
 	 * The calendar sync and the reminders are added when calendars or reminders were set up before the scheduler was installed.
 	 *
 	 * @param backupSchedule The schedule of the data backup: "hourly", "daily" or "off". Default: "off".
@@ -418,6 +418,7 @@ class extends="bxos.core.BaseModel" {
 		if ( arguments.backupSchedule == "hourly" || arguments.backupSchedule == "daily" )
 			out.append( { name: "backup-data", group: "backups", when: arguments.backupSchedule == "hourly" ? "hourly" : "daily 02:30", run: [ "backup", "data", "run", "--all", "--yes", "--scheduled" ], ok_codes: [ 0 ], notify: "failure", timeout: 14400, builtin: true, enabled: true } );
 		out.append( { name: "boxlang-check", group: "boxlang", when: "daily 10:13", run: [ "boxlang", "check" ], ok_codes: [ 0, 10 ], notify: "attention", builtin: true, enabled: true } );
+		out.append( { name: "plugin-updates", group: "system", when: "daily 12:17", run: [ "plugins", "update", "--check", "--notify" ], ok_codes: [ 0 ], notify: "failure", timeout: 1800, builtin: true, enabled: true } );
 		// calendars and reminders added before the scheduler was installed
 		var json = new bxos.util.Json();
 		var cals = json.read( variables.env.config( "calendars.json" ), {} );
@@ -972,7 +973,12 @@ class extends="bxos.core.BaseModel" {
 		var have = load();
 		var backup = new bxos.util.Json().read( variables.env.config( "backup.json" ), {} );
 		var bsched = isStruct( backup ) && isStruct( backup.data ?: "" ) ? ( backup.data.schedule ?: "off" ) : "off";
-		var add = builtins( bsched, arrayFind( timers, "bxos-update-check.timer" ) > 0 || !have.len() ).filter( function( b ) {
+		// `plugins checks` can add its task before the scheduler is installed; that does not make this a later install
+		var isFirst = !have.filter( function( h ) {
+			return h.name != "plugin-updates";
+		} ).len();
+		var wasInstalled = isInstalled();
+		var add = builtins( bsched, arrayFind( timers, "bxos-update-check.timer" ) > 0 || isFirst ).filter( function( b ) {
 			return !have.filter( function( h ) {
 				return h.name == b.name;
 			} ).len();
@@ -997,6 +1003,9 @@ class extends="bxos.core.BaseModel" {
 		var r = variables.systemd.enable( unitName(), true );
 		if ( r.exitCode != 0 )
 			return variables.out.say( "failed", { error: "could not start " & unitName(), output: variables.proc.why( r ) }, false, [ "error: could not start " & unitName(), variables.proc.why( r ) ] );
+		// a service that already runs read its tasks when it started
+		if ( wasInstalled && add.len() )
+			reloadIfRunning();
 		return variables.out.say(
 			"ok",
 			{
@@ -1066,13 +1075,14 @@ class extends="bxos.core.BaseModel" {
 	/**
 	 * Turns a built-in task on or off, adding it when it is missing and being turned on. Used by `update notifications` and `backup data schedule` once the scheduler is installed.
 	 *
-	 * @param name The task name (update-check or backup-data).
+	 * @param name The task name (update-check, backup-data or plugin-updates).
 	 * @param on true to enable, false to pause.
 	 * @param when A new WHEN for the task. Default: "" (keep it).
+	 * @param isKept True to add a missing task also when it is turned off, so that install() does not add it turned on. Default: false.
 	 *
 	 * @return Nothing.
 	 */
-	function ensureBuiltin( name, on, when = "" ) {
+	function ensureBuiltin( name, on, when = "", isKept = false ) {
 		var all = load();
 		var found = false;
 		for ( var t in all )
@@ -1082,13 +1092,14 @@ class extends="bxos.core.BaseModel" {
 					t.when = arguments.when;
 				found = true;
 			}
-		if ( !found && arguments.on ) {
+		if ( !found && ( arguments.on || arguments.isKept ) ) {
 			var b = builtins( arguments.name == "backup-data" ? ( arguments.when == "hourly" ? "hourly" : "daily" ) : "off", arguments.name == "update-check" ).filter( function( x ) {
 				return x.name == name;
 			} );
 			if ( b.len() ) {
 				if ( len( arguments.when ) )
 					b[ 1 ].when = arguments.when;
+				b[ 1 ].enabled = arguments.on;
 				all.append( b[ 1 ] );
 			}
 		}

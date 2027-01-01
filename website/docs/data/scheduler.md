@@ -87,6 +87,7 @@ A command after `--` that starts with `bxos` runs with your BxOS; anything else 
 | `bxos-update-check.timer` | the task `update-check` (daily, group `system`) |
 | `bxos-backup.timer` | the task `backup-data` (hourly or daily 02:30, group `backups`) |
 | nothing | the task `boxlang-check` (daily, group `boxlang`): a notice when BoxLang or a module has an update |
+| nothing | the task `plugin-updates` (daily, group `system`): a notice when a [plugin](../customize/plugins.md) has a new version. `bxos plugins checks --updates=on\|off` changes it |
 
 Once the scheduler is installed, `bxos update notifications on|off` and `bxos backup data schedule hourly|daily|off` change those tasks instead of writing timers.
 
