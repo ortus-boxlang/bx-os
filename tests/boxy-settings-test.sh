@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# `bxos boxy settings AREA [get|set|restore]`: the JSON the Boxy panel reads and the writes it makes, with a fake bxAgents
+# (BXOS_BXAGENTS) that logs its calls and answers the settings, vault, users and token verbs. Nothing real is started or written.
+# The fake never sees a secret on its command line. Usage: boxy-settings-test.sh BINARY
+. "$(dirname "$0")/lib/harness.sh"
+export LOG="$tmp/log"; : > "$LOG"
+H="$tmp/home"; mkdir -p "$H"
+cat > "$tmp/bxAgents" <<'FAKE'
+#!/usr/bin/env bash
+echo "$*" >> "$LOG"
+case "$*" in
+*"settings list"*) echo '{"file":"/x/Agent.yml","layers":[{"path":"/x/Agent.yml","exists":true}],"values":{"profile":"boxy-cloud","defaultProfile":"bxos","profiles.bxos.model":"gemma","profiles.boxy-cloud.model":"claude-sonnet-5-5","profiles.boxy-cloud.apiKeyEnv":"ANTHROPIC_API_KEY","middleware.humanInTheLoop.mode":"approve","agentApi.host":"127.0.0.1"}}' ;;
+*"settings set params.bad"*) echo '{"error":"flow-style block","hint":"edit by hand"}'; exit 2 ;;
+*"settings set"*) echo '{"ok":true,"backup":"Agent.yml.20270101-093015"}' ;;
+*"settings restore"*) echo '{"ok":true,"backup":"Agent.yml.20270102-000000"}' ;;
+*"settings backups"*) echo '{"backups":["Agent.yml.20270101-093015"]}' ;;
+*"vault list"*) echo '{"secrets":[{"name":"GITHUB_TOKEN","uses":3,"value":"ghp_SHOULDNEVERSHOW1234"}]}' ;;
+*"vault status"*) echo '{"cipher":"AES-256-GCM","sealed":true,"keyBesideDatabase":true}' ;;
+*"vault audit"*) echo '{"events":[]}' ;;
+*"users list"*) echo '{"users":[{"name":"ada","role":"admin","passwordHash":"pbkdf2$x"}]}' ;;
+*"token list"*) echo '{"tokens":[]}' ;;
+*"data"*) echo '{"chatDbBytes":1}' ;;
+*) echo '{"error":"unknown verb","hint":"Needs bx-agents"}'; exit 1 ;;
+esac
+FAKE
+chmod +x "$tmp/bxAgents"
+run() { env HOME="$H" LOG="$LOG" BXOS_BXAGENTS="$tmp/bxAgents" "$@"; }
+bx() { run "$binary" boxy settings "$@"; }
+
+bx model get --json | jq -e '.data.available and .data.profile == "boxy-cloud" and (.data.profiles | length) == 2' >/dev/null || fail "model get: $(bx model get --json)"
+bx tools get --json | jq -e '.data.asksFirst.on and .data.asksFirst.mode == "approve"' >/dev/null || fail 'tools get'
+bx knowledge get --json | jq -e '.data.available == false' >/dev/null || fail 'knowledge is not built yet'
+bx web get --json | jq -e '.data.exposure == "this-computer" and (.data.security | length) > 0 and (.data.users[0] | has("passwordHash") | not)' >/dev/null || fail "web get: $(bx web get --json)"
+bx secrets get --json | jq -e '.data.secrets[0].name == "GITHUB_TOKEN" and (.data.secrets[0] | has("value") | not)' >/dev/null || fail 'secrets get shows names only'
+bx secrets get --json | grep -q SHOULDNEVERSHOW && fail 'a secret value reached the output'
+bx look get --json | jq -e '.data.name != null and (.data.outfits | length) > 0' >/dev/null || fail 'look get'
+bx routines get --json | jq -e '.data.available == false and (.data.hint | length) > 0' >/dev/null || fail 'an old bx-agents says what it needs'
+
+# ---- writes: a plan without --yes, a backup with it ----
+: > "$LOG"
+[[ "$(code "$binary" boxy settings model set --key=params.temperature --value=0.3)" == 2 ]] || fail 'set without --yes is a plan (exit 2)'
+grep -q 'settings set' "$LOG" && fail 'a plan must not write'
+bx model set --key=params.temperature --value=0.3 --yes --json | jq -e '.ok and .data.backup == "Agent.yml.20270101-093015"' >/dev/null || fail 'set --yes reports the backup'
+grep -q 'settings set params.temperature 0.3' "$LOG" || fail "the write goes to bxAgents settings set: $(cat "$LOG")"
+[[ "$(code "$binary" boxy settings model set --key=params.bad --value=1 --yes)" == 6 ]] || fail 'a refused write is exit 6'
+[[ "$(code "$binary" boxy settings model set --key=profiles.x.apiKey --value=abc --yes)" == 2 ]] || fail 'a key that holds a secret is refused'
+[[ "$(code "$binary" boxy settings model set --key=profile --value=sk-abcdefghijklmnop --yes)" == 2 ]] || fail 'a value that looks like a key is refused'
+[[ "$(code "$binary" boxy settings secrets set --key=GITHUB_TOKEN --value=x --yes)" == 2 ]] || fail 'secrets are never set here'
+[[ "$(code "$binary" boxy settings nope get)" == 2 ]] || fail 'an unknown area is exit 2'
+[[ "$(code "$binary" boxy settings model set --key=profile)" == 2 ]] || fail 'set needs a value'
+grep -q 'sk-abc\|ghp_' <(grep -v '^vault' "$LOG") && fail 'no secret on a bxAgents command line'
+
+# ---- restore ----
+[[ "$(code "$binary" boxy settings advanced restore --file=../../etc/passwd --yes)" == 2 ]] || fail 'restore takes a backup name only'
+bx advanced restore --file=Agent.yml.20270101-093015 --yes --json | jq -e '.ok and .data.backup == "Agent.yml.20270102-000000"' >/dev/null || fail 'restore'
+bx advanced get --json | jq -e '.data.backups[0].file == "Agent.yml.20270101-093015"' >/dev/null || fail 'advanced get lists the backups'
+echo 'boxy settings passed'
